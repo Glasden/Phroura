@@ -12,12 +12,15 @@
 ## 骨架
 
 - **仓库骨架**：go.mod（锁定 mygo 的 commit）、AGENTS.md 里约定的目录、`go test ./...` 跑通；补全 AGENTS.md 的命令表和目录表。
+- **主题机制**：在 mygo 的 `c.Theme()` 上扩展 glaterm 自己的 token（会话状态色、agent 动作的标记色等），集中放在一个包里，值先用 mygo 默认的暗色。在 AGENTS.md 加一条不变量："主题包以外不写 `ui.Hex`、`ui.RGBA` 字面量"，用扫描源码的测试守着。
 - **e2e 驱动**：经 automation socket 跑场景、存截图的测试驱动。只管驱动界面，不管程序怎么送到 Windows 上。
 - **AGENTS.md 不变量里标"待加"的检查**：depguard 禁止远端路径代码导入 `filepath`、proto 的测试向量、日志哨兵值扫描、hook 行为、只监听回环。
 
 ## 设计
 
-- **视觉定稿**，写成 `docs/DESIGN.md`：主题 token 作为唯一来源、三栏布局、招牌元素。
+- **视觉定稿**，写成 `docs/DESIGN.md`。时机：S1 在 Windows 上跑通之后、写第一块正式界面之前。
+  - 要回答的问题：界面配色与终端主题的关系、暗色优先还是亮暗都做、用系统标题栏还是自己画、招牌元素是什么。
+  - 做法：先出 2～3 个方向的样稿选定，再用 mygo 做几张参考界面，用 `ui.Tester` 导出截图作为基准。
 - **agent 说明**（protocol 附录 C）：写成 Claude Code skill 和 AGENTS.md 片段，随 helper 一起部署。
 
 ## 维护这份文件
