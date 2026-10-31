@@ -1,0 +1,15 @@
+# 构建产物
+/dist/
+/bin/
+*.exe
+*.test
+*.out
+coverage.*
+
+# 本机工具
+.claude/worktrees/
+.claude/settings.local.json
+.playwright-mcp/
+
+# spike 的临时输出
+/spikes/*/out/

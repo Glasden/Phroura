@@ -1,0 +1,1072 @@
+# glaterm helper ↔ 终端 协议规格
+
+- 状态：草案 v1
+- 日期：2026-10-31
+- 协议版本号：`1`
+
+本文定义 Windows 上的 glaterm 终端与服务器上的 `glaterm` helper 之间的全部交互。两边按本文可以独立开发、独立测试；文中的 JSON 示例同时作为测试向量。
+
+---
+
+## 0. 范围与术语
+
+### 0.1 两条通道
+
+| 通道 | 方向 | 传输 | 用途 |
+|---|---|---|---|
+| **A** | agent → 终端 | SSH streamlocal 反向转发的 Unix socket | agent（或 hook）通过 `glaterm` 命令请求终端做事：预览、截图、隐私输入、通知、状态上报…… |
+| **B** | 终端 → 服务器 | SSH exec 通道上常驻的 `glaterm serve --stdio` | 终端向服务器查询和订阅：端口、tmux 会话、路径解析、agent 会话记录、git 变更、写入 secret…… |
+
+### 0.2 不在本协议内
+
+- 终端字节流（tmux attach 的 PTY 会话）。
+- 文件浏览、读取、粘贴上传：直接用 SFTP，本文只约定目录（§2）。
+- 终端本地 UI 的布局与外观；本文只约束 agent 能观察到的行为（§5.6）。
+
+### 0.3 术语
+
+| 术语 | 含义 |
+|---|---|
+| 终端 | Windows 上的 glaterm 应用，持有 SSH 连接。 |
+| helper | 服务器上的 `glaterm` 单文件二进制，路径固定为 `~/.glaterm/bin/glaterm`。既是 agent 调用的 CLI，也是通道 B 的 `serve`。 |
+| 会话 | 一个 tmux session。左栏的"会话"与之一一对应，命名约定 `gt-<项目>-<n>`。 |
+| 标签页 | 终端中栏里挂载某个 tmux 会话的视图。 |
+| origin | 发起通道 A 请求的来源：调用 helper 的进程所在的 tmux 窗格、工作目录、所属 agent（§5.2）。 |
+| origin key | origin 的唯一标识：有 tmux 窗格时为 `<tmux socket>#<pane id>`，否则为 `tab:<GLATERM_TAB>`，再否则为 `pid:<pid>`。 |
+
+---
+
+## 1. 总览
+
+```
+Windows 本机：glaterm 终端                          服务器
+┌──────────────────────────────┐                ┌─────────────────────────────────────────┐
+│ 中栏标签页 ◄─ session(pty) ──┼── SSH 连接 ────┼─► tmux attach -t =gt-web-1              │
+│ 右栏文件   ◄─ sftp ──────────┼────────────────┼─► sftp-server                           │
+│ 通道 B     ◄─ exec ──────────┼────────────────┼─► glaterm serve --stdio（常驻，推事件） │
+│ 通道 A     ◄─ streamlocal ───┼────────────────┼── ~/.glaterm/run/glaterm.sock           │
+└──────────────────────────────┘                │        ▲ connect                        │
+                                                │  glaterm preview 5173  ← agent 调用     │
+                                                └─────────────────────────────────────────┘
+```
+
+连接建立顺序（每次 SSH 连接或重连都完整执行）：
+
+1. SSH 连接、认证。
+2. 部署或更新 helper（§3）。
+3. 启动通道 B：exec `~/.glaterm/bin/glaterm serve --stdio`，完成 `hello`（§6）。
+4. 建立通道 A：写 token、删除残留 socket、`ListenUnix`（§5.1）。
+5. 通道 B 上订阅 `ports.subscribe`、`tmux.subscribe`。
+6. 各标签页重新 `tmux attach`。
+
+---
+
+## 2. 服务器目录布局
+
+```
+~/.glaterm/                         0700
+  bin/glaterm                       0755  helper
+  bin/glaterm.sha256                      当前 helper 的 sha256（十六进制）
+  run/                              0700
+    glaterm.sock                    0600  通道 A 的 socket，由 sshd 创建
+    token                           0600  通道 A 的认证 token，每次连接重新生成
+  uploads/<YYYYMMDD>/                     粘贴上传、file.pick 的默认落点，7 天后清理
+  shots/                                  preview.screenshot 的默认落点，7 天后清理
+  logs/serve.log                          serve 的日志，滚动保留 5 MB
+
+/dev/shm/glaterm-<uid>/             0700  属主必须是当前 uid（§6.10）
+  secrets/<scope>/<NAME>            0600  secret 值，文件内容即值本身，无换行包装
+  secrets/<scope>/<NAME>.meta.json  0600  元数据：why、createdAt、expiresAt
+```
+
+- `<scope>` 为 tmux 会话名经过清洗后的结果（只保留 `[A-Za-z0-9._-]`，其它字符替换为 `_`），或字面量 `global`。
+- 所有目录由终端（SFTP）或 serve 创建；创建目录必须先于在其中写任何文件。
+
+---
+
+## 3. 部署与版本
+
+1. 终端内嵌两个 helper 构建：`linux/amd64`、`linux/arm64`（`CGO_ENABLED=0` 静态链接）。
+2. 连接后 exec `uname -m`：`x86_64` → amd64，`aarch64` → arm64；其它架构视为不支持，关闭依赖 helper 的功能并在 UI 提示。
+3. SFTP 读取 `~/.glaterm/bin/glaterm.sha256`，与内嵌构建的 sha256 比较；不同或不存在时：
+   1. 上传到 `bin/.glaterm.tmp-<随机>`；
+   2. `chmod 0755`；
+   3. `rename` 覆盖 `bin/glaterm`（原子操作，正在运行的 helper 不受影响）；
+   4. 写入新的 `glaterm.sha256`。
+4. **PATH**：终端提供一次性操作"加入 PATH"：向 `~/.bashrc`、`~/.zshrc`（存在者）追加以下标记块，已存在则跳过：
+   ```sh
+   # >>> glaterm >>>
+   export PATH="$HOME/.glaterm/bin:$PATH"
+   # <<< glaterm <<<
+   ```
+   在此之前创建的 tmux 窗格看不到新 PATH，所以 agent 文档和 hook 配置一律提供绝对路径 `$HOME/.glaterm/bin/glaterm` 作为后备。
+5. **版本协商**：`hello` 交换整数 `protocol`。新增方法、新增可选字段不升版本；接收方必须忽略未知字段，未知方法返回 `-32601`。只有不兼容变更才升版本。helper 由终端部署，两边版本通常一致；不一致时返回 `protocol_mismatch`，终端应重新部署 helper。
+
+---
+
+## 4. 消息格式（A、B 通用）
+
+### 4.1 分帧
+
+- NDJSON：每条消息是一行 UTF-8 JSON，以 `\n` 结尾，消息内部不得含有未转义的换行。
+- 单条消息上限 **1 MiB**，超出时接收方返回 `too_large` 并可关闭连接。
+
+### 4.2 JSON-RPC 2.0
+
+请求、响应、通知遵循 JSON-RPC 2.0，不使用批量（batch）。
+
+```jsonc
+// 请求
+{"jsonrpc":"2.0","id":1,"method":"preview.open","params":{"url":"http://localhost:5173/"}}
+// 成功响应
+{"jsonrpc":"2.0","id":1,"result":{"previewId":"pv_3"}}
+// 错误响应
+{"jsonrpc":"2.0","id":1,"error":{"code":3002,"message":"remote port 5173 is not listening","data":{"reason":"port_not_listening"}}}
+// 通知（没有 id，不需要响应）
+{"jsonrpc":"2.0","method":"request.pending","params":{"requestId":"rq_7","kind":"input","method":"secret.request"}}
+```
+
+### 4.3 通用约定
+
+- **路径**：协议里出现的路径一律是服务器上的**绝对 POSIX 路径**。相对路径、`~` 由 helper 在发送前解析。终端处理远端路径必须用 Go 的 `path` 包，不得用 `filepath`。
+- **行列号**：从 1 开始。
+- **时间**：RFC 3339 UTC 字符串，如 `2026-10-31T12:00:00Z`。
+- **时长**：参数名不带单位时为**秒**；毫秒参数名以 `Ms` 结尾。
+- **ID**：终端生成的 ID 是带前缀的字符串：`rq_`（请求）、`pv_`（预览）、`tn_`（隧道）、`w_`（文件监听）。
+- **文本长度**：按 Unicode 字符计。超出上限返回 `invalid_params`，不静默截断。
+
+### 4.4 错误码
+
+`error.message` 为英文、给人读；`error.data.reason` 为稳定的机器可读字符串，可附带其它字段。CLI 按下表映射退出码（§7.3）。
+
+| code | reason | 含义 | CLI 退出码 |
+|---|---|---|---|
+| -32700 | `parse_error` | JSON 无法解析 | 1 |
+| -32600 | `invalid_request` | 不是合法的 JSON-RPC 请求 | 1 |
+| -32601 | `method_not_found` | 未知方法 | 1 |
+| -32602 | `invalid_params` | 参数缺失、类型错误或越界 | 2 |
+| -32603 | `internal_error` | 实现内部错误 | 1 |
+| 1001 | `unauthorized` | 未 hello 或 token 不对 | 3 |
+| 1002 | `protocol_mismatch` | 协议版本不兼容；`data.expected` 为对方版本 | 3 |
+| 1003 | `not_ready` | 终端在线，但该能力暂不可用（WebView 未就绪、通道 B 断开等） | 1 |
+| 2001 | `denied` | 用户拒绝 | 4 |
+| 2002 | `cancelled` | 用户或 `request.cancel` 取消了待处理请求 | 4 |
+| 2003 | `expired` | 待处理请求超过有效期仍无人处理 | 5 |
+| 2004 | `policy_denied` | 设置中禁用了该方法 | 4 |
+| 2005 | `rate_limited` | 超出限流；`data.retryAfter` 为建议等待秒数 | 1 |
+| 2006 | `busy` | 同一会话已有待处理的用户操作；`data.requestId` 为它的 ID | 1 |
+| 3001 | `not_found` | 文件、请求、隧道、仓库等不存在 | 6 |
+| 3002 | `port_not_listening` | 远端端口在等待时限内仍未监听 | 6 |
+| 3003 | `tunnel_failed` | 建立隧道失败（本地端口不可用、direct-tcpip 被拒） | 1 |
+| 3004 | `load_failed` | 页面加载失败；`data.detail` 为引擎给出的原因 | 1 |
+| 3005 | `transfer_failed` | SFTP 上传或下载失败 | 1 |
+| 3006 | `too_large` | 消息或文件超出上限 | 1 |
+| 3007 | `ambiguous` | 匹配到多个候选（如多个 scope 下有同名 secret） | 2 |
+| 4001 | `unsupported` | 该环境不支持此功能 | 1 |
+
+---
+
+## 5. 通道 A：agent → 终端
+
+### 5.1 传输建立
+
+**终端侧（每次连接）：**
+
+1. 通过 SFTP 确保 `~/.glaterm/run/` 存在且为 0700；用 `RealPath(".")` 得到 home 的绝对路径（`ListenUnix` 不展开 `~`）。
+2. 生成 32 字节随机 token，base64url 编码后写入 `~/.glaterm/run/token`，0600。
+3. 删除残留的 `~/.glaterm/run/glaterm.sock`（sshd 默认 `StreamLocalBindUnlink no`，不删会绑定失败）。
+4. `client.ListenUnix("<home>/.glaterm/run/glaterm.sock")`。sshd 默认 `StreamLocalBindMask 0177`，生成的 socket 为 0600。
+5. 失败（如服务器 `AllowStreamLocalForwarding no`）时，通道 A 标记为不可用，UI 提示；其余功能照常。
+6. accept 循环：每个连接独立处理，连接内请求按顺序执行，允许流水线发送。
+
+**helper 侧（每次 CLI 调用）：**
+
+1. socket 路径：环境变量 `GLATERM_SOCK`，否则 `$HOME/.glaterm/run/glaterm.sock`。token 路径：同目录下的 `token`。
+2. connect 超时 2 秒。`ENOENT` / `ECONNREFUSED` / 超时 → 输出 `glaterm: not connected`，退出码 3。
+3. 发送 `hello`，之后发送实际请求；拿到最终响应后关闭连接。
+
+**连接级规则：**
+
+- 连接上第一条消息必须是 `hello`，否则返回 `unauthorized` 并关闭连接。
+- 终端在 hello 后 **5 秒**内没有收到下一条请求时可关闭空闲连接。
+- 不需要用户操作的方法，终端必须在 **5 秒**内响应；带 `wait` 的方法另计。
+
+### 5.2 `hello` 与 origin
+
+origin 由 helper 从自身环境计算，**只在 hello 中发送一次**。会话名、标签页由终端用通道 B 的 tmux 快照解析，helper 不调用 tmux（在 agent 沙箱里可能连不上 tmux socket）。
+
+```jsonc
+// → 终端
+{"jsonrpc":"2.0","id":0,"method":"hello","params":{
+  "protocol": 1,
+  "helper": "0.1.0",
+  "token": "q3V…",
+  "origin": {
+    "pid": 48211,                       // helper 的父进程（调用它的 shell）
+    "cwd": "/home/u/proj/web",          // helper 的工作目录
+    "tmux": {                           // 不在 tmux 中时为 null
+      "pane": "%3",                     // $TMUX_PANE
+      "socket": "/tmp/tmux-1000/default"// $TMUX 按逗号分割的第一段
+    },
+    "tab": null,                        // $GLATERM_TAB，终端给非 tmux 标签页注入
+    "agent": {                          // 沿 /proc/<pid>/stat 父进程链识别；识别不到时为 null
+      "kind": "claude",                 // "claude" | "codex" | "gemini" | "other"
+      "name": "claude",                 // 匹配到的进程名
+      "pid": 47002,
+      "cwd": "/home/u/proj"             // 该进程的 /proc/<pid>/cwd，通常就是项目根目录
+    },
+    "via": "cli"                        // "cli" | "hook"
+  }
+}}
+
+// ← helper
+{"jsonrpc":"2.0","id":0,"result":{
+  "protocol": 1,
+  "terminal": "0.1.0",
+  "methods": ["ping","preview.open","preview.screenshot","file.open", "…"], // 当前可用的方法
+  "session": {                          // 终端解析出的会话；解析不到时为 null
+    "name": "gt-web-1",
+    "tab": "t_2",                       // 挂载该会话的标签页；未挂载为 null
+    "visible": true                     // 该标签页当前是否可见
+  }
+}}
+```
+
+agent 识别规则（实现可扩展，至少包含）：
+
+| kind | 匹配条件（进程名或 cmdline） |
+|---|---|
+| `claude` | 进程名为 `claude`，或 cmdline 中含 `@anthropic-ai/claude-code` |
+| `codex` | 进程名为 `codex` 或以 `codex-` 开头 |
+| `gemini` | 进程名为 `gemini`，或 cmdline 中含 `@google/gemini-cli` |
+
+沿父进程链向上最多走 32 层，遇到 tmux server 或 pid 1 停止。
+
+### 5.3 权限分级
+
+每个方法有一个默认级别（§5.5 总表），用户可在设置中逐方法改为 `auto` / `confirm` / `disabled`，但 `input` 级的方法不能改为 `auto`。
+
+| 级别 | 含义 |
+|---|---|
+| `auto` | 直接执行。只能是展示类或不影响本机安全的动作。 |
+| `confirm` | 需要用户在确认卡片上点"允许"。卡片显示 origin（会话名、agent、目录）、动作、关键参数。按钮：**允许** / **本会话总是允许** / **拒绝**。 |
+| `input` | 需要用户填写或选择（secret、选文件）。弹出的表单本身就是授权。 |
+| `disabled` | 直接返回 `policy_denied`。 |
+
+- **授权记忆**：选"本会话总是允许"时记录 `(会话名, 方法, grantKey)`，在终端进程退出前有效。`grantKey` 由方法定义（如 `preview.open` 为目标 host）。
+- **限流**：每个会话（解析不到会话时按 origin key）：`auto` 方法每分钟最多 30 次；需要用户操作的请求同时最多 1 个，第二个返回 `busy`，`data.requestId` 指向已有请求。
+
+### 5.4 需要用户操作的请求
+
+`confirm` 级和 `input` 级的请求都走同一套生命周期：
+
+1. 终端创建 `requestId`，**立即**在当前连接上发送通知：
+   ```json
+   {"jsonrpc":"2.0","method":"request.pending","params":{"requestId":"rq_7","kind":"confirm","method":"file.download"}}
+   ```
+   `kind` 为 `"confirm"` 或 `"input"`。helper 收到后立即向 stderr 打印 requestId（§7.2），这样 CLI 即使被 agent 的命令超时杀掉，agent 也能从部分输出里看到 ID。
+2. 终端最多等待请求参数中的 `wait` 秒（默认 `0`，上限 `600`）：
+   - 用户在时限内完成 → 返回该方法的正常结果或错误（`denied` / `cancelled`）；
+   - 超时 → 返回统一的待处理结果：
+     ```json
+     {"pending": true, "requestId": "rq_7"}
+     ```
+3. 待处理请求保存在终端内存中，直到：完成、被取消、过期（`confirm` 10 分钟，`input` 30 分钟，过期后返回 `expired`）、或 SSH 断开（UI 关闭表单并提示）。
+4. 完成后结果保留 **10 分钟**，供 `request.wait` 取回。
+5. CLI 被杀、连接中断**不会**取消请求。
+
+### 5.5 方法
+
+总表：
+
+| 方法 | 默认级别 | 用途 |
+|---|---|---|
+| `ping` | — | 检查终端是否在线 |
+| `preview.open` | `auto`；目标非回环地址时 `confirm` | 建隧道并在右栏打开网页 |
+| `preview.screenshot` | `auto`；截取的不是本会话打开的、也不是回环地址的页面时 `confirm` | 截图并存到服务器 |
+| `file.open` | `auto` | 右栏打开文件，可定位到行 |
+| `diff.open` | `auto` | 右栏打开 git 变更 |
+| `tunnel.open` | `auto`；目标非回环地址时 `confirm` | 只建隧道 |
+| `tunnel.list` | `auto` | 列出隧道 |
+| `tunnel.close` | `auto`；关闭的不是本会话 agent 建的隧道时 `confirm` | 关闭隧道 |
+| `secret.request` | `input` | 弹出隐私输入框 |
+| `file.pick` | `input` | 请用户从本机选文件并上传 |
+| `file.download` | `confirm` | 把服务器文件下载到本机 |
+| `request.wait` | — | 等待并取回待处理请求的结果 |
+| `request.cancel` | — | 取消待处理请求 |
+| `clipboard.write` | `auto`（带提示） | 写入本机剪贴板 |
+| `notify` | `auto` | 通知 |
+| `session.status` | `auto` | 上报会话状态 |
+
+"回环地址"指 host 为 `localhost`、`127.0.0.0/8`、`::1`、`0.0.0.0`、`::`（后两者按 `127.0.0.1` / `::1` 连接）。
+
+---
+
+#### `ping`
+
+```jsonc
+// params
+{}
+// result
+{"time": "2026-10-31T12:00:00Z"}
+```
+
+---
+
+#### `preview.open`
+
+在右栏打开网页。目标是服务器回环地址时，自动建立或复用隧道。
+
+```jsonc
+// params
+{
+  "url": "http://localhost:5173/admin", // 必填。helper 会把 "5173"、":5173"、"localhost:5173" 规范成完整 URL
+  "title": "Admin",                     // 可选，右栏标签标题，≤40 字符
+  "reload": true,                       // 可选，默认 true。已有同 URL 的预览时：true 重新加载，false 只切换过去
+  "wait": 0,                            // 可选，0–600。目标需要确认时等用户的秒数（§5.4）
+  "portWait": 30                        // 可选，0–300，默认 0。远端端口未监听时最多等这么久
+}
+
+// result
+{
+  "previewId": "pv_3",
+  "localUrl": "http://localhost:5173/admin",
+  "tunnel": {                           // 目标不是回环地址时为 null
+    "id": "tn_1",
+    "remotePort": 5173,
+    "localPort": 5173,
+    "created": true                     // false 表示复用了已有隧道
+  },
+  "warnings": []                        // 例如 "local port differs from remote (5173 -> 51234); hard-coded callback URLs may break"
+}
+```
+
+终端行为：
+
+1. scheme 不是 `http` / `https` → `invalid_params`。
+2. **回环目标**：复用该远端端口已有的隧道，没有就新建。本地端口优先用相同端口号，被占用时换随机端口并加 warning。本地监听 `127.0.0.1`，可用时同时监听 `::1`；`localUrl` 的 host 保持 `localhost`，以免改变 cookie 和 origin 语义。
+3. **非回环目标**：`confirm`，`grantKey` 为 host；确认后直接从本机加载，不经过隧道。
+4. `portWait > 0` 且 direct-tcpip 连不上远端端口时，每 500 ms 重试一次，超时返回 `port_not_listening`。
+5. 页面在右栏以**不受信任页面**加载（`PageOptions.Untrusted`），不能调用 Go 绑定。
+6. 等页面加载完成最多 15 秒后再响应；超时也返回成功，并加 warning `page still loading`；连接被拒等加载错误 → `load_failed`。
+7. 展示位置和焦点遵循 §5.6。
+
+---
+
+#### `preview.screenshot`
+
+截取右栏预览并保存到服务器，返回路径。agent 读取这张图片，就能检查自己做的 UI。
+
+```jsonc
+// params
+{
+  "previewId": "pv_3",                  // 三选一：已有预览
+  "url": "http://localhost:5173/admin", // 三选一：先按 preview.open 的规则打开，再截图
+                                        // 三选一：两者都不给 = 该会话最近一个预览
+  "delayMs": 500,                       // 可选，0–10000，默认 500。加载完成后再等多久才截图
+  "out": "/home/u/proj/.glaterm/shot.png", // 可选，绝对路径；默认 ~/.glaterm/shots/<YYYYMMDD-HHMMSS>-<previewId>.png
+  "wait": 0                             // 需要确认时使用（§5.4）
+}
+
+// result
+{
+  "path": "/home/u/.glaterm/shots/20261031-203000-pv_3.png",
+  "width": 2560,                        // 设备像素
+  "height": 1600,
+  "scale": 2.0,                         // 设备像素比
+  "url": "http://localhost:5173/admin"  // 截图时页面的实际 URL
+}
+```
+
+- v1 只截可见视口（`WebView.CapturePage`）。整页截图、指定视口尺寸留给 v2。
+- 级别：截取的预览由本会话打开，或者目标是回环地址时为 `auto`；否则为 `confirm`，因为页面可能含有用户的私人内容。
+- 图片通过 SFTP 写入：先写临时文件，再 rename 到目标路径。
+
+---
+
+#### `file.open`
+
+在右栏打开文件；路径是目录时，打开文件浏览器并定位到该目录。
+
+```jsonc
+// params
+{"path": "/home/u/proj/src/app.ts", "line": 42, "column": 7}  // line、column 可选
+// result
+{}
+```
+
+- helper 发送前先 `stat`，文件不存在时在本地直接报 `not_found`，不发请求。
+
+---
+
+#### `diff.open`
+
+在右栏打开 git 变更视图。终端通过通道 B 的 `git.changes` / `git.fileVersions` 取数据。
+
+```jsonc
+// params
+{
+  "repo": "/home/u/proj",   // 必填。helper 用 `git rev-parse --show-toplevel` 从 cwd 解析
+  "path": "src/app.ts",     // 可选，相对 repo；省略 = 全部变更
+  "base": "HEAD",           // 可选，默认 HEAD
+  "staged": false           // 可选，true = 只看暂存区
+}
+// result
+{"files": 5}                // 变更文件数
+```
+
+---
+
+#### `tunnel.open` / `tunnel.list` / `tunnel.close`
+
+```jsonc
+// tunnel.open params
+{"remotePort": 8000, "remoteHost": "127.0.0.1", "localPort": 8000, "wait": 0}  // remoteHost 默认 127.0.0.1，localPort 可选
+// tunnel.open result
+{"id": "tn_2", "remoteHost": "127.0.0.1", "remotePort": 8000, "localPort": 8000, "created": true, "warnings": []}
+
+// tunnel.list params
+{}
+// tunnel.list result
+{"tunnels": [{
+  "id": "tn_2", "remoteHost": "127.0.0.1", "remotePort": 8000, "localPort": 8000,
+  "createdBy": "agent",     // "agent" | "user" | "auto"（自动检测到端口后建立）
+  "session": "gt-web-1",    // 创建它的会话；用户建的为 null
+  "connections": 2          // 当前活跃连接数
+}]}
+
+// tunnel.close params（二选一）
+{"id": "tn_2"}
+{"remotePort": 8000}
+// tunnel.close result
+{}
+```
+
+- `tunnel.open`：`remoteHost` 是回环地址时为 `auto`，否则 `confirm`（`grantKey` 为 `remoteHost`）。
+- **生命周期**：agent 建的隧道在远端端口停止监听（通道 B `ports.changed`）**10 分钟**后自动关闭，时长可配置。
+- **重连**：SSH 重连期间保留本地监听和隧道 ID，所以 WebView 里的 URL 重连后仍然有效。断线期间进来的连接直接关闭。
+
+---
+
+#### `secret.request`
+
+弹出隐私输入框，让用户填写一个或多个值。值写入服务器 `/dev/shm`，**结果中永远不包含值**。
+
+```jsonc
+// params
+{
+  "names": ["OPENAI_API_KEY"],          // 必填，1–10 个，每个匹配 ^[A-Z_][A-Z0-9_]{0,63}$
+  "why": "调用 embedding 接口跑测试",   // 必填，≤500 字符，按纯文本展示给用户
+  "multiline": false,                   // 可选，证书、私钥类用多行输入
+  "scope": "session",                   // 可选，"session"（默认，存在该 tmux 会话名下）| "global"
+  "ttl": 86400,                         // 可选，60–604800，默认 86400
+  "wait": 60                            // 可选（§5.4）
+}
+
+// result（完成时）
+{
+  "requestId": "rq_7",
+  "secrets": [{
+    "name": "OPENAI_API_KEY",
+    "scope": "gt-web-1",
+    "path": "/dev/shm/glaterm-1000/secrets/gt-web-1/OPENAI_API_KEY",
+    "expiresAt": "2026-11-01T20:30:00Z"
+  }],
+  "usage": "glaterm secret run OPENAI_API_KEY -- <command>"
+}
+```
+
+终端行为：
+
+1. 表单显示：醒目的"**agent 发起的请求**"标识、origin（会话名、agent 类型、目录）、每个 name、`why`（纯文本，不渲染 markdown 和链接）。用户可以修改 scope 和 TTL，输入框掩码显示。
+2. agent 不能预填值。
+3. 同名 secret 已存在且未过期时，表单提供"沿用已有值"和"更新"两个选项。
+4. 用户提交后，通过通道 B 的 `secret.store` 写入（§6.10）。通道 B 不可用时返回 `not_ready`。
+5. 用户关闭表单 → `cancelled`。
+
+---
+
+#### `file.pick`
+
+请用户从本机选文件，上传到服务器后返回路径。
+
+```jsonc
+// params
+{
+  "why": "需要设计稿来还原页面",         // 必填，≤500 字符
+  "multiple": false,                     // 可选
+  "accept": [".png", ".jpg", ".pdf"],    // 可选，扩展名列表
+  "dest": "/home/u/proj/assets",         // 可选，绝对路径目录；默认 ~/.glaterm/uploads/<YYYYMMDD>/
+  "wait": 60
+}
+
+// result
+{
+  "requestId": "rq_8",
+  "files": [{"name": "design.png", "path": "/home/u/proj/assets/design.png", "size": 482133}]
+}
+```
+
+- 终端先显示卡片（含 `why` 和"选择文件"按钮），**用户点按钮后**才弹系统文件对话框；不自动弹出模态对话框，以免抢焦点。
+- 文件名冲突时追加 `-1`、`-2`……；单次总大小超过 200 MB 时需要额外确认。
+
+---
+
+#### `file.download`
+
+把服务器上的文件下载到本机下载目录。
+
+```jsonc
+// params
+{"path": "/home/u/proj/dist/report.pdf", "open": false, "wait": 0}
+// result
+{"localPath": "C:\\Users\\me\\Downloads\\report.pdf", "size": 12345}
+```
+
+- 级别 `confirm`；`open: false` 时可以"本会话总是允许"。
+- `open: true` 时，卡片要写明"下载后用本地程序打开"，**每次都需要确认**，不提供授权记忆。
+- **可执行类扩展名永远不自动打开**：只保存，并在结果中加 `"warnings": ["executable files are never opened automatically"]`。黑名单至少包含 `.exe .com .bat .cmd .ps1 .psm1 .vbs .vbe .js .jse .wsf .wsh .msi .msp .scr .hta .lnk .url .reg .cpl .jar .appx .msix .appinstaller`。
+- v1 不支持下载目录（`unsupported`）。
+
+---
+
+#### `request.wait` / `request.cancel`
+
+```jsonc
+// request.wait params
+{"requestId": "rq_7", "timeout": 60}   // requestId 可选：省略 = 本会话最近一个未完成的请求；timeout 0–600，默认 60
+// request.wait result：与原方法完成时的结果完全相同；超时仍未完成时返回
+{"pending": true, "requestId": "rq_7"}
+
+// request.cancel params
+{"requestId": "rq_7"}
+// request.cancel result
+{}
+```
+
+- requestId 不存在或结果已过保留期 → `not_found`。
+- 请求被取消、拒绝、过期时，`request.wait` 返回对应的错误。
+
+---
+
+#### `clipboard.write`
+
+写入本机剪贴板，用于替代在 agent 的 Bash 工具里无法生效的 OSC 52。
+
+```jsonc
+// params
+{"text": "postgres://…", "label": "数据库连接串"}  // text ≤256 KiB；label 可选，提示里展示
+// result
+{}
+```
+
+- 写入后显示提示："<会话名> 的 agent 写入了剪贴板：<label 或前 80 个字符>"。
+- 限流：每个会话每 10 秒最多 1 次。
+
+---
+
+#### `notify`
+
+```jsonc
+// params
+{"body": "测试全部通过", "title": "gt-web-1", "level": "success"}  // level: info | success | warning | error，默认 info；body ≤1000 字符
+// result
+{"shown": "system"}   // "system" | "inapp" | "suppressed"
+```
+
+- 终端窗口在前台、且该会话的标签页可见 → 应用内提示；否则 → Windows 系统通知。
+- 同一会话 5 秒内的多条通知合并显示。
+
+---
+
+#### `session.status`
+
+上报会话状态，驱动左栏的角标。主要由 hook 调用（附录 B）。
+
+```jsonc
+// params
+{
+  "state": "waiting",           // "running" | "waiting" | "idle" | "ended" | "error"
+  "message": "需要确认：执行 rm -rf dist",   // 可选，≤200 字符
+  "agent": {                    // 可选，hook 会填写
+    "kind": "claude",
+    "sessionId": "8f3c2a…",
+    "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a….jsonl",
+    "cwd": "/home/u/proj"
+  }
+}
+// result
+{}
+```
+
+- 终端更新该会话的角标；`waiting` 时，如果该会话不可见，额外发系统通知（可配置）。
+- 记录 `agent.sessionId` 与 tmux 会话的对应关系，供左栏"恢复"使用；`ended` 时清除。
+- origin 解析不到会话时静默忽略，仍返回成功。
+
+### 5.6 终端行为约束
+
+1. **路由**：origin.tmux.pane → 通道 B tmux 快照中的会话 → 挂载该会话的标签页。没有 tmux 时用 origin.tab。会话存在但没有挂载在任何标签页时，内容挂到该会话名下，左栏显示角标，用户切过去时再展示。完全解析不到会话时，放进右栏的"未归属"区。
+2. **不抢焦点**：`auto` 方法不得移动键盘焦点、不得切换当前标签页、不得把窗口拉到前台。
+3. **不覆盖用户内容**：右栏按标签组织。agent 打开的内容带 agent 标记；用户"钉住"的标签不会被 agent 内容替换，agent 内容另开新标签。
+4. **留痕**：每个 agent 动作在活动日志中记录：时间、origin、方法、参数摘要、结果。secret 值和剪贴板全文不进日志。
+5. **请求排队**：多个会话同时有待处理的用户操作时，按到达顺序排队展示，每个会话最多 1 个（§5.3）。
+
+---
+
+## 6. 通道 B：终端 → 服务器
+
+### 6.1 启动与生命周期
+
+- 终端通过 exec 通道运行 `~/.glaterm/bin/glaterm serve --stdio`，**不分配 PTY**。stdin/stdout 走 NDJSON JSON-RPC，stderr 只写日志。
+- 每个 SSH 连接一个 serve 实例。stdin 收到 EOF 时退出（SSH 断开会自然触发），退出前释放 inotify 监听。
+- serve 意外退出时，终端按 1s、2s、4s… 退避重启（上限 30s），重新 `hello` 并恢复全部订阅。
+- 方向：终端发请求；serve 回响应，并主动发**通知**（事件）。serve 不向终端发请求。
+
+### 6.2 `hello`
+
+```jsonc
+// → serve
+{"jsonrpc":"2.0","id":0,"method":"hello","params":{"protocol":1,"terminal":"0.1.0"}}
+// ← 终端
+{"jsonrpc":"2.0","id":0,"result":{
+  "protocol": 1,
+  "helper": "0.1.0",
+  "user": "u", "uid": 1000, "home": "/home/u", "hostname": "dev-box",
+  "arch": "amd64",
+  "shmDir": "/dev/shm/glaterm-1000",
+  "tmux": {"available": true, "version": "3.4"},
+  "git": {"available": true, "version": "2.43.0"}
+}}
+```
+
+hello 之后，serve 立即执行一次清理（§6.11）。
+
+### 6.3 方法与事件总表
+
+| 方法 | 用途 | 事件 |
+|---|---|---|
+| `ports.subscribe` | 订阅远端监听端口 | `ports.changed` |
+| `tmux.subscribe` | 订阅 tmux 会话结构 | `tmux.changed` |
+| `tmux.newSession` / `tmux.killSession` | 新建或关闭会话 | — |
+| `path.resolve` | 把终端输出里点到的文本解析成文件路径 | — |
+| `sessions.list` | 读取 agent 的会话记录 | — |
+| `git.changes` / `git.fileVersions` | git 变更列表和单文件新旧内容 | — |
+| `fs.watch` / `fs.unwatch` | 监听目录变化 | `fs.changed` |
+| `secret.store` / `secret.delete` / `secret.list` | 管理 secret | — |
+
+### 6.4 `ports.subscribe`
+
+```jsonc
+// params
+{"intervalMs": 1500}            // 可选，500–10000，默认 1500
+// result：当前快照
+{"ports": [Port]}
+// 事件
+{"jsonrpc":"2.0","method":"ports.changed","params":{
+  "added": [Port],
+  "removed": [{"port": 5173, "host": "127.0.0.1"}]
+}}
+```
+
+```jsonc
+// Port
+{
+  "port": 5173,
+  "host": "127.0.0.1",          // 监听地址：127.0.0.1 / 0.0.0.0 / ::1 / ::
+  "family": "ipv4",             // "ipv4" | "ipv6"
+  "pid": 51234,                 // 进程不属于当前用户时以下字段为 null
+  "process": "node",
+  "cmdline": "node /home/u/proj/web/node_modules/.bin/vite --port 5173",
+  "cwd": "/home/u/proj/web",
+  "tmuxPane": "%3",             // 沿父进程链匹配到某个 tmux 窗格的 pane_pid；匹配不到为 null
+  "since": "2026-10-31T12:00:00Z"
+}
+```
+
+- 实现：读 `/proc/net/tcp` 与 `/proc/net/tcp6` 中状态为 `0A`（LISTEN）的行，通过 `/proc/<pid>/fd` 的 socket inode 找到 pid。
+- 自动转发策略在终端侧，以下仅供参考，不属于协议：只考虑连接之后新出现的端口、进程属于当前用户、不在忽略列表中；默认只建隧道并显示提示条，不自动打开预览。
+
+### 6.5 `tmux.subscribe` / `tmux.newSession` / `tmux.killSession`
+
+```jsonc
+// tmux.subscribe params
+{"intervalMs": 2000}            // 可选，默认 2000
+// tmux.subscribe result
+{"sessions": [TmuxSession]}
+// 事件：快照有任何变化时发送完整快照
+{"jsonrpc":"2.0","method":"tmux.changed","params":{"sessions": [TmuxSession]}}
+```
+
+```jsonc
+// TmuxSession
+{
+  "name": "gt-web-1",
+  "id": "$3",
+  "created": "2026-10-31T10:00:00Z",
+  "attached": 1,                // 当前挂载的客户端数
+  "windows": [{
+    "id": "@2", "name": "claude",
+    "panes": [{
+      "id": "%3",
+      "pid": 4700,              // pane_pid
+      "cwd": "/home/u/proj",    // pane_current_path
+      "command": "claude",      // pane_current_command
+      "active": true
+    }]
+  }]
+}
+```
+
+```jsonc
+// tmux.newSession params
+{
+  "name": "gt-web-2",                           // 必填；已存在 → invalid_params
+  "cwd": "/home/u/proj",                        // 必填
+  "command": ["claude", "--resume", "8f3c2a"],  // 可选，argv 数组，由 serve 负责 shell 转义；省略 = 登录 shell
+  "env": {"GLATERM_TAB": "t_5"},                // 可选
+  "options": {"status": "off"}                  // 可选，会话级 tmux 选项
+}
+// tmux.newSession result
+{"name": "gt-web-2"}
+
+// tmux.killSession params
+{"name": "gt-web-2"}
+// tmux.killSession result
+{}
+```
+
+- 挂载会话时，终端在带 PTY 的 session 通道里执行 `tmux attach -t =<name>`（`=` 前缀表示精确匹配）。
+- 服务器没有 tmux 时，这几个方法返回 `unsupported`。
+
+### 6.6 `path.resolve`
+
+Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 serve。
+
+```jsonc
+// params
+{"text": "src/app.ts:42:7", "pane": "%3", "cwd": null}   // pane 与 cwd 至少给一个
+// result（找到）
+{"path": "/home/u/proj/src/app.ts", "line": 42, "column": 7, "kind": "file"}  // kind: "file" | "dir"
+// result（没找到）
+{"path": null}
+```
+
+- **识别的格式**：`file`、`file:line`、`file:line:col`、`file(line,col)`、`file#Lline`；git diff 风格的 `a/`、`b/` 前缀会去掉再试。
+- **解析顺序**（取第一个存在的）：
+  1. 绝对路径或 `~` 开头 → 直接使用；
+  2. 窗格的 `pane_current_path`；
+  3. 窗格进程树中 agent 进程（§5.2 的规则）的 cwd；
+  4. 第 2 步目录所在的 git 仓库根目录；
+  5. 参数中的 `cwd`。
+
+### 6.7 `sessions.list`
+
+读取服务器上各 agent 自己的会话记录，供左栏展示"项目 → 会话"并一键恢复。
+
+```jsonc
+// params
+{"agents": ["claude", "codex"], "since": "2026-10-01T00:00:00Z", "limit": 200}   // 全部可选
+// result
+{"sessions": [{
+  "agent": "claude",
+  "id": "8f3c2a…",
+  "cwd": "/home/u/proj",
+  "title": "修复登录页跳转…",   // 第一条用户消息，截断到 80 字符
+  "startedAt": "2026-10-30T08:00:00Z",
+  "updatedAt": "2026-10-31T11:40:00Z",
+  "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a….jsonl",
+  "resume": ["claude", "--resume", "8f3c2a…"]   // 可直接传给 tmux.newSession.command
+}]}
+```
+
+- 按 agent 写适配器。v1 两个：
+  - **Claude Code**：`~/.claude/projects/*/*.jsonl`，`cwd` 从记录行中读取（目录名的编码有损，不可靠）；恢复命令 `claude --resume <id>`。
+  - **Codex**：`~/.codex/sessions/**/rollout-*.jsonl`，首行元数据中含 `cwd`；恢复命令 `codex resume <id>`。
+- 这些都是 agent 的**内部格式**，随版本变化。适配器只读文件开头最多 64 KiB 和文件 mtime；解析失败就跳过该文件，不让整个调用失败。
+- 按 `(路径, mtime, size)` 缓存解析结果。
+- "项目"由终端按 `cwd` 分组得到，serve 不返回项目列表。
+
+### 6.8 `git.changes` / `git.fileVersions`
+
+```jsonc
+// git.changes params
+{"repo": "/home/u/proj", "base": "HEAD"}
+// git.changes result
+{
+  "root": "/home/u/proj", "branch": "main", "head": "a1b2c3d",
+  "files": [
+    {"path": "src/app.ts", "status": "M", "oldPath": null, "staged": false, "additions": 3, "deletions": 1},
+    {"path": "src/new.ts", "status": "?", "oldPath": null, "staged": false, "additions": 20, "deletions": 0}
+  ]
+}
+// status: M 修改 / A 新增 / D 删除 / R 重命名 / ? 未跟踪
+
+// git.fileVersions params
+{"repo": "/home/u/proj", "path": "src/app.ts", "base": "HEAD", "staged": false}
+// git.fileVersions result
+{"old": "…", "new": "…", "binary": false, "truncated": false}
+```
+
+- 不是 git 仓库 → `not_found`。
+- `old` 为 base 版本，`new` 为工作区版本（`staged: true` 时为暂存区版本）；新增文件的 `old` 为 null，删除文件的 `new` 为 null。
+- 每侧内容上限 2 MiB，超出时 `truncated: true`、内容为 null。非 UTF-8 内容视为二进制：`binary: true`、内容为 null。
+
+### 6.9 `fs.watch` / `fs.unwatch`
+
+```jsonc
+// fs.watch params
+{"path": "/home/u/proj", "debounceMs": 300, "ignore": [".git", "node_modules", "dist"]}  // 后两项可选
+// fs.watch result
+{"watchId": "w_1", "mode": "inotify"}   // "inotify" | "poll"
+// 事件
+{"jsonrpc":"2.0","method":"fs.changed","params":{"watchId": "w_1", "paths": ["src/app.ts"], "overflow": false}}
+
+// fs.unwatch params
+{"watchId": "w_1"}
+// fs.unwatch result
+{}
+```
+
+- `paths` 相对 `path`，单个事件最多 1000 条，超出时 `overflow: true`，由终端整体刷新。
+- inotify 超出 `max_user_watches` 时，退回到每 2 秒轮询一次 `git status`，`mode` 为 `"poll"`。
+
+### 6.10 `secret.store` / `secret.delete` / `secret.list`
+
+```jsonc
+// secret.store params
+{"scope": "gt-web-1", "name": "OPENAI_API_KEY", "value": "sk-…", "why": "…", "ttl": 86400}
+// secret.store result
+{"path": "/dev/shm/glaterm-1000/secrets/gt-web-1/OPENAI_API_KEY", "expiresAt": "2026-11-01T20:30:00Z"}
+
+// secret.delete params
+{"scope": "gt-web-1", "name": "OPENAI_API_KEY"}   // 省略 name = 删除整个 scope
+// secret.delete result
+{"deleted": 1}
+
+// secret.list params
+{}
+// secret.list result：只有元数据，不含值
+{"secrets": [{"scope": "gt-web-1", "name": "OPENAI_API_KEY", "why": "…", "createdAt": "…", "expiresAt": "…"}]}
+```
+
+写入规则（安全相关，必须遵守）：
+
+1. **校验 shm 目录**：`/dev/shm` 和 `/tmp` 一样所有人可写，可能被其它用户抢先创建同名目录或符号链接。对 `/dev/shm/glaterm-<uid>` 做 `lstat`：必须是目录、属主为当前 uid、权限 0700、不是符号链接。不存在则以 0700 创建；校验失败则拒绝写入，返回 `internal_error`，并在 serve 日志和终端 UI 中告警。
+2. **写文件**：用 `O_CREAT|O_EXCL|O_NOFOLLOW`、0600 写临时文件，再 `rename` 到目标；同时写 `.meta.json`。
+3. **日志**：value 不得出现在任何日志中。
+
+### 6.11 清理
+
+serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
+
+- 删除已过期的 secret；
+- 删除对应 tmux 会话已不存在的 scope（`global` 除外）；
+- 删除 `uploads/`、`shots/` 中超过 7 天的文件；
+- 滚动 `logs/serve.log`。
+
+已知限制：断线期间没有 serve 进程，不会清理。兜底措施：`secret run` 拒绝使用已过期的值；`/dev/shm` 在服务器重启时清空。
+
+---
+
+## 7. CLI 规范
+
+### 7.1 命令
+
+| 命令 | 对应方法 | 需要终端在线 |
+|---|---|---|
+| `glaterm ping` | `ping` | ✓ |
+| `glaterm preview <端口\|URL> [--title T] [--port-wait S] [--no-reload]` | `preview.open` | ✓ |
+| `glaterm screenshot [<端口\|URL\|previewId>] [--delay MS] [--out PATH]` | `preview.screenshot` | ✓ |
+| `glaterm open <路径[:行[:列]]>` | `file.open` | ✓ |
+| `glaterm diff [<路径>] [--base REV] [--staged]` | `diff.open` | ✓ |
+| `glaterm tunnel open <端口> [--local P] [--host H]` | `tunnel.open` | ✓ |
+| `glaterm tunnel list` | `tunnel.list` | ✓ |
+| `glaterm tunnel close <id\|端口>` | `tunnel.close` | ✓ |
+| `glaterm secret request <NAME>... --why "…" [--multiline] [--global] [--ttl S]` | `secret.request` | ✓ |
+| `glaterm pick --why "…" [--multiple] [--accept .png,.jpg] [--dest DIR]` | `file.pick` | ✓ |
+| `glaterm download <路径> [--open]` | `file.download` | ✓ |
+| `glaterm wait [<requestId>] [--timeout S]` | `request.wait` | ✓ |
+| `glaterm cancel <requestId>` | `request.cancel` | ✓ |
+| `glaterm copy [<文本>] [--label L]`（不给文本则读 stdin） | `clipboard.write` | ✓ |
+| `glaterm notify <内容> [--title T] [--level L]` | `notify` | ✓ |
+| `glaterm status <state> [--message M]` | `session.status` | ✓ |
+| `glaterm hook claude\|codex` | `session.status` | ✓（不在线也退出码 0） |
+| `glaterm secret run <NAME>... [--scope S] [--no-redact] -- <cmd> [args…]` | 本地执行 | ✗ |
+| `glaterm secret list` | 本地执行 | ✗ |
+| `glaterm secret path <NAME> [--scope S]` | 本地执行 | ✗ |
+| `glaterm secret rm <NAME> [--scope S]` | 本地执行 | ✗ |
+| `glaterm version [--json]` | 本地执行 | ✗ |
+| `glaterm serve --stdio` | 通道 B（终端内部使用） | — |
+
+- 需要用户操作的命令，CLI 默认传 `wait: 60`，`--wait S` 可以覆盖。
+- 所有在线命令都支持 `--json`：stdout 原样输出 JSON-RPC 的 `result`。
+
+### 7.2 输出
+
+- **stdout**：成功时输出简短的英文结果，方便 agent 阅读；`--json` 时输出原始 JSON。
+- **stderr**：错误输出为 `glaterm: <reason>: <message>`。
+- **收到 `request.pending` 时**，立即向 stderr 写一行并 flush：
+  ```
+  glaterm: waiting for user (rq_7). If this command is killed by a timeout, run: glaterm wait rq_7
+  ```
+- **待处理结果**（`{"pending":true}`）：stdout 输出 `pending rq_7 — run: glaterm wait rq_7`，退出码 5。
+
+示例：
+
+```console
+$ glaterm preview 5173 --port-wait 30
+opened http://localhost:5173/ in glaterm (pv_3); tunnel remote:5173 -> local:5173
+
+$ glaterm screenshot
+saved /home/u/.glaterm/shots/20261031-203000-pv_3.png (2560x1600 @2x)
+
+$ glaterm secret request OPENAI_API_KEY --why "跑 embedding 测试"
+glaterm: waiting for user (rq_7). If this command is killed by a timeout, run: glaterm wait rq_7
+provided OPENAI_API_KEY (scope gt-web-1, expires 2026-11-01T20:30:00Z)
+use: glaterm secret run OPENAI_API_KEY -- <command>
+
+$ glaterm secret run OPENAI_API_KEY -- npm test
+```
+
+### 7.3 退出码
+
+| 退出码 | 含义 |
+|---|---|
+| 0 | 成功 |
+| 1 | 一般错误 |
+| 2 | 用法错误或参数错误 |
+| 3 | 终端未连接、认证失败、协议不兼容 |
+| 4 | 用户拒绝或取消，或设置中已禁用 |
+| 5 | 仍在等待用户（pending）或请求已过期 |
+| 6 | 目标不存在（文件、端口、secret、请求） |
+
+### 7.4 `secret run`
+
+1. **选择 scope**：
+   1. 有 `--scope` 时只用它；
+   2. 否则用当前 tmux 会话（`tmux display -p -t $TMUX_PANE '#S'`，清洗规则见 §2），找不到再用 `global`；
+   3. tmux 查询失败（例如在沙箱里）时，扫描所有 scope：恰好一个匹配 → 使用；多个匹配 → `ambiguous`，退出码 2，提示加 `--scope`。
+2. **过期**：已过期的值视为不存在，并顺手删除。
+3. **不存在**：退出码 6，提示 `glaterm secret request <NAME> --why "…"`。
+4. **注入**：值作为环境变量注入子进程，转发信号，退出码透传子进程的。
+5. **脱敏**：stdout 或 stderr 不是 TTY 时默认开启（agent 的 Bash 工具就属于这种情况）。子进程输出经管道过滤，把长度不少于 6 的值替换为 `[REDACTED:<NAME>]`。`--no-redact` 关闭。脱敏挡不住编码、截断、拆分后的值，它只是减少意外泄露。
+
+### 7.5 `hook`
+
+- `glaterm hook claude`：从 stdin 读取 Claude Code 的 hook JSON，按 `hook_event_name` 映射到 `session.status`（附录 B）。
+- `glaterm hook codex`：Codex 的 `notify` 把事件 JSON 作为**最后一个命令行参数**传入。
+- **硬性要求**：总耗时不超过 1 秒；**无论成功失败都以退出码 0 退出**；**stdout 不输出任何内容**（Claude Code 会把部分 hook 的 stdout 加入对话上下文）；错误只写 `~/.glaterm/logs/hook.log`。
+
+---
+
+## 8. 安全考虑
+
+| 威胁 | 应对 |
+|---|---|
+| 服务器上的其它用户连接 socket | `run/` 0700、socket 0600、token 认证。root 不在防御范围内。 |
+| agent 被提示注入（来自仓库内容、网页、依赖包） | 影响本机的动作需要确认（下载、打开、非回环目标）；表单显示 origin；`why` 按纯文本展示；限流；活动日志留痕。 |
+| 同 uid 的进程读取 secret | **不防**。隐私输入框防的是"值经过对话上下文发给模型厂商"这条意外路径。agent 想读仍然能读，对用户要说清楚这一点。 |
+| `/dev/shm` 被抢先创建或用符号链接攻击 | §6.10 的 lstat 校验与 `O_NOFOLLOW`。 |
+| 本机端口暴露到局域网 | 隧道只监听 `127.0.0.1` / `::1`。 |
+| 下载的文件被执行 | 可执行类扩展名永远不自动打开。 |
+| 预览页调用应用能力 | 以 `Untrusted` 页面加载，不能调用 Go 绑定；新窗口和外链交给系统浏览器。 |
+| 终端输出中的恶意转义序列触发动作 | v1 不开放 OSC 通道；以后开放的条件见附录 D。 |
+| 敏感值进入日志 | secret 值、剪贴板全文、token 一律不写日志。 |
+
+---
+
+## 附录 A：完整交互示例
+
+agent 运行 `glaterm secret request OPENAI_API_KEY --why "跑 embedding 测试"`，用户在 20 秒后填写：
+
+```jsonc
+→ {"jsonrpc":"2.0","id":0,"method":"hello","params":{"protocol":1,"helper":"0.1.0","token":"q3V…","origin":{"pid":48211,"cwd":"/home/u/proj","tmux":{"pane":"%3","socket":"/tmp/tmux-1000/default"},"tab":null,"agent":{"kind":"claude","name":"claude","pid":47002,"cwd":"/home/u/proj"},"via":"cli"}}}
+← {"jsonrpc":"2.0","id":0,"result":{"protocol":1,"terminal":"0.1.0","methods":["…"],"session":{"name":"gt-web-1","tab":"t_2","visible":false}}}
+→ {"jsonrpc":"2.0","id":1,"method":"secret.request","params":{"names":["OPENAI_API_KEY"],"why":"跑 embedding 测试","wait":60}}
+← {"jsonrpc":"2.0","method":"request.pending","params":{"requestId":"rq_7","kind":"input","method":"secret.request"}}
+   …… 用户切到 gt-web-1，看到表单，填写并提交 ……
+← {"jsonrpc":"2.0","id":1,"result":{"requestId":"rq_7","secrets":[{"name":"OPENAI_API_KEY","scope":"gt-web-1","path":"/dev/shm/glaterm-1000/secrets/gt-web-1/OPENAI_API_KEY","expiresAt":"2026-11-01T20:30:00Z"}],"usage":"glaterm secret run OPENAI_API_KEY -- <command>"}}
+```
+
+如果用户 60 秒内没有处理，最后一条变为：
+
+```jsonc
+← {"jsonrpc":"2.0","id":1,"result":{"pending":true,"requestId":"rq_7"}}
+```
+
+之后 agent 运行 `glaterm wait rq_7` 继续等待。
+
+---
+
+## 附录 B：hook 配置
+
+### Claude Code（`~/.claude/settings.json`）
+
+```json
+{
+  "hooks": {
+    "SessionStart":     [{"hooks": [{"type": "command", "command": "$HOME/.glaterm/bin/glaterm hook claude"}]}],
+    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "$HOME/.glaterm/bin/glaterm hook claude"}]}],
+    "PostToolUse":      [{"hooks": [{"type": "command", "command": "$HOME/.glaterm/bin/glaterm hook claude"}]}],
+    "Notification":     [{"hooks": [{"type": "command", "command": "$HOME/.glaterm/bin/glaterm hook claude"}]}],
+    "Stop":             [{"hooks": [{"type": "command", "command": "$HOME/.glaterm/bin/glaterm hook claude"}]}],
+    "SessionEnd":       [{"hooks": [{"type": "command", "command": "$HOME/.glaterm/bin/glaterm hook claude"}]}]
+  }
+}
+```
+
+| hook 事件 | state | 说明 |
+|---|---|---|
+| `SessionStart` | `idle` | 附带 `agent.sessionId`、`transcriptPath`、`cwd`，用于建立 tmux 会话与 Claude 会话的对应关系 |
+| `UserPromptSubmit` | `running` | |
+| `PostToolUse` | `running` | 用户批准权限后，没有其它事件能把状态切回 running，靠它纠正 |
+| `Notification` | `waiting` | `message` 取 hook 输入里的 message；若输入带有表示空闲提醒的类型字段，则映射为 `idle` |
+| `Stop` | `idle` | |
+| `SessionEnd` | `ended` | |
+
+### Codex（`~/.codex/config.toml`）
+
+```toml
+notify = ["/home/u/.glaterm/bin/glaterm", "hook", "codex"]
+```
+
+`agent-turn-complete` 映射为 `idle`。Codex 的事件较少，`running` / `waiting` 状态无法完整获得，左栏对 Codex 会话只显示粗粒度状态。
+
+---
+
+## 附录 C：给 agent 的说明（skill / AGENTS.md）要点
+
+单独交付，要点如下：
+
+- **先探测**：`glaterm ping` 退出码为 3 表示不在 glaterm 中，后续静默跳过所有 glaterm 命令，不要报错打扰用户。
+- **启动 dev server 后**：`glaterm preview <端口> --port-wait 30`。
+- **改完 UI 后**：`glaterm screenshot`，再读取返回路径的图片自查效果。
+- **需要密钥时**：`glaterm secret request NAME --why "…"`，用 `glaterm secret run NAME -- <cmd>` 使用；**不要 cat、echo、打印 secret 文件**。
+- **命令被超时杀掉时**：从输出中找 requestId，运行 `glaterm wait <id>`；找不到 ID 就直接运行 `glaterm wait`。
+- **让用户看某处代码或变更时**：`glaterm open file:line` / `glaterm diff`。
+- **长任务完成或失败时**：`glaterm notify`。
+- **沙箱配置**：Claude Code 开启沙箱时，需要放行 Unix socket `~/.glaterm/run/glaterm.sock`。
+
+---
+
+## 附录 D：OSC 备用通道（v1 不实现）
+
+预留给通道 A 不可用的场景（例如嵌套 SSH 到别的机器），只允许 `auto` 级的即发即弃方法（`notify`、`session.status`、`file.open`、`preview.open` 的回环目标），没有响应。
+
+```
+ESC ] 7717 ; glaterm ; <base64url(JSON-RPC 通知)> ESC \
+```
+
+- tmux 内需要包装成 `ESC P tmux; ESC ESC ] 7717 ; … ESC ESC \ ESC \`，并开启 `allow-passthrough`。
+- 终端在 `Options.Conn` 的 reader 层解析并剥离该序列，不交给终端模拟器。
+- **开放前必须解决**：任何被显示到屏幕上的内容（`cat` 一个文件、`git log`、curl 输出）都可能携带该序列。因此消息必须包含与通道 A 相同的 token，且只接受 `auto` 级方法。
+
+---
+
+## 附录 E：待定问题
+
+1. **WebView 隐藏时能否截图**：右栏折叠或会话不可见时，`WebView.CapturePage` 是否可用，需要在 mygo 上实测。不可用的话，截图时要么临时把预览渲染到屏幕外，要么返回 `not_ready`。
+2. **Codex 沙箱**：workspace-write 模式下能否 connect `~/.glaterm/run/glaterm.sock`，需要实测。不能的话，Codex 只能在用户批准沙箱外执行时使用 glaterm。
+3. **Codex 命令超时**：Codex 的命令默认超时可能短于 CLI 默认的 `--wait 60`。目前靠 `request.pending` 先打印 requestId 来兜底，需要实测 Codex 被超时杀掉时是否保留部分输出。
+4. **截图存放位置**：默认放在 `~/.glaterm/shots`。Claude Code 读取工作区以外的路径可能需要权限确认；是否改为默认存到项目内的 `.glaterm/`（并自动写入 `.gitignore`）。
+5. **v2 预览能力**：`preview.console`（取页面 console 和报错）、`preview.eval`、`preview.setViewport` 是否进入 v2。取决于 mygo 是否支持页面初始化脚本。

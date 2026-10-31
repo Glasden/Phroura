@@ -1,0 +1,18 @@
+# 架构决策记录（ADR）
+
+每份 ADR 记录一个已经做出的决定：为什么这么选、放弃了什么、带来什么后果。它们的作用是让人和 agent 不再反复推翻已经论证过的结论。
+
+## 规则
+
+- ADR 一经采纳就不再修改正文。要改变决定，就新写一份 ADR，并把旧 ADR 的状态改为"已被 ADR-xxxx 取代"。只改了一部分的，状态写成"已采纳（某某一条已被 ADR-xxxx 取代）"。
+- 状态只有四种：**提议**、**已采纳**、**待验证**（依赖 `docs/PROGRESS.md` 里的某个 spike）、**已被取代**。
+- spike 有结论后，把 ADR 从"待验证"改为"已采纳"，或者写新 ADR 取代它；结论写进 `spikes/<名字>/README.md`。
+- 文件名 `NNNN-<英文短名>.md`；正文按"背景、决定、后果、考虑过的其他方案"四节写。
+
+## 索引
+
+| 编号 | 决定 | 状态 |
+|---|---|---|
+| [0001](0001-stack-and-platform.md) | 技术栈和平台：mygo 原生 UI 加官方终端插件；SSH 用 x/crypto/ssh 在进程内建立并复用；只做 Windows | 已采纳 |
+| [0002](0002-tmux-sessions.md) | 会话保活交给服务器上的 tmux，左栏的一个会话就是一个 tmux session | 已采纳 |
+| [0003](0003-helper-channels.md) | 服务器上部署 helper：agent → 终端走 streamlocal 反向 socket，终端 → 服务器走常驻的 serve；协议规格见 `docs/protocol.md` | 待验证（S1、S3） |

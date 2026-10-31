@@ -1,0 +1,102 @@
+# glaterm
+
+Windows 上的个人终端，专为"SSH 到云服务器、在上面用 Claude Code / Codex 做 vibe coding"优化。终端自己持有 SSH 连接；服务器上部署一个 helper，让 agent 能主动调用终端的能力：网页预览、截图、隐私输入、通知、会话状态。
+
+## 当前阶段
+
+开工前，还没有代码。已经定下来的东西都在文档里：
+
+- `docs/protocol.md`：helper ↔ 终端的协议规格（两条通道、方法、权限分级、错误码、CLI）。实现任何一端之前先读；改协议先改它。
+- `docs/adr/`：已做的决定，从 `docs/adr/README.md` 的索引看起。已采纳的 ADR 不要推翻，要改就写新的 ADR。
+- `docs/PROGRESS.md`：待办和待验证的 spike。判断某件事做没做，看它。
+- mygo 的文档随 Go 模块一起下载，在 `$(go env GOMODCACHE)/github.com/egoist/mygo@<版本>/docs/`。常用的几篇：终端 `plugins/terminal.md`、WebView `ui/web-view.md`、无窗口测试 `ui/testing.md`、自动化 `plugins/automation.md`、线程 `ui/views.md`。mygo 迭代很快，以锁定版本的源码为准，不要凭印象写 API。
+
+## 系统结构
+
+```
+Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预览）
+ └─ 一条 SSH 连接（x/crypto/ssh），上面复用：
+     ├─ PTY 会话   tmux attach -t =gt-<项目>-<n>     左栏一行 = 服务器上一个 tmux session（ADR-0002）
+     ├─ SFTP       文件浏览和预览、粘贴上传、部署 helper
+     ├─ exec       glaterm serve --stdio             通道 B：终端 → 服务器（端口、tmux、路径解析、git、secret）
+     ├─ streamlocal ~/.glaterm/run/glaterm.sock      通道 A：agent → 终端（预览、截图、隐私输入、通知、状态）
+     └─ direct-tcpip                                 端口隧道，给右栏的网页预览用
+服务器（Linux amd64/arm64）：~/.glaterm/bin/glaterm，静态 Go 二进制；既是 agent 调用的 CLI，也是 serve
+```
+
+## 目录（落地后的约定，搭骨架时按实际修订）
+
+| 路径 | 内容 |
+|---|---|
+| `cmd/glaterm/` | 终端应用入口，目标平台 windows/amd64 |
+| `cmd/glaterm-helper/` | helper 入口，目标平台 linux/amd64、linux/arm64，`CGO_ENABLED=0`；部署到服务器后叫 `glaterm` |
+| `internal/proto/` | 通道 A/B 的消息类型、错误码、NDJSON 编解码。协议在代码里只有这一份实现 |
+| `internal/sshx/` | SSH 连接：读 `~/.ssh/config`、ssh-agent、known_hosts、keepalive、重连 |
+| `internal/ui/` | 界面：三栏、表单、确认卡片。逻辑要能在 Linux 上用 `ui.NewTester` 跑 |
+| `internal/helper/` | helper 的 CLI 与 serve |
+| `spikes/<编号>-<名字>/` | 技术验证，结论写进该目录的 README 和对应 ADR。不按产品标准维护，移植进正式代码时要重新审视 |
+| `scripts/` | 开发和构建脚本 |
+
+## 命令（搭骨架时补全）
+
+| 命令 | 用途 |
+|---|---|
+| `go test ./...` | 单元测试和无窗口界面测试，Linux 上就能跑 |
+| `go vet ./...`、`gofmt -l .` | 提交前必须干净 |
+| `CGO_ENABLED=0 GOOS=linux GOARCH=<arch> go build -o dist/helper/glaterm-linux-<arch> ./cmd/glaterm-helper` | 构建 helper；终端会把两个架构的产物内嵌进去 |
+
+## 验证阶梯
+
+按改动选够用的最低一级；汇报时说清跑到了哪一级、哪些没跑。
+
+1. **单元和协议测试**（Linux，秒级）：`go test ./...`。协议编解码以 `docs/protocol.md` 里的 JSON 示例作为测试向量。
+2. **无窗口界面测试**（Linux）：`ui.NewTester` 点击、输入、断言文字。改了外观就用 `tt.Image()` 导出 PNG 自己看一眼，不能只靠断言。
+3. **SSH 集成**：测试里起进程内的 x/crypto/ssh 服务端；需要真 sshd、tmux 的用例，连一台真实的 Linux 主机。
+4. **Windows 真机**：GUI 只能在登录着的桌面会话里运行，经 SSH 启动的进程没有桌面。构建时带 `-tags e2e` 打开 mygo 的 automation 插件，经它的 socket 读元素树、发输入、截取 PNG。
+5. **端到端**：Windows 上的 glaterm 连到真实的 Linux 服务器，跑真实的 tmux、Claude Code 和 helper。
+
+## 不变量
+
+每一条都写明为什么、由什么守护。标"待加"的检查在 `docs/PROGRESS.md` 里有对应的待办。
+
+1. **服务器上的路径一律用 `path`，不用 `path/filepath`。** 终端跑在 Windows 上，`filepath.Join` 会拼出反斜杠。守护：待加 depguard 规则。
+2. **协议在代码里只有 `internal/proto` 一份实现。** 改协议的顺序：先改 `docs/protocol.md`，再改 proto，再改两端。新增方法、新增可选字段不升协议版本，不兼容的变更才升。终端内嵌并自动部署 helper，两端始终由同一个提交构建。守护：待加测试向量。
+3. **secret 值、SSH 私钥和口令、通道 A 的 token，不进任何日志、错误信息、活动日志和 agent 能看到的输出。** 隐私输入框存在的意义就是让值不经过对话上下文。守护：待加哨兵值扫描测试。
+4. **影响本机的 agent 动作必须经过权限分级（protocol §5.3），不为图方便加 `auto` 例外；agent 动作不抢键盘焦点、不切换标签页（§5.6）。** 服务器上的 agent 可能被仓库内容或网页提示注入。守护：待加 `ui.Tester` 测试。
+5. **本地只监听回环地址（127.0.0.1、::1）。** 隧道绑到局域网，等于把服务器上的开发服务开放给同网的人。守护：待加测试。
+6. **`glaterm hook` 永远以退出码 0 退出、stdout 不输出任何内容、1 秒内结束。** Claude Code 会把部分 hook 的 stdout 加进对话上下文；hook 报错或卡住会打断 agent。守护：待加测试。
+7. **helper 不假设服务器上装了什么。** 静态链接，只依赖 Go 标准库和 `/proc`；tmux、git 是可选依赖，缺了就降级，不能整体失败。守护：`CGO_ENABLED=0` 构建，待加无 tmux 环境的测试。
+8. **主线程不做阻塞 I/O。** mygo 的 view、事件监听、`OpenLink` 这类回调都跑在主线程上。SSH、SFTP 调用放进 goroutine，结果用 `Window.Update` 回到主线程。终端界面卡住是致命的。守护：代码评审，暂无自动检查。
+
+## 常见任务的固定顺序
+
+- **新的协议方法**：`docs/protocol.md`（参数、结果、错误、权限级别、CLI 映射）→ `internal/proto` 的类型和测试向量 → 终端侧处理 → helper 侧 CLI → 如果 agent 需要知道，再改 protocol 附录 C 的 agent 说明。
+- **读取 agent 的内部数据**（会话记录、hook 输入）：按 agent 写适配器，某一条解析失败只跳过这一条。格式随 agent 版本变化，测试夹具用真实文件的脱敏片段。
+- **界面改动**：先读 `docs/DESIGN.md`（视觉定稿后才有），颜色和尺寸只取自主题 token。改完导出截图看效果。
+- **新的设计决定**：写 ADR（提议 → 已采纳）；结论依赖实测的，先做 spike，ADR 状态写"待验证"。
+- **平台相关代码**：放进 `_windows.go` / `_unix.go` 文件，不在业务逻辑里写 `runtime.GOOS` 判断；快捷键经"主修饰键"抽象。
+
+## 协作
+
+- 文档和提交信息用中文；代码、标识符、CLI 输出用英文（CLI 输出给 agent 读，英文最稳）。
+- 主干 `main`：单提交的修复和文档直接进 main；要分几个提交的功能开分支做，rebase 合并，保持线性历史。提交信息写成 `模块：做了什么`，原因写在正文。
+
+## 已知的坑
+
+- mygo 要求 Go ≥ 1.27.3。本地 Go 较旧时，靠 go.mod 的 `go` 行自动下载新工具链（`GOTOOLCHAIN=auto`）；不要设成 `local`。
+- helper 要构建 linux/amd64 和 linux/arm64 两个架构。交叉编译 Windows 版不需要 cgo：libghostty-vt 在运行时加载，由 mygo 的打包命令放进产物。
+- mygo 锁定到具体的 commit 伪版本；升级 mygo 单独一个提交，并重读变化的文档。
+- view 在主线程读 state，别的 goroutine 改 state 用 `Window.Update`。
+- 终端插件没有自定义 OSC 的回调：私有序列要在 `Options.Conn` 的 reader 层自己解析并剥离。
+- tmux 不转发里层 shell 的 OSC 7，所以在 tmux 里 `Terminal.Dir()` 拿不到目录。改用 serve 的 `path.resolve`，它读 `pane_current_path`。
+- `ListenUnix` 不展开 `~`；sshd 默认 `StreamLocalBindUnlink no`。要先用 SFTP `RealPath(".")` 拿到 home，删掉残留的 socket，再监听。
+- agent 的 Bash 工具执行命令时，stdout 是管道而不是 PTY，打印出来的转义序列到不了终端。这就是通道 A 走 socket 而不走 OSC 的原因。
+- `x/crypto/ssh` 不读 `~/.ssh/config`；Windows 的 ssh-agent 是命名管道 `\\.\pipe\openssh-ssh-agent`。
+- sshd 默认 `MaxSessions 10`，每个 PTY、SFTP、exec 各占一个名额。轮询放进常驻的 serve，不要每查一次就开一个 exec。
+- 术语：**会话**指 tmux session，即左栏一行；**agent 会话**指 Claude Code / Codex 自己的对话记录，可以恢复，两者经 hook 关联。**终端**指 Windows 上的应用，**helper** 指服务器上的 `glaterm` 二进制。
+
+## 维护这份文件
+
+- 只写从代码里推断不出来的东西。agent 重复犯同一个错时才加一条；能改成 lint 或测试的规则，加上检查后就删掉文字。
+- 控制在 150 行以内。某个目录的局部规则写在该目录自己的 AGENTS.md。
+- 进度不写在这里，写进 `docs/PROGRESS.md`。
