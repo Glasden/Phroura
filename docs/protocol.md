@@ -183,7 +183,7 @@ Windows 本机：glaterm 终端                          服务器
 
 1. socket 路径：环境变量 `GLATERM_SOCK`，否则 `$HOME/.glaterm/run/glaterm.sock`。token 路径：同目录下的 `token`。
 2. connect 超时 2 秒。`ENOENT` / `ECONNREFUSED` / 超时 → 输出 `glaterm: not connected`，退出码 3。
-3. 发送 `hello`，之后发送实际请求；拿到最终响应后关闭连接。
+3. 发送 `hello`，之后发送实际请求；拿到最终响应后关闭连接。`hello` 5 秒内没有响应，或连接在响应前断开，同样按"未连接"处理（退出码 3）：socket 由 sshd 持有，只要 SSH 会话还在，它就接受连接，即使后面的终端已经无法响应（比如笔记本合盖了）。
 
 **连接级规则：**
 
@@ -875,7 +875,7 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 | 命令 | 对应方法 | 需要终端在线 |
 |---|---|---|
 | `glaterm ping` | `ping` | ✓ |
-| `glaterm preview <端口\|URL> [--title T] [--port-wait S] [--no-reload]` | `preview.open` | ✓ |
+| `glaterm preview <端口\|URL> [--title T] [--port-wait S] [--wait S] [--no-reload]` | `preview.open` | ✓ |
 | `glaterm screenshot [<端口\|URL\|previewId>] [--delay MS] [--out PATH]` | `preview.screenshot` | ✓ |
 | `glaterm open <路径[:行[:列]]>` | `file.open` | ✓ |
 | `glaterm diff [<路径>] [--base REV] [--staged]` | `diff.open` | ✓ |
@@ -898,7 +898,7 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 | `glaterm version [--json]` | 本地执行 | ✗ |
 | `glaterm serve --stdio` | 通道 B（终端内部使用） | — |
 
-- 需要用户操作的命令，CLI 默认传 `wait: 60`，`--wait S` 可以覆盖。
+- 需要用户操作的命令，CLI 默认传 `wait: 60`，`--wait S` 可以覆盖。`preview` 也默认传 60：目标是否需要确认取决于终端的设置（§5.3），CLI 无从得知；不需要确认时终端忽略 `wait`。
 - 所有在线命令都支持 `--json`：stdout 原样输出 JSON-RPC 的 `result`。
 
 ### 7.2 输出
