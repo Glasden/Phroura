@@ -703,6 +703,8 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 ```
 
 - 实现：读 `/proc/net/tcp` 与 `/proc/net/tcp6` 中状态为 `0A`（LISTEN）的行，通过 `/proc/<pid>/fd` 的 socket inode 找到 pid。
+- 进程信息只填当前用户的进程；`cmdline` 取 `/proc/<pid>/cmdline` 的前 4096 字节，参数间的 NUL 换成空格。`since` 是这个 serve 第一次看到该端口的时间。
+- `ports.changed` 只在端口增删时发；同一端口换了进程不算变化。再次 `ports.subscribe` 替换之前的订阅。
 - 自动转发策略在终端侧，以下仅供参考，不属于协议：只考虑连接之后新出现的端口、进程属于当前用户、不在忽略列表中；默认只建隧道并显示提示条，不自动打开预览。
 
 ### 6.5 `tmux.subscribe` / `tmux.newSession` / `tmux.killSession` / `tmux.renameSession`
@@ -801,6 +803,8 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
   3. 窗格进程树中 agent 进程（§5.2 的规则）的 cwd；
   4. 第 2 步目录所在的 git 仓库根目录；
   5. 参数中的 `cwd`。
+- `text` 最多 4096 字符、不含控制字符；`pane` 形如 `%3`；`cwd` 是绝对路径。不合规则返回 `invalid_params`。
+- 只返回存在的普通文件或目录，其余（设备、socket 等）当作没找到。
 
 ### 6.7 `sessions.list`
 
@@ -822,7 +826,7 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
   "agent": "claude",
   "id": "8f3c2a…",
   "cwd": "/home/u/proj",
-  "title": "修复登录页跳转…",   // 第一条用户消息，截断到 80 字符
+  "title": "修复登录页跳转…",   // 见下面各 agent 的规则；没有时为 ""
   "startedAt": "2026-10-30T08:00:00Z",
   "updatedAt": "2026-10-31T11:40:00Z",
   "root": "/home/u/.claude-profiles/alt2",      // 记录所在的配置目录，展开后的绝对路径
@@ -833,10 +837,12 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - `roots` 由终端给：设置页 agent 分组里的"会话记录目录"，加上 hook 报来的 `transcriptPath` 所在的配置目录（ADR-0006）。serve 展开开头的 `~` 和路径里的 `*`（按 `path.Match` 逐段匹配），不存在的目录跳过。
 - 不返回恢复命令：终端按设置里的恢复命令拼，`{id}` 换成 `id`（ADR-0006）。
 - `id` 必须匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`（Claude Code 和 Codex 的会话 ID 都是 UUID）。拼出的恢复命令会在 shell 里执行，而 `id` 来自文件名、记录内容或 hook，按不可信处理：serve 跳过 `id` 不合规则的记录；终端拼命令前再查一次，hook 报来的 `agent.sessionId` 也一样，不合规则就不提供恢复。
+- `since` 按 `updatedAt` 过滤；结果按 `updatedAt` 从新到旧排，最多 `limit` 条（默认 200，上限 1000），编码后整条响应超过单条消息上限（§4.1）时从旧的一端截掉。
+- `title` 去掉控制字符、连续空白并成一个空格，截断到 80 字符。终端照样按不可信文本显示。
 - 按 agent 写适配器。v1 两个：
-  - **Claude Code**：`<root>/projects/*/*.jsonl`，`cwd` 从记录行中读取（目录名的编码有损，不可靠）；默认的恢复命令是 `claude --resume <id>`。
-  - **Codex**：`<root>/sessions/**/rollout-*.jsonl`，首行元数据中含 `cwd`；默认的恢复命令是 `codex resume <id>`。
-- 这些都是 agent 的**内部格式**，随版本变化。适配器只读文件开头最多 64 KiB 和文件 mtime；解析失败就跳过该文件，不让整个调用失败。
+  - **Claude Code**：`<root>/projects/*/*.jsonl`（子目录里的子代理记录不算），`id` 是文件名去掉 `.jsonl`。`cwd` 和 `startedAt` 取开头第一条带它们的记录（目录名的编码有损，不可靠）；`updatedAt` 取结尾最后一条带 `timestamp` 的记录，没有就用 mtime。`title` 依次取：结尾里最后一条 `type: "ai-title"` 的 `aiTitle`；`type: "summary"` 的 `summary`；开头里第一条用户消息（`type: "user"`，不是 `isMeta`、`isSidechain`，内容是字符串或第一个 `text` 块，不以 `<` 开头）。开头读不到 `cwd` 的文件跳过。默认的恢复命令是 `claude --resume <id>`。
+  - **Codex**：`<root>/sessions/**/rollout-*.jsonl`，首行 `type: "session_meta"` 的 `payload` 里有 `id`、`cwd`、`timestamp`（作 `startedAt`）；`updatedAt` 用 mtime。`payload.source` 是对象（子代理）、为 `"exec"` 或 `"mcp"`、或带 `parent_thread_id` 的跳过。`title` 依次取：`<root>/session_index.jsonl` 里该 `id` 最后一条的 `thread_name`；`<root>/history.jsonl` 里该会话（`session_id`）第一条的 `text`。这两个索引各只读结尾最多 1 MiB。默认的恢复命令是 `codex resume <id>`。
+- 这些都是 agent 的**内部格式**，随版本变化。适配器只读记录文件开头和结尾各最多 64 KiB 和文件 mtime；某一行解析失败只跳过这一行，整个文件读不出需要的字段就跳过该文件，不让整个调用失败。
 - 按 `(路径, mtime, size)` 缓存解析结果。
 - "项目"由终端按 `cwd` 分组得到，serve 不返回项目列表。
 
@@ -847,7 +853,7 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 {"repo": "/home/u/proj", "base": "HEAD"}
 // git.changes result
 {
-  "root": "/home/u/proj", "branch": "main", "head": "a1b2c3d",
+  "root": "/home/u/proj", "branch": "main", "head": "a1b2c3d…",   // head：完整哈希；还没有提交时为 null
   "files": [
     {"path": "src/app.ts", "status": "M", "oldPath": null, "staged": false, "additions": 3, "deletions": 1},
     {"path": "src/new.ts", "status": "?", "oldPath": null, "staged": false, "additions": 20, "deletions": 0}
@@ -861,9 +867,13 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 {"old": "…", "new": "…", "binary": false, "truncated": false}
 ```
 
-- 不是 git 仓库 → `not_found`。
-- `old` 为 base 版本，`new` 为工作区版本（`staged: true` 时为暂存区版本）；新增文件的 `old` 为 null，删除文件的 `new` 为 null。
-- 每侧内容上限 2 MiB，超出时 `truncated: true`、内容为 null。非 UTF-8 内容视为二进制：`binary: true`、内容为 null。
+- 不是 git 仓库 → `not_found`；服务器没有 git → `unsupported`。
+- `base` 省略时为 `HEAD`。只接受提交名（分支、标签、哈希、`HEAD~1`、`@{u}` 这类），以 `-` 开头、含 `:` 或空白的返回 `invalid_params`；不存在 → `not_found`。仓库还没有提交、`base` 省略或为 `HEAD` 时以空树作 base：`head` 为 null，所有文件按新增算。
+- `files` 里 `(path, staged)` 唯一：同一文件既有暂存又有未暂存的改动时出现两条，`staged: true` 的是暂存区相对 base，另一条是工作区相对 base。未跟踪文件 `staged: false`。
+- `files` 最多 2000 条，超出时截断，结果带 `"truncated": true`（未截断时省略）。
+- `old` 为 base 版本，`new` 为工作区版本（`staged: true` 时为暂存区版本）；新增文件的 `old` 为 null，删除文件的 `new` 为 null。`path` 相对仓库根目录，不能是绝对路径或含 `..` 段。
+- 每侧内容上限 384 KiB，超出时 `truncated: true`、该侧为 null；两侧编码后整条响应仍超过单条消息上限（§4.1）时，两侧都为 null、`truncated: true`。非 UTF-8 或含 NUL 的内容视为二进制：`binary: true`、内容为 null。工作区里的符号链接按链接文本比较（git 存的也是它），不跟随。
+- serve 跑 git 不经 shell，关掉 pager、外部 diff、textconv 和 fsmonitor，不加可选锁；整个请求最多 5 秒。
 
 ### 6.9 `fs.watch` / `fs.unwatch`
 
@@ -874,6 +884,7 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 {"watchId": "w_1", "mode": "inotify"}   // "inotify" | "poll"
 // 事件
 {"jsonrpc":"2.0","method":"fs.changed","params":{"watchId": "w_1", "paths": ["src/app.ts"], "overflow": false}}
+// 监听结束（见下）时多一个 "ended": true
 
 // fs.unwatch params
 {"watchId": "w_1"}
@@ -881,8 +892,12 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 {}
 ```
 
-- `paths` 相对 `path`，单个事件最多 1000 条，超出时 `overflow: true`，由终端整体刷新。
-- inotify 超出 `max_user_watches` 时，退回到每 2 秒轮询一次 `git status`，`mode` 为 `"poll"`。
+- `path` 是存在的目录（不跟随符号链接），否则 `not_found`。`debounceMs` 10–10000，默认 300。`ignore` 是文件或目录名，路径里任何一段等于它就忽略，最多 256 个；省略时为 `[".git", "node_modules", "dist"]`，给了就整个替换默认值。
+- 同一目录可以有多个监听，互不影响；每个 serve 最多 32 个监听，超出返回 `too_large`。`fs.unwatch` 不存在的 `watchId` → `not_found`。
+- `paths` 相对 `path`，单个事件最多 1000 条，超出时 `overflow: true`，由终端整体刷新。新出现的子目录立即加入监听，并发一条 `overflow: true`：子目录里在加入前出现的文件可能漏报。
+- 符号链接不跟随，指向的目录不监听。
+- inotify 超出 `max_user_watches` 时，退回到每 2 秒轮询一次 `git status`，`mode` 为 `"poll"`。运行中才退回轮询时发一条 `overflow: true`，之前返回的 `mode` 不变。不在 git 仓库里的目录轮询时比较文件的元数据，最多 20000 项：开始时超出返回 `too_large`，运行中超出则结束监听。
+- 被监听的目录本身被删除或移走，或轮询超出上限时，发一条 `overflow: true, ended: true` 的 `fs.changed`，这个监听随之结束，`watchId` 失效。
 
 ### 6.10 `secret.store` / `secret.delete` / `secret.list`
 
@@ -903,6 +918,11 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 {"secrets": [{"scope": "gt-web-1", "name": "OPENAI_API_KEY", "why": "…", "createdAt": "…", "expiresAt": "…"}]}
 ```
 
+- `scope`：会话名（§6.5 newSession 的 `name` 规则）或 `global`。`name`：环境变量名 `^[A-Za-z_][A-Za-z0-9_]*$`，最多 256 字符。`value`：最多 65536 字符，不含 NUL。`why`：最多 4096 字符，不含控制字符。`ttl`：秒，1 到 2592000（30 天），省略为 86400。不合规则返回 `invalid_params`。
+- 目录名由 scope 得出：`[A-Za-z0-9_-]` 以外的字符换成 `_`。换完和另一个已有 scope 的目录相同时拒绝写入，返回 `invalid_params`；元数据里记着原来的 scope，读和删都按它核对。
+- 同名再次 `secret.store` 覆盖值和元数据（`createdAt` 也更新）。
+- `secret.list` 不列已过期的；`secret.delete` 删不存在的返回 `{"deleted": 0}`，省略 `name` 时连 scope 目录一起删。
+
 写入规则（安全相关，必须遵守）：
 
 1. **校验 shm 目录**：`/dev/shm` 和 `/tmp` 一样所有人可写，可能被其它用户抢先创建同名目录或符号链接。对 `/dev/shm/glaterm-<uid>` 做 `lstat`：必须是目录、属主为当前 uid、权限 0700、不是符号链接。不存在则以 0700 创建；校验失败则拒绝写入，返回 `internal_error`，并在 serve 日志和终端 UI 中告警。
@@ -914,9 +934,9 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 
 - 删除已过期的 secret；
-- 删除对应 tmux 会话已不存在的 scope（`global` 除外）；
-- 删除 `uploads/`、`shots/` 中超过 7 天的文件；
-- 滚动 `logs/serve.log`。
+- 删除对应 tmux 会话已不存在的 scope（`global` 除外）。只在 tmux 列出了会话、或明确报告没有 tmux 服务器时删；tmux 不可用、超时、权限错误时一律保留；
+- 删除 `uploads/`、`shots/` 中 mtime 超过 7 天的普通文件，以及 mtime 超过 7 天的空目录；不跟随符号链接；
+- 滚动 `logs/serve.log`：每行是 `<RFC 3339 时间> <helper 自己的定长消息>`，不含参数、路径和服务器上其它程序的输出；超过 5 MiB 时改名为 `serve.log.1`，覆盖旧的。
 
 已知限制：断线期间没有 serve 进程，不会清理。兜底措施：`secret run` 拒绝使用已过期的值；`/dev/shm` 在服务器重启时清空。
 
