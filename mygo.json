@@ -1,0 +1,1 @@
+{"main": "./cmd/glaterm", "i18n": {"dir": "internal/ui/locales", "source": "en"}}

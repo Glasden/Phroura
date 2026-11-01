@@ -1,0 +1,18 @@
+{
+  "@@locale": "zh-Hans",
+  "connConnecting": "正在连接 {host}…",
+  "connNeedPassphrase": "需要口令",
+  "connHostKeyFailed": "主机密钥校验失败",
+  "connAuthFailed": "认证失败，不会自动重试",
+  "connReconnecting": "连接断开，正在重连（第 {attempt} 次，{seconds, plural, =0 {立即} other {# 秒后}}）",
+  "connRetryNow": "立即重试",
+  "connDisconnected": "已断开",
+  "connReconnect": "重新连接",
+  "connDetails": "查看详情",
+  "terminalOffline": "连接断开，输入不会发送",
+  "terminalSessionEnded": "会话已结束",
+  "settingsLanguage": "语言",
+  "settingsLanguageSystem": "跟随系统",
+  "settingsLanguageWebNote": "网页预览里的部分文字重启后才会更新",
+  "mygo.ok": "确定"
+}

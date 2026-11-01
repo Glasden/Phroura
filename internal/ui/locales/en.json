@@ -1,0 +1,37 @@
+{
+  "@@locale": "en",
+  "connConnecting": "Connecting to {host}…",
+  "@connConnecting": {
+    "description": "Status bar while the SSH connection is being made. host is the SSH host alias.",
+    "placeholders": {"host": {"type": "String", "example": "devbox"}}
+  },
+  "connNeedPassphrase": "Passphrase needed",
+  "@connNeedPassphrase": {"description": "Status bar while the passphrase dialog for the private key is open."},
+  "connHostKeyFailed": "Host key verification failed",
+  "@connHostKeyFailed": {"description": "Status bar when the server's host key is unknown or changed. The connection fails; there is no button to accept the key."},
+  "connAuthFailed": "Authentication failed. glaterm won't retry automatically.",
+  "@connAuthFailed": {"description": "Status bar when the server rejected every key or password. Retrying could get the user banned, so it is never automatic."},
+  "connReconnecting": "Disconnected. Reconnecting (attempt {attempt}, {seconds, plural, =0 {now} one {in # second} other {in # seconds}})…",
+  "@connReconnecting": {
+    "description": "Status bar while reconnecting after the connection dropped. attempt counts the tries since the drop; seconds is the wait until the next one.",
+    "placeholders": {"attempt": {"type": "int", "example": "3"}, "seconds": {"type": "int", "example": "8"}}
+  },
+  "connRetryNow": "Retry now",
+  "@connRetryNow": {"description": "Button next to the reconnecting status: try again at once."},
+  "connDisconnected": "Disconnected",
+  "@connDisconnected": {"description": "Status bar after glaterm gave up reconnecting, or when automatic reconnection is off."},
+  "connReconnect": "Reconnect",
+  "@connReconnect": {"description": "Button next to the disconnected status."},
+  "connDetails": "Details",
+  "@connDetails": {"description": "Button next to a connection error; shows the error type, host and time."},
+  "terminalOffline": "Disconnected. Input won't be sent.",
+  "@terminalOffline": {"description": "Banner over the terminal while disconnected. Keys typed now are dropped, not queued."},
+  "terminalSessionEnded": "Session ended",
+  "@terminalSessionEnded": {"description": "Shown in place of the terminal when its tmux session no longer exists after reconnecting."},
+  "settingsLanguage": "Language",
+  "@settingsLanguage": {"description": "Settings › Appearance and fonts: label of the language choice."},
+  "settingsLanguageSystem": "Use system setting",
+  "@settingsLanguageSystem": {"description": "Settings › Appearance and fonts: the language choice that follows Windows. The other choices are language names in their own language."},
+  "settingsLanguageWebNote": "Some text in web previews changes after a restart.",
+  "@settingsLanguageWebNote": {"description": "Settings › Appearance and fonts: note under the language choice. WebView2 takes its language when it starts."}
+}

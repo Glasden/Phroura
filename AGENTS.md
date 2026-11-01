@@ -35,6 +35,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `internal/sshx/` | 单次 SSH 拨号：读 `~/.ssh/config`、ssh-agent、known_hosts、keepalive、口令缓存，错误分成可重试和不可重试（`Retryable`） |
 | `internal/conn/` | 连接管理：首次连接与断线重连的状态机、退避、停止条件（ADR-0005）。不依赖界面，重连后的恢复由调用方做 |
 | `internal/ui/` | 界面：三栏、表单、确认卡片。逻辑要能在 Linux 上用 `ui.NewTester` 跑 |
+| `internal/ui/locales/` | 界面文字的目录（`en.json` 为源、`zh-Hans.json` 必须完整）和生成的 `catalog_gen.go` |
 | `internal/archtest/` | 只有测试：仓库级的依赖规则（不变量 1、7） |
 | `internal/helper/` | helper 的 CLI 与 serve |
 | `spikes/<编号>-<名字>/` | 技术验证，结论写进该目录的 README 和对应 ADR。不按产品标准维护，移植进正式代码时要重新审视 |
@@ -48,6 +49,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `go vet ./...`、`GOOS=windows go vet ./...`、`gofmt -l .` | 提交前必须干净 |
 | `GLATERM_IT_SSH=1 go test ./...` | 再加上连本机 sshd 的集成测试（真的 streamlocal、direct-tcpip、tmux）；密钥的准备见 `spikes/01-mainlink/README.md` |
 | `CGO_ENABLED=0 GOOS=linux GOARCH=<arch> go build -o dist/helper/glaterm-linux-<arch> ./cmd/glaterm-helper` | 构建 helper；终端会把两个架构的产物内嵌进去 |
+| `go generate ./internal/ui/locales` | 改了界面文字的目录后重新生成 `catalog_gen.go`，和目录一起提交；测试会查它是否最新 |
 | `bash spikes/01-mainlink/build-windows.sh` | S1 的 Windows 产物（带 automation 的 exe、`drive.exe`、`ghostty-vt.dll`）到 `dist/s1/` |
 
 ## 验证阶梯

@@ -705,7 +705,7 @@ origin 解析不到会话的内容（protocol §5.6 第 1 条）放进"未归属
   - `zh-Hans.json`：必须完整；
   - 生成的 `catalog_gen.go`：提交进仓库；
   - `doc.go`：放 `//go:generate go run github.com/egoist/mygo/cmd/mygo generate ../../..`（`mygo generate` 只在给定目录读 `mygo.json`，不往上找）；
-  - `locales_test.go`。
+  - 测试：`locales_test.go`（目录完整性、生成的代码是否最新、mygo 文案覆盖、en-XA）和 `hardcoded_test.go`（硬编码文字扫描）。
 
   中文文件必须叫 `zh-Hans.json`：Windows 报告的是 zh-CN，mygo 会把它匹配到 zh-Hans。
 - **格式**：ARB 风格的 JSON，ICU MessageFormat。`mygo generate` 生成带类型的访问函数。
