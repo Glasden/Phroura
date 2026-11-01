@@ -32,7 +32,7 @@ func (a *App) loadHistory(c *connection) {
 	if c == nil || !a.live(c) || a.historyBusy || c.serveClient() == nil {
 		return
 	}
-	p, ok := historyParams(a.m.Settings.Agents, a.now())
+	p, ok := historyParams(a.m.Settings.Agents, a.hookRoots, a.now())
 	if !ok {
 		return
 	}
@@ -52,6 +52,7 @@ func (a *App) loadHistory(c *connection) {
 			}
 			a.history = list
 			a.m.Groups = attachHistory(a.m.Groups, list, a.serverHome, a.now())
+			a.showStatuses()
 			a.AfterFrame()
 		})
 	})
@@ -59,10 +60,10 @@ func (a *App) loadHistory(c *connection) {
 
 // historyParams asks for the conversations of the agents in the settings
 // that keep them where sessions.list reads, from their roots as the user
-// wrote them, one per line; lines no root could be are left out. ok is
-// false when there is no such agent: params naming none would list them
-// all.
-func historyParams(agents []view.Agent, now time.Time) (p proto.SessionsListParams, ok bool) {
+// wrote them, one per line, and the roots hooks told of (ADR-0006); lines
+// no root could be are left out. ok is false when there is no such agent:
+// params naming none would list them all.
+func historyParams(agents []view.Agent, hooks map[string][]string, now time.Time) (p proto.SessionsListParams, ok bool) {
 	p = proto.SessionsListParams{Since: now.Add(-historyWindow).UTC().Format(time.RFC3339),
 		Limit: historyLimit, Roots: map[string][]string{}}
 	for _, ag := range agents {
@@ -70,7 +71,7 @@ func historyParams(agents []view.Agent, now time.Time) (p proto.SessionsListPara
 			continue
 		}
 		roots := []string{}
-		for _, line := range strings.Split(ag.Roots, "\n") {
+		for _, line := range append(strings.Split(ag.Roots, "\n"), hooks[ag.Kind]...) {
 			line = strings.TrimSpace(line)
 			if line != "" && proto.ValidSessionRoot(line) && !slices.Contains(roots, line) && len(roots) < proto.MaxSessionRoots {
 				roots = append(roots, line)

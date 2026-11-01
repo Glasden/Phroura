@@ -151,6 +151,11 @@ func (s *session) dispatch(ctx context.Context, req *proto.Request) (any, string
 		return proto.PingResult{Time: time.Now().UTC().Format(time.RFC3339)}, "", nil
 	case proto.MethodPreviewOpen:
 		return s.previewOpen(ctx, req)
+	case proto.MethodSessionStatus:
+		if s.a.opts.OnStatus != nil {
+			return s.sessionStatus(req)
+		}
+		fallthrough
 	default:
 		return nil, "", proto.Errorf(proto.CodeMethodNotFound, "unknown method %s", clip(req.Method, maxMethodLen))
 	}
@@ -182,6 +187,9 @@ func (s *session) hello(req *proto.Request) (any, string, error) {
 	if s.a.opts.Previewer != nil {
 		methods = append(methods, proto.MethodPreviewOpen)
 	}
+	if s.a.opts.OnStatus != nil {
+		methods = append(methods, proto.MethodSessionStatus)
+	}
 	if s.a.opts.Session != nil {
 		s.session = s.a.opts.Session(p.Origin)
 	}
@@ -191,6 +199,23 @@ func (s *session) hello(req *proto.Request) (any, string, error) {
 		Methods:  methods,
 		Session:  s.session,
 	}, summary, nil
+}
+
+// sessionStatus passes a session.status on for the session the origin
+// resolved to (§5.5); one without a session succeeds doing nothing. Hooks
+// report every tool use, so its Event has no summary to log.
+func (s *session) sessionStatus(req *proto.Request) (any, string, error) {
+	var p proto.SessionStatusParams
+	if err := req.Decode(&p); err != nil {
+		return nil, "", err
+	}
+	if err := p.Validate(); err != nil {
+		return nil, "", err
+	}
+	if s.session != nil {
+		s.a.opts.OnStatus(Status{Origin: s.origin, Session: *s.session, Params: p})
+	}
+	return struct{}{}, "", nil
 }
 
 // previewOpen opens a page of the server's loopback in the preview pane

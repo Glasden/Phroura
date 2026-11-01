@@ -40,14 +40,27 @@ type Tunnels interface {
 	Ensure(ctx context.Context, host string, port int, portWait time.Duration) (proto.TunnelInfo, []string, error)
 }
 
-// Options configure Start. Session and OnEvent run on channel goroutines.
+// Options configure Start. Session, OnStatus and OnEvent run on channel
+// goroutines.
 type Options struct {
 	Previewer Previewer
 	Tunnels   Tunnels                                 // required when Previewer is set
 	Session   func(o proto.Origin) *proto.SessionInfo // nil or a nil result means null
 	RunDir    string                                  // relative to the remote home; proto.RunDir when empty
-	OnEvent   func(Event)
-	Logf      func(format string, args ...any)
+	// OnStatus takes a session.status whose origin resolved to a session
+	// (§5.5); without it the method is not offered.
+	OnStatus func(Status)
+	OnEvent  func(Event)
+	Logf     func(format string, args ...any)
+}
+
+// Status is a session.status for Session, as a hook or the CLI reported it.
+// Its params are the agent's claims, checked by Validate only: text to
+// show as untrusted, an agent session ID to check before it is used.
+type Status struct {
+	Origin  proto.Origin
+	Session proto.SessionInfo
+	Params  proto.SessionStatusParams
 }
 
 // Event is a request's activity entry. Summary is safe for log lines.

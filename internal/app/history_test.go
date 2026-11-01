@@ -94,10 +94,10 @@ func TestHistory(t *testing.T) {
 // TestHistoryParams checks that settings without an agent sessions.list
 // reads ask for nothing: params naming no agent would list them all.
 func TestHistoryParams(t *testing.T) {
-	if _, ok := historyParams([]view.Agent{{Kind: proto.AgentGemini, Roots: "~/.gemini"}}, time.Now()); ok {
+	if _, ok := historyParams([]view.Agent{{Kind: proto.AgentGemini, Roots: "~/.gemini"}}, nil, time.Now()); ok {
 		t.Error("asked for the conversations of no agent")
 	}
-	p, ok := historyParams([]view.Agent{{Kind: proto.AgentCodex, Roots: ""}}, time.Now())
+	p, ok := historyParams([]view.Agent{{Kind: proto.AgentCodex, Roots: ""}}, nil, time.Now())
 	if !ok || len(p.Roots["codex"]) != 0 || p.Roots["codex"] == nil || p.Validate() != nil {
 		t.Errorf("an agent whose roots the user cleared: %+v", p)
 	}

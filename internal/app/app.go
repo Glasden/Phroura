@@ -82,14 +82,17 @@ type App struct {
 	title                        string                             // UI thread: the window's, as last set
 	after                        func(time.Duration, func()) func() // UI thread; injected by unit tests
 	probe                        func(context.Context, string) (int, bool)
-	tmux                         *proto.TmuxSnapshot  // UI thread: channel B's last, nil before any
-	serverHome                   string               // UI thread: from channel B's hello
-	tmuxAvailable                bool                 // UI thread: from channel B's hello
-	creating                     map[string]bool      // UI thread: sessions asked for, not yet in a snapshot
-	plainShell                   bool                 // UI thread: no tmux on the server; terminals run the login shell
-	history                      []proto.AgentSession // UI thread: sessions.list's last
-	historyBusy                  bool                 // UI thread: a sessions.list in flight
-	now                          func() time.Time     // injected by unit tests
+	tmux                         *proto.TmuxSnapshot    // UI thread: channel B's last, nil before any
+	serverHome                   string                 // UI thread: from channel B's hello
+	tmuxAvailable                bool                   // UI thread: from channel B's hello
+	creating                     map[string]bool        // UI thread: sessions asked for, not yet in a snapshot
+	plainShell                   bool                   // UI thread: no tmux on the server; terminals run the login shell
+	history                      []proto.AgentSession   // UI thread: sessions.list's last
+	historyBusy                  bool                   // UI thread: a sessions.list in flight
+	now                          func() time.Time       // injected by unit tests
+	statuses                     map[string]agentStatus // UI thread: session.status by session
+	hookRoots                    map[string][]string    // UI thread: sessions.list roots hooks told of, by agent
+	historyTimer                 func()                 // UI thread: cancels a sessions.list to come
 
 	// No I/O or Post while holding mu. Workers register resources before
 	// posting them, so teardown also owns resources whose UI post never runs.

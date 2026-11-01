@@ -111,6 +111,7 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 	a.m.Groups = groupSessions(s, a.serverHome, a.m.Groups, a.m.Host.State != view.ConnConnected,
 		func(name string) bool { return a.terminals[name] != nil || a.creating[name] })
 	a.m.Groups = attachHistory(a.m.Groups, a.history, a.serverHome, a.now())
+	a.showStatuses()
 	a.AfterFrame()
 }
 

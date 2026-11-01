@@ -1,0 +1,197 @@
+package app
+
+import (
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"glaterm/internal/chana"
+	"glaterm/internal/proto"
+	"glaterm/internal/ui/icons"
+	"glaterm/internal/ui/widget"
+)
+
+// agentStatus is what session.status last said of the agent in a session
+// (protocol §5.5): the agent's claims.
+type agentStatus struct {
+	state   string
+	message string
+	kind    string    // the agent's kind, "" when nothing told it
+	id      string    // its conversation's ID, valid (proto.ValidAgentSessionID) or ""
+	at      time.Time // when it came
+}
+
+const (
+	// statusGrace is how long a status stands although the tmux snapshot
+	// shows no agent in its session: the snapshot may be older than the
+	// agent that reported it.
+	statusGrace = 5 * time.Second
+	// historySoonDelay gathers the statuses of a while into one
+	// sessions.list, for the titles they need.
+	historySoonDelay = 5 * time.Second
+	// maxHookRoots bounds the roots hooks add to an agent's (protocol §6.7).
+	maxHookRoots = 8
+)
+
+// autoName matches the names glaterm gives sessions (view.SessionName): a
+// session named otherwise was named by the user, and its row shows the
+// name rather than the conversation's title (DESIGN §9.2).
+var autoName = regexp.MustCompile(`^gt-.+-[0-9]+$`)
+
+// onStatus takes a session.status from channel A's goroutine.
+func (a *App) onStatus(s chana.Status) {
+	a.o.Platform.Post(func() {
+		if !a.shutdown {
+			a.applyStatus(s)
+		}
+	})
+}
+
+// applyStatus shows a session.status in its session's row (DESIGN §9.2):
+// its state's marker, the agent's message in the tooltip, and "updated"
+// when the agent finished a turn while the session was not shown; ended
+// turns the row back to a shell. The conversation it names gives the row
+// its title, and its transcript's configuration directory is where
+// sessions.list looks too (ADR-0006). UI thread.
+func (a *App) applyStatus(s chana.Status) {
+	name, p := s.Session.Name, s.Params
+	prev, had := a.statuses[name]
+	if p.State == proto.StateEnded {
+		delete(a.statuses, name)
+		a.editSession(name, func(row *widget.Session) {
+			if row.State != widget.SessionPending {
+				row.State = widget.SessionShell
+			}
+			row.Icon, row.Status, row.Title = icons.SquareTerminal, "", ""
+		})
+		a.AfterFrame()
+		return
+	}
+	st := agentStatus{state: p.State, message: p.Message, id: prev.id, kind: prev.kind, at: a.now()}
+	if s.Origin.Agent != nil {
+		st.kind = s.Origin.Agent.Kind
+	}
+	if p.Agent != nil {
+		st.kind = p.Agent.Kind
+		if p.Agent.SessionID != st.id {
+			st.id = ""
+			if proto.ValidAgentSessionID(p.Agent.SessionID) {
+				st.id = p.Agent.SessionID
+			}
+		}
+		a.addHookRoot(st.kind, p.Agent.TranscriptPath)
+	}
+	if a.statuses == nil {
+		a.statuses = map[string]agentStatus{}
+	}
+	a.statuses[name] = st
+	// Codex reports no running (protocol appendix B): each idle of it
+	// ends a turn.
+	finished := p.State == proto.StateIdle && (had && prev.state == proto.StateRunning || st.kind == proto.AgentCodex)
+	a.editSession(name, func(row *widget.Session) {
+		a.showStatus(row, st)
+		if finished && name != a.m.Shown {
+			row.Updated = true
+		}
+	})
+	if st.id != "" && (p.State == proto.StateIdle || a.conversationTitle(st) == "") {
+		a.historySoon()
+	}
+	a.AfterFrame()
+}
+
+// showStatus puts st into row, a pending request of glaterm's own staying
+// the marker shown.
+func (a *App) showStatus(row *widget.Session, st agentStatus) {
+	if st.kind != "" {
+		row.Icon = agentIcon(st.kind)
+	}
+	if row.State != widget.SessionPending {
+		switch st.state {
+		case proto.StateRunning:
+			row.State = widget.SessionRunning
+		case proto.StateWaiting:
+			row.State = widget.SessionWaiting
+		case proto.StateError:
+			row.State = widget.SessionError
+		default:
+			row.State = widget.SessionIdle
+		}
+	}
+	row.Status = st.message
+	if row.Status == "" && st.kind != "" {
+		row.Status = agentName(st.kind)
+	}
+	if title := a.conversationTitle(st); title != "" && autoName.MatchString(row.Name) {
+		row.Title = title
+	}
+}
+
+// conversationTitle is the title sessions.list gave st's conversation, ""
+// when it is not listed.
+func (a *App) conversationTitle(st agentStatus) string {
+	if st.id == "" {
+		return ""
+	}
+	for _, s := range a.history {
+		if s.ID == st.id && s.Agent == st.kind {
+			return s.Title
+		}
+	}
+	return ""
+}
+
+// showStatuses puts the statuses into the rows after the left column was
+// built again, from a snapshot or a list: a status of a session the
+// snapshot shows no agent in goes once it is older than statusGrace, as
+// its agent ended without saying so. UI thread.
+func (a *App) showStatuses() {
+	now := a.now()
+	for name, st := range a.statuses {
+		found := false
+		a.editSession(name, func(row *widget.Session) {
+			found = true
+			if row.State == widget.SessionShell && now.Sub(st.at) > statusGrace {
+				delete(a.statuses, name)
+				return
+			}
+			a.showStatus(row, st)
+		})
+		if !found && a.tmux != nil && !slices.ContainsFunc(a.tmux.Sessions, func(s proto.TmuxSession) bool { return s.Name == name }) {
+			delete(a.statuses, name)
+		}
+	}
+}
+
+// historySoon lists the conversations again in a while. UI thread.
+func (a *App) historySoon() {
+	if a.historyTimer != nil {
+		return
+	}
+	a.historyTimer = a.after(historySoonDelay, func() {
+		a.historyTimer = nil
+		a.loadHistory(a.current)
+	})
+}
+
+// addHookRoot adds the configuration directory of a transcript a hook
+// told of to where sessions.list looks for kind's conversations: for
+// Claude Code, <root>/projects/<project>/<id>.jsonl (protocol §6.7). UI
+// thread.
+func (a *App) addHookRoot(kind, transcript string) {
+	if kind != proto.AgentClaude || !strings.HasPrefix(transcript, "/") || !strings.HasSuffix(transcript, ".jsonl") {
+		return
+	}
+	root := path.Dir(path.Dir(path.Dir(path.Clean(transcript))))
+	if path.Base(path.Dir(path.Dir(path.Clean(transcript)))) != "projects" || root == "/" || !proto.ValidSessionRoot(root) {
+		return
+	}
+	if a.hookRoots == nil {
+		a.hookRoots = map[string][]string{}
+	}
+	if roots := a.hookRoots[kind]; !slices.Contains(roots, root) && len(roots) < maxHookRoots {
+		a.hookRoots[kind] = append(roots, root)
+	}
+}

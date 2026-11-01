@@ -183,7 +183,7 @@ func (a *App) onConnected(client *ssh.Client, reconnect bool) {
 	a.worker(func() {
 		ch, err := chana.Start(client, chana.Options{
 			Previewer: a, Tunnels: c.tunnels, Session: a.session,
-			RunDir: a.o.RunDir, OnEvent: a.onEvent, Logf: a.o.Logf,
+			RunDir: a.o.RunDir, OnStatus: a.onStatus, OnEvent: a.onEvent, Logf: a.o.Logf,
 		})
 		if err != nil {
 			a.logf("channel A setup failed (%T)", err)
