@@ -208,6 +208,9 @@ type TerminalIsland struct {
 	Radius     float32
 	Elevation  Elevation // with the focus
 	Blurred    Elevation // without it
+	// Offline lies over the terminal while the connection is down: the
+	// Scrim at 30% (§9.12).
+	Offline ui.Color
 }
 
 func buttons(c Colors, r Radii, h Heights) Buttons {
@@ -348,5 +351,6 @@ func components(t *Tokens) {
 	t.TerminalIsland = TerminalIsland{
 		Background: c.Stage, Radius: r.Lg,
 		Elevation: t.Elevation.IslandFocus, Blurred: t.Elevation.Island,
+		Offline: colorx.WithAlpha(c.Scrim, .30),
 	}
 }

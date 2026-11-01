@@ -67,6 +67,12 @@ type Model struct {
 
 	Ports  []Port
 	Helper string // the helper's version, "" before it is deployed
+	// ChannelA is the state of channel A, agents' way to the terminal
+	// (protocol §5.1).
+	ChannelA ChanAState
+	// Ended holds the mounted sessions whose tmux session ended: their
+	// island says so in place of the terminal (§9.12).
+	Ended map[string]bool
 
 	Settings Settings
 
@@ -86,7 +92,10 @@ type focusState struct {
 type Host struct {
 	Alias   string // the SSH host alias
 	State   ConnState
-	Latency time.Duration
+	Latency time.Duration // 0 while unknown
+	// Problem is why the connection is down, while State is
+	// ConnDisconnected.
+	Problem ConnProblem
 }
 
 // ConnState is the connection's state, as the status bar shows it.
@@ -97,6 +106,39 @@ const (
 	ConnConnecting
 	ConnReconnecting
 	ConnDisconnected
+)
+
+// ConnProblem is why a connection is down (§9.10).
+type ConnProblem int
+
+const (
+	// ProblemNone: the connection was up and ended.
+	ProblemNone ConnProblem = iota
+	// ProblemUnreachable: the server could not be reached, or the
+	// handshake failed before authentication.
+	ProblemUnreachable
+	// ProblemHostKey: the host key is unknown or changed (known_hosts).
+	ProblemHostKey
+	// ProblemAuth: the server refused every identity.
+	ProblemAuth
+	// ProblemNoIdentity: no private key could be used.
+	ProblemNoIdentity
+	// ProblemFailed: anything else, as an unreadable ssh config.
+	ProblemFailed
+)
+
+// ChanAState is the state of channel A (protocol §5.1).
+type ChanAState int
+
+const (
+	// ChanAPending: not set up yet, or the connection is down.
+	ChanAPending ChanAState = iota
+	// ChanAReady: listening on the server.
+	ChanAReady
+	// ChanAUnavailable: the server refused to listen (as with
+	// AllowStreamLocalForwarding no) or the setup failed: agents cannot
+	// reach the terminal; the rest works (§9.10).
+	ChanAUnavailable
 )
 
 // Group is one project's sessions (§9.13).
@@ -148,12 +190,33 @@ type RightTab struct {
 // Preview is a web preview (§9.11.2).
 type Preview struct {
 	URL string // the local URL the web view loads
+	// Current is where the page is since it last loaded, which the address
+	// bar shows: the page and the links clicked in it navigate. "" shows URL.
+	Current string
 	// Remote and Local are the tunnel's ports; Local differs from Remote
 	// when Remote was taken on this machine.
 	Remote, Local int
+	State         PreviewState
+	// Failure is why the page failed to load, as the web view describes
+	// it, for PreviewFailed.
+	Failure string
+	// CanBack and CanForward enable the toolbar's buttons.
+	CanBack, CanForward bool
 	// Page builds the web view into slot.
 	Page func(c *ui.Context, slot ui.Element)
 }
+
+// PreviewState is how a preview's page is loading (§9.11.2).
+type PreviewState int
+
+const (
+	PreviewLoaded PreviewState = iota
+	PreviewLoading
+	// PreviewSlow: still loading after 15 seconds.
+	PreviewSlow
+	// PreviewFailed: the page did not load and the server did not answer.
+	PreviewFailed
+)
 
 // Diff is the changes of a repository (§9.8).
 type Diff struct {
@@ -235,6 +298,9 @@ type Activity struct {
 	// TabID is the right island tab the entry can show again with its
 	// "Show" button, "" for none.
 	TabID string
+	// Error is the protocol's error code when the action failed, as
+	// "port_not_listening" (protocol §4.4); "" when it succeeded.
+	Error string
 	// For ActDecided.
 	Request *Confirm
 	Allowed bool
@@ -378,6 +444,7 @@ type Action struct {
 	Request string // the request's ID
 	Session string
 	Project string
+	Tab     string // a right island tab's ID
 }
 
 // ActionKind is the kind of an Action.
@@ -397,6 +464,13 @@ const (
 	DoCloseSession  // ask to confirm ending Session (§9.13)
 	DoHistory       // list Project's agent conversations that can be resumed
 	DoSwitchHost    // open the host list (§9.14)
+	// The right island's tabs; the view has already taken a closed tab
+	// away.
+	DoCloseTab
+	DoPreviewReload // reload Tab's page, as its Reload and Retry buttons do
+	DoPreviewBack
+	DoPreviewForward
+	DoPreviewOpenBrowser // open Tab's URL in the system's browser
 )
 
 // do sends a to m.Do.

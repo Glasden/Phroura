@@ -172,6 +172,76 @@ func (msgs Messages) ConnDetails() string {
 	return Catalog.Format(msgs.locale, "connDetails", nil)
 }
 
+// ConnUnreachable says "Can't reach {host}"
+// in the language the app shows.
+//
+// Status bar when the first connection failed before authentication: the
+// server did not answer, refused, or the handshake broke off. host is the
+// SSH host alias.
+func ConnUnreachable(host string) string { return In(i18n.Locale()).ConnUnreachable(host) }
+
+// ConnUnreachable says "Can't reach {host}"
+// in the language of msgs.
+//
+// Status bar when the first connection failed before authentication: the
+// server did not answer, refused, or the handshake broke off. host is the
+// SSH host alias.
+func (msgs Messages) ConnUnreachable(host string) string {
+	return Catalog.Format(msgs.locale, "connUnreachable", map[string]any{"host": host})
+}
+
+// ConnNoIdentity says "No usable private key"
+// in the language the app shows.
+//
+// Status bar when no private key file could be used to log in (none found,
+// or all of them unreadable). Never retried automatically.
+func ConnNoIdentity() string { return In(i18n.Locale()).ConnNoIdentity() }
+
+// ConnNoIdentity says "No usable private key"
+// in the language of msgs.
+//
+// Status bar when no private key file could be used to log in (none found,
+// or all of them unreadable). Never retried automatically.
+func (msgs Messages) ConnNoIdentity() string {
+	return Catalog.Format(msgs.locale, "connNoIdentity", nil)
+}
+
+// ConnFailed says "Couldn't connect to {host}"
+// in the language the app shows.
+//
+// Status bar when connecting failed for another reason, as an unreadable
+// ssh config. host is the SSH host alias.
+func ConnFailed(host string) string { return In(i18n.Locale()).ConnFailed(host) }
+
+// ConnFailed says "Couldn't connect to {host}"
+// in the language of msgs.
+//
+// Status bar when connecting failed for another reason, as an unreadable
+// ssh config. host is the SSH host alias.
+func (msgs Messages) ConnFailed(host string) string {
+	return Catalog.Format(msgs.locale, "connFailed", map[string]any{"host": host})
+}
+
+// ConnChannelAUnavailable says "Agents can't reach glaterm: channel A is unavailable"
+// in the language the app shows.
+//
+// Status bar warning when the server refused the socket agents call glaterm
+// through (for example AllowStreamLocalForwarding no). The terminal works;
+// previews from agents do not. 'channel A' is the technical name of that
+// socket; keep it.
+func ConnChannelAUnavailable() string { return In(i18n.Locale()).ConnChannelAUnavailable() }
+
+// ConnChannelAUnavailable says "Agents can't reach glaterm: channel A is unavailable"
+// in the language of msgs.
+//
+// Status bar warning when the server refused the socket agents call glaterm
+// through (for example AllowStreamLocalForwarding no). The terminal works;
+// previews from agents do not. 'channel A' is the technical name of that
+// socket; keep it.
+func (msgs Messages) ConnChannelAUnavailable() string {
+	return Catalog.Format(msgs.locale, "connChannelAUnavailable", nil)
+}
+
 // TerminalOffline says "Disconnected. Input won't be sent."
 // in the language the app shows.
 //
@@ -202,6 +272,38 @@ func TerminalSessionEnded() string { return In(i18n.Locale()).TerminalSessionEnd
 // after reconnecting.
 func (msgs Messages) TerminalSessionEnded() string {
 	return Catalog.Format(msgs.locale, "terminalSessionEnded", nil)
+}
+
+// TerminalSessionEndedDesc says "The tmux session on the server exited. Its tab stays until you close it."
+// in the language the app shows.
+//
+// Below 'Session ended', in place of the terminal whose tmux session
+// exited.
+func TerminalSessionEndedDesc() string { return In(i18n.Locale()).TerminalSessionEndedDesc() }
+
+// TerminalSessionEndedDesc says "The tmux session on the server exited. Its tab stays until you close it."
+// in the language of msgs.
+//
+// Below 'Session ended', in place of the terminal whose tmux session
+// exited.
+func (msgs Messages) TerminalSessionEndedDesc() string {
+	return Catalog.Format(msgs.locale, "terminalSessionEndedDesc", nil)
+}
+
+// TerminalReopen says "Open again"
+// in the language the app shows.
+//
+// Button below 'Session ended': starts a tmux session of the same name in
+// the tab.
+func TerminalReopen() string { return In(i18n.Locale()).TerminalReopen() }
+
+// TerminalReopen says "Open again"
+// in the language of msgs.
+//
+// Button below 'Session ended': starts a tmux session of the same name in
+// the tab.
+func (msgs Messages) TerminalReopen() string {
+	return Catalog.Format(msgs.locale, "terminalReopen", nil)
 }
 
 // SettingsLanguage says "Language"
@@ -440,6 +542,22 @@ func StatusConnected(host string, ms int) string { return In(i18n.Locale()).Stat
 // the round trip of the last keepalive.
 func (msgs Messages) StatusConnected(host string, ms int) string {
 	return Catalog.Format(msgs.locale, "statusConnected", map[string]any{"host": host, "ms": ms})
+}
+
+// StatusConnectedPlain says "{host} connected"
+// in the language the app shows.
+//
+// Status bar while connected, before the round trip to the server has been
+// measured. host is the SSH host alias.
+func StatusConnectedPlain(host string) string { return In(i18n.Locale()).StatusConnectedPlain(host) }
+
+// StatusConnectedPlain says "{host} connected"
+// in the language of msgs.
+//
+// Status bar while connected, before the round trip to the server has been
+// measured. host is the SSH host alias.
+func (msgs Messages) StatusConnectedPlain(host string) string {
+	return Catalog.Format(msgs.locale, "statusConnectedPlain", map[string]any{"host": host})
 }
 
 // TitleToggleSidebar says "Show or hide sessions"
@@ -776,6 +894,70 @@ func (msgs Messages) PreviewOpenBrowser() string {
 	return Catalog.Format(msgs.locale, "previewOpenBrowser", nil)
 }
 
+// PreviewLoadFailed says "The page didn't load"
+// in the language the app shows.
+//
+// Web preview, in place of the page when it failed to load and the server
+// did not answer either.
+func PreviewLoadFailed() string { return In(i18n.Locale()).PreviewLoadFailed() }
+
+// PreviewLoadFailed says "The page didn't load"
+// in the language of msgs.
+//
+// Web preview, in place of the page when it failed to load and the server
+// did not answer either.
+func (msgs Messages) PreviewLoadFailed() string {
+	return Catalog.Format(msgs.locale, "previewLoadFailed", nil)
+}
+
+// PreviewRetry says "Retry"
+// in the language the app shows.
+//
+// Web preview: button below 'The page didn't load' that loads the page
+// again.
+func PreviewRetry() string { return In(i18n.Locale()).PreviewRetry() }
+
+// PreviewRetry says "Retry"
+// in the language of msgs.
+//
+// Web preview: button below 'The page didn't load' that loads the page
+// again.
+func (msgs Messages) PreviewRetry() string {
+	return Catalog.Format(msgs.locale, "previewRetry", nil)
+}
+
+// PreviewSlow says "The page is still loading"
+// in the language the app shows.
+//
+// Web preview: warning strip under the toolbar when the page has been
+// loading for more than 15 seconds.
+func PreviewSlow() string { return In(i18n.Locale()).PreviewSlow() }
+
+// PreviewSlow says "The page is still loading"
+// in the language of msgs.
+//
+// Web preview: warning strip under the toolbar when the page has been
+// loading for more than 15 seconds.
+func (msgs Messages) PreviewSlow() string {
+	return Catalog.Format(msgs.locale, "previewSlow", nil)
+}
+
+// PreviewLoading says "Loading"
+// in the language the app shows.
+//
+// Web preview: what screen readers say of the progress line under the
+// toolbar while the page loads.
+func PreviewLoading() string { return In(i18n.Locale()).PreviewLoading() }
+
+// PreviewLoading says "Loading"
+// in the language of msgs.
+//
+// Web preview: what screen readers say of the progress line under the
+// toolbar while the page loads.
+func (msgs Messages) PreviewLoading() string {
+	return Catalog.Format(msgs.locale, "previewLoading", nil)
+}
+
 // DiffStaged says "Staged only"
 // in the language the app shows.
 //
@@ -1072,6 +1254,132 @@ func ActivityDecidedAt(target string, time_ string) string {
 // request was about; time is when the user decided.
 func (msgs Messages) ActivityDecidedAt(target string, time_ string) string {
 	return Catalog.Format(msgs.locale, "activityDecidedAt", map[string]any{"target": target, "time": time_})
+}
+
+// ActivityPreviewFailed says "No preview · {reason}"
+// in the language the app shows.
+//
+// Activity entry of a preview an agent asked for that could not be opened.
+// reason is one of the error* strings, as 'the port isn't listening'.
+func ActivityPreviewFailed(reason string) string {
+	return In(i18n.Locale()).ActivityPreviewFailed(reason)
+}
+
+// ActivityPreviewFailed says "No preview · {reason}"
+// in the language of msgs.
+//
+// Activity entry of a preview an agent asked for that could not be opened.
+// reason is one of the error* strings, as 'the port isn't listening'.
+func (msgs Messages) ActivityPreviewFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "activityPreviewFailed", map[string]any{"reason": reason})
+}
+
+// ErrorPortNotListening says "the port isn't listening"
+// in the language the app shows.
+//
+// Why an agent's request failed (protocol error port_not_listening):
+// nothing listens on the server's port. Lowercase: it follows a ' · '.
+func ErrorPortNotListening() string { return In(i18n.Locale()).ErrorPortNotListening() }
+
+// ErrorPortNotListening says "the port isn't listening"
+// in the language of msgs.
+//
+// Why an agent's request failed (protocol error port_not_listening):
+// nothing listens on the server's port. Lowercase: it follows a ' · '.
+func (msgs Messages) ErrorPortNotListening() string {
+	return Catalog.Format(msgs.locale, "errorPortNotListening", nil)
+}
+
+// ErrorTunnelFailed says "the tunnel couldn't be opened"
+// in the language the app shows.
+//
+// Why an agent's request failed (tunnel_failed): the server refused to
+// forward the port, or no local port was free. Lowercase.
+func ErrorTunnelFailed() string { return In(i18n.Locale()).ErrorTunnelFailed() }
+
+// ErrorTunnelFailed says "the tunnel couldn't be opened"
+// in the language of msgs.
+//
+// Why an agent's request failed (tunnel_failed): the server refused to
+// forward the port, or no local port was free. Lowercase.
+func (msgs Messages) ErrorTunnelFailed() string {
+	return Catalog.Format(msgs.locale, "errorTunnelFailed", nil)
+}
+
+// ErrorLoadFailed says "the page failed to load"
+// in the language the app shows.
+//
+// Why an agent's request failed (load_failed). Lowercase.
+func ErrorLoadFailed() string { return In(i18n.Locale()).ErrorLoadFailed() }
+
+// ErrorLoadFailed says "the page failed to load"
+// in the language of msgs.
+//
+// Why an agent's request failed (load_failed). Lowercase.
+func (msgs Messages) ErrorLoadFailed() string {
+	return Catalog.Format(msgs.locale, "errorLoadFailed", nil)
+}
+
+// ErrorInvalidParams says "invalid parameters"
+// in the language the app shows.
+//
+// Why an agent's request failed (invalid_params): the agent sent something
+// glaterm does not accept, as a URL that is not http or https. Lowercase.
+func ErrorInvalidParams() string { return In(i18n.Locale()).ErrorInvalidParams() }
+
+// ErrorInvalidParams says "invalid parameters"
+// in the language of msgs.
+//
+// Why an agent's request failed (invalid_params): the agent sent something
+// glaterm does not accept, as a URL that is not http or https. Lowercase.
+func (msgs Messages) ErrorInvalidParams() string {
+	return Catalog.Format(msgs.locale, "errorInvalidParams", nil)
+}
+
+// ErrorUnsupported says "not supported yet"
+// in the language the app shows.
+//
+// Why an agent's request failed (unsupported): this version of glaterm
+// cannot do it yet, as previews of hosts outside the server's loopback.
+// Lowercase.
+func ErrorUnsupported() string { return In(i18n.Locale()).ErrorUnsupported() }
+
+// ErrorUnsupported says "not supported yet"
+// in the language of msgs.
+//
+// Why an agent's request failed (unsupported): this version of glaterm
+// cannot do it yet, as previews of hosts outside the server's loopback.
+// Lowercase.
+func (msgs Messages) ErrorUnsupported() string {
+	return Catalog.Format(msgs.locale, "errorUnsupported", nil)
+}
+
+// ErrorNotReady says "the preview pane isn't ready"
+// in the language the app shows.
+//
+// Why an agent's request failed (not_ready). Lowercase.
+func ErrorNotReady() string { return In(i18n.Locale()).ErrorNotReady() }
+
+// ErrorNotReady says "the preview pane isn't ready"
+// in the language of msgs.
+//
+// Why an agent's request failed (not_ready). Lowercase.
+func (msgs Messages) ErrorNotReady() string {
+	return Catalog.Format(msgs.locale, "errorNotReady", nil)
+}
+
+// ErrorOther says "something went wrong"
+// in the language the app shows.
+//
+// Why an agent's request failed, for any other error. Lowercase.
+func ErrorOther() string { return In(i18n.Locale()).ErrorOther() }
+
+// ErrorOther says "something went wrong"
+// in the language of msgs.
+//
+// Why an agent's request failed, for any other error. Lowercase.
+func (msgs Messages) ErrorOther() string {
+	return Catalog.Format(msgs.locale, "errorOther", nil)
 }
 
 // CardConfirmTitle says "Needs your confirmation"

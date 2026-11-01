@@ -60,14 +60,27 @@ func center(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 				})
 			}
 		})
-		// The terminal and the empty state alternate here: each has a key of
-		// its own, and each session's terminal too (AGENTS.md pitfalls).
-		if m.Terminal != nil && m.Shown != "" {
+		// The terminal and the empty states alternate here: each has a key
+		// of its own, and each session's terminal too (AGENTS.md pitfalls).
+		switch {
+		case m.Shown != "" && m.Ended[m.Shown]:
+			// The tmux session exited: its tab stays until the user closes
+			// it (§9.12).
+			name := m.Shown
+			ui.Column(c.Key("ended-" + name)).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+				empty(c, t, icons.SquareTerminal, tx.TerminalSessionEnded(), tx.TerminalSessionEndedDesc(), tx.TerminalReopen(), func() {
+					m.do(Action{Kind: DoOpenSession, Session: name})
+				})
+			})
+		case m.Terminal != nil && m.Shown != "":
 			// The user showed it, opening the window, choosing the session or
 			// leaving the settings: typing goes there (§8 rule 6).
 			slot := ui.Box(c.Key("terminal-" + m.Shown)).Grow(1).Shrink(1).MinHeight(0)
 			m.Terminal(c, slot).AutoFocus().Bind(&m.focus.term)
-		} else {
+			if m.Host.State == ConnDisconnected || m.Host.State == ConnReconnecting {
+				offline(c, t)
+			}
+		default:
 			ui.Column(c.Key("no-tab")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 				empty(c, t, icons.SquareTerminal, tx.EmptyNoTabTitle(), tx.EmptyNoTabDesc(), tx.SidebarNewSession(), func() {
 					m.do(Action{Kind: DoNewSession})
@@ -81,6 +94,24 @@ func center(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 					Children(func() { requestCard(c, t, m, r, cardFloating) })
 			}
 		}
+	})
+}
+
+// offline lies over the terminal, under the tab bar, while the connection
+// is down (§9.12): the terminal keeps its content under a Scrim, and a
+// banner at its top says that typing goes nowhere. It takes no pointer:
+// the user can still select and copy what the terminal shows.
+func offline(c *ui.Context, t *theme.Tokens) {
+	tx := locales.In(c.Locale())
+	ui.Column(c.Key("offline")).Absolute().Top(t.Height.TabBar).Left(0).Right(0).Bottom(0).
+		Background(t.TerminalIsland.Offline).PassThrough().AlignItems(ui.Center).
+		Padding(theme.Space(3), theme.Space(3), 0, theme.Space(3)).Transition(t.Motion.Fade()).Children(func() {
+		ui.Row(c).Height(t.Height.Control).Padding(0, theme.Space(3)).Gap(theme.Space(2)).AlignItems(ui.Center).
+			Radius(t.Radius.Pill).Background(t.Color.Raised).Border(1, t.Color.Hairline).Shrink(1).MinWidth(0).
+			Children(func() {
+				icon(c, icons.WifiOff, t.Icon.Small, t.Color.Danger)
+				text(c, tx.TerminalOffline(), t.Type.Small, t.Color.Text).Shrink(1).MinWidth(0)
+			})
 	})
 }
 

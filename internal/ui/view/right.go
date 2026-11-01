@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"glaterm/internal/textsafe"
+	"glaterm/internal/textsafe/urltext"
 	"glaterm/internal/ui/icons"
 	"glaterm/internal/ui/locales"
 	"glaterm/internal/ui/theme"
@@ -30,7 +31,9 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 				bar, closed := widget.TabBar(c, &rp.Chosen, tabs)
 				bar.Grow(1).Shrink(1).MinWidth(0)
 				if closed >= 0 {
+					id := rp.Tabs[closed].ID
 					rp.close(closed)
+					m.do(Action{Kind: DoCloseTab, Tab: id})
 				}
 			})
 		}
@@ -48,7 +51,7 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 		ui.Column(c.Key("tab-"+tb.ID)).Grow(1).Shrink(1).MinHeight(0).Padding(0, 0, t.Drawer.BarHeight, 0).Children(func() {
 			switch {
 			case tb.Kind == TabPreview && tb.Preview != nil:
-				preview(c, t, tb.Preview)
+				preview(c, t, m, tb.ID, tb.Preview)
 			case tb.Kind == TabDiff && tb.Diff != nil:
 				diffView(c, t, tb.Diff)
 			}
@@ -109,18 +112,34 @@ func tabTitle(tx locales.Messages, tb RightTab) string {
 	return textsafe.MiddlePath(tb.Title, 40)
 }
 
-// preview builds a web preview (§9.11.2): its toolbar and its page.
-func preview(c *ui.Context, t *theme.Tokens, p *Preview) {
+// preview builds a web preview (§9.11.2), the right island's tab id: its
+// toolbar, with a progress line at its bottom while the page loads, and
+// its page, or why the page did not load. What lies over the page while it
+// loads is out of the page's flow, so that it never resizes the web view
+// (docs/DESIGN.md §3).
+func preview(c *ui.Context, t *theme.Tokens, m *Model, id string, p *Preview) {
 	tx := locales.In(c.Locale())
+	act := func(k ActionKind) { m.do(Action{Kind: k, Tab: id}) }
 	ui.Row(c).Height(36).Shrink(0).Padding(0, theme.Space(2)).Gap(theme.Space(1)).AlignItems(ui.Center).Children(func() {
-		widget.IconButton(c, icons.ArrowLeft, tx.PreviewBack())
-		widget.IconButton(c, icons.ArrowRight, tx.PreviewForward(), widget.Disabled(true))
-		widget.IconButton(c, icons.RotateCw, tx.PreviewReload())
+		if widget.IconButton(c, icons.ArrowLeft, tx.PreviewBack(), widget.Disabled(!p.CanBack)).Clicked() {
+			act(DoPreviewBack)
+		}
+		if widget.IconButton(c, icons.ArrowRight, tx.PreviewForward(), widget.Disabled(!p.CanForward)).Clicked() {
+			act(DoPreviewForward)
+		}
+		if widget.IconButton(c, icons.RotateCw, tx.PreviewReload()).Clicked() {
+			act(DoPreviewReload)
+		}
 		ui.Row(c).Height(t.Height.Compact+2).Grow(1).Shrink(1).MinWidth(0).Radius(t.Radius.Md).Background(t.Color.Base).
 			Padding(0, theme.Space(2.5)).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-			urlText(c, t, p.URL, t.Type.Small, t.Color.Text)
+			shown := p.URL
+			if p.Current != "" {
+				shown = p.Current
+			}
+			urlText(c, t, shown, t.Type.Small, t.Color.Text)
 			grow(c)
-			if p.Remote != 0 {
+			// The tunnel's chip only while the page is on it.
+			if p.Remote != 0 && sameOrigin(shown, p.URL) {
 				st := t.Chip.Port
 				label := ":" + strconv.Itoa(p.Remote)
 				col := st.Text
@@ -134,13 +153,49 @@ func preview(c *ui.Context, t *theme.Tokens, p *Preview) {
 				})
 			}
 		})
-		widget.IconButton(c, icons.ExternalLink, tx.PreviewOpenBrowser())
+		if widget.IconButton(c, icons.ExternalLink, tx.PreviewOpenBrowser()).Clicked() {
+			act(DoPreviewOpenBrowser)
+		}
+		if p.State == PreviewLoading || p.State == PreviewSlow {
+			ui.Progress(c.Key("loading"), -1).Label(tx.PreviewLoading()).Absolute().Left(0).Right(0).Bottom(0).Height(2)
+		}
 	})
+	if p.State == PreviewFailed {
+		// The web view hides, keeping its page; Retry shows it again as
+		// the page loads.
+		ui.Column(c.Key("failed")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+			empty(c, t, icons.TriangleAlert, tx.PreviewLoadFailed(), textsafe.Line(p.Failure, 200), tx.PreviewRetry(), func() {
+				act(DoPreviewReload)
+			})
+		})
+		return
+	}
 	page := ui.Box(c.Key("page")).Grow(1).Shrink(1).MinHeight(0).Margin(0, theme.Space(2.5), theme.Space(2.5), theme.Space(2.5)).
 		Radius(t.Radius.Md).Clip().Border(1, t.Color.Hairline)
 	if p.Page != nil {
 		p.Page(c, page)
 	}
+	if p.State == PreviewSlow {
+		// Over the page's top, painted after the web view (§9.11.2).
+		ui.Row(c.Key("slow")).Absolute().Top(36 + theme.Space(2)).Left(0).Right(0).Justify(ui.Center).PassThrough().
+			Children(func() {
+				ui.Row(c).Height(t.Height.Control).Padding(0, theme.Space(3)).Gap(theme.Space(2)).AlignItems(ui.Center).
+					Radius(t.Radius.Pill).Background(t.Color.Overlay).Border(1, t.Color.Hairline).Children(func() {
+					icon(c, icons.TriangleAlert, t.Icon.Small, t.Color.Warning)
+					text(c, tx.PreviewSlow(), t.Type.Small, t.Color.Text)
+				})
+			})
+	}
+}
+
+// sameOrigin reports whether URLs a and b have the same scheme and host.
+func sameOrigin(a, b string) bool {
+	ua, err := urltext.Parse(a)
+	if err != nil {
+		return false
+	}
+	ub, err := urltext.Parse(b)
+	return err == nil && ua.Scheme == ub.Scheme && ua.Host == ub.Host
 }
 
 // diffView builds the changes of a repository (§9.8): the header, the

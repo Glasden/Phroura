@@ -358,6 +358,10 @@ func activityRow(c *ui.Context, t *theme.Tokens, m *Model, a Activity) {
 
 // activityIcon is an entry's icon and its color.
 func activityIcon(t *theme.Tokens, a Activity) (icons.Name, ui.Color) {
+	if a.Error != "" {
+		// A Warning, not the accent: nothing waits for the user (§5.3).
+		return icons.TriangleAlert, t.Color.Warning
+	}
 	switch a.Kind {
 	case ActDiff:
 		return icons.GitCompare, t.Color.TextMuted
@@ -401,7 +405,30 @@ func activityTitle(tx locales.Messages, a Activity) string {
 		}
 		return tx.ActivityDenied(action)
 	}
+	if a.Error != "" {
+		return tx.ActivityPreviewFailed(errorText(tx, a.Error))
+	}
 	return tx.ActivityPreview(textsafe.Line(a.Title, 24))
+}
+
+// errorText says why an agent's request failed, from the protocol's
+// reason of its error (§4.4; docs/DESIGN.md §10 rule 4).
+func errorText(tx locales.Messages, reason string) string {
+	switch reason {
+	case "port_not_listening":
+		return tx.ErrorPortNotListening()
+	case "tunnel_failed":
+		return tx.ErrorTunnelFailed()
+	case "load_failed":
+		return tx.ErrorLoadFailed()
+	case "invalid_params":
+		return tx.ErrorInvalidParams()
+	case "unsupported":
+		return tx.ErrorUnsupported()
+	case "not_ready":
+		return tx.ErrorNotReady()
+	}
+	return tx.ErrorOther()
 }
 
 // activityDetail is the second line of an entry. Secret values and the

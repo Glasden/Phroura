@@ -82,6 +82,48 @@ var screens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{tx.EmptyNoTabTitle(), tx.EmptyNoTabDesc(), tx.EmptyRightTitle()}
 		}},
+	// The connection dropped: the terminal keeps its content under the
+	// offline banner, the sessions dim (§9.12, §9.10).
+	{name: "main-offline", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.Host.State, m.Host.Latency = ConnDisconnected, 0
+			for i := range m.Groups {
+				for j := range m.Groups[i].Sessions {
+					m.Groups[i].Sessions[j].Offline = true
+				}
+			}
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.TerminalOffline(), tx.ConnDisconnected()}
+		}},
+	// What can go wrong short of the connection: channel A refused, the
+	// shown session's tmux session gone, a preview that did not load, and
+	// an agent's preview that could not open (§9.10, §9.11.2, §9.12).
+	{name: "main-trouble", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.ChannelA = ChanAUnavailable
+			m.Ended = map[string]bool{"gt-atlas-1": true}
+			p := m.Right.Tabs[0].Preview
+			p.State, p.Failure = PreviewFailed, "ERR_CONNECTION_REFUSED"
+			m.Activity = append(m.Activity, Activity{Time: at(14, 12), Session: "gt-atlas-1", Kind: ActPreview,
+				Title: "Admin", Detail: "http://localhost:5174/admin", Error: "port_not_listening"})
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.ConnChannelAUnavailable(), tx.TerminalSessionEnded(), tx.TerminalReopen(),
+				tx.PreviewLoadFailed(), tx.PreviewRetry(), tx.ActivityPreviewFailed(tx.ErrorPortNotListening())}
+		}},
+	// A page loading for more than 15 seconds (§9.11.2).
+	{name: "main-slow", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.Right.Tabs[0].Preview.State = PreviewSlow
+			return m
+		},
+		want: func(tx locales.Messages) []string { return []string{tx.PreviewSlow()} }},
 	{name: "settings-appearance", w: 1440, h: 900,
 		model: settingsModel,
 		want: func(tx locales.Messages) []string {

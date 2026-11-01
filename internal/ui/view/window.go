@@ -43,7 +43,9 @@ func Window(c *ui.Context, m *Model) {
 func titleBar(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
 	l := t.Layout
-	ui.Row(c).Height(l.TitleBar).Shrink(0).AlignItems(ui.Center).Children(func() {
+	// The window's title bar is hidden (§2.1): this one moves the window
+	// where nothing interactive lies, and maximizes it on a double click.
+	ui.Row(c).Height(l.TitleBar).Shrink(0).AlignItems(ui.Center).DragWindow().Children(func() {
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(2)).Padding(0, 0, 0, theme.Space(2.5)).
 			AlignItems(ui.Center).Children(func() {
 			if m.Page == PageSettings {
@@ -211,14 +213,44 @@ func connStatus(c *ui.Context, t *theme.Tokens, m *Model) {
 	case ConnReconnecting:
 		s = tx.ConnReconnecting(1, 0)
 	case ConnDisconnected:
-		s = tx.ConnDisconnected()
+		s = problemText(tx, m.Host.Problem, alias)
 	default:
-		s = tx.StatusConnected(alias, int(m.Host.Latency.Milliseconds()))
+		if ms := m.Host.Latency.Milliseconds(); m.Host.Latency > 0 {
+			s = tx.StatusConnected(alias, int(max(ms, 1)))
+		} else {
+			s = tx.StatusConnectedPlain(alias)
+		}
 	}
-	ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Shrink(0).Children(func() {
 		dot(c, 6, connColor(t, m.Host.State))
 		text(c, s, t.Type.Caption, t.Color.TextMuted)
 	})
+	// A connection without channel A works, but agents cannot reach the
+	// terminal: a Warning dot and a sentence (§9.10).
+	if m.Host.State == ConnConnected && m.ChannelA == ChanAUnavailable {
+		rule(c, t, 12)
+		ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+			dot(c, 6, t.Color.Warning)
+			text(c, tx.ConnChannelAUnavailable(), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
+		})
+	}
+}
+
+// problemText says why the connection is down (§9.10).
+func problemText(tx locales.Messages, p ConnProblem, alias string) string {
+	switch p {
+	case ProblemUnreachable:
+		return tx.ConnUnreachable(alias)
+	case ProblemHostKey:
+		return tx.ConnHostKeyFailed()
+	case ProblemAuth:
+		return tx.ConnAuthFailed()
+	case ProblemNoIdentity:
+		return tx.ConnNoIdentity()
+	case ProblemFailed:
+		return tx.ConnFailed(alias)
+	}
+	return tx.ConnDisconnected()
 }
 
 // portChip is a port's chip in the status bar (§9.7, §9.11.6): new ports

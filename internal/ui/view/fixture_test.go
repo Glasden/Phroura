@@ -254,7 +254,7 @@ func mainModel(t testing.TB, l lang, now time.Time, pending bool) *Model {
 		Branch:   "feat/search",
 		Terminal: fakeTerminal(claudeSession(l, screen)),
 		Right: RightPane{Tabs: []RightTab{
-			{ID: "preview-search", Kind: TabPreview, Title: "Search · tags", Agent: true, Preview: &Preview{URL: "http://localhost:5173/search?tag=design", Remote: 5173, Local: 5173, Page: page(t)}},
+			{ID: "preview-search", Kind: TabPreview, Title: "Search · tags", Agent: true, Preview: &Preview{URL: "http://localhost:5173/search?tag=design", Remote: 5173, Local: 5173, CanBack: true, Page: page(t)}},
 			{ID: "diff-atlas", Kind: TabDiff, Title: "atlas-web", Agent: true, Diff: searchDiff()},
 		}},
 		Activity: activity(l, !pending),
