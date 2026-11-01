@@ -343,7 +343,9 @@ func (a *App) onEvent(e chana.Event) {
 		if a.shutdown || e.Method != proto.MethodPreviewOpen {
 			return
 		}
-		act := view.Activity{Time: e.Time, Session: a.m.Shown, Kind: view.ActPreview}
+		// One for no session the window can tell shows under all sessions
+		// only, as its tab waits unassigned.
+		act := view.Activity{Time: e.Time, Kind: view.ActPreview}
 		if e.Session != nil {
 			act.Session = e.Session.Name
 		}
@@ -396,6 +398,10 @@ func (a *App) do(action view.Action) {
 		delete(a.m.Ended, action.Session)
 	case view.DoCloseTab:
 		a.destroyPage(action.Tab)
+	case view.DoOpenUnowned:
+		a.openUnowned(action.Tab)
+	case view.DoClearUnowned:
+		a.clearUnowned(action.Tab)
 	case view.DoPreviewReload, view.DoPreviewBack, view.DoPreviewForward, view.DoPreviewOpenBrowser:
 		a.pageAction(action)
 	default:

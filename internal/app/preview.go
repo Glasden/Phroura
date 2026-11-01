@@ -31,6 +31,10 @@ type previewTab struct {
 	page      Page
 	model     *view.Preview
 	load      *previewLoad
+	// For an unassigned tab (§9.11.7): the agent that opened it, its
+	// directory, as the call said, and when.
+	agent, dir string
+	at         time.Time
 }
 
 func previewTitle(raw string) string {
@@ -81,7 +85,9 @@ func (a *App) ShowPreview(ctx context.Context, p chana.Preview) ([]string, error
 			return
 		}
 		a.AfterFrame()
-		owner := a.m.Shown
+		// Content for no session the window can tell waits in the
+		// Unassigned tab (protocol §5.6 rule 1, DESIGN §9.11.7).
+		owner := unownedOwner
 		if p.Session != nil {
 			owner = p.Session.Name
 		}
@@ -121,13 +127,16 @@ func (a *App) ShowPreview(ctx context.Context, p chana.Preview) ([]string, error
 			}
 			id := a.nextTab("p", &a.nextPreview)
 			model := &view.Preview{URL: p.URL, Remote: p.Remote, Local: p.Local, State: view.PreviewLoading, Page: page.View}
-			tab = &previewTab{id: id, owner: owner, page: page, model: model}
+			tab = &previewTab{id: id, owner: owner, page: page, model: model, dir: p.Origin.CWD, at: time.Now()}
+			if p.Origin.Agent != nil {
+				tab.agent = p.Origin.Agent.Kind
+			}
 			a.pages[id] = tab
 			right.Tabs = append(right.Tabs, view.RightTab{ID: id, Kind: view.TabPreview, Agent: true, Title: p.Title, Preview: model})
 			page.OnLoad(func(failedURL string, err error) { a.loaded(tab, failedURL, err) })
 		}
 		a.previewIDs[p.ID] = tab.id
-		if owner != a.m.Shown {
+		if owner != a.m.Shown && owner != unownedOwner {
 			// Content for a session not in front: its row says so until
 			// the user shows it (protocol §5.6 rule 1, DESIGN §9.2).
 			a.editSession(owner, func(s *widget.Session) { s.Unread++ })
@@ -139,6 +148,9 @@ func (a *App) ShowPreview(ctx context.Context, p chana.Preview) ([]string, error
 					right.Tabs[i].Title = previewTitle(p.AgentURL)
 				}
 			}
+		}
+		if owner == unownedOwner {
+			a.syncUnowned()
 		}
 		if old := tab.load; old != nil {
 			a.finishLoad(old, previewResult{warnings: []string{"superseded by a newer preview"}})
@@ -288,6 +300,9 @@ func (a *App) destroyPage(id string) {
 			right.Chosen = min(i, len(right.Tabs)-1)
 		}
 		break
+	}
+	if tab.owner == unownedOwner {
+		a.syncUnowned()
 	}
 }
 

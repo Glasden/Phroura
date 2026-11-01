@@ -120,7 +120,17 @@ func until(t *testing.T, step func(), ready func() bool) {
 	}
 }
 
+// request sends p, for the shown session unless p says otherwise. The
+// test's goroutine is the UI thread: it drains what the app posts.
 func request(h *harness, ctx context.Context, p chana.Preview) <-chan previewResult {
+	if p.Session == nil {
+		p.Session = &proto.SessionInfo{Name: h.a.m.Shown}
+	}
+	return unownedPreview(h, ctx, p)
+}
+
+// unownedPreview sends p as it is: without a session, for none.
+func unownedPreview(h *harness, ctx context.Context, p chana.Preview) <-chan previewResult {
 	done := make(chan previewResult, 1)
 	go func() { w, err := h.a.ShowPreview(ctx, p); done <- previewResult{w, err} }()
 	return done
@@ -336,7 +346,8 @@ func TestActivityMappingAndLimit(t *testing.T) {
 	if acts[0].TabID != id || acts[0].Title != "localhost:39101" || acts[0].Detail != "http://localhost:39101/path" || acts[0].Session != "gt-other-2" {
 		t.Fatalf("success %+v", acts[0])
 	}
-	if acts[1].Error != "port_not_listening" || acts[1].TabID != "" || acts[1].Title != "given" || acts[1].Session != "fallback" {
+	// For no session: it shows under all sessions only.
+	if acts[1].Error != "port_not_listening" || acts[1].TabID != "" || acts[1].Title != "given" || acts[1].Session != "" {
 		t.Fatalf("failure %+v", acts[1])
 	}
 	if acts[2].Error != "error" || acts[2].Detail != "" {
