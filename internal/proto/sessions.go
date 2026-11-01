@@ -63,7 +63,7 @@ func (p *SessionsListParams) Validate() *Error {
 			return Errorf(CodeInvalidParams, "invalid roots")
 		}
 		for _, r := range roots {
-			if !validRoot(r) {
+			if !ValidSessionRoot(r) {
 				return Errorf(CodeInvalidParams, "a root must be an absolute path or start with ~/")
 			}
 		}
@@ -92,10 +92,10 @@ func validRFC3339(s string) bool {
 	return err == nil
 }
 
-// validRoot: an absolute path or one under the home directory, "~" alone
-// included, without NUL or control characters and no longer than a path
-// may be.
-func validRoot(r string) bool {
+// ValidSessionRoot reports whether r may be a sessions.list root: an
+// absolute path or one under the home directory, "~" alone included,
+// without NUL or control characters and no longer than a path may be.
+func ValidSessionRoot(r string) bool {
 	if r == "" || len(r) > 4096 || hasControl(r) || !utf8.ValidString(r) {
 		return false
 	}

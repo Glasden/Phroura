@@ -82,11 +82,14 @@ type App struct {
 	title                        string                             // UI thread: the window's, as last set
 	after                        func(time.Duration, func()) func() // UI thread; injected by unit tests
 	probe                        func(context.Context, string) (int, bool)
-	tmux                         *proto.TmuxSnapshot // UI thread: channel B's last, nil before any
-	serverHome                   string              // UI thread: from channel B's hello
-	tmuxAvailable                bool                // UI thread: from channel B's hello
-	creating                     map[string]bool     // UI thread: sessions asked for, not yet in a snapshot
-	plainShell                   bool                // UI thread: no tmux on the server; terminals run the login shell
+	tmux                         *proto.TmuxSnapshot  // UI thread: channel B's last, nil before any
+	serverHome                   string               // UI thread: from channel B's hello
+	tmuxAvailable                bool                 // UI thread: from channel B's hello
+	creating                     map[string]bool      // UI thread: sessions asked for, not yet in a snapshot
+	plainShell                   bool                 // UI thread: no tmux on the server; terminals run the login shell
+	history                      []proto.AgentSession // UI thread: sessions.list's last
+	historyBusy                  bool                 // UI thread: a sessions.list in flight
+	now                          func() time.Time     // injected by unit tests
 
 	// No I/O or Post while holding mu. Workers register resources before
 	// posting them, so teardown also owns resources whose UI post never runs.
@@ -120,7 +123,7 @@ func New(o Options) *App {
 	a := &App{o: o, ctx: ctx, cancel: cancel, terminals: map[string]*terminalTab{},
 		pages: map[string]*previewTab{}, previewIDs: map[string]string{}, rights: map[string]*view.RightPane{},
 		closers: map[*terminal.Terminal]func(){}, teardownDone: make(chan struct{}), creating: map[string]bool{},
-		title: o.Host, probe: httpStatus}
+		title: o.Host, probe: httpStatus, now: time.Now}
 	a.after = func(d time.Duration, fn func()) func() {
 		t := time.AfterFunc(d, func() { o.Platform.Post(fn) })
 		return func() { t.Stop() }
@@ -388,6 +391,10 @@ func (a *App) do(action view.Action) {
 		a.closeSession(action.Session)
 	case view.DoRenameSession:
 		a.renameSession(action.Session, action.Name)
+	case view.DoHistory:
+		a.loadHistory(a.current)
+	case view.DoResume:
+		a.resume(action)
 	case view.DoDetach:
 		if tab := a.terminals[action.Session]; tab != nil {
 			delete(a.terminals, action.Session)

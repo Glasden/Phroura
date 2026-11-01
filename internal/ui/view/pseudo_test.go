@@ -67,6 +67,7 @@ var neverTranslated = []string{"glaterm", "Ctrl+Shift+P", "Esc", i18n.Autonym("z
 var (
 	noLetters = regexp.MustCompile(`^[^\pL]*$`)
 	timeOfDay = regexp.MustCompile(`^\d{1,2}:\d{2}(\s?[AP]M)?$`)
+	monthDay  = regexp.MustCompile(`^[A-Z][a-z]{2,3}\.? \d{1,2}$`) // CLDR's MMMd, as "Oct 31"
 	fileSize  = regexp.MustCompile(`^[\d.,]+\s?(B|KB|MB|GB)$`)
 	gitStatus = regexp.MustCompile(`^[MADR?]$`)
 	version   = regexp.MustCompile(`^helper \d+\.\d+\.\d+$`)
@@ -77,7 +78,8 @@ var (
 func isData(s string, data []string) bool {
 	s = strings.TrimPrefix(strings.TrimSpace(s), "· ")
 	switch {
-	case noLetters.MatchString(s), timeOfDay.MatchString(s), fileSize.MatchString(s), gitStatus.MatchString(s), version.MatchString(s):
+	case noLetters.MatchString(s), timeOfDay.MatchString(s), monthDay.MatchString(s), fileSize.MatchString(s),
+		gitStatus.MatchString(s), version.MatchString(s):
 		return true
 	}
 	for _, w := range neverTranslated {

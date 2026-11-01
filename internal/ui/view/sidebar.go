@@ -105,21 +105,97 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, menu [
 			askClose(m, s.Name)
 		}
 	}
-	if g.History > 0 {
-		b := ui.ButtonBase(c).Height(t.Height.Control).Radius(t.Radius.Md).Padding(0, theme.Space(2)).
+	if n := len(g.History); n > 0 {
+		open := m.history[g.Dir]
+		b := ui.ButtonBase(c.Key("history-"+g.Dir)).Height(t.Height.Control).Radius(t.Radius.Md).Padding(0, theme.Space(2)).
 			Gap(theme.Space(2)).AlignItems(ui.Center).TextColor(t.Color.TextMuted).
-			Label(tx.SidebarHistory(g.History))
+			Label(tx.SidebarHistory(n)).Expanded(open)
 		if b.Hovered() {
 			b.Background(t.Color.StateHover)
 		}
 		if b.Clicked() {
-			m.do(Action{Kind: DoHistory, Project: g.Project})
+			open = !open
+			if m.history == nil {
+				m.history = map[string]bool{}
+			}
+			m.history[g.Dir] = open
+			if open {
+				m.do(Action{Kind: DoHistory, Project: g.Project, Dir: g.Dir})
+			}
+		}
+		chevron := icons.ChevronRight
+		if open {
+			chevron = icons.ChevronDown
 		}
 		b.Children(func() {
 			icons.Icon(c, icons.History, t.Icon.Small)
-			text(c, tx.SidebarHistory(g.History), t.Type.Small, t.Color.TextMuted).Grow(1)
-			icons.Icon(c, icons.ChevronRight, t.Icon.Small)
+			text(c, tx.SidebarHistory(n), t.Type.Small, t.Color.TextMuted).Grow(1)
+			icons.Icon(c, chevron, t.Icon.Small)
 		})
+		if open {
+			shown := g.History[:min(n, maxHistoryRows)]
+			for _, h := range shown {
+				historyRow(c.Key("h-"+g.Dir+"-"+h.Agent+"-"+h.ID), t, m, g, h)
+			}
+			if n > len(shown) {
+				text(c, tx.SidebarHistoryMore(n-len(shown)), t.Type.Caption, t.Color.TextMuted).
+					Padding(theme.Space(1), theme.Space(2), theme.Space(1), theme.Space(7))
+			}
+		}
+	}
+}
+
+// maxHistoryRows is how many conversations an open history lists.
+const maxHistoryRows = 20
+
+// historyRow is one conversation of a project's history (§9.13): the
+// agent's mark, its title and the day it was last updated. The row is
+// Resume, which makes a session in the project resuming it, and a Resume
+// button takes the day's place while the pointer or the keyboard focus is
+// on the row, as a session row's … does. Its title is the server's.
+func historyRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, h Conversation) {
+	tx := locales.In(c.Locale())
+	title := textsafe.Line(h.Title, 64)
+	col := t.Color.Text
+	if title == "" {
+		title, col = tx.SidebarHistoryUntitled(), t.Color.TextMuted
+	}
+	// Off without tmux, as making a session is (§9.13).
+	row := ui.ButtonBase(c).Disabled(m.NoTmux).Height(t.Height.Control).Radius(t.Radius.Md).
+		Padding(0, theme.Space(1), 0, theme.Space(4)).Gap(theme.Space(2)).AlignItems(ui.Center).
+		Label(tx.SidebarHistoryResume(title))
+	hovered := row.Hovered()
+	if hovered {
+		row.Background(t.Color.StateHover)
+	}
+	resume := row.Clicked()
+	row.Children(func() {
+		mark := h.Mark
+		if mark == 0 {
+			mark = icons.Bot
+		}
+		icon(c, mark, t.Icon.Small, t.Color.TextMuted).Shrink(0)
+		text(c, title, t.Type.Small, col).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		// The day and the button share the row's end, the button's width,
+		// so that the row does not reflow as the pointer comes. A hidden
+		// button takes no focus: it shows as Tab reaches the row, for the
+		// next Tab to reach it.
+		ui.Box(c).Shrink(0).Children(func() {
+			b := widget.Button(c, widget.Secondary, tx.SessionResume(), widget.Compact(), widget.Disabled(m.NoTmux))
+			shown := hovered || row.FocusVisible() || b.FocusVisible()
+			if !shown {
+				b.Opacity(0).IgnoreInput(true)
+			}
+			resume = resume || b.Clicked()
+			if !shown && !h.Updated.IsZero() {
+				ui.Row(c).Absolute().Top(0).Bottom(0).Right(0).AlignItems(ui.Center).Children(func() {
+					text(c, day(c.Locale(), h.Updated), t.Type.Caption, t.Color.TextMuted).SingleLine()
+				})
+			}
+		})
+	})
+	if resume {
+		m.do(Action{Kind: DoResume, Project: g.Project, Dir: g.Dir, Agent: h.Agent, ID: h.ID})
 	}
 }
 

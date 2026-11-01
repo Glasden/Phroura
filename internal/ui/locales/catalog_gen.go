@@ -890,6 +890,54 @@ func (msgs Messages) SidebarHistory(count int) string {
 	return Catalog.Format(msgs.locale, "sidebarHistory", map[string]any{"count": count})
 }
 
+// SidebarHistoryMore says "{count} more"
+// in the language the app shows.
+//
+// Left column: under an open history listing its newest conversations, how
+// many more it holds.
+func SidebarHistoryMore(count int) string { return In(i18n.Locale()).SidebarHistoryMore(count) }
+
+// SidebarHistoryMore says "{count} more"
+// in the language of msgs.
+//
+// Left column: under an open history listing its newest conversations, how
+// many more it holds.
+func (msgs Messages) SidebarHistoryMore(count int) string {
+	return Catalog.Format(msgs.locale, "sidebarHistoryMore", map[string]any{"count": count})
+}
+
+// SidebarHistoryUntitled says "Untitled"
+// in the language the app shows.
+//
+// Left column: an agent conversation in a history whose title is unknown.
+func SidebarHistoryUntitled() string { return In(i18n.Locale()).SidebarHistoryUntitled() }
+
+// SidebarHistoryUntitled says "Untitled"
+// in the language of msgs.
+//
+// Left column: an agent conversation in a history whose title is unknown.
+func (msgs Messages) SidebarHistoryUntitled() string {
+	return Catalog.Format(msgs.locale, "sidebarHistoryUntitled", nil)
+}
+
+// SidebarHistoryResume says "Resume “{title}”"
+// in the language the app shows.
+//
+// Left column: accessible name of a conversation's row in a history;
+// choosing the row resumes the conversation in a new session. title is the
+// conversation's title.
+func SidebarHistoryResume(title string) string { return In(i18n.Locale()).SidebarHistoryResume(title) }
+
+// SidebarHistoryResume says "Resume “{title}”"
+// in the language of msgs.
+//
+// Left column: accessible name of a conversation's row in a history;
+// choosing the row resumes the conversation in a new session. title is the
+// conversation's title.
+func (msgs Messages) SidebarHistoryResume(title string) string {
+	return Catalog.Format(msgs.locale, "sidebarHistoryResume", map[string]any{"title": title})
+}
+
 // SessionMenuOpen says "Open"
 // in the language the app shows.
 //

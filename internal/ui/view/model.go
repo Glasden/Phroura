@@ -93,6 +93,8 @@ type Model struct {
 
 	focus focusState
 	forms sessionForms
+	// history: the groups whose history is open, by directory.
+	history map[string]bool
 }
 
 // focusState holds the elements the view moves the keyboard focus to at
@@ -194,9 +196,21 @@ type Group struct {
 	Project  string // the project's name, the last element of its directory
 	Dir      string // the project's directory on the server
 	Sessions []widget.Session
-	// History counts the agent conversations of the project that can be
-	// resumed, listed under a collapsed "History" row.
-	History int
+	// History is the project's agent conversations that can be resumed,
+	// newest first, listed under a collapsed "History" row (§9.13).
+	History []Conversation
+}
+
+// Conversation is an agent conversation the server keeps, which a new
+// session can resume (§9.13, ADR-0006).
+type Conversation struct {
+	Agent string // its kind
+	Mark  icons.Name
+	// ID stands for {id} in the resume command: checked with
+	// proto.ValidAgentSessionID before it comes here.
+	ID      string
+	Title   string // the server's, untrusted; "" when it has none
+	Updated time.Time
 }
 
 // RightPane is the right island's content.
@@ -581,6 +595,7 @@ type Action struct {
 	Agent   string // an agent's kind, of Settings.Agents
 	Tab     string // a right island tab's ID
 	Name    string // a session's name the user typed
+	ID      string // an agent conversation's ID, for DoResume
 }
 
 // ActionKind is the kind of an Action.
@@ -602,8 +617,11 @@ const (
 	DoNewSession
 	DoRenameSession // rename Session to Name, as the user typed it
 	DoCloseSession  // end Session, as the user confirmed (§9.13)
-	DoHistory       // list Project's agent conversations that can be resumed
-	DoSwitchHost    // open the host list (§9.14)
+	DoHistory       // the user opened Dir's history: list it again
+	// DoResume makes a session in Dir resuming Agent's conversation ID
+	// (ADR-0006).
+	DoResume
+	DoSwitchHost // open the host list (§9.14)
 	// DoRedeployHelper checks the server's helper again and deploys this
 	// build's where it differs (protocol §3).
 	DoRedeployHelper

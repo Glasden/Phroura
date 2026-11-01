@@ -172,6 +172,21 @@ var screens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.SidebarNoTmux()} }},
+	// A project's history open (§9.13), and a project that has only
+	// history: no session runs in it since the server restarted.
+	{name: "sidebar-history", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.history = map[string]bool{"/home/dev/atlas-web": true}
+			m.Groups = append(m.Groups, Group{Project: "atlas-docs", Dir: "/home/dev/atlas-docs", History: []Conversation{
+				{Agent: AgentClaude, Mark: icons.Claude, ID: "5e6f7a8b-0000-4c1d-9e2f-3a4b5c6d7e8f",
+					Title: l.s("迁移指南补上回滚步骤", "Add rollback steps to the migration guide"), Updated: at(16, 30).AddDate(0, 0, -2)},
+			}})
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SidebarHistory(3), tx.SidebarHistory(1), tx.SidebarHistoryUntitled(), tx.SessionResume(), "atlas-docs"}
+		}},
 	// What agents opened for no session the window could tell (§9.11.7).
 	{name: "right-unowned", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {

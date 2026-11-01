@@ -25,6 +25,8 @@ type fakeServe struct {
 	created  []proto.TmuxNewSessionParams
 	killed   []string
 	renamed  []proto.TmuxRenameParams
+	sessions []proto.AgentSession
+	listed   []proto.SessionsListParams
 }
 
 func (f *fakeServe) dial(context.Context) (io.ReadWriteCloser, error) {
@@ -63,6 +65,15 @@ func (f *fakeServe) dial(context.Context) (io.ReadWriteCloser, error) {
 				defer f.mu.Unlock()
 				f.renamed = append(f.renamed, p)
 				return proto.TmuxRenameResult{Name: p.NewName}, nil
+			case proto.MethodSessionsList:
+				var p proto.SessionsListParams
+				if err := req.Decode(&p); err != nil {
+					return nil, err
+				}
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				f.listed = append(f.listed, p)
+				return proto.SessionsListResult{Sessions: f.sessions}, nil
 			}
 			return nil, proto.Errorf(proto.CodeMethodNotFound, "unknown method")
 		}})

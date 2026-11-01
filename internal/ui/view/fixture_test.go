@@ -2,6 +2,7 @@ package view
 
 import (
 	_ "embed"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -159,11 +160,11 @@ func groups(l lang, state widget.SessionState) []Group {
 		first.Status = l.s("运行中 · npm run migrate:check", "Running · npm run migrate:check")
 	}
 	return []Group{
-		{Project: "atlas-web", Dir: "/home/dev/atlas-web", History: 3, Sessions: []widget.Session{
+		{Project: "atlas-web", Dir: "/home/dev/atlas-web", History: webHistory(l), Sessions: []widget.Session{
 			first,
 			{Name: "gt-atlas-2", Icon: icons.SquareTerminal, State: widget.SessionShell, Status: "npm run dev"},
 		}},
-		{Project: "atlas-api", Dir: "/home/dev/atlas-api", History: 5, Sessions: []widget.Session{
+		{Project: "atlas-api", Dir: "/home/dev/atlas-api", History: apiHistory(l), Sessions: []widget.Session{
 			{Name: "gt-api-1", Icon: icons.OpenAI, State: widget.SessionWaiting,
 				Title:  l.s("给种子数据补上 tags 字段", "Add tags to the seed data"),
 				Status: l.s("要我把 staging 的种子数据也更新吗？", "Should I update the staging seed data too?")},
@@ -358,4 +359,23 @@ func cardRequests(l lang, now time.Time) []Request {
 		origin(Request{ID: "expired", Kind: ReqConfirm, Expired: true, Arrived: now.Add(-11 * time.Minute),
 			Confirm: &Confirm{Method: ConfirmCloseTunnel, Target: ":5432"}}),
 	}
+}
+
+// webHistory and apiHistory are the projects' past conversations, newest
+// first, made up.
+func webHistory(l lang) []Conversation {
+	return []Conversation{
+		{Agent: AgentClaude, Mark: icons.Claude, ID: "3f1c9a2e-0b7d-4c55-9e21-6a8f0d4b7c11", Title: l.s("搜索结果页的空状态", "Empty state for search results"), Updated: at(11, 20)},
+		{Agent: AgentCodex, Mark: icons.OpenAI, ID: "7d2e4b18-91aa-4f03-b6c2-2c5e8f9a0d34", Title: l.s("把标签过滤器抽成组件", "Pull the tag filter into a component"), Updated: at(9, 5).AddDate(0, 0, -1)},
+		{Agent: AgentClaude, Mark: icons.Claude, ID: "b9a07c3d-5e6f-4a12-8d34-1f2e3d4c5b6a", Updated: at(17, 40).AddDate(0, 0, -3)},
+	}
+}
+
+func apiHistory(l lang) []Conversation {
+	h := make([]Conversation, 5)
+	for i := range h {
+		h[i] = Conversation{Agent: AgentCodex, Mark: icons.OpenAI, ID: fmt.Sprintf("0c4d%04d-1111-4222-8333-444455556666", i),
+			Title: l.s(fmt.Sprintf("修订 /orders 的分页参数（第 %d 轮）", i+1), fmt.Sprintf("Revise /orders paging, round %d", i+1)), Updated: at(10, 0).AddDate(0, 0, -i)}
+	}
+	return h
 }

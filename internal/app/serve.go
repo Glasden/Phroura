@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"glaterm/internal/chanb"
@@ -85,6 +86,15 @@ func (a *App) startServe(c *connection, helper string) {
 		OnState: func(s chanb.State) {
 			// The error's type alone: its text may hold the server's.
 			a.logf("channel B state %d (%T)", s.Kind, s.Err)
+			if s.Kind == chanb.Ready {
+				// Calls wait for Ready, which comes after OnHello and the
+				// first snapshot; a serve started again lists again.
+				a.o.Platform.Post(func() {
+					if a.live(c) {
+						a.loadHistory(c)
+					}
+				})
+			}
 		},
 	})
 	c.mu.Lock()
@@ -100,6 +110,7 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 	}
 	a.m.Groups = groupSessions(s, a.serverHome, a.m.Groups, a.m.Host.State != view.ConnConnected,
 		func(name string) bool { return a.terminals[name] != nil || a.creating[name] })
+	a.m.Groups = attachHistory(a.m.Groups, a.history, a.serverHome, a.now())
 	a.AfterFrame()
 }
 
@@ -107,6 +118,52 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 // else the shown session's, running its agent's launch command typed into
 // the session's shell (ADR-0006), and shows it once it is made. UI thread.
 func (a *App) newSession(act view.Action) {
+	var input string
+	if act.Agent != "" {
+		if ag := a.agent(act.Agent); ag != nil {
+			input = ag.LaunchCommand()
+		}
+		if input == "" || !proto.ValidInputLine(input) {
+			a.logf("new session: no usable launch command for %s", act.Agent)
+			return
+		}
+	}
+	a.makeSession(act, input)
+}
+
+// resume makes a session in act's project resuming its agent's
+// conversation act.ID: the agent's resume command, {id} replaced, typed
+// into the session's shell (ADR-0006). The ID came from the server, so it
+// is checked again before it goes into a command line (protocol §6.7).
+// UI thread.
+func (a *App) resume(act view.Action) {
+	ag := a.agent(act.Agent)
+	if ag == nil || act.Dir == "" || !proto.ValidAgentSessionID(act.ID) {
+		a.logf("resume: no such agent, or the conversation's ID is not valid")
+		return
+	}
+	input := strings.ReplaceAll(ag.ResumeCommand(), "{id}", act.ID)
+	if input == "" || !proto.ValidInputLine(input) {
+		a.logf("resume: no usable resume command for %s", act.Agent)
+		return
+	}
+	act.Name = ""
+	a.makeSession(act, input)
+}
+
+// agent returns the settings of the agent of kind, nil for none.
+func (a *App) agent(kind string) *view.Agent {
+	for i := range a.m.Settings.Agents {
+		if a.m.Settings.Agents[i].Kind == kind {
+			return &a.m.Settings.Agents[i]
+		}
+	}
+	return nil
+}
+
+// makeSession makes the session act asks for, typing input into its shell
+// once it starts, and shows it once it is made. UI thread.
+func (a *App) makeSession(act view.Action, input string) {
 	c := a.current
 	if c == nil || !a.live(c) || c.serveClient() == nil || !a.tmuxAvailable {
 		a.logf("new session: channel B or tmux is not available")
@@ -119,18 +176,6 @@ func (a *App) newSession(act view.Action) {
 	}
 	if dir == "" {
 		project, dir = "~", "~"
-	}
-	var input string
-	if act.Agent != "" {
-		for _, ag := range a.m.Settings.Agents {
-			if ag.Kind == act.Agent {
-				input = ag.LaunchCommand()
-			}
-		}
-		if input == "" || !proto.ValidInputLine(input) {
-			a.logf("new session: no usable launch command for %s", act.Agent)
-			return
-		}
 	}
 	name := act.Name
 	switch {
