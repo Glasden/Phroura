@@ -1,0 +1,387 @@
+// Package chanb runs the terminal's channel B client (protocol §6).
+package chanb
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"glaterm/internal/proto"
+	"glaterm/internal/version"
+)
+
+// Options configure Start. Callbacks run on channel goroutines, serially in
+// delivery order, including Logf. They must return promptly and must not call
+// Close, call RPC methods synchronously, or wait for another callback. Hello is
+// safe inside callbacks. UI users post back to their UI thread.
+type Options struct {
+	HelperPath     string
+	TmuxSocket     string
+	TmuxIntervalMs int
+	OnHello        func(proto.ServeHelloResult)
+	OnTmux         func(proto.TmuxSnapshot)
+	OnState        func(State)
+	Logf           func(format string, args ...any)
+	// Dial replaces SSH exec in tests. It must honor ctx; closing its returned
+	// stream must unblock reads and writes. It owns no shared SSH connection.
+	Dial    func(ctx context.Context) (io.ReadWriteCloser, error)
+	Backoff func(attempt int) time.Duration
+}
+
+// StateKind describes the lifecycle of serve.
+type StateKind int
+
+const (
+	Starting StateKind = iota
+	Ready
+	Restarting
+	Failed
+)
+
+// State is delivered on startup, readiness, retry, or an unrecoverable error.
+// Failed is reserved for protocol mismatches that require redeployment.
+type State struct {
+	Kind StateKind
+	Err  error
+}
+
+const setupTimeout = 15 * time.Second
+
+// stableAfter is the lifetime after which a healthy serve resets backoff.
+var stableAfter = 30 * time.Second
+
+// Client owns one serve at a time and restores its subscription after a restart.
+type Client struct {
+	opts   Options
+	ctx    context.Context
+	cancel context.CancelFunc
+	done   chan struct{}
+
+	mu    sync.Mutex
+	conn  *proto.Conn
+	hello proto.ServeHelloResult
+	ready bool
+
+	// callbacks serializes all callbacks, independently of the state lock.
+	// Notifications and subscribe results also use it to order snapshots.
+	callbacks sync.Mutex
+}
+
+// Start returns immediately and starts serve in the background. The SSH client
+// remains owned by the caller. Backoff attempts start at zero.
+func Start(ctx context.Context, client *ssh.Client, o Options) *Client {
+	ctx, cancel := context.WithCancel(ctx)
+	c := &Client{opts: o, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	if c.opts.Dial == nil {
+		c.opts.Dial = func(ctx context.Context) (io.ReadWriteCloser, error) {
+			return c.dialSSH(ctx, client)
+		}
+	}
+	if c.opts.Backoff == nil {
+		c.opts.Backoff = defaultBackoff
+	}
+	go c.run()
+	return c
+}
+
+func defaultBackoff(attempt int) time.Duration {
+	if attempt >= 5 {
+		return 30 * time.Second
+	}
+	return time.Second << max(0, attempt)
+}
+
+func (c *Client) run() {
+	defer close(c.done)
+	defer c.cancel()
+	if c.ctx.Err() != nil {
+		return
+	}
+	c.state(Starting, nil)
+	for attempt := 0; c.ctx.Err() == nil; attempt++ {
+		err, stable := c.serve()
+		if c.ctx.Err() != nil {
+			return
+		}
+		if e, ok := proto.AsError(err); ok && e.Code == proto.CodeProtocolMismatch {
+			c.state(Failed, e)
+			return
+		}
+		if err == nil {
+			err = io.EOF
+		}
+		c.state(Restarting, err)
+		if stable {
+			attempt = 0
+		}
+		timer := time.NewTimer(c.opts.Backoff(attempt))
+		select {
+		case <-c.ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
+}
+
+func (c *Client) serve() (err error, stable bool) {
+	rwc, err := c.opts.Dial(c.ctx)
+	if err != nil {
+		return err, false
+	}
+	started := time.Now()
+	var notifications uint64
+	// retired, under callbacks, silences a reader this serve no longer
+	// waits for (see the deferred cleanup).
+	retired := false
+	conn := proto.NewConn(rwc, proto.ConnOptions{OnNotify: func(method string, params json.RawMessage) {
+		if method != proto.NotifyTmuxChanged {
+			return
+		}
+		var snapshot proto.TmuxSnapshot
+		valid := json.Unmarshal(params, &snapshot) == nil && snapshot.Sessions != nil
+		c.callbacks.Lock()
+		defer c.callbacks.Unlock()
+		if retired || c.ctx.Err() != nil {
+			return
+		}
+		if !valid {
+			// Do not log remote params or decoding errors that may echo them.
+			if c.opts.Logf != nil {
+				c.opts.Logf("channel B: invalid tmux.changed params")
+			}
+			return
+		}
+		notifications++
+		if c.opts.OnTmux != nil {
+			c.opts.OnTmux(snapshot)
+		}
+	}})
+	var runErr error
+	readDone := make(chan struct{})
+	go func() {
+		runErr = conn.Run()
+		close(readDone)
+	}()
+	stop := closeOnCancel(c.ctx, conn)
+	defer func() {
+		c.mu.Lock()
+		c.conn, c.ready = nil, false
+		c.mu.Unlock()
+		conn.Close()
+		// Closing an SSH session ends a pending read on its stdout only
+		// once the peer answers the close, or the SSH connection closes
+		// (x/crypto/ssh; deploy has the same limit). Nothing waits for an
+		// unresponsive peer: the reader is retired instead, so that no
+		// callback comes from it, and it ends with the SSH connection.
+		c.callbacks.Lock()
+		retired = true
+		c.callbacks.Unlock()
+		stop()
+	}()
+
+	var hello proto.ServeHelloResult
+	err = setupCall(c.ctx, conn, proto.MethodHello, proto.ServeHelloParams{
+		Protocol: proto.Version, Terminal: version.Version,
+	}, &hello)
+	if err != nil {
+		return err, false
+	}
+	if hello.Protocol != proto.Version {
+		return proto.Errorf(proto.CodeProtocolMismatch, "serve protocol is incompatible").With("expected", proto.Version), false
+	}
+	c.mu.Lock()
+	c.hello = hello
+	c.mu.Unlock()
+	c.callbacks.Lock()
+	if c.opts.OnHello != nil {
+		c.opts.OnHello(hello)
+	}
+	c.callbacks.Unlock()
+
+	if hello.Tmux.Available {
+		c.callbacks.Lock()
+		before := notifications
+		c.callbacks.Unlock()
+		var snapshot proto.TmuxSnapshot
+		err = setupCall(c.ctx, conn, proto.MethodTmuxSubscribe,
+			proto.TmuxSubscribeParams{IntervalMs: c.opts.TmuxIntervalMs}, &snapshot)
+		if err != nil {
+			return err, false
+		}
+		// Call and OnNotify race after the response is read. A notification
+		// delivered since Call began supersedes its older initial snapshot.
+		// Only callbacks run under this lock; no I/O or state lock is held.
+		c.callbacks.Lock()
+		if notifications == before && c.opts.OnTmux != nil {
+			c.opts.OnTmux(snapshot)
+		}
+		c.callbacks.Unlock()
+	}
+	if c.ctx.Err() != nil {
+		return c.ctx.Err(), false
+	}
+	select {
+	case <-readDone:
+		return runErr, false
+	case <-conn.Done():
+		return proto.ErrClosed, false
+	default:
+	}
+	c.mu.Lock()
+	c.conn, c.ready = conn, true
+	c.mu.Unlock()
+	c.state(Ready, nil)
+	// A call that outlasts its context closes conn, before its reader ends.
+	select {
+	case <-readDone:
+		err = runErr
+	case <-conn.Done():
+		err = proto.ErrClosed
+	}
+	return err, time.Since(started) >= stableAfter
+}
+
+// closeOnCancel closes conn when ctx ends, so that its pending calls return.
+// Its stop function joins the watcher before returning.
+func closeOnCancel(ctx context.Context, conn *proto.Conn) func() {
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		select {
+		case <-ctx.Done():
+			conn.Close()
+		case <-stop:
+		}
+	}()
+	return func() { close(stop); <-done }
+}
+
+func setupCall(ctx context.Context, conn *proto.Conn, method string, params, result any) error {
+	ctx, cancel := context.WithTimeout(ctx, setupTimeout)
+	defer cancel()
+	return callCtx(ctx, conn, method, params, result)
+}
+
+// callCtx returns once ctx ends, even when the request is stuck writing to
+// a peer that stopped reading: closing an SSH session does not end that
+// write (see serve). Its conn is closed then, so the client gives this
+// serve up and starts another; the stuck write ends with the SSH
+// connection. result is only written when callCtx returns nil.
+func callCtx(ctx context.Context, conn *proto.Conn, method string, params, result any) error {
+	var raw json.RawMessage
+	done := make(chan error, 1)
+	go func() { done <- conn.Call(ctx, method, params, &raw) }()
+	select {
+	case err := <-done:
+		if err != nil || result == nil {
+			return err
+		}
+		if err := json.Unmarshal(raw, result); err != nil {
+			return fmt.Errorf("chanb: result of %s: %w", method, err)
+		}
+		return nil
+	case <-ctx.Done():
+		conn.Close()
+		return ctx.Err()
+	}
+}
+
+// Hello returns this serve's hello only while it is ready.
+func (c *Client) Hello() (proto.ServeHelloResult, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.ready || c.ctx.Err() != nil || connClosed(c.conn) {
+		return proto.ServeHelloResult{}, false
+	}
+	return c.hello, true
+}
+
+func connClosed(conn *proto.Conn) bool {
+	if conn == nil {
+		return true
+	}
+	select {
+	case <-conn.Done():
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *Client) current() (*proto.Conn, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.ready || c.ctx.Err() != nil || connClosed(c.conn) {
+		return nil, proto.Errorf(proto.CodeNotReady, "channel B is not ready")
+	}
+	return c.conn, nil
+}
+
+// NewSession forwards params without logging input or environment values.
+// A disconnection during a call returns proto.ErrClosed;
+// an unavailable serve returns not_ready. Remote *proto.Error values pass through.
+func (c *Client) NewSession(ctx context.Context, p proto.TmuxNewSessionParams) (proto.TmuxNewSessionResult, error) {
+	conn, err := c.current()
+	if err != nil {
+		return proto.TmuxNewSessionResult{}, err
+	}
+	var result proto.TmuxNewSessionResult
+	err = call(ctx, conn, proto.MethodTmuxNewSession, p, &result)
+	return result, err
+}
+
+// KillSession removes a session. Its error semantics match NewSession.
+func (c *Client) KillSession(ctx context.Context, name string) error {
+	conn, err := c.current()
+	if err != nil {
+		return err
+	}
+	return call(ctx, conn, proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: name}, nil)
+}
+
+// call is callCtx with errors that are safe to show.
+func call(ctx context.Context, conn *proto.Conn, method string, params, result any) error {
+	err := callCtx(ctx, conn, method, params, result)
+	if e, ok := proto.AsError(err); ok {
+		return e
+	}
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, proto.ErrTooLarge) {
+		return err
+	}
+	// Transport and decoder errors must not echo the request or remote text.
+	return proto.ErrClosed
+}
+
+// Close stops serve and retries, and waits for channel goroutines and callbacks.
+// Call it off the UI thread and outside callbacks. It is safe to repeat.
+func (c *Client) Close() error {
+	c.cancel()
+	<-c.done
+	return nil
+}
+
+// Done closes after shutdown has joined the channel goroutines.
+func (c *Client) Done() <-chan struct{} { return c.done }
+
+func (c *Client) state(kind StateKind, err error) {
+	c.callbacks.Lock()
+	defer c.callbacks.Unlock()
+	if c.opts.OnState != nil {
+		c.opts.OnState(State{Kind: kind, Err: err})
+	}
+}
+
+func (c *Client) logf(format string, args ...any) {
+	c.callbacks.Lock()
+	defer c.callbacks.Unlock()
+	if c.opts.Logf != nil {
+		c.opts.Logf(format, args...)
+	}
+}

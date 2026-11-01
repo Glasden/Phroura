@@ -24,6 +24,7 @@ import (
 var serverPathDirs = []string{
 	"internal/proto",
 	"internal/chana",
+	"internal/chanb",
 	"internal/deploy",
 	"internal/app",
 	"internal/helper",
