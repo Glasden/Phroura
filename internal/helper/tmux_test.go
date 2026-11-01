@@ -243,6 +243,26 @@ func TestServeRealTmux(t *testing.T) {
 	}
 	requireCode(t, p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "gt-a-1"}, nil), proto.CodeNotFound)
 	mustTmux(t, runner, "has-session", "-t", "=gt-a-10")
+	// Renames: a name starting with "-" and ending in ";" arrives whole.
+	rename := func(name, newName string) error {
+		return p.call(proto.MethodTmuxRename, proto.TmuxRenameParams{Name: name, NewName: newName}, nil)
+	}
+	if err := rename("gt-a-10", "-x;"); err != nil {
+		t.Fatal(err)
+	}
+	if findSession(waitChange(t, p, "-x;", true), "gt-a-10") != nil {
+		t.Fatal("the old name stayed")
+	}
+	requireCode(t, rename("gt-a-10", "y"), proto.CodeNotFound)
+	requireCode(t, rename("-x;", "gt-项目-一"), proto.CodeInvalidParams)
+	requireCode(t, rename("-x;", "bad name"), proto.CodeInvalidParams)
+	if err := rename("-x;", "-x;"); err != nil {
+		t.Fatal(err)
+	}
+	if err := rename("-x;", "gt-a-10"); err != nil {
+		t.Fatal(err)
+	}
+	mustTmux(t, runner, "has-session", "-t", "=gt-a-10")
 	// Existing external names need not satisfy newSession's name rules.
 	mustTmux(t, runner, "new-session", "-d", "-s", "external session", "-c", home)
 	if err := p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "external session"}, nil); err != nil {

@@ -168,6 +168,41 @@ func TestTmuxKillSessionValidate(t *testing.T) {
 	}
 }
 
+func TestTmuxRenameValidate(t *testing.T) {
+	// The vector of §6.5.
+	m := read(t, `{"jsonrpc":"2.0","id":3,"method":"tmux.renameSession","params":{"name":"gt-web-2","newName":"web-login"}}`)
+	var p TmuxRenameParams
+	if err := (&Request{Method: m.Method, Params: m.Params}).Decode(&p); err != nil || m.Method != MethodTmuxRename {
+		t.Fatalf("%+v: %v", m, err)
+	}
+	if p != (TmuxRenameParams{Name: "gt-web-2", NewName: "web-login"}) || p.Validate() != nil {
+		t.Fatalf("vector params %+v: %v", p, p.Validate())
+	}
+	b, _ := json.Marshal(TmuxRenameResult{Name: "web-login"})
+	if string(b) != `{"name":"web-login"}` {
+		t.Errorf("result = %s", b)
+	}
+	for _, tc := range []struct {
+		name, newName string
+		ok            bool
+	}{
+		{"my session", "gt-web-3", true}, // an external name may be renamed
+		{"gt-web-1", "gt-web-1", true},
+		{"gt-a-1:", "x", false},
+		{"", "x", false},
+		{"gt-web-1", "web login", false},
+		{"gt-web-1", "web.1", false},
+		{"gt-web-1", "web;", true}, // escaped for tmux (§6.5)
+		{"gt-web-1", "", false},
+		{"gt-web-1", strings.Repeat("a", MaxSessionNameLen+1), false},
+	} {
+		p := TmuxRenameParams{Name: tc.name, NewName: tc.newName}
+		if e := p.Validate(); (e == nil) != tc.ok {
+			t.Errorf("%q → %q: %v, want ok %v", tc.name, tc.newName, e, tc.ok)
+		}
+	}
+}
+
 // A request's raw bytes that are not UTF-8 come out of decoding as
 // U+FFFD; the params do not pass as what they became.
 func TestChannelBDecodedInvalidUTF8(t *testing.T) {

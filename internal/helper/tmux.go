@@ -237,6 +237,31 @@ func (t tmuxRunner) killSession(ctx context.Context, name string) error {
 	return nil
 }
 
+func (t tmuxRunner) renameSession(ctx context.Context, p proto.TmuxRenameParams) (any, error) {
+	exists, err := t.exists(ctx, p.Name)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, proto.Errorf(proto.CodeNotFound, "session does not exist")
+	}
+	if p.NewName == p.Name {
+		return proto.TmuxRenameResult{Name: p.NewName}, nil
+	}
+	taken, err := t.exists(ctx, p.NewName)
+	if err != nil {
+		return nil, err
+	}
+	if taken {
+		return nil, proto.Errorf(proto.CodeInvalidParams, "session already exists")
+	}
+	// "--": a new name may start with "-".
+	if _, err := t.run(ctx, "rename-session", "-t", "="+p.Name, "--", p.NewName); err != nil {
+		return nil, proto.Errorf(proto.CodeInternalError, "tmux session rename failed")
+	}
+	return proto.TmuxRenameResult{Name: p.NewName}, nil
+}
+
 func sortedKeys(values map[string]string) []string {
 	keys := make([]string, 0, len(values))
 	for key := range values {

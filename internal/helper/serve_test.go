@@ -109,7 +109,7 @@ func TestServeHelloAndDispatch(t *testing.T) {
 		t.Fatalf("unavailable tool = %s", b)
 	}
 	for _, method := range proto.ChannelBMethods {
-		if method == proto.MethodTmuxSubscribe || method == proto.MethodTmuxNewSession || method == proto.MethodTmuxKillSession {
+		if method == proto.MethodTmuxSubscribe || method == proto.MethodTmuxNewSession || method == proto.MethodTmuxKillSession || method == proto.MethodTmuxRename {
 			continue
 		}
 		requireCode(t, p.call(method, nil, nil), proto.CodeUnsupported)
@@ -119,6 +119,7 @@ func TestServeHelloAndDispatch(t *testing.T) {
 	requireCode(t, p.call(proto.MethodTmuxSubscribe, nil, nil), proto.CodeUnsupported)
 	requireCode(t, p.call(proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "gt-test-1", CWD: "/"}, nil), proto.CodeUnsupported)
 	requireCode(t, p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "external session"}, nil), proto.CodeUnsupported)
+	requireCode(t, p.call(proto.MethodTmuxRename, proto.TmuxRenameParams{Name: "external session", NewName: "gt-test-1"}, nil), proto.CodeUnsupported)
 	env.Username = func() (string, error) { return "", errors.New("unavailable") }
 	p2 := newServePeer(t, env)
 	if got := p2.hello(t); got.User != "fallback" {

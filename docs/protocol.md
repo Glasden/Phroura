@@ -666,7 +666,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 |---|---|---|
 | `ports.subscribe` | 订阅远端监听端口 | `ports.changed` |
 | `tmux.subscribe` | 订阅 tmux 会话结构 | `tmux.changed` |
-| `tmux.newSession` / `tmux.killSession` | 新建或关闭会话 | — |
+| `tmux.newSession` / `tmux.killSession` / `tmux.renameSession` | 新建、关闭或重命名会话 | — |
 | `path.resolve` | 把终端输出里点到的文本解析成文件路径 | — |
 | `sessions.list` | 读取 agent 的会话记录 | — |
 | `git.changes` / `git.fileVersions` | git 变更列表和单文件新旧内容 | — |
@@ -705,7 +705,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 - 实现：读 `/proc/net/tcp` 与 `/proc/net/tcp6` 中状态为 `0A`（LISTEN）的行，通过 `/proc/<pid>/fd` 的 socket inode 找到 pid。
 - 自动转发策略在终端侧，以下仅供参考，不属于协议：只考虑连接之后新出现的端口、进程属于当前用户、不在忽略列表中；默认只建隧道并显示提示条，不自动打开预览。
 
-### 6.5 `tmux.subscribe` / `tmux.newSession` / `tmux.killSession`
+### 6.5 `tmux.subscribe` / `tmux.newSession` / `tmux.killSession` / `tmux.renameSession`
 
 ```jsonc
 // tmux.subscribe params
@@ -763,6 +763,11 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 {"name": "gt-web-2"}
 // tmux.killSession result
 {}
+
+// tmux.renameSession params
+{"name": "gt-web-2", "newName": "web-login"}
+// tmux.renameSession result
+{"name": "web-login"}
 ```
 
 - `name`：1 到 64 个字符，不含 `.`、`:`（tmux 不允许）、空白和控制字符，否则返回 `invalid_params`。各个字符串参数（`name`、`input`、`env` 和 `options` 的值）不能含格式字符（Unicode Cf）、U+2028/U+2029 和 U+FFFD：解码时非法的 UTF-8 会变成 U+FFFD，拒绝它才拒绝得了非法字节。glaterm 自动起的名字是 `gt-<项目>-<n>`（ADR-0002），项目名里不合规则的字符换成 `_`。
@@ -772,6 +777,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 - `input`：会话照常起登录 shell，serve 再把这一行当作用户输入发进去（`tmux send-keys -l` 发文字，再发 `Enter`），一键新建和恢复 agent 都用它（ADR-0006）。内容是用户在设置里写的启动命令或恢复命令，终端原样转发、不做转义；必须是一行，含换行或其它控制字符时返回 `invalid_params`。同时给了 `command` 和 `input` 也返回 `invalid_params`。
 - 会话建好就返回，不等 `input` 里的程序起来。新会话在下一次 `tmux.changed` 里出现。
 - `tmux.killSession` 的 `name` 可以是不合 newSession 规则的已有会话名（比如用户自己建的带空格的会话），但不能为空、超过 256 个字符，或含 `.`、`:`、控制字符：这几种会被 tmux 当作窗口、窗格的目标，关掉别的会话，返回 `invalid_params`。会话不存在时返回 `not_found`。
+- `tmux.renameSession`：`name` 按 killSession 的规则，`newName` 按 newSession 的 `name` 规则，不合规则返回 `invalid_params`；`name` 不存在返回 `not_found`，`newName` 已被别的会话占用返回 `invalid_params`，两者相同时什么也不做、直接成功。挂载着这个会话的客户端跟着改名，不会断开；新名字在下一次 `tmux.changed` 里出现。
 - 挂载会话时，终端在带 PTY 的 session 通道里执行 `tmux attach -t =<name>`（`=` 前缀表示精确匹配）。
 - 服务器没有 tmux 时，这几个方法返回 `unsupported`。
 

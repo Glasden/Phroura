@@ -15,6 +15,7 @@ const (
 	MethodTmuxSubscribe   = "tmux.subscribe"
 	MethodTmuxNewSession  = "tmux.newSession"
 	MethodTmuxKillSession = "tmux.killSession"
+	MethodTmuxRename      = "tmux.renameSession"
 	MethodPathResolve     = "path.resolve"
 	MethodSessionsList    = "sessions.list"
 	MethodGitChanges      = "git.changes"
@@ -34,7 +35,7 @@ const (
 // method_not_found.
 var ChannelBMethods = []string{
 	MethodPortsSubscribe, MethodTmuxSubscribe, MethodTmuxNewSession, MethodTmuxKillSession,
-	MethodPathResolve, MethodSessionsList, MethodGitChanges, MethodGitFileVersions,
+	MethodTmuxRename, MethodPathResolve, MethodSessionsList, MethodGitChanges, MethodGitFileVersions,
 	MethodFSWatch, MethodFSUnwatch, MethodSecretStore, MethodSecretDelete, MethodSecretList,
 }
 
@@ -213,10 +214,40 @@ var optionName = regexp.MustCompile(`^@?[a-z][a-z0-9-]{0,63}$`)
 // as a window or a pane, is refused with CodeInvalidParams. Names of
 // sessions glaterm did not make may hold spaces.
 func (p *TmuxKillSessionParams) Validate() *Error {
-	if p.Name == "" || utf8.RuneCountInString(p.Name) > 256 || strings.ContainsAny(p.Name, ".:") || hasControl(p.Name) {
+	if !validTarget(p.Name) {
 		return Errorf(CodeInvalidParams, "name must be a tmux session's name")
 	}
 	return nil
+}
+
+// validTarget reports whether name may name an existing session in a
+// target: one tmux could have given a session, without what a target reads
+// as a window or a pane.
+func validTarget(name string) bool {
+	return name != "" && utf8.RuneCountInString(name) <= 256 && !strings.ContainsAny(name, ".:") && !hasControl(name)
+}
+
+// TmuxRenameParams are the params of tmux.renameSession.
+type TmuxRenameParams struct {
+	Name    string `json:"name"`
+	NewName string `json:"newName"`
+}
+
+// Validate checks the params as serve must (§6.5): Name as killSession's,
+// NewName as newSession's.
+func (p *TmuxRenameParams) Validate() *Error {
+	if !validTarget(p.Name) {
+		return Errorf(CodeInvalidParams, "name must be a tmux session's name")
+	}
+	if !ValidSessionName(p.NewName) {
+		return Errorf(CodeInvalidParams, "newName must be 1-%d characters without '.', ':', spaces or control characters", MaxSessionNameLen)
+	}
+	return nil
+}
+
+// TmuxRenameResult is the result of tmux.renameSession.
+type TmuxRenameResult struct {
+	Name string `json:"name"`
 }
 
 // TmuxNewSessionResult is the result of tmux.newSession.

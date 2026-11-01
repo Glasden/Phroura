@@ -129,6 +129,15 @@ func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error
 			return nil, err
 		}
 		return nil, s.tmux.killSession(ctx, p.Name)
+	case proto.MethodTmuxRename:
+		var p proto.TmuxRenameParams
+		if err := req.Decode(&p); err != nil {
+			return nil, err
+		}
+		if err := p.Validate(); err != nil {
+			return nil, err
+		}
+		return s.tmux.renameSession(ctx, p)
 	}
 	for _, method := range proto.ChannelBMethods {
 		if req.Method == method {
