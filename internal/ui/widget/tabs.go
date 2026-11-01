@@ -32,11 +32,16 @@ type Tab struct {
 // index of a tab the user closed in this frame, or -1. Changed on the bar
 // reports a new choice. The chosen tab lies on StateActive in weight 500,
 // never the accent (§9). The arrows, Home and End move the choice while a
-// tab has the focus.
+// tab has the focus. With *selected out of range, as -1, no tab is chosen
+// until the user chooses one: the right island shows its activity then
+// (§3.2 rule 4).
 func TabBar(c *ui.Context, selected *int, tabs []Tab) (ui.Element, int) {
 	t := theme.Of(c)
 	closed := -1
-	p := ui.TabsBase(c, selected, len(tabs))
+	// TabsBase keeps its choice in range; *selected changes only when the
+	// user chooses.
+	sel := *selected
+	p := ui.TabsBase(c, &sel, len(tabs))
 	bar := ui.ScrollHorizontal(c).Height(t.Height.TabBar).Shrink(0).AlignItems(ui.Center)
 	bar.Children(func() {
 		p.List.Height(t.Height.TabBar).Padding(0, theme.Space(1.5)).Gap(theme.Space(.5)).AlignItems(ui.Center).
@@ -49,6 +54,7 @@ func TabBar(c *ui.Context, selected *int, tabs []Tab) (ui.Element, int) {
 			})
 	})
 	if p.List.Changed() {
+		*selected = sel
 		bar.SetChanged()
 	}
 	return bar, closed
