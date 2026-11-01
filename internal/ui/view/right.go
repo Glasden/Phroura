@@ -61,7 +61,7 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 			scrim := ui.ButtonBase(c.Key("scrim")).Absolute().Top(t.Height.TabBar).Left(0).Right(0).Bottom(0).
 				Background(t.Drawer.Scrim).Label(tx.DrawerCollapse()).Transition(t.Motion.Fade())
 			if scrim.Clicked() {
-				m.Drawer.Expanded = false
+				m.collapseDrawer(c)
 			}
 		}
 		drawer(c, t, m, mode)

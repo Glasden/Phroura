@@ -62,9 +62,11 @@ func center(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 		})
 		// The terminal and the empty state alternate here: each has a key of
 		// its own, and each session's terminal too (AGENTS.md pitfalls).
-		pad := t.Layout.TerminalPadding
 		if m.Terminal != nil && m.Shown != "" {
-			m.Terminal(c, ui.Box(c.Key("terminal-"+m.Shown)).Grow(1).Shrink(1).MinHeight(0).Padding(pad.Y, pad.X))
+			// The user showed it, opening the window, choosing the session or
+			// leaving the settings: typing goes there (§8 rule 6).
+			slot := ui.Box(c.Key("terminal-" + m.Shown)).Grow(1).Shrink(1).MinHeight(0)
+			m.Terminal(c, slot).AutoFocus().Bind(&m.focus.term)
 		} else {
 			ui.Column(c.Key("no-tab")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 				empty(c, t, icons.SquareTerminal, tx.EmptyNoTabTitle(), tx.EmptyNoTabDesc(), tx.SidebarNewSession(), func() {

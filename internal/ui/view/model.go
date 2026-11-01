@@ -46,8 +46,12 @@ type Model struct {
 	// none.
 	Branch string
 	// Terminal builds the shown session's terminal into slot, which is
-	// laid out and padded. Nil leaves the island empty.
-	Terminal func(c *ui.Context, slot ui.Element)
+	// laid out, and returns the element that takes the keys. The terminal
+	// pads itself (theme's Terminal.Padding, terminal.Options.Padding), so
+	// that a click on the padding is on it. It gets the focus as it
+	// appears, and back when the user collapses the drawer (docs/DESIGN.md
+	// §8). Nil leaves the island empty.
+	Terminal func(c *ui.Context, slot ui.Element) ui.Element
 	// TermSize is the terminal's size in cells, for the status bar.
 	TermSize struct{ Cols, Rows int }
 
@@ -68,6 +72,14 @@ type Model struct {
 
 	// Do carries out what the user chose; nil drops it.
 	Do func(Action)
+
+	focus focusState
+}
+
+// focusState holds the elements the view moves the keyboard focus to at
+// the user's doing (docs/DESIGN.md §8).
+type focusState struct {
+	term, collapse ui.Handle
 }
 
 // Host is the server and the connection to it (§9.10).

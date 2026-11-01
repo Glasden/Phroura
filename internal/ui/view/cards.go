@@ -112,13 +112,14 @@ func cardHead(c *ui.Context, t *theme.Tokens, m *Model, r *Request, place cardPl
 				return
 			}
 			if widget.IconButton(c, icons.ChevronUp, tx.DrawerExpand(), widget.Compact(), widget.Disabled(!armed)).Shrink(0).Clicked() {
-				m.Drawer.Expanded = true
+				m.expandDrawer(c)
 			}
 			if widget.Button(c, widget.Ghost, tx.CardLater(), widget.Compact(), widget.Disabled(!armed)).Shrink(0).Clicked() {
 				if m.Drawer.Later == nil {
 					m.Drawer.Later = map[string]bool{}
 				}
 				m.Drawer.Later[r.ID] = true
+				m.refocus(c)
 			}
 		})
 		text(c, origin(r), small, t.Color.TextMuted).MinWidth(0)
@@ -274,14 +275,14 @@ func confirmBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, armed boo
 	}
 	ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Start).Padding(theme.Space(.5), 0, 0, 0).Children(func() {
 		if widget.Button(c, widget.Primary, tx.CardAllow(), widget.Disabled(!armed)).Clicked() {
-			m.do(Action{Kind: DoAllow, Request: r.ID})
+			m.decide(c, Action{Kind: DoAllow, Request: r.ID})
 		}
 		if q.Grant != "" && q.Method != ConfirmDownloadOpen && q.Method != ConfirmExecutable {
 			// Start-aligned: the button keeps its width, whatever the
 			// scope under it.
 			ui.Column(c).Gap(theme.Space(1)).Shrink(1).MinWidth(0).AlignItems(ui.Start).Children(func() {
 				if widget.Button(c, widget.Secondary, tx.CardAllowAlways(), widget.Disabled(!armed)).Clicked() {
-					m.do(Action{Kind: DoAllowAlways, Request: r.ID})
+					m.decide(c, Action{Kind: DoAllowAlways, Request: r.ID})
 				}
 				grant := tx.CardGrant(textsafe.Line(q.Grant, 48))
 				if q.Method == ConfirmDownload {
@@ -292,7 +293,7 @@ func confirmBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, armed boo
 		}
 		grow(c)
 		if widget.Button(c, widget.Ghost, tx.CardDeny(), widget.Disabled(!armed)).Clicked() {
-			m.do(Action{Kind: DoDeny, Request: r.ID})
+			m.decide(c, Action{Kind: DoDeny, Request: r.ID})
 		}
 	})
 }
@@ -458,10 +459,10 @@ func secretBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, armed bool
 			save = tx.SecretRetry()
 		}
 		if widget.Button(c, widget.Primary, save, widget.Disabled(!armed)).Clicked() {
-			m.do(Action{Kind: DoSaveSecret, Request: r.ID})
+			m.decide(c, Action{Kind: DoSaveSecret, Request: r.ID})
 		}
 		if widget.Button(c, widget.Ghost, tx.DialogCancel(), widget.Disabled(!armed)).Clicked() {
-			m.do(Action{Kind: DoCancel, Request: r.ID})
+			m.decide(c, Action{Kind: DoCancel, Request: r.ID})
 		}
 	})
 	ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Start).Children(func() {
@@ -552,7 +553,7 @@ func pickBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, armed bool) 
 		}
 		grow(c)
 		if widget.Button(c, widget.Ghost, tx.DialogCancel(), widget.Disabled(!armed)).Clicked() {
-			m.do(Action{Kind: DoCancel, Request: r.ID})
+			m.decide(c, Action{Kind: DoCancel, Request: r.ID})
 		}
 	})
 }

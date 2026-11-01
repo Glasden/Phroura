@@ -11,7 +11,7 @@
 
 - **正式的终端**：`cmd/glaterm` 和 `internal/ui` 的界面代码还没有，S1 的界面在 `spikes/01-mainlink/app`。从 S1 移植，并处理它 README 里的"发现"和"移植清单"；状态里存拼好的英文的地方改成枚举（DESIGN §10）。启动时 `SetName("glaterm")`、调用 `fonts.Register()`，界面文字走 `internal/ui/locales`。
 - **基础组件**（DESIGN §9）：标签的拖动重排；会话列表本身（上下键、增删的 Collapse 过渡）；常驻动效在窗口最小化时暂停（§7.3）还没接，要在 theme 里加暂停标志、widget 的 Draw 回调读它。`widget.Frame`、按钮、三栏 Pane、标签条、分段控件、开关、弹出层、菜单和右键菜单、下拉、字体选择器、对话框（含确认对话框）、toast（含操作和关闭按钮）、会话行、测试夹具 `internal/ui/uitest` 和不可信文本的清洗函数（`internal/textsafe`）已有。无窗口测试覆盖不到、要到 Windows 上验证的：标签的中键关闭（发不出中键），菜单开着时再次右键、按下和松开落在同一帧时在新位置重开。
-- **参考界面的缺口**（`internal/ui/view`，基准在 `docs/screens/`）：卡片进场的淡入；活动流跟随最新一条（`ui.List` 的 FollowEnd）；隐私输入的多行值；右栏的文件、图片、目录视图；标题栏拖动窗口；"显示全部字体"按 `ui.FontFamilies()` 的顺序；动态条上打开新预览的按钮。要到 Windows 上验证的：终端有焦点时 Esc 进终端、不收回抽屉。
+- **参考界面的缺口**（`internal/ui/view`，基准在 `docs/screens/`）：卡片进场的淡入；活动流跟随最新一条（`ui.List` 的 FollowEnd）；隐私输入的多行值；右栏的文件、图片、目录视图；标题栏拖动窗口；"显示全部字体"按 `ui.FontFamilies()` 的顺序；动态条上打开新预览的按钮。
 - **断线重连的终端侧**（ADR-0005）：sshx 的错误分类和 `internal/conn` 的状态机已有。剩下：终端接入 `conn.Manager`，重连后按 ADR 的顺序恢复（helper、serve 和订阅、通道 A、各标签 attach、隧道），断线遮罩丢弃输入，窗口获得焦点时立即重试，设置页的三个设置项。
 - **helper 的其余命令**：protocol §7.1 里除 `ping`、`preview`、`version` 以外的命令和 `serve`（通道 B）都还是返回 unsupported 的存根；`hook` 是什么都不做的空实现，§7.5 的状态上报还没做。
 - **e2e 驱动**：经 automation socket 跑场景、存截图的测试驱动，从 `spikes/01-mainlink/drive` 起步。只管驱动界面，不管程序怎么送到 Windows 上。

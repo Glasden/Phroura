@@ -68,11 +68,13 @@ func drawer(c *ui.Context, t *theme.Tokens, m *Model, mode drawerState) {
 	box := ui.Column(c.Key("drawer")).Absolute().Left(0).Right(0).Bottom(0).Height(h).
 		Radius(d.Radius, d.Radius, 0, 0).Background(d.Background).Clip().
 		Transition(ui.ElementTransition{Duration: t.Motion.Drawer.Duration, Ease: t.Motion.Drawer.Ease, Size: true})
-	// Esc collapses it (§9.9) while the focus is in it: a shortcut of the
-	// window's would come before the terminal's keys (mygo's terminal
-	// plugin), and take the Esc that interrupts the agent.
-	if mode == drawerExpanded && box.Shortcut(0, ui.KeyEscape) {
-		m.Drawer.Expanded = false
+	// Esc collapses it (§9.9) unless the terminal has the focus: a shortcut
+	// of the window's comes before the terminal's keys (mygo's terminal
+	// plugin), and would take the Esc that interrupts the agent. So it is
+	// the window's only while the focus is elsewhere: in the drawer, or on
+	// nothing, where a click in the drawer off its controls leaves it.
+	if mode == drawerExpanded && !m.focus.term.FocusWithin(c) && c.Shortcut(0, ui.KeyEscape) {
+		m.collapseDrawer(c)
 	}
 	d.Elevation.Apply(box).Children(func() {
 		switch mode {
@@ -98,7 +100,7 @@ func activityBar(c *ui.Context, t *theme.Tokens, m *Model) {
 		b.Background(t.Color.StateHover)
 	}
 	if b.Clicked() {
-		m.Drawer.Expanded = true
+		m.expandDrawer(c)
 	}
 	b.Children(func() {
 		barLine(c, t, m)
@@ -155,13 +157,58 @@ func compactBar(c *ui.Context, t *theme.Tokens, m *Model) {
 	}
 	if b.Clicked() {
 		m.Panes.RightHidden = false
+		// With a card waiting, it peeks in the drawer instead.
 		m.Drawer.Expanded = m.floating() == nil
+		m.refocus(c)
 	}
 	b.Children(func() {
 		icon(c, icons.Activity, t.Icon.Small, t.Color.TextMuted)
 		barLine(c, t, m)
 		pendingChip(c, t, m)
 	})
+}
+
+// expandDrawer expands the drawer at the user's doing (§3.2 rule 1), and
+// refocuses: the bar or button the user clicked had the focus, and is gone
+// in the next frame.
+func (m *Model) expandDrawer(c *ui.Context) {
+	m.Drawer.Expanded = true
+	m.refocus(c)
+}
+
+// collapseDrawer collapses it at the user's doing, and refocuses: what had
+// the focus in the drawer is gone in the next frame.
+func (m *Model) collapseDrawer(c *ui.Context) {
+	m.Drawer.Expanded = false
+	m.refocus(c)
+}
+
+// decide carries out the user's decision on a card, and refocuses.
+func (m *Model) decide(c *ui.Context, a Action) {
+	m.do(a)
+	m.refocus(c)
+}
+
+// refocus gives the focus to where the user works, as what they clicked
+// or decided on goes with the focus in it (§8 rule 6): the expanded
+// drawer's collapse button, else the terminal, else nothing. Call it after
+// changing the model: it asks for an element of the mode the model is now
+// in, so that no request waits for an element to show, to be granted when
+// something else, as an agent's tab, shows it.
+//
+// Only the user's doing moves the focus. A card the agent takes back,
+// expired or cancelled, leaves it on nothing: in the terminal, the rest of
+// a secret being typed would go to the agent (AGENTS.md invariants 3, 4).
+func (m *Model) refocus(c *ui.Context) {
+	m.focus.term.CancelFocus(c)
+	m.focus.collapse.CancelFocus(c)
+	switch {
+	case m.Page != PageMain:
+	case m.drawerMode() == drawerExpanded:
+		m.focus.collapse.Focus(c)
+	case m.Terminal != nil && m.Shown != "":
+		m.focus.term.Focus(c)
+	}
 }
 
 // pendingChip counts the shown session's requests waiting for the user,
@@ -226,8 +273,11 @@ func activityPane(c *ui.Context, t *theme.Tokens, m *Model, full bool) {
 		widget.Segmented(c, &scope, []string{tx.DrawerThisSession(), tx.DrawerAllSessions()})
 		m.Drawer.AllSessions = scope == 1
 		grow(c)
-		if !full && widget.IconButton(c, icons.ChevronDown, tx.DrawerCollapse()).Clicked() {
-			m.Drawer.Expanded = false
+		if full {
+			return
+		}
+		if widget.IconButton(c, icons.ChevronDown, tx.DrawerCollapse()).Bind(&m.focus.collapse).Clicked() {
+			m.collapseDrawer(c)
 		}
 	})
 	acts := m.sessionActivity(m.Drawer.AllSessions)
@@ -300,7 +350,7 @@ func activityRow(c *ui.Context, t *theme.Tokens, m *Model, a Activity) {
 			mono(c, t, clock(c.Locale(), a.Time), t.Type.Caption, t.Color.TextMuted)
 			if tab >= 0 && widget.Button(c, widget.Secondary, tx.ActivityShow()).Clicked() {
 				m.Right.Chosen = tab
-				m.Drawer.Expanded = false
+				m.collapseDrawer(c)
 			}
 		})
 	})

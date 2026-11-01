@@ -16,6 +16,11 @@ import (
 // the status bar, on Base. Call it inside widget.Frame.
 func Window(c *ui.Context, m *Model) {
 	t := theme.Of(c)
+	// A tab chosen past the last is none: kept as -1, lest the first tab an
+	// agent opens make it a tab, changing the layout (§3.2 rule 4).
+	if m.Right.Chosen >= len(m.Right.Tabs) {
+		m.Right.Chosen = -1
+	}
 	ui.Column(c).Fill().Background(t.Color.Base).Children(func() {
 		titleBar(c, t, m)
 		ui.Row(c.Key(m.Page)).Grow(1).Shrink(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {

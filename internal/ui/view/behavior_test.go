@@ -81,11 +81,15 @@ func TestDrawerMode(t *testing.T) {
 func TestRequestsDoNotTakeOver(t *testing.T) {
 	tx := locales.In("en")
 	tt, m, _ := run(t, func(now time.Time) *Model {
-		m := mainModel(t, "en", now, false)
+		m := labelTerminal(mainModel(t, "en", now, false))
 		m.Right.Chosen = 1
 		m.Panes.RightHidden = false
 		return m
 	})
+	tt.Frame()
+	if !tt.Focused(termLabel) {
+		t.Fatal("the terminal has not the focus before the request")
+	}
 	r := tunnelRequest("en", tt.Now())
 	other := r
 	other.ID, other.Session = "r-other", "gt-api-1"
@@ -108,6 +112,9 @@ func TestRequestsDoNotTakeOver(t *testing.T) {
 		if tt.Focused(s) {
 			t.Errorf("the card's %q took the focus", s)
 		}
+	}
+	if !tt.Focused(termLabel) {
+		t.Error("the terminal lost the focus")
 	}
 }
 
