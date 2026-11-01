@@ -37,7 +37,15 @@ type connection struct {
 	serve     *chanb.Client // channel B, started once the helper is ready
 	retiring  bool          // UI thread; cleanup is owned by App.workers after removal
 	closeOnce sync.Once
+	// restore reopens the tabs of the connection this one replaced, once
+	// its helper is checked (ADR-0005's order); nil when nothing waits.
+	// UI thread.
+	restore func()
 }
+
+// restoreFallback is how long tabs wait for the helper's check before they
+// are restored anyway, lest a stalled deployment keep them dead.
+const restoreFallback = 10 * time.Second
 
 // close runs off the UI thread; channel A borrows the tunnels.
 func (c *connection) close() {
@@ -248,6 +256,12 @@ func (a *App) onConnected(client *ssh.Client, _ bool) {
 		c.tunnels.Close()
 		return
 	}
+	if len(a.connections) > 0 {
+		// A connection replaces another: tmux may have restarted since
+		// its last snapshot, reusing pane IDs, so channel A must not route
+		// by it until this connection's first one arrives (applyTmux).
+		a.tmuxStale, a.routes = true, nil
+	}
 	a.connections = append(a.connections, c)
 	a.mu.Unlock()
 	go func() { _ = client.Wait(); cancel() }()
@@ -264,19 +278,16 @@ func (a *App) onConnected(client *ssh.Client, _ bool) {
 			a.retireConnection(old)
 		}
 		a.current = c
+		if old != nil {
+			// ADR-0005's order: the helper, then the tabs. The helper's
+			// check and upload take SSH sessions of their own, which tabs
+			// reopened first could leave none of (sshd's MaxSessions).
+			c.restore = func() { a.restoreTabs(c) }
+			a.after(restoreFallback, func() { a.runRestore(c) })
+		}
 		a.deployHelper(c)
 		if old == nil {
 			a.openSession(a.o.Session)
-		} else {
-			if a.plainShell {
-				a.logf("connection restored; reopening login shells")
-			}
-			for _, name := range a.m.Mounted {
-				if tab := a.terminals[name]; tab != nil {
-					a.startTerminal(c, name, tab.id, true)
-				}
-			}
-			a.AfterFrame()
 		}
 	})
 	a.worker(func() {
@@ -304,6 +315,34 @@ func (a *App) onConnected(client *ssh.Client, _ bool) {
 		})
 	})
 	go a.latency(c)
+}
+
+// runRestore restores c's tabs, once, if c is still the connection.
+func (a *App) runRestore(c *connection) {
+	if c.restore != nil && a.live(c) {
+		restore := c.restore
+		c.restore = nil
+		restore()
+	}
+}
+
+// restoreTabs gives every mounted session a terminal on c: those of the
+// connection c replaced attach again, and a session mounted while the
+// connection was down opens as a click would have. Tabs opened on c
+// already stay, and so do ended ones, whose session is gone.
+func (a *App) restoreTabs(c *connection) {
+	if a.plainShell {
+		a.logf("connection restored; reopening login shells")
+	}
+	for _, name := range a.m.Mounted {
+		switch tab := a.terminals[name]; {
+		case tab == nil:
+			a.startTerminal(c, name, a.nextTab("t", &a.nextTerminal), false)
+		case tab.connection != c && !a.m.Ended[name]:
+			a.startTerminal(c, name, tab.id, true)
+		}
+	}
+	a.AfterFrame()
 }
 
 func (a *App) channelOptions(c *connection) chana.Options {
@@ -425,7 +464,7 @@ func (a *App) openSession(name string) {
 	}
 	c := a.current
 	// A connection unit tests make has no SSH client to open a PTY on.
-	if c == nil || c.ctx.Err() != nil || c.client == nil {
+	if c == nil || c.client == nil {
 		return
 	}
 	found := false
@@ -438,6 +477,10 @@ func (a *App) openSession(name string) {
 		a.m.Mounted = append(a.m.Mounted, name)
 	}
 	a.m.Shown = name
+	if c.ctx.Err() != nil {
+		// The connection is down: the next one opens it (restoreTabs).
+		return
+	}
 	a.startTerminal(c, name, a.nextTab("t", &a.nextTerminal), false)
 	a.AfterFrame()
 }

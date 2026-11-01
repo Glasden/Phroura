@@ -108,6 +108,7 @@ type App struct {
 	workers      sync.WaitGroup
 	snapshot     *proto.SessionInfo // the shown session, before channel B's tmux snapshot
 	routes       *sessionRoutes     // from channel B's tmux snapshot
+	tmuxStale    bool               // the tmux snapshot is a replaced connection's: no routes
 	teardownOnce sync.Once
 	teardownDone chan struct{}
 }
@@ -195,6 +196,9 @@ func (a *App) AfterFrame() {
 		}
 	}
 	a.mu.Lock()
+	if a.tmuxStale {
+		routes = nil
+	}
 	a.snapshot, a.routes = s, routes
 	a.mu.Unlock()
 	a.syncTitle()

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -165,6 +166,9 @@ type reconnectHarness struct {
 	serve  atomic.Int32
 	peers  chan *proto.Conn
 	noTmux atomic.Bool
+	// Set before the connection whose serve they change, if at all.
+	snap     *proto.TmuxSnapshot // tmux.subscribe's answer, if not the default
+	tmuxGate chan struct{}       // tmux.subscribe answers once it is closed
 }
 
 func newReconnectApp(t *testing.T, dial func(context.Context) (*ssh.Client, error)) *reconnectHarness {
@@ -183,6 +187,12 @@ func newReconnectApp(t *testing.T, dial func(context.Context) (*ssh.Client, erro
 				case proto.MethodHello:
 					return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u", Tmux: proto.Tool{Available: !h.noTmux.Load()}}, nil
 				case proto.MethodTmuxSubscribe:
+					if gate := h.tmuxGate; gate != nil {
+						<-gate
+					}
+					if h.snap != nil {
+						return *h.snap, nil
+					}
 					return proto.TmuxSnapshot{Sessions: []proto.TmuxSession{tmuxSession("one", "/home/u/project", 1)}}, nil
 				case proto.MethodSessionsList:
 					return proto.SessionsListResult{}, nil
@@ -596,4 +606,136 @@ func TestReconnectBeforeUIAttach(t *testing.T) {
 	if len(remaining) != 1 || remaining[0] != h.a.current || h.deploy.Load() != 1 {
 		t.Fatal("connection lost before UI attach was retained or initialized late")
 	}
+}
+
+// TestReconnectRestoresAfterHelper checks ADR-0005's order: a
+// reconnection's tabs reopen once the helper is checked, whose own SSH
+// sessions they could otherwise crowd out, or after restoreFallback if the
+// check stalls; and only once.
+func TestReconnectRestoresAfterHelper(t *testing.T) {
+	s := newReconnectSSH(t)
+	h := newReconnectApp(t, s.dial)
+	h.a.Start()
+	h.ready(t, nil, "one")
+	old, oldOne := h.a.current, h.a.terminals["one"]
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(release)
+	h.a.o.Deploy = func(ctx context.Context, _ *ssh.Client, _ func(deploy.Progress)) (deploy.Result, error) {
+		h.deploy.Add(1)
+		select {
+		case <-gate:
+			return deploy.Result{Version: "fixture", Path: "/helper"}, nil
+		case <-ctx.Done():
+			return deploy.Result{}, ctx.Err()
+		}
+	}
+	s.drop()
+	until(t, h.p.drain, func() bool {
+		return h.a.m.Host.State == view.ConnConnected && h.a.current != old && h.deploy.Load() == 2
+	})
+	var fallback *fakeTimer
+	for _, timer := range h.timers {
+		if timer.d == restoreFallback {
+			fallback = timer
+		}
+	}
+	if fallback == nil || h.a.terminals["one"] != oldOne || len(s.sent()) != 1 {
+		t.Fatalf("tabs reopened before the helper's check: PTY commands %q", s.sent())
+	}
+	fallback.fn()
+	until(t, h.p.drain, func() bool {
+		tab := h.a.terminals["one"]
+		return tab.connection == h.a.current && tab.term != nil
+	})
+	release()
+	until(t, h.p.drain, func() bool { return h.a.m.Helper.State == view.HelperReady })
+	if got := s.sent(); len(got) != 2 || !strings.Contains(got[1], "attach-session -t '=one'") {
+		t.Fatalf("PTY commands = %q", got)
+	}
+}
+
+// TestReconnectOpensOfflineSessions checks that sessions opened while the
+// connection is down open on the next one, whether the view mounted them
+// first (a click on a row) or openSession did, and that an ended tab is
+// not attached again.
+func TestReconnectOpensOfflineSessions(t *testing.T) {
+	s := newReconnectSSH(t)
+	var dials atomic.Int32
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(release)
+	h := newReconnectApp(t, func(ctx context.Context) (*ssh.Client, error) {
+		if dials.Add(1) > 1 {
+			select {
+			case <-gate:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return s.dial(ctx)
+	})
+	h.a.Start()
+	h.ready(t, nil, "one")
+	h.a.openSession("gone")
+	h.ready(t, nil, "one", "gone")
+	h.a.m.Ended["gone"] = true
+	old := h.a.current
+	s.drop()
+	until(t, h.p.drain, func() bool { return h.a.m.Host.State == view.ConnReconnecting })
+	h.a.m.Mounted = append(h.a.m.Mounted, "two") // the view mounts a clicked row first
+	h.a.m.Shown = "two"
+	h.a.do(view.Action{Kind: view.DoOpenSession, Session: "two"})
+	h.a.do(view.Action{Kind: view.DoOpenSession, Session: "three"})
+	if !reflect.DeepEqual(h.a.m.Mounted, []string{"one", "gone", "two", "three"}) || h.a.m.Shown != "three" {
+		t.Fatalf("mounted %q, shown %q", h.a.m.Mounted, h.a.m.Shown)
+	}
+	release()
+	h.ready(t, old, "one", "two", "three")
+	want := []string{
+		"tmux -u new-session -A -s 'one' \\; set-option status off",
+		"tmux -u new-session -A -s 'gone' \\; set-option status off",
+		"tmux -u attach-session -t '=one' \\; set-option status off",
+		"tmux -u new-session -A -s 'two' \\; set-option status off",
+		"tmux -u new-session -A -s 'three' \\; set-option status off",
+	}
+	got := s.sent()
+	slices.Sort(got)
+	slices.Sort(want)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("PTY commands = %q", got)
+	}
+	if !h.a.m.Ended["gone"] || h.a.terminals["gone"].connection != old {
+		t.Fatal("the ended tab was attached again")
+	}
+}
+
+// TestReconnectStaleRoutes checks that channel A does not route by the
+// replaced connection's tmux snapshot, whose pane IDs a restarted tmux may
+// have reused, until the new connection's first one arrives.
+func TestReconnectStaleRoutes(t *testing.T) {
+	s := newReconnectSSH(t)
+	h := newReconnectApp(t, s.dial)
+	h.snap = &proto.TmuxSnapshot{Sessions: []proto.TmuxSession{
+		tmuxSession("one", "/home/u/project", 1, window(true, proto.TmuxPane{ID: "%1"})),
+		tmuxSession("two", "/home/u/project", 0, window(true, proto.TmuxPane{ID: "%2"})),
+	}}
+	h.a.Start()
+	h.ready(t, nil, "one")
+	pane := proto.Origin{Tmux: &proto.TmuxOrigin{Pane: "%2"}}
+	routed := func() bool { i := h.a.session(pane); return i != nil && i.Name == "two" }
+	until(t, h.p.drain, routed)
+	old := h.a.current
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(release)
+	h.tmuxGate = gate
+	s.drop()
+	h.ready(t, old, "one")
+	h.a.AfterFrame()
+	if routed() {
+		t.Fatal("channel A routed by the replaced connection's snapshot")
+	}
+	release()
+	until(t, h.p.drain, routed)
 }

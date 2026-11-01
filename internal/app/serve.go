@@ -105,6 +105,9 @@ func (a *App) startServe(c *connection, helper string) {
 // applyTmux shows a tmux snapshot in the left column. UI thread.
 func (a *App) applyTmux(s proto.TmuxSnapshot) {
 	a.tmux = &s
+	a.mu.Lock()
+	a.tmuxStale = false
+	a.mu.Unlock()
 	for _, ts := range s.Sessions {
 		delete(a.creating, ts.Name)
 	}

@@ -69,6 +69,9 @@ func (a *App) deployHelper(c *connection) {
 				default:
 					a.m.Helper = view.Helper{State: view.HelperFailed}
 				}
+				// The tabs of a reconnection wait for the helper's check,
+				// whatever its outcome.
+				a.runRestore(c)
 			}
 		})
 	})
