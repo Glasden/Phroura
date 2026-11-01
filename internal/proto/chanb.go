@@ -1,0 +1,277 @@
+package proto
+
+import (
+	"path"
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Methods and notifications of channel B (§6.3). Channel B's first message
+// is MethodHello too.
+const (
+	MethodPortsSubscribe  = "ports.subscribe"
+	MethodTmuxSubscribe   = "tmux.subscribe"
+	MethodTmuxNewSession  = "tmux.newSession"
+	MethodTmuxKillSession = "tmux.killSession"
+	MethodPathResolve     = "path.resolve"
+	MethodSessionsList    = "sessions.list"
+	MethodGitChanges      = "git.changes"
+	MethodGitFileVersions = "git.fileVersions"
+	MethodFSWatch         = "fs.watch"
+	MethodFSUnwatch       = "fs.unwatch"
+	MethodSecretStore     = "secret.store"
+	MethodSecretDelete    = "secret.delete"
+	MethodSecretList      = "secret.list"
+	NotifyPortsChanged    = "ports.changed"
+	NotifyTmuxChanged     = "tmux.changed"
+	NotifyFSChanged       = "fs.changed"
+)
+
+// ChannelBMethods are the methods of §6.3, in its order: serve answers
+// those it does not implement with unsupported rather than
+// method_not_found.
+var ChannelBMethods = []string{
+	MethodPortsSubscribe, MethodTmuxSubscribe, MethodTmuxNewSession, MethodTmuxKillSession,
+	MethodPathResolve, MethodSessionsList, MethodGitChanges, MethodGitFileVersions,
+	MethodFSWatch, MethodFSUnwatch, MethodSecretStore, MethodSecretDelete, MethodSecretList,
+}
+
+// The serve command line (§6.1, §7.1): ServeCommand ServeStdio, and
+// ServeTmuxSocket <path> where the terminal attaches through another tmux
+// socket than the default.
+const (
+	ServeCommand    = "serve"
+	ServeStdio      = "--stdio"
+	ServeTmuxSocket = "--tmux-socket"
+)
+
+// Limits of channel B's params (§6.5, §6.7).
+const (
+	DefaultTmuxIntervalMs = 2000
+	MinTmuxIntervalMs     = 500
+	MaxTmuxIntervalMs     = 10000
+	MaxSessionNameLen     = 64
+)
+
+// SessionPrefix starts the names of the sessions glaterm makes,
+// gt-<project>-<n> (ADR-0002). Others are external (DESIGN §9.13).
+const SessionPrefix = "gt-"
+
+// ServeHelloParams are the params of channel B's hello (§6.2), which the
+// terminal sends.
+type ServeHelloParams struct {
+	Protocol int    `json:"protocol"`
+	Terminal string `json:"terminal"`
+}
+
+// ServeHelloResult is the result of channel B's hello: what serve knows of
+// the server.
+type ServeHelloResult struct {
+	Protocol int    `json:"protocol"`
+	Helper   string `json:"helper"`
+	User     string `json:"user"`
+	UID      int    `json:"uid"`
+	Home     string `json:"home"`
+	Hostname string `json:"hostname"`
+	Arch     string `json:"arch"`
+	ShmDir   string `json:"shmDir"`
+	Tmux     Tool   `json:"tmux"`
+	Git      Tool   `json:"git"`
+}
+
+// Tool is an optional program on the server (AGENTS.md invariant 7).
+type Tool struct {
+	Available bool   `json:"available"`
+	Version   string `json:"version,omitempty"`
+}
+
+// TmuxSubscribeParams are the params of tmux.subscribe (§6.5).
+type TmuxSubscribeParams struct {
+	IntervalMs int `json:"intervalMs,omitempty"`
+}
+
+// Validate checks the params, returning a *Error with CodeInvalidParams.
+func (p *TmuxSubscribeParams) Validate() *Error {
+	if p.IntervalMs != 0 && (p.IntervalMs < MinTmuxIntervalMs || p.IntervalMs > MaxTmuxIntervalMs) {
+		return Errorf(CodeInvalidParams, "intervalMs must be %d-%d", MinTmuxIntervalMs, MaxTmuxIntervalMs)
+	}
+	return nil
+}
+
+// Interval returns IntervalMs, DefaultTmuxIntervalMs when unset.
+func (p *TmuxSubscribeParams) Interval() int {
+	if p.IntervalMs == 0 {
+		return DefaultTmuxIntervalMs
+	}
+	return p.IntervalMs
+}
+
+// TmuxSnapshot is the result of tmux.subscribe and the params of
+// tmux.changed: every session, sorted by name. Sessions is never null on
+// the wire.
+type TmuxSnapshot struct {
+	// Socket is the tmux server's socket path, as $TMUX names it in its
+	// panes: a call's origin.tmux.socket must match it for its pane to
+	// name a pane of this snapshot. "" while no server runs.
+	Socket   string        `json:"socket,omitempty"`
+	Sessions []TmuxSession `json:"sessions"`
+}
+
+// TmuxSession is one tmux session (§6.5). Its names and commands come
+// from tmux and processes on the server: untrusted text.
+type TmuxSession struct {
+	Name     string       `json:"name"`
+	ID       string       `json:"id"`
+	Path     string       `json:"path"`    // session_path
+	Created  string       `json:"created"` // RFC 3339, UTC
+	Attached int          `json:"attached"`
+	Windows  []TmuxWindow `json:"windows"` // never null on the wire
+}
+
+// TmuxWindow is a window of a session.
+type TmuxWindow struct {
+	ID     string     `json:"id"`
+	Name   string     `json:"name"`
+	Active bool       `json:"active"`
+	Panes  []TmuxPane `json:"panes"` // never null on the wire
+}
+
+// TmuxPane is a pane of a window.
+type TmuxPane struct {
+	ID      string     `json:"id"`
+	PID     int        `json:"pid"`
+	CWD     string     `json:"cwd"`
+	Command string     `json:"command"`
+	Agent   *PaneAgent `json:"agent"`
+	Active  bool       `json:"active"`
+}
+
+// PaneAgent is the coding agent nearest a pane's process among its
+// descendants (§6.5).
+type PaneAgent struct {
+	Kind string `json:"kind"` // AgentClaude, AgentCodex, AgentGemini or AgentOther
+	PID  int    `json:"pid"`
+}
+
+// TmuxNewSessionParams are the params of tmux.newSession (§6.5).
+type TmuxNewSessionParams struct {
+	Name    string            `json:"name"`
+	CWD     string            `json:"cwd"`
+	Command []string          `json:"command,omitempty"`
+	Input   string            `json:"input,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	Options map[string]string `json:"options,omitempty"`
+}
+
+var envKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// Validate checks the params as serve must (§6.5), returning a *Error
+// with CodeInvalidParams. It does not look at the server: a cwd that does
+// not exist is serve's not_found.
+func (p *TmuxNewSessionParams) Validate() *Error {
+	if !ValidSessionName(p.Name) {
+		return Errorf(CodeInvalidParams, "name must be 1-%d characters without '.', ':', spaces or control characters", MaxSessionNameLen)
+	}
+	if !path.IsAbs(p.CWD) && !strings.HasPrefix(p.CWD, "~/") && p.CWD != "~" {
+		return Errorf(CodeInvalidParams, "cwd must be an absolute path or start with ~/")
+	}
+	if strings.ContainsRune(p.CWD, 0) {
+		return Errorf(CodeInvalidParams, "cwd holds a NUL")
+	}
+	if len(p.Command) > 0 && p.Input != "" {
+		return Errorf(CodeInvalidParams, "command and input are mutually exclusive")
+	}
+	for _, a := range p.Command {
+		if strings.ContainsRune(a, 0) {
+			return Errorf(CodeInvalidParams, "command holds a NUL")
+		}
+	}
+	if p.Input != "" && !ValidInputLine(p.Input) {
+		return Errorf(CodeInvalidParams, "input must be one line without control characters")
+	}
+	for k, v := range p.Env {
+		if !envKey.MatchString(k) || strings.ContainsRune(v, 0) {
+			return Errorf(CodeInvalidParams, "env holds an invalid variable")
+		}
+	}
+	for k, v := range p.Options {
+		if !optionName.MatchString(k) || hasControl(v) {
+			return Errorf(CodeInvalidParams, "options hold an invalid option")
+		}
+	}
+	return nil
+}
+
+// optionName is what a tmux option's name may be: its own options are
+// lowercase words joined by "-", user options start with "@".
+var optionName = regexp.MustCompile(`^@?[a-z][a-z0-9-]{0,63}$`)
+
+// Validate checks the params as serve must (§6.5): a name tmux could not
+// have given a session, as one with '.' or ':', which a target would read
+// as a window or a pane, is refused with CodeInvalidParams. Names of
+// sessions glaterm did not make may hold spaces.
+func (p *TmuxKillSessionParams) Validate() *Error {
+	if p.Name == "" || utf8.RuneCountInString(p.Name) > 256 || strings.ContainsAny(p.Name, ".:") || hasControl(p.Name) {
+		return Errorf(CodeInvalidParams, "name must be a tmux session's name")
+	}
+	return nil
+}
+
+// TmuxNewSessionResult is the result of tmux.newSession.
+type TmuxNewSessionResult struct {
+	Name string `json:"name"`
+}
+
+// TmuxKillSessionParams are the params of tmux.killSession.
+type TmuxKillSessionParams struct {
+	Name string `json:"name"`
+}
+
+// ValidSessionName reports whether name may name a session glaterm makes
+// (§6.5): 1 to MaxSessionNameLen characters, none of them '.', ':' (tmux
+// forbids them), a space or a control character.
+func ValidSessionName(name string) bool {
+	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > MaxSessionNameLen {
+		return false
+	}
+	for _, r := range name {
+		if r == '.' || r == ':' || unicode.IsSpace(r) || unicode.IsControl(r) || isFormat(r) || r == utf8.RuneError {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidInputLine reports whether s may be tmux.newSession's input: valid
+// UTF-8 on one line, without control characters.
+func ValidInputLine(s string) bool { return !hasControl(s) }
+
+var agentSessionID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+
+// ValidAgentSessionID reports whether id may stand for {id} in a resume
+// command, which runs in a shell (§6.7). Both ends check it: serve skips
+// records whose ID does not match, and the terminal checks again before
+// it builds a command, hooks' agent.sessionId included.
+func ValidAgentSessionID(id string) bool { return agentSessionID.MatchString(id) }
+
+// hasControl reports whether s is not valid UTF-8 or holds a control or
+// format character (the bidi controls among them), or U+FFFD: decoding
+// JSON puts it in place of bytes that were not UTF-8, so a request that
+// held them does not pass as the text it became.
+func hasControl(s string) bool {
+	if !utf8.ValidString(s) {
+		return true
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) || isFormat(r) || r == utf8.RuneError {
+			return true
+		}
+	}
+	return false
+}
+
+// isFormat reports whether r is a format character (Cf): bidi controls,
+// zero-width joiners and the like.
+func isFormat(r rune) bool { return unicode.Is(unicode.Cf, r) }

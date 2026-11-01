@@ -631,7 +631,8 @@ agent 识别规则（实现可扩展，至少包含）：
 
 ### 6.1 启动与生命周期
 
-- 终端通过 exec 通道运行 `~/.glaterm/bin/glaterm serve --stdio`，**不分配 PTY**。stdin/stdout 走 NDJSON JSON-RPC，stderr 只写日志。
+- 终端通过 exec 通道运行 `~/.glaterm/bin/glaterm serve --stdio`，**不分配 PTY**。stdin/stdout 走 NDJSON JSON-RPC，stderr 只写日志。终端的 attach 用了非默认的 tmux socket 时（开发和测试），加 `--tmux-socket <路径>`，serve 的 tmux 命令一律带 `-S <路径>`。
+- 第一条消息必须是 `hello`，否则按 §4.4 回 `unauthorized` 并退出。通道 B 不用 token：exec 通道本身就要求 SSH 认证。
 - 每个 SSH 连接一个 serve 实例。stdin 收到 EOF 时退出（SSH 断开会自然触发），退出前释放 inotify 监听。
 - serve 意外退出时，终端按 1s、2s、4s… 退避重启（上限 30s），重新 `hello` 并恢复全部订阅。
 - 方向：终端发请求；serve 回响应，并主动发**通知**（事件）。serve 不向终端发请求。
@@ -652,6 +653,10 @@ agent 识别规则（实现可扩展，至少包含）：
   "git": {"available": true, "version": "2.43.0"}
 }}
 ```
+
+- `protocol` 和自己的不一致时，serve 回 `protocol_mismatch`（`data.expected` 为自己的版本）并退出，终端应重新部署 helper（§3 第 6 条）。
+- `tmux`、`git` 的 `version` 取自 `tmux -V`、`git --version` 输出里的版本号；命令不存在或运行失败时 `available` 为 false，`version` 省略。
+- `shmDir` 是 §2 的 `/dev/shm/glaterm-<uid>`，hello 时不创建。
 
 hello 之后，serve 立即执行一次清理（§6.11）。
 
@@ -704,35 +709,42 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 
 ```jsonc
 // tmux.subscribe params
-{"intervalMs": 2000}            // 可选，默认 2000
+{"intervalMs": 2000}            // 可选，500–10000，默认 2000
 // tmux.subscribe result
-{"sessions": [TmuxSession]}
+{"socket": "/tmp/tmux-1000/default", "sessions": [TmuxSession]}
 // 事件：快照有任何变化时发送完整快照
-{"jsonrpc":"2.0","method":"tmux.changed","params":{"sessions": [TmuxSession]}}
+{"jsonrpc":"2.0","method":"tmux.changed","params":{"socket": "/tmp/tmux-1000/default", "sessions": [TmuxSession]}}
 ```
+
+- `socket`：tmux server 的 `socket_path`，没有会话时省略。窗格 ID 只在一个 tmux server 里唯一，终端用它核对通道 A 的 `origin.tmux.socket`（§5.2）：两边都有且不相等时，这个窗格不属于快照里的任何会话。
+- 订阅的响应写出之后才开始轮询，`tmux.changed` 不会先于它到达；再次订阅替换原来的订阅，以新的间隔重新计时。
 
 ```jsonc
 // TmuxSession
 {
   "name": "gt-web-1",
   "id": "$3",
+  "path": "/home/u/proj",       // session_path：会话的起始目录，glaterm 建的会话就是项目目录
   "created": "2026-10-31T10:00:00Z",
   "attached": 1,                // 当前挂载的客户端数
   "windows": [{
     "id": "@2", "name": "claude",
+    "active": true,             // window_active
     "panes": [{
       "id": "%3",
       "pid": 4700,              // pane_pid
       "cwd": "/home/u/proj",    // pane_current_path
       "command": "claude",      // pane_current_command
       "agent": {"kind": "claude", "pid": 4712},  // 窗格进程树里的 agent，见下；没有为 null
-      "active": true
+      "active": true            // pane_active：窗口里的当前窗格
     }]
   }]
 }
 ```
 
-- 窗格的 `agent`：serve 从 `pane_pid` 沿子进程往下找，按 §5.2 的识别规则取离窗格最近的一个 agent 进程。不用 `pane_current_command` 判断：前台进程是包装器（账号切换工具、shim）时，它不是 agent 的名字（ADR-0006）。
+- 窗格的 `agent`：serve 从 `pane_pid` 沿子进程往下找，按 §5.2 的识别规则取离窗格最近的一个 agent 进程（按层广度优先，同一层取 pid 小的）。不用 `pane_current_command` 判断：前台进程是包装器（账号切换工具、shim）时，它不是 agent 的名字（ADR-0006）。
+- 快照里的会话按名字排序，窗口、窗格按 tmux 的顺序。tmux server 没在运行（还没有任何会话）时快照为空，不算错误。
+- 名字、命令这些字段来自 tmux 和进程，终端按不可信文本显示（DESIGN §3.2 第 7 条）。
 
 ```jsonc
 // tmux.newSession params
@@ -753,7 +765,13 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 {}
 ```
 
+- `name`：1 到 64 个字符，不含 `.`、`:`（tmux 不允许）、空白和控制字符，否则返回 `invalid_params`。各个字符串参数（`name`、`input`、`env` 和 `options` 的值）不能含格式字符（Unicode Cf）、U+2028/U+2029 和 U+FFFD：解码时非法的 UTF-8 会变成 U+FFFD，拒绝它才拒绝得了非法字节。glaterm 自动起的名字是 `gt-<项目>-<n>`（ADR-0002），项目名里不合规则的字符换成 `_`。
+- `cwd`：绝对路径，或以 `~/` 开头（serve 展开）；目录不存在时返回 `not_found`。
+- `env` 的键必须匹配 `^[A-Za-z_][A-Za-z0-9_]*$`；`options` 的键必须匹配 `^@?[a-z][a-z0-9-]{0,63}$`（tmux 选项名或 `@` 开头的用户选项），在会话建好后逐个 `set-option -t =<name>:` 设置（tmux 3.4 不认不带冒号的 `=<name>`）；`input` 发到 `=<name>:`，即这个会话当前窗口的当前窗格。
+- tmux 把以 `;` 结尾的参数当作命令的分隔：serve 传给 tmux 的每个参数，结尾的 `;` 都写成 `\;`，tmux 读回字面的 `;`。以 `;` 结尾的 `input`、选项值照原样到达，不会截断成另一条 tmux 命令。
 - `input`：会话照常起登录 shell，serve 再把这一行当作用户输入发进去（`tmux send-keys -l` 发文字，再发 `Enter`），一键新建和恢复 agent 都用它（ADR-0006）。内容是用户在设置里写的启动命令或恢复命令，终端原样转发、不做转义；必须是一行，含换行或其它控制字符时返回 `invalid_params`。同时给了 `command` 和 `input` 也返回 `invalid_params`。
+- 会话建好就返回，不等 `input` 里的程序起来。新会话在下一次 `tmux.changed` 里出现。
+- `tmux.killSession` 的 `name` 可以是不合 newSession 规则的已有会话名（比如用户自己建的带空格的会话），但不能为空、超过 256 个字符，或含 `.`、`:`、控制字符：这几种会被 tmux 当作窗口、窗格的目标，关掉别的会话，返回 `invalid_params`。会话不存在时返回 `not_found`。
 - 挂载会话时，终端在带 PTY 的 session 通道里执行 `tmux attach -t =<name>`（`=` 前缀表示精确匹配）。
 - 服务器没有 tmux 时，这几个方法返回 `unsupported`。
 
@@ -926,7 +944,7 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 | `glaterm secret path <NAME> [--scope S]` | 本地执行 | ✗ |
 | `glaterm secret rm <NAME> [--scope S]` | 本地执行 | ✗ |
 | `glaterm version [--json]` | 本地执行 | ✗ |
-| `glaterm serve --stdio` | 通道 B（终端内部使用） | — |
+| `glaterm serve --stdio [--tmux-socket PATH]` | 通道 B（终端内部使用） | — |
 
 - `version --json` 输出 `{"version": "0.1.0", "protocol": 1, "sha256": "<十六进制>"}`。`sha256` 是正在运行的可执行文件（`/proc/self/exe`）的哈希，终端部署时用它判断服务器上的 helper 是不是内嵌的那份（§3）；读不了时为空字符串。
 - 需要用户操作的命令，CLI 默认传 `wait: 60`，`--wait S` 可以覆盖。`preview` 也默认传 60：目标是否需要确认取决于终端的设置（§5.3），CLI 无从得知；不需要确认时终端忽略 `wait`。

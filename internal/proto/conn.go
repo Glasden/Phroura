@@ -27,6 +27,7 @@ type Request struct {
 	id    json.RawMessage
 	conn  *Conn
 	close bool
+	after []func()
 }
 
 // Decode unmarshals the params into v, ignoring unknown fields (§3.5).
@@ -49,6 +50,13 @@ func (r *Request) Notify(method string, params any) error { return r.conn.Notify
 // CloseAfterReply closes the connection once the response is written, as
 // a refused hello does (§5.1).
 func (r *Request) CloseAfterReply() { r.close = true }
+
+// AfterReply runs fn once the response is written, before the next
+// request is served: what fn sends follows the response on the wire, as
+// tmux.changed follows tmux.subscribe's snapshot (§6.5). It runs only
+// after a result, not an error, and not once the connection is closed; fn
+// runs on the goroutine that serves requests, so it must not block.
+func (r *Request) AfterReply(fn func()) { r.after = append(r.after, fn) }
 
 // Conn is one end of a connection: it calls the other end, and serves its
 // requests with a Handler. Requests are served one at a time, in the order
@@ -197,6 +205,12 @@ func (c *Conn) serve(reqs <-chan *Request) {
 		c.reply(req.id, result, e)
 		if req.close {
 			c.Close()
+			continue
+		}
+		if e == nil && !c.isClosed() {
+			for _, fn := range req.after {
+				fn()
+			}
 		}
 	}
 }
