@@ -116,9 +116,10 @@ var (
 		"Segmented":  {at: []int{2}},
 	}
 	widgetFields = map[string]map[string]bool{
-		"MenuItem": {"Label": true},
-		"Tab":      {"Title": true},
-		"Option":   {"Label": true},
+		"MenuItem":   {"Label": true},
+		"Tab":        {"Title": true},
+		"Option":     {"Label": true},
+		"FontChoice": {"Label": true},
 	}
 )
 

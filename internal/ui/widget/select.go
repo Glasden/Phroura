@@ -26,12 +26,7 @@ func Select[T comparable](c *ui.Context, selected *T, options []Option[T], o ...
 	t := theme.Of(c)
 	cfg := collect(o)
 	sel := ui.SelectBase(c, selected)
-	trigger := sel.Trigger.Disabled(cfg.disabled).Height(t.Height.Field).Padding(0, theme.Space(2), 0, theme.Space(3)).
-		Gap(theme.Space(2)).Radius(t.Radius.Md).Border(1, t.Color.Border).AlignItems(ui.Center).
-		Transition(t.Motion.Colors())
-	if !trigger.IsDisabled() && (trigger.Hovered() || sel.Open()) {
-		trigger.Background(t.Color.StateHover)
-	}
+	trigger := fieldTrigger(t, sel.Trigger.Disabled(cfg.disabled), sel.Open())
 	label := ""
 	for _, op := range options {
 		if op.Value == *selected {
@@ -40,7 +35,7 @@ func Select[T comparable](c *ui.Context, selected *T, options []Option[T], o ...
 	}
 	trigger.Children(func() {
 		ui.Text(c, label).SingleLine().Grow(1).FontSize(t.Type.Body.Size).TextColor(t.Color.Text)
-		ui.Box(c).TextColor(t.Color.TextSecondary).Children(func() { icons.Icon(c, icons.ChevronDown, t.Icon.Small) })
+		chevron(c, t)
 	})
 	sel.Popup(func(panel ui.Element) {
 		popoverPanel(t, panel)
@@ -61,4 +56,20 @@ func Select[T comparable](c *ui.Context, selected *T, options []Option[T], o ...
 		}
 	})
 	return trigger
+}
+
+// fieldTrigger styles the trigger of a dropdown: Height.Field high,
+// outlined, on StateHover while hovered or open.
+func fieldTrigger(t *theme.Tokens, e ui.Element, open bool) ui.Element {
+	e = e.Height(t.Height.Field).Padding(0, theme.Space(2), 0, theme.Space(3)).Gap(theme.Space(2)).
+		Radius(t.Radius.Md).Border(1, t.Color.Border).AlignItems(ui.Center).Transition(t.Motion.Colors())
+	if !e.IsDisabled() && (e.Hovered() || open) {
+		e.Background(t.Color.StateHover)
+	}
+	return e
+}
+
+// chevron is the arrow at the end of a dropdown's trigger.
+func chevron(c *ui.Context, t *theme.Tokens) {
+	ui.Box(c).TextColor(t.Color.TextSecondary).Children(func() { icons.Icon(c, icons.ChevronDown, t.Icon.Small) })
 }

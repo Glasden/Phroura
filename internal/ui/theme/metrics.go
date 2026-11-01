@@ -151,6 +151,8 @@ type Layout struct {
 	CenterMin      float32
 	CommandEntry   struct{ Width, Height float32 }
 	CommandPalette float32 // width of the command palette
+	MenuMin        float32 // least width of a menu (§9)
+	FontPicker     float32 // width of the font picker's popover, at least its trigger's (§9)
 	// TerminalPadding is the padding inside the terminal (terminal.Options.Padding),
 	// a build-time constant: the plugin has no setter for it.
 	TerminalPadding struct{ X, Y float32 }
@@ -201,6 +203,8 @@ func layout() Layout {
 		RightPaneMaxFraction: .5,
 		CenterMin:            360,
 		CommandPalette:       560,
+		MenuMin:              180,
+		FontPicker:           300,
 	}
 	l.CommandEntry.Width, l.CommandEntry.Height = 400, 30
 	l.TerminalPadding.X, l.TerminalPadding.Y = 16, 12

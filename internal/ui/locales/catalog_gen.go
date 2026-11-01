@@ -265,3 +265,83 @@ func TabClose() string { return In(i18n.Locale()).TabClose() }
 func (msgs Messages) TabClose() string {
 	return Catalog.Format(msgs.locale, "tabClose", nil)
 }
+
+// FontSearch says "Search fonts"
+// in the language the app shows.
+//
+// Font picker (Settings › Appearance and fonts): placeholder and
+// accessible name of the field filtering the fonts by name.
+func FontSearch() string { return In(i18n.Locale()).FontSearch() }
+
+// FontSearch says "Search fonts"
+// in the language of msgs.
+//
+// Font picker (Settings › Appearance and fonts): placeholder and
+// accessible name of the field filtering the fonts by name.
+func (msgs Messages) FontSearch() string {
+	return Catalog.Format(msgs.locale, "fontSearch", nil)
+}
+
+// FontNoMatch says "No matching fonts"
+// in the language the app shows.
+//
+// Font picker: shown in place of the list when no font name contains what
+// was typed.
+func FontNoMatch() string { return In(i18n.Locale()).FontNoMatch() }
+
+// FontNoMatch says "No matching fonts"
+// in the language of msgs.
+//
+// Font picker: shown in place of the list when no font name contains what
+// was typed.
+func (msgs Messages) FontNoMatch() string {
+	return Catalog.Format(msgs.locale, "fontNoMatch", nil)
+}
+
+// FontLoading says "Loading fonts…"
+// in the language the app shows.
+//
+// Font picker: shown in place of the list while the installed fonts are
+// still being read from Windows, which takes a moment the first time.
+func FontLoading() string { return In(i18n.Locale()).FontLoading() }
+
+// FontLoading says "Loading fonts…"
+// in the language of msgs.
+//
+// Font picker: shown in place of the list while the installed fonts are
+// still being read from Windows, which takes a moment the first time.
+func (msgs Messages) FontLoading() string {
+	return Catalog.Format(msgs.locale, "fontLoading", nil)
+}
+
+// FontNotInstalled says "Not installed"
+// in the language the app shows.
+//
+// Font picker: next to the chosen font's name when that font is no longer
+// installed. glaterm keeps the choice and falls back for drawing; it does
+// not switch fonts silently.
+func FontNotInstalled() string { return In(i18n.Locale()).FontNotInstalled() }
+
+// FontNotInstalled says "Not installed"
+// in the language of msgs.
+//
+// Font picker: next to the chosen font's name when that font is no longer
+// installed. glaterm keeps the choice and falls back for drawing; it does
+// not switch fonts silently.
+func (msgs Messages) FontNotInstalled() string {
+	return Catalog.Format(msgs.locale, "fontNotInstalled", nil)
+}
+
+// FontRestartNote says "Fonts installed while glaterm is running show up after a restart."
+// in the language the app shows.
+//
+// Font picker: note under the list. The font list is read once per run.
+func FontRestartNote() string { return In(i18n.Locale()).FontRestartNote() }
+
+// FontRestartNote says "Fonts installed while glaterm is running show up after a restart."
+// in the language of msgs.
+//
+// Font picker: note under the list. The font list is read once per run.
+func (msgs Messages) FontRestartNote() string {
+	return Catalog.Format(msgs.locale, "fontRestartNote", nil)
+}

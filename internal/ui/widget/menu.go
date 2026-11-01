@@ -88,7 +88,7 @@ func menu(c *ui.Context, anchor ui.Element, open *bool, items []MenuItem, st *me
 	chosen := -1
 	panel := ui.PopoverBase(c, anchor, open, func(panel ui.Element) {
 		popoverPanel(t, panel)
-		panel.Role(ui.RoleMenu).FocusRing(false).MinWidth(180).Padding(theme.Space(1))
+		panel.Role(ui.RoleMenu).FocusRing(false).MinWidth(t.Layout.MenuMin).Padding(theme.Space(1))
 		menuKeys(panel, items, st, &chosen)
 		panel.Children(func() {
 			for i, it := range items {

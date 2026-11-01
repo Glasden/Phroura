@@ -15,5 +15,10 @@
   "settingsLanguageSystem": "跟随系统",
   "settingsLanguageWebNote": "网页预览里的部分文字重启后才会更新",
   "tabClose": "关闭标签",
+  "fontSearch": "搜索字体",
+  "fontNoMatch": "没有匹配的字体",
+  "fontLoading": "正在加载字体…",
+  "fontNotInstalled": "未安装",
+  "fontRestartNote": "运行期间新装的字体要重启后才会出现",
   "mygo.ok": "确定"
 }

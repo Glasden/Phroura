@@ -422,9 +422,9 @@ mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Se
 | 分段控件 | `SegmentedBase` | 选中的那一格用 `Overlay` 底加细阴影，指示块滑动（`Match`）。mygo 先画普通子元素、后画 `Absolute` 的，指示块会盖住文字，所以用一份不可见的文字撑开格子，指示块和可见文字都绝对定位 |
 | 开关 | `SwitchBase` | 关闭时是 `TextMuted` 描边的空轨道，旋钮 `TextSecondary`、缩小到 12；打开时轨道用 `Inverse` 填充，旋钮 `OnInverse`、14。浅色的填充轨道达不到状态需要的 3:1，所以学 Windows 用描边。整行（含文字）可以点 |
 | 下拉 | `SelectBase` | 选项少的下拉（有效期、行高这类）。`SelectBase` 的方向键只在当帧构建过的项之间移动，所以选项要全部构建 |
-| 字体选择 | `PopoverBase` 加 `TextInputBase` 和 `ui.List` | 字体列表里每一行用那个字体本身来显示，只构建可见的行（DirectWrite 的缓存有上限），所以不能用 `SelectBase` / `ComboboxBase`（理由见上一行）。和命令面板（§9.9）一样，高亮的下标自己维护，上下键用 `Element.Shortcut` 处理，Enter 用输入框的 `Submitted()`（输入框有焦点时 Enter 不经过 `Shortcut`），用 `ListState.ScrollIntoView` 让高亮行保持可见；输入框按名字筛选，打开时按 §8 第 6 条的做法聚焦 |
+| 字体选择 | `PopoverBase` 加 `TextInputBase` 和 `ui.List` | 面板宽 300（`Layout.FontPicker`），不窄于触发器，列表最多显示 8 行。字体列表里每一行用那个字体本身来显示，只构建可见的行（DirectWrite 的缓存有上限），所以不能用 `SelectBase` / `ComboboxBase`（理由见上一行）。和命令面板（§9.9）一样，高亮的下标自己维护，上下键用 `Element.Shortcut` 处理，Enter 用输入框的 `Submitted()`（输入框有焦点时 Enter 不经过 `Shortcut`），用 `ListState.ScrollIntoView` 让高亮行保持可见；输入框按名字筛选，打开时按 §8 第 6 条的做法聚焦。指针只有真的移动了才改高亮：键盘滚动列表时，停着的指针下面换了行，不能把高亮抢过去。触发器和下拉一样，字体名用该字体显示；列表还在加载时列表处写"正在加载字体"，不标"未安装" |
 | 输入框 | 内置 TextInput | 掩码输入框右侧带"临时显示"的眼睛按钮；多行输入框最少 4 行，等宽字体 |
-| 菜单 | `PopoverBase` 自写 | 面板和弹出层一样。行高 `Height.MenuRow`，每行是图标、文字、右侧的快捷键（`TextSecondary`）。高亮行叠加 `StateHover`，除危险项外，行里只用 `Text` 和 `TextSecondary`（§5.2）。键盘：上下键移动高亮并跳过禁用项和分隔线，Home、End，输入首字母跳到对应的项，Enter 执行，Esc 关闭；从键盘打开（按钮的焦点来自键盘时按 Enter，或者菜单键、Shift+F10）时高亮第一项，用指针打开时不高亮；打开时按 §8 第 6 条的做法拿走焦点，关闭时 mygo 把焦点还给原来的元素。没有子菜单。不用原生菜单：原生菜单不跟随字体和颜色。内容和打开方式见 §9.16 |
+| 菜单 | `PopoverBase` 自写 | 面板和弹出层一样，至少宽 180（`Layout.MenuMin`）。行高 `Height.MenuRow`，每行是图标、文字、右侧的快捷键（`TextSecondary`）。高亮行叠加 `StateHover`，除危险项外，行里只用 `Text` 和 `TextSecondary`（§5.2）。键盘：上下键移动高亮并跳过禁用项和分隔线，Home、End，输入首字母跳到对应的项，Enter 执行，Esc 关闭；从键盘打开（按钮的焦点来自键盘时按 Enter，或者菜单键、Shift+F10）时高亮第一项，用指针打开时不高亮；打开时按 §8 第 6 条的做法拿走焦点，关闭时 mygo 把焦点还给原来的元素。没有子菜单。不用原生菜单：原生菜单不跟随字体和颜色。内容和打开方式见 §9.16 |
 | 弹出层 | `PopoverBase` | `Overlay` 底，`Radius.Lg`，`Elevation.Pop`，`Motion.Base` 入场（透明度和缩放，§7.3） |
 | tooltip | 内置 `Element.Tooltip` | 用 `ui.Theme` 的 Inverse / InverseText，也就是 `Inverse` 底、`OnInverse` 字，字号比 FontSize 小 1；阴影、出现延迟和进出场都由 mygo 决定，不套 `Motion.Base`。有快捷键的在文字后面附上。观感不满意再换成基于 `TooltipBase` 的版本 |
 | 对话框 | `DialogBase` | 只给用户自己打开的界面用（§8 第 6 条）。进出场只做淡入淡出，`Transition` 挂在遮罩上（§7.3） |
