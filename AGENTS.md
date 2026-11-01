@@ -8,6 +8,7 @@ S1 主链路已在 Windows 真机上跑通（`spikes/01-mainlink`）；已有 `i
 
 - `docs/protocol.md`：helper ↔ 终端的协议规格（两条通道、方法、权限分级、错误码、CLI）。实现任何一端之前先读；改协议先改它。
 - `docs/adr/`：已做的决定，从 `docs/adr/README.md` 的索引看起。已采纳的 ADR 不要推翻，要改就写新的 ADR。
+- `docs/DESIGN.md`：视觉与交互规范（布局、token、字体、动效、组件、焦点规则、i18n）。写界面之前先读。
 - `docs/PROGRESS.md`：待办和待验证的 spike。判断某件事做没做，看它。
 - mygo 的文档随 Go 模块一起下载，在 `$(go env GOMODCACHE)/github.com/egoist/mygo@<版本>/docs/`。常用的几篇：终端 `plugins/terminal.md`、WebView `ui/web-view.md`、无窗口测试 `ui/testing.md`、自动化 `plugins/automation.md`、线程 `ui/views.md`。mygo 迭代很快，以锁定版本的源码为准，不要凭印象写 API。
 
@@ -74,7 +75,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 
 - **新的协议方法**：`docs/protocol.md`（参数、结果、错误、权限级别、CLI 映射）→ `internal/proto` 的类型和测试向量 → 终端侧处理 → helper 侧 CLI → 如果 agent 需要知道，再改 protocol 附录 C 的 agent 说明。
 - **读取 agent 的内部数据**（会话记录、hook 输入）：按 agent 写适配器，某一条解析失败只跳过这一条。格式随 agent 版本变化，测试夹具用真实文件的脱敏片段。
-- **界面改动**：先读 `docs/DESIGN.md`（视觉定稿后才有），颜色和尺寸只取自主题 token。改完导出截图看效果。
+- **界面改动**：先读 `docs/DESIGN.md`，颜色和尺寸只取自主题 token，界面文字只取自 `internal/ui/locales`。改完导出截图看效果。
 - **新的设计决定**：写 ADR（提议 → 已采纳）；结论依赖实测的，先做 spike，ADR 状态写"待验证"。
 - **平台相关代码**：放进 `_windows.go` / `_unix.go` 文件，不在业务逻辑里写 `runtime.GOOS` 判断；快捷键经"主修饰键"抽象。
 
@@ -91,7 +92,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 - 最后一个窗口关闭后 `App.Run` 立刻返回、进程退出。要等网络的清理放在 `App.Run` 返回之后做，不要从 `OnClosed` 起 goroutine。
 - WebView2 把 HTTP 4xx 当作导航失败（触发 `OnDidFailLoad`），页面却照样显示。判定加载失败前，先确认服务器有没有响应。
 - attach tmux 用 `tmux -u`：sshd 给 exec 的环境未必有 UTF-8 locale，没有时中文和 agent 的符号会显示成下划线。
-- SSH 只对 `*sshx.HandshakeError`（认证开始前就失败）重试。认证失败的重试只会被服务器的 fail2ban 之类封掉。
+- SSH 首次连接只对 `*sshx.HandshakeError`（认证开始前就失败）重试；断线重连另外还重试 TCP 连不上和超时（ADR-0005）。认证失败、主机密钥失败永不自动重试：重试只会被服务器的 fail2ban 之类封掉。
 - mygo 锁定到具体的 commit 伪版本；升级 mygo 单独一个提交，并重读变化的文档。
 - view 在主线程读 state，别的 goroutine 改 state 用 `Window.Update`。
 - 终端插件没有自定义 OSC 的回调：私有序列要在 `Options.Conn` 的 reader 层自己解析并剥离。

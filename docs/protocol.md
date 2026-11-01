@@ -244,7 +244,15 @@ agent 识别规则（实现可扩展，至少包含）：
 
 ### 5.3 权限分级
 
-每个方法有一个默认级别（§5.5 总表），用户可在设置中逐方法改为 `auto` / `confirm` / `disabled`，但 `input` 级的方法不能改为 `auto`。
+每个方法有一个默认级别（§5.5 总表），用户可在设置中逐方法改为 `auto` / `confirm` / `disabled`。改动受**下限**约束：
+
+- 实际级别 = 用户为该方法设的级别（没设就用默认级别），再按当前情形抬到不低于下限；用户设成 `disabled` 时一律是 `disabled`。级别从低到高是 `auto` < `confirm` < `disabled`，`input` 级方法只有 `input` 和 `disabled` 两档。
+- 下限为 `confirm` 的情形（这些动作会影响本机，或者把本机的内容交给服务器，AGENTS.md 不变量 4）：
+  - `file.download` 的所有情形；
+  - `preview.open`、`tunnel.open` 的目标不是回环地址时；
+  - `preview.screenshot` 截取的页面既不是本会话打开的、也不在回环地址上时。
+- `input` 级方法（`secret.request`、`file.pick`）的下限是 `input`。
+- 其余情形的下限是 `auto`，比如 `tunnel.close` 关闭别人的隧道：默认 `confirm`，用户可以改成 `auto`。
 
 | 级别 | 含义 |
 |---|---|
@@ -322,7 +330,7 @@ agent 识别规则（实现可扩展，至少包含）：
 {
   "url": "http://localhost:5173/admin", // 必填。helper 会把 "5173"、":5173"、"localhost:5173" 规范成完整 URL
   "title": "Admin",                     // 可选，右栏标签标题，≤40 字符
-  "reload": true,                       // 可选，默认 true。已有同 URL 的预览时：true 重新加载，false 只切换过去
+  "reload": true,                       // 可选，默认 true。已有同 URL 的预览时：true 重新加载，false 只复用该标签、不重新加载（都不切到前台，§5.6 第 2 条）
   "wait": 0,                            // 可选，0–600。目标需要确认时等用户的秒数（§5.4）
   "portWait": 30                        // 可选，0–300，默认 0。远端端口未监听时最多等这么久
 }
@@ -523,9 +531,14 @@ agent 识别规则（实现可扩展，至少包含）：
 {"localPath": "C:\\Users\\me\\Downloads\\report.pdf", "size": 12345}
 ```
 
-- 级别 `confirm`；`open: false` 时可以"本会话总是允许"。
+- 级别 `confirm`，不能改为 `auto`（§5.3 的下限）。
+- `open: false` 时可以"本会话总是允许"，`grantKey` 是远端文件所在的目录（`path.Dir(path)`）。授权只覆盖同一目录下的文件，不含子目录。
 - `open: true` 时，卡片要写明"下载后用本地程序打开"，**每次都需要确认**，不提供授权记忆。
-- **可执行类扩展名永远不自动打开**：只保存，并在结果中加 `"warnings": ["executable files are never opened automatically"]`。黑名单至少包含 `.exe .com .bat .cmd .ps1 .psm1 .vbs .vbe .js .jse .wsf .wsh .msi .msp .scr .hta .lnk .url .reg .cpl .jar .appx .msix .appinstaller`。
+- **可执行类扩展名**：
+  - **永远不自动打开**：只保存，并在结果中加 `"warnings": ["executable files are never opened automatically"]`。
+  - **每次都需要确认**：不论 `open` 的值，都不提供授权记忆，已有的目录授权也不覆盖它们。
+  - 黑名单至少包含 `.exe .com .bat .cmd .ps1 .psm1 .vbs .vbe .js .jse .wsf .wsh .msi .msp .scr .hta .lnk .url .reg .cpl .jar .appx .msix .appinstaller`。
+- **网络来源标记**：保存后给文件写上网络来源标记（NTFS 的 `Zone.Identifier` 数据流，`ZoneId=3`），这样用户以后双击打开时，Windows 会照常给出 SmartScreen 等提示。经 SFTP 下载的文件默认没有这个标记。写不上（比如目标不是 NTFS）时不报错。
 - v1 不支持下载目录（`unsupported`）。
 
 ---
@@ -560,7 +573,7 @@ agent 识别规则（实现可扩展，至少包含）：
 {}
 ```
 
-- 写入后显示提示："<会话名> 的 agent 写入了剪贴板：<label 或前 80 个字符>"。
+- 写入后显示提示："<会话名> 的 agent 写入了剪贴板：<label>（N 个字符）"；没有 label 时只显示字符数。提示里不显示正文，也不发系统通知（正文可能含有口令，系统通知会留在通知中心里）。
 - 限流：每个会话每 10 秒最多 1 次。
 
 ---
@@ -968,7 +981,7 @@ $ glaterm secret run OPENAI_API_KEY -- npm test
 | 同 uid 的进程读取 secret | **不防**。隐私输入框防的是"值经过对话上下文发给模型厂商"这条意外路径。agent 想读仍然能读，对用户要说清楚这一点。 |
 | `/dev/shm` 被抢先创建或用符号链接攻击 | §6.10 的 lstat 校验与 `O_NOFOLLOW`。 |
 | 本机端口暴露到局域网 | 隧道只监听 `127.0.0.1` / `::1`。 |
-| 下载的文件被执行 | 可执行类扩展名永远不自动打开。 |
+| 下载的文件被执行 | 可执行类扩展名永远不自动打开，每次下载都要确认；下载的文件写上网络来源标记（`Zone.Identifier`），双击时由 Windows 照常提示。 |
 | 预览页调用应用能力 | 以 `Untrusted` 页面加载，不能调用 Go 绑定；新窗口和外链交给系统浏览器。 |
 | 终端输出中的恶意转义序列触发动作 | v1 不开放 OSC 通道；以后开放的条件见附录 D。 |
 | 敏感值进入日志 | secret 值、剪贴板全文、token 一律不写日志。 |
@@ -1065,7 +1078,7 @@ ESC ] 7717 ; glaterm ; <base64url(JSON-RPC 通知)> ESC \
 
 ## 附录 E：待定问题
 
-1. **WebView 隐藏时能否截图**：右栏折叠或会话不可见时，`WebView.CapturePage` 是否可用，需要在 mygo 上实测。不可用的话，截图时要么临时把预览渲染到屏幕外，要么返回 `not_ready`。
+1. **WebView 隐藏时能否加载和截图**：右栏折叠、预览标签在后台或会话不可见时，网页能否加载、`WebView.CapturePage` 是否可用，需要在 mygo 上实测。不可用的话，截图时要么临时把预览渲染到屏幕外，要么返回 `not_ready`。
 2. **Codex 沙箱**：workspace-write 模式下能否 connect `~/.glaterm/run/glaterm.sock`，需要实测。不能的话，Codex 只能在用户批准沙箱外执行时使用 glaterm。
 3. **Codex 命令超时**：Codex 的命令默认超时可能短于 CLI 默认的 `--wait 60`。目前靠 `request.pending` 先打印 requestId 来兜底，需要实测 Codex 被超时杀掉时是否保留部分输出。
 4. **截图存放位置**：默认放在 `~/.glaterm/shots`。Claude Code 读取工作区以外的路径可能需要权限确认；是否改为默认存到项目内的 `.glaterm/`（并自动写入 `.gitignore`）。
