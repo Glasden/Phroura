@@ -74,6 +74,8 @@
 // configured. Encrypted keys ask DialOptions.Passphrase for every encrypted
 // file before the server is asked whether it accepts the key (OpenSSH offers
 // the public key first and only then asks for the passphrase).
+// DialOptions.Keys can retain decrypted signers in memory across reconnects;
+// unencrypted files are always reread and changes invalidate cached signers.
 // IdentitiesOnly is recorded but has no effect yet.
 //
 // TODO: ssh-agent support (on Windows the agent is the named pipe

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"strconv"
@@ -32,6 +33,9 @@ type DialOptions struct {
 	// returned slice is zeroed after use. When the dial's ctx is done, Dial
 	// returns without waiting for the answer. Nil skips encrypted files.
 	Passphrase func(file string) ([]byte, error)
+	// Keys optionally retains decrypted encrypted keys across dials. Nil disables
+	// caching. Share one cache across the initial dial and reconnects.
+	Keys *KeyCache
 	// HostKeyCallback replaces the known_hosts check on every hop. For
 	// tests only.
 	HostKeyCallback ssh.HostKeyCallback
@@ -54,6 +58,9 @@ type DialOptions struct {
 // Dial blocks on network I/O: never call it on the UI thread.
 func Dial(ctx context.Context, cfg *Config, hc HostConfig, opts DialOptions) (*ssh.Client, error) {
 	hc = normalize(hc)
+	if hc.Port < 1 || hc.Port > 65535 {
+		return nil, fmt.Errorf("ssh: invalid port %d for %s (want 1-65535)", hc.Port, hc.HostName)
+	}
 	if hc.HostName == "" {
 		return nil, errors.New("ssh: no host name")
 	}
@@ -206,7 +213,10 @@ func dialHop(ctx context.Context, via *ssh.Client, hc HostConfig, home string, o
 			return nil, nil, nil, fmt.Errorf("ssh: connect to %s: %w", addr, ctxErr)
 		}
 		if errors.Is(err, context.DeadlineExceeded) || isTimeout(err) {
-			return nil, nil, nil, timeoutError(addr, timeout)
+			return nil, nil, nil, &ConnectError{Addr: addr, Timeout: true, Duration: timeout, Err: errors.Join(context.DeadlineExceeded, err)}
+		}
+		if networkDialError(err, via != nil) {
+			return nil, nil, nil, &ConnectError{Addr: addr, Err: err}
 		}
 		return nil, nil, nil, fmt.Errorf("ssh: connect to %s: %w", addr, err)
 	}
@@ -221,13 +231,32 @@ func dialHop(ctx context.Context, via *ssh.Client, hc HostConfig, home string, o
 		target:     target,
 		files:      files,
 		passphrase: opts.Passphrase,
+		keys:       opts.Keys,
 		pause:      guard.pause,
 		resume:     guard.resume,
 	}
+	// Rekeys run on x/crypto's transport goroutine, even while authentication
+	// is returning an error. All accesses to this progress record need the lock.
+	var hostMu sync.Mutex
+	var hostErr error
+	var authStarted bool
 	config := &ssh.ClientConfig{
-		User:              hc.User,
-		Auth:              []ssh.AuthMethod{ssh.PublicKeysCallback(ids.callback)},
-		HostKeyCallback:   hostKey.callback,
+		User: hc.User,
+		Auth: []ssh.AuthMethod{ssh.PublicKeysCallback(ids.callback)},
+		HostKeyCallback: func(host string, remote net.Addr, key ssh.PublicKey) error {
+			err := hostKey.callback(host, remote, key)
+			hostMu.Lock()
+			if err != nil && hostErr == nil {
+				hostErr = err
+			}
+			if err == nil {
+				// Conservative boundary: the first key exchange has passed
+				// host verification; "none" authentication can follow.
+				authStarted = true
+			}
+			hostMu.Unlock()
+			return err
+		},
 		HostKeyAlgorithms: hostKey.algorithms,
 	}
 	c, chans, reqs, err := ssh.NewClientConn(conn, addr, config)
@@ -243,35 +272,34 @@ func dialHop(ctx context.Context, via *ssh.Client, hc HostConfig, home string, o
 	}
 	conn.Close()
 
-	var unknown *UnknownHostError
-	var mismatch *HostKeyMismatchError
+	hostMu.Lock()
+	keyErr, started := hostErr, authStarted
+	hostMu.Unlock()
 	var noID *NoIdentityError
 	switch {
 	case canceled:
 		return nil, nil, nil, fmt.Errorf("ssh: connect to %s: %w", addr, ctx.Err())
+	case keyErr != nil:
+		return nil, nil, nil, keyErr
 	case timedOut:
-		return nil, nil, nil, timeoutError(addr, timeout)
-	case errors.As(err, &unknown):
-		return nil, nil, nil, unknown
-	case errors.As(err, &mismatch):
-		return nil, nil, nil, mismatch
+		return nil, nil, nil, &ConnectError{Addr: addr, Timeout: true, Duration: timeout, AuthStarted: started, Err: errors.Join(context.DeadlineExceeded, unwrapHandshake(err))}
 	case errors.As(ids.err, &noID):
 		return nil, nil, nil, noID
 	case ids.err != nil:
 		return nil, nil, nil, fmt.Errorf("ssh: connect to %s: %w", addr, ids.err)
-	case ids.authStarted():
-		return nil, nil, nil, fmt.Errorf("ssh: authentication as %s failed (offered keys: %s): %w",
-			target, strings.Join(ids.used, ", "), unwrapHandshake(err))
+	case started:
+		return nil, nil, nil, &AuthenticationError{Target: target, Files: ids.used, Err: unwrapHandshake(err)}
 	default:
 		return nil, nil, nil, &HandshakeError{Addr: addr, Err: unwrapHandshake(err)}
 	}
 }
 
 // HandshakeError is a failure of the SSH handshake before authentication
-// began: the connection closed or reset during the version or key exchange,
-// or the two sides share no algorithm. No key was offered, so trying again
-// cannot count as a failed login on the server; a connection the network
-// closed (Err is io.EOF) may well pass on a later attempt.
+// can begin: the connection closed or reset during the version or initial key
+// exchange, or the two sides share no algorithm. It is never used after the
+// first successful host key check, even when the publickey callback was never
+// called: the server may already have received "none" authentication. Retrying
+// a HandshakeError therefore cannot count as a failed login on the failed hop.
 type HandshakeError struct {
 	Addr string // host:port of the hop
 	Err  error
@@ -294,8 +322,28 @@ func unwrapHandshake(err error) error {
 	return err
 }
 
-func timeoutError(addr string, timeout time.Duration) error {
-	return fmt.Errorf("ssh: connect to %s: timed out after %s: %w", addr, timeout, context.DeadlineExceeded)
+// networkDialError admits only recognized transport failures. A channel-open
+// policy/resource rejection or a malformed address needs intervention, not retry.
+func networkDialError(err error, via bool) bool {
+	var addr *net.AddrError
+	var parse *net.ParseError
+	if errors.As(err, &addr) || errors.As(err, &parse) {
+		return false
+	}
+	if via {
+		var channel *ssh.OpenChannelError
+		if errors.As(err, &channel) {
+			return channel.Reason == ssh.ConnectionFailed
+		}
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) {
+			return true
+		}
+		var op *net.OpError
+		return errors.As(err, &op) && (op.Op == "read" || op.Op == "write")
+	}
+	var dns *net.DNSError
+	var op *net.OpError
+	return errors.As(err, &dns) || (errors.As(err, &op) && op.Op == "dial")
 }
 
 func isTimeout(err error) bool {

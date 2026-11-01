@@ -2,6 +2,7 @@ package sshx
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/x509"
 	"errors"
 	"fmt"
@@ -70,12 +71,12 @@ type identities struct {
 	target     string
 	files      []string
 	passphrase func(file string) ([]byte, error)
+	keys       *KeyCache
 	// pause and resume suspend the handshake timeout while keys are loaded:
 	// the user may be typing a passphrase, and decrypting a key is slow.
 	pause, resume func()
 
 	once    sync.Once
-	started bool
 	signers []ssh.Signer
 	used    []string // files of signers, parallel to signers
 	err     error
@@ -87,12 +88,7 @@ func (l *identities) callback() ([]ssh.Signer, error) {
 	return l.signers, l.err
 }
 
-// authStarted reports whether the server got as far as authentication.
-// Only valid after the handshake returned.
-func (l *identities) authStarted() bool { return l.started }
-
 func (l *identities) load() {
-	l.started = true
 	l.pause()
 	defer l.resume()
 	var tried []TriedIdentity
@@ -129,6 +125,11 @@ func (l *identities) loadFile(file string) (ssh.Signer, string) {
 		return nil, reasonUnreadable
 	}
 	defer clear(data)
+	hash := sha256.Sum256(data)
+	cached, generation := l.keys.get(file, hash)
+	if cached != nil {
+		return cached, ""
+	}
 	signer, err := ssh.ParsePrivateKey(data)
 	if err == nil {
 		return signer, ""
@@ -141,10 +142,10 @@ func (l *identities) loadFile(file string) (ssh.Signer, string) {
 		return nil, reasonEncrypted
 	}
 	pass, err := l.askPassphrase(file)
+	defer clear(pass)
 	if err != nil || len(pass) == 0 {
 		return nil, reasonNoPassphrase
 	}
-	defer clear(pass)
 	signer, err = ssh.ParsePrivateKeyWithPassphrase(data, pass)
 	if errors.Is(err, x509.IncorrectPasswordError) {
 		return nil, reasonBadPassphrase
@@ -152,6 +153,7 @@ func (l *identities) loadFile(file string) (ssh.Signer, string) {
 	if err != nil {
 		return nil, reasonInvalidDecrypt
 	}
+	l.keys.put(file, hash, signer, generation)
 	return signer, ""
 }
 
