@@ -66,7 +66,6 @@ Windows 本机：glaterm 终端                          服务器
 ```
 ~/.glaterm/                         0700
   bin/glaterm                       0755  helper
-  bin/glaterm.sha256                      当前 helper 的 sha256（十六进制）
   run/                              0700
     glaterm.sock                    0600  通道 A 的 socket，由 sshd 创建
     token                           0600  通道 A 的认证 token，每次连接重新生成
@@ -87,20 +86,22 @@ Windows 本机：glaterm 终端                          服务器
 ## 3. 部署与版本
 
 1. 终端内嵌两个 helper 构建：`linux/amd64`、`linux/arm64`（`CGO_ENABLED=0` 静态链接）。
-2. 连接后 exec `uname -m`：`x86_64` → amd64，`aarch64` → arm64；其它架构视为不支持，关闭依赖 helper 的功能并在 UI 提示。
-3. SFTP 读取 `~/.glaterm/bin/glaterm.sha256`，与内嵌构建的 sha256 比较；不同或不存在时：
-   1. 上传到 `bin/.glaterm.tmp-<随机>`；
-   2. `chmod 0755`；
-   3. `rename` 覆盖 `bin/glaterm`（原子操作，正在运行的 helper 不受影响）；
-   4. 写入新的 `glaterm.sha256`。
-4. **PATH**：终端提供一次性操作"加入 PATH"：向 `~/.bashrc`、`~/.zshrc`（存在者）追加以下标记块，已存在则跳过：
+2. 连接后 exec `uname -s -m`：`Linux x86_64` → amd64，`Linux aarch64` → arm64（`amd64`、`arm64` 的写法也认）；其它系统和架构视为不支持，关闭依赖 helper 的功能并在 UI 提示。
+3. **检查**：经 SFTP 取得 home，exec `~/.glaterm/bin/glaterm version --json`。输出的 `sha256`、`version`、`protocol` 都和内嵌构建一致，就不上传。helper 不存在、跑不起来、输出不对，或者有一项不一致，就上传：
+   1. 在 `bin/` 里建自己的临时文件 `.glaterm.tmp-<随机>`，以它的修改时间作为服务器的当前时间，删掉比这早一小时以上的 `.glaterm.tmp-*`（看修改时间）和 `.glaterm.old-*`（看名字里的时间，见第 3 步）。更新的可能是另一个终端正在用；用服务器的时间比较，两边的时钟差多少都不影响；
+   2. 写入，`chmod 0755`；
+   3. 用 `posix-rename@openssh.com` 覆盖 `bin/glaterm`（原子操作，正在运行的 helper 不受影响）。服务器没有这个扩展时，先把旧文件改名为 `.glaterm.old-<服务器时间的 Unix 秒数>-<随机>`（改名不更新修改时间，所以时间写在名字里），再把临时文件改名过去，最后删掉旧文件；第二步失败就把旧文件改名回来。这条路径不是原子的：连接恰好在两次改名之间断开时，helper 会暂时缺失，下次连接时检查失败，重新部署。
+
+   不另存 sha256 文件：两个终端交错部署时，它和二进制可能对不上，判断就会出错；helper 报告的哈希总是它自己的。
+4. **确认**：上传后再 exec 一次 `version --json`，三项都一致才算部署成功。没有内嵌构建的开发版终端只检查、不上传，只要求 `protocol` 一致。uname、建立 SFTP 和每次 exec 都有超时，SFTP 操作和上传 30 秒没有进展（上传以服务器确认写入的字节计）就放弃；失败时界面显示"helper 部署失败"，可以重试（DESIGN §9.10）。
+5. **PATH**：终端提供一次性操作"加入 PATH"：向 `~/.bashrc`、`~/.zshrc`（存在者）追加以下标记块，已存在则跳过：
    ```sh
    # >>> glaterm >>>
    export PATH="$HOME/.glaterm/bin:$PATH"
    # <<< glaterm <<<
    ```
    在此之前创建的 tmux 窗格看不到新 PATH，所以 agent 文档和 hook 配置一律提供绝对路径 `$HOME/.glaterm/bin/glaterm` 作为后备。
-5. **版本协商**：`hello` 交换整数 `protocol`。新增方法、新增可选字段不升版本；接收方必须忽略未知字段，未知方法返回 `-32601`。只有不兼容变更才升版本。helper 由终端部署，两边版本通常一致；不一致时返回 `protocol_mismatch`，终端应重新部署 helper。
+6. **版本协商**：`hello` 交换整数 `protocol`。新增方法、新增可选字段不升版本；接收方必须忽略未知字段，未知方法返回 `-32601`。只有不兼容变更才升版本。helper 由终端部署，两边版本通常一致；不一致时返回 `protocol_mismatch`，终端应重新部署 helper。
 
 ---
 

@@ -17,6 +17,9 @@ const (
 
 // Paths on the server, relative to the home directory (§2, §5.1).
 const (
+	// Helper installation paths (protocol §2).
+	BinDir     = ".glaterm/bin"
+	HelperName = "glaterm"
 	RunDir     = ".glaterm/run"
 	SocketName = "glaterm.sock"
 	TokenName  = "token"

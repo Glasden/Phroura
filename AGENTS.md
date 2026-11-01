@@ -4,7 +4,7 @@ Windows 上的个人终端，专为"SSH 到云服务器、在上面用 Claude Co
 
 ## 当前阶段
 
-S1 主链路已移植进正式的终端（`cmd/glaterm`）：连一台主机、attach tmux 会话、通道 A 的 ping 和 preview、右栏的预览标签，界面是 `internal/ui/view`。通道 B、断线重连的恢复、权限确认、helper 自动部署还没有，见 `docs/PROGRESS.md`。已经定下来的东西都在文档里：
+S1 主链路已移植进正式的终端（`cmd/glaterm`）：连一台主机、attach tmux 会话、通道 A 的 ping 和 preview、右栏的预览标签，连接后自动部署 helper，界面是 `internal/ui/view`。通道 B、断线重连的恢复、权限确认还没有，见 `docs/PROGRESS.md`。已经定下来的东西都在文档里：
 
 - `docs/protocol.md`：helper ↔ 终端的协议规格（两条通道、方法、权限分级、错误码、CLI）。实现任何一端之前先读；改协议先改它。
 - `docs/adr/`：已做的决定，从 `docs/adr/README.md` 的索引看起。已采纳的 ADR 不要推翻，要改就写新的 ADR。
@@ -36,6 +36,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `internal/conn/` | 连接管理：首次连接与断线重连的状态机、退避、停止条件（ADR-0005）。不依赖界面，重连后的恢复由调用方做 |
 | `internal/pty/` | 服务器上带 PTY 的命令，作 mygo 终端的 `Options.Conn` |
 | `internal/tunnel/` | 本机回环端口到服务器回环地址的隧道，按"主机 + 端口"建。连接级的资源，由 app 持有，通道 A 借用 |
+| `internal/deploy/` | helper 的部署（protocol §3）和"加入 PATH"。内嵌的构建在 `helperbin/bin/`，由 `scripts/build-helpers.sh` 生成、不进仓库；缺了照样能编译和测试，终端只检查不上传 |
 | `internal/chana/` | 通道 A 的终端侧：服务器上的 run 目录、token、streamlocal 监听，hello 和各方法的处理。展示交给 `Previewer` 这类接口 |
 | `internal/app/` | 控制器：conn.Manager、会话标签和终端、通道 A、隧道、预览页，把状态写进 `view.Model`。窗口系统经 `Platform` 接口注入，测试用假的 |
 | `internal/ui/` | 界面：三栏、表单、确认卡片。逻辑要能在 Linux 上用 `ui.NewTester` 跑 |
@@ -57,7 +58,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `go test ./...` | 单元测试和无窗口界面测试，Linux 上就能跑 |
 | `go vet ./...`、`GOOS=windows go vet ./...`、`gofmt -l .` | 提交前必须干净 |
 | `GLATERM_IT_SSH=1 go test ./...` | 再加上连本机 sshd 的集成测试（真的 streamlocal、direct-tcpip、tmux）；密钥的准备见 `spikes/01-mainlink/README.md` |
-| `CGO_ENABLED=0 GOOS=linux GOARCH=<arch> go build -o dist/helper/glaterm-linux-<arch> ./cmd/glaterm-helper` | 构建 helper；终端会把两个架构的产物内嵌进去 |
+| `bash scripts/build-helpers.sh` | 构建两个架构的 helper 到 `internal/deploy/helperbin/bin/`，之后编译的终端会内嵌它们；`build-windows.sh` 会先调用它 |
 | `go generate ./internal/ui/locales` | 改了界面文字的目录后重新生成 `catalog_gen.go`，和目录一起提交；测试会查它是否最新 |
 | `python3 scripts/fonts/build.py` | 重新生成内嵌字体（要先装固定版本的 fontTools，见脚本开头） |
 | `python3 scripts/icons/build.py` | 改了 `internal/ui/icons/names.txt` 后重新生成图标（只用标准库）；测试会查产物和名单是否一致 |
@@ -113,6 +114,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 - WebView2 把 HTTP 4xx 当作导航失败（触发 `OnDidFailLoad`），页面却照样显示。判定加载失败前，先确认服务器有没有响应。
 - attach tmux 用 `tmux -u`：sshd 给 exec 的环境未必有 UTF-8 locale，没有时中文和 agent 的符号会显示成下划线。
 - SSH 首次连接只对 `*sshx.HandshakeError`（认证开始前就失败）重试；断线重连另外还重试 TCP 连不上和超时（ADR-0005）。认证失败、主机密钥失败永不自动重试：重试只会被服务器的 fail2ban 之类封掉。
+- 直接 `go build ./cmd/glaterm` 时，内嵌的是 `internal/deploy/helperbin/bin/` 里现有的 helper，可能是旧提交构建的，连上服务器就会把它部署过去。要拿去用的 exe 一律经 `scripts/build-windows.sh` 构建。
 - mygo 锁定到具体的 commit 伪版本；升级 mygo 单独一个提交，并重读变化的文档。
 - view 在主线程读 state，别的 goroutine 改 state 用 `Window.Update`。
 - 终端插件没有自定义 OSC 的回调：私有序列要在 `Options.Conn` 的 reader 层自己解析并剥离。

@@ -16,9 +16,15 @@ if [[ "${1:-}" == "-e2e" ]]; then
 	tags=(-tags e2e)
 fi
 
+bash scripts/build-helpers.sh
+ldflags='-H=windowsgui'
+if [[ -n "${GLATERM_VERSION:-}" ]]; then
+	ldflags+=" -X glaterm/internal/version.Version=$GLATERM_VERSION"
+fi
+
 out=dist/glaterm
 mkdir -p "$out"
-GOOS=windows GOARCH=amd64 go build "${tags[@]}" -ldflags=-H=windowsgui -o "$out/glaterm.exe" ./cmd/glaterm
+GOOS=windows GOARCH=amd64 go build "${tags[@]}" -ldflags "$ldflags" -o "$out/glaterm.exe" ./cmd/glaterm
 if [[ ${#tags[@]} -gt 0 ]]; then
 	GOOS=windows GOARCH=amd64 go build -o "$out/drive.exe" ./spikes/01-mainlink/drive
 fi
