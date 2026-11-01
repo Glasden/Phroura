@@ -4,7 +4,7 @@ Windows 上的个人终端，专为"SSH 到云服务器、在上面用 Claude Co
 
 ## 当前阶段
 
-S1 主链路已在 Windows 真机上跑通（`spikes/01-mainlink`）；已有 `internal/proto`、`internal/sshx`、`internal/conn`、`internal/helper`、`cmd/glaterm-helper`，正式的终端（`cmd/glaterm`、`internal/ui`）还没开始。已经定下来的东西都在文档里：
+S1 主链路已移植进正式的终端（`cmd/glaterm`）：连一台主机、attach tmux 会话、通道 A 的 ping 和 preview、右栏的预览标签，界面是 `internal/ui/view`。通道 B、断线重连的恢复、权限确认、helper 自动部署还没有，见 `docs/PROGRESS.md`。已经定下来的东西都在文档里：
 
 - `docs/protocol.md`：helper ↔ 终端的协议规格（两条通道、方法、权限分级、错误码、CLI）。实现任何一端之前先读；改协议先改它。
 - `docs/adr/`：已做的决定，从 `docs/adr/README.md` 的索引看起。已采纳的 ADR 不要推翻，要改就写新的 ADR。
@@ -34,6 +34,10 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `internal/proto/` | 通道 A/B 的消息类型、错误码、NDJSON 编解码。协议在代码里只有这一份实现 |
 | `internal/sshx/` | 单次 SSH 拨号：读 `~/.ssh/config`、ssh-agent、known_hosts、keepalive、口令缓存，错误分成可重试和不可重试（`Retryable`） |
 | `internal/conn/` | 连接管理：首次连接与断线重连的状态机、退避、停止条件（ADR-0005）。不依赖界面，重连后的恢复由调用方做 |
+| `internal/pty/` | 服务器上带 PTY 的命令，作 mygo 终端的 `Options.Conn` |
+| `internal/tunnel/` | 本机回环端口到服务器回环地址的隧道，按"主机 + 端口"建。连接级的资源，由 app 持有，通道 A 借用 |
+| `internal/chana/` | 通道 A 的终端侧：服务器上的 run 目录、token、streamlocal 监听，hello 和各方法的处理。展示交给 `Previewer` 这类接口 |
+| `internal/app/` | 控制器：conn.Manager、会话标签和终端、通道 A、隧道、预览页，把状态写进 `view.Model`。窗口系统经 `Platform` 接口注入，测试用假的 |
 | `internal/ui/` | 界面：三栏、表单、确认卡片。逻辑要能在 Linux 上用 `ui.NewTester` 跑 |
 | `internal/ui/widget/` | 基础组件（DESIGN §9），只读主题 token。根 view 一律经过 `widget.Frame`：它设主题，并每帧建 toast 层，没有它弹出层和对话框的进出场不播放 |
 | `internal/ui/uitest/` | 无窗口界面测试的夹具：经 `widget.Frame`、注册内嵌字体、深浅两种模式 × 三种语言；设了 `GLATERM_SHOTS` 就把截图写进那个目录 |
@@ -58,6 +62,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `python3 scripts/fonts/build.py` | 重新生成内嵌字体（要先装固定版本的 fontTools，见脚本开头） |
 | `python3 scripts/icons/build.py` | 改了 `internal/ui/icons/names.txt` 后重新生成图标（只用标准库）；测试会查产物和名单是否一致 |
 | `GLATERM_SHOTS=docs/screens go test ./internal/ui/view -run 'TestReferenceScreens/.*/(dark\|light)-zh-Hans'` | 界面有意改动后刷新 `docs/screens/` 的参考截图，看过再提交（DESIGN §12） |
+| `bash scripts/build-windows.sh [-e2e]` | 终端的 Windows 产物（`glaterm.exe`、`ghostty-vt.dll`）到 `dist/glaterm/`；`-e2e` 带上 automation 插件和 `drive.exe` |
 | `bash spikes/01-mainlink/build-windows.sh` | S1 的 Windows 产物（带 automation 的 exe、`drive.exe`、`ghostty-vt.dll`）到 `dist/s1/` |
 | `bash scripts/build-view-e2e.sh` | 参考界面的 Windows 窗口（`view-e2e.exe -e2e.screen <画面> [-e2e.term]`）到 `dist/view-e2e/`，用来做 DESIGN §12 第 4 级的检查 |
 
@@ -79,7 +84,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 2. **协议在代码里只有 `internal/proto` 一份实现。** 改协议的顺序：先改 `docs/protocol.md`，再改 proto，再改两端。新增方法、新增可选字段不升协议版本，不兼容的变更才升。终端内嵌并自动部署 helper，两端始终由同一个提交构建。守护：`internal/proto` 的测试向量取自 protocol.md 的示例，新方法要补上它的示例。
 3. **secret 值、SSH 私钥和口令、通道 A 的 token，不进任何日志、错误信息、活动日志和 agent 能看到的输出。** 隐私输入框存在的意义就是让值不经过对话上下文。守护：sshx 和 helper 的测试检查口令、私钥、token 不进错误和输出；终端的日志和活动日志待加哨兵值扫描。
 4. **影响本机的 agent 动作必须经过权限分级（protocol §5.3），不为图方便加 `auto` 例外；agent 动作不抢键盘焦点、不切换标签页（§5.6）。** 服务器上的 agent 可能被仓库内容或网页提示注入。守护：`internal/ui/view` 的 `TestRequestsDoNotTakeOver`（请求来时焦点、标签和布局不动）和 `TestCardArming`；权限分级本身的测试待加。
-5. **本地只监听回环地址（127.0.0.1、::1）。** 隧道绑到局域网，等于把服务器上的开发服务开放给同网的人。守护：待加测试。
+5. **本地只监听回环地址（127.0.0.1、::1）。** 隧道绑到局域网，等于把服务器上的开发服务开放给同网的人。守护：`internal/tunnel` 的 `TestListenLocalLoopbackOnly` 和 `internal/archtest` 的 `TestLocalListenersOnlyInTunnel`。
 6. **`glaterm hook` 永远以退出码 0 退出、stdout 不输出任何内容、1 秒内结束。** Claude Code 会把部分 hook 的 stdout 加进对话上下文；hook 报错或卡住会打断 agent。守护：helper 的 `TestHook`，以及 `cmd/glaterm-helper` 起真实进程的 `TestHookProcess`（stdin 不关闭、socket 不回复）。
 7. **helper 不假设服务器上装了什么。** 静态链接，只依赖 Go 标准库和 `/proc`；tmux、git 是可选依赖，缺了就降级，不能整体失败。守护：`internal/archtest` 的 `TestHelperDependencies`（依赖闭包只许标准库和 helper 自己的包），待加无 tmux 环境的测试。
 8. **主线程不做阻塞 I/O。** mygo 的 view、事件监听、`OpenLink` 这类回调都跑在主线程上。SSH、SFTP 调用放进 goroutine，结果用 `Window.Update` 回到主线程。终端界面卡住是致命的。守护：代码评审，暂无自动检查。

@@ -1,0 +1,93 @@
+package main
+
+import (
+	"errors"
+	"strconv"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"glaterm/internal/app"
+	"glaterm/internal/textsafe/urltext"
+)
+
+// platform is the app's way to mygo's window (app.Platform). win is set on
+// the main thread before the app starts, and read only after.
+type platform struct {
+	win *mygo.Window
+}
+
+func (p *platform) Post(fn func())        { p.win.Update(fn) }
+func (p *platform) SetTitle(title string) { p.win.SetTitle(windowTitle(title)) }
+
+// OpenExternal opens url in the system's browser. The app gives only http
+// and https URLs it parsed (docs/DESIGN.md §3.2 rule 7).
+func (p *platform) OpenExternal(url string) { openBrowser(url) }
+
+// NewPage makes the web view of a preview tab: an untrusted page, which
+// cannot call the app's bindings (protocol §5.5 preview.open 5), whose new
+// windows open in the system's browser (§9.11.2).
+func (p *platform) NewPage() (app.Page, error) {
+	wv, err := p.win.NewWebView(mygo.WebViewOptions{Page: mygo.PageOptions{Untrusted: true}})
+	if err != nil {
+		return nil, err
+	}
+	wv.Page().SetWindowOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
+		// Only what the user clicked; a pop-up the page opens on its own
+		// opens nowhere.
+		if req.UserInitiated {
+			openBrowser(req.URL)
+		}
+		return nil
+	})
+	return &page{wv: wv}, nil
+}
+
+// openBrowser opens raw in the system's browser when it is an http or https
+// URL that parses, as parsed: the host shown is then the host visited
+// (docs/DESIGN.md §3.2 rule 7). Anything else, as file: or a custom scheme
+// a page names, is dropped.
+func openBrowser(raw string) {
+	u, err := urltext.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return
+	}
+	mygo.Shell.OpenExternal(u.String())
+}
+
+// page is a preview tab's web view (app.Page). Its methods run on the main
+// thread.
+type page struct {
+	wv *mygo.WebView
+}
+
+func (p *page) LoadURL(url string) error { return p.wv.Page().LoadURL(url) }
+func (p *page) Reload()                  { p.wv.Page().Reload() }
+func (p *page) GoBack()                  { p.wv.Page().GoBack() }
+func (p *page) GoForward()               { p.wv.Page().GoForward() }
+func (p *page) CanGoBack() bool          { return p.wv.Page().CanGoBack() }
+func (p *page) CanGoForward() bool       { return p.wv.Page().CanGoForward() }
+func (p *page) URL() string              { return p.wv.Page().URL() }
+func (p *page) Destroy()                 { p.wv.Destroy() }
+
+// OnLoad gives fn the page's load events. A failure carries the
+// platform's description alone: the URL is the event's own argument, and
+// the description is what the preview shows of why (view.Preview.Failure).
+func (p *page) OnLoad(fn func(failedURL string, err error)) {
+	pg := p.wv.Page()
+	pg.OnDidFinishLoad(func() { fn("", nil) })
+	pg.OnDidFailLoad(func(e *mygo.LoadError) {
+		desc := e.Description
+		if desc == "" {
+			desc = "error " + strconv.Itoa(e.Code)
+		}
+		fn(e.URL, errors.New(desc))
+	})
+}
+
+// View shows the web view in slot, filling it.
+func (p *page) View(c *ui.Context, slot ui.Element) {
+	slot.Column().Children(func() {
+		ui.WebView(c, p.wv).Grow(1)
+	})
+}
