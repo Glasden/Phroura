@@ -5,6 +5,7 @@
 package uitest
 
 import (
+	"errors"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -91,7 +92,9 @@ func New(t testing.TB, env Env, w, h int, view func(c *ui.Context, tok *theme.To
 
 // Save writes the tester's last frame as name.png into the directory
 // GLATERM_SHOTS names, to look at, and returns its path; without
-// GLATERM_SHOTS it writes nothing and returns "".
+// GLATERM_SHOTS it writes nothing and returns "". A relative directory is
+// the repository's, as docs/screens, not the test package's, which go
+// test runs in; it is made if it is missing.
 func Save(t testing.TB, tt *ui.Tester, name string) string {
 	t.Helper()
 	dir := os.Getenv("GLATERM_SHOTS")
@@ -101,6 +104,16 @@ func Save(t testing.TB, tt *ui.Tester, name string) string {
 	img := tt.Image()
 	if img == nil {
 		t.Fatalf("%s: no frame to save", name)
+	}
+	if !filepath.IsAbs(dir) {
+		root, err := moduleRoot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir = filepath.Join(root, dir)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
 	}
 	path := filepath.Join(dir, name+".png")
 	f, err := os.Create(path)
@@ -115,4 +128,23 @@ func Save(t testing.TB, tt *ui.Tester, name string) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// moduleRoot returns the directory of the go.mod above the working
+// directory.
+func moduleRoot() (string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir, nil
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return "", errors.New("uitest: no go.mod above the working directory")
+		}
+		dir = up
+	}
 }
