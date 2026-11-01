@@ -1031,6 +1031,9 @@ $ glaterm secret run OPENAI_API_KEY -- npm test
 - `glaterm hook claude`：从 stdin 读取 Claude Code 的 hook JSON，按 `hook_event_name` 映射到 `session.status`（附录 B）。
 - `glaterm hook codex`：Codex 的 `notify` 把事件 JSON 作为**最后一个命令行参数**传入。
 - **硬性要求**：总耗时不超过 1 秒；**无论成功失败都以退出码 0 退出**；**stdout 不输出任何内容**（Claude Code 会把部分 hook 的 stdout 加入对话上下文）；错误只写 `~/.glaterm/logs/hook.log`。
+- stdin 最多读 64 KiB、最多等 300 毫秒（Claude Code 不一定关闭 stdin），读不完整或解析失败就什么都不发。连接、hello 和 `session.status` 共用剩下的时间。hello 的 `origin.via` 为 `"hook"`。
+- 终端不在线（socket 不存在、连不上）是常态，不记日志；其他失败在 `hook.log` 写一行定长消息加错误码，不写 hook 输入的任何内容、token 和 `message`。`hook.log` 超过 1 MiB 时改名为 `hook.log.1` 再写，打开方式同 `serve.log`（§6.11）。
+- `message` 截到 200 字符。映射不出 state 的事件什么都不发。
 
 ---
 
@@ -1090,12 +1093,14 @@ agent 运行 `glaterm secret request OPENAI_API_KEY --why "跑 embedding 测试"
 }
 ```
 
+各事件的 hook 输入都带 `session_id`、`transcript_path`、`cwd`、`hook_event_name`，分别填进 `agent.sessionId`、`agent.transcriptPath`、`agent.cwd`，`agent.kind` 为 `claude`。
+
 | hook 事件 | state | 说明 |
 |---|---|---|
 | `SessionStart` | `idle` | 附带 `agent.sessionId`、`transcriptPath`、`cwd`，用于建立 tmux 会话与 Claude 会话的对应关系 |
 | `UserPromptSubmit` | `running` | |
 | `PostToolUse` | `running` | 用户批准权限后，没有其它事件能把状态切回 running，靠它纠正 |
-| `Notification` | `waiting` | `message` 取 hook 输入里的 message；若输入带有表示空闲提醒的类型字段，则映射为 `idle` |
+| `Notification` | `waiting` | `message` 取 hook 输入里的 `message`。按 `notification_type`：`idle_prompt`（回复完约 60 秒没有输入）为 `idle`；`permission_prompt`、`elicitation_dialog`、`elicitation_url_dialog`、`agent_needs_input` 为 `waiting`；其余取值（`auth_success`、`agent_completed`、`quota_*` 等）不发。没有这个字段的旧版本一律 `waiting`，只有 `message` 恰好是 `Claude is waiting for your input` 时为 `idle` |
 | `Stop` | `idle` | |
 | `SessionEnd` | `ended` | |
 
@@ -1107,7 +1112,7 @@ agent 运行 `glaterm secret request OPENAI_API_KEY --why "跑 embedding 测试"
 notify = ["/home/u/.glaterm/bin/glaterm", "hook", "codex"]
 ```
 
-设了 `CODEX_HOME` 时写进 `$CODEX_HOME/config.toml`。`agent-turn-complete` 映射为 `idle`。Codex 的事件较少，`running` / `waiting` 状态无法完整获得，左栏对 Codex 会话只显示粗粒度状态。
+设了 `CODEX_HOME` 时写进 `$CODEX_HOME/config.toml`。事件 JSON 里 `type` 为 `agent-turn-complete` 的映射为 `idle`，`agent` 取 `{"kind": "codex", "sessionId": <thread-id>, "cwd": <cwd>}`（字段名是连字符的 `thread-id`）；其他 `type` 不发。Codex 的事件较少，`running` / `waiting` 状态无法完整获得，左栏对 Codex 会话只显示粗粒度状态。
 
 ---
 

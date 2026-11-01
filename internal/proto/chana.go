@@ -185,3 +185,69 @@ func IsLoopbackHost(host string) bool {
 	ip := net.ParseIP(h)
 	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
 }
+
+// MethodSessionStatus reports the state of the agent in the caller's
+// session (§5.5).
+const MethodSessionStatus = "session.status"
+
+// Values of SessionStatusParams.State.
+const (
+	StateRunning = "running"
+	StateWaiting = "waiting"
+	StateIdle    = "idle"
+	StateEnded   = "ended"
+	StateError   = "error"
+)
+
+// MaxStatusMessageLen bounds session.status's message, in runes.
+const MaxStatusMessageLen = 200
+
+// SessionStatusParams are the params of session.status (§5.5). Every
+// field is the agent's to claim: the terminal shows them as untrusted text
+// and checks an agent session ID again before it resumes one.
+type SessionStatusParams struct {
+	State   string       `json:"state"`
+	Message string       `json:"message,omitempty"`
+	Agent   *StatusAgent `json:"agent,omitempty"`
+}
+
+// StatusAgent is the agent session a session.status is about, as a hook
+// knows it.
+type StatusAgent struct {
+	Kind           string `json:"kind"`
+	SessionID      string `json:"sessionId,omitempty"`
+	TranscriptPath string `json:"transcriptPath,omitempty"`
+	CWD            string `json:"cwd,omitempty"`
+}
+
+// Validate checks the params as the terminal must (§5.5). An agent
+// session ID that is not one (ValidAgentSessionID) is not refused here:
+// whoever uses it checks it.
+func (p *SessionStatusParams) Validate() *Error {
+	switch p.State {
+	case StateRunning, StateWaiting, StateIdle, StateEnded, StateError:
+	default:
+		return Errorf(CodeInvalidParams, "state must be running, waiting, idle, ended or error")
+	}
+	if utf8.RuneCountInString(p.Message) > MaxStatusMessageLen || !utf8.ValidString(p.Message) {
+		return Errorf(CodeInvalidParams, "message is longer than %d characters", MaxStatusMessageLen)
+	}
+	if a := p.Agent; a != nil {
+		switch a.Kind {
+		case AgentClaude, AgentCodex, AgentGemini, AgentOther:
+		default:
+			return Errorf(CodeInvalidParams, "unknown agent kind")
+		}
+		for _, s := range []string{a.SessionID, a.TranscriptPath, a.CWD} {
+			if len(s) > 4096 || hasControl(s) || !utf8.ValidString(s) {
+				return Errorf(CodeInvalidParams, "agent fields must be short text without control characters")
+			}
+		}
+		for _, s := range []string{a.TranscriptPath, a.CWD} {
+			if s != "" && !strings.HasPrefix(s, "/") {
+				return Errorf(CodeInvalidParams, "agent paths must be absolute")
+			}
+		}
+	}
+	return nil
+}
