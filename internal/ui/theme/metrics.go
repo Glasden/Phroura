@@ -164,11 +164,17 @@ type Opacities struct {
 	Dim      float32 // expired cards (§9.3), reconnecting and resumable session rows (§9.2)
 }
 
-// Focus is the keyboard focus ring: FocusRing, Width DIPs wide, Offset
-// DIPs away from the element (§5.1).
+// Focus is the keyboard focus ring (§5.1, §9.1). mygo draws it
+// (Painter.FocusRing) in FocusRing, Width DIPs wide, Offset DIPs away from
+// the element, and fixes both: these values say what it draws, so that
+// layouts leave it room.
 type Focus struct {
 	Width, Offset float32
 }
+
+// Room is how far the ring reaches outside the element. A parent that
+// clips (Clip, Scroll) pads its content by as much, or cuts the ring off.
+func (f Focus) Room() float32 { return f.Width + f.Offset }
 
 func radii() Radii {
 	return Radii{Xs: 4, Sm: 6, Md: 8, Lg: 12, Xl: 14, Pill: 999}

@@ -20,17 +20,13 @@ type Curve struct {
 	Ease     ui.Easing
 }
 
-// Exit returns the curve of the matching exit: 0.7 times as long, with
-// the standard easing.
-func (c Curve) Exit() Curve {
-	return Curve{Duration: c.Duration * 7 / 10, Ease: Standard}
-}
-
-// Motion holds the motion tokens (§7.3, §7.4).
+// Motion holds the motion tokens (§7.3, §7.4). An element leaves as it
+// enters, over the same curve: an ElementTransition has one duration for
+// both ways.
 type Motion struct {
-	Fast   Curve // hover and press colors, the focus ring
-	Base   Curve // popovers, menus, tooltips, toasts entering; indicators; the right island's content fading in
-	Slow   Curve // dialogs, the command palette entering; the settings page
+	Fast   Curve // hover and press background and border colors
+	Base   Curve // popovers, menus, dropdown lists, toasts entering and leaving; indicators; the right island's content fading in
+	Slow   Curve // dialogs, the command palette fading in and out; the settings page
 	Drawer Curve // the drawer's height
 
 	// Stagger delays each row of a list entering at once, for at most
@@ -40,11 +36,11 @@ type Motion struct {
 
 	// PressScale is the scale of a pressed button (AnimatePose).
 	PressScale float32
-	// Popovers enter from PopScale and PopOffset DIPs below their place,
-	// fading in; toasts from ToastOffset DIPs below.
-	PopScale    float32
-	PopOffset   float32
-	ToastOffset float32
+	// Popovers, menus, dropdown lists and toasts enter from PopScale,
+	// fading in, and leave the same way. They do not move: mygo places
+	// overlays after layout transitions, so Motion's X and Y do nothing
+	// there (§7.3).
+	PopScale float32
 	// SpringPrecision is the precision of springs that move pixels;
 	// the default makes them settle too slowly.
 	SpringPrecision float32
@@ -68,6 +64,24 @@ func (m Motion) Colors() ui.ElementTransition {
 	return ui.ElementTransition{Colors: true, Duration: m.Fast.Duration, Ease: m.Fast.Ease}
 }
 
+// Pop returns the transition of a popover's panel, a menu, a dropdown
+// list or a toast entering and leaving: fading and scaling from PopScale
+// over Base. It plays only while the root view keeps mygo's overlay root
+// alive by calling ui.ToastViewportBase in every frame (§7.3).
+func (m Motion) Pop() ui.ElementTransition {
+	from := &ui.Motion{Scale: m.PopScale}
+	return ui.ElementTransition{Duration: m.Base.Duration, Ease: m.Base.Ease, Enter: from, Exit: from}
+}
+
+// Fade returns the transition of a dialog entering and leaving, the
+// command palette's too, over Slow. Set it on DialogBase's backdrop, which
+// the panel fades with: a Transition on the panel does not play, as the
+// panel and the backdrop appear in the same frame (§7.3).
+func (m Motion) Fade() ui.ElementTransition {
+	from := &ui.Motion{}
+	return ui.ElementTransition{Duration: m.Slow.Duration, Ease: m.Slow.Ease, Enter: from, Exit: from}
+}
+
 func motion(reduced bool) Motion {
 	return Motion{
 		Fast:            Curve{120 * time.Millisecond, Standard},
@@ -78,8 +92,6 @@ func motion(reduced bool) Motion {
 		StaggerRows:     6,
 		PressScale:      .97,
 		PopScale:        .97,
-		PopOffset:       4,
-		ToastOffset:     8,
 		SpringPrecision: .5,
 		PulseWaiting:    2 * time.Second,
 		PulseRunning:    1600 * time.Millisecond,

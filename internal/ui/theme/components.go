@@ -157,7 +157,9 @@ type Switch struct {
 	KnobShadow    Shadow
 }
 
-// Kbd is a shortcut hint.
+// Kbd is a shortcut hint. Its text is TextSecondary wherever it shows:
+// highlighted rows carry hints too, and TextMuted falls short of 4.5:1
+// there (§5.2).
 type Kbd struct {
 	Radius float32
 	Border ui.Color
@@ -299,7 +301,7 @@ func components(t *Tokens) {
 		Knob: 16, KnobOff: c.Overlay, KnobOn: c.OnInverse,
 		KnobShadow: Shadow{Y: 1, Blur: 2, Color: colorx.WithAlpha(raw.Black, .25)},
 	}
-	t.Kbd = Kbd{Radius: r.Xs, Border: c.Border, Text: c.TextMuted}
+	t.Kbd = Kbd{Radius: r.Xs, Border: c.Border, Text: c.TextSecondary}
 	t.CommandPalette = CommandPalette{
 		Width: t.Layout.CommandPalette, Radius: r.Xl, RowHeight: h.MenuRow,
 		Highlight: c.StateActive, HighlightText: c.TextSecondary, Elevation: t.Elevation.Pop,

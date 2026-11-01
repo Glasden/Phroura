@@ -222,8 +222,23 @@ func TestMetrics(t *testing.T) {
 			t.Errorf("Motion.%s = %d ms, want %d", name, got, want)
 		}
 	}
-	if got := m.Base.Exit().Duration.Milliseconds(); got != 140 {
-		t.Errorf("Base exit = %d ms, want 140", got)
+	// Overlays fade and scale, and leave as they enter (§7.3).
+	pop := m.Pop()
+	if pop.Duration != m.Base.Duration || pop.Ease == nil || pop.Enter == nil || pop.Exit != pop.Enter ||
+		*pop.Enter != (ui.Motion{Scale: .97}) {
+		t.Errorf("Pop transition = %+v, enter %+v", pop, pop.Enter)
+	}
+	fade := m.Fade()
+	if fade.Duration != m.Slow.Duration || fade.Ease == nil || fade.Enter == nil || fade.Exit != fade.Enter ||
+		*fade.Enter != (ui.Motion{}) {
+		t.Errorf("Fade transition = %+v, enter %+v", fade, fade.Enter)
+	}
+	// mygo's focus ring: 2 DIPs wide, 1 away, so 3 outside the element.
+	if f := tok.Focus; f != (Focus{Width: 2, Offset: 1}) || f.Room() != 3 {
+		t.Errorf("Focus = %+v, room %v", f, f.Room())
+	}
+	if k := tok.Kbd; k.Text != tok.Color.TextSecondary {
+		t.Errorf("Kbd text = %v, want TextSecondary %v", k.Text, tok.Color.TextSecondary)
 	}
 	// Standard is CubicBezier(.4, 0, .2, 1): slow start, fast middle.
 	if v := m.Fast.Ease(.5); v < .7 || v > .85 {
