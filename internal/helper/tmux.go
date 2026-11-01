@@ -3,6 +3,8 @@ package helper
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"os"
 	"os/exec"
@@ -68,17 +70,32 @@ func tmuxArg(a string) string {
 	return a
 }
 
-// paneFormat uses tabs: tmux 3.4 preserves them, but escapes a literal
-// unit separator in the format to the printable string "\037".
-var paneFormat = strings.Join([]string{
+// paneFields are a snapshot's fields, one record a pane.
+var paneFields = []string{
 	"#{session_name}", "#{session_id}", "#{session_path}", "#{session_created}",
 	"#{session_attached}", "#{window_id}", "#{window_name}", "#{window_active}",
 	"#{pane_id}", "#{pane_pid}", "#{pane_current_path}", "#{pane_current_command}", "#{pane_active}",
 	"#{socket_path}",
-}, "\t")
+}
 
-// paneFields counts paneFormat's fields.
-const paneFields = 14
+// paneToken returns what separates a snapshot's fields, new for each
+// snapshot. No fixed character does: tmux escapes names, but passes tabs
+// and newlines in paths through as they are, and escapes a control
+// character in the format itself (3.4 writes a unit separator as "\037").
+// A path cannot hold a token made after it.
+var paneToken = func() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+// paneSeparator is the separator of token: printable, nothing a format
+// reads specially.
+func paneSeparator(token string) string { return "|" + token + "|" }
+
+// paneFormat ends each pane's record with sep too: tmux ends it with a
+// newline, which a path may hold.
+func paneFormat(sep string) string { return strings.Join(paneFields, sep) + sep }
 
 func noTmuxServer(output []byte) bool {
 	text := string(output)
@@ -86,7 +103,8 @@ func noTmuxServer(output []byte) bool {
 }
 
 func (t tmuxRunner) snapshot(ctx context.Context) (proto.TmuxSnapshot, error) {
-	out, err := t.run(ctx, "list-panes", "-a", "-F", paneFormat)
+	sep := paneSeparator(paneToken())
+	out, err := t.run(ctx, "list-panes", "-a", "-F", paneFormat(sep))
 	if err != nil {
 		if e, ok := proto.AsError(err); ok {
 			return proto.TmuxSnapshot{}, e
@@ -96,7 +114,7 @@ func (t tmuxRunner) snapshot(ctx context.Context) (proto.TmuxSnapshot, error) {
 		}
 		return proto.TmuxSnapshot{}, proto.Errorf(proto.CodeInternalError, "tmux snapshot failed")
 	}
-	snapshot := parsePanes(string(out))
+	snapshot := parsePanes(string(out), sep)
 	procs := scanProcesses(t.env.ProcRoot)
 	for si := range snapshot.Sessions {
 		for wi := range snapshot.Sessions[si].Windows {
@@ -109,15 +127,21 @@ func (t tmuxRunner) snapshot(ctx context.Context) (proto.TmuxSnapshot, error) {
 	return snapshot, nil
 }
 
-// parsePanes skips malformed rows while preserving tmux's window and pane
-// order. Only the session list is sorted by name.
-func parsePanes(output string) proto.TmuxSnapshot {
+// parsePanes reads the records of paneFormat(sep), skipping malformed
+// ones while preserving tmux's window and pane order. Only the session
+// list is sorted by name.
+func parsePanes(output, sep string) proto.TmuxSnapshot {
 	sessions := map[string]*proto.TmuxSession{}
 	windowIndexes := map[string]map[string]int{}
 	socket := ""
-	for _, line := range strings.Split(output, "\n") {
-		f := strings.Split(line, "\t")
-		if len(f) != paneFields {
+	for _, record := range strings.Split(output, sep+"\n") {
+		// What tmux wrote on stderr comes before a record, on lines of
+		// its own: a session's name, the first field, holds no newline.
+		if i := strings.Index(record, sep); i >= 0 {
+			record = record[strings.LastIndexByte(record[:i], '\n')+1:]
+		}
+		f := strings.Split(record, sep)
+		if len(f) != len(paneFields) {
 			continue
 		}
 		socket = cmp.Or(socket, f[13])

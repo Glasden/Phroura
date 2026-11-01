@@ -14,7 +14,6 @@
   - 关闭、重命名、新建失败时只记日志，没有 toast；新建弹出层的"其他目录"是手输路径，没有目录选择器，也不记最近用过的目录。
   - `session.status`：终端已按它显示运行中、等你、出错和跑完一轮的"有更新"，会话行取 agent 会话的标题，hook 报来的配置目录加进 `sessions.list` 的 roots。剩下：把附录 B 的 hook 配置写进各 agent 配置目录的界面（现在要手写）；会话不可见时变成 waiting 的系统通知（DESIGN §9.6，Platform 还没有通知）；tmux 会话没了、还记着 agent 会话时的"可以恢复"行（DESIGN §9.2）；tooltip 里的空闲时长。
   - serve 的 `ports.subscribe`、`path.resolve`、git、fs、secret 各方法、清理（§6.11）和 `~/.glaterm/logs/serve.log` 已有，终端还没用上：状态条的端口和新端口提示（DESIGN §9.11.6），`internal/chanb` 重启 serve 后恢复 `ports`、`fs` 的订阅。
-  - 快照用制表符分隔字段（tmux 3.4 会把 `\x1f` 转义成 `\037`），名字或路径里带制表符的窗格整行跳过。
 - **权限分级和确认流程**（protocol §5.3、§5.4）：request.pending、requestId、`wait`、`request.wait`/`request.cancel`、"本会话总是允许"的记忆，接上已有的确认卡片，加上权限分级的测试（不变量 4）。非回环目标的预览现在返回 unsupported。
 - **helper 部署的其余部分**（protocol §3）：连接后的检查、上传和确认已有。剩下："加入 PATH"的界面（首次设置卡片和设置页的终端分组，DESIGN §9.13、§11.2；`deploy.AddToPath` 已有）；通道 B 的 hello 报协议不一致时重新部署；关于页的"重新部署 helper"。
 - **设置**（DESIGN §11）：`settings.json` 的存储和各项生效。设置页现在只是界面，改了不生效也不保存；只画了外观与字体、agent 两个分组。

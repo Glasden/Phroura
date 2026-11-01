@@ -15,15 +15,71 @@ import (
 	"glaterm/internal/proto"
 )
 
+// testSep separates the fields of the snapshots the tests write.
+const testSep = "|0123456789abcdef0123456789abcdef|"
+
+// paneRecord is a pane's record as paneFormat(testSep) has tmux write it.
+func paneRecord(fields ...string) string { return strings.Join(fields, testSep) + testSep + "\n" }
+
+// snapshotCommand is sh writing the snapshot file holds as a fake tmux
+// would: testSep in it replaced with the separator its -F asks for.
+func snapshotCommand(file string) string {
+	return "sep=$(printf '%s\\n' \"$@\" | grep -o '|[0-9a-f]\\{32\\}|' | head -n 1)\n" +
+		"sed \"s/" + testSep + "/$sep/g\" " + shellQuote(file) + "\n"
+}
+
+// TestParsePanesOddPaths checks records whose paths hold tabs, newlines
+// and "|", as tmux writes them, and what tmux wrote on stderr before one.
+func TestParsePanesOddPaths(t *testing.T) {
+	odd := "/srv/a\tb\nc|d"
+	output := "tmux: a warning\n" +
+		paneRecord("gt-odd-1", "$1", odd, "1793448000", "0", "@1", "sh", "1", "%1", "101", odd+"/x\ty", "sh", "1", "/tmp/s") +
+		paneRecord("gt-odd-2", "$2", "/srv/plain", "1793448000", "0", "@2", "sh", "1", "%2", "102", "/srv/plain", "sh", "1", "/tmp/s")
+	snapshot := parsePanes(output, testSep)
+	if len(snapshot.Sessions) != 2 {
+		t.Fatalf("sessions = %+v", snapshot.Sessions)
+	}
+	s := snapshot.Sessions[0]
+	if s.Name != "gt-odd-1" || s.Path != odd || s.Windows[0].Panes[0].CWD != odd+"/x\ty" || snapshot.Sessions[1].Path != "/srv/plain" {
+		t.Fatalf("odd paths = %+v", snapshot.Sessions)
+	}
+}
+
+// TestSnapshotOddPaths checks a real tmux's snapshot of a session whose
+// directory holds a tab, a newline and a "|": tmux passes them through as
+// they are, and the snapshot reads them.
+func TestSnapshotOddPaths(t *testing.T) {
+	_, runner, home := privateTmux(t, "/bin/sh")
+	odd := path.Join(home, "a\tb\nc|d")
+	if err := os.Mkdir(odd, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	mustTmux(t, runner, "new-session", "-d", "-s", "gt-odd-1", "-c", odd, "-x", "80", "-y", "24")
+	mustTmux(t, runner, "new-session", "-d", "-s", "gt-plain-1", "-c", home, "-x", "80", "-y", "24")
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		snap, err := runner.snapshot(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(snap.Sessions) == 2 && snap.Sessions[0].Path == odd && len(snap.Sessions[0].Windows) == 1 &&
+			snap.Sessions[0].Windows[0].Panes[0].CWD == odd && snap.Sessions[1].Path == home {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("snapshot = %+v", snap.Sessions)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 func TestParsePanes(t *testing.T) {
 	row := func(name, window, pane, pid string) string {
-		return strings.Join([]string{name, "$1", "/srv/项目", "1793448000", "2", window, "窗口", "1", pane, pid, "/srv/项目/src", "bash", "1", "/tmp/tmux-1000/default"}, "\t")
+		return paneRecord(name, "$1", "/srv/项目", "1793448000", "2", window, "窗口", "1", pane, pid, "/srv/项目/src", "bash", "1", "/tmp/tmux-1000/default")
 	}
-	output := strings.Join([]string{
-		row("项目", "@8", "%5", "101"), "bad\trow", row("a", "@3", "%1", "102"),
-		row("项目", "@8", "%4", "103"), row("项目", "@2", "%6", "104"), row("broken", "@0", "%0", "not-pid"),
-	}, "\n") + "\n"
-	snapshot := parsePanes(output)
+	output := row("项目", "@8", "%5", "101") + "bad" + testSep + "row" + testSep + "\n" + row("a", "@3", "%1", "102") +
+		row("项目", "@8", "%4", "103") + row("项目", "@2", "%6", "104") + row("broken", "@0", "%0", "not-pid")
+	snapshot := parsePanes(output, testSep)
 	if len(snapshot.Sessions) != 2 || snapshot.Sessions[0].Name != "a" {
 		t.Fatalf("sessions = %+v", snapshot.Sessions)
 	}
@@ -40,7 +96,7 @@ func TestParsePanes(t *testing.T) {
 	if got := session.Windows[0].Panes; len(got) != 2 || got[0].ID != "%5" || got[1].ID != "%4" || got[0].PID != 101 || got[0].CWD != "/srv/项目/src" || got[0].Agent != nil || !got[0].Active {
 		t.Fatalf("panes = %+v", got)
 	}
-	b, _ := json.Marshal(parsePanes("malformed\n"))
+	b, _ := json.Marshal(parsePanes("malformed\n", testSep))
 	if string(b) != `{"sessions":[]}` {
 		t.Fatalf("empty = %s", b)
 	}
@@ -219,13 +275,6 @@ func TestServeRealTmux(t *testing.T) {
 	// A trailing ";" is escaped, so it names the literal session "gt-a-10;".
 	requireCode(t, p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "gt-a-10;"}, nil), proto.CodeNotFound)
 	mustTmux(t, runner, "has-session", "-t", "=gt-a-10")
-	// Preserve a literal tab; a unit separator is escaped by tmux 3.4.
-	out := mustTmux(t, runner, "list-panes", "-a", "-F", "#{session_name}\t#{pane_id}")
-	if !strings.Contains(out, "gt-a-1\t"+paneID) {
-		t.Fatalf("tab separator was escaped: %q", out)
-	}
-	escaped := mustTmux(t, runner, "list-panes", "-a", "-F", "#{session_name}\x1f#{pane_id}")
-	t.Logf("unit separator probe: %q", escaped)
 	requireCode(t, p.call(proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "gt-a-1", CWD: home}, nil), proto.CodeInvalidParams)
 	requireCode(t, p.call(proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "missing-cwd", CWD: path.Join(home, "absent")}, nil), proto.CodeNotFound)
 	file := path.Join(home, "not-directory")
@@ -423,7 +472,7 @@ func TestServePollingRecovery(t *testing.T) {
 	}
 	script := "#!/bin/sh\ncase \"$*\" in *-V*) echo 'tmux 3.4'; exit 0;; esac\n" +
 		"if test -f " + shellQuote(failFile) + "; then echo sentinel-secret-value >&2; exit 1; fi\n" +
-		"cat " + shellQuote(snapshotFile) + "\n"
+		snapshotCommand(snapshotFile)
 	if err := os.WriteFile(executable, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +502,7 @@ func TestServePollingRecovery(t *testing.T) {
 		t.Fatalf("failed poll emitted %+v", change)
 	default:
 	}
-	row := strings.Join([]string{"gt-recovered-1", "$1", dir, "1793448000", "0", "@0", "sh", "1", "%0", "123", dir, "sh", "1", "/tmp/tmux-1000/default"}, "\t") + "\n"
+	row := paneRecord("gt-recovered-1", "$1", dir, "1793448000", "0", "@0", "sh", "1", "%0", "123", dir, "sh", "1", "/tmp/tmux-1000/default")
 	if err := os.WriteFile(snapshotFile, []byte(row), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -461,7 +510,7 @@ func TestServePollingRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := waitChange(t, p, "gt-recovered-1", true)
-	if !reflect.DeepEqual(got, parsePanes(row)) {
+	if !reflect.DeepEqual(got, parsePanes(row, testSep)) {
 		t.Fatalf("recovered snapshot = %+v", got)
 	}
 	select {
