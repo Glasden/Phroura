@@ -418,9 +418,9 @@ mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Se
 |---|---|---|
 | 按钮 | `ButtonBase` | 变体：主要（反色）、次要（`Border` 描边）、幽灵、危险（`Danger` 文字，悬停时叠 12% 的底色）、图标（28×28）。悬停和按下的颜色在 view 里按 `Hovered()`、`Pressed()` 选取 |
 | 会话列表 | `Scroll` 加 `ButtonBase` 行 | 不用 `ui.Sidebar`。选中行叠加 `StateActive`，不用强调色。上下键用 `Element.Shortcut` 处理。行用 `c.Key(会话名)` 标识，增删时用 `Transition{Enter/Exit: Collapse}` |
-| 标签条 | `TabsBase` 或自绘行 | 选中项叠加 `StateActive`、字重 500 |
-| 分段控件 | `SegmentedBase` | 选中的那一格用 `Overlay` 底加细阴影，指示块滑动（`Match`） |
-| 开关 | `SwitchBase` | 打开时用 `Inverse` 填充 |
+| 标签条 | `TabsBase` 放进 `ScrollHorizontal` | 选中项叠加 `StateActive`、字重 500，悬停叠加 `StateHover`。可关闭的标签右侧有 ×，只在悬停或选中时显示，平时也占着位置，标签宽度不跟着指针变；中键也能关闭。拖动重排还没做 |
+| 分段控件 | `SegmentedBase` | 选中的那一格用 `Overlay` 底加细阴影，指示块滑动（`Match`）。mygo 先画普通子元素、后画 `Absolute` 的，指示块会盖住文字，所以用一份不可见的文字撑开格子，指示块和可见文字都绝对定位 |
+| 开关 | `SwitchBase` | 关闭时是 `TextMuted` 描边的空轨道，旋钮 `TextSecondary`、缩小到 12；打开时轨道用 `Inverse` 填充，旋钮 `OnInverse`、14。浅色的填充轨道达不到状态需要的 3:1，所以学 Windows 用描边。整行（含文字）可以点 |
 | 下拉 | `SelectBase` | 选项少的下拉（有效期、行高这类）。`SelectBase` 的方向键只在当帧构建过的项之间移动，所以选项要全部构建 |
 | 字体选择 | `PopoverBase` 加 `TextInputBase` 和 `ui.List` | 字体列表里每一行用那个字体本身来显示，只构建可见的行（DirectWrite 的缓存有上限），所以不能用 `SelectBase` / `ComboboxBase`（理由见上一行）。和命令面板（§9.9）一样，高亮的下标自己维护，上下键用 `Element.Shortcut` 处理，Enter 用输入框的 `Submitted()`（输入框有焦点时 Enter 不经过 `Shortcut`），用 `ListState.ScrollIntoView` 让高亮行保持可见；输入框按名字筛选，打开时按 §8 第 6 条的做法聚焦 |
 | 输入框 | 内置 TextInput | 掩码输入框右侧带"临时显示"的眼睛按钮；多行输入框最少 4 行，等宽字体 |

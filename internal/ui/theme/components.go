@@ -147,14 +147,19 @@ type Segmented struct {
 	SelectedShadow Shadow
 }
 
-// Switch is the switch (§9).
+// Switch is the switch (§9). Off, it is an outlined track with a smaller
+// knob in TextSecondary, as Windows draws it: a faint fill would fall
+// short of the 3:1 a control's state needs. On, the track is Inverse.
 type Switch struct {
 	Width, Height float32
-	Off, On       ui.Color // the track
+	OffBorder     ui.Color // the track's outline while off
+	On            ui.Color // the track's fill while on
 	Knob          float32
 	KnobOff       ui.Color
 	KnobOn        ui.Color
-	KnobShadow    Shadow
+	// KnobOffScale is the knob's scale while off; it grows to its size as
+	// the switch turns on.
+	KnobOffScale float32
 }
 
 // Kbd is a shortcut hint. Its text is TextSecondary wherever it shows:
@@ -297,9 +302,8 @@ func components(t *Tokens) {
 		SelectedShadow: Shadow{Y: 1, Blur: 2, Color: colorx.WithAlpha(raw.Black, .15)},
 	}
 	t.Switch = Switch{
-		Width: 34, Height: 20, Off: c.Border, On: c.Inverse,
-		Knob: 16, KnobOff: c.Overlay, KnobOn: c.OnInverse,
-		KnobShadow: Shadow{Y: 1, Blur: 2, Color: colorx.WithAlpha(raw.Black, .25)},
+		Width: 34, Height: 20, OffBorder: c.TextMuted, On: c.Inverse,
+		Knob: 14, KnobOff: c.TextSecondary, KnobOn: c.OnInverse, KnobOffScale: 12.0 / 14,
 	}
 	t.Kbd = Kbd{Radius: r.Xs, Border: c.Border, Text: c.TextSecondary}
 	t.CommandPalette = CommandPalette{

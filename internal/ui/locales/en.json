@@ -33,5 +33,7 @@
   "settingsLanguageSystem": "Use system setting",
   "@settingsLanguageSystem": {"description": "Settings › Appearance and fonts: the language choice that follows Windows. The other choices are language names in their own language."},
   "settingsLanguageWebNote": "Some text in web previews changes after a restart.",
-  "@settingsLanguageWebNote": {"description": "Settings › Appearance and fonts: note under the language choice. WebView2 takes its language when it starts."}
+  "@settingsLanguageWebNote": {"description": "Settings › Appearance and fonts: note under the language choice. WebView2 takes its language when it starts."},
+  "tabClose": "Close tab",
+  "@tabClose": {"description": "Tooltip and accessible name of the × button on a tab. Closing a terminal tab only detaches from its tmux session, which keeps running."}
 }

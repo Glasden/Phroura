@@ -249,3 +249,19 @@ func SettingsLanguageWebNote() string { return In(i18n.Locale()).SettingsLanguag
 func (msgs Messages) SettingsLanguageWebNote() string {
 	return Catalog.Format(msgs.locale, "settingsLanguageWebNote", nil)
 }
+
+// TabClose says "Close tab"
+// in the language the app shows.
+//
+// Tooltip and accessible name of the × button on a tab. Closing a terminal
+// tab only detaches from its tmux session, which keeps running.
+func TabClose() string { return In(i18n.Locale()).TabClose() }
+
+// TabClose says "Close tab"
+// in the language of msgs.
+//
+// Tooltip and accessible name of the × button on a tab. Closing a terminal
+// tab only detaches from its tmux session, which keeps running.
+func (msgs Messages) TabClose() string {
+	return Catalog.Format(msgs.locale, "tabClose", nil)
+}
