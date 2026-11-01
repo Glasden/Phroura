@@ -129,6 +129,7 @@ func (a *App) newSession(act view.Action) {
 		}
 		if input == "" || !proto.ValidInputLine(input) {
 			a.logf("new session: no usable launch command for %s", act.Agent)
+			a.notify(view.NoticeError, view.NoticeNewCommand)
 			return
 		}
 	}
@@ -144,11 +145,13 @@ func (a *App) resume(act view.Action) {
 	ag := a.agent(act.Agent)
 	if ag == nil || act.Dir == "" || !proto.ValidAgentSessionID(act.ID) {
 		a.logf("resume: no such agent, or the conversation's ID is not valid")
+		a.notify(view.NoticeError, view.NoticeResumeInvalid)
 		return
 	}
 	input := strings.ReplaceAll(ag.ResumeCommand(), "{id}", act.ID)
 	if input == "" || !proto.ValidInputLine(input) {
 		a.logf("resume: no usable resume command for %s", act.Agent)
+		a.notify(view.NoticeError, view.NoticeResumeCommand)
 		return
 	}
 	act.Name = ""
@@ -171,6 +174,7 @@ func (a *App) makeSession(act view.Action, input string) {
 	c := a.current
 	if c == nil || !a.live(c) || c.serveClient() == nil || !a.tmuxAvailable {
 		a.logf("new session: channel B or tmux is not available")
+		a.notify(view.NoticeError, view.NoticeNewUnavailable)
 		return
 	}
 	serve := c.serveClient()
@@ -189,6 +193,7 @@ func (a *App) makeSession(act view.Action, input string) {
 		// The view checked it against the rows it showed: the server may
 		// have changed since.
 		a.logf("new session: the name is invalid or taken")
+		a.notify(view.NoticeError, view.NoticeNewName)
 		return
 	}
 	a.creating[name] = true
@@ -205,6 +210,9 @@ func (a *App) makeSession(act view.Action, input string) {
 		a.o.Platform.Post(func() {
 			if err != nil {
 				delete(a.creating, name)
+				if a.live(c) {
+					a.notify(view.NoticeError, view.NoticeNewFailed)
+				}
 				return
 			}
 			if a.live(c) {
@@ -225,6 +233,7 @@ func (a *App) closeSession(name string) {
 	c := a.current
 	if c == nil || !a.live(c) || c.serveClient() == nil || !a.tmuxAvailable {
 		a.logf("close session: channel B or tmux is not available")
+		a.notify(view.NoticeError, view.NoticeCloseUnavailable)
 		return
 	}
 	serve := c.serveClient()
@@ -240,6 +249,9 @@ func (a *App) closeSession(name string) {
 			a.logf("close session failed (%s)", codeReason(err))
 		}
 		a.o.Platform.Post(func() {
+			if !gone && a.live(c) {
+				a.notify(view.NoticeError, view.NoticeCloseFailed)
+			}
 			if gone && a.live(c) {
 				a.dropSession(name)
 			}
@@ -286,10 +298,12 @@ func (a *App) renameSession(name, newName string) {
 	c := a.current
 	if c == nil || !a.live(c) || c.serveClient() == nil || !a.tmuxAvailable {
 		a.logf("rename session: channel B or tmux is not available")
+		a.notify(view.NoticeError, view.NoticeRenameUnavailable)
 		return
 	}
 	if name == newName || !proto.ValidSessionName(newName) || a.sessionTaken(newName) {
 		a.logf("rename session: the name is invalid or taken")
+		a.notify(view.NoticeError, view.NoticeRenameName)
 		return
 	}
 	serve := c.serveClient()
@@ -301,6 +315,9 @@ func (a *App) renameSession(name, newName string) {
 			a.logf("rename session failed (%s)", codeReason(err))
 		}
 		a.o.Platform.Post(func() {
+			if err != nil && a.live(c) {
+				a.notify(view.NoticeError, view.NoticeRenameFailed)
+			}
 			if err == nil && a.live(c) {
 				a.renamed(name, newName)
 			}

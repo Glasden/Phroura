@@ -3841,3 +3841,181 @@ func HostsKeyConnect() string { return In(i18n.Locale()).HostsKeyConnect() }
 func (msgs Messages) HostsKeyConnect() string {
 	return Catalog.Format(msgs.locale, "hostsKeyConnect", nil)
 }
+
+// NoticeNewCommand says "Couldn't create the session: the agent's launch command isn't usable"
+// in the language the app shows.
+//
+// Toast after the user asked for a new session and the agent's launch
+// command (Settings, Agents) is empty or not a single line.
+func NoticeNewCommand() string { return In(i18n.Locale()).NoticeNewCommand() }
+
+// NoticeNewCommand says "Couldn't create the session: the agent's launch command isn't usable"
+// in the language of msgs.
+//
+// Toast after the user asked for a new session and the agent's launch
+// command (Settings, Agents) is empty or not a single line.
+func (msgs Messages) NoticeNewCommand() string {
+	return Catalog.Format(msgs.locale, "noticeNewCommand", nil)
+}
+
+// NoticeNewUnavailable says "Couldn't create the session: the helper or tmux isn't available on the server"
+// in the language the app shows.
+//
+// Toast after the user asked for a new session while glaterm's helper
+// program on the server, or tmux there, is not running or missing. 'helper'
+// is the name of that program; keep it.
+func NoticeNewUnavailable() string { return In(i18n.Locale()).NoticeNewUnavailable() }
+
+// NoticeNewUnavailable says "Couldn't create the session: the helper or tmux isn't available on the server"
+// in the language of msgs.
+//
+// Toast after the user asked for a new session while glaterm's helper
+// program on the server, or tmux there, is not running or missing. 'helper'
+// is the name of that program; keep it.
+func (msgs Messages) NoticeNewUnavailable() string {
+	return Catalog.Format(msgs.locale, "noticeNewUnavailable", nil)
+}
+
+// NoticeNewName says "Couldn't create the session: the name is invalid or taken"
+// in the language the app shows.
+//
+// Toast after the user asked for a new session whose name tmux can't use,
+// or which another session already has.
+func NoticeNewName() string { return In(i18n.Locale()).NoticeNewName() }
+
+// NoticeNewName says "Couldn't create the session: the name is invalid or taken"
+// in the language of msgs.
+//
+// Toast after the user asked for a new session whose name tmux can't use,
+// or which another session already has.
+func (msgs Messages) NoticeNewName() string {
+	return Catalog.Format(msgs.locale, "noticeNewName", nil)
+}
+
+// NoticeNewFailed says "The server couldn't create the session"
+// in the language the app shows.
+//
+// Toast after the server failed to create the session the user asked for.
+func NoticeNewFailed() string { return In(i18n.Locale()).NoticeNewFailed() }
+
+// NoticeNewFailed says "The server couldn't create the session"
+// in the language of msgs.
+//
+// Toast after the server failed to create the session the user asked for.
+func (msgs Messages) NoticeNewFailed() string {
+	return Catalog.Format(msgs.locale, "noticeNewFailed", nil)
+}
+
+// NoticeResumeInvalid says "Couldn't resume the conversation: its agent or ID isn't valid"
+// in the language the app shows.
+//
+// Toast after the user asked to resume an agent conversation (Claude Code,
+// Codex) from the history, and its agent is unknown or its ID malformed.
+func NoticeResumeInvalid() string { return In(i18n.Locale()).NoticeResumeInvalid() }
+
+// NoticeResumeInvalid says "Couldn't resume the conversation: its agent or ID isn't valid"
+// in the language of msgs.
+//
+// Toast after the user asked to resume an agent conversation (Claude Code,
+// Codex) from the history, and its agent is unknown or its ID malformed.
+func (msgs Messages) NoticeResumeInvalid() string {
+	return Catalog.Format(msgs.locale, "noticeResumeInvalid", nil)
+}
+
+// NoticeResumeCommand says "Couldn't resume the conversation: the agent's resume command isn't usable"
+// in the language the app shows.
+//
+// Toast after the user asked to resume an agent conversation and the
+// agent's resume command (Settings, Agents) is empty or not a single line.
+func NoticeResumeCommand() string { return In(i18n.Locale()).NoticeResumeCommand() }
+
+// NoticeResumeCommand says "Couldn't resume the conversation: the agent's resume command isn't usable"
+// in the language of msgs.
+//
+// Toast after the user asked to resume an agent conversation and the
+// agent's resume command (Settings, Agents) is empty or not a single line.
+func (msgs Messages) NoticeResumeCommand() string {
+	return Catalog.Format(msgs.locale, "noticeResumeCommand", nil)
+}
+
+// NoticeCloseUnavailable says "Couldn't end the session: the helper or tmux isn't available on the server"
+// in the language the app shows.
+//
+// Toast after the user confirmed ending a session while the helper program
+// or tmux on the server is not available. 'helper' is the name of that
+// program; keep it.
+func NoticeCloseUnavailable() string { return In(i18n.Locale()).NoticeCloseUnavailable() }
+
+// NoticeCloseUnavailable says "Couldn't end the session: the helper or tmux isn't available on the server"
+// in the language of msgs.
+//
+// Toast after the user confirmed ending a session while the helper program
+// or tmux on the server is not available. 'helper' is the name of that
+// program; keep it.
+func (msgs Messages) NoticeCloseUnavailable() string {
+	return Catalog.Format(msgs.locale, "noticeCloseUnavailable", nil)
+}
+
+// NoticeCloseFailed says "The server couldn't end the session"
+// in the language the app shows.
+//
+// Toast after the server failed to end the tmux session the user confirmed
+// ending.
+func NoticeCloseFailed() string { return In(i18n.Locale()).NoticeCloseFailed() }
+
+// NoticeCloseFailed says "The server couldn't end the session"
+// in the language of msgs.
+//
+// Toast after the server failed to end the tmux session the user confirmed
+// ending.
+func (msgs Messages) NoticeCloseFailed() string {
+	return Catalog.Format(msgs.locale, "noticeCloseFailed", nil)
+}
+
+// NoticeRenameUnavailable says "Couldn't rename the session: the helper or tmux isn't available on the server"
+// in the language the app shows.
+//
+// Toast after the user renamed a session while the helper program or tmux
+// on the server is not available. 'helper' is the name of that program;
+// keep it.
+func NoticeRenameUnavailable() string { return In(i18n.Locale()).NoticeRenameUnavailable() }
+
+// NoticeRenameUnavailable says "Couldn't rename the session: the helper or tmux isn't available on the server"
+// in the language of msgs.
+//
+// Toast after the user renamed a session while the helper program or tmux
+// on the server is not available. 'helper' is the name of that program;
+// keep it.
+func (msgs Messages) NoticeRenameUnavailable() string {
+	return Catalog.Format(msgs.locale, "noticeRenameUnavailable", nil)
+}
+
+// NoticeRenameName says "Couldn't rename the session: the name is invalid or taken"
+// in the language the app shows.
+//
+// Toast after the user renamed a session to a name tmux can't use, or which
+// another session already has.
+func NoticeRenameName() string { return In(i18n.Locale()).NoticeRenameName() }
+
+// NoticeRenameName says "Couldn't rename the session: the name is invalid or taken"
+// in the language of msgs.
+//
+// Toast after the user renamed a session to a name tmux can't use, or which
+// another session already has.
+func (msgs Messages) NoticeRenameName() string {
+	return Catalog.Format(msgs.locale, "noticeRenameName", nil)
+}
+
+// NoticeRenameFailed says "The server couldn't rename the session"
+// in the language the app shows.
+//
+// Toast after the server failed to rename the session.
+func NoticeRenameFailed() string { return In(i18n.Locale()).NoticeRenameFailed() }
+
+// NoticeRenameFailed says "The server couldn't rename the session"
+// in the language of msgs.
+//
+// Toast after the server failed to rename the session.
+func (msgs Messages) NoticeRenameFailed() string {
+	return Catalog.Format(msgs.locale, "noticeRenameFailed", nil)
+}

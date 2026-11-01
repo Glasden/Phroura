@@ -32,8 +32,46 @@ const (
 	PageSettings             // the settings page (§11), in place of the left column and center
 )
 
+// NoticeLevel is an application toast's severity (§9.6).
+type NoticeLevel int
+
+const (
+	NoticeInfo NoticeLevel = iota
+	NoticeError
+)
+
+// NoticeText is one of the fixed texts an application toast can say: the
+// view says it in the window's language. A notice carries no string, so
+// nothing the server or an agent sent can reach a toast through it
+// (AGENTS.md invariant 3).
+type NoticeText int
+
+const (
+	NoticeNewCommand        NoticeText = iota + 1 // the agent's launch command is not usable
+	NoticeNewUnavailable                          // no helper (channel B) or no tmux to create a session with
+	NoticeNewName                                 // the new session's name is invalid or taken
+	NoticeNewFailed                               // the server failed to create the session
+	NoticeResumeInvalid                           // no such agent, or the conversation's ID is invalid
+	NoticeResumeCommand                           // the agent's resume command is not usable
+	NoticeCloseUnavailable                        // no helper or no tmux to end the session with
+	NoticeCloseFailed                             // the server failed to end the session
+	NoticeRenameUnavailable                       // no helper or no tmux to rename the session with
+	NoticeRenameName                              // the new name is invalid or taken
+	NoticeRenameFailed                            // the server failed to rename the session
+)
+
+// Notice is a toast the app asks the view to show (§9.6).
+type Notice struct {
+	Level NoticeLevel
+	Text  NoticeText
+}
+
 // Model is what the window shows.
 type Model struct {
+	// Notices are the toasts to show: the app appends them on the UI
+	// thread, and Window shows and clears them in its next frame.
+	Notices []Notice
+
 	Page  Page
 	Host  Host
 	Panes widget.Panes

@@ -16,6 +16,7 @@ import (
 // Window builds the window's content (§2.1): the title bar, the page and
 // the status bar, on Base. Call it inside widget.Frame.
 func Window(c *ui.Context, m *Model) {
+	showNotices(c, m)
 	t := theme.Of(c)
 	// A tab chosen past the last is none: kept as -1, lest the first tab an
 	// agent opens make it a tab, changing the layout (§3.2 rule 4).
@@ -345,4 +346,53 @@ func portChip(c *ui.Context, t *theme.Tokens, p Port) {
 			text(c, label, t.Type.Caption, st.Text)
 		}
 	})
+}
+
+// showNotices shows the app's notices as toasts and clears them. A notice
+// shown again while its toast is up shows that toast anew instead of
+// stacking another.
+func showNotices(c *ui.Context, m *Model) {
+	if len(m.Notices) == 0 {
+		return
+	}
+	tx := locales.In(c.Locale())
+	for _, n := range m.Notices {
+		kind := widget.ToastInfo
+		if n.Level == NoticeError {
+			kind = widget.ToastError
+		}
+		if title := noticeText(tx, n.Text); title != "" {
+			c.AddToast(ui.Toast{ID: "notice-" + strconv.Itoa(int(n.Text)), Title: title, Type: kind})
+		}
+	}
+	m.Notices = nil
+}
+
+// noticeText is what a notice says.
+func noticeText(tx locales.Messages, n NoticeText) string {
+	switch n {
+	case NoticeNewCommand:
+		return tx.NoticeNewCommand()
+	case NoticeNewUnavailable:
+		return tx.NoticeNewUnavailable()
+	case NoticeNewName:
+		return tx.NoticeNewName()
+	case NoticeNewFailed:
+		return tx.NoticeNewFailed()
+	case NoticeResumeInvalid:
+		return tx.NoticeResumeInvalid()
+	case NoticeResumeCommand:
+		return tx.NoticeResumeCommand()
+	case NoticeCloseUnavailable:
+		return tx.NoticeCloseUnavailable()
+	case NoticeCloseFailed:
+		return tx.NoticeCloseFailed()
+	case NoticeRenameUnavailable:
+		return tx.NoticeRenameUnavailable()
+	case NoticeRenameName:
+		return tx.NoticeRenameName()
+	case NoticeRenameFailed:
+		return tx.NoticeRenameFailed()
+	}
+	return ""
 }

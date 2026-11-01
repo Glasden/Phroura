@@ -249,5 +249,16 @@
   "hostsForget": "从最近连接中移除",
   "hostsKeySelect": "选择",
   "hostsKeyConnect": "连接",
-  "mygo.ok": "确定"
+  "mygo.ok": "确定",
+  "noticeNewCommand": "没能新建会话，agent 的启动命令不能用",
+  "noticeNewUnavailable": "没能新建会话，服务器上的 helper 或 tmux 不可用",
+  "noticeNewName": "没能新建会话，名字无效或已被占用",
+  "noticeNewFailed": "服务器没能新建会话",
+  "noticeResumeInvalid": "没能恢复对话，agent 或对话 ID 无效",
+  "noticeResumeCommand": "没能恢复对话，agent 的恢复命令不能用",
+  "noticeCloseUnavailable": "没能关闭会话，服务器上的 helper 或 tmux 不可用",
+  "noticeCloseFailed": "服务器没能关闭会话",
+  "noticeRenameUnavailable": "没能重命名会话，服务器上的 helper 或 tmux 不可用",
+  "noticeRenameName": "没能重命名会话，名字无效或已被占用",
+  "noticeRenameFailed": "服务器没能重命名会话"
 }
