@@ -24,6 +24,7 @@ import (
 var serverPathDirs = []string{
 	"internal/proto",
 	"internal/helper",
+	"internal/textsafe",
 	"cmd/glaterm-helper",
 }
 
