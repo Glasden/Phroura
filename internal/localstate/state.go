@@ -18,7 +18,9 @@ import (
 	"unicode"
 )
 
-// Host is a host the terminal connected to.
+// Host is a host the terminal connected to. Targets that differ only in
+// case are one host, as ssh_config's Host patterns match: the list keeps
+// the spelling last connected to.
 type Host struct {
 	Target string    `json:"target"` // SSH alias or address, as typed.
 	Used   time.Time `json:"used"`   // Last successful connection, UTC.
@@ -112,9 +114,9 @@ func (s *State) decode(data []byte) error {
 	slices.SortStableFunc(hosts, func(a, b Host) int { return b.Used.Compare(a.Used) })
 	seen := make(map[string]bool)
 	for _, h := range hosts {
-		if !seen[h.Target] {
+		if key := strings.ToLower(h.Target); !seen[key] {
 			s.recent = append(s.recent, h)
-			seen[h.Target] = true
+			seen[key] = true
 			if len(s.recent) == MaxRecent {
 				break
 			}
@@ -138,8 +140,9 @@ func (s *State) Recent() []Host {
 	return slices.Clone(s.recent)
 }
 
-// Touch moves target to the front with Used = now in UTC, trims to MaxRecent,
-// and schedules a save without waiting for I/O. Invalid targets are ignored.
+// Touch moves target to the front with Used = now in UTC, in this spelling,
+// trims to MaxRecent, and schedules a save without waiting for I/O. Invalid
+// targets are ignored.
 func (s *State) Touch(target string, now time.Time) {
 	if !validTarget(target) {
 		return
@@ -149,7 +152,7 @@ func (s *State) Touch(target string, now time.Time) {
 	hosts := make([]Host, 1, MaxRecent)
 	hosts[0] = Host{Target: target, Used: now.UTC()}
 	for _, h := range s.recent {
-		if h.Target != target && len(hosts) < MaxRecent {
+		if !strings.EqualFold(h.Target, target) && len(hosts) < MaxRecent {
 			hosts = append(hosts, h)
 		}
 	}
@@ -157,17 +160,16 @@ func (s *State) Touch(target string, now time.Time) {
 	s.schedule()
 }
 
-// Forget removes target and schedules a save without waiting for I/O.
+// Forget removes target, in any case, and schedules a save without waiting
+// for I/O.
 func (s *State) Forget(target string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	index := slices.IndexFunc(s.recent, func(h Host) bool { return h.Target == target })
-	if index < 0 {
+	if !slices.ContainsFunc(s.recent, func(h Host) bool { return strings.EqualFold(h.Target, target) }) {
 		return
 	}
-	hosts := make([]Host, 0, len(s.recent)-1)
-	hosts = append(hosts, s.recent[:index]...)
-	s.recent = append(hosts, s.recent[index+1:]...)
+	// A new slice: the writer may hold the old one as its snapshot.
+	s.recent = slices.DeleteFunc(slices.Clone(s.recent), func(h Host) bool { return strings.EqualFold(h.Target, target) })
 	s.schedule()
 }
 

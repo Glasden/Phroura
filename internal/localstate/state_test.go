@@ -174,7 +174,7 @@ func TestSortDeduplicateAndTrim(t *testing.T) {
 func TestTargets(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
 	invalid := []string{"", " \u2003 ", "bad\n", "\tbad", "bad\x00", "bad\x7f", "bad\u0085", strings.Repeat("a", 256), strings.Repeat("界", 86)}
-	valid := []string{"Ora1", "ora1", " spaced ", strings.Repeat("a", 255), strings.Repeat("界", 85)}
+	valid := []string{"Ora1", " spaced ", strings.Repeat("a", 255), strings.Repeat("界", 85)}
 	var hosts []Host
 	for _, target := range append(append([]string{}, invalid...), valid...) {
 		hosts = append(hosts, Host{target, testTime})
@@ -190,9 +190,31 @@ func TestTargets(t *testing.T) {
 		s.Touch(target, testTime.Add(time.Hour))
 	}
 	wantHosts(t, s.Recent(), want)
-	s.Touch("ora1", testTime.Add(time.Hour))
-	s.Forget("Ora1")
-	want = append([]Host{{"ora1", testTime.Add(time.Hour)}}, want[2:]...)
+	closeState(t, s)
+}
+
+// TestCaseFolds checks that targets differing only in case are one host:
+// spellings in the file do not crowd others out, Touch keeps the spelling
+// connected to, and Forget takes any.
+func TestCaseFolds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	hosts := []Host{{"other", testTime}}
+	for i := range MaxRecent {
+		b := []byte("abcde")
+		for j := range b {
+			if i&(1<<j) != 0 {
+				b[j] -= 'a' - 'A'
+			}
+		}
+		hosts = append(hosts, Host{string(b), testTime.Add(time.Duration(i+1) * time.Minute)})
+	}
+	writeHosts(t, path, hosts)
+	s := openState(t, path)
+	wantHosts(t, s.Recent(), []Host{hosts[MaxRecent], {"other", testTime}})
+	s.Touch("ABCDE", testTime.Add(time.Hour))
+	wantHosts(t, s.Recent(), []Host{{"ABCDE", testTime.Add(time.Hour)}, {"other", testTime}})
+	s.Forget("abcde")
+	want := []Host{{"other", testTime}}
 	wantHosts(t, s.Recent(), want)
 	closeState(t, s)
 	wantHosts(t, diskHosts(t, path), want)
