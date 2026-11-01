@@ -2,6 +2,7 @@ package widget_test
 
 import (
 	"bytes"
+	"image/color"
 	"testing"
 	"time"
 
@@ -16,14 +17,15 @@ import (
 // testSessions has a session in each state of §9.2. The waiting one's
 // message carries a line break and a bidi override, as an agent may send.
 var testSessions = []widget.Session{
-	{Name: "api-server", Icon: icons.Bot, State: widget.SessionPending, Subtitle: "Waiting for approval · open tunnel", Trailing: "now"},
-	{Name: "web", Icon: icons.Bot, State: widget.SessionRunning, Subtitle: "Running the test suite of the web package"},
-	{Name: "docs", Icon: icons.CodeXml, State: widget.SessionWaiting, Subtitle: "Allow\nediting‮ src/main.go?"},
-	{Name: "infra", Icon: icons.Bot, State: widget.SessionError, Subtitle: "exit status 1"},
-	{Name: "scratch", Icon: icons.SquareTerminal, State: widget.SessionShell, Subtitle: "vim notes.md"},
-	{Name: "notes", Icon: icons.Bot, State: widget.SessionIdle, Subtitle: "Claude Code · idle 4 min", Unread: 3},
-	{Name: "old-chat", Icon: icons.Bot, State: widget.SessionResumable, Subtitle: "Claude Code · 2 days ago"},
-	{Name: "gateway", Icon: icons.Bot, State: widget.SessionRunning, Subtitle: "Building", Offline: true},
+	{Name: "api-server", Icon: icons.Claude, State: widget.SessionPending, Status: "Waiting for approval · open tunnel"},
+	{Name: "web", Icon: icons.Claude, State: widget.SessionRunning, Status: "Running the test suite of the web package"},
+	{Name: "docs", Icon: icons.OpenAI, State: widget.SessionWaiting, Status: "Allow\nediting\u202e src/main.go?"},
+	{Name: "infra", Icon: icons.Claude, State: widget.SessionError, Status: "exit status 1"},
+	{Name: "scratch", Icon: icons.SquareTerminal, State: widget.SessionShell, Status: "vim notes.md", External: true, Clients: 2},
+	{Name: "notes", Title: "Fix the login redirect", Icon: icons.Claude, State: widget.SessionIdle,
+		Status: "Claude Code · idle 4 min", Unread: 3},
+	{Name: "old-chat", Icon: icons.Claude, State: widget.SessionResumable, Status: "Claude Code · 2 days ago"},
+	{Name: "gateway", Icon: icons.Claude, State: widget.SessionRunning, Status: "Building", Offline: true},
 }
 
 var sessionMenu2 = []widget.MenuItem{
@@ -107,18 +109,106 @@ func TestSessionRowMenu(t *testing.T) {
 	}
 }
 
-// §3.2 rule 7: the agent's message shows on one line, without the
-// controls it carried, quoted.
-func TestSessionRowSubtitleSafe(t *testing.T) {
+// §9.2: the marker and the … button share the row's end. The marker shows
+// where the pointer is not, on the selected row too; the button, as the
+// pointer comes or the keyboard reaches the row. Tab goes from a row to its
+// … button, then on to the next row.
+func TestSessionRowEnd(t *testing.T) {
+	tok := theme.Resolve(true, ui.Preferences{TextScale: 1}, theme.Settings{})
+	l := &sessionList{sessions: testSessions[2:4], selected: "docs"}
+	tt := uitest.New(t, uitest.Env{Dark: true, Locale: "en"}, 400, 200, l.view)
+	r, ok := tt.Find("docs")
+	if !ok {
+		t.Fatal("no docs row")
+	}
+	// The middle of the end slot, where the waiting dot sits.
+	end := func() color.RGBA {
+		return tt.Image().RGBAAt(int(r.X+r.W-theme.Space(2)-tok.Button.Height/2), int(r.Y+r.H/2))
+	}
+	dot := func(want bool, when string) {
+		t.Helper()
+		if got := near(end(), tok.SessionRow.PendingDot); got != want {
+			t.Errorf("%s: the dot shows: %v, want %v", when, got, want)
+		}
+	}
+	dot(true, "selected, the pointer away")
+	tt.Move(r.X+r.W/3, r.Y+r.H/2)
+	tt.Advance(time.Second)
+	dot(false, "hovered")
+	tt.Move(1, 1)
+	tt.Advance(time.Second)
+	dot(true, "the pointer gone")
+
+	tt.Key(0, ui.KeyTab)
+	if !tt.Focused("docs") {
+		t.Fatal("Tab does not reach the first row")
+	}
+	dot(false, "the row focused")
+	tt.Key(0, ui.KeyTab)
+	// Focused also holds for what a focused element contains: the button
+	// has it alone when neither row does.
+	if !tt.Focused("More actions") || tt.Focused("docs") || tt.Focused("infra") {
+		t.Fatal("Tab does not go from the row to its … button")
+	}
+	tt.Key(0, ui.KeyEnter)
+	if !tt.HasText("Rename") {
+		t.Fatal("Enter on the … button does not open the menu")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Key(0, ui.KeyTab)
+	if !tt.Focused("infra") {
+		t.Error("Tab does not go from the … button to the next row")
+	}
+	dot(true, "the focus gone")
+}
+
+// §9.2: a row shows its session's title, not the tmux session's name,
+// which its tooltip says.
+func TestSessionRowTitle(t *testing.T) {
 	l := &sessionList{sessions: testSessions}
 	tt := uitest.New(t, uitest.Env{Dark: true, Locale: "en"}, 400, 480, l.view)
-	if !tt.HasText("“Allow editing src/main.go?”") {
-		t.Error("the waiting message is not shown made safe and quoted")
+	r, ok := tt.Find("Fix the login redirect")
+	if !ok {
+		t.Fatal("the title is not shown")
+	}
+	if _, ok := tt.Find("notes"); ok {
+		t.Error("the tmux session's name shows in place of the title")
+	}
+	tt.Move(r.X+r.W/3, r.Y+r.H/2)
+	tt.Advance(time.Second)
+	if !tt.HasText("notes\n") || !tt.HasText("3 new items from the agent") {
+		t.Errorf("the tooltip lacks the name or the unread count: %q", tt.Texts())
 	}
 }
 
-// §7.3, §7.4: a pulsing dot and the band of light move as time goes, but
-// not where motion is reduced, nor in an idle list. (The Tester does not
+// §9.2, §3.2 rule 7: the tooltip says what the row leaves out; the agent's
+// message shows on one line, without the controls it carried, quoted.
+func TestSessionRowTooltip(t *testing.T) {
+	for _, tc := range []struct {
+		row  string
+		want []string
+	}{
+		{"docs", []string{"docs\n“Allow editing src/main.go?”"}},
+		{"api-server", []string{"Waiting for approval · open tunnel"}},
+		{"scratch", []string{"vim notes.md", "External session", "2 clients attached"}},
+	} {
+		t.Run(tc.row, func(t *testing.T) {
+			l := &sessionList{sessions: testSessions}
+			tt := uitest.New(t, uitest.Env{Dark: true, Locale: "en"}, 400, 480, l.view)
+			r, _ := tt.Find(tc.row)
+			tt.Move(r.X+r.W/3, r.Y+r.H/2)
+			tt.Advance(time.Second)
+			for _, w := range tc.want {
+				if !tt.HasText(w) {
+					t.Errorf("no %q in %q", w, tt.Texts())
+				}
+			}
+		})
+	}
+}
+
+// §7.3, §7.4: a pulsing dot and a spinner move as time goes, but not
+// where motion is reduced, nor in a list with neither, nor offline. (The Tester does not
 // count the repaints Draw callbacks ask for as frames pending; what moves
 // shows in the picture.)
 func TestSessionRowAmbient(t *testing.T) {
@@ -131,7 +221,8 @@ func TestSessionRowAmbient(t *testing.T) {
 		{"running", testSessions[1:2], true, true},
 		{"pending", testSessions[0:1], true, true},
 		{"reduced", testSessions[0:2], false, false},
-		{"idle", testSessions[3:6], true, false},
+		{"still", testSessions[2:6], true, false},
+		{"offline", testSessions[7:8], true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := &sessionList{sessions: tc.sessions}
@@ -150,8 +241,7 @@ func TestSessionRowAmbient(t *testing.T) {
 	}
 }
 
-// Every state, in every mode and locale, the band of light a third of the
-// way across. With GLATERM_SHOTS set it saves sessions-<env>.png.
+// Every state, in every mode and locale, the pointer on a row. With GLATERM_SHOTS set it saves sessions-<env>.png.
 func TestSessionRowShots(t *testing.T) {
 	for _, env := range uitest.Envs {
 		t.Run(env.String(), func(t *testing.T) {

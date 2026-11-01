@@ -1,8 +1,6 @@
 package view
 
 import (
-	"strconv"
-
 	"github.com/egoist/mygo/ui"
 
 	"glaterm/internal/textsafe"
@@ -56,18 +54,34 @@ func sidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 	})
 }
 
-// group builds one project's sessions under its name and count, and its
-// collapsed history (§9.13).
+// group builds one project's sessions under its name and its agents'
+// one-click buttons, and its collapsed history (§9.13).
 func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, menu []widget.MenuItem) {
 	tx := locales.In(c.Locale())
 	top := theme.Space(3)
 	if first {
 		top = theme.Space(1)
 	}
-	ui.Row(c).Padding(top, theme.Space(2), theme.Space(1), theme.Space(2)).Gap(theme.Space(1.5)).
+	// The project's name, and a button for each agent shown on the rows,
+	// lined up with the rows' … buttons.
+	ui.Row(c).Padding(top, theme.Space(2), theme.Space(1), theme.Space(2)).Gap(theme.Space(1)).
 		AlignItems(ui.Center).Children(func() {
-		text(c, textsafe.Line(g.Project, 64), t.Type.Caption, t.Color.TextMuted).FontWeight(theme.Medium)
-		mono(c, t, strconv.Itoa(len(g.Sessions)), t.Type.Caption, t.Color.TextMuted)
+		text(c, textsafe.Line(g.Project, 64), t.Type.Caption, t.Color.TextMuted).FontWeight(theme.Medium).
+			SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		for _, a := range m.Settings.Agents {
+			if !a.Shown {
+				continue
+			}
+			b := widget.IconButton(c.Key("new-"+a.Kind), a.Icon, tx.SidebarNewAgentSession(a.Name), widget.Compact()).
+				Shrink(0)
+			if !b.Hovered() && !b.Pressed() {
+				// As quiet as the project's name until the pointer comes.
+				b.TextColor(t.Color.TextMuted)
+			}
+			if b.Clicked() {
+				m.do(Action{Kind: DoNewSession, Project: g.Project, Dir: g.Dir, Agent: a.Kind})
+			}
+		}
 	})
 	for _, s := range g.Sessions {
 		r := widget.SessionRow(c.Key(s.Name), s, s.Name == m.Shown, menu)

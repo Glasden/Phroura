@@ -147,28 +147,39 @@ func fakeTerminal(lines []termLine) func(c *ui.Context, slot ui.Element) ui.Elem
 	}
 }
 
-// groups are the sessions on dev-hk, gt-atlas-1 in state.
+// groups are the sessions on dev-hk, gt-atlas-1 in state: one in each
+// state of §9.2, the agents' sessions titled by their conversations.
 func groups(l lang, state widget.SessionState) []Group {
-	first := widget.Session{Name: "gt-atlas-1", Icon: icons.Bot, State: state}
+	first := widget.Session{Name: "gt-atlas-1", Icon: icons.Claude, State: state,
+		Title: l.s("搜索页加上按标签过滤，再用 staging 的数据跑一遍迁移检查", "Add tag filters to the search page, then check the migration on staging")}
 	switch state {
 	case widget.SessionPending:
-		first.Subtitle, first.Trailing = l.s("等待确认 · 打开隧道", "Waiting for approval · open tunnel"), l.s("刚刚", "now")
+		first.Status = l.s("等待确认 · 打开隧道", "Waiting for approval · open tunnel")
 	default:
-		first.Subtitle = l.s("运行中 · npm run migrate:check", "Running · npm run migrate:check")
+		first.Status = l.s("运行中 · npm run migrate:check", "Running · npm run migrate:check")
 	}
 	return []Group{
-		{Project: "atlas-web", History: 3, Sessions: []widget.Session{
+		{Project: "atlas-web", Dir: "/home/dev/atlas-web", History: 3, Sessions: []widget.Session{
 			first,
-			{Name: "gt-atlas-2", Icon: icons.SquareTerminal, State: widget.SessionShell, Subtitle: "npm run dev"},
+			{Name: "gt-atlas-2", Icon: icons.SquareTerminal, State: widget.SessionShell, Status: "npm run dev"},
 		}},
-		{Project: "atlas-api", History: 5, Sessions: []widget.Session{
-			{Name: "gt-api-1", Icon: icons.CodeXml, State: widget.SessionWaiting,
-				Subtitle: l.s("要我把 staging 的种子数据也更新吗？", "Should I update the staging seed data too?"), Trailing: l.s("6 分钟", "6m")},
-			{Name: "gt-api-2", Icon: icons.Bot, State: widget.SessionIdle, Subtitle: l.s("Claude Code · 空闲 24 分钟", "Claude Code · idle 24 min"), Unread: 2},
+		{Project: "atlas-api", Dir: "/home/dev/atlas-api", History: 5, Sessions: []widget.Session{
+			{Name: "gt-api-1", Icon: icons.OpenAI, State: widget.SessionWaiting,
+				Title:  l.s("给种子数据补上 tags 字段", "Add tags to the seed data"),
+				Status: l.s("要我把 staging 的种子数据也更新吗？", "Should I update the staging seed data too?")},
+			{Name: "gt-api-2", Icon: icons.Claude, State: widget.SessionIdle, Unread: 2,
+				Title:  l.s("整理 API 的错误码", "Tidy up the API's error codes"),
+				Status: l.s("Claude Code · 空闲 24 分钟", "Claude Code · idle 24 min")},
+			{Name: "gt-api-3", Icon: icons.OpenAI, State: widget.SessionRunning,
+				Title:  l.s("给 /orders 加分页", "Paginate /orders"),
+				Status: l.s("运行中 · go test ./...", "Running · go test ./...")},
 		}},
-		{Project: "infra", Sessions: []widget.Session{
-			{Name: "gt-infra-1", Icon: icons.Bot, State: widget.SessionError, Subtitle: "exit status 1"},
-			{Name: "gt-infra-2", Icon: icons.Bot, State: widget.SessionResumable, Subtitle: l.s("Claude Code · 2 天前", "Claude Code · 2 days ago")},
+		{Project: "infra", Dir: "/home/dev/infra", Sessions: []widget.Session{
+			{Name: "gt-infra-1", Icon: icons.Claude, State: widget.SessionError,
+				Title: l.s("升级 Terraform provider", "Upgrade the Terraform provider"), Status: "exit status 1"},
+			{Name: "gt-infra-2", Icon: icons.Claude, State: widget.SessionResumable,
+				Title:  l.s("排查 nginx 的 502", "Look into the nginx 502s"),
+				Status: l.s("Claude Code · 2 天前", "Claude Code · 2 days ago")},
 		}},
 	}
 }
@@ -260,6 +271,7 @@ func mainModel(t testing.TB, l lang, now time.Time, pending bool) *Model {
 		Activity: activity(l, !pending),
 		Ports:    []Port{{Remote: 5173, Local: 5173, Previewing: true}, {Remote: 8080, Local: 8080, New: true}},
 		Helper:   Helper{State: HelperReady, Version: "0.3.0"},
+		Settings: Settings{Agents: DefaultAgents()},
 	}
 	m.TermSize.Cols, m.TermSize.Rows = 118, 36
 	if pending {
@@ -286,7 +298,20 @@ func settingsModel(t testing.TB, l lang, now time.Time) *Model {
 			{Family: "Cascadia Code", Label: "Cascadia Code"},
 			{Family: "Consolas", Label: "Consolas"},
 		},
+		Agents: DefaultAgents(),
 	}
+	return m
+}
+
+// agentsModel is the settings page on "Agents", as on the developer's
+// server (ADR-0006): Codex around the shell function that keeps it alive
+// itself, Claude Code's conversations in its accounts' folders.
+func agentsModel(t testing.TB, l lang, now time.Time) *Model {
+	m := settingsModel(t, l, now)
+	m.Settings.Group = setAgents
+	a := m.Settings.Agents
+	a[0].Command, a[0].Roots = "command claude", "~/.claude\n~/.claude-profiles/*"
+	a[1].Command, a[1].Shown = "command codex --yolo", false
 	return m
 }
 

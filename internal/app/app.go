@@ -122,6 +122,8 @@ func New(o Options) *App {
 		Panes: widget.Panes{Left: tok.Layout.Sidebar.Default, Right: tok.Layout.RightPane.Default},
 		Right: view.RightPane{Chosen: -1}, Ended: map[string]bool{}, Do: a.do,
 		Terminal: a.buildTerminal,
+		// Not stored yet (docs/PROGRESS.md, settings): the defaults each run.
+		Settings: view.Settings{Agents: view.DefaultAgents()},
 	}
 	if o.Session != "" {
 		a.addSession(o.Session)

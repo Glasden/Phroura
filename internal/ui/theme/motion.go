@@ -46,14 +46,11 @@ type Motion struct {
 	SpringPrecision float32
 
 	// Ambient animations drawn in Draw callbacks (§7.3 level 1): the
-	// period of a status dot's ring while waiting and while running, and
-	// the frame rate that repaints only that area.
+	// period of a status dot's ring while a request waits, one turn of a
+	// spinner, and the frame rate that repaints only their area.
 	PulseWaiting time.Duration
-	PulseRunning time.Duration
-	// Shimmer is the period of the band of light crossing a running
-	// session's subtitle (§9.2).
-	Shimmer    time.Duration
-	AmbientFPS int
+	Spin         time.Duration
+	AmbientFPS   int
 
 	// Reduced reports whether motion is reduced, by the desktop or by the
 	// setting. Ambient animations drawn by glaterm read it and turn static
@@ -97,8 +94,7 @@ func motion(reduced bool) Motion {
 		PopScale:        .97,
 		SpringPrecision: .5,
 		PulseWaiting:    2 * time.Second,
-		PulseRunning:    1600 * time.Millisecond,
-		Shimmer:         2 * time.Second,
+		Spin:            time.Second,
 		AmbientFPS:      30,
 		Reduced:         reduced,
 	}

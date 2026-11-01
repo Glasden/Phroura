@@ -15,10 +15,12 @@
 package view
 
 import (
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"glaterm/internal/ui/icons"
 	"glaterm/internal/ui/widget"
 )
 
@@ -181,6 +183,7 @@ const (
 // Group is one project's sessions (§9.13).
 type Group struct {
 	Project  string // the project's name, the last element of its directory
+	Dir      string // the project's directory on the server
 	Sessions []widget.Session
 	// History counts the agent conversations of the project that can be
 	// resumed, listed under a collapsed "History" row.
@@ -473,6 +476,73 @@ type Settings struct {
 	AllMonoFonts bool
 	// UIFonts and MonoFonts are the fonts the pickers offer.
 	UIFonts, MonoFonts []widget.FontChoice
+	// Agents are the agents sessions can be started of, in the order of
+	// their buttons on the projects' rows (§9.13, §11.2).
+	Agents []Agent
+}
+
+// Agent is an agent glaterm starts sessions of (§11.2, ADR-0006).
+type Agent struct {
+	Kind string     // the protocol's agent kind: "claude", "codex"
+	Name string     // as the interface says it, not translated
+	Icon icons.Name // its mark (§7.1)
+	// Shown puts its one-click button on the projects' rows (§9.13).
+	Shown bool
+	// Command starts the agent: typed into a new session's shell, as the
+	// user would (ADR-0006).
+	Command string
+	// Resume resumes one of its conversations, {id} standing for the
+	// conversation's ID; "" for the default (ResumeCommand).
+	Resume string
+	// Roots are the directories on the server it keeps its conversations
+	// in, one per line as the user wrote them (protocol §6.7).
+	Roots string
+}
+
+// The agents' kinds (protocol §5.2).
+const (
+	AgentClaude = "claude"
+	AgentCodex  = "codex"
+)
+
+// DefaultAgents are the agents and their settings before the user changes
+// them (§11.2).
+func DefaultAgents() []Agent {
+	return []Agent{
+		{Kind: AgentClaude, Name: "Claude Code", Icon: icons.Claude, Shown: true, Command: "claude", Roots: "~/.claude"},
+		{Kind: AgentCodex, Name: "Codex", Icon: icons.OpenAI, Shown: true, Command: "codex", Roots: "~/.codex"},
+	}
+}
+
+// LaunchCommand is what starts a: Command, or the agent's default where
+// the user left it empty.
+func (a Agent) LaunchCommand() string {
+	if s := strings.TrimSpace(a.Command); s != "" {
+		return s
+	}
+	for _, d := range DefaultAgents() {
+		if d.Kind == a.Kind {
+			return d.Command
+		}
+	}
+	return ""
+}
+
+// ResumeCommand is what resumes a conversation of a: Resume, or by default
+// LaunchCommand with the agent's resume arguments, {id} standing for the
+// conversation's ID. It is empty for an agent with neither.
+func (a Agent) ResumeCommand() string {
+	if s := strings.TrimSpace(a.Resume); s != "" {
+		return s
+	}
+	launch := a.LaunchCommand()
+	switch {
+	case launch == "":
+		return ""
+	case a.Kind == AgentCodex:
+		return launch + " resume {id}"
+	}
+	return launch + " --resume {id}"
 }
 
 // Action is something the user chose that goes beyond the views.
@@ -481,6 +551,8 @@ type Action struct {
 	Request string // the request's ID
 	Session string
 	Project string
+	Dir     string // Project's directory on the server
+	Agent   string // an agent's kind, of Settings.Agents
 	Tab     string // a right island tab's ID
 }
 
@@ -492,11 +564,14 @@ const (
 	DoAllowAlways                   // allow Request and what its grant key covers, in the session
 	DoDeny
 	DoSaveSecret
-	DoCancel        // cancel Request
-	DoPickFiles     // open the system's file dialog for Request
-	DoOpenSession   // show Session, attaching it if it has no tab
-	DoDetach        // close Session's terminal tab: its tmux client detaches, the session runs on
-	DoNewSession    // a session in Project, or in the shown one's
+	DoCancel      // cancel Request
+	DoPickFiles   // open the system's file dialog for Request
+	DoOpenSession // show Session, attaching it if it has no tab
+	DoDetach      // close Session's terminal tab: its tmux client detaches, the session runs on
+	// DoNewSession: a session in Project at Dir, or in the shown one's;
+	// with Agent, at once, running that agent's Command (§9.13, ADR-0006),
+	// else after asking what to run.
+	DoNewSession
 	DoRenameSession // ask for Session's new name
 	DoCloseSession  // ask to confirm ending Session (§9.13)
 	DoHistory       // list Project's agent conversations that can be resumed

@@ -321,6 +321,62 @@ func TestDetachOnClose(t *testing.T) {
 	}
 }
 
+// TestNewAgentSession checks a project's one-click buttons (§9.13): one
+// for each agent shown on the project row, in the settings' order, and a
+// click asks for a session of that agent in the project's directory.
+func TestNewAgentSession(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		m.Do = func(a Action) { got = append(got, a) }
+		return m
+	})
+	claude, codex := tx.SidebarNewAgentSession("Claude Code"), tx.SidebarNewAgentSession("Codex")
+	cl, ok1 := tt.Find(claude)
+	co, ok2 := tt.Find(codex)
+	if !ok1 || !ok2 || cl.X >= co.X {
+		t.Fatalf("buttons %v %v at %v, %v; want Claude Code's, then Codex's", ok1, ok2, cl, co)
+	}
+	if err := tt.Click(codex); err != nil {
+		t.Fatal(err)
+	}
+	want := Action{Kind: DoNewSession, Project: "atlas-web", Dir: "/home/dev/atlas-web", Agent: AgentCodex}
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("actions %v, want %v", got, want)
+	}
+
+	m.Settings.Agents[1].Shown = false
+	tt.Frame()
+	if _, ok := tt.Find(codex); ok {
+		t.Error("Codex's button shows with Codex hidden from the project row")
+	}
+	if _, ok := tt.Find(claude); !ok {
+		t.Error("Claude Code's button went with Codex's")
+	}
+}
+
+// TestResumeCommand checks what resumes a conversation (§11.2): the
+// user's resume command, or the launch command with the agent's resume
+// arguments, the agent's own command where the user left it empty.
+func TestResumeCommand(t *testing.T) {
+	for _, tc := range []struct {
+		a    Agent
+		want string
+	}{
+		{Agent{Kind: AgentClaude, Command: "claude"}, "claude --resume {id}"},
+		{Agent{Kind: AgentCodex, Command: "command codex --yolo"}, "command codex --yolo resume {id}"},
+		{Agent{Kind: AgentClaude, Command: "cs run --", Resume: "  cs resume {id} "}, "cs resume {id}"},
+		{Agent{Kind: AgentClaude, Command: "  "}, "claude --resume {id}"},
+		{Agent{Kind: AgentCodex}, "codex resume {id}"},
+		{Agent{Kind: "aider"}, ""},
+	} {
+		if got := tc.a.ResumeCommand(); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.a, got, tc.want)
+		}
+	}
+}
+
 // TestSettingsEscape checks that Esc closes an open font list first, then
 // leaves the settings page.
 func TestSettingsEscape(t *testing.T) {

@@ -18,6 +18,7 @@ const (
 	setGeneral = iota
 	setAppearance
 	setTerminal
+	setAgents
 	setPermissions
 	setNotifications
 	setPorts
@@ -51,7 +52,7 @@ func settingsPage(c *ui.Context, t *theme.Tokens, m *Model) {
 			m.Page = PageMain
 		}
 		names := []string{
-			tx.SettingsGeneral(), tx.SettingsAppearance(), tx.SettingsTerminal(), tx.SettingsPermissions(),
+			tx.SettingsGeneral(), tx.SettingsAppearance(), tx.SettingsTerminal(), tx.SettingsAgents(), tx.SettingsPermissions(),
 			tx.SettingsNotifications(), tx.SettingsPorts(), tx.SettingsSecrets(), tx.SettingsShortcuts(),
 		}
 		for i, n := range names {
@@ -69,7 +70,13 @@ func settingsPage(c *ui.Context, t *theme.Tokens, m *Model) {
 		Background(t.Color.Stage).Radius(t.Radius.Lg)).Clip().Children(func() {
 		ui.Scroll(c).Fill().Children(func() {
 			ui.Column(c).Padding(theme.Space(7), theme.Space(9)).Gap(theme.Space(5.5)).Children(func() {
-				appearance(c, t, &m.Settings)
+				// The other groups are not drawn yet (docs/PROGRESS.md).
+				switch m.Settings.Group {
+				case setAgents:
+					agentSettings(c, t, &m.Settings)
+				default:
+					appearance(c, t, &m.Settings)
+				}
 			})
 		})
 	})
@@ -196,6 +203,71 @@ func appearance(c *ui.Context, t *theme.Tokens, s *Settings) {
 	})
 }
 
+// agentSettings is the "Agents" group (§11.2): for each agent, whether its
+// button shows on the projects' rows, and what glaterm runs and reads for
+// it on the server (ADR-0006).
+func agentSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
+	tx := locales.In(c.Locale())
+	ui.Column(c).Gap(theme.Space(1)).Children(func() {
+		text(c, tx.SettingsAgents(), t.Type.Display, t.Color.Text)
+		text(c, tx.SettingsAgentsNote(), t.Type.Small, t.Color.TextMuted)
+	})
+	for i := range s.Agents {
+		if i > 0 {
+			ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
+		}
+		agentSection(c.Key(s.Agents[i].Kind), t, &s.Agents[i])
+	}
+}
+
+// agentSection is one agent's settings: its mark, name and switch, then
+// its commands beside its conversations' folders.
+func agentSection(c *ui.Context, t *theme.Tokens, a *Agent) {
+	tx := locales.In(c.Locale())
+	// The fields left empty show what is used in their place.
+	launch := Agent{Kind: a.Kind}.LaunchCommand()
+	resume := Agent{Kind: a.Kind, Command: a.Command}.ResumeCommand()
+	ui.Column(c).Gap(theme.Space(4)).Children(func() {
+		ui.Row(c).Gap(theme.Space(2.5)).AlignItems(ui.Center).Children(func() {
+			icon(c, a.Icon, t.Icon.Large, t.Color.Text)
+			text(c, a.Name, t.Type.Heading, t.Color.Text).Grow(1).Shrink(1).MinWidth(0)
+			widget.Switch(c, &a.Shown, tx.SettingsAgentShown())
+		})
+		ui.Row(c).Gap(theme.Space(10)).AlignItems(ui.Start).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(5)).Children(func() {
+				field(c, t, tx.SettingsAgentCommand(), tx.SettingsAgentCommandNote(), nil, func() {
+					commandField(c, t, &a.Command, tx.SettingsAgentCommand(), launch)
+				})
+				field(c, t, tx.SettingsAgentResume(), tx.SettingsAgentResumeNote("{id}"), nil, func() {
+					commandField(c, t, &a.Resume, tx.SettingsAgentResume(), resume)
+				})
+			})
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+				field(c, t, tx.SettingsAgentRoots(), tx.SettingsAgentRootsNote(), nil, func() {
+					ui.Column(c).MinHeight(3*t.Height.Field).Radius(t.Radius.Md).Background(t.Color.Raised).
+						Border(1, t.Color.Border).Padding(theme.Space(2), theme.Space(2.5)).Children(func() {
+						ui.TextAreaBase(c, &a.Roots).Grow(1).Font(t.Font.Mono).FontSize(t.Type.Small.Size).
+							Label(tx.SettingsAgentRoots())
+					})
+				})
+			})
+		})
+	})
+}
+
+// commandField is a one-line field for a command on the server, in the
+// monospace font, showing placeholder while empty.
+func commandField(c *ui.Context, t *theme.Tokens, v *string, label, placeholder string) {
+	ui.Row(c).Height(t.Height.Field).Radius(t.Radius.Md).Background(t.Color.Raised).Border(1, t.Color.Border).
+		Padding(0, theme.Space(2.5)).AlignItems(ui.Center).Children(func() {
+		in := ui.TextInputBase(c, v).Grow(1).Shrink(1).MinWidth(0).Font(t.Font.Mono).
+			FontSize(t.Type.Small.Size).Label(label)
+		if placeholder != "" {
+			in.Placeholder(placeholder)
+		}
+	})
+}
+
 // modeThumb is a color mode's choice: a small drawing of the window in
 // that mode, both halves for the system's, and its name.
 func modeThumb(c *ui.Context, t *theme.Tokens, mode int, name string, on bool) ui.Element {
@@ -283,8 +355,8 @@ func uiSample(c *ui.Context, t *theme.Tokens, s *Settings) {
 		ui.Row(c).Gap(theme.Space(3)).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).MaxWidth(280).Children(func() {
 				widget.SessionRow(c.Key("sample-row"), widget.Session{
-					Name: "gt-atlas-1", Icon: icons.Bot, State: widget.SessionIdle,
-					Subtitle: tx.SettingsUISampleRow(),
+					Name: "gt-atlas-1", Title: tx.SettingsUISampleRow(), Icon: icons.Claude,
+					State: widget.SessionIdle, Updated: true,
 				}, false, nil)
 			})
 			widget.Button(c, widget.Secondary, tx.SettingsUISampleButton()).Shrink(0)

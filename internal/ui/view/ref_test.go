@@ -130,6 +130,14 @@ var screens = []screen{
 			return []string{tx.SettingsAppearance(), tx.SettingsColorMode(), tx.SettingsMonoFont(),
 				tx.SettingsReset(), tx.SettingsUISampleButton(), tx.SettingsAllFonts()}
 		}},
+	// The agents' settings (§11.2): what the projects' rows start and
+	// resume (ADR-0006).
+	{name: "settings-agents", w: 1440, h: 900,
+		model: agentsModel,
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SettingsAgents(), tx.SettingsAgentShown(), tx.SettingsAgentCommand(),
+				tx.SettingsAgentResume(), tx.SettingsAgentRoots(), "Claude Code", "Codex"}
+		}},
 	// The status bar's states of the helper (§9.10), at the window's
 	// default width and its narrowest.
 	{name: "statusbar", w: 1440, h: 400,

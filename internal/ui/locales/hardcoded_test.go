@@ -123,9 +123,10 @@ var (
 		"Option":     {"Label": true},
 		"FontChoice": {"Label": true},
 		"Confirm":    {"Title": true, "Body": true, "Action": true},
-		// A session's name is data; its subtitle and trailing text, when
-		// not the agent's, come from the catalogs.
-		"Session": {"Subtitle": true, "Trailing": true},
+		// A session's name and title are data, the title the user's or
+		// the agent conversation's; its status, when not the agent's,
+		// comes from the catalogs.
+		"Session": {"Status": true},
 	}
 )
 

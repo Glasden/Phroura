@@ -22,15 +22,14 @@ func sheet(c *ui.Context) {
 	dot := func(color ui.Color) {
 		ui.Box(c).Size(8, 8).Radius(4).Background(color)
 	}
-	row := func(title, sub string, subColor, dotColor, bg ui.Color) {
-		ui.Row(c).Height(t.SessionRow.Height).Padding(0, 10).Gap(10).AlignItems(ui.Center).
+	row := func(title string, mark, marker, bg ui.Color) {
+		ui.Row(c).Height(t.SessionRow.Height).Padding(0, 8).Gap(10).AlignItems(ui.Center).
 			Radius(t.SessionRow.Radius).Background(bg).Children(func() {
-			ui.Box(c).Size(t.SessionRow.IconBlock, t.SessionRow.IconBlock).Radius(t.Radius.Sm).
-				Background(col.StateActive).Center().Children(func() { dot(dotColor) })
-			ui.Column(c).Gap(2).Children(func() {
-				text(title, t.Type.BodyStrong.Size, t.Type.BodyStrong.Weight, t.SessionRow.Title)
-				text(sub, t.Type.Small.Size, t.Type.Small.Weight, subColor)
-			})
+			ui.Box(c).Size(t.Icon.Medium, t.Icon.Medium).Radius(t.Radius.Sm).Background(mark)
+			text(title, t.Type.Body.Size, t.Type.Body.Weight, t.SessionRow.Title).Grow(1)
+			if marker != ui.Transparent {
+				dot(marker)
+			}
 		})
 	}
 	button := func(label string, s ButtonStyle, hovered bool) {
@@ -51,11 +50,11 @@ func sheet(c *ui.Context) {
 		// Sidebar on Base.
 		ui.Column(c).Width(t.Layout.Sidebar.Default).Gap(2).Padding(4, 0).Children(func() {
 			text("SESSIONS", t.Type.Caption.Size, Semibold, col.TextMuted)
-			row("api-server", "Waiting for you · open tunnel", t.SessionRow.SubtitlePending, t.SessionRow.PendingDot, ui.Transparent)
-			row("web", "Running · npm test", t.SessionRow.Subtitle, col.Success, t.SessionRow.Hover)
-			row("docs", "Claude Code · idle 4 min", t.SessionRow.SubtitleSelected, col.Idle, t.SessionRow.Selected)
-			row("infra", "Error: exit status 1", col.Danger, col.Danger, t.SessionRow.Hover)
-			row("scratch", "zsh · vim notes.md", t.SessionRow.Subtitle, col.Idle, ui.Transparent)
+			row("api-server", t.SessionRow.Mark, t.SessionRow.PendingDot, ui.Transparent)
+			row("web", t.SessionRow.MarkActive, t.SessionRow.Spinner, t.SessionRow.Hover)
+			row("docs", t.SessionRow.MarkActive, t.SessionRow.UpdatedDot, t.SessionRow.Selected)
+			row("infra", t.SessionRow.MarkActive, t.SessionRow.ErrorDot, t.SessionRow.Hover)
+			row("scratch", t.SessionRow.Mark, ui.Transparent, ui.Transparent)
 			ui.Row(c).Gap(6).Padding(8, 10).Wrap().Children(func() {
 				for _, ch := range []struct {
 					s    string

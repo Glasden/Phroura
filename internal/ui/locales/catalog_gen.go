@@ -589,7 +589,7 @@ func (msgs Messages) SessionMore() string {
 // SessionQuote says "“{message}”"
 // in the language the app shows.
 //
-// Subtitle of a session row whose agent waits for the user: the agent's own
+// Tooltip of a session row whose agent waits for the user: the agent's own
 // message, quoted to show it is the agent's words, not glaterm's. Use the
 // quotation marks of the language.
 func SessionQuote(message string) string { return In(i18n.Locale()).SessionQuote(message) }
@@ -597,11 +597,79 @@ func SessionQuote(message string) string { return In(i18n.Locale()).SessionQuote
 // SessionQuote says "“{message}”"
 // in the language of msgs.
 //
-// Subtitle of a session row whose agent waits for the user: the agent's own
+// Tooltip of a session row whose agent waits for the user: the agent's own
 // message, quoted to show it is the agent's words, not glaterm's. Use the
 // quotation marks of the language.
 func (msgs Messages) SessionQuote(message string) string {
 	return Catalog.Format(msgs.locale, "sessionQuote", map[string]any{"message": message})
+}
+
+// SessionUnread says "{count, plural, one {# new item from the agent} other {# new items from the agent}}"
+// in the language the app shows.
+//
+// Tooltip of a session row: agent content (previews, files…) routed to
+// the session while no tab shows it. count is how many.
+func SessionUnread(count int) string { return In(i18n.Locale()).SessionUnread(count) }
+
+// SessionUnread says "{count, plural, one {# new item from the agent} other {# new items from the agent}}"
+// in the language of msgs.
+//
+// Tooltip of a session row: agent content (previews, files…) routed to
+// the session while no tab shows it. count is how many.
+func (msgs Messages) SessionUnread(count int) string {
+	return Catalog.Format(msgs.locale, "sessionUnread", map[string]any{"count": count})
+}
+
+// SessionExternal says "External session"
+// in the language the app shows.
+//
+// Tooltip of a session row: the tmux session was not created by glaterm
+// (its name does not start with gt-).
+func SessionExternal() string { return In(i18n.Locale()).SessionExternal() }
+
+// SessionExternal says "External session"
+// in the language of msgs.
+//
+// Tooltip of a session row: the tmux session was not created by glaterm
+// (its name does not start with gt-).
+func (msgs Messages) SessionExternal() string {
+	return Catalog.Format(msgs.locale, "sessionExternal", nil)
+}
+
+// SessionClients says "{count, plural, one {# client attached} other {# clients attached}}"
+// in the language the app shows.
+//
+// Tooltip of a session row: how many tmux clients have the session
+// attached, said when more than one.
+func SessionClients(count int) string { return In(i18n.Locale()).SessionClients(count) }
+
+// SessionClients says "{count, plural, one {# client attached} other {# clients attached}}"
+// in the language of msgs.
+//
+// Tooltip of a session row: how many tmux clients have the session
+// attached, said when more than one.
+func (msgs Messages) SessionClients(count int) string {
+	return Catalog.Format(msgs.locale, "sessionClients", map[string]any{"count": count})
+}
+
+// SidebarNewAgentSession says "New {agent} session"
+// in the language the app shows.
+//
+// Tooltip and accessible name of an agent's button on a project's row in
+// the left column: one click creates a tmux session in the project's folder
+// and starts the agent in it. agent is its name, not translated.
+func SidebarNewAgentSession(agent string) string {
+	return In(i18n.Locale()).SidebarNewAgentSession(agent)
+}
+
+// SidebarNewAgentSession says "New {agent} session"
+// in the language of msgs.
+//
+// Tooltip and accessible name of an agent's button on a project's row in
+// the left column: one click creates a tmux session in the project's folder
+// and starts the agent in it. agent is its name, not translated.
+func (msgs Messages) SidebarNewAgentSession(agent string) string {
+	return Catalog.Format(msgs.locale, "sidebarNewAgentSession", map[string]any{"agent": agent})
 }
 
 // StatusConnected says "{host} connected · {ms} ms"
@@ -2210,6 +2278,150 @@ func (msgs Messages) SettingsTerminal() string {
 	return Catalog.Format(msgs.locale, "settingsTerminal", nil)
 }
 
+// SettingsAgents says "Agents"
+// in the language the app shows.
+//
+// Settings group, and its page's title: the coding agents glaterm starts
+// sessions of (Claude Code, Codex).
+func SettingsAgents() string { return In(i18n.Locale()).SettingsAgents() }
+
+// SettingsAgents says "Agents"
+// in the language of msgs.
+//
+// Settings group, and its page's title: the coding agents glaterm starts
+// sessions of (Claude Code, Codex).
+func (msgs Messages) SettingsAgents() string {
+	return Catalog.Format(msgs.locale, "settingsAgents", nil)
+}
+
+// SettingsAgentsNote says "The buttons on the projects' rows and Resume in History run these commands on the server."
+// in the language the app shows.
+//
+// Settings, Agents group: the line under the page's title.
+func SettingsAgentsNote() string { return In(i18n.Locale()).SettingsAgentsNote() }
+
+// SettingsAgentsNote says "The buttons on the projects' rows and Resume in History run these commands on the server."
+// in the language of msgs.
+//
+// Settings, Agents group: the line under the page's title.
+func (msgs Messages) SettingsAgentsNote() string {
+	return Catalog.Format(msgs.locale, "settingsAgentsNote", nil)
+}
+
+// SettingsAgentShown says "Show on the projects' rows"
+// in the language the app shows.
+//
+// Settings, Agents group: switch putting the agent's one-click button on
+// each project's row in the left column.
+func SettingsAgentShown() string { return In(i18n.Locale()).SettingsAgentShown() }
+
+// SettingsAgentShown says "Show on the projects' rows"
+// in the language of msgs.
+//
+// Settings, Agents group: switch putting the agent's one-click button on
+// each project's row in the left column.
+func (msgs Messages) SettingsAgentShown() string {
+	return Catalog.Format(msgs.locale, "settingsAgentShown", nil)
+}
+
+// SettingsAgentCommand says "Launch command"
+// in the language the app shows.
+//
+// Settings, Agents group: heading of the command a new session of the agent
+// runs.
+func SettingsAgentCommand() string { return In(i18n.Locale()).SettingsAgentCommand() }
+
+// SettingsAgentCommand says "Launch command"
+// in the language of msgs.
+//
+// Settings, Agents group: heading of the command a new session of the agent
+// runs.
+func (msgs Messages) SettingsAgentCommand() string {
+	return Catalog.Format(msgs.locale, "settingsAgentCommand", nil)
+}
+
+// SettingsAgentCommandNote says "Runs in the session's shell as if you typed it. If your wrapper keeps sessions alive itself (tmux, dtach, screen), go…"
+// in the language the app shows.
+//
+// Settings, Agents group: note under the launch command. command is the
+// shell builtin that skips functions of the same name; keep it and the
+// example untranslated.
+func SettingsAgentCommandNote() string { return In(i18n.Locale()).SettingsAgentCommandNote() }
+
+// SettingsAgentCommandNote says "Runs in the session's shell as if you typed it. If your wrapper keeps sessions alive itself (tmux, dtach, screen), go…"
+// in the language of msgs.
+//
+// Settings, Agents group: note under the launch command. command is the
+// shell builtin that skips functions of the same name; keep it and the
+// example untranslated.
+func (msgs Messages) SettingsAgentCommandNote() string {
+	return Catalog.Format(msgs.locale, "settingsAgentCommandNote", nil)
+}
+
+// SettingsAgentResume says "Resume command"
+// in the language the app shows.
+//
+// Settings, Agents group: heading of the command that resumes one of the
+// agent's past conversations in a new session.
+func SettingsAgentResume() string { return In(i18n.Locale()).SettingsAgentResume() }
+
+// SettingsAgentResume says "Resume command"
+// in the language of msgs.
+//
+// Settings, Agents group: heading of the command that resumes one of the
+// agent's past conversations in a new session.
+func (msgs Messages) SettingsAgentResume() string {
+	return Catalog.Format(msgs.locale, "settingsAgentResume", nil)
+}
+
+// SettingsAgentResumeNote says "{token} becomes the conversation's ID. Leave it empty for the launch command with the agent's own resume arguments."
+// in the language the app shows.
+//
+// Settings, Agents group: note under the resume command. token is the
+// placeholder to write, shown as is.
+func SettingsAgentResumeNote(token string) string {
+	return In(i18n.Locale()).SettingsAgentResumeNote(token)
+}
+
+// SettingsAgentResumeNote says "{token} becomes the conversation's ID. Leave it empty for the launch command with the agent's own resume arguments."
+// in the language of msgs.
+//
+// Settings, Agents group: note under the resume command. token is the
+// placeholder to write, shown as is.
+func (msgs Messages) SettingsAgentResumeNote(token string) string {
+	return Catalog.Format(msgs.locale, "settingsAgentResumeNote", map[string]any{"token": token})
+}
+
+// SettingsAgentRoots says "Conversation folders"
+// in the language the app shows.
+//
+// Settings, Agents group: heading of the folders on the server where the
+// agent keeps its conversations, which History lists.
+func SettingsAgentRoots() string { return In(i18n.Locale()).SettingsAgentRoots() }
+
+// SettingsAgentRoots says "Conversation folders"
+// in the language of msgs.
+//
+// Settings, Agents group: heading of the folders on the server where the
+// agent keeps its conversations, which History lists.
+func (msgs Messages) SettingsAgentRoots() string {
+	return Catalog.Format(msgs.locale, "settingsAgentRoots", nil)
+}
+
+// SettingsAgentRootsNote says "One folder on the server per line; ~ and * work. glaterm also looks in the folders the agent's hooks report."
+// in the language the app shows.
+//
+// Settings, Agents group: note under the conversation folders.
+func SettingsAgentRootsNote() string { return In(i18n.Locale()).SettingsAgentRootsNote() }
+
+// SettingsAgentRootsNote says "One folder on the server per line; ~ and * work. glaterm also looks in the folders the agent's hooks report."
+// in the language of msgs.
+//
+// Settings, Agents group: note under the conversation folders.
+func (msgs Messages) SettingsAgentRootsNote() string {
+	return Catalog.Format(msgs.locale, "settingsAgentRootsNote", nil)
+}
+
 // SettingsPermissions says "Agent permissions"
 // in the language the app shows.
 //
@@ -2518,13 +2730,13 @@ func (msgs Messages) SettingsMotionReduced() string {
 	return Catalog.Format(msgs.locale, "settingsMotionReduced", nil)
 }
 
-// SettingsMotionNote says "Reduced stops pulsing dots, shimmering text and sliding panels; fades of color and opacity stay. Full doesn't overrid…"
+// SettingsMotionNote says "Reduced stops pulsing dots, spinners and sliding panels; fades of color and opacity stay. Full doesn't override reduc…"
 // in the language the app shows.
 //
 // Settings: note under the animations choice.
 func SettingsMotionNote() string { return In(i18n.Locale()).SettingsMotionNote() }
 
-// SettingsMotionNote says "Reduced stops pulsing dots, shimmering text and sliding panels; fades of color and opacity stay. Full doesn't overrid…"
+// SettingsMotionNote says "Reduced stops pulsing dots, spinners and sliding panels; fades of color and opacity stay. Full doesn't override reduc…"
 // in the language of msgs.
 //
 // Settings: note under the animations choice.
@@ -2940,16 +3152,18 @@ func (msgs Messages) SettingsUISample() string {
 	return Catalog.Format(msgs.locale, "settingsUISample", nil)
 }
 
-// SettingsUISampleRow says "Claude Code · idle for 3 min"
+// SettingsUISampleRow says "Fix the login redirect"
 // in the language the app shows.
 //
-// Settings: the subtitle of the session row in the interface font's sample.
+// Settings: the title of the session row in the interface font's sample: an
+// agent conversation's title, which is its first message.
 func SettingsUISampleRow() string { return In(i18n.Locale()).SettingsUISampleRow() }
 
-// SettingsUISampleRow says "Claude Code · idle for 3 min"
+// SettingsUISampleRow says "Fix the login redirect"
 // in the language of msgs.
 //
-// Settings: the subtitle of the session row in the interface font's sample.
+// Settings: the title of the session row in the interface font's sample: an
+// agent conversation's title, which is its first message.
 func (msgs Messages) SettingsUISampleRow() string {
 	return Catalog.Format(msgs.locale, "settingsUISampleRow", nil)
 }

@@ -39,39 +39,28 @@ type Buttons struct {
 	Radius      float32
 }
 
-// SessionRow is a row of the session list (§9.2).
+// SessionRow is a row of the session list (§9.2): one line, the agent's
+// mark, the title and a status marker at its end.
 type SessionRow struct {
-	Height    float32
-	IconBlock float32 // the square icon block, with the status dot on its corner
-	Radius    float32
-	Hover     ui.Color
-	Selected  ui.Color // the selected row; never the accent
-	Title     ui.Color
-	Subtitle  ui.Color
-	// SubtitleSelected replaces Subtitle on the selected row, where muted
-	// and status colors fall below 4.5:1 (§5.2).
-	SubtitleSelected ui.Color
-	// SubtitlePending is the subtitle of a row with a pending request of
-	// glaterm's own.
-	SubtitlePending ui.Color
-	PendingDot      ui.Color
-	// SubtitleError is the subtitle of a session in error, off the
-	// selected row.
-	SubtitleError ui.Color
-	// The status dots but the pending one (§9.2): waiting for you is
-	// PendingDot without the ring.
-	RunningDot, IdleDot, ErrorDot ui.Color
-	IconFill                      ui.Color // the icon block
-	Icon                          ui.Color // the glyph in it
-	Dot                           float32  // the status dot's diameter
-	// DotCut is the width of the ring around the dot that cuts it out of
-	// the icon block, in the row's surface: Surface, SurfaceHover or
-	// SurfaceSelected, the row's background over Base, opaque.
-	DotCut                                 float32
-	Surface, SurfaceHover, SurfaceSelected ui.Color
-	Badge                                  ui.Color // the unread count on the icon block
-	BadgeText                              ui.Color
-	BadgeHeight                            float32
+	Height   float32
+	Radius   float32
+	Hover    ui.Color
+	Selected ui.Color // the selected row; never the accent
+	Title    ui.Color
+	// Mark is the agent's mark, MarkActive on the selected and the hovered
+	// row.
+	Mark, MarkActive ui.Color
+	// The status markers, by priority (§9.2): a request of glaterm's own
+	// pending is PendingDot with its ring, the agent waiting for you
+	// PendingDot alone; then ErrorDot, the color of an error's circle-x,
+	// Spinner for a running agent, and UpdatedDot for what happened while
+	// the user was not looking.
+	PendingDot, ErrorDot, UpdatedDot ui.Color
+	Spinner                          ui.Color
+	Dot                              float32 // the dots' diameter
+	SpinnerSize                      float32
+	// MarkerSlot is the square at the row's end a marker sits in.
+	MarkerSlot float32
 }
 
 // Card is a request card (§9.3–§9.5) and a floating card (§3.1).
@@ -271,18 +260,12 @@ func components(t *Tokens) {
 	c, r, h := t.Color, t.Radius, t.Height
 	t.Button = buttons(c, r, h)
 	t.SessionRow = SessionRow{
-		Height: h.Row, IconBlock: h.Compact, Radius: r.Md,
+		Height: h.Field, Radius: r.Md,
 		Hover: c.StateHover, Selected: c.StateActive,
-		Title: c.Text, Subtitle: c.TextMuted, SubtitleSelected: c.TextSecondary,
-		SubtitlePending: c.AccentInk, PendingDot: c.AccentDot,
-		SubtitleError: c.Danger,
-		RunningDot:    c.Success, IdleDot: c.Idle, ErrorDot: c.Danger,
-		IconFill: c.StateActive, Icon: c.TextSecondary,
-		Dot: 8, DotCut: 2,
-		Surface:         c.Base,
-		SurfaceHover:    colorx.Over(c.StateHover, c.Base),
-		SurfaceSelected: colorx.Over(c.StateActive, c.Base),
-		Badge:           c.Inverse, BadgeText: c.OnInverse, BadgeHeight: 14,
+		Title: c.Text, Mark: c.TextSecondary, MarkActive: c.Text,
+		PendingDot: c.AccentDot, ErrorDot: c.Danger, UpdatedDot: c.Text,
+		Spinner: c.TextMuted,
+		Dot:     8, SpinnerSize: t.Icon.Small, MarkerSlot: t.Icon.Medium,
 	}
 	t.Card = Card{
 		Background: c.Overlay,
