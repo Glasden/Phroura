@@ -187,6 +187,52 @@ func (c *cli) connect() (*session, error) {
 	return s, nil
 }
 
+// connectHook shares the hook's deadline across dialing, hello and the call.
+// The socket deadline also bounds writes, which proto.Conn.Call's context alone
+// cannot interrupt. Hooks deliberately install no notification/output callback.
+func (c *cli) connectHook(ctx context.Context) (*session, error) {
+	sock, err := socketPath(c.env)
+	if err != nil {
+		return nil, err
+	}
+	token, err := readToken(tokenPath(sock))
+	if err != nil {
+		return nil, err
+	}
+	origin := DetectOrigin(c.env)
+	origin.Via = proto.ViaHook
+	nc, err := (&net.Dialer{}).DialContext(ctx, "unix", sock)
+	if err != nil {
+		return nil, errNotConnected
+	}
+	deadline, _ := ctx.Deadline()
+	if err := nc.SetDeadline(deadline); err != nil {
+		nc.Close()
+		return nil, errNotConnected
+	}
+	s := &session{conn: proto.NewConn(nc, proto.ConnOptions{}), done: make(chan struct{})}
+	go func() {
+		defer close(s.done)
+		s.conn.Run()
+	}()
+	var raw json.RawMessage
+	err = s.conn.Call(ctx, proto.MethodHello, &proto.HelloParams{
+		Protocol: proto.Version, Helper: version.Version, Token: token, Origin: origin,
+	}, &raw)
+	if err != nil {
+		s.close()
+		if _, ok := proto.AsError(err); ok {
+			return nil, err
+		}
+		return nil, errNotConnected
+	}
+	if json.Unmarshal(raw, &s.hello) != nil {
+		s.close()
+		return nil, errBadAnswer
+	}
+	return s, nil
+}
+
 // call calls a method and returns its raw result, waiting at most secs.
 // An error answer returns its *proto.Error, no answer in time a
 // *timeoutError, a hang-up errConnectionLost and any other failure a

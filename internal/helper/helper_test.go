@@ -843,7 +843,6 @@ func TestUnsupported(t *testing.T) {
 		{"screenshot"}, {"open", "main.go:12"}, {"diff"}, {"tunnel", "open", "5173"}, {"tunnel", "list"},
 		{"secret", "request", "KEY", "--why", "x"}, {"secret", "run", "KEY", "--", "env"}, {"pick", "--why", "x"},
 		{"download", "a.txt"}, {"wait", "rq_7"}, {"cancel", "rq_7"}, {"copy", "text"}, {"notify", "done"},
-		{"status", "idle"},
 	} {
 		code, stdout, stderr := runCLI(t, testEnv(nil), args...)
 		want := "glaterm: unsupported: " + args[0] + " is not implemented in this build\n"
@@ -854,10 +853,10 @@ func TestUnsupported(t *testing.T) {
 }
 
 func TestHook(t *testing.T) {
-	f := newFakeTerminal(t, fakeOpts{handle: pingTime})
+	f := newHookTerminal(t, fakeOpts{})
 	for _, args := range [][]string{{"hook"}, {"hook", "claude"}, {"hook", "codex", `{"type":"agent-turn-complete"}`}, {"hook", "--bogus"}} {
 		start := time.Now()
-		code, stdout, stderr := f.run(t, args...)
+		code, stdout, stderr := f.runIn(t, hookEnv(f), args...)
 		if code != 0 || stdout != "" || stderr != "" {
 			t.Errorf("%v: got %d %q %q, want 0 and no output", args, code, stdout, stderr)
 		}
@@ -865,8 +864,14 @@ func TestHook(t *testing.T) {
 			t.Errorf("%v took %v", args, d)
 		}
 	}
-	if n := f.cliConns(t); n != 0 {
-		t.Errorf("%d connections, want none yet", n)
+	if n := f.cliConns(t); n != 1 {
+		t.Errorf("%d connections, want one for the Codex completion", n)
+	}
+	if p := f.lastHello(t); p.Origin.Via != proto.ViaHook {
+		t.Errorf("origin.via = %q, want hook", p.Origin.Via)
+	}
+	if call := f.lastCall(t); call.method != proto.MethodSessionStatus {
+		t.Errorf("method = %q, want session.status", call.method)
 	}
 }
 

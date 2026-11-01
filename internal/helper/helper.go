@@ -181,6 +181,9 @@ commands:
   preview <port|URL>  open a web page in glaterm's preview pane; pages on
                       this server go through a tunnel
 ` + previewFlagsHelp + `  version [--json]    print the version
+  status <state> [--message M] [--json]
+                      report running, waiting, idle, ended or error
+  hook claude|codex   report an agent hook; always silent and exits 0
   help                print this help
 
 The target of preview is a port (5173, :5173), host:port[/path]
@@ -204,7 +207,6 @@ var unsupported = map[string]bool{
 	"cancel":     true,
 	"copy":       true,
 	"notify":     true,
-	"status":     true,
 }
 
 // run dispatches to the command.
@@ -223,12 +225,12 @@ func (c *cli) run(args []string) int {
 		return c.ping(rest)
 	case "preview":
 		return c.preview(rest)
+	case "status":
+		return c.status(rest)
 	case proto.ServeCommand:
 		return c.serve(rest)
 	case "hook":
-		// §7.5 and AGENTS.md invariant 6: a hook exits 0 at once and
-		// prints nothing, whatever happens. Not implemented yet.
-		return proto.ExitOK
+		return c.hook(rest)
 	}
 	if unsupported[cmd] {
 		return c.fail(proto.Errorf(proto.CodeUnsupported, "%s is not implemented in this build", cmd))
