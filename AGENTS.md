@@ -4,7 +4,7 @@ Windows 上的个人终端，专为"SSH 到云服务器、在上面用 Claude Co
 
 ## 当前阶段
 
-开工前，还没有代码。已经定下来的东西都在文档里：
+S1 主链路已在 Windows 真机上跑通（`spikes/01-mainlink`）；已有 `internal/proto`、`internal/sshx`、`internal/helper`、`cmd/glaterm-helper`，正式的终端（`cmd/glaterm`、`internal/ui`）还没开始。已经定下来的东西都在文档里：
 
 - `docs/protocol.md`：helper ↔ 终端的协议规格（两条通道、方法、权限分级、错误码、CLI）。实现任何一端之前先读；改协议先改它。
 - `docs/adr/`：已做的决定，从 `docs/adr/README.md` 的索引看起。已采纳的 ADR 不要推翻，要改就写新的 ADR。
@@ -42,8 +42,10 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | 命令 | 用途 |
 |---|---|
 | `go test ./...` | 单元测试和无窗口界面测试，Linux 上就能跑 |
-| `go vet ./...`、`gofmt -l .` | 提交前必须干净 |
+| `go vet ./...`、`GOOS=windows go vet ./...`、`gofmt -l .` | 提交前必须干净 |
+| `GLATERM_IT_SSH=1 go test ./...` | 再加上连本机 sshd 的集成测试（真的 streamlocal、direct-tcpip、tmux）；密钥的准备见 `spikes/01-mainlink/README.md` |
 | `CGO_ENABLED=0 GOOS=linux GOARCH=<arch> go build -o dist/helper/glaterm-linux-<arch> ./cmd/glaterm-helper` | 构建 helper；终端会把两个架构的产物内嵌进去 |
+| `bash spikes/01-mainlink/build-windows.sh` | S1 的 Windows 产物（带 automation 的 exe、`drive.exe`、`ghostty-vt.dll`）到 `dist/s1/` |
 
 ## 验证阶梯
 
@@ -60,7 +62,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 每一条都写明为什么、由什么守护。标"待加"的检查在 `docs/PROGRESS.md` 里有对应的待办。
 
 1. **服务器上的路径一律用 `path`，不用 `path/filepath`。** 终端跑在 Windows 上，`filepath.Join` 会拼出反斜杠。守护：待加 depguard 规则。
-2. **协议在代码里只有 `internal/proto` 一份实现。** 改协议的顺序：先改 `docs/protocol.md`，再改 proto，再改两端。新增方法、新增可选字段不升协议版本，不兼容的变更才升。终端内嵌并自动部署 helper，两端始终由同一个提交构建。守护：待加测试向量。
+2. **协议在代码里只有 `internal/proto` 一份实现。** 改协议的顺序：先改 `docs/protocol.md`，再改 proto，再改两端。新增方法、新增可选字段不升协议版本，不兼容的变更才升。终端内嵌并自动部署 helper，两端始终由同一个提交构建。守护：`internal/proto` 的测试向量取自 protocol.md 的示例，新方法要补上它的示例。
 3. **secret 值、SSH 私钥和口令、通道 A 的 token，不进任何日志、错误信息、活动日志和 agent 能看到的输出。** 隐私输入框存在的意义就是让值不经过对话上下文。守护：待加哨兵值扫描测试。
 4. **影响本机的 agent 动作必须经过权限分级（protocol §5.3），不为图方便加 `auto` 例外；agent 动作不抢键盘焦点、不切换标签页（§5.6）。** 服务器上的 agent 可能被仓库内容或网页提示注入。守护：待加 `ui.Tester` 测试。
 5. **本地只监听回环地址（127.0.0.1、::1）。** 隧道绑到局域网，等于把服务器上的开发服务开放给同网的人。守护：待加测试。
@@ -84,7 +86,12 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 ## 已知的坑
 
 - mygo 要求 Go ≥ 1.27.3。本地 Go 较旧时，靠 go.mod 的 `go` 行自动下载新工具链（`GOTOOLCHAIN=auto`）；不要设成 `local`。
-- helper 要构建 linux/amd64 和 linux/arm64 两个架构。交叉编译 Windows 版不需要 cgo：libghostty-vt 在运行时加载，由 mygo 的打包命令放进产物。
+- helper 要构建 linux/amd64 和 linux/arm64 两个架构。交叉编译 Windows 版不需要 cgo：libghostty-vt 在运行时加载。用 mygo 的打包命令时由它放进产物；直接 `go build` 时要把 `ghostty-vt.dll` 放在 exe 旁边。
+- mygo 里在同一位置交替出现的元素（比如连接前的占位和终端）要用不同的 key（`c.Key(...)`）。否则后出现的沿用前一个的状态，`AutoFocus` 只在元素创建那一帧生效，就不会触发。
+- 最后一个窗口关闭后 `App.Run` 立刻返回、进程退出。要等网络的清理放在 `App.Run` 返回之后做，不要从 `OnClosed` 起 goroutine。
+- WebView2 把 HTTP 4xx 当作导航失败（触发 `OnDidFailLoad`），页面却照样显示。判定加载失败前，先确认服务器有没有响应。
+- attach tmux 用 `tmux -u`：sshd 给 exec 的环境未必有 UTF-8 locale，没有时中文和 agent 的符号会显示成下划线。
+- SSH 只对 `*sshx.HandshakeError`（认证开始前就失败）重试。认证失败的重试只会被服务器的 fail2ban 之类封掉。
 - mygo 锁定到具体的 commit 伪版本；升级 mygo 单独一个提交，并重读变化的文档。
 - view 在主线程读 state，别的 goroutine 改 state 用 `Window.Update`。
 - 终端插件没有自定义 OSC 的回调：私有序列要在 `Options.Conn` 的 reader 层自己解析并剥离。

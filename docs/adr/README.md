@@ -15,4 +15,4 @@
 |---|---|---|
 | [0001](0001-stack-and-platform.md) | 技术栈和平台：mygo 原生 UI 加官方终端插件；SSH 用 x/crypto/ssh 在进程内建立并复用；只做 Windows | 已采纳 |
 | [0002](0002-tmux-sessions.md) | 会话保活交给服务器上的 tmux，左栏的一个会话就是一个 tmux session | 已采纳 |
-| [0003](0003-helper-channels.md) | 服务器上部署 helper：agent → 终端走 streamlocal 反向 socket，终端 → 服务器走常驻的 serve；协议规格见 `docs/protocol.md` | 待验证（S1、S3） |
+| [0003](0003-helper-channels.md) | 服务器上部署 helper：agent → 终端走 streamlocal 反向 socket，终端 → 服务器走常驻的 serve；协议规格见 `docs/protocol.md` | 待验证（S3；S1 已通过） |

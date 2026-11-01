@@ -1,6 +1,6 @@
 # ADR-0003 服务器上部署 helper：agent → 终端走 streamlocal 反向 socket，终端 → 服务器走常驻的 serve；协议规格见 docs/protocol.md
 
-- 状态：待验证（S1：主链路能在 Windows 真机上打通；S3：agent 沙箱里能连上 socket）
+- 状态：待验证（S3：agent 沙箱里能连上 socket。S1 主链路已通过，见 `spikes/01-mainlink/README.md`）
 - 日期：2026-10-31
 
 ## 背景
