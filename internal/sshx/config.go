@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -470,12 +471,22 @@ func (c *Config) Target(spec string) (HostConfig, error) {
 	if strings.Contains(spec, ",") {
 		return HostConfig{}, errors.New("ssh: target must contain exactly one host")
 	}
+	if strings.HasSuffix(spec, ":") {
+		return HostConfig{}, errors.New("ssh: target port must not be empty")
+	}
 	hop, err := parseJump(spec)
 	if err != nil {
 		return HostConfig{}, fmt.Errorf("ssh: invalid target: %w", err)
 	}
 	if strings.HasPrefix(hop.host, "-") {
 		return HostConfig{}, errors.New("ssh: target host must not start with -")
+	}
+	// A host with colons can only be an IPv6 address: "host:22:23" is not
+	// one host and a port.
+	if strings.Contains(hop.host, ":") {
+		if ip, err := netip.ParseAddr(hop.host); err != nil || !ip.Is6() {
+			return HostConfig{}, errors.New("ssh: target host must be a name or an address; put an IPv6 address in brackets to give a port")
+		}
 	}
 	return c.lookup(hop.host, hop.user, hop.port), nil
 }

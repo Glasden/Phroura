@@ -129,6 +129,9 @@ func TestTargetNilConfig(t *testing.T) {
 		{"[::1]", "::1", "", 22},
 		{"user@[::1]:2222", "::1", "user", 2222},
 		{"::1", "::1", "", 22},
+		{"2001:db8::1", "2001:db8::1", "", 22},
+		{"[2001:db8::1]:2200", "2001:db8::1", "", 2200},
+		{"[host]:2200", "host", "", 2200},
 		{"ssh://user@host:2222", "host", "user", 2222},
 		{"host:1", "host", "", 1},
 		{"host:65535", "host", "", 65535},
@@ -159,6 +162,7 @@ func TestTargetErrors(t *testing.T) {
 		"@host", "user@", ":22", "[]", "[]:22", "[::1", "[::1]junk", "ssh://",
 		"host:0", "host:-1", "host:65536", "host:999999999999999999999999", "host:abc",
 		"[::1]:0", "[::1]:65536", "a,b", "a,", ",a", "user,name@host",
+		"host:", "user@host:", "[::1]:", "ssh://host:", "host:22:23", "a:b:c", "[host:1]:22", "1.2.3.4:5:6",
 		strings.Repeat("a", 256), strings.Repeat("界", 86),
 	} {
 		t.Run(spec, func(t *testing.T) {
