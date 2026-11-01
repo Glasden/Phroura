@@ -1,0 +1,483 @@
+package sshx
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+)
+
+// Dial defaults.
+const (
+	DefaultTimeout   = 15 * time.Second
+	DefaultKeepAlive = 15 * time.Second
+	// MaxJumpHosts is the longest ProxyJump list Dial accepts.
+	MaxJumpHosts = 8
+)
+
+// DialOptions are the per-connection settings that do not come from
+// ssh_config.
+type DialOptions struct {
+	// Passphrase returns the passphrase of an encrypted identity file. It
+	// runs on a goroutine of its own (never the UI thread; the calls of one
+	// Dial never overlap) while the handshake timeout is suspended.
+	// Returning an error or an empty passphrase skips the file. The
+	// returned slice is zeroed after use. When the dial's ctx is done, Dial
+	// returns without waiting for the answer. Nil skips encrypted files.
+	Passphrase func(file string) ([]byte, error)
+	// HostKeyCallback replaces the known_hosts check on every hop. For
+	// tests only.
+	HostKeyCallback ssh.HostKeyCallback
+	// Timeout bounds the TCP connect plus the SSH handshake of each hop;
+	// loading key files, including waiting for Passphrase, does not count.
+	// Zero means the hop's ConnectTimeout, else DefaultTimeout.
+	Timeout time.Duration
+	// KeepAlive is the keepalive interval. Zero means ServerAliveInterval,
+	// else DefaultKeepAlive; negative disables keepalives.
+	KeepAlive time.Duration
+}
+
+// Dial connects and authenticates to the host described by hc, through the
+// jump hosts of hc.ProxyJump (resolved with cfg, which may be nil), and
+// starts the keepalive. Closing the returned client also closes the jump
+// connections. Host keys are checked on every hop (see UnknownHostError and
+// HostKeyMismatchError). ctx bounds the dial only: once Dial returns, its
+// cancellation no longer affects the connection.
+//
+// Dial blocks on network I/O: never call it on the UI thread.
+func Dial(ctx context.Context, cfg *Config, hc HostConfig, opts DialOptions) (*ssh.Client, error) {
+	hc = normalize(hc)
+	if hc.HostName == "" {
+		return nil, errors.New("ssh: no host name")
+	}
+	if hc.ProxyCommand != "" && !strings.EqualFold(hc.ProxyCommand, "none") {
+		return nil, fmt.Errorf("ssh: %s: ProxyCommand is not supported; use ProxyJump", hc.Alias)
+	}
+	home := ""
+	if cfg != nil {
+		home = cfg.home
+	}
+	if home == "" {
+		h, err := os.UserHomeDir()
+		if err != nil {
+			return nil, fmt.Errorf("ssh: %w", err)
+		}
+		home = h
+	}
+
+	var hops []HostConfig
+	if hc.ProxyJump != "" && !strings.EqualFold(hc.ProxyJump, "none") {
+		specs, err := parseJumpList(hc.ProxyJump)
+		if err != nil {
+			return nil, err
+		}
+		if len(specs) > MaxJumpHosts {
+			return nil, fmt.Errorf("ssh: ProxyJump has %d hosts; at most %d are supported", len(specs), MaxJumpHosts)
+		}
+		for _, s := range specs {
+			// A hop's own ProxyJump is ignored: only the target's list
+			// counts, which rules out loops.
+			h := normalize(cfg.lookup(s.host, s.user, s.port))
+			if h.ProxyCommand != "" && !strings.EqualFold(h.ProxyCommand, "none") {
+				return nil, fmt.Errorf("ssh: jump host %s: ProxyCommand is not supported; use ProxyJump", h.Alias)
+			}
+			h.ProxyJump = ""
+			hops = append(hops, h)
+		}
+	}
+
+	var jumps []*ssh.Client
+	closeJumps := func() {
+		for i := len(jumps) - 1; i >= 0; i-- {
+			jumps[i].Close()
+		}
+	}
+	var via *ssh.Client
+	for i, h := range hops {
+		conn, chans, reqs, err := dialHop(ctx, via, h, home, opts)
+		if err != nil {
+			closeJumps()
+			return nil, fmt.Errorf("ssh: jump host %d of %d (%s): %w", i+1, len(hops), h.Alias, err)
+		}
+		via = ssh.NewClient(conn, chans, reqs)
+		jumps = append(jumps, via)
+	}
+	conn, chans, reqs, err := dialHop(ctx, via, hc, home, opts)
+	if err != nil {
+		closeJumps()
+		return nil, err
+	}
+
+	if len(jumps) > 0 {
+		cc := &chainConn{Conn: conn, jumps: jumps}
+		go func() {
+			// The target went away on its own: drop the jump connections.
+			cc.Conn.Wait()
+			cc.closeJumps()
+		}()
+		conn = cc
+	}
+	client := ssh.NewClient(conn, chans, reqs)
+
+	interval := opts.KeepAlive
+	if interval == 0 {
+		interval = hc.ServerAliveInterval
+	}
+	if interval == 0 {
+		interval = DefaultKeepAlive
+	}
+	if interval > 0 {
+		startKeepAlive(client, interval, hc.ServerAliveCountMax)
+	}
+	return client, nil
+}
+
+// normalize fills the defaults Lookup would have filled, for a HostConfig
+// built by hand.
+func normalize(hc HostConfig) HostConfig {
+	if hc.HostName == "" {
+		hc.HostName = hc.Alias
+	}
+	if hc.Alias == "" {
+		hc.Alias = hc.HostName
+	}
+	if hc.User == "" {
+		hc.User = localUser()
+	}
+	if hc.Port == 0 {
+		hc.Port = DefaultPort
+	}
+	if hc.ServerAliveCountMax <= 0 {
+		hc.ServerAliveCountMax = DefaultServerAliveCountMax
+	}
+	return hc
+}
+
+// dialHop opens the transport to hc, directly (via == nil) or through via,
+// and runs the SSH handshake on it.
+func dialHop(ctx context.Context, via *ssh.Client, hc HostConfig, home string, opts DialOptions) (ssh.Conn, <-chan ssh.NewChannel, <-chan *ssh.Request, error) {
+	// known_hosts names are lower case (OpenSSH lowercases host names).
+	addr := net.JoinHostPort(strings.ToLower(hc.HostName), strconv.Itoa(hc.Port))
+	target := hc.User + "@" + addr
+
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = hc.ConnectTimeout
+	}
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+
+	hostKey := &hostKeyCheck{callback: opts.HostKeyCallback}
+	if hostKey.callback == nil {
+		files := hc.UserKnownHostsFiles
+		if len(files) == 0 {
+			files = defaultKnownHostsFiles(home)
+		}
+		var err error
+		if hostKey, err = newHostKeyCheck(addr, files); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+
+	if err := ctx.Err(); err != nil {
+		return nil, nil, nil, fmt.Errorf("ssh: connect to %s: %w", addr, err)
+	}
+	deadline := time.Now().Add(timeout)
+	dctx, cancel := context.WithDeadline(ctx, deadline)
+	var conn net.Conn
+	var err error
+	if via == nil {
+		var d net.Dialer
+		conn, err = d.DialContext(dctx, "tcp", addr)
+	} else {
+		conn, err = via.DialContext(dctx, "tcp", addr)
+	}
+	cancel()
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, nil, nil, fmt.Errorf("ssh: connect to %s: %w", addr, ctxErr)
+		}
+		if errors.Is(err, context.DeadlineExceeded) || isTimeout(err) {
+			return nil, nil, nil, timeoutError(addr, timeout)
+		}
+		return nil, nil, nil, fmt.Errorf("ssh: connect to %s: %w", addr, err)
+	}
+
+	guard := newHandshakeGuard(ctx, conn, time.Until(deadline))
+	files := hc.IdentityFiles
+	if len(files) == 0 {
+		files = defaultIdentityFiles(home)
+	}
+	ids := &identities{
+		ctx:        ctx,
+		target:     target,
+		files:      files,
+		passphrase: opts.Passphrase,
+		pause:      guard.pause,
+		resume:     guard.resume,
+	}
+	config := &ssh.ClientConfig{
+		User:              hc.User,
+		Auth:              []ssh.AuthMethod{ssh.PublicKeysCallback(ids.callback)},
+		HostKeyCallback:   hostKey.callback,
+		HostKeyAlgorithms: hostKey.algorithms,
+	}
+	c, chans, reqs, err := ssh.NewClientConn(conn, addr, config)
+	timedOut, canceled := guard.finish()
+	if err == nil && (timedOut || canceled) {
+		// The guard fired just as the handshake completed and closed the
+		// connection under it.
+		c.Close()
+		err = errors.New("closed")
+	}
+	if err == nil {
+		return c, chans, reqs, nil
+	}
+	conn.Close()
+
+	var unknown *UnknownHostError
+	var mismatch *HostKeyMismatchError
+	var noID *NoIdentityError
+	switch {
+	case canceled:
+		return nil, nil, nil, fmt.Errorf("ssh: connect to %s: %w", addr, ctx.Err())
+	case timedOut:
+		return nil, nil, nil, timeoutError(addr, timeout)
+	case errors.As(err, &unknown):
+		return nil, nil, nil, unknown
+	case errors.As(err, &mismatch):
+		return nil, nil, nil, mismatch
+	case errors.As(ids.err, &noID):
+		return nil, nil, nil, noID
+	case ids.err != nil:
+		return nil, nil, nil, fmt.Errorf("ssh: connect to %s: %w", addr, ids.err)
+	case ids.authStarted():
+		return nil, nil, nil, fmt.Errorf("ssh: authentication as %s failed (offered keys: %s): %w",
+			target, strings.Join(ids.used, ", "), unwrapHandshake(err))
+	default:
+		return nil, nil, nil, &HandshakeError{Addr: addr, Err: unwrapHandshake(err)}
+	}
+}
+
+// HandshakeError is a failure of the SSH handshake before authentication
+// began: the connection closed or reset during the version or key exchange,
+// or the two sides share no algorithm. No key was offered, so trying again
+// cannot count as a failed login on the server; a connection the network
+// closed (Err is io.EOF) may well pass on a later attempt.
+type HandshakeError struct {
+	Addr string // host:port of the hop
+	Err  error
+}
+
+func (e *HandshakeError) Error() string {
+	return fmt.Sprintf("ssh: handshake with %s failed: %v", e.Addr, e.Err)
+}
+
+func (e *HandshakeError) Unwrap() error { return e.Err }
+
+// unwrapHandshake strips x/crypto's "ssh: handshake failed:" prefix, which
+// the callers' messages already convey.
+func unwrapHandshake(err error) error {
+	if strings.HasPrefix(err.Error(), "ssh: handshake failed: ") {
+		if inner := errors.Unwrap(err); inner != nil {
+			return inner
+		}
+	}
+	return err
+}
+
+func timeoutError(addr string, timeout time.Duration) error {
+	return fmt.Errorf("ssh: connect to %s: timed out after %s: %w", addr, timeout, context.DeadlineExceeded)
+}
+
+func isTimeout(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
+}
+
+// handshakeGuard closes the connection when the handshake overruns its
+// budget or ctx is done. Channel connections from a jump host do not support
+// deadlines, so the guard closes instead of setting one. The budget can be
+// suspended while the user is asked for a passphrase.
+type handshakeGuard struct {
+	conn    net.Conn
+	stopCtx func() bool
+
+	mu        sync.Mutex
+	deadline  time.Time
+	remaining time.Duration
+	timer     *time.Timer
+	gen       int
+	paused    bool
+	done      bool
+	timedOut  bool
+	canceled  bool
+}
+
+func newHandshakeGuard(ctx context.Context, conn net.Conn, budget time.Duration) *handshakeGuard {
+	g := &handshakeGuard{conn: conn}
+	g.mu.Lock()
+	g.arm(budget)
+	g.mu.Unlock()
+	g.stopCtx = context.AfterFunc(ctx, g.cancel)
+	return g
+}
+
+// arm starts a fresh timer; mu must be held. A timer from an earlier arming
+// that fires late is ignored thanks to gen.
+func (g *handshakeGuard) arm(budget time.Duration) {
+	g.gen++
+	gen := g.gen
+	g.deadline = time.Now().Add(budget)
+	g.timer = time.AfterFunc(max(budget, 0), func() { g.expire(gen) })
+}
+
+func (g *handshakeGuard) expire(gen int) {
+	g.mu.Lock()
+	if g.done || g.paused || gen != g.gen || g.timedOut || g.canceled {
+		g.mu.Unlock()
+		return
+	}
+	g.timedOut = true
+	g.mu.Unlock()
+	g.conn.Close()
+}
+
+func (g *handshakeGuard) cancel() {
+	g.mu.Lock()
+	if g.done || g.timedOut || g.canceled {
+		g.mu.Unlock()
+		return
+	}
+	g.canceled = true
+	g.mu.Unlock()
+	g.conn.Close()
+}
+
+func (g *handshakeGuard) pause() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.done || g.paused || g.timedOut || g.canceled {
+		return
+	}
+	g.paused = true
+	g.timer.Stop()
+	g.remaining = time.Until(g.deadline)
+}
+
+func (g *handshakeGuard) resume() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.paused {
+		return
+	}
+	g.paused = false
+	if g.done || g.timedOut || g.canceled {
+		return
+	}
+	// Leave the server a moment to answer after a long prompt.
+	g.arm(max(g.remaining, 2*time.Second))
+}
+
+// finish stops the guard and reports whether it fired.
+func (g *handshakeGuard) finish() (timedOut, canceled bool) {
+	g.mu.Lock()
+	g.done = true
+	g.timer.Stop()
+	timedOut, canceled = g.timedOut, g.canceled
+	g.mu.Unlock()
+	g.stopCtx()
+	return timedOut, canceled
+}
+
+// chainConn is the target connection of a ProxyJump chain: closing it also
+// closes the jump connections, last hop first.
+type chainConn struct {
+	ssh.Conn
+	jumps []*ssh.Client
+	once  sync.Once
+}
+
+func (c *chainConn) Close() error {
+	err := c.Conn.Close()
+	c.closeJumps()
+	return err
+}
+
+func (c *chainConn) closeJumps() {
+	c.once.Do(func() {
+		for i := len(c.jumps) - 1; i >= 0; i-- {
+			c.jumps[i].Close()
+		}
+	})
+}
+
+// jumpSpec is one ProxyJump hop: "[user@]host[:port]" or ssh://... .
+type jumpSpec struct {
+	user string
+	host string
+	port int
+}
+
+// parseJumpList parses a comma-separated ProxyJump value.
+func parseJumpList(s string) ([]jumpSpec, error) {
+	var specs []jumpSpec
+	for _, part := range strings.Split(s, ",") {
+		spec, err := parseJump(strings.TrimSpace(part))
+		if err != nil {
+			return nil, fmt.Errorf("bad ProxyJump %q: %w", s, err)
+		}
+		specs = append(specs, spec)
+	}
+	return specs, nil
+}
+
+func parseJump(s string) (jumpSpec, error) {
+	var spec jumpSpec
+	s = strings.TrimPrefix(s, "ssh://")
+	if i := strings.LastIndexByte(s, '@'); i >= 0 {
+		spec.user, s = s[:i], s[i+1:]
+		if spec.user == "" {
+			return spec, errors.New("empty user")
+		}
+	}
+	port := ""
+	switch {
+	case strings.HasPrefix(s, "["):
+		end := strings.IndexByte(s, ']')
+		if end < 0 {
+			return spec, errors.New("missing ]")
+		}
+		spec.host, s = s[1:end], s[end+1:]
+		if s != "" {
+			if !strings.HasPrefix(s, ":") {
+				return spec, errors.New("garbage after ]")
+			}
+			port = s[1:]
+		}
+	case strings.Count(s, ":") == 1:
+		spec.host, port, _ = strings.Cut(s, ":")
+	default:
+		// No port, or a bare IPv6 address.
+		spec.host = s
+	}
+	if spec.host == "" {
+		return spec, errors.New("empty host")
+	}
+	if port != "" {
+		p, err := strconv.Atoi(port)
+		if err != nil || p < 1 || p > 65535 {
+			return spec, fmt.Errorf("bad port %q", port)
+		}
+		spec.port = p
+	}
+	return spec, nil
+}
