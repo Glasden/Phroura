@@ -416,7 +416,7 @@ mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Se
 
 | 组件 | 基于 | 要点 |
 |---|---|---|
-| 按钮 | `ButtonBase` | 变体：主要（反色）、次要（`Border` 描边）、幽灵、危险（`Danger` 文字，悬停时叠 12% 的底色）、图标（28×28）。悬停和按下的颜色在 view 里按 `Hovered()`、`Pressed()` 选取 |
+| 按钮 | `ButtonBase` | 变体：主要（反色）、次要（`Border` 描边）、幽灵、危险（`Danger` 文字，悬停时叠 12% 的底色）、实心危险（`Danger` 底，只用于确认对话框）、图标（28×28）。悬停和按下的颜色在 view 里按 `Hovered()`、`Pressed()` 选取 |
 | 会话列表 | `Scroll` 加 `ButtonBase` 行 | 不用 `ui.Sidebar`。选中行叠加 `StateActive`，不用强调色。上下键用 `Element.Shortcut` 处理。行用 `c.Key(会话名)` 标识，增删时用 `Transition{Enter/Exit: Collapse}` |
 | 标签条 | `TabsBase` 放进 `ScrollHorizontal` | 选中项叠加 `StateActive`、字重 500，悬停叠加 `StateHover`。可关闭的标签右侧有 ×，只在悬停或选中时显示，平时也占着位置，标签宽度不跟着指针变；中键也能关闭。拖动重排还没做 |
 | 分段控件 | `SegmentedBase` | 选中的那一格用 `Overlay` 底加细阴影，指示块滑动（`Match`）。mygo 先画普通子元素、后画 `Absolute` 的，指示块会盖住文字，所以用一份不可见的文字撑开格子，指示块和可见文字都绝对定位 |
@@ -427,7 +427,7 @@ mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Se
 | 菜单 | `PopoverBase` 自写 | 面板和弹出层一样，至少宽 180（`Layout.MenuMin`）。行高 `Height.MenuRow`，每行是图标、文字、右侧的快捷键（`TextSecondary`）。高亮行叠加 `StateHover`，除危险项外，行里只用 `Text` 和 `TextSecondary`（§5.2）。键盘：上下键移动高亮并跳过禁用项和分隔线，Home、End，输入首字母跳到对应的项，Enter 执行，Esc 关闭；从键盘打开（按钮的焦点来自键盘时按 Enter，或者菜单键、Shift+F10）时高亮第一项，用指针打开时不高亮；打开时按 §8 第 6 条的做法拿走焦点，关闭时 mygo 把焦点还给原来的元素。没有子菜单。不用原生菜单：原生菜单不跟随字体和颜色。内容和打开方式见 §9.16 |
 | 弹出层 | `PopoverBase` | `Overlay` 底，`Radius.Lg`，`Elevation.Pop`，`Motion.Base` 入场（透明度和缩放，§7.3） |
 | tooltip | 内置 `Element.Tooltip` | 用 `ui.Theme` 的 Inverse / InverseText，也就是 `Inverse` 底、`OnInverse` 字，字号比 FontSize 小 1；阴影、出现延迟和进出场都由 mygo 决定，不套 `Motion.Base`。有快捷键的在文字后面附上。观感不满意再换成基于 `TooltipBase` 的版本 |
-| 对话框 | `DialogBase` | 只给用户自己打开的界面用（§8 第 6 条）。宽 420（`Layout.Dialog`，不超过窗口的 90%），`Overlay` 底，`Radius.Xl`，`Elevation.Pop`，内边距 20；标题用 `Heading`，正文用 `Body` 字号、`TextSecondary`；按钮靠右，取消在前、主操作在后。打开时把焦点给主操作，危险操作的确认把焦点给"取消"，免得回车直接执行。进出场只做淡入淡出，`Transition` 挂在遮罩上（§7.3） |
+| 对话框 | `DialogBase` | 只给用户自己打开的界面用（§8 第 6 条）。宽 420（`Layout.Dialog`，不超过窗口的 90%），`Overlay` 底，`Radius.Xl`，`Elevation.Pop`，内边距 20；标题用 `Heading`，正文用 `Body` 字号、`TextSecondary`；按钮靠右，取消在前、主操作在后；危险操作的按钮用实心危险（§9.1）。打开时把焦点给主操作，危险操作的确认把焦点给"取消"，免得回车直接执行。进出场只做淡入淡出，`Transition` 挂在遮罩上（§7.3） |
 | toast | `ToastViewportBase` / `ToastBase` | 右下角，宽 360，`Overlay` 底，左侧放带级别底色的图标，右上角是紧凑的关闭按钮；有操作时，操作是文字下方的紧凑次要按钮，点了执行并关闭。视口每帧都建，没有 toast 时也建（§7.3） |
 | 进度条 | 自绘 | 高 4，`Radius.Pill`，轨道用 `Hairline`，填充用 `Inverse` |
 | 转圈 | 自绘（§7.3 第一级） | 13 或 16，线宽 1.5，颜色跟随文字 |
@@ -442,6 +442,9 @@ mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Se
 | 次要 | 透明，`Border` 描边 | 叠加 `StateHover` | 叠加 `StateActive`，缩放 0.97 | 透明度 50% |
 | 幽灵 | 透明，`TextSecondary` | 叠加 `StateHover`，文字变 `Text` | 叠加 `StateActive` | 透明度 50% |
 | 危险 | 透明，`Danger` | 叠加 `Danger` 12%，文字换成悬停色 | 叠加 `Danger` 18%，文字换成悬停色 | 透明度 50% |
+| 实心危险 | `Danger` / `OnInverse` | `Danger` 和 `Text` 按 88:12 混合 | 按 80:20 混合，缩放 0.97 | 透明度 50% |
+
+实心危险只用在确认对话框里危险操作的按钮上：对话框里它挨着带描边的"取消"，只有文字的危险按钮看上去比"取消"还弱，分不出哪个是这次要做的事。卡片、菜单、行里的危险操作仍用只有文字的危险按钮。`OnInverse` 在实心危险的三种底色上都 ≥ 4.5:1（深色的 `Danger` 偏亮，配深色字；浅色的偏暗，配浅色字），由对比度测试守护。悬停和按下时和主要按钮相反，向 `Text` 混而不是向 `Base` 混：向 `Base` 混会远离文字色，浅色按下时只剩 4.2:1。
 
 所有变体的键盘焦点都显示 `FocusRing`，用 mygo 自带的环（§5.1）。环画在元素外面 3 px 的范围里，外层有 `Clip` 或 `Scroll` 时要留出这么多内边距，否则环会被裁掉。
 

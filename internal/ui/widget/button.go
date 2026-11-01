@@ -20,6 +20,9 @@ const (
 	Ghost
 	// Danger is Danger text, on its own tint while hovered and pressed.
 	Danger
+	// DangerSolid is filled with Danger: only the action of a dialog
+	// confirming what destroys.
+	DangerSolid
 )
 
 // Button builds a button of kind showing label and returns it; ask Clicked
@@ -38,7 +41,7 @@ func dressButton(c *ui.Context, b ui.Element, kind ButtonKind, label string, cfg
 	}
 	b = b.Disabled(cfg.disabled).Height(h).Padding(0, theme.Space(3)).
 		Gap(theme.Space(1.5)).Radius(t.Button.Radius)
-	paintButton(b, t, buttonStyle(t, kind), kind == Primary || kind == Secondary)
+	paintButton(b, t, buttonStyle(t, kind), kind != Ghost && kind != Danger)
 	return b.Children(func() {
 		if cfg.icon != 0 {
 			icons.Icon(c, cfg.icon, glyph)
@@ -77,6 +80,8 @@ func buttonStyle(t *theme.Tokens, kind ButtonKind) theme.ButtonStyle {
 		return t.Button.Ghost
 	case Danger:
 		return t.Button.Danger
+	case DangerSolid:
+		return t.Button.DangerSolid
 	}
 	return t.Button.Primary
 }

@@ -269,6 +269,8 @@ func TestButtons(t *testing.T) {
 		eq(t, "ghost hover text", b.Ghost.HoverText, c.Text)
 		eq(t, "danger hover", b.Danger.Hover, c.Danger.Alpha(.12))
 		eq(t, "danger pressed", b.Danger.Pressed, c.Danger.Alpha(.18))
+		eq(t, "solid danger", b.DangerSolid.Background, c.Danger)
+		eq(t, "solid danger text", b.DangerSolid.Text, c.OnInverse)
 		// Hover and pressed move the inverse toward the window color.
 		if !(between(b.Primary.Hover, c.Inverse, c.Base) && between(b.Primary.Pressed, b.Primary.Hover, c.Base)) {
 			t.Errorf("primary hover %v / pressed %v do not step from %v toward %v",

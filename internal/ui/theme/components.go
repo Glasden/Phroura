@@ -30,8 +30,13 @@ type Buttons struct {
 	Secondary ButtonStyle // outlined
 	Ghost     ButtonStyle
 	Danger    ButtonStyle
-	Height    float32 // Height.Control; an icon button is Height × Height
-	Radius    float32
+	// DangerSolid is the action of a dialog confirming what destroys:
+	// next to an outlined Cancel, Danger text alone reads weaker than
+	// Cancel. Hovered and pressed, its fill moves toward Text, away from
+	// OnInverse: toward Base, the light one pressed falls to 4.2:1.
+	DangerSolid ButtonStyle
+	Height      float32 // Height.Control; an icon button is Height × Height
+	Radius      float32
 }
 
 // SessionRow is a row of the session list (§9.2).
@@ -225,6 +230,14 @@ func buttons(c Colors, r Radii, h Heights) Buttons {
 			Text: c.TextSecondary, HoverText: c.Text, Border: none,
 		},
 		Danger: dangerButton(c),
+		DangerSolid: ButtonStyle{
+			Background: c.Danger,
+			Hover:      colorx.Mix(c.Danger, c.Text, .12),
+			Pressed:    colorx.Mix(c.Danger, c.Text, .20),
+			Text:       c.OnInverse,
+			HoverText:  c.OnInverse,
+			Border:     none,
+		},
 		Height: h.Control,
 		Radius: r.Md,
 	}

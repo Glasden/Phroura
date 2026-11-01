@@ -73,8 +73,8 @@ type Confirm struct {
 	Body  string
 	// Action labels the button confirming, a verb, as "Close session".
 	Action string
-	// Danger marks an action that destroys: its button is a danger button,
-	// and Cancel, not it, has the focus as the dialog opens, so that Enter
+	// Danger marks an action that destroys: its button is filled with
+	// Danger (DangerSolid), and Cancel, not it, has the focus as the dialog opens, so that Enter
 	// does not destroy.
 	Danger bool
 }
@@ -93,7 +93,7 @@ func ConfirmDialog(c *ui.Context, open *bool, q Confirm) bool {
 			cancel = Button(c, Secondary, locales.In(c.Locale()).DialogCancel())
 			kind := Primary
 			if q.Danger {
-				kind = Danger
+				kind = DangerSolid
 			}
 			action = Button(c, kind, q.Action)
 		})

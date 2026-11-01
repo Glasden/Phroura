@@ -108,6 +108,8 @@ func TestContrast(t *testing.T) {
 		}
 		requireContrast(t, v, "Danger button", d.Text, buttonBackgrounds(c), MinTextContrast)
 		requireContrast(t, v, "hovered Danger button", d.HoverText, dangerBgs, MinTextContrast)
+		ds := v.tok.Button.DangerSolid
+		requireContrast(t, v, "solid Danger button", ds.Text, []ui.Color{ds.Background, ds.Hover, ds.Pressed}, MinTextContrast)
 
 		// Fills made from the accent and the status colors, with the text
 		// that sits on them.

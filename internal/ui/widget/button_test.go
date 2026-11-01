@@ -123,6 +123,7 @@ func TestButtonStates(t *testing.T) {
 			{"secondary", widget.Secondary, tok.Button.Secondary},
 			{"ghost", widget.Ghost, tok.Button.Ghost},
 			{"danger", widget.Danger, tok.Button.Danger},
+			{"danger solid", widget.DangerSolid, tok.Button.DangerSolid},
 		} {
 			t.Run(env.String()+"/"+tc.name, func(t *testing.T) {
 				p := &probe{kind: tc.kind}
