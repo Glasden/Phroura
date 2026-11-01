@@ -424,7 +424,7 @@ mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Se
 | 下拉 | `SelectBase` | 选项少的下拉（有效期、行高这类）。`SelectBase` 的方向键只在当帧构建过的项之间移动，所以选项要全部构建 |
 | 字体选择 | `PopoverBase` 加 `TextInputBase` 和 `ui.List` | 字体列表里每一行用那个字体本身来显示，只构建可见的行（DirectWrite 的缓存有上限），所以不能用 `SelectBase` / `ComboboxBase`（理由见上一行）。和命令面板（§9.9）一样，高亮的下标自己维护，上下键用 `Element.Shortcut` 处理，Enter 用输入框的 `Submitted()`（输入框有焦点时 Enter 不经过 `Shortcut`），用 `ListState.ScrollIntoView` 让高亮行保持可见；输入框按名字筛选，打开时按 §8 第 6 条的做法聚焦 |
 | 输入框 | 内置 TextInput | 掩码输入框右侧带"临时显示"的眼睛按钮；多行输入框最少 4 行，等宽字体 |
-| 菜单 | `PopoverBase` 自写 | 面板和弹出层一样。行高 `Height.MenuRow`，每行是图标、文字、右侧的快捷键（`TextSecondary`）。高亮行叠加 `StateHover`，除危险项外，行里只用 `Text` 和 `TextSecondary`（§5.2）。键盘：上下键移动高亮并跳过禁用项和分隔线，Home、End，输入首字母跳到对应的项，Enter 执行，Esc 关闭；打开时按 §8 第 6 条的做法拿走焦点，关闭时 mygo 把焦点还给原来的元素。没有子菜单。不用原生菜单：原生菜单不跟随字体和颜色。内容和打开方式见 §9.16 |
+| 菜单 | `PopoverBase` 自写 | 面板和弹出层一样。行高 `Height.MenuRow`，每行是图标、文字、右侧的快捷键（`TextSecondary`）。高亮行叠加 `StateHover`，除危险项外，行里只用 `Text` 和 `TextSecondary`（§5.2）。键盘：上下键移动高亮并跳过禁用项和分隔线，Home、End，输入首字母跳到对应的项，Enter 执行，Esc 关闭；从键盘打开（按钮的焦点来自键盘时按 Enter，或者菜单键、Shift+F10）时高亮第一项，用指针打开时不高亮；打开时按 §8 第 6 条的做法拿走焦点，关闭时 mygo 把焦点还给原来的元素。没有子菜单。不用原生菜单：原生菜单不跟随字体和颜色。内容和打开方式见 §9.16 |
 | 弹出层 | `PopoverBase` | `Overlay` 底，`Radius.Lg`，`Elevation.Pop`，`Motion.Base` 入场（透明度和缩放，§7.3） |
 | tooltip | 内置 `Element.Tooltip` | 用 `ui.Theme` 的 Inverse / InverseText，也就是 `Inverse` 底、`OnInverse` 字，字号比 FontSize 小 1；阴影、出现延迟和进出场都由 mygo 决定，不套 `Motion.Base`。有快捷键的在文字后面附上。观感不满意再换成基于 `TooltipBase` 的版本 |
 | 对话框 | `DialogBase` | 只给用户自己打开的界面用（§8 第 6 条）。进出场只做淡入淡出，`Transition` 挂在遮罩上（§7.3） |
@@ -689,7 +689,7 @@ origin 解析不到会话的内容（protocol §5.6 第 1 条）放进"未归属
 都用 §9 的自写菜单，终端的菜单能不能也用待验证（见下文）。每一项是图标加文字，右侧附快捷键。危险项放在最后、用分隔线隔开，平时用 `Danger` 文字；高亮时和危险按钮的悬停态一样，叠加 `Danger` 12%，文字换成悬停色（§9.1），不叠加 `StateHover`。
 
 - **打开位置**：右键在指针所在的位置打开，做法和 mygo 自己画的菜单相同（`ui/popovermenu.go`）。
-  - 用 `HandleInput` 记下右键按下的位置。`InputEvent` 的 X、Y 本来就是相对目标元素的坐标。
+  - 目标元素 `RightClicked()` 的那一帧，用 `PointerPosition()` 取相对它的坐标。不用 `HandleInput`：一个元素只有一个输入回调，标签、会话行自己还要用（比如中键关闭）。`PointerPosition` 只在这一帧调用，每帧都调用会让指针在元素上一动就请求一帧。
   - 在 `ui.Overlay` 里建一个带 `Key` 的零尺寸锚点，用 `AttachTo` 挂在目标元素的左上角，再用 `Margin` 偏移到记下的位置。锚点要在目标元素之后、同一帧里构建。
   - 弹出层挂在这个锚点上。
   - 有焦点时按菜单键或 Shift+F10，菜单在元素下方打开。

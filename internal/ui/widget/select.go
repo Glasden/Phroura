@@ -1,0 +1,64 @@
+package widget
+
+import (
+	"github.com/egoist/mygo/ui"
+
+	"glaterm/internal/ui/icons"
+	"glaterm/internal/ui/theme"
+)
+
+// Option is one choice of a Select.
+type Option[T comparable] struct {
+	Value T
+	Label string
+}
+
+// Select builds a dropdown (docs/DESIGN.md §9) choosing *selected among
+// options and returns its trigger; Changed reports a new choice. It is for
+// a few options, as a duration or a line height: every option is built
+// while the list shows, as SelectBase's arrows move only among the
+// options of the frame. The trigger is Height.Field high, outlined, the
+// choice's label and a chevron; the list is a popover entering with
+// Motion.Pop, its highlighted option on StateHover, the chosen one
+// checked. Name it for assistive technology with Label. It reads the
+// option Disabled.
+func Select[T comparable](c *ui.Context, selected *T, options []Option[T], o ...Opt) ui.Element {
+	t := theme.Of(c)
+	cfg := collect(o)
+	sel := ui.SelectBase(c, selected)
+	trigger := sel.Trigger.Disabled(cfg.disabled).Height(t.Height.Field).Padding(0, theme.Space(2), 0, theme.Space(3)).
+		Gap(theme.Space(2)).Radius(t.Radius.Md).Border(1, t.Color.Border).AlignItems(ui.Center).
+		Transition(t.Motion.Colors())
+	if !trigger.IsDisabled() && (trigger.Hovered() || sel.Open()) {
+		trigger.Background(t.Color.StateHover)
+	}
+	label := ""
+	for _, op := range options {
+		if op.Value == *selected {
+			label = op.Label
+		}
+	}
+	trigger.Children(func() {
+		ui.Text(c, label).SingleLine().Grow(1).FontSize(t.Type.Body.Size).TextColor(t.Color.Text)
+		ui.Box(c).TextColor(t.Color.TextSecondary).Children(func() { icons.Icon(c, icons.ChevronDown, t.Icon.Small) })
+	})
+	sel.Popup(func(panel ui.Element) {
+		popoverPanel(t, panel)
+		panel.Padding(theme.Space(1))
+		for _, op := range options {
+			item := sel.Item(op.Value).Height(t.Height.MenuRow).Padding(0, theme.Space(2.5)).Gap(theme.Space(2.5)).
+				Radius(t.Radius.Md).AlignItems(ui.Center)
+			if item.Highlighted() {
+				item.Background(t.Color.StateHover)
+			}
+			item.Children(func() {
+				ui.Text(c, op.Label).SingleLine().Grow(1).FontSize(t.Type.Body.Size).TextColor(t.Color.Text)
+				check := ui.Box(c).Size(t.Icon.Medium, t.Icon.Medium).TextColor(t.Color.TextSecondary)
+				if op.Value == *selected {
+					check.Children(func() { icons.Icon(c, icons.Check, t.Icon.Medium) })
+				}
+			})
+		}
+	})
+	return trigger
+}
