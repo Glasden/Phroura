@@ -1,6 +1,7 @@
 package view
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/egoist/mygo/ui"
@@ -21,16 +22,35 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 	tx := locales.In(c.Locale())
 	isl := t.Elevation.Island.Apply(slot.Background(t.Color.Raised).Radius(t.Radius.Lg)).Clip()
 	rp := &m.Right
+	// The Unassigned tab is there while something is (§9.11.7).
+	inbox := len(m.Unowned) > 0
+	rp.Inbox = rp.Inbox && inbox
 	isl.Column().Children(func() {
-		if len(rp.Tabs) > 0 {
-			tabs := make([]widget.Tab, len(rp.Tabs))
+		if len(rp.Tabs) > 0 || inbox {
+			tabs := make([]widget.Tab, len(rp.Tabs), len(rp.Tabs)+1)
 			for i, tb := range rp.Tabs {
 				tabs[i] = widget.Tab{Icon: tabIcon(tb.Kind), Title: tabTitle(tx, tb), Agent: tb.Agent, Pinned: tb.Pinned, Closable: true}
 			}
+			if inbox {
+				tabs = append(tabs, widget.Tab{Icon: icons.Inbox, Title: tx.TabUnowned(len(m.Unowned))})
+			}
+			// The bar chooses among the session's tabs and the Unassigned
+			// one after them; only the user's choice changes either.
+			chosen := rp.Chosen
+			if rp.Inbox {
+				chosen = len(rp.Tabs)
+			}
+			before := chosen
 			ui.Row(c).Height(t.Height.TabBar).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(t.Color.Hairline).Children(func() {
-				bar, closed := widget.TabBar(c, &rp.Chosen, tabs)
+				bar, closed := widget.TabBar(c, &chosen, tabs)
 				bar.Grow(1).Shrink(1).MinWidth(0)
-				if closed >= 0 {
+				if chosen != before {
+					rp.Inbox = inbox && chosen == len(rp.Tabs)
+					if !rp.Inbox {
+						rp.Chosen = chosen
+					}
+				}
+				if closed >= 0 && closed < len(rp.Tabs) {
 					id := rp.Tabs[closed].ID
 					rp.close(closed)
 					m.do(Action{Kind: DoCloseTab, Tab: id})
@@ -39,7 +59,7 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 		}
 		// The island is built while hidden too (widget.ThreePane keeps its
 		// state), so what it shows goes by the tab chosen, not the drawer.
-		if rp.Chosen < 0 || rp.Chosen >= len(rp.Tabs) {
+		if !rp.Inbox && (rp.Chosen < 0 || rp.Chosen >= len(rp.Tabs)) {
 			activityPane(c, t, m, true)
 			return
 		}
@@ -47,9 +67,16 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 		// The activity bar lies over the content's bottom; the content
 		// leaves it room, so that it hides nothing (§3.1). It keeps its
 		// state by the tab's ID, as tabs before it close.
-		tb := rp.Tabs[rp.Chosen]
-		ui.Column(c.Key("tab-"+tb.ID)).Grow(1).Shrink(1).MinHeight(0).Padding(0, 0, t.Drawer.BarHeight, 0).Children(func() {
-			switch {
+		key := "inbox"
+		if !rp.Inbox {
+			key = "tab-" + rp.Tabs[rp.Chosen].ID
+		}
+		ui.Column(c.Key(key)).Grow(1).Shrink(1).MinHeight(0).Padding(0, 0, t.Drawer.BarHeight, 0).Children(func() {
+			if rp.Inbox {
+				unowned(c, t, m)
+				return
+			}
+			switch tb := rp.Tabs[rp.Chosen]; {
 			case tb.Kind == TabPreview && tb.Preview != nil:
 				preview(c, t, m, tb.ID, tb.Preview)
 			case tb.Kind == TabDiff && tb.Diff != nil:
@@ -69,6 +96,79 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 		}
 		drawer(c, t, m, mode)
 	})
+}
+
+// unowned lists what agents opened for no session the window could tell
+// (§9.11.7): where each came from, what it is and when, to open in the
+// shown session or to clear.
+func unowned(c *ui.Context, t *theme.Tokens, m *Model) {
+	tx := locales.In(c.Locale())
+	ui.Row(c).Height(t.Height.Row).Shrink(0).Padding(0, theme.Space(2.5), 0, theme.Space(4)).Gap(theme.Space(2.5)).
+		AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Color.Hairline).Children(func() {
+		text(c, tx.UnownedTitle(), t.Type.Title, t.Color.Text).Shrink(0)
+		grow(c)
+		if widget.Button(c, widget.Ghost, tx.UnownedClearAll()).Clicked() {
+			m.Unowned = nil
+			m.Right.Inbox = false
+			m.do(Action{Kind: DoClearUnowned})
+		}
+	})
+	ui.Scroll(c.Key("unowned")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+		ui.Column(c).Padding(theme.Space(2)).Gap(theme.Space(.5)).Children(func() {
+			text(c, tx.UnownedHint(), t.Type.Caption, t.Color.TextMuted).Padding(theme.Space(1), theme.Space(2.5), theme.Space(2), theme.Space(2.5))
+			for _, u := range slices.Clone(m.Unowned) {
+				unownedRow(c.Key(u.ID), t, m, u)
+			}
+		})
+	})
+}
+
+// unownedRow is one unassigned tab: its kind, its title, the agent and the
+// directory it came from, its time, Open and Clear.
+func unownedRow(c *ui.Context, t *theme.Tokens, m *Model, u Unowned) {
+	tx := locales.In(c.Locale())
+	row := ui.Row(c).Padding(theme.Space(2), theme.Space(2.5)).Gap(theme.Space(2.5)).AlignItems(ui.Center).Radius(t.Radius.Md)
+	if row.Hovered() {
+		row.Background(t.Color.StateHover)
+	}
+	row.Children(func() {
+		ui.Box(c).Size(26, 26).Shrink(0).Radius(t.Radius.Md).Background(t.Color.Stage).Border(1, t.Color.Hairline).
+			Center().Children(func() { icon(c, tabIcon(u.Kind), t.Icon.Small, t.Color.TextMuted) })
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
+			text(c, tabTitle(tx, RightTab{Kind: u.Kind, Title: u.Title}), t.Type.BodyStrong, t.Color.Text)
+			ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).MinWidth(0).Children(func() {
+				agent := u.Agent
+				if agent == "" {
+					agent = tx.UnownedUnknownAgent()
+				}
+				if u.Mark != 0 {
+					icon(c, u.Mark, t.Icon.Small, t.Color.TextMuted).Shrink(0)
+				}
+				text(c, agent, t.Type.Caption, t.Color.TextMuted).Shrink(0)
+				if u.Dir != "" {
+					mono(c, t, textsafe.MiddlePath(u.Dir, 48), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
+				}
+			})
+		})
+		mono(c, t, clock(c.Locale(), u.Time), t.Type.Caption, t.Color.TextMuted).Shrink(0)
+		if widget.Button(c, widget.Secondary, tx.UnownedOpen()).Clicked() {
+			m.takeUnowned(u.ID)
+			m.do(Action{Kind: DoOpenUnowned, Tab: u.ID})
+		}
+		if widget.IconButton(c, icons.X, tx.UnownedClear()).Clicked() {
+			m.takeUnowned(u.ID)
+			m.do(Action{Kind: DoClearUnowned, Tab: u.ID})
+		}
+	})
+}
+
+// takeUnowned takes the unassigned tab id out of the list; the island
+// leaves the Unassigned tab with the last.
+func (m *Model) takeUnowned(id string) {
+	m.Unowned = slices.DeleteFunc(m.Unowned, func(u Unowned) bool { return u.ID == id })
+	if len(m.Unowned) == 0 {
+		m.Right.Inbox = false
+	}
 }
 
 // close takes tab i away. The chosen tab stays chosen; closing it chooses

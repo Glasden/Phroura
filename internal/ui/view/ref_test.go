@@ -172,6 +172,17 @@ var screens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.SidebarNoTmux()} }},
+	// What agents opened for no session the window could tell (§9.11.7).
+	{name: "right-unowned", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.Unowned = unownedItems()
+			m.Right.Inbox = true
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.TabUnowned(2), tx.UnownedTitle(), tx.UnownedClearAll(), "Storybook"}
+		}},
 	{name: "settings-appearance", w: 1440, h: 900,
 		model: settingsModel,
 		want: func(tx locales.Messages) []string {

@@ -1210,6 +1210,110 @@ func (msgs Messages) TabDiffTitle(repo string) string {
 	return Catalog.Format(msgs.locale, "tabDiffTitle", map[string]any{"repo": repo})
 }
 
+// TabUnowned says "Unassigned · {count}"
+// in the language the app shows.
+//
+// Title of the right pane tab listing what agents opened for no session the
+// window could tell. count is how many.
+func TabUnowned(count int) string { return In(i18n.Locale()).TabUnowned(count) }
+
+// TabUnowned says "Unassigned · {count}"
+// in the language of msgs.
+//
+// Title of the right pane tab listing what agents opened for no session the
+// window could tell. count is how many.
+func (msgs Messages) TabUnowned(count int) string {
+	return Catalog.Format(msgs.locale, "tabUnowned", map[string]any{"count": count})
+}
+
+// UnownedTitle says "Unassigned"
+// in the language the app shows.
+//
+// Heading of the Unassigned tab's list.
+func UnownedTitle() string { return In(i18n.Locale()).UnownedTitle() }
+
+// UnownedTitle says "Unassigned"
+// in the language of msgs.
+//
+// Heading of the Unassigned tab's list.
+func (msgs Messages) UnownedTitle() string {
+	return Catalog.Format(msgs.locale, "unownedTitle", nil)
+}
+
+// UnownedHint says "Agents opened these, but the window could not tell which session they belong to. Open one to move it into this session."
+// in the language the app shows.
+//
+// Line under the Unassigned heading saying what the list is.
+func UnownedHint() string { return In(i18n.Locale()).UnownedHint() }
+
+// UnownedHint says "Agents opened these, but the window could not tell which session they belong to. Open one to move it into this session."
+// in the language of msgs.
+//
+// Line under the Unassigned heading saying what the list is.
+func (msgs Messages) UnownedHint() string {
+	return Catalog.Format(msgs.locale, "unownedHint", nil)
+}
+
+// UnownedOpen says "Open"
+// in the language the app shows.
+//
+// Button of an unassigned item: moves it into the shown session and shows
+// it.
+func UnownedOpen() string { return In(i18n.Locale()).UnownedOpen() }
+
+// UnownedOpen says "Open"
+// in the language of msgs.
+//
+// Button of an unassigned item: moves it into the shown session and shows
+// it.
+func (msgs Messages) UnownedOpen() string {
+	return Catalog.Format(msgs.locale, "unownedOpen", nil)
+}
+
+// UnownedClear says "Clear"
+// in the language the app shows.
+//
+// Tooltip of the × button of an unassigned item: closes it.
+func UnownedClear() string { return In(i18n.Locale()).UnownedClear() }
+
+// UnownedClear says "Clear"
+// in the language of msgs.
+//
+// Tooltip of the × button of an unassigned item: closes it.
+func (msgs Messages) UnownedClear() string {
+	return Catalog.Format(msgs.locale, "unownedClear", nil)
+}
+
+// UnownedClearAll says "Clear all"
+// in the language the app shows.
+//
+// Button over the Unassigned list: closes every item.
+func UnownedClearAll() string { return In(i18n.Locale()).UnownedClearAll() }
+
+// UnownedClearAll says "Clear all"
+// in the language of msgs.
+//
+// Button over the Unassigned list: closes every item.
+func (msgs Messages) UnownedClearAll() string {
+	return Catalog.Format(msgs.locale, "unownedClearAll", nil)
+}
+
+// UnownedUnknownAgent says "Unknown agent"
+// in the language the app shows.
+//
+// Where an unassigned item came from, when the call did not say which agent
+// made it.
+func UnownedUnknownAgent() string { return In(i18n.Locale()).UnownedUnknownAgent() }
+
+// UnownedUnknownAgent says "Unknown agent"
+// in the language of msgs.
+//
+// Where an unassigned item came from, when the call did not say which agent
+// made it.
+func (msgs Messages) UnownedUnknownAgent() string {
+	return Catalog.Format(msgs.locale, "unownedUnknownAgent", nil)
+}
+
 // PreviewBack says "Back"
 // in the language the app shows.
 //

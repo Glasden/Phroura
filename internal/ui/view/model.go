@@ -59,6 +59,10 @@ type Model struct {
 
 	// Right is the right island's tabs of the shown session (§9.11).
 	Right RightPane
+	// Unowned is what agents opened for no session the window could tell
+	// (protocol §5.6 rule 1), oldest first: the right island's Unassigned
+	// tab lists it under every session (§9.11.7).
+	Unowned []Unowned
 
 	// Activity is the agents' activity log (protocol §5.6 rule 4), oldest
 	// first, and Pending their requests waiting for the user, in the order
@@ -202,6 +206,23 @@ type RightPane struct {
 	// and stays so as agents open tabs (§3.2 rule 4), until the user
 	// chooses one.
 	Chosen int
+	// Inbox: the Unassigned tab is shown, whatever Chosen says, while
+	// there is something unassigned (§9.11.7).
+	Inbox bool
+}
+
+// Unowned is a tab an agent opened for no session the window could tell,
+// waiting in the Unassigned tab (§9.11.7).
+type Unowned struct {
+	ID    string // the tab's: DoOpenUnowned and DoClearUnowned name it
+	Kind  TabKind
+	Title string // the tab's title as it came (§9.11.1)
+	// Agent names the agent that opened it, Mark is its mark; "" and 0
+	// when the call did not say.
+	Agent string
+	Mark  icons.Name
+	Dir   string // the agent's directory, as it came
+	Time  time.Time
 }
 
 // TabKind is the kind of a right island tab (§9.11.1).
@@ -593,6 +614,11 @@ const (
 	DoPreviewBack
 	DoPreviewForward
 	DoPreviewOpenBrowser // open Tab's URL in the system's browser
+	// DoOpenUnowned moves the unassigned Tab into the shown session's
+	// tabs and shows it; DoClearUnowned closes it, or all of them for "".
+	// The view has already taken it out of Unowned.
+	DoOpenUnowned
+	DoClearUnowned
 )
 
 // do sends a to m.Do.
