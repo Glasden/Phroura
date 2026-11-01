@@ -44,6 +44,11 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		if err = decodeMethod(req, &p); err == nil {
 			result = s.resolvePath(ctx, p)
 		}
+	case proto.MethodSessionsList:
+		var p proto.SessionsListParams
+		if err = decodeMethod(req, &p); err == nil {
+			result = s.sessionsList(ctx, p)
+		}
 	case proto.MethodGitChanges:
 		var p proto.GitChangesParams
 		if err = decodeMethod(req, &p); err == nil {

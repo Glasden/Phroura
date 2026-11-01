@@ -121,7 +121,10 @@ func TestServeHelloAndDispatch(t *testing.T) {
 	if string(b) != `{"available":false}` {
 		t.Fatalf("unavailable tool = %s", b)
 	}
-	requireCode(t, p.call(proto.MethodSessionsList, nil, nil), proto.CodeUnsupported)
+	var sessions proto.SessionsListResult
+	if err := p.call(proto.MethodSessionsList, proto.SessionsListParams{Roots: map[string][]string{"claude": {}, "codex": {}}}, &sessions); err != nil || sessions.Sessions == nil || len(sessions.Sessions) != 0 {
+		t.Fatalf("sessions.list did not return an empty list: %v", err)
+	}
 	requireCode(t, p.call("unknown.method", nil, nil), proto.CodeMethodNotFound)
 	// Missing optional tools degrade independently of request contents.
 	requireCode(t, p.call(proto.MethodTmuxSubscribe, nil, nil), proto.CodeUnsupported)

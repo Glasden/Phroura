@@ -89,6 +89,7 @@ type serveState struct {
 	maintenance    bool
 	watches        map[string]*fileWatch
 	nextWatch      int
+	sessions       *sessionCache
 }
 
 func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error) {
