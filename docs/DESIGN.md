@@ -59,7 +59,13 @@
 
 ## 3. agent 动态抽屉
 
-右栏底部有一个抽屉，显示当前会话的 agent 活动流（protocol §5.6 第 4 条的活动日志）和待处理的请求。抽屉**永远是浮层**：它盖在预览上面，不改变 WebView 的尺寸。这依赖"WebView 上方的浮层能正常绘制和接收点击"，要先实测（PROGRESS 的 S5，退路见 §13）。
+右栏底部有一个抽屉，显示当前会话的 agent 活动流（protocol §5.6 第 4 条的活动日志）和待处理的请求。抽屉**永远是浮层**：它盖在预览上面，不改变 WebView 的尺寸。S5 在 Windows 真机上验证过：mygo 把网页压在自己的帧下面，浮层的绘制和指针分发都没有 airspace 问题（`spikes/05-webview-overlay`）。
+
+盖在 WebView 上的元素要注意三点（S5 的发现）：
+
+- 画在 WebView 之后的元素，只要占了位置就会挡住网页的指针，透明的也一样。只做布局的容器要加 `PassThrough()`。
+- WebView 变大时，新露出的部分可能闪一两帧窗口后面的桌面；网页重排慢时，那一块只有网页底色。所以抽屉、卡片都做浮层，不为它们改 WebView 的尺寸。收起和展开右栏、拖分隔条避免不了，可以接受。
+- 浮层出现在静止的指针下面时，网页的悬停状态会留到指针再动一下。不处理。
 
 ### 3.1 五种状态
 
@@ -776,14 +782,13 @@ origin 解析不到会话的内容（protocol §5.6 第 1 条）放进"未归属
 |---|---|
 | 1 单元测试 | ① 对比度测试：两种模式、高对比度开关、窑红和一组 Windows 强调色的每种组合下，每一对"文字/底色"和"圆点/底色"都满足 §5.2，底色集合按 §5.2 各条；只用 `Text` 和 `TextSecondary` 的行单独检查。② 扫描源码：主题包以外没有颜色字面量。③ i18n 目录测试：zh-Hans 缺 key、参数名不一致、plural 缺类别、源 key 缺 `@description` 都会报错；生成的代码要是最新的（`go generate` 之后 `git diff --exit-code`）。④ 扫描 `ui.Text` 等函数的字符串字面量参数，找出硬编码的界面文字。⑤ 不可信文本的清洗函数：控制字符、双向控制符、换行、超长、URL userinfo、punycode |
 | 2 无窗口界面测试 | ① 主界面、五种抽屉状态、设置页、各种卡片和空状态，按 {深色, 浅色} × {zh-Hans, en, en-XA} 用 `tt.Image()` 导出截图，用 `c.DisableAnimations()` 保证画面稳定，导出后自己看一遍。② en-XA 下 `tt.Texts()` 除了白名单里的数据（会话名、路径、终端内容），都带方括号。③ 焦点测试：模拟 agent 请求出现，断言焦点还在终端上、当前标签没有变。④ 误点测试：卡片出现后 500 ms 内的点击不触发"允许"。⑤ 用 `tt.Advance` 确认弹出层和对话框的进出动画能播放（§13）。字体列表在测试里换成固定的列表，因为 Linux 上没有 Segoe 和雅黑 |
-| 4 Windows 真机 | ① 字体的实际渲染（ClearType、中文回退、emoji）。② `Segoe UI Variable` 在 `FontFamilies()` 里的确切名字。③ 中英文混排时行高是否稳定。④ WebView 上方浮层的绘制和点击（S5）。⑤ 终端满屏输出时叠加状态点动画的帧耗时（`MYGO_FRAME_STATS=all`）。⑥ 用 `MYGO_LOCALE=en-XA` 启动看截断 |
+| 4 Windows 真机 | ① 字体的实际渲染（ClearType、中文回退、emoji）。② `Segoe UI Variable` 在 `FontFamilies()` 里的确切名字。③ 中英文混排时行高是否稳定。④ 正式的浮层盖在 WebView 上时的绘制和点击，用 S5 的方法复测（SendInput、屏幕抓帧），并补测 150% 缩放（S5 只测了 100%）。⑤ 终端满屏输出时叠加状态点动画的帧耗时（`MYGO_FRAME_STATS=all`）。⑥ 用 `MYGO_LOCALE=en-XA` 启动看截断 |
 
 ## 13. 待定
 
 | 问题 | 怎么解决 |
 |---|---|
 | 弹出层和对话框的 Enter/Exit 过渡能不能播放（overlay 的父元素在首次打开那一帧才创建） | 级别 2 用 `tt.Advance` 实测。不能播放的话，自己维护一个"正在关闭"的状态，关闭时用 `AnimateTo` 把透明度降到 0 再移除 |
-| 抽屉、浮动卡片、提示盖在 WebView 上时能不能正常绘制和接收点击（PROGRESS 的 S5） | 级别 4 实测（WebView2 走 DirectComposition 合成，预期没有 airspace 问题）。退路：抽屉探出或展开时，把 WebView 的高度一次性缩到抽屉上沿，收回时一次性恢复，不做动画。这是原则 4 的例外：WebView 重排一次，终端不受影响 |
 | WebView 不在前台标签里时能不能加载、能不能截图（PROGRESS 的 S2） | 决定 §3.2 第 5 条用不用 warning 和 `not_ready` |
 | 跳到最早待处理卡片的快捷键 | 和终端常用组合核对后定，写进 §9.17 |
 | 拖动窗口时终端 resize 要不要防抖 | 移植终端时用 `MYGO_FRAME_STATS` 看 tmux 重绘的开销再定 |

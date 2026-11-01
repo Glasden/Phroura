@@ -6,7 +6,6 @@
 
 - **S2 后台网页**（protocol 附录 E-1）：WebView 不在当前可见的标签里时（右栏收起、标签在后台、会话不可见），网页能不能加载，`WebView.CapturePage` 能不能截图。结论决定 DESIGN §3.2 第 5 条用不用 warning 和 `not_ready`。
 - **S3 agent 沙箱**（ADR-0003，附录 E-2、E-3）：Codex workspace-write 模式能否连上 socket；Codex 命令的默认超时，以及被杀时是否保留部分输出；Claude Code 开沙箱时放行 Unix socket 的写法。
-- **S5 WebView 上的浮层**（ADR-0004）：Windows 真机上，抽屉、浮动卡片、提示盖在 WebView 上时能否正常绘制、点击是否落在浮层上。不通就走 DESIGN §13 的退路。
 
 ## 骨架
 
