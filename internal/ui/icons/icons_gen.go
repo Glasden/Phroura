@@ -2,7 +2,7 @@
 
 package icons
 
-// Name identifies an embedded Lucide icon; zero is invalid.
+// Name identifies an embedded icon (Lucide or a monochrome lobe-icons brand); zero is invalid.
 type Name uint16
 
 const (
@@ -72,12 +72,17 @@ const (
 	Palette
 	MousePointerClick
 	SearchX
+	Claude
+	OpenAI
 )
 
 // LucideVersion is the pinned lucide-static npm release.
 const LucideVersion = "1.59.0"
 
-var lucideNames = [...]string{
+// LobeIconsVersion is the pinned @lobehub/icons-static-svg npm release.
+const LobeIconsVersion = "1.95.1"
+
+var iconNames = [...]string{
 	"",
 	"panel-left",
 	"panel-right",
@@ -145,6 +150,8 @@ var lucideNames = [...]string{
 	"palette",
 	"mouse-pointer-click",
 	"search-x",
+	"claude",
+	"openai",
 }
 
 var svgSHA256 = [...]string{
@@ -215,4 +222,6 @@ var svgSHA256 = [...]string{
 	"cfe6639c58a583ecfc3284550875425e0230cfcad000837f14c2ab80aa7f82a0",
 	"05fd952e7e56ce3b994b2350250817af9d544b5ce0cd45fb9b5ff3f73d34f1c6",
 	"a1ceaf624b8deba5a8a1d0442344b0819b5d5002714e8bbc0d1844180b6f34cd",
+	"0df6406e25065ccab1eaab2f2783872f6717390fcfb73a17d51b5725d8d130c3",
+	"357d6a754b4337e3708b602ac6235756b840b1377cfbf3228efa6bfe13af8b72",
 }

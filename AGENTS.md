@@ -45,7 +45,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `internal/ui/view/` | 窗口的各个视图（标题栏、三栏、抽屉、卡片、状态条、设置页），只画 `Model`，用户的决定经 `Model.Do` 送出。参考界面截图和它们的夹具也在这里 |
 | `internal/ui/locales/` | 界面文字的目录（`en.json` 为源、`zh-Hans.json` 必须完整）和生成的 `catalog_gen.go` |
 | `internal/ui/fonts/` | 内嵌的字体子集和 OFL 许可证，由 `scripts/fonts/build.py` 生成，不要手改 |
-| `internal/ui/icons/` | 内嵌的 Lucide 图标子集和许可证。名单在 `names.txt`，其余由 `scripts/icons/build.py` 生成，不要手改 |
+| `internal/ui/icons/` | 内嵌的 Lucide 图标子集、lobe-icons 的单色 agent 标志和两份许可证。名单在 `names.txt`、`brands.txt`，其余由 `scripts/icons/build.py` 生成，不要手改 |
 | `internal/archtest/` | 只有测试：仓库级的依赖规则（不变量 1、7） |
 | `internal/helper/` | helper 的 CLI 与 serve |
 | `spikes/<编号>-<名字>/` | 技术验证，结论写进该目录的 README 和对应 ADR。不按产品标准维护，移植进正式代码时要重新审视 |
@@ -61,7 +61,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `bash scripts/build-helpers.sh` | 构建两个架构的 helper 到 `internal/deploy/helperbin/bin/`，之后编译的终端会内嵌它们；`build-windows.sh` 会先调用它 |
 | `go generate ./internal/ui/locales` | 改了界面文字的目录后重新生成 `catalog_gen.go`，和目录一起提交；测试会查它是否最新 |
 | `python3 scripts/fonts/build.py` | 重新生成内嵌字体（要先装固定版本的 fontTools，见脚本开头） |
-| `python3 scripts/icons/build.py` | 改了 `internal/ui/icons/names.txt` 后重新生成图标（只用标准库）；测试会查产物和名单是否一致 |
+| `python3 scripts/icons/build.py` | 改了 `internal/ui/icons/names.txt` 或 `brands.txt` 后重新生成图标（只用标准库）；测试会查产物和名单是否一致 |
 | `GLATERM_SHOTS=docs/screens go test ./internal/ui/view -run 'TestReferenceScreens/.*/(dark\|light)-zh-Hans'` | 界面有意改动后刷新 `docs/screens/` 的参考截图，看过再提交（DESIGN §12） |
 | `bash scripts/build-windows.sh [-e2e]` | 终端的 Windows 产物（`glaterm.exe`、`ghostty-vt.dll`）到 `dist/glaterm/`；`-e2e` 带上 automation 插件和 `drive.exe` |
 | `bash spikes/01-mainlink/build-windows.sh` | S1 的 Windows 产物（带 automation 的 exe、`drive.exe`、`ghostty-vt.dll`）到 `dist/s1/` |

@@ -1,0 +1,3 @@
+# 单色 agent 品牌标志：lobe 文件名 Go 标识符
+claude Claude
+openai OpenAI
