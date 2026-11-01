@@ -59,6 +59,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `python3 scripts/icons/build.py` | 改了 `internal/ui/icons/names.txt` 后重新生成图标（只用标准库）；测试会查产物和名单是否一致 |
 | `GLATERM_SHOTS=docs/screens go test ./internal/ui/view -run 'TestReferenceScreens/.*/(dark\|light)-zh-Hans'` | 界面有意改动后刷新 `docs/screens/` 的参考截图，看过再提交（DESIGN §12） |
 | `bash spikes/01-mainlink/build-windows.sh` | S1 的 Windows 产物（带 automation 的 exe、`drive.exe`、`ghostty-vt.dll`）到 `dist/s1/` |
+| `bash scripts/build-view-e2e.sh` | 参考界面的 Windows 窗口（`view-e2e.exe -e2e.screen <画面> [-e2e.term]`）到 `dist/view-e2e/`，用来做 DESIGN §12 第 4 级的检查 |
 
 ## 验证阶梯
 
