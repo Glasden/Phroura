@@ -1,0 +1,83 @@
+# 标题栏、左栏
+panel-left
+panel-right
+search
+server
+plus
+settings
+chevron-down
+chevron-up
+chevron-right
+chevron-left
+ellipsis
+
+# 会话
+square-terminal
+bot
+code-xml
+history
+rotate-ccw
+rotate-cw
+pencil
+copy
+trash-2
+check
+x
+
+# 终端
+clipboard-paste
+eraser
+case-sensitive
+
+# 右栏标签和预览
+globe
+image
+git-compare
+git-branch
+folder
+folder-open
+inbox
+file
+file-code
+file-text
+pin
+pin-off
+external-link
+arrow-left
+arrow-right
+arrow-up-right
+maximize
+
+# 文件和传输
+download
+upload
+paperclip
+
+# 隐私和权限
+key-round
+eye
+eye-off
+lock
+shield-check
+shield-alert
+
+# 通知级别
+info
+circle-check
+triangle-alert
+circle-x
+
+# 动态和状态
+bell
+camera
+clipboard-copy
+cable
+unplug
+wifi-off
+activity
+
+# 设置和空状态
+keyboard
+palette
+mouse-pointer-click
+search-x

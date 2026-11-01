@@ -37,6 +37,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `internal/ui/` | 界面：三栏、表单、确认卡片。逻辑要能在 Linux 上用 `ui.NewTester` 跑 |
 | `internal/ui/locales/` | 界面文字的目录（`en.json` 为源、`zh-Hans.json` 必须完整）和生成的 `catalog_gen.go` |
 | `internal/ui/fonts/` | 内嵌的字体子集和 OFL 许可证，由 `scripts/fonts/build.py` 生成，不要手改 |
+| `internal/ui/icons/` | 内嵌的 Lucide 图标子集和许可证。名单在 `names.txt`，其余由 `scripts/icons/build.py` 生成，不要手改 |
 | `internal/archtest/` | 只有测试：仓库级的依赖规则（不变量 1、7） |
 | `internal/helper/` | helper 的 CLI 与 serve |
 | `spikes/<编号>-<名字>/` | 技术验证，结论写进该目录的 README 和对应 ADR。不按产品标准维护，移植进正式代码时要重新审视 |
@@ -52,6 +53,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `CGO_ENABLED=0 GOOS=linux GOARCH=<arch> go build -o dist/helper/glaterm-linux-<arch> ./cmd/glaterm-helper` | 构建 helper；终端会把两个架构的产物内嵌进去 |
 | `go generate ./internal/ui/locales` | 改了界面文字的目录后重新生成 `catalog_gen.go`，和目录一起提交；测试会查它是否最新 |
 | `python3 scripts/fonts/build.py` | 重新生成内嵌字体（要先装固定版本的 fontTools，见脚本开头） |
+| `python3 scripts/icons/build.py` | 改了 `internal/ui/icons/names.txt` 后重新生成图标（只用标准库）；测试会查产物和名单是否一致 |
 | `bash spikes/01-mainlink/build-windows.sh` | S1 的 Windows 产物（带 automation 的 exe、`drive.exe`、`ghostty-vt.dll`）到 `dist/s1/` |
 
 ## 验证阶梯
