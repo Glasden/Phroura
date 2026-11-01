@@ -481,7 +481,8 @@ mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Se
 ### 9.3 确认卡片（confirm 级）
 
 - 卡片结构，从上到下：
-  - 标题行：等待点加"需要你确认"（`AccentInk`）、origin（会话名 · agent · 目录）、过期倒计时或"每次都要确认"，以及"稍后"按钮；
+  - 标题行：等待点加"需要你确认"（`AccentInk`）、过期倒计时或"每次都要确认"（没有 grantKey 的请求）；抽屉探出时再加展开按钮和"稍后"按钮；
+  - origin 单独一行（`Caption`、`TextMuted`）：会话名 · agent · 目录，目录从中间省略。宽 360 的浮动卡片上，origin 和标题行挤在一行就要截断，而目录是分辨哪个 agent 在请求的依据，不能截掉；
   - 动作和关键参数（`Title` 字号，参数用等宽字体）；
   - 参数表（`StateHover` 底）和 agent 给出的原因（纯文本）；
   - 按钮行：**允许**（主要）、**本会话总是允许**（次要）、空白、**拒绝**（幽灵）。按钮文字和 protocol §5.3 一致。"本会话总是允许"下方用 `Caption` 写出授权范围，也就是 grantKey，比如"对 10.0.3.12"。
@@ -816,7 +817,7 @@ origin 解析不到会话的内容（protocol §5.6 第 1 条）放进"未归属
 | 级别 | 检查内容 |
 |---|---|
 | 1 单元测试 | ① 对比度测试：两种模式、高对比度开关、窑红和一组 Windows 强调色的每种组合下，每一对"文字/底色"和"圆点/底色"都满足 §5.2，底色集合按 §5.2 各条；只用 `Text` 和 `TextSecondary` 的行单独检查。② 扫描源码：主题包以外没有颜色字面量。③ i18n 目录测试：zh-Hans 缺 key、参数名不一致、plural 缺类别、源 key 缺 `@description` 都会报错；生成的代码要是最新的（`go generate` 之后 `git diff --exit-code`）。④ 扫描 `ui.Text` 等 mygo 函数和 `widget.Button` 等自己组件的字符串字面量参数（含 `MenuItem.Label` 这类字段），找出硬编码的界面文字；组件新增了文字参数或字段，要加进 `hardcoded_test.go` 的 widget 表。⑤ 不可信文本的清洗函数：控制字符、双向控制符、换行、超长、URL userinfo、punycode |
-| 2 无窗口界面测试 | ① 主界面、五种抽屉状态、设置页、各种卡片和空状态，按 {深色, 浅色} × {zh-Hans, en, en-XA} 用 `tt.Image()` 导出截图，用 `c.DisableAnimations()` 保证画面稳定，导出后自己看一遍。② en-XA 下 `tt.Texts()` 除了白名单里的数据（会话名、路径、终端内容），都带方括号。③ 焦点测试：模拟 agent 请求出现，断言焦点还在终端上、当前标签没有变。④ 误点测试：卡片出现后 500 ms 内的点击不触发"允许"。⑤ 进出场测试：弹出层和对话框各开、关一次，用 `tt.Advance` 走到时长的一半，用 `tt.Image()` 采样面板区域的像素，断言透明度在 0 和 1 之间。退场期间 `tt.Texts()` 和 `tt.Find` 已经找不到面板，所以不能用它们判断；这个测试也不调用 `DisableAnimations`。它同时守着"根 view 调用 `ToastViewportBase` 让 overlay 的根元素常驻"这一 mygo 实现细节（§7.3）。字体列表在测试里换成固定的列表，因为 Linux 上没有 Segoe 和雅黑 |
+| 2 无窗口界面测试 | ① 主界面、五种抽屉状态、设置页、各种卡片和空状态，按 {深色, 浅色} × {zh-Hans, en, en-XA} 用 `tt.Image()` 导出截图，用 `c.DisableAnimations()` 保证画面稳定，导出后自己看一遍。这些参考界面在 `internal/ui/view` 的 `TestReferenceScreens`，夹具在同目录的 `fixture_test.go`。zh-Hans 的深浅两套作为长期的视觉参照放在 `docs/screens/`，界面有意改动时一起更新；en 和 en-XA 的截图按需在本地生成，不进仓库。基准只供人看，测试不逐像素比对。② en-XA 下 `tt.Texts()` 除了白名单里的数据（会话名、路径、终端内容），都带方括号。③ 焦点测试：模拟 agent 请求出现，断言焦点还在终端上、当前标签没有变。④ 误点测试：卡片出现后 500 ms 内的点击不触发"允许"。⑤ 进出场测试：弹出层和对话框各开、关一次，用 `tt.Advance` 走到时长的一半，用 `tt.Image()` 采样面板区域的像素，断言透明度在 0 和 1 之间。退场期间 `tt.Texts()` 和 `tt.Find` 已经找不到面板，所以不能用它们判断；这个测试也不调用 `DisableAnimations`。它同时守着"根 view 调用 `ToastViewportBase` 让 overlay 的根元素常驻"这一 mygo 实现细节（§7.3）。字体列表在测试里换成固定的列表，因为 Linux 上没有 Segoe 和雅黑 |
 | 4 Windows 真机 | ① 字体的实际渲染（ClearType、中文回退、emoji，以及 §6.1 里 JetBrains Mono 没有的符号回退后在格子里是否对齐）。② `Segoe UI Variable` 在 `FontFamilies()` 里的确切名字。③ 中英文混排时行高是否稳定。④ 正式的浮层盖在 WebView 上时的绘制和点击，用 S5 的方法复测（SendInput、屏幕抓帧），并补测 150% 缩放（S5 只测了 100%）。⑤ 终端满屏输出时叠加状态点动画的帧耗时（`MYGO_FRAME_STATS=all`）。⑥ 用 `MYGO_LOCALE=en-XA` 启动看截断 |
 
 ## 13. 待定
@@ -829,6 +830,5 @@ origin 解析不到会话的内容（protocol §5.6 第 1 条）放进"未归属
 | 终端搜索命中颜色能不能用 token 设置 | 移植终端时看插件的配置项 |
 | 要不要内嵌 Symbols Nerd Font | 等有 agent 或提示符用到 Powerline 以外的图标再说 |
 | 内嵌字体改名以后，三个字重是否归在同一个家族下；没有斜体文件时终端斜体怎么显示 | 级别 4 实测。字重散开的话，每个字重单独注册并在 token 里按字重选家族名；斜体退回正体可以接受 |
-| 样稿画布是外部链接 | 参考界面做出来以后，把 `ui.Tester` 的截图基准放进仓库，作为长期的视觉参照 |
 | 图标线宽：`stroke-width` 1.5 按 24 格的 viewBox 缩放，13、16、20 号画出来约 0.8、1.0、1.25 px | 级别 4 看三种尺寸在 100% 和 150% 缩放下的实际效果。发虚的话按尺寸换算线宽，每个尺寸单独解析一份 SVG |
 | 终端的右键能不能用自写菜单（§9.16） | 实现终端浮岛时实测。按源码（`plugins/terminal/view.go`），`Options.RightClick` 不是 `RightClickContextMenu` 时插件会吞掉右键，外层多半拿不到；要看有没有别的办法拿到右键和位置。拿不到就沿用插件的原生菜单 |

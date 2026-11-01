@@ -1,0 +1,395 @@
+// Package view builds glaterm's window from a model of what it shows
+// (docs/DESIGN.md §2, §3, §9, §11): the title bar, the three panes, the
+// activity drawer, the request cards, the status bar and the settings
+// page.
+//
+// A view draws the model and changes only the parts of it that are the
+// view's own, as which tab is chosen or whether the drawer is expanded.
+// What the user decides about the server (a request allowed, a session
+// opened) goes out through Model.Do; what fills the model (connections,
+// sessions, the agents' requests) comes from elsewhere, on the main thread
+// (AGENTS.md invariant 8).
+//
+// Text in the model that came from an agent or the server is kept as it
+// came: the views make it safe as they show it (§3.2 rule 7).
+package view
+
+import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"glaterm/internal/ui/widget"
+)
+
+// Page is what the window shows between its title bar and status bar.
+type Page int
+
+const (
+	PageMain     Page = iota // the three panes
+	PageSettings             // the settings page (§11), in place of the left column and center
+)
+
+// Model is what the window shows.
+type Model struct {
+	Page  Page
+	Host  Host
+	Panes widget.Panes
+
+	// Groups are the sessions on the server by project (§9.13).
+	Groups []Group
+	// Mounted are the sessions with a terminal tab, in the tab bar's order
+	// (§9.12); Shown is the one in front, "" for none.
+	Mounted []string
+	Shown   string
+	// Branch is the git branch of the shown session's directory, "" for
+	// none.
+	Branch string
+	// Terminal builds the shown session's terminal into slot, which is
+	// laid out and padded. Nil leaves the island empty.
+	Terminal func(c *ui.Context, slot ui.Element)
+	// TermSize is the terminal's size in cells, for the status bar.
+	TermSize struct{ Cols, Rows int }
+
+	// Right is the right island's tabs of the shown session (§9.11).
+	Right RightPane
+
+	// Activity is the agents' activity log (protocol §5.6 rule 4), oldest
+	// first, and Pending their requests waiting for the user, in the order
+	// they came (§3.2 rule 3).
+	Activity []Activity
+	Pending  []Request
+	Drawer   Drawer
+
+	Ports  []Port
+	Helper string // the helper's version, "" before it is deployed
+
+	Settings Settings
+
+	// Do carries out what the user chose; nil drops it.
+	Do func(Action)
+}
+
+// Host is the server and the connection to it (§9.10).
+type Host struct {
+	Alias   string // the SSH host alias
+	State   ConnState
+	Latency time.Duration
+}
+
+// ConnState is the connection's state, as the status bar shows it.
+type ConnState int
+
+const (
+	ConnConnected ConnState = iota
+	ConnConnecting
+	ConnReconnecting
+	ConnDisconnected
+)
+
+// Group is one project's sessions (§9.13).
+type Group struct {
+	Project  string // the project's name, the last element of its directory
+	Sessions []widget.Session
+	// History counts the agent conversations of the project that can be
+	// resumed, listed under a collapsed "History" row.
+	History int
+}
+
+// RightPane is the right island's content.
+type RightPane struct {
+	Tabs []RightTab
+	// Chosen is the tab shown, -1 for none: the activity fills the island,
+	// and stays so as agents open tabs (§3.2 rule 4), until the user
+	// chooses one.
+	Chosen int
+}
+
+// TabKind is the kind of a right island tab (§9.11.1).
+type TabKind int
+
+const (
+	TabPreview TabKind = iota
+	TabFile
+	TabImage
+	TabDiff
+	TabBrowse
+)
+
+// RightTab is one tab of the right island.
+type RightTab struct {
+	// ID names the tab while it lives, unique among the session's tabs:
+	// activity entries show it again by it, and its content keeps its
+	// state by it as tabs before it close.
+	ID   string
+	Kind TabKind
+	// Title is the preview's title, the file's name or the repository's
+	// name of a diff, as it came.
+	Title  string
+	Agent  bool // an agent opened it (§8 rule 7)
+	Pinned bool
+
+	Preview *Preview // for TabPreview
+	Diff    *Diff    // for TabDiff
+}
+
+// Preview is a web preview (§9.11.2).
+type Preview struct {
+	URL string // the local URL the web view loads
+	// Remote and Local are the tunnel's ports; Local differs from Remote
+	// when Remote was taken on this machine.
+	Remote, Local int
+	// Page builds the web view into slot.
+	Page func(c *ui.Context, slot ui.Element)
+}
+
+// Diff is the changes of a repository (§9.8).
+type Diff struct {
+	Branch string
+	Base   string // what the changes are against, as "main"; "" for the index
+	Staged bool   // only the staged changes, the header's switch
+	Files  []DiffFile
+	Chosen int
+	// Lines are the chosen file's hunks.
+	Lines []DiffLine
+}
+
+// DiffFile is one changed file.
+type DiffFile struct {
+	Status         byte   // git's letter: M, A, D, R, ?
+	Path, Old      string // Old is the path before a rename
+	Added, Removed int
+}
+
+// LineKind is the kind of a line of a diff.
+type LineKind int
+
+const (
+	LineContext LineKind = iota
+	LineAdded
+	LineRemoved
+	LineHunk // a hunk's header, "@@ -18,9 +18,21 @@"
+)
+
+// DiffLine is one line of a diff. Num is its number in the new file, or in
+// the old one for a removed line.
+type DiffLine struct {
+	Kind LineKind
+	Num  int
+	Text string
+}
+
+// Drawer is the activity drawer's state that is the user's (§3.1).
+type Drawer struct {
+	// Expanded is set while the user has the drawer expanded.
+	Expanded bool
+	// Later holds the requests the user put off with "Later": the drawer
+	// does not peek for them again.
+	Later map[string]bool
+	// AllSessions shows every session's activity, not the shown one's.
+	AllSessions bool
+}
+
+// Port is a port listening on the server (§9.11.6).
+type Port struct {
+	Remote, Local int
+	New           bool // not yet seen by the user
+	Previewing    bool // a preview shows it
+}
+
+// ActivityKind is what an entry of the activity log records.
+type ActivityKind int
+
+const (
+	ActPreview   ActivityKind = iota // preview.open: Title, Detail the URL
+	ActDiff                          // diff.open: Count files, Added, Removed, Detail the branch
+	ActFile                          // file.open: Title the file name, Detail its path
+	ActNotify                        // notify: Title the notification
+	ActSecret                        // secret.request answered: Detail the names, Count of them
+	ActClipboard                     // clipboard.write: Title the label, Count characters
+	ActDecided                       // a request decided: Request, Allowed, Decided
+)
+
+// Activity is one entry of the activity log.
+type Activity struct {
+	Time    time.Time
+	Session string
+	Kind    ActivityKind
+	Title   string
+	Detail  string
+	Count   int
+	// Added and Removed are an ActDiff's line counts.
+	Added, Removed int
+	// TabID is the right island tab the entry can show again with its
+	// "Show" button, "" for none.
+	TabID string
+	// For ActDecided.
+	Request *Confirm
+	Allowed bool
+	Decided time.Time
+}
+
+// RequestKind is the kind of a request waiting for the user (protocol §5.4).
+type RequestKind int
+
+const (
+	ReqConfirm RequestKind = iota // §9.3
+	ReqSecret                     // §9.4
+	ReqPick                       // §9.5
+)
+
+// Request is a request of an agent waiting for the user.
+type Request struct {
+	ID   string
+	Kind RequestKind
+	// The origin: the session, the agent and its directory.
+	Session, Agent, Dir string
+	// Arrived is when the card first showed: its buttons take the pointer
+	// Card.ArmDelay later (§3.2 rule 8).
+	Arrived time.Time
+	// Expires is when the request expires (§9.3: confirmations after 10
+	// minutes, private input after 30).
+	Expires time.Time
+	Expired bool
+	// WhyOpen shows the agent's reason whole, past its first 6 lines
+	// (§3.2 rule 7): the user's choice.
+	WhyOpen bool
+
+	Confirm *Confirm
+	Secret  *Secret
+	Pick    *Pick
+}
+
+// ConfirmMethod is the method a confirmation asks for (§9.3).
+type ConfirmMethod int
+
+const (
+	ConfirmTunnel       ConfirmMethod = iota // tunnel.open to a host outside loopback
+	ConfirmPreview                           // preview.open of a host outside loopback
+	ConfirmCloseTunnel                       // tunnel.close of a tunnel not the session's
+	ConfirmScreenshot                        // preview.screenshot of a page not the session's
+	ConfirmDownload                          // file.download
+	ConfirmDownloadOpen                      // file.download with open
+	ConfirmExecutable                        // file.download of an executable
+)
+
+// Confirm is a confirmation's subject.
+type Confirm struct {
+	Method ConfirmMethod
+	// Target is the host and port, the URL or the path.
+	Target string
+	// Local is a tunnel's local address.
+	Local string
+	// Size is a download's size in bytes.
+	Size int64
+	// Why is the agent's reason, as it came.
+	Why string
+	// Grant is the scope "Always allow in this session" grants, its grant
+	// key (§9.3); "" when the method offers none, so the request is
+	// confirmed every time.
+	Grant string
+	// Owner is the session that opened a tunnel to close, "" for the user,
+	// and Conns the connections it carries (§9.3, tunnel.close).
+	Owner string
+	Conns int
+}
+
+// Secret is a request for private values (§9.4).
+type Secret struct {
+	Why   string
+	Names []SecretName
+	// Global is the scope chosen, and Expiry how long the values are
+	// kept: 0 is the default, SecretExpiryDefault.
+	Global bool
+	Expiry time.Duration
+	// Error is why saving failed, in the interface's language and never
+	// with a value in it (AGENTS.md invariant 3); "" while it has not
+	// (§9.4). The card keeps what was typed for another try.
+	Error string
+}
+
+// SecretExpiryDefault is how long private values are kept unless the user
+// chooses otherwise (§9.4).
+const SecretExpiryDefault = 24 * time.Hour
+
+// SecretName is one value asked for.
+type SecretName struct {
+	Name string
+	// Saved is when a value of the name was saved, zero for none; Update
+	// is set when the user replaces it.
+	Saved  time.Time
+	Update bool
+	Value  string
+	// RevealUntil is when the value, shown with the eye, is masked again.
+	RevealUntil time.Time
+}
+
+// Pick is a request for files to upload (§9.5).
+type Pick struct {
+	Why      string
+	Accept   []string // extensions, as ".png"
+	Multiple bool
+	Files    []PickedFile
+}
+
+// PickedFile is a file being uploaded: Done of Size bytes sent.
+type PickedFile struct {
+	Name       string
+	Size, Done int64
+}
+
+// Settings is the settings page's state (§11).
+type Settings struct {
+	Group int    // the group shown, an index of the settings groups
+	File  string // where the settings are saved, for the status bar
+	// The appearance (§11.1).
+	ColorMode    int // 0 the system's, 1 light, 2 dark
+	SystemAccent bool
+	Motion       int // 0 the system's, 1 full, 2 reduced
+	Language     int // 0 the system's, 1 Simplified Chinese, 2 English
+	UIFont       string
+	UIFontSize   int
+	MonoFont     string
+	MonoFontSize int
+	LineHeight   int // 0, 1, 2 for 1.0, 1.2, 1.4
+	Ligatures    bool
+	// AllMonoFonts offers every font for the terminal, not only the
+	// monospace ones (§11.1).
+	AllMonoFonts bool
+	// UIFonts and MonoFonts are the fonts the pickers offer.
+	UIFonts, MonoFonts []widget.FontChoice
+}
+
+// Action is something the user chose that goes beyond the views.
+type Action struct {
+	Kind    ActionKind
+	Request string // the request's ID
+	Session string
+	Project string
+}
+
+// ActionKind is the kind of an Action.
+type ActionKind int
+
+const (
+	DoAllow       ActionKind = iota // allow Request once
+	DoAllowAlways                   // allow Request and what its grant key covers, in the session
+	DoDeny
+	DoSaveSecret
+	DoCancel        // cancel Request
+	DoPickFiles     // open the system's file dialog for Request
+	DoOpenSession   // show Session, attaching it if it has no tab
+	DoDetach        // close Session's terminal tab: its tmux client detaches, the session runs on
+	DoNewSession    // a session in Project, or in the shown one's
+	DoRenameSession // ask for Session's new name
+	DoCloseSession  // ask to confirm ending Session (§9.13)
+	DoHistory       // list Project's agent conversations that can be resumed
+	DoSwitchHost    // open the host list (§9.14)
+)
+
+// do sends a to m.Do.
+func (m *Model) do(a Action) {
+	if m.Do != nil {
+		m.Do(a)
+	}
+}

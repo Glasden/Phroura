@@ -1,0 +1,361 @@
+package view
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"glaterm/internal/ui/locales"
+	"glaterm/internal/ui/theme"
+	"glaterm/internal/ui/uitest"
+)
+
+var en = uitest.Env{Locale: "en"}
+
+// run shows the model build makes on the first frame in a window, and
+// returns the tester, the model and the tokens.
+func run(t *testing.T, build func(now time.Time) *Model) (*ui.Tester, *Model, *theme.Tokens) {
+	t.Helper()
+	var m *Model
+	var tok *theme.Tokens
+	tt := uitest.New(t, en, 1440, 900, func(c *ui.Context, tk *theme.Tokens) {
+		if m == nil {
+			m = build(c.Now())
+		}
+		tok = tk
+		Window(c, m)
+	})
+	return tt, m, tok
+}
+
+func TestDrawerMode(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		name string
+		edit func(m *Model)
+		want drawerState
+	}{
+		{"bar", func(m *Model) {}, drawerBar},
+		{"peek", func(m *Model) { m.Pending = []Request{tunnelRequest("en", now)} }, drawerPeek},
+		{"later", func(m *Model) {
+			m.Pending = []Request{tunnelRequest("en", now)}
+			m.Drawer.Later = map[string]bool{"r-tunnel": true}
+		}, drawerBar},
+		{"expired", func(m *Model) {
+			r := tunnelRequest("en", now)
+			r.Expired = true
+			m.Pending = []Request{r}
+		}, drawerBar},
+		{"another session's", func(m *Model) {
+			r := tunnelRequest("en", now)
+			r.Session = "gt-api-1"
+			m.Pending = []Request{r}
+		}, drawerBar},
+		{"expanded", func(m *Model) {
+			m.Pending = []Request{tunnelRequest("en", now)}
+			m.Drawer.Expanded = true
+		}, drawerExpanded},
+		{"no tab chosen", func(m *Model) { m.Right.Chosen = -1 }, drawerFull},
+		{"no tabs", func(m *Model) { m.Right.Tabs = nil }, drawerFull},
+		{"right hidden", func(m *Model) {
+			m.Panes.RightHidden = true
+			m.Drawer.Expanded = true
+		}, drawerDocked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := mainModel(t, "en", now, false)
+			tc.edit(m)
+			if got := m.drawerMode(); got != tc.want {
+				t.Errorf("drawerMode() = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestRequestsDoNotTakeOver checks that what agents send changes no more
+// than the drawer peeking (§3.2 rules 1 and 4, protocol §5.6): the tab
+// chosen, the session shown, the panes and the focus stay the user's.
+func TestRequestsDoNotTakeOver(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		m.Right.Chosen = 1
+		m.Panes.RightHidden = false
+		return m
+	})
+	r := tunnelRequest("en", tt.Now())
+	other := r
+	other.ID, other.Session = "r-other", "gt-api-1"
+	m.Pending = append(m.Pending, other, r)
+	m.Right.Tabs = append(m.Right.Tabs, RightTab{ID: "admin", Kind: TabPreview, Title: "Admin", Agent: true,
+		Preview: &Preview{URL: "http://localhost:3000/admin", Remote: 3000}})
+	tt.Frame()
+
+	if m.Right.Chosen != 1 || m.Shown != "gt-atlas-1" || m.Panes.RightHidden || m.Drawer.Expanded {
+		t.Errorf("chosen %d, shown %q, right hidden %v, expanded %v; want 1, gt-atlas-1, false, false",
+			m.Right.Chosen, m.Shown, m.Panes.RightHidden, m.Drawer.Expanded)
+	}
+	if got := m.drawerMode(); got != drawerPeek {
+		t.Errorf("drawer %d, want peeking (%d)", got, drawerPeek)
+	}
+	if !tt.HasText(tx.CardAllow()) {
+		t.Fatalf("no card in %q", tt.Texts())
+	}
+	for _, s := range []string{tx.CardAllow(), tx.CardAllowAlways(), tx.CardDeny(), tx.CardLater()} {
+		if tt.Focused(s) {
+			t.Errorf("the card's %q took the focus", s)
+		}
+	}
+}
+
+// TestFullStaysFull checks that tabs agents open while the activity fills
+// the island wait on the tab bar (§3.2 rule 4).
+func TestFullStaysFull(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		m.Right.Chosen = -1
+		return m
+	})
+	m.Right.Tabs = append(m.Right.Tabs, RightTab{ID: "admin", Kind: TabPreview, Title: "Admin", Agent: true,
+		Preview: &Preview{URL: "http://localhost:3000/admin", Remote: 3000}})
+	tt.Frame()
+	if m.Right.Chosen != -1 || m.drawerMode() != drawerFull {
+		t.Errorf("chosen %d, drawer %d; want -1, full", m.Right.Chosen, m.drawerMode())
+	}
+	if !tt.HasText("Admin") || !tt.HasText(tx.DrawerTitle()) {
+		t.Errorf("want the new tab and the activity, got %q", tt.Texts())
+	}
+	if err := tt.Click("Admin"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if m.Right.Chosen != 2 || m.drawerMode() != drawerBar {
+		t.Errorf("after choosing Admin: chosen %d, drawer %d; want 2, bar", m.Right.Chosen, m.drawerMode())
+	}
+}
+
+// TestCardArming checks that a card's buttons ignore the pointer for
+// Card.ArmDelay after it shows (§3.2 rule 8).
+func TestCardArming(t *testing.T) {
+	tx := locales.In("en")
+	var done []Action
+	tt, m, tok := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, true)
+		m.Pending[0].Arrived = now
+		m.Do = func(a Action) { done = append(done, a) }
+		return m
+	})
+	if err := tt.Click(tx.CardAllow()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(done) != 0 {
+		t.Fatalf("a click as the card came did %v", done)
+	}
+	tt.Advance(tok.Card.ArmDelay)
+	tt.Frame()
+	if err := tt.Click(tx.CardAllow()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	want := []Action{{Kind: DoAllow, Request: m.Pending[0].ID}}
+	if !slices.Equal(done, want) {
+		t.Errorf("did %v, want %v", done, want)
+	}
+}
+
+// TestLater checks that "Later" puts the card away and keeps the request
+// waiting (§3.1).
+func TestLater(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, tok := run(t, func(now time.Time) *Model { return mainModel(t, "en", now, true) })
+	tt.Advance(tok.Card.ArmDelay)
+	if err := tt.Click(tx.CardLater()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if m.drawerMode() != drawerBar || len(m.Pending) != 1 {
+		t.Fatalf("drawer %d with %d pending, want the bar with 1", m.drawerMode(), len(m.Pending))
+	}
+	if tt.HasText(tx.CardAllow()) || !tt.HasText(tx.CardConfirmTitle()) {
+		t.Errorf("want the bar telling of the request, got %q", tt.Texts())
+	}
+}
+
+// TestOthersWaiting checks that another session's request shows on the
+// bar only (§3.2 rule 2).
+func TestOthersWaiting(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		r := tunnelRequest("en", now)
+		r.Session = "gt-api-1"
+		m.Pending = []Request{r}
+		return m
+	})
+	if want := tx.DrawerOthersWaiting(1); !tt.HasText(want) {
+		t.Errorf("no %q in %q", want, tt.Texts())
+	}
+	if tt.HasText(tx.CardAllow()) || m.drawerMode() != drawerBar {
+		t.Errorf("another session's request peeked")
+	}
+}
+
+// TestSecretValuesNeverShow checks that a value typed in a private input
+// card shows in no text of the window: not in the card's labels, not in
+// the activity of values saved (§3.2 rule 6, AGENTS.md invariant 3). The
+// tester's texts leave out what text inputs hold, so the field's masking
+// itself is Password's, seen in the reference screens.
+func TestSecretValuesNeverShow(t *testing.T) {
+	const sentinel = "hunter2-sentinel-value"
+	tt, _, tok := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		m.Right.Chosen = -1
+		m.Activity = append(m.Activity, Activity{Time: at(14, 9), Session: "gt-atlas-1", Kind: ActSecret,
+			Detail: "ATLAS_TOKEN", Count: 1})
+		m.Pending = []Request{{ID: "s", Kind: ReqSecret, Session: "gt-atlas-1", Agent: "Claude Code",
+			Arrived: now.Add(-time.Minute), Expires: now.Add(time.Minute),
+			Secret: &Secret{Why: "token", Names: []SecretName{{Name: "ATLAS_TOKEN", Value: sentinel}}}}}
+		return m
+	})
+	tt.Advance(tok.Card.ArmDelay)
+	if !tt.HasText("ATLAS_TOKEN") {
+		t.Fatalf("no private input card in %q", tt.Texts())
+	}
+	for _, s := range tt.Texts() {
+		if strings.Contains(s, sentinel) {
+			t.Errorf("the value shows in %q", s)
+		}
+	}
+}
+
+func TestCloseTab(t *testing.T) {
+	tabs := func(n int) []RightTab { return make([]RightTab, n) }
+	for _, tc := range []struct {
+		n, chosen, close, want int
+	}{
+		{3, 1, 0, 0},  // before the chosen one
+		{3, 1, 2, 1},  // after it
+		{3, 1, 1, 1},  // the chosen one: the next takes its place
+		{3, 2, 2, 1},  // the chosen one at the end: the one before
+		{1, 0, 0, -1}, // the last one: none chosen
+		{3, -1, 1, -1},
+	} {
+		rp := RightPane{Tabs: tabs(tc.n), Chosen: tc.chosen}
+		rp.close(tc.close)
+		if rp.Chosen != tc.want || len(rp.Tabs) != tc.n-1 {
+			t.Errorf("%d tabs, %d chosen, closing %d: %d chosen of %d, want %d of %d",
+				tc.n, tc.chosen, tc.close, rp.Chosen, len(rp.Tabs), tc.want, tc.n-1)
+		}
+	}
+}
+
+// TestHiddenWithoutTab checks that the island, built while hidden, shows
+// the activity when no tab is chosen, rather than indexing the tabs.
+func TestHiddenWithoutTab(t *testing.T) {
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, true)
+		m.Panes.RightHidden = true
+		m.Right.Chosen = -1
+		return m
+	})
+	tt.Frame()
+	if got := m.drawerMode(); got != drawerDocked {
+		t.Errorf("drawer %d, want docked (%d)", got, drawerDocked)
+	}
+}
+
+// TestShowByID checks that an entry's "Show" finds its tab by its ID, as
+// tabs before it close.
+func TestShowByID(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		m.Right.Chosen = -1
+		m.Right.Tabs = m.Right.Tabs[1:] // the preview closed; the changes remain
+		return m
+	})
+	tt.Frame()
+	// The changes' entry is the only one with a tab left.
+	if err := tt.Click(tx.ActivityShow()); err != nil {
+		t.Fatalf("%v in %q", err, tt.Texts())
+	}
+	tt.Frame()
+	if m.Right.Chosen != 0 || m.Right.Tabs[0].ID != "diff-atlas" {
+		t.Errorf("chosen %d, want 0, the changes", m.Right.Chosen)
+	}
+}
+
+// TestDetachOnClose checks that closing a terminal tab detaches its
+// session, which keeps running (§9.12).
+func TestDetachOnClose(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		m.Do = func(a Action) { got = append(got, a) }
+		return m
+	})
+	tt.Frame()
+	shown := m.Shown
+	if err := tt.Click(tx.TabClose()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !slices.Contains(got, Action{Kind: DoDetach, Session: shown}) {
+		t.Errorf("actions %v, want detaching %s", got, shown)
+	}
+	if slices.Contains(m.Mounted, shown) {
+		t.Errorf("%s still has a tab: %v", shown, m.Mounted)
+	}
+}
+
+// TestSettingsEscape checks that Esc closes an open font list first, then
+// leaves the settings page.
+func TestSettingsEscape(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := run(t, func(now time.Time) *Model { return settingsModel(t, "en", now) })
+	tt.Frame()
+	if err := tt.Click(tx.FontBuiltIn("Inter")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText(tx.FontRestartNote()) {
+		t.Fatalf("the font list did not open: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if m.Page != PageSettings || tt.HasText(tx.FontRestartNote()) {
+		t.Fatalf("page %d, list open %v; want the list closed on the settings page", m.Page, tt.HasText(tx.FontRestartNote()))
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if m.Page != PageMain {
+		t.Errorf("page %d, want the main page", m.Page)
+	}
+}
+
+// TestDrawerEscape checks that Esc collapses the expanded drawer while the
+// focus is in it.
+func TestDrawerEscape(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		m.Drawer.Expanded = true
+		return m
+	})
+	tt.Frame()
+	if err := tt.Click(tx.DrawerAllSessions()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if m.Drawer.Expanded {
+		t.Error("the drawer stayed expanded")
+	}
+}

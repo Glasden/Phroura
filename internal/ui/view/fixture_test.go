@@ -1,0 +1,335 @@
+package view
+
+import (
+	_ "embed"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"glaterm/internal/ui/icons"
+	"glaterm/internal/ui/locales"
+	"glaterm/internal/ui/theme"
+	"glaterm/internal/ui/widget"
+)
+
+// The reference screens' fixtures (docs/DESIGN.md §12): one afternoon of
+// a session on dev-hk, as the design canvas tells it. Text that comes
+// from the server or an agent is in the screen's language, as an agent
+// writing to its user would be.
+
+// atlasPNG is a developer's site the preview shows; testdata/atlas.py
+// draws it.
+//
+//go:embed testdata/atlas.png
+var atlasPNG []byte
+
+var atlasBitmap = sync.OnceValues(func() (*ui.Bitmap, error) { return ui.DecodeBitmap(atlasPNG) })
+
+// lang picks a fixture's text for the screen's locale.
+type lang string
+
+func (l lang) s(zh, en string) string {
+	if l == "zh-Hans" {
+		return zh
+	}
+	return en
+}
+
+// at is a time of the afternoon the fixtures happen in.
+func at(h, m int) time.Time { return time.Date(2026, 10, 31, h, m, 0, 0, time.UTC) }
+
+// page builds the preview's web view: the site's picture at its own size,
+// from the top, as a web view shows a page.
+func page(t testing.TB) func(c *ui.Context, slot ui.Element) {
+	bm, err := atlasBitmap()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func(c *ui.Context, slot ui.Element) {
+		w, h := ui.ImageSize(bm)
+		slot.AlignItems(ui.Start).Children(func() {
+			ui.Image(c, bm).Size(w, h).Shrink(0)
+		})
+	}
+}
+
+// termLine is a line of the fake terminal: spans of text in the terminal's
+// colors.
+type termLine []termSpan
+
+type termSpan struct {
+	text string
+	col  func(theme.TerminalColors) ui.Color
+	bold bool
+}
+
+func fg(tc theme.TerminalColors) ui.Color     { return tc.Foreground }
+func dim(tc theme.TerminalColors) ui.Color    { return tc.BrightBlack }
+func green(tc theme.TerminalColors) ui.Color  { return tc.Green }
+func red(tc theme.TerminalColors) ui.Color    { return tc.Red }
+func cyan(tc theme.TerminalColors) ui.Color   { return tc.Cyan }
+func yellow(tc theme.TerminalColors) ui.Color { return tc.Yellow }
+
+func sp(s string, col func(theme.TerminalColors) ui.Color) termSpan {
+	return termSpan{text: s, col: col}
+}
+func bold(s string) termSpan { return termSpan{text: s, col: fg, bold: true} }
+
+// claudeSession is gt-atlas-1's screen: Claude Code adding a tag filter,
+// then waiting for the tunnel it asked for (state "pending", "allowed").
+func claudeSession(l lang, state string) []termLine {
+	lines := []termLine{
+		{sp("  read  src/lib/server/search.ts (64 lines)", dim)},
+		{sp("  read  src/routes/search/+page.server.ts (41 lines)", dim)},
+		{},
+		{sp("> ", dim), sp(l.s("搜索页加上按标签过滤，再用 staging 的数据跑一遍迁移检查", "Add a tag filter to search, then run the migration check on staging"), fg)},
+		{},
+		{sp("  edit  ", dim), sp("src/routes/search/+page.svelte  ", fg), sp("+46", green), sp(" ", fg), sp("-12", red)},
+		{sp("  edit  ", dim), sp("src/lib/components/TagFilter.svelte  ", fg), sp("+73", green), sp(" (new)", cyan)},
+		{sp("  $ ", dim), bold("npm run check")},
+		{sp("    svelte-check found ", dim), sp("0 errors", green), sp(" and 0 warnings", dim)},
+		{sp("  $ ", dim), bold("glaterm diff"), sp("  → opened in glaterm", dim)},
+		{sp("  $ ", dim), bold(`glaterm preview 5173 --title "Search · tags"`), sp("  → opened", dim)},
+		{sp("  $ ", dim), bold(l.s(`glaterm notify --level success "搜索页已支持按标签过滤"`, `glaterm notify --level success "Search filters by tag"`))},
+		{},
+		{sp(l.s("  搜索页已经可以按标签过滤了。要对 staging 跑迁移检查，", "  The search page now filters by tag. To run the migration check"), fg)},
+		{sp(l.s("  我需要一条到数据库主机的隧道。", "  against staging I need a tunnel to the database host."), fg)},
+		{},
+		{sp("  $ ", dim), bold("glaterm tunnel open 10.0.3.12:5432")},
+	}
+	rule := termLine{sp("  ────────────────────────────────────────────────", dim)}
+	prompt := termLine{sp("  > ", dim), sp("█", fg)}
+	switch state {
+	case "pending":
+		lines = append(lines,
+			termLine{sp("    waiting for approval in glaterm…", yellow), sp("  (expires in 10 min)", dim)},
+			termLine{}, rule, prompt, rule,
+			termLine{sp("  Waiting on tool approval · esc to interrupt", dim)})
+	default:
+		lines = append(lines,
+			termLine{sp("    approved", green), sp(" · tunnel 127.0.0.1:15432 → 10.0.3.12:5432", dim)},
+			termLine{sp("  $ ", dim), bold("npm run migrate:check -- --port 15432")},
+			termLine{sp("    checking 14 migrations against staging…", dim)},
+			rule, prompt, rule)
+	}
+	return lines
+}
+
+// fakeTerminal draws lines as the terminal would, standing on the bottom.
+func fakeTerminal(lines []termLine) func(c *ui.Context, slot ui.Element) {
+	return func(c *ui.Context, slot ui.Element) {
+		t := theme.Of(c)
+		tc := t.Terminal.Colors
+		slot.Column().Justify(ui.End).Clip().Children(func() {
+			for i, ln := range lines {
+				spans := make([]ui.Span, 0, len(ln)+1)
+				for _, s := range ln {
+					col := tc.Foreground
+					if s.col != nil {
+						col = s.col(tc)
+					}
+					w := theme.Regular
+					if s.bold {
+						w = 700
+					}
+					spans = append(spans, ui.Span{Text: s.text, Color: col, Weight: w})
+				}
+				if len(spans) == 0 {
+					spans = append(spans, ui.Span{Text: " ", Color: tc.Foreground})
+				}
+				ui.RichText(c.Key(i), spans...).Font(t.Font.Mono).FontSize(13).LineHeight(20.0 / 13).
+					NoWrap().Shrink(0).Height(20)
+			}
+		})
+	}
+}
+
+// groups are the sessions on dev-hk, gt-atlas-1 in state.
+func groups(l lang, state widget.SessionState) []Group {
+	first := widget.Session{Name: "gt-atlas-1", Icon: icons.Bot, State: state}
+	switch state {
+	case widget.SessionPending:
+		first.Subtitle, first.Trailing = l.s("等待确认 · 打开隧道", "Waiting for approval · open tunnel"), l.s("刚刚", "now")
+	default:
+		first.Subtitle = l.s("运行中 · npm run migrate:check", "Running · npm run migrate:check")
+	}
+	return []Group{
+		{Project: "atlas-web", History: 3, Sessions: []widget.Session{
+			first,
+			{Name: "gt-atlas-2", Icon: icons.SquareTerminal, State: widget.SessionShell, Subtitle: "npm run dev"},
+		}},
+		{Project: "atlas-api", History: 5, Sessions: []widget.Session{
+			{Name: "gt-api-1", Icon: icons.CodeXml, State: widget.SessionWaiting,
+				Subtitle: l.s("要我把 staging 的种子数据也更新吗？", "Should I update the staging seed data too?"), Trailing: l.s("6 分钟", "6m")},
+			{Name: "gt-api-2", Icon: icons.Bot, State: widget.SessionIdle, Subtitle: l.s("Claude Code · 空闲 24 分钟", "Claude Code · idle 24 min"), Unread: 2},
+		}},
+		{Project: "infra", Sessions: []widget.Session{
+			{Name: "gt-infra-1", Icon: icons.Bot, State: widget.SessionError, Subtitle: "exit status 1"},
+			{Name: "gt-infra-2", Icon: icons.Bot, State: widget.SessionResumable, Subtitle: l.s("Claude Code · 2 天前", "Claude Code · 2 days ago")},
+		}},
+	}
+}
+
+// searchDiff is the change Claude Code made to the search page.
+func searchDiff() *Diff {
+	return &Diff{
+		Branch: "feat/search",
+		Base:   "main",
+		Files: []DiffFile{
+			{Status: 'M', Path: "src/routes/search/+page.svelte", Added: 46, Removed: 12},
+			{Status: 'A', Path: "src/lib/components/TagFilter.svelte", Added: 73},
+		},
+		Lines: []DiffLine{
+			{Kind: LineHunk, Text: "@@ -18,9 +18,21 @@"},
+			{Num: 18, Text: "  import { page } from '$app/stores';"},
+			{Kind: LineAdded, Num: 19, Text: "import TagFilter from '$lib/components/TagFilter.svelte';"},
+			{Num: 20, Text: "  export let data;"},
+			{Kind: LineRemoved, Text: "$: results = data.results;"},
+			{Kind: LineAdded, Num: 21, Text: "let activeTag = $page.url.searchParams.get('tag') ?? 'all';"},
+			{Kind: LineAdded, Num: 22, Text: "$: results = data.results.filter((r) =>"},
+			{Kind: LineAdded, Num: 23, Text: "  activeTag === 'all' || r.tags.includes(activeTag));"},
+			{Num: 24},
+			{Num: 25, Text: "  <SearchBox bind:value={query} />"},
+			{Kind: LineAdded, Num: 26, Text: "<TagFilter tags={data.tags} bind:active={activeTag} />"},
+			{Num: 27, Text: "  <ResultList items={results} />"},
+			{Num: 28},
+			{Kind: LineHunk, Text: "@@ -64,6 +76,12 @@"},
+			{Num: 76, Text: "  .results {"},
+			{Num: 77, Text: "    display: grid;"},
+			{Kind: LineAdded, Num: 78, Text: "    gap: 12px;"},
+			{Num: 79, Text: "  }"},
+		},
+	}
+}
+
+// tunnelWhy is the reason Claude Code gave for its tunnel.
+func tunnelWhy(l lang) string {
+	return l.s("对 staging 数据库跑迁移检查，确认新加的 tags 列不会影响现有查询。",
+		"Run the migration check against the staging database, to make sure the new tags column doesn't break existing queries.")
+}
+
+// tunnelRequest is gt-atlas-1's request for a tunnel to the database host,
+// arrived long enough ago that its buttons take the pointer.
+func tunnelRequest(l lang, now time.Time) Request {
+	return Request{
+		ID: "r-tunnel", Kind: ReqConfirm, Session: "gt-atlas-1", Agent: "Claude Code", Dir: "~/atlas-web",
+		Arrived: now.Add(-8 * time.Second), Expires: now.Add(9*time.Minute + 52*time.Second),
+		Confirm: &Confirm{Method: ConfirmTunnel, Target: "10.0.3.12:5432", Local: "127.0.0.1:15432", Why: tunnelWhy(l), Grant: "10.0.3.12"},
+	}
+}
+
+// activity is the afternoon's log, oldest first. With decided, the tunnel
+// was allowed.
+func activity(l lang, decided bool) []Activity {
+	acts := []Activity{
+		{Time: at(13, 41), Session: "gt-api-1", Kind: ActFile, Title: "seed.ts", Detail: "~/atlas-api/prisma/seed.ts"},
+		{Time: at(13, 52), Session: "gt-atlas-1", Kind: ActSecret, Detail: "ATLAS_STAGING_DB_PASSWORD", Count: 1},
+		{Time: at(14, 2), Session: "gt-atlas-1", Kind: ActDiff, Count: 2, Added: 119, Removed: 12, Detail: "feat/search", TabID: "diff-atlas"},
+		{Time: at(14, 3), Session: "gt-atlas-1", Kind: ActPreview, Title: "Search · tags", Detail: "http://localhost:5173/search?tag=design", TabID: "preview-search"},
+		{Time: at(14, 4), Session: "gt-atlas-1", Kind: ActNotify, Title: l.s("搜索页已支持按标签过滤", "Search filters by tag")},
+	}
+	if decided {
+		acts = append(acts, Activity{Time: at(14, 8), Session: "gt-atlas-1", Kind: ActDecided, Allowed: true, Decided: at(14, 8),
+			Request: &Confirm{Method: ConfirmTunnel, Target: "10.0.3.12:5432"}})
+	}
+	return acts
+}
+
+// mainModel is the main window: gt-atlas-1 in front, its preview and diff
+// on the right. With pending, its tunnel request waits.
+func mainModel(t testing.TB, l lang, now time.Time, pending bool) *Model {
+	state, screen := widget.SessionRunning, "allowed"
+	if pending {
+		state, screen = widget.SessionPending, "pending"
+	}
+	m := &Model{
+		Host:     Host{Alias: "dev-hk", State: ConnConnected, Latency: 38 * time.Millisecond},
+		Panes:    widget.Panes{Left: 240, Right: 492},
+		Groups:   groups(l, state),
+		Mounted:  []string{"gt-atlas-1", "gt-atlas-2"},
+		Shown:    "gt-atlas-1",
+		Branch:   "feat/search",
+		Terminal: fakeTerminal(claudeSession(l, screen)),
+		Right: RightPane{Tabs: []RightTab{
+			{ID: "preview-search", Kind: TabPreview, Title: "Search · tags", Agent: true, Preview: &Preview{URL: "http://localhost:5173/search?tag=design", Remote: 5173, Local: 5173, Page: page(t)}},
+			{ID: "diff-atlas", Kind: TabDiff, Title: "atlas-web", Agent: true, Diff: searchDiff()},
+		}},
+		Activity: activity(l, !pending),
+		Ports:    []Port{{Remote: 5173, Local: 5173, Previewing: true}, {Remote: 8080, Local: 8080, New: true}},
+		Helper:   "0.3.0",
+	}
+	m.TermSize.Cols, m.TermSize.Rows = 118, 36
+	if pending {
+		m.Pending = []Request{tunnelRequest(l, now)}
+	}
+	return m
+}
+
+// settingsModel is the settings page on "Appearance and fonts".
+func settingsModel(t testing.TB, l lang, now time.Time) *Model {
+	tx := locales.In(string(l))
+	m := mainModel(t, l, now, false)
+	m.Page = PageSettings
+	m.Settings = Settings{
+		Group: setAppearance, File: `%AppData%\glaterm\settings.json`, ColorMode: 0, Motion: 0, Language: 0,
+		UIFont: theme.SansFamily, UIFontSize: 14, MonoFont: theme.MonoFamily, MonoFontSize: 13, LineHeight: 1,
+		UIFonts: []widget.FontChoice{
+			{Family: theme.SansFamily, Label: tx.FontBuiltIn("Inter")},
+			{Family: "Segoe UI", Label: "Segoe UI"},
+			{Family: "Microsoft YaHei UI", Label: "Microsoft YaHei UI"},
+		},
+		MonoFonts: []widget.FontChoice{
+			{Family: theme.MonoFamily, Label: tx.FontBuiltIn("JetBrains Mono")},
+			{Family: "Cascadia Code", Label: "Cascadia Code"},
+			{Family: "Consolas", Label: "Consolas"},
+		},
+	}
+	return m
+}
+
+// cardRequests are a request of each kind for the cards' sheet: the
+// confirmations of every method, private input, a file pick and an
+// expired one.
+func cardRequests(l lang, now time.Time) []Request {
+	origin := func(r Request) Request {
+		r.Session, r.Agent, r.Dir = "gt-atlas-1", "Claude Code", "~/atlas-web"
+		if r.Arrived.IsZero() {
+			r.Arrived = now.Add(-10 * time.Second)
+		}
+		return r
+	}
+	exp := now.Add(9*time.Minute + 52*time.Second)
+	return []Request{
+		origin(tunnelRequest(l, now)),
+		origin(Request{ID: "preview", Kind: ReqConfirm, Expires: exp, Confirm: &Confirm{Method: ConfirmPreview,
+			Target: "http://192.168.1.20:3000/dashboard", Why: l.s("看一下测试机上的仪表盘有没有同样的问题。", "Check whether the dashboard on the test box shows the same bug."), Grant: "192.168.1.20:3000"}}),
+		origin(Request{ID: "screenshot", Kind: ReqConfirm, Expires: exp, Confirm: &Confirm{Method: ConfirmScreenshot,
+			Target: "https://grafana.internal/d/atlas", Why: l.s("对比上线前后的延迟曲线。", "Compare the latency graph before and after the deploy."), Grant: "grafana.internal"}}),
+		origin(Request{ID: "download", Kind: ReqConfirm, Expires: exp, Confirm: &Confirm{Method: ConfirmDownload,
+			Target: "~/atlas-web/reports/lighthouse.html", Size: 1_284_000, Why: l.s("Lighthouse 报告，本地打开看得更清楚。", "The Lighthouse report reads better locally."), Grant: "~/atlas-web/reports"}}),
+		origin(Request{ID: "download-open", Kind: ReqConfirm, Confirm: &Confirm{Method: ConfirmDownloadOpen,
+			Target: "~/atlas-web/design/search.fig", Size: 18_400_000, Why: l.s("搜索页的设计稿，需要你确认标签的样式。", "The search page's design: please check the tags' style.")}}),
+		origin(Request{ID: "exe", Kind: ReqConfirm, Expires: exp, Confirm: &Confirm{Method: ConfirmExecutable,
+			Target: "~/atlas-web/dist/atlas-setup.exe", Size: 42_100_000, Why: l.s("Windows 安装包，打好了。", "The Windows installer is built.")}}),
+		origin(Request{ID: "secret", Kind: ReqSecret, Expires: exp, Secret: &Secret{
+			Why: l.s("连接 staging 数据库跑迁移检查。", "Connect to the staging database for the migration check."),
+			Names: []SecretName{
+				{Name: "ATLAS_STAGING_DB_PASSWORD", Saved: at(13, 52)},
+				{Name: "ATLAS_STAGING_DB_USER", Value: "migrator"},
+			}}}),
+		origin(Request{ID: "secret-failed", Kind: ReqSecret, Expires: exp, Secret: &Secret{
+			Why:    l.s("发布到 npm 需要令牌。", "Publishing to npm needs a token."),
+			Names:  []SecretName{{Name: "NPM_TOKEN", Value: "npm_0123456789abcdef"}},
+			Global: true, Expiry: time.Hour, Error: l.s("服务器没有响应", "the server did not answer")}}),
+		origin(Request{ID: "close", Kind: ReqConfirm, Expires: exp, Confirm: &Confirm{Method: ConfirmCloseTunnel,
+			Target: "10.0.3.12:5432", Local: "127.0.0.1:15432", Owner: "gt-api-1", Conns: 2,
+			Why: l.s("迁移检查跑完了，关掉到数据库的隧道。", "The migration check is done: closing the tunnel to the database.")}}),
+		origin(Request{ID: "pick", Kind: ReqPick, Expires: exp, Pick: &Pick{
+			Why: l.s("要你截一张登录页报错的图。", "A screenshot of the error on the sign-in page, please."), Accept: []string{".png", ".jpg"}, Multiple: true,
+			Files: []PickedFile{{Name: "login-error.png", Size: 482_000, Done: 482_000}, {Name: "console.png", Size: 1_310_000, Done: 640_000}}}}),
+		origin(Request{ID: "expired", Kind: ReqConfirm, Expired: true, Arrived: now.Add(-11 * time.Minute),
+			Confirm: &Confirm{Method: ConfirmCloseTunnel, Target: ":5432"}}),
+	}
+}

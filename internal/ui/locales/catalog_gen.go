@@ -425,3 +425,2175 @@ func SessionQuote(message string) string { return In(i18n.Locale()).SessionQuote
 func (msgs Messages) SessionQuote(message string) string {
 	return Catalog.Format(msgs.locale, "sessionQuote", map[string]any{"message": message})
 }
+
+// StatusConnected says "{host} connected · {ms} ms"
+// in the language the app shows.
+//
+// Status bar: the SSH connection is up. host is the SSH host alias; ms is
+// the round trip of the last keepalive.
+func StatusConnected(host string, ms int) string { return In(i18n.Locale()).StatusConnected(host, ms) }
+
+// StatusConnected says "{host} connected · {ms} ms"
+// in the language of msgs.
+//
+// Status bar: the SSH connection is up. host is the SSH host alias; ms is
+// the round trip of the last keepalive.
+func (msgs Messages) StatusConnected(host string, ms int) string {
+	return Catalog.Format(msgs.locale, "statusConnected", map[string]any{"host": host, "ms": ms})
+}
+
+// TitleToggleSidebar says "Show or hide sessions"
+// in the language the app shows.
+//
+// Title bar: tooltip and accessible name of the button showing or hiding
+// the left column of sessions (Ctrl+Shift+B).
+func TitleToggleSidebar() string { return In(i18n.Locale()).TitleToggleSidebar() }
+
+// TitleToggleSidebar says "Show or hide sessions"
+// in the language of msgs.
+//
+// Title bar: tooltip and accessible name of the button showing or hiding
+// the left column of sessions (Ctrl+Shift+B).
+func (msgs Messages) TitleToggleSidebar() string {
+	return Catalog.Format(msgs.locale, "titleToggleSidebar", nil)
+}
+
+// TitleToggleRight says "Show or hide the right pane"
+// in the language the app shows.
+//
+// Title bar: tooltip and accessible name of the button showing or hiding
+// the right pane of previews, files and changes (Ctrl+Shift+J).
+func TitleToggleRight() string { return In(i18n.Locale()).TitleToggleRight() }
+
+// TitleToggleRight says "Show or hide the right pane"
+// in the language of msgs.
+//
+// Title bar: tooltip and accessible name of the button showing or hiding
+// the right pane of previews, files and changes (Ctrl+Shift+J).
+func (msgs Messages) TitleToggleRight() string {
+	return Catalog.Format(msgs.locale, "titleToggleRight", nil)
+}
+
+// PaletteOpen says "Search or run a command"
+// in the language the app shows.
+//
+// Accessible name of the command palette's entry in the middle of the title
+// bar.
+func PaletteOpen() string { return In(i18n.Locale()).PaletteOpen() }
+
+// PaletteOpen says "Search or run a command"
+// in the language of msgs.
+//
+// Accessible name of the command palette's entry in the middle of the title
+// bar.
+func (msgs Messages) PaletteOpen() string {
+	return Catalog.Format(msgs.locale, "paletteOpen", nil)
+}
+
+// PalettePlaceholder says "Search sessions, files or commands"
+// in the language the app shows.
+//
+// Placeholder text of the command palette's entry in the title bar.
+func PalettePlaceholder() string { return In(i18n.Locale()).PalettePlaceholder() }
+
+// PalettePlaceholder says "Search sessions, files or commands"
+// in the language of msgs.
+//
+// Placeholder text of the command palette's entry in the title bar.
+func (msgs Messages) PalettePlaceholder() string {
+	return Catalog.Format(msgs.locale, "palettePlaceholder", nil)
+}
+
+// SettingsTitle says "Settings"
+// in the language the app shows.
+//
+// Title bar while the settings page shows: the page's name after glaterm.
+func SettingsTitle() string { return In(i18n.Locale()).SettingsTitle() }
+
+// SettingsTitle says "Settings"
+// in the language of msgs.
+//
+// Title bar while the settings page shows: the page's name after glaterm.
+func (msgs Messages) SettingsTitle() string {
+	return Catalog.Format(msgs.locale, "settingsTitle", nil)
+}
+
+// SettingsSavedAt says "Settings are saved in {path}"
+// in the language the app shows.
+//
+// Status bar while the settings page shows. path is the settings file on
+// this computer.
+func SettingsSavedAt(path string) string { return In(i18n.Locale()).SettingsSavedAt(path) }
+
+// SettingsSavedAt says "Settings are saved in {path}"
+// in the language of msgs.
+//
+// Status bar while the settings page shows. path is the settings file on
+// this computer.
+func (msgs Messages) SettingsSavedAt(path string) string {
+	return Catalog.Format(msgs.locale, "settingsSavedAt", map[string]any{"path": path})
+}
+
+// PortNew says "New port"
+// in the language the app shows.
+//
+// Status bar: after a port's number, a port that started listening on the
+// server, not yet seen. glaterm already forwarded it.
+func PortNew() string { return In(i18n.Locale()).PortNew() }
+
+// PortNew says "New port"
+// in the language of msgs.
+//
+// Status bar: after a port's number, a port that started listening on the
+// server, not yet seen. glaterm already forwarded it.
+func (msgs Messages) PortNew() string {
+	return Catalog.Format(msgs.locale, "portNew", nil)
+}
+
+// PortPreviewing says "Previewing"
+// in the language the app shows.
+//
+// Status bar: after a port's number, a port a web preview shows.
+func PortPreviewing() string { return In(i18n.Locale()).PortPreviewing() }
+
+// PortPreviewing says "Previewing"
+// in the language of msgs.
+//
+// Status bar: after a port's number, a port a web preview shows.
+func (msgs Messages) PortPreviewing() string {
+	return Catalog.Format(msgs.locale, "portPreviewing", nil)
+}
+
+// SidebarSessions says "Sessions"
+// in the language the app shows.
+//
+// Left column: heading above the sessions. A session is a tmux session on
+// the server.
+func SidebarSessions() string { return In(i18n.Locale()).SidebarSessions() }
+
+// SidebarSessions says "Sessions"
+// in the language of msgs.
+//
+// Left column: heading above the sessions. A session is a tmux session on
+// the server.
+func (msgs Messages) SidebarSessions() string {
+	return Catalog.Format(msgs.locale, "sidebarSessions", nil)
+}
+
+// SidebarNewSession says "New session"
+// in the language the app shows.
+//
+// Tooltip and accessible name of the + buttons that create a tmux session
+// on the server.
+func SidebarNewSession() string { return In(i18n.Locale()).SidebarNewSession() }
+
+// SidebarNewSession says "New session"
+// in the language of msgs.
+//
+// Tooltip and accessible name of the + buttons that create a tmux session
+// on the server.
+func (msgs Messages) SidebarNewSession() string {
+	return Catalog.Format(msgs.locale, "sidebarNewSession", nil)
+}
+
+// SidebarSettings says "Settings"
+// in the language the app shows.
+//
+// Left column: tooltip and accessible name of the button opening the
+// settings page.
+func SidebarSettings() string { return In(i18n.Locale()).SidebarSettings() }
+
+// SidebarSettings says "Settings"
+// in the language of msgs.
+//
+// Left column: tooltip and accessible name of the button opening the
+// settings page.
+func (msgs Messages) SidebarSettings() string {
+	return Catalog.Format(msgs.locale, "sidebarSettings", nil)
+}
+
+// SidebarHistory says "History ({count})"
+// in the language the app shows.
+//
+// Left column: the collapsed row at the end of a project's sessions listing
+// its past agent conversations, which can be resumed. count is how many.
+func SidebarHistory(count int) string { return In(i18n.Locale()).SidebarHistory(count) }
+
+// SidebarHistory says "History ({count})"
+// in the language of msgs.
+//
+// Left column: the collapsed row at the end of a project's sessions listing
+// its past agent conversations, which can be resumed. count is how many.
+func (msgs Messages) SidebarHistory(count int) string {
+	return Catalog.Format(msgs.locale, "sidebarHistory", map[string]any{"count": count})
+}
+
+// SessionMenuOpen says "Open"
+// in the language the app shows.
+//
+// Menu of a session row: show the session in the center, attaching it if it
+// has no tab.
+func SessionMenuOpen() string { return In(i18n.Locale()).SessionMenuOpen() }
+
+// SessionMenuOpen says "Open"
+// in the language of msgs.
+//
+// Menu of a session row: show the session in the center, attaching it if it
+// has no tab.
+func (msgs Messages) SessionMenuOpen() string {
+	return Catalog.Format(msgs.locale, "sessionMenuOpen", nil)
+}
+
+// SessionMenuRename says "Rename"
+// in the language the app shows.
+//
+// Menu of a session row: rename the tmux session.
+func SessionMenuRename() string { return In(i18n.Locale()).SessionMenuRename() }
+
+// SessionMenuRename says "Rename"
+// in the language of msgs.
+//
+// Menu of a session row: rename the tmux session.
+func (msgs Messages) SessionMenuRename() string {
+	return Catalog.Format(msgs.locale, "sessionMenuRename", nil)
+}
+
+// SessionMenuCopyName says "Copy name"
+// in the language the app shows.
+//
+// Menu of a session row: copy the session's name.
+func SessionMenuCopyName() string { return In(i18n.Locale()).SessionMenuCopyName() }
+
+// SessionMenuCopyName says "Copy name"
+// in the language of msgs.
+//
+// Menu of a session row: copy the session's name.
+func (msgs Messages) SessionMenuCopyName() string {
+	return Catalog.Format(msgs.locale, "sessionMenuCopyName", nil)
+}
+
+// SessionMenuClose says "Close session"
+// in the language the app shows.
+//
+// Menu of a session row: end the tmux session and what runs in it, after a
+// confirmation.
+func SessionMenuClose() string { return In(i18n.Locale()).SessionMenuClose() }
+
+// SessionMenuClose says "Close session"
+// in the language of msgs.
+//
+// Menu of a session row: end the tmux session and what runs in it, after a
+// confirmation.
+func (msgs Messages) SessionMenuClose() string {
+	return Catalog.Format(msgs.locale, "sessionMenuClose", nil)
+}
+
+// EmptyNoTabTitle says "Choose a session on the left"
+// in the language the app shows.
+//
+// Center of the window when no session has a terminal tab.
+func EmptyNoTabTitle() string { return In(i18n.Locale()).EmptyNoTabTitle() }
+
+// EmptyNoTabTitle says "Choose a session on the left"
+// in the language of msgs.
+//
+// Center of the window when no session has a terminal tab.
+func (msgs Messages) EmptyNoTabTitle() string {
+	return Catalog.Format(msgs.locale, "emptyNoTabTitle", nil)
+}
+
+// TabDiffTitle says "Changes · {repo}"
+// in the language the app shows.
+//
+// Title of a right pane tab showing a repository's git changes. repo is the
+// repository's name.
+func TabDiffTitle(repo string) string { return In(i18n.Locale()).TabDiffTitle(repo) }
+
+// TabDiffTitle says "Changes · {repo}"
+// in the language of msgs.
+//
+// Title of a right pane tab showing a repository's git changes. repo is the
+// repository's name.
+func (msgs Messages) TabDiffTitle(repo string) string {
+	return Catalog.Format(msgs.locale, "tabDiffTitle", map[string]any{"repo": repo})
+}
+
+// PreviewBack says "Back"
+// in the language the app shows.
+//
+// Web preview toolbar: tooltip of the back button.
+func PreviewBack() string { return In(i18n.Locale()).PreviewBack() }
+
+// PreviewBack says "Back"
+// in the language of msgs.
+//
+// Web preview toolbar: tooltip of the back button.
+func (msgs Messages) PreviewBack() string {
+	return Catalog.Format(msgs.locale, "previewBack", nil)
+}
+
+// PreviewForward says "Forward"
+// in the language the app shows.
+//
+// Web preview toolbar: tooltip of the forward button.
+func PreviewForward() string { return In(i18n.Locale()).PreviewForward() }
+
+// PreviewForward says "Forward"
+// in the language of msgs.
+//
+// Web preview toolbar: tooltip of the forward button.
+func (msgs Messages) PreviewForward() string {
+	return Catalog.Format(msgs.locale, "previewForward", nil)
+}
+
+// PreviewReload says "Reload"
+// in the language the app shows.
+//
+// Web preview toolbar: tooltip of the reload button.
+func PreviewReload() string { return In(i18n.Locale()).PreviewReload() }
+
+// PreviewReload says "Reload"
+// in the language of msgs.
+//
+// Web preview toolbar: tooltip of the reload button.
+func (msgs Messages) PreviewReload() string {
+	return Catalog.Format(msgs.locale, "previewReload", nil)
+}
+
+// PreviewOpenBrowser says "Open in browser"
+// in the language the app shows.
+//
+// Web preview toolbar: tooltip of the button opening the page in the
+// system's web browser.
+func PreviewOpenBrowser() string { return In(i18n.Locale()).PreviewOpenBrowser() }
+
+// PreviewOpenBrowser says "Open in browser"
+// in the language of msgs.
+//
+// Web preview toolbar: tooltip of the button opening the page in the
+// system's web browser.
+func (msgs Messages) PreviewOpenBrowser() string {
+	return Catalog.Format(msgs.locale, "previewOpenBrowser", nil)
+}
+
+// DiffStaged says "Staged only"
+// in the language the app shows.
+//
+// Changes view header: after the branch, the view shows only the staged
+// changes.
+func DiffStaged() string { return In(i18n.Locale()).DiffStaged() }
+
+// DiffStaged says "Staged only"
+// in the language of msgs.
+//
+// Changes view header: after the branch, the view shows only the staged
+// changes.
+func (msgs Messages) DiffStaged() string {
+	return Catalog.Format(msgs.locale, "diffStaged", nil)
+}
+
+// DrawerExpand says "Show activity"
+// in the language the app shows.
+//
+// Accessible name of the activity bar at the bottom of the right pane,
+// which expands the activity of the agents.
+func DrawerExpand() string { return In(i18n.Locale()).DrawerExpand() }
+
+// DrawerExpand says "Show activity"
+// in the language of msgs.
+//
+// Accessible name of the activity bar at the bottom of the right pane,
+// which expands the activity of the agents.
+func (msgs Messages) DrawerExpand() string {
+	return Catalog.Format(msgs.locale, "drawerExpand", nil)
+}
+
+// DrawerCollapse says "Hide activity"
+// in the language the app shows.
+//
+// Tooltip and accessible name of the button collapsing the expanded
+// activity, and of the dimmed backdrop over the preview.
+func DrawerCollapse() string { return In(i18n.Locale()).DrawerCollapse() }
+
+// DrawerCollapse says "Hide activity"
+// in the language of msgs.
+//
+// Tooltip and accessible name of the button collapsing the expanded
+// activity, and of the dimmed backdrop over the preview.
+func (msgs Messages) DrawerCollapse() string {
+	return Catalog.Format(msgs.locale, "drawerCollapse", nil)
+}
+
+// DrawerTitle says "Activity"
+// in the language the app shows.
+//
+// Heading of the activity stream: what agents did through glaterm and what
+// they ask of the user.
+func DrawerTitle() string { return In(i18n.Locale()).DrawerTitle() }
+
+// DrawerTitle says "Activity"
+// in the language of msgs.
+//
+// Heading of the activity stream: what agents did through glaterm and what
+// they ask of the user.
+func (msgs Messages) DrawerTitle() string {
+	return Catalog.Format(msgs.locale, "drawerTitle", nil)
+}
+
+// DrawerThisSession says "This session"
+// in the language the app shows.
+//
+// Activity stream: show the activity of the session shown.
+func DrawerThisSession() string { return In(i18n.Locale()).DrawerThisSession() }
+
+// DrawerThisSession says "This session"
+// in the language of msgs.
+//
+// Activity stream: show the activity of the session shown.
+func (msgs Messages) DrawerThisSession() string {
+	return Catalog.Format(msgs.locale, "drawerThisSession", nil)
+}
+
+// DrawerAllSessions says "All sessions"
+// in the language the app shows.
+//
+// Activity stream: show the activity of every session.
+func DrawerAllSessions() string { return In(i18n.Locale()).DrawerAllSessions() }
+
+// DrawerAllSessions says "All sessions"
+// in the language of msgs.
+//
+// Activity stream: show the activity of every session.
+func (msgs Messages) DrawerAllSessions() string {
+	return Catalog.Format(msgs.locale, "drawerAllSessions", nil)
+}
+
+// DrawerOthersWaiting says "{count, plural, one {# other session is waiting for you} other {# other sessions are waiting for you}}"
+// in the language the app shows.
+//
+// Activity bar: requests wait in sessions other than the one shown, which
+// glaterm does not bring forward.
+func DrawerOthersWaiting(count int) string { return In(i18n.Locale()).DrawerOthersWaiting(count) }
+
+// DrawerOthersWaiting says "{count, plural, one {# other session is waiting for you} other {# other sessions are waiting for you}}"
+// in the language of msgs.
+//
+// Activity bar: requests wait in sessions other than the one shown, which
+// glaterm does not bring forward.
+func (msgs Messages) DrawerOthersWaiting(count int) string {
+	return Catalog.Format(msgs.locale, "drawerOthersWaiting", map[string]any{"count": count})
+}
+
+// DrawerEmpty says "No activity yet"
+// in the language the app shows.
+//
+// Activity bar before any agent did anything through glaterm.
+func DrawerEmpty() string { return In(i18n.Locale()).DrawerEmpty() }
+
+// DrawerEmpty says "No activity yet"
+// in the language of msgs.
+//
+// Activity bar before any agent did anything through glaterm.
+func (msgs Messages) DrawerEmpty() string {
+	return Catalog.Format(msgs.locale, "drawerEmpty", nil)
+}
+
+// ActivityShow says "Show"
+// in the language the app shows.
+//
+// Activity entry: button showing again the preview, file or changes the
+// agent opened, in the right pane.
+func ActivityShow() string { return In(i18n.Locale()).ActivityShow() }
+
+// ActivityShow says "Show"
+// in the language of msgs.
+//
+// Activity entry: button showing again the preview, file or changes the
+// agent opened, in the right pane.
+func (msgs Messages) ActivityShow() string {
+	return Catalog.Format(msgs.locale, "activityShow", nil)
+}
+
+// ActivityPreview says "Opened a preview · {title}"
+// in the language the app shows.
+//
+// Activity entry: an agent opened a web preview. title is the page's title,
+// from the agent.
+func ActivityPreview(title string) string { return In(i18n.Locale()).ActivityPreview(title) }
+
+// ActivityPreview says "Opened a preview · {title}"
+// in the language of msgs.
+//
+// Activity entry: an agent opened a web preview. title is the page's title,
+// from the agent.
+func (msgs Messages) ActivityPreview(title string) string {
+	return Catalog.Format(msgs.locale, "activityPreview", map[string]any{"title": title})
+}
+
+// ActivityDiff says "Opened changes · {count, plural, one {# file} other {# files}}"
+// in the language the app shows.
+//
+// Activity entry: an agent opened the git changes of a repository. count is
+// how many files changed.
+func ActivityDiff(count int) string { return In(i18n.Locale()).ActivityDiff(count) }
+
+// ActivityDiff says "Opened changes · {count, plural, one {# file} other {# files}}"
+// in the language of msgs.
+//
+// Activity entry: an agent opened the git changes of a repository. count is
+// how many files changed.
+func (msgs Messages) ActivityDiff(count int) string {
+	return Catalog.Format(msgs.locale, "activityDiff", map[string]any{"count": count})
+}
+
+// ActivityFile says "Opened a file · {name}"
+// in the language the app shows.
+//
+// Activity entry: an agent opened a file in the right pane. name is the
+// file's name.
+func ActivityFile(name string) string { return In(i18n.Locale()).ActivityFile(name) }
+
+// ActivityFile says "Opened a file · {name}"
+// in the language of msgs.
+//
+// Activity entry: an agent opened a file in the right pane. name is the
+// file's name.
+func (msgs Messages) ActivityFile(name string) string {
+	return Catalog.Format(msgs.locale, "activityFile", map[string]any{"name": name})
+}
+
+// ActivityNotify says "Notification"
+// in the language the app shows.
+//
+// Activity entry: an agent sent a notification, quoted on the line below.
+func ActivityNotify() string { return In(i18n.Locale()).ActivityNotify() }
+
+// ActivityNotify says "Notification"
+// in the language of msgs.
+//
+// Activity entry: an agent sent a notification, quoted on the line below.
+func (msgs Messages) ActivityNotify() string {
+	return Catalog.Format(msgs.locale, "activityNotify", nil)
+}
+
+// ActivitySecret says "{count, plural, one {Saved # private value} other {Saved # private values}}"
+// in the language the app shows.
+//
+// Activity entry: the user saved values an agent asked for in a private
+// input card. The values never show.
+func ActivitySecret(count int) string { return In(i18n.Locale()).ActivitySecret(count) }
+
+// ActivitySecret says "{count, plural, one {Saved # private value} other {Saved # private values}}"
+// in the language of msgs.
+//
+// Activity entry: the user saved values an agent asked for in a private
+// input card. The values never show.
+func (msgs Messages) ActivitySecret(count int) string {
+	return Catalog.Format(msgs.locale, "activitySecret", map[string]any{"count": count})
+}
+
+// ActivitySecretHidden says "values not shown"
+// in the language the app shows.
+//
+// Activity entry of saved private values: after their names, says the
+// values themselves are never shown.
+func ActivitySecretHidden() string { return In(i18n.Locale()).ActivitySecretHidden() }
+
+// ActivitySecretHidden says "values not shown"
+// in the language of msgs.
+//
+// Activity entry of saved private values: after their names, says the
+// values themselves are never shown.
+func (msgs Messages) ActivitySecretHidden() string {
+	return Catalog.Format(msgs.locale, "activitySecretHidden", nil)
+}
+
+// ActivityClipboard says "Wrote to the clipboard ({count, plural, one {# character} other {# characters}})"
+// in the language the app shows.
+//
+// Activity entry: an agent wrote to the clipboard. The text never shows,
+// only its length; the agent's label is quoted below.
+func ActivityClipboard(count int) string { return In(i18n.Locale()).ActivityClipboard(count) }
+
+// ActivityClipboard says "Wrote to the clipboard ({count, plural, one {# character} other {# characters}})"
+// in the language of msgs.
+//
+// Activity entry: an agent wrote to the clipboard. The text never shows,
+// only its length; the agent's label is quoted below.
+func (msgs Messages) ActivityClipboard(count int) string {
+	return Catalog.Format(msgs.locale, "activityClipboard", map[string]any{"count": count})
+}
+
+// ActivityAllowed says "Allowed · {action}"
+// in the language the app shows.
+//
+// Activity entry: the user allowed a request. action is what it asked, as
+// Open tunnel.
+func ActivityAllowed(action string) string { return In(i18n.Locale()).ActivityAllowed(action) }
+
+// ActivityAllowed says "Allowed · {action}"
+// in the language of msgs.
+//
+// Activity entry: the user allowed a request. action is what it asked, as
+// Open tunnel.
+func (msgs Messages) ActivityAllowed(action string) string {
+	return Catalog.Format(msgs.locale, "activityAllowed", map[string]any{"action": action})
+}
+
+// ActivityDenied says "Denied · {action}"
+// in the language the app shows.
+//
+// Activity entry: the user denied a request. action is what it asked, as
+// Open tunnel.
+func ActivityDenied(action string) string { return In(i18n.Locale()).ActivityDenied(action) }
+
+// ActivityDenied says "Denied · {action}"
+// in the language of msgs.
+//
+// Activity entry: the user denied a request. action is what it asked, as
+// Open tunnel.
+func (msgs Messages) ActivityDenied(action string) string {
+	return Catalog.Format(msgs.locale, "activityDenied", map[string]any{"action": action})
+}
+
+// ActivityDecidedAt says "{target} · you decided at {time}"
+// in the language the app shows.
+//
+// Activity entry of a decided request, second line. target is what the
+// request was about; time is when the user decided.
+func ActivityDecidedAt(target string, time_ string) string {
+	return In(i18n.Locale()).ActivityDecidedAt(target, time_)
+}
+
+// ActivityDecidedAt says "{target} · you decided at {time}"
+// in the language of msgs.
+//
+// Activity entry of a decided request, second line. target is what the
+// request was about; time is when the user decided.
+func (msgs Messages) ActivityDecidedAt(target string, time_ string) string {
+	return Catalog.Format(msgs.locale, "activityDecidedAt", map[string]any{"target": target, "time": time_})
+}
+
+// CardConfirmTitle says "Needs your confirmation"
+// in the language the app shows.
+//
+// Heading of a card asking the user to allow or deny what an agent asked,
+// in the accent color.
+func CardConfirmTitle() string { return In(i18n.Locale()).CardConfirmTitle() }
+
+// CardConfirmTitle says "Needs your confirmation"
+// in the language of msgs.
+//
+// Heading of a card asking the user to allow or deny what an agent asked,
+// in the accent color.
+func (msgs Messages) CardConfirmTitle() string {
+	return Catalog.Format(msgs.locale, "cardConfirmTitle", nil)
+}
+
+// CardSecretHead says "Agent request · private input"
+// in the language the app shows.
+//
+// Heading of a card asking the user for private values (passwords, tokens)
+// an agent needs.
+func CardSecretHead() string { return In(i18n.Locale()).CardSecretHead() }
+
+// CardSecretHead says "Agent request · private input"
+// in the language of msgs.
+//
+// Heading of a card asking the user for private values (passwords, tokens)
+// an agent needs.
+func (msgs Messages) CardSecretHead() string {
+	return Catalog.Format(msgs.locale, "cardSecretHead", nil)
+}
+
+// CardSecretTitle says "Private input"
+// in the language the app shows.
+//
+// Activity bar: an agent asks for private values, in short.
+func CardSecretTitle() string { return In(i18n.Locale()).CardSecretTitle() }
+
+// CardSecretTitle says "Private input"
+// in the language of msgs.
+//
+// Activity bar: an agent asks for private values, in short.
+func (msgs Messages) CardSecretTitle() string {
+	return Catalog.Format(msgs.locale, "cardSecretTitle", nil)
+}
+
+// CardPickTitle says "Needs you to choose files"
+// in the language the app shows.
+//
+// Heading of a card asking the user for files to upload to the server.
+func CardPickTitle() string { return In(i18n.Locale()).CardPickTitle() }
+
+// CardPickTitle says "Needs you to choose files"
+// in the language of msgs.
+//
+// Heading of a card asking the user for files to upload to the server.
+func (msgs Messages) CardPickTitle() string {
+	return Catalog.Format(msgs.locale, "cardPickTitle", nil)
+}
+
+// CardExpired says "Expired"
+// in the language the app shows.
+//
+// Heading of a request card no one handled in time.
+func CardExpired() string { return In(i18n.Locale()).CardExpired() }
+
+// CardExpired says "Expired"
+// in the language of msgs.
+//
+// Heading of a request card no one handled in time.
+func (msgs Messages) CardExpired() string {
+	return Catalog.Format(msgs.locale, "cardExpired", nil)
+}
+
+// CardExpiredNote says "Not handled in time. The agent gets “expired” if it asks about it again."
+// in the language the app shows.
+//
+// Expired request card: what happened. expired is the protocol's word and
+// stays in English.
+func CardExpiredNote() string { return In(i18n.Locale()).CardExpiredNote() }
+
+// CardExpiredNote says "Not handled in time. The agent gets “expired” if it asks about it again."
+// in the language of msgs.
+//
+// Expired request card: what happened. expired is the protocol's word and
+// stays in English.
+func (msgs Messages) CardExpiredNote() string {
+	return Catalog.Format(msgs.locale, "cardExpiredNote", nil)
+}
+
+// CardEveryTime says "Asks every time"
+// in the language the app shows.
+//
+// Request card: in place of the time left, for a kind of request that is
+// never allowed for good.
+func CardEveryTime() string { return In(i18n.Locale()).CardEveryTime() }
+
+// CardEveryTime says "Asks every time"
+// in the language of msgs.
+//
+// Request card: in place of the time left, for a kind of request that is
+// never allowed for good.
+func (msgs Messages) CardEveryTime() string {
+	return Catalog.Format(msgs.locale, "cardEveryTime", nil)
+}
+
+// CardExpiresIn says "Expires in {time}"
+// in the language the app shows.
+//
+// Request card: how long until the request expires. time is minutes and
+// seconds.
+func CardExpiresIn(time_ string) string { return In(i18n.Locale()).CardExpiresIn(time_) }
+
+// CardExpiresIn says "Expires in {time}"
+// in the language of msgs.
+//
+// Request card: how long until the request expires. time is minutes and
+// seconds.
+func (msgs Messages) CardExpiresIn(time_ string) string {
+	return Catalog.Format(msgs.locale, "cardExpiresIn", map[string]any{"time": time_})
+}
+
+// CardLater says "Later"
+// in the language the app shows.
+//
+// Request card in the drawer: put the card away; the request keeps waiting.
+func CardLater() string { return In(i18n.Locale()).CardLater() }
+
+// CardLater says "Later"
+// in the language of msgs.
+//
+// Request card in the drawer: put the card away; the request keeps waiting.
+func (msgs Messages) CardLater() string {
+	return Catalog.Format(msgs.locale, "cardLater", nil)
+}
+
+// CardLocal says "Local"
+// in the language the app shows.
+//
+// Request card parameters: the address on this computer a tunnel listens
+// on.
+func CardLocal() string { return In(i18n.Locale()).CardLocal() }
+
+// CardLocal says "Local"
+// in the language of msgs.
+//
+// Request card parameters: the address on this computer a tunnel listens
+// on.
+func (msgs Messages) CardLocal() string {
+	return Catalog.Format(msgs.locale, "cardLocal", nil)
+}
+
+// CardWhy says "Reason"
+// in the language the app shows.
+//
+// Request card parameters: the reason the agent gave, quoted.
+func CardWhy() string { return In(i18n.Locale()).CardWhy() }
+
+// CardWhy says "Reason"
+// in the language of msgs.
+//
+// Request card parameters: the reason the agent gave, quoted.
+func (msgs Messages) CardWhy() string {
+	return Catalog.Format(msgs.locale, "cardWhy", nil)
+}
+
+// CardWhyAgent says "Reason the agent gave"
+// in the language the app shows.
+//
+// Private input card: label above the agent's reason, which is the agent's
+// text, not glaterm's.
+func CardWhyAgent() string { return In(i18n.Locale()).CardWhyAgent() }
+
+// CardWhyAgent says "Reason the agent gave"
+// in the language of msgs.
+//
+// Private input card: label above the agent's reason, which is the agent's
+// text, not glaterm's.
+func (msgs Messages) CardWhyAgent() string {
+	return Catalog.Format(msgs.locale, "cardWhyAgent", nil)
+}
+
+// CardAllow says "Allow"
+// in the language the app shows.
+//
+// Request card: allow this once.
+func CardAllow() string { return In(i18n.Locale()).CardAllow() }
+
+// CardAllow says "Allow"
+// in the language of msgs.
+//
+// Request card: allow this once.
+func (msgs Messages) CardAllow() string {
+	return Catalog.Format(msgs.locale, "cardAllow", nil)
+}
+
+// CardAllowAlways says "Always allow in this session"
+// in the language the app shows.
+//
+// Request card: allow this and what the scope below covers, until glaterm
+// quits, in this session.
+func CardAllowAlways() string { return In(i18n.Locale()).CardAllowAlways() }
+
+// CardAllowAlways says "Always allow in this session"
+// in the language of msgs.
+//
+// Request card: allow this and what the scope below covers, until glaterm
+// quits, in this session.
+func (msgs Messages) CardAllowAlways() string {
+	return Catalog.Format(msgs.locale, "cardAllowAlways", nil)
+}
+
+// CardDeny says "Deny"
+// in the language the app shows.
+//
+// Request card: deny the request.
+func CardDeny() string { return In(i18n.Locale()).CardDeny() }
+
+// CardDeny says "Deny"
+// in the language of msgs.
+//
+// Request card: deny the request.
+func (msgs Messages) CardDeny() string {
+	return Catalog.Format(msgs.locale, "cardDeny", nil)
+}
+
+// CardGrant says "For {scope}"
+// in the language the app shows.
+//
+// Request card: under Always allow in this session, what it covers. scope
+// is a host or a host and port.
+func CardGrant(scope string) string { return In(i18n.Locale()).CardGrant(scope) }
+
+// CardGrant says "For {scope}"
+// in the language of msgs.
+//
+// Request card: under Always allow in this session, what it covers. scope
+// is a host or a host and port.
+func (msgs Messages) CardGrant(scope string) string {
+	return Catalog.Format(msgs.locale, "cardGrant", map[string]any{"scope": scope})
+}
+
+// CardGrantDir says "For files under {dir}"
+// in the language the app shows.
+//
+// Download request card: under Always allow in this session, the directory
+// it covers.
+func CardGrantDir(dir string) string { return In(i18n.Locale()).CardGrantDir(dir) }
+
+// CardGrantDir says "For files under {dir}"
+// in the language of msgs.
+//
+// Download request card: under Always allow in this session, the directory
+// it covers.
+func (msgs Messages) CardGrantDir(dir string) string {
+	return Catalog.Format(msgs.locale, "cardGrantDir", map[string]any{"dir": dir})
+}
+
+// ChipNonLoopback says "Not loopback"
+// in the language the app shows.
+//
+// Chip on a request whose target is not the server itself (localhost): the
+// request reaches another machine.
+func ChipNonLoopback() string { return In(i18n.Locale()).ChipNonLoopback() }
+
+// ChipNonLoopback says "Not loopback"
+// in the language of msgs.
+//
+// Chip on a request whose target is not the server itself (localhost): the
+// request reaches another machine.
+func (msgs Messages) ChipNonLoopback() string {
+	return Catalog.Format(msgs.locale, "chipNonLoopback", nil)
+}
+
+// ConfirmTunnel says "Open tunnel"
+// in the language the app shows.
+//
+// Request card: an agent asks to open a tunnel; the host and port follow.
+func ConfirmTunnel() string { return In(i18n.Locale()).ConfirmTunnel() }
+
+// ConfirmTunnel says "Open tunnel"
+// in the language of msgs.
+//
+// Request card: an agent asks to open a tunnel; the host and port follow.
+func (msgs Messages) ConfirmTunnel() string {
+	return Catalog.Format(msgs.locale, "confirmTunnel", nil)
+}
+
+// ConfirmPreview says "Open web page"
+// in the language the app shows.
+//
+// Request card: an agent asks to preview a page of another host; the host
+// follows.
+func ConfirmPreview() string { return In(i18n.Locale()).ConfirmPreview() }
+
+// ConfirmPreview says "Open web page"
+// in the language of msgs.
+//
+// Request card: an agent asks to preview a page of another host; the host
+// follows.
+func (msgs Messages) ConfirmPreview() string {
+	return Catalog.Format(msgs.locale, "confirmPreview", nil)
+}
+
+// ConfirmCloseTunnel says "Close tunnel"
+// in the language the app shows.
+//
+// Request card: an agent asks to close a tunnel another session made; the
+// port follows.
+func ConfirmCloseTunnel() string { return In(i18n.Locale()).ConfirmCloseTunnel() }
+
+// ConfirmCloseTunnel says "Close tunnel"
+// in the language of msgs.
+//
+// Request card: an agent asks to close a tunnel another session made; the
+// port follows.
+func (msgs Messages) ConfirmCloseTunnel() string {
+	return Catalog.Format(msgs.locale, "confirmCloseTunnel", nil)
+}
+
+// ConfirmScreenshot says "Capture page"
+// in the language the app shows.
+//
+// Request card: an agent asks for a screenshot of a page; the URL follows.
+func ConfirmScreenshot() string { return In(i18n.Locale()).ConfirmScreenshot() }
+
+// ConfirmScreenshot says "Capture page"
+// in the language of msgs.
+//
+// Request card: an agent asks for a screenshot of a page; the URL follows.
+func (msgs Messages) ConfirmScreenshot() string {
+	return Catalog.Format(msgs.locale, "confirmScreenshot", nil)
+}
+
+// ConfirmDownload says "Download"
+// in the language the app shows.
+//
+// Request card: an agent asks to download a file from the server; the path
+// follows.
+func ConfirmDownload() string { return In(i18n.Locale()).ConfirmDownload() }
+
+// ConfirmDownload says "Download"
+// in the language of msgs.
+//
+// Request card: an agent asks to download a file from the server; the path
+// follows.
+func (msgs Messages) ConfirmDownload() string {
+	return Catalog.Format(msgs.locale, "confirmDownload", nil)
+}
+
+// ConfirmDownloadOpen says "Download and open"
+// in the language the app shows.
+//
+// Request card: an agent asks to download a file and open it with a program
+// on this computer.
+func ConfirmDownloadOpen() string { return In(i18n.Locale()).ConfirmDownloadOpen() }
+
+// ConfirmDownloadOpen says "Download and open"
+// in the language of msgs.
+//
+// Request card: an agent asks to download a file and open it with a program
+// on this computer.
+func (msgs Messages) ConfirmDownloadOpen() string {
+	return Catalog.Format(msgs.locale, "confirmDownloadOpen", nil)
+}
+
+// ConfirmPreviewNote says "Loads directly from this computer, not through a tunnel."
+// in the language the app shows.
+//
+// Request card to preview another host: how the page loads.
+func ConfirmPreviewNote() string { return In(i18n.Locale()).ConfirmPreviewNote() }
+
+// ConfirmPreviewNote says "Loads directly from this computer, not through a tunnel."
+// in the language of msgs.
+//
+// Request card to preview another host: how the page loads.
+func (msgs Messages) ConfirmPreviewNote() string {
+	return Catalog.Format(msgs.locale, "confirmPreviewNote", nil)
+}
+
+// ConfirmScreenshotNote says "This session didn't open this page, and it isn't on the server's loopback. It may show your private content."
+// in the language the app shows.
+//
+// Request card for a screenshot of a page the agent did not open.
+func ConfirmScreenshotNote() string { return In(i18n.Locale()).ConfirmScreenshotNote() }
+
+// ConfirmScreenshotNote says "This session didn't open this page, and it isn't on the server's loopback. It may show your private content."
+// in the language of msgs.
+//
+// Request card for a screenshot of a page the agent did not open.
+func (msgs Messages) ConfirmScreenshotNote() string {
+	return Catalog.Format(msgs.locale, "confirmScreenshotNote", nil)
+}
+
+// ConfirmDownloadOpenNote says "Opens with a program on this computer after downloading. Opening asks every time."
+// in the language the app shows.
+//
+// Request card to download and open a file.
+func ConfirmDownloadOpenNote() string { return In(i18n.Locale()).ConfirmDownloadOpenNote() }
+
+// ConfirmDownloadOpenNote says "Opens with a program on this computer after downloading. Opening asks every time."
+// in the language of msgs.
+//
+// Request card to download and open a file.
+func (msgs Messages) ConfirmDownloadOpenNote() string {
+	return Catalog.Format(msgs.locale, "confirmDownloadOpenNote", nil)
+}
+
+// ConfirmExecutableNote says "This is an executable. It's only downloaded, never opened."
+// in the language the app shows.
+//
+// Request card to download an executable file.
+func ConfirmExecutableNote() string { return In(i18n.Locale()).ConfirmExecutableNote() }
+
+// ConfirmExecutableNote says "This is an executable. It's only downloaded, never opened."
+// in the language of msgs.
+//
+// Request card to download an executable file.
+func (msgs Messages) ConfirmExecutableNote() string {
+	return Catalog.Format(msgs.locale, "confirmExecutableNote", nil)
+}
+
+// CardSecretAsk says "{agent} in {session} {count, plural, one {needs # value} other {needs # values}}"
+// in the language the app shows.
+//
+// Private input card title. agent is the agent's name, session the
+// session's, count how many values.
+func CardSecretAsk(agent string, session string, count int) string {
+	return In(i18n.Locale()).CardSecretAsk(agent, session, count)
+}
+
+// CardSecretAsk says "{agent} in {session} {count, plural, one {needs # value} other {needs # values}}"
+// in the language of msgs.
+//
+// Private input card title. agent is the agent's name, session the
+// session's, count how many values.
+func (msgs Messages) CardSecretAsk(agent string, session string, count int) string {
+	return Catalog.Format(msgs.locale, "cardSecretAsk", map[string]any{"agent": agent, "session": session, "count": count})
+}
+
+// SecretKeep says "Keep saved value"
+// in the language the app shows.
+//
+// Private input card: use the value saved earlier under this name.
+func SecretKeep() string { return In(i18n.Locale()).SecretKeep() }
+
+// SecretKeep says "Keep saved value"
+// in the language of msgs.
+//
+// Private input card: use the value saved earlier under this name.
+func (msgs Messages) SecretKeep() string {
+	return Catalog.Format(msgs.locale, "secretKeep", nil)
+}
+
+// SecretUpdate says "Update"
+// in the language the app shows.
+//
+// Private input card: type a new value for this name.
+func SecretUpdate() string { return In(i18n.Locale()).SecretUpdate() }
+
+// SecretUpdate says "Update"
+// in the language of msgs.
+//
+// Private input card: type a new value for this name.
+func (msgs Messages) SecretUpdate() string {
+	return Catalog.Format(msgs.locale, "secretUpdate", nil)
+}
+
+// SecretSavedOn says "Saved {date}"
+// in the language the app shows.
+//
+// Private input card: when the value under this name was saved.
+func SecretSavedOn(date string) string { return In(i18n.Locale()).SecretSavedOn(date) }
+
+// SecretSavedOn says "Saved {date}"
+// in the language of msgs.
+//
+// Private input card: when the value under this name was saved.
+func (msgs Messages) SecretSavedOn(date string) string {
+	return Catalog.Format(msgs.locale, "secretSavedOn", map[string]any{"date": date})
+}
+
+// SecretReveal says "Show value"
+// in the language the app shows.
+//
+// Tooltip of the eye button showing a masked value for a while.
+func SecretReveal() string { return In(i18n.Locale()).SecretReveal() }
+
+// SecretReveal says "Show value"
+// in the language of msgs.
+//
+// Tooltip of the eye button showing a masked value for a while.
+func (msgs Messages) SecretReveal() string {
+	return Catalog.Format(msgs.locale, "secretReveal", nil)
+}
+
+// SecretHide says "Hide value"
+// in the language the app shows.
+//
+// Tooltip of the eye button masking a shown value again.
+func SecretHide() string { return In(i18n.Locale()).SecretHide() }
+
+// SecretHide says "Hide value"
+// in the language of msgs.
+//
+// Tooltip of the eye button masking a shown value again.
+func (msgs Messages) SecretHide() string {
+	return Catalog.Format(msgs.locale, "secretHide", nil)
+}
+
+// SecretScope says "Scope"
+// in the language the app shows.
+//
+// Private input card: label of the choice between this session and global.
+func SecretScope() string { return In(i18n.Locale()).SecretScope() }
+
+// SecretScope says "Scope"
+// in the language of msgs.
+//
+// Private input card: label of the choice between this session and global.
+func (msgs Messages) SecretScope() string {
+	return Catalog.Format(msgs.locale, "secretScope", nil)
+}
+
+// SecretScopeSession says "This session"
+// in the language the app shows.
+//
+// Private input card: the values serve this session only.
+func SecretScopeSession() string { return In(i18n.Locale()).SecretScopeSession() }
+
+// SecretScopeSession says "This session"
+// in the language of msgs.
+//
+// Private input card: the values serve this session only.
+func (msgs Messages) SecretScopeSession() string {
+	return Catalog.Format(msgs.locale, "secretScopeSession", nil)
+}
+
+// SecretScopeGlobal says "Global"
+// in the language the app shows.
+//
+// Private input card: the values serve every session.
+func SecretScopeGlobal() string { return In(i18n.Locale()).SecretScopeGlobal() }
+
+// SecretScopeGlobal says "Global"
+// in the language of msgs.
+//
+// Private input card: the values serve every session.
+func (msgs Messages) SecretScopeGlobal() string {
+	return Catalog.Format(msgs.locale, "secretScopeGlobal", nil)
+}
+
+// SecretExpiry says "Expires after"
+// in the language the app shows.
+//
+// Private input card: label of how long the values are kept.
+func SecretExpiry() string { return In(i18n.Locale()).SecretExpiry() }
+
+// SecretExpiry says "Expires after"
+// in the language of msgs.
+//
+// Private input card: label of how long the values are kept.
+func (msgs Messages) SecretExpiry() string {
+	return Catalog.Format(msgs.locale, "secretExpiry", nil)
+}
+
+// SecretExpiryMinute says "60 seconds"
+// in the language the app shows.
+//
+// Private input card: keep the values for 60 seconds.
+func SecretExpiryMinute() string { return In(i18n.Locale()).SecretExpiryMinute() }
+
+// SecretExpiryMinute says "60 seconds"
+// in the language of msgs.
+//
+// Private input card: keep the values for 60 seconds.
+func (msgs Messages) SecretExpiryMinute() string {
+	return Catalog.Format(msgs.locale, "secretExpiryMinute", nil)
+}
+
+// SecretExpiryHour says "1 hour"
+// in the language the app shows.
+//
+// Private input card: keep the values for an hour.
+func SecretExpiryHour() string { return In(i18n.Locale()).SecretExpiryHour() }
+
+// SecretExpiryHour says "1 hour"
+// in the language of msgs.
+//
+// Private input card: keep the values for an hour.
+func (msgs Messages) SecretExpiryHour() string {
+	return Catalog.Format(msgs.locale, "secretExpiryHour", nil)
+}
+
+// SecretExpiryDay says "1 day"
+// in the language the app shows.
+//
+// Private input card: keep the values for a day.
+func SecretExpiryDay() string { return In(i18n.Locale()).SecretExpiryDay() }
+
+// SecretExpiryDay says "1 day"
+// in the language of msgs.
+//
+// Private input card: keep the values for a day.
+func (msgs Messages) SecretExpiryDay() string {
+	return Catalog.Format(msgs.locale, "secretExpiryDay", nil)
+}
+
+// SecretExpiryWeek says "7 days"
+// in the language the app shows.
+//
+// Private input card: keep the values for a week.
+func SecretExpiryWeek() string { return In(i18n.Locale()).SecretExpiryWeek() }
+
+// SecretExpiryWeek says "7 days"
+// in the language of msgs.
+//
+// Private input card: keep the values for a week.
+func (msgs Messages) SecretExpiryWeek() string {
+	return Catalog.Format(msgs.locale, "secretExpiryWeek", nil)
+}
+
+// SecretSave says "Save"
+// in the language the app shows.
+//
+// Private input card: send the values to the server.
+func SecretSave() string { return In(i18n.Locale()).SecretSave() }
+
+// SecretSave says "Save"
+// in the language of msgs.
+//
+// Private input card: send the values to the server.
+func (msgs Messages) SecretSave() string {
+	return Catalog.Format(msgs.locale, "secretSave", nil)
+}
+
+// SecretNote says "Values go to the server's memory disk, not through the conversation. The agent can still read them."
+// in the language the app shows.
+//
+// Private input card: the note at the bottom saying where the values go and
+// who can read them.
+func SecretNote() string { return In(i18n.Locale()).SecretNote() }
+
+// SecretNote says "Values go to the server's memory disk, not through the conversation. The agent can still read them."
+// in the language of msgs.
+//
+// Private input card: the note at the bottom saying where the values go and
+// who can read them.
+func (msgs Messages) SecretNote() string {
+	return Catalog.Format(msgs.locale, "secretNote", nil)
+}
+
+// CardPickMany says "{exts} · multiple"
+// in the language the app shows.
+//
+// File pick card: the file types taken, and that several files may be
+// chosen.
+func CardPickMany(exts string) string { return In(i18n.Locale()).CardPickMany(exts) }
+
+// CardPickMany says "{exts} · multiple"
+// in the language of msgs.
+//
+// File pick card: the file types taken, and that several files may be
+// chosen.
+func (msgs Messages) CardPickMany(exts string) string {
+	return Catalog.Format(msgs.locale, "cardPickMany", map[string]any{"exts": exts})
+}
+
+// CardPickChoose says "Choose files…"
+// in the language the app shows.
+//
+// File pick card: opens the system's file dialog.
+func CardPickChoose() string { return In(i18n.Locale()).CardPickChoose() }
+
+// CardPickChoose says "Choose files…"
+// in the language of msgs.
+//
+// File pick card: opens the system's file dialog.
+func (msgs Messages) CardPickChoose() string {
+	return Catalog.Format(msgs.locale, "cardPickChoose", nil)
+}
+
+// CardPickMore says "Choose more…"
+// in the language the app shows.
+//
+// File pick card with files already chosen: opens the file dialog again.
+func CardPickMore() string { return In(i18n.Locale()).CardPickMore() }
+
+// CardPickMore says "Choose more…"
+// in the language of msgs.
+//
+// File pick card with files already chosen: opens the file dialog again.
+func (msgs Messages) CardPickMore() string {
+	return Catalog.Format(msgs.locale, "cardPickMore", nil)
+}
+
+// SettingsBack says "Back to sessions"
+// in the language the app shows.
+//
+// Settings navigation: leave the settings page (Esc).
+func SettingsBack() string { return In(i18n.Locale()).SettingsBack() }
+
+// SettingsBack says "Back to sessions"
+// in the language of msgs.
+//
+// Settings navigation: leave the settings page (Esc).
+func (msgs Messages) SettingsBack() string {
+	return Catalog.Format(msgs.locale, "settingsBack", nil)
+}
+
+// SettingsGeneral says "General"
+// in the language the app shows.
+//
+// Settings group.
+func SettingsGeneral() string { return In(i18n.Locale()).SettingsGeneral() }
+
+// SettingsGeneral says "General"
+// in the language of msgs.
+//
+// Settings group.
+func (msgs Messages) SettingsGeneral() string {
+	return Catalog.Format(msgs.locale, "settingsGeneral", nil)
+}
+
+// SettingsAppearance says "Appearance and fonts"
+// in the language the app shows.
+//
+// Settings group, and its page's title.
+func SettingsAppearance() string { return In(i18n.Locale()).SettingsAppearance() }
+
+// SettingsAppearance says "Appearance and fonts"
+// in the language of msgs.
+//
+// Settings group, and its page's title.
+func (msgs Messages) SettingsAppearance() string {
+	return Catalog.Format(msgs.locale, "settingsAppearance", nil)
+}
+
+// SettingsTerminal says "Terminal"
+// in the language the app shows.
+//
+// Settings group.
+func SettingsTerminal() string { return In(i18n.Locale()).SettingsTerminal() }
+
+// SettingsTerminal says "Terminal"
+// in the language of msgs.
+//
+// Settings group.
+func (msgs Messages) SettingsTerminal() string {
+	return Catalog.Format(msgs.locale, "settingsTerminal", nil)
+}
+
+// SettingsPermissions says "Agent permissions"
+// in the language the app shows.
+//
+// Settings group: what agents may do without asking.
+func SettingsPermissions() string { return In(i18n.Locale()).SettingsPermissions() }
+
+// SettingsPermissions says "Agent permissions"
+// in the language of msgs.
+//
+// Settings group: what agents may do without asking.
+func (msgs Messages) SettingsPermissions() string {
+	return Catalog.Format(msgs.locale, "settingsPermissions", nil)
+}
+
+// SettingsNotifications says "Notifications"
+// in the language the app shows.
+//
+// Settings group.
+func SettingsNotifications() string { return In(i18n.Locale()).SettingsNotifications() }
+
+// SettingsNotifications says "Notifications"
+// in the language of msgs.
+//
+// Settings group.
+func (msgs Messages) SettingsNotifications() string {
+	return Catalog.Format(msgs.locale, "settingsNotifications", nil)
+}
+
+// SettingsPorts says "Ports and tunnels"
+// in the language the app shows.
+//
+// Settings group.
+func SettingsPorts() string { return In(i18n.Locale()).SettingsPorts() }
+
+// SettingsPorts says "Ports and tunnels"
+// in the language of msgs.
+//
+// Settings group.
+func (msgs Messages) SettingsPorts() string {
+	return Catalog.Format(msgs.locale, "settingsPorts", nil)
+}
+
+// SettingsSecrets says "Private values"
+// in the language the app shows.
+//
+// Settings group: the private values saved on the server.
+func SettingsSecrets() string { return In(i18n.Locale()).SettingsSecrets() }
+
+// SettingsSecrets says "Private values"
+// in the language of msgs.
+//
+// Settings group: the private values saved on the server.
+func (msgs Messages) SettingsSecrets() string {
+	return Catalog.Format(msgs.locale, "settingsSecrets", nil)
+}
+
+// SettingsShortcuts says "Shortcuts"
+// in the language the app shows.
+//
+// Settings group.
+func SettingsShortcuts() string { return In(i18n.Locale()).SettingsShortcuts() }
+
+// SettingsShortcuts says "Shortcuts"
+// in the language of msgs.
+//
+// Settings group.
+func (msgs Messages) SettingsShortcuts() string {
+	return Catalog.Format(msgs.locale, "settingsShortcuts", nil)
+}
+
+// SettingsAbout says "About"
+// in the language the app shows.
+//
+// Settings group: versions and licenses.
+func SettingsAbout() string { return In(i18n.Locale()).SettingsAbout() }
+
+// SettingsAbout says "About"
+// in the language of msgs.
+//
+// Settings group: versions and licenses.
+func (msgs Messages) SettingsAbout() string {
+	return Catalog.Format(msgs.locale, "settingsAbout", nil)
+}
+
+// SettingsAutoSave says "Changes apply at once and are saved automatically."
+// in the language the app shows.
+//
+// Settings page: note under the title.
+func SettingsAutoSave() string { return In(i18n.Locale()).SettingsAutoSave() }
+
+// SettingsAutoSave says "Changes apply at once and are saved automatically."
+// in the language of msgs.
+//
+// Settings page: note under the title.
+func (msgs Messages) SettingsAutoSave() string {
+	return Catalog.Format(msgs.locale, "settingsAutoSave", nil)
+}
+
+// SettingsColorMode says "Color mode"
+// in the language the app shows.
+//
+// Settings › Appearance and fonts: heading of the color mode choice.
+func SettingsColorMode() string { return In(i18n.Locale()).SettingsColorMode() }
+
+// SettingsColorMode says "Color mode"
+// in the language of msgs.
+//
+// Settings › Appearance and fonts: heading of the color mode choice.
+func (msgs Messages) SettingsColorMode() string {
+	return Catalog.Format(msgs.locale, "settingsColorMode", nil)
+}
+
+// SettingsModeSystem says "Use system setting"
+// in the language the app shows.
+//
+// Color mode: follow Windows.
+func SettingsModeSystem() string { return In(i18n.Locale()).SettingsModeSystem() }
+
+// SettingsModeSystem says "Use system setting"
+// in the language of msgs.
+//
+// Color mode: follow Windows.
+func (msgs Messages) SettingsModeSystem() string {
+	return Catalog.Format(msgs.locale, "settingsModeSystem", nil)
+}
+
+// SettingsModeLight says "Light"
+// in the language the app shows.
+//
+// Color mode: always light.
+func SettingsModeLight() string { return In(i18n.Locale()).SettingsModeLight() }
+
+// SettingsModeLight says "Light"
+// in the language of msgs.
+//
+// Color mode: always light.
+func (msgs Messages) SettingsModeLight() string {
+	return Catalog.Format(msgs.locale, "settingsModeLight", nil)
+}
+
+// SettingsModeDark says "Dark"
+// in the language the app shows.
+//
+// Color mode: always dark.
+func SettingsModeDark() string { return In(i18n.Locale()).SettingsModeDark() }
+
+// SettingsModeDark says "Dark"
+// in the language of msgs.
+//
+// Color mode: always dark.
+func (msgs Messages) SettingsModeDark() string {
+	return Catalog.Format(msgs.locale, "settingsModeDark", nil)
+}
+
+// SettingsModeSystemNote says "Follows the light or dark setting of Windows."
+// in the language the app shows.
+//
+// Note under the color modes while the system's is chosen.
+func SettingsModeSystemNote() string { return In(i18n.Locale()).SettingsModeSystemNote() }
+
+// SettingsModeSystemNote says "Follows the light or dark setting of Windows."
+// in the language of msgs.
+//
+// Note under the color modes while the system's is chosen.
+func (msgs Messages) SettingsModeSystemNote() string {
+	return Catalog.Format(msgs.locale, "settingsModeSystemNote", nil)
+}
+
+// SettingsModeLightNote says "glaterm stays light whatever Windows uses."
+// in the language the app shows.
+//
+// Note under the color modes while light is chosen.
+func SettingsModeLightNote() string { return In(i18n.Locale()).SettingsModeLightNote() }
+
+// SettingsModeLightNote says "glaterm stays light whatever Windows uses."
+// in the language of msgs.
+//
+// Note under the color modes while light is chosen.
+func (msgs Messages) SettingsModeLightNote() string {
+	return Catalog.Format(msgs.locale, "settingsModeLightNote", nil)
+}
+
+// SettingsModeDarkNote says "glaterm stays dark whatever Windows uses."
+// in the language the app shows.
+//
+// Note under the color modes while dark is chosen.
+func SettingsModeDarkNote() string { return In(i18n.Locale()).SettingsModeDarkNote() }
+
+// SettingsModeDarkNote says "glaterm stays dark whatever Windows uses."
+// in the language of msgs.
+//
+// Note under the color modes while dark is chosen.
+func (msgs Messages) SettingsModeDarkNote() string {
+	return Catalog.Format(msgs.locale, "settingsModeDarkNote", nil)
+}
+
+// SettingsAccent says "Accent color"
+// in the language the app shows.
+//
+// Settings › Appearance and fonts: heading of the accent color.
+func SettingsAccent() string { return In(i18n.Locale()).SettingsAccent() }
+
+// SettingsAccent says "Accent color"
+// in the language of msgs.
+//
+// Settings › Appearance and fonts: heading of the accent color.
+func (msgs Messages) SettingsAccent() string {
+	return Catalog.Format(msgs.locale, "settingsAccent", nil)
+}
+
+// SettingsAccentKiln says "Kiln red"
+// in the language the app shows.
+//
+// The name of glaterm's own accent color, a red of fired clay.
+func SettingsAccentKiln() string { return In(i18n.Locale()).SettingsAccentKiln() }
+
+// SettingsAccentKiln says "Kiln red"
+// in the language of msgs.
+//
+// The name of glaterm's own accent color, a red of fired clay.
+func (msgs Messages) SettingsAccentKiln() string {
+	return Catalog.Format(msgs.locale, "settingsAccentKiln", nil)
+}
+
+// SettingsAccentNote says "Used only where something needs you: confirmations, private input, waiting sessions."
+// in the language the app shows.
+//
+// Settings: note next to the accent color.
+func SettingsAccentNote() string { return In(i18n.Locale()).SettingsAccentNote() }
+
+// SettingsAccentNote says "Used only where something needs you: confirmations, private input, waiting sessions."
+// in the language of msgs.
+//
+// Settings: note next to the accent color.
+func (msgs Messages) SettingsAccentNote() string {
+	return Catalog.Format(msgs.locale, "settingsAccentNote", nil)
+}
+
+// SettingsSystemAccent says "Use the Windows accent color"
+// in the language the app shows.
+//
+// Settings: switch replacing kiln red with the accent color of Windows.
+func SettingsSystemAccent() string { return In(i18n.Locale()).SettingsSystemAccent() }
+
+// SettingsSystemAccent says "Use the Windows accent color"
+// in the language of msgs.
+//
+// Settings: switch replacing kiln red with the accent color of Windows.
+func (msgs Messages) SettingsSystemAccent() string {
+	return Catalog.Format(msgs.locale, "settingsSystemAccent", nil)
+}
+
+// SettingsMotion says "Animations"
+// in the language the app shows.
+//
+// Settings › Appearance and fonts: heading of the animations choice.
+func SettingsMotion() string { return In(i18n.Locale()).SettingsMotion() }
+
+// SettingsMotion says "Animations"
+// in the language of msgs.
+//
+// Settings › Appearance and fonts: heading of the animations choice.
+func (msgs Messages) SettingsMotion() string {
+	return Catalog.Format(msgs.locale, "settingsMotion", nil)
+}
+
+// SettingsMotionSystem says "Use system setting"
+// in the language the app shows.
+//
+// Animations: follow Windows.
+func SettingsMotionSystem() string { return In(i18n.Locale()).SettingsMotionSystem() }
+
+// SettingsMotionSystem says "Use system setting"
+// in the language of msgs.
+//
+// Animations: follow Windows.
+func (msgs Messages) SettingsMotionSystem() string {
+	return Catalog.Format(msgs.locale, "settingsMotionSystem", nil)
+}
+
+// SettingsMotionFull says "Full"
+// in the language the app shows.
+//
+// Animations: all of them.
+func SettingsMotionFull() string { return In(i18n.Locale()).SettingsMotionFull() }
+
+// SettingsMotionFull says "Full"
+// in the language of msgs.
+//
+// Animations: all of them.
+func (msgs Messages) SettingsMotionFull() string {
+	return Catalog.Format(msgs.locale, "settingsMotionFull", nil)
+}
+
+// SettingsMotionReduced says "Reduced"
+// in the language the app shows.
+//
+// Animations: as few as possible.
+func SettingsMotionReduced() string { return In(i18n.Locale()).SettingsMotionReduced() }
+
+// SettingsMotionReduced says "Reduced"
+// in the language of msgs.
+//
+// Animations: as few as possible.
+func (msgs Messages) SettingsMotionReduced() string {
+	return Catalog.Format(msgs.locale, "settingsMotionReduced", nil)
+}
+
+// SettingsMotionNote says "Reduced stops pulsing dots, shimmering text and sliding panels; fades of color and opacity stay. Full doesn't overrid…"
+// in the language the app shows.
+//
+// Settings: note under the animations choice.
+func SettingsMotionNote() string { return In(i18n.Locale()).SettingsMotionNote() }
+
+// SettingsMotionNote says "Reduced stops pulsing dots, shimmering text and sliding panels; fades of color and opacity stay. Full doesn't overrid…"
+// in the language of msgs.
+//
+// Settings: note under the animations choice.
+func (msgs Messages) SettingsMotionNote() string {
+	return Catalog.Format(msgs.locale, "settingsMotionNote", nil)
+}
+
+// SettingsUIFont says "Interface font"
+// in the language the app shows.
+//
+// Settings › Appearance and fonts: heading of the interface font.
+func SettingsUIFont() string { return In(i18n.Locale()).SettingsUIFont() }
+
+// SettingsUIFont says "Interface font"
+// in the language of msgs.
+//
+// Settings › Appearance and fonts: heading of the interface font.
+func (msgs Messages) SettingsUIFont() string {
+	return Catalog.Format(msgs.locale, "settingsUIFont", nil)
+}
+
+// SettingsUIFontNote says "Chinese falls back to Microsoft YaHei UI, emoji to Segoe UI Emoji."
+// in the language the app shows.
+//
+// Settings: note under the interface font's sample.
+func SettingsUIFontNote() string { return In(i18n.Locale()).SettingsUIFontNote() }
+
+// SettingsUIFontNote says "Chinese falls back to Microsoft YaHei UI, emoji to Segoe UI Emoji."
+// in the language of msgs.
+//
+// Settings: note under the interface font's sample.
+func (msgs Messages) SettingsUIFontNote() string {
+	return Catalog.Format(msgs.locale, "settingsUIFontNote", nil)
+}
+
+// SettingsUIFontSize says "Interface font size"
+// in the language the app shows.
+//
+// Settings: accessible name of the interface font size.
+func SettingsUIFontSize() string { return In(i18n.Locale()).SettingsUIFontSize() }
+
+// SettingsUIFontSize says "Interface font size"
+// in the language of msgs.
+//
+// Settings: accessible name of the interface font size.
+func (msgs Messages) SettingsUIFontSize() string {
+	return Catalog.Format(msgs.locale, "settingsUIFontSize", nil)
+}
+
+// SettingsMonoFont says "Terminal font"
+// in the language the app shows.
+//
+// Settings › Appearance and fonts: heading of the terminal font.
+func SettingsMonoFont() string { return In(i18n.Locale()).SettingsMonoFont() }
+
+// SettingsMonoFont says "Terminal font"
+// in the language of msgs.
+//
+// Settings › Appearance and fonts: heading of the terminal font.
+func (msgs Messages) SettingsMonoFont() string {
+	return Catalog.Format(msgs.locale, "settingsMonoFont", nil)
+}
+
+// SettingsMonoFontNote says "Applies to every open session; the scrollback stays as it is."
+// in the language the app shows.
+//
+// Settings: note under the terminal font's sample.
+func SettingsMonoFontNote() string { return In(i18n.Locale()).SettingsMonoFontNote() }
+
+// SettingsMonoFontNote says "Applies to every open session; the scrollback stays as it is."
+// in the language of msgs.
+//
+// Settings: note under the terminal font's sample.
+func (msgs Messages) SettingsMonoFontNote() string {
+	return Catalog.Format(msgs.locale, "settingsMonoFontNote", nil)
+}
+
+// SettingsMonoFontSize says "Terminal font size"
+// in the language the app shows.
+//
+// Settings: accessible name of the terminal font size.
+func SettingsMonoFontSize() string { return In(i18n.Locale()).SettingsMonoFontSize() }
+
+// SettingsMonoFontSize says "Terminal font size"
+// in the language of msgs.
+//
+// Settings: accessible name of the terminal font size.
+func (msgs Messages) SettingsMonoFontSize() string {
+	return Catalog.Format(msgs.locale, "settingsMonoFontSize", nil)
+}
+
+// SettingsLineHeight says "Line height"
+// in the language the app shows.
+//
+// Settings: label of the terminal's line height.
+func SettingsLineHeight() string { return In(i18n.Locale()).SettingsLineHeight() }
+
+// SettingsLineHeight says "Line height"
+// in the language of msgs.
+//
+// Settings: label of the terminal's line height.
+func (msgs Messages) SettingsLineHeight() string {
+	return Catalog.Format(msgs.locale, "settingsLineHeight", nil)
+}
+
+// SettingsLigatures says "Ligatures"
+// in the language the app shows.
+//
+// Settings: switch for programming ligatures in the terminal.
+func SettingsLigatures() string { return In(i18n.Locale()).SettingsLigatures() }
+
+// SettingsLigatures says "Ligatures"
+// in the language of msgs.
+//
+// Settings: switch for programming ligatures in the terminal.
+func (msgs Messages) SettingsLigatures() string {
+	return Catalog.Format(msgs.locale, "settingsLigatures", nil)
+}
+
+// SettingsSmaller says "Smaller"
+// in the language the app shows.
+//
+// Settings: tooltip of the button making a font size smaller.
+func SettingsSmaller() string { return In(i18n.Locale()).SettingsSmaller() }
+
+// SettingsSmaller says "Smaller"
+// in the language of msgs.
+//
+// Settings: tooltip of the button making a font size smaller.
+func (msgs Messages) SettingsSmaller() string {
+	return Catalog.Format(msgs.locale, "settingsSmaller", nil)
+}
+
+// SettingsLarger says "Larger"
+// in the language the app shows.
+//
+// Settings: tooltip of the button making a font size larger.
+func SettingsLarger() string { return In(i18n.Locale()).SettingsLarger() }
+
+// SettingsLarger says "Larger"
+// in the language of msgs.
+//
+// Settings: tooltip of the button making a font size larger.
+func (msgs Messages) SettingsLarger() string {
+	return Catalog.Format(msgs.locale, "settingsLarger", nil)
+}
+
+// TitleSwitchHost says "Switch host (now {where})"
+// in the language the app shows.
+//
+// Title bar: accessible name of the button showing the server and the
+// project, which opens the host list. where is what it shows, as "dev-hk ·
+// atlas-web".
+func TitleSwitchHost(where string) string { return In(i18n.Locale()).TitleSwitchHost(where) }
+
+// TitleSwitchHost says "Switch host (now {where})"
+// in the language of msgs.
+//
+// Title bar: accessible name of the button showing the server and the
+// project, which opens the host list. where is what it shows, as "dev-hk ·
+// atlas-web".
+func (msgs Messages) TitleSwitchHost(where string) string {
+	return Catalog.Format(msgs.locale, "titleSwitchHost", map[string]any{"where": where})
+}
+
+// EmptyNoTabDesc says "A session is a tmux session on the server: closing its tab does not end it."
+// in the language the app shows.
+//
+// Center of the window when no session has a terminal tab: the line under
+// the title.
+func EmptyNoTabDesc() string { return In(i18n.Locale()).EmptyNoTabDesc() }
+
+// EmptyNoTabDesc says "A session is a tmux session on the server: closing its tab does not end it."
+// in the language of msgs.
+//
+// Center of the window when no session has a terminal tab: the line under
+// the title.
+func (msgs Messages) EmptyNoTabDesc() string {
+	return Catalog.Format(msgs.locale, "emptyNoTabDesc", nil)
+}
+
+// EmptyRightTitle says "Pages, files and changes agents open show here"
+// in the language the app shows.
+//
+// Right pane with no tabs and no activity yet. Agents are Claude Code or
+// Codex on the server.
+func EmptyRightTitle() string { return In(i18n.Locale()).EmptyRightTitle() }
+
+// EmptyRightTitle says "Pages, files and changes agents open show here"
+// in the language of msgs.
+//
+// Right pane with no tabs and no activity yet. Agents are Claude Code or
+// Codex on the server.
+func (msgs Messages) EmptyRightTitle() string {
+	return Catalog.Format(msgs.locale, "emptyRightTitle", nil)
+}
+
+// AddressInvalid says "Not a valid address"
+// in the language the app shows.
+//
+// Shown in place of a web address an agent sent that cannot be read; the
+// address itself never shows.
+func AddressInvalid() string { return In(i18n.Locale()).AddressInvalid() }
+
+// AddressInvalid says "Not a valid address"
+// in the language of msgs.
+//
+// Shown in place of a web address an agent sent that cannot be read; the
+// address itself never shows.
+func (msgs Messages) AddressInvalid() string {
+	return Catalog.Format(msgs.locale, "addressInvalid", nil)
+}
+
+// CardOwner says "Opened by"
+// in the language the app shows.
+//
+// Request card to close a tunnel: label of the session that opened it.
+func CardOwner() string { return In(i18n.Locale()).CardOwner() }
+
+// CardOwner says "Opened by"
+// in the language of msgs.
+//
+// Request card to close a tunnel: label of the session that opened it.
+func (msgs Messages) CardOwner() string {
+	return Catalog.Format(msgs.locale, "cardOwner", nil)
+}
+
+// CardOwnerYou says "You"
+// in the language the app shows.
+//
+// Request card to close a tunnel: the user opened the tunnel, not an
+// agent's session.
+func CardOwnerYou() string { return In(i18n.Locale()).CardOwnerYou() }
+
+// CardOwnerYou says "You"
+// in the language of msgs.
+//
+// Request card to close a tunnel: the user opened the tunnel, not an
+// agent's session.
+func (msgs Messages) CardOwnerYou() string {
+	return Catalog.Format(msgs.locale, "cardOwnerYou", nil)
+}
+
+// CardConns says "Connections"
+// in the language the app shows.
+//
+// Request card to close a tunnel: label of how many connections go through
+// it now.
+func CardConns() string { return In(i18n.Locale()).CardConns() }
+
+// CardConns says "Connections"
+// in the language of msgs.
+//
+// Request card to close a tunnel: label of how many connections go through
+// it now.
+func (msgs Messages) CardConns() string {
+	return Catalog.Format(msgs.locale, "cardConns", nil)
+}
+
+// CardWhyMore says "Show all"
+// in the language the app shows.
+//
+// Request card: button showing the whole of a long reason the agent gave.
+func CardWhyMore() string { return In(i18n.Locale()).CardWhyMore() }
+
+// CardWhyMore says "Show all"
+// in the language of msgs.
+//
+// Request card: button showing the whole of a long reason the agent gave.
+func (msgs Messages) CardWhyMore() string {
+	return Catalog.Format(msgs.locale, "cardWhyMore", nil)
+}
+
+// CardWhyLess says "Show less"
+// in the language the app shows.
+//
+// Request card: button showing only the first lines of the agent's reason
+// again.
+func CardWhyLess() string { return In(i18n.Locale()).CardWhyLess() }
+
+// CardWhyLess says "Show less"
+// in the language of msgs.
+//
+// Request card: button showing only the first lines of the agent's reason
+// again.
+func (msgs Messages) CardWhyLess() string {
+	return Catalog.Format(msgs.locale, "cardWhyLess", nil)
+}
+
+// SecretFailed says "Could not save: {reason}"
+// in the language the app shows.
+//
+// Private input card: saving the values failed. reason is why, in the
+// interface's language; never a value.
+func SecretFailed(reason string) string { return In(i18n.Locale()).SecretFailed(reason) }
+
+// SecretFailed says "Could not save: {reason}"
+// in the language of msgs.
+//
+// Private input card: saving the values failed. reason is why, in the
+// interface's language; never a value.
+func (msgs Messages) SecretFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "secretFailed", map[string]any{"reason": reason})
+}
+
+// SecretRetry says "Try again"
+// in the language the app shows.
+//
+// Private input card: the save button after saving failed; what was typed
+// is kept.
+func SecretRetry() string { return In(i18n.Locale()).SecretRetry() }
+
+// SecretRetry says "Try again"
+// in the language of msgs.
+//
+// Private input card: the save button after saving failed; what was typed
+// is kept.
+func (msgs Messages) SecretRetry() string {
+	return Catalog.Format(msgs.locale, "secretRetry", nil)
+}
+
+// DiffBase says "against {base}"
+// in the language the app shows.
+//
+// Changes view header: after the branch, what the changes are compared
+// with. base is a branch.
+func DiffBase(base string) string { return In(i18n.Locale()).DiffBase(base) }
+
+// DiffBase says "against {base}"
+// in the language of msgs.
+//
+// Changes view header: after the branch, what the changes are compared
+// with. base is a branch.
+func (msgs Messages) DiffBase(base string) string {
+	return Catalog.Format(msgs.locale, "diffBase", map[string]any{"base": base})
+}
+
+// DiffClean says "No changes"
+// in the language the app shows.
+//
+// Changes view: the repository has no changes to show.
+func DiffClean() string { return In(i18n.Locale()).DiffClean() }
+
+// DiffClean says "No changes"
+// in the language of msgs.
+//
+// Changes view: the repository has no changes to show.
+func (msgs Messages) DiffClean() string {
+	return Catalog.Format(msgs.locale, "diffClean", nil)
+}
+
+// DrawerPending says "{count, plural, one {# waiting} other {# waiting}}"
+// in the language the app shows.
+//
+// Activity bar: how many requests of the session wait for the user's
+// decision. Keep it short.
+func DrawerPending(count int) string { return In(i18n.Locale()).DrawerPending(count) }
+
+// DrawerPending says "{count, plural, one {# waiting} other {# waiting}}"
+// in the language of msgs.
+//
+// Activity bar: how many requests of the session wait for the user's
+// decision. Keep it short.
+func (msgs Messages) DrawerPending(count int) string {
+	return Catalog.Format(msgs.locale, "drawerPending", map[string]any{"count": count})
+}
+
+// SettingsReset says "Reset"
+// in the language the app shows.
+//
+// Settings: button putting a setting back to its default; shows only while
+// it differs from it.
+func SettingsReset() string { return In(i18n.Locale()).SettingsReset() }
+
+// SettingsReset says "Reset"
+// in the language of msgs.
+//
+// Settings: button putting a setting back to its default; shows only while
+// it differs from it.
+func (msgs Messages) SettingsReset() string {
+	return Catalog.Format(msgs.locale, "settingsReset", nil)
+}
+
+// SettingsAllFonts says "Show all fonts"
+// in the language the app shows.
+//
+// Settings, terminal font: switch offering every installed font, not only
+// the monospace ones.
+func SettingsAllFonts() string { return In(i18n.Locale()).SettingsAllFonts() }
+
+// SettingsAllFonts says "Show all fonts"
+// in the language of msgs.
+//
+// Settings, terminal font: switch offering every installed font, not only
+// the monospace ones.
+func (msgs Messages) SettingsAllFonts() string {
+	return Catalog.Format(msgs.locale, "settingsAllFonts", nil)
+}
+
+// SettingsUISample says "Sessions 会话 · port :5173 · 1,234 KB sent · done ✅"
+// in the language the app shows.
+//
+// Settings: the interface font's sample line, mixing Chinese, English,
+// numbers and an emoji on purpose.
+func SettingsUISample() string { return In(i18n.Locale()).SettingsUISample() }
+
+// SettingsUISample says "Sessions 会话 · port :5173 · 1,234 KB sent · done ✅"
+// in the language of msgs.
+//
+// Settings: the interface font's sample line, mixing Chinese, English,
+// numbers and an emoji on purpose.
+func (msgs Messages) SettingsUISample() string {
+	return Catalog.Format(msgs.locale, "settingsUISample", nil)
+}
+
+// SettingsUISampleRow says "Claude Code · idle for 3 min"
+// in the language the app shows.
+//
+// Settings: the subtitle of the session row in the interface font's sample.
+func SettingsUISampleRow() string { return In(i18n.Locale()).SettingsUISampleRow() }
+
+// SettingsUISampleRow says "Claude Code · idle for 3 min"
+// in the language of msgs.
+//
+// Settings: the subtitle of the session row in the interface font's sample.
+func (msgs Messages) SettingsUISampleRow() string {
+	return Catalog.Format(msgs.locale, "settingsUISampleRow", nil)
+}
+
+// SettingsUISampleButton says "Open preview"
+// in the language the app shows.
+//
+// Settings: the button in the interface font's sample; it does nothing.
+func SettingsUISampleButton() string { return In(i18n.Locale()).SettingsUISampleButton() }
+
+// SettingsUISampleButton says "Open preview"
+// in the language of msgs.
+//
+// Settings: the button in the interface font's sample; it does nothing.
+func (msgs Messages) SettingsUISampleButton() string {
+	return Catalog.Format(msgs.locale, "settingsUISampleButton", nil)
+}
+
+// FontBuiltIn says "{name} (built-in)"
+// in the language the app shows.
+//
+// Font pickers: a font glaterm embeds. name is the font's name.
+func FontBuiltIn(name string) string { return In(i18n.Locale()).FontBuiltIn(name) }
+
+// FontBuiltIn says "{name} (built-in)"
+// in the language of msgs.
+//
+// Font pickers: a font glaterm embeds. name is the font's name.
+func (msgs Messages) FontBuiltIn(name string) string {
+	return Catalog.Format(msgs.locale, "fontBuiltIn", map[string]any{"name": name})
+}

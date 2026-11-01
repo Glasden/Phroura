@@ -1,0 +1,241 @@
+package view
+
+import (
+	"strconv"
+
+	"github.com/egoist/mygo/ui"
+
+	"glaterm/internal/textsafe"
+	"glaterm/internal/ui/icons"
+	"glaterm/internal/ui/locales"
+	"glaterm/internal/ui/theme"
+	"glaterm/internal/ui/widget"
+)
+
+// Window builds the window's content (§2.1): the title bar, the page and
+// the status bar, on Base. Call it inside widget.Frame.
+func Window(c *ui.Context, m *Model) {
+	t := theme.Of(c)
+	ui.Column(c).Fill().Background(t.Color.Base).Children(func() {
+		titleBar(c, t, m)
+		ui.Row(c.Key(m.Page)).Grow(1).Shrink(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+			if m.Page == PageSettings {
+				settingsPage(c, t, m)
+				return
+			}
+			widget.ThreePane(c, &m.Panes,
+				func(slot ui.Element) { sidebar(c, t, m, slot) },
+				func(slot ui.Element) { center(c, t, m, slot) },
+				func(slot ui.Element) { right(c, t, m, slot) })
+		})
+		statusBar(c, t, m)
+	})
+}
+
+// titleBar builds the title bar (§2.1): the left column's toggle and where
+// the window is on the left, the command entry in the middle, the right
+// island's toggle on the right, and room for the system's window buttons.
+func titleBar(c *ui.Context, t *theme.Tokens, m *Model) {
+	tx := locales.In(c.Locale())
+	l := t.Layout
+	ui.Row(c).Height(l.TitleBar).Shrink(0).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(2)).Padding(0, 0, 0, theme.Space(2.5)).
+			AlignItems(ui.Center).Children(func() {
+			if m.Page == PageSettings {
+				// In line with the settings navigation's text.
+				ui.Row(c).Padding(0, 0, 0, theme.Space(2)).Children(func() {
+					crumbs(c, t, "glaterm", tx.SettingsTitle())
+				})
+				return
+			}
+			if widget.IconButton(c, icons.PanelLeft, tx.TitleToggleSidebar()).Clicked() {
+				m.Panes.LeftHidden = !m.Panes.LeftHidden
+			}
+			hostButton(c, t, m)
+		})
+		commandEntry(c, t, m)
+		ui.Row(c).Padding(0, theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
+			if m.Page == PageMain {
+				b := widget.IconButton(c, icons.PanelRight, tx.TitleToggleRight())
+				if !m.Panes.RightHidden {
+					b.Background(t.Color.StateActive).TextColor(t.Color.Text)
+				}
+				if b.Clicked() {
+					m.Panes.RightHidden = !m.Panes.RightHidden
+				}
+			}
+		})
+		// The system draws its window buttons here.
+		ui.Box(c).Size(3*l.WindowButton, l.TitleBar).Shrink(0)
+	})
+}
+
+// hostButton shows the server and the shown session's project, "dev-hk ·
+// atlas-web": where the window is. It opens the host list (§2.1, §9.14).
+func hostButton(c *ui.Context, t *theme.Tokens, m *Model) {
+	tx := locales.In(c.Locale())
+	project := ""
+	for _, g := range m.Groups {
+		for _, s := range g.Sessions {
+			if s.Name == m.Shown {
+				project = g.Project
+			}
+		}
+	}
+	label := textsafe.Line(m.Host.Alias, 64)
+	if project != "" {
+		label += " · " + textsafe.Line(project, 64)
+	}
+	b := ui.ButtonBase(c).Height(t.Height.Control).Radius(t.Radius.Md).Padding(0, theme.Space(2)).
+		Gap(theme.Space(1.5)).AlignItems(ui.Center).MinWidth(0).Shrink(1).
+		Label(tx.TitleSwitchHost(label))
+	if b.Hovered() {
+		b.Background(t.Color.StateHover)
+	}
+	if b.Clicked() {
+		m.do(Action{Kind: DoSwitchHost})
+	}
+	b.Children(func() {
+		dot(c, 6, connColor(t, m.Host.State))
+		text(c, label, t.Type.Label, t.Color.TextSecondary).FontWeight(t.Type.Body.Weight).
+			MaxLines(1).Shrink(1).MinWidth(0)
+	})
+}
+
+// crumbs shows a path of names, the last one the page's.
+func crumbs(c *ui.Context, t *theme.Tokens, names ...string) {
+	ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
+		for i, n := range names {
+			if i > 0 {
+				icon(c, icons.ChevronRight, t.Icon.Small, t.Color.TextMuted)
+			}
+			col := t.Color.TextMuted
+			if i == len(names)-1 {
+				col = t.Color.Text
+			}
+			text(c, n, t.Type.Label, col)
+		}
+	})
+}
+
+// commandEntry is the command palette's entry in the middle of the title
+// bar (§9.9).
+func commandEntry(c *ui.Context, t *theme.Tokens, m *Model) {
+	tx := locales.In(c.Locale())
+	e := t.Layout.CommandEntry
+	b := ui.ButtonBase(c).Attach(ui.AnchorCenter, ui.AnchorCenter).Size(e.Width, e.Height).
+		Radius(t.Radius.Md).Background(t.Color.Raised).Border(1, t.Color.Hairline).
+		Padding(0, theme.Space(2), 0, theme.Space(3)).Gap(theme.Space(2)).AlignItems(ui.Center).
+		Label(tx.PaletteOpen()).TextColor(t.Color.TextMuted)
+	if b.Hovered() {
+		b.Border(1, t.Color.Border)
+	}
+	b.Children(func() {
+		icons.Icon(c, icons.Search, t.Icon.Small)
+		text(c, tx.PalettePlaceholder(), t.Type.Label, t.Color.TextMuted).FontWeight(t.Type.Body.Weight).Grow(1)
+		kbd(c, t, "Ctrl+Shift+P")
+	})
+}
+
+// kbd builds a shortcut hint.
+func kbd(c *ui.Context, t *theme.Tokens, keys string) ui.Element {
+	k := t.Kbd
+	return ui.Box(c).Shrink(0).Padding(0, theme.Space(1.25)).Radius(k.Radius).Border(1, k.Border).Children(func() {
+		mono(c, t, keys, t.Type.Caption, k.Text).FontSize(t.Type.Caption.Size - 1).LineHeight(1.6)
+	})
+}
+
+// connColor is the dot of a connection's state.
+func connColor(t *theme.Tokens, s ConnState) ui.Color {
+	switch s {
+	case ConnConnecting, ConnReconnecting:
+		return t.Color.Warning
+	case ConnDisconnected:
+		return t.Color.Danger
+	}
+	return t.Color.Success
+}
+
+// statusBar builds the status bar (§2.1): the connection, the ports, the
+// compact activity bar while the right island is hidden, and the helper's
+// version and the terminal's size at the right.
+func statusBar(c *ui.Context, t *theme.Tokens, m *Model) {
+	tx := locales.In(c.Locale())
+	ui.Row(c).Height(t.Layout.StatusBar).Shrink(0).Padding(0, theme.Space(3.5)).Gap(theme.Space(3.5)).
+		AlignItems(ui.Center).Children(func() {
+		connStatus(c, t, m)
+		if m.Page == PageSettings {
+			grow(c)
+			if m.Settings.File != "" {
+				text(c, tx.SettingsSavedAt(m.Settings.File), t.Type.Caption, t.Color.TextMuted)
+			}
+			return
+		}
+		if len(m.Ports) > 0 {
+			rule(c, t, 12)
+			ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
+				icon(c, icons.Cable, t.Icon.Small, t.Color.TextMuted)
+				for _, p := range m.Ports {
+					portChip(c, t, p)
+				}
+			})
+		}
+		if m.Panes.RightHidden {
+			rule(c, t, 12)
+			compactBar(c, t, m)
+		}
+		grow(c)
+		if m.Helper != "" {
+			mono(c, t, "helper "+m.Helper, t.Type.Caption, t.Color.TextMuted)
+		}
+		if m.Shown != "" && m.TermSize.Cols > 0 {
+			mono(c, t, strconv.Itoa(m.TermSize.Cols)+"×"+strconv.Itoa(m.TermSize.Rows), t.Type.Caption, t.Color.TextMuted)
+		}
+	})
+}
+
+// connStatus is the connection's state at the left of the status bar
+// (§9.10).
+func connStatus(c *ui.Context, t *theme.Tokens, m *Model) {
+	tx := locales.In(c.Locale())
+	alias := textsafe.Line(m.Host.Alias, 64)
+	var s string
+	switch m.Host.State {
+	case ConnConnecting:
+		s = tx.ConnConnecting(alias)
+	case ConnReconnecting:
+		s = tx.ConnReconnecting(1, 0)
+	case ConnDisconnected:
+		s = tx.ConnDisconnected()
+	default:
+		s = tx.StatusConnected(alias, int(m.Host.Latency.Milliseconds()))
+	}
+	ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
+		dot(c, 6, connColor(t, m.Host.State))
+		text(c, s, t.Type.Caption, t.Color.TextMuted)
+	})
+}
+
+// portChip is a port's chip in the status bar (§9.7, §9.11.6): new ports
+// on AccentSoft until the user has seen them.
+func portChip(c *ui.Context, t *theme.Tokens, p Port) {
+	tx := locales.In(c.Locale())
+	st := t.Chip.Port
+	label := ""
+	switch {
+	case p.New:
+		st, label = t.Chip.NewPort, tx.PortNew()
+	case p.Previewing:
+		label = tx.PortPreviewing()
+	}
+	chip(c, t, st, func() {
+		port := ":" + strconv.Itoa(p.Remote)
+		if p.Local != 0 && p.Local != p.Remote {
+			port += " → " + strconv.Itoa(p.Local)
+		}
+		mono(c, t, port, t.Type.Caption, st.Text)
+		if label != "" {
+			text(c, label, t.Type.Caption, st.Text)
+		}
+	})
+}

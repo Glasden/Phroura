@@ -1,0 +1,136 @@
+package view
+
+import (
+	"reflect"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/ui"
+
+	"glaterm/internal/ui/theme"
+	"glaterm/internal/ui/uitest"
+)
+
+// TestPseudoLocalized checks that every text of the reference screens in
+// en-XA is pseudo-localized, so came from the catalog, unless it is data
+// (DESIGN.md §12 level 2 ②): what the model holds, the fake terminal's
+// lines, numbers and times, and the few names that are never translated.
+func TestPseudoLocalized(t *testing.T) {
+	env := uitest.Env{Dark: true, Locale: "en-XA"}
+	for _, sc := range screens {
+		t.Run(sc.name, func(t *testing.T) {
+			var m *Model
+			tt := uitest.New(t, env, sc.w, sc.h, func(c *ui.Context, tok *theme.Tokens) {
+				if m == nil {
+					m = sc.model(t, lang(env.Locale), c.Now())
+				}
+				if sc.draw != nil {
+					sc.draw(c, tok, m)
+					return
+				}
+				Window(c, m)
+			})
+			tt.Frame()
+			data := modelText(m)
+			for _, state := range []string{"pending", "allowed"} {
+				for _, ln := range claudeSession(lang(env.Locale), state) {
+					var b strings.Builder
+					for _, s := range ln {
+						b.WriteString(s.text)
+					}
+					data = append(data, b.String())
+				}
+			}
+			// The terminal font's sample is what a terminal shows.
+			for _, ln := range monoLines {
+				var b strings.Builder
+				for _, s := range ln {
+					b.WriteString(s.text)
+				}
+				data = append(data, b.String())
+			}
+			for _, s := range tt.Texts() {
+				if !strings.Contains(s, "[") && !isData(s, data) {
+					t.Errorf("%q is neither pseudo-localized nor data", s)
+				}
+			}
+		})
+	}
+}
+
+// neverTranslated are texts glaterm shows as they are in every language
+// (§10): its name, key names, and language names in their own language.
+var neverTranslated = []string{"glaterm", "Ctrl+Shift+P", "Esc", i18n.Autonym("zh-Hans"), i18n.Autonym("en")}
+
+var (
+	noLetters = regexp.MustCompile(`^[^\pL]*$`)
+	timeOfDay = regexp.MustCompile(`^\d{1,2}:\d{2}(\s?[AP]M)?$`)
+	fileSize  = regexp.MustCompile(`^[\d.,]+\s?(B|KB|MB|GB)$`)
+	gitStatus = regexp.MustCompile(`^[MADR?]$`)
+	version   = regexp.MustCompile(`^helper \d+\.\d+\.\d+$`)
+)
+
+// isData reports whether s is data rather than glaterm's own text: in the
+// model, or made of parts of it joined by " · ", or with no letters.
+func isData(s string, data []string) bool {
+	s = strings.TrimPrefix(strings.TrimSpace(s), "· ")
+	switch {
+	case noLetters.MatchString(s), timeOfDay.MatchString(s), fileSize.MatchString(s), gitStatus.MatchString(s), version.MatchString(s):
+		return true
+	}
+	for _, w := range neverTranslated {
+		if s == w {
+			return true
+		}
+	}
+	for _, part := range strings.Split(s, " · ") {
+		found := false
+		for _, d := range data {
+			if strings.Contains(d, strings.TrimRight(part, "…")) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+// modelText returns every string the model holds.
+func modelText(m *Model) []string {
+	var out []string
+	var walk func(v reflect.Value)
+	walk = func(v reflect.Value) {
+		switch v.Kind() {
+		case reflect.String:
+			if v.String() != "" {
+				out = append(out, v.String())
+			}
+		case reflect.Pointer, reflect.Interface:
+			if !v.IsNil() {
+				walk(v.Elem())
+			}
+		case reflect.Struct:
+			for i := range v.NumField() {
+				if v.Type().Field(i).IsExported() {
+					walk(v.Field(i))
+				}
+			}
+		case reflect.Slice, reflect.Array:
+			for i := range v.Len() {
+				walk(v.Index(i))
+			}
+		case reflect.Map:
+			for _, k := range v.MapKeys() {
+				walk(k)
+				walk(v.MapIndex(k))
+			}
+		}
+	}
+	walk(reflect.ValueOf(m))
+	return out
+}

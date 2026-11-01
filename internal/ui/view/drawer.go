@@ -1,0 +1,415 @@
+package view
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"glaterm/internal/textsafe"
+	"glaterm/internal/textsafe/urltext"
+	"glaterm/internal/ui/icons"
+	"glaterm/internal/ui/locales"
+	"glaterm/internal/ui/theme"
+	"glaterm/internal/ui/widget"
+)
+
+// drawerState is one of the drawer's five states (§3.1).
+type drawerState int
+
+const (
+	drawerBar      drawerState = iota // the activity bar
+	drawerPeek                        // peeking with the oldest pending card
+	drawerExpanded                    // expanded over the content, by the user
+	drawerFull                        // the activity is the island: no tab is chosen
+	drawerDocked                      // in the status bar: the island is hidden
+)
+
+// drawerMode returns the drawer's state. Agents can make it peek, no more
+// (§3.2 rule 1): only the user expands it.
+func (m *Model) drawerMode() drawerState {
+	switch {
+	case m.Panes.RightHidden:
+		return drawerDocked
+	case m.Right.Chosen < 0 || m.Right.Chosen >= len(m.Right.Tabs):
+		return drawerFull
+	case m.Drawer.Expanded:
+		return drawerExpanded
+	case m.peeking() != nil:
+		return drawerPeek
+	}
+	return drawerBar
+}
+
+// peeking returns the request the drawer peeks with: the shown session's
+// oldest not put off with "Later", nil for none (§3.2 rules 2 and 3).
+func (m *Model) peeking() *Request {
+	for i := range m.Pending {
+		r := &m.Pending[i]
+		if r.Session == m.Shown && !r.Expired && !m.Drawer.Later[r.ID] {
+			return r
+		}
+	}
+	return nil
+}
+
+// drawer builds the drawer over the bottom of the right island in mode
+// (bar, peek or expanded), its height changing over Motion.Drawer.
+func drawer(c *ui.Context, t *theme.Tokens, m *Model, mode drawerState) {
+	d := t.Drawer
+	_, wh := c.Size()
+	h := d.BarHeight
+	switch mode {
+	case drawerPeek:
+		h = d.PeekHeight
+	case drawerExpanded:
+		h = (wh - t.Layout.TitleBar - t.Layout.StatusBar) * d.ExpandedFraction
+	}
+	box := ui.Column(c.Key("drawer")).Absolute().Left(0).Right(0).Bottom(0).Height(h).
+		Radius(d.Radius, d.Radius, 0, 0).Background(d.Background).Clip().
+		Transition(ui.ElementTransition{Duration: t.Motion.Drawer.Duration, Ease: t.Motion.Drawer.Ease, Size: true})
+	// Esc collapses it (§9.9) while the focus is in it: a shortcut of the
+	// window's would come before the terminal's keys (mygo's terminal
+	// plugin), and take the Esc that interrupts the agent.
+	if mode == drawerExpanded && box.Shortcut(0, ui.KeyEscape) {
+		m.Drawer.Expanded = false
+	}
+	d.Elevation.Apply(box).Children(func() {
+		switch mode {
+		case drawerPeek:
+			ui.Box(c.Key("peek")).Padding(theme.Space(2)).Children(func() {
+				requestCard(c, t, m, m.peeking(), cardPeek)
+			})
+		case drawerExpanded:
+			activityPane(c, t, m, false)
+		default:
+			activityBar(c, t, m)
+		}
+	})
+}
+
+// activityBar is the drawer's one line (§3.1): what needs the user, or the
+// newest activity, its time and the number of entries.
+func activityBar(c *ui.Context, t *theme.Tokens, m *Model) {
+	tx := locales.In(c.Locale())
+	b := ui.ButtonBase(c.Key("bar")).Height(t.Drawer.BarHeight).Shrink(0).Padding(0, theme.Space(3), 0, theme.Space(3.5)).
+		Gap(theme.Space(2.5)).AlignItems(ui.Center).Label(tx.DrawerExpand())
+	if b.Hovered() {
+		b.Background(t.Color.StateHover)
+	}
+	if b.Clicked() {
+		m.Drawer.Expanded = true
+	}
+	b.Children(func() {
+		barLine(c, t, m)
+		if n := len(m.Activity); n > 0 {
+			mono(c, t, clock(c.Locale(), m.Activity[n-1].Time), t.Type.Caption, t.Color.TextMuted)
+		}
+		pendingChip(c, t, m)
+		icon(c, icons.ChevronUp, t.Icon.Small, t.Color.TextMuted)
+	})
+}
+
+// barLine is the text of the activity bar and the compact bar: a request
+// put off, other sessions waiting, or the newest activity.
+func barLine(c *ui.Context, t *theme.Tokens, m *Model) {
+	tx := locales.In(c.Locale())
+	row := ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(2)).AlignItems(ui.Center)
+	row.Children(func() {
+		if r := m.floating(); r != nil {
+			head, summary := requestLine(tx, r)
+			dot(c, 7, t.Color.AccentDot)
+			text(c, head, t.Type.Small, t.Card.Title).FontWeight(theme.Semibold).Shrink(0)
+			if summary != "" {
+				text(c, summary, t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+			}
+			return
+		}
+		if n := m.othersWaiting(); n > 0 {
+			dot(c, 7, t.Color.AccentDot)
+			text(c, tx.DrawerOthersWaiting(n), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+			return
+		}
+		acts := m.sessionActivity(false)
+		if len(acts) == 0 {
+			text(c, tx.DrawerEmpty(), t.Type.Small, t.Color.TextMuted)
+			return
+		}
+		a := acts[len(acts)-1]
+		glyph, col := activityIcon(t, a)
+		icon(c, glyph, t.Icon.Small, col)
+		text(c, activityTitle(tx, a), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+	})
+}
+
+// compactBar is the drawer docked in the status bar while the right island
+// is hidden (§3.1). A click shows the island with the drawer open: the
+// user's doing, so it may change the layout.
+func compactBar(c *ui.Context, t *theme.Tokens, m *Model) {
+	tx := locales.In(c.Locale())
+	b := ui.ButtonBase(c.Key("compact-bar")).Height(t.Drawer.CompactHeight).MaxWidth(520).Shrink(1).MinWidth(0).
+		Radius(t.Radius.Md).Padding(0, theme.Space(2)).Gap(theme.Space(2)).AlignItems(ui.Center).
+		Label(tx.DrawerExpand())
+	if b.Hovered() {
+		b.Background(t.Color.StateHover)
+	}
+	if b.Clicked() {
+		m.Panes.RightHidden = false
+		m.Drawer.Expanded = m.floating() == nil
+	}
+	b.Children(func() {
+		icon(c, icons.Activity, t.Icon.Small, t.Color.TextMuted)
+		barLine(c, t, m)
+		pendingChip(c, t, m)
+	})
+}
+
+// pendingChip counts the shown session's requests waiting for the user,
+// nothing while none waits: the bar says what needs the user, not how
+// much happened.
+func pendingChip(c *ui.Context, t *theme.Tokens, m *Model) {
+	n := 0
+	for _, r := range m.Pending {
+		if r.Session == m.Shown && !r.Expired {
+			n++
+		}
+	}
+	if n == 0 {
+		return
+	}
+	tx := locales.In(c.Locale())
+	st := t.Chip.NewPort
+	chip(c, t, st, func() {
+		text(c, tx.DrawerPending(n), t.Type.Caption, st.Text)
+	}).Shrink(0)
+}
+
+// othersWaiting counts the sessions other than the shown one with a request
+// pending.
+func (m *Model) othersWaiting() int {
+	seen := map[string]bool{}
+	for _, r := range m.Pending {
+		if r.Session != m.Shown && !r.Expired {
+			seen[r.Session] = true
+		}
+	}
+	return len(seen)
+}
+
+// sessionActivity returns the activity shown: the shown session's, or
+// every session's.
+func (m *Model) sessionActivity(all bool) []Activity {
+	if all {
+		return m.Activity
+	}
+	var out []Activity
+	for _, a := range m.Activity {
+		if a.Session == m.Shown {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// activityPane is the activity stream: the drawer expanded, or the whole
+// island when it has no tabs (full). Entries come oldest first, standing on
+// the bottom, the pending cards after them.
+func activityPane(c *ui.Context, t *theme.Tokens, m *Model, full bool) {
+	tx := locales.In(c.Locale())
+	ui.Row(c).Height(t.Height.Row).Shrink(0).Padding(0, theme.Space(2.5), 0, theme.Space(4)).Gap(theme.Space(2.5)).
+		AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Color.Hairline).Children(func() {
+		text(c, tx.DrawerTitle(), t.Type.Title, t.Color.Text).Shrink(0)
+		scope := 0
+		if m.Drawer.AllSessions {
+			scope = 1
+		}
+		widget.Segmented(c, &scope, []string{tx.DrawerThisSession(), tx.DrawerAllSessions()})
+		m.Drawer.AllSessions = scope == 1
+		grow(c)
+		if !full && widget.IconButton(c, icons.ChevronDown, tx.DrawerCollapse()).Clicked() {
+			m.Drawer.Expanded = false
+		}
+	})
+	acts := m.sessionActivity(m.Drawer.AllSessions)
+	var pending []*Request
+	for i := range m.Pending {
+		if r := &m.Pending[i]; m.Drawer.AllSessions || r.Session == m.Shown {
+			pending = append(pending, r)
+		}
+	}
+	if len(acts) == 0 && len(pending) == 0 {
+		// The island with nothing in it says what will come (§9.15).
+		title := tx.DrawerEmpty()
+		if full && len(m.Right.Tabs) == 0 {
+			title = tx.EmptyRightTitle()
+		}
+		ui.Column(c.Key("no-activity")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+			empty(c, t, icons.Activity, title, "", "", nil)
+		})
+		return
+	}
+	// Oldest first, the pending cards last. It stands at the top: keeping
+	// the newest in view as entries come is the stream's to do with
+	// ui.List (FollowEnd), with the real stream.
+	ui.Scroll(c.Key("stream")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+		ui.Column(c).Padding(theme.Space(2)).Gap(theme.Space(.5)).Children(func() {
+			for i, a := range acts {
+				activityRow(c.Key(i), t, m, a)
+			}
+			for _, r := range pending {
+				ui.Box(c.Key(r.ID)).Padding(theme.Space(1.5), 0, 0, 0).Children(func() {
+					requestCard(c, t, m, r, cardStream)
+				})
+			}
+		})
+	})
+}
+
+// tabIndex returns the index of the right island's tab with id, -1 for
+// none: closed, or "".
+func (m *Model) tabIndex(id string) int {
+	if id == "" {
+		return -1
+	}
+	for i, tb := range m.Right.Tabs {
+		if tb.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// activityRow is one entry of the stream: an icon, what happened, its
+// time, and a "Show" button for what it opened.
+func activityRow(c *ui.Context, t *theme.Tokens, m *Model, a Activity) {
+	tx := locales.In(c.Locale())
+	tab := m.tabIndex(a.TabID)
+	row := ui.Row(c).Padding(theme.Space(2), theme.Space(2.5)).Gap(theme.Space(2.5)).AlignItems(ui.Start).Radius(t.Radius.Md)
+	if tab >= 0 && row.Hovered() {
+		row.Background(t.Color.StateHover)
+	}
+	row.Children(func() {
+		glyph, col := activityIcon(t, a)
+		ui.Box(c).Size(26, 26).Shrink(0).Radius(t.Radius.Md).Background(t.Color.Stage).Border(1, t.Color.Hairline).
+			Center().Children(func() { icon(c, glyph, t.Icon.Small, col) })
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
+			text(c, activityTitle(tx, a), t.Type.BodyStrong, t.Color.Text)
+			activityDetail(c, t, a)
+		})
+		ui.Column(c).Shrink(0).AlignItems(ui.End).Gap(theme.Space(1)).Children(func() {
+			mono(c, t, clock(c.Locale(), a.Time), t.Type.Caption, t.Color.TextMuted)
+			if tab >= 0 && widget.Button(c, widget.Secondary, tx.ActivityShow()).Clicked() {
+				m.Right.Chosen = tab
+				m.Drawer.Expanded = false
+			}
+		})
+	})
+}
+
+// activityIcon is an entry's icon and its color.
+func activityIcon(t *theme.Tokens, a Activity) (icons.Name, ui.Color) {
+	switch a.Kind {
+	case ActDiff:
+		return icons.GitCompare, t.Color.TextMuted
+	case ActFile:
+		return icons.FileText, t.Color.TextMuted
+	case ActNotify:
+		return icons.Bell, t.Color.TextMuted
+	case ActSecret:
+		return icons.KeyRound, t.Color.TextMuted
+	case ActClipboard:
+		return icons.ClipboardCopy, t.Color.TextMuted
+	case ActDecided:
+		if a.Allowed {
+			return icons.ShieldCheck, t.Color.Success
+		}
+		return icons.X, t.Color.TextMuted
+	}
+	return icons.Globe, t.Color.TextMuted
+}
+
+// activityTitle says what an entry records, on one line.
+func activityTitle(tx locales.Messages, a Activity) string {
+	switch a.Kind {
+	case ActDiff:
+		return tx.ActivityDiff(a.Count)
+	case ActFile:
+		return tx.ActivityFile(textsafe.MiddlePath(a.Title, 48))
+	case ActNotify:
+		return tx.ActivityNotify()
+	case ActSecret:
+		return tx.ActivitySecret(a.Count)
+	case ActClipboard:
+		return tx.ActivityClipboard(a.Count)
+	case ActDecided:
+		action := ""
+		if a.Request != nil {
+			action = confirmAction(tx, a.Request.Method)
+		}
+		if a.Allowed {
+			return tx.ActivityAllowed(action)
+		}
+		return tx.ActivityDenied(action)
+	}
+	return tx.ActivityPreview(textsafe.Line(a.Title, 24))
+}
+
+// activityDetail is the second line of an entry. Secret values and the
+// clipboard's text never show (§3.2 rule 6); URLs show without their
+// query.
+func activityDetail(c *ui.Context, t *theme.Tokens, a Activity) {
+	tx := locales.In(c.Locale())
+	muted := func(s string) { text(c, s, t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0) }
+	switch a.Kind {
+	case ActPreview:
+		u, err := urltext.Parse(a.Detail)
+		if err == nil {
+			mono(c, t, textsafe.Line(u.Activity(), 80), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
+		}
+	case ActDiff:
+		ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
+			counts(c, t, a.Added, a.Removed)
+			if a.Detail != "" {
+				mono(c, t, "· "+textsafe.Line(a.Detail, 48), t.Type.Caption, t.Color.TextMuted)
+			}
+		})
+	case ActFile:
+		mono(c, t, textsafe.MiddlePath(a.Detail, 64), t.Type.Caption, t.Color.TextMuted)
+	case ActNotify:
+		text(c, tx.SessionQuote(textsafe.Line(a.Title, 200)), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+	case ActSecret:
+		ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			mono(c, t, textsafe.Line(a.Detail, 80), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
+			muted(tx.ActivitySecretHidden())
+		})
+	case ActClipboard:
+		muted(tx.SessionQuote(textsafe.Line(a.Title, 64)))
+	case ActDecided:
+		target := ""
+		if a.Request != nil {
+			target = targetText(tx, a.Request)
+		}
+		muted(tx.ActivityDecidedAt(target, clock(c.Locale(), a.Decided)))
+	}
+}
+
+// requestLine says what a request asks, on one line: its heading, as its
+// card's, and its subject, made safe.
+func requestLine(tx locales.Messages, r *Request) (head, summary string) {
+	switch {
+	case r.Kind == ReqSecret && r.Secret != nil:
+		names := make([]string, len(r.Secret.Names))
+		for i, n := range r.Secret.Names {
+			names[i] = textsafe.Line(n.Name, 32)
+		}
+		return tx.CardSecretHead(), strings.Join(names, ", ")
+	case r.Kind == ReqPick && r.Pick != nil:
+		return tx.CardPickTitle(), pickAccept(tx, r.Pick)
+	case r.Confirm != nil:
+		return tx.CardConfirmTitle(), confirmAction(tx, r.Confirm.Method) + " " + targetText(tx, r.Confirm)
+	}
+	return tx.CardConfirmTitle(), ""
+}
+
+// itoa is strconv.Itoa.
+func itoa(n int) string { return strconv.Itoa(n) }
