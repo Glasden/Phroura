@@ -1,0 +1,98 @@
+package widget
+
+import (
+	"github.com/egoist/mygo/ui"
+
+	"glaterm/internal/ui/icons"
+	"glaterm/internal/ui/theme"
+)
+
+// ButtonKind is the look of a button (docs/DESIGN.md §9.1).
+type ButtonKind int
+
+const (
+	// Primary is the inverse button, for the one main action of a card or
+	// a dialog. Never the accent (§5.3).
+	Primary ButtonKind = iota
+	// Secondary is outlined.
+	Secondary
+	// Ghost has no face until hovered.
+	Ghost
+	// Danger is Danger text, on its own tint while hovered and pressed.
+	Danger
+)
+
+// Button builds a button of kind showing label and returns it; ask Clicked
+// whether it was clicked. It reads the options Icon, Disabled and Compact.
+func Button(c *ui.Context, kind ButtonKind, label string, o ...Opt) ui.Element {
+	t := theme.Of(c)
+	cfg := collect(o)
+	h, glyph := t.Button.Height, t.Icon.Medium
+	if cfg.compact {
+		h, glyph = t.Height.Compact, t.Icon.Small
+	}
+	b := ui.ButtonBase(c).Disabled(cfg.disabled).Height(h).Padding(0, theme.Space(3)).
+		Gap(theme.Space(1.5)).Radius(t.Button.Radius)
+	paintButton(b, t, buttonStyle(t, kind), kind == Primary || kind == Secondary)
+	return b.Children(func() {
+		if cfg.icon != 0 {
+			icons.Icon(c, cfg.icon, glyph)
+		}
+		ui.Text(c, label).SingleLine().FontSize(t.Type.Label.Size).FontWeight(t.Type.Label.Weight)
+	})
+}
+
+// IconButton builds a square button showing only icon, ghost-styled, and
+// returns it. label names it for assistive technology and is its tooltip
+// (§7.1): pass it from the locale catalog. It reads the options Disabled
+// and Compact.
+func IconButton(c *ui.Context, icon icons.Name, label string, o ...Opt) ui.Element {
+	t := theme.Of(c)
+	cfg := collect(o)
+	h, glyph := t.Button.Height, t.Icon.Medium
+	if cfg.compact {
+		h, glyph = t.Height.Compact, t.Icon.Small
+	}
+	b := ui.ButtonBase(c).Disabled(cfg.disabled).Size(h, h).Radius(t.Button.Radius).
+		Label(label).Tooltip(label)
+	paintButton(b, t, t.Button.Ghost, false)
+	return b.Children(func() { icons.Icon(c, icon, glyph) })
+}
+
+func buttonStyle(t *theme.Tokens, kind ButtonKind) theme.ButtonStyle {
+	switch kind {
+	case Secondary:
+		return t.Button.Secondary
+	case Ghost:
+		return t.Button.Ghost
+	case Danger:
+		return t.Button.Danger
+	}
+	return t.Button.Primary
+}
+
+// paintButton colors b for its state, with its colors changing over
+// Motion.Fast, and shrinks it to PressScale while pressed when press is
+// set. mygo draws a disabled element at Opacity.Disabled itself (§9.1).
+func paintButton(b ui.Element, t *theme.Tokens, st theme.ButtonStyle, press bool) {
+	bg, fg := st.Background, st.Text
+	pressed := b.Pressed()
+	switch {
+	case b.IsDisabled():
+	case pressed:
+		bg, fg = st.Pressed, st.HoverText
+	case b.Hovered():
+		bg, fg = st.Hover, st.HoverText
+	}
+	b.Background(bg).TextColor(fg).Transition(t.Motion.Colors())
+	if st.Border != ui.Transparent {
+		b.Border(1, st.Border)
+	}
+	if press {
+		scale := float32(1)
+		if pressed {
+			scale = t.Motion.PressScale
+		}
+		b.AnimatePose(ui.Pose{Scale: scale}, ui.Animation{Duration: t.Motion.Fast.Duration, Ease: t.Motion.Fast.Ease})
+	}
+}

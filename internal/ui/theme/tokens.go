@@ -125,7 +125,7 @@ func build(k key) *Tokens {
 		Height:    heights(),
 		Layout:    layout(),
 		Icon:      Icons{Small: 13, Medium: 16, Large: 20, Stroke: 1.5},
-		Opacity:   Opacities{Disabled: .4, Dim: .6},
+		Opacity:   Opacities{Disabled: .5, Dim: .6},
 		Focus:     Focus{Width: 2, Offset: 1},
 		Elevation: elevations(k.dark),
 		Motion:    motion(k.reduced),

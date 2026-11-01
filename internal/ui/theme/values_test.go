@@ -274,7 +274,7 @@ func TestButtons(t *testing.T) {
 			t.Errorf("primary hover %v / pressed %v do not step from %v toward %v",
 				b.Primary.Hover, b.Primary.Pressed, c.Inverse, c.Base)
 		}
-		if tok.Opacity.Disabled != .4 || tok.Motion.PressScale != .97 {
+		if tok.Opacity.Disabled != .5 || tok.Motion.PressScale != .97 {
 			t.Errorf("disabled opacity %v, press scale %v", tok.Opacity.Disabled, tok.Motion.PressScale)
 		}
 	}

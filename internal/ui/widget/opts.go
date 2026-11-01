@@ -1,0 +1,36 @@
+package widget
+
+import "glaterm/internal/ui/icons"
+
+// Opt is an option of a control. Each control says which options it reads
+// and ignores the others.
+type Opt func(*opts)
+
+type opts struct {
+	icon     icons.Name
+	disabled bool
+	compact  bool
+}
+
+func collect(o []Opt) opts {
+	var cfg opts
+	for _, f := range o {
+		f(&cfg)
+	}
+	return cfg
+}
+
+// Icon puts icon n before a control's text.
+func Icon(n icons.Name) Opt { return func(o *opts) { o.icon = n } }
+
+// Disabled disables a control when d is true: it takes neither the pointer
+// nor the focus, and mygo draws it at half opacity. Use it in place of
+// Element.Disabled, which comes too late for the control to drop its
+// hover and press colors. Disable the control, not the card or row it is
+// in: mygo draws a disabled element whole at half opacity, its own
+// background too (docs/DESIGN.md §9.1).
+func Disabled(d bool) Opt { return func(o *opts) { o.disabled = d } }
+
+// Compact makes a control Height.Compact high in place of its own height,
+// for the status bar.
+func Compact() Opt { return func(o *opts) { o.compact = true } }

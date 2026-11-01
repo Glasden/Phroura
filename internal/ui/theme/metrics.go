@@ -160,7 +160,9 @@ type Icons struct {
 
 // Opacities are the opacities of dimmed and disabled things.
 type Opacities struct {
-	Disabled float32 // disabled buttons (§9.1)
+	// Disabled is what mygo draws a disabled element at, fixed in its
+	// painter: components do not dim disabled controls again (§9.1).
+	Disabled float32
 	Dim      float32 // expired cards (§9.3), reconnecting and resumable session rows (§9.2)
 }
 
