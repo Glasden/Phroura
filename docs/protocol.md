@@ -595,7 +595,7 @@ agent 识别规则（实现可扩展，至少包含）：
 
 #### `session.status`
 
-上报会话状态，驱动左栏的角标。主要由 hook 调用（附录 B）。
+上报会话状态，驱动左栏会话行的状态标记（DESIGN §9.2）。主要由 hook 调用（附录 B）。
 
 ```jsonc
 // params
@@ -613,13 +613,13 @@ agent 识别规则（实现可扩展，至少包含）：
 {}
 ```
 
-- 终端更新该会话的角标；`waiting` 时，如果该会话不可见，额外发系统通知（可配置）。
-- 记录 `agent.sessionId` 与 tmux 会话的对应关系，供左栏"恢复"使用；`ended` 时清除。
+- 终端更新该会话的状态标记；`waiting` 时，如果该会话不可见，额外发系统通知（可配置）。
+- 记录 `agent.sessionId` 与 tmux 会话的对应关系，供左栏会话行的标题和"恢复"使用；`ended` 时清除。用来恢复之前按 §6.7 的规则校验。
 - origin 解析不到会话时静默忽略，仍返回成功。
 
 ### 5.6 终端行为约束
 
-1. **路由**：origin.tmux.pane → 通道 B tmux 快照中的会话 → 挂载该会话的标签页。没有 tmux 时用 origin.tab。会话存在但没有挂载在任何标签页时，内容挂到该会话名下，左栏显示角标，用户切过去时再展示。完全解析不到会话时，放进右栏的"未归属"区。
+1. **路由**：origin.tmux.pane → 通道 B tmux 快照中的会话 → 挂载该会话的标签页。没有 tmux 时用 origin.tab。会话存在但没有挂载在任何标签页时，内容挂到该会话名下，左栏的会话行标出"有更新"，用户切过去时再展示。完全解析不到会话时，放进右栏的"未归属"区。
 2. **不抢焦点**：`auto` 方法不得移动键盘焦点、不得切换当前标签页、不得把窗口拉到前台。
 3. **不覆盖用户内容**：右栏按标签组织。agent 打开的内容带 agent 标记；用户"钉住"的标签不会被 agent 内容替换，agent 内容另开新标签。
 4. **留痕**：每个 agent 动作在活动日志中记录：时间、origin、方法、参数摘要、结果。secret 值和剪贴板全文不进日志。
@@ -725,18 +725,22 @@ hello 之后，serve 立即执行一次清理（§6.11）。
       "pid": 4700,              // pane_pid
       "cwd": "/home/u/proj",    // pane_current_path
       "command": "claude",      // pane_current_command
+      "agent": {"kind": "claude", "pid": 4712},  // 窗格进程树里的 agent，见下；没有为 null
       "active": true
     }]
   }]
 }
 ```
 
+- 窗格的 `agent`：serve 从 `pane_pid` 沿子进程往下找，按 §5.2 的识别规则取离窗格最近的一个 agent 进程。不用 `pane_current_command` 判断：前台进程是包装器（账号切换工具、shim）时，它不是 agent 的名字（ADR-0006）。
+
 ```jsonc
 // tmux.newSession params
 {
   "name": "gt-web-2",                           // 必填；已存在 → invalid_params
   "cwd": "/home/u/proj",                        // 必填
-  "command": ["claude", "--resume", "8f3c2a"],  // 可选，argv 数组，由 serve 负责 shell 转义；省略 = 登录 shell
+  "command": ["htop"],                          // 可选，argv 数组，由 serve 负责 shell 转义，tmux 直接运行它；省略 = 登录 shell
+  "input": "command claude --resume 8f3c2a",    // 可选，见下；和 command 互斥
   "env": {"GLATERM_TAB": "t_5"},                // 可选
   "options": {"status": "off"}                  // 可选，会话级 tmux 选项
 }
@@ -749,6 +753,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 {}
 ```
 
+- `input`：会话照常起登录 shell，serve 再把这一行当作用户输入发进去（`tmux send-keys -l` 发文字，再发 `Enter`），一键新建和恢复 agent 都用它（ADR-0006）。内容是用户在设置里写的启动命令或恢复命令，终端原样转发、不做转义；必须是一行，含换行或其它控制字符时返回 `invalid_params`。同时给了 `command` 和 `input` 也返回 `invalid_params`。
 - 挂载会话时，终端在带 PTY 的 session 通道里执行 `tmux attach -t =<name>`（`=` 前缀表示精确匹配）。
 - 服务器没有 tmux 时，这几个方法返回 `unsupported`。
 
@@ -775,11 +780,19 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 
 ### 6.7 `sessions.list`
 
-读取服务器上各 agent 自己的会话记录，供左栏展示"项目 → 会话"并一键恢复。
+读取服务器上各 agent 自己的会话记录，供左栏展示"项目 → 会话"、会话行的标题（DESIGN §9.2）和一键恢复。
 
 ```jsonc
-// params
-{"agents": ["claude", "codex"], "since": "2026-10-01T00:00:00Z", "limit": 200}   // 全部可选
+// params：全部可选
+{
+  "agents": ["claude", "codex"],
+  "since": "2026-10-01T00:00:00Z",
+  "limit": 200,
+  "roots": {                                     // 各 agent 的配置目录，省略的 agent 用默认值
+    "claude": ["~/.claude", "~/.claude-profiles/*"],  // 默认 ["~/.claude"]
+    "codex": ["~/.codex"]                        // 默认 ["~/.codex"]
+  }
+}
 // result
 {"sessions": [{
   "agent": "claude",
@@ -788,14 +801,17 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
   "title": "修复登录页跳转…",   // 第一条用户消息，截断到 80 字符
   "startedAt": "2026-10-30T08:00:00Z",
   "updatedAt": "2026-10-31T11:40:00Z",
-  "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a….jsonl",
-  "resume": ["claude", "--resume", "8f3c2a…"]   // 可直接传给 tmux.newSession.command
+  "root": "/home/u/.claude-profiles/alt2",      // 记录所在的配置目录，展开后的绝对路径
+  "transcriptPath": "/home/u/.claude-profiles/alt2/projects/-home-u-proj/8f3c2a….jsonl"
 }]}
 ```
 
+- `roots` 由终端给：设置页 agent 分组里的"会话记录目录"，加上 hook 报来的 `transcriptPath` 所在的配置目录（ADR-0006）。serve 展开开头的 `~` 和路径里的 `*`（按 `path.Match` 逐段匹配），不存在的目录跳过。
+- 不返回恢复命令：终端按设置里的恢复命令拼，`{id}` 换成 `id`（ADR-0006）。
+- `id` 必须匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`（Claude Code 和 Codex 的会话 ID 都是 UUID）。拼出的恢复命令会在 shell 里执行，而 `id` 来自文件名、记录内容或 hook，按不可信处理：serve 跳过 `id` 不合规则的记录；终端拼命令前再查一次，hook 报来的 `agent.sessionId` 也一样，不合规则就不提供恢复。
 - 按 agent 写适配器。v1 两个：
-  - **Claude Code**：`~/.claude/projects/*/*.jsonl`，`cwd` 从记录行中读取（目录名的编码有损，不可靠）；恢复命令 `claude --resume <id>`。
-  - **Codex**：`~/.codex/sessions/**/rollout-*.jsonl`，首行元数据中含 `cwd`；恢复命令 `codex resume <id>`。
+  - **Claude Code**：`<root>/projects/*/*.jsonl`，`cwd` 从记录行中读取（目录名的编码有损，不可靠）；默认的恢复命令是 `claude --resume <id>`。
+  - **Codex**：`<root>/sessions/**/rollout-*.jsonl`，首行元数据中含 `cwd`；默认的恢复命令是 `codex resume <id>`。
 - 这些都是 agent 的**内部格式**，随版本变化。适配器只读文件开头最多 64 KiB 和文件 mtime；解析失败就跳过该文件，不让整个调用失败。
 - 按 `(路径, mtime, size)` 缓存解析结果。
 - "项目"由终端按 `cwd` 分组得到，serve 不返回项目列表。
@@ -1039,13 +1055,15 @@ agent 运行 `glaterm secret request OPENAI_API_KEY --why "跑 embedding 测试"
 | `Stop` | `idle` | |
 | `SessionEnd` | `ended` | |
 
+用了 `CLAUDE_CONFIG_DIR` 或者有多个配置目录（账号切换工具的各个槽位）时，Claude Code 读的是 `<配置目录>/settings.json`，所以每个目录各写一份（ADR-0006）。
+
 ### Codex（`~/.codex/config.toml`）
 
 ```toml
 notify = ["/home/u/.glaterm/bin/glaterm", "hook", "codex"]
 ```
 
-`agent-turn-complete` 映射为 `idle`。Codex 的事件较少，`running` / `waiting` 状态无法完整获得，左栏对 Codex 会话只显示粗粒度状态。
+设了 `CODEX_HOME` 时写进 `$CODEX_HOME/config.toml`。`agent-turn-complete` 映射为 `idle`。Codex 的事件较少，`running` / `waiting` 状态无法完整获得，左栏对 Codex 会话只显示粗粒度状态。
 
 ---
 
@@ -1085,3 +1103,5 @@ ESC ] 7717 ; glaterm ; <base64url(JSON-RPC 通知)> ESC \
 3. **Codex 命令超时**：Codex 的命令默认超时可能短于 CLI 默认的 `--wait 60`。目前靠 `request.pending` 先打印 requestId 来兜底，需要实测 Codex 被超时杀掉时是否保留部分输出。
 4. **截图存放位置**：默认放在 `~/.glaterm/shots`。Claude Code 读取工作区以外的路径可能需要权限确认；是否改为默认存到项目内的 `.glaterm/`（并自动写入 `.gitignore`）。
 5. **v2 预览能力**：`preview.console`（取页面 console 和报错）、`preview.eval`、`preview.setViewport` 是否进入 v2。取决于 mygo 是否支持页面初始化脚本。
+6. **多个配置目录下的恢复**：claudeswitch 这类在多个 `CLAUDE_CONFIG_DIR` 之间轮换的工具，恢复另一个目录里记录的会话时，是否要显式指定目录（比如恢复命令支持 `{root}` 占位，写成 `CLAUDE_CONFIG_DIR={root} command claude --resume {id}`，或者用工具自己的参数），需要在做 `sessions.list` 时实测。还要确认这类工具同步配置时会不会覆盖 glaterm 写入的 hook。
+7. **`input` 被吞掉**：`tmux.newSession` 的 `input` 在 shell 读完配置前就进了输入缓冲，启动脚本很慢、读 stdin 或清空输入缓冲时可能丢失（ADR-0006）。实现时用慢启动的 rc 实测，必要时改成等窗格出现提示符再发。
