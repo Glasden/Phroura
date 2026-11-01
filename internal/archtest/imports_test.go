@@ -23,6 +23,7 @@ import (
 // Add future packages that handle server paths to this table.
 var serverPathDirs = []string{
 	"internal/proto",
+	"internal/chana",
 	"internal/helper",
 	"internal/textsafe",
 	"cmd/glaterm-helper",
