@@ -50,8 +50,23 @@ type SessionRow struct {
 	// glaterm's own.
 	SubtitlePending ui.Color
 	PendingDot      ui.Color
-	Badge           ui.Color // the unread count on the icon block
-	BadgeText       ui.Color
+	// SubtitleError is the subtitle of a session in error, off the
+	// selected row.
+	SubtitleError ui.Color
+	// The status dots but the pending one (§9.2): waiting for you is
+	// PendingDot without the ring.
+	RunningDot, IdleDot, ErrorDot ui.Color
+	IconFill                      ui.Color // the icon block
+	Icon                          ui.Color // the glyph in it
+	Dot                           float32  // the status dot's diameter
+	// DotCut is the width of the ring around the dot that cuts it out of
+	// the icon block, in the row's surface: Surface, SurfaceHover or
+	// SurfaceSelected, the row's background over Base, opaque.
+	DotCut                                 float32
+	Surface, SurfaceHover, SurfaceSelected ui.Color
+	Badge                                  ui.Color // the unread count on the icon block
+	BadgeText                              ui.Color
+	BadgeHeight                            float32
 }
 
 // Card is a request card (§9.3–§9.5) and a floating card (§3.1).
@@ -244,7 +259,14 @@ func components(t *Tokens) {
 		Hover: c.StateHover, Selected: c.StateActive,
 		Title: c.Text, Subtitle: c.TextMuted, SubtitleSelected: c.TextSecondary,
 		SubtitlePending: c.AccentInk, PendingDot: c.AccentDot,
-		Badge: c.Inverse, BadgeText: c.OnInverse,
+		SubtitleError: c.Danger,
+		RunningDot:    c.Success, IdleDot: c.Idle, ErrorDot: c.Danger,
+		IconFill: c.StateActive, Icon: c.TextSecondary,
+		Dot: 8, DotCut: 2,
+		Surface:         c.Base,
+		SurfaceHover:    colorx.Over(c.StateHover, c.Base),
+		SurfaceSelected: colorx.Over(c.StateActive, c.Base),
+		Badge:           c.Inverse, BadgeText: c.OnInverse, BadgeHeight: 14,
 	}
 	t.Card = Card{
 		Background: c.Overlay,

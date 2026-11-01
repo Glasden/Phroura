@@ -22,5 +22,8 @@
   "fontRestartNote": "运行期间新装的字体要重启后才会出现",
   "toastClose": "关闭通知",
   "dialogCancel": "取消",
+  "sessionResume": "恢复",
+  "sessionMore": "更多操作",
+  "sessionQuote": "“{message}”",
   "mygo.ok": "确定"
 }

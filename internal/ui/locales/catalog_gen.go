@@ -375,3 +375,53 @@ func DialogCancel() string { return In(i18n.Locale()).DialogCancel() }
 func (msgs Messages) DialogCancel() string {
 	return Catalog.Format(msgs.locale, "dialogCancel", nil)
 }
+
+// SessionResume says "Resume"
+// in the language the app shows.
+//
+// Button on a session row whose tmux session is gone but whose agent
+// conversation can be resumed in a new one.
+func SessionResume() string { return In(i18n.Locale()).SessionResume() }
+
+// SessionResume says "Resume"
+// in the language of msgs.
+//
+// Button on a session row whose tmux session is gone but whose agent
+// conversation can be resumed in a new one.
+func (msgs Messages) SessionResume() string {
+	return Catalog.Format(msgs.locale, "sessionResume", nil)
+}
+
+// SessionMore says "More actions"
+// in the language the app shows.
+//
+// Tooltip and accessible name of the … button on a session row, which
+// opens its menu (rename, close and so on).
+func SessionMore() string { return In(i18n.Locale()).SessionMore() }
+
+// SessionMore says "More actions"
+// in the language of msgs.
+//
+// Tooltip and accessible name of the … button on a session row, which
+// opens its menu (rename, close and so on).
+func (msgs Messages) SessionMore() string {
+	return Catalog.Format(msgs.locale, "sessionMore", nil)
+}
+
+// SessionQuote says "“{message}”"
+// in the language the app shows.
+//
+// Subtitle of a session row whose agent waits for the user: the agent's own
+// message, quoted to show it is the agent's words, not glaterm's. Use the
+// quotation marks of the language.
+func SessionQuote(message string) string { return In(i18n.Locale()).SessionQuote(message) }
+
+// SessionQuote says "“{message}”"
+// in the language of msgs.
+//
+// Subtitle of a session row whose agent waits for the user: the agent's own
+// message, quoted to show it is the agent's words, not glaterm's. Use the
+// quotation marks of the language.
+func (msgs Messages) SessionQuote(message string) string {
+	return Catalog.Format(msgs.locale, "sessionQuote", map[string]any{"message": message})
+}

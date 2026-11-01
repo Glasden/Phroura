@@ -50,7 +50,10 @@ type Motion struct {
 	// the frame rate that repaints only that area.
 	PulseWaiting time.Duration
 	PulseRunning time.Duration
-	AmbientFPS   int
+	// Shimmer is the period of the band of light crossing a running
+	// session's subtitle (§9.2).
+	Shimmer    time.Duration
+	AmbientFPS int
 
 	// Reduced reports whether motion is reduced, by the desktop or by the
 	// setting. Ambient animations drawn by glaterm read it and turn static
@@ -95,6 +98,7 @@ func motion(reduced bool) Motion {
 		SpringPrecision: .5,
 		PulseWaiting:    2 * time.Second,
 		PulseRunning:    1600 * time.Millisecond,
+		Shimmer:         2 * time.Second,
 		AmbientFPS:      30,
 		Reduced:         reduced,
 	}

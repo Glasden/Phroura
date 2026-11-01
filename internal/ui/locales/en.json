@@ -49,5 +49,14 @@
   "toastClose": "Close notification",
   "@toastClose": {"description": "Tooltip and accessible name of the × button on a notification at the bottom right of the window."},
   "dialogCancel": "Cancel",
-  "@dialogCancel": {"description": "Button of a dialog that closes it without doing anything, as Esc does."}
+  "@dialogCancel": {"description": "Button of a dialog that closes it without doing anything, as Esc does."},
+  "sessionResume": "Resume",
+  "@sessionResume": {"description": "Button on a session row whose tmux session is gone but whose agent conversation can be resumed in a new one."},
+  "sessionMore": "More actions",
+  "@sessionMore": {"description": "Tooltip and accessible name of the … button on a session row, which opens its menu (rename, close and so on)."},
+  "sessionQuote": "“{message}”",
+  "@sessionQuote": {
+    "description": "Subtitle of a session row whose agent waits for the user: the agent's own message, quoted to show it is the agent's words, not glaterm's. Use the quotation marks of the language.",
+    "placeholders": {"message": {"type": "String", "example": "Allow editing src/main.go?"}}
+  }
 }
