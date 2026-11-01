@@ -123,7 +123,8 @@ func SessionRow(c *ui.Context, s Session, selected bool, menu []MenuItem) Sessio
 	}
 	row.Children(func() {
 		sessionIcon(c, t, s, surface, st.since).Opacity(content)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space(.5)).Opacity(content).Children(func() {
+		// The name keeps some room beside a long Resume button.
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(theme.Space(16)).Gap(theme.Space(.5)).Opacity(content).Children(func() {
 			ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Baseline).Children(func() {
 				ui.Text(c, name).SingleLine().Grow(1).MinWidth(0).
 					FontSize(t.Type.BodyStrong.Size).FontWeight(t.Type.BodyStrong.Weight).TextColor(tr.Title)
@@ -137,10 +138,10 @@ func SessionRow(c *ui.Context, s Session, selected bool, menu []MenuItem) Sessio
 			}
 		})
 		if s.State == SessionResumable {
-			res.Resume = Button(c, Secondary, msgs.SessionResume(), Compact()).Clicked()
+			res.Resume = Button(c, Secondary, msgs.SessionResume()).Shrink(0).Clicked()
 		}
 		if len(menu) > 0 {
-			more := IconButton(c, icons.Ellipsis, msgs.SessionMore(), Compact())
+			more := IconButton(c, icons.Ellipsis, msgs.SessionMore()).Shrink(0)
 			if !selected && !hovered && !st.menu && !more.FocusVisible() {
 				// Out of sight, keeping its room, so that the row does not
 				// reflow as the pointer comes.
