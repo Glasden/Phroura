@@ -145,8 +145,12 @@ type Layout struct {
 	Sidebar              Range   // width of the left column
 	RightPane            Range   // width of the right island; Max is unused, see RightPaneMaxFraction
 	RightPaneMaxFraction float32 // the right island is at most this fraction of the window's width
-	CommandEntry         struct{ Width, Height float32 }
-	CommandPalette       float32 // width of the command palette
+	// CenterMin is the width the terminal island keeps as the window
+	// narrows: the right island gives way first, then the left column,
+	// each down to its Min.
+	CenterMin      float32
+	CommandEntry   struct{ Width, Height float32 }
+	CommandPalette float32 // width of the command palette
 	// TerminalPadding is the padding inside the terminal (terminal.Options.Padding),
 	// a build-time constant: the plugin has no setter for it.
 	TerminalPadding struct{ X, Y float32 }
@@ -195,6 +199,7 @@ func layout() Layout {
 		Sidebar:              Range{Default: 240, Min: 200, Max: 360},
 		RightPane:            Range{Default: 492, Min: 360},
 		RightPaneMaxFraction: .5,
+		CenterMin:            360,
 		CommandPalette:       560,
 	}
 	l.CommandEntry.Width, l.CommandEntry.Height = 400, 30
