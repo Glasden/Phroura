@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,144 @@ func mustParse(t *testing.T, text string) *Config {
 		t.Fatalf("ParseConfig: %v", err)
 	}
 	return cfg
+}
+
+func TestHosts(t *testing.T) {
+	tests := []struct {
+		name, config string
+		want         []string
+	}{
+		{"empty", "", nil},
+		{"global options", "User global\n", nil},
+		{"order and multiple aliases", "Host a b c\nHost d\n", []string{"a", "b", "c", "d"}},
+		{"wildcards and negations", "Host * ?.example !negative One\nHost two* thr?e !four\nHost Five\n", []string{"One", "Five"}},
+		{"excluded by own block", "Host foo !FOO\nHost dev !d*\nHost Good !bad\nHost !* Nope\nHost foo\n", []string{"Good", "foo"}},
+		{"first spelling wins", "Host Ora1 ora1 ORA1\nHost Bar\nHost oRa1 bAR\n", []string{"Ora1", "Bar"}},
+		{"Match blocks", "User global\nMatch host hidden\nUser skipped\nHost First\nMatch host Hidden Second\nUser skipped\nHost Last\n", []string{"First", "Last"}},
+		{"tokens stay literal", "Host %h %% %n\n", []string{"%h", "%%", "%n"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := ParseConfig(strings.NewReader(tt.config), t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.Hosts(); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Hosts() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+	var cfg *Config
+	if got := cfg.Hosts(); got != nil {
+		t.Errorf("nil Config Hosts() = %q, want nil", got)
+	}
+	if got := new(Config).Hosts(); got != nil {
+		t.Errorf("zero Config Hosts() = %q, want nil", got)
+	}
+}
+
+func TestTargetConfig(t *testing.T) {
+	home := t.TempDir()
+	cfg, err := ParseConfig(strings.NewReader(`
+Host ora1
+  HostName 127.0.0.1
+  User configured
+  Port 2201
+  IdentityFile ~/.ssh/id_%r_%p
+  UserKnownHostsFile ~/.ssh/known_hosts
+  HostKeyAlias KEY.EXAMPLE
+  ProxyJump jump
+  IdentitiesOnly yes
+  ConnectTimeout 7
+`), home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		spec, user string
+		port       int
+	}{
+		{"ora1", "configured", 2201},
+		{"bob@ora1", "bob", 2201},
+		{"ora1:2222", "configured", 2222},
+		{"bob@ora1:2222", "bob", 2222},
+		{"ssh://bob@ora1:2222", "bob", 2222},
+		{" \tora1\r\n", "configured", 2201},
+	}
+	for _, tt := range tests {
+		t.Run(tt.spec, func(t *testing.T) {
+			want := HostConfig{
+				Alias: "ora1", HostName: "127.0.0.1", User: tt.user, Port: tt.port,
+				IdentityFiles:       []string{filepath.Join(home, ".ssh", "id_"+tt.user+"_"+strconv.Itoa(tt.port))},
+				UserKnownHostsFiles: []string{filepath.Join(home, ".ssh", "known_hosts")},
+				HostKeyAlias:        "key.example", ProxyJump: "jump", IdentitiesOnly: true,
+				ConnectTimeout: 7 * time.Second, ServerAliveCountMax: DefaultServerAliveCountMax,
+			}
+			got, err := cfg.Target(tt.spec)
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("Target(%q) = %+v, %v; want %+v", tt.spec, got, err, want)
+			}
+		})
+	}
+	for _, alias := range []string{"ora1", "Ora1", "other"} {
+		got, err := cfg.Target(alias)
+		if want := cfg.Lookup(alias); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("Target(%q) = %+v, %v; want Lookup result %+v", alias, got, err, want)
+		}
+	}
+}
+
+func TestTargetNilConfig(t *testing.T) {
+	var cfg *Config
+	tests := []struct {
+		spec, host, user string
+		port             int
+	}{
+		{"host", "host", "", 22},
+		{"user@host:2222", "host", "user", 2222},
+		{"[::1]:2222", "::1", "", 2222},
+		{"[::1]", "::1", "", 22},
+		{"user@[::1]:2222", "::1", "user", 2222},
+		{"::1", "::1", "", 22},
+		{"ssh://user@host:2222", "host", "user", 2222},
+		{"host:1", "host", "", 1},
+		{"host:65535", "host", "", 65535},
+		{strings.Repeat("a", 255), strings.Repeat("a", 255), "", 22},
+		{strings.Repeat("界", 85), strings.Repeat("界", 85), "", 22},
+	}
+	for _, tt := range tests {
+		t.Run(tt.spec, func(t *testing.T) {
+			want := defaults(tt.host)
+			want.Port = tt.port
+			if tt.user != "" {
+				want.User = tt.user
+			}
+			got, err := cfg.Target(tt.spec)
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("Target(%q) = %+v, %v; want %+v", tt.spec, got, err, want)
+			}
+		})
+	}
+}
+
+func TestTargetErrors(t *testing.T) {
+	var cfg *Config
+	for _, spec := range []string{
+		"", " \t\r\n", "host name", "user @host", "host\nname", "host\tname",
+		"host\rname", "host\x00name", "host\x1bname", "host\x7fname", "host\u0080name", "host\u00a0name",
+		"-host", "user@-host", "ssh://-host", "ssh://user@-host:22", "[-host]:22",
+		"@host", "user@", ":22", "[]", "[]:22", "[::1", "[::1]junk", "ssh://",
+		"host:0", "host:-1", "host:65536", "host:999999999999999999999999", "host:abc",
+		"[::1]:0", "[::1]:65536", "a,b", "a,", ",a", "user,name@host",
+		strings.Repeat("a", 256), strings.Repeat("界", 86),
+	} {
+		t.Run(spec, func(t *testing.T) {
+			got, err := cfg.Target(spec)
+			if err == nil || !strings.HasPrefix(err.Error(), "ssh: ") || !reflect.DeepEqual(got, HostConfig{}) {
+				t.Fatalf("Target(%q) = %+v, %v; want zero config and target error", spec, got, err)
+			}
+		})
+	}
 }
 
 func TestLookup(t *testing.T) {

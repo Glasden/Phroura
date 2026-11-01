@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Defaults applied by Lookup and Dial.
@@ -78,8 +79,9 @@ type block struct {
 }
 
 type hostPattern struct {
-	pattern string // lower case
-	negate  bool
+	original string // as written, for the host list
+	pattern  string // lower case
+	negate   bool
 }
 
 type option struct {
@@ -172,7 +174,7 @@ func ParseConfig(r io.Reader, home string) (*Config, error) {
 			}
 			b := block{}
 			for _, a := range args {
-				p := hostPattern{pattern: strings.ToLower(a)}
+				p := hostPattern{original: a, pattern: strings.ToLower(a)}
 				if strings.HasPrefix(p.pattern, "!") {
 					p.negate, p.pattern = true, p.pattern[1:]
 				}
@@ -426,6 +428,56 @@ func matchPattern(pattern, s string) bool {
 		p++
 	}
 	return p == len(pattern)
+}
+
+// Hosts lists literal Host aliases in file order, preserving the first spelling
+// of each case-insensitive name. Patterns excluded by their own block are skipped.
+// A nil Config or one with no literal aliases returns nil. Tokens are not expanded.
+func (c *Config) Hosts() []string {
+	if c == nil {
+		return nil
+	}
+	var hosts []string
+	seen := make(map[string]bool)
+	for i := range c.blocks {
+		b := &c.blocks[i]
+		for _, p := range b.patterns {
+			if p.negate || strings.ContainsAny(p.pattern, "*?") || seen[p.pattern] || !b.matches(p.pattern) {
+				continue
+			}
+			seen[p.pattern] = true
+			hosts = append(hosts, p.original)
+		}
+	}
+	return hosts
+}
+
+// Target resolves one [user@]host[:port] target using the ProxyJump syntax,
+// including ssh:// and bracketed IPv6. Explicit user and port override the config.
+// It trims surrounding whitespace and rejects empty targets, targets over 255
+// bytes, internal whitespace or controls, multiple hops and hosts starting with -.
+// A nil Config uses the same defaults as Lookup.
+func (c *Config) Target(spec string) (HostConfig, error) {
+	spec = strings.TrimSpace(spec)
+	if len(spec) == 0 || len(spec) > 255 {
+		return HostConfig{}, errors.New("ssh: target must be 1-255 bytes")
+	}
+	for _, r := range spec {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
+			return HostConfig{}, errors.New("ssh: target must not contain whitespace or control characters")
+		}
+	}
+	if strings.Contains(spec, ",") {
+		return HostConfig{}, errors.New("ssh: target must contain exactly one host")
+	}
+	hop, err := parseJump(spec)
+	if err != nil {
+		return HostConfig{}, fmt.Errorf("ssh: invalid target: %w", err)
+	}
+	if strings.HasPrefix(hop.host, "-") {
+		return HostConfig{}, errors.New("ssh: target host must not start with -")
+	}
+	return c.lookup(hop.host, hop.user, hop.port), nil
 }
 
 // Lookup resolves the configuration for alias: the first value obtained for

@@ -17,6 +17,12 @@
 // take several patterns with the * and ? wildcards and !negation (a matching
 // negated pattern excludes the block).
 //
+// Config.Hosts lists literal aliases for the connection picker in file order,
+// preserving the first spelling and skipping wildcards, negations and aliases
+// excluded by their own block. Config.Target resolves one connection input using
+// ProxyJump's [user@]host[:port] syntax (including ssh:// and bracketed IPv6),
+// with explicit user and port taking precedence over matching Host options.
+//
 // Supported keywords: Host, HostName, HostKeyAlias, User, Port, IdentityFile,
 // IdentitiesOnly, ProxyJump, ProxyCommand (recorded only so that Dial can
 // refuse it), UserKnownHostsFile, StrictHostKeyChecking,
