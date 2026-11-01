@@ -58,7 +58,8 @@ func TestHookProcess(t *testing.T) {
 			// settings, and always give a HOME, so that nothing reaches the
 			// real ~/.glaterm.
 			home := shortTempDir(t)
-			env := []string{"PATH=" + os.Getenv("PATH"), hookTestProcess + "=1", "HOME=" + home}
+			// GORACE: a -race build otherwise sleeps 1s before it exits.
+			env := []string{"PATH=" + os.Getenv("PATH"), hookTestProcess + "=1", "HOME=" + home, "GORACE=atexit_sleep_ms=0"}
 			if tc.missingHome {
 				env[2] = "HOME=" + filepath.Join(home, "missing")
 			} else if tc.socket != "" {
