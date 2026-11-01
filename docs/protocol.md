@@ -911,6 +911,7 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 | `glaterm version [--json]` | 本地执行 | ✗ |
 | `glaterm serve --stdio` | 通道 B（终端内部使用） | — |
 
+- `version --json` 输出 `{"version": "0.1.0", "protocol": 1, "sha256": "<十六进制>"}`。`sha256` 是正在运行的可执行文件（`/proc/self/exe`）的哈希，终端部署时用它判断服务器上的 helper 是不是内嵌的那份（§3）；读不了时为空字符串。
 - 需要用户操作的命令，CLI 默认传 `wait: 60`，`--wait S` 可以覆盖。`preview` 也默认传 60：目标是否需要确认取决于终端的设置（§5.3），CLI 无从得知；不需要确认时终端忽略 `wait`。
 - 所有在线命令都支持 `--json`：stdout 原样输出 JSON-RPC 的 `result`。
 

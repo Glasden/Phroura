@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -878,12 +880,26 @@ func TestVersion(t *testing.T) {
 	var v struct {
 		Version  string `json:"version"`
 		Protocol int    `json:"protocol"`
+		SHA256   string `json:"sha256"`
 	}
 	if err := json.Unmarshal([]byte(stdout), &v); err != nil || code != 0 || stderr != "" ||
 		v.Version != version.Version || v.Protocol != proto.Version || !strings.HasSuffix(stdout, "}\n") {
 		t.Errorf("got %d %q %q", code, stdout, stderr)
 	}
-	if want := fmt.Sprintf(`{"version":%q,"protocol":%d}`+"\n", version.Version, proto.Version); stdout != want {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(b)
+	wantSum := hex.EncodeToString(sum[:])
+	if v.SHA256 != wantSum {
+		t.Fatalf("sha256 %q, want executable hash %q", v.SHA256, wantSum)
+	}
+	if want := fmt.Sprintf(`{"version":%q,"protocol":%d,"sha256":%q}`+"\n", version.Version, proto.Version, wantSum); stdout != want {
 		t.Errorf("got %q, want %q", stdout, want)
 	}
 }

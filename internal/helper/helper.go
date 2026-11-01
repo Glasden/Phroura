@@ -9,6 +9,8 @@
 package helper
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -228,7 +230,8 @@ func (c *cli) version(args []string) int {
 		b, err := json.Marshal(struct {
 			Version  string `json:"version"`
 			Protocol int    `json:"protocol"`
-		}{version.Version, proto.Version})
+			SHA256   string `json:"sha256"`
+		}{version.Version, proto.Version, executableSHA256()})
 		if err != nil {
 			return c.fail(err)
 		}
@@ -237,6 +240,20 @@ func (c *cli) version(args []string) int {
 	}
 	fmt.Fprintf(c.stdout, "glaterm %s (protocol %d)\n", version.Version, proto.Version)
 	return proto.ExitOK
+}
+
+// executableSHA256 hashes the running inode, even after its path is replaced.
+func executableSHA256() string {
+	f, err := os.Open("/proc/self/exe")
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // ping checks that the terminal answers.
