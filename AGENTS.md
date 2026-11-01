@@ -70,6 +70,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 6. **`glaterm hook` 永远以退出码 0 退出、stdout 不输出任何内容、1 秒内结束。** Claude Code 会把部分 hook 的 stdout 加进对话上下文；hook 报错或卡住会打断 agent。守护：待加测试。
 7. **helper 不假设服务器上装了什么。** 静态链接，只依赖 Go 标准库和 `/proc`；tmux、git 是可选依赖，缺了就降级，不能整体失败。守护：`CGO_ENABLED=0` 构建，待加无 tmux 环境的测试。
 8. **主线程不做阻塞 I/O。** mygo 的 view、事件监听、`OpenLink` 这类回调都跑在主线程上。SSH、SFTP 调用放进 goroutine，结果用 `Window.Update` 回到主线程。终端界面卡住是致命的。守护：代码评审，暂无自动检查。
+9. **颜色只从主题 token 取，`internal/ui/theme` 以外不写颜色字面量。** 对比度和"窑红只表示需要你处理"（DESIGN §5）只有在颜色集中管理时才守得住；组件用 `theme.Of(c)`。守护：`internal/ui/theme` 的 `TestNoColorLiteralsOutsideTheme`（`spikes/` 除外）和 `TestContrast`。
 
 ## 常见任务的固定顺序
 

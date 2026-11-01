@@ -11,7 +11,6 @@
 ## 骨架
 
 - **正式的终端**：`cmd/glaterm` 和 `internal/ui` 还没有，S1 的界面在 `spikes/01-mainlink/app`。从 S1 移植，并处理它 README 里的"发现"和"移植清单"；状态里存拼好的英文的地方改成枚举（DESIGN §10）。
-- **主题包** `internal/ui/theme`（DESIGN §4–§7）：三层 token、`colorx`、每帧 `SetTheme`、终端配色。做完的标准：对比度测试通过；扫描测试守住"主题包以外不写颜色字面量"，并把这条加进 AGENTS.md 不变量。
 - **字体**（DESIGN §6）：子集化的 Inter、JetBrains Mono 和 OFL 许可证内嵌进 `internal/ui/fonts`，启动时注册；总大小 ≤ 600 KB。
 - **i18n 骨架**（DESIGN §10）：`mygo.json`、`internal/ui/locales` 的 en/zh-Hans 目录、目录完整性测试、硬编码文字扫描、en-XA 运行时测试。
 - **基础组件**（DESIGN §9）：基于 `*Base` 的按钮、会话行、标签条、分段控件、开关、下拉、弹出层、对话框、toast，自写的三栏 Pane，Lucide 图标子集，不可信文本的清洗函数。

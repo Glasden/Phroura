@@ -114,7 +114,7 @@
 2. **语义层**：深色、浅色各一套，名字表达用途（§5.1）。组件只读这一层或下一层。
 3. **组件层**：按组件分组的结构体，比如 `Button.Primary`、`SessionRow`、`Card`、`DrawerPanel`，值引用语义层。
 
-主题包以外不写 `ui.Hex`、`ui.RGBA` 字面量（扫描测试守护，见 PROGRESS）。尺寸也只从 token 取，这一条暂时靠代码评审。
+主题包以外不写 `ui.Hex`、`ui.RGB`、`ui.RGBA`、`ui.Oklch`、`ui.Color{…}` 字面量（`internal/ui/theme` 的 `TestNoColorLiteralsOutsideTheme` 守护，`spikes/` 除外）。尺寸也只从 token 取，这一条暂时靠代码评审。
 
 ### 4.2 和 mygo 的衔接
 
@@ -172,14 +172,14 @@
 | `Inverse` | `#F5F4EF` | `#1A1918` | 主要按钮、开着的开关、勾选框、进度条 |
 | `OnInverse` | `#1A1918` | `#FAF9F5` | 反色底上的文字 |
 | `Accent` | `#D3654C` | `#D3654C` | 窑红，见 §5.3。卡片描边和浅底由它派生 |
-| `AccentInk` | `#DF8570` | `#934C3C` | 强调色用作文字时 |
+| `AccentInk` | `#DF8570` | `#914B3B` | 强调色用作文字时 |
 | `AccentDot` | `#D3654C` | `#BA5943` | 强调色用作圆点时（浅色下原色在 `Base` 上不到 3:1） |
 | `AccentSoft` | `Accent` 18% | `Accent` 15% | 强调色的浅底（新端口标记） |
-| `Success` | `#86B96E` | `#3B7129` | 运行中、成功 |
-| `Warning` | `#E3B860` | `#835E0F` | 警告、git M |
-| `Danger` | `#E8806B` | `#AD402C` | 出错、危险操作 |
-| `Info` | `#86B0DD` | `#2D62A6` | 提示、git R |
-| `Idle` | `#7C7B74` | `#82817A` | 空闲状态点，只用于圆点 |
+| `Success` | `#86B96E` | `#366B23` | 运行中、成功 |
+| `Warning` | `#E3B860` | `#7D5904` | 警告、git M |
+| `Danger` | `#E8806B` | `#A73B27` | 出错、危险操作 |
+| `Info` | `#86B0DD` | `#2B60A3` | 提示、git R |
+| `Idle` | `#82817A` | `#787770` | 空闲状态点，只用于圆点 |
 | `Selection` | `Accent` 28% | `Accent` 22% | 文字选区（输入框和终端） |
 | `FocusRing` | `Text` 60% | `Text` 55% | 键盘焦点环，2 px，和元素之间隔 2 px |
 | `Scrollbar` | `Text` 22% | `Text` 22% | 滚动条 |
@@ -190,14 +190,14 @@
 
 ### 5.2 对比度要求
 
-- **文字和它所在的底色之间 ≥ 4.5:1。** 两种模式下，`Text`、`TextSecondary`、`TextMuted`、`AccentInk` 和各状态色，放在四层底色和"`Base` 叠加 `StateHover`"上都满足。最紧的几对：
-  - 浅色 `Base` 上的 `Success`（4.53）、`Warning`（4.54）、`Danger`（4.57）；
+- **文字和它所在的底色之间 ≥ 4.5:1。** 两种模式下，`Text`、`TextSecondary`、`TextMuted`、`AccentInk` 和各状态色，放在四层底色和"`Base`、`Raised`、`Stage` 叠加 `StateHover`"（悬停的会话行、按钮、标签）上都满足。最紧的几对：
+  - 浅色"`Base` 叠加 `StateHover`"上的 `Info`、`Warning`、`Danger`（4.51）、`Success`（4.53）、`AccentInk`（4.55）；
   - 深色 `Overlay` 上的 `TextMuted`（4.63）。
 
-  改动这些值时重跑对比度测试。
-- **叠加 `StateActive` 的行**（选中的会话行、命令面板的高亮行）：状态文字和 `TextMuted` 在叠加后的底色上不到 4.5:1（比如浅色 `Danger` 只有 3.96，深色命令面板里的 `TextMuted` 只有 3.60）。所以这种行里的副标题、说明、快捷键提示一律改用 `TextSecondary`，状态只靠圆点表达。
-- **只用作圆点和图标时 ≥ 3:1。** `Idle` 只能这么用；强调色的圆点用 `AccentDot`。
-- 原始的 `Accent` 当文字用不达标（深色在 `Stage` 上只有 4.14:1），所以强调色的文字一律用 `AccentInk`：深色是 Accent 和白色按 80:20 混合，浅色是 Accent 和 `#1A1918` 按 68:32 混合，都在 OKLab 空间里混。
+  改动这些值时重跑对比度测试（`internal/ui/theme` 的 `TestContrast`）。浅色的四个状态色和 `AccentInk` 起初的取值只在 `Base` 上达标，悬停后跌到 4.2 左右，2026-11-01 实现主题包时把它们的 OKLab 亮度各降了约 0.02。
+- **只用 `Text` 和 `TextSecondary` 的行**：叠加 `StateActive` 的行（选中的会话行和标签、命令面板的高亮行），以及 `Overlay` 上叠加 `StateHover` 的行（菜单、弹出层里悬停的行）。状态文字、`TextMuted` 和 `AccentInk` 在这些底色上不到 4.5:1（比如浅色"`Base` 叠加 `StateActive`"上的 `Danger` 只有 3.96，深色"`Overlay` 叠加 `StateHover`"上的 `TextMuted` 只有 3.92），所以这种行里的副标题、说明、快捷键提示一律改用 `TextSecondary`，状态只靠圆点表达。
+- **只用作圆点和图标时 ≥ 3:1。** 底色是四层、它们叠加 `StateHover` 后的结果，以及 `Base`、`Raised`、`Stage` 叠加 `StateActive`（选中的行保留状态点）。`Overlay` 上的菜单和弹出层的行只放图标，不放状态点。`Idle` 只能当圆点用；强调色的圆点用 `AccentDot`。
+- 原始的 `Accent` 当文字用不达标（深色在 `Stage` 上只有 4.14:1），所以强调色的文字一律用 `AccentInk`：深色从 Accent 和白色按 80:20 混合起，浅色从 Accent 和 `#1A1918` 按 68:32 混合起，都在 OKLab 空间里混，每次多混 1%，直到在上面所有文字底色上达标。窑红在深色下 80:20 就达标，浅色要到 67:33。用户改用 Windows 强调色时按同样的方法计算；`AccentDot` 从强调色本身起，向 `Text` 每次混 1%，直到在所有圆点底色上达标。
 
 ### 5.3 强调色用在哪里
 
@@ -230,10 +230,10 @@
 | cursor | `Text` | `Text` | 光标用中性色（原则 2） |
 | selection | `Selection` | `Selection` | |
 | brightBlack（暗淡文字） | `#9C9A92` | `#5C5B56` | agent 的灰字常用这一色，必须 ≥ 4.5:1 |
-| red | `#E27A64` | `#AD402C` | |
-| green | `#93C47D` | `#3B7129` | |
-| yellow | `#E3B860` | `#835E0F` | |
-| blue | `#86B0DD` | `#2D62A6` | |
+| red | `#E27A64` | `#A73B27` | |
+| green | `#93C47D` | `#366B23` | |
+| yellow | `#E3B860` | `#7D5904` | |
+| blue | `#86B0DD` | `#2B60A3` | |
 | magenta | `#C79FDC` | `#87479A` | |
 | cyan | `#74C5B4` | `#1D7568` | |
 
@@ -419,9 +419,11 @@ mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Se
 | 主要 | `Inverse` / `OnInverse` | `Inverse` 和 `Base` 按 88:12 混合 | 按 80:20 混合，缩放 0.97 | 透明度 40% |
 | 次要 | 透明，`Border` 描边 | 叠加 `StateHover` | 叠加 `StateActive`，缩放 0.97 | 透明度 40% |
 | 幽灵 | 透明，`TextSecondary` | 叠加 `StateHover`，文字变 `Text` | 叠加 `StateActive` | 透明度 40% |
-| 危险 | 透明，`Danger` | 叠加 `Danger` 12% | 叠加 `Danger` 18% | 透明度 40% |
+| 危险 | 透明，`Danger` | 叠加 `Danger` 12%，文字换成悬停色 | 叠加 `Danger` 18%，文字换成悬停色 | 透明度 40% |
 
 所有变体的键盘焦点都显示 `FocusRing`。
+
+危险按钮的悬停色：`Danger` 叠在自己 12% 或 18% 的底色上不到 4.5:1（深色 `Overlay` 上低到 3.2），所以悬停和按下时的文字从 `Danger` 起向 `Text` 每次混 1%，直到在四层底色叠两种底色后都达标：深色约 `#EE9A88`，浅色约 `#903726`，由主题包计算。
 
 ### 9.2 会话行
 
@@ -772,7 +774,7 @@ origin 解析不到会话的内容（protocol §5.6 第 1 条）放进"未归属
 
 | 级别 | 检查内容 |
 |---|---|
-| 1 单元测试 | ① 对比度测试：两种模式加高对比度下，每一对"文字/底色"满足 §5.2，底色包括四层和 `Base`、`Raised`、`Overlay` 叠加 `StateHover` / `StateActive` 后的结果；`StateActive` 行按 §5.2 的规则检查 `TextSecondary`。② 扫描源码：主题包以外没有颜色字面量。③ i18n 目录测试：zh-Hans 缺 key、参数名不一致、plural 缺类别、源 key 缺 `@description` 都会报错；生成的代码要是最新的（`go generate` 之后 `git diff --exit-code`）。④ 扫描 `ui.Text` 等函数的字符串字面量参数，找出硬编码的界面文字。⑤ 不可信文本的清洗函数：控制字符、双向控制符、换行、超长、URL userinfo、punycode |
+| 1 单元测试 | ① 对比度测试：两种模式、高对比度开关、窑红和一组 Windows 强调色的每种组合下，每一对"文字/底色"和"圆点/底色"都满足 §5.2，底色集合按 §5.2 各条；只用 `Text` 和 `TextSecondary` 的行单独检查。② 扫描源码：主题包以外没有颜色字面量。③ i18n 目录测试：zh-Hans 缺 key、参数名不一致、plural 缺类别、源 key 缺 `@description` 都会报错；生成的代码要是最新的（`go generate` 之后 `git diff --exit-code`）。④ 扫描 `ui.Text` 等函数的字符串字面量参数，找出硬编码的界面文字。⑤ 不可信文本的清洗函数：控制字符、双向控制符、换行、超长、URL userinfo、punycode |
 | 2 无窗口界面测试 | ① 主界面、五种抽屉状态、设置页、各种卡片和空状态，按 {深色, 浅色} × {zh-Hans, en, en-XA} 用 `tt.Image()` 导出截图，用 `c.DisableAnimations()` 保证画面稳定，导出后自己看一遍。② en-XA 下 `tt.Texts()` 除了白名单里的数据（会话名、路径、终端内容），都带方括号。③ 焦点测试：模拟 agent 请求出现，断言焦点还在终端上、当前标签没有变。④ 误点测试：卡片出现后 500 ms 内的点击不触发"允许"。⑤ 用 `tt.Advance` 确认弹出层和对话框的进出动画能播放（§13）。字体列表在测试里换成固定的列表，因为 Linux 上没有 Segoe 和雅黑 |
 | 4 Windows 真机 | ① 字体的实际渲染（ClearType、中文回退、emoji）。② `Segoe UI Variable` 在 `FontFamilies()` 里的确切名字。③ 中英文混排时行高是否稳定。④ WebView 上方浮层的绘制和点击（S5）。⑤ 终端满屏输出时叠加状态点动画的帧耗时（`MYGO_FRAME_STATS=all`）。⑥ 用 `MYGO_LOCALE=en-XA` 启动看截断 |
 
