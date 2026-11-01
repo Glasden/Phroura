@@ -62,7 +62,7 @@ func TestPseudoLocalized(t *testing.T) {
 
 // neverTranslated are texts glaterm shows as they are in every language
 // (§10): its name, key names, and language names in their own language.
-var neverTranslated = []string{"glaterm", "Ctrl+Shift+P", "Esc", i18n.Autonym("zh-Hans"), i18n.Autonym("en")}
+var neverTranslated = []string{"glaterm", "Ctrl+Shift+P", "Esc", "Enter", i18n.Autonym("zh-Hans"), i18n.Autonym("en")}
 
 var (
 	noLetters = regexp.MustCompile(`^[^\pL]*$`)

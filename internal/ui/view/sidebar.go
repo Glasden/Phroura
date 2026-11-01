@@ -48,6 +48,11 @@ func sidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 		})
 		ui.Scroll(c).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 			ui.Column(c).Padding(0, room).Gap(theme.Space(.5)).Children(func() {
+				if m.Start {
+					// Before the first connection, the sessions are only the
+					// ones asked for at start, not yet the server's.
+					return
+				}
 				if m.NoTmux {
 					noTmux(c, t)
 				}
@@ -207,7 +212,8 @@ func newButton(c *ui.Context, m *Model, from newFrom) ui.Element {
 	if m.NoTmux {
 		label = tx.SidebarNoTmuxDisabled()
 	}
-	b := widget.IconButton(c, icons.Plus, label, widget.Disabled(m.NoTmux))
+	// Before the first connection there is no server to make it on.
+	b := widget.IconButton(c, icons.Plus, label, widget.Disabled(m.NoTmux || m.Start))
 	newSessionPopover(c, theme.Of(c), m, b, from)
 	return b
 }

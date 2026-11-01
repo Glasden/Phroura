@@ -38,6 +38,14 @@ type Model struct {
 	Host  Host
 	Panes widget.Panes
 
+	// Start shows the start page in the terminal island in place of the
+	// tabs (§9.14, §9.15): until the window's connection first comes up,
+	// while it is made and when it failed. The status bar tells its state.
+	Start bool
+	// Hosts is the host list of the start page and of the title bar's
+	// switcher (§9.14).
+	Hosts HostList
+
 	// Groups are the sessions on the server by project (§9.13).
 	Groups []Group
 	// Mounted are the sessions with a terminal tab, in the tab bar's order
@@ -93,6 +101,10 @@ type Model struct {
 
 	focus focusState
 	forms sessionForms
+	// start and switcher: the host lists of the start page and of the
+	// title bar (§9.14).
+	start    hostsState
+	switcher switcherState
 	// history: the groups whose history is open, by directory.
 	history map[string]bool
 }
@@ -113,6 +125,35 @@ type Host struct {
 	Problem ConnProblem
 }
 
+// HostList is what the window can connect to (§9.14): the hosts it
+// connected to before, most recent first, then the other Host aliases of
+// ~/.ssh/config in the file's order.
+type HostList struct {
+	Entries []HostEntry
+	// Loaded is false until ~/.ssh/config and the recent hosts are read.
+	Loaded bool
+	// ConfigProblem is set when ~/.ssh/config exists but could not be
+	// read: Entries holds the recent hosts only.
+	ConfigProblem bool
+}
+
+// HostEntry is one host of the list. The one being connected to, or whose
+// connection failed, is the one whose Target is Host.Alias.
+type HostEntry struct {
+	// Target is what DoConnect takes: a Host alias of ~/.ssh/config, or
+	// "[user@]host[:port]" as the user typed it.
+	Target string
+	// Address is where Target leads as ~/.ssh/config resolves it,
+	// "user@hostname" with ":port" when not 22; "" when it would only
+	// repeat Target.
+	Address string
+	// Used is when the window last connected to it; zero for never.
+	Used time.Time
+	// Config marks a Host alias of ~/.ssh/config: only the others, typed
+	// once, can be forgotten (DoForgetHost).
+	Config bool
+}
+
 // ConnState is the connection's state, as the status bar shows it.
 type ConnState int
 
@@ -121,6 +162,8 @@ const (
 	ConnConnecting
 	ConnReconnecting
 	ConnDisconnected
+	// ConnIdle: no host chosen yet; the start page shows (§9.14).
+	ConnIdle
 )
 
 // ConnProblem is why a connection is down (§9.10).
@@ -594,7 +637,7 @@ type Action struct {
 	Dir     string // Project's directory on the server
 	Agent   string // an agent's kind, of Settings.Agents
 	Tab     string // a right island tab's ID
-	Name    string // a session's name the user typed
+	Name    string // a session's name the user typed; the host, for DoConnect and DoForgetHost
 	ID      string // an agent conversation's ID, for DoResume
 }
 
@@ -621,7 +664,14 @@ const (
 	// DoResume makes a session in Dir resuming Agent's conversation ID
 	// (ADR-0006).
 	DoResume
-	DoSwitchHost // open the host list (§9.14)
+	// DoSwitchHost tells that the user opened the host list (§9.14): the
+	// app reads ~/.ssh/config again, so that edits show.
+	DoSwitchHost
+	// DoConnect connects the window to Name, a HostEntry's Target or what
+	// the user typed (§9.14), leaving the server it is connected to.
+	DoConnect
+	// DoForgetHost takes Name out of the recent hosts.
+	DoForgetHost
 	// DoRedeployHelper checks the server's helper again and deploys this
 	// build's where it differs (protocol §3).
 	DoRedeployHelper

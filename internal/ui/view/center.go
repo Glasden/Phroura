@@ -17,6 +17,11 @@ func center(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 	tx := locales.In(c.Locale())
 	ti := t.TerminalIsland
 	ti.Elevation.Apply(slot.Background(ti.Background).Radius(ti.Radius)).Clip().Column().Children(func() {
+		if m.Start {
+			// No connection yet: no tabs to show, nor sessions to make.
+			startPage(c, t, m)
+			return
+		}
 		ui.Row(c).Height(t.Height.TabBar).Shrink(0).AlignItems(ui.Center).Padding(0, theme.Space(2), 0, 0).
 			BorderWidth(0, 0, 1, 0).BorderColor(t.Color.Hairline).Children(func() {
 			tabs := make([]widget.Tab, len(m.Mounted))

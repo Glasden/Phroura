@@ -155,6 +155,8 @@ type Layout struct {
 	MenuMin        float32 // least width of a menu (§9)
 	FontPicker     float32 // width of the font picker's popover, at least its trigger's (§9)
 	NewSession     float32 // width of the new-session popover (§9.13)
+	StartPage      float32 // most width of the start page's column (§9.14)
+	HostSwitcher   float32 // width of the title bar's host list popover (§9.14)
 	// TerminalPadding is the padding inside the terminal (terminal.Options.Padding),
 	// a build-time constant: the plugin has no setter for it.
 	TerminalPadding struct{ X, Y float32 }
@@ -209,6 +211,8 @@ func layout() Layout {
 		MenuMin:              180,
 		FontPicker:           300,
 		NewSession:           320,
+		StartPage:            520,
+		HostSwitcher:         400,
 	}
 	l.CommandEntry.Width, l.CommandEntry.Height = 400, 30
 	l.TerminalPadding.X, l.TerminalPadding.Y = 16, 12

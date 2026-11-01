@@ -379,3 +379,28 @@ func apiHistory(l lang) []Conversation {
 	}
 	return h
 }
+
+// fixtureHosts is the start page's and the switcher's hosts (§9.14): two
+// connected to before, one of them typed, then the other aliases of
+// ~/.ssh/config.
+func fixtureHosts(now time.Time) HostList {
+	return HostList{Loaded: true, Entries: []HostEntry{
+		{Target: "ora1", Address: "ubuntu@127.0.0.1:2201", Used: now.Add(-2 * time.Hour), Config: true},
+		{Target: "alice@10.0.0.5:2222", Used: now.Add(-26 * time.Hour)},
+		{Target: "ora1-direct", Address: "ubuntu@198.51.100.11", Config: true},
+		{Target: "dev-hk", Address: "root@203.0.113.6", Config: true},
+		{Target: "build-arm", Address: "ci@10.8.0.12:2200", Config: true},
+	}}
+}
+
+// startModel is the window before it ever connected: the start page in
+// the terminal island, no sessions.
+func startModel(t testing.TB, l lang, now time.Time) *Model {
+	return &Model{
+		Host:     Host{State: ConnIdle},
+		Start:    true,
+		Hosts:    fixtureHosts(now),
+		Panes:    widget.Panes{Left: 240, Right: 492},
+		Settings: Settings{Agents: DefaultAgents()},
+	}
+}

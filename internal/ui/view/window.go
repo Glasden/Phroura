@@ -91,6 +91,9 @@ func hostButton(c *ui.Context, t *theme.Tokens, m *Model) {
 		}
 	}
 	label := textsafe.Line(m.Host.Alias, 64)
+	if label == "" {
+		label = tx.ConnIdle()
+	}
 	if project != "" {
 		label += " · " + textsafe.Line(project, 64)
 	}
@@ -101,13 +104,18 @@ func hostButton(c *ui.Context, t *theme.Tokens, m *Model) {
 		b.Background(t.Color.StateHover)
 	}
 	if b.Clicked() {
-		m.do(Action{Kind: DoSwitchHost})
+		m.switcher.open = !m.switcher.open
+	}
+	if m.switcher.open {
+		b.Background(t.Color.StateActive)
 	}
 	b.Children(func() {
 		dot(c, 6, connColor(t, m.Host.State))
 		text(c, label, t.Type.Label, t.Color.TextSecondary).FontWeight(t.Type.Body.Weight).
 			MaxLines(1).Shrink(1).MinWidth(0)
+		icon(c, icons.ChevronDown, t.Icon.Small, t.Color.TextMuted)
 	})
+	hostSwitcher(c, t, m, b)
 }
 
 // crumbs shows a path of names, the last one the page's.
@@ -160,6 +168,8 @@ func connColor(t *theme.Tokens, s ConnState) ui.Color {
 		return t.Color.Warning
 	case ConnDisconnected:
 		return t.Color.Danger
+	case ConnIdle:
+		return t.Color.TextMuted
 	}
 	return t.Color.Success
 }
@@ -216,6 +226,8 @@ func connStatus(c *ui.Context, t *theme.Tokens, m *Model) {
 		s = tx.ConnReconnecting(1, 0)
 	case ConnDisconnected:
 		s = problemText(tx, m.Host.Problem, alias)
+	case ConnIdle:
+		s = tx.ConnIdle()
 	default:
 		if ms := m.Host.Latency.Milliseconds(); m.Host.Latency > 0 {
 			s = tx.StatusConnected(alias, int(max(ms, 1)))

@@ -3577,3 +3577,267 @@ func FontBuiltIn(name string) string { return In(i18n.Locale()).FontBuiltIn(name
 func (msgs Messages) FontBuiltIn(name string) string {
 	return Catalog.Format(msgs.locale, "fontBuiltIn", map[string]any{"name": name})
 }
+
+// ConnIdle says "Not connected"
+// in the language the app shows.
+//
+// Status bar before the user chose a host to connect to; the start page
+// shows.
+func ConnIdle() string { return In(i18n.Locale()).ConnIdle() }
+
+// ConnIdle says "Not connected"
+// in the language of msgs.
+//
+// Status bar before the user chose a host to connect to; the start page
+// shows.
+func (msgs Messages) ConnIdle() string {
+	return Catalog.Format(msgs.locale, "connIdle", nil)
+}
+
+// StartTitle says "Connect to a server"
+// in the language the app shows.
+//
+// Start page (shown before the window connects): its heading.
+func StartTitle() string { return In(i18n.Locale()).StartTitle() }
+
+// StartTitle says "Connect to a server"
+// in the language of msgs.
+//
+// Start page (shown before the window connects): its heading.
+func (msgs Messages) StartTitle() string {
+	return Catalog.Format(msgs.locale, "startTitle", nil)
+}
+
+// StartDesc says "Pick a host from ~/.ssh/config, or type user@host:port."
+// in the language the app shows.
+//
+// Start page: the line under the heading. ~/.ssh/config is the OpenSSH
+// configuration file and user@host:port the form of an address; keep both
+// as written.
+func StartDesc() string { return In(i18n.Locale()).StartDesc() }
+
+// StartDesc says "Pick a host from ~/.ssh/config, or type user@host:port."
+// in the language of msgs.
+//
+// Start page: the line under the heading. ~/.ssh/config is the OpenSSH
+// configuration file and user@host:port the form of an address; keep both
+// as written.
+func (msgs Messages) StartDesc() string {
+	return Catalog.Format(msgs.locale, "startDesc", nil)
+}
+
+// HostsField says "Host alias or user@host:port"
+// in the language the app shows.
+//
+// Host list (start page and the title bar's host switcher): the field's
+// placeholder and accessible name. Typing filters the hosts; Enter
+// connects. Keep user@host:port as written.
+func HostsField() string { return In(i18n.Locale()).HostsField() }
+
+// HostsField says "Host alias or user@host:port"
+// in the language of msgs.
+//
+// Host list (start page and the title bar's host switcher): the field's
+// placeholder and accessible name. Typing filters the hosts; Enter
+// connects. Keep user@host:port as written.
+func (msgs Messages) HostsField() string {
+	return Catalog.Format(msgs.locale, "hostsField", nil)
+}
+
+// HostsRecent says "Recent"
+// in the language the app shows.
+//
+// Host list: caption over the hosts connected to before.
+func HostsRecent() string { return In(i18n.Locale()).HostsRecent() }
+
+// HostsRecent says "Recent"
+// in the language of msgs.
+//
+// Host list: caption over the hosts connected to before.
+func (msgs Messages) HostsRecent() string {
+	return Catalog.Format(msgs.locale, "hostsRecent", nil)
+}
+
+// HostsFromConfig says "From ~/.ssh/config"
+// in the language the app shows.
+//
+// Host list: caption over the other Host aliases of the OpenSSH
+// configuration file. Keep ~/.ssh/config as written.
+func HostsFromConfig() string { return In(i18n.Locale()).HostsFromConfig() }
+
+// HostsFromConfig says "From ~/.ssh/config"
+// in the language of msgs.
+//
+// Host list: caption over the other Host aliases of the OpenSSH
+// configuration file. Keep ~/.ssh/config as written.
+func (msgs Messages) HostsFromConfig() string {
+	return Catalog.Format(msgs.locale, "hostsFromConfig", nil)
+}
+
+// HostsConnectTyped says "Connect to {target}"
+// in the language the app shows.
+//
+// Host list: the row connecting to what the user typed when it is not a
+// listed host. target is what was typed, as user@host:port.
+func HostsConnectTyped(target string) string { return In(i18n.Locale()).HostsConnectTyped(target) }
+
+// HostsConnectTyped says "Connect to {target}"
+// in the language of msgs.
+//
+// Host list: the row connecting to what the user typed when it is not a
+// listed host. target is what was typed, as user@host:port.
+func (msgs Messages) HostsConnectTyped(target string) string {
+	return Catalog.Format(msgs.locale, "hostsConnectTyped", map[string]any{"target": target})
+}
+
+// HostsConnecting says "Connecting"
+// in the language the app shows.
+//
+// Host list: at the right of the host being connected to, next to a
+// spinner.
+func HostsConnecting() string { return In(i18n.Locale()).HostsConnecting() }
+
+// HostsConnecting says "Connecting"
+// in the language of msgs.
+//
+// Host list: at the right of the host being connected to, next to a
+// spinner.
+func (msgs Messages) HostsConnecting() string {
+	return Catalog.Format(msgs.locale, "hostsConnecting", nil)
+}
+
+// HostsFailed says "Failed"
+// in the language the app shows.
+//
+// Host list: at the right of the host whose connection just failed; the
+// status bar says why.
+func HostsFailed() string { return In(i18n.Locale()).HostsFailed() }
+
+// HostsFailed says "Failed"
+// in the language of msgs.
+//
+// Host list: at the right of the host whose connection just failed; the
+// status bar says why.
+func (msgs Messages) HostsFailed() string {
+	return Catalog.Format(msgs.locale, "hostsFailed", nil)
+}
+
+// HostsConnected says "Connected"
+// in the language the app shows.
+//
+// Host list: at the right of the host the window is connected to.
+func HostsConnected() string { return In(i18n.Locale()).HostsConnected() }
+
+// HostsConnected says "Connected"
+// in the language of msgs.
+//
+// Host list: at the right of the host the window is connected to.
+func (msgs Messages) HostsConnected() string {
+	return Catalog.Format(msgs.locale, "hostsConnected", nil)
+}
+
+// HostsLoading says "Reading hosts…"
+// in the language the app shows.
+//
+// Host list: shown while ~/.ssh/config and the recent hosts are read.
+func HostsLoading() string { return In(i18n.Locale()).HostsLoading() }
+
+// HostsLoading says "Reading hosts…"
+// in the language of msgs.
+//
+// Host list: shown while ~/.ssh/config and the recent hosts are read.
+func (msgs Messages) HostsLoading() string {
+	return Catalog.Format(msgs.locale, "hostsLoading", nil)
+}
+
+// HostsEmpty says "No hosts in ~/.ssh/config yet. Type user@host:port above to connect."
+// in the language the app shows.
+//
+// Host list when ~/.ssh/config has no Host aliases and nothing was
+// connected to before. Keep ~/.ssh/config and user@host:port as written.
+func HostsEmpty() string { return In(i18n.Locale()).HostsEmpty() }
+
+// HostsEmpty says "No hosts in ~/.ssh/config yet. Type user@host:port above to connect."
+// in the language of msgs.
+//
+// Host list when ~/.ssh/config has no Host aliases and nothing was
+// connected to before. Keep ~/.ssh/config and user@host:port as written.
+func (msgs Messages) HostsEmpty() string {
+	return Catalog.Format(msgs.locale, "hostsEmpty", nil)
+}
+
+// HostsNoMatch says "No matching hosts"
+// in the language the app shows.
+//
+// Host list: shown in place of the rows when no host contains what was
+// typed and what was typed is not an address.
+func HostsNoMatch() string { return In(i18n.Locale()).HostsNoMatch() }
+
+// HostsNoMatch says "No matching hosts"
+// in the language of msgs.
+//
+// Host list: shown in place of the rows when no host contains what was
+// typed and what was typed is not an address.
+func (msgs Messages) HostsNoMatch() string {
+	return Catalog.Format(msgs.locale, "hostsNoMatch", nil)
+}
+
+// HostsConfigProblem says "Couldn't read ~/.ssh/config. Only recent hosts are listed."
+// in the language the app shows.
+//
+// Host list warning: the OpenSSH configuration file exists but could not be
+// read (permissions, encoding). Keep ~/.ssh/config as written.
+func HostsConfigProblem() string { return In(i18n.Locale()).HostsConfigProblem() }
+
+// HostsConfigProblem says "Couldn't read ~/.ssh/config. Only recent hosts are listed."
+// in the language of msgs.
+//
+// Host list warning: the OpenSSH configuration file exists but could not be
+// read (permissions, encoding). Keep ~/.ssh/config as written.
+func (msgs Messages) HostsConfigProblem() string {
+	return Catalog.Format(msgs.locale, "hostsConfigProblem", nil)
+}
+
+// HostsForget says "Remove from recent"
+// in the language the app shows.
+//
+// Host list: the button on a host the user typed once, removing it from the
+// recent hosts. Hosts of ~/.ssh/config have none.
+func HostsForget() string { return In(i18n.Locale()).HostsForget() }
+
+// HostsForget says "Remove from recent"
+// in the language of msgs.
+//
+// Host list: the button on a host the user typed once, removing it from the
+// recent hosts. Hosts of ~/.ssh/config have none.
+func (msgs Messages) HostsForget() string {
+	return Catalog.Format(msgs.locale, "hostsForget", nil)
+}
+
+// HostsKeySelect says "Select"
+// in the language the app shows.
+//
+// Start page: next to the Up and Down key hints, at the bottom.
+func HostsKeySelect() string { return In(i18n.Locale()).HostsKeySelect() }
+
+// HostsKeySelect says "Select"
+// in the language of msgs.
+//
+// Start page: next to the Up and Down key hints, at the bottom.
+func (msgs Messages) HostsKeySelect() string {
+	return Catalog.Format(msgs.locale, "hostsKeySelect", nil)
+}
+
+// HostsKeyConnect says "Connect"
+// in the language the app shows.
+//
+// Start page: next to the Enter key hint, at the bottom.
+func HostsKeyConnect() string { return In(i18n.Locale()).HostsKeyConnect() }
+
+// HostsKeyConnect says "Connect"
+// in the language of msgs.
+//
+// Start page: next to the Enter key hint, at the bottom.
+func (msgs Messages) HostsKeyConnect() string {
+	return Catalog.Format(msgs.locale, "hostsKeyConnect", nil)
+}

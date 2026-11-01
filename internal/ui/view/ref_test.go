@@ -198,6 +198,35 @@ var screens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{tx.TabUnowned(2), tx.UnownedTitle(), tx.UnownedClearAll(), "Storybook"}
 		}},
+	// The start page (§9.14): before the window ever connected, and as
+	// connecting to the last host failed, its row and the status bar
+	// telling so.
+	{name: "start", w: 1440, h: 900,
+		model: startModel,
+		want: func(tx locales.Messages) []string {
+			return []string{tx.StartTitle(), tx.HostsRecent(), tx.HostsFromConfig(), tx.ConnIdle(), "ora1", "ubuntu@127.0.0.1:2201"}
+		}},
+	{name: "start-failed", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := startModel(t, l, now)
+			m.Host = Host{Alias: "ora1", State: ConnDisconnected, Problem: ProblemHostKey}
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.HostsFailed(), tx.ConnHostKeyFailed()}
+		}},
+	// The title bar's host switcher open over the connected window.
+	{name: "switcher", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.Host.Alias = "ora1"
+			m.Hosts = fixtureHosts(now)
+			m.switcher.open = true
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.HostsConnected(), "ora1-direct", "build-arm"}
+		}},
 	{name: "settings-appearance", w: 1440, h: 900,
 		model: settingsModel,
 		want: func(tx locales.Messages) []string {
