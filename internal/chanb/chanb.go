@@ -406,6 +406,20 @@ func (c *Client) RenameSession(ctx context.Context, name, newName string) error 
 	return call(ctx, conn, proto.MethodTmuxRename, proto.TmuxRenameParams{Name: name, NewName: newName}, nil)
 }
 
+// SessionsList lists the agents' conversations on the server (protocol
+// §6.7). Their titles and IDs are the server's: untrusted.
+func (c *Client) SessionsList(ctx context.Context, p proto.SessionsListParams) ([]proto.AgentSession, error) {
+	conn, err := c.current()
+	if err != nil {
+		return nil, err
+	}
+	var r proto.SessionsListResult
+	if err := call(ctx, conn, proto.MethodSessionsList, p, &r); err != nil {
+		return nil, err
+	}
+	return r.Sessions, nil
+}
+
 // call is callCtx with errors that are safe to show.
 func call(ctx context.Context, conn *proto.Conn, method string, params, result any) error {
 	err := callCtx(ctx, conn, method, params, result)
