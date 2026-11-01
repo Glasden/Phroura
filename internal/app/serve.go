@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"glaterm/internal/chanb"
@@ -62,6 +63,15 @@ func (a *App) startServe(c *connection, helper string) {
 			a.o.Platform.Post(func() {
 				if a.live(c) {
 					a.serverHome, a.tmuxAvailable = h.Home, h.Tmux.Available
+					a.m.NoTmux = !h.Tmux.Available
+					switch {
+					case !h.Tmux.Available && !a.plainShell:
+						a.usePlainShell()
+					case h.Tmux.Available:
+						// tmux came since: the shells open stay as they
+						// are, sessions opened from now on attach.
+						a.plainShell = false
+					}
 				}
 			})
 		},
@@ -122,7 +132,16 @@ func (a *App) newSession(act view.Action) {
 			return
 		}
 	}
-	name := newSessionName(project, a.sessionTaken)
+	name := act.Name
+	switch {
+	case name == "":
+		name = view.SessionName(project, a.sessionTaken)
+	case !proto.ValidSessionName(name) || a.sessionTaken(name):
+		// The view checked it against the rows it showed: the server may
+		// have changed since.
+		a.logf("new session: the name is invalid or taken")
+		return
+	}
 	a.creating[name] = true
 	p := proto.TmuxNewSessionParams{Name: name, CWD: dir, Input: input, Options: map[string]string{"status": "off"}}
 	a.worker(func() {
@@ -145,6 +164,163 @@ func (a *App) newSession(act view.Action) {
 			}
 		})
 	})
+}
+
+// sessionCallTimeout bounds tmux.killSession and tmux.renameSession.
+const sessionCallTimeout = 10 * time.Second
+
+// closeSession ends the session named name, which the user confirmed
+// (DESIGN §9.13), and takes it out of the window once it is gone. UI
+// thread.
+func (a *App) closeSession(name string) {
+	c := a.current
+	if c == nil || !a.live(c) || c.serveClient() == nil || !a.tmuxAvailable {
+		a.logf("close session: channel B or tmux is not available")
+		return
+	}
+	serve := c.serveClient()
+	a.worker(func() {
+		ctx, cancel := context.WithTimeout(c.ctx, sessionCallTimeout)
+		defer cancel()
+		err := serve.KillSession(ctx, name)
+		gone := err == nil
+		if e, ok := proto.AsError(err); ok && e.Code == proto.CodeNotFound {
+			gone = true
+		}
+		if !gone {
+			a.logf("close session failed (%s)", codeReason(err))
+		}
+		a.o.Platform.Post(func() {
+			if gone && a.live(c) {
+				a.dropSession(name)
+			}
+		})
+	})
+}
+
+// dropSession takes the session named name out of the window, as it no
+// longer exists: its row, its terminal tab and its right island. UI
+// thread.
+func (a *App) dropSession(name string) {
+	if tab := a.terminals[name]; tab != nil {
+		delete(a.terminals, name)
+		if tab.close != nil {
+			go tab.close()
+		}
+	}
+	if i := slices.Index(a.m.Mounted, name); i >= 0 {
+		a.m.Mounted = slices.Delete(a.m.Mounted, i, i+1)
+		if a.m.Shown == name {
+			a.m.Shown = ""
+			if len(a.m.Mounted) > 0 {
+				a.m.Shown = a.m.Mounted[min(i, len(a.m.Mounted)-1)]
+			}
+		}
+	}
+	for id, p := range a.pages {
+		if p.owner == name {
+			a.destroyPage(id)
+		}
+	}
+	delete(a.rights, name)
+	delete(a.m.Ended, name)
+	for i := range a.m.Groups {
+		a.m.Groups[i].Sessions = slices.DeleteFunc(a.m.Groups[i].Sessions, func(s widget.Session) bool { return s.Name == name })
+	}
+	a.m.Groups = slices.DeleteFunc(a.m.Groups, func(g view.Group) bool { return len(g.Sessions) == 0 })
+	a.AfterFrame()
+}
+
+// renameSession renames the session named name to newName, as the user
+// typed it (DESIGN §9.16). UI thread.
+func (a *App) renameSession(name, newName string) {
+	c := a.current
+	if c == nil || !a.live(c) || c.serveClient() == nil || !a.tmuxAvailable {
+		a.logf("rename session: channel B or tmux is not available")
+		return
+	}
+	if name == newName || !proto.ValidSessionName(newName) || a.sessionTaken(newName) {
+		a.logf("rename session: the name is invalid or taken")
+		return
+	}
+	serve := c.serveClient()
+	a.worker(func() {
+		ctx, cancel := context.WithTimeout(c.ctx, sessionCallTimeout)
+		defer cancel()
+		err := serve.RenameSession(ctx, name, newName)
+		if err != nil {
+			a.logf("rename session failed (%s)", codeReason(err))
+		}
+		a.o.Platform.Post(func() {
+			if err == nil && a.live(c) {
+				a.renamed(name, newName)
+			}
+		})
+	})
+}
+
+// renamed moves what the window keeps of the session old to its new name:
+// its terminal tab, whose tmux client follows the rename, its right
+// island and previews, its row and what the activity and the requests say
+// of it. UI thread.
+func (a *App) renamed(old, name string) {
+	if tab := a.terminals[old]; tab != nil {
+		delete(a.terminals, old)
+		a.terminals[name] = tab
+	}
+	for i, n := range a.m.Mounted {
+		if n == old {
+			a.m.Mounted[i] = name
+		}
+	}
+	if a.m.Shown == old {
+		a.m.Shown = name
+	}
+	if a.rightSession == old {
+		a.rightSession = name
+	}
+	if r := a.rights[old]; r != nil {
+		delete(a.rights, old)
+		a.rights[name] = r
+	}
+	if a.m.Ended[old] {
+		delete(a.m.Ended, old)
+		a.m.Ended[name] = true
+	}
+	for _, p := range a.pages {
+		if p.owner == old {
+			p.owner = name
+		}
+	}
+	a.editSession(old, func(s *widget.Session) { s.Name = name })
+	for i := range a.m.Activity {
+		if a.m.Activity[i].Session == old {
+			a.m.Activity[i].Session = name
+		}
+	}
+	for i := range a.m.Pending {
+		if a.m.Pending[i].Session == old {
+			a.m.Pending[i].Session = name
+		}
+	}
+	a.AfterFrame()
+}
+
+// usePlainShell turns the window to a server without tmux (DESIGN
+// §9.13): its terminals run the login shell, opened again as such, since
+// the tmux they ran is not there. UI thread.
+func (a *App) usePlainShell() {
+	a.plainShell = true
+	for _, name := range slices.Clone(a.m.Mounted) {
+		if tab := a.terminals[name]; tab != nil {
+			delete(a.terminals, name)
+			if tab.close != nil {
+				go tab.close()
+			}
+			a.openSession(name)
+		}
+	}
+	a.AfterFrame()
 }
 
 // groupOf returns the project and the directory of the session named name.

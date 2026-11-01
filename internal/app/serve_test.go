@@ -20,8 +20,11 @@ import (
 // the tmux.newSession params it was sent.
 type fakeServe struct {
 	snapshot proto.TmuxSnapshot
+	noTmux   bool
 	mu       sync.Mutex
 	created  []proto.TmuxNewSessionParams
+	killed   []string
+	renamed  []proto.TmuxRenameParams
 }
 
 func (f *fakeServe) dial(context.Context) (io.ReadWriteCloser, error) {
@@ -30,7 +33,7 @@ func (f *fakeServe) dial(context.Context) (io.ReadWriteCloser, error) {
 		Handler: func(_ context.Context, req *proto.Request) (any, error) {
 			switch req.Method {
 			case proto.MethodHello:
-				return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u", Tmux: proto.Tool{Available: true}}, nil
+				return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u", Tmux: proto.Tool{Available: !f.noTmux}}, nil
 			case proto.MethodTmuxSubscribe:
 				return f.snapshot, nil
 			case proto.MethodTmuxNewSession:
@@ -42,11 +45,35 @@ func (f *fakeServe) dial(context.Context) (io.ReadWriteCloser, error) {
 				f.created = append(f.created, p)
 				f.mu.Unlock()
 				return proto.TmuxNewSessionResult{Name: p.Name}, nil
+			case proto.MethodTmuxKillSession:
+				var p proto.TmuxKillSessionParams
+				if err := req.Decode(&p); err != nil {
+					return nil, err
+				}
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				f.killed = append(f.killed, p.Name)
+				return nil, nil
+			case proto.MethodTmuxRename:
+				var p proto.TmuxRenameParams
+				if err := req.Decode(&p); err != nil {
+					return nil, err
+				}
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				f.renamed = append(f.renamed, p)
+				return proto.TmuxRenameResult{Name: p.NewName}, nil
 			}
 			return nil, proto.Errorf(proto.CodeMethodNotFound, "unknown method")
 		}})
 	go conn.Run()
 	return client, nil
+}
+
+func (f *fakeServe) calls() (killed []string, renamed []proto.TmuxRenameParams) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.killed...), append([]proto.TmuxRenameParams(nil), f.renamed...)
 }
 
 func (f *fakeServe) sent() []proto.TmuxNewSessionParams {
@@ -97,5 +124,94 @@ func TestServeSessions(t *testing.T) {
 	a.applyTmux(f.snapshot)
 	if !a.hasRow("gt-web-2") || !a.hasRow("gt-web-3") {
 		t.Errorf("sessions being made went with an older snapshot: %+v", a.m.Groups)
+	}
+}
+
+// serveApp is an app whose helper is ready and whose channel B is f,
+// with its first snapshot shown.
+func serveApp(t *testing.T, f *fakeServe) (*App, *fakePlatform) {
+	t.Helper()
+	a, p, c := deployApp(t, func(context.Context, *ssh.Client, func(deploy.Progress)) (deploy.Result, error) {
+		return deploy.Result{Version: "v", Path: "/home/u/.glaterm/bin/glaterm"}, nil
+	})
+	a.o.ServeDial = f.dial
+	a.m.Host.State = view.ConnConnected
+	a.deployHelper(c)
+	return a, p
+}
+
+// TestServeRenameAndClose checks renaming and closing from a session's
+// menu (DESIGN §9.13): the server's session is renamed and its tab, row
+// and right island follow; a closed session leaves the window, and the
+// next tab shows.
+func TestServeRenameAndClose(t *testing.T) {
+	f := &fakeServe{snapshot: proto.TmuxSnapshot{Sessions: []proto.TmuxSession{
+		tmuxSession("gt-web-1", "/home/u/web", 1, window(true, pane("%1", "zsh", "", true))),
+		tmuxSession("gt-web-2", "/home/u/web", 1, window(true, pane("%2", "zsh", "", true))),
+	}}}
+	a, p := serveApp(t, f)
+	until(t, p.drain, func() bool { return a.hasRow("gt-web-1") && a.tmuxAvailable })
+	// As if both were attached: unit tests have no SSH client for a PTY.
+	one := &terminalTab{id: "t_1"}
+	a.terminals["gt-web-1"], a.terminals["gt-web-2"] = one, &terminalTab{id: "t_2"}
+	a.m.Mounted, a.m.Shown = []string{"gt-web-1", "gt-web-2"}, "gt-web-1"
+	a.AfterFrame()
+	a.m.Right.Tabs = []view.RightTab{{ID: "p_1", Kind: view.TabPreview}}
+
+	a.do(view.Action{Kind: view.DoRenameSession, Session: "gt-web-1", Name: "web-login"})
+	until(t, p.drain, func() bool { return a.terminals["web-login"] == one })
+	if _, renamed := f.calls(); len(renamed) != 1 || renamed[0] != (proto.TmuxRenameParams{Name: "gt-web-1", NewName: "web-login"}) {
+		t.Errorf("renamed %+v", renamed)
+	}
+	if a.m.Shown != "web-login" || a.m.Mounted[0] != "web-login" || !a.hasRow("web-login") || a.hasRow("gt-web-1") ||
+		a.rightSession != "web-login" || len(a.m.Right.Tabs) != 1 || a.tabName(one) != "web-login" {
+		t.Fatalf("after the rename: shown %q, mounted %v, right %q %v", a.m.Shown, a.m.Mounted, a.rightSession, a.m.Right.Tabs)
+	}
+	// A name taken, or the same, is not sent.
+	a.do(view.Action{Kind: view.DoRenameSession, Session: "web-login", Name: "gt-web-2"})
+	a.do(view.Action{Kind: view.DoRenameSession, Session: "web-login", Name: "bad name"})
+	p.drain()
+
+	a.do(view.Action{Kind: view.DoCloseSession, Session: "web-login"})
+	until(t, p.drain, func() bool { return !a.hasRow("web-login") })
+	if killed, renamed := f.calls(); len(killed) != 1 || killed[0] != "web-login" || len(renamed) != 1 {
+		t.Errorf("killed %v, renamed %v", killed, renamed)
+	}
+	if a.m.Shown != "gt-web-2" || len(a.m.Mounted) != 1 || a.terminals["web-login"] != nil {
+		t.Errorf("after the close: shown %q, mounted %v", a.m.Shown, a.m.Mounted)
+	}
+}
+
+// TestServeNamedSession checks the new-session popover's choices: the
+// name the user typed, and the shell alone.
+func TestServeNamedSession(t *testing.T) {
+	f := &fakeServe{snapshot: proto.TmuxSnapshot{Sessions: []proto.TmuxSession{
+		tmuxSession("gt-web-1", "/home/u/web", 0, window(true, pane("%1", "zsh", "", true))),
+	}}}
+	a, p := serveApp(t, f)
+	until(t, p.drain, func() bool { return a.hasRow("gt-web-1") && a.tmuxAvailable })
+	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "/home/u/web", Name: "gt-web-1"})
+	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "/home/u/web", Name: "bad name"})
+	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "~/scratch", Name: "scratch"})
+	until(t, p.drain, func() bool { return a.hasRow("scratch") })
+	want := []proto.TmuxNewSessionParams{{Name: "scratch", CWD: "~/scratch", Options: map[string]string{"status": "off"}}}
+	if got := f.sent(); !reflect.DeepEqual(got, want) {
+		t.Errorf("sent %+v, want %+v", got, want)
+	}
+}
+
+// TestServeNoTmux checks a server without tmux (DESIGN §9.13): the view
+// says so, and terminals open the login shell.
+func TestServeNoTmux(t *testing.T) {
+	f := &fakeServe{noTmux: true}
+	a, p := serveApp(t, f)
+	until(t, p.drain, func() bool { return a.m.NoTmux })
+	if !a.plainShell || a.tmuxAvailable {
+		t.Errorf("plain shell %v, tmux %v", a.plainShell, a.tmuxAvailable)
+	}
+	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "/home/u/web"})
+	p.drain()
+	if len(f.sent()) != 0 {
+		t.Errorf("made a session without tmux: %+v", f.sent())
 	}
 }

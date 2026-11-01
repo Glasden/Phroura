@@ -172,27 +172,3 @@ func TestRoutes(t *testing.T) {
 		t.Errorf("unknown snapshot socket: %s", got)
 	}
 }
-
-func TestNewSessionName(t *testing.T) {
-	taken := map[string]bool{"gt-web-1": true, "gt-web-2": true, "gt-web-4": true}
-	has := func(n string) bool { return taken[n] }
-	for project, want := range map[string]string{
-		"web":                   "gt-web-3",
-		"my.app":                "gt-my_app-1",
-		"a b:c":                 "gt-a_b_c-1",
-		"~":                     "gt-home-1",
-		"项目":                    "gt-项目-1",
-		"x‮y":                   "gt-x_y-1",
-		"":                      "gt-home-1",
-		"..":                    "gt-home-1",
-		strings.Repeat("a", 80): "gt-" + strings.Repeat("a", 59) + "-1",
-	} {
-		got := newSessionName(project, has)
-		if got != want {
-			t.Errorf("%q: %q, want %q", project, got, want)
-		}
-		if !proto.ValidSessionName(got) {
-			t.Errorf("%q: %q is not a valid session name", project, got)
-		}
-	}
-}

@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"glaterm/internal/proto"
 	"glaterm/internal/ui/icons"
@@ -150,34 +149,6 @@ func projectName(dir, home string) string {
 		return "~"
 	}
 	return path.Base(dir)
-}
-
-// newSessionName returns gt-<project>-<n> (ADR-0002, protocol §6.5) for a
-// session in project, n the smallest from 1 that taken does not report.
-// The project's characters that may not stand in a session's name become
-// "_", and it is cut so that the name fits.
-func newSessionName(project string, taken func(name string) bool) string {
-	var b strings.Builder
-	for _, r := range project {
-		if r == '.' || r == ':' || r == '~' || r == '/' || unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
-			r = '_'
-		}
-		b.WriteRune(r)
-	}
-	p := strings.Trim(b.String(), "_")
-	if p == "" {
-		p = "home"
-	}
-	for n := 1; ; n++ {
-		suffix := "-" + strconv.Itoa(n)
-		room := proto.MaxSessionNameLen - len([]rune(proto.SessionPrefix)) - len(suffix)
-		if r := []rune(p); len(r) > room {
-			p = string(r[:room])
-		}
-		if name := proto.SessionPrefix + p + suffix; !taken(name) {
-			return name
-		}
-	}
 }
 
 // sessionRoutes resolve a channel A call's origin to its session

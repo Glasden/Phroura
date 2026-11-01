@@ -313,10 +313,15 @@ func (a *App) openSession(name string) {
 	delete(a.m.Ended, name)
 	a.AfterFrame()
 	command := a.attachCommand(name)
+	if a.plainShell {
+		// No tmux (§9.13): the session is the login shell, and ends
+		// with the connection.
+		command = ""
+	}
 	a.worker(func() {
 		p, err := pty.Open(c.client, command, 120, 36)
 		if err != nil {
-			a.terminalFailed(c, name, tab, err)
+			a.terminalFailed(c, tab, err)
 			return
 		}
 		light := theme.Resolve(false, ui.Preferences{TextScale: 1}, theme.Settings{})
@@ -331,7 +336,7 @@ func (a *App) openSession(name string) {
 			Theme: light.Terminal.Theme, DarkTheme: dark.Terminal.Theme, Padding: light.Terminal.Padding,
 			OnTitle: func(title string) {
 				a.o.Platform.Post(func() {
-					if !a.shutdown && a.terminals[name] == tab {
+					if !a.shutdown && a.tabName(tab) != "" {
 						// A program in the terminal sets it: shown as
 						// untrusted text (docs/DESIGN.md §3.2 rule 7).
 						tab.title = textsafe.Line(title, 80)
@@ -340,12 +345,12 @@ func (a *App) openSession(name string) {
 				})
 			},
 			OnExit: func(_ int) {
-				a.terminalExited(c, name, tab)
+				a.terminalExited(c, tab)
 			},
 		})
 		if err != nil {
 			_ = p.Close()
-			a.terminalFailed(c, name, tab, err)
+			a.terminalFailed(c, tab, err)
 			return
 		}
 		var once sync.Once
@@ -366,7 +371,7 @@ func (a *App) openSession(name string) {
 			return
 		}
 		a.o.Platform.Post(func() {
-			if a.shutdown || a.terminals[name] != tab {
+			if a.shutdown || a.tabName(tab) == "" {
 				go close()
 				return
 			}
@@ -375,24 +380,35 @@ func (a *App) openSession(name string) {
 	})
 }
 
-func (a *App) terminalExited(c *connection, name string, tab *terminalTab) {
+func (a *App) terminalExited(c *connection, tab *terminalTab) {
 	a.o.Platform.Post(func() {
 		if a.shutdown {
 			return
 		}
 		a.after(2*time.Second, func() {
-			if !a.shutdown && c.ctx.Err() == nil && a.current == c && a.terminals[name] == tab {
+			if name := a.tabName(tab); !a.shutdown && c.ctx.Err() == nil && a.current == c && name != "" {
 				a.m.Ended[name] = true
 			}
 		})
 	})
 }
 
-func (a *App) terminalFailed(c *connection, name string, tab *terminalTab, err error) {
+func (a *App) terminalFailed(c *connection, tab *terminalTab, err error) {
 	a.logf("terminal setup failed (%T)", err)
 	a.o.Platform.Post(func() {
-		if !a.shutdown && a.current == c && c.ctx.Err() == nil && a.terminals[name] == tab {
+		if name := a.tabName(tab); !a.shutdown && a.current == c && c.ctx.Err() == nil && name != "" {
 			a.m.Ended[name] = true
 		}
 	})
+}
+
+// tabName returns the name of the session tab is the terminal of now, ""
+// once it is no longer one: a rename moves the tab to the new name.
+func (a *App) tabName(tab *terminalTab) string {
+	for name, t := range a.terminals {
+		if t == tab {
+			return name
+		}
+	}
+	return ""
 }

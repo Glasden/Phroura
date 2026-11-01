@@ -597,7 +597,7 @@ func TestTerminalExitGracePeriod(t *testing.T) {
 			c := &connection{ctx: ctx, cancel: cancel}
 			tab := &terminalTab{id: "t_1"}
 			h.a.current, h.a.terminals["one"] = c, tab
-			h.a.terminalExited(c, "one", tab)
+			h.a.terminalExited(c, tab)
 			h.frame()
 			if h.a.m.Ended["one"] {
 				t.Fatal("session ended before grace period")

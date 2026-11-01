@@ -86,6 +86,7 @@ type App struct {
 	serverHome                   string              // UI thread: from channel B's hello
 	tmuxAvailable                bool                // UI thread: from channel B's hello
 	creating                     map[string]bool     // UI thread: sessions asked for, not yet in a snapshot
+	plainShell                   bool                // UI thread: no tmux on the server; terminals run the login shell
 
 	// No I/O or Post while holding mu. Workers register resources before
 	// posting them, so teardown also owns resources whose UI post never runs.
@@ -381,6 +382,10 @@ func (a *App) do(action view.Action) {
 		a.openSession(action.Session)
 	case view.DoNewSession:
 		a.newSession(action)
+	case view.DoCloseSession:
+		a.closeSession(action.Session)
+	case view.DoRenameSession:
+		a.renameSession(action.Session, action.Name)
 	case view.DoDetach:
 		if tab := a.terminals[action.Session]; tab != nil {
 			delete(a.terminals, action.Session)

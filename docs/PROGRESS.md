@@ -10,9 +10,8 @@
 ## 骨架
 
 - **正式终端的连接和会话**：现在只能用 `-host` 启动（没有参数就退出，GUI 程序看不到提示），缺启动页和选主机（DESIGN §9.14）、私钥口令对话框和 ssh-agent（sshx 的 TODO）、连接错误的"查看详情"（§9.10）。sshx 不认 `HostKeyAlias`：经本机端口转发、用别名记主机密钥的配置会被当成未知主机拒绝。左栏按通道 B 的 tmux 快照列出服务器上的全部会话；重命名、关闭会话和历史见下一条。
-- **通道 B 的其余部分**（protocol §6）：serve 的 hello、`tmux.subscribe`、`tmux.newSession`、`tmux.killSession`，终端侧的启动、退避重启和恢复订阅（`internal/chanb`），左栏按快照分组、按窗格的 `agent` 认会话，项目行的一键新建（ADR-0006），通道 A 按快照解析会话、预览进对应会话的右栏、不在前台的会话标"有更新"，都已有。剩下：
-  - 会话行菜单的关闭会话（确认对话框，DESIGN §9.13）和重命名；顶部"+"的新建弹出层（现在直接在当前项目里开一个普通 shell）。
-  - 没有 tmux 时的降级（DESIGN §9.13 的提示行，新建、恢复、关闭禁用）；现在只记日志。
+- **通道 B 的其余部分**（protocol §6）：serve 的 hello、`tmux.subscribe`、`tmux.newSession`、`tmux.killSession`、`tmux.renameSession`，终端侧的启动、退避重启和恢复订阅（`internal/chanb`），左栏按快照分组、按窗格的 `agent` 认会话，项目行的一键新建（ADR-0006），会话行菜单的关闭（确认对话框）和重命名，"+"的新建弹出层（目录、agent 或普通 shell、名字），没有 tmux 时的降级（提示行，新建、重命名、关闭禁用，终端开登录 shell），通道 A 按快照解析会话、预览进对应会话的右栏、不在前台的会话标"有更新"，都已有。剩下：
+  - 关闭、重命名、新建失败时只记日志，没有 toast；新建弹出层的"其他目录"是手输路径，没有目录选择器，也不记最近用过的目录。
   - 解析不到会话的内容进"未归属"标签（DESIGN §9.11.7）；现在放进当前显示的会话。
   - `sessions.list` 和会话行的标题、历史和恢复（恢复用的会话 ID 按 §6.7 校验，`proto.ValidAgentSessionID`）；hook 的 `session.status`（见"helper 的其余命令"）接上后才有运行中、等你和跑完一轮的"有更新"，现在有 agent 的会话一律显示空闲。
   - serve 的清理（§6.11）和 `ports.subscribe`、`path.resolve`、git、fs、secret 各方法（现在回 unsupported）。

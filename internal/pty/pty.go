@@ -62,8 +62,13 @@ func Open(client *ssh.Client, command string, cols, rows int) (*PTY, error) {
 		session.Close()
 		return nil, fmt.Errorf("stdout: %w", err)
 	}
-	// With a pty the server sends the command's stderr on stdout.
-	if err := session.Start(command); err != nil {
+	// With a pty the server sends the command's stderr on stdout. No
+	// command is the login shell, as ssh without one.
+	start := func() error { return session.Start(command) }
+	if command == "" {
+		start = session.Shell
+	}
+	if err := start(); err != nil {
 		session.Close()
 		return nil, fmt.Errorf("start command: %w", err)
 	}
