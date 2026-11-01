@@ -17,7 +17,7 @@
 // take several patterns with the * and ? wildcards and !negation (a matching
 // negated pattern excludes the block).
 //
-// Supported keywords: Host, HostName, User, Port, IdentityFile,
+// Supported keywords: Host, HostName, HostKeyAlias, User, Port, IdentityFile,
 // IdentitiesOnly, ProxyJump, ProxyCommand (recorded only so that Dial can
 // refuse it), UserKnownHostsFile, StrictHostKeyChecking,
 // ServerAliveInterval, ServerAliveCountMax and ConnectTimeout. IdentityFile
@@ -32,7 +32,7 @@
 //   - Match blocks: their contents are skipped until the next Host line.
 //   - Include: the line is ignored.
 //   - Every other keyword is ignored, notably CanonicalizeHostname,
-//     HostKeyAlias, CheckHostIP, GlobalKnownHostsFile, CertificateFile,
+//     CheckHostIP, GlobalKnownHostsFile, CertificateFile,
 //     AddKeysToAgent, IdentityAgent, ForwardAgent and the -o style overrides.
 //   - The tokens %C, %i, %j, %k and ${VAR} environment references are left
 //     as written.
@@ -54,9 +54,12 @@
 // The connection only offers the host key algorithms of the keys known_hosts
 // has for the host, so that a server with several host keys presents the one
 // that can be verified.
+// HostKeyAlias uses its lower-case value without token expansion or a port
+// for known_hosts and certificate principals; the dialed address is unchanged.
 //
 // Host certificates are accepted when an @cert-authority line for the host
-// holds the CA that signed them and they are valid for the host name dialed.
+// holds the CA that signed them and they are valid for HostKeyAlias, or the
+// host name dialed when no alias is set.
 // When a CA is known for the host, every certificate algorithm is offered,
 // first; otherwise only the certificates of the known key types, after the
 // plain ones. As in OpenSSH, a certificate that does not verify is judged as the plain

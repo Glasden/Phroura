@@ -40,6 +40,38 @@ func TestLookup(t *testing.T) {
 		want   func(hc *HostConfig)
 	}{
 		{
+			name:   "HostKeyAlias is lower case",
+			config: "Host web\n  hOsTkEyAlIaS Key.Example\n",
+			alias:  "web",
+			want:   func(hc *HostConfig) { hc.HostKeyAlias = "key.example" },
+		},
+		{
+			name:   "HostKeyAlias first value wins within and across blocks",
+			config: "Host web\n  HostKeyAlias first\n  HostKeyAlias second\nHost *\n  HostKeyAlias third\n",
+			alias:  "web",
+			want:   func(hc *HostConfig) { hc.HostKeyAlias = "first" },
+		},
+		{
+			name:   "global HostKeyAlias wins",
+			config: "HostKeyAlias global\nHost web\n  HostKeyAlias local\n",
+			alias:  "web",
+			want:   func(hc *HostConfig) { hc.HostKeyAlias = "global" },
+		},
+		{
+			name:   "HostKeyAlias Key=Value",
+			config: "Host web\n  HostKeyAlias=Key.Example\n",
+			alias:  "web",
+			want:   func(hc *HostConfig) { hc.HostKeyAlias = "key.example" },
+		},
+		{
+			name:   "HostKeyAlias does not expand tokens",
+			config: "Host web\n  HostName real.example\n  HostKeyAlias %h-%n-%p-%%\n",
+			alias:  "web",
+			want: func(hc *HostConfig) {
+				hc.HostName, hc.HostKeyAlias = "real.example", "%h-%n-%p-%%"
+			},
+		},
+		{
 			name:   "empty config gives defaults",
 			config: "",
 			alias:  "plain",
@@ -427,6 +459,8 @@ func TestParseConfigErrors(t *testing.T) {
 		{"bad ProxyJump", "ProxyJump alice@:22\n", "line 1: bad ProxyJump"},
 		{"two values", "HostName a b\n", "line 1: hostname takes exactly one argument"},
 		{"missing value", "User\n", "line 1: user takes exactly one argument"},
+		{"HostKeyAlias missing value", "HostKeyAlias\n", "line 1: hostkeyalias takes exactly one argument"},
+		{"HostKeyAlias two values", "HostKeyAlias a b\n", "line 1: hostkeyalias takes exactly one argument"},
 		{"none with others", "UserKnownHostsFile ~/a none\n", "line 1: UserKnownHostsFile \"none\""},
 		{"UTF-16LE", "\xff\xfe" + utf16LE("Host web\r\n  User ubuntu\r\n"), "line 1: the file is UTF-16"},
 		{"UTF-16BE BOM", "\xfe\xff\x00H\x00o\x00s\x00t\n", "line 1: the file is UTF-16"},

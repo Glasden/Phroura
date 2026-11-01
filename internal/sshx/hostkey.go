@@ -22,8 +22,11 @@ import (
 // UnknownHostError reports a host whose key is not in known_hosts.
 type UnknownHostError struct {
 	// Host is the known_hosts name: "host" for port 22, "[host]:port"
-	// otherwise.
+	// otherwise. With HostKeyAlias it is the alias without a port.
 	Host string
+	// SSHAlias is the ssh_config Host name for the suggested OpenSSH command
+	// when HostKeyAlias overrides Host. Empty falls back to Host and its port.
+	SSHAlias string
 	// KeyType is the type of the key the server presented, e.g. ssh-ed25519.
 	// For a host certificate that could not be verified, it is the type of
 	// the certified key.
@@ -33,18 +36,22 @@ type UnknownHostError struct {
 }
 
 func (e *UnknownHostError) Error() string {
+	args := e.SSHAlias
+	if args == "" {
+		args = sshArgs(e.Host)
+	}
 	// No shell command here: ">>" in Windows PowerShell 5.1 writes UTF-16,
 	// which makes the whole known_hosts file unreadable.
 	return fmt.Sprintf("ssh: host key for %s is not in known_hosts (%s %s); "+
 		"verify this fingerprint with the server's administrator, then connect once with OpenSSH (ssh %s) to add it",
-		e.Host, e.KeyType, e.Fingerprint, sshArgs(e.Host))
+		e.Host, e.KeyType, e.Fingerprint, args)
 }
 
 // HostKeyMismatchError reports a server whose key differs from the one
 // known_hosts has for it. It may mean a man-in-the-middle attack.
 type HostKeyMismatchError struct {
 	// Host is the known_hosts name: "host" for port 22, "[host]:port"
-	// otherwise.
+	// otherwise. With HostKeyAlias it is the alias without a port.
 	Host string
 	// KeyType and Fingerprint describe the key the server presented.
 	KeyType     string
@@ -80,8 +87,8 @@ type hostKeyCheck struct {
 }
 
 // newHostKeyCheck builds the strict known_hosts check for addr ("host:port",
-// as dialed). files are the known_hosts files; missing files and "none" are
-// skipped, so with no file at all every host is unknown.
+// or "alias:22" for HostKeyAlias). files are the known_hosts files; missing
+// files and "none" are skipped, so with no file at all every host is unknown.
 func newHostKeyCheck(addr string, files []string) (*hostKeyCheck, error) {
 	var existing []string
 	for _, f := range files {

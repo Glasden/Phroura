@@ -27,6 +27,9 @@ type HostConfig struct {
 	// HostName is the real host name or address; Alias when unset. The %h
 	// token expands to the alias.
 	HostName string
+	// HostKeyAlias replaces HostName for known_hosts and certificate principals,
+	// without a port. It is lower case and does not expand tokens.
+	HostKeyAlias string
 	// User is the remote user; the current local user when unset.
 	User string
 	// Port is the remote port; 22 when unset.
@@ -91,6 +94,7 @@ const (
 	kwMatch                 = "match"
 	kwInclude               = "include"
 	kwHostName              = "hostname"
+	kwHostKeyAlias          = "hostkeyalias"
 	kwUser                  = "user"
 	kwPort                  = "port"
 	kwIdentityFile          = "identityfile"
@@ -274,7 +278,7 @@ func isSpace(c byte) bool {
 // for keywords this package ignores.
 func parseValue(key string, args []string) (val any, known bool, err error) {
 	switch key {
-	case kwHostName, kwUser, kwIdentityFile, kwStrictHostKeyChecking, kwProxyJump,
+	case kwHostName, kwHostKeyAlias, kwUser, kwIdentityFile, kwStrictHostKeyChecking, kwProxyJump,
 		kwPort, kwIdentitiesOnly, kwServerAliveInterval, kwServerAliveCountMax, kwConnectTimeout:
 		if len(args) != 1 {
 			return nil, true, fmt.Errorf("%s takes exactly one argument", key)
@@ -463,6 +467,8 @@ func (c *Config) lookup(alias, user string, port int) HostConfig {
 				switch o.key {
 				case kwHostName:
 					hc.HostName = o.val.(string)
+				case kwHostKeyAlias:
+					hc.HostKeyAlias = strings.ToLower(o.val.(string))
 				case kwUser:
 					hc.User = o.val.(string)
 				case kwPort:

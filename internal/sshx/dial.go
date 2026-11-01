@@ -172,6 +172,12 @@ func normalize(hc HostConfig) HostConfig {
 func dialHop(ctx context.Context, via *ssh.Client, hc HostConfig, home string, opts DialOptions) (ssh.Conn, <-chan ssh.NewChannel, <-chan *ssh.Request, error) {
 	// known_hosts names are lower case (OpenSSH lowercases host names).
 	addr := net.JoinHostPort(strings.ToLower(hc.HostName), strconv.Itoa(hc.Port))
+	keyAddr := addr
+	if hc.HostKeyAlias != "" {
+		// OpenSSH uses the alias without the dialed port. Port 22 makes
+		// knownhosts.Normalize retain that name without adding a port.
+		keyAddr = net.JoinHostPort(strings.ToLower(hc.HostKeyAlias), "22")
+	}
 	target := hc.User + "@" + addr
 
 	timeout := opts.Timeout
@@ -189,7 +195,7 @@ func dialHop(ctx context.Context, via *ssh.Client, hc HostConfig, home string, o
 			files = defaultKnownHostsFiles(home)
 		}
 		var err error
-		if hostKey, err = newHostKeyCheck(addr, files); err != nil {
+		if hostKey, err = newHostKeyCheck(keyAddr, files); err != nil {
 			return nil, nil, nil, err
 		}
 	}
@@ -243,8 +249,16 @@ func dialHop(ctx context.Context, via *ssh.Client, hc HostConfig, home string, o
 	config := &ssh.ClientConfig{
 		User: hc.User,
 		Auth: []ssh.AuthMethod{ssh.PublicKeysCallback(ids.callback)},
-		HostKeyCallback: func(host string, remote net.Addr, key ssh.PublicKey) error {
-			err := hostKey.callback(host, remote, key)
+		HostKeyCallback: func(_ string, remote net.Addr, key ssh.PublicKey) error {
+			err := hostKey.callback(keyAddr, remote, key)
+			var unknown *UnknownHostError
+			if hc.HostKeyAlias != "" && errors.As(err, &unknown) {
+				// Keep the configured route in the suggested command, including
+				// ProxyJump. A callback may reuse its error, so copy it first.
+				detail := *unknown
+				detail.SSHAlias = hc.Alias
+				err = &detail
+			}
 			hostMu.Lock()
 			if err != nil && hostErr == nil {
 				hostErr = err

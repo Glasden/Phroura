@@ -15,6 +15,40 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
+func TestDialHostKeyAliasCertificate(t *testing.T) {
+	for _, principal := range []string{"key.example", "127.0.0.1"} {
+		t.Run(principal, func(t *testing.T) {
+			f := newFixture(t)
+			_, ca := newEd25519Signer(t)
+			_, hostKey := newEd25519Signer(t)
+			cert := newHostCertSigner(t, ca, hostKey, func(c *ssh.Certificate) {
+				c.ValidPrincipals = []string{principal}
+			})
+			srv := newTestServer(t, f.userKey, cert).start()
+			writeFile(t, f.khPath, caLine("key.example:22", ca.PublicKey()))
+			cfg := f.parse(t, f.hostBlock("forwarded", srv, "HostKeyAlias KEY.EXAMPLE"))
+			client, err := dialAlias(t, cfg, "forwarded", DialOptions{})
+			if principal == "key.example" {
+				if err != nil {
+					t.Fatalf("Dial: %v", err)
+				}
+				runEcho(t, client, "certified alias")
+				return
+			}
+			var unknown *UnknownHostError
+			var mismatch *HostKeyMismatchError
+			if err == nil || errors.As(err, &unknown) || errors.As(err, &mismatch) ||
+				!strings.Contains(err.Error(), "host certificate of key.example") ||
+				!strings.Contains(err.Error(), "not valid") {
+				t.Fatalf("Dial error = %v, want invalid certificate for the alias", err)
+			}
+			if users := srv.authenticatedUsers(); len(users) != 0 {
+				t.Errorf("authenticated although the certificate check failed: %q", users)
+			}
+		})
+	}
+}
+
 // Host certificates against in-process servers: an @cert-authority line is a
 // CA, never a host key.
 func TestDialCertAuthority(t *testing.T) {

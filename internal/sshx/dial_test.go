@@ -75,6 +75,120 @@ func dialAlias(t *testing.T, cfg *Config, alias string, opts DialOptions) (*ssh.
 	return client, err
 }
 
+func TestDialHostKeyAlias(t *testing.T) {
+	f := newFixture(t)
+	_, ed := newEd25519Signer(t)
+	rsaKey := newRSASigner(t)
+	srv := newTestServer(t, f.userKey, ed, rsaKey).start()
+	const keyAlias = "key.example"
+	cfg := f.parse(t, f.hostBlock("forwarded", srv, "HostKeyAlias KEY.EXAMPLE"))
+	// Only the alias is known. Each known key must win when both are offered.
+	for _, known := range []ssh.Signer{ed, rsaKey} {
+		writeFile(t, f.khPath, knownHostsLine(keyAlias+":22", known.PublicKey()))
+		for _, manual := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/manual=%v", known.PublicKey().Type(), manual), func(t *testing.T) {
+				hc := cfg.Lookup("forwarded")
+				if manual {
+					hc = HostConfig{
+						Alias: "forwarded", HostName: "127.0.0.1", Port: srv.port, User: "alice",
+						HostKeyAlias: "KEY.EXAMPLE", IdentityFiles: []string{f.keyPath},
+						UserKnownHostsFiles: []string{f.khPath},
+					}
+				}
+				client, err := Dial(testCtx(t), cfg, hc, DialOptions{})
+				if err != nil {
+					t.Fatalf("Dial: %v", err)
+				}
+				defer client.Close()
+				runEcho(t, client, "alias")
+			})
+		}
+	}
+
+	t.Run("same known_hosts without HostKeyAlias", func(t *testing.T) {
+		cfg := f.parse(t, f.hostBlock("forwarded", srv))
+		_, err := dialAlias(t, cfg, "forwarded", DialOptions{})
+		var unknown *UnknownHostError
+		if !errors.As(err, &unknown) || unknown.Host != "[127.0.0.1]:"+strconv.Itoa(srv.port) {
+			t.Fatalf("Dial error = %v, want unknown dialed address", err)
+		}
+	})
+}
+
+func TestDialHostKeyAliasNetworkErrors(t *testing.T) {
+	for _, handshake := range []bool{false, true} {
+		t.Run(fmt.Sprintf("handshake=%v", handshake), func(t *testing.T) {
+			f := newFixture(t)
+			_, hostKey := newEd25519Signer(t)
+			srv := newTestServer(t, f.userKey, hostKey)
+			if handshake {
+				srv.config.KeyExchanges = []string{"no-such-key-exchange"}
+				srv.start()
+			} else {
+				srv.close()
+			}
+			cfg := f.parse(t, f.hostBlock("forwarded", srv, "HostKeyAlias KEY.EXAMPLE"))
+			_, err := dialAlias(t, cfg, "forwarded", DialOptions{})
+			var connectErr *ConnectError
+			var handshakeErr *HandshakeError
+			if handshake {
+				if !errors.As(err, &handshakeErr) || handshakeErr.Addr != srv.addr {
+					t.Fatalf("Dial error = %v, want handshake error at %s", err, srv.addr)
+				}
+			} else if !errors.As(err, &connectErr) || connectErr.Addr != srv.addr {
+				t.Fatalf("Dial error = %v, want connect error at %s", err, srv.addr)
+			}
+		})
+	}
+}
+
+func TestDialHostKeyAliasErrors(t *testing.T) {
+	for _, mismatch := range []bool{false, true} {
+		t.Run(fmt.Sprintf("mismatch=%v", mismatch), func(t *testing.T) {
+			f := newFixture(t)
+			_, hostKey := newEd25519Signer(t)
+			srv := newTestServer(t, f.userKey, hostKey).start()
+			const keyAlias = "key.example"
+			if mismatch {
+				_, other := newEd25519Signer(t)
+				writeFile(t, f.khPath, knownHostsLine(keyAlias+":22", other.PublicKey()))
+			} else {
+				writeFile(t, f.khPath)
+			}
+			cfg := f.parse(t, f.hostBlock("forwarded", srv, "HostKeyAlias KEY.EXAMPLE"))
+			_, err := dialAlias(t, cfg, "forwarded", DialOptions{})
+			if mismatch {
+				var changed *HostKeyMismatchError
+				want := HostKeyMismatchError{
+					Host: keyAlias, KeyType: ssh.KeyAlgoED25519, Fingerprint: ssh.FingerprintSHA256(hostKey.PublicKey()),
+					KnownFile: f.khPath, KnownLine: 1,
+				}
+				if !errors.As(err, &changed) || *changed != want {
+					t.Fatalf("Dial error = %v, want %+v", err, want)
+				}
+				if !strings.Contains(err.Error(), `ssh-keygen -R "key.example"`) {
+					t.Errorf("wrong removal command: %v", err)
+				}
+			} else {
+				var unknown *UnknownHostError
+				want := UnknownHostError{
+					Host: keyAlias, SSHAlias: "forwarded", KeyType: ssh.KeyAlgoED25519,
+					Fingerprint: ssh.FingerprintSHA256(hostKey.PublicKey()),
+				}
+				if !errors.As(err, &unknown) || *unknown != want {
+					t.Fatalf("Dial error = %v, want %+v", err, want)
+				}
+				if !strings.Contains(err.Error(), "(ssh forwarded)") {
+					t.Errorf("suggested command does not use the configured route: %v", err)
+				}
+			}
+			if users := srv.authenticatedUsers(); len(users) != 0 {
+				t.Errorf("authenticated although the host key check failed: %q", users)
+			}
+		})
+	}
+}
+
 func TestDialSuccess(t *testing.T) {
 	f := newFixture(t)
 	_, hostKey := newEd25519Signer(t)
@@ -450,6 +564,24 @@ func TestDialProxyJump(t *testing.T) {
 		s.start()
 		return s, knownHostsLine(s.addr, hostKey.PublicKey())
 	}
+
+	t.Run("each hop uses its own HostKeyAlias", func(t *testing.T) {
+		jump, jumpLine := newServer(true)
+		target, targetLine := newServer(false)
+		jumpLine = strings.Replace(jumpLine, "[127.0.0.1]:"+strconv.Itoa(jump.port), "jump.key", 1)
+		targetLine = strings.Replace(targetLine, "[127.0.0.1]:"+strconv.Itoa(target.port), "target.key", 1)
+		writeFile(t, f.khPath, jumpLine, targetLine)
+		cfg := f.parse(t, f.hostBlock("jump", jump, "HostKeyAlias JUMP.KEY")+
+			f.hostBlock("target", target, "HostKeyAlias TARGET.KEY", "ProxyJump jump"))
+		client, err := dialAlias(t, cfg, "target", DialOptions{})
+		if err != nil {
+			t.Fatalf("Dial: %v", err)
+		}
+		runEcho(t, client, "independent aliases")
+		if n := jump.forwardCount(); n != 1 {
+			t.Errorf("jump host forwarded %d connections, want 1", n)
+		}
+	})
 
 	t.Run("alias hop", func(t *testing.T) {
 		jump, jumpLine := newServer(true)
