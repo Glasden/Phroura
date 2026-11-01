@@ -5,6 +5,7 @@
 *.test
 *.out
 coverage.*
+__pycache__/
 
 # 本机工具
 .claude/worktrees/

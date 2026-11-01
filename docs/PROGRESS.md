@@ -9,8 +9,7 @@
 
 ## 骨架
 
-- **正式的终端**：`cmd/glaterm` 和 `internal/ui` 还没有，S1 的界面在 `spikes/01-mainlink/app`。从 S1 移植，并处理它 README 里的"发现"和"移植清单"；状态里存拼好的英文的地方改成枚举（DESIGN §10）。
-- **字体**（DESIGN §6）：子集化的 Inter、JetBrains Mono 和 OFL 许可证内嵌进 `internal/ui/fonts`，启动时注册；总大小 ≤ 600 KB。
+- **正式的终端**：`cmd/glaterm` 和 `internal/ui` 的界面代码还没有，S1 的界面在 `spikes/01-mainlink/app`。从 S1 移植，并处理它 README 里的"发现"和"移植清单"；状态里存拼好的英文的地方改成枚举（DESIGN §10）。启动时 `SetName("glaterm")`、调用 `fonts.Register()`，界面文字走 `internal/ui/locales`。
 - **基础组件**（DESIGN §9）：基于 `*Base` 的按钮、会话行、标签条、分段控件、开关、下拉、弹出层、对话框、toast，自写的三栏 Pane，Lucide 图标子集，不可信文本的清洗函数。
 - **参考界面**：用 mygo 实现主界面、五种抽屉状态、设置页（外观与字体）和各种卡片，按深浅两种模式、三种语言导出 `ui.Tester` 截图作为基准，同时测一下弹出层的进出动画能不能播放（DESIGN §13）。
 - **断线重连的终端侧**（ADR-0005）：sshx 的错误分类和 `internal/conn` 的状态机已有。剩下：终端接入 `conn.Manager`，重连后按 ADR 的顺序恢复（helper、serve 和订阅、通道 A、各标签 attach、隧道），断线遮罩丢弃输入，窗口获得焦点时立即重试，设置页的三个设置项。
