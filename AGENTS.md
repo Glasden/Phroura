@@ -35,6 +35,8 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `internal/sshx/` | 单次 SSH 拨号：读 `~/.ssh/config`、ssh-agent、known_hosts、keepalive、口令缓存，错误分成可重试和不可重试（`Retryable`） |
 | `internal/conn/` | 连接管理：首次连接与断线重连的状态机、退避、停止条件（ADR-0005）。不依赖界面，重连后的恢复由调用方做 |
 | `internal/ui/` | 界面：三栏、表单、确认卡片。逻辑要能在 Linux 上用 `ui.NewTester` 跑 |
+| `internal/ui/widget/` | 基础组件（DESIGN §9），只读主题 token。根 view 一律经过 `widget.Frame`：它设主题，并每帧建 toast 层，没有它弹出层和对话框的进出场不播放 |
+| `internal/ui/uitest/` | 无窗口界面测试的夹具：经 `widget.Frame`、注册内嵌字体、深浅两种模式 × 三种语言；设了 `GLATERM_SHOTS` 就把截图写进那个目录 |
 | `internal/ui/locales/` | 界面文字的目录（`en.json` 为源、`zh-Hans.json` 必须完整）和生成的 `catalog_gen.go` |
 | `internal/ui/fonts/` | 内嵌的字体子集和 OFL 许可证，由 `scripts/fonts/build.py` 生成，不要手改 |
 | `internal/ui/icons/` | 内嵌的 Lucide 图标子集和许可证。名单在 `names.txt`，其余由 `scripts/icons/build.py` 生成，不要手改 |
