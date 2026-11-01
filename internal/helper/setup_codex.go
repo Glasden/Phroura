@@ -59,8 +59,14 @@ func (s *setupTOMLState) line(line string) (string, error) {
 				if !s.triple {
 					s.quote = 0
 				} else if i+2 < len(line) && line[i+1] == ch && line[i+2] == ch {
-					clean.WriteString(line[i+1 : i+3])
-					i += 2
+					// Up to two quotes may end the value right before
+					// the closing three: """a""""" holds a"".
+					n := 3
+					for n < 5 && i+n < len(line) && line[i+n] == ch {
+						n++
+					}
+					clean.WriteString(line[i+1 : i+n])
+					i += n - 1
 					s.quote, s.triple = 0, false
 				}
 			}
@@ -93,13 +99,21 @@ func (s *setupTOMLState) line(line string) (string, error) {
 	return clean.String(), nil
 }
 
+// utf8BOM may start a file saved by some Windows editors; it is not part
+// of the first line's text.
+var utf8BOM = []byte("\xef\xbb\xbf")
+
 func setupCodexNotify(old []byte, helper string) ([]byte, error) {
 	state := setupTOMLState{}
 	insert := len(old)
 	var notify strings.Builder
 	collecting, found := false, false
 	top := true
-	for offset := 0; offset < len(old); {
+	start := 0
+	if bytes.HasPrefix(old, utf8BOM) {
+		start = len(utf8BOM)
+	}
+	for offset := start; offset < len(old); {
 		end := bytes.IndexByte(old[offset:], '\n')
 		if end < 0 {
 			end = len(old)
@@ -187,7 +201,7 @@ func setupCodexNotify(old []byte, helper string) ([]byte, error) {
 	quoted, _ := json.Marshal(helper)
 	line := "notify = [" + string(quoted) + `, "hook", "codex"]` + newline
 	next := bytes.Clone(old[:insert])
-	if len(next) > 0 && next[len(next)-1] != '\n' {
+	if len(next) > start && next[len(next)-1] != '\n' {
 		next = append(next, newline...)
 	}
 	next = append(next, line...)

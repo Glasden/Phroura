@@ -354,6 +354,25 @@ func TestSetupCodexNotify(t *testing.T) {
 	if setupTestRead(t, name) != expected {
 		t.Fatal("multiline text misidentified")
 	}
+	// A BOM is not part of the first line, and up to two quotes may end a
+	// multiline string right before its closing three.
+	bom := string([]byte{0xef, 0xbb, 0xbf})
+	for _, tc := range []struct{ text, want string }{
+		{bom + "[tui]\nx = 1\n", bom + line + "[tui]\nx = 1\n"},
+		{`x = """a""""` + "\nmodel = 1\n", `x = """a""""` + "\nmodel = 1\n" + line},
+		{`x = '''a'''''` + "\n[t]\n", `x = '''a'''''` + "\n" + line + "[t]\n"},
+	} {
+		setupTestWrite(t, name, tc.text)
+		setupTestOK(t, "--no-docs")
+		if got := setupTestRead(t, name); got != tc.want {
+			t.Fatalf("got %q want %q", got, tc.want)
+		}
+	}
+	text = bom + "notify = ['other']\nmodel = 'a'\n"
+	setupTestWrite(t, name, text)
+	if code, r, _ := setupTestRun(t, "--no-docs"); code != 1 || r.Targets[1].Status != "conflict" || setupTestRead(t, name) != text {
+		t.Fatalf("notify after a BOM: %d %+v", code, r)
+	}
 }
 
 func TestSetupDocsBlockAndSkill(t *testing.T) {
