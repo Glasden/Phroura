@@ -426,7 +426,7 @@ func TestHelloOrigin(t *testing.T) {
 	var res proto.HelloResult
 	err := call(t, c, proto.MethodHello, proto.HelloParams{
 		Protocol: proto.Version,
-		Helper:   "1\n2026/10/31 12:00:01 activity: forged\x1b[2J‮",
+		Helper:   "1\n2026/10/31 12:00:01 activity: forged\x1b[2J\u202e",
 		Token:    testToken,
 		Origin: proto.Origin{PID: 7, CWD: "/", Via: proto.ViaCLI,
 			Agent: &proto.AgentOrigin{Kind: strings.Repeat("k", 1<<16), Name: "x", PID: 8}},

@@ -124,7 +124,7 @@ func TestTmuxNewSessionValidate(t *testing.T) {
 		{"dot", func(p *TmuxNewSessionParams) { p.Name = "gt-a.b-1" }, false},
 		{"colon", func(p *TmuxNewSessionParams) { p.Name = "gt-a:1" }, false},
 		{"space", func(p *TmuxNewSessionParams) { p.Name = "gt a" }, false},
-		{"bidi", func(p *TmuxNewSessionParams) { p.Name = "gt-‮a" }, false},
+		{"bidi", func(p *TmuxNewSessionParams) { p.Name = "gt-\u202ea" }, false},
 		{"long", func(p *TmuxNewSessionParams) { p.Name = strings.Repeat("a", 65) }, false},
 		{"relative cwd", func(p *TmuxNewSessionParams) { p.CWD = "proj" }, false},
 		{"empty cwd", func(p *TmuxNewSessionParams) { p.CWD = "" }, false},

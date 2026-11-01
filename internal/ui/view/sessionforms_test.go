@@ -193,7 +193,7 @@ func TestSessionName(t *testing.T) {
 		"a b:c":                 "gt-a_b_c-1",
 		"~":                     "gt-home-1",
 		"项目":                    "gt-项目-1",
-		"x‮y":                   "gt-x_y-1",
+		"x\u202ey":              "gt-x_y-1",
 		"":                      "gt-home-1",
 		"..":                    "gt-home-1",
 		strings.Repeat("a", 80): "gt-" + strings.Repeat("a", 59) + "-1",

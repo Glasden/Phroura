@@ -448,14 +448,14 @@ func TestHelperStatus(t *testing.T) {
 		t.Errorf("Retry changed the layout: shown %q, drawer expanded %v", m.Shown, m.Drawer.Expanded)
 	}
 
-	m.Helper = Helper{State: HelperUnsupported, Arch: "\x1b[31mLinux\nriscv64‮"}
+	m.Helper = Helper{State: HelperUnsupported, Arch: "\x1b[31mLinux\nriscv64\u202e"}
 	tt.Frame()
 	if tt.HasText(tx.HelperRetry()) {
 		t.Error("an unsupported server offers Retry")
 	}
 	found := false
 	for _, s := range tt.Texts() {
-		if strings.ContainsAny(s, "\x1b\n‮") {
+		if strings.ContainsAny(s, "\x1b\n\u202e") {
 			t.Errorf("status bar shows the server's control characters: %q", s)
 		}
 		if strings.Contains(s, "riscv64") {
