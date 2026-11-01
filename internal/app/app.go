@@ -95,6 +95,8 @@ type App struct {
 	statuses                     map[string]agentStatus // UI thread: session.status by session
 	hookRoots                    map[string][]string    // UI thread: sessions.list roots hooks told of, by agent
 	historyTimer                 func()                 // UI thread: cancels a sessions.list to come
+	retryTimer                   func()                 // UI thread: cancels the reconnect countdown
+	retryGeneration              uint64                 // rejects already queued countdown callbacks
 
 	// No I/O or Post while holding mu. Workers register resources before
 	// posting them, so teardown also owns resources whose UI post never runs.
@@ -111,10 +113,11 @@ type App struct {
 }
 
 type terminalTab struct {
-	id    string
-	term  *terminal.Terminal
-	close func()
-	title string // as its program set it, made safe to show
+	connection *connection
+	id         string
+	term       *terminal.Terminal
+	close      func()
+	title      string // as its program set it, made safe to show
 }
 
 func New(o Options) *App {
@@ -266,6 +269,11 @@ func (a *App) Shutdown() {
 		return
 	}
 	a.shutdown = true
+	a.retryGeneration++
+	if a.retryTimer != nil {
+		a.retryTimer()
+		a.retryTimer = nil
+	}
 	a.m.Terminal = nil
 	for id := range a.pages {
 		a.destroyPage(id)
@@ -305,8 +313,7 @@ func (a *App) Teardown(timeout time.Duration) {
 		go func() {
 			defer close(a.teardownDone)
 			for _, c := range connections {
-				c.closeChannel()
-				c.closeServe()
+				c.close()
 			}
 			a.workers.Wait()
 			a.mu.Lock()
@@ -317,9 +324,6 @@ func (a *App) Teardown(timeout time.Duration) {
 			a.mu.Unlock()
 			for _, close := range closers {
 				close()
-			}
-			for _, c := range connections {
-				c.tunnels.Close()
 			}
 			if manager != nil {
 				manager.Close()
@@ -347,6 +351,10 @@ func (a *App) Teardown(timeout time.Duration) {
 }
 
 func (a *App) onEvent(e chana.Event) {
+	a.connectionEvent(nil, e)
+}
+
+func (a *App) connectionEvent(c *connection, e chana.Event) {
 	// Summary is chana's deliberately redacted log representation. Never
 	// format arbitrary errors, origins or preview URLs into the log. A
 	// request with nothing to tell, as ping, has none.
@@ -354,7 +362,7 @@ func (a *App) onEvent(e chana.Event) {
 		a.logf("channel A: %s", e.Summary)
 	}
 	a.o.Platform.Post(func() {
-		if a.shutdown || e.Method != proto.MethodPreviewOpen {
+		if a.shutdown || (c != nil && !a.live(c)) || e.Method != proto.MethodPreviewOpen {
 			return
 		}
 		// One for no session the window can tell shows under all sessions
@@ -390,6 +398,10 @@ func (a *App) do(action view.Action) {
 		return
 	}
 	switch action.Kind {
+	case view.DoRetryConnection:
+		if a.manager != nil {
+			a.manager.RetryNow()
+		}
 	case view.DoRedeployHelper:
 		if c := a.current; c != nil {
 			a.deployHelper(c)

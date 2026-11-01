@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +35,35 @@ type connection struct {
 	mu        sync.Mutex
 	channel   *chana.Channel
 	serve     *chanb.Client // channel B, started once the helper is ready
+	retiring  bool          // UI thread; cleanup is owned by App.workers after removal
+	closeOnce sync.Once
+}
+
+// close runs off the UI thread; channel A borrows the tunnels.
+func (c *connection) close() {
+	c.closeOnce.Do(func() {
+		c.closeChannel()
+		c.closeServe()
+		if c.tunnels != nil {
+			c.tunnels.Close()
+		}
+	})
+}
+
+func (a *App) retire(c *connection) {
+	c.cancel()
+	if !c.retiring {
+		c.retiring = true
+		a.worker(c.close)
+	}
+}
+
+func (a *App) retireConnection(c *connection) {
+	a.retire(c)
+	// Cleanup belongs to workers before the connection leaves this list.
+	a.mu.Lock()
+	a.connections = slices.DeleteFunc(a.connections, func(v *connection) bool { return v == c })
+	a.mu.Unlock()
 }
 
 func (c *connection) closeChannel() {
@@ -57,11 +87,12 @@ func (a *App) Start() {
 		return
 	}
 	a.mu.Lock()
+	settings := conn.DefaultSettings()
 	a.manager = conn.New(conn.Options{
-		Settings: &conn.Settings{AutoReconnect: false},
+		Settings: &settings,
 		Dial: func(ctx context.Context, _ bool) (*ssh.Client, error) {
-			ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			defer cancel()
+			// sshx bounds each hop using ConnectTimeout. A whole-dial
+			// deadline would cut ProxyJump short and be terminal to Retryable.
 			if a.o.Dial != nil {
 				return a.o.Dial(ctx)
 			}
@@ -93,10 +124,25 @@ func (a *App) onState(s conn.State) {
 	if a.shutdown {
 		return
 	}
+	a.retryGeneration++
+	if a.retryTimer != nil {
+		a.retryTimer()
+		a.retryTimer = nil
+	}
+	problem := connProblem(s.Err, a.connected)
+	if s.Reason == conn.GaveUp || s.Reason == conn.AutoDisabled {
+		problem = view.ProblemNone
+	}
+	if s.Reason == conn.Failure {
+		switch p := connProblem(s.Err, false); p {
+		case view.ProblemAuth, view.ProblemHostKey, view.ProblemNoIdentity:
+			problem = p
+		}
+	}
 	if s.Kind == conn.Disconnected {
 		// The error's type tells which (an unknown host key or a changed
 		// one); its text is not logged.
-		a.logf("connection state %s, problem %d (%T)", s.Kind, connProblem(s.Err, a.connected), s.Err)
+		a.logf("connection state %s, problem %d (%T)", s.Kind, problem, s.Err)
 	} else {
 		a.logf("connection state %s", s.Kind)
 	}
@@ -104,12 +150,21 @@ func (a *App) onState(s conn.State) {
 	case conn.Connecting:
 		a.m.Host.State = view.ConnConnecting
 	case conn.Reconnecting:
-		a.m.Host.State = view.ConnReconnecting
+		a.disconnect()
+		a.m.Host.State, a.m.Host.Problem = view.ConnReconnecting, view.ProblemNone
+		// The attempt the status bar tells of: the one dialing, or the
+		// next one while a retry waits.
+		a.m.Host.Attempt = s.Attempts
+		if !s.NextRetry.IsZero() {
+			a.m.Host.Attempt++
+		}
+		a.retryCountdown(s.NextRetry, a.retryGeneration)
 	case conn.Connected:
 		first := !a.connected
 		a.connected = true
 		a.m.Start = false
 		a.m.Host.State, a.m.Host.Problem = view.ConnConnected, view.ProblemNone
+		a.m.Host.Attempt, a.m.Host.RetryIn = 0, 0
 		for i := range a.m.Groups {
 			for j := range a.m.Groups[i].Sessions {
 				a.m.Groups[i].Sessions[j].Offline = false
@@ -119,21 +174,38 @@ func (a *App) onState(s conn.State) {
 			a.o.Connected()
 		}
 	case conn.Disconnected:
-		a.m.Host.State, a.m.Host.Problem = view.ConnDisconnected, connProblem(s.Err, a.connected)
-		a.m.Host.Latency = 0
-		a.m.ChannelA = view.ChanAPending
-		a.m.Helper = view.Helper{}
-		if c := a.current; c != nil {
-			c.cancel()
-			// Nothing reconnects (S1): the tunnels' local ports go too.
-			// Channel A borrows them, so it closes first.
-			go func() { c.closeChannel(); c.closeServe(); c.tunnels.Close() }()
+		a.disconnect()
+		a.m.Host.State, a.m.Host.Problem = view.ConnDisconnected, problem
+		a.m.Host.Attempt, a.m.Host.RetryIn = 0, 0
+	}
+}
+
+// disconnect is idempotent: terminal content stays until replacement PTYs open.
+func (a *App) disconnect() {
+	a.m.Host.Latency = 0
+	a.m.ChannelA = view.ChanAPending
+	a.m.Helper = view.Helper{}
+	if c := a.current; c != nil {
+		a.retire(c)
+	}
+	for i := range a.m.Groups {
+		for j := range a.m.Groups[i].Sessions {
+			a.m.Groups[i].Sessions[j].Offline = true
 		}
-		for i := range a.m.Groups {
-			for j := range a.m.Groups[i].Sessions {
-				a.m.Groups[i].Sessions[j].Offline = true
-			}
-		}
+	}
+}
+
+func (a *App) retryCountdown(next time.Time, generation uint64) {
+	if a.shutdown || a.m.Host.State != view.ConnReconnecting || generation != a.retryGeneration {
+		return
+	}
+	a.m.Host.RetryIn = 0
+	if next.IsZero() {
+		return
+	}
+	if d := next.Sub(a.now()); d > 0 {
+		a.m.Host.RetryIn = ((d + time.Second - 1) / time.Second) * time.Second
+		a.retryTimer = a.after(time.Second, func() { a.retryCountdown(next, generation) })
 	}
 }
 
@@ -166,10 +238,7 @@ func connProblem(err error, connected bool) view.ConnProblem {
 
 // onConnected runs on conn.Manager's goroutine; it only registers ownership
 // and starts independent work. Neither SSH nor SFTP can block the manager.
-func (a *App) onConnected(client *ssh.Client, reconnect bool) {
-	if reconnect {
-		a.logf("unexpected reconnect; initializing connection")
-	}
+func (a *App) onConnected(client *ssh.Client, _ bool) {
 	ctx, cancel := context.WithCancel(a.ctx)
 	c := &connection{client: client, tunnels: tunnel.New(client, a.o.Logf), ctx: ctx, cancel: cancel}
 	a.mu.Lock()
@@ -183,22 +252,39 @@ func (a *App) onConnected(client *ssh.Client, reconnect bool) {
 	a.mu.Unlock()
 	go func() { _ = client.Wait(); cancel() }()
 	a.o.Platform.Post(func() {
-		if a.shutdown || c.ctx.Err() != nil {
+		if a.shutdown {
 			return
+		}
+		if c.ctx.Err() != nil {
+			a.retireConnection(c)
+			return
+		}
+		old := a.current
+		if old != nil {
+			a.retireConnection(old)
 		}
 		a.current = c
 		a.deployHelper(c)
-		a.openSession(a.o.Session)
+		if old == nil {
+			a.openSession(a.o.Session)
+		} else {
+			if a.plainShell {
+				a.logf("connection restored; reopening login shells")
+			}
+			for _, name := range a.m.Mounted {
+				if tab := a.terminals[name]; tab != nil {
+					a.startTerminal(c, name, tab.id, true)
+				}
+			}
+			a.AfterFrame()
+		}
 	})
 	a.worker(func() {
-		ch, err := chana.Start(client, chana.Options{
-			Previewer: a, Tunnels: c.tunnels, Session: a.session,
-			RunDir: a.o.RunDir, OnStatus: a.onStatus, OnEvent: a.onEvent, Logf: a.o.Logf,
-		})
+		ch, err := chana.Start(client, a.channelOptions(c))
 		if err != nil {
 			a.logf("channel A setup failed (%T)", err)
 			a.o.Platform.Post(func() {
-				if !a.shutdown && a.current == c && c.ctx.Err() == nil {
+				if a.live(c) {
 					a.m.ChannelA = view.ChanAUnavailable
 				}
 			})
@@ -212,12 +298,45 @@ func (a *App) onConnected(client *ssh.Client, reconnect bool) {
 			return
 		}
 		a.o.Platform.Post(func() {
-			if !a.shutdown && a.current == c && c.ctx.Err() == nil {
+			if a.live(c) {
 				a.m.ChannelA = view.ChanAReady
 			}
 		})
 	})
 	go a.latency(c)
+}
+
+func (a *App) channelOptions(c *connection) chana.Options {
+	return chana.Options{
+		Previewer: connectionPreviewer{a, c.ctx}, Tunnels: c.tunnels, Session: a.session,
+		RunDir: a.o.RunDir, Logf: a.o.Logf,
+		OnStatus: func(s chana.Status) {
+			a.o.Platform.Post(func() {
+				if a.live(c) {
+					a.applyStatus(s)
+				}
+			})
+		},
+		OnEvent: func(e chana.Event) { a.connectionEvent(c, e) },
+	}
+}
+
+// Pending preview UI posts must be canceled immediately when c retires,
+// even while channel A's network cleanup is still waiting in a worker.
+type connectionPreviewer struct {
+	app *App
+	ctx context.Context
+}
+
+func (p connectionPreviewer) ShowPreview(ctx context.Context, preview chana.Preview) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	bound, cancel := context.WithCancel(p.ctx)
+	stop := context.AfterFunc(ctx, cancel)
+	defer stop()
+	defer cancel()
+	return p.app.ShowPreview(bound, preview)
 }
 
 func (a *App) latency(c *connection) {
@@ -251,11 +370,15 @@ func validSession(name string) bool { return name != "" && !strings.ContainsAny(
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 
 func (a *App) attachCommand(name string) string {
+	return a.tmuxCommand() + " new-session -A -s " + shellQuote(name) + " \\; set-option status off"
+}
+
+func (a *App) tmuxCommand() string {
 	cmd := "tmux -u"
 	if a.o.TmuxSocket != "" {
 		cmd += " -S " + shellQuote(a.o.TmuxSocket)
 	}
-	return cmd + " new-session -A -s " + shellQuote(name) + " \\; set-option status off"
+	return cmd
 }
 
 func (a *App) addSession(name string) {
@@ -305,11 +428,6 @@ func (a *App) openSession(name string) {
 	if c == nil || c.ctx.Err() != nil || c.client == nil {
 		return
 	}
-	if old := a.terminals[name]; old != nil && old.close != nil {
-		go old.close()
-	}
-	tab := &terminalTab{id: a.nextTab("t", &a.nextTerminal)}
-	a.terminals[name] = tab
 	found := false
 	for _, n := range a.m.Mounted {
 		if n == name {
@@ -320,9 +438,22 @@ func (a *App) openSession(name string) {
 		a.m.Mounted = append(a.m.Mounted, name)
 	}
 	a.m.Shown = name
-	delete(a.m.Ended, name)
+	a.startTerminal(c, name, a.nextTab("t", &a.nextTerminal), false)
 	a.AfterFrame()
+}
+
+// startTerminal replaces a terminal without changing the shown or mounted tabs.
+func (a *App) startTerminal(c *connection, name, id string, reconnect bool) {
+	if old := a.terminals[name]; old != nil && old.close != nil {
+		go old.close()
+	}
+	tab := &terminalTab{id: id, connection: c}
+	a.terminals[name] = tab
+	delete(a.m.Ended, name)
 	command := a.attachCommand(name)
+	if reconnect {
+		command = a.tmuxCommand() + " attach-session -t " + shellQuote("="+name) + " \\; set-option status off"
+	}
 	if a.plainShell {
 		// No tmux (§9.13): the session is the login shell, and ends
 		// with the connection.
@@ -367,12 +498,12 @@ func (a *App) openSession(name string) {
 		a.mu.Lock()
 		a.closers[term] = close
 		a.mu.Unlock()
-		if a.ctx.Err() != nil {
+		if c.ctx.Err() != nil {
 			close()
 			return
 		}
 		a.o.Platform.Post(func() {
-			if a.shutdown || a.tabName(tab) == "" {
+			if !a.live(c) || a.tabName(tab) == "" {
 				go close()
 				return
 			}
@@ -385,7 +516,7 @@ func (a *App) openSession(name string) {
 // App change the window now owned by another host.
 func (a *App) terminalTitle(tab *terminalTab, title string) {
 	a.o.Platform.Post(func() {
-		if !a.shutdown && a.tabName(tab) != "" {
+		if !a.shutdown && (tab.connection == nil || a.live(tab.connection)) && a.tabName(tab) != "" {
 			tab.title = textsafe.Line(title, 80)
 			a.syncTitle()
 		}
@@ -394,7 +525,7 @@ func (a *App) terminalTitle(tab *terminalTab, title string) {
 
 func (a *App) terminalExited(c *connection, tab *terminalTab) {
 	a.o.Platform.Post(func() {
-		if a.shutdown {
+		if !a.live(c) || a.tabName(tab) == "" {
 			return
 		}
 		a.after(2*time.Second, func() {

@@ -120,6 +120,13 @@ type Host struct {
 	Alias   string // the SSH host alias
 	State   ConnState
 	Latency time.Duration // 0 while unknown
+	// Attempt is the reconnect attempt the status bar tells of, while
+	// State is ConnReconnecting: the one dialing, or the next one while
+	// RetryIn counts down to it.
+	Attempt int
+	// RetryIn is the time to the next retry, rounded up to seconds;
+	// zero while dialing or when no retry is scheduled.
+	RetryIn time.Duration
 	// Problem is why the connection is down, while State is
 	// ConnDisconnected.
 	Problem ConnProblem
@@ -687,6 +694,9 @@ const (
 	// The view has already taken it out of Unowned.
 	DoOpenUnowned
 	DoClearUnowned
+	// DoRetryConnection retries immediately while reconnecting, or reconnects
+	// while disconnected; corresponds to conn.Manager.RetryNow.
+	DoRetryConnection
 )
 
 // do sends a to m.Do.
