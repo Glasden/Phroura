@@ -100,6 +100,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 - mygo 要求 Go ≥ 1.27.3。本地 Go 较旧时，靠 go.mod 的 `go` 行自动下载新工具链（`GOTOOLCHAIN=auto`）；不要设成 `local`。
 - helper 要构建 linux/amd64 和 linux/arm64 两个架构。交叉编译 Windows 版不需要 cgo：libghostty-vt 在运行时加载。用 mygo 的打包命令时由它放进产物；直接 `go build` 时要把 `ghostty-vt.dll` 放在 exe 旁边。
 - mygo 里在同一位置交替出现的元素（比如连接前的占位和终端）要用不同的 key（`c.Key(...)`）。否则后出现的沿用前一个的状态，`AutoFocus` 只在元素创建那一帧生效，就不会触发。
+- 没有 key 的元素按它在父元素里的序号定身份，所有 overlay 共用一个父元素。前面的 overlay 一出现或消失（比如从菜单项打开对话框，菜单在下一帧关掉），后面的弹出层、对话框就整个重建，状态和焦点都丢。`internal/ui/widget` 用 `keyOverlay` 在打开时给 `PopoverBase`、`DialogBase`、下拉的列表加稳定的 key；只能在打开时加，关着时它们一个元素也不建，key 会落到下一个元素上。
 - 最后一个窗口关闭后 `App.Run` 立刻返回、进程退出。要等网络的清理放在 `App.Run` 返回之后做，不要从 `OnClosed` 起 goroutine。
 - WebView2 把 HTTP 4xx 当作导航失败（触发 `OnDidFailLoad`），页面却照样显示。判定加载失败前，先确认服务器有没有响应。
 - attach tmux 用 `tmux -u`：sshd 给 exec 的环境未必有 UTF-8 locale，没有时中文和 agent 的符号会显示成下划线。

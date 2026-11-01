@@ -19,10 +19,28 @@ import (
 // element while closed.
 func Popover(c *ui.Context, anchor ui.Element, open *bool, fn func(panel ui.Element)) ui.Element {
 	t := theme.Of(c)
-	return ui.PopoverBase(c, anchor, open, func(panel ui.Element) {
+	return ui.PopoverBase(keyOverlay(c, *open, open), anchor, open, func(panel ui.Element) {
 		popoverPanel(t, panel)
 		fn(panel)
 	})
+}
+
+// overlayKey is the key keyOverlay gives an overlay.
+type overlayKey struct{ id any }
+
+// keyOverlay gives the overlay built next with c a key of its own, id,
+// while it shows, and returns c. mygo tells the elements of overlays apart
+// by their place among all the overlays of the frame: without a key, an
+// overlay before it showing or going, as a menu closing as a dialog opens
+// from its item, would build it anew, losing its state and the focus in
+// it. id is unique to the widget, as a pointer to its state. Only while
+// open: closed, PopoverBase and DialogBase build nothing, and the key
+// would go to the element built next.
+func keyOverlay(c *ui.Context, open bool, id any) *ui.Context {
+	if open {
+		return c.Key(overlayKey{id})
+	}
+	return c
 }
 
 func popoverPanel(t *theme.Tokens, panel ui.Element) {
@@ -86,7 +104,7 @@ func menu(c *ui.Context, anchor ui.Element, open *bool, items []MenuItem, st *me
 		}
 	}
 	chosen := -1
-	panel := ui.PopoverBase(c, anchor, open, func(panel ui.Element) {
+	panel := ui.PopoverBase(keyOverlay(c, *open, st), anchor, open, func(panel ui.Element) {
 		popoverPanel(t, panel)
 		panel.Role(ui.RoleMenu).FocusRing(false).MinWidth(t.Layout.MenuMin).Padding(theme.Space(1))
 		menuKeys(panel, items, st, &chosen)
@@ -261,7 +279,7 @@ func ContextMenu(c *ui.Context, target ui.Element, items []MenuItem) int {
 		// A point of the target: a zero-size anchor attached to its top
 		// left corner, as mygo's own menus open (ui/popovermenu.go).
 		ui.Overlay(c, func() {
-			anchor = ui.Box(c.Key(contextKey{})).Size(0, 0).
+			anchor = ui.Box(c.Key(overlayKey{st})).Size(0, 0).
 				AttachTo(target, ui.AnchorTopLeft, ui.AnchorTopLeft).Margin(st.y, 0, 0, st.x)
 		})
 	}

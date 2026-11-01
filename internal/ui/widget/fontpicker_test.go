@@ -117,6 +117,30 @@ func TestFontPickerScroll(t *testing.T) {
 	}
 }
 
+// An overlay before the picker's going does not build its popover anew:
+// the field keeps the focus, and typing goes on into it.
+func TestFontPickerKeepsItsOverlay(t *testing.T) {
+	p := &picker{font: theme.SansFamily, fonts: testFonts()}
+	before := true
+	tt := uitest.New(t, uitest.Env{Dark: true, Locale: "en"}, 640, 480, func(c *ui.Context, tok *theme.Tokens) {
+		if before {
+			ui.Overlay(c, func() { ui.Box(c).Size(8, 8) })
+		}
+		p.view(c, tok)
+	})
+	tt.Click("UI font")
+	tt.Type("c") // Cascadia Code, Fira Code
+	before = false
+	tt.Frame()
+	if !tt.Focused("Search fonts") {
+		t.Error("the field lost the focus")
+	}
+	tt.Type("a") // Cascadia Code alone
+	if !tt.HasText("Cascadia Code") || tt.HasText("Fira Code") {
+		t.Errorf("after typing on: Cascadia Code shown %v, Fira Code shown %v", tt.HasText("Cascadia Code"), tt.HasText("Fira Code"))
+	}
+}
+
 // A click chooses a font.
 func TestFontPickerClick(t *testing.T) {
 	p := &picker{font: theme.SansFamily, fonts: testFonts()}

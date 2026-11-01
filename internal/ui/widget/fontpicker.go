@@ -89,7 +89,7 @@ func FontPicker(c *ui.Context, selected *string, fonts []FontChoice, o ...Opt) u
 	}
 	chosen := ""
 	var field ui.Element
-	ui.PopoverBase(c, trigger, &st.open, func(panel ui.Element) {
+	ui.PopoverBase(keyOverlay(c, st.open, st), trigger, &st.open, func(panel ui.Element) {
 		popoverPanel(t, panel)
 		panel.Width(max(trigger.LayoutBounds().W, t.Layout.FontPicker)).Padding(theme.Space(1)).Gap(theme.Space(1))
 		panel.Children(func() {

@@ -37,6 +37,7 @@ func Select[T comparable](c *ui.Context, selected *T, options []Option[T], o ...
 		ui.Text(c, label).SingleLine().Grow(1).FontSize(t.Type.Body.Size).TextColor(t.Color.Text)
 		chevron(c, t)
 	})
+	keyOverlay(c, sel.Open(), selected)
 	sel.Popup(func(panel ui.Element) {
 		popoverPanel(t, panel)
 		panel.Padding(theme.Space(1))
