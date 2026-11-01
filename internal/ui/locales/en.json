@@ -45,5 +45,9 @@
   "fontNotInstalled": "Not installed",
   "@fontNotInstalled": {"description": "Font picker: next to the chosen font's name when that font is no longer installed. glaterm keeps the choice and falls back for drawing; it does not switch fonts silently."},
   "fontRestartNote": "Fonts installed while glaterm is running show up after a restart.",
-  "@fontRestartNote": {"description": "Font picker: note under the list. The font list is read once per run."}
+  "@fontRestartNote": {"description": "Font picker: note under the list. The font list is read once per run."},
+  "toastClose": "Close notification",
+  "@toastClose": {"description": "Tooltip and accessible name of the × button on a notification at the bottom right of the window."},
+  "dialogCancel": "Cancel",
+  "@dialogCancel": {"description": "Button of a dialog that closes it without doing anything, as Esc does."}
 }

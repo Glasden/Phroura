@@ -25,13 +25,18 @@ const (
 // Button builds a button of kind showing label and returns it; ask Clicked
 // whether it was clicked. It reads the options Icon, Disabled and Compact.
 func Button(c *ui.Context, kind ButtonKind, label string, o ...Opt) ui.Element {
+	return dressButton(c, ui.ButtonBase(c), kind, label, collect(o))
+}
+
+// dressButton gives b, a button without a look, the look of a button of
+// kind showing label, as mygo's toast parts make them.
+func dressButton(c *ui.Context, b ui.Element, kind ButtonKind, label string, cfg opts) ui.Element {
 	t := theme.Of(c)
-	cfg := collect(o)
 	h, glyph := t.Button.Height, t.Icon.Medium
 	if cfg.compact {
 		h, glyph = t.Height.Compact, t.Icon.Small
 	}
-	b := ui.ButtonBase(c).Disabled(cfg.disabled).Height(h).Padding(0, theme.Space(3)).
+	b = b.Disabled(cfg.disabled).Height(h).Padding(0, theme.Space(3)).
 		Gap(theme.Space(1.5)).Radius(t.Button.Radius)
 	paintButton(b, t, buttonStyle(t, kind), kind == Primary || kind == Secondary)
 	return b.Children(func() {
@@ -47,13 +52,18 @@ func Button(c *ui.Context, kind ButtonKind, label string, o ...Opt) ui.Element {
 // (§7.1): pass it from the locale catalog. It reads the options Disabled
 // and Compact.
 func IconButton(c *ui.Context, icon icons.Name, label string, o ...Opt) ui.Element {
+	return dressIconButton(c, ui.ButtonBase(c), icon, label, collect(o))
+}
+
+// dressIconButton gives b, a button without a look, the look of an icon
+// button.
+func dressIconButton(c *ui.Context, b ui.Element, icon icons.Name, label string, cfg opts) ui.Element {
 	t := theme.Of(c)
-	cfg := collect(o)
 	h, glyph := t.Button.Height, t.Icon.Medium
 	if cfg.compact {
 		h, glyph = t.Height.Compact, t.Icon.Small
 	}
-	b := ui.ButtonBase(c).Disabled(cfg.disabled).Size(h, h).Radius(t.Button.Radius).
+	b = b.Disabled(cfg.disabled).Size(h, h).Radius(t.Button.Radius).
 		Label(label).Tooltip(label)
 	paintButton(b, t, t.Button.Ghost, false)
 	return b.Children(func() { icons.Icon(c, icon, glyph) })

@@ -427,8 +427,8 @@ mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Se
 | 菜单 | `PopoverBase` 自写 | 面板和弹出层一样，至少宽 180（`Layout.MenuMin`）。行高 `Height.MenuRow`，每行是图标、文字、右侧的快捷键（`TextSecondary`）。高亮行叠加 `StateHover`，除危险项外，行里只用 `Text` 和 `TextSecondary`（§5.2）。键盘：上下键移动高亮并跳过禁用项和分隔线，Home、End，输入首字母跳到对应的项，Enter 执行，Esc 关闭；从键盘打开（按钮的焦点来自键盘时按 Enter，或者菜单键、Shift+F10）时高亮第一项，用指针打开时不高亮；打开时按 §8 第 6 条的做法拿走焦点，关闭时 mygo 把焦点还给原来的元素。没有子菜单。不用原生菜单：原生菜单不跟随字体和颜色。内容和打开方式见 §9.16 |
 | 弹出层 | `PopoverBase` | `Overlay` 底，`Radius.Lg`，`Elevation.Pop`，`Motion.Base` 入场（透明度和缩放，§7.3） |
 | tooltip | 内置 `Element.Tooltip` | 用 `ui.Theme` 的 Inverse / InverseText，也就是 `Inverse` 底、`OnInverse` 字，字号比 FontSize 小 1；阴影、出现延迟和进出场都由 mygo 决定，不套 `Motion.Base`。有快捷键的在文字后面附上。观感不满意再换成基于 `TooltipBase` 的版本 |
-| 对话框 | `DialogBase` | 只给用户自己打开的界面用（§8 第 6 条）。进出场只做淡入淡出，`Transition` 挂在遮罩上（§7.3） |
-| toast | `ToastViewportBase` / `ToastBase` | 右下角，宽 360，`Overlay` 底，左侧放带级别底色的图标。视口每帧都建，没有 toast 时也建（§7.3） |
+| 对话框 | `DialogBase` | 只给用户自己打开的界面用（§8 第 6 条）。宽 420（`Layout.Dialog`，不超过窗口的 90%），`Overlay` 底，`Radius.Xl`，`Elevation.Pop`，内边距 20；标题用 `Heading`，正文用 `Body` 字号、`TextSecondary`；按钮靠右，取消在前、主操作在后。打开时把焦点给主操作，危险操作的确认把焦点给"取消"，免得回车直接执行。进出场只做淡入淡出，`Transition` 挂在遮罩上（§7.3） |
+| toast | `ToastViewportBase` / `ToastBase` | 右下角，宽 360，`Overlay` 底，左侧放带级别底色的图标，右上角是紧凑的关闭按钮；有操作时，操作是文字下方的紧凑次要按钮，点了执行并关闭。视口每帧都建，没有 toast 时也建（§7.3） |
 | 进度条 | 自绘 | 高 4，`Radius.Pill`，轨道用 `Hairline`，填充用 `Inverse` |
 | 转圈 | 自绘（§7.3 第一级） | 13 或 16，线宽 1.5，颜色跟随文字 |
 | 三栏布局 | 自写 Pane | 不用 `ui.Split`。可以拖动、有最小最大宽度、可以收起、双击恢复默认宽度，宽度保存在设置里 |

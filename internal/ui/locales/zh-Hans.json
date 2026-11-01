@@ -20,5 +20,7 @@
   "fontLoading": "正在加载字体…",
   "fontNotInstalled": "未安装",
   "fontRestartNote": "运行期间新装的字体要重启后才会出现",
+  "toastClose": "关闭通知",
+  "dialogCancel": "取消",
   "mygo.ok": "确定"
 }

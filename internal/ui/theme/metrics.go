@@ -151,6 +151,7 @@ type Layout struct {
 	CenterMin      float32
 	CommandEntry   struct{ Width, Height float32 }
 	CommandPalette float32 // width of the command palette
+	Dialog         float32 // width of a dialog, at most 90% of the window (§9)
 	MenuMin        float32 // least width of a menu (§9)
 	FontPicker     float32 // width of the font picker's popover, at least its trigger's (§9)
 	// TerminalPadding is the padding inside the terminal (terminal.Options.Padding),
@@ -203,6 +204,7 @@ func layout() Layout {
 		RightPaneMaxFraction: .5,
 		CenterMin:            360,
 		CommandPalette:       560,
+		Dialog:               420,
 		MenuMin:              180,
 		FontPicker:           300,
 	}

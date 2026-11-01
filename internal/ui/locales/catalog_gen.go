@@ -345,3 +345,33 @@ func FontRestartNote() string { return In(i18n.Locale()).FontRestartNote() }
 func (msgs Messages) FontRestartNote() string {
 	return Catalog.Format(msgs.locale, "fontRestartNote", nil)
 }
+
+// ToastClose says "Close notification"
+// in the language the app shows.
+//
+// Tooltip and accessible name of the × button on a notification at the
+// bottom right of the window.
+func ToastClose() string { return In(i18n.Locale()).ToastClose() }
+
+// ToastClose says "Close notification"
+// in the language of msgs.
+//
+// Tooltip and accessible name of the × button on a notification at the
+// bottom right of the window.
+func (msgs Messages) ToastClose() string {
+	return Catalog.Format(msgs.locale, "toastClose", nil)
+}
+
+// DialogCancel says "Cancel"
+// in the language the app shows.
+//
+// Button of a dialog that closes it without doing anything, as Esc does.
+func DialogCancel() string { return In(i18n.Locale()).DialogCancel() }
+
+// DialogCancel says "Cancel"
+// in the language of msgs.
+//
+// Button of a dialog that closes it without doing anything, as Esc does.
+func (msgs Messages) DialogCancel() string {
+	return Catalog.Format(msgs.locale, "dialogCancel", nil)
+}

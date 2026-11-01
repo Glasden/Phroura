@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"glaterm/internal/ui/icons"
+	"glaterm/internal/ui/locales"
 	"glaterm/internal/ui/theme"
 )
 
@@ -21,9 +22,11 @@ const (
 )
 
 // toast draws one toast at the bottom right (§9.6): Overlay, Pop
-// elevation, 360 wide, the level's icon on its tinted backdrop on the left.
-// Its title and description are shown as they are: text from an agent is
-// made safe (internal/textsafe) before the toast is added.
+// elevation, 360 wide, the level's icon on its tinted backdrop on the left,
+// a compact close button on the right, and its Action, if any, as a
+// compact secondary button under its text. Its title and description are
+// shown as they are: text from an agent is made safe (internal/textsafe)
+// before the toast is added.
 func toast(c *ui.Context, t *theme.Tokens, ts ui.Toast) {
 	p := ui.ToastBase(c, ts)
 	n := t.Notify
@@ -45,7 +48,17 @@ func toast(c *ui.Context, t *theme.Tokens, ts ui.Toast) {
 				ui.Text(c, ts.Description).FontSize(t.Type.Small.Size).FontWeight(t.Type.Small.Weight).
 					TextColor(t.Color.TextSecondary)
 			}
+			if ts.Action != "" {
+				ui.Row(c).Margin(theme.Space(2), 0, 0, 0).Children(func() {
+					dressButton(c, p.ActionButton(), Secondary, ts.Action, opts{compact: true})
+				})
+			}
 		})
+		// Up and right by as much as it is smaller than the icon, to sit
+		// in the corner as the icon does.
+		inset := (t.Height.Control - t.Height.Compact) / 2
+		dressIconButton(c, p.CloseButton(), icons.X, locales.In(c.Locale()).ToastClose(), opts{compact: true}).
+			Margin(-inset, -inset, 0, 0)
 	})
 }
 

@@ -114,12 +114,15 @@ var (
 		"IconButton": {at: []int{2}},
 		"Switch":     {at: []int{2}},
 		"Segmented":  {at: []int{2}},
+		"Dialog":     {at: []int{2}},
+		"DialogText": {at: []int{1}},
 	}
 	widgetFields = map[string]map[string]bool{
 		"MenuItem":   {"Label": true},
 		"Tab":        {"Title": true},
 		"Option":     {"Label": true},
 		"FontChoice": {"Label": true},
+		"Confirm":    {"Title": true, "Body": true, "Action": true},
 	}
 )
 
