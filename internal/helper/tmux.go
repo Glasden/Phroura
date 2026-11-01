@@ -1,0 +1,249 @@
+package helper
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"glaterm/internal/proto"
+)
+
+const commandTimeout = 5 * time.Second
+
+func findExecutable(e Env, name string) (string, error) {
+	if e.LookPath == nil {
+		return "", exec.ErrNotFound
+	}
+	return e.LookPath(name)
+}
+
+// runCommand bounds every external command and never invokes a shell.
+// Its raw output is kept internal because tmux may echo sensitive arguments.
+func runCommand(ctx context.Context, executable string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, executable, args...).CombinedOutput()
+	if ctx.Err() != nil {
+		return out, ctx.Err()
+	}
+	return out, err
+}
+
+type tmuxRunner struct {
+	env    Env
+	socket string
+}
+
+func (t tmuxRunner) run(ctx context.Context, args ...string) ([]byte, error) {
+	executable, err := findExecutable(t.env, "tmux")
+	if err != nil {
+		return nil, proto.Errorf(proto.CodeUnsupported, "tmux is unavailable")
+	}
+	flags := []string{"-u"}
+	if t.socket != "" {
+		flags = append(flags, "-S", t.socket)
+	}
+	for _, a := range args {
+		flags = append(flags, tmuxArg(a))
+	}
+	return runCommand(ctx, executable, flags...)
+}
+
+// tmuxArg keeps a an argument of the command it is given to: tmux ends a
+// command at an argument ending in ";", and reads "\;" there as a literal
+// ";" (cmd-parse). Without it a name or an option ending in ";" would run
+// what follows as another tmux command, and an input line ending in ";"
+// would lose it.
+func tmuxArg(a string) string {
+	if strings.HasSuffix(a, ";") {
+		return a[:len(a)-1] + `\;`
+	}
+	return a
+}
+
+// paneFormat uses tabs: tmux 3.4 preserves them, but escapes a literal
+// unit separator in the format to the printable string "\037".
+var paneFormat = strings.Join([]string{
+	"#{session_name}", "#{session_id}", "#{session_path}", "#{session_created}",
+	"#{session_attached}", "#{window_id}", "#{window_name}", "#{window_active}",
+	"#{pane_id}", "#{pane_pid}", "#{pane_current_path}", "#{pane_current_command}", "#{pane_active}",
+	"#{socket_path}",
+}, "\t")
+
+// paneFields counts paneFormat's fields.
+const paneFields = 14
+
+func noTmuxServer(output []byte) bool {
+	text := string(output)
+	return strings.Contains(text, "no server running") || strings.Contains(text, "error connecting to") || strings.Contains(text, "No such file or directory")
+}
+
+func (t tmuxRunner) snapshot(ctx context.Context) (proto.TmuxSnapshot, error) {
+	out, err := t.run(ctx, "list-panes", "-a", "-F", paneFormat)
+	if err != nil {
+		if e, ok := proto.AsError(err); ok {
+			return proto.TmuxSnapshot{}, e
+		}
+		if ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) && noTmuxServer(out) {
+			return proto.TmuxSnapshot{Sessions: []proto.TmuxSession{}}, nil
+		}
+		return proto.TmuxSnapshot{}, proto.Errorf(proto.CodeInternalError, "tmux snapshot failed")
+	}
+	snapshot := parsePanes(string(out))
+	procs := scanProcesses(t.env.ProcRoot)
+	for si := range snapshot.Sessions {
+		for wi := range snapshot.Sessions[si].Windows {
+			for pi := range snapshot.Sessions[si].Windows[wi].Panes {
+				pane := &snapshot.Sessions[si].Windows[wi].Panes[pi]
+				pane.Agent = procs.agent(pane.PID)
+			}
+		}
+	}
+	return snapshot, nil
+}
+
+// parsePanes skips malformed rows while preserving tmux's window and pane
+// order. Only the session list is sorted by name.
+func parsePanes(output string) proto.TmuxSnapshot {
+	sessions := map[string]*proto.TmuxSession{}
+	windowIndexes := map[string]map[string]int{}
+	socket := ""
+	for _, line := range strings.Split(output, "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) != paneFields {
+			continue
+		}
+		socket = cmp.Or(socket, f[13])
+		created, err1 := strconv.ParseInt(f[3], 10, 64)
+		attached, err2 := strconv.Atoi(f[4])
+		pid, err3 := strconv.Atoi(f[9])
+		if err1 != nil || err2 != nil || err3 != nil {
+			continue
+		}
+		session := sessions[f[0]]
+		if session == nil {
+			session = &proto.TmuxSession{Name: f[0], ID: f[1], Path: f[2], Created: time.Unix(created, 0).UTC().Format(time.RFC3339), Attached: attached, Windows: []proto.TmuxWindow{}}
+			sessions[f[0]] = session
+			windowIndexes[f[0]] = map[string]int{}
+		}
+		wi, found := windowIndexes[f[0]][f[5]]
+		if !found {
+			wi = len(session.Windows)
+			windowIndexes[f[0]][f[5]] = wi
+			session.Windows = append(session.Windows, proto.TmuxWindow{ID: f[5], Name: f[6], Active: f[7] == "1", Panes: []proto.TmuxPane{}})
+		}
+		window := &session.Windows[wi]
+		window.Panes = append(window.Panes, proto.TmuxPane{ID: f[8], PID: pid, CWD: f[10], Command: f[11], Active: f[12] == "1"})
+	}
+	snapshot := proto.TmuxSnapshot{Socket: socket, Sessions: make([]proto.TmuxSession, 0, len(sessions))}
+	for _, session := range sessions {
+		snapshot.Sessions = append(snapshot.Sessions, *session)
+	}
+	sort.Slice(snapshot.Sessions, func(i, j int) bool { return snapshot.Sessions[i].Name < snapshot.Sessions[j].Name })
+	return snapshot
+}
+
+// exists distinguishes a missing session from a command or transport failure.
+func (t tmuxRunner) exists(ctx context.Context, name string) (bool, error) {
+	out, err := t.run(ctx, "has-session", "-t", "="+name)
+	if err == nil {
+		return true, nil
+	}
+	if e, ok := proto.AsError(err); ok {
+		return false, e
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && (noTmuxServer(out) || strings.Contains(string(out), "can't find session:")) {
+		return false, nil
+	}
+	return false, proto.Errorf(proto.CodeInternalError, "tmux session lookup failed")
+}
+
+func (t tmuxRunner) newSession(ctx context.Context, p proto.TmuxNewSessionParams) (any, error) {
+	// Capability detection precedes filesystem checks when tmux is absent.
+	if _, err := findExecutable(t.env, "tmux"); err != nil {
+		return nil, proto.Errorf(proto.CodeUnsupported, "tmux is unavailable")
+	}
+	cwd := p.CWD
+	if cwd == "~" || strings.HasPrefix(cwd, "~/") {
+		home, err := t.env.homeDir()
+		if err != nil {
+			return nil, proto.Errorf(proto.CodeNotFound, "home directory is unavailable")
+		}
+		cwd = path.Join(home, strings.TrimPrefix(cwd, "~"))
+	}
+	info, err := os.Stat(cwd)
+	if err != nil || !info.IsDir() {
+		return nil, proto.Errorf(proto.CodeNotFound, "cwd is not an existing directory")
+	}
+	exists, err := t.exists(ctx, p.Name)
+	if err != nil {
+		return nil, err
+	}
+	if exists {
+		return nil, proto.Errorf(proto.CodeInvalidParams, "session already exists")
+	}
+	args := []string{"new-session", "-d", "-s", p.Name, "-c", cwd}
+	for _, key := range sortedKeys(p.Env) {
+		args = append(args, "-e", key+"="+p.Env[key])
+	}
+	if len(p.Command) != 0 {
+		quoted := make([]string, len(p.Command))
+		for i, arg := range p.Command {
+			quoted[i] = shellQuote(arg)
+		}
+		args = append(args, strings.Join(quoted, " "))
+	}
+	if _, err := t.run(ctx, args...); err != nil {
+		return nil, proto.Errorf(proto.CodeInternalError, "tmux session creation failed")
+	}
+	// The colon is required by tmux 3.4 set-option target parsing, too.
+	for _, key := range sortedKeys(p.Options) {
+		if _, err := t.run(ctx, "set-option", "-t", "="+p.Name+":", key, p.Options[key]); err != nil {
+			return nil, proto.Errorf(proto.CodeInternalError, "tmux session option failed")
+		}
+	}
+	if p.Input != "" {
+		// The colon selects the current window/pane of this exact session.
+		target := "=" + p.Name + ":"
+		if _, err := t.run(ctx, "send-keys", "-t", target, "-l", "--", p.Input); err != nil {
+			return nil, proto.Errorf(proto.CodeInternalError, "tmux session input failed")
+		}
+		if _, err := t.run(ctx, "send-keys", "-t", target, "Enter"); err != nil {
+			return nil, proto.Errorf(proto.CodeInternalError, "tmux session input failed")
+		}
+	}
+	return proto.TmuxNewSessionResult{Name: p.Name}, nil
+}
+
+func (t tmuxRunner) killSession(ctx context.Context, name string) error {
+	exists, err := t.exists(ctx, name)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return proto.Errorf(proto.CodeNotFound, "session does not exist")
+	}
+	if _, err := t.run(ctx, "kill-session", "-t", "="+name); err != nil {
+		return proto.Errorf(proto.CodeInternalError, "tmux session termination failed")
+	}
+	return nil
+}
+
+func sortedKeys(values map[string]string) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }

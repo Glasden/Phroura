@@ -843,7 +843,7 @@ func TestUnsupported(t *testing.T) {
 		{"screenshot"}, {"open", "main.go:12"}, {"diff"}, {"tunnel", "open", "5173"}, {"tunnel", "list"},
 		{"secret", "request", "KEY", "--why", "x"}, {"secret", "run", "KEY", "--", "env"}, {"pick", "--why", "x"},
 		{"download", "a.txt"}, {"wait", "rq_7"}, {"cancel", "rq_7"}, {"copy", "text"}, {"notify", "done"},
-		{"status", "idle"}, {"serve", "--stdio"},
+		{"status", "idle"},
 	} {
 		code, stdout, stderr := runCLI(t, testEnv(nil), args...)
 		want := "glaterm: unsupported: " + args[0] + " is not implemented in this build\n"

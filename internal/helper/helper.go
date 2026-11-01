@@ -1,10 +1,11 @@
 // Package helper is the server side of glaterm: the "glaterm" CLI that
-// coding agents run on the server to use the terminal over channel A
-// (docs/protocol.md §5, §7). It is built for linux/amd64 and linux/arm64
+// coding agents run on the server to use the terminal over channel A,
+// and the stdio server the terminal calls over channel B (docs/protocol.md
+// §5–7). It is built for linux/amd64 and linux/arm64
 // with CGO_ENABLED=0 and depends on nothing but the standard library and
 // /proc (AGENTS.md invariant 7).
 //
-// This build implements ping, preview, version and help; the other
+// This build implements ping, preview, serve, version and help; the other
 // commands of §7.1 report that they are unsupported.
 package helper
 
@@ -16,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/user"
 	"sync"
 	"time"
@@ -26,9 +28,17 @@ import (
 
 // Env is the environment the CLI runs in: Run reads the process's
 // environment only through it, so tests can fake it. A nil function acts
-// as if its value were unavailable: Getenv returns "", Getwd and HomeDir
-// fail and Getppid returns 0. An empty ProcRoot turns agent detection off.
+// as if its value were unavailable: Getenv returns "", directory and
+// system information lookups fail, and process IDs return 0. A nil Stdin
+// is EOF. An empty ProcRoot turns agent detection off.
 type Env struct {
+	// Stdin carries channel B requests for serve.
+	Stdin io.Reader
+	// Getuid, Username, Hostname and LookPath supply serve system information.
+	Getuid   func() int
+	Username func() (string, error)
+	Hostname func() (string, error)
+	LookPath func(string) (string, error)
 	// Getenv returns an environment variable, "" when it is unset.
 	Getenv func(string) string
 	// Getwd returns the working directory.
@@ -98,6 +108,17 @@ func Main(args []string, stdout, stderr io.Writer) int {
 // osEnv returns the process's real environment.
 func osEnv() Env {
 	return Env{
+		Stdin:  os.Stdin,
+		Getuid: os.Getuid,
+		Username: func() (string, error) {
+			u, err := user.Current()
+			if err != nil {
+				return "", err
+			}
+			return u.Username, nil
+		},
+		Hostname: os.Hostname,
+		LookPath: exec.LookPath,
 		Getenv:   os.Getenv,
 		Getwd:    os.Getwd,
 		Getppid:  os.Getppid,
@@ -127,7 +148,7 @@ func Run(env Env, args []string, stdout, stderr io.Writer) int {
 // cli is one run of the CLI.
 type cli struct {
 	env    Env
-	stdout io.Writer   // written only by the goroutine of Run
+	stdout io.Writer   // serve writes only through proto.Conn
 	stderr *syncWriter // also written by the connection's reader goroutine
 }
 
@@ -183,7 +204,6 @@ var unsupported = map[string]bool{
 	"copy":       true,
 	"notify":     true,
 	"status":     true,
-	"serve":      true,
 }
 
 // run dispatches to the command.
@@ -202,6 +222,8 @@ func (c *cli) run(args []string) int {
 		return c.ping(rest)
 	case "preview":
 		return c.preview(rest)
+	case proto.ServeCommand:
+		return c.serve(rest)
 	case "hook":
 		// §7.5 and AGENTS.md invariant 6: a hook exits 0 at once and
 		// prints nothing, whatever happens. Not implemented yet.

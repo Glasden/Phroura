@@ -1,0 +1,448 @@
+package helper
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"os/exec"
+	"path"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"glaterm/internal/proto"
+)
+
+func TestParsePanes(t *testing.T) {
+	row := func(name, window, pane, pid string) string {
+		return strings.Join([]string{name, "$1", "/srv/项目", "1793448000", "2", window, "窗口", "1", pane, pid, "/srv/项目/src", "bash", "1", "/tmp/tmux-1000/default"}, "\t")
+	}
+	output := strings.Join([]string{
+		row("项目", "@8", "%5", "101"), "bad\trow", row("a", "@3", "%1", "102"),
+		row("项目", "@8", "%4", "103"), row("项目", "@2", "%6", "104"), row("broken", "@0", "%0", "not-pid"),
+	}, "\n") + "\n"
+	snapshot := parsePanes(output)
+	if len(snapshot.Sessions) != 2 || snapshot.Sessions[0].Name != "a" {
+		t.Fatalf("sessions = %+v", snapshot.Sessions)
+	}
+	session := snapshot.Sessions[1]
+	if snapshot.Socket != "/tmp/tmux-1000/default" {
+		t.Fatalf("socket = %q", snapshot.Socket)
+	}
+	if session.Name != "项目" || session.Path != "/srv/项目" || session.Attached != 2 || session.Created != "2026-10-31T12:00:00Z" {
+		t.Fatalf("session = %+v", session)
+	}
+	if len(session.Windows) != 2 || session.Windows[0].ID != "@8" || session.Windows[1].ID != "@2" {
+		t.Fatalf("window order = %+v", session.Windows)
+	}
+	if got := session.Windows[0].Panes; len(got) != 2 || got[0].ID != "%5" || got[1].ID != "%4" || got[0].PID != 101 || got[0].CWD != "/srv/项目/src" || got[0].Agent != nil || !got[0].Active {
+		t.Fatalf("panes = %+v", got)
+	}
+	b, _ := json.Marshal(parsePanes("malformed\n"))
+	if string(b) != `{"sessions":[]}` {
+		t.Fatalf("empty = %s", b)
+	}
+	b, _ = json.Marshal(snapshot)
+	if strings.Contains(string(b), `"windows":null`) || strings.Contains(string(b), `"panes":null`) {
+		t.Fatalf("nil arrays: %s", b)
+	}
+}
+
+func TestTmuxArg(t *testing.T) {
+	for in, want := range map[string]string{
+		"":            "",
+		"plain":       "plain",
+		";":           `\;`,
+		"status;":     `status\;`,
+		`a\;`:         `a\\;`,
+		"x;y":         "x;y",
+		"gt-项目-1;":    `gt-项目-1\;`,
+		"echo a; b ;": `echo a; b \;`,
+	} {
+		if got := tmuxArg(in); got != want {
+			t.Errorf("tmuxArg(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// privateTmux isolates each real-tmux test from developer sessions and rc files.
+func privateTmux(t *testing.T, shell string) (Env, tmuxRunner, string) {
+	t.Helper()
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux is unavailable")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("SHELL", shell)
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_PANE", "")
+	t.Setenv("XDG_CONFIG_HOME", home)
+	env := osEnv()
+	env.ProcRoot = ""
+	runner := tmuxRunner{env: env, socket: path.Join(home, "tmux.sock")}
+	t.Cleanup(func() { runner.run(context.Background(), "kill-server") })
+	t.Log("private tmux socket:", runner.socket)
+	return env, runner, home
+}
+
+func mustTmux(t *testing.T, runner tmuxRunner, args ...string) string {
+	t.Helper()
+	out, err := runner.run(context.Background(), args...)
+	if err != nil {
+		t.Fatalf("tmux %s: %v (%s)", args[0], err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func waitFile(t *testing.T, name string) string {
+	t.Helper()
+	deadline := time.Now().Add(6 * time.Second)
+	for time.Now().Before(deadline) {
+		b, err := os.ReadFile(name)
+		if err == nil && len(b) != 0 {
+			return string(b)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("file did not appear: %s", name)
+	return ""
+}
+
+func mustSnapshot(t *testing.T, runner tmuxRunner) proto.TmuxSnapshot {
+	t.Helper()
+	snapshot, err := runner.snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return snapshot
+}
+
+func findSession(snapshot proto.TmuxSnapshot, name string) *proto.TmuxSession {
+	for i := range snapshot.Sessions {
+		if snapshot.Sessions[i].Name == name {
+			return &snapshot.Sessions[i]
+		}
+	}
+	return nil
+}
+
+func waitChange(t *testing.T, p *servePeer, name string, present bool) proto.TmuxSnapshot {
+	t.Helper()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case snapshot := <-p.changes:
+			if (findSession(snapshot, name) != nil) == present {
+				return snapshot
+			}
+		case <-timer.C:
+			t.Fatalf("no tmux.changed with %s present=%v", name, present)
+		}
+	}
+}
+
+func TestServeRealTmux(t *testing.T) {
+	env, runner, home := privateTmux(t, "/bin/sh")
+	p := newServePeer(t, env, "--tmux-socket", runner.socket)
+	hello := p.hello(t)
+	if !hello.Tmux.Available || hello.Tmux.Version == "" {
+		t.Fatalf("tmux hello = %+v", hello.Tmux)
+	}
+	t.Log("tmux version:", hello.Tmux.Version)
+	var initial proto.TmuxSnapshot
+	if err := p.call(proto.MethodTmuxSubscribe, proto.TmuxSubscribeParams{IntervalMs: 500}, &initial); err != nil {
+		t.Fatal(err)
+	}
+	if initial.Sessions == nil || len(initial.Sessions) != 0 {
+		t.Fatalf("initial snapshot = %+v", initial)
+	}
+	select {
+	case change := <-p.changes:
+		t.Fatalf("notification before subscription response: %+v", change)
+	default:
+	}
+	newSession := func(params proto.TmuxNewSessionParams) {
+		t.Helper()
+		var result proto.TmuxNewSessionResult
+		if err := p.call(proto.MethodTmuxNewSession, params, &result); err != nil {
+			t.Fatal(err)
+		}
+		if result.Name != params.Name {
+			t.Fatalf("result = %+v", result)
+		}
+	}
+	newSession(proto.TmuxNewSessionParams{Name: "gt-a-10", CWD: "~"})
+	marker := path.Join(home, "input-result")
+	newSession(proto.TmuxNewSessionParams{
+		Name: "gt-a-1", CWD: "~/", Input: "printf '%s' \"$TMUX_PANE\" > " + shellQuote(marker),
+		Options: map[string]string{"status": "off", "@glaterm": "v;"},
+	})
+	paneID := waitFile(t, marker)
+	snapshot := waitChange(t, p, "gt-a-1", true)
+	if snapshot.Socket != runner.socket {
+		t.Fatalf("snapshot socket = %q, want %q", snapshot.Socket, runner.socket)
+	}
+	session := findSession(snapshot, "gt-a-1")
+	if session.Path != home || session.Windows[0].Panes[0].CWD != home || session.Windows[0].Panes[0].ID != paneID {
+		t.Fatalf("session = %+v; input pane = %q", session, paneID)
+	}
+	if paneID == mustTmux(t, runner, "display-message", "-p", "-t", "=gt-a-10:", "#{pane_id}") {
+		t.Fatal("input hit the prefix sibling")
+	}
+	if got := mustTmux(t, runner, "show-options", "-t", "=gt-a-1:", "status"); got != "status off" {
+		t.Fatalf("status = %q", got)
+	}
+	// A trailing ";" stays in its argument instead of ending the tmux command.
+	if got := mustTmux(t, runner, "show-options", "-v", "-t", "=gt-a-1:", "@glaterm"); got != "v;" {
+		t.Fatalf("@glaterm = %q", got)
+	}
+	semi := path.Join(home, "semi-result")
+	newSession(proto.TmuxNewSessionParams{Name: "gt-semi-1", CWD: home, Input: "> " + shellQuote(semi) + ` printf '%s' tail\;`})
+	if got := waitFile(t, semi); got != "tail;" {
+		t.Fatalf("input ending in ';' = %q", got)
+	}
+	// Names and option keys that tmux would read as another command or target.
+	requireCode(t, p.call(proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "gt-opt-1", CWD: home, Options: map[string]string{"status;": "x"}}, nil), proto.CodeInvalidParams)
+	if findSession(mustSnapshot(t, runner), "gt-opt-1") != nil {
+		t.Fatal("rejected options still created a session")
+	}
+	for _, name := range []string{"gt-a-10:", "gt-a-10.0", ""} {
+		requireCode(t, p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: name}, nil), proto.CodeInvalidParams)
+	}
+	// A trailing ";" is escaped, so it names the literal session "gt-a-10;".
+	requireCode(t, p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "gt-a-10;"}, nil), proto.CodeNotFound)
+	mustTmux(t, runner, "has-session", "-t", "=gt-a-10")
+	// Preserve a literal tab; a unit separator is escaped by tmux 3.4.
+	out := mustTmux(t, runner, "list-panes", "-a", "-F", "#{session_name}\t#{pane_id}")
+	if !strings.Contains(out, "gt-a-1\t"+paneID) {
+		t.Fatalf("tab separator was escaped: %q", out)
+	}
+	escaped := mustTmux(t, runner, "list-panes", "-a", "-F", "#{session_name}\x1f#{pane_id}")
+	t.Logf("unit separator probe: %q", escaped)
+	requireCode(t, p.call(proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "gt-a-1", CWD: home}, nil), proto.CodeInvalidParams)
+	requireCode(t, p.call(proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "missing-cwd", CWD: path.Join(home, "absent")}, nil), proto.CodeNotFound)
+	file := path.Join(home, "not-directory")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	requireCode(t, p.call(proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "file-cwd", CWD: file}, nil), proto.CodeNotFound)
+	newSession(proto.TmuxNewSessionParams{Name: "gt-项目-一", CWD: home})
+	unicode := findSession(waitChange(t, p, "gt-项目-一", true), "gt-项目-一")
+	if unicode.Name != "gt-项目-一" {
+		t.Fatalf("unicode round trip = %+v", unicode)
+	}
+	if err := p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "gt-a-1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	afterKill := waitChange(t, p, "gt-a-1", false)
+	if findSession(afterKill, "gt-a-10") == nil {
+		t.Fatal("kill removed the prefix sibling")
+	}
+	requireCode(t, p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "gt-a-1"}, nil), proto.CodeNotFound)
+	mustTmux(t, runner, "has-session", "-t", "=gt-a-10")
+	// Existing external names need not satisfy newSession's name rules.
+	mustTmux(t, runner, "new-session", "-d", "-s", "external session", "-c", home)
+	if err := p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "external session"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// The command is one shell-quoted argv string, including apostrophes and
+	// shell metacharacters; environment values reach the pane unchanged.
+	argvFile := path.Join(home, "argv-result")
+	argument := "quotes ' and spaces; $(echo SHOULD_NOT_RUN)"
+	newSession(proto.TmuxNewSessionParams{
+		Name: "gt-argv-1", CWD: home,
+		Command: []string{"/bin/sh", "-c", `printf '%s' "$1|$SERVE_TEST" > "$2"; exec /bin/sh`, "test", argument, argvFile},
+		Env:     map[string]string{"SERVE_TEST": "env value ' $literal"},
+	})
+	if got := waitFile(t, argvFile); got != argument+"|env value ' $literal" {
+		t.Fatalf("argv/env round trip = %q", got)
+	}
+	// Replacing a subscription changes its interval and retains one worker:
+	// the new worker's first tick is a full interval after the call began.
+	start := time.Now()
+	var baseline proto.TmuxSnapshot
+	if err := p.call(proto.MethodTmuxSubscribe, proto.TmuxSubscribeParams{IntervalMs: 1000}, &baseline); err != nil {
+		t.Fatal(err)
+	}
+	for len(p.changes) > 0 {
+		<-p.changes
+	}
+	newSession(proto.TmuxNewSessionParams{Name: "gt-resub-1", CWD: home})
+	waitChange(t, p, "gt-resub-1", true)
+	if elapsed := time.Since(start); elapsed < 950*time.Millisecond {
+		t.Fatalf("replacement used old polling interval: %s", elapsed)
+	}
+}
+
+func TestServeSlowShellInput(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is unavailable")
+	}
+	env, runner, home := privateTmux(t, bash)
+	// tmux starts a login shell, so explicitly source the slow interactive rc.
+	rc := "printf starting > \"$HOME/starting\"\nsleep 3\nprintf ready > \"$HOME/ready\"\n"
+	for file, content := range map[string]string{".bashrc": rc, ".bash_profile": ". \"$HOME/.bashrc\"\n"} {
+		if err := os.WriteFile(path.Join(home, file), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := newServePeer(t, env, "--tmux-socket", runner.socket)
+	p.hello(t)
+	marker := path.Join(home, "slow-input")
+	start := time.Now()
+	params := proto.TmuxNewSessionParams{Name: "gt-slow-1", CWD: home, Input: "printf ok > " + shellQuote(marker)}
+	if err := p.call(proto.MethodTmuxNewSession, params, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path.Join(home, "ready")); err == nil {
+		t.Skip("the call outlasted the 3s rc; the slow-rc probe proves nothing on this machine")
+	}
+	waitFile(t, path.Join(home, "starting"))
+	if got := waitFile(t, marker); got != "ok" {
+		t.Fatalf("slow input = %q", got)
+	}
+	if got := waitFile(t, path.Join(home, "ready")); got != "ready" {
+		t.Fatalf("rc marker = %q", got)
+	}
+	t.Logf("E-7: bash login + interactive rc slept 3s; input survived; elapsed %s", time.Since(start))
+}
+
+func TestTmuxCommandFailures(t *testing.T) {
+	// Fake executables allow failure paths without touching any real server.
+	dir := t.TempDir()
+	executable := path.Join(dir, "tmux")
+	env := Env{LookPath: func(string) (string, error) { return executable, nil }}
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(executable, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runner := tmuxRunner{env: env}
+	write("echo 'no server running on private-test-socket' >&2; exit 1")
+	snapshot, err := runner.snapshot(context.Background())
+	if err != nil || !reflect.DeepEqual(snapshot, proto.TmuxSnapshot{Sessions: []proto.TmuxSession{}}) {
+		t.Fatalf("no server = %+v, %v", snapshot, err)
+	}
+	write("echo 'tmux failed' >&2; exit 1")
+	_, err = runner.snapshot(context.Background())
+	requireCode(t, err, proto.CodeInternalError)
+	_, err = runner.exists(context.Background(), "x")
+	requireCode(t, err, proto.CodeInternalError)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := runner.snapshot(ctx); err == nil {
+		t.Fatal("cancelled command succeeded")
+	}
+	write("exec sleep 10")
+	deadlineCtx, deadlineCancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer deadlineCancel()
+	started := time.Now()
+	if _, err := runner.snapshot(deadlineCtx); err == nil || time.Since(started) > time.Second {
+		t.Fatalf("timed command did not fail promptly: %v", err)
+	}
+	// No command stderr, input, or environment value escapes into CLI logs or RPC.
+	sentinel := "sentinel-secret-value"
+	write("case \"$*\" in *has-session*) echo \"can't find session: x\" >&2; exit 1;; esac\necho " + sentinel + " >&2; exit 1")
+	p := newServePeer(t, env)
+	p.hello(t)
+	err = p.call(proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "x", CWD: dir, Input: sentinel, Env: map[string]string{"VALUE": sentinel}}, nil)
+	requireCode(t, err, proto.CodeInternalError)
+	if strings.Contains(err.Error(), sentinel) || strings.Contains(p.logs.String(), sentinel) {
+		t.Fatal("secret leaked through error")
+	}
+}
+
+// Keep stream closure independent of tmux availability.
+func TestServePollingStopsOnEOF(t *testing.T) {
+	env, runner, _ := privateTmux(t, "/bin/sh")
+	input, send := io.Pipe()
+	receive, output := io.Pipe()
+	env.Stdin = input
+	done := make(chan int, 1)
+	go func() {
+		done <- Run(env, []string{"serve", "--stdio", "--tmux-socket", runner.socket}, output, io.Discard)
+	}()
+	client := proto.NewConn(stdioStream{receive, send}, proto.ConnOptions{})
+	go client.Run()
+	defer client.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := client.Call(ctx, proto.MethodHello, proto.ServeHelloParams{Protocol: proto.Version}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Call(ctx, proto.MethodTmuxSubscribe, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	send.Close()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("exit = %d", code)
+		}
+	case <-ctx.Done():
+		t.Fatal("subscribed serve did not exit on EOF")
+	}
+}
+
+// Polling errors retain the last baseline; recovery emits one complete change.
+func TestServePollingRecovery(t *testing.T) {
+	dir := t.TempDir()
+	executable := path.Join(dir, "tmux")
+	snapshotFile, failFile := path.Join(dir, "snapshot"), path.Join(dir, "fail")
+	if err := os.WriteFile(snapshotFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\ncase \"$*\" in *-V*) echo 'tmux 3.4'; exit 0;; esac\n" +
+		"if test -f " + shellQuote(failFile) + "; then echo sentinel-secret-value >&2; exit 1; fi\n" +
+		"cat " + shellQuote(snapshotFile) + "\n"
+	if err := os.WriteFile(executable, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	env := Env{LookPath: func(name string) (string, error) {
+		if name == "tmux" {
+			return executable, nil
+		}
+		return "", exec.ErrNotFound
+	}}
+	p := newServePeer(t, env)
+	p.hello(t)
+	if err := p.call(proto.MethodTmuxSubscribe, proto.TmuxSubscribeParams{IntervalMs: 500}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(failFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for !strings.Contains(p.logs.String(), "tmux snapshot failed") && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if logs := p.logs.String(); !strings.Contains(logs, "tmux snapshot failed") || strings.Contains(logs, "sentinel-secret-value") {
+		t.Fatalf("polling log = %q", logs)
+	}
+	select {
+	case change := <-p.changes:
+		t.Fatalf("failed poll emitted %+v", change)
+	default:
+	}
+	row := strings.Join([]string{"gt-recovered-1", "$1", dir, "1793448000", "0", "@0", "sh", "1", "%0", "123", dir, "sh", "1", "/tmp/tmux-1000/default"}, "\t") + "\n"
+	if err := os.WriteFile(snapshotFile, []byte(row), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(failFile); err != nil {
+		t.Fatal(err)
+	}
+	got := waitChange(t, p, "gt-recovered-1", true)
+	if !reflect.DeepEqual(got, parsePanes(row)) {
+		t.Fatalf("recovered snapshot = %+v", got)
+	}
+	select {
+	case change := <-p.changes:
+		t.Fatalf("unchanged snapshot emitted %+v", change)
+	case <-time.After(650 * time.Millisecond):
+	}
+}

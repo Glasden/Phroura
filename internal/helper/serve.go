@@ -1,0 +1,241 @@
+package helper
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"glaterm/internal/proto"
+	"glaterm/internal/version"
+)
+
+const usageServe = "usage: glaterm serve --stdio [--tmux-socket PATH]"
+
+// stdioStream closes the streams when the protocol closes the connection.
+// In particular, a refused hello must unblock a pending stdin read.
+type stdioStream struct {
+	io.Reader
+	io.Writer
+}
+
+func (s stdioStream) Close() error {
+	if c, ok := s.Reader.(io.Closer); ok {
+		c.Close()
+	}
+	if c, ok := s.Writer.(io.Closer); ok {
+		c.Close()
+	}
+	return nil
+}
+
+// serve runs channel B until stdin ends or the protocol closes it.
+func (c *cli) serve(args []string) int {
+	f, err := parseArgs(args, flagSpec{"stdio": false, "tmux-socket": true})
+	if err != nil {
+		return c.usageError(err.Error(), usageServe)
+	}
+	if f.help {
+		fmt.Fprintln(c.stdout, usageServe)
+		return proto.ExitOK
+	}
+	if !f.bools["stdio"] || len(f.args) != 0 {
+		return c.usageError("serve requires --stdio and no positional arguments", usageServe)
+	}
+	if socket, given := f.values["tmux-socket"]; given && (socket == "" || strings.ContainsRune(socket, 0)) {
+		return c.usageError("--tmux-socket requires a nonempty path without NUL", usageServe)
+	}
+	input := c.env.Stdin
+	if input == nil {
+		input = strings.NewReader("")
+	}
+	s := &serveState{cli: c, tmux: tmuxRunner{env: c.env, socket: f.values["tmux-socket"]}}
+	conn := proto.NewConn(stdioStream{input, c.stdout}, proto.ConnOptions{Handler: s.handle, First: proto.MethodHello})
+	err = conn.Run()
+	// Cancellation is observed by commands and the unique subscription worker.
+	// The worker may still be writing a log, so wait before flushing stderr.
+	s.mu.Lock()
+	if s.cancel != nil {
+		s.cancel()
+	}
+	s.mu.Unlock()
+	s.workers.Wait()
+	if err != nil {
+		return c.fail(proto.Errorf(proto.CodeInternalError, "channel B transport failed"))
+	}
+	return proto.ExitOK
+}
+
+// serveState owns one connection's replaceable tmux subscription.
+type serveState struct {
+	cli     *cli
+	tmux    tmuxRunner
+	mu      sync.Mutex
+	cancel  context.CancelFunc
+	workers sync.WaitGroup
+}
+
+func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error) {
+	switch req.Method {
+	case proto.MethodHello:
+		var p proto.ServeHelloParams
+		if err := req.Decode(&p); err != nil {
+			req.CloseAfterReply()
+			return nil, err
+		}
+		if p.Protocol != proto.Version {
+			req.CloseAfterReply()
+			return nil, proto.Errorf(proto.CodeProtocolMismatch, "incompatible protocol version").With("expected", proto.Version)
+		}
+		return s.hello(ctx), nil
+	case proto.MethodTmuxSubscribe:
+		var p proto.TmuxSubscribeParams
+		if err := req.Decode(&p); err != nil {
+			return nil, err
+		}
+		if err := p.Validate(); err != nil {
+			return nil, err
+		}
+		// Retire the old worker before reading the returned baseline.
+		s.stopPolling()
+		snapshot, err := s.tmux.snapshot(ctx)
+		if err != nil {
+			return nil, err
+		}
+		// Polling starts once the snapshot is written, so that no
+		// tmux.changed comes before it.
+		req.AfterReply(func() { s.startPolling(ctx, req, p.Interval(), snapshot) })
+		return snapshot, nil
+	case proto.MethodTmuxNewSession:
+		var p proto.TmuxNewSessionParams
+		if err := req.Decode(&p); err != nil {
+			return nil, err
+		}
+		if err := p.Validate(); err != nil {
+			return nil, err
+		}
+		return s.tmux.newSession(ctx, p)
+	case proto.MethodTmuxKillSession:
+		var p proto.TmuxKillSessionParams
+		if err := req.Decode(&p); err != nil {
+			return nil, err
+		}
+		if err := p.Validate(); err != nil {
+			return nil, err
+		}
+		return nil, s.tmux.killSession(ctx, p.Name)
+	}
+	for _, method := range proto.ChannelBMethods {
+		if req.Method == method {
+			return nil, proto.Errorf(proto.CodeUnsupported, "method is not implemented in this build")
+		}
+	}
+	return nil, proto.Errorf(proto.CodeMethodNotFound, "unknown method")
+}
+
+func (s *serveState) stopPolling() {
+	s.mu.Lock()
+	if s.cancel != nil {
+		s.cancel()
+	}
+	s.mu.Unlock()
+	s.workers.Wait()
+}
+
+func (s *serveState) startPolling(ctx context.Context, req *proto.Request, interval int, initial proto.TmuxSnapshot) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Conn.Run can finish while a queued handler is still returning.
+	if ctx.Err() != nil {
+		return
+	}
+	ctx, s.cancel = context.WithCancel(ctx)
+	s.workers.Add(1)
+	go func() {
+		defer s.workers.Done()
+		last, _ := json.Marshal(initial)
+		ticker := time.NewTicker(time.Duration(interval) * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				snapshot, err := s.tmux.snapshot(ctx)
+				if ctx.Err() != nil {
+					return
+				}
+				if err != nil {
+					s.cli.stderr.printf("glaterm: tmux snapshot failed\n")
+					continue
+				}
+				next, _ := json.Marshal(snapshot)
+				if string(next) == string(last) {
+					continue
+				}
+				if err := req.Notify(proto.NotifyTmuxChanged, snapshot); err != nil {
+					return
+				}
+				last = next
+			}
+		}
+	}()
+}
+
+func (s *serveState) hello(ctx context.Context) proto.ServeHelloResult {
+	e := s.cli.env
+	uid := 0
+	if e.Getuid != nil {
+		uid = e.Getuid()
+	}
+	username := e.getenv("USER")
+	if e.Username != nil {
+		if name, err := e.Username(); err == nil {
+			username = name
+		}
+	}
+	hostname := ""
+	if e.Hostname != nil {
+		hostname, _ = e.Hostname()
+	}
+	home, _ := e.homeDir()
+	tmux := proto.Tool{}
+	if out, err := s.tmux.run(ctx, "-V"); err == nil {
+		tmux = proto.Tool{Available: true, Version: parseToolVersion(string(out), "tmux ")}
+	}
+	return proto.ServeHelloResult{
+		Protocol: proto.Version, Helper: version.Version, User: username, UID: uid,
+		Home: home, Hostname: hostname, Arch: runtime.GOARCH,
+		ShmDir: "/dev/shm/glaterm-" + strconv.Itoa(uid),
+		Tmux:   tmux,
+		Git:    toolVersion(ctx, e, "git", "--version", "git version "),
+	}
+}
+
+func toolVersion(ctx context.Context, e Env, name, arg, prefix string) proto.Tool {
+	executable, err := findExecutable(e, name)
+	if err != nil {
+		return proto.Tool{}
+	}
+	out, err := runCommand(ctx, executable, arg)
+	if err != nil {
+		return proto.Tool{}
+	}
+	return proto.Tool{Available: true, Version: parseToolVersion(string(out), prefix)}
+}
+
+func parseToolVersion(output, prefix string) string {
+	if !strings.HasPrefix(output, prefix) {
+		return ""
+	}
+	fields := strings.Fields(strings.TrimPrefix(output, prefix))
+	if len(fields) == 0 {
+		return ""
+	}
+	return fields[0]
+}
