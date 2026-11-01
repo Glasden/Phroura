@@ -1,0 +1,322 @@
+package helper
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"strings"
+)
+
+//go:embed agentdocs/SKILL.md
+var setupSkill []byte
+
+//go:embed agentdocs/AGENTS.md
+var setupAgents []byte
+
+const usageSetup = "usage: glaterm setup [--check | --dry-run] [--json] [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs]"
+
+type setupTarget struct {
+	Agent   string `json:"agent"`
+	Kind    string `json:"kind"`
+	Path    string `json:"path"`
+	Status  string `json:"status"`
+	Action  string `json:"action"`
+	Changed bool   `json:"changed"`
+	Message string `json:"message"`
+}
+
+type setupReport struct {
+	Mode    string        `json:"mode"`
+	Targets []setupTarget `json:"targets"`
+}
+
+func (c *cli) setup(args []string) int {
+	// parseArgs intentionally keeps only the last value. Extract repeatable
+	// directory flags here without changing other commands' flag semantics.
+	var dirs []string
+	var rest []string
+	codex := ""
+	codexGiven := false
+	for i := 0; i < len(args); i++ {
+		name, value, equal := strings.Cut(args[i], "=")
+		if name == "--" {
+			rest = append(rest, args[i:]...)
+			break
+		}
+		if name != "--claude-dir" && name != "--codex-dir" {
+			rest = append(rest, args[i])
+			continue
+		}
+		if !equal {
+			if i+1 == len(args) || strings.HasPrefix(args[i+1], "--") {
+				return c.usageError("directory flag needs a value", usageSetup)
+			}
+			i++
+			value = args[i]
+		}
+		if value == "" {
+			return c.usageError("directory must not be empty", usageSetup)
+		}
+		if name == "--claude-dir" {
+			dirs = append(dirs, value)
+		} else {
+			if codexGiven {
+				return c.usageError("--codex-dir may only be given once", usageSetup)
+			}
+			codex, codexGiven = value, true
+		}
+	}
+	f, err := parseArgs(rest, flagSpec{"check": false, "dry-run": false, "json": false, "no-hooks": false, "no-docs": false})
+	if err != nil {
+		return c.usageError(err.Error(), usageSetup)
+	}
+	if f.help {
+		fmt.Fprintln(c.stdout, usageSetup)
+		return 0
+	}
+	if len(f.args) != 0 || f.bools["check"] && f.bools["dry-run"] {
+		return c.usageError("setup takes no positional arguments; --check and --dry-run are mutually exclusive", usageSetup)
+	}
+	report := setupReport{Mode: "apply", Targets: []setupTarget{}}
+	if f.bools["check"] {
+		report.Mode = "check"
+	} else if f.bools["dry-run"] {
+		report.Mode = "dry-run"
+	}
+	// UserHomeDir honors HOME and does not inspect agent configuration.
+	home, homeErr := os.UserHomeDir()
+	if homeErr != nil || !path.IsAbs(home) {
+		c.stderr.printf("glaterm: error: absolute home directory unavailable\n")
+		return 1
+	}
+	if len(dirs) == 0 {
+		dir := c.env.getenv("CLAUDE_CONFIG_DIR")
+		if dir == "" {
+			dir = path.Join(home, ".claude")
+		}
+		dirs = append(dirs, dir)
+	}
+	if !codexGiven {
+		codex = c.env.getenv("CODEX_HOME")
+		if codex == "" {
+			codex = path.Join(home, ".codex")
+		}
+	}
+	seen := map[string]bool{}
+	for _, dir := range dirs {
+		dir = setupAbs(dir)
+		if !seen[dir] {
+			seen[dir] = true
+			c.setupDir(&report, "claude", dir, home, f.bools)
+		}
+	}
+	c.setupDir(&report, "codex", setupAbs(codex), home, f.bools)
+	code := 0
+	for _, t := range report.Targets {
+		if t.Status == "error" || t.Status == "conflict" {
+			code = 1
+			c.stderr.printf("glaterm: %s: %s: %s\n", t.Status, t.Path, t.Message)
+		}
+		if !f.bools["json"] {
+			fmt.Fprintf(c.stdout, "%s %s %s: %s (%s)\n", t.Agent, t.Kind, t.Path, t.Status, t.Message)
+		}
+	}
+	if f.bools["json"] {
+		if err := json.NewEncoder(c.stdout).Encode(report); err != nil {
+			c.stderr.printf("glaterm: error: cannot write setup report\n")
+			return 1
+		}
+	}
+	return code
+}
+
+func setupAbs(name string) string {
+	if path.IsAbs(name) {
+		return path.Clean(name)
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return name // setupDir reports an error without attempting relative I/O.
+	}
+	return path.Join(wd, name)
+}
+
+func (c *cli) setupDir(r *setupReport, agent, dir, home string, flags map[string]bool) {
+	if flags["no-hooks"] && flags["no-docs"] {
+		return
+	}
+	t := setupTarget{Agent: agent, Kind: "directory", Path: dir, Action: "none"}
+	info, err := os.Stat(dir)
+	switch {
+	case !path.IsAbs(dir):
+		t.Status, t.Message = "error", "absolute target directory unavailable"
+	case os.IsNotExist(err):
+		t.Status, t.Message = "skipped", "directory missing"
+	case err != nil || !info.IsDir():
+		t.Status, t.Message = "error", "cannot access target directory"
+	}
+	if t.Status != "" {
+		r.Targets = append(r.Targets, t)
+		return
+	}
+	if !flags["no-hooks"] {
+		name := "settings.json"
+		transform := setupClaudeHooks
+		if agent == "codex" {
+			name = "config.toml"
+			transform = func(b []byte) ([]byte, error) { return setupCodexNotify(b, path.Join(home, ".glaterm/bin/glaterm")) }
+		}
+		r.Targets = append(r.Targets, setupFile(agent, "hooks", path.Join(dir, name), r.Mode, transform))
+	}
+	if !flags["no-docs"] {
+		name := "skills/glaterm/SKILL.md"
+		transform := func([]byte) ([]byte, error) { return setupSkill, nil }
+		if agent == "codex" {
+			name, transform = "AGENTS.md", setupAgentBlock
+		}
+		r.Targets = append(r.Targets, setupFile(agent, "docs", path.Join(dir, name), r.Mode, transform))
+	}
+}
+
+var errSetupConflict = errors.New("Codex notify has only one slot; merge the existing notify command manually")
+
+func setupFile(agent, kind, name, mode string, transform func([]byte) ([]byte, error)) setupTarget {
+	t := setupTarget{Agent: agent, Kind: kind, Path: name, Status: "error", Action: "none"}
+	resolved, err := setupResolve(name)
+	if err != nil {
+		t.Message = "cannot resolve target file or symbolic link"
+		return t
+	}
+	if info, err := os.Stat(resolved); err == nil && !info.Mode().IsRegular() {
+		t.Message = "target is not a regular file"
+		return t
+	}
+	old, err := os.ReadFile(resolved)
+	missing := os.IsNotExist(err)
+	if err != nil && !missing {
+		t.Message = "cannot read target file"
+		return t
+	}
+	input := old
+	if missing && agent == "claude" && kind == "hooks" {
+		input = []byte("{}")
+	}
+	next, err := transform(input)
+	if err != nil {
+		t.Message = err.Error() // transforms return fixed messages, never config values.
+		if errors.Is(err, errSetupConflict) {
+			t.Status = "conflict"
+		}
+		return t
+	}
+	if !missing && bytes.Equal(old, next) {
+		t.Status, t.Message = "ok", "already configured"
+		return t
+	}
+	t.Status, t.Action, t.Message = "outdated", "update", "update required"
+	if missing {
+		t.Status, t.Action, t.Message = "missing", "create", "file missing"
+	}
+	if mode != "apply" {
+		return t
+	}
+	if err := setupWrite(resolved, next); err != nil {
+		t.Status, t.Message = "error", "cannot atomically write target file"
+		return t
+	}
+	t.Status, t.Message, t.Changed = "ok", "configured", true
+	return t
+}
+
+// Follow the final link ourselves: rename must replace its referent, not it.
+// Parent directory symlinks are naturally followed by the filesystem.
+func setupResolve(name string) (string, error) {
+	for range 40 {
+		info, err := os.Lstat(name)
+		if os.IsNotExist(err) {
+			return name, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if info.Mode()&os.ModeSymlink == 0 {
+			return name, nil
+		}
+		target, err := os.Readlink(name)
+		if err != nil {
+			return "", err
+		}
+		if !path.IsAbs(target) {
+			// Do not clean '..' across a symlinked parent directory: the
+			// kernel must resolve it relative to the physical directory.
+			target = setupParent(name) + target
+		}
+		name = target
+		if _, err := os.Stat(name); err != nil { // dangling links are not new files.
+			return "", err
+		}
+	}
+	return "", errors.New("too many symbolic links")
+}
+
+func setupWrite(name string, data []byte) error {
+	mode := os.FileMode(0o600)
+	if info, err := os.Stat(name); err == nil {
+		if !info.Mode().IsRegular() {
+			return errors.New("not a regular file")
+		}
+		mode = info.Mode() & (os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky)
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if err := os.MkdirAll(setupParent(name), 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(setupParent(name), ".glaterm-setup-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if _, err := f.Write(data); err != nil {
+		return err
+	}
+	if err := f.Chmod(mode); err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), name)
+}
+
+func setupParent(name string) string {
+	return name[:strings.LastIndexByte(name, '/')+1]
+}
+
+const setupBegin = "<!-- glaterm:begin -->"
+const setupEnd = "<!-- glaterm:end -->"
+
+func setupAgentBlock(old []byte) ([]byte, error) {
+	block := []byte(setupBegin + "\n" + string(setupAgents) + setupEnd)
+	begin, end := bytes.Index(old, []byte(setupBegin)), bytes.Index(old, []byte(setupEnd))
+	if begin < 0 && end < 0 {
+		next := bytes.Clone(old)
+		if len(next) > 0 {
+			if next[len(next)-1] != '\n' {
+				next = append(next, '\n')
+			}
+			next = append(next, '\n')
+		}
+		return append(append(next, block...), '\n'), nil
+	}
+	if begin < 0 || end < begin || bytes.Count(old, []byte(setupBegin)) != 1 || bytes.Count(old, []byte(setupEnd)) != 1 {
+		return nil, errors.New("invalid glaterm documentation markers")
+	}
+	next := append(bytes.Clone(old[:begin]), block...)
+	return append(next, old[end+len(setupEnd):]...), nil
+}

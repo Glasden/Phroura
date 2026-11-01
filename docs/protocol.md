@@ -970,6 +970,7 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 | `glaterm secret list` | 本地执行 | ✗ |
 | `glaterm secret path <NAME> [--scope S]` | 本地执行 | ✗ |
 | `glaterm secret rm <NAME> [--scope S]` | 本地执行 | ✗ |
+| `glaterm setup …` | 本地执行（§7.6） | ✗ |
 | `glaterm version [--json]` | 本地执行 | ✗ |
 | `glaterm serve --stdio [--tmux-socket PATH]` | 通道 B（终端内部使用） | — |
 
@@ -1036,6 +1037,30 @@ $ glaterm secret run OPENAI_API_KEY -- npm test
 - 终端不在线（socket 不存在、连不上）是常态，不记日志；其他失败在 `hook.log` 写一行定长消息加错误码，不写 hook 输入的任何内容、token 和 `message`。`hook.log` 超过 1 MiB 时改名为 `hook.log.1` 再写，打开方式同 `serve.log`（§6.11）。
 - `message` 截到 200 字符。映射不出 state 的事件什么都不发。
 
+### 7.6 `setup`
+
+```sh
+glaterm setup [--check | --dry-run] [--json] [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs]
+```
+
+本地安装 agent 的 hook 和说明，不连接终端，也不修改 PATH 或沙箱配置。目录参数支持 `--flag=value`，相对路径以当前目录为基准，不展开 `~`。`--claude-dir` 可重复，重复路径只处理一次；`--codex-dir` 最多一次。空目录参数、位置参数、未知参数和同时使用 `--check` / `--dry-run` 是用法错误。
+
+- **目标目录**：Claude Code 使用每个 `--claude-dir`；未给时使用非空 `$CLAUDE_CONFIG_DIR`，否则 `~/.claude`。Codex 使用 `--codex-dir`，否则非空 `$CODEX_HOME`，否则 `~/.codex`。home 由 `os.UserHomeDir()` 取得。不存在的配置目录报告 `skipped`，不创建；不是目录或无法访问则 `error`。仅在已有配置目录内创建说明所需的子目录。
+- **Claude hook**（除非 `--no-hooks`）：将附录 B 的六个事件合并进 `settings.json`，命令为 `$HOME/.glaterm/bin/glaterm hook claude`。每个事件的命令中已有 `glaterm hook claude` 子串时不追加，否则在事件数组末尾追加一个 hook；已有事件、其他 hook 和顶层键的值保留。保留顶层对象和 `hooks` 对象的键顺序，缺少的键按附录 B 的顺序追加。发生更改才输出两空格缩进和末尾换行；缺文件则创建只含 hooks 的文件。无效 JSON（包括注释）、重复的受编辑对象键或不符合 hook 对象/数组结构时报告 `error`，不写该文件，不输出配置内容。
+- **Codex hook**（除非 `--no-hooks`）：只处理 `config.toml` 的顶层 `notify` 行。没有时在第一个表之前插入 `notify = ["<home>/.glaterm/bin/glaterm", "hook", "codex"]`；没有表就追加。helper 路径为绝对路径，不用 `$HOME`（Codex 不展开它）。已有相同数组（允许空白、单引号和行尾注释）时不动；已有其他 notify、重复 notify 或无法安全识别的 notify 值则 `conflict`，告知 Codex notify 只有一个槽，需用户自己合并。只做文本处理，保留其他字节；无法安全定位顶层行时报告 `error`，不猜测修改。
+- **说明**（除非 `--no-docs`）：将内嵌 Claude skill 写入 `skills/glaterm/SKILL.md`；在 Codex `AGENTS.md` 中追加或替换 `<!-- glaterm:begin -->` … `<!-- glaterm:end -->` 块。追加时与原文空一行，替换时块外字节完全保留；标记不成对、重复或顺序错误则 `error`，不写。说明仅列当前实现的 ping、preview、JSON 输出与退出码，其他命令逐步实现后补充。
+- **写入**：内容相同则完全不写；需要写时使用目标同目录的临时文件再 rename，保留原权限位，新文件权限为 `0600`。目标为符号链接时更新指向的文件，保留链接；悬空或循环链接报告 `error`。旧说明文件/块不备份。各文件独立执行：某个文件失败仍检查和处理其余目标，不提供跨文件事务；不支持与其他配置写入者并发修改。
+
+默认执行，stdout 为每个目标一行简短英文。`--check` 只检查状态；`--dry-run` 同样不写，报告将创建/更新的文件。`--no-hooks` / `--no-docs` 排除相应目标，不输出它们的条目。目标按 Claude 参数顺序（hook、说明）、Codex（hook、说明）输出；缺少目录只输出一条 `kind: "directory"`。
+
+`--json` 的 stdout 是一个 JSON 对象（末尾换行），即使部分目标失败也完整输出：`mode` 为 `apply` / `check` / `dry-run`；`targets` 为数组，每项固定含 `agent`（`claude` / `codex`）、`kind`（`hooks` / `docs` / `directory`）、`path`（绝对路径）、`status`、`action`（`none` / `create` / `update`）、`changed`（本次是否实际写入）和英文 `message`。状态：`ok`（已符合，包括执行成功）、`missing`（文件缺少）、`outdated`（需更新）、`conflict`、`skipped`、`error`。check / dry-run 的 `missing`、`outdated` 不算失败；apply 成功后状态为 `ok`，保留实际执行的 action。错误或冲突同时按 §7.2 写 stderr，固定诊断不包含配置值。
+
+```json
+{"mode":"check","targets":[{"agent":"claude","kind":"hooks","path":"/home/u/.claude/settings.json","status":"outdated","action":"update","changed":false,"message":"update required"},{"agent":"claude","kind":"docs","path":"/home/u/.claude/skills/glaterm/SKILL.md","status":"missing","action":"create","changed":false,"message":"file missing"},{"agent":"codex","kind":"directory","path":"/home/u/.codex","status":"skipped","action":"none","changed":false,"message":"directory missing"}]}
+```
+
+退出码沿用 §7.3：全部成功、仅缺目录或无事可做为 `0`；任何 `error` / `conflict` 为 `1`；参数错误为 `2`（此时仅 stderr 输出用法错误，不输出 JSON）。
+
 ---
 
 ## 8. 安全考虑
@@ -1079,6 +1104,8 @@ agent 运行 `glaterm secret request OPENAI_API_KEY --why "跑 embedding 测试"
 
 ## 附录 B：hook 配置
 
+`glaterm setup` 会写入这些配置，目标目录和合并规则见 §7.6。
+
 ### Claude Code（`~/.claude/settings.json`）
 
 ```json
@@ -1119,7 +1146,7 @@ notify = ["/home/u/.glaterm/bin/glaterm", "hook", "codex"]
 
 ## 附录 C：给 agent 的说明（skill / AGENTS.md）要点
 
-单独交付，要点如下：
+`glaterm setup` 会安装这些说明；当前仅安装已实现命令的子集，见 §7.6。完整要点保留如下：
 
 - **先探测**：`glaterm ping` 退出码为 3 表示不在 glaterm 中，后续静默跳过所有 glaterm 命令，不要报错打扰用户。例外是 stderr 说 socket 被拦（`operation not permitted`）：那是 agent 的沙箱拦住了，要在沙箱外重跑（§5.1）。
 - **启动 dev server 后**：`glaterm preview <端口> --port-wait 30`。

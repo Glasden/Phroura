@@ -1,0 +1,195 @@
+package helper
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+var setupNotifyKey = regexp.MustCompile(`^(notify|"(?:\\.|[^"\\])*"|'[^']*')\s*([=.])`)
+var setupNotifyTable = regexp.MustCompile(`^\[\[?\s*(notify|"(?:\\.|[^"\\])*"|'[^']*')\s*[.\]]`)
+var setupNotifyArray = regexp.MustCompile(`(?s)^\s*(?:notify|"(?:\\.|[^"\\])*"|'[^']*')\s*=\s*\[\s*("(?:\\.|[^"\\])*"|'[^']*')\s*,\s*("(?:\\.|[^"\\])*"|'[^']*')\s*,\s*("(?:\\.|[^"\\])*"|'[^']*')\s*,?\s*\]\s*$`)
+
+func setupTOMLString(text string) (string, error) {
+	if text[0] == '\'' {
+		return text[1 : len(text)-1], nil
+	}
+	return strconv.Unquote(text)
+}
+
+func setupTOMLIsNotify(key string) (bool, error) {
+	if key == "notify" {
+		return true, nil
+	}
+	decoded, err := setupTOMLString(key)
+	if err != nil {
+		return false, errors.New("cannot safely identify top-level TOML key")
+	}
+	return decoded == "notify", nil
+}
+
+// Track only strings, comments and array/inline-table boundaries so a line
+// inside a multiline value cannot be mistaken for a top-level key or table.
+// This is a text splice, not a TOML decoder or reserializer.
+type setupTOMLState struct {
+	quote  byte
+	triple bool
+	depth  int
+}
+
+func (s setupTOMLState) clear() bool { return s.quote == 0 && s.depth == 0 }
+
+func (s *setupTOMLState) line(line string) (string, error) {
+	var clean strings.Builder
+	for i := 0; i < len(line); i++ {
+		ch := line[i]
+		if s.quote != 0 {
+			clean.WriteByte(ch)
+			if ch == '\\' && s.quote == '"' {
+				if i+1 < len(line) {
+					i++
+					clean.WriteByte(line[i])
+				}
+				continue
+			}
+			if ch == s.quote {
+				if !s.triple {
+					s.quote = 0
+				} else if i+2 < len(line) && line[i+1] == ch && line[i+2] == ch {
+					clean.WriteString(line[i+1 : i+3])
+					i += 2
+					s.quote, s.triple = 0, false
+				}
+			}
+			continue
+		}
+		if ch == '#' {
+			break
+		}
+		clean.WriteByte(ch)
+		switch ch {
+		case '\'', '"':
+			s.quote = ch
+			if i+2 < len(line) && line[i+1] == ch && line[i+2] == ch {
+				s.triple = true
+				clean.WriteString(line[i+1 : i+3])
+				i += 2
+			}
+		case '[', '{':
+			s.depth++
+		case ']', '}':
+			s.depth--
+			if s.depth < 0 {
+				return "", errors.New("cannot safely locate top-level TOML entries")
+			}
+		}
+	}
+	if s.quote != 0 && !s.triple {
+		return "", errors.New("cannot safely locate top-level TOML entries")
+	}
+	return clean.String(), nil
+}
+
+func setupCodexNotify(old []byte, helper string) ([]byte, error) {
+	state := setupTOMLState{}
+	insert := len(old)
+	var notify strings.Builder
+	collecting, found := false, false
+	top := true
+	for offset := 0; offset < len(old); {
+		end := bytes.IndexByte(old[offset:], '\n')
+		if end < 0 {
+			end = len(old)
+		} else {
+			end += offset + 1
+		}
+		line := string(old[offset:end])
+		trimmed := strings.TrimSpace(line)
+		if state.clear() {
+			if strings.HasPrefix(trimmed, "[") {
+				if top {
+					insert = offset
+				}
+				top = false
+				if table := setupNotifyTable.FindStringSubmatch(trimmed); len(table) != 0 {
+					isNotify, err := setupTOMLIsNotify(table[1])
+					if err != nil {
+						return nil, err
+					}
+					if isNotify {
+						return nil, errSetupConflict
+					}
+				}
+			}
+			key := setupNotifyKey.FindStringSubmatch(trimmed)
+			if top && len(key) != 0 {
+				isNotify, err := setupTOMLIsNotify(key[1])
+				if err != nil {
+					return nil, err
+				}
+				if !isNotify {
+					key = nil
+				}
+			}
+			if top && len(key) != 0 {
+				if key[2] != "=" {
+					return nil, errSetupConflict
+				}
+				if found {
+					return nil, errSetupConflict
+				}
+				found, collecting = true, true
+			}
+		}
+		clean, err := state.line(line)
+		if err != nil {
+			if collecting {
+				return nil, errSetupConflict
+			}
+			return nil, err
+		}
+		if collecting {
+			notify.WriteString(clean)
+			notify.WriteByte('\n')
+			if state.clear() {
+				collecting = false
+			}
+		}
+		offset = end
+	}
+	if !state.clear() {
+		if found {
+			return nil, errSetupConflict
+		}
+		return nil, errors.New("cannot safely locate top-level TOML entries")
+	}
+	if found {
+		parts := setupNotifyArray.FindStringSubmatch(notify.String())
+		if len(parts) != 4 {
+			return nil, errSetupConflict
+		}
+		want := []string{helper, "hook", "codex"}
+		for i, text := range parts[1:] {
+			value, err := setupTOMLString(text)
+			if err != nil || value != want[i] {
+				return nil, errSetupConflict
+			}
+		}
+		return old, nil
+	}
+	newline := "\n"
+	if bytes.Contains(old, []byte("\r\n")) {
+		newline = "\r\n"
+	}
+	quoted, _ := json.Marshal(helper)
+	line := "notify = [" + string(quoted) + `, "hook", "codex"]` + newline
+	next := bytes.Clone(old[:insert])
+	if len(next) > 0 && next[len(next)-1] != '\n' {
+		next = append(next, newline...)
+	}
+	next = append(next, line...)
+	return append(next, old[insert:]...), nil
+}

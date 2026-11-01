@@ -184,6 +184,7 @@ commands:
   status <state> [--message M] [--json]
                       report running, waiting, idle, ended or error
   hook claude|codex   report an agent hook; always silent and exits 0
+  setup [options]     install agent hooks and docs locally; see setup --help
   help                print this help
 
 The target of preview is a port (5173, :5173), host:port[/path]
@@ -231,6 +232,8 @@ func (c *cli) run(args []string) int {
 		return c.serve(rest)
 	case "hook":
 		return c.hook(rest)
+	case "setup":
+		return c.setup(rest)
 	}
 	if unsupported[cmd] {
 		return c.fail(proto.Errorf(proto.CodeUnsupported, "%s is not implemented in this build", cmd))
