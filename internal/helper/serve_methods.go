@@ -1,0 +1,162 @@
+package helper
+
+import (
+	"context"
+	"time"
+
+	"glaterm/internal/proto"
+)
+
+// Decode errors can quote JSON field names. Keep requests containing secret
+// values out of error formatting, including maliciously malformed requests.
+func decodeMethod(req *proto.Request, p interface{ Validate() *proto.Error }) error {
+	if err := req.Decode(p); err != nil {
+		return proto.Errorf(proto.CodeInvalidParams, "invalid method parameters")
+	}
+	if err := p.Validate(); err != nil {
+		return err
+	}
+	return nil
+}
+func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any, error, bool) {
+	var result any
+	var err error
+	switch req.Method {
+	case proto.MethodPortsSubscribe:
+		var p proto.PortsSubscribeParams
+		if err = decodeMethod(req, &p); err != nil {
+			break
+		}
+		if s.portsCancel != nil {
+			s.portsCancel()
+			<-s.portsDone
+		}
+		var snap proto.PortsSnapshot
+		snap, err = s.portsSnapshot(ctx, s.portsSeen)
+		if err != nil {
+			break
+		}
+		s.portsSeen = snap.Ports
+		req.AfterReply(func() { s.startPorts(ctx, req, p.Interval(), snap) })
+		result = snap
+	case proto.MethodPathResolve:
+		var p proto.PathResolveParams
+		if err = decodeMethod(req, &p); err == nil {
+			result = s.resolvePath(ctx, p)
+		}
+	case proto.MethodGitChanges:
+		var p proto.GitChangesParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.gitChanges(ctx, p)
+		}
+	case proto.MethodGitFileVersions:
+		var p proto.GitFileVersionsParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.gitFileVersions(ctx, p)
+		}
+	case proto.MethodFSWatch:
+		var p proto.FSWatchParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.watch(ctx, req, p)
+		}
+	case proto.MethodFSUnwatch:
+		var p proto.FSUnwatchParams
+		if err = decodeMethod(req, &p); err != nil {
+			break
+		}
+		s.pruneWatches()
+		w := s.watches[p.WatchID]
+		if w == nil {
+			err = proto.Errorf(proto.CodeNotFound, "watch does not exist")
+			break
+		}
+		w.cancel()
+		<-w.done
+		delete(s.watches, p.WatchID)
+	case proto.MethodSecretStore:
+		var p proto.SecretStoreParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.storeSecret(p)
+		}
+	case proto.MethodSecretDelete:
+		var p proto.SecretDeleteParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.deleteSecret(p)
+		}
+	case proto.MethodSecretList:
+		var p proto.SecretListParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.listSecrets()
+		}
+	default:
+		return nil, nil, false
+	}
+	return result, err, true
+}
+func (s *serveState) worker(ctx context.Context, fn func()) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || ctx.Err() != nil {
+		return false
+	}
+	s.workers.Add(1)
+	go func() { defer s.workers.Done(); fn() }()
+	return true
+}
+func (s *serveState) startMaintenance(ctx context.Context) {
+	if s.maintenance {
+		return
+	}
+	s.maintenance = true
+	s.worker(ctx, func() {
+		s.cleanup(ctx)
+		ticker := time.NewTicker(10 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				s.cleanup(ctx)
+			}
+		}
+	})
+}
+func (s *serveState) startPorts(ctx context.Context, req *proto.Request, interval int, initial proto.PortsSnapshot) {
+	ctx, cancel := context.WithCancel(ctx)
+	s.portsCancel = cancel
+	done := make(chan struct{})
+	s.portsDone = done
+	if !s.worker(ctx, func() {
+		defer close(done)
+		last := initial.Ports
+		ticker := time.NewTicker(time.Duration(interval) * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				snap, err := s.portsSnapshot(ctx, last)
+				if ctx.Err() != nil {
+					return
+				}
+				if err != nil {
+					s.diagnostic("port scan failed")
+					continue
+				}
+				change := portsDiff(last, snap.Ports)
+				last = snap.Ports
+				s.portsSeen = last
+				if len(change.Added)+len(change.Removed) > 0 {
+					if req.Notify(proto.NotifyPortsChanged, change) != nil {
+						return
+					}
+				}
+			}
+		}
+	}) {
+		cancel()
+		close(done)
+	}
+}

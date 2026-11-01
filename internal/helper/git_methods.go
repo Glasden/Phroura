@@ -1,0 +1,485 @@
+package helper
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"glaterm/internal/proto"
+)
+
+const maxGitContent = 384 << 10
+const maxGitFiles = 2000
+const maxGitResultSize = proto.MaxMessageSize - (4 << 10)
+
+type gitRunner struct {
+	executable, repo string
+	env              Env
+}
+
+func newGitRunner(e Env, repo string) (gitRunner, error) {
+	executable, err := findExecutable(e, "git")
+	if err != nil {
+		return gitRunner{}, proto.Errorf(proto.CodeUnsupported, "git is unavailable")
+	}
+	return gitRunner{executable: executable, repo: repo, env: e}, nil
+}
+func (g gitRunner) run(ctx context.Context, args ...string) ([]byte, error) {
+	// Git owns its command environment; the tmux executor has no environment hook.
+	flags := []string{"--no-pager", "--literal-pathspecs", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-C", g.repo}
+	return g.runCommand(ctx, append(flags, args...)...)
+}
+
+// runCommand is the git counterpart of the tmux executor. Output is bounded
+// while still draining the pipe so a large object cannot consume unbounded RAM.
+func (g gitRunner) runCommand(ctx context.Context, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, g.executable, args...)
+	cmd.WaitDelay = time.Second
+	for _, variable := range os.Environ() {
+		key, _, _ := strings.Cut(variable, "=")
+		if !strings.HasPrefix(key, "GIT_") && key != "LC_ALL" && key != "HOME" {
+			cmd.Env = append(cmd.Env, variable)
+		}
+	}
+	if home, err := g.env.homeDir(); err == nil {
+		cmd.Env = append(cmd.Env, "HOME="+home)
+	}
+	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	output := &limitedCommandOutput{limit: 16 << 20}
+	cmd.Stdout = output
+	cmd.Stderr = io.Discard
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if output.overflow {
+		return nil, proto.Errorf(proto.CodeTooLarge, "git output exceeds limit")
+	}
+	out := output.Bytes()
+	if out == nil {
+		out = []byte{}
+	}
+	return out, err
+}
+
+type limitedCommandOutput struct {
+	bytes.Buffer
+	limit    int
+	overflow bool
+}
+
+func (b *limitedCommandOutput) Write(p []byte) (int, error) {
+	n := len(p)
+	left := b.limit - b.Len()
+	if len(p) > left {
+		b.overflow = true
+		p = p[:left]
+	}
+	b.Buffer.Write(p)
+	return n, nil
+}
+func (g gitRunner) root(ctx context.Context) (string, error) {
+	out, err := g.run(ctx, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", proto.Errorf(proto.CodeNotFound, "git repository does not exist")
+	}
+	root := strings.TrimSuffix(string(out), "\n")
+	if !path.IsAbs(root) {
+		return "", proto.Errorf(proto.CodeNotFound, "git repository does not exist")
+	}
+	return root, nil
+}
+func (g gitRunner) revision(ctx context.Context, base string) (string, error) {
+	out, err := g.run(ctx, "rev-parse", "--verify", base+"^{commit}")
+	if err != nil {
+		return "", proto.Errorf(proto.CodeNotFound, "git revision does not exist")
+	}
+	hash := strings.TrimSpace(string(out))
+	if len(hash) != 40 && len(hash) != 64 {
+		return "", proto.Errorf(proto.CodeInternalError, "git revision lookup failed")
+	}
+	return hash, nil
+}
+
+// Only an unborn HEAD permits the empty-tree fallback, never an invalid ref.
+func (g gitRunner) baseRevision(ctx context.Context, base string) (string, *string, error) {
+	head, headErr := g.revision(ctx, "HEAD")
+	if headErr == nil {
+		revision, err := g.revision(ctx, base)
+		return revision, &head, err
+	}
+	if ctx.Err() != nil {
+		return "", nil, proto.Errorf(proto.CodeInternalError, "git revision lookup failed")
+	}
+
+	ref, err := g.run(ctx, "symbolic-ref", "-q", "HEAD")
+	if err != nil {
+		return "", nil, headErr
+	}
+	// A symbolic HEAD with no corresponding ref is unborn. Other lookup failures
+	// must not turn a damaged repository into an empty one.
+	if _, err = g.run(ctx, "show-ref", "--verify", "--quiet", strings.TrimSpace(string(ref))); err == nil {
+		return "", nil, headErr
+	} else {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+			return "", nil, headErr
+		}
+	}
+	if base != "HEAD" {
+		revision, err := g.revision(ctx, base)
+		return revision, nil, err
+	}
+	out, err := g.run(ctx, "hash-object", "-t", "tree", "/dev/null")
+	if err != nil {
+		return "", nil, proto.Errorf(proto.CodeInternalError, "empty git tree lookup failed")
+	}
+	return strings.TrimSpace(string(out)), nil, nil
+}
+func limitGitChanges(result *proto.GitChangesResult) {
+	if len(result.Files) > maxGitFiles {
+		result.Files = result.Files[:maxGitFiles]
+		result.Truncated = true
+	}
+	encoded, _ := json.Marshal(result)
+	if len(encoded) <= maxGitResultSize {
+		return
+	}
+	result.Truncated = true
+	// Entries are removed from the end, retaining the deterministic prefix.
+	low, high := 0, len(result.Files)
+	for low < high {
+		mid := (low + high + 1) / 2
+		candidate := *result
+		candidate.Files = result.Files[:mid]
+		b, _ := json.Marshal(candidate)
+		if len(b) <= maxGitResultSize {
+			low = mid
+		} else {
+			high = mid - 1
+		}
+	}
+	result.Files = result.Files[:low]
+}
+
+// Porcelain -z keeps arbitrary filenames lossless, including tabs/newlines.
+func parseGitStatus(out []byte) []proto.GitChange {
+	records := bytes.Split(out, []byte{0})
+	files := []proto.GitChange{}
+	for i := 0; i < len(records); i++ {
+		record := records[i]
+		if len(record) < 4 {
+			continue
+		}
+		x, y := record[0], record[1]
+		file := proto.GitChange{Path: string(record[3:]), Status: string(y), Staged: x != ' ' && x != '?'}
+		if x == '?' {
+			file.Status = "?"
+		} else if y == ' ' {
+			file.Status = string(x)
+		}
+		if x == 'R' || x == 'C' || y == 'R' || y == 'C' {
+			if i+1 >= len(records) {
+				break
+			}
+			i++
+			old := string(records[i])
+			file.OldPath = &old
+			file.Status = "R"
+		}
+		if file.Status == "T" || file.Status == "U" {
+			file.Status = "M"
+		}
+		files = append(files, file)
+	}
+	return files
+}
+func (g gitRunner) diff(ctx context.Context, base string, staged bool, kind string, paths ...string) ([]byte, error) {
+	args := []string{"diff", "--no-ext-diff", "--no-textconv", "--find-renames", kind, "-z"}
+	if staged {
+		args = append(args, "--cached")
+	}
+	args = append(args, base, "--")
+	args = append(args, paths...)
+	return g.run(ctx, args...)
+}
+func parseNameStatus(out []byte, staged bool) []proto.GitChange {
+	records := bytes.Split(out, []byte{0})
+	files := []proto.GitChange{}
+	for i := 0; i+1 < len(records); {
+		status := string(records[i])
+		i++
+		if status == "" {
+			break
+		}
+		name := string(records[i])
+		i++
+		file := proto.GitChange{Path: name, Status: status[:1], Staged: staged}
+		if status[0] == 'R' || status[0] == 'C' {
+			if i >= len(records) {
+				break
+			}
+			file.OldPath = &name
+			file.Path = string(records[i])
+			i++
+			file.Status = "R"
+		}
+		if file.Status == "T" || file.Status == "U" {
+			file.Status = "M"
+		}
+		files = append(files, file)
+	}
+	return files
+}
+
+type lineCounts struct{ additions, deletions int }
+
+func parseNumstat(out []byte) map[string]lineCounts {
+	records := bytes.Split(out, []byte{0})
+	result := map[string]lineCounts{}
+	for i := 0; i < len(records); i++ {
+		fields := strings.SplitN(string(records[i]), "\t", 3)
+		if len(fields) != 3 {
+			continue
+		}
+		name := fields[2]
+		if name == "" {
+			if i+2 >= len(records) {
+				break
+			}
+			name = string(records[i+2])
+			i += 2
+		}
+		a, _ := strconv.Atoi(fields[0])
+		d, _ := strconv.Atoi(fields[1])
+		result[name] = lineCounts{a, d}
+	}
+	return result
+}
+func (s *serveState) gitChanges(ctx context.Context, p proto.GitChangesParams) (any, error) {
+	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
+	g, err := newGitRunner(s.cli.env, p.Repo)
+	if err != nil {
+		return nil, err
+	}
+	root, err := g.root(ctx)
+	if err != nil {
+		return nil, err
+	}
+	g.repo = root
+	base, head, err := g.baseRevision(ctx, p.Revision())
+	if err != nil {
+		return nil, err
+	}
+	branch, _ := g.run(ctx, "symbolic-ref", "--short", "-q", "HEAD")
+	result := proto.GitChangesResult{Root: root, Branch: strings.TrimSuffix(string(branch), "\n"), Head: head, Files: []proto.GitChange{}}
+	// Preserve staged and working changes separately when both affect one file.
+	// Both old sides are base, matching fileVersions' explicit staged switch.
+	status, err := g.run(ctx, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--")
+	if err != nil {
+		return nil, proto.Errorf(proto.CodeInternalError, "git status failed")
+	}
+	working := map[string]bool{}
+	untracked := []proto.GitChange{}
+	records := bytes.Split(status, []byte{0})
+	for i := 0; i < len(records); i++ {
+		r := records[i]
+		if len(r) < 4 {
+			continue
+		}
+		if r[1] != ' ' && r[0] != '?' {
+			working[string(r[3:])] = true
+		}
+		if r[0] == 'R' || r[0] == 'C' || r[1] == 'R' || r[1] == 'C' {
+			i++
+		}
+	}
+	for _, file := range parseGitStatus(status) {
+		if file.Status == "?" {
+			untracked = append(untracked, file)
+		}
+	}
+	for _, staged := range []bool{true, false} {
+		var paths []string
+		if !staged {
+			for name := range working {
+				paths = append(paths, name)
+			}
+			sort.Strings(paths)
+			if len(paths) == 0 {
+				continue
+			}
+		}
+		names, err := g.diff(ctx, base, staged, "--name-status", paths...)
+		if err != nil {
+			return nil, proto.Errorf(proto.CodeInternalError, "git diff failed")
+		}
+		counts, err := g.diff(ctx, base, staged, "--numstat", paths...)
+		if err != nil {
+			return nil, proto.Errorf(proto.CodeInternalError, "git diff failed")
+		}
+		stats := parseNumstat(counts)
+		for _, file := range parseNameStatus(names, staged) {
+			if !staged && !working[file.Path] {
+				continue
+			}
+			n := stats[file.Path]
+			file.Additions = n.additions
+			file.Deletions = n.deletions
+			if len(result.Files) < maxGitFiles {
+				result.Files = append(result.Files, file)
+			} else {
+				result.Truncated = true
+			}
+		}
+	}
+	for _, file := range untracked {
+		if len(result.Files) >= maxGitFiles {
+			result.Truncated = true
+			break
+		}
+		if info, err := os.Lstat(path.Join(root, file.Path)); err == nil && info.Mode().IsRegular() {
+			b, err := readFileLimit(path.Join(root, file.Path), maxGitContent)
+			if err == nil && utf8.Valid(b) && !bytes.ContainsRune(b, 0) {
+				file.Additions = bytes.Count(b, []byte{'\n'})
+				if len(b) > 0 && b[len(b)-1] != '\n' {
+					file.Additions++
+				}
+			}
+		}
+		if len(result.Files) < maxGitFiles {
+			result.Files = append(result.Files, file)
+		} else {
+			result.Truncated = true
+		}
+	}
+	limitGitChanges(&result)
+	return result, nil
+}
+func (g gitRunner) blob(ctx context.Context, spec string) ([]byte, bool, error) {
+	// ls-tree/cat-file specs are constructed from a verified hash and a cleaned
+	// relative path; neither can become a command option.
+	if _, err := g.run(ctx, "cat-file", "-e", "--", spec); err != nil {
+		if ctx.Err() != nil {
+			return nil, false, proto.Errorf(proto.CodeInternalError, "git object lookup failed")
+		}
+		return nil, false, nil
+	}
+	size, err := g.run(ctx, "cat-file", "-s", "--", spec)
+	if err != nil {
+		return nil, false, proto.Errorf(proto.CodeInternalError, "git object lookup failed")
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(string(size)), 10, 64)
+	if err != nil {
+		return nil, false, proto.Errorf(proto.CodeInternalError, "git object lookup failed")
+	}
+	if n > maxGitContent {
+		return nil, true, nil
+	}
+	b, err := g.run(ctx, "cat-file", "blob", "--", spec)
+	if err != nil {
+		return nil, false, proto.Errorf(proto.CodeInternalError, "git object read failed")
+	}
+	return b, true, nil
+}
+func (s *serveState) gitFileVersions(ctx context.Context, p proto.GitFileVersionsParams) (any, error) {
+	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
+	g, err := newGitRunner(s.cli.env, p.Repo)
+	if err != nil {
+		return nil, err
+	}
+	root, err := g.root(ctx)
+	if err != nil {
+		return nil, err
+	}
+	g.repo = root
+	base := proto.GitChangesParams{Base: p.Base}
+	hash, head, err := g.baseRevision(ctx, base.Revision())
+	if err != nil {
+		return nil, err
+	}
+	name := path.Clean(p.Path)
+	result := proto.GitFileVersionsResult{}
+	convert := func(b []byte, exists bool) *string {
+		if !exists {
+			return nil
+		}
+		if b == nil || len(b) > maxGitContent {
+			result.Truncated = true
+			return nil
+		}
+		if !utf8.Valid(b) || bytes.ContainsRune(b, 0) {
+			result.Binary = true
+			return nil
+		}
+		value := string(b)
+		return &value
+	}
+	if head != nil || base.Revision() != "HEAD" {
+		old, exists, err := g.blob(ctx, hash+":"+name)
+		if err != nil {
+			return nil, err
+		}
+		result.Old = convert(old, exists)
+	}
+	if p.Staged {
+		b, exists, err := g.blob(ctx, ":0:"+name)
+		if err != nil {
+			return nil, err
+		}
+		result.New = convert(b, exists)
+	} else {
+		tree, openErr := os.OpenRoot(root)
+		if openErr != nil {
+			return nil, proto.Errorf(proto.CodeInternalError, "worktree lookup failed")
+		}
+		defer tree.Close()
+		info, err := tree.Lstat(name)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, proto.Errorf(proto.CodeInternalError, "worktree file lookup failed")
+		}
+		if err == nil {
+			// A worktree symlink is versioned as its link text, never its target.
+			var b []byte
+			if info.Mode()&os.ModeSymlink != 0 {
+				target, e := tree.Readlink(name)
+				err = e
+				b = []byte(target)
+			} else if info.Mode().IsRegular() {
+				f, e := tree.Open(name)
+				err = e
+				if err == nil {
+					b, err = io.ReadAll(io.LimitReader(f, maxGitContent+1))
+					f.Close()
+				}
+			} else {
+				return nil, proto.Errorf(proto.CodeInvalidParams, "path is not a regular file")
+			}
+			if err != nil {
+				return nil, proto.Errorf(proto.CodeInternalError, "worktree file read failed")
+			}
+			result.New = convert(b, true)
+		}
+	}
+	encoded, _ := json.Marshal(result)
+	if len(encoded) > maxGitResultSize {
+		result.Old = nil
+		result.New = nil
+		result.Truncated = true
+	}
+	return result, nil
+}

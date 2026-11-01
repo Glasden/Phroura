@@ -1,0 +1,129 @@
+package helper
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"time"
+)
+
+const maxServeLogSize = 5 * 1024 * 1024
+
+// Messages are literals owned by helper; never pass remote text or errors here.
+func (s *serveState) diagnostic(message string) {
+	s.logMu.Lock()
+	defer s.logMu.Unlock()
+	s.cli.stderr.printf("glaterm: %s\n", message)
+	s.writeServeLog(message)
+}
+func (s *serveState) cleanup(ctx context.Context) {
+	s.secretMu.Lock()
+	var sessions map[string]bool
+	// Authentication/permission errors are not evidence that sessions vanished.
+	// The regular tmux snapshot also treats generic connection errors as empty,
+	// which is too permissive for destructive cleanup.
+	out, err := s.tmux.run(ctx, "list-sessions", "-F", "#{session_name}")
+	if err == nil {
+		sessions = map[string]bool{}
+		for _, name := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
+			if name != "" {
+				sessions[name] = true
+			}
+		}
+	} else if ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) && (strings.Contains(string(out), "no server running") || strings.Contains(string(out), "error connecting to") && (strings.Contains(string(out), "(No such file or directory)") || strings.Contains(string(out), "(Connection refused)"))) {
+		sessions = map[string]bool{}
+	}
+	if ctx.Err() != nil {
+		s.secretMu.Unlock()
+		return
+	}
+	s.cleanupSecretsLocked(sessions)
+	s.secretMu.Unlock()
+	home, err := s.cli.env.homeDir()
+	if err != nil {
+		return
+	}
+	// Root handles pin each traversed directory. Child replacements are checked
+	// before opening, and an opened child never gets resolved by pathname again.
+	root, err := os.OpenRoot(home)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	base, err := openCleanupRoot(root, ".glaterm")
+	if err != nil {
+		return
+	}
+	defer base.Close()
+	for _, name := range []string{"uploads", "shots"} {
+		dir, err := openCleanupRoot(base, name)
+		if err != nil {
+			continue
+		}
+		cleanupOldRoot(ctx, dir, s.cli.env.now().Add(-7*24*time.Hour))
+		dir.Close()
+	}
+	s.logMu.Lock()
+	s.rotateServeLog()
+	s.logMu.Unlock()
+}
+func openCleanupRoot(parent *os.Root, name string) (*os.Root, error) {
+	info, err := parent.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("not a directory")
+	}
+	child, err := parent.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := child.Stat(".")
+	if err != nil || !os.SameFile(info, opened) {
+		child.Close()
+		return nil, errors.New("directory changed")
+	}
+	return child, nil
+}
+func cleanupOldRoot(ctx context.Context, root *os.Root, before time.Time) {
+	if ctx.Err() != nil {
+		return
+	}
+	dir, err := root.Open(".")
+	if err != nil {
+		return
+	}
+	entries, err := dir.ReadDir(-1)
+	dir.Close()
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if ctx.Err() != nil {
+			return
+		}
+		name := entry.Name()
+		info, err := root.Lstat(name)
+		if err != nil {
+			continue
+		}
+		if info.IsDir() {
+			child, err := openCleanupRoot(root, name)
+			if err != nil {
+				continue
+			}
+			cleanupOldRoot(ctx, child, before)
+			child.Close()
+			// Removing children changes the directory's mtime. Eligibility is based on
+			// the mtime observed before this cleanup pass changed it.
+			current, err := root.Lstat(name)
+			if err == nil && os.SameFile(info, current) && info.ModTime().Before(before) {
+				root.Remove(name)
+			}
+		} else if info.Mode().IsRegular() && info.ModTime().Before(before) {
+			root.Remove(name)
+		}
+	}
+}

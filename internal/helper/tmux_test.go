@@ -79,7 +79,11 @@ func privateTmux(t *testing.T, shell string) (Env, tmuxRunner, string) {
 	t.Setenv("TMUX", "")
 	t.Setenv("TMUX_PANE", "")
 	t.Setenv("XDG_CONFIG_HOME", home)
+	// kill-server hangs up the shells, and bash then writes its history into
+	// home while the TempDir cleanup is removing it.
+	t.Setenv("HISTFILE", "")
 	env := osEnv()
+	env.ShmRoot = t.TempDir()
 	env.ProcRoot = ""
 	runner := tmuxRunner{env: env, socket: path.Join(home, "tmux.sock")}
 	t.Cleanup(func() { runner.run(context.Background(), "kill-server") })

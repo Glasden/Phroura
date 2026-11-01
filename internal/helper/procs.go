@@ -11,6 +11,7 @@ import (
 
 type paneProcess struct {
 	comm     string
+	parent   int
 	children []int
 }
 
@@ -40,7 +41,7 @@ func scanProcesses(root string) processTree {
 		if !ok {
 			continue
 		}
-		tree.processes[pid] = &paneProcess{comm: comm}
+		tree.processes[pid] = &paneProcess{comm: comm, parent: ppid}
 		parents[pid] = ppid
 	}
 	for pid, ppid := range parents {

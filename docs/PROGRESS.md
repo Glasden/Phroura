@@ -13,8 +13,7 @@
 - **通道 B 的其余部分**（protocol §6）：serve 的 hello、`tmux.subscribe`、`tmux.newSession`、`tmux.killSession`、`tmux.renameSession`，终端侧的启动、退避重启和恢复订阅（`internal/chanb`），左栏按快照分组、按窗格的 `agent` 认会话，项目行的一键新建（ADR-0006），会话行菜单的关闭（确认对话框）和重命名，"+"的新建弹出层（目录、agent 或普通 shell、名字），没有 tmux 时的降级（提示行，新建、重命名、关闭禁用，终端开登录 shell），通道 A 按快照解析会话、预览进对应会话的右栏（解析不到的进"未归属"标签）、不在前台的会话标"有更新"，都已有。剩下：
   - 关闭、重命名、新建失败时只记日志，没有 toast；新建弹出层的"其他目录"是手输路径，没有目录选择器，也不记最近用过的目录。
   - `sessions.list` 和会话行的标题、历史和恢复（恢复用的会话 ID 按 §6.7 校验，`proto.ValidAgentSessionID`）；hook 的 `session.status`（见"helper 的其余命令"）接上后才有运行中、等你和跑完一轮的"有更新"，现在有 agent 的会话一律显示空闲。
-  - serve 的清理（§6.11）和 `ports.subscribe`、`path.resolve`、git、fs、secret 各方法（现在回 unsupported）。
-  - serve 的 stderr 终端只排空不记录（里面有登录 shell 的 rc 打印的任何东西，不变量 3），serve 出了问题在终端这边看不到原因。要排查时让 serve 自己写 `~/.glaterm/logs/serve.log`（只写 helper 自己的定长消息）。
+  - serve 的 `ports.subscribe`、`path.resolve`、git、fs、secret 各方法、清理（§6.11）和 `~/.glaterm/logs/serve.log` 已有，终端还没用上：状态条的端口和新端口提示（DESIGN §9.11.6），`internal/chanb` 重启 serve 后恢复 `ports`、`fs` 的订阅。
   - 快照用制表符分隔字段（tmux 3.4 会把 `\x1f` 转义成 `\037`），名字或路径里带制表符的窗格整行跳过。
 - **权限分级和确认流程**（protocol §5.3、§5.4）：request.pending、requestId、`wait`、`request.wait`/`request.cancel`、"本会话总是允许"的记忆，接上已有的确认卡片，加上权限分级的测试（不变量 4）。非回环目标的预览现在返回 unsupported。
 - **helper 部署的其余部分**（protocol §3）：连接后的检查、上传和确认已有。剩下："加入 PATH"的界面（首次设置卡片和设置页的终端分组，DESIGN §9.13、§11.2；`deploy.AddToPath` 已有）；通道 B 的 hello 报协议不一致时重新部署；关于页的"重新部署 helper"。

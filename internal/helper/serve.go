@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -57,9 +56,10 @@ func (c *cli) serve(args []string) int {
 	s := &serveState{cli: c, tmux: tmuxRunner{env: c.env, socket: f.values["tmux-socket"]}}
 	conn := proto.NewConn(stdioStream{input, c.stdout}, proto.ConnOptions{Handler: s.handle, First: proto.MethodHello})
 	err = conn.Run()
-	// Cancellation is observed by commands and the unique subscription worker.
-	// The worker may still be writing a log, so wait before flushing stderr.
+	// Mark closed under the same lock used to register workers. Conn also
+	// cancels their context, including watches and cleanup, when stdin ends.
 	s.mu.Lock()
+	s.closed = true
 	if s.cancel != nil {
 		s.cancel()
 	}
@@ -71,16 +71,35 @@ func (c *cli) serve(args []string) int {
 	return proto.ExitOK
 }
 
-// serveState owns one connection's replaceable tmux subscription.
+// serveState owns the subscriptions and maintenance workers of one connection.
 type serveState struct {
-	cli     *cli
-	tmux    tmuxRunner
-	mu      sync.Mutex
-	cancel  context.CancelFunc
-	workers sync.WaitGroup
+	cli            *cli
+	tmux           tmuxRunner
+	mu             sync.Mutex
+	cancel         context.CancelFunc
+	workers        sync.WaitGroup
+	closed         bool
+	tmuxDone       chan struct{}
+	portsCancel    context.CancelFunc
+	portsDone      chan struct{}
+	portsSeen      []proto.Port
+	portsFirstSeen map[proto.PortAddress]string
+	secretMu       sync.Mutex
+	logMu          sync.Mutex
+	maintenance    bool
+	watches        map[string]*fileWatch
+	nextWatch      int
 }
 
 func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil, proto.ErrClosed
+	}
+	s.workers.Add(1)
+	s.mu.Unlock()
+	defer s.workers.Done()
 	switch req.Method {
 	case proto.MethodHello:
 		var p proto.ServeHelloParams
@@ -92,6 +111,7 @@ func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error
 			req.CloseAfterReply()
 			return nil, proto.Errorf(proto.CodeProtocolMismatch, "incompatible protocol version").With("expected", proto.Version)
 		}
+		req.AfterReply(func() { s.startMaintenance(ctx) })
 		return s.hello(ctx), nil
 	case proto.MethodTmuxSubscribe:
 		var p proto.TmuxSubscribeParams
@@ -139,6 +159,9 @@ func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error
 		}
 		return s.tmux.renameSession(ctx, p)
 	}
+	if result, err, handled := s.handleMethods(ctx, req); handled {
+		return result, err
+	}
 	for _, method := range proto.ChannelBMethods {
 		if req.Method == method {
 			return nil, proto.Errorf(proto.CodeUnsupported, "method is not implemented in this build")
@@ -149,24 +172,30 @@ func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error
 
 func (s *serveState) stopPolling() {
 	s.mu.Lock()
-	if s.cancel != nil {
-		s.cancel()
-	}
+	cancel, done := s.cancel, s.tmuxDone
 	s.mu.Unlock()
-	s.workers.Wait()
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		<-done
+	}
 }
 
 func (s *serveState) startPolling(ctx context.Context, req *proto.Request, interval int, initial proto.TmuxSnapshot) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Conn.Run can finish while a queued handler is still returning.
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || s.closed {
 		return
 	}
 	ctx, s.cancel = context.WithCancel(ctx)
 	s.workers.Add(1)
+	done := make(chan struct{})
+	s.tmuxDone = done
 	go func() {
 		defer s.workers.Done()
+		defer close(done)
 		last, _ := json.Marshal(initial)
 		ticker := time.NewTicker(time.Duration(interval) * time.Millisecond)
 		defer ticker.Stop()
@@ -180,7 +209,7 @@ func (s *serveState) startPolling(ctx context.Context, req *proto.Request, inter
 					return
 				}
 				if err != nil {
-					s.cli.stderr.printf("glaterm: tmux snapshot failed\n")
+					s.diagnostic("tmux snapshot failed")
 					continue
 				}
 				next, _ := json.Marshal(snapshot)
@@ -220,7 +249,7 @@ func (s *serveState) hello(ctx context.Context) proto.ServeHelloResult {
 	return proto.ServeHelloResult{
 		Protocol: proto.Version, Helper: version.Version, User: username, UID: uid,
 		Home: home, Hostname: hostname, Arch: runtime.GOARCH,
-		ShmDir: "/dev/shm/glaterm-" + strconv.Itoa(uid),
+		ShmDir: e.shmDir(),
 		Tmux:   tmux,
 		Git:    toolVersion(ctx, e, "git", "--version", "git version "),
 	}

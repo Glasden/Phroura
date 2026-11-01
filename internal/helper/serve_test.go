@@ -18,12 +18,18 @@ import (
 	"glaterm/internal/version"
 )
 
+type methodNotification struct {
+	method string
+	raw    json.RawMessage
+}
+
 type servePeer struct {
-	logs    *lockedBuffer
-	conn    *proto.Conn
-	changes chan proto.TmuxSnapshot
-	exited  chan int
-	ctx     context.Context
+	notifications chan methodNotification
+	logs          *lockedBuffer
+	conn          *proto.Conn
+	changes       chan proto.TmuxSnapshot
+	exited        chan int
+	ctx           context.Context
 }
 
 // newServePeer drives the actual CLI dispatcher over two protocol pipes.
@@ -32,9 +38,16 @@ func newServePeer(t *testing.T, env Env, args ...string) *servePeer {
 	input, send := io.Pipe()
 	receive, output := io.Pipe()
 	env.Stdin = input
+	if env.ShmRoot == "" {
+		env.ShmRoot = t.TempDir()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	p := &servePeer{logs: &lockedBuffer{}, changes: make(chan proto.TmuxSnapshot, 32), exited: make(chan int, 1), ctx: ctx}
+	p := &servePeer{notifications: make(chan methodNotification, 128), logs: &lockedBuffer{}, changes: make(chan proto.TmuxSnapshot, 32), exited: make(chan int, 1), ctx: ctx}
 	p.conn = proto.NewConn(stdioStream{receive, send}, proto.ConnOptions{OnNotify: func(method string, raw json.RawMessage) {
+		select {
+		case p.notifications <- methodNotification{method: method, raw: append(json.RawMessage(nil), raw...)}:
+		default:
+		}
 		if method != proto.NotifyTmuxChanged {
 			return
 		}
@@ -101,19 +114,14 @@ func TestServeHelloAndDispatch(t *testing.T) {
 	}
 	p := newServePeer(t, env)
 	got := p.hello(t)
-	if got.Protocol != proto.Version || got.Helper != version.Version || got.User != "alice" || got.UID != 12345 || got.Home != "/home/test" || got.Hostname != "dev-box" || got.Arch != runtime.GOARCH || got.ShmDir != "/dev/shm/glaterm-12345" || got.Tmux.Available || got.Git.Available {
+	if got.Protocol != proto.Version || got.Helper != version.Version || got.User != "alice" || got.UID != 12345 || got.Home != "/home/test" || got.Hostname != "dev-box" || got.Arch != runtime.GOARCH || !strings.HasSuffix(got.ShmDir, "/glaterm-12345") || got.Tmux.Available || got.Git.Available {
 		t.Fatalf("hello = %+v", got)
 	}
 	b, _ := json.Marshal(got.Tmux)
 	if string(b) != `{"available":false}` {
 		t.Fatalf("unavailable tool = %s", b)
 	}
-	for _, method := range proto.ChannelBMethods {
-		if method == proto.MethodTmuxSubscribe || method == proto.MethodTmuxNewSession || method == proto.MethodTmuxKillSession || method == proto.MethodTmuxRename {
-			continue
-		}
-		requireCode(t, p.call(method, nil, nil), proto.CodeUnsupported)
-	}
+	requireCode(t, p.call(proto.MethodSessionsList, nil, nil), proto.CodeUnsupported)
 	requireCode(t, p.call("unknown.method", nil, nil), proto.CodeMethodNotFound)
 	// Missing optional tools degrade independently of request contents.
 	requireCode(t, p.call(proto.MethodTmuxSubscribe, nil, nil), proto.CodeUnsupported)

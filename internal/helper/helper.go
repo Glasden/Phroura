@@ -47,8 +47,9 @@ type Env struct {
 	Getppid func() int
 	// ProcRoot is where procfs is mounted, normally "/proc".
 	ProcRoot string
-	// Now returns the current time. The commands of this build do not
-	// need it.
+	// ShmRoot overrides /dev/shm; tests must supply a private directory.
+	ShmRoot string
+	// Now controls timestamps and expiration; nil uses time.Now.
 	Now func() time.Time
 	// HomeDir returns the home directory, asked when $HOME is unset.
 	HomeDir func() (string, error)
