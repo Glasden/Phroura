@@ -184,6 +184,7 @@ Windows 本机：glaterm 终端                          服务器
 
 1. socket 路径：环境变量 `GLATERM_SOCK`，否则 `$HOME/.glaterm/run/glaterm.sock`。token 路径：同目录下的 `token`。
 2. connect 超时 2 秒。`ENOENT` / `ECONNREFUSED` / 超时 → 输出 `glaterm: not connected`，退出码 3。
+   connect 返回 `EPERM`（agent 的沙箱：Codex 的 seccomp 对 Unix socket 也返回它；文件权限不对是 `EACCES`，照常报 `permission denied`）同样退出码 3，但输出 `glaterm: not connected: socket blocked (operation not permitted), probably by a sandbox: run glaterm outside the sandbox`。终端可能就在，agent 应改在沙箱外执行，不能当成不在 glaterm 里（附录 C）。
 3. 发送 `hello`，之后发送实际请求；拿到最终响应后关闭连接。`hello` 5 秒内没有响应，或连接在响应前断开，同样按"未连接"处理（退出码 3）：socket 由 sshd 持有，只要 SSH 会话还在，它就接受连接，即使后面的终端已经无法响应（比如笔记本合盖了）。
 
 **连接级规则：**
@@ -1120,14 +1121,16 @@ notify = ["/home/u/.glaterm/bin/glaterm", "hook", "codex"]
 
 单独交付，要点如下：
 
-- **先探测**：`glaterm ping` 退出码为 3 表示不在 glaterm 中，后续静默跳过所有 glaterm 命令，不要报错打扰用户。
+- **先探测**：`glaterm ping` 退出码为 3 表示不在 glaterm 中，后续静默跳过所有 glaterm 命令，不要报错打扰用户。例外是 stderr 说 socket 被拦（`operation not permitted`）：那是 agent 的沙箱拦住了，要在沙箱外重跑（§5.1）。
 - **启动 dev server 后**：`glaterm preview <端口> --port-wait 30`。
 - **改完 UI 后**：`glaterm screenshot`，再读取返回路径的图片自查效果。
 - **需要密钥时**：`glaterm secret request NAME --why "…"`，用 `glaterm secret run NAME -- <cmd>` 使用；**不要 cat、echo、打印 secret 文件**。
 - **命令被超时杀掉时**：从输出中找 requestId，运行 `glaterm wait <id>`；找不到 ID 就直接运行 `glaterm wait`。
 - **让用户看某处代码或变更时**：`glaterm open file:line` / `glaterm diff`。
 - **长任务完成或失败时**：`glaterm notify`。
-- **沙箱配置**：Claude Code 开启沙箱时，需要放行 Unix socket `~/.glaterm/run/glaterm.sock`。
+- **沙箱配置**（`spikes/03-agent-sandbox`）：沙箱默认拦住通道 A 的 socket，要用户配置，或者每次批准沙箱外执行。
+  - Codex 的 `read-only`、`workspace-write` 都连不上（seccomp 对 `connect` 返回 `EPERM`，与路径和可写目录无关）。推荐在 `~/.codex/rules/` 里用 `prefix_rule(pattern=["glaterm", ["ping", "preview"]], decision="allow")` 让 glaterm 的命令在沙箱外执行，以后实现一个命令就加进列表；`secret run` 会在沙箱外执行任意命令，不能放进去。打开沙箱网络（`network.enabled`）也能连上，但整个沙箱随之能联网。规则按命令名匹配，所以 glaterm 要在 PATH 里（§3 第 5 条），用绝对路径调用不会命中。
+  - Claude Code（Linux）开沙箱时：`sandbox.excludedCommands` 加 `"glaterm *"`，让它在沙箱外运行；或者 `sandbox.network.allowAllUnixSockets: true`，但它放开所有 Unix socket（含 docker.sock、ssh-agent）。按路径放行的 `allowUnixSockets` 只在 macOS 生效。这两条只核对了文档，沙箱生效时的行为待实测。
 
 ---
 
@@ -1148,7 +1151,7 @@ ESC ] 7717 ; glaterm ; <base64url(JSON-RPC 通知)> ESC \
 ## 附录 E：待定问题
 
 1. **WebView 隐藏时能否加载和截图**：右栏折叠、预览标签在后台或会话不可见时，网页能否加载、`WebView.CapturePage` 是否可用，需要在 mygo 上实测。不可用的话，截图时要么临时把预览渲染到屏幕外，要么返回 `not_ready`。
-2. **Codex 沙箱**：workspace-write 模式下能否 connect `~/.glaterm/run/glaterm.sock`，需要实测。不能的话，Codex 只能在用户批准沙箱外执行时使用 glaterm。
+2. **Codex 沙箱**（已实测，`spikes/03-agent-sandbox`）：`read-only`、`workspace-write` 下连不上，`connect` 返回 `EPERM`；用户要配 `prefix_rule` 或打开沙箱网络，否则只能每次批准沙箱外执行（附录 C）。Claude Code 沙箱生效时的放行写法只核对了文档，待在装了 `socat` 的服务器上实测。
 3. **Codex 命令超时**：Codex 的命令默认超时可能短于 CLI 默认的 `--wait 60`。目前靠 `request.pending` 先打印 requestId 来兜底，需要实测 Codex 被超时杀掉时是否保留部分输出。
 4. **截图存放位置**：默认放在 `~/.glaterm/shots`。Claude Code 读取工作区以外的路径可能需要权限确认；是否改为默认存到项目内的 `.glaterm/`（并自动写入 `.gitignore`）。
 5. **v2 预览能力**：`preview.console`（取页面 console 和报错）、`preview.eval`、`preview.setViewport` 是否进入 v2。取决于 mygo 是否支持页面初始化脚本。

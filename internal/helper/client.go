@@ -116,12 +116,27 @@ func dial(sock string) (net.Conn, error) {
 	if err == nil {
 		return conn, nil
 	}
+	return nil, dialError(err)
+}
+
+// errBlocked is a connect refused by a sandbox: Codex's seccomp filter
+// answers EPERM even for a Unix socket (spikes/03-agent-sandbox), where
+// file modes give EACCES. It keeps exit code 3, but tells the agent the
+// terminal may well be there, so that it runs the command outside the
+// sandbox instead of skipping glaterm (protocol appendix C).
+var errBlocked = notConnected("socket blocked (operation not permitted), probably by a sandbox: run glaterm outside the sandbox")
+
+// dialError maps a failed connect to what the CLI reports.
+func dialError(err error) error {
 	var ne net.Error
-	if errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) ||
-		errors.Is(err, os.ErrDeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
-		return nil, errNotConnected
+	switch {
+	case errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) ||
+		errors.Is(err, os.ErrDeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()):
+		return errNotConnected
+	case errors.Is(err, syscall.EPERM):
+		return errBlocked
 	}
-	return nil, notConnected(shortReason(err))
+	return notConnected(shortReason(err))
 }
 
 // session is a connection to the terminal that has passed hello.

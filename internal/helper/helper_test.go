@@ -17,6 +17,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1074,5 +1075,31 @@ func TestBadAnswer(t *testing.T) {
 		if code != proto.ExitError || stdout != "" || stderr != "glaterm: invalid answer from glaterm\n" {
 			t.Errorf("%v: got %d %q %q", args, code, stdout, stderr)
 		}
+	}
+}
+
+// A sandbox that refuses the connect (Codex's seccomp filter answers EPERM)
+// still exits with code 3, but says so: the agent docs tell an agent to
+// run glaterm outside the sandbox then, instead of skipping glaterm.
+func TestDialErrorBlocked(t *testing.T) {
+	op := func(errno error) error {
+		return &net.OpError{Op: "dial", Net: "unix", Err: os.NewSyscallError("connect", errno)}
+	}
+	for _, tc := range []struct {
+		err  error
+		want error
+	}{
+		{op(syscall.EPERM), errBlocked},
+		{op(syscall.EACCES), notConnected("permission denied")},
+		{op(syscall.ENOENT), errNotConnected},
+		{op(syscall.ECONNREFUSED), errNotConnected},
+	} {
+		if got := dialError(tc.err); got.Error() != tc.want.Error() {
+			t.Errorf("dialError(%v) = %v, want %v", tc.err, got, tc.want)
+		}
+	}
+	var ee *exitError
+	if !errors.As(errBlocked, &ee) || ee.code != proto.ExitNotConnected || !strings.Contains(errBlocked.Error(), "sandbox") {
+		t.Errorf("errBlocked = %v", errBlocked)
 	}
 }
