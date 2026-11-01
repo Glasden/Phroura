@@ -1,6 +1,7 @@
 package view
 
 import (
+	"net/netip"
 	"strings"
 	"time"
 	"unicode"
@@ -80,15 +81,18 @@ func hostItems(tx locales.Messages, hosts HostList, query string, captions bool)
 // typedTarget reports whether s may be connected to as typed: one host,
 // as an alias or [user@]host[:port], which the app checks in full.
 func typedTarget(s string) bool {
-	if len(s) > 255 || strings.HasPrefix(s, "-") || strings.Contains(s, ",") {
+	if len(s) > 255 || strings.HasPrefix(s, "-") || strings.Contains(s, ",") || strings.HasSuffix(s, ":") {
 		return false
 	}
-	host := s
-	if _, h, ok := strings.Cut(s, "@"); ok {
-		host = h
-	}
+	host := s[strings.LastIndexByte(s, '@')+1:]
 	if host == "" || strings.HasPrefix(host, "-") {
 		return false
+	}
+	// More than one colon outside brackets is only an IPv6 address.
+	if !strings.HasPrefix(host, "[") && strings.Count(host, ":") > 1 {
+		if ip, err := netip.ParseAddr(host); err != nil || !ip.Is6() {
+			return false
+		}
 	}
 	return !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
 }
@@ -168,12 +172,13 @@ func (m *Model) rowState(e HostEntry) hostRowState {
 	return hostIdle
 }
 
-// hostList builds the rows of items in a list as high as max (0 to fill
-// its parent), and returns the target chosen by a click, "" for none.
-// Clicking a host's remove button forgets it.
-func hostList(c *ui.Context, t *theme.Tokens, m *Model, st *hostsState, items []hostItem, choice []int, maxH float32) (ui.Element, string) {
+// hostList builds the rows of items, indices into entries, in a list as
+// high as max (0 to fill its parent). It returns the target chosen by a
+// click and the host whose remove button was clicked, "" for none: the
+// caller sends them once the rows are built, since the app may change
+// Model.Hosts at once.
+func hostList(c *ui.Context, t *theme.Tokens, m *Model, st *hostsState, entries []HostEntry, items []hostItem, choice []int, maxH float32) (list ui.Element, chosen, forget string) {
 	tx := locales.In(c.Locale())
-	chosen := ""
 	hover := -1
 	rowH := t.Height.MenuRow + theme.Space(1)
 	st.list.Key = func(i int) any {
@@ -184,9 +189,9 @@ func hostList(c *ui.Context, t *theme.Tokens, m *Model, st *hostsState, items []
 		case it.entry < 0:
 			return "typed"
 		}
-		return "host:" + m.Hosts.Entries[it.entry].Target
+		return "host:" + entries[it.entry].Target
 	}
-	list := ui.List(c, &st.list, len(items), func(i int) {
+	list = ui.List(c, &st.list, len(items), func(i int) {
 		it := items[i]
 		if it.caption != "" {
 			top := theme.Space(3)
@@ -202,7 +207,7 @@ func hostList(c *ui.Context, t *theme.Tokens, m *Model, st *hostsState, items []
 		var e HostEntry
 		label := tx.HostsConnectTyped(it.typed)
 		if it.entry >= 0 {
-			e = m.Hosts.Entries[it.entry]
+			e = entries[it.entry]
 			label = e.Target
 		}
 		row := ui.Row(c).Label(label).Height(rowH).Padding(0, theme.Space(2), 0, theme.Space(3)).
@@ -213,7 +218,7 @@ func hostList(c *ui.Context, t *theme.Tokens, m *Model, st *hostsState, items []
 		if k == st.hi {
 			row.Background(t.Color.StateHover)
 		}
-		forget := false
+		remove := false
 		row.Children(func() {
 			if it.entry < 0 {
 				icon(c, icons.ArrowRight, t.Icon.Medium, t.Color.TextMuted)
@@ -237,11 +242,11 @@ func hostList(c *ui.Context, t *theme.Tokens, m *Model, st *hostsState, items []
 						SingleLine().Shrink(1).MinWidth(0)
 				}
 			})
-			forget = hostTail(c, t, m, e, state, row.Hovered() || k == st.hi)
+			remove = hostTail(c, t, m, e, state, row.Hovered() || k == st.hi)
 		})
 		switch {
-		case forget:
-			m.do(Action{Kind: DoForgetHost, Name: e.Target})
+		case remove:
+			forget = e.Target
 		case row.Clicked() && it.entry >= 0:
 			chosen = e.Target
 		case row.Clicked():
@@ -264,7 +269,7 @@ func hostList(c *ui.Context, t *theme.Tokens, m *Model, st *hostsState, items []
 		c.Invalidate()
 	}
 	st.ptr, st.over, st.seen = ptr, over, true
-	return list, chosen
+	return list, chosen, forget
 }
 
 // hostTail builds the right end of a host's row: the connection's state,
@@ -324,24 +329,30 @@ func indexOf(s []int, v int) int {
 // for none. maxH bounds the list's height, 0 to fill.
 func pickHost(c *ui.Context, t *theme.Tokens, m *Model, st *hostsState, field ui.Element, captions bool, maxH float32) (ui.Element, string) {
 	tx := locales.In(c.Locale())
-	items, choice := hostItems(tx, m.Hosts, st.query, captions)
+	hosts := m.Hosts
+	items, choice := hostItems(tx, hosts, st.query, captions)
 	if field.Changed() {
 		// What was typed changed the rows: the first that matches.
 		st.hi = min(0, len(choice)-1)
 		st.list.ScrollTo(0, ui.Start)
 	}
-	st.hi = min(st.hi, len(choice)-1)
+	// A row is always highlighted while there is one, also once the hosts
+	// come after the list showed empty: Enter connects to it.
+	st.hi = min(max(st.hi, 0), len(choice)-1)
 	chosen := ""
 	if k := hostKeys(field, st, choice); k >= 0 {
 		it := items[choice[k]]
 		chosen = it.typed
 		if it.entry >= 0 {
-			chosen = m.Hosts.Entries[it.entry].Target
+			chosen = hosts.Entries[it.entry].Target
 		}
 	}
-	list, clicked := hostList(c, t, m, st, items, choice, maxH)
+	list, clicked, forget := hostList(c, t, m, st, hosts.Entries, items, choice, maxH)
 	if chosen == "" {
 		chosen = clicked
+	}
+	if forget != "" {
+		m.do(Action{Kind: DoForgetHost, Name: forget})
 	}
 	list.Children(func() {
 		if len(items) > 0 {
@@ -349,9 +360,9 @@ func pickHost(c *ui.Context, t *theme.Tokens, m *Model, st *hostsState, field ui
 		}
 		s := tx.HostsNoMatch()
 		switch {
-		case !m.Hosts.Loaded:
+		case !hosts.Loaded:
 			s = tx.HostsLoading()
-		case len(m.Hosts.Entries) == 0 && strings.TrimSpace(st.query) == "":
+		case len(hosts.Entries) == 0 && strings.TrimSpace(st.query) == "":
 			s = tx.HostsEmpty()
 		}
 		para(c, s, t.Type.Small, t.Color.TextMuted).Padding(theme.Space(2), theme.Space(3))
