@@ -15,8 +15,9 @@
 - **基础组件**（DESIGN §9）：基于 `*Base` 的按钮、会话行、标签条、分段控件、开关、下拉、弹出层、对话框、toast，自写的三栏 Pane，Lucide 图标子集，不可信文本的清洗函数。
 - **参考界面**：用 mygo 实现主界面、五种抽屉状态、设置页（外观与字体）和各种卡片，按深浅两种模式、三种语言导出 `ui.Tester` 截图作为基准，同时测一下弹出层的进出动画能不能播放（DESIGN §13）。
 - **断线重连的终端侧**（ADR-0005）：sshx 的错误分类和 `internal/conn` 的状态机已有。剩下：终端接入 `conn.Manager`，重连后按 ADR 的顺序恢复（helper、serve 和订阅、通道 A、各标签 attach、隧道），断线遮罩丢弃输入，窗口获得焦点时立即重试，设置页的三个设置项。
+- **helper 的其余命令**：protocol §7.1 里除 `ping`、`preview`、`version` 以外的命令和 `serve`（通道 B）都还是返回 unsupported 的存根；`hook` 是什么都不做的空实现，§7.5 的状态上报还没做。
 - **e2e 驱动**：经 automation socket 跑场景、存截图的测试驱动，从 `spikes/01-mainlink/drive` 起步。只管驱动界面，不管程序怎么送到 Windows 上。
-- **AGENTS.md 不变量里标"待加"的检查**：depguard 禁止远端路径代码导入 `filepath`、日志哨兵值扫描、hook 行为、只监听回环、agent 卡片出现时焦点不动（`ui.Tester`）。
+- **AGENTS.md 不变量里标"待加"的检查**：终端的日志和活动日志的哨兵值扫描、只监听回环、agent 卡片出现时焦点不动（`ui.Tester`），等正式的终端有了再加；helper 在没有 tmux 的环境里降级的测试。
 
 ## 设计
 
