@@ -14,7 +14,7 @@
 - **i18n 骨架**（DESIGN §10）：`mygo.json`、`internal/ui/locales` 的 en/zh-Hans 目录、目录完整性测试、硬编码文字扫描、en-XA 运行时测试。
 - **基础组件**（DESIGN §9）：基于 `*Base` 的按钮、会话行、标签条、分段控件、开关、下拉、弹出层、对话框、toast，自写的三栏 Pane，Lucide 图标子集，不可信文本的清洗函数。
 - **参考界面**：用 mygo 实现主界面、五种抽屉状态、设置页（外观与字体）和各种卡片，按深浅两种模式、三种语言导出 `ui.Tester` 截图作为基准，同时测一下弹出层的进出动画能不能播放（DESIGN §13）。
-- **断线重连**（ADR-0005）：sshx 把 TCP 连接失败和超时报成可识别的类型，并提供"能否重试"的判断；终端的连接管理实现退避、停止条件和恢复顺序；集成测试里让进程内 SSH 服务端断开再恢复来验证。
+- **断线重连的终端侧**（ADR-0005）：sshx 的错误分类和 `internal/conn` 的状态机已有。剩下：终端接入 `conn.Manager`，重连后按 ADR 的顺序恢复（helper、serve 和订阅、通道 A、各标签 attach、隧道），断线遮罩丢弃输入，窗口获得焦点时立即重试，设置页的三个设置项。
 - **e2e 驱动**：经 automation socket 跑场景、存截图的测试驱动，从 `spikes/01-mainlink/drive` 起步。只管驱动界面，不管程序怎么送到 Windows 上。
 - **AGENTS.md 不变量里标"待加"的检查**：depguard 禁止远端路径代码导入 `filepath`、日志哨兵值扫描、hook 行为、只监听回环、agent 卡片出现时焦点不动（`ui.Tester`）。
 

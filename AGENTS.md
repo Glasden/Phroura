@@ -4,7 +4,7 @@ Windows 上的个人终端，专为"SSH 到云服务器、在上面用 Claude Co
 
 ## 当前阶段
 
-S1 主链路已在 Windows 真机上跑通（`spikes/01-mainlink`）；已有 `internal/proto`、`internal/sshx`、`internal/helper`、`cmd/glaterm-helper`，正式的终端（`cmd/glaterm`、`internal/ui`）还没开始。已经定下来的东西都在文档里：
+S1 主链路已在 Windows 真机上跑通（`spikes/01-mainlink`）；已有 `internal/proto`、`internal/sshx`、`internal/conn`、`internal/helper`、`cmd/glaterm-helper`，正式的终端（`cmd/glaterm`、`internal/ui`）还没开始。已经定下来的东西都在文档里：
 
 - `docs/protocol.md`：helper ↔ 终端的协议规格（两条通道、方法、权限分级、错误码、CLI）。实现任何一端之前先读；改协议先改它。
 - `docs/adr/`：已做的决定，从 `docs/adr/README.md` 的索引看起。已采纳的 ADR 不要推翻，要改就写新的 ADR。
@@ -32,7 +32,8 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `cmd/glaterm/` | 终端应用入口，目标平台 windows/amd64 |
 | `cmd/glaterm-helper/` | helper 入口，目标平台 linux/amd64、linux/arm64，`CGO_ENABLED=0`；部署到服务器后叫 `glaterm` |
 | `internal/proto/` | 通道 A/B 的消息类型、错误码、NDJSON 编解码。协议在代码里只有这一份实现 |
-| `internal/sshx/` | SSH 连接：读 `~/.ssh/config`、ssh-agent、known_hosts、keepalive、重连 |
+| `internal/sshx/` | 单次 SSH 拨号：读 `~/.ssh/config`、ssh-agent、known_hosts、keepalive、口令缓存，错误分成可重试和不可重试（`Retryable`） |
+| `internal/conn/` | 连接管理：首次连接与断线重连的状态机、退避、停止条件（ADR-0005）。不依赖界面，重连后的恢复由调用方做 |
 | `internal/ui/` | 界面：三栏、表单、确认卡片。逻辑要能在 Linux 上用 `ui.NewTester` 跑 |
 | `internal/helper/` | helper 的 CLI 与 serve |
 | `spikes/<编号>-<名字>/` | 技术验证，结论写进该目录的 README 和对应 ADR。不按产品标准维护，移植进正式代码时要重新审视 |
