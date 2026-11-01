@@ -1,0 +1,184 @@
+package proto
+
+import (
+	"net"
+	"net/url"
+	"strings"
+	"unicode/utf8"
+)
+
+// Methods and notifications of channel A (§5).
+const (
+	MethodHello          = "hello"
+	MethodPing           = "ping"
+	MethodPreviewOpen    = "preview.open"
+	NotifyRequestPending = "request.pending"
+)
+
+// Paths on the server, relative to the home directory (§2, §5.1).
+const (
+	RunDir     = ".glaterm/run"
+	SocketName = "glaterm.sock"
+	TokenName  = "token"
+	// SocketEnv names the socket in place of $HOME/.glaterm/run/glaterm.sock;
+	// the token is the file TokenName next to it.
+	SocketEnv = "GLATERM_SOCK"
+)
+
+// HelloParams are the params of channel A's hello (§5.2): the first
+// message on every connection.
+type HelloParams struct {
+	Protocol int    `json:"protocol"`
+	Helper   string `json:"helper"`
+	Token    string `json:"token"`
+	Origin   Origin `json:"origin"`
+}
+
+// Origin is where a call comes from, as the helper sees its environment
+// (§5.2). Fields that are null on the wire are nil pointers.
+type Origin struct {
+	PID   int          `json:"pid"`
+	CWD   string       `json:"cwd"`
+	Tmux  *TmuxOrigin  `json:"tmux"`
+	Tab   *string      `json:"tab"`
+	Agent *AgentOrigin `json:"agent"`
+	Via   string       `json:"via"` // ViaCLI or ViaHook
+}
+
+// Values of Origin.Via.
+const (
+	ViaCLI  = "cli"
+	ViaHook = "hook"
+)
+
+// TmuxOrigin is the tmux pane a call comes from.
+type TmuxOrigin struct {
+	Pane   string `json:"pane"`   // $TMUX_PANE
+	Socket string `json:"socket"` // $TMUX up to its first comma
+}
+
+// AgentOrigin is the coding agent found among the helper's ancestors.
+type AgentOrigin struct {
+	Kind string `json:"kind"` // AgentClaude, AgentCodex, AgentGemini or AgentOther
+	Name string `json:"name"` // the process name matched
+	PID  int    `json:"pid"`
+	CWD  string `json:"cwd"`
+}
+
+// Values of AgentOrigin.Kind.
+const (
+	AgentClaude = "claude"
+	AgentCodex  = "codex"
+	AgentGemini = "gemini"
+	AgentOther  = "other"
+)
+
+// HelloResult is the result of channel A's hello.
+type HelloResult struct {
+	Protocol int          `json:"protocol"`
+	Terminal string       `json:"terminal"`
+	Methods  []string     `json:"methods"`
+	Session  *SessionInfo `json:"session"`
+}
+
+// SessionInfo is the session the terminal found for a call's origin.
+type SessionInfo struct {
+	Name    string  `json:"name"`
+	Tab     *string `json:"tab"`
+	Visible bool    `json:"visible"`
+}
+
+// PingResult is the result of ping.
+type PingResult struct {
+	Time string `json:"time"` // RFC 3339, UTC
+}
+
+// PreviewOpenParams are the params of preview.open (§5.5).
+type PreviewOpenParams struct {
+	URL      string `json:"url"`
+	Title    string `json:"title,omitempty"`
+	Reload   *bool  `json:"reload,omitempty"` // true when nil
+	Wait     int    `json:"wait,omitempty"`
+	PortWait int    `json:"portWait,omitempty"`
+}
+
+// Limits of preview.open's params.
+const (
+	MaxTitleLen = 40
+	MaxWait     = 600
+	MaxPortWait = 300
+)
+
+// Validate checks the params as the terminal must (§5.5), returning a
+// *Error with CodeInvalidParams, and the parsed URL.
+func (p *PreviewOpenParams) Validate() (*url.URL, *Error) {
+	if p.URL == "" {
+		return nil, Errorf(CodeInvalidParams, "url is required")
+	}
+	u, err := url.Parse(p.URL)
+	if err != nil {
+		return nil, Errorf(CodeInvalidParams, "url does not parse")
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil, Errorf(CodeInvalidParams, "url scheme must be http or https")
+	}
+	if u.Hostname() == "" {
+		return nil, Errorf(CodeInvalidParams, "url has no host")
+	}
+	if utf8.RuneCountInString(p.Title) > MaxTitleLen {
+		return nil, Errorf(CodeInvalidParams, "title is longer than %d characters", MaxTitleLen)
+	}
+	if p.Wait < 0 || p.Wait > MaxWait {
+		return nil, Errorf(CodeInvalidParams, "wait must be 0-%d", MaxWait)
+	}
+	if p.PortWait < 0 || p.PortWait > MaxPortWait {
+		return nil, Errorf(CodeInvalidParams, "portWait must be 0-%d", MaxPortWait)
+	}
+	return u, nil
+}
+
+// ReloadOrDefault returns Reload, true when unset.
+func (p *PreviewOpenParams) ReloadOrDefault() bool { return p.Reload == nil || *p.Reload }
+
+// PreviewOpenResult is the result of preview.open.
+type PreviewOpenResult struct {
+	PreviewID string      `json:"previewId"`
+	LocalURL  string      `json:"localUrl"`
+	Tunnel    *TunnelInfo `json:"tunnel"`
+	Warnings  []string    `json:"warnings"` // never null on the wire
+}
+
+// TunnelInfo describes the tunnel a preview goes through.
+type TunnelInfo struct {
+	ID         string `json:"id"`
+	RemotePort int    `json:"remotePort"`
+	LocalPort  int    `json:"localPort"`
+	Created    bool   `json:"created"`
+}
+
+// RequestPendingParams are the params of the request.pending notification
+// (§5.4).
+type RequestPendingParams struct {
+	RequestID string `json:"requestId"`
+	Kind      string `json:"kind"` // "confirm" or "input"
+	Method    string `json:"method"`
+}
+
+// PendingResult is the result of a request still waiting for the user
+// (§5.4). Decode a result into it first: Pending tells whether it is one.
+type PendingResult struct {
+	Pending   bool   `json:"pending"`
+	RequestID string `json:"requestId"`
+}
+
+// IsLoopbackHost reports whether host is a loopback address as §5.5 defines
+// it: localhost, 127.0.0.0/8, ::1, 0.0.0.0 and ::. host is a URL's
+// Hostname, without brackets.
+func IsLoopbackHost(host string) bool {
+	h := strings.TrimSuffix(strings.ToLower(host), ".")
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
+}
