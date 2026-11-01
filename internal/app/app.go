@@ -15,6 +15,7 @@ import (
 
 	"glaterm/internal/chana"
 	"glaterm/internal/conn"
+	"glaterm/internal/deploy"
 	"glaterm/internal/proto"
 	"glaterm/internal/ui/theme"
 	"glaterm/internal/ui/view"
@@ -48,6 +49,9 @@ type Page interface {
 }
 
 type Options struct {
+	// Deploy overrides helper setup. Nil uses embedded builds and BinDir.
+	Deploy      func(context.Context, *ssh.Client, func(deploy.Progress)) (deploy.Result, error)
+	BinDir      string // Relative to remote home; empty uses proto.BinDir.
 	Host        string
 	Session     string
 	ConfigPath  string
@@ -336,6 +340,10 @@ func (a *App) do(action view.Action) {
 		return
 	}
 	switch action.Kind {
+	case view.DoRedeployHelper:
+		if c := a.current; c != nil {
+			a.deployHelper(c)
+		}
 	case view.DoOpenSession:
 		a.openSession(action.Session)
 	case view.DoDetach:

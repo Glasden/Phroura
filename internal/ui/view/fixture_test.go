@@ -259,7 +259,7 @@ func mainModel(t testing.TB, l lang, now time.Time, pending bool) *Model {
 		}},
 		Activity: activity(l, !pending),
 		Ports:    []Port{{Remote: 5173, Local: 5173, Previewing: true}, {Remote: 8080, Local: 8080, New: true}},
-		Helper:   "0.3.0",
+		Helper:   Helper{State: HelperReady, Version: "0.3.0"},
 	}
 	m.TermSize.Cols, m.TermSize.Rows = 118, 36
 	if pending {

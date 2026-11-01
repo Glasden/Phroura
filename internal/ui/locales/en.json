@@ -32,6 +32,20 @@
   "@connFailed": {"description": "Status bar when connecting failed for another reason, as an unreadable ssh config. host is the SSH host alias.", "placeholders": {"host": {"type": "String", "example": "devbox"}}},
   "connChannelAUnavailable": "Agents can't reach glaterm: channel A is unavailable",
   "@connChannelAUnavailable": {"description": "Status bar warning when the server refused the socket agents call glaterm through (for example AllowStreamLocalForwarding no). The terminal works; previews from agents do not. 'channel A' is the technical name of that socket; keep it."},
+  "helperDeploying": "Deploying helper {version} ({arch})…",
+  "@helperDeploying": {
+    "description": "Status bar while glaterm uploads its helper program to the server, next to a progress bar. 'helper' is the name of that program on the server; keep it. version is the helper's version; arch is the server's processor architecture.",
+    "placeholders": {"version": {"type": "String", "example": "0.1.0"}, "arch": {"type": "String", "example": "amd64"}}
+  },
+  "helperUnsupported": "No helper runs on this server ({system}). Agents can't use glaterm.",
+  "@helperUnsupported": {
+    "description": "Status bar warning when the server's operating system or processor has no build of the helper program: agents on it can't call glaterm; the terminal works. 'helper' is the name of that program; keep it. system is what the server reported, as 'Linux riscv64'.",
+    "placeholders": {"system": {"type": "String", "example": "Linux riscv64"}}
+  },
+  "helperFailed": "Couldn't set up the helper. Agents can't use glaterm.",
+  "@helperFailed": {"description": "Status bar warning when checking or uploading the helper program on the server failed: agents on it can't call glaterm; the terminal works. A Retry button follows. 'helper' is the name of that program; keep it."},
+  "helperRetry": "Retry",
+  "@helperRetry": {"description": "Button after the helper warning in the status bar: check and upload the helper again."},
   "terminalOffline": "Disconnected. Input won't be sent.",
   "@terminalOffline": {"description": "Banner over the terminal while disconnected. Keys typed now are dropped, not queued."},
   "terminalSessionEnded": "Session ended",

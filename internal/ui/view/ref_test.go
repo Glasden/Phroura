@@ -130,6 +130,15 @@ var screens = []screen{
 			return []string{tx.SettingsAppearance(), tx.SettingsColorMode(), tx.SettingsMonoFont(),
 				tx.SettingsReset(), tx.SettingsUISampleButton(), tx.SettingsAllFonts()}
 		}},
+	// The status bar's states of the helper (§9.10), at the window's
+	// default width and its narrowest.
+	{name: "statusbar", w: 1440, h: 400,
+		model: func(t testing.TB, l lang, now time.Time) *Model { return mainModel(t, l, now, false) },
+		draw:  statusSheet,
+		want: func(tx locales.Messages) []string {
+			return []string{tx.HelperDeploying("0.3.0", "amd64"), tx.HelperFailed(), tx.HelperRetry(),
+				tx.HelperUnsupported("Linux riscv64"), "helper 0.3.0"}
+		}},
 	{name: "cards", w: 1176, h: 1280,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, false)
@@ -153,6 +162,35 @@ func cardSheet(c *ui.Context, t *theme.Tokens, m *Model) {
 					requestCard(c, t, m, &m.Pending[i], cardStream)
 				}
 			})
+		}
+	})
+}
+
+// statusSheet stacks status bars of the model with the helper in each of
+// its states, on the window's background: the last two at the window's
+// minimum width, where the warnings must shrink, not push the bar wider.
+func statusSheet(c *ui.Context, t *theme.Tokens, m *Model) {
+	variants := []func(m *Model){
+		func(m *Model) {},
+		func(m *Model) {
+			m.Helper = Helper{State: HelperDeploying, Version: "0.3.0", Arch: "amd64", Progress: .4}
+		},
+		func(m *Model) { m.Helper = Helper{State: HelperFailed} },
+		func(m *Model) { m.Helper = Helper{State: HelperUnsupported, Arch: "Linux riscv64"} },
+		func(m *Model) { m.Helper = Helper{State: HelperFailed}; m.ChannelA = ChanAUnavailable },
+		func(m *Model) {
+			m.Helper = Helper{State: HelperDeploying, Version: "0.3.0", Arch: "arm64", Progress: .85}
+		},
+	}
+	ui.Column(c).Fill().Background(t.Color.Base).Padding(16).Gap(12).Children(func() {
+		for i, apply := range variants {
+			v := *m
+			apply(&v)
+			col := ui.Column(c.Key(i)).Shrink(0).Border(1, t.Color.Border)
+			if i >= 4 {
+				col.Width(960)
+			}
+			col.Children(func() { statusBar(c, t, &v) })
 		}
 	})
 }

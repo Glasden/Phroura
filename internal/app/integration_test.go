@@ -11,18 +11,22 @@ import (
 	"os/user"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
+	"glaterm/internal/deploy"
 	"glaterm/internal/proto"
 	"glaterm/internal/sshx"
 	"glaterm/internal/ui/theme"
 	"glaterm/internal/ui/uitest"
 	"glaterm/internal/ui/view"
+	"glaterm/internal/version"
 )
 
 // TestIntegration uses a private tmux server and a private run directory.
@@ -72,11 +76,26 @@ func TestIntegration(t *testing.T) {
 	bin := filepath.Join(dir, "glaterm-helper")
 	build := exec.Command("go", "build", "-o", bin, "./cmd/glaterm-helper")
 	build.Dir = "../.."
+	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+runtime.GOARCH)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build helper: %v\n%s", err, out)
 	}
+	helperBuild, err := os.ReadFile(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deployResults := make(chan deploy.Result, 1)
 	p := &fakePlatform{}
-	a := New(Options{Host: "it", Session: "gt-app-it-1", Platform: p, Dial: dial, RunDir: runRel, TmuxSocket: tmuxSock, Logf: t.Logf})
+	a := New(Options{Host: "it", Session: "gt-app-it-1", Platform: p, Dial: dial, RunDir: runRel, TmuxSocket: tmuxSock, Logf: t.Logf,
+		BinDir: path.Join(runBase, "bin"),
+		Deploy: func(ctx context.Context, client *ssh.Client, progress func(deploy.Progress)) (deploy.Result, error) {
+			r, err := deploy.Ensure(ctx, client, deploy.Options{Builds: map[string][]byte{runtime.GOARCH: helperBuild}, BinDir: path.Join(runBase, "bin"), Progress: progress})
+			if err == nil {
+				deployResults <- r
+			}
+			return r, err
+		},
+	})
 	defer func() { a.Shutdown(); a.Teardown(8 * time.Second) }()
 	tt := uitest.New(t, uitest.Env{Dark: true, Locale: "en"}, 1440, 880, func(c *ui.Context, _ *theme.Tokens) { view.Window(c, a.Model()); a.AfterFrame() })
 	step := func() { p.drain(); tt.Frame() }
@@ -86,8 +105,39 @@ func TestIntegration(t *testing.T) {
 			t.Fatalf("connection failed, problem %d", a.m.Host.Problem)
 		}
 		tab := a.terminals[a.o.Session]
-		return tab != nil && tab.term != nil && a.m.ChannelA == view.ChanAReady
+		return tab != nil && tab.term != nil && a.m.ChannelA == view.ChanAReady && a.m.Helper.State == view.HelperReady
 	})
+	if a.m.Helper.Version != version.Version {
+		t.Fatalf("helper version %q, want %q", a.m.Helper.Version, version.Version)
+	}
+	checkDeployment := func(want bool) deploy.Result {
+		t.Helper()
+		until(t, step, func() bool { return a.m.Helper.State == view.HelperReady })
+		select {
+		case r := <-deployResults:
+			if r.Deployed != want || r.Version != version.Version {
+				t.Fatalf("deployment %+v, want uploaded=%v", r, want)
+			}
+			return r
+		default:
+			t.Fatal("ready without deployment result")
+			return deploy.Result{}
+		}
+	}
+	first := checkDeployment(true)
+	a.do(view.Action{Kind: view.DoRedeployHelper})
+	checkDeployment(false)
+	sc, err := sftp.NewClient(cleanupClient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = sc.Truncate(first.Path, 16)
+	sc.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.do(view.Action{Kind: view.DoRedeployHelper})
+	checkDeployment(true)
 	term := a.terminals[a.o.Session].term
 	until(t, step, func() bool { return strings.Contains(term.Text(), "$") || strings.Contains(term.Text(), "#") })
 	tt.Type("echo glaterm-$((6*7))")

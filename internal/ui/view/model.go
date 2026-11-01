@@ -65,8 +65,10 @@ type Model struct {
 	Pending  []Request
 	Drawer   Drawer
 
-	Ports  []Port
-	Helper string // the helper's version, "" before it is deployed
+	Ports []Port
+	// Helper is the helper on the server (protocol §3): checked and
+	// deployed as the connection comes up.
+	Helper Helper
 	// ChannelA is the state of channel A, agents' way to the terminal
 	// (protocol §5.1).
 	ChannelA ChanAState
@@ -139,6 +141,41 @@ const (
 	// AllowStreamLocalForwarding no) or the setup failed: agents cannot
 	// reach the terminal; the rest works (§9.10).
 	ChanAUnavailable
+)
+
+// Helper is the helper on the server (protocol §3, docs/DESIGN.md §9.10).
+type Helper struct {
+	State HelperState
+	// Version is the helper's version: the running one's for HelperReady,
+	// the one being uploaded for HelperDeploying.
+	Version string
+	// Arch is the server's: the helper build's ("amd64", "arm64") for
+	// HelperDeploying, what uname reported for HelperUnsupported. It came
+	// from the server.
+	Arch string
+	// Progress is how much of the helper is uploaded, 0 to 1, for
+	// HelperDeploying.
+	Progress float64
+}
+
+// HelperState is the state of the helper on the server.
+type HelperState int
+
+const (
+	// HelperPending: not checked yet, being checked, or the connection is
+	// down.
+	HelperPending HelperState = iota
+	// HelperDeploying: the server's helper is missing or another build's,
+	// and this build's is being uploaded.
+	HelperDeploying
+	// HelperReady: the helper runs on the server and is this build's.
+	HelperReady
+	// HelperUnsupported: no helper build runs on the server's system or
+	// architecture: agents cannot use the terminal; the rest works.
+	HelperUnsupported
+	// HelperFailed: the check or the deployment failed; DoRedeployHelper
+	// tries again.
+	HelperFailed
 )
 
 // Group is one project's sessions (§9.13).
@@ -464,6 +501,9 @@ const (
 	DoCloseSession  // ask to confirm ending Session (§9.13)
 	DoHistory       // list Project's agent conversations that can be resumed
 	DoSwitchHost    // open the host list (§9.14)
+	// DoRedeployHelper checks the server's helper again and deploys this
+	// build's where it differs (protocol §3).
+	DoRedeployHelper
 	// The right island's tabs; the view has already taken a closed tab
 	// away.
 	DoCloseTab

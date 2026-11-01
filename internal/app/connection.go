@@ -25,12 +25,13 @@ import (
 )
 
 type connection struct {
-	client  *ssh.Client
-	tunnels *tunnel.Manager
-	ctx     context.Context
-	cancel  context.CancelFunc
-	mu      sync.Mutex
-	channel *chana.Channel
+	deploying bool // UI thread
+	client    *ssh.Client
+	tunnels   *tunnel.Manager
+	ctx       context.Context
+	cancel    context.CancelFunc
+	mu        sync.Mutex
+	channel   *chana.Channel
 }
 
 func (c *connection) closeChannel() {
@@ -109,6 +110,7 @@ func (a *App) onState(s conn.State) {
 		a.m.Host.State, a.m.Host.Problem = view.ConnDisconnected, connProblem(s.Err, a.connected)
 		a.m.Host.Latency = 0
 		a.m.ChannelA = view.ChanAPending
+		a.m.Helper = view.Helper{}
 		if c := a.current; c != nil {
 			c.cancel()
 			// Nothing reconnects (S1): the tunnels' local ports go too.
@@ -173,6 +175,7 @@ func (a *App) onConnected(client *ssh.Client, reconnect bool) {
 			return
 		}
 		a.current = c
+		a.deployHelper(c)
 		a.openSession(a.o.Session)
 	})
 	a.worker(func() {

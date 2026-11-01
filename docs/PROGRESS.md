@@ -10,11 +10,11 @@
 ## 骨架
 
 - **正式终端的连接和会话**：现在只能用 `-host` 启动（没有参数就退出，GUI 程序看不到提示），缺启动页和选主机（DESIGN §9.14）、私钥口令对话框和 ssh-agent（sshx 的 TODO）、连接错误的"查看详情"（§9.10）。sshx 不认 `HostKeyAlias`：经本机端口转发、用别名记主机密钥的配置会被当成未知主机拒绝。会话只有启动时的那一个和用户打开过的；新建、重命名、关闭会话和历史要等通道 B。
-- **通道 B 的终端侧**（protocol §6）：启动 serve、hello、`tmux.subscribe` 填左栏；hello 的 session 按 tmux 快照解析，内容按 §5.6 第 1 条路由到会话，加"未归属"标签（DESIGN §9.11.7）。现在带 tmux 的调用一律算当前显示的会话，右栏不分会话。
+- **通道 B 的终端侧**（protocol §6）：启动 serve、hello、`tmux.subscribe` 填左栏；hello 的 session 按 tmux 快照解析，内容按 §5.6 第 1 条路由到会话，加"未归属"标签（DESIGN §9.11.7）。serve 要等 helper 部署完成再启动（protocol §1 的顺序；现在部署和通道 A 并行，互不依赖）。现在带 tmux 的调用一律算当前显示的会话，右栏不分会话。
 - **权限分级和确认流程**（protocol §5.3、§5.4）：request.pending、requestId、`wait`、`request.wait`/`request.cancel`、"本会话总是允许"的记忆，接上已有的确认卡片，加上权限分级的测试（不变量 4）。非回环目标的预览现在返回 unsupported。
-- **helper 部署**（protocol §3）：终端内嵌两个架构的 helper，连接后按 sha256 上传、原子替换，"加入 PATH"。现在要手动装到 `~/.glaterm/bin/glaterm`。
+- **helper 部署的其余部分**（protocol §3）：连接后的检查、上传和确认已有。剩下："加入 PATH"的界面（首次设置卡片和设置页的终端分组，DESIGN §9.13、§11.2；`deploy.AddToPath` 已有）；通道 B 的 hello 报协议不一致时重新部署；关于页的"重新部署 helper"。
 - **设置**（DESIGN §11）：`settings.json` 的存储和各项生效。设置页现在只是界面，改了不生效也不保存。
-- **基础组件**（DESIGN §9）：标签的拖动重排；会话列表本身（上下键、增删的 Collapse 过渡）；常驻动效在窗口最小化时暂停（§7.3）还没接，要在 theme 里加暂停标志、widget 的 Draw 回调读它。`widget.Frame`、按钮、三栏 Pane、标签条、分段控件、开关、弹出层、菜单和右键菜单、下拉、字体选择器、对话框（含确认对话框）、toast（含操作和关闭按钮）、会话行、测试夹具 `internal/ui/uitest` 和不可信文本的清洗函数（`internal/textsafe`）已有。无窗口测试覆盖不到、要到 Windows 上验证的：标签的中键关闭（发不出中键），菜单开着时再次右键、按下和松开落在同一帧时在新位置重开。
+- **基础组件**（DESIGN §9）：标签的拖动重排；会话列表本身（上下键、增删的 Collapse 过渡）；常驻动效在窗口最小化时暂停（§7.3）还没接，要在 theme 里加暂停标志、widget 的 Draw 回调读它。`widget.Frame`、按钮、三栏 Pane、标签条、分段控件、开关、弹出层、菜单和右键菜单、下拉、字体选择器、对话框（含确认对话框）、toast（含操作和关闭按钮）、会话行、进度条、测试夹具 `internal/ui/uitest` 和不可信文本的清洗函数（`internal/textsafe`）已有。无窗口测试覆盖不到、要到 Windows 上验证的：标签的中键关闭（发不出中键），菜单开着时再次右键、按下和松开落在同一帧时在新位置重开。
 - **参考界面的缺口**（`internal/ui/view`，基准在 `docs/screens/`）：卡片进场的淡入；活动流跟随最新一条（`ui.List` 的 FollowEnd）；隐私输入的多行值；右栏的文件、图片、目录视图；"显示全部字体"按 `ui.FontFamilies()` 的顺序；动态条上打开新预览的按钮。
 - **断线重连的终端侧**（ADR-0005）：终端经 `conn.Manager` 连接，自动重连关着；断线遮罩已有（输入随 PTY 关闭而丢弃）。剩下：打开自动重连，重连后按 ADR 的顺序恢复（helper、serve 和订阅、通道 A、各标签 attach、隧道换到新连接且 ID 不变），状态条的"重连中（第 n 次）"和"立即重试""重新连接"按钮，窗口获得焦点时立即重试，设置页的三个设置项。
 - **helper 的其余命令**：protocol §7.1 里除 `ping`、`preview`、`version` 以外的命令和 `serve`（通道 B）都还是返回 unsupported 的存根；`hook` 是什么都不做的空实现，§7.5 的状态上报还没做。

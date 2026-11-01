@@ -180,7 +180,7 @@ func statusBar(c *ui.Context, t *theme.Tokens, m *Model) {
 		}
 		if len(m.Ports) > 0 {
 			rule(c, t, 12)
-			ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Shrink(0).Children(func() {
 				icon(c, icons.Cable, t.Icon.Small, t.Color.TextMuted)
 				for _, p := range m.Ports {
 					portChip(c, t, p)
@@ -192,11 +192,12 @@ func statusBar(c *ui.Context, t *theme.Tokens, m *Model) {
 			compactBar(c, t, m)
 		}
 		grow(c)
-		if m.Helper != "" {
-			mono(c, t, "helper "+m.Helper, t.Type.Caption, t.Color.TextMuted)
+		if m.Helper.State == HelperReady && m.Helper.Version != "" {
+			mono(c, t, "helper "+textsafe.Line(m.Helper.Version, 32), t.Type.Caption, t.Color.TextMuted).Shrink(0)
 		}
+		// Short and exact: the warnings at the left give way instead.
 		if m.Shown != "" && m.TermSize.Cols > 0 {
-			mono(c, t, strconv.Itoa(m.TermSize.Cols)+"×"+strconv.Itoa(m.TermSize.Rows), t.Type.Caption, t.Color.TextMuted)
+			mono(c, t, strconv.Itoa(m.TermSize.Cols)+"×"+strconv.Itoa(m.TermSize.Rows), t.Type.Caption, t.Color.TextMuted).Shrink(0)
 		}
 	})
 }
@@ -232,6 +233,43 @@ func connStatus(c *ui.Context, t *theme.Tokens, m *Model) {
 		ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 			dot(c, 6, t.Color.Warning)
 			text(c, tx.ConnChannelAUnavailable(), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
+		})
+	}
+	if m.Host.State == ConnConnected {
+		helperStatus(c, t, m)
+	}
+}
+
+// helperStatus is the helper's state after the connection's (§9.10): the
+// upload while this build's helper is deployed; a Warning dot and a
+// sentence when no helper can run on the server, with a Retry button when
+// trying again may help. A helper that runs shows its version at the
+// right of the bar instead.
+func helperStatus(c *ui.Context, t *theme.Tokens, m *Model) {
+	tx := locales.In(c.Locale())
+	h := m.Helper
+	switch h.State {
+	case HelperDeploying:
+		rule(c, t, 12)
+		ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+			icon(c, icons.Upload, t.Icon.Small, t.Color.TextMuted)
+			text(c, tx.HelperDeploying(textsafe.Line(h.Version, 32), textsafe.Line(h.Arch, 16)), t.Type.Caption, t.Color.TextMuted).
+				Shrink(1).MinWidth(0)
+			widget.Progress(c, 64, h.Progress)
+		})
+	case HelperUnsupported, HelperFailed:
+		rule(c, t, 12)
+		ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+			dot(c, 6, t.Color.Warning)
+			s := tx.HelperFailed()
+			if h.State == HelperUnsupported {
+				// What uname said: the server's words.
+				s = tx.HelperUnsupported(textsafe.Line(h.Arch, 32))
+			}
+			text(c, s, t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
+			if h.State == HelperFailed && widget.Button(c, widget.Ghost, tx.HelperRetry(), widget.Compact()).Shrink(0).Clicked() {
+				m.do(Action{Kind: DoRedeployHelper})
+			}
 		})
 	}
 }

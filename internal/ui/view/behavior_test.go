@@ -366,3 +366,56 @@ func TestDrawerEscape(t *testing.T) {
 		t.Error("the drawer stayed expanded")
 	}
 }
+
+// TestHelperStatus checks the status bar's helper states (§9.10): Retry
+// after a failure asks to deploy again; an unsupported server gets no
+// Retry, as trying again cannot help, and what it reported shows as one
+// safe line.
+func TestHelperStatus(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		m.Helper = Helper{State: HelperFailed}
+		m.Do = func(a Action) { got = append(got, a) }
+		return m
+	})
+	tt.Frame()
+	if err := tt.Click(tx.HelperRetry()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !slices.Contains(got, Action{Kind: DoRedeployHelper}) {
+		t.Errorf("actions %v, want DoRedeployHelper", got)
+	}
+	if m.Shown == "" || m.Drawer.Expanded {
+		t.Errorf("Retry changed the layout: shown %q, drawer expanded %v", m.Shown, m.Drawer.Expanded)
+	}
+
+	m.Helper = Helper{State: HelperUnsupported, Arch: "\x1b[31mLinux\nriscv64‮"}
+	tt.Frame()
+	if tt.HasText(tx.HelperRetry()) {
+		t.Error("an unsupported server offers Retry")
+	}
+	found := false
+	for _, s := range tt.Texts() {
+		if strings.ContainsAny(s, "\x1b\n‮") {
+			t.Errorf("status bar shows the server's control characters: %q", s)
+		}
+		if strings.Contains(s, "riscv64") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no system in %q", tt.Texts())
+	}
+
+	m.Helper = Helper{State: HelperDeploying, Version: "0.3.0", Arch: "arm64", Progress: .5}
+	tt.Frame()
+	if !tt.HasText(tx.HelperDeploying("0.3.0", "arm64")) {
+		t.Errorf("no deploying status in %q", tt.Texts())
+	}
+	if slices.Contains(tt.Texts(), "helper 0.3.0") {
+		t.Error("the version of a helper being deployed shows as the running one's")
+	}
+}

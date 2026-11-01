@@ -242,6 +242,82 @@ func (msgs Messages) ConnChannelAUnavailable() string {
 	return Catalog.Format(msgs.locale, "connChannelAUnavailable", nil)
 }
 
+// HelperDeploying says "Deploying helper {version} ({arch})…"
+// in the language the app shows.
+//
+// Status bar while glaterm uploads its helper program to the server, next
+// to a progress bar. 'helper' is the name of that program on the server;
+// keep it. version is the helper's version; arch is the server's processor
+// architecture.
+func HelperDeploying(version string, arch string) string {
+	return In(i18n.Locale()).HelperDeploying(version, arch)
+}
+
+// HelperDeploying says "Deploying helper {version} ({arch})…"
+// in the language of msgs.
+//
+// Status bar while glaterm uploads its helper program to the server, next
+// to a progress bar. 'helper' is the name of that program on the server;
+// keep it. version is the helper's version; arch is the server's processor
+// architecture.
+func (msgs Messages) HelperDeploying(version string, arch string) string {
+	return Catalog.Format(msgs.locale, "helperDeploying", map[string]any{"version": version, "arch": arch})
+}
+
+// HelperUnsupported says "No helper runs on this server ({system}). Agents can't use glaterm."
+// in the language the app shows.
+//
+// Status bar warning when the server's operating system or processor has no
+// build of the helper program: agents on it can't call glaterm; the
+// terminal works. 'helper' is the name of that program; keep it. system is
+// what the server reported, as 'Linux riscv64'.
+func HelperUnsupported(system string) string { return In(i18n.Locale()).HelperUnsupported(system) }
+
+// HelperUnsupported says "No helper runs on this server ({system}). Agents can't use glaterm."
+// in the language of msgs.
+//
+// Status bar warning when the server's operating system or processor has no
+// build of the helper program: agents on it can't call glaterm; the
+// terminal works. 'helper' is the name of that program; keep it. system is
+// what the server reported, as 'Linux riscv64'.
+func (msgs Messages) HelperUnsupported(system string) string {
+	return Catalog.Format(msgs.locale, "helperUnsupported", map[string]any{"system": system})
+}
+
+// HelperFailed says "Couldn't set up the helper. Agents can't use glaterm."
+// in the language the app shows.
+//
+// Status bar warning when checking or uploading the helper program on the
+// server failed: agents on it can't call glaterm; the terminal works. A
+// Retry button follows. 'helper' is the name of that program; keep it.
+func HelperFailed() string { return In(i18n.Locale()).HelperFailed() }
+
+// HelperFailed says "Couldn't set up the helper. Agents can't use glaterm."
+// in the language of msgs.
+//
+// Status bar warning when checking or uploading the helper program on the
+// server failed: agents on it can't call glaterm; the terminal works. A
+// Retry button follows. 'helper' is the name of that program; keep it.
+func (msgs Messages) HelperFailed() string {
+	return Catalog.Format(msgs.locale, "helperFailed", nil)
+}
+
+// HelperRetry says "Retry"
+// in the language the app shows.
+//
+// Button after the helper warning in the status bar: check and upload the
+// helper again.
+func HelperRetry() string { return In(i18n.Locale()).HelperRetry() }
+
+// HelperRetry says "Retry"
+// in the language of msgs.
+//
+// Button after the helper warning in the status bar: check and upload the
+// helper again.
+func (msgs Messages) HelperRetry() string {
+	return Catalog.Format(msgs.locale, "helperRetry", nil)
+}
+
 // TerminalOffline says "Disconnected. Input won't be sent."
 // in the language the app shows.
 //
