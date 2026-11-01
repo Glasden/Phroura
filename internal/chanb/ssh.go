@@ -48,19 +48,20 @@ func openSession(ctx context.Context, client *ssh.Client) (*ssh.Session, error) 
 	}
 }
 
-// sessionStream closes the session without waiting for its streams: they
-// end once the peer answers the close, or with the SSH connection.
+// sessionStream closes the session without waiting: x/crypto/ssh sends
+// the close under the channel's write lock, which a wedged connection can
+// hold, and its streams end only once the peer answers the close, or with
+// the SSH connection.
 type sessionStream struct {
 	io.Reader
 	io.Writer
 	session *ssh.Session
 	once    sync.Once
-	err     error
 }
 
 func (s *sessionStream) Close() error {
-	s.once.Do(func() { s.err = s.session.Close() })
-	return s.err
+	s.once.Do(func() { go s.session.Close() })
+	return nil
 }
 
 func (c *Client) dialSSH(ctx context.Context, client *ssh.Client) (io.ReadWriteCloser, error) {
@@ -101,8 +102,9 @@ func (c *Client) dialSSH(ctx context.Context, client *ssh.Client) (io.ReadWriteC
 		}
 		return stream, nil
 	case <-ctx.Done():
+		// Start waits for the exec request's reply, which a peer may never
+		// send: it ends with the session or the SSH connection.
 		stream.Close()
-		<-started
 		return nil, ctx.Err()
 	}
 }

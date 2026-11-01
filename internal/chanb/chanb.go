@@ -71,13 +71,24 @@ type Client struct {
 	// callbacks serializes all callbacks, independently of the state lock.
 	// Notifications and subscribe results also use it to order snapshots.
 	callbacks sync.Mutex
+
+	// lingering counts, under mu, the readers of serves given up whose
+	// peer has not answered the close yet (see serve); lingerGone hears
+	// when one ends.
+	lingering  int
+	lingerGone chan struct{}
 }
+
+// maxLingering bounds the serves given up but still holding their SSH
+// channel and goroutines: a peer that ignores closes would otherwise
+// gather one per restart until the SSH connection closes.
+const maxLingering = 3
 
 // Start returns immediately and starts serve in the background. The SSH client
 // remains owned by the caller. Backoff attempts start at zero.
 func Start(ctx context.Context, client *ssh.Client, o Options) *Client {
 	ctx, cancel := context.WithCancel(ctx)
-	c := &Client{opts: o, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	c := &Client{opts: o, ctx: ctx, cancel: cancel, done: make(chan struct{}), lingerGone: make(chan struct{}, 1)}
 	if c.opts.Dial == nil {
 		c.opts.Dial = func(ctx context.Context) (io.ReadWriteCloser, error) {
 			return c.dialSSH(ctx, client)
@@ -105,6 +116,13 @@ func (c *Client) run() {
 	}
 	c.state(Starting, nil)
 	for attempt := 0; c.ctx.Err() == nil; attempt++ {
+		for c.tooManyLingering() {
+			select {
+			case <-c.ctx.Done():
+				return
+			case <-c.lingerGone:
+			}
+		}
 		err, stable := c.serve()
 		if c.ctx.Err() != nil {
 			return
@@ -165,16 +183,32 @@ func (c *Client) serve() (err error, stable bool) {
 	}})
 	var runErr error
 	readDone := make(chan struct{})
+	lingered := false // under c.mu, with readDone's closing
 	go func() {
 		runErr = conn.Run()
+		c.mu.Lock()
 		close(readDone)
+		if lingered {
+			c.lingering--
+			select {
+			case c.lingerGone <- struct{}{}:
+			default:
+			}
+		}
+		c.mu.Unlock()
 	}()
 	stop := closeOnCancel(c.ctx, conn)
 	defer func() {
+		conn.Close()
 		c.mu.Lock()
 		c.conn, c.ready = nil, false
+		select {
+		case <-readDone:
+		default:
+			lingered = true
+			c.lingering++
+		}
 		c.mu.Unlock()
-		conn.Close()
 		// Closing an SSH session ends a pending read on its stdout only
 		// once the peer answers the close, or the SSH connection closes
 		// (x/crypto/ssh; deploy has the same limit). Nothing waits for an
@@ -248,6 +282,12 @@ func (c *Client) serve() (err error, stable bool) {
 	return err, time.Since(started) >= stableAfter
 }
 
+func (c *Client) tooManyLingering() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.lingering >= maxLingering
+}
+
 // closeOnCancel closes conn when ctx ends, so that its pending calls return.
 // Its stop function joins the watcher before returning.
 func closeOnCancel(ctx context.Context, conn *proto.Conn) func() {
@@ -278,19 +318,30 @@ func callCtx(ctx context.Context, conn *proto.Conn, method string, params, resul
 	var raw json.RawMessage
 	done := make(chan error, 1)
 	go func() { done <- conn.Call(ctx, method, params, &raw) }()
+	var err error
 	select {
-	case err := <-done:
-		if err != nil || result == nil {
-			return err
-		}
-		if err := json.Unmarshal(raw, result); err != nil {
-			return fmt.Errorf("chanb: result of %s: %w", method, err)
-		}
-		return nil
+	case err = <-done:
 	case <-ctx.Done():
-		conn.Close()
-		return ctx.Err()
+		// An answer that came as ctx ended still counts.
+		select {
+		case err = <-done:
+		default:
+			err = ctx.Err()
+		}
 	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		// No answer in time, however the wait ended: serve answers one
+		// request at a time, so a stuck one would hold every call after.
+		conn.Close()
+		return err
+	}
+	if err != nil || result == nil {
+		return err
+	}
+	if err := json.Unmarshal(raw, result); err != nil {
+		return fmt.Errorf("chanb: result of %s: %w", method, err)
+	}
+	return nil
 }
 
 // Hello returns this serve's hello only while it is ready.
@@ -346,6 +397,15 @@ func (c *Client) KillSession(ctx context.Context, name string) error {
 	return call(ctx, conn, proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: name}, nil)
 }
 
+// RenameSession renames a session. Its error semantics match NewSession.
+func (c *Client) RenameSession(ctx context.Context, name, newName string) error {
+	conn, err := c.current()
+	if err != nil {
+		return err
+	}
+	return call(ctx, conn, proto.MethodTmuxRename, proto.TmuxRenameParams{Name: name, NewName: newName}, nil)
+}
+
 // call is callCtx with errors that are safe to show.
 func call(ctx context.Context, conn *proto.Conn, method string, params, result any) error {
 	err := callCtx(ctx, conn, method, params, result)
@@ -371,11 +431,28 @@ func (c *Client) Close() error {
 func (c *Client) Done() <-chan struct{} { return c.done }
 
 func (c *Client) state(kind StateKind, err error) {
+	err = scrub(err)
 	c.callbacks.Lock()
 	defer c.callbacks.Unlock()
 	if c.opts.OnState != nil {
 		c.opts.OnState(State{Kind: kind, Err: err})
 	}
+}
+
+// scrub keeps a *proto.Error's code and drops its text and data, which
+// serve wrote, but a protocol mismatch's expected version, a number.
+func scrub(err error) error {
+	e, ok := proto.AsError(err)
+	if !ok {
+		return err
+	}
+	s := proto.Errorf(e.Code, "channel B: %s", proto.ReasonOf(e.Code))
+	if v, ok := e.Data["expected"].(int); ok && e.Code == proto.CodeProtocolMismatch {
+		s = s.With("expected", v)
+	} else if v, ok := e.Data["expected"].(float64); ok && e.Code == proto.CodeProtocolMismatch && v == float64(int(v)) {
+		s = s.With("expected", int(v))
+	}
+	return s
 }
 
 func (c *Client) logf(format string, args ...any) {

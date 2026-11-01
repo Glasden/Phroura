@@ -444,7 +444,7 @@ func TestProtocolMismatch(t *testing.T) {
 			f := newFake(func(ctx context.Context, req *proto.Request) (any, error) {
 				if errorResponse {
 					req.CloseAfterReply()
-					return nil, proto.Errorf(proto.CodeProtocolMismatch, "upgrade required").With("expected", float64(2))
+					return nil, proto.Errorf(proto.CodeProtocolMismatch, "sentinel-remote-text").With("expected", float64(2)).With("reason", "sentinel-remote-reason")
 				}
 				h := helloResult(false)
 				h.Protocol++
@@ -465,6 +465,10 @@ func TestProtocolMismatch(t *testing.T) {
 			}
 			if _, ok := c.Hello(); ok {
 				t.Fatal("failed client has a ready hello")
+			}
+			// What serve wrote stays out of OnState; the version it wants stays in.
+			if errorResponse && (strings.Contains(e.Error(), "sentinel") || e.Data["expected"] != 2) {
+				t.Fatalf("state error = %v %v", e, e.Data)
 			}
 		})
 	}
@@ -745,5 +749,42 @@ func TestCloseWithUnresponsivePeer(t *testing.T) {
 		if e := <-r.events; e.kind == "tmux" || e.kind == "log" {
 			t.Fatalf("callback after Close: %+v", e)
 		}
+	}
+}
+
+func TestLingeringCap(t *testing.T) {
+	r := newRecorder()
+	o := r.options()
+	o.Backoff = func(int) time.Duration { return 0 }
+	servers := make(chan net.Conn, 8)
+	var dials atomic.Int32
+	o.Dial = func(ctx context.Context) (io.ReadWriteCloser, error) {
+		dials.Add(1)
+		dial, server := stuckPeer(t)
+		servers <- server
+		return dial(ctx)
+	}
+	c := Start(testContext(t), nil, o)
+	defer c.Close()
+	// Each serve is given up by a call without an answer; its reader
+	// lingers, as with a peer that ignores the close.
+	for range maxLingering {
+		r.state(t, Ready)
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		if err := c.KillSession(ctx, strings.Repeat("x", 200)); err == nil {
+			t.Fatal("unanswered call succeeded")
+		}
+		cancel()
+		r.state(t, Restarting)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if got := dials.Load(); got != maxLingering {
+		t.Fatalf("restarted past the cap: %d dials", got)
+	}
+	// One lingering reader ends: the client starts serve again.
+	(<-servers).Close()
+	r.state(t, Ready)
+	if got := dials.Load(); got != maxLingering+1 {
+		t.Fatalf("dials = %d after a reader ended", got)
 	}
 }
