@@ -2,6 +2,7 @@ package view
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -223,7 +224,7 @@ func connStatus(c *ui.Context, t *theme.Tokens, m *Model) {
 	case ConnConnecting:
 		s = tx.ConnConnecting(alias)
 	case ConnReconnecting:
-		s = tx.ConnReconnecting(1, 0)
+		s = tx.ConnReconnecting(max(m.Host.Attempt, 1), int(m.Host.RetryIn/time.Second))
 	case ConnDisconnected:
 		s = problemText(tx, m.Host.Problem, alias)
 	case ConnIdle:
@@ -236,8 +237,26 @@ func connStatus(c *ui.Context, t *theme.Tokens, m *Model) {
 		}
 	}
 	ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Shrink(0).Children(func() {
-		dot(c, 6, connColor(t, m.Host.State))
+		switch m.Host.State {
+		case ConnConnecting, ConnReconnecting:
+			// A spinner while it tries; a dot once it settles (§9.10).
+			widget.Spinner(c, t.Icon.Small, connColor(t, m.Host.State), time.Time{}, false)
+		default:
+			dot(c, 6, connColor(t, m.Host.State))
+		}
 		text(c, s, t.Type.Caption, t.Color.TextMuted)
+		// Retry now while a retry waits; reconnect once it stopped. Before
+		// the window ever connected, the start page's host rows do that.
+		label := ""
+		switch {
+		case m.Host.State == ConnReconnecting:
+			label = tx.ConnRetryNow()
+		case m.Host.State == ConnDisconnected && !m.Start:
+			label = tx.ConnReconnect()
+		}
+		if label != "" && widget.Button(c, widget.Ghost, label, widget.Compact()).Shrink(0).Clicked() {
+			m.do(Action{Kind: DoRetryConnection})
+		}
 	})
 	// A connection without channel A works, but agents cannot reach the
 	// terminal: a Warning dot and a sentence (§9.10).

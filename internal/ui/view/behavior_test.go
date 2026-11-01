@@ -475,3 +475,59 @@ func TestHelperStatus(t *testing.T) {
 		t.Error("the version of a helper being deployed shows as the running one's")
 	}
 }
+
+// TestConnectionRetry checks the status bar while the connection is down
+// (§9.10): reconnecting tells the attempt and the wait and offers Retry
+// now; disconnected offers Reconnect; both ask the app to retry, without
+// changing the layout. Before the window ever connected, the start page's
+// host rows retry instead, so the status bar offers no button.
+func TestConnectionRetry(t *testing.T) {
+	tx := locales.In("en")
+	for _, tc := range []struct {
+		name  string
+		host  Host
+		start bool
+		text  string
+		label string
+	}{
+		{"reconnecting", Host{Alias: "ora1", State: ConnReconnecting, Attempt: 3, RetryIn: 8 * time.Second}, false, tx.ConnReconnecting(3, 8), tx.ConnRetryNow()},
+		{"dialing", Host{Alias: "ora1", State: ConnReconnecting, Attempt: 4}, false, tx.ConnReconnecting(4, 0), tx.ConnRetryNow()},
+		{"disconnected", Host{Alias: "ora1", State: ConnDisconnected}, false, tx.ConnDisconnected(), tx.ConnReconnect()},
+		{"auth", Host{Alias: "ora1", State: ConnDisconnected, Problem: ProblemAuth}, false, tx.ConnAuthFailed(), tx.ConnReconnect()},
+		{"first", Host{Alias: "ora1", State: ConnDisconnected, Problem: ProblemUnreachable}, true, tx.ConnUnreachable("ora1"), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []Action
+			tt, m, _ := run(t, func(now time.Time) *Model {
+				m := mainModel(t, "en", now, false)
+				if tc.start {
+					m = startModel(t, "en", now)
+				}
+				m.Host = tc.host
+				m.Do = func(a Action) { got = append(got, a) }
+				return m
+			})
+			tt.Frame()
+			if !tt.HasText(tc.text) {
+				t.Fatalf("status %q missing: %v", tc.text, tt.Texts())
+			}
+			if tc.label == "" {
+				if tt.HasText(tx.ConnRetryNow()) || tt.HasText(tx.ConnReconnect()) {
+					t.Fatalf("a retry button before the window ever connected: %v", tt.Texts())
+				}
+				return
+			}
+			shown := m.Shown
+			if err := tt.Click(tc.label); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if !slices.Equal(got, []Action{{Kind: DoRetryConnection}}) {
+				t.Errorf("actions %v, want DoRetryConnection", got)
+			}
+			if m.Shown != shown || m.Drawer.Expanded {
+				t.Errorf("retrying changed the layout: shown %q, drawer expanded %v", m.Shown, m.Drawer.Expanded)
+			}
+		})
+	}
+}

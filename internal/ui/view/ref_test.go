@@ -98,7 +98,24 @@ var screens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.TerminalOffline(), tx.ConnDisconnected()}
+			return []string{tx.TerminalOffline(), tx.ConnDisconnected(), tx.ConnReconnect()}
+		}},
+	// The connection dropped and a retry waits: the attempt, the seconds
+	// to it and Retry now in the status bar (§9.10, ADR-0005).
+	{name: "main-reconnecting", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.Host.State, m.Host.Latency = ConnReconnecting, 0
+			m.Host.Attempt, m.Host.RetryIn = 3, 8*time.Second
+			for i := range m.Groups {
+				for j := range m.Groups[i].Sessions {
+					m.Groups[i].Sessions[j].Offline = true
+				}
+			}
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.TerminalOffline(), tx.ConnReconnecting(3, 8), tx.ConnRetryNow()}
 		}},
 	// What can go wrong short of the connection: channel A refused, the
 	// shown session's tmux session gone, a preview that did not load, and
