@@ -17,7 +17,9 @@ type platform struct {
 	win *mygo.Window
 }
 
-func (p *platform) Post(fn func())        { p.win.Update(fn) }
+func (p *platform) Post(fn func()) { p.win.Update(fn) }
+
+// SetTitle shows only the brand when no host has been selected.
 func (p *platform) SetTitle(title string) { p.win.SetTitle(windowTitle(title)) }
 
 // OpenExternal opens url in the system's browser. The app gives only http

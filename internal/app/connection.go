@@ -50,6 +50,7 @@ func (a *App) Start() {
 		return
 	}
 	a.started = true
+	a.syncTitle()
 	if a.o.Host == "" || !validSession(a.o.Session) {
 		a.m.Host.State, a.m.Host.Problem = view.ConnDisconnected, view.ProblemFailed
 		a.logf("invalid host or tmux session name")
@@ -76,7 +77,11 @@ func (a *App) Start() {
 			if err != nil {
 				return nil, err
 			}
-			return sshx.Dial(ctx, cfg, cfg.Lookup(a.o.Host), sshx.DialOptions{})
+			target, err := cfg.Target(a.o.Host)
+			if err != nil {
+				return nil, err
+			}
+			return sshx.Dial(ctx, cfg, target, sshx.DialOptions{})
 		},
 		OnState:     func(s conn.State) { a.o.Platform.Post(func() { a.onState(s) }) },
 		OnConnected: a.onConnected,
@@ -101,12 +106,17 @@ func (a *App) onState(s conn.State) {
 	case conn.Reconnecting:
 		a.m.Host.State = view.ConnReconnecting
 	case conn.Connected:
+		first := !a.connected
 		a.connected = true
+		a.m.Start = false
 		a.m.Host.State, a.m.Host.Problem = view.ConnConnected, view.ProblemNone
 		for i := range a.m.Groups {
 			for j := range a.m.Groups[i].Sessions {
 				a.m.Groups[i].Sessions[j].Offline = false
 			}
+		}
+		if first && a.o.Connected != nil {
+			a.o.Connected()
 		}
 	case conn.Disconnected:
 		a.m.Host.State, a.m.Host.Problem = view.ConnDisconnected, connProblem(s.Err, a.connected)
@@ -334,16 +344,7 @@ func (a *App) openSession(name string) {
 		term, err := a.o.NewTerminal(terminal.Options{
 			Conn: p, Font: terminal.Font{Family: light.Terminal.Font},
 			Theme: light.Terminal.Theme, DarkTheme: dark.Terminal.Theme, Padding: light.Terminal.Padding,
-			OnTitle: func(title string) {
-				a.o.Platform.Post(func() {
-					if !a.shutdown && a.tabName(tab) != "" {
-						// A program in the terminal sets it: shown as
-						// untrusted text (docs/DESIGN.md §3.2 rule 7).
-						tab.title = textsafe.Line(title, 80)
-						a.syncTitle()
-					}
-				})
-			},
+			OnTitle: func(title string) { a.terminalTitle(tab, title) },
 			OnExit: func(_ int) {
 				a.terminalExited(c, tab)
 			},
@@ -377,6 +378,17 @@ func (a *App) openSession(name string) {
 			}
 			tab.term, tab.close = term, close
 		})
+	})
+}
+
+// terminalTitle posts a program's untrusted title without letting a retired
+// App change the window now owned by another host.
+func (a *App) terminalTitle(tab *terminalTab, title string) {
+	a.o.Platform.Post(func() {
+		if !a.shutdown && a.tabName(tab) != "" {
+			tab.title = textsafe.Line(title, 80)
+			a.syncTitle()
+		}
 	})
 }
 

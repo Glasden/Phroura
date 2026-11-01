@@ -3,7 +3,7 @@
 // (ADR-0002), channel A for the agents on the server (ADR-0003) and the
 // previews they open, in the window docs/DESIGN.md lays out.
 //
-//	glaterm -host <alias> [-session gt-home-1] [-config file] [-log file]
+//	glaterm [-host <target>] [-session gt-home-1] [-config file] [-log file]
 //
 // Built with -tags e2e, mygo's automation plugin lets another process
 // drive it through the socket MYGO_AUTOMATION names (AGENTS.md
@@ -16,6 +16,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -34,13 +35,13 @@ const teardownTimeout = 8 * time.Second
 
 func main() {
 	var o app.Options
-	flag.StringVar(&o.Host, "host", "", "host alias of ~/.ssh/config to connect to (required)")
+	flag.StringVar(&o.Host, "host", "", "connect to this host alias at start instead of the last one")
 	flag.StringVar(&o.Session, "session", "gt-home-1", "tmux session to attach, or to create when the server has none of that name")
 	flag.StringVar(&o.ConfigPath, "config", "", "ssh config file (default ~/.ssh/config)")
 	logPath := flag.String("log", "", "also write the log to this file")
 	flag.Parse()
-	if o.Host == "" || flag.NArg() > 0 {
-		fmt.Fprintln(os.Stderr, "usage: glaterm -host <alias> [-session name] [-config file] [-log file]")
+	if flag.NArg() > 0 {
+		fmt.Fprintln(os.Stderr, "usage: glaterm [-host <target>] [-session name] [-config file] [-log file]")
 		os.Exit(2)
 	}
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
@@ -64,11 +65,17 @@ func main() {
 	p := &platform{}
 	o.Platform = p
 	o.Logf = log.Printf
-	a := app.New(o)
+	statePath := ""
+	if dir, err := mygo.App.Path(mygo.PathUserData); err != nil {
+		log.Printf("user data path unavailable (%T)", err)
+	} else {
+		statePath = filepath.Join(dir, "state.json")
+	}
+	a := app.NewShell(app.ShellOptions{App: o, Host: o.Host, StatePath: statePath})
 	mygo.App.WhenReady(func() {
 		layout := theme.Resolve(false, ui.Preferences{TextScale: 1}, theme.Settings{}).Layout
 		p.win = mygo.NewWindow(mygo.WindowOptions{
-			Title:     windowTitle(o.Host),
+			Title:     windowTitle(""),
 			Width:     1440,
 			Height:    900,
 			MinWidth:  960,
@@ -103,4 +110,9 @@ func main() {
 // windowTitle is the window's title, which the taskbar shows: the host,
 // or what the shown terminal titled itself, and the brand, words no
 // language translates (docs/DESIGN.md §10 rule 7).
-func windowTitle(name string) string { return name + " — glaterm" }
+func windowTitle(name string) string {
+	if name == "" {
+		return "glaterm"
+	}
+	return name + " — glaterm"
+}

@@ -1,0 +1,345 @@
+package app
+
+import (
+	"context"
+	"net"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"glaterm/internal/localstate"
+	"glaterm/internal/sshx"
+	"glaterm/internal/ui/view"
+)
+
+// ShellOptions configures one window and the Apps it creates.
+type ShellOptions struct {
+	App       Options
+	Host      string // Explicit startup target, ahead of recent hosts.
+	StatePath string // Empty disables connection history.
+
+	// Test hooks keep startup races and cleanup deadlines controllable.
+	openState       func(string) (*localstate.State, error)
+	loadConfig      func(string) (*sshx.Config, error)
+	now             func() time.Time
+	teardownTimeout time.Duration
+}
+
+// Shell owns the window's host selection. Its public methods except Teardown
+// belong to the UI thread, just like App's methods.
+type Shell struct {
+	o                           ShellOptions
+	idle                        view.Model
+	app                         *App
+	hosts                       view.HostList
+	cfg                         *sshx.Config
+	started, shutdown, selected bool
+	stateLoaded, configLoaded   bool
+	configGeneration            uint64
+	// state is published by the initial loader before it closes
+	// stateOpened, and before its Post.
+	state        *localstate.State
+	stateOpened  chan struct{}
+	pending      []func(*localstate.State)
+	retired      sync.WaitGroup
+	teardownOnce sync.Once
+	teardownDone chan struct{}
+}
+
+func NewShell(o ShellOptions) *Shell {
+	if o.App.Platform == nil {
+		panic("app: nil Platform")
+	}
+	if o.openState == nil {
+		o.openState = localstate.Open
+	}
+	if o.loadConfig == nil {
+		o.loadConfig = sshx.LoadConfig
+	}
+	if o.now == nil {
+		o.now = time.Now
+	}
+	if o.teardownTimeout == 0 {
+		o.teardownTimeout = 8 * time.Second
+	}
+	s := &Shell{o: o, idle: defaultModel(), stateOpened: make(chan struct{}), teardownDone: make(chan struct{})}
+	s.idle.Do = s.do
+	return s
+}
+
+func (s *Shell) Model() *view.Model {
+	if s.app != nil {
+		return s.app.Model()
+	}
+	return &s.idle
+}
+
+func (s *Shell) Start() {
+	if s.started || s.shutdown {
+		return
+	}
+	s.started = true
+	s.o.App.Platform.SetTitle("")
+	s.loadHosts(true)
+	if s.o.Host != "" {
+		s.Connect(s.o.Host)
+	}
+}
+
+func (s *Shell) AfterFrame() {
+	if s.app != nil && !s.shutdown {
+		s.app.AfterFrame()
+	}
+}
+
+// loadHosts opens local state only on startup. Generations prevent an older
+// config read from replacing a newer switcher's result.
+func (s *Shell) loadHosts(initial bool) {
+	s.configGeneration++
+	generation := s.configGeneration
+	go func() {
+		if initial {
+			if s.o.StatePath != "" {
+				state, err := s.o.openState(s.o.StatePath)
+				s.state = state
+				if err != nil {
+					s.logf("local state read failed (%T)", err)
+				}
+			}
+			// Teardown saves the state once it is open, without waiting for
+			// the config read after it.
+			close(s.stateOpened)
+		}
+		configPath := s.o.App.ConfigPath
+		var cfg *sshx.Config
+		var err error
+		if configPath == "" {
+			configPath, err = sshx.DefaultConfigPath()
+		}
+		if err == nil {
+			cfg, err = s.o.loadConfig(configPath)
+		}
+		problem := err != nil
+		if problem {
+			s.logf("ssh config read failed (%T)", err)
+		}
+		s.o.App.Platform.Post(func() {
+			if s.shutdown {
+				return
+			}
+			if initial {
+				s.stateLoaded = true
+				if s.state != nil {
+					for _, change := range s.pending {
+						change(s.state)
+					}
+				}
+				s.pending = nil
+			}
+			if generation == s.configGeneration {
+				s.cfg, s.configLoaded = cfg, true
+				s.hosts.ConfigProblem = problem
+			}
+			s.updateHosts()
+			// Settings storage is pending; connecting the last host is
+			// always enabled for now (DESIGN §11.2).
+			if initial && !s.selected && s.o.Host == "" && s.state != nil {
+				if recent := s.state.Recent(); len(recent) > 0 {
+					s.Connect(recent[0].Target)
+				}
+			}
+		})
+	}()
+}
+
+func (s *Shell) updateHosts() {
+	var recent []localstate.Host
+	if s.stateLoaded && s.state != nil {
+		recent = s.state.Recent()
+	}
+	s.hosts.Entries = mergeHosts(s.cfg, recent)
+	s.hosts.Loaded = s.stateLoaded && s.configLoaded
+	s.Model().Hosts = s.hosts
+}
+
+func mergeHosts(cfg *sshx.Config, recent []localstate.Host) []view.HostEntry {
+	aliases := cfg.Hosts()
+	canonical := make(map[string]string, len(aliases))
+	for _, alias := range aliases {
+		canonical[strings.ToLower(alias)] = alias
+	}
+	recent = slices.Clone(recent)
+	slices.SortStableFunc(recent, func(a, b localstate.Host) int { return b.Used.Compare(a.Used) })
+	seen := map[string]bool{}
+	var entries []view.HostEntry
+	add := func(target string, used time.Time) {
+		key := strings.ToLower(target)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		alias, config := canonical[key]
+		if config {
+			target = alias
+		}
+		entry := view.HostEntry{Target: target, Used: used, Config: config}
+		if host, err := cfg.Target(target); err == nil {
+			address := host.HostName
+			if host.Port != 22 {
+				address = net.JoinHostPort(address, strconv.Itoa(host.Port))
+			}
+			entry.Address = host.User + "@" + address
+			if entry.Address == target {
+				entry.Address = ""
+			}
+		}
+		entries = append(entries, entry)
+	}
+	for _, h := range recent {
+		add(h.Target, h.Used)
+	}
+	for _, alias := range aliases {
+		add(alias, time.Time{})
+	}
+	return entries
+}
+
+// Connect replaces the App, preserving only the window's UI preferences.
+func (s *Shell) Connect(target string) {
+	if s.shutdown {
+		return
+	}
+	target = strings.TrimSpace(target)
+	if _, err := (*sshx.Config)(nil).Target(target); err != nil {
+		s.logf("invalid connection target")
+		return
+	}
+	s.selected = true
+	if s.app != nil && strings.EqualFold(s.app.o.Host, target) {
+		switch s.app.m.Host.State {
+		case view.ConnConnecting, view.ConnConnected, view.ConnReconnecting:
+			return
+		}
+	}
+	previous := s.Model()
+	if old := s.app; old != nil {
+		old.Shutdown()
+		s.retired.Add(1)
+		go func() {
+			defer s.retired.Done()
+			// Past its own deadline it forces its connection closed; the
+			// window's Teardown still waits for what is left.
+			old.Teardown(s.o.teardownTimeout)
+			<-old.teardownDone
+		}()
+	}
+	o := s.o.App
+	o.Host = target
+	o.Connected = func() {
+		now := s.o.now()
+		s.changeState(func(state *localstate.State) { state.Touch(target, now) })
+		if s.o.App.Connected != nil {
+			s.o.App.Connected()
+		}
+	}
+	a := New(o)
+	a.m.Panes, a.m.Page, a.m.Settings = previous.Panes, previous.Page, previous.Settings
+	a.m.Do, a.m.Hosts = s.do, s.hosts
+	s.app = a
+	a.Start()
+}
+
+func (s *Shell) changeState(change func(*localstate.State)) {
+	if !s.stateLoaded {
+		s.pending = append(s.pending, change)
+	} else if s.state != nil {
+		change(s.state)
+	}
+	s.updateHosts()
+}
+
+func (s *Shell) do(action view.Action) {
+	if s.shutdown {
+		return
+	}
+	switch action.Kind {
+	case view.DoConnect:
+		s.Connect(action.Name)
+	case view.DoSwitchHost:
+		s.loadHosts(false)
+	case view.DoForgetHost:
+		for _, entry := range s.hosts.Entries {
+			if strings.EqualFold(entry.Target, action.Name) && entry.Config {
+				return
+			}
+		}
+		s.changeState(func(state *localstate.State) { state.Forget(action.Name) })
+	default:
+		if s.app != nil {
+			s.app.do(action)
+		}
+	}
+}
+
+func (s *Shell) Shutdown() {
+	if s.shutdown {
+		return
+	}
+	s.shutdown = true
+	if s.app != nil {
+		s.app.Shutdown()
+	}
+}
+
+// Teardown gives all Apps and the state writer one shared deadline. It also
+// owns a state opened after Shutdown whose UI post will never be delivered.
+func (s *Shell) Teardown(timeout time.Duration) {
+	s.teardownOnce.Do(func() {
+		pending, started, current := s.pending, s.started, s.app
+		go func() {
+			defer close(s.teardownDone)
+			var cleanup sync.WaitGroup
+			if current != nil {
+				cleanup.Add(1)
+				go func() {
+					defer cleanup.Done()
+					current.Teardown(timeout)
+					<-current.teardownDone
+				}()
+			}
+			cleanup.Add(1)
+			go func() {
+				defer cleanup.Done()
+				if !started {
+					return
+				}
+				<-s.stateOpened
+				if s.state != nil {
+					for _, change := range pending {
+						change(s.state)
+					}
+					if err := s.state.Close(context.Background()); err != nil {
+						s.logf("local state save failed (%T)", err)
+					}
+				}
+			}()
+			s.retired.Wait()
+			cleanup.Wait()
+		}()
+	})
+	timer := time.NewTimer(max(0, timeout))
+	defer timer.Stop()
+	select {
+	case <-s.teardownDone:
+	case <-timer.C:
+		s.logf("shell teardown timed out")
+	}
+}
+
+func (s *Shell) logf(format string, args ...any) {
+	if s.o.App.Logf != nil {
+		s.o.App.Logf(format, args...)
+	}
+}

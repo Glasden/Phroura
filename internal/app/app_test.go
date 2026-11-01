@@ -92,6 +92,9 @@ func newHarness(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{p: &fakePlatform{}}
 	h.a = New(Options{Host: "it", Session: "gt-app-1", Platform: h.p})
+	// The harness drives a window past its first connection: the tab bar
+	// and the terminal, not the start page.
+	h.a.m.Start = false
 	h.a.after = func(d time.Duration, fn func()) func() {
 		timer := &fakeTimer{d: d, fn: fn}
 		h.timers = append(h.timers, timer)

@@ -27,7 +27,7 @@ type Platform interface {
 	Post(fn func())
 	NewPage() (Page, error)
 	// SetTitle shows the title the shown session's terminal gave itself
-	// in the window's title; the platform adds the brand.
+	// in the window's title; the platform adds the brand. Empty shows only the brand.
 	SetTitle(title string)
 	OpenExternal(url string)
 }
@@ -50,6 +50,8 @@ type Page interface {
 }
 
 type Options struct {
+	// Connected runs on the UI thread after the first successful connection.
+	Connected func()
 	// Deploy overrides helper setup. Nil uses embedded builds and BinDir.
 	Deploy func(context.Context, *ssh.Client, func(deploy.Progress)) (deploy.Result, error)
 	// ServeDial overrides the SSH exec of channel B's serve (unit tests).
@@ -126,24 +128,30 @@ func New(o Options) *App {
 	a := &App{o: o, ctx: ctx, cancel: cancel, terminals: map[string]*terminalTab{},
 		pages: map[string]*previewTab{}, previewIDs: map[string]string{}, rights: map[string]*view.RightPane{},
 		closers: map[*terminal.Terminal]func(){}, teardownDone: make(chan struct{}), creating: map[string]bool{},
-		title: o.Host, probe: httpStatus, now: time.Now}
+		probe: httpStatus, now: time.Now}
 	a.after = func(d time.Duration, fn func()) func() {
 		t := time.AfterFunc(d, func() { o.Platform.Post(fn) })
 		return func() { t.Stop() }
 	}
-	tok := theme.Resolve(false, ui.Preferences{TextScale: 1}, theme.Settings{})
-	a.m = view.Model{
-		Host:  view.Host{Alias: o.Host, State: view.ConnConnecting},
-		Panes: widget.Panes{Left: tok.Layout.Sidebar.Default, Right: tok.Layout.RightPane.Default},
-		Right: view.RightPane{Chosen: -1}, Ended: map[string]bool{}, Do: a.do,
-		Terminal: a.buildTerminal,
-		// Not stored yet (docs/PROGRESS.md, settings): the defaults each run.
-		Settings: view.Settings{Agents: view.DefaultAgents()},
-	}
+	a.m = defaultModel()
+	a.m.Host = view.Host{Alias: o.Host, State: view.ConnConnecting}
+	a.m.Do, a.m.Terminal = a.do, a.buildTerminal
 	if o.Session != "" {
 		a.addSession(o.Session)
 	}
 	return a
+}
+
+// defaultModel keeps window preferences identical before and after choosing a host.
+func defaultModel() view.Model {
+	tok := theme.Resolve(false, ui.Preferences{TextScale: 1}, theme.Settings{})
+	return view.Model{
+		Host: view.Host{State: view.ConnIdle}, Start: true,
+		Panes: widget.Panes{Left: tok.Layout.Sidebar.Default, Right: tok.Layout.RightPane.Default},
+		Right: view.RightPane{Chosen: -1}, Ended: map[string]bool{},
+		// Settings are not stored yet; use the defaults each run.
+		Settings: view.Settings{Agents: view.DefaultAgents()},
+	}
 }
 
 func (a *App) Model() *view.Model { return &a.m }
