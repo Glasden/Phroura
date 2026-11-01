@@ -25,6 +25,8 @@ import (
 const (
 	mygoModule = "github.com/egoist/mygo"
 	mygoUIPath = mygoModule + "/ui"
+	widgetPath = "glaterm/internal/ui/widget"
+	widgetDir  = "internal/ui/widget"
 )
 
 // A textArgs says which arguments of a function are interface text: the
@@ -102,6 +104,24 @@ var (
 	}
 )
 
+// widgetFuncs and widgetFields are the same for glaterm's components
+// (internal/ui/widget), through which the interface reaches most of
+// mygo's text. TestTextTablesMatchWidget checks them against the widget
+// package.
+var (
+	widgetFuncs = map[string]textArgs{
+		"Button":     {at: []int{2}},
+		"IconButton": {at: []int{2}},
+		"Switch":     {at: []int{2}},
+		"Segmented":  {at: []int{2}},
+	}
+	widgetFields = map[string]map[string]bool{
+		"MenuItem": {"Label": true},
+		"Tab":      {"Title": true},
+		"Option":   {"Label": true},
+	}
+)
+
 // notTranslated are the names §10 rule 7 keeps as they are; a literal
 // that is exactly one of them is fine.
 var notTranslated = map[string]bool{
@@ -122,6 +142,7 @@ type textScan struct {
 	fset      *token.FileSet
 	ui        map[string]bool // names of mygo's ui package; "." for a dot import
 	mygo      map[string]bool // names of any mygo package
+	widget    map[string]bool // names of glaterm's widget package
 	fmt       map[string]bool
 	otherPkgs map[string]bool // names of other imported packages
 	out       []textViolation
@@ -129,7 +150,7 @@ type textScan struct {
 
 // hardcodedText returns the hard-coded interface text of one file.
 func hardcodedText(fset *token.FileSet, f *ast.File) []textViolation {
-	s := &textScan{fset: fset, ui: map[string]bool{}, mygo: map[string]bool{}, fmt: map[string]bool{}, otherPkgs: map[string]bool{}}
+	s := &textScan{fset: fset, ui: map[string]bool{}, mygo: map[string]bool{}, widget: map[string]bool{}, fmt: map[string]bool{}, otherPkgs: map[string]bool{}}
 	for _, imp := range f.Imports {
 		p, _ := strconv.Unquote(imp.Path.Value)
 		name := p[strings.LastIndex(p, "/")+1:]
@@ -142,13 +163,15 @@ func hardcodedText(fset *token.FileSet, f *ast.File) []textViolation {
 			s.mygo[name] = true
 		case p == mygoModule || strings.HasPrefix(p, mygoModule+"/"):
 			s.mygo[name] = true
+		case p == widgetPath:
+			s.widget[name] = true
 		case p == "fmt":
 			s.fmt[name] = true
 		default:
 			s.otherPkgs[name] = true
 		}
 	}
-	if len(s.mygo) == 0 {
+	if len(s.mygo) == 0 && len(s.widget) == 0 {
 		return nil
 	}
 	ast.Inspect(f, func(n ast.Node) bool {
@@ -187,6 +210,12 @@ func (s *textScan) call(n *ast.CallExpr) {
 			uiFunc = f.Sel.Name
 			break
 		}
+		if isIdent && s.widget[pkg.Name] {
+			if spec, ok := widgetFuncs[f.Sel.Name]; ok {
+				s.args(n, spec)
+			}
+			return
+		}
 		idx, ok := textMethods[f.Sel.Name]
 		if !ok || isIdent && (s.otherPkgs[pkg.Name] || s.fmt[pkg.Name]) {
 			return
@@ -202,10 +231,13 @@ func (s *textScan) call(n *ast.CallExpr) {
 		}
 		return
 	}
-	spec, ok := textFuncs[uiFunc]
-	if !ok {
-		return
+	if spec, ok := textFuncs[uiFunc]; ok {
+		s.args(n, spec)
 	}
+}
+
+// args checks the text arguments of a call.
+func (s *textScan) args(n *ast.CallExpr, spec textArgs) {
 	for i, arg := range n.Args {
 		switch {
 		case spec.format > 0 && i == spec.format:
@@ -242,6 +274,12 @@ func (s *textScan) lit(n *ast.CompositeLit, typ ast.Expr) {
 		case *ast.StarExpr:
 			typ = t.X
 			continue
+		case *ast.IndexExpr: // a generic type, as widget.Option[int]
+			typ = t.X
+			continue
+		case *ast.IndexListExpr:
+			typ = t.X
+			continue
 		}
 		break
 	}
@@ -253,7 +291,16 @@ func (s *textScan) lit(n *ast.CompositeLit, typ ast.Expr) {
 	switch t := typ.(type) {
 	case *ast.SelectorExpr:
 		pkg, ok := t.X.(*ast.Ident)
-		if !ok || !s.mygo[pkg.Name] {
+		if !ok {
+			return
+		}
+		var isText func(field string) bool
+		switch {
+		case s.mygo[pkg.Name]:
+			isText = func(field string) bool { return textFields[field] || typeFields[t.Sel.Name][field] }
+		case s.widget[pkg.Name]:
+			isText = func(field string) bool { return widgetFields[t.Sel.Name][field] }
+		default:
 			return
 		}
 		for _, elt := range n.Elts {
@@ -261,7 +308,7 @@ func (s *textScan) lit(n *ast.CompositeLit, typ ast.Expr) {
 			if !ok {
 				continue
 			}
-			if key, ok := kv.Key.(*ast.Ident); ok && (textFields[key.Name] || typeFields[t.Sel.Name][key.Name]) {
+			if key, ok := kv.Key.(*ast.Ident); ok && isText(key.Name) {
 				s.check(kv.Value, false)
 			}
 		}
@@ -504,6 +551,116 @@ func view(c *Context, tx T) {
 	Radio[int](c, nil, 1, "One") // want
 }
 `)
+}
+
+// glaterm's components take text too, in a file that imports mygo or not.
+func TestHardcodedTextWidget(t *testing.T) {
+	checkFixture(t, `package p
+
+import (
+	"github.com/egoist/mygo/ui"
+
+	"glaterm/internal/ui/widget"
+)
+
+func view(c *ui.Context, tx T, sel *int, on *bool, labels []string) {
+	widget.Button(c, widget.Primary, "Allow") // want
+	widget.Button(c, widget.Primary, tx.Allow())
+	widget.IconButton(c, icons.X, "Close") // want
+	widget.Switch(c, on, "Wrap lines") // want
+	widget.Segmented(c, sel, []string{"Session", "Global"}) // want
+	widget.Segmented(c, sel, labels)
+	widget.Button(c, widget.Ghost, tx.More()).Tooltip("More") // want
+	widget.Select(c, sel, opts).Label("Duration") // want
+	widget.Menu(c, anchor, open, items)
+	widget.Frame(c, settings, nil)
+	_ = []widget.MenuItem{
+		{Label: "Rename", Shortcut: "F2"}, // want
+		{Label: tx.Close(), Danger: true},
+	}
+	_ = widget.Tab{Title: "Preview"} // want
+	_ = widget.Tab{Title: name, Pinned: true}
+	_ = []widget.Option[int]{{Value: 60, Label: "1 hour"}} // want
+	_ = widget.Option[int]{Value: 60, Label: "1 hour"} // want
+	_ = widget.Panes{Left: 240}
+}
+`)
+	checkFixture(t, `package p
+
+import w "glaterm/internal/ui/widget"
+
+func row(c *Context) {
+	w.Button(c, w.Ghost, "Retry") // want
+	w.Button(c, w.Ghost, "—")
+}
+`)
+}
+
+// widgetTables are the same check as TestTextTablesMatchMygo for the
+// widget tables, against the widget package's source.
+func TestTextTablesMatchWidget(t *testing.T) {
+	names, err := filepath.Glob(filepath.Join(moduleRoot(t), widgetDir, "*.go"))
+	if err != nil || len(names) == 0 {
+		t.Fatalf("no Go files in %s: %v", widgetDir, err)
+	}
+	funcs := map[string]*ast.FuncDecl{}
+	structs := map[string]*ast.StructType{}
+	for _, name := range names {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range f.Decls {
+			switch d := decl.(type) {
+			case *ast.FuncDecl:
+				if d.Recv == nil && d.Name.IsExported() {
+					funcs[d.Name.Name] = d
+				}
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					if ts, ok := spec.(*ast.TypeSpec); ok {
+						if st, ok := ts.Type.(*ast.StructType); ok && ts.Name.IsExported() {
+							structs[ts.Name.Name] = st
+						}
+					}
+				}
+			}
+		}
+	}
+	for name, spec := range widgetFuncs {
+		fd := funcs[name]
+		if fd == nil {
+			t.Errorf("widget.%s: no such function", name)
+			continue
+		}
+		ps := params(fd)
+		for _, i := range spec.at {
+			if i >= len(ps) || !isTextType(ps[i]) {
+				t.Errorf("widget.%s: parameter %d is not a string", name, i)
+			}
+		}
+	}
+	for typ, fields := range widgetFields {
+		st := structs[typ]
+		if st == nil {
+			t.Errorf("widget.%s: no such struct", typ)
+			continue
+		}
+		for name := range fields {
+			found := false
+			for _, f := range st.Fields.List {
+				for _, n := range f.Names {
+					found = found || n.Name == name && isTextType(f.Type)
+				}
+			}
+			if !found {
+				t.Errorf("widget.%s has no string field %s", typ, name)
+			}
+		}
+	}
 }
 
 // mygoSource parses the locked version of mygo's ui and root packages.
