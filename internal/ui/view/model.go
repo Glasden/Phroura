@@ -77,6 +77,10 @@ type Model struct {
 	// Ended holds the mounted sessions whose tmux session ended: their
 	// island says so in place of the terminal (§9.12).
 	Ended map[string]bool
+	// NoTmux is set when the server has no tmux (channel B's hello): its
+	// sessions end with the connection, and making, resuming, renaming
+	// and closing sessions are off (§9.13).
+	NoTmux bool
 
 	Settings Settings
 
@@ -84,6 +88,7 @@ type Model struct {
 	Do func(Action)
 
 	focus focusState
+	forms sessionForms
 }
 
 // focusState holds the elements the view moves the keyboard focus to at
@@ -554,6 +559,7 @@ type Action struct {
 	Dir     string // Project's directory on the server
 	Agent   string // an agent's kind, of Settings.Agents
 	Tab     string // a right island tab's ID
+	Name    string // a session's name the user typed
 }
 
 // ActionKind is the kind of an Action.
@@ -568,12 +574,13 @@ const (
 	DoPickFiles   // open the system's file dialog for Request
 	DoOpenSession // show Session, attaching it if it has no tab
 	DoDetach      // close Session's terminal tab: its tmux client detaches, the session runs on
-	// DoNewSession: a session in Project at Dir, or in the shown one's;
-	// with Agent, at once, running that agent's Command (§9.13, ADR-0006),
-	// else after asking what to run.
+	// DoNewSession makes a session in Project at Dir, or in the shown
+	// one's, running Agent's launch command (§9.13, ADR-0006), or only
+	// the login shell for no Agent. Name names it, else it is
+	// gt-<project>-<n>.
 	DoNewSession
-	DoRenameSession // ask for Session's new name
-	DoCloseSession  // ask to confirm ending Session (§9.13)
+	DoRenameSession // rename Session to Name, as the user typed it
+	DoCloseSession  // end Session, as the user confirmed (§9.13)
 	DoHistory       // list Project's agent conversations that can be resumed
 	DoSwitchHost    // open the host list (§9.14)
 	// DoRedeployHelper checks the server's helper again and deploys this

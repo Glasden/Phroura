@@ -23,12 +23,14 @@ const (
 // on top, then the sessions by project.
 func sidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 	tx := locales.In(c.Locale())
+	// Without tmux, a session cannot be renamed or closed apart from the
+	// connection (§9.13).
 	menu := []widget.MenuItem{
 		{Icon: icons.SquareTerminal, Label: tx.SessionMenuOpen()},
-		{Icon: icons.Pencil, Label: tx.SessionMenuRename()},
+		{Icon: icons.Pencil, Label: tx.SessionMenuRename(), Disabled: m.NoTmux},
 		{Icon: icons.Copy, Label: tx.SessionMenuCopyName()},
 		{Separator: true},
-		{Icon: icons.Trash2, Label: tx.SessionMenuClose(), Danger: true},
+		{Icon: icons.Trash2, Label: tx.SessionMenuClose(), Danger: true, Disabled: m.NoTmux},
 	}
 	room := t.Focus.Room()
 	// The rows line up with the islands' gap from the window's edge, the
@@ -37,8 +39,8 @@ func sidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 		ui.Row(c).Height(t.Height.Control+theme.Space(1)).Shrink(0).Padding(0, room, 0, room+theme.Space(2)).
 			AlignItems(ui.Center).Children(func() {
 			text(c, tx.SidebarSessions(), t.Type.Caption, t.Color.TextMuted).FontWeight(theme.Medium).Grow(1)
-			if widget.IconButton(c, icons.Plus, tx.SidebarNewSession()).Clicked() {
-				m.do(Action{Kind: DoNewSession})
+			if b := newButton(c, m, newFromSidebar); b.Clicked() {
+				toggleNew(m, newFromSidebar)
 			}
 			if widget.IconButton(c, icons.Settings, tx.SidebarSettings()).Clicked() {
 				m.Page = PageSettings
@@ -46,6 +48,9 @@ func sidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 		})
 		ui.Scroll(c).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 			ui.Column(c).Padding(0, room).Gap(theme.Space(.5)).Children(func() {
+				if m.NoTmux {
+					noTmux(c, t)
+				}
 				for i, g := range m.Groups {
 					group(c, t, m, g, i == 0, menu)
 				}
@@ -72,7 +77,11 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, menu [
 			if !a.Shown {
 				continue
 			}
-			b := widget.IconButton(c.Key("new-"+a.Kind), a.Icon, tx.SidebarNewAgentSession(a.Name), widget.Compact()).
+			label := tx.SidebarNewAgentSession(a.Name)
+			if m.NoTmux {
+				label = tx.SidebarNoTmuxDisabled()
+			}
+			b := widget.IconButton(c.Key("new-"+a.Kind), a.Icon, label, widget.Compact(), widget.Disabled(m.NoTmux)).
 				Shrink(0)
 			if !b.Hovered() && !b.Pressed() {
 				// As quiet as the project's name until the pointer comes.
@@ -89,11 +98,11 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, menu [
 		case r.Row.Clicked() || r.Menu == menuOpen:
 			show(m, s.Name)
 		case r.Menu == menuRename:
-			m.do(Action{Kind: DoRenameSession, Session: s.Name})
+			askRename(m, s.Name)
 		case r.Menu == menuCopyName:
 			c.WriteClipboard(s.Name)
 		case r.Menu == menuClose:
-			m.do(Action{Kind: DoCloseSession, Session: s.Name})
+			askClose(m, s.Name)
 		}
 	}
 	if g.History > 0 {
@@ -112,6 +121,33 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, menu [
 			icons.Icon(c, icons.ChevronRight, t.Icon.Small)
 		})
 	}
+}
+
+// newButton builds a + that opens the new-session popover from from, off
+// without tmux (§9.13), and the popover below it.
+func newButton(c *ui.Context, m *Model, from newFrom) ui.Element {
+	tx := locales.In(c.Locale())
+	label := tx.SidebarNewSession()
+	if m.NoTmux {
+		label = tx.SidebarNoTmuxDisabled()
+	}
+	b := widget.IconButton(c, icons.Plus, label, widget.Disabled(m.NoTmux))
+	newSessionPopover(c, theme.Of(c), m, b, from)
+	return b
+}
+
+// noTmux is the line on top of the sessions while the server has no tmux
+// (§9.13).
+func noTmux(c *ui.Context, t *theme.Tokens) {
+	tx := locales.In(c.Locale())
+	ui.Row(c).Padding(theme.Space(1), theme.Space(2), theme.Space(2), theme.Space(2)).Gap(theme.Space(2)).
+		AlignItems(ui.Start).Children(func() {
+		ui.Box(c).Height(t.Type.Small.Size * t.Type.LineHeight).Center().Children(func() {
+			icon(c, icons.TriangleAlert, t.Icon.Small, t.Color.Warning)
+		})
+		para(c, tx.SidebarNoTmux(), t.Type.Small, t.Color.Warning).LineHeight(t.Type.LineHeight).
+			Grow(1).Shrink(1).MinWidth(0)
+	})
 }
 
 // show shows session name in the center, giving it a tab if it has none.

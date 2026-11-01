@@ -6,9 +6,11 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"glaterm/internal/ui/icons"
 	"glaterm/internal/ui/locales"
 	"glaterm/internal/ui/theme"
 	"glaterm/internal/ui/uitest"
+	"glaterm/internal/ui/widget"
 )
 
 // The reference screens (docs/DESIGN.md §12 level 2, §13): the main window
@@ -124,6 +126,52 @@ var screens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.PreviewSlow()} }},
+	// The left column's + open (§9.13): the shown session's project, the
+	// first agent on the projects' rows, a free gt- name.
+	{name: "sessions-new", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			toggleNew(m, newFromSidebar)
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.NewSessionDir(), tx.NewSessionRun(), tx.NewSessionShell(), tx.SessionNameLabel(),
+				tx.NewSessionCreate(), "atlas-web"}
+		}},
+	// Closing a session asks first (§9.13).
+	{name: "sessions-close", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			askClose(m, "gt-api-3")
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SessionCloseTitle("gt-api-3"), tx.SessionCloseBody(), tx.SessionMenuClose(), tx.DialogCancel()}
+		}},
+	// Renaming to a name another session has.
+	{name: "sessions-rename", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			askRename(m, "gt-api-3")
+			m.forms.rename = "gt-api-1"
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SessionRenameTitle(), tx.SessionNameTaken(), tx.SessionRenameAction()}
+		}},
+	// No tmux on the server (§9.13): one plain shell, a line saying what
+	// that means, and no way to make another.
+	{name: "main-notmux", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.NoTmux = true
+			m.Groups = []Group{{Project: "~", Dir: "/home/dev", Sessions: []widget.Session{
+				{Name: "shell", Icon: icons.SquareTerminal, State: widget.SessionShell, Status: "bash"},
+			}}}
+			m.Mounted, m.Shown = []string{"shell"}, "shell"
+			return m
+		},
+		want: func(tx locales.Messages) []string { return []string{tx.SidebarNoTmux()} }},
 	{name: "settings-appearance", w: 1440, h: 900,
 		model: settingsModel,
 		want: func(tx locales.Messages) []string {

@@ -49,8 +49,8 @@ func center(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 					}
 				}
 			}
-			if widget.IconButton(c, icons.Plus, tx.SidebarNewSession()).Clicked() {
-				m.do(Action{Kind: DoNewSession})
+			if b := newButton(c, m, newFromTabBar); b.Clicked() {
+				toggleNew(m, newFromTabBar)
 			}
 			grow(c)
 			if m.Branch != "" {
@@ -82,9 +82,16 @@ func center(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 			}
 		default:
 			ui.Column(c.Key("no-tab")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
-				empty(c, t, icons.SquareTerminal, tx.EmptyNoTabTitle(), tx.EmptyNoTabDesc(), tx.SidebarNewSession(), func() {
-					m.do(Action{Kind: DoNewSession})
+				action := tx.SidebarNewSession()
+				if m.NoTmux {
+					action = ""
+				}
+				b := empty(c, t, icons.SquareTerminal, tx.EmptyNoTabTitle(), tx.EmptyNoTabDesc(), action, func() {
+					toggleNew(m, newFromEmpty)
 				})
+				if b.Valid() {
+					newSessionPopover(c, t, m, b, newFromEmpty)
+				}
 			})
 		}
 		if m.Panes.RightHidden {
@@ -138,7 +145,8 @@ func contains(s []string, v string) bool {
 
 // empty builds an empty state centered in its parent (§9.15): an icon, a
 // title, a description and at most one primary button.
-func empty(c *ui.Context, t *theme.Tokens, n icons.Name, title, desc, action string, do func()) {
+func empty(c *ui.Context, t *theme.Tokens, n icons.Name, title, desc, action string, do func()) ui.Element {
+	var b ui.Element
 	ui.Column(c).Fill().Center().Gap(theme.Space(2)).Padding(theme.Space(6)).Children(func() {
 		icon(c, n, t.Icon.Large, t.Color.TextMuted)
 		para(c, title, t.Type.Heading, t.Color.Text).TextAlign(ui.Center).MaxWidth(360)
@@ -147,10 +155,12 @@ func empty(c *ui.Context, t *theme.Tokens, n icons.Name, title, desc, action str
 		}
 		if action != "" {
 			ui.Box(c).Padding(theme.Space(2), 0, 0, 0).Children(func() {
-				if widget.Button(c, widget.Primary, action).Clicked() && do != nil {
+				b = widget.Button(c, widget.Primary, action)
+				if b.Clicked() && do != nil {
 					do()
 				}
 			})
 		}
 	})
+	return b
 }

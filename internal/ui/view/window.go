@@ -35,6 +35,7 @@ func Window(c *ui.Context, m *Model) {
 		})
 		statusBar(c, t, m)
 	})
+	sessionDialogs(c, t, m)
 }
 
 // titleBar builds the title bar (§2.1): the left column's toggle and where

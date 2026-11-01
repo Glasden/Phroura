@@ -950,6 +950,236 @@ func (msgs Messages) SessionMenuClose() string {
 	return Catalog.Format(msgs.locale, "sessionMenuClose", nil)
 }
 
+// SessionCloseTitle says "Close {name}?"
+// in the language the app shows.
+//
+// Title of the dialog confirming the end of a tmux session. name is the
+// session's name, not translated.
+func SessionCloseTitle(name string) string { return In(i18n.Locale()).SessionCloseTitle(name) }
+
+// SessionCloseTitle says "Close {name}?"
+// in the language of msgs.
+//
+// Title of the dialog confirming the end of a tmux session. name is the
+// session's name, not translated.
+func (msgs Messages) SessionCloseTitle(name string) string {
+	return Catalog.Format(msgs.locale, "sessionCloseTitle", map[string]any{"name": name})
+}
+
+// SessionCloseBody says "This ends what runs in the session, its agent included."
+// in the language the app shows.
+//
+// Text of the dialog confirming the end of a tmux session, above Cancel and
+// 'Close session'.
+func SessionCloseBody() string { return In(i18n.Locale()).SessionCloseBody() }
+
+// SessionCloseBody says "This ends what runs in the session, its agent included."
+// in the language of msgs.
+//
+// Text of the dialog confirming the end of a tmux session, above Cancel and
+// 'Close session'.
+func (msgs Messages) SessionCloseBody() string {
+	return Catalog.Format(msgs.locale, "sessionCloseBody", nil)
+}
+
+// SessionRenameTitle says "Rename session"
+// in the language the app shows.
+//
+// Title of the dialog renaming a tmux session on the server.
+func SessionRenameTitle() string { return In(i18n.Locale()).SessionRenameTitle() }
+
+// SessionRenameTitle says "Rename session"
+// in the language of msgs.
+//
+// Title of the dialog renaming a tmux session on the server.
+func (msgs Messages) SessionRenameTitle() string {
+	return Catalog.Format(msgs.locale, "sessionRenameTitle", nil)
+}
+
+// SessionRenameAction says "Rename"
+// in the language the app shows.
+//
+// Main button of the rename dialog.
+func SessionRenameAction() string { return In(i18n.Locale()).SessionRenameAction() }
+
+// SessionRenameAction says "Rename"
+// in the language of msgs.
+//
+// Main button of the rename dialog.
+func (msgs Messages) SessionRenameAction() string {
+	return Catalog.Format(msgs.locale, "sessionRenameAction", nil)
+}
+
+// SessionNameLabel says "Name"
+// in the language the app shows.
+//
+// Label of the field holding a tmux session's name, in the rename dialog
+// and the new-session popover.
+func SessionNameLabel() string { return In(i18n.Locale()).SessionNameLabel() }
+
+// SessionNameLabel says "Name"
+// in the language of msgs.
+//
+// Label of the field holding a tmux session's name, in the rename dialog
+// and the new-session popover.
+func (msgs Messages) SessionNameLabel() string {
+	return Catalog.Format(msgs.locale, "sessionNameLabel", nil)
+}
+
+// SessionNameInvalid says "Up to {max} characters, without spaces, “.” or “:”."
+// in the language the app shows.
+//
+// Under a session name field when the name typed is empty, too long or
+// holds a character tmux does not allow.
+func SessionNameInvalid(max int) string { return In(i18n.Locale()).SessionNameInvalid(max) }
+
+// SessionNameInvalid says "Up to {max} characters, without spaces, “.” or “:”."
+// in the language of msgs.
+//
+// Under a session name field when the name typed is empty, too long or
+// holds a character tmux does not allow.
+func (msgs Messages) SessionNameInvalid(max int) string {
+	return Catalog.Format(msgs.locale, "sessionNameInvalid", map[string]any{"max": max})
+}
+
+// SessionNameTaken says "A session has this name."
+// in the language the app shows.
+//
+// Under a session name field when another session on the server already has
+// that name.
+func SessionNameTaken() string { return In(i18n.Locale()).SessionNameTaken() }
+
+// SessionNameTaken says "A session has this name."
+// in the language of msgs.
+//
+// Under a session name field when another session on the server already has
+// that name.
+func (msgs Messages) SessionNameTaken() string {
+	return Catalog.Format(msgs.locale, "sessionNameTaken", nil)
+}
+
+// NewSessionDir says "Folder"
+// in the language the app shows.
+//
+// New-session popover: the field choosing the project folder on the server
+// the session starts in.
+func NewSessionDir() string { return In(i18n.Locale()).NewSessionDir() }
+
+// NewSessionDir says "Folder"
+// in the language of msgs.
+//
+// New-session popover: the field choosing the project folder on the server
+// the session starts in.
+func (msgs Messages) NewSessionDir() string {
+	return Catalog.Format(msgs.locale, "newSessionDir", nil)
+}
+
+// NewSessionOtherDir says "Other folder…"
+// in the language the app shows.
+//
+// New-session popover: the last choice of the folder dropdown, showing a
+// field to type a folder's path on the server.
+func NewSessionOtherDir() string { return In(i18n.Locale()).NewSessionOtherDir() }
+
+// NewSessionOtherDir says "Other folder…"
+// in the language of msgs.
+//
+// New-session popover: the last choice of the folder dropdown, showing a
+// field to type a folder's path on the server.
+func (msgs Messages) NewSessionOtherDir() string {
+	return Catalog.Format(msgs.locale, "newSessionOtherDir", nil)
+}
+
+// NewSessionDirInvalid says "A path from / or ~/."
+// in the language the app shows.
+//
+// New-session popover: under the typed folder when it is neither an
+// absolute path nor one starting with ~/.
+func NewSessionDirInvalid() string { return In(i18n.Locale()).NewSessionDirInvalid() }
+
+// NewSessionDirInvalid says "A path from / or ~/."
+// in the language of msgs.
+//
+// New-session popover: under the typed folder when it is neither an
+// absolute path nor one starting with ~/.
+func (msgs Messages) NewSessionDirInvalid() string {
+	return Catalog.Format(msgs.locale, "newSessionDirInvalid", nil)
+}
+
+// NewSessionRun says "Run"
+// in the language the app shows.
+//
+// New-session popover: the choice of what runs in the new session, an agent
+// or only the shell.
+func NewSessionRun() string { return In(i18n.Locale()).NewSessionRun() }
+
+// NewSessionRun says "Run"
+// in the language of msgs.
+//
+// New-session popover: the choice of what runs in the new session, an agent
+// or only the shell.
+func (msgs Messages) NewSessionRun() string {
+	return Catalog.Format(msgs.locale, "newSessionRun", nil)
+}
+
+// NewSessionShell says "Shell"
+// in the language the app shows.
+//
+// New-session popover: the choice running only the login shell, no agent.
+func NewSessionShell() string { return In(i18n.Locale()).NewSessionShell() }
+
+// NewSessionShell says "Shell"
+// in the language of msgs.
+//
+// New-session popover: the choice running only the login shell, no agent.
+func (msgs Messages) NewSessionShell() string {
+	return Catalog.Format(msgs.locale, "newSessionShell", nil)
+}
+
+// NewSessionCreate says "Create"
+// in the language the app shows.
+//
+// New-session popover: the main button, creating the tmux session.
+func NewSessionCreate() string { return In(i18n.Locale()).NewSessionCreate() }
+
+// NewSessionCreate says "Create"
+// in the language of msgs.
+//
+// New-session popover: the main button, creating the tmux session.
+func (msgs Messages) NewSessionCreate() string {
+	return Catalog.Format(msgs.locale, "newSessionCreate", nil)
+}
+
+// SidebarNoTmux says "The server has no tmux: sessions end when the connection drops."
+// in the language the app shows.
+//
+// Left column, on top of the sessions, while the server has no tmux
+// installed.
+func SidebarNoTmux() string { return In(i18n.Locale()).SidebarNoTmux() }
+
+// SidebarNoTmux says "The server has no tmux: sessions end when the connection drops."
+// in the language of msgs.
+//
+// Left column, on top of the sessions, while the server has no tmux
+// installed.
+func (msgs Messages) SidebarNoTmux() string {
+	return Catalog.Format(msgs.locale, "sidebarNoTmux", nil)
+}
+
+// SidebarNoTmuxDisabled says "Needs tmux on the server"
+// in the language the app shows.
+//
+// Tooltip of the new-session buttons, off while the server has no tmux.
+func SidebarNoTmuxDisabled() string { return In(i18n.Locale()).SidebarNoTmuxDisabled() }
+
+// SidebarNoTmuxDisabled says "Needs tmux on the server"
+// in the language of msgs.
+//
+// Tooltip of the new-session buttons, off while the server has no tmux.
+func (msgs Messages) SidebarNoTmuxDisabled() string {
+	return Catalog.Format(msgs.locale, "sidebarNoTmuxDisabled", nil)
+}
+
 // EmptyNoTabTitle says "Choose a session on the left"
 // in the language the app shows.
 //
