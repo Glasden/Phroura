@@ -61,6 +61,9 @@ func (a *App) deployHelper(c *connection) {
 				switch {
 				case err == nil:
 					a.m.Helper = view.Helper{State: view.HelperReady, Version: r.Version, Arch: r.Arch}
+					// Channel B runs the helper, so it starts after it
+					// (protocol §1).
+					a.startServe(c, r.Path)
 				case errors.As(err, &unsupported):
 					a.m.Helper = view.Helper{State: view.HelperUnsupported, Arch: unsupported.System}
 				default:

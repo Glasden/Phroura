@@ -1,0 +1,203 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"glaterm/internal/chanb"
+	"glaterm/internal/proto"
+	"glaterm/internal/ui/icons"
+	"glaterm/internal/ui/view"
+	"glaterm/internal/ui/widget"
+)
+
+// newSessionTimeout bounds tmux.newSession, a few tmux commands on the
+// server.
+const newSessionTimeout = 15 * time.Second
+
+// codeReason names err by its code alone, never by text the other end sent.
+func codeReason(err error) string {
+	var pe *proto.Error
+	switch {
+	case errors.As(err, &pe):
+		return proto.ReasonOf(pe.Code)
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, proto.ErrClosed):
+		return "closed"
+	}
+	return "error"
+}
+
+// serveClient returns c's channel B, nil before the helper is ready.
+func (c *connection) serveClient() *chanb.Client {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.serve
+}
+
+func (c *connection) closeServe() {
+	if s := c.serveClient(); s != nil {
+		_ = s.Close()
+	}
+}
+
+// live reports whether c is still the connection the UI shows. UI thread.
+func (a *App) live(c *connection) bool {
+	return !a.shutdown && a.current == c && c.ctx.Err() == nil
+}
+
+// startServe starts channel B on c once its helper is ready (protocol §1
+// step 3). Its tmux snapshots fill the left column. UI thread.
+func (a *App) startServe(c *connection, helper string) {
+	// deploy.Ensure always gives the helper's path; an injected Deploy
+	// (unit tests) may not, and then there is no channel B.
+	if !a.live(c) || c.serveClient() != nil || helper == "" {
+		return
+	}
+	serve := chanb.Start(c.ctx, c.client, chanb.Options{
+		HelperPath: helper, TmuxSocket: a.o.TmuxSocket, Logf: a.o.Logf, Dial: a.o.ServeDial,
+		OnHello: func(h proto.ServeHelloResult) {
+			a.o.Platform.Post(func() {
+				if a.live(c) {
+					a.serverHome, a.tmuxAvailable = h.Home, h.Tmux.Available
+				}
+			})
+		},
+		OnTmux: func(s proto.TmuxSnapshot) {
+			a.o.Platform.Post(func() {
+				if a.live(c) {
+					a.applyTmux(s)
+				}
+			})
+		},
+		OnState: func(s chanb.State) {
+			// The error's type alone: its text may hold the server's.
+			a.logf("channel B state %d (%T)", s.Kind, s.Err)
+		},
+	})
+	c.mu.Lock()
+	c.serve = serve
+	c.mu.Unlock()
+}
+
+// applyTmux shows a tmux snapshot in the left column. UI thread.
+func (a *App) applyTmux(s proto.TmuxSnapshot) {
+	a.tmux = &s
+	for _, ts := range s.Sessions {
+		delete(a.creating, ts.Name)
+	}
+	a.m.Groups = groupSessions(s, a.serverHome, a.m.Groups, a.m.Host.State != view.ConnConnected,
+		func(name string) bool { return a.terminals[name] != nil || a.creating[name] })
+	a.AfterFrame()
+}
+
+// newSession makes a session for act (DESIGN §9.13): in its project, or
+// else the shown session's, running its agent's launch command typed into
+// the session's shell (ADR-0006), and shows it once it is made. UI thread.
+func (a *App) newSession(act view.Action) {
+	c := a.current
+	if c == nil || !a.live(c) || c.serveClient() == nil || !a.tmuxAvailable {
+		a.logf("new session: channel B or tmux is not available")
+		return
+	}
+	serve := c.serveClient()
+	project, dir := act.Project, act.Dir
+	if dir == "" {
+		project, dir = a.groupOf(a.m.Shown)
+	}
+	if dir == "" {
+		project, dir = "~", "~"
+	}
+	var input string
+	if act.Agent != "" {
+		for _, ag := range a.m.Settings.Agents {
+			if ag.Kind == act.Agent {
+				input = ag.LaunchCommand()
+			}
+		}
+		if input == "" || !proto.ValidInputLine(input) {
+			a.logf("new session: no usable launch command for %s", act.Agent)
+			return
+		}
+	}
+	name := newSessionName(project, a.sessionTaken)
+	a.creating[name] = true
+	p := proto.TmuxNewSessionParams{Name: name, CWD: dir, Input: input, Options: map[string]string{"status": "off"}}
+	a.worker(func() {
+		ctx, cancel := context.WithTimeout(c.ctx, newSessionTimeout)
+		defer cancel()
+		_, err := serve.NewSession(ctx, p)
+		if err != nil {
+			// The code's own reason: the launch command stays out of the
+			// log, and so does any text serve sent (data.reason included).
+			a.logf("new session failed (%s)", codeReason(err))
+		}
+		a.o.Platform.Post(func() {
+			if err != nil {
+				delete(a.creating, name)
+				return
+			}
+			if a.live(c) {
+				a.placeSession(project, dir, name, act.Agent)
+				a.openSession(name)
+			}
+		})
+	})
+}
+
+// groupOf returns the project and the directory of the session named name.
+func (a *App) groupOf(name string) (project, dir string) {
+	for _, g := range a.m.Groups {
+		for _, s := range g.Sessions {
+			if s.Name == name {
+				return g.Project, g.Dir
+			}
+		}
+	}
+	return "", ""
+}
+
+// sessionTaken reports whether a session is named name, or being made.
+func (a *App) sessionTaken(name string) bool {
+	if a.creating[name] {
+		return true
+	}
+	if a.tmux != nil {
+		for _, s := range a.tmux.Sessions {
+			if s.Name == name {
+				return true
+			}
+		}
+	}
+	return a.hasRow(name)
+}
+
+// hasRow reports whether the left column has a row for the session named
+// name.
+func (a *App) hasRow(name string) bool {
+	found := false
+	a.editSession(name, func(*widget.Session) { found = true })
+	return found
+}
+
+// placeSession shows a session just made in its project's group, before
+// the snapshot that tells of it.
+func (a *App) placeSession(project, dir, name, agent string) {
+	if a.hasRow(name) {
+		return
+	}
+	s := widget.Session{Name: name, Icon: icons.SquareTerminal, State: widget.SessionShell,
+		Offline: a.m.Host.State != view.ConnConnected}
+	if agent != "" {
+		s.Icon, s.State, s.Status = agentIcon(agent), widget.SessionIdle, agentName(agent)
+	}
+	for i := range a.m.Groups {
+		if a.m.Groups[i].Dir == dir {
+			a.m.Groups[i].Sessions = append(a.m.Groups[i].Sessions, s)
+			return
+		}
+	}
+	a.m.Groups = append(a.m.Groups, view.Group{Project: project, Dir: dir, Sessions: []widget.Session{s}})
+}

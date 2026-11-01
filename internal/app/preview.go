@@ -11,6 +11,7 @@ import (
 	"glaterm/internal/proto"
 	"glaterm/internal/textsafe/urltext"
 	"glaterm/internal/ui/view"
+	"glaterm/internal/ui/widget"
 )
 
 type previewResult struct {
@@ -126,6 +127,11 @@ func (a *App) ShowPreview(ctx context.Context, p chana.Preview) ([]string, error
 			page.OnLoad(func(failedURL string, err error) { a.loaded(tab, failedURL, err) })
 		}
 		a.previewIDs[p.ID] = tab.id
+		if owner != a.m.Shown {
+			// Content for a session not in front: its row says so until
+			// the user shows it (protocol §5.6 rule 1, DESIGN §9.2).
+			a.editSession(owner, func(s *widget.Session) { s.Unread++ })
+		}
 		for i := range right.Tabs {
 			if right.Tabs[i].ID == tab.id {
 				right.Tabs[i].Title = p.Title

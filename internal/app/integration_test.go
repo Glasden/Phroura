@@ -131,7 +131,16 @@ func TestIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = sc.Truncate(first.Path, 16)
+	// Channel B's serve runs the helper, and a running executable cannot
+	// be written to: put a broken file in its place instead.
+	err = sc.Remove(first.Path)
+	if err == nil {
+		var f *sftp.File
+		if f, err = sc.Create(first.Path); err == nil {
+			_, err = f.Write(make([]byte, 16))
+			f.Close()
+		}
+	}
 	sc.Close()
 	if err != nil {
 		t.Fatal(err)
@@ -155,7 +164,9 @@ func TestIntegration(t *testing.T) {
 		helperCtx, helperCancel := context.WithTimeout(context.Background(), 20*time.Second)
 		t.Cleanup(helperCancel)
 		cmd := exec.CommandContext(helperCtx, bin, args...)
-		cmd.Env = append(os.Environ(), "GLATERM_SOCK="+path.Join(runAbs, proto.SocketName))
+		// Not from a pane: the developer's own tmux pane IDs could name
+		// a pane of the private server's.
+		cmd.Env = append(os.Environ(), "GLATERM_SOCK="+path.Join(runAbs, proto.SocketName), "TMUX=", "TMUX_PANE=")
 		go func() { done <- cmd.Run() }()
 		return done
 	}
@@ -209,6 +220,33 @@ func TestIntegration(t *testing.T) {
 	until(t, step, func() bool { return a.terminals[a.o.Session].term != nil && a.terminals[a.o.Session].term != term })
 	if a.m.Ended[a.o.Session] || len(a.m.Mounted) != 1 {
 		t.Fatal("reopening session did not replace terminal")
+	}
+
+	// Channel B, run by the deployed helper over SSH exec: its snapshot of
+	// the private tmux server lists the session, and a project's one-click
+	// button makes a session in the project's directory, typing the
+	// agent's launch command, and shows it (DESIGN §9.13, ADR-0006).
+	until(t, step, func() bool { return a.tmux != nil && a.hasRow(a.o.Session) })
+	project, projectDir := a.groupOf(a.o.Session)
+	mark := filepath.Join(dir, "launched")
+	a.m.Settings.Agents[0].Command = "echo launched > " + shellQuote(mark)
+	a.do(view.Action{Kind: view.DoNewSession, Project: project, Dir: projectDir, Agent: a.m.Settings.Agents[0].Kind})
+	until(t, step, func() bool {
+		tab := a.terminals[a.m.Shown]
+		return a.m.Shown != a.o.Session && strings.HasPrefix(a.m.Shown, proto.SessionPrefix) && tab != nil && tab.term != nil
+	})
+	created := a.m.Shown
+	until(t, step, func() bool { _, err := os.Stat(mark); return err == nil })
+	until(t, step, func() bool {
+		for _, s := range a.tmux.Sessions {
+			if s.Name == created {
+				return s.Path == projectDir
+			}
+		}
+		return false
+	})
+	if _, d := a.groupOf(created); d != projectDir {
+		t.Fatalf("%s shows in %q, want %q", created, d, projectDir)
 	}
 	a.Shutdown()
 	a.Teardown(8 * time.Second)

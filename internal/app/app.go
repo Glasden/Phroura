@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"io"
 	"sync"
 	"time"
 
@@ -50,7 +51,9 @@ type Page interface {
 
 type Options struct {
 	// Deploy overrides helper setup. Nil uses embedded builds and BinDir.
-	Deploy      func(context.Context, *ssh.Client, func(deploy.Progress)) (deploy.Result, error)
+	Deploy func(context.Context, *ssh.Client, func(deploy.Progress)) (deploy.Result, error)
+	// ServeDial overrides the SSH exec of channel B's serve (unit tests).
+	ServeDial   func(context.Context) (io.ReadWriteCloser, error)
 	BinDir      string // Relative to remote home; empty uses proto.BinDir.
 	Host        string
 	Session     string
@@ -79,6 +82,10 @@ type App struct {
 	title                        string                             // UI thread: the window's, as last set
 	after                        func(time.Duration, func()) func() // UI thread; injected by unit tests
 	probe                        func(context.Context, string) (int, bool)
+	tmux                         *proto.TmuxSnapshot // UI thread: channel B's last, nil before any
+	serverHome                   string              // UI thread: from channel B's hello
+	tmuxAvailable                bool                // UI thread: from channel B's hello
+	creating                     map[string]bool     // UI thread: sessions asked for, not yet in a snapshot
 
 	// No I/O or Post while holding mu. Workers register resources before
 	// posting them, so teardown also owns resources whose UI post never runs.
@@ -88,7 +95,8 @@ type App struct {
 	connections  []*connection
 	closers      map[*terminal.Terminal]func()
 	workers      sync.WaitGroup
-	snapshot     *proto.SessionInfo
+	snapshot     *proto.SessionInfo // the shown session, before channel B's tmux snapshot
+	routes       *sessionRoutes     // from channel B's tmux snapshot
 	teardownOnce sync.Once
 	teardownDone chan struct{}
 }
@@ -110,7 +118,7 @@ func New(o Options) *App {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &App{o: o, ctx: ctx, cancel: cancel, terminals: map[string]*terminalTab{},
 		pages: map[string]*previewTab{}, previewIDs: map[string]string{}, rights: map[string]*view.RightPane{},
-		closers: map[*terminal.Terminal]func(){}, teardownDone: make(chan struct{}),
+		closers: map[*terminal.Terminal]func(){}, teardownDone: make(chan struct{}), creating: map[string]bool{},
 		title: o.Host, probe: httpStatus}
 	a.after = func(d time.Duration, fn func()) func() {
 		t := time.AfterFunc(d, func() { o.Platform.Post(fn) })
@@ -145,26 +153,45 @@ func (a *App) AfterFrame() {
 			a.m.Right = *right
 		}
 		a.rightSession = a.m.Shown
+		// Seen now: what came to it unseen is no longer news (§9.2).
+		a.editSession(a.m.Shown, func(s *widget.Session) { s.Updated, s.Unread = false, 0 })
 		// The pane can change after Window already drew it. Request one
 		// further frame, without scheduling a perpetual polling redraw.
 		a.o.Platform.Post(func() {})
 	}
 	var s *proto.SessionInfo
+	var routes *sessionRoutes
 	if !a.shutdown {
+		tabs := map[string]string{}
 		for _, name := range a.m.Mounted {
-			if name == a.m.Shown {
-				if tab := a.terminals[name]; tab != nil {
+			if tab := a.terminals[name]; tab != nil {
+				tabs[name] = tab.id
+				if name == a.m.Shown {
 					id := tab.id
 					s = &proto.SessionInfo{Name: name, Tab: &id, Visible: true}
 				}
-				break
 			}
+		}
+		if a.tmux != nil {
+			routes = newRoutes(*a.tmux, tabs, a.m.Shown)
 		}
 	}
 	a.mu.Lock()
-	a.snapshot = s
+	a.snapshot, a.routes = s, routes
 	a.mu.Unlock()
 	a.syncTitle()
+}
+
+// editSession changes the row of the session named name, if it has one.
+func (a *App) editSession(name string, edit func(s *widget.Session)) {
+	for i := range a.m.Groups {
+		for j := range a.m.Groups[i].Sessions {
+			if a.m.Groups[i].Sessions[j].Name == name {
+				edit(&a.m.Groups[i].Sessions[j])
+				return
+			}
+		}
+	}
 }
 
 // syncTitle shows the shown terminal's title in the window's, or the
@@ -183,13 +210,16 @@ func (a *App) syncTitle() {
 	}
 }
 
+// session resolves a channel A call's origin to its session (protocol
+// §5.6 rule 1). Before channel B's first tmux snapshot, a call from tmux
+// is taken as the shown session's.
 func (a *App) session(o proto.Origin) *proto.SessionInfo {
-	if o.Tmux == nil {
-		return nil
-	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.snapshot == nil {
+	if a.routes != nil {
+		return a.routes.resolve(o)
+	}
+	if o.Tmux == nil || a.snapshot == nil {
 		return nil
 	}
 	s := *a.snapshot
@@ -261,6 +291,7 @@ func (a *App) Teardown(timeout time.Duration) {
 			defer close(a.teardownDone)
 			for _, c := range connections {
 				c.closeChannel()
+				c.closeServe()
 			}
 			a.workers.Wait()
 			a.mu.Lock()
@@ -348,6 +379,8 @@ func (a *App) do(action view.Action) {
 		}
 	case view.DoOpenSession:
 		a.openSession(action.Session)
+	case view.DoNewSession:
+		a.newSession(action)
 	case view.DoDetach:
 		if tab := a.terminals[action.Session]; tab != nil {
 			delete(a.terminals, action.Session)

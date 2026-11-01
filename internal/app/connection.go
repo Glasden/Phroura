@@ -13,6 +13,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"glaterm/internal/chana"
+	"glaterm/internal/chanb"
 	"glaterm/internal/conn"
 	"glaterm/internal/pty"
 	"glaterm/internal/sshx"
@@ -32,6 +33,7 @@ type connection struct {
 	cancel    context.CancelFunc
 	mu        sync.Mutex
 	channel   *chana.Channel
+	serve     *chanb.Client // channel B, started once the helper is ready
 }
 
 func (c *connection) closeChannel() {
@@ -115,7 +117,7 @@ func (a *App) onState(s conn.State) {
 			c.cancel()
 			// Nothing reconnects (S1): the tunnels' local ports go too.
 			// Channel A borrows them, so it closes first.
-			go func() { c.closeChannel(); c.tunnels.Close() }()
+			go func() { c.closeChannel(); c.closeServe(); c.tunnels.Close() }()
 		}
 		for i := range a.m.Groups {
 			for j := range a.m.Groups[i].Sessions {
@@ -289,7 +291,8 @@ func (a *App) openSession(name string) {
 		return
 	}
 	c := a.current
-	if c == nil || c.ctx.Err() != nil {
+	// A connection unit tests make has no SSH client to open a PTY on.
+	if c == nil || c.ctx.Err() != nil || c.client == nil {
 		return
 	}
 	if old := a.terminals[name]; old != nil && old.close != nil {
