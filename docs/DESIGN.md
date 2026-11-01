@@ -130,6 +130,8 @@
   2. 用（明暗、偏好、字体设置、强调色设置）解析出 `tok`，结果按这些参数缓存，保证指针跨帧稳定；
   3. 调用 `c.SetTheme(&tok.UI)`；
   4. 根据设置决定是否调用 `c.DisableAnimations()`（§7.4）。
+
+  此外，根 view 每帧都要调用一次 `ui.ToastViewportBase`，没有 toast 时也调用，否则弹出层和对话框的进出场不会播放（§7.3）。
 - **组件怎么拿到 token**：`theme.Of(c)` 用 `c.Theme()` 的指针去查一个注册表（`map[*ui.Theme]*Tokens`，只在主线程访问），查不到就退回默认值。`SetTheme` 和 `ui.Themed` 都会保留指针，所以 `ui.Themed` 包住的子树，比如设置页里的字体预览，也能拿到正确的 token。
 - **明暗模式**：设置里的"跟随系统 / 浅色 / 深色"对应 `mygo.Theme.SetSource(ThemeSystem|ThemeLight|ThemeDark)`。启动时用保存的值在 `App.Run` 之前调用一次，用户改设置时再调用。这样标题栏、原生菜单和 WebView2 的 `prefers-color-scheme` 都跟着变。不要靠给 `SetTheme` 传深色主题来假装深色模式。
 - **`ui.Theme` 的映射**（只影响仍在使用的内置控件，比如 TextInput、Scroll、Checkbox、Slider）：
@@ -187,7 +189,7 @@
 | `Info` | `#86B0DD` | `#2B60A3` | 提示、git R |
 | `Idle` | `#82817A` | `#787770` | 空闲状态点，只用于圆点 |
 | `Selection` | `Accent` 28% | `Accent` 22% | 文字选区（输入框和终端） |
-| `FocusRing` | `Text` 60% | `Text` 55% | 键盘焦点环，2 px，和元素之间隔 2 px |
+| `FocusRing` | `Text` 60% | `Text` 55% | 键盘焦点环。用 mygo 自带的环（`Painter.FocusRing`）：2 px，和元素之间隔 1 px，出现时没有过渡。自带的环宽度和间隔都改不了；要改只能 `FocusRing(false)` 加 `FocusVisible()` 自己画，这一版不做（§9.1） |
 | `Scrollbar` | `Text` 22% | `Text` 22% | 滚动条 |
 | `Scrim` | `rgba(10,9,8,.42)` | `rgba(40,36,30,.16)` | 展开抽屉、对话框的遮罩 |
 
@@ -201,7 +203,7 @@
   - 深色 `Overlay` 上的 `TextMuted`（4.63）。
 
   改动这些值时重跑对比度测试（`internal/ui/theme` 的 `TestContrast`）。浅色的四个状态色和 `AccentInk` 起初的取值只在 `Base` 上达标，悬停后跌到 4.2 左右，2026-11-01 实现主题包时把它们的 OKLab 亮度各降了约 0.02。
-- **只用 `Text` 和 `TextSecondary` 的行**：叠加 `StateActive` 的行（选中的会话行和标签、命令面板的高亮行），以及 `Overlay` 上叠加 `StateHover` 的行（菜单、弹出层里悬停的行）。状态文字、`TextMuted` 和 `AccentInk` 在这些底色上不到 4.5:1（比如浅色"`Base` 叠加 `StateActive`"上的 `Danger` 只有 3.96，深色"`Overlay` 叠加 `StateHover`"上的 `TextMuted` 只有 3.92），所以这种行里的副标题、说明、快捷键提示一律改用 `TextSecondary`，状态只靠圆点表达。
+- **只用 `Text` 和 `TextSecondary` 的行**：叠加 `StateActive` 的行（选中的会话行和标签、命令面板的高亮行），以及 `Overlay` 上叠加 `StateHover` 的行（菜单、弹出层里悬停的行）。状态文字、`TextMuted` 和 `AccentInk` 在这些底色上不到 4.5:1（比如浅色"`Base` 叠加 `StateActive`"上的 `Danger` 只有 3.96，深色"`Overlay` 叠加 `StateHover`"上的 `TextMuted` 只有 3.92），所以这种行里的副标题、说明、快捷键提示一律改用 `TextSecondary`，状态只靠圆点表达。快捷键提示（主题包的 `Kbd`）不管在不在这种行里，文字都用 `TextSecondary`。菜单的危险项是例外，按 §9.16 处理。
 - **只用作圆点和图标时 ≥ 3:1。** 底色是四层、它们叠加 `StateHover` 后的结果，以及 `Base`、`Raised`、`Stage` 叠加 `StateActive`（选中的行保留状态点）。`Overlay` 上的菜单和弹出层的行只放图标，不放状态点。`Idle` 只能当圆点用；强调色的圆点用 `AccentDot`。
 - 原始的 `Accent` 当文字用不达标（深色在 `Stage` 上只有 4.14:1），所以强调色的文字一律用 `AccentInk`：深色从 Accent 和白色按 80:20 混合起，浅色从 Accent 和 `#1A1918` 按 68:32 混合起，都在 OKLab 空间里混，每次多混 1%，直到在上面所有文字底色上达标。窑红在深色下 80:20 就达标，浅色要到 67:33。用户改用 Windows 强调色时按同样的方法计算；`AccentDot` 从强调色本身起，向 `Text` 每次混 1%，直到在所有圆点底色上达标。
 
@@ -327,7 +329,8 @@
 | `Height.TabBar` | 40 | 浮岛顶部的标签条 |
 | `Height.Row` | 44 | 会话行（两行文字）、抽屉动态条、标题栏 |
 
-- **图标**：Lucide（ISC 许可）的子集，用 `go:embed` 放在 `internal/ui/icons`。解析前把 `stroke-width` 统一换成 1.5；尺寸 13、16、20 三档；颜色跟随文字。只有图标的按钮必须带 `.Tooltip` 和 `.Label`，文案走 i18n。
+- **图标**：Lucide（ISC 许可）的子集，用 `go:embed` 放在 `internal/ui/icons`。解析前把 `stroke-width` 统一换成 1.5。这是 24 格 viewBox 里的值，画出来随尺寸缩放，13 号约 0.8 px（§13）。尺寸 13、16、20 三档；颜色跟随文字（`ui.Icon` 只取 SVG 的覆盖范围，用元素的文字颜色上色，所以不用处理 `currentColor`，也不能用双色图标）。只有图标的按钮必须带 `.Tooltip` 和 `.Label`，文案走 i18n。
+  - Lucide 没有品牌图标。agent 用通用图标代替：Claude Code 用 `bot`，Codex 用 `code-xml`，普通 shell 用 `square-terminal`。不画近似 Anthropic 标志的图形（原则 5），OpenAI 的标志同样不用。
 
 ### 7.2 层级
 
@@ -346,15 +349,23 @@
 
 | token | 时长 | 曲线 | 用在哪里 |
 |---|---|---|---|
-| `Motion.Fast` | 120 ms | Standard `CubicBezier(.4,0,.2,1)` | 悬停和按下的颜色、焦点环 |
-| `Motion.Base` | 200 ms | Standard | 弹出层、菜单、tooltip、toast 入场，分段控件和标签的指示条，右栏内容淡入 |
+| `Motion.Fast` | 120 ms | Standard `CubicBezier(.4,0,.2,1)` | 悬停和按下时的背景色、描边色 |
+| `Motion.Base` | 200 ms | Standard | 弹出层、菜单、toast 入场，分段控件和标签的指示条，右栏内容淡入 |
 | `Motion.Slow` | 280 ms | Standard | 对话框、命令面板入场，设置页进出 |
 | `Motion.Drawer` | 240 ms | Expo-out `CubicBezier(.19,1,.22,1)` | 抽屉高度 |
-| 退场 | 入场时长 × 0.7 | Standard | |
+| 退场 | 和入场相同 | 和入场相同 | `ElementTransition` 的进场和退场共用一个时长和曲线 |
 | 错峰 | 每行 24 ms，最多 6 行 | | 列表一次性进场 |
 
-- 按钮按下缩放到 0.97（`AnimatePose`），颜色变化用 `ElementTransition{Colors: true, Duration: Motion.Fast, Ease: ui.CubicBezier(.4, 0, .2, 1)}`。不写 `Ease` 时默认是 EaseOut，和 token 的曲线不一致。
-- 弹出层入场：透明度 0→1，缩放 0.97→1，Y 方向位移 4→0。toast 从下方 8 px 处进入。
+- 按钮按下缩放到 0.97（`AnimatePose`），颜色变化用 `ElementTransition{Colors: true, Duration: Motion.Fast, Ease: ui.CubicBezier(.4, 0, .2, 1)}`。不写 `Ease` 时默认是 EaseOut，和 token 的曲线不一致。`Colors` 只过渡背景色和描边色，文字颜色直接切换（幽灵、危险按钮悬停时的文字），不另做过渡。
+- 弹出层、菜单、下拉列表、toast 入场：透明度 0→1，缩放 0.97→1，不做位移。对话框和命令面板只做淡入淡出（`Motion.Slow`）。原因见下面两条。
+- **两种浮层，能用的动画不同。**
+  - **岛内浮层**：抽屉、展开抽屉时盖在预览上的 `Scrim`、浮动卡片、终端搜索条、断线遮罩。它们是所在浮岛里 `Absolute()` 定位的普通元素，`Transition` 的位置、尺寸、颜色过渡和 `AnimateTo` 都能用。
+  - **mygo 的 overlay**：弹出层、菜单、下拉列表、对话框（含它的遮罩和命令面板）、tooltip、toast。mygo 在布局动画之后才把 overlay 摆到位（`ui/layout.go` 的 "Reattach overlays"），所以位置、尺寸过渡在这里不生效。`ui.Motion` 的 X、Y 在进场时不生效，退场时只对 overlay 根下的直接子元素生效，所以 overlay 里一律不用。mygo 文档里 toast 示例的 `Enter: &ui.Motion{Y: 8}` 实测不播放，不要照抄。透明度、缩放、`Match` 和 `AnimatePose` 有效，需要位移时只能用 `AnimatePose`。
+  - 分段控件、开关放进弹出层时：分段控件的指示块每格各建一个，用 `Match` 滑动；开关的圆钮是同一个元素换位置，`Match` 对它不起作用，用 `AnimatePose` 的 X 移动。
+- **overlay 的进出场要靠根 view 每帧调用 `ui.ToastViewportBase`**（§4.2），没有 toast 时也调用。
+  - 原因：overlay 的根元素在没有浮层的帧里会被回收。弹出层第一次打开时，它的父元素也是这一帧才创建的，mygo 就跳过进场；关闭时父元素已经不在，退场也被丢掉。`ToastViewportBase` 在没有 toast 时也会建一个带 key 的视口，让 overlay 的根元素一直存在。视口是 `PassThrough` 的，不挡网页的指针。
+  - 这依赖 mygo 的实现细节，由 §12 第 2 级第 ⑤ 条的测试守着，升级 mygo 时要重跑。
+  - `DialogBase` 的面板和遮罩在同一帧创建，挂在面板上的 `Transition` 不会播放。所以 `Transition` 挂在遮罩上，面板跟着遮罩一起淡入淡出。
 - 想要"没有动画"时用 `c.DisableAnimations()`，不要写 `Duration: 0`：零值的 `Animation{}` 是 500 ms 的弹簧，`ElementTransition{Duration: 0}` 是 200 ms。
 - 像素量的弹簧把 `Precision` 设成 0.25–0.5，否则收尾太长。界面外框的动画优先用曲线。
 
@@ -394,11 +405,13 @@
 4. **卡片出现后 500 ms 内不响应指针**，防止误点（§3.2 第 8 条）。
 5. **系统的文件对话框只在用户点"选择文件…"时打开**（protocol §5.5 `file.pick`）。
 6. **用户自己打开的界面可以自动聚焦**，比如命令面板、终端搜索条、关闭会话的确认对话框（`DialogBase`）。设置页不是对话框（§11）。
+   - overlay（弹出层、菜单、字体选择、对话框、命令面板）里的元素不用 `AutoFocus`。overlay 在 `PopoverBase` / `DialogBase` 的构建函数跑完以后才记下打开前的焦点，用 `AutoFocus` 会让它记成 overlay 自己，关闭后焦点回不到原来的元素。
+   - 正确做法：打开时置一个标志；`PopoverBase` / `DialogBase` 返回之后，对要聚焦的元素调用一次 `Focus()`，然后清掉标志。mygo 自己画的菜单也是这样做的（`ui/popovermenu.go`）。关闭时由 mygo 把焦点还回去。
 7. **agent 打开的标签带标记**：标签名后面一个 `TextMuted` 的小圆点，全文只用这一种表示。用户钉住的标签显示图钉，agent 的内容不会替换它（protocol §5.6 第 3 条）。
 
 ## 9. 组件
 
-mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Select 和 PopoverMenu 用 Accent 填充高亮项；Modal 的阴影写死在代码里；Split 不能收起；`Button.Background()` 会让悬停态失效。所以下表这些组件都基于 `*Base` 控件自己画，只读 token。没列出的内置控件（TextInput、Scroll、Checkbox、Slider）通过 §4.2 的映射直接使用。
+mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Select 和 PopoverMenu 用 Accent 填充高亮项；PopoverMenu 还不能放图标、没有危险项的样式、阴影和行高写死；Modal 的阴影写死在代码里；Split 不能收起；`Button.Background()` 会让悬停态失效。所以下表这些组件都基于 `*Base` 控件自己画，只读 token。没列出的内置控件（TextInput、Scroll、Checkbox、Slider）通过 §4.2 的映射直接使用。
 
 | 组件 | 基于 | 要点 |
 |---|---|---|
@@ -407,13 +420,14 @@ mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Se
 | 标签条 | `TabsBase` 或自绘行 | 选中项叠加 `StateActive`、字重 500 |
 | 分段控件 | `SegmentedBase` | 选中的那一格用 `Overlay` 底加细阴影，指示块滑动（`Match`） |
 | 开关 | `SwitchBase` | 打开时用 `Inverse` 填充 |
-| 下拉、字体选择 | `SelectBase` / `ComboboxBase` | 字体列表里每一行用那个字体本身来显示；只构建可见的行（DirectWrite 的缓存有上限） |
+| 下拉 | `SelectBase` | 选项少的下拉（有效期、行高这类）。`SelectBase` 的方向键只在当帧构建过的项之间移动，所以选项要全部构建 |
+| 字体选择 | `PopoverBase` 加 `TextInputBase` 和 `ui.List` | 字体列表里每一行用那个字体本身来显示，只构建可见的行（DirectWrite 的缓存有上限），所以不能用 `SelectBase` / `ComboboxBase`（理由见上一行）。和命令面板（§9.9）一样，高亮的下标自己维护，上下键用 `Element.Shortcut` 处理，Enter 用输入框的 `Submitted()`（输入框有焦点时 Enter 不经过 `Shortcut`），用 `ListState.ScrollIntoView` 让高亮行保持可见；输入框按名字筛选，打开时按 §8 第 6 条的做法聚焦 |
 | 输入框 | 内置 TextInput | 掩码输入框右侧带"临时显示"的眼睛按钮；多行输入框最少 4 行，等宽字体 |
-| 菜单 | `Element.PopoverMenu` / `PopoverMenuButton`，触发元素外面套 `ui.Themed`，把 Accent 换成中性色 | 菜单取触发元素所在的主题。不用原生菜单：原生菜单不跟随字体和颜色。内容见 §9.16 |
-| 弹出层 | `PopoverBase` | `Elevation.Pop`，`Motion.Base` 入场 |
-| tooltip | 内置 `Element.Tooltip` | 用 `ui.Theme` 的 Inverse / InverseText，也就是 `Inverse` 底、`OnInverse` 字，字号比 FontSize 小 1；阴影和出现延迟由 mygo 决定。有快捷键的在文字后面附上。观感不满意再换成基于 `TooltipBase` 的版本 |
-| 对话框 | `DialogBase` | 只给用户自己打开的界面用（§8 第 6 条） |
-| toast | `ToastViewportBase` / `ToastBase` | 右下角，宽 360，`Overlay` 底，左侧放带级别底色的图标 |
+| 菜单 | `PopoverBase` 自写 | 面板和弹出层一样。行高 `Height.MenuRow`，每行是图标、文字、右侧的快捷键（`TextSecondary`）。高亮行叠加 `StateHover`，除危险项外，行里只用 `Text` 和 `TextSecondary`（§5.2）。键盘：上下键移动高亮并跳过禁用项和分隔线，Home、End，输入首字母跳到对应的项，Enter 执行，Esc 关闭；打开时按 §8 第 6 条的做法拿走焦点，关闭时 mygo 把焦点还给原来的元素。没有子菜单。不用原生菜单：原生菜单不跟随字体和颜色。内容和打开方式见 §9.16 |
+| 弹出层 | `PopoverBase` | `Overlay` 底，`Radius.Lg`，`Elevation.Pop`，`Motion.Base` 入场（透明度和缩放，§7.3） |
+| tooltip | 内置 `Element.Tooltip` | 用 `ui.Theme` 的 Inverse / InverseText，也就是 `Inverse` 底、`OnInverse` 字，字号比 FontSize 小 1；阴影、出现延迟和进出场都由 mygo 决定，不套 `Motion.Base`。有快捷键的在文字后面附上。观感不满意再换成基于 `TooltipBase` 的版本 |
+| 对话框 | `DialogBase` | 只给用户自己打开的界面用（§8 第 6 条）。进出场只做淡入淡出，`Transition` 挂在遮罩上（§7.3） |
+| toast | `ToastViewportBase` / `ToastBase` | 右下角，宽 360，`Overlay` 底，左侧放带级别底色的图标。视口每帧都建，没有 toast 时也建（§7.3） |
 | 进度条 | 自绘 | 高 4，`Radius.Pill`，轨道用 `Hairline`，填充用 `Inverse` |
 | 转圈 | 自绘（§7.3 第一级） | 13 或 16，线宽 1.5，颜色跟随文字 |
 | 三栏布局 | 自写 Pane | 不用 `ui.Split`。可以拖动、有最小最大宽度、可以收起、双击恢复默认宽度，宽度保存在设置里 |
@@ -428,7 +442,7 @@ mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Se
 | 幽灵 | 透明，`TextSecondary` | 叠加 `StateHover`，文字变 `Text` | 叠加 `StateActive` | 透明度 40% |
 | 危险 | 透明，`Danger` | 叠加 `Danger` 12%，文字换成悬停色 | 叠加 `Danger` 18%，文字换成悬停色 | 透明度 40% |
 
-所有变体的键盘焦点都显示 `FocusRing`。
+所有变体的键盘焦点都显示 `FocusRing`，用 mygo 自带的环（§5.1）。环画在元素外面 3 px 的范围里，外层有 `Clip` 或 `Scroll` 时要留出这么多内边距，否则环会被裁掉。
 
 危险按钮的悬停色：`Danger` 叠在自己 12% 或 18% 的底色上不到 4.5:1（深色 `Overlay` 上低到 3.2），所以悬停和按下时的文字从 `Danger` 起向 `Text` 每次混 1%，直到在四层底色叠两种底色后都达标：深色约 `#EE9A88`，浅色约 `#903726`，由主题包计算。
 
@@ -522,8 +536,8 @@ mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Se
 
 - **打开方式**：Ctrl+Shift+P。不用 Ctrl+K，因为窗口快捷键先于终端收到按键，会抢走 shell 的 kill-line。
 - **外观**：顶部居中，宽 560，`Radius.Xl`，`Elevation.Pop`。
-- **实现**：基于 `DialogBase`，里面放 `TextInputBase` 并自动聚焦。
-  - 高亮的下标自己维护，上下键和 Enter 用 `Element.Shortcut` 处理，模糊匹配也自己写。
+- **实现**：基于 `DialogBase`，里面放 `TextInputBase`，打开时按 §8 第 6 条的做法聚焦。
+  - 高亮的下标自己维护，上下键用 `Element.Shortcut` 处理，Enter 用输入框的 `Submitted()`（输入框有焦点时 Enter 不经过 `Shortcut`），模糊匹配也自己写。
   - 不套 `ComboboxBase`：它的 Esc 先关列表、失焦也关列表，和面板的交互对不上。
 - **结果**：按"命令 / 会话 / 设置"分组，每行显示图标、名称（匹配的字加粗）和快捷键。高亮行按 §5.2 改用 `TextSecondary`。底部一行写操作提示。
 
@@ -666,7 +680,15 @@ origin 解析不到会话的内容（protocol §5.6 第 1 条）放进"未归属
 
 ### 9.16 右键菜单
 
-都用 `PopoverMenu`。每一项是图标加文字，右侧附快捷键，危险项用 `Danger` 文字并放在最后、用分隔线隔开。
+都用 §9 的自写菜单，终端的菜单能不能也用待验证（见下文）。每一项是图标加文字，右侧附快捷键。危险项放在最后、用分隔线隔开，平时用 `Danger` 文字；高亮时和危险按钮的悬停态一样，叠加 `Danger` 12%，文字换成悬停色（§9.1），不叠加 `StateHover`。
+
+- **打开位置**：右键在指针所在的位置打开，做法和 mygo 自己画的菜单相同（`ui/popovermenu.go`）。
+  - 用 `HandleInput` 记下右键按下的位置。`InputEvent` 的 X、Y 本来就是相对目标元素的坐标。
+  - 在 `ui.Overlay` 里建一个带 `Key` 的零尺寸锚点，用 `AttachTo` 挂在目标元素的左上角，再用 `Margin` 偏移到记下的位置。锚点要在目标元素之后、同一帧里构建。
+  - 弹出层挂在这个锚点上。
+  - 有焦点时按菜单键或 Shift+F10，菜单在元素下方打开。
+  - 会话行的"更多"按钮打开的也是这种菜单。
+- **终端的右键**：现在由终端插件处理。插件占用了终端元素的 `HandleInput`，并挂着系统原生的 `ContextMenu`（复制、粘贴、全选、清屏），没有自定义菜单的入口。程序接管鼠标时（比如 tmux 开了 mouse），右键交给程序，按住 Shift 才轮到终端。自写菜单能不能接管终端的右键还没验证（§13）；接管不了，终端就沿用插件的原生菜单。
 
 | 对象 | 菜单项 |
 |---|---|
@@ -782,14 +804,13 @@ origin 解析不到会话的内容（protocol §5.6 第 1 条）放进"未归属
 | 级别 | 检查内容 |
 |---|---|
 | 1 单元测试 | ① 对比度测试：两种模式、高对比度开关、窑红和一组 Windows 强调色的每种组合下，每一对"文字/底色"和"圆点/底色"都满足 §5.2，底色集合按 §5.2 各条；只用 `Text` 和 `TextSecondary` 的行单独检查。② 扫描源码：主题包以外没有颜色字面量。③ i18n 目录测试：zh-Hans 缺 key、参数名不一致、plural 缺类别、源 key 缺 `@description` 都会报错；生成的代码要是最新的（`go generate` 之后 `git diff --exit-code`）。④ 扫描 `ui.Text` 等函数的字符串字面量参数，找出硬编码的界面文字。⑤ 不可信文本的清洗函数：控制字符、双向控制符、换行、超长、URL userinfo、punycode |
-| 2 无窗口界面测试 | ① 主界面、五种抽屉状态、设置页、各种卡片和空状态，按 {深色, 浅色} × {zh-Hans, en, en-XA} 用 `tt.Image()` 导出截图，用 `c.DisableAnimations()` 保证画面稳定，导出后自己看一遍。② en-XA 下 `tt.Texts()` 除了白名单里的数据（会话名、路径、终端内容），都带方括号。③ 焦点测试：模拟 agent 请求出现，断言焦点还在终端上、当前标签没有变。④ 误点测试：卡片出现后 500 ms 内的点击不触发"允许"。⑤ 用 `tt.Advance` 确认弹出层和对话框的进出动画能播放（§13）。字体列表在测试里换成固定的列表，因为 Linux 上没有 Segoe 和雅黑 |
+| 2 无窗口界面测试 | ① 主界面、五种抽屉状态、设置页、各种卡片和空状态，按 {深色, 浅色} × {zh-Hans, en, en-XA} 用 `tt.Image()` 导出截图，用 `c.DisableAnimations()` 保证画面稳定，导出后自己看一遍。② en-XA 下 `tt.Texts()` 除了白名单里的数据（会话名、路径、终端内容），都带方括号。③ 焦点测试：模拟 agent 请求出现，断言焦点还在终端上、当前标签没有变。④ 误点测试：卡片出现后 500 ms 内的点击不触发"允许"。⑤ 进出场测试：弹出层和对话框各开、关一次，用 `tt.Advance` 走到时长的一半，用 `tt.Image()` 采样面板区域的像素，断言透明度在 0 和 1 之间。退场期间 `tt.Texts()` 和 `tt.Find` 已经找不到面板，所以不能用它们判断；这个测试也不调用 `DisableAnimations`。它同时守着"根 view 调用 `ToastViewportBase` 让 overlay 的根元素常驻"这一 mygo 实现细节（§7.3）。字体列表在测试里换成固定的列表，因为 Linux 上没有 Segoe 和雅黑 |
 | 4 Windows 真机 | ① 字体的实际渲染（ClearType、中文回退、emoji，以及 §6.1 里 JetBrains Mono 没有的符号回退后在格子里是否对齐）。② `Segoe UI Variable` 在 `FontFamilies()` 里的确切名字。③ 中英文混排时行高是否稳定。④ 正式的浮层盖在 WebView 上时的绘制和点击，用 S5 的方法复测（SendInput、屏幕抓帧），并补测 150% 缩放（S5 只测了 100%）。⑤ 终端满屏输出时叠加状态点动画的帧耗时（`MYGO_FRAME_STATS=all`）。⑥ 用 `MYGO_LOCALE=en-XA` 启动看截断 |
 
 ## 13. 待定
 
 | 问题 | 怎么解决 |
 |---|---|
-| 弹出层和对话框的 Enter/Exit 过渡能不能播放（overlay 的父元素在首次打开那一帧才创建） | 级别 2 用 `tt.Advance` 实测。不能播放的话，自己维护一个"正在关闭"的状态，关闭时用 `AnimateTo` 把透明度降到 0 再移除 |
 | WebView 不在前台标签里时能不能加载、能不能截图（PROGRESS 的 S2） | 决定 §3.2 第 5 条用不用 warning 和 `not_ready` |
 | 跳到最早待处理卡片的快捷键 | 和终端常用组合核对后定，写进 §9.17 |
 | 拖动窗口时终端 resize 要不要防抖 | 移植终端时用 `MYGO_FRAME_STATS` 看 tmux 重绘的开销再定 |
@@ -797,3 +818,5 @@ origin 解析不到会话的内容（protocol §5.6 第 1 条）放进"未归属
 | 要不要内嵌 Symbols Nerd Font | 等有 agent 或提示符用到 Powerline 以外的图标再说 |
 | 内嵌字体改名以后，三个字重是否归在同一个家族下；没有斜体文件时终端斜体怎么显示 | 级别 4 实测。字重散开的话，每个字重单独注册并在 token 里按字重选家族名；斜体退回正体可以接受 |
 | 样稿画布是外部链接 | 参考界面做出来以后，把 `ui.Tester` 的截图基准放进仓库，作为长期的视觉参照 |
+| 图标线宽：`stroke-width` 1.5 按 24 格的 viewBox 缩放，13、16、20 号画出来约 0.8、1.0、1.25 px | 级别 4 看三种尺寸在 100% 和 150% 缩放下的实际效果。发虚的话按尺寸换算线宽，每个尺寸单独解析一份 SVG |
+| 终端的右键能不能用自写菜单（§9.16） | 实现终端浮岛时实测。按源码（`plugins/terminal/view.go`），`Options.RightClick` 不是 `RightClickContextMenu` 时插件会吞掉右键，外层多半拿不到；要看有没有别的办法拿到右键和位置。拿不到就沿用插件的原生菜单 |
