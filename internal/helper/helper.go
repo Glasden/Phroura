@@ -1,0 +1,367 @@
+// Package helper is the server side of glaterm: the "glaterm" CLI that
+// coding agents run on the server to use the terminal over channel A
+// (docs/protocol.md §5, §7). It is built for linux/amd64 and linux/arm64
+// with CGO_ENABLED=0 and depends on nothing but the standard library and
+// /proc (AGENTS.md invariant 7).
+//
+// This build implements ping, preview, version and help; the other
+// commands of §7.1 report that they are unsupported.
+package helper
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/user"
+	"sync"
+	"time"
+
+	"glaterm/internal/proto"
+	"glaterm/internal/version"
+)
+
+// Env is the environment the CLI runs in: Run reads the process's
+// environment only through it, so tests can fake it. A nil function acts
+// as if its value were unavailable: Getenv returns "", Getwd and HomeDir
+// fail and Getppid returns 0. An empty ProcRoot turns agent detection off.
+type Env struct {
+	// Getenv returns an environment variable, "" when it is unset.
+	Getenv func(string) string
+	// Getwd returns the working directory.
+	Getwd func() (string, error)
+	// Getppid returns the process ID of the parent.
+	Getppid func() int
+	// ProcRoot is where procfs is mounted, normally "/proc".
+	ProcRoot string
+	// Now returns the current time. The commands of this build do not
+	// need it.
+	Now func() time.Time
+	// HomeDir returns the home directory, asked when $HOME is unset.
+	HomeDir func() (string, error)
+}
+
+func (e Env) getenv(key string) string {
+	if e.Getenv == nil {
+		return ""
+	}
+	return e.Getenv(key)
+}
+
+// getwd returns the working directory, "" when it is unknown.
+func (e Env) getwd() string {
+	if e.Getwd == nil {
+		return ""
+	}
+	dir, err := e.Getwd()
+	if err != nil {
+		return ""
+	}
+	return dir
+}
+
+func (e Env) getppid() int {
+	if e.Getppid == nil {
+		return 0
+	}
+	return e.Getppid()
+}
+
+// errNoHome is returned by homeDir when no home directory is known.
+var errNoHome = errors.New("no home directory")
+
+// homeDir returns $HOME, or else what HomeDir returns.
+func (e Env) homeDir() (string, error) {
+	if home := e.getenv("HOME"); home != "" {
+		return home, nil
+	}
+	if e.HomeDir == nil {
+		return "", errNoHome
+	}
+	home, err := e.HomeDir()
+	if err != nil || home == "" {
+		return "", errNoHome
+	}
+	return home, nil
+}
+
+// Main runs the CLI in the process's real environment with args, the
+// command line without the program name, and returns the exit code
+// (§7.3) for os.Exit.
+func Main(args []string, stdout, stderr io.Writer) int {
+	return Run(osEnv(), args, stdout, stderr)
+}
+
+// osEnv returns the process's real environment.
+func osEnv() Env {
+	return Env{
+		Getenv:   os.Getenv,
+		Getwd:    os.Getwd,
+		Getppid:  os.Getppid,
+		ProcRoot: "/proc",
+		Now:      time.Now,
+		HomeDir: func() (string, error) {
+			u, err := user.Current() // reads /etc/passwd when built without cgo
+			if err != nil {
+				return "", err
+			}
+			return u.HomeDir, nil
+		},
+	}
+}
+
+// Run runs the CLI in env with args, the command line without the program
+// name, writing results to stdout and messages to stderr, and returns the
+// exit code (§7.3). Writers that have a Flush method are flushed after
+// every message on stderr and before Run returns.
+func Run(env Env, args []string, stdout, stderr io.Writer) int {
+	c := &cli{env: env, stdout: stdout, stderr: &syncWriter{w: stderr}}
+	defer flush(stderr)
+	defer flush(stdout)
+	return c.run(args)
+}
+
+// cli is one run of the CLI.
+type cli struct {
+	env    Env
+	stdout io.Writer   // written only by the goroutine of Run
+	stderr *syncWriter // also written by the connection's reader goroutine
+}
+
+// Synopses of the commands, printed after a usage error.
+const (
+	usageMain    = `usage: glaterm <command> [arguments]; run "glaterm help" for the commands`
+	usagePing    = "usage: glaterm ping [--json]"
+	usagePreview = "usage: glaterm preview <port|URL> [--title T] [--port-wait S] [--wait S] [--no-reload] [--json]"
+	usageVersion = "usage: glaterm version [--json]"
+)
+
+// previewFlagsHelp describes the flags of preview.
+const previewFlagsHelp = `    --title T       title of the preview tab, at most 40 characters
+    --port-wait S   wait up to S seconds (0-300) for the port to listen
+    --wait S        wait up to S seconds (0-600) for the user when glaterm
+                    asks them to confirm, as for a page that is not on
+                    this server (default 60)
+    --no-reload     switch to an open preview of the URL, do not reload it
+    --json          print the raw result as JSON
+`
+
+// helpText is printed by "glaterm help".
+const helpText = `glaterm lets coding agents on this server use the glaterm terminal.
+
+usage: glaterm <command> [arguments]
+
+commands:
+  ping                check that glaterm is connected (exit code 3 if not)
+  preview <port|URL>  open a web page in glaterm's preview pane; pages on
+                      this server go through a tunnel
+` + previewFlagsHelp + `  version [--json]    print the version
+  help                print this help
+
+The target of preview is a port (5173, :5173), host:port[/path]
+(localhost:5173/admin) or an http(s) URL.
+Commands that talk to glaterm accept --json to print the raw result.
+
+exit codes: 0 ok, 1 error, 2 usage, 3 not connected, 4 denied,
+5 waiting for the user (run: glaterm wait <id>), 6 not found
+`
+
+// unsupported holds the commands of §7.1 this build does not implement.
+var unsupported = map[string]bool{
+	"screenshot": true,
+	"open":       true,
+	"diff":       true,
+	"tunnel":     true,
+	"secret":     true,
+	"pick":       true,
+	"download":   true,
+	"wait":       true,
+	"cancel":     true,
+	"copy":       true,
+	"notify":     true,
+	"status":     true,
+	"serve":      true,
+}
+
+// run dispatches to the command.
+func (c *cli) run(args []string) int {
+	if len(args) == 0 {
+		return c.usageError("missing command", usageMain)
+	}
+	cmd, rest := args[0], args[1:]
+	switch cmd {
+	case "help", "-h", "--help":
+		io.WriteString(c.stdout, helpText)
+		return proto.ExitOK
+	case "version":
+		return c.version(rest)
+	case "ping":
+		return c.ping(rest)
+	case "preview":
+		return c.preview(rest)
+	case "hook":
+		// §7.5 and AGENTS.md invariant 6: a hook exits 0 at once and
+		// prints nothing, whatever happens. Not implemented yet.
+		return proto.ExitOK
+	}
+	if unsupported[cmd] {
+		return c.fail(proto.Errorf(proto.CodeUnsupported, "%s is not implemented in this build", cmd))
+	}
+	return c.usageError(fmt.Sprintf("unknown command %q", cmd), usageMain)
+}
+
+// version prints the version; it works offline.
+func (c *cli) version(args []string) int {
+	f, err := parseArgs(args, flagSpec{"json": false})
+	if err != nil {
+		return c.usageError(err.Error(), usageVersion)
+	}
+	if f.help {
+		fmt.Fprintln(c.stdout, usageVersion)
+		return proto.ExitOK
+	}
+	if len(f.args) > 0 {
+		return c.usageError("version takes no arguments", usageVersion)
+	}
+	if f.bools["json"] {
+		b, err := json.Marshal(struct {
+			Version  string `json:"version"`
+			Protocol int    `json:"protocol"`
+		}{version.Version, proto.Version})
+		if err != nil {
+			return c.fail(err)
+		}
+		c.stdout.Write(append(b, '\n'))
+		return proto.ExitOK
+	}
+	fmt.Fprintf(c.stdout, "glaterm %s (protocol %d)\n", version.Version, proto.Version)
+	return proto.ExitOK
+}
+
+// ping checks that the terminal answers.
+func (c *cli) ping(args []string) int {
+	f, err := parseArgs(args, flagSpec{"json": false})
+	if err != nil {
+		return c.usageError(err.Error(), usagePing)
+	}
+	if f.help {
+		fmt.Fprintln(c.stdout, usagePing)
+		return proto.ExitOK
+	}
+	if len(f.args) > 0 {
+		return c.usageError("ping takes no arguments", usagePing)
+	}
+	s, err := c.connect()
+	if err != nil {
+		return c.fail(err)
+	}
+	defer s.close()
+	raw, err := s.call(proto.MethodPing, nil, pingTimeout)
+	if err != nil {
+		return c.fail(err)
+	}
+	if code, ok := c.pending(raw, f.bools["json"]); ok {
+		return code
+	}
+	var r proto.PingResult
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return c.fail(errBadAnswer)
+	}
+	if f.bools["json"] {
+		c.printRaw(raw)
+		return proto.ExitOK
+	}
+	line := "connected to glaterm " + s.hello.Terminal
+	if s.hello.Session != nil {
+		line += " (session " + s.hello.Session.Name + ")"
+	}
+	fmt.Fprintln(c.stdout, line)
+	return proto.ExitOK
+}
+
+// pending handles a result that is still waiting for the user (§5.4,
+// §7.2): it reports whether raw is one, and the exit code.
+func (c *cli) pending(raw json.RawMessage, asJSON bool) (int, bool) {
+	var p proto.PendingResult
+	if json.Unmarshal(raw, &p) != nil || !p.Pending {
+		return 0, false
+	}
+	if asJSON {
+		c.printRaw(raw)
+	} else {
+		fmt.Fprintf(c.stdout, "pending %s — run: glaterm wait %s\n", p.RequestID, p.RequestID)
+	}
+	return proto.ExitPending, true
+}
+
+// printRaw prints a result as the terminal sent it, for --json.
+func (c *cli) printRaw(raw json.RawMessage) {
+	c.stdout.Write(append(append([]byte(nil), raw...), '\n'))
+}
+
+// onNotify hears the terminal's notifications, on the connection's
+// reader goroutine.
+func (c *cli) onNotify(method string, params json.RawMessage) {
+	if method != proto.NotifyRequestPending {
+		return
+	}
+	var p proto.RequestPendingParams
+	if json.Unmarshal(params, &p) != nil || p.RequestID == "" {
+		return
+	}
+	// Printed at once, so an agent whose command timeout kills the CLI
+	// still finds the ID in the partial output (§5.4).
+	c.stderr.printf("glaterm: waiting for user (%s). If this command is killed by a timeout, run: glaterm wait %s\n", p.RequestID, p.RequestID)
+}
+
+// exitError is an error the CLI prints after "glaterm: ", with its exit
+// code. Its message never holds the token (AGENTS.md invariant 3).
+type exitError struct {
+	msg  string
+	code int
+}
+
+func (e *exitError) Error() string { return e.msg }
+
+// fail prints err after "glaterm: " and returns its exit code: a
+// *proto.Error prints as "<reason>: <message>" (§7.2).
+func (c *cli) fail(err error) int {
+	c.stderr.printf("glaterm: %s\n", err.Error())
+	if e, ok := proto.AsError(err); ok {
+		return e.ExitCode()
+	}
+	var ee *exitError
+	if errors.As(err, &ee) {
+		return ee.code
+	}
+	return proto.ExitError
+}
+
+// usageError prints a usage error and the synopsis, and returns the exit
+// code of usage errors.
+func (c *cli) usageError(problem, synopsis string) int {
+	c.stderr.printf("glaterm: usage: %s\n%s\n", problem, synopsis)
+	return proto.ExitUsage
+}
+
+// syncWriter serializes writes to stderr, which both the command and the
+// connection's reader goroutine write to, flushing after each message.
+type syncWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (s *syncWriter) printf(format string, args ...any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fmt.Fprintf(s.w, format, args...)
+	flush(s.w)
+}
+
+// flush flushes w if it buffers.
+func flush(w io.Writer) {
+	if f, ok := w.(interface{ Flush() error }); ok {
+		f.Flush()
+	}
+}
