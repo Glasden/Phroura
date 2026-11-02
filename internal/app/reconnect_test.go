@@ -210,6 +210,8 @@ func newReconnectApp(t *testing.T, dial func(context.Context) (*ssh.Client, erro
 					return proto.TmuxSnapshot{Sessions: []proto.TmuxSession{tmuxSession("one", "/home/u/project", 1)}}, nil
 				case proto.MethodSessionsList:
 					return proto.SessionsListResult{}, nil
+				case proto.MethodPortsSubscribe:
+					return proto.PortsSnapshot{}, nil
 				}
 				return nil, proto.Errorf(proto.CodeMethodNotFound, "unknown method")
 			}})

@@ -45,6 +45,13 @@ var screens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{tx.DiffBase("main"), tx.DiffStaged(), tx.ActivityAllowed(tx.ConfirmTunnel())}
 		}},
+	// Six ports in the status bar, four as chips and "+2", the prompt for
+	// a new one above its chip (§9.11.6).
+	{name: "main-ports", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model { return portsModel(t, l, now) },
+		want: func(tx locales.Messages) []string {
+			return []string{tx.PortNew(), tx.PortPreview(), tx.PortIgnore(), tx.PortMute(), "+2"}
+		}},
 	{name: "main-expanded", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, true)

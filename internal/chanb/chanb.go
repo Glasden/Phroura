@@ -21,13 +21,16 @@ import (
 // Close, call RPC methods synchronously, or wait for another callback. Hello is
 // safe inside callbacks. UI users post back to their UI thread.
 type Options struct {
-	HelperPath     string
-	TmuxSocket     string
-	TmuxIntervalMs int
-	OnHello        func(proto.ServeHelloResult)
-	OnTmux         func(proto.TmuxSnapshot)
-	OnState        func(State)
-	Logf           func(format string, args ...any)
+	HelperPath      string
+	TmuxSocket      string
+	TmuxIntervalMs  int
+	PortsIntervalMs int
+	OnHello         func(proto.ServeHelloResult)
+	OnTmux          func(proto.TmuxSnapshot)
+	// OnPorts enables ports.subscribe and receives complete snapshots.
+	OnPorts func(proto.PortsSnapshot)
+	OnState func(State)
+	Logf    func(format string, args ...any)
 	// Dial replaces SSH exec in tests. It must honor ctx; closing its returned
 	// stream must unblock reads and writes. It owns no shared SSH connection.
 	Dial    func(ctx context.Context) (io.ReadWriteCloser, error)
@@ -155,20 +158,27 @@ func (c *Client) serve() (err error, stable bool) {
 	}
 	started := time.Now()
 	var notifications uint64
+	ports := portsSubscription{onSnapshot: c.opts.OnPorts}
 	// retired, under callbacks, silences a reader this serve no longer
 	// waits for (see the deferred cleanup).
 	retired := false
 	conn := proto.NewConn(rwc, proto.ConnOptions{OnNotify: func(method string, params json.RawMessage) {
-		if method != proto.NotifyTmuxChanged {
-			return
-		}
-		var snapshot proto.TmuxSnapshot
-		valid := json.Unmarshal(params, &snapshot) == nil && snapshot.Sessions != nil
 		c.callbacks.Lock()
 		defer c.callbacks.Unlock()
 		if retired || c.ctx.Err() != nil {
 			return
 		}
+		if method == proto.NotifyPortsChanged && c.opts.OnPorts != nil {
+			if !ports.changed(params) && c.opts.Logf != nil {
+				c.opts.Logf("channel B: invalid ports.changed params")
+			}
+			return
+		}
+		if method != proto.NotifyTmuxChanged {
+			return
+		}
+		var snapshot proto.TmuxSnapshot
+		valid := json.Unmarshal(params, &snapshot) == nil && snapshot.Sessions != nil
 		if !valid {
 			// Do not log remote params or decoding errors that may echo them.
 			if c.opts.Logf != nil {
@@ -256,6 +266,17 @@ func (c *Client) serve() (err error, stable bool) {
 		if notifications == before && c.opts.OnTmux != nil {
 			c.opts.OnTmux(snapshot)
 		}
+		c.callbacks.Unlock()
+	}
+	if c.opts.OnPorts != nil {
+		var snapshot proto.PortsSnapshot
+		err = setupCall(c.ctx, conn, proto.MethodPortsSubscribe,
+			proto.PortsSubscribeParams{IntervalMs: c.opts.PortsIntervalMs}, &snapshot)
+		if err != nil {
+			return err, false
+		}
+		c.callbacks.Lock()
+		ports.initial(snapshot)
 		c.callbacks.Unlock()
 	}
 	if c.ctx.Err() != nil {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"time"
 
 	"glaterm/internal/chana"
@@ -85,6 +86,11 @@ func (a *App) ShowPreview(ctx context.Context, p chana.Preview) ([]string, error
 			return
 		}
 		a.AfterFrame()
+		// Channel A can create the same localhost tunnel before a port click.
+		if u, err := url.Parse(p.AgentURL); err == nil && u.Hostname() == "localhost" && a.current != nil && a.live(a.current) {
+			a.portForwarded(a.current, p.Remote, p.Local)
+		}
+		defer a.syncPortPreviews()
 		// Content for no session the window can tell waits in the
 		// Unassigned tab (protocol §5.6 rule 1, DESIGN §9.11.7).
 		owner := unownedOwner
@@ -103,37 +109,12 @@ func (a *App) ShowPreview(ctx context.Context, p chana.Preview) ([]string, error
 			}
 		}
 		if tab == nil {
-			page, err := a.o.Platform.NewPage()
+			var err error
+			tab, err = a.newPreview(owner, p, true)
 			if err != nil {
-				done <- previewResult{err: proto.Errorf(proto.CodeNotReady, "the preview page is unavailable")}
+				done <- previewResult{err: err}
 				return
 			}
-			count, oldest := 0, -1
-			for i, t := range right.Tabs {
-				if t.Agent {
-					count++
-					if oldest < 0 && !t.Pinned && i != right.Chosen {
-						oldest = i
-					}
-				}
-			}
-			if count >= 5 {
-				if oldest < 0 {
-					page.Destroy()
-					done <- previewResult{err: proto.Errorf(proto.CodeNotReady, "all preview tabs are pinned or selected")}
-					return
-				}
-				a.destroyPage(right.Tabs[oldest].ID)
-			}
-			id := a.nextTab("p", &a.nextPreview)
-			model := &view.Preview{URL: p.URL, Remote: p.Remote, Local: p.Local, State: view.PreviewLoading, Page: page.View}
-			tab = &previewTab{id: id, owner: owner, page: page, model: model, dir: p.Origin.CWD, at: time.Now()}
-			if p.Origin.Agent != nil {
-				tab.agent = p.Origin.Agent.Kind
-			}
-			a.pages[id] = tab
-			right.Tabs = append(right.Tabs, view.RightTab{ID: id, Kind: view.TabPreview, Agent: true, Title: p.Title, Preview: model})
-			page.OnLoad(func(failedURL string, err error) { a.loaded(tab, failedURL, err) })
 		}
 		a.previewIDs[p.ID] = tab.id
 		if owner != a.m.Shown && owner != unownedOwner {
@@ -173,6 +154,48 @@ func (a *App) ShowPreview(ctx context.Context, p chana.Preview) ([]string, error
 	case <-a.ctx.Done():
 		return nil, context.Canceled
 	}
+}
+
+// newPreview creates a page and its tab on the UI thread. Only agent tabs
+// participate in the agent limit and its background-tab eviction policy.
+func (a *App) newPreview(owner string, p chana.Preview, agent bool) (*previewTab, error) {
+	right := a.rightPane(owner)
+	page, err := a.o.Platform.NewPage()
+	if err != nil {
+		return nil, proto.Errorf(proto.CodeNotReady, "the preview page is unavailable")
+	}
+	if agent {
+		count, oldest := 0, -1
+		for i, t := range right.Tabs {
+			if t.Agent {
+				count++
+				if oldest < 0 && !t.Pinned && i != right.Chosen {
+					oldest = i
+				}
+			}
+		}
+		if count >= 5 {
+			if oldest < 0 {
+				page.Destroy()
+				return nil, proto.Errorf(proto.CodeNotReady, "all preview tabs are pinned or selected")
+			}
+			a.destroyPage(right.Tabs[oldest].ID)
+		}
+	}
+	id := a.nextTab("p", &a.nextPreview)
+	model := &view.Preview{URL: p.URL, Remote: p.Remote, Local: p.Local, State: view.PreviewLoading, Page: page.View}
+	tab := &previewTab{id: id, owner: owner, page: page, model: model, dir: p.Origin.CWD, at: a.now()}
+	if p.Origin.Agent != nil {
+		tab.agent = p.Origin.Agent.Kind
+	}
+	a.pages[id] = tab
+	title := p.Title
+	if title == "" {
+		title = previewTitle(p.URL)
+	}
+	right.Tabs = append(right.Tabs, view.RightTab{ID: id, Kind: view.TabPreview, Agent: agent, Title: title, Preview: model})
+	page.OnLoad(func(failedURL string, err error) { a.loaded(tab, failedURL, err) })
+	return tab, nil
 }
 
 func (a *App) beginLoad(tab *previewTab, raw string, done chan previewResult) *previewLoad {
@@ -283,6 +306,7 @@ func (a *App) destroyPage(id string) {
 		return
 	}
 	delete(a.pages, id)
+	defer a.syncPortPreviews()
 	if tab.load != nil {
 		a.finishLoad(tab.load, previewResult{err: context.Canceled})
 	}

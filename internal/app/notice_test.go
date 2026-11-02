@@ -33,6 +33,8 @@ func TestOperationFailureNotices(t *testing.T) {
 				return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u", Tmux: proto.Tool{Available: true}}, nil
 			case proto.MethodTmuxSubscribe:
 				return proto.TmuxSnapshot{}, nil
+			case proto.MethodPortsSubscribe:
+				return proto.PortsSnapshot{}, nil
 			}
 			return nil, proto.Errorf(proto.CodeInternalError, sentinel).With("reason", sentinel)
 		}})

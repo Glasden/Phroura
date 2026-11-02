@@ -826,6 +826,126 @@ func (msgs Messages) PortPreviewing() string {
 	return Catalog.Format(msgs.locale, "portPreviewing", nil)
 }
 
+// PortMenu says "Port {port}"
+// in the language the app shows.
+//
+// Status bar: accessible name of a port's chip, which opens its menu
+// (preview, copy the local address). port is the server's port number.
+func PortMenu(port int) string { return In(i18n.Locale()).PortMenu(port) }
+
+// PortMenu says "Port {port}"
+// in the language of msgs.
+//
+// Status bar: accessible name of a port's chip, which opens its menu
+// (preview, copy the local address). port is the server's port number.
+func (msgs Messages) PortMenu(port int) string {
+	return Catalog.Format(msgs.locale, "portMenu", map[string]any{"port": port})
+}
+
+// PortPreview says "Preview"
+// in the language the app shows.
+//
+// Status bar: item of a port's menu and button of the new port prompt;
+// opens a web preview of the port in the shown session, forwarding it first
+// if needed.
+func PortPreview() string { return In(i18n.Locale()).PortPreview() }
+
+// PortPreview says "Preview"
+// in the language of msgs.
+//
+// Status bar: item of a port's menu and button of the new port prompt;
+// opens a web preview of the port in the shown session, forwarding it first
+// if needed.
+func (msgs Messages) PortPreview() string {
+	return Catalog.Format(msgs.locale, "portPreview", nil)
+}
+
+// PortPreviewNamed says "Preview {port}"
+// in the language the app shows.
+//
+// Status bar: item of the menu of ports the bar has no room for; opens a
+// web preview of that port. port is the port as the chip writes it, as
+// ':5173'.
+func PortPreviewNamed(port string) string { return In(i18n.Locale()).PortPreviewNamed(port) }
+
+// PortPreviewNamed says "Preview {port}"
+// in the language of msgs.
+//
+// Status bar: item of the menu of ports the bar has no room for; opens a
+// web preview of that port. port is the port as the chip writes it, as
+// ':5173'.
+func (msgs Messages) PortPreviewNamed(port string) string {
+	return Catalog.Format(msgs.locale, "portPreviewNamed", map[string]any{"port": port})
+}
+
+// PortCopyAddress says "Copy local address"
+// in the language the app shows.
+//
+// Status bar: item of a port's menu; copies the local address its tunnel
+// listens on, as http://localhost:5173. Disabled until the port is
+// forwarded.
+func PortCopyAddress() string { return In(i18n.Locale()).PortCopyAddress() }
+
+// PortCopyAddress says "Copy local address"
+// in the language of msgs.
+//
+// Status bar: item of a port's menu; copies the local address its tunnel
+// listens on, as http://localhost:5173. Disabled until the port is
+// forwarded.
+func (msgs Messages) PortCopyAddress() string {
+	return Catalog.Format(msgs.locale, "portCopyAddress", nil)
+}
+
+// PortIgnore says "Ignore"
+// in the language the app shows.
+//
+// Status bar: button of the new port prompt; hides the port from the status
+// bar until glaterm restarts.
+func PortIgnore() string { return In(i18n.Locale()).PortIgnore() }
+
+// PortIgnore says "Ignore"
+// in the language of msgs.
+//
+// Status bar: button of the new port prompt; hides the port from the status
+// bar until glaterm restarts.
+func (msgs Messages) PortIgnore() string {
+	return Catalog.Format(msgs.locale, "portIgnore", nil)
+}
+
+// PortMute says "Don't notify about this port"
+// in the language the app shows.
+//
+// Status bar: button of the new port prompt; this port no longer brings up
+// the prompt until glaterm restarts. It stays in the status bar.
+func PortMute() string { return In(i18n.Locale()).PortMute() }
+
+// PortMute says "Don't notify about this port"
+// in the language of msgs.
+//
+// Status bar: button of the new port prompt; this port no longer brings up
+// the prompt until glaterm restarts. It stays in the status bar.
+func (msgs Messages) PortMute() string {
+	return Catalog.Format(msgs.locale, "portMute", nil)
+}
+
+// PortMore says "{count, plural, one {# more port} other {# more ports}}"
+// in the language the app shows.
+//
+// Status bar: accessible name and tooltip of the '+n' chip holding the
+// ports the bar has no room for; it opens a menu of them. count is how
+// many.
+func PortMore(count int) string { return In(i18n.Locale()).PortMore(count) }
+
+// PortMore says "{count, plural, one {# more port} other {# more ports}}"
+// in the language of msgs.
+//
+// Status bar: accessible name and tooltip of the '+n' chip holding the
+// ports the bar has no room for; it opens a menu of them. count is how
+// many.
+func (msgs Messages) PortMore(count int) string {
+	return Catalog.Format(msgs.locale, "portMore", map[string]any{"count": count})
+}
+
 // SidebarSessions says "Sessions"
 // in the language the app shows.
 //

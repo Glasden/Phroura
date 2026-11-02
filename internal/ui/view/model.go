@@ -118,6 +118,9 @@ type Model struct {
 	Drawer   Drawer
 
 	Ports []Port
+	// PortPrompt is the remote port to offer preview for, or zero. The view
+	// owns its timer and sends DoPortDismissPrompt when it expires.
+	PortPrompt int
 	// Helper is the helper on the server (protocol §3): checked and
 	// deployed as the connection comes up.
 	Helper Helper
@@ -436,8 +439,12 @@ type Drawer struct {
 // Port is a port listening on the server (§9.11.6).
 type Port struct {
 	Remote, Local int
-	New           bool // not yet seen by the user
-	Previewing    bool // a preview shows it
+	LocalURL      string // http://localhost:<Local>; empty until forwarded
+	Process       string // untrusted server text; sanitize before displaying
+	Command       string // untrusted server text; sanitize before displaying
+	Dir           string // untrusted server path; sanitize before displaying
+	New           bool   // not yet seen by the user
+	Previewing    bool   // a preview shows it
 }
 
 // ActivityKind is what an entry of the activity log records.
@@ -684,6 +691,7 @@ type Action struct {
 	Tab     string // a right island tab's ID
 	Name    string // a session's name the user typed; the host, for DoConnect and DoForgetHost
 	ID      string // an agent conversation's ID, for DoResume
+	Port    int    // the remote port, for DoPort*; zero dismisses the current prompt
 }
 
 // ActionKind is the kind of an Action.
@@ -735,6 +743,10 @@ const (
 	// DoRetryConnection retries immediately while reconnecting, or reconnects
 	// while disconnected; corresponds to conn.Manager.RetryNow.
 	DoRetryConnection
+	DoPortPreview       // forward Port if needed, then show it in the shown session
+	DoPortIgnore        // hide Port for this run on this host
+	DoPortMute          // stop prompts for Port for this run on this host
+	DoPortDismissPrompt // clear the prompt if it is for Port (or Port is zero)
 )
 
 // do sends a to m.Do.

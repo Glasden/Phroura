@@ -97,6 +97,8 @@ type App struct {
 	historyTimer                 func()                 // UI thread: cancels a sessions.list to come
 	retryTimer                   func()                 // UI thread: cancels the reconnect countdown
 	retryGeneration              uint64                 // rejects already queued countdown callbacks
+	ignoredPorts                 map[int]bool           // UI thread; this run on this host
+	mutedPorts                   map[int]bool           // UI thread; this run on this host
 
 	// No I/O or Post while holding mu. Workers register resources before
 	// posting them, so teardown also owns resources whose UI post never runs.
@@ -202,6 +204,7 @@ func (a *App) AfterFrame() {
 	a.snapshot, a.routes = s, routes
 	a.mu.Unlock()
 	a.syncTitle()
+	a.syncPortPreviews()
 }
 
 // editSession changes the row of the session named name, if it has one.
@@ -402,6 +405,10 @@ func (a *App) do(action view.Action) {
 		return
 	}
 	switch action.Kind {
+	case view.DoPortPreview:
+		a.previewPort(action.Port)
+	case view.DoPortIgnore, view.DoPortMute, view.DoPortDismissPrompt:
+		a.portAction(action)
 	case view.DoRetryConnection:
 		if a.manager != nil {
 			a.manager.RetryNow()

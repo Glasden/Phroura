@@ -37,6 +37,9 @@ type connection struct {
 	serve     *chanb.Client // channel B, started once the helper is ready
 	retiring  bool          // UI thread; cleanup is owned by App.workers after removal
 	closeOnce sync.Once
+	// Port history survives serve restarts, but belongs to this SSH connection.
+	portsReady bool
+	ports      map[int]view.Port // UI thread; includes ports no longer listening
 	// restore reopens the tabs of the connection this one replaced, once
 	// its helper is checked (ADR-0005's order); nil when nothing waits.
 	// UI thread.
@@ -190,6 +193,7 @@ func (a *App) onState(s conn.State) {
 
 // disconnect is idempotent: terminal content stays until replacement PTYs open.
 func (a *App) disconnect() {
+	a.m.Ports, a.m.PortPrompt = nil, 0
 	a.m.Host.Latency = 0
 	a.m.ChannelA = view.ChanAPending
 	a.m.Helper = view.Helper{}
@@ -278,6 +282,7 @@ func (a *App) onConnected(client *ssh.Client, _ bool) {
 			a.retireConnection(old)
 		}
 		a.current = c
+		a.m.Ports, a.m.PortPrompt = nil, 0
 		if old != nil {
 			// ADR-0005's order: the helper, then the tabs. The helper's
 			// check and upload take SSH sessions of their own, which tabs

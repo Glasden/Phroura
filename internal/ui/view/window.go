@@ -193,12 +193,7 @@ func statusBar(c *ui.Context, t *theme.Tokens, m *Model) {
 		}
 		if len(m.Ports) > 0 {
 			rule(c, t, 12)
-			ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Shrink(0).Children(func() {
-				icon(c, icons.Cable, t.Icon.Small, t.Color.TextMuted)
-				for _, p := range m.Ports {
-					portChip(c, t, p)
-				}
-			})
+			statusPorts(c, t, m)
 		}
 		if m.Panes.RightHidden {
 			rule(c, t, 12)
@@ -322,30 +317,6 @@ func problemText(tx locales.Messages, p ConnProblem, alias string) string {
 		return tx.ConnFailed(alias)
 	}
 	return tx.ConnDisconnected()
-}
-
-// portChip is a port's chip in the status bar (§9.7, §9.11.6): new ports
-// on AccentSoft until the user has seen them.
-func portChip(c *ui.Context, t *theme.Tokens, p Port) {
-	tx := locales.In(c.Locale())
-	st := t.Chip.Port
-	label := ""
-	switch {
-	case p.New:
-		st, label = t.Chip.NewPort, tx.PortNew()
-	case p.Previewing:
-		label = tx.PortPreviewing()
-	}
-	chip(c, t, st, func() {
-		port := ":" + strconv.Itoa(p.Remote)
-		if p.Local != 0 && p.Local != p.Remote {
-			port += " → " + strconv.Itoa(p.Local)
-		}
-		mono(c, t, port, t.Type.Caption, st.Text)
-		if label != "" {
-			text(c, label, t.Type.Caption, st.Text)
-		}
-	})
 }
 
 // showNotices shows the app's notices as toasts and clears them. A notice

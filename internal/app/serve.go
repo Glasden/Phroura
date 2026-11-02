@@ -83,6 +83,13 @@ func (a *App) startServe(c *connection, helper string) {
 				}
 			})
 		},
+		OnPorts: func(s proto.PortsSnapshot) {
+			a.o.Platform.Post(func() {
+				if a.live(c) {
+					a.applyPorts(c, s)
+				}
+			})
+		},
 		OnState: func(s chanb.State) {
 			// The error's type alone: its text may hold the server's.
 			a.logf("channel B state %d (%T)", s.Kind, s.Err)

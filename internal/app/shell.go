@@ -38,6 +38,7 @@ type Shell struct {
 	started, shutdown, selected bool
 	stateLoaded, configLoaded   bool
 	configGeneration            uint64
+	portPreferences             map[string]portPreferences
 	// state is published by the initial loader before it closes
 	// stateOpened, and before its Post.
 	state        *localstate.State
@@ -245,6 +246,17 @@ func (s *Shell) Connect(target string) {
 		}
 	}
 	a := New(o)
+	// Switching hosts replaces App; keep this run's port choices in the window.
+	if s.portPreferences == nil {
+		s.portPreferences = map[string]portPreferences{}
+	}
+	key := strings.ToLower(target)
+	prefs, ok := s.portPreferences[key]
+	if !ok {
+		prefs = portPreferences{ignored: map[int]bool{}, muted: map[int]bool{}}
+		s.portPreferences[key] = prefs
+	}
+	a.ignoredPorts, a.mutedPorts = prefs.ignored, prefs.muted
 	a.m.Panes, a.m.Page, a.m.Settings = previous.Panes, previous.Page, previous.Settings
 	a.m.Do, a.m.Hosts = s.do, s.hosts
 	s.app = a

@@ -19,14 +19,17 @@ import (
 // fakeServe is channel B's serve: hello with tmux, a fixed snapshot, and
 // the tmux.newSession params it was sent.
 type fakeServe struct {
-	snapshot proto.TmuxSnapshot
-	noTmux   bool
-	mu       sync.Mutex
-	created  []proto.TmuxNewSessionParams
-	killed   []string
-	renamed  []proto.TmuxRenameParams
-	sessions []proto.AgentSession
-	listed   []proto.SessionsListParams
+	snapshot          proto.TmuxSnapshot
+	noTmux            bool
+	mu                sync.Mutex
+	created           []proto.TmuxNewSessionParams
+	killed            []string
+	renamed           []proto.TmuxRenameParams
+	sessions          []proto.AgentSession
+	listed            []proto.SessionsListParams
+	ports             []proto.Port
+	servers           []*proto.Conn
+	portSubscriptions int
 }
 
 func (f *fakeServe) dial(context.Context) (io.ReadWriteCloser, error) {
@@ -38,6 +41,11 @@ func (f *fakeServe) dial(context.Context) (io.ReadWriteCloser, error) {
 				return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u", Tmux: proto.Tool{Available: !f.noTmux}}, nil
 			case proto.MethodTmuxSubscribe:
 				return f.snapshot, nil
+			case proto.MethodPortsSubscribe:
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				f.portSubscriptions++
+				return proto.PortsSnapshot{Ports: append([]proto.Port{}, f.ports...)}, nil
 			case proto.MethodTmuxNewSession:
 				var p proto.TmuxNewSessionParams
 				if err := req.Decode(&p); err != nil {
@@ -77,6 +85,9 @@ func (f *fakeServe) dial(context.Context) (io.ReadWriteCloser, error) {
 			}
 			return nil, proto.Errorf(proto.CodeMethodNotFound, "unknown method")
 		}})
+	f.mu.Lock()
+	f.servers = append(f.servers, conn)
+	f.mu.Unlock()
 	go conn.Run()
 	return client, nil
 }
