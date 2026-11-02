@@ -1053,16 +1053,16 @@ $ phroura secret run OPENAI_API_KEY -- npm test
 ### 7.6 `setup`
 
 ```sh
-phroura setup [--check | --dry-run] [--json] [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--tmux] [--no-agents]
+phroura setup [--check | --dry-run] [--json] [--agent-dir KIND=DIR]... [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--tmux] [--no-agents]
 ```
 
-本地安装 agent 的 hook 和说明，可选写入推荐的 tmux 配置，不连接终端，也不修改 PATH 或沙箱配置。目录参数支持 `--flag=value`，相对路径以当前目录为基准，不展开 `~`。`--claude-dir` 可重复，重复路径只处理一次；`--codex-dir` 最多一次。空目录参数、位置参数、未知参数和同时使用 `--check` / `--dry-run` 是用法错误。
+本地安装 agent 的 hook 和说明，可选写入推荐的 tmux 配置，不连接终端，也不修改 PATH 或沙箱配置。目录参数支持 `--flag=value`，相对路径以当前目录为基准，不展开 `~`。`--agent-dir KIND=DIR` 可重复，在第一个 `=` 处切开；KIND 必须是支持 setup 的 agent（目前为 `claude`、`codex`），否则是用法错误。`--claude-dir DIR` 等同 `--agent-dir claude=DIR`，`--codex-dir DIR` 等同 `--agent-dir codex=DIR`，旧写法永久保留，新旧写法可以混用、合并计数。同一 agent 的重复路径只处理一次；Claude 最多 32 个目录（`MaxSessionRoots`），Codex 最多一个（超出时经 `--codex-dir` 报 `--codex-dir may only be given once`，其余报 `<kind> takes at most N directories`）。空目录参数、位置参数、未知参数和同时使用 `--check` / `--dry-run` 是用法错误；用法错误的消息不回显参数值。
 
-`--tmux` 增加 tmux 目标；`--no-agents` 排除所有 Claude/Codex 目标（包括 directory），必须带 `--tmux`，且不能与 `--claude-dir`、`--codex-dir`、`--no-hooks`、`--no-docs` 同用，否则退出 `2`。不带 `--tmux` 时行为不变。
+`--tmux` 增加 tmux 目标；`--no-agents` 排除所有 agent 目标（包括 directory），必须带 `--tmux`，且不能与 `--agent-dir`、`--claude-dir`、`--codex-dir`、`--no-hooks`、`--no-docs` 同用，否则退出 `2`。不带 `--tmux` 时行为不变。
 
-终端经一次性 exec 调用 agent 目标时，总是显式传入绝对路径的 `--claude-dir` 和 `--codex-dir`，不依赖交互 shell 的环境变量；先用 `--check` 检查，用户点击后才执行写入。
+终端经一次性 exec 调用 agent 目标时，总是为每个支持 setup 的 agent 显式传入绝对路径的 `--agent-dir`，不依赖交互 shell 的环境变量；先用 `--check` 检查，用户点击后才执行写入。
 
-- **目标目录**：Claude Code 使用每个 `--claude-dir`；未给时使用非空 `$CLAUDE_CONFIG_DIR`，否则 `~/.claude`。Codex 使用 `--codex-dir`，否则非空 `$CODEX_HOME`，否则 `~/.codex`。home 由 `os.UserHomeDir()` 取得。不存在的配置目录报告 `skipped`，不创建；不是目录或无法访问则 `error`。仅在已有配置目录内创建说明所需的子目录。
+- **目标目录**：每个 agent 使用给它的全部目录；未给时使用非空的配置目录环境变量（Claude Code 为 `$CLAUDE_CONFIG_DIR`，Codex 为 `$CODEX_HOME`），否则默认目录（`~/.claude`、`~/.codex`）。报告按 agent 的固定顺序（Claude Code、Codex）排列，同一 agent 内按参数顺序，最后是 tmux。home 由 `os.UserHomeDir()` 取得。不存在的配置目录报告 `skipped`，不创建；不是目录或无法访问则 `error`。仅在已有配置目录内创建说明所需的子目录。
 - **Claude hook**（除非 `--no-hooks`）：将附录 B 的六个事件合并进 `settings.json`，命令为 `$HOME/.phroura/bin/phroura hook claude`。每个事件的命令中已有 `phroura hook claude` 子串时不追加，否则在事件数组末尾追加一个 hook；已有事件、其他 hook 和顶层键的值保留。保留顶层对象和 `hooks` 对象的键顺序，缺少的键按附录 B 的顺序追加。发生更改才输出两空格缩进和末尾换行；缺文件则创建只含 hooks 的文件。无效 JSON（包括注释）、重复的受编辑对象键或不符合 hook 对象/数组结构时报告 `error`，不写该文件，不输出配置内容。
 - **Codex hook**（除非 `--no-hooks`）：只处理 `config.toml` 的顶层 `notify` 行。没有时在第一个表之前插入 `notify = ["<home>/.phroura/bin/phroura", "hook", "codex"]`；没有表就追加。helper 路径为绝对路径，不用 `$HOME`（Codex 不展开它）。已有相同数组（允许空白、单引号和行尾注释）时不动；已有其他 notify、重复 notify 或无法安全识别的 notify 值则 `conflict`，告知 Codex notify 只有一个槽，需用户自己合并。只做文本处理，保留其他字节；无法安全定位顶层行时报告 `error`，不猜测修改。
 - **说明**（除非 `--no-docs`）：将内嵌 Claude skill 写入 `skills/phroura/SKILL.md`；在 Codex `AGENTS.md` 中追加或替换 `<!-- phroura:begin -->` … `<!-- phroura:end -->` 块。追加时与原文空一行，替换时块外字节完全保留；标记不成对、重复或顺序错误则 `error`，不写。说明仅列当前实现的 ping、preview、wait、cancel、JSON 输出与退出码，其他命令逐步实现后补充。

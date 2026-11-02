@@ -52,6 +52,19 @@ type sessionTitler interface {
 	Titles(s *sessionScan, root string) map[string]string
 }
 
+type setupInstaller interface {
+	agentAdapter
+	SetupTargets(dir string, env setupEnv) []setupTarget
+}
+
+type setupEnv struct{ Home, Helper string } // absolute paths
+
+type setupTarget struct {
+	Kind, Name string                           // match proto.SetupFile; Name is relative
+	Missing    []byte                           // input when the file does not exist
+	Transform  func(old []byte) ([]byte, error) // errors contain only fixed messages
+}
+
 // Order is process detection priority.
 var agentAdapters = []agentAdapter{claudeAgent{}, codexAgent{}, geminiAgent{}}
 

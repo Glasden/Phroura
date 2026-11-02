@@ -26,6 +26,23 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 		if _, sessions := a.(sessionReader); sessions != spec.Sessions {
 			t.Errorf("%s session capability = %v, specification = %v", kind, sessions, spec.Sessions)
 		}
+		installer, setup := a.(setupInstaller)
+		if setup != (len(spec.SetupFiles) > 0) {
+			t.Errorf("%s setup capability = %v, specification has %d files", kind, setup, len(spec.SetupFiles))
+		}
+		if setup {
+			targets := installer.SetupTargets("/home/u/config", setupEnv{Home: "/home/u", Helper: "/home/u/.phroura/bin/phroura"})
+			var files []proto.SetupFile
+			for _, target := range targets {
+				files = append(files, proto.SetupFile{Kind: target.Kind, Name: target.Name})
+				if target.Transform == nil {
+					t.Errorf("%s setup target %s has no transform", kind, target.Kind)
+				}
+			}
+			if !slices.Equal(files, spec.SetupFiles) {
+				t.Errorf("%s setup files = %v, want %v", kind, files, spec.SetupFiles)
+			}
+		}
 	}
 	for _, spec := range proto.Agents {
 		if !seen[spec.Kind] {

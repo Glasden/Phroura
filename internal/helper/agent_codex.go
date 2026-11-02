@@ -33,6 +33,13 @@ func (codexAgent) Titles(s *sessionScan, root string) map[string]string {
 	return s.codexTitles(root)
 }
 
+func (codexAgent) SetupTargets(_ string, env setupEnv) []setupTarget {
+	return []setupTarget{
+		{Kind: proto.SetupHooks, Name: "config.toml", Transform: func(old []byte) ([]byte, error) { return setupCodexNotify(old, env.Helper) }},
+		{Kind: proto.SetupDocs, Name: "AGENTS.md", Transform: setupAgentBlock},
+	}
+}
+
 // Until stdin hooks are supported, even a call without arguments is notify.
 func (codexAgent) HookSource(_ []string) hookSource { return hookLastArg }
 

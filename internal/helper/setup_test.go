@@ -3,6 +3,7 @@ package helper
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path"
 	"reflect"
@@ -19,8 +20,11 @@ func setupTestHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	t.Setenv("CODEX_HOME", "")
+	for _, spec := range proto.Agents {
+		if spec.SetupEnv != "" {
+			t.Setenv(spec.SetupEnv, "")
+		}
+	}
 	return home
 }
 
@@ -282,6 +286,93 @@ func TestSetupDirectoriesAndEnvironment(t *testing.T) {
 	code, r, _ := setupTestRun(t, "--claude-dir", path.Join(home, "not-dir"))
 	if code != 1 || r.Targets[0].Status != "error" {
 		t.Fatalf("%d %+v", code, r)
+	}
+}
+
+func TestSetupAgentDirFlag(t *testing.T) {
+	home := setupTestHome(t)
+	a, b, c := path.Join(home, "claude=slot"), path.Join(home, "second"), path.Join(home, "codex=slot")
+	for _, dir := range []string{a, b, c} {
+		setupTestMkdir(t, dir)
+	}
+	file := path.Join(home, "not-dir")
+	setupTestWrite(t, file, "unchanged")
+	for _, tc := range []struct {
+		name        string
+		legacy, new []string
+		code        int
+	}{
+		{"claude", []string{"--claude-dir", a}, []string{"--agent-dir", "claude=" + a}, 0},
+		{"codex", []string{"--codex-dir", c}, []string{"--agent-dir=codex=" + c}, 0},
+		{"mixed order and deduplication", []string{"--claude-dir", b, "--claude-dir", a, "--codex-dir", c},
+			[]string{"--agent-dir", "codex=" + c, "--agent-dir=claude=" + b, "--claude-dir", a, "--agent-dir", "claude=" + b + "/.", "--claude-dir=" + b}, 0},
+		{"missing directory", []string{"--claude-dir", path.Join(home, "absent")}, []string{"--agent-dir", "claude=" + path.Join(home, "absent")}, 0},
+		{"inaccessible directory", []string{"--codex-dir", file}, []string{"--agent-dir", "codex=" + file}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, mode := range []string{"--check", "--dry-run"} {
+				for _, flags := range [][]string{nil, {"--no-hooks"}, {"--no-docs"}, {"--no-hooks", "--no-docs"}} {
+					base := append([]string{"setup", "--json", mode}, flags...)
+					oldCode, oldOut, oldErr := runCLI(t, Env{Getenv: os.Getenv}, append(append([]string{}, base...), tc.legacy...)...)
+					newCode, newOut, newErr := runCLI(t, Env{Getenv: os.Getenv}, append(append([]string{}, base...), tc.new...)...)
+					wantCode := tc.code
+					if len(flags) == 2 {
+						wantCode = 0
+					}
+					if oldCode != wantCode || newCode != oldCode || newOut != oldOut || newErr != oldErr || newOut == "" {
+						t.Fatalf("%s %v: legacy = %d %q %q; new = %d %q %q", mode, flags, oldCode, oldOut, oldErr, newCode, newOut, newErr)
+					}
+				}
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		why  string
+	}{
+		{"missing value", []string{"--agent-dir"}, "directory flag needs a value"},
+		{"missing assignment", []string{"--agent-dir=PRIVATE-DIRECTORY"}, "--agent-dir needs KIND=DIR"},
+		{"unknown", []string{"--agent-dir", "cursor=PRIVATE-DIRECTORY"}, "unknown setup agent"},
+		{"recognition only", []string{"--agent-dir", "gemini=PRIVATE-DIRECTORY"}, "unknown setup agent"},
+		{"uppercase", []string{"--agent-dir", "Claude=PRIVATE-DIRECTORY"}, "invalid setup agent kind"},
+		{"empty kind", []string{"--agent-dir", "=PRIVATE-DIRECTORY"}, "invalid setup agent kind"},
+		{"invalid syntax", []string{"--agent-dir", "bad_kind=PRIVATE-DIRECTORY"}, "invalid setup agent kind"},
+		{"empty directory", []string{"--agent-dir", "claude="}, "directory must not be empty"},
+		{"no agents", []string{"--no-agents", "--tmux", "--agent-dir", "claude=" + a}, "--no-agents requires --tmux and excludes agent flags"},
+		{"legacy twice", []string{"--codex-dir", c, "--codex-dir", a}, "--codex-dir may only be given once"},
+		{"new then legacy", []string{"--agent-dir", "codex=" + c, "--codex-dir", a}, "--codex-dir may only be given once"},
+		{"legacy then new", []string{"--codex-dir", c, "--agent-dir", "codex=" + a}, "codex takes at most 1 directories"},
+		{"new twice", []string{"--agent-dir", "codex=" + c, "--agent-dir=codex=" + a}, "codex takes at most 1 directories"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, out, stderr := runCLI(t, Env{Getenv: os.Getenv}, append([]string{"setup"}, tc.args...)...)
+			if code != 2 || out != "" || stderr != "phroura: usage: "+tc.why+"\n"+usageSetup+"\n" {
+				t.Fatalf("got %d %q %q", code, out, stderr)
+			}
+		})
+	}
+	// Count new and legacy flags together before canonicalizing and deduplicating.
+	spec, _ := proto.LookupAgent(proto.AgentClaude)
+	args := []string{"setup", "--json", "--check"}
+	for i := 0; i < spec.SetupMaxDirs; i++ {
+		if i%2 == 0 {
+			args = append(args, "--agent-dir", "claude="+a)
+		} else {
+			args = append(args, "--claude-dir", a)
+		}
+	}
+	code, out, stderr := runCLI(t, Env{Getenv: os.Getenv}, args...)
+	wantCode, wantOut, wantErr := runCLI(t, Env{Getenv: os.Getenv}, "setup", "--json", "--check", "--claude-dir", a)
+	if code != 0 || wantCode != 0 || out != wantOut || stderr != wantErr {
+		t.Fatal("directory limit or deduplication changed the report")
+	}
+	for _, flag := range [][]string{{"--agent-dir", "claude=" + b}, {"--claude-dir", b}} {
+		code, out, stderr = runCLI(t, Env{Getenv: os.Getenv}, append(append([]string{}, args...), flag...)...)
+		want := fmt.Sprintf("phroura: usage: claude takes at most %d directories\n%s\n", spec.SetupMaxDirs, usageSetup)
+		if code != 2 || out != "" || stderr != want {
+			t.Fatalf("directory limit: %d %q %q", code, out, stderr)
+		}
 	}
 }
 

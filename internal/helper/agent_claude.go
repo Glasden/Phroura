@@ -36,6 +36,13 @@ func (claudeAgent) ReadTranscript(s *sessionScan, c sessionCandidate) (sessionRe
 	return claudeSession(c.name, head, tail, c.info.ModTime()), true
 }
 
+func (claudeAgent) SetupTargets(_ string, _ setupEnv) []setupTarget {
+	return []setupTarget{
+		{Kind: proto.SetupHooks, Name: "settings.json", Missing: []byte("{}"), Transform: setupClaudeHooks},
+		{Kind: proto.SetupDocs, Name: "skills/phroura/SKILL.md", Transform: func([]byte) ([]byte, error) { return setupSkill, nil }},
+	}
+}
+
 func (claudeAgent) HookSource(_ []string) hookSource { return hookStdin }
 
 var claudeHookEvents = []hookEvent{

@@ -19,22 +19,25 @@ var setupSkill []byte
 //go:embed agentdocs/AGENTS.md
 var setupAgents []byte
 
-const usageSetup = "usage: phroura setup [--check | --dry-run] [--json] [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--tmux] [--no-agents]"
+const usageSetup = "usage: phroura setup [--check | --dry-run] [--json] [--agent-dir KIND=DIR]... [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--tmux] [--no-agents]"
 
 func (c *cli) setup(args []string) int {
 	// parseArgs intentionally keeps only the last value. Extract repeatable
 	// directory flags here without changing other commands' flag semantics.
-	var dirs []string
+	agents := proto.SetupAgents()
+	specs := make(map[string]proto.AgentSpec)
+	for _, spec := range agents {
+		specs[spec.Kind] = spec
+	}
+	dirs := make(map[string][]string)
 	var rest []string
-	codex := ""
-	codexGiven := false
 	for i := 0; i < len(args); i++ {
 		name, value, equal := strings.Cut(args[i], "=")
 		if name == "--" {
 			rest = append(rest, args[i:]...)
 			break
 		}
-		if name != "--claude-dir" && name != "--codex-dir" {
+		if name != "--agent-dir" && name != "--claude-dir" && name != "--codex-dir" {
 			rest = append(rest, args[i])
 			continue
 		}
@@ -45,17 +48,34 @@ func (c *cli) setup(args []string) int {
 			i++
 			value = args[i]
 		}
+		kind := proto.AgentClaude
+		switch name {
+		case "--codex-dir":
+			kind = proto.AgentCodex
+		case "--agent-dir":
+			var assigned bool
+			kind, value, assigned = strings.Cut(value, "=")
+			if !assigned {
+				return c.usageError("--agent-dir needs KIND=DIR", usageSetup)
+			}
+		}
+		if !proto.ValidAgentKind(kind) {
+			return c.usageError("invalid setup agent kind", usageSetup)
+		}
+		spec, ok := specs[kind]
+		if !ok {
+			return c.usageError("unknown setup agent", usageSetup)
+		}
 		if value == "" {
 			return c.usageError("directory must not be empty", usageSetup)
 		}
-		if name == "--claude-dir" {
-			dirs = append(dirs, value)
-		} else {
-			if codexGiven {
+		if len(dirs[kind]) >= spec.SetupMaxDirs {
+			if name == "--codex-dir" {
 				return c.usageError("--codex-dir may only be given once", usageSetup)
 			}
-			codex, codexGiven = value, true
+			return c.usageError(fmt.Sprintf("%s takes at most %d directories", spec.Kind, spec.SetupMaxDirs), usageSetup)
 		}
+		dirs[kind] = append(dirs[kind], value)
 	}
 	f, err := parseArgs(rest, flagSpec{"check": false, "dry-run": false, "json": false, "no-hooks": false, "no-docs": false, "tmux": false, "no-agents": false})
 	if err != nil {
@@ -68,7 +88,7 @@ func (c *cli) setup(args []string) int {
 	if len(f.args) != 0 || f.bools["check"] && f.bools["dry-run"] {
 		return c.usageError("setup takes no positional arguments; --check and --dry-run are mutually exclusive", usageSetup)
 	}
-	if f.bools["no-agents"] && (!f.bools["tmux"] || len(dirs) > 0 || codexGiven || f.bools["no-hooks"] || f.bools["no-docs"]) {
+	if f.bools["no-agents"] && (!f.bools["tmux"] || len(dirs) > 0 || f.bools["no-hooks"] || f.bools["no-docs"]) {
 		return c.usageError("--no-agents requires --tmux and excludes agent flags", usageSetup)
 	}
 	report := proto.SetupReport{Mode: proto.SetupApply, Targets: []proto.SetupTarget{}}
@@ -84,28 +104,29 @@ func (c *cli) setup(args []string) int {
 		return 1
 	}
 	if !f.bools["no-agents"] {
-		if len(dirs) == 0 {
-			dir := c.env.getenv("CLAUDE_CONFIG_DIR")
-			if dir == "" {
-				dir = path.Join(home, ".claude")
+		env := setupEnv{Home: home, Helper: path.Join(home, proto.BinDir, proto.HelperName)}
+		for _, spec := range agents {
+			installer, ok := lookupAdapter(spec.Kind).(setupInstaller)
+			if !ok {
+				continue
 			}
-			dirs = append(dirs, dir)
-		}
-		if !codexGiven {
-			codex = c.env.getenv("CODEX_HOME")
-			if codex == "" {
-				codex = path.Join(home, ".codex")
+			agentDirs := dirs[spec.Kind]
+			if len(agentDirs) == 0 {
+				dir := c.env.getenv(spec.SetupEnv)
+				if dir == "" {
+					dir = path.Join(home, spec.SetupDefault)
+				}
+				agentDirs = []string{dir}
+			}
+			seen := map[string]bool{}
+			for _, dir := range agentDirs {
+				dir = setupAbs(dir)
+				if !seen[dir] {
+					seen[dir] = true
+					c.setupDir(&report, installer, dir, env, f.bools)
+				}
 			}
 		}
-		seen := map[string]bool{}
-		for _, dir := range dirs {
-			dir = setupAbs(dir)
-			if !seen[dir] {
-				seen[dir] = true
-				c.setupDir(&report, "claude", dir, home, f.bools)
-			}
-		}
-		c.setupDir(&report, "codex", setupAbs(codex), home, f.bools)
 	}
 	if f.bools["tmux"] {
 		report.Targets = append(report.Targets, c.setupTmux(home, report.Mode))
@@ -140,10 +161,11 @@ func setupAbs(name string) string {
 	return path.Join(wd, name)
 }
 
-func (c *cli) setupDir(r *proto.SetupReport, agent, dir, home string, flags map[string]bool) {
+func (c *cli) setupDir(r *proto.SetupReport, installer setupInstaller, dir string, env setupEnv, flags map[string]bool) {
 	if flags["no-hooks"] && flags["no-docs"] {
 		return
 	}
+	agent := installer.Kind()
 	t := proto.SetupTarget{Agent: agent, Kind: proto.SetupDirectory, Path: dir, Action: proto.SetupNone}
 	info, err := os.Stat(dir)
 	switch {
@@ -158,29 +180,18 @@ func (c *cli) setupDir(r *proto.SetupReport, agent, dir, home string, flags map[
 		r.Targets = append(r.Targets, t)
 		return
 	}
-	if !flags["no-hooks"] {
-		name := "settings.json"
-		transform := setupClaudeHooks
-		if agent == "codex" {
-			name = "config.toml"
-			transform = func(b []byte) ([]byte, error) { return setupCodexNotify(b, path.Join(home, ".phroura/bin/phroura")) }
+	for _, target := range installer.SetupTargets(dir, env) {
+		if target.Kind == proto.SetupHooks && flags["no-hooks"] || target.Kind == proto.SetupDocs && flags["no-docs"] {
+			continue
 		}
-		r.Targets = append(r.Targets, setupFile(agent, proto.SetupHooks, path.Join(dir, name), r.Mode, transform))
-	}
-	if !flags["no-docs"] {
-		name := "skills/phroura/SKILL.md"
-		transform := func([]byte) ([]byte, error) { return setupSkill, nil }
-		if agent == "codex" {
-			name, transform = "AGENTS.md", setupAgentBlock
-		}
-		r.Targets = append(r.Targets, setupFile(agent, proto.SetupDocs, path.Join(dir, name), r.Mode, transform))
+		r.Targets = append(r.Targets, setupFile(agent, path.Join(dir, target.Name), r.Mode, target))
 	}
 }
 
 var errSetupConflict = errors.New("Codex notify has only one slot; merge the existing notify command manually")
 
-func setupFile(agent, kind, name, mode string, transform func([]byte) ([]byte, error)) proto.SetupTarget {
-	t := proto.SetupTarget{Agent: agent, Kind: kind, Path: name, Status: proto.SetupError, Action: proto.SetupNone}
+func setupFile(agent, name, mode string, target setupTarget) proto.SetupTarget {
+	t := proto.SetupTarget{Agent: agent, Kind: target.Kind, Path: name, Status: proto.SetupError, Action: proto.SetupNone}
 	resolved, err := setupResolve(name)
 	if err != nil {
 		t.Message = "cannot resolve target file or symbolic link"
@@ -197,10 +208,10 @@ func setupFile(agent, kind, name, mode string, transform func([]byte) ([]byte, e
 		return t
 	}
 	input := old
-	if missing && agent == "claude" && kind == proto.SetupHooks {
-		input = []byte("{}")
+	if missing {
+		input = target.Missing
 	}
-	next, err := transform(input)
+	next, err := target.Transform(input)
 	if err != nil {
 		t.Message = err.Error() // transforms return fixed messages, never config values.
 		if errors.Is(err, errSetupConflict) {
