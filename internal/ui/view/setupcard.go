@@ -210,11 +210,8 @@ func setupDirs(a SetupAgent) []setupDir {
 	if len(out) > 0 {
 		return out
 	}
-	for _, d := range a.ClaudeDirs {
-		out = append(out, setupDir{agent: AgentClaude, dir: d, state: a.State})
-	}
-	if a.CodexDir != "" {
-		out = append(out, setupDir{agent: AgentCodex, dir: a.CodexDir, state: a.State})
+	for _, d := range a.Dirs {
+		out = append(out, setupDir{agent: d.Agent, dir: d.Dir, state: a.State})
 	}
 	return out
 }

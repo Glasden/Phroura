@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -66,12 +67,12 @@ func setupSSH(t *testing.T, handler func(ssh.Channel, <-chan *ssh.Request)) *ssh
 }
 
 func TestRunSetupExitOneAndQuoting(t *testing.T) {
-	opts := SetupOptions{Check: true, ClaudeDirs: []string{"/home/u/.claude", "/home/u/profile ' $(sentinel)"}, CodexDir: "/home/u/codex"}
+	opts := SetupOptions{Check: true, Dirs: map[string][]string{proto.AgentClaude: {"/home/u/.claude", "/home/u/profile ' $(sentinel)"}, proto.AgentCodex: {"/home/u/codex"}}}
 	report := proto.SetupReport{Mode: proto.SetupCheck, Targets: []proto.SetupTarget{}}
-	for _, dir := range opts.ClaudeDirs {
+	for _, dir := range opts.Dirs[proto.AgentClaude] {
 		report.Targets = append(report.Targets, proto.SetupTarget{Agent: proto.AgentClaude, Kind: proto.SetupDirectory, Path: dir, Status: proto.SetupSkipped, Action: proto.SetupNone})
 	}
-	report.Targets = append(report.Targets, proto.SetupTarget{Agent: proto.AgentCodex, Kind: proto.SetupDirectory, Path: opts.CodexDir, Status: proto.SetupError, Action: proto.SetupNone, Message: "private sentinel"})
+	report.Targets = append(report.Targets, proto.SetupTarget{Agent: proto.AgentCodex, Kind: proto.SetupDirectory, Path: opts.Dirs[proto.AgentCodex][0], Status: proto.SetupError, Action: proto.SetupNone, Message: "private sentinel"})
 	commands := make(chan string, 1)
 	client := setupSSH(t, func(ch ssh.Channel, reqs <-chan *ssh.Request) {
 		for req := range reqs {
@@ -93,7 +94,7 @@ func TestRunSetupExitOneAndQuoting(t *testing.T) {
 	if err != nil || len(got.Targets) != 3 || got.Targets[2].Status != proto.SetupError {
 		t.Fatalf("report %+v (%v)", got, err)
 	}
-	want := "'/home/u/helper '\\'' quoted' setup --json --check --claude-dir '/home/u/.claude' --claude-dir '/home/u/profile '\\'' $(sentinel)' --codex-dir '/home/u/codex'"
+	want := "'/home/u/helper '\\'' quoted' setup --json --check --agent-dir 'claude=/home/u/.claude' --agent-dir 'claude=/home/u/profile '\\'' $(sentinel)' --agent-dir 'codex=/home/u/codex'"
 	if command := <-commands; command != want {
 		t.Fatalf("command %q, want %q", command, want)
 	}
@@ -106,7 +107,7 @@ func (fn setupExecFunc) Run(ctx context.Context, command string, limit int) ([]b
 }
 
 func TestRunSetupRejectsInvalidOutputAndDirectories(t *testing.T) {
-	opts := SetupOptions{Check: true, ClaudeDirs: []string{"/home/u/.claude"}, CodexDir: "/home/u/.codex"}
+	opts := SetupOptions{Check: true, Dirs: map[string][]string{proto.AgentClaude: {"/home/u/.claude"}, proto.AgentCodex: {"/home/u/.codex"}}}
 	for _, response := range []string{"private sentinel", "null", "{}", `{"mode":"check","targets":[]}`, strings.Repeat("x", setupOutputLimit+1)} {
 		_, err := runSetup(context.Background(), setupExecFunc(func(context.Context, string, int) ([]byte, error) { return []byte(response), nil }), "/helper", opts)
 		if !errors.Is(err, ErrSetupReport) || strings.Contains(err.Error(), "sentinel") {
@@ -119,7 +120,7 @@ func TestRunSetupRejectsInvalidOutputAndDirectories(t *testing.T) {
 		return nil, errors.New("private sentinel")
 	})
 	for _, dir := range []string{"", "~/.claude", "/home/*", "/home/u\nsecret"} {
-		opts.ClaudeDirs = []string{dir}
+		opts.Dirs[proto.AgentClaude] = []string{dir}
 		if _, err := runSetup(context.Background(), ex, "/helper", opts); !errors.Is(err, ErrSetupDirectories) {
 			t.Fatalf("directory %q: %v", dir, err)
 		}
@@ -127,7 +128,7 @@ func TestRunSetupRejectsInvalidOutputAndDirectories(t *testing.T) {
 	if called {
 		t.Fatal("invalid directory reached exec")
 	}
-	opts.ClaudeDirs = []string{"/home/u/.claude"}
+	opts.Dirs[proto.AgentClaude] = []string{"/home/u/.claude"}
 	if _, err := runSetup(context.Background(), ex, "/helper", opts); err == nil || strings.Contains(err.Error(), "sentinel") {
 		t.Fatalf("unsafe error %v", err)
 	}
@@ -135,6 +136,78 @@ func TestRunSetupRejectsInvalidOutputAndDirectories(t *testing.T) {
 	cancel()
 	if _, err := runSetup(ctx, ex, "/helper", opts); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func TestRunSetupDirectorySpecs(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		dirs map[string][]string
+	}{
+		{"missing all", nil},
+		{"missing claude", map[string][]string{proto.AgentCodex: {"/u/.codex"}}},
+		{"missing codex", map[string][]string{proto.AgentClaude: {"/u/.claude"}}},
+		{"empty kind directories", map[string][]string{proto.AgentClaude: {}, proto.AgentCodex: {"/u/.codex"}}},
+		{"unknown kind", map[string][]string{proto.AgentClaude: {"/u/.claude"}, proto.AgentCodex: {"/u/.codex"}, "cursor": {"/u/cursor"}}},
+		{"recognition only", map[string][]string{proto.AgentClaude: {"/u/.claude"}, proto.AgentCodex: {"/u/.codex"}, proto.AgentGemini: {"/u/.gemini"}}},
+		{"relative codex", map[string][]string{proto.AgentClaude: {"/u/.claude"}, proto.AgentCodex: {"relative"}}},
+		{"extra codex", map[string][]string{proto.AgentClaude: {"/u/.claude"}, proto.AgentCodex: {"/u/a", "/u/b"}}},
+		{"extra claude", map[string][]string{proto.AgentClaude: slices.Repeat([]string{"/u/.claude"}, proto.MaxSessionRoots+1), proto.AgentCodex: {"/u/.codex"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			called := false
+			ex := setupExecFunc(func(context.Context, string, int) ([]byte, error) { called = true; return nil, nil })
+			if _, err := runSetup(context.Background(), ex, "/helper", SetupOptions{Dirs: tc.dirs}); !errors.Is(err, ErrSetupDirectories) || called {
+				t.Fatalf("invalid directories reached exec: called=%v err=%v", called, err)
+			}
+		})
+	}
+}
+
+func TestSetupReportAgentValidation(t *testing.T) {
+	opts := SetupOptions{Check: true, Dirs: map[string][]string{proto.AgentClaude: {"/u/shared/.", "/u/other"}, proto.AgentCodex: {"/u/shared"}}}
+	base := proto.SetupReport{Mode: proto.SetupCheck}
+	for _, spec := range proto.SetupAgents() {
+		for _, dir := range opts.Dirs[spec.Kind] {
+			for _, file := range spec.SetupFiles {
+				base.Targets = append(base.Targets, proto.SetupTarget{Agent: spec.Kind, Kind: file.Kind, Path: path.Join(dir, file.Name), Status: proto.SetupMissing, Action: proto.SetupCreate})
+			}
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*proto.SetupReport)
+		valid  bool
+	}{
+		{"complete files", func(*proto.SetupReport) {}, true},
+		{"directory instead of files", func(r *proto.SetupReport) {
+			r.Targets = append(r.Targets[2:], proto.SetupTarget{Agent: proto.AgentClaude, Kind: proto.SetupDirectory, Path: "/u/shared", Status: proto.SetupSkipped, Action: proto.SetupNone})
+		}, true},
+		{"extra directory layer", func(r *proto.SetupReport) { r.Targets[0].Path = "/u/shared/extra/settings.json" }, false},
+		{"wrong filename", func(r *proto.SetupReport) { r.Targets[0].Path = "/u/shared/config.toml" }, false},
+		{"unclean target path", func(r *proto.SetupReport) { r.Targets[0].Path = "/u/shared/./settings.json" }, false},
+		{"wrong agent", func(r *proto.SetupReport) { r.Targets[0].Agent = proto.AgentCodex }, false},
+		{"unknown agent", func(r *proto.SetupReport) { r.Targets[0].Agent = "cursor" }, false},
+		{"recognition only", func(r *proto.SetupReport) { r.Targets[0].Agent = proto.AgentGemini }, false},
+		{"unknown target kind", func(r *proto.SetupReport) { r.Targets[0].Kind = "unknown" }, false},
+		{"missing file", func(r *proto.SetupReport) { r.Targets = r.Targets[1:] }, false},
+		{"duplicate file", func(r *proto.SetupReport) { r.Targets = append(r.Targets, r.Targets[0]) }, false},
+		{"directory and files", func(r *proto.SetupReport) {
+			r.Targets = append(r.Targets, proto.SetupTarget{Agent: proto.AgentClaude, Kind: proto.SetupDirectory, Path: "/u/shared", Status: proto.SetupSkipped, Action: proto.SetupNone})
+		}, false},
+		{"changed during check", func(r *proto.SetupReport) { r.Targets[0].Changed = true }, false},
+		{"unknown status", func(r *proto.SetupReport) { r.Targets[0].Status = "unknown" }, false},
+		{"unknown action", func(r *proto.SetupReport) { r.Targets[0].Action = "unknown" }, false},
+		{"wrong mode", func(r *proto.SetupReport) { r.Mode = proto.SetupApply }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := base
+			r.Targets = slices.Clone(base.Targets)
+			tc.change(&r)
+			if got := validSetupReport(r, opts); got != tc.valid {
+				t.Fatalf("validSetupReport = %v, want %v: %+v", got, tc.valid, r)
+			}
+		})
 	}
 }
 
@@ -192,14 +265,14 @@ func TestPathWrappers(t *testing.T) {
 
 func TestRunSetupTmuxAndNoAgents(t *testing.T) {
 	for _, noAgents := range []bool{false, true} {
-		opts := SetupOptions{Check: true, Tmux: true, NoAgents: noAgents, ClaudeDirs: []string{"/u/.claude"}, CodexDir: "/u/.codex"}
+		opts := SetupOptions{Check: true, Tmux: true, NoAgents: noAgents, Dirs: map[string][]string{proto.AgentClaude: {"/u/.claude"}, proto.AgentCodex: {"/u/.codex"}}}
 		targets := []proto.SetupTarget{{Kind: proto.SetupTmux, Status: proto.SetupSkipped, Action: proto.SetupNone, Message: "tmux not installed", Options: []string{}}}
 		want := "'/helper' setup --json --check --tmux"
 		if noAgents {
-			opts.ClaudeDirs, opts.CodexDir = []string{"invalid ignored"}, "relative ignored"
+			opts.Dirs = map[string][]string{proto.AgentClaude: {"invalid ignored"}, proto.AgentCodex: {"relative ignored"}, "unknown": {"also ignored"}}
 			want += " --no-agents"
 		} else {
-			want += " --claude-dir '/u/.claude' --codex-dir '/u/.codex'"
+			want += " --agent-dir 'claude=/u/.claude' --agent-dir 'codex=/u/.codex'"
 			for _, agent := range []string{"claude", "codex"} {
 				targets = append(targets, proto.SetupTarget{Agent: agent, Kind: proto.SetupDirectory, Path: "/u/." + agent, Status: proto.SetupSkipped, Action: proto.SetupNone})
 			}
@@ -253,7 +326,7 @@ func TestSetupReportTmuxValidation(t *testing.T) {
 	if valid([]proto.SetupTarget{item}, opts) {
 		t.Fatal("accepted unrequested tmux")
 	}
-	opts = SetupOptions{Check: true, Tmux: true, ClaudeDirs: []string{"/u/.claude"}, CodexDir: "/u/.codex"}
+	opts = SetupOptions{Check: true, Tmux: true, Dirs: map[string][]string{proto.AgentClaude: {"/u/.claude"}, proto.AgentCodex: {"/u/.codex"}}}
 	agents := []proto.SetupTarget{
 		{Agent: "claude", Kind: proto.SetupDirectory, Path: "/u/.claude", Status: proto.SetupSkipped, Action: proto.SetupNone},
 		{Agent: "codex", Kind: proto.SetupDirectory, Path: "/u/.codex", Status: proto.SetupSkipped, Action: proto.SetupNone},
@@ -267,7 +340,7 @@ func TestSetupReportTmuxValidation(t *testing.T) {
 }
 
 func TestSetupReportRejectsAgentOptions(t *testing.T) {
-	opts := SetupOptions{Check: true, ClaudeDirs: []string{"/u/.claude"}, CodexDir: "/u/.codex"}
+	opts := SetupOptions{Check: true, Dirs: map[string][]string{proto.AgentClaude: {"/u/.claude"}, proto.AgentCodex: {"/u/.codex"}}}
 	report := proto.SetupReport{Mode: proto.SetupCheck, Targets: []proto.SetupTarget{
 		{Agent: "claude", Kind: proto.SetupDirectory, Path: "/u/.claude", Status: proto.SetupSkipped, Action: proto.SetupNone},
 		{Agent: "codex", Kind: proto.SetupDirectory, Path: "/u/.codex", Status: proto.SetupSkipped, Action: proto.SetupNone},

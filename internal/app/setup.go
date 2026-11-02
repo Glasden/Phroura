@@ -34,7 +34,7 @@ type setupConnection struct {
 }
 
 // setupDirs resolves the union without relying on the exec shell's environment.
-// The default Claude root is reserved before the bounded discovery sources.
+// Each multi-directory agent's default root is reserved before discovery sources.
 func setupDirs(home string, agents []view.Agent, hooks map[string][]string, history []proto.AgentSession) (o deploy.SetupOptions, ok bool) {
 	expand := func(s string) string {
 		if !proto.ValidSessionRoot(s) || strings.Contains(s, "*") {
@@ -53,43 +53,75 @@ func setupDirs(home string, agents []view.Agent, hooks map[string][]string, hist
 	if !path.IsAbs(home) || !proto.ValidSessionRoot(home) || strings.Contains(home, "*") {
 		return o, false
 	}
-	add := func(dir string) {
-		if dir = expand(dir); dir != "" && !slices.Contains(o.ClaudeDirs, dir) && len(o.ClaudeDirs) < proto.MaxSessionRoots {
-			o.ClaudeDirs = append(o.ClaudeDirs, dir)
-		}
-	}
-	add(path.Join(home, ".claude"))
-	for _, dir := range hooks[proto.AgentClaude] {
-		add(dir)
-	}
-	for _, h := range history {
-		if h.Agent == proto.AgentClaude {
-			add(h.Root)
-		}
-	}
-	for _, ag := range agents {
-		for _, line := range strings.Split(ag.Roots, "\n") {
-			switch ag.Kind {
-			case proto.AgentClaude:
-				add(strings.TrimSpace(line))
-			case proto.AgentCodex:
-				if o.CodexDir == "" {
-					o.CodexDir = expand(strings.TrimSpace(line))
+	o.Dirs = make(map[string][]string)
+	for _, spec := range proto.SetupAgents() {
+		var dirs []string
+		if spec.SetupMaxDirs > 1 {
+			add := func(dir string) {
+				if dir = expand(dir); dir != "" && !slices.Contains(dirs, dir) && len(dirs) < spec.SetupMaxDirs {
+					dirs = append(dirs, dir)
 				}
 			}
+			add(path.Join(home, spec.SetupDefault))
+			for _, dir := range hooks[spec.Kind] {
+				add(dir)
+			}
+			for _, h := range history {
+				if h.Agent == spec.Kind {
+					add(h.Root)
+				}
+			}
+			for _, ag := range agents {
+				if ag.Kind == spec.Kind {
+					for _, line := range strings.Split(ag.Roots, "\n") {
+						add(strings.TrimSpace(line))
+					}
+				}
+			}
+			// Discovery order does not cause redundant checks.
+			slices.Sort(dirs)
+		} else {
+			dir := ""
+			for _, ag := range agents {
+				if ag.Kind == spec.Kind {
+					for _, line := range strings.Split(ag.Roots, "\n") {
+						if dir == "" {
+							dir = expand(strings.TrimSpace(line))
+						}
+					}
+				}
+			}
+			if dir == "" {
+				dir = path.Join(home, spec.SetupDefault)
+			}
+			dirs = []string{dir}
 		}
+		o.Dirs[spec.Kind] = dirs
 	}
-	if o.CodexDir == "" {
-		o.CodexDir = path.Join(home, ".codex")
-	}
-	// Discovery order does not cause redundant checks.
-	slices.Sort(o.ClaudeDirs)
 	o.Check = true
 	return o, true
 }
 
 func sameSetupDirs(a, b deploy.SetupOptions) bool {
-	return slices.Equal(a.ClaudeDirs, b.ClaudeDirs) && a.CodexDir == b.CodexDir && a.Tmux == b.Tmux
+	if a.Tmux != b.Tmux || len(a.Dirs) != len(b.Dirs) {
+		return false
+	}
+	for kind, dirs := range a.Dirs {
+		if other, ok := b.Dirs[kind]; !ok || !slices.Equal(dirs, other) {
+			return false
+		}
+	}
+	return true
+}
+
+func setupModelDirs(o deploy.SetupOptions) []view.SetupDir {
+	var dirs []view.SetupDir
+	for _, spec := range proto.SetupAgents() {
+		for _, dir := range o.Dirs[spec.Kind] {
+			dirs = append(dirs, view.SetupDir{Agent: spec.Kind, Dir: dir})
+		}
+	}
+	return dirs
 }
 
 func (a *App) resetSetup(c *connection) {
@@ -218,7 +250,7 @@ func (a *App) runSetup(s *setupConnection, o deploy.SetupOptions, kind view.Acti
 	if o.Tmux {
 		a.m.Setup.Tmux.SetupItem = view.SetupItem{State: view.SetupChecking}
 	}
-	a.m.Setup.Agent.ClaudeDirs, a.m.Setup.Agent.CodexDir = slices.Clone(o.ClaudeDirs), o.CodexDir
+	a.m.Setup.Agent.Dirs = setupModelDirs(o)
 	if kind == view.DoSetupPath {
 		a.m.Setup.Path.State = view.SetupApplying
 	}
@@ -290,7 +322,7 @@ func (a *App) runSetup(s *setupConnection, o deploy.SetupOptions, kind view.Acti
 				a.m.Setup.Tmux.Path = homePath(home, a.m.Setup.Tmux.Path)
 				a.m.Setup.Tmux.Written = written || kind == view.DoSetupTmux && tmuxApplyErr == nil
 			}
-			a.m.Setup.Agent.ClaudeDirs, a.m.Setup.Agent.CodexDir = slices.Clone(o.ClaudeDirs), o.CodexDir
+			a.m.Setup.Agent.Dirs = setupModelDirs(o)
 			if pathApplyErr != nil && a.m.Setup.Path.State != view.SetupComplete {
 				a.m.Setup.Path.SetupItem = setupFailed(pathApplyErr)
 			}
@@ -365,9 +397,10 @@ func setupAgentModel(r proto.SetupReport, err error) view.SetupAgent {
 		target := view.SetupTarget{Agent: t.Agent, Kind: t.Kind, Path: t.Path, Directory: t.Path}
 		if t.Kind != proto.SetupDirectory {
 			target.Directory = path.Dir(t.Path)
-		}
-		if t.Kind == proto.SetupDocs && t.Agent == proto.AgentClaude {
-			target.Directory = path.Dir(path.Dir(target.Directory))
+			spec, _ := proto.LookupAgent(t.Agent)
+			if name, ok := spec.SetupFileOf(t.Kind); ok && strings.HasSuffix(t.Path, "/"+name) {
+				target.Directory = path.Clean(strings.TrimSuffix(t.Path, name))
+			}
 		}
 		switch t.Status {
 		case proto.SetupOK:

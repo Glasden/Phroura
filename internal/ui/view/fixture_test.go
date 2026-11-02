@@ -472,8 +472,7 @@ func firstSetup() Setup {
 		Agent: SetupAgent{
 			SetupItem:   SetupItem{State: SetupConflict, Failure: SetupFailureConflict},
 			NeedsAction: true,
-			ClaudeDirs:  []string{"/home/dev/.claude"},
-			CodexDir:    "/home/dev/.codex",
+			Dirs:        []SetupDir{{AgentClaude, "/home/dev/.claude"}, {AgentCodex, "/home/dev/.codex"}},
 			Targets: []SetupTarget{
 				{Agent: AgentClaude, Kind: "hooks", Directory: "/home/dev/.claude", Path: "/home/dev/.claude/settings.json", SetupItem: pending},
 				{Agent: AgentClaude, Kind: "docs", Directory: "/home/dev/.claude", Path: "/home/dev/.claude/skills/phroura/SKILL.md", SetupItem: pending},

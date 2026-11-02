@@ -794,12 +794,13 @@ type SetupTarget struct {
 	SetupItem
 }
 
+type SetupDir struct{ Agent, Dir string }
+
 type SetupAgent struct {
 	SetupItem
 	// Explicit configuration roots to preview even while checking or after I/O failure.
-	ClaudeDirs []string
-	CodexDir   string
-	Targets    []SetupTarget
+	Dirs    []SetupDir
+	Targets []SetupTarget
 	// NeedsAction remains true when a conflict/error masks other pending targets.
 	NeedsAction bool
 }

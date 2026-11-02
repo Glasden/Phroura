@@ -112,7 +112,7 @@ func TestSetupDirs(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("dirs %v, want %v", got, want)
 	}
-	checking := SetupAgent{SetupItem: SetupItem{State: SetupChecking}, ClaudeDirs: []string{"/a", "/b"}, CodexDir: "/c"}
+	checking := SetupAgent{SetupItem: SetupItem{State: SetupChecking}, Dirs: []SetupDir{{AgentClaude, "/a"}, {AgentClaude, "/b"}, {AgentCodex, "/c"}}}
 	want = []setupDir{{AgentClaude, "/a", SetupChecking}, {AgentClaude, "/b", SetupChecking}, {AgentCodex, "/c", SetupChecking}}
 	if got := setupDirs(checking); !slices.Equal(got, want) {
 		t.Errorf("dirs while checking %v, want %v", got, want)

@@ -32,11 +32,12 @@ func idleSetupAgent(_ context.Context, _ *ssh.Client, _ string, o deploy.SetupOp
 	if !o.Check {
 		r.Mode = proto.SetupApply
 	}
-	for _, dir := range o.ClaudeDirs {
-		r.Targets = append(r.Targets, proto.SetupTarget{Agent: proto.AgentClaude, Kind: proto.SetupDirectory, Path: dir, Status: proto.SetupSkipped, Action: proto.SetupNone})
-	}
 	if !o.NoAgents {
-		r.Targets = append(r.Targets, proto.SetupTarget{Agent: proto.AgentCodex, Kind: proto.SetupDirectory, Path: o.CodexDir, Status: proto.SetupSkipped, Action: proto.SetupNone})
+		for _, spec := range proto.SetupAgents() {
+			for _, dir := range o.Dirs[spec.Kind] {
+				r.Targets = append(r.Targets, proto.SetupTarget{Agent: spec.Kind, Kind: proto.SetupDirectory, Path: dir, Status: proto.SetupSkipped, Action: proto.SetupNone})
+			}
+		}
 	}
 	if o.Tmux {
 		r.Targets = append(r.Targets, proto.SetupTarget{Kind: proto.SetupTmux, Path: "/home/u/.tmux.conf", Status: proto.SetupOK, Action: proto.SetupNone})
@@ -48,11 +49,11 @@ func TestSetupDirs(t *testing.T) {
 	agents := []view.Agent{{Kind: proto.AgentClaude, Roots: "~/.profiles/*\n~/custom\n/home/u/.claude\nrelative\n/home/u/a ' $(x)\n/home/u/control\x00"}, {Kind: proto.AgentCodex, Roots: "~/slots/*\nrelative\n~/codex-alt\n/ignored"}}
 	o, ok := setupDirs("/home/u", agents, map[string][]string{proto.AgentClaude: {"/home/u/hook", "~/custom"}}, []proto.AgentSession{{Agent: proto.AgentClaude, Root: "/home/u/.profiles/slot"}, {Agent: proto.AgentCodex, Root: "/not-claude"}})
 	want := []string{"/home/u/.claude", "/home/u/.profiles/slot", "/home/u/a ' $(x)", "/home/u/custom", "/home/u/hook"}
-	if !ok || !slices.Equal(o.ClaudeDirs, want) || o.CodexDir != "/home/u/codex-alt" || !o.Check {
+	if !ok || !slices.Equal(o.Dirs[proto.AgentClaude], want) || !slices.Equal(o.Dirs[proto.AgentCodex], []string{"/home/u/codex-alt"}) || !o.Check {
 		t.Fatalf("dirs %+v (%v)", o, ok)
 	}
 	fallback, ok := setupDirs("/home/u", nil, nil, nil)
-	if !ok || !slices.Equal(fallback.ClaudeDirs, []string{"/home/u/.claude"}) || fallback.CodexDir != "/home/u/.codex" {
+	if !ok || !slices.Equal(fallback.Dirs[proto.AgentClaude], []string{"/home/u/.claude"}) || !slices.Equal(fallback.Dirs[proto.AgentCodex], []string{"/home/u/.codex"}) {
 		t.Fatal(fallback, ok)
 	}
 	for _, home := range []string{"", "~", "relative", "/home/\nsecret", "/home/*"} {
@@ -65,7 +66,7 @@ func TestSetupDirs(t *testing.T) {
 		hooks[proto.AgentClaude] = append(hooks[proto.AgentClaude], fmt.Sprintf("/slot/%d", i))
 	}
 	bounded, _ := setupDirs("/home/u", agents, hooks, nil)
-	if len(bounded.ClaudeDirs) != proto.MaxSessionRoots || !slices.Contains(bounded.ClaudeDirs, "/home/u/.claude") {
+	if len(bounded.Dirs[proto.AgentClaude]) != proto.MaxSessionRoots || !slices.Contains(bounded.Dirs[proto.AgentClaude], "/home/u/.claude") {
 		t.Fatalf("unbounded or default lost: %+v", bounded)
 	}
 }
@@ -98,6 +99,44 @@ func TestSetupModels(t *testing.T) {
 	} {
 		if got := setupFailed(tc.err); got.Failure != tc.failure || strings.Contains(fmt.Sprintf("%+v", got), "sentinel") {
 			t.Fatal(got)
+		}
+	}
+}
+
+func TestSetupDirectoryGrouping(t *testing.T) {
+	a := deploy.SetupOptions{Dirs: map[string][]string{proto.AgentCodex: {"/c"}, proto.AgentClaude: {"/a", "/b"}}}
+	if got := setupModelDirs(a); !slices.Equal(got, []view.SetupDir{{Agent: proto.AgentClaude, Dir: "/a"}, {Agent: proto.AgentClaude, Dir: "/b"}, {Agent: proto.AgentCodex, Dir: "/c"}}) {
+		t.Fatal("view directories lost table order", got)
+	}
+	for _, tc := range []struct {
+		name string
+		opts deploy.SetupOptions
+		same bool
+	}{
+		{"same contents", deploy.SetupOptions{Check: true, Dirs: map[string][]string{proto.AgentClaude: {"/a", "/b"}, proto.AgentCodex: {"/c"}}}, true},
+		{"different order", deploy.SetupOptions{Dirs: map[string][]string{proto.AgentClaude: {"/b", "/a"}, proto.AgentCodex: {"/c"}}}, false},
+		{"missing kind", deploy.SetupOptions{Dirs: map[string][]string{proto.AgentClaude: {"/a", "/b"}}}, false},
+		{"different tmux", deploy.SetupOptions{Tmux: true, Dirs: a.Dirs}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if sameSetupDirs(a, tc.opts) != tc.same {
+				t.Fatal("wrong directory comparison")
+			}
+		})
+	}
+	for _, tc := range []struct {
+		agent, kind, file, dir string
+	}{
+		{proto.AgentClaude, proto.SetupDocs, "/u/config/skills/phroura/SKILL.md", "/u/config"},
+		{proto.AgentClaude, proto.SetupDocs, "/skills/phroura/SKILL.md", "/"},
+		{proto.AgentClaude, proto.SetupDocs, "/u/other.md", "/u"},
+		{proto.AgentCodex, proto.SetupDocs, "/u/config/AGENTS.md", "/u/config"},
+		{proto.AgentCodex, proto.SetupDirectory, "/u/config", "/u/config"},
+		{"unknown", proto.SetupDocs, "/u/unknown.md", "/u"},
+	} {
+		m := setupAgentModel(proto.SetupReport{Targets: []proto.SetupTarget{{Agent: tc.agent, Kind: tc.kind, Path: tc.file, Status: proto.SetupOK}}}, nil)
+		if got := m.Targets[0].Directory; got != tc.dir {
+			t.Errorf("directory of %s = %q, want %q", tc.file, got, tc.dir)
 		}
 	}
 }
@@ -208,7 +247,7 @@ func TestSetupDiscoveryDebounceAndLateResults(t *testing.T) {
 	}
 	timers[0]()
 	until(t, p.drain, func() bool { return checks.Load() == 2 && !a.m.Setup.Busy })
-	if !slices.Equal(a.setup.opts.ClaudeDirs, []string{"/home/u/.claude", "/home/u/slot1", "/home/u/slot2"}) {
+	if !slices.Equal(a.setup.opts.Dirs[proto.AgentClaude], []string{"/home/u/.claude", "/home/u/slot1", "/home/u/slot2"}) {
 		t.Fatal(a.setup.opts)
 	}
 	// Repeated history snapshots with the same roots do not trigger checks.
@@ -346,7 +385,7 @@ func TestSetupChecksNewRootsDiscoveredWhileBusy(t *testing.T) {
 	until(t, p.drain, func() bool { return !a.m.Setup.Busy && len(timers) == 1 })
 	timers[0]()
 	until(t, p.drain, func() bool { return !a.m.Setup.Busy && checks.Load() == 2 })
-	if !slices.Contains(a.m.Setup.Agent.ClaudeDirs, "/home/u/new") {
+	if !slices.Contains(a.m.Setup.Agent.Dirs, view.SetupDir{Agent: proto.AgentClaude, Dir: "/home/u/new"}) {
 		t.Fatal("root discovered during check was lost")
 	}
 }
@@ -453,7 +492,7 @@ func TestSetupTmuxWriteThenCheckAndSerialization(t *testing.T) {
 	a.do(view.Action{Kind: view.DoSetupRecheck})
 	close(release)
 	until(t, p.drain, func() bool { return !a.m.Setup.Busy && a.m.Setup.Tmux.State == view.SetupComplete })
-	if len(calls) != 3 || calls[1].Check || !calls[1].Tmux || !calls[1].NoAgents || len(calls[1].ClaudeDirs) != 0 || calls[1].CodexDir != "" || !reflect.DeepEqual(calls[0], calls[2]) {
+	if len(calls) != 3 || calls[1].Check || !calls[1].Tmux || !calls[1].NoAgents || len(calls[1].Dirs) != 0 || !reflect.DeepEqual(calls[0], calls[2]) {
 		t.Fatal(calls)
 	}
 	if !a.m.Setup.Tmux.Written {

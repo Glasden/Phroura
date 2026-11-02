@@ -26,8 +26,7 @@ var ErrSetupDirectories = errors.New("invalid setup directories")
 type SetupOptions struct {
 	Check          bool
 	Tmux, NoAgents bool
-	ClaudeDirs     []string
-	CodexDir       string
+	Dirs           map[string][]string
 }
 
 // PathCheck opens a dedicated SFTP session and inspects existing rc files.
@@ -77,8 +76,31 @@ func absoluteSetupDir(s string) bool {
 	return proto.ValidSessionRoot(s) && path.IsAbs(s) && !strings.Contains(s, "*")
 }
 
+func validSetupDirectories(o SetupOptions) bool {
+	if o.NoAgents {
+		return o.Tmux
+	}
+	for kind := range o.Dirs {
+		if spec, ok := proto.LookupAgent(kind); !ok || len(spec.SetupFiles) == 0 {
+			return false
+		}
+	}
+	for _, spec := range proto.SetupAgents() {
+		dirs := o.Dirs[spec.Kind]
+		if !proto.ValidAgentKind(spec.Kind) || len(dirs) == 0 || len(dirs) > spec.SetupMaxDirs {
+			return false
+		}
+		for _, dir := range dirs {
+			if !absoluteSetupDir(dir) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func runSetup(parent context.Context, ex executor, helper string, o SetupOptions) (r proto.SetupReport, err error) {
-	if !absoluteSetupDir(helper) || o.NoAgents && !o.Tmux || !o.NoAgents && (len(o.ClaudeDirs) == 0 || len(o.ClaudeDirs) > proto.MaxSessionRoots || !absoluteSetupDir(o.CodexDir)) {
+	if !absoluteSetupDir(helper) || !validSetupDirectories(o) {
 		return r, ErrSetupDirectories
 	}
 	command := shellQuote(helper) + " setup --json"
@@ -91,13 +113,11 @@ func runSetup(parent context.Context, ex executor, helper string, o SetupOptions
 	if o.NoAgents {
 		command += " --no-agents"
 	} else {
-		for _, dir := range o.ClaudeDirs {
-			if !absoluteSetupDir(dir) {
-				return r, ErrSetupDirectories
+		for _, spec := range proto.SetupAgents() {
+			for _, dir := range o.Dirs[spec.Kind] {
+				command += " --agent-dir " + shellQuote(spec.Kind+"="+dir)
 			}
-			command += " --claude-dir " + shellQuote(dir)
 		}
-		command += " --codex-dir " + shellQuote(o.CodexDir)
 	}
 	ctx, cancel := context.WithTimeout(parent, setupTimeout)
 	defer cancel()
@@ -120,6 +140,11 @@ func runSetup(parent context.Context, ex executor, helper string, o SetupOptions
 	return r, nil
 }
 
+// ValidSetupReport lets tests and callers recheck a report against its requested options.
+func ValidSetupReport(r proto.SetupReport, o SetupOptions) bool {
+	return validSetupReport(r, o)
+}
+
 // Validate the bounded report against the exact requested targets. Unknown
 // JSON fields are ignored; unrecognized states cannot look like success.
 func validSetupReport(r proto.SetupReport, o SetupOptions) bool {
@@ -127,20 +152,24 @@ func validSetupReport(r proto.SetupReport, o SetupOptions) bool {
 	if o.Check {
 		mode = proto.SetupCheck
 	}
-	if r.Mode != mode || len(r.Targets) == 0 || len(r.Targets) > 2*(proto.MaxSessionRoots+1)+1 {
+	if r.Mode != mode || len(r.Targets) == 0 || !validSetupDirectories(o) {
 		return false
 	}
-	expected := map[string]string{}
-	for _, dir := range o.ClaudeDirs {
-		if o.NoAgents {
-			break
+	type directory struct{ agent, dir string }
+	expected := map[directory]proto.AgentSpec{}
+	maxTargets := 1
+	if !o.NoAgents {
+		for _, spec := range proto.SetupAgents() {
+			maxTargets += len(o.Dirs[spec.Kind]) * len(spec.SetupFiles)
+			for _, dir := range o.Dirs[spec.Kind] {
+				expected[directory{spec.Kind, path.Clean(dir)}] = spec
+			}
 		}
-		dir = path.Clean(dir)
-		expected[dir] = proto.AgentClaude
 	}
-	expectedCodex := path.Clean(o.CodexDir)
-	seen := map[string]bool{}
-	counts := map[string]int{}
+	if len(r.Targets) > maxTargets {
+		return false
+	}
+	seen := map[directory]map[string]bool{}
 	tmuxCount := 0
 	for _, t := range r.Targets {
 		if !slices.Contains([]string{proto.SetupOK, proto.SetupMissing, proto.SetupOutdated, proto.SetupConflict, proto.SetupSkipped, proto.SetupError}, t.Status) || !slices.Contains([]string{proto.SetupNone, proto.SetupCreate, proto.SetupUpdate}, t.Action) || o.Check && t.Changed {
@@ -156,62 +185,47 @@ func validSetupReport(r proto.SetupReport, o SetupOptions) bool {
 		if o.NoAgents || !absoluteSetupDir(t.Path) || t.Options != nil {
 			return false
 		}
-		dir := t.Path
-		switch t.Kind {
-		case proto.SetupDirectory:
-		case proto.SetupHooks:
-			dir = path.Dir(dir)
-			name := "settings.json"
-			if t.Agent == proto.AgentCodex {
-				name = "config.toml"
-			}
-			if path.Base(t.Path) != name {
-				return false
-			}
-		case proto.SetupDocs:
-			if t.Agent == proto.AgentClaude {
-				dir = path.Dir(path.Dir(path.Dir(dir)))
-				if t.Path != path.Join(dir, "skills/phroura/SKILL.md") {
-					return false
-				}
-			} else {
-				dir = path.Dir(dir)
-				if path.Base(t.Path) != "AGENTS.md" {
-					return false
-				}
-			}
-		default:
+		spec, ok := proto.LookupAgent(t.Agent)
+		if !ok || len(spec.SetupFiles) == 0 {
 			return false
 		}
-		if t.Agent == proto.AgentClaude {
-			if expected[dir] != t.Agent {
-				return false
+		name, file := spec.SetupFileOf(t.Kind)
+		if t.Kind != proto.SetupDirectory && !file {
+			return false
+		}
+		var key directory
+		found := false
+		for _, dir := range o.Dirs[t.Agent] {
+			dir = path.Clean(dir)
+			if t.Kind == proto.SetupDirectory && t.Path == dir || file && t.Path == path.Join(dir, name) {
+				key, found = directory{t.Agent, dir}, true
+				break
 			}
-		} else if t.Agent != proto.AgentCodex || dir != expectedCodex {
+		}
+		if !found || seen[key][t.Kind] {
 			return false
 		}
-		key := t.Agent + "\x00" + dir
-		item := key + "\x00" + t.Kind
-		if seen[item] {
-			return false
+		if seen[key] == nil {
+			seen[key] = map[string]bool{}
 		}
-		seen[item] = true
-		counts[key]++
+		seen[key][t.Kind] = true
 	}
 	if o.Tmux != (tmuxCount == 1) {
 		return false
 	}
-	if o.NoAgents {
-		return true
-	}
-	for dir, agent := range expected {
-		if !completeSetupTargets(seen, counts, agent+"\x00"+dir) {
+	for key, spec := range expected {
+		items := seen[key]
+		if len(items) == 1 && items[proto.SetupDirectory] {
+			continue
+		}
+		if len(items) != len(spec.SetupFiles) || items[proto.SetupDirectory] {
 			return false
 		}
+		for _, file := range spec.SetupFiles {
+			if !items[file.Kind] {
+				return false
+			}
+		}
 	}
-	return completeSetupTargets(seen, counts, proto.AgentCodex+"\x00"+expectedCodex)
-}
-
-func completeSetupTargets(seen map[string]bool, counts map[string]int, key string) bool {
-	return counts[key] == 1 && seen[key+"\x00"+proto.SetupDirectory] || counts[key] == 2 && seen[key+"\x00"+proto.SetupHooks] && seen[key+"\x00"+proto.SetupDocs]
+	return true
 }
