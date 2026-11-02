@@ -27,7 +27,7 @@ func ValidAgentKind(s string) bool {
 
 // SetupFile is one file phroura setup manages under an agent's configuration directory (§7.6).
 type SetupFile struct {
-	Kind string // SetupHooks or SetupDocs
+	Kind string // SetupHooks, SetupNotify or SetupDocs
 	Name string // relative, '/'-separated
 }
 
@@ -55,7 +55,7 @@ var Agents = []AgentSpec{
 	{
 		Kind: AgentCodex, Hooks: true, Sessions: true,
 		DefaultRoots: []string{"~/.codex"},
-		SetupFiles:   []SetupFile{{SetupHooks, "config.toml"}, {SetupDocs, "AGENTS.md"}},
+		SetupFiles:   []SetupFile{{SetupHooks, "hooks.json"}, {SetupNotify, "config.toml"}, {SetupDocs, "AGENTS.md"}},
 		SetupMaxDirs: 1, SetupEnv: "CODEX_HOME", SetupDefault: ".codex",
 	},
 	{Kind: AgentGemini},

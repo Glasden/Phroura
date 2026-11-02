@@ -197,6 +197,13 @@ func TestSetupReportAgentValidation(t *testing.T) {
 			r.Targets = append(r.Targets, proto.SetupTarget{Agent: proto.AgentClaude, Kind: proto.SetupDirectory, Path: "/u/shared", Status: proto.SetupSkipped, Action: proto.SetupNone})
 		}, false},
 		{"changed during check", func(r *proto.SetupReport) { r.Targets[0].Changed = true }, false},
+		{"untrusted hooks", func(r *proto.SetupReport) { r.Targets[4].Status = proto.SetupUntrusted }, true},
+		{"untrusted notify", func(r *proto.SetupReport) { r.Targets[5].Status = proto.SetupUntrusted }, false},
+		{"untrusted docs", func(r *proto.SetupReport) { r.Targets[6].Status = proto.SetupUntrusted }, false},
+		{"untrusted directory", func(r *proto.SetupReport) {
+			r.Targets = append(r.Targets[2:], proto.SetupTarget{Agent: proto.AgentClaude, Kind: proto.SetupDirectory, Path: "/u/shared", Status: proto.SetupUntrusted, Action: proto.SetupNone})
+		}, false},
+		{"untrusted changed during check", func(r *proto.SetupReport) { r.Targets[4].Status = proto.SetupUntrusted; r.Targets[4].Changed = true }, false},
 		{"unknown status", func(r *proto.SetupReport) { r.Targets[0].Status = "unknown" }, false},
 		{"unknown action", func(r *proto.SetupReport) { r.Targets[0].Action = "unknown" }, false},
 		{"wrong mode", func(r *proto.SetupReport) { r.Mode = proto.SetupApply }, false},
@@ -319,6 +326,11 @@ func TestSetupReportTmuxValidation(t *testing.T) {
 		}
 	}
 	bad := item
+	bad.Status = proto.SetupUntrusted
+	if valid([]proto.SetupTarget{bad}, opts) {
+		t.Fatal("accepted untrusted tmux")
+	}
+	bad = item
 	bad.Agent = proto.AgentClaude
 	if valid([]proto.SetupTarget{bad}, opts) || valid([]proto.SetupTarget{item, item}, opts) || valid(nil, opts) {
 		t.Fatal("accepted wrong/duplicate/missing tmux target")

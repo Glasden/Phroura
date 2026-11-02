@@ -44,26 +44,69 @@ func (codexAgent) Titles(s *sessionScan, root string) map[string]string {
 	return s.codexTitles(root)
 }
 
-func (codexAgent) SetupTargets(_ string, env setupEnv) []setupTarget {
+func (codexAgent) SetupTargets(dir string, env setupEnv) []setupTarget {
 	return []setupTarget{
-		{Kind: proto.SetupHooks, Name: "config.toml", Transform: func(old []byte) ([]byte, error) { return setupCodexNotify(old, env.Helper) }},
+		{Kind: proto.SetupHooks, Name: "hooks.json", Missing: []byte("{}"),
+			Transform: func(old []byte) ([]byte, error) { return setupCodexHooks(old, env.Helper) },
+			Approval:  func(old, next []byte) (string, string) { return setupCodexApproval(dir, env.Helper, old, next) }},
+		{Kind: proto.SetupNotify, Name: "config.toml", Transform: func(old []byte) ([]byte, error) { return setupCodexNotify(old, env.Helper) }},
 		{Kind: proto.SetupDocs, Name: "AGENTS.md", Transform: setupAgentBlock},
 	}
 }
 
-// Until stdin hooks are supported, even a call without arguments is notify.
-func (codexAgent) HookSource(_ []string) hookSource { return hookLastArg }
+func (codexAgent) HookSource(args []string) hookSource {
+	if len(args) == 0 {
+		return hookStdin
+	}
+	return hookLastArg
+}
 
-var codexHookEvents = []hookEvent{{Name: "agent-turn-complete", State: proto.StateIdle, TurnEnd: true}}
+var codexHookEvents = []hookEvent{
+	{Name: "SessionStart", State: proto.StateIdle},
+	{Name: "UserPromptSubmit", State: proto.StateRunning},
+	{Name: "PermissionRequest", State: proto.StateWaiting},
+	{Name: "PostToolUse", State: proto.StateRunning},
+	{Name: "Stop", State: proto.StateIdle, TurnEnd: true},
+	{Name: "Interrupt", State: proto.StateIdle},
+	{Name: "SessionEnd", State: proto.StateEnded},
+}
+
+var codexNotifyEvents = []hookEvent{{Name: "agent-turn-complete", State: proto.StateIdle, TurnEnd: true}}
 
 func (codexAgent) HookEvents(src hookSource) []hookEvent {
 	if src == hookLastArg {
+		return codexNotifyEvents
+	}
+	if src == hookStdin {
 		return codexHookEvents
 	}
 	return nil
 }
 
 func (a codexAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStatusParams, error) {
+	if src == hookStdin {
+		var event struct {
+			Event          string `json:"hook_event_name"`
+			SessionID      string `json:"session_id"`
+			TranscriptPath string `json:"transcript_path"`
+			CWD            string `json:"cwd"`
+			AgentID        string `json:"agent_id"`
+		}
+		if err := json.Unmarshal(input, &event); err != nil {
+			return nil, err
+		}
+		if event.AgentID != "" && event.Event != "PermissionRequest" {
+			return nil, nil
+		}
+		for _, hook := range a.HookEvents(src) {
+			if hook.Name == event.Event {
+				return &proto.SessionStatusParams{State: hook.State, TurnEnd: hook.TurnEnd, Agent: &proto.StatusAgent{
+					SessionID: event.SessionID, TranscriptPath: event.TranscriptPath, CWD: event.CWD,
+				}}, nil
+			}
+		}
+		return nil, nil
+	}
 	if src != hookLastArg {
 		return nil, nil
 	}

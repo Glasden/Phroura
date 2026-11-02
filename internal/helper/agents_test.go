@@ -74,7 +74,11 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 	codex := codexAgent{}
 	pi := piAgent{}
 	for _, args := range [][]string{nil, {"ignored"}, {"ignored", "payload"}} {
-		if claude.HookSource(args) != hookStdin || codex.HookSource(args) != hookLastArg || pi.HookSource(args) != hookLastArg {
+		wantCodex := hookLastArg
+		if len(args) == 0 {
+			wantCodex = hookStdin
+		}
+		if claude.HookSource(args) != hookStdin || codex.HookSource(args) != wantCodex || pi.HookSource(args) != hookLastArg {
 			t.Errorf("unexpected hook sources for args %v", args)
 		}
 	}
@@ -92,7 +96,19 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 	if want := []hookEvent{{Name: "agent-turn-complete", State: proto.StateIdle, TurnEnd: true}}; !slices.Equal(codex.HookEvents(hookLastArg), want) {
 		t.Errorf("Codex events = %v, want %v", codex.HookEvents(hookLastArg), want)
 	}
-	if len(claude.HookEvents(hookLastArg)) != 0 || len(codex.HookEvents(hookStdin)) != 0 {
+	wantCodexEvents := []hookEvent{
+		{Name: "SessionStart", State: proto.StateIdle},
+		{Name: "UserPromptSubmit", State: proto.StateRunning},
+		{Name: "PermissionRequest", State: proto.StateWaiting},
+		{Name: "PostToolUse", State: proto.StateRunning},
+		{Name: "Stop", State: proto.StateIdle, TurnEnd: true},
+		{Name: "Interrupt", State: proto.StateIdle},
+		{Name: "SessionEnd", State: proto.StateEnded},
+	}
+	if !slices.Equal(codex.HookEvents(hookStdin), wantCodexEvents) {
+		t.Errorf("Codex stdin events = %v, want %v", codex.HookEvents(hookStdin), wantCodexEvents)
+	}
+	if len(claude.HookEvents(hookLastArg)) != 0 || len(codex.HookEvents(hookSource(0))) != 0 {
 		t.Error("unsupported hook source has events")
 	}
 	wantPiEvents := []hookEvent{

@@ -80,11 +80,26 @@ func TestSetupModels(t *testing.T) {
 	}
 	report := proto.SetupReport{Targets: []proto.SetupTarget{
 		{Agent: proto.AgentClaude, Kind: proto.SetupDocs, Path: "/home/u/.claude/skills/phroura/SKILL.md", Status: proto.SetupMissing, Message: "private sentinel"},
-		{Agent: proto.AgentCodex, Kind: proto.SetupHooks, Path: "/home/u/.codex/config.toml", Status: proto.SetupConflict, Message: "private sentinel"},
+		{Agent: proto.AgentCodex, Kind: proto.SetupNotify, Path: "/home/u/.codex/config.toml", Status: proto.SetupConflict, Message: "private sentinel"},
 	}}
 	m := setupAgentModel(report, nil)
 	if m.State != view.SetupConflict || m.Failure != view.SetupFailureConflict || !m.NeedsAction || m.Targets[0].Directory != "/home/u/.claude" || m.Targets[1].Directory != "/home/u/.codex" || strings.Contains(fmt.Sprintf("%+v", m), "sentinel") {
 		t.Fatalf("model %+v", m)
+	}
+	// An approval left to Codex stands for the item only once nothing here
+	// is left to write, and asks for no "Enable".
+	approval := proto.SetupReport{Targets: []proto.SetupTarget{
+		{Agent: proto.AgentClaude, Kind: proto.SetupHooks, Path: "/home/u/.claude/settings.json", Status: proto.SetupOK},
+		{Agent: proto.AgentCodex, Kind: proto.SetupHooks, Path: "/home/u/.codex/hooks.json", Status: proto.SetupUntrusted, Message: "private sentinel"},
+		{Agent: proto.AgentCodex, Kind: proto.SetupNotify, Path: "/home/u/.codex/config.toml", Status: proto.SetupOK},
+	}}
+	m = setupAgentModel(approval, nil)
+	if m.State != view.SetupUntrusted || m.NeedsAction || m.Targets[1].State != view.SetupUntrusted || m.Targets[1].Directory != "/home/u/.codex" || strings.Contains(fmt.Sprintf("%+v", m), "sentinel") {
+		t.Fatalf("approval model %+v", m)
+	}
+	approval.Targets = append(approval.Targets, proto.SetupTarget{Agent: proto.AgentCodex, Kind: proto.SetupDocs, Path: "/home/u/.codex/AGENTS.md", Status: proto.SetupMissing})
+	if m = setupAgentModel(approval, nil); m.State != view.SetupPending || !m.NeedsAction {
+		t.Fatalf("pending behind an approval: %+v", m)
 	}
 	report.Targets = append(report.Targets, proto.SetupTarget{Status: proto.SetupError})
 	if got := setupAgentModel(report, nil); got.State != view.SetupFailed || got.Failure != view.SetupFailureConfiguration {

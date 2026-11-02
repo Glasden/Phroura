@@ -4,6 +4,7 @@ import (
 	"image"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,15 +114,101 @@ func TestSetupDirs(t *testing.T) {
 	want := []setupDir{
 		{AgentClaude, "/home/dev/.claude", SetupPending},
 		{AgentClaude, "/home/dev/.claude-work", SetupSkipped},
-		{AgentCodex, "/home/dev/.codex", SetupConflict},
+		{AgentCodex, "/home/dev/.codex", SetupUntrusted},
+		{proto.AgentPi, "/home/dev/.pi/agent", SetupConflict},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("dirs %v, want %v", got, want)
+	}
+	// Approval waits behind anything left to write in the same directory.
+	pendingCodex := SetupAgent{Targets: []SetupTarget{
+		{Agent: AgentCodex, Kind: "hooks", Directory: "/c", SetupItem: SetupItem{State: SetupUntrusted}},
+		{Agent: AgentCodex, Kind: "docs", Directory: "/c", SetupItem: SetupItem{State: SetupPending}},
+	}}
+	if got := setupDirs(pendingCodex); len(got) != 1 || got[0].state != SetupPending {
+		t.Errorf("dirs %v, want the pending one", got)
 	}
 	checking := SetupAgent{SetupItem: SetupItem{State: SetupChecking}, Dirs: []SetupDir{{AgentClaude, "/a"}, {AgentClaude, "/b"}, {AgentCodex, "/c"}}}
 	want = []setupDir{{AgentClaude, "/a", SetupChecking}, {AgentClaude, "/b", SetupChecking}, {AgentCodex, "/c", SetupChecking}}
 	if got := setupDirs(checking); !slices.Equal(got, want) {
 		t.Errorf("dirs while checking %v, want %v", got, want)
+	}
+}
+
+// TestSetupAgentItem checks what the agent item asks of the user (DESIGN
+// §9.13): each conflict says what holds the file, once, by agent and file;
+// an approval left to Codex says where to give it, and with nothing left to
+// write the item offers to check again rather than to enable.
+func TestSetupAgentItem(t *testing.T) {
+	tx := locales.In("en")
+	untrusted, complete := SetupItem{State: SetupUntrusted}, SetupItem{State: SetupComplete}
+	conflict := SetupItem{State: SetupConflict, Failure: SetupFailureConflict}
+	approval := SetupAgent{SetupItem: untrusted, Targets: []SetupTarget{
+		{Agent: AgentCodex, Kind: "hooks", Directory: "/home/dev/.codex", SetupItem: untrusted},
+		{Agent: AgentCodex, Kind: "notify", Directory: "/home/dev/.codex", SetupItem: complete},
+		{Agent: AgentCodex, Kind: "docs", Directory: "/home/dev/.codex", SetupItem: complete},
+	}}
+	conflicts := SetupAgent{SetupItem: conflict, Targets: []SetupTarget{
+		{Agent: AgentCodex, Kind: "hooks", Directory: "/c", SetupItem: conflict},
+		{Agent: AgentCodex, Kind: "notify", Directory: "/c", SetupItem: conflict},
+		{Agent: "aider", Kind: "hooks", Directory: "/a", SetupItem: conflict},
+		{Agent: "aider", Kind: "docs", Directory: "/a", SetupItem: conflict},
+	}}
+	for _, tc := range []struct {
+		name      string
+		agent     SetupAgent
+		notes     []string
+		has, lack []string
+	}{
+		{"first setup", firstSetup().Agent,
+			[]string{tx.SetupConflictPiExtension(), tx.SetupApproveCodex()},
+			[]string{tx.SetupAgentEnable(), tx.SetupDirApprove(), tx.SetupDirConflict()},
+			[]string{tx.SetupRecheck(), tx.SetupConflictCodexNotify(), tx.SetupFailConflict()}},
+		{"approval only", approval,
+			[]string{tx.SetupApproveCodex()},
+			[]string{tx.SetupRecheck(), tx.SetupDirApprove()},
+			[]string{tx.SetupAgentEnable(), tx.SetupAgentEnabled()}},
+		{"conflicts", conflicts,
+			[]string{tx.SetupConflictCodexHooks(), tx.SetupConflictCodexNotify(), tx.SetupFailConflict()},
+			nil, []string{tx.SetupAgentEnable(), tx.SetupApproveCodex()}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := setupAgentNotes(tx, tc.agent); !slices.Equal(got, tc.notes) {
+				t.Errorf("notes %q, want %q", got, tc.notes)
+			}
+			var got []Action
+			tt, _, _ := run(t, func(now time.Time) *Model {
+				m := setupModel(t, "en", now)
+				m.Setup.Agent = tc.agent
+				m.Do = func(a Action) { got = append(got, a) }
+				return m
+			})
+			tt.Frame()
+			uitest.Save(t, tt, "setup-agent-"+strings.ReplaceAll(tc.name, " ", "-"))
+			for _, s := range append(slices.Clone(tc.notes), tc.has...) {
+				if _, ok := tt.Find(s); !ok {
+					t.Errorf("no %q in %q", s, tt.Texts())
+				}
+			}
+			for _, s := range tc.lack {
+				if _, ok := tt.Find(s); ok {
+					t.Errorf("shows %q", s)
+				}
+			}
+			if tc.name == "approval only" {
+				if err := tt.Click(tx.SetupRecheck()); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if !slices.Equal(got, []Action{{Kind: DoSetupRecheck}}) {
+					t.Errorf("actions %v", got)
+				}
+			}
+		})
+	}
+	s := Setup{Path: SetupPath{SetupItem: complete}, Agent: approval, Tmux: SetupTmux{SetupItem: SetupItem{State: SetupUnavailable}}}
+	if n := s.setupLeft(); n != 1 {
+		t.Errorf("an approval left counts %d items", n)
 	}
 }
 

@@ -625,7 +625,7 @@ agent 识别规则（实现可扩展，至少包含）：
 ```
 
 - `turnEnd`：可选布尔，只能和 `"idle"` 同用（否则 `invalid_params`），表示 agent 刚跑完一轮（附录 B 里 Claude Code 的 `Stop`、Codex 的 `agent-turn-complete`）。例：`{"state": "idle", "turnEnd": true}`。
-- 终端更新该会话的状态标记；`waiting` 时，如果该会话不可见，额外发系统通知（可配置）。会话不在前台时，带 `turnEnd` 的 `idle`、或者从 `running` 变成的 `idle`，标出"有更新"（DESIGN §9.2）；终端不按 `agent.kind` 区别对待。
+- 终端更新该会话的状态标记；`waiting` 时，如果该会话不可见，额外发系统通知（可配置）。会话不在前台时，带 `turnEnd` 的 `idle`、或者从 `running` 变成的 `idle`，标出"有更新"（DESIGN §9.2）；终端不按 `agent.kind` 区别对待。终端为每个会话记下报过 `agent.transcriptPath` 的 agent 进程（hello 的 `origin.agent` 的 kind 和 pid）；这些进程之后发来的 `idle`，不带 `transcriptPath`、`agent.sessionId` 又和记下的不同的，整条忽略：hook 都带记录路径，这种状态只会来自 agent 的内部线程（Codex 生成标题的线程也触发 notify，附录 B）。只忽略 `idle`，`running`、`waiting`、`ended` 都照常处理；别的进程、没有 `origin.agent` 的状态也照常处理，所以 agent 没报 `ended` 就退出、同一会话里又起了别的 agent，或者会话的另一个窗格里有别的 agent 时，它们的状态不受影响。
 - 记录 `agent.sessionId` 与 tmux 会话的对应关系，供左栏会话行的标题和"恢复"使用；`ended` 时清除。用来恢复之前按 §6.7 的规则校验。
 - origin 解析不到会话时静默忽略，仍返回成功。
 
@@ -1049,7 +1049,7 @@ $ phroura secret run OPENAI_API_KEY -- npm test
 ### 7.5 `hook`
 
 - `phroura hook claude`：从 stdin 读取 Claude Code 的 hook JSON，按 `hook_event_name` 映射到 `session.status`（附录 B）。
-- `phroura hook codex`：Codex 的 `notify` 把事件 JSON 作为**最后一个命令行参数**传入。
+- `phroura hook codex`：有命令行参数时是 Codex 的 `notify`，事件 JSON 是**最后一个参数**；没有参数时是 `hooks.json` 里的命令 hook，从 stdin 读 hook JSON（附录 B）。
 - `phroura hook pi`：Phroura 的 pi 扩展把信封 JSON（附录 B）作为**最后一个命令行参数**传入，不经 stdin：pi 退出时扩展来不及等管道写完。
 - 命令行参数形式的输入同样最多 64 KiB，超过就什么都不发。
 - **硬性要求**：总耗时不超过 1 秒；**无论成功失败都以退出码 0 退出**；**stdout 不输出任何内容**（Claude Code 会把部分 hook 的 stdout 加入对话上下文）；错误只写 `~/.phroura/logs/hook.log`。
@@ -1071,7 +1071,9 @@ phroura setup [--check | --dry-run] [--json] [--agent-dir KIND=DIR]... [--claude
 
 - **目标目录**：每个 agent 使用给它的全部目录；未给时使用非空的配置目录环境变量（Claude Code 为 `$CLAUDE_CONFIG_DIR`，Codex 为 `$CODEX_HOME`，pi 为 `$PI_CODING_AGENT_DIR`），否则默认目录（`~/.claude`、`~/.codex`、`~/.pi/agent`）。报告按 agent 的固定顺序（Claude Code、Codex、pi）排列，同一 agent 内按参数顺序，最后是 tmux。home 由 `os.UserHomeDir()` 取得。不存在的配置目录报告 `skipped`，不创建；不是目录或无法访问则 `error`。仅在已有配置目录内创建说明所需的子目录。
 - **Claude hook**（除非 `--no-hooks`）：将附录 B 的六个事件合并进 `settings.json`，命令为 `$HOME/.phroura/bin/phroura hook claude`。每个事件的命令中已有 `phroura hook claude` 子串时不追加，否则在事件数组末尾追加一个 hook；已有事件、其他 hook 和顶层键的值保留。保留顶层对象和 `hooks` 对象的键顺序，缺少的键按附录 B 的顺序追加。发生更改才输出两空格缩进和末尾换行；缺文件则创建只含 hooks 的文件。无效 JSON（包括注释）、重复的受编辑对象键或不符合 hook 对象/数组结构时报告 `error`，不写该文件，不输出配置内容。
-- **Codex hook**（除非 `--no-hooks`）：只处理 `config.toml` 的顶层 `notify` 行。没有时在第一个表之前插入 `notify = ["<home>/.phroura/bin/phroura", "hook", "codex"]`；没有表就追加。helper 路径为绝对路径，不用 `$HOME`（Codex 不展开它）。已有相同数组（允许空白、单引号和行尾注释）时不动；已有其他 notify、重复 notify 或无法安全识别的 notify 值则 `conflict`，告知 Codex notify 只有一个槽，需用户自己合并。只做文本处理，保留其他字节；无法安全定位顶层行时报告 `error`，不猜测修改。
+- **Codex hooks**（除非 `--no-hooks`）：将附录 B 的七个事件合并进 `hooks.json`，命令为 `<home>/.phroura/bin/phroura hook codex`，带 `"timeout": 3`。helper 路径为绝对路径（理由同 notify）；路径含 `[A-Za-z0-9_./+-]` 以外的字符时整体加 POSIX 单引号（Codex 用登录 shell 加 `-c` 执行它）。某个事件已有命令含 `phroura hook codex` 子串或恰好等于要写的命令时不追加，否则在该事件数组末尾追加一组 `{"hooks": [<处理器>]}`。**只追加，永不修改、删除或重排已有的组和处理器**：Codex 的信任键含组和处理器的下标，哈希覆盖处理器的内容，任何改动都会让用户的批准失效（ADR-0009）。保留键顺序、格式和缺文件时的处理同 Claude hook。顶层有 `description`、`hooks` 以外的键，或某个处理器的 `type` 不是 `command`、`mcp_tool`、`prompt`、`agent` 时，Codex 会丢弃整个文件，报告 `conflict`、不写；无效 JSON 或结构不符报告 `error`。
+- **Codex 的批准**：文件已是最新（或本次刚写好）时，只读检查用户有没有在 Codex 里批准，永不写入 `config.toml` 的信任状态，也不计算 Codex 的哈希。七个事件各取第一个属于 phroura 的处理器，键为 `<配置目录的真实路径>/hooks.json:<蛇形事件名>:<组下标>:<处理器下标>`（下标从 0 起，蛇形事件名为 `session_start`、`user_prompt_submit`、`permission_request`、`post_tool_use`、`stop`、`interrupt`、`session_end`）。`config.toml` 逐行读，跳过多行字符串和多行数组，键按 TOML 1.1 的写法归一（带引号、点分、表头里的空格、转义都算同一个键；`\xHH` 是字符 U+00HH），找 `hooks.state."<键>"` 下的 `trusted_hash` 和 `enabled`：每个键都有非空的 `trusted_hash` 且没有 `enabled = false`，并且处理器在写入前就在这个位置上，才算已批准，状态为 `ok`；否则为 `untrusted`，message 为 `approve in Codex /hooks`（`config.toml` 不存在也是这样；本次新加的处理器即使位置上留着别的处理器的信任也算这一种，下次检查时才可能是 `ok`），有 `enabled = false` 的为 `turned off in Codex /hooks`。键里含 `"`、`\`、`'` 或控制字符；`config.toml` 存在却读不了、超过 1 MiB、有读不懂的行；`features`、`hooks`、`hooks.state` 或某个键的信任写成了内联表或表数组；`trusted_hash` 不是单行字符串、`enabled` 或 `[features]` 的那两项不是布尔值（包括写成了表、下面还有键）时，无法判断，也报 `untrusted`，message 为 `cannot confirm approval in Codex config.toml`。`config.toml` 里的内联 hook（`[[hooks.Stop]]` 这类）不影响判断。check / dry-run 里文件还要改时报 `missing` / `outdated`，不检查批准。`config.toml` 的 `[features]` 表里有 `hooks = false` 或 `codex_hooks = false`（或顶层的 `features.hooks = false`、`features.codex_hooks = false`）时 hook 一律不执行，无论 `hooks.json` 是否最新都报告 `conflict`、不写，message 为 `hooks are turned off in Codex config.toml`。
+- **Codex notify**（除非 `--no-hooks`）：只处理 `config.toml` 的顶层 `notify` 行，报告的 kind 为 `notify`。hooks 被批准之前，回合结束只有它报。没有时在第一个表之前插入 `notify = ["<home>/.phroura/bin/phroura", "hook", "codex"]`；没有表就追加。helper 路径为绝对路径，不用 `$HOME`（Codex 不展开它）。已有相同数组（允许空白、单引号和行尾注释）时不动；已有其他 notify、重复 notify 或无法安全识别的 notify 值则 `conflict`，告知 Codex notify 只有一个槽，需用户自己合并。只做文本处理，保留其他字节；无法安全定位顶层行时报告 `error`，不猜测修改。
 - **pi 扩展**（除非 `--no-hooks`）：写自有文件 `extensions/phroura.ts`（附录 B），内容是内嵌的模板，订阅的事件由 helper 的事件表填入。文件第一行是标记 `// phroura:managed…`：不存在就创建；第一行是标记就整体替换为当前版本（相同则不写）；存在但第一行不是标记（包括空文件）则 `conflict`，不覆盖用户自己的同名文件。pi 在启动时加载扩展，已经在跑的 pi 要 `/reload` 或重启后才上报。
 - **说明**（除非 `--no-docs`）：将内嵌 skill 写入 Claude Code 和 pi 配置目录的 `skills/phroura/SKILL.md`（两者用同一份）；在 Codex `AGENTS.md` 中追加或替换 `<!-- phroura:begin -->` … `<!-- phroura:end -->` 块。追加时与原文空一行，替换时块外字节完全保留；标记不成对、重复或顺序错误则 `error`，不写。说明仅列当前实现的 ping、preview、wait、cancel、JSON 输出与退出码，其他命令逐步实现后补充。
 - **写入**：内容相同则完全不写；需要写时使用目标同目录的临时文件再 rename，保留原权限位，新文件权限为 `0600`。目标为符号链接时更新指向的文件，保留链接；悬空或循环链接报告 `error`。旧说明文件/块不备份。各文件独立执行：某个文件失败仍检查和处理其余目标，不提供跨文件事务；不支持与其他配置写入者并发修改。
@@ -1099,9 +1101,9 @@ set -g focus-events on
 - 冲突优先为 conflict、action none，options 为冲突选项；否则文件的五项就绪且服务器未运行或有效值全部兼容为 ok。文件尚缺项为 missing（文件不存在 action create，否则 update），块过期为 outdated/update；文件就绪但运行值缺项也为 outdated/update。missing/outdated 的 options 为文件或运行值缺失的选项；其余为空数组。
 - apply 只处理 missing/outdated：块未就绪时追加或替换，随后仅对运行服务器中缺失的项逐条执行相应的 `set-option`（与配置的 scope、flag、值一致）；terminal-features 已有 xterm*:extkeys 时绝不重复追加；tmux 只在客户端挂载时读它，已挂载的客户端要重新挂载才有扩展按键，有效值检查看的是服务器选项，不看各客户端。不 source 整个文件。最后重新检查生成报告，changed 表示写过文件或执行过 set。set 失败为 error，message 固定为 `could not apply to the running tmux server`，保留已写文件。check/dry-run 不写也不 set。所有诊断都是固定英文短句，不含文件内容或 tmux 输出。conflict/error 退出 1，skipped 退出 0。
 
-默认执行，stdout 为每个目标一行简短英文。`--check` 只检查状态；`--dry-run` 同样不写，报告将创建/更新的文件。`--no-hooks` / `--no-docs` 排除相应目标，不输出它们的条目。目标按 Claude 参数顺序（hook、说明）、Codex（hook、说明）输出；缺少目录只输出一条 `kind: "directory"`；tmux 目标最后输出。
+默认执行，stdout 为每个目标一行简短英文。`--check` 只检查状态；`--dry-run` 同样不写，报告将创建/更新的文件。`--no-hooks` 排除 hook、notify 和 pi 扩展目标，`--no-docs` 排除说明目标，不输出它们的条目。目标按 Claude 参数顺序（hook、说明）、Codex（hooks、notify、说明）、pi（扩展、说明）输出；缺少目录只输出一条 `kind: "directory"`；tmux 目标最后输出。
 
-`--json` 的 stdout 是一个 JSON 对象（末尾换行），即使部分目标失败也完整输出：`mode` 为 `apply` / `check` / `dry-run`；`targets` 为数组，每项固定含 `agent`（`claude` / `codex`，tmux 目标为空）、`kind`（`hooks` / `docs` / `directory` / `tmux`）、`path`（绝对路径，tmux 不可用时可为空）、`status`、`action`（`none` / `create` / `update`）、`changed`（本次是否实际写入或执行 tmux set）和英文 `message`。状态：`ok`（已符合，包括执行成功）、`missing`（文件缺少）、`outdated`（需更新）、`conflict`、`skipped`、`error`。check / dry-run 的 `missing`、`outdated` 不算失败；apply 成功后状态为 `ok`，保留实际执行的 action。错误或冲突同时按 §7.2 写 stderr，固定诊断不包含配置值。
+`--json` 的 stdout 是一个 JSON 对象（末尾换行），即使部分目标失败也完整输出：`mode` 为 `apply` / `check` / `dry-run`；`targets` 为数组，每项固定含 `agent`（支持 setup 的 agent，tmux 目标为空）、`kind`（`hooks` / `notify` / `docs` / `directory` / `tmux`；`notify` 只用于 Codex 的 `config.toml`）、`path`（绝对路径，tmux 不可用时可为空）、`status`、`action`（`none` / `create` / `update`）、`changed`（本次是否实际写入或执行 tmux set）和英文 `message`。状态：`ok`（已符合，包括执行成功）、`missing`（文件缺少）、`outdated`（需更新）、`untrusted`（文件已是最新，但要用户在 agent 里批准才会执行；目前只有 Codex 的 `hooks`）、`conflict`、`skipped`、`error`。apply 写好 Codex 的 `hooks.json` 后状态为 `untrusted`，`changed` 为 true。check / dry-run 的 `missing`、`outdated` 不算失败；apply 成功后状态为 `ok`，保留实际执行的 action。错误或冲突同时按 §7.2 写 stderr，固定诊断不包含配置值。
 
 ```json
 {"mode":"check","targets":[{"agent":"claude","kind":"hooks","path":"/home/u/.claude/settings.json","status":"outdated","action":"update","changed":false,"message":"update required"},{"agent":"claude","kind":"docs","path":"/home/u/.claude/skills/phroura/SKILL.md","status":"missing","action":"create","changed":false,"message":"file missing"},{"agent":"codex","kind":"directory","path":"/home/u/.codex","status":"skipped","action":"none","changed":false,"message":"directory missing"}]}
@@ -1113,7 +1115,13 @@ tmux 目标的 agent 为空、kind 为 tmux，path 为配置绝对路径（未�
 {"mode":"check","targets":[{"agent":"","kind":"tmux","path":"/home/u/.tmux.conf","status":"missing","action":"create","changed":false,"message":"file missing","options":["extended-keys","terminal-features","allow-passthrough","set-clipboard","focus-events"]}]}
 ```
 
-退出码沿用 §7.3：全部成功、仅缺目录或无事可做为 `0`；任何 `error` / `conflict` 为 `1`；参数错误为 `2`（此时仅 stderr 输出用法错误，不输出 JSON）。
+Codex 的三个目标，`hooks.json` 已是最新但还没在 Codex 里批准：
+
+```json
+{"mode":"check","targets":[{"agent":"codex","kind":"hooks","path":"/home/u/.codex/hooks.json","status":"untrusted","action":"none","changed":false,"message":"approve in Codex /hooks"},{"agent":"codex","kind":"notify","path":"/home/u/.codex/config.toml","status":"ok","action":"none","changed":false,"message":"already configured"},{"agent":"codex","kind":"docs","path":"/home/u/.codex/AGENTS.md","status":"ok","action":"none","changed":false,"message":"already configured"}]}
+```
+
+退出码沿用 §7.3：全部成功、仅缺目录、`untrusted` 或无事可做为 `0`；任何 `error` / `conflict` 为 `1`；参数错误为 `2`（此时仅 stderr 输出用法错误，不输出 JSON）。
 
 ---
 
@@ -1200,13 +1208,45 @@ agent 运行 `phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
 
 用了 `CLAUDE_CONFIG_DIR` 或者有多个配置目录（账号切换工具的各个槽位）时，Claude Code 读的是 `<配置目录>/settings.json`，所以每个目录各写一份（ADR-0006）。
 
-### Codex（`~/.codex/config.toml`）
+### Codex（`~/.codex/hooks.json` 和 `~/.codex/config.toml`）
+
+设了 `CODEX_HOME` 时写进那个目录。`hooks.json` 只在各事件数组末尾追加（§7.6）：
+
+```json
+{
+  "hooks": {
+    "SessionStart":      [{"hooks": [{"type": "command", "command": "/home/u/.phroura/bin/phroura hook codex", "timeout": 3}]}],
+    "UserPromptSubmit":  [{"hooks": [{"type": "command", "command": "/home/u/.phroura/bin/phroura hook codex", "timeout": 3}]}],
+    "PermissionRequest": [{"hooks": [{"type": "command", "command": "/home/u/.phroura/bin/phroura hook codex", "timeout": 3}]}],
+    "PostToolUse":       [{"hooks": [{"type": "command", "command": "/home/u/.phroura/bin/phroura hook codex", "timeout": 3}]}],
+    "Stop":              [{"hooks": [{"type": "command", "command": "/home/u/.phroura/bin/phroura hook codex", "timeout": 3}]}],
+    "Interrupt":         [{"hooks": [{"type": "command", "command": "/home/u/.phroura/bin/phroura hook codex", "timeout": 3}]}],
+    "SessionEnd":        [{"hooks": [{"type": "command", "command": "/home/u/.phroura/bin/phroura hook codex", "timeout": 3}]}]
+  }
+}
+```
+
+用户要在 Codex 里批准一次（启动时的 "Trust all and continue"，或 `/hooks` 里逐个事件按 `t`），批准之前一个都不执行。hook JSON 从 stdin 传入，各事件都带 `session_id`、`transcript_path`、`cwd`、`hook_event_name`，分别填进 `agent.sessionId`、`agent.transcriptPath`、`agent.cwd`，`agent.kind` 为 `codex`。`session_id` 就是 notify 的 `thread-id` 和会话记录（rollout）的 id。
+
+| hook 事件 | state | 说明 |
+|---|---|---|
+| `SessionStart` | `idle` | 不在 TUI 启动时发，而在第一回合的 `UserPromptSubmit` 前一刻 |
+| `UserPromptSubmit` | `running` | |
+| `PermissionRequest` | `waiting` | 不带 `message`：hook 输入里只有命令原文和模型写的理由 |
+| `PostToolUse` | `running` | 批准后靠它回到 running |
+| `Stop` | `idle` | 带 `turnEnd: true` |
+| `Interrupt` | `idle` | 按 Esc 或拒绝批准时只有它，没有 `Stop` |
+| `SessionEnd` | `ended` | |
+
+带 `agent_id` 的是子代理的事件，`session_id` 是父会话的：除 `PermissionRequest` 外都不发，否则父会话会在子代理跑完后停在 running。其他事件不发。
+
+`config.toml` 里的 notify 保留，hooks 被批准之前回合结束只有它报：
 
 ```toml
 notify = ["/home/u/.phroura/bin/phroura", "hook", "codex"]
 ```
 
-设了 `CODEX_HOME` 时写进 `$CODEX_HOME/config.toml`。事件 JSON 里 `type` 为 `agent-turn-complete` 的映射为带 `turnEnd: true` 的 `idle`，`agent` 取 `{"kind": "codex", "sessionId": <thread-id>, "cwd": <cwd>}`（字段名是连字符的 `thread-id`）；其他 `type` 不发。Codex 的事件较少，`running` / `waiting` 状态无法完整获得，左栏对 Codex 会话只显示粗粒度状态。
+事件 JSON 里 `type` 为 `agent-turn-complete` 的映射为带 `turnEnd: true` 的 `idle`，`agent` 取 `{"kind": "codex", "sessionId": <thread-id>, "cwd": <cwd>}`（字段名是连字符的 `thread-id`）；其他 `type` 不发。hooks 批准后两者都会报回合结束（`Stop` 先到），终端按幂等处理。Codex 存下会话标题之前的每个回合（通常只有第一回合），还有一条生成标题的内部线程的 notify，`thread-id` 不同、没有记录文件，可能在主回合等批准时就到。hooks 批准后它被终端忽略（§5.5 `session.status`，它和 hook 来自同一个 Codex 进程）；只靠 notify 时，终端记下的会话 id 可能短暂变成它，下一条 notify 恢复（ADR-0009）。
 
 ### pi
 

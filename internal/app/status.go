@@ -22,6 +22,17 @@ type agentStatus struct {
 	kind    string    // the agent's kind, "" when nothing told it
 	id      string    // its conversation's ID, valid (proto.ValidAgentSessionID) or ""
 	at      time.Time // when it came
+	// hooked are the agent processes whose statuses here told their
+	// transcripts, as hooks do: an idle of theirs without one that names
+	// another conversation comes from an internal thread of the agent's,
+	// not from the session.
+	hooked []agentProcess
+}
+
+// agentProcess is an agent process by its origin (protocol §5.2).
+type agentProcess struct {
+	kind string
+	pid  int
 }
 
 const (
@@ -34,6 +45,8 @@ const (
 	historySoonDelay = 5 * time.Second
 	// maxHookRoots bounds the roots hooks add to an agent's (protocol §6.7).
 	maxHookRoots = 8
+	// maxHooked bounds the agent processes a session's status remembers.
+	maxHooked = 8
 )
 
 // autoName matches the names Phroura gives sessions (view.SessionName): a
@@ -59,6 +72,15 @@ func (a *App) onStatus(s chana.Status) {
 func (a *App) applyStatus(s chana.Status) {
 	name, p := s.Session.Name, s.Params
 	prev, had := a.statuses[name]
+	var proc agentProcess
+	if s.Origin.Agent != nil {
+		proc = agentProcess{s.Origin.Agent.Kind, s.Origin.Agent.PID}
+	}
+	// Codex's notify also fires for the thread that names a conversation,
+	// even while its turn waits for approval (protocol §5.5, ADR-0009).
+	if had && p.State == proto.StateIdle && p.Agent != nil && p.Agent.TranscriptPath == "" && p.Agent.SessionID != "" && p.Agent.SessionID != prev.id && proc.pid != 0 && slices.Contains(prev.hooked, proc) {
+		return
+	}
 	if p.State == proto.StateEnded {
 		delete(a.statuses, name)
 		a.editSession(name, func(row *widget.Session) {
@@ -70,7 +92,7 @@ func (a *App) applyStatus(s chana.Status) {
 		a.AfterFrame()
 		return
 	}
-	st := agentStatus{state: p.State, message: p.Message, id: prev.id, kind: prev.kind, at: a.now()}
+	st := agentStatus{state: p.State, message: p.Message, id: prev.id, kind: prev.kind, at: a.now(), hooked: prev.hooked}
 	if s.Origin.Agent != nil {
 		st.kind = proto.ShownAgentKind(s.Origin.Agent.Kind)
 	}
@@ -83,6 +105,12 @@ func (a *App) applyStatus(s chana.Status) {
 			}
 		}
 		a.addHookRoot(st.kind, p.Agent.TranscriptPath)
+		if p.Agent.TranscriptPath != "" && proc.pid != 0 && !slices.Contains(st.hooked, proc) {
+			st.hooked = append(slices.Clone(st.hooked), proc)
+			if len(st.hooked) > maxHooked {
+				st.hooked = st.hooked[1:]
+			}
+		}
 	}
 	if a.statuses == nil {
 		a.statuses = map[string]agentStatus{}

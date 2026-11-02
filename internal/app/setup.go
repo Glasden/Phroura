@@ -408,6 +408,8 @@ func setupAgentModel(r proto.SetupReport, err error) view.SetupAgent {
 		case proto.SetupMissing, proto.SetupOutdated:
 			target.State = view.SetupPending
 			m.NeedsAction = true
+		case proto.SetupUntrusted:
+			target.State = view.SetupUntrusted
 		case proto.SetupSkipped:
 			target.State = view.SetupSkipped
 		case proto.SetupConflict:
@@ -418,8 +420,9 @@ func setupAgentModel(r proto.SetupReport, err error) view.SetupAgent {
 		allSkipped = allSkipped && target.State == view.SetupSkipped
 		m.Targets = append(m.Targets, target)
 		// Errors and conflicts dominate the summary while NeedsAction exposes
-		// independent writable targets.
-		if target.State == view.SetupFailed || target.State == view.SetupConflict && m.State != view.SetupFailed || target.State == view.SetupPending && m.State == view.SetupComplete {
+		// independent writable targets; an approval left to the agent counts
+		// only once nothing here is left to write.
+		if setupRank(target.State) < setupRank(m.State) {
 			m.SetupItem = target.SetupItem
 		}
 	}
@@ -429,6 +432,22 @@ func setupAgentModel(r proto.SetupReport, err error) view.SetupAgent {
 		m.State = view.SetupSkipped
 	}
 	return m
+}
+
+// setupRank orders an agent target's states for the item's summary, the
+// worst first; skipped targets never stand for the item.
+func setupRank(s view.SetupState) int {
+	switch s {
+	case view.SetupFailed:
+		return 0
+	case view.SetupConflict:
+		return 1
+	case view.SetupPending:
+		return 2
+	case view.SetupUntrusted:
+		return 3
+	}
+	return 4
 }
 
 func (a *App) setSetupMemory(m view.SetupMemory) {
@@ -444,7 +463,7 @@ func (a *App) showSetup() {
 		m.Tmux = view.SetupTmux{SetupItem: view.SetupItem{State: view.SetupUnavailable}}
 	}
 	needs := func(state view.SetupState) bool {
-		return state == view.SetupPending || state == view.SetupFailed || state == view.SetupConflict
+		return state == view.SetupPending || state == view.SetupFailed || state == view.SetupConflict || state == view.SetupUntrusted
 	}
 	m.Visible = a.setupMemoryReady && !a.setupMemory.Dismissed && a.setup != nil && a.live(a.setup.c) &&
 		(needs(m.Path.State) || needs(m.Agent.State) || needs(m.Tmux.State) || m.Busy && m.Visible)

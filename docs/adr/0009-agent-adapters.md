@@ -55,7 +55,7 @@
 
 - 向 `hooks.json` 只追加 7 个事件：SessionStart、UserPromptSubmit、PermissionRequest、PostToolUse、Stop、Interrupt、SessionEnd。命令写 helper 的绝对路径，带 `timeout: 3`。
 - 处理器的定义一经发布即冻结，setup 永不删除、不重排条目。原因是信任键含组和处理器的下标，哈希又覆盖处理器的内容：改动会被判为 Modified，要用户重新信任；删除会让排在后面的用户条目下标移位，信任随之失效。
-- 信任状态只读检查 `config.toml`，永不写入 trusted_hash，也不计算 Codex 的哈希。
+- 信任状态只读检查 `config.toml`，永不写入 trusted_hash，也不计算 Codex 的哈希。因为不算哈希，判断一律失败关闭：读不懂的写法报"无法判断"，本次新加的处理器即使位置上留着旧的信任也报待批准。
 - notify 保留，是 hooks 未被信任时回合结束的唯一来源。`phroura hook codex` 后面有参数时按 notify 读最后一个参数，没有参数时从 stdin 读。
 - spike（`spikes/04-codex-hooks`，Codex 0.162.1，隔离的 `CODEX_HOME`）的结论：
   - 7 个事件都能解析。未知的事件名、组和处理器里未知的键会被忽略；顶层出现未知的键或未知的处理器 type，整个文件作废，所以 setup 遇到这两种情况报冲突、不写。
@@ -63,7 +63,7 @@
   - hook 的 `session_id`、notify 的 `thread-id`、rollout 的 id 相同。子代理没有 SessionStart 和 Stop，它的 UserPromptSubmit、PostToolUse 带父会话的 `session_id` 和自己的 `agent_id`；这两种带 `agent_id` 的不上报，否则父会话会在子代理跑完后停在 running。
   - SessionStart 不在 TUI 启动时发，而在第一回合的 UserPromptSubmit 前一刻发。
   - 拒绝批准或按 Esc 只有 Interrupt、没有 Stop，所以 Interrupt 映射为 idle。
-  - 每个会话第一回合还有一条生成标题的内部线程的 notify，`thread-id` 不同、没有记录文件。只靠 notify 时，会话记录的 id 可能被它短暂盖掉，下一回合恢复；接受这个瑕疵。
+  - Codex 存下会话标题之前的每个回合（通常只有第一回合），还有一条生成标题的内部线程的 notify，`thread-id` 不同、没有记录文件，可能在主回合等批准时就到（实测），会把 waiting 盖成 idle、把会话 id 换掉。只有提示词的文字能直接认出它，不用。终端改为：记下每个会话里报过 `transcriptPath`（hook 都带）的 agent 进程（origin 的 kind 和 pid），这些进程之后不带 `transcriptPath`、会话 id 又不同的 `idle` 整条忽略。只忽略 `idle`，因为标题线程的 notify 只会是它，`running`、`waiting`、`ended` 永远不被吞。按进程而不按会话，是因为 agent 可能没报 ended 就退出，一个 tmux 会话里也可能有几个窗格，别的 agent（比如没有会话文件的 pi）不能被前一个的记录挡住。规则本身不按 kind 区别对待，kind 只和 pid 一起区分进程，防 PID 复用。只靠 notify 时没有 hook 的状态可比，id 可能短暂被盖掉；会话中途在 `/hooks` 里关掉 hook 后，同一进程里 `/new` 出的会话只有 notify，它的回合结束会被忽略到进程退出，都接受。
 - **Codex 的共享 daemon。** Codex 的 TUI 默认把会话交给一个共享的 app-server daemon，hook、notify 和 agent 执行的命令都在 daemon 里运行，继承的是第一个启动它的 TUI 的环境：`TMUX_PANE`、`PHROURA_TAB` 指向别的窗格，状态和通道 A 的请求会归到别的会话。处理分两层：
   - helper 在父进程链上认出 Codex 的 app-server 时，不报环境里的 tmux 和标签页（protocol §5.2），宁可解析不到会话，也不报错会话；
   - 终端默认用 `codex --no-daemon` 启动和恢复，每个会话一个进程，环境就是自己窗格的。用户可以在设置里改回 `codex`，代价是 Codex 会话的状态和请求解析不到会话。没有这个参数的旧版 Codex 要用户自己改启动命令。

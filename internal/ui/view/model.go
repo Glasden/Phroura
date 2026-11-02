@@ -725,6 +725,7 @@ const (
 	SetupSkipped
 	SetupUnavailable // helper/home/connection not ready, or tmux absent
 	SetupNoRC        // neither .bashrc nor .zshrc exists; not a completed PATH setup
+	SetupUntrusted   // written, but the agent runs it only once the user approves it there
 )
 
 type SetupFailure int

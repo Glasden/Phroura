@@ -172,7 +172,7 @@ func validSetupReport(r proto.SetupReport, o SetupOptions) bool {
 	seen := map[directory]map[string]bool{}
 	tmuxCount := 0
 	for _, t := range r.Targets {
-		if !slices.Contains([]string{proto.SetupOK, proto.SetupMissing, proto.SetupOutdated, proto.SetupConflict, proto.SetupSkipped, proto.SetupError}, t.Status) || !slices.Contains([]string{proto.SetupNone, proto.SetupCreate, proto.SetupUpdate}, t.Action) || o.Check && t.Changed {
+		if !slices.Contains([]string{proto.SetupOK, proto.SetupMissing, proto.SetupOutdated, proto.SetupUntrusted, proto.SetupConflict, proto.SetupSkipped, proto.SetupError}, t.Status) || !slices.Contains([]string{proto.SetupNone, proto.SetupCreate, proto.SetupUpdate}, t.Action) || o.Check && t.Changed || t.Status == proto.SetupUntrusted && t.Kind != proto.SetupHooks {
 			return false
 		}
 		if t.Kind == proto.SetupTmux {

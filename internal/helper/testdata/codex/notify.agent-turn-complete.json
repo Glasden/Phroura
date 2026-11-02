@@ -1,0 +1,1 @@
+{"type":"agent-turn-complete","thread-id":"01a19cc8-8453-7671-ac50-4a4c63d5e72d","turn-id":"01a19cc8-9b92-75a1-b95a-0232c28d56e3","cwd":"/home/u/proj","client":"codex-tui","input-messages":["notify coexist"],"last-assistant-message":"pong"}

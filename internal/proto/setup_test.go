@@ -120,3 +120,23 @@ func TestSetupTargetOptionsRequireTmuxArray(t *testing.T) {
 		t.Fatal(target, err)
 	}
 }
+
+const setupCodexReportVector = `{"mode":"check","targets":[{"agent":"codex","kind":"hooks","path":"/home/u/.codex/hooks.json","status":"untrusted","action":"none","changed":false,"message":"approve in Codex /hooks"},{"agent":"codex","kind":"notify","path":"/home/u/.codex/config.toml","status":"ok","action":"none","changed":false,"message":"already configured"},{"agent":"codex","kind":"docs","path":"/home/u/.codex/AGENTS.md","status":"ok","action":"none","changed":false,"message":"already configured"}]}`
+
+func TestSetupCodexReportVector(t *testing.T) {
+	doc, err := os.ReadFile("../../docs/protocol.md")
+	if err != nil || !strings.Contains(string(doc), setupCodexReportVector) {
+		t.Fatal("Codex vector differs from protocol", err)
+	}
+	var r SetupReport
+	if err := json.Unmarshal([]byte(setupCodexReportVector), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Mode != SetupCheck || len(r.Targets) != 3 || r.Targets[0].Kind != SetupHooks || r.Targets[0].Status != SetupUntrusted || r.Targets[1].Kind != SetupNotify || r.Targets[2].Kind != SetupDocs {
+		t.Fatal(r)
+	}
+	b, err := json.Marshal(r)
+	if err != nil || string(b) != setupCodexReportVector {
+		t.Fatal(string(b), err)
+	}
+}

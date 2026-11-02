@@ -3077,31 +3077,31 @@ func (msgs Messages) SetupPathNoRC() string {
 // SetupAgentTitle says "Enable Phroura for agents"
 // in the language the app shows.
 //
-// First setup: item that installs Phroura's hooks and instructions for
-// Claude Code and Codex on the server.
+// First setup: item that installs Phroura's hooks and instructions for the
+// agents (Claude Code, Codex, pi) on the server.
 func SetupAgentTitle() string { return In(i18n.Locale()).SetupAgentTitle() }
 
 // SetupAgentTitle says "Enable Phroura for agents"
 // in the language of msgs.
 //
-// First setup: item that installs Phroura's hooks and instructions for
-// Claude Code and Codex on the server.
+// First setup: item that installs Phroura's hooks and instructions for the
+// agents (Claude Code, Codex, pi) on the server.
 func (msgs Messages) SetupAgentTitle() string {
 	return Catalog.Format(msgs.locale, "setupAgentTitle", nil)
 }
 
-// SetupAgentAbout says "Installs hooks and instructions for Claude Code, notify and instructions for Codex."
+// SetupAgentAbout says "Installs hooks and instructions for Claude Code, Codex and pi."
 // in the language the app shows.
 //
-// First setup: what 'Enable Phroura for agents' does. Hooks, notify: the
-// agents' configuration that tells Phroura what they do.
+// First setup: what 'Enable Phroura for agents' does. Hooks: the agents'
+// configuration that tells Phroura what they do (for pi, an extension).
 func SetupAgentAbout() string { return In(i18n.Locale()).SetupAgentAbout() }
 
-// SetupAgentAbout says "Installs hooks and instructions for Claude Code, notify and instructions for Codex."
+// SetupAgentAbout says "Installs hooks and instructions for Claude Code, Codex and pi."
 // in the language of msgs.
 //
-// First setup: what 'Enable Phroura for agents' does. Hooks, notify: the
-// agents' configuration that tells Phroura what they do.
+// First setup: what 'Enable Phroura for agents' does. Hooks: the agents'
+// configuration that tells Phroura what they do (for pi, an extension).
 func (msgs Messages) SetupAgentAbout() string {
 	return Catalog.Format(msgs.locale, "setupAgentAbout", nil)
 }
@@ -3168,6 +3168,24 @@ func (msgs Messages) SetupDirUpdate() string {
 	return Catalog.Format(msgs.locale, "setupDirUpdate", nil)
 }
 
+// SetupDirApprove says "Needs approval"
+// in the language the app shows.
+//
+// First setup: after an agent's configuration directory: written, but the
+// agent runs it only once the user approves it in the agent (Codex's
+// /hooks).
+func SetupDirApprove() string { return In(i18n.Locale()).SetupDirApprove() }
+
+// SetupDirApprove says "Needs approval"
+// in the language of msgs.
+//
+// First setup: after an agent's configuration directory: written, but the
+// agent runs it only once the user approves it in the agent (Codex's
+// /hooks).
+func (msgs Messages) SetupDirApprove() string {
+	return Catalog.Format(msgs.locale, "setupDirApprove", nil)
+}
+
 // SetupDirMissing says "Not installed"
 // in the language the app shows.
 //
@@ -3187,15 +3205,17 @@ func (msgs Messages) SetupDirMissing() string {
 // SetupDirConflict says "Conflict, left as is"
 // in the language the app shows.
 //
-// First setup: after Codex's configuration directory: it has another notify
-// already, which Phroura does not overwrite.
+// First setup: after an agent's configuration directory: a file there has
+// something of the user's that Phroura does not overwrite. A note under the
+// directories says what.
 func SetupDirConflict() string { return In(i18n.Locale()).SetupDirConflict() }
 
 // SetupDirConflict says "Conflict, left as is"
 // in the language of msgs.
 //
-// First setup: after Codex's configuration directory: it has another notify
-// already, which Phroura does not overwrite.
+// First setup: after an agent's configuration directory: a file there has
+// something of the user's that Phroura does not overwrite. A note under the
+// directories says what.
 func (msgs Messages) SetupDirConflict() string {
 	return Catalog.Format(msgs.locale, "setupDirConflict", nil)
 }
@@ -3556,20 +3576,102 @@ func (msgs Messages) SetupFailConfiguration() string {
 	return Catalog.Format(msgs.locale, "setupFailConfiguration", nil)
 }
 
-// SetupFailConflict says "Codex already has another notify. Merge it yourself."
+// SetupFailConflict says "Your configuration has settings of its own, so it was left as is."
+// in the language the app shows.
+//
+// First setup: a configuration file has something of the user's that
+// Phroura does not overwrite; when no more specific note applies.
+func SetupFailConflict() string { return In(i18n.Locale()).SetupFailConflict() }
+
+// SetupFailConflict says "Your configuration has settings of its own, so it was left as is."
+// in the language of msgs.
+//
+// First setup: a configuration file has something of the user's that
+// Phroura does not overwrite; when no more specific note applies.
+func (msgs Messages) SetupFailConflict() string {
+	return Catalog.Format(msgs.locale, "setupFailConflict", nil)
+}
+
+// SetupConflictCodexNotify says "Codex already has another notify. Merge it yourself."
 // in the language the app shows.
 //
 // First setup: Codex allows one notify command, and it has another one;
 // Phroura leaves it.
-func SetupFailConflict() string { return In(i18n.Locale()).SetupFailConflict() }
+func SetupConflictCodexNotify() string { return In(i18n.Locale()).SetupConflictCodexNotify() }
 
-// SetupFailConflict says "Codex already has another notify. Merge it yourself."
+// SetupConflictCodexNotify says "Codex already has another notify. Merge it yourself."
 // in the language of msgs.
 //
 // First setup: Codex allows one notify command, and it has another one;
 // Phroura leaves it.
-func (msgs Messages) SetupFailConflict() string {
-	return Catalog.Format(msgs.locale, "setupFailConflict", nil)
+func (msgs Messages) SetupConflictCodexNotify() string {
+	return Catalog.Format(msgs.locale, "setupConflictCodexNotify", nil)
+}
+
+// SetupConflictCodexHooks says "Codex's hooks.json has entries Codex doesn't accept, or its config.toml turns hooks off. Fix it, then check again."
+// in the language the app shows.
+//
+// First setup: Codex ignores a hooks.json with unknown top-level keys or
+// hook types, and runs no hooks when config.toml turns them off; Phroura
+// leaves both.
+func SetupConflictCodexHooks() string { return In(i18n.Locale()).SetupConflictCodexHooks() }
+
+// SetupConflictCodexHooks says "Codex's hooks.json has entries Codex doesn't accept, or its config.toml turns hooks off. Fix it, then check again."
+// in the language of msgs.
+//
+// First setup: Codex ignores a hooks.json with unknown top-level keys or
+// hook types, and runs no hooks when config.toml turns them off; Phroura
+// leaves both.
+func (msgs Messages) SetupConflictCodexHooks() string {
+	return Catalog.Format(msgs.locale, "setupConflictCodexHooks", nil)
+}
+
+// SetupConflictPiExtension says "pi already has an extensions/phroura.ts that Phroura didn't write. Move it away, then check again."
+// in the language the app shows.
+//
+// First setup: the file Phroura installs for pi exists and is the user's
+// own; Phroura does not overwrite it.
+func SetupConflictPiExtension() string { return In(i18n.Locale()).SetupConflictPiExtension() }
+
+// SetupConflictPiExtension says "pi already has an extensions/phroura.ts that Phroura didn't write. Move it away, then check again."
+// in the language of msgs.
+//
+// First setup: the file Phroura installs for pi exists and is the user's
+// own; Phroura does not overwrite it.
+func (msgs Messages) SetupConflictPiExtension() string {
+	return Catalog.Format(msgs.locale, "setupConflictPiExtension", nil)
+}
+
+// SetupApproveCodex says "Codex runs Phroura's hooks once you approve them: type /hooks in Codex to review and trust them. Until then, Codex se…"
+// in the language the app shows.
+//
+// First setup: under the directories when Codex's hooks are written but not
+// approved yet. /hooks is Codex's command; keep it as is.
+func SetupApproveCodex() string { return In(i18n.Locale()).SetupApproveCodex() }
+
+// SetupApproveCodex says "Codex runs Phroura's hooks once you approve them: type /hooks in Codex to review and trust them. Until then, Codex se…"
+// in the language of msgs.
+//
+// First setup: under the directories when Codex's hooks are written but not
+// approved yet. /hooks is Codex's command; keep it as is.
+func (msgs Messages) SetupApproveCodex() string {
+	return Catalog.Format(msgs.locale, "setupApproveCodex", nil)
+}
+
+// SetupApproveAgent says "Approve Phroura's hooks in {agent}."
+// in the language the app shows.
+//
+// First setup: under the directories when an agent other than Codex awaits
+// approval of what was written for it. agent is its name.
+func SetupApproveAgent(agent string) string { return In(i18n.Locale()).SetupApproveAgent(agent) }
+
+// SetupApproveAgent says "Approve Phroura's hooks in {agent}."
+// in the language of msgs.
+//
+// First setup: under the directories when an agent other than Codex awaits
+// approval of what was written for it. agent is its name.
+func (msgs Messages) SetupApproveAgent(agent string) string {
+	return Catalog.Format(msgs.locale, "setupApproveAgent", map[string]any{"agent": agent})
 }
 
 // SettingsThisServer says "This server"

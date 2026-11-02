@@ -36,7 +36,7 @@ func TestAgentSpecs(t *testing.T) {
 		}
 		files := make(map[string]bool)
 		for _, f := range s.SetupFiles {
-			if files[f.Kind] || (f.Kind != SetupHooks && f.Kind != SetupDocs) {
+			if files[f.Kind] || (f.Kind != SetupHooks && f.Kind != SetupDocs && !(s.Kind == AgentCodex && f.Kind == SetupNotify)) {
 				t.Errorf("%s has invalid or duplicate setup target kind %q", s.Kind, f.Kind)
 			}
 			files[f.Kind] = true

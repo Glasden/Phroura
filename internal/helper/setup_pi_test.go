@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 
@@ -115,7 +116,8 @@ func TestSetupPiConflicts(t *testing.T) {
 	setupTestWrite(t, extension, string(piExtension()))
 	setupTestWrite(t, path.Join(home, ".codex/config.toml"), "notify = ['private sentinel']\n")
 	code, report, stderr := setupTestRun(t)
-	if code != 1 || report.Targets[1].Status != proto.SetupConflict || report.Targets[1].Message != "Codex notify has only one slot; merge the existing notify command manually" || strings.Contains(stderr, "private sentinel") {
+	i := slices.IndexFunc(report.Targets, func(t proto.SetupTarget) bool { return t.Agent == proto.AgentCodex && t.Kind == proto.SetupNotify })
+	if code != 1 || i < 0 || report.Targets[i].Status != proto.SetupConflict || report.Targets[i].Message != "Codex notify has only one slot; merge the existing notify command manually" || strings.Contains(stderr, "private sentinel") {
 		t.Fatalf("Codex conflict changed: code %d report %+v", code, report)
 	}
 }

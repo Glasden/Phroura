@@ -181,7 +181,7 @@ func (c *cli) setupDir(r *proto.SetupReport, installer setupInstaller, dir strin
 		return
 	}
 	for _, target := range installer.SetupTargets(dir, env) {
-		if target.Kind == proto.SetupHooks && flags["no-hooks"] || target.Kind == proto.SetupDocs && flags["no-docs"] {
+		if (target.Kind == proto.SetupHooks || target.Kind == proto.SetupNotify) && flags["no-hooks"] || target.Kind == proto.SetupDocs && flags["no-docs"] {
 			continue
 		}
 		r.Targets = append(r.Targets, setupFile(agent, path.Join(dir, target.Name), r.Mode, target))
@@ -224,8 +224,19 @@ func setupFile(agent, name, mode string, target setupTarget) proto.SetupTarget {
 		}
 		return t
 	}
+	var approval, message string
+	if target.Approval != nil {
+		approval, message = target.Approval(input, next)
+		if approval == proto.SetupConflict {
+			t.Status, t.Message = approval, message
+			return t
+		}
+	}
 	if !missing && bytes.Equal(old, next) {
 		t.Status, t.Message = proto.SetupOK, "already configured"
+		if approval == proto.SetupUntrusted {
+			t.Status, t.Message = approval, message
+		}
 		return t
 	}
 	t.Status, t.Action, t.Message = proto.SetupOutdated, proto.SetupUpdate, "update required"
@@ -240,6 +251,9 @@ func setupFile(agent, name, mode string, target setupTarget) proto.SetupTarget {
 		return t
 	}
 	t.Status, t.Message, t.Changed = proto.SetupOK, "configured", true
+	if approval == proto.SetupUntrusted {
+		t.Status, t.Message = approval, message
+	}
 	return t
 }
 

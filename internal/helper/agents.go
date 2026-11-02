@@ -64,6 +64,10 @@ type setupTarget struct {
 	Kind, Name string                           // match proto.SetupFile; Name is relative
 	Missing    []byte                           // input when the file does not exist
 	Transform  func(old []byte) ([]byte, error) // errors contain only fixed messages
+	// Approval checks transformed content before any write, old being what
+	// Transform got. Conflict prevents writing; untrusted requires user
+	// approval after configuration succeeds.
+	Approval func(old, next []byte) (status, message string)
 }
 
 // sharedHost is an agent whose process may serve sessions in several panes,

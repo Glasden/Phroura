@@ -80,3 +80,57 @@ func TestSetupReportFromHelper(t *testing.T) {
 		})
 	}
 }
+
+func TestSetupCodexReportFromHelperApply(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	opts := deploy.SetupOptions{Dirs: map[string][]string{}}
+	args := []string{"setup", "--json"}
+	for _, spec := range proto.SetupAgents() {
+		t.Setenv(spec.SetupEnv, "")
+		dir := path.Join(home, spec.SetupDefault)
+		if spec.Kind == proto.AgentCodex {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		opts.Dirs[spec.Kind] = []string{dir}
+		args = append(args, "--agent-dir", spec.Kind+"="+dir)
+	}
+	for i := 0; i < 3; i++ {
+		var out, stderr bytes.Buffer
+		code := helper.Run(helper.Env{Getenv: os.Getenv}, args, &out, &stderr)
+		if code != 0 || stderr.Len() != 0 {
+			t.Fatal(code, stderr.String())
+		}
+		var report proto.SetupReport
+		if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+			t.Fatal(err)
+		}
+		if !deploy.ValidSetupReport(report, opts) {
+			t.Fatal("helper report rejected", out.String())
+		}
+		if len(report.Targets) != 5 {
+			t.Fatal(report)
+		}
+		for j, target := range report.Targets[1:4] {
+			wantKinds := []string{proto.SetupHooks, proto.SetupNotify, proto.SetupDocs}
+			wantNames := []string{"hooks.json", "config.toml", "AGENTS.md"}
+			wantStatus := proto.SetupOK
+			if j == 0 {
+				wantStatus = proto.SetupUntrusted
+			}
+			if target.Agent != proto.AgentCodex || target.Kind != wantKinds[j] || target.Path != path.Join(opts.Dirs[proto.AgentCodex][0], wantNames[j]) || target.Status != wantStatus || target.Changed != (i == 0) {
+				t.Fatal(target)
+			}
+			if i == 0 && target.Action != proto.SetupCreate || i > 0 && target.Action != proto.SetupNone {
+				t.Fatal(target)
+			}
+		}
+		// The third invocation validates check's unchanged untrusted report too.
+		if i == 1 {
+			opts.Check = true
+			args = append(args, "--check")
+		}
+	}
+}

@@ -32,11 +32,13 @@ const (
 	SetupDryRun    = "dry-run"
 	SetupTmux      = "tmux"
 	SetupHooks     = "hooks"
+	SetupNotify    = "notify" // Codex's notify line in config.toml
 	SetupDocs      = "docs"
 	SetupDirectory = "directory"
 	SetupOK        = "ok"
 	SetupMissing   = "missing"
 	SetupOutdated  = "outdated"
+	SetupUntrusted = "untrusted" // up to date, awaiting the user's approval in the agent
 	SetupConflict  = "conflict"
 	SetupSkipped   = "skipped"
 	SetupError     = "error"

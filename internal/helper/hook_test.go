@@ -217,18 +217,22 @@ func TestHookMethodUnavailable(t *testing.T) {
 }
 
 func TestHookStdinDeadline(t *testing.T) {
-	f := newHookTerminal(t, fakeOpts{})
-	reader, writer := io.Pipe()
-	defer reader.Close()
-	defer writer.Close()
-	e := hookEnv(f)
-	e.Stdin = reader
-	elapsed := runHook(t, e, "claude")
-	if elapsed < 250*time.Millisecond || elapsed > 600*time.Millisecond {
-		t.Errorf("stdin deadline took %v, want about 300ms", elapsed)
-	}
-	if f.cliConns(t) != 0 {
-		t.Error("incomplete stdin opened a connection")
+	for _, kind := range []string{proto.AgentClaude, proto.AgentCodex} {
+		t.Run(kind, func(t *testing.T) {
+			f := newHookTerminal(t, fakeOpts{})
+			reader, writer := io.Pipe()
+			defer reader.Close()
+			defer writer.Close()
+			e := hookEnv(f)
+			e.Stdin = reader
+			elapsed := runHook(t, e, kind)
+			if elapsed < 250*time.Millisecond || elapsed > 600*time.Millisecond {
+				t.Errorf("stdin deadline took %v, want about 300ms", elapsed)
+			}
+			if f.cliConns(t) != 0 {
+				t.Error("incomplete stdin opened a connection")
+			}
+		})
 	}
 }
 

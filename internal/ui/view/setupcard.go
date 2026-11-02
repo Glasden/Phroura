@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"phroura/internal/proto"
 	"phroura/internal/textsafe"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
@@ -73,7 +74,8 @@ func setupItem(c *ui.Context, t *theme.Tokens, state SetupState, name string, de
 
 // setupMark is an item's state at its left: a spinner while it works, a
 // Success dot when done, Danger when it failed, Warning for a conflict,
-// a hollow ring while it waits for the user or does not apply.
+// a hollow ring while it waits for the user, here or in an agent, or does
+// not apply.
 func setupMark(c *ui.Context, t *theme.Tokens, state SetupState) {
 	switch state {
 	case SetupChecking, SetupApplying:
@@ -189,10 +191,10 @@ type setupDir struct {
 }
 
 // setupDirs groups the targets by directory, in their order, each with its
-// worst state: failed, conflict, pending, skipped, then complete. Before
-// the first report the directories to check stand alone.
+// worst state: failed, conflict, pending, awaiting approval, skipped, then
+// complete. Before the first report the directories to check stand alone.
 func setupDirs(a SetupAgent) []setupDir {
-	rank := map[SetupState]int{SetupFailed: 0, SetupConflict: 1, SetupPending: 2, SetupSkipped: 3, SetupComplete: 4}
+	rank := map[SetupState]int{SetupFailed: 0, SetupConflict: 1, SetupPending: 2, SetupUntrusted: 3, SetupSkipped: 4, SetupComplete: 5}
 	var out []setupDir
 	at := map[string]int{}
 	for _, tg := range a.Targets {
@@ -238,7 +240,9 @@ func setupAgentItem(c *ui.Context, t *theme.Tokens, m *Model, s *Setup) {
 			}
 		case a.State == SetupComplete:
 			setupResult(c, t, tx.SetupAgentEnabled())
-		case a.State == SetupFailed:
+		case a.State == SetupFailed || a.State == SetupUntrusted:
+			// Approval happens in the agent, out of Phroura's sight: the
+			// user comes back to say it is done.
 			setupRecheck(c, m, s)
 		}
 	}, func() {
@@ -246,18 +250,55 @@ func setupAgentItem(c *ui.Context, t *theme.Tokens, m *Model, s *Setup) {
 		if len(dirs) == 0 {
 			return
 		}
-		conflict := false
 		ui.Column(c).Gap(theme.Space(1)).Padding(theme.Space(1), 0, 0, 0).Children(func() {
 			for i, d := range dirs {
 				setupDirRow(c.Key(i), t, d)
-				conflict = conflict || d.state == SetupConflict
 			}
 		})
-		// What the conflict asks of the user: the one notify slot is taken.
-		if conflict {
-			setupNote(c, t, tx.SetupFailConflict())
+		for _, note := range setupAgentNotes(tx, a) {
+			setupNote(c, t, note)
 		}
 	})
+}
+
+// setupConflicts say what holds a file the user has to sort out, by agent
+// and target kind (protocol §7.6); other conflicts get the generic note.
+var setupConflicts = map[[2]string]func(locales.Messages) string{
+	{proto.AgentCodex, proto.SetupNotify}: locales.Messages.SetupConflictCodexNotify,
+	{proto.AgentCodex, proto.SetupHooks}:  locales.Messages.SetupConflictCodexHooks,
+	{proto.AgentPi, proto.SetupHooks}:     locales.Messages.SetupConflictPiExtension,
+}
+
+// setupApprovals say where an agent approves what was written for it.
+var setupApprovals = map[string]func(locales.Messages) string{
+	proto.AgentCodex: locales.Messages.SetupApproveCodex,
+}
+
+// setupAgentNotes are what the agent item's targets ask of the user, once
+// each, in the targets' order: conflicts first, then approvals.
+func setupAgentNotes(tx locales.Messages, a SetupAgent) []string {
+	var conflicts, approvals []string
+	for _, tg := range a.Targets {
+		switch tg.State {
+		case SetupConflict:
+			note := tx.SetupFailConflict()
+			if f, ok := setupConflicts[[2]string{tg.Agent, tg.Kind}]; ok {
+				note = f(tx)
+			}
+			if !slices.Contains(conflicts, note) {
+				conflicts = append(conflicts, note)
+			}
+		case SetupUntrusted:
+			note := tx.SetupApproveAgent(AgentInfoOf(tg.Agent).Name)
+			if f, ok := setupApprovals[tg.Agent]; ok {
+				note = f(tx)
+			}
+			if !slices.Contains(approvals, note) {
+				approvals = append(approvals, note)
+			}
+		}
+	}
+	return append(conflicts, approvals...)
 }
 
 // setupDirRow is one directory: the agent's mark, the path, its result.
@@ -274,6 +315,8 @@ func setupDirRow(c *ui.Context, t *theme.Tokens, d setupDir) {
 			label, col = tx.SetupDirEnabled(), t.Color.TextSecondary
 		case SetupPending:
 			label = tx.SetupDirUpdate()
+		case SetupUntrusted:
+			label = tx.SetupDirApprove()
 		case SetupSkipped:
 			label = tx.SetupDirMissing()
 		case SetupConflict:
@@ -410,7 +453,7 @@ func tmuxLineOption(line string) string {
 func (s *Setup) setupLeft() int {
 	n := 0
 	for _, st := range []SetupState{s.Path.State, s.Agent.State, s.Tmux.State} {
-		if st == SetupPending || st == SetupFailed || st == SetupConflict {
+		if st == SetupPending || st == SetupFailed || st == SetupConflict || st == SetupUntrusted {
 			n++
 		}
 	}

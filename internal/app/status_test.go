@@ -150,6 +150,100 @@ func TestSessionStatus(t *testing.T) {
 	}
 }
 
+// TestSessionStatusSideThread replays what Codex 0.162.1 sent in a live run
+// (protocol §5.5, ADR-0009): once an agent process's hooks tell
+// transcripts, an idle of its without one that names another
+// conversation, as the notify of the thread naming it, changes nothing,
+// even while the turn waits; before hooks, after the session ends, and
+// from another agent process, such statuses are all there is and count.
+func TestSessionStatusSideThread(t *testing.T) {
+	f := &fakeServe{snapshot: proto.TmuxSnapshot{Sessions: []proto.TmuxSession{
+		tmuxSession("ph-web-1", "/home/u/web", 0, window(true, pane("%1", "codex", "codex", true))),
+	}}}
+	a, p := serveApp(t, f)
+	a.after = func(time.Duration, func()) func() { return func() {} }
+	until(t, p.drain, func() bool { return a.hasRow("ph-web-1") })
+	const name = "ph-web-1"
+	pid := 100
+	from := func(s chana.Status) chana.Status {
+		s.Origin.Agent = &proto.AgentOrigin{Kind: s.Params.Agent.Kind, PID: pid}
+		return s
+	}
+	notify := func(id string) chana.Status {
+		s := status(name, proto.StateIdle, "codex", id)
+		s.Params.TurnEnd = true
+		return from(s)
+	}
+	hook := func(state, id string, turnEnd bool) chana.Status {
+		s := status(name, state, "codex", id)
+		s.Params.TurnEnd = turnEnd
+		s.Params.Agent.TranscriptPath = "/home/u/.codex/sessions/2026/11/02/rollout-2026-11-02T15-50-03-" + id + ".jsonl"
+		return from(s)
+	}
+	check := func(step, state, id string) {
+		t.Helper()
+		if st := a.statuses[name]; st.state != state || st.id != id {
+			t.Fatalf("%s: status %+v, want %s %s", step, st, state, id)
+		}
+	}
+
+	// Hooks not approved yet: notify is all there is, the title thread's too.
+	a.applyStatus(notify("main"))
+	a.applyStatus(notify("title-1"))
+	check("notify only", proto.StateIdle, "title-1")
+	a.editSession(name, func(r *widget.Session) { r.Updated = false }) // as if seen
+
+	a.applyStatus(hook(proto.StateRunning, "main", false))
+	a.applyStatus(hook(proto.StateWaiting, "main", false))
+	a.applyStatus(notify("title-2"))
+	check("title thread while waiting", proto.StateWaiting, "main")
+	if r := a.row(t, name); r.State != widget.SessionWaiting || r.Updated {
+		t.Fatalf("the title thread changed the row: %+v", r)
+	}
+	a.applyStatus(hook(proto.StateRunning, "main", false))
+	a.applyStatus(hook(proto.StateIdle, "main", true))
+	a.applyStatus(notify("main"))
+	a.applyStatus(notify("title-3"))
+	check("after the turn", proto.StateIdle, "main")
+
+	// Another conversation in the same pane comes with its transcript.
+	a.applyStatus(hook(proto.StateIdle, "next", false))
+	check("a new conversation", proto.StateIdle, "next")
+
+	a.applyStatus(hook(proto.StateEnded, "next", false))
+	a.applyStatus(notify("later"))
+	check("after the end", proto.StateIdle, "later")
+
+	// Only an idle is ignored: what else the process says counts.
+	a.applyStatus(hook(proto.StateRunning, "main", false))
+	a.applyStatus(from(status(name, proto.StateWaiting, "codex", "other")))
+	check("a waiting", proto.StateWaiting, "other")
+
+	// Another agent in another pane of the session: its statuses count, and
+	// the first process's thread stays ignored.
+	a.applyStatus(hook(proto.StateRunning, "main", false))
+	pid = 200
+	a.applyStatus(from(status(name, proto.StateWaiting, "pi", "ephemeral")))
+	pid = 100
+	a.applyStatus(notify("title-4"))
+	check("panes interleaved", proto.StateWaiting, "ephemeral")
+	pid = 200
+	a.applyStatus(from(status(name, proto.StateIdle, "pi", "ephemeral-2")))
+	check("another process's idle", proto.StateIdle, "ephemeral-2")
+
+	// An agent gone without ended, and another, of another kind, started on
+	// its PID before a snapshot shows the first gone: the new one counts.
+	pid = 100
+	a.applyStatus(hook(proto.StateRunning, "crashed", false))
+	a.applyStatus(from(status(name, proto.StateIdle, "pi", "reused")))
+	check("a PID used again", proto.StateIdle, "reused")
+
+	// No origin to tell the process by: nothing is ignored.
+	a.applyStatus(hook(proto.StateIdle, "main", false))
+	a.applyStatus(status(name, proto.StateIdle, "codex", "other"))
+	check("no origin", proto.StateIdle, "other")
+}
+
 func TestAddHookRoot(t *testing.T) {
 	a := &App{}
 	for _, tp := range []string{

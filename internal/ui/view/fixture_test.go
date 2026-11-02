@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"phroura/internal/proto"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/theme"
@@ -472,13 +473,16 @@ func firstSetup() Setup {
 		Agent: SetupAgent{
 			SetupItem:   SetupItem{State: SetupConflict, Failure: SetupFailureConflict},
 			NeedsAction: true,
-			Dirs:        []SetupDir{{AgentClaude, "/home/dev/.claude"}, {AgentCodex, "/home/dev/.codex"}},
+			Dirs:        []SetupDir{{AgentClaude, "/home/dev/.claude"}, {AgentCodex, "/home/dev/.codex"}, {proto.AgentPi, "/home/dev/.pi/agent"}},
 			Targets: []SetupTarget{
 				{Agent: AgentClaude, Kind: "hooks", Directory: "/home/dev/.claude", Path: "/home/dev/.claude/settings.json", SetupItem: pending},
 				{Agent: AgentClaude, Kind: "docs", Directory: "/home/dev/.claude", Path: "/home/dev/.claude/skills/phroura/SKILL.md", SetupItem: pending},
 				{Agent: AgentClaude, Kind: "directory", Directory: "/home/dev/.claude-work", Path: "/home/dev/.claude-work", SetupItem: SetupItem{State: SetupSkipped}},
-				{Agent: AgentCodex, Kind: "hooks", Directory: "/home/dev/.codex", Path: "/home/dev/.codex/config.toml", SetupItem: SetupItem{State: SetupConflict, Failure: SetupFailureConflict}},
-				{Agent: AgentCodex, Kind: "docs", Directory: "/home/dev/.codex", Path: "/home/dev/.codex/AGENTS.md", SetupItem: pending},
+				{Agent: AgentCodex, Kind: "hooks", Directory: "/home/dev/.codex", Path: "/home/dev/.codex/hooks.json", SetupItem: SetupItem{State: SetupUntrusted}},
+				{Agent: AgentCodex, Kind: "notify", Directory: "/home/dev/.codex", Path: "/home/dev/.codex/config.toml", SetupItem: SetupItem{State: SetupComplete}},
+				{Agent: AgentCodex, Kind: "docs", Directory: "/home/dev/.codex", Path: "/home/dev/.codex/AGENTS.md", SetupItem: SetupItem{State: SetupComplete}},
+				{Agent: proto.AgentPi, Kind: "hooks", Directory: "/home/dev/.pi/agent", Path: "/home/dev/.pi/agent/extensions/phroura.ts", SetupItem: SetupItem{State: SetupConflict, Failure: SetupFailureConflict}},
+				{Agent: proto.AgentPi, Kind: "docs", Directory: "/home/dev/.pi/agent", Path: "/home/dev/.pi/agent/skills/phroura/SKILL.md", SetupItem: pending},
 			},
 		},
 	}
