@@ -291,6 +291,9 @@ func TestOpener(t *testing.T) {
 	tt, m, _ := run(t, func(now time.Time) *Model {
 		m := fileModel(t, "en", now)
 		m.Do = func(a Action) { got = append(got, a) }
+		// The sidebar's group header has a Browse files of the same name,
+		// out of the way until the pointer comes: no target for a click.
+		m.Panes.LeftHidden = true
 		return m
 	})
 	tt.Frame()

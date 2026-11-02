@@ -73,30 +73,57 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, menu [
 		top = theme.Space(1)
 	}
 	// The project's name, and a button for each agent shown on the rows,
-	// lined up with the rows' … buttons.
-	ui.Row(c).Padding(top, theme.Space(2), theme.Space(1), theme.Space(2)).Gap(theme.Space(1)).
-		AlignItems(ui.Center).Children(func() {
-		text(c, textsafe.Line(g.Project, 64), t.Type.Caption, t.Color.TextMuted).FontWeight(theme.Medium).
+	// lined up with the rows' … buttons. The header is Control high, with
+	// the room above it the same as before it lit up as the pointer came.
+	head := ui.Row(c.Key(groupHead{g.Project, g.Dir})).Margin(top-theme.Space(.5), 0, theme.Space(.5), 0).
+		Padding(theme.Space(.5), theme.Space(2)).Gap(theme.Space(1)).AlignItems(ui.Center).
+		Radius(t.Radius.Md).Transition(t.Motion.Colors())
+	// keys: the keyboard's focus was on one of the header's buttons in the
+	// last frame, which then show Browse files as the pointer does.
+	keys := ui.Local(head, groupHead{}, func() bool { return false })
+	hovered := head.Hovered()
+	if hovered {
+		head.Background(t.Color.StateHover)
+	}
+	nameCol := t.Color.TextMuted
+	if hovered {
+		nameCol = t.Color.TextSecondary
+	}
+	focused := false
+	head.Children(func() {
+		text(c, textsafe.Line(g.Project, 64), t.Type.Caption, nameCol).FontWeight(theme.Medium).
 			SingleLine().Grow(1).Shrink(1).MinWidth(0)
-		for _, a := range m.Settings.Agents {
-			if !a.Shown {
-				continue
+		ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
+			if g.Dir != "" {
+				focused = browseProjectButton(c, t, m, g, hovered || *keys)
 			}
-			label := tx.SidebarNewAgentSession(a.Name)
-			if m.NoTmux {
-				label = tx.SidebarNoTmuxDisabled()
-			}
-			b := widget.IconButton(c.Key("new-"+a.Kind), a.Icon, label, widget.Compact(), widget.Disabled(m.NoTmux)).
-				Shrink(0)
-			if !b.Hovered() && !b.Pressed() {
-				// As quiet as the project's name until the pointer comes.
-				b.TextColor(t.Color.TextMuted)
-			}
-			if b.Clicked() {
-				m.do(Action{Kind: DoNewSession, Project: g.Project, Dir: g.Dir, Agent: a.Kind})
-			}
-		}
+			ui.Row(c).Gap(theme.Space(1)).AlignItems(ui.Center).Children(func() {
+				for _, a := range m.Settings.Agents {
+					if !a.Shown {
+						continue
+					}
+					label := tx.SidebarNewAgentSession(a.Name)
+					if m.NoTmux {
+						label = tx.SidebarNoTmuxDisabled()
+					}
+					b := widget.IconButton(c.Key("new-"+a.Kind), a.Icon, label, widget.Compact(), widget.Disabled(m.NoTmux)).
+						Shrink(0)
+					focused = focused || b.FocusVisible()
+					if !b.Hovered() && !b.Pressed() {
+						// As quiet as the project's name until the pointer comes.
+						b.TextColor(t.Color.TextMuted)
+					}
+					if b.Clicked() {
+						m.do(Action{Kind: DoNewSession, Project: g.Project, Dir: g.Dir, Agent: a.Kind})
+					}
+				}
+			})
+		})
 	})
+	if focused != *keys {
+		*keys = focused
+		c.Invalidate()
+	}
 	for _, s := range g.Sessions {
 		r := widget.SessionRow(c.Key(s.Name), s, s.Name == m.Shown, menu)
 		switch {
@@ -149,6 +176,37 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, menu [
 		}
 	}
 }
+
+// browseProjectButton builds a group header's Browse files (§9.13) and the
+// line between it and the agents' buttons, shown while the pointer or the
+// keyboard's focus is on the header, else out of the way, lest it crowd:
+// it takes no room then, and the name gives way to it as it shows. Hidden,
+// it stays in Tab's way, to show as Tab comes to it. It reports whether
+// the keyboard's focus is on it.
+func browseProjectButton(c *ui.Context, t *theme.Tokens, m *Model, g Group, show bool) bool {
+	tx := locales.In(c.Locale())
+	focused := false
+	wrap := ui.Row(c.Key("browse")).Shrink(0).AlignItems(ui.Center)
+	wrap.Children(func() {
+		b := widget.IconButton(c, icons.FolderOpen, tx.OpenBrowseProject(textsafe.Line(g.Project, 64)), widget.Compact()).
+			Shrink(0).TextColor(t.Color.Text)
+		focused = b.FocusVisible()
+		show = show || focused
+		if b.Clicked() {
+			m.do(Action{Kind: DoBrowseProject, Project: g.Project, Dir: g.Dir})
+		}
+		if show {
+			ui.Box(c).Size(1, theme.Space(3)).Shrink(0).Margin(0, theme.Space(.75)).Background(t.Color.Border)
+		}
+	})
+	if !show {
+		wrap.Width(0).Clip().Opacity(0)
+	}
+	return focused
+}
+
+// groupHead keys a group's header, and its state.
+type groupHead struct{ project, dir string }
 
 // maxHistoryRows is how many conversations an open history lists.
 const maxHistoryRows = 20

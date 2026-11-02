@@ -1244,18 +1244,20 @@ func (msgs Messages) NewSessionDir() string {
 	return Catalog.Format(msgs.locale, "newSessionDir", nil)
 }
 
-// NewSessionOtherDir says "Other folder…"
+// NewSessionOtherDir says "Choose folder…"
 // in the language the app shows.
 //
-// New-session popover: the last choice of the folder dropdown, showing a
-// field to type a folder's path on the server.
+// New-session popover: the last choice of the folder dropdown; opens the
+// folder picker in the form's place, and then a field with the chosen or
+// typed path on the server.
 func NewSessionOtherDir() string { return In(i18n.Locale()).NewSessionOtherDir() }
 
-// NewSessionOtherDir says "Other folder…"
+// NewSessionOtherDir says "Choose folder…"
 // in the language of msgs.
 //
-// New-session popover: the last choice of the folder dropdown, showing a
-// field to type a folder's path on the server.
+// New-session popover: the last choice of the folder dropdown; opens the
+// folder picker in the form's place, and then a field with the chosen or
+// typed path on the server.
 func (msgs Messages) NewSessionOtherDir() string {
 	return Catalog.Format(msgs.locale, "newSessionOtherDir", nil)
 }
@@ -5674,6 +5676,38 @@ func BrowseMore() string { return In(i18n.Locale()).BrowseMore() }
 // Button in the file browser's header: a menu.
 func (msgs Messages) BrowseMore() string {
 	return Catalog.Format(msgs.locale, "browseMore", nil)
+}
+
+// BrowseFolded says "Folders in between"
+// in the language the app shows.
+//
+// File browser's path: accessible name of the … crumb standing for the
+// folders folded out of a long path; it opens a menu of them.
+func BrowseFolded() string { return In(i18n.Locale()).BrowseFolded() }
+
+// BrowseFolded says "Folders in between"
+// in the language of msgs.
+//
+// File browser's path: accessible name of the … crumb standing for the
+// folders folded out of a long path; it opens a menu of them.
+func (msgs Messages) BrowseFolded() string {
+	return Catalog.Format(msgs.locale, "browseFolded", nil)
+}
+
+// BrowseNoMatch says "No matching items"
+// in the language the app shows.
+//
+// File browser: in place of the list when nothing in the folder matches the
+// filter.
+func BrowseNoMatch() string { return In(i18n.Locale()).BrowseNoMatch() }
+
+// BrowseNoMatch says "No matching items"
+// in the language of msgs.
+//
+// File browser: in place of the list when nothing in the folder matches the
+// filter.
+func (msgs Messages) BrowseNoMatch() string {
+	return Catalog.Format(msgs.locale, "browseNoMatch", nil)
 }
 
 // BrowseHideHidden says "Hide hidden files"

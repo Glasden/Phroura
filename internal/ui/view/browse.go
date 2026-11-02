@@ -1,0 +1,818 @@
+package view
+
+import (
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"glaterm/internal/proto"
+	"glaterm/internal/textsafe"
+	"glaterm/internal/ui/icons"
+	"glaterm/internal/ui/locales"
+	"glaterm/internal/ui/theme"
+	"glaterm/internal/ui/widget"
+)
+
+// The file browser (§9.11.5): a session's project directory, read-only,
+// one level at a time. What it lists comes from the server: names are
+// made safe for display (internal/textsafe), and the paths it sends are
+// joined with path, never path/filepath (AGENTS.md invariant 1).
+
+// browseState is a file browser's state from frame to frame, the view's
+// own besides the fields of Browse it owns. It lives while the tab shows.
+type browseState struct {
+	list ui.ListState
+	seen bool
+	dir  string // the directory the cursor and the filter are for
+	// active: a click, a key or the app's Select chose the cursor's row in
+	// dir, which then lies on StateActive; before that, only while it has
+	// the focus.
+	active bool
+	// follow gives the cursor's row the focus as it is built: the keys
+	// moved the cursor, a click chose it, or the directory changed under
+	// the focus. focusIn tells that the rows had the focus in the last
+	// frame.
+	follow, focusIn bool
+	more            bool // the More menu
+	details         bool // the details of a server without SFTP
+	crumbs          crumbFold
+}
+
+type browseKey struct{}
+
+// The list's columns (§9.11.5): the icon is Icon.Medium wide, the name
+// takes the rest.
+var (
+	colGit  = theme.Space(3.5)
+	colSize = theme.Space(14.5)
+	colTime = theme.Space(22)
+	colGap  = theme.Space(2.5)
+	// rowPad is a row's padding inside the list's, the columns' header
+	// lines up with: listPad + rowPad from the island's edge.
+	rowPad  = theme.Space(2.5)
+	listPad = theme.Space(1.5)
+)
+
+// browseView builds the file browser of the right island's tab id
+// (§9.11.5): the path and the header's buttons, the working tree's
+// banner, the entries, and the footer; or why there are none.
+func browseView(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse) {
+	root := ui.Column(c).Grow(1).Shrink(1).MinHeight(0)
+	st := ui.Local(root, browseKey{}, func() browseState { return browseState{} })
+	if st.seen && st.dir != b.Dir {
+		// Another directory: the cursor and the filter start over, and the
+		// focus the rows had goes to the new ones.
+		b.Cursor, b.Filter = 0, ""
+		st.active, st.details = false, false
+		st.follow = st.follow || st.focusIn
+		st.crumbs.menu = false
+		st.list.ScrollTo(0, ui.Start)
+	}
+	st.seen, st.dir = true, b.Dir
+	root.Children(func() {
+		browseHeader(c, t, m, id, b, st)
+		switch b.State {
+		case BrowseLoading:
+			// Nothing for the first 300 ms, lest it flash (§9.11.5).
+			if b.Skeleton {
+				browseSkeleton(c, t)
+			}
+		case BrowseLoaded:
+			browseList(c, t, m, id, b, st)
+		default:
+			browseProblem(c, t, m, id, b, st)
+		}
+	})
+}
+
+// browseHeader is the browser's header (§9.11.5): the path, then Go to
+// the terminal's folder, Refresh and More, whose menu hides or shows
+// hidden files.
+func browseHeader(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, st *browseState) {
+	tx := locales.In(c.Locale())
+	ui.Row(c).Height(theme.Space(9)).Shrink(0).Padding(0, theme.Space(1.5), 0, theme.Space(1)).Gap(theme.Space(.5)).
+		AlignItems(ui.Center).Children(func() {
+		crumbBar(c, t, browseCrumbs(m, b), &st.crumbs, func(p string) {
+			m.do(Action{Kind: DoBrowseGo, Tab: id, Path: p})
+		})
+		if widget.IconButton(c, icons.SquareTerminal, tx.BrowseTermDir(), widget.Compact()).Shrink(0).Clicked() {
+			m.do(Action{Kind: DoBrowseTermDir, Tab: id})
+		}
+		if widget.IconButton(c, icons.RotateCw, tx.BrowseRefresh(), widget.Compact()).Shrink(0).Clicked() {
+			m.do(Action{Kind: DoBrowseRefresh, Tab: id})
+		}
+		more := widget.IconButton(c, icons.Ellipsis, tx.BrowseMore(), widget.Compact()).Shrink(0)
+		if st.more {
+			more.Background(t.Color.StateActive).TextColor(t.Color.Text)
+		}
+		if more.Clicked() {
+			st.more = !st.more
+		}
+		item := widget.MenuItem{Icon: icons.EyeOff, Label: tx.BrowseHideHidden()}
+		if b.HideHidden {
+			item = widget.MenuItem{Icon: icons.Eye, Label: tx.BrowseShowHidden()}
+		}
+		if widget.Menu(c, more, &st.more, []widget.MenuItem{item}) == 0 {
+			b.HideHidden = !b.HideHidden
+		}
+	})
+}
+
+// crumb is one step of a path bar: its name, made safe, and its absolute
+// path on the server.
+type crumb struct {
+	label string
+	path  string
+	home  bool // the "~" crumb
+	// git marks the project's directory in a repository.
+	git bool
+}
+
+// browseCrumbs is the browser's path (§9.11.5): inside the project, "~"
+// then the project's name and the folders under it; outside it, the full
+// path, from "~" under the home directory, else from "/".
+func browseCrumbs(m *Model, b *Browse) []crumb {
+	var cs []crumb
+	switch {
+	case b.Root != "" && within(b.Dir, b.Root):
+		if b.Home != "" && b.Root != b.Home {
+			cs = append(cs, crumb{label: "~", path: b.Home, home: true})
+		}
+		cs = append(cs, crumb{label: browseProject(m, b), path: b.Root, home: b.Root == b.Home, git: b.Git != nil})
+		cs = appendCrumbs(cs, b.Root, b.Dir)
+	default:
+		cs = pathCrumbs(b.Home, b.Dir)
+	}
+	return cs
+}
+
+// pathCrumbs is dir's path from "~" when it is under home, else from "/".
+func pathCrumbs(home, dir string) []crumb {
+	if home != "" && within(dir, home) {
+		return appendCrumbs([]crumb{{label: "~", path: home, home: true}}, home, dir)
+	}
+	return appendCrumbs([]crumb{{label: "/", path: "/"}}, "/", dir)
+}
+
+// appendCrumbs appends a crumb for each folder from base, exclusive, to
+// dir, inclusive.
+func appendCrumbs(cs []crumb, base, dir string) []crumb {
+	p := base
+	for _, seg := range strings.Split(relPath(dir, base), "/") {
+		if seg == "" {
+			continue
+		}
+		p = path.Join(p, seg)
+		cs = append(cs, crumb{label: textsafe.Line(seg, 64), path: p})
+	}
+	return cs
+}
+
+// within reports whether p is dir or lies under it.
+func within(p, dir string) bool {
+	return p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/")
+}
+
+// relPath is p from dir, which it lies within: "" for dir itself.
+func relPath(p, dir string) string {
+	if p == dir {
+		return ""
+	}
+	return strings.TrimPrefix(p, strings.TrimSuffix(dir, "/")+"/")
+}
+
+// tilde writes p from "~" when it lies within home.
+func tilde(home, p string) string {
+	if home == "" || !within(p, home) {
+		return p
+	}
+	if r := relPath(p, home); r != "" {
+		return "~/" + r
+	}
+	return "~"
+}
+
+// browseProject is the name of the browser's project: its group's, else
+// its directory's last element, made safe.
+func browseProject(m *Model, b *Browse) string {
+	for _, g := range m.Groups {
+		if g.Dir == b.Root && g.Project != "" {
+			return textsafe.Line(g.Project, 64)
+		}
+	}
+	if b.Root == b.Home {
+		return "~"
+	}
+	return textsafe.Line(path.Base(b.Root), 64)
+}
+
+// crumbFold is a path bar's state from frame to frame: the menu of the
+// crumbs folded into "…", and the width its crumbs were folded for.
+type crumbFold struct {
+	menu       bool
+	navW       float32
+	winW, winH float32
+}
+
+// crumbBar builds a path bar of cs, which takes the room its row leaves:
+// a click on a crumb but the last, where the user is, goes to its path.
+// Where the crumbs do not fit, those after the first fold into "…", from
+// the left, whose menu lists them (§9.11.5).
+func crumbBar(c *ui.Context, t *theme.Tokens, cs []crumb, st *crumbFold, goTo func(path string)) {
+	tx := locales.In(c.Locale())
+	room := t.Focus.Room()
+	nav := ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Padding(room).Gap(theme.Space(.25)).AlignItems(ui.Center).Clip()
+	// The crumbs fold for the width the bar had in the last frame; a frame
+	// more follows as it or the window changes, to fold them for the new
+	// one.
+	avail := nav.LayoutBounds().W - 2*room
+	ww, wh := c.Size()
+	if avail != st.navW || ww != st.winW || wh != st.winH {
+		st.navW, st.winW, st.winH = avail, ww, wh
+		c.Invalidate()
+	}
+	folded := foldCrumbs(c, t, cs, avail)
+	if folded == 0 {
+		st.menu = false
+	}
+	nav.Children(func() {
+		for i := 0; i < len(cs); i++ {
+			if i > 0 {
+				icon(c, icons.ChevronRight, t.Icon.Small, t.Color.TextMuted)
+			}
+			if i == 1 && folded > 0 {
+				b := crumbButton(c.Key("fold"), t, crumb{label: "…"}).Label(tx.BrowseFolded())
+				if b.Clicked() {
+					st.menu = !st.menu
+				}
+				items := make([]widget.MenuItem, folded)
+				for k := range items {
+					items[k] = widget.MenuItem{Icon: icons.Folder, Label: cs[1+k].label}
+				}
+				if k := widget.Menu(c, b, &st.menu, items); k >= 0 {
+					goTo(cs[1+k].path)
+				}
+				i += folded - 1
+				continue
+			}
+			cr := cs[i]
+			if i == len(cs)-1 {
+				// Where the user is: no link. It gives way last.
+				ui.Row(c.Key("here")).Height(t.Height.Compact).Shrink(1).MinWidth(0).Padding(0, theme.Space(1.5)).
+					Gap(theme.Space(1.25)).AlignItems(ui.Center).TextColor(t.Color.Text).Children(func() {
+					if cr.git {
+						icons.Icon(c, icons.GitBranch, t.Icon.Small).Shrink(0)
+					}
+					text(c, cr.label, t.Type.Label, t.Color.Text).Shrink(1).MinWidth(0)
+				})
+				continue
+			}
+			b := crumbButton(c.Key("crumb-"+cr.path), t, cr)
+			if cr.home {
+				b.Label(tx.BrowseHome())
+			}
+			if b.Clicked() {
+				goTo(cr.path)
+			}
+		}
+	})
+}
+
+// crumbButton builds a crumb that is a link: TextSecondary, "~" muted,
+// brightening as hovered.
+func crumbButton(c *ui.Context, t *theme.Tokens, cr crumb) ui.Element {
+	b := ui.ButtonBase(c).Height(t.Height.Compact).Shrink(0).Padding(0, theme.Space(1.5)).Gap(theme.Space(1.25)).
+		Radius(t.Radius.Sm).AlignItems(ui.Center).Label(cr.label).Transition(t.Motion.Colors())
+	col := t.Color.TextSecondary
+	if cr.home && cr.label == "~" {
+		col = t.Color.TextMuted
+	}
+	if b.Hovered() {
+		b.Background(t.Color.StateHover)
+		col = t.Color.Text
+	}
+	b.TextColor(col).Children(func() {
+		if cr.git {
+			icons.Icon(c, icons.GitBranch, t.Icon.Small).Shrink(0)
+		}
+		text(c, cr.label, t.Type.Label, col).FontWeight(t.Type.Body.Weight)
+	})
+	return b
+}
+
+// foldCrumbs returns how many crumbs after the first fold into "…" for
+// cs to fit avail DIPs: none where they fit or the width is unknown.
+func foldCrumbs(c *ui.Context, t *theme.Tokens, cs []crumb, avail float32) int {
+	if avail <= 0 || len(cs) <= 2 {
+		return 0
+	}
+	sep := t.Icon.Small + 2*theme.Space(.25)
+	widths := make([]float32, len(cs))
+	total := sep * float32(len(cs)-1)
+	for i, cr := range cs {
+		widths[i] = crumbWidth(c, t, cr, i == len(cs)-1)
+		total += widths[i]
+	}
+	folded := 0
+	for total > avail && folded < len(cs)-2 {
+		if folded == 0 {
+			total += crumbWidth(c, t, crumb{label: "…"}, false) + sep
+		}
+		total -= widths[1+folded] + sep
+		folded++
+	}
+	return folded
+}
+
+// crumbWidth is how wide crumbButton draws cr, or the last crumb when
+// last is set.
+func crumbWidth(c *ui.Context, t *theme.Tokens, cr crumb, last bool) float32 {
+	weight := t.Type.Body.Weight
+	if last {
+		weight = t.Type.Label.Weight
+	}
+	w, _ := c.MeasureText(0, ui.Span{Text: cr.label, Font: t.Font.UI, Size: t.Type.Label.Size, Weight: weight})
+	w += 2 * theme.Space(1.5)
+	if cr.git {
+		w += t.Icon.Small + theme.Space(1.25)
+	}
+	return w
+}
+
+// browseProblem is what the browser shows for a directory it could not
+// list (§9.15): no permission or gone, with Back to the project; no SFTP
+// on the server, with its details; anything else, with Retry.
+func browseProblem(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, st *browseState) {
+	tx := locales.In(c.Locale())
+	where := textsafe.MiddlePath(tilde(b.Home, b.Dir), 64)
+	action, do := "", func() {}
+	if b.Root != "" && b.Dir != b.Root {
+		action = tx.BrowseBackTo(browseProject(m, b))
+		do = func() { m.do(Action{Kind: DoBrowseGo, Tab: id, Path: b.Root}) }
+	}
+	ui.Column(c.Key("problem")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+		switch b.State {
+		case BrowseNoPermission:
+			empty(c, t, icons.Lock, tx.BrowseNoPermission(), where, action, do)
+		case BrowseNotFound:
+			empty(c, t, icons.FolderSearch, tx.BrowseNotFound(), where, action, do)
+		case BrowseNoSFTP:
+			// Details shows the app's words for what went wrong, in place.
+			desc, action := "", ""
+			switch {
+			case st.details:
+				desc = textsafe.Line(b.Failure, 300)
+			case b.Failure != "":
+				action = tx.ConnDetails()
+			}
+			empty(c, t, icons.Info, tx.FileNoSFTP(), desc, action, func() { st.details = true })
+		default:
+			empty(c, t, icons.TriangleAlert, tx.BrowseFailed(), textsafe.Line(b.Failure, 200), tx.FileRetry(), func() {
+				m.do(Action{Kind: DoBrowseRefresh, Tab: id})
+			})
+		}
+	})
+}
+
+// browseSkeleton is three rows standing in for the entries while they load
+// for more than 300 ms (§9.11.5).
+func browseSkeleton(c *ui.Context, t *theme.Tokens) {
+	tx := locales.In(c.Locale())
+	bar := theme.Space(2.5)
+	ui.Column(c.Key("skeleton")).Shrink(0).Padding(t.Focus.Room(), listPad).Label(tx.FileLoading()).Children(func() {
+		for i, w := range []float32{.55, .72, .4} {
+			ui.Row(c.Key(i)).Height(t.Height.Control).Padding(0, rowPad).Gap(colGap).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Width(t.Icon.Medium).Shrink(0).Center().Children(func() {
+					ui.Box(c).Size(t.Icon.Small, t.Icon.Small).Radius(t.Radius.Xs).Background(t.Color.StateHover)
+				})
+				ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+					ui.Box(c).Height(bar).Grow(w).Radius(bar / 2).Background(t.Color.StateHover)
+					ui.Box(c).Grow(1 - w)
+				})
+				ui.Box(c).Size(theme.Space(8.5), bar).Shrink(0).Radius(bar / 2).Background(t.Color.StateHover)
+			})
+		}
+	})
+}
+
+// browseShown returns the indices of the entries the browser lists:
+// hidden ones while it hides them, and those whose names hold the filter.
+func browseShown(b *Browse) []int {
+	filter := strings.ToLower(b.Filter)
+	shown := make([]int, 0, len(b.Entries))
+	for i, e := range b.Entries {
+		if b.HideHidden && e.Hidden || filter != "" && !strings.Contains(strings.ToLower(e.Name), filter) {
+			continue
+		}
+		shown = append(shown, i)
+	}
+	return shown
+}
+
+// browseList builds a directory listed (§9.11.5): the working tree's
+// banner, the banner of a directory with more entries than listed and its
+// filter, the columns' names, the entries and the footer. ↑ ↓ move the
+// cursor, Enter opens its entry, Backspace goes up a level; a click opens
+// an entry, a secondary click its menu (§9.16).
+func browseList(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, st *browseState) {
+	tx := locales.In(c.Locale())
+	if b.Cursor < 0 || b.Cursor >= len(b.Entries) {
+		b.Cursor = 0
+	}
+	// The app's choice, as Reveal in file browser makes it (§9.11.3): the
+	// entry shows, even hidden or filtered out, and is chosen.
+	reveal := false
+	if b.Select != "" {
+		for k, e := range b.Entries {
+			if e.Name != b.Select {
+				continue
+			}
+			if e.Hidden && b.HideHidden {
+				b.HideHidden = false
+			}
+			if b.Filter != "" && !strings.Contains(strings.ToLower(e.Name), strings.ToLower(b.Filter)) {
+				b.Filter = ""
+			}
+			b.Cursor, st.active, reveal = k, true, true
+			break
+		}
+		b.Select = ""
+	}
+	if b.Git != nil {
+		gitBanner(c, t, m, id, b.Git)
+	}
+	var filter ui.Element
+	if b.Total > len(b.Entries) {
+		filter = tooManyBanner(c, t, b)
+	}
+	shown := browseShown(b)
+	cur := indexOf(shown, b.Cursor)
+	if reveal && cur >= 0 {
+		st.list.ScrollTo(cur, ui.Center)
+	}
+	open := func(e Entry) {
+		m.do(Action{Kind: DoBrowseOpen, Tab: id, Path: path.Join(b.Dir, e.Name)})
+	}
+	moveTo := func(k int, focus bool) {
+		if len(shown) == 0 {
+			return
+		}
+		cur = max(0, min(k, len(shown)-1))
+		b.Cursor, st.active = shown[cur], true
+		st.follow = st.follow || focus
+		st.list.ScrollIntoView(cur)
+	}
+	step := func(d int, focus bool) {
+		if cur < 0 {
+			moveTo(0, focus)
+		} else {
+			moveTo(cur+d, focus)
+		}
+	}
+	if filter.Valid() {
+		// The filter's field moves the cursor too, and Enter opens its
+		// entry, the first one listed before the keys moved it.
+		down, up := filter.Shortcut(0, ui.KeyDown), filter.Shortcut(0, ui.KeyUp)
+		switch {
+		case down:
+			step(1, false)
+		case up:
+			step(-1, false)
+		case filter.Submitted() && len(shown) > 0:
+			open(b.Entries[shown[max(cur, 0)]])
+		}
+	}
+	if len(shown) == 0 {
+		ui.Column(c.Key("empty")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+			switch {
+			case b.Filter != "":
+				empty(c, t, icons.SearchX, tx.BrowseNoMatch(), "", "", nil)
+			case len(b.Entries) > 0:
+				// All hidden: not empty, and one click shows them.
+				empty(c, t, icons.EyeOff, "", "", tx.BrowseShowHidden(), func() { b.HideHidden = false })
+			default:
+				empty(c, t, icons.Folder, tx.BrowseEmpty(), "", "", nil)
+			}
+		})
+		return
+	}
+	columnNames(c, t)
+	body := ui.Column(c.Key("rows")).Grow(1).Shrink(1).MinHeight(0)
+	// The rows' keys, asked of their column so that they are known before
+	// the rows are built: the row the cursor moves to takes the focus in
+	// the same frame.
+	down, up := body.Shortcut(0, ui.KeyDown), body.Shortcut(0, ui.KeyUp)
+	first, last := body.Shortcut(0, ui.KeyHome), body.Shortcut(0, ui.KeyEnd)
+	enter, back := body.Shortcut(0, ui.KeyEnter), body.Shortcut(0, ui.KeyBackspace)
+	switch {
+	case down:
+		step(1, true)
+	case up:
+		step(-1, true)
+	case first:
+		moveTo(0, true)
+	case last:
+		moveTo(len(shown)-1, true)
+	case enter:
+		open(b.Entries[shown[max(cur, 0)]])
+	case back:
+		if b.Dir != "/" && b.Dir != "" {
+			m.do(Action{Kind: DoBrowseGo, Tab: id, Path: path.Dir(b.Dir)})
+		}
+	}
+	// One stop of Tab: the cursor's row takes the focus, the first row
+	// while the cursor's is not listed.
+	stop := max(cur, 0)
+	st.list.Key = func(i int) any { return b.Entries[shown[i]].Name }
+	body.Children(func() {
+		ui.List(c, &st.list, len(shown), func(i int) {
+			k := shown[i]
+			e := b.Entries[k]
+			row := entryRow(c, t, b, e, i == stop, i == cur && st.active, st)
+			if row.Clicked() {
+				b.Cursor, st.active, st.follow = k, true, true
+				open(e)
+			}
+			if row.RightClicked() {
+				// The menu acts on the row it opened on, which shows chosen.
+				b.Cursor, st.active = k, true
+			}
+			items, act := entryMenu(c, m, id, b, e)
+			if j := widget.ContextMenu(c, row, items); j >= 0 {
+				act(j)
+			}
+		}).Grow(1).Shrink(1).MinHeight(0).Padding(t.Focus.Room(), listPad).Label(textsafe.Line(path.Base(b.Dir), 64))
+	})
+	st.focusIn = body.FocusWithin()
+	browseFooter(c, t, b, shown)
+}
+
+// entryRow builds an entry's row: its icon, its name, muted for a hidden
+// one, its git status, size and time. The row the keys start from takes
+// the focus (stop); the cursor's row, chosen, lies on StateActive, as
+// does a row that has the focus.
+func entryRow(c *ui.Context, t *theme.Tokens, b *Browse, e Entry, stop, chosen bool, st *browseState) ui.Element {
+	tx := locales.In(c.Locale())
+	name := textsafe.Line(e.Name, 200)
+	row := ui.Row(c).Height(t.Height.Control).Padding(0, rowPad).Gap(colGap).AlignItems(ui.Center).
+		Radius(t.Radius.Md).Label(name).Transition(t.Motion.Colors())
+	if stop {
+		row.Focusable()
+		if st.follow {
+			row.Focus()
+			st.follow = false
+		}
+	}
+	switch {
+	case chosen || stop && row.Focused():
+		row.Background(t.Color.StateActive)
+	case row.Hovered():
+		row.Background(t.Color.StateHover)
+	}
+	nameCol, iconCol := t.Color.Text, t.Color.TextMuted
+	switch {
+	case e.Hidden:
+		nameCol = t.Color.TextMuted
+	case e.Dir:
+		iconCol = t.Color.TextSecondary
+	}
+	row.Children(func() {
+		ui.Box(c).Width(t.Icon.Medium).Shrink(0).Center().Children(func() {
+			icon(c, entryIcon(e), t.Icon.Medium, iconCol)
+		})
+		text(c, name, t.Type.Body, nameCol).Grow(1).Shrink(1).MinWidth(0)
+		g := ui.Box(c).Width(colGit).Shrink(0).Center()
+		g.Children(func() {
+			// Status colors alone, never the accent: an agent changing a
+			// file is nothing the user must see to (§5.3).
+			switch letter := gitLetter(e.Git); {
+			case letter != 0:
+				mono(c, t, string(rune(letter)), t.Type.Caption, statusColor(t, letter)).FontWeight(theme.Medium)
+			case e.Changed:
+				g.Tooltip(tx.BrowseChangedInside())
+				dot(c, theme.Space(1.25), t.Color.Warning)
+			}
+		})
+		sz := ""
+		if !e.Dir {
+			sz = size(c.Locale(), e.Size)
+		}
+		mono(c, t, sz, t.Type.Caption, t.Color.TextMuted).Width(colSize).Shrink(0).TextAlign(ui.End)
+		// Tabular figures, which line up as monospace ones, in the UI's
+		// font, in which "12 minutes ago" fits the column.
+		text(c, browseWhen(c, tx, e.Time), t.Type.Caption, t.Color.TextMuted).FontFeatures(t.Type.Tabular...).
+			Width(colTime).Shrink(0).TextAlign(ui.End)
+	})
+	return row
+}
+
+// gitLetter is s when it is a status letter git.changes reports, else 0.
+func gitLetter(s byte) byte {
+	if strings.IndexByte("MADR?", s) >= 0 && s != 0 {
+		return s
+	}
+	return 0
+}
+
+// entryIcon is an entry's icon, by its kind and extension.
+func entryIcon(e Entry) icons.Name {
+	switch {
+	case e.Dir:
+		return icons.Folder
+	case e.Link:
+		return icons.Link
+	}
+	switch ext := strings.ToLower(path.Ext(e.Name)); ext {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".avif":
+		return icons.Image
+	case ".json", ".jsonc", ".json5", ".jsonl", ".lock":
+		return icons.FileJson
+	case ".md", ".markdown", ".txt", ".log", ".rst", ".csv", ".ini", ".conf", ".cfg", ".env", ".example":
+		return icons.FileText
+	case ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".svelte", ".vue", ".py", ".rb", ".rs",
+		".java", ".kt", ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".php", ".sh", ".bash", ".zsh", ".fish",
+		".html", ".htm", ".css", ".scss", ".less", ".sql", ".yaml", ".yml", ".toml", ".xml", ".svg",
+		".swift", ".lua", ".dart", ".ex", ".exs", ".zig", ".tf", ".proto", ".graphql", ".mod", ".sum":
+		return icons.FileCode
+	}
+	if strings.HasPrefix(e.Name, ".") {
+		// Dotfiles are mostly settings, as .gitignore and .editorconfig.
+		return icons.FileText
+	}
+	return icons.File
+}
+
+// entryMenu is an entry's menu (§9.16) and what its items do: Open;
+// Insert path in terminal, unless its path holds a line break or another
+// control character, which would run what follows; Show changes, for a
+// changed file; the paths to copy; Download, for a file.
+func entryMenu(c *ui.Context, m *Model, id string, b *Browse, e Entry) ([]widget.MenuItem, func(int)) {
+	tx := locales.In(c.Locale())
+	full := path.Join(b.Dir, e.Name)
+	var items []widget.MenuItem
+	var acts []func()
+	add := func(it widget.MenuItem, f func()) {
+		items = append(items, it)
+		acts = append(acts, f)
+	}
+	send := func(k ActionKind) func() {
+		return func() { m.do(Action{Kind: k, Tab: id, Path: full}) }
+	}
+	openIcon := icons.File
+	if e.Dir {
+		openIcon = icons.FolderOpen
+	}
+	add(widget.MenuItem{Icon: openIcon, Label: tx.MenuOpen(), Shortcut: "Enter"}, send(DoBrowseOpen))
+	if proto.ValidInputLine(full) {
+		add(widget.MenuItem{Icon: icons.TextCursorInput, Label: tx.MenuInsertPath()}, send(DoInsertPath))
+	}
+	if !e.Dir && gitLetter(e.Git) != 0 {
+		add(widget.MenuItem{Icon: icons.GitCompare, Label: tx.MenuShowChanges()}, send(DoBrowseChanges))
+	}
+	add(widget.MenuItem{Separator: true}, nil)
+	add(widget.MenuItem{Icon: icons.Copy, Label: tx.MenuCopyRelPath()}, func() { c.WriteClipboard(projectPath(b.Root, full)) })
+	add(widget.MenuItem{Icon: icons.Copy, Label: tx.MenuCopyFullPath()}, func() { c.WriteClipboard(full) })
+	if !e.Dir {
+		add(widget.MenuItem{Separator: true}, nil)
+		add(widget.MenuItem{Icon: icons.Download, Label: tx.MenuDownload()}, send(DoDownload))
+	}
+	return items, func(i int) {
+		if i >= 0 && i < len(acts) && acts[i] != nil {
+			acts[i]()
+		}
+	}
+}
+
+// projectPath is p from the project's directory root, "." for root
+// itself; p whole outside it.
+func projectPath(root, p string) string {
+	if root == "" || !within(p, root) {
+		return p
+	}
+	if r := relPath(p, root); r != "" {
+		return r
+	}
+	return "."
+}
+
+// browseWhen writes when an entry or the working tree last changed: "x
+// minutes ago" within the hour, "x hours ago" within the day, then the
+// date.
+func browseWhen(c *ui.Context, tx locales.Messages, tm time.Time) string {
+	if tm.IsZero() {
+		return ""
+	}
+	switch d := c.Now().Sub(tm); {
+	case d < -time.Minute:
+		// From the future, as the server's clock runs ahead.
+		return day(c.Locale(), tm)
+	case d < time.Minute:
+		return tx.AgoNow()
+	case d < time.Hour:
+		return tx.AgoMinutes(int(d / time.Minute))
+	case d < 24*time.Hour:
+		return tx.AgoHours(int(d / time.Hour))
+	}
+	return day(c.Locale(), tm)
+}
+
+// browseBanner builds a banner over the list: StateHover, Small text.
+func browseBanner(c *ui.Context, t *theme.Tokens, fn func()) {
+	ui.Row(c).MinHeight(t.Height.Field).Shrink(0).Margin(0, theme.Space(2.5), theme.Space(1.5), theme.Space(2.5)).
+		Padding(theme.Space(1), theme.Space(1.5), theme.Space(1), theme.Space(2.5)).Gap(theme.Space(2)).
+		AlignItems(ui.Center).Radius(t.Radius.Md).Background(t.Color.StateHover).Children(fn)
+}
+
+// gitBanner is the working tree's banner (§9.11.5): how many changes and
+// when the latest was made, the counts by status, and Show changes.
+func gitBanner(c *ui.Context, t *theme.Tokens, m *Model, id string, g *BrowseGit) {
+	tx := locales.In(c.Locale())
+	browseBanner(c, t, func() {
+		icon(c, icons.GitCompare, t.Icon.Small, t.Color.TextMuted)
+		// When goes under the count where the island is too narrow for
+		// both.
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).GapX(theme.Space(1)).GapY(theme.Space(.5)).AlignItems(ui.Center).Wrap().Children(func() {
+			text(c, tx.BrowseGit(g.Changes), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+			if !g.Last.IsZero() {
+				text(c, "· "+tx.BrowseGitLast(browseWhen(c, tx, g.Last)), t.Type.Small, t.Color.TextMuted).
+					Shrink(1).MinWidth(0)
+			}
+		})
+		ui.Row(c).Shrink(0).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
+			for _, s := range []struct {
+				letter byte
+				n      int
+			}{{'M', g.Modified}, {'A', g.Added}, {'D', g.Deleted}, {'R', g.Renamed}, {'?', g.Untracked}} {
+				if s.n > 0 {
+					mono(c, t, string(rune(s.letter))+" "+strconv.Itoa(s.n), t.Type.Caption, statusColor(t, s.letter)).
+						FontWeight(theme.Medium)
+				}
+			}
+		})
+		if widget.Button(c, widget.Ghost, tx.BrowseShowChanges(), widget.Compact()).Shrink(0).Clicked() {
+			m.do(Action{Kind: DoBrowseChanges, Tab: id})
+		}
+	})
+}
+
+// tooManyBanner is the banner of a directory with more entries than the
+// app listed (§9.11.5), with the field filtering them by name, which it
+// returns.
+func tooManyBanner(c *ui.Context, t *theme.Tokens, b *Browse) ui.Element {
+	tx := locales.In(c.Locale())
+	var in ui.Element
+	browseBanner(c, t, func() {
+		icon(c, icons.ListFilter, t.Icon.Small, t.Color.TextMuted)
+		para(c, tx.BrowseTooMany(b.Total, len(b.Entries)), t.Type.Small, t.Color.TextSecondary).
+			LineHeight(t.Type.LineHeight).Grow(1).Shrink(1).MinWidth(0)
+		ui.Row(c).Height(t.Height.Compact).Width(theme.Space(36)).Shrink(0).Radius(t.Radius.Md).
+			Background(t.Color.Raised).Border(1, t.Color.Border).Padding(0, theme.Space(2)).Gap(theme.Space(1.5)).
+			AlignItems(ui.Center).Children(func() {
+			icon(c, icons.Search, t.Icon.Small, t.Color.TextMuted)
+			in = ui.TextInputBase(c, &b.Filter).Grow(1).Shrink(1).MinWidth(0).FontSize(t.Type.Small.Size).
+				TextColor(t.Color.Text).Label(tx.BrowseFilter()).Placeholder(tx.BrowseFilter())
+		})
+	})
+	return in
+}
+
+// columnNames heads the list's columns, lined up with the rows'.
+func columnNames(c *ui.Context, t *theme.Tokens) {
+	tx := locales.In(c.Locale())
+	ui.Row(c).Height(t.Height.Compact).Shrink(0).Padding(0, listPad+rowPad).Gap(colGap).AlignItems(ui.Center).Children(func() {
+		ui.Box(c).Width(t.Icon.Medium).Shrink(0)
+		text(c, tx.BrowseColName(), t.Type.Caption, t.Color.TextMuted).Grow(1).Shrink(1).MinWidth(0)
+		ui.Box(c).Width(colGit).Shrink(0)
+		text(c, tx.BrowseColSize(), t.Type.Caption, t.Color.TextMuted).Width(colSize).Shrink(0).TextAlign(ui.End)
+		text(c, tx.BrowseColTime(), t.Type.Caption, t.Color.TextMuted).Width(colTime).Shrink(0).TextAlign(ui.End)
+	})
+}
+
+// browseFooter is the line under the list (§9.11.5): how many entries it
+// lists, how many are folders and have changes, and how they are sorted.
+func browseFooter(c *ui.Context, t *theme.Tokens, b *Browse, shown []int) {
+	tx := locales.In(c.Locale())
+	dirs, changed := 0, 0
+	for _, k := range shown {
+		e := b.Entries[k]
+		if e.Dir {
+			dirs++
+		}
+		if gitLetter(e.Git) != 0 || e.Changed {
+			changed++
+		}
+	}
+	s := tx.BrowseFooter(len(shown), dirs)
+	if b.Git != nil && changed > 0 {
+		s += " · " + tx.BrowseFooterChanged(changed)
+	}
+	ui.Row(c).Height(theme.Space(6.5)).Shrink(0).Padding(0, listPad+rowPad).Gap(theme.Space(2)).AlignItems(ui.Center).
+		BorderWidth(1, 0, 0, 0).BorderColor(t.Color.Hairline).Children(func() {
+		text(c, s, t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
+		grow(c)
+		text(c, tx.BrowseSort(), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
+	})
+}
