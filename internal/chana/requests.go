@@ -61,6 +61,7 @@ type PendingRequest struct {
 type pendingRequest struct {
 	info              PendingRequest
 	key               string
+	originKey         string // Raw origin, unchanged by route updates or session renames.
 	run               func(context.Context, *proto.SessionInfo, any) (any, error)
 	cardClosed, done  chan struct{}
 	resolution        Resolution
@@ -150,7 +151,8 @@ func (s *session) authorize(ctx context.Context, req *proto.Request, situation S
 		return nil, proto.Errorf(proto.CodeNotReady, "request confirmation is unavailable")
 	}
 	now := time.Now()
-	r := &pendingRequest{key: OriginKey(s.identity, s.session), run: run, cardClosed: make(chan struct{}), done: make(chan struct{})}
+	r := &pendingRequest{key: OriginKey(s.identity, s.session), originKey: OriginKey(s.identity, nil),
+		run: run, cardClosed: make(chan struct{}), done: make(chan struct{})}
 	ttl := a.confirmTTL
 	kind := proto.RequestConfirm
 	if level == Input {
@@ -323,16 +325,20 @@ func (s *session) findRequest(id string) (*pendingRequest, error) {
 		owner = nil
 	}
 	s.session = owner
-	key := OriginKey(s.identity, owner)
+	originKey := OriginKey(s.identity, nil)
+	ownerName := sessionName(owner)
+	matches := func(r *pendingRequest) bool {
+		return r.originKey == originKey || ownerName != "" && ownerName == sessionName(r.info.Session)
+	}
 	var r *pendingRequest
 	if id != "" {
 		candidate := a.requests[id]
-		if candidate != nil && candidate.key == key {
+		if candidate != nil && matches(candidate) {
 			r = candidate
 		}
 	} else {
 		for _, candidate := range a.requests {
-			if candidate.key == key && !candidate.finished && (r == nil || candidate.info.Arrived.After(r.info.Arrived)) {
+			if matches(candidate) && !candidate.finished && (r == nil || candidate.info.Arrived.After(r.info.Arrived)) {
 				r = candidate
 			}
 		}

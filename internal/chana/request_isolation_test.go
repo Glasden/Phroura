@@ -231,7 +231,13 @@ func TestRequestSessionClosedAndRenameReuse(t *testing.T) {
 	if r.CurrentSession().Name != "B" {
 		t.Fatal("pending request stayed on reused name")
 	}
-	wantCode(t, call(t, owner, proto.MethodRequestWait, waitParams(p.RequestID, 0), nil), proto.CodeNotFound)
+	// The original raw origin survives renaming even before its route catches up.
+	if err := call(t, owner, proto.MethodRequestWait, waitParams(p.RequestID, 0), nil); err != nil {
+		t.Fatal(err)
+	}
+	replacement := dialRequestOrigin(t, h, proto.Origin{PID: 6, CWD: "A"})
+	wantCode(t, call(t, replacement, proto.MethodRequestWait, waitParams(p.RequestID, 0), nil), proto.CodeNotFound)
+	wantCode(t, call(t, replacement, proto.MethodRequestCancel, proto.RequestCancelParams{RequestID: p.RequestID}, nil), proto.CodeNotFound)
 	moved := dialOrigin(t, h, "B")
 	if err := call(t, moved, proto.MethodRequestWait, waitParams(p.RequestID, 0), nil); err != nil {
 		t.Fatal(err)

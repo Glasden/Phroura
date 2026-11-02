@@ -554,7 +554,7 @@ agent 识别规则（实现可扩展，至少包含）：
 
 ```jsonc
 // request.wait params
-{"requestId": "rq_7", "timeout": 60}   // requestId 可选：省略 = 相同 origin key 最近一个未完成的请求；timeout 0–600，默认 60
+{"requestId": "rq_7", "timeout": 60}   // requestId 可选：省略 = 来源匹配（规则见下文）的最近一个未完成的请求；timeout 0–600，默认 60
 // request.wait result：与原方法完成时的结果完全相同；超时仍未完成时返回
 {"pending": true, "requestId": "rq_7"}
 
@@ -564,7 +564,7 @@ agent 识别规则（实现可扩展，至少包含）：
 {}
 ```
 
-- requestId 不存在或结果已过保留期 → `not_found`。显式指定 ID 的 `request.wait` 和 `request.cancel` 也只对相同 origin key 的请求生效；不匹配时同样返回 `not_found`，不透露请求是否存在。这是防止跨来源误用的隔离规则，不是认证：origin 本身由客户端自报。
+- requestId 不存在或结果已过保留期 → `not_found`。显式指定 ID 或省略 ID 时，来源匹配规则相同：调用者与请求的原始来源 key 相同（不看会话解析，依次取完整的 tmux socket + pane、tab、agent 的 pid + cwd、origin 的 pid + cwd），或者调用者当前解析到的已验证会话与请求所属的已验证会话相同且都非空；会话改名时迁移请求归属，原始来源 key 不变。不匹配时同样返回 `not_found`，不透露请求是否存在；这是防止跨来源误用的隔离规则，不是认证：origin 本身由客户端自报。
 - 请求被取消、拒绝、过期时，`request.wait` 返回对应的错误。
 - `request.wait` 的完成结果与原方法完全相同，不加 method 字段。CLI 按结果字段选择输出格式（如有 previewId 就按 preview 输出），无法识别时原样输出 JSON。
 - `request.cancel` 对已完成的请求不改变结果，返回 `{}`；请求已开始执行时同样不再取消，避免把已发生的副作用报告为取消。

@@ -177,6 +177,7 @@ func (p *Policy) RenameSession(old, name string) {
 func (p *Policy) ForgetSession(name string) { p.ReconcileSessions(map[string]string{name: ""}) }
 
 // OriginKey uses tuples to avoid collisions between untrusted separators.
+// A nil session yields the raw origin key, independent of permission routing.
 func OriginKey(o proto.Origin, session *proto.SessionInfo) string {
 	var tuple any
 	switch {
