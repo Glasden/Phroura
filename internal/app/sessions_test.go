@@ -73,6 +73,24 @@ func TestGroupSessions(t *testing.T) {
 	}
 }
 
+func TestSessionPanesNormalizeAgentKind(t *testing.T) {
+	for _, kind := range []string{proto.AgentClaude, proto.AgentCodex, proto.AgentGemini, "unregistered"} {
+		snapshot := tmuxSession("ph-app-1", "/srv/app", 0, window(true, pane("%1", "agent", kind, true)))
+		_, agent := sessionPanes(snapshot)
+		if agent == nil || agent.Kind != proto.ShownAgentKind(kind) || agent.PID != 200 {
+			t.Fatalf("normalized agent = %+v", agent)
+		}
+		if snapshot.Windows[0].Panes[0].Agent.Kind != kind {
+			t.Fatal("display normalization changed the original snapshot")
+		}
+		if kind == "unregistered" {
+			if row := sessionRow(snapshot); row.Icon != icons.Bot || row.Status != "Agent" || row.State != widget.SessionIdle {
+				t.Fatalf("unknown kind row = %+v", row)
+			}
+		}
+	}
+}
+
 // What the snapshot does not tell is kept from the rows shown so far, and
 // a session it lacks stays only where keep says so.
 func TestGroupSessionsCarryOver(t *testing.T) {

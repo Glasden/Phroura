@@ -10,6 +10,7 @@ import (
 	"phroura/internal/chana"
 	"phroura/internal/proto"
 	"phroura/internal/ui/icons"
+	"phroura/internal/ui/view"
 	"phroura/internal/ui/widget"
 )
 
@@ -71,10 +72,10 @@ func (a *App) applyStatus(s chana.Status) {
 	}
 	st := agentStatus{state: p.State, message: p.Message, id: prev.id, kind: prev.kind, at: a.now()}
 	if s.Origin.Agent != nil {
-		st.kind = s.Origin.Agent.Kind
+		st.kind = proto.ShownAgentKind(s.Origin.Agent.Kind)
 	}
 	if p.Agent != nil {
-		st.kind = p.Agent.Kind
+		st.kind = proto.ShownAgentKind(p.Agent.Kind)
 		if p.Agent.SessionID != st.id {
 			st.id = ""
 			if proto.ValidAgentSessionID(p.Agent.SessionID) {
@@ -106,7 +107,7 @@ func (a *App) applyStatus(s chana.Status) {
 // the marker shown.
 func (a *App) showStatus(row *widget.Session, st agentStatus) {
 	if st.kind != "" {
-		row.Icon = agentIcon(st.kind)
+		row.Icon = view.AgentInfoOf(st.kind).Icon
 	}
 	if row.State != widget.SessionPending {
 		switch st.state {
@@ -122,7 +123,7 @@ func (a *App) showStatus(row *widget.Session, st agentStatus) {
 	}
 	row.Status = st.message
 	if row.Status == "" && st.kind != "" {
-		row.Status = agentName(st.kind)
+		row.Status = view.AgentInfoOf(st.kind).Name
 	}
 	if title := a.conversationTitle(st); title != "" && autoName.MatchString(row.Name) {
 		row.Title = title
@@ -177,15 +178,15 @@ func (a *App) historySoon() {
 }
 
 // addHookRoot adds the configuration directory of a transcript a hook
-// told of to where sessions.list looks for kind's conversations: for
-// Claude Code, <root>/projects/<project>/<id>.jsonl (protocol §6.7). UI
-// thread.
+// told of to where sessions.list looks for kind's conversations, using its
+// registered transcript directory layout (protocol §6.7). UI thread.
 func (a *App) addHookRoot(kind, transcript string) {
-	if kind != proto.AgentClaude || !strings.HasPrefix(transcript, "/") || !strings.HasSuffix(transcript, ".jsonl") {
+	spec, ok := proto.LookupAgent(kind)
+	if !ok || spec.TranscriptDir == "" || !strings.HasPrefix(transcript, "/") || !strings.HasSuffix(transcript, ".jsonl") {
 		return
 	}
 	root := path.Dir(path.Dir(path.Dir(path.Clean(transcript))))
-	if path.Base(path.Dir(path.Dir(path.Clean(transcript)))) != "projects" || root == "/" || !proto.ValidSessionRoot(root) {
+	if path.Base(path.Dir(path.Dir(path.Clean(transcript)))) != spec.TranscriptDir || root == "/" || !proto.ValidSessionRoot(root) {
 		return
 	}
 	if a.hookRoots == nil {

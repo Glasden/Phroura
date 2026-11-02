@@ -370,6 +370,8 @@ func TestResumeCommand(t *testing.T) {
 		{Agent{Kind: AgentClaude, Command: "  "}, "claude --resume {id}"},
 		{Agent{Kind: AgentCodex}, "codex resume {id}"},
 		{Agent{Kind: "aider"}, ""},
+		{Agent{Kind: "aider", Command: "aider"}, ""},
+		{Agent{Kind: "aider", Command: "aider", Resume: "aider --load {id}"}, "aider --load {id}"},
 	} {
 		if got := tc.a.ResumeCommand(); got != tc.want {
 			t.Errorf("%+v: %q, want %q", tc.a, got, tc.want)

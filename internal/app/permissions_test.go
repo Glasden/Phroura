@@ -134,6 +134,32 @@ func TestPermissionRequestsDoNotTakeOver(t *testing.T) {
 	}
 }
 
+func TestPermissionAgentNames(t *testing.T) {
+	for _, tc := range []struct{ kind, name string }{
+		{proto.AgentClaude, "Claude Code"},
+		{"unregistered", "Agent"},
+		{proto.AgentOther, "Agent"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			h := newHarness(t)
+			c := permissionConnection(t, h)
+			h.a.m.Shown = "ph-app-1"
+			h.a.m.Mounted = []string{"ph-app-1"}
+			h.frame()
+			r, _ := testPermission(t, h, "rq_source", "ph-app-1")
+			r.Origin.Agent.Kind = tc.kind
+			h.a.presentRequest(c, r)
+			h.frame()
+			if len(h.a.m.Pending) != 1 || h.a.m.Pending[0].Agent != tc.name || !h.tt.HasText("ph-app-1 · "+tc.name+" · /srv/web") {
+				t.Fatalf("wrong source name: %+v, texts %q", h.a.m.Pending, h.tt.Texts())
+			}
+			if h.tt.HasText(tc.kind) || h.a.permissionCards[r.ID].request.Origin.Agent.Kind != tc.kind {
+				t.Fatal("source display exposed a kind or changed the request identity")
+			}
+		})
+	}
+}
+
 func TestPermissionActionsAndOutcomes(t *testing.T) {
 	for _, tc := range []struct {
 		action   view.ActionKind

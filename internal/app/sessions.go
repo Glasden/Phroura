@@ -116,31 +116,22 @@ func sessionPanes(ts proto.TmuxSession) (active *proto.TmuxPane, agent *proto.Pa
 	if active != nil && active.Agent != nil {
 		agent = active.Agent
 	}
+	if agent != nil {
+		shown := *agent
+		shown.Kind = proto.ShownAgentKind(shown.Kind)
+		agent = &shown
+	}
 	return active, agent
 }
 
 // agentIcon is the mark of an agent of kind (DESIGN §7.1).
 func agentIcon(kind string) icons.Name {
-	switch kind {
-	case proto.AgentClaude:
-		return icons.Claude
-	case proto.AgentCodex:
-		return icons.OpenAI
-	}
-	return icons.Bot
+	return view.AgentInfoOf(kind).Icon
 }
 
 // agentName is the name of an agent of kind, as the settings call it.
 func agentName(kind string) string {
-	for _, a := range view.DefaultAgents() {
-		if a.Kind == kind {
-			return a.Name
-		}
-	}
-	if kind == proto.AgentGemini {
-		return "Gemini CLI"
-	}
-	return "Agent"
+	return view.AgentInfoOf(kind).Name
 }
 
 // projectName is the name of the project at dir: its last element, "~"

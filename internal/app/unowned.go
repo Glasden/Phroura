@@ -26,7 +26,8 @@ func (a *App) syncUnowned() {
 			source := tab.tabState()
 			u.Dir, u.Time = source.dir, source.at
 			if source.agent != "" {
-				u.Agent, u.Mark = agentName(source.agent), agentIcon(source.agent)
+				info := view.AgentInfoOf(source.agent)
+				u.Agent, u.Mark = info.Name, info.Icon
 			}
 		}
 		a.m.Unowned = append(a.m.Unowned, u)

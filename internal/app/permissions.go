@@ -36,7 +36,7 @@ func (a *App) presentRequest(c *connection, r chana.PendingRequest) {
 			model.Session = owner.Name
 		}
 		if r.Origin.Agent != nil {
-			model.Agent = r.Origin.Agent.Kind
+			model.Agent = view.AgentInfoOf(r.Origin.Agent.Kind).Name
 		}
 		if model.Confirm != nil && model.Session != "" {
 			model.Confirm.Grant = r.GrantKey

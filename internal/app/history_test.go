@@ -103,6 +103,28 @@ func TestHistoryParams(t *testing.T) {
 	}
 }
 
+func TestHistoryFiltersUnsupportedAgents(t *testing.T) {
+	now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
+	rows := []proto.AgentSession{
+		conversation(proto.AgentClaude, "valid", "/srv/a", "known", now),
+		conversation("unregistered", "unknown", "/srv/a", "must not appear", now),
+		conversation("unregistered", "unknown-group", "/srv/unknown", "must not create a group", now),
+		conversation(proto.AgentGemini, "gemini", "/srv/gemini", "recognition only", now),
+	}
+	groups := attachHistory(nil, rows, "/home/u", now)
+	if len(groups) != 1 || groups[0].Dir != "/srv/a" || len(groups[0].History) != 1 || groups[0].History[0].ID != "valid" {
+		t.Fatalf("unsupported history survived: %+v", groups)
+	}
+	p, ok := historyParams([]view.Agent{
+		{Kind: "unregistered", Roots: "/srv/unknown"},
+		{Kind: proto.AgentGemini, Roots: "/srv/gemini"},
+		{Kind: proto.AgentClaude, Roots: "~/.claude"},
+	}, nil, now)
+	if !ok || !reflect.DeepEqual(p.Agents, []string{proto.AgentClaude}) || len(p.Roots) != 1 || p.Validate() != nil {
+		t.Fatalf("unsupported history requested: %+v", p)
+	}
+}
+
 // TestAttachHistoryDropsEmpty checks that a group of history alone goes
 // once its conversations do.
 func TestAttachHistoryDropsEmpty(t *testing.T) {

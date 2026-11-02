@@ -67,7 +67,7 @@ func historyParams(agents []view.Agent, hooks map[string][]string, now time.Time
 	p = proto.SessionsListParams{Since: now.Add(-historyWindow).UTC().Format(time.RFC3339),
 		Limit: historyLimit, Roots: map[string][]string{}}
 	for _, ag := range agents {
-		if !slices.Contains(proto.SessionAgents, ag.Kind) || slices.Contains(p.Agents, ag.Kind) {
+		if !proto.SessionAgent(ag.Kind) || slices.Contains(p.Agents, ag.Kind) {
 			continue
 		}
 		roots := []string{}
@@ -91,7 +91,7 @@ func attachHistory(groups []view.Group, list []proto.AgentSession, home string, 
 	byDir := map[string][]view.Conversation{}
 	var dirs []string
 	for _, s := range list {
-		if !strings.HasPrefix(s.CWD, "/") || !proto.ValidAgentSessionID(s.ID) {
+		if !proto.SessionAgent(s.Agent) || !strings.HasPrefix(s.CWD, "/") || !proto.ValidAgentSessionID(s.ID) {
 			continue
 		}
 		updated, err := time.Parse(time.RFC3339, s.UpdatedAt)
@@ -102,7 +102,7 @@ func attachHistory(groups []view.Group, list []proto.AgentSession, home string, 
 		if byDir[dir] == nil {
 			dirs = append(dirs, dir)
 		}
-		byDir[dir] = append(byDir[dir], view.Conversation{Agent: s.Agent, Mark: agentIcon(s.Agent), ID: s.ID,
+		byDir[dir] = append(byDir[dir], view.Conversation{Agent: s.Agent, Mark: view.AgentInfoOf(s.Agent).Icon, ID: s.ID,
 			Title: s.Title, Updated: updated})
 	}
 	out := make([]view.Group, 0, len(groups)+len(dirs))

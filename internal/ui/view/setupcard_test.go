@@ -1,11 +1,17 @@
 package view
 
 import (
+	"image"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
+	"phroura/internal/proto"
 	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
 	"phroura/internal/ui/uitest"
 )
 
@@ -116,6 +122,19 @@ func TestSetupDirs(t *testing.T) {
 	want = []setupDir{{AgentClaude, "/a", SetupChecking}, {AgentClaude, "/b", SetupChecking}, {AgentCodex, "/c", SetupChecking}}
 	if got := setupDirs(checking); !slices.Equal(got, want) {
 		t.Errorf("dirs while checking %v, want %v", got, want)
+	}
+}
+
+func TestSetupDirUnknownAgentIcon(t *testing.T) {
+	render := func(kind string) image.Image {
+		tt := uitest.New(t, uitest.Env{Locale: "en"}, 320, 48, func(c *ui.Context, tok *theme.Tokens) {
+			setupDirRow(c, tok, setupDir{agent: kind, dir: "/config", state: SetupChecking})
+		})
+		return tt.Image()
+	}
+	unknown, bot, claude := render("unknown"), render(proto.AgentGemini), render(AgentClaude)
+	if !reflect.DeepEqual(unknown, bot) || reflect.DeepEqual(unknown, claude) {
+		t.Fatal("unknown setup directory must render the Bot mark")
 	}
 }
 

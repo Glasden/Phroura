@@ -398,11 +398,7 @@ func clip(s string, n int) string {
 func shownOrigin(o proto.Origin) proto.Origin {
 	if o.Agent != nil {
 		a := *o.Agent
-		switch a.Kind {
-		case proto.AgentClaude, proto.AgentCodex, proto.AgentGemini:
-		default:
-			a.Kind = proto.AgentOther
-		}
+		a.Kind = proto.ShownAgentKind(a.Kind)
 		o.Agent = &a
 	}
 	return o

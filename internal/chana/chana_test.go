@@ -447,6 +447,19 @@ func TestHelloOrigin(t *testing.T) {
 	}
 }
 
+func TestShownOriginAgentKinds(t *testing.T) {
+	for _, kind := range []string{proto.AgentClaude, proto.AgentCodex, proto.AgentGemini, proto.AgentOther, "unregistered"} {
+		original := proto.Origin{PID: 7, Agent: &proto.AgentOrigin{Kind: kind, Name: "process", PID: 8}}
+		shown := shownOrigin(original)
+		if shown.Agent.Kind != proto.ShownAgentKind(kind) || shown.Agent.Name != "process" || shown.Agent.PID != 8 || shown.PID != 7 {
+			t.Errorf("wrong shown origin: %+v", shown)
+		}
+		if original.Agent.Kind != kind || shown.Agent == original.Agent {
+			t.Fatal("display normalization changed the original identity")
+		}
+	}
+}
+
 func TestHelloProtocolMismatch(t *testing.T) {
 	h := newHarness(t, &fakeHost{}, nil)
 	c := h.dialRaw(t)

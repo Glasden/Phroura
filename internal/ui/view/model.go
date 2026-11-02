@@ -689,33 +689,13 @@ type Agent struct {
 	Roots string
 }
 
-// The agents' kinds (protocol §5.2).
-const (
-	AgentClaude = "claude"
-	AgentCodex  = "codex"
-)
-
-// DefaultAgents are the agents and their settings before the user changes
-// them (§11.2).
-func DefaultAgents() []Agent {
-	return []Agent{
-		{Kind: AgentClaude, Name: "Claude Code", Icon: icons.Claude, Shown: true, Command: "claude", Roots: "~/.claude"},
-		{Kind: AgentCodex, Name: "Codex", Icon: icons.OpenAI, Shown: true, Command: "codex", Roots: "~/.codex"},
-	}
-}
-
 // LaunchCommand is what starts a: Command, or the agent's default where
 // the user left it empty.
 func (a Agent) LaunchCommand() string {
 	if s := strings.TrimSpace(a.Command); s != "" {
 		return s
 	}
-	for _, d := range DefaultAgents() {
-		if d.Kind == a.Kind {
-			return d.Command
-		}
-	}
-	return ""
+	return AgentInfoOf(a.Kind).Command
 }
 
 // ResumeCommand is what resumes a conversation of a: Resume, or by default
@@ -725,14 +705,10 @@ func (a Agent) ResumeCommand() string {
 	if s := strings.TrimSpace(a.Resume); s != "" {
 		return s
 	}
-	launch := a.LaunchCommand()
-	switch {
-	case launch == "":
-		return ""
-	case a.Kind == AgentCodex:
-		return launch + " resume {id}"
+	if launch, args := a.LaunchCommand(), AgentInfoOf(a.Kind).ResumeArgs; launch != "" && args != "" {
+		return launch + " " + args
 	}
-	return launch + " --resume {id}"
+	return ""
 }
 
 // SetupState describes a first-setup item without localized or remote messages.

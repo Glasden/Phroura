@@ -358,7 +358,7 @@ func uiSample(c *ui.Context, t *theme.Tokens, s *Settings) {
 		ui.Row(c).Gap(theme.Space(3)).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).MaxWidth(280).Children(func() {
 				widget.SessionRow(c.Key("sample-row"), widget.Session{
-					Name: "ph-atlas-1", Title: tx.SettingsUISampleRow(), Icon: icons.Claude,
+					Name: "ph-atlas-1", Title: tx.SettingsUISampleRow(), Icon: AgentInfoOf(AgentClaude).Icon,
 					State: widget.SessionIdle, Updated: true,
 				}, false, nil)
 			})

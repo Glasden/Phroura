@@ -263,10 +263,7 @@ func setupAgentItem(c *ui.Context, t *theme.Tokens, m *Model, s *Setup) {
 // setupDirRow is one directory: the agent's mark, the path, its result.
 func setupDirRow(c *ui.Context, t *theme.Tokens, d setupDir) {
 	tx := locales.In(c.Locale())
-	glyph := icons.Claude
-	if d.agent == AgentCodex {
-		glyph = icons.OpenAI
-	}
+	glyph := AgentInfoOf(d.agent).Icon
 	ui.Row(c).Height(t.Height.Compact).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
 		icon(c, glyph, t.Icon.Small, t.Color.TextMuted)
 		mono(c, t, textsafe.MiddlePath(textsafe.Line(d.dir, 512), 44), t.Type.Caption, t.Color.TextSecondary).
