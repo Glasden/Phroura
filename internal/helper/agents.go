@@ -67,7 +67,7 @@ type setupTarget struct {
 }
 
 // Order is process detection priority.
-var agentAdapters = []agentAdapter{claudeAgent{}, codexAgent{}, geminiAgent{}}
+var agentAdapters = []agentAdapter{claudeAgent{}, codexAgent{}, geminiAgent{}, piAgent{}}
 
 func lookupAdapter(kind string) agentAdapter {
 	for _, a := range agentAdapters {

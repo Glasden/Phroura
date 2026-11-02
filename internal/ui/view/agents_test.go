@@ -52,4 +52,10 @@ func TestAgentInfos(t *testing.T) {
 			t.Errorf("default launch for %q = %q, want %q", info.Kind, got, info.Command)
 		}
 	}
+	if got, want := AgentInfoOf(proto.AgentPi), (AgentInfo{Kind: proto.AgentPi, Name: "pi", Icon: icons.Bot, Command: "pi", ResumeArgs: "--session {id}", Roots: "~/.pi/agent"}); got != want {
+		t.Errorf("pi defaults = %+v, want %+v", got, want)
+	}
+	if got := (Agent{Kind: proto.AgentPi}).ResumeCommand(); got != "pi --session {id}" {
+		t.Errorf("pi resume = %q", got)
+	}
 }

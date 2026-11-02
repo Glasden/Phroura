@@ -57,13 +57,13 @@ func TestAgentSpecs(t *testing.T) {
 			t.Errorf("%s.SetupFileOf(unknown) = %q, %v", s.Kind, name, ok)
 		}
 	}
-	if !slices.Equal(kinds, []string{AgentClaude, AgentCodex, AgentGemini}) {
+	if !slices.Equal(kinds, []string{AgentClaude, AgentCodex, AgentGemini, AgentPi}) {
 		t.Errorf("registered kinds = %v", kinds)
 	}
-	if !slices.Equal(SessionAgents, sessionKinds) || !slices.Equal(SessionAgents, []string{AgentClaude, AgentCodex}) {
+	if !slices.Equal(SessionAgents, sessionKinds) || !slices.Equal(SessionAgents, []string{AgentClaude, AgentCodex, AgentPi}) {
 		t.Errorf("session kinds = %v, specifications = %v", SessionAgents, sessionKinds)
 	}
-	if want := map[string][]string{AgentClaude: {"~/.claude"}, AgentCodex: {"~/.codex"}}; !reflect.DeepEqual(DefaultSessionRoots, want) {
+	if want := map[string][]string{AgentClaude: {"~/.claude"}, AgentCodex: {"~/.codex"}, AgentPi: {"~/.pi/agent"}}; !reflect.DeepEqual(DefaultSessionRoots, want) {
 		t.Errorf("default session roots = %v, want %v", DefaultSessionRoots, want)
 	}
 	var gotSetupKinds []string

@@ -56,21 +56,22 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 	for _, a := range capable[processRecognizer]() {
 		recognitionOrder = append(recognitionOrder, a.Kind())
 	}
-	if want := []string{proto.AgentClaude, proto.AgentCodex, proto.AgentGemini}; !slices.Equal(recognitionOrder, want) {
+	if want := []string{proto.AgentClaude, proto.AgentCodex, proto.AgentGemini, proto.AgentPi}; !slices.Equal(recognitionOrder, want) {
 		t.Errorf("recognition order = %v, want %v", recognitionOrder, want)
 	}
 	var hookKinds []string
 	for _, a := range capable[hookParser]() {
 		hookKinds = append(hookKinds, a.Kind())
 	}
-	if !slices.Equal(hookKinds, []string{proto.AgentClaude, proto.AgentCodex}) {
+	if !slices.Equal(hookKinds, []string{proto.AgentClaude, proto.AgentCodex, proto.AgentPi}) {
 		t.Errorf("hook adapters = %v", hookKinds)
 	}
 
 	claude := claudeAgent{}
 	codex := codexAgent{}
+	pi := piAgent{}
 	for _, args := range [][]string{nil, {"ignored"}, {"ignored", "payload"}} {
-		if claude.HookSource(args) != hookStdin || codex.HookSource(args) != hookLastArg {
+		if claude.HookSource(args) != hookStdin || codex.HookSource(args) != hookLastArg || pi.HookSource(args) != hookLastArg {
 			t.Errorf("unexpected hook sources for args %v", args)
 		}
 	}
@@ -90,6 +91,17 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 	}
 	if len(claude.HookEvents(hookLastArg)) != 0 || len(codex.HookEvents(hookStdin)) != 0 {
 		t.Error("unsupported hook source has events")
+	}
+	wantPiEvents := []hookEvent{
+		{Name: "session_start", State: proto.StateIdle},
+		{Name: "agent_start", State: proto.StateRunning},
+		{Name: "agent_settled", State: proto.StateIdle, TurnEnd: true},
+		{Name: "ui_prompt_start", State: proto.StateWaiting},
+		{Name: "ui_prompt_end"},
+		{Name: "session_shutdown", State: proto.StateEnded},
+	}
+	if !slices.Equal(piHookEvents, wantPiEvents) || !slices.Equal(pi.HookEvents(hookLastArg), wantPiEvents) || len(pi.HookEvents(hookStdin)) != 0 {
+		t.Errorf("pi events = %v, want %v", piHookEvents, wantPiEvents)
 	}
 
 	settings, err := setupClaudeHooks([]byte("{}"))
@@ -127,6 +139,9 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 		{"codex", "@anthropic-ai/claude-code", proto.AgentClaude},
 		{"codex", "@google/gemini-cli", proto.AgentCodex},
 		{"node", "@anthropic-ai/claude-code @google/gemini-cli", proto.AgentClaude},
+		{"pi", "", proto.AgentPi},
+		{"node", "pi", ""},
+		{"pi-other", "", ""},
 	} {
 		if got := agentKind(tc.comm, tc.cmdline); got != tc.want {
 			t.Errorf("agentKind(%q, %q) = %q, want %q", tc.comm, tc.cmdline, got, tc.want)

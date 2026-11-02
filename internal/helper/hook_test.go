@@ -167,6 +167,7 @@ func TestHookCodex(t *testing.T) {
 		{[]string{"codex"}, false},
 		{[]string{"codex", `{"type":`}, false},
 		{[]string{"codex", "null"}, false},
+		{[]string{"codex", `{"type":"agent-turn-complete","padding":"` + strings.Repeat("x", maxHookInput) + `"}`}, false},
 	} {
 		before := hookCallCount(f)
 		runHook(t, hookEnv(f), tc.args...)

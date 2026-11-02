@@ -5,6 +5,7 @@ const (
 	AgentClaude = "claude"
 	AgentCodex  = "codex"
 	AgentGemini = "gemini"
+	AgentPi     = "pi"
 	AgentOther  = "other"
 )
 
@@ -58,6 +59,7 @@ var Agents = []AgentSpec{
 		SetupMaxDirs: 1, SetupEnv: "CODEX_HOME", SetupDefault: ".codex",
 	},
 	{Kind: AgentGemini},
+	{Kind: AgentPi, Hooks: true, Sessions: true, DefaultRoots: []string{"~/.pi/agent"}, TranscriptDir: "sessions"},
 }
 
 // LookupAgent returns the registered specification for kind.

@@ -264,15 +264,21 @@ func (s *sessionScan) addCandidate(name, root, agent string, entry os.DirEntry, 
 }
 
 func (s *sessionScan) claudeCandidates(root string, since time.Time) {
-	projects := path.Join(root, "projects")
-	s.readDir(projects, func(dir os.DirEntry) {
+	s.groupedCandidates(root, "projects", proto.AgentClaude, since, true)
+}
+
+// groupedCandidates scans one level below subdir. filenameID validates Claude's
+// filename-based IDs; other formats may keep their IDs inside the first record.
+func (s *sessionScan) groupedCandidates(root, subdir, agent string, since time.Time, filenameID bool) {
+	base := path.Join(root, subdir)
+	s.readDir(base, func(dir os.DirEntry) {
 		if !dir.IsDir() {
 			return
 		}
-		project := path.Join(projects, dir.Name())
+		project := path.Join(base, dir.Name())
 		s.readDir(project, func(entry os.DirEntry) {
-			if strings.HasSuffix(entry.Name(), ".jsonl") && proto.ValidAgentSessionID(strings.TrimSuffix(entry.Name(), ".jsonl")) {
-				s.addCandidate(path.Join(project, entry.Name()), root, proto.AgentClaude, entry, since)
+			if strings.HasSuffix(entry.Name(), ".jsonl") && (!filenameID || proto.ValidAgentSessionID(strings.TrimSuffix(entry.Name(), ".jsonl"))) {
+				s.addCandidate(path.Join(project, entry.Name()), root, agent, entry, since)
 			}
 		})
 	})

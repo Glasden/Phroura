@@ -21,6 +21,7 @@ var agentInfos = []AgentInfo{
 	{Kind: proto.AgentClaude, Name: "Claude Code", Icon: icons.Claude, Command: "claude", ResumeArgs: "--resume {id}", Roots: "~/.claude", Listed: true, Shown: true},
 	{Kind: proto.AgentCodex, Name: "Codex", Icon: icons.OpenAI, Command: "codex", ResumeArgs: "resume {id}", Roots: "~/.codex", Listed: true, Shown: true},
 	{Kind: proto.AgentGemini, Name: "Gemini CLI", Icon: icons.Bot},
+	{Kind: proto.AgentPi, Name: "pi", Icon: icons.Bot, Command: "pi", ResumeArgs: "--session {id}", Roots: "~/.pi/agent"},
 }
 
 // The agents' kinds (protocol §5.2).

@@ -212,7 +212,7 @@ origin 由 helper 从自身环境计算，**只在 hello 中发送一次**。会
     },
     "tab": null,                        // $PHROURA_TAB，终端给非 tmux 标签页注入
     "agent": {                          // 沿 /proc/<pid>/stat 父进程链识别；识别不到时为 null
-      "kind": "claude",                 // "claude" | "codex" | "gemini" | "other"
+      "kind": "claude",                 // "claude" | "codex" | "gemini" | "pi" | "other"
       "name": "claude",                 // 匹配到的进程名
       "pid": 47002,
       "cwd": "/home/u/proj"             // 该进程的 /proc/<pid>/cwd，通常就是项目根目录
@@ -241,6 +241,7 @@ agent 识别规则（实现可扩展，至少包含）：
 | `claude` | 进程名为 `claude`，或 cmdline 中含 `@anthropic-ai/claude-code` |
 | `codex` | 进程名为 `codex` 或以 `codex-` 开头 |
 | `gemini` | 进程名为 `gemini`，或 cmdline 中含 `@google/gemini-cli` |
+| `pi` | 进程名为 `pi` |
 
 沿父进程链向上最多走 32 层，遇到 tmux server 或 pid 1 停止。
 
@@ -848,9 +849,10 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - `id` 必须匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`（Claude Code 和 Codex 的会话 ID 都是 UUID）。拼出的恢复命令会在 shell 里执行，而 `id` 来自文件名、记录内容或 hook，按不可信处理：serve 跳过 `id` 不合规则的记录；终端拼命令前再查一次，hook 报来的 `agent.sessionId` 也一样，不合规则就不提供恢复。
 - `since` 按 `updatedAt` 过滤；结果按 `updatedAt` 从新到旧排，最多 `limit` 条（默认 200，上限 1000），编码后整条响应超过单条消息上限（§4.1）时从旧的一端截掉。
 - `title` 去掉控制字符、连续空白并成一个空格，截断到 80 字符。终端照样按不可信文本显示。
-- 按 agent 写适配器。v1 两个：
+- 按 agent 写适配器，目前三个：
   - **Claude Code**：`<root>/projects/*/*.jsonl`（子目录里的子代理记录不算），`id` 是文件名去掉 `.jsonl`。`cwd` 和 `startedAt` 取开头第一条带它们的记录（目录名的编码有损，不可靠）；`updatedAt` 取结尾最后一条带 `timestamp` 的记录，没有就用 mtime。`title` 依次取：结尾里最后一条 `type: "ai-title"` 的 `aiTitle`；`type: "summary"` 的 `summary`；开头里第一条用户消息（`type: "user"`，不是 `isMeta`、`isSidechain`，内容是字符串或第一个 `text` 块，不以 `<` 开头）。开头读不到 `cwd` 的文件跳过。默认的恢复命令是 `claude --resume <id>`。
   - **Codex**：`<root>/sessions/**/rollout-*.jsonl`，首行 `type: "session_meta"` 的 `payload` 里有 `id`、`cwd`、`timestamp`（作 `startedAt`）；`updatedAt` 用 mtime。`payload.source` 是对象（子代理）、为 `"exec"` 或 `"mcp"`、或带 `parent_thread_id` 的跳过。`title` 依次取：`<root>/session_index.jsonl` 里该 `id` 最后一条的 `thread_name`；`<root>/history.jsonl` 里该会话（`session_id`）第一条的 `text`。这两个索引各只读结尾最多 1 MiB。默认的恢复命令是 `codex resume <id>`。
+  - **pi**：`<root>/sessions/*/*.jsonl`，首行 `type: "session"` 里有 `id`、`cwd`、`timestamp`（作 `startedAt`），首行不是它或缺 `id`、`cwd` 的文件跳过。`updatedAt` 取结尾最后一条带 `timestamp` 的记录，没有就用 mtime。`title` 依次取：最后一条 `type: "session_info"` 的 `name`（先找结尾，再找开头）；开头里第一条 `type: "message"`、`message.role` 为 `user` 的消息的第一个 `text` 块。默认的恢复命令是 `pi --session <id>`。
 - 这些都是 agent 的**内部格式**，随版本变化。适配器只读记录文件开头和结尾各最多 64 KiB 和文件 mtime；某一行解析失败只跳过这一行，整个文件读不出需要的字段就跳过该文件，不让整个调用失败。
 - 按 `(路径, mtime, size)` 缓存解析结果。
 - "项目"由终端按 `cwd` 分组得到，serve 不返回项目列表。
@@ -979,7 +981,7 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 | `phroura copy [<文本>] [--label L]`（不给文本则读 stdin） | `clipboard.write` | ✓ |
 | `phroura notify <内容> [--title T] [--level L]` | `notify` | ✓ |
 | `phroura status <state> [--message M]` | `session.status` | ✓ |
-| `phroura hook claude\|codex` | `session.status` | ✓（不在线也退出码 0） |
+| `phroura hook claude\|codex\|pi` | `session.status` | ✓（不在线也退出码 0） |
 | `phroura secret run <NAME>... [--scope S] [--no-redact] -- <cmd> [args…]` | 本地执行 | ✗ |
 | `phroura secret list` | 本地执行 | ✗ |
 | `phroura secret path <NAME> [--scope S]` | 本地执行 | ✗ |
@@ -1046,6 +1048,8 @@ $ phroura secret run OPENAI_API_KEY -- npm test
 
 - `phroura hook claude`：从 stdin 读取 Claude Code 的 hook JSON，按 `hook_event_name` 映射到 `session.status`（附录 B）。
 - `phroura hook codex`：Codex 的 `notify` 把事件 JSON 作为**最后一个命令行参数**传入。
+- `phroura hook pi`：Phroura 的 pi 扩展把信封 JSON（附录 B）作为**最后一个命令行参数**传入，不经 stdin：pi 退出时扩展来不及等管道写完。
+- 命令行参数形式的输入同样最多 64 KiB，超过就什么都不发。
 - **硬性要求**：总耗时不超过 1 秒；**无论成功失败都以退出码 0 退出**；**stdout 不输出任何内容**（Claude Code 会把部分 hook 的 stdout 加入对话上下文）；错误只写 `~/.phroura/logs/hook.log`。
 - stdin 最多读 64 KiB、最多等 300 毫秒（Claude Code 不一定关闭 stdin），读不完整或解析失败就什么都不发。连接、hello 和 `session.status` 共用剩下的时间。hello 的 `origin.via` 为 `"hook"`。
 - 终端不在线（socket 不存在、连不上）是常态，不记日志；其他失败在 `hook.log` 写一行定长消息加错误码，不写 hook 输入的任何内容、token 和 `message`。`hook.log` 超过 1 MiB 时改名为 `hook.log.1` 再写，打开方式同 `serve.log`（§6.11）。
@@ -1200,6 +1204,35 @@ notify = ["/home/u/.phroura/bin/phroura", "hook", "codex"]
 ```
 
 设了 `CODEX_HOME` 时写进 `$CODEX_HOME/config.toml`。事件 JSON 里 `type` 为 `agent-turn-complete` 的映射为带 `turnEnd: true` 的 `idle`，`agent` 取 `{"kind": "codex", "sessionId": <thread-id>, "cwd": <cwd>}`（字段名是连字符的 `thread-id`）；其他 `type` 不发。Codex 的事件较少，`running` / `waiting` 状态无法完整获得，左栏对 Codex 会话只显示粗粒度状态。
+
+### pi
+
+pi 没有 shell 命令形式的 hook，只有进程内的 TS 扩展。Phroura 的扩展订阅下表的事件，每个事件起一个分离的子进程 `<home>/.phroura/bin/phroura hook pi '<信封>'`，不等它结束，错误一律吞掉，不影响 agent。只在 `ctx.mode` 为 `"tui"` 时上报，helper 收到别的 `mode` 也什么都不发。信封由 Phroura 定义（不是 pi 的事件原样）：
+
+```jsonc
+{
+  "event": "agent_settled",     // pi 的事件名
+  "mode": "tui",                // ctx.mode
+  "sessionId": "01a19c9d-1766-75ab-a86b-f21ddd0dc837",  // ctx.sessionManager.getSessionId()
+  "sessionFile": "/home/u/.pi/agent/sessions/--home-u-proj--/2026-11-02T14-15-03-270Z_01a19c9d-1766-75ab-a86b-f21ddd0dc837.jsonl",  // getSessionFile()，临时会话没有
+  "cwd": "/home/u/proj",        // ctx.cwd
+  "reason": "quit",             // 可选，session_start / session_shutdown 的 reason
+  "idle": true                  // 可选，ui_prompt_end 时的 ctx.isIdle()
+}
+```
+
+`sessionId`、`sessionFile`、`cwd` 分别填进 `agent.sessionId`、`agent.transcriptPath`、`agent.cwd`，`agent.kind` 为 `pi`。不认识的字段忽略。
+
+| 事件 | state | 说明 |
+|---|---|---|
+| `session_start` | `idle` | 启动、`/new`、`/resume`、`/fork` 后都会触发，带新会话的 `sessionId` |
+| `agent_start` | `running` | |
+| `agent_settled` | `idle` | 带 `turnEnd: true`。`agent_end` 之后 pi 还可能自动重试、压缩或接着跑排队的消息，`agent_settled` 才是真的停下 |
+| `ui_prompt_start` | `waiting` | 扩展弹出的选择、确认、输入框 |
+| `ui_prompt_end` | `idle` 为真时 `idle`，否则 `running` | |
+| `session_shutdown` | `ended` | 只在 `reason` 为 `quit` 时；`reload`、`new`、`resume`、`fork` 之后紧接着有 `session_start`，不发 |
+
+其他事件不发。`agent_settled` 要 pi 0.80.4 以上，`ui_prompt_*` 要 0.84.4 以上，更旧的 pi 不会触发它们。
 
 ---
 

@@ -68,6 +68,10 @@ func (c *cli) reportHook(ctx context.Context, parser hookParser, args []string) 
 			return
 		}
 		input = []byte(args[len(args)-1])
+		if len(input) > maxHookInput {
+			c.writeHookLog(kind, "invalid input", "size")
+			return
+		}
 	default:
 		return
 	}
