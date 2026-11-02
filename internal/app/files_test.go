@@ -198,6 +198,14 @@ func TestFilePartAndLogTail(t *testing.T) {
 			t.Fatal("did not switch part")
 		}
 	}
+	// A log opened at a line reads its head: a tail's line numbers are
+	// not the file's.
+	a.openFile("two", "/server.log", 3, true)
+	model := a.rightPane("two").Tabs[len(a.rightPane("two").Tabs)-1]
+	until(t, p.drain, func() bool { return model.File.State != view.FileLoading })
+	if model.File.Part != view.PartHead {
+		t.Fatalf("log at a line: part=%v", model.File.Part)
+	}
 }
 
 func TestFileReuseAndCloseDuringRead(t *testing.T) {

@@ -60,7 +60,7 @@ func (a *App) openFile(owner, p string, line int, user bool) {
 	}
 	_, root := a.groupOf(owner)
 	tab := &fileTab{rightTabState: rightTabState{id: a.nextTab("f", &a.nextFile), owner: owner},
-		file: &view.File{Path: p, Root: root, Line: max(0, line), Target: true}, tail: fsx.LogLike(path.Base(p))}
+		file: &view.File{Path: p, Root: root, Line: max(0, line), Target: true}, tail: fsx.LogLike(path.Base(p)) && line <= 0}
 	model := view.RightTab{ID: tab.id, Kind: view.TabFile, Title: path.Base(p), Agent: !user, File: tab.file}
 	if imagePath(p) {
 		tab.image = &view.Image{Path: p, Root: root}
