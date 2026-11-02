@@ -80,6 +80,10 @@ func (s *serveState) sessionsList(ctx context.Context, p proto.SessionsListParam
 	since, _ := time.Parse(time.RFC3339, p.Since)
 	rootsSeen := make(map[string]bool)
 	for _, agent := range agents {
+		reader, ok := lookupAdapter(agent).(sessionReader)
+		if !ok {
+			continue
+		}
 		for _, pattern := range p.RootsOf(agent) {
 			for _, root := range scan.expandRoots(pattern, home) {
 				key := agent + "\x00" + root
@@ -87,11 +91,7 @@ func (s *serveState) sessionsList(ctx context.Context, p proto.SessionsListParam
 					continue
 				}
 				rootsSeen[key] = true
-				if agent == proto.AgentClaude {
-					scan.claudeCandidates(root, since)
-				} else {
-					scan.codexCandidates(root, path.Join(root, "sessions"), 0, since)
-				}
+				reader.FindTranscripts(&scan, root, since)
 			}
 		}
 	}
@@ -118,10 +118,10 @@ func (s *serveState) sessionsList(ctx context.Context, p proto.SessionsListParam
 		}
 		record.value.Agent, record.value.Root = candidate.agent, candidate.root
 		record.value.TranscriptPath = candidate.name
-		if candidate.agent == proto.AgentCodex {
+		if titler, ok := lookupAdapter(candidate.agent).(sessionTitler); ok {
 			titles, ok := indexes[candidate.root]
 			if !ok {
-				titles = scan.codexTitles(candidate.root)
+				titles = titler.Titles(&scan, candidate.root)
 				indexes[candidate.root] = titles
 			}
 			record.value.Title = titles[record.value.ID]
@@ -309,22 +309,13 @@ func (s *sessionScan) transcript(c sessionCandidate) sessionRecord {
 	if entry, ok := s.cached(c.name, c.info); ok && entry.kind == c.agent {
 		return entry.record
 	}
-	head, tail, ok := s.readWindows(c.name, c.info.Size(), sessionWindow, true)
-	if !ok || s.ctx.Err() != nil {
+	reader, ok := lookupAdapter(c.agent).(sessionReader)
+	if !ok {
 		return sessionRecord{}
 	}
-	var record sessionRecord
-	if c.agent == proto.AgentClaude {
-		if c.info.Size() > 2*sessionWindow {
-			if end := bytes.LastIndexByte(head, '\n'); end >= 0 {
-				head = head[:end+1]
-			} else {
-				head = nil
-			}
-		}
-		record = claudeSession(c.name, head, tail, c.info.ModTime())
-	} else {
-		record = codexSession(head, c.info.ModTime())
+	record, ok := reader.ReadTranscript(s, c)
+	if !ok {
+		return sessionRecord{}
 	}
 	if s.ctx.Err() == nil {
 		s.store(c.name, c.info, sessionCacheEntry{kind: c.agent, record: record})

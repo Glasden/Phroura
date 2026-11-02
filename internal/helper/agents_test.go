@@ -23,6 +23,9 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 		if _, hooks := a.(hookParser); hooks != spec.Hooks {
 			t.Errorf("%s hook capability = %v, specification = %v", kind, hooks, spec.Hooks)
 		}
+		if _, sessions := a.(sessionReader); sessions != spec.Sessions {
+			t.Errorf("%s session capability = %v, specification = %v", kind, sessions, spec.Sessions)
+		}
 	}
 	for _, spec := range proto.Agents {
 		if !seen[spec.Kind] {

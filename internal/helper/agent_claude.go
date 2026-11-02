@@ -1,8 +1,10 @@
 package helper
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"phroura/internal/proto"
 )
@@ -13,6 +15,25 @@ func (claudeAgent) Kind() string { return proto.AgentClaude }
 
 func (claudeAgent) MatchProcess(comm, cmdline string) bool {
 	return comm == "claude" || strings.Contains(cmdline, "@anthropic-ai/claude-code")
+}
+
+func (claudeAgent) FindTranscripts(s *sessionScan, root string, since time.Time) {
+	s.claudeCandidates(root, since)
+}
+
+func (claudeAgent) ReadTranscript(s *sessionScan, c sessionCandidate) (sessionRecord, bool) {
+	head, tail, ok := s.readWindows(c.name, c.info.Size(), sessionWindow, true)
+	if !ok || s.ctx.Err() != nil {
+		return sessionRecord{}, false
+	}
+	if c.info.Size() > 2*sessionWindow {
+		if end := bytes.LastIndexByte(head, '\n'); end >= 0 {
+			head = head[:end+1]
+		} else {
+			head = nil
+		}
+	}
+	return claudeSession(c.name, head, tail, c.info.ModTime()), true
 }
 
 func (claudeAgent) HookSource(_ []string) hookSource { return hookStdin }

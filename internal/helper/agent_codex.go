@@ -2,7 +2,9 @@ package helper
 
 import (
 	"encoding/json"
+	"path"
 	"strings"
+	"time"
 
 	"phroura/internal/proto"
 )
@@ -13,6 +15,22 @@ func (codexAgent) Kind() string { return proto.AgentCodex }
 
 func (codexAgent) MatchProcess(comm, _ string) bool {
 	return comm == "codex" || strings.HasPrefix(comm, "codex-")
+}
+
+func (codexAgent) FindTranscripts(s *sessionScan, root string, since time.Time) {
+	s.codexCandidates(root, path.Join(root, "sessions"), 0, since)
+}
+
+func (codexAgent) ReadTranscript(s *sessionScan, c sessionCandidate) (sessionRecord, bool) {
+	head, _, ok := s.readWindows(c.name, c.info.Size(), sessionWindow, true)
+	if !ok || s.ctx.Err() != nil {
+		return sessionRecord{}, false
+	}
+	return codexSession(head, c.info.ModTime()), true
+}
+
+func (codexAgent) Titles(s *sessionScan, root string) map[string]string {
+	return s.codexTitles(root)
 }
 
 // Until stdin hooks are supported, even a call without arguments is notify.

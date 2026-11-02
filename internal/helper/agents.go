@@ -1,6 +1,10 @@
 package helper
 
-import "phroura/internal/proto"
+import (
+	"time"
+
+	"phroura/internal/proto"
+)
 
 // agentAdapter is the helper half of one kind (ADR-0009). Capabilities are
 // optional interfaces asserted where used. All adapters are compiled in.
@@ -33,6 +37,19 @@ type hookParser interface {
 	// ParseHook is pure and bounded by input; (nil, nil) sends nothing.
 	// Core sets Agent.Kind and truncates Message.
 	ParseHook(src hookSource, input []byte) (*proto.SessionStatusParams, error)
+}
+
+type sessionReader interface {
+	agentAdapter
+	FindTranscripts(s *sessionScan, root string, since time.Time)
+	// An empty ID skips the record; false means a failed read must not be cached.
+	ReadTranscript(s *sessionScan, c sessionCandidate) (sessionRecord, bool)
+}
+
+// sessionTitler reads titles kept outside transcripts.
+type sessionTitler interface {
+	sessionReader
+	Titles(s *sessionScan, root string) map[string]string
 }
 
 // Order is process detection priority.
