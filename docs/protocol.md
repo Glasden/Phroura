@@ -1156,8 +1156,8 @@ notify = ["/home/u/.glaterm/bin/glaterm", "hook", "codex"]
 - **让用户看某处代码或变更时**：`glaterm open file:line` / `glaterm diff`。
 - **长任务完成或失败时**：`glaterm notify`。
 - **沙箱配置**（`spikes/03-agent-sandbox`）：沙箱默认拦住通道 A 的 socket，要用户配置，或者每次批准沙箱外执行。
-  - Codex 的 `read-only`、`workspace-write` 都连不上（seccomp 对 `connect` 返回 `EPERM`，与路径和可写目录无关）。推荐在 `~/.codex/rules/` 里用 `prefix_rule(pattern=["glaterm", ["ping", "preview"]], decision="allow")` 让 glaterm 的命令在沙箱外执行，以后实现一个命令就加进列表；`secret run` 会在沙箱外执行任意命令，不能放进去。打开沙箱网络（`network.enabled`）也能连上，但整个沙箱随之能联网。规则按命令名匹配，所以 glaterm 要在 PATH 里（§3 第 5 条），用绝对路径调用不会命中。
-  - Claude Code（Linux）开沙箱时：`sandbox.excludedCommands` 加 `"glaterm *"`，让它在沙箱外运行；或者 `sandbox.network.allowAllUnixSockets: true`，但它放开所有 Unix socket（含 docker.sock、ssh-agent）。按路径放行的 `allowUnixSockets` 只在 macOS 生效。这两条只核对了文档，沙箱生效时的行为待实测。
+  - Codex 的 `read-only`、`workspace-write` 都连不上（seccomp 对 `connect` 返回 `EPERM`，与路径和可写目录无关）。推荐在 `~/.codex/rules/` 里用 `prefix_rule(pattern=["glaterm", ["ping", "preview"]], decision="allow")` 让 glaterm 的命令在沙箱外执行（实测在真实会话里生效，Codex 把命令包成 `bash -lc` 也照样命中；项目里的 `.codex/rules/` 只在受信任的项目里加载），以后实现一个命令就加进列表；`secret run` 会在沙箱外执行任意命令，不能放进去。打开沙箱网络（`network.enabled`）也能连上，但整个沙箱随之能联网。规则按命令名匹配，所以 glaterm 要在 PATH 里（§3 第 5 条），用绝对路径调用不会命中。
+  - Claude Code（Linux）开沙箱时：`sandbox.excludedCommands` 加 `"glaterm *"`，让它在沙箱外运行；或者 `sandbox.network.allowAllUnixSockets: true`，但它放开所有 Unix socket（含 docker.sock、ssh-agent）。按路径放行的 `allowUnixSockets` 只在 macOS 生效。两种写法都实测过；沙箱要 `bubblewrap` 和 `socat` 才起得来，缺 `socat` 时 Claude Code 只警告、不开沙箱。
 
 ---
 
@@ -1178,7 +1178,7 @@ ESC ] 7717 ; glaterm ; <base64url(JSON-RPC 通知)> ESC \
 ## 附录 E：待定问题
 
 1. **WebView 隐藏时能否加载和截图**：右栏折叠、预览标签在后台或会话不可见时，网页能否加载、`WebView.CapturePage` 是否可用，需要在 mygo 上实测。不可用的话，截图时要么临时把预览渲染到屏幕外，要么返回 `not_ready`。
-2. **Codex 沙箱**（已实测，`spikes/03-agent-sandbox`）：`read-only`、`workspace-write` 下连不上，`connect` 返回 `EPERM`；用户要配 `prefix_rule` 或打开沙箱网络，否则只能每次批准沙箱外执行（附录 C）。Claude Code 沙箱生效时的放行写法只核对了文档，待在装了 `socat` 的服务器上实测。
+2. **Codex 沙箱**（已实测，`spikes/03-agent-sandbox`）：`read-only`、`workspace-write` 下连不上，`connect` 返回 `EPERM`；用户要配 `prefix_rule` 或打开沙箱网络，否则只能每次批准沙箱外执行（附录 C）。Claude Code 沙箱生效时同样拦（`EPERM`），`excludedCommands` 和 `allowAllUnixSockets` 两种放行都实测有效。
 3. **Codex 命令超时**：Codex 的命令默认超时可能短于 CLI 默认的 `--wait 60`。目前靠 `request.pending` 先打印 requestId 来兜底，需要实测 Codex 被超时杀掉时是否保留部分输出。
 4. **截图存放位置**：默认放在 `~/.glaterm/shots`。Claude Code 读取工作区以外的路径可能需要权限确认；是否改为默认存到项目内的 `.glaterm/`（并自动写入 `.gitignore`）。
 5. **v2 预览能力**：`preview.console`（取页面 console 和报错）、`preview.eval`、`preview.setViewport` 是否进入 v2。取决于 mygo 是否支持页面初始化脚本。

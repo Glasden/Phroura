@@ -1,6 +1,6 @@
 # ADR-0003 服务器上部署 helper：agent → 终端走 streamlocal 反向 socket，终端 → 服务器走常驻的 serve；协议规格见 docs/protocol.md
 
-- 状态：待验证（S3 余下的部分：Claude Code 沙箱生效时的放行、Codex 命令超时（protocol 附录 E-3）。S1 主链路已通过，见 `spikes/01-mainlink/README.md`；Codex 沙箱的结论见 `spikes/03-agent-sandbox/README.md`）
+- 状态：待验证（S3 余下的部分：Codex 命令超时（protocol 附录 E-3），要等确认流程的 `wait`。S1 主链路已通过，见 `spikes/01-mainlink/README.md`；Codex 和 Claude Code 沙箱的结论见 `spikes/03-agent-sandbox/README.md`）
 - 日期：2026-10-31
 
 ## 背景
@@ -30,7 +30,7 @@ glaterm 的差异化在于"agent 能主动操作终端的界面"：启动 dev se
 
 - agent 能拿到每个请求的结果，用户的确认、填写、取消都能回传给它。
 - 依赖 sshd 允许 streamlocal 转发（默认 `AllowStreamLocalForwarding yes`）。被禁用时通道 A 不可用，其余功能照常。
-- agent 的沙箱会拦截 Unix socket。Codex 的 `read-only`、`workspace-write` 一律拦（seccomp 对 `connect` 返回 `EPERM`，S3 实测），用户要用 `prefix_rule` 让 glaterm 命令在沙箱外执行，或打开沙箱网络，否则每次都要批准；Claude Code 开沙箱时同样要放行。配置写法见 protocol 附录 C。helper 对被拒的 connect 单独报错，免得 agent 当成不在 glaterm 里。
+- agent 的沙箱会拦截 Unix socket。Codex 的 `read-only`、`workspace-write` 一律拦（seccomp 对 `connect` 返回 `EPERM`，S3 实测），用户要用 `prefix_rule` 让 glaterm 命令在沙箱外执行，或打开沙箱网络，否则每次都要批准；Claude Code 的沙箱生效时同样拦，要用 `excludedCommands` 或 `allowAllUnixSockets` 放行（S3 实测）。配置写法见 protocol 附录 C。helper 对被拒的 connect 单独报错，免得 agent 当成不在 glaterm 里。
 - 服务器上同一个用户的进程都能读到 token，所以同 uid 的进程和 agent 同等可信；防的是其他用户。
 - 两端由同一个提交构建、一起部署，协议版本通常一致。
 

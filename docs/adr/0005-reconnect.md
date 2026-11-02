@@ -12,7 +12,7 @@
 - **sshx 能判断连接是否断开。** 它按 ssh_config 的 `ServerAliveInterval` / `ServerAliveCountMax` 发 keepalive（默认 15 秒、最多 3 次），连续收不到回应就关掉连接。
 - **认证失败和主机密钥失败绝不能自动重试。** 重试只会重复同样的失败，而 fail2ban 统计的正是失败的登录（AGENTS.md 已知的坑）。
 - **sshx 现在只把握手阶段的失败报成可识别的类型。** 它只把"认证开始前、握手阶段的失败"报成 `*sshx.HandshakeError`。TCP 连不上（拒绝、不可达、DNS 失败）和超时只是普通的包装错误，而它们正是"网还没好"时最常见的失败。
-- **sshd 不会及时清掉死会话。** 客户端断网后，sshd 端的旧会话要挂到 TCP 重传超时（约 15 分钟）。通道 A 每次连接都会删掉旧 socket 再重新监听，不受影响（S1 的发现）。
+- **sshd 不会及时清掉死会话。** 客户端断网后，sshd 端的旧会话要挂到 TCP 重传超时（约 15 分钟）。通道 A 每次连接都会删掉旧 socket 再重新监听，不受影响（S1 的发现）。旧会话最后结束时，sshd 也不会删掉同一路径上新会话的 socket（OpenSSH 9.6p1、`StreamLocalBindUnlink no`，2026-11-02 在本机 sshd 上实测）。
 
 ## 决定
 
