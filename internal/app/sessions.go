@@ -2,6 +2,7 @@ package app
 
 import (
 	"cmp"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -155,15 +156,16 @@ func projectName(dir, home string) string {
 // (protocol §5.2, §5.6 rule 1): its tmux pane through the snapshot, else
 // its tab. They are made on the UI thread and read on channel A's.
 type sessionRoutes struct {
-	socket string                       // the tmux server's socket, "" when unknown
-	panes  map[string]string            // pane ID → session name
-	infos  map[string]proto.SessionInfo // session name → what hello says of it
+	verified map[string]bool
+	socket   string                       // the tmux server's socket, "" when unknown
+	panes    map[string]string            // pane ID → session name
+	infos    map[string]proto.SessionInfo // session name → what hello says of it
 }
 
 // newRoutes makes the routes of snap, tabs giving the tab of each mounted
 // session and shown the session shown.
 func newRoutes(snap proto.TmuxSnapshot, tabs map[string]string, shown string) *sessionRoutes {
-	r := &sessionRoutes{socket: snap.Socket, panes: map[string]string{}, infos: map[string]proto.SessionInfo{}}
+	r := &sessionRoutes{socket: snap.Socket, panes: map[string]string{}, infos: map[string]proto.SessionInfo{}, verified: map[string]bool{}}
 	info := func(name string) proto.SessionInfo {
 		i := proto.SessionInfo{Name: name}
 		if id, ok := tabs[name]; ok {
@@ -172,6 +174,7 @@ func newRoutes(snap proto.TmuxSnapshot, tabs map[string]string, shown string) *s
 		return i
 	}
 	for _, s := range snap.Sessions {
+		r.verified[s.Name] = s.ID != ""
 		r.infos[s.Name] = info(s.Name)
 		for _, w := range s.Windows {
 			for _, p := range w.Panes {
@@ -185,6 +188,40 @@ func newRoutes(snap proto.TmuxSnapshot, tabs map[string]string, shown string) *s
 		}
 	}
 	return r
+}
+
+// samePermissionRoutes ignores visible selection and other display metadata.
+// Tab identity changes must invalidate resolutions already returned to channel A.
+func (r *sessionRoutes) samePermissionRoutes(other *sessionRoutes) bool {
+	if r == nil || other == nil {
+		return r == other
+	}
+	if r.socket != other.socket || !maps.Equal(r.panes, other.panes) || !maps.Equal(r.verified, other.verified) {
+		return false
+	}
+	for name, verified := range r.verified {
+		if !verified {
+			continue
+		}
+		before, after := r.infos[name].Tab, other.infos[name].Tab
+		if (before == nil) != (after == nil) || before != nil && *before != *after {
+			return false
+		}
+	}
+	return true
+}
+
+// resolvePermission requires a complete tmux origin on the exact snapshot socket.
+// The more permissive resolve below remains for display routing only.
+func (r *sessionRoutes) resolvePermission(o proto.Origin) *proto.SessionInfo {
+	if o.Tmux != nil && (o.Tmux.Socket == "" || o.Tmux.Pane == "" || o.Tmux.Socket != r.socket) {
+		return nil
+	}
+	owner := r.resolve(o)
+	if owner == nil || !r.verified[owner.Name] {
+		return nil
+	}
+	return owner
 }
 
 // resolve returns a copy of the session o comes from, nil for none.

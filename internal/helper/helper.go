@@ -181,6 +181,10 @@ commands:
   preview <port|URL>  open a web page in glaterm's preview pane; pages on
                       this server go through a tunnel
 ` + previewFlagsHelp + `  version [--json]    print the version
+  wait [requestId] [--timeout S] [--json]
+                      wait for a pending request (default 60 seconds)
+  cancel [requestId] [--json]
+                      cancel a pending request
   status <state> [--message M] [--json]
                       report running, waiting, idle, ended or error
   hook claude|codex   report an agent hook; always silent and exits 0
@@ -204,8 +208,6 @@ var unsupported = map[string]bool{
 	"secret":     true,
 	"pick":       true,
 	"download":   true,
-	"wait":       true,
-	"cancel":     true,
 	"copy":       true,
 	"notify":     true,
 }
@@ -226,6 +228,10 @@ func (c *cli) run(args []string) int {
 		return c.ping(rest)
 	case "preview":
 		return c.preview(rest)
+	case "wait":
+		return c.requests(rest, false)
+	case "cancel":
+		return c.requests(rest, true)
 	case "status":
 		return c.status(rest)
 	case proto.ServeCommand:

@@ -1884,6 +1884,90 @@ func (msgs Messages) ActivityDenied(action string) string {
 	return Catalog.Format(msgs.locale, "activityDenied", map[string]any{"action": action})
 }
 
+// ActivityCancelled says "Cancelled · {action}"
+// in the language the app shows.
+//
+// Activity entry: the user cancelled a request's card (a private input or a
+// file to pick) instead of answering. action is what it asked.
+func ActivityCancelled(action string) string { return In(i18n.Locale()).ActivityCancelled(action) }
+
+// ActivityCancelled says "Cancelled · {action}"
+// in the language of msgs.
+//
+// Activity entry: the user cancelled a request's card (a private input or a
+// file to pick) instead of answering. action is what it asked.
+func (msgs Messages) ActivityCancelled(action string) string {
+	return Catalog.Format(msgs.locale, "activityCancelled", map[string]any{"action": action})
+}
+
+// ActivityWithdrawn says "Withdrawn · {action}"
+// in the language the app shows.
+//
+// Activity entry: the agent cancelled a request before the user decided.
+// action is what it asked, as Open tunnel.
+func ActivityWithdrawn(action string) string { return In(i18n.Locale()).ActivityWithdrawn(action) }
+
+// ActivityWithdrawn says "Withdrawn · {action}"
+// in the language of msgs.
+//
+// Activity entry: the agent cancelled a request before the user decided.
+// action is what it asked, as Open tunnel.
+func (msgs Messages) ActivityWithdrawn(action string) string {
+	return Catalog.Format(msgs.locale, "activityWithdrawn", map[string]any{"action": action})
+}
+
+// ActivitySessionClosed says "Session closed · {action}"
+// in the language the app shows.
+//
+// Activity entry: a request ended because the session that asked was closed
+// or replaced. action is what it asked, as Open tunnel.
+func ActivitySessionClosed(action string) string {
+	return In(i18n.Locale()).ActivitySessionClosed(action)
+}
+
+// ActivitySessionClosed says "Session closed · {action}"
+// in the language of msgs.
+//
+// Activity entry: a request ended because the session that asked was closed
+// or replaced. action is what it asked, as Open tunnel.
+func (msgs Messages) ActivitySessionClosed(action string) string {
+	return Catalog.Format(msgs.locale, "activitySessionClosed", map[string]any{"action": action})
+}
+
+// ActivityExpired says "Expired · {action}"
+// in the language the app shows.
+//
+// Activity entry: nobody answered a request in time and it expired. action
+// is what it asked, as Open tunnel.
+func ActivityExpired(action string) string { return In(i18n.Locale()).ActivityExpired(action) }
+
+// ActivityExpired says "Expired · {action}"
+// in the language of msgs.
+//
+// Activity entry: nobody answered a request in time and it expired. action
+// is what it asked, as Open tunnel.
+func (msgs Messages) ActivityExpired(action string) string {
+	return Catalog.Format(msgs.locale, "activityExpired", map[string]any{"action": action})
+}
+
+// ActivityDisconnected says "Connection lost · {action}"
+// in the language the app shows.
+//
+// Activity entry: a request ended because the SSH connection dropped.
+// action is what it asked, as Open tunnel.
+func ActivityDisconnected(action string) string {
+	return In(i18n.Locale()).ActivityDisconnected(action)
+}
+
+// ActivityDisconnected says "Connection lost · {action}"
+// in the language of msgs.
+//
+// Activity entry: a request ended because the SSH connection dropped.
+// action is what it asked, as Open tunnel.
+func (msgs Messages) ActivityDisconnected(action string) string {
+	return Catalog.Format(msgs.locale, "activityDisconnected", map[string]any{"action": action})
+}
+
 // ActivityDecidedAt says "{target} · you decided at {time}"
 // in the language the app shows.
 //
@@ -1900,6 +1984,24 @@ func ActivityDecidedAt(target string, time_ string) string {
 // request was about; time is when the user decided.
 func (msgs Messages) ActivityDecidedAt(target string, time_ string) string {
 	return Catalog.Format(msgs.locale, "activityDecidedAt", map[string]any{"target": target, "time": time_})
+}
+
+// ActivityClosedAt says "{target} · ended at {time}"
+// in the language the app shows.
+//
+// Activity entry of a request that ended without the user deciding, second
+// line. target is what the request was about; time is when it ended.
+func ActivityClosedAt(target string, time_ string) string {
+	return In(i18n.Locale()).ActivityClosedAt(target, time_)
+}
+
+// ActivityClosedAt says "{target} · ended at {time}"
+// in the language of msgs.
+//
+// Activity entry of a request that ended without the user deciding, second
+// line. target is what the request was about; time is when it ended.
+func (msgs Messages) ActivityClosedAt(target string, time_ string) string {
+	return Catalog.Format(msgs.locale, "activityClosedAt", map[string]any{"target": target, "time": time_})
 }
 
 // ActivityPreviewFailed says "No preview · {reason}"

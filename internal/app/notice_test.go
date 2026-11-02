@@ -32,7 +32,7 @@ func TestOperationFailureNotices(t *testing.T) {
 			case proto.MethodHello:
 				return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u", Tmux: proto.Tool{Available: true}}, nil
 			case proto.MethodTmuxSubscribe:
-				return proto.TmuxSnapshot{}, nil
+				return proto.TmuxSnapshot{Socket: "/tmux", Sessions: []proto.TmuxSession{tmuxSession("gt-test-1", "/home/u/test", 1)}}, nil
 			case proto.MethodPortsSubscribe:
 				return proto.PortsSnapshot{}, nil
 			}
@@ -57,7 +57,7 @@ func TestOperationFailureNotices(t *testing.T) {
 		action view.Action
 		want   view.NoticeText
 	}{
-		{"new", view.Action{Kind: view.DoNewSession, Name: "gt-test-1"}, view.NoticeNewFailed},
+		{"new", view.Action{Kind: view.DoNewSession, Name: "gt-test-3"}, view.NoticeNewFailed},
 		{"close", view.Action{Kind: view.DoCloseSession, Session: "gt-test-1"}, view.NoticeCloseFailed},
 		{"rename", view.Action{Kind: view.DoRenameSession, Session: "gt-test-1", Name: "gt-test-2"}, view.NoticeRenameFailed},
 	} {

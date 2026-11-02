@@ -481,6 +481,8 @@ type Activity struct {
 	// For ActDecided.
 	Request *Confirm
 	Allowed bool
+	// Outcome distinguishes cancellation, expiry and disconnection from denial.
+	Outcome RequestOutcome
 	Decided time.Time
 }
 
@@ -833,3 +835,17 @@ func (m *Model) do(a Action) {
 		m.Do(a)
 	}
 }
+
+// RequestOutcome is a closed card's structured outcome. Zero keeps legacy fixtures.
+type RequestOutcome int
+
+const (
+	OutcomeUnspecified RequestOutcome = iota
+	OutcomeAllowed
+	OutcomeDenied
+	OutcomeCancelled     // the agent cancelled it (request.cancel)
+	OutcomeExpired       // nobody answered in time (protocol §5.4)
+	OutcomeDisconnected  // the SSH connection dropped
+	OutcomeSessionClosed // the session that asked was closed or replaced
+	OutcomeUserCancelled // the user cancelled an input card (§9.4, §9.5)
+)

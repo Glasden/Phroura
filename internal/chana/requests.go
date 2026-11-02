@@ -1,0 +1,445 @@
+package chana
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"time"
+
+	"glaterm/internal/proto"
+)
+
+// Decision is a user's action on a pending request.
+type Decision int
+
+const (
+	Allow Decision = iota
+	AllowAlways
+	Deny
+	Cancel
+)
+
+// EndReason is a cleanup action competing for a pending request's first outcome.
+type EndReason string
+
+const (
+	EndConnectionLost EndReason = "connection_lost"
+	EndSessionClosed  EndReason = "session_closed"
+)
+
+// Resolution describes why a card closed. Reason is a protocol reason, or
+// connection_lost when its SSH connection ended, or session_closed when its
+// verified tmux session disappeared.
+type Resolution struct {
+	Decision Decision
+	Reason   string
+}
+
+// PendingRequest is immutable presentation data shared with the app. Decide
+// only claims a transition; approved I/O always runs on a channel worker.
+// Closed closes when the card should disappear, including before approved I/O.
+type PendingRequest struct {
+	ID, Kind, Method, Target, GrantKey string
+	// Params is the validated method input, for method-specific card adapters.
+	Params  json.RawMessage
+	Origin  proto.Origin
+	Session *proto.SessionInfo
+	// CurrentSession returns a copy after any session rename, without a callback.
+	CurrentSession   func() *proto.SessionInfo
+	Arrived, Expires time.Time
+	Decide           func(Decision) bool
+	// Submit transfers method-specific input to the worker. It is never logged
+	// or retained with the result; the method controls its result's contents.
+	Submit     func(any) bool
+	Closed     <-chan struct{}
+	Resolution func() Resolution
+	// End atomically claims a cleanup outcome, or returns the existing winner.
+	End func(EndReason) Resolution
+}
+
+type pendingRequest struct {
+	info              PendingRequest
+	key               string
+	run               func(context.Context, *proto.SessionInfo, any) (any, error)
+	cardClosed, done  chan struct{}
+	resolution        Resolution
+	running, finished bool
+	result            any
+	err               error
+	expiry, retention *time.Timer
+}
+
+func newRequestID() string {
+	var random [16]byte
+	rand.Read(random[:])
+	return "rq_" + hex.EncodeToString(random[:])
+}
+
+func copySession(owner *proto.SessionInfo) *proto.SessionInfo {
+	if owner == nil {
+		return nil
+	}
+	result := *owner
+	if result.Tab != nil {
+		tab := *result.Tab
+		result.Tab = &tab
+	}
+	return &result
+}
+
+// resolvePermissionSession invokes the external resolver without requestsMu.
+// Callers recheck the revision while claiming the resolved origin.
+func (a *Channel) resolvePermissionSession(origin proto.Origin) (*proto.SessionInfo, uint64) {
+	revision := a.opts.Policy.routeRevision()
+	var owner *proto.SessionInfo
+	if a.opts.Session != nil {
+		owner = copySession(a.opts.Session(origin))
+	}
+	return owner, revision
+}
+
+func sessionName(s *proto.SessionInfo) string {
+	if s == nil {
+		return ""
+	}
+	return s.Name
+}
+
+// authorize is the shared permission gate. Validation must precede it and every
+// side effect must be inside run. Approved work uses the channel's context,
+// independent of the CLI connection (§5.4).
+func (s *session) authorize(ctx context.Context, req *proto.Request, situation Situation, wait int, target, grantKey string,
+	run func(context.Context, *proto.SessionInfo, any) (any, error)) (any, error) {
+	a := s.a
+	owner, revision := a.resolvePermissionSession(s.identity)
+	id := newRequestID()
+	a.requestsMu.Lock()
+	policy := a.opts.Policy
+	policy.mu.Lock()
+	unlock := func() { policy.mu.Unlock(); a.requestsMu.Unlock() }
+	if a.requestCtx.Err() != nil {
+		unlock()
+		return nil, proto.ErrClosed
+	}
+	if revision != policy.revision {
+		owner = nil
+	}
+	s.session = owner
+	level := EffectiveLevel(req.Method, situation, policy.levels[req.Method])
+	if level == Disabled {
+		unlock()
+		return nil, proto.Errorf(proto.CodePolicyDenied, "this method is disabled")
+	}
+	if level == Auto {
+		if err := a.rateLocked(OriginKey(s.identity, s.session), req.Method); err != nil {
+			unlock()
+			return nil, err
+		}
+		unlock()
+		s.noEvent = true
+		return run(ctx, s.session, nil)
+	}
+	if level == Confirm && sessionName(owner) != "" && grantKey != "" && policy.grants[grant{sessionName(owner), req.Method, grantKey}] {
+		unlock()
+		s.noEvent = true
+		return run(ctx, s.session, nil)
+	}
+	if a.opts.OnRequest == nil {
+		unlock()
+		return nil, proto.Errorf(proto.CodeNotReady, "request confirmation is unavailable")
+	}
+	now := time.Now()
+	r := &pendingRequest{key: OriginKey(s.identity, s.session), run: run, cardClosed: make(chan struct{}), done: make(chan struct{})}
+	ttl := a.confirmTTL
+	kind := proto.RequestConfirm
+	if level == Input {
+		kind = proto.RequestInput
+		ttl = a.inputTTL
+	}
+	info := PendingRequest{ID: id, Kind: kind, Method: req.Method,
+		Target: a.safeText(target), GrantKey: grantKey, Params: append(json.RawMessage(nil), req.Params...), Origin: s.origin, Session: s.session, Arrived: now, Expires: now.Add(ttl), Closed: r.cardClosed}
+	info.Decide = func(d Decision) bool {
+		if kind == proto.RequestInput && (d == Allow || d == AllowAlways) {
+			return false
+		}
+		return a.decide(r, d, "", nil)
+	}
+	if kind == proto.RequestInput {
+		info.Submit = func(input any) bool { return a.decide(r, Allow, "", input) }
+	}
+	info.CurrentSession = func() *proto.SessionInfo {
+		a.requestsMu.Lock()
+		defer a.requestsMu.Unlock()
+		return copySession(r.info.Session)
+	}
+	info.Resolution = func() Resolution { a.requestsMu.Lock(); defer a.requestsMu.Unlock(); return r.resolution }
+	info.End = func(reason EndReason) Resolution {
+		a.requestsMu.Lock()
+		defer a.requestsMu.Unlock()
+		a.endPendingLocked(r, reason)
+		return r.resolution
+	}
+	r.info = info
+	if old := a.busy[r.key]; old != nil {
+		unlock()
+		return nil, proto.Errorf(proto.CodeBusy, "this origin already has a pending request").With("requestId", old.info.ID)
+	}
+	s.noEvent = true
+	a.requests[info.ID] = r
+	a.busy[r.key] = r
+	r.expiry = time.AfterFunc(ttl, func() { a.decide(r, Cancel, "expired", nil) })
+	unlock()
+	// Even if the CLI vanished during Notify, present and retain its request.
+	notifyErr := req.Notify(proto.NotifyRequestPending, proto.RequestPendingParams{RequestID: info.ID, Kind: kind, Method: req.Method})
+	a.opts.OnRequest(info)
+	if notifyErr != nil {
+		return nil, notifyErr
+	}
+	return a.waitRequest(ctx, r, time.Duration(wait)*time.Second)
+}
+
+func (a *Channel) decide(r *pendingRequest, d Decision, reason string, input any) bool {
+	a.requestsMu.Lock()
+	if r.running || r.finished || a.requestCtx.Err() != nil {
+		a.requestsMu.Unlock()
+		return false
+	}
+	if reason == "" && !time.Now().Before(r.info.Expires) {
+		reason = "expired"
+		d = Cancel
+	}
+	if d < Allow || d > Cancel {
+		a.requestsMu.Unlock()
+		return false
+	}
+	r.expiry.Stop()
+	delete(a.busy, r.key)
+	r.resolution = Resolution{Decision: d, Reason: reason}
+	if reason == "" {
+		switch d {
+		case Deny:
+			r.resolution.Reason = "denied"
+		case Cancel:
+			r.resolution.Reason = "cancelled"
+		}
+	}
+	close(r.cardClosed)
+	if d == Allow || d == AllowAlways {
+		if d == AllowAlways {
+			a.opts.Policy.remember(sessionName(r.info.Session), r.info.Method, r.info.GrantKey)
+		}
+		r.running = true
+		owner := r.info.Session
+		a.requestWG.Add(1)
+		a.requestsMu.Unlock()
+		go func() {
+			defer a.requestWG.Done()
+			var result any
+			var err error
+			// A method panic is an internal error, as on the synchronous path.
+			func() {
+				defer func() {
+					if recover() != nil {
+						err = proto.Errorf(proto.CodeInternalError, "internal error")
+					}
+				}()
+				result, err = r.run(a.requestCtx, owner, input)
+			}()
+			a.requestsMu.Lock()
+			defer a.requestsMu.Unlock()
+			if !r.finished {
+				a.finishRequest(r, result, a.safeError(err))
+			}
+		}()
+	} else {
+		code := proto.CodeCancelled
+		switch r.resolution.Reason {
+		case "denied":
+			code = proto.CodeDenied
+		case "expired":
+			code = proto.CodeExpired
+		}
+		a.finishRequest(r, nil, proto.Errorf(code, "request %s", r.resolution.Reason))
+		a.requestsMu.Unlock()
+	}
+	return true
+}
+
+// endPendingLocked only claims a still-pending card. Existing decisions, including
+// approved work still running, are immutable. requestsMu must be held.
+func (a *Channel) endPendingLocked(r *pendingRequest, reason EndReason) {
+	if r.running || r.finished {
+		return
+	}
+	r.expiry.Stop()
+	delete(a.busy, r.key)
+	r.resolution = Resolution{Decision: Cancel, Reason: string(reason)}
+	close(r.cardClosed)
+	var err error = proto.ErrClosed
+	if reason == EndSessionClosed {
+		err = proto.Errorf(proto.CodeCancelled, "session closed").With("cause", "session_closed")
+	}
+	a.finishRequest(r, nil, err)
+}
+
+// finishRequest requires requestsMu. Only finalized results have retention timers.
+func (a *Channel) finishRequest(r *pendingRequest, result any, err error) {
+	r.finished = true
+	r.result = result
+	r.err = err
+	close(r.done)
+	if a.requests[r.info.ID] == r {
+		r.retention = time.AfterFunc(a.resultTTL, func() { a.requestsMu.Lock(); delete(a.requests, r.info.ID); a.requestsMu.Unlock() })
+	}
+}
+
+func (a *Channel) waitRequest(ctx context.Context, r *pendingRequest, timeout time.Duration) (any, error) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-r.done:
+	case <-timer.C:
+	}
+	a.requestsMu.Lock()
+	defer a.requestsMu.Unlock()
+	if r.finished {
+		return r.result, r.err
+	}
+	return proto.PendingResult{Pending: true, RequestID: r.info.ID}, nil
+}
+
+func (s *session) findRequest(id string) (*pendingRequest, error) {
+	a := s.a
+	owner, revision := a.resolvePermissionSession(s.identity)
+	a.requestsMu.Lock()
+	defer a.requestsMu.Unlock()
+	policy := a.opts.Policy
+	policy.mu.Lock()
+	defer policy.mu.Unlock()
+	if revision != policy.revision {
+		owner = nil
+	}
+	s.session = owner
+	key := OriginKey(s.identity, owner)
+	var r *pendingRequest
+	if id != "" {
+		candidate := a.requests[id]
+		if candidate != nil && candidate.key == key {
+			r = candidate
+		}
+	} else {
+		for _, candidate := range a.requests {
+			if candidate.key == key && !candidate.finished && (r == nil || candidate.info.Arrived.After(r.info.Arrived)) {
+				r = candidate
+			}
+		}
+	}
+	if r == nil {
+		return nil, proto.Errorf(proto.CodeNotFound, "request not found")
+	}
+	return r, nil
+}
+
+func (s *session) requestWait(ctx context.Context, req *proto.Request) (any, string, error) {
+	var p proto.RequestWaitParams
+	if err := req.Decode(&p); err != nil {
+		return nil, "", err
+	}
+	if err := p.Validate(); err != nil {
+		return nil, "", err
+	}
+	r, err := s.findRequest(p.RequestID)
+	if err != nil {
+		return nil, "", err
+	}
+	result, err := s.a.waitRequest(ctx, r, time.Duration(p.Seconds())*time.Second)
+	return result, "", err
+}
+func (s *session) requestCancel(req *proto.Request) (any, string, error) {
+	var p proto.RequestCancelParams
+	if err := req.Decode(&p); err != nil {
+		return nil, "", err
+	}
+	r, err := s.findRequest(p.RequestID)
+	if err != nil {
+		return nil, "", err
+	}
+	s.a.decide(r, Cancel, "", nil)
+	return struct{}{}, "", nil
+}
+
+// closeRequests is called only after the channel refuses new connections.
+func (a *Channel) closeRequests() {
+	a.requestsMu.Lock()
+	a.requestCancel()
+	for _, r := range a.requests {
+		a.endPendingLocked(r, EndConnectionLost)
+		if r.expiry != nil {
+			r.expiry.Stop()
+		}
+		if r.retention != nil {
+			r.retention.Stop()
+		}
+		if !r.finished {
+			r.finished = true
+			r.err = proto.ErrClosed
+			close(r.done)
+		}
+	}
+	a.requests = map[string]*pendingRequest{}
+	a.busy = map[string]*pendingRequest{}
+	a.requestsMu.Unlock()
+	a.requestWG.Wait()
+}
+
+// ReconcileSessions moves or retires connection-owned requests in one update.
+// It never invokes an external callback while requestsMu is held.
+func (a *Channel) ReconcileSessions(changes map[string]string) {
+	a.requestsMu.Lock()
+	defer a.requestsMu.Unlock()
+	a.opts.Policy.ReconcileSessions(changes)
+	for id, r := range a.requests {
+		name, changed := changes[sessionName(r.info.Session)]
+		if !changed {
+			continue
+		}
+		if a.busy[r.key] == r {
+			delete(a.busy, r.key)
+		}
+		if name == "" {
+			a.endPendingLocked(r, EndSessionClosed)
+			if r.expiry != nil {
+				r.expiry.Stop()
+			}
+			if r.retention != nil {
+				r.retention.Stop()
+			}
+			delete(a.requests, id)
+		} else {
+			r.info.Session = copySession(r.info.Session)
+			r.info.Session.Name = name
+			r.key = OriginKey(r.info.Origin, r.info.Session)
+		}
+	}
+	// Rebuild after all renames, so swaps and name reuse cannot overwrite slots.
+	for _, r := range a.requests {
+		if !r.finished && !r.running {
+			a.busy[r.key] = r
+		}
+	}
+}
+
+// RenameSession publishes the caller's route update outside requestsMu.
+func (a *Channel) RenameSession(old, name string, publish func()) {
+	if old != name {
+		a.ReconcileSessions(map[string]string{old: name})
+	}
+	if publish != nil {
+		publish()
+	}
+}
+
+func (a *Channel) ForgetSession(name string) { a.ReconcileSessions(map[string]string{name: ""}) }

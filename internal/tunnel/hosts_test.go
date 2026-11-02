@@ -35,7 +35,6 @@ func TestHostNormalization(t *testing.T) {
 		{"::", "::1", []string{"::1"}},
 		{"::1", "::1", []string{"::1"}},
 		{"0:0:0:0:0:0:0:1", "::1", []string{"::1"}},
-		{"::ffff:127.0.0.1", "127.0.0.1", []string{"127.0.0.1"}},
 	} {
 		t.Run(tc.host, func(t *testing.T) {
 			got, err := normalizeHost(tc.host)
@@ -70,7 +69,9 @@ func TestRejectNonLoopback(t *testing.T) {
 		return nil, errors.New("unexpected dial")
 	}), nil)
 	defer m.Close()
-	for _, host := range []string{"", "example.com", "10.0.0.1", "128.0.0.1", "2001:db8::1", "[::1]", "localhost.evil", "::1%lo"} {
+	for _, host := range []string{"", "example.com", "10.0.0.1", "128.0.0.1", "2001:db8::1", "[::1]", "localhost.evil", "::1%lo",
+		// IPv4-mapped IPv6 is not loopback (protocol §5.5): one definition for preview.open and tunnels.
+		"::ffff:127.0.0.1"} {
 		_, _, err := m.Ensure(t.Context(), host, 80, 0)
 		pe, ok := proto.AsError(err)
 		if !ok || pe.Code != proto.CodeInvalidParams {

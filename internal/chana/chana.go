@@ -43,9 +43,13 @@ type Tunnels interface {
 // Options configure Start. Session, OnStatus and OnEvent run on channel
 // goroutines.
 type Options struct {
+	// Policy survives reconnects; nil uses defaults without shared grants.
+	Policy *Policy
+	// OnRequest must enqueue presentation without blocking on the user.
+	OnRequest func(PendingRequest)
 	Previewer Previewer
 	Tunnels   Tunnels                                 // required when Previewer is set
-	Session   func(o proto.Origin) *proto.SessionInfo // nil or a nil result means null
+	Session   func(o proto.Origin) *proto.SessionInfo // verified routes only; no display fallback
 	RunDir    string                                  // relative to the remote home; proto.RunDir when empty
 	// OnStatus takes a session.status whose origin resolved to a session
 	// (§5.5); without it the method is not offered.
@@ -100,13 +104,21 @@ const (
 // the server's Unix socket through the SSH connection and serves the
 // connections agents make to it.
 type Channel struct {
-	opts        Options
-	token       string // never logged, never in an error or an Event
-	home        string
-	socketPath  string
-	idle        time.Duration
-	loadTimeout time.Duration
-	previews    atomic.Int64
+	requestCtx                      context.Context
+	requestCancel                   context.CancelFunc
+	requestsMu                      sync.Mutex
+	requests                        map[string]*pendingRequest
+	busy                            map[string]*pendingRequest
+	rates                           map[string][]time.Time
+	requestWG                       sync.WaitGroup
+	confirmTTL, inputTTL, resultTTL time.Duration
+	opts                            Options
+	token                           string // never logged, never in an error or an Event
+	home                            string
+	socketPath                      string
+	idle                            time.Duration
+	loadTimeout                     time.Duration
+	previews                        atomic.Int64
 	// cleanup removes the socket and the token from the server, giving up
 	// on the run directory's lock when ctx ends; nil when there is no
 	// server, as in tests.
@@ -128,7 +140,13 @@ type Channel struct {
 
 // newChannel returns a channel that is not listening yet.
 func newChannel(opts Options, token string) *Channel {
+	if opts.Policy == nil {
+		opts.Policy = &Policy{}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
 	return &Channel{
+		requestCtx: ctx, requestCancel: cancel, requests: map[string]*pendingRequest{}, busy: map[string]*pendingRequest{}, rates: map[string][]time.Time{},
+		confirmTTL: 10 * time.Minute, inputTTL: 30 * time.Minute, resultTTL: 10 * time.Minute,
 		opts:        opts,
 		token:       token,
 		idle:        idleTimeout,
@@ -273,6 +291,7 @@ func (a *Channel) close() error {
 	for _, c := range conns {
 		c.Close()
 	}
+	a.closeRequests()
 	a.wg.Wait()
 
 	if a.cleanup != nil {

@@ -77,6 +77,8 @@ type App struct {
 	setup                        *setupConnection
 	setupMemory                  view.SetupMemory
 	setupMemoryReady             bool
+	permissions                  chana.Policy
+	permissionCards              map[string]*permissionCard
 	o                            Options
 	m                            view.Model
 	ctx                          context.Context
@@ -217,6 +219,9 @@ func (a *App) AfterFrame() {
 	if a.tmuxStale {
 		routes = nil
 	}
+	if !a.routes.samePermissionRoutes(routes) {
+		a.permissions.InvalidateRoutes()
+	}
 	a.snapshot, a.routes = s, routes
 	a.mu.Unlock()
 	a.syncTitle()
@@ -257,6 +262,9 @@ func (a *App) syncTitle() {
 func (a *App) session(o proto.Origin) *proto.SessionInfo {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.tmuxStale {
+		return nil
+	}
 	if a.routes != nil {
 		return a.routes.resolve(o)
 	}
@@ -269,6 +277,27 @@ func (a *App) session(o proto.Origin) *proto.SessionInfo {
 		s.Tab = &id
 	}
 	return &s
+}
+
+// permissionSession never uses display fallbacks or tabs absent from the
+// verified tmux snapshot. Unknown origins cannot borrow the shown session.
+func (a *App) permissionSession(o proto.Origin) *proto.SessionInfo {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.tmuxStale || a.routes == nil {
+		return nil
+	}
+	return a.routes.resolvePermission(o)
+}
+
+// invalidatePermissionRoutes is called on the UI thread before replacing or
+// retiring routing data. The revision also rejects callbacks already in flight.
+func (a *App) invalidatePermissionRoutes() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.tmuxStale = true
+	a.routes = nil
+	a.permissions.InvalidateRoutes()
 }
 
 func (a *App) buildTerminal(c *ui.Context, slot ui.Element) ui.Element {
@@ -427,6 +456,8 @@ func (a *App) do(action view.Action) {
 		a.portAction(action)
 	case view.DoSetupPath, view.DoSetupAgent, view.DoSetupTmuxAck, view.DoSetupDismiss, view.DoSetupRecheck, view.DoSetupRestore:
 		a.setupAction(action.Kind)
+	case view.DoAllow, view.DoAllowAlways, view.DoDeny, view.DoCancel:
+		a.permissionAction(action)
 	case view.DoRetryConnection:
 		if a.manager != nil {
 			a.manager.RetryNow()

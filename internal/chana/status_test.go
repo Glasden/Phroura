@@ -27,7 +27,7 @@ func TestSessionStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(res.Methods, ",") != "ping,session.status" {
+	if strings.Join(res.Methods, ",") != "ping,request.wait,request.cancel,session.status" {
 		t.Errorf("methods %v", res.Methods)
 	}
 	p := proto.SessionStatusParams{State: proto.StateWaiting, Message: "needs approval",

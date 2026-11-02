@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"glaterm/internal/proto"
+	"glaterm/internal/textsafe/urltext"
 	"glaterm/internal/version"
 )
 
@@ -33,10 +34,12 @@ type session struct {
 	a    *Channel
 	conn *proto.Conn
 
-	helloed bool
-	origin  proto.Origin
-	session *proto.SessionInfo
-	preview *PreviewEvent
+	helloed  bool
+	origin   proto.Origin
+	identity proto.Origin
+	noEvent  bool
+	session  *proto.SessionInfo
+	preview  *PreviewEvent
 
 	mu    sync.Mutex
 	cond  *sync.Cond // signalled when busy turns false
@@ -119,17 +122,26 @@ func (s *session) handle(ctx context.Context, req *proto.Request) (any, error) {
 	}
 	defer s.leave()
 	s.preview = nil
+	s.noEvent = false
+	if s.helloed && s.a.opts.Session != nil {
+		s.session = s.a.opts.Session(s.identity)
+	}
 	result, summary, err := s.dispatch(ctx, req)
 	err = s.a.safeError(err)
-	s.a.emit(Event{
-		Time:    time.Now(),
-		Method:  clip(req.Method, maxMethodLen),
-		Origin:  s.origin,
-		Session: s.session,
-		Preview: s.preview,
-		Summary: summary,
-		Err:     err,
-	})
+	if errors.Is(err, proto.ErrClosed) {
+		s.conn.Close()
+	}
+	if !s.noEvent {
+		s.a.emit(Event{
+			Time:    time.Now(),
+			Method:  clip(req.Method, maxMethodLen),
+			Origin:  s.origin,
+			Session: s.session,
+			Preview: s.preview,
+			Summary: summary,
+			Err:     err,
+		})
+	}
 	return result, err
 }
 
@@ -151,9 +163,13 @@ func (s *session) dispatch(ctx context.Context, req *proto.Request) (any, string
 		return proto.PingResult{Time: time.Now().UTC().Format(time.RFC3339)}, "", nil
 	case proto.MethodPreviewOpen:
 		return s.previewOpen(ctx, req)
+	case proto.MethodRequestWait:
+		return s.requestWait(ctx, req)
+	case proto.MethodRequestCancel:
+		return s.requestCancel(req)
 	case proto.MethodSessionStatus:
 		if s.a.opts.OnStatus != nil {
-			return s.sessionStatus(req)
+			return s.sessionStatus(ctx, req)
 		}
 		fallthrough
 	default:
@@ -182,8 +198,9 @@ func (s *session) hello(req *proto.Request) (any, string, error) {
 	s.helloed = true
 	// The origin only of a hello that passed: a refused one may claim
 	// anything, and the activity log must not attribute it (§8).
+	s.identity = p.Origin
 	s.origin = shownOrigin(p.Origin)
-	methods := []string{proto.MethodPing}
+	methods := []string{proto.MethodPing, proto.MethodRequestWait, proto.MethodRequestCancel}
 	if s.a.opts.Previewer != nil {
 		methods = append(methods, proto.MethodPreviewOpen)
 	}
@@ -204,7 +221,7 @@ func (s *session) hello(req *proto.Request) (any, string, error) {
 // sessionStatus passes a session.status on for the session the origin
 // resolved to (§5.5); one without a session succeeds doing nothing. Hooks
 // report every tool use, so its Event has no summary to log.
-func (s *session) sessionStatus(req *proto.Request) (any, string, error) {
+func (s *session) sessionStatus(ctx context.Context, req *proto.Request) (any, string, error) {
 	var p proto.SessionStatusParams
 	if err := req.Decode(&p); err != nil {
 		return nil, "", err
@@ -212,81 +229,122 @@ func (s *session) sessionStatus(req *proto.Request) (any, string, error) {
 	if err := p.Validate(); err != nil {
 		return nil, "", err
 	}
-	if s.session != nil {
-		s.a.opts.OnStatus(Status{Origin: s.origin, Session: *s.session, Params: p})
-	}
-	return struct{}{}, "", nil
+	origin := s.origin
+	result, err := s.authorize(ctx, req, Situation{}, 0, "", "", func(_ context.Context, owner *proto.SessionInfo, _ any) (any, error) {
+		if owner != nil {
+			s.a.opts.OnStatus(Status{Origin: origin, Session: *owner, Params: p})
+		}
+		s.a.emit(Event{Time: time.Now(), Method: proto.MethodSessionStatus, Origin: origin, Session: owner})
+		return struct{}{}, nil
+	})
+	return result, "", err
 }
 
-// previewOpen opens a page of the server's loopback in the preview pane
-// through a tunnel (§5.5). Other hosts need a confirmation this build does
-// not have, so it refuses them (AGENTS.md invariant 4).
+// containsToken also rejects case variants before URL normalization can expose them.
+func (a *Channel) containsToken(text string) bool {
+	return a.token != "" && strings.Contains(strings.ToLower(text), strings.ToLower(a.token))
+}
+
+// previewOpen validates before entering the shared permission gate (§5.3).
 func (s *session) previewOpen(ctx context.Context, req *proto.Request) (any, string, error) {
 	summary := "preview"
 	var p proto.PreviewOpenParams
 	if err := req.Decode(&p); err != nil {
 		return nil, summary, err
 	}
+	decoded, _ := url.QueryUnescape(p.URL)
+	if s.a.containsToken(p.URL) || s.a.containsToken(decoded) {
+		return nil, summary, proto.Errorf(proto.CodeInvalidParams, "url contains protected channel data")
+	}
 	s.preview = &PreviewEvent{Title: p.Title}
-	if parsed, err := url.Parse(p.URL); err == nil {
+	if parsed, e := url.Parse(p.URL); e == nil {
 		parsed.User = nil
 		s.preview.URL = parsed.String()
 	}
-	u, verr := p.Validate()
-	if verr != nil {
-		return nil, summary, verr
-	}
-	su := *u
-	su.User, su.RawQuery, su.Fragment, su.RawFragment, su.ForceQuery = nil, "", "", "", false
-	summary = "preview " + clip(su.String(), maxSummaryURL)
-	if !proto.IsLoopbackHost(u.Hostname()) {
-		return nil, summary, proto.Errorf(proto.CodeUnsupported,
-			"previews of non-loopback hosts need a confirmation, which this build does not have yet")
-	}
-	host := s.a.opts.Previewer
-	if host == nil {
-		return nil, summary, proto.Errorf(proto.CodeNotReady, "the preview pane is not available")
-	}
-	remotePort, perr := portOfURL(u)
-	if perr != nil {
-		return nil, summary, perr
-	}
-
-	tun, warnings, err := s.a.opts.Tunnels.Ensure(ctx, u.Hostname(), remotePort, time.Duration(p.PortWait)*time.Second)
+	u, err := p.Validate()
 	if err != nil {
 		return nil, summary, err
 	}
-	summary += fmt.Sprintf(" (tunnel remote:%d -> local:%d)", tun.RemotePort, tun.LocalPort)
-	localURL := localURLOf(u, tun.LocalPort)
-	previewID := "pv_" + strconv.FormatInt(s.a.previews.Add(1), 10)
-
-	s.preview.ID = previewID
-	lctx, cancel := context.WithTimeout(ctx, s.a.loadTimeout)
-	defer cancel()
-	hostWarnings, err := host.ShowPreview(lctx, Preview{
-		ID: previewID, URL: localURL, AgentURL: s.preview.URL, Title: p.Title,
-		Reload: p.ReloadOrDefault(), Remote: tun.RemotePort, Local: tun.LocalPort,
-		TunnelID: tun.ID, Origin: s.origin, Session: s.session,
-	})
-	result := proto.PreviewOpenResult{
-		PreviewID: previewID,
-		LocalURL:  localURL,
-		Tunnel:    &tun,
-		Warnings:  append(append([]string{}, warnings...), hostWarnings...),
+	// urltext supplies a browser-compatible load address, never the security
+	// classification: only the original literal host can qualify as loopback.
+	loopback := proto.IsLoopbackHost(u.Hostname())
+	agentURL := *u
+	agentURL.User = nil
+	s.preview.URL = agentURL.String()
+	display, parseErr := urltext.Parse(p.URL)
+	if parseErr != nil {
+		return nil, summary, proto.Errorf(proto.CodeInvalidParams, "url is not a supported browser URL")
 	}
+	if s.a.containsToken(display.String()) {
+		s.preview = nil
+		return nil, summary, proto.Errorf(proto.CodeInvalidParams, "url contains protected channel data")
+	}
+	u, _ = url.Parse(display.String())
+	if _, perr := portOfURL(u); perr != nil {
+		return nil, summary, perr
+	}
+	summary = "preview " + clip(display.Activity(), maxSummaryURL)
+	if s.a.opts.Previewer == nil {
+		return nil, summary, proto.Errorf(proto.CodeNotReady, "the preview pane is not available")
+	}
+	securityHost := ""
+	if loopback {
+		securityHost = "localhost"
+	}
+	grantKey := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	origin, preview := s.origin, *s.preview
+	result, runErr := s.authorize(ctx, req, Situation{Host: securityHost}, p.Wait, display.String(), grantKey,
+		func(runCtx context.Context, owner *proto.SessionInfo, _ any) (any, error) {
+			event := Event{Time: time.Now(), Method: proto.MethodPreviewOpen, Origin: origin, Session: owner, Summary: summary}
+			result, detail, opened, e := s.a.openPreview(runCtx, p, u, loopback, origin, owner, preview)
+			event.Time = time.Now()
+			event.Summary += detail
+			event.Preview = &opened
+			event.Err = e
+			s.a.emit(event)
+			return result, e
+		})
+	return result, summary, runErr
+}
+
+func (a *Channel) openPreview(ctx context.Context, p proto.PreviewOpenParams, u *url.URL, loopback bool,
+	origin proto.Origin, owner *proto.SessionInfo, preview PreviewEvent) (any, string, PreviewEvent, error) {
+	var tun *proto.TunnelInfo
+	warnings := []string{}
+	localURL, detail := u.String(), ""
+	if loopback {
+		remotePort, _ := portOfURL(u)
+		t, w, err := a.opts.Tunnels.Ensure(ctx, u.Hostname(), remotePort, time.Duration(p.PortWait)*time.Second)
+		if err != nil {
+			return nil, detail, preview, err
+		}
+		tun = &t
+		warnings = append(warnings, w...)
+		localURL = localURLOf(u, t.LocalPort)
+		detail = fmt.Sprintf(" (tunnel remote:%d -> local:%d)", t.RemotePort, t.LocalPort)
+	}
+	preview.ID = "pv_" + strconv.FormatInt(a.previews.Add(1), 10)
+	load := Preview{ID: preview.ID, URL: localURL, AgentURL: preview.URL, Title: p.Title, Reload: p.ReloadOrDefault(), Origin: origin, Session: owner}
+	if tun != nil {
+		load.Remote, load.Local, load.TunnelID = tun.RemotePort, tun.LocalPort, tun.ID
+	}
+	lctx, cancel := context.WithTimeout(ctx, a.loadTimeout)
+	defer cancel()
+	hostWarnings, err := a.opts.Previewer.ShowPreview(lctx, load)
+	result := proto.PreviewOpenResult{PreviewID: preview.ID, LocalURL: localURL, Tunnel: tun, Warnings: append(warnings, hostWarnings...)}
 	switch {
 	case ctx.Err() != nil:
-		return nil, summary, ctx.Err()
+		return nil, detail, preview, ctx.Err()
 	case err == nil:
 	case errors.Is(err, context.DeadlineExceeded):
 		result.Warnings = append(result.Warnings, "page still loading")
 	default:
 		if e, ok := proto.AsError(err); ok {
-			return nil, summary, e
+			return nil, detail, preview, e
 		}
-		return nil, summary, proto.Errorf(proto.CodeLoadFailed, "the page did not load").With("detail", err.Error())
+		return nil, detail, preview, proto.Errorf(proto.CodeLoadFailed, "the page did not load").With("detail", err.Error())
 	}
-	return result, summary, nil
+	return result, detail, preview, nil
 }
 
 // portOfURL returns the port of u: its own, or the scheme's.

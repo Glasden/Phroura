@@ -1,0 +1,198 @@
+package app
+
+import (
+	"slices"
+
+	"glaterm/internal/chana"
+	"glaterm/internal/ui/view"
+	"glaterm/internal/ui/widget"
+)
+
+type permissionCard struct {
+	connection *connection
+	request    chana.PendingRequest
+	previous   widget.SessionState
+}
+
+// presentRequest changes only request data. The view chooses how cards appear;
+// no selection, focus, drawer preference or window layout changes here.
+func (a *App) presentRequest(c *connection, r chana.PendingRequest) {
+	a.o.Platform.Post(func() {
+		if !a.live(c) {
+			return
+		}
+		if a.permissionCards == nil {
+			a.permissionCards = map[string]*permissionCard{}
+		}
+		card := &permissionCard{connection: c, request: r, previous: widget.SessionShell}
+		a.permissionCards[r.ID] = card
+		model := permissionSubject(r)
+		model.ID, model.Dir, model.Arrived, model.Expires = r.ID, r.Origin.CWD, r.Arrived, r.Expires
+		owner := r.Session
+		if r.CurrentSession != nil {
+			owner = r.CurrentSession()
+		}
+		if owner != nil {
+			model.Session = owner.Name
+		}
+		if r.Origin.Agent != nil {
+			model.Agent = r.Origin.Agent.Kind
+		}
+		if model.Confirm != nil && model.Session != "" {
+			model.Confirm.Grant = r.GrantKey
+		}
+		a.m.Pending = append(a.m.Pending, model)
+		// A queued card may already have ended while a snapshot retired its
+		// session. Archive it in this post, before the next frame can show it
+		// against a replacement with the same name.
+		select {
+		case <-r.Closed:
+			a.resolveCard(r.ID, c, r.Resolution(), false)
+			return
+		default:
+		}
+		a.markPending()
+	})
+	a.worker(func() {
+		select {
+		case <-r.Closed:
+		case <-c.ctx.Done():
+		}
+		resolution := r.Resolution()
+		if c.ctx.Err() != nil {
+			resolution = r.End(chana.EndConnectionLost)
+		}
+		a.o.Platform.Post(func() { a.resolveCard(r.ID, c, resolution, false) })
+	})
+}
+
+// permissionSubject is the method-specific card adapter; lifecycle code above
+// also handles input cards without knowing their fields or submission values.
+func permissionSubject(r chana.PendingRequest) view.Request {
+	return view.Request{Kind: view.ReqConfirm, Confirm: &view.Confirm{Method: view.ConfirmPreview, Target: r.Target}}
+}
+
+func (a *App) permissionAction(action view.Action) {
+	card := a.permissionCards[action.Request]
+	if card == nil || !a.live(card.connection) {
+		return
+	}
+	decision := chana.Allow
+	switch action.Kind {
+	case view.DoAllowAlways:
+		decision = chana.AllowAlways
+	case view.DoDeny:
+		decision = chana.Deny
+	case view.DoCancel:
+		decision = chana.Cancel
+	}
+	if card.request.Decide(decision) {
+		// Remove synchronously so the view can return focus after a user's click.
+		a.resolveCard(action.Request, card.connection, card.request.Resolution(), true)
+	}
+}
+
+// resolveCard closes the card id and records how it ended; user is set
+// when the user's click on the card closed it. UI thread.
+func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user bool) {
+	card := a.permissionCards[id]
+	if card == nil || card.connection != c {
+		return
+	}
+	delete(a.permissionCards, id)
+	i := slices.IndexFunc(a.m.Pending, func(p view.Request) bool { return p.ID == id })
+	if i < 0 {
+		return
+	}
+	model := a.m.Pending[i]
+	a.m.Pending = slices.Delete(a.m.Pending, i, i+1)
+	a.editSession(model.Session, func(row *widget.Session) {
+		if row.State == widget.SessionPending {
+			row.State = card.previous
+		}
+		if st, ok := a.statuses[model.Session]; ok {
+			a.showStatus(row, st)
+		}
+	})
+	outcome := view.OutcomeAllowed
+	switch r.Reason {
+	case "denied":
+		outcome = view.OutcomeDenied
+	case "cancelled":
+		outcome = view.OutcomeCancelled
+		if user {
+			outcome = view.OutcomeUserCancelled
+		}
+	case "session_closed":
+		outcome = view.OutcomeSessionClosed
+	case "expired":
+		outcome = view.OutcomeExpired
+	case "connection_lost":
+		outcome = view.OutcomeDisconnected
+	}
+	// Archive a copy: the pending card may contain a query, fragment or userinfo.
+	if model.Confirm != nil && model.Confirm.Method == view.ConfirmPreview {
+		subject := *model.Confirm
+		subject.Target = activityURL(subject.Target)
+		model.Confirm = &subject
+	}
+	now := a.now()
+	a.m.Activity = append(a.m.Activity, view.Activity{Time: now, Session: model.Session, Kind: view.ActDecided,
+		Request: model.Confirm, Allowed: r.Reason == "", Outcome: outcome, Decided: now, Error: r.Reason})
+	if len(a.m.Activity) > 200 {
+		a.m.Activity = slices.Clone(a.m.Activity[len(a.m.Activity)-200:])
+	}
+	a.markPending()
+}
+
+func (a *App) markPending() {
+	for _, p := range a.m.Pending {
+		card := a.permissionCards[p.ID]
+		if card == nil {
+			continue
+		}
+		a.editSession(p.Session, func(row *widget.Session) {
+			if row.State != widget.SessionPending {
+				card.previous = row.State
+			}
+			row.State = widget.SessionPending
+		})
+	}
+}
+
+func (a *App) closePermissionCards(c *connection) {
+	for id, card := range a.permissionCards {
+		if card.connection == c {
+			a.resolveCard(id, c, card.request.End(chana.EndConnectionLost), false)
+		}
+	}
+}
+
+func (a *App) reconcilePermissions(changes map[string]string) {
+	if len(changes) == 0 {
+		return
+	}
+	var channel *chana.Channel
+	if c := a.current; c != nil {
+		c.mu.Lock()
+		channel = c.channel
+		c.mu.Unlock()
+	}
+	if channel != nil {
+		channel.ReconcileSessions(changes)
+	} else {
+		a.permissions.ReconcileSessions(changes)
+	}
+	for id, card := range a.permissionCards {
+		i := slices.IndexFunc(a.m.Pending, func(p view.Request) bool { return p.ID == id })
+		if i < 0 {
+			continue
+		}
+		name := a.m.Pending[i].Session
+		if destination, changed := changes[name]; changed && destination == "" {
+			a.resolveCard(id, card.connection, card.request.End(chana.EndSessionClosed), false)
+		}
+	}
+}
+
+func (a *App) forgetPermissions(name string) { a.reconcilePermissions(map[string]string{name: ""}) }

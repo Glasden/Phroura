@@ -768,7 +768,7 @@ func TestConnectionLost(t *testing.T) {
 		return nil, nil
 	}})
 	code, stdout, stderr := f.run(t, "ping")
-	if code != proto.ExitError || stdout != "" || stderr != "glaterm: connection closed before glaterm answered\n" {
+	if code != proto.ExitError || stdout != "" || stderr != "glaterm: connection lost\n" {
 		t.Fatalf("got %d %q %q", code, stdout, stderr)
 	}
 }
@@ -843,7 +843,7 @@ func TestUnsupported(t *testing.T) {
 	for _, args := range [][]string{
 		{"screenshot"}, {"open", "main.go:12"}, {"diff"}, {"tunnel", "open", "5173"}, {"tunnel", "list"},
 		{"secret", "request", "KEY", "--why", "x"}, {"secret", "run", "KEY", "--", "env"}, {"pick", "--why", "x"},
-		{"download", "a.txt"}, {"wait", "rq_7"}, {"cancel", "rq_7"}, {"copy", "text"}, {"notify", "done"},
+		{"download", "a.txt"}, {"copy", "text"}, {"notify", "done"},
 	} {
 		code, stdout, stderr := runCLI(t, testEnv(nil), args...)
 		want := "glaterm: unsupported: " + args[0] + " is not implemented in this build\n"

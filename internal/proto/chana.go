@@ -1,7 +1,7 @@
 package proto
 
 import (
-	"net"
+	"net/netip"
 	"net/url"
 	"strings"
 	"unicode/utf8"
@@ -12,6 +12,10 @@ const (
 	MethodHello          = "hello"
 	MethodPing           = "ping"
 	MethodPreviewOpen    = "preview.open"
+	MethodRequestWait    = "request.wait"
+	MethodRequestCancel  = "request.cancel"
+	RequestConfirm       = "confirm"
+	RequestInput         = "input"
 	NotifyRequestPending = "request.pending"
 )
 
@@ -178,12 +182,14 @@ type PendingResult struct {
 // it: localhost, 127.0.0.0/8, ::1, 0.0.0.0 and ::. host is a URL's
 // Hostname, without brackets.
 func IsLoopbackHost(host string) bool {
-	h := strings.TrimSuffix(strings.ToLower(host), ".")
-	if h == "localhost" {
+	if strings.TrimSuffix(strings.ToLower(host), ".") == "localhost" {
 		return true
 	}
-	ip := net.ParseIP(h)
-	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
+	ip, err := netip.ParseAddr(host)
+	if err != nil || ip.Is4In6() || ip.Zone() != "" {
+		return false
+	}
+	return ip.IsLoopback() || ip.IsUnspecified()
 }
 
 // MethodSessionStatus reports the state of the agent in the caller's
@@ -250,4 +256,29 @@ func (p *SessionStatusParams) Validate() *Error {
 		}
 	}
 	return nil
+}
+
+// RequestWaitParams waits for an existing request (§5.5). Nil Timeout means 60.
+type RequestWaitParams struct {
+	RequestID string `json:"requestId,omitempty"`
+	Timeout   *int   `json:"timeout,omitempty"`
+}
+
+func (p RequestWaitParams) Seconds() int {
+	if p.Timeout == nil {
+		return 60
+	}
+	return *p.Timeout
+}
+
+func (p RequestWaitParams) Validate() *Error {
+	if p.Seconds() < 0 || p.Seconds() > MaxWait {
+		return Errorf(CodeInvalidParams, "timeout must be 0-%d", MaxWait)
+	}
+	return nil
+}
+
+// RequestCancelParams cancels a request; an empty ID selects the origin's pending request.
+type RequestCancelParams struct {
+	RequestID string `json:"requestId,omitempty"`
 }

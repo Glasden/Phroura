@@ -1,7 +1,6 @@
 package helper
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -76,14 +75,10 @@ func (c *cli) preview(args []string) int {
 	if code, ok := c.pending(raw, f.bools["json"]); ok {
 		return code
 	}
-	var r proto.PreviewOpenResult
-	if err := json.Unmarshal(raw, &r); err != nil {
-		return c.fail(errBadAnswer)
-	}
-	if f.bools["json"] { // the warnings are in the JSON
-		c.printRaw(raw)
-		return proto.ExitOK
-	}
+	return c.requestResult(raw, f.bools["json"])
+}
+
+func (c *cli) printPreview(r proto.PreviewOpenResult) int {
 	line := fmt.Sprintf("opened %s in glaterm (%s)", r.LocalURL, r.PreviewID)
 	if t := r.Tunnel; t != nil {
 		line += fmt.Sprintf("; tunnel remote:%d -> local:%d", t.RemotePort, t.LocalPort)

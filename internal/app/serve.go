@@ -81,6 +81,7 @@ func (a *App) startServe(c *connection, helper string) {
 			a.o.Platform.Post(func() {
 				if a.live(c) {
 					a.applyTmux(s)
+					c.routesReady.Store(true)
 				}
 			})
 		},
@@ -94,6 +95,14 @@ func (a *App) startServe(c *connection, helper string) {
 		OnState: func(s chanb.State) {
 			// The error's type alone: its text may hold the server's.
 			a.logf("channel B state %d (%T)", s.Kind, s.Err)
+			if s.Kind != chanb.Ready {
+				a.o.Platform.Post(func() {
+					if a.live(c) {
+						c.routesReady.Store(false)
+						a.invalidatePermissionRoutes()
+					}
+				})
+			}
 			if s.Kind == chanb.Ready {
 				// Calls wait for Ready, which comes after OnHello and the
 				// first snapshot; a serve started again lists again.
@@ -110,8 +119,49 @@ func (a *App) startServe(c *connection, helper string) {
 	c.mu.Unlock()
 }
 
+// sameTmuxIdentity fails closed when either snapshot lacks a stable ID. A
+// creation timestamp, when present on either side, must also agree.
+func sameTmuxIdentity(a, b proto.TmuxSession) bool {
+	return a.ID != "" && a.ID == b.ID && a.Created == b.Created
+}
+
 // applyTmux shows a tmux snapshot in the left column. UI thread.
 func (a *App) applyTmux(s proto.TmuxSnapshot) {
+	a.invalidatePermissionRoutes()
+	changes := map[string]string{}
+	if a.tmux != nil {
+		for _, old := range a.tmux.Sessions {
+			destination := ""
+			if a.tmux.Socket == s.Socket && old.ID != "" {
+				matches := 0
+				for _, next := range s.Sessions {
+					if sameTmuxIdentity(old, next) {
+						destination = next.Name
+						matches++
+					}
+				}
+				if matches != 1 {
+					destination = ""
+				}
+			}
+			if destination != old.Name {
+				changes[old.Name] = destination
+			}
+		}
+	}
+	a.reconcilePermissions(changes)
+	// Rename view ownership in two passes, so swaps and reused names cannot
+	// overwrite another surviving session's state. These names are never drawn.
+	for old, name := range changes {
+		if name != "" {
+			a.renameView(old, "\x00rename:"+old)
+		}
+	}
+	for old, name := range changes {
+		if name != "" {
+			a.renameView("\x00rename:"+old, name)
+		}
+	}
 	a.tmux = &s
 	a.mu.Lock()
 	a.tmuxStale = false
@@ -123,6 +173,7 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 		func(name string) bool { return a.terminals[name] != nil || a.creating[name] })
 	a.m.Groups = attachHistory(a.m.Groups, a.history, a.serverHome, a.now())
 	a.showStatuses()
+	a.markPending()
 	a.AfterFrame()
 }
 
@@ -234,6 +285,25 @@ func (a *App) makeSession(act view.Action, input string) {
 // sessionCallTimeout bounds tmux.killSession and tmux.renameSession.
 const sessionCallTimeout = 10 * time.Second
 
+// tmuxIdentity binds an in-flight RPC to the same server and session instance.
+type tmuxIdentity struct{ socket, id, created string }
+
+func (a *App) sessionIdentity(name string) (tmuxIdentity, bool) {
+	if a.tmux != nil {
+		for _, session := range a.tmux.Sessions {
+			if session.Name == name && session.ID != "" {
+				return tmuxIdentity{a.tmux.Socket, session.ID, session.Created}, true
+			}
+		}
+	}
+	return tmuxIdentity{}, false
+}
+
+func (a *App) matchesSessionIdentity(name string, identity tmuxIdentity) bool {
+	current, known := a.sessionIdentity(name)
+	return known && current == identity
+}
+
 // closeSession ends the session named name, which the user confirmed
 // (DESIGN §9.13), and takes it out of the window once it is gone. UI
 // thread.
@@ -244,6 +314,7 @@ func (a *App) closeSession(name string) {
 		a.notify(view.NoticeError, view.NoticeCloseUnavailable)
 		return
 	}
+	identity, known := a.sessionIdentity(name)
 	serve := c.serveClient()
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, sessionCallTimeout)
@@ -257,6 +328,9 @@ func (a *App) closeSession(name string) {
 			a.logf("close session failed (%s)", codeReason(err))
 		}
 		a.o.Platform.Post(func() {
+			if !a.live(c) || !known || !a.matchesSessionIdentity(name, identity) {
+				return
+			}
 			if !gone && a.live(c) {
 				a.notify(view.NoticeError, view.NoticeCloseFailed)
 			}
@@ -271,6 +345,13 @@ func (a *App) closeSession(name string) {
 // longer exists: its row, its terminal tab and its right island. UI
 // thread.
 func (a *App) dropSession(name string) {
+	a.invalidatePermissionRoutes()
+	a.forgetPermissions(name)
+	if a.tmux != nil {
+		snapshot := *a.tmux
+		snapshot.Sessions = slices.DeleteFunc(slices.Clone(snapshot.Sessions), func(s proto.TmuxSession) bool { return s.Name == name })
+		a.tmux = &snapshot
+	}
 	if tab := a.terminals[name]; tab != nil {
 		delete(a.terminals, name)
 		if tab.close != nil {
@@ -297,6 +378,9 @@ func (a *App) dropSession(name string) {
 		a.m.Groups[i].Sessions = slices.DeleteFunc(a.m.Groups[i].Sessions, func(s widget.Session) bool { return s.Name == name })
 	}
 	a.m.Groups = slices.DeleteFunc(a.m.Groups, func(g view.Group) bool { return len(g.Sessions) == 0 })
+	a.mu.Lock()
+	a.tmuxStale = false
+	a.mu.Unlock()
 	a.AfterFrame()
 }
 
@@ -314,6 +398,7 @@ func (a *App) renameSession(name, newName string) {
 		a.notify(view.NoticeError, view.NoticeRenameName)
 		return
 	}
+	identity, known := a.sessionIdentity(name)
 	serve := c.serveClient()
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, sessionCallTimeout)
@@ -323,12 +408,14 @@ func (a *App) renameSession(name, newName string) {
 			a.logf("rename session failed (%s)", codeReason(err))
 		}
 		a.o.Platform.Post(func() {
-			if err != nil && a.live(c) {
+			if !a.live(c) || !known || !a.matchesSessionIdentity(name, identity) {
+				return
+			}
+			if err != nil {
 				a.notify(view.NoticeError, view.NoticeRenameFailed)
+				return
 			}
-			if err == nil && a.live(c) {
-				a.renamed(name, newName)
-			}
+			a.renamed(name, newName)
 		})
 	})
 }
@@ -338,6 +425,47 @@ func (a *App) renameSession(name, newName string) {
 // island and previews, its row and what the activity and the requests say
 // of it. UI thread.
 func (a *App) renamed(old, name string) {
+	if old == name {
+		return
+	}
+	if a.tmux != nil {
+		found := false
+		for _, s := range a.tmux.Sessions {
+			if s.Name == name {
+				return
+			}
+			if s.Name == old {
+				found = true
+			}
+		}
+		if !found {
+			return
+		}
+	}
+	a.invalidatePermissionRoutes()
+	a.reconcilePermissions(map[string]string{old: name})
+	a.renameView(old, name)
+	if a.tmux != nil {
+		snapshot := *a.tmux
+		snapshot.Sessions = slices.Clone(snapshot.Sessions)
+		for i := range snapshot.Sessions {
+			if snapshot.Sessions[i].Name == old {
+				snapshot.Sessions[i].Name = name
+			}
+		}
+		a.tmux = &snapshot
+	}
+	a.mu.Lock()
+	a.tmuxStale = false
+	a.mu.Unlock()
+	a.AfterFrame()
+}
+
+func (a *App) renameView(old, name string) {
+	if st, ok := a.statuses[old]; ok {
+		delete(a.statuses, old)
+		a.statuses[name] = st
+	}
 	if tab := a.terminals[old]; tab != nil {
 		delete(a.terminals, old)
 		a.terminals[name] = tab
@@ -377,7 +505,6 @@ func (a *App) renamed(old, name string) {
 			a.m.Pending[i].Session = name
 		}
 	}
-	a.AfterFrame()
 }
 
 // usePlainShell turns the window to a server without tmux (DESIGN

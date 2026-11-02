@@ -476,7 +476,7 @@ func TestHelloAndPing(t *testing.T) {
 		t.Fatalf("hello: %v", err)
 	}
 	if res.Protocol != proto.Version || res.Terminal != version.Version ||
-		strings.Join(res.Methods, ",") != "ping,preview.open" ||
+		strings.Join(res.Methods, ",") != "ping,request.wait,request.cancel,preview.open" ||
 		res.Session == nil || res.Session.Name != "gt-test-1" || !res.Session.Visible {
 		t.Errorf("hello result %+v", res)
 	}
@@ -512,7 +512,7 @@ func TestHelloWithoutHost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hello: %v", err)
 	}
-	if strings.Join(res.Methods, ",") != "ping" {
+	if strings.Join(res.Methods, ",") != "ping,request.wait,request.cancel" {
 		t.Errorf("methods %v", res.Methods)
 	}
 	_, err = preview(t, c, proto.PreviewOpenParams{URL: fmt.Sprintf("http://localhost:%d/", freePort(t))})
@@ -560,7 +560,7 @@ func TestPreviewNonLoopback(t *testing.T) {
 	c := h.helloed(t)
 	for _, u := range []string{"http://example.com/", "https://10.0.0.1:8443/x", "http://[2001:db8::1]:80/"} {
 		_, err := preview(t, c, proto.PreviewOpenParams{URL: u})
-		wantCode(t, err, proto.CodeUnsupported)
+		wantCode(t, err, proto.CodeNotReady)
 	}
 	if calls, _ := host.snapshot(); len(calls) != 0 {
 		t.Errorf("ShowPreview called for a non-loopback host: %v", calls)

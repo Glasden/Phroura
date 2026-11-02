@@ -108,7 +108,7 @@ func TestPreviewIdentityAndEvents(t *testing.T) {
 	}{
 		{"http://%zz", proto.CodeInvalidParams, false},
 		{"ftp://localhost/a?secret=x#y", proto.CodeInvalidParams, true},
-		{"http://example.com/?secret=x#y", proto.CodeUnsupported, true},
+		{"http://example.com/?secret=x#y", proto.CodeNotReady, true},
 		{"http://localhost:99999/", proto.CodeInvalidParams, true},
 	} {
 		_, err := preview(t, c, proto.PreviewOpenParams{URL: tc.url, Title: "failed title"})
@@ -220,6 +220,10 @@ func TestTokenNeverInDiagnostics(t *testing.T) {
 	port := freePort(t)
 	h.d.route(net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), srv.Listener.Addr().String())
 	_, err := preview(t, c, proto.PreviewOpenParams{URL: fmt.Sprintf("http://user:%s@localhost:%d/%s?secret=%s#%s", testToken, port, testToken, testToken, testToken), Title: "failed title"})
+	checkErr(err)
+	wantCode(t, err, proto.CodeInvalidParams)
+	// A separate load error still exercises redaction of peer-provided details.
+	_, err = preview(t, c, proto.PreviewOpenParams{URL: fmt.Sprintf("http://localhost:%d/", port)})
 	checkErr(err)
 	wantCode(t, err, proto.CodeLoadFailed)
 	checkErr(call(t, c, "unknown."+testToken, nil, nil))

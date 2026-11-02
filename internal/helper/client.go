@@ -39,7 +39,7 @@ var (
 	errNotConnected = &exitError{"not connected", proto.ExitNotConnected}
 	// errConnectionLost is returned when the terminal hangs up before it
 	// answers a command.
-	errConnectionLost = &exitError{"connection closed before glaterm answered", proto.ExitError}
+	errConnectionLost = &exitError{"connection lost", proto.ExitError}
 	// errBadAnswer is returned for a result that does not decode.
 	errBadAnswer = &exitError{"invalid answer from glaterm", proto.ExitError}
 )

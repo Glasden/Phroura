@@ -369,6 +369,19 @@ func activityRow(c *ui.Context, t *theme.Tokens, m *Model, a Activity) {
 
 // activityIcon is an entry's icon and its color.
 func activityIcon(t *theme.Tokens, a Activity) (icons.Name, ui.Color) {
+	if a.Kind == ActDecided {
+		// Nothing about a closed request waits for the user or failed:
+		// no Warning, whatever its outcome (§5.3).
+		switch decidedOutcome(a) {
+		case OutcomeAllowed:
+			return icons.ShieldCheck, t.Color.Success
+		case OutcomeExpired:
+			return icons.History, t.Color.TextMuted
+		case OutcomeDisconnected:
+			return icons.Unplug, t.Color.TextMuted
+		}
+		return icons.X, t.Color.TextMuted
+	}
 	if a.Error != "" {
 		// A Warning, not the accent: nothing waits for the user (§5.3).
 		return icons.TriangleAlert, t.Color.Warning
@@ -384,13 +397,27 @@ func activityIcon(t *theme.Tokens, a Activity) (icons.Name, ui.Color) {
 		return icons.KeyRound, t.Color.TextMuted
 	case ActClipboard:
 		return icons.ClipboardCopy, t.Color.TextMuted
-	case ActDecided:
-		if a.Allowed {
-			return icons.ShieldCheck, t.Color.Success
-		}
-		return icons.X, t.Color.TextMuted
 	}
 	return icons.Globe, t.Color.TextMuted
+}
+
+// decidedOutcome is how a closed request ended; entries without an
+// outcome go by Allowed.
+func decidedOutcome(a Activity) RequestOutcome {
+	if a.Outcome != OutcomeUnspecified {
+		return a.Outcome
+	}
+	if a.Allowed {
+		return OutcomeAllowed
+	}
+	return OutcomeDenied
+}
+
+// userDecided reports whether the user closed the request, rather than
+// the agent, the clock or the connection.
+func userDecided(a Activity) bool {
+	o := decidedOutcome(a)
+	return o == OutcomeAllowed || o == OutcomeDenied || o == OutcomeUserCancelled
 }
 
 // activityTitle says what an entry records, on one line.
@@ -411,8 +438,19 @@ func activityTitle(tx locales.Messages, a Activity) string {
 		if a.Request != nil {
 			action = confirmAction(tx, a.Request.Method)
 		}
-		if a.Allowed {
+		switch decidedOutcome(a) {
+		case OutcomeAllowed:
 			return tx.ActivityAllowed(action)
+		case OutcomeCancelled:
+			return tx.ActivityWithdrawn(action)
+		case OutcomeSessionClosed:
+			return tx.ActivitySessionClosed(action)
+		case OutcomeUserCancelled:
+			return tx.ActivityCancelled(action)
+		case OutcomeExpired:
+			return tx.ActivityExpired(action)
+		case OutcomeDisconnected:
+			return tx.ActivityDisconnected(action)
 		}
 		return tx.ActivityDenied(action)
 	}
@@ -477,7 +515,12 @@ func activityDetail(c *ui.Context, t *theme.Tokens, a Activity) {
 		if a.Request != nil {
 			target = targetText(tx, a.Request)
 		}
-		muted(tx.ActivityDecidedAt(target, clock(c.Locale(), a.Decided)))
+		at := clock(c.Locale(), a.Decided)
+		if userDecided(a) {
+			muted(tx.ActivityDecidedAt(target, at))
+		} else {
+			muted(tx.ActivityClosedAt(target, at))
+		}
 	}
 }
 

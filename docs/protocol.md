@@ -32,7 +32,7 @@
 | 会话 | 一个 tmux session。左栏的"会话"与之一一对应，命名约定 `gt-<项目>-<n>`。 |
 | 标签页 | 终端中栏里挂载某个 tmux 会话的视图。 |
 | origin | 发起通道 A 请求的来源：调用 helper 的进程所在的 tmux 窗格、工作目录、所属 agent（§5.2）。 |
-| origin key | origin 的唯一标识：有 tmux 窗格时为 `<tmux socket>#<pane id>`，否则为 `tab:<GLATERM_TAB>`，再否则为 `pid:<pid>`。 |
+| origin key | 用于限流和待处理请求归属的标识：能解析到会话时用会话名；否则依次用 tmux socket + pane、tab、agent 的 pid + cwd、origin 的 pid + cwd。各字段按元组区分，不能因分隔符碰撞合并来源。权限用途的会话名只能来自已验证的当前路由；缺少快照、快照已过期或 origin 匹配不到时，一律使用后续的未知来源标识，不借用当前显示的会话。tmux 来源必须同时提供非空 socket 和 pane，且 socket 与当前快照精确相等。 |
 
 ---
 
@@ -263,14 +263,14 @@ agent 识别规则（实现可扩展，至少包含）：
 | `input` | 需要用户填写或选择（secret、选文件）。弹出的表单本身就是授权。 |
 | `disabled` | 直接返回 `policy_denied`。 |
 
-- **授权记忆**：选"本会话总是允许"时记录 `(会话名, 方法, grantKey)`，在终端进程退出前有效。`grantKey` 由方法定义（如 `preview.open` 为目标 host）。
-- **限流**：每个会话（解析不到会话时按 origin key）：`auto` 方法每分钟最多 30 次；需要用户操作的请求同时最多 1 个，第二个返回 `busy`，`data.requestId` 指向已有请求。
+- **授权记忆**：选"本会话总是允许"时记录 `(会话名, 方法, grantKey)`，会话重命名时随之改名，会话被关闭或从 tmux 快照消失时清除，终端进程退出时全部丢弃。不持久化。会话身份按 tmux socket、session ID 和快照中的创建时间核对；同一身份改名时迁移授权和待处理请求，同名而身份不同视为新会话。重连后的第一份快照也要核对，无法确认身份时清除旧授权，旧待处理卡片按会话已关闭结束。解析不到已验证会话时不提供、也不使用授权记忆。`grantKey` 由方法定义（如 `preview.open` 为目标 host）。关闭、改名 RPC 的本地响应处理必须复核发起时的 socket、session ID、创建时间；身份已变化则忽略响应，以后续快照为准。
+- **限流**：每个会话（解析不到会话时按 origin key）：展示类 `auto` 方法每分钟最多 30 次（滚动 60 秒窗口）；`hello`、`ping`、`session.status`、`request.wait`、`request.cancel` 豁免。需要用户操作的请求同时最多 1 个，第二个返回 `busy`，`data.requestId` 指向已有请求。权限路由的快照、标签挂载、卸载、重新 attach 或连接切换发生变化时，递增路由版本并复核锁外取得的解析结果；纯显示状态变化不递增。
 
 ### 5.4 需要用户操作的请求
 
 `confirm` 级和 `input` 级的请求都走同一套生命周期：
 
-1. 终端创建 `requestId`，**立即**在当前连接上发送通知：
+1. 终端以 `crypto/rand` 生成不可预测的 `requestId`（`rq_` 加至少 64 位随机量；示例中的短 ID 仅为便于阅读），**立即**在当前连接上发送通知：
    ```json
    {"jsonrpc":"2.0","method":"request.pending","params":{"requestId":"rq_7","kind":"confirm","method":"file.download"}}
    ```
@@ -281,9 +281,11 @@ agent 识别规则（实现可扩展，至少包含）：
      ```json
      {"pending": true, "requestId": "rq_7"}
      ```
-3. 待处理请求保存在终端内存中，直到：完成、被取消、过期（`confirm` 10 分钟，`input` 30 分钟，过期后返回 `expired`）、或 SSH 断开（UI 关闭表单并提示）。
+3. 待处理请求保存在终端内存中，直到：完成、被取消、过期（`confirm` 10 分钟，`input` 30 分钟，过期后返回 `expired`）、或 SSH 连接结束。连接结束时清空该连接的请求和结果、关闭卡片并记录活动；仍在等待响应的 CLI 连接直接断开，报 `connection lost`，退出码 1。重连后查询旧 requestId 返回 `not_found`。
 4. 完成后结果保留 **10 分钟**，供 `request.wait` 取回。
-5. CLI 被杀、连接中断**不会**取消请求。
+5. CLI 被杀或其通道 A socket 断开**不会**取消请求；请求继续等待用户或执行，结果仍可取回。这不包括第 3 条的 SSH 连接结束。
+6. 会话身份消失时，关闭尚未批准的待处理卡片，对应的原调用返回 `cancelled`（`data.cause` 为 `session_closed`）。已经开始执行的动作不回滚；该会话的请求与保留结果不再可查询。
+7. 请求结束原因由通道原子裁决，先生效者保留；后到的断线、会话关闭或归档回调不得改写已有结果。每张卡片只记录一条结束活动。
 
 ### 5.5 方法
 
@@ -308,7 +310,7 @@ agent 识别规则（实现可扩展，至少包含）：
 | `notify` | `auto` | 通知 |
 | `session.status` | `auto` | 上报会话状态 |
 
-"回环地址"指 host 为 `localhost`、`127.0.0.0/8`、`::1`、`0.0.0.0`、`::`（后两者按 `127.0.0.1` / `::1` 连接）。
+"回环地址"仅指字面 host 为 `localhost`（忽略 ASCII 大小写和一个尾点）、规范十进制 IPv4 的 `127.0.0.0/8` / `0.0.0.0`、IPv6 的 `::1` / `::`（后两者按 `127.0.0.1` / `::1` 连接）。不查询 DNS；`127.0.0.1.nip.io`、IPv4-mapped IPv6（如 `::ffff:127.0.0.1`）、十六进制/缩写 IPv4、带尾点的 IP 和无法确定的写法均按非回环处理，不能绕过确认。实际加载地址仍须通过浏览器兼容的 URL 校验；不支持的写法返回 `invalid_params`。
 
 ---
 
@@ -353,9 +355,9 @@ agent 识别规则（实现可扩展，至少包含）：
 
 终端行为：
 
-1. scheme 不是 `http` / `https` → `invalid_params`。
+1. scheme 不是 `http` / `https` → `invalid_params`。原始 URL、百分号解码后的 URL、规范化加载地址中任一包含通道 A token（忽略大小写）时也返回 `invalid_params`，错误不回显 URL，且不创建卡片或预览。
 2. **回环目标**：复用该远端端口已有的隧道，没有就新建。本地端口优先用相同端口号，被占用时换随机端口并加 warning。本地监听 `127.0.0.1`，可用时同时监听 `::1`；`localUrl` 的 host 保持 `localhost`，以免改变 cookie 和 origin 语义。
-3. **非回环目标**：`confirm`，`grantKey` 为 host；确认后直接从本机加载，不经过隧道。
+3. **非回环目标**：`confirm`，`grantKey` 为 host；确认后直接从本机加载，不经过隧道；`localUrl` 等于原 URL 的加载形式（移除 userinfo、host 规范成 ASCII，保留路径、查询和片段），`tunnel` 为 null。授权 host 不含端口、方括号，ASCII 小写并去掉一个尾点；IDN 用加载地址的 punycode host。
 4. `portWait > 0` 且 direct-tcpip 连不上远端端口时，每 500 ms 重试一次，超时返回 `port_not_listening`。
 5. 页面在右栏以**不受信任页面**加载（`PageOptions.Untrusted`），不能调用 Go 绑定。
 6. 等页面加载完成最多 15 秒后再响应；超时也返回成功，并加 warning `page still loading`；连接被拒等加载错误 → `load_failed`。
@@ -552,18 +554,20 @@ agent 识别规则（实现可扩展，至少包含）：
 
 ```jsonc
 // request.wait params
-{"requestId": "rq_7", "timeout": 60}   // requestId 可选：省略 = 本会话最近一个未完成的请求；timeout 0–600，默认 60
+{"requestId": "rq_7", "timeout": 60}   // requestId 可选：省略 = 相同 origin key 最近一个未完成的请求；timeout 0–600，默认 60
 // request.wait result：与原方法完成时的结果完全相同；超时仍未完成时返回
 {"pending": true, "requestId": "rq_7"}
 
-// request.cancel params
+// request.cancel params（requestId 可选，省略的规则同 request.wait）
 {"requestId": "rq_7"}
 // request.cancel result
 {}
 ```
 
-- requestId 不存在或结果已过保留期 → `not_found`。
+- requestId 不存在或结果已过保留期 → `not_found`。显式指定 ID 的 `request.wait` 和 `request.cancel` 也只对相同 origin key 的请求生效；不匹配时同样返回 `not_found`，不透露请求是否存在。这是防止跨来源误用的隔离规则，不是认证：origin 本身由客户端自报。
 - 请求被取消、拒绝、过期时，`request.wait` 返回对应的错误。
+- `request.wait` 的完成结果与原方法完全相同，不加 method 字段。CLI 按结果字段选择输出格式（如有 previewId 就按 preview 输出），无法识别时原样输出 JSON。
+- `request.cancel` 对已完成的请求不改变结果，返回 `{}`；请求已开始执行时同样不再取消，避免把已发生的副作用报告为取消。
 
 ---
 
@@ -626,7 +630,7 @@ agent 识别规则（实现可扩展，至少包含）：
 1. **路由**：origin.tmux.pane → 通道 B tmux 快照中的会话 → 挂载该会话的标签页。没有 tmux 时用 origin.tab。会话存在但没有挂载在任何标签页时，内容挂到该会话名下，左栏的会话行标出"有更新"，用户切过去时再展示。完全解析不到会话时，放进右栏的"未归属"区。
 2. **不抢焦点**：`auto` 方法不得移动键盘焦点、不得切换当前标签页、不得把窗口拉到前台。
 3. **不覆盖用户内容**：右栏按标签组织。agent 打开的内容带 agent 标记；用户"钉住"的标签不会被 agent 内容替换，agent 内容另开新标签。
-4. **留痕**：每个 agent 动作在活动日志中记录：时间、origin、方法、参数摘要、结果。secret 值和剪贴板全文不进日志。
+4. **留痕**：每个 agent 动作在活动日志中记录：时间、origin、方法、参数摘要、结果。secret 值和剪贴板全文不进日志。确认卡片的显示目标也经过 token 清洗；卡片关闭后进入活动流的 URL 只保留 scheme、host、path，不保留 query、fragment 或 userinfo。
 5. **请求排队**：多个会话同时有待处理的用户操作时，按到达顺序排队展示，每个会话最多 1 个（§5.3）。
 
 ---
@@ -964,7 +968,7 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 | `glaterm pick --why "…" [--multiple] [--accept .png,.jpg] [--dest DIR]` | `file.pick` | ✓ |
 | `glaterm download <路径> [--open]` | `file.download` | ✓ |
 | `glaterm wait [<requestId>] [--timeout S]` | `request.wait` | ✓ |
-| `glaterm cancel <requestId>` | `request.cancel` | ✓ |
+| `glaterm cancel [<requestId>]` | `request.cancel` | ✓ |
 | `glaterm copy [<文本>] [--label L]`（不给文本则读 stdin） | `clipboard.write` | ✓ |
 | `glaterm notify <内容> [--title T] [--level L]` | `notify` | ✓ |
 | `glaterm status <state> [--message M]` | `session.status` | ✓ |
@@ -1053,7 +1057,7 @@ glaterm setup [--check | --dry-run] [--json] [--claude-dir DIR]... [--codex-dir 
 - **目标目录**：Claude Code 使用每个 `--claude-dir`；未给时使用非空 `$CLAUDE_CONFIG_DIR`，否则 `~/.claude`。Codex 使用 `--codex-dir`，否则非空 `$CODEX_HOME`，否则 `~/.codex`。home 由 `os.UserHomeDir()` 取得。不存在的配置目录报告 `skipped`，不创建；不是目录或无法访问则 `error`。仅在已有配置目录内创建说明所需的子目录。
 - **Claude hook**（除非 `--no-hooks`）：将附录 B 的六个事件合并进 `settings.json`，命令为 `$HOME/.glaterm/bin/glaterm hook claude`。每个事件的命令中已有 `glaterm hook claude` 子串时不追加，否则在事件数组末尾追加一个 hook；已有事件、其他 hook 和顶层键的值保留。保留顶层对象和 `hooks` 对象的键顺序，缺少的键按附录 B 的顺序追加。发生更改才输出两空格缩进和末尾换行；缺文件则创建只含 hooks 的文件。无效 JSON（包括注释）、重复的受编辑对象键或不符合 hook 对象/数组结构时报告 `error`，不写该文件，不输出配置内容。
 - **Codex hook**（除非 `--no-hooks`）：只处理 `config.toml` 的顶层 `notify` 行。没有时在第一个表之前插入 `notify = ["<home>/.glaterm/bin/glaterm", "hook", "codex"]`；没有表就追加。helper 路径为绝对路径，不用 `$HOME`（Codex 不展开它）。已有相同数组（允许空白、单引号和行尾注释）时不动；已有其他 notify、重复 notify 或无法安全识别的 notify 值则 `conflict`，告知 Codex notify 只有一个槽，需用户自己合并。只做文本处理，保留其他字节；无法安全定位顶层行时报告 `error`，不猜测修改。
-- **说明**（除非 `--no-docs`）：将内嵌 Claude skill 写入 `skills/glaterm/SKILL.md`；在 Codex `AGENTS.md` 中追加或替换 `<!-- glaterm:begin -->` … `<!-- glaterm:end -->` 块。追加时与原文空一行，替换时块外字节完全保留；标记不成对、重复或顺序错误则 `error`，不写。说明仅列当前实现的 ping、preview、JSON 输出与退出码，其他命令逐步实现后补充。
+- **说明**（除非 `--no-docs`）：将内嵌 Claude skill 写入 `skills/glaterm/SKILL.md`；在 Codex `AGENTS.md` 中追加或替换 `<!-- glaterm:begin -->` … `<!-- glaterm:end -->` 块。追加时与原文空一行，替换时块外字节完全保留；标记不成对、重复或顺序错误则 `error`，不写。说明仅列当前实现的 ping、preview、wait、cancel、JSON 输出与退出码，其他命令逐步实现后补充。
 - **写入**：内容相同则完全不写；需要写时使用目标同目录的临时文件再 rename，保留原权限位，新文件权限为 `0600`。目标为符号链接时更新指向的文件，保留链接；悬空或循环链接报告 `error`。旧说明文件/块不备份。各文件独立执行：某个文件失败仍检查和处理其余目标，不提供跨文件事务；不支持与其他配置写入者并发修改。
 
 默认执行，stdout 为每个目标一行简短英文。`--check` 只检查状态；`--dry-run` 同样不写，报告将创建/更新的文件。`--no-hooks` / `--no-docs` 排除相应目标，不输出它们的条目。目标按 Claude 参数顺序（hook、说明）、Codex（hook、说明）输出；缺少目录只输出一条 `kind: "directory"`。
@@ -1104,6 +1108,18 @@ agent 运行 `glaterm secret request OPENAI_API_KEY --why "跑 embedding 测试"
 ```
 
 之后 agent 运行 `glaterm wait rq_7` 继续等待。
+
+非回环预览、取回结果和取消的消息示例：
+
+```jsonc
+→ {"jsonrpc":"2.0","id":1,"method":"preview.open","params":{"url":"http://example.com/","wait":0}}
+← {"jsonrpc":"2.0","method":"request.pending","params":{"requestId":"rq_8","kind":"confirm","method":"preview.open"}}
+← {"jsonrpc":"2.0","id":1,"result":{"pending":true,"requestId":"rq_8"}}
+→ {"jsonrpc":"2.0","id":2,"method":"request.wait","params":{"requestId":"rq_8","timeout":60}}
+← {"jsonrpc":"2.0","id":2,"result":{"previewId":"pv_4","localUrl":"http://example.com/","tunnel":null,"warnings":[]}}
+→ {"jsonrpc":"2.0","id":3,"method":"request.cancel","params":{"requestId":"rq_8"}}
+← {"jsonrpc":"2.0","id":3,"result":{}}
+```
 
 ---
 

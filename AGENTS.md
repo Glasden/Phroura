@@ -85,7 +85,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 1. **服务器上的路径一律用 `path`，不用 `path/filepath`。** 终端跑在 Windows 上，`filepath.Join` 会拼出反斜杠。守护：`internal/archtest` 的 `TestServerPathImports`，处理服务器路径的新包要加进它的目录表。
 2. **协议在代码里只有 `internal/proto` 一份实现。** 改协议的顺序：先改 `docs/protocol.md`，再改 proto，再改两端。新增方法、新增可选字段不升协议版本，不兼容的变更才升。终端内嵌并自动部署 helper，两端始终由同一个提交构建。守护：`internal/proto` 的测试向量取自 protocol.md 的示例，新方法要补上它的示例。
 3. **secret 值、SSH 私钥和口令、通道 A 的 token，不进任何日志、错误信息、活动日志和 agent 能看到的输出。** 隐私输入框存在的意义就是让值不经过对话上下文。守护：sshx 和 helper 的测试检查口令、私钥、token 不进错误和输出；终端的日志和活动日志待加哨兵值扫描。
-4. **影响本机的 agent 动作必须经过权限分级（protocol §5.3），不为图方便加 `auto` 例外；agent 动作不抢键盘焦点、不切换标签页（§5.6）。** 服务器上的 agent 可能被仓库内容或网页提示注入。守护：`internal/ui/view` 的 `TestRequestsDoNotTakeOver`（请求来时焦点、标签和布局不动）和 `TestCardArming`；权限分级本身的测试待加。
+4. **影响本机的 agent 动作必须经过权限分级（protocol §5.3），不为图方便加 `auto` 例外；agent 动作不抢键盘焦点、不切换标签页（§5.6）。** 服务器上的 agent 可能被仓库内容或网页提示注入。守护：`internal/ui/view` 的 `TestRequestsDoNotTakeOver`（请求来时焦点、标签和布局不动）和 `TestCardArming`；`internal/chana` 的 `TestPermissionLevelsAndFloors`（级别和下限）、`TestPreviewTargetsCannotBypassConfirmation`（各种 URL 写法不落到 auto）；`internal/app` 的 `TestPermissionRequestsDoNotTakeOver` 和 `TestPermissionUnknownRoutesDoNotUseDisplayFallback`（解析不到会话时不借用显示中会话的授权）。
 5. **本地只监听回环地址（127.0.0.1、::1）。** 隧道绑到局域网，等于把服务器上的开发服务开放给同网的人。守护：`internal/tunnel` 的 `TestListenLocalLoopbackOnly` 和 `internal/archtest` 的 `TestLocalListenersOnlyInTunnel`。
 6. **`glaterm hook` 永远以退出码 0 退出、stdout 不输出任何内容、1 秒内结束。** Claude Code 会把部分 hook 的 stdout 加进对话上下文；hook 报错或卡住会打断 agent。守护：helper 的 `TestHook`，以及 `cmd/glaterm-helper` 起真实进程的 `TestHookProcess`（stdin 不关闭、socket 不回复）。
 7. **helper 不假设服务器上装了什么。** 静态链接，只依赖 Go 标准库和 `/proc`；tmux、git 是可选依赖，缺了就降级，不能整体失败。守护：`internal/archtest` 的 `TestHelperDependencies`（依赖闭包只许标准库和 helper 自己的包），待加无 tmux 环境的测试。

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
@@ -16,6 +17,7 @@ import (
 	"glaterm/internal/chana"
 	"glaterm/internal/chanb"
 	"glaterm/internal/conn"
+	"glaterm/internal/proto"
 	"glaterm/internal/pty"
 	"glaterm/internal/sshx"
 	"glaterm/internal/textsafe"
@@ -27,16 +29,19 @@ import (
 )
 
 type connection struct {
-	deploying bool // UI thread
-	client    *ssh.Client
-	tunnels   *tunnel.Manager
-	ctx       context.Context
-	cancel    context.CancelFunc
-	mu        sync.Mutex
-	channel   *chana.Channel
-	serve     *chanb.Client // channel B, started once the helper is ready
-	retiring  bool          // UI thread; cleanup is owned by App.workers after removal
-	closeOnce sync.Once
+	// Only a snapshot from this connection may enable its permission routes.
+	// A queued update from the retired connection cannot enable the new one.
+	routesReady atomic.Bool
+	deploying   bool // UI thread
+	client      *ssh.Client
+	tunnels     *tunnel.Manager
+	ctx         context.Context
+	cancel      context.CancelFunc
+	mu          sync.Mutex
+	channel     *chana.Channel
+	serve       *chanb.Client // channel B, started once the helper is ready
+	retiring    bool          // UI thread; cleanup is owned by App.workers after removal
+	closeOnce   sync.Once
 	// Port history survives serve restarts, but belongs to this SSH connection.
 	portsReady bool
 	ports      map[int]view.Port // UI thread; includes ports no longer listening
@@ -63,6 +68,7 @@ func (c *connection) close() {
 
 func (a *App) retire(c *connection) {
 	c.cancel()
+	a.closePermissionCards(c)
 	if !c.retiring {
 		c.retiring = true
 		a.worker(c.close)
@@ -193,6 +199,7 @@ func (a *App) onState(s conn.State) {
 
 // disconnect is idempotent: terminal content stays until replacement PTYs open.
 func (a *App) disconnect() {
+	a.invalidatePermissionRoutes()
 	a.m.Ports, a.m.PortPrompt = nil, 0
 	a.m.Host.Latency = 0
 	a.m.ChannelA = view.ChanAPending
@@ -266,6 +273,7 @@ func (a *App) onConnected(client *ssh.Client, _ bool) {
 		// its last snapshot, reusing pane IDs, so channel A must not route
 		// by it until this connection's first one arrives (applyTmux).
 		a.tmuxStale, a.routes = true, nil
+		a.permissions.InvalidateRoutes()
 	}
 	a.connections = append(a.connections, c)
 	a.mu.Unlock()
@@ -353,7 +361,14 @@ func (a *App) restoreTabs(c *connection) {
 
 func (a *App) channelOptions(c *connection) chana.Options {
 	return chana.Options{
-		Previewer: connectionPreviewer{a, c.ctx}, Tunnels: c.tunnels, Session: a.session,
+		Policy:    &a.permissions,
+		OnRequest: func(r chana.PendingRequest) { a.presentRequest(c, r) },
+		Previewer: connectionPreviewer{a, c.ctx}, Tunnels: c.tunnels, Session: func(o proto.Origin) *proto.SessionInfo {
+			if c.ctx.Err() != nil || !c.routesReady.Load() {
+				return nil
+			}
+			return a.permissionSession(o)
+		},
 		RunDir: a.o.RunDir, Logf: a.o.Logf,
 		OnStatus: func(s chana.Status) {
 			a.o.Platform.Post(func() {
