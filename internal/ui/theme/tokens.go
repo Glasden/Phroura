@@ -34,6 +34,7 @@ type Tokens struct {
 
 	Color     Colors
 	Terminal  Terminal
+	Code      Code
 	Font      Fonts
 	Type      Type
 	Radius    Radii
@@ -137,6 +138,7 @@ func build(k key) *Tokens {
 		Font:    t.Font.Mono,
 		Padding: terminal.Padding{X: t.Layout.TerminalPadding.X, Y: t.Layout.TerminalPadding.Y},
 	}
+	t.Code = code(c, tc)
 	components(t)
 	t.UI = uiTheme(t, k.uiFontSize*k.textScale)
 	return t
