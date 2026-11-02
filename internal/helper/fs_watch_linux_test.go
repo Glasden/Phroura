@@ -222,3 +222,31 @@ func TestFSWatchNonrecursivePoll(t *testing.T) {
 		t.Fatalf("poll end=%+v", event)
 	}
 }
+
+// A recursive watch skips a subdirectory it may not read, as a repository
+// can hold one, rather than failing as a whole (protocol §6.9).
+func TestFSWatchSkipsUnreadableDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every directory")
+	}
+	e := testMethodEnv(t)
+	root := t.TempDir()
+	os.Mkdir(path.Join(root, "src"), 0700)
+	os.Mkdir(path.Join(root, "locked"), 0700)
+	if err := os.Chmod(path.Join(root, "locked"), 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(path.Join(root, "locked"), 0700) })
+	p := newServePeer(t, e)
+	p.hello(t)
+	var watch proto.FSWatchResult
+	if err := p.call(proto.MethodFSWatch, proto.FSWatchParams{Path: root, DebounceMs: 50}, &watch); err != nil || watch.Mode != "inotify" {
+		t.Fatalf("watch=%+v %v", watch, err)
+	}
+	writeTestFile(t, path.Join(root, "src/page.ts"), "edited")
+	var event proto.FSChangedParams
+	waitMethodNotification(t, p, proto.NotifyFSChanged, &event)
+	if !reflect.DeepEqual(event.Paths, []string{"src/page.ts"}) {
+		t.Fatalf("event=%+v", event)
+	}
+}

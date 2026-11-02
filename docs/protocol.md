@@ -905,7 +905,7 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - `path` 是存在的目录（不跟随符号链接），否则 `not_found`。`debounceMs` 10–10000，默认 300。`ignore` 是文件或目录名，每个最多 255 字节，路径里任何一段等于它就忽略，最多 256 个；省略时为 `[".git", "node_modules", "dist"]`，给了就整个替换默认值。
 - 同一目录可以有多个监听，互不影响；每个 serve 最多 32 个监听，超出返回 `too_large`。`fs.unwatch` 不存在的 `watchId` → `not_found`。
 - `paths` 相对 `path`，单个事件最多 1000 条，超出时 `overflow: true`，由终端整体刷新。新出现的子目录立即加入监听，并发一条 `overflow: true`：子目录里在加入前出现的文件可能漏报。
-- 符号链接不跟随，指向的目录不监听。
+- 符号链接不跟随，指向的目录不监听。没有读权限的子目录跳过，它里面的变化不报告，不让整个监听失败。
 - inotify 超出 `max_user_watches` 时，退回到每 2 秒轮询一次 `git status`，`mode` 为 `"poll"`。运行中才退回轮询时发一条 `overflow: true`，之前返回的 `mode` 不变。不在 git 仓库里的目录轮询时比较文件的元数据，最多 20000 项：开始时超出返回 `too_large`，运行中超出则结束监听。
 - 被监听的目录本身被删除或移走，或轮询超出上限时，发一条 `overflow: true, ended: true` 的 `fs.changed`，这个监听随之结束，`watchId` 失效。
 - `recursive` 可选，默认 `true`，即上面各条的行为。为 `false` 时只监听 `path` 这一层：

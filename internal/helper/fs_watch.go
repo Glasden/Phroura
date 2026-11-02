@@ -180,7 +180,9 @@ func walkDirectory(ctx context.Context, root string, ignore []string, recursive 
 				}
 				if recursive && info.IsDir() {
 					child, err := openCleanupRoot(dir, entry.Name())
-					if os.IsNotExist(err) {
+					// A subdirectory this user may not read cannot be watched
+					// or listed: leave it out rather than fail the whole tree.
+					if os.IsNotExist(err) || os.IsPermission(err) {
 						continue
 					}
 					if err != nil {
