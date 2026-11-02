@@ -102,8 +102,8 @@ func TestSetupClaudeCreateAndIdempotence(t *testing.T) {
 	if err != nil || len(hooks) != 6 {
 		t.Fatalf("%s: %v", first, err)
 	}
-	for i, event := range setupClaudeEvents {
-		if hooks[i].key != event || !bytes.Contains(hooks[i].value, []byte("$HOME/.phroura/bin/phroura hook claude")) {
+	for i, event := range (claudeAgent{}).HookEvents(hookStdin) {
+		if hooks[i].key != event.Name || !bytes.Contains(hooks[i].value, []byte("$HOME/.phroura/bin/phroura hook claude")) {
 			t.Fatalf("%s", first)
 		}
 	}

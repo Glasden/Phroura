@@ -67,13 +67,10 @@ func findAgent(procRoot string, pid int) *proto.AgentOrigin {
 
 // agentKind returns the kind of agent a process is (§5.2), or "".
 func agentKind(comm, cmdline string) string {
-	switch {
-	case comm == "claude" || strings.Contains(cmdline, "@anthropic-ai/claude-code"):
-		return proto.AgentClaude
-	case comm == "codex" || strings.HasPrefix(comm, "codex-"):
-		return proto.AgentCodex
-	case comm == "gemini" || strings.Contains(cmdline, "@google/gemini-cli"):
-		return proto.AgentGemini
+	for _, a := range capable[processRecognizer]() {
+		if a.MatchProcess(comm, cmdline) {
+			return a.Kind()
+		}
 	}
 	return ""
 }

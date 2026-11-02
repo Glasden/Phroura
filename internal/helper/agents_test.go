@@ -1,0 +1,118 @@
+package helper
+
+import (
+	"reflect"
+	"slices"
+	"testing"
+
+	"phroura/internal/proto"
+)
+
+func TestAgentAdaptersMatchSpecs(t *testing.T) {
+	seen := make(map[string]bool)
+	for _, a := range agentAdapters {
+		kind := a.Kind()
+		spec, ok := proto.LookupAgent(kind)
+		if !ok || seen[kind] {
+			t.Fatalf("unregistered or duplicate adapter %q", kind)
+		}
+		seen[kind] = true
+		if got := lookupAdapter(kind); got != a {
+			t.Errorf("lookupAdapter(%q) = %v, want %v", kind, got, a)
+		}
+		if _, hooks := a.(hookParser); hooks != spec.Hooks {
+			t.Errorf("%s hook capability = %v, specification = %v", kind, hooks, spec.Hooks)
+		}
+	}
+	for _, spec := range proto.Agents {
+		if !seen[spec.Kind] {
+			t.Errorf("no adapter for %q", spec.Kind)
+		}
+	}
+	if lookupAdapter("unknown") != nil || lookupAdapter(proto.AgentOther) != nil {
+		t.Error("unregistered kind has an adapter")
+	}
+	var recognitionOrder []string
+	for _, a := range capable[processRecognizer]() {
+		recognitionOrder = append(recognitionOrder, a.Kind())
+	}
+	if want := []string{proto.AgentClaude, proto.AgentCodex, proto.AgentGemini}; !slices.Equal(recognitionOrder, want) {
+		t.Errorf("recognition order = %v, want %v", recognitionOrder, want)
+	}
+	var hookKinds []string
+	for _, a := range capable[hookParser]() {
+		hookKinds = append(hookKinds, a.Kind())
+	}
+	if !slices.Equal(hookKinds, []string{proto.AgentClaude, proto.AgentCodex}) {
+		t.Errorf("hook adapters = %v", hookKinds)
+	}
+
+	claude := claudeAgent{}
+	codex := codexAgent{}
+	for _, args := range [][]string{nil, {"ignored"}, {"ignored", "payload"}} {
+		if claude.HookSource(args) != hookStdin || codex.HookSource(args) != hookLastArg {
+			t.Errorf("unexpected hook sources for args %v", args)
+		}
+	}
+	wantEvents := []hookEvent{
+		{"SessionStart", proto.StateIdle},
+		{"UserPromptSubmit", proto.StateRunning},
+		{"PostToolUse", proto.StateRunning},
+		{"Notification", ""},
+		{"Stop", proto.StateIdle},
+		{"SessionEnd", proto.StateEnded},
+	}
+	if !slices.Equal(claudeHookEvents, wantEvents) || !slices.Equal(claude.HookEvents(hookStdin), wantEvents) {
+		t.Errorf("Claude events = %v, want %v", claudeHookEvents, wantEvents)
+	}
+	if want := []hookEvent{{"agent-turn-complete", proto.StateIdle}}; !slices.Equal(codex.HookEvents(hookLastArg), want) {
+		t.Errorf("Codex events = %v, want %v", codex.HookEvents(hookLastArg), want)
+	}
+	if len(claude.HookEvents(hookLastArg)) != 0 || len(codex.HookEvents(hookStdin)) != 0 {
+		t.Error("unsupported hook source has events")
+	}
+
+	settings, err := setupClaudeHooks([]byte("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := setupReadObject(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hooks, err := setupReadObject(root.get("hooks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var installed, declared []string
+	for _, h := range hooks {
+		installed = append(installed, h.key)
+	}
+	for _, h := range claudeHookEvents {
+		declared = append(declared, h.Name)
+	}
+	if !slices.Equal(installed, declared) {
+		t.Errorf("installed events = %v, declared = %v", installed, declared)
+	}
+	// Like before the adapters: JSON null reads as "", an unknown type that sends nothing.
+	if p, err := claude.ParseHook(hookStdin, []byte(`{"hook_event_name":"Notification","notification_type":null}`)); p != nil || err != nil {
+		t.Errorf("null notification type = %+v, %v; want nothing", p, err)
+	}
+	for _, kind := range []string{proto.AgentGemini, "unknown", proto.AgentOther} {
+		if p, err := parseHook(kind, []byte(`{"hook_event_name":"Stop"}`)); p != nil || err != nil {
+			t.Errorf("unsupported hook %s = %+v, %v", kind, p, err)
+		}
+	}
+	for _, tc := range []struct{ comm, cmdline, want string }{
+		{"codex", "@anthropic-ai/claude-code", proto.AgentClaude},
+		{"codex", "@google/gemini-cli", proto.AgentCodex},
+		{"node", "@anthropic-ai/claude-code @google/gemini-cli", proto.AgentClaude},
+	} {
+		if got := agentKind(tc.comm, tc.cmdline); got != tc.want {
+			t.Errorf("agentKind(%q, %q) = %q, want %q", tc.comm, tc.cmdline, got, tc.want)
+		}
+	}
+	if spec, _ := proto.LookupAgent(proto.AgentGemini); !reflect.DeepEqual(spec, proto.AgentSpec{Kind: proto.AgentGemini}) {
+		t.Error("Gemini must remain recognition-only")
+	}
+}

@@ -187,7 +187,7 @@ commands:
                       cancel a pending request
   status <state> [--message M] [--json]
                       report running, waiting, idle, ended or error
-  hook claude|codex   report an agent hook; always silent and exits 0
+  hook <agent>        report an agent hook (claude, codex); always silent and exits 0
   setup [options]     install agent hooks and docs locally; see setup --help
   help                print this help
 

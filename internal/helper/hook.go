@@ -2,7 +2,6 @@ package helper
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"slices"
@@ -22,7 +21,11 @@ const (
 // hook bounds even filesystem I/O (including logging) that has no context API.
 // A stuck reader may outlive Run; the short-lived CLI process owns its lifetime.
 func (c *cli) hook(args []string) int {
-	if len(args) == 0 || (args[0] != proto.AgentClaude && args[0] != proto.AgentCodex) {
+	if len(args) == 0 {
+		return proto.ExitOK
+	}
+	parser, ok := lookupAdapter(args[0]).(hookParser)
+	if !ok {
 		return proto.ExitOK
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), hookBudget)
@@ -34,10 +37,10 @@ func (c *cli) hook(args []string) int {
 		defer func() { _ = recover() }()
 		defer func() {
 			if recover() != nil {
-				c.writeHookLog(args[0], "hook failed", "panic")
+				c.writeHookLog(parser.Kind(), "hook failed", "panic")
 			}
 		}()
-		c.reportHook(ctx, args)
+		c.reportHook(ctx, parser, args[1:])
 	}()
 	timer := time.NewTimer(hookBudget + 100*time.Millisecond)
 	defer timer.Stop()
@@ -48,23 +51,27 @@ func (c *cli) hook(args []string) int {
 	return proto.ExitOK
 }
 
-func (c *cli) reportHook(ctx context.Context, args []string) {
-	kind := args[0]
+func (c *cli) reportHook(ctx context.Context, parser hookParser, args []string) {
+	kind := parser.Kind()
+	source := parser.HookSource(args)
 	var input []byte
-	if kind == proto.AgentClaude {
+	switch source {
+	case hookStdin:
 		var err error
 		input, err = readHookInput(c.env.Stdin)
 		if err != nil {
 			c.writeHookLog(kind, "input unavailable", hookErrorCategory(err))
 			return
 		}
-	} else {
-		if len(args) < 2 {
+	case hookLastArg:
+		if len(args) == 0 {
 			return
 		}
 		input = []byte(args[len(args)-1])
+	default:
+		return
 	}
-	p, err := parseHook(kind, input)
+	p, err := parseAgentHook(parser, source, input)
 	if err != nil {
 		c.writeHookLog(kind, "invalid input", "json")
 		return
@@ -137,68 +144,27 @@ func readHookInput(r io.Reader) ([]byte, error) {
 }
 
 func parseHook(kind string, input []byte) (*proto.SessionStatusParams, error) {
-	p := &proto.SessionStatusParams{Agent: &proto.StatusAgent{Kind: kind}}
-	if kind == proto.AgentCodex {
-		var event struct {
-			Type     string `json:"type"`
-			ThreadID string `json:"thread-id"`
-			CWD      string `json:"cwd"`
-		}
-		if err := json.Unmarshal(input, &event); err != nil {
-			return nil, err
-		}
-		if event.Type != "agent-turn-complete" {
-			return nil, nil
-		}
-		p.State = proto.StateIdle
-		p.Agent.SessionID, p.Agent.CWD = event.ThreadID, event.CWD
-		return p, nil
-	}
-	var event struct {
-		Event            string          `json:"hook_event_name"`
-		SessionID        string          `json:"session_id"`
-		TranscriptPath   string          `json:"transcript_path"`
-		CWD              string          `json:"cwd"`
-		Message          string          `json:"message"`
-		NotificationType json.RawMessage `json:"notification_type"`
-	}
-	if err := json.Unmarshal(input, &event); err != nil {
-		return nil, err
-	}
-	switch event.Event {
-	case "SessionStart", "Stop":
-		p.State = proto.StateIdle
-	case "UserPromptSubmit", "PostToolUse":
-		p.State = proto.StateRunning
-	case "SessionEnd":
-		p.State = proto.StateEnded
-	case "Notification":
-		p.State = proto.StateWaiting
-		if len(event.NotificationType) == 0 {
-			if event.Message == "Claude is waiting for your input" {
-				p.State = proto.StateIdle
-			}
-		} else {
-			var notificationType string
-			if err := json.Unmarshal(event.NotificationType, &notificationType); err != nil {
-				return nil, err
-			}
-			switch notificationType {
-			case "idle_prompt":
-				p.State = proto.StateIdle
-			case "permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input":
-			default:
-				return nil, nil
-			}
-		}
-		message := []rune(event.Message)
-		if len(message) > proto.MaxStatusMessageLen {
-			message = message[:proto.MaxStatusMessageLen]
-		}
-		p.Message = string(message)
-	default:
+	parser, ok := lookupAdapter(kind).(hookParser)
+	if !ok {
 		return nil, nil
 	}
-	p.Agent.SessionID, p.Agent.TranscriptPath, p.Agent.CWD = event.SessionID, event.TranscriptPath, event.CWD
+	return parseAgentHook(parser, parser.HookSource(nil), input)
+}
+
+// parseAgentHook applies core-owned fields and limits to an adapter's result.
+func parseAgentHook(parser hookParser, source hookSource, input []byte) (*proto.SessionStatusParams, error) {
+	p, err := parser.ParseHook(source, input)
+	if err != nil || p == nil {
+		return p, err
+	}
+	if p.Agent == nil {
+		p.Agent = &proto.StatusAgent{}
+	}
+	p.Agent.Kind = parser.Kind()
+	message := []rune(p.Message)
+	if len(message) > proto.MaxStatusMessageLen {
+		message = message[:proto.MaxStatusMessageLen]
+	}
+	p.Message = string(message)
 	return p, nil
 }

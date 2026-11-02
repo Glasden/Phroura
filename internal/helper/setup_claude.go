@@ -82,8 +82,6 @@ func (o setupObject) raw() []byte {
 	return b.Bytes()
 }
 
-var setupClaudeEvents = []string{"SessionStart", "UserPromptSubmit", "PostToolUse", "Notification", "Stop", "SessionEnd"}
-
 func setupClaudeHooks(old []byte) ([]byte, error) {
 	input := old
 	if len(input) == 0 {
@@ -103,7 +101,8 @@ func setupClaudeHooks(old []byte) ([]byte, error) {
 		}
 	}
 	changed := false
-	for _, event := range setupClaudeEvents {
+	for _, hook := range claudeHookEvents {
+		event := hook.Name
 		entries := []json.RawMessage{}
 		if raw := hooks.get(event); raw != nil {
 			if err := json.Unmarshal(raw, &entries); err != nil || entries == nil {

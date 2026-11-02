@@ -1,0 +1,58 @@
+package helper
+
+import "phroura/internal/proto"
+
+// agentAdapter is the helper half of one kind (ADR-0009). Capabilities are
+// optional interfaces asserted where used. All adapters are compiled in.
+type agentAdapter interface{ Kind() string }
+
+type processRecognizer interface {
+	agentAdapter
+	// comm is the kernel name (<= 15 bytes); cmdline is NUL->space joined,
+	// or empty when unreadable. Matching is pure.
+	MatchProcess(comm, cmdline string) bool
+}
+
+type hookSource uint8
+
+const (
+	hookStdin   hookSource = iota + 1 // bounded stdin JSON, read by core
+	hookLastArg                       // last argv element (Codex notify)
+)
+
+// hookEvent ties installed events to their status mapping.
+type hookEvent struct {
+	Name  string // the agent's native event name
+	State string // proto.State*; empty = adapter decides
+}
+
+type hookParser interface {
+	agentAdapter
+	HookSource(args []string) hookSource // args following the kind
+	HookEvents(src hookSource) []hookEvent
+	// ParseHook is pure and bounded by input; (nil, nil) sends nothing.
+	// Core sets Agent.Kind and truncates Message.
+	ParseHook(src hookSource, input []byte) (*proto.SessionStatusParams, error)
+}
+
+// Order is process detection priority.
+var agentAdapters = []agentAdapter{claudeAgent{}, codexAgent{}, geminiAgent{}}
+
+func lookupAdapter(kind string) agentAdapter {
+	for _, a := range agentAdapters {
+		if a.Kind() == kind {
+			return a
+		}
+	}
+	return nil
+}
+
+func capable[T agentAdapter]() []T {
+	var adapters []T
+	for _, a := range agentAdapters {
+		if capability, ok := a.(T); ok {
+			adapters = append(adapters, capability)
+		}
+	}
+	return adapters
+}
