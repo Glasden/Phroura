@@ -830,15 +830,17 @@ func (msgs Messages) PortPreviewing() string {
 // in the language the app shows.
 //
 // Status bar: accessible name of a port's chip, which opens its menu
-// (preview, copy the local address). port is the server's port number.
-func PortMenu(port int) string { return In(i18n.Locale()).PortMenu(port) }
+// (preview, copy the local address). port is the server's port number,
+// written without grouping.
+func PortMenu(port string) string { return In(i18n.Locale()).PortMenu(port) }
 
 // PortMenu says "Port {port}"
 // in the language of msgs.
 //
 // Status bar: accessible name of a port's chip, which opens its menu
-// (preview, copy the local address). port is the server's port number.
-func (msgs Messages) PortMenu(port int) string {
+// (preview, copy the local address). port is the server's port number,
+// written without grouping.
+func (msgs Messages) PortMenu(port string) string {
 	return Catalog.Format(msgs.locale, "portMenu", map[string]any{"port": port})
 }
 

@@ -108,7 +108,7 @@ func portChip(c *ui.Context, t *theme.Tokens, m *Model, p Port) {
 	ch := t.Chip
 	b := ui.ButtonBase(c).Height(ch.Height).Shrink(0).Padding(0, theme.Space(2)).Gap(theme.Space(1)).
 		AlignItems(ui.Center).Radius(ch.Radius).Background(st.Background).TextColor(st.Text).
-		Label(tx.PortMenu(p.Remote))
+		Label(tx.PortMenu(itoa(p.Remote)))
 	if what := portWhat(p); what != "" {
 		b.Tooltip(what)
 	}

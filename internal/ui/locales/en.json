@@ -114,7 +114,7 @@
   "portPreviewing": "Previewing",
   "@portPreviewing": {"description": "Status bar: after a port's number, a port a web preview shows."},
   "portMenu": "Port {port}",
-  "@portMenu": {"description": "Status bar: accessible name of a port's chip, which opens its menu (preview, copy the local address). port is the server's port number.", "placeholders": {"port": {"type": "int", "example": "5173"}}},
+  "@portMenu": {"description": "Status bar: accessible name of a port's chip, which opens its menu (preview, copy the local address). port is the server's port number, written without grouping.", "placeholders": {"port": {"type": "String", "example": "5173"}}},
   "portPreview": "Preview",
   "@portPreview": {"description": "Status bar: item of a port's menu and button of the new port prompt; opens a web preview of the port in the shown session, forwarding it first if needed."},
   "portPreviewNamed": "Preview {port}",

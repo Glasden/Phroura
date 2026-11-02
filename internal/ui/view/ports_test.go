@@ -114,7 +114,7 @@ func TestPortChips(t *testing.T) {
 		t.Fatalf("more than four chips: %v", tt.Texts())
 	}
 
-	if err := tt.Click(tx.PortMenu(6006)); err != nil {
+	if err := tt.Click(tx.PortMenu("6006")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
