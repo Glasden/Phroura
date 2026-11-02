@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"reflect"
@@ -34,6 +35,7 @@ type reconnectSSH struct {
 	mu       sync.Mutex
 	conns    []net.Conn
 	commands []string
+	sizes    []string // each PTY's size as asked, "colsxrows"
 	missing  string
 	wg       sync.WaitGroup
 }
@@ -96,7 +98,19 @@ func (s *reconnectSSH) session(ch ssh.Channel, requests <-chan *ssh.Request) {
 	defer ch.Close()
 	for req := range requests {
 		switch req.Type {
-		case "pty-req", "window-change":
+		case "pty-req":
+			var p struct {
+				Term                         string
+				Columns, Rows, Width, Height uint32
+				Modes                        string
+			}
+			if ssh.Unmarshal(req.Payload, &p) == nil {
+				s.mu.Lock()
+				s.sizes = append(s.sizes, fmt.Sprintf("%dx%d", p.Columns, p.Rows))
+				s.mu.Unlock()
+			}
+			_ = req.Reply(true, nil)
+		case "window-change":
 			_ = req.Reply(true, nil)
 		case "exec", "shell":
 			command := ""
@@ -738,4 +752,26 @@ func TestReconnectStaleRoutes(t *testing.T) {
 	}
 	release()
 	until(t, h.p.drain, routed)
+}
+
+// TestReconnectKeepsTerminalSize checks that a reconnection's tabs attach at
+// the size the pane lays them out at, not a default one: a tab hidden at
+// the time would otherwise resize its tmux window until it is shown.
+func TestReconnectKeepsTerminalSize(t *testing.T) {
+	s := newReconnectSSH(t)
+	h := newReconnectApp(t, s.dial)
+	h.a.Start()
+	h.ready(t, nil, "one")
+	h.a.m.TermSize.Cols, h.a.m.TermSize.Rows = 79, 41 // what the view laid out
+	h.a.openSession("two")
+	h.ready(t, nil, "one", "two")
+	old := h.a.current
+	s.drop()
+	h.ready(t, old, "one", "two")
+	s.mu.Lock()
+	sizes := append([]string(nil), s.sizes...)
+	s.mu.Unlock()
+	if want := []string{"120x36", "79x41", "79x41", "79x41"}; !reflect.DeepEqual(sizes, want) {
+		t.Fatalf("PTY sizes = %q, want %q", sizes, want)
+	}
 }

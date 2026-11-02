@@ -502,8 +502,15 @@ func (a *App) startTerminal(c *connection, name, id string, reconnect bool) {
 		// with the connection.
 		command = ""
 	}
+	// Every tab fills the same pane: open at the shown terminal's size, or
+	// a tab attached in the background (a reconnection's) resizes its tmux
+	// window until it is shown, and an agent's TUI redraws twice.
+	cols, rows := a.m.TermSize.Cols, a.m.TermSize.Rows
+	if cols <= 0 || rows <= 0 {
+		cols, rows = 120, 36 // nothing laid out yet: the view resizes it
+	}
 	a.worker(func() {
-		p, err := pty.Open(c.client, command, 120, 36)
+		p, err := pty.Open(c.client, command, cols, rows)
 		if err != nil {
 			a.terminalFailed(c, tab, err)
 			return
