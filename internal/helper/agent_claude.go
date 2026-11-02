@@ -46,12 +46,12 @@ func (claudeAgent) SetupTargets(_ string, _ setupEnv) []setupTarget {
 func (claudeAgent) HookSource(_ []string) hookSource { return hookStdin }
 
 var claudeHookEvents = []hookEvent{
-	{"SessionStart", proto.StateIdle},
-	{"UserPromptSubmit", proto.StateRunning},
-	{"PostToolUse", proto.StateRunning},
-	{"Notification", ""},
-	{"Stop", proto.StateIdle},
-	{"SessionEnd", proto.StateEnded},
+	{Name: "SessionStart", State: proto.StateIdle},
+	{Name: "UserPromptSubmit", State: proto.StateRunning},
+	{Name: "PostToolUse", State: proto.StateRunning},
+	{Name: "Notification"},
+	{Name: "Stop", State: proto.StateIdle, TurnEnd: true},
+	{Name: "SessionEnd", State: proto.StateEnded},
 }
 
 func (claudeAgent) HookEvents(src hookSource) []hookEvent {
@@ -80,7 +80,7 @@ func (a claudeAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStat
 		if hook.Name != event.Event {
 			continue
 		}
-		p := &proto.SessionStatusParams{State: hook.State, Agent: &proto.StatusAgent{
+		p := &proto.SessionStatusParams{State: hook.State, TurnEnd: hook.TurnEnd, Agent: &proto.StatusAgent{
 			SessionID: event.SessionID, TranscriptPath: event.TranscriptPath, CWD: event.CWD,
 		}}
 		if event.Event == "Notification" {

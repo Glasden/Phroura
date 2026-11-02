@@ -621,7 +621,8 @@ agent 识别规则（实现可扩展，至少包含）：
 {}
 ```
 
-- 终端更新该会话的状态标记；`waiting` 时，如果该会话不可见，额外发系统通知（可配置）。
+- `turnEnd`：可选布尔，只能和 `"idle"` 同用（否则 `invalid_params`），表示 agent 刚跑完一轮（附录 B 里 Claude Code 的 `Stop`、Codex 的 `agent-turn-complete`）。例：`{"state": "idle", "turnEnd": true}`。
+- 终端更新该会话的状态标记；`waiting` 时，如果该会话不可见，额外发系统通知（可配置）。会话不在前台时，带 `turnEnd` 的 `idle`、或者从 `running` 变成的 `idle`，标出"有更新"（DESIGN §9.2）；终端不按 `agent.kind` 区别对待。
 - 记录 `agent.sessionId` 与 tmux 会话的对应关系，供左栏会话行的标题和"恢复"使用；`ended` 时清除。用来恢复之前按 §6.7 的规则校验。
 - origin 解析不到会话时静默忽略，仍返回成功。
 
@@ -1187,7 +1188,7 @@ agent 运行 `phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
 | `UserPromptSubmit` | `running` | |
 | `PostToolUse` | `running` | 用户批准权限后，没有其它事件能把状态切回 running，靠它纠正 |
 | `Notification` | `waiting` | `message` 取 hook 输入里的 `message`。按 `notification_type`：`idle_prompt`（回复完约 60 秒没有输入）为 `idle`；`permission_prompt`、`elicitation_dialog`、`elicitation_url_dialog`、`agent_needs_input` 为 `waiting`；其余取值（`auth_success`、`agent_completed`、`quota_*` 等）不发。没有这个字段的旧版本一律 `waiting`，只有 `message` 恰好是 `Claude is waiting for your input` 时为 `idle` |
-| `Stop` | `idle` | |
+| `Stop` | `idle` | 带 `turnEnd: true` |
 | `SessionEnd` | `ended` | |
 
 用了 `CLAUDE_CONFIG_DIR` 或者有多个配置目录（账号切换工具的各个槽位）时，Claude Code 读的是 `<配置目录>/settings.json`，所以每个目录各写一份（ADR-0006）。
@@ -1198,7 +1199,7 @@ agent 运行 `phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
 notify = ["/home/u/.phroura/bin/phroura", "hook", "codex"]
 ```
 
-设了 `CODEX_HOME` 时写进 `$CODEX_HOME/config.toml`。事件 JSON 里 `type` 为 `agent-turn-complete` 的映射为 `idle`，`agent` 取 `{"kind": "codex", "sessionId": <thread-id>, "cwd": <cwd>}`（字段名是连字符的 `thread-id`）；其他 `type` 不发。Codex 的事件较少，`running` / `waiting` 状态无法完整获得，左栏对 Codex 会话只显示粗粒度状态。
+设了 `CODEX_HOME` 时写进 `$CODEX_HOME/config.toml`。事件 JSON 里 `type` 为 `agent-turn-complete` 的映射为带 `turnEnd: true` 的 `idle`，`agent` 取 `{"kind": "codex", "sessionId": <thread-id>, "cwd": <cwd>}`（字段名是连字符的 `thread-id`）；其他 `type` 不发。Codex 的事件较少，`running` / `waiting` 状态无法完整获得，左栏对 Codex 会话只显示粗粒度状态。
 
 ---
 

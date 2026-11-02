@@ -67,12 +67,12 @@ func TestHookClaudeEvents(t *testing.T) {
 	f := newHookTerminal(t, fakeOpts{})
 	for _, tc := range []struct {
 		event, notification, message, state string
-		typed                               bool
+		typed, turnEnd                      bool
 	}{
 		{event: "SessionStart", state: proto.StateIdle},
 		{event: "UserPromptSubmit", state: proto.StateRunning},
 		{event: "PostToolUse", state: proto.StateRunning},
-		{event: "Stop", state: proto.StateIdle},
+		{event: "Stop", state: proto.StateIdle, turnEnd: true},
 		{event: "SessionEnd", state: proto.StateEnded},
 		{event: "Notification", typed: true, notification: "idle_prompt", message: "Idle now", state: proto.StateIdle},
 		{event: "Notification", typed: true, notification: "permission_prompt", message: "Permission", state: proto.StateWaiting},
@@ -123,7 +123,7 @@ func TestHookClaudeEvents(t *testing.T) {
 			if call.method != proto.MethodSessionStatus || json.Unmarshal(call.params, &got) != nil {
 				t.Fatalf("bad call: %+v", call)
 			}
-			want := proto.SessionStatusParams{State: tc.state, Agent: &proto.StatusAgent{
+			want := proto.SessionStatusParams{State: tc.state, TurnEnd: tc.turnEnd, Agent: &proto.StatusAgent{
 				Kind: proto.AgentClaude, SessionID: "test-session", TranscriptPath: "/home/u/transcript.jsonl", CWD: "/home/u/proj",
 			}}
 			if tc.event == "Notification" {
@@ -180,7 +180,7 @@ func TestHookCodex(t *testing.T) {
 		if hookCallCount(f) != before+1 || json.Unmarshal(f.lastCall(t).params, &p) != nil {
 			t.Fatal("missing Codex status")
 		}
-		want := proto.SessionStatusParams{State: proto.StateIdle, Agent: &proto.StatusAgent{Kind: proto.AgentCodex, SessionID: "0199-test", CWD: "/home/u/proj"}}
+		want := proto.SessionStatusParams{State: proto.StateIdle, TurnEnd: true, Agent: &proto.StatusAgent{Kind: proto.AgentCodex, SessionID: "0199-test", CWD: "/home/u/proj"}}
 		if !reflect.DeepEqual(p, want) || f.lastHello(t).Origin.Via != proto.ViaHook {
 			t.Errorf("Codex params = %+v agent %+v", p, p.Agent)
 		}

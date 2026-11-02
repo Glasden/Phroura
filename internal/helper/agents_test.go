@@ -75,17 +75,17 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 		}
 	}
 	wantEvents := []hookEvent{
-		{"SessionStart", proto.StateIdle},
-		{"UserPromptSubmit", proto.StateRunning},
-		{"PostToolUse", proto.StateRunning},
-		{"Notification", ""},
-		{"Stop", proto.StateIdle},
-		{"SessionEnd", proto.StateEnded},
+		{Name: "SessionStart", State: proto.StateIdle},
+		{Name: "UserPromptSubmit", State: proto.StateRunning},
+		{Name: "PostToolUse", State: proto.StateRunning},
+		{Name: "Notification"},
+		{Name: "Stop", State: proto.StateIdle, TurnEnd: true},
+		{Name: "SessionEnd", State: proto.StateEnded},
 	}
 	if !slices.Equal(claudeHookEvents, wantEvents) || !slices.Equal(claude.HookEvents(hookStdin), wantEvents) {
 		t.Errorf("Claude events = %v, want %v", claudeHookEvents, wantEvents)
 	}
-	if want := []hookEvent{{"agent-turn-complete", proto.StateIdle}}; !slices.Equal(codex.HookEvents(hookLastArg), want) {
+	if want := []hookEvent{{Name: "agent-turn-complete", State: proto.StateIdle, TurnEnd: true}}; !slices.Equal(codex.HookEvents(hookLastArg), want) {
 		t.Errorf("Codex events = %v, want %v", codex.HookEvents(hookLastArg), want)
 	}
 	if len(claude.HookEvents(hookLastArg)) != 0 || len(codex.HookEvents(hookStdin)) != 0 {

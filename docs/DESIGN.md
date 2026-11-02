@@ -478,7 +478,7 @@ mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Se
 | 2 | agent 在等你 | `session.status` 为 waiting（hook 上报，比如 Claude Code 在终端里请求权限） | `AccentDot`，不带环 |
 | 3 | 出错 | error | 13 号的 `circle-x`，`Danger`：形状和等你的红点分开 |
 | 4 | 运行中 | running | 13 号转圈，`TextMuted` |
-| 5 | 有更新 | 会话不在前台时 agent 跑完了一轮（从 running 变成 idle；Codex 报不出 running，它的每次 idle 都是跑完一轮），或者有 agent 内容路由到这个没有挂载的会话（protocol §5.6 第 1 条） | 中性的实心圆点，`Text` |
+| 5 | 有更新 | 会话不在前台时 agent 跑完了一轮（状态上报带 `turnEnd`，或者从 running 变成 idle，protocol §5.5 `session.status`），或者有 agent 内容路由到这个没有挂载的会话（protocol §5.6 第 1 条） | 中性的实心圆点，`Text` |
 | — | 空闲且看过、普通 shell、agent 已结束 | | 不显示 |
 
   - 圆点直径 8，转圈和 `circle-x` 13 号。"有更新"在用户切到这个会话时清除。

@@ -26,8 +26,9 @@ const (
 
 // hookEvent ties installed events to their status mapping.
 type hookEvent struct {
-	Name  string // the agent's native event name
-	State string // proto.State*; empty = adapter decides
+	Name    string // the agent's native event name
+	State   string // proto.State*; empty = adapter decides
+	TurnEnd bool   // the idle ends a turn (proto.SessionStatusParams.TurnEnd)
 }
 
 type hookParser interface {

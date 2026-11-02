@@ -207,6 +207,9 @@ type SessionStatusParams struct {
 	State   string       `json:"state"`
 	Message string       `json:"message,omitempty"`
 	Agent   *StatusAgent `json:"agent,omitempty"`
+	// TurnEnd marks an idle that ends an agent turn (protocol §5.5), so the
+	// terminal needs no per-agent rule to tell a finished turn.
+	TurnEnd bool `json:"turnEnd,omitempty"`
 }
 
 // StatusAgent is the agent session a session.status is about, as a hook
@@ -226,6 +229,9 @@ func (p *SessionStatusParams) Validate() *Error {
 	case StateRunning, StateWaiting, StateIdle, StateEnded, StateError:
 	default:
 		return Errorf(CodeInvalidParams, "state must be running, waiting, idle, ended or error")
+	}
+	if p.TurnEnd && p.State != StateIdle {
+		return Errorf(CodeInvalidParams, "turnEnd requires state idle")
 	}
 	if utf8.RuneCountInString(p.Message) > MaxStatusMessageLen || !utf8.ValidString(p.Message) {
 		return Errorf(CodeInvalidParams, "message is longer than %d characters", MaxStatusMessageLen)

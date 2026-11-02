@@ -87,9 +87,9 @@ func (a *App) applyStatus(s chana.Status) {
 		a.statuses = map[string]agentStatus{}
 	}
 	a.statuses[name] = st
-	// Codex reports no running (protocol appendix B): each idle of it
-	// ends a turn.
-	finished := p.State == proto.StateIdle && (had && prev.state == proto.StateRunning || st.kind == proto.AgentCodex)
+	// A turn ends where the hook says so (turnEnd, protocol §5.5) or where
+	// running turns idle; no agent kind is special here.
+	finished := p.State == proto.StateIdle && (p.TurnEnd || had && prev.state == proto.StateRunning)
 	a.editSession(name, func(row *widget.Session) {
 		a.showStatus(row, st)
 		if finished && name != a.m.Shown {

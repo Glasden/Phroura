@@ -43,7 +43,7 @@ func (codexAgent) SetupTargets(_ string, env setupEnv) []setupTarget {
 // Until stdin hooks are supported, even a call without arguments is notify.
 func (codexAgent) HookSource(_ []string) hookSource { return hookLastArg }
 
-var codexHookEvents = []hookEvent{{"agent-turn-complete", proto.StateIdle}}
+var codexHookEvents = []hookEvent{{Name: "agent-turn-complete", State: proto.StateIdle, TurnEnd: true}}
 
 func (codexAgent) HookEvents(src hookSource) []hookEvent {
 	if src == hookLastArg {
@@ -66,7 +66,7 @@ func (a codexAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStatu
 	}
 	for _, hook := range a.HookEvents(src) {
 		if hook.Name == event.Type {
-			return &proto.SessionStatusParams{State: hook.State, Agent: &proto.StatusAgent{
+			return &proto.SessionStatusParams{State: hook.State, TurnEnd: hook.TurnEnd, Agent: &proto.StatusAgent{
 				SessionID: event.ThreadID, CWD: event.CWD,
 			}}, nil
 		}

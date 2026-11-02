@@ -32,8 +32,8 @@ func status(name, state, kind, id string) chana.Status {
 
 // TestSessionStatus checks session.status in the left column (DESIGN
 // §9.2, protocol §5.5): each state's marker, the agent's message in the
-// tooltip, "updated" for a turn finished out of sight (every idle of
-// Codex's), the conversation's title on a row Phroura named, ended back to
+// tooltip, "updated" for a turn finished out of sight (running turned
+// idle, or an idle with turnEnd), the conversation's title on a row Phroura named, ended back to
 // a shell; statuses outlive snapshots, until one shows the agent gone; a
 // transcript's configuration directory joins sessions.list's roots.
 func TestSessionStatus(t *testing.T) {
@@ -81,8 +81,16 @@ func TestSessionStatus(t *testing.T) {
 		t.Errorf("the shown session marked updated: %+v", r)
 	}
 	a.applyStatus(status("mylab", proto.StateIdle, "claude", "c-1"))
-	if r := a.row(t, "mylab"); r.Title != "" {
-		t.Errorf("a name the user gave became %q", r.Title)
+	if r := a.row(t, "mylab"); r.Title != "" || r.Updated {
+		t.Errorf("a name the user gave became %q, or an idle that ends no turn marked updated: %+v", r.Title, r)
+	}
+	// turnEnd ends a turn whatever came before, waiting included.
+	a.applyStatus(status("mylab", proto.StateWaiting, "claude", "c-1"))
+	s = status("mylab", proto.StateIdle, "claude", "c-1")
+	s.Params.TurnEnd = true
+	a.applyStatus(s)
+	if r := a.row(t, "mylab"); !r.Updated {
+		t.Errorf("an idle with turnEnd: %+v", r)
 	}
 	// An ID that is not one names no conversation.
 	a.applyStatus(status("ph-web-1", proto.StateIdle, "claude", "c-1; rm -rf ~"))
@@ -90,10 +98,17 @@ func TestSessionStatus(t *testing.T) {
 		t.Errorf("an invalid ID: status %+v, row %+v", a.statuses["ph-web-1"], r)
 	}
 
-	// Codex: each idle is a finished turn.
+	// Codex is no special case: its notify sends turnEnd; an idle without it
+	// ends no turn.
 	a.applyStatus(status("ph-web-3", proto.StateIdle, "codex", "x-1"))
-	if r := a.row(t, "ph-web-3"); !r.Updated || r.Icon != icons.OpenAI {
-		t.Errorf("codex: %+v", r)
+	if r := a.row(t, "ph-web-3"); r.Updated || r.Icon != icons.OpenAI {
+		t.Errorf("codex idle without turnEnd: %+v", r)
+	}
+	s = status("ph-web-3", proto.StateIdle, "codex", "x-1")
+	s.Params.TurnEnd = true
+	a.applyStatus(s)
+	if r := a.row(t, "ph-web-3"); !r.Updated {
+		t.Errorf("codex turn end: %+v", r)
 	}
 
 	// A snapshot keeps the statuses; ended makes a shell.
