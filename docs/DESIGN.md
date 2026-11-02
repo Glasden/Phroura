@@ -331,7 +331,7 @@
 | `Height.Row` | 44 | 抽屉动态条、标题栏 |
 
 - **图标**：Lucide（ISC 许可）的子集，用 `go:embed` 放在 `internal/ui/icons`。解析前把 `stroke-width` 统一换成 1.5。这是 24 格 viewBox 里的值，画出来随尺寸缩放，13 号约 0.8 px（§13）。尺寸 13、16、20 三档；颜色跟随文字（`ui.Icon` 只取 SVG 的覆盖范围，用元素的文字颜色上色，所以不用处理 `currentColor`，也不能用双色图标）。只有图标的按钮必须带 `.Tooltip` 和 `.Label`，文案走 i18n。
-  - **agent 的标志**：Lucide 没有品牌图标，agent 的标志取自 lobe-icons 的纯 SVG 发布（`@lobehub/icons-static-svg`，MIT），和 Lucide 由同一个脚本锁版本生成，名单在 `internal/ui/icons/brands.txt`。Claude Code 用 `claude`，Codex 用 `openai`；普通 shell 用 Lucide 的 `square-terminal`，认不出的 agent 用 `bot`。
+  - **agent 的标志**：Lucide 没有品牌图标，agent 的标志取自 lobe-icons 的纯 SVG 发布（`@lobehub/icons-static-svg`，MIT），和 Lucide 由同一个脚本锁版本生成，名单在 `internal/ui/icons/brands.txt`。Claude Code 用 `claude`，Codex 用 `openai`；pi 没有可用的品牌标志（lobe-icons 里的 pi 是另一家的产品），用 Lucide 的 `pi`（π）；普通 shell 用 Lucide 的 `square-terminal`，认不出的 agent 用 `bot`。
   - 只用单色版本，和 Lucide 一样跟随文字颜色。不用彩色版本：Claude 的品牌色 `#D97757` 和窑红几乎一样（ADR-0004 因此没拿它做强调色），每行一个彩色标志，左栏就处处像在等你。用途只限原则 5 列出的几处。
 
 ### 7.2 层级
@@ -468,7 +468,7 @@ mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Se
 
 一行高 32（`Height.Field`），只有一行文字：16 号的 agent 标志、会话标题、行尾的状态标记、"更多"按钮（…）。选中的行叠加 `StateActive`。左栏只回答"有哪些会话、哪个要我处理"，所以不放 agent 的状态文字：被拿掉的信息放进行的 tooltip，悬停或键盘聚焦时出现；在等什么本来就写在动态抽屉的卡片上（§3）。
 
-- **标志**：Claude Code 用 `claude`，Codex 用 `openai`，普通 shell 和 agent 已结束的会话用 `square-terminal`，认不出的 agent 用 `bot`（§7.1）。颜色 `TextSecondary`，选中和悬停的行用 `Text`。
+- **标志**：Claude Code 用 `claude`，Codex 用 `openai`，pi 用 `pi`，普通 shell 和 agent 已结束的会话用 `square-terminal`，认不出的 agent 用 `bot`（§7.1）。颜色 `TextSecondary`，选中和悬停的行用 `Text`。
 - **标题**：按顺序取第一个有的：用户改过的名字；会话里 agent 对话的标题（第一条用户消息，截到 80 字符，protocol §6.7；经 hook 上报的 `agent.sessionId` 找到对应的记录）；tmux 会话名。`Body` 字号，选中的行字重 500。
 - **状态标记**：行尾留一格 16×16，按优先级只显示一个：
 
@@ -892,7 +892,7 @@ origin 解析不到会话的内容（protocol §5.6 第 1 条）放进"未归属
 |---|---|
 | 通用 | 启动时连接上次的主机；关闭窗口时是否确认；断线重连：自动重连（默认开）、最长重试间隔（默认 30 秒，5–300 秒）、多久后放弃（默认 30 分钟，可选 5 分钟 / 30 分钟 / 2 小时 / 一直重试），见 ADR-0005 |
 | 终端 | "这台服务器"：首次设置的三项（加入 PATH、为 agent 启用 Phroura、推荐 tmux 配置），状态以服务器为准，带"重新检查"；对这台主机点过"不再提示"的，在这里恢复提示。光标样式（新会话或重连后生效，`Options.Cursor` 没有运行时 setter）。"悬停在路径和链接上时显示提示"开关（默认开，§9.12），关掉后只在按住 Ctrl 时出现 |
-| agent | 每个 agent 一组，第一版只有 Claude Code 和 Codex，组头是 agent 的标志和名字。① "显示在项目行"开关（默认开），决定 §9.13 的一键新建按钮。② 启动命令，等宽输入框，默认 `claude`、`codex`，留空时用默认值，输入框里用占位文字显示它；下面写明"在会话的 shell 里像手动输入一样执行。包装器如果自己保活会话（tmux、dtach、screen），用 `command` 绕过它，比如 `command codex`。不要在这里写密钥：命令会留在 shell 历史里"。③ 恢复命令，等宽输入框，`{id}` 换成 agent 会话的 ID（只接受字母、数字和 `._-`，不合规则的会话不提供恢复，protocol §6.7）；留空时是启动命令加 `--resume {id}`（Codex 是加 `resume {id}`），输入框里用占位文字显示这个默认值。④ 会话记录目录，多行等宽输入框，一行一个服务器上的目录，可以用 `~` 和 `*`，默认 `~/.claude`、`~/.codex`；`sessions.list` 在这些目录和 hook 报来的目录里找记录（protocol §6.7）。执行方式和理由见 ADR-0006。设置存在本机，第一版对所有主机通用 |
+| agent | 每个 agent 一组，目前是 Claude Code、Codex 和 pi（ADR-0009），组头是 agent 的标志和名字。① "显示在项目行"开关（Claude Code、Codex 默认开，pi 默认关），决定 §9.13 的一键新建按钮。② 启动命令，等宽输入框，默认 `claude`、`codex`、`pi`，留空时用默认值，输入框里用占位文字显示它；下面写明"在会话的 shell 里像手动输入一样执行。包装器如果自己保活会话（tmux、dtach、screen），用 `command` 绕过它，比如 `command codex`。不要在这里写密钥：命令会留在 shell 历史里"。③ 恢复命令，等宽输入框，`{id}` 换成 agent 会话的 ID（只接受字母、数字和 `._-`，不合规则的会话不提供恢复，protocol §6.7）；留空时是启动命令加 `--resume {id}`（Codex 是加 `resume {id}`，pi 是加 `--session {id}`），输入框里用占位文字显示这个默认值。④ 会话记录目录，多行等宽输入框，一行一个服务器上的目录，可以用 `~` 和 `*`，默认 `~/.claude`、`~/.codex`、`~/.pi/agent`；`sessions.list` 在这些目录和 hook 报来的目录里找记录（protocol §6.7）。执行方式和理由见 ADR-0006。设置存在本机，第一版对所有主机通用 |
 | agent 权限 | ① 每个方法一行，用分段控件选 auto / confirm / disabled。低于下限的选项禁用并带锁图标，tooltip 说明原因（protocol §5.3）：`file.download` 只能 confirm 或 disabled，input 级方法只能 input 或 disabled。有固定 confirm 情形的方法（`preview.open`、`tunnel.open` 的非回环目标，`preview.screenshot` 截别人的页面），行下用 `Caption` 写明"非回环目标始终需要确认"。② "本次运行的授权"：列出"本会话总是允许"记下的（会话、方法、范围），每条可以撤销；终端退出时清空 |
 | 通知 | 会话等待时发系统通知；有待处理请求时发系统通知；通知合并 |
 | 端口与隧道 | agent 建的隧道在远端端口停止监听多久后关闭（默认 10 分钟）；自动转发时忽略的端口；新端口提示的开关 |

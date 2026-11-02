@@ -40,6 +40,8 @@ func TestAgentInfos(t *testing.T) {
 	want := []Agent{
 		{Kind: AgentClaude, Name: "Claude Code", Icon: icons.Claude, Shown: true, Command: "claude", Roots: "~/.claude"},
 		{Kind: AgentCodex, Name: "Codex", Icon: icons.OpenAI, Shown: true, Command: "codex", Roots: "~/.codex"},
+		// Listed for its settings and history, without a project-row button (ADR-0009).
+		{Kind: proto.AgentPi, Name: "pi", Icon: icons.Pi, Command: "pi", Roots: "~/.pi/agent"},
 	}
 	if got := DefaultAgents(); !reflect.DeepEqual(got, want) {
 		t.Errorf("DefaultAgents = %+v, want %+v", got, want)
@@ -52,7 +54,7 @@ func TestAgentInfos(t *testing.T) {
 			t.Errorf("default launch for %q = %q, want %q", info.Kind, got, info.Command)
 		}
 	}
-	if got, want := AgentInfoOf(proto.AgentPi), (AgentInfo{Kind: proto.AgentPi, Name: "pi", Icon: icons.Bot, Command: "pi", ResumeArgs: "--session {id}", Roots: "~/.pi/agent"}); got != want {
+	if got, want := AgentInfoOf(proto.AgentPi), (AgentInfo{Kind: proto.AgentPi, Name: "pi", Icon: icons.Pi, Command: "pi", ResumeArgs: "--session {id}", Roots: "~/.pi/agent", Listed: true}); got != want {
 		t.Errorf("pi defaults = %+v, want %+v", got, want)
 	}
 	if got := (Agent{Kind: proto.AgentPi}).ResumeCommand(); got != "pi --session {id}" {

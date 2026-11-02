@@ -47,8 +47,8 @@ func TestHistory(t *testing.T) {
 	a.m.Settings.Agents[0].Roots = "~/.claude\n\n  ~/.claude-profiles/*  \nnot a root\n~/.claude"
 	until(t, p.drain, func() bool { return len(a.m.Groups) == 2 && a.hasRow("ph-web-1") })
 
-	want := proto.SessionsListParams{Agents: []string{"claude", "codex"}, Since: "2026-10-01T12:00:00Z", Limit: historyLimit,
-		Roots: map[string][]string{"claude": {"~/.claude", "~/.claude-profiles/*"}, "codex": {"~/.codex"}}}
+	want := proto.SessionsListParams{Agents: []string{"claude", "codex", "pi"}, Since: "2026-10-01T12:00:00Z", Limit: historyLimit,
+		Roots: map[string][]string{"claude": {"~/.claude", "~/.claude-profiles/*"}, "codex": {"~/.codex"}, "pi": {"~/.pi/agent"}}}
 	if got := f.lists(); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Fatalf("listed %+v, want %+v", got, want)
 	}
