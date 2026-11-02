@@ -97,6 +97,7 @@ type App struct {
 	nextFile                     int
 	nextBrowse                   int
 	nextDiff, nextDownload       int
+	diffSeq                      uint64 // orders diff tabs' openings and the user's choices in them
 	downloads                    map[string]bool
 	pickerGeneration             uint64
 	linkToasts                   []linkToast // UI thread, rendered by buildTerminal

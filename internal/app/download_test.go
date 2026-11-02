@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/pkg/sftp"
 
@@ -175,5 +176,26 @@ func TestDownloadDisconnectDuringTransfer(t *testing.T) {
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("interrupted download left temporary file: %v, %v", entries, err)
+	}
+}
+
+// A download that stops moving, as an open that blocks on a FIFO swapped
+// in after the check, is given up rather than held forever.
+func TestDownloadStall(t *testing.T) {
+	stall := downloadStall
+	downloadStall = 100 * time.Millisecond
+	t.Cleanup(func() { downloadStall = stall })
+	gate := make(chan struct{})
+	t.Cleanup(func() { close(gate) })
+	a, p, _ := fileApp(t, &fileServer{data: map[string][]byte{"/fifo": []byte("never")}, gate: gate, entered: make(chan struct{}, 1)})
+	dir := t.TempDir()
+	p.savePath = filepath.Join(dir, "copy")
+	a.downloadFile("/fifo")
+	until(t, p.drain, func() bool { return len(a.m.Notices) == 2 })
+	if n := a.m.Notices[1]; n.Text != view.NoticeDownloadFailed || n.Level != view.NoticeError {
+		t.Fatalf("notice %+v", n)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("left %v", entries)
 	}
 }

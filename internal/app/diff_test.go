@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"reflect"
 	"slices"
@@ -111,7 +112,12 @@ func (f *diffServe) calls() ([]proto.GitChangesParams, []proto.GitFileVersionsPa
 
 func diffFixture(t *testing.T, f *diffServe) (*App, *fakePlatform, *connection) {
 	t.Helper()
-	a, p, c := fileApp(t, &fileServer{})
+	return diffFixtureFiles(t, f, &fileServer{})
+}
+
+func diffFixtureFiles(t *testing.T, f *diffServe, files *fileServer) (*App, *fakePlatform, *connection) {
+	t.Helper()
+	a, p, c := fileApp(t, files)
 	a.o.ServeDial = f.dial
 	a.startServe(c, "/helper")
 	readyFileServe(t, p, c)
@@ -613,4 +619,77 @@ func TestDiffStagedKeepsFile(t *testing.T) {
 		t.Fatalf("after the switch, chosen %+v of %+v", f, tab.diff.Files)
 	}
 	awaitDiff(t, a, p, "one")
+}
+
+// A linked worktree's .git is a file naming its git directory, where its
+// index is: the tab watches that directory to see staging and commits.
+func TestDiffWatchesWorktreeGitDir(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		files *fileServer
+		want  string
+	}{
+		{"directory", &fileServer{modes: map[string]fs.FileMode{"/project/.git": fs.ModeDir}}, "/project/.git"},
+		{"worktree", &fileServer{data: map[string][]byte{"/project/.git": []byte("gitdir: ../main/.git/worktrees/wt\n")}}, "/main/.git/worktrees/wt"},
+		{"absolute", &fileServer{data: map[string][]byte{"/project/.git": []byte("gitdir: /srv/repo.git/modules/ui\n")}}, "/srv/repo.git/modules/ui"},
+		{"garbage", &fileServer{data: map[string][]byte{"/project/.git": []byte("not git")}}, "/project/.git"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &diffServe{result: proto.GitChangesResult{Root: "/project", Files: []proto.GitChange{change("a", false, 1)}}, versions: map[string]proto.GitFileVersionsResult{}}
+			a, p, _ := diffFixtureFiles(t, f, tc.files)
+			browseTimers(a)
+			a.openDiff("one", "/project", "")
+			awaitDiff(t, a, p, "one")
+			until(t, p.drain, func() bool {
+				_, _, watches := f.calls()
+				return slices.ContainsFunc(watches, func(w proto.FSWatchParams) bool { return w.Path == tc.want })
+			})
+		})
+	}
+}
+
+// A tab made for a target and merged into its repository's tab after the
+// user chose another file there leaves that newer choice alone.
+func TestDiffLateMergeKeepsNewerChoice(t *testing.T) {
+	f := &diffServe{result: proto.GitChangesResult{Root: "/project", Files: []proto.GitChange{change("src/a", false, 1), change("src/b", false, 1)}}, versions: map[string]proto.GitFileVersionsResult{}}
+	a, p, _ := diffFixture(t, f)
+	browseTimers(a)
+	a.openDiff("one", "/project", "")
+	existing := awaitDiff(t, a, p, "one")
+	// From a subdirectory, for src/a: a tab of its own until the root is known.
+	a.openDiff("one", "/project/src", "/project/src/a")
+	var temporary *diffTab
+	for _, model := range a.rightPane("one").Tabs {
+		if tab, ok := a.rightTabs[model.ID].(*diffTab); ok && tab != existing {
+			temporary = tab
+		}
+	}
+	if temporary == nil {
+		t.Fatal("no temporary tab")
+	}
+	// Meanwhile the user goes back and chooses src/b.
+	existing.diff.Chosen = 1
+	a.do(view.Action{Kind: view.DoDiffChoose, Tab: existing.id})
+	until(t, p.drain, func() bool { return a.rightTabs[temporary.id] == nil })
+	awaitDiff(t, a, p, "one")
+	if f, _ := selectedDiff(existing.diff); f.Path != "src/b" {
+		t.Fatalf("the late merge chose %q over the user's src/b", f.Path)
+	}
+}
+
+// A watch a restarted serve restored in another mode tells its
+// subscribers the new one.
+func TestWatchModeAfterRestore(t *testing.T) {
+	a, p, c := fileApp(t, &fileServer{})
+	var modes []string
+	w := &dirWatch{dir: "/project", key: "/project", id: "fs_1", mode: "inotify",
+		subscribers: map[uint64]func(chanb.FSEvent){1: func(chanb.FSEvent) {}},
+		modes:       map[uint64]func(string){1: func(m string) { modes = append(modes, m) }}}
+	c.watches = map[string]*dirWatch{w.key: w}
+	a.dispatchFS(c, chanb.FSEvent{Watch: "fs_1", Overflow: true, Mode: "poll"})
+	a.dispatchFS(c, chanb.FSEvent{Watch: "fs_1", Overflow: true, Mode: "poll"})
+	p.drain()
+	if !reflect.DeepEqual(modes, []string{"poll"}) || w.mode != "poll" {
+		t.Fatalf("modes %v, watch %q", modes, w.mode)
+	}
 }

@@ -191,6 +191,14 @@ func (a *App) dispatchFS(c *connection, e chanb.FSEvent) {
 			delete(c.watches, key)
 			w.id = ""
 			retireWatchID(c, e.Watch)
+		} else if e.Mode != "" && e.Mode != w.mode {
+			// A restarted serve restored the watch in another mode.
+			w.mode = e.Mode
+			for _, fn := range w.modes {
+				if fn != nil {
+					fn(e.Mode)
+				}
+			}
 		}
 		// Callbacks may remove themselves or other subscribers.
 		callbacks := make(map[uint64]func(chanb.FSEvent), len(w.subscribers))

@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"glaterm/internal/chanb"
+	"glaterm/internal/fsx"
 	"glaterm/internal/proto"
 	"glaterm/internal/textsafe"
 	"glaterm/internal/ui/view"
@@ -31,6 +32,11 @@ type diffTab struct {
 	bodyPath                                    string
 	bodyStaged                                  bool
 	reading                                     bool // the chosen file's versions are being read
+	gitResolving                                bool // finding the git directory to watch
+	// openSeq is when openDiff made the tab with its target, chosenSeq when
+	// the user last chose in it or opened it on a target (App.diffSeq): a
+	// tab merged late hands over its target only when it is the newer.
+	openSeq, chosenSeq uint64
 }
 
 func (tab *diffTab) stopTimer() {
@@ -45,6 +51,7 @@ func (tab *diffTab) release(_ *App) {
 	tab.generation++
 	tab.readGeneration++
 	tab.reading = false
+	tab.gitResolving = false
 	tab.stopTimer()
 	if tab.stop != nil {
 		tab.stop()
@@ -75,6 +82,8 @@ func (a *App) openDiff(owner, dir, target string) {
 	a.AfterFrame()
 	for _, model := range a.rightPane(owner).Tabs {
 		if tab, ok := a.rightTabs[model.ID].(*diffTab); ok && (tab.diff.Repo == dir || tab.requestRepo == dir) {
+			a.diffSeq++
+			tab.chosenSeq = a.diffSeq
 			tab.target, tab.targetPending = target, true
 			a.chooseDiffTab(tab)
 			if tab.listed {
@@ -87,8 +96,10 @@ func (a *App) openDiff(owner, dir, target string) {
 			return
 		}
 	}
+	a.diffSeq++
 	tab := &diffTab{rightTabState: rightTabState{id: a.nextTab("d", &a.nextDiff), owner: owner}, requestRepo: dir,
-		target: target, targetPending: true, diff: &view.Diff{State: view.DiffLoading, Base: "HEAD", Chosen: -1}}
+		target: target, targetPending: true, diff: &view.Diff{State: view.DiffLoading, Base: "HEAD", Chosen: -1},
+		openSeq: a.diffSeq, chosenSeq: a.diffSeq}
 	if err := a.registerRightTab(tab, view.RightTab{ID: tab.id, Kind: view.TabDiff, Title: path.Base(dir), Diff: tab.diff}); err != nil {
 		return
 	}
@@ -130,6 +141,10 @@ func (a *App) changesAction(act view.Action) {
 		tab, _ := a.rightTabs[act.Tab].(*diffTab)
 		if tab == nil {
 			return
+		}
+		if act.Kind != view.DoDiffRetry {
+			a.diffSeq++
+			tab.chosenSeq = a.diffSeq
 		}
 		switch act.Kind {
 		case view.DoDiffChoose:
@@ -331,7 +346,8 @@ func (a *App) mergeDiff(tab *diffTab, root string) bool {
 		}
 		pane := a.rightPane(tab.owner)
 		selected := pane.Chosen >= 0 && pane.Chosen < len(pane.Tabs) && pane.Tabs[pane.Chosen].ID == tab.id
-		if tab.targetPending {
+		if tab.targetPending && tab.openSeq > existing.chosenSeq {
+			existing.chosenSeq = tab.openSeq
 			existing.target, existing.targetPending = tab.target, true
 			a.applyDiffFiles(existing, nil, false)
 			existing.targetPending = true
@@ -475,9 +491,53 @@ func (a *App) subscribeDiff(tab *diffTab, c *connection) {
 			}
 		})
 	}
-	if tab.stopGit == nil {
-		tab.stopGit = a.watchDir(c, path.Join(tab.diff.Repo, ".git"), func(e chanb.FSEvent) { event(e, true) })
+	if tab.stopGit == nil && !tab.gitResolving {
+		// A linked worktree's or a submodule's .git is a file naming the
+		// directory its index and HEAD are in: watch that one.
+		tab.gitResolving = true
+		root := tab.diff.Repo
+		a.worker(func() {
+			ctx, cancel := context.WithTimeout(c.ctx, fileReadTimeout)
+			defer cancel()
+			dir := gitDir(ctx, c.files, root)
+			a.o.Platform.Post(func() {
+				if a.rightTabs[tab.id] != tab || tab.generation != generation || !a.live(c) {
+					return
+				}
+				tab.gitResolving = false
+				if tab.stopGit == nil && tab.diff.Repo == root {
+					tab.stopGit = a.watchDir(c, dir, func(e chanb.FSEvent) { event(e, true) })
+				}
+			})
+		})
 	}
+}
+
+// gitDir is the git directory of the work tree at root: root/.git, or the
+// directory a .git file names ("gitdir: …"), as a linked worktree's and a
+// submodule's do.
+func gitDir(ctx context.Context, files *fsx.Client, root string) string {
+	dotgit := path.Join(root, ".git")
+	if files == nil {
+		return dotgit
+	}
+	if info, err := files.Stat(ctx, dotgit); err != nil || info.Kind != fsx.File {
+		return dotgit
+	}
+	content, err := files.ReadFile(ctx, dotgit, fsx.ReadOptions{Max: 4096})
+	if err != nil {
+		return dotgit
+	}
+	line, _, _ := strings.Cut(string(content.Data), "\n")
+	dir, ok := strings.CutPrefix(strings.TrimSpace(line), "gitdir:")
+	dir = strings.TrimSpace(dir)
+	if !ok || dir == "" || strings.ContainsRune(dir, 0) {
+		return dotgit
+	}
+	if !path.IsAbs(dir) {
+		dir = path.Join(root, dir)
+	}
+	return path.Clean(dir)
 }
 
 func (a *App) diffsDisconnected(c *connection) {
