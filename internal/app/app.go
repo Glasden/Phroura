@@ -310,7 +310,10 @@ func (a *App) buildTerminal(c *ui.Context, slot ui.Element) ui.Element {
 		return slot
 	}
 	var el ui.Element
-	slot.Children(func() { el = terminal.View(c.Key("term-"+a.m.Shown), tab.term).Fill() })
+	slot.Children(func() {
+		el = terminal.View(c.Key("term-"+a.m.Shown), tab.term).Fill()
+		linkTip(c, slot, tab.term)
+	})
 	a.m.TermSize.Cols, a.m.TermSize.Rows = tab.term.Size()
 	return el
 }

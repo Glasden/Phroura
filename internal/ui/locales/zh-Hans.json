@@ -402,5 +402,7 @@
   "pickerNoFolders": "这里没有子目录",
   "linkResolving": "正在查找…",
   "linkNotFound": "找不到这个路径 · 在 {dir} 下",
-  "linkNotFoundNoDir": "找不到这个路径"
+  "linkNotFoundNoDir": "找不到这个路径",
+  "linkTip": "Ctrl+点击打开",
+  "linkTipLine": "Ctrl+点击打开 · 第 {line} 行"
 }

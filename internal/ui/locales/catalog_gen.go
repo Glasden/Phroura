@@ -6215,3 +6215,33 @@ func LinkNotFoundNoDir() string { return In(i18n.Locale()).LinkNotFoundNoDir() }
 func (msgs Messages) LinkNotFoundNoDir() string {
 	return Catalog.Format(msgs.locale, "linkNotFoundNoDir", nil)
 }
+
+// LinkTip says "Ctrl+click to open"
+// in the language the app shows.
+//
+// Tooltip under a path or link in the terminal while Ctrl is held over it
+// (DESIGN §9.12).
+func LinkTip() string { return In(i18n.Locale()).LinkTip() }
+
+// LinkTip says "Ctrl+click to open"
+// in the language of msgs.
+//
+// Tooltip under a path or link in the terminal while Ctrl is held over it
+// (DESIGN §9.12).
+func (msgs Messages) LinkTip() string {
+	return Catalog.Format(msgs.locale, "linkTip", nil)
+}
+
+// LinkTipLine says "Ctrl+click to open · line {line}"
+// in the language the app shows.
+//
+// linkTip for a path with a line number.
+func LinkTipLine(line int) string { return In(i18n.Locale()).LinkTipLine(line) }
+
+// LinkTipLine says "Ctrl+click to open · line {line}"
+// in the language of msgs.
+//
+// linkTip for a path with a line number.
+func (msgs Messages) LinkTipLine(line int) string {
+	return Catalog.Format(msgs.locale, "linkTipLine", map[string]any{"line": line})
+}
