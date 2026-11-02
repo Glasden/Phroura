@@ -360,6 +360,7 @@
   "fileFailed": "没能读取这个文件",
   "fileRetry": "重试",
   "fileDownload": "下载…",
+  "fileSaveAllFiles": "所有文件",
   "filePartHead": "只显示了开头 {shown}，文件有 {size}",
   "filePartTail": "只显示了末尾 {shown}，文件有 {size}",
   "fileShowHead": "显示开头",

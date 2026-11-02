@@ -5586,6 +5586,22 @@ func (msgs Messages) FileDownload() string {
 	return Catalog.Format(msgs.locale, "fileDownload", nil)
 }
 
+// FileSaveAllFiles says "All files"
+// in the language the app shows.
+//
+// The only file type in the native Save dialog that downloads open, so its
+// type list isn't empty.
+func FileSaveAllFiles() string { return In(i18n.Locale()).FileSaveAllFiles() }
+
+// FileSaveAllFiles says "All files"
+// in the language of msgs.
+//
+// The only file type in the native Save dialog that downloads open, so its
+// type list isn't empty.
+func (msgs Messages) FileSaveAllFiles() string {
+	return Catalog.Format(msgs.locale, "fileSaveAllFiles", nil)
+}
+
 // FilePartHead says "Showing the first {shown} of {size}"
 // in the language the app shows.
 //

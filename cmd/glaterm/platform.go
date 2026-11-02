@@ -12,6 +12,7 @@ import (
 	"glaterm/internal/app"
 	"glaterm/internal/localsave"
 	"glaterm/internal/textsafe/urltext"
+	"glaterm/internal/ui/locales"
 )
 
 // platform is the app's way to mygo's window (app.Platform). win is set on
@@ -97,9 +98,14 @@ func (p *page) View(c *ui.Context, slot ui.Element) {
 	})
 }
 
-// SaveFile blocks only its worker while the native dialog is open.
+// SaveFile blocks only its worker while the native dialog is open. The one
+// "All files" type is there so the dialog's type list isn't left empty.
 func (p *platform) SaveFile(name string) (string, error) {
-	return mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: p.win, DefaultPath: filepath.Join(downloadsDirectory(), localsave.Name(name))})
+	return mygo.Dialog.Save(mygo.SaveDialogOptions{
+		Parent:      p.win,
+		DefaultPath: filepath.Join(downloadsDirectory(), localsave.Name(name)),
+		Filters:     []mygo.FileFilter{{Name: locales.FileSaveAllFiles(), Extensions: []string{"*"}}},
+	})
 }
 
 func (p *platform) ShowInFolder(localPath string) { mygo.Shell.ShowItemInFolder(localPath) }

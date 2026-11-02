@@ -733,6 +733,8 @@
   "@fileRetry": {"description": "Button under fileFailed and browseFailed: read again."},
   "fileDownload": "Download…",
   "@fileDownload": {"description": "Button on a file or image tab that is not shown (binary, too large): save a copy on this computer."},
+  "fileSaveAllFiles": "All files",
+  "@fileSaveAllFiles": {"description": "The only file type in the native Save dialog that downloads open, so its type list isn't empty."},
   "filePartHead": "Showing the first {shown} of {size}",
   "@filePartHead": {"description": "Banner in a file tab when the file is longer than the viewer reads: it shows the beginning. shown and size are sizes, as \"1 MB\".", "placeholders": {"shown": {"type": "String", "example": "1 MB"}, "size": {"type": "String", "example": "38.2 MB"}}},
   "filePartTail": "Showing the last {shown} of {size}",
