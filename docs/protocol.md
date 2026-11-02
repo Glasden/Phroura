@@ -389,6 +389,9 @@ agent 识别规则（实现可扩展，至少包含）：
 ```
 
 - v1 只截可见视口（`WebView.CapturePage`）。整页截图、指定视口尺寸留给 v2。
+- 页面不在可见的标签里（标签在后台、右栏收起、会话不可见）时照样截图，不切换标签、不展开右栏：终端把它临时挂在不透明的界面元素下面，按右栏的尺寸排版，截完拆掉（S2，`spikes/02-background-web`）。窗口最小化或被别的窗口挡住不影响截图。
+- `scale` 是 PNG 的宽度除以视口的 DIP 宽度；`width`、`height` 是 PNG 的设备像素尺寸。
+- CapturePage 在 5 秒内没有结果时返回 `not_ready`。
 - 级别：截取的预览由本会话打开，或者目标是回环地址时为 `auto`；否则为 `confirm`，因为页面可能含有用户的私人内容。
 - 图片通过 SFTP 写入：先写临时文件，再 rename 到目标路径。
 
@@ -1177,7 +1180,7 @@ ESC ] 7717 ; glaterm ; <base64url(JSON-RPC 通知)> ESC \
 
 ## 附录 E：待定问题
 
-1. **WebView 隐藏时能否加载和截图**：右栏折叠、预览标签在后台或会话不可见时，网页能否加载、`WebView.CapturePage` 是否可用，需要在 mygo 上实测。不可用的话，截图时要么临时把预览渲染到屏幕外，要么返回 `not_ready`。
+1. **WebView 隐藏时能否加载和截图**（已实测，`spikes/02-background-web`）：后台的网页照常加载。截图不行：这一帧没有建 WebView 元素时，CapturePage 一直不返回，直到页面重新可见；从没显示过的页面返回的是 WebView2 默认尺寸的空白旧帧。照常布局再用不透明元素盖住时，截图正常、用户看不到变化，`preview.screenshot` 用这个办法截后台页面（见该方法的说明）。150% 缩放和窗口最小化时临时挂载的情形没有测。
 2. **Codex 沙箱**（已实测，`spikes/03-agent-sandbox`）：`read-only`、`workspace-write` 下连不上，`connect` 返回 `EPERM`；用户要配 `prefix_rule` 或打开沙箱网络，否则只能每次批准沙箱外执行（附录 C）。Claude Code 沙箱生效时同样拦（`EPERM`），`excludedCommands` 和 `allowAllUnixSockets` 两种放行都实测有效。
 3. **Codex 命令超时**：Codex 的命令默认超时可能短于 CLI 默认的 `--wait 60`。目前靠 `request.pending` 先打印 requestId 来兜底，需要实测 Codex 被超时杀掉时是否保留部分输出。
 4. **截图存放位置**：默认放在 `~/.glaterm/shots`。Claude Code 读取工作区以外的路径可能需要权限确认；是否改为默认存到项目内的 `.glaterm/`（并自动写入 `.gitignore`）。
