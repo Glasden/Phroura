@@ -39,7 +39,7 @@ func TestAgentInfos(t *testing.T) {
 	}
 	want := []Agent{
 		{Kind: AgentClaude, Name: "Claude Code", Icon: icons.Claude, Shown: true, Command: "claude", Roots: "~/.claude"},
-		{Kind: AgentCodex, Name: "Codex", Icon: icons.OpenAI, Shown: true, Command: "codex", Roots: "~/.codex"},
+		{Kind: AgentCodex, Name: "Codex", Icon: icons.OpenAI, Shown: true, Command: "codex --no-daemon", Roots: "~/.codex"},
 		// Listed for its settings and history, without a project-row button (ADR-0009).
 		{Kind: proto.AgentPi, Name: "pi", Icon: icons.Pi, Command: "pi", Roots: "~/.pi/agent"},
 	}

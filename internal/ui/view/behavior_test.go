@@ -368,7 +368,7 @@ func TestResumeCommand(t *testing.T) {
 		{Agent{Kind: AgentCodex, Command: "command codex --yolo"}, "command codex --yolo resume {id}"},
 		{Agent{Kind: AgentClaude, Command: "cs run --", Resume: "  cs resume {id} "}, "cs resume {id}"},
 		{Agent{Kind: AgentClaude, Command: "  "}, "claude --resume {id}"},
-		{Agent{Kind: AgentCodex}, "codex resume {id}"},
+		{Agent{Kind: AgentCodex}, "codex --no-daemon resume {id}"},
 		{Agent{Kind: "aider"}, ""},
 		{Agent{Kind: "aider", Command: "aider"}, ""},
 		{Agent{Kind: "aider", Command: "aider", Resume: "aider --load {id}"}, "aider --load {id}"},

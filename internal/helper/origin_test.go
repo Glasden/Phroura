@@ -181,7 +181,7 @@ func TestFindAgent(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			root := writeProcTree(t, tt.procs...)
-			got := findAgent(root, tt.start)
+			got, _ := findAgent(root, tt.start)
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("got %+v, want %+v", got, tt.want)
 			}
@@ -202,12 +202,41 @@ func TestReadStatMalformed(t *testing.T) {
 	}
 }
 
+func TestCodexSharedProcess(t *testing.T) {
+	for _, c := range []struct {
+		argv []string
+		want bool
+	}{
+		{[]string{"/home/u/.codex/packages/app-server-daemon/releases/0.162.1/bin/codex", "app-server", "--listen", "unix://", "--managed-daemon"}, true},
+		{[]string{"/home/my user/.codex/packages/app-server-daemon/releases/0.162.1/bin/codex", "app-server"}, true},
+		{[]string{"codex", "-c", "model=x", "app-server", "--managed-daemon"}, true},
+		{[]string{"codex", "app-server"}, true},
+		{[]string{"codex"}, false},
+		{[]string{"codex", "--no-daemon"}, false},
+		{[]string{"codex", "fix the app-server"}, false},
+		{[]string{"codex", "--no-daemon", "resume", "app-server"}, false},
+		{nil, false},
+	} {
+		if got := (codexAgent{}).SharedProcess(c.argv); got != c.want {
+			t.Errorf("SharedProcess(%q) = %v, want %v", c.argv, got, c.want)
+		}
+	}
+}
+
 func TestDetectOrigin(t *testing.T) {
 	procRoot := writeProcTree(t,
 		fakeProc{pid: 48211, ppid: 47002, comm: "bash"},
 		fakeProc{pid: 47002, ppid: 1, comm: "claude", cwd: "/home/u/proj"},
 	)
 	tab := "t_2"
+	daemonRoot := writeProcTree(t,
+		fakeProc{pid: 52001, ppid: 51000, comm: "bash", cmdline: []string{"/bin/bash", "-c", "phroura preview 5173"}},
+		fakeProc{pid: 51000, ppid: 50000, comm: "codex", cwd: "/srv/app", cmdline: []string{
+			"/home/u/.codex/packages/app-server-daemon/releases/0.162.1/bin/codex", "app-server", "--listen", "unix:///home/u/.codex/app-server.sock", "--managed-daemon"}},
+		fakeProc{pid: 50000, ppid: 1, comm: "codex", cmdline: []string{"codex"}},
+		fakeProc{pid: 53001, ppid: 53000, comm: "bash"},
+		fakeProc{pid: 53000, ppid: 1, comm: "codex", cwd: "/srv/app", cmdline: []string{"codex", "--no-daemon"}},
+	)
 	tests := []struct {
 		name string
 		env  Env
@@ -237,6 +266,37 @@ func TestDetectOrigin(t *testing.T) {
 				ProcRoot: procRoot,
 			},
 			want: proto.Origin{PID: 777, Tab: &tab, Via: proto.ViaCLI},
+		},
+		{
+			// Codex's app-server daemon runs hooks and agent commands with the
+			// environment of the TUI that started it: pane %2, not this one.
+			name: "under Codex's shared daemon",
+			env: Env{
+				Getenv:   mapEnv(map[string]string{"TMUX": "/tmp/tmux-1000/default,12345,0", "TMUX_PANE": "%2", "PHROURA_TAB": "t_1"}),
+				Getwd:    func() (string, error) { return "/srv/app", nil },
+				Getppid:  func() int { return 52001 },
+				ProcRoot: daemonRoot,
+			},
+			want: proto.Origin{
+				PID: 52001, CWD: "/srv/app",
+				Agent: &proto.AgentOrigin{Kind: proto.AgentCodex, Name: "codex", PID: 51000, CWD: "/srv/app"},
+				Via:   proto.ViaCLI,
+			},
+		},
+		{
+			name: "Codex with --no-daemon keeps the pane",
+			env: Env{
+				Getenv:   mapEnv(map[string]string{"TMUX": "/tmp/tmux-1000/default,12345,0", "TMUX_PANE": "%24"}),
+				Getwd:    func() (string, error) { return "/srv/app", nil },
+				Getppid:  func() int { return 53001 },
+				ProcRoot: daemonRoot,
+			},
+			want: proto.Origin{
+				PID: 53001, CWD: "/srv/app",
+				Tmux:  &proto.TmuxOrigin{Pane: "%24", Socket: "/tmp/tmux-1000/default"},
+				Agent: &proto.AgentOrigin{Kind: proto.AgentCodex, Name: "codex", PID: 53000, CWD: "/srv/app"},
+				Via:   proto.ViaCLI,
+			},
 		},
 		{
 			name: "TMUX without commas",

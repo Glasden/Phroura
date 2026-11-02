@@ -3,6 +3,7 @@ package helper
 import (
 	"encoding/json"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +16,16 @@ func (codexAgent) Kind() string { return proto.AgentCodex }
 
 func (codexAgent) MatchProcess(comm, _ string) bool {
 	return comm == "codex" || strings.HasPrefix(comm, "codex-")
+}
+
+// SharedProcess is Codex's app-server: by default the TUI starts one as a
+// daemon that outlives it and that every later TUI uses, and hooks, notify
+// and the agent's commands run there (spikes/04-codex-hooks). The
+// subcommand is matched by position, so a prompt that mentions it, as in
+// codex "fix the app-server", is still a TUI; a daemon is also told by its
+// flag, whatever global options come first.
+func (codexAgent) SharedProcess(argv []string) bool {
+	return len(argv) > 1 && argv[1] == "app-server" || slices.Contains(argv, "--managed-daemon")
 }
 
 func (codexAgent) FindTranscripts(s *sessionScan, root string, since time.Time) {

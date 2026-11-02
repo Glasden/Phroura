@@ -57,15 +57,16 @@
 - 处理器的定义一经发布即冻结，setup 永不删除、不重排条目。原因是信任键含组和处理器的下标，哈希又覆盖处理器的内容：改动会被判为 Modified，要用户重新信任；删除会让排在后面的用户条目下标移位，信任随之失效。
 - 信任状态只读检查 `config.toml`，永不写入 trusted_hash，也不计算 Codex 的哈希。
 - notify 保留，是 hooks 未被信任时回合结束的唯一来源。`phroura hook codex` 后面有参数时按 notify 读最后一个参数，没有参数时从 stdin 读。
-- 先做 spike（`spikes/04-codex-hooks`），用隔离的 `CODEX_HOME` 实测以下几项：
-  - `hooks.json` 能不能解析；
-  - 信任键的格式；
-  - `/hooks` 的批准流程；
-  - hook 环境里有没有 `TMUX_PANE`；
-  - 子代理和压缩时的 SessionStart；
-  - hook 的 `session_id`、notify 的 `thread-id`、rollout 的 id 是否相同。
-
-  spike 有结论前，本 ADR 不采纳。
+- spike（`spikes/04-codex-hooks`，Codex 0.162.1，隔离的 `CODEX_HOME`）的结论：
+  - 7 个事件都能解析。未知的事件名、组和处理器里未知的键会被忽略；顶层出现未知的键或未知的处理器 type，整个文件作废，所以 setup 遇到这两种情况报冲突、不写。
+  - 信任键是 `<CODEX_HOME 的真实路径>/hooks.json:<蛇形事件名>:<组>:<序号>`。用户在 `/hooks` 里关掉的条目记为 `enabled = false`，setup 报"待批准"并说明是用户关的。`[features]` 里 `hooks = false` 会静默关掉所有 hook，setup 报冲突。
+  - hook 的 `session_id`、notify 的 `thread-id`、rollout 的 id 相同。子代理没有 SessionStart 和 Stop，它的 UserPromptSubmit、PostToolUse 带父会话的 `session_id` 和自己的 `agent_id`；这两种带 `agent_id` 的不上报，否则父会话会在子代理跑完后停在 running。
+  - SessionStart 不在 TUI 启动时发，而在第一回合的 UserPromptSubmit 前一刻发。
+  - 拒绝批准或按 Esc 只有 Interrupt、没有 Stop，所以 Interrupt 映射为 idle。
+  - 每个会话第一回合还有一条生成标题的内部线程的 notify，`thread-id` 不同、没有记录文件。只靠 notify 时，会话记录的 id 可能被它短暂盖掉，下一回合恢复；接受这个瑕疵。
+- **Codex 的共享 daemon。** Codex 的 TUI 默认把会话交给一个共享的 app-server daemon，hook、notify 和 agent 执行的命令都在 daemon 里运行，继承的是第一个启动它的 TUI 的环境：`TMUX_PANE`、`PHROURA_TAB` 指向别的窗格，状态和通道 A 的请求会归到别的会话。处理分两层：
+  - helper 在父进程链上认出 Codex 的 app-server 时，不报环境里的 tmux 和标签页（protocol §5.2），宁可解析不到会话，也不报错会话；
+  - 终端默认用 `codex --no-daemon` 启动和恢复，每个会话一个进程，环境就是自己窗格的。用户可以在设置里改回 `codex`，代价是 Codex 会话的状态和请求解析不到会话。没有这个参数的旧版 Codex 要用户自己改启动命令。
 
 **pi 是第三个 agent。**
 
@@ -97,7 +98,7 @@
 3. agy：先写 ADR 放宽不变量 6，允许 hook 输出固定的 JSON 回复。
 4. dsh：一个进程对应多个对话，恢复只能打开网页界面。
 
-**取代。** ADR-0006 里"默认是 `claude`、`codex`；恢复命令默认是启动命令加 `--resume {id}`、`resume {id}`"一条，改为取 `view.AgentInfo` 的默认值。采纳时只改 ADR-0006 的状态行。
+**取代。** ADR-0006 里"默认是 `claude`、`codex`；恢复命令默认是启动命令加 `--resume {id}`、`resume {id}`"一条，改为取 `view.AgentInfo` 的默认值，Codex 的默认启动命令因此是 `codex --no-daemon`。采纳时只改 ADR-0006 的状态行。
 
 ## 后果
 

@@ -66,6 +66,14 @@ type setupTarget struct {
 	Transform  func(old []byte) ([]byte, error) // errors contain only fixed messages
 }
 
+// sharedHost is an agent whose process may serve sessions in several panes,
+// so that its environment, which hooks and the commands it runs inherit,
+// names whichever pane started it, not the session at hand.
+type sharedHost interface {
+	agentAdapter
+	SharedProcess(argv []string) bool
+}
+
 // Order is process detection priority.
 var agentAdapters = []agentAdapter{claudeAgent{}, codexAgent{}, geminiAgent{}, piAgent{}}
 

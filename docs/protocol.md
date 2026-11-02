@@ -245,6 +245,8 @@ agent 识别规则（实现可扩展，至少包含）：
 
 沿父进程链向上最多走 32 层，遇到 tmux server 或 pid 1 停止。
 
+识别到的 agent 进程如果是几个会话共用的（目前只有 Codex 的 app-server daemon：kind 为 `codex`，第一个参数是 `app-server` 或任一参数是 `--managed-daemon`），它的环境属于第一个启动它的窗格，不属于当前会话。这时 `tmux`、`tab` 一律为 null，会话解析不到，而不是解析成别的会话（ADR-0009）。终端默认用 `codex --no-daemon` 启动 Codex，避开 daemon。
+
 ### 5.3 权限分级
 
 每个方法有一个默认级别（§5.5 总表），用户可在设置中逐方法改为 `auto` / `confirm` / `disabled`。改动受**下限**约束：
@@ -851,7 +853,7 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - `title` 去掉控制字符、连续空白并成一个空格，截断到 80 字符。终端照样按不可信文本显示。
 - 按 agent 写适配器，目前三个：
   - **Claude Code**：`<root>/projects/*/*.jsonl`（子目录里的子代理记录不算），`id` 是文件名去掉 `.jsonl`。`cwd` 和 `startedAt` 取开头第一条带它们的记录（目录名的编码有损，不可靠）；`updatedAt` 取结尾最后一条带 `timestamp` 的记录，没有就用 mtime。`title` 依次取：结尾里最后一条 `type: "ai-title"` 的 `aiTitle`；`type: "summary"` 的 `summary`；开头里第一条用户消息（`type: "user"`，不是 `isMeta`、`isSidechain`，内容是字符串或第一个 `text` 块，不以 `<` 开头）。开头读不到 `cwd` 的文件跳过。默认的恢复命令是 `claude --resume <id>`。
-  - **Codex**：`<root>/sessions/**/rollout-*.jsonl`，首行 `type: "session_meta"` 的 `payload` 里有 `id`、`cwd`、`timestamp`（作 `startedAt`）；`updatedAt` 用 mtime。`payload.source` 是对象（子代理）、为 `"exec"` 或 `"mcp"`、或带 `parent_thread_id` 的跳过。`title` 依次取：`<root>/session_index.jsonl` 里该 `id` 最后一条的 `thread_name`；`<root>/history.jsonl` 里该会话（`session_id`）第一条的 `text`。这两个索引各只读结尾最多 1 MiB。默认的恢复命令是 `codex resume <id>`。
+  - **Codex**：`<root>/sessions/**/rollout-*.jsonl`，首行 `type: "session_meta"` 的 `payload` 里有 `id`、`cwd`、`timestamp`（作 `startedAt`）；`updatedAt` 用 mtime。`payload.source` 是对象（子代理）、为 `"exec"` 或 `"mcp"`、或带 `parent_thread_id` 的跳过。`title` 依次取：`<root>/session_index.jsonl` 里该 `id` 最后一条的 `thread_name`；`<root>/history.jsonl` 里该会话（`session_id`）第一条的 `text`。这两个索引各只读结尾最多 1 MiB。默认的恢复命令是 `codex --no-daemon resume <id>`（§5.2）。
   - **pi**：`<root>/sessions/*/*.jsonl`，首行 `type: "session"` 里有 `id`、`cwd`、`timestamp`（作 `startedAt`），首行不是它或缺 `id`、`cwd` 的文件跳过。`updatedAt` 取结尾最后一条带 `timestamp` 的记录，没有就用 mtime。`title` 依次取：最后一条 `type: "session_info"` 的 `name`（先找结尾，再找开头）；开头里第一条 `type: "message"`、`message.role` 为 `user` 的消息的第一个 `text` 块。默认的恢复命令是 `pi --session <id>`。
 - 这些都是 agent 的**内部格式**，随版本变化。适配器只读记录文件开头和结尾各最多 64 KiB 和文件 mtime；某一行解析失败只跳过这一行，整个文件读不出需要的字段就跳过该文件，不让整个调用失败。
 - 按 `(路径, mtime, size)` 缓存解析结果。

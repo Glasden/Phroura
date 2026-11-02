@@ -23,6 +23,11 @@ const (
 // process and the working directory, the tmux pane from $TMUX and
 // $TMUX_PANE, the tab from $PHROURA_TAB, and the coding agent found among
 // the ancestors in /proc. It never calls tmux. Via is proto.ViaCLI.
+//
+// Under an agent process that serves several panes (Codex's app-server
+// daemon) the environment is the one that process started with, naming
+// whichever pane started it: the pane and the tab are left out rather than
+// routing to the wrong session (spikes/04-codex-hooks).
 func DetectOrigin(env Env) proto.Origin {
 	o := proto.Origin{PID: env.getppid(), CWD: env.getwd(), Via: proto.ViaCLI}
 	if t := env.getenv("TMUX"); t != "" {
@@ -33,36 +38,43 @@ func DetectOrigin(env Env) proto.Origin {
 		o.Tab = &tab
 	}
 	if env.ProcRoot != "" {
-		o.Agent = findAgent(env.ProcRoot, o.PID)
+		var shared bool
+		o.Agent, shared = findAgent(env.ProcRoot, o.PID)
+		if shared {
+			o.Tmux, o.Tab = nil, nil
+		}
 	}
 	return o
 }
 
 // findAgent walks up the process tree from pid, at most maxAncestors
-// processes, and returns the first coding agent on the way. It stops at
-// pid 1, at the tmux server, which is above every pane, and at a process
-// whose stat it cannot read.
-func findAgent(procRoot string, pid int) *proto.AgentOrigin {
+// processes, and returns the first coding agent on the way, and whether
+// that process serves several panes. It stops at pid 1, at the tmux
+// server, which is above every pane, and at a process whose stat it cannot
+// read.
+func findAgent(procRoot string, pid int) (agent *proto.AgentOrigin, shared bool) {
 	for range maxAncestors {
 		if pid <= 1 {
-			return nil
+			return nil, false
 		}
 		dir := path.Join(procRoot, strconv.Itoa(pid)) // a server path: package path (AGENTS.md invariant 1)
 		comm, ppid, ok := readStat(path.Join(dir, "stat"))
 		if !ok || strings.HasPrefix(comm, "tmux") {
-			return nil
+			return nil, false
 		}
 		// An unreadable cmdline reads as empty: comm can still match.
-		if kind := agentKind(comm, readCmdline(path.Join(dir, "cmdline"))); kind != "" {
+		argv := readArgv(path.Join(dir, "cmdline"))
+		if kind := agentKind(comm, strings.TrimSpace(strings.Join(argv, " "))); kind != "" {
 			cwd, err := os.Readlink(path.Join(dir, "cwd"))
 			if err != nil {
 				cwd = ""
 			}
-			return &proto.AgentOrigin{Kind: kind, Name: comm, PID: pid, CWD: cwd}
+			host, ok := lookupAdapter(kind).(sharedHost)
+			return &proto.AgentOrigin{Kind: kind, Name: comm, PID: pid, CWD: cwd}, ok && host.SharedProcess(argv)
 		}
 		pid = ppid
 	}
-	return nil
+	return nil, false
 }
 
 // agentKind returns the kind of agent a process is (§5.2), or "".
@@ -103,11 +115,21 @@ func readStat(name string) (comm string, ppid int, ok bool) {
 // readCmdline returns the command line of a process from its
 // /proc/<pid>/cmdline, arguments joined by spaces; "" when unreadable.
 func readCmdline(name string) string {
+	return strings.TrimSpace(strings.Join(readArgv(name), " "))
+}
+
+// readArgv returns the arguments of a process from its /proc/<pid>/cmdline,
+// which ends each with a NUL; nil when unreadable or empty.
+func readArgv(name string) []string {
 	b, err := readFileLimit(name, maxCmdlineSize)
 	if err != nil {
-		return ""
+		return nil
 	}
-	return strings.TrimSpace(strings.ReplaceAll(string(b), "\x00", " "))
+	s := strings.TrimRight(string(b), "\x00")
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "\x00")
 }
 
 // readFileLimit reads at most limit bytes of a file. Files in /proc

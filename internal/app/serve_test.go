@@ -127,7 +127,7 @@ func TestServeSessions(t *testing.T) {
 
 	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "/home/u/web", Agent: view.AgentCodex})
 	until(t, p.drain, func() bool { return len(f.sent()) == 1 && a.hasRow("ph-web-2") })
-	want := proto.TmuxNewSessionParams{Name: "ph-web-2", CWD: "/home/u/web", Input: "codex", Options: map[string]string{"status": "off"}}
+	want := proto.TmuxNewSessionParams{Name: "ph-web-2", CWD: "/home/u/web", Input: "codex --no-daemon", Options: map[string]string{"status": "off"}}
 	if got := f.sent()[0]; !reflect.DeepEqual(got, want) {
 		t.Errorf("sent %+v, want %+v", got, want)
 	}
