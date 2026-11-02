@@ -1,8 +1,11 @@
 package helper
 
 import (
+	"bytes"
+	"encoding/json"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"phroura/internal/proto"
@@ -102,6 +105,32 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 	}
 	if !slices.Equal(piHookEvents, wantPiEvents) || !slices.Equal(pi.HookEvents(hookLastArg), wantPiEvents) || len(pi.HookEvents(hookStdin)) != 0 {
 		t.Errorf("pi events = %v, want %v", piHookEvents, wantPiEvents)
+	}
+	if bytes.Count(piExtensionTemplate, []byte("/*EVENTS*/")) != 1 {
+		t.Fatal("pi extension must have exactly one events placeholder")
+	}
+	extension := piExtension()
+	marker, _, _ := bytes.Cut(piExtensionTemplate, []byte{'\n'})
+	first, _, _ := bytes.Cut(extension, []byte{'\n'})
+	if !bytes.HasPrefix(first, []byte("// phroura:managed")) || !bytes.Equal(first, marker) {
+		t.Fatal("rendered pi extension lost its ownership marker")
+	}
+	var subscriptions []string
+	lines := 0
+	for _, line := range strings.Split(string(extension), "\n") {
+		if raw, ok := strings.CutPrefix(line, "const events: string[] = "); ok {
+			lines++
+			if err := json.Unmarshal([]byte(strings.TrimSuffix(raw, ";")), &subscriptions); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var eventNames []string
+	for _, event := range piHookEvents {
+		eventNames = append(eventNames, event.Name)
+	}
+	if lines != 1 || !slices.Equal(subscriptions, eventNames) {
+		t.Errorf("pi subscriptions = %v, want %v", subscriptions, eventNames)
 	}
 
 	settings, err := setupClaudeHooks([]byte("{}"))

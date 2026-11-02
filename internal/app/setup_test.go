@@ -49,11 +49,11 @@ func TestSetupDirs(t *testing.T) {
 	agents := []view.Agent{{Kind: proto.AgentClaude, Roots: "~/.profiles/*\n~/custom\n/home/u/.claude\nrelative\n/home/u/a ' $(x)\n/home/u/control\x00"}, {Kind: proto.AgentCodex, Roots: "~/slots/*\nrelative\n~/codex-alt\n/ignored"}}
 	o, ok := setupDirs("/home/u", agents, map[string][]string{proto.AgentClaude: {"/home/u/hook", "~/custom"}}, []proto.AgentSession{{Agent: proto.AgentClaude, Root: "/home/u/.profiles/slot"}, {Agent: proto.AgentCodex, Root: "/not-claude"}})
 	want := []string{"/home/u/.claude", "/home/u/.profiles/slot", "/home/u/a ' $(x)", "/home/u/custom", "/home/u/hook"}
-	if !ok || !slices.Equal(o.Dirs[proto.AgentClaude], want) || !slices.Equal(o.Dirs[proto.AgentCodex], []string{"/home/u/codex-alt"}) || !o.Check {
+	if !ok || !slices.Equal(o.Dirs[proto.AgentClaude], want) || !slices.Equal(o.Dirs[proto.AgentCodex], []string{"/home/u/codex-alt"}) || !slices.Equal(o.Dirs[proto.AgentPi], []string{"/home/u/.pi/agent"}) || !o.Check {
 		t.Fatalf("dirs %+v (%v)", o, ok)
 	}
 	fallback, ok := setupDirs("/home/u", nil, nil, nil)
-	if !ok || !slices.Equal(fallback.Dirs[proto.AgentClaude], []string{"/home/u/.claude"}) || !slices.Equal(fallback.Dirs[proto.AgentCodex], []string{"/home/u/.codex"}) {
+	if !ok || !slices.Equal(fallback.Dirs[proto.AgentClaude], []string{"/home/u/.claude"}) || !slices.Equal(fallback.Dirs[proto.AgentCodex], []string{"/home/u/.codex"}) || !slices.Equal(fallback.Dirs[proto.AgentPi], []string{"/home/u/.pi/agent"}) {
 		t.Fatal(fallback, ok)
 	}
 	for _, home := range []string{"", "~", "relative", "/home/\nsecret", "/home/*"} {

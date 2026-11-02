@@ -2,6 +2,7 @@ package helper
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/json"
 	"path"
 	"time"
@@ -10,6 +11,34 @@ import (
 )
 
 type piAgent struct{}
+
+//go:embed agentdocs/pi-extension.ts
+var piExtensionTemplate []byte
+
+func piExtension() []byte {
+	names := make([]string, 0, len(piHookEvents))
+	for _, event := range piHookEvents {
+		names = append(names, event.Name)
+	}
+	events, _ := json.Marshal(names)
+	return bytes.Replace(piExtensionTemplate, []byte("/*EVENTS*/"), events, 1)
+}
+
+func setupPiExtension(old []byte) ([]byte, error) {
+	marker, _, _ := bytes.Cut(piExtensionTemplate, []byte{'\n'})
+	first, _, _ := bytes.Cut(old, []byte{'\n'})
+	if !bytes.Equal(first, marker) {
+		return nil, setupConflict("existing extensions/phroura.ts was not written by phroura; rename or remove it")
+	}
+	return piExtension(), nil
+}
+
+func (piAgent) SetupTargets(_ string, _ setupEnv) []setupTarget {
+	return []setupTarget{
+		{Kind: proto.SetupHooks, Name: "extensions/phroura.ts", Missing: piExtension(), Transform: setupPiExtension},
+		{Kind: proto.SetupDocs, Name: "skills/phroura/SKILL.md", Transform: func([]byte) ([]byte, error) { return setupSkill, nil }},
+	}
+}
 
 func (piAgent) Kind() string { return proto.AgentPi }
 

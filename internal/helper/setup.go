@@ -188,7 +188,11 @@ func (c *cli) setupDir(r *proto.SetupReport, installer setupInstaller, dir strin
 	}
 }
 
-var errSetupConflict = errors.New("Codex notify has only one slot; merge the existing notify command manually")
+type setupConflict string
+
+func (e setupConflict) Error() string { return string(e) }
+
+const errSetupConflict setupConflict = "Codex notify has only one slot; merge the existing notify command manually"
 
 func setupFile(agent, name, mode string, target setupTarget) proto.SetupTarget {
 	t := proto.SetupTarget{Agent: agent, Kind: target.Kind, Path: name, Status: proto.SetupError, Action: proto.SetupNone}
@@ -214,7 +218,8 @@ func setupFile(agent, name, mode string, target setupTarget) proto.SetupTarget {
 	next, err := target.Transform(input)
 	if err != nil {
 		t.Message = err.Error() // transforms return fixed messages, never config values.
-		if errors.Is(err, errSetupConflict) {
+		var conflict setupConflict
+		if errors.As(err, &conflict) {
 			t.Status = proto.SetupConflict
 		}
 		return t

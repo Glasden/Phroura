@@ -14,15 +14,18 @@ import (
 
 func TestSetupReportFromHelper(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
-		claude, codex string
+		name              string
+		claude, codex, pi string
 	}{
-		{"both exist", "directory", "directory"},
-		{"both missing", "missing", "missing"},
-		{"only claude", "directory", "missing"},
-		{"only codex", "missing", "directory"},
-		{"unusable claude", "file", "directory"},
-		{"unusable codex", "directory", "file"},
+		{"both exist", "directory", "directory", "missing"},
+		{"both missing", "missing", "missing", "missing"},
+		{"only claude", "directory", "missing", "missing"},
+		{"only codex", "missing", "directory", "missing"},
+		{"unusable claude", "file", "directory", "missing"},
+		{"unusable codex", "directory", "file", "missing"},
+		{"all exist", "directory", "directory", "directory"},
+		{"only pi", "missing", "missing", "directory"},
+		{"unusable pi", "directory", "directory", "file"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
@@ -34,18 +37,18 @@ func TestSetupReportFromHelper(t *testing.T) {
 			}
 			opts := deploy.SetupOptions{Check: true, Dirs: map[string][]string{}}
 			args := []string{"setup", "--json", "--check"}
+			states := map[string]string{proto.AgentClaude: tc.claude, proto.AgentCodex: tc.codex, proto.AgentPi: tc.pi}
 			for _, spec := range proto.SetupAgents() {
 				dir := path.Join(home, spec.SetupDefault)
-				state := tc.claude
-				if spec.Kind == proto.AgentCodex {
-					state = tc.codex
-				}
-				switch state {
+				switch states[spec.Kind] {
 				case "directory":
 					if err := os.MkdirAll(dir, 0o700); err != nil {
 						t.Fatal(err)
 					}
 				case "file":
+					if err := os.MkdirAll(path.Dir(dir), 0o700); err != nil {
+						t.Fatal(err)
+					}
 					if err := os.WriteFile(dir, []byte("not a directory"), 0o600); err != nil {
 						t.Fatal(err)
 					}
@@ -56,7 +59,7 @@ func TestSetupReportFromHelper(t *testing.T) {
 			var out, stderr bytes.Buffer
 			code := helper.Run(helper.Env{Getenv: os.Getenv}, args, &out, &stderr)
 			wantCode := 0
-			if tc.claude == "file" || tc.codex == "file" {
+			if tc.claude == "file" || tc.codex == "file" || tc.pi == "file" {
 				wantCode = 1
 			}
 			if code != wantCode {

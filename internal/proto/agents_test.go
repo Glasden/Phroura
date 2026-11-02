@@ -73,7 +73,7 @@ func TestAgentSpecs(t *testing.T) {
 			t.Errorf("setup specification differs for %q", s.Kind)
 		}
 	}
-	if !slices.Equal(gotSetupKinds, setupKinds) || !slices.Equal(gotSetupKinds, []string{AgentClaude, AgentCodex}) {
+	if !slices.Equal(gotSetupKinds, setupKinds) || !slices.Equal(gotSetupKinds, []string{AgentClaude, AgentCodex, AgentPi}) {
 		t.Errorf("setup kinds = %v, specifications = %v", gotSetupKinds, setupKinds)
 	}
 	for _, kind := range []string{"", AgentOther, "cursor", "Claude", "bad kind"} {

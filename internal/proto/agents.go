@@ -59,7 +59,12 @@ var Agents = []AgentSpec{
 		SetupMaxDirs: 1, SetupEnv: "CODEX_HOME", SetupDefault: ".codex",
 	},
 	{Kind: AgentGemini},
-	{Kind: AgentPi, Hooks: true, Sessions: true, DefaultRoots: []string{"~/.pi/agent"}, TranscriptDir: "sessions"},
+	{
+		Kind: AgentPi, Hooks: true, Sessions: true,
+		DefaultRoots: []string{"~/.pi/agent"}, TranscriptDir: "sessions",
+		SetupFiles:   []SetupFile{{SetupHooks, "extensions/phroura.ts"}, {SetupDocs, "skills/phroura/SKILL.md"}},
+		SetupMaxDirs: 1, SetupEnv: "PI_CODING_AGENT_DIR", SetupDefault: ".pi/agent",
+	},
 }
 
 // LookupAgent returns the registered specification for kind.
