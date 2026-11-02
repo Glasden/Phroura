@@ -33,6 +33,7 @@ type browseServer struct {
 	listError  atomic.Bool
 	stats      atomic.Int32
 	targetDirs map[string]bool
+	replaced   atomic.Bool
 }
 
 func (f *browseServer) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
@@ -52,6 +53,9 @@ func (f *browseServer) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 		return out, nil
 	}
 	f.stats.Add(1)
+	if r.Filepath == "/project" && f.replaced.Load() {
+		return fileTestList{fileTestInfo{name: "project"}}, nil
+	}
 	if r.Method == "Stat" && f.targetDirs[r.Filepath] {
 		return fileTestList{fileTestInfo{name: "link", mode: fs.ModeDir}}, nil
 	}
@@ -443,4 +447,64 @@ func TestServerPathTypedInput(t *testing.T) {
 	if a.browseFor("one").browse.Dir != "/project/sub" {
 		t.Fatal("typed relative path did not use shown session's project")
 	}
+}
+
+func TestBrowseBackgroundFileDoesNotTakeOver(t *testing.T) {
+	for _, trigger := range []string{"event", "ready", "refresh"} {
+		t.Run(trigger, func(t *testing.T) {
+			f := &browseServer{dirs: map[string]fileTestList{"/project": {}}, fileServer: fileServer{data: map[string][]byte{"/other": []byte("reading")}}}
+			a, p, c := browseApp(t, f)
+			a.openBrowse("one", "/project", "")
+			tab := a.browseFor("one")
+			until(t, p.drain, func() bool { return tab.browse.State == view.BrowseLoaded })
+			a.openFile("one", "/other", 0, true)
+			a.workers.Wait()
+			p.drain()
+			a.m.Right.Inbox, a.m.Panes.RightHidden = true, true
+			chosen := a.m.Right.Chosen
+			f.replaced.Store(true)
+			switch trigger {
+			case "event":
+				c.watches["/project"].id = "test"
+				a.dispatchFS(c, chanb.FSEvent{Watch: "test", Overflow: true})
+			case "ready":
+				a.browsesDisconnected(c)
+				a.watchesReady(c)
+			case "refresh":
+				a.do(view.Action{Kind: view.DoBrowseRefresh, Tab: tab.id})
+			}
+			until(t, p.drain, func() bool { return tab.browse.State == view.BrowseNotFound })
+			if a.browseFor("one") != tab || len(a.m.Right.Tabs) != 2 || a.m.Right.Chosen != chosen || !a.m.Right.Inbox || !a.m.Panes.RightHidden {
+				t.Fatal("background file result changed the tab, selection, inbox or layout")
+			}
+		})
+	}
+}
+
+func TestBrowseWatchEndedRefreshRecovery(t *testing.T) {
+	f := &browseServer{dirs: map[string]fileTestList{"/project": {fileTestInfo{name: "a"}}}}
+	a, p, c := browseApp(t, f)
+	serve := &fileServe{}
+	startFileServe(a, c, serve)
+	readyFileServe(t, p, c)
+	a.openBrowse("one", "/project", "")
+	tab := a.browseFor("one")
+	until(t, p.drain, func() bool { return tab.browse.State == view.BrowseLoaded && c.watches["/project"].id != "" })
+	f.missing.Store(true)
+	serve.notify(t, proto.FSChangedParams{WatchID: "w_1", Paths: []string{}, Ended: true, Overflow: true})
+	until(t, p.drain, func() bool { return tab.connection == nil })
+	a.workers.Wait()
+	p.drain()
+	if tab.stop != nil || c.watches["/project"] != nil {
+		t.Fatal("Ended retained the consumer's watch")
+	}
+	f.missing.Store(false)
+	a.do(view.Action{Kind: view.DoBrowseRefresh, Tab: tab.id})
+	until(t, p.drain, func() bool { return c.watches["/project"] != nil && c.watches["/project"].id != "" })
+	if tab.connection != c || tab.stop == nil || serve.watches.Load() != 2 {
+		t.Fatal("refresh did not subscribe again after directory recovery")
+	}
+	f.version.Store(1)
+	serve.notify(t, proto.FSChangedParams{WatchID: "w_2", Paths: []string{"new1"}})
+	until(t, p.drain, func() bool { return len(tab.browse.Entries) == 2 })
 }

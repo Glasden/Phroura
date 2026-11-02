@@ -12,10 +12,10 @@ import (
 // intent and subscribe again on a replacement connection's Ready (filesReady).
 // chanb itself restores IDs across serve restarts on the same SSH connection.
 type dirWatch struct {
-	dir, id         string
-	pending, failed bool
-	next            uint64
-	subscribers     map[uint64]func(chanb.FSEvent)
+	dir, id                  string
+	pending, failed, waiting bool
+	next, slotEpoch          uint64
+	subscribers              map[uint64]func(chanb.FSEvent)
 }
 
 // watchDir and the returned idempotent stop function run on the UI thread.
@@ -54,6 +54,10 @@ func (a *App) watchDir(c *connection, dir string, fn func(chanb.FSEvent)) func()
 }
 
 func (a *App) unwatch(c *connection, id string) {
+	if !a.live(c) {
+		return
+	}
+	retireWatchID(c, id)
 	s := c.serveClient()
 	if s == nil || c.ctx.Err() != nil {
 		return
@@ -63,20 +67,22 @@ func (a *App) unwatch(c *connection, id string) {
 		defer cancel()
 		if err := s.Unwatch(ctx, id); err != nil {
 			a.logf("directory unwatch failed (%s)", codeReason(err))
+		} else {
+			a.o.Platform.Post(func() { a.retryWaitingWatches(c) })
 		}
 	})
 }
 
 func (a *App) startWatch(c *connection, w *dirWatch) {
 	s := c.serveClient()
-	if !a.live(c) || s == nil || w.pending || w.failed || w.id != "" || len(w.subscribers) == 0 {
+	if !a.live(c) || s == nil || w.pending || w.failed || w.waiting || w.id != "" || len(w.subscribers) == 0 {
 		return
 	}
 	if _, ready := s.Hello(); !ready {
 		return
 	}
 	w.pending = true
-	epoch := c.watchEpoch
+	epoch, slotEpoch := c.watchEpoch, w.slotEpoch
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 		defer cancel()
@@ -84,6 +90,7 @@ func (a *App) startWatch(c *connection, w *dirWatch) {
 		id, _, err := s.Watch(ctx, proto.FSWatchParams{Path: w.dir, Recursive: &recursive})
 		a.o.Platform.Post(func() {
 			w.pending = false
+			defer pruneWatchEarly(c)
 			if !a.live(c) || c.watches[w.dir] != w || len(w.subscribers) == 0 {
 				if c.watches[w.dir] == w {
 					delete(c.watches, w.dir)
@@ -98,15 +105,23 @@ func (a *App) startWatch(c *connection, w *dirWatch) {
 				a.logf("directory watch failed (%s)", codeReason(err))
 				if pe, ok := proto.AsError(err); ok {
 					switch pe.Code {
-					case proto.CodeNotFound, proto.CodeTooLarge, proto.CodeInvalidParams, proto.CodeUnsupported, proto.CodeMethodNotFound:
+					case proto.CodeNotFound, proto.CodeInvalidParams, proto.CodeUnsupported, proto.CodeMethodNotFound:
 						w.failed = true
+					case proto.CodeTooLarge:
+						w.waiting = true
 					case proto.CodeNotReady:
 						// Ready's UI post may have overtaken this failed Watch's post.
 						a.startWatch(c, w)
 						return
 					}
 				}
-				if !w.failed && c.watchEpoch != epoch {
+				if c.watchEpoch != epoch {
+					// Ready may overtake this reply, including a permanent
+					// failure from the previous serve instance.
+					w.failed, w.waiting = false, false
+					a.startWatch(c, w)
+				} else if w.waiting && w.slotEpoch != slotEpoch {
+					w.waiting = false
 					a.startWatch(c, w)
 				}
 				return
@@ -123,6 +138,7 @@ func (a *App) startWatch(c *connection, w *dirWatch) {
 func (a *App) watchesReady(c *connection) {
 	c.watchEpoch++
 	for _, w := range c.watches {
+		w.failed, w.waiting = false, false
 		a.startWatch(c, w)
 	}
 	a.filesReady(c)
@@ -130,7 +146,10 @@ func (a *App) watchesReady(c *connection) {
 }
 
 func (a *App) dispatchFS(c *connection, e chanb.FSEvent) {
-	if !a.live(c) {
+	if !a.live(c) || e.Watch == "" {
+		return
+	}
+	if cached, ok := c.watchEarly[e.Watch]; ok && cached.Watch == "" {
 		return
 	}
 	for dir, w := range c.watches {
@@ -140,6 +159,7 @@ func (a *App) dispatchFS(c *connection, e chanb.FSEvent) {
 		if e.Ended {
 			delete(c.watches, dir)
 			w.id = ""
+			retireWatchID(c, e.Watch)
 		}
 		// Callbacks may remove themselves or other subscribers.
 		callbacks := make(map[uint64]func(chanb.FSEvent), len(w.subscribers))
@@ -151,6 +171,9 @@ func (a *App) dispatchFS(c *connection, e chanb.FSEvent) {
 				fn(e)
 			}
 		}
+		if e.Ended {
+			a.retryWaitingWatches(c)
+		}
 		return
 	}
 	// OnFS can overtake the UI post that installs Watch's returned ID.
@@ -159,12 +182,56 @@ func (a *App) dispatchFS(c *connection, e chanb.FSEvent) {
 			if c.watchEarly == nil {
 				c.watchEarly = make(map[string]chanb.FSEvent)
 			}
-			if old, exists := c.watchEarly[e.Watch]; exists || len(c.watchEarly) < 32 {
+			early := 0
+			for _, cached := range c.watchEarly {
+				if cached.Watch != "" {
+					early++
+				}
+			}
+			if old, exists := c.watchEarly[e.Watch]; exists || early < 32 {
 				e.Overflow, e.Ended = true, e.Ended || old.Ended
 				e.Paths = nil
 				c.watchEarly[e.Watch] = e
 			}
 			return
+		}
+	}
+}
+
+// Empty Watch values are retired-ID tombstones, kept in the connection's
+// existing event map so retire clears them along with the early replies.
+// They never consume the 32 slots reserved for actual early events.
+func retireWatchID(c *connection, id string) {
+	if c.watchEarly == nil {
+		c.watchEarly = make(map[string]chanb.FSEvent)
+	}
+	c.watchEarly[id] = chanb.FSEvent{}
+}
+
+func pruneWatchEarly(c *connection) {
+	for _, w := range c.watches {
+		if w.pending {
+			// A pending Watch's local ID is only known once its UI post runs.
+			return
+		}
+	}
+	for id, cached := range c.watchEarly {
+		if cached.Watch != "" {
+			delete(c.watchEarly, id)
+		}
+	}
+}
+
+func (a *App) retryWaitingWatches(c *connection) {
+	if !a.live(c) {
+		return
+	}
+	for _, w := range c.watches {
+		// Remember releases even while a too_large reply is still queued.
+		w.slotEpoch++
+		if w.waiting {
+			w.waiting = false
+			a.startWatch(c, w)
 		}
 	}
 }

@@ -21,6 +21,7 @@ import (
 
 	"glaterm/internal/chanb"
 	"glaterm/internal/fsx"
+	"glaterm/internal/proto"
 	"glaterm/internal/ui/view"
 )
 
@@ -58,6 +59,7 @@ type fileServer struct {
 	mtimeDelta atomic.Int64
 	sizeDelta  atomic.Int64
 	target     atomic.Pointer[string]
+	directory  atomic.Bool
 }
 
 func (f *fileServer) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
@@ -71,6 +73,9 @@ func (f *fileServer) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 		return nil, errors.New("UNTRUSTED REMOTE TEXT")
 	}
 	mode := f.modes[r.Filepath]
+	if r.Filepath == "/a" && f.directory.Load() {
+		mode = fs.ModeDir
+	}
 	if r.Filepath == "/link" && r.Method == "Stat" {
 		mode = 0
 	}
@@ -414,4 +419,83 @@ func TestImageReconnectUnchanged(t *testing.T) {
 	if tab.image.Change != view.FileUnchanged || !tab.image.ChangedAt.IsZero() || tab.image.Bitmap != bitmap {
 		t.Fatal("unchanged image was marked changed or reloaded on reconnect")
 	}
+}
+
+func TestFileBackgroundDirectoryDoesNotTakeOver(t *testing.T) {
+	server := &fileServer{data: map[string][]byte{"/a": []byte("ok"), "/other": []byte("reading")}}
+	a, p, c := fileApp(t, server)
+	a.openFile("one", "/a", 0, true)
+	tab := a.rightTabs[a.rightPane("one").Tabs[0].ID].(*fileTab)
+	until(t, p.drain, func() bool { return tab.file.State == view.FileLoaded })
+	a.openFile("one", "/other", 0, true)
+	a.workers.Wait()
+	p.drain()
+	right := a.rightPane("one")
+	chosen := right.Chosen
+	right.Inbox, a.m.Panes.RightHidden = true, true
+	// A read interrupted by disconnection is retried by filesReady.
+	a.filesDisconnected(c)
+	tab.file.State = view.FileLoading
+	server.directory.Store(true)
+	a.filesReady(c)
+	until(t, p.drain, func() bool { return tab.file.State == view.FileNotRegular })
+	if a.rightTabs[tab.id] != tab || len(right.Tabs) != 2 || right.Chosen != chosen || !right.Inbox || !a.m.Panes.RightHidden {
+		t.Fatal("background directory result changed tabs or layout")
+	}
+}
+
+func TestFileNamedEventIgnoresSameStamp(t *testing.T) {
+	for _, later := range []string{"none", "overflow", "removed"} {
+		t.Run(later, func(t *testing.T) {
+			server := &fileServer{data: map[string][]byte{"/a": []byte("ok")}}
+			a, p, c := fileApp(t, server)
+			a.openFile("one", "/a", 0, true)
+			tab := a.rightTabs[a.rightPane("one").Tabs[0].ID].(*fileTab)
+			until(t, p.drain, func() bool { return tab.file.State == view.FileLoaded })
+			c.watches["/"].id = "test"
+			if later == "removed" {
+				server.missing.Store(true)
+			}
+			// The fixture's size, mtime and link target remain unchanged.
+			a.dispatchFS(c, chanb.FSEvent{Watch: "test", Paths: []string{"a"}})
+			if later == "overflow" {
+				a.dispatchFS(c, chanb.FSEvent{Watch: "test", Overflow: true})
+			}
+			want := view.FileChanged
+			if later == "removed" {
+				want = view.FileRemoved
+			}
+			until(t, p.drain, func() bool { return tab.file.Change == want })
+			if tab.file.ChangedAt.IsZero() || tab.file.Code.Buffer.String() != "ok" {
+				t.Fatal("named event did not preserve text and mark change time")
+			}
+		})
+	}
+}
+
+func TestFileWatchEndedReloadRecovery(t *testing.T) {
+	server := &fileServer{data: map[string][]byte{"/a": []byte("ok")}}
+	a, p, c := fileApp(t, server)
+	serve := &fileServe{}
+	startFileServe(a, c, serve)
+	readyFileServe(t, p, c)
+	a.openFile("one", "/a", 0, true)
+	tab := a.rightTabs[a.rightPane("one").Tabs[0].ID].(*fileTab)
+	until(t, p.drain, func() bool { return tab.file.State == view.FileLoaded && c.watches["/"].id != "" })
+	server.missing.Store(true)
+	serve.notify(t, proto.FSChangedParams{WatchID: "w_1", Paths: []string{}, Ended: true, Overflow: true})
+	until(t, p.drain, func() bool { return tab.file.Change == view.FileRemoved })
+	if tab.stop != nil || tab.connection != nil || c.watches["/"] != nil {
+		t.Fatal("Ended retained the file's subscription")
+	}
+	server.missing.Store(false)
+	a.do(view.Action{Kind: view.DoFileReload, Tab: tab.id})
+	until(t, p.drain, func() bool {
+		return tab.file.State == view.FileLoaded && c.watches["/"] != nil && c.watches["/"].id != ""
+	})
+	if serve.watches.Load() != 2 {
+		t.Fatal("reload did not restore file watch")
+	}
+	serve.notify(t, proto.FSChangedParams{WatchID: "w_2", Paths: []string{"a"}})
+	until(t, p.drain, func() bool { return tab.file.Change == view.FileChanged })
 }

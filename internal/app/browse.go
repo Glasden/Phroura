@@ -199,7 +199,7 @@ func (a *App) readBrowse(tab *browseTab, initial bool) {
 			if !a.live(c) || a.rightTabs[tab.id] != tab || tab.generation != generation || tab.readGeneration != readGeneration {
 				return
 			}
-			if file {
+			if file && initial {
 				a.destroyRightTab(tab.id)
 				a.openFile(tab.owner, dir, 0, true)
 				return
@@ -210,6 +210,10 @@ func (a *App) readBrowse(tab *browseTab, initial bool) {
 				tab.slow = nil
 			}
 			b.Skeleton = false
+			if file {
+				b.State, b.Failure = view.BrowseNotFound, ""
+				return
+			}
 			if err != nil {
 				if initial || b.State == view.BrowseLoading {
 					b.State, b.Failure = browseError(err), ""
@@ -218,6 +222,7 @@ func (a *App) readBrowse(tab *browseTab, initial bool) {
 				return
 			}
 			b.Entries, b.Total, b.State, b.Failure = entries, total, view.BrowseLoaded, ""
+			a.subscribeBrowse(tab, c)
 			applyBrowseGit(b, tab.gitChanges)
 			a.requestBrowseGit(tab)
 		})
@@ -225,8 +230,17 @@ func (a *App) readBrowse(tab *browseTab, initial bool) {
 }
 
 func (a *App) subscribeBrowse(tab *browseTab, c *connection) {
-	if c == nil || !a.live(c) || c.files == nil || tab.connection == c {
+	if c == nil || !a.live(c) || c.files == nil {
 		return
+	}
+	if tab.connection == c && tab.stop != nil {
+		if w := c.watches[tab.browse.Dir]; w != nil {
+			if w.failed {
+				w.failed = false
+				a.startWatch(c, w)
+			}
+			return
+		}
 	}
 	if tab.stop != nil {
 		tab.stop()
@@ -242,8 +256,9 @@ func (a *App) subscribeBrowse(tab *browseTab, c *connection) {
 				tab.stop()
 				tab.stop = nil
 			}
+			tab.connection = nil
 		}
-		if e.Overflow || len(e.Paths) > 0 {
+		if e.Overflow || e.Ended || len(e.Paths) > 0 {
 			a.readBrowse(tab, false)
 		}
 	})

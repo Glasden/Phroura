@@ -3,8 +3,14 @@ package fsx
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"path"
 	"testing"
 	"time"
+
+	"github.com/pkg/sftp"
 )
 
 func TestReadDirSizePreflight(t *testing.T) {
@@ -90,6 +96,50 @@ func TestReadDirTimeoutClosesSession(t *testing.T) {
 			eventually(t, func() bool { return f.closes.Load() == 1 })
 			if _, err := c.Stat(context.Background(), "/ok"); err != nil || f.dials.Load() != 2 {
 				t.Fatalf("session not reopened after timeout/cancellation: %v, dials %d", err, f.dials.Load())
+			}
+		})
+	}
+}
+
+type unsafeDirectoryServer struct {
+	handlers
+	entries infoList
+}
+
+func (s *unsafeDirectoryServer) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
+	if r.Method == "List" {
+		return s.entries, nil
+	}
+	return s.handlers.Filelist(r)
+}
+
+func TestReadDirRejectsUnsafeNamesBeforeFollowingLinks(t *testing.T) {
+	for _, limit := range []int{1, 10} {
+		t.Run(fmt.Sprint(limit), func(t *testing.T) {
+			srv := &unsafeDirectoryServer{}
+			for _, name := range []string{"", ".", "..", "x/.", "x/..", "x/../..", "/", "bad\x00name"} {
+				srv.entries = append(srv.entries, fakeInfo{name: name, mode: fs.ModeSymlink})
+			}
+			srv.entries = append(srv.entries, fakeInfo{name: "good"}, fakeInfo{name: "next"})
+			c := New(nil, Options{Dial: func(context.Context) (*sftp.Client, func(), error) {
+				cc, peer := net.Pipe()
+				server := sftp.NewRequestServer(peer, sftp.Handlers{FileList: srv})
+				go func() { defer peer.Close(); _ = server.Serve() }()
+				client, err := sftp.NewClientPipe(cc, cc)
+				return client, func() { cc.Close(); client.Close() }, err
+			}})
+			defer c.Close()
+			entries, total, err := c.ReadDir(context.Background(), "/dir", limit)
+			if err != nil || total != 2 || len(entries) != min(limit, 2) {
+				t.Fatalf("ReadDir: entries=%+v total=%d err=%v", entries, total, err)
+			}
+			for _, info := range entries {
+				if info.Name != "good" && info.Name != "next" || info.Path != path.Join("/dir", info.Name) {
+					t.Fatalf("unsafe entry survived: %+v", info)
+				}
+			}
+			if srv.links.Load() != 0 || srv.stats.Load() != 1 {
+				t.Fatal("invalid name was followed before being discarded")
 			}
 		})
 	}

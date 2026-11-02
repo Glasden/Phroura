@@ -28,6 +28,7 @@ type fileTab struct {
 	tail                         bool
 	stop                         func()
 	stamp                        *fileStamp
+	changeNamed                  bool // a named event survives overlapping anonymous checks
 }
 
 func (tab *fileTab) release(_ *App) {
@@ -72,7 +73,7 @@ func (a *App) openFile(owner, p string, line int, user bool) {
 		right.Chosen = len(right.Tabs) - 1
 		a.m.Panes.RightHidden = false
 	}
-	a.readFile(tab)
+	a.readFile(tab, user)
 	a.subscribeFile(tab, a.current)
 }
 
@@ -83,10 +84,10 @@ func (a *App) fileAction(act view.Action) {
 	}
 	switch act.Kind {
 	case view.DoFileReload:
-		a.readFile(tab)
+		a.readFile(tab, true)
 	case view.DoFilePart:
 		tab.tail = !tab.tail
-		a.readFile(tab)
+		a.readFile(tab, true)
 	case view.DoFileReveal:
 		a.openBrowse(tab.owner, path.Dir(tab.file.Path), path.Base(tab.file.Path))
 	case view.DoFileDiff:
@@ -226,9 +227,10 @@ func loadFile(ctx context.Context, client *fsx.Client, p string, tail, image boo
 	return out
 }
 
-func (a *App) readFile(tab *fileTab) {
+func (a *App) readFile(tab *fileTab, user bool) {
 	tab.generation++
 	tab.stamp = nil
+	tab.changeNamed = false
 	generation := tab.generation
 	tab.file.State, tab.file.Change = view.FileLoading, view.FileUnchanged
 	tab.file.ChangedAt = time.Time{}
@@ -254,11 +256,15 @@ func (a *App) readFile(tab *fileTab) {
 			if !a.live(c) || a.rightTabs[tab.id] != tab || tab.generation != generation {
 				return
 			}
-			if result.directory {
+			if result.directory && user {
 				owner := tab.owner
 				a.destroyRightTab(tab.id)
 				a.openBrowse(owner, p, "")
 				return
+			}
+			if result.directory {
+				result.file.State, result.file.Kind = view.FileNotRegular, "directory"
+				result.image.State = result.file.State
 			}
 			result.file.Path, result.file.Root = p, tab.file.Root
 			tab.stamp = result.stamp
@@ -271,6 +277,9 @@ func (a *App) readFile(tab *fileTab) {
 				result.image.Actual = tab.image.Actual
 				result.image.Change, result.image.ChangedAt = tab.image.Change, tab.image.ChangedAt
 				*tab.image = result.image
+			}
+			if result.stamp != nil {
+				a.subscribeFile(tab, c)
 			}
 		})
 	})
@@ -287,22 +296,40 @@ func fileCanDiff(c *connection) bool {
 }
 
 func (a *App) subscribeFile(tab *fileTab, c *connection) {
-	if c == nil || !a.live(c) || c.files == nil || tab.connection == c {
+	if c == nil || !a.live(c) || c.files == nil {
 		return
+	}
+	if tab.connection == c && tab.stop != nil {
+		if w := c.watches[path.Dir(tab.file.Path)]; w != nil {
+			if w.failed {
+				w.failed = false
+				a.startWatch(c, w)
+			}
+			return
+		}
 	}
 	if tab.stop != nil {
 		tab.stop()
 	}
 	tab.connection = c
 	tab.stop = a.watchDir(c, path.Dir(tab.file.Path), func(e chanb.FSEvent) {
-		if e.Overflow || e.Ended || slices.Contains(e.Paths, path.Base(tab.file.Path)) {
-			a.checkFileChange(tab, c)
+		if e.Ended {
+			if tab.stop != nil {
+				tab.stop()
+				tab.stop = nil
+			}
+			tab.connection = nil
+		}
+		named := slices.Contains(e.Paths, path.Base(tab.file.Path))
+		if e.Overflow || e.Ended || named {
+			a.checkFileChange(tab, c, named)
 		}
 	})
 }
 
-func (a *App) checkFileChange(tab *fileTab, c *connection) {
+func (a *App) checkFileChange(tab *fileTab, c *connection, named bool) {
 	tab.changeGeneration++
+	tab.changeNamed = tab.changeNamed || named
 	changeGeneration, generation, p := tab.changeGeneration, tab.generation, tab.file.Path
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, fileReadTimeout)
@@ -317,9 +344,13 @@ func (a *App) checkFileChange(tab *fileTab, c *connection) {
 				change = view.FileRemoved
 			} else if err != nil {
 				return
-			} else if tab.stamp != nil && tab.stamp.matches(info) {
-				return
+			} else {
+				a.subscribeFile(tab, c)
+				if !tab.changeNamed && tab.stamp != nil && tab.stamp.matches(info) {
+					return
+				}
 			}
+			tab.changeNamed = false
 			tab.file.Change, tab.file.ChangedAt, tab.file.CanDiff = change, a.now(), fileCanDiff(c)
 			if tab.image != nil {
 				tab.image.Change, tab.image.ChangedAt = change, tab.file.ChangedAt
@@ -349,10 +380,10 @@ func (a *App) filesReady(c *connection) {
 			a.subscribeFile(tab, c)
 			tab.file.CanDiff = fileCanDiff(c)
 			if replaced && tab.file.State == view.FileLoading {
-				a.readFile(tab)
+				a.readFile(tab, false)
 			}
 			if replaced {
-				a.checkFileChange(tab, c)
+				a.checkFileChange(tab, c, false)
 			}
 		}
 	}

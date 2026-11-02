@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"strings"
 	"time"
 )
 
@@ -136,12 +137,22 @@ func (c *Client) ReadDir(ctx context.Context, dir string, limit int) ([]Info, in
 			return listing{}, err
 		}
 		n := min(limit, len(all))
-		list := listing{entries: make([]Info, 0, n), total: len(all)}
-		for _, fi := range all[:n] {
+		list := listing{entries: make([]Info, 0, n)}
+		for _, fi := range all {
 			if err := ctx.Err(); err != nil {
 				return listing{}, err
 			}
-			info := linkInfo(s, fileInfo(path.Join(dir, fi.Name()), fi))
+			name := fi.Name()
+			// SFTP normalizes names with path.Base after filtering raw dot
+			// entries. Validate again before joining or following any link.
+			if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+				continue
+			}
+			list.total++
+			if len(list.entries) == limit {
+				continue
+			}
+			info := linkInfo(s, fileInfo(path.Join(dir, name), fi))
 			if errors.Is(info.TargetErr, ErrClosed) {
 				return listing{}, ErrClosed
 			}
