@@ -812,5 +812,11 @@
   "pickerHere": "Create here",
   "@pickerHere": {"description": "Folder picker's button: choose the folder shown."},
   "pickerNoFolders": "No folders here",
-  "@pickerNoFolders": {"description": "Folder picker on a folder without subfolders."}
+  "@pickerNoFolders": {"description": "Folder picker on a folder without subfolders."},
+  "linkResolving": "Looking for the path…",
+  "@linkResolving": {"description": "Toast while a path the user Ctrl+clicked in the terminal is looked up on the server, after 300 ms."},
+  "linkNotFound": "Path not found · in {dir}",
+  "@linkNotFound": {"description": "Toast when a path the user Ctrl+clicked in the terminal isn't on the server, or the lookup took over 3 seconds. dir is the folder it was looked up in.", "placeholders": {"dir": {"type": "String", "example": "~/atlas-web"}}},
+  "linkNotFoundNoDir": "Path not found",
+  "@linkNotFoundNoDir": {"description": "Toast when a path the user Ctrl+clicked in the terminal isn't on the server and the folder it was looked up in is unknown."}
 }

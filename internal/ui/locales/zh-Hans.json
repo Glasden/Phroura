@@ -399,5 +399,8 @@
   "pickerRecent": "最近",
   "pickerSessions": "{count} 个会话",
   "pickerHere": "在这里新建",
-  "pickerNoFolders": "这里没有子目录"
+  "pickerNoFolders": "这里没有子目录",
+  "linkResolving": "正在查找…",
+  "linkNotFound": "找不到这个路径 · 在 {dir} 下",
+  "linkNotFoundNoDir": "找不到这个路径"
 }

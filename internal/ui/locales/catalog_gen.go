@@ -6165,3 +6165,53 @@ func PickerNoFolders() string { return In(i18n.Locale()).PickerNoFolders() }
 func (msgs Messages) PickerNoFolders() string {
 	return Catalog.Format(msgs.locale, "pickerNoFolders", nil)
 }
+
+// LinkResolving says "Looking for the path…"
+// in the language the app shows.
+//
+// Toast while a path the user Ctrl+clicked in the terminal is looked up on
+// the server, after 300 ms.
+func LinkResolving() string { return In(i18n.Locale()).LinkResolving() }
+
+// LinkResolving says "Looking for the path…"
+// in the language of msgs.
+//
+// Toast while a path the user Ctrl+clicked in the terminal is looked up on
+// the server, after 300 ms.
+func (msgs Messages) LinkResolving() string {
+	return Catalog.Format(msgs.locale, "linkResolving", nil)
+}
+
+// LinkNotFound says "Path not found · in {dir}"
+// in the language the app shows.
+//
+// Toast when a path the user Ctrl+clicked in the terminal isn't on the
+// server, or the lookup took over 3 seconds. dir is the folder it was
+// looked up in.
+func LinkNotFound(dir string) string { return In(i18n.Locale()).LinkNotFound(dir) }
+
+// LinkNotFound says "Path not found · in {dir}"
+// in the language of msgs.
+//
+// Toast when a path the user Ctrl+clicked in the terminal isn't on the
+// server, or the lookup took over 3 seconds. dir is the folder it was
+// looked up in.
+func (msgs Messages) LinkNotFound(dir string) string {
+	return Catalog.Format(msgs.locale, "linkNotFound", map[string]any{"dir": dir})
+}
+
+// LinkNotFoundNoDir says "Path not found"
+// in the language the app shows.
+//
+// Toast when a path the user Ctrl+clicked in the terminal isn't on the
+// server and the folder it was looked up in is unknown.
+func LinkNotFoundNoDir() string { return In(i18n.Locale()).LinkNotFoundNoDir() }
+
+// LinkNotFoundNoDir says "Path not found"
+// in the language of msgs.
+//
+// Toast when a path the user Ctrl+clicked in the terminal isn't on the
+// server and the folder it was looked up in is unknown.
+func (msgs Messages) LinkNotFoundNoDir() string {
+	return Catalog.Format(msgs.locale, "linkNotFoundNoDir", nil)
+}

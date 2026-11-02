@@ -5,6 +5,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"glaterm/internal/textsafe"
 )
 
 // FileState is what a file or image tab shows (§9.11.3, §9.11.4).
@@ -72,10 +74,11 @@ type File struct {
 	Lang string
 	CRLF bool
 	// Code is the text, read-only, with the placeholders of hidden
-	// characters (textsafe.Code); the app makes it with FileLoaded.
-	// Hidden is how many placeholders there are.
+	// characters (textsafe.Code); the app makes it with FileLoaded, and
+	// the view sets its look (theme, font, backgrounds). Hidden are the
+	// placeholders, which the view fills (§9.11.3).
 	Code   *editor.State
-	Hidden int
+	Hidden []textsafe.Hidden
 	// Target asks the view to go to Line: the app sets it as it opens or
 	// opens again a file at a line, and the view clears it as it has.
 	Target bool
