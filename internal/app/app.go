@@ -492,6 +492,12 @@ func (a *App) do(action view.Action) {
 		delete(a.m.Ended, action.Session)
 	case view.DoCloseTab:
 		a.destroyRightTab(action.Tab)
+	case view.DoPinTab, view.DoUnpinTab, view.DoCloseOtherTabs:
+		a.tabMenu(action)
+	case view.DoInsertPath:
+		a.insertPath(action.Path)
+	case view.DoOpenPath:
+		a.openTypedPath(action.Path)
 	case view.DoOpenUnowned:
 		a.openUnowned(action.Tab)
 	case view.DoClearUnowned:
