@@ -50,13 +50,27 @@ func TabBarMenus(c *ui.Context, selected *int, tabs []Tab) (bar ui.Element, clos
 	// TabsBase keeps its choice in range; *selected changes only when the
 	// user chooses.
 	sel := *selected
-	p := ui.TabsBase(c, &sel, len(tabs))
 	bar = ui.ScrollHorizontal(c).Height(t.Height.TabBar).Shrink(0).AlignItems(ui.Center)
+	// TabsBase makes its list where it is called: inside the scroll, or
+	// the list sits beside an empty scroll and pushes what follows the
+	// bar out of the window.
+	var p ui.TabsParts
+	// shown is the tab last brought into view, and the bar's width then:
+	// a tab chosen since, as one just opened past the bar's end, scrolls
+	// into view, and again as the bar narrows or widens. A bar with no
+	// width yet, as in a hidden island, waits until it has one.
+	shown := ui.Local(bar, "shown", func() tabShown { return tabShown{tab: -1} })
+	width := bar.Bounds().W
 	bar.Children(func() {
+		p = ui.TabsBase(c, &sel, len(tabs))
 		p.List.Height(t.Height.TabBar).Padding(0, theme.Space(1.5)).Gap(theme.Space(.5)).AlignItems(ui.Center).
 			Children(func() {
 				for i, tb := range tabs {
 					tab := p.Tab(i)
+					if i == *selected && width > 0 && *shown != (tabShown{i, width}) {
+						tab.ScrollIntoView()
+						*shown = tabShown{i, width}
+					}
 					if tabItem(c, t, tab, tb, i == *selected) {
 						closed = i
 					}
@@ -73,6 +87,12 @@ func TabBarMenus(c *ui.Context, selected *int, tabs []Tab) (bar ui.Element, clos
 		bar.SetChanged()
 	}
 	return bar, closed, menuTab, menuItem
+}
+
+// tabShown is the tab a tab bar last brought into view, at its width.
+type tabShown struct {
+	tab   int
+	width float32
 }
 
 // tabItem draws one tab and reports whether the user closed it.

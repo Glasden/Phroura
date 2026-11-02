@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -108,13 +109,16 @@ func menu(c *ui.Context, anchor ui.Element, open *bool, items []MenuItem, st *me
 		popoverPanel(t, panel)
 		panel.Role(ui.RoleMenu).FocusRing(false).MinWidth(t.Layout.MenuMin).Padding(theme.Space(1))
 		menuKeys(panel, items, st, &chosen)
+		// A row without an icon keeps the icons' room while others have
+		// one, so the labels line up.
+		iconRoom := slices.ContainsFunc(items, func(it MenuItem) bool { return it.Icon != 0 })
 		panel.Children(func() {
 			for i, it := range items {
 				if it.Separator {
 					ui.Box(c).Height(1).Shrink(0).Margin(theme.Space(1), theme.Space(1)).Background(t.Color.Hairline)
 					continue
 				}
-				if menuRow(c, t, it, i, st) {
+				if menuRow(c, t, it, i, st, iconRoom) {
 					chosen = i
 				}
 			}
@@ -166,8 +170,9 @@ func menuKeys(panel ui.Element, items []MenuItem, st *menuState, chosen *int) {
 	})
 }
 
-// menuRow draws item i and reports whether it was clicked.
-func menuRow(c *ui.Context, t *theme.Tokens, it MenuItem, i int, st *menuState) bool {
+// menuRow draws item i, in iconRoom an icon's room before its label
+// even without one, and reports whether it was clicked.
+func menuRow(c *ui.Context, t *theme.Tokens, it MenuItem, i int, st *menuState, iconRoom bool) bool {
 	row := ui.Row(c).Role(ui.RoleMenuItem).Label(it.Label).Disabled(it.Disabled).
 		Height(t.Height.MenuRow).Shrink(0).Padding(0, theme.Space(2.5)).Gap(theme.Space(2.5)).
 		Radius(t.Radius.Md).AlignItems(ui.Center)
@@ -195,6 +200,8 @@ func menuRow(c *ui.Context, t *theme.Tokens, it MenuItem, i int, st *menuState) 
 	row.Background(bg).Children(func() {
 		if it.Icon != 0 {
 			ui.Box(c).TextColor(glyph).Children(func() { icons.Icon(c, it.Icon, t.Icon.Medium) })
+		} else if iconRoom {
+			ui.Box(c).Size(t.Icon.Medium, t.Icon.Medium).Shrink(0)
 		}
 		ui.Text(c, it.Label).SingleLine().Grow(1).FontSize(t.Type.Body.Size).TextColor(fg)
 		if it.Shortcut != "" {
