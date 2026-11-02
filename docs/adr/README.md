@@ -21,3 +21,4 @@
 | [0006](0006-launch-commands.md) | 一键新建和恢复用设置里可配置的启动命令，在会话的登录 shell 里像用户输入一样执行；认 agent 靠进程树；会话记录目录由终端给 | 已采纳 |
 | [0007](0007-tmux-config-setup.md) | 推荐的 tmux 配置由终端经 `phroura setup --tmux` 代为写入（标记块、不覆盖用户已有的设置、写完立即生效），状态以服务器上 tmux 的有效值为准 | 已采纳 |
 | [0008](0008-rename-phroura.md) | 产品改名为 Phroura（φρουρά，守望）：界面写 Phroura，技术名一律小写 `phroura`，会话名前缀 `ph-`；不写迁移代码，旧版的部署手动清理一次；0001–0007 正文里的 glaterm 按 0008 的对照表理解 | 已采纳 |
+| [0009](0009-agent-adapters.md) | agent 适配器：kind、helper 能力接口、终端外观集中成三张编译期的表，每个 hook 来源一张事件表；Codex 改用 hooks（只追加、只读查信任），notify 作后备；pi 为第三个 agent；Gemini 冻结为只识别 | 提议 |
