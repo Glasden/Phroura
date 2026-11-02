@@ -27,9 +27,8 @@ type Host struct {
 	Used   time.Time `json:"used"`   // Last successful connection, UTC.
 }
 
-// SetupMemory remembers only user acknowledgements, never remote completion.
+// SetupMemory remembers card dismissal, never remote completion.
 type SetupMemory struct {
-	TmuxAck   bool `json:"tmuxAck"`
 	Dismissed bool `json:"dismissed"`
 }
 
@@ -233,7 +232,6 @@ func (s *State) SetSetup(target string, m SetupMemory) {
 	if fields == nil {
 		fields = map[string]json.RawMessage{}
 	}
-	fields["tmuxAck"], _ = json.Marshal(m.TmuxAck)
 	fields["dismissed"], _ = json.Marshal(m.Dismissed)
 	raw, _ := json.Marshal(fields)
 	s.setup = maps.Clone(s.setup)

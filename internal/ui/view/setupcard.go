@@ -1,6 +1,7 @@
 package view
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -298,27 +299,61 @@ func setupDirRow(c *ui.Context, t *theme.Tokens, d setupDir) {
 	})
 }
 
-// setupTmuxItem is the recommended tmux configuration (ADR-0002): the five
-// lines with a copy button, and "I've written it".
+// setupTmuxItem is the recommended tmux configuration (ADR-0007): the file
+// the block goes in, the five lines with a copy button, and "Write". Once
+// the server has answered, a mark before each line says which are in
+// effect, or which the user's configuration sets otherwise.
 func setupTmuxItem(c *ui.Context, t *theme.Tokens, m *Model, s *Setup) {
 	tx := locales.In(c.Locale())
-	setupItem(c, t, s.Tmux.State, tx.SetupTmuxTitle(), func() {
-		setupNote(c, t, tx.SetupTmuxAbout())
-	}, func() {
-		switch s.Tmux.State {
+	x := s.Tmux
+	file := x.Path
+	if file == "" {
+		file = "~/.tmux.conf"
+	}
+	file = textsafe.MiddlePath(textsafe.Line(file, 512), 44)
+	setupItem(c, t, x.State, tx.SetupTmuxTitle(), func() {
+		switch x.State {
 		case SetupPending:
-			if widget.Button(c, widget.Secondary, tx.SetupTmuxAck(), widget.Compact()).Shrink(0).Clicked() {
-				m.do(Action{Kind: DoSetupTmuxAck})
-			}
+			setupNote(c, t, tx.SetupTmuxPending(file))
 		case SetupComplete:
-			setupResult(c, t, tx.SetupTmuxDone())
+			if x.Written {
+				setupNote(c, t, tx.SetupTmuxReopen())
+			} else {
+				setupNote(c, t, tx.SetupTmuxConfigured(file))
+			}
+		case SetupConflict:
+			setupNote(c, t, tx.SetupTmuxConflictNote(strings.Join(x.Options, tx.ListSeparator())))
+		case SetupFailed:
+			setupNote(c, t, setupFailure(tx, x.Failure))
+		default:
+			setupNote(c, t, tx.SetupTmuxAbout())
 		}
 	}, func() {
+		switch x.State {
+		case SetupPending:
+			if widget.Button(c, widget.Secondary, tx.SetupTmuxWrite(), widget.Compact(), widget.Disabled(s.Busy)).Shrink(0).Clicked() {
+				m.do(Action{Kind: DoSetupTmux})
+			}
+		case SetupChecking, SetupApplying:
+			setupResult(c, t, setupWorking(tx, x.State))
+		case SetupComplete:
+			setupResult(c, t, tx.SetupTmuxDone())
+		case SetupConflict:
+			setupResult(c, t, tx.SetupTmuxConflict())
+		case SetupFailed:
+			setupRecheck(c, m, s)
+		}
+	}, func() {
+		marked := x.State == SetupConflict || x.State == SetupPending && len(x.Options) > 0
 		ui.Row(c).Padding(theme.Space(2), theme.Space(1), theme.Space(2), theme.Space(2.5)).Gap(theme.Space(2)).
 			AlignItems(ui.Start).Radius(t.Radius.Md).Background(t.Card.Params).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(.5)).Children(func() {
 				for i, line := range strings.Split(s.TmuxConfig, "\n") {
-					mono(c.Key(i), t, line, t.Type.Caption, t.Color.TextSecondary)
+					if marked {
+						setupTmuxLine(c.Key(i), t, x, line)
+					} else {
+						mono(c.Key(i), t, line, t.Type.Caption, t.Color.TextSecondary)
+					}
 				}
 			})
 			if widget.IconButton(c, icons.Copy, tx.SetupCopy(), widget.Compact()).Shrink(0).Clicked() {
@@ -326,6 +361,54 @@ func setupTmuxItem(c *ui.Context, t *theme.Tokens, m *Model, s *Setup) {
 			}
 		})
 	})
+}
+
+// setupTmuxLine is a line of the tmux configuration with its mark: a
+// Success dot when in effect and a ring when "Write" will set it; in a
+// conflict, a Warning dot on the options set otherwise and none on the
+// rest, whose state the server did not say. The lines to act on are the
+// brighter ones.
+func setupTmuxLine(c *ui.Context, t *theme.Tokens, x SetupTmux, line string) {
+	tx := locales.In(c.Locale())
+	listed := slices.Contains(x.Options, tmuxLineOption(line))
+	label, col := "", t.Color.TextSecondary
+	switch {
+	case x.State == SetupConflict && listed:
+		label = tx.SetupTmuxConflict()
+	case x.State == SetupPending && listed:
+		label, col = tx.SetupTmuxNotYet(), t.Color.Text
+	case x.State == SetupPending:
+		label, col = tx.SetupTmuxDone(), t.Color.TextMuted
+	}
+	name := line
+	if label != "" {
+		name = tx.SetupTmuxLine(line, label)
+	}
+	ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Label(name).Children(func() {
+		ui.Box(c).Size(6, 6).Shrink(0).Children(func() {
+			switch {
+			case x.State == SetupConflict && listed:
+				dot(c, 6, t.Color.Warning)
+			case x.State == SetupPending && listed:
+				ringDot(c, 6, t.Color.TextMuted)
+			case x.State == SetupPending:
+				dot(c, 6, t.Color.Success)
+			}
+		})
+		mono(c, t, line, t.Type.Caption, col).Grow(1).Shrink(1).MinWidth(0)
+	})
+}
+
+// tmuxLineOption is the option a configuration line sets: the first word
+// after "set" that is not a flag.
+func tmuxLineOption(line string) string {
+	f := strings.Fields(line)
+	for i := 1; i < len(f); i++ {
+		if !strings.HasPrefix(f[i], "-") {
+			return f[i]
+		}
+	}
+	return ""
 }
 
 // setupLeft counts the items the card still asks of the user, for the

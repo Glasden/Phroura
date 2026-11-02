@@ -66,3 +66,57 @@ func TestSetupReportRequiresFields(t *testing.T) {
 		t.Errorf("an unknown field: %v", err)
 	}
 }
+
+const setupTmuxReportVector = `{"mode":"check","targets":[{"agent":"","kind":"tmux","path":"/home/u/.tmux.conf","status":"missing","action":"create","changed":false,"message":"file missing","options":["extended-keys","terminal-features","allow-passthrough","set-clipboard","focus-events"]}]}`
+
+func TestSetupTmuxReportVector(t *testing.T) {
+	doc, err := os.ReadFile("../../docs/protocol.md")
+	if err != nil || !strings.Contains(string(doc), setupTmuxReportVector) {
+		t.Fatal("tmux vector differs from protocol", err)
+	}
+	var r SetupReport
+	if err := json.Unmarshal([]byte(setupTmuxReportVector), &r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Targets) != 1 || r.Targets[0].Kind != SetupTmux || !ValidTmuxOptions(r.Targets[0].Options) || len(r.Targets[0].Options) != 5 {
+		t.Fatal(r)
+	}
+	b, err := json.Marshal(r)
+	if err != nil || string(b) != setupTmuxReportVector {
+		t.Fatal(string(b), err)
+	}
+	r.Targets[0].Options = []string{}
+	b, err = json.Marshal(r)
+	if err != nil || !strings.Contains(string(b), `"options":[]`) {
+		t.Fatal(string(b), err)
+	}
+}
+
+func TestSetupTargetOptionsRequireTmuxArray(t *testing.T) {
+	for _, kind := range []string{SetupTmux, SetupHooks, SetupDocs, SetupDirectory} {
+		for _, value := range []string{"null", "[]", `["focus-events"]`, `"focus-events"`, `{}`, "true"} {
+			t.Run(kind+"/"+value, func(t *testing.T) {
+				target := SetupTarget{Kind: kind, Status: SetupOK, Action: SetupNone}
+				b, err := json.Marshal(target)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wire := string(b[:len(b)-1]) + `,"options":` + value + `}`
+				err = json.Unmarshal([]byte(wire), &target)
+				wantValid := kind == SetupTmux && (value == "[]" || value == `["focus-events"]`)
+				if (err == nil) != wantValid {
+					t.Fatalf("valid=%v error=%v: %s", wantValid, err, wire)
+				}
+			})
+		}
+	}
+	// Reusing a target must not retain a previous report's optional field.
+	var target SetupTarget
+	if err := json.Unmarshal([]byte(strings.TrimSuffix(strings.TrimPrefix(setupTmuxReportVector, `{"mode":"check","targets":[`), `]}`)), &target); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(SetupTarget{Kind: SetupHooks})
+	if err := json.Unmarshal(b, &target); err != nil || target.Options != nil {
+		t.Fatal(target, err)
+	}
+}

@@ -19,7 +19,7 @@ var setupSkill []byte
 //go:embed agentdocs/AGENTS.md
 var setupAgents []byte
 
-const usageSetup = "usage: glaterm setup [--check | --dry-run] [--json] [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs]"
+const usageSetup = "usage: glaterm setup [--check | --dry-run] [--json] [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--tmux] [--no-agents]"
 
 func (c *cli) setup(args []string) int {
 	// parseArgs intentionally keeps only the last value. Extract repeatable
@@ -57,7 +57,7 @@ func (c *cli) setup(args []string) int {
 			codex, codexGiven = value, true
 		}
 	}
-	f, err := parseArgs(rest, flagSpec{"check": false, "dry-run": false, "json": false, "no-hooks": false, "no-docs": false})
+	f, err := parseArgs(rest, flagSpec{"check": false, "dry-run": false, "json": false, "no-hooks": false, "no-docs": false, "tmux": false, "no-agents": false})
 	if err != nil {
 		return c.usageError(err.Error(), usageSetup)
 	}
@@ -67,6 +67,9 @@ func (c *cli) setup(args []string) int {
 	}
 	if len(f.args) != 0 || f.bools["check"] && f.bools["dry-run"] {
 		return c.usageError("setup takes no positional arguments; --check and --dry-run are mutually exclusive", usageSetup)
+	}
+	if f.bools["no-agents"] && (!f.bools["tmux"] || len(dirs) > 0 || codexGiven || f.bools["no-hooks"] || f.bools["no-docs"]) {
+		return c.usageError("--no-agents requires --tmux and excludes agent flags", usageSetup)
 	}
 	report := proto.SetupReport{Mode: proto.SetupApply, Targets: []proto.SetupTarget{}}
 	if f.bools["check"] {
@@ -80,28 +83,33 @@ func (c *cli) setup(args []string) int {
 		c.stderr.printf("glaterm: error: absolute home directory unavailable\n")
 		return 1
 	}
-	if len(dirs) == 0 {
-		dir := c.env.getenv("CLAUDE_CONFIG_DIR")
-		if dir == "" {
-			dir = path.Join(home, ".claude")
+	if !f.bools["no-agents"] {
+		if len(dirs) == 0 {
+			dir := c.env.getenv("CLAUDE_CONFIG_DIR")
+			if dir == "" {
+				dir = path.Join(home, ".claude")
+			}
+			dirs = append(dirs, dir)
 		}
-		dirs = append(dirs, dir)
-	}
-	if !codexGiven {
-		codex = c.env.getenv("CODEX_HOME")
-		if codex == "" {
-			codex = path.Join(home, ".codex")
+		if !codexGiven {
+			codex = c.env.getenv("CODEX_HOME")
+			if codex == "" {
+				codex = path.Join(home, ".codex")
+			}
 		}
-	}
-	seen := map[string]bool{}
-	for _, dir := range dirs {
-		dir = setupAbs(dir)
-		if !seen[dir] {
-			seen[dir] = true
-			c.setupDir(&report, "claude", dir, home, f.bools)
+		seen := map[string]bool{}
+		for _, dir := range dirs {
+			dir = setupAbs(dir)
+			if !seen[dir] {
+				seen[dir] = true
+				c.setupDir(&report, "claude", dir, home, f.bools)
+			}
 		}
+		c.setupDir(&report, "codex", setupAbs(codex), home, f.bools)
 	}
-	c.setupDir(&report, "codex", setupAbs(codex), home, f.bools)
+	if f.bools["tmux"] {
+		report.Targets = append(report.Targets, c.setupTmux(home, report.Mode))
+	}
 	code := 0
 	for _, t := range report.Targets {
 		if t.Status == proto.SetupError || t.Status == proto.SetupConflict {

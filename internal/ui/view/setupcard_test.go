@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"glaterm/internal/ui/locales"
+	"glaterm/internal/ui/uitest"
 )
 
 // TestSetupCard checks the first setup card (DESIGN §9.13): it comes into
@@ -20,7 +21,7 @@ func TestSetupCard(t *testing.T) {
 	}{
 		{tx.SetupPathAdd(), DoSetupPath},
 		{tx.SetupAgentEnable(), DoSetupAgent},
-		{tx.SetupTmuxAck(), DoSetupTmuxAck},
+		{tx.SetupTmuxWrite(), DoSetupTmux},
 		{tx.SetupDismiss(), DoSetupDismiss},
 		{tx.SetupCopy(), -1},
 	} {
@@ -63,6 +64,7 @@ func TestSetupCard(t *testing.T) {
 		tt.Frame()
 		_ = tt.Click(tx.SetupPathAdd())
 		_ = tt.Click(tx.SetupAgentEnable())
+		_ = tt.Click(tx.SetupTmuxWrite())
 		tt.Frame()
 		if len(got) != 0 {
 			t.Errorf("a busy setup took %v", got)
@@ -114,5 +116,74 @@ func TestSetupDirs(t *testing.T) {
 	want = []setupDir{{AgentClaude, "/a", SetupChecking}, {AgentClaude, "/b", SetupChecking}, {AgentCodex, "/c", SetupChecking}}
 	if got := setupDirs(checking); !slices.Equal(got, want) {
 		t.Errorf("dirs while checking %v, want %v", got, want)
+	}
+}
+
+// TestSetupTmuxItem checks the tmux item in each state (DESIGN §9.13,
+// ADR-0007): "Write" only while settings are not in effect, the lines
+// labeled with their state once the server answered, a conflict naming
+// the options it left alone and offering no "Write", copying kept.
+func TestSetupTmuxItem(t *testing.T) {
+	tx := locales.In("en")
+	const clip = "set -g set-clipboard on"
+	for _, tc := range []struct {
+		name      string
+		tmux      SetupTmux
+		has, lack []string
+	}{
+		{"pending", SetupTmux{SetupItem: SetupItem{State: SetupPending}, Path: "~/.tmux.conf", Options: []string{"set-clipboard"}},
+			[]string{tx.SetupTmuxWrite(), tx.SetupTmuxPending("~/.tmux.conf"), tx.SetupTmuxLine(clip, tx.SetupTmuxNotYet()),
+				tx.SetupTmuxLine("set -g focus-events on", tx.SetupTmuxDone())},
+			[]string{tx.SetupTmuxConflict()}},
+		{"conflict", SetupTmux{SetupItem: SetupItem{State: SetupConflict, Failure: SetupFailureConflict}, Path: "~/.config/tmux/tmux.conf",
+			Options: []string{"set-clipboard", "focus-events"}},
+			[]string{tx.SetupTmuxConflict(), tx.SetupTmuxConflictNote("set-clipboard, focus-events"), tx.SetupCopy(),
+				tx.SetupTmuxLine(clip, tx.SetupTmuxConflict()), "set -g allow-passthrough on"},
+			[]string{tx.SetupTmuxWrite(), tx.SetupFailConflict(), tx.SetupTmuxLine("set -g allow-passthrough on", tx.SetupTmuxConflict())}},
+		{"complete", SetupTmux{SetupItem: SetupItem{State: SetupComplete}, Path: "~/.tmux.conf"},
+			[]string{tx.SetupTmuxDone(), tx.SetupTmuxConfigured("~/.tmux.conf"), clip},
+			[]string{tx.SetupTmuxWrite(), tx.SetupTmuxLine(clip, tx.SetupTmuxDone())}},
+		{"written", SetupTmux{SetupItem: SetupItem{State: SetupComplete}, Path: "~/.tmux.conf", Written: true},
+			[]string{tx.SetupTmuxDone(), tx.SetupTmuxReopen()},
+			[]string{tx.SetupTmuxWrite(), tx.SetupTmuxConfigured("~/.tmux.conf")}},
+		{"failed", SetupTmux{SetupItem: SetupItem{State: SetupFailed, Failure: SetupFailureConfiguration}},
+			[]string{tx.SetupFailConfiguration(), tx.SetupRecheck()},
+			[]string{tx.SetupTmuxWrite(), tx.SetupTmuxDone()}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []Action
+			tt, _, _ := run(t, func(now time.Time) *Model {
+				m := setupModel(t, "en", now)
+				m.Setup.Path.SetupItem = SetupItem{State: SetupComplete}
+				m.Setup.Agent = SetupAgent{SetupItem: SetupItem{State: SetupComplete}}
+				m.Setup.Tmux = tc.tmux
+				m.Do = func(a Action) { got = append(got, a) }
+				return m
+			})
+			tt.Frame()
+			uitest.Save(t, tt, "setup-tmux-"+tc.name)
+			for _, s := range tc.has {
+				if _, ok := tt.Find(s); !ok {
+					t.Errorf("no %q in %q", s, tt.Texts())
+				}
+			}
+			for _, s := range tc.lack {
+				if _, ok := tt.Find(s); ok {
+					t.Errorf("shows %q", s)
+				}
+			}
+			if tc.name == "pending" {
+				if err := tt.Click(tx.SetupTmuxWrite()); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if !slices.Equal(got, []Action{{Kind: DoSetupTmux}}) {
+					t.Errorf("actions %v", got)
+				}
+			}
+		})
+	}
+	if got := tmuxLineOption("set -as terminal-features 'xterm*:extkeys'"); got != "terminal-features" {
+		t.Errorf("option %q", got)
 	}
 }

@@ -16,11 +16,7 @@ import (
 )
 
 // RecommendedTmuxConfig is ADR-0002's five lines, for display and copying.
-const RecommendedTmuxConfig = `set -s extended-keys on
-set -as terminal-features 'xterm*:extkeys'
-set -g allow-passthrough on
-set -g set-clipboard on
-set -g focus-events on`
+var RecommendedTmuxConfig = proto.TmuxRecommendedConfig()
 
 const setupDebounce = 300 * time.Millisecond
 
@@ -93,7 +89,7 @@ func setupDirs(home string, agents []view.Agent, hooks map[string][]string, hist
 }
 
 func sameSetupDirs(a, b deploy.SetupOptions) bool {
-	return slices.Equal(a.ClaudeDirs, b.ClaudeDirs) && a.CodexDir == b.CodexDir
+	return slices.Equal(a.ClaudeDirs, b.ClaudeDirs) && a.CodexDir == b.CodexDir && a.Tmux == b.Tmux
 }
 
 func (a *App) resetSetup(c *connection) {
@@ -104,7 +100,7 @@ func (a *App) resetSetup(c *connection) {
 	a.m.Setup = view.Setup{Memory: a.setupMemory, TmuxConfig: RecommendedTmuxConfig,
 		Path:  view.SetupPath{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
 		Agent: view.SetupAgent{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
-		Tmux:  view.SetupItem{State: view.SetupUnavailable}}
+		Tmux:  view.SetupTmux{SetupItem: view.SetupItem{State: view.SetupUnavailable}}}
 	if c != nil {
 		a.setup = &setupConnection{c: c}
 	}
@@ -127,6 +123,7 @@ func (a *App) syncSetup() {
 		return
 	}
 	o, ok := setupDirs(s.home, a.m.Settings.Agents, a.hookRoots, a.history)
+	o.Tmux = s.tmux
 	if !ok || sameSetupDirs(o, s.opts) {
 		return
 	}
@@ -158,9 +155,13 @@ func (a *App) checkSetup(force bool) {
 		return
 	}
 	o, ok := setupDirs(s.home, a.m.Settings.Agents, a.hookRoots, a.history)
+	o.Tmux = s.tmux
 	if !ok {
 		item := view.SetupItem{State: view.SetupFailed, Failure: view.SetupFailureDirectories}
 		a.m.Setup.Path.SetupItem, a.m.Setup.Agent.SetupItem = item, item
+		if s.tmux {
+			a.m.Setup.Tmux.SetupItem = item
+		}
 		a.showSetup()
 		return
 	}
@@ -172,10 +173,6 @@ func (a *App) checkSetup(force bool) {
 
 func (a *App) setupAction(kind view.ActionKind) {
 	switch kind {
-	case view.DoSetupTmuxAck:
-		a.setupMemory.TmuxAck = true
-		a.showSetup()
-		return
 	case view.DoSetupDismiss, view.DoSetupRestore:
 		a.setupMemory.Dismissed = kind == view.DoSetupDismiss
 		a.showSetup()
@@ -188,7 +185,11 @@ func (a *App) setupAction(kind view.ActionKind) {
 	if s == nil || !a.live(s.c) || s.busy || s.c.deploying || !s.checked {
 		return
 	}
+	if kind == view.DoSetupTmux && a.m.Setup.Tmux.State != view.SetupPending {
+		return
+	}
 	o, ok := setupDirs(s.home, a.m.Settings.Agents, a.hookRoots, a.history)
+	o.Tmux = s.tmux
 	if !ok || !sameSetupDirs(o, s.opts) {
 		a.checkSetup(true)
 		return
@@ -214,12 +215,18 @@ func (a *App) runSetup(s *setupConnection, o deploy.SetupOptions, kind view.Acti
 	a.m.Setup.Busy = true
 	a.m.Setup.Path.SetupItem = view.SetupItem{State: view.SetupChecking}
 	a.m.Setup.Agent.SetupItem = view.SetupItem{State: view.SetupChecking}
+	if o.Tmux {
+		a.m.Setup.Tmux.SetupItem = view.SetupItem{State: view.SetupChecking}
+	}
 	a.m.Setup.Agent.ClaudeDirs, a.m.Setup.Agent.CodexDir = slices.Clone(o.ClaudeDirs), o.CodexDir
 	if kind == view.DoSetupPath {
 		a.m.Setup.Path.State = view.SetupApplying
 	}
 	if kind == view.DoSetupAgent {
 		a.m.Setup.Agent.State = view.SetupApplying
+	}
+	if kind == view.DoSetupTmux {
+		a.m.Setup.Tmux.State = view.SetupApplying
 	}
 	// Capture all values before leaving the UI thread.
 	c, home, helper := s.c, s.home, s.helper
@@ -241,15 +248,26 @@ func (a *App) runSetup(s *setupConnection, o deploy.SetupOptions, kind view.Acti
 		ctx, cancel := context.WithTimeout(c.ctx, 2*time.Minute)
 		defer cancel()
 		var added []string
-		var pathApplyErr, agentApplyErr error
+		var pathApplyErr, agentApplyErr, tmuxApplyErr error
 		if kind == view.DoSetupPath {
 			r, err := pathRun(ctx, c.client, home, true)
 			added, pathApplyErr = r.Added, err
 		}
 		if kind == view.DoSetupAgent {
 			apply := o
-			apply.Check = false
+			apply.Check, apply.Tmux = false, false
 			_, agentApplyErr = setupRun(ctx, c.client, helper, apply)
+		}
+		if kind == view.DoSetupTmux {
+			var r proto.SetupReport
+			r, tmuxApplyErr = setupRun(ctx, c.client, helper, deploy.SetupOptions{Tmux: true, NoAgents: true})
+			// A failed write or set exits 1 with a complete report: keep the
+			// failure, which the read-only check after it may not see.
+			if tmuxApplyErr == nil && slices.ContainsFunc(r.Targets, func(t proto.SetupTarget) bool {
+				return t.Kind == proto.SetupTmux && t.Status == proto.SetupError
+			}) {
+				tmuxApplyErr = errSetupApply
+			}
 		}
 		pr, pathErr := pathRun(ctx, c.client, home, false)
 		report, agentErr := setupRun(ctx, c.client, helper, o)
@@ -261,18 +279,26 @@ func (a *App) runSetup(s *setupConnection, o deploy.SetupOptions, kind view.Acti
 			}
 			s.busy, s.checked = false, true
 			a.m.Setup.Busy = false
-			previousAdded := a.m.Setup.Path.Added
+			previousAdded, written := a.m.Setup.Path.Added, a.m.Setup.Tmux.Written
 			a.m.Setup.Path = setupPathModel(pr, pathErr)
 			changed := append(slices.Clone(previousAdded), added...)
 			slices.Sort(changed)
 			a.m.Setup.Path.Added = slices.Compact(changed)
 			a.m.Setup.Agent = setupAgentModel(report, agentErr)
+			if o.Tmux {
+				a.m.Setup.Tmux = setupTmuxModel(report, agentErr)
+				a.m.Setup.Tmux.Path = homePath(home, a.m.Setup.Tmux.Path)
+				a.m.Setup.Tmux.Written = written || kind == view.DoSetupTmux && tmuxApplyErr == nil
+			}
 			a.m.Setup.Agent.ClaudeDirs, a.m.Setup.Agent.CodexDir = slices.Clone(o.ClaudeDirs), o.CodexDir
 			if pathApplyErr != nil && a.m.Setup.Path.State != view.SetupComplete {
 				a.m.Setup.Path.SetupItem = setupFailed(pathApplyErr)
 			}
 			if agentApplyErr != nil && a.m.Setup.Agent.State != view.SetupComplete {
 				a.m.Setup.Agent.SetupItem = setupFailed(agentApplyErr)
+			}
+			if tmuxApplyErr != nil && a.m.Setup.Tmux.State != view.SetupComplete {
+				a.m.Setup.Tmux.SetupItem = setupFailed(tmuxApplyErr)
 			}
 			a.showSetup()
 			if s.recheck {
@@ -297,10 +323,15 @@ func setupFailure(err error) view.SetupFailure {
 		return view.SetupFailureReport
 	case errors.Is(err, deploy.ErrSetupDirectories):
 		return view.SetupFailureDirectories
+	case errors.Is(err, errSetupApply):
+		return view.SetupFailureConfiguration
 	default:
 		return view.SetupFailureIO
 	}
 }
+
+// errSetupApply is a write the helper reported failed in its report.
+var errSetupApply = errors.New("setup apply failed")
 
 func setupFailed(err error) view.SetupItem {
 	return view.SetupItem{State: view.SetupFailed, Failure: setupFailure(err)}
@@ -328,6 +359,9 @@ func setupAgentModel(r proto.SetupReport, err error) view.SetupAgent {
 	m := view.SetupAgent{SetupItem: view.SetupItem{State: view.SetupComplete}}
 	allSkipped := len(r.Targets) > 0
 	for _, t := range r.Targets {
+		if t.Kind == proto.SetupTmux {
+			continue
+		}
 		target := view.SetupTarget{Agent: t.Agent, Kind: t.Kind, Path: t.Path, Directory: t.Path}
 		if t.Kind != proto.SetupDirectory {
 			target.Directory = path.Dir(t.Path)
@@ -356,7 +390,7 @@ func setupAgentModel(r proto.SetupReport, err error) view.SetupAgent {
 			m.SetupItem = target.SetupItem
 		}
 	}
-	if len(r.Targets) == 0 {
+	if len(m.Targets) == 0 {
 		m.SetupItem = setupFailed(deploy.ErrSetupReport)
 	} else if allSkipped {
 		m.State = view.SetupSkipped
@@ -373,16 +407,55 @@ func (a *App) setSetupMemory(m view.SetupMemory) {
 func (a *App) showSetup() {
 	m := &a.m.Setup
 	m.Memory, m.TmuxConfig = a.setupMemory, RecommendedTmuxConfig
-	m.Tmux = view.SetupItem{State: view.SetupUnavailable}
-	if s := a.setup; s != nil && a.live(s.c) && s.home != "" && s.tmux {
-		m.Tmux.State = view.SetupPending
-		if a.setupMemory.TmuxAck {
-			m.Tmux.State = view.SetupComplete
-		}
+	if s := a.setup; s == nil || !a.live(s.c) || s.home == "" || !s.tmux {
+		m.Tmux = view.SetupTmux{SetupItem: view.SetupItem{State: view.SetupUnavailable}}
 	}
 	needs := func(state view.SetupState) bool {
 		return state == view.SetupPending || state == view.SetupFailed || state == view.SetupConflict
 	}
 	m.Visible = a.setupMemoryReady && !a.setupMemory.Dismissed && a.setup != nil && a.live(a.setup.c) &&
 		(needs(m.Path.State) || needs(m.Agent.State) || needs(m.Tmux.State) || m.Busy && m.Visible)
+}
+
+func setupTmuxModel(r proto.SetupReport, err error) view.SetupTmux {
+	m := view.SetupTmux{}
+	if err != nil {
+		m.SetupItem = setupFailed(err)
+		return m
+	}
+	found := false
+	for _, t := range r.Targets {
+		if t.Kind != proto.SetupTmux {
+			continue
+		}
+		if found || t.Agent != "" || !proto.ValidTmuxOptions(t.Options) || t.Path != "" && (!path.IsAbs(t.Path) || !proto.ValidSessionRoot(t.Path) || strings.Contains(t.Path, "*")) {
+			return view.SetupTmux{SetupItem: setupFailed(deploy.ErrSetupReport)}
+		}
+		found = true
+		m.Path, m.Options = t.Path, slices.Clone(t.Options)
+		switch t.Status {
+		case proto.SetupOK:
+			m.State = view.SetupComplete
+		case proto.SetupMissing, proto.SetupOutdated:
+			m.State = view.SetupPending
+		case proto.SetupConflict:
+			m.State, m.Failure = view.SetupConflict, view.SetupFailureConflict
+		case proto.SetupSkipped:
+			m.State = view.SetupUnavailable
+		default:
+			m.State, m.Failure = view.SetupFailed, view.SetupFailureConfiguration
+		}
+	}
+	if !found {
+		m.SetupItem = setupFailed(deploy.ErrSetupReport)
+	}
+	return m
+}
+
+// homePath writes a server path under home as "~/...", as the card shows it.
+func homePath(home, name string) string {
+	if home != "" && home != "/" && strings.HasPrefix(name, home+"/") {
+		return "~/" + name[len(home)+1:]
+	}
+	return name
 }

@@ -21,11 +21,12 @@ const setupOutputLimit = 1 << 20
 var ErrSetupReport = errors.New("invalid setup report")
 var ErrSetupDirectories = errors.New("invalid setup directories")
 
-// SetupOptions always names both agents' absolute configuration directories.
+// SetupOptions names explicit agent directories unless NoAgents is set.
 type SetupOptions struct {
-	Check      bool
-	ClaudeDirs []string
-	CodexDir   string
+	Check          bool
+	Tmux, NoAgents bool
+	ClaudeDirs     []string
+	CodexDir       string
 }
 
 // PathCheck opens a dedicated SFTP session and inspects existing rc files.
@@ -76,20 +77,27 @@ func absoluteSetupDir(s string) bool {
 }
 
 func runSetup(parent context.Context, ex executor, helper string, o SetupOptions) (r proto.SetupReport, err error) {
-	if !absoluteSetupDir(helper) || len(o.ClaudeDirs) == 0 || len(o.ClaudeDirs) > proto.MaxSessionRoots || !absoluteSetupDir(o.CodexDir) {
+	if !absoluteSetupDir(helper) || o.NoAgents && !o.Tmux || !o.NoAgents && (len(o.ClaudeDirs) == 0 || len(o.ClaudeDirs) > proto.MaxSessionRoots || !absoluteSetupDir(o.CodexDir)) {
 		return r, ErrSetupDirectories
 	}
 	command := shellQuote(helper) + " setup --json"
 	if o.Check {
 		command += " --check"
 	}
-	for _, dir := range o.ClaudeDirs {
-		if !absoluteSetupDir(dir) {
-			return r, ErrSetupDirectories
-		}
-		command += " --claude-dir " + shellQuote(dir)
+	if o.Tmux {
+		command += " --tmux"
 	}
-	command += " --codex-dir " + shellQuote(o.CodexDir)
+	if o.NoAgents {
+		command += " --no-agents"
+	} else {
+		for _, dir := range o.ClaudeDirs {
+			if !absoluteSetupDir(dir) {
+				return r, ErrSetupDirectories
+			}
+			command += " --claude-dir " + shellQuote(dir)
+		}
+		command += " --codex-dir " + shellQuote(o.CodexDir)
+	}
 	ctx, cancel := context.WithTimeout(parent, setupTimeout)
 	defer cancel()
 	if ctx.Err() != nil {
@@ -118,19 +126,33 @@ func validSetupReport(r proto.SetupReport, o SetupOptions) bool {
 	if o.Check {
 		mode = proto.SetupCheck
 	}
-	if r.Mode != mode || len(r.Targets) == 0 || len(r.Targets) > 2*(proto.MaxSessionRoots+1) {
+	if r.Mode != mode || len(r.Targets) == 0 || len(r.Targets) > 2*(proto.MaxSessionRoots+1)+1 {
 		return false
 	}
 	expected := map[string]string{}
 	for _, dir := range o.ClaudeDirs {
+		if o.NoAgents {
+			break
+		}
 		dir = path.Clean(dir)
 		expected[dir] = proto.AgentClaude
 	}
 	expectedCodex := path.Clean(o.CodexDir)
 	seen := map[string]bool{}
 	counts := map[string]int{}
+	tmuxCount := 0
 	for _, t := range r.Targets {
-		if !absoluteSetupDir(t.Path) || !slices.Contains([]string{proto.SetupOK, proto.SetupMissing, proto.SetupOutdated, proto.SetupConflict, proto.SetupSkipped, proto.SetupError}, t.Status) || !slices.Contains([]string{proto.SetupNone, proto.SetupCreate, proto.SetupUpdate}, t.Action) || o.Check && t.Changed {
+		if !slices.Contains([]string{proto.SetupOK, proto.SetupMissing, proto.SetupOutdated, proto.SetupConflict, proto.SetupSkipped, proto.SetupError}, t.Status) || !slices.Contains([]string{proto.SetupNone, proto.SetupCreate, proto.SetupUpdate}, t.Action) || o.Check && t.Changed {
+			return false
+		}
+		if t.Kind == proto.SetupTmux {
+			tmuxCount++
+			if !o.Tmux || tmuxCount != 1 || t.Agent != "" || t.Path != "" && !absoluteSetupDir(t.Path) || !proto.ValidTmuxOptions(t.Options) {
+				return false
+			}
+			continue
+		}
+		if o.NoAgents || !absoluteSetupDir(t.Path) || t.Options != nil {
 			return false
 		}
 		dir := t.Path
@@ -174,6 +196,12 @@ func validSetupReport(r proto.SetupReport, o SetupOptions) bool {
 		}
 		seen[item] = true
 		counts[key]++
+	}
+	if o.Tmux != (tmuxCount == 1) {
+		return false
+	}
+	if o.NoAgents {
+		return true
 	}
 	for dir, agent := range expected {
 		if !completeSetupTargets(seen, counts, agent+"\x00"+dir) {

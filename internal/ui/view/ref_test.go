@@ -262,7 +262,7 @@ var screens = []screen{
 	{name: "main-setup", w: 1440, h: 900,
 		model: setupModel,
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SetupTitle(), tx.SetupPathAdd(), tx.SetupAgentEnable(), tx.SetupTmuxAck(),
+			return []string{tx.SetupTitle(), tx.SetupPathAdd(), tx.SetupAgentEnable(), tx.SetupTmuxWrite(),
 				tx.SetupDirConflict(), tx.SetupDirMissing(), tx.SetupDismiss()}
 		}},
 	// The Terminal settings (§11.2): this server's first setup, all done.

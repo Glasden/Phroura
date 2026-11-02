@@ -409,13 +409,15 @@ func startModel(t testing.TB, l lang, now time.Time) *Model {
 const setupTmuxConfig = "set -s extended-keys on\nset -as terminal-features 'xterm*:extkeys'\nset -g allow-passthrough on\nset -g set-clipboard on\nset -g focus-events on"
 
 // firstSetup is a server not set up yet: PATH to add to ~/.bashrc, Claude
-// Code to set up, Codex with another notify, tmux to confirm (§9.13).
+// Code to set up, Codex with another notify, tmux with three of the five
+// settings not in effect yet (§9.13).
 func firstSetup() Setup {
 	pending := SetupItem{State: SetupPending}
 	return Setup{
-		Visible:    true,
-		Path:       SetupPath{SetupItem: pending, Pending: []string{".bashrc", ".zshrc"}},
-		Tmux:       pending,
+		Visible: true,
+		Path:    SetupPath{SetupItem: pending, Pending: []string{".bashrc", ".zshrc"}},
+		Tmux: SetupTmux{SetupItem: pending, Path: "~/.tmux.conf",
+			Options: []string{"extended-keys", "terminal-features", "focus-events"}},
 		TmuxConfig: setupTmuxConfig,
 		Agent: SetupAgent{
 			SetupItem:   SetupItem{State: SetupConflict, Failure: SetupFailureConflict},
@@ -444,8 +446,8 @@ func setupModel(t testing.TB, l lang, now time.Time) *Model {
 }
 
 // terminalSettingsModel is the settings page on "Terminal" for a server
-// set up: PATH added, both agents enabled, the tmux lines written, the
-// card dismissed.
+// set up: PATH added, both agents enabled, the tmux settings in effect,
+// the card dismissed.
 func terminalSettingsModel(t testing.TB, l lang, now time.Time) *Model {
 	m := settingsModel(t, l, now)
 	m.Settings.Group = setTerminal
@@ -453,7 +455,7 @@ func terminalSettingsModel(t testing.TB, l lang, now time.Time) *Model {
 	s := firstSetup()
 	s.Visible, s.Memory.Dismissed = false, true
 	s.Path = SetupPath{SetupItem: done, Existing: []string{".bashrc"}}
-	s.Tmux = done
+	s.Tmux = SetupTmux{SetupItem: done, Path: "~/.tmux.conf"}
 	s.Agent.SetupItem, s.Agent.NeedsAction = done, false
 	for i := range s.Agent.Targets {
 		if s.Agent.Targets[i].State != SetupSkipped {

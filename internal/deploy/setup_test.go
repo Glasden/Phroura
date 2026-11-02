@@ -189,3 +189,113 @@ func TestPathWrappers(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRunSetupTmuxAndNoAgents(t *testing.T) {
+	for _, noAgents := range []bool{false, true} {
+		opts := SetupOptions{Check: true, Tmux: true, NoAgents: noAgents, ClaudeDirs: []string{"/u/.claude"}, CodexDir: "/u/.codex"}
+		targets := []proto.SetupTarget{{Kind: proto.SetupTmux, Status: proto.SetupSkipped, Action: proto.SetupNone, Message: "tmux not installed", Options: []string{}}}
+		want := "'/helper' setup --json --check --tmux"
+		if noAgents {
+			opts.ClaudeDirs, opts.CodexDir = []string{"invalid ignored"}, "relative ignored"
+			want += " --no-agents"
+		} else {
+			want += " --claude-dir '/u/.claude' --codex-dir '/u/.codex'"
+			for _, agent := range []string{"claude", "codex"} {
+				targets = append(targets, proto.SetupTarget{Agent: agent, Kind: proto.SetupDirectory, Path: "/u/." + agent, Status: proto.SetupSkipped, Action: proto.SetupNone})
+			}
+		}
+		ex := setupExecFunc(func(_ context.Context, command string, _ int) ([]byte, error) {
+			if command != want {
+				t.Errorf("%q want %q", command, want)
+			}
+			return json.Marshal(proto.SetupReport{Mode: proto.SetupCheck, Targets: targets})
+		})
+		if _, err := runSetup(context.Background(), ex, "/helper", opts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	called := false
+	ex := setupExecFunc(func(context.Context, string, int) ([]byte, error) { called = true; return nil, nil })
+	if _, err := runSetup(context.Background(), ex, "/helper", SetupOptions{NoAgents: true}); !errors.Is(err, ErrSetupDirectories) || called {
+		t.Fatal("accepted no-agents without tmux", err)
+	}
+}
+
+func TestSetupReportTmuxValidation(t *testing.T) {
+	opts := SetupOptions{Check: true, Tmux: true, NoAgents: true}
+	item := proto.SetupTarget{Kind: proto.SetupTmux, Path: "/u/.tmux.conf", Status: proto.SetupMissing, Action: proto.SetupUpdate, Options: []string{"focus-events"}}
+	valid := func(targets []proto.SetupTarget, o SetupOptions) bool {
+		return validSetupReport(proto.SetupReport{Mode: proto.SetupCheck, Targets: targets}, o)
+	}
+	if !valid([]proto.SetupTarget{item}, opts) {
+		t.Fatal("rejected valid tmux report")
+	}
+	for _, options := range [][]string{{"unknown"}, {"focus-events", "focus-events"}} {
+		bad := item
+		bad.Options = options
+		if valid([]proto.SetupTarget{bad}, opts) {
+			t.Fatal("accepted options", options)
+		}
+	}
+	for _, name := range []string{"relative", "~/.tmux.conf", "/u/\nsecret", "/u/*"} {
+		bad := item
+		bad.Path = name
+		if valid([]proto.SetupTarget{bad}, opts) {
+			t.Fatal("accepted path", name)
+		}
+	}
+	bad := item
+	bad.Agent = proto.AgentClaude
+	if valid([]proto.SetupTarget{bad}, opts) || valid([]proto.SetupTarget{item, item}, opts) || valid(nil, opts) {
+		t.Fatal("accepted wrong/duplicate/missing tmux target")
+	}
+	opts.Tmux = false
+	if valid([]proto.SetupTarget{item}, opts) {
+		t.Fatal("accepted unrequested tmux")
+	}
+	opts = SetupOptions{Check: true, Tmux: true, ClaudeDirs: []string{"/u/.claude"}, CodexDir: "/u/.codex"}
+	agents := []proto.SetupTarget{
+		{Agent: "claude", Kind: proto.SetupDirectory, Path: "/u/.claude", Status: proto.SetupSkipped, Action: proto.SetupNone},
+		{Agent: "codex", Kind: proto.SetupDirectory, Path: "/u/.codex", Status: proto.SetupSkipped, Action: proto.SetupNone},
+	}
+	if valid(agents, opts) {
+		t.Fatal("accepted missing tmux alongside agents")
+	}
+	if !valid(append(agents, item), opts) {
+		t.Fatal("rejected combined report")
+	}
+}
+
+func TestSetupReportRejectsAgentOptions(t *testing.T) {
+	opts := SetupOptions{Check: true, ClaudeDirs: []string{"/u/.claude"}, CodexDir: "/u/.codex"}
+	report := proto.SetupReport{Mode: proto.SetupCheck, Targets: []proto.SetupTarget{
+		{Agent: "claude", Kind: proto.SetupDirectory, Path: "/u/.claude", Status: proto.SetupSkipped, Action: proto.SetupNone},
+		{Agent: "codex", Kind: proto.SetupDirectory, Path: "/u/.codex", Status: proto.SetupSkipped, Action: proto.SetupNone},
+	}}
+	if !validSetupReport(report, opts) {
+		t.Fatal("invalid fixture")
+	}
+	for _, options := range [][]string{{}, {"focus-events"}} {
+		report.Targets[0].Options = options
+		if validSetupReport(report, opts) {
+			t.Fatal("accepted non-tmux options", options)
+		}
+	}
+	report.Targets[0].Options = nil
+	for _, options := range []string{"null", "[]", `["focus-events"]`} {
+		encoded, _ := json.Marshal(report)
+		wire := strings.Replace(string(encoded), `"message":""`, `"message":"","options":`+options, 1)
+		ex := setupExecFunc(func(context.Context, string, int) ([]byte, error) { return []byte(wire), nil })
+		if _, err := runSetup(context.Background(), ex, "/helper", opts); !errors.Is(err, ErrSetupReport) {
+			t.Fatal("accepted non-tmux JSON options", options, err)
+		}
+	}
+	opts = SetupOptions{Check: true, Tmux: true, NoAgents: true}
+	report.Targets = []proto.SetupTarget{{Kind: proto.SetupTmux, Status: proto.SetupSkipped, Action: proto.SetupNone}}
+	encoded, _ := json.Marshal(report)
+	wire := strings.Replace(string(encoded), `"message":""`, `"message":"","options":null`, 1)
+	ex := setupExecFunc(func(context.Context, string, int) ([]byte, error) { return []byte(wire), nil })
+	if _, err := runSetup(context.Background(), ex, "/helper", opts); !errors.Is(err, ErrSetupReport) {
+		t.Fatal("accepted null tmux JSON options", err)
+	}
+}

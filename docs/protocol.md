@@ -1047,12 +1047,14 @@ $ glaterm secret run OPENAI_API_KEY -- npm test
 ### 7.6 `setup`
 
 ```sh
-glaterm setup [--check | --dry-run] [--json] [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs]
+glaterm setup [--check | --dry-run] [--json] [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--tmux] [--no-agents]
 ```
 
-本地安装 agent 的 hook 和说明，不连接终端，也不修改 PATH 或沙箱配置。目录参数支持 `--flag=value`，相对路径以当前目录为基准，不展开 `~`。`--claude-dir` 可重复，重复路径只处理一次；`--codex-dir` 最多一次。空目录参数、位置参数、未知参数和同时使用 `--check` / `--dry-run` 是用法错误。
+本地安装 agent 的 hook 和说明，可选写入推荐的 tmux 配置，不连接终端，也不修改 PATH 或沙箱配置。目录参数支持 `--flag=value`，相对路径以当前目录为基准，不展开 `~`。`--claude-dir` 可重复，重复路径只处理一次；`--codex-dir` 最多一次。空目录参数、位置参数、未知参数和同时使用 `--check` / `--dry-run` 是用法错误。
 
-终端经一次性 exec 调用时，总是显式传入绝对路径的 `--claude-dir` 和 `--codex-dir`，不依赖交互 shell 的环境变量；先用 `--check` 检查，用户点击后才执行写入。
+`--tmux` 增加 tmux 目标；`--no-agents` 排除所有 Claude/Codex 目标（包括 directory），必须带 `--tmux`，且不能与 `--claude-dir`、`--codex-dir`、`--no-hooks`、`--no-docs` 同用，否则退出 `2`。不带 `--tmux` 时行为不变。
+
+终端经一次性 exec 调用 agent 目标时，总是显式传入绝对路径的 `--claude-dir` 和 `--codex-dir`，不依赖交互 shell 的环境变量；先用 `--check` 检查，用户点击后才执行写入。
 
 - **目标目录**：Claude Code 使用每个 `--claude-dir`；未给时使用非空 `$CLAUDE_CONFIG_DIR`，否则 `~/.claude`。Codex 使用 `--codex-dir`，否则非空 `$CODEX_HOME`，否则 `~/.codex`。home 由 `os.UserHomeDir()` 取得。不存在的配置目录报告 `skipped`，不创建；不是目录或无法访问则 `error`。仅在已有配置目录内创建说明所需的子目录。
 - **Claude hook**（除非 `--no-hooks`）：将附录 B 的六个事件合并进 `settings.json`，命令为 `$HOME/.glaterm/bin/glaterm hook claude`。每个事件的命令中已有 `glaterm hook claude` 子串时不追加，否则在事件数组末尾追加一个 hook；已有事件、其他 hook 和顶层键的值保留。保留顶层对象和 `hooks` 对象的键顺序，缺少的键按附录 B 的顺序追加。发生更改才输出两空格缩进和末尾换行；缺文件则创建只含 hooks 的文件。无效 JSON（包括注释）、重复的受编辑对象键或不符合 hook 对象/数组结构时报告 `error`，不写该文件，不输出配置内容。
@@ -1060,12 +1062,41 @@ glaterm setup [--check | --dry-run] [--json] [--claude-dir DIR]... [--codex-dir 
 - **说明**（除非 `--no-docs`）：将内嵌 Claude skill 写入 `skills/glaterm/SKILL.md`；在 Codex `AGENTS.md` 中追加或替换 `<!-- glaterm:begin -->` … `<!-- glaterm:end -->` 块。追加时与原文空一行，替换时块外字节完全保留；标记不成对、重复或顺序错误则 `error`，不写。说明仅列当前实现的 ping、preview、wait、cancel、JSON 输出与退出码，其他命令逐步实现后补充。
 - **写入**：内容相同则完全不写；需要写时使用目标同目录的临时文件再 rename，保留原权限位，新文件权限为 `0600`。目标为符号链接时更新指向的文件，保留链接；悬空或循环链接报告 `error`。旧说明文件/块不备份。各文件独立执行：某个文件失败仍检查和处理其余目标，不提供跨文件事务；不支持与其他配置写入者并发修改。
 
-默认执行，stdout 为每个目标一行简短英文。`--check` 只检查状态；`--dry-run` 同样不写，报告将创建/更新的文件。`--no-hooks` / `--no-docs` 排除相应目标，不输出它们的条目。目标按 Claude 参数顺序（hook、说明）、Codex（hook、说明）输出；缺少目录只输出一条 `kind: "directory"`。
+**tmux 目标**（`--tmux`，ADR-0007）：先经 LookPath 找 tmux，再读 `tmux -V`。未安装时 `skipped`，path 为 `""`，message 为 `tmux not installed`；`tmux next-3.5` 这类版本去掉 `next-` 后解析，`tmux master` 视为满足要求，其他不可解析版本为 error。版本早于 3.3 时 `skipped`，message 为 `tmux 3.3 or later required`，不写文件。配置文件依次选已存在的 `~/.tmux.conf`、`$XDG_CONFIG_HOME/tmux/tmux.conf`（变量非空且为绝对路径）、`~/.config/tmux/tmux.conf`；都不存在则新建 `~/.tmux.conf`。读取和写入前生成的新内容上限均为 1 MiB，超过为 error（`target file exceeds size limit`），不写。写入沿用上面的符号链接、原子 rename 和权限规则。
 
-`--json` 的 stdout 是一个 JSON 对象（末尾换行），即使部分目标失败也完整输出：`mode` 为 `apply` / `check` / `dry-run`；`targets` 为数组，每项固定含 `agent`（`claude` / `codex`）、`kind`（`hooks` / `docs` / `directory`）、`path`（绝对路径）、`status`、`action`（`none` / `create` / `update`）、`changed`（本次是否实际写入）和英文 `message`。状态：`ok`（已符合，包括执行成功）、`missing`（文件缺少）、`outdated`（需更新）、`conflict`、`skipped`、`error`。check / dry-run 的 `missing`、`outdated` 不算失败；apply 成功后状态为 `ok`，保留实际执行的 action。错误或冲突同时按 §7.2 写 stderr，固定诊断不包含配置值。
+推荐配置和标记块固定为（5 行与终端展示共用 proto 的定义）：
+
+```tmux
+# glaterm:begin
+# Managed by glaterm setup; this block is replaced on update.
+set -s extended-keys on
+set -as terminal-features 'xterm*:extkeys'
+set -g allow-passthrough on
+set -g set-clipboard on
+set -g focus-events on
+# glaterm:end
+```
+
+- 标记必须各占一行，成对、唯一且顺序正确，否则 error、不写；块内容完全一致才就绪，不同则过期。追加时与原文空一行，替换范围从 begin 标记文字的起点到 end 标记文字的终点，行首空白及 end 后的空白、CRLF 均留在块外，逐字节保留。
+- 冲突只解析本文件块外的语句，不跟 source-file、不解释 if-shell。反斜杠结尾的行先与下一行拼接；分词支持单双引号（保留引号内空白、去掉引号），引号外以 `#` 开头的词及其后是注释。识别 `set`、`set-option`、`setw`、`set-window-option`。选项前以 `-` 开头的 flag 逐字符解析：`t` 带目标参数（`-t X` 消费下一词，`-tX` 不消费），`u` 恢复默认，`a` 追加，其余无参数；`--` 结束 flag。选项名取 `[` 前的部分，支持带引号及数组下标。
+- extended-keys 兼容 on/always，allow-passthrough 兼容 on/all，set-clipboard、focus-events 仅兼容 on；块外任何位置的不兼容值或 unset 都为冲突，兼容语句算用户已提供。
+- terminal-features 按语句顺序求值：unset 清为 false；带下标或 append 将原状态与值是否包含 xterm*+extkeys 做逻辑或；其余 set 替换整个数组，状态仅取决于新值。无标记块时从 false 遍历全文件，最终为 true 才算用户已提供。有标记块时忽略块前的状态，从 true 遍历块后的语句，最终为 false 则该选项为冲突（替换块仍无法生效），不写不 set。
+- 用默认 socket（`-L default`）的 `show-options` 读有效值；show-options、set-option 参数均以 `-L default` 开头，避免继承的 `$TMUX` 选中其他 socket（仍按 `TMUX_TMPDIR` 找目录）；`-V` 无需指定 socket。仅输出含 `no server running`，或同时含 `error connecting to` 和 `No such file or directory` / `Connection refused` 时视为未运行；其他错误（如 Permission denied）为 error，message 为 `could not read running tmux options`。extended-keys、terminal-features 用 `-s`；其余先 `-g`，读不到再 `-s`。兼容值同上，terminal-features 必须有模式为 xterm* 且含 extkeys 的项（模式与特性、各特性之间以冒号分隔）。
+- 冲突优先为 conflict、action none，options 为冲突选项；否则文件的五项就绪且服务器未运行或有效值全部兼容为 ok。文件尚缺项为 missing（文件不存在 action create，否则 update），块过期为 outdated/update；文件就绪但运行值缺项也为 outdated/update。missing/outdated 的 options 为文件或运行值缺失的选项；其余为空数组。
+- apply 只处理 missing/outdated：块未就绪时追加或替换，随后仅对运行服务器中缺失的项逐条执行相应的 `set-option`（与配置的 scope、flag、值一致）；terminal-features 已有 xterm*:extkeys 时绝不重复追加；tmux 只在客户端挂载时读它，已挂载的客户端要重新挂载才有扩展按键，有效值检查看的是服务器选项，不看各客户端。不 source 整个文件。最后重新检查生成报告，changed 表示写过文件或执行过 set。set 失败为 error，message 固定为 `could not apply to the running tmux server`，保留已写文件。check/dry-run 不写也不 set。所有诊断都是固定英文短句，不含文件内容或 tmux 输出。conflict/error 退出 1，skipped 退出 0。
+
+默认执行，stdout 为每个目标一行简短英文。`--check` 只检查状态；`--dry-run` 同样不写，报告将创建/更新的文件。`--no-hooks` / `--no-docs` 排除相应目标，不输出它们的条目。目标按 Claude 参数顺序（hook、说明）、Codex（hook、说明）输出；缺少目录只输出一条 `kind: "directory"`；tmux 目标最后输出。
+
+`--json` 的 stdout 是一个 JSON 对象（末尾换行），即使部分目标失败也完整输出：`mode` 为 `apply` / `check` / `dry-run`；`targets` 为数组，每项固定含 `agent`（`claude` / `codex`，tmux 目标为空）、`kind`（`hooks` / `docs` / `directory` / `tmux`）、`path`（绝对路径，tmux 不可用时可为空）、`status`、`action`（`none` / `create` / `update`）、`changed`（本次是否实际写入或执行 tmux set）和英文 `message`。状态：`ok`（已符合，包括执行成功）、`missing`（文件缺少）、`outdated`（需更新）、`conflict`、`skipped`、`error`。check / dry-run 的 `missing`、`outdated` 不算失败；apply 成功后状态为 `ok`，保留实际执行的 action。错误或冲突同时按 §7.2 写 stderr，固定诊断不包含配置值。
 
 ```json
 {"mode":"check","targets":[{"agent":"claude","kind":"hooks","path":"/home/u/.claude/settings.json","status":"outdated","action":"update","changed":false,"message":"update required"},{"agent":"claude","kind":"docs","path":"/home/u/.claude/skills/glaterm/SKILL.md","status":"missing","action":"create","changed":false,"message":"file missing"},{"agent":"codex","kind":"directory","path":"/home/u/.codex","status":"skipped","action":"none","changed":false,"message":"directory missing"}]}
+```
+
+tmux 目标的 agent 为空、kind 为 tmux，path 为配置绝对路径（未安装时为空）；仅此目标携带可选字段 options，出现时必须是 JSON 数组（不接受 null，非 tmux 目标不能带此字段），数组元素只可能为 extended-keys、terminal-features、allow-passthrough、set-clipboard、focus-events，不重复。新增可选字段不升协议版本。例如：
+
+```json
+{"mode":"check","targets":[{"agent":"","kind":"tmux","path":"/home/u/.tmux.conf","status":"missing","action":"create","changed":false,"message":"file missing","options":["extended-keys","terminal-features","allow-passthrough","set-clipboard","focus-events"]}]}
 ```
 
 退出码沿用 §7.3：全部成功、仅缺目录或无事可做为 `0`；任何 `error` / `conflict` 为 `1`；参数错误为 `2`（此时仅 stderr 输出用法错误，不输出 JSON）。

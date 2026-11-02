@@ -245,7 +245,7 @@ func (s *Shell) Connect(target string) {
 	o.SetupMemoryPending = !s.stateLoaded && s.o.StatePath != ""
 	if s.stateLoaded && s.state != nil {
 		memory := s.state.Setup(target)
-		o.SetupMemory = view.SetupMemory{TmuxAck: memory.TmuxAck, Dismissed: memory.Dismissed}
+		o.SetupMemory = view.SetupMemory{Dismissed: memory.Dismissed}
 	}
 	o.Connected = func() {
 		now := s.o.now()
@@ -287,7 +287,7 @@ func (s *Shell) applySetupMemory(a *App) {
 		return
 	}
 	memory := s.state.Setup(a.o.Host)
-	a.setSetupMemory(view.SetupMemory{TmuxAck: memory.TmuxAck, Dismissed: memory.Dismissed})
+	a.setSetupMemory(view.SetupMemory{Dismissed: memory.Dismissed})
 }
 
 func (s *Shell) do(action view.Action) {
@@ -295,7 +295,7 @@ func (s *Shell) do(action view.Action) {
 		return
 	}
 	switch action.Kind {
-	case view.DoSetupTmuxAck, view.DoSetupDismiss, view.DoSetupRestore:
+	case view.DoSetupDismiss, view.DoSetupRestore:
 		if s.app == nil {
 			return
 		}
@@ -304,12 +304,7 @@ func (s *Shell) do(action view.Action) {
 		target := a.o.Host
 		s.changeState(func(state *localstate.State) {
 			memory := state.Setup(target)
-			switch action.Kind {
-			case view.DoSetupTmuxAck:
-				memory.TmuxAck = true
-			default:
-				memory.Dismissed = action.Kind == view.DoSetupDismiss
-			}
+			memory.Dismissed = action.Kind == view.DoSetupDismiss
 			state.SetSetup(target, memory)
 		})
 	case view.DoConnect:

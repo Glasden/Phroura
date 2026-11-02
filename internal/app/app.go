@@ -172,7 +172,7 @@ func defaultModel() view.Model {
 		Setup: view.Setup{TmuxConfig: RecommendedTmuxConfig,
 			Path:  view.SetupPath{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
 			Agent: view.SetupAgent{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
-			Tmux:  view.SetupItem{State: view.SetupUnavailable}},
+			Tmux:  view.SetupTmux{SetupItem: view.SetupItem{State: view.SetupUnavailable}}},
 		Settings: view.Settings{Agents: view.DefaultAgents()},
 	}
 }
@@ -454,7 +454,7 @@ func (a *App) do(action view.Action) {
 		a.previewPort(action.Port)
 	case view.DoPortIgnore, view.DoPortMute, view.DoPortDismissPrompt:
 		a.portAction(action)
-	case view.DoSetupPath, view.DoSetupAgent, view.DoSetupTmuxAck, view.DoSetupDismiss, view.DoSetupRecheck, view.DoSetupRestore:
+	case view.DoSetupPath, view.DoSetupAgent, view.DoSetupTmux, view.DoSetupDismiss, view.DoSetupRecheck, view.DoSetupRestore:
 		a.setupAction(action.Kind)
 	case view.DoAllow, view.DoAllowAlways, view.DoDeny, view.DoCancel:
 		a.permissionAction(action)

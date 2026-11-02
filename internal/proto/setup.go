@@ -3,6 +3,7 @@ package proto
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // SetupReport is the complete stdout of setup --json (protocol §7.6),
@@ -15,19 +16,21 @@ type SetupReport struct {
 // SetupTarget describes one file or a skipped/inaccessible directory.
 // Message is diagnostic text, never configuration content.
 type SetupTarget struct {
-	Agent   string `json:"agent"`
-	Kind    string `json:"kind"`
-	Path    string `json:"path"`
-	Status  string `json:"status"`
-	Action  string `json:"action"`
-	Changed bool   `json:"changed"`
-	Message string `json:"message"`
+	Agent   string   `json:"agent"`
+	Kind    string   `json:"kind"`
+	Path    string   `json:"path"`
+	Status  string   `json:"status"`
+	Action  string   `json:"action"`
+	Changed bool     `json:"changed"`
+	Message string   `json:"message"`
+	Options []string `json:"options,omitzero"`
 }
 
 const (
 	SetupApply     = "apply"
 	SetupCheck     = "check"
 	SetupDryRun    = "dry-run"
+	SetupTmux      = "tmux"
 	SetupHooks     = "hooks"
 	SetupDocs      = "docs"
 	SetupDirectory = "directory"
@@ -59,7 +62,21 @@ func (t *SetupTarget) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	type plain SetupTarget
-	return json.Unmarshal(b, (*plain)(t))
+	var decoded plain
+	if err := json.Unmarshal(b, &decoded); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(b, &fields); err != nil {
+		return err
+	}
+	for name, raw := range fields {
+		if strings.EqualFold(name, "options") && (decoded.Kind != SetupTmux || !strings.HasPrefix(strings.TrimSpace(string(raw)), "[")) {
+			return fmt.Errorf("setup report: invalid options field")
+		}
+	}
+	*t = SetupTarget(decoded)
+	return nil
 }
 
 // requireFields reports whether the JSON object b has each of names, with
@@ -78,4 +95,42 @@ func requireFields(b []byte, names ...string) error {
 		}
 	}
 	return nil
+}
+
+// TmuxOption is one recommended setting, shared by setup and its UI preview.
+type TmuxOption struct{ Name, Flags, Value string }
+
+var TmuxRecommended = []TmuxOption{
+	{"extended-keys", "-s", "on"},
+	{"terminal-features", "-as", "xterm*:extkeys"},
+	{"allow-passthrough", "-g", "on"},
+	{"set-clipboard", "-g", "on"},
+	{"focus-events", "-g", "on"},
+}
+
+func TmuxRecommendedConfig() string {
+	lines := make([]string, 0, len(TmuxRecommended))
+	for _, o := range TmuxRecommended {
+		value := o.Value
+		if o.Name == "terminal-features" {
+			value = "'" + value + "'"
+		}
+		lines = append(lines, "set "+o.Flags+" "+o.Name+" "+value)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func ValidTmuxOptions(options []string) bool {
+	seen := map[string]bool{}
+	for _, name := range options {
+		known := false
+		for _, o := range TmuxRecommended {
+			known = known || o.Name == name
+		}
+		if !known || seen[name] {
+			return false
+		}
+		seen[name] = true
+	}
+	return true
 }

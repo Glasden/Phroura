@@ -714,11 +714,21 @@ const (
 )
 
 // SetupMemory is host-specific runtime state supplied by the Shell.
-type SetupMemory struct{ TmuxAck, Dismissed bool }
+type SetupMemory struct{ Dismissed bool }
 
 type SetupItem struct {
 	State   SetupState
 	Failure SetupFailure
+}
+
+// SetupTmux is the recommended tmux configuration (ADR-0007).
+type SetupTmux struct {
+	SetupItem
+	Path    string   // the configuration file, "~/..." under the server's home
+	Options []string // options not in effect yet (Pending), or set otherwise (Conflict)
+	// Written is set once "Write" succeeded on this connection: clients
+	// attached before it keep their terminal features until they reattach.
+	Written bool
 }
 
 type SetupPath struct {
@@ -748,7 +758,7 @@ type SetupAgent struct {
 type Setup struct {
 	Path          SetupPath
 	Agent         SetupAgent
-	Tmux          SetupItem
+	Tmux          SetupTmux
 	TmuxConfig    string
 	Memory        SetupMemory
 	Visible, Busy bool
@@ -823,7 +833,7 @@ const (
 	DoPortDismissPrompt // clear the prompt if it is for Port (or Port is zero)
 	DoSetupPath         // user enables PATH, then app verifies it
 	DoSetupAgent        // user enables hooks/docs in the checked directories
-	DoSetupTmuxAck      // Shell remembers "I have written it" for this host
+	DoSetupTmux         // Write the recommended tmux configuration
 	DoSetupDismiss      // Shell remembers "Do not show again" for the whole card
 	DoSetupRecheck      // read-only; also refreshes Settings when the card is dismissed
 	DoSetupRestore      // Shell forgets "Do not show again" for this host

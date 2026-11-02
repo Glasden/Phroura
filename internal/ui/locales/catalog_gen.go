@@ -3217,75 +3217,201 @@ func (msgs Messages) SetupDirFailed() string {
 // SetupTmuxTitle says "Recommended tmux configuration"
 // in the language the app shows.
 //
-// First setup: item showing five lines for ~/.tmux.conf.
+// First setup: item that writes five lines into the server's tmux
+// configuration file and applies them to the running tmux.
 func SetupTmuxTitle() string { return In(i18n.Locale()).SetupTmuxTitle() }
 
 // SetupTmuxTitle says "Recommended tmux configuration"
 // in the language of msgs.
 //
-// First setup: item showing five lines for ~/.tmux.conf.
+// First setup: item that writes five lines into the server's tmux
+// configuration file and applies them to the running tmux.
 func (msgs Messages) SetupTmuxTitle() string {
 	return Catalog.Format(msgs.locale, "setupTmuxTitle", nil)
 }
 
-// SetupTmuxAbout says "Add these lines to ~/.tmux.conf so keys, the clipboard and focus reach the agent through tmux."
+// SetupTmuxAbout says "So keys, the clipboard and focus reach the agent through tmux."
 // in the language the app shows.
 //
-// First setup: under 'Recommended tmux configuration'; glaterm does not
-// write the file.
+// First setup: under 'Recommended tmux configuration' before it is checked:
+// what the five lines are for.
 func SetupTmuxAbout() string { return In(i18n.Locale()).SetupTmuxAbout() }
 
-// SetupTmuxAbout says "Add these lines to ~/.tmux.conf so keys, the clipboard and focus reach the agent through tmux."
+// SetupTmuxAbout says "So keys, the clipboard and focus reach the agent through tmux."
 // in the language of msgs.
 //
-// First setup: under 'Recommended tmux configuration'; glaterm does not
-// write the file.
+// First setup: under 'Recommended tmux configuration' before it is checked:
+// what the five lines are for.
 func (msgs Messages) SetupTmuxAbout() string {
 	return Catalog.Format(msgs.locale, "setupTmuxAbout", nil)
 }
 
-// SetupTmuxAck says "I've written it"
+// SetupTmuxPending says "Writes these lines in a marked block in {file} and applies them to the running tmux right away."
 // in the language the app shows.
 //
-// First setup: button of the tmux item; the user added the lines, and the
-// item is done for this host.
-func SetupTmuxAck() string { return In(i18n.Locale()).SetupTmuxAck() }
+// First setup: what 'Write' will change. file is the server's tmux
+// configuration file.
+func SetupTmuxPending(file string) string { return In(i18n.Locale()).SetupTmuxPending(file) }
 
-// SetupTmuxAck says "I've written it"
+// SetupTmuxPending says "Writes these lines in a marked block in {file} and applies them to the running tmux right away."
 // in the language of msgs.
 //
-// First setup: button of the tmux item; the user added the lines, and the
-// item is done for this host.
-func (msgs Messages) SetupTmuxAck() string {
-	return Catalog.Format(msgs.locale, "setupTmuxAck", nil)
+// First setup: what 'Write' will change. file is the server's tmux
+// configuration file.
+func (msgs Messages) SetupTmuxPending(file string) string {
+	return Catalog.Format(msgs.locale, "setupTmuxPending", map[string]any{"file": file})
 }
 
-// SetupTmuxDone says "Written"
+// SetupTmuxWrite says "Write"
 // in the language the app shows.
 //
-// First setup: result of the tmux item once the user said they added the
-// lines.
-func SetupTmuxDone() string { return In(i18n.Locale()).SetupTmuxDone() }
+// First setup: button of the tmux item; writes the block and applies it to
+// the running tmux.
+func SetupTmuxWrite() string { return In(i18n.Locale()).SetupTmuxWrite() }
 
-// SetupTmuxDone says "Written"
+// SetupTmuxWrite says "Write"
 // in the language of msgs.
 //
-// First setup: result of the tmux item once the user said they added the
-// lines.
+// First setup: button of the tmux item; writes the block and applies it to
+// the running tmux.
+func (msgs Messages) SetupTmuxWrite() string {
+	return Catalog.Format(msgs.locale, "setupTmuxWrite", nil)
+}
+
+// SetupTmuxDone says "In effect"
+// in the language the app shows.
+//
+// First setup: result of the tmux item, and after a line of it: the setting
+// is in the file and in the running tmux.
+func SetupTmuxDone() string { return In(i18n.Locale()).SetupTmuxDone() }
+
+// SetupTmuxDone says "In effect"
+// in the language of msgs.
+//
+// First setup: result of the tmux item, and after a line of it: the setting
+// is in the file and in the running tmux.
 func (msgs Messages) SetupTmuxDone() string {
 	return Catalog.Format(msgs.locale, "setupTmuxDone", nil)
+}
+
+// SetupTmuxConfigured says "{file} has these settings."
+// in the language the app shows.
+//
+// First setup: under the tmux item once every setting is in effect. file is
+// the server's tmux configuration file.
+func SetupTmuxConfigured(file string) string { return In(i18n.Locale()).SetupTmuxConfigured(file) }
+
+// SetupTmuxConfigured says "{file} has these settings."
+// in the language of msgs.
+//
+// First setup: under the tmux item once every setting is in effect. file is
+// the server's tmux configuration file.
+func (msgs Messages) SetupTmuxConfigured(file string) string {
+	return Catalog.Format(msgs.locale, "setupTmuxConfigured", map[string]any{"file": file})
+}
+
+// SetupTmuxReopen says "Close and reopen the tabs already open for extended keys to work."
+// in the language the app shows.
+//
+// First setup: under the tmux item right after 'Write': tmux gives a client
+// the new terminal features only when it attaches; closing a tab detaches
+// it.
+func SetupTmuxReopen() string { return In(i18n.Locale()).SetupTmuxReopen() }
+
+// SetupTmuxReopen says "Close and reopen the tabs already open for extended keys to work."
+// in the language of msgs.
+//
+// First setup: under the tmux item right after 'Write': tmux gives a client
+// the new terminal features only when it attaches; closing a tab detaches
+// it.
+func (msgs Messages) SetupTmuxReopen() string {
+	return Catalog.Format(msgs.locale, "setupTmuxReopen", nil)
+}
+
+// SetupTmuxLine says "{line}: {state}"
+// in the language the app shows.
+//
+// First setup: what screen readers say for a line of the tmux
+// configuration. line is the line as written, state 'In effect', 'Not in
+// effect yet' or 'Conflict'.
+func SetupTmuxLine(line string, state string) string {
+	return In(i18n.Locale()).SetupTmuxLine(line, state)
+}
+
+// SetupTmuxLine says "{line}: {state}"
+// in the language of msgs.
+//
+// First setup: what screen readers say for a line of the tmux
+// configuration. line is the line as written, state 'In effect', 'Not in
+// effect yet' or 'Conflict'.
+func (msgs Messages) SetupTmuxLine(line string, state string) string {
+	return Catalog.Format(msgs.locale, "setupTmuxLine", map[string]any{"line": line, "state": state})
+}
+
+// SetupTmuxNotYet says "Not in effect yet"
+// in the language the app shows.
+//
+// First setup: after a line of the tmux configuration, for screen readers:
+// 'Write' will set it.
+func SetupTmuxNotYet() string { return In(i18n.Locale()).SetupTmuxNotYet() }
+
+// SetupTmuxNotYet says "Not in effect yet"
+// in the language of msgs.
+//
+// First setup: after a line of the tmux configuration, for screen readers:
+// 'Write' will set it.
+func (msgs Messages) SetupTmuxNotYet() string {
+	return Catalog.Format(msgs.locale, "setupTmuxNotYet", nil)
+}
+
+// SetupTmuxConflict says "Conflict"
+// in the language the app shows.
+//
+// First setup: result of the tmux item when the user's configuration sets
+// some of these options to other values; nothing is written. Also after
+// such a line, for screen readers.
+func SetupTmuxConflict() string { return In(i18n.Locale()).SetupTmuxConflict() }
+
+// SetupTmuxConflict says "Conflict"
+// in the language of msgs.
+//
+// First setup: result of the tmux item when the user's configuration sets
+// some of these options to other values; nothing is written. Also after
+// such a line, for screen readers.
+func (msgs Messages) SetupTmuxConflict() string {
+	return Catalog.Format(msgs.locale, "setupTmuxConflict", nil)
+}
+
+// SetupTmuxConflictNote says "Your configuration sets {options} otherwise, so it was left as is."
+// in the language the app shows.
+//
+// First setup: under the tmux item in conflict. options are tmux option
+// names, as 'set-clipboard, focus-events'.
+func SetupTmuxConflictNote(options string) string {
+	return In(i18n.Locale()).SetupTmuxConflictNote(options)
+}
+
+// SetupTmuxConflictNote says "Your configuration sets {options} otherwise, so it was left as is."
+// in the language of msgs.
+//
+// First setup: under the tmux item in conflict. options are tmux option
+// names, as 'set-clipboard, focus-events'.
+func (msgs Messages) SetupTmuxConflictNote(options string) string {
+	return Catalog.Format(msgs.locale, "setupTmuxConflictNote", map[string]any{"options": options})
 }
 
 // SetupCopy says "Copy"
 // in the language the app shows.
 //
-// First setup: icon button copying the tmux lines.
+// First setup: icon button copying the five tmux lines, for adding them by
+// hand.
 func SetupCopy() string { return In(i18n.Locale()).SetupCopy() }
 
 // SetupCopy says "Copy"
 // in the language of msgs.
 //
-// First setup: icon button copying the tmux lines.
+// First setup: icon button copying the five tmux lines, for adding them by
+// hand.
 func (msgs Messages) SetupCopy() string {
 	return Catalog.Format(msgs.locale, "setupCopy", nil)
 }

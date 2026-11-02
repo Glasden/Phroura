@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"reflect"
 	"slices"
@@ -34,7 +35,12 @@ func idleSetupAgent(_ context.Context, _ *ssh.Client, _ string, o deploy.SetupOp
 	for _, dir := range o.ClaudeDirs {
 		r.Targets = append(r.Targets, proto.SetupTarget{Agent: proto.AgentClaude, Kind: proto.SetupDirectory, Path: dir, Status: proto.SetupSkipped, Action: proto.SetupNone})
 	}
-	r.Targets = append(r.Targets, proto.SetupTarget{Agent: proto.AgentCodex, Kind: proto.SetupDirectory, Path: o.CodexDir, Status: proto.SetupSkipped, Action: proto.SetupNone})
+	if !o.NoAgents {
+		r.Targets = append(r.Targets, proto.SetupTarget{Agent: proto.AgentCodex, Kind: proto.SetupDirectory, Path: o.CodexDir, Status: proto.SetupSkipped, Action: proto.SetupNone})
+	}
+	if o.Tmux {
+		r.Targets = append(r.Targets, proto.SetupTarget{Kind: proto.SetupTmux, Path: "/home/u/.tmux.conf", Status: proto.SetupOK, Action: proto.SetupNone})
+	}
 	return r, nil
 }
 
@@ -136,7 +142,11 @@ func TestSetupCheckApplyAndSerialization(t *testing.T) {
 		if agentEnabled {
 			state = proto.SetupOK
 		}
-		return proto.SetupReport{Mode: proto.SetupCheck, Targets: []proto.SetupTarget{{Agent: proto.AgentClaude, Kind: proto.SetupHooks, Path: "/home/u/.claude/settings.json", Status: state}}}, nil
+		targets := []proto.SetupTarget{{Agent: proto.AgentClaude, Kind: proto.SetupHooks, Path: "/home/u/.claude/settings.json", Status: state}}
+		if o.Tmux {
+			targets = append(targets, proto.SetupTarget{Kind: proto.SetupTmux, Path: "/home/u/.tmux.conf", Status: proto.SetupOK})
+		}
+		return proto.SetupReport{Mode: proto.SetupCheck, Targets: targets}, nil
 	}
 	a.checkSetup(true)
 	if a.m.Setup.Busy {
@@ -165,7 +175,6 @@ func TestSetupCheckApplyAndSerialization(t *testing.T) {
 	}
 	a.do(view.Action{Kind: view.DoSetupAgent})
 	until(t, p.drain, func() bool { return !a.m.Setup.Busy && a.m.Setup.Agent.State == view.SetupComplete })
-	a.do(view.Action{Kind: view.DoSetupTmuxAck})
 	if a.m.Setup.Visible || a.m.Setup.Tmux.State != view.SetupComplete {
 		t.Fatalf("completion %+v", a.m.Setup)
 	}
@@ -230,7 +239,7 @@ func TestSetupDiscoveryDebounceAndLateResults(t *testing.T) {
 
 func TestSetupDismissStillChecksAndMemory(t *testing.T) {
 	a, p, c := readySetup(t)
-	a.setSetupMemory(view.SetupMemory{Dismissed: true, TmuxAck: true})
+	a.setSetupMemory(view.SetupMemory{Dismissed: true})
 	a.setupHello(c, "/home/u", true)
 	until(t, p.drain, func() bool { return !a.m.Setup.Busy && a.m.Setup.Agent.State == view.SetupSkipped })
 	if a.m.Setup.Visible || a.m.Setup.Tmux.State != view.SetupComplete {
@@ -243,18 +252,23 @@ func TestSetupDismissStillChecksAndMemory(t *testing.T) {
 	if a.m.Setup.Visible || !a.m.Setup.Memory.Dismissed {
 		t.Fatal("reconnect lost memory")
 	}
+	a.setupHello(c, "/home/u", false)
+	until(t, p.drain, func() bool { return !a.m.Setup.Busy })
+	if a.m.Setup.Tmux.State != view.SetupUnavailable {
+		t.Fatal("removed tmux retained previous setup state")
+	}
 }
 
 func TestShellSetupMemoryPendingAndHostIsolation(t *testing.T) {
 	o := shellOptions(t)
 	o.StatePath = path.Join(t.TempDir(), "state.json")
-	writeShellFile(t, o.StatePath, `{"version":1,"hostSetup":{"alpha":{"dismissed":true,"tmuxAck":false,"future":7}}}`)
+	writeShellFile(t, o.StatePath, `{"version":1,"hostSetup":{"alpha":{"dismissed":false,"tmuxAck":true,"future":7}}}`)
 	gate := make(chan struct{})
 	o.openState = func(name string) (*localstate.State, error) { <-gate; return localstate.Open(name) }
 	s, p := testShell(t, o)
 	s.Start()
 	s.Connect("Alpha")
-	s.do(view.Action{Kind: view.DoSetupTmuxAck})
+	s.do(view.Action{Kind: view.DoSetupDismiss})
 	s.Connect("beta")
 	close(gate)
 	until(t, p.drain, func() bool { return s.stateLoaded })
@@ -262,28 +276,32 @@ func TestShellSetupMemoryPendingAndHostIsolation(t *testing.T) {
 		t.Fatal("memory crossed hosts")
 	}
 	s.Connect("ALPHA")
-	if s.Model().Setup.Memory != (view.SetupMemory{TmuxAck: true, Dismissed: true}) {
+	if s.Model().Setup.Memory != (view.SetupMemory{Dismissed: true}) {
 		t.Fatal("pending choice replaced saved choice", s.Model().Setup.Memory)
 	}
 	s.do(view.Action{Kind: view.DoSetupDismiss})
 	s.Shutdown()
 	s.Teardown(time.Second)
+	data, err := os.ReadFile(o.StatePath)
+	if err != nil || strings.Count(string(data), `"tmuxAck"`) != 1 || !strings.Contains(string(data), `"tmuxAck":true`) || !strings.Contains(string(data), `"future":7`) {
+		t.Fatal("legacy tmuxAck/future fields modified or copied to another host", string(data), err)
+	}
 	state, err := localstate.Open(o.StatePath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer state.Close(context.Background())
-	if got := state.Setup("alpha"); !got.TmuxAck || !got.Dismissed {
+	if got := state.Setup("alpha"); !got.Dismissed {
 		t.Fatal("not persisted", got)
 	}
-	if got := state.Setup("beta"); got.TmuxAck || got.Dismissed {
+	if got := state.Setup("beta"); got.Dismissed {
 		t.Fatal("memory crossed hosts", got)
 	}
 }
 
 func TestSetupCompletedHostDoesNotFlashCardWhileChecking(t *testing.T) {
 	a, p, c := readySetup(t)
-	a.setSetupMemory(view.SetupMemory{TmuxAck: true})
+	a.setSetupMemory(view.SetupMemory{})
 	gate := make(chan struct{})
 	a.o.SetupPath = func(ctx context.Context, _ *ssh.Client, _ string, _ bool) (deploy.PathResult, error) {
 		select {
@@ -335,6 +353,16 @@ func TestSetupChecksNewRootsDiscoveredWhileBusy(t *testing.T) {
 
 func TestSetupWaitsForHostMemoryBeforeShowingCard(t *testing.T) {
 	a, p, c := readySetup(t)
+	a.o.SetupAgent = func(ctx context.Context, client *ssh.Client, helper string, o deploy.SetupOptions) (proto.SetupReport, error) {
+		r, err := idleSetupAgent(ctx, client, helper, o)
+		for i := range r.Targets {
+			if r.Targets[i].Kind == proto.SetupTmux {
+				r.Targets[i].Status = proto.SetupMissing
+			}
+		}
+		return r, err
+	}
+
 	a.setupMemoryReady = false
 	a.setupHello(c, "/home/u", true)
 	until(t, p.drain, func() bool { return !a.m.Setup.Busy })
@@ -348,5 +376,176 @@ func TestSetupWaitsForHostMemoryBeforeShowingCard(t *testing.T) {
 	a.setSetupMemory(view.SetupMemory{})
 	if !a.m.Setup.Visible {
 		t.Fatal("undismissed pending setup stayed hidden")
+	}
+}
+
+func TestSetupTmuxModels(t *testing.T) {
+	for _, tc := range []struct {
+		status string
+		state  view.SetupState
+	}{
+		{proto.SetupOK, view.SetupComplete}, {proto.SetupMissing, view.SetupPending}, {proto.SetupOutdated, view.SetupPending},
+		{proto.SetupConflict, view.SetupConflict}, {proto.SetupSkipped, view.SetupUnavailable}, {proto.SetupError, view.SetupFailed},
+	} {
+		r := proto.SetupReport{Targets: []proto.SetupTarget{{Kind: proto.SetupTmux, Path: "/u/.tmux.conf", Status: tc.status, Options: []string{"focus-events"}, Message: "private sentinel"}}}
+		got := setupTmuxModel(r, nil)
+		if got.State != tc.state || got.Path != "/u/.tmux.conf" || !slices.Equal(got.Options, []string{"focus-events"}) || strings.Contains(fmt.Sprintf("%+v", got), "sentinel") {
+			t.Fatal(got)
+		}
+		agent := setupAgentModel(r, nil)
+		if len(agent.Targets) != 0 || agent.NeedsAction {
+			t.Fatal("tmux became agent target", agent)
+		}
+	}
+	for _, options := range [][]string{{"private sentinel"}, {"focus-events", "focus-events"}} {
+		got := setupTmuxModel(proto.SetupReport{Targets: []proto.SetupTarget{{Kind: proto.SetupTmux, Options: options}}}, nil)
+		if got.State != view.SetupFailed || got.Failure != view.SetupFailureReport || len(got.Options) > 0 {
+			t.Fatal(got)
+		}
+	}
+	for _, err := range []error{deploy.ErrSetupReport, context.DeadlineExceeded, errors.New("private sentinel")} {
+		got := setupTmuxModel(proto.SetupReport{}, err)
+		if got.State != view.SetupFailed || strings.Contains(fmt.Sprintf("%+v", got), "sentinel") {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestSetupTmuxWriteThenCheckAndSerialization(t *testing.T) {
+	a, p, c := readySetup(t)
+	var calls []deploy.SetupOptions // worker is serialized; read only after it stops
+	var applied bool
+	entered, release := make(chan struct{}), make(chan struct{})
+	a.o.SetupAgent = func(ctx context.Context, client *ssh.Client, helper string, o deploy.SetupOptions) (proto.SetupReport, error) {
+		calls = append(calls, o)
+		if !o.Check {
+			close(entered)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return proto.SetupReport{}, ctx.Err()
+			}
+			applied = true
+		}
+		r, err := idleSetupAgent(ctx, client, helper, o)
+		for i := range r.Targets {
+			if r.Targets[i].Kind == proto.SetupTmux && !applied {
+				r.Targets[i].Status = proto.SetupMissing
+			}
+		}
+		return r, err
+	}
+	a.setupHello(c, "/home/u", true)
+	until(t, p.drain, func() bool { return !a.m.Setup.Busy })
+	if a.m.Setup.Tmux.State != view.SetupPending || len(calls) != 1 || !calls[0].Check || !calls[0].Tmux || calls[0].NoAgents {
+		t.Fatal(a.m.Setup, calls)
+	}
+	if a.m.Setup.Tmux.Path != "~/.tmux.conf" || a.m.Setup.Tmux.Written {
+		t.Fatal("tmux before writing", a.m.Setup.Tmux)
+	}
+	a.do(view.Action{Kind: view.DoSetupTmux})
+	<-entered
+	if !a.m.Setup.Busy || a.m.Setup.Tmux.State != view.SetupApplying {
+		t.Fatal("missing applying state")
+	}
+	a.do(view.Action{Kind: view.DoSetupTmux})
+	a.do(view.Action{Kind: view.DoSetupAgent})
+	a.do(view.Action{Kind: view.DoSetupRecheck})
+	close(release)
+	until(t, p.drain, func() bool { return !a.m.Setup.Busy && a.m.Setup.Tmux.State == view.SetupComplete })
+	if len(calls) != 3 || calls[1].Check || !calls[1].Tmux || !calls[1].NoAgents || len(calls[1].ClaudeDirs) != 0 || calls[1].CodexDir != "" || !reflect.DeepEqual(calls[0], calls[2]) {
+		t.Fatal(calls)
+	}
+	if !a.m.Setup.Tmux.Written {
+		t.Fatal("the write is not remembered for the reopen note")
+	}
+	a.do(view.Action{Kind: view.DoSetupRecheck})
+	until(t, p.drain, func() bool { return !a.m.Setup.Busy })
+	if !a.m.Setup.Tmux.Written || a.m.Setup.Tmux.State != view.SetupComplete {
+		t.Fatal("a recheck forgot the write", a.m.Setup.Tmux)
+	}
+	a.do(view.Action{Kind: view.DoSetupTmux})
+	if a.m.Setup.Busy {
+		t.Fatal("completed target wrote again")
+	}
+	a.m.Setup.Tmux.State = view.SetupConflict
+	a.do(view.Action{Kind: view.DoSetupTmux})
+	if a.m.Setup.Busy {
+		t.Fatal("conflicting target wrote")
+	}
+}
+
+// TestSetupTmuxApplyReportError checks that a write the helper reports
+// failed (exit 1, a complete report, no Go error) stays failed, though the
+// read-only check after it sees the settings missing again.
+func TestSetupTmuxApplyReportError(t *testing.T) {
+	a, p, c := readySetup(t)
+	a.o.SetupAgent = func(ctx context.Context, client *ssh.Client, helper string, o deploy.SetupOptions) (proto.SetupReport, error) {
+		if !o.Check {
+			return proto.SetupReport{Mode: proto.SetupApply, Targets: []proto.SetupTarget{{Kind: proto.SetupTmux, Path: "/home/u/.tmux.conf",
+				Status: proto.SetupError, Action: proto.SetupNone, Message: "could not apply to the running tmux server", Options: []string{}}}}, nil
+		}
+		r, err := idleSetupAgent(ctx, client, helper, o)
+		for i := range r.Targets {
+			if r.Targets[i].Kind == proto.SetupTmux {
+				r.Targets[i].Status, r.Targets[i].Options = proto.SetupOutdated, []string{"focus-events"}
+			}
+		}
+		return r, err
+	}
+	a.setupHello(c, "/home/u", true)
+	until(t, p.drain, func() bool { return !a.m.Setup.Busy })
+	a.do(view.Action{Kind: view.DoSetupTmux})
+	until(t, p.drain, func() bool { return !a.m.Setup.Busy })
+	if got := a.m.Setup.Tmux; got.State != view.SetupFailed || got.Failure != view.SetupFailureConfiguration || got.Written {
+		t.Fatal(got)
+	}
+}
+
+func TestSetupTmuxLateWriteResultIsDiscarded(t *testing.T) {
+	a, p, c := readySetup(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	a.o.SetupAgent = func(ctx context.Context, client *ssh.Client, helper string, o deploy.SetupOptions) (proto.SetupReport, error) {
+		if !o.Check {
+			close(entered)
+			<-release
+			return proto.SetupReport{}, errors.New("late private sentinel")
+		}
+		r, err := idleSetupAgent(ctx, client, helper, o)
+		for i := range r.Targets {
+			if r.Targets[i].Kind == proto.SetupTmux {
+				r.Targets[i].Status = proto.SetupMissing
+			}
+		}
+		return r, err
+	}
+	a.setupHello(c, "/home/u", true)
+	until(t, p.drain, func() bool { return !a.m.Setup.Busy })
+	a.do(view.Action{Kind: view.DoSetupTmux})
+	<-entered
+	a.onState(conn.State{Kind: conn.Disconnected})
+	a.current = &connection{ctx: context.Background()}
+	before := a.m.Setup
+	close(release)
+	a.workers.Wait()
+	p.drain()
+	if !reflect.DeepEqual(before, a.m.Setup) || a.m.Setup.Busy {
+		t.Fatal("late tmux write changed disconnected model")
+	}
+	a.current = c
+}
+
+func TestHomePath(t *testing.T) {
+	for _, tc := range [][3]string{
+		{"/home/u", "/home/u/.tmux.conf", "~/.tmux.conf"},
+		{"/home/u", "/home/u/.config/tmux/tmux.conf", "~/.config/tmux/tmux.conf"},
+		{"/home/u", "/home/user/.tmux.conf", "/home/user/.tmux.conf"},
+		{"/home/u", "/etc/tmux.conf", "/etc/tmux.conf"},
+		{"/", "/.tmux.conf", "/.tmux.conf"},
+		{"", "/x", "/x"},
+	} {
+		if got := homePath(tc[0], tc[1]); got != tc[2] {
+			t.Errorf("homePath(%q, %q) = %q, want %q", tc[0], tc[1], got, tc[2])
+		}
 	}
 }
