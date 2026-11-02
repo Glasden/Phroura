@@ -3,7 +3,7 @@ package chanb
 import (
 	"context"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 // PathResolve resolves terminal text. Returned paths are untrusted server data.

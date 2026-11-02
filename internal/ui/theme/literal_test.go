@@ -229,7 +229,7 @@ var (
 			t.Errorf("%s should be exempt", rel)
 		}
 	}
-	for _, rel := range []string{"internal/ui", "internal/ui/themes", "cmd/glaterm"} {
+	for _, rel := range []string{"internal/ui", "internal/ui/themes", "cmd/phroura"} {
 		if exempt(rel) {
 			t.Errorf("%s should be scanned", rel)
 		}

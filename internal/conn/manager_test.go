@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/sshx"
 	"golang.org/x/crypto/ssh"
+	"phroura/internal/sshx"
 )
 
 type fakeClock struct {

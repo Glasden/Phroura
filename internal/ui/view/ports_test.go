@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/ui/locales"
+	"phroura/internal/ui/locales"
 )
 
 // portsModel is the main window with six ports, two new, the prompt for

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 const commandTimeout = 5 * time.Second

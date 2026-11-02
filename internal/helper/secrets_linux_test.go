@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func TestSecretLifecycleAndPrivacy(t *testing.T) {
@@ -72,7 +72,7 @@ func TestSecretLifecycleAndPrivacy(t *testing.T) {
 	}
 	err = p.call(proto.MethodSecretStore, params, nil)
 	requireCode(t, err, proto.CodeInternalError)
-	logs, readErr := os.ReadFile(path.Join(e.getenv("HOME"), ".glaterm/logs/serve.log"))
+	logs, readErr := os.ReadFile(path.Join(e.getenv("HOME"), ".phroura/logs/serve.log"))
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
@@ -190,7 +190,7 @@ func TestSecretCleanup(t *testing.T) {
 func TestMaintenanceFilesAndRotation(t *testing.T) {
 	e := testMethodEnv(t)
 	home := e.getenv("HOME")
-	base := path.Join(home, ".glaterm")
+	base := path.Join(home, ".phroura")
 	old := time.Now().Add(-8 * 24 * time.Hour)
 	for _, name := range []string{"uploads/20260101/old", "shots/old"} {
 		file := path.Join(base, name)
@@ -247,7 +247,7 @@ func TestSecretDeleteScopeAndOrphans(t *testing.T) {
 }
 func TestHelloStartsCleanup(t *testing.T) {
 	e := testMethodEnv(t)
-	old := path.Join(e.getenv("HOME"), ".glaterm/uploads/20260101/old")
+	old := path.Join(e.getenv("HOME"), ".phroura/uploads/20260101/old")
 	writeTestFile(t, old, "old")
 	before := time.Now().Add(-8 * 24 * time.Hour)
 	os.Chtimes(old, before, before)

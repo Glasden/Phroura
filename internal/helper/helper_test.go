@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/version"
+	"phroura/internal/proto"
+	"phroura/internal/version"
 )
 
 // fakeOpts configure a fakeTerminal. They are fixed once it starts.
@@ -43,7 +43,7 @@ type fakeOpts struct {
 }
 
 // fakeTerminal is the terminal's end of channel A: a unix socket at
-// <home>/.glaterm/run/glaterm.sock with the token file next to it, served
+// <home>/.phroura/run/phroura.sock with the token file next to it, served
 // with proto.Conn as the terminal does.
 type fakeTerminal struct {
 	opts  fakeOpts
@@ -182,7 +182,7 @@ func (f *fakeTerminal) close() {
 	f.wg.Wait()
 }
 
-// env is an environment whose GLATERM_SOCK names the fake's socket, in a
+// env is an environment whose PHROURA_SOCK names the fake's socket, in a
 // tmux pane.
 func (f *fakeTerminal) env() Env {
 	env := testEnv(map[string]string{
@@ -297,7 +297,7 @@ func shortTempDir(t *testing.T) string {
 	if len(dir)+len("/"+proto.RunDir+"/"+proto.SocketName) < 100 {
 		return dir
 	}
-	dir, err := os.MkdirTemp("/tmp", "gt")
+	dir, err := os.MkdirTemp("/tmp", "ph")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,8 +347,8 @@ func TestPing(t *testing.T) {
 		session *proto.SessionInfo
 		want    string
 	}{
-		{"no session", nil, "connected to glaterm 0.1.0-test\n"},
-		{"session", &proto.SessionInfo{Name: "gt-web-1", Tab: &tab, Visible: true}, "connected to glaterm 0.1.0-test (session gt-web-1)\n"},
+		{"no session", nil, "connected to phroura 0.1.0-test\n"},
+		{"session", &proto.SessionInfo{Name: "ph-web-1", Tab: &tab, Visible: true}, "connected to phroura 0.1.0-test (session ph-web-1)\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -413,9 +413,9 @@ func TestSocketPath(t *testing.T) {
 		homeDir func() (string, error)
 		want    string
 	}{
-		{"GLATERM_SOCK", map[string]string{"GLATERM_SOCK": "/run/x.sock", "HOME": "/home/u"}, noHome, "/run/x.sock"},
-		{"HOME", map[string]string{"HOME": "/home/u"}, noHome, "/home/u/.glaterm/run/glaterm.sock"},
-		{"HomeDir", nil, func() (string, error) { return "/home/v", nil }, "/home/v/.glaterm/run/glaterm.sock"},
+		{"PHROURA_SOCK", map[string]string{"PHROURA_SOCK": "/run/x.sock", "HOME": "/home/u"}, noHome, "/run/x.sock"},
+		{"HOME", map[string]string{"HOME": "/home/u"}, noHome, "/home/u/.phroura/run/phroura.sock"},
+		{"HomeDir", nil, func() (string, error) { return "/home/v", nil }, "/home/v/.phroura/run/phroura.sock"},
 	}
 	for _, tt := range tests {
 		env := testEnv(tt.vars)
@@ -425,14 +425,14 @@ func TestSocketPath(t *testing.T) {
 			t.Errorf("%s: got %q %v, want %q", tt.name, got, err, tt.want)
 		}
 	}
-	if got := tokenPath("/home/u/.glaterm/run/glaterm.sock"); got != "/home/u/.glaterm/run/token" {
+	if got := tokenPath("/home/u/.phroura/run/phroura.sock"); got != "/home/u/.phroura/run/token" {
 		t.Errorf("token path %q", got)
 	}
 
 	env := testEnv(nil)
 	env.HomeDir = noHome
 	code, stdout, stderr := runCLI(t, env, "ping")
-	if code != proto.ExitNotConnected || stdout != "" || stderr != "glaterm: not connected: cannot find the home directory\n" {
+	if code != proto.ExitNotConnected || stdout != "" || stderr != "phroura: not connected: cannot find the home directory\n" {
 		t.Errorf("no home: got %d %q %q", code, stdout, stderr)
 	}
 }
@@ -457,7 +457,7 @@ func TestPreview(t *testing.T) {
 				Tunnel: &proto.TunnelInfo{ID: "tn_1", RemotePort: 5173, LocalPort: 5173, Created: true}, Warnings: []string{}},
 			wantParams: proto.PreviewOpenParams{URL: "http://localhost:5173/", PortWait: 30, Wait: 60},
 			wantReload: true,
-			stdout:     "opened http://localhost:5173/ in glaterm (pv_3); tunnel remote:5173 -> local:5173\n",
+			stdout:     "opened http://localhost:5173/ in phroura (pv_3); tunnel remote:5173 -> local:5173\n",
 		},
 		{
 			name: "reused tunnel with warnings, flags around the target",
@@ -470,9 +470,9 @@ func TestPreview(t *testing.T) {
 				}},
 			wantParams: proto.PreviewOpenParams{URL: "http://localhost:5173/admin", Title: "Admin", Wait: 10, PortWait: 5},
 			wantReload: false,
-			stdout:     "opened http://localhost:51234/admin in glaterm (pv_4); tunnel remote:5173 -> local:51234 (reused)\n",
-			stderr: "glaterm: warning: local port differs from remote (5173 -> 51234); hard-coded callback URLs may break\n" +
-				"glaterm: warning: page still loading\n",
+			stdout:     "opened http://localhost:51234/admin in phroura (pv_4); tunnel remote:5173 -> local:51234 (reused)\n",
+			stderr: "phroura: warning: local port differs from remote (5173 -> 51234); hard-coded callback URLs may break\n" +
+				"phroura: warning: page still loading\n",
 		},
 		{
 			name:       "not loopback: no tunnel, waits 60 s for the user by default",
@@ -480,7 +480,7 @@ func TestPreview(t *testing.T) {
 			result:     proto.PreviewOpenResult{PreviewID: "pv_5", LocalURL: "https://example.com/", Warnings: []string{}},
 			wantParams: proto.PreviewOpenParams{URL: "https://example.com/", Title: title40, Wait: 60},
 			wantReload: true,
-			stdout:     "opened https://example.com/ in glaterm (pv_5)\n",
+			stdout:     "opened https://example.com/ in phroura (pv_5)\n",
 		},
 		{
 			name: "loopback with --wait 0",
@@ -489,7 +489,7 @@ func TestPreview(t *testing.T) {
 				Tunnel: &proto.TunnelInfo{ID: "tn_2", RemotePort: 3000, LocalPort: 3000, Created: true}, Warnings: []string{}},
 			wantParams: proto.PreviewOpenParams{URL: "http://localhost:3000/"},
 			wantReload: true,
-			stdout:     "opened http://localhost:3000/ in glaterm (pv_7); tunnel remote:3000 -> local:3000\n",
+			stdout:     "opened http://localhost:3000/ in phroura (pv_7); tunnel remote:3000 -> local:3000\n",
 		},
 		{
 			name:       "not loopback with --wait 0",
@@ -497,7 +497,7 @@ func TestPreview(t *testing.T) {
 			result:     proto.PreviewOpenResult{PreviewID: "pv_6", LocalURL: "http://10.0.0.5:8080/", Warnings: []string{}},
 			wantParams: proto.PreviewOpenParams{URL: "http://10.0.0.5:8080/"},
 			wantReload: true,
-			stdout:     "opened http://10.0.0.5:8080/ in glaterm (pv_6)\n",
+			stdout:     "opened http://10.0.0.5:8080/ in phroura (pv_6)\n",
 		},
 	}
 	for _, tt := range tests {
@@ -548,7 +548,7 @@ func TestPreviewJSON(t *testing.T) {
 // TestPending runs preview against a terminal whose user made every
 // preview.open confirm (§5.3), so a loopback target needs the user too.
 func TestPending(t *testing.T) {
-	const waiting = "glaterm: waiting for user (rq_7). If this command is killed by a timeout, run: glaterm wait rq_7\n"
+	const waiting = "phroura: waiting for user (rq_7). If this command is killed by a timeout, run: phroura wait rq_7\n"
 	tests := []struct {
 		target string
 		asJSON bool
@@ -589,7 +589,7 @@ func TestPending(t *testing.T) {
 			code := Run(f.env(), args, out, bufio.NewWriter(out))
 			got := out.String()
 			f.checkNoToken(t, got)
-			want := waiting + "pending rq_7 — run: glaterm wait rq_7\n"
+			want := waiting + "pending rq_7 — run: phroura wait rq_7\n"
 			if asJSON {
 				want = waiting + `{"pending":true,"requestId":"rq_7"}` + "\n"
 			}
@@ -611,7 +611,7 @@ func TestTerminalErrors(t *testing.T) {
 	// A refused hello closes the connection after the answer; with
 	// proto.Conn.Call that can rarely surface as a hang-up during hello,
 	// which keeps the exit code.
-	const hungUp = "glaterm: not connected: connection closed during hello\n"
+	const hungUp = "phroura: not connected: connection closed during hello\n"
 	tests := []struct {
 		name   string
 		opts   fakeOpts
@@ -625,35 +625,35 @@ func TestTerminalErrors(t *testing.T) {
 			opts:   fakeOpts{handle: refuse(proto.Errorf(proto.CodePortNotListening, "remote port 5173 is not listening"))},
 			args:   []string{"preview", "5173", "--port-wait", "1"},
 			code:   proto.ExitNotFound,
-			stderr: "glaterm: port_not_listening: remote port 5173 is not listening\n",
+			stderr: "phroura: port_not_listening: remote port 5173 is not listening\n",
 		},
 		{
 			name:   "invalid_params",
 			opts:   fakeOpts{handle: refuse(proto.Errorf(proto.CodeInvalidParams, "url has no host"))},
 			args:   []string{"preview", "5173"},
 			code:   proto.ExitUsage,
-			stderr: "glaterm: invalid_params: url has no host\n",
+			stderr: "phroura: invalid_params: url has no host\n",
 		},
 		{
 			name:   "denied",
 			opts:   fakeOpts{handle: refuse(proto.Errorf(proto.CodeDenied, "the user denied the request"))},
 			args:   []string{"preview", "https://example.com"},
 			code:   proto.ExitDenied,
-			stderr: "glaterm: denied: the user denied the request\n",
+			stderr: "phroura: denied: the user denied the request\n",
 		},
 		{
 			name:   "not_ready on ping",
 			opts:   fakeOpts{handle: refuse(proto.Errorf(proto.CodeNotReady, "channel B is down"))},
 			args:   []string{"ping"},
 			code:   proto.ExitError,
-			stderr: "glaterm: not_ready: channel B is down\n",
+			stderr: "phroura: not_ready: channel B is down\n",
 		},
 		{
 			name:   "unauthorized",
 			opts:   fakeOpts{fileToken: "stale-token-from-an-old-connection", handle: pingTime},
 			args:   []string{"ping"},
 			code:   proto.ExitNotConnected,
-			stderr: "glaterm: unauthorized: bad token\n",
+			stderr: "phroura: unauthorized: bad token\n",
 			alt:    hungUp,
 		},
 		{
@@ -664,7 +664,7 @@ func TestTerminalErrors(t *testing.T) {
 			}},
 			args:   []string{"ping"},
 			code:   proto.ExitNotConnected,
-			stderr: "glaterm: protocol_mismatch: terminal speaks protocol 2\n",
+			stderr: "phroura: protocol_mismatch: terminal speaks protocol 2\n",
 			alt:    hungUp,
 		},
 	}
@@ -680,7 +680,7 @@ func TestTerminalErrors(t *testing.T) {
 }
 
 func TestNotConnected(t *testing.T) {
-	const msg = "glaterm: not connected\n"
+	const msg = "phroura: not connected\n"
 	check := func(t *testing.T, env Env, want string) {
 		t.Helper()
 		for _, args := range [][]string{{"ping"}, {"preview", "5173"}} {
@@ -735,7 +735,7 @@ func TestNotConnected(t *testing.T) {
 	t.Run("hang-up during hello", func(t *testing.T) {
 		f := newFakeTerminal(t, fakeOpts{hangUp: true})
 		code, stdout, stderr := f.run(t, "ping")
-		if code != proto.ExitNotConnected || stdout != "" || !strings.HasPrefix(stderr, "glaterm: not connected: ") {
+		if code != proto.ExitNotConnected || stdout != "" || !strings.HasPrefix(stderr, "phroura: not connected: ") {
 			t.Errorf("got %d %q %q, want 3 and not connected", code, stdout, stderr)
 		}
 	})
@@ -748,7 +748,7 @@ func TestNotConnected(t *testing.T) {
 			t.Fatal(err)
 		}
 		code, stdout, stderr := f.run(t, "ping")
-		if code != proto.ExitNotConnected || stdout != "" || stderr != "glaterm: not connected: permission denied\n" {
+		if code != proto.ExitNotConnected || stdout != "" || stderr != "phroura: not connected: permission denied\n" {
 			t.Errorf("socket: got %d %q %q", code, stdout, stderr)
 		}
 		os.Chmod(f.sock, 0o600)
@@ -756,7 +756,7 @@ func TestNotConnected(t *testing.T) {
 			t.Fatal(err)
 		}
 		code, stdout, stderr = f.run(t, "ping")
-		if code != proto.ExitNotConnected || stdout != "" || stderr != "glaterm: not connected: cannot read the token file: permission denied\n" {
+		if code != proto.ExitNotConnected || stdout != "" || stderr != "phroura: not connected: cannot read the token file: permission denied\n" {
 			t.Errorf("token: got %d %q %q", code, stdout, stderr)
 		}
 	})
@@ -768,7 +768,7 @@ func TestConnectionLost(t *testing.T) {
 		return nil, nil
 	}})
 	code, stdout, stderr := f.run(t, "ping")
-	if code != proto.ExitError || stdout != "" || stderr != "glaterm: connection lost\n" {
+	if code != proto.ExitError || stdout != "" || stderr != "phroura: connection lost\n" {
 		t.Fatalf("got %d %q %q", code, stdout, stderr)
 	}
 }
@@ -787,7 +787,7 @@ func TestTimeout(t *testing.T) {
 			return block(ctx)
 		}})
 		code, stdout, stderr := f.run(t, "ping")
-		if code != proto.ExitError || stdout != "" || stderr != "glaterm: timeout: no answer from glaterm within 10 s\n" {
+		if code != proto.ExitError || stdout != "" || stderr != "phroura: timeout: no answer from phroura within 10 s\n" {
 			t.Fatalf("got %d %q %q", code, stdout, stderr)
 		}
 	})
@@ -796,7 +796,7 @@ func TestTimeout(t *testing.T) {
 			return block(ctx)
 		}})
 		code, _, stderr := f.run(t, "preview", "5173", "--port-wait", "2", "--wait", "1")
-		if code != proto.ExitError || stderr != "glaterm: timeout: no answer from glaterm within 23 s\n" {
+		if code != proto.ExitError || stderr != "phroura: timeout: no answer from phroura within 23 s\n" {
 			t.Fatalf("got %d %q", code, stderr)
 		}
 	})
@@ -808,13 +808,13 @@ func TestTimeout(t *testing.T) {
 			return block(ctx)
 		}})
 		code, _, stderr := f.run(t, "preview", "5173")
-		if code != proto.ExitError || stderr != "glaterm: timeout: no answer from glaterm within 80 s\n" {
+		if code != proto.ExitError || stderr != "phroura: timeout: no answer from phroura within 80 s\n" {
 			t.Fatalf("got %d %q", code, stderr)
 		}
 	})
 	// No answer to hello means no terminal behind the socket: exit 3, so
-	// agents skip glaterm (appendix C).
-	const noHello = "glaterm: not connected: no answer from glaterm within 5 s\n"
+	// agents skip phroura (appendix C).
+	const noHello = "phroura: not connected: no answer from phroura within 5 s\n"
 	t.Run("hello", func(t *testing.T) {
 		f := newFakeTerminal(t, fakeOpts{hello: func(ctx context.Context, req *proto.Request, p proto.HelloParams) (any, error) {
 			return block(ctx)
@@ -846,7 +846,7 @@ func TestUnsupported(t *testing.T) {
 		{"download", "a.txt"}, {"copy", "text"}, {"notify", "done"},
 	} {
 		code, stdout, stderr := runCLI(t, testEnv(nil), args...)
-		want := "glaterm: unsupported: " + args[0] + " is not implemented in this build\n"
+		want := "phroura: unsupported: " + args[0] + " is not implemented in this build\n"
 		if code != proto.ExitError || stdout != "" || stderr != want {
 			t.Errorf("%v: got %d %q %q, want 1 %q", args, code, stdout, stderr, want)
 		}
@@ -879,7 +879,7 @@ func TestHook(t *testing.T) {
 func TestVersion(t *testing.T) {
 	env := Env{} // offline, nothing known
 	code, stdout, stderr := runCLI(t, env, "version")
-	if want := fmt.Sprintf("glaterm %s (protocol %d)\n", version.Version, proto.Version); code != 0 || stdout != want || stderr != "" {
+	if want := fmt.Sprintf("phroura %s (protocol %d)\n", version.Version, proto.Version); code != 0 || stdout != want || stderr != "" {
 		t.Errorf("got %d %q %q, want 0 %q", code, stdout, stderr, want)
 	}
 	code, stdout, stderr = runCLI(t, env, "version", "--json")
@@ -913,14 +913,14 @@ func TestVersion(t *testing.T) {
 func TestHelp(t *testing.T) {
 	for _, arg := range []string{"help", "-h", "--help"} {
 		code, stdout, stderr := runCLI(t, testEnv(nil), arg)
-		if code != 0 || stderr != "" || !strings.HasPrefix(stdout, "glaterm lets coding agents") ||
+		if code != 0 || stderr != "" || !strings.HasPrefix(stdout, "phroura lets coding agents") ||
 			!strings.Contains(stdout, "preview <port|URL>") || !strings.Contains(stdout, "--port-wait S") {
 			t.Errorf("%s: got %d %q %q", arg, code, stdout, stderr)
 		}
 	}
 	for _, args := range [][]string{{"ping", "-h"}, {"preview", "--help"}, {"version", "--help"}} {
 		code, stdout, stderr := runCLI(t, testEnv(nil), args...)
-		if code != 0 || stderr != "" || !strings.HasPrefix(stdout, "usage: glaterm "+args[0]) {
+		if code != 0 || stderr != "" || !strings.HasPrefix(stdout, "usage: phroura "+args[0]) {
 			t.Errorf("%v: got %d %q %q", args, code, stdout, stderr)
 		}
 	}
@@ -931,27 +931,27 @@ func TestUsageErrors(t *testing.T) {
 		args  []string
 		first string // the first line of stderr
 	}{
-		{nil, "glaterm: usage: missing command"},
-		{[]string{"frobnicate"}, `glaterm: usage: unknown command "frobnicate"`},
-		{[]string{"--json", "ping"}, `glaterm: usage: unknown command "--json"`},
-		{[]string{"ping", "extra"}, "glaterm: usage: ping takes no arguments"},
-		{[]string{"ping", "--bogus"}, `glaterm: usage: unknown flag "--bogus"`},
-		{[]string{"ping", "--bogus=1"}, `glaterm: usage: unknown flag "--bogus"`},
-		{[]string{"ping", "-x"}, `glaterm: usage: unknown flag "-x"`},
-		{[]string{"ping", "--json=maybe"}, "glaterm: usage: flag --json takes no value"},
-		{[]string{"preview"}, "glaterm: usage: missing target: a port or a URL"},
-		{[]string{"preview", "--json"}, "glaterm: usage: missing target: a port or a URL"},
-		{[]string{"preview", "5173", "3000"}, "glaterm: usage: preview takes one target"},
-		{[]string{"preview", "5173", "--title"}, "glaterm: usage: flag --title needs a value"},
-		{[]string{"preview", "5173", "--reload"}, `glaterm: usage: unknown flag "--reload"`},
-		{[]string{"version", "x"}, "glaterm: usage: version takes no arguments"},
-		{[]string{"version", "--bogus"}, `glaterm: usage: unknown flag "--bogus"`},
+		{nil, "phroura: usage: missing command"},
+		{[]string{"frobnicate"}, `phroura: usage: unknown command "frobnicate"`},
+		{[]string{"--json", "ping"}, `phroura: usage: unknown command "--json"`},
+		{[]string{"ping", "extra"}, "phroura: usage: ping takes no arguments"},
+		{[]string{"ping", "--bogus"}, `phroura: usage: unknown flag "--bogus"`},
+		{[]string{"ping", "--bogus=1"}, `phroura: usage: unknown flag "--bogus"`},
+		{[]string{"ping", "-x"}, `phroura: usage: unknown flag "-x"`},
+		{[]string{"ping", "--json=maybe"}, "phroura: usage: flag --json takes no value"},
+		{[]string{"preview"}, "phroura: usage: missing target: a port or a URL"},
+		{[]string{"preview", "--json"}, "phroura: usage: missing target: a port or a URL"},
+		{[]string{"preview", "5173", "3000"}, "phroura: usage: preview takes one target"},
+		{[]string{"preview", "5173", "--title"}, "phroura: usage: flag --title needs a value"},
+		{[]string{"preview", "5173", "--reload"}, `phroura: usage: unknown flag "--reload"`},
+		{[]string{"version", "x"}, "phroura: usage: version takes no arguments"},
+		{[]string{"version", "--bogus"}, `phroura: usage: unknown flag "--bogus"`},
 	}
 	f := newFakeTerminal(t, fakeOpts{handle: pingTime})
 	for _, tt := range tests {
 		code, stdout, stderr := f.run(t, tt.args...)
 		first, rest, _ := strings.Cut(stderr, "\n")
-		if code != proto.ExitUsage || stdout != "" || first != tt.first || !strings.HasPrefix(rest, "usage: glaterm ") {
+		if code != proto.ExitUsage || stdout != "" || first != tt.first || !strings.HasPrefix(rest, "usage: phroura ") {
 			t.Errorf("%v: got %d %q %q, want 2 and %q", tt.args, code, stdout, stderr, tt.first)
 		}
 	}
@@ -965,17 +965,17 @@ func TestLocalValidation(t *testing.T) {
 		args  []string
 		first string
 	}{
-		{[]string{"preview", "abc"}, `glaterm: usage: invalid target "abc": give a port (5173), host:port (localhost:5173) or an http(s) URL`},
-		{[]string{"preview", "0"}, `glaterm: usage: invalid target "0": the port must be 1-65535`},
-		{[]string{"preview", "70000"}, `glaterm: usage: invalid target "70000": the port must be 1-65535`},
-		{[]string{"preview", "ftp://x"}, `glaterm: usage: invalid target "ftp://x": the scheme must be http or https`},
-		{[]string{"preview", "5173", "--title", strings.Repeat("é", 41)}, "glaterm: usage: --title is longer than 40 characters"},
-		{[]string{"preview", "5173", "--port-wait", "301"}, "glaterm: usage: --port-wait must be a whole number of seconds from 0 to 300"},
-		{[]string{"preview", "5173", "--port-wait=-1"}, "glaterm: usage: --port-wait must be a whole number of seconds from 0 to 300"},
-		{[]string{"preview", "5173", "--port-wait", "abc"}, "glaterm: usage: --port-wait must be a whole number of seconds from 0 to 300"},
-		{[]string{"preview", "5173", "--port-wait", "1.5"}, "glaterm: usage: --port-wait must be a whole number of seconds from 0 to 300"},
-		{[]string{"preview", "5173", "--wait", "601"}, "glaterm: usage: --wait must be a whole number of seconds from 0 to 600"},
-		{[]string{"preview", "5173", "--wait", "-1"}, "glaterm: usage: --wait must be a whole number of seconds from 0 to 600"},
+		{[]string{"preview", "abc"}, `phroura: usage: invalid target "abc": give a port (5173), host:port (localhost:5173) or an http(s) URL`},
+		{[]string{"preview", "0"}, `phroura: usage: invalid target "0": the port must be 1-65535`},
+		{[]string{"preview", "70000"}, `phroura: usage: invalid target "70000": the port must be 1-65535`},
+		{[]string{"preview", "ftp://x"}, `phroura: usage: invalid target "ftp://x": the scheme must be http or https`},
+		{[]string{"preview", "5173", "--title", strings.Repeat("é", 41)}, "phroura: usage: --title is longer than 40 characters"},
+		{[]string{"preview", "5173", "--port-wait", "301"}, "phroura: usage: --port-wait must be a whole number of seconds from 0 to 300"},
+		{[]string{"preview", "5173", "--port-wait=-1"}, "phroura: usage: --port-wait must be a whole number of seconds from 0 to 300"},
+		{[]string{"preview", "5173", "--port-wait", "abc"}, "phroura: usage: --port-wait must be a whole number of seconds from 0 to 300"},
+		{[]string{"preview", "5173", "--port-wait", "1.5"}, "phroura: usage: --port-wait must be a whole number of seconds from 0 to 300"},
+		{[]string{"preview", "5173", "--wait", "601"}, "phroura: usage: --wait must be a whole number of seconds from 0 to 600"},
+		{[]string{"preview", "5173", "--wait", "-1"}, "phroura: usage: --wait must be a whole number of seconds from 0 to 600"},
 	}
 	f := newFakeTerminal(t, fakeOpts{handle: pingTime})
 	for _, tt := range tests {
@@ -1038,7 +1038,7 @@ func TestParseArgs(t *testing.T) {
 
 func TestMainVersion(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := Main([]string{"version"}, &stdout, &stderr); code != 0 || !strings.HasPrefix(stdout.String(), "glaterm ") || stderr.Len() != 0 {
+	if code := Main([]string{"version"}, &stdout, &stderr); code != 0 || !strings.HasPrefix(stdout.String(), "phroura ") || stderr.Len() != 0 {
 		t.Errorf("got %d %q %q", code, stdout.String(), stderr.String())
 	}
 }
@@ -1072,7 +1072,7 @@ func TestBadAnswer(t *testing.T) {
 	}})
 	for _, args := range [][]string{{"ping"}, {"preview", "5173"}} {
 		code, stdout, stderr := f.run(t, args...)
-		if code != proto.ExitError || stdout != "" || stderr != "glaterm: invalid answer from glaterm\n" {
+		if code != proto.ExitError || stdout != "" || stderr != "phroura: invalid answer from phroura\n" {
 			t.Errorf("%v: got %d %q %q", args, code, stdout, stderr)
 		}
 	}
@@ -1080,7 +1080,7 @@ func TestBadAnswer(t *testing.T) {
 
 // A sandbox that refuses the connect (Codex's seccomp filter answers EPERM)
 // still exits with code 3, but says so: the agent docs tell an agent to
-// run glaterm outside the sandbox then, instead of skipping glaterm.
+// run phroura outside the sandbox then, instead of skipping phroura.
 func TestDialErrorBlocked(t *testing.T) {
 	op := func(errno error) error {
 		return &net.OpError{Op: "dial", Net: "unix", Err: os.NewSyscallError("connect", errno)}

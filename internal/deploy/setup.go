@@ -12,8 +12,8 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/fsx"
-	"glaterm/internal/proto"
+	"phroura/internal/fsx"
+	"phroura/internal/proto"
 )
 
 const setupTimeout = 30 * time.Second
@@ -171,7 +171,7 @@ func validSetupReport(r proto.SetupReport, o SetupOptions) bool {
 		case proto.SetupDocs:
 			if t.Agent == proto.AgentClaude {
 				dir = path.Dir(path.Dir(path.Dir(dir)))
-				if t.Path != path.Join(dir, "skills/glaterm/SKILL.md") {
+				if t.Path != path.Join(dir, "skills/phroura/SKILL.md") {
 					return false
 				}
 			} else {

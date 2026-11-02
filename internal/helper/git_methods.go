@@ -15,7 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 const maxGitContent = 384 << 10

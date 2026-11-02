@@ -15,4 +15,4 @@ __pycache__/
 # spike 的临时输出
 /spikes/*/out/
 
-/internal/deploy/helperbin/bin/glaterm-linux-*
+/internal/deploy/helperbin/bin/phroura-linux-*

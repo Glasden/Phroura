@@ -127,7 +127,7 @@ func (e *Error) Reason() string {
 }
 
 // Error returns "<reason>: <message>", as the CLI prints it after
-// "glaterm: " (§7.2).
+// "phroura: " (§7.2).
 func (e *Error) Error() string { return e.Reason() + ": " + e.Message }
 
 // ExitCode returns the CLI's exit code for e.

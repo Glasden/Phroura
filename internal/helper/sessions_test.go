@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 var sessionTestTime = time.Date(2026, 10, 30, 8, 0, 0, 0, time.UTC)
@@ -275,7 +275,7 @@ func TestSessionsServe(t *testing.T) {
 	if strings.Contains(p.logs.String(), sentinel) {
 		t.Fatal("session content reached stderr")
 	}
-	log, err := os.ReadFile(path.Join(home, ".glaterm/logs/serve.log"))
+	log, err := os.ReadFile(path.Join(home, ".phroura/logs/serve.log"))
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}

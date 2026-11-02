@@ -9,11 +9,11 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
-	"glaterm/internal/chanb"
-	"glaterm/internal/fsx"
-	"glaterm/internal/proto"
-	"glaterm/internal/textsafe"
-	"glaterm/internal/ui/view"
+	"phroura/internal/chanb"
+	"phroura/internal/fsx"
+	"phroura/internal/proto"
+	"phroura/internal/textsafe"
+	"phroura/internal/ui/view"
 )
 
 type diffTab struct {

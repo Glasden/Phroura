@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/ui/locales"
+	"phroura/internal/ui/locales"
 )
 
 // TestRequestOutcomes checks how the activity stream records a closed

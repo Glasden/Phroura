@@ -1,4 +1,4 @@
-module glaterm
+module phroura
 
 go 1.27.3
 

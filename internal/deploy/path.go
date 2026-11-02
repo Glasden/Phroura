@@ -11,8 +11,8 @@ import (
 	"github.com/pkg/sftp"
 )
 
-const pathMarker = "# >>> glaterm >>>"
-const pathBlock = pathMarker + "\nexport PATH=\"$HOME/.glaterm/bin:$PATH\"\n# <<< glaterm <<<\n"
+const pathMarker = "# >>> phroura >>>"
+const pathBlock = pathMarker + "\nexport PATH=\"$HOME/.phroura/bin:$PATH\"\n# <<< phroura <<<\n"
 
 // PathResult names rc files relative to home. Missing lists absent files;
 // Pending lists existing files without a marker during the read-only check.

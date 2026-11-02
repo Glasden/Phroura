@@ -8,9 +8,9 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/uitest"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
 )
 
 // TestLinkTip checks the tip under a link Ctrl is held over (DESIGN

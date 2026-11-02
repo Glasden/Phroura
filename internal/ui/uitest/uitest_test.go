@@ -6,15 +6,15 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/uitest"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
+	"phroura/internal/ui/widget"
 )
 
 // The harness draws in every mode and locale with the embedded fonts: a
 // catalog message in the locale, mixed scripts, and a toast through the
-// Frame's toast layer. With GLATERM_SHOTS set it saves uitest-<env>.png.
+// Frame's toast layer. With PHROURA_SHOTS set it saves uitest-<env>.png.
 func TestEnvs(t *testing.T) {
 	for _, env := range uitest.Envs {
 		t.Run(env.String(), func(t *testing.T) {

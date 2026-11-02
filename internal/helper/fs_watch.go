@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 const maxFSWatches = 32

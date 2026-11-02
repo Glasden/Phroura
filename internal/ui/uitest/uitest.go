@@ -1,4 +1,4 @@
-// Package uitest runs glaterm's interface headless, for the interface
+// Package uitest runs Phroura's interface headless, for the interface
 // tests of verification level 2 (docs/DESIGN.md §12): a view runs inside
 // widget.Frame, as the app's root view does, with the embedded fonts, in
 // the modes and locales the reference screens are taken in.
@@ -13,9 +13,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/fonts"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/ui/fonts"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/widget"
 )
 
 // Env is a mode and a locale.
@@ -91,13 +91,13 @@ func New(t testing.TB, env Env, w, h int, view func(c *ui.Context, tok *theme.To
 }
 
 // Save writes the tester's last frame as name.png into the directory
-// GLATERM_SHOTS names, to look at, and returns its path; without
-// GLATERM_SHOTS it writes nothing and returns "". A relative directory is
+// PHROURA_SHOTS names, to look at, and returns its path; without
+// PHROURA_SHOTS it writes nothing and returns "". A relative directory is
 // the repository's, as docs/screens, not the test package's, which go
 // test runs in; it is made if it is missing.
 func Save(t testing.TB, tt *ui.Tester, name string) string {
 	t.Helper()
-	dir := os.Getenv("GLATERM_SHOTS")
+	dir := os.Getenv("PHROURA_SHOTS")
 	if dir == "" {
 		return ""
 	}

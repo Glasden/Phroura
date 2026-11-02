@@ -10,7 +10,7 @@ var files embed.FS
 func Builds() map[string][]byte {
 	builds := make(map[string][]byte)
 	for _, arch := range []string{"amd64", "arm64"} {
-		if b, err := files.ReadFile("bin/glaterm-linux-" + arch); err == nil {
+		if b, err := files.ReadFile("bin/phroura-linux-" + arch); err == nil {
 			builds[arch] = b
 		}
 	}

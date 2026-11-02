@@ -16,11 +16,11 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/conn"
-	"glaterm/internal/deploy"
-	"glaterm/internal/localstate"
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/view"
+	"phroura/internal/conn"
+	"phroura/internal/deploy"
+	"phroura/internal/localstate"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
 )
 
 // Existing app fixtures have no real SSH peer for first-setup I/O.
@@ -78,7 +78,7 @@ func TestSetupModels(t *testing.T) {
 		t.Fatal(got)
 	}
 	report := proto.SetupReport{Targets: []proto.SetupTarget{
-		{Agent: proto.AgentClaude, Kind: proto.SetupDocs, Path: "/home/u/.claude/skills/glaterm/SKILL.md", Status: proto.SetupMissing, Message: "private sentinel"},
+		{Agent: proto.AgentClaude, Kind: proto.SetupDocs, Path: "/home/u/.claude/skills/phroura/SKILL.md", Status: proto.SetupMissing, Message: "private sentinel"},
 		{Agent: proto.AgentCodex, Kind: proto.SetupHooks, Path: "/home/u/.codex/config.toml", Status: proto.SetupConflict, Message: "private sentinel"},
 	}}
 	m := setupAgentModel(report, nil)
@@ -108,7 +108,7 @@ func readySetup(t *testing.T) (*App, *fakePlatform, *connection) {
 		return deploy.Result{}, nil
 	})
 	a.resetSetup(c)
-	a.setup.helper = "/home/u/.glaterm/bin/glaterm"
+	a.setup.helper = "/home/u/.phroura/bin/phroura"
 	a.m.Helper.State = view.HelperReady
 	return a, p, c
 }

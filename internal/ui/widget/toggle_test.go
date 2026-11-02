@@ -7,11 +7,11 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/theme/colorx"
-	"glaterm/internal/ui/uitest"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/theme/colorx"
+	"phroura/internal/ui/uitest"
+	"phroura/internal/ui/widget"
 )
 
 // controls holds a segmented control and two switches.
@@ -47,7 +47,7 @@ func (k *controls) view(c *ui.Context, tok *theme.Tokens) {
 }
 
 // The controls in every mode and locale, the second segment and the first
-// switch on. With GLATERM_SHOTS set it saves toggles-<env>.png.
+// switch on. With PHROURA_SHOTS set it saves toggles-<env>.png.
 func TestToggleShots(t *testing.T) {
 	for _, env := range uitest.Envs {
 		t.Run(env.String(), func(t *testing.T) {

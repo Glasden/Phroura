@@ -10,7 +10,7 @@ import (
 	"path"
 	"strings"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 //go:embed agentdocs/SKILL.md
@@ -19,7 +19,7 @@ var setupSkill []byte
 //go:embed agentdocs/AGENTS.md
 var setupAgents []byte
 
-const usageSetup = "usage: glaterm setup [--check | --dry-run] [--json] [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--tmux] [--no-agents]"
+const usageSetup = "usage: phroura setup [--check | --dry-run] [--json] [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--tmux] [--no-agents]"
 
 func (c *cli) setup(args []string) int {
 	// parseArgs intentionally keeps only the last value. Extract repeatable
@@ -80,7 +80,7 @@ func (c *cli) setup(args []string) int {
 	// UserHomeDir honors HOME and does not inspect agent configuration.
 	home, homeErr := os.UserHomeDir()
 	if homeErr != nil || !path.IsAbs(home) {
-		c.stderr.printf("glaterm: error: absolute home directory unavailable\n")
+		c.stderr.printf("phroura: error: absolute home directory unavailable\n")
 		return 1
 	}
 	if !f.bools["no-agents"] {
@@ -114,7 +114,7 @@ func (c *cli) setup(args []string) int {
 	for _, t := range report.Targets {
 		if t.Status == proto.SetupError || t.Status == proto.SetupConflict {
 			code = 1
-			c.stderr.printf("glaterm: %s: %s: %s\n", t.Status, t.Path, t.Message)
+			c.stderr.printf("phroura: %s: %s: %s\n", t.Status, t.Path, t.Message)
 		}
 		if !f.bools["json"] {
 			fmt.Fprintf(c.stdout, "%s %s %s: %s (%s)\n", t.Agent, t.Kind, t.Path, t.Status, t.Message)
@@ -122,7 +122,7 @@ func (c *cli) setup(args []string) int {
 	}
 	if f.bools["json"] {
 		if err := json.NewEncoder(c.stdout).Encode(report); err != nil {
-			c.stderr.printf("glaterm: error: cannot write setup report\n")
+			c.stderr.printf("phroura: error: cannot write setup report\n")
 			return 1
 		}
 	}
@@ -163,12 +163,12 @@ func (c *cli) setupDir(r *proto.SetupReport, agent, dir, home string, flags map[
 		transform := setupClaudeHooks
 		if agent == "codex" {
 			name = "config.toml"
-			transform = func(b []byte) ([]byte, error) { return setupCodexNotify(b, path.Join(home, ".glaterm/bin/glaterm")) }
+			transform = func(b []byte) ([]byte, error) { return setupCodexNotify(b, path.Join(home, ".phroura/bin/phroura")) }
 		}
 		r.Targets = append(r.Targets, setupFile(agent, proto.SetupHooks, path.Join(dir, name), r.Mode, transform))
 	}
 	if !flags["no-docs"] {
-		name := "skills/glaterm/SKILL.md"
+		name := "skills/phroura/SKILL.md"
 		transform := func([]byte) ([]byte, error) { return setupSkill, nil }
 		if agent == "codex" {
 			name, transform = "AGENTS.md", setupAgentBlock
@@ -271,7 +271,7 @@ func setupWrite(name string, data []byte) error {
 	if err := os.MkdirAll(setupParent(name), 0o700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(setupParent(name), ".glaterm-setup-*")
+	f, err := os.CreateTemp(setupParent(name), ".phroura-setup-*")
 	if err != nil {
 		return err
 	}
@@ -293,8 +293,8 @@ func setupParent(name string) string {
 	return name[:strings.LastIndexByte(name, '/')+1]
 }
 
-const setupBegin = "<!-- glaterm:begin -->"
-const setupEnd = "<!-- glaterm:end -->"
+const setupBegin = "<!-- phroura:begin -->"
+const setupEnd = "<!-- phroura:end -->"
 
 func setupAgentBlock(old []byte) ([]byte, error) {
 	block := []byte(setupBegin + "\n" + string(setupAgents) + setupEnd)
@@ -310,7 +310,7 @@ func setupAgentBlock(old []byte) ([]byte, error) {
 		return append(append(next, block...), '\n'), nil
 	}
 	if begin < 0 || end < begin || bytes.Count(old, []byte(setupBegin)) != 1 || bytes.Count(old, []byte(setupEnd)) != 1 {
-		return nil, errors.New("invalid glaterm documentation markers")
+		return nil, errors.New("invalid phroura documentation markers")
 	}
 	next := append(bytes.Clone(old[:begin]), block...)
 	return append(next, old[end+len(setupEnd):]...), nil

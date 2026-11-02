@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/view"
+	"phroura/internal/proto"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/view"
 )
 
 func (f *fakeServe) lists() []proto.SessionsListParams {
@@ -31,7 +31,7 @@ func TestHistory(t *testing.T) {
 	now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
 	f := &fakeServe{
 		snapshot: proto.TmuxSnapshot{Sessions: []proto.TmuxSession{
-			tmuxSession("gt-web-1", "/home/u/web", 0, window(true, pane("%1", "zsh", "", true))),
+			tmuxSession("ph-web-1", "/home/u/web", 0, window(true, pane("%1", "zsh", "", true))),
 		}},
 		sessions: []proto.AgentSession{
 			conversation("claude", "c-old", "/home/u/web", "older", now.Add(-10*24*time.Hour)),
@@ -45,7 +45,7 @@ func TestHistory(t *testing.T) {
 	a, p := serveApp(t, f)
 	a.now = func() time.Time { return now }
 	a.m.Settings.Agents[0].Roots = "~/.claude\n\n  ~/.claude-profiles/*  \nnot a root\n~/.claude"
-	until(t, p.drain, func() bool { return len(a.m.Groups) == 2 && a.hasRow("gt-web-1") })
+	until(t, p.drain, func() bool { return len(a.m.Groups) == 2 && a.hasRow("ph-web-1") })
 
 	want := proto.SessionsListParams{Agents: []string{"claude", "codex"}, Since: "2026-10-01T12:00:00Z", Limit: historyLimit,
 		Roots: map[string][]string{"claude": {"~/.claude", "~/.claude-profiles/*"}, "codex": {"~/.codex"}}}
@@ -71,23 +71,23 @@ func TestHistory(t *testing.T) {
 	until(t, p.drain, func() bool { return len(f.lists()) == 2 && !a.historyBusy })
 
 	a.do(view.Action{Kind: view.DoResume, Project: "web", Dir: "/home/u/web", Agent: "claude", ID: "c-new"})
-	until(t, p.drain, func() bool { return a.hasRow("gt-web-2") })
+	until(t, p.drain, func() bool { return a.hasRow("ph-web-2") })
 	a.m.Settings.Agents[1].Resume = "command codex resume --last-of {id}"
 	a.do(view.Action{Kind: view.DoResume, Project: "api", Dir: "/home/u/api", Agent: "codex", ID: "x-api"})
-	until(t, p.drain, func() bool { return a.hasRow("gt-api-1") })
+	until(t, p.drain, func() bool { return a.hasRow("ph-api-1") })
 	// Not resumed: an ID that is not one, an agent not in the settings.
 	a.do(view.Action{Kind: view.DoResume, Project: "web", Dir: "/home/u/web", Agent: "claude", ID: "x; rm -rf ~"})
 	a.do(view.Action{Kind: view.DoResume, Project: "web", Dir: "/home/u/web", Agent: "gemini", ID: "g-1"})
 	p.drain()
 	wantSent := []proto.TmuxNewSessionParams{
-		{Name: "gt-web-2", CWD: "/home/u/web", Input: "claude --resume c-new", Options: map[string]string{"status": "off"}},
-		{Name: "gt-api-1", CWD: "/home/u/api", Input: "command codex resume --last-of x-api", Options: map[string]string{"status": "off"}},
+		{Name: "ph-web-2", CWD: "/home/u/web", Input: "claude --resume c-new", Options: map[string]string{"status": "off"}},
+		{Name: "ph-api-1", CWD: "/home/u/api", Input: "command codex resume --last-of x-api", Options: map[string]string{"status": "off"}},
 	}
 	if got := f.sent(); !reflect.DeepEqual(got, wantSent) {
 		t.Errorf("sent %+v, want %+v", got, wantSent)
 	}
-	if _, dir := a.groupOf("gt-api-1"); dir != "/home/u/api" {
-		t.Errorf("gt-api-1 shows in %q, not its project's group", dir)
+	if _, dir := a.groupOf("ph-api-1"); dir != "/home/u/api" {
+		t.Errorf("ph-api-1 shows in %q, not its project's group", dir)
 	}
 }
 

@@ -3,7 +3,7 @@ package helper
 import (
 	"testing"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func TestNormalizePreviewTarget(t *testing.T) {

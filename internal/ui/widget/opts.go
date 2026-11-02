@@ -1,6 +1,6 @@
 package widget
 
-import "glaterm/internal/ui/icons"
+import "phroura/internal/ui/icons"
 
 // Opt is an option of a control. Each control says which options it reads
 // and ignores the others.

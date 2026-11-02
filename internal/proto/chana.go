@@ -22,14 +22,14 @@ const (
 // Paths on the server, relative to the home directory (§2, §5.1).
 const (
 	// Helper installation paths (protocol §2).
-	BinDir     = ".glaterm/bin"
-	HelperName = "glaterm"
-	RunDir     = ".glaterm/run"
-	SocketName = "glaterm.sock"
+	BinDir     = ".phroura/bin"
+	HelperName = "phroura"
+	RunDir     = ".phroura/run"
+	SocketName = "phroura.sock"
 	TokenName  = "token"
-	// SocketEnv names the socket in place of $HOME/.glaterm/run/glaterm.sock;
+	// SocketEnv names the socket in place of $HOME/.phroura/run/phroura.sock;
 	// the token is the file TokenName next to it.
-	SocketEnv = "GLATERM_SOCK"
+	SocketEnv = "PHROURA_SOCK"
 )
 
 // HelloParams are the params of channel A's hello (§5.2): the first

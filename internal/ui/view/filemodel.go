@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"glaterm/internal/textsafe"
+	"phroura/internal/textsafe"
 )
 
 // FileState is what a file or image tab shows (§9.11.3, §9.11.4).

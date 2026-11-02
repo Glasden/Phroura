@@ -131,13 +131,13 @@ func setupClaudeHooks(old []byte) ([]byte, error) {
 						return nil, errors.New("invalid Claude hook command string")
 					}
 				}
-				found = found || strings.Contains(text, "glaterm hook claude")
+				found = found || strings.Contains(text, "phroura hook claude")
 			}
 		}
 		if found {
 			continue
 		}
-		entries = append(entries, json.RawMessage(`{"hooks":[{"type":"command","command":"$HOME/.glaterm/bin/glaterm hook claude"}]}`))
+		entries = append(entries, json.RawMessage(`{"hooks":[{"type":"command","command":"$HOME/.phroura/bin/phroura hook claude"}]}`))
 		raw, _ := json.Marshal(entries)
 		hooks.set(event, raw)
 		changed = true

@@ -15,9 +15,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/textsafe/urltext"
-	"glaterm/internal/version"
+	"phroura/internal/proto"
+	"phroura/internal/textsafe/urltext"
+	"phroura/internal/version"
 )
 
 // Longest method name, helper version and URL an Event or a log line holds.

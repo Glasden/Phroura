@@ -1,9 +1,9 @@
-// Command glaterm is the terminal (docs/adr/0001-stack-and-platform.md):
+// Command phroura is the terminal (docs/adr/0001-stack-and-platform.md):
 // one SSH connection to a host of ~/.ssh/config, its tmux sessions in tabs
 // (ADR-0002), channel A for the agents on the server (ADR-0003) and the
 // previews they open, in the window docs/DESIGN.md lays out.
 //
-//	glaterm [-host <target>] [-session gt-home-1] [-config file] [-log file]
+//	phroura [-host <target>] [-session ph-home-1] [-config file] [-log file]
 //
 // Built with -tags e2e, mygo's automation plugin lets another process
 // drive it through the socket MYGO_AUTOMATION names (AGENTS.md
@@ -22,11 +22,11 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/app"
-	"glaterm/internal/ui/fonts"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/view"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/app"
+	"phroura/internal/ui/fonts"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
 )
 
 // teardownTimeout bounds the cleanup after the window closes: channel A's
@@ -36,12 +36,12 @@ const teardownTimeout = 8 * time.Second
 func main() {
 	var o app.Options
 	flag.StringVar(&o.Host, "host", "", "connect to this host alias at start instead of the last one")
-	flag.StringVar(&o.Session, "session", "gt-home-1", "tmux session to attach, or to create when the server has none of that name")
+	flag.StringVar(&o.Session, "session", "ph-home-1", "tmux session to attach, or to create when the server has none of that name")
 	flag.StringVar(&o.ConfigPath, "config", "", "ssh config file (default ~/.ssh/config)")
 	logPath := flag.String("log", "", "also write the log to this file")
 	flag.Parse()
 	if flag.NArg() > 0 {
-		fmt.Fprintln(os.Stderr, "usage: glaterm [-host <target>] [-session name] [-config file] [-log file]")
+		fmt.Fprintln(os.Stderr, "usage: phroura [-host <target>] [-session name] [-config file] [-log file]")
 		os.Exit(2)
 	}
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
@@ -60,7 +60,7 @@ func main() {
 	}
 	// The settings and the locale mygo keeps live under the app's name,
 	// which is the executable's unless set (docs/DESIGN.md §11).
-	mygo.App.SetName("glaterm")
+	mygo.App.SetName("Phroura")
 
 	p := &platform{}
 	o.Platform = p
@@ -112,7 +112,7 @@ func main() {
 // language translates (docs/DESIGN.md §10 rule 7).
 func windowTitle(name string) string {
 	if name == "" {
-		return "glaterm"
+		return "Phroura"
 	}
-	return name + " — glaterm"
+	return name + " — Phroura"
 }

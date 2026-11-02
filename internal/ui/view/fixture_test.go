@@ -10,10 +10,10 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/widget"
 )
 
 // The reference screens' fixtures (docs/DESIGN.md §12): one afternoon of
@@ -79,7 +79,7 @@ func sp(s string, col func(theme.TerminalColors) ui.Color) termSpan {
 }
 func bold(s string) termSpan { return termSpan{text: s, col: fg, bold: true} }
 
-// claudeSession is gt-atlas-1's screen: Claude Code adding a tag filter,
+// claudeSession is ph-atlas-1's screen: Claude Code adding a tag filter,
 // then waiting for the tunnel it asked for (state "pending", "allowed").
 func claudeSession(l lang, state string) []termLine {
 	lines := []termLine{
@@ -92,21 +92,21 @@ func claudeSession(l lang, state string) []termLine {
 		{sp("  edit  ", dim), sp("src/lib/components/TagFilter.svelte  ", fg), sp("+73", green), sp(" (new)", cyan)},
 		{sp("  $ ", dim), bold("npm run check")},
 		{sp("    svelte-check found ", dim), sp("0 errors", green), sp(" and 0 warnings", dim)},
-		{sp("  $ ", dim), bold("glaterm diff"), sp("  → opened in glaterm", dim)},
-		{sp("  $ ", dim), bold(`glaterm preview 5173 --title "Search · tags"`), sp("  → opened", dim)},
-		{sp("  $ ", dim), bold(l.s(`glaterm notify --level success "搜索页已支持按标签过滤"`, `glaterm notify --level success "Search filters by tag"`))},
+		{sp("  $ ", dim), bold("phroura diff"), sp("  → opened in phroura", dim)},
+		{sp("  $ ", dim), bold(`phroura preview 5173 --title "Search · tags"`), sp("  → opened", dim)},
+		{sp("  $ ", dim), bold(l.s(`phroura notify --level success "搜索页已支持按标签过滤"`, `phroura notify --level success "Search filters by tag"`))},
 		{},
 		{sp(l.s("  搜索页已经可以按标签过滤了。要对 staging 跑迁移检查，", "  The search page now filters by tag. To run the migration check"), fg)},
 		{sp(l.s("  我需要一条到数据库主机的隧道。", "  against staging I need a tunnel to the database host."), fg)},
 		{},
-		{sp("  $ ", dim), bold("glaterm tunnel open 10.0.3.12:5432")},
+		{sp("  $ ", dim), bold("phroura tunnel open 10.0.3.12:5432")},
 	}
 	rule := termLine{sp("  ────────────────────────────────────────────────", dim)}
 	prompt := termLine{sp("  > ", dim), sp("█", fg)}
 	switch state {
 	case "pending":
 		lines = append(lines,
-			termLine{sp("    waiting for approval in glaterm…", yellow), sp("  (expires in 10 min)", dim)},
+			termLine{sp("    waiting for approval in phroura…", yellow), sp("  (expires in 10 min)", dim)},
 			termLine{}, rule, prompt, rule,
 			termLine{sp("  Waiting on tool approval · esc to interrupt", dim)})
 	default:
@@ -149,10 +149,10 @@ func fakeTerminal(lines []termLine) func(c *ui.Context, slot ui.Element) ui.Elem
 	}
 }
 
-// groups are the sessions on dev-hk, gt-atlas-1 in state: one in each
+// groups are the sessions on dev-hk, ph-atlas-1 in state: one in each
 // state of §9.2, the agents' sessions titled by their conversations.
 func groups(l lang, state widget.SessionState) []Group {
-	first := widget.Session{Name: "gt-atlas-1", Icon: icons.Claude, State: state,
+	first := widget.Session{Name: "ph-atlas-1", Icon: icons.Claude, State: state,
 		Title: l.s("搜索页加上按标签过滤，再用 staging 的数据跑一遍迁移检查", "Add tag filters to the search page, then check the migration on staging")}
 	switch state {
 	case widget.SessionPending:
@@ -163,23 +163,23 @@ func groups(l lang, state widget.SessionState) []Group {
 	return []Group{
 		{Project: "atlas-web", Dir: "/home/dev/atlas-web", History: webHistory(l), Sessions: []widget.Session{
 			first,
-			{Name: "gt-atlas-2", Icon: icons.SquareTerminal, State: widget.SessionShell, Status: "npm run dev"},
+			{Name: "ph-atlas-2", Icon: icons.SquareTerminal, State: widget.SessionShell, Status: "npm run dev"},
 		}},
 		{Project: "atlas-api", Dir: "/home/dev/atlas-api", History: apiHistory(l), Sessions: []widget.Session{
-			{Name: "gt-api-1", Icon: icons.OpenAI, State: widget.SessionWaiting,
+			{Name: "ph-api-1", Icon: icons.OpenAI, State: widget.SessionWaiting,
 				Title:  l.s("给种子数据补上 tags 字段", "Add tags to the seed data"),
 				Status: l.s("要我把 staging 的种子数据也更新吗？", "Should I update the staging seed data too?")},
-			{Name: "gt-api-2", Icon: icons.Claude, State: widget.SessionIdle, Unread: 2,
+			{Name: "ph-api-2", Icon: icons.Claude, State: widget.SessionIdle, Unread: 2,
 				Title:  l.s("整理 API 的错误码", "Tidy up the API's error codes"),
 				Status: l.s("Claude Code · 空闲 24 分钟", "Claude Code · idle 24 min")},
-			{Name: "gt-api-3", Icon: icons.OpenAI, State: widget.SessionRunning,
+			{Name: "ph-api-3", Icon: icons.OpenAI, State: widget.SessionRunning,
 				Title:  l.s("给 /orders 加分页", "Paginate /orders"),
 				Status: l.s("运行中 · go test ./...", "Running · go test ./...")},
 		}},
 		{Project: "infra", Dir: "/home/dev/infra", Sessions: []widget.Session{
-			{Name: "gt-infra-1", Icon: icons.Claude, State: widget.SessionError,
+			{Name: "ph-infra-1", Icon: icons.Claude, State: widget.SessionError,
 				Title: l.s("升级 Terraform provider", "Upgrade the Terraform provider"), Status: "exit status 1"},
-			{Name: "gt-infra-2", Icon: icons.Claude, State: widget.SessionResumable,
+			{Name: "ph-infra-2", Icon: icons.Claude, State: widget.SessionResumable,
 				Title:  l.s("排查 nginx 的 502", "Look into the nginx 502s"),
 				Status: l.s("Claude Code · 2 天前", "Claude Code · 2 days ago")},
 		}},
@@ -273,11 +273,11 @@ func tunnelWhy(l lang) string {
 		"Run the migration check against the staging database, to make sure the new tags column doesn't break existing queries.")
 }
 
-// tunnelRequest is gt-atlas-1's request for a tunnel to the database host,
+// tunnelRequest is ph-atlas-1's request for a tunnel to the database host,
 // arrived long enough ago that its buttons take the pointer.
 func tunnelRequest(l lang, now time.Time) Request {
 	return Request{
-		ID: "r-tunnel", Kind: ReqConfirm, Session: "gt-atlas-1", Agent: "Claude Code", Dir: "~/atlas-web",
+		ID: "r-tunnel", Kind: ReqConfirm, Session: "ph-atlas-1", Agent: "Claude Code", Dir: "~/atlas-web",
 		Arrived: now.Add(-8 * time.Second), Expires: now.Add(9*time.Minute + 52*time.Second),
 		Confirm: &Confirm{Method: ConfirmTunnel, Target: "10.0.3.12:5432", Local: "127.0.0.1:15432", Why: tunnelWhy(l), Grant: "10.0.3.12"},
 	}
@@ -287,20 +287,20 @@ func tunnelRequest(l lang, now time.Time) Request {
 // was allowed.
 func activity(l lang, decided bool) []Activity {
 	acts := []Activity{
-		{Time: at(13, 41), Session: "gt-api-1", Kind: ActFile, Title: "seed.ts", Detail: "~/atlas-api/prisma/seed.ts"},
-		{Time: at(13, 52), Session: "gt-atlas-1", Kind: ActSecret, Detail: "ATLAS_STAGING_DB_PASSWORD", Count: 1},
-		{Time: at(14, 2), Session: "gt-atlas-1", Kind: ActDiff, Count: 2, Added: 119, Removed: 12, Detail: "feat/search", TabID: "diff-atlas"},
-		{Time: at(14, 3), Session: "gt-atlas-1", Kind: ActPreview, Title: "Search · tags", Detail: "http://localhost:5173/search?tag=design", TabID: "preview-search"},
-		{Time: at(14, 4), Session: "gt-atlas-1", Kind: ActNotify, Title: l.s("搜索页已支持按标签过滤", "Search filters by tag")},
+		{Time: at(13, 41), Session: "ph-api-1", Kind: ActFile, Title: "seed.ts", Detail: "~/atlas-api/prisma/seed.ts"},
+		{Time: at(13, 52), Session: "ph-atlas-1", Kind: ActSecret, Detail: "ATLAS_STAGING_DB_PASSWORD", Count: 1},
+		{Time: at(14, 2), Session: "ph-atlas-1", Kind: ActDiff, Count: 2, Added: 119, Removed: 12, Detail: "feat/search", TabID: "diff-atlas"},
+		{Time: at(14, 3), Session: "ph-atlas-1", Kind: ActPreview, Title: "Search · tags", Detail: "http://localhost:5173/search?tag=design", TabID: "preview-search"},
+		{Time: at(14, 4), Session: "ph-atlas-1", Kind: ActNotify, Title: l.s("搜索页已支持按标签过滤", "Search filters by tag")},
 	}
 	if decided {
-		acts = append(acts, Activity{Time: at(14, 8), Session: "gt-atlas-1", Kind: ActDecided, Allowed: true, Decided: at(14, 8),
+		acts = append(acts, Activity{Time: at(14, 8), Session: "ph-atlas-1", Kind: ActDecided, Allowed: true, Decided: at(14, 8),
 			Request: &Confirm{Method: ConfirmTunnel, Target: "10.0.3.12:5432"}})
 	}
 	return acts
 }
 
-// mainModel is the main window: gt-atlas-1 in front, its preview and diff
+// mainModel is the main window: ph-atlas-1 in front, its preview and diff
 // on the right. With pending, its tunnel request waits.
 func mainModel(t testing.TB, l lang, now time.Time, pending bool) *Model {
 	state, screen := widget.SessionRunning, "allowed"
@@ -311,8 +311,8 @@ func mainModel(t testing.TB, l lang, now time.Time, pending bool) *Model {
 		Host:     Host{Alias: "dev-hk", State: ConnConnected, Latency: 38 * time.Millisecond},
 		Panes:    widget.Panes{Left: 240, Right: 492},
 		Groups:   groups(l, state),
-		Mounted:  []string{"gt-atlas-1", "gt-atlas-2"},
-		Shown:    "gt-atlas-1",
+		Mounted:  []string{"ph-atlas-1", "ph-atlas-2"},
+		Shown:    "ph-atlas-1",
 		Branch:   "feat/search",
 		Terminal: fakeTerminal(claudeSession(l, screen)),
 		Right: RightPane{Tabs: []RightTab{
@@ -337,7 +337,7 @@ func settingsModel(t testing.TB, l lang, now time.Time) *Model {
 	m := mainModel(t, l, now, false)
 	m.Page = PageSettings
 	m.Settings = Settings{
-		Group: setAppearance, File: `%AppData%\glaterm\settings.json`, ColorMode: 0, Motion: 0, Language: 0,
+		Group: setAppearance, File: `%AppData%\Phroura\settings.json`, ColorMode: 0, Motion: 0, Language: 0,
 		UIFont: theme.SansFamily, UIFontSize: 14, MonoFont: theme.MonoFamily, MonoFontSize: 13, LineHeight: 1,
 		UIFonts: []widget.FontChoice{
 			{Family: theme.SansFamily, Label: tx.FontBuiltIn("Inter")},
@@ -371,7 +371,7 @@ func agentsModel(t testing.TB, l lang, now time.Time) *Model {
 // expired one.
 func cardRequests(l lang, now time.Time) []Request {
 	origin := func(r Request) Request {
-		r.Session, r.Agent, r.Dir = "gt-atlas-1", "Claude Code", "~/atlas-web"
+		r.Session, r.Agent, r.Dir = "ph-atlas-1", "Claude Code", "~/atlas-web"
 		if r.Arrived.IsZero() {
 			r.Arrived = now.Add(-10 * time.Second)
 		}
@@ -401,7 +401,7 @@ func cardRequests(l lang, now time.Time) []Request {
 			Names:  []SecretName{{Name: "NPM_TOKEN", Value: "npm_0123456789abcdef"}},
 			Global: true, Expiry: time.Hour, Error: l.s("服务器没有响应", "the server did not answer")}}),
 		origin(Request{ID: "close", Kind: ReqConfirm, Expires: exp, Confirm: &Confirm{Method: ConfirmCloseTunnel,
-			Target: "10.0.3.12:5432", Local: "127.0.0.1:15432", Owner: "gt-api-1", Conns: 2,
+			Target: "10.0.3.12:5432", Local: "127.0.0.1:15432", Owner: "ph-api-1", Conns: 2,
 			Why: l.s("迁移检查跑完了，关掉到数据库的隧道。", "The migration check is done: closing the tunnel to the database.")}}),
 		origin(Request{ID: "pick", Kind: ReqPick, Expires: exp, Pick: &Pick{
 			Why: l.s("要你截一张登录页报错的图。", "A screenshot of the error on the sign-in page, please."), Accept: []string{".png", ".jpg"}, Multiple: true,
@@ -476,7 +476,7 @@ func firstSetup() Setup {
 			CodexDir:    "/home/dev/.codex",
 			Targets: []SetupTarget{
 				{Agent: AgentClaude, Kind: "hooks", Directory: "/home/dev/.claude", Path: "/home/dev/.claude/settings.json", SetupItem: pending},
-				{Agent: AgentClaude, Kind: "docs", Directory: "/home/dev/.claude", Path: "/home/dev/.claude/skills/glaterm/SKILL.md", SetupItem: pending},
+				{Agent: AgentClaude, Kind: "docs", Directory: "/home/dev/.claude", Path: "/home/dev/.claude/skills/phroura/SKILL.md", SetupItem: pending},
 				{Agent: AgentClaude, Kind: "directory", Directory: "/home/dev/.claude-work", Path: "/home/dev/.claude-work", SetupItem: SetupItem{State: SetupSkipped}},
 				{Agent: AgentCodex, Kind: "hooks", Directory: "/home/dev/.codex", Path: "/home/dev/.codex/config.toml", SetupItem: SetupItem{State: SetupConflict, Failure: SetupFailureConflict}},
 				{Agent: AgentCodex, Kind: "docs", Directory: "/home/dev/.codex", Path: "/home/dev/.codex/AGENTS.md", SetupItem: pending},

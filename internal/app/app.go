@@ -14,13 +14,13 @@ import (
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/chana"
-	"glaterm/internal/conn"
-	"glaterm/internal/deploy"
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/view"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/chana"
+	"phroura/internal/conn"
+	"phroura/internal/deploy"
+	"phroura/internal/proto"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
 )
 
 type Platform interface {

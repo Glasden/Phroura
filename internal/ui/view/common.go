@@ -7,8 +7,8 @@ import (
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/theme"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/theme"
 )
 
 // text builds a line of text in style and col.

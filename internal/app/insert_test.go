@@ -9,8 +9,8 @@ import (
 
 	"github.com/egoist/mygo/plugins/terminal"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/view"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
 )
 
 func TestShellQuote(t *testing.T) {

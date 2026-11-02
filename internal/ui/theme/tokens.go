@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/theme/colorx"
+	"phroura/internal/ui/theme/colorx"
 )
 
 // Settings are the user's settings that change the tokens (docs/DESIGN.md
@@ -145,7 +145,7 @@ func build(k key) *Tokens {
 }
 
 // uiTheme maps the tokens onto mygo's flat theme, for the built-in
-// controls glaterm still uses (TextInput, Scroll, Checkbox, Slider,
+// controls Phroura still uses (TextInput, Scroll, Checkbox, Slider,
 // Tooltip). Built-in controls fill selected states with Accent, so Accent
 // is the inverse color (principle 2). Solid hover and pressed colors are
 // worked out here, not blended at run time.

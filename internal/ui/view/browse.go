@@ -8,12 +8,12 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/textsafe"
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/proto"
+	"phroura/internal/textsafe"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/widget"
 )
 
 // The file browser (§9.11.5): a session's project directory, read-only,

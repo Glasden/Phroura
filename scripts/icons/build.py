@@ -7,7 +7,7 @@ Needs only the Python standard library. From the repository root:
 
 Lucide icons are listed in names.txt; monochrome lobe-icons brands are in
 brands.txt, with explicit Go identifiers. Downloads pinned releases and the
-lobe-icons license, checks their sha256 and caches them in glaterm-icons
+lobe-icons license, checks their sha256 and caches them in phroura-icons
 under the system's temporary directory by default. Normalizes SVG roots,
 strips comments and brand titles, and preserves upstream paths. Writes the
 SVGs, upstream licenses and Go names/checksums, deleting unlisted SVGs only
@@ -201,7 +201,7 @@ def build(cache):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path,
-                        default=Path(tempfile.gettempdir()) / "glaterm-icons")
+                        default=Path(tempfile.gettempdir()) / "phroura-icons")
     args = parser.parse_args()
     try:
         build(args.cache)

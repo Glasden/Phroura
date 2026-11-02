@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/theme/colorx"
+	"phroura/internal/ui/theme/colorx"
 )
 
 // The editor fills a zero color of its theme from its own default theme,

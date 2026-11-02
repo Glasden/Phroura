@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/locales"
+	"phroura/internal/ui/locales"
 )
 
 // termLabel names the fake terminal, for the tests to find where the focus

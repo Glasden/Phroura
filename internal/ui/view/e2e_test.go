@@ -29,9 +29,9 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/fonts"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/ui/fonts"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/widget"
 )
 
 var (
@@ -63,7 +63,7 @@ func (stubTB) Fatal(args ...any) { log.Fatal(args...) }
 
 // keyEcho prints the keys the terminal sends it, as the console reads
 // them: what reaches the agent.
-const keyEcho = `[Console]::TreatControlCAsInput = $true; Write-Host 'glaterm e2e: keys reaching the program'; ` +
+const keyEcho = `[Console]::TreatControlCAsInput = $true; Write-Host 'phroura e2e: keys reaching the program'; ` +
 	`while ($true) { $k = [Console]::ReadKey($true); Write-Host ('key ' + $k.Key + ' ' + [int]$k.KeyChar) }`
 
 func showScreen() error {
@@ -79,7 +79,7 @@ func showScreen() error {
 	if err := fonts.Register(); err != nil {
 		return err
 	}
-	mygo.App.SetName("glaterm")
+	mygo.App.SetName("Phroura")
 	mygo.App.SetLocale(*e2eLocale)
 	if *e2eLight {
 		mygo.Theme.SetSource(mygo.ThemeLight)
@@ -107,7 +107,7 @@ func showScreen() error {
 	}
 	mygo.App.WhenReady(func() {
 		win = mygo.NewWindow(mygo.WindowOptions{
-			Title:           "glaterm e2e — " + sc.name,
+			Title:           "Phroura e2e — " + sc.name,
 			Width:           sc.w,
 			Height:          sc.h,
 			TitleBarStyle:   bar,

@@ -8,10 +8,10 @@ import (
 	"strconv"
 	"strings"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/view"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/proto"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
 )
 
 // groupSessions builds the left column from a tmux snapshot (DESIGN §9.2,
@@ -258,7 +258,7 @@ func (r *sessionRoutes) resolve(o proto.Origin) *proto.SessionInfo {
 }
 
 // compareNames orders session names with their trailing numbers as
-// numbers: gt-web-2 before gt-web-10.
+// numbers: ph-web-2 before ph-web-10.
 func compareNames(a, b string) int {
 	sa, na, oka := splitNumber(a)
 	sb, nb, okb := splitNumber(b)

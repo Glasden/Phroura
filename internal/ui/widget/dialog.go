@@ -3,8 +3,8 @@ package widget
 import (
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
 )
 
 // dialogState is whether a dialog showed in the last frame.

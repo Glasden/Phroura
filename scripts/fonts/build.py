@@ -2,8 +2,8 @@
 """Build the embedded fonts in internal/ui/fonts (docs/DESIGN.md §6.1).
 
 Downloads the pinned releases of Inter and JetBrains Mono, checks their
-sha256, subsets the weights glaterm uses to the characters it needs, and
-renames their families to "glaterm Sans" and "glaterm Mono", so that a
+sha256, subsets the weights phroura uses to the characters it needs, and
+renames their families to "Phroura Sans" and "Phroura Mono", so that a
 full Inter or JetBrains Mono installed on the system is not shadowed by
 the subset (mygo also aliases a registered font under its own family).
 
@@ -107,11 +107,11 @@ MONO_FEATURES = ["*"]
 
 FONTS = [
     # (release, member, family, style, weight, output)
-    ("inter", "extras/ttf/Inter-Regular.ttf", "glaterm Sans", "Regular", 400, "glaterm-sans-regular.ttf"),
-    ("inter", "extras/ttf/Inter-Medium.ttf", "glaterm Sans", "Medium", 500, "glaterm-sans-medium.ttf"),
-    ("inter", "extras/ttf/Inter-SemiBold.ttf", "glaterm Sans", "SemiBold", 600, "glaterm-sans-semibold.ttf"),
-    ("jetbrains-mono", "fonts/ttf/JetBrainsMono-Regular.ttf", "glaterm Mono", "Regular", 400, "glaterm-mono-regular.ttf"),
-    ("jetbrains-mono", "fonts/ttf/JetBrainsMono-Bold.ttf", "glaterm Mono", "Bold", 700, "glaterm-mono-bold.ttf"),
+    ("inter", "extras/ttf/Inter-Regular.ttf", "Phroura Sans", "Regular", 400, "phroura-sans-regular.ttf"),
+    ("inter", "extras/ttf/Inter-Medium.ttf", "Phroura Sans", "Medium", 500, "phroura-sans-medium.ttf"),
+    ("inter", "extras/ttf/Inter-SemiBold.ttf", "Phroura Sans", "SemiBold", 600, "phroura-sans-semibold.ttf"),
+    ("jetbrains-mono", "fonts/ttf/JetBrainsMono-Regular.ttf", "Phroura Mono", "Regular", 400, "phroura-mono-regular.ttf"),
+    ("jetbrains-mono", "fonts/ttf/JetBrainsMono-Bold.ttf", "Phroura Mono", "Bold", 700, "phroura-mono-bold.ttf"),
 ]
 
 # The total size docs/DESIGN.md §6.1 allows.
@@ -137,7 +137,7 @@ def fetch(name, cache):
 
 
 def rename(font, family, style):
-    """Gives the font the family glaterm registers it under."""
+    """Gives the font the family phroura registers it under."""
     name = font["name"]
     version = name.getDebugName(5) or ""
     ps = family.replace(" ", "") + "-" + style
@@ -149,7 +149,7 @@ def rename(font, family, style):
     records = {
         1: family if ribbi else f"{family} {style}",
         2: style if ribbi else "Regular",
-        3: f"{version.split(';')[0]};glaterm;{ps}",
+        3: f"{version.split(';')[0]};phroura;{ps}",
         4: f"{family} {style}",
         6: ps,
         16: family,
@@ -190,7 +190,7 @@ def build(cache, out_dir):
 
     with open(os.path.join(out_dir, "OFL.txt"), "w", encoding="utf-8", newline="\n") as f:
         f.write("The embedded fonts are subsets of Inter and JetBrains Mono, renamed to\n"
-                "glaterm Sans and glaterm Mono. Both are licensed under the SIL Open Font\n"
+                "Phroura Sans and Phroura Mono. Both are licensed under the SIL Open Font\n"
                 "License, Version 1.1; their license texts follow.\n")
         for release, title in (("inter", "Inter"), ("jetbrains-mono", "JetBrains Mono")):
             text = zips[release].read(RELEASES[release]["license"]).decode("utf-8").replace("\r\n", "\n")

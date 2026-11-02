@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"testing"
 
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/locales"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
 )
 
 // TestHistoryRows checks a project's history (§9.13): it opens listing its

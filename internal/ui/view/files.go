@@ -8,12 +8,12 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"glaterm/internal/textsafe"
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/theme/colorx"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/textsafe"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/theme/colorx"
+	"phroura/internal/ui/widget"
 )
 
 // targetHold is how long the line a link went to keeps Code.Target before

@@ -1,10 +1,10 @@
-# glaterm
+# Phroura
 
 Windows 上的个人终端，专为"SSH 到云服务器、在上面用 Claude Code / Codex 做 vibe coding"优化。终端自己持有 SSH 连接；服务器上部署一个 helper，让 agent 能主动调用终端的能力：网页预览、截图、隐私输入、通知、会话状态。
 
 ## 当前阶段
 
-S1 主链路已移植进正式的终端（`cmd/glaterm`）：连一台主机、attach tmux 会话、通道 A 的 ping 和 preview、右栏的预览标签，连接后自动部署 helper，界面是 `internal/ui/view`。通道 B、断线重连的恢复、权限确认还没有，见 `docs/PROGRESS.md`。已经定下来的东西都在文档里：
+S1 主链路已移植进正式的终端（`cmd/phroura`）：连一台主机、attach tmux 会话、通道 A 的 ping 和 preview、右栏的预览标签，连接后自动部署 helper，界面是 `internal/ui/view`。通道 B、断线重连的恢复、权限确认还没有，见 `docs/PROGRESS.md`。已经定下来的东西都在文档里：
 
 - `docs/protocol.md`：helper ↔ 终端的协议规格（两条通道、方法、权限分级、错误码、CLI）。实现任何一端之前先读；改协议先改它。
 - `docs/adr/`：已做的决定，从 `docs/adr/README.md` 的索引看起。已采纳的 ADR 不要推翻，要改就写新的 ADR。
@@ -15,22 +15,22 @@ S1 主链路已移植进正式的终端（`cmd/glaterm`）：连一台主机、a
 ## 系统结构
 
 ```
-Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预览）
+Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预览）
  └─ 一条 SSH 连接（x/crypto/ssh），上面复用：
-     ├─ PTY 会话   tmux attach -t =gt-<项目>-<n>     左栏一行 = 服务器上一个 tmux session（ADR-0002）
+     ├─ PTY 会话   tmux attach -t =ph-<项目>-<n>     左栏一行 = 服务器上一个 tmux session（ADR-0002）
      ├─ SFTP       文件浏览和预览、粘贴上传、部署 helper
-     ├─ exec       glaterm serve --stdio             通道 B：终端 → 服务器（端口、tmux、路径解析、git、secret）
-     ├─ streamlocal ~/.glaterm/run/glaterm.sock      通道 A：agent → 终端（预览、截图、隐私输入、通知、状态）
+     ├─ exec       phroura serve --stdio             通道 B：终端 → 服务器（端口、tmux、路径解析、git、secret）
+     ├─ streamlocal ~/.phroura/run/phroura.sock      通道 A：agent → 终端（预览、截图、隐私输入、通知、状态）
      └─ direct-tcpip                                 端口隧道，给右栏的网页预览用
-服务器（Linux amd64/arm64）：~/.glaterm/bin/glaterm，静态 Go 二进制；既是 agent 调用的 CLI，也是 serve
+服务器（Linux amd64/arm64）：~/.phroura/bin/phroura，静态 Go 二进制；既是 agent 调用的 CLI，也是 serve
 ```
 
 ## 目录（落地后的约定，搭骨架时按实际修订）
 
 | 路径 | 内容 |
 |---|---|
-| `cmd/glaterm/` | 终端应用入口，目标平台 windows/amd64 |
-| `cmd/glaterm-helper/` | helper 入口，目标平台 linux/amd64、linux/arm64，`CGO_ENABLED=0`；部署到服务器后叫 `glaterm` |
+| `cmd/phroura/` | 终端应用入口，目标平台 windows/amd64 |
+| `cmd/phroura-helper/` | helper 入口，目标平台 linux/amd64、linux/arm64，`CGO_ENABLED=0`；部署到服务器后叫 `phroura` |
 | `internal/proto/` | 通道 A/B 的消息类型、错误码、NDJSON 编解码。协议在代码里只有这一份实现 |
 | `internal/sshx/` | 单次 SSH 拨号：读 `~/.ssh/config`、ssh-agent、known_hosts、keepalive、口令缓存，错误分成可重试和不可重试（`Retryable`） |
 | `internal/conn/` | 连接管理：首次连接与断线重连的状态机、退避、停止条件（ADR-0005）。不依赖界面，重连后的恢复由调用方做 |
@@ -42,7 +42,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `internal/app/` | 控制器：conn.Manager、会话标签和终端、通道 A、隧道、预览页，把状态写进 `view.Model`。窗口系统经 `Platform` 接口注入，测试用假的 |
 | `internal/ui/` | 界面：三栏、表单、确认卡片。逻辑要能在 Linux 上用 `ui.NewTester` 跑 |
 | `internal/ui/widget/` | 基础组件（DESIGN §9），只读主题 token。根 view 一律经过 `widget.Frame`：它设主题，并每帧建 toast 层，没有它弹出层和对话框的进出场不播放 |
-| `internal/ui/uitest/` | 无窗口界面测试的夹具：经 `widget.Frame`、注册内嵌字体、深浅两种模式 × 三种语言；设了 `GLATERM_SHOTS` 就把截图写进那个目录 |
+| `internal/ui/uitest/` | 无窗口界面测试的夹具：经 `widget.Frame`、注册内嵌字体、深浅两种模式 × 三种语言；设了 `PHROURA_SHOTS` 就把截图写进那个目录 |
 | `internal/ui/view/` | 窗口的各个视图（标题栏、三栏、抽屉、卡片、状态条、设置页），只画 `Model`，用户的决定经 `Model.Do` 送出。参考界面截图和它们的夹具也在这里 |
 | `internal/ui/locales/` | 界面文字的目录（`en.json` 为源、`zh-Hans.json` 必须完整）和生成的 `catalog_gen.go` |
 | `internal/ui/fonts/` | 内嵌的字体子集和 OFL 许可证，由 `scripts/fonts/build.py` 生成，不要手改 |
@@ -58,13 +58,13 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 |---|---|
 | `go test ./...` | 单元测试和无窗口界面测试，Linux 上就能跑 |
 | `go vet ./...`、`GOOS=windows go vet ./...`、`gofmt -l .` | 提交前必须干净 |
-| `GLATERM_IT_SSH=1 go test ./...` | 再加上连本机 sshd 的集成测试（真的 streamlocal、direct-tcpip、tmux）；密钥的准备见 `spikes/01-mainlink/README.md` |
+| `PHROURA_IT_SSH=1 go test ./...` | 再加上连本机 sshd 的集成测试（真的 streamlocal、direct-tcpip、tmux）；密钥的准备见 `spikes/01-mainlink/README.md` |
 | `bash scripts/build-helpers.sh` | 构建两个架构的 helper 到 `internal/deploy/helperbin/bin/`，之后编译的终端会内嵌它们；`build-windows.sh` 会先调用它 |
 | `go generate ./internal/ui/locales` | 改了界面文字的目录后重新生成 `catalog_gen.go`，和目录一起提交；测试会查它是否最新 |
 | `python3 scripts/fonts/build.py` | 重新生成内嵌字体（要先装固定版本的 fontTools，见脚本开头） |
 | `python3 scripts/icons/build.py` | 改了 `internal/ui/icons/names.txt` 或 `brands.txt` 后重新生成图标（只用标准库）；测试会查产物和名单是否一致 |
-| `GLATERM_SHOTS=docs/screens go test ./internal/ui/view -run 'TestReferenceScreens/.*/(dark\|light)-zh-Hans'` | 界面有意改动后刷新 `docs/screens/` 的参考截图，看过再提交（DESIGN §12） |
-| `bash scripts/build-windows.sh [-e2e]` | 终端的 Windows 产物（`glaterm.exe`、`ghostty-vt.dll`）到 `dist/glaterm/`；`-e2e` 带上 automation 插件和 `drive.exe` |
+| `PHROURA_SHOTS=docs/screens go test ./internal/ui/view -run 'TestReferenceScreens/.*/(dark\|light)-zh-Hans'` | 界面有意改动后刷新 `docs/screens/` 的参考截图，看过再提交（DESIGN §12） |
+| `bash scripts/build-windows.sh [-e2e]` | 终端的 Windows 产物（`phroura.exe`、`ghostty-vt.dll`）到 `dist/phroura/`；`-e2e` 带上 automation 插件和 `drive.exe` |
 | `bash spikes/01-mainlink/build-windows.sh` | S1 的 Windows 产物（带 automation 的 exe、`drive.exe`、`ghostty-vt.dll`）到 `dist/s1/` |
 | `bash scripts/build-view-e2e.sh` | 参考界面的 Windows 窗口（`view-e2e.exe -e2e.screen <画面> [-e2e.term]`）到 `dist/view-e2e/`，用来做 DESIGN §12 第 4 级的检查 |
 
@@ -76,7 +76,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 2. **无窗口界面测试**（Linux）：`ui.NewTester` 点击、输入、断言文字。改了外观就用 `tt.Image()` 导出 PNG 自己看一眼，不能只靠断言。
 3. **SSH 集成**：测试里起进程内的 x/crypto/ssh 服务端；需要真 sshd、tmux 的用例，连一台真实的 Linux 主机。
 4. **Windows 真机**：GUI 只能在登录着的桌面会话里运行，经 SSH 启动的进程没有桌面。构建时带 `-tags e2e` 打开 mygo 的 automation 插件，经它的 socket 读元素树、发输入、截取 PNG。
-5. **端到端**：Windows 上的 glaterm 连到真实的 Linux 服务器，跑真实的 tmux、Claude Code 和 helper。
+5. **端到端**：Windows 上的 Phroura 连到真实的 Linux 服务器，跑真实的 tmux、Claude Code 和 helper。
 
 ## 不变量
 
@@ -87,7 +87,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 3. **secret 值、SSH 私钥和口令、通道 A 的 token，不进任何日志、错误信息、活动日志和 agent 能看到的输出。** 隐私输入框存在的意义就是让值不经过对话上下文。守护：sshx 和 helper 的测试检查口令、私钥、token 不进错误和输出；终端的日志和活动日志待加哨兵值扫描。
 4. **影响本机的 agent 动作必须经过权限分级（protocol §5.3），不为图方便加 `auto` 例外；agent 动作不抢键盘焦点、不切换标签页（§5.6）。** 服务器上的 agent 可能被仓库内容或网页提示注入。守护：`internal/ui/view` 的 `TestRequestsDoNotTakeOver`（请求来时焦点、标签和布局不动）和 `TestCardArming`；`internal/chana` 的 `TestPermissionLevelsAndFloors`（级别和下限）、`TestPreviewTargetsCannotBypassConfirmation`（各种 URL 写法不落到 auto）；`internal/app` 的 `TestPermissionRequestsDoNotTakeOver` 和 `TestPermissionUnknownRoutesDoNotUseDisplayFallback`（解析不到会话时不借用显示中会话的授权）。
 5. **本地只监听回环地址（127.0.0.1、::1）。** 隧道绑到局域网，等于把服务器上的开发服务开放给同网的人。守护：`internal/tunnel` 的 `TestListenLocalLoopbackOnly` 和 `internal/archtest` 的 `TestLocalListenersOnlyInTunnel`。
-6. **`glaterm hook` 永远以退出码 0 退出、stdout 不输出任何内容、1 秒内结束。** Claude Code 会把部分 hook 的 stdout 加进对话上下文；hook 报错或卡住会打断 agent。守护：helper 的 `TestHook`，以及 `cmd/glaterm-helper` 起真实进程的 `TestHookProcess`（stdin 不关闭、socket 不回复）。
+6. **`phroura hook` 永远以退出码 0 退出、stdout 不输出任何内容、1 秒内结束。** Claude Code 会把部分 hook 的 stdout 加进对话上下文；hook 报错或卡住会打断 agent。守护：helper 的 `TestHook`，以及 `cmd/phroura-helper` 起真实进程的 `TestHookProcess`（stdin 不关闭、socket 不回复）。
 7. **helper 不假设服务器上装了什么。** 静态链接，只依赖 Go 标准库和 `/proc`；tmux、git 是可选依赖，缺了就降级，不能整体失败。守护：`internal/archtest` 的 `TestHelperDependencies`（依赖闭包只许标准库和 helper 自己的包），待加无 tmux 环境的测试。
 8. **主线程不做阻塞 I/O。** mygo 的 view、事件监听、`OpenLink` 这类回调都跑在主线程上。SSH、SFTP 调用放进 goroutine，结果用 `Window.Update` 回到主线程。终端界面卡住是致命的。守护：代码评审，暂无自动检查。
 9. **颜色只从主题 token 取，`internal/ui/theme` 以外不写颜色字面量。** 对比度和"窑红只表示需要你处理"（DESIGN §5）只有在颜色集中管理时才守得住；组件用 `theme.Of(c)`。守护：`internal/ui/theme` 的 `TestNoColorLiteralsOutsideTheme`（`spikes/` 除外）和 `TestContrast`。
@@ -115,7 +115,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 - WebView2 把 HTTP 4xx 当作导航失败（触发 `OnDidFailLoad`），页面却照样显示。判定加载失败前，先确认服务器有没有响应。
 - attach tmux 用 `tmux -u`：sshd 给 exec 的环境未必有 UTF-8 locale，没有时中文和 agent 的符号会显示成下划线。
 - SSH 首次连接只对 `*sshx.HandshakeError`（认证开始前就失败）重试；断线重连另外还重试 TCP 连不上和超时（ADR-0005）。认证失败、主机密钥失败永不自动重试：重试只会被服务器的 fail2ban 之类封掉。
-- 直接 `go build ./cmd/glaterm` 时，内嵌的是 `internal/deploy/helperbin/bin/` 里现有的 helper，可能是旧提交构建的，连上服务器就会把它部署过去。要拿去用的 exe 一律经 `scripts/build-windows.sh` 构建。
+- 直接 `go build ./cmd/phroura` 时，内嵌的是 `internal/deploy/helperbin/bin/` 里现有的 helper，可能是旧提交构建的，连上服务器就会把它部署过去。要拿去用的 exe 一律经 `scripts/build-windows.sh` 构建。
 - mygo 锁定到具体的 commit 伪版本；升级 mygo 单独一个提交，并重读变化的文档。
 - view 在主线程读 state，别的 goroutine 改 state 用 `Window.Update`。
 - 终端插件没有自定义 OSC 的回调：私有序列要在 `Options.Conn` 的 reader 层自己解析并剥离。
@@ -124,7 +124,7 @@ Windows：glaterm.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 - agent 的 Bash 工具执行命令时，stdout 是管道而不是 PTY，打印出来的转义序列到不了终端。这就是通道 A 走 socket 而不走 OSC 的原因。
 - `x/crypto/ssh` 不读 `~/.ssh/config`；Windows 的 ssh-agent 是命名管道 `\\.\pipe\openssh-ssh-agent`。
 - sshd 默认 `MaxSessions 10`，每个 PTY、SFTP、exec 各占一个名额。轮询放进常驻的 serve，不要每查一次就开一个 exec。
-- 术语：**会话**指 tmux session，即左栏一行；**agent 会话**指 Claude Code / Codex 自己的对话记录，可以恢复，两者经 hook 关联。**终端**指 Windows 上的应用，**helper** 指服务器上的 `glaterm` 二进制。
+- 术语：**会话**指 tmux session，即左栏一行；**agent 会话**指 Claude Code / Codex 自己的对话记录，可以恢复，两者经 hook 关联。**终端**指 Windows 上的应用，**helper** 指服务器上的 `phroura` 二进制。
 
 ## 维护这份文件
 

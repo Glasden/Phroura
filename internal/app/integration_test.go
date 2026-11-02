@@ -20,20 +20,20 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/deploy"
-	"glaterm/internal/proto"
-	"glaterm/internal/sshx"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/uitest"
-	"glaterm/internal/ui/view"
-	"glaterm/internal/version"
+	"phroura/internal/deploy"
+	"phroura/internal/proto"
+	"phroura/internal/sshx"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
+	"phroura/internal/ui/view"
+	"phroura/internal/version"
 )
 
 // TestIntegration uses a private tmux server and a private run directory.
 // It never reads the token or key material; helper/sshx handle credentials.
 func TestIntegration(t *testing.T) {
-	if os.Getenv("GLATERM_IT_SSH") != "1" {
-		t.Skip("set GLATERM_IT_SSH=1")
+	if os.Getenv("PHROURA_IT_SSH") != "1" {
+		t.Skip("set PHROURA_IT_SSH=1")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -43,9 +43,9 @@ func TestIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keyPath := os.Getenv("GLATERM_IT_KEY")
+	keyPath := os.Getenv("PHROURA_IT_KEY")
 	if keyPath == "" {
-		keyPath = path.Join(home, ".ssh", "glaterm_test_ed25519")
+		keyPath = path.Join(home, ".ssh", "phroura_test_ed25519")
 	}
 	cfg, err := sshx.ParseConfig(strings.NewReader(fmt.Sprintf("Host it\n HostName 127.0.0.1\n User %s\n IdentityFile %s\n", u.Username, keyPath)), home)
 	if err != nil {
@@ -63,7 +63,7 @@ func TestIntegration(t *testing.T) {
 	defer cleanupClient.Close()
 	dir := t.TempDir()
 	tmuxSock := filepath.Join(dir, "tmux.sock")
-	runBase := fmt.Sprintf(".glaterm-it-app-%d", time.Now().UnixNano())
+	runBase := fmt.Sprintf(".phroura-it-app-%d", time.Now().UnixNano())
 	runRel := path.Join(runBase, "run")
 	runAbs := path.Join(home, runRel)
 	defer func() {
@@ -73,8 +73,8 @@ func TestIntegration(t *testing.T) {
 			t.Errorf("remove isolated run directory: %v", err)
 		}
 	}()
-	bin := filepath.Join(dir, "glaterm-helper")
-	build := exec.Command("go", "build", "-o", bin, "./cmd/glaterm-helper")
+	bin := filepath.Join(dir, "phroura-helper")
+	build := exec.Command("go", "build", "-o", bin, "./cmd/phroura-helper")
 	build.Dir = "../.."
 	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+runtime.GOARCH)
 	if out, err := build.CombinedOutput(); err != nil {
@@ -86,7 +86,7 @@ func TestIntegration(t *testing.T) {
 	}
 	deployResults := make(chan deploy.Result, 1)
 	p := &fakePlatform{}
-	a := New(Options{Host: "it", Session: "gt-app-it-1", Platform: p, Dial: dial, RunDir: runRel, TmuxSocket: tmuxSock, Logf: t.Logf,
+	a := New(Options{Host: "it", Session: "ph-app-it-1", Platform: p, Dial: dial, RunDir: runRel, TmuxSocket: tmuxSock, Logf: t.Logf,
 		BinDir: path.Join(runBase, "bin"),
 		Deploy: func(ctx context.Context, client *ssh.Client, progress func(deploy.Progress)) (deploy.Result, error) {
 			r, err := deploy.Ensure(ctx, client, deploy.Options{Builds: map[string][]byte{runtime.GOARCH: helperBuild}, BinDir: path.Join(runBase, "bin"), Progress: progress})
@@ -149,9 +149,9 @@ func TestIntegration(t *testing.T) {
 	checkDeployment(true)
 	term := a.terminals[a.o.Session].term
 	until(t, step, func() bool { return strings.Contains(term.Text(), "$") || strings.Contains(term.Text(), "#") })
-	tt.Type("echo glaterm-$((6*7))")
+	tt.Type("echo phroura-$((6*7))")
 	tt.Key(0, ui.KeyEnter)
-	until(t, step, func() bool { return strings.Contains(term.Text(), "\nglaterm-42") })
+	until(t, step, func() bool { return strings.Contains(term.Text(), "\nphroura-42") })
 	if a.m.TermSize.Cols <= 0 || a.m.TermSize.Rows <= 0 {
 		t.Fatal("terminal size was not published")
 	}
@@ -166,7 +166,7 @@ func TestIntegration(t *testing.T) {
 		cmd := exec.CommandContext(helperCtx, bin, args...)
 		// Not from a pane: the developer's own tmux pane IDs could name
 		// a pane of the private server's.
-		cmd.Env = append(os.Environ(), "GLATERM_SOCK="+path.Join(runAbs, proto.SocketName), "TMUX=", "TMUX_PANE=")
+		cmd.Env = append(os.Environ(), "PHROURA_SOCK="+path.Join(runAbs, proto.SocketName), "TMUX=", "TMUX_PANE=")
 		go func() { done <- cmd.Run() }()
 		return done
 	}
@@ -189,7 +189,7 @@ func TestIntegration(t *testing.T) {
 	if len(a.m.Activity) != 0 {
 		t.Fatal("ping created activity")
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "glaterm preview integration") }))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "phroura preview integration") }))
 	defer srv.Close()
 	port := srv.Listener.Addr().(*net.TCPAddr).Port
 	previewDone := helper("preview", fmt.Sprint(port), "--title", "integration")

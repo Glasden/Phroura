@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/uitest"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/uitest"
 )
 
 // TestSetupCard checks the first setup card (DESIGN §9.13): it comes into

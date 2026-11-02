@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 // TestSessionStatus checks session.status (§5.5): offered only with
@@ -50,7 +50,7 @@ func TestSessionStatus(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(got) != 1 || got[0].Session.Name != "gt-test-1" || got[0].Params.State != proto.StateWaiting ||
+	if len(got) != 1 || got[0].Session.Name != "ph-test-1" || got[0].Params.State != proto.StateWaiting ||
 		got[0].Params.Message != "needs approval" || got[0].Params.Agent.SessionID != "8f3c2a" || got[0].Origin.PID != 4242 {
 		t.Fatalf("passed on %+v", got)
 	}

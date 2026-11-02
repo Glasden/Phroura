@@ -9,8 +9,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"glaterm/internal/sshx"
 	"golang.org/x/crypto/ssh"
+	"phroura/internal/sshx"
 )
 
 func TestRetryNowDoesNotCrossConnectingFailure(t *testing.T) {

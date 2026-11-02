@@ -7,8 +7,8 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
 )
 
 // lineSuffix is the :line or :line:col mygo leaves at the end of a path

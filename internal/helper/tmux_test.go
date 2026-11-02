@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 // testSep separates the fields of the snapshots the tests write.
@@ -33,14 +33,14 @@ func snapshotCommand(file string) string {
 func TestParsePanesOddPaths(t *testing.T) {
 	odd := "/srv/a\tb\nc|d"
 	output := "tmux: a warning\n" +
-		paneRecord("gt-odd-1", "$1", odd, "1793448000", "0", "@1", "sh", "1", "%1", "101", odd+"/x\ty", "sh", "1", "/tmp/s") +
-		paneRecord("gt-odd-2", "$2", "/srv/plain", "1793448000", "0", "@2", "sh", "1", "%2", "102", "/srv/plain", "sh", "1", "/tmp/s")
+		paneRecord("ph-odd-1", "$1", odd, "1793448000", "0", "@1", "sh", "1", "%1", "101", odd+"/x\ty", "sh", "1", "/tmp/s") +
+		paneRecord("ph-odd-2", "$2", "/srv/plain", "1793448000", "0", "@2", "sh", "1", "%2", "102", "/srv/plain", "sh", "1", "/tmp/s")
 	snapshot := parsePanes(output, testSep)
 	if len(snapshot.Sessions) != 2 {
 		t.Fatalf("sessions = %+v", snapshot.Sessions)
 	}
 	s := snapshot.Sessions[0]
-	if s.Name != "gt-odd-1" || s.Path != odd || s.Windows[0].Panes[0].CWD != odd+"/x\ty" || snapshot.Sessions[1].Path != "/srv/plain" {
+	if s.Name != "ph-odd-1" || s.Path != odd || s.Windows[0].Panes[0].CWD != odd+"/x\ty" || snapshot.Sessions[1].Path != "/srv/plain" {
 		t.Fatalf("odd paths = %+v", snapshot.Sessions)
 	}
 }
@@ -54,8 +54,8 @@ func TestSnapshotOddPaths(t *testing.T) {
 	if err := os.Mkdir(odd, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	mustTmux(t, runner, "new-session", "-d", "-s", "gt-odd-1", "-c", odd, "-x", "80", "-y", "24")
-	mustTmux(t, runner, "new-session", "-d", "-s", "gt-plain-1", "-c", home, "-x", "80", "-y", "24")
+	mustTmux(t, runner, "new-session", "-d", "-s", "ph-odd-1", "-c", odd, "-x", "80", "-y", "24")
+	mustTmux(t, runner, "new-session", "-d", "-s", "ph-plain-1", "-c", home, "-x", "80", "-y", "24")
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		snap, err := runner.snapshot(context.Background())
@@ -114,7 +114,7 @@ func TestTmuxArg(t *testing.T) {
 		"status;":     `status\;`,
 		`a\;`:         `a\\;`,
 		"x;y":         "x;y",
-		"gt-项目-1;":    `gt-项目-1\;`,
+		"ph-项目-1;":    `ph-项目-1\;`,
 		"echo a; b ;": `echo a; b \;`,
 	} {
 		if got := tmuxArg(in); got != want {
@@ -234,88 +234,88 @@ func TestServeRealTmux(t *testing.T) {
 			t.Fatalf("result = %+v", result)
 		}
 	}
-	newSession(proto.TmuxNewSessionParams{Name: "gt-a-10", CWD: "~"})
+	newSession(proto.TmuxNewSessionParams{Name: "ph-a-10", CWD: "~"})
 	marker := path.Join(home, "input-result")
 	newSession(proto.TmuxNewSessionParams{
-		Name: "gt-a-1", CWD: "~/", Input: "printf '%s' \"$TMUX_PANE\" > " + shellQuote(marker),
-		Options: map[string]string{"status": "off", "@glaterm": "v;"},
+		Name: "ph-a-1", CWD: "~/", Input: "printf '%s' \"$TMUX_PANE\" > " + shellQuote(marker),
+		Options: map[string]string{"status": "off", "@phroura": "v;"},
 	})
 	paneID := waitFile(t, marker)
-	snapshot := waitChange(t, p, "gt-a-1", true)
+	snapshot := waitChange(t, p, "ph-a-1", true)
 	if snapshot.Socket != runner.socket {
 		t.Fatalf("snapshot socket = %q, want %q", snapshot.Socket, runner.socket)
 	}
-	session := findSession(snapshot, "gt-a-1")
+	session := findSession(snapshot, "ph-a-1")
 	if session.Path != home || session.Windows[0].Panes[0].CWD != home || session.Windows[0].Panes[0].ID != paneID {
 		t.Fatalf("session = %+v; input pane = %q", session, paneID)
 	}
-	if paneID == mustTmux(t, runner, "display-message", "-p", "-t", "=gt-a-10:", "#{pane_id}") {
+	if paneID == mustTmux(t, runner, "display-message", "-p", "-t", "=ph-a-10:", "#{pane_id}") {
 		t.Fatal("input hit the prefix sibling")
 	}
-	if got := mustTmux(t, runner, "show-options", "-t", "=gt-a-1:", "status"); got != "status off" {
+	if got := mustTmux(t, runner, "show-options", "-t", "=ph-a-1:", "status"); got != "status off" {
 		t.Fatalf("status = %q", got)
 	}
 	// A trailing ";" stays in its argument instead of ending the tmux command.
-	if got := mustTmux(t, runner, "show-options", "-v", "-t", "=gt-a-1:", "@glaterm"); got != "v;" {
-		t.Fatalf("@glaterm = %q", got)
+	if got := mustTmux(t, runner, "show-options", "-v", "-t", "=ph-a-1:", "@phroura"); got != "v;" {
+		t.Fatalf("@phroura = %q", got)
 	}
 	semi := path.Join(home, "semi-result")
-	newSession(proto.TmuxNewSessionParams{Name: "gt-semi-1", CWD: home, Input: "> " + shellQuote(semi) + ` printf '%s' tail\;`})
+	newSession(proto.TmuxNewSessionParams{Name: "ph-semi-1", CWD: home, Input: "> " + shellQuote(semi) + ` printf '%s' tail\;`})
 	if got := waitFile(t, semi); got != "tail;" {
 		t.Fatalf("input ending in ';' = %q", got)
 	}
 	// Names and option keys that tmux would read as another command or target.
-	requireCode(t, p.call(proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "gt-opt-1", CWD: home, Options: map[string]string{"status;": "x"}}, nil), proto.CodeInvalidParams)
-	if findSession(mustSnapshot(t, runner), "gt-opt-1") != nil {
+	requireCode(t, p.call(proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "ph-opt-1", CWD: home, Options: map[string]string{"status;": "x"}}, nil), proto.CodeInvalidParams)
+	if findSession(mustSnapshot(t, runner), "ph-opt-1") != nil {
 		t.Fatal("rejected options still created a session")
 	}
-	for _, name := range []string{"gt-a-10:", "gt-a-10.0", ""} {
+	for _, name := range []string{"ph-a-10:", "ph-a-10.0", ""} {
 		requireCode(t, p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: name}, nil), proto.CodeInvalidParams)
 	}
-	// A trailing ";" is escaped, so it names the literal session "gt-a-10;".
-	requireCode(t, p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "gt-a-10;"}, nil), proto.CodeNotFound)
-	mustTmux(t, runner, "has-session", "-t", "=gt-a-10")
-	requireCode(t, p.call(proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "gt-a-1", CWD: home}, nil), proto.CodeInvalidParams)
+	// A trailing ";" is escaped, so it names the literal session "ph-a-10;".
+	requireCode(t, p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "ph-a-10;"}, nil), proto.CodeNotFound)
+	mustTmux(t, runner, "has-session", "-t", "=ph-a-10")
+	requireCode(t, p.call(proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "ph-a-1", CWD: home}, nil), proto.CodeInvalidParams)
 	requireCode(t, p.call(proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "missing-cwd", CWD: path.Join(home, "absent")}, nil), proto.CodeNotFound)
 	file := path.Join(home, "not-directory")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	requireCode(t, p.call(proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "file-cwd", CWD: file}, nil), proto.CodeNotFound)
-	newSession(proto.TmuxNewSessionParams{Name: "gt-项目-一", CWD: home})
-	unicode := findSession(waitChange(t, p, "gt-项目-一", true), "gt-项目-一")
-	if unicode.Name != "gt-项目-一" {
+	newSession(proto.TmuxNewSessionParams{Name: "ph-项目-一", CWD: home})
+	unicode := findSession(waitChange(t, p, "ph-项目-一", true), "ph-项目-一")
+	if unicode.Name != "ph-项目-一" {
 		t.Fatalf("unicode round trip = %+v", unicode)
 	}
-	if err := p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "gt-a-1"}, nil); err != nil {
+	if err := p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "ph-a-1"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	afterKill := waitChange(t, p, "gt-a-1", false)
-	if findSession(afterKill, "gt-a-10") == nil {
+	afterKill := waitChange(t, p, "ph-a-1", false)
+	if findSession(afterKill, "ph-a-10") == nil {
 		t.Fatal("kill removed the prefix sibling")
 	}
-	requireCode(t, p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "gt-a-1"}, nil), proto.CodeNotFound)
-	mustTmux(t, runner, "has-session", "-t", "=gt-a-10")
+	requireCode(t, p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "ph-a-1"}, nil), proto.CodeNotFound)
+	mustTmux(t, runner, "has-session", "-t", "=ph-a-10")
 	// Renames: a name starting with "-" and ending in ";" arrives whole.
 	rename := func(name, newName string) error {
 		return p.call(proto.MethodTmuxRename, proto.TmuxRenameParams{Name: name, NewName: newName}, nil)
 	}
-	if err := rename("gt-a-10", "-x;"); err != nil {
+	if err := rename("ph-a-10", "-x;"); err != nil {
 		t.Fatal(err)
 	}
-	if findSession(waitChange(t, p, "-x;", true), "gt-a-10") != nil {
+	if findSession(waitChange(t, p, "-x;", true), "ph-a-10") != nil {
 		t.Fatal("the old name stayed")
 	}
-	requireCode(t, rename("gt-a-10", "y"), proto.CodeNotFound)
-	requireCode(t, rename("-x;", "gt-项目-一"), proto.CodeInvalidParams)
+	requireCode(t, rename("ph-a-10", "y"), proto.CodeNotFound)
+	requireCode(t, rename("-x;", "ph-项目-一"), proto.CodeInvalidParams)
 	requireCode(t, rename("-x;", "bad name"), proto.CodeInvalidParams)
 	if err := rename("-x;", "-x;"); err != nil {
 		t.Fatal(err)
 	}
-	if err := rename("-x;", "gt-a-10"); err != nil {
+	if err := rename("-x;", "ph-a-10"); err != nil {
 		t.Fatal(err)
 	}
-	mustTmux(t, runner, "has-session", "-t", "=gt-a-10")
+	mustTmux(t, runner, "has-session", "-t", "=ph-a-10")
 	// Existing external names need not satisfy newSession's name rules.
 	mustTmux(t, runner, "new-session", "-d", "-s", "external session", "-c", home)
 	if err := p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "external session"}, nil); err != nil {
@@ -326,7 +326,7 @@ func TestServeRealTmux(t *testing.T) {
 	argvFile := path.Join(home, "argv-result")
 	argument := "quotes ' and spaces; $(echo SHOULD_NOT_RUN)"
 	newSession(proto.TmuxNewSessionParams{
-		Name: "gt-argv-1", CWD: home,
+		Name: "ph-argv-1", CWD: home,
 		Command: []string{"/bin/sh", "-c", `printf '%s' "$1|$SERVE_TEST" > "$2"; exec /bin/sh`, "test", argument, argvFile},
 		Env:     map[string]string{"SERVE_TEST": "env value ' $literal"},
 	})
@@ -343,8 +343,8 @@ func TestServeRealTmux(t *testing.T) {
 	for len(p.changes) > 0 {
 		<-p.changes
 	}
-	newSession(proto.TmuxNewSessionParams{Name: "gt-resub-1", CWD: home})
-	waitChange(t, p, "gt-resub-1", true)
+	newSession(proto.TmuxNewSessionParams{Name: "ph-resub-1", CWD: home})
+	waitChange(t, p, "ph-resub-1", true)
 	if elapsed := time.Since(start); elapsed < 950*time.Millisecond {
 		t.Fatalf("replacement used old polling interval: %s", elapsed)
 	}
@@ -367,7 +367,7 @@ func TestServeSlowShellInput(t *testing.T) {
 	p.hello(t)
 	marker := path.Join(home, "slow-input")
 	start := time.Now()
-	params := proto.TmuxNewSessionParams{Name: "gt-slow-1", CWD: home, Input: "printf ok > " + shellQuote(marker)}
+	params := proto.TmuxNewSessionParams{Name: "ph-slow-1", CWD: home, Input: "printf ok > " + shellQuote(marker)}
 	if err := p.call(proto.MethodTmuxNewSession, params, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -502,14 +502,14 @@ func TestServePollingRecovery(t *testing.T) {
 		t.Fatalf("failed poll emitted %+v", change)
 	default:
 	}
-	row := paneRecord("gt-recovered-1", "$1", dir, "1793448000", "0", "@0", "sh", "1", "%0", "123", dir, "sh", "1", "/tmp/tmux-1000/default")
+	row := paneRecord("ph-recovered-1", "$1", dir, "1793448000", "0", "@0", "sh", "1", "%0", "123", dir, "sh", "1", "/tmp/tmux-1000/default")
 	if err := os.WriteFile(snapshotFile, []byte(row), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(failFile); err != nil {
 		t.Fatal(err)
 	}
-	got := waitChange(t, p, "gt-recovered-1", true)
+	got := waitChange(t, p, "ph-recovered-1", true)
 	if !reflect.DeepEqual(got, parsePanes(row, testSep)) {
 		t.Fatalf("recovered snapshot = %+v", got)
 	}

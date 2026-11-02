@@ -6,10 +6,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/theme/colorx"
-	"glaterm/internal/ui/uitest"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/theme/colorx"
+	"phroura/internal/ui/uitest"
+	"phroura/internal/ui/widget"
 )
 
 // The fill covers the given share of the track, held between 0 and 1, and

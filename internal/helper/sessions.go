@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 const (

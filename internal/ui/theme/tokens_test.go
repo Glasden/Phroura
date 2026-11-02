@@ -115,14 +115,14 @@ func TestFonts(t *testing.T) {
 		s        Settings
 		ui, mono string
 	}{
-		{Settings{}, "glaterm Sans, Microsoft YaHei UI, Segoe UI", "glaterm Mono, monospace, Microsoft YaHei UI"},
+		{Settings{}, "Phroura Sans, Microsoft YaHei UI, Segoe UI", "Phroura Mono, monospace, Microsoft YaHei UI"},
 		{Settings{UIFont: " Segoe UI Variable ", MonoFont: "Cascadia Code"},
-			"Segoe UI Variable, glaterm Sans, Microsoft YaHei UI, Segoe UI",
-			"Cascadia Code, glaterm Mono, monospace, Microsoft YaHei UI"},
+			"Segoe UI Variable, Phroura Sans, Microsoft YaHei UI, Segoe UI",
+			"Cascadia Code, Phroura Mono, monospace, Microsoft YaHei UI"},
 		// A name that is not one family is ignored.
-		{Settings{UIFont: "Arial, Comic Sans MS"}, "glaterm Sans, Microsoft YaHei UI, Segoe UI", "glaterm Mono, monospace, Microsoft YaHei UI"},
+		{Settings{UIFont: "Arial, Comic Sans MS"}, "Phroura Sans, Microsoft YaHei UI, Segoe UI", "Phroura Mono, monospace, Microsoft YaHei UI"},
 		// Choosing the embedded font by name is the default.
-		{Settings{MonoFont: "glaterm mono"}, "glaterm Sans, Microsoft YaHei UI, Segoe UI", "glaterm Mono, monospace, Microsoft YaHei UI"},
+		{Settings{MonoFont: "phroura mono"}, "Phroura Sans, Microsoft YaHei UI, Segoe UI", "Phroura Mono, monospace, Microsoft YaHei UI"},
 	} {
 		tok := Resolve(false, p, tc.s)
 		if tok.Font.UI != tc.ui || tok.UI.Font != tc.ui {

@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func TestRequestIDRandom(t *testing.T) {
@@ -283,7 +283,7 @@ func TestRequestSessionClosedInOriginalCall(t *testing.T) {
 		answer <- err
 	}()
 	r := receiveCard(t, cards)
-	h.a.ForgetSession("gt-test-1")
+	h.a.ForgetSession("ph-test-1")
 	e := wantCode(t, <-answer, proto.CodeCancelled)
 	if e.Data["cause"] != "session_closed" || r.Resolution().Reason != "session_closed" {
 		t.Fatal("closed session did not terminate the original call")
@@ -299,9 +299,9 @@ func TestRequestSessionClosedDiscardsRetainedResult(t *testing.T) {
 	if err := call(t, c, proto.MethodRequestWait, waitParams(p.RequestID, 1), nil); err != nil {
 		t.Fatal(err)
 	}
-	h.a.ForgetSession("gt-test-1")
+	h.a.ForgetSession("ph-test-1")
 	wantCode(t, call(t, c, proto.MethodRequestWait, waitParams(p.RequestID, 0), nil), proto.CodeNotFound)
-	if h.a.opts.Policy.allowed("gt-test-1", proto.MethodPreviewOpen, "example.com") {
+	if h.a.opts.Policy.allowed("ph-test-1", proto.MethodPreviewOpen, "example.com") {
 		t.Fatal("ended session kept its grant")
 	}
 }

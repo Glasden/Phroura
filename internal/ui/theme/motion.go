@@ -53,7 +53,7 @@ type Motion struct {
 	AmbientFPS   int
 
 	// Reduced reports whether motion is reduced, by the desktop or by the
-	// setting. Ambient animations drawn by glaterm read it and turn static
+	// setting. Ambient animations drawn by Phroura read it and turn static
 	// (§7.4); mygo handles its own animations.
 	Reduced bool
 }

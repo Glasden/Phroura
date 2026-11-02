@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func TestPreviewRejectsTokenCaseVariants(t *testing.T) {
@@ -102,7 +102,7 @@ func TestRequestOutcomeFirstResolutionWins(t *testing.T) {
 				if cleanup == EndConnectionLost {
 					h.a.Close()
 				} else {
-					h.a.ForgetSession("gt-test-1")
+					h.a.ForgetSession("ph-test-1")
 				}
 				if r.Resolution().Reason != winner || r.End(cleanup).Reason != winner || r.Decide(Allow) {
 					t.Fatal("terminal outcome changed")

@@ -19,10 +19,10 @@ import (
 
 	"github.com/pkg/sftp"
 
-	"glaterm/internal/chanb"
-	"glaterm/internal/fsx"
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/view"
+	"phroura/internal/chanb"
+	"phroura/internal/fsx"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
 )
 
 type fileTestInfo struct {

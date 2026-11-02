@@ -13,8 +13,8 @@ import (
 
 	"github.com/pkg/sftp"
 
-	"glaterm/internal/fsx"
-	"glaterm/internal/ui/view"
+	"phroura/internal/fsx"
+	"phroura/internal/ui/view"
 )
 
 func savedNames(p *fakePlatform) []string {

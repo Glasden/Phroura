@@ -3,7 +3,7 @@ package theme
 import (
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/theme/colorx"
+	"phroura/internal/ui/theme/colorx"
 )
 
 // Shadow is one box shadow, as CSS's box-shadow: offset X and Y, Blur and

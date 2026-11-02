@@ -1,7 +1,7 @@
 """Draws atlas.png, the web page the reference screens' preview shows.
 
 It stands for a developer's own site in the web view, so its colors are
-its own, not glaterm's tokens. Run from the repository root:
+its own, not phroura's tokens. Run from the repository root:
 
     python3 internal/ui/view/testdata/atlas.py
 
@@ -22,7 +22,7 @@ LINE, BORDER, TINT = "#ECEEF1", "#D1D9E0", "#EEF3FD"
 
 
 def font(weight, size):
-    return ImageFont.truetype(str(FONTS / f"glaterm-sans-{weight}.ttf"), round(size * S))
+    return ImageFont.truetype(str(FONTS / f"phroura-sans-{weight}.ttf"), round(size * S))
 
 
 img = Image.new("RGB", (W * S, H * S), "#FFFFFF")

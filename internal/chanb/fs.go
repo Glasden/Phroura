@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 // FSEvent identifies a client-side watch, stable across serve restarts.

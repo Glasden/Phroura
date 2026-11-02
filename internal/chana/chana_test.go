@@ -19,9 +19,9 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/tunnel"
-	"glaterm/internal/version"
+	"phroura/internal/proto"
+	"phroura/internal/tunnel"
+	"phroura/internal/version"
 )
 
 // Tokens of the unit tests. Failure messages never print them.
@@ -255,7 +255,7 @@ func newHarness(t *testing.T, host Previewer, tweak func(a *Channel)) *harness {
 			if o.Tmux == nil {
 				return nil
 			}
-			return &proto.SessionInfo{Name: "gt-test-1", Visible: true}
+			return &proto.SessionInfo{Name: "ph-test-1", Visible: true}
 		},
 		OnEvent: h.rec.event,
 		Logf:    h.rec.logf,
@@ -477,7 +477,7 @@ func TestHelloAndPing(t *testing.T) {
 	}
 	if res.Protocol != proto.Version || res.Terminal != version.Version ||
 		strings.Join(res.Methods, ",") != "ping,request.wait,request.cancel,preview.open" ||
-		res.Session == nil || res.Session.Name != "gt-test-1" || !res.Session.Visible {
+		res.Session == nil || res.Session.Name != "ph-test-1" || !res.Session.Visible {
 		t.Errorf("hello result %+v", res)
 	}
 	var ping proto.PingResult
@@ -988,7 +988,7 @@ func TestClip(t *testing.T) {
 }
 
 func TestRunDirOf(t *testing.T) {
-	for in, want := range map[string]string{"": proto.RunDir, ".glaterm-it-1/run/": ".glaterm-it-1/run", "a/../b": "b"} {
+	for in, want := range map[string]string{"": proto.RunDir, ".phroura-it-1/run/": ".phroura-it-1/run", "a/../b": "b"} {
 		if got, err := runDirOf(in); err != nil || got != want {
 			t.Errorf("runDirOf(%q) = %q, %v; want %q", in, got, err, want)
 		}

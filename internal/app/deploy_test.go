@@ -11,10 +11,10 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/conn"
-	"glaterm/internal/deploy"
-	"glaterm/internal/tunnel"
-	"glaterm/internal/ui/view"
+	"phroura/internal/conn"
+	"phroura/internal/deploy"
+	"phroura/internal/tunnel"
+	"phroura/internal/ui/view"
 )
 
 func deployApp(t *testing.T, fn func(context.Context, *ssh.Client, func(deploy.Progress)) (deploy.Result, error)) (*App, *fakePlatform, *connection) {

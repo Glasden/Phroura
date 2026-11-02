@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	"glaterm/internal/ui/view"
+	"phroura/internal/ui/view"
 )
 
 func TestPinTabShownSessionOnly(t *testing.T) {
@@ -94,7 +94,7 @@ func TestCloseOtherTabsReleasesAndSelects(t *testing.T) {
 
 func TestPinProtectsAgentPreviewReuseAndEviction(t *testing.T) {
 	h := newHarness(t)
-	h.a.m.Mounted, h.a.m.Shown = []string{"gt-app-1"}, "gt-app-1"
+	h.a.m.Mounted, h.a.m.Shown = []string{"ph-app-1"}, "ph-app-1"
 	h.a.AfterFrame()
 	raw := "http://localhost:30391/"
 	pinned := openPreview(t, h, "first", raw)

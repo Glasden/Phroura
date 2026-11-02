@@ -22,7 +22,7 @@ func (s *serveState) logDirectory(create bool) (*os.File, error) {
 	if s.cli.env.Getuid != nil {
 		uid = s.cli.env.Getuid()
 	}
-	base, err := privateDir(int(parent.Fd()), ".glaterm", uid, create)
+	base, err := privateDir(int(parent.Fd()), ".phroura", uid, create)
 	if err != nil {
 		return nil, err
 	}

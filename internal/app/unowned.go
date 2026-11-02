@@ -3,7 +3,7 @@ package app
 import (
 	"slices"
 
-	"glaterm/internal/ui/view"
+	"phroura/internal/ui/view"
 )
 
 // unownedOwner owns the tabs agents open for no session the window can

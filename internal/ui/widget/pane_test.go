@@ -6,9 +6,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/uitest"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
+	"phroura/internal/ui/widget"
 )
 
 // window is a window of three panes as the app lays them out: the left
@@ -160,7 +160,7 @@ func TestThreePaneHide(t *testing.T) {
 	}
 }
 
-// The three panes in both modes, a gap hovered. With GLATERM_SHOTS set it
+// The three panes in both modes, a gap hovered. With PHROURA_SHOTS set it
 // saves panes-<env>.png.
 func TestThreePaneShots(t *testing.T) {
 	for _, env := range []uitest.Env{{Dark: true, Locale: "en"}, {Dark: false, Locale: "en"}} {

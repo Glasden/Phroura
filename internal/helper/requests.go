@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func (c *cli) requests(args []string, cancel bool) int {
@@ -14,7 +14,7 @@ func (c *cli) requests(args []string, cancel bool) int {
 		command, method = "cancel", proto.MethodRequestCancel
 		spec = flagSpec{"json": false}
 	}
-	usage := "usage: glaterm " + command + " [requestId]"
+	usage := "usage: phroura " + command + " [requestId]"
 	if !cancel {
 		usage += " [--timeout S]"
 	}

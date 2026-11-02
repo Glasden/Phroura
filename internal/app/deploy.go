@@ -4,9 +4,9 @@ import (
 	"errors"
 	"time"
 
-	"glaterm/internal/deploy"
-	"glaterm/internal/deploy/helperbin"
-	"glaterm/internal/ui/view"
+	"phroura/internal/deploy"
+	"phroura/internal/deploy/helperbin"
+	"phroura/internal/ui/view"
 )
 
 // deployHelper starts on the UI thread. Connection identity and cancellation

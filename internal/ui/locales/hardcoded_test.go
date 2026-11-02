@@ -25,7 +25,7 @@ import (
 const (
 	mygoModule = "github.com/egoist/mygo"
 	mygoUIPath = mygoModule + "/ui"
-	widgetPath = "glaterm/internal/ui/widget"
+	widgetPath = "phroura/internal/ui/widget"
 	widgetDir  = "internal/ui/widget"
 )
 
@@ -104,7 +104,7 @@ var (
 	}
 )
 
-// widgetFuncs and widgetFields are the same for glaterm's components
+// widgetFuncs and widgetFields are the same for Phroura's components
 // (internal/ui/widget), through which the interface reaches most of
 // mygo's text. TestTextTablesMatchWidget checks them against the widget
 // package.
@@ -133,7 +133,7 @@ var (
 // notTranslated are the names §10 rule 7 keeps as they are; a literal
 // that is exactly one of them is fine.
 var notTranslated = map[string]bool{
-	"glaterm": true, "tmux": true, "SSH": true, "SFTP": true, "Claude Code": true, "Codex": true,
+	"Phroura": true, "tmux": true, "SSH": true, "SFTP": true, "Claude Code": true, "Codex": true,
 }
 
 // formatVerb matches a fmt verb with its flags, width, precision and
@@ -150,7 +150,7 @@ type textScan struct {
 	fset      *token.FileSet
 	ui        map[string]bool // names of mygo's ui package; "." for a dot import
 	mygo      map[string]bool // names of any mygo package
-	widget    map[string]bool // names of glaterm's widget package
+	widget    map[string]bool // names of Phroura's widget package
 	fmt       map[string]bool
 	otherPkgs map[string]bool // names of other imported packages
 	out       []textViolation
@@ -521,14 +521,14 @@ func view(c *gui.Context, w *mygo.Window, tx T, n int, name string, field gui.El
 	field.Error("Invalid host") // want
 	c.Toast("Saved") // want
 	c.ToastAction(tx.Deleted(), "Undo", nil) // want
-	w.SetTitle("glaterm")
+	w.SetTitle("Phroura")
 	w.SetTitle("Settings") // want
 	logger.Error("dial failed", "err", err)
 	slog.Error("dial failed")
 	_ = fmt.Errorf("dial failed")
 	gui.Hex("#3f3f46")
 	c.Key("drawer")
-	_ = mygo.WindowOptions{Title: "glaterm", StateKey: "main"}
+	_ = mygo.WindowOptions{Title: "Phroura", StateKey: "main"}
 	_ = mygo.NotificationOptions{Title: "Session waiting"} // want
 	_ = gui.Toast{Title: tx.Saved(), Description: "Copy failed"} // want
 	_ = gui.Toast{Title: tx.Saved(), Type: "error"}
@@ -561,14 +561,14 @@ func view(c *Context, tx T) {
 `)
 }
 
-// glaterm's components take text too, in a file that imports mygo or not.
+// Phroura's components take text too, in a file that imports mygo or not.
 func TestHardcodedTextWidget(t *testing.T) {
 	checkFixture(t, `package p
 
 import (
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/widget"
+	"phroura/internal/ui/widget"
 )
 
 func view(c *ui.Context, tx T, sel *int, on *bool, labels []string) {
@@ -595,7 +595,7 @@ func view(c *ui.Context, tx T, sel *int, on *bool, labels []string) {
 `)
 	checkFixture(t, `package p
 
-import w "glaterm/internal/ui/widget"
+import w "phroura/internal/ui/widget"
 
 func row(c *Context) {
 	w.Button(c, w.Ghost, "Retry") // want

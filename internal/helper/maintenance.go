@@ -14,7 +14,7 @@ const maxServeLogSize = 5 * 1024 * 1024
 func (s *serveState) diagnostic(message string) {
 	s.logMu.Lock()
 	defer s.logMu.Unlock()
-	s.cli.stderr.printf("glaterm: %s\n", message)
+	s.cli.stderr.printf("phroura: %s\n", message)
 	s.writeServeLog(message)
 }
 func (s *serveState) cleanup(ctx context.Context) {
@@ -51,7 +51,7 @@ func (s *serveState) cleanup(ctx context.Context) {
 		return
 	}
 	defer root.Close()
-	base, err := openCleanupRoot(root, ".glaterm")
+	base, err := openCleanupRoot(root, ".phroura")
 	if err != nil {
 		return
 	}

@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"glaterm/internal/chanb"
-	"glaterm/internal/fsx"
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/view"
+	"phroura/internal/chanb"
+	"phroura/internal/fsx"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
 )
 
 const browseGitInterval = 3 * time.Second

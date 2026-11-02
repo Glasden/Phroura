@@ -15,8 +15,8 @@ import (
 )
 
 func TestIntegration(t *testing.T) {
-	if os.Getenv("GLATERM_IT_SSH") != "1" {
-		t.Skip("set GLATERM_IT_SSH=1")
+	if os.Getenv("PHROURA_IT_SSH") != "1" {
+		t.Skip("set PHROURA_IT_SSH=1")
 	}
 	testPTY(t, dialTestSSH(t), filepath.Join(t.TempDir(), "tmux.sock"))
 }
@@ -25,9 +25,9 @@ func TestIntegration(t *testing.T) {
 // command and resizes the PTY.
 func testPTY(t *testing.T, client *ssh.Client, tmuxSock string) {
 	tmux := "tmux -S " + "'" + strings.ReplaceAll(tmuxSock, "'", "'\"'\"'") + "'"
-	// Status bar off, as glaterm runs tmux (ADR-0002): the window is then
+	// Status bar off, as phroura runs tmux (ADR-0002): the window is then
 	// as tall as the terminal.
-	pty, err := Open(client, tmux+` -f /dev/null new-session -A -s gt-it-1 \; set-option status off`, 100, 30)
+	pty, err := Open(client, tmux+` -f /dev/null new-session -A -s ph-it-1 \; set-option status off`, 100, 30)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -41,7 +41,7 @@ func testPTY(t *testing.T, client *ssh.Client, tmuxSock string) {
 	go io.Copy(&out, pty)
 
 	size := func() string {
-		s, err := runRemote(client, tmux+" display-message -p -t gt-it-1 '#{window_width}x#{window_height}'")
+		s, err := runRemote(client, tmux+" display-message -p -t ph-it-1 '#{window_width}x#{window_height}'")
 		if err != nil {
 			return "error: " + err.Error()
 		}
@@ -50,11 +50,11 @@ func testPTY(t *testing.T, client *ssh.Client, tmuxSock string) {
 	if got := waitFor(5*time.Second, func() bool { return size() == "100x30" }); !got {
 		t.Errorf("tmux window %s, want 100x30", size())
 	}
-	if _, err := pty.Write([]byte("echo glaterm-$((6*7))\r")); err != nil {
+	if _, err := pty.Write([]byte("echo phroura-$((6*7))\r")); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if !waitFor(10*time.Second, func() bool { return strings.Contains(out.String(), "glaterm-42") }) {
-		t.Fatalf("no glaterm-42 in the output; got %q", tail(out.String(), 400))
+	if !waitFor(10*time.Second, func() bool { return strings.Contains(out.String(), "phroura-42") }) {
+		t.Fatalf("no phroura-42 in the output; got %q", tail(out.String(), 400))
 	}
 	if err := pty.Resize(120, 40); err != nil {
 		t.Fatalf("Resize: %v", err)
@@ -78,9 +78,9 @@ func dialTestSSH(t *testing.T) *ssh.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keyPath := os.Getenv("GLATERM_IT_KEY")
+	keyPath := os.Getenv("PHROURA_IT_KEY")
 	if keyPath == "" {
-		keyPath = filepath.Join(home, ".ssh", "glaterm_test_ed25519")
+		keyPath = filepath.Join(home, ".ssh", "phroura_test_ed25519")
 	}
 	key, err := os.ReadFile(keyPath)
 	if err != nil {

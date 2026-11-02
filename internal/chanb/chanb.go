@@ -15,8 +15,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/version"
+	"phroura/internal/proto"
+	"phroura/internal/version"
 )
 
 // Options configure Start. Callbacks run on channel goroutines, serially in

@@ -6,9 +6,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
 )
 
 // FontChoice is one font a FontPicker offers.
@@ -16,7 +16,7 @@ type FontChoice struct {
 	// Family is the family as Element.Font takes it; its row shows in it.
 	Family string
 	// Label is the name shown: the family's for an installed font, with
-	// "(built-in)" for one glaterm embeds.
+	// "(built-in)" for one Phroura embeds.
 	Label string
 }
 

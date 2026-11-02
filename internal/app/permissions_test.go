@@ -9,10 +9,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/chana"
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/view"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/chana"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
 )
 
 func testPermission(t *testing.T, h *harness, id, name string) (chana.PendingRequest, func(chana.Resolution)) {
@@ -79,8 +79,8 @@ func TestPermissionRequestsDoNotTakeOver(t *testing.T) {
 		t.Run(map[bool]string{false: "visible", true: "hidden"}[hidden], func(t *testing.T) {
 			h := newHarness(t)
 			c := permissionConnection(t, h)
-			h.a.m.Shown = "gt-app-1"
-			h.a.m.Mounted = []string{"gt-app-1"}
+			h.a.m.Shown = "ph-app-1"
+			h.a.m.Mounted = []string{"ph-app-1"}
 			h.a.m.Terminal = func(ctx *ui.Context, slot ui.Element) ui.Element {
 				var terminal ui.Element
 				slot.Children(func() { terminal = ui.Box(ctx).Fill().Label("permission terminal").Focusable() })
@@ -95,7 +95,7 @@ func TestPermissionRequestsDoNotTakeOver(t *testing.T) {
 				t.Fatal("terminal did not start focused")
 			}
 			shown, right, drawer, panes := h.a.m.Shown, h.a.m.Right.Chosen, h.a.m.Drawer, h.a.m.Panes
-			r, _ := testPermission(t, h, "rq_focus", "gt-app-1")
+			r, _ := testPermission(t, h, "rq_focus", "ph-app-1")
 			h.a.channelOptions(c).OnRequest(r)
 			if len(h.a.m.Pending) != 0 {
 				t.Fatal("channel callback wrote outside Post")
@@ -110,7 +110,7 @@ func TestPermissionRequestsDoNotTakeOver(t *testing.T) {
 			if len(h.p.pages) != 0 {
 				t.Fatal("unapproved page created")
 			}
-			if h.a.row(t, "gt-app-1").State != widget.SessionPending {
+			if h.a.row(t, "ph-app-1").State != widget.SessionPending {
 				t.Fatal("session not pending")
 			}
 			// The existing view enforces the 500 ms arming delay with real app actions.
@@ -145,7 +145,7 @@ func TestPermissionActionsAndOutcomes(t *testing.T) {
 	} {
 		h := newHarness(t)
 		c := permissionConnection(t, h)
-		r, _ := testPermission(t, h, "rq_action", "gt-app-1")
+		r, _ := testPermission(t, h, "rq_action", "ph-app-1")
 		h.a.presentRequest(c, r)
 		h.frame()
 		h.a.do(view.Action{Kind: tc.action, Request: r.ID})
@@ -153,7 +153,7 @@ func TestPermissionActionsAndOutcomes(t *testing.T) {
 		if len(h.a.m.Pending) != 0 || r.Resolution().Decision != tc.decision || len(h.a.m.Activity) != 1 || h.a.m.Activity[0].Outcome != tc.outcome {
 			t.Fatalf("action %d %+v", tc.action, h.a.m.Activity)
 		}
-		if h.a.row(t, "gt-app-1").State == widget.SessionPending {
+		if h.a.row(t, "ph-app-1").State == widget.SessionPending {
 			t.Fatal("pending marker stayed")
 		}
 		h.a.do(view.Action{Kind: view.DoAllow, Request: r.ID})
@@ -168,7 +168,7 @@ func TestPermissionActionsAndOutcomes(t *testing.T) {
 	}{{"expired", view.OutcomeExpired}, {"cancelled", view.OutcomeCancelled}} {
 		h := newHarness(t)
 		c := permissionConnection(t, h)
-		r, finish := testPermission(t, h, "rq_external", "gt-app-1")
+		r, finish := testPermission(t, h, "rq_external", "ph-app-1")
 		h.a.presentRequest(c, r)
 		h.frame()
 		finish(chana.Resolution{Decision: chana.Cancel, Reason: tc.reason})
@@ -182,7 +182,7 @@ func TestPermissionActionsAndOutcomes(t *testing.T) {
 func TestPermissionDisconnectAndStaleCallbacks(t *testing.T) {
 	h := newHarness(t)
 	c := permissionConnection(t, h)
-	r, _ := testPermission(t, h, "rq_old", "gt-app-1")
+	r, _ := testPermission(t, h, "rq_old", "ph-app-1")
 	h.a.presentRequest(c, r)
 	h.frame()
 	h.a.retire(c)
@@ -212,17 +212,17 @@ func TestPermissionDisconnectAndStaleCallbacks(t *testing.T) {
 func TestPermissionMarkerAndRenameFollowSession(t *testing.T) {
 	h := newHarness(t)
 	c := permissionConnection(t, h)
-	snapshot := proto.TmuxSnapshot{Sessions: []proto.TmuxSession{tmuxSession("gt-app-1", "/srv/web", 1, window(true, pane("%1", "claude", proto.AgentClaude, true)))}}
+	snapshot := proto.TmuxSnapshot{Sessions: []proto.TmuxSession{tmuxSession("ph-app-1", "/srv/web", 1, window(true, pane("%1", "claude", proto.AgentClaude, true)))}}
 	h.a.applyTmux(snapshot)
-	r, finish := testPermission(t, h, "rq_rename", "gt-app-1")
+	r, finish := testPermission(t, h, "rq_rename", "ph-app-1")
 	h.a.presentRequest(c, r)
 	h.frame()
 	h.a.applyTmux(snapshot)
-	if h.a.row(t, "gt-app-1").State != widget.SessionPending {
+	if h.a.row(t, "ph-app-1").State != widget.SessionPending {
 		t.Fatal("snapshot lost pending marker")
 	}
-	h.a.applyStatus(status("gt-app-1", proto.StateRunning, proto.AgentClaude, ""))
-	h.a.renamed("gt-app-1", "renamed")
+	h.a.applyStatus(status("ph-app-1", proto.StateRunning, proto.AgentClaude, ""))
+	h.a.renamed("ph-app-1", "renamed")
 	if h.a.m.Pending[0].Session != "renamed" {
 		t.Fatal("card did not rename")
 	}
@@ -236,10 +236,10 @@ func TestPermissionMarkerAndRenameFollowSession(t *testing.T) {
 func TestPermissionSnapshotRenameBeforeRPCAnswer(t *testing.T) {
 	h := newHarness(t)
 	c := permissionConnection(t, h)
-	old := tmuxSession("gt-app-1", "/srv/web", 1, window(true, pane("%1", "claude", proto.AgentClaude, true)))
+	old := tmuxSession("ph-app-1", "/srv/web", 1, window(true, pane("%1", "claude", proto.AgentClaude, true)))
 	old.ID = "$stable"
 	h.a.applyTmux(proto.TmuxSnapshot{Sessions: []proto.TmuxSession{old}})
-	r, finish := testPermission(t, h, "rq_snapshot", "gt-app-1")
+	r, finish := testPermission(t, h, "rq_snapshot", "ph-app-1")
 	h.a.presentRequest(c, r)
 	h.frame()
 	next := old
@@ -248,7 +248,7 @@ func TestPermissionSnapshotRenameBeforeRPCAnswer(t *testing.T) {
 	if h.a.m.Pending[0].Session != "renamed" {
 		t.Fatal("snapshot treated rename as deletion")
 	}
-	h.a.renamed("gt-app-1", "renamed")
+	h.a.renamed("ph-app-1", "renamed")
 	finish(chana.Resolution{Decision: chana.Deny, Reason: "denied"})
 	until(t, h.frame, func() bool { return len(h.a.m.Pending) == 0 })
 	if h.a.m.Activity[0].Session != "renamed" {

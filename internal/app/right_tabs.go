@@ -3,8 +3,8 @@ package app
 import (
 	"time"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/view"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
 )
 
 // rightTab owns a right-pane tab's resources. All methods run on the UI

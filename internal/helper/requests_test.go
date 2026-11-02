@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func TestWaitAndCancelCLI(t *testing.T) {
@@ -19,8 +19,8 @@ func TestWaitAndCancelCLI(t *testing.T) {
 		code   int
 		out    string
 	}{
-		{[]string{"wait"}, proto.PendingResult{Pending: true, RequestID: "rq_7"}, nil, proto.MethodRequestWait, `{"timeout":60}`, 5, "pending rq_7 — run: glaterm wait rq_7\n"},
-		{[]string{"wait", "rq_7", "--timeout", "0"}, proto.PreviewOpenResult{PreviewID: "pv_4", LocalURL: "http://example.com/", Warnings: []string{}}, nil, proto.MethodRequestWait, `{"requestId":"rq_7","timeout":0}`, 0, "opened http://example.com/ in glaterm (pv_4)\n"},
+		{[]string{"wait"}, proto.PendingResult{Pending: true, RequestID: "rq_7"}, nil, proto.MethodRequestWait, `{"timeout":60}`, 5, "pending rq_7 — run: phroura wait rq_7\n"},
+		{[]string{"wait", "rq_7", "--timeout", "0"}, proto.PreviewOpenResult{PreviewID: "pv_4", LocalURL: "http://example.com/", Warnings: []string{}}, nil, proto.MethodRequestWait, `{"requestId":"rq_7","timeout":0}`, 0, "opened http://example.com/ in phroura (pv_4)\n"},
 		{[]string{"wait", "rq_7", "--json"}, map[string]any{"files": 2}, nil, proto.MethodRequestWait, `{"requestId":"rq_7","timeout":60}`, 0, "{\"files\":2}\n"},
 		{[]string{"wait", "rq_7"}, map[string]any{"files": 2}, nil, proto.MethodRequestWait, `{"requestId":"rq_7","timeout":60}`, 0, "{\"files\":2}\n"},
 		{[]string{"cancel"}, struct{}{}, nil, proto.MethodRequestCancel, `{}`, 0, "cancel requested\n"},

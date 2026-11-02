@@ -7,8 +7,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"glaterm/internal/localsave"
-	"glaterm/internal/ui/view"
+	"phroura/internal/localsave"
+	"phroura/internal/ui/view"
 )
 
 func (a *App) downloadFile(p string) {

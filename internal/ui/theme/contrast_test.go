@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/theme/colorx"
+	"phroura/internal/ui/theme/colorx"
 )
 
 // windowsAccents are accent colors Windows offers (Settings › Personalization

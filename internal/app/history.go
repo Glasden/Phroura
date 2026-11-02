@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/view"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
 )
 
 const (

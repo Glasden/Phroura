@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func TestGitIgnoresInheritedRepository(t *testing.T) {

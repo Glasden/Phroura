@@ -3,11 +3,11 @@ package view
 import (
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/textsafe"
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/textsafe"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/widget"
 )
 
 // The items of a session row's menu (§9.16), in this order.

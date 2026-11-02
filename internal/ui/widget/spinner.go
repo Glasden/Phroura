@@ -5,7 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/theme"
+	"phroura/internal/ui/theme"
 )
 
 // spinnerArc is how much of the circle the moving arc covers.

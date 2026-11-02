@@ -4,7 +4,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"glaterm/internal/ui/theme/colorx"
+	"phroura/internal/ui/theme/colorx"
 )
 
 // Code is what the file viewer and the diff view draw code with

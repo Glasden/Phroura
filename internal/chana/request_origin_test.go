@@ -4,7 +4,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func dialRequestOrigin(t *testing.T, h *harness, origin proto.Origin) *proto.Conn {
@@ -25,7 +25,7 @@ func TestRequestOriginRouteChanges(t *testing.T) {
 				h, cards, _ := permissionHarness(t, func(a *Channel) {
 					a.opts.Session = func(proto.Origin) *proto.SessionInfo {
 						if ready.Load() {
-							return &proto.SessionInfo{Name: "gt-e2e-1"}
+							return &proto.SessionInfo{Name: "ph-e2e-1"}
 						}
 						return nil
 					}
@@ -81,9 +81,9 @@ func TestRequestOriginVerifiedSessionIsolation(t *testing.T) {
 					}
 					switch o.Tmux.Pane {
 					case "%6", "%7":
-						return &proto.SessionInfo{Name: "gt-e2e-1"}
+						return &proto.SessionInfo{Name: "ph-e2e-1"}
 					case "%8":
-						return &proto.SessionInfo{Name: "gt-other-1"}
+						return &proto.SessionInfo{Name: "ph-other-1"}
 					}
 					return nil
 				}

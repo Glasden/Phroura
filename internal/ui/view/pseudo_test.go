@@ -9,8 +9,8 @@ import (
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/uitest"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
 )
 
 // TestPseudoLocalized checks that every text of the reference screens in
@@ -60,9 +60,9 @@ func TestPseudoLocalized(t *testing.T) {
 	}
 }
 
-// neverTranslated are texts glaterm shows as they are in every language
+// neverTranslated are texts Phroura shows as they are in every language
 // (§10): its name, key names, and language names in their own language.
-var neverTranslated = []string{"glaterm", "Ctrl+Shift+P", "Esc", "Enter", i18n.Autonym("zh-Hans"), i18n.Autonym("en")}
+var neverTranslated = []string{"Phroura", "Ctrl+Shift+P", "Esc", "Enter", i18n.Autonym("zh-Hans"), i18n.Autonym("en")}
 
 var (
 	noLetters = regexp.MustCompile(`^[^\pL]*$`)
@@ -73,7 +73,7 @@ var (
 	version   = regexp.MustCompile(`^helper \d+\.\d+\.\d+$`)
 )
 
-// isData reports whether s is data rather than glaterm's own text: in the
+// isData reports whether s is data rather than Phroura's own text: in the
 // model, or made of parts of it joined by " · ", or with no letters.
 func isData(s string, data []string) bool {
 	s = strings.TrimPrefix(strings.TrimSpace(s), "· ")

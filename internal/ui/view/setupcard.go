@@ -7,11 +7,11 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/textsafe"
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/textsafe"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/widget"
 )
 
 // setupCard is the first setup card at the top of the activity stream
@@ -219,7 +219,7 @@ func setupDirs(a SetupAgent) []setupDir {
 	return out
 }
 
-// setupAgentItem is "Enable glaterm for agents" (protocol §7.6): a line
+// setupAgentItem is "Enable Phroura for agents" (protocol §7.6): a line
 // for each configuration directory, with its result.
 func setupAgentItem(c *ui.Context, t *theme.Tokens, m *Model, s *Setup) {
 	tx := locales.In(c.Locale())

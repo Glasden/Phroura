@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/version"
+	"phroura/internal/proto"
+	"phroura/internal/version"
 )
 
 // Timeouts, in seconds (§5.1). The terminal answers a method that needs
@@ -34,14 +34,14 @@ var second = time.Second
 const maxTokenFile = 4 << 10
 
 var (
-	// errNotConnected is what an agent sees outside glaterm (§5.1); the
-	// skill tells it to skip glaterm on exit code 3.
+	// errNotConnected is what an agent sees outside phroura (§5.1); the
+	// skill tells it to skip phroura on exit code 3.
 	errNotConnected = &exitError{"not connected", proto.ExitNotConnected}
 	// errConnectionLost is returned when the terminal hangs up before it
 	// answers a command.
 	errConnectionLost = &exitError{"connection lost", proto.ExitError}
 	// errBadAnswer is returned for a result that does not decode.
-	errBadAnswer = &exitError{"invalid answer from glaterm", proto.ExitError}
+	errBadAnswer = &exitError{"invalid answer from phroura", proto.ExitError}
 )
 
 // notConnected returns a not-connected error with a short reason, which
@@ -55,7 +55,7 @@ func notConnected(reason string) error {
 type timeoutError struct{ secs int }
 
 func (e *timeoutError) Error() string {
-	return fmt.Sprintf("timeout: no answer from glaterm within %d s", e.secs)
+	return fmt.Sprintf("timeout: no answer from phroura within %d s", e.secs)
 }
 
 // shortReason describes a connection error in a few words, such as the
@@ -71,8 +71,8 @@ func shortReason(err error) string {
 	return "connection failed"
 }
 
-// socketPath returns the path of channel A's socket: $GLATERM_SOCK, or
-// else <home>/.glaterm/run/glaterm.sock (§5.1).
+// socketPath returns the path of channel A's socket: $PHROURA_SOCK, or
+// else <home>/.phroura/run/phroura.sock (§5.1).
 func socketPath(env Env) (string, error) {
 	if sock := env.getenv(proto.SocketEnv); sock != "" {
 		return sock, nil
@@ -123,8 +123,8 @@ func dial(sock string) (net.Conn, error) {
 // answers EPERM even for a Unix socket (spikes/03-agent-sandbox), where
 // file modes give EACCES. It keeps exit code 3, but tells the agent the
 // terminal may well be there, so that it runs the command outside the
-// sandbox instead of skipping glaterm (protocol appendix C).
-var errBlocked = notConnected("socket blocked (operation not permitted), probably by a sandbox: run glaterm outside the sandbox")
+// sandbox instead of skipping phroura (protocol appendix C).
+var errBlocked = notConnected("socket blocked (operation not permitted), probably by a sandbox: run phroura outside the sandbox")
 
 // dialError maps a failed connect to what the CLI reports.
 func dialError(err error) error {
@@ -192,8 +192,8 @@ func (c *cli) connect() (*session, error) {
 			// its SSH session lives, even when the terminal behind it is
 			// gone (a laptop with its lid closed): no answer to hello is
 			// how an unreachable terminal shows, so it exits 3 like a
-			// missing socket and agents skip glaterm (appendix C).
-			err = notConnected(fmt.Sprintf("no answer from glaterm within %d s", te.secs))
+			// missing socket and agents skip phroura (appendix C).
+			err = notConnected(fmt.Sprintf("no answer from phroura within %d s", te.secs))
 		case errors.As(err, &le):
 			err = notConnected(le.reason)
 		}
@@ -276,7 +276,7 @@ func (s *session) call(method string, params any, secs int) (json.RawMessage, er
 // write, as opposed to an answer. It exits with code 1.
 type linkError struct{ reason string }
 
-func (e *linkError) Error() string { return "connection to glaterm failed: " + e.reason }
+func (e *linkError) Error() string { return "connection to phroura failed: " + e.reason }
 
 // close closes the connection and waits for its reader, so nothing is
 // written to stderr once the command returns.

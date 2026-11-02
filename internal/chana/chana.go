@@ -12,7 +12,7 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 // Previewer shows a page without taking the keyboard focus or changing the

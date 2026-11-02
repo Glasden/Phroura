@@ -4,10 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
-const usageStatus = "usage: glaterm status <state> [--message M] [--json]"
+const usageStatus = "usage: phroura status <state> [--message M] [--json]"
 
 func (c *cli) status(args []string) int {
 	f, err := parseArgs(args, flagSpec{"message": true, "json": false})

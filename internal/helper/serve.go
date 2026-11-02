@@ -10,11 +10,11 @@ import (
 	"sync"
 	"time"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/version"
+	"phroura/internal/proto"
+	"phroura/internal/version"
 )
 
-const usageServe = "usage: glaterm serve --stdio [--tmux-socket PATH]"
+const usageServe = "usage: phroura serve --stdio [--tmux-socket PATH]"
 
 // stdioStream closes the streams when the protocol closes the connection.
 // In particular, a refused hello must unblock a pending stdin read.

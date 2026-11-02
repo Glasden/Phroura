@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/sshx"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
+	"phroura/internal/sshx"
 )
 
 // This fixture needs no shell, forwarding or external sshd. Closing the listener

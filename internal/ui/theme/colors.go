@@ -3,7 +3,7 @@ package theme
 import (
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/theme/colorx"
+	"phroura/internal/ui/theme/colorx"
 )
 
 // Colors is the semantic layer (docs/DESIGN.md §5.1): one set for the dark

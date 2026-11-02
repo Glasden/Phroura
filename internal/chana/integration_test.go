@@ -19,31 +19,31 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/tunnel"
+	"phroura/internal/proto"
+	"phroura/internal/tunnel"
 )
 
 // TestIntegration runs channel A, a tunnel and a PTY against the real sshd
 // of this machine, which is the server: the test reads the server's files
-// directly. GLATERM_IT_SSH=1 turns it on; GLATERM_IT_KEY names the private
-// key (default ~/.ssh/glaterm_test_ed25519), which ~/.ssh/authorized_keys
+// directly. PHROURA_IT_SSH=1 turns it on; PHROURA_IT_KEY names the private
+// key (default ~/.ssh/phroura_test_ed25519), which ~/.ssh/authorized_keys
 // must accept for $USER; ~/.ssh/known_hosts must know 127.0.0.1.
 func TestIntegration(t *testing.T) {
-	if os.Getenv("GLATERM_IT_SSH") != "1" {
-		t.Skip("set GLATERM_IT_SSH=1 to run against the sshd on 127.0.0.1:22")
+	if os.Getenv("PHROURA_IT_SSH") != "1" {
+		t.Skip("set PHROURA_IT_SSH=1 to run against the sshd on 127.0.0.1:22")
 	}
 	pid := strconv.Itoa(os.Getpid())
 	client := dialTestSSH(t)
 	rec := &recorder{}
 	host := &fakeHost{}
-	base := ".glaterm-it-" + pid
+	base := ".phroura-it-" + pid
 	tunnels := tunnel.New(client, rec.logf)
 	defer tunnels.Close()
 	opts := Options{
 		Previewer: host,
 		Tunnels:   tunnels,
 		RunDir:    base + "/run",
-		Session:   func(proto.Origin) *proto.SessionInfo { return &proto.SessionInfo{Name: "gt-it-1"} },
+		Session:   func(proto.Origin) *proto.SessionInfo { return &proto.SessionInfo{Name: "ph-it-1"} },
 		OnEvent:   rec.event,
 		Logf:      rec.logf,
 	}
@@ -205,7 +205,7 @@ func TestIntegration(t *testing.T) {
 			t.Fatalf("hello: %v", m.Error)
 		}
 		var hr proto.HelloResult
-		if err := json.Unmarshal(m.Result, &hr); err != nil || hr.Session == nil || hr.Session.Name != "gt-it-1" {
+		if err := json.Unmarshal(m.Result, &hr); err != nil || hr.Session == nil || hr.Session.Name != "ph-it-1" {
 			t.Errorf("hello result %s", m.Result)
 		}
 		m = c.call(t, proto.MethodPing, struct{}{})
@@ -244,9 +244,9 @@ func dialTestSSH(t *testing.T) *ssh.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keyPath := os.Getenv("GLATERM_IT_KEY")
+	keyPath := os.Getenv("PHROURA_IT_KEY")
 	if keyPath == "" {
-		keyPath = filepath.Join(home, ".ssh", "glaterm_test_ed25519")
+		keyPath = filepath.Join(home, ".ssh", "phroura_test_ed25519")
 	}
 	key, err := os.ReadFile(keyPath)
 	if err != nil {
@@ -276,7 +276,7 @@ func dialTestSSH(t *testing.T) *ssh.Client {
 // removeRemoteDir removes home/base from the server at the end of the test.
 func removeRemoteDir(t *testing.T, client *ssh.Client, home, base string) {
 	dir := path.Join(home, base)
-	if home == "" || home == "/" || !strings.HasPrefix(base, ".glaterm-it-") || path.Dir(dir) != home {
+	if home == "" || home == "/" || !strings.HasPrefix(base, ".phroura-it-") || path.Dir(dir) != home {
 		t.Fatalf("refusing to remove %q", dir)
 	}
 	t.Cleanup(func() {

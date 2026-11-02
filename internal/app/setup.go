@@ -10,9 +10,9 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/deploy"
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/view"
+	"phroura/internal/deploy"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
 )
 
 // RecommendedTmuxConfig is ADR-0002's five lines, for display and copying.

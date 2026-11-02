@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Builds the terminal for Windows into dist/glaterm: glaterm.exe, a GUI
+# Builds the terminal for Windows into dist/phroura: phroura.exe, a GUI
 # executable (no console window), and ghostty-vt.dll next to it, which the
 # terminal plugin loads at run time, checked against the SHA-256 the plugin
 # pins. Run from the repo root.
 #
-#	bash scripts/build-windows.sh          # glaterm.exe
+#	bash scripts/build-windows.sh          # phroura.exe
 #	bash scripts/build-windows.sh -e2e     # also mygo's automation plugin (-tags e2e) and drive.exe
 #
 # With -e2e, another process drives the window through the socket
@@ -18,13 +18,13 @@ fi
 
 bash scripts/build-helpers.sh
 ldflags='-H=windowsgui'
-if [[ -n "${GLATERM_VERSION:-}" ]]; then
-	ldflags+=" -X glaterm/internal/version.Version=$GLATERM_VERSION"
+if [[ -n "${PHROURA_VERSION:-}" ]]; then
+	ldflags+=" -X phroura/internal/version.Version=$PHROURA_VERSION"
 fi
 
-out=dist/glaterm
+out=dist/phroura
 mkdir -p "$out"
-GOOS=windows GOARCH=amd64 go build "${tags[@]}" -ldflags "$ldflags" -o "$out/glaterm.exe" ./cmd/glaterm
+GOOS=windows GOARCH=amd64 go build "${tags[@]}" -ldflags "$ldflags" -o "$out/phroura.exe" ./cmd/phroura
 if [[ ${#tags[@]} -gt 0 ]]; then
 	GOOS=windows GOARCH=amd64 go build -o "$out/drive.exe" ./spikes/01-mainlink/drive
 fi

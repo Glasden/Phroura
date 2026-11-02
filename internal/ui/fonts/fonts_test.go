@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/image/font/sfnt"
 
-	"glaterm/internal/ui/theme"
+	"phroura/internal/ui/theme"
 )
 
 // budget is the total size docs/DESIGN.md §6.1 allows the fonts.

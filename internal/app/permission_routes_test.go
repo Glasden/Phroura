@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"glaterm/internal/chana"
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/view"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/chana"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
 )
 
 func TestPermissionSessionIdentityRenameReuse(t *testing.T) {
@@ -156,7 +156,7 @@ func TestPermissionActivityURLRedacted(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			h := newHarness(t)
 			c := permissionConnection(t, h)
-			r, finish := testPermission(t, h, "rq_archive", "gt-app-1")
+			r, finish := testPermission(t, h, "rq_archive", "ph-app-1")
 			r.Target = "https://user:password@example.com/path?token=private#secret"
 			h.a.presentRequest(c, r)
 			h.frame()
@@ -172,7 +172,7 @@ func TestPermissionActivityURLRedacted(t *testing.T) {
 			case "disconnect":
 				h.a.retire(c)
 			case "session closed":
-				h.a.forgetPermissions("gt-app-1")
+				h.a.forgetPermissions("ph-app-1")
 			}
 			until(t, h.frame, func() bool { return len(h.a.m.Pending) == 0 })
 			if len(h.a.m.Activity) != 1 || h.a.m.Activity[0].Request.Target != "https://example.com/path" {

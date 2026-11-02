@@ -9,19 +9,19 @@ import (
 	"strings"
 	"testing"
 
-	"glaterm/internal/helper"
-	"glaterm/internal/proto"
+	"phroura/internal/helper"
+	"phroura/internal/proto"
 )
 
 // Real helper CLI and channel A exchange NDJSON over a private Unix socket.
 // No sshd, credentials, home configuration or external HTTP request is used.
 func TestPreviewCLIConfirmation(t *testing.T) {
-	dir, err := os.MkdirTemp("", "gt-permission-")
+	dir, err := os.MkdirTemp("", "ph-permission-")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	sock := path.Join(dir, "glaterm.sock")
+	sock := path.Join(dir, "phroura.sock")
 	if err := os.WriteFile(path.Join(dir, proto.TokenName), []byte(testToken), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestPreviewCLIConfirmation(t *testing.T) {
 		t.Fatal("approval failed")
 	}
 	code, out, stderr = run("wait", r.ID, "--timeout", "1")
-	if code != 0 || !strings.Contains(out, "opened http://example.com/ in glaterm (pv_") || strings.Contains(out, "tunnel") || stderr != "" {
+	if code != 0 || !strings.Contains(out, "opened http://example.com/ in phroura (pv_") || strings.Contains(out, "tunnel") || stderr != "" {
 		t.Fatalf("CLI wait %d %q %q", code, out, stderr)
 	}
 	code, _, _ = run("preview", "http://example.com", "--wait", "0")

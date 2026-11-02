@@ -3,7 +3,7 @@ package widget
 import (
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/theme"
+	"phroura/internal/ui/theme"
 )
 
 // Progress builds a progress bar (docs/DESIGN.md §9) width DIPs wide,

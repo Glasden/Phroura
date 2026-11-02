@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func TestFileCalls(t *testing.T) {

@@ -3,7 +3,7 @@ package widget
 import "testing"
 
 // §9.2: a row shows one marker, the first that applies of a request of
-// glaterm's waiting, the agent waiting, an error, the agent running and
+// Phroura's waiting, the agent waiting, an error, the agent running and
 // what happened unseen; a resumable row shows its Resume button instead.
 func TestSessionMarker(t *testing.T) {
 	for _, tc := range []struct {

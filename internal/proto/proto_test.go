@@ -21,7 +21,7 @@ var vectors = []struct {
 	{`{"jsonrpc":"2.0","id":1,"error":{"code":3002,"message":"remote port 5173 is not listening","data":{"reason":"port_not_listening"}}}`, "response"},
 	{`{"jsonrpc":"2.0","method":"request.pending","params":{"requestId":"rq_7","kind":"input","method":"secret.request"}}`, "notification"},
 	{`{"jsonrpc":"2.0","id":0,"method":"hello","params":{"protocol":1,"helper":"0.1.0","token":"q3V…","origin":{"pid":48211,"cwd":"/home/u/proj","tmux":{"pane":"%3","socket":"/tmp/tmux-1000/default"},"tab":null,"agent":{"kind":"claude","name":"claude","pid":47002,"cwd":"/home/u/proj"},"via":"cli"}}}`, "request"},
-	{`{"jsonrpc":"2.0","id":0,"result":{"protocol":1,"terminal":"0.1.0","methods":["…"],"session":{"name":"gt-web-1","tab":"t_2","visible":false}}}`, "response"},
+	{`{"jsonrpc":"2.0","id":0,"result":{"protocol":1,"terminal":"0.1.0","methods":["…"],"session":{"name":"ph-web-1","tab":"t_2","visible":false}}}`, "response"},
 	{`{"jsonrpc":"2.0","id":1,"result":{"pending":true,"requestId":"rq_7"}}`, "response"},
 }
 

@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 // Level is a channel A method's permission level (§5.3).

@@ -8,7 +8,7 @@ import (
 )
 
 // Verbatim vector from protocol §7.6, including all mandatory fields.
-const setupReportVector = `{"mode":"check","targets":[{"agent":"claude","kind":"hooks","path":"/home/u/.claude/settings.json","status":"outdated","action":"update","changed":false,"message":"update required"},{"agent":"claude","kind":"docs","path":"/home/u/.claude/skills/glaterm/SKILL.md","status":"missing","action":"create","changed":false,"message":"file missing"},{"agent":"codex","kind":"directory","path":"/home/u/.codex","status":"skipped","action":"none","changed":false,"message":"directory missing"}]}`
+const setupReportVector = `{"mode":"check","targets":[{"agent":"claude","kind":"hooks","path":"/home/u/.claude/settings.json","status":"outdated","action":"update","changed":false,"message":"update required"},{"agent":"claude","kind":"docs","path":"/home/u/.claude/skills/phroura/SKILL.md","status":"missing","action":"create","changed":false,"message":"file missing"},{"agent":"codex","kind":"directory","path":"/home/u/.codex","status":"skipped","action":"none","changed":false,"message":"directory missing"}]}`
 
 func TestSetupReportVector(t *testing.T) {
 	doc, err := os.ReadFile("../../docs/protocol.md")

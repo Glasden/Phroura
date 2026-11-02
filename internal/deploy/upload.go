@@ -17,13 +17,13 @@ import (
 
 	"github.com/pkg/sftp"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/version"
+	"phroura/internal/proto"
+	"phroura/internal/version"
 )
 
 const (
-	tempPrefix = ".glaterm.tmp-"
-	oldPrefix  = ".glaterm.old-"
+	tempPrefix = ".phroura.tmp-"
+	oldPrefix  = ".phroura.old-"
 )
 
 func upload(ctx context.Context, sc *sftp.Client, home, dir string, build []byte, arch string, o Options, touch func()) error {

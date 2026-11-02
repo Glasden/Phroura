@@ -19,7 +19,7 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 // serverPaths are the paths of channel A on the server.

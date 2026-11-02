@@ -5,10 +5,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/uitest"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
+	"phroura/internal/ui/widget"
 )
 
 var sessionMenu = []widget.MenuItem{
@@ -205,7 +205,7 @@ func TestSelect(t *testing.T) {
 }
 
 // The menu open, an item highlighted, and the select's list, in every
-// mode and locale. With GLATERM_SHOTS set it saves menus-<env>.png and
+// mode and locale. With PHROURA_SHOTS set it saves menus-<env>.png and
 // select-<env>.png.
 func TestMenuShots(t *testing.T) {
 	for _, env := range uitest.Envs {

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/tunnel"
+	"phroura/internal/tunnel"
 )
 
 func TestClassifyLink(t *testing.T) {

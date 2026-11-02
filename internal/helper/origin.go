@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 // maxAncestors bounds the walk up the process tree (§5.2).
@@ -21,7 +21,7 @@ const (
 
 // DetectOrigin returns where a CLI call comes from (§5.2): the parent
 // process and the working directory, the tmux pane from $TMUX and
-// $TMUX_PANE, the tab from $GLATERM_TAB, and the coding agent found among
+// $TMUX_PANE, the tab from $PHROURA_TAB, and the coding agent found among
 // the ancestors in /proc. It never calls tmux. Via is proto.ViaCLI.
 func DetectOrigin(env Env) proto.Origin {
 	o := proto.Origin{PID: env.getppid(), CWD: env.getwd(), Via: proto.ViaCLI}
@@ -29,7 +29,7 @@ func DetectOrigin(env Env) proto.Origin {
 		socket, _, _ := strings.Cut(t, ",")
 		o.Tmux = &proto.TmuxOrigin{Pane: env.getenv("TMUX_PANE"), Socket: socket}
 	}
-	if tab := env.getenv("GLATERM_TAB"); tab != "" {
+	if tab := env.getenv("PHROURA_TAB"); tab != "" {
 		o.Tab = &tab
 	}
 	if env.ProcRoot != "" {

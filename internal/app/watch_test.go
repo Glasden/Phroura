@@ -9,9 +9,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"glaterm/internal/chanb"
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/view"
+	"phroura/internal/chanb"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
 )
 
 // fileServe exercises real channel B framing and callbacks, without SSH.

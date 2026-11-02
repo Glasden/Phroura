@@ -3,7 +3,7 @@ package theme
 import (
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/theme/colorx"
+	"phroura/internal/ui/theme/colorx"
 )
 
 // Minimum contrast ratios (docs/DESIGN.md §5.2).

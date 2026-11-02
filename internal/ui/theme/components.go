@@ -5,7 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/theme/colorx"
+	"phroura/internal/ui/theme/colorx"
 )
 
 // The component layer (docs/DESIGN.md §4.1, §9): values grouped by
@@ -50,7 +50,7 @@ type SessionRow struct {
 	// Mark is the agent's mark, MarkActive on the selected and the hovered
 	// row.
 	Mark, MarkActive ui.Color
-	// The status markers, by priority (§9.2): a request of glaterm's own
+	// The status markers, by priority (§9.2): a request of Phroura's own
 	// pending is PendingDot with its ring, the agent waiting for you
 	// PendingDot alone; then ErrorDot, the color of an error's circle-x,
 	// Spinner for a running agent, and UpdatedDot for what happened while

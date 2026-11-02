@@ -11,7 +11,7 @@ import (
 	"strings"
 	"syscall"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 type inotifyWatch struct {

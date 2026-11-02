@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 // Decision is a user's action on a pending request.

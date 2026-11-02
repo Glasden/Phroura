@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func TestPaneAgentBreadthFirst(t *testing.T) {

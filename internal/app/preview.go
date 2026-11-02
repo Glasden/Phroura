@@ -8,11 +8,11 @@ import (
 	"net/url"
 	"time"
 
-	"glaterm/internal/chana"
-	"glaterm/internal/proto"
-	"glaterm/internal/textsafe/urltext"
-	"glaterm/internal/ui/view"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/chana"
+	"phroura/internal/proto"
+	"phroura/internal/textsafe/urltext"
+	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
 )
 
 type previewResult struct {

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func TestSessionsCodexFiltering(t *testing.T) {

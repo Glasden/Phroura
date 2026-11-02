@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 // defaultConfirmWait is how long a command that may need the user waits
@@ -79,7 +79,7 @@ func (c *cli) preview(args []string) int {
 }
 
 func (c *cli) printPreview(r proto.PreviewOpenResult) int {
-	line := fmt.Sprintf("opened %s in glaterm (%s)", r.LocalURL, r.PreviewID)
+	line := fmt.Sprintf("opened %s in phroura (%s)", r.LocalURL, r.PreviewID)
 	if t := r.Tunnel; t != nil {
 		line += fmt.Sprintf("; tunnel remote:%d -> local:%d", t.RemotePort, t.LocalPort)
 		if !t.Created {
@@ -88,12 +88,12 @@ func (c *cli) printPreview(r proto.PreviewOpenResult) int {
 	}
 	fmt.Fprintln(c.stdout, line)
 	for _, w := range r.Warnings {
-		c.stderr.printf("glaterm: warning: %s\n", w)
+		c.stderr.printf("phroura: warning: %s\n", w)
 	}
 	return proto.ExitOK
 }
 
-// NormalizePreviewTarget turns the target of "glaterm preview" into the
+// NormalizePreviewTarget turns the target of "phroura preview" into the
 // URL preview.open takes (§5.5): a port ("5173" or ":5173") becomes
 // http://localhost:<port>/; host:port with an optional path and query
 // ("127.0.0.1:3000/admin?x=1") gets the http scheme; an http or https URL

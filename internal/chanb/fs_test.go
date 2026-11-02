@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 type fsFixture struct {

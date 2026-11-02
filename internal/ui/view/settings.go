@@ -6,11 +6,11 @@ import (
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/textsafe"
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/textsafe"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/widget"
 )
 
 // The settings groups (§11), in the navigation's order; About sits apart
@@ -207,7 +207,7 @@ func appearance(c *ui.Context, t *theme.Tokens, s *Settings) {
 }
 
 // agentSettings is the "Agents" group (§11.2): for each agent, whether its
-// button shows on the projects' rows, and what glaterm runs and reads for
+// button shows on the projects' rows, and what Phroura runs and reads for
 // it on the server (ADR-0006).
 func agentSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 	tx := locales.In(c.Locale())
@@ -358,7 +358,7 @@ func uiSample(c *ui.Context, t *theme.Tokens, s *Settings) {
 		ui.Row(c).Gap(theme.Space(3)).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).MaxWidth(280).Children(func() {
 				widget.SessionRow(c.Key("sample-row"), widget.Session{
-					Name: "gt-atlas-1", Title: tx.SettingsUISampleRow(), Icon: icons.Claude,
+					Name: "ph-atlas-1", Title: tx.SettingsUISampleRow(), Icon: icons.Claude,
 					State: widget.SessionIdle, Updated: true,
 				}, false, nil)
 			})

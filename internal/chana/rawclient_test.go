@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 // rawClient talks to channel A without proto.Conn, reading each response

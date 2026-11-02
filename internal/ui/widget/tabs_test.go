@@ -5,11 +5,11 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/uitest"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
+	"phroura/internal/ui/widget"
 )
 
 // tabBars holds a right island's tab bar and a terminal island's.
@@ -51,7 +51,7 @@ func (b *tabBars) view(c *ui.Context, tok *theme.Tokens) {
 }
 
 // Both islands' tab bars, in every mode and locale, a tab hovered. With
-// GLATERM_SHOTS set it saves tabs-<env>.png.
+// PHROURA_SHOTS set it saves tabs-<env>.png.
 func TestTabShots(t *testing.T) {
 	for _, env := range uitest.Envs {
 		t.Run(env.String(), func(t *testing.T) {

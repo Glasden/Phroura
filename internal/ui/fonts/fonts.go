@@ -13,7 +13,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/theme"
+	"phroura/internal/ui/theme"
 )
 
 //go:embed *.ttf OFL.txt
@@ -28,11 +28,11 @@ type Face struct {
 
 // Faces are the embedded fonts, in the order they register.
 var Faces = []Face{
-	{theme.SansFamily, 400, "glaterm-sans-regular.ttf"},
-	{theme.SansFamily, 500, "glaterm-sans-medium.ttf"},
-	{theme.SansFamily, 600, "glaterm-sans-semibold.ttf"},
-	{theme.MonoFamily, 400, "glaterm-mono-regular.ttf"},
-	{theme.MonoFamily, 700, "glaterm-mono-bold.ttf"},
+	{theme.SansFamily, 400, "phroura-sans-regular.ttf"},
+	{theme.SansFamily, 500, "phroura-sans-medium.ttf"},
+	{theme.SansFamily, 600, "phroura-sans-semibold.ttf"},
+	{theme.MonoFamily, 400, "phroura-mono-regular.ttf"},
+	{theme.MonoFamily, 700, "phroura-mono-bold.ttf"},
 }
 
 // Data returns the bytes of an embedded font file.

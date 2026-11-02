@@ -7,12 +7,12 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/uitest"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
 )
 
 // overlays opens a popover and a dialog, each with the token transition
-// glaterm gives it (docs/DESIGN.md §7.3). Their panels are Inverse over
+// Phroura gives it (docs/DESIGN.md §7.3). Their panels are Inverse over
 // Base, so that a fade shows as a color between the two.
 type overlays struct{ popover, dialog bool }
 

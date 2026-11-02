@@ -6,7 +6,7 @@ import (
 	"context"
 	"os"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func watchDirectoryIdentity(info os.FileInfo) string { return "" }

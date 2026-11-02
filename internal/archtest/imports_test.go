@@ -30,15 +30,15 @@ var serverPathDirs = []string{
 	"internal/app",
 	"internal/helper",
 	"internal/textsafe",
-	"cmd/glaterm-helper",
+	"cmd/phroura-helper",
 }
 
 // Before expanding this whitelist, confirm that invariant 7 still holds.
 var helperPackages = map[string]bool{
-	"glaterm/cmd/glaterm-helper": true,
-	"glaterm/internal/helper":    true,
-	"glaterm/internal/proto":     true,
-	"glaterm/internal/version":   true,
+	"phroura/cmd/phroura-helper": true,
+	"phroura/internal/helper":    true,
+	"phroura/internal/proto":     true,
+	"phroura/internal/version":   true,
 }
 
 func moduleRoot(t *testing.T) string {
@@ -166,7 +166,7 @@ func TestHelperDependencies(t *testing.T) {
 		t.Run(arch, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, goPath, "list", "-deps", "-json", "./cmd/glaterm-helper")
+			cmd := exec.CommandContext(ctx, goPath, "list", "-deps", "-json", "./cmd/phroura-helper")
 			cmd.Dir = root
 			for _, env := range os.Environ() {
 				key, _, _ := strings.Cut(env, "=")
@@ -192,10 +192,10 @@ func TestHelperDependencies(t *testing.T) {
 					t.Fatal(err)
 				}
 				packages = append(packages, pkg)
-				foundHelper = foundHelper || pkg.ImportPath == "glaterm/cmd/glaterm-helper"
+				foundHelper = foundHelper || pkg.ImportPath == "phroura/cmd/phroura-helper"
 			}
 			if !foundHelper {
-				t.Fatal("R2 / invariant 7: go list did not include glaterm/cmd/glaterm-helper")
+				t.Fatal("R2 / invariant 7: go list did not include phroura/cmd/phroura-helper")
 			}
 			for _, v := range forbiddenDependencies(packages) {
 				t.Errorf("R2 / AGENTS.md invariant 7 / DESIGN section 10: forbidden dependency %s; directly imported by %v", v.Package, v.Importers)
@@ -207,16 +207,16 @@ func TestHelperDependencies(t *testing.T) {
 func TestHelperDependenciesSelfCheck(t *testing.T) {
 	packages := []listedPackage{
 		{ImportPath: "fmt", Standard: true},
-		{ImportPath: "glaterm/cmd/glaterm-helper", Imports: []string{"glaterm/internal/helper"}},
-		{ImportPath: "glaterm/internal/helper", Imports: []string{"fmt", "glaterm/internal/proto", "glaterm/internal/ui/locales"}},
-		{ImportPath: "glaterm/internal/proto"},
-		{ImportPath: "glaterm/internal/version"},
-		{ImportPath: "glaterm/internal/ui/locales", Imports: []string{"example.org/i18n"}},
+		{ImportPath: "phroura/cmd/phroura-helper", Imports: []string{"phroura/internal/helper"}},
+		{ImportPath: "phroura/internal/helper", Imports: []string{"fmt", "phroura/internal/proto", "phroura/internal/ui/locales"}},
+		{ImportPath: "phroura/internal/proto"},
+		{ImportPath: "phroura/internal/version"},
+		{ImportPath: "phroura/internal/ui/locales", Imports: []string{"example.org/i18n"}},
 		{ImportPath: "example.org/i18n"},
 	}
 	want := []dependencyViolation{
-		{"example.org/i18n", []string{"glaterm/internal/ui/locales"}},
-		{"glaterm/internal/ui/locales", []string{"glaterm/internal/helper"}},
+		{"example.org/i18n", []string{"phroura/internal/ui/locales"}},
+		{"phroura/internal/ui/locales", []string{"phroura/internal/helper"}},
 	}
 	if got := forbiddenDependencies(packages); !reflect.DeepEqual(got, want) {
 		t.Fatalf("R2 self-check: got %v; want %v", got, want)

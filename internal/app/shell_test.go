@@ -17,20 +17,20 @@ import (
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/chana"
-	"glaterm/internal/conn"
-	"glaterm/internal/localstate"
-	"glaterm/internal/proto"
-	"glaterm/internal/sshx"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/uitest"
-	"glaterm/internal/ui/view"
+	"phroura/internal/chana"
+	"phroura/internal/conn"
+	"phroura/internal/localstate"
+	"phroura/internal/proto"
+	"phroura/internal/sshx"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
+	"phroura/internal/ui/view"
 )
 
 func shellOptions(t *testing.T) ShellOptions {
 	t.Helper()
 	return ShellOptions{App: Options{
-		Platform: &fakePlatform{}, Session: "gt-shell-1",
+		Platform: &fakePlatform{}, Session: "ph-shell-1",
 		ConfigPath: filepath.Join(t.TempDir(), "config"),
 		Dial: func(ctx context.Context) (*ssh.Client, error) {
 			<-ctx.Done()

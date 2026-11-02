@@ -3,8 +3,8 @@ package view
 import (
 	"testing"
 
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/locales"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
 )
 
 // unownedItems are two previews agents opened for no session the window

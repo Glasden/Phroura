@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 // All commands go to this fixture; its state and HOME are temporary. Logging

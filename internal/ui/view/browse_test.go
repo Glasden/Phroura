@@ -10,9 +10,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/uitest"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
 )
 
 // browseTab is the file browser's tab in the fixtures.
@@ -192,7 +192,7 @@ var browseScreens = []screen{
 
 // TestBrowseScreens draws the file browser's screens, then those that need
 // the pointer or the keyboard: an entry's menu, and the group header's
-// Browse files as the pointer and the focus come to it. With GLATERM_SHOTS
+// Browse files as the pointer and the focus come to it. With PHROURA_SHOTS
 // set they are written there.
 func TestBrowseScreens(t *testing.T) {
 	runScreens(t, browseScreens)
@@ -900,7 +900,7 @@ func TestDirPicker(t *testing.T) {
 		t.Fatalf("Create here: picker %v, form %+v, actions %v", m.Picker, *f, got)
 	}
 	tt.Frame()
-	if !has(tx.NewSessionCreate()) || !tt.Focused(tx.SessionNameLabel()) || f.name != "gt-work-1" {
+	if !has(tx.NewSessionCreate()) || !tt.Focused(tx.SessionNameLabel()) || f.name != "ph-work-1" {
 		t.Errorf("form: name %q, focused %v", f.name, tt.Focused(tx.SessionNameLabel()))
 	}
 	// The field's button opens the picker again, where the field is.

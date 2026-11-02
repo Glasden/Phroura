@@ -15,13 +15,13 @@ import (
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/chana"
-	"glaterm/internal/conn"
-	"glaterm/internal/proto"
-	"glaterm/internal/sshx"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/uitest"
-	"glaterm/internal/ui/view"
+	"phroura/internal/chana"
+	"phroura/internal/conn"
+	"phroura/internal/proto"
+	"phroura/internal/sshx"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
+	"phroura/internal/ui/view"
 )
 
 // Post never executes inline: model writes are observed only when the test
@@ -97,7 +97,7 @@ type harness struct {
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{p: &fakePlatform{}}
-	h.a = New(Options{Host: "it", Session: "gt-app-1", Platform: h.p})
+	h.a = New(Options{Host: "it", Session: "ph-app-1", Platform: h.p})
 	// The harness drives a window past its first connection: the tab bar
 	// and the terminal, not the start page.
 	h.a.m.Start = false
@@ -341,7 +341,7 @@ func TestActivityMappingAndLimit(t *testing.T) {
 	for _, e := range []chana.Event{
 		{Method: proto.MethodPing},
 		{Method: proto.MethodHello},
-		{Method: proto.MethodPreviewOpen, Session: &proto.SessionInfo{Name: "gt-other-2"}, Preview: &chana.PreviewEvent{ID: "pv_ok", URL: "http://user:pw@localhost:39101/path?token=secret#secret"}},
+		{Method: proto.MethodPreviewOpen, Session: &proto.SessionInfo{Name: "ph-other-2"}, Preview: &chana.PreviewEvent{ID: "pv_ok", URL: "http://user:pw@localhost:39101/path?token=secret#secret"}},
 		{Method: proto.MethodPreviewOpen, Preview: &chana.PreviewEvent{Title: "given", URL: "http://localhost:39101/"}, Err: fmt.Errorf("wrapped: %w", proto.Errorf(proto.CodePortNotListening, "private message"))},
 		{Method: proto.MethodPreviewOpen, Err: errors.New("private message")},
 	} {
@@ -352,7 +352,7 @@ func TestActivityMappingAndLimit(t *testing.T) {
 	if len(acts) != 3 {
 		t.Fatalf("activities %+v", acts)
 	}
-	if acts[0].TabID != id || acts[0].Title != "localhost:39101" || acts[0].Detail != "http://localhost:39101/path" || acts[0].Session != "gt-other-2" {
+	if acts[0].TabID != id || acts[0].Title != "localhost:39101" || acts[0].Detail != "http://localhost:39101/path" || acts[0].Session != "ph-other-2" {
 		t.Fatalf("success %+v", acts[0])
 	}
 	// For no session: it shows under all sessions only.
@@ -528,7 +528,7 @@ func TestStartValidationAndTeardownBeforeStart(t *testing.T) {
 func TestLogsDoNotFormatSensitiveErrors(t *testing.T) {
 	p := &fakePlatform{}
 	var logs strings.Builder
-	a := New(Options{Host: "it", Session: "gt-it-1", Platform: p, Logf: func(f string, args ...any) { fmt.Fprintf(&logs, f, args...) }})
+	a := New(Options{Host: "it", Session: "ph-it-1", Platform: p, Logf: func(f string, args ...any) { fmt.Fprintf(&logs, f, args...) }})
 	defer a.Teardown(time.Second)
 	a.onState(conn.State{Kind: conn.Disconnected, Err: errors.New("private-key-password-token-sentinel")})
 	a.onEvent(chana.Event{Method: proto.MethodPreviewOpen, Summary: "preview failed", Err: errors.New("private-key-password-token-sentinel")})

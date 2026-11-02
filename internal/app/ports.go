@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"slices"
 
-	"glaterm/internal/chana"
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/view"
+	"phroura/internal/chana"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
 )
 
 // portPreferences stays in memory for the window's lifetime, by host.

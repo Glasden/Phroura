@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func waitMethodNotification(t *testing.T, p *servePeer, method string, result any) {

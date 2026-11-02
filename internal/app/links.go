@@ -14,13 +14,13 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/chana"
-	"glaterm/internal/chanb"
-	"glaterm/internal/proto"
-	"glaterm/internal/textsafe"
-	"glaterm/internal/textsafe/urltext"
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/chana"
+	"phroura/internal/chanb"
+	"phroura/internal/proto"
+	"phroura/internal/textsafe"
+	"phroura/internal/textsafe/urltext"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/widget"
 )
 
 type linkKind uint8

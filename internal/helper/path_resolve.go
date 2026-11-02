@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 var pathLocation = regexp.MustCompile(`^(.*?)(?::([0-9]+)(?::([0-9]+))?|\(([0-9]+),([0-9]+)\)|#L([0-9]+))$`)

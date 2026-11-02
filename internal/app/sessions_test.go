@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/view"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/proto"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
 )
 
 func pane(id, command string, agent string, active bool) proto.TmuxPane {
@@ -32,9 +32,9 @@ func window(active bool, panes ...proto.TmuxPane) proto.TmuxWindow {
 // each row's mark and state from the agent in its panes.
 func TestGroupSessions(t *testing.T) {
 	snap := proto.TmuxSnapshot{Sessions: []proto.TmuxSession{
-		tmuxSession("gt-web-10", "/home/u/web", 0, window(true, pane("%1", "zsh", "", true))),
-		tmuxSession("gt-web-2", "/home/u/web/", 1, window(true, pane("%2", "node", proto.AgentClaude, true))),
-		tmuxSession("gt-api-1", "/home/u/api", 2,
+		tmuxSession("ph-web-10", "/home/u/web", 0, window(true, pane("%1", "zsh", "", true))),
+		tmuxSession("ph-web-2", "/home/u/web/", 1, window(true, pane("%2", "node", proto.AgentClaude, true))),
+		tmuxSession("ph-api-1", "/home/u/api", 2,
 			window(false, pane("%3", "codex", proto.AgentCodex, true)),
 			window(true, pane("%4", "vim", "", true))),
 		tmuxSession("scratch", "/home/u", 0, window(true, pane("%5", "bash", "", false), pane("%6", "htop", proto.AgentGemini, true))),
@@ -48,7 +48,7 @@ func TestGroupSessions(t *testing.T) {
 		}
 		shape = append(shape, g.Project+"@"+g.Dir+":"+strings.Join(names, ","))
 	}
-	want := "api@/home/u/api:gt-api-1 | web@/home/u/web:gt-web-2,gt-web-10 | ~@/home/u:scratch"
+	want := "api@/home/u/api:ph-api-1 | web@/home/u/web:ph-web-2,ph-web-10 | ~@/home/u:scratch"
 	if s := strings.Join(shape, " | "); s != want {
 		t.Fatalf("groups %s\nwant %s", s, want)
 	}
@@ -59,10 +59,10 @@ func TestGroupSessions(t *testing.T) {
 		}
 	}
 	for name, w := range map[string]widget.Session{
-		"gt-web-10": {Icon: icons.SquareTerminal, State: widget.SessionShell, Status: "zsh"},
-		"gt-web-2":  {Icon: icons.Claude, State: widget.SessionIdle, Status: "Claude Code", Clients: 1},
+		"ph-web-10": {Icon: icons.SquareTerminal, State: widget.SessionShell, Status: "zsh"},
+		"ph-web-2":  {Icon: icons.Claude, State: widget.SessionIdle, Status: "Claude Code", Clients: 1},
 		// The active window has no agent; another window's counts.
-		"gt-api-1": {Icon: icons.OpenAI, State: widget.SessionIdle, Status: "Codex", Clients: 2},
+		"ph-api-1": {Icon: icons.OpenAI, State: widget.SessionIdle, Status: "Codex", Clients: 2},
 		"scratch":  {Icon: icons.Bot, State: widget.SessionIdle, Status: "Gemini CLI", External: true},
 	} {
 		r := rows[name]
@@ -78,21 +78,21 @@ func TestGroupSessions(t *testing.T) {
 func TestGroupSessionsCarryOver(t *testing.T) {
 	prev := []view.Group{
 		{Project: "web", Dir: "/home/u/web", Sessions: []widget.Session{
-			{Name: "gt-web-1", Title: "Fix the login redirect", Updated: true, Unread: 2},
-			{Name: "gt-web-2"},
+			{Name: "ph-web-1", Title: "Fix the login redirect", Updated: true, Unread: 2},
+			{Name: "ph-web-2"},
 		}},
-		{Project: "atlas", Sessions: []widget.Session{{Name: "gt-atlas-1"}}},
+		{Project: "atlas", Sessions: []widget.Session{{Name: "ph-atlas-1"}}},
 	}
 	snap := proto.TmuxSnapshot{Sessions: []proto.TmuxSession{
-		tmuxSession("gt-web-1", "/home/u/web", 1, window(true, pane("%1", "claude", proto.AgentClaude, true))),
+		tmuxSession("ph-web-1", "/home/u/web", 1, window(true, pane("%1", "claude", proto.AgentClaude, true))),
 	}}
-	kept := map[string]bool{"gt-atlas-1": true}
+	kept := map[string]bool{"ph-atlas-1": true}
 	got := groupSessions(snap, "/home/u", prev, true, func(n string) bool { return kept[n] })
 	if len(got) != 2 || got[0].Project != "atlas" || got[0].Dir != "" || got[1].Project != "web" {
 		t.Fatalf("groups %+v", got)
 	}
 	if len(got[1].Sessions) != 1 {
-		t.Fatalf("gt-web-2, gone and without a tab, still shows: %+v", got[1].Sessions)
+		t.Fatalf("ph-web-2, gone and without a tab, still shows: %+v", got[1].Sessions)
 	}
 	s := got[1].Sessions[0]
 	if s.Title != "Fix the login redirect" || !s.Updated || s.Unread != 2 || !s.Offline || s.Icon != icons.Claude {
@@ -109,11 +109,11 @@ func TestGroupSessionsCarryOver(t *testing.T) {
 // snapshot lacks.
 func TestRoutes(t *testing.T) {
 	snap := proto.TmuxSnapshot{Sessions: []proto.TmuxSession{
-		tmuxSession("gt-web-1", "/w", 1, window(true, pane("%1", "zsh", "", false), pane("%2", "claude", proto.AgentClaude, true))),
-		tmuxSession("gt-web-2", "/w", 0, window(true, pane("%3", "zsh", "", true))),
-		tmuxSession("gt-api-1", "/a", 1, window(true, pane("%4", "zsh", "", true))),
+		tmuxSession("ph-web-1", "/w", 1, window(true, pane("%1", "zsh", "", false), pane("%2", "claude", proto.AgentClaude, true))),
+		tmuxSession("ph-web-2", "/w", 0, window(true, pane("%3", "zsh", "", true))),
+		tmuxSession("ph-api-1", "/a", 1, window(true, pane("%4", "zsh", "", true))),
 	}}
-	r := newRoutes(snap, map[string]string{"gt-web-1": "t_1", "gt-api-1": "t_2", "plain": "t_3"}, "gt-api-1")
+	r := newRoutes(snap, map[string]string{"ph-web-1": "t_1", "ph-api-1": "t_2", "plain": "t_3"}, "ph-api-1")
 	pane := func(id string) proto.Origin { return proto.Origin{Tmux: &proto.TmuxOrigin{Pane: id}} }
 	tab := func(id string) proto.Origin { return proto.Origin{Tab: &id} }
 	str := func(i *proto.SessionInfo) string {
@@ -130,9 +130,9 @@ func TestRoutes(t *testing.T) {
 		o    proto.Origin
 		want string
 	}{
-		{pane("%2"), "gt-web-1/t_1/false"},
-		{pane("%3"), "gt-web-2/-/false"},
-		{pane("%4"), "gt-api-1/t_2/true"},
+		{pane("%2"), "ph-web-1/t_1/false"},
+		{pane("%3"), "ph-web-2/-/false"},
+		{pane("%4"), "ph-api-1/t_2/true"},
 		{pane("%9"), "nil"},
 		{tab("t_3"), "plain/t_3/false"},
 		{tab("t_9"), "nil"},
@@ -145,7 +145,7 @@ func TestRoutes(t *testing.T) {
 	// A copy: the caller cannot change the routes.
 	i := r.resolve(pane("%2"))
 	*i.Tab = "changed"
-	if got := str(r.resolve(pane("%2"))); got != "gt-web-1/t_1/false" {
+	if got := str(r.resolve(pane("%2"))); got != "ph-web-1/t_1/false" {
 		t.Errorf("the routes changed with a result: %s", got)
 	}
 	// Pane IDs repeat across tmux servers: the socket must match when both
@@ -159,16 +159,16 @@ func TestRoutes(t *testing.T) {
 		o    proto.Origin
 		want string
 	}{
-		{in("%2", "/tmp/tmux-1000/default"), "gt-web-1/-/false"},
+		{in("%2", "/tmp/tmux-1000/default"), "ph-web-1/-/false"},
 		{in("%2", "/tmp/tmux-1000/other"), "nil"},
-		{in("%2", ""), "gt-web-1/-/false"},
+		{in("%2", ""), "ph-web-1/-/false"},
 	} {
 		if got := str(r.resolve(tc.o)); got != tc.want {
 			t.Errorf("%+v: %s, want %s", tc.o.Tmux, got, tc.want)
 		}
 	}
 	snap.Socket = ""
-	if got := str(newRoutes(snap, nil, "").resolve(in("%2", "/tmp/tmux-1000/other"))); got != "gt-web-1/-/false" {
+	if got := str(newRoutes(snap, nil, "").resolve(in("%2", "/tmp/tmux-1000/other"))); got != "ph-web-1/-/false" {
 		t.Errorf("unknown snapshot socket: %s", got)
 	}
 }

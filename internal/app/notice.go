@@ -1,6 +1,6 @@
 package app
 
-import "glaterm/internal/ui/view"
+import "phroura/internal/ui/view"
 
 // notify asks the view for a toast; UI thread only. The same notice asked
 // for twice before the view's next frame shows once.

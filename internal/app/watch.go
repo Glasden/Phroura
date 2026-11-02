@@ -6,8 +6,8 @@ import (
 	"path"
 	"slices"
 
-	"glaterm/internal/chanb"
-	"glaterm/internal/proto"
+	"phroura/internal/chanb"
+	"phroura/internal/proto"
 )
 
 // Directory subscriptions belong to one SSH connection. Consumers retain their

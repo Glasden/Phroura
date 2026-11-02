@@ -6,7 +6,7 @@ import (
 	"path"
 	"strconv"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func (e Env) shmDir() string {
@@ -18,7 +18,7 @@ func (e Env) shmDir() string {
 	if e.Getuid != nil {
 		uid = e.Getuid()
 	}
-	return path.Join(root, "glaterm-"+strconv.Itoa(uid))
+	return path.Join(root, "phroura-"+strconv.Itoa(uid))
 }
 func (s *serveState) storeSecret(p proto.SecretStoreParams) (any, error) {
 	return nil, proto.Errorf(proto.CodeUnsupported, "secret storage requires Linux")

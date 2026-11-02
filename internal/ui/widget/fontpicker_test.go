@@ -6,13 +6,13 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/uitest"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
+	"phroura/internal/ui/widget"
 )
 
 // testFonts is a fixed font list, as Linux lacks the fonts of Windows
-// (docs/DESIGN.md §12): glaterm's own, a few named ones and enough more
+// (docs/DESIGN.md §12): Phroura's own, a few named ones and enough more
 // to scroll.
 func testFonts() []widget.FontChoice {
 	fonts := []widget.FontChoice{
@@ -177,7 +177,7 @@ func TestFontPickerMissing(t *testing.T) {
 	}
 }
 
-// The picker open, in every mode and locale. With GLATERM_SHOTS set it
+// The picker open, in every mode and locale. With PHROURA_SHOTS set it
 // saves fontpicker-<env>.png.
 func TestFontPickerShots(t *testing.T) {
 	for _, env := range uitest.Envs {

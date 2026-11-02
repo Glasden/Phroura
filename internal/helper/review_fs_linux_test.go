@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func TestFSIndependentWatchesAndCapacity(t *testing.T) {

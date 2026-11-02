@@ -9,10 +9,10 @@ import (
 	"sync"
 	"testing"
 
-	"glaterm/internal/chana"
-	"glaterm/internal/proto"
-	"glaterm/internal/tunnel"
-	"glaterm/internal/ui/view"
+	"phroura/internal/chana"
+	"phroura/internal/proto"
+	"phroura/internal/tunnel"
+	"phroura/internal/ui/view"
 )
 
 // portDialer probes in-memory streams; no real SSH server is contacted.

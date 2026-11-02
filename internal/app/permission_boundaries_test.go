@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/chana"
-	"glaterm/internal/chanb"
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/view"
+	"phroura/internal/chana"
+	"phroura/internal/chanb"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
 )
 
 func TestPermissionTmuxOriginRequiresExactSocket(t *testing.T) {
@@ -218,7 +218,7 @@ func TestPermissionOutcomeFirstResolutionWins(t *testing.T) {
 			t.Run(winner+"/"+cleanup, func(t *testing.T) {
 				h := newHarness(t)
 				c := permissionConnection(t, h)
-				r, finish := testPermission(t, h, "rq_winner", "gt-app-1")
+				r, finish := testPermission(t, h, "rq_winner", "ph-app-1")
 				h.a.presentRequest(c, r)
 				h.frame()
 				finish(chana.Resolution{Decision: chana.Cancel, Reason: winner})
@@ -226,7 +226,7 @@ func TestPermissionOutcomeFirstResolutionWins(t *testing.T) {
 				if cleanup == "disconnect" {
 					h.a.retire(c)
 				} else {
-					h.a.forgetPermissions("gt-app-1")
+					h.a.forgetPermissions("ph-app-1")
 				}
 				h.frame()
 				h.p.drain()
@@ -239,7 +239,7 @@ func TestPermissionOutcomeFirstResolutionWins(t *testing.T) {
 				}
 				// Later queued notifications and repeated cleanup cannot create another entry.
 				h.a.closePermissionCards(c)
-				h.a.forgetPermissions("gt-app-1")
+				h.a.forgetPermissions("ph-app-1")
 				h.frame()
 				if len(h.a.m.Activity) != 1 {
 					t.Fatal("card archived more than once")

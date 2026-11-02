@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 // fakeProc is a process of a fake /proc.
@@ -77,7 +77,7 @@ func TestFindAgent(t *testing.T) {
 			name:  "claude by comm",
 			start: 4242,
 			procs: []fakeProc{
-				{pid: 4242, ppid: 4000, comm: "bash", cmdline: []string{"/bin/bash", "-c", "glaterm ping"}},
+				{pid: 4242, ppid: 4000, comm: "bash", cmdline: []string{"/bin/bash", "-c", "phroura ping"}},
 				{pid: 4000, ppid: 3500, comm: "claude", cwd: "/home/u/proj"},
 				{pid: 3500, ppid: 3000, comm: "bash"},
 				{pid: 3000, ppid: 1, comm: "tmux: server"},
@@ -231,7 +231,7 @@ func TestDetectOrigin(t *testing.T) {
 		{
 			name: "tab, not in tmux",
 			env: Env{
-				Getenv:   mapEnv(map[string]string{"GLATERM_TAB": "t_2", "TMUX_PANE": "%9"}),
+				Getenv:   mapEnv(map[string]string{"PHROURA_TAB": "t_2", "TMUX_PANE": "%9"}),
 				Getwd:    func() (string, error) { return "", errors.New("deleted") },
 				Getppid:  func() int { return 777 },
 				ProcRoot: procRoot,

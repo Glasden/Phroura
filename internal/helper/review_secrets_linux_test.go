@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func testSecretState(e Env) *serveState {
@@ -72,9 +72,9 @@ func TestIndependentStatesSerializeSecrets(t *testing.T) {
 	}
 }
 func TestSecretFlockProcess(t *testing.T) {
-	if root := os.Getenv("GLATERM_TEST_FLOCK_ROOT"); root != "" {
+	if root := os.Getenv("PHROURA_TEST_FLOCK_ROOT"); root != "" {
 		e := Env{Getuid: os.Getuid, ShmRoot: root, Getenv: mapEnv(map[string]string{"HOME": os.Getenv("HOME")})}
-		if err := os.WriteFile(os.Getenv("GLATERM_TEST_FLOCK_READY"), nil, 0600); err != nil {
+		if err := os.WriteFile(os.Getenv("PHROURA_TEST_FLOCK_READY"), nil, 0600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := testSecretState(e).storeSecret(proto.SecretStoreParams{Scope: "global", Name: "CHILD", Value: "sentinel"}); err != nil {
@@ -96,7 +96,7 @@ func TestSecretFlockProcess(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSecretFlockProcess$")
-	cmd.Env = []string{"HOME=" + e.getenv("HOME"), "GLATERM_TEST_FLOCK_ROOT=" + e.ShmRoot, "GLATERM_TEST_FLOCK_READY=" + ready}
+	cmd.Env = []string{"HOME=" + e.getenv("HOME"), "PHROURA_TEST_FLOCK_ROOT=" + e.ShmRoot, "PHROURA_TEST_FLOCK_READY=" + ready}
 	var output bytes.Buffer
 	cmd.Stdout = &output
 	cmd.Stderr = &output
@@ -187,7 +187,7 @@ func TestLogRejectsSpecialFiles(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			e := testMethodEnv(t)
 			s := testSecretState(e)
-			logDir := path.Join(e.getenv("HOME"), ".glaterm/logs")
+			logDir := path.Join(e.getenv("HOME"), ".phroura/logs")
 			os.MkdirAll(logDir, 0700)
 			name := path.Join(logDir, "serve.log")
 			outside := path.Join(t.TempDir(), "outside")
@@ -234,7 +234,7 @@ func TestLogRejectsSpecialFiles(t *testing.T) {
 func TestCleanupKeepsRecentEmptyDirectories(t *testing.T) {
 	e := testMethodEnv(t)
 	s := testSecretState(e)
-	base := path.Join(e.getenv("HOME"), ".glaterm/uploads")
+	base := path.Join(e.getenv("HOME"), ".phroura/uploads")
 	old := time.Now().Add(-8 * 24 * time.Hour)
 	for _, name := range []string{"old", "recent", "recent-with-old-file"} {
 		if err := os.MkdirAll(path.Join(base, name), 0700); err != nil {

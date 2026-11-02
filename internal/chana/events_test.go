@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func TestSessionResolver(t *testing.T) {
@@ -20,7 +20,7 @@ func TestSessionResolver(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			var got []proto.Origin
 			tab := "t_4"
-			want := &proto.SessionInfo{Name: "gt-resolved-2", Tab: &tab, Visible: true}
+			want := &proto.SessionInfo{Name: "ph-resolved-2", Tab: &tab, Visible: true}
 			h := newHarness(t, nil, func(a *Channel) {
 				a.opts.Session = nil
 				if mode != "nil function" {

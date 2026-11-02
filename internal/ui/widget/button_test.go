@@ -6,12 +6,12 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/theme/colorx"
-	"glaterm/internal/ui/uitest"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/theme/colorx"
+	"phroura/internal/ui/uitest"
+	"phroura/internal/ui/widget"
 )
 
 // closeSession is a danger button's text, which the catalog has none of
@@ -50,7 +50,7 @@ func buttonSheet(c *ui.Context, tok *theme.Tokens) {
 	})
 }
 
-// The sheet in every mode and locale. With GLATERM_SHOTS set it saves
+// The sheet in every mode and locale. With PHROURA_SHOTS set it saves
 // buttons-<env>.png.
 func TestButtonSheet(t *testing.T) {
 	for _, env := range uitest.Envs {

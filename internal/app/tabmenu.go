@@ -3,7 +3,7 @@ package app
 import (
 	"slices"
 
-	"glaterm/internal/ui/view"
+	"phroura/internal/ui/view"
 )
 
 // tabMenu changes only the shown session's tabs. UI thread.

@@ -10,10 +10,10 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/deploy"
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/view"
+	"phroura/internal/deploy"
+	"phroura/internal/proto"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/view"
 )
 
 // fakeServe is channel B's serve: hello with tmux, a fixed snapshot, and
@@ -106,45 +106,45 @@ func (f *fakeServe) sent() []proto.TmuxNewSessionParams {
 
 // TestServeSessions checks channel B in the app: serve starts once the
 // helper is ready (protocol §1), its snapshot fills the left column, and a
-// project's one-click button makes gt-<project>-<n> in its directory,
+// project's one-click button makes ph-<project>-<n> in its directory,
 // typing the agent's launch command, the user's where they set one
 // (DESIGN §9.13, ADR-0006).
 func TestServeSessions(t *testing.T) {
 	f := &fakeServe{snapshot: proto.TmuxSnapshot{Sessions: []proto.TmuxSession{
-		tmuxSession("gt-web-1", "/home/u/web", 0, window(true, pane("%1", "zsh", "", true))),
+		tmuxSession("ph-web-1", "/home/u/web", 0, window(true, pane("%1", "zsh", "", true))),
 	}}}
 	a, p, c := deployApp(t, func(context.Context, *ssh.Client, func(deploy.Progress)) (deploy.Result, error) {
-		return deploy.Result{Version: "v", Path: "/home/u/.glaterm/bin/glaterm"}, nil
+		return deploy.Result{Version: "v", Path: "/home/u/.phroura/bin/phroura"}, nil
 	})
 	a.o.ServeDial = f.dial
 	a.m.Host.State = view.ConnConnected
 	a.deployHelper(c)
-	until(t, p.drain, func() bool { return a.hasRow("gt-web-1") })
+	until(t, p.drain, func() bool { return a.hasRow("ph-web-1") })
 	if g := a.m.Groups; len(g) != 1 || g[0].Project != "web" || g[0].Dir != "/home/u/web" ||
 		g[0].Sessions[0].Icon != icons.SquareTerminal || g[0].Sessions[0].Offline {
 		t.Fatalf("groups %+v", g)
 	}
 
 	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "/home/u/web", Agent: view.AgentCodex})
-	until(t, p.drain, func() bool { return len(f.sent()) == 1 && a.hasRow("gt-web-2") })
-	want := proto.TmuxNewSessionParams{Name: "gt-web-2", CWD: "/home/u/web", Input: "codex", Options: map[string]string{"status": "off"}}
+	until(t, p.drain, func() bool { return len(f.sent()) == 1 && a.hasRow("ph-web-2") })
+	want := proto.TmuxNewSessionParams{Name: "ph-web-2", CWD: "/home/u/web", Input: "codex", Options: map[string]string{"status": "off"}}
 	if got := f.sent()[0]; !reflect.DeepEqual(got, want) {
 		t.Errorf("sent %+v, want %+v", got, want)
 	}
-	if _, dir := a.groupOf("gt-web-2"); dir != "/home/u/web" {
-		t.Errorf("gt-web-2 shows in %q, not its project's group", dir)
+	if _, dir := a.groupOf("ph-web-2"); dir != "/home/u/web" {
+		t.Errorf("ph-web-2 shows in %q, not its project's group", dir)
 	}
 
 	// The user's launch command; the name skips the one being made.
 	a.m.Settings.Agents[0].Command = "command claude --model x"
 	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "/home/u/web", Agent: view.AgentClaude})
-	until(t, p.drain, func() bool { return len(f.sent()) == 2 && a.hasRow("gt-web-3") })
-	if got := f.sent()[1]; got.Name != "gt-web-3" || got.Input != "command claude --model x" {
-		t.Errorf("sent %+v, want gt-web-3 typing the user's command", got)
+	until(t, p.drain, func() bool { return len(f.sent()) == 2 && a.hasRow("ph-web-3") })
+	if got := f.sent()[1]; got.Name != "ph-web-3" || got.Input != "command claude --model x" {
+		t.Errorf("sent %+v, want ph-web-3 typing the user's command", got)
 	}
 	// A snapshot that does not tell of them yet keeps the rows.
 	a.applyTmux(f.snapshot)
-	if !a.hasRow("gt-web-2") || !a.hasRow("gt-web-3") {
+	if !a.hasRow("ph-web-2") || !a.hasRow("ph-web-3") {
 		t.Errorf("sessions being made went with an older snapshot: %+v", a.m.Groups)
 	}
 }
@@ -154,7 +154,7 @@ func TestServeSessions(t *testing.T) {
 func serveApp(t *testing.T, f *fakeServe) (*App, *fakePlatform) {
 	t.Helper()
 	a, p, c := deployApp(t, func(context.Context, *ssh.Client, func(deploy.Progress)) (deploy.Result, error) {
-		return deploy.Result{Version: "v", Path: "/home/u/.glaterm/bin/glaterm"}, nil
+		return deploy.Result{Version: "v", Path: "/home/u/.phroura/bin/phroura"}, nil
 	})
 	a.o.ServeDial = f.dial
 	a.m.Host.State = view.ConnConnected
@@ -168,29 +168,29 @@ func serveApp(t *testing.T, f *fakeServe) (*App, *fakePlatform) {
 // next tab shows.
 func TestServeRenameAndClose(t *testing.T) {
 	f := &fakeServe{snapshot: proto.TmuxSnapshot{Sessions: []proto.TmuxSession{
-		tmuxSession("gt-web-1", "/home/u/web", 1, window(true, pane("%1", "zsh", "", true))),
-		tmuxSession("gt-web-2", "/home/u/web", 1, window(true, pane("%2", "zsh", "", true))),
+		tmuxSession("ph-web-1", "/home/u/web", 1, window(true, pane("%1", "zsh", "", true))),
+		tmuxSession("ph-web-2", "/home/u/web", 1, window(true, pane("%2", "zsh", "", true))),
 	}}}
 	a, p := serveApp(t, f)
-	until(t, p.drain, func() bool { return a.hasRow("gt-web-1") && a.tmuxAvailable })
+	until(t, p.drain, func() bool { return a.hasRow("ph-web-1") && a.tmuxAvailable })
 	// As if both were attached: unit tests have no SSH client for a PTY.
 	one := &terminalTab{id: "t_1"}
-	a.terminals["gt-web-1"], a.terminals["gt-web-2"] = one, &terminalTab{id: "t_2"}
-	a.m.Mounted, a.m.Shown = []string{"gt-web-1", "gt-web-2"}, "gt-web-1"
+	a.terminals["ph-web-1"], a.terminals["ph-web-2"] = one, &terminalTab{id: "t_2"}
+	a.m.Mounted, a.m.Shown = []string{"ph-web-1", "ph-web-2"}, "ph-web-1"
 	a.AfterFrame()
 	a.m.Right.Tabs = []view.RightTab{{ID: "p_1", Kind: view.TabPreview}}
 
-	a.do(view.Action{Kind: view.DoRenameSession, Session: "gt-web-1", Name: "web-login"})
+	a.do(view.Action{Kind: view.DoRenameSession, Session: "ph-web-1", Name: "web-login"})
 	until(t, p.drain, func() bool { return a.terminals["web-login"] == one })
-	if _, renamed := f.calls(); len(renamed) != 1 || renamed[0] != (proto.TmuxRenameParams{Name: "gt-web-1", NewName: "web-login"}) {
+	if _, renamed := f.calls(); len(renamed) != 1 || renamed[0] != (proto.TmuxRenameParams{Name: "ph-web-1", NewName: "web-login"}) {
 		t.Errorf("renamed %+v", renamed)
 	}
-	if a.m.Shown != "web-login" || a.m.Mounted[0] != "web-login" || !a.hasRow("web-login") || a.hasRow("gt-web-1") ||
+	if a.m.Shown != "web-login" || a.m.Mounted[0] != "web-login" || !a.hasRow("web-login") || a.hasRow("ph-web-1") ||
 		a.rightSession != "web-login" || len(a.m.Right.Tabs) != 1 || a.tabName(one) != "web-login" {
 		t.Fatalf("after the rename: shown %q, mounted %v, right %q %v", a.m.Shown, a.m.Mounted, a.rightSession, a.m.Right.Tabs)
 	}
 	// A name taken, or the same, is not sent.
-	a.do(view.Action{Kind: view.DoRenameSession, Session: "web-login", Name: "gt-web-2"})
+	a.do(view.Action{Kind: view.DoRenameSession, Session: "web-login", Name: "ph-web-2"})
 	a.do(view.Action{Kind: view.DoRenameSession, Session: "web-login", Name: "bad name"})
 	p.drain()
 
@@ -199,7 +199,7 @@ func TestServeRenameAndClose(t *testing.T) {
 	if killed, renamed := f.calls(); len(killed) != 1 || killed[0] != "web-login" || len(renamed) != 1 {
 		t.Errorf("killed %v, renamed %v", killed, renamed)
 	}
-	if a.m.Shown != "gt-web-2" || len(a.m.Mounted) != 1 || a.terminals["web-login"] != nil {
+	if a.m.Shown != "ph-web-2" || len(a.m.Mounted) != 1 || a.terminals["web-login"] != nil {
 		t.Errorf("after the close: shown %q, mounted %v", a.m.Shown, a.m.Mounted)
 	}
 }
@@ -208,11 +208,11 @@ func TestServeRenameAndClose(t *testing.T) {
 // name the user typed, and the shell alone.
 func TestServeNamedSession(t *testing.T) {
 	f := &fakeServe{snapshot: proto.TmuxSnapshot{Sessions: []proto.TmuxSession{
-		tmuxSession("gt-web-1", "/home/u/web", 0, window(true, pane("%1", "zsh", "", true))),
+		tmuxSession("ph-web-1", "/home/u/web", 0, window(true, pane("%1", "zsh", "", true))),
 	}}}
 	a, p := serveApp(t, f)
-	until(t, p.drain, func() bool { return a.hasRow("gt-web-1") && a.tmuxAvailable })
-	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "/home/u/web", Name: "gt-web-1"})
+	until(t, p.drain, func() bool { return a.hasRow("ph-web-1") && a.tmuxAvailable })
+	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "/home/u/web", Name: "ph-web-1"})
 	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "/home/u/web", Name: "bad name"})
 	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "~/scratch", Name: "scratch"})
 	until(t, p.drain, func() bool { return a.hasRow("scratch") })

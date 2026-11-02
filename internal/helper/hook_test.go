@@ -15,7 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func newHookTerminal(t *testing.T, opts fakeOpts) *fakeTerminal {
@@ -302,7 +302,7 @@ func TestHookOfflineDoesNotLog(t *testing.T) {
 
 func assertNoHookLog(t *testing.T, home string) {
 	t.Helper()
-	if _, err := os.Stat(path.Join(home, ".glaterm/logs/hook.log")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(path.Join(home, ".phroura/logs/hook.log")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expected no hook log, got %v", err)
 	}
 }
@@ -316,7 +316,7 @@ func requireHookLinux(t *testing.T) {
 
 func readHookLog(t *testing.T, f *fakeTerminal) string {
 	t.Helper()
-	b, err := os.ReadFile(path.Join(f.home, ".glaterm/logs/hook.log"))
+	b, err := os.ReadFile(path.Join(f.home, ".phroura/logs/hook.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +376,7 @@ func TestHookLogRotation(t *testing.T) {
 	f := newHookTerminal(t, fakeOpts{})
 	e := hookEnv(f)
 	runHook(t, e, "codex", "bad JSON") // create checked private directories
-	name := path.Join(f.home, ".glaterm/logs/hook.log")
+	name := path.Join(f.home, ".phroura/logs/hook.log")
 	previous := strings.Repeat("x", maxHookLogSize+1)
 	if err := os.WriteFile(name, []byte(previous), 0600); err != nil {
 		t.Fatal(err)
@@ -405,7 +405,7 @@ func TestHookLogUnsafeFiles(t *testing.T) {
 			f := newHookTerminal(t, fakeOpts{})
 			e := hookEnv(f)
 			runHook(t, e, "codex", "bad JSON")
-			name := path.Join(f.home, ".glaterm/logs/hook.log")
+			name := path.Join(f.home, ".phroura/logs/hook.log")
 			target := path.Join(f.home, "target")
 			if err := os.WriteFile(target, []byte("untouched"), 0600); err != nil {
 				t.Fatal(err)

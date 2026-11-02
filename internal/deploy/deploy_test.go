@@ -20,8 +20,8 @@ import (
 
 	"github.com/pkg/sftp"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/version"
+	"phroura/internal/proto"
+	"phroura/internal/version"
 )
 
 func sftpClient(t *testing.T, home string) *sftp.Client {
@@ -144,7 +144,7 @@ func TestEnsureFirstAndLatest(t *testing.T) {
 		t.Fatalf("result %+v", r)
 	}
 	checkMode(t, r.Path, 0o755)
-	checkMode(t, path.Join(f.home, ".glaterm"), 0o700)
+	checkMode(t, path.Join(f.home, ".phroura"), 0o700)
 
 	if len(progress) < 2 || progress[0].Sent != 0 || progress[len(progress)-1].Sent != int64(len(f.o.Builds["amd64"])) {
 		t.Fatalf("progress %+v", progress)

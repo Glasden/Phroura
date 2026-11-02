@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func TestSessionsCache(t *testing.T) {

@@ -8,8 +8,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/locales"
+	"phroura/internal/proto"
+	"phroura/internal/ui/locales"
 )
 
 // formsModel is the main window, the actions it sends going to got.
@@ -40,7 +40,7 @@ func TestCloseSession(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if !tt.HasText(tx.SessionCloseTitle("gt-api-3")) || !tt.HasText(tx.SessionCloseBody()) {
+		if !tt.HasText(tx.SessionCloseTitle("ph-api-3")) || !tt.HasText(tx.SessionCloseBody()) {
 			t.Fatalf("no dialog: %q", tt.Texts())
 		}
 	}
@@ -60,7 +60,7 @@ func TestCloseSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if want := (Action{Kind: DoCloseSession, Session: "gt-api-3"}); len(got) != 1 || got[0] != want {
+	if want := (Action{Kind: DoCloseSession, Session: "ph-api-3"}); len(got) != 1 || got[0] != want {
 		t.Errorf("actions %v, want %v", got, want)
 	}
 }
@@ -80,12 +80,12 @@ func TestRenameSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText(tx.SessionRenameTitle()) || !tt.Focused(tx.SessionNameLabel()) || m.forms.rename != "gt-api-3" {
+	if !tt.HasText(tx.SessionRenameTitle()) || !tt.Focused(tx.SessionNameLabel()) || m.forms.rename != "ph-api-3" {
 		t.Fatalf("dialog %v, focused %v, name %q", tt.HasText(tx.SessionRenameTitle()), tt.Focused(tx.SessionNameLabel()), m.forms.rename)
 	}
 	for name, problem := range map[string]string{
 		"bad name": tx.SessionNameInvalid(64),
-		"gt-api-1": tx.SessionNameTaken(),
+		"ph-api-1": tx.SessionNameTaken(),
 	} {
 		tt.Key(ui.Ctrl, ui.KeyA)
 		tt.Type(name)
@@ -103,7 +103,7 @@ func TestRenameSession(t *testing.T) {
 	tt.Type("web-login")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if want := (Action{Kind: DoRenameSession, Session: "gt-api-3", Name: "web-login"}); len(got) != 1 || got[0] != want {
+	if want := (Action{Kind: DoRenameSession, Session: "ph-api-3", Name: "web-login"}); len(got) != 1 || got[0] != want {
 		t.Errorf("actions %v, want %v", got, want)
 	}
 	if tt.HasText(tx.SessionRenameTitle()) {
@@ -113,7 +113,7 @@ func TestRenameSession(t *testing.T) {
 
 // TestNewSessionPopover checks the left column's +: the popover starts in
 // the shown session's project with the first agent on the project rows
-// and a free gt- name, Enter makes it so, and the shell is a choice.
+// and a free ph- name, Enter makes it so, and the shell is a choice.
 func TestNewSessionPopover(t *testing.T) {
 	tx := locales.In("en")
 	var got []Action
@@ -128,12 +128,12 @@ func TestNewSessionPopover(t *testing.T) {
 		}
 	}
 	newSession()
-	if m.forms.form.name != "gt-atlas-web-1" {
-		t.Errorf("name %q, want gt-atlas-web-1", m.forms.form.name)
+	if m.forms.form.name != "ph-atlas-web-1" {
+		t.Errorf("name %q, want ph-atlas-web-1", m.forms.form.name)
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	want := Action{Kind: DoNewSession, Project: "atlas-web", Dir: "/home/dev/atlas-web", Agent: AgentClaude, Name: "gt-atlas-web-1"}
+	want := Action{Kind: DoNewSession, Project: "atlas-web", Dir: "/home/dev/atlas-web", Agent: AgentClaude, Name: "ph-atlas-web-1"}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("actions %v, want %v", got, want)
 	}
@@ -166,7 +166,7 @@ func TestNewSessionForm(t *testing.T) {
 		t.Errorf("project %q", p)
 	}
 	f.dir, f.typed = otherDir, "~/src/new app/"
-	if p := f.project(m); p != "new app" || SessionName(p, m.taken) != "gt-new_app-1" {
+	if p := f.project(m); p != "new app" || SessionName(p, m.taken) != "ph-new_app-1" {
 		t.Errorf("typed: project %q", p)
 	}
 	for dir, ok := range map[string]bool{"~": true, "~/x": true, "/srv/x": true, "x": false, "": false, "/a\nb": false} {
@@ -185,18 +185,18 @@ func TestNewSessionForm(t *testing.T) {
 }
 
 func TestSessionName(t *testing.T) {
-	taken := map[string]bool{"gt-web-1": true, "gt-web-2": true, "gt-web-4": true}
+	taken := map[string]bool{"ph-web-1": true, "ph-web-2": true, "ph-web-4": true}
 	has := func(n string) bool { return taken[n] }
 	for project, want := range map[string]string{
-		"web":                   "gt-web-3",
-		"my.app":                "gt-my_app-1",
-		"a b:c":                 "gt-a_b_c-1",
-		"~":                     "gt-home-1",
-		"项目":                    "gt-项目-1",
-		"x\u202ey":              "gt-x_y-1",
-		"":                      "gt-home-1",
-		"..":                    "gt-home-1",
-		strings.Repeat("a", 80): "gt-" + strings.Repeat("a", 59) + "-1",
+		"web":                   "ph-web-3",
+		"my.app":                "ph-my_app-1",
+		"a b:c":                 "ph-a_b_c-1",
+		"~":                     "ph-home-1",
+		"项目":                    "ph-项目-1",
+		"x\u202ey":              "ph-x_y-1",
+		"":                      "ph-home-1",
+		"..":                    "ph-home-1",
+		strings.Repeat("a", 80): "ph-" + strings.Repeat("a", 59) + "-1",
 	} {
 		got := SessionName(project, has)
 		if got != want {

@@ -16,10 +16,10 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/fsx"
-	"glaterm/internal/proto"
-	"glaterm/internal/textsafe"
-	"glaterm/internal/version"
+	"phroura/internal/fsx"
+	"phroura/internal/proto"
+	"phroura/internal/textsafe"
+	"phroura/internal/version"
 )
 
 // Options selects the embedded builds and an installation directory under home.

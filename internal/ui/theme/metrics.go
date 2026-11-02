@@ -9,8 +9,8 @@ import (
 // The font files are renamed to these, so that a full Inter or JetBrains
 // Mono the user installed is not shadowed by the embedded subsets.
 const (
-	SansFamily = "glaterm Sans"
-	MonoFamily = "glaterm Mono"
+	SansFamily = "Phroura Sans"
+	MonoFamily = "Phroura Mono"
 )
 
 // Fallbacks after the chosen font (§6.2). mygo takes the first family that

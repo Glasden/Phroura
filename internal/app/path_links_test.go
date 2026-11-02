@@ -9,13 +9,13 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/textsafe"
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/uitest"
-	"glaterm/internal/ui/view"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/proto"
+	"phroura/internal/textsafe"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
+	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
 )
 
 func TestPathLinkOutcomesAndTimers(t *testing.T) {
@@ -163,7 +163,7 @@ func TestPathLinkLateBeforeTimerPost(t *testing.T) {
 
 func TestPathLinkToastRendered(t *testing.T) {
 	h := newHarness(t)
-	h.a.m.Shown = "gt-app-1"
+	h.a.m.Shown = "ph-app-1"
 	h.a.linkToasts = []linkToast{{dir: "/project/\u202euntrusted"}}
 	h.frame()
 	if len(h.a.linkToasts) != 0 {

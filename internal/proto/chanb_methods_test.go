@@ -31,12 +31,12 @@ func TestRemainingChannelBVectors(t *testing.T) {
 		{`{"watchId":"w_1"}`, &FSUnwatchParams{}},
 		{`{"watchId":"w_1","paths":[],"overflow":true,"ended":true}`, &FSChangedParams{}},
 		{`{"root":"/home/u/proj","branch":"main","head":null,"files":[],"truncated":true}`, &GitChangesResult{}},
-		{`{"scope":"gt-web-1","name":"OPENAI_API_KEY","value":"sk-…","why":"…","ttl":86400}`, &SecretStoreParams{}},
-		{`{"path":"/dev/shm/glaterm-1000/secrets/gt-web-1/OPENAI_API_KEY","expiresAt":"2026-11-01T20:30:00Z"}`, &SecretStoreResult{}},
-		{`{"scope":"gt-web-1","name":"OPENAI_API_KEY"}`, &SecretDeleteParams{}},
+		{`{"scope":"ph-web-1","name":"OPENAI_API_KEY","value":"sk-…","why":"…","ttl":86400}`, &SecretStoreParams{}},
+		{`{"path":"/dev/shm/phroura-1000/secrets/ph-web-1/OPENAI_API_KEY","expiresAt":"2026-11-01T20:30:00Z"}`, &SecretStoreResult{}},
+		{`{"scope":"ph-web-1","name":"OPENAI_API_KEY"}`, &SecretDeleteParams{}},
 		{`{"deleted":1}`, &SecretDeleteResult{}},
 		{`{}`, &SecretListParams{}},
-		{`{"secrets":[{"scope":"gt-web-1","name":"OPENAI_API_KEY","why":"…","createdAt":"…","expiresAt":"…"}]}`, &SecretListResult{}},
+		{`{"secrets":[{"scope":"ph-web-1","name":"OPENAI_API_KEY","why":"…","createdAt":"…","expiresAt":"…"}]}`, &SecretListResult{}},
 	}
 	for _, tc := range tests {
 		if err := json.Unmarshal([]byte(tc.raw), tc.value); err != nil {

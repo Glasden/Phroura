@@ -56,9 +56,9 @@ const (
 	MaxSessionNameLen     = 64
 )
 
-// SessionPrefix starts the names of the sessions glaterm makes,
-// gt-<project>-<n> (ADR-0002). Others are external (DESIGN §9.13).
-const SessionPrefix = "gt-"
+// SessionPrefix starts the names of the sessions Phroura makes,
+// ph-<project>-<n> (ADR-0002). Others are external (DESIGN §9.13).
+const SessionPrefix = "ph-"
 
 // ServeHelloParams are the params of channel B's hello (§6.2), which the
 // terminal sends.
@@ -212,7 +212,7 @@ var optionName = regexp.MustCompile(`^@?[a-z][a-z0-9-]{0,63}$`)
 // Validate checks the params as serve must (§6.5): a name tmux could not
 // have given a session, as one with '.' or ':', which a target would read
 // as a window or a pane, is refused with CodeInvalidParams. Names of
-// sessions glaterm did not make may hold spaces.
+// sessions Phroura did not make may hold spaces.
 func (p *TmuxKillSessionParams) Validate() *Error {
 	if !validTarget(p.Name) {
 		return Errorf(CodeInvalidParams, "name must be a tmux session's name")
@@ -260,7 +260,7 @@ type TmuxKillSessionParams struct {
 	Name string `json:"name"`
 }
 
-// ValidSessionName reports whether name may name a session glaterm makes
+// ValidSessionName reports whether name may name a session Phroura makes
 // (§6.5): 1 to MaxSessionNameLen characters, none of them '.', ':' (tmux
 // forbids them), a space or a control character.
 func ValidSessionName(name string) bool {

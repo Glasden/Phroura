@@ -13,8 +13,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"glaterm/internal/textsafe"
-	"glaterm/internal/ui/locales"
+	"phroura/internal/textsafe"
+	"phroura/internal/ui/locales"
 )
 
 // searchTS is src/lib/search.ts of the fixtures' project: filterByTag at

@@ -3,9 +3,9 @@ package widget
 import (
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
 )
 
 // The levels of a toast, its ui.Toast Type (docs/DESIGN.md §9.6). A toast

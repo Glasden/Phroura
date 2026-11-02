@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func writeTestFile(t *testing.T, name, contents string) {
@@ -50,7 +50,7 @@ func TestPortsProcSnapshot(t *testing.T) {
 	}
 	tool := path.Join(t.TempDir(), "tmux")
 	rows := path.Join(t.TempDir(), "snapshot")
-	writeTestFile(t, rows, paneRecord("gt-a-1", "$1", "/srv/app", "1793448000", "1", "@0", "sh", "1", "%3", "100", "/srv/app", "sh", "1", "/tmp/private"))
+	writeTestFile(t, rows, paneRecord("ph-a-1", "$1", "/srv/app", "1793448000", "1", "@0", "sh", "1", "%3", "100", "/srv/app", "sh", "1", "/tmp/private"))
 	writeTestFile(t, tool, "#!/bin/sh\n"+snapshotCommand(rows))
 	os.Chmod(tool, 0700)
 	env.LookPath = func(name string) (string, error) {

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"glaterm/internal/ui/view"
+	"phroura/internal/ui/view"
 )
 
 func (a *App) pickerGo(dir string) {

@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 const (

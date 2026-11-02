@@ -8,12 +8,12 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/textsafe"
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/proto"
+	"phroura/internal/textsafe"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/widget"
 )
 
 // sessionForms are what the user opens about sessions (§9.13): the
@@ -531,7 +531,7 @@ func validDir(dir string) bool {
 	return (dir == "~" || strings.HasPrefix(dir, "~/") || path.IsAbs(dir)) && proto.ValidInputLine(dir)
 }
 
-// SessionName returns gt-<project>-<n> (ADR-0002, protocol §6.5) for a
+// SessionName returns ph-<project>-<n> (ADR-0002, protocol §6.5) for a
 // session in project, n the smallest from 1 that taken does not report.
 // The project's characters that may not stand in a session's name become
 // "_", and it is cut so that the name fits.

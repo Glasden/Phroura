@@ -19,12 +19,12 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/chana"
-	"glaterm/internal/conn"
-	"glaterm/internal/deploy"
-	"glaterm/internal/proto"
-	"glaterm/internal/sshx"
-	"glaterm/internal/ui/view"
+	"phroura/internal/chana"
+	"phroura/internal/conn"
+	"phroura/internal/deploy"
+	"phroura/internal/proto"
+	"phroura/internal/sshx"
+	"phroura/internal/ui/view"
 )
 
 // reconnectSSH implements only PTY exec/shell and keepalive, entirely in this

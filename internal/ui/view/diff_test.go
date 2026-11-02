@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/ui/locales"
+	"phroura/internal/ui/locales"
 )
 
 // diffModel is the main window with the search change's diff chosen.

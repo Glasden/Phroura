@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 // Dialer opens connections from the server's end. *ssh.Client is one: its

@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
 )
 
 // TestTabBarOverflow checks that many tabs scroll inside their bar: what
@@ -22,7 +22,7 @@ func TestTabBarOverflow(t *testing.T) {
 			m.Right.Tabs = append(m.Right.Tabs, tb)
 		}
 		for i := range 12 {
-			m.Mounted = append(m.Mounted, fmt.Sprintf("gt-some-long-session-%d", i))
+			m.Mounted = append(m.Mounted, fmt.Sprintf("ph-some-long-session-%d", i))
 		}
 		return m
 	})

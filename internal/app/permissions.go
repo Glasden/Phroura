@@ -3,9 +3,9 @@ package app
 import (
 	"slices"
 
-	"glaterm/internal/chana"
-	"glaterm/internal/ui/view"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/chana"
+	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
 )
 
 type permissionCard struct {

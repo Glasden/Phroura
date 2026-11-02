@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 // Every setup test uses this isolated HOME, including tests only inspecting
@@ -103,14 +103,14 @@ func TestSetupClaudeCreateAndIdempotence(t *testing.T) {
 		t.Fatalf("%s: %v", first, err)
 	}
 	for i, event := range setupClaudeEvents {
-		if hooks[i].key != event || !bytes.Contains(hooks[i].value, []byte("$HOME/.glaterm/bin/glaterm hook claude")) {
+		if hooks[i].key != event || !bytes.Contains(hooks[i].value, []byte("$HOME/.phroura/bin/phroura hook claude")) {
 			t.Fatalf("%s", first)
 		}
 	}
 	if !strings.HasSuffix(first, "\n") || !strings.Contains(first, "\n  \"hooks\":") {
 		t.Fatal("not formatted")
 	}
-	skill := path.Join(dir, "skills/glaterm/SKILL.md")
+	skill := path.Join(dir, "skills/phroura/SKILL.md")
 	if setupTestRead(t, skill) != string(setupSkill) {
 		t.Fatal("wrong skill")
 	}
@@ -131,7 +131,7 @@ func TestSetupClaudeMergeOrderAndPartial(t *testing.T) {
 	home := setupTestHome(t)
 	dir := path.Join(home, ".claude")
 	name := path.Join(dir, "settings.json")
-	setupTestWrite(t, name, `{"z":{"z":1,"a":2},"hooks":{"Stop":[{"matcher":"user","hooks":[{"type":"command","command":"echo user"}]}],"SessionStart":[{"hooks":[{"type":"command","command":"/other/glaterm hook claude"}]}],"Custom":[{"untouched":true}]},"a":2}`)
+	setupTestWrite(t, name, `{"z":{"z":1,"a":2},"hooks":{"Stop":[{"matcher":"user","hooks":[{"type":"command","command":"echo user"}]}],"SessionStart":[{"hooks":[{"type":"command","command":"/other/phroura hook claude"}]}],"Custom":[{"untouched":true}]},"a":2}`)
 	setupTestOK(t, "--no-docs")
 	out := setupTestRead(t, name)
 	root, _ := setupReadObject([]byte(out))
@@ -173,7 +173,7 @@ func TestSetupClaudeInvalidDoesNotWriteOrLeak(t *testing.T) {
 	} {
 		setupTestWrite(t, name, text)
 		code, r, stderr := setupTestRun(t, "--no-docs")
-		if code != 1 || r.Targets[0].Status != "error" || !strings.HasPrefix(stderr, "glaterm: error: ") {
+		if code != 1 || r.Targets[0].Status != "error" || !strings.HasPrefix(stderr, "phroura: error: ") {
 			t.Fatalf("input %q: %d %+v %q", text, code, r, stderr)
 		}
 		if setupTestRead(t, name) != text {
@@ -193,7 +193,7 @@ func TestSetupSymlinksAndPermissions(t *testing.T) {
 	setupTestMkdir(t, codex)
 	files := []struct{ link, content string }{
 		{path.Join(claude, "settings.json"), `{}`},
-		{path.Join(claude, "skills/glaterm/SKILL.md"), "old skill"},
+		{path.Join(claude, "skills/phroura/SKILL.md"), "old skill"},
 		{path.Join(codex, "config.toml"), "model = 'user'\n"},
 		{path.Join(codex, "AGENTS.md"), "user docs\n"},
 	}
@@ -289,7 +289,7 @@ func TestSetupCodexNotify(t *testing.T) {
 	home := setupTestHome(t)
 	dir := path.Join(home, ".codex")
 	name := path.Join(dir, "config.toml")
-	helper := path.Join(home, ".glaterm/bin/glaterm")
+	helper := path.Join(home, ".phroura/bin/phroura")
 	quoted, _ := json.Marshal(helper)
 	line := "notify = [" + string(quoted) + `, "hook", "codex"]` + "\n"
 	for _, text := range []string{"", "model = 'test'", "# comment\nmodel = 'test'\n\n[projects.user]\ntrust_level = 'trusted'\n", "# comment\r\n[profile]\r\nx = 1\r\n"} {
@@ -413,7 +413,7 @@ func TestSetupDocsBlockAndSkill(t *testing.T) {
 	if setupTestRead(t, name) != expected || !os.SameFile(info, after) {
 		t.Fatal("block not idempotent")
 	}
-	skill := path.Join(claude, "skills/glaterm/SKILL.md")
+	skill := path.Join(claude, "skills/phroura/SKILL.md")
 	setupTestWrite(t, skill, "old skill")
 	setupTestOK(t, "--no-hooks")
 	if setupTestRead(t, skill) != string(setupSkill) {
@@ -482,7 +482,7 @@ func TestSetupUsageAndUnsafeTargets(t *testing.T) {
 		{"--", "--claude-dir", home},
 	} {
 		code, out, stderr := runCLI(t, Env{Getenv: os.Getenv}, append([]string{"setup"}, args...)...)
-		if code != 2 || out != "" || !strings.HasPrefix(stderr, "glaterm: usage:") {
+		if code != 2 || out != "" || !strings.HasPrefix(stderr, "phroura: usage:") {
 			t.Fatalf("%v: %d %q %q", args, code, out, stderr)
 		}
 	}
@@ -525,7 +525,7 @@ func TestSetupUsageAndUnsafeTargets(t *testing.T) {
 
 func TestSetupEmbeddedCommandsImplemented(t *testing.T) {
 	setupTestHome(t)
-	commands := regexp.MustCompile(`\bglaterm ([a-z][a-z-]*)`)
+	commands := regexp.MustCompile(`\bphroura ([a-z][a-z-]*)`)
 	for _, doc := range [][]byte{setupSkill, setupAgents} {
 		matches := commands.FindAllSubmatch(doc, -1)
 		if len(matches) < 2 {
@@ -537,7 +537,7 @@ func TestSetupEmbeddedCommandsImplemented(t *testing.T) {
 			}
 		}
 	}
-	if !bytes.HasPrefix(setupSkill, []byte("---\nname: glaterm\ndescription:")) {
+	if !bytes.HasPrefix(setupSkill, []byte("---\nname: phroura\ndescription:")) {
 		t.Fatal("missing skill frontmatter")
 	}
 }

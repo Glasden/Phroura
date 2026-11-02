@@ -1,4 +1,4 @@
-// Package helper is the server side of glaterm: the "glaterm" CLI that
+// Package helper is the server side of Phroura: the "phroura" CLI that
 // coding agents run on the server to use the terminal over channel A,
 // and the stdio server the terminal calls over channel B (docs/protocol.md
 // §5–7). It is built for linux/amd64 and linux/arm64
@@ -22,8 +22,8 @@ import (
 	"sync"
 	"time"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/version"
+	"phroura/internal/proto"
+	"phroura/internal/version"
 )
 
 // Env is the environment the CLI runs in: Run reads the process's
@@ -155,30 +155,30 @@ type cli struct {
 
 // Synopses of the commands, printed after a usage error.
 const (
-	usageMain    = `usage: glaterm <command> [arguments]; run "glaterm help" for the commands`
-	usagePing    = "usage: glaterm ping [--json]"
-	usagePreview = "usage: glaterm preview <port|URL> [--title T] [--port-wait S] [--wait S] [--no-reload] [--json]"
-	usageVersion = "usage: glaterm version [--json]"
+	usageMain    = `usage: phroura <command> [arguments]; run "phroura help" for the commands`
+	usagePing    = "usage: phroura ping [--json]"
+	usagePreview = "usage: phroura preview <port|URL> [--title T] [--port-wait S] [--wait S] [--no-reload] [--json]"
+	usageVersion = "usage: phroura version [--json]"
 )
 
 // previewFlagsHelp describes the flags of preview.
 const previewFlagsHelp = `    --title T       title of the preview tab, at most 40 characters
     --port-wait S   wait up to S seconds (0-300) for the port to listen
-    --wait S        wait up to S seconds (0-600) for the user when glaterm
+    --wait S        wait up to S seconds (0-600) for the user when phroura
                     asks them to confirm, as for a page that is not on
                     this server (default 60)
     --no-reload     switch to an open preview of the URL, do not reload it
     --json          print the raw result as JSON
 `
 
-// helpText is printed by "glaterm help".
-const helpText = `glaterm lets coding agents on this server use the glaterm terminal.
+// helpText is printed by "phroura help".
+const helpText = `phroura lets coding agents on this server use the phroura terminal.
 
-usage: glaterm <command> [arguments]
+usage: phroura <command> [arguments]
 
 commands:
-  ping                check that glaterm is connected (exit code 3 if not)
-  preview <port|URL>  open a web page in glaterm's preview pane; pages on
+  ping                check that phroura is connected (exit code 3 if not)
+  preview <port|URL>  open a web page in phroura's preview pane; pages on
                       this server go through a tunnel
 ` + previewFlagsHelp + `  version [--json]    print the version
   wait [requestId] [--timeout S] [--json]
@@ -193,10 +193,10 @@ commands:
 
 The target of preview is a port (5173, :5173), host:port[/path]
 (localhost:5173/admin) or an http(s) URL.
-Commands that talk to glaterm accept --json to print the raw result.
+Commands that talk to phroura accept --json to print the raw result.
 
 exit codes: 0 ok, 1 error, 2 usage, 3 not connected, 4 denied,
-5 waiting for the user (run: glaterm wait <id>), 6 not found
+5 waiting for the user (run: phroura wait <id>), 6 not found
 `
 
 // unsupported holds the commands of §7.1 this build does not implement.
@@ -272,7 +272,7 @@ func (c *cli) version(args []string) int {
 		c.stdout.Write(append(b, '\n'))
 		return proto.ExitOK
 	}
-	fmt.Fprintf(c.stdout, "glaterm %s (protocol %d)\n", version.Version, proto.Version)
+	fmt.Fprintf(c.stdout, "phroura %s (protocol %d)\n", version.Version, proto.Version)
 	return proto.ExitOK
 }
 
@@ -323,7 +323,7 @@ func (c *cli) ping(args []string) int {
 		c.printRaw(raw)
 		return proto.ExitOK
 	}
-	line := "connected to glaterm " + s.hello.Terminal
+	line := "connected to phroura " + s.hello.Terminal
 	if s.hello.Session != nil {
 		line += " (session " + s.hello.Session.Name + ")"
 	}
@@ -341,7 +341,7 @@ func (c *cli) pending(raw json.RawMessage, asJSON bool) (int, bool) {
 	if asJSON {
 		c.printRaw(raw)
 	} else {
-		fmt.Fprintf(c.stdout, "pending %s — run: glaterm wait %s\n", p.RequestID, p.RequestID)
+		fmt.Fprintf(c.stdout, "pending %s — run: phroura wait %s\n", p.RequestID, p.RequestID)
 	}
 	return proto.ExitPending, true
 }
@@ -363,10 +363,10 @@ func (c *cli) onNotify(method string, params json.RawMessage) {
 	}
 	// Printed at once, so an agent whose command timeout kills the CLI
 	// still finds the ID in the partial output (§5.4).
-	c.stderr.printf("glaterm: waiting for user (%s). If this command is killed by a timeout, run: glaterm wait %s\n", p.RequestID, p.RequestID)
+	c.stderr.printf("phroura: waiting for user (%s). If this command is killed by a timeout, run: phroura wait %s\n", p.RequestID, p.RequestID)
 }
 
-// exitError is an error the CLI prints after "glaterm: ", with its exit
+// exitError is an error the CLI prints after "phroura: ", with its exit
 // code. Its message never holds the token (AGENTS.md invariant 3).
 type exitError struct {
 	msg  string
@@ -375,10 +375,10 @@ type exitError struct {
 
 func (e *exitError) Error() string { return e.msg }
 
-// fail prints err after "glaterm: " and returns its exit code: a
+// fail prints err after "phroura: " and returns its exit code: a
 // *proto.Error prints as "<reason>: <message>" (§7.2).
 func (c *cli) fail(err error) int {
-	c.stderr.printf("glaterm: %s\n", err.Error())
+	c.stderr.printf("phroura: %s\n", err.Error())
 	if e, ok := proto.AsError(err); ok {
 		return e.ExitCode()
 	}
@@ -392,7 +392,7 @@ func (c *cli) fail(err error) int {
 // usageError prints a usage error and the synopsis, and returns the exit
 // code of usage errors.
 func (c *cli) usageError(problem, synopsis string) int {
-	c.stderr.printf("glaterm: usage: %s\n%s\n", problem, synopsis)
+	c.stderr.printf("phroura: usage: %s\n%s\n", problem, synopsis)
 	return proto.ExitUsage
 }
 

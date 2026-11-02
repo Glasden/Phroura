@@ -9,7 +9,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func serveCommand(o Options) string {

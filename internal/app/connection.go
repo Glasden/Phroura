@@ -14,19 +14,19 @@ import (
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/chana"
-	"glaterm/internal/chanb"
-	"glaterm/internal/conn"
-	"glaterm/internal/fsx"
-	"glaterm/internal/proto"
-	"glaterm/internal/pty"
-	"glaterm/internal/sshx"
-	"glaterm/internal/textsafe"
-	"glaterm/internal/tunnel"
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/view"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/chana"
+	"phroura/internal/chanb"
+	"phroura/internal/conn"
+	"phroura/internal/fsx"
+	"phroura/internal/proto"
+	"phroura/internal/pty"
+	"phroura/internal/sshx"
+	"phroura/internal/textsafe"
+	"phroura/internal/tunnel"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
 )
 
 type connection struct {
@@ -462,7 +462,7 @@ func (a *App) addSession(name string) {
 		}
 	}
 	project := name
-	if rest, ok := strings.CutPrefix(name, "gt-"); ok {
+	if rest, ok := strings.CutPrefix(name, "ph-"); ok {
 		if i := strings.LastIndexByte(rest, '-'); i > 0 && i < len(rest)-1 {
 			numeric := true
 			for _, r := range rest[i+1:] {

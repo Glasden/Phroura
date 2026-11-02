@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"glaterm/internal/sshx"
 	"golang.org/x/crypto/ssh"
+	"phroura/internal/sshx"
 )
 
 // Kind is the connection's current phase.

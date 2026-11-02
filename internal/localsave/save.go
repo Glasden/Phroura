@@ -79,7 +79,7 @@ func Save(ctx context.Context, destination string, write func(io.Writer) error) 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(destination), ".glaterm-download-*")
+	f, err := os.CreateTemp(filepath.Dir(destination), ".phroura-download-*")
 	if err != nil {
 		return err
 	}

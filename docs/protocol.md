@@ -1,10 +1,10 @@
-# glaterm helper ↔ 终端 协议规格
+# Phroura helper ↔ 终端 协议规格
 
 - 状态：草案 v1
 - 日期：2026-10-31
 - 协议版本号：`1`
 
-本文定义 Windows 上的 glaterm 终端与服务器上的 `glaterm` helper 之间的全部交互。两边按本文可以独立开发、独立测试；文中的 JSON 示例同时作为测试向量。
+本文定义 Windows 上的 Phroura 终端与服务器上的 `phroura` helper 之间的全部交互。两边按本文可以独立开发、独立测试；文中的 JSON 示例同时作为测试向量。
 
 ---
 
@@ -14,8 +14,8 @@
 
 | 通道 | 方向 | 传输 | 用途 |
 |---|---|---|---|
-| **A** | agent → 终端 | SSH streamlocal 反向转发的 Unix socket | agent（或 hook）通过 `glaterm` 命令请求终端做事：预览、截图、隐私输入、通知、状态上报…… |
-| **B** | 终端 → 服务器 | SSH exec 通道上常驻的 `glaterm serve --stdio` | 终端向服务器查询和订阅：端口、tmux 会话、路径解析、agent 会话记录、git 变更、写入 secret…… |
+| **A** | agent → 终端 | SSH streamlocal 反向转发的 Unix socket | agent（或 hook）通过 `phroura` 命令请求终端做事：预览、截图、隐私输入、通知、状态上报…… |
+| **B** | 终端 → 服务器 | SSH exec 通道上常驻的 `phroura serve --stdio` | 终端向服务器查询和订阅：端口、tmux 会话、路径解析、agent 会话记录、git 变更、写入 secret…… |
 
 ### 0.2 不在本协议内
 
@@ -27,9 +27,9 @@
 
 | 术语 | 含义 |
 |---|---|
-| 终端 | Windows 上的 glaterm 应用，持有 SSH 连接。 |
-| helper | 服务器上的 `glaterm` 单文件二进制，路径固定为 `~/.glaterm/bin/glaterm`。既是 agent 调用的 CLI，也是通道 B 的 `serve`。 |
-| 会话 | 一个 tmux session。左栏的"会话"与之一一对应，命名约定 `gt-<项目>-<n>`。 |
+| 终端 | Windows 上的 Phroura 应用，持有 SSH 连接。 |
+| helper | 服务器上的 `phroura` 单文件二进制，路径固定为 `~/.phroura/bin/phroura`。既是 agent 调用的 CLI，也是通道 B 的 `serve`。 |
+| 会话 | 一个 tmux session。左栏的"会话"与之一一对应，命名约定 `ph-<项目>-<n>`。 |
 | 标签页 | 终端中栏里挂载某个 tmux 会话的视图。 |
 | origin | 发起通道 A 请求的来源：调用 helper 的进程所在的 tmux 窗格、工作目录、所属 agent（§5.2）。 |
 | origin key | 用于限流和待处理请求归属的标识：能解析到会话时用会话名；否则依次用 tmux socket + pane、tab、agent 的 pid + cwd、origin 的 pid + cwd。各字段按元组区分，不能因分隔符碰撞合并来源。权限用途的会话名只能来自已验证的当前路由；缺少快照、快照已过期或 origin 匹配不到时，一律使用后续的未知来源标识，不借用当前显示的会话。tmux 来源必须同时提供非空 socket 和 pane，且 socket 与当前快照精确相等。 |
@@ -39,14 +39,14 @@
 ## 1. 总览
 
 ```
-Windows 本机：glaterm 终端                          服务器
+Windows 本机：Phroura 终端                          服务器
 ┌──────────────────────────────┐                ┌─────────────────────────────────────────┐
-│ 中栏标签页 ◄─ session(pty) ──┼── SSH 连接 ────┼─► tmux attach -t =gt-web-1              │
+│ 中栏标签页 ◄─ session(pty) ──┼── SSH 连接 ────┼─► tmux attach -t =ph-web-1              │
 │ 右栏文件   ◄─ sftp ──────────┼────────────────┼─► sftp-server                           │
-│ 通道 B     ◄─ exec ──────────┼────────────────┼─► glaterm serve --stdio（常驻，推事件） │
-│ 通道 A     ◄─ streamlocal ───┼────────────────┼── ~/.glaterm/run/glaterm.sock           │
+│ 通道 B     ◄─ exec ──────────┼────────────────┼─► phroura serve --stdio（常驻，推事件） │
+│ 通道 A     ◄─ streamlocal ───┼────────────────┼── ~/.phroura/run/phroura.sock           │
 └──────────────────────────────┘                │        ▲ connect                        │
-                                                │  glaterm preview 5173  ← agent 调用     │
+                                                │  phroura preview 5173  ← agent 调用     │
                                                 └─────────────────────────────────────────┘
 ```
 
@@ -54,7 +54,7 @@ Windows 本机：glaterm 终端                          服务器
 
 1. SSH 连接、认证。
 2. 部署或更新 helper（§3）。
-3. 启动通道 B：exec `~/.glaterm/bin/glaterm serve --stdio`，完成 `hello`（§6）。
+3. 启动通道 B：exec `~/.phroura/bin/phroura serve --stdio`，完成 `hello`（§6）。
 4. 建立通道 A：写 token、删除残留 socket、`ListenUnix`（§5.1）。
 5. 通道 B 上订阅 `ports.subscribe`、`tmux.subscribe`。
 6. 各标签页重新 `tmux attach`。
@@ -64,16 +64,16 @@ Windows 本机：glaterm 终端                          服务器
 ## 2. 服务器目录布局
 
 ```
-~/.glaterm/                         0700
-  bin/glaterm                       0755  helper
+~/.phroura/                         0700
+  bin/phroura                       0755  helper
   run/                              0700
-    glaterm.sock                    0600  通道 A 的 socket，由 sshd 创建
+    phroura.sock                    0600  通道 A 的 socket，由 sshd 创建
     token                           0600  通道 A 的认证 token，每次连接重新生成
   uploads/<YYYYMMDD>/                     粘贴上传、file.pick 的默认落点，7 天后清理
   shots/                                  preview.screenshot 的默认落点，7 天后清理
   logs/serve.log                          serve 的日志，滚动保留 5 MB
 
-/dev/shm/glaterm-<uid>/             0700  属主必须是当前 uid（§6.10）
+/dev/shm/phroura-<uid>/             0700  属主必须是当前 uid（§6.10）
   secrets/<scope>/<NAME>            0600  secret 值，文件内容即值本身，无换行包装
   secrets/<scope>/<NAME>.meta.json  0600  元数据：why、createdAt、expiresAt
 ```
@@ -87,20 +87,20 @@ Windows 本机：glaterm 终端                          服务器
 
 1. 终端内嵌两个 helper 构建：`linux/amd64`、`linux/arm64`（`CGO_ENABLED=0` 静态链接）。
 2. 连接后 exec `uname -s -m`：`Linux x86_64` → amd64，`Linux aarch64` → arm64（`amd64`、`arm64` 的写法也认）；其它系统和架构视为不支持，关闭依赖 helper 的功能并在 UI 提示。
-3. **检查**：经 SFTP 取得 home，exec `~/.glaterm/bin/glaterm version --json`。输出的 `sha256`、`version`、`protocol` 都和内嵌构建一致，就不上传。helper 不存在、跑不起来、输出不对，或者有一项不一致，就上传：
-   1. 在 `bin/` 里建自己的临时文件 `.glaterm.tmp-<随机>`，以它的修改时间作为服务器的当前时间，删掉比这早一小时以上的 `.glaterm.tmp-*`（看修改时间）和 `.glaterm.old-*`（看名字里的时间，见第 3 步）。更新的可能是另一个终端正在用；用服务器的时间比较，两边的时钟差多少都不影响；
+3. **检查**：经 SFTP 取得 home，exec `~/.phroura/bin/phroura version --json`。输出的 `sha256`、`version`、`protocol` 都和内嵌构建一致，就不上传。helper 不存在、跑不起来、输出不对，或者有一项不一致，就上传：
+   1. 在 `bin/` 里建自己的临时文件 `.phroura.tmp-<随机>`，以它的修改时间作为服务器的当前时间，删掉比这早一小时以上的 `.phroura.tmp-*`（看修改时间）和 `.phroura.old-*`（看名字里的时间，见第 3 步）。更新的可能是另一个终端正在用；用服务器的时间比较，两边的时钟差多少都不影响；
    2. 写入，`chmod 0755`；
-   3. 用 `posix-rename@openssh.com` 覆盖 `bin/glaterm`（原子操作，正在运行的 helper 不受影响）。服务器没有这个扩展时，先把旧文件改名为 `.glaterm.old-<服务器时间的 Unix 秒数>-<随机>`（改名不更新修改时间，所以时间写在名字里），再把临时文件改名过去，最后删掉旧文件；第二步失败就把旧文件改名回来。这条路径不是原子的：连接恰好在两次改名之间断开时，helper 会暂时缺失，下次连接时检查失败，重新部署。
+   3. 用 `posix-rename@openssh.com` 覆盖 `bin/phroura`（原子操作，正在运行的 helper 不受影响）。服务器没有这个扩展时，先把旧文件改名为 `.phroura.old-<服务器时间的 Unix 秒数>-<随机>`（改名不更新修改时间，所以时间写在名字里），再把临时文件改名过去，最后删掉旧文件；第二步失败就把旧文件改名回来。这条路径不是原子的：连接恰好在两次改名之间断开时，helper 会暂时缺失，下次连接时检查失败，重新部署。
 
    不另存 sha256 文件：两个终端交错部署时，它和二进制可能对不上，判断就会出错；helper 报告的哈希总是它自己的。
 4. **确认**：上传后再 exec 一次 `version --json`，三项都一致才算部署成功。没有内嵌构建的开发版终端只检查、不上传，只要求 `protocol` 一致。uname、建立 SFTP 和每次 exec 都有超时，SFTP 操作和上传 30 秒没有进展（上传以服务器确认写入的字节计）就放弃；失败时界面显示"helper 部署失败"，可以重试（DESIGN §9.10）。
 5. **PATH**：终端提供一次性操作"加入 PATH"：向 `~/.bashrc`、`~/.zshrc`（存在者）追加以下标记块，已存在则跳过：
    ```sh
-   # >>> glaterm >>>
-   export PATH="$HOME/.glaterm/bin:$PATH"
-   # <<< glaterm <<<
+   # >>> phroura >>>
+   export PATH="$HOME/.phroura/bin:$PATH"
+   # <<< phroura <<<
    ```
-   在此之前创建的 tmux 窗格看不到新 PATH，所以 agent 文档和 hook 配置一律提供绝对路径 `$HOME/.glaterm/bin/glaterm` 作为后备。
+   在此之前创建的 tmux 窗格看不到新 PATH，所以 agent 文档和 hook 配置一律提供绝对路径 `$HOME/.phroura/bin/phroura` 作为后备。
 6. **版本协商**：`hello` 交换整数 `protocol`。新增方法、新增可选字段不升版本；接收方必须忽略未知字段，未知方法返回 `-32601`。只有不兼容变更才升版本。helper 由终端部署，两边版本通常一致；不一致时返回 `protocol_mismatch`，终端应重新部署 helper。
 
 ---
@@ -173,18 +173,18 @@ Windows 本机：glaterm 终端                          服务器
 
 **终端侧（每次连接）：**
 
-1. 通过 SFTP 确保 `~/.glaterm/run/` 存在且为 0700；用 `RealPath(".")` 得到 home 的绝对路径（`ListenUnix` 不展开 `~`）。
-2. 生成 32 字节随机 token，base64url 编码后写入 `~/.glaterm/run/token`，0600。
-3. 删除残留的 `~/.glaterm/run/glaterm.sock`（sshd 默认 `StreamLocalBindUnlink no`，不删会绑定失败）。
-4. `client.ListenUnix("<home>/.glaterm/run/glaterm.sock")`。sshd 默认 `StreamLocalBindMask 0177`，生成的 socket 为 0600。
+1. 通过 SFTP 确保 `~/.phroura/run/` 存在且为 0700；用 `RealPath(".")` 得到 home 的绝对路径（`ListenUnix` 不展开 `~`）。
+2. 生成 32 字节随机 token，base64url 编码后写入 `~/.phroura/run/token`，0600。
+3. 删除残留的 `~/.phroura/run/phroura.sock`（sshd 默认 `StreamLocalBindUnlink no`，不删会绑定失败）。
+4. `client.ListenUnix("<home>/.phroura/run/phroura.sock")`。sshd 默认 `StreamLocalBindMask 0177`，生成的 socket 为 0600。
 5. 失败（如服务器 `AllowStreamLocalForwarding no`）时，通道 A 标记为不可用，UI 提示；其余功能照常。
 6. accept 循环：每个连接独立处理，连接内请求按顺序执行，允许流水线发送。
 
 **helper 侧（每次 CLI 调用）：**
 
-1. socket 路径：环境变量 `GLATERM_SOCK`，否则 `$HOME/.glaterm/run/glaterm.sock`。token 路径：同目录下的 `token`。
-2. connect 超时 2 秒。`ENOENT` / `ECONNREFUSED` / 超时 → 输出 `glaterm: not connected`，退出码 3。
-   connect 返回 `EPERM`（agent 的沙箱：Codex 的 seccomp 对 Unix socket 也返回它；文件权限不对是 `EACCES`，照常报 `permission denied`）同样退出码 3，但输出 `glaterm: not connected: socket blocked (operation not permitted), probably by a sandbox: run glaterm outside the sandbox`。终端可能就在，agent 应改在沙箱外执行，不能当成不在 glaterm 里（附录 C）。
+1. socket 路径：环境变量 `PHROURA_SOCK`，否则 `$HOME/.phroura/run/phroura.sock`。token 路径：同目录下的 `token`。
+2. connect 超时 2 秒。`ENOENT` / `ECONNREFUSED` / 超时 → 输出 `phroura: not connected`，退出码 3。
+   connect 返回 `EPERM`（agent 的沙箱：Codex 的 seccomp 对 Unix socket 也返回它；文件权限不对是 `EACCES`，照常报 `permission denied`）同样退出码 3，但输出 `phroura: not connected: socket blocked (operation not permitted), probably by a sandbox: run phroura outside the sandbox`。终端可能就在，agent 应改在沙箱外执行，不能当成不在 Phroura 里（附录 C）。
 3. 发送 `hello`，之后发送实际请求；拿到最终响应后关闭连接。`hello` 5 秒内没有响应，或连接在响应前断开，同样按"未连接"处理（退出码 3）：socket 由 sshd 持有，只要 SSH 会话还在，它就接受连接，即使后面的终端已经无法响应（比如笔记本合盖了）。
 
 **连接级规则：**
@@ -210,7 +210,7 @@ origin 由 helper 从自身环境计算，**只在 hello 中发送一次**。会
       "pane": "%3",                     // $TMUX_PANE
       "socket": "/tmp/tmux-1000/default"// $TMUX 按逗号分割的第一段
     },
-    "tab": null,                        // $GLATERM_TAB，终端给非 tmux 标签页注入
+    "tab": null,                        // $PHROURA_TAB，终端给非 tmux 标签页注入
     "agent": {                          // 沿 /proc/<pid>/stat 父进程链识别；识别不到时为 null
       "kind": "claude",                 // "claude" | "codex" | "gemini" | "other"
       "name": "claude",                 // 匹配到的进程名
@@ -227,7 +227,7 @@ origin 由 helper 从自身环境计算，**只在 hello 中发送一次**。会
   "terminal": "0.1.0",
   "methods": ["ping","preview.open","preview.screenshot","file.open", "…"], // 当前可用的方法
   "session": {                          // 终端解析出的会话；解析不到时为 null
-    "name": "gt-web-1",
+    "name": "ph-web-1",
     "tab": "t_2",                       // 挂载该会话的标签页；未挂载为 null
     "visible": true                     // 该标签页当前是否可见
   }
@@ -376,13 +376,13 @@ agent 识别规则（实现可扩展，至少包含）：
   "url": "http://localhost:5173/admin", // 三选一：先按 preview.open 的规则打开，再截图
                                         // 三选一：两者都不给 = 该会话最近一个预览
   "delayMs": 500,                       // 可选，0–10000，默认 500。加载完成后再等多久才截图
-  "out": "/home/u/proj/.glaterm/shot.png", // 可选，绝对路径；默认 ~/.glaterm/shots/<YYYYMMDD-HHMMSS>-<previewId>.png
+  "out": "/home/u/proj/.phroura/shot.png", // 可选，绝对路径；默认 ~/.phroura/shots/<YYYYMMDD-HHMMSS>-<previewId>.png
   "wait": 0                             // 需要确认时使用（§5.4）
 }
 
 // result
 {
-  "path": "/home/u/.glaterm/shots/20261031-203000-pv_3.png",
+  "path": "/home/u/.phroura/shots/20261031-203000-pv_3.png",
   "width": 2560,                        // 设备像素
   "height": 1600,
   "scale": 2.0,                         // 设备像素比
@@ -446,7 +446,7 @@ agent 识别规则（实现可扩展，至少包含）：
 {"tunnels": [{
   "id": "tn_2", "remoteHost": "127.0.0.1", "remotePort": 8000, "localPort": 8000,
   "createdBy": "agent",     // "agent" | "user" | "auto"（自动检测到端口后建立）
-  "session": "gt-web-1",    // 创建它的会话；用户建的为 null
+  "session": "ph-web-1",    // 创建它的会话；用户建的为 null
   "connections": 2          // 当前活跃连接数
 }]}
 
@@ -483,11 +483,11 @@ agent 识别规则（实现可扩展，至少包含）：
   "requestId": "rq_7",
   "secrets": [{
     "name": "OPENAI_API_KEY",
-    "scope": "gt-web-1",
-    "path": "/dev/shm/glaterm-1000/secrets/gt-web-1/OPENAI_API_KEY",
+    "scope": "ph-web-1",
+    "path": "/dev/shm/phroura-1000/secrets/ph-web-1/OPENAI_API_KEY",
     "expiresAt": "2026-11-01T20:30:00Z"
   }],
-  "usage": "glaterm secret run OPENAI_API_KEY -- <command>"
+  "usage": "phroura secret run OPENAI_API_KEY -- <command>"
 }
 ```
 
@@ -511,7 +511,7 @@ agent 识别规则（实现可扩展，至少包含）：
   "why": "需要设计稿来还原页面",         // 必填，≤500 字符
   "multiple": false,                     // 可选
   "accept": [".png", ".jpg", ".pdf"],    // 可选，扩展名列表
-  "dest": "/home/u/proj/assets",         // 可选，绝对路径目录；默认 ~/.glaterm/uploads/<YYYYMMDD>/
+  "dest": "/home/u/proj/assets",         // 可选，绝对路径目录；默认 ~/.phroura/uploads/<YYYYMMDD>/
   "wait": 60
 }
 
@@ -591,7 +591,7 @@ agent 识别规则（实现可扩展，至少包含）：
 
 ```jsonc
 // params
-{"body": "测试全部通过", "title": "gt-web-1", "level": "success"}  // level: info | success | warning | error，默认 info；body ≤1000 字符
+{"body": "测试全部通过", "title": "ph-web-1", "level": "success"}  // level: info | success | warning | error，默认 info；body ≤1000 字符
 // result
 {"shown": "system"}   // "system" | "inapp" | "suppressed"
 ```
@@ -639,7 +639,7 @@ agent 识别规则（实现可扩展，至少包含）：
 
 ### 6.1 启动与生命周期
 
-- 终端通过 exec 通道运行 `~/.glaterm/bin/glaterm serve --stdio`，**不分配 PTY**。stdin/stdout 走 NDJSON JSON-RPC，stderr 只写日志。终端的 attach 用了非默认的 tmux socket 时（开发和测试），加 `--tmux-socket <路径>`，serve 的 tmux 命令一律带 `-S <路径>`。
+- 终端通过 exec 通道运行 `~/.phroura/bin/phroura serve --stdio`，**不分配 PTY**。stdin/stdout 走 NDJSON JSON-RPC，stderr 只写日志。终端的 attach 用了非默认的 tmux socket 时（开发和测试），加 `--tmux-socket <路径>`，serve 的 tmux 命令一律带 `-S <路径>`。
 - 第一条消息必须是 `hello`，否则按 §4.4 回 `unauthorized` 并退出。通道 B 不用 token：exec 通道本身就要求 SSH 认证。
 - 每个 SSH 连接一个 serve 实例。stdin 收到 EOF 时退出（SSH 断开会自然触发），退出前释放 inotify 监听。
 - serve 意外退出时，终端按 1s、2s、4s… 退避重启（上限 30s），重新 `hello` 并恢复全部订阅。
@@ -656,7 +656,7 @@ agent 识别规则（实现可扩展，至少包含）：
   "helper": "0.1.0",
   "user": "u", "uid": 1000, "home": "/home/u", "hostname": "dev-box",
   "arch": "amd64",
-  "shmDir": "/dev/shm/glaterm-1000",
+  "shmDir": "/dev/shm/phroura-1000",
   "tmux": {"available": true, "version": "3.4"},
   "git": {"available": true, "version": "2.43.0"}
 }}
@@ -664,7 +664,7 @@ agent 识别规则（实现可扩展，至少包含）：
 
 - `protocol` 和自己的不一致时，serve 回 `protocol_mismatch`（`data.expected` 为自己的版本）并退出，终端应重新部署 helper（§3 第 6 条）。
 - `tmux`、`git` 的 `version` 取自 `tmux -V`、`git --version` 输出里的版本号；命令不存在或运行失败时 `available` 为 false，`version` 省略。
-- `shmDir` 是 §2 的 `/dev/shm/glaterm-<uid>`，hello 时不创建。
+- `shmDir` 是 §2 的 `/dev/shm/phroura-<uid>`，hello 时不创建。
 
 hello 之后，serve 立即执行一次清理（§6.11）。
 
@@ -732,9 +732,9 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 ```jsonc
 // TmuxSession
 {
-  "name": "gt-web-1",
+  "name": "ph-web-1",
   "id": "$3",
-  "path": "/home/u/proj",       // session_path：会话的起始目录，glaterm 建的会话就是项目目录
+  "path": "/home/u/proj",       // session_path：会话的起始目录，Phroura 建的会话就是项目目录
   "created": "2026-10-31T10:00:00Z",
   "attached": 1,                // 当前挂载的客户端数
   "windows": [{
@@ -759,28 +759,28 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 ```jsonc
 // tmux.newSession params
 {
-  "name": "gt-web-2",                           // 必填；已存在 → invalid_params
+  "name": "ph-web-2",                           // 必填；已存在 → invalid_params
   "cwd": "/home/u/proj",                        // 必填
   "command": ["htop"],                          // 可选，argv 数组，由 serve 负责 shell 转义，tmux 直接运行它；省略 = 登录 shell
   "input": "command claude --resume 8f3c2a",    // 可选，见下；和 command 互斥
-  "env": {"GLATERM_TAB": "t_5"},                // 可选
+  "env": {"PHROURA_TAB": "t_5"},                // 可选
   "options": {"status": "off"}                  // 可选，会话级 tmux 选项
 }
 // tmux.newSession result
-{"name": "gt-web-2"}
+{"name": "ph-web-2"}
 
 // tmux.killSession params
-{"name": "gt-web-2"}
+{"name": "ph-web-2"}
 // tmux.killSession result
 {}
 
 // tmux.renameSession params
-{"name": "gt-web-2", "newName": "web-login"}
+{"name": "ph-web-2", "newName": "web-login"}
 // tmux.renameSession result
 {"name": "web-login"}
 ```
 
-- `name`：1 到 64 个字符，不含 `.`、`:`（tmux 不允许）、空白和控制字符，否则返回 `invalid_params`。各个字符串参数（`name`、`input`、`env` 和 `options` 的值）不能含格式字符（Unicode Cf）、U+2028/U+2029 和 U+FFFD：解码时非法的 UTF-8 会变成 U+FFFD，拒绝它才拒绝得了非法字节。glaterm 自动起的名字是 `gt-<项目>-<n>`（ADR-0002），项目名里不合规则的字符换成 `_`。
+- `name`：1 到 64 个字符，不含 `.`、`:`（tmux 不允许）、空白和控制字符，否则返回 `invalid_params`。各个字符串参数（`name`、`input`、`env` 和 `options` 的值）不能含格式字符（Unicode Cf）、U+2028/U+2029 和 U+FFFD：解码时非法的 UTF-8 会变成 U+FFFD，拒绝它才拒绝得了非法字节。Phroura 自动起的名字是 `ph-<项目>-<n>`（ADR-0002），项目名里不合规则的字符换成 `_`。
 - `cwd`：绝对路径，或以 `~/` 开头（serve 展开）；目录不存在时返回 `not_found`。
 - `env` 的键必须匹配 `^[A-Za-z_][A-Za-z0-9_]*$`；`options` 的键必须匹配 `^@?[a-z][a-z0-9-]{0,63}$`（tmux 选项名或 `@` 开头的用户选项），在会话建好后逐个 `set-option -t =<name>:` 设置（tmux 3.4 不认不带冒号的 `=<name>`）；`input` 发到 `=<name>:`，即这个会话当前窗口的当前窗格。
 - tmux 把以 `;` 结尾的参数当作命令的分隔：serve 传给 tmux 的每个参数，结尾的 `;` 都写成 `\;`，tmux 读回字面的 `;`。以 `;` 结尾的 `input`、选项值照原样到达，不会截断成另一条 tmux 命令。
@@ -917,19 +917,19 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 
 ```jsonc
 // secret.store params
-{"scope": "gt-web-1", "name": "OPENAI_API_KEY", "value": "sk-…", "why": "…", "ttl": 86400}
+{"scope": "ph-web-1", "name": "OPENAI_API_KEY", "value": "sk-…", "why": "…", "ttl": 86400}
 // secret.store result
-{"path": "/dev/shm/glaterm-1000/secrets/gt-web-1/OPENAI_API_KEY", "expiresAt": "2026-11-01T20:30:00Z"}
+{"path": "/dev/shm/phroura-1000/secrets/ph-web-1/OPENAI_API_KEY", "expiresAt": "2026-11-01T20:30:00Z"}
 
 // secret.delete params
-{"scope": "gt-web-1", "name": "OPENAI_API_KEY"}   // 省略 name = 删除整个 scope
+{"scope": "ph-web-1", "name": "OPENAI_API_KEY"}   // 省略 name = 删除整个 scope
 // secret.delete result
 {"deleted": 1}
 
 // secret.list params
 {}
 // secret.list result：只有元数据，不含值
-{"secrets": [{"scope": "gt-web-1", "name": "OPENAI_API_KEY", "why": "…", "createdAt": "…", "expiresAt": "…"}]}
+{"secrets": [{"scope": "ph-web-1", "name": "OPENAI_API_KEY", "why": "…", "createdAt": "…", "expiresAt": "…"}]}
 ```
 
 - `scope`：会话名（§6.5 newSession 的 `name` 规则）或 `global`。`name`：环境变量名 `^[A-Za-z_][A-Za-z0-9_]*$`，最多 256 字符。`value`：最多 65536 字符，不含 NUL。`why`：最多 4096 字符，不含控制字符。`ttl`：秒，1 到 2592000（30 天），省略为 86400。不合规则返回 `invalid_params`。
@@ -939,7 +939,7 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 
 写入规则（安全相关，必须遵守）：
 
-1. **校验 shm 目录**：`/dev/shm` 和 `/tmp` 一样所有人可写，可能被其它用户抢先创建同名目录或符号链接。对 `/dev/shm/glaterm-<uid>` 做 `lstat`：必须是目录、属主为当前 uid、权限 0700、不是符号链接。不存在则以 0700 创建；校验失败则拒绝写入，返回 `internal_error`，并在 serve 日志和终端 UI 中告警。
+1. **校验 shm 目录**：`/dev/shm` 和 `/tmp` 一样所有人可写，可能被其它用户抢先创建同名目录或符号链接。对 `/dev/shm/phroura-<uid>` 做 `lstat`：必须是目录、属主为当前 uid、权限 0700、不是符号链接。不存在则以 0700 创建；校验失败则拒绝写入，返回 `internal_error`，并在 serve 日志和终端 UI 中告警。
 2. **写文件**：用 `O_CREAT|O_EXCL|O_NOFOLLOW`、0600 写临时文件，再 `rename` 到目标；同时写 `.meta.json`。
 3. **日志**：value 不得出现在任何日志中。
 
@@ -962,30 +962,30 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 
 | 命令 | 对应方法 | 需要终端在线 |
 |---|---|---|
-| `glaterm ping` | `ping` | ✓ |
-| `glaterm preview <端口\|URL> [--title T] [--port-wait S] [--wait S] [--no-reload]` | `preview.open` | ✓ |
-| `glaterm screenshot [<端口\|URL\|previewId>] [--delay MS] [--out PATH]` | `preview.screenshot` | ✓ |
-| `glaterm open <路径[:行[:列]]>` | `file.open` | ✓ |
-| `glaterm diff [<路径>] [--base REV] [--staged]` | `diff.open` | ✓ |
-| `glaterm tunnel open <端口> [--local P] [--host H]` | `tunnel.open` | ✓ |
-| `glaterm tunnel list` | `tunnel.list` | ✓ |
-| `glaterm tunnel close <id\|端口>` | `tunnel.close` | ✓ |
-| `glaterm secret request <NAME>... --why "…" [--multiline] [--global] [--ttl S]` | `secret.request` | ✓ |
-| `glaterm pick --why "…" [--multiple] [--accept .png,.jpg] [--dest DIR]` | `file.pick` | ✓ |
-| `glaterm download <路径> [--open]` | `file.download` | ✓ |
-| `glaterm wait [<requestId>] [--timeout S]` | `request.wait` | ✓ |
-| `glaterm cancel [<requestId>]` | `request.cancel` | ✓ |
-| `glaterm copy [<文本>] [--label L]`（不给文本则读 stdin） | `clipboard.write` | ✓ |
-| `glaterm notify <内容> [--title T] [--level L]` | `notify` | ✓ |
-| `glaterm status <state> [--message M]` | `session.status` | ✓ |
-| `glaterm hook claude\|codex` | `session.status` | ✓（不在线也退出码 0） |
-| `glaterm secret run <NAME>... [--scope S] [--no-redact] -- <cmd> [args…]` | 本地执行 | ✗ |
-| `glaterm secret list` | 本地执行 | ✗ |
-| `glaterm secret path <NAME> [--scope S]` | 本地执行 | ✗ |
-| `glaterm secret rm <NAME> [--scope S]` | 本地执行 | ✗ |
-| `glaterm setup …` | 本地执行（§7.6） | ✗ |
-| `glaterm version [--json]` | 本地执行 | ✗ |
-| `glaterm serve --stdio [--tmux-socket PATH]` | 通道 B（终端内部使用） | — |
+| `phroura ping` | `ping` | ✓ |
+| `phroura preview <端口\|URL> [--title T] [--port-wait S] [--wait S] [--no-reload]` | `preview.open` | ✓ |
+| `phroura screenshot [<端口\|URL\|previewId>] [--delay MS] [--out PATH]` | `preview.screenshot` | ✓ |
+| `phroura open <路径[:行[:列]]>` | `file.open` | ✓ |
+| `phroura diff [<路径>] [--base REV] [--staged]` | `diff.open` | ✓ |
+| `phroura tunnel open <端口> [--local P] [--host H]` | `tunnel.open` | ✓ |
+| `phroura tunnel list` | `tunnel.list` | ✓ |
+| `phroura tunnel close <id\|端口>` | `tunnel.close` | ✓ |
+| `phroura secret request <NAME>... --why "…" [--multiline] [--global] [--ttl S]` | `secret.request` | ✓ |
+| `phroura pick --why "…" [--multiple] [--accept .png,.jpg] [--dest DIR]` | `file.pick` | ✓ |
+| `phroura download <路径> [--open]` | `file.download` | ✓ |
+| `phroura wait [<requestId>] [--timeout S]` | `request.wait` | ✓ |
+| `phroura cancel [<requestId>]` | `request.cancel` | ✓ |
+| `phroura copy [<文本>] [--label L]`（不给文本则读 stdin） | `clipboard.write` | ✓ |
+| `phroura notify <内容> [--title T] [--level L]` | `notify` | ✓ |
+| `phroura status <state> [--message M]` | `session.status` | ✓ |
+| `phroura hook claude\|codex` | `session.status` | ✓（不在线也退出码 0） |
+| `phroura secret run <NAME>... [--scope S] [--no-redact] -- <cmd> [args…]` | 本地执行 | ✗ |
+| `phroura secret list` | 本地执行 | ✗ |
+| `phroura secret path <NAME> [--scope S]` | 本地执行 | ✗ |
+| `phroura secret rm <NAME> [--scope S]` | 本地执行 | ✗ |
+| `phroura setup …` | 本地执行（§7.6） | ✗ |
+| `phroura version [--json]` | 本地执行 | ✗ |
+| `phroura serve --stdio [--tmux-socket PATH]` | 通道 B（终端内部使用） | — |
 
 - `version --json` 输出 `{"version": "0.1.0", "protocol": 1, "sha256": "<十六进制>"}`。`sha256` 是正在运行的可执行文件（`/proc/self/exe`）的哈希，终端部署时用它判断服务器上的 helper 是不是内嵌的那份（§3）；读不了时为空字符串。
 - 需要用户操作的命令，CLI 默认传 `wait: 60`，`--wait S` 可以覆盖。`preview` 也默认传 60：目标是否需要确认取决于终端的设置（§5.3），CLI 无从得知；不需要确认时终端忽略 `wait`。
@@ -994,28 +994,28 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 ### 7.2 输出
 
 - **stdout**：成功时输出简短的英文结果，方便 agent 阅读；`--json` 时输出原始 JSON。
-- **stderr**：错误输出为 `glaterm: <reason>: <message>`。
+- **stderr**：错误输出为 `phroura: <reason>: <message>`。
 - **收到 `request.pending` 时**，立即向 stderr 写一行并 flush：
   ```
-  glaterm: waiting for user (rq_7). If this command is killed by a timeout, run: glaterm wait rq_7
+  phroura: waiting for user (rq_7). If this command is killed by a timeout, run: phroura wait rq_7
   ```
-- **待处理结果**（`{"pending":true}`）：stdout 输出 `pending rq_7 — run: glaterm wait rq_7`，退出码 5。
+- **待处理结果**（`{"pending":true}`）：stdout 输出 `pending rq_7 — run: phroura wait rq_7`，退出码 5。
 
 示例：
 
 ```console
-$ glaterm preview 5173 --port-wait 30
-opened http://localhost:5173/ in glaterm (pv_3); tunnel remote:5173 -> local:5173
+$ phroura preview 5173 --port-wait 30
+opened http://localhost:5173/ in phroura (pv_3); tunnel remote:5173 -> local:5173
 
-$ glaterm screenshot
-saved /home/u/.glaterm/shots/20261031-203000-pv_3.png (2560x1600 @2x)
+$ phroura screenshot
+saved /home/u/.phroura/shots/20261031-203000-pv_3.png (2560x1600 @2x)
 
-$ glaterm secret request OPENAI_API_KEY --why "跑 embedding 测试"
-glaterm: waiting for user (rq_7). If this command is killed by a timeout, run: glaterm wait rq_7
-provided OPENAI_API_KEY (scope gt-web-1, expires 2026-11-01T20:30:00Z)
-use: glaterm secret run OPENAI_API_KEY -- <command>
+$ phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
+phroura: waiting for user (rq_7). If this command is killed by a timeout, run: phroura wait rq_7
+provided OPENAI_API_KEY (scope ph-web-1, expires 2026-11-01T20:30:00Z)
+use: phroura secret run OPENAI_API_KEY -- <command>
 
-$ glaterm secret run OPENAI_API_KEY -- npm test
+$ phroura secret run OPENAI_API_KEY -- npm test
 ```
 
 ### 7.3 退出码
@@ -1037,15 +1037,15 @@ $ glaterm secret run OPENAI_API_KEY -- npm test
    2. 否则用当前 tmux 会话（`tmux display -p -t $TMUX_PANE '#S'`，清洗规则见 §2），找不到再用 `global`；
    3. tmux 查询失败（例如在沙箱里）时，扫描所有 scope：恰好一个匹配 → 使用；多个匹配 → `ambiguous`，退出码 2，提示加 `--scope`。
 2. **过期**：已过期的值视为不存在，并顺手删除。
-3. **不存在**：退出码 6，提示 `glaterm secret request <NAME> --why "…"`。
+3. **不存在**：退出码 6，提示 `phroura secret request <NAME> --why "…"`。
 4. **注入**：值作为环境变量注入子进程，转发信号，退出码透传子进程的。
 5. **脱敏**：stdout 或 stderr 不是 TTY 时默认开启（agent 的 Bash 工具就属于这种情况）。子进程输出经管道过滤，把长度不少于 6 的值替换为 `[REDACTED:<NAME>]`。`--no-redact` 关闭。脱敏挡不住编码、截断、拆分后的值，它只是减少意外泄露。
 
 ### 7.5 `hook`
 
-- `glaterm hook claude`：从 stdin 读取 Claude Code 的 hook JSON，按 `hook_event_name` 映射到 `session.status`（附录 B）。
-- `glaterm hook codex`：Codex 的 `notify` 把事件 JSON 作为**最后一个命令行参数**传入。
-- **硬性要求**：总耗时不超过 1 秒；**无论成功失败都以退出码 0 退出**；**stdout 不输出任何内容**（Claude Code 会把部分 hook 的 stdout 加入对话上下文）；错误只写 `~/.glaterm/logs/hook.log`。
+- `phroura hook claude`：从 stdin 读取 Claude Code 的 hook JSON，按 `hook_event_name` 映射到 `session.status`（附录 B）。
+- `phroura hook codex`：Codex 的 `notify` 把事件 JSON 作为**最后一个命令行参数**传入。
+- **硬性要求**：总耗时不超过 1 秒；**无论成功失败都以退出码 0 退出**；**stdout 不输出任何内容**（Claude Code 会把部分 hook 的 stdout 加入对话上下文）；错误只写 `~/.phroura/logs/hook.log`。
 - stdin 最多读 64 KiB、最多等 300 毫秒（Claude Code 不一定关闭 stdin），读不完整或解析失败就什么都不发。连接、hello 和 `session.status` 共用剩下的时间。hello 的 `origin.via` 为 `"hook"`。
 - 终端不在线（socket 不存在、连不上）是常态，不记日志；其他失败在 `hook.log` 写一行定长消息加错误码，不写 hook 输入的任何内容、token 和 `message`。`hook.log` 超过 1 MiB 时改名为 `hook.log.1` 再写，打开方式同 `serve.log`（§6.11）。
 - `message` 截到 200 字符。映射不出 state 的事件什么都不发。
@@ -1053,7 +1053,7 @@ $ glaterm secret run OPENAI_API_KEY -- npm test
 ### 7.6 `setup`
 
 ```sh
-glaterm setup [--check | --dry-run] [--json] [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--tmux] [--no-agents]
+phroura setup [--check | --dry-run] [--json] [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--tmux] [--no-agents]
 ```
 
 本地安装 agent 的 hook 和说明，可选写入推荐的 tmux 配置，不连接终端，也不修改 PATH 或沙箱配置。目录参数支持 `--flag=value`，相对路径以当前目录为基准，不展开 `~`。`--claude-dir` 可重复，重复路径只处理一次；`--codex-dir` 最多一次。空目录参数、位置参数、未知参数和同时使用 `--check` / `--dry-run` 是用法错误。
@@ -1063,9 +1063,9 @@ glaterm setup [--check | --dry-run] [--json] [--claude-dir DIR]... [--codex-dir 
 终端经一次性 exec 调用 agent 目标时，总是显式传入绝对路径的 `--claude-dir` 和 `--codex-dir`，不依赖交互 shell 的环境变量；先用 `--check` 检查，用户点击后才执行写入。
 
 - **目标目录**：Claude Code 使用每个 `--claude-dir`；未给时使用非空 `$CLAUDE_CONFIG_DIR`，否则 `~/.claude`。Codex 使用 `--codex-dir`，否则非空 `$CODEX_HOME`，否则 `~/.codex`。home 由 `os.UserHomeDir()` 取得。不存在的配置目录报告 `skipped`，不创建；不是目录或无法访问则 `error`。仅在已有配置目录内创建说明所需的子目录。
-- **Claude hook**（除非 `--no-hooks`）：将附录 B 的六个事件合并进 `settings.json`，命令为 `$HOME/.glaterm/bin/glaterm hook claude`。每个事件的命令中已有 `glaterm hook claude` 子串时不追加，否则在事件数组末尾追加一个 hook；已有事件、其他 hook 和顶层键的值保留。保留顶层对象和 `hooks` 对象的键顺序，缺少的键按附录 B 的顺序追加。发生更改才输出两空格缩进和末尾换行；缺文件则创建只含 hooks 的文件。无效 JSON（包括注释）、重复的受编辑对象键或不符合 hook 对象/数组结构时报告 `error`，不写该文件，不输出配置内容。
-- **Codex hook**（除非 `--no-hooks`）：只处理 `config.toml` 的顶层 `notify` 行。没有时在第一个表之前插入 `notify = ["<home>/.glaterm/bin/glaterm", "hook", "codex"]`；没有表就追加。helper 路径为绝对路径，不用 `$HOME`（Codex 不展开它）。已有相同数组（允许空白、单引号和行尾注释）时不动；已有其他 notify、重复 notify 或无法安全识别的 notify 值则 `conflict`，告知 Codex notify 只有一个槽，需用户自己合并。只做文本处理，保留其他字节；无法安全定位顶层行时报告 `error`，不猜测修改。
-- **说明**（除非 `--no-docs`）：将内嵌 Claude skill 写入 `skills/glaterm/SKILL.md`；在 Codex `AGENTS.md` 中追加或替换 `<!-- glaterm:begin -->` … `<!-- glaterm:end -->` 块。追加时与原文空一行，替换时块外字节完全保留；标记不成对、重复或顺序错误则 `error`，不写。说明仅列当前实现的 ping、preview、wait、cancel、JSON 输出与退出码，其他命令逐步实现后补充。
+- **Claude hook**（除非 `--no-hooks`）：将附录 B 的六个事件合并进 `settings.json`，命令为 `$HOME/.phroura/bin/phroura hook claude`。每个事件的命令中已有 `phroura hook claude` 子串时不追加，否则在事件数组末尾追加一个 hook；已有事件、其他 hook 和顶层键的值保留。保留顶层对象和 `hooks` 对象的键顺序，缺少的键按附录 B 的顺序追加。发生更改才输出两空格缩进和末尾换行；缺文件则创建只含 hooks 的文件。无效 JSON（包括注释）、重复的受编辑对象键或不符合 hook 对象/数组结构时报告 `error`，不写该文件，不输出配置内容。
+- **Codex hook**（除非 `--no-hooks`）：只处理 `config.toml` 的顶层 `notify` 行。没有时在第一个表之前插入 `notify = ["<home>/.phroura/bin/phroura", "hook", "codex"]`；没有表就追加。helper 路径为绝对路径，不用 `$HOME`（Codex 不展开它）。已有相同数组（允许空白、单引号和行尾注释）时不动；已有其他 notify、重复 notify 或无法安全识别的 notify 值则 `conflict`，告知 Codex notify 只有一个槽，需用户自己合并。只做文本处理，保留其他字节；无法安全定位顶层行时报告 `error`，不猜测修改。
+- **说明**（除非 `--no-docs`）：将内嵌 Claude skill 写入 `skills/phroura/SKILL.md`；在 Codex `AGENTS.md` 中追加或替换 `<!-- phroura:begin -->` … `<!-- phroura:end -->` 块。追加时与原文空一行，替换时块外字节完全保留；标记不成对、重复或顺序错误则 `error`，不写。说明仅列当前实现的 ping、preview、wait、cancel、JSON 输出与退出码，其他命令逐步实现后补充。
 - **写入**：内容相同则完全不写；需要写时使用目标同目录的临时文件再 rename，保留原权限位，新文件权限为 `0600`。目标为符号链接时更新指向的文件，保留链接；悬空或循环链接报告 `error`。旧说明文件/块不备份。各文件独立执行：某个文件失败仍检查和处理其余目标，不提供跨文件事务；不支持与其他配置写入者并发修改。
 
 **tmux 目标**（`--tmux`，ADR-0007）：先经 LookPath 找 tmux，再读 `tmux -V`。未安装时 `skipped`，path 为 `""`，message 为 `tmux not installed`；`tmux next-3.5` 这类版本去掉 `next-` 后解析，`tmux master` 视为满足要求，其他不可解析版本为 error。版本早于 3.3 时 `skipped`，message 为 `tmux 3.3 or later required`，不写文件。配置文件依次选已存在的 `~/.tmux.conf`、`$XDG_CONFIG_HOME/tmux/tmux.conf`（变量非空且为绝对路径）、`~/.config/tmux/tmux.conf`；都不存在则新建 `~/.tmux.conf`。读取和写入前生成的新内容上限均为 1 MiB，超过为 error（`target file exceeds size limit`），不写。写入沿用上面的符号链接、原子 rename 和权限规则。
@@ -1073,14 +1073,14 @@ glaterm setup [--check | --dry-run] [--json] [--claude-dir DIR]... [--codex-dir 
 推荐配置和标记块固定为（5 行与终端展示共用 proto 的定义）：
 
 ```tmux
-# glaterm:begin
-# Managed by glaterm setup; this block is replaced on update.
+# phroura:begin
+# Managed by phroura setup; this block is replaced on update.
 set -s extended-keys on
 set -as terminal-features 'xterm*:extkeys'
 set -g allow-passthrough on
 set -g set-clipboard on
 set -g focus-events on
-# glaterm:end
+# phroura:end
 ```
 
 - 标记必须各占一行，成对、唯一且顺序正确，否则 error、不写；块内容完全一致才就绪，不同则过期。追加时与原文空一行，替换范围从 begin 标记文字的起点到 end 标记文字的终点，行首空白及 end 后的空白、CRLF 均留在块外，逐字节保留。
@@ -1096,7 +1096,7 @@ set -g focus-events on
 `--json` 的 stdout 是一个 JSON 对象（末尾换行），即使部分目标失败也完整输出：`mode` 为 `apply` / `check` / `dry-run`；`targets` 为数组，每项固定含 `agent`（`claude` / `codex`，tmux 目标为空）、`kind`（`hooks` / `docs` / `directory` / `tmux`）、`path`（绝对路径，tmux 不可用时可为空）、`status`、`action`（`none` / `create` / `update`）、`changed`（本次是否实际写入或执行 tmux set）和英文 `message`。状态：`ok`（已符合，包括执行成功）、`missing`（文件缺少）、`outdated`（需更新）、`conflict`、`skipped`、`error`。check / dry-run 的 `missing`、`outdated` 不算失败；apply 成功后状态为 `ok`，保留实际执行的 action。错误或冲突同时按 §7.2 写 stderr，固定诊断不包含配置值。
 
 ```json
-{"mode":"check","targets":[{"agent":"claude","kind":"hooks","path":"/home/u/.claude/settings.json","status":"outdated","action":"update","changed":false,"message":"update required"},{"agent":"claude","kind":"docs","path":"/home/u/.claude/skills/glaterm/SKILL.md","status":"missing","action":"create","changed":false,"message":"file missing"},{"agent":"codex","kind":"directory","path":"/home/u/.codex","status":"skipped","action":"none","changed":false,"message":"directory missing"}]}
+{"mode":"check","targets":[{"agent":"claude","kind":"hooks","path":"/home/u/.claude/settings.json","status":"outdated","action":"update","changed":false,"message":"update required"},{"agent":"claude","kind":"docs","path":"/home/u/.claude/skills/phroura/SKILL.md","status":"missing","action":"create","changed":false,"message":"file missing"},{"agent":"codex","kind":"directory","path":"/home/u/.codex","status":"skipped","action":"none","changed":false,"message":"directory missing"}]}
 ```
 
 tmux 目标的 agent 为空、kind 为 tmux，path 为配置绝对路径（未安装时为空）；仅此目标携带可选字段 options，出现时必须是 JSON 数组（不接受 null，非 tmux 目标不能带此字段），数组元素只可能为 extended-keys、terminal-features、allow-passthrough、set-clipboard、focus-events，不重复。新增可选字段不升协议版本。例如：
@@ -1127,15 +1127,15 @@ tmux 目标的 agent 为空、kind 为 tmux，path 为配置绝对路径（未�
 
 ## 附录 A：完整交互示例
 
-agent 运行 `glaterm secret request OPENAI_API_KEY --why "跑 embedding 测试"`，用户在 20 秒后填写：
+agent 运行 `phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"`，用户在 20 秒后填写：
 
 ```jsonc
 → {"jsonrpc":"2.0","id":0,"method":"hello","params":{"protocol":1,"helper":"0.1.0","token":"q3V…","origin":{"pid":48211,"cwd":"/home/u/proj","tmux":{"pane":"%3","socket":"/tmp/tmux-1000/default"},"tab":null,"agent":{"kind":"claude","name":"claude","pid":47002,"cwd":"/home/u/proj"},"via":"cli"}}}
-← {"jsonrpc":"2.0","id":0,"result":{"protocol":1,"terminal":"0.1.0","methods":["…"],"session":{"name":"gt-web-1","tab":"t_2","visible":false}}}
+← {"jsonrpc":"2.0","id":0,"result":{"protocol":1,"terminal":"0.1.0","methods":["…"],"session":{"name":"ph-web-1","tab":"t_2","visible":false}}}
 → {"jsonrpc":"2.0","id":1,"method":"secret.request","params":{"names":["OPENAI_API_KEY"],"why":"跑 embedding 测试","wait":60}}
 ← {"jsonrpc":"2.0","method":"request.pending","params":{"requestId":"rq_7","kind":"input","method":"secret.request"}}
-   …… 用户切到 gt-web-1，看到表单，填写并提交 ……
-← {"jsonrpc":"2.0","id":1,"result":{"requestId":"rq_7","secrets":[{"name":"OPENAI_API_KEY","scope":"gt-web-1","path":"/dev/shm/glaterm-1000/secrets/gt-web-1/OPENAI_API_KEY","expiresAt":"2026-11-01T20:30:00Z"}],"usage":"glaterm secret run OPENAI_API_KEY -- <command>"}}
+   …… 用户切到 ph-web-1，看到表单，填写并提交 ……
+← {"jsonrpc":"2.0","id":1,"result":{"requestId":"rq_7","secrets":[{"name":"OPENAI_API_KEY","scope":"ph-web-1","path":"/dev/shm/phroura-1000/secrets/ph-web-1/OPENAI_API_KEY","expiresAt":"2026-11-01T20:30:00Z"}],"usage":"phroura secret run OPENAI_API_KEY -- <command>"}}
 ```
 
 如果用户 60 秒内没有处理，最后一条变为：
@@ -1144,7 +1144,7 @@ agent 运行 `glaterm secret request OPENAI_API_KEY --why "跑 embedding 测试"
 ← {"jsonrpc":"2.0","id":1,"result":{"pending":true,"requestId":"rq_7"}}
 ```
 
-之后 agent 运行 `glaterm wait rq_7` 继续等待。
+之后 agent 运行 `phroura wait rq_7` 继续等待。
 
 非回环预览、取回结果和取消的消息示例：
 
@@ -1162,19 +1162,19 @@ agent 运行 `glaterm secret request OPENAI_API_KEY --why "跑 embedding 测试"
 
 ## 附录 B：hook 配置
 
-`glaterm setup` 会写入这些配置，目标目录和合并规则见 §7.6。
+`phroura setup` 会写入这些配置，目标目录和合并规则见 §7.6。
 
 ### Claude Code（`~/.claude/settings.json`）
 
 ```json
 {
   "hooks": {
-    "SessionStart":     [{"hooks": [{"type": "command", "command": "$HOME/.glaterm/bin/glaterm hook claude"}]}],
-    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "$HOME/.glaterm/bin/glaterm hook claude"}]}],
-    "PostToolUse":      [{"hooks": [{"type": "command", "command": "$HOME/.glaterm/bin/glaterm hook claude"}]}],
-    "Notification":     [{"hooks": [{"type": "command", "command": "$HOME/.glaterm/bin/glaterm hook claude"}]}],
-    "Stop":             [{"hooks": [{"type": "command", "command": "$HOME/.glaterm/bin/glaterm hook claude"}]}],
-    "SessionEnd":       [{"hooks": [{"type": "command", "command": "$HOME/.glaterm/bin/glaterm hook claude"}]}]
+    "SessionStart":     [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
+    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
+    "PostToolUse":      [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
+    "Notification":     [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
+    "Stop":             [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
+    "SessionEnd":       [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}]
   }
 }
 ```
@@ -1195,7 +1195,7 @@ agent 运行 `glaterm secret request OPENAI_API_KEY --why "跑 embedding 测试"
 ### Codex（`~/.codex/config.toml`）
 
 ```toml
-notify = ["/home/u/.glaterm/bin/glaterm", "hook", "codex"]
+notify = ["/home/u/.phroura/bin/phroura", "hook", "codex"]
 ```
 
 设了 `CODEX_HOME` 时写进 `$CODEX_HOME/config.toml`。事件 JSON 里 `type` 为 `agent-turn-complete` 的映射为 `idle`，`agent` 取 `{"kind": "codex", "sessionId": <thread-id>, "cwd": <cwd>}`（字段名是连字符的 `thread-id`）；其他 `type` 不发。Codex 的事件较少，`running` / `waiting` 状态无法完整获得，左栏对 Codex 会话只显示粗粒度状态。
@@ -1204,18 +1204,18 @@ notify = ["/home/u/.glaterm/bin/glaterm", "hook", "codex"]
 
 ## 附录 C：给 agent 的说明（skill / AGENTS.md）要点
 
-`glaterm setup` 会安装这些说明；当前仅安装已实现命令的子集，见 §7.6。完整要点保留如下：
+`phroura setup` 会安装这些说明；当前仅安装已实现命令的子集，见 §7.6。完整要点保留如下：
 
-- **先探测**：`glaterm ping` 退出码为 3 表示不在 glaterm 中，后续静默跳过所有 glaterm 命令，不要报错打扰用户。例外是 stderr 说 socket 被拦（`operation not permitted`）：那是 agent 的沙箱拦住了，要在沙箱外重跑（§5.1）。
-- **启动 dev server 后**：`glaterm preview <端口> --port-wait 30`。
-- **改完 UI 后**：`glaterm screenshot`，再读取返回路径的图片自查效果。
-- **需要密钥时**：`glaterm secret request NAME --why "…"`，用 `glaterm secret run NAME -- <cmd>` 使用；**不要 cat、echo、打印 secret 文件**。
-- **命令被超时杀掉时**：从输出中找 requestId，运行 `glaterm wait <id>`；找不到 ID 就直接运行 `glaterm wait`。
-- **让用户看某处代码或变更时**：`glaterm open file:line` / `glaterm diff`。
-- **长任务完成或失败时**：`glaterm notify`。
+- **先探测**：`phroura ping` 退出码为 3 表示不在 Phroura 中，后续静默跳过所有 `phroura` 命令，不要报错打扰用户。例外是 stderr 说 socket 被拦（`operation not permitted`）：那是 agent 的沙箱拦住了，要在沙箱外重跑（§5.1）。
+- **启动 dev server 后**：`phroura preview <端口> --port-wait 30`。
+- **改完 UI 后**：`phroura screenshot`，再读取返回路径的图片自查效果。
+- **需要密钥时**：`phroura secret request NAME --why "…"`，用 `phroura secret run NAME -- <cmd>` 使用；**不要 cat、echo、打印 secret 文件**。
+- **命令被超时杀掉时**：从输出中找 requestId，运行 `phroura wait <id>`；找不到 ID 就直接运行 `phroura wait`。
+- **让用户看某处代码或变更时**：`phroura open file:line` / `phroura diff`。
+- **长任务完成或失败时**：`phroura notify`。
 - **沙箱配置**（`spikes/03-agent-sandbox`）：沙箱默认拦住通道 A 的 socket，要用户配置，或者每次批准沙箱外执行。
-  - Codex 的 `read-only`、`workspace-write` 都连不上（seccomp 对 `connect` 返回 `EPERM`，与路径和可写目录无关）。推荐在 `~/.codex/rules/` 里用 `prefix_rule(pattern=["glaterm", ["ping", "preview"]], decision="allow")` 让 glaterm 的命令在沙箱外执行（实测在真实会话里生效，Codex 把命令包成 `bash -lc` 也照样命中；项目里的 `.codex/rules/` 只在受信任的项目里加载），以后实现一个命令就加进列表；`secret run` 会在沙箱外执行任意命令，不能放进去。打开沙箱网络（`network.enabled`）也能连上，但整个沙箱随之能联网。规则按命令名匹配，所以 glaterm 要在 PATH 里（§3 第 5 条），用绝对路径调用不会命中。
-  - Claude Code（Linux）开沙箱时：`sandbox.excludedCommands` 加 `"glaterm *"`，让它在沙箱外运行；或者 `sandbox.network.allowAllUnixSockets: true`，但它放开所有 Unix socket（含 docker.sock、ssh-agent）。按路径放行的 `allowUnixSockets` 只在 macOS 生效。两种写法都实测过；沙箱要 `bubblewrap` 和 `socat` 才起得来，缺 `socat` 时 Claude Code 只警告、不开沙箱。
+  - Codex 的 `read-only`、`workspace-write` 都连不上（seccomp 对 `connect` 返回 `EPERM`，与路径和可写目录无关）。推荐在 `~/.codex/rules/` 里用 `prefix_rule(pattern=["phroura", ["ping", "preview"]], decision="allow")` 让 `phroura` 的命令在沙箱外执行（实测在真实会话里生效，Codex 把命令包成 `bash -lc` 也照样命中；项目里的 `.codex/rules/` 只在受信任的项目里加载），以后实现一个命令就加进列表；`secret run` 会在沙箱外执行任意命令，不能放进去。打开沙箱网络（`network.enabled`）也能连上，但整个沙箱随之能联网。规则按命令名匹配，所以 `phroura` 要在 PATH 里（§3 第 5 条），用绝对路径调用不会命中。
+  - Claude Code（Linux）开沙箱时：`sandbox.excludedCommands` 加 `"phroura *"`，让它在沙箱外运行；或者 `sandbox.network.allowAllUnixSockets: true`，但它放开所有 Unix socket（含 docker.sock、ssh-agent）。按路径放行的 `allowUnixSockets` 只在 macOS 生效。两种写法都实测过；沙箱要 `bubblewrap` 和 `socat` 才起得来，缺 `socat` 时 Claude Code 只警告、不开沙箱。
 
 ---
 
@@ -1224,7 +1224,7 @@ notify = ["/home/u/.glaterm/bin/glaterm", "hook", "codex"]
 预留给通道 A 不可用的场景（例如嵌套 SSH 到别的机器），只允许 `auto` 级的即发即弃方法（`notify`、`session.status`、`file.open`、`preview.open` 的回环目标），没有响应。
 
 ```
-ESC ] 7717 ; glaterm ; <base64url(JSON-RPC 通知)> ESC \
+ESC ] 7717 ; phroura ; <base64url(JSON-RPC 通知)> ESC \
 ```
 
 - tmux 内需要包装成 `ESC P tmux; ESC ESC ] 7717 ; … ESC ESC \ ESC \`，并开启 `allow-passthrough`。
@@ -1238,7 +1238,7 @@ ESC ] 7717 ; glaterm ; <base64url(JSON-RPC 通知)> ESC \
 1. **WebView 隐藏时能否加载和截图**（已实测，`spikes/02-background-web`）：后台的网页照常加载。截图不行：这一帧没有建 WebView 元素时，CapturePage 一直不返回，直到页面重新可见；从没显示过的页面返回的是 WebView2 默认尺寸的空白旧帧。照常布局再用不透明元素盖住时，截图正常、用户看不到变化，`preview.screenshot` 用这个办法截后台页面（见该方法的说明）。150% 缩放和窗口最小化时临时挂载的情形没有测。
 2. **Codex 沙箱**（已实测，`spikes/03-agent-sandbox`）：`read-only`、`workspace-write` 下连不上，`connect` 返回 `EPERM`；用户要配 `prefix_rule` 或打开沙箱网络，否则只能每次批准沙箱外执行（附录 C）。Claude Code 沙箱生效时同样拦（`EPERM`），`excludedCommands` 和 `allowAllUnixSockets` 两种放行都实测有效。
 3. **Codex 命令超时**：Codex 的命令默认超时可能短于 CLI 默认的 `--wait 60`。目前靠 `request.pending` 先打印 requestId 来兜底，需要实测 Codex 被超时杀掉时是否保留部分输出。
-4. **截图存放位置**：默认放在 `~/.glaterm/shots`。Claude Code 读取工作区以外的路径可能需要权限确认；是否改为默认存到项目内的 `.glaterm/`（并自动写入 `.gitignore`）。
+4. **截图存放位置**：默认放在 `~/.phroura/shots`。Claude Code 读取工作区以外的路径可能需要权限确认；是否改为默认存到项目内的 `.phroura/`（并自动写入 `.gitignore`）。
 5. **v2 预览能力**：`preview.console`（取页面 console 和报错）、`preview.eval`、`preview.setViewport` 是否进入 v2。取决于 mygo 是否支持页面初始化脚本。
-6. **多个配置目录下的恢复**：claudeswitch 这类在多个 `CLAUDE_CONFIG_DIR` 之间轮换的工具，恢复另一个目录里记录的会话时，是否要显式指定目录（比如恢复命令支持 `{root}` 占位，写成 `CLAUDE_CONFIG_DIR={root} command claude --resume {id}`，或者用工具自己的参数），需要在做 `sessions.list` 时实测。还要确认这类工具同步配置时会不会覆盖 glaterm 写入的 hook。
+6. **多个配置目录下的恢复**：claudeswitch 这类在多个 `CLAUDE_CONFIG_DIR` 之间轮换的工具，恢复另一个目录里记录的会话时，是否要显式指定目录（比如恢复命令支持 `{root}` 占位，写成 `CLAUDE_CONFIG_DIR={root} command claude --resume {id}`，或者用工具自己的参数），需要在做 `sessions.list` 时实测。还要确认这类工具同步配置时会不会覆盖 Phroura 写入的 hook。
 7. **`input` 被吞掉**：`tmux.newSession` 的 `input` 在 shell 读完配置前就进了输入缓冲，启动脚本很慢、读 stdin 或清空输入缓冲时可能丢失（ADR-0006）。实现时用慢启动的 rc 实测，必要时改成等窗格出现提示符再发。

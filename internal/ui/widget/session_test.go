@@ -8,10 +8,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/uitest"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
+	"phroura/internal/ui/widget"
 )
 
 // testSessions has a session in each state of §9.2. The waiting one's
@@ -241,7 +241,7 @@ func TestSessionRowAmbient(t *testing.T) {
 	}
 }
 
-// Every state, in every mode and locale, the pointer on a row. With GLATERM_SHOTS set it saves sessions-<env>.png.
+// Every state, in every mode and locale, the pointer on a row. With PHROURA_SHOTS set it saves sessions-<env>.png.
 func TestSessionRowShots(t *testing.T) {
 	for _, env := range uitest.Envs {
 		t.Run(env.String(), func(t *testing.T) {

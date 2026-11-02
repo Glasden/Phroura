@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"glaterm/internal/localstate"
-	"glaterm/internal/sshx"
-	"glaterm/internal/ui/view"
+	"phroura/internal/localstate"
+	"phroura/internal/sshx"
+	"phroura/internal/ui/view"
 )
 
 // ShellOptions configures one window and the Apps it creates.

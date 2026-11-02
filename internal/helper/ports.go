@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func portKey(p proto.Port) proto.PortAddress { return proto.PortAddress{Port: p.Port, Host: p.Host} }

@@ -3,7 +3,7 @@ package widget
 import (
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/theme"
+	"phroura/internal/ui/theme"
 )
 
 // segmentMatch identifies a segmented control's indicator from frame to

@@ -145,11 +145,11 @@ func sheet(c *ui.Context) {
 	})
 }
 
-// The sheet renders in both modes; with GLATERM_SHOTS set to a directory
+// The sheet renders in both modes; with PHROURA_SHOTS set to a directory
 // it writes theme-dark.png and theme-light.png there to look at.
 func TestSheet(t *testing.T) {
 	tt := ui.NewTester(sheet, 1280, 560)
-	dir := os.Getenv("GLATERM_SHOTS")
+	dir := os.Getenv("PHROURA_SHOTS")
 	for _, dark := range []bool{true, false} {
 		tt.SetDark(dark)
 		tt.Frame()

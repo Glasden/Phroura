@@ -11,15 +11,15 @@ import (
 	"strings"
 	"unicode"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
-const tmuxSetupBegin = "# glaterm:begin"
-const tmuxSetupEnd = "# glaterm:end"
+const tmuxSetupBegin = "# phroura:begin"
+const tmuxSetupEnd = "# phroura:end"
 const tmuxSetupLimit = 1 << 20
 
 func tmuxSetupBlock() string {
-	return tmuxSetupBegin + "\n# Managed by glaterm setup; this block is replaced on update.\n" + proto.TmuxRecommendedConfig() + "\n" + tmuxSetupEnd
+	return tmuxSetupBegin + "\n# Managed by phroura setup; this block is replaced on update.\n" + proto.TmuxRecommendedConfig() + "\n" + tmuxSetupEnd
 }
 
 // Offsets cover only the marker text, retaining indentation and the end
@@ -333,7 +333,7 @@ func (c *cli) checkTmuxSetup(home string) (s tmuxSetupState) {
 	}
 	s.begin, s.end, err = tmuxSetupMarkers(s.old)
 	if err != nil {
-		return fail("invalid glaterm tmux markers")
+		return fail("invalid phroura tmux markers")
 	}
 	s.ready = s.begin >= 0 && string(s.old[s.begin:s.end]) == tmuxSetupBlock()
 	before, after := s.old, []byte(nil)

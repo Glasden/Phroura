@@ -7,11 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"glaterm/internal/chanb"
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/view"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/chanb"
+	"phroura/internal/proto"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
 )
 
 // newSessionTimeout bounds tmux.newSession, a few tmux commands on the

@@ -3,7 +3,7 @@ package chana
 import (
 	"testing"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func TestPermissionLevelsAndFloors(t *testing.T) {
@@ -80,7 +80,7 @@ func TestPermissionLoopbackLiterals(t *testing.T) {
 func TestOriginKey(t *testing.T) {
 	tab := "t_1"
 	o := proto.Origin{PID: 5, CWD: "/origin", Agent: &proto.AgentOrigin{PID: 7, CWD: "/agent"}, Tab: &tab, Tmux: &proto.TmuxOrigin{Pane: "%1", Socket: "/sock"}}
-	session := &proto.SessionInfo{Name: "gt-web-1"}
+	session := &proto.SessionInfo{Name: "ph-web-1"}
 	keys := []string{OriginKey(o, session), OriginKey(o, nil)}
 	o.Tmux = nil
 	keys = append(keys, OriginKey(o, nil))

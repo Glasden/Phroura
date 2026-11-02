@@ -1,4 +1,4 @@
-// Package view builds glaterm's window from a model of what it shows
+// Package view builds Phroura's window from a model of what it shows
 // (docs/DESIGN.md §2, §3, §9, §11): the title bar, the three panes, the
 // activity drawer, the request cards, the status bar and the settings
 // page.
@@ -21,8 +21,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/widget"
 )
 
 // Page is what the window shows between its title bar and status bar.
@@ -671,7 +671,7 @@ type Settings struct {
 	Agents []Agent
 }
 
-// Agent is an agent glaterm starts sessions of (§11.2, ADR-0006).
+// Agent is an agent Phroura starts sessions of (§11.2, ADR-0006).
 type Agent struct {
 	Kind string     // the protocol's agent kind: "claude", "codex"
 	Name string     // as the interface says it, not translated
@@ -847,7 +847,7 @@ const (
 	// DoNewSession makes a session in Project at Dir, or in the shown
 	// one's, running Agent's launch command (§9.13, ADR-0006), or only
 	// the login shell for no Agent. Name names it, else it is
-	// gt-<project>-<n>.
+	// ph-<project>-<n>.
 	DoNewSession
 	DoRenameSession // rename Session to Name, as the user typed it
 	DoCloseSession  // end Session, as the user confirmed (§9.13)

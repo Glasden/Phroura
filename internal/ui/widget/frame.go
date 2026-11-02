@@ -1,4 +1,4 @@
-// Package widget holds glaterm's base components (docs/DESIGN.md §9):
+// Package widget holds Phroura's base components (docs/DESIGN.md §9):
 // controls drawn on mygo's *Base parts with the theme's tokens only, and
 // Frame, which every root view runs through.
 package widget
@@ -6,7 +6,7 @@ package widget
 import (
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/theme"
+	"phroura/internal/ui/theme"
 )
 
 // Frame runs one frame of a window's root view (docs/DESIGN.md §4.2): it

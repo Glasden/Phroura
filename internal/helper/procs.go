@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strconv"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 type paneProcess struct {

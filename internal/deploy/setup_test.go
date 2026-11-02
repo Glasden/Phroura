@@ -17,7 +17,7 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 // An isolated SSH peer, never the machine's sshd or real agent directories.

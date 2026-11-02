@@ -16,11 +16,11 @@ import (
 
 	"github.com/pkg/sftp"
 
-	"glaterm/internal/chanb"
-	"glaterm/internal/fsx"
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/view"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/chanb"
+	"phroura/internal/fsx"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
 )
 
 // browseServer extends the file fixture with shallow listings. Its maps are

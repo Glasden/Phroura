@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/version"
+	"phroura/internal/proto"
+	"phroura/internal/version"
 )
 
 func receive[T any](t *testing.T, ch <-chan T) T {
@@ -513,7 +513,7 @@ func TestSessionCalls(t *testing.T) {
 	defer func() { c.Close(); f.stopped(t) }()
 	r.state(t, Ready)
 	p := proto.TmuxNewSessionParams{
-		Name: "gt-test-1", CWD: "/home/test/project", Input: "sentinel-input-value",
+		Name: "ph-test-1", CWD: "/home/test/project", Input: "sentinel-input-value",
 		Env: map[string]string{"TEST": "sentinel-env-value"}, Options: map[string]string{"status": "off"},
 	}
 	result, err := c.NewSession(ctx, p)
@@ -668,9 +668,9 @@ func TestServeCommand(t *testing.T) {
 		o    Options
 		want string
 	}{
-		{Options{HelperPath: "/home/u/glaterm"}, "'/home/u/glaterm' serve --stdio"},
-		{Options{HelperPath: "/home/u's dir/glaterm", TmuxSocket: "/tmp/tmux's $(ignored); socket"},
-			"'/home/u'\\''s dir/glaterm' serve --stdio --tmux-socket '/tmp/tmux'\\''s $(ignored); socket'"},
+		{Options{HelperPath: "/home/u/phroura"}, "'/home/u/phroura' serve --stdio"},
+		{Options{HelperPath: "/home/u's dir/phroura", TmuxSocket: "/tmp/tmux's $(ignored); socket"},
+			"'/home/u'\\''s dir/phroura' serve --stdio --tmux-socket '/tmp/tmux'\\''s $(ignored); socket'"},
 	} {
 		if got := serveCommand(tc.o); got != tc.want {
 			t.Fatalf("command = %q, want %q", got, tc.want)

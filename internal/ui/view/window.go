@@ -7,11 +7,11 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/textsafe"
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/textsafe"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/widget"
 )
 
 // Window builds the window's content (§2.1): the title bar, the page and
@@ -55,7 +55,7 @@ func titleBar(c *ui.Context, t *theme.Tokens, m *Model) {
 			if m.Page == PageSettings {
 				// In line with the settings navigation's text.
 				ui.Row(c).Padding(0, 0, 0, theme.Space(2)).Children(func() {
-					crumbs(c, t, "glaterm", tx.SettingsTitle())
+					crumbs(c, t, "Phroura", tx.SettingsTitle())
 				})
 				return
 			}

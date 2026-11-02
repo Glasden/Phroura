@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func (e Env) shmDir() string {
@@ -26,7 +26,7 @@ func (e Env) shmDir() string {
 	if e.Getuid != nil {
 		uid = e.Getuid()
 	}
-	return path.Join(root, "glaterm-"+strconv.Itoa(uid))
+	return path.Join(root, "phroura-"+strconv.Itoa(uid))
 }
 
 // Hold each directory open and address children through its descriptor. Renaming

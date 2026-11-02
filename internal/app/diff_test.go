@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/chanb"
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/view"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/chanb"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
 )
 
 // diffServe runs the real channel B client against controllable protocol replies.

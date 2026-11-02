@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"testing"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func TestFSNonrecursivePollMetadataAndNoGit(t *testing.T) {

@@ -20,7 +20,7 @@ type parsedArgs struct {
 
 // parseArgs parses the arguments of a command. Flags may come before,
 // between or after positional arguments, as agents write
-// "glaterm preview 5173 --port-wait 30"; a value follows its flag as
+// "phroura preview 5173 --port-wait 30"; a value follows its flag as
 // "--flag value" or "--flag=value". "--" ends the flags. A repeated flag
 // keeps its last value.
 func parseArgs(args []string, spec flagSpec) (*parsedArgs, error) {

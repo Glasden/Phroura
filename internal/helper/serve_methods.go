@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 // Decode errors can quote JSON field names. Keep requests containing secret

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 // portsSubscription belongs to one serve and is guarded by callbacks.

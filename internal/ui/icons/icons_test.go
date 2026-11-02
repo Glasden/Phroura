@@ -316,7 +316,7 @@ func TestLicense(t *testing.T) {
 }
 
 // One labeled 16px icon per cell, including both brands, with inherited
-// text color on light and dark backgrounds. GLATERM_SHOTS optionally exports the sheet for visual review.
+// text color on light and dark backgrounds. PHROURA_SHOTS optionally exports the sheet for visual review.
 func TestRender(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {
 		t.Run(mode, func(t *testing.T) { renderIcons(t, mode == "dark") })
@@ -364,7 +364,7 @@ func renderIcons(t *testing.T, dark bool) {
 			t.Errorf("%s: no pixels in the inherited text color direction in icon bounds", n)
 		}
 	}
-	if dir := os.Getenv("GLATERM_SHOTS"); dir != "" {
+	if dir := os.Getenv("PHROURA_SHOTS"); dir != "" {
 		filename := "icons-preview.png"
 		if dark {
 			filename = "icons-preview-dark.png"

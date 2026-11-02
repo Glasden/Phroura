@@ -178,8 +178,8 @@ func TestRenameFallbackRollsBack(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const target = "/glaterm"
-	const tmp = "/.glaterm.tmp-test"
+	const target = "/phroura"
+	const tmp = "/.phroura.tmp-test"
 	write(target, "original helper")
 	write(tmp, "replacement")
 	serverNow := time.Unix(1800000000, 0)

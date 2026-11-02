@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func permissionHarness(t *testing.T, tweak func(*Channel)) (*harness, <-chan PendingRequest, *fakeHost) {
@@ -430,7 +430,7 @@ func TestGrantsPersistAcrossConnections(t *testing.T) {
 		t.Fatal("reconnect lost grant")
 	default:
 	}
-	if policy.allowed("gt-test-1", "tunnel.open", "example.com") {
+	if policy.allowed("ph-test-1", "tunnel.open", "example.com") {
 		t.Fatal("grant leaked across methods")
 	}
 }

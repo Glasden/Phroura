@@ -6,18 +6,18 @@ import (
 	"strings"
 	"testing"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 func TestStatus(t *testing.T) {
-	for _, session := range []*proto.SessionInfo{nil, {Name: "gt-web-1"}} {
+	for _, session := range []*proto.SessionInfo{nil, {Name: "ph-web-1"}} {
 		f := newHookTerminal(t, fakeOpts{session: session})
 		for _, state := range []string{proto.StateRunning, proto.StateWaiting, proto.StateIdle, proto.StateEnded, proto.StateError} {
 			message := strings.Repeat("中🙂", 100)
 			code, out, errOut := f.runIn(t, hookEnv(f), "status", state, "--message", message)
 			want := "status " + state + " reported (no session)\n"
 			if session != nil {
-				want = "status " + state + " reported (session gt-web-1)\n"
+				want = "status " + state + " reported (session ph-web-1)\n"
 			}
 			if code != 0 || out != want || errOut != "" {
 				t.Errorf("status %s: %d %q %q, want %q", state, code, out, errOut, want)
@@ -59,7 +59,7 @@ func TestStatusUsage(t *testing.T) {
 		{"status", "waiting", "--message", string([]byte{0xff})},
 	} {
 		code, out, errOut := f.runIn(t, hookEnv(f), args...)
-		if code != proto.ExitUsage || out != "" || !strings.HasPrefix(errOut, "glaterm: usage: ") || !strings.HasSuffix(errOut, usageStatus+"\n") {
+		if code != proto.ExitUsage || out != "" || !strings.HasPrefix(errOut, "phroura: usage: ") || !strings.HasSuffix(errOut, usageStatus+"\n") {
 			t.Errorf("%v: %d %q %q", args, code, out, errOut)
 		}
 	}
@@ -76,7 +76,7 @@ func TestStatusOffline(t *testing.T) {
 	e := testEnv(map[string]string{"HOME": t.TempDir()})
 	for _, args := range [][]string{{"status", "waiting"}, {"status", "idle", "--json"}} {
 		code, out, errOut := runCLI(t, e, args...)
-		if code != proto.ExitNotConnected || out != "" || errOut != "glaterm: not connected\n" {
+		if code != proto.ExitNotConnected || out != "" || errOut != "phroura: not connected\n" {
 			t.Errorf("offline status: %d %q %q", code, out, errOut)
 		}
 	}
@@ -87,7 +87,7 @@ func TestStatusBadAnswer(t *testing.T) {
 		return []int{1}, nil
 	}})
 	code, out, errOut := f.runIn(t, hookEnv(f), "status", "idle")
-	if code != proto.ExitError || out != "" || errOut != "glaterm: invalid answer from glaterm\n" {
+	if code != proto.ExitError || out != "" || errOut != "phroura: invalid answer from phroura\n" {
 		t.Errorf("bad status answer: %d %q %q", code, out, errOut)
 	}
 }

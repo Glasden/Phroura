@@ -6,16 +6,16 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/uitest"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
+	"phroura/internal/ui/widget"
 )
 
 // The reference screens (docs/DESIGN.md §12 level 2, §13): the main window
 // in each of the drawer's states, the settings page, the request cards and
-// the empty window, in both modes and every language. With GLATERM_SHOTS
+// the empty window, in both modes and every language. With PHROURA_SHOTS
 // set they are written there; docs/screens holds them as the baseline.
 
 // screen is a reference screen: its model, built on the first frame, when
@@ -131,10 +131,10 @@ var screens = []screen{
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, false)
 			m.ChannelA = ChanAUnavailable
-			m.Ended = map[string]bool{"gt-atlas-1": true}
+			m.Ended = map[string]bool{"ph-atlas-1": true}
 			p := m.Right.Tabs[0].Preview
 			p.State, p.Failure = PreviewFailed, "ERR_CONNECTION_REFUSED"
-			m.Activity = append(m.Activity, Activity{Time: at(14, 12), Session: "gt-atlas-1", Kind: ActPreview,
+			m.Activity = append(m.Activity, Activity{Time: at(14, 12), Session: "ph-atlas-1", Kind: ActPreview,
 				Title: "Admin", Detail: "http://localhost:5174/admin", Error: "port_not_listening"})
 			return m
 		},
@@ -151,7 +151,7 @@ var screens = []screen{
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.PreviewSlow()} }},
 	// The left column's + open (§9.13): the shown session's project, the
-	// first agent on the projects' rows, a free gt- name.
+	// first agent on the projects' rows, a free ph- name.
 	{name: "sessions-new", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, false)
@@ -166,18 +166,18 @@ var screens = []screen{
 	{name: "sessions-close", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, false)
-			askClose(m, "gt-api-3")
+			askClose(m, "ph-api-3")
 			return m
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SessionCloseTitle("gt-api-3"), tx.SessionCloseBody(), tx.SessionMenuClose(), tx.DialogCancel()}
+			return []string{tx.SessionCloseTitle("ph-api-3"), tx.SessionCloseBody(), tx.SessionMenuClose(), tx.DialogCancel()}
 		}},
 	// Renaming to a name another session has.
 	{name: "sessions-rename", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, false)
-			askRename(m, "gt-api-3")
-			m.forms.rename = "gt-api-1"
+			askRename(m, "ph-api-3")
+			m.forms.rename = "ph-api-1"
 			return m
 		},
 		want: func(tx locales.Messages) []string {

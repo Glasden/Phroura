@@ -23,7 +23,7 @@ import (
 	"golang.org/x/net/idna"
 )
 
-// URL 是 glaterm 显示的 URL：没有 userinfo，主机采用 ASCII 形式。
+// URL 是 Phroura 显示的 URL：没有 userinfo，主机采用 ASCII 形式。
 // 应通过 Parse 构造；String 和 Activity 不校验手动填入的字段。
 type URL struct {
 	Scheme   string // 小写。

@@ -14,16 +14,16 @@ import (
 
 	"github.com/pkg/sftp"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/sshx"
-	"glaterm/internal/version"
+	"phroura/internal/proto"
+	"phroura/internal/sshx"
+	"phroura/internal/version"
 )
 
 // TestIntegration deploys only into its unique directory under home. The
-// user's live ~/.glaterm and shell configuration are never touched.
+// user's live ~/.phroura and shell configuration are never touched.
 func TestIntegration(t *testing.T) {
-	if os.Getenv("GLATERM_IT_SSH") != "1" {
-		t.Skip("set GLATERM_IT_SSH=1")
+	if os.Getenv("PHROURA_IT_SSH") != "1" {
+		t.Skip("set PHROURA_IT_SSH=1")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -33,9 +33,9 @@ func TestIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keyPath := os.Getenv("GLATERM_IT_KEY")
+	keyPath := os.Getenv("PHROURA_IT_KEY")
 	if keyPath == "" {
-		keyPath = path.Join(home, ".ssh", "glaterm_test_ed25519")
+		keyPath = path.Join(home, ".ssh", "phroura_test_ed25519")
 	}
 	cfg, err := sshx.ParseConfig(strings.NewReader(fmt.Sprintf("Host it\n HostName 127.0.0.1\n User %s\n IdentityFile %s\n", u.Username, keyPath)), home)
 	if err != nil {
@@ -48,8 +48,8 @@ func TestIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	bin := path.Join(t.TempDir(), "glaterm-helper")
-	build := exec.CommandContext(ctx, "go", "build", "-trimpath", "-o", bin, "./cmd/glaterm-helper")
+	bin := path.Join(t.TempDir(), "phroura-helper")
+	build := exec.CommandContext(ctx, "go", "build", "-trimpath", "-o", bin, "./cmd/phroura-helper")
 	build.Dir = "../.."
 	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+runtime.GOARCH)
 	if out, err := build.CombinedOutput(); err != nil {
@@ -59,7 +59,7 @@ func TestIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := fmt.Sprintf(".glaterm-it-deploy-%d", time.Now().UnixNano())
+	base := fmt.Sprintf(".phroura-it-deploy-%d", time.Now().UnixNano())
 	sc, err := sftp.NewClient(client)
 	if err != nil {
 		t.Fatal(err)

@@ -7,10 +7,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/textsafe"
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
+	"phroura/internal/textsafe"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
 )
 
 // SessionState is the state of a session row's session (docs/DESIGN.md
@@ -20,11 +20,11 @@ type SessionState int
 const (
 	// SessionIdle: the agent is idle. No marker, unless Updated.
 	SessionIdle SessionState = iota
-	// SessionPending: a request of glaterm's own waits, confirm or input.
+	// SessionPending: a request of Phroura's own waits, confirm or input.
 	// A pulsing AccentDot.
 	SessionPending
 	// SessionWaiting: the agent reported it waits for the user. The
-	// AccentDot without the ring, so that the ring comes from glaterm
+	// AccentDot without the ring, so that the ring comes from Phroura
 	// alone; the tooltip quotes the agent's message.
 	SessionWaiting
 	// SessionRunning: a spinner.
@@ -49,7 +49,7 @@ type Session struct {
 	Icon  icons.Name // the agent's mark, SquareTerminal for a shell
 	State SessionState
 	// Status is the state in words, for the tooltip: what a pending
-	// request waits for, in glaterm's words; the agent's message, which
+	// request waits for, in Phroura's words; the agent's message, which
 	// the tooltip quotes while it waits; how long it has been idle; or
 	// the shell's command.
 	Status string
@@ -59,7 +59,7 @@ type Session struct {
 	// Unread counts the agent's content routed to the session while it is
 	// not attached (protocol §5.6).
 	Unread int
-	// External marks a session glaterm did not create (§9.13); Clients
+	// External marks a session Phroura did not create (§9.13); Clients
 	// counts the tmux clients that have it attached.
 	External bool
 	Clients  int
@@ -201,7 +201,7 @@ const (
 )
 
 // sessionMarker returns the marker of s: the first that applies of a
-// request of glaterm's waiting, the agent waiting, an error, the agent
+// request of Phroura's waiting, the agent waiting, an error, the agent
 // running and what happened unseen.
 func sessionMarker(s Session) marker {
 	switch s.State {

@@ -9,10 +9,10 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/app"
-	"glaterm/internal/localsave"
-	"glaterm/internal/textsafe/urltext"
-	"glaterm/internal/ui/locales"
+	"phroura/internal/app"
+	"phroura/internal/localsave"
+	"phroura/internal/textsafe/urltext"
+	"phroura/internal/ui/locales"
 )
 
 // platform is the app's way to mygo's window (app.Platform). win is set on

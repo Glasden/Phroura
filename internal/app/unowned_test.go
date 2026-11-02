@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"glaterm/internal/chana"
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/view"
+	"phroura/internal/chana"
+	"phroura/internal/proto"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/view"
 )
 
 // TestUnownedPreviews checks a preview for no session the window can tell
@@ -16,7 +16,7 @@ import (
 // all, into the shown session and shows it; Clear closes the rest.
 func TestUnownedPreviews(t *testing.T) {
 	h := newHarness(t)
-	h.a.m.Shown = "gt-app-1"
+	h.a.m.Shown = "ph-app-1"
 	h.frame()
 	cwd := "/srv/tools"
 	send := func(id string) (string, <-chan previewResult) {
@@ -45,7 +45,7 @@ func TestUnownedPreviews(t *testing.T) {
 	if r := h.a.m.Right; len(r.Tabs) != 1 || r.Tabs[0].ID != first || r.Chosen != 0 || r.Inbox {
 		t.Fatalf("after open: right %+v", r)
 	}
-	if tab := h.a.previewTab(first); tab == nil || tab.owner != "gt-app-1" || len(h.a.m.Unowned) != 1 || h.a.m.Unowned[0].ID != second {
+	if tab := h.a.previewTab(first); tab == nil || tab.owner != "ph-app-1" || len(h.a.m.Unowned) != 1 || h.a.m.Unowned[0].ID != second {
 		t.Fatalf("after open: unowned %+v", h.a.m.Unowned)
 	}
 	// Closed from the session now, as its other tabs.

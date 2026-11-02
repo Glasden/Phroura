@@ -1,5 +1,5 @@
 The embedded fonts are subsets of Inter and JetBrains Mono, renamed to
-glaterm Sans and glaterm Mono. Both are licensed under the SIL Open Font
+Phroura Sans and Phroura Mono. Both are licensed under the SIL Open Font
 License, Version 1.1; their license texts follow.
 
 ==== Inter ====

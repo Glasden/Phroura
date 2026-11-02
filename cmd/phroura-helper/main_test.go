@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
-const hookTestProcess = "GLATERM_HOOK_TEST_PROCESS"
+const hookTestProcess = "PHROURA_HOOK_TEST_PROCESS"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(hookTestProcess) == "1" {
@@ -54,9 +54,9 @@ func TestHookProcess(t *testing.T) {
 		{name: "unknown_subcommand", args: []string{"hook", "--bogus"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// Never inherit a developer's GLATERM_SOCK, tokens or other
+			// Never inherit a developer's PHROURA_SOCK, tokens or other
 			// settings, and always give a HOME, so that nothing reaches the
-			// real ~/.glaterm.
+			// real ~/.phroura.
 			home := shortTempDir(t)
 			// GORACE: a -race build otherwise sleeps 1s before it exits.
 			env := []string{"PATH=" + os.Getenv("PATH"), hookTestProcess + "=1", "HOME=" + home, "GORACE=atexit_sleep_ms=0"}
@@ -121,7 +121,7 @@ func TestHookProcess(t *testing.T) {
 // Use a short path regardless of TMPDIR or the test name to fit Unix sun_path.
 func shortTempDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "gt-hook-")
+	dir, err := os.MkdirTemp("/tmp", "ph-hook-")
 	if err != nil {
 		t.Fatal(err)
 	}

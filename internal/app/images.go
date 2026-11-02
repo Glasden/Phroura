@@ -6,8 +6,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/fsx"
-	"glaterm/internal/ui/view"
+	"phroura/internal/fsx"
+	"phroura/internal/ui/view"
 )
 
 const imageLimit = 20 << 20

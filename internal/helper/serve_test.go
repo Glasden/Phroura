@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/version"
+	"phroura/internal/proto"
+	"phroura/internal/version"
 )
 
 type methodNotification struct {
@@ -114,7 +114,7 @@ func TestServeHelloAndDispatch(t *testing.T) {
 	}
 	p := newServePeer(t, env)
 	got := p.hello(t)
-	if got.Protocol != proto.Version || got.Helper != version.Version || got.User != "alice" || got.UID != 12345 || got.Home != "/home/test" || got.Hostname != "dev-box" || got.Arch != runtime.GOARCH || !strings.HasSuffix(got.ShmDir, "/glaterm-12345") || got.Tmux.Available || got.Git.Available {
+	if got.Protocol != proto.Version || got.Helper != version.Version || got.User != "alice" || got.UID != 12345 || got.Home != "/home/test" || got.Hostname != "dev-box" || got.Arch != runtime.GOARCH || !strings.HasSuffix(got.ShmDir, "/phroura-12345") || got.Tmux.Available || got.Git.Available {
 		t.Fatalf("hello = %+v", got)
 	}
 	b, _ := json.Marshal(got.Tmux)
@@ -128,9 +128,9 @@ func TestServeHelloAndDispatch(t *testing.T) {
 	requireCode(t, p.call("unknown.method", nil, nil), proto.CodeMethodNotFound)
 	// Missing optional tools degrade independently of request contents.
 	requireCode(t, p.call(proto.MethodTmuxSubscribe, nil, nil), proto.CodeUnsupported)
-	requireCode(t, p.call(proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "gt-test-1", CWD: "/"}, nil), proto.CodeUnsupported)
+	requireCode(t, p.call(proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "ph-test-1", CWD: "/"}, nil), proto.CodeUnsupported)
 	requireCode(t, p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "external session"}, nil), proto.CodeUnsupported)
-	requireCode(t, p.call(proto.MethodTmuxRename, proto.TmuxRenameParams{Name: "external session", NewName: "gt-test-1"}, nil), proto.CodeUnsupported)
+	requireCode(t, p.call(proto.MethodTmuxRename, proto.TmuxRenameParams{Name: "external session", NewName: "ph-test-1"}, nil), proto.CodeUnsupported)
 	env.Username = func() (string, error) { return "", errors.New("unavailable") }
 	p2 := newServePeer(t, env)
 	if got := p2.hello(t); got.User != "fallback" {

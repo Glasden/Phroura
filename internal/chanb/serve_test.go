@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/helper"
-	"glaterm/internal/proto"
+	"phroura/internal/helper"
+	"phroura/internal/proto"
 )
 
 // pipeStream joins the ends of two pipes into the stream Dial returns.
@@ -120,26 +120,26 @@ func TestWithServe(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	r, err := c.NewSession(ctx, proto.TmuxNewSessionParams{
-		Name: "gt-proj-1", CWD: dir, Input: "echo ok > " + mark, Options: map[string]string{"status": "off"},
+		Name: "ph-proj-1", CWD: dir, Input: "echo ok > " + mark, Options: map[string]string{"status": "off"},
 	})
-	if err != nil || r.Name != "gt-proj-1" {
+	if err != nil || r.Name != "ph-proj-1" {
 		t.Fatalf("new session: %+v, %v", r, err)
 	}
-	wait("the new session in a snapshot", has("gt-proj-1"))
+	wait("the new session in a snapshot", has("ph-proj-1"))
 	s, _ := last()
 	if got := s.Sessions[0]; got.Path != dir || len(got.Windows) != 1 || len(got.Windows[0].Panes) != 1 {
 		t.Errorf("session %+v", got)
 	}
 	wait("the input to run", func() bool { _, err := os.Stat(mark); return err == nil })
 
-	if _, err := c.NewSession(ctx, proto.TmuxNewSessionParams{Name: "gt-proj-1", CWD: dir}); !isCode(err, proto.CodeInvalidParams) {
-		t.Errorf("a second gt-proj-1: %v, want invalid_params", err)
+	if _, err := c.NewSession(ctx, proto.TmuxNewSessionParams{Name: "ph-proj-1", CWD: dir}); !isCode(err, proto.CodeInvalidParams) {
+		t.Errorf("a second ph-proj-1: %v, want invalid_params", err)
 	}
-	if err := c.KillSession(ctx, "gt-proj-1"); err != nil {
+	if err := c.KillSession(ctx, "ph-proj-1"); err != nil {
 		t.Fatalf("kill: %v", err)
 	}
-	wait("the session gone", func() bool { return !has("gt-proj-1")() })
-	if err := c.KillSession(ctx, "gt-proj-1"); !isCode(err, proto.CodeNotFound) {
+	wait("the session gone", func() bool { return !has("ph-proj-1")() })
+	if err := c.KillSession(ctx, "ph-proj-1"); !isCode(err, proto.CodeNotFound) {
 		t.Errorf("kill again: %v, want not_found", err)
 	}
 }

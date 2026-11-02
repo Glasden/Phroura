@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/locales"
+	"phroura/internal/ui/locales"
 )
 
 // startTester shows the start page, the actions it sends going to got.

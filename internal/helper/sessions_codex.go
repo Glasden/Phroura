@@ -7,7 +7,7 @@ import (
 	"path"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 type codexSessionMeta struct {

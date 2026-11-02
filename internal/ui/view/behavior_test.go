@@ -8,9 +8,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/locales"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/uitest"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
 )
 
 var en = uitest.Env{Locale: "en"}
@@ -51,7 +51,7 @@ func TestDrawerMode(t *testing.T) {
 		}, drawerBar},
 		{"another session's", func(m *Model) {
 			r := tunnelRequest("en", now)
-			r.Session = "gt-api-1"
+			r.Session = "ph-api-1"
 			m.Pending = []Request{r}
 		}, drawerBar},
 		{"expanded", func(m *Model) {
@@ -92,14 +92,14 @@ func TestRequestsDoNotTakeOver(t *testing.T) {
 	}
 	r := tunnelRequest("en", tt.Now())
 	other := r
-	other.ID, other.Session = "r-other", "gt-api-1"
+	other.ID, other.Session = "r-other", "ph-api-1"
 	m.Pending = append(m.Pending, other, r)
 	m.Right.Tabs = append(m.Right.Tabs, RightTab{ID: "admin", Kind: TabPreview, Title: "Admin", Agent: true,
 		Preview: &Preview{URL: "http://localhost:3000/admin", Remote: 3000}})
 	tt.Frame()
 
-	if m.Right.Chosen != 1 || m.Shown != "gt-atlas-1" || m.Panes.RightHidden || m.Drawer.Expanded {
-		t.Errorf("chosen %d, shown %q, right hidden %v, expanded %v; want 1, gt-atlas-1, false, false",
+	if m.Right.Chosen != 1 || m.Shown != "ph-atlas-1" || m.Panes.RightHidden || m.Drawer.Expanded {
+		t.Errorf("chosen %d, shown %q, right hidden %v, expanded %v; want 1, ph-atlas-1, false, false",
 			m.Right.Chosen, m.Shown, m.Panes.RightHidden, m.Drawer.Expanded)
 	}
 	if got := m.drawerMode(); got != drawerPeek {
@@ -200,7 +200,7 @@ func TestOthersWaiting(t *testing.T) {
 	tt, m, _ := run(t, func(now time.Time) *Model {
 		m := mainModel(t, "en", now, false)
 		r := tunnelRequest("en", now)
-		r.Session = "gt-api-1"
+		r.Session = "ph-api-1"
 		m.Pending = []Request{r}
 		return m
 	})
@@ -222,9 +222,9 @@ func TestSecretValuesNeverShow(t *testing.T) {
 	tt, _, tok := run(t, func(now time.Time) *Model {
 		m := mainModel(t, "en", now, false)
 		m.Right.Chosen = -1
-		m.Activity = append(m.Activity, Activity{Time: at(14, 9), Session: "gt-atlas-1", Kind: ActSecret,
+		m.Activity = append(m.Activity, Activity{Time: at(14, 9), Session: "ph-atlas-1", Kind: ActSecret,
 			Detail: "ATLAS_TOKEN", Count: 1})
-		m.Pending = []Request{{ID: "s", Kind: ReqSecret, Session: "gt-atlas-1", Agent: "Claude Code",
+		m.Pending = []Request{{ID: "s", Kind: ReqSecret, Session: "ph-atlas-1", Agent: "Claude Code",
 			Arrived: now.Add(-time.Minute), Expires: now.Add(time.Minute),
 			Secret: &Secret{Why: "token", Names: []SecretName{{Name: "ATLAS_TOKEN", Value: sentinel}}}}}
 		return m

@@ -24,7 +24,7 @@ import (
 // to serve as the home directory: Unix socket paths are short.
 func testHome(t *testing.T) string {
 	t.Helper()
-	home, err := os.MkdirTemp("", "gtlink")
+	home, err := os.MkdirTemp("", "phlink")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,20 +172,20 @@ func TestLockRunDir(t *testing.T) {
 
 func TestReserveListen(t *testing.T) {
 	c1, c2 := new(ssh.Client), new(ssh.Client) // only their addresses matter
-	release, ok := reserveListen(c1, "/h/.glaterm/run/glaterm.sock")
+	release, ok := reserveListen(c1, "/h/.phroura/run/phroura.sock")
 	if !ok {
 		t.Fatal("first reservation refused")
 	}
-	if _, ok := reserveListen(c1, "/h/.glaterm/run/glaterm.sock"); ok {
+	if _, ok := reserveListen(c1, "/h/.phroura/run/phroura.sock"); ok {
 		t.Error("second reservation of a socket on one client accepted")
 	}
-	r2, ok := reserveListen(c2, "/h/.glaterm/run/glaterm.sock")
+	r2, ok := reserveListen(c2, "/h/.phroura/run/phroura.sock")
 	if !ok {
 		t.Error("the same socket on another client refused")
 	} else {
 		r2()
 	}
-	r3, ok := reserveListen(c1, "/h/other/glaterm.sock")
+	r3, ok := reserveListen(c1, "/h/other/phroura.sock")
 	if !ok {
 		t.Error("another socket on one client refused")
 	} else {
@@ -193,7 +193,7 @@ func TestReserveListen(t *testing.T) {
 	}
 	release()
 	release() // a second call frees nothing more
-	r4, ok := reserveListen(c1, "/h/.glaterm/run/glaterm.sock")
+	r4, ok := reserveListen(c1, "/h/.phroura/run/phroura.sock")
 	if !ok {
 		t.Fatal("reservation refused after release")
 	}
@@ -203,8 +203,8 @@ func TestReserveListen(t *testing.T) {
 func TestClaimRunDir(t *testing.T) {
 	home := testHome(t)
 	sc := sftpClient(t, home)
-	p := testPaths(t, sc, ".glaterm-claim/run")
-	if p.home != home || p.runDir != path.Join(home, ".glaterm-claim/run") {
+	p := testPaths(t, sc, ".phroura-claim/run")
+	if p.home != home || p.runDir != path.Join(home, ".phroura-claim/run") {
 		t.Fatalf("paths %+v under home %s", p, home)
 	}
 	// What an earlier connection left: a token and a socket nobody serves.
@@ -253,7 +253,7 @@ func TestClaimRunDir(t *testing.T) {
 func TestClaimRunDirListenFails(t *testing.T) {
 	home := testHome(t)
 	sc := sftpClient(t, home)
-	p := testPaths(t, sc, ".glaterm-listen/run")
+	p := testPaths(t, sc, ".phroura-listen/run")
 	refused := errors.New("refused")
 	_, err := claimRunDir(context.Background(), sc, p, mustToken(t), func() (net.Listener, error) {
 		return nil, refused
@@ -268,7 +268,7 @@ func TestClaimRunDirListenFails(t *testing.T) {
 func TestClaimRunDirWaitsForLock(t *testing.T) {
 	home := testHome(t)
 	sc := sftpClient(t, home)
-	p := testPaths(t, sc, ".glaterm-wait/run")
+	p := testPaths(t, sc, ".phroura-wait/run")
 	holdLock(t, p.rel)
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
@@ -295,7 +295,7 @@ func TestReleaseRunDir(t *testing.T) {
 	}
 
 	t.Run("ours", func(t *testing.T) {
-		p := testPaths(t, sc, ".glaterm-release/ours")
+		p := testPaths(t, sc, ".phroura-release/ours")
 		tok := mustToken(t)
 		claim(t, p, tok)
 		if err := releaseRunDir(context.Background(), sc, p, tok); err != nil {
@@ -308,7 +308,7 @@ func TestReleaseRunDir(t *testing.T) {
 
 	t.Run("newer channel's", func(t *testing.T) {
 		// A newer channel claimed the run directory after this one.
-		p := testPaths(t, sc, ".glaterm-release/newer")
+		p := testPaths(t, sc, ".phroura-release/newer")
 		tokOld, tokNew := mustToken(t), mustToken(t)
 		claim(t, p, tokOld)
 		claim(t, p, tokNew)
@@ -324,7 +324,7 @@ func TestReleaseRunDir(t *testing.T) {
 	})
 
 	t.Run("lock held", func(t *testing.T) {
-		p := testPaths(t, sc, ".glaterm-release/held")
+		p := testPaths(t, sc, ".phroura-release/held")
 		tok := mustToken(t)
 		claim(t, p, tok)
 		holdLock(t, p.rel)
@@ -349,7 +349,7 @@ func TestReleaseRunDir(t *testing.T) {
 func TestReleaseRacesNewerClaim(t *testing.T) {
 	home := testHome(t)
 	scOld, scNew := sftpClient(t, home), sftpClient(t, home)
-	p := testPaths(t, scOld, ".glaterm-race/run")
+	p := testPaths(t, scOld, ".phroura-race/run")
 	tokOld, tokNew := mustToken(t), mustToken(t)
 	lOld, err := claimRunDir(context.Background(), scOld, p, tokOld, listenUnixAt(p.socket))
 	if err != nil {

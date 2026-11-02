@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"glaterm/internal/chana"
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/chana"
+	"phroura/internal/proto"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/widget"
 )
 
 // agentStatus is what session.status last said of the agent in a session
@@ -35,10 +35,10 @@ const (
 	maxHookRoots = 8
 )
 
-// autoName matches the names glaterm gives sessions (view.SessionName): a
+// autoName matches the names Phroura gives sessions (view.SessionName): a
 // session named otherwise was named by the user, and its row shows the
 // name rather than the conversation's title (DESIGN §9.2).
-var autoName = regexp.MustCompile(`^gt-.+-[0-9]+$`)
+var autoName = regexp.MustCompile(`^ph-.+-[0-9]+$`)
 
 // onStatus takes a session.status from channel A's goroutine.
 func (a *App) onStatus(s chana.Status) {
@@ -102,7 +102,7 @@ func (a *App) applyStatus(s chana.Status) {
 	a.AfterFrame()
 }
 
-// showStatus puts st into row, a pending request of glaterm's own staying
+// showStatus puts st into row, a pending request of Phroura's own staying
 // the marker shown.
 func (a *App) showStatus(row *widget.Session, st agentStatus) {
 	if st.kind != "" {

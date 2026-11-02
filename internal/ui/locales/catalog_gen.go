@@ -80,14 +80,14 @@ func (msgs Messages) ConnHostKeyFailed() string {
 	return Catalog.Format(msgs.locale, "connHostKeyFailed", nil)
 }
 
-// ConnAuthFailed says "Authentication failed. glaterm won't retry automatically."
+// ConnAuthFailed says "Authentication failed. Phroura won't retry automatically."
 // in the language the app shows.
 //
 // Status bar when the server rejected every key or password. Retrying could
 // get the user banned, so it is never automatic.
 func ConnAuthFailed() string { return In(i18n.Locale()).ConnAuthFailed() }
 
-// ConnAuthFailed says "Authentication failed. glaterm won't retry automatically."
+// ConnAuthFailed says "Authentication failed. Phroura won't retry automatically."
 // in the language of msgs.
 //
 // Status bar when the server rejected every key or password. Retrying could
@@ -131,14 +131,14 @@ func (msgs Messages) ConnRetryNow() string {
 // ConnDisconnected says "Disconnected"
 // in the language the app shows.
 //
-// Status bar after glaterm gave up reconnecting, or when automatic
+// Status bar after Phroura gave up reconnecting, or when automatic
 // reconnection is off.
 func ConnDisconnected() string { return In(i18n.Locale()).ConnDisconnected() }
 
 // ConnDisconnected says "Disconnected"
 // in the language of msgs.
 //
-// Status bar after glaterm gave up reconnecting, or when automatic
+// Status bar after Phroura gave up reconnecting, or when automatic
 // reconnection is off.
 func (msgs Messages) ConnDisconnected() string {
 	return Catalog.Format(msgs.locale, "connDisconnected", nil)
@@ -222,19 +222,19 @@ func (msgs Messages) ConnFailed(host string) string {
 	return Catalog.Format(msgs.locale, "connFailed", map[string]any{"host": host})
 }
 
-// ConnChannelAUnavailable says "Agents can't reach glaterm: channel A is unavailable"
+// ConnChannelAUnavailable says "Agents can't reach Phroura: channel A is unavailable"
 // in the language the app shows.
 //
-// Status bar warning when the server refused the socket agents call glaterm
+// Status bar warning when the server refused the socket agents call Phroura
 // through (for example AllowStreamLocalForwarding no). The terminal works;
 // previews from agents do not. 'channel A' is the technical name of that
 // socket; keep it.
 func ConnChannelAUnavailable() string { return In(i18n.Locale()).ConnChannelAUnavailable() }
 
-// ConnChannelAUnavailable says "Agents can't reach glaterm: channel A is unavailable"
+// ConnChannelAUnavailable says "Agents can't reach Phroura: channel A is unavailable"
 // in the language of msgs.
 //
-// Status bar warning when the server refused the socket agents call glaterm
+// Status bar warning when the server refused the socket agents call Phroura
 // through (for example AllowStreamLocalForwarding no). The terminal works;
 // previews from agents do not. 'channel A' is the technical name of that
 // socket; keep it.
@@ -245,7 +245,7 @@ func (msgs Messages) ConnChannelAUnavailable() string {
 // HelperDeploying says "Deploying helper {version} ({arch})…"
 // in the language the app shows.
 //
-// Status bar while glaterm uploads its helper program to the server, next
+// Status bar while Phroura uploads its helper program to the server, next
 // to a progress bar. 'helper' is the name of that program on the server;
 // keep it. version is the helper's version; arch is the server's processor
 // architecture.
@@ -256,7 +256,7 @@ func HelperDeploying(version string, arch string) string {
 // HelperDeploying says "Deploying helper {version} ({arch})…"
 // in the language of msgs.
 //
-// Status bar while glaterm uploads its helper program to the server, next
+// Status bar while Phroura uploads its helper program to the server, next
 // to a progress bar. 'helper' is the name of that program on the server;
 // keep it. version is the helper's version; arch is the server's processor
 // architecture.
@@ -264,39 +264,39 @@ func (msgs Messages) HelperDeploying(version string, arch string) string {
 	return Catalog.Format(msgs.locale, "helperDeploying", map[string]any{"version": version, "arch": arch})
 }
 
-// HelperUnsupported says "No helper runs on this server ({system}). Agents can't use glaterm."
+// HelperUnsupported says "No helper runs on this server ({system}). Agents can't use Phroura."
 // in the language the app shows.
 //
 // Status bar warning when the server's operating system or processor has no
-// build of the helper program: agents on it can't call glaterm; the
+// build of the helper program: agents on it can't call Phroura; the
 // terminal works. 'helper' is the name of that program; keep it. system is
 // what the server reported, as 'Linux riscv64'.
 func HelperUnsupported(system string) string { return In(i18n.Locale()).HelperUnsupported(system) }
 
-// HelperUnsupported says "No helper runs on this server ({system}). Agents can't use glaterm."
+// HelperUnsupported says "No helper runs on this server ({system}). Agents can't use Phroura."
 // in the language of msgs.
 //
 // Status bar warning when the server's operating system or processor has no
-// build of the helper program: agents on it can't call glaterm; the
+// build of the helper program: agents on it can't call Phroura; the
 // terminal works. 'helper' is the name of that program; keep it. system is
 // what the server reported, as 'Linux riscv64'.
 func (msgs Messages) HelperUnsupported(system string) string {
 	return Catalog.Format(msgs.locale, "helperUnsupported", map[string]any{"system": system})
 }
 
-// HelperFailed says "Couldn't set up the helper. Agents can't use glaterm."
+// HelperFailed says "Couldn't set up the helper. Agents can't use Phroura."
 // in the language the app shows.
 //
 // Status bar warning when checking or uploading the helper program on the
-// server failed: agents on it can't call glaterm; the terminal works. A
+// server failed: agents on it can't call Phroura; the terminal works. A
 // Retry button follows. 'helper' is the name of that program; keep it.
 func HelperFailed() string { return In(i18n.Locale()).HelperFailed() }
 
-// HelperFailed says "Couldn't set up the helper. Agents can't use glaterm."
+// HelperFailed says "Couldn't set up the helper. Agents can't use Phroura."
 // in the language of msgs.
 //
 // Status bar warning when checking or uploading the helper program on the
-// server failed: agents on it can't call glaterm; the terminal works. A
+// server failed: agents on it can't call Phroura; the terminal works. A
 // Retry button follows. 'helper' is the name of that program; keep it.
 func (msgs Messages) HelperFailed() string {
 	return Catalog.Format(msgs.locale, "helperFailed", nil)
@@ -496,7 +496,7 @@ func (msgs Messages) FontLoading() string {
 // in the language the app shows.
 //
 // Font picker: next to the chosen font's name when that font is no longer
-// installed. glaterm keeps the choice and falls back for drawing; it does
+// installed. Phroura keeps the choice and falls back for drawing; it does
 // not switch fonts silently.
 func FontNotInstalled() string { return In(i18n.Locale()).FontNotInstalled() }
 
@@ -504,19 +504,19 @@ func FontNotInstalled() string { return In(i18n.Locale()).FontNotInstalled() }
 // in the language of msgs.
 //
 // Font picker: next to the chosen font's name when that font is no longer
-// installed. glaterm keeps the choice and falls back for drawing; it does
+// installed. Phroura keeps the choice and falls back for drawing; it does
 // not switch fonts silently.
 func (msgs Messages) FontNotInstalled() string {
 	return Catalog.Format(msgs.locale, "fontNotInstalled", nil)
 }
 
-// FontRestartNote says "Fonts installed while glaterm is running show up after a restart."
+// FontRestartNote says "Fonts installed while Phroura is running show up after a restart."
 // in the language the app shows.
 //
 // Font picker: note under the list. The font list is read once per run.
 func FontRestartNote() string { return In(i18n.Locale()).FontRestartNote() }
 
-// FontRestartNote says "Fonts installed while glaterm is running show up after a restart."
+// FontRestartNote says "Fonts installed while Phroura is running show up after a restart."
 // in the language of msgs.
 //
 // Font picker: note under the list. The font list is read once per run.
@@ -590,7 +590,7 @@ func (msgs Messages) SessionMore() string {
 // in the language the app shows.
 //
 // Tooltip of a session row whose agent waits for the user: the agent's own
-// message, quoted to show it is the agent's words, not glaterm's. Use the
+// message, quoted to show it is the agent's words, not Phroura's. Use the
 // quotation marks of the language.
 func SessionQuote(message string) string { return In(i18n.Locale()).SessionQuote(message) }
 
@@ -598,7 +598,7 @@ func SessionQuote(message string) string { return In(i18n.Locale()).SessionQuote
 // in the language of msgs.
 //
 // Tooltip of a session row whose agent waits for the user: the agent's own
-// message, quoted to show it is the agent's words, not glaterm's. Use the
+// message, quoted to show it is the agent's words, not Phroura's. Use the
 // quotation marks of the language.
 func (msgs Messages) SessionQuote(message string) string {
 	return Catalog.Format(msgs.locale, "sessionQuote", map[string]any{"message": message})
@@ -623,15 +623,15 @@ func (msgs Messages) SessionUnread(count int) string {
 // SessionExternal says "External session"
 // in the language the app shows.
 //
-// Tooltip of a session row: the tmux session was not created by glaterm
-// (its name does not start with gt-).
+// Tooltip of a session row: the tmux session was not created by Phroura
+// (its name does not start with ph-).
 func SessionExternal() string { return In(i18n.Locale()).SessionExternal() }
 
 // SessionExternal says "External session"
 // in the language of msgs.
 //
-// Tooltip of a session row: the tmux session was not created by glaterm
-// (its name does not start with gt-).
+// Tooltip of a session row: the tmux session was not created by Phroura
+// (its name does not start with ph-).
 func (msgs Messages) SessionExternal() string {
 	return Catalog.Format(msgs.locale, "sessionExternal", nil)
 }
@@ -769,13 +769,13 @@ func (msgs Messages) PalettePlaceholder() string {
 // SettingsTitle says "Settings"
 // in the language the app shows.
 //
-// Title bar while the settings page shows: the page's name after glaterm.
+// Title bar while the settings page shows: the page's name after Phroura.
 func SettingsTitle() string { return In(i18n.Locale()).SettingsTitle() }
 
 // SettingsTitle says "Settings"
 // in the language of msgs.
 //
-// Title bar while the settings page shows: the page's name after glaterm.
+// Title bar while the settings page shows: the page's name after Phroura.
 func (msgs Messages) SettingsTitle() string {
 	return Catalog.Format(msgs.locale, "settingsTitle", nil)
 }
@@ -800,14 +800,14 @@ func (msgs Messages) SettingsSavedAt(path string) string {
 // in the language the app shows.
 //
 // Status bar: after a port's number, a port that started listening on the
-// server, not yet seen. glaterm already forwarded it.
+// server, not yet seen. Phroura already forwarded it.
 func PortNew() string { return In(i18n.Locale()).PortNew() }
 
 // PortNew says "New port"
 // in the language of msgs.
 //
 // Status bar: after a port's number, a port that started listening on the
-// server, not yet seen. glaterm already forwarded it.
+// server, not yet seen. Phroura already forwarded it.
 func (msgs Messages) PortNew() string {
 	return Catalog.Format(msgs.locale, "portNew", nil)
 }
@@ -902,14 +902,14 @@ func (msgs Messages) PortCopyAddress() string {
 // in the language the app shows.
 //
 // Status bar: button of the new port prompt; hides the port from the status
-// bar until glaterm restarts.
+// bar until Phroura restarts.
 func PortIgnore() string { return In(i18n.Locale()).PortIgnore() }
 
 // PortIgnore says "Ignore"
 // in the language of msgs.
 //
 // Status bar: button of the new port prompt; hides the port from the status
-// bar until glaterm restarts.
+// bar until Phroura restarts.
 func (msgs Messages) PortIgnore() string {
 	return Catalog.Format(msgs.locale, "portIgnore", nil)
 }
@@ -918,14 +918,14 @@ func (msgs Messages) PortIgnore() string {
 // in the language the app shows.
 //
 // Status bar: button of the new port prompt; this port no longer brings up
-// the prompt until glaterm restarts. It stays in the status bar.
+// the prompt until Phroura restarts. It stays in the status bar.
 func PortMute() string { return In(i18n.Locale()).PortMute() }
 
 // PortMute says "Don't notify about this port"
 // in the language of msgs.
 //
 // Status bar: button of the new port prompt; this port no longer brings up
-// the prompt until glaterm restarts. It stays in the status bar.
+// the prompt until Phroura restarts. It stays in the status bar.
 func (msgs Messages) PortMute() string {
 	return Catalog.Format(msgs.locale, "portMute", nil)
 }
@@ -1659,14 +1659,14 @@ func (msgs Messages) DrawerCollapse() string {
 // DrawerTitle says "Activity"
 // in the language the app shows.
 //
-// Heading of the activity stream: what agents did through glaterm and what
+// Heading of the activity stream: what agents did through Phroura and what
 // they ask of the user.
 func DrawerTitle() string { return In(i18n.Locale()).DrawerTitle() }
 
 // DrawerTitle says "Activity"
 // in the language of msgs.
 //
-// Heading of the activity stream: what agents did through glaterm and what
+// Heading of the activity stream: what agents did through Phroura and what
 // they ask of the user.
 func (msgs Messages) DrawerTitle() string {
 	return Catalog.Format(msgs.locale, "drawerTitle", nil)
@@ -1704,14 +1704,14 @@ func (msgs Messages) DrawerAllSessions() string {
 // in the language the app shows.
 //
 // Activity bar: requests wait in sessions other than the one shown, which
-// glaterm does not bring forward.
+// Phroura does not bring forward.
 func DrawerOthersWaiting(count int) string { return In(i18n.Locale()).DrawerOthersWaiting(count) }
 
 // DrawerOthersWaiting says "{count, plural, one {# other session is waiting for you} other {# other sessions are waiting for you}}"
 // in the language of msgs.
 //
 // Activity bar: requests wait in sessions other than the one shown, which
-// glaterm does not bring forward.
+// Phroura does not bring forward.
 func (msgs Messages) DrawerOthersWaiting(count int) string {
 	return Catalog.Format(msgs.locale, "drawerOthersWaiting", map[string]any{"count": count})
 }
@@ -1719,13 +1719,13 @@ func (msgs Messages) DrawerOthersWaiting(count int) string {
 // DrawerEmpty says "No activity yet"
 // in the language the app shows.
 //
-// Activity bar before any agent did anything through glaterm.
+// Activity bar before any agent did anything through Phroura.
 func DrawerEmpty() string { return In(i18n.Locale()).DrawerEmpty() }
 
 // DrawerEmpty says "No activity yet"
 // in the language of msgs.
 //
-// Activity bar before any agent did anything through glaterm.
+// Activity bar before any agent did anything through Phroura.
 func (msgs Messages) DrawerEmpty() string {
 	return Catalog.Format(msgs.locale, "drawerEmpty", nil)
 }
@@ -2076,14 +2076,14 @@ func (msgs Messages) ErrorLoadFailed() string {
 // in the language the app shows.
 //
 // Why an agent's request failed (invalid_params): the agent sent something
-// glaterm does not accept, as a URL that is not http or https. Lowercase.
+// Phroura does not accept, as a URL that is not http or https. Lowercase.
 func ErrorInvalidParams() string { return In(i18n.Locale()).ErrorInvalidParams() }
 
 // ErrorInvalidParams says "invalid parameters"
 // in the language of msgs.
 //
 // Why an agent's request failed (invalid_params): the agent sent something
-// glaterm does not accept, as a URL that is not http or https. Lowercase.
+// Phroura does not accept, as a URL that is not http or https. Lowercase.
 func (msgs Messages) ErrorInvalidParams() string {
 	return Catalog.Format(msgs.locale, "errorInvalidParams", nil)
 }
@@ -2091,7 +2091,7 @@ func (msgs Messages) ErrorInvalidParams() string {
 // ErrorUnsupported says "not supported yet"
 // in the language the app shows.
 //
-// Why an agent's request failed (unsupported): this version of glaterm
+// Why an agent's request failed (unsupported): this version of Phroura
 // cannot do it yet, as previews of hosts outside the server's loopback.
 // Lowercase.
 func ErrorUnsupported() string { return In(i18n.Locale()).ErrorUnsupported() }
@@ -2099,7 +2099,7 @@ func ErrorUnsupported() string { return In(i18n.Locale()).ErrorUnsupported() }
 // ErrorUnsupported says "not supported yet"
 // in the language of msgs.
 //
-// Why an agent's request failed (unsupported): this version of glaterm
+// Why an agent's request failed (unsupported): this version of Phroura
 // cannot do it yet, as previews of hosts outside the server's loopback.
 // Lowercase.
 func (msgs Messages) ErrorUnsupported() string {
@@ -2304,14 +2304,14 @@ func (msgs Messages) CardWhy() string {
 // in the language the app shows.
 //
 // Private input card: label above the agent's reason, which is the agent's
-// text, not glaterm's.
+// text, not Phroura's.
 func CardWhyAgent() string { return In(i18n.Locale()).CardWhyAgent() }
 
 // CardWhyAgent says "Reason the agent gave"
 // in the language of msgs.
 //
 // Private input card: label above the agent's reason, which is the agent's
-// text, not glaterm's.
+// text, not Phroura's.
 func (msgs Messages) CardWhyAgent() string {
 	return Catalog.Format(msgs.locale, "cardWhyAgent", nil)
 }
@@ -2333,14 +2333,14 @@ func (msgs Messages) CardAllow() string {
 // CardAllowAlways says "Always allow in this session"
 // in the language the app shows.
 //
-// Request card: allow this and what the scope below covers, until glaterm
+// Request card: allow this and what the scope below covers, until Phroura
 // quits, in this session.
 func CardAllowAlways() string { return In(i18n.Locale()).CardAllowAlways() }
 
 // CardAllowAlways says "Always allow in this session"
 // in the language of msgs.
 //
-// Request card: allow this and what the scope below covers, until glaterm
+// Request card: allow this and what the scope below covers, until Phroura
 // quits, in this session.
 func (msgs Messages) CardAllowAlways() string {
 	return Catalog.Format(msgs.locale, "cardAllowAlways", nil)
@@ -2906,7 +2906,7 @@ func (msgs Messages) ListSeparator() string {
 // in the language the app shows.
 //
 // Activity stream: title of the card shown after connecting to a server not
-// set up yet: add glaterm to PATH, enable it for agents, the recommended
+// set up yet: add Phroura to PATH, enable it for agents, the recommended
 // tmux configuration. Not an agent's request.
 func SetupTitle() string { return In(i18n.Locale()).SetupTitle() }
 
@@ -2914,7 +2914,7 @@ func SetupTitle() string { return In(i18n.Locale()).SetupTitle() }
 // in the language of msgs.
 //
 // Activity stream: title of the card shown after connecting to a server not
-// set up yet: add glaterm to PATH, enable it for agents, the recommended
+// set up yet: add Phroura to PATH, enable it for agents, the recommended
 // tmux configuration. Not an agent's request.
 func (msgs Messages) SetupTitle() string {
 	return Catalog.Format(msgs.locale, "setupTitle", nil)
@@ -2955,26 +2955,26 @@ func (msgs Messages) SetupBar(count int) string {
 // SetupPathTitle says "Add to PATH"
 // in the language the app shows.
 //
-// First setup: item that puts ~/.glaterm/bin, where the helper is, on the
+// First setup: item that puts ~/.phroura/bin, where the helper is, on the
 // server's PATH.
 func SetupPathTitle() string { return In(i18n.Locale()).SetupPathTitle() }
 
 // SetupPathTitle says "Add to PATH"
 // in the language of msgs.
 //
-// First setup: item that puts ~/.glaterm/bin, where the helper is, on the
+// First setup: item that puts ~/.phroura/bin, where the helper is, on the
 // server's PATH.
 func (msgs Messages) SetupPathTitle() string {
 	return Catalog.Format(msgs.locale, "setupPathTitle", nil)
 }
 
-// SetupPathAbout says "Puts ~/.glaterm/bin on the server's PATH, so agents can run glaterm."
+// SetupPathAbout says "Puts ~/.phroura/bin on the server's PATH, so agents can run phroura."
 // in the language the app shows.
 //
 // First setup: what 'Add to PATH' does, before it is checked.
 func SetupPathAbout() string { return In(i18n.Locale()).SetupPathAbout() }
 
-// SetupPathAbout says "Puts ~/.glaterm/bin on the server's PATH, so agents can run glaterm."
+// SetupPathAbout says "Puts ~/.phroura/bin on the server's PATH, so agents can run phroura."
 // in the language of msgs.
 //
 // First setup: what 'Add to PATH' does, before it is checked.
@@ -3017,24 +3017,24 @@ func (msgs Messages) SetupPathAdd() string {
 // SetupPathAdded says "Added"
 // in the language the app shows.
 //
-// First setup: result of 'Add to PATH': ~/.glaterm/bin is on PATH.
+// First setup: result of 'Add to PATH': ~/.phroura/bin is on PATH.
 func SetupPathAdded() string { return In(i18n.Locale()).SetupPathAdded() }
 
 // SetupPathAdded says "Added"
 // in the language of msgs.
 //
-// First setup: result of 'Add to PATH': ~/.glaterm/bin is on PATH.
+// First setup: result of 'Add to PATH': ~/.phroura/bin is on PATH.
 func (msgs Messages) SetupPathAdded() string {
 	return Catalog.Format(msgs.locale, "setupPathAdded", nil)
 }
 
-// SetupPathDone says "~/.glaterm/bin is on PATH."
+// SetupPathDone says "~/.phroura/bin is on PATH."
 // in the language the app shows.
 //
 // First setup: under 'Add to PATH' once the block is in the startup files.
 func SetupPathDone() string { return In(i18n.Locale()).SetupPathDone() }
 
-// SetupPathDone says "~/.glaterm/bin is on PATH."
+// SetupPathDone says "~/.phroura/bin is on PATH."
 // in the language of msgs.
 //
 // First setup: under 'Add to PATH' once the block is in the startup files.
@@ -3074,17 +3074,17 @@ func (msgs Messages) SetupPathNoRC() string {
 	return Catalog.Format(msgs.locale, "setupPathNoRC", nil)
 }
 
-// SetupAgentTitle says "Enable glaterm for agents"
+// SetupAgentTitle says "Enable Phroura for agents"
 // in the language the app shows.
 //
-// First setup: item that installs glaterm's hooks and instructions for
+// First setup: item that installs Phroura's hooks and instructions for
 // Claude Code and Codex on the server.
 func SetupAgentTitle() string { return In(i18n.Locale()).SetupAgentTitle() }
 
-// SetupAgentTitle says "Enable glaterm for agents"
+// SetupAgentTitle says "Enable Phroura for agents"
 // in the language of msgs.
 //
-// First setup: item that installs glaterm's hooks and instructions for
+// First setup: item that installs Phroura's hooks and instructions for
 // Claude Code and Codex on the server.
 func (msgs Messages) SetupAgentTitle() string {
 	return Catalog.Format(msgs.locale, "setupAgentTitle", nil)
@@ -3093,15 +3093,15 @@ func (msgs Messages) SetupAgentTitle() string {
 // SetupAgentAbout says "Installs hooks and instructions for Claude Code, notify and instructions for Codex."
 // in the language the app shows.
 //
-// First setup: what 'Enable glaterm for agents' does. Hooks, notify: the
-// agents' configuration that tells glaterm what they do.
+// First setup: what 'Enable Phroura for agents' does. Hooks, notify: the
+// agents' configuration that tells Phroura what they do.
 func SetupAgentAbout() string { return In(i18n.Locale()).SetupAgentAbout() }
 
 // SetupAgentAbout says "Installs hooks and instructions for Claude Code, notify and instructions for Codex."
 // in the language of msgs.
 //
-// First setup: what 'Enable glaterm for agents' does. Hooks, notify: the
-// agents' configuration that tells glaterm what they do.
+// First setup: what 'Enable Phroura for agents' does. Hooks, notify: the
+// agents' configuration that tells Phroura what they do.
 func (msgs Messages) SetupAgentAbout() string {
 	return Catalog.Format(msgs.locale, "setupAgentAbout", nil)
 }
@@ -3109,14 +3109,14 @@ func (msgs Messages) SetupAgentAbout() string {
 // SetupAgentEnable says "Enable"
 // in the language the app shows.
 //
-// First setup: button of 'Enable glaterm for agents'; writes the
+// First setup: button of 'Enable Phroura for agents'; writes the
 // configuration in the directories listed.
 func SetupAgentEnable() string { return In(i18n.Locale()).SetupAgentEnable() }
 
 // SetupAgentEnable says "Enable"
 // in the language of msgs.
 //
-// First setup: button of 'Enable glaterm for agents'; writes the
+// First setup: button of 'Enable Phroura for agents'; writes the
 // configuration in the directories listed.
 func (msgs Messages) SetupAgentEnable() string {
 	return Catalog.Format(msgs.locale, "setupAgentEnable", nil)
@@ -3125,14 +3125,14 @@ func (msgs Messages) SetupAgentEnable() string {
 // SetupAgentEnabled says "Enabled"
 // in the language the app shows.
 //
-// First setup: result of 'Enable glaterm for agents': every directory
+// First setup: result of 'Enable Phroura for agents': every directory
 // listed is set up.
 func SetupAgentEnabled() string { return In(i18n.Locale()).SetupAgentEnabled() }
 
 // SetupAgentEnabled says "Enabled"
 // in the language of msgs.
 //
-// First setup: result of 'Enable glaterm for agents': every directory
+// First setup: result of 'Enable Phroura for agents': every directory
 // listed is set up.
 func (msgs Messages) SetupAgentEnabled() string {
 	return Catalog.Format(msgs.locale, "setupAgentEnabled", nil)
@@ -3188,14 +3188,14 @@ func (msgs Messages) SetupDirMissing() string {
 // in the language the app shows.
 //
 // First setup: after Codex's configuration directory: it has another notify
-// already, which glaterm does not overwrite.
+// already, which Phroura does not overwrite.
 func SetupDirConflict() string { return In(i18n.Locale()).SetupDirConflict() }
 
 // SetupDirConflict says "Conflict, left as is"
 // in the language of msgs.
 //
 // First setup: after Codex's configuration directory: it has another notify
-// already, which glaterm does not overwrite.
+// already, which Phroura does not overwrite.
 func (msgs Messages) SetupDirConflict() string {
 	return Catalog.Format(msgs.locale, "setupDirConflict", nil)
 }
@@ -3421,14 +3421,14 @@ func (msgs Messages) SetupCopy() string {
 // SetupChecking says "Checking…"
 // in the language the app shows.
 //
-// First setup: result of an item while glaterm reads its state on the
+// First setup: result of an item while Phroura reads its state on the
 // server.
 func SetupChecking() string { return In(i18n.Locale()).SetupChecking() }
 
 // SetupChecking says "Checking…"
 // in the language of msgs.
 //
-// First setup: result of an item while glaterm reads its state on the
+// First setup: result of an item while Phroura reads its state on the
 // server.
 func (msgs Messages) SetupChecking() string {
 	return Catalog.Format(msgs.locale, "setupChecking", nil)
@@ -3437,13 +3437,13 @@ func (msgs Messages) SetupChecking() string {
 // SetupApplying says "Applying…"
 // in the language the app shows.
 //
-// First setup: result of an item while glaterm changes the server.
+// First setup: result of an item while Phroura changes the server.
 func SetupApplying() string { return In(i18n.Locale()).SetupApplying() }
 
 // SetupApplying says "Applying…"
 // in the language of msgs.
 //
-// First setup: result of an item while glaterm changes the server.
+// First setup: result of an item while Phroura changes the server.
 func (msgs Messages) SetupApplying() string {
 	return Catalog.Format(msgs.locale, "setupApplying", nil)
 }
@@ -3512,14 +3512,14 @@ func (msgs Messages) SetupFailIO() string {
 // in the language the app shows.
 //
 // First setup: why an item failed: the helper on the server answered
-// something glaterm does not understand.
+// something Phroura does not understand.
 func SetupFailReport() string { return In(i18n.Locale()).SetupFailReport() }
 
 // SetupFailReport says "The helper's report couldn't be read."
 // in the language of msgs.
 //
 // First setup: why an item failed: the helper on the server answered
-// something glaterm does not understand.
+// something Phroura does not understand.
 func (msgs Messages) SetupFailReport() string {
 	return Catalog.Format(msgs.locale, "setupFailReport", nil)
 }
@@ -3560,14 +3560,14 @@ func (msgs Messages) SetupFailConfiguration() string {
 // in the language the app shows.
 //
 // First setup: Codex allows one notify command, and it has another one;
-// glaterm leaves it.
+// Phroura leaves it.
 func SetupFailConflict() string { return In(i18n.Locale()).SetupFailConflict() }
 
 // SetupFailConflict says "Codex already has another notify. Merge it yourself."
 // in the language of msgs.
 //
 // First setup: Codex allows one notify command, and it has another one;
-// glaterm leaves it.
+// Phroura leaves it.
 func (msgs Messages) SetupFailConflict() string {
 	return Catalog.Format(msgs.locale, "setupFailConflict", nil)
 }
@@ -3657,14 +3657,14 @@ func (msgs Messages) SettingsSetupRestore() string {
 // SettingsAgents says "Agents"
 // in the language the app shows.
 //
-// Settings group, and its page's title: the coding agents glaterm starts
+// Settings group, and its page's title: the coding agents Phroura starts
 // sessions of (Claude Code, Codex).
 func SettingsAgents() string { return In(i18n.Locale()).SettingsAgents() }
 
 // SettingsAgents says "Agents"
 // in the language of msgs.
 //
-// Settings group, and its page's title: the coding agents glaterm starts
+// Settings group, and its page's title: the coding agents Phroura starts
 // sessions of (Claude Code, Codex).
 func (msgs Messages) SettingsAgents() string {
 	return Catalog.Format(msgs.locale, "settingsAgents", nil)
@@ -3784,13 +3784,13 @@ func (msgs Messages) SettingsAgentRoots() string {
 	return Catalog.Format(msgs.locale, "settingsAgentRoots", nil)
 }
 
-// SettingsAgentRootsNote says "One folder on the server per line; ~ and * work. glaterm also looks in the folders the agent's hooks report."
+// SettingsAgentRootsNote says "One folder on the server per line; ~ and * work. Phroura also looks in the folders the agent's hooks report."
 // in the language the app shows.
 //
 // Settings, Agents group: note under the conversation folders.
 func SettingsAgentRootsNote() string { return In(i18n.Locale()).SettingsAgentRootsNote() }
 
-// SettingsAgentRootsNote says "One folder on the server per line; ~ and * work. glaterm also looks in the folders the agent's hooks report."
+// SettingsAgentRootsNote says "One folder on the server per line; ~ and * work. Phroura also looks in the folders the agent's hooks report."
 // in the language of msgs.
 //
 // Settings, Agents group: note under the conversation folders.
@@ -3966,13 +3966,13 @@ func (msgs Messages) SettingsModeSystemNote() string {
 	return Catalog.Format(msgs.locale, "settingsModeSystemNote", nil)
 }
 
-// SettingsModeLightNote says "glaterm stays light whatever Windows uses."
+// SettingsModeLightNote says "Phroura stays light whatever Windows uses."
 // in the language the app shows.
 //
 // Note under the color modes while light is chosen.
 func SettingsModeLightNote() string { return In(i18n.Locale()).SettingsModeLightNote() }
 
-// SettingsModeLightNote says "glaterm stays light whatever Windows uses."
+// SettingsModeLightNote says "Phroura stays light whatever Windows uses."
 // in the language of msgs.
 //
 // Note under the color modes while light is chosen.
@@ -3980,13 +3980,13 @@ func (msgs Messages) SettingsModeLightNote() string {
 	return Catalog.Format(msgs.locale, "settingsModeLightNote", nil)
 }
 
-// SettingsModeDarkNote says "glaterm stays dark whatever Windows uses."
+// SettingsModeDarkNote says "Phroura stays dark whatever Windows uses."
 // in the language the app shows.
 //
 // Note under the color modes while dark is chosen.
 func SettingsModeDarkNote() string { return In(i18n.Locale()).SettingsModeDarkNote() }
 
-// SettingsModeDarkNote says "glaterm stays dark whatever Windows uses."
+// SettingsModeDarkNote says "Phroura stays dark whatever Windows uses."
 // in the language of msgs.
 //
 // Note under the color modes while dark is chosen.
@@ -4011,13 +4011,13 @@ func (msgs Messages) SettingsAccent() string {
 // SettingsAccentKiln says "Kiln red"
 // in the language the app shows.
 //
-// The name of glaterm's own accent color, a red of fired clay.
+// The name of Phroura's own accent color, a red of fired clay.
 func SettingsAccentKiln() string { return In(i18n.Locale()).SettingsAccentKiln() }
 
 // SettingsAccentKiln says "Kiln red"
 // in the language of msgs.
 //
-// The name of glaterm's own accent color, a red of fired clay.
+// The name of Phroura's own accent color, a red of fired clay.
 func (msgs Messages) SettingsAccentKiln() string {
 	return Catalog.Format(msgs.locale, "settingsAccentKiln", nil)
 }
@@ -4711,13 +4711,13 @@ func (msgs Messages) SettingsUISampleButton() string {
 // FontBuiltIn says "{name} (built-in)"
 // in the language the app shows.
 //
-// Font pickers: a font glaterm embeds. name is the font's name.
+// Font pickers: a font Phroura embeds. name is the font's name.
 func FontBuiltIn(name string) string { return In(i18n.Locale()).FontBuiltIn(name) }
 
 // FontBuiltIn says "{name} (built-in)"
 // in the language of msgs.
 //
-// Font pickers: a font glaterm embeds. name is the font's name.
+// Font pickers: a font Phroura embeds. name is the font's name.
 func (msgs Messages) FontBuiltIn(name string) string {
 	return Catalog.Format(msgs.locale, "fontBuiltIn", map[string]any{"name": name})
 }
@@ -5005,7 +5005,7 @@ func (msgs Messages) NoticeNewCommand() string {
 // NoticeNewUnavailable says "Couldn't create the session: the helper or tmux isn't available on the server"
 // in the language the app shows.
 //
-// Toast after the user asked for a new session while glaterm's helper
+// Toast after the user asked for a new session while Phroura's helper
 // program on the server, or tmux there, is not running or missing. 'helper'
 // is the name of that program; keep it.
 func NoticeNewUnavailable() string { return In(i18n.Locale()).NoticeNewUnavailable() }
@@ -5013,7 +5013,7 @@ func NoticeNewUnavailable() string { return In(i18n.Locale()).NoticeNewUnavailab
 // NoticeNewUnavailable says "Couldn't create the session: the helper or tmux isn't available on the server"
 // in the language of msgs.
 //
-// Toast after the user asked for a new session while glaterm's helper
+// Toast after the user asked for a new session while Phroura's helper
 // program on the server, or tmux there, is not running or missing. 'helper'
 // is the name of that program; keep it.
 func (msgs Messages) NoticeNewUnavailable() string {

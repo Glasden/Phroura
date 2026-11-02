@@ -1,5 +1,5 @@
 // Package sshx is the terminal's SSH layer (ADR-0001): it reads the subset of
-// OpenSSH's ssh_config that glaterm supports, verifies host keys against
+// OpenSSH's ssh_config that Phroura supports, verifies host keys against
 // known_hosts, authenticates with private key files, dials the server
 // (optionally through ProxyJump hosts) and keeps the connection alive.
 //

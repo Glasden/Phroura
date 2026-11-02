@@ -3,7 +3,7 @@ package widget
 import (
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/theme"
+	"phroura/internal/ui/theme"
 )
 
 // Panes is the state of the window's three panes (docs/DESIGN.md §2.1,

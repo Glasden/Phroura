@@ -5,10 +5,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/theme"
-	"glaterm/internal/ui/uitest"
-	"glaterm/internal/ui/widget"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
+	"phroura/internal/ui/widget"
 )
 
 // dialogs opens a confirmation from a button and from a menu's item.
@@ -113,7 +113,7 @@ func TestDialogFromMenu(t *testing.T) {
 	}
 }
 
-// The dialog, in every mode and locale. With GLATERM_SHOTS set it saves
+// The dialog, in every mode and locale. With PHROURA_SHOTS set it saves
 // dialog-<env>.png.
 func TestDialogShots(t *testing.T) {
 	for _, env := range uitest.Envs {
@@ -141,7 +141,7 @@ func (s *toasts) view(c *ui.Context, tok *theme.Tokens) {
 		}
 		s.added = true
 		c.AddToast(ui.Toast{ID: "security", Title: "Secret folder check failed",
-			Description: "/dev/shm/glaterm is writable by other users.", Type: widget.ToastSecurity, Timeout: -1,
+			Description: "/dev/shm/phroura is writable by other users.", Type: widget.ToastSecurity, Timeout: -1,
 			OnClose: func() { s.securityClosed++ }})
 		c.AddToast(ui.Toast{ID: "closed", Title: "Session closed", Description: "atlas-1 ended.",
 			Type: widget.ToastSuccess, Timeout: -1, Action: "Undo",
@@ -170,7 +170,7 @@ func TestToastButtons(t *testing.T) {
 	}
 }
 
-// The toasts, in every mode and locale. With GLATERM_SHOTS set it saves
+// The toasts, in every mode and locale. With PHROURA_SHOTS set it saves
 // toasts-<env>.png.
 func TestToastShots(t *testing.T) {
 	for _, env := range uitest.Envs {

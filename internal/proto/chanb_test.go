@@ -11,9 +11,9 @@ import (
 // Vectors from docs/protocol.md §6.2 and §6.5, without their comments.
 const (
 	serveHelloLine  = `{"jsonrpc":"2.0","id":0,"method":"hello","params":{"protocol":1,"terminal":"0.1.0"}}`
-	serveResultLine = `{"jsonrpc":"2.0","id":0,"result":{"protocol":1,"helper":"0.1.0","user":"u","uid":1000,"home":"/home/u","hostname":"dev-box","arch":"amd64","shmDir":"/dev/shm/glaterm-1000","tmux":{"available":true,"version":"3.4"},"git":{"available":true,"version":"2.43.0"}}}`
-	tmuxChangedLine = `{"jsonrpc":"2.0","method":"tmux.changed","params":{"socket":"/tmp/tmux-1000/default","sessions":[{"name":"gt-web-1","id":"$3","path":"/home/u/proj","created":"2026-10-31T10:00:00Z","attached":1,"windows":[{"id":"@2","name":"claude","active":true,"panes":[{"id":"%3","pid":4700,"cwd":"/home/u/proj","command":"claude","agent":{"kind":"claude","pid":4712},"active":true}]}]}]}}`
-	newSessionLine  = `{"jsonrpc":"2.0","id":2,"method":"tmux.newSession","params":{"name":"gt-web-2","cwd":"/home/u/proj","input":"command claude --resume 8f3c2a","env":{"GLATERM_TAB":"t_5"},"options":{"status":"off"}}}`
+	serveResultLine = `{"jsonrpc":"2.0","id":0,"result":{"protocol":1,"helper":"0.1.0","user":"u","uid":1000,"home":"/home/u","hostname":"dev-box","arch":"amd64","shmDir":"/dev/shm/phroura-1000","tmux":{"available":true,"version":"3.4"},"git":{"available":true,"version":"2.43.0"}}}`
+	tmuxChangedLine = `{"jsonrpc":"2.0","method":"tmux.changed","params":{"socket":"/tmp/tmux-1000/default","sessions":[{"name":"ph-web-1","id":"$3","path":"/home/u/proj","created":"2026-10-31T10:00:00Z","attached":1,"windows":[{"id":"@2","name":"claude","active":true,"panes":[{"id":"%3","pid":4700,"cwd":"/home/u/proj","command":"claude","agent":{"kind":"claude","pid":4712},"active":true}]}]}]}}`
+	newSessionLine  = `{"jsonrpc":"2.0","id":2,"method":"tmux.newSession","params":{"name":"ph-web-2","cwd":"/home/u/proj","input":"command claude --resume 8f3c2a","env":{"PHROURA_TAB":"t_5"},"options":{"status":"off"}}}`
 )
 
 func read(t *testing.T, line string) *Message {
@@ -39,7 +39,7 @@ func TestChannelBVectors(t *testing.T) {
 	if err := json.Unmarshal(read(t, serveResultLine).Result, &hr); err != nil {
 		t.Fatal(err)
 	}
-	if hr.UID != 1000 || hr.ShmDir != "/dev/shm/glaterm-1000" || hr.Tmux != (Tool{true, "3.4"}) || hr.Git.Version != "2.43.0" {
+	if hr.UID != 1000 || hr.ShmDir != "/dev/shm/phroura-1000" || hr.Tmux != (Tool{true, "3.4"}) || hr.Git.Version != "2.43.0" {
 		t.Errorf("hello result %+v", hr)
 	}
 
@@ -109,7 +109,7 @@ func TestTmuxSubscribeValidate(t *testing.T) {
 }
 
 func TestTmuxNewSessionValidate(t *testing.T) {
-	ok := TmuxNewSessionParams{Name: "gt-web-1", CWD: "/home/u/proj"}
+	ok := TmuxNewSessionParams{Name: "ph-web-1", CWD: "/home/u/proj"}
 	for _, tc := range []struct {
 		name string
 		edit func(p *TmuxNewSessionParams)
@@ -117,14 +117,14 @@ func TestTmuxNewSessionValidate(t *testing.T) {
 	}{
 		{"plain", func(p *TmuxNewSessionParams) {}, true},
 		{"home", func(p *TmuxNewSessionParams) { p.CWD = "~/proj" }, true},
-		{"unicode name", func(p *TmuxNewSessionParams) { p.Name = "gt-项目-1" }, true},
+		{"unicode name", func(p *TmuxNewSessionParams) { p.Name = "ph-项目-1" }, true},
 		{"command", func(p *TmuxNewSessionParams) { p.Command = []string{"htop", "-d", "10"} }, true},
 		{"input", func(p *TmuxNewSessionParams) { p.Input = "command codex --yolo 'a b'" }, true},
 		{"empty name", func(p *TmuxNewSessionParams) { p.Name = "" }, false},
-		{"dot", func(p *TmuxNewSessionParams) { p.Name = "gt-a.b-1" }, false},
-		{"colon", func(p *TmuxNewSessionParams) { p.Name = "gt-a:1" }, false},
-		{"space", func(p *TmuxNewSessionParams) { p.Name = "gt a" }, false},
-		{"bidi", func(p *TmuxNewSessionParams) { p.Name = "gt-\u202ea" }, false},
+		{"dot", func(p *TmuxNewSessionParams) { p.Name = "ph-a.b-1" }, false},
+		{"colon", func(p *TmuxNewSessionParams) { p.Name = "ph-a:1" }, false},
+		{"space", func(p *TmuxNewSessionParams) { p.Name = "ph a" }, false},
+		{"bidi", func(p *TmuxNewSessionParams) { p.Name = "ph-\u202ea" }, false},
 		{"long", func(p *TmuxNewSessionParams) { p.Name = strings.Repeat("a", 65) }, false},
 		{"relative cwd", func(p *TmuxNewSessionParams) { p.CWD = "proj" }, false},
 		{"empty cwd", func(p *TmuxNewSessionParams) { p.CWD = "" }, false},
@@ -137,9 +137,9 @@ func TestTmuxNewSessionValidate(t *testing.T) {
 		{"option newline", func(p *TmuxNewSessionParams) { p.Options = map[string]string{"status": "off\n"} }, false},
 		// tmux ends a command at an argument ending in ";" (cmd-parse).
 		{"option separator", func(p *TmuxNewSessionParams) { p.Options = map[string]string{"status;": "kill-server"} }, false},
-		{"user option", func(p *TmuxNewSessionParams) { p.Options = map[string]string{"@glaterm": "1"} }, true},
+		{"user option", func(p *TmuxNewSessionParams) { p.Options = map[string]string{"@phroura": "1"} }, true},
 		// encoding/json puts U+FFFD in place of bytes that were not UTF-8.
-		{"replaced name", func(p *TmuxNewSessionParams) { p.Name = "gt-�-1" }, false},
+		{"replaced name", func(p *TmuxNewSessionParams) { p.Name = "ph-�-1" }, false},
 		{"replaced input", func(p *TmuxNewSessionParams) { p.Input = "claude �" }, false},
 	} {
 		p := ok
@@ -152,13 +152,13 @@ func TestTmuxNewSessionValidate(t *testing.T) {
 
 func TestTmuxKillSessionValidate(t *testing.T) {
 	for name, ok := range map[string]bool{
-		"gt-web-1":               true,
+		"ph-web-1":               true,
 		"my session":             true,
 		"":                       false,
-		"gt-a-1:":                false, // a target: the session gt-a-1's current window
-		"gt-a-1.0":               false,
-		"gt-\x1b-1":              false,
-		"gt-�-1":                 false,
+		"ph-a-1:":                false, // a target: the session ph-a-1's current window
+		"ph-a-1.0":               false,
+		"ph-\x1b-1":              false,
+		"ph-�-1":                 false,
 		strings.Repeat("a", 257): false,
 	} {
 		p := TmuxKillSessionParams{Name: name}
@@ -170,12 +170,12 @@ func TestTmuxKillSessionValidate(t *testing.T) {
 
 func TestTmuxRenameValidate(t *testing.T) {
 	// The vector of §6.5.
-	m := read(t, `{"jsonrpc":"2.0","id":3,"method":"tmux.renameSession","params":{"name":"gt-web-2","newName":"web-login"}}`)
+	m := read(t, `{"jsonrpc":"2.0","id":3,"method":"tmux.renameSession","params":{"name":"ph-web-2","newName":"web-login"}}`)
 	var p TmuxRenameParams
 	if err := (&Request{Method: m.Method, Params: m.Params}).Decode(&p); err != nil || m.Method != MethodTmuxRename {
 		t.Fatalf("%+v: %v", m, err)
 	}
-	if p != (TmuxRenameParams{Name: "gt-web-2", NewName: "web-login"}) || p.Validate() != nil {
+	if p != (TmuxRenameParams{Name: "ph-web-2", NewName: "web-login"}) || p.Validate() != nil {
 		t.Fatalf("vector params %+v: %v", p, p.Validate())
 	}
 	b, _ := json.Marshal(TmuxRenameResult{Name: "web-login"})
@@ -186,15 +186,15 @@ func TestTmuxRenameValidate(t *testing.T) {
 		name, newName string
 		ok            bool
 	}{
-		{"my session", "gt-web-3", true}, // an external name may be renamed
-		{"gt-web-1", "gt-web-1", true},
-		{"gt-a-1:", "x", false},
+		{"my session", "ph-web-3", true}, // an external name may be renamed
+		{"ph-web-1", "ph-web-1", true},
+		{"ph-a-1:", "x", false},
 		{"", "x", false},
-		{"gt-web-1", "web login", false},
-		{"gt-web-1", "web.1", false},
-		{"gt-web-1", "web;", true}, // escaped for tmux (§6.5)
-		{"gt-web-1", "", false},
-		{"gt-web-1", strings.Repeat("a", MaxSessionNameLen+1), false},
+		{"ph-web-1", "web login", false},
+		{"ph-web-1", "web.1", false},
+		{"ph-web-1", "web;", true}, // escaped for tmux (§6.5)
+		{"ph-web-1", "", false},
+		{"ph-web-1", strings.Repeat("a", MaxSessionNameLen+1), false},
 	} {
 		p := TmuxRenameParams{Name: tc.name, NewName: tc.newName}
 		if e := p.Validate(); (e == nil) != tc.ok {
@@ -206,7 +206,7 @@ func TestTmuxRenameValidate(t *testing.T) {
 // A request's raw bytes that are not UTF-8 come out of decoding as
 // U+FFFD; the params do not pass as what they became.
 func TestChannelBDecodedInvalidUTF8(t *testing.T) {
-	line := "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tmux.newSession\",\"params\":{\"name\":\"gt-\xff-1\",\"cwd\":\"/\"}}"
+	line := "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tmux.newSession\",\"params\":{\"name\":\"ph-\xff-1\",\"cwd\":\"/\"}}"
 	m := read(t, line)
 	var p TmuxNewSessionParams
 	if err := (&Request{Method: m.Method, Params: m.Params}).Decode(&p); err != nil {

@@ -3,8 +3,8 @@ package widget
 import (
 	"github.com/egoist/mygo/ui"
 
-	"glaterm/internal/ui/icons"
-	"glaterm/internal/ui/theme"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/theme"
 )
 
 // Option is one choice of a Select.

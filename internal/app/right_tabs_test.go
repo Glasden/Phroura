@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"glaterm/internal/proto"
-	"glaterm/internal/ui/view"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
 )
 
 type fakeFileTab struct {

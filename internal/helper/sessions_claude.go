@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"glaterm/internal/proto"
+	"phroura/internal/proto"
 )
 
 type claudeSessionLine struct {
