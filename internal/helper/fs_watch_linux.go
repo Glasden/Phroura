@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"strings"
@@ -21,6 +23,13 @@ type inotifyWatch struct {
 }
 
 var inotifyAddWatch = syscall.InotifyAddWatch
+
+func watchDirectoryIdentity(info os.FileInfo) string {
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+		return fmt.Sprintf("%d:%d", stat.Dev, stat.Ino)
+	}
+	return ""
+}
 
 func newWatchBackend(ctx context.Context, p proto.FSWatchParams) (watchBackend, error) {
 	fd, err := syscall.InotifyInit1(syscall.IN_NONBLOCK | syscall.IN_CLOEXEC)
@@ -58,7 +67,7 @@ func (w *inotifyWatch) addTree(relative string) error {
 	defer cancel()
 	seen := map[int]bool{}
 	directories := 0
-	err := walkDirectory(ctx, path.Join(w.p.Path, relative), w.p.Ignore, func(name string, info os.FileInfo, dir *os.Root) error {
+	err := walkDirectory(ctx, path.Join(w.p.Path, relative), w.p.Ignore, true, func(name string, info os.FileInfo, dir *os.Root) error {
 		if !info.IsDir() {
 			return nil
 		}
@@ -85,6 +94,9 @@ func (w *inotifyWatch) addTree(relative string) error {
 		seen[wd] = true
 		if len(w.dirs) > maxFSItems {
 			return errWatchLimit
+		}
+		if !w.p.IsRecursive() {
+			return fs.SkipDir
 		}
 		return nil
 	})
@@ -156,7 +168,7 @@ func (w *inotifyWatch) handleEvents(buffer []byte) ([]string, bool, error) {
 				}
 			}
 		}
-		if mask&syscall.IN_ISDIR != 0 && mask&(syscall.IN_CREATE|syscall.IN_MOVED_TO) != 0 {
+		if w.p.IsRecursive() && mask&syscall.IN_ISDIR != 0 && mask&(syscall.IN_CREATE|syscall.IN_MOVED_TO) != 0 {
 			overflow = true
 			if err := w.addTree(relative); err != nil && !os.IsNotExist(err) {
 				return names, true, err

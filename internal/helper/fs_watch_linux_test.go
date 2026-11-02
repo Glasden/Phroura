@@ -130,3 +130,95 @@ func TestFSWatchPollFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestFSWatchNonrecursiveInotify(t *testing.T) {
+	original := inotifyAddWatch
+	adds := 0
+	inotifyAddWatch = func(fd int, name string, mask uint32) (int, error) {
+		adds++
+		return original(fd, name, mask)
+	}
+	defer func() { inotifyAddWatch = original }()
+	root := t.TempDir()
+	os.MkdirAll(path.Join(root, "sub/nested"), 0700)
+	os.Symlink(t.TempDir(), path.Join(root, "link"))
+	p := newServePeer(t, testMethodEnv(t))
+	p.hello(t)
+	recursive := false
+	var watch proto.FSWatchResult
+	if err := p.call(proto.MethodFSWatch, proto.FSWatchParams{Path: root, DebounceMs: 10, Ignore: []string{"ignored"}, Recursive: &recursive}, &watch); err != nil || watch.Mode != "inotify" || adds != 1 {
+		t.Fatalf("shallow watch=%+v adds=%d err=%v", watch, adds, err)
+	}
+	writeTestFile(t, path.Join(root, "sub/nested/file"), "nested")
+	writeTestFile(t, path.Join(root, "ignored"), "ignored")
+	writeTestFile(t, path.Join(root, "file"), "direct")
+	var event proto.FSChangedParams
+	waitMethodNotification(t, p, proto.NotifyFSChanged, &event)
+	if event.WatchID != watch.WatchID || !reflect.DeepEqual(event.Paths, []string{"file"}) || event.Overflow {
+		t.Fatalf("direct=%+v", event)
+	}
+	os.Mkdir(path.Join(root, "new"), 0700)
+	waitMethodNotification(t, p, proto.NotifyFSChanged, &event)
+	if !reflect.DeepEqual(event.Paths, []string{"new"}) || event.Overflow || adds != 1 {
+		t.Fatalf("new directory=%+v adds=%d", event, adds)
+	}
+	writeTestFile(t, path.Join(root, "new/child"), "not watched")
+	select {
+	case n := <-p.notifications:
+		t.Fatalf("nested change reported: %s", n.method)
+	case <-time.After(150 * time.Millisecond):
+	}
+	moved := root + "-moved"
+	if err := os.Rename(root, moved); err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(moved)
+	waitMethodNotification(t, p, proto.NotifyFSChanged, &event)
+	if !event.Ended || !event.Overflow || event.WatchID != watch.WatchID {
+		t.Fatalf("moved=%+v", event)
+	}
+	other := t.TempDir()
+	if err := p.call(proto.MethodFSWatch, proto.FSWatchParams{Path: other, Recursive: &recursive}, &watch); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(other)
+	waitMethodNotification(t, p, proto.NotifyFSChanged, &event)
+	if !event.Ended || !event.Overflow || event.WatchID != watch.WatchID {
+		t.Fatalf("deleted=%+v", event)
+	}
+}
+
+func TestFSWatchNonrecursivePoll(t *testing.T) {
+	original := inotifyAddWatch
+	inotifyAddWatch = func(int, string, uint32) (int, error) { return -1, syscall.ENOSPC }
+	defer func() { inotifyAddWatch = original }()
+	e := testMethodEnv(t)
+	root := t.TempDir()
+	// A git marker must not turn a shallow watch into git status polling.
+	os.Mkdir(path.Join(root, ".git"), 0700)
+	os.Mkdir(path.Join(root, "sub"), 0700)
+	writeTestFile(t, path.Join(root, "file"), "original")
+	p := newServePeer(t, e)
+	p.hello(t)
+	recursive := false
+	var watch proto.FSWatchResult
+	if err := p.call(proto.MethodFSWatch, proto.FSWatchParams{Path: root, Recursive: &recursive, DebounceMs: 10, Ignore: []string{".git", "ignored"}}, &watch); err != nil || watch.Mode != "poll" {
+		t.Fatalf("watch=%+v %v", watch, err)
+	}
+	writeTestFile(t, path.Join(root, "file"), "different size")
+	writeTestFile(t, path.Join(root, "sub/child"), "nested")
+	writeTestFile(t, path.Join(root, "ignored"), "ignored")
+	os.Mkdir(path.Join(root, "new"), 0700)
+	var event proto.FSChangedParams
+	waitMethodNotification(t, p, proto.NotifyFSChanged, &event)
+	if !reflect.DeepEqual(event.Paths, []string{"file", "new"}) || event.Overflow || event.Ended {
+		t.Fatalf("poll=%+v", event)
+	}
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	waitMethodNotification(t, p, proto.NotifyFSChanged, &event)
+	if !event.Ended || !event.Overflow || event.WatchID != watch.WatchID {
+		t.Fatalf("poll end=%+v", event)
+	}
+}

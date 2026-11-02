@@ -171,6 +171,7 @@ type FSWatchParams struct {
 	Path             string   `json:"path"`
 	DebounceMs       int      `json:"debounceMs,omitempty"`
 	Ignore           []string `json:"ignore,omitempty"`
+	Recursive        *bool    `json:"recursive,omitempty"`
 	debounceProvided bool
 }
 
@@ -180,12 +181,13 @@ func (p FSWatchParams) MarshalJSON() ([]byte, error) {
 		Path       string    `json:"path"`
 		DebounceMs int       `json:"debounceMs,omitempty"`
 		Ignore     *[]string `json:"ignore,omitempty"`
+		Recursive  *bool     `json:"recursive,omitempty"`
 	}
 	var ignore *[]string
 	if p.Ignore != nil {
 		ignore = &p.Ignore
 	}
-	return json.Marshal(wire{Path: p.Path, DebounceMs: p.DebounceMs, Ignore: ignore})
+	return json.Marshal(wire{Path: p.Path, DebounceMs: p.DebounceMs, Ignore: ignore, Recursive: p.Recursive})
 }
 func (p *FSWatchParams) UnmarshalJSON(b []byte) error {
 	type plain FSWatchParams
@@ -207,7 +209,7 @@ func (p *FSWatchParams) Validate() *Error {
 		return Errorf(CodeInvalidParams, "invalid path or debounceMs")
 	}
 	for _, name := range p.Ignore {
-		if name == "" || name == "." || name == ".." || strings.Contains(name, "/") || hasControl(name) {
+		if name == "" || len(name) > 255 || name == "." || name == ".." || strings.Contains(name, "/") || hasControl(name) {
 			return Errorf(CodeInvalidParams, "ignore must contain directory names")
 		}
 	}
@@ -218,6 +220,11 @@ func (p *FSWatchParams) Debounce() int {
 		return DefaultFSDebounceMs
 	}
 	return p.DebounceMs
+}
+
+// IsRecursive applies the default when recursive is omitted.
+func (p *FSWatchParams) IsRecursive() bool {
+	return p.Recursive == nil || *p.Recursive
 }
 
 type FSWatchResult struct {

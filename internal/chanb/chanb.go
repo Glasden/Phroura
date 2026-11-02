@@ -1,4 +1,7 @@
 // Package chanb runs the terminal's channel B client (protocol §6).
+// RPC contexts should allow at least CallTimeout. A UI's shorter deadline must
+// abandon waiting and discard the result without canceling the RPC: cancellation
+// closes the serial serve connection and restarts all subscriptions.
 package chanb
 
 import (
@@ -29,6 +32,7 @@ type Options struct {
 	OnTmux          func(proto.TmuxSnapshot)
 	// OnPorts enables ports.subscribe and receives complete snapshots.
 	OnPorts func(proto.PortsSnapshot)
+	OnFS    func(FSEvent)
 	OnState func(State)
 	Logf    func(format string, args ...any)
 	// Dial replaces SSH exec in tests. It must honor ctx; closing its returned
@@ -54,7 +58,10 @@ type State struct {
 	Err  error
 }
 
-const setupTimeout = 15 * time.Second
+// CallTimeout is the minimum deadline callers should allow for an RPC.
+const CallTimeout = 15 * time.Second
+
+const setupTimeout = CallTimeout
 
 // stableAfter is the lifetime after which a healthy serve resets backoff.
 var stableAfter = 30 * time.Second
@@ -70,6 +77,10 @@ type Client struct {
 	conn  *proto.Conn
 	hello proto.ServeHelloResult
 	ready bool
+	fs    *fsServe
+	// watches preserves registration order across serve restarts, under mu.
+	watches   []*fsWatch
+	nextWatch uint64
 
 	// callbacks serializes all callbacks, independently of the state lock.
 	// Notifications and subscribe results also use it to order snapshots.
@@ -159,6 +170,7 @@ func (c *Client) serve() (err error, stable bool) {
 	started := time.Now()
 	var notifications uint64
 	ports := portsSubscription{onSnapshot: c.opts.OnPorts}
+	fs := &fsServe{retry: make(chan struct{}, 1)}
 	// retired, under callbacks, silences a reader this serve no longer
 	// waits for (see the deferred cleanup).
 	retired := false
@@ -166,6 +178,10 @@ func (c *Client) serve() (err error, stable bool) {
 		c.callbacks.Lock()
 		defer c.callbacks.Unlock()
 		if retired || c.ctx.Err() != nil {
+			return
+		}
+		if method == proto.NotifyFSChanged {
+			c.fsChanged(fs, params)
 			return
 		}
 		if method == proto.NotifyPortsChanged && c.opts.OnPorts != nil {
@@ -191,6 +207,10 @@ func (c *Client) serve() (err error, stable bool) {
 			c.opts.OnTmux(snapshot)
 		}
 	}})
+	fs.conn = conn
+	c.mu.Lock()
+	c.fs = fs
+	c.mu.Unlock()
 	var runErr error
 	readDone := make(chan struct{})
 	lingered := false // under c.mu, with readDone's closing
@@ -212,6 +232,7 @@ func (c *Client) serve() (err error, stable bool) {
 		conn.Close()
 		c.mu.Lock()
 		c.conn, c.ready = nil, false
+		c.fs = nil
 		select {
 		case <-readDone:
 		default:
@@ -279,6 +300,9 @@ func (c *Client) serve() (err error, stable bool) {
 		ports.initial(snapshot)
 		c.callbacks.Unlock()
 	}
+	if err := c.restoreWatches(fs); err != nil {
+		return err, false
+	}
 	if c.ctx.Err() != nil {
 		return c.ctx.Err(), false
 	}
@@ -289,16 +313,13 @@ func (c *Client) serve() (err error, stable bool) {
 		return proto.ErrClosed, false
 	default:
 	}
-	c.mu.Lock()
-	c.conn, c.ready = conn, true
-	c.mu.Unlock()
+	if err := c.readyWithWatches(fs); err != nil {
+		return err, false
+	}
 	c.state(Ready, nil)
-	// A call that outlasts its context closes conn, before its reader ends.
-	select {
-	case <-readDone:
-		err = runErr
-	case <-conn.Done():
-		err = proto.ErrClosed
+	err = c.waitServe(fs, readDone)
+	if err == nil {
+		err = runErr // readDone has closed, publishing runErr.
 	}
 	return err, time.Since(started) >= stableAfter
 }

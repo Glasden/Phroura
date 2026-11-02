@@ -25,6 +25,7 @@ func TestRemainingChannelBVectors(t *testing.T) {
 		{`{"repo":"/home/u/proj","path":"src/app.ts","base":"HEAD","staged":false}`, &GitFileVersionsParams{}},
 		{`{"old":"…","new":"…","binary":false,"truncated":false}`, &GitFileVersionsResult{}},
 		{`{"path":"/home/u/proj","debounceMs":300,"ignore":[".git","node_modules","dist"]}`, &FSWatchParams{}},
+		{`{"path":"/home/u/proj/src","recursive":false}`, &FSWatchParams{}},
 		{`{"watchId":"w_1","mode":"inotify"}`, &FSWatchResult{}},
 		{`{"watchId":"w_1","paths":["src/app.ts"],"overflow":false}`, &FSChangedParams{}},
 		{`{"watchId":"w_1"}`, &FSUnwatchParams{}},
@@ -116,5 +117,42 @@ func TestWatchEmptyIgnoreAndExplicitDebounce(t *testing.T) {
 	}
 	if e := decoded.Validate(); e == nil {
 		t.Fatal("explicit zero debounce accepted")
+	}
+}
+
+func TestWatchRecursiveDefaultAndEncoding(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want bool
+	}{
+		{`{"path":"/tmp"}`, true},
+		{`{"path":"/tmp","recursive":true}`, true},
+		{`{"path":"/tmp","recursive":false}`, false},
+	} {
+		var p FSWatchParams
+		if err := json.Unmarshal([]byte(tc.raw), &p); err != nil || p.IsRecursive() != tc.want {
+			t.Fatalf("decode %s: %+v %v", tc.raw, p, err)
+		}
+		out, err := json.Marshal(p)
+		if err != nil || string(out) != tc.raw {
+			t.Fatalf("roundtrip %s: %s %v", tc.raw, out, err)
+		}
+	}
+}
+
+func TestWatchIgnoreNameByteLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		valid bool
+	}{
+		{strings.Repeat("a", 255), true},
+		{strings.Repeat("a", 256), false},
+		{strings.Repeat("界", 85), true},
+		{strings.Repeat("界", 86), false},
+	} {
+		p := FSWatchParams{Path: "/tmp", Ignore: []string{tc.name}}
+		if err := p.Validate(); (err == nil) != tc.valid {
+			t.Fatalf("ignore bytes=%d: %v", len(tc.name), err)
+		}
 	}
 }

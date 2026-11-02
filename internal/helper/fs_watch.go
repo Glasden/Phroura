@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"sort"
@@ -57,7 +58,7 @@ func (s *serveState) watch(ctx context.Context, req *proto.Request, p proto.FSWa
 		baselineCtx, cancel := context.WithDeadline(ctx, started.Add(fsSetupTimeout))
 		baseline, err = s.pollFiles(baselineCtx, p)
 		cancel()
-		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil && findGitRoot(p.Path) != "" {
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil && p.IsRecursive() && findGitRoot(p.Path) != "" {
 			err = nil
 			baseline = nil
 		}
@@ -121,7 +122,7 @@ func (s *serveState) pruneWatches() {
 		}
 	}
 }
-func walkDirectory(ctx context.Context, root string, ignore []string, visit func(string, os.FileInfo, *os.Root) error) error {
+func walkDirectory(ctx context.Context, root string, ignore []string, recursive bool, visit func(string, os.FileInfo, *os.Root) error) error {
 	info, err := os.Lstat(root)
 	if err != nil {
 		return err
@@ -144,6 +145,9 @@ func walkDirectory(ctx context.Context, root string, ignore []string, visit func
 			return err
 		}
 		if err := visit(relative, info, dir); err != nil {
+			if errors.Is(err, fs.SkipDir) {
+				return nil
+			}
 			return err
 		}
 		stream, err := dir.Open(".")
@@ -171,10 +175,10 @@ func walkDirectory(ctx context.Context, root string, ignore []string, visit func
 				if err != nil {
 					return err
 				}
-				if info.Mode()&os.ModeSymlink != 0 {
+				if recursive && info.Mode()&os.ModeSymlink != 0 {
 					continue
 				}
-				if info.IsDir() {
+				if recursive && info.IsDir() {
 					child, err := openCleanupRoot(dir, entry.Name())
 					if os.IsNotExist(err) {
 						continue
@@ -203,7 +207,11 @@ func walkDirectory(ctx context.Context, root string, ignore []string, visit func
 }
 func (s *serveState) pollFiles(ctx context.Context, p proto.FSWatchParams) (map[string]string, error) {
 	result := map[string]string{}
-	if root := findGitRoot(p.Path); root != "" {
+	root := ""
+	if p.IsRecursive() {
+		root = findGitRoot(p.Path)
+	}
+	if root != "" {
 		git, err := newGitRunner(s.cli.env, root)
 		if err == nil {
 			out, err := git.run(ctx, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", p.Path)
@@ -227,12 +235,17 @@ func (s *serveState) pollFiles(ctx context.Context, p proto.FSWatchParams) (map[
 			return result, nil
 		}
 	}
-	err := walkDirectory(ctx, p.Path, p.Ignore, func(relative string, info os.FileInfo, _ *os.Root) error {
+	err := walkDirectory(ctx, p.Path, p.Ignore, p.IsRecursive(), func(relative string, info os.FileInfo, _ *os.Root) error {
 		if relative != "" {
 			if len(result) >= maxFSItems {
 				return errWatchLimit
 			}
 			result[relative] = fmt.Sprintf("%d:%d:%d", info.ModTime().UnixNano(), info.Size(), info.Mode())
+			if !p.IsRecursive() && info.IsDir() {
+				// Entry changes inside a child alter its size and mtime. Those
+				// are outside a shallow watch; compare mode and identity only.
+				result[relative] = fmt.Sprintf("%d:%s", info.Mode(), watchDirectoryIdentity(info))
+			}
 		}
 		return nil
 	})
