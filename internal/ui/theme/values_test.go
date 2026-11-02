@@ -121,12 +121,13 @@ func TestTerminalColors(t *testing.T) {
 	}
 }
 
-// §5.4: diff fills.
+// §5.4: the diff body's changes are the terminal's green and red; the
+// status letters are the status colors.
 func TestDiffColors(t *testing.T) {
 	for _, dark := range []bool{true, false} {
 		tok := tokensOf(dark)
-		eq(t, "added", tok.Diff.Added, tok.Terminal.Colors.Green.Alpha(.13))
-		eq(t, "removed", tok.Diff.Removed, tok.Terminal.Colors.Red.Alpha(.13))
+		eq(t, "added", tok.Code.DiffTheme.Added, tok.Terminal.Colors.Green)
+		eq(t, "removed", tok.Code.DiffTheme.Deleted, tok.Terminal.Colors.Red)
 		eq(t, "M", tok.Diff.Modified, tok.Color.Warning)
 		eq(t, "A", tok.Diff.Addition, tok.Color.Success)
 		eq(t, "D", tok.Diff.Deletion, tok.Color.Danger)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"glaterm/internal/ui/icons"
 	"glaterm/internal/ui/locales"
@@ -188,34 +189,83 @@ func groups(l lang, state widget.SessionState) []Group {
 // searchDiff is the change Claude Code made to the search page.
 func searchDiff() *Diff {
 	return &Diff{
+		State:  DiffReady,
+		Repo:   "/home/dev/atlas-web",
 		Branch: "feat/search",
 		Base:   "main",
 		Files: []DiffFile{
 			{Status: 'M', Path: "src/routes/search/+page.svelte", Added: 46, Removed: 12},
 			{Status: 'A', Path: "src/lib/components/TagFilter.svelte", Added: 73},
 		},
-		Lines: []DiffLine{
-			{Kind: LineHunk, Text: "@@ -18,9 +18,21 @@"},
-			{Num: 18, Text: "  import { page } from '$app/stores';"},
-			{Kind: LineAdded, Num: 19, Text: "import TagFilter from '$lib/components/TagFilter.svelte';"},
-			{Num: 20, Text: "  export let data;"},
-			{Kind: LineRemoved, Text: "$: results = data.results;"},
-			{Kind: LineAdded, Num: 21, Text: "let activeTag = $page.url.searchParams.get('tag') ?? 'all';"},
-			{Kind: LineAdded, Num: 22, Text: "$: results = data.results.filter((r) =>"},
-			{Kind: LineAdded, Num: 23, Text: "  activeTag === 'all' || r.tags.includes(activeTag));"},
-			{Num: 24},
-			{Num: 25, Text: "  <SearchBox bind:value={query} />"},
-			{Kind: LineAdded, Num: 26, Text: "<TagFilter tags={data.tags} bind:active={activeTag} />"},
-			{Num: 27, Text: "  <ResultList items={results} />"},
-			{Num: 28},
-			{Kind: LineHunk, Text: "@@ -64,6 +76,12 @@"},
-			{Num: 76, Text: "  .results {"},
-			{Num: 77, Text: "    display: grid;"},
-			{Kind: LineAdded, Num: 78, Text: "    gap: 12px;"},
-			{Num: 79, Text: "  }"},
-		},
+		Body: DiffBody{State: FileLoaded, Code: diffState("+page.svelte", searchPageOld, searchPageNew)},
 	}
 }
+
+// diffState compares old and new, highlighted as name's language.
+func diffState(name, old, new string) *editor.DiffState {
+	lang := editor.LanguageFor(name)
+	o, n := editor.NewBuffer(old), editor.NewBuffer(new)
+	o.SetLanguage(lang)
+	n.SetLanguage(lang)
+	return &editor.DiffState{Old: o, New: n}
+}
+
+const searchPageOld = `<script>
+  import { page } from '$app/stores';
+  import SearchBox from '$lib/components/SearchBox.svelte';
+  import ResultList from '$lib/components/ResultList.svelte';
+
+  export let data;
+  let query = $page.url.searchParams.get('q') ?? '';
+  $: results = data.results;
+</script>
+
+<main class="search">
+  <SearchBox bind:value={query} />
+  <ResultList items={results} />
+</main>
+
+<style>
+  .search {
+    max-width: 960px;
+    margin: 0 auto;
+  }
+  .results {
+    display: grid;
+  }
+</style>
+`
+
+const searchPageNew = `<script>
+  import { page } from '$app/stores';
+  import SearchBox from '$lib/components/SearchBox.svelte';
+  import ResultList from '$lib/components/ResultList.svelte';
+  import TagFilter from '$lib/components/TagFilter.svelte';
+
+  export let data;
+  let query = $page.url.searchParams.get('q') ?? '';
+  let activeTag = $page.url.searchParams.get('tag') ?? 'all';
+  $: results = data.results.filter((r) =>
+    activeTag === 'all' || r.tags.includes(activeTag));
+</script>
+
+<main class="search">
+  <SearchBox bind:value={query} />
+  <TagFilter tags={data.tags} bind:active={activeTag} />
+  <ResultList items={results} />
+</main>
+
+<style>
+  .search {
+    max-width: 960px;
+    margin: 0 auto;
+  }
+  .results {
+    display: grid;
+    gap: 12px;
+  }
+</style>
+`
 
 // tunnelWhy is the reason Claude Code gave for its tunnel.
 func tunnelWhy(l lang) string {

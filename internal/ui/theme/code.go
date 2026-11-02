@@ -7,13 +7,18 @@ import (
 	"glaterm/internal/ui/theme/colorx"
 )
 
-// Code is what the file viewer draws code with (docs/DESIGN.md §9.11.3).
+// Code is what the file viewer and the diff view draw code with
+// (docs/DESIGN.md §9.11.3, §9.8).
 type Code struct {
 	// Theme is the editor's theme: every field set, so that none falls
 	// back to the editor's own colors (AGENTS.md invariant 9). The editor
 	// tells a changed theme by its pointer, which stays the same while
 	// the tokens do (Resolve caches them).
 	Theme *editor.Theme
+	// DiffTheme is Theme for the diff view's body (§9.8), its changes in
+	// the terminal's green and red (§5.4), which the viewer mixes with
+	// Stage to tint the lines.
+	DiffTheme *editor.Theme
 	// Target fills the line a link or file.open went to, fading to
 	// TargetRest (§9.11.3).
 	Target, TargetRest ui.Color
@@ -83,8 +88,12 @@ func codeTheme(c Colors, tc TerminalColors) *editor.Theme {
 func lineRest(c Colors) ui.Color { return colorx.WithAlpha(c.StateHover, .035) }
 
 func code(c Colors, tc TerminalColors) Code {
+	th := codeTheme(c, tc)
+	diff := *th
+	diff.Added, diff.Deleted = tc.Green, tc.Red
 	return Code{
-		Theme:      codeTheme(c, tc),
+		Theme:      th,
+		DiffTheme:  &diff,
 		Target:     c.StateActive,
 		TargetRest: lineRest(c),
 		Hidden:     colorx.WithAlpha(c.Warning, .22),

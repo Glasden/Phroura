@@ -837,7 +837,7 @@ func TestDirPicker(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	opts := m.dirOptions(tx)
-	if o := opts[len(opts)-1]; o.Value != otherDir || o.Label != tx.PickerTitle()+"…" {
+	if o := opts[len(opts)-1]; o.Value != otherDir || o.Label != tx.NewSessionOtherDir() {
 		t.Errorf("last option %+v", o)
 	}
 	// As the select chooses it.

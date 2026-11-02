@@ -4450,18 +4450,168 @@ func (msgs Messages) DiffBase(base string) string {
 	return Catalog.Format(msgs.locale, "diffBase", map[string]any{"base": base})
 }
 
-// DiffClean says "No changes"
+// DiffClean says "The working tree is clean"
 // in the language the app shows.
 //
-// Changes view: the repository has no changes to show.
+// Changes view: the repository's working tree has no changes.
 func DiffClean() string { return In(i18n.Locale()).DiffClean() }
 
-// DiffClean says "No changes"
+// DiffClean says "The working tree is clean"
 // in the language of msgs.
 //
-// Changes view: the repository has no changes to show.
+// Changes view: the repository's working tree has no changes.
 func (msgs Messages) DiffClean() string {
 	return Catalog.Format(msgs.locale, "diffClean", nil)
+}
+
+// DiffCleanStaged says "Nothing staged"
+// in the language the app shows.
+//
+// Changes view with 'Staged only' on: the index has no changes.
+func DiffCleanStaged() string { return In(i18n.Locale()).DiffCleanStaged() }
+
+// DiffCleanStaged says "Nothing staged"
+// in the language of msgs.
+//
+// Changes view with 'Staged only' on: the index has no changes.
+func (msgs Messages) DiffCleanStaged() string {
+	return Catalog.Format(msgs.locale, "diffCleanStaged", nil)
+}
+
+// DiffPoll says "Refreshes every {seconds, plural, one {# second} other {# seconds}}"
+// in the language the app shows.
+//
+// Changes view header: the server can't watch the files, so the view checks
+// for changes this often.
+func DiffPoll(seconds int) string { return In(i18n.Locale()).DiffPoll(seconds) }
+
+// DiffPoll says "Refreshes every {seconds, plural, one {# second} other {# seconds}}"
+// in the language of msgs.
+//
+// Changes view header: the server can't watch the files, so the view checks
+// for changes this often.
+func (msgs Messages) DiffPoll(seconds int) string {
+	return Catalog.Format(msgs.locale, "diffPoll", map[string]any{"seconds": seconds})
+}
+
+// DiffNotRepo says "This isn't a git repository"
+// in the language the app shows.
+//
+// Changes view: the folder is in no git repository.
+func DiffNotRepo() string { return In(i18n.Locale()).DiffNotRepo() }
+
+// DiffNotRepo says "This isn't a git repository"
+// in the language of msgs.
+//
+// Changes view: the folder is in no git repository.
+func (msgs Messages) DiffNotRepo() string {
+	return Catalog.Format(msgs.locale, "diffNotRepo", nil)
+}
+
+// DiffNoGit says "git isn't installed on the server"
+// in the language the app shows.
+//
+// Changes view: the server has no git program. 'git' is the program's name;
+// keep it.
+func DiffNoGit() string { return In(i18n.Locale()).DiffNoGit() }
+
+// DiffNoGit says "git isn't installed on the server"
+// in the language of msgs.
+//
+// Changes view: the server has no git program. 'git' is the program's name;
+// keep it.
+func (msgs Messages) DiffNoGit() string {
+	return Catalog.Format(msgs.locale, "diffNoGit", nil)
+}
+
+// DiffUnavailable says "The helper on the server isn't ready"
+// in the language the app shows.
+//
+// Changes view: the helper program on the server, which lists the changes,
+// isn't running yet. 'helper' is the name of that program; keep it.
+func DiffUnavailable() string { return In(i18n.Locale()).DiffUnavailable() }
+
+// DiffUnavailable says "The helper on the server isn't ready"
+// in the language of msgs.
+//
+// Changes view: the helper program on the server, which lists the changes,
+// isn't running yet. 'helper' is the name of that program; keep it.
+func (msgs Messages) DiffUnavailable() string {
+	return Catalog.Format(msgs.locale, "diffUnavailable", nil)
+}
+
+// DiffFailed says "Couldn't list the changes"
+// in the language the app shows.
+//
+// Changes view: listing the repository's changes failed.
+func DiffFailed() string { return In(i18n.Locale()).DiffFailed() }
+
+// DiffFailed says "Couldn't list the changes"
+// in the language of msgs.
+//
+// Changes view: listing the repository's changes failed.
+func (msgs Messages) DiffFailed() string {
+	return Catalog.Format(msgs.locale, "diffFailed", nil)
+}
+
+// DiffTruncated says "Showing the first {count} changed files"
+// in the language the app shows.
+//
+// Changes view: under the list of changed files when there are more than it
+// shows.
+func DiffTruncated(count int) string { return In(i18n.Locale()).DiffTruncated(count) }
+
+// DiffTruncated says "Showing the first {count} changed files"
+// in the language of msgs.
+//
+// Changes view: under the list of changed files when there are more than it
+// shows.
+func (msgs Messages) DiffTruncated(count int) string {
+	return Catalog.Format(msgs.locale, "diffTruncated", map[string]any{"count": count})
+}
+
+// DiffBinary says "Binary file, no diff"
+// in the language the app shows.
+//
+// Changes view: the chosen file is binary, so its change is not shown.
+func DiffBinary() string { return In(i18n.Locale()).DiffBinary() }
+
+// DiffBinary says "Binary file, no diff"
+// in the language of msgs.
+//
+// Changes view: the chosen file is binary, so its change is not shown.
+func (msgs Messages) DiffBinary() string {
+	return Catalog.Format(msgs.locale, "diffBinary", nil)
+}
+
+// DiffTooLarge says "File too large to show its diff"
+// in the language the app shows.
+//
+// Changes view: a version of the chosen file is over the size the server
+// sends, so its change is not shown.
+func DiffTooLarge() string { return In(i18n.Locale()).DiffTooLarge() }
+
+// DiffTooLarge says "File too large to show its diff"
+// in the language of msgs.
+//
+// Changes view: a version of the chosen file is over the size the server
+// sends, so its change is not shown.
+func (msgs Messages) DiffTooLarge() string {
+	return Catalog.Format(msgs.locale, "diffTooLarge", nil)
+}
+
+// DiffFileFailed says "Couldn't read this file's change"
+// in the language the app shows.
+//
+// Changes view: reading the two versions of the chosen file failed.
+func DiffFileFailed() string { return In(i18n.Locale()).DiffFileFailed() }
+
+// DiffFileFailed says "Couldn't read this file's change"
+// in the language of msgs.
+//
+// Changes view: reading the two versions of the chosen file failed.
+func (msgs Messages) DiffFileFailed() string {
+	return Catalog.Format(msgs.locale, "diffFileFailed", nil)
 }
 
 // DrawerPending says "{count, plural, one {# waiting} other {# waiting}}"
@@ -5012,6 +5162,70 @@ func NoticeRenameFailed() string { return In(i18n.Locale()).NoticeRenameFailed()
 // Toast after the server failed to rename the session.
 func (msgs Messages) NoticeRenameFailed() string {
 	return Catalog.Format(msgs.locale, "noticeRenameFailed", nil)
+}
+
+// NoticeDownloading says "Downloading {name}…"
+// in the language the app shows.
+//
+// Toast after the user chose where to save a file from the server: the
+// download began. name is the file's name.
+func NoticeDownloading(name string) string { return In(i18n.Locale()).NoticeDownloading(name) }
+
+// NoticeDownloading says "Downloading {name}…"
+// in the language of msgs.
+//
+// Toast after the user chose where to save a file from the server: the
+// download began. name is the file's name.
+func (msgs Messages) NoticeDownloading(name string) string {
+	return Catalog.Format(msgs.locale, "noticeDownloading", map[string]any{"name": name})
+}
+
+// NoticeDownloaded says "Saved to {path}"
+// in the language the app shows.
+//
+// Toast when a file from the server is saved on this computer. path is
+// where.
+func NoticeDownloaded(path string) string { return In(i18n.Locale()).NoticeDownloaded(path) }
+
+// NoticeDownloaded says "Saved to {path}"
+// in the language of msgs.
+//
+// Toast when a file from the server is saved on this computer. path is
+// where.
+func (msgs Messages) NoticeDownloaded(path string) string {
+	return Catalog.Format(msgs.locale, "noticeDownloaded", map[string]any{"path": path})
+}
+
+// NoticeDownloadFailed says "Couldn't download {name}"
+// in the language the app shows.
+//
+// Error toast: downloading a file from the server failed. name is the
+// file's name.
+func NoticeDownloadFailed(name string) string { return In(i18n.Locale()).NoticeDownloadFailed(name) }
+
+// NoticeDownloadFailed says "Couldn't download {name}"
+// in the language of msgs.
+//
+// Error toast: downloading a file from the server failed. name is the
+// file's name.
+func (msgs Messages) NoticeDownloadFailed(name string) string {
+	return Catalog.Format(msgs.locale, "noticeDownloadFailed", map[string]any{"name": name})
+}
+
+// NoticeShowInFolder says "Show in folder"
+// in the language the app shows.
+//
+// Button of the toast after a download: shows the saved file in File
+// Explorer.
+func NoticeShowInFolder() string { return In(i18n.Locale()).NoticeShowInFolder() }
+
+// NoticeShowInFolder says "Show in folder"
+// in the language of msgs.
+//
+// Button of the toast after a download: shows the saved file in File
+// Explorer.
+func (msgs Messages) NoticeShowInFolder() string {
+	return Catalog.Format(msgs.locale, "noticeShowInFolder", nil)
 }
 
 // TabPin says "Pin tab"

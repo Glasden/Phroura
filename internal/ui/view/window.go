@@ -2,6 +2,7 @@ package view
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -321,27 +322,54 @@ func problemText(tx locales.Messages, p ConnProblem, alias string) string {
 
 // showNotices shows the app's notices as toasts and clears them. A notice
 // shown again while its toast is up shows that toast anew instead of
-// stacking another.
+// stacking another; a download's notices share one toast by their Key,
+// "saved" taking the place of "downloading".
 func showNotices(c *ui.Context, m *Model) {
 	if len(m.Notices) == 0 {
 		return
 	}
 	tx := locales.In(c.Locale())
 	for _, n := range m.Notices {
-		kind := widget.ToastInfo
+		ts := ui.Toast{ID: "notice-" + strconv.Itoa(int(n.Text)), Title: noticeText(tx, n), Type: widget.ToastInfo}
 		if n.Level == NoticeError {
-			kind = widget.ToastError
+			ts.Type = widget.ToastError
 		}
-		if title := noticeText(tx, n.Text); title != "" {
-			c.AddToast(ui.Toast{ID: "notice-" + strconv.Itoa(int(n.Text)), Title: title, Type: kind})
+		if n.Key != "" {
+			ts.ID = "download-" + n.Key
+		}
+		switch n.Text {
+		case NoticeDownloading:
+			// It stays until the download's end takes its place.
+			ts.Timeout = -1
+		case NoticeDownloaded:
+			local := n.Arg
+			ts.Timeout = 8 * time.Second
+			ts.Action = tx.NoticeShowInFolder()
+			ts.OnAction = func() { m.do(Action{Kind: DoRevealDownload, Path: local}) }
+		}
+		if ts.Title != "" {
+			c.AddToast(ts)
 		}
 	}
 	m.Notices = nil
 }
 
-// noticeText is what a notice says.
-func noticeText(tx locales.Messages, n NoticeText) string {
-	switch n {
+// localPath shows a path on this machine elided in its middle, as
+// MiddlePath does a server's.
+func localPath(p string, limit int) string {
+	return strings.ReplaceAll(textsafe.MiddlePath(strings.ReplaceAll(p, `\`, "/"), limit), "/", `\`)
+}
+
+// noticeText is what a notice says; a file's name and a local path in it
+// are shown as untrusted text, on one line (§3.2 rule 7).
+func noticeText(tx locales.Messages, notice Notice) string {
+	switch n := notice.Text; n {
+	case NoticeDownloading:
+		return tx.NoticeDownloading(textsafe.Line(notice.Arg, 64))
+	case NoticeDownloaded:
+		return tx.NoticeDownloaded(localPath(notice.Arg, 64))
+	case NoticeDownloadFailed:
+		return tx.NoticeDownloadFailed(textsafe.Line(notice.Arg, 64))
 	case NoticeNewCommand:
 		return tx.NoticeNewCommand()
 	case NoticeNewUnavailable:

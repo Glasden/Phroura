@@ -135,11 +135,10 @@ type Spinner struct {
 	Stroke        float32
 }
 
-// Diff is the diff view (§5.4, §9.8).
+// Diff is the diff view (§5.4, §9.8); its body's colors are Code's.
 type Diff struct {
-	Added, Removed ui.Color // line fills
-	AddedCount     ui.Color // the +n count
-	RemovedCount   ui.Color // the -n count
+	AddedCount   ui.Color // the +n count
+	RemovedCount ui.Color // the -n count
 	// Git status letters.
 	Modified, Addition, Deletion, Renamed, Untracked ui.Color
 }
@@ -307,8 +306,6 @@ func components(t *Tokens) {
 	t.Progress = Progress{Height: 4, Radius: r.Pill, Track: c.Hairline, Fill: c.Inverse}
 	t.Spinner = Spinner{Small: 13, Medium: 16, Stroke: 1.5}
 	t.Diff = Diff{
-		Added:        colorx.WithAlpha(t.Terminal.Colors.Green, .13),
-		Removed:      colorx.WithAlpha(t.Terminal.Colors.Red, .13),
 		AddedCount:   c.Success,
 		RemovedCount: c.Danger,
 		Modified:     c.Warning,

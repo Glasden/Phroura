@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"glaterm/internal/ui/icons"
 	"glaterm/internal/ui/widget"
@@ -41,9 +42,10 @@ const (
 )
 
 // NoticeText is one of the fixed texts an application toast can say: the
-// view says it in the window's language. A notice carries no string, so
-// nothing the server or an agent sent can reach a toast through it
-// (AGENTS.md invariant 3).
+// view says it in the window's language. Only the download notices carry
+// a string, Notice.Arg, a file's name or the copy's local path, which the
+// view shows as untrusted text (§3.2 rule 7); nothing an agent sent
+// reaches a toast (AGENTS.md invariant 3).
 type NoticeText int
 
 const (
@@ -58,12 +60,24 @@ const (
 	NoticeRenameUnavailable                       // no helper or no tmux to rename the session with
 	NoticeRenameName                              // the new name is invalid or taken
 	NoticeRenameFailed                            // the server failed to rename the session
+	// The user's download of a server file (§9.11.3, §9.16): it began, as
+	// the user chose where to save it; it is saved, the toast offering to
+	// show the copy in its folder (DoRevealDownload); it failed.
+	NoticeDownloading    // Arg: the file's name
+	NoticeDownloaded     // Arg: the copy's local path
+	NoticeDownloadFailed // Arg: the file's name
 )
 
 // Notice is a toast the app asks the view to show (§9.6).
 type Notice struct {
 	Level NoticeLevel
 	Text  NoticeText
+	// Arg is what a download notice names, by its Text.
+	Arg string
+	// Key ties the notices of one download together: a notice replaces
+	// the toast of an earlier one with the same Key, as "saved" replaces
+	// "downloading". Empty for the others.
+	Key string
 }
 
 // Model is what the window shows.
@@ -400,40 +414,68 @@ const (
 	PreviewFailed
 )
 
-// Diff is the changes of a repository (§9.8).
+// Diff is a diff tab (§9.8): a repository's changes against Base, its
+// working tree's or, with Staged, its index's. The app fills it; the view
+// sets Staged and Chosen as the user changes them and sends DoDiffStaged
+// and DoDiffChoose.
 type Diff struct {
-	Branch string
-	Base   string // what the changes are against, as "main"; "" for the index
-	Staged bool   // only the staged changes, the header's switch
-	Files  []DiffFile
+	State  DiffState
+	Repo   string // the repository's root on the server
+	Branch string // the branch checked out, "" while HEAD is detached
+	Base   string // what the changes are against, as "HEAD"
+	// Staged lists only the changes in the index, the header's switch.
+	Staged bool
+	// Poll is how often the tab refreshes while the server polls for
+	// changes, which the header says; zero while it is told of them.
+	Poll time.Duration
+	// Files are the changed files, untracked ones last, as git.changes
+	// lists them: one entry a path, the index's while Staged, else the
+	// working tree's, or the index's for a file changed only there.
+	Files []DiffFile
+	// Truncated says Files are the first of more (protocol §6.8).
+	Truncated bool
+	// Chosen is the file Body shows, -1 for none.
 	Chosen int
-	// Lines are the chosen file's hunks.
-	Lines []DiffLine
+	// Body is the chosen file's change.
+	Body DiffBody
+
+	listShown string // the chosen file the list last scrolled into view
 }
+
+// DiffState is the state of a diff tab as a whole.
+type DiffState int
+
+const (
+	DiffLoading     DiffState = iota // listing the changes for the first time
+	DiffReady                        // Files are the changes, none for a clean tree
+	DiffNotRepo                      // the directory is in no git repository
+	DiffNoGit                        // the server has no git
+	DiffUnavailable                  // no helper (channel B) to ask
+	DiffFailed                       // listing failed; DoDiffRetry tries again
+)
 
 // DiffFile is one changed file.
 type DiffFile struct {
 	Status         byte   // git's letter: M, A, D, R, ?
-	Path, Old      string // Old is the path before a rename
+	Path, Old      string // relative to Diff.Repo; Old is the path before a rename
 	Added, Removed int
+	// Staged marks the index's change, whose versions are the index's.
+	Staged bool
 }
 
-// LineKind is the kind of a line of a diff.
-type LineKind int
-
-const (
-	LineContext LineKind = iota
-	LineAdded
-	LineRemoved
-	LineHunk // a hunk's header, "@@ -18,9 +18,21 @@"
-)
-
-// DiffLine is one line of a diff. Num is its number in the new file, or in
-// the old one for a removed line.
-type DiffLine struct {
-	Kind LineKind
-	Num  int
-	Text string
+// DiffBody is a changed file's change, as the diff tab's body shows it.
+type DiffBody struct {
+	// State is FileLoading while the versions are read, then FileLoaded,
+	// FileBinary, FileTooLarge (a side over 384 KiB, protocol §6.8) or
+	// FileFailed.
+	State FileState
+	// Code is the two versions while FileLoaded, made safe as a file's
+	// text is (textsafe.Code), with their language set. The view lays it
+	// out, unified, and themes it each frame.
+	Code *editor.DiffState
+	// Hidden counts the invisible characters drawn as placeholders, in
+	// both versions (§9.11.3).
+	Hidden int
 }
 
 // Drawer is the activity drawer's state that is the user's (§3.1).
@@ -858,14 +900,14 @@ const (
 	DoFileReload   // read the file again
 	DoFileDiff     // show the file's change in a diff tab
 	DoFilePart     // read the other end of a long file than it shows
-	DoFileDownload // save a copy of the file on this machine
+	DoFileDownload // save a copy of the file on this machine, where the user chooses
 	// The file browser (§9.11.5), for Tab.
 	DoBrowseGo      // show directory Path
 	DoBrowseOpen    // open Path: a file in its tab, a directory here
 	DoBrowseTermDir // show the directory of the shown session's pane
 	DoBrowseRefresh // list the directory again
 	DoBrowseChanges // show the working tree's changes in a diff tab, or Path's when set
-	DoDownload      // save a copy of Path on this machine
+	DoDownload      // save a copy of Path on this machine, where the user chooses
 	// DoInsertPath types Path into the shown session's input line, quoted
 	// for the shell, without Enter (§9.16).
 	DoInsertPath
@@ -880,6 +922,15 @@ const (
 	// DoPickerGo shows directory Path in the new session popover's folder
 	// picker (§9.13).
 	DoPickerGo
+	// The diff tab (§9.8), for Tab: the user switched Staged or chose
+	// another file (Chosen), or asked to list the changes again after
+	// they failed.
+	DoDiffStaged
+	DoDiffChoose
+	DoDiffRetry
+	// DoRevealDownload shows the downloaded copy at local Path in the
+	// system's file manager, from NoticeDownloaded's toast.
+	DoRevealDownload
 )
 
 // do sends a to m.Do.
