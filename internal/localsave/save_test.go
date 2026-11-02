@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -92,5 +93,21 @@ func TestSaveFailureCleanup(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A long name is cut to what NTFS takes, its extension kept.
+func TestNameLength(t *testing.T) {
+	long := "CON." + strings.Repeat("a", 251)
+	if got := Name(long); utf16Len(got) > maxName || !strings.HasPrefix(got, "_CON.") {
+		t.Errorf("Name(CON.a…) = %d units: %q", utf16Len(got), got)
+	}
+	report := strings.Repeat("报", 300) + ".pdf"
+	if got := Name(report); utf16Len(got) > maxName || !strings.HasSuffix(got, ".pdf") {
+		t.Errorf("Name(报….pdf) = %d units", utf16Len(got))
+	}
+	emoji := strings.Repeat("😀", 200)
+	if got := Name(emoji); utf16Len(got) > maxName || got == "" {
+		t.Errorf("Name(😀…) = %d units", utf16Len(got))
 	}
 }

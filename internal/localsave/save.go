@@ -34,7 +34,43 @@ func Name(name string) string {
 	if reserved {
 		name = "_" + name
 	}
-	return name
+	return limitName(name)
+}
+
+// maxName is the most UTF-16 units of a file's name NTFS takes, less room
+// for "_" and a " (1)" Windows may add.
+const maxName = 240
+
+// limitName shortens name to maxName UTF-16 units, cutting its stem and
+// keeping its extension when that is short.
+func limitName(name string) string {
+	if utf16Len(name) <= maxName {
+		return name
+	}
+	stem, ext := name, ""
+	if i := strings.LastIndex(name, "."); i > 0 && utf16Len(name[i:]) <= 16 {
+		stem, ext = name[:i], name[i:]
+	}
+	r := []rune(stem)
+	for len(r) > 0 && utf16Len(string(r))+utf16Len(ext) > maxName {
+		r = r[:len(r)-1]
+	}
+	stem = strings.TrimRight(string(r), ". ")
+	if stem == "" {
+		stem = "download"
+	}
+	return stem + ext
+}
+
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		n++
+		if r > 0xFFFF {
+			n++
+		}
+	}
+	return n
 }
 
 // Save publishes a complete, synced file by renaming a temporary sibling over
