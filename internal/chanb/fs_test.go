@@ -773,3 +773,29 @@ func TestFSWatchLocalRejectionKeepsServe(t *testing.T) {
 		t.Fatal("local error restarted serve")
 	}
 }
+
+// A watch restored after a restart carries the new serve's mode, which can
+// differ from the first one's, on its overflow.
+func TestFSRestoreReportsMode(t *testing.T) {
+	next := 0
+	x := newFSFixture(t, func(_ context.Context, req *proto.Request) (any, error) {
+		if req.Method == proto.MethodHello {
+			return helloResult(false), nil
+		}
+		next++
+		mode := "inotify"
+		if next > 1 {
+			mode = "poll"
+		}
+		return proto.FSWatchResult{WatchID: fmt.Sprintf("w_%d", next), Mode: mode}, nil
+	})
+	id, mode, err := x.c.Watch(testContext(t), proto.FSWatchParams{Path: "/repo"})
+	if err != nil || mode != "inotify" {
+		t.Fatalf("watch: %q %v", mode, err)
+	}
+	receive(t, x.f.servers).Close()
+	x.r.state(t, Ready)
+	if e := receive(t, x.events); e.Watch != id || !e.Overflow || e.Mode != "poll" {
+		t.Fatalf("restored=%+v", e)
+	}
+}

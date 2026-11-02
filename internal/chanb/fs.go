@@ -17,6 +17,9 @@ type FSEvent struct {
 	Paths    []string // Relative paths from the server: untrusted.
 	Overflow bool     // Refresh the entire watched directory.
 	Ended    bool     // Registration removed; Watch is no longer valid.
+	// Mode is the restarted serve's mode, "inotify" or "poll", on the
+	// overflow of a watch restored after a restart; empty otherwise.
+	Mode string
 }
 
 type fsWatch struct {
@@ -167,7 +170,11 @@ func (c *Client) finishWatch(fs *fsServe, w *fsWatch, r proto.FSWatchResult, err
 	if (restoring || early) && c.opts.OnFS != nil {
 		// Callbacks may call Hello, so never hold the state lock across one.
 		c.mu.Unlock()
-		c.opts.OnFS(FSEvent{Watch: w.id, Overflow: true, Ended: ended})
+		e := FSEvent{Watch: w.id, Overflow: true, Ended: ended}
+		if restoring {
+			e.Mode = r.Mode
+		}
+		c.opts.OnFS(e)
 		c.mu.Lock()
 	}
 	return true, nil
