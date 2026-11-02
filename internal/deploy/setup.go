@@ -12,6 +12,7 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
+	"glaterm/internal/fsx"
 	"glaterm/internal/proto"
 )
 
@@ -31,12 +32,12 @@ type SetupOptions struct {
 
 // PathCheck opens a dedicated SFTP session and inspects existing rc files.
 func PathCheck(ctx context.Context, client *ssh.Client, home string) (PathResult, error) {
-	return runPath(ctx, func(ctx context.Context) (*sftp.Client, func(), error) { return connectSFTP(ctx, client) }, home, false)
+	return runPath(ctx, func(ctx context.Context) (*sftp.Client, func(), error) { return fsx.Connect(ctx, client) }, home, false)
 }
 
 // EnablePath appends the PATH block only to rc files that already exist.
 func EnablePath(ctx context.Context, client *ssh.Client, home string) (PathResult, error) {
-	return runPath(ctx, func(ctx context.Context) (*sftp.Client, func(), error) { return connectSFTP(ctx, client) }, home, true)
+	return runPath(ctx, func(ctx context.Context) (*sftp.Client, func(), error) { return fsx.Connect(ctx, client) }, home, true)
 }
 
 func runPath(parent context.Context, open openSFTP, home string, apply bool) (r PathResult, err error) {

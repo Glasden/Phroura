@@ -26,6 +26,7 @@ var serverPathDirs = []string{
 	"internal/chana",
 	"internal/chanb",
 	"internal/deploy",
+	"internal/fsx",
 	"internal/app",
 	"internal/helper",
 	"internal/textsafe",

@@ -5,9 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
-	"sync"
 
-	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -79,70 +77,5 @@ func (ex sshExecutor) Run(ctx context.Context, command string, limit int) ([]byt
 	case <-ctx.Done():
 		go s.Close()
 		return nil, ctx.Err()
-	}
-}
-
-func connectSFTP(ctx context.Context, client *ssh.Client) (*sftp.Client, func(), error) {
-	s, err := openSession(ctx, client)
-	if err != nil {
-		return nil, nil, err
-	}
-	// Local pipes let cancellation interrupt SFTP reads and writes even if
-	// the peer never acknowledges SSH channel close. Only the dedicated
-	// session is closed; the shared SSH connection remains available.
-	incoming, incomingWriter := io.Pipe()
-	outgoingReader, outgoing := io.Pipe()
-	var once sync.Once
-	closePipes := func() {
-		once.Do(func() {
-			incoming.Close()
-			incomingWriter.Close()
-			outgoingReader.Close()
-			outgoing.Close()
-			go s.Close()
-		})
-	}
-	type result struct {
-		sc  *sftp.Client
-		err error
-	}
-	done := make(chan result)
-	go func() {
-		wr, err := s.StdinPipe()
-		var sc *sftp.Client
-		if err == nil {
-			var rd, stderr io.Reader
-			rd, err = s.StdoutPipe()
-			if err == nil {
-				stderr, err = s.StderrPipe()
-			}
-			if err == nil {
-				err = s.RequestSubsystem("sftp")
-			}
-			if err == nil {
-				go func() { _, _ = io.Copy(io.Discard, stderr) }()
-				go func() { _, err := io.Copy(incomingWriter, rd); incomingWriter.CloseWithError(err) }()
-				go func() { _, err := io.Copy(wr, outgoingReader); outgoingReader.CloseWithError(err) }()
-				sc, err = sftp.NewClientPipe(incoming, outgoing)
-			}
-		}
-		select {
-		case done <- result{sc, err}:
-		case <-ctx.Done():
-			if sc != nil {
-				sc.Close()
-			}
-		}
-	}()
-	select {
-	case r := <-done:
-		if r.err != nil {
-			closePipes()
-			return nil, nil, r.err
-		}
-		return r.sc, func() { closePipes(); _ = r.sc.Close() }, nil
-	case <-ctx.Done():
-		closePipes()
-		return nil, nil, ctx.Err()
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
+	"glaterm/internal/fsx"
 	"glaterm/internal/proto"
 	"glaterm/internal/textsafe"
 	"glaterm/internal/version"
@@ -97,7 +98,7 @@ type openSFTP func(context.Context) (*sftp.Client, func(), error)
 // Ensure checks, installs if necessary, and executes the remote helper.
 func Ensure(ctx context.Context, client *ssh.Client, o Options) (Result, error) {
 	return ensure(ctx, sshExecutor{client}, func(ctx context.Context) (*sftp.Client, func(), error) {
-		return connectSFTP(ctx, client)
+		return fsx.Connect(ctx, client)
 	}, o)
 }
 
