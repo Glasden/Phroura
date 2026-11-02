@@ -193,5 +193,6 @@ func (a *App) addHookRoot(kind, transcript string) {
 	}
 	if roots := a.hookRoots[kind]; !slices.Contains(roots, root) && len(roots) < maxHookRoots {
 		a.hookRoots[kind] = append(roots, root)
+		a.syncSetup()
 	}
 }

@@ -1,0 +1,191 @@
+package deploy
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"path"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pkg/sftp"
+	"golang.org/x/crypto/ssh"
+
+	"glaterm/internal/proto"
+)
+
+// An isolated SSH peer, never the machine's sshd or real agent directories.
+func setupSSH(t *testing.T, handler func(ssh.Channel, <-chan *ssh.Request)) *ssh.Client {
+	t.Helper()
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &ssh.ServerConfig{NoClientAuth: true}
+	cfg.AddHostKey(signer)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	go func() {
+		raw, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		conn, channels, reqs, err := ssh.NewServerConn(raw, cfg)
+		if err != nil {
+			raw.Close()
+			return
+		}
+		defer conn.Close()
+		go ssh.DiscardRequests(reqs)
+		for pending := range channels {
+			channel, requests, err := pending.Accept()
+			if err == nil {
+				go func() { defer channel.Close(); handler(channel, requests) }()
+			}
+		}
+	}()
+	client, err := ssh.Dial("tcp", listener.Addr().String(), &ssh.ClientConfig{User: "fixture", HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { client.Close() })
+	return client
+}
+
+func TestRunSetupExitOneAndQuoting(t *testing.T) {
+	opts := SetupOptions{Check: true, ClaudeDirs: []string{"/home/u/.claude", "/home/u/profile ' $(sentinel)"}, CodexDir: "/home/u/codex"}
+	report := proto.SetupReport{Mode: proto.SetupCheck, Targets: []proto.SetupTarget{}}
+	for _, dir := range opts.ClaudeDirs {
+		report.Targets = append(report.Targets, proto.SetupTarget{Agent: proto.AgentClaude, Kind: proto.SetupDirectory, Path: dir, Status: proto.SetupSkipped, Action: proto.SetupNone})
+	}
+	report.Targets = append(report.Targets, proto.SetupTarget{Agent: proto.AgentCodex, Kind: proto.SetupDirectory, Path: opts.CodexDir, Status: proto.SetupError, Action: proto.SetupNone, Message: "private sentinel"})
+	commands := make(chan string, 1)
+	client := setupSSH(t, func(ch ssh.Channel, reqs <-chan *ssh.Request) {
+		for req := range reqs {
+			if req.Type != "exec" {
+				req.Reply(false, nil)
+				continue
+			}
+			var payload struct{ Command string }
+			_ = ssh.Unmarshal(req.Payload, &payload)
+			commands <- payload.Command
+			req.Reply(true, nil)
+			_, _ = io.WriteString(ch.Stderr(), "stderr private sentinel")
+			_ = json.NewEncoder(ch).Encode(report)
+			_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Code uint32 }{1}))
+			return
+		}
+	})
+	got, err := RunSetup(context.Background(), client, "/home/u/helper ' quoted", opts)
+	if err != nil || len(got.Targets) != 3 || got.Targets[2].Status != proto.SetupError {
+		t.Fatalf("report %+v (%v)", got, err)
+	}
+	want := "'/home/u/helper '\\'' quoted' setup --json --check --claude-dir '/home/u/.claude' --claude-dir '/home/u/profile '\\'' $(sentinel)' --codex-dir '/home/u/codex'"
+	if command := <-commands; command != want {
+		t.Fatalf("command %q, want %q", command, want)
+	}
+}
+
+type setupExecFunc func(context.Context, string, int) ([]byte, error)
+
+func (fn setupExecFunc) Run(ctx context.Context, command string, limit int) ([]byte, error) {
+	return fn(ctx, command, limit)
+}
+
+func TestRunSetupRejectsInvalidOutputAndDirectories(t *testing.T) {
+	opts := SetupOptions{Check: true, ClaudeDirs: []string{"/home/u/.claude"}, CodexDir: "/home/u/.codex"}
+	for _, response := range []string{"private sentinel", "null", "{}", `{"mode":"check","targets":[]}`, strings.Repeat("x", setupOutputLimit+1)} {
+		_, err := runSetup(context.Background(), setupExecFunc(func(context.Context, string, int) ([]byte, error) { return []byte(response), nil }), "/helper", opts)
+		if !errors.Is(err, ErrSetupReport) || strings.Contains(err.Error(), "sentinel") {
+			t.Fatalf("unsafe or missing error: %v", err)
+		}
+	}
+	called := false
+	ex := setupExecFunc(func(context.Context, string, int) ([]byte, error) {
+		called = true
+		return nil, errors.New("private sentinel")
+	})
+	for _, dir := range []string{"", "~/.claude", "/home/*", "/home/u\nsecret"} {
+		opts.ClaudeDirs = []string{dir}
+		if _, err := runSetup(context.Background(), ex, "/helper", opts); !errors.Is(err, ErrSetupDirectories) {
+			t.Fatalf("directory %q: %v", dir, err)
+		}
+	}
+	if called {
+		t.Fatal("invalid directory reached exec")
+	}
+	opts.ClaudeDirs = []string{"/home/u/.claude"}
+	if _, err := runSetup(context.Background(), ex, "/helper", opts); err == nil || strings.Contains(err.Error(), "sentinel") {
+		t.Fatalf("unsafe error %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := runSetup(ctx, ex, "/helper", opts); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}
+
+func TestPathWrappers(t *testing.T) {
+	home := t.TempDir()
+	bashrc := path.Join(home, ".bashrc")
+	if err := os.WriteFile(bashrc, []byte("# preserve\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	client := setupSSH(t, func(ch ssh.Channel, reqs <-chan *ssh.Request) {
+		for req := range reqs {
+			if req.Type != "subsystem" {
+				req.Reply(false, nil)
+				continue
+			}
+			req.Reply(true, nil)
+			srv, err := sftp.NewServer(ch)
+			if err != nil {
+				return
+			}
+			defer srv.Close()
+			_ = srv.Serve()
+			return
+		}
+	})
+	before, err := PathCheck(context.Background(), client, home)
+	if err != nil || len(before.Pending) != 1 || len(before.Missing) != 1 {
+		t.Fatalf("check %+v %v", before, err)
+	}
+	added, err := EnablePath(context.Background(), client, home)
+	if err != nil || len(added.Added) != 1 {
+		t.Fatalf("apply %+v %v", added, err)
+	}
+	again, err := PathCheck(context.Background(), client, home)
+	if err != nil || len(again.Existing) != 1 || len(again.Pending) != 0 {
+		t.Fatalf("verify %+v %v", again, err)
+	}
+	data, err := os.ReadFile(bashrc)
+	if err != nil || string(data) != "# preserve\n"+pathBlock {
+		t.Fatal("rc content changed unexpectedly", err)
+	}
+	if _, err := os.Stat(path.Join(home, ".zshrc")); !os.IsNotExist(err) {
+		t.Fatal("created absent rc")
+	}
+	empty, err := PathCheck(context.Background(), client, t.TempDir())
+	if err != nil || len(empty.Missing) != 2 || len(empty.Existing) != 0 {
+		t.Fatalf("empty %+v %v", empty, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := PathCheck(ctx, client, home); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}

@@ -257,6 +257,21 @@ var screens = []screen{
 			return []string{tx.SettingsAppearance(), tx.SettingsColorMode(), tx.SettingsMonoFont(),
 				tx.SettingsReset(), tx.SettingsUISampleButton(), tx.SettingsAllFonts()}
 		}},
+	// Just connected to a server not set up: the first setup card heads
+	// the stream filling the right island (§9.13).
+	{name: "main-setup", w: 1440, h: 900,
+		model: setupModel,
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SetupTitle(), tx.SetupPathAdd(), tx.SetupAgentEnable(), tx.SetupTmuxAck(),
+				tx.SetupDirConflict(), tx.SetupDirMissing(), tx.SetupDismiss()}
+		}},
+	// The Terminal settings (§11.2): this server's first setup, all done.
+	{name: "settings-terminal", w: 1440, h: 900,
+		model: terminalSettingsModel,
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SettingsTerminal(), tx.SetupPathAdded(), tx.SetupAgentEnabled(), tx.SetupTmuxDone(),
+				tx.SettingsSetupDismissed(), tx.SettingsSetupRestore(), tx.SetupRecheck()}
+		}},
 	// The agents' settings (§11.2): what the projects' rows start and
 	// resume (ADR-0006).
 	{name: "settings-agents", w: 1440, h: 900,

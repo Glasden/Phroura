@@ -138,6 +138,9 @@ func (s *Shell) loadHosts(initial bool) {
 					}
 				}
 				s.pending = nil
+				if s.app != nil {
+					s.applySetupMemory(s.app)
+				}
 			}
 			if generation == s.configGeneration {
 				s.cfg, s.configLoaded = cfg, true
@@ -238,6 +241,12 @@ func (s *Shell) Connect(target string) {
 	}
 	o := s.o.App
 	o.Host = target
+	o.SetupMemory = view.SetupMemory{}
+	o.SetupMemoryPending = !s.stateLoaded && s.o.StatePath != ""
+	if s.stateLoaded && s.state != nil {
+		memory := s.state.Setup(target)
+		o.SetupMemory = view.SetupMemory{TmuxAck: memory.TmuxAck, Dismissed: memory.Dismissed}
+	}
 	o.Connected = func() {
 		now := s.o.now()
 		s.changeState(func(state *localstate.State) { state.Touch(target, now) })
@@ -272,11 +281,37 @@ func (s *Shell) changeState(change func(*localstate.State)) {
 	s.updateHosts()
 }
 
+func (s *Shell) applySetupMemory(a *App) {
+	if s.state == nil {
+		a.setSetupMemory(a.setupMemory)
+		return
+	}
+	memory := s.state.Setup(a.o.Host)
+	a.setSetupMemory(view.SetupMemory{TmuxAck: memory.TmuxAck, Dismissed: memory.Dismissed})
+}
+
 func (s *Shell) do(action view.Action) {
 	if s.shutdown {
 		return
 	}
 	switch action.Kind {
+	case view.DoSetupTmuxAck, view.DoSetupDismiss, view.DoSetupRestore:
+		if s.app == nil {
+			return
+		}
+		a := s.app
+		a.do(action)
+		target := a.o.Host
+		s.changeState(func(state *localstate.State) {
+			memory := state.Setup(target)
+			switch action.Kind {
+			case view.DoSetupTmuxAck:
+				memory.TmuxAck = true
+			default:
+				memory.Dismissed = action.Kind == view.DoSetupDismiss
+			}
+			state.SetSetup(target, memory)
+		})
 	case view.DoConnect:
 		s.Connect(action.Name)
 	case view.DoSwitchHost:

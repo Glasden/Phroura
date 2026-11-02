@@ -113,7 +113,8 @@ func activityBar(c *ui.Context, t *theme.Tokens, m *Model) {
 }
 
 // barLine is the text of the activity bar and the compact bar: a request
-// put off, other sessions waiting, or the newest activity.
+// put off, other sessions waiting, the first setup, or the newest
+// activity.
 func barLine(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
 	row := ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(2)).AlignItems(ui.Center)
@@ -130,6 +131,12 @@ func barLine(c *ui.Context, t *theme.Tokens, m *Model) {
 		if n := m.othersWaiting(); n > 0 {
 			dot(c, 7, t.Color.AccentDot)
 			text(c, tx.DrawerOthersWaiting(n), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+			return
+		}
+		// The first setup waits for the user, though no agent asks (§9.13).
+		if n := m.Setup.setupLeft(); m.Setup.Visible && n > 0 {
+			icon(c, icons.Settings, t.Icon.Small, t.Color.TextMuted)
+			text(c, tx.SetupBar(n), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
 			return
 		}
 		acts := m.sessionActivity(false)
@@ -287,7 +294,7 @@ func activityPane(c *ui.Context, t *theme.Tokens, m *Model, full bool) {
 			pending = append(pending, r)
 		}
 	}
-	if len(acts) == 0 && len(pending) == 0 {
+	if len(acts) == 0 && len(pending) == 0 && !m.Setup.Visible {
 		// The island with nothing in it says what will come (§9.15).
 		title := tx.DrawerEmpty()
 		if full && len(m.Right.Tabs) == 0 {
@@ -303,6 +310,10 @@ func activityPane(c *ui.Context, t *theme.Tokens, m *Model, full bool) {
 	// ui.List (FollowEnd), with the real stream.
 	ui.Scroll(c.Key("stream")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 		ui.Column(c).Padding(theme.Space(2)).Gap(theme.Space(.5)).Children(func() {
+			// The host's first setup heads every session's stream (§9.13).
+			if m.Setup.Visible {
+				ui.Box(c.Key("setup")).Padding(0, 0, theme.Space(1.5), 0).Children(func() { setupCard(c, t, m) })
+			}
 			for i, a := range acts {
 				activityRow(c.Key(i), t, m, a)
 			}

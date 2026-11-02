@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"glaterm/internal/proto"
 )
 
 // Every setup test uses this isolated HOME, including tests only inspecting
@@ -41,10 +43,10 @@ func setupTestRead(t *testing.T, name string) string {
 	return string(b)
 }
 
-func setupTestRun(t *testing.T, args ...string) (int, setupReport, string) {
+func setupTestRun(t *testing.T, args ...string) (int, proto.SetupReport, string) {
 	t.Helper()
 	code, out, stderr := runCLI(t, Env{Getenv: os.Getenv}, append([]string{"setup", "--json"}, args...)...)
-	var report setupReport
+	var report proto.SetupReport
 	if err := json.Unmarshal([]byte(out), &report); err != nil {
 		t.Fatalf("invalid setup JSON: %v, %q, stderr %q", err, out, stderr)
 	}
@@ -66,7 +68,7 @@ func setupTestRun(t *testing.T, args ...string) (int, setupReport, string) {
 	return code, report, stderr
 }
 
-func setupTestOK(t *testing.T, args ...string) setupReport {
+func setupTestOK(t *testing.T, args ...string) proto.SetupReport {
 	t.Helper()
 	code, r, stderr := setupTestRun(t, args...)
 	if code != 0 || stderr != "" {

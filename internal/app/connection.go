@@ -197,6 +197,7 @@ func (a *App) disconnect() {
 	a.m.Host.Latency = 0
 	a.m.ChannelA = view.ChanAPending
 	a.m.Helper = view.Helper{}
+	a.resetSetup(nil)
 	if c := a.current; c != nil {
 		a.retire(c)
 	}

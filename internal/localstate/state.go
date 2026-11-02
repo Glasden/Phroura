@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,19 +27,27 @@ type Host struct {
 	Used   time.Time `json:"used"`   // Last successful connection, UTC.
 }
 
+// SetupMemory remembers only user acknowledgements, never remote completion.
+type SetupMemory struct {
+	TmuxAck   bool `json:"tmuxAck"`
+	Dismissed bool `json:"dismissed"`
+}
+
 // MaxRecent bounds the list.
 const MaxRecent = 20
 
 // State owns connection history and its background writer. Use Open to create it.
 type State struct {
-	mu      sync.Mutex
-	recent  []Host
-	pending []Host // Immutable snapshots keep changes after Close off disk.
-	dirty   bool
-	closing bool
-	saveErr error
-	wake    chan struct{}
-	done    chan struct{}
+	mu           sync.Mutex
+	recent       []Host
+	pending      []Host // Immutable snapshots keep changes after Close off disk.
+	setup        map[string]json.RawMessage
+	pendingSetup map[string]json.RawMessage
+	dirty        bool
+	closing      bool
+	saveErr      error
+	wake         chan struct{}
+	done         chan struct{}
 
 	path     string
 	extra    map[string]json.RawMessage
@@ -69,7 +78,7 @@ func open(path string, write func(string, []byte) error) (*State, error) {
 	default:
 		err = s.decode(data)
 		if err != nil {
-			s.recent, s.extra = nil, nil
+			s.recent, s.extra, s.setup = nil, nil, nil
 			s.corrupt = true
 			err = fmt.Errorf("decode local state: %w", err)
 		}
@@ -122,6 +131,26 @@ func (s *State) decode(data []byte) error {
 			}
 		}
 	}
+	if raw, ok := fields["hostSetup"]; ok {
+		var entries map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &entries); err != nil {
+			if s.writable {
+				return err
+			}
+		}
+		s.setup = map[string]json.RawMessage{}
+		keys := slices.Sorted(maps.Keys(entries))
+		for _, key := range keys {
+			var value map[string]json.RawMessage
+			if validTarget(key) && json.Unmarshal(entries[key], &value) == nil && value != nil {
+				canonical := setupKey(key)
+				if _, exists := s.setup[canonical]; !exists {
+					s.setup[canonical] = entries[key]
+				}
+			}
+		}
+	}
+	delete(fields, "hostSetup")
 	delete(fields, "version")
 	delete(fields, "recentHosts")
 	s.extra = fields
@@ -173,12 +202,54 @@ func (s *State) Forget(target string) {
 	s.schedule()
 }
 
+// setupKey is the key of a target's setup memory: the host and port
+// without case, as the recent hosts match, but the user as typed. Two
+// users differing in case are two accounts, with homes of their own.
+func setupKey(target string) string {
+	if i := strings.LastIndex(target, "@"); i >= 0 {
+		return target[:i+1] + strings.ToLower(target[i+1:])
+	}
+	return strings.ToLower(target)
+}
+
+// Setup returns the remembered choices for target (setupKey).
+func (s *State) Setup(target string) (m SetupMemory) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_ = json.Unmarshal(s.setup[setupKey(target)], &m)
+	return m
+}
+
+// SetSetup updates only known fields, retaining future per-host fields.
+func (s *State) SetSetup(target string, m SetupMemory) {
+	if !validTarget(target) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := setupKey(target)
+	fields := map[string]json.RawMessage{}
+	_ = json.Unmarshal(s.setup[key], &fields)
+	if fields == nil {
+		fields = map[string]json.RawMessage{}
+	}
+	fields["tmuxAck"], _ = json.Marshal(m.TmuxAck)
+	fields["dismissed"], _ = json.Marshal(m.Dismissed)
+	raw, _ := json.Marshal(fields)
+	s.setup = maps.Clone(s.setup)
+	if s.setup == nil {
+		s.setup = map[string]json.RawMessage{}
+	}
+	s.setup[key] = raw
+	s.schedule()
+}
+
 // schedule requires mu. Snapshots are never mutated after publication.
 func (s *State) schedule() {
 	if s.closing || !s.writable {
 		return
 	}
-	s.pending, s.dirty = s.recent, true
+	s.pending, s.pendingSetup, s.dirty = s.recent, s.setup, true
 	s.notify()
 }
 
@@ -224,11 +295,11 @@ func (s *State) run(write func(string, []byte) error) {
 				}
 				break
 			}
-			hosts := s.pending
-			s.pending, s.dirty = nil, false
+			hosts, setup := s.pending, s.pendingSetup
+			s.pending, s.pendingSetup, s.dirty = nil, nil, false
 			s.mu.Unlock()
 
-			err := s.save(hosts, write)
+			err := s.save(hosts, setup, write)
 			s.mu.Lock()
 			s.saveErr = err
 			s.mu.Unlock()
@@ -236,7 +307,7 @@ func (s *State) run(write func(string, []byte) error) {
 	}
 }
 
-func (s *State) save(hosts []Host, write func(string, []byte) error) error {
+func (s *State) save(hosts []Host, setup map[string]json.RawMessage, write func(string, []byte) error) error {
 	fields := make(map[string]json.RawMessage, len(s.extra)+2)
 	for key, raw := range s.extra {
 		fields[key] = raw
@@ -247,6 +318,13 @@ func (s *State) save(hosts []Host, write func(string, []byte) error) error {
 		return err
 	}
 	fields["recentHosts"] = raw
+	if len(setup) > 0 {
+		raw, err = json.Marshal(setup)
+		if err != nil {
+			return err
+		}
+		fields["hostSetup"] = raw
+	}
 	data, err := json.Marshal(fields)
 	if err != nil {
 		return err

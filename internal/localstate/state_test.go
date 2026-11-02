@@ -500,3 +500,77 @@ func TestBackupFailurePreservesOriginal(t *testing.T) {
 	}
 	wantFiles(t, dir, "state.json", "state.json.corrupt")
 }
+
+func TestSetupMemoryRoundtripAndUnknownFields(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "state.json")
+	writeFile(t, name, []byte(`{"version":1,"recentHosts":[{"target":"Alpha","used":"2026-11-01T12:00:00Z"}],"future":{"kept":true},"hostSetup":{"Alpha":{"tmuxAck":true,"dismissed":false,"unknown":{"keep":1}},"beta":{"tmuxAck":false,"dismissed":true}}}`))
+	state := openState(t, name)
+	if got := state.Setup("ALPHA"); !got.TmuxAck || got.Dismissed {
+		t.Fatal(got)
+	}
+	state.SetSetup("alpha", SetupMemory{TmuxAck: true, Dismissed: true})
+	state.Touch("beta", testTime)
+	closeState(t, state)
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(readFile(t, name), &fields); err != nil {
+		t.Fatal(err)
+	}
+	if string(fields["version"]) != "1" || string(fields["future"]) != `{"kept":true}` {
+		t.Fatal("lost top-level fields", fields)
+	}
+	var hosts map[string]map[string]json.RawMessage
+	if err := json.Unmarshal(fields["hostSetup"], &hosts); err != nil {
+		t.Fatal(err)
+	}
+	if string(hosts["alpha"]["unknown"]) != `{"keep":1}` || len(hosts) != 2 {
+		t.Fatal("lost per-host unknown fields", hosts)
+	}
+	reopened := openState(t, name)
+	if got := reopened.Setup("Alpha"); !got.TmuxAck || !got.Dismissed {
+		t.Fatal(got)
+	}
+	if got := reopened.Setup("BETA"); got.TmuxAck || !got.Dismissed {
+		t.Fatal(got)
+	}
+	if len(reopened.Recent()) != 2 {
+		t.Fatal("setup write lost history")
+	}
+	// Forgetting a recent entry does not erase that host's setup choices.
+	reopened.Forget("alpha")
+	if !reopened.Setup("alpha").TmuxAck {
+		t.Fatal("forget erased acknowledgement")
+	}
+}
+
+func TestSetupMemoryFutureVersionIsNotOverwritten(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "state.json")
+	original := []byte(`{"version":2,"hostSetup":{"a":{"tmuxAck":true,"future":7}},"extra":42}`)
+	writeFile(t, name, original)
+	state := openState(t, name)
+	if !state.Setup("A").TmuxAck {
+		t.Fatal("future readable field lost")
+	}
+	state.SetSetup("a", SetupMemory{Dismissed: true})
+	closeState(t, state)
+	if !bytes.Equal(readFile(t, name), original) {
+		t.Fatal("overwrote future state")
+	}
+}
+
+// TestSetupKeyKeepsUserCase checks that the setup memory of a host folds
+// the host's case but not the user's: Alice and alice are two accounts.
+func TestSetupKeyKeepsUserCase(t *testing.T) {
+	s := openState(t, filepath.Join(t.TempDir(), "state.json"))
+	defer closeState(t, s)
+	s.SetSetup("Alice@Host:2222", SetupMemory{Dismissed: true, TmuxAck: true})
+	if got := s.Setup("Alice@host:2222"); !got.Dismissed || !got.TmuxAck {
+		t.Errorf("the host's case split the memory: %+v", got)
+	}
+	if got := s.Setup("alice@host:2222"); got.Dismissed || got.TmuxAck {
+		t.Errorf("another user got the memory: %+v", got)
+	}
+	s.SetSetup("Dev-HK", SetupMemory{TmuxAck: true})
+	if got := s.Setup("dev-hk"); !got.TmuxAck {
+		t.Errorf("an alias's case split the memory: %+v", got)
+	}
+}

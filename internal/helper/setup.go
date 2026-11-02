@@ -9,6 +9,8 @@ import (
 	"os"
 	"path"
 	"strings"
+
+	"glaterm/internal/proto"
 )
 
 //go:embed agentdocs/SKILL.md
@@ -18,21 +20,6 @@ var setupSkill []byte
 var setupAgents []byte
 
 const usageSetup = "usage: glaterm setup [--check | --dry-run] [--json] [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs]"
-
-type setupTarget struct {
-	Agent   string `json:"agent"`
-	Kind    string `json:"kind"`
-	Path    string `json:"path"`
-	Status  string `json:"status"`
-	Action  string `json:"action"`
-	Changed bool   `json:"changed"`
-	Message string `json:"message"`
-}
-
-type setupReport struct {
-	Mode    string        `json:"mode"`
-	Targets []setupTarget `json:"targets"`
-}
 
 func (c *cli) setup(args []string) int {
 	// parseArgs intentionally keeps only the last value. Extract repeatable
@@ -81,11 +68,11 @@ func (c *cli) setup(args []string) int {
 	if len(f.args) != 0 || f.bools["check"] && f.bools["dry-run"] {
 		return c.usageError("setup takes no positional arguments; --check and --dry-run are mutually exclusive", usageSetup)
 	}
-	report := setupReport{Mode: "apply", Targets: []setupTarget{}}
+	report := proto.SetupReport{Mode: proto.SetupApply, Targets: []proto.SetupTarget{}}
 	if f.bools["check"] {
-		report.Mode = "check"
+		report.Mode = proto.SetupCheck
 	} else if f.bools["dry-run"] {
-		report.Mode = "dry-run"
+		report.Mode = proto.SetupDryRun
 	}
 	// UserHomeDir honors HOME and does not inspect agent configuration.
 	home, homeErr := os.UserHomeDir()
@@ -117,7 +104,7 @@ func (c *cli) setup(args []string) int {
 	c.setupDir(&report, "codex", setupAbs(codex), home, f.bools)
 	code := 0
 	for _, t := range report.Targets {
-		if t.Status == "error" || t.Status == "conflict" {
+		if t.Status == proto.SetupError || t.Status == proto.SetupConflict {
 			code = 1
 			c.stderr.printf("glaterm: %s: %s: %s\n", t.Status, t.Path, t.Message)
 		}
@@ -145,19 +132,19 @@ func setupAbs(name string) string {
 	return path.Join(wd, name)
 }
 
-func (c *cli) setupDir(r *setupReport, agent, dir, home string, flags map[string]bool) {
+func (c *cli) setupDir(r *proto.SetupReport, agent, dir, home string, flags map[string]bool) {
 	if flags["no-hooks"] && flags["no-docs"] {
 		return
 	}
-	t := setupTarget{Agent: agent, Kind: "directory", Path: dir, Action: "none"}
+	t := proto.SetupTarget{Agent: agent, Kind: proto.SetupDirectory, Path: dir, Action: proto.SetupNone}
 	info, err := os.Stat(dir)
 	switch {
 	case !path.IsAbs(dir):
-		t.Status, t.Message = "error", "absolute target directory unavailable"
+		t.Status, t.Message = proto.SetupError, "absolute target directory unavailable"
 	case os.IsNotExist(err):
-		t.Status, t.Message = "skipped", "directory missing"
+		t.Status, t.Message = proto.SetupSkipped, "directory missing"
 	case err != nil || !info.IsDir():
-		t.Status, t.Message = "error", "cannot access target directory"
+		t.Status, t.Message = proto.SetupError, "cannot access target directory"
 	}
 	if t.Status != "" {
 		r.Targets = append(r.Targets, t)
@@ -170,7 +157,7 @@ func (c *cli) setupDir(r *setupReport, agent, dir, home string, flags map[string
 			name = "config.toml"
 			transform = func(b []byte) ([]byte, error) { return setupCodexNotify(b, path.Join(home, ".glaterm/bin/glaterm")) }
 		}
-		r.Targets = append(r.Targets, setupFile(agent, "hooks", path.Join(dir, name), r.Mode, transform))
+		r.Targets = append(r.Targets, setupFile(agent, proto.SetupHooks, path.Join(dir, name), r.Mode, transform))
 	}
 	if !flags["no-docs"] {
 		name := "skills/glaterm/SKILL.md"
@@ -178,14 +165,14 @@ func (c *cli) setupDir(r *setupReport, agent, dir, home string, flags map[string
 		if agent == "codex" {
 			name, transform = "AGENTS.md", setupAgentBlock
 		}
-		r.Targets = append(r.Targets, setupFile(agent, "docs", path.Join(dir, name), r.Mode, transform))
+		r.Targets = append(r.Targets, setupFile(agent, proto.SetupDocs, path.Join(dir, name), r.Mode, transform))
 	}
 }
 
 var errSetupConflict = errors.New("Codex notify has only one slot; merge the existing notify command manually")
 
-func setupFile(agent, kind, name, mode string, transform func([]byte) ([]byte, error)) setupTarget {
-	t := setupTarget{Agent: agent, Kind: kind, Path: name, Status: "error", Action: "none"}
+func setupFile(agent, kind, name, mode string, transform func([]byte) ([]byte, error)) proto.SetupTarget {
+	t := proto.SetupTarget{Agent: agent, Kind: kind, Path: name, Status: proto.SetupError, Action: proto.SetupNone}
 	resolved, err := setupResolve(name)
 	if err != nil {
 		t.Message = "cannot resolve target file or symbolic link"
@@ -202,33 +189,33 @@ func setupFile(agent, kind, name, mode string, transform func([]byte) ([]byte, e
 		return t
 	}
 	input := old
-	if missing && agent == "claude" && kind == "hooks" {
+	if missing && agent == "claude" && kind == proto.SetupHooks {
 		input = []byte("{}")
 	}
 	next, err := transform(input)
 	if err != nil {
 		t.Message = err.Error() // transforms return fixed messages, never config values.
 		if errors.Is(err, errSetupConflict) {
-			t.Status = "conflict"
+			t.Status = proto.SetupConflict
 		}
 		return t
 	}
 	if !missing && bytes.Equal(old, next) {
-		t.Status, t.Message = "ok", "already configured"
+		t.Status, t.Message = proto.SetupOK, "already configured"
 		return t
 	}
-	t.Status, t.Action, t.Message = "outdated", "update", "update required"
+	t.Status, t.Action, t.Message = proto.SetupOutdated, proto.SetupUpdate, "update required"
 	if missing {
-		t.Status, t.Action, t.Message = "missing", "create", "file missing"
+		t.Status, t.Action, t.Message = proto.SetupMissing, proto.SetupCreate, "file missing"
 	}
-	if mode != "apply" {
+	if mode != proto.SetupApply {
 		return t
 	}
 	if err := setupWrite(resolved, next); err != nil {
-		t.Status, t.Message = "error", "cannot atomically write target file"
+		t.Status, t.Message = proto.SetupError, "cannot atomically write target file"
 		return t
 	}
-	t.Status, t.Message, t.Changed = "ok", "configured", true
+	t.Status, t.Message, t.Changed = proto.SetupOK, "configured", true
 	return t
 }
 

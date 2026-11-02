@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
+	"glaterm/internal/textsafe"
 	"glaterm/internal/ui/icons"
 	"glaterm/internal/ui/locales"
 	"glaterm/internal/ui/theme"
@@ -74,6 +75,8 @@ func settingsPage(c *ui.Context, t *theme.Tokens, m *Model) {
 				switch m.Settings.Group {
 				case setAgents:
 					agentSettings(c, t, &m.Settings)
+				case setTerminal:
+					terminalSettings(c, t, m)
 				default:
 					appearance(c, t, &m.Settings)
 				}
@@ -460,4 +463,47 @@ func (s *Settings) monoChoices() []widget.FontChoice {
 		}
 	}
 	return out
+}
+
+// terminalSettings is the "Terminal" group (§11.2): this server's first
+// setup, its state from the server, with "Check again". Its other settings
+// are not drawn yet.
+func terminalSettings(c *ui.Context, t *theme.Tokens, m *Model) {
+	tx := locales.In(c.Locale())
+	text(c, tx.SettingsTerminal(), t.Type.Display, t.Color.Text)
+	s := &m.Setup
+	connected := s.Path.State != SetupUnavailable || s.Agent.State != SetupUnavailable
+	heading := tx.SettingsThisServer()
+	if m.Host.Alias != "" {
+		heading = tx.SettingsThisServerNamed(textsafe.Line(m.Host.Alias, 64))
+	}
+	// As wide as the card in the right island: the results stay near the
+	// names they belong to.
+	ui.Column(c).MaxWidth(t.Layout.RightPane.Default).Children(func() { setupField(c, t, m, heading, connected) })
+}
+
+// setupField is the Terminal group's first setup field.
+func setupField(c *ui.Context, t *theme.Tokens, m *Model, heading string, connected bool) {
+	tx := locales.In(c.Locale())
+	s := &m.Setup
+	field(c, t, heading, "", nil, func() {
+		if !connected {
+			para(c, tx.SettingsSetupOffline(), t.Type.Small, t.Color.TextMuted)
+			return
+		}
+		ui.Column(c).Padding(theme.Space(3)).Gap(theme.Space(3)).Radius(t.Radius.Lg).Border(1, t.Color.Hairline).
+			Children(func() { setupItems(c, t, m, s) })
+		ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+			if s.Memory.Dismissed {
+				text(c, tx.SettingsSetupDismissed(), t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
+				if widget.Button(c, widget.Ghost, tx.SettingsSetupRestore(), widget.Compact()).Shrink(0).Clicked() {
+					m.do(Action{Kind: DoSetupRestore})
+				}
+			}
+			grow(c)
+			if widget.Button(c, widget.Secondary, tx.SetupRecheck(), widget.Compact(), widget.Disabled(s.Busy)).Shrink(0).Clicked() {
+				m.do(Action{Kind: DoSetupRecheck})
+			}
+		})
+	})
 }

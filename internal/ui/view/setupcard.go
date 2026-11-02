@@ -1,0 +1,341 @@
+package view
+
+import (
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"glaterm/internal/textsafe"
+	"glaterm/internal/ui/icons"
+	"glaterm/internal/ui/locales"
+	"glaterm/internal/ui/theme"
+	"glaterm/internal/ui/widget"
+)
+
+// setupCard is the first setup card at the top of the activity stream
+// (§9.13): neutral, not the accent, for it is no agent's request. It
+// belongs to the host, so it shows in every session's stream.
+func setupCard(c *ui.Context, t *theme.Tokens, m *Model) {
+	tx := locales.In(c.Locale())
+	s := &m.Setup
+	ui.Column(c.Key("setup-card")).Padding(theme.Space(3)).Gap(theme.Space(3)).Radius(t.Card.Radius).
+		Background(t.Card.Background).Border(1, t.Color.Hairline).Children(func() {
+		ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+			icon(c, icons.Settings, t.Icon.Small, t.Color.TextMuted)
+			text(c, tx.SetupTitle(), t.Type.BodyStrong, t.Color.Text).Grow(1).Shrink(1).MinWidth(0)
+			if widget.Button(c, widget.Ghost, tx.SetupDismiss(), widget.Compact()).Shrink(0).Clicked() {
+				m.do(Action{Kind: DoSetupDismiss})
+			}
+		})
+		setupItems(c, t, m, s)
+	})
+}
+
+// setupItems are the three items, a hairline between them: the card's,
+// and the settings' Terminal group's (§11.2).
+func setupItems(c *ui.Context, t *theme.Tokens, m *Model, s *Setup) {
+	first := true
+	sep := func() {
+		if !first {
+			ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
+		}
+		first = false
+	}
+	sep()
+	setupPathItem(c.Key("setup-path"), t, m, s)
+	sep()
+	setupAgentItem(c.Key("setup-agent"), t, m, s)
+	if s.Tmux.State != SetupUnavailable {
+		sep()
+		setupTmuxItem(c.Key("setup-tmux"), t, m, s)
+	}
+}
+
+// setupItem lays out an item: its state's mark, its name and what it does
+// under it, the button or the result at the right, and more below.
+func setupItem(c *ui.Context, t *theme.Tokens, state SetupState, name string, desc func(), right func(), more func()) {
+	ui.Row(c).Gap(theme.Space(2.5)).AlignItems(ui.Start).Children(func() {
+		ui.Box(c).Height(t.Type.BodyStrong.Size * 1.5).Shrink(0).Center().Children(func() { setupMark(c, t, state) })
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(1)).Children(func() {
+			ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+				text(c, name, t.Type.BodyStrong, t.Color.Text).Grow(1).Shrink(1).MinWidth(0)
+				right()
+			})
+			desc()
+			if more != nil {
+				more()
+			}
+		})
+	})
+}
+
+// setupMark is an item's state at its left: a spinner while it works, a
+// Success dot when done, Danger when it failed, Warning for a conflict,
+// a hollow ring while it waits for the user or does not apply.
+func setupMark(c *ui.Context, t *theme.Tokens, state SetupState) {
+	switch state {
+	case SetupChecking, SetupApplying:
+		widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)
+	case SetupComplete:
+		dot(c, 7, t.Color.Success)
+	case SetupFailed:
+		dot(c, 7, t.Color.Danger)
+	case SetupConflict:
+		dot(c, 7, t.Color.Warning)
+	default:
+		ringDot(c, 7, t.Color.TextMuted)
+	}
+}
+
+// setupResult is the result at an item's right, in words.
+func setupResult(c *ui.Context, t *theme.Tokens, s string) {
+	text(c, s, t.Type.Small, t.Color.TextSecondary).Shrink(0)
+}
+
+// setupNote is a line under an item's name.
+func setupNote(c *ui.Context, t *theme.Tokens, s string) {
+	para(c, s, t.Type.Small, t.Color.TextMuted)
+}
+
+// setupFailure says why an item failed, from a fixed set: never the
+// server's words (AGENTS.md invariant 3).
+func setupFailure(tx locales.Messages, f SetupFailure) string {
+	switch f {
+	case SetupFailureRetryable:
+		return tx.SetupFailRetryable()
+	case SetupFailureTimeout:
+		return tx.SetupFailTimeout()
+	case SetupFailureIO:
+		return tx.SetupFailIO()
+	case SetupFailureReport:
+		return tx.SetupFailReport()
+	case SetupFailureDirectories:
+		return tx.SetupFailDirectories()
+	case SetupFailureConflict:
+		return tx.SetupFailConflict()
+	}
+	return tx.SetupFailConfiguration()
+}
+
+// setupWorking is the result while an item works.
+func setupWorking(tx locales.Messages, state SetupState) string {
+	if state == SetupApplying {
+		return tx.SetupApplying()
+	}
+	return tx.SetupChecking()
+}
+
+// setupRecheck is the "Check again" button after a failure.
+func setupRecheck(c *ui.Context, m *Model, s *Setup) {
+	tx := locales.In(c.Locale())
+	if widget.Button(c, widget.Ghost, tx.SetupRecheck(), widget.Compact(), widget.Disabled(s.Busy)).Shrink(0).Clicked() {
+		m.do(Action{Kind: DoSetupRecheck})
+	}
+}
+
+// rcNames writes rc files as "~/.bashrc, ~/.zshrc".
+func rcNames(tx locales.Messages, names []string) string {
+	out := make([]string, len(names))
+	for i, n := range names {
+		out[i] = "~/" + textsafe.Line(n, 64)
+	}
+	return strings.Join(out, tx.ListSeparator())
+}
+
+// setupPathItem is "Add to PATH" (protocol §3 rule 5).
+func setupPathItem(c *ui.Context, t *theme.Tokens, m *Model, s *Setup) {
+	tx := locales.In(c.Locale())
+	p := s.Path
+	setupItem(c, t, p.State, tx.SetupPathTitle(), func() {
+		switch p.State {
+		case SetupPending:
+			setupNote(c, t, tx.SetupPathPending(rcNames(tx, p.Pending)))
+		case SetupComplete:
+			if len(p.Added) > 0 {
+				setupNote(c, t, tx.SetupPathReopen())
+			} else {
+				setupNote(c, t, tx.SetupPathDone())
+			}
+		case SetupNoRC:
+			setupNote(c, t, tx.SetupPathNoRC())
+		case SetupFailed, SetupConflict:
+			setupNote(c, t, setupFailure(tx, p.Failure))
+		default:
+			setupNote(c, t, tx.SetupPathAbout())
+		}
+	}, func() {
+		switch p.State {
+		case SetupPending:
+			if widget.Button(c, widget.Secondary, tx.SetupPathAdd(), widget.Compact(), widget.Disabled(s.Busy)).Shrink(0).Clicked() {
+				m.do(Action{Kind: DoSetupPath})
+			}
+		case SetupChecking, SetupApplying:
+			setupResult(c, t, setupWorking(tx, p.State))
+		case SetupComplete:
+			setupResult(c, t, tx.SetupPathAdded())
+		case SetupFailed:
+			setupRecheck(c, m, s)
+		}
+	}, nil)
+}
+
+// setupDir is one configuration directory of the agent item: an agent's
+// directory and the worst state of its targets.
+type setupDir struct {
+	agent, dir string
+	state      SetupState
+}
+
+// setupDirs groups the targets by directory, in their order, each with its
+// worst state: failed, conflict, pending, skipped, then complete. Before
+// the first report the directories to check stand alone.
+func setupDirs(a SetupAgent) []setupDir {
+	rank := map[SetupState]int{SetupFailed: 0, SetupConflict: 1, SetupPending: 2, SetupSkipped: 3, SetupComplete: 4}
+	var out []setupDir
+	at := map[string]int{}
+	for _, tg := range a.Targets {
+		key := tg.Agent + "\x00" + tg.Directory
+		i, ok := at[key]
+		if !ok {
+			at[key] = len(out)
+			out = append(out, setupDir{agent: tg.Agent, dir: tg.Directory, state: tg.State})
+			continue
+		}
+		if r, ok := rank[tg.State]; ok && r < rank[out[i].state] {
+			out[i].state = tg.State
+		}
+	}
+	if len(out) > 0 {
+		return out
+	}
+	for _, d := range a.ClaudeDirs {
+		out = append(out, setupDir{agent: AgentClaude, dir: d, state: a.State})
+	}
+	if a.CodexDir != "" {
+		out = append(out, setupDir{agent: AgentCodex, dir: a.CodexDir, state: a.State})
+	}
+	return out
+}
+
+// setupAgentItem is "Enable glaterm for agents" (protocol §7.6): a line
+// for each configuration directory, with its result.
+func setupAgentItem(c *ui.Context, t *theme.Tokens, m *Model, s *Setup) {
+	tx := locales.In(c.Locale())
+	a := s.Agent
+	setupItem(c, t, a.State, tx.SetupAgentTitle(), func() {
+		switch a.State {
+		case SetupFailed:
+			setupNote(c, t, setupFailure(tx, a.Failure))
+		default:
+			setupNote(c, t, tx.SetupAgentAbout())
+		}
+	}, func() {
+		switch {
+		case a.State == SetupChecking || a.State == SetupApplying:
+			setupResult(c, t, setupWorking(tx, a.State))
+		case a.NeedsAction:
+			if widget.Button(c, widget.Secondary, tx.SetupAgentEnable(), widget.Compact(), widget.Disabled(s.Busy)).Shrink(0).Clicked() {
+				m.do(Action{Kind: DoSetupAgent})
+			}
+		case a.State == SetupComplete:
+			setupResult(c, t, tx.SetupAgentEnabled())
+		case a.State == SetupFailed:
+			setupRecheck(c, m, s)
+		}
+	}, func() {
+		dirs := setupDirs(a)
+		if len(dirs) == 0 {
+			return
+		}
+		conflict := false
+		ui.Column(c).Gap(theme.Space(1)).Padding(theme.Space(1), 0, 0, 0).Children(func() {
+			for i, d := range dirs {
+				setupDirRow(c.Key(i), t, d)
+				conflict = conflict || d.state == SetupConflict
+			}
+		})
+		// What the conflict asks of the user: the one notify slot is taken.
+		if conflict {
+			setupNote(c, t, tx.SetupFailConflict())
+		}
+	})
+}
+
+// setupDirRow is one directory: the agent's mark, the path, its result.
+func setupDirRow(c *ui.Context, t *theme.Tokens, d setupDir) {
+	tx := locales.In(c.Locale())
+	glyph := icons.Claude
+	if d.agent == AgentCodex {
+		glyph = icons.OpenAI
+	}
+	ui.Row(c).Height(t.Height.Compact).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+		icon(c, glyph, t.Icon.Small, t.Color.TextMuted)
+		mono(c, t, textsafe.MiddlePath(textsafe.Line(d.dir, 512), 44), t.Type.Caption, t.Color.TextSecondary).
+			Grow(1).Shrink(1).MinWidth(0)
+		label, col := "", t.Color.TextMuted
+		switch d.state {
+		case SetupComplete:
+			label, col = tx.SetupDirEnabled(), t.Color.TextSecondary
+		case SetupPending:
+			label = tx.SetupDirUpdate()
+		case SetupSkipped:
+			label = tx.SetupDirMissing()
+		case SetupConflict:
+			label, col = tx.SetupDirConflict(), t.Color.TextSecondary
+		case SetupFailed:
+			label, col = tx.SetupDirFailed(), t.Color.TextSecondary
+		}
+		switch d.state {
+		case SetupConflict:
+			dot(c, 6, t.Color.Warning)
+		case SetupFailed:
+			dot(c, 6, t.Color.Danger)
+		}
+		if label != "" {
+			text(c, label, t.Type.Caption, col).Shrink(0)
+		}
+	})
+}
+
+// setupTmuxItem is the recommended tmux configuration (ADR-0002): the five
+// lines with a copy button, and "I've written it".
+func setupTmuxItem(c *ui.Context, t *theme.Tokens, m *Model, s *Setup) {
+	tx := locales.In(c.Locale())
+	setupItem(c, t, s.Tmux.State, tx.SetupTmuxTitle(), func() {
+		setupNote(c, t, tx.SetupTmuxAbout())
+	}, func() {
+		switch s.Tmux.State {
+		case SetupPending:
+			if widget.Button(c, widget.Secondary, tx.SetupTmuxAck(), widget.Compact()).Shrink(0).Clicked() {
+				m.do(Action{Kind: DoSetupTmuxAck})
+			}
+		case SetupComplete:
+			setupResult(c, t, tx.SetupTmuxDone())
+		}
+	}, func() {
+		ui.Row(c).Padding(theme.Space(2), theme.Space(1), theme.Space(2), theme.Space(2.5)).Gap(theme.Space(2)).
+			AlignItems(ui.Start).Radius(t.Radius.Md).Background(t.Card.Params).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(.5)).Children(func() {
+				for i, line := range strings.Split(s.TmuxConfig, "\n") {
+					mono(c.Key(i), t, line, t.Type.Caption, t.Color.TextSecondary)
+				}
+			})
+			if widget.IconButton(c, icons.Copy, tx.SetupCopy(), widget.Compact()).Shrink(0).Clicked() {
+				c.WriteClipboard(s.TmuxConfig + "\n")
+			}
+		})
+	})
+}
+
+// setupLeft counts the items the card still asks of the user, for the
+// activity bar.
+func (s *Setup) setupLeft() int {
+	n := 0
+	for _, st := range []SetupState{s.Path.State, s.Agent.State, s.Tmux.State} {
+		if st == SetupPending || st == SetupFailed || st == SetupConflict {
+			n++
+		}
+	}
+	return n
+}

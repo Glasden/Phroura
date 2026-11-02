@@ -54,6 +54,11 @@ type Options struct {
 	Connected func()
 	// Deploy overrides helper setup. Nil uses embedded builds and BinDir.
 	Deploy func(context.Context, *ssh.Client, func(deploy.Progress)) (deploy.Result, error)
+	// SetupPath and SetupAgent override first-setup I/O for tests.
+	SetupPath          func(context.Context, *ssh.Client, string, bool) (deploy.PathResult, error)
+	SetupAgent         func(context.Context, *ssh.Client, string, deploy.SetupOptions) (proto.SetupReport, error)
+	SetupMemory        view.SetupMemory
+	SetupMemoryPending bool // Shell is still loading this host's remembered choices.
 	// ServeDial overrides the SSH exec of channel B's serve (unit tests).
 	ServeDial   func(context.Context) (io.ReadWriteCloser, error)
 	BinDir      string // Relative to remote home; empty uses proto.BinDir.
@@ -69,6 +74,9 @@ type Options struct {
 }
 
 type App struct {
+	setup                        *setupConnection
+	setupMemory                  view.SetupMemory
+	setupMemoryReady             bool
 	o                            Options
 	m                            view.Model
 	ctx                          context.Context
@@ -140,6 +148,9 @@ func New(o Options) *App {
 		return func() { t.Stop() }
 	}
 	a.m = defaultModel()
+	a.setupMemory = o.SetupMemory
+	a.setupMemoryReady = !o.SetupMemoryPending
+	a.resetSetup(nil)
 	a.m.Host = view.Host{Alias: o.Host, State: view.ConnConnecting}
 	a.m.Do, a.m.Terminal = a.do, a.buildTerminal
 	if o.Session != "" {
@@ -156,6 +167,10 @@ func defaultModel() view.Model {
 		Panes: widget.Panes{Left: tok.Layout.Sidebar.Default, Right: tok.Layout.RightPane.Default},
 		Right: view.RightPane{Chosen: -1}, Ended: map[string]bool{},
 		// Settings are not stored yet; use the defaults each run.
+		Setup: view.Setup{TmuxConfig: RecommendedTmuxConfig,
+			Path:  view.SetupPath{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
+			Agent: view.SetupAgent{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
+			Tmux:  view.SetupItem{State: view.SetupUnavailable}},
 		Settings: view.Settings{Agents: view.DefaultAgents()},
 	}
 }
@@ -166,6 +181,7 @@ func (a *App) Model() *view.Model { return &a.m }
 // itself can change Mounted/Shown without Do (including when no terminal is
 // built), so this hook publishes the final state of every frame for hello.
 func (a *App) AfterFrame() {
+	a.syncSetup()
 	if a.rightSession != a.m.Shown {
 		previous := a.m.Right
 		a.rights[a.rightSession] = &previous
@@ -409,6 +425,8 @@ func (a *App) do(action view.Action) {
 		a.previewPort(action.Port)
 	case view.DoPortIgnore, view.DoPortMute, view.DoPortDismissPrompt:
 		a.portAction(action)
+	case view.DoSetupPath, view.DoSetupAgent, view.DoSetupTmuxAck, view.DoSetupDismiss, view.DoSetupRecheck, view.DoSetupRestore:
+		a.setupAction(action.Kind)
 	case view.DoRetryConnection:
 		if a.manager != nil {
 			a.manager.RetryNow()

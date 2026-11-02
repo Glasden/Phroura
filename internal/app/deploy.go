@@ -12,8 +12,13 @@ import (
 // deployHelper starts on the UI thread. Connection identity and cancellation
 // guard every posted update, including progress and results of a retry.
 func (a *App) deployHelper(c *connection) {
-	if a.shutdown || a.current != c || c.ctx.Err() != nil || c.deploying {
+	if a.shutdown || a.current != c || c.ctx.Err() != nil || c.deploying || a.setup != nil && a.setup.c == c && a.setup.busy {
 		return
+	}
+	oldSetup := a.setup
+	a.resetSetup(c)
+	if oldSetup != nil && oldSetup.c == c {
+		a.setup.home, a.setup.tmux = oldSetup.home, oldSetup.tmux
 	}
 	c.deploying = true
 	a.m.Helper = view.Helper{State: view.HelperPending}
@@ -63,7 +68,9 @@ func (a *App) deployHelper(c *connection) {
 					a.m.Helper = view.Helper{State: view.HelperReady, Version: r.Version, Arch: r.Arch}
 					// Channel B runs the helper, so it starts after it
 					// (protocol §1).
+					a.setup.helper = r.Path
 					a.startServe(c, r.Path)
+					a.checkSetup(true)
 				case errors.As(err, &unsupported):
 					a.m.Helper = view.Helper{State: view.HelperUnsupported, Arch: unsupported.System}
 				default:

@@ -1048,6 +1048,8 @@ glaterm setup [--check | --dry-run] [--json] [--claude-dir DIR]... [--codex-dir 
 
 本地安装 agent 的 hook 和说明，不连接终端，也不修改 PATH 或沙箱配置。目录参数支持 `--flag=value`，相对路径以当前目录为基准，不展开 `~`。`--claude-dir` 可重复，重复路径只处理一次；`--codex-dir` 最多一次。空目录参数、位置参数、未知参数和同时使用 `--check` / `--dry-run` 是用法错误。
 
+终端经一次性 exec 调用时，总是显式传入绝对路径的 `--claude-dir` 和 `--codex-dir`，不依赖交互 shell 的环境变量；先用 `--check` 检查，用户点击后才执行写入。
+
 - **目标目录**：Claude Code 使用每个 `--claude-dir`；未给时使用非空 `$CLAUDE_CONFIG_DIR`，否则 `~/.claude`。Codex 使用 `--codex-dir`，否则非空 `$CODEX_HOME`，否则 `~/.codex`。home 由 `os.UserHomeDir()` 取得。不存在的配置目录报告 `skipped`，不创建；不是目录或无法访问则 `error`。仅在已有配置目录内创建说明所需的子目录。
 - **Claude hook**（除非 `--no-hooks`）：将附录 B 的六个事件合并进 `settings.json`，命令为 `$HOME/.glaterm/bin/glaterm hook claude`。每个事件的命令中已有 `glaterm hook claude` 子串时不追加，否则在事件数组末尾追加一个 hook；已有事件、其他 hook 和顶层键的值保留。保留顶层对象和 `hooks` 对象的键顺序，缺少的键按附录 B 的顺序追加。发生更改才输出两空格缩进和末尾换行；缺文件则创建只含 hooks 的文件。无效 JSON（包括注释）、重复的受编辑对象键或不符合 hook 对象/数组结构时报告 `error`，不写该文件，不输出配置内容。
 - **Codex hook**（除非 `--no-hooks`）：只处理 `config.toml` 的顶层 `notify` 行。没有时在第一个表之前插入 `notify = ["<home>/.glaterm/bin/glaterm", "hook", "codex"]`；没有表就追加。helper 路径为绝对路径，不用 `$HOME`（Codex 不展开它）。已有相同数组（允许空白、单引号和行尾注释）时不动；已有其他 notify、重复 notify 或无法安全识别的 notify 值则 `conflict`，告知 Codex notify 只有一个槽，需用户自己合并。只做文本处理，保留其他字节；无法安全定位顶层行时报告 `error`，不猜测修改。

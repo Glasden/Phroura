@@ -2780,6 +2780,648 @@ func (msgs Messages) SettingsTerminal() string {
 	return Catalog.Format(msgs.locale, "settingsTerminal", nil)
 }
 
+// ListSeparator says ", "
+// in the language the app shows.
+//
+// Between the items of a list written in a line, as rc files: ', ' in
+// English.
+func ListSeparator() string { return In(i18n.Locale()).ListSeparator() }
+
+// ListSeparator says ", "
+// in the language of msgs.
+//
+// Between the items of a list written in a line, as rc files: ', ' in
+// English.
+func (msgs Messages) ListSeparator() string {
+	return Catalog.Format(msgs.locale, "listSeparator", nil)
+}
+
+// SetupTitle says "First setup"
+// in the language the app shows.
+//
+// Activity stream: title of the card shown after connecting to a server not
+// set up yet: add glaterm to PATH, enable it for agents, the recommended
+// tmux configuration. Not an agent's request.
+func SetupTitle() string { return In(i18n.Locale()).SetupTitle() }
+
+// SetupTitle says "First setup"
+// in the language of msgs.
+//
+// Activity stream: title of the card shown after connecting to a server not
+// set up yet: add glaterm to PATH, enable it for agents, the recommended
+// tmux configuration. Not an agent's request.
+func (msgs Messages) SetupTitle() string {
+	return Catalog.Format(msgs.locale, "setupTitle", nil)
+}
+
+// SetupDismiss says "Don't show again"
+// in the language the app shows.
+//
+// First setup card: button; the card no longer shows for this host.
+// Settings, Terminal still has the items.
+func SetupDismiss() string { return In(i18n.Locale()).SetupDismiss() }
+
+// SetupDismiss says "Don't show again"
+// in the language of msgs.
+//
+// First setup card: button; the card no longer shows for this host.
+// Settings, Terminal still has the items.
+func (msgs Messages) SetupDismiss() string {
+	return Catalog.Format(msgs.locale, "setupDismiss", nil)
+}
+
+// SetupBar says "{count, plural, one {First setup: # item left} other {First setup: # items left}}"
+// in the language the app shows.
+//
+// Activity bar: the first setup card waits in the expanded drawer. count is
+// how many of its items are not done.
+func SetupBar(count int) string { return In(i18n.Locale()).SetupBar(count) }
+
+// SetupBar says "{count, plural, one {First setup: # item left} other {First setup: # items left}}"
+// in the language of msgs.
+//
+// Activity bar: the first setup card waits in the expanded drawer. count is
+// how many of its items are not done.
+func (msgs Messages) SetupBar(count int) string {
+	return Catalog.Format(msgs.locale, "setupBar", map[string]any{"count": count})
+}
+
+// SetupPathTitle says "Add to PATH"
+// in the language the app shows.
+//
+// First setup: item that puts ~/.glaterm/bin, where the helper is, on the
+// server's PATH.
+func SetupPathTitle() string { return In(i18n.Locale()).SetupPathTitle() }
+
+// SetupPathTitle says "Add to PATH"
+// in the language of msgs.
+//
+// First setup: item that puts ~/.glaterm/bin, where the helper is, on the
+// server's PATH.
+func (msgs Messages) SetupPathTitle() string {
+	return Catalog.Format(msgs.locale, "setupPathTitle", nil)
+}
+
+// SetupPathAbout says "Puts ~/.glaterm/bin on the server's PATH, so agents can run glaterm."
+// in the language the app shows.
+//
+// First setup: what 'Add to PATH' does, before it is checked.
+func SetupPathAbout() string { return In(i18n.Locale()).SetupPathAbout() }
+
+// SetupPathAbout says "Puts ~/.glaterm/bin on the server's PATH, so agents can run glaterm."
+// in the language of msgs.
+//
+// First setup: what 'Add to PATH' does, before it is checked.
+func (msgs Messages) SetupPathAbout() string {
+	return Catalog.Format(msgs.locale, "setupPathAbout", nil)
+}
+
+// SetupPathPending says "Appends a marked block to {files}."
+// in the language the app shows.
+//
+// First setup: what 'Add' will change. files are the server's shell startup
+// files, as '~/.bashrc, ~/.zshrc'.
+func SetupPathPending(files string) string { return In(i18n.Locale()).SetupPathPending(files) }
+
+// SetupPathPending says "Appends a marked block to {files}."
+// in the language of msgs.
+//
+// First setup: what 'Add' will change. files are the server's shell startup
+// files, as '~/.bashrc, ~/.zshrc'.
+func (msgs Messages) SetupPathPending(files string) string {
+	return Catalog.Format(msgs.locale, "setupPathPending", map[string]any{"files": files})
+}
+
+// SetupPathAdd says "Add"
+// in the language the app shows.
+//
+// First setup: button of 'Add to PATH'; appends the block to the files
+// listed.
+func SetupPathAdd() string { return In(i18n.Locale()).SetupPathAdd() }
+
+// SetupPathAdd says "Add"
+// in the language of msgs.
+//
+// First setup: button of 'Add to PATH'; appends the block to the files
+// listed.
+func (msgs Messages) SetupPathAdd() string {
+	return Catalog.Format(msgs.locale, "setupPathAdd", nil)
+}
+
+// SetupPathAdded says "Added"
+// in the language the app shows.
+//
+// First setup: result of 'Add to PATH': ~/.glaterm/bin is on PATH.
+func SetupPathAdded() string { return In(i18n.Locale()).SetupPathAdded() }
+
+// SetupPathAdded says "Added"
+// in the language of msgs.
+//
+// First setup: result of 'Add to PATH': ~/.glaterm/bin is on PATH.
+func (msgs Messages) SetupPathAdded() string {
+	return Catalog.Format(msgs.locale, "setupPathAdded", nil)
+}
+
+// SetupPathDone says "~/.glaterm/bin is on PATH."
+// in the language the app shows.
+//
+// First setup: under 'Add to PATH' once the block is in the startup files.
+func SetupPathDone() string { return In(i18n.Locale()).SetupPathDone() }
+
+// SetupPathDone says "~/.glaterm/bin is on PATH."
+// in the language of msgs.
+//
+// First setup: under 'Add to PATH' once the block is in the startup files.
+func (msgs Messages) SetupPathDone() string {
+	return Catalog.Format(msgs.locale, "setupPathDone", nil)
+}
+
+// SetupPathReopen says "Reopen the tmux panes already open to get the new PATH."
+// in the language the app shows.
+//
+// First setup: under 'Add to PATH' right after adding it: shells already
+// running keep their PATH.
+func SetupPathReopen() string { return In(i18n.Locale()).SetupPathReopen() }
+
+// SetupPathReopen says "Reopen the tmux panes already open to get the new PATH."
+// in the language of msgs.
+//
+// First setup: under 'Add to PATH' right after adding it: shells already
+// running keep their PATH.
+func (msgs Messages) SetupPathReopen() string {
+	return Catalog.Format(msgs.locale, "setupPathReopen", nil)
+}
+
+// SetupPathNoRC says "Found neither ~/.bashrc nor ~/.zshrc."
+// in the language the app shows.
+//
+// First setup: under 'Add to PATH' when the server has no startup file to
+// append to; nothing to click.
+func SetupPathNoRC() string { return In(i18n.Locale()).SetupPathNoRC() }
+
+// SetupPathNoRC says "Found neither ~/.bashrc nor ~/.zshrc."
+// in the language of msgs.
+//
+// First setup: under 'Add to PATH' when the server has no startup file to
+// append to; nothing to click.
+func (msgs Messages) SetupPathNoRC() string {
+	return Catalog.Format(msgs.locale, "setupPathNoRC", nil)
+}
+
+// SetupAgentTitle says "Enable glaterm for agents"
+// in the language the app shows.
+//
+// First setup: item that installs glaterm's hooks and instructions for
+// Claude Code and Codex on the server.
+func SetupAgentTitle() string { return In(i18n.Locale()).SetupAgentTitle() }
+
+// SetupAgentTitle says "Enable glaterm for agents"
+// in the language of msgs.
+//
+// First setup: item that installs glaterm's hooks and instructions for
+// Claude Code and Codex on the server.
+func (msgs Messages) SetupAgentTitle() string {
+	return Catalog.Format(msgs.locale, "setupAgentTitle", nil)
+}
+
+// SetupAgentAbout says "Installs hooks and instructions for Claude Code, notify and instructions for Codex."
+// in the language the app shows.
+//
+// First setup: what 'Enable glaterm for agents' does. Hooks, notify: the
+// agents' configuration that tells glaterm what they do.
+func SetupAgentAbout() string { return In(i18n.Locale()).SetupAgentAbout() }
+
+// SetupAgentAbout says "Installs hooks and instructions for Claude Code, notify and instructions for Codex."
+// in the language of msgs.
+//
+// First setup: what 'Enable glaterm for agents' does. Hooks, notify: the
+// agents' configuration that tells glaterm what they do.
+func (msgs Messages) SetupAgentAbout() string {
+	return Catalog.Format(msgs.locale, "setupAgentAbout", nil)
+}
+
+// SetupAgentEnable says "Enable"
+// in the language the app shows.
+//
+// First setup: button of 'Enable glaterm for agents'; writes the
+// configuration in the directories listed.
+func SetupAgentEnable() string { return In(i18n.Locale()).SetupAgentEnable() }
+
+// SetupAgentEnable says "Enable"
+// in the language of msgs.
+//
+// First setup: button of 'Enable glaterm for agents'; writes the
+// configuration in the directories listed.
+func (msgs Messages) SetupAgentEnable() string {
+	return Catalog.Format(msgs.locale, "setupAgentEnable", nil)
+}
+
+// SetupAgentEnabled says "Enabled"
+// in the language the app shows.
+//
+// First setup: result of 'Enable glaterm for agents': every directory
+// listed is set up.
+func SetupAgentEnabled() string { return In(i18n.Locale()).SetupAgentEnabled() }
+
+// SetupAgentEnabled says "Enabled"
+// in the language of msgs.
+//
+// First setup: result of 'Enable glaterm for agents': every directory
+// listed is set up.
+func (msgs Messages) SetupAgentEnabled() string {
+	return Catalog.Format(msgs.locale, "setupAgentEnabled", nil)
+}
+
+// SetupDirEnabled says "Enabled"
+// in the language the app shows.
+//
+// First setup: after an agent's configuration directory: set up.
+func SetupDirEnabled() string { return In(i18n.Locale()).SetupDirEnabled() }
+
+// SetupDirEnabled says "Enabled"
+// in the language of msgs.
+//
+// First setup: after an agent's configuration directory: set up.
+func (msgs Messages) SetupDirEnabled() string {
+	return Catalog.Format(msgs.locale, "setupDirEnabled", nil)
+}
+
+// SetupDirUpdate says "Needs update"
+// in the language the app shows.
+//
+// First setup: after an agent's configuration directory: 'Enable' will
+// change it.
+func SetupDirUpdate() string { return In(i18n.Locale()).SetupDirUpdate() }
+
+// SetupDirUpdate says "Needs update"
+// in the language of msgs.
+//
+// First setup: after an agent's configuration directory: 'Enable' will
+// change it.
+func (msgs Messages) SetupDirUpdate() string {
+	return Catalog.Format(msgs.locale, "setupDirUpdate", nil)
+}
+
+// SetupDirMissing says "Not installed"
+// in the language the app shows.
+//
+// First setup: after an agent's configuration directory that does not
+// exist: the agent is not installed there; skipped.
+func SetupDirMissing() string { return In(i18n.Locale()).SetupDirMissing() }
+
+// SetupDirMissing says "Not installed"
+// in the language of msgs.
+//
+// First setup: after an agent's configuration directory that does not
+// exist: the agent is not installed there; skipped.
+func (msgs Messages) SetupDirMissing() string {
+	return Catalog.Format(msgs.locale, "setupDirMissing", nil)
+}
+
+// SetupDirConflict says "Conflict, left as is"
+// in the language the app shows.
+//
+// First setup: after Codex's configuration directory: it has another notify
+// already, which glaterm does not overwrite.
+func SetupDirConflict() string { return In(i18n.Locale()).SetupDirConflict() }
+
+// SetupDirConflict says "Conflict, left as is"
+// in the language of msgs.
+//
+// First setup: after Codex's configuration directory: it has another notify
+// already, which glaterm does not overwrite.
+func (msgs Messages) SetupDirConflict() string {
+	return Catalog.Format(msgs.locale, "setupDirConflict", nil)
+}
+
+// SetupDirFailed says "Failed"
+// in the language the app shows.
+//
+// First setup: after an agent's configuration directory that could not be
+// read or changed.
+func SetupDirFailed() string { return In(i18n.Locale()).SetupDirFailed() }
+
+// SetupDirFailed says "Failed"
+// in the language of msgs.
+//
+// First setup: after an agent's configuration directory that could not be
+// read or changed.
+func (msgs Messages) SetupDirFailed() string {
+	return Catalog.Format(msgs.locale, "setupDirFailed", nil)
+}
+
+// SetupTmuxTitle says "Recommended tmux configuration"
+// in the language the app shows.
+//
+// First setup: item showing five lines for ~/.tmux.conf.
+func SetupTmuxTitle() string { return In(i18n.Locale()).SetupTmuxTitle() }
+
+// SetupTmuxTitle says "Recommended tmux configuration"
+// in the language of msgs.
+//
+// First setup: item showing five lines for ~/.tmux.conf.
+func (msgs Messages) SetupTmuxTitle() string {
+	return Catalog.Format(msgs.locale, "setupTmuxTitle", nil)
+}
+
+// SetupTmuxAbout says "Add these lines to ~/.tmux.conf so keys, the clipboard and focus reach the agent through tmux."
+// in the language the app shows.
+//
+// First setup: under 'Recommended tmux configuration'; glaterm does not
+// write the file.
+func SetupTmuxAbout() string { return In(i18n.Locale()).SetupTmuxAbout() }
+
+// SetupTmuxAbout says "Add these lines to ~/.tmux.conf so keys, the clipboard and focus reach the agent through tmux."
+// in the language of msgs.
+//
+// First setup: under 'Recommended tmux configuration'; glaterm does not
+// write the file.
+func (msgs Messages) SetupTmuxAbout() string {
+	return Catalog.Format(msgs.locale, "setupTmuxAbout", nil)
+}
+
+// SetupTmuxAck says "I've written it"
+// in the language the app shows.
+//
+// First setup: button of the tmux item; the user added the lines, and the
+// item is done for this host.
+func SetupTmuxAck() string { return In(i18n.Locale()).SetupTmuxAck() }
+
+// SetupTmuxAck says "I've written it"
+// in the language of msgs.
+//
+// First setup: button of the tmux item; the user added the lines, and the
+// item is done for this host.
+func (msgs Messages) SetupTmuxAck() string {
+	return Catalog.Format(msgs.locale, "setupTmuxAck", nil)
+}
+
+// SetupTmuxDone says "Written"
+// in the language the app shows.
+//
+// First setup: result of the tmux item once the user said they added the
+// lines.
+func SetupTmuxDone() string { return In(i18n.Locale()).SetupTmuxDone() }
+
+// SetupTmuxDone says "Written"
+// in the language of msgs.
+//
+// First setup: result of the tmux item once the user said they added the
+// lines.
+func (msgs Messages) SetupTmuxDone() string {
+	return Catalog.Format(msgs.locale, "setupTmuxDone", nil)
+}
+
+// SetupCopy says "Copy"
+// in the language the app shows.
+//
+// First setup: icon button copying the tmux lines.
+func SetupCopy() string { return In(i18n.Locale()).SetupCopy() }
+
+// SetupCopy says "Copy"
+// in the language of msgs.
+//
+// First setup: icon button copying the tmux lines.
+func (msgs Messages) SetupCopy() string {
+	return Catalog.Format(msgs.locale, "setupCopy", nil)
+}
+
+// SetupChecking says "Checking…"
+// in the language the app shows.
+//
+// First setup: result of an item while glaterm reads its state on the
+// server.
+func SetupChecking() string { return In(i18n.Locale()).SetupChecking() }
+
+// SetupChecking says "Checking…"
+// in the language of msgs.
+//
+// First setup: result of an item while glaterm reads its state on the
+// server.
+func (msgs Messages) SetupChecking() string {
+	return Catalog.Format(msgs.locale, "setupChecking", nil)
+}
+
+// SetupApplying says "Applying…"
+// in the language the app shows.
+//
+// First setup: result of an item while glaterm changes the server.
+func SetupApplying() string { return In(i18n.Locale()).SetupApplying() }
+
+// SetupApplying says "Applying…"
+// in the language of msgs.
+//
+// First setup: result of an item while glaterm changes the server.
+func (msgs Messages) SetupApplying() string {
+	return Catalog.Format(msgs.locale, "setupApplying", nil)
+}
+
+// SetupRecheck says "Check again"
+// in the language the app shows.
+//
+// First setup: button reading the items' state on the server again; after a
+// failure, and in Settings.
+func SetupRecheck() string { return In(i18n.Locale()).SetupRecheck() }
+
+// SetupRecheck says "Check again"
+// in the language of msgs.
+//
+// First setup: button reading the items' state on the server again; after a
+// failure, and in Settings.
+func (msgs Messages) SetupRecheck() string {
+	return Catalog.Format(msgs.locale, "setupRecheck", nil)
+}
+
+// SetupFailRetryable says "No SSH session is free right now. Try again shortly."
+// in the language the app shows.
+//
+// First setup: why an item failed: the server refused one more SSH session
+// (it allows few).
+func SetupFailRetryable() string { return In(i18n.Locale()).SetupFailRetryable() }
+
+// SetupFailRetryable says "No SSH session is free right now. Try again shortly."
+// in the language of msgs.
+//
+// First setup: why an item failed: the server refused one more SSH session
+// (it allows few).
+func (msgs Messages) SetupFailRetryable() string {
+	return Catalog.Format(msgs.locale, "setupFailRetryable", nil)
+}
+
+// SetupFailTimeout says "The server took too long to answer."
+// in the language the app shows.
+//
+// First setup: why an item failed: timed out.
+func SetupFailTimeout() string { return In(i18n.Locale()).SetupFailTimeout() }
+
+// SetupFailTimeout says "The server took too long to answer."
+// in the language of msgs.
+//
+// First setup: why an item failed: timed out.
+func (msgs Messages) SetupFailTimeout() string {
+	return Catalog.Format(msgs.locale, "setupFailTimeout", nil)
+}
+
+// SetupFailIO says "Couldn't talk to the server."
+// in the language the app shows.
+//
+// First setup: why an item failed: reading or writing over SSH failed.
+func SetupFailIO() string { return In(i18n.Locale()).SetupFailIO() }
+
+// SetupFailIO says "Couldn't talk to the server."
+// in the language of msgs.
+//
+// First setup: why an item failed: reading or writing over SSH failed.
+func (msgs Messages) SetupFailIO() string {
+	return Catalog.Format(msgs.locale, "setupFailIO", nil)
+}
+
+// SetupFailReport says "The helper's report couldn't be read."
+// in the language the app shows.
+//
+// First setup: why an item failed: the helper on the server answered
+// something glaterm does not understand.
+func SetupFailReport() string { return In(i18n.Locale()).SetupFailReport() }
+
+// SetupFailReport says "The helper's report couldn't be read."
+// in the language of msgs.
+//
+// First setup: why an item failed: the helper on the server answered
+// something glaterm does not understand.
+func (msgs Messages) SetupFailReport() string {
+	return Catalog.Format(msgs.locale, "setupFailReport", nil)
+}
+
+// SetupFailDirectories says "The configuration directories are invalid."
+// in the language the app shows.
+//
+// First setup: why an item failed: the agents' directories in Settings are
+// not usable paths.
+func SetupFailDirectories() string { return In(i18n.Locale()).SetupFailDirectories() }
+
+// SetupFailDirectories says "The configuration directories are invalid."
+// in the language of msgs.
+//
+// First setup: why an item failed: the agents' directories in Settings are
+// not usable paths.
+func (msgs Messages) SetupFailDirectories() string {
+	return Catalog.Format(msgs.locale, "setupFailDirectories", nil)
+}
+
+// SetupFailConfiguration says "A configuration file couldn't be read or changed."
+// in the language the app shows.
+//
+// First setup: why an item failed: an agent's configuration file is invalid
+// or not writable.
+func SetupFailConfiguration() string { return In(i18n.Locale()).SetupFailConfiguration() }
+
+// SetupFailConfiguration says "A configuration file couldn't be read or changed."
+// in the language of msgs.
+//
+// First setup: why an item failed: an agent's configuration file is invalid
+// or not writable.
+func (msgs Messages) SetupFailConfiguration() string {
+	return Catalog.Format(msgs.locale, "setupFailConfiguration", nil)
+}
+
+// SetupFailConflict says "Codex already has another notify. Merge it yourself."
+// in the language the app shows.
+//
+// First setup: Codex allows one notify command, and it has another one;
+// glaterm leaves it.
+func SetupFailConflict() string { return In(i18n.Locale()).SetupFailConflict() }
+
+// SetupFailConflict says "Codex already has another notify. Merge it yourself."
+// in the language of msgs.
+//
+// First setup: Codex allows one notify command, and it has another one;
+// glaterm leaves it.
+func (msgs Messages) SetupFailConflict() string {
+	return Catalog.Format(msgs.locale, "setupFailConflict", nil)
+}
+
+// SettingsThisServer says "This server"
+// in the language the app shows.
+//
+// Settings, Terminal: heading of the first setup items, which are the
+// connected server's.
+func SettingsThisServer() string { return In(i18n.Locale()).SettingsThisServer() }
+
+// SettingsThisServer says "This server"
+// in the language of msgs.
+//
+// Settings, Terminal: heading of the first setup items, which are the
+// connected server's.
+func (msgs Messages) SettingsThisServer() string {
+	return Catalog.Format(msgs.locale, "settingsThisServer", nil)
+}
+
+// SettingsThisServerNamed says "This server · {host}"
+// in the language the app shows.
+//
+// Settings, Terminal: heading of the first setup items. host is the SSH
+// host alias.
+func SettingsThisServerNamed(host string) string {
+	return In(i18n.Locale()).SettingsThisServerNamed(host)
+}
+
+// SettingsThisServerNamed says "This server · {host}"
+// in the language of msgs.
+//
+// Settings, Terminal: heading of the first setup items. host is the SSH
+// host alias.
+func (msgs Messages) SettingsThisServerNamed(host string) string {
+	return Catalog.Format(msgs.locale, "settingsThisServerNamed", map[string]any{"host": host})
+}
+
+// SettingsSetupOffline says "Connect to a server to see its first setup."
+// in the language the app shows.
+//
+// Settings, Terminal: in place of the first setup items while no server is
+// connected.
+func SettingsSetupOffline() string { return In(i18n.Locale()).SettingsSetupOffline() }
+
+// SettingsSetupOffline says "Connect to a server to see its first setup."
+// in the language of msgs.
+//
+// Settings, Terminal: in place of the first setup items while no server is
+// connected.
+func (msgs Messages) SettingsSetupOffline() string {
+	return Catalog.Format(msgs.locale, "settingsSetupOffline", nil)
+}
+
+// SettingsSetupDismissed says "The first setup card is hidden for this host."
+// in the language the app shows.
+//
+// Settings, Terminal: under the items when the user chose 'Don't show
+// again' for this host.
+func SettingsSetupDismissed() string { return In(i18n.Locale()).SettingsSetupDismissed() }
+
+// SettingsSetupDismissed says "The first setup card is hidden for this host."
+// in the language of msgs.
+//
+// Settings, Terminal: under the items when the user chose 'Don't show
+// again' for this host.
+func (msgs Messages) SettingsSetupDismissed() string {
+	return Catalog.Format(msgs.locale, "settingsSetupDismissed", nil)
+}
+
+// SettingsSetupRestore says "Show it again"
+// in the language the app shows.
+//
+// Settings, Terminal: button after 'The first setup card is hidden for this
+// host.'; the card shows again while items are left.
+func SettingsSetupRestore() string { return In(i18n.Locale()).SettingsSetupRestore() }
+
+// SettingsSetupRestore says "Show it again"
+// in the language of msgs.
+//
+// Settings, Terminal: button after 'The first setup card is hidden for this
+// host.'; the card shows again while items are left.
+func (msgs Messages) SettingsSetupRestore() string {
+	return Catalog.Format(msgs.locale, "settingsSetupRestore", nil)
+}
+
 // SettingsAgents says "Agents"
 // in the language the app shows.
 //

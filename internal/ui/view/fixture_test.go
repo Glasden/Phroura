@@ -404,3 +404,62 @@ func startModel(t testing.TB, l lang, now time.Time) *Model {
 		Settings: Settings{Agents: DefaultAgents()},
 	}
 }
+
+// setupTmuxConfig is ADR-0002's five lines, as the app gives them.
+const setupTmuxConfig = "set -s extended-keys on\nset -as terminal-features 'xterm*:extkeys'\nset -g allow-passthrough on\nset -g set-clipboard on\nset -g focus-events on"
+
+// firstSetup is a server not set up yet: PATH to add to ~/.bashrc, Claude
+// Code to set up, Codex with another notify, tmux to confirm (§9.13).
+func firstSetup() Setup {
+	pending := SetupItem{State: SetupPending}
+	return Setup{
+		Visible:    true,
+		Path:       SetupPath{SetupItem: pending, Pending: []string{".bashrc", ".zshrc"}},
+		Tmux:       pending,
+		TmuxConfig: setupTmuxConfig,
+		Agent: SetupAgent{
+			SetupItem:   SetupItem{State: SetupConflict, Failure: SetupFailureConflict},
+			NeedsAction: true,
+			ClaudeDirs:  []string{"/home/dev/.claude"},
+			CodexDir:    "/home/dev/.codex",
+			Targets: []SetupTarget{
+				{Agent: AgentClaude, Kind: "hooks", Directory: "/home/dev/.claude", Path: "/home/dev/.claude/settings.json", SetupItem: pending},
+				{Agent: AgentClaude, Kind: "docs", Directory: "/home/dev/.claude", Path: "/home/dev/.claude/skills/glaterm/SKILL.md", SetupItem: pending},
+				{Agent: AgentClaude, Kind: "directory", Directory: "/home/dev/.claude-work", Path: "/home/dev/.claude-work", SetupItem: SetupItem{State: SetupSkipped}},
+				{Agent: AgentCodex, Kind: "hooks", Directory: "/home/dev/.codex", Path: "/home/dev/.codex/config.toml", SetupItem: SetupItem{State: SetupConflict, Failure: SetupFailureConflict}},
+				{Agent: AgentCodex, Kind: "docs", Directory: "/home/dev/.codex", Path: "/home/dev/.codex/AGENTS.md", SetupItem: pending},
+			},
+		},
+	}
+}
+
+// setupModel is the main window just connected to that server: no tab in
+// the right island yet, so the stream fills it with the card on top.
+func setupModel(t testing.TB, l lang, now time.Time) *Model {
+	m := mainModel(t, l, now, false)
+	m.Right.Tabs, m.Right.Chosen = nil, -1
+	m.Activity = nil
+	m.Setup = firstSetup()
+	return m
+}
+
+// terminalSettingsModel is the settings page on "Terminal" for a server
+// set up: PATH added, both agents enabled, the tmux lines written, the
+// card dismissed.
+func terminalSettingsModel(t testing.TB, l lang, now time.Time) *Model {
+	m := settingsModel(t, l, now)
+	m.Settings.Group = setTerminal
+	done := SetupItem{State: SetupComplete}
+	s := firstSetup()
+	s.Visible, s.Memory.Dismissed = false, true
+	s.Path = SetupPath{SetupItem: done, Existing: []string{".bashrc"}}
+	s.Tmux = done
+	s.Agent.SetupItem, s.Agent.NeedsAction = done, false
+	for i := range s.Agent.Targets {
+		if s.Agent.Targets[i].State != SetupSkipped {
+			s.Agent.Targets[i].SetupItem = done
+		}
+	}
+	m.Setup = s
+	return m
+}

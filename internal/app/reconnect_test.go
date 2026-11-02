@@ -188,7 +188,7 @@ type reconnectHarness struct {
 func newReconnectApp(t *testing.T, dial func(context.Context) (*ssh.Client, error)) *reconnectHarness {
 	t.Helper()
 	h := &reconnectHarness{p: &fakePlatform{}, terms: make(chan terminal.Options, 20), peers: make(chan *proto.Conn, 20)}
-	h.a = New(Options{Host: "fixture", Session: "one", Platform: h.p, Dial: dial,
+	h.a = New(Options{Host: "fixture", Session: "one", Platform: h.p, Dial: dial, SetupPath: idleSetupPath, SetupAgent: idleSetupAgent,
 		Deploy: func(context.Context, *ssh.Client, func(deploy.Progress)) (deploy.Result, error) {
 			h.deploy.Add(1)
 			return deploy.Result{Version: "fixture", Path: "/helper"}, nil

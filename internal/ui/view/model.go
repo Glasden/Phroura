@@ -135,6 +135,8 @@ type Model struct {
 	// and closing sessions are off (§9.13).
 	NoTmux bool
 
+	Setup Setup
+
 	Settings Settings
 
 	// Do carries out what the user chose; nil drops it.
@@ -680,6 +682,76 @@ func (a Agent) ResumeCommand() string {
 	return launch + " --resume {id}"
 }
 
+// SetupState describes a first-setup item without localized or remote messages.
+type SetupState int
+
+const (
+	SetupUnknown SetupState = iota
+	SetupChecking
+	SetupPending
+	SetupApplying
+	SetupComplete
+	SetupFailed
+	SetupConflict
+	SetupSkipped
+	SetupUnavailable // helper/home/connection not ready, or tmux absent
+	SetupNoRC        // neither .bashrc nor .zshrc exists; not a completed PATH setup
+)
+
+type SetupFailure int
+
+const (
+	SetupFailureNone      SetupFailure = iota
+	SetupFailureRetryable              // SSH channel rejected (including MaxSessions)
+	SetupFailureTimeout
+	SetupFailureIO
+	SetupFailureReport
+	SetupFailureDirectories
+	SetupFailureConfiguration
+	SetupFailureConflict
+)
+
+// SetupMemory is host-specific runtime state supplied by the Shell.
+type SetupMemory struct{ TmuxAck, Dismissed bool }
+
+type SetupItem struct {
+	State   SetupState
+	Failure SetupFailure
+}
+
+type SetupPath struct {
+	SetupItem
+	Pending, Existing, Added, Missing []string // rc names relative to server home
+}
+
+// SetupTarget is a hooks/docs file, or a skipped/inaccessible directory.
+// Agent and Kind use protocol §7.6 values. Paths are untrusted display text.
+type SetupTarget struct {
+	Agent, Kind, Directory, Path string
+	SetupItem
+}
+
+type SetupAgent struct {
+	SetupItem
+	// Explicit configuration roots to preview even while checking or after I/O failure.
+	ClaudeDirs []string
+	CodexDir   string
+	Targets    []SetupTarget
+	// NeedsAction remains true when a conflict/error masks other pending targets.
+	NeedsAction bool
+}
+
+// Setup is shared by the first-setup card and Settings' Terminal group.
+// Busy serializes all checks/writes. Writes require an explicit user Action.
+type Setup struct {
+	Path          SetupPath
+	Agent         SetupAgent
+	Tmux          SetupItem
+	TmuxConfig    string
+	Memory        SetupMemory
+	Visible, Busy bool
+}
+
 // Action is something the user chose that goes beyond the views.
 type Action struct {
 	Kind    ActionKind
@@ -747,6 +819,12 @@ const (
 	DoPortIgnore        // hide Port for this run on this host
 	DoPortMute          // stop prompts for Port for this run on this host
 	DoPortDismissPrompt // clear the prompt if it is for Port (or Port is zero)
+	DoSetupPath         // user enables PATH, then app verifies it
+	DoSetupAgent        // user enables hooks/docs in the checked directories
+	DoSetupTmuxAck      // Shell remembers "I have written it" for this host
+	DoSetupDismiss      // Shell remembers "Do not show again" for the whole card
+	DoSetupRecheck      // read-only; also refreshes Settings when the card is dismissed
+	DoSetupRestore      // Shell forgets "Do not show again" for this host
 )
 
 // do sends a to m.Do.

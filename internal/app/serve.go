@@ -65,6 +65,7 @@ func (a *App) startServe(c *connection, helper string) {
 				if a.live(c) {
 					a.serverHome, a.tmuxAvailable = h.Home, h.Tmux.Available
 					a.m.NoTmux = !h.Tmux.Available
+					a.setupHello(c, h.Home, h.Tmux.Available)
 					switch {
 					case !h.Tmux.Available && !a.plainShell:
 						a.usePlainShell()
