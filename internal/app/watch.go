@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"path"
+	"slices"
 
 	"glaterm/internal/chanb"
 	"glaterm/internal/proto"
@@ -12,7 +14,10 @@ import (
 // intent and subscribe again on a replacement connection's Ready (filesReady).
 // chanb itself restores IDs across serve restarts on the same SSH connection.
 type dirWatch struct {
-	dir, id                  string
+	dir, id, key, mode       string
+	recursive                bool
+	ignore                   []string
+	modes                    map[uint64]func(string)
 	pending, failed, waiting bool
 	next, slotEpoch          uint64
 	subscribers              map[uint64]func(chanb.FSEvent)
@@ -20,18 +25,38 @@ type dirWatch struct {
 
 // watchDir and the returned idempotent stop function run on the UI thread.
 func (a *App) watchDir(c *connection, dir string, fn func(chanb.FSEvent)) func() {
+	return a.watchDirectory(c, dir, false, nil, fn, nil)
+}
+
+// watchDirectory shares registrations with identical recursion and ignore options.
+// onMode receives the registration mode on the UI thread, including for a late subscriber.
+func (a *App) watchDirectory(c *connection, dir string, recursive bool, ignore []string, fn func(chanb.FSEvent), onMode func(string)) func() {
 	dir = path.Clean(dir)
+	key := dir
+	if recursive || ignore != nil {
+		ignore = slices.Clone(ignore)
+		slices.Sort(ignore)
+		encoded, _ := json.Marshal(ignore)
+		key += "\x00" + string(encoded)
+		if recursive {
+			key += "\x00recursive"
+		}
+	}
 	if c.watches == nil {
 		c.watches = make(map[string]*dirWatch)
 	}
-	w := c.watches[dir]
+	w := c.watches[key]
 	if w == nil {
-		w = &dirWatch{dir: dir, subscribers: make(map[uint64]func(chanb.FSEvent))}
-		c.watches[dir] = w
+		w = &dirWatch{dir: dir, key: key, recursive: recursive, ignore: ignore, subscribers: make(map[uint64]func(chanb.FSEvent)), modes: make(map[uint64]func(string))}
+		c.watches[key] = w
 	}
 	w.next++
-	key := w.next
-	w.subscribers[key] = fn
+	subscriber := w.next
+	w.subscribers[subscriber] = fn
+	w.modes[subscriber] = onMode
+	if onMode != nil && w.mode != "" {
+		onMode(w.mode)
+	}
 	a.startWatch(c, w)
 	stopped := false
 	return func() {
@@ -39,12 +64,13 @@ func (a *App) watchDir(c *connection, dir string, fn func(chanb.FSEvent)) func()
 			return
 		}
 		stopped = true
-		delete(w.subscribers, key)
+		delete(w.subscribers, subscriber)
+		delete(w.modes, subscriber)
 		if len(w.subscribers) == 0 {
 			// Keep a pending registration shareable if another consumer arrives
 			// before its reply. No caller cancels that in-flight Watch.
-			if !w.pending && c.watches[dir] == w {
-				delete(c.watches, dir)
+			if !w.pending && c.watches[key] == w {
+				delete(c.watches, key)
 			}
 			if w.id != "" {
 				a.unwatch(c, w.id)
@@ -86,14 +112,13 @@ func (a *App) startWatch(c *connection, w *dirWatch) {
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 		defer cancel()
-		recursive := false
-		id, _, err := s.Watch(ctx, proto.FSWatchParams{Path: w.dir, Recursive: &recursive})
+		id, mode, err := s.Watch(ctx, proto.FSWatchParams{Path: w.dir, Recursive: &w.recursive, Ignore: w.ignore})
 		a.o.Platform.Post(func() {
 			w.pending = false
 			defer pruneWatchEarly(c)
-			if !a.live(c) || c.watches[w.dir] != w || len(w.subscribers) == 0 {
-				if c.watches[w.dir] == w {
-					delete(c.watches, w.dir)
+			if !a.live(c) || c.watches[w.key] != w || len(w.subscribers) == 0 {
+				if c.watches[w.key] == w {
+					delete(c.watches, w.key)
 				}
 				delete(c.watchEarly, id)
 				if err == nil {
@@ -126,7 +151,12 @@ func (a *App) startWatch(c *connection, w *dirWatch) {
 				}
 				return
 			}
-			w.id = id
+			w.id, w.mode = id, mode
+			for _, fn := range w.modes {
+				if fn != nil {
+					fn(mode)
+				}
+			}
 			if e, ok := c.watchEarly[id]; ok {
 				delete(c.watchEarly, id)
 				a.dispatchFS(c, e)
@@ -143,6 +173,7 @@ func (a *App) watchesReady(c *connection) {
 	}
 	a.filesReady(c)
 	a.browsesReady(c)
+	a.diffsReady(c)
 }
 
 func (a *App) dispatchFS(c *connection, e chanb.FSEvent) {
@@ -152,12 +183,12 @@ func (a *App) dispatchFS(c *connection, e chanb.FSEvent) {
 	if cached, ok := c.watchEarly[e.Watch]; ok && cached.Watch == "" {
 		return
 	}
-	for dir, w := range c.watches {
+	for key, w := range c.watches {
 		if w.id != e.Watch {
 			continue
 		}
 		if e.Ended {
-			delete(c.watches, dir)
+			delete(c.watches, key)
 			w.id = ""
 			retireWatchID(c, e.Watch)
 		}

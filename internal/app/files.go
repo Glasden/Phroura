@@ -91,9 +91,9 @@ func (a *App) fileAction(act view.Action) {
 	case view.DoFileReveal:
 		a.openBrowse(tab.owner, path.Dir(tab.file.Path), path.Base(tab.file.Path))
 	case view.DoFileDiff:
-		// A later task will open the git diff for this file.
+		a.openDiff(tab.owner, path.Dir(tab.file.Path), tab.file.Path)
 	case view.DoFileDownload:
-		// A later task will implement the local save dialog and download.
+		a.downloadFile(tab.file.Path)
 	}
 }
 
@@ -361,6 +361,7 @@ func (a *App) checkFileChange(tab *fileTab, c *connection, named bool) {
 
 func (a *App) filesDisconnected(c *connection) {
 	a.browsesDisconnected(c)
+	a.diffsDisconnected(c)
 	for _, registered := range a.rightTabs {
 		if tab, ok := registered.(*fileTab); ok && tab.connection == c {
 			tab.generation++

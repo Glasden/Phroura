@@ -2,12 +2,15 @@ package main
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strconv"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"glaterm/internal/app"
+	"glaterm/internal/localsave"
 	"glaterm/internal/textsafe/urltext"
 )
 
@@ -92,4 +95,16 @@ func (p *page) View(c *ui.Context, slot ui.Element) {
 	slot.Column().Children(func() {
 		ui.WebView(c, p.wv).Grow(1)
 	})
+}
+
+// SaveFile blocks only its worker while the native dialog is open.
+func (p *platform) SaveFile(name string) (string, error) {
+	return mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: p.win, DefaultPath: filepath.Join(downloadsDirectory(), localsave.Name(name))})
+}
+
+func (p *platform) ShowInFolder(localPath string) { mygo.Shell.ShowItemInFolder(localPath) }
+
+func fallbackDownloadsDirectory() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, "Downloads")
 }

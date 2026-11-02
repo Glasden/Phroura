@@ -33,6 +33,11 @@ type fakePlatform struct {
 	external, title string
 	pageErr         error
 	externalCalls   int
+	savePath        string
+	saveErr         error
+	saveNames       []string
+	revealed        []string
+	saveGate        <-chan struct{}
 }
 
 func (p *fakePlatform) Post(fn func()) { p.mu.Lock(); p.queue = append(p.queue, fn); p.mu.Unlock() }
@@ -792,4 +797,20 @@ func TestPreviewReleaseClearsPendingIDs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (p *fakePlatform) SaveFile(name string) (string, error) {
+	p.mu.Lock()
+	p.saveNames = append(p.saveNames, name)
+	destination, err, gate := p.savePath, p.saveErr, p.saveGate
+	p.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
+	return destination, err
+}
+func (p *fakePlatform) ShowInFolder(localPath string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.revealed = append(p.revealed, localPath)
 }

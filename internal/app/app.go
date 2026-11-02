@@ -30,6 +30,9 @@ type Platform interface {
 	// in the window's title; the platform adds the brand. Empty shows only the brand.
 	SetTitle(title string)
 	OpenExternal(url string)
+	// SaveFile blocks and must only be called in a worker. Empty means canceled.
+	SaveFile(name string) (string, error)
+	ShowInFolder(localPath string)
 }
 
 // Page methods are called on the UI thread, and OnLoad delivers there too,
@@ -93,6 +96,8 @@ type App struct {
 	nextTerminal, nextPreview    int
 	nextFile                     int
 	nextBrowse                   int
+	nextDiff, nextDownload       int
+	downloads                    map[string]bool
 	pickerGeneration             uint64
 	linkToasts                   []linkToast // UI thread, rendered by buildTerminal
 	nextRightTab                 uint64
@@ -461,8 +466,10 @@ func (a *App) do(action view.Action) {
 		a.browseProject(action.Dir)
 	case view.DoBrowseGo, view.DoBrowseOpen, view.DoBrowseTermDir, view.DoBrowseRefresh:
 		a.browseAction(action)
-	case view.DoBrowseChanges, view.DoDownload, view.DoOpenChanges:
-		// Implement in a later task.
+	case view.DoBrowseChanges, view.DoDownload, view.DoOpenChanges, view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry:
+		a.changesAction(action)
+	case view.DoRevealDownload:
+		a.revealDownload(action.Path)
 	case view.DoPickerGo:
 		a.pickerGo(action.Path)
 	case view.DoFileReveal, view.DoFileReload, view.DoFileDiff, view.DoFilePart, view.DoFileDownload:
