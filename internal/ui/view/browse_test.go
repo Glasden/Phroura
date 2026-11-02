@@ -561,7 +561,8 @@ func TestBrowseHeader(t *testing.T) {
 }
 
 // TestBrowseCrumbs checks the path's crumbs: from the project inside it,
-// from "~" or "/" outside, and folded from the left where they do not fit.
+// after "~", or "/" for a project outside home; from "~" or "/" outside,
+// and folded from the left where they do not fit.
 func TestBrowseCrumbs(t *testing.T) {
 	m := &Model{Groups: []Group{{Project: "atlas-web", Dir: "/home/dev/atlas-web"}}}
 	labels := func(b *Browse) []string {
@@ -585,6 +586,11 @@ func TestBrowseCrumbs(t *testing.T) {
 		if got := labels(b); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %q, want %q", tc.dir, got, tc.want)
 		}
+	}
+	// A project outside home leads with "/", not "~".
+	m.Groups = append(m.Groups, Group{Project: "site", Dir: "/srv/site"})
+	if got, want := labels(&Browse{Root: "/srv/site", Home: "/home/dev", Dir: "/srv/site/www"}), []string{"/", "site", "www"}; !slices.Equal(got, want) {
+		t.Errorf("outside home: %q, want %q", got, want)
 	}
 	// A deep folder in a narrow island folds its first folders into "…".
 	var got []Action

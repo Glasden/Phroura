@@ -91,6 +91,8 @@ type File struct {
 	// targetAt is when the view went to Line, from which the line's mark
 	// fades (§9.11.3).
 	targetAt time.Time
+	// tailShown is the text whose end the view went to, for a tail read.
+	tailShown *editor.State
 }
 
 // Image is an image's tab (§9.11.4).

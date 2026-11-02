@@ -189,7 +189,12 @@ func browseProjectButton(c *ui.Context, t *theme.Tokens, m *Model, g Group, show
 	wrap := ui.Row(c.Key("browse")).Shrink(0).AlignItems(ui.Center)
 	wrap.Children(func() {
 		b := widget.IconButton(c, icons.FolderOpen, tx.OpenBrowseProject(textsafe.Line(g.Project, 64)), widget.Compact()).
-			Shrink(0).TextColor(t.Color.Text)
+			Shrink(0)
+		if !b.Hovered() && !b.Pressed() {
+			// As quiet as the agents' buttons beside it until the pointer
+			// comes to it.
+			b.TextColor(t.Color.TextMuted)
+		}
 		focused = b.FocusVisible()
 		show = show || focused
 		if b.Clicked() {

@@ -100,6 +100,11 @@ func code(c *ui.Context, t *theme.Tokens, f *File) {
 		}
 	}
 	st.LineBackgrounds = st.LineBackgrounds[:0]
+	if f.Part == PartTail && f.Line == 0 && f.tailShown != st && st.Buffer != nil {
+		// A tail is read for its newest lines, as a log's: show them.
+		f.tailShown = st
+		st.GoTo(editor.Pos{Line: max(st.Buffer.LineCount()-1, 0)})
+	}
 	if f.Line > 0 {
 		if f.Target {
 			// The first frame with the text: go to the line, its middle
@@ -316,7 +321,7 @@ func imageView(c *ui.Context, t *theme.Tokens, m *Model, id string, im *Image) {
 		})
 	}
 	ui.Row(c).Height(28).Shrink(0).Padding(0, theme.Space(4)).AlignItems(ui.Center).Children(func() {
-		mono(c, t, tx.ImageCaption(w, h, size(c.Locale(), im.Size), strings.ToUpper(im.Format), zoom), t.Type.Caption, t.Color.TextMuted)
+		text(c, tx.ImageCaption(w, h, size(c.Locale(), im.Size), strings.ToUpper(im.Format), zoom), t.Type.Caption, t.Color.TextMuted)
 	})
 }
 

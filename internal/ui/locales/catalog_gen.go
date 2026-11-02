@@ -1244,7 +1244,7 @@ func (msgs Messages) NewSessionDir() string {
 	return Catalog.Format(msgs.locale, "newSessionDir", nil)
 }
 
-// NewSessionOtherDir says "Choose folder…"
+// NewSessionOtherDir says "Other folder…"
 // in the language the app shows.
 //
 // New-session popover: the last choice of the folder dropdown; opens the
@@ -1252,7 +1252,7 @@ func (msgs Messages) NewSessionDir() string {
 // typed path on the server.
 func NewSessionOtherDir() string { return In(i18n.Locale()).NewSessionOtherDir() }
 
-// NewSessionOtherDir says "Choose folder…"
+// NewSessionOtherDir says "Other folder…"
 // in the language of msgs.
 //
 // New-session popover: the last choice of the folder dropdown; opens the
@@ -6172,13 +6172,13 @@ func (msgs Messages) PickerSessions(count int) string {
 	return Catalog.Format(msgs.locale, "pickerSessions", map[string]any{"count": count})
 }
 
-// PickerHere says "Create here"
+// PickerHere says "Use this folder"
 // in the language the app shows.
 //
 // Folder picker's button: choose the folder shown.
 func PickerHere() string { return In(i18n.Locale()).PickerHere() }
 
-// PickerHere says "Create here"
+// PickerHere says "Use this folder"
 // in the language of msgs.
 //
 // Folder picker's button: choose the folder shown.

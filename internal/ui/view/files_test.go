@@ -369,3 +369,23 @@ func TestTabBarWithoutTabs(t *testing.T) {
 		t.Fatal("no activity")
 	}
 }
+
+// TestFileTailShowsEnd checks that a tail read, as a log's, opens at its
+// last line.
+func TestFileTailShowsEnd(t *testing.T) {
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := fileModel(t, "en", now)
+		f := m.Right.Tabs[len(m.Right.Tabs)-1].File
+		f.Line, f.Target, f.Part = 0, false, PartTail
+		return m
+	})
+	for range 3 {
+		tt.Frame()
+	}
+	st := m.Right.Tabs[len(m.Right.Tabs)-1].File.Code
+	n := st.Buffer.LineCount()
+	first, last := st.VisibleLines()
+	if first == 0 || last < n-1 {
+		t.Fatalf("lines %d–%d of %d shown, want the end", first, last, n)
+	}
+}

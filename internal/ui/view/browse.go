@@ -138,8 +138,14 @@ func browseCrumbs(m *Model, b *Browse) []crumb {
 	var cs []crumb
 	switch {
 	case b.Root != "" && within(b.Dir, b.Root):
-		if b.Home != "" && b.Root != b.Home {
+		// The way out of the project: "~", or "/" for one outside home,
+		// lest "~" pass it off as under home.
+		switch {
+		case b.Home == "" || b.Root == b.Home || b.Root == "/":
+		case within(b.Root, b.Home):
 			cs = append(cs, crumb{label: "~", path: b.Home, home: true})
+		default:
+			cs = append(cs, crumb{label: "/", path: "/"})
 		}
 		cs = append(cs, crumb{label: browseProject(m, b), path: b.Root, home: b.Root == b.Home, git: b.Git != nil})
 		cs = appendCrumbs(cs, b.Root, b.Dir)
@@ -347,7 +353,8 @@ func crumbWidth(c *ui.Context, t *theme.Tokens, cr crumb, last bool) float32 {
 // on the server, with its details; anything else, with Retry.
 func browseProblem(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, st *browseState) {
 	tx := locales.In(c.Locale())
-	where := textsafe.MiddlePath(tilde(b.Home, b.Dir), 64)
+	// Short enough for one line in the island: elided, not wrapped too.
+	where := textsafe.MiddlePath(tilde(b.Home, b.Dir), 44)
 	action, do := "", func() {}
 	if b.Root != "" && b.Dir != b.Root {
 		action = tx.BrowseBackTo(browseProject(m, b))
