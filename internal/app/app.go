@@ -91,6 +91,8 @@ type App struct {
 	rights                       map[string]*view.RightPane
 	rightSession                 string
 	nextTerminal, nextPreview    int
+	nextFile                     int
+	linkToasts                   []linkToast // UI thread, rendered by buildTerminal
 	nextRightTab                 uint64
 	title                        string                             // UI thread: the window's, as last set
 	after                        func(time.Duration, func()) func() // UI thread; injected by unit tests
@@ -302,6 +304,7 @@ func (a *App) invalidatePermissionRoutes() {
 }
 
 func (a *App) buildTerminal(c *ui.Context, slot ui.Element) ui.Element {
+	a.showLinkToasts(c)
 	tab := a.terminals[a.m.Shown]
 	if tab == nil || tab.term == nil {
 		return slot
@@ -449,6 +452,8 @@ func (a *App) do(action view.Action) {
 		return
 	}
 	switch action.Kind {
+	case view.DoFileReveal, view.DoFileReload, view.DoFileDiff, view.DoFilePart, view.DoFileDownload:
+		a.fileAction(action)
 	case view.DoPortPreview:
 		a.previewPort(action.Port)
 	case view.DoPortIgnore, view.DoPortMute, view.DoPortDismissPrompt:

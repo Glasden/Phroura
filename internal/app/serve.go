@@ -85,6 +85,7 @@ func (a *App) startServe(c *connection, helper string) {
 				}
 			})
 		},
+		OnFS: func(e chanb.FSEvent) { a.o.Platform.Post(func() { a.dispatchFS(c, e) }) },
 		OnPorts: func(s proto.PortsSnapshot) {
 			a.o.Platform.Post(func() {
 				if a.live(c) {
@@ -109,6 +110,7 @@ func (a *App) startServe(c *connection, helper string) {
 				a.o.Platform.Post(func() {
 					if a.live(c) {
 						a.loadHistory(c)
+						a.watchesReady(c)
 					}
 				})
 			}

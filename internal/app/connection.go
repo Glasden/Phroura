@@ -17,6 +17,7 @@ import (
 	"glaterm/internal/chana"
 	"glaterm/internal/chanb"
 	"glaterm/internal/conn"
+	"glaterm/internal/fsx"
 	"glaterm/internal/proto"
 	"glaterm/internal/pty"
 	"glaterm/internal/sshx"
@@ -34,6 +35,10 @@ type connection struct {
 	routesReady atomic.Bool
 	deploying   bool // UI thread
 	client      *ssh.Client
+	files       *fsx.Client
+	watches     map[string]*dirWatch     // UI thread
+	watchEarly  map[string]chanb.FSEvent // UI thread
+	watchEpoch  uint64                   // UI thread; Ready can overtake a Watch failure post
 	tunnels     *tunnel.Manager
 	ctx         context.Context
 	cancel      context.CancelFunc
@@ -58,6 +63,9 @@ const restoreFallback = 10 * time.Second
 // close runs off the UI thread; channel A borrows the tunnels.
 func (c *connection) close() {
 	c.closeOnce.Do(func() {
+		if c.files != nil {
+			_ = c.files.Close()
+		}
 		c.closeChannel()
 		c.closeServe()
 		if c.tunnels != nil {
@@ -68,6 +76,8 @@ func (c *connection) close() {
 
 func (a *App) retire(c *connection) {
 	c.cancel()
+	a.filesDisconnected(c)
+	c.watches, c.watchEarly = nil, nil
 	a.closePermissionCards(c)
 	if !c.retiring {
 		c.retiring = true
@@ -261,10 +271,12 @@ func connProblem(err error, connected bool) view.ConnProblem {
 func (a *App) onConnected(client *ssh.Client, _ bool) {
 	ctx, cancel := context.WithCancel(a.ctx)
 	c := &connection{client: client, tunnels: tunnel.New(client, a.o.Logf), ctx: ctx, cancel: cancel}
+	c.files = fsx.New(client, fsx.Options{Logf: a.o.Logf})
 	a.mu.Lock()
 	if a.stopping {
 		a.mu.Unlock()
 		cancel()
+		_ = c.files.Close()
 		c.tunnels.Close()
 		return
 	}

@@ -1,0 +1,362 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui/editor"
+
+	"glaterm/internal/chanb"
+	"glaterm/internal/fsx"
+	"glaterm/internal/textsafe"
+	"glaterm/internal/ui/view"
+)
+
+const fileReadTimeout = 15 * time.Second
+const textLimit = 1 << 20
+
+type fileTab struct {
+	rightTabState
+	file                         *view.File
+	image                        *view.Image
+	connection                   *connection
+	generation, changeGeneration uint64
+	tail                         bool
+	stop                         func()
+	stamp                        *fileStamp
+}
+
+func (tab *fileTab) release(_ *App) {
+	tab.generation++
+	if tab.stop != nil {
+		tab.stop()
+		tab.stop = nil
+	}
+}
+
+// openFile receives server paths, never local paths. All tab ownership is UI-only.
+func (a *App) openFile(owner, p string, line int, user bool) {
+	if a.shutdown || !path.IsAbs(p) || strings.ContainsRune(p, 0) {
+		return
+	}
+	p = path.Clean(p)
+	a.AfterFrame()
+	right := a.rightPane(owner)
+	for i, model := range right.Tabs {
+		tab, ok := a.rightTabs[model.ID].(*fileTab)
+		if ok && tab.file.Path == p {
+			tab.file.Line, tab.file.Target = max(0, line), true
+			if user {
+				right.Chosen = i
+				a.m.Panes.RightHidden = false
+			}
+			return
+		}
+	}
+	_, root := a.groupOf(owner)
+	tab := &fileTab{rightTabState: rightTabState{id: a.nextTab("f", &a.nextFile), owner: owner},
+		file: &view.File{Path: p, Root: root, Line: max(0, line), Target: true}, tail: fsx.LogLike(path.Base(p))}
+	model := view.RightTab{ID: tab.id, Kind: view.TabFile, Title: path.Base(p), Agent: !user, File: tab.file}
+	if imagePath(p) {
+		tab.image = &view.Image{Path: p, Root: root}
+		model.Kind, model.File, model.Image = view.TabImage, nil, tab.image
+	}
+	if err := a.registerRightTab(tab, model); err != nil {
+		return
+	}
+	if user {
+		right.Chosen = len(right.Tabs) - 1
+		a.m.Panes.RightHidden = false
+	}
+	a.readFile(tab)
+	a.subscribeFile(tab, a.current)
+}
+
+func (a *App) fileAction(act view.Action) {
+	tab, _ := a.rightTabs[act.Tab].(*fileTab)
+	if tab == nil {
+		return
+	}
+	switch act.Kind {
+	case view.DoFileReload:
+		a.readFile(tab)
+	case view.DoFilePart:
+		tab.tail = !tab.tail
+		a.readFile(tab)
+	case view.DoFileReveal:
+		a.openBrowse(tab.owner, path.Dir(tab.file.Path), path.Base(tab.file.Path))
+	case view.DoFileDiff:
+		// A later task will open the git diff for this file.
+	case view.DoFileDownload:
+		// A later task will implement the local save dialog and download.
+	}
+}
+
+// openBrowse is the handoff for directory links and Reveal. The file browser
+// will implement navigation and selection in a later task.
+func (a *App) openBrowse(owner, dir, selectName string) {}
+
+func fileError(err error) (view.FileState, string) {
+	switch {
+	case errors.Is(err, fsx.ErrNotFound):
+		return view.FileNotFound, ""
+	case errors.Is(err, fsx.ErrPermission):
+		return view.FileNoPermission, ""
+	case errors.Is(err, fsx.ErrNotRegular):
+		return view.FileNotRegular, ""
+	case errors.Is(err, fsx.ErrNoSFTP):
+		return view.FileNoSFTP, ""
+	default:
+		return view.FileFailed, ""
+	}
+}
+
+func fileKind(k fsx.Kind) string {
+	switch k {
+	case fsx.FIFO:
+		return "FIFO"
+	case fsx.Socket:
+		return "socket"
+	case fsx.Device:
+		return "device"
+	default:
+		return "other"
+	}
+}
+
+type fileResult struct {
+	file      view.File
+	image     view.Image
+	directory bool
+	stamp     *fileStamp
+}
+
+// fileStamp describes the entry when reading began, before any content I/O.
+type fileStamp struct {
+	modTime time.Time
+	size    int64
+	target  string
+}
+
+func (s fileStamp) matches(info fsx.Info) bool {
+	return s.modTime.Equal(info.ModTime) && s.size == info.Size && s.target == info.Target
+}
+
+// loadFile does all server I/O, text processing and image decoding in a worker.
+func loadFile(ctx context.Context, client *fsx.Client, p string, tail, image bool) fileResult {
+	var out fileResult
+	fail := func(err error) fileResult {
+		out.stamp = nil
+		out.file.State, out.file.Failure = fileError(err)
+		var nr *fsx.NotRegularError
+		if errors.As(err, &nr) {
+			out.file.Kind = fileKind(nr.Kind)
+		}
+		out.image.State, out.image.Failure = out.file.State, out.file.Failure
+		return out
+	}
+	info, err := client.Stat(ctx, p)
+	if err != nil {
+		return fail(err)
+	}
+	out.stamp = &fileStamp{modTime: info.ModTime, size: info.Size, target: info.Target}
+	out.file.Symlink, out.file.Size, out.image.Size = info.Target, info.Size, info.Size
+	kind := info.Kind
+	if kind == fsx.Symlink {
+		if info.TargetErr != nil {
+			return fail(info.TargetErr)
+		}
+		kind = info.TargetKind
+	}
+	if kind == fsx.Dir {
+		out.directory = true
+		return out
+	}
+	if kind != fsx.File {
+		return fail(&fsx.NotRegularError{Kind: kind})
+	}
+	limit := int64(textLimit)
+	if image {
+		limit = imageLimit
+		// Lstat's size is the link text's length. ReadFile checks the target too.
+		if info.Kind != fsx.Symlink && info.Size > limit {
+			out.image.State = view.FileTooLarge
+			out.file.State = out.image.State
+			return out
+		}
+	}
+	content, err := client.ReadFile(ctx, p, fsx.ReadOptions{Max: limit, Tail: tail && !image})
+	if err != nil {
+		return fail(err)
+	}
+	out.file.Size, out.image.Size = content.Info.Size, content.Info.Size
+	if image {
+		out.image = decodeFileImage(content)
+		out.file.State = out.image.State
+		if out.image.State == view.FileFailed {
+			out.stamp = nil
+		}
+		return out
+	}
+	headCut, tailCut := content.Truncated && !tail, content.Truncated && tail
+	if content.Truncated {
+		out.file.Part = view.PartHead
+		if tail {
+			out.file.Part = view.PartTail
+		}
+	}
+	switch fsx.Classify(content.Data, headCut, tailCut) {
+	case fsx.Binary:
+		out.file.State = view.FileBinary
+	case fsx.UnknownEncoding:
+		out.file.State = view.FileUnknownEncoding
+	default:
+		raw := fsx.TextOf(content.Data, headCut, tailCut)
+		out.file.CRLF = strings.Contains(raw, "\r\n")
+		text, hidden := textsafe.Code(raw)
+		buf := editor.NewBuffer(text)
+		lang := editor.LanguageFor(path.Base(p))
+		buf.SetLanguage(lang)
+		if lang != nil {
+			out.file.Lang = lang.Name
+		}
+		out.file.State, out.file.Hidden = view.FileLoaded, hidden
+		out.file.Code = &editor.State{Buffer: buf, ReadOnly: true}
+	}
+	return out
+}
+
+func (a *App) readFile(tab *fileTab) {
+	tab.generation++
+	tab.stamp = nil
+	generation := tab.generation
+	tab.file.State, tab.file.Change = view.FileLoading, view.FileUnchanged
+	tab.file.ChangedAt = time.Time{}
+	if tab.image != nil {
+		tab.image.State, tab.image.Change = view.FileLoading, view.FileUnchanged
+		tab.image.ChangedAt = time.Time{}
+	}
+	c := a.current
+	if c == nil || !a.live(c) || c.files == nil {
+		tab.file.State, tab.file.Failure = view.FileFailed, ""
+		if tab.image != nil {
+			tab.image.State, tab.image.Failure = tab.file.State, tab.file.Failure
+		}
+		return
+	}
+	p, tail, image := tab.file.Path, tab.tail, tab.image != nil
+	a.worker(func() {
+		// Closing a tab discards this result; it must not cancel shared SFTP I/O.
+		ctx, cancel := context.WithTimeout(c.ctx, fileReadTimeout)
+		defer cancel()
+		result := loadFile(ctx, c.files, p, tail, image)
+		a.o.Platform.Post(func() {
+			if !a.live(c) || a.rightTabs[tab.id] != tab || tab.generation != generation {
+				return
+			}
+			if result.directory {
+				owner := tab.owner
+				a.destroyRightTab(tab.id)
+				a.openBrowse(owner, p, "")
+				return
+			}
+			result.file.Path, result.file.Root = p, tab.file.Root
+			tab.stamp = result.stamp
+			result.file.Line, result.file.Target = tab.file.Line, tab.file.Target
+			result.file.CanDiff = fileCanDiff(c)
+			result.file.Change, result.file.ChangedAt = tab.file.Change, tab.file.ChangedAt
+			*tab.file = result.file
+			if image {
+				result.image.Path, result.image.Root = p, tab.image.Root
+				result.image.Actual = tab.image.Actual
+				result.image.Change, result.image.ChangedAt = tab.image.Change, tab.image.ChangedAt
+				*tab.image = result.image
+			}
+		})
+	})
+}
+
+func fileCanDiff(c *connection) bool {
+	if c != nil {
+		if s := c.serveClient(); s != nil {
+			h, ready := s.Hello()
+			return ready && h.Git.Available
+		}
+	}
+	return false
+}
+
+func (a *App) subscribeFile(tab *fileTab, c *connection) {
+	if c == nil || !a.live(c) || c.files == nil || tab.connection == c {
+		return
+	}
+	if tab.stop != nil {
+		tab.stop()
+	}
+	tab.connection = c
+	tab.stop = a.watchDir(c, path.Dir(tab.file.Path), func(e chanb.FSEvent) {
+		if e.Overflow || e.Ended || slices.Contains(e.Paths, path.Base(tab.file.Path)) {
+			a.checkFileChange(tab, c)
+		}
+	})
+}
+
+func (a *App) checkFileChange(tab *fileTab, c *connection) {
+	tab.changeGeneration++
+	changeGeneration, generation, p := tab.changeGeneration, tab.generation, tab.file.Path
+	a.worker(func() {
+		ctx, cancel := context.WithTimeout(c.ctx, fileReadTimeout)
+		defer cancel()
+		info, err := c.files.Stat(ctx, p)
+		a.o.Platform.Post(func() {
+			if !a.live(c) || a.rightTabs[tab.id] != tab || tab.generation != generation || tab.changeGeneration != changeGeneration {
+				return
+			}
+			change := view.FileChanged
+			if errors.Is(err, fsx.ErrNotFound) {
+				change = view.FileRemoved
+			} else if err != nil {
+				return
+			} else if tab.stamp != nil && tab.stamp.matches(info) {
+				return
+			}
+			tab.file.Change, tab.file.ChangedAt, tab.file.CanDiff = change, a.now(), fileCanDiff(c)
+			if tab.image != nil {
+				tab.image.Change, tab.image.ChangedAt = change, tab.file.ChangedAt
+			}
+		})
+	})
+}
+
+func (a *App) filesDisconnected(c *connection) {
+	for _, registered := range a.rightTabs {
+		if tab, ok := registered.(*fileTab); ok && tab.connection == c {
+			tab.generation++
+			if tab.stop != nil {
+				tab.stop()
+				tab.stop = nil
+			}
+			tab.connection = nil
+		}
+	}
+}
+
+func (a *App) filesReady(c *connection) {
+	for _, registered := range a.rightTabs {
+		if tab, ok := registered.(*fileTab); ok {
+			replaced := tab.connection != c
+			a.subscribeFile(tab, c)
+			tab.file.CanDiff = fileCanDiff(c)
+			if replaced && tab.file.State == view.FileLoading {
+				a.readFile(tab)
+			}
+			if replaced {
+				a.checkFileChange(tab, c)
+			}
+		}
+	}
+}

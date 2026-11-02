@@ -1,17 +1,26 @@
 package app
 
 import (
+	"context"
 	"net"
 	"net/url"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/ui"
+
 	"glaterm/internal/chana"
+	"glaterm/internal/chanb"
 	"glaterm/internal/proto"
+	"glaterm/internal/textsafe"
 	"glaterm/internal/textsafe/urltext"
+	"glaterm/internal/ui/locales"
+	"glaterm/internal/ui/widget"
 )
 
 type linkKind uint8
@@ -120,7 +129,122 @@ func (a *App) openLoopbackLink(tab *terminalTab, u *url.URL) {
 	})
 }
 
+// linkToast is consumed by buildTerminal on the next frame, like notices.
+// Keep it here because view.Notice currently only accepts fixed enum texts.
+type linkToast struct {
+	resolving bool
+	close     bool
+	dir       string
+}
+
+func (a *App) showLinkToasts(c *ui.Context) {
+	tx := locales.In(c.Locale())
+	for _, n := range a.linkToasts {
+		if n.close {
+			c.CloseToast("path-link")
+			continue
+		}
+		title := tx.LinkNotFoundNoDir()
+		if n.resolving {
+			title = tx.LinkResolving()
+		} else if n.dir != "" {
+			title = tx.LinkNotFound(textsafe.MiddlePath(n.dir, 64))
+		}
+		c.AddToast(ui.Toast{ID: "path-link", Title: title, Type: widget.ToastInfo, Timeout: 2500 * time.Millisecond})
+	}
+	a.linkToasts = nil
+}
+
 func (a *App) openPathLink(tab *terminalTab, text string) {
-	// The file viewer will use path.resolve with this terminal tab's pane
-	// to open a server file or directory, including relative paths.
+	owner := ""
+	for name, terminal := range a.terminals {
+		if terminal == tab {
+			owner = name
+			break
+		}
+	}
+	_, dir := a.groupOf(owner)
+	params := proto.PathResolveParams{Text: text}
+	if a.tmux != nil {
+		for _, session := range a.tmux.Sessions {
+			if session.Name == owner {
+				if pane, _ := sessionPanes(session); pane != nil {
+					id := pane.ID
+					params.Pane = &id
+					dir = pane.CWD
+				}
+				break
+			}
+		}
+	}
+	if params.Pane == nil && path.IsAbs(dir) {
+		params.CWD = &dir
+	}
+	missing := func() { a.linkToasts = append(a.linkToasts, linkToast{dir: dir}) }
+	c := a.current
+	if owner == "" || c == nil || !a.live(c) || tab.connection != c {
+		missing()
+		return
+	}
+	serve := c.serveClient()
+	if serve == nil {
+		missing()
+		return
+	}
+	if _, ready := serve.Hello(); !ready {
+		missing()
+		return
+	}
+	deadline := a.now().Add(3 * time.Second)
+	done := false // UI thread only, including the timer callbacks
+	resolving := false
+	slow := a.after(300*time.Millisecond, func() {
+		if !done && a.live(c) {
+			resolving = true
+			a.linkToasts = append(a.linkToasts, linkToast{resolving: true})
+		}
+	})
+	timeout := a.after(3*time.Second, func() {
+		if done {
+			return
+		}
+		done = true
+		slow()
+		if a.live(c) {
+			missing()
+		}
+	})
+	a.worker(func() {
+		// UI timers abandon the reply, never the shared serve connection.
+		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
+		defer cancel()
+		result, err := serve.PathResolve(ctx, params)
+		a.o.Platform.Post(func() {
+			if done {
+				return
+			}
+			done = true
+			slow()
+			timeout()
+			if !a.live(c) || a.terminals[owner] != tab {
+				return
+			}
+			if !a.now().Before(deadline) || err != nil || result.Path == nil || !path.IsAbs(*result.Path) {
+				missing()
+				return
+			}
+			switch result.Kind {
+			case "file":
+				a.openFile(owner, *result.Path, result.Line, true)
+			case "dir":
+				a.openBrowse(owner, *result.Path, "")
+			default:
+				missing()
+				return
+			}
+			if resolving {
+				a.linkToasts = append(a.linkToasts, linkToast{close: true})
+			}
+		})
+	})
 }
