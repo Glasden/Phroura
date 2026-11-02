@@ -22,10 +22,11 @@ func (a *App) syncUnowned() {
 	}
 	for _, tb := range right.Tabs {
 		u := view.Unowned{ID: tb.ID, Kind: tb.Kind, Title: tb.Title}
-		if tab := a.pages[tb.ID]; tab != nil {
-			u.Dir, u.Time = tab.dir, tab.at
-			if tab.agent != "" {
-				u.Agent, u.Mark = agentName(tab.agent), agentIcon(tab.agent)
+		if tab := a.rightTabs[tb.ID]; tab != nil {
+			source := tab.tabState()
+			u.Dir, u.Time = source.dir, source.at
+			if source.agent != "" {
+				u.Agent, u.Mark = agentName(source.agent), agentIcon(source.agent)
 			}
 		}
 		a.m.Unowned = append(a.m.Unowned, u)
@@ -35,9 +36,9 @@ func (a *App) syncUnowned() {
 // openUnowned moves the unassigned tab id into the shown session's tabs and
 // shows it, as the user asked. UI thread.
 func (a *App) openUnowned(id string) {
-	tab := a.pages[id]
+	tab := a.rightTabs[id]
 	from := a.rights[unownedOwner]
-	if tab == nil || tab.owner != unownedOwner || from == nil {
+	if tab == nil || tab.tabState().owner != unownedOwner || from == nil {
 		return
 	}
 	i := slices.IndexFunc(from.Tabs, func(t view.RightTab) bool { return t.ID == id })
@@ -45,10 +46,18 @@ func (a *App) openUnowned(id string) {
 		return
 	}
 	tb := from.Tabs[i]
-	from.Tabs = slices.Delete(from.Tabs, i, i+1)
 	// AfterFrame keeps m.Right the shown session's.
 	a.AfterFrame()
-	tab.owner = a.m.Shown
+	if tb.Agent {
+		if err := a.makeAgentTabRoom(a.m.Shown); err != nil {
+			// Keep the item unassigned when all destination tabs are
+			// protected; its resources and the selection stay intact.
+			a.logf("unassigned tab transfer failed (%s)", codeReason(err))
+			return
+		}
+	}
+	from.Tabs = slices.Delete(from.Tabs, i, i+1)
+	tab.tabState().owner = a.m.Shown
 	a.m.Right.Tabs = append(a.m.Right.Tabs, tb)
 	a.m.Right.Chosen, a.m.Right.Inbox = len(a.m.Right.Tabs)-1, false
 	a.syncUnowned()
@@ -63,7 +72,7 @@ func (a *App) clearUnowned(id string) {
 	}
 	for _, tb := range slices.Clone(right.Tabs) {
 		if id == "" || tb.ID == id {
-			a.destroyPage(tb.ID)
+			a.destroyRightTab(tb.ID)
 		}
 	}
 	a.syncUnowned()

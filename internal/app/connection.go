@@ -546,7 +546,8 @@ func (a *App) startTerminal(c *connection, name, id string, reconnect bool) {
 		term, err := a.o.NewTerminal(terminal.Options{
 			Conn: p, Font: terminal.Font{Family: light.Terminal.Font},
 			Theme: light.Terminal.Theme, DarkTheme: dark.Terminal.Theme, Padding: light.Terminal.Padding,
-			OnTitle: func(title string) { a.terminalTitle(tab, title) },
+			OpenLink: func(link string) bool { return a.openTerminalLink(tab, link) },
+			OnTitle:  func(title string) { a.terminalTitle(tab, title) },
 			OnExit: func(_ int) {
 				a.terminalExited(c, tab)
 			},

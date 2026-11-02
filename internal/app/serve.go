@@ -372,12 +372,7 @@ func (a *App) dropSession(name string) {
 			}
 		}
 	}
-	for id, p := range a.pages {
-		if p.owner == name {
-			a.destroyPage(id)
-		}
-	}
-	delete(a.rights, name)
+	a.clearSessionRightTabs(name)
 	delete(a.m.Ended, name)
 	for i := range a.m.Groups {
 		a.m.Groups[i].Sessions = slices.DeleteFunc(a.m.Groups[i].Sessions, func(s widget.Session) bool { return s.Name == name })
@@ -466,6 +461,13 @@ func (a *App) renamed(old, name string) {
 }
 
 func (a *App) renameView(old, name string) {
+	if old == name {
+		return
+	}
+	// The destination may be a deleted session's name reused between
+	// snapshots. Save the source pane before releasing the old destination.
+	right := *a.rightPane(old)
+	a.clearSessionRightTabs(name)
 	if st, ok := a.statuses[old]; ok {
 		delete(a.statuses, old)
 		a.statuses[name] = st
@@ -485,17 +487,18 @@ func (a *App) renameView(old, name string) {
 	if a.rightSession == old {
 		a.rightSession = name
 	}
-	if r := a.rights[old]; r != nil {
-		delete(a.rights, old)
-		a.rights[name] = r
+	delete(a.rights, old)
+	a.rights[name] = &right
+	if a.rightSession == name {
+		a.m.Right = right
 	}
 	if a.m.Ended[old] {
 		delete(a.m.Ended, old)
 		a.m.Ended[name] = true
 	}
-	for _, p := range a.pages {
-		if p.owner == old {
-			p.owner = name
+	for _, p := range a.rightTabs {
+		if p.tabState().owner == old {
+			p.tabState().owner = name
 		}
 	}
 	a.editSession(old, func(s *widget.Session) { s.Name = name })

@@ -146,28 +146,41 @@ func (a *App) openPortPreview(port int) {
 	if v == nil || v.LocalURL == "" || a.m.Shown == "" {
 		return
 	}
+	if !a.openUserPreview(chana.Preview{URL: v.LocalURL, Remote: port, Local: v.Local}) {
+		return
+	}
+	v.New = false
+	a.current.ports[port] = *v
+	a.dismissPortPrompt(port)
+}
+
+// openUserPreview selects or creates a preview in the session shown now.
+// Callers may arrive without a port snapshot, including terminal links.
+func (a *App) openUserPreview(p chana.Preview) bool {
+	a.AfterFrame()
+	if a.m.Shown == "" {
+		return false
+	}
 	right := &a.m.Right
 	i := slices.IndexFunc(right.Tabs, func(t view.RightTab) bool {
-		return t.Preview != nil && (t.Preview.URL == v.LocalURL || t.Preview.URL == v.LocalURL+"/")
+		return t.Preview != nil && previewAddress(t.Preview.URL) == previewAddress(p.URL)
 	})
 	if i < 0 {
-		tab, err := a.newPreview(a.m.Shown, chana.Preview{URL: v.LocalURL, Remote: port, Local: v.Local}, false)
+		tab, err := a.newPreview(a.m.Shown, p, false)
 		if err != nil {
-			a.logf("port preview failed (%s)", codeReason(err))
-			return
+			a.logf("user preview failed (%s)", codeReason(err))
+			return false
 		}
-		a.beginLoad(tab, v.LocalURL, nil)
-		if err := tab.page.LoadURL(v.LocalURL); err != nil {
-			a.loaded(tab, v.LocalURL, err)
+		a.beginLoad(tab, p.URL, nil)
+		if err := tab.page.LoadURL(p.URL); err != nil {
+			a.loaded(tab, p.URL, err)
 		}
 		i = len(right.Tabs) - 1
 	}
 	// An agent's tab stays marked as the agent's (§8 rule 7): selected, it
 	// is safe from eviction anyway.
 	right.Chosen, right.Inbox, a.m.Panes.RightHidden = i, false, false
-	v.New = false
-	a.current.ports[port] = *v
-	a.dismissPortPrompt(port)
+	return true
 }
 
 func (a *App) dismissPortPrompt(port int) {
@@ -206,7 +219,11 @@ func (a *App) syncPortPreviews() {
 	for i := range a.m.Ports {
 		p := &a.m.Ports[i]
 		p.Previewing = false
-		for _, tab := range a.pages {
+		for _, registered := range a.rightTabs {
+			tab, ok := registered.(*previewTab)
+			if !ok {
+				continue
+			}
 			if p.Local != 0 && tab.model.Remote == p.Remote && tab.model.Local == p.Local {
 				p.Previewing = true
 				break

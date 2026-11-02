@@ -86,11 +86,12 @@ type App struct {
 	started, shutdown, connected bool // UI thread
 	current                      *connection
 	terminals                    map[string]*terminalTab
-	pages                        map[string]*previewTab
+	rightTabs                    map[string]rightTab
 	previewIDs                   map[string]string
 	rights                       map[string]*view.RightPane
 	rightSession                 string
 	nextTerminal, nextPreview    int
+	nextRightTab                 uint64
 	title                        string                             // UI thread: the window's, as last set
 	after                        func(time.Duration, func()) func() // UI thread; injected by unit tests
 	probe                        func(context.Context, string) (int, bool)
@@ -142,7 +143,7 @@ func New(o Options) *App {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &App{o: o, ctx: ctx, cancel: cancel, terminals: map[string]*terminalTab{},
-		pages: map[string]*previewTab{}, previewIDs: map[string]string{}, rights: map[string]*view.RightPane{},
+		rightTabs: map[string]rightTab{}, previewIDs: map[string]string{}, rights: map[string]*view.RightPane{},
 		closers: map[*terminal.Terminal]func(){}, teardownDone: make(chan struct{}), creating: map[string]bool{},
 		probe: httpStatus, now: time.Now}
 	a.after = func(d time.Duration, fn func()) func() {
@@ -327,9 +328,7 @@ func (a *App) Shutdown() {
 		a.retryTimer = nil
 	}
 	a.m.Terminal = nil
-	for id := range a.pages {
-		a.destroyPage(id)
-	}
+	a.clearRightTabs()
 	a.AfterFrame()
 }
 
@@ -487,7 +486,7 @@ func (a *App) do(action view.Action) {
 		}
 		delete(a.m.Ended, action.Session)
 	case view.DoCloseTab:
-		a.destroyPage(action.Tab)
+		a.destroyRightTab(action.Tab)
 	case view.DoOpenUnowned:
 		a.openUnowned(action.Tab)
 	case view.DoClearUnowned:

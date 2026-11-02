@@ -88,7 +88,7 @@ func TestServePortsPreviewAndRestart(t *testing.T) {
 	a.m.Shown, a.m.Panes.RightHidden = "other", true
 	a.do(view.Action{Kind: view.DoPortPreview, Port: 30102})
 	until(t, p.drain, func() bool { return len(p.pages) == 1 })
-	if tab := a.m.Right.Tabs[0]; tab.Agent || tab.Preview.URL != v.LocalURL || a.pages[tab.ID].owner != "other" ||
+	if tab := a.m.Right.Tabs[0]; tab.Agent || tab.Preview.URL != v.LocalURL || a.previewTab(tab.ID).owner != "other" ||
 		a.m.Right.Chosen != 0 || a.m.Panes.RightHidden || a.m.PortPrompt != 0 || !a.visiblePort(30102).Previewing || a.visiblePort(30102).New {
 		t.Fatalf("user preview %+v, ports %+v", a.m.Right, a.m.Ports)
 	}
@@ -213,7 +213,7 @@ func TestPortForwardingPostsAndRejectsLateResults(t *testing.T) {
 	a.m.Shown = "switched-while-forwarding"
 	close(gate)
 	until(t, p.drain, func() bool { return len(p.pages) == 1 })
-	if a.pages[a.m.Right.Tabs[0].ID].owner != a.m.Shown {
+	if a.previewTab(a.m.Right.Tabs[0].ID).owner != a.m.Shown {
 		t.Fatal("preview opened in previous session")
 	}
 	// Queue a serve callback, then change the current connection before Post runs.

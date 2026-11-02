@@ -32,6 +32,7 @@ type fakePlatform struct {
 	pages           []*fakePage
 	external, title string
 	pageErr         error
+	externalCalls   int
 }
 
 func (p *fakePlatform) Post(fn func()) { p.mu.Lock(); p.queue = append(p.queue, fn); p.mu.Unlock() }
@@ -53,7 +54,7 @@ func (p *fakePlatform) NewPage() (Page, error) {
 	return page, nil
 }
 func (p *fakePlatform) SetTitle(s string)     { p.title = s }
-func (p *fakePlatform) OpenExternal(s string) { p.external = s }
+func (p *fakePlatform) OpenExternal(s string) { p.external = s; p.externalCalls++ }
 
 type fakePage struct {
 	url                                 string
@@ -156,7 +157,7 @@ func openPreview(t *testing.T, h *harness, id, raw string) string {
 	done := request(h, context.Background(), chana.Preview{ID: id, URL: raw, AgentURL: raw, Reload: true})
 	until(t, h.frame, func() bool { return h.a.previewIDs[id] != "" })
 	tabID := h.a.previewIDs[id]
-	h.a.pages[tabID].page.(*fakePage).load("", nil)
+	h.a.previewTab(tabID).page.(*fakePage).load("", nil)
 	if r := result(t, h, done); r.err != nil {
 		t.Fatal(r.err)
 	}
@@ -381,8 +382,8 @@ func TestPageActionsAndSafeExternalURL(t *testing.T) {
 		page.url = tc.current
 		page.load("", nil)
 		h.a.m.Do(view.Action{Kind: view.DoPreviewOpenBrowser, Tab: id})
-		if h.p.external != tc.want || h.a.pages[id].model.Current != tc.want {
-			t.Fatalf("external %q, address bar %q, want %q", h.p.external, h.a.pages[id].model.Current, tc.want)
+		if h.p.external != tc.want || h.a.previewTab(id).model.Current != tc.want {
+			t.Fatalf("external %q, address bar %q, want %q", h.p.external, h.a.previewTab(id).model.Current, tc.want)
 		}
 	}
 	page.canBack, page.canForward = true, true
@@ -392,7 +393,7 @@ func TestPageActionsAndSafeExternalURL(t *testing.T) {
 	if page.reloads != 1 || page.backs != 1 || page.forwards != 1 {
 		t.Fatal("page actions")
 	}
-	if !h.a.pages[id].model.CanBack || !h.a.pages[id].model.CanForward {
+	if !h.a.previewTab(id).model.CanBack || !h.a.previewTab(id).model.CanForward {
 		t.Fatal("history availability")
 	}
 	// The view removes the model entry before emitting DoCloseTab.
@@ -733,5 +734,62 @@ func TestWindowTitleFollowsShownSession(t *testing.T) {
 	h.frame()
 	if h.p.title != "it" {
 		t.Fatalf("title %q, want the host's", h.p.title)
+	}
+}
+
+func TestPreviewReleaseClearsPendingIDs(t *testing.T) {
+	for _, action := range []string{"close", "evict", "session", "unowned", "shutdown"} {
+		t.Run(action, func(t *testing.T) {
+			a := newRightTabsApp(t)
+			owner := a.m.Shown
+			if action == "unowned" {
+				owner = unownedOwner
+			}
+			tab, err := a.newPreview(owner, previewForPort(30312), true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			other, err := a.newPreview("other", previewForPort(30313), true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.previewIDs["pending-one"], a.previewIDs["pending-two"] = tab.id, tab.id
+			a.previewIDs["unrelated"] = other.id
+			// The old connection's completion never reaches previewIDs cleanup.
+			ctx, cancel := context.WithCancel(a.ctx)
+			cancel()
+			stale := &connection{ctx: ctx}
+			a.connectionEvent(stale, chana.Event{Method: proto.MethodPreviewOpen, Preview: &chana.PreviewEvent{ID: "pending-one"}})
+			a.o.Platform.(*fakePlatform).drain()
+			if a.previewIDs["pending-one"] != tab.id {
+				t.Fatal("fixture did not retain the stale connection's mapping")
+			}
+			switch action {
+			case "close":
+				a.do(view.Action{Kind: view.DoCloseTab, Tab: tab.id})
+			case "evict":
+				for i := range 5 {
+					addFileTab(t, a, owner, fmt.Sprintf("file-%d", i), true)
+				}
+			case "session":
+				a.dropSession(owner)
+			case "unowned":
+				a.clearUnowned(tab.id)
+			case "shutdown":
+				a.Shutdown()
+			}
+			if _, found := a.previewIDs["pending-one"]; found {
+				t.Error("released preview retained its first pending mapping")
+			}
+			if _, found := a.previewIDs["pending-two"]; found {
+				t.Error("released preview retained another pending mapping")
+			}
+			if action != "shutdown" && a.previewIDs["unrelated"] != other.id {
+				t.Error("preview release cleared an unrelated mapping")
+			}
+			if tab.page.(*fakePage).destroyed != 1 {
+				t.Fatal("preview was not released exactly once")
+			}
+		})
 	}
 }

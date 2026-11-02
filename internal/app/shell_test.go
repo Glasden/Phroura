@@ -144,7 +144,7 @@ func TestShellSwitchAndSameTarget(t *testing.T) {
 	old.worker(func() { close(workerStarted); <-old.ctx.Done(); close(workerCanceled) })
 	<-workerStarted
 	page := &fakePage{}
-	old.pages["preview"] = &previewTab{id: "preview", page: page, model: &view.Preview{}}
+	old.rightTabs["preview"] = &previewTab{rightTabState: rightTabState{id: "preview"}, page: page, model: &view.Preview{}}
 	s.Connect("second")
 	if s.app == old || !old.shutdown || page.destroyed != 1 || old.m.Terminal != nil {
 		t.Fatal("old App was not shut down on the UI thread")

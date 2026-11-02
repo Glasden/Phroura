@@ -1,0 +1,139 @@
+package app
+
+import (
+	"time"
+
+	"glaterm/internal/proto"
+	"glaterm/internal/ui/view"
+)
+
+// rightTab owns a right-pane tab's resources. All methods run on the UI
+// thread; release must cancel background work without waiting for I/O.
+type rightTab interface {
+	tabState() *rightTabState
+	release(*App)
+}
+
+type rightTabState struct {
+	id, owner string
+	order     uint64 // registration order, independent of tab-strip reordering
+	// Source metadata for the Unassigned list (DESIGN §9.11.7).
+	agent, dir string
+	at         time.Time
+}
+
+func (s *rightTabState) tabState() *rightTabState { return s }
+
+// rightPane returns the owner's pane without selecting it. Only UI callers
+// access these panes; AfterFrame saves the view's own selection changes.
+func (a *App) rightPane(owner string) *view.RightPane {
+	if owner == a.rightSession {
+		return &a.m.Right
+	}
+	if a.rights[owner] == nil {
+		a.rights[owner] = &view.RightPane{Chosen: -1}
+	}
+	return a.rights[owner]
+}
+
+// registerRightTab takes ownership, including releasing a rejected tab.
+// Only agent tabs participate in the limit, across all content kinds.
+func (a *App) registerRightTab(tab rightTab, model view.RightTab) error {
+	right := a.rightPane(tab.tabState().owner)
+	if model.Agent {
+		if err := a.makeAgentTabRoom(tab.tabState().owner); err != nil {
+			tab.release(a)
+			return err
+		}
+	}
+	a.nextRightTab++
+	tab.tabState().order = a.nextRightTab
+	a.rightTabs[tab.tabState().id] = tab
+	right.Tabs = append(right.Tabs, model)
+	if tab.tabState().owner == unownedOwner {
+		a.syncUnowned()
+	}
+	return nil
+}
+
+// makeAgentTabRoom applies the same limit to new tabs and unassigned
+// transfers. Protected and unregistered tabs are never eviction candidates.
+func (a *App) makeAgentTabRoom(owner string) error {
+	right := a.rightPane(owner)
+	for {
+		count, oldest := 0, -1
+		for i, t := range right.Tabs {
+			if t.Agent {
+				count++
+				if !t.Pinned && i != right.Chosen && a.rightTabs[t.ID] != nil {
+					if oldest < 0 || a.tabOrder(t.ID) < a.tabOrder(right.Tabs[oldest].ID) {
+						oldest = i
+					}
+				}
+			}
+		}
+		if count < 5 {
+			return nil
+		}
+		if oldest < 0 {
+			return proto.Errorf(proto.CodeNotReady, "all agent tabs are pinned or selected")
+		}
+		a.destroyRightTab(right.Tabs[oldest].ID)
+	}
+}
+
+// tabOrder is when tab id was registered; a tab the registry does not
+// know comes last.
+func (a *App) tabOrder(id string) uint64 {
+	if tab := a.rightTabs[id]; tab != nil {
+		return tab.tabState().order
+	}
+	return ^uint64(0)
+}
+
+func (a *App) destroyRightTab(id string) {
+	tab := a.rightTabs[id]
+	if tab == nil {
+		return
+	}
+	delete(a.rightTabs, id)
+	defer a.syncPortPreviews()
+	tab.release(a)
+	right := a.rightPane(tab.tabState().owner)
+	for i, t := range right.Tabs {
+		if t.ID != id {
+			continue
+		}
+		right.Tabs = append(right.Tabs[:i:i], right.Tabs[i+1:]...)
+		switch {
+		case i < right.Chosen:
+			right.Chosen--
+		case i == right.Chosen:
+			right.Chosen = min(i, len(right.Tabs)-1)
+		}
+		break
+	}
+	if tab.tabState().owner == unownedOwner {
+		a.syncUnowned()
+	}
+}
+
+// clearSessionRightTabs also removes orphaned registrations whose pane
+// was already lost, and pane entries without a registered resource.
+func (a *App) clearSessionRightTabs(owner string) {
+	for id, tab := range a.rightTabs {
+		if tab.tabState().owner == owner {
+			a.destroyRightTab(id)
+		}
+	}
+	delete(a.rights, owner)
+	if a.rightSession == owner {
+		a.m.Right = view.RightPane{Chosen: -1}
+	}
+}
+
+func (a *App) clearRightTabs() {
+	for id := range a.rightTabs {
+		a.destroyRightTab(id)
+	}
+}

@@ -28,14 +28,39 @@ type previewLoad struct {
 }
 
 type previewTab struct {
-	id, owner string
-	page      Page
-	model     *view.Preview
-	load      *previewLoad
-	// For an unassigned tab (§9.11.7): the agent that opened it, its
-	// directory, as the call said, and when.
-	agent, dir string
-	at         time.Time
+	rightTabState
+	page  Page
+	model *view.Preview
+	load  *previewLoad
+}
+
+func (tab *previewTab) release(a *App) {
+	for previewID, tabID := range a.previewIDs {
+		if tabID == tab.id {
+			delete(a.previewIDs, previewID)
+		}
+	}
+	if tab.load != nil {
+		a.finishLoad(tab.load, previewResult{err: context.Canceled})
+	}
+	tab.page.Destroy()
+}
+
+func (a *App) previewTab(id string) *previewTab {
+	tab, _ := a.rightTabs[id].(*previewTab)
+	return tab
+}
+
+// previewAddress gives an empty root path its browser-equivalent slash.
+func previewAddress(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	if u.Path == "" {
+		u.Path = "/"
+	}
+	return u.String()
 }
 
 func previewTitle(raw string) string {
@@ -61,18 +86,6 @@ func errorReason(err error) string {
 		return pe.Reason()
 	}
 	return "error"
-}
-
-// rightPane returns the owner's pane without selecting it. Only UI callers
-// access these panes; AfterFrame saves the view's own selection changes.
-func (a *App) rightPane(owner string) *view.RightPane {
-	if owner == a.rightSession {
-		return &a.m.Right
-	}
-	if a.rights[owner] == nil {
-		a.rights[owner] = &view.RightPane{Chosen: -1}
-	}
-	return a.rights[owner]
 }
 
 func (a *App) ShowPreview(ctx context.Context, p chana.Preview) ([]string, error) {
@@ -104,7 +117,7 @@ func (a *App) ShowPreview(ctx context.Context, p chana.Preview) ([]string, error
 			// others are the user's, and agent content opens beside them
 			// (protocol §5.6 rule 3, docs/DESIGN.md §3.2 rule 4).
 			if t.Preview != nil && t.Agent && !t.Pinned && t.Preview.URL == p.URL {
-				tab = a.pages[t.ID]
+				tab = a.previewTab(t.ID)
 				break
 			}
 		}
@@ -159,41 +172,24 @@ func (a *App) ShowPreview(ctx context.Context, p chana.Preview) ([]string, error
 // newPreview creates a page and its tab on the UI thread. Only agent tabs
 // participate in the agent limit and its background-tab eviction policy.
 func (a *App) newPreview(owner string, p chana.Preview, agent bool) (*previewTab, error) {
-	right := a.rightPane(owner)
 	page, err := a.o.Platform.NewPage()
 	if err != nil {
 		return nil, proto.Errorf(proto.CodeNotReady, "the preview page is unavailable")
 	}
-	if agent {
-		count, oldest := 0, -1
-		for i, t := range right.Tabs {
-			if t.Agent {
-				count++
-				if oldest < 0 && !t.Pinned && i != right.Chosen {
-					oldest = i
-				}
-			}
-		}
-		if count >= 5 {
-			if oldest < 0 {
-				page.Destroy()
-				return nil, proto.Errorf(proto.CodeNotReady, "all preview tabs are pinned or selected")
-			}
-			a.destroyPage(right.Tabs[oldest].ID)
-		}
-	}
 	id := a.nextTab("p", &a.nextPreview)
 	model := &view.Preview{URL: p.URL, Remote: p.Remote, Local: p.Local, State: view.PreviewLoading, Page: page.View}
-	tab := &previewTab{id: id, owner: owner, page: page, model: model, dir: p.Origin.CWD, at: a.now()}
+	tab := &previewTab{rightTabState: rightTabState{id: id, owner: owner, dir: p.Origin.CWD, at: a.now()}, page: page, model: model}
 	if p.Origin.Agent != nil {
 		tab.agent = p.Origin.Agent.Kind
 	}
-	a.pages[id] = tab
 	title := p.Title
 	if title == "" {
 		title = previewTitle(p.URL)
 	}
-	right.Tabs = append(right.Tabs, view.RightTab{ID: id, Kind: view.TabPreview, Agent: agent, Title: title, Preview: model})
+	if err := a.registerRightTab(tab, view.RightTab{ID: id, Kind: view.TabPreview, Agent: agent, Title: title, Preview: model}); err != nil {
+		a.nextPreview--
+		return nil, err
+	}
 	page.OnLoad(func(failedURL string, err error) { a.loaded(tab, failedURL, err) })
 	return tab, nil
 }
@@ -206,7 +202,7 @@ func (a *App) beginLoad(tab *previewTab, raw string, done chan previewResult) *p
 	tab.load = load
 	tab.model.State, tab.model.Failure = view.PreviewLoading, ""
 	load.stop = a.after(15*time.Second, func() {
-		if !a.shutdown && a.pages[tab.id] == tab && tab.load == load && !load.finished {
+		if !a.shutdown && a.previewTab(tab.id) == tab && tab.load == load && !load.finished {
 			tab.model.State = view.PreviewSlow
 		}
 	})
@@ -227,7 +223,7 @@ func (a *App) finishLoad(load *previewLoad, r previewResult) {
 }
 
 func (a *App) loaded(tab *previewTab, failedURL string, err error) {
-	if a.shutdown || a.pages[tab.id] != tab {
+	if a.shutdown || a.previewTab(tab.id) != tab {
 		return
 	}
 	load := tab.load
@@ -255,7 +251,7 @@ func (a *App) loaded(tab *previewTab, failedURL string, err error) {
 	go func() {
 		status, answered := probe(a.ctx, load.url)
 		a.o.Platform.Post(func() {
-			if a.shutdown || a.pages[tab.id] != tab || tab.load != load || load.finished {
+			if a.shutdown || a.previewTab(tab.id) != tab || tab.load != load || load.finished {
 				return
 			}
 			if answered && status >= 400 {
@@ -300,38 +296,8 @@ func httpStatus(ctx context.Context, raw string) (int, bool) {
 	return resp.StatusCode, true
 }
 
-func (a *App) destroyPage(id string) {
-	tab := a.pages[id]
-	if tab == nil {
-		return
-	}
-	delete(a.pages, id)
-	defer a.syncPortPreviews()
-	if tab.load != nil {
-		a.finishLoad(tab.load, previewResult{err: context.Canceled})
-	}
-	tab.page.Destroy()
-	right := a.rightPane(tab.owner)
-	for i, t := range right.Tabs {
-		if t.ID != id {
-			continue
-		}
-		right.Tabs = append(right.Tabs[:i:i], right.Tabs[i+1:]...)
-		switch {
-		case i < right.Chosen:
-			right.Chosen--
-		case i == right.Chosen:
-			right.Chosen = min(i, len(right.Tabs)-1)
-		}
-		break
-	}
-	if tab.owner == unownedOwner {
-		a.syncUnowned()
-	}
-}
-
 func (a *App) pageAction(action view.Action) {
-	tab := a.pages[action.Tab]
+	tab := a.previewTab(action.Tab)
 	if tab == nil {
 		return
 	}

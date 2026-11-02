@@ -25,7 +25,7 @@ func TestUnownedPreviews(t *testing.T) {
 			Origin: proto.Origin{CWD: cwd, Agent: &proto.AgentOrigin{Kind: proto.AgentClaude}}})
 		until(t, h.frame, func() bool { return h.a.previewIDs[id] != "" })
 		tabID := h.a.previewIDs[id]
-		h.a.pages[tabID].page.(*fakePage).load("", nil)
+		h.a.previewTab(tabID).page.(*fakePage).load("", nil)
 		if r := result(t, h, done); r.err != nil {
 			t.Fatal(r.err)
 		}
@@ -45,20 +45,20 @@ func TestUnownedPreviews(t *testing.T) {
 	if r := h.a.m.Right; len(r.Tabs) != 1 || r.Tabs[0].ID != first || r.Chosen != 0 || r.Inbox {
 		t.Fatalf("after open: right %+v", r)
 	}
-	if tab := h.a.pages[first]; tab == nil || tab.owner != "gt-app-1" || len(h.a.m.Unowned) != 1 || h.a.m.Unowned[0].ID != second {
+	if tab := h.a.previewTab(first); tab == nil || tab.owner != "gt-app-1" || len(h.a.m.Unowned) != 1 || h.a.m.Unowned[0].ID != second {
 		t.Fatalf("after open: unowned %+v", h.a.m.Unowned)
 	}
 	// Closed from the session now, as its other tabs.
-	page := h.a.pages[first].page.(*fakePage)
+	page := h.a.previewTab(first).page.(*fakePage)
 	h.a.do(view.Action{Kind: view.DoCloseTab, Tab: first})
-	if page.destroyed != 1 || h.a.pages[first] != nil {
+	if page.destroyed != 1 || h.a.previewTab(first) != nil {
 		t.Fatal("the opened tab did not close with the session's")
 	}
 
-	other := h.a.pages[second].page.(*fakePage)
+	other := h.a.previewTab(second).page.(*fakePage)
 	h.a.do(view.Action{Kind: view.DoClearUnowned})
 	h.frame()
-	if other.destroyed != 1 || len(h.a.m.Unowned) != 0 || h.a.pages[second] != nil {
+	if other.destroyed != 1 || len(h.a.m.Unowned) != 0 || h.a.previewTab(second) != nil {
 		t.Fatalf("clear all: destroyed %d, unowned %+v", other.destroyed, h.a.m.Unowned)
 	}
 }
