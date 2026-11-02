@@ -248,3 +248,89 @@ func TestPermissionOutcomeFirstResolutionWins(t *testing.T) {
 		}
 	}
 }
+
+// TestCloseReplyAfterSnapshotDropsSession: the snapshot without the closed
+// session can come before the kill's reply. The reply still takes the
+// session out of the window: snapshots keep a mounted row, so nothing else
+// would.
+func TestCloseReplyAfterSnapshotDropsSession(t *testing.T) {
+	h := newHarness(t)
+	c := permissionConnection(t, h)
+	old := tmuxSession("A", "/srv", 1)
+	old.ID, old.Created = "$1", "2026-11-01T00:00:00Z"
+	snapshot := proto.TmuxSnapshot{Socket: "/tmux", Sessions: []proto.TmuxSession{old}}
+	tab := &terminalTab{id: "t_A", connection: c}
+	h.a.terminals["A"] = tab
+	h.a.m.Mounted, h.a.m.Shown = []string{"A"}, "A"
+	h.a.applyTmux(snapshot)
+	h.a.tmuxAvailable = true
+	entered, release := gatedSessionRPC(t, c, snapshot)
+	h.a.closeSession("A")
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("close not sent")
+	}
+	empty := proto.TmuxSnapshot{Socket: "/tmux", Sessions: []proto.TmuxSession{}}
+	h.a.applyTmux(empty)
+	h.p.drain()
+	release()
+	until(t, func() {}, func() bool { h.p.mu.Lock(); defer h.p.mu.Unlock(); return len(h.p.queue) > 0 })
+	h.p.drain()
+	h.a.applyTmux(empty)
+	if h.a.hasRow("A") || h.a.terminals["A"] != nil || len(h.a.m.Mounted) != 0 {
+		t.Fatalf("closed session kept: row %v, tab %v, mounted %v", h.a.hasRow("A"), h.a.terminals["A"] != nil, h.a.m.Mounted)
+	}
+}
+
+// TestSessionFailureNoticesBeforeFirstSnapshot: closing or renaming a
+// session made before its first snapshot still says when it failed.
+func TestSessionFailureNoticesBeforeFirstSnapshot(t *testing.T) {
+	for _, action := range []string{"close", "rename"} {
+		t.Run(action, func(t *testing.T) {
+			h := newHarness(t)
+			c := permissionConnection(t, h)
+			h.a.m.Settings.Agents = nil // no history requests
+			h.a.o.ServeDial = func(context.Context) (io.ReadWriteCloser, error) {
+				left, right := net.Pipe()
+				peer := proto.NewConn(right, proto.ConnOptions{Handler: func(_ context.Context, req *proto.Request) (any, error) {
+					switch req.Method {
+					case proto.MethodHello:
+						return proto.ServeHelloResult{Protocol: proto.Version, Tmux: proto.Tool{Available: true}}, nil
+					case proto.MethodTmuxSubscribe:
+						return proto.TmuxSnapshot{Sessions: []proto.TmuxSession{}}, nil
+					case proto.MethodPortsSubscribe:
+						return proto.PortsSnapshot{}, nil
+					case proto.MethodTmuxNewSession:
+						return proto.TmuxNewSessionResult{Name: "A"}, nil
+					}
+					return nil, proto.Errorf(proto.CodeInternalError, "operation failed")
+				}})
+				go peer.Run()
+				return left, nil
+			}
+			h.a.startServe(c, "/helper")
+			t.Cleanup(func() { c.closeServe() })
+			until(t, h.p.drain, func() bool { return c.routesReady.Load() })
+			h.a.newSession(view.Action{Name: "A", Project: "web", Dir: "/srv"})
+			until(t, h.p.drain, func() bool { return h.a.hasRow("A") })
+			if _, known := h.a.sessionIdentity("A"); known {
+				t.Fatal("the new session's snapshot came already")
+			}
+			h.p.drain()
+			h.a.m.Notices = nil
+			want := view.NoticeCloseFailed
+			if action == "close" {
+				h.a.closeSession("A")
+			} else {
+				want = view.NoticeRenameFailed
+				h.a.renameSession("A", "B")
+			}
+			until(t, func() {}, func() bool { h.p.mu.Lock(); defer h.p.mu.Unlock(); return len(h.p.queue) > 0 })
+			h.p.drain()
+			if got := h.a.m.Notices; len(got) != 1 || got[0].Text != want {
+				t.Fatalf("notices %+v, want %v", got, want)
+			}
+		})
+	}
+}

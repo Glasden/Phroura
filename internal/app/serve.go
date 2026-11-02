@@ -299,9 +299,14 @@ func (a *App) sessionIdentity(name string) (tmuxIdentity, bool) {
 	return tmuxIdentity{}, false
 }
 
-func (a *App) matchesSessionIdentity(name string, identity tmuxIdentity) bool {
-	current, known := a.sessionIdentity(name)
-	return known && current == identity
+// replacedSession reports whether the session named name is now another
+// instance than the one an RPC was sent for: the snapshot shows the name
+// with a different identity. A name the snapshot no longer has, or an RPC
+// sent before the session's first snapshot, is not a replacement, so the
+// response still applies to it. UI thread.
+func (a *App) replacedSession(name string, sent tmuxIdentity, known bool) bool {
+	current, ok := a.sessionIdentity(name)
+	return known && ok && current != sent
 }
 
 // closeSession ends the session named name, which the user confirmed
@@ -328,13 +333,13 @@ func (a *App) closeSession(name string) {
 			a.logf("close session failed (%s)", codeReason(err))
 		}
 		a.o.Platform.Post(func() {
-			if !a.live(c) || !known || !a.matchesSessionIdentity(name, identity) {
-				return
-			}
-			if !gone && a.live(c) {
+			switch {
+			case !a.live(c):
+			case !gone:
 				a.notify(view.NoticeError, view.NoticeCloseFailed)
-			}
-			if gone && a.live(c) {
+			case !a.replacedSession(name, identity, known):
+				// A late reply must not take out a new session with the
+				// same name; the snapshot may also have dropped it first.
 				a.dropSession(name)
 			}
 		})
@@ -408,14 +413,13 @@ func (a *App) renameSession(name, newName string) {
 			a.logf("rename session failed (%s)", codeReason(err))
 		}
 		a.o.Platform.Post(func() {
-			if !a.live(c) || !known || !a.matchesSessionIdentity(name, identity) {
-				return
-			}
-			if err != nil {
+			switch {
+			case !a.live(c):
+			case err != nil:
 				a.notify(view.NoticeError, view.NoticeRenameFailed)
-				return
+			case !a.replacedSession(name, identity, known):
+				a.renamed(name, newName)
 			}
-			a.renamed(name, newName)
 		})
 	})
 }
