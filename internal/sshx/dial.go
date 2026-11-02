@@ -227,7 +227,16 @@ func dialHop(ctx context.Context, via *ssh.Client, hc HostConfig, home string, o
 		return nil, nil, nil, fmt.Errorf("ssh: connect to %s: %w", addr, err)
 	}
 
-	guard := newHandshakeGuard(ctx, conn, time.Until(deadline))
+	closeConn := conn.Close
+	if via != nil {
+		closeConn = func() error {
+			// A channel close needs the jump's reply to unblock reads.
+			// Drop the transport first, before a channel write can block.
+			via.Close()
+			return conn.Close()
+		}
+	}
+	guard := newHandshakeGuard(ctx, closeConn, time.Until(deadline))
 	files := hc.IdentityFiles
 	if len(files) == 0 {
 		files = defaultIdentityFiles(home)
@@ -370,8 +379,8 @@ func isTimeout(err error) bool {
 // deadlines, so the guard closes instead of setting one. The budget can be
 // suspended while the user is asked for a passphrase.
 type handshakeGuard struct {
-	conn    net.Conn
-	stopCtx func() bool
+	closeConn func() error
+	stopCtx   func() bool
 
 	mu        sync.Mutex
 	deadline  time.Time
@@ -384,8 +393,8 @@ type handshakeGuard struct {
 	canceled  bool
 }
 
-func newHandshakeGuard(ctx context.Context, conn net.Conn, budget time.Duration) *handshakeGuard {
-	g := &handshakeGuard{conn: conn}
+func newHandshakeGuard(ctx context.Context, closeConn func() error, budget time.Duration) *handshakeGuard {
+	g := &handshakeGuard{closeConn: closeConn}
 	g.mu.Lock()
 	g.arm(budget)
 	g.mu.Unlock()
@@ -410,7 +419,7 @@ func (g *handshakeGuard) expire(gen int) {
 	}
 	g.timedOut = true
 	g.mu.Unlock()
-	g.conn.Close()
+	g.closeConn()
 }
 
 func (g *handshakeGuard) cancel() {
@@ -421,7 +430,7 @@ func (g *handshakeGuard) cancel() {
 	}
 	g.canceled = true
 	g.mu.Unlock()
-	g.conn.Close()
+	g.closeConn()
 }
 
 func (g *handshakeGuard) pause() {
