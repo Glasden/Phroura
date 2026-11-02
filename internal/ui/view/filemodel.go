@@ -87,6 +87,10 @@ type File struct {
 	Change    FileChange
 	ChangedAt time.Time
 	CanDiff   bool
+
+	// targetAt is when the view went to Line, from which the line's mark
+	// fades (§9.11.3).
+	targetAt time.Time
 }
 
 // Image is an image's tab (§9.11.4).
@@ -104,6 +108,9 @@ type Image struct {
 	Actual    bool
 	Change    FileChange
 	ChangedAt time.Time
+
+	// pan is how far the pointer dragged the image at 100%.
+	pan ui.Point
 }
 
 // BrowseState is what a file browser shows (§9.11.5).

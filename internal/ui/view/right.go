@@ -1,8 +1,10 @@
 package view
 
 import (
+	"path"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -26,10 +28,13 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 	inbox := len(m.Unowned) > 0
 	rp.Inbox = rp.Inbox && inbox
 	isl.Column().Children(func() {
-		if len(rp.Tabs) > 0 || inbox {
+		// The tab bar is there while a session shows, for its "+" (§9.11.1),
+		// or while something is unassigned.
+		if m.Shown != "" || len(rp.Tabs) > 0 || inbox {
 			tabs := make([]widget.Tab, len(rp.Tabs), len(rp.Tabs)+1)
 			for i, tb := range rp.Tabs {
-				tabs[i] = widget.Tab{Icon: tabIcon(tb.Kind), Title: tabTitle(tx, tb), Agent: tb.Agent, Pinned: tb.Pinned, Closable: true}
+				tabs[i] = widget.Tab{Icon: tabIcon(tb), Title: tabTitle(tx, tb), Agent: tb.Agent, Pinned: tb.Pinned, Closable: true,
+					Menu: tabMenu(tx, tb)}
 			}
 			if inbox {
 				tabs = append(tabs, widget.Tab{Icon: icons.Inbox, Title: tx.TabUnowned(len(m.Unowned))})
@@ -41,8 +46,8 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 				chosen = len(rp.Tabs)
 			}
 			before := chosen
-			ui.Row(c).Height(t.Height.TabBar).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(t.Color.Hairline).Children(func() {
-				bar, closed := widget.TabBar(c, &chosen, tabs)
+			ui.Row(c).Height(t.Height.TabBar).Shrink(0).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Color.Hairline).Children(func() {
+				bar, closed, menuTab, item := widget.TabBarMenus(c, &chosen, tabs)
 				bar.Grow(1).Shrink(1).MinWidth(0)
 				if chosen != before {
 					rp.Inbox = inbox && chosen == len(rp.Tabs)
@@ -50,10 +55,16 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 						rp.Chosen = chosen
 					}
 				}
+				if menuTab >= 0 && menuTab < len(rp.Tabs) {
+					closed = rp.tabMenuChosen(m, menuTab, item, closed)
+				}
 				if closed >= 0 && closed < len(rp.Tabs) {
 					id := rp.Tabs[closed].ID
 					rp.close(closed)
 					m.do(Action{Kind: DoCloseTab, Tab: id})
+				}
+				if m.Shown != "" {
+					opener(c, t, m)
 				}
 			})
 		}
@@ -81,6 +92,12 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 				preview(c, t, m, tb.ID, tb.Preview)
 			case tb.Kind == TabDiff && tb.Diff != nil:
 				diffView(c, t, tb.Diff)
+			case tb.Kind == TabFile && tb.File != nil:
+				fileView(c, t, m, tb.ID, tb.File)
+			case tb.Kind == TabImage && tb.Image != nil:
+				imageView(c, t, m, tb.ID, tb.Image)
+			case tb.Kind == TabBrowse && tb.Browse != nil:
+				browseView(c, t, m, tb.ID, tb.Browse)
 			}
 		})
 		if mode == drawerDocked {
@@ -133,7 +150,7 @@ func unownedRow(c *ui.Context, t *theme.Tokens, m *Model, u Unowned) {
 	}
 	row.Children(func() {
 		ui.Box(c).Size(26, 26).Shrink(0).Radius(t.Radius.Md).Background(t.Color.Stage).Border(1, t.Color.Hairline).
-			Center().Children(func() { icon(c, tabIcon(u.Kind), t.Icon.Small, t.Color.TextMuted) })
+			Center().Children(func() { icon(c, tabIcon(RightTab{Kind: u.Kind, Title: u.Title}), t.Icon.Small, t.Color.TextMuted) })
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
 			text(c, tabTitle(tx, RightTab{Kind: u.Kind, Title: u.Title}), t.Type.BodyStrong, t.Color.Text)
 			ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).MinWidth(0).Children(func() {
@@ -186,10 +203,12 @@ func (rp *RightPane) close(i int) {
 	}
 }
 
-func tabIcon(k TabKind) icons.Name {
-	switch k {
+// tabIcon is a right tab's icon (§9.11.1): a file's goes by its
+// extension.
+func tabIcon(tb RightTab) icons.Name {
+	switch tb.Kind {
 	case TabFile:
-		return icons.FileCode
+		return fileIcon(tb.Title)
 	case TabImage:
 		return icons.Image
 	case TabDiff:
@@ -198,6 +217,57 @@ func tabIcon(k TabKind) icons.Name {
 		return icons.Folder
 	}
 	return icons.Globe
+}
+
+// fileIcon is the icon of a file named name, by its extension.
+func fileIcon(name string) icons.Name {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".json", ".jsonc", ".json5":
+		return icons.FileJson
+	case ".md", ".mdx", ".txt", ".log", ".rst", ".csv":
+		return icons.FileText
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico":
+		return icons.Image
+	case "":
+		return icons.File
+	}
+	return icons.FileCode
+}
+
+// tabMenu is a right tab's context menu (§9.11.1, §9.16): pin or unpin,
+// close it, close the others.
+func tabMenu(tx locales.Messages, tb RightTab) []widget.MenuItem {
+	pin := widget.MenuItem{Icon: icons.Pin, Label: tx.TabPin()}
+	if tb.Pinned {
+		pin = widget.MenuItem{Icon: icons.PinOff, Label: tx.TabUnpin()}
+	}
+	return []widget.MenuItem{
+		pin,
+		{Separator: true},
+		{Icon: icons.X, Label: tx.TabClose()},
+		{Label: tx.TabCloseOthers()},
+	}
+}
+
+// tabMenuChosen does item of tab i's menu, and returns the tab to close
+// now, closed when it is none of the menu's.
+func (rp *RightPane) tabMenuChosen(m *Model, i, item, closed int) int {
+	tb := &rp.Tabs[i]
+	switch item {
+	case 0:
+		tb.Pinned = !tb.Pinned
+		k := DoPinTab
+		if !tb.Pinned {
+			k = DoUnpinTab
+		}
+		m.do(Action{Kind: k, Tab: tb.ID})
+	case 2:
+		return i
+	case 3:
+		// The app closes them, but the pinned ones, and chooses tab i.
+		m.do(Action{Kind: DoCloseOtherTabs, Tab: tb.ID})
+	}
+	return closed
 }
 
 // tabTitle is a right tab's title (§9.11.1): previews' at most 24 runes,

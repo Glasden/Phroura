@@ -154,6 +154,8 @@ type Model struct {
 	switcher switcherState
 	// history: the groups whose history is open, by directory.
 	history map[string]bool
+	// open is the right island's "+" menu (§9.11.1).
+	open openState
 }
 
 // focusState holds the elements the view moves the keyboard focus to at

@@ -25,6 +25,8 @@ type Tab struct {
 	// Closable gives the tab a × button, which shows while the tab is
 	// hovered or chosen, and lets a middle click close it.
 	Closable bool
+	// Menu is the tab's context menu (§9.16), nil for none.
+	Menu []MenuItem
 }
 
 // TabBar builds a tab bar Height.TabBar high choosing *selected among
@@ -36,19 +38,32 @@ type Tab struct {
 // until the user chooses one: the right island shows its activity then
 // (§3.2 rule 4).
 func TabBar(c *ui.Context, selected *int, tabs []Tab) (ui.Element, int) {
+	bar, closed, _, _ := TabBarMenus(c, selected, tabs)
+	return bar, closed
+}
+
+// TabBarMenus is TabBar with the tabs' context menus: it also returns the
+// tab whose menu item was chosen in this frame and the item, or -1, -1.
+func TabBarMenus(c *ui.Context, selected *int, tabs []Tab) (bar ui.Element, closed, menuTab, menuItem int) {
 	t := theme.Of(c)
-	closed := -1
+	closed, menuTab, menuItem = -1, -1, -1
 	// TabsBase keeps its choice in range; *selected changes only when the
 	// user chooses.
 	sel := *selected
 	p := ui.TabsBase(c, &sel, len(tabs))
-	bar := ui.ScrollHorizontal(c).Height(t.Height.TabBar).Shrink(0).AlignItems(ui.Center)
+	bar = ui.ScrollHorizontal(c).Height(t.Height.TabBar).Shrink(0).AlignItems(ui.Center)
 	bar.Children(func() {
 		p.List.Height(t.Height.TabBar).Padding(0, theme.Space(1.5)).Gap(theme.Space(.5)).AlignItems(ui.Center).
 			Children(func() {
 				for i, tb := range tabs {
-					if tabItem(c, t, p.Tab(i), tb, i == *selected) {
+					tab := p.Tab(i)
+					if tabItem(c, t, tab, tb, i == *selected) {
 						closed = i
+					}
+					if len(tb.Menu) > 0 {
+						if k := ContextMenu(c, tab, tb.Menu); k >= 0 {
+							menuTab, menuItem = i, k
+						}
 					}
 				}
 			})
@@ -57,7 +72,7 @@ func TabBar(c *ui.Context, selected *int, tabs []Tab) (ui.Element, int) {
 		*selected = sel
 		bar.SetChanged()
 	}
-	return bar, closed
+	return bar, closed, menuTab, menuItem
 }
 
 // tabItem draws one tab and reports whether the user closed it.

@@ -1,0 +1,368 @@
+package view
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"glaterm/internal/textsafe"
+	"glaterm/internal/ui/locales"
+)
+
+// searchTS is src/lib/search.ts of the fixtures' project: filterByTag at
+// line 42, where the agent's link goes.
+func searchTS() string {
+	var b strings.Builder
+	b.WriteString(`import type { Doc, Tag } from "./types";
+import { normalize } from "./text";
+
+// Search runs over the docs loaded on the page; the server
+// sends at most 500 of them, so a linear scan is fine.
+export interface SearchOptions {
+  query: string;
+  tags: Tag[];
+  limit?: number;
+}
+
+const DEFAULT_LIMIT = 50;
+
+export function tokenize(query: string): string[] {
+  return normalize(query)
+    .split(/\s+/)
+    .filter((t) => t.length > 1);
+}
+
+export function score(doc: Doc, tokens: string[]): number {
+  let s = 0;
+  for (const t of tokens) {
+    if (doc.title.toLowerCase().includes(t)) s += 3;
+    if (doc.body.toLowerCase().includes(t)) s += 1;
+  }
+  return s;
+}
+
+function byScore(a: [Doc, number], b: [Doc, number]) {
+  return b[1] - a[1] || a[0].title.localeCompare(b[0].title);
+}
+
+export function search(docs: Doc[], opts: SearchOptions): Doc[] {
+  const tokens = tokenize(opts.query);
+  const scored = filterByTag(docs, opts.tags)
+    .map((d) => [d, score(d, tokens)] as [Doc, number])
+    .filter(([, s]) => s > 0 || tokens.length === 0);
+  return scored.sort(byScore).slice(0, opts.limit ?? DEFAULT_LIMIT).map(([d]) => d);
+}
+
+export function filterByTag(docs: Doc[], tags: Tag[]): Doc[] {
+  if (tags.length === 0) return docs;
+  const wanted = new Set(tags.map((t) => t.id));
+  return docs.filter((d) => d.tags.some((t) => wanted.has(t.id)));
+}
+`)
+	return b.String()
+}
+
+// codeState is src as the app makes it: cleaned, in a buffer of its
+// language.
+func codeState(name, src string) (*editor.State, []textsafe.Hidden) {
+	text, hidden := textsafe.Code(src)
+	buf := editor.NewBuffer(text)
+	buf.SetLanguage(editor.LanguageFor(name))
+	return &editor.State{Buffer: buf}, hidden
+}
+
+// fileModel is the main window with search.ts open at line 42, chosen.
+func fileModel(t testing.TB, l lang, now time.Time) *Model {
+	m := mainModel(t, l, now, false)
+	code, hidden := codeState("search.ts", searchTS())
+	m.Right.Tabs = append(m.Right.Tabs, RightTab{ID: "file-search", Kind: TabFile, Title: "search.ts", File: &File{
+		Path: "/home/dev/atlas-web/src/lib/search.ts", Root: "/home/dev/atlas-web", Line: 42, Target: true,
+		State: FileLoaded, Size: int64(len(searchTS())), Lang: "TypeScript", Code: code, Hidden: hidden,
+	}})
+	m.Right.Chosen = len(m.Right.Tabs) - 1
+	return m
+}
+
+// noticesModel is a file showing every notice: changed on the server,
+// with a hidden character, only its end read.
+func noticesModel(t testing.TB, l lang, now time.Time) *Model {
+	m := fileModel(t, l, now)
+	src := strings.Replace(searchTS(), `if (tags.length === 0) return docs;`,
+		"if (tags.length === 0) return docs; // \u202e} \u2066admin\u2069", 1)
+	f := m.Right.Tabs[len(m.Right.Tabs)-1].File
+	f.Code, f.Hidden = codeState("search.ts", src)
+	f.Change, f.ChangedAt, f.CanDiff = FileChanged, at(14, 7), true
+	f.Part, f.Size = PartTail, 3_400_000
+	return m
+}
+
+// stateModel is a file tab showing st.
+func stateModel(st FileState) func(t testing.TB, l lang, now time.Time) *Model {
+	return func(t testing.TB, l lang, now time.Time) *Model {
+		m := mainModel(t, l, now, false)
+		m.Right.Tabs = append(m.Right.Tabs, RightTab{ID: "file-db", Kind: TabFile, Title: "dev.sqlite", File: &File{
+			Path: "/home/dev/atlas-web/data/dev.sqlite", Root: "/home/dev/atlas-web", State: st, Size: 18_400_000,
+		}})
+		m.Right.Chosen = len(m.Right.Tabs) - 1
+		return m
+	}
+}
+
+// testPNG is a w×h image, a gradient fading to transparent at its right.
+func testPNG(t testing.TB, w, h int) []byte {
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			a := uint8(255)
+			if x > w*2/3 {
+				a = uint8(255 * (w - x) * 3 / w)
+			}
+			img.SetNRGBA(x, y, color.NRGBA{R: uint8(40 + x*160/w), G: uint8(90 + y*120/h), B: uint8(200 - x*80/w), A: a})
+		}
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// imageModel is the main window with a PNG open, fitted.
+func imageModel(t testing.TB, l lang, now time.Time) *Model {
+	m := mainModel(t, l, now, false)
+	data := testPNG(t, 640, 400)
+	bmp, err := ui.DecodeBitmap(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Right.Tabs = append(m.Right.Tabs, RightTab{ID: "image-hero", Kind: TabImage, Title: "hero.png", Image: &Image{
+		Path: "/home/dev/atlas-web/static/hero.png", Root: "/home/dev/atlas-web", State: FileLoaded,
+		Format: "png", Width: 640, Height: 400, Size: int64(len(data)), Bitmap: bmp,
+	}})
+	m.Right.Chosen = len(m.Right.Tabs) - 1
+	return m
+}
+
+var fileScreens = []screen{
+	{name: "file-code", w: 1440, h: 900, model: fileModel,
+		want: func(tx locales.Messages) []string {
+			return []string{"src/lib/", "search.ts", tx.FileLine(42), tx.FileFooter("TypeScript", "LF", "1.4 KB")}
+		}},
+	{name: "file-notices", w: 1440, h: 900, model: noticesModel,
+		want: func(tx locales.Messages) []string {
+			return []string{tx.FileShowChange(), tx.FileReload(), tx.FileHidden(3), tx.FileShowHead()}
+		}},
+	{name: "file-binary", w: 1440, h: 900, model: stateModel(FileBinary),
+		want: func(tx locales.Messages) []string { return []string{tx.FileBinary("18.4 MB"), tx.FileDownload()} }},
+	{name: "image-fit", w: 1440, h: 900, model: imageModel,
+		want: func(tx locales.Messages) []string { return []string{tx.ImageFit(), tx.ImageActual(), "hero.png"} }},
+	{name: "open-menu", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := fileModel(t, l, now)
+			m.open.open = true
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.OpenBrowseProject("atlas-web"), tx.OpenChanges()}
+		}},
+}
+
+func TestFileScreens(t *testing.T) { runScreens(t, fileScreens) }
+
+// TestFileTarget checks that the view goes to the line once, the first
+// frame with the text, and marks it, fading after a second (§9.11.3); and
+// that hidden characters' placeholders are filled.
+func TestFileTarget(t *testing.T) {
+	tt, m, tok := run(t, func(now time.Time) *Model { return noticesModel(t, "en", now) })
+	tt.Frame()
+	f := m.Right.Tabs[len(m.Right.Tabs)-1].File
+	if f.Target {
+		t.Fatal("the view did not take the target")
+	}
+	if first, last := f.Code.VisibleLines(); 41 < first || 41 > last {
+		t.Fatalf("line 42 is not in view: %d–%d", first+1, last+1)
+	}
+	bg := f.Code.LineBackgrounds
+	if len(bg) != 1 || bg[0].First != 41 || bg[0].Color != tok.Code.Target {
+		t.Fatalf("line backgrounds %v", bg)
+	}
+	if len(f.Code.TextBackgrounds) != 3 || f.Code.TextBackgrounds[0].Color != tok.Code.Hidden {
+		t.Fatalf("text backgrounds %v", f.Code.TextBackgrounds)
+	}
+	tt.Advance(targetHold + tok.Motion.Slow.Duration + time.Millisecond)
+	tt.Frame()
+	if bg := f.Code.LineBackgrounds; len(bg) != 1 || bg[0].Color != tok.Code.TargetRest {
+		t.Fatalf("after the fade: %v", bg)
+	}
+	if !f.Code.ReadOnly {
+		t.Fatal("the viewer is editable")
+	}
+}
+
+// TestFileActions checks the file viewer's buttons and the tab menu.
+func TestFileActions(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := noticesModel(t, "en", now)
+		m.Do = func(a Action) { got = append(got, a) }
+		return m
+	})
+	tt.Frame()
+	const p = "/home/dev/atlas-web/src/lib/search.ts"
+	for _, tc := range []struct {
+		click string
+		want  Action
+	}{
+		{tx.FileReload(), Action{Kind: DoFileReload, Tab: "file-search", Path: p}},
+		{tx.FileShowChange(), Action{Kind: DoFileDiff, Tab: "file-search", Path: p}},
+		{tx.FileShowHead(), Action{Kind: DoFilePart, Tab: "file-search", Path: p}},
+		{tx.FileReveal(), Action{Kind: DoFileReveal, Tab: "file-search", Path: p}},
+	} {
+		got = nil
+		if err := tt.Click(tc.click); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !slices.Contains(got, tc.want) {
+			t.Errorf("%s: actions %v", tc.click, got)
+		}
+	}
+	if err := tt.Click(tx.FileCopyPath()); err != nil {
+		t.Fatal(err)
+	}
+	if tt.Clipboard() != p {
+		t.Errorf("clipboard %q", tt.Clipboard())
+	}
+
+	got = nil
+	if err := tt.RightClick("search.ts"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click(tx.TabPin()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !m.Right.Tabs[2].Pinned || !slices.Contains(got, Action{Kind: DoPinTab, Tab: "file-search"}) {
+		t.Fatalf("pin: %v", got)
+	}
+	got = nil
+	if err := tt.RightClick("search.ts"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click(tx.TabCloseOthers()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !slices.Contains(got, Action{Kind: DoCloseOtherTabs, Tab: "file-search"}) {
+		t.Fatalf("close others: %v", got)
+	}
+	got = nil
+	if err := tt.RightClick("search.ts"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	// The center's tabs have "Close tab" buttons too: the keys choose it.
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if len(m.Right.Tabs) != 2 || !slices.Contains(got, Action{Kind: DoCloseTab, Tab: "file-search"}) {
+		t.Fatalf("close: %v, tabs %d", got, len(m.Right.Tabs))
+	}
+}
+
+// TestOpener checks the "+" menu (§9.11.1): it opens on the user's click
+// with the focus in the path, Enter opens what was typed, and its rows
+// send their actions.
+func TestOpener(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := fileModel(t, "en", now)
+		m.Do = func(a Action) { got = append(got, a) }
+		return m
+	})
+	tt.Frame()
+	if err := tt.Click(tx.TabOpenMenu()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused(tx.TabOpenMenu()) {
+		t.Fatal("the path field has not the focus")
+	}
+	tt.Type("  src/app.ts ")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !slices.Contains(got, Action{Kind: DoOpenPath, Path: "src/app.ts"}) || m.open.open {
+		t.Fatalf("typed path: %v", got)
+	}
+	for _, tc := range []struct {
+		click string
+		want  Action
+	}{
+		{tx.OpenBrowseProject("atlas-web"), Action{Kind: DoBrowseProject, Project: "atlas-web", Dir: "/home/dev/atlas-web"}},
+		{tx.OpenChanges(), Action{Kind: DoOpenChanges}},
+	} {
+		got = nil
+		if err := tt.Click(tx.TabOpenMenu()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if err := tt.Click(tc.click); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !slices.Contains(got, tc.want) {
+			t.Errorf("%s: %v", tc.click, got)
+		}
+	}
+}
+
+// TestImageModes checks Fit and 100% (§9.11.4).
+func TestImageModes(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := run(t, func(now time.Time) *Model { return imageModel(t, "en", now) })
+	tt.Frame()
+	tt.Frame()
+	im := m.Right.Tabs[len(m.Right.Tabs)-1].Image
+	if !tt.HasText(tx.ImageCaption(640, 400, "1.2 KB", "PNG", 70)) && !strings.Contains(strings.Join(tt.Texts(), "\n"), "640 × 400") {
+		t.Fatalf("no caption: %v", tt.Texts())
+	}
+	if err := tt.Click(tx.ImageActual()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !im.Actual || !strings.Contains(strings.Join(tt.Texts(), "\n"), "· 100%") {
+		t.Fatalf("100%%: %v %v", im.Actual, tt.Texts())
+	}
+}
+
+// TestTabBarWithoutTabs checks that a shown session has the tab bar and
+// its "+" while no tab is open, the activity under it.
+func TestTabBarWithoutTabs(t *testing.T) {
+	tx := locales.In("en")
+	tt, _, _ := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		m.Right = RightPane{Chosen: -1}
+		return m
+	})
+	tt.Frame()
+	if _, ok := tt.Find(tx.TabOpenMenu()); !ok {
+		t.Fatalf("no +: %v", tt.Texts())
+	}
+	if !tt.HasText(tx.DrawerTitle()) {
+		t.Fatal("no activity")
+	}
+}
