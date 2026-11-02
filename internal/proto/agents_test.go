@@ -1,0 +1,97 @@
+package proto
+
+import (
+	"path"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestAgentSpecs(t *testing.T) {
+	seen := make(map[string]bool)
+	var kinds, sessionKinds, setupKinds []string
+	for _, s := range Agents {
+		kinds = append(kinds, s.Kind)
+		if !ValidAgentKind(s.Kind) || seen[s.Kind] || s.Kind == AgentOther {
+			t.Errorf("invalid or duplicate registered kind %q", s.Kind)
+		}
+		seen[s.Kind] = true
+		if got, ok := LookupAgent(s.Kind); !ok || !reflect.DeepEqual(got, s) {
+			t.Errorf("LookupAgent(%q) = %+v, %v", s.Kind, got, ok)
+		}
+		if !KnownAgent(s.Kind) || ShownAgentKind(s.Kind) != s.Kind || SessionAgent(s.Kind) != s.Sessions {
+			t.Errorf("inconsistent queries for %q", s.Kind)
+		}
+		if s.Sessions {
+			sessionKinds = append(sessionKinds, s.Kind)
+			if len(s.DefaultRoots) == 0 {
+				t.Errorf("%s has no default session roots", s.Kind)
+			}
+			for _, root := range s.DefaultRoots {
+				if !ValidSessionRoot(root) {
+					t.Errorf("%s has invalid default root %q", s.Kind, root)
+				}
+			}
+		}
+		files := make(map[string]bool)
+		for _, f := range s.SetupFiles {
+			if files[f.Kind] || (f.Kind != SetupHooks && f.Kind != SetupDocs) {
+				t.Errorf("%s has invalid or duplicate setup target kind %q", s.Kind, f.Kind)
+			}
+			files[f.Kind] = true
+			if f.Name == "" || path.IsAbs(f.Name) || strings.Contains(f.Name, "\\") || slices.Contains(strings.Split(f.Name, "/"), "..") {
+				t.Errorf("%s has invalid relative setup path %q", s.Kind, f.Name)
+			}
+			if name, ok := s.SetupFileOf(f.Kind); !ok || name != f.Name {
+				t.Errorf("%s.SetupFileOf(%q) = %q, %v", s.Kind, f.Kind, name, ok)
+			}
+		}
+		if len(s.SetupFiles) > 0 {
+			setupKinds = append(setupKinds, s.Kind)
+			if s.SetupMaxDirs < 1 || s.SetupDefault == "" {
+				t.Errorf("%s has no setup directory limit or default", s.Kind)
+			}
+		}
+		if name, ok := s.SetupFileOf("unknown"); ok || name != "" {
+			t.Errorf("%s.SetupFileOf(unknown) = %q, %v", s.Kind, name, ok)
+		}
+	}
+	if !slices.Equal(kinds, []string{AgentClaude, AgentCodex, AgentGemini}) {
+		t.Errorf("registered kinds = %v", kinds)
+	}
+	if !slices.Equal(SessionAgents, sessionKinds) || !slices.Equal(SessionAgents, []string{AgentClaude, AgentCodex}) {
+		t.Errorf("session kinds = %v, specifications = %v", SessionAgents, sessionKinds)
+	}
+	if want := map[string][]string{AgentClaude: {"~/.claude"}, AgentCodex: {"~/.codex"}}; !reflect.DeepEqual(DefaultSessionRoots, want) {
+		t.Errorf("default session roots = %v, want %v", DefaultSessionRoots, want)
+	}
+	var gotSetupKinds []string
+	for _, s := range SetupAgents() {
+		gotSetupKinds = append(gotSetupKinds, s.Kind)
+		if want, ok := LookupAgent(s.Kind); !ok || !reflect.DeepEqual(s, want) {
+			t.Errorf("setup specification differs for %q", s.Kind)
+		}
+	}
+	if !slices.Equal(gotSetupKinds, setupKinds) || !slices.Equal(gotSetupKinds, []string{AgentClaude, AgentCodex}) {
+		t.Errorf("setup kinds = %v, specifications = %v", gotSetupKinds, setupKinds)
+	}
+	for _, kind := range []string{"", AgentOther, "cursor", "Claude", "bad kind"} {
+		if s, ok := LookupAgent(kind); ok || !reflect.DeepEqual(s, AgentSpec{}) {
+			t.Errorf("LookupAgent(%q) = %+v, %v", kind, s, ok)
+		}
+		if KnownAgent(kind) || SessionAgent(kind) || ShownAgentKind(kind) != AgentOther {
+			t.Errorf("unregistered kind %q accepted", kind)
+		}
+	}
+	for _, kind := range []string{"a", "a0-", "cursor", AgentOther, strings.Repeat("a", MaxAgentKindLen)} {
+		if !ValidAgentKind(kind) {
+			t.Errorf("valid kind %q rejected", kind)
+		}
+	}
+	for _, kind := range []string{"", "0a", "-a", "A", "aB", "a_b", "a.b", "a/b", "a\n", "a\x00", "a中", strings.Repeat("a", MaxAgentKindLen+1)} {
+		if ValidAgentKind(kind) {
+			t.Errorf("invalid kind %q accepted", kind)
+		}
+	}
+}

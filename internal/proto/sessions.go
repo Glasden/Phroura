@@ -29,26 +29,30 @@ type SessionsListParams struct {
 }
 
 // SessionAgents are the agents sessions.list reads (§6.7).
-var SessionAgents = []string{AgentClaude, AgentCodex}
-
-// DefaultSessionRoots are each agent's roots when the request names none.
-var DefaultSessionRoots = map[string][]string{
-	AgentClaude: {"~/.claude"},
-	AgentCodex:  {"~/.codex"},
-}
-
-func knownSessionAgent(kind string) bool {
-	for _, a := range SessionAgents {
-		if a == kind {
-			return true
+var SessionAgents = func() []string {
+	var kinds []string
+	for _, s := range Agents {
+		if s.Sessions {
+			kinds = append(kinds, s.Kind)
 		}
 	}
-	return false
-}
+	return kinds
+}()
+
+// DefaultSessionRoots are each agent's roots when the request names none.
+var DefaultSessionRoots = func() map[string][]string {
+	roots := make(map[string][]string)
+	for _, s := range Agents {
+		if s.Sessions {
+			roots[s.Kind] = s.DefaultRoots
+		}
+	}
+	return roots
+}()
 
 func (p *SessionsListParams) Validate() *Error {
 	for _, a := range p.Agents {
-		if !knownSessionAgent(a) {
+		if !SessionAgent(a) {
 			return Errorf(CodeInvalidParams, "unknown agent")
 		}
 	}
@@ -59,7 +63,7 @@ func (p *SessionsListParams) Validate() *Error {
 		return Errorf(CodeInvalidParams, "limit must be 0-%d", MaxSessionsLimit)
 	}
 	for agent, roots := range p.Roots {
-		if !knownSessionAgent(agent) || len(roots) > MaxSessionRoots {
+		if !SessionAgent(agent) || len(roots) > MaxSessionRoots {
 			return Errorf(CodeInvalidParams, "invalid roots")
 		}
 		for _, r := range roots {

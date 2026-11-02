@@ -72,14 +72,6 @@ type AgentOrigin struct {
 	CWD  string `json:"cwd"`
 }
 
-// Values of AgentOrigin.Kind.
-const (
-	AgentClaude = "claude"
-	AgentCodex  = "codex"
-	AgentGemini = "gemini"
-	AgentOther  = "other"
-)
-
 // HelloResult is the result of channel A's hello.
 type HelloResult struct {
 	Protocol int          `json:"protocol"`
@@ -239,9 +231,7 @@ func (p *SessionStatusParams) Validate() *Error {
 		return Errorf(CodeInvalidParams, "message is longer than %d characters", MaxStatusMessageLen)
 	}
 	if a := p.Agent; a != nil {
-		switch a.Kind {
-		case AgentClaude, AgentCodex, AgentGemini, AgentOther:
-		default:
+		if !KnownAgent(a.Kind) && a.Kind != AgentOther {
 			return Errorf(CodeInvalidParams, "unknown agent kind")
 		}
 		for _, s := range []string{a.SessionID, a.TranscriptPath, a.CWD} {
