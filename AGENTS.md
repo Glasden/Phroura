@@ -29,7 +29,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 
 | 路径 | 内容 |
 |---|---|
-| `cmd/phroura/` | 终端应用入口，目标平台 windows/amd64 |
+| `cmd/phroura/` | 终端应用入口，目标平台 windows/amd64。`rsrc_windows_amd64.syso` 是应用图标，由 `scripts/appicon/build.py` 生成，不要手改 |
 | `cmd/phroura-helper/` | helper 入口，目标平台 linux/amd64、linux/arm64，`CGO_ENABLED=0`；部署到服务器后叫 `phroura` |
 | `internal/proto/` | 通道 A/B 的消息类型、错误码、NDJSON 编解码。协议在代码里只有这一份实现 |
 | `internal/sshx/` | 单次 SSH 拨号：读 `~/.ssh/config`、ssh-agent、known_hosts、keepalive、口令缓存，错误分成可重试和不可重试（`Retryable`） |
@@ -46,6 +46,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `internal/ui/view/` | 窗口的各个视图（标题栏、三栏、抽屉、卡片、状态条、设置页），只画 `Model`，用户的决定经 `Model.Do` 送出。参考界面截图和它们的夹具也在这里 |
 | `internal/ui/locales/` | 界面文字的目录（`en.json` 为源、`zh-Hans.json` 必须完整）和生成的 `catalog_gen.go` |
 | `internal/ui/fonts/` | 内嵌的字体子集和 OFL 许可证，由 `scripts/fonts/build.py` 生成，不要手改 |
+| `internal/ui/appicon/` | 应用图标的 SVG 源文件（DESIGN §9.18），手画的，待机和点亮两套 |
 | `internal/ui/icons/` | 内嵌的 Lucide 图标子集、lobe-icons 的单色 agent 标志和两份许可证。名单在 `names.txt`、`brands.txt`，其余由 `scripts/icons/build.py` 生成，不要手改 |
 | `internal/archtest/` | 只有测试：仓库级的依赖规则（不变量 1、7） |
 | `internal/helper/` | helper 的 CLI 与 serve |
@@ -63,6 +64,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `go generate ./internal/ui/locales` | 改了界面文字的目录后重新生成 `catalog_gen.go`，和目录一起提交；测试会查它是否最新 |
 | `python3 scripts/fonts/build.py` | 重新生成内嵌字体（要先装固定版本的 fontTools，见脚本开头） |
 | `python3 scripts/icons/build.py` | 改了 `internal/ui/icons/names.txt` 或 `brands.txt` 后重新生成图标（只用标准库）；测试会查产物和名单是否一致 |
+| `python3 scripts/appicon/build.py` | 改了 `internal/ui/appicon/` 的 SVG 后重新生成应用图标（要先装固定版本的 CairoSVG，见脚本开头） |
 | `PHROURA_SHOTS=docs/screens go test ./internal/ui/view -run 'TestReferenceScreens/.*/(dark\|light)-zh-Hans'` | 界面有意改动后刷新 `docs/screens/` 的参考截图，看过再提交（DESIGN §12） |
 | `bash scripts/build-windows.sh [-e2e]` | 终端的 Windows 产物（`phroura.exe`、`ghostty-vt.dll`）到 `dist/phroura/`；`-e2e` 带上 automation 插件和 `drive.exe` |
 | `bash spikes/01-mainlink/build-windows.sh` | S1 的 Windows 产物（带 automation 的 exe、`drive.exe`、`ghostty-vt.dll`）到 `dist/s1/` |

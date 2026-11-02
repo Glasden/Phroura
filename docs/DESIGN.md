@@ -808,6 +808,14 @@ origin 解析不到会话的内容（protocol §5.6 第 1 条）放进"未归属
 | 关闭弹出层、收回抽屉、离开设置 | Esc |
 | 列表里移动 | ↑ ↓ |
 
+### 9.18 应用图标
+
+- **图形**：烽火光标。深色圆角底板上，左边是提示符 `>`，光标的位置是一簇火焰：提示符后面的光标就是烽火，对应名字的来历（ADR-0008）。
+- **颜色**：取原始色板（`internal/ui/theme/raw.go`）里的值。底板 Gray732，1 px 描边 Gray641，提示符 Gray40。待机时火焰两层，分别是 Gray314 和 Gray193，不用窑红。底板不随颜色模式变，在浅色和深色的任务栏上都清楚。
+- **点亮**：火焰换成 Kiln366 和 Kiln292，只表示"有请求等你处理"，和界面里窑红的用法一致（§5）。还没接上，见 `docs/PROGRESS.md`。
+- **尺寸**：16、24、32 各画一张，笔画落在整像素上，火焰只留一层；48 到 256 由 256 格的主图缩放。
+- **文件**：源文件是 `internal/ui/appicon/` 里的 `idle*.svg` 和 `lit*.svg`。`scripts/appicon/build.py` 把待机的各个尺寸画成 PNG，写进 `cmd/phroura/rsrc_windows_amd64.syso` 的图标组 1。mygo 用 `LoadIconW(实例, 1)` 取窗口类的图标，所以这一组同时是 exe、窗口和任务栏的图标。改了 SVG 要重新生成，和产物一起提交；`cmd/phroura` 的 `TestIconResource` 检查图标组的结构。
+
 ## 10. i18n
 
 - 只有 Windows 界面做多语言。helper 的 CLI 输出、协议里的 JSON 和错误消息、hook 的输出保持英文，这些包不能 import 界面的语言包（用测试或 depguard 守着）。
