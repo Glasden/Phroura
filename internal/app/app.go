@@ -92,6 +92,8 @@ type App struct {
 	rightSession                 string
 	nextTerminal, nextPreview    int
 	nextFile                     int
+	nextBrowse                   int
+	pickerGeneration             uint64
 	linkToasts                   []linkToast // UI thread, rendered by buildTerminal
 	nextRightTab                 uint64
 	title                        string                             // UI thread: the window's, as last set
@@ -455,6 +457,14 @@ func (a *App) do(action view.Action) {
 		return
 	}
 	switch action.Kind {
+	case view.DoBrowseProject:
+		a.browseProject(action.Dir)
+	case view.DoBrowseGo, view.DoBrowseOpen, view.DoBrowseTermDir, view.DoBrowseRefresh:
+		a.browseAction(action)
+	case view.DoBrowseChanges, view.DoDownload, view.DoOpenChanges:
+		// Implement in a later task.
+	case view.DoPickerGo:
+		a.pickerGo(action.Path)
 	case view.DoFileReveal, view.DoFileReload, view.DoFileDiff, view.DoFilePart, view.DoFileDownload:
 		a.fileAction(action)
 	case view.DoPortPreview:

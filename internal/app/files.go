@@ -96,10 +96,6 @@ func (a *App) fileAction(act view.Action) {
 	}
 }
 
-// openBrowse is the handoff for directory links and Reveal. The file browser
-// will implement navigation and selection in a later task.
-func (a *App) openBrowse(owner, dir, selectName string) {}
-
 func fileError(err error) (view.FileState, string) {
 	switch {
 	case errors.Is(err, fsx.ErrNotFound):
@@ -333,6 +329,7 @@ func (a *App) checkFileChange(tab *fileTab, c *connection) {
 }
 
 func (a *App) filesDisconnected(c *connection) {
+	a.browsesDisconnected(c)
 	for _, registered := range a.rightTabs {
 		if tab, ok := registered.(*fileTab); ok && tab.connection == c {
 			tab.generation++

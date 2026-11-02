@@ -78,8 +78,13 @@ func TestPathLinkOutcomesAndTimers(t *testing.T) {
 				if !timers[0].stopped || !timers[1].stopped {
 					t.Fatal("timers left running")
 				}
+			} else if kind == "dir" {
+				models := a.rightPane("one").Tabs
+				if len(models) != 1 || models[0].Kind != view.TabBrowse || models[0].Browse.Dir != filePath {
+					t.Fatalf("directory result did not open the file browser: %+v", models)
+				}
 			} else if len(a.rightTabs) != 0 {
-				t.Fatal("directory, missing or late result opened a file")
+				t.Fatal("missing or late result opened a tab")
 			}
 			if (kind == "file" || kind == "dir") && (len(a.linkToasts) != 1 || !a.linkToasts[0].close) {
 				t.Fatal("successful resolution did not close the resolving toast")

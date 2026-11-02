@@ -126,6 +126,7 @@ func (a *App) watchesReady(c *connection) {
 		a.startWatch(c, w)
 	}
 	a.filesReady(c)
+	a.browsesReady(c)
 }
 
 func (a *App) dispatchFS(c *connection, e chanb.FSEvent) {

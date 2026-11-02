@@ -1,0 +1,538 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	"glaterm/internal/chanb"
+	"glaterm/internal/fsx"
+	"glaterm/internal/proto"
+	"glaterm/internal/ui/view"
+)
+
+const browseGitInterval = 3 * time.Second
+
+type browseTab struct {
+	rightTabState
+	browse                     *view.Browse
+	connection                 *connection
+	generation, readGeneration uint64
+	stop, slow, gitTimer       func()
+	gitTimerGeneration         uint64
+	gitBusy, gitPending        bool
+	gitNext                    time.Time
+	gitChanges                 map[string]proto.GitChange
+}
+
+func (tab *browseTab) stopGitTimer() {
+	tab.gitTimerGeneration++
+	if tab.gitTimer != nil {
+		tab.gitTimer()
+		tab.gitTimer = nil
+	}
+}
+
+func (tab *browseTab) release(_ *App) {
+	tab.generation++
+	for _, stop := range []func(){tab.stop, tab.slow} {
+		if stop != nil {
+			stop()
+		}
+	}
+	tab.stop, tab.slow, tab.connection = nil, nil, nil
+	tab.gitPending = false
+	tab.stopGitTimer()
+}
+
+func serverPath(p string) bool {
+	return path.IsAbs(p) && !strings.ContainsRune(p, 0)
+}
+
+func (a *App) browseFor(owner string) *browseTab {
+	for _, model := range a.rightPane(owner).Tabs {
+		if tab, ok := a.rightTabs[model.ID].(*browseTab); ok {
+			return tab
+		}
+	}
+	return nil
+}
+
+func (a *App) openBrowse(owner, dir, selectName string) {
+	if a.shutdown || !serverPath(dir) {
+		return
+	}
+	a.AfterFrame()
+	right := a.rightPane(owner)
+	tab := a.browseFor(owner)
+	if tab == nil {
+		_, root := a.groupOf(owner)
+		tab = &browseTab{rightTabState: rightTabState{id: a.nextTab("b", &a.nextBrowse), owner: owner},
+			browse: &view.Browse{Root: root, Home: a.serverHome}}
+		if err := a.registerRightTab(tab, view.RightTab{ID: tab.id, Kind: view.TabBrowse, Browse: tab.browse}); err != nil {
+			return
+		}
+	}
+	right.Chosen = slices.IndexFunc(right.Tabs, func(t view.RightTab) bool { return t.ID == tab.id })
+	a.m.Panes.RightHidden = false
+	if selectName != "" {
+		tab.browse.Select = selectName
+	}
+	a.browseGo(tab, dir)
+}
+
+func (a *App) browseProject(dir string) {
+	owner := a.m.Shown
+	if owner == "" || owner == unownedOwner || !serverPath(dir) {
+		return
+	}
+	a.openBrowse(owner, dir, "")
+	if tab := a.browseFor(owner); tab != nil {
+		tab.browse.Root = path.Clean(dir)
+	}
+}
+
+func (a *App) browseGo(tab *browseTab, dir string) {
+	if !serverPath(dir) {
+		return
+	}
+	tab.release(a)
+	b := tab.browse
+	b.Dir, b.Home = path.Clean(dir), a.serverHome
+	b.State, b.Failure, b.Skeleton = view.BrowseLoading, "", false
+	b.Entries, b.Total, b.Git, tab.gitChanges = nil, 0, nil, nil
+	tab.gitNext = time.Time{}
+	right := a.rightPane(tab.owner)
+	for i := range right.Tabs {
+		if right.Tabs[i].ID == tab.id {
+			right.Tabs[i].Title = path.Base(b.Dir)
+		}
+	}
+	generation := tab.generation
+	tab.slow = a.after(300*time.Millisecond, func() {
+		if a.rightTabs[tab.id] == tab && tab.generation == generation && b.State == view.BrowseLoading {
+			b.Skeleton = true
+		}
+	})
+	a.subscribeBrowse(tab, a.current)
+	a.readBrowse(tab, true)
+}
+
+func browseError(err error) view.BrowseState {
+	switch {
+	case errors.Is(err, fsx.ErrPermission):
+		return view.BrowseNoPermission
+	case errors.Is(err, fsx.ErrNotFound):
+		return view.BrowseNotFound
+	case errors.Is(err, fsx.ErrNoSFTP):
+		return view.BrowseNoSFTP
+	default:
+		return view.BrowseFailed
+	}
+}
+
+func directory(info fsx.Info) bool {
+	return info.Kind == fsx.Dir || info.Kind == fsx.Symlink && info.TargetErr == nil && info.TargetKind == fsx.Dir
+}
+
+func browseEntries(infos []fsx.Info) []view.Entry {
+	entries := make([]view.Entry, 0, len(infos))
+	for _, info := range infos {
+		entries = append(entries, view.Entry{Name: info.Name, Dir: directory(info), Link: info.Kind == fsx.Symlink,
+			Hidden: strings.HasPrefix(info.Name, "."), Size: info.Size, Time: info.ModTime})
+	}
+	slices.SortFunc(entries, func(a, b view.Entry) int {
+		if a.Dir != b.Dir {
+			if a.Dir {
+				return -1
+			}
+			return 1
+		}
+		return compareBrowseNames(a.Name, b.Name)
+	})
+	return entries
+}
+
+func compareBrowseNames(a, b string) int {
+	if cmp := strings.Compare(strings.ToLower(a), strings.ToLower(b)); cmp != 0 {
+		return cmp
+	}
+	return strings.Compare(a, b)
+}
+
+// A listing validates its own path first so a file passed as a directory can
+// use the regular file opener, including its checks for special files.
+func loadBrowse(ctx context.Context, client *fsx.Client, dir string) ([]fsx.Info, int, bool, error) {
+	info, err := client.Stat(ctx, dir)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	if info.Kind == fsx.Symlink && info.TargetErr != nil {
+		return nil, 0, false, info.TargetErr
+	}
+	if !directory(info) {
+		return nil, 0, true, nil
+	}
+	infos, total, err := client.ReadDir(ctx, dir, 2000)
+	return infos, total, false, err
+}
+
+func (a *App) readBrowse(tab *browseTab, initial bool) {
+	tab.readGeneration++
+	generation, readGeneration, dir := tab.generation, tab.readGeneration, tab.browse.Dir
+	c := a.current
+	if c == nil || !a.live(c) || c.files == nil {
+		if initial {
+			tab.browse.State, tab.browse.Skeleton = view.BrowseFailed, false
+		}
+		return
+	}
+	a.worker(func() {
+		ctx, cancel := context.WithTimeout(c.ctx, fileReadTimeout)
+		defer cancel()
+		infos, total, file, err := loadBrowse(ctx, c.files, dir)
+		entries := browseEntries(infos)
+		a.o.Platform.Post(func() {
+			if !a.live(c) || a.rightTabs[tab.id] != tab || tab.generation != generation || tab.readGeneration != readGeneration {
+				return
+			}
+			if file {
+				a.destroyRightTab(tab.id)
+				a.openFile(tab.owner, dir, 0, true)
+				return
+			}
+			b := tab.browse
+			if tab.slow != nil {
+				tab.slow()
+				tab.slow = nil
+			}
+			b.Skeleton = false
+			if err != nil {
+				if initial || b.State == view.BrowseLoading {
+					b.State, b.Failure = browseError(err), ""
+				}
+				a.requestBrowseGit(tab)
+				return
+			}
+			b.Entries, b.Total, b.State, b.Failure = entries, total, view.BrowseLoaded, ""
+			applyBrowseGit(b, tab.gitChanges)
+			a.requestBrowseGit(tab)
+		})
+	})
+}
+
+func (a *App) subscribeBrowse(tab *browseTab, c *connection) {
+	if c == nil || !a.live(c) || c.files == nil || tab.connection == c {
+		return
+	}
+	if tab.stop != nil {
+		tab.stop()
+	}
+	tab.connection = c
+	generation := tab.generation
+	tab.stop = a.watchDir(c, tab.browse.Dir, func(e chanb.FSEvent) {
+		if a.rightTabs[tab.id] != tab || tab.generation != generation || !a.live(c) {
+			return
+		}
+		if e.Ended {
+			if tab.stop != nil {
+				tab.stop()
+				tab.stop = nil
+			}
+		}
+		if e.Overflow || len(e.Paths) > 0 {
+			a.readBrowse(tab, false)
+		}
+	})
+}
+
+func (a *App) browsesDisconnected(c *connection) {
+	for _, registered := range a.rightTabs {
+		if tab, ok := registered.(*browseTab); ok && tab.connection == c {
+			tab.release(a)
+		}
+	}
+}
+
+func (a *App) browsesReady(c *connection) {
+	for _, registered := range a.rightTabs {
+		if tab, ok := registered.(*browseTab); ok {
+			replaced := tab.connection != c
+			tab.browse.Home = a.serverHome
+			a.subscribeBrowse(tab, c)
+			if replaced {
+				a.readBrowse(tab, false)
+			} else if tab.browse.State == view.BrowseLoaded {
+				a.requestBrowseGit(tab)
+			}
+		}
+	}
+}
+
+func (a *App) browseAction(act view.Action) {
+	tab, _ := a.rightTabs[act.Tab].(*browseTab)
+	if tab == nil {
+		return
+	}
+	switch act.Kind {
+	case view.DoBrowseGo:
+		a.browseGo(tab, act.Path)
+	case view.DoBrowseOpen:
+		a.statBrowsePath(tab, act.Path)
+	case view.DoBrowseRefresh:
+		tab.gitNext = time.Time{}
+		tab.stopGitTimer()
+		a.readBrowse(tab, false)
+	case view.DoBrowseTermDir:
+		a.browseTermDir(tab)
+	}
+}
+
+func (a *App) statBrowsePath(tab *browseTab, p string) {
+	c := a.current
+	if !serverPath(p) || c == nil || !a.live(c) || c.files == nil {
+		return
+	}
+	generation := tab.generation
+	a.worker(func() {
+		ctx, cancel := context.WithTimeout(c.ctx, fileReadTimeout)
+		defer cancel()
+		info, err := c.files.Stat(ctx, p)
+		a.o.Platform.Post(func() {
+			if !a.live(c) || a.rightTabs[tab.id] != tab || tab.generation != generation {
+				return
+			}
+			if err != nil {
+				a.linkToasts = append(a.linkToasts, linkToast{})
+			} else if directory(info) {
+				a.browseGo(tab, p)
+			} else {
+				a.openFile(tab.owner, p, 0, true)
+			}
+		})
+	})
+}
+
+func (a *App) browseTermDir(tab *browseTab) {
+	c := a.current
+	if c == nil || !a.live(c) || c.serveClient() == nil {
+		a.logf("terminal directory unavailable")
+		return
+	}
+	params := proto.PathResolveParams{Text: "."}
+	if a.tmux != nil {
+		for _, session := range a.tmux.Sessions {
+			if session.Name == tab.owner {
+				if pane, _ := sessionPanes(session); pane != nil {
+					id := pane.ID
+					params.Pane = &id
+				}
+				break
+			}
+		}
+	}
+	if params.Pane == nil {
+		a.logf("terminal directory unavailable")
+		return
+	}
+	generation, serve := tab.generation, c.serveClient()
+	a.worker(func() {
+		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
+		defer cancel()
+		result, err := serve.PathResolve(ctx, params)
+		a.o.Platform.Post(func() {
+			if !a.live(c) || a.rightTabs[tab.id] != tab || tab.generation != generation {
+				return
+			}
+			if err != nil || result.Path == nil || !serverPath(*result.Path) || result.Kind != "dir" {
+				a.logf("terminal directory resolution failed")
+				return
+			}
+			a.browseGo(tab, *result.Path)
+		})
+	})
+}
+
+// openServerPath is the stat handoff for the tab menu's resolved input.
+func (a *App) openServerPath(owner, p string) {
+	missing := func() { a.linkToasts = append(a.linkToasts, linkToast{}) }
+	c := a.current
+	if a.shutdown {
+		return
+	}
+	if !serverPath(p) || c == nil || !a.live(c) || c.files == nil {
+		missing()
+		return
+	}
+	a.worker(func() {
+		ctx, cancel := context.WithTimeout(c.ctx, fileReadTimeout)
+		defer cancel()
+		info, err := c.files.Stat(ctx, p)
+		a.o.Platform.Post(func() {
+			if !a.live(c) {
+				return
+			}
+			if err != nil || info.Kind == fsx.Symlink && info.TargetErr != nil {
+				missing()
+			} else if directory(info) {
+				a.openBrowse(owner, p, "")
+			} else {
+				a.openFile(owner, p, 0, true)
+			}
+		})
+	})
+}
+
+func (a *App) requestBrowseGit(tab *browseTab) {
+	tab.gitPending = true
+	a.startBrowseGit(tab)
+}
+
+func (a *App) startBrowseGit(tab *browseTab) {
+	c := a.current
+	if !tab.gitPending || tab.gitBusy || c == nil || !a.live(c) || c.files == nil {
+		return
+	}
+	serve := c.serveClient()
+	if serve == nil {
+		return
+	}
+	if _, ready := serve.Hello(); !ready {
+		return
+	}
+	if delay := tab.gitNext.Sub(a.now()); delay > 0 {
+		if tab.gitTimer == nil {
+			epoch := tab.gitTimerGeneration
+			tab.gitTimer = a.after(delay, func() {
+				if a.rightTabs[tab.id] == tab && tab.gitTimerGeneration == epoch {
+					tab.gitTimer = nil
+					a.startBrowseGit(tab)
+				}
+			})
+		}
+		return
+	}
+	tab.stopGitTimer()
+	tab.gitBusy, tab.gitPending, tab.gitNext = true, false, a.now().Add(browseGitInterval)
+	generation, dir := tab.generation, tab.browse.Dir
+	entries := slices.Clone(tab.browse.Entries)
+	a.worker(func() {
+		// Navigation abandons the result, never the shared channel B call.
+		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
+		defer cancel()
+		result, err := serve.GitChanges(ctx, proto.GitChangesParams{Repo: dir})
+		var changes map[string]proto.GitChange
+		var summary *view.BrowseGit
+		if err == nil {
+			changes, summary = browseGitChanges(result)
+			summary.Last = browseGitLast(ctx, c.files, dir, entries, changes)
+		}
+		a.o.Platform.Post(func() {
+			tab.gitBusy = false
+			if a.rightTabs[tab.id] != tab {
+				return
+			}
+			if a.live(c) && tab.generation == generation {
+				missing := false
+				if pe, ok := proto.AsError(err); ok {
+					missing = pe.Code == proto.CodeNotFound || pe.Code == proto.CodeUnsupported
+				}
+				if err == nil || missing {
+					tab.gitChanges, tab.browse.Git = changes, summary
+					applyBrowseGit(tab.browse, changes)
+				}
+			}
+			a.startBrowseGit(tab)
+		})
+	})
+}
+
+func browseGitChanges(result proto.GitChangesResult) (map[string]proto.GitChange, *view.BrowseGit) {
+	changes := make(map[string]proto.GitChange)
+	if serverPath(result.Root) {
+		for _, f := range result.Files {
+			// Treat paths from git as untrusted, just like SFTP names.
+			if f.Path == "" || path.IsAbs(f.Path) || strings.ContainsRune(f.Path, 0) || slices.Contains(strings.Split(f.Path, "/"), "..") || len(f.Status) != 1 || !strings.Contains("MADR?", f.Status) {
+				continue
+			}
+			p := path.Join(result.Root, f.Path)
+			if old, ok := changes[p]; !ok || !f.Staged || old.Staged {
+				changes[p] = f
+			}
+		}
+	}
+	summary := &view.BrowseGit{Changes: len(changes)}
+	for _, f := range changes {
+		switch f.Status {
+		case "M":
+			summary.Modified++
+		case "A":
+			summary.Added++
+		case "D":
+			summary.Deleted++
+		case "R":
+			summary.Renamed++
+		case "?":
+			summary.Untracked++
+		}
+	}
+	return changes, summary
+}
+
+func applyBrowseGit(b *view.Browse, changes map[string]proto.GitChange) {
+	changedDirs := make(map[string]bool)
+	prefix := strings.TrimSuffix(b.Dir, "/") + "/"
+	for changed := range changes {
+		if rel, ok := strings.CutPrefix(changed, prefix); ok {
+			if name, _, nested := strings.Cut(rel, "/"); nested {
+				changedDirs[name] = true
+			}
+		}
+	}
+	for i := range b.Entries {
+		e := &b.Entries[i]
+		e.Git, e.Changed = 0, e.Dir && changedDirs[e.Name]
+		if f, ok := changes[path.Join(b.Dir, e.Name)]; ok {
+			e.Git = f.Status[0]
+		}
+	}
+}
+
+func browseGitLast(ctx context.Context, client *fsx.Client, dir string, entries []view.Entry, changes map[string]proto.GitChange) time.Time {
+	known := make(map[string]time.Time)
+	for _, entry := range entries {
+		known[path.Join(dir, entry.Name)] = entry.Time
+	}
+	paths := make([]string, 0, len(changes))
+	for p, f := range changes {
+		if f.Status != "D" {
+			paths = append(paths, p)
+		}
+	}
+	// git.changes has no mtimes: rank cached entries newest first and use
+	// stable path order for unknown ones, with at most 20 extra stat calls.
+	slices.SortFunc(paths, func(a, b string) int {
+		if cmp := known[b].Compare(known[a]); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a, b)
+	})
+	var last time.Time
+	stats := 0
+	for _, p := range paths {
+		mtime, ok := known[p]
+		if !ok && stats < 20 {
+			stats++
+			if info, err := client.Stat(ctx, p); err == nil {
+				mtime = info.ModTime
+			}
+		}
+		if mtime.After(last) {
+			last = mtime
+		}
+	}
+	return last
+}

@@ -1,0 +1,446 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"reflect"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/pkg/sftp"
+
+	"glaterm/internal/chanb"
+	"glaterm/internal/fsx"
+	"glaterm/internal/proto"
+	"glaterm/internal/ui/view"
+	"glaterm/internal/ui/widget"
+)
+
+// browseServer extends the file fixture with shallow listings. Its maps are
+// immutable after the first request.
+type browseServer struct {
+	fileServer
+	dirs       map[string]fileTestList
+	lists      atomic.Int32
+	version    atomic.Int64
+	listError  atomic.Bool
+	stats      atomic.Int32
+	targetDirs map[string]bool
+}
+
+func (f *browseServer) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
+	if r.Method == "List" {
+		f.lists.Add(1)
+		if f.listError.Load() {
+			return nil, sftp.ErrSSHFxPermissionDenied
+		}
+		list, ok := f.dirs[r.Filepath]
+		if !ok {
+			return nil, sftp.ErrSSHFxNoSuchFile
+		}
+		out := slices.Clone(list)
+		if v := f.version.Load(); v > 0 {
+			out = append(out, fileTestInfo{name: fmt.Sprintf("new%d", v)})
+		}
+		return out, nil
+	}
+	f.stats.Add(1)
+	if r.Method == "Stat" && f.targetDirs[r.Filepath] {
+		return fileTestList{fileTestInfo{name: "link", mode: fs.ModeDir}}, nil
+	}
+	return f.fileServer.Filelist(r)
+}
+func (f *browseServer) Lstat(r *sftp.Request) (sftp.ListerAt, error) { return f.Filelist(r) }
+
+func browseClient(t *testing.T, f *browseServer) *fsx.Client {
+	t.Helper()
+	c := fsx.New(nil, fsx.Options{Dial: func(context.Context) (*sftp.Client, func(), error) {
+		cc, peer := net.Pipe()
+		srv := sftp.NewRequestServer(peer, sftp.Handlers{FileList: f, FileGet: &f.fileServer})
+		go func() { defer peer.Close(); _ = srv.Serve() }()
+		sc, err := sftp.NewClientPipe(cc, cc)
+		return sc, func() { cc.Close(); sc.Close() }, err
+	}})
+	t.Cleanup(func() { _ = c.Close() })
+	return c
+}
+
+func browseApp(t *testing.T, f *browseServer) (*App, *fakePlatform, *connection) {
+	t.Helper()
+	if f.modes == nil {
+		f.modes = make(map[string]fs.FileMode)
+	}
+	for dir := range f.dirs {
+		f.modes[dir] = fs.ModeDir
+	}
+	a, p, c := fileApp(t, &f.fileServer)
+	_ = c.files.Close()
+	c.files = browseClient(t, f)
+	a.serverHome = "/home/u"
+	a.m.Shown, a.rightSession = "one", "one"
+	a.m.Groups = []view.Group{{Project: "project", Dir: "/project", Sessions: []widget.Session{{Name: "one"}}}}
+	return a, p, c
+}
+
+func browseTimers(a *App) *[]*fakeTimer {
+	timers := new([]*fakeTimer)
+	a.after = func(d time.Duration, fn func()) func() {
+		timer := &fakeTimer{d: d, fn: fn}
+		*timers = append(*timers, timer)
+		return func() { timer.stopped = true }
+	}
+	return timers
+}
+
+func TestBrowseEntriesAndErrors(t *testing.T) {
+	mtime := time.Unix(80, 0)
+	entries := browseEntries([]fsx.Info{
+		{Name: "a", Size: 7, ModTime: mtime}, {Name: "A"}, {Name: ".hidden"},
+		{Name: "z", Kind: fsx.Dir}, {Name: "b", Kind: fsx.Symlink, TargetKind: fsx.Dir},
+		{Name: "c", Kind: fsx.Symlink, TargetKind: fsx.Dir, TargetErr: fsx.ErrPermission},
+	})
+	names := []string{}
+	for _, e := range entries {
+		names = append(names, e.Name)
+	}
+	if !reflect.DeepEqual(names, []string{"b", "z", ".hidden", "A", "a", "c"}) || !entries[0].Dir || !entries[0].Link || !entries[2].Hidden || entries[4].Size != 7 || !entries[4].Time.Equal(mtime) || entries[5].Dir || !entries[5].Link {
+		t.Fatalf("entries=%+v", entries)
+	}
+	for _, tc := range []struct {
+		err   error
+		state view.BrowseState
+	}{{fsx.ErrNotFound, view.BrowseNotFound}, {fsx.ErrPermission, view.BrowseNoPermission}, {fsx.ErrNoSFTP, view.BrowseNoSFTP}, {fsx.ErrTooLarge, view.BrowseFailed}, {errors.New("remote text"), view.BrowseFailed}} {
+		if got := browseError(fmt.Errorf("wrapped: %w", tc.err)); got != tc.state {
+			t.Fatalf("state=%v, want %v", got, tc.state)
+		}
+	}
+}
+
+func TestBrowseReuseProjectAndOpen(t *testing.T) {
+	f := &browseServer{dirs: map[string]fileTestList{"/project": {fileTestInfo{name: "a"}}, "/other": {}},
+		fileServer: fileServer{data: map[string][]byte{"/project/a": []byte("hello")}}}
+	a, p, _ := browseApp(t, f)
+	a.openBrowse("one", "/project", "")
+	tab := a.browseFor("one")
+	b := tab.browse
+	until(t, p.drain, func() bool { return b.State == view.BrowseLoaded })
+	b.HideHidden, b.Filter, b.Cursor = true, "keep", 4
+	a.openFile("one", "/project/a", 0, true)
+	a.m.Panes.RightHidden = true
+	a.openBrowse("one", "/other", "chosen")
+	if a.browseFor("one") != tab || tab.browse != b || b.Select != "chosen" || !b.HideHidden || b.Filter != "keep" || b.Cursor != 4 || a.m.Right.Chosen != 0 || a.m.Panes.RightHidden || b.Root != "/project" || b.Home != "/home/u" {
+		t.Fatal("reuse replaced state or failed to select")
+	}
+	a.do(view.Action{Kind: view.DoBrowseProject, Project: "other", Dir: "/other"})
+	if b.Root != "/other" || b.Dir != "/other" || a.m.Right.Tabs[0].Title != "other" || a.m.Shown != "one" {
+		t.Fatal("project browser did not use shown session with the new root")
+	}
+	until(t, p.drain, func() bool { return b.State == view.BrowseLoaded })
+	a.do(view.Action{Kind: view.DoBrowseOpen, Tab: tab.id, Path: "/project/a"})
+	until(t, p.drain, func() bool { return a.m.Right.Chosen == 1 })
+	if a.browseFor("one") != tab || b.Dir != "/other" {
+		t.Fatal("opening a file lost the browser")
+	}
+	a.do(view.Action{Kind: view.DoBrowseOpen, Tab: tab.id, Path: "/project"})
+	until(t, p.drain, func() bool { return b.Dir == "/project" && b.State == view.BrowseLoaded })
+}
+
+// holdBrowsePosts simulates an I/O reply already queued behind a UI action.
+func holdBrowsePosts(a *App, p *fakePlatform) []func() {
+	a.workers.Wait()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	queue := p.queue
+	p.queue = nil
+	return queue
+}
+
+func TestBrowseLateDirectoryAndSkeleton(t *testing.T) {
+	f := &browseServer{dirs: map[string]fileTestList{"/old": {fileTestInfo{name: "old"}}, "/new": {fileTestInfo{name: "new"}}}}
+	a, p, _ := browseApp(t, f)
+	timers := browseTimers(a)
+	a.openBrowse("one", "/old", "")
+	tab := a.browseFor("one")
+	oldPosts := holdBrowsePosts(a, p)
+	(*timers)[0].fn()
+	if !tab.browse.Skeleton || tab.browse.State != view.BrowseLoading {
+		t.Fatal("slow listing did not show skeleton")
+	}
+	a.do(view.Action{Kind: view.DoBrowseGo, Tab: tab.id, Path: "/new"})
+	until(t, p.drain, func() bool { return tab.browse.State == view.BrowseLoaded })
+	for _, post := range oldPosts {
+		post()
+	}
+	(*timers)[0].fn()
+	if tab.browse.Dir != "/new" || tab.browse.Entries[0].Name != "new" || tab.browse.Skeleton || !(*timers)[0].stopped {
+		t.Fatal("old directory or old skeleton timer overwrote the new listing")
+	}
+}
+
+func TestBrowseWatchRefreshReconnectAndEnd(t *testing.T) {
+	f := &browseServer{dirs: map[string]fileTestList{"/project": {fileTestInfo{name: "a"}}, "/other": {}}}
+	a, p, c := browseApp(t, f)
+	serve := &fileServe{}
+	startFileServe(a, c, serve)
+	readyFileServe(t, p, c)
+	a.openBrowse("one", "/project", "")
+	tab := a.browseFor("one")
+	until(t, p.drain, func() bool { return tab.browse.State == view.BrowseLoaded && c.watches["/project"].id != "" })
+	f.version.Store(1)
+	a.dispatchFS(c, chanb.FSEvent{Watch: c.watches["/project"].id, Paths: []string{"new1"}})
+	if tab.browse.State != view.BrowseLoaded || len(tab.browse.Entries) != 1 {
+		t.Fatal("watch refresh flashed or cleared the listing")
+	}
+	until(t, p.drain, func() bool { return len(tab.browse.Entries) == 2 })
+	f.listError.Store(true)
+	a.dispatchFS(c, chanb.FSEvent{Watch: c.watches["/project"].id, Overflow: true})
+	a.workers.Wait()
+	p.drain()
+	if tab.browse.State != view.BrowseLoaded || len(tab.browse.Entries) != 2 {
+		t.Fatal("failed background read discarded the old listing")
+	}
+	f.listError.Store(false)
+	a.browseGo(tab, "/other")
+	until(t, p.drain, func() bool { return c.watches["/other"].id != "" && tab.browse.State == view.BrowseLoaded })
+	if c.watches["/project"] != nil {
+		t.Fatal("navigation retained the old watch")
+	}
+	a.dispatchFS(c, chanb.FSEvent{Watch: c.watches["/other"].id, Ended: true, Overflow: true})
+	if tab.stop != nil || c.watches["/other"] != nil || tab.browse.State != view.BrowseLoaded {
+		t.Fatal("ended watch was not silently stopped")
+	}
+	a.retire(c)
+	if tab.connection != nil {
+		t.Fatal("retirement retained connection")
+	}
+	ctx, cancel := context.WithCancel(a.ctx)
+	next := &connection{ctx: ctx, cancel: cancel, files: browseClient(t, f)}
+	a.current = next
+	a.connections = append(a.connections, next)
+	startFileServe(a, next, &fileServe{})
+	readyFileServe(t, p, next)
+	until(t, p.drain, func() bool { return tab.connection == next && next.watches["/other"].id != "" })
+	a.destroyRightTab(tab.id)
+	if next.watches["/other"] != nil {
+		t.Fatal("closing browser retained its watch")
+	}
+}
+
+func TestBrowseGitMergeAndLast(t *testing.T) {
+	old := "src/old"
+	changes, summary := browseGitChanges(proto.GitChangesResult{Root: "/repo", Files: []proto.GitChange{
+		{Path: "src/a", Status: "A", Staged: true}, {Path: "src/a", Status: "M"},
+		{Path: "src/b", Status: "?"}, {Path: "src/deep/file", Status: "M"},
+		{Path: "src/new", OldPath: &old, Status: "R"}, {Path: "deleted", Status: "D"},
+		{Path: "elsewhere", Status: "A"}, {Path: "../escape", Status: "M"},
+	}})
+	b := &view.Browse{Dir: "/repo/src", Entries: []view.Entry{{Name: "a"}, {Name: "b"}, {Name: "deep", Dir: true}, {Name: "new"}, {Name: "old"}}}
+	applyBrowseGit(b, changes)
+	if summary.Changes != 6 || summary.Modified != 2 || summary.Added != 1 || summary.Deleted != 1 || summary.Renamed != 1 || summary.Untracked != 1 || b.Entries[0].Git != 'M' || b.Entries[1].Git != '?' || !b.Entries[2].Changed || b.Entries[3].Git != 'R' || b.Entries[4].Git != 0 {
+		t.Fatalf("summary=%+v entries=%+v", summary, b.Entries)
+	}
+	// Reversing staged/unstaged order must keep the workspace entry too.
+	changes, _ = browseGitChanges(proto.GitChangesResult{Root: "/repo", Files: []proto.GitChange{{Path: "a", Status: "M"}, {Path: "a", Status: "A", Staged: true}}})
+	if changes["/repo/a"].Status != "M" {
+		t.Fatal("staged entry replaced workspace status")
+	}
+	f := &browseServer{}
+	client := browseClient(t, f)
+	changes = make(map[string]proto.GitChange)
+	for i := range 25 {
+		changes[fmt.Sprintf("/deep/%02d", i)] = proto.GitChange{Status: "M"}
+	}
+	changes["/repo/src/known"] = proto.GitChange{Status: "M"}
+	changes["/deleted"] = proto.GitChange{Status: "D"}
+	latest := time.Unix(100, 0)
+	last := browseGitLast(context.Background(), client, "/repo/src", []view.Entry{{Name: "known", Time: latest}}, changes)
+	if !last.Equal(latest) || f.stats.Load() != 20 {
+		t.Fatalf("last=%v stats=%d", last, f.stats.Load())
+	}
+}
+
+// browseServe uses real channel B framing, with gated git requests to observe
+// serialization and result disposal without canceling the shared connection.
+type browseServe struct {
+	calls   atomic.Int32
+	watches atomic.Int32
+	gate    <-chan struct{}
+	result  proto.GitChangesResult
+	err     error
+}
+
+func (f *browseServe) dial(context.Context) (io.ReadWriteCloser, error) {
+	cc, peer := net.Pipe()
+	srv := proto.NewConn(peer, proto.ConnOptions{First: proto.MethodHello, Handler: func(_ context.Context, r *proto.Request) (any, error) {
+		switch r.Method {
+		case proto.MethodHello:
+			return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u", Git: proto.Tool{Available: true}}, nil
+		case proto.MethodPortsSubscribe:
+			return proto.PortsSnapshot{Ports: []proto.Port{}}, nil
+		case proto.MethodSessionsList:
+			return proto.SessionsListResult{Sessions: []proto.AgentSession{}}, nil
+		case proto.MethodGitChanges:
+			f.calls.Add(1)
+			if f.gate != nil {
+				<-f.gate
+			}
+			return f.result, f.err
+		case proto.MethodFSWatch:
+			return proto.FSWatchResult{WatchID: fmt.Sprintf("w_%d", f.watches.Add(1)), Mode: "poll"}, nil
+		case proto.MethodFSUnwatch:
+			return struct{}{}, nil
+		}
+		return nil, proto.Errorf(proto.CodeMethodNotFound, "unsupported")
+	}})
+	go srv.Run()
+	return cc, nil
+}
+
+func TestBrowseGitThrottleAndNotRepository(t *testing.T) {
+	for _, code := range []int{0, proto.CodeNotFound, proto.CodeUnsupported} {
+		t.Run(fmt.Sprint(code), func(t *testing.T) {
+			f := &browseServer{dirs: map[string]fileTestList{"/repo": {fileTestInfo{name: "a"}}}}
+			a, p, c := browseApp(t, f)
+			timers := browseTimers(a)
+			now := time.Unix(100, 0)
+			a.now = func() time.Time { return now }
+			serve := &browseServe{result: proto.GitChangesResult{Root: "/repo", Files: []proto.GitChange{{Path: "a", Status: "M"}}}}
+			if code != 0 {
+				serve.err = proto.Errorf(code, "UNTRUSTED")
+			}
+			a.o.ServeDial = serve.dial
+			a.startServe(c, "/helper")
+			readyFileServe(t, p, c)
+			a.openBrowse("one", "/repo", "")
+			tab := a.browseFor("one")
+			until(t, p.drain, func() bool { return serve.calls.Load() == 1 && !tab.gitBusy && c.watches["/repo"].id != "" })
+			if code == 0 && (tab.browse.Git == nil || tab.browse.Git.Changes != 1 || tab.browse.Entries[0].Git != 'M') || code != 0 && tab.browse.Git != nil {
+				t.Fatal("git result/error was not reflected in model")
+			}
+			for range 4 {
+				a.dispatchFS(c, chanb.FSEvent{Watch: c.watches["/repo"].id, Paths: []string{"a"}})
+				a.workers.Wait()
+				p.drain()
+			}
+			if serve.calls.Load() != 1 || tab.gitTimer == nil {
+				t.Fatal("refreshes were not throttled")
+			}
+			now = now.Add(3 * time.Second)
+			for _, timer := range slices.Clone(*timers) {
+				if !timer.stopped && timer.d == 3*time.Second {
+					timer.fn()
+				}
+			}
+			until(t, p.drain, func() bool { return serve.calls.Load() == 2 && !tab.gitBusy })
+			if tab.gitPending || tab.gitTimer != nil {
+				t.Fatal("trailing refresh did not drain")
+			}
+		})
+	}
+}
+
+func TestBrowseGitSingleFlightAcrossNavigation(t *testing.T) {
+	gate := make(chan struct{})
+	var once sync.Once
+	release := func() { once.Do(func() { close(gate) }) }
+	defer release()
+	a, p, c := browseApp(t, &browseServer{dirs: map[string]fileTestList{"/old": {}, "/new": {}}})
+	browseTimers(a)
+	serve := &browseServe{gate: gate, result: proto.GitChangesResult{Root: "/old", Files: []proto.GitChange{{Path: "old", Status: "M"}}}}
+	a.o.ServeDial = serve.dial
+	a.startServe(c, "/helper")
+	readyFileServe(t, p, c)
+	a.openBrowse("one", "/old", "")
+	tab := a.browseFor("one")
+	until(t, p.drain, func() bool { return serve.calls.Load() == 1 })
+	a.browseGo(tab, "/new")
+	until(t, p.drain, func() bool { return tab.browse.State == view.BrowseLoaded && tab.gitPending })
+	if serve.calls.Load() != 1 || tab.browse.Git != nil {
+		t.Fatal("navigation started overlapping git work or retained old summary")
+	}
+	// Close before the old reply; it must neither publish nor start queued work.
+	a.destroyRightTab(tab.id)
+	release()
+	a.workers.Wait()
+	p.drain()
+	if serve.calls.Load() != 1 || tab.browse.Git != nil {
+		t.Fatal("closed browser accepted git result or started queued work")
+	}
+	if _, ready := c.serveClient().Hello(); !ready {
+		t.Fatal("navigation canceled shared serve")
+	}
+}
+
+func TestBrowseTerminalDirectory(t *testing.T) {
+	a, p, c := browseApp(t, &browseServer{dirs: map[string]fileTestList{"/project": {}, "/actual": {}}})
+	actual := "/actual"
+	serve := &fileServe{pathParams: make(chan proto.PathResolveParams, 1), result: proto.PathResolveResult{Path: &actual, Kind: "dir"}}
+	startFileServe(a, c, serve)
+	readyFileServe(t, p, c)
+	a.tmux = &proto.TmuxSnapshot{Sessions: []proto.TmuxSession{tmuxSession("one", "/project", 0, window(true, pane("%4", "zsh", "", true)))}}
+	a.openBrowse("one", "/project", "")
+	tab := a.browseFor("one")
+	a.do(view.Action{Kind: view.DoBrowseTermDir, Tab: tab.id})
+	until(t, p.drain, func() bool { return tab.browse.Dir == actual })
+	params := <-serve.pathParams
+	if params.Text != "." || params.Pane == nil || *params.Pane != "%4" {
+		t.Fatalf("params=%+v", params)
+	}
+}
+
+func TestServerPathOutcomes(t *testing.T) {
+	for _, pth := range []string{"/dir", "/file", "/missing", "/denied", "/unsafe"} {
+		t.Run(pth, func(t *testing.T) {
+			a, p, _ := browseApp(t, &browseServer{dirs: map[string]fileTestList{"/dir": {}}, fileServer: fileServer{data: map[string][]byte{"/file": []byte("hello")}}})
+			a.openServerPath("one", pth)
+			until(t, p.drain, func() bool { return len(a.rightTabs) > 0 || len(a.linkToasts) > 0 })
+			switch pth {
+			case "/dir":
+				if tab := a.browseFor("one"); tab == nil || tab.browse.Dir != pth {
+					t.Fatal("directory did not open browser")
+				}
+			case "/file":
+				if a.m.Right.Tabs[0].File == nil || a.m.Right.Tabs[0].File.Path != pth || a.m.Right.Tabs[0].Agent {
+					t.Fatal("file did not open user file tab")
+				}
+			default:
+				if len(a.rightTabs) != 0 || len(a.linkToasts) != 1 || a.linkToasts[0].dir != "" {
+					t.Fatal("missing/error did not show path toast")
+				}
+			}
+		})
+	}
+}
+
+func TestBrowseFileRedirectAndRootTitle(t *testing.T) {
+	a, p, _ := browseApp(t, &browseServer{dirs: map[string]fileTestList{"/": {}}, fileServer: fileServer{data: map[string][]byte{"/file": []byte("hello")}}})
+	a.openBrowse("one", "/", "")
+	tab := a.browseFor("one")
+	until(t, p.drain, func() bool { return tab.browse.State == view.BrowseLoaded })
+	if a.m.Right.Tabs[0].Title != "/" {
+		t.Fatal("root title was not slash")
+	}
+	a.do(view.Action{Kind: view.DoBrowseGo, Tab: tab.id, Path: "/file"})
+	until(t, p.drain, func() bool {
+		return a.browseFor("one") == nil && len(a.m.Right.Tabs) == 1 && a.m.Right.Tabs[0].File != nil
+	})
+	if a.m.Right.Tabs[0].File.Path != "/file" {
+		t.Fatal("file navigation left a browser error instead of opening the file")
+	}
+}
+
+func TestServerPathTypedInput(t *testing.T) {
+	a, p, _ := browseApp(t, &browseServer{dirs: map[string]fileTestList{"/project/sub": {}}})
+	a.do(view.Action{Kind: view.DoOpenPath, Path: "sub"})
+	until(t, p.drain, func() bool { return a.browseFor("one") != nil })
+	if a.browseFor("one").browse.Dir != "/project/sub" {
+		t.Fatal("typed relative path did not use shown session's project")
+	}
+}
