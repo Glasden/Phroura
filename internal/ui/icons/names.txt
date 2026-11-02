@@ -40,6 +40,11 @@ inbox
 file
 file-code
 file-text
+file-json
+folder-search
+link
+list-filter
+text-cursor-input
 pin
 pin-off
 external-link

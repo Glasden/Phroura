@@ -41,6 +41,11 @@ const (
 	File
 	FileCode
 	FileText
+	FileJson
+	FolderSearch
+	Link
+	ListFilter
+	TextCursorInput
 	Pin
 	PinOff
 	ExternalLink
@@ -119,6 +124,11 @@ var iconNames = [...]string{
 	"file",
 	"file-code",
 	"file-text",
+	"file-json",
+	"folder-search",
+	"link",
+	"list-filter",
+	"text-cursor-input",
 	"pin",
 	"pin-off",
 	"external-link",
@@ -191,6 +201,11 @@ var svgSHA256 = [...]string{
 	"c5d8999769aace66fdbdb2bf8b55427bbc5fe7c03cc5433f6a77b8b1afc62bc2",
 	"6078c375f2a08d443f874a6b06c32c791206a12f1173ee3848e612f14d23bab3",
 	"d6bd5d888f763ee82c66ed51f22dc579013466d755cb0c98d206d1d387b3eca8",
+	"4f9a84b75495883ba873e759d1ac2d8ccb08d3a0cf36c816ee86e0890bbe0d02",
+	"532f966df619be60cd024cb11ba976aacf03fe4bde85e9044c4fe0a8e9c61b0e",
+	"d567945d6fa680d04babe6fd86b69dd9fcc0bacbade905d22384f4bde704ec36",
+	"df3a60c053098443e17de4453a2ea02203bc096729b70f7a6d22cfe5aa4f80d1",
+	"70d49f1b51a3369725649f3cc683fb078170bd84905dddaa8721a8cbe43b2ecf",
 	"2b31ea84035a2caa9d11d391b2f2847009f273e95059ec7d9a716a1c771339a7",
 	"ba1ba85f7db9b1a3da5b86e13abc0ba93ed6ee30d539e640894e288f09b94fde",
 	"f94e7a2947755a5a682e14f625c1d5902b0c6434ff170d60fa2688b053b5e6af",

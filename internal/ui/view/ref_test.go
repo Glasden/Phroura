@@ -345,7 +345,11 @@ func statusSheet(c *ui.Context, t *theme.Tokens, m *Model) {
 	})
 }
 
-func TestReferenceScreens(t *testing.T) {
+func TestReferenceScreens(t *testing.T) { runScreens(t, screens) }
+
+// runScreens renders screens in every environment, checks the text each
+// must show and saves them (uitest.Save).
+func runScreens(t *testing.T, screens []screen) {
 	for _, sc := range screens {
 		for _, env := range uitest.Envs {
 			t.Run(sc.name+"/"+env.String(), func(t *testing.T) {

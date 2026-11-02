@@ -5011,3 +5011,1157 @@ func NoticeRenameFailed() string { return In(i18n.Locale()).NoticeRenameFailed()
 func (msgs Messages) NoticeRenameFailed() string {
 	return Catalog.Format(msgs.locale, "noticeRenameFailed", nil)
 }
+
+// TabPin says "Pin tab"
+// in the language the app shows.
+//
+// Right pane tab menu: pin the tab, so agents don't replace or close it.
+func TabPin() string { return In(i18n.Locale()).TabPin() }
+
+// TabPin says "Pin tab"
+// in the language of msgs.
+//
+// Right pane tab menu: pin the tab, so agents don't replace or close it.
+func (msgs Messages) TabPin() string {
+	return Catalog.Format(msgs.locale, "tabPin", nil)
+}
+
+// TabUnpin says "Unpin tab"
+// in the language the app shows.
+//
+// Right pane tab menu: unpin a pinned tab.
+func TabUnpin() string { return In(i18n.Locale()).TabUnpin() }
+
+// TabUnpin says "Unpin tab"
+// in the language of msgs.
+//
+// Right pane tab menu: unpin a pinned tab.
+func (msgs Messages) TabUnpin() string {
+	return Catalog.Format(msgs.locale, "tabUnpin", nil)
+}
+
+// TabCloseOthers says "Close other tabs"
+// in the language the app shows.
+//
+// Right pane tab menu: close the session's other tabs, except pinned ones.
+func TabCloseOthers() string { return In(i18n.Locale()).TabCloseOthers() }
+
+// TabCloseOthers says "Close other tabs"
+// in the language of msgs.
+//
+// Right pane tab menu: close the session's other tabs, except pinned ones.
+func (msgs Messages) TabCloseOthers() string {
+	return Catalog.Format(msgs.locale, "tabCloseOthers", nil)
+}
+
+// TabOpenMenu says "Open…"
+// in the language the app shows.
+//
+// Tooltip of the + button at the right end of the right pane's tab bar,
+// which opens a menu to open a file, the file browser or the changes.
+func TabOpenMenu() string { return In(i18n.Locale()).TabOpenMenu() }
+
+// TabOpenMenu says "Open…"
+// in the language of msgs.
+//
+// Tooltip of the + button at the right end of the right pane's tab bar,
+// which opens a menu to open a file, the file browser or the changes.
+func (msgs Messages) TabOpenMenu() string {
+	return Catalog.Format(msgs.locale, "tabOpenMenu", nil)
+}
+
+// OpenPathPlaceholder says "Path, from {project}"
+// in the language the app shows.
+//
+// Placeholder of the path field in the right pane's + menu. Relative paths
+// start at the session's project directory.
+func OpenPathPlaceholder(project string) string {
+	return In(i18n.Locale()).OpenPathPlaceholder(project)
+}
+
+// OpenPathPlaceholder says "Path, from {project}"
+// in the language of msgs.
+//
+// Placeholder of the path field in the right pane's + menu. Relative paths
+// start at the session's project directory.
+func (msgs Messages) OpenPathPlaceholder(project string) string {
+	return Catalog.Format(msgs.locale, "openPathPlaceholder", map[string]any{"project": project})
+}
+
+// OpenBrowseProject says "Browse {project} files"
+// in the language the app shows.
+//
+// Menu item and tooltip: open the file browser at the project's directory.
+// project is the project's name.
+func OpenBrowseProject(project string) string { return In(i18n.Locale()).OpenBrowseProject(project) }
+
+// OpenBrowseProject says "Browse {project} files"
+// in the language of msgs.
+//
+// Menu item and tooltip: open the file browser at the project's directory.
+// project is the project's name.
+func (msgs Messages) OpenBrowseProject(project string) string {
+	return Catalog.Format(msgs.locale, "openBrowseProject", map[string]any{"project": project})
+}
+
+// OpenChanges says "Changes"
+// in the language the app shows.
+//
+// Menu item in the right pane's + menu: show the working tree's git
+// changes.
+func OpenChanges() string { return In(i18n.Locale()).OpenChanges() }
+
+// OpenChanges says "Changes"
+// in the language of msgs.
+//
+// Menu item in the right pane's + menu: show the working tree's git
+// changes.
+func (msgs Messages) OpenChanges() string {
+	return Catalog.Format(msgs.locale, "openChanges", nil)
+}
+
+// FileLine says "Line {line}"
+// in the language the app shows.
+//
+// Chip in a file tab's header: the line a link or an agent opened the file
+// at.
+func FileLine(line int) string { return In(i18n.Locale()).FileLine(line) }
+
+// FileLine says "Line {line}"
+// in the language of msgs.
+//
+// Chip in a file tab's header: the line a link or an agent opened the file
+// at.
+func (msgs Messages) FileLine(line int) string {
+	return Catalog.Format(msgs.locale, "fileLine", map[string]any{"line": line})
+}
+
+// FileCopyPath says "Copy path"
+// in the language the app shows.
+//
+// Button in a file tab's header: copy the file's full path on the server.
+func FileCopyPath() string { return In(i18n.Locale()).FileCopyPath() }
+
+// FileCopyPath says "Copy path"
+// in the language of msgs.
+//
+// Button in a file tab's header: copy the file's full path on the server.
+func (msgs Messages) FileCopyPath() string {
+	return Catalog.Format(msgs.locale, "fileCopyPath", nil)
+}
+
+// FileReveal says "Reveal in file browser"
+// in the language the app shows.
+//
+// Button in a file tab's header: show the file in the file browser,
+// selected.
+func FileReveal() string { return In(i18n.Locale()).FileReveal() }
+
+// FileReveal says "Reveal in file browser"
+// in the language of msgs.
+//
+// Button in a file tab's header: show the file in the file browser,
+// selected.
+func (msgs Messages) FileReveal() string {
+	return Catalog.Format(msgs.locale, "fileReveal", nil)
+}
+
+// FileLoading says "Reading…"
+// in the language the app shows.
+//
+// A file tab while the file is read from the server.
+func FileLoading() string { return In(i18n.Locale()).FileLoading() }
+
+// FileLoading says "Reading…"
+// in the language of msgs.
+//
+// A file tab while the file is read from the server.
+func (msgs Messages) FileLoading() string {
+	return Catalog.Format(msgs.locale, "fileLoading", nil)
+}
+
+// FileNotRegular says "Not a regular file · {kind}"
+// in the language the app shows.
+//
+// A file tab when the path is a FIFO, a socket or a device, which is not
+// opened: reading a FIFO hangs. kind is one of the fileKind messages.
+func FileNotRegular(kind string) string { return In(i18n.Locale()).FileNotRegular(kind) }
+
+// FileNotRegular says "Not a regular file · {kind}"
+// in the language of msgs.
+//
+// A file tab when the path is a FIFO, a socket or a device, which is not
+// opened: reading a FIFO hangs. kind is one of the fileKind messages.
+func (msgs Messages) FileNotRegular(kind string) string {
+	return Catalog.Format(msgs.locale, "fileNotRegular", map[string]any{"kind": kind})
+}
+
+// FileKindFIFO says "named pipe"
+// in the language the app shows.
+//
+// Kind of file in fileNotRegular: a FIFO.
+func FileKindFIFO() string { return In(i18n.Locale()).FileKindFIFO() }
+
+// FileKindFIFO says "named pipe"
+// in the language of msgs.
+//
+// Kind of file in fileNotRegular: a FIFO.
+func (msgs Messages) FileKindFIFO() string {
+	return Catalog.Format(msgs.locale, "fileKindFIFO", nil)
+}
+
+// FileKindSocket says "socket"
+// in the language the app shows.
+//
+// Kind of file in fileNotRegular: a Unix socket.
+func FileKindSocket() string { return In(i18n.Locale()).FileKindSocket() }
+
+// FileKindSocket says "socket"
+// in the language of msgs.
+//
+// Kind of file in fileNotRegular: a Unix socket.
+func (msgs Messages) FileKindSocket() string {
+	return Catalog.Format(msgs.locale, "fileKindSocket", nil)
+}
+
+// FileKindDevice says "device"
+// in the language the app shows.
+//
+// Kind of file in fileNotRegular: a device.
+func FileKindDevice() string { return In(i18n.Locale()).FileKindDevice() }
+
+// FileKindDevice says "device"
+// in the language of msgs.
+//
+// Kind of file in fileNotRegular: a device.
+func (msgs Messages) FileKindDevice() string {
+	return Catalog.Format(msgs.locale, "fileKindDevice", nil)
+}
+
+// FileKindOther says "special file"
+// in the language the app shows.
+//
+// Kind of file in fileNotRegular: anything else.
+func FileKindOther() string { return In(i18n.Locale()).FileKindOther() }
+
+// FileKindOther says "special file"
+// in the language of msgs.
+//
+// Kind of file in fileNotRegular: anything else.
+func (msgs Messages) FileKindOther() string {
+	return Catalog.Format(msgs.locale, "fileKindOther", nil)
+}
+
+// FileBinary says "Binary file, not shown · {size}"
+// in the language the app shows.
+//
+// A file tab when the file is not text. size is its size, as "12.4 MB".
+func FileBinary(size string) string { return In(i18n.Locale()).FileBinary(size) }
+
+// FileBinary says "Binary file, not shown · {size}"
+// in the language of msgs.
+//
+// A file tab when the file is not text. size is its size, as "12.4 MB".
+func (msgs Messages) FileBinary(size string) string {
+	return Catalog.Format(msgs.locale, "fileBinary", map[string]any{"size": size})
+}
+
+// FileUnknownEncoding says "Not UTF-8 text, not shown · {size}"
+// in the language the app shows.
+//
+// A file tab when the file is text in an encoding other than UTF-8. size is
+// its size.
+func FileUnknownEncoding(size string) string { return In(i18n.Locale()).FileUnknownEncoding(size) }
+
+// FileUnknownEncoding says "Not UTF-8 text, not shown · {size}"
+// in the language of msgs.
+//
+// A file tab when the file is text in an encoding other than UTF-8. size is
+// its size.
+func (msgs Messages) FileUnknownEncoding(size string) string {
+	return Catalog.Format(msgs.locale, "fileUnknownEncoding", map[string]any{"size": size})
+}
+
+// FileNoPermission says "No permission to read this file"
+// in the language the app shows.
+//
+// A file tab when the server denies reading the file.
+func FileNoPermission() string { return In(i18n.Locale()).FileNoPermission() }
+
+// FileNoPermission says "No permission to read this file"
+// in the language of msgs.
+//
+// A file tab when the server denies reading the file.
+func (msgs Messages) FileNoPermission() string {
+	return Catalog.Format(msgs.locale, "fileNoPermission", nil)
+}
+
+// FileNotFound says "This file doesn't exist"
+// in the language the app shows.
+//
+// A file tab when the file isn't on the server.
+func FileNotFound() string { return In(i18n.Locale()).FileNotFound() }
+
+// FileNotFound says "This file doesn't exist"
+// in the language of msgs.
+//
+// A file tab when the file isn't on the server.
+func (msgs Messages) FileNotFound() string {
+	return Catalog.Format(msgs.locale, "fileNotFound", nil)
+}
+
+// FileNoSFTP says "The server doesn't allow SFTP, so files can't be read"
+// in the language the app shows.
+//
+// File tab and file browser when the server has no SFTP subsystem.
+func FileNoSFTP() string { return In(i18n.Locale()).FileNoSFTP() }
+
+// FileNoSFTP says "The server doesn't allow SFTP, so files can't be read"
+// in the language of msgs.
+//
+// File tab and file browser when the server has no SFTP subsystem.
+func (msgs Messages) FileNoSFTP() string {
+	return Catalog.Format(msgs.locale, "fileNoSFTP", nil)
+}
+
+// FileFailed says "Couldn't read the file"
+// in the language the app shows.
+//
+// A file tab when reading failed for another reason; the reason follows on
+// the next line.
+func FileFailed() string { return In(i18n.Locale()).FileFailed() }
+
+// FileFailed says "Couldn't read the file"
+// in the language of msgs.
+//
+// A file tab when reading failed for another reason; the reason follows on
+// the next line.
+func (msgs Messages) FileFailed() string {
+	return Catalog.Format(msgs.locale, "fileFailed", nil)
+}
+
+// FileRetry says "Retry"
+// in the language the app shows.
+//
+// Button under fileFailed and browseFailed: read again.
+func FileRetry() string { return In(i18n.Locale()).FileRetry() }
+
+// FileRetry says "Retry"
+// in the language of msgs.
+//
+// Button under fileFailed and browseFailed: read again.
+func (msgs Messages) FileRetry() string {
+	return Catalog.Format(msgs.locale, "fileRetry", nil)
+}
+
+// FileDownload says "Download…"
+// in the language the app shows.
+//
+// Button on a file or image tab that is not shown (binary, too large): save
+// a copy on this computer.
+func FileDownload() string { return In(i18n.Locale()).FileDownload() }
+
+// FileDownload says "Download…"
+// in the language of msgs.
+//
+// Button on a file or image tab that is not shown (binary, too large): save
+// a copy on this computer.
+func (msgs Messages) FileDownload() string {
+	return Catalog.Format(msgs.locale, "fileDownload", nil)
+}
+
+// FilePartHead says "Showing the first {shown} of {size}"
+// in the language the app shows.
+//
+// Banner in a file tab when the file is longer than the viewer reads: it
+// shows the beginning. shown and size are sizes, as "1 MB".
+func FilePartHead(shown string, size string) string {
+	return In(i18n.Locale()).FilePartHead(shown, size)
+}
+
+// FilePartHead says "Showing the first {shown} of {size}"
+// in the language of msgs.
+//
+// Banner in a file tab when the file is longer than the viewer reads: it
+// shows the beginning. shown and size are sizes, as "1 MB".
+func (msgs Messages) FilePartHead(shown string, size string) string {
+	return Catalog.Format(msgs.locale, "filePartHead", map[string]any{"shown": shown, "size": size})
+}
+
+// FilePartTail says "Showing the last {shown} of {size}"
+// in the language the app shows.
+//
+// Banner in a file tab when the file is longer than the viewer reads: it
+// shows the end, as for logs.
+func FilePartTail(shown string, size string) string {
+	return In(i18n.Locale()).FilePartTail(shown, size)
+}
+
+// FilePartTail says "Showing the last {shown} of {size}"
+// in the language of msgs.
+//
+// Banner in a file tab when the file is longer than the viewer reads: it
+// shows the end, as for logs.
+func (msgs Messages) FilePartTail(shown string, size string) string {
+	return Catalog.Format(msgs.locale, "filePartTail", map[string]any{"shown": shown, "size": size})
+}
+
+// FileShowHead says "Show the beginning"
+// in the language the app shows.
+//
+// Button on the filePartTail banner.
+func FileShowHead() string { return In(i18n.Locale()).FileShowHead() }
+
+// FileShowHead says "Show the beginning"
+// in the language of msgs.
+//
+// Button on the filePartTail banner.
+func (msgs Messages) FileShowHead() string {
+	return Catalog.Format(msgs.locale, "fileShowHead", nil)
+}
+
+// FileShowTail says "Show the end"
+// in the language the app shows.
+//
+// Button on the filePartHead banner.
+func FileShowTail() string { return In(i18n.Locale()).FileShowTail() }
+
+// FileShowTail says "Show the end"
+// in the language of msgs.
+//
+// Button on the filePartHead banner.
+func (msgs Messages) FileShowTail() string {
+	return Catalog.Format(msgs.locale, "fileShowTail", nil)
+}
+
+// FileHidden says "{count, plural, one {# invisible character} other {# invisible characters}}: the code may not be what it looks like"
+// in the language the app shows.
+//
+// Warning banner in a file tab when the file has bidirectional controls or
+// zero-width characters, shown as placeholders like U+202E. They can make
+// code look different from what it is.
+func FileHidden(count int) string { return In(i18n.Locale()).FileHidden(count) }
+
+// FileHidden says "{count, plural, one {# invisible character} other {# invisible characters}}: the code may not be what it looks like"
+// in the language of msgs.
+//
+// Warning banner in a file tab when the file has bidirectional controls or
+// zero-width characters, shown as placeholders like U+202E. They can make
+// code look different from what it is.
+func (msgs Messages) FileHidden(count int) string {
+	return Catalog.Format(msgs.locale, "fileHidden", map[string]any{"count": count})
+}
+
+// FileChanged says "The file changed · {time}"
+// in the language the app shows.
+//
+// Banner in a file tab when the file changed on the server since it was
+// read; not reloaded automatically. time is a clock time, as "14:05".
+func FileChanged(time_ string) string { return In(i18n.Locale()).FileChanged(time_) }
+
+// FileChanged says "The file changed · {time}"
+// in the language of msgs.
+//
+// Banner in a file tab when the file changed on the server since it was
+// read; not reloaded automatically. time is a clock time, as "14:05".
+func (msgs Messages) FileChanged(time_ string) string {
+	return Catalog.Format(msgs.locale, "fileChanged", map[string]any{"time": time_})
+}
+
+// FileRemoved says "This file was deleted or moved"
+// in the language the app shows.
+//
+// Banner in a file tab when the file is no longer on the server.
+func FileRemoved() string { return In(i18n.Locale()).FileRemoved() }
+
+// FileRemoved says "This file was deleted or moved"
+// in the language of msgs.
+//
+// Banner in a file tab when the file is no longer on the server.
+func (msgs Messages) FileRemoved() string {
+	return Catalog.Format(msgs.locale, "fileRemoved", nil)
+}
+
+// FileShowChange says "Show changes"
+// in the language the app shows.
+//
+// Button on the fileChanged banner: show the file's git diff.
+func FileShowChange() string { return In(i18n.Locale()).FileShowChange() }
+
+// FileShowChange says "Show changes"
+// in the language of msgs.
+//
+// Button on the fileChanged banner: show the file's git diff.
+func (msgs Messages) FileShowChange() string {
+	return Catalog.Format(msgs.locale, "fileShowChange", nil)
+}
+
+// FileReload says "Reload"
+// in the language the app shows.
+//
+// Button on the fileChanged banner: read the file again.
+func FileReload() string { return In(i18n.Locale()).FileReload() }
+
+// FileReload says "Reload"
+// in the language of msgs.
+//
+// Button on the fileChanged banner: read the file again.
+func (msgs Messages) FileReload() string {
+	return Catalog.Format(msgs.locale, "fileReload", nil)
+}
+
+// FilePlainText says "Plain text"
+// in the language the app shows.
+//
+// File tab footer: the file's language when the viewer knows none.
+func FilePlainText() string { return In(i18n.Locale()).FilePlainText() }
+
+// FilePlainText says "Plain text"
+// in the language of msgs.
+//
+// File tab footer: the file's language when the viewer knows none.
+func (msgs Messages) FilePlainText() string {
+	return Catalog.Format(msgs.locale, "filePlainText", nil)
+}
+
+// FileFooter says "{lang} · UTF-8 · {eol} · {size}"
+// in the language the app shows.
+//
+// File tab footer. lang is the language, eol LF or CRLF, size the file's
+// size.
+func FileFooter(lang string, eol string, size string) string {
+	return In(i18n.Locale()).FileFooter(lang, eol, size)
+}
+
+// FileFooter says "{lang} · UTF-8 · {eol} · {size}"
+// in the language of msgs.
+//
+// File tab footer. lang is the language, eol LF or CRLF, size the file's
+// size.
+func (msgs Messages) FileFooter(lang string, eol string, size string) string {
+	return Catalog.Format(msgs.locale, "fileFooter", map[string]any{"lang": lang, "eol": eol, "size": size})
+}
+
+// ImageFit says "Fit"
+// in the language the app shows.
+//
+// Segmented control in an image tab: scale the image to fit the tab.
+func ImageFit() string { return In(i18n.Locale()).ImageFit() }
+
+// ImageFit says "Fit"
+// in the language of msgs.
+//
+// Segmented control in an image tab: scale the image to fit the tab.
+func (msgs Messages) ImageFit() string {
+	return Catalog.Format(msgs.locale, "imageFit", nil)
+}
+
+// ImageActual says "100%"
+// in the language the app shows.
+//
+// Segmented control in an image tab: show the image at its size.
+func ImageActual() string { return In(i18n.Locale()).ImageActual() }
+
+// ImageActual says "100%"
+// in the language of msgs.
+//
+// Segmented control in an image tab: show the image at its size.
+func (msgs Messages) ImageActual() string {
+	return Catalog.Format(msgs.locale, "imageActual", nil)
+}
+
+// ImageCaption says "{width} × {height} · {size} · {format} · {zoom}%"
+// in the language the app shows.
+//
+// Line under an image: its size in pixels, in bytes, its format and the
+// zoom it shows at.
+func ImageCaption(width int, height int, size string, format string, zoom int) string {
+	return In(i18n.Locale()).ImageCaption(width, height, size, format, zoom)
+}
+
+// ImageCaption says "{width} × {height} · {size} · {format} · {zoom}%"
+// in the language of msgs.
+//
+// Line under an image: its size in pixels, in bytes, its format and the
+// zoom it shows at.
+func (msgs Messages) ImageCaption(width int, height int, size string, format string, zoom int) string {
+	return Catalog.Format(msgs.locale, "imageCaption", map[string]any{"width": width, "height": height, "size": size, "format": format, "zoom": zoom})
+}
+
+// ImageTooLarge says "Image too large to show · {size}"
+// in the language the app shows.
+//
+// An image tab when the image is over 20 MB or 8000×8000 pixels, not
+// decoded.
+func ImageTooLarge(size string) string { return In(i18n.Locale()).ImageTooLarge(size) }
+
+// ImageTooLarge says "Image too large to show · {size}"
+// in the language of msgs.
+//
+// An image tab when the image is over 20 MB or 8000×8000 pixels, not
+// decoded.
+func (msgs Messages) ImageTooLarge(size string) string {
+	return Catalog.Format(msgs.locale, "imageTooLarge", map[string]any{"size": size})
+}
+
+// ImageFailed says "Couldn't show this image"
+// in the language the app shows.
+//
+// An image tab when the image can't be decoded.
+func ImageFailed() string { return In(i18n.Locale()).ImageFailed() }
+
+// ImageFailed says "Couldn't show this image"
+// in the language of msgs.
+//
+// An image tab when the image can't be decoded.
+func (msgs Messages) ImageFailed() string {
+	return Catalog.Format(msgs.locale, "imageFailed", nil)
+}
+
+// BrowseHome says "Home folder"
+// in the language the app shows.
+//
+// Accessible name of the ~ crumb at the start of the file browser's path.
+func BrowseHome() string { return In(i18n.Locale()).BrowseHome() }
+
+// BrowseHome says "Home folder"
+// in the language of msgs.
+//
+// Accessible name of the ~ crumb at the start of the file browser's path.
+func (msgs Messages) BrowseHome() string {
+	return Catalog.Format(msgs.locale, "browseHome", nil)
+}
+
+// BrowseTermDir says "Go to the terminal's folder"
+// in the language the app shows.
+//
+// Button in the file browser's header: show the folder the session's shell
+// is in.
+func BrowseTermDir() string { return In(i18n.Locale()).BrowseTermDir() }
+
+// BrowseTermDir says "Go to the terminal's folder"
+// in the language of msgs.
+//
+// Button in the file browser's header: show the folder the session's shell
+// is in.
+func (msgs Messages) BrowseTermDir() string {
+	return Catalog.Format(msgs.locale, "browseTermDir", nil)
+}
+
+// BrowseRefresh says "Refresh"
+// in the language the app shows.
+//
+// Button in the file browser's header.
+func BrowseRefresh() string { return In(i18n.Locale()).BrowseRefresh() }
+
+// BrowseRefresh says "Refresh"
+// in the language of msgs.
+//
+// Button in the file browser's header.
+func (msgs Messages) BrowseRefresh() string {
+	return Catalog.Format(msgs.locale, "browseRefresh", nil)
+}
+
+// BrowseMore says "More"
+// in the language the app shows.
+//
+// Button in the file browser's header: a menu.
+func BrowseMore() string { return In(i18n.Locale()).BrowseMore() }
+
+// BrowseMore says "More"
+// in the language of msgs.
+//
+// Button in the file browser's header: a menu.
+func (msgs Messages) BrowseMore() string {
+	return Catalog.Format(msgs.locale, "browseMore", nil)
+}
+
+// BrowseHideHidden says "Hide hidden files"
+// in the language the app shows.
+//
+// File browser's More menu: stop listing dotfiles.
+func BrowseHideHidden() string { return In(i18n.Locale()).BrowseHideHidden() }
+
+// BrowseHideHidden says "Hide hidden files"
+// in the language of msgs.
+//
+// File browser's More menu: stop listing dotfiles.
+func (msgs Messages) BrowseHideHidden() string {
+	return Catalog.Format(msgs.locale, "browseHideHidden", nil)
+}
+
+// BrowseShowHidden says "Show hidden files"
+// in the language the app shows.
+//
+// File browser's More menu: list dotfiles again.
+func BrowseShowHidden() string { return In(i18n.Locale()).BrowseShowHidden() }
+
+// BrowseShowHidden says "Show hidden files"
+// in the language of msgs.
+//
+// File browser's More menu: list dotfiles again.
+func (msgs Messages) BrowseShowHidden() string {
+	return Catalog.Format(msgs.locale, "browseShowHidden", nil)
+}
+
+// BrowseGit says "{count, plural, one {# change in the working tree} other {# changes in the working tree}}"
+// in the language the app shows.
+//
+// Banner of the file browser in a git repository.
+func BrowseGit(count int) string { return In(i18n.Locale()).BrowseGit(count) }
+
+// BrowseGit says "{count, plural, one {# change in the working tree} other {# changes in the working tree}}"
+// in the language of msgs.
+//
+// Banner of the file browser in a git repository.
+func (msgs Messages) BrowseGit(count int) string {
+	return Catalog.Format(msgs.locale, "browseGit", map[string]any{"count": count})
+}
+
+// BrowseGitLast says "last {ago}"
+// in the language the app shows.
+//
+// After browseGit: when the latest change was made. ago is one of the ago
+// messages.
+func BrowseGitLast(ago string) string { return In(i18n.Locale()).BrowseGitLast(ago) }
+
+// BrowseGitLast says "last {ago}"
+// in the language of msgs.
+//
+// After browseGit: when the latest change was made. ago is one of the ago
+// messages.
+func (msgs Messages) BrowseGitLast(ago string) string {
+	return Catalog.Format(msgs.locale, "browseGitLast", map[string]any{"ago": ago})
+}
+
+// BrowseShowChanges says "Show changes"
+// in the language the app shows.
+//
+// Button on the file browser's git banner: open the changes tab.
+func BrowseShowChanges() string { return In(i18n.Locale()).BrowseShowChanges() }
+
+// BrowseShowChanges says "Show changes"
+// in the language of msgs.
+//
+// Button on the file browser's git banner: open the changes tab.
+func (msgs Messages) BrowseShowChanges() string {
+	return Catalog.Format(msgs.locale, "browseShowChanges", nil)
+}
+
+// BrowseColName says "Name"
+// in the language the app shows.
+//
+// File browser column header.
+func BrowseColName() string { return In(i18n.Locale()).BrowseColName() }
+
+// BrowseColName says "Name"
+// in the language of msgs.
+//
+// File browser column header.
+func (msgs Messages) BrowseColName() string {
+	return Catalog.Format(msgs.locale, "browseColName", nil)
+}
+
+// BrowseColSize says "Size"
+// in the language the app shows.
+//
+// File browser column header.
+func BrowseColSize() string { return In(i18n.Locale()).BrowseColSize() }
+
+// BrowseColSize says "Size"
+// in the language of msgs.
+//
+// File browser column header.
+func (msgs Messages) BrowseColSize() string {
+	return Catalog.Format(msgs.locale, "browseColSize", nil)
+}
+
+// BrowseColTime says "Modified"
+// in the language the app shows.
+//
+// File browser column header.
+func BrowseColTime() string { return In(i18n.Locale()).BrowseColTime() }
+
+// BrowseColTime says "Modified"
+// in the language of msgs.
+//
+// File browser column header.
+func (msgs Messages) BrowseColTime() string {
+	return Catalog.Format(msgs.locale, "browseColTime", nil)
+}
+
+// BrowseFooter says "{entries, plural, one {# item} other {# items}} · {dirs, plural, one {# folder} other {# folders}}"
+// in the language the app shows.
+//
+// File browser footer: how many entries and folders the directory has.
+func BrowseFooter(entries int, dirs int) string { return In(i18n.Locale()).BrowseFooter(entries, dirs) }
+
+// BrowseFooter says "{entries, plural, one {# item} other {# items}} · {dirs, plural, one {# folder} other {# folders}}"
+// in the language of msgs.
+//
+// File browser footer: how many entries and folders the directory has.
+func (msgs Messages) BrowseFooter(entries int, dirs int) string {
+	return Catalog.Format(msgs.locale, "browseFooter", map[string]any{"entries": entries, "dirs": dirs})
+}
+
+// BrowseFooterChanged says "{count, plural, one {# changed} other {# changed}}"
+// in the language the app shows.
+//
+// File browser footer, after browseFooter in a git repository: entries with
+// changes.
+func BrowseFooterChanged(count int) string { return In(i18n.Locale()).BrowseFooterChanged(count) }
+
+// BrowseFooterChanged says "{count, plural, one {# changed} other {# changed}}"
+// in the language of msgs.
+//
+// File browser footer, after browseFooter in a git repository: entries with
+// changes.
+func (msgs Messages) BrowseFooterChanged(count int) string {
+	return Catalog.Format(msgs.locale, "browseFooterChanged", map[string]any{"count": count})
+}
+
+// BrowseSort says "Folders first · by name"
+// in the language the app shows.
+//
+// File browser footer: how the list is sorted.
+func BrowseSort() string { return In(i18n.Locale()).BrowseSort() }
+
+// BrowseSort says "Folders first · by name"
+// in the language of msgs.
+//
+// File browser footer: how the list is sorted.
+func (msgs Messages) BrowseSort() string {
+	return Catalog.Format(msgs.locale, "browseSort", nil)
+}
+
+// BrowseEmpty says "This folder is empty"
+// in the language the app shows.
+//
+// File browser on an empty folder.
+func BrowseEmpty() string { return In(i18n.Locale()).BrowseEmpty() }
+
+// BrowseEmpty says "This folder is empty"
+// in the language of msgs.
+//
+// File browser on an empty folder.
+func (msgs Messages) BrowseEmpty() string {
+	return Catalog.Format(msgs.locale, "browseEmpty", nil)
+}
+
+// BrowseNoPermission says "No permission to read this folder"
+// in the language the app shows.
+//
+// File browser when the server denies listing the folder.
+func BrowseNoPermission() string { return In(i18n.Locale()).BrowseNoPermission() }
+
+// BrowseNoPermission says "No permission to read this folder"
+// in the language of msgs.
+//
+// File browser when the server denies listing the folder.
+func (msgs Messages) BrowseNoPermission() string {
+	return Catalog.Format(msgs.locale, "browseNoPermission", nil)
+}
+
+// BrowseNotFound says "This folder doesn't exist"
+// in the language the app shows.
+//
+// File browser when the folder is gone.
+func BrowseNotFound() string { return In(i18n.Locale()).BrowseNotFound() }
+
+// BrowseNotFound says "This folder doesn't exist"
+// in the language of msgs.
+//
+// File browser when the folder is gone.
+func (msgs Messages) BrowseNotFound() string {
+	return Catalog.Format(msgs.locale, "browseNotFound", nil)
+}
+
+// BrowseFailed says "Couldn't list this folder"
+// in the language the app shows.
+//
+// File browser when listing failed for another reason; the reason follows.
+func BrowseFailed() string { return In(i18n.Locale()).BrowseFailed() }
+
+// BrowseFailed says "Couldn't list this folder"
+// in the language of msgs.
+//
+// File browser when listing failed for another reason; the reason follows.
+func (msgs Messages) BrowseFailed() string {
+	return Catalog.Format(msgs.locale, "browseFailed", nil)
+}
+
+// BrowseBackTo says "Back to {project}"
+// in the language the app shows.
+//
+// Button under browseNoPermission and browseNotFound: show the project's
+// folder. project is its name.
+func BrowseBackTo(project string) string { return In(i18n.Locale()).BrowseBackTo(project) }
+
+// BrowseBackTo says "Back to {project}"
+// in the language of msgs.
+//
+// Button under browseNoPermission and browseNotFound: show the project's
+// folder. project is its name.
+func (msgs Messages) BrowseBackTo(project string) string {
+	return Catalog.Format(msgs.locale, "browseBackTo", map[string]any{"project": project})
+}
+
+// BrowseTooMany says "This folder has {total} items; only the first {shown} are listed"
+// in the language the app shows.
+//
+// Banner over the file browser's list when the folder has more entries than
+// it lists.
+func BrowseTooMany(total int, shown int) string { return In(i18n.Locale()).BrowseTooMany(total, shown) }
+
+// BrowseTooMany says "This folder has {total} items; only the first {shown} are listed"
+// in the language of msgs.
+//
+// Banner over the file browser's list when the folder has more entries than
+// it lists.
+func (msgs Messages) BrowseTooMany(total int, shown int) string {
+	return Catalog.Format(msgs.locale, "browseTooMany", map[string]any{"total": total, "shown": shown})
+}
+
+// BrowseFilter says "Filter"
+// in the language the app shows.
+//
+// Placeholder of the file browser's filter field, shown when the folder has
+// too many items.
+func BrowseFilter() string { return In(i18n.Locale()).BrowseFilter() }
+
+// BrowseFilter says "Filter"
+// in the language of msgs.
+//
+// Placeholder of the file browser's filter field, shown when the folder has
+// too many items.
+func (msgs Messages) BrowseFilter() string {
+	return Catalog.Format(msgs.locale, "browseFilter", nil)
+}
+
+// BrowseChangedInside says "Changes inside"
+// in the language the app shows.
+//
+// Tooltip of the dot in the git column of a folder with changes inside.
+func BrowseChangedInside() string { return In(i18n.Locale()).BrowseChangedInside() }
+
+// BrowseChangedInside says "Changes inside"
+// in the language of msgs.
+//
+// Tooltip of the dot in the git column of a folder with changes inside.
+func (msgs Messages) BrowseChangedInside() string {
+	return Catalog.Format(msgs.locale, "browseChangedInside", nil)
+}
+
+// AgoNow says "just now"
+// in the language the app shows.
+//
+// Relative time: less than a minute ago.
+func AgoNow() string { return In(i18n.Locale()).AgoNow() }
+
+// AgoNow says "just now"
+// in the language of msgs.
+//
+// Relative time: less than a minute ago.
+func (msgs Messages) AgoNow() string {
+	return Catalog.Format(msgs.locale, "agoNow", nil)
+}
+
+// AgoMinutes says "{n, plural, one {# minute ago} other {# minutes ago}}"
+// in the language the app shows.
+//
+// Relative time in minutes.
+func AgoMinutes(n int) string { return In(i18n.Locale()).AgoMinutes(n) }
+
+// AgoMinutes says "{n, plural, one {# minute ago} other {# minutes ago}}"
+// in the language of msgs.
+//
+// Relative time in minutes.
+func (msgs Messages) AgoMinutes(n int) string {
+	return Catalog.Format(msgs.locale, "agoMinutes", map[string]any{"n": n})
+}
+
+// AgoHours says "{n, plural, one {# hour ago} other {# hours ago}}"
+// in the language the app shows.
+//
+// Relative time in hours, under a day.
+func AgoHours(n int) string { return In(i18n.Locale()).AgoHours(n) }
+
+// AgoHours says "{n, plural, one {# hour ago} other {# hours ago}}"
+// in the language of msgs.
+//
+// Relative time in hours, under a day.
+func (msgs Messages) AgoHours(n int) string {
+	return Catalog.Format(msgs.locale, "agoHours", map[string]any{"n": n})
+}
+
+// MenuOpen says "Open"
+// in the language the app shows.
+//
+// Context menu of a file browser entry.
+func MenuOpen() string { return In(i18n.Locale()).MenuOpen() }
+
+// MenuOpen says "Open"
+// in the language of msgs.
+//
+// Context menu of a file browser entry.
+func (msgs Messages) MenuOpen() string {
+	return Catalog.Format(msgs.locale, "menuOpen", nil)
+}
+
+// MenuInsertPath says "Insert path in terminal"
+// in the language the app shows.
+//
+// Context menu of a file browser entry: type its path into the session's
+// input line, without pressing Enter.
+func MenuInsertPath() string { return In(i18n.Locale()).MenuInsertPath() }
+
+// MenuInsertPath says "Insert path in terminal"
+// in the language of msgs.
+//
+// Context menu of a file browser entry: type its path into the session's
+// input line, without pressing Enter.
+func (msgs Messages) MenuInsertPath() string {
+	return Catalog.Format(msgs.locale, "menuInsertPath", nil)
+}
+
+// MenuShowChanges says "Show changes"
+// in the language the app shows.
+//
+// Context menu of a changed file browser entry: its git diff.
+func MenuShowChanges() string { return In(i18n.Locale()).MenuShowChanges() }
+
+// MenuShowChanges says "Show changes"
+// in the language of msgs.
+//
+// Context menu of a changed file browser entry: its git diff.
+func (msgs Messages) MenuShowChanges() string {
+	return Catalog.Format(msgs.locale, "menuShowChanges", nil)
+}
+
+// MenuCopyRelPath says "Copy relative path"
+// in the language the app shows.
+//
+// Context menu of a file browser entry: its path from the project's folder.
+func MenuCopyRelPath() string { return In(i18n.Locale()).MenuCopyRelPath() }
+
+// MenuCopyRelPath says "Copy relative path"
+// in the language of msgs.
+//
+// Context menu of a file browser entry: its path from the project's folder.
+func (msgs Messages) MenuCopyRelPath() string {
+	return Catalog.Format(msgs.locale, "menuCopyRelPath", nil)
+}
+
+// MenuCopyFullPath says "Copy full path"
+// in the language the app shows.
+//
+// Context menu of a file browser entry: its absolute path on the server.
+func MenuCopyFullPath() string { return In(i18n.Locale()).MenuCopyFullPath() }
+
+// MenuCopyFullPath says "Copy full path"
+// in the language of msgs.
+//
+// Context menu of a file browser entry: its absolute path on the server.
+func (msgs Messages) MenuCopyFullPath() string {
+	return Catalog.Format(msgs.locale, "menuCopyFullPath", nil)
+}
+
+// MenuDownload says "Download to this computer…"
+// in the language the app shows.
+//
+// Context menu of a file browser entry.
+func MenuDownload() string { return In(i18n.Locale()).MenuDownload() }
+
+// MenuDownload says "Download to this computer…"
+// in the language of msgs.
+//
+// Context menu of a file browser entry.
+func (msgs Messages) MenuDownload() string {
+	return Catalog.Format(msgs.locale, "menuDownload", nil)
+}
+
+// PickerTitle says "Choose folder"
+// in the language the app shows.
+//
+// Title of the folder picker of the new session popover.
+func PickerTitle() string { return In(i18n.Locale()).PickerTitle() }
+
+// PickerTitle says "Choose folder"
+// in the language of msgs.
+//
+// Title of the folder picker of the new session popover.
+func (msgs Messages) PickerTitle() string {
+	return Catalog.Format(msgs.locale, "pickerTitle", nil)
+}
+
+// PickerBack says "Back"
+// in the language the app shows.
+//
+// Button of the folder picker: back to the new session form.
+func PickerBack() string { return In(i18n.Locale()).PickerBack() }
+
+// PickerBack says "Back"
+// in the language of msgs.
+//
+// Button of the folder picker: back to the new session form.
+func (msgs Messages) PickerBack() string {
+	return Catalog.Format(msgs.locale, "pickerBack", nil)
+}
+
+// PickerRecent says "Recent"
+// in the language the app shows.
+//
+// Folder picker section: the projects' folders with agent conversations.
+func PickerRecent() string { return In(i18n.Locale()).PickerRecent() }
+
+// PickerRecent says "Recent"
+// in the language of msgs.
+//
+// Folder picker section: the projects' folders with agent conversations.
+func (msgs Messages) PickerRecent() string {
+	return Catalog.Format(msgs.locale, "pickerRecent", nil)
+}
+
+// PickerSessions says "{count, plural, one {# conversation} other {# conversations}}"
+// in the language the app shows.
+//
+// Folder picker, after a recent folder: how many agent conversations it
+// has.
+func PickerSessions(count int) string { return In(i18n.Locale()).PickerSessions(count) }
+
+// PickerSessions says "{count, plural, one {# conversation} other {# conversations}}"
+// in the language of msgs.
+//
+// Folder picker, after a recent folder: how many agent conversations it
+// has.
+func (msgs Messages) PickerSessions(count int) string {
+	return Catalog.Format(msgs.locale, "pickerSessions", map[string]any{"count": count})
+}
+
+// PickerHere says "Create here"
+// in the language the app shows.
+//
+// Folder picker's button: choose the folder shown.
+func PickerHere() string { return In(i18n.Locale()).PickerHere() }
+
+// PickerHere says "Create here"
+// in the language of msgs.
+//
+// Folder picker's button: choose the folder shown.
+func (msgs Messages) PickerHere() string {
+	return Catalog.Format(msgs.locale, "pickerHere", nil)
+}
+
+// PickerNoFolders says "No folders here"
+// in the language the app shows.
+//
+// Folder picker on a folder without subfolders.
+func PickerNoFolders() string { return In(i18n.Locale()).PickerNoFolders() }
+
+// PickerNoFolders says "No folders here"
+// in the language of msgs.
+//
+// Folder picker on a folder without subfolders.
+func (msgs Messages) PickerNoFolders() string {
+	return Catalog.Format(msgs.locale, "pickerNoFolders", nil)
+}

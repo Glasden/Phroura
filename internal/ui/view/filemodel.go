@@ -1,0 +1,185 @@
+package view
+
+import (
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+)
+
+// FileState is what a file or image tab shows (§9.11.3, §9.11.4).
+type FileState int
+
+const (
+	FileLoading FileState = iota
+	FileLoaded
+	// FileNotRegular: a FIFO, a device or a socket, which is never opened
+	// (reading a FIFO hangs); File.Kind says which.
+	FileNotRegular
+	FileBinary          // not text: not shown, File.Size tells its size
+	FileUnknownEncoding // text, but not UTF-8
+	FileNoPermission
+	FileNotFound
+	// FileTooLarge: an image over 20 MB or 8000×8000 pixels, not decoded
+	// (§9.11.4).
+	FileTooLarge
+	FileNoSFTP // the server has no SFTP: files cannot be read (§9.11.5)
+	FileFailed // anything else: File.Failure says what, as the app words it
+)
+
+// FilePart is which part of a long file a tab shows (§9.11.3).
+type FilePart int
+
+const (
+	PartAll  FilePart = iota
+	PartHead          // the first bytes the viewer reads at most
+	PartTail          // the last ones, as logs show
+)
+
+// FileChange is what happened to a file since its tab read it (§9.11.3).
+type FileChange int
+
+const (
+	FileUnchanged FileChange = iota
+	FileChanged
+	FileRemoved // deleted or moved away
+)
+
+// File is a file viewer's tab (§9.11.3): a text file shown read-only.
+type File struct {
+	// Path is the file's absolute path on the server, as it came: the
+	// server's, untrusted. Root is the session's project directory: the
+	// header shows Path from it when Path is inside it.
+	Path, Root string
+	// Line is the line a link or file.open went to, from 1; 0 for none.
+	// The header shows it and the view scrolls to it once, the first
+	// frame the text is there, as its Target says.
+	Line int
+	// Symlink is what Path links to, as the link says, "" when it is no
+	// link (§9.11.3).
+	Symlink string
+	State   FileState
+	// Kind is a FileNotRegular file's kind, as "FIFO", in English: the
+	// view words it.
+	Kind    string
+	Failure string
+	Size    int64 // the file's size, in bytes
+	// Part is which part of the file Code holds: the viewer reads at most
+	// a megabyte (§9.11.3).
+	Part FilePart
+	// Lang names Code's language as the editor knows it, "" for plain
+	// text; CRLF tells the file's line endings.
+	Lang string
+	CRLF bool
+	// Code is the text, read-only, with the placeholders of hidden
+	// characters (textsafe.Code); the app makes it with FileLoaded.
+	// Hidden is how many placeholders there are.
+	Code   *editor.State
+	Hidden int
+	// Target asks the view to go to Line: the app sets it as it opens or
+	// opens again a file at a line, and the view clears it as it has.
+	Target bool
+	// Change says the file changed on the server since Code was read, at
+	// ChangedAt; CanDiff that git can show the change (§9.11.3).
+	Change    FileChange
+	ChangedAt time.Time
+	CanDiff   bool
+}
+
+// Image is an image's tab (§9.11.4).
+type Image struct {
+	Path, Root string
+	State      FileState
+	Failure    string
+	Format     string // "png", "jpeg", …, as fsx.ImageConfig says
+	Width      int    // in pixels
+	Height     int
+	Size       int64 // in bytes
+	Bitmap     *ui.Bitmap
+	// Actual shows the image at 100% rather than fitted to the tab; the
+	// view owns it.
+	Actual    bool
+	Change    FileChange
+	ChangedAt time.Time
+}
+
+// BrowseState is what a file browser shows (§9.11.5).
+type BrowseState int
+
+const (
+	BrowseLoading BrowseState = iota
+	BrowseLoaded
+	BrowseNoPermission
+	BrowseNotFound
+	BrowseNoSFTP
+	BrowseFailed
+)
+
+// Browse is the file browser's tab (§9.11.5), at most one per session.
+type Browse struct {
+	// Root is the session's project directory, the first crumb; Home the
+	// user's home on the server, the "~" before it; Dir the directory
+	// shown. All absolute, the server's.
+	Root, Home, Dir string
+	State           BrowseState
+	Failure         string
+	// Skeleton: loading for more than 300 ms, the rows show as skeletons.
+	Skeleton bool
+	// Entries are Dir's entries, folders first, then by name, as the app
+	// sorts them; Total counts them all, more than len(Entries) when the
+	// app listed only the first 2000.
+	Entries []Entry
+	Total   int
+	// Git is the working tree's changes when Dir is in a git repository,
+	// nil otherwise or when the server has no git.
+	Git *BrowseGit
+	// The view's own state: hiding hidden entries (the More menu), the
+	// filter typed, the row the keys move.
+	HideHidden bool
+	Filter     string
+	Cursor     int
+	// Select names the entry the app wants chosen, as Reveal in file
+	// browser does (§9.11.3); the view moves Cursor to it and clears it.
+	Select string
+}
+
+// Entry is one of a directory's entries.
+type Entry struct {
+	Name string // the server's, untrusted
+	Dir  bool   // a directory, or a symlink to one
+	Link bool   // a symlink
+	Size int64
+	Time time.Time // modified
+	// Hidden: a dotfile; the view mutes its name.
+	Hidden bool
+	// Git is its status letter in the working tree (M, A, D, R, ?), 0 for
+	// none; Changed marks a directory with changes inside.
+	Git     byte
+	Changed bool
+}
+
+// BrowseGit is the working tree's changes, the browser's banner (§9.11.5).
+type BrowseGit struct {
+	Changes int       // files changed
+	Last    time.Time // the latest change's modification time
+	// Counts by status letter: M, A, D, R, ?.
+	Modified, Added, Deleted, Renamed, Untracked int
+}
+
+// DirPicker is the "Choose folder…" browser of the new session popover
+// (§9.13): directories only, from home.
+type DirPicker struct {
+	Home, Dir string
+	State     BrowseState
+	Skeleton  bool
+	Dirs      []string // Dir's subdirectories' names, sorted
+	// Recent are the projects' directories sessions.list knows, with how
+	// many conversations each has.
+	Recent []RecentDir
+}
+
+// RecentDir is a project's directory the picker offers.
+type RecentDir struct {
+	Dir      string
+	Sessions int
+}

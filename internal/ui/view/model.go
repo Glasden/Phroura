@@ -105,6 +105,10 @@ type Model struct {
 
 	// Right is the right island's tabs of the shown session (§9.11).
 	Right RightPane
+	// Picker is the new session popover's folder picker (§9.13) while it
+	// shows, nil otherwise: the view asks for a folder with DoPickerGo,
+	// the app fills it in, and the view sets it back to nil as it closes.
+	Picker *DirPicker
 	// Unowned is what agents opened for no session the window could tell
 	// (protocol §5.6 rule 1), oldest first: the right island's Unassigned
 	// tab lists it under every session (§9.11.7).
@@ -358,6 +362,9 @@ type RightTab struct {
 
 	Preview *Preview // for TabPreview
 	Diff    *Diff    // for TabDiff
+	File    *File    // for TabFile
+	Image   *Image   // for TabImage
+	Browse  *Browse  // for TabBrowse
 }
 
 // Preview is a web preview (§9.11.2).
@@ -776,6 +783,9 @@ type Action struct {
 	Name    string // a session's name the user typed; the host, for DoConnect and DoForgetHost
 	ID      string // an agent conversation's ID, for DoResume
 	Port    int    // the remote port, for DoPort*; zero dismisses the current prompt
+	// Path is a path on the server: absolute, but as the user typed it
+	// for DoOpenPath.
+	Path string
 }
 
 // ActionKind is the kind of an Action.
@@ -837,6 +847,37 @@ const (
 	DoSetupDismiss      // Shell remembers "Do not show again" for the whole card
 	DoSetupRecheck      // read-only; also refreshes Settings when the card is dismissed
 	DoSetupRestore      // Shell forgets "Do not show again" for this host
+	// The right island's tab menu (§9.11.1), for Tab.
+	DoPinTab
+	DoUnpinTab
+	DoCloseOtherTabs // close the session's other tabs but the pinned ones
+	// The file viewer (§9.11.3), for Tab.
+	DoFileReveal   // show the file in the file browser, chosen
+	DoFileReload   // read the file again
+	DoFileDiff     // show the file's change in a diff tab
+	DoFilePart     // read the other end of a long file than it shows
+	DoFileDownload // save a copy of the file on this machine
+	// The file browser (§9.11.5), for Tab.
+	DoBrowseGo      // show directory Path
+	DoBrowseOpen    // open Path: a file in its tab, a directory here
+	DoBrowseTermDir // show the directory of the shown session's pane
+	DoBrowseRefresh // list the directory again
+	DoBrowseChanges // show the working tree's changes in a diff tab, or Path's when set
+	DoDownload      // save a copy of Path on this machine
+	// DoInsertPath types Path into the shown session's input line, quoted
+	// for the shell, without Enter (§9.16).
+	DoInsertPath
+	// DoBrowseProject shows the file browser of Project, at Dir, in the
+	// shown session's right island (§9.13, §9.17).
+	DoBrowseProject
+	// The right island's "+" menu (§9.11.1): DoOpenPath opens Path, as the
+	// user typed it, from the shown session's project; DoOpenChanges its
+	// working tree's changes.
+	DoOpenPath
+	DoOpenChanges
+	// DoPickerGo shows directory Path in the new session popover's folder
+	// picker (§9.13).
+	DoPickerGo
 )
 
 // do sends a to m.Do.
