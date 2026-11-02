@@ -1,6 +1,6 @@
 # ADR-0009 agent 适配器：每种 agent 的知识集中成三张编译期的表，Codex 改用 hooks、notify 作后备，pi 为第三个 agent
 
-- 状态：提议
+- 状态：已采纳
 - 日期：2026-11-02
 
 ## 背景
