@@ -76,7 +76,7 @@ var copyScreens = []screen{
 		draw: copySheet,
 		want: func(tx locales.Messages) []string {
 			return []string{tx.CardCopyTitle(), tx.CardCopy(), tx.CardCopying(), tx.CardIgnore(), tx.CardWhyMore(), tx.CardWhyLess(),
-				tx.CardCopyRest(1200), tx.CardCopyHidden(2), tx.CardCopyFailed(), "U+202E", tx.CardCopyChars(173) + " · " + tx.CardCopyBreaks(1)}
+				tx.CardCopyRest(1200), tx.CardCopyHidden(2), tx.CardCopyFailed(), "U+202E", "COMMIT;…", tx.CardCopyChars(173) + " · " + tx.CardCopyBreaks(1)}
 		}},
 	{name: "peek-copy", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {

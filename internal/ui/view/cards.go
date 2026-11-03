@@ -777,6 +777,8 @@ func copyBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 	collapsed, cut := copyCollapse(shown)
 	if !p.Open {
 		shown = collapsed
+	} else if p.Rest > 0 {
+		shown += "…" // the rest, said below
 	}
 	ui.Column(c).Gap(theme.Space(1)).AlignItems(ui.Start).Children(func() {
 		ui.Box(c).AlignSelf(ui.Stretch).Radius(t.Radius.Md).Background(t.Card.Params).Padding(theme.Space(1.75), theme.Space(2.5)).

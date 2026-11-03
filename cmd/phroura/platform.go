@@ -234,7 +234,11 @@ func (p *platform) Notify(n app.Notification) {
 	}()
 }
 
-func (p *platform) Focused() bool { return p.win.IsFocused() }
+// Focused reports whether the user can see the window and works in it: it
+// is the foreground window and not minimized. A window minimized without
+// activating another (SW_SHOWMINNOACTIVE) stays the foreground window, and
+// mygo's IsFocused only asks that; what shows in it then reaches no one.
+func (p *platform) Focused() bool { return p.win.IsFocused() && !p.win.IsMinimized() }
 func (p *platform) Activate() {
 	if p.win.IsMinimized() {
 		p.win.Restore()

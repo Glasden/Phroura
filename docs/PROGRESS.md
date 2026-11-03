@@ -15,7 +15,7 @@
 - **参考界面的缺口**（`internal/ui/view`，基准在 `docs/screens/`）：动态条上打开新预览的按钮；预览标签在没有 `title` 参数时用页面标题（DESIGN §9.11 的表），现在用的是 host:port：mygo 的 WebView 没有标题变化的事件，要在加载完成后读 `document.title`，按不可信文本处理。
 - **Ctrl+点击的其余部分**（DESIGN §9.12）：不按 Ctrl 的悬停提示（连同设置"终端"分组里的开关）、中文相对路径的识别，都要 mygo 先提供接口（DESIGN §13）。
 - **断线重连的终端侧**（ADR-0005）：自动重连、重连后重做 helper、serve、通道 A 并重新 attach 各标签、状态条的次数和倒计时及重试按钮已有。剩下：隧道换到新连接且 ID 不变（现在随旧连接关闭，预览页要等 agent 再 `preview.open`）。合盖、换网络这类静默断开（靠 keepalive 发现）在 Windows 真机上的表现待实测；服务器端断开、等待重试时窗口获得焦点立即重试（2026-11-03）已在真机上验证过。
-- **截图、选文件、剪贴板、通知的真机验证**：`preview.screenshot` 在 Windows 上截过后台标签、显示中的标签、右栏收起和切换会话后的页面，窗口里没有看到挂载的页面露出来（只是窗口截图抽查，30 次/分钟的限流下覆盖不到每一帧）；150% 缩放下的 `scale`、窗口最小化时临时挂载能否出图（不出图就走 5 秒超时）还没测。`file.pick`、`clipboard.write`（复制卡片）、`notify` 只跑过无窗口测试：选文件的原生对话框、复制卡片在真实窗口里的样子和写入剪贴板后的换行、系统通知的样子要在真机上看一遍。剪贴板被别的程序占着时，mygo 在主线程上最多重试 1 秒，点"复制"后窗口会卡这么久，看是否需要给 mygo 提改成异步。
+- **截图和剪贴板的遗留**：150% 缩放下 `preview.screenshot` 的 `scale` 没测（测试机的显示器是 100%）。窗口最小化时截图要等满 5 秒才返回 `not_ready`，可以改成立即返回、说明窗口最小化了。剪贴板被别的程序占着时，mygo 在主线程上最多重试 1 秒，点"复制"后窗口会卡这么久，看是否需要给 mygo 提改成异步。
 - **应用图标的点亮状态**（DESIGN §9.18）：有待处理的请求时经 `Window.SetIcon` 换成点亮的图标，处理完传 nil 换回。`SetIcon` 只收一张 PNG、按 DPI 缩放到两档，16 和 24 的单独绘制用不上，要么接受缩放、要么给 mygo 提多尺寸。钉在任务栏上的图标会不会跟着变，待验证。系统通知的来源显示为 `phroura.exe`：exe 没有版本资源（FileDescription、ProductName），要和图标一起由 `scripts/appicon/build.py` 写进资源。
 - **e2e 驱动**：参考界面已经能在 Windows 上单独开窗（`scripts/build-view-e2e.sh`，可接真实终端、注入请求），但焦点、Esc 和截图对比目前是手工驱动的。缺一个经 automation socket 跑场景、存截图的测试驱动，在 `cmd/drive` 的单条命令之上搭。驱动只管操作界面，不管程序怎么送到 Windows 上。
 - **更多 agent**（ADR-0009）：Claude Code、Codex、pi 已接上。按顺序再加 omp（复用 pi 的扩展模板）、opencode（先有 phroura 自己的会话索引，helper 读不了 SQLite）、agy（先写 ADR 放宽不变量 6）、dsh（一个进程多个对话）；Gemini 只识别，agy 落地时决定去留。

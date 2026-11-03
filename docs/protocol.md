@@ -401,7 +401,7 @@ agent 识别规则（实现可扩展，至少包含）：
 - 页面还在加载时，等它加载完再开始算 `delayMs`，最多等 15 秒，之后按当时的样子截。加载失败（右栏显示的是失败提示）返回 `load_failed`。
 - `out` 必须是绝对路径、以 `.png` 结尾，所在目录必须已经存在，否则 `invalid_params` / `not_found`；`out` 是目录时 `invalid_params`；文件已存在时覆盖：先写进同目录的临时文件（`0600`），再改名替换，`out` 是符号链接时替换的是链接本身。服务器不支持 SFTP 的 `posix-rename` 扩展时只能先删旧文件再改名，这一步失败会丢掉旧文件；SSH 已断时临时文件只能尽力清理。默认目录 `~/.phroura/shots/` 不存在时由终端创建，文件名里的时间是终端的本地时间。
 - v1 只截可见视口（`WebView.CapturePage`）。整页截图、指定视口尺寸留给 v2。
-- 页面不在可见的标签里（标签在后台、右栏收起、会话不可见）时照样截图，不切换标签、不展开右栏：终端把它临时挂在不透明的界面元素下面，按右栏的尺寸排版，截完拆掉（S2，`spikes/02-background-web`）。窗口最小化或被别的窗口挡住不影响截图。
+- 页面不在可见的标签里（标签在后台、右栏收起、会话不可见）时照样截图，不切换标签、不展开右栏：终端把它临时挂在不透明的界面元素下面，按右栏的尺寸排版，截完拆掉（S2，`spikes/02-background-web`）。窗口被别的窗口挡住不影响截图；窗口最小化时截不出图，CapturePage 等满 5 秒后返回 `not_ready`（2026-11-03 在 Windows 上实测）。
 - `scale` 是 PNG 的宽度除以视口的 DIP 宽度；`width`、`height` 是 PNG 的设备像素尺寸。
 - 窗口一次只挂一个页面截图：别的截图正在截时最多等 10 秒，等不到返回 `not_ready`。CapturePage 在 5 秒内没有结果时返回 `not_ready`。写文件最多 10 秒，超时返回 `transfer_failed`。CLI 的超时按这些上限之和再加 `delayMs` 和 `wait` 算，终端为一次调用做的事在调用结束前停下。
 - 级别：截取的预览是"本会话打开的"，或者页面是"经隧道加载的服务器页面"时为 `auto`（见上面两条）；否则为 `confirm`，因为页面可能含有用户的私人内容。
@@ -1452,7 +1452,7 @@ ESC ] 7717 ; phroura ; <base64url(JSON-RPC 通知)> ESC \
 
 ## 附录 E：待定问题
 
-1. **WebView 隐藏时能否加载和截图**（已实测，`spikes/02-background-web`）：后台的网页照常加载。截图不行：这一帧没有建 WebView 元素时，CapturePage 一直不返回，直到页面重新可见；从没显示过的页面返回的是 WebView2 默认尺寸的空白旧帧。照常布局再用不透明元素盖住时，截图正常、用户看不到变化，`preview.screenshot` 用这个办法截后台页面（见该方法的说明）。150% 缩放和窗口最小化时临时挂载的情形没有测。
+1. **WebView 隐藏时能否加载和截图**（已实测，`spikes/02-background-web`）：后台的网页照常加载。截图不行：这一帧没有建 WebView 元素时，CapturePage 一直不返回，直到页面重新可见；从没显示过的页面返回的是 WebView2 默认尺寸的空白旧帧。照常布局再用不透明元素盖住时，截图正常、用户看不到变化，`preview.screenshot` 用这个办法截后台页面（见该方法的说明）。窗口最小化时临时挂载也截不出图，5 秒后返回 `not_ready`（2026-11-03 实测）；150% 缩放没有测。
 2. **Codex 沙箱**（已实测，`spikes/03-agent-sandbox`）：`read-only`、`workspace-write` 下连不上，`connect` 返回 `EPERM`；用户要配 `prefix_rule` 或打开沙箱网络，否则只能每次批准沙箱外执行（附录 C）。Claude Code 沙箱生效时同样拦（`EPERM`），`excludedCommands` 和 `allowAllUnixSockets` 两种放行都实测有效。
 3. **Codex 命令超时**：Codex 的命令默认超时可能短于 CLI 默认的 `--wait 60`。目前靠 `request.pending` 先打印 requestId 来兜底，需要实测 Codex 被超时杀掉时是否保留部分输出。
 4. **截图存放位置**：默认放在 `~/.phroura/shots`。Claude Code 读取工作区以外的路径可能需要权限确认；是否改为默认存到项目内的 `.phroura/`（并自动写入 `.gitignore`）。
