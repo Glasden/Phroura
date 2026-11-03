@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -22,6 +23,19 @@ type platform struct {
 }
 
 func (p *platform) Post(fn func()) { p.win.Update(fn) }
+
+func (p *platform) SetColorMode(mode int) {
+	mygo.Theme.SetSource([]mygo.ThemeSource{mygo.ThemeSystem, mygo.ThemeLight, mygo.ThemeDark}[mode])
+}
+
+func (p *platform) SetLocale(locale string) {
+	// mygo ignores pre-ready changes under MYGO_LOCALE, but after ready
+	// it changes the display (without saving). Keep the run's override in
+	// both cases, as DESIGN §10 requires for screenshots and testing.
+	if strings.TrimSpace(os.Getenv("MYGO_LOCALE")) == "" {
+		mygo.App.SetLocale(locale)
+	}
+}
 
 // SetTitle shows only the brand when no host has been selected.
 func (p *platform) SetTitle(title string) { p.win.SetTitle(windowTitle(title)) }

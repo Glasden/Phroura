@@ -7,10 +7,15 @@ import "phroura/internal/ui/icons"
 type Opt func(*opts)
 
 type opts struct {
-	icon     icons.Name
-	disabled bool
-	compact  bool
+	icon           icons.Name
+	disabled       bool
+	compact        bool
+	installedFonts []FontChoice
 }
+
+// InstalledFonts supplies the complete catalog to a filtered FontPicker,
+// so a hidden proportional font is not mistaken for an uninstalled one.
+func InstalledFonts(fonts []FontChoice) Opt { return func(o *opts) { o.installedFonts = fonts } }
 
 func collect(o []Opt) opts {
 	var cfg opts

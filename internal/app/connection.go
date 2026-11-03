@@ -542,6 +542,7 @@ func (a *App) startTerminal(c *connection, name, id string, reconnect bool) {
 	if cols <= 0 || rows <= 0 {
 		cols, rows = 120, 36 // nothing laid out yet: the view resizes it
 	}
+	font := terminalSettings(a.m.Settings) // capture on the UI thread, before SSH work
 	a.worker(func() {
 		p, err := pty.Open(c.client, command, cols, rows)
 		if err != nil {
@@ -556,10 +557,11 @@ func (a *App) startTerminal(c *connection, name, id string, reconnect bool) {
 		// Its resizeConn serializes Resize calls on a goroutine (terminal.go),
 		// so a view resizing this PTY never performs SSH I/O itself.
 		term, err := a.o.NewTerminal(terminal.Options{
-			Conn: p, Font: terminal.Font{Family: light.Terminal.Font},
+			Conn: p, Font: font.font(),
 			Theme: light.Terminal.Theme, DarkTheme: dark.Terminal.Theme, Padding: light.Terminal.Padding,
 			OpenLink: func(link string) bool { return a.openTerminalLink(tab, link) },
 			OnTitle:  func(title string) { a.terminalTitle(tab, title) },
+			OnZoom:   a.zoomFont,
 			OnExit: func(_ int) {
 				a.terminalExited(c, tab)
 			},
@@ -592,6 +594,9 @@ func (a *App) startTerminal(c *connection, name, id string, reconnect bool) {
 				return
 			}
 			tab.term, tab.close = term, close
+			tab.font = font
+			// Settings may have changed while opening the PTY/emulator.
+			a.syncTerminalFonts()
 		})
 	})
 }

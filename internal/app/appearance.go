@@ -1,0 +1,144 @@
+package app
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/ui"
+
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
+)
+
+// ThemeSettings is the cheap, current projection used by the root Frame.
+func (s *Shell) ThemeSettings() theme.Settings { return themeSettings(s.Model().Settings) }
+
+func themeSettings(s view.Settings) theme.Settings {
+	return theme.Settings{
+		UIFont: s.UIFont, MonoFont: s.MonoFont, UIFontSize: float32(s.UIFontSize),
+		SystemAccent: s.SystemAccent, Motion: theme.MotionMode(s.Motion),
+	}
+}
+
+func (s *Shell) applyAppearance() {
+	v := &s.Model().Settings
+	if v.ColorMode != s.appliedColorMode {
+		s.o.App.Platform.SetColorMode(v.ColorMode)
+		s.appliedColorMode = v.ColorMode
+	}
+	if v.Language != s.appliedLanguage {
+		s.o.App.Platform.SetLocale([]string{"", "zh-Hans", "en"}[v.Language])
+		s.appliedLanguage = v.Language
+	}
+}
+
+// Comparable so unchanged frames need neither font allocations nor SetFont.
+type terminalFontSettings struct {
+	family           string
+	size, lineHeight int
+	ligatures        bool
+}
+
+func terminalSettings(s view.Settings) terminalFontSettings {
+	return terminalFontSettings{s.MonoFont, s.MonoFontSize, s.LineHeight, s.Ligatures}
+}
+
+func (f terminalFontSettings) font() terminal.Font {
+	t := theme.Resolve(false, ui.Preferences{TextScale: 1}, theme.Settings{MonoFont: f.family})
+	font := terminal.Font{Family: t.Font.Mono, Size: float32(f.size),
+		LineHeight: float32(settingsLineHeights[max(0, min(f.lineHeight, 2))])}
+	if !f.ligatures {
+		font.Features = []string{"liga=0", "calt=0", "dlig=0"}
+	}
+	return font
+}
+
+func (a *App) syncTerminalFonts() {
+	f := terminalSettings(a.m.Settings)
+	for _, tab := range a.terminals {
+		if tab.term != nil && tab.font != f {
+			// SetFont takes the plugin's mutex and requests a redraw; it
+			// performs no I/O. Both this and OnZoom run on the UI thread.
+			a.setTerminalFont(tab.term, f.font())
+			tab.font = f
+		}
+	}
+}
+
+func (a *App) zoomFont(z terminal.Zoom) bool {
+	if !a.shutdown {
+		size := a.m.Settings.MonoFontSize + z.Steps
+		if z.Reset {
+			size = view.DefaultMonoFontSize
+		}
+		a.m.Settings.MonoFontSize = max(view.MinMonoFontSize, min(size, view.MaxMonoFontSize))
+		a.syncTerminalFonts()
+	}
+	return true
+}
+
+// Enumeration is worker-only and shared by every window in this process.
+var installedFonts = sync.OnceValue(ui.FontFamilies)
+
+func (s *Shell) loadFonts() {
+	if s.fontFamilies != nil {
+		locale := i18n.Locale()
+		if s.fontsLocale != locale || s.Model().Settings.UIFonts == nil {
+			v := &s.Model().Settings
+			v.UIFonts, v.MonoFonts = fontChoices(s.fontFamilies, locales.In(locale))
+			s.fontsLocale = locale
+		}
+		return
+	}
+	if s.fontsLoading || !s.Model().AppearanceSettingsOpen() {
+		return
+	}
+	s.fontsLoading = true
+	go func() {
+		families := s.o.fontFamilies()
+		s.o.App.Platform.Post(func() {
+			if !s.shutdown {
+				// Non-nil even on a platform with no system families.
+				s.fontFamilies = append([]ui.FontFamily{}, families...)
+				s.loadFonts()
+			}
+		})
+	}()
+}
+
+var symbolFonts = map[string]bool{
+	"marlett": true, "wingdings": true, "wingdings 1": true, "wingdings 2": true, "wingdings 3": true,
+	"webdings": true, "symbol": true, "segoe mdl2 assets": true, "segoe fluent icons": true,
+}
+
+func fontChoices(families []ui.FontFamily, tx locales.Messages) (all, mono []widget.FontChoice) {
+	all = []widget.FontChoice{
+		{Family: theme.SansFamily, Label: tx.FontBuiltIn("Inter")},
+		{Family: theme.MonoFamily, Label: tx.FontBuiltIn("JetBrains Mono")},
+	}
+	mono = []widget.FontChoice{all[1]}
+	families = slices.Clone(families)
+	slices.SortStableFunc(families, func(a, b ui.FontFamily) int {
+		return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	seen := map[string]bool{strings.ToLower(theme.SansFamily): true, strings.ToLower(theme.MonoFamily): true}
+	for _, f := range families {
+		key := strings.ToLower(f.Name)
+		if seen[key] || symbolFonts[key] {
+			continue
+		}
+		seen[key] = true
+		choice := widget.FontChoice{Family: f.Name, Label: f.Name}
+		all = append(all, choice)
+		if f.Monospaced {
+			mono = append(mono, choice)
+		}
+	}
+	return all, mono
+}

@@ -29,6 +29,12 @@ const (
 	setAbout
 )
 
+// AppearanceSettingsOpen lets the controller defer system font enumeration
+// until this group is actually opened.
+func (m *Model) AppearanceSettingsOpen() bool {
+	return m.Page == PageSettings && m.Settings.Group == setAppearance
+}
+
 // settingsPage builds the settings page (§11): its navigation in place of
 // the left column, the group shown in the center island. It is a page,
 // not a dialog: the terminal keeps running behind it, and Escape goes back.
@@ -188,8 +194,8 @@ func appearance(c *ui.Context, t *theme.Tokens, s *Settings) {
 			})
 			field(c, t, tx.SettingsMonoFont(), tx.SettingsMonoFontNote(), resetMono, func() {
 				ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-					widget.FontPicker(c, &s.MonoFont, s.monoChoices()).Grow(1).Shrink(1).MinWidth(0).Label(tx.SettingsMonoFont())
-					stepper(c, t, &s.MonoFontSize, minMonoFontSize, maxMonoFontSize, tx.SettingsMonoFontSize())
+					widget.FontPicker(c, &s.MonoFont, s.monoChoices(), widget.InstalledFonts(s.UIFonts)).Grow(1).Shrink(1).MinWidth(0).Label(tx.SettingsMonoFont())
+					stepper(c, t, &s.MonoFontSize, MinMonoFontSize, MaxMonoFontSize, tx.SettingsMonoFontSize())
 				})
 				ui.Row(c).GapX(theme.Space(5)).GapY(theme.Space(2)).AlignItems(ui.Center).Wrap().Children(func() {
 					ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
@@ -433,8 +439,8 @@ func monoSample(c *ui.Context, t *theme.Tokens, s *Settings) {
 
 // The terminal's font sizes (§11.1).
 const (
-	minMonoFontSize     = 10
-	maxMonoFontSize     = 20
+	MinMonoFontSize     = 10
+	MaxMonoFontSize     = 20
 	DefaultMonoFontSize = 13
 	DefaultLineHeight   = 1 // 1.2
 )

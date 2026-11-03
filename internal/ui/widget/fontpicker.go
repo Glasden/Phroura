@@ -62,16 +62,21 @@ func FontPicker(c *ui.Context, selected *string, fonts []FontChoice, o ...Opt) u
 		st.open = !st.open
 	}
 	label, known := *selected, false
-	for _, f := range fonts {
-		if f.Family == *selected {
-			label, known = f.Label, true
+	for _, catalog := range [2][]FontChoice{fonts, cfg.installedFonts} {
+		for _, f := range catalog {
+			if f.Family == *selected {
+				label, known = f.Label, true
+				break
+			}
+		}
+		if known {
 			break
 		}
 	}
 	fieldTrigger(t, trigger, st.open).Children(func() {
 		ui.Text(c, label).SingleLine().Grow(1).Font(*selected + ", " + t.Font.UI).
 			FontSize(t.Type.Body.Size).TextColor(t.Color.Text)
-		if fonts != nil && !known {
+		if (fonts != nil || cfg.installedFonts != nil) && !known {
 			ui.Text(c, msgs.FontNotInstalled()).SingleLine().FontSize(t.Type.Small.Size).TextColor(t.Color.TextSecondary)
 		}
 		chevron(c, t)

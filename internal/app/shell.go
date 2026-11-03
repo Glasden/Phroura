@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"phroura/internal/localsettings"
 	"phroura/internal/localstate"
 	"phroura/internal/sshx"
@@ -35,6 +37,7 @@ type ShellOptions struct {
 	loadConfig      func(string) (*sshx.Config, error)
 	now             func() time.Time
 	teardownTimeout time.Duration
+	fontFamilies    func() []ui.FontFamily // worker-only; defaults to the process cache
 }
 
 // Shell owns the window's host selection. Its public methods except Teardown
@@ -58,6 +61,11 @@ type Shell struct {
 	teardownOnce  sync.Once
 	teardownDone  chan struct{}
 	savedSettings localsettings.Snapshot
+
+	appliedColorMode, appliedLanguage int
+	fontsLoading                      bool
+	fontFamilies                      []ui.FontFamily
+	fontsLocale                       string
 }
 
 func NewShell(o ShellOptions) *Shell {
@@ -76,6 +84,9 @@ func NewShell(o ShellOptions) *Shell {
 	if o.teardownTimeout == 0 {
 		o.teardownTimeout = 8 * time.Second
 	}
+	if o.fontFamilies == nil {
+		o.fontFamilies = installedFonts
+	}
 	s := &Shell{o: o, idle: defaultModel(), stateOpened: make(chan struct{}), teardownDone: make(chan struct{})}
 	if o.Settings != nil {
 		s.idle.Settings = settingsFromDisk(o.Settings.Snapshot())
@@ -83,6 +94,10 @@ func NewShell(o ShellOptions) *Shell {
 	}
 	s.savedSettings = settingsProjection(s.idle.Settings)
 	s.idle.Do = s.do
+	// Before App.Run: settings.json wins over mygo's saved language and
+	// appearance without drawing a frame in the old language or mode.
+	s.appliedColorMode, s.appliedLanguage = -1, -1
+	s.applyAppearance()
 	return s
 }
 
@@ -107,6 +122,8 @@ func (s *Shell) Start() {
 
 func (s *Shell) AfterFrame() {
 	if !s.shutdown {
+		s.applyAppearance()
+		s.loadFonts()
 		s.saveSettings()
 	}
 	if s.app != nil && !s.shutdown {

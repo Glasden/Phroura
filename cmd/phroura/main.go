@@ -98,7 +98,7 @@ func main() {
 			TitleBarHeight:  int(layout.TitleBar),
 			BackgroundColor: theme.WindowBackground(),
 			Content: ui.View(func(c *ui.Context) {
-				widget.Frame(c, theme.Settings{}, func(*theme.Tokens) {
+				widget.Frame(c, a.ThemeSettings(), func(*theme.Tokens) {
 					view.Window(c, a.Model())
 					// The view changes the shown session itself: the app
 					// reads what the frame left.

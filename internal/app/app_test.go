@@ -38,9 +38,13 @@ type fakePlatform struct {
 	saveNames       []string
 	revealed        []string
 	saveGate        <-chan struct{}
+	colorModes      []int
+	locales         []string
 }
 
-func (p *fakePlatform) Post(fn func()) { p.mu.Lock(); p.queue = append(p.queue, fn); p.mu.Unlock() }
+func (p *fakePlatform) Post(fn func())          { p.mu.Lock(); p.queue = append(p.queue, fn); p.mu.Unlock() }
+func (p *fakePlatform) SetColorMode(mode int)   { p.colorModes = append(p.colorModes, mode) }
+func (p *fakePlatform) SetLocale(locale string) { p.locales = append(p.locales, locale) }
 func (p *fakePlatform) drain() {
 	p.mu.Lock()
 	queue := p.queue

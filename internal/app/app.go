@@ -29,6 +29,10 @@ type Platform interface {
 	// SetTitle shows the title the shown session's terminal gave itself
 	// in the window's title; the platform adds the brand. Empty shows only the brand.
 	SetTitle(title string)
+	// SetColorMode uses the settings index: system (0), light (1), dark (2).
+	// Both preference setters also work before the window/event loop exists.
+	SetColorMode(mode int)
+	SetLocale(locale string)
 	OpenExternal(url string)
 	// SaveFile blocks and must only be called in a worker. Empty means canceled.
 	SaveFile(name string) (string, error)
@@ -121,6 +125,8 @@ type App struct {
 	ignoredPorts                 map[int]bool           // UI thread; this run on this host
 	mutedPorts                   map[int]bool           // UI thread; this run on this host
 
+	setTerminalFont func(*terminal.Terminal, terminal.Font) // injectable like NewTerminal
+
 	// No I/O or Post while holding mu. Workers register resources before
 	// posting them, so teardown also owns resources whose UI post never runs.
 	mu           sync.Mutex
@@ -140,6 +146,7 @@ type terminalTab struct {
 	connection *connection
 	id         string
 	term       *terminal.Terminal
+	font       terminalFontSettings
 	close      func()
 	title      string // as its program set it, made safe to show
 }
@@ -160,6 +167,7 @@ func New(o Options) *App {
 		t := time.AfterFunc(d, func() { o.Platform.Post(fn) })
 		return func() { t.Stop() }
 	}
+	a.setTerminalFont = (*terminal.Terminal).SetFont
 	a.m = defaultModel()
 	a.setupMemory = o.SetupMemory
 	a.setupMemoryReady = !o.SetupMemoryPending
@@ -193,6 +201,9 @@ func (a *App) Model() *view.Model { return &a.m }
 // itself can change Mounted/Shown without Do (including when no terminal is
 // built), so this hook publishes the final state of every frame for hello.
 func (a *App) AfterFrame() {
+	if !a.shutdown {
+		a.syncTerminalFonts()
+	}
 	a.syncSetup()
 	if a.rightSession != a.m.Shown {
 		previous := a.m.Right

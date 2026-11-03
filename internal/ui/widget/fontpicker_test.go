@@ -32,12 +32,13 @@ func testFonts() []widget.FontChoice {
 type picker struct {
 	font    string
 	fonts   []widget.FontChoice
+	catalog []widget.FontChoice
 	changed int
 }
 
 func (p *picker) view(c *ui.Context, tok *theme.Tokens) {
 	ui.Column(c).Fill().Background(tok.Color.Base).Padding(16).Gap(12).Children(func() {
-		f := widget.FontPicker(c, &p.font, p.fonts).Label("UI font").Width(240)
+		f := widget.FontPicker(c, &p.font, p.fonts, widget.InstalledFonts(p.catalog)).Label("UI font").Width(240)
 		if f.Changed() {
 			p.changed++
 		}
@@ -175,6 +176,25 @@ func TestFontPickerMissing(t *testing.T) {
 	if p.font != "Old Font" {
 		t.Errorf("the choice changed to %q", p.font)
 	}
+}
+
+func TestFontPickerFilteredFontIsInstalled(t *testing.T) {
+	p := &picker{font: "Arial", fonts: []widget.FontChoice{{Family: "Consolas", Label: "Consolas"}}, catalog: testFonts()}
+	tt := uitest.New(t, uitest.Env{Dark: true, Locale: "en"}, 640, 480, p.view)
+	if tt.HasText("Not installed") || p.font != "Arial" {
+		t.Fatal("a filtered installed font was marked missing or replaced")
+	}
+	tt.Click("UI font")
+	if !tt.HasText("Consolas") {
+		t.Fatal("picker did not keep its filtered choices")
+	}
+	p.font = "Uninstalled Font"
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if !tt.HasText("Not installed") || p.font != "Uninstalled Font" {
+		t.Fatal("uninstalled font was not marked and preserved")
+	}
+	uitest.Save(t, tt, "settings-uninstalled-font")
 }
 
 // The picker open, in every mode and locale. With PHROURA_SHOTS set it
