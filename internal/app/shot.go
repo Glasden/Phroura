@@ -34,6 +34,17 @@ const (
 	shotCaptureWait = 5 * time.Second
 )
 
+// The bounds of a screenshot's steps that tests shorten. The CLI waits for
+// the sum of the bounds (helper's shotBaseTimeout), so that what the
+// terminal does for a call ends before the call does.
+var (
+	// shotTurnWait bounds the wait for the window's mount while another
+	// screenshot holds it, for its frames and capture at most.
+	shotTurnWait = 10 * time.Second
+	// shotWriteWait bounds writing the PNG on the server.
+	shotWriteWait = 10 * time.Second
+)
+
 // captureWait waits for the window to build the page of capture in
 // shotFrames frames.
 type captureWait struct {
@@ -222,15 +233,27 @@ func (s connectionShots) Screenshot(ctx context.Context, target chana.ShotTarget
 	if err := waitFor(ctx, c, nil, delay); err != nil {
 		return res, err
 	}
-	// The window mounts one page for a capture.
+	// The window mounts one page for a capture, held until the page is
+	// captured and checked: not while the PNG is written.
+	turn := time.NewTimer(shotTurnWait)
+	defer turn.Stop()
 	select {
 	case a.shotTurn <- struct{}{}:
+	case <-turn.C:
+		return res, proto.Errorf(proto.CodeNotReady, "another screenshot is being taken; try again")
 	case <-ctx.Done():
 		return res, ctx.Err()
 	case <-c.ctx.Done():
 		return res, proto.ErrClosed
 	}
-	defer func() { <-a.shotTurn }()
+	held := true
+	release := func() {
+		if held {
+			held = false
+			<-a.shotTurn
+		}
+	}
+	defer release()
 	// This capture's mount, and only it, is taken down: on every way out,
 	// including a mount whose answer came after its wait ended.
 	mount := &view.Capture{Tab: target.Tab}
@@ -283,6 +306,9 @@ func (s connectionShots) Screenshot(ctx context.Context, target chana.ShotTarget
 		now := a.shotTarget(c, tab, target.PreviewID)
 		return now, check(now)
 	})
+	// Unmounted, unless the step ended first: then the next capture's
+	// mount replaces this one, and this one's unmount spares it.
+	release()
 	if err != nil {
 		return res, err
 	}
@@ -373,34 +399,40 @@ func capturePage(ctx context.Context, p Page, wait time.Duration) ([]byte, float
 }
 
 // writeShot writes data to out on the server, or, without out, to name in
-// the default shots directory, which it creates, and returns the path.
+// the default shots directory, which it creates, and returns the path,
+// within shotWriteWait.
 func writeShot(ctx context.Context, files *fsx.Client, out, name string, data []byte) (string, error) {
 	if files == nil {
 		return "", proto.Errorf(proto.CodeNotReady, "the server's files are unavailable")
 	}
+	wctx, cancel := context.WithTimeout(ctx, shotWriteWait)
+	defer cancel()
 	if out == "" {
-		home, err := files.Home(ctx)
+		home, err := files.Home(wctx)
 		if err != nil {
-			return "", shotWriteError(ctx, err)
+			return "", shotWriteError(ctx, wctx, err)
 		}
 		dir := path.Join(home, proto.ShotsDir)
-		if err := files.MkdirAll(ctx, dir); err != nil {
-			return "", shotWriteError(ctx, err)
+		if err := files.MkdirAll(wctx, dir); err != nil {
+			return "", shotWriteError(ctx, wctx, err)
 		}
 		out = path.Join(dir, name)
 	}
-	if err := files.WriteFile(ctx, out, data); err != nil {
-		return "", shotWriteError(ctx, err)
+	if err := files.WriteFile(wctx, out, data); err != nil {
+		return "", shotWriteError(ctx, wctx, err)
 	}
 	return out, nil
 }
 
 // shotWriteError is the protocol's error for a screenshot not written
-// (§5.5): fsx's errors name no path.
-func shotWriteError(ctx context.Context, err error) error {
+// (§5.5), the request's context ctx and the write's wctx: fsx's errors
+// name no path.
+func shotWriteError(ctx, wctx context.Context, err error) error {
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
+	case wctx.Err() != nil:
+		return proto.Errorf(proto.CodeTransferFailed, "the screenshot was not written in time")
 	case errors.Is(err, fsx.ErrNotFound), errors.Is(err, fsx.ErrNotDir):
 		return proto.Errorf(proto.CodeNotFound, "out's directory does not exist")
 	case errors.Is(err, fsx.ErrNotRegular):

@@ -23,6 +23,9 @@ type fakeTunnels struct {
 	entries []proto.TunnelEntry
 	opened  []tunnelOpen
 	closed  []string
+	// next, when set, replaces entries once they were listed: the
+	// tunnels as they are by the time the next list reads them.
+	next []proto.TunnelEntry
 }
 
 func (f *fakeTunnels) OpenTunnel(_ context.Context, p proto.TunnelOpenParams, remote bool, owner *proto.SessionInfo) (proto.TunnelOpenResult, error) {
@@ -36,7 +39,11 @@ func (f *fakeTunnels) OpenTunnel(_ context.Context, p proto.TunnelOpenParams, re
 func (f *fakeTunnels) ListTunnels() []proto.TunnelEntry {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return slices.Clone(f.entries)
+	entries := slices.Clone(f.entries)
+	if f.next != nil {
+		f.entries, f.next = f.next, nil
+	}
+	return entries
 }
 
 func (f *fakeTunnels) CloseTunnel(_ context.Context, id string) error {
@@ -208,6 +215,28 @@ func TestTunnelCloseOwnedAndAmbiguous(t *testing.T) {
 	}
 	if got := tunnels.closedIDs(); !slices.Equal(got, []string{"tn_1", "tn_3", "tn_2"}) {
 		t.Fatalf("closed %v", got)
+	}
+}
+
+// Whose a tunnel is goes by the tunnel as it is when the call is
+// authorized: its session gone since it was listed, a new one with the
+// name owns none of it (§5.5).
+func TestTunnelCloseSeesTheTunnelNow(t *testing.T) {
+	tunnels := &fakeTunnels{
+		entries: []proto.TunnelEntry{{ID: "tn_1", RemoteHost: "localhost", RemotePort: 8000, LocalPort: 8000, CreatedBy: proto.TunnelByAgent, Session: strPtr("ph-test-1")}},
+		next:    []proto.TunnelEntry{{ID: "tn_1", RemoteHost: "localhost", RemotePort: 8000, LocalPort: 8000, CreatedBy: proto.TunnelByAgent}},
+	}
+	h, cards, _ := permissionHarness(t, func(a *Channel) { a.opts.AgentTunnels = tunnels })
+	c := h.helloed(t)
+	var pending proto.PendingResult
+	if err := call(t, c, proto.MethodTunnelClose, proto.TunnelCloseParams{ID: "tn_1"}, &pending); err != nil || !pending.Pending {
+		t.Fatalf("close: %+v %v", pending, err)
+	}
+	if r := receiveCard(t, cards); r.Tunnel == nil || r.Tunnel.Session != nil {
+		t.Fatalf("card %+v", r)
+	}
+	if len(tunnels.closedIDs()) != 0 {
+		t.Fatal("closed as the caller's own")
 	}
 }
 

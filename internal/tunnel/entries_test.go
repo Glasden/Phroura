@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"phroura/internal/proto"
 )
 
 func TestFirstCreatorAndRemoteHost(t *testing.T) {
@@ -95,6 +98,72 @@ func TestReconcileSessions(t *testing.T) {
 	m.ReconcileSessions(map[string]string{"z": ""})
 	if changes != before {
 		t.Fatal("notified without a change")
+	}
+}
+
+// An open still waiting for its port when its session goes publishes a
+// tunnel no session owns; one whose session was renamed, the new name's.
+func TestReconcileSessionsPendingOpen(t *testing.T) {
+	server, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	d := newFakeDialer()
+	m := New(d, nil)
+	defer m.Close()
+	gonePort, renamedPort := freePort(t), freePort(t)
+	type opened struct {
+		info proto.TunnelInfo
+		err  error
+	}
+	open := func(port int, session string) <-chan opened {
+		done := make(chan opened, 1)
+		go func() {
+			info, _, err := m.EnsureFrom(t.Context(), "127.0.0.1", port, time.Hour, Agent, session)
+			done <- opened{info, err}
+		}()
+		return done
+	}
+	gone, renamed := open(gonePort, "a"), open(renamedPort, "b")
+	deadline := time.Now().Add(time.Second)
+	for d.count() < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("probes never started")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	m.ReconcileSessions(map[string]string{"a": "", "b": "c"})
+	d.route(net.JoinHostPort("127.0.0.1", strconv.Itoa(gonePort)), server.Addr().String())
+	d.route(net.JoinHostPort("127.0.0.1", strconv.Itoa(renamedPort)), server.Addr().String())
+	sessions := map[string]string{}
+	for _, ch := range []<-chan opened{gone, renamed} {
+		select {
+		case r := <-ch:
+			if r.err != nil {
+				t.Fatal(r.err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("open still waiting")
+		}
+	}
+	for _, e := range m.Entries() {
+		sessions[strconv.Itoa(e.RemotePort)] = e.Session
+	}
+	if sessions[strconv.Itoa(gonePort)] != "" || sessions[strconv.Itoa(renamedPort)] != "c" {
+		t.Fatalf("sessions %v", sessions)
+	}
+	// Orphaned for good: a later open from a new session with the gone
+	// one's name does not take it.
+	for _, e := range m.Entries() {
+		if e.RemotePort == gonePort {
+			m.Tag(e.ID, Agent, "a")
+		}
+	}
+	for _, e := range m.Entries() {
+		if e.RemotePort == gonePort && e.Session != "" {
+			t.Fatalf("tagged: %+v", e)
+		}
 	}
 }
 

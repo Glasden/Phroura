@@ -26,9 +26,10 @@ const (
 	pingTimeout        = 10
 	previewBaseTimeout = 20 // plus portWait and wait
 	// shotBaseTimeout is what the terminal may take for a screenshot
-	// past its delay and wait: 15 s for the page to load, 1 s for frames
-	// and 5 s for the capture (protocol §5.5 preview.screenshot).
-	shotBaseTimeout = 21
+	// past its delay and wait: 15 s for the page to load, 10 s for
+	// another screenshot's capture, 1 s for frames, 5 s for the capture
+	// and 10 s for the write (protocol §5.5 preview.screenshot).
+	shotBaseTimeout = 41
 )
 
 // second is the unit of the timeouts; tests shorten it.

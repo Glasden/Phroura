@@ -513,6 +513,38 @@ func (a *Channel) ReconcileSessions(changes map[string]string) {
 			a.busy[r.key] = r
 		}
 	}
+	// A renamed session keeps its limits' counts: a rename resets neither
+	// the clipboard's nor the display requests' (§5.3, §5.5). A gone
+	// session's stay with its name, at worst delaying a new one's.
+	a.clipboards = renameSessionKeys(a.clipboards, changes)
+	a.rates = renameSessionKeys(a.rates, changes)
+}
+
+// renameSessionKeys moves the values m keeps per session origin key
+// (OriginKey) to the sessions' new names; swaps move both ways.
+func renameSessionKeys[V any](m map[string]V, changes map[string]string) map[string]V {
+	key := func(name string) string { return OriginKey(proto.Origin{}, &proto.SessionInfo{Name: name}) }
+	to := map[string]string{}
+	for old, name := range changes {
+		if name != "" && name != old {
+			to[key(old)] = key(name)
+		}
+	}
+	if len(to) == 0 {
+		return m
+	}
+	moved := make(map[string]V, len(m))
+	for k, v := range m {
+		if _, renamed := to[k]; !renamed {
+			moved[k] = v
+		}
+	}
+	for k, v := range m {
+		if n, renamed := to[k]; renamed {
+			moved[n] = v
+		}
+	}
+	return moved
 }
 
 // RenameSession publishes the caller's route update outside requestsMu.

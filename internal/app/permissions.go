@@ -301,6 +301,17 @@ func (a *App) reconcilePermissions(changes map[string]string) {
 			c.tunnels.ReconcileSessions(changes)
 		}
 	}
+	// So does which session's agent opened a preview, whose tabs stay
+	// under the name: a gone session's are no session's, for screenshots
+	// as for "latest" (protocol §5.5 preview.screenshot). Renames follow
+	// as the tabs' owner does (renameView).
+	for _, rt := range a.rightTabs {
+		if t, ok := rt.(*previewTab); ok && t.agentOpened {
+			if name, changed := changes[t.owner]; changed && name == "" {
+				t.agentOpened = false
+			}
+		}
+	}
 	if channel != nil {
 		channel.ReconcileSessions(changes)
 	} else {

@@ -105,11 +105,7 @@ func (s *session) previewScreenshot(ctx context.Context, req *proto.Request) (an
 		return nil, summary, err
 	}
 	summary += " " + target.PreviewID
-	shown := target.URL
-	if u, err := url.Parse(target.URL); err == nil {
-		u.User = nil
-		shown = u.String()
-	}
+	shown := s.a.pageURL(target.URL)
 	situationOf := func(owner *proto.SessionInfo) Situation {
 		situation, _ := shotSituation(target, owner)
 		return situation
@@ -161,19 +157,23 @@ func (a *Channel) screenshot(ctx context.Context, origin proto.Origin, owner *pr
 	return res, nil
 }
 
-// pageURL is a page's URL as an agent may see it (invariant 3): without
-// userinfo, and without the query and fragment when the URL holds the
-// channel's token, or empty when what is left still does.
+// pageURL is a page's URL as an agent or a card may see it (invariant 3):
+// without userinfo; when it holds the channel's token, percent-encoded or
+// not, without the query and fragment, then the path; empty when even
+// scheme and host do.
 func (a *Channel) pageURL(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return ""
 	}
 	u.User = nil
-	if a.containsToken(u.String()) {
+	if a.urlHasToken(u.String()) {
 		u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = "", false, "", ""
-		if a.containsToken(u.String()) {
-			return ""
+		if a.urlHasToken(u.String()) {
+			u.Path, u.RawPath = "/", ""
+			if a.urlHasToken(u.String()) {
+				return ""
+			}
 		}
 	}
 	return u.String()

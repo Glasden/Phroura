@@ -461,6 +461,53 @@ func TestScreenshotWaitsForWindowFrames(t *testing.T) {
 	}
 }
 
+// A screenshot waits for another's capture a while, not for ever; the PNG
+// is written within its own bound, while the next capture goes on.
+func TestScreenshotBounds(t *testing.T) {
+	h, c, home := shotHarness(t)
+	tabID := openPreview(t, h, "pv_710", "http://localhost:5173/")
+	page := h.a.previewTab(tabID).page.(*fakePage)
+	data := testPNG(t, 10, 10)
+	page.capture = func() ([]byte, float64, error) { return data, 10, nil }
+	shots := connectionShots{h.a, c}
+	target, err := offUI(t, h, func() (chana.ShotTarget, error) { return shots.FindPreview("pv_710", "") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	turnWait, writeWait := shotTurnWait, shotWriteWait
+	t.Cleanup(func() { shotTurnWait, shotWriteWait = turnWait, writeWait })
+	shotTurnWait = 50 * time.Millisecond
+
+	// Another capture holds the window's mount.
+	h.a.shotTurn <- struct{}{}
+	_, err = offUI(t, h, func() (proto.PreviewScreenshotResult, error) {
+		return shots.Screenshot(context.Background(), target, 0, path.Join(home, "turn.png"), allowAll)
+	})
+	if e, _ := proto.AsError(err); e == nil || e.Code != proto.CodeNotReady || h.a.m.Capture != nil {
+		t.Fatalf("turn held: %v, capture %+v", err, h.a.m.Capture)
+	}
+	<-h.a.shotTurn
+
+	// A write past its bound fails, the mount already given back.
+	shotWriteWait = time.Nanosecond
+	out := path.Join(home, "slow.png")
+	_, err = offUI(t, h, func() (proto.PreviewScreenshotResult, error) {
+		return shots.Screenshot(context.Background(), target, 0, out, allowAll)
+	})
+	if e, _ := proto.AsError(err); e == nil || e.Code != proto.CodeTransferFailed || !strings.Contains(e.Message, "in time") {
+		t.Fatalf("slow write: %v", err)
+	}
+	select {
+	case h.a.shotTurn <- struct{}{}:
+		<-h.a.shotTurn
+	default:
+		t.Fatal("the mount is still held")
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatalf("written: %v", err)
+	}
+}
+
 // What a screenshot's policy sees of a page: whether it is on one of the
 // connection's tunnels, and whether it is still where its session's agent
 // opened it (protocol §5.5).
@@ -506,5 +553,18 @@ func TestShotTargetTunnelAndOrigin(t *testing.T) {
 	c.tunnels.Close(info.ID)
 	if got := find(); got.Tunneled {
 		t.Fatalf("closed tunnel %+v", got)
+	}
+	// Its session gone, the tab, which stays under the name, is no
+	// session's: not a new one's with the name, for screenshots or for
+	// the latest preview.
+	if got := find(); got.Session != "ph-app-1" {
+		t.Fatalf("fixture: %+v", got)
+	}
+	h.a.forgetPermissions("ph-app-1")
+	if got := find(); got.Session != "" {
+		t.Fatalf("a gone session's tab %+v", got)
+	}
+	if _, err := offUI(t, h, func() (chana.ShotTarget, error) { return connectionShots{h.a, c}.FindPreview("", "ph-app-1") }); err == nil {
+		t.Fatal("a gone session's tab is the new one's latest")
 	}
 }

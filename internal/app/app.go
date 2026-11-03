@@ -496,15 +496,20 @@ func (a *App) connectionEvent(c *connection, e chana.Event) {
 			a.fileEvent(c, e)
 			return
 		}
-		if a.shutdown || (c != nil && !a.live(c)) {
+		if a.shutdown {
 			return
 		}
+		// What a screenshot or a tunnel's call did, it did on the server or
+		// the connection: recorded, though the connection ended since.
 		if e.Method == proto.MethodPreviewScreenshot {
 			a.shotEvent(e)
 			return
 		}
 		if e.Method == proto.MethodTunnelOpen || e.Method == proto.MethodTunnelClose {
 			a.tunnelEvent(e)
+			return
+		}
+		if c != nil && !a.live(c) {
 			return
 		}
 		if e.Method != proto.MethodPreviewOpen {

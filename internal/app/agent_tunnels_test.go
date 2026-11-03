@@ -141,9 +141,13 @@ func TestTunnelActivity(t *testing.T) {
 	h.a.connectionEvent(c, chana.Event{Time: h.tt.Now(), Method: proto.MethodTunnelOpen, Session: session,
 		Tunnel: &chana.TunnelEvent{Target: "localhost:9"}, Err: proto.Errorf(proto.CodeTunnelFailed, "refused")})
 	h.a.connectionEvent(c, chana.Event{Time: h.tt.Now(), Method: proto.MethodTunnelList, Session: session})
+	// A call that ran as its connection ended is recorded all the same.
+	c.cancel()
+	h.a.connectionEvent(c, chana.Event{Time: h.tt.Now(), Method: proto.MethodTunnelClose, Session: session,
+		Tunnel: &chana.TunnelEvent{ID: "tn_5", Target: "localhost:8080", LocalPort: 8080}})
 	h.frame()
 	acts := h.a.m.Activity
-	if len(acts) != 3 {
+	if len(acts) != 4 || acts[3].Kind != view.ActTunnelClose || acts[3].Detail != "localhost:8080" {
 		t.Fatalf("activity %+v", acts)
 	}
 	if a := acts[0]; a.Kind != view.ActTunnelOpen || a.Session != "ph-app-1" || a.Detail != "db.internal:5432" || a.Count != 15432 || a.Error != "" {

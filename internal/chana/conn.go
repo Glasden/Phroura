@@ -308,6 +308,40 @@ func (a *Channel) containsToken(text string) bool {
 	return a.token != "" && strings.Contains(strings.ToLower(text), strings.ToLower(a.token))
 }
 
+// urlHasToken reports whether the URL s holds the channel's token as it is
+// or percent-decoded, encoded more than once, or beside an escape that does
+// not decode.
+func (a *Channel) urlHasToken(s string) bool {
+	for range 4 {
+		if a.containsToken(s) {
+			return true
+		}
+		decoded := unescapeValid(s)
+		if decoded == s {
+			return false
+		}
+		s = decoded
+	}
+	return a.containsToken(s)
+}
+
+// unescapeValid decodes each well-formed %XX of s and keeps the rest as it
+// is, where url's decoders fail on the whole.
+func unescapeValid(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) {
+			if v, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
+				b.WriteByte(byte(v))
+				i += 2
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
 // previewOpen validates before entering the shared permission gate (§5.3).
 func (s *session) previewOpen(ctx context.Context, req *proto.Request) (any, string, error) {
 	return s.previewOpenThen(ctx, req, nil)
@@ -323,8 +357,7 @@ func (s *session) previewOpenThen(ctx context.Context, req *proto.Request,
 	if err := req.Decode(&p); err != nil {
 		return nil, summary, err
 	}
-	decoded, _ := url.QueryUnescape(p.URL)
-	if s.a.containsToken(p.URL) || s.a.containsToken(decoded) {
+	if s.a.urlHasToken(p.URL) {
 		return nil, summary, proto.Errorf(proto.CodeInvalidParams, "url contains protected channel data")
 	}
 	s.preview = &PreviewEvent{Title: p.Title}

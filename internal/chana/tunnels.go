@@ -18,7 +18,9 @@ type AgentTunnels interface {
 	// loopback: the channel passes it only once the user confirmed.
 	OpenTunnel(ctx context.Context, p proto.TunnelOpenParams, remote bool, owner *proto.SessionInfo) (proto.TunnelOpenResult, error)
 	// ListTunnels returns every tunnel of the connection, the user's and
-	// the automatic ones included.
+	// the automatic ones included. It must not block or call back into
+	// the channel: tunnel.close's permission reads it under the channel's
+	// locks.
 	ListTunnels() []proto.TunnelEntry
 	// CloseTunnel closes the tunnel id, or fails with not_found.
 	CloseTunnel(ctx context.Context, id string) error
@@ -124,9 +126,17 @@ func (s *session) tunnelClose(ctx context.Context, req *proto.Request) (any, str
 	origin := s.origin
 	situation := func(owner *proto.SessionInfo) Situation {
 		// The tunnel's recorded session against the verified one this call
-		// resolved to: never the session shown in the window (§5.3).
-		owned := tun.CreatedBy == proto.TunnelByAgent && tun.Session != nil && owner != nil && *tun.Session == owner.Name
-		return Situation{Owned: owned, Tunnel: &tun}
+		// resolved to: never the session shown in the window (§5.3). The
+		// tunnel as it is now, not as listed above: its session may have
+		// gone since, and a new one taken the name.
+		now, found := tun, false
+		for _, e := range s.a.opts.AgentTunnels.ListTunnels() {
+			if e.ID == tun.ID {
+				now, found = e, true
+			}
+		}
+		owned := found && now.CreatedBy == proto.TunnelByAgent && now.Session != nil && owner != nil && *now.Session == owner.Name
+		return Situation{Owned: owned, Tunnel: &now}
 	}
 	result, err := s.authorizeWith(ctx, req, situation, p.Wait, target, "",
 		func(ctx context.Context, owner *proto.SessionInfo, _ any) (any, error) {

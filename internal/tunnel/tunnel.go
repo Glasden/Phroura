@@ -171,7 +171,7 @@ func (ts *Manager) Open(ctx context.Context, r Request) (proto.TunnelInfo, []str
 	key := target{host, remotePort}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	w := &pending{cancel: cancel}
+	w := &pending{cancel: cancel, session: session}
 	ts.mu.Lock()
 	if ts.closed {
 		ts.mu.Unlock()
@@ -230,7 +230,8 @@ func (ts *Manager) Open(ctx context.Context, r Request) (proto.TunnelInfo, []str
 		remotePort: remotePort,
 		remoteHost: host,
 		source:     source,
-		session:    session,
+		session:    w.session, // as sessions changed while it waited
+		orphaned:   w.orphaned,
 		ctx:        tunnelCtx,
 		cancel:     tunnelCancel,
 		changed:    ts.notify,

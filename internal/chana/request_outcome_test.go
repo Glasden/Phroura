@@ -22,6 +22,11 @@ func TestPreviewRejectsTokenCaseVariants(t *testing.T) {
 			"https://example.com/#" + token, "https://user:" + token + "@example.com/",
 			"https://example.com/" + encoded, "https://example.com/?value=" + encoded,
 			"https://example.com/#" + encoded, "https://user:" + encoded + "@example.com/",
+			// One byte encoded, twice encoded, and beside an escape that
+			// fails url's decoders on the whole.
+			"https://example.com/?v=%" + hex.EncodeToString([]byte{token[0]}) + token[1:],
+			"https://example.com/?v=%25" + hex.EncodeToString([]byte{token[0]}) + token[1:],
+			"https://example.com/%zz" + encoded, "https://example.com/?a=%zz&v=" + encoded,
 		} {
 			var pending proto.PendingResult
 			err := call(t, c, proto.MethodPreviewOpen, proto.PreviewOpenParams{URL: raw}, &pending)
@@ -73,6 +78,34 @@ func TestPreviewRejectsTokenAfterLoadNormalization(t *testing.T) {
 		t.Fatal("normalized token URL had side effects")
 	}
 	checkNoSecrets(t, h.rec, h.a.token)
+}
+
+// The URL of a page an agent or a card sees holds no token, encoded or not
+// (invariant 3): the parts that hold it go, and all of it when even the
+// host does, or when it does not parse.
+func TestPageURLDropsToken(t *testing.T) {
+	a := newChannel(Options{}, testToken)
+	encoded := ""
+	for _, b := range []byte(testToken) {
+		encoded += "%" + hex.EncodeToString([]byte{b})
+	}
+	once := "%" + hex.EncodeToString([]byte{testToken[0]}) + testToken[1:]
+	for raw, want := range map[string]string{
+		"http://localhost:5173/admin?x=1#top":                 "http://localhost:5173/admin?x=1#top",
+		"http://user:pw@localhost:5173/":                      "http://localhost:5173/",
+		"http://localhost:5173/admin?v=" + testToken:          "http://localhost:5173/admin",
+		"http://localhost:5173/admin?v=" + once:               "http://localhost:5173/admin",
+		"http://localhost:5173/admin#%25" + once[1:]:          "http://localhost:5173/admin",
+		"http://localhost:5173/a?q=%zz&v=" + encoded:          "http://localhost:5173/a",
+		"http://localhost:5173/" + once + "/x":                "http://localhost:5173/",
+		"http://localhost:5173/a/%zz" + encoded:               "",
+		"http://" + strings.ToLower(testToken) + ".example/x": "",
+	} {
+		got := a.pageURL(raw)
+		if got != want || strings.Contains(strings.ToLower(got), strings.ToLower(testToken)) {
+			t.Errorf("pageURL(%q) = %q, want %q", raw, got, want)
+		}
+	}
 }
 
 func TestRequestOutcomeFirstResolutionWins(t *testing.T) {

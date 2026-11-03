@@ -3,6 +3,7 @@ package chana
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -121,6 +122,13 @@ func TestClipboardWriteLimitAndSilence(t *testing.T) {
 	if b, _ := json.Marshal(err.Data["retryAfter"]); json.Unmarshal(b, &retry) != nil || retry < 1 || retry > proto.ClipboardRateLimit {
 		t.Fatalf("retryAfter %v", err.Data)
 	}
+	// A rename keeps the session's count.
+	sessionKey := func(name string) string { return OriginKey(proto.Origin{}, &proto.SessionInfo{Name: name}) }
+	h.a.ReconcileSessions(map[string]string{"ph-test-1": "ph-test-9"})
+	if err := h.a.clipboardTake(sessionKey("ph-test-9"), false); err == nil {
+		t.Fatal("a rename reset the clipboard's limit")
+	}
+	h.a.ReconcileSessions(map[string]string{"ph-test-9": "ph-test-1"})
 	// Refused writes are not counted: the limit runs from the first.
 	h.a.requestsMu.Lock()
 	for key := range h.a.clipboards {
@@ -143,6 +151,22 @@ func TestClipboardWriteLimitAndSilence(t *testing.T) {
 		if strings.Contains(line, "hunter2") {
 			t.Fatalf("clipboard text logged: %s", line)
 		}
+	}
+}
+
+// What is kept per session follows a tmux snapshot's changes at once:
+// swaps both ways, a gone session's name taken by a renamed one.
+func TestRenameSessionKeys(t *testing.T) {
+	key := func(name string) string { return OriginKey(proto.Origin{}, &proto.SessionInfo{Name: name}) }
+	other := OriginKey(proto.Origin{PID: 7, CWD: "/w"}, nil)
+	m := map[string]int{key("a"): 1, key("b"): 2, key("c"): 3, other: 4}
+	got := renameSessionKeys(m, map[string]string{"a": "b", "b": "a", "x": "y"})
+	if !maps.Equal(got, map[string]int{key("a"): 2, key("b"): 1, key("c"): 3, other: 4}) {
+		t.Fatalf("swap: %v", got)
+	}
+	got = renameSessionKeys(got, map[string]string{"c": "a", "a": ""})
+	if !maps.Equal(got, map[string]int{key("a"): 3, key("b"): 1, other: 4}) {
+		t.Fatalf("reuse: %v", got)
 	}
 }
 

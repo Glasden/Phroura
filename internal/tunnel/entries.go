@@ -23,7 +23,13 @@ type Entry struct {
 	Conns                 int
 }
 
-type pending struct{ cancel context.CancelFunc }
+// pending is an Open waiting for its port, with the session the tunnel it
+// publishes will record: ReconcileSessions follows it there too.
+type pending struct {
+	cancel   context.CancelFunc
+	session  string
+	orphaned bool
+}
 
 // OnChange installs a nonblocking subscriber. It is called without manager or
 // tunnel locks; subscribers should enqueue work instead of doing I/O.
@@ -59,7 +65,8 @@ func (ts *Manager) Tag(id string, source Source, session string) {
 // "", in the agents' tunnels, as the permission grants do: a tunnel of a
 // session that is gone is no session's, and neither a new session that
 // takes the name nor a later Tag makes it one's (protocol §5.5
-// tunnel.close "created by this session").
+// tunnel.close "created by this session"). Tunnels still waiting for their
+// port follow too, as they publish later.
 func (ts *Manager) ReconcileSessions(changes map[string]string) {
 	changed := false
 	ts.mu.Lock()
@@ -69,6 +76,13 @@ func (ts *Manager) ReconcileSessions(changes map[string]string) {
 			continue
 		}
 		t.session, t.orphaned, changed = name, name == "", true
+	}
+	for _, waits := range ts.waits {
+		for w := range waits {
+			if name, ok := changes[w.session]; ok && w.session != "" {
+				w.session, w.orphaned = name, name == ""
+			}
+		}
 	}
 	ts.mu.Unlock()
 	if changed {
