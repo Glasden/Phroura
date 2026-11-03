@@ -147,6 +147,11 @@ func (p *platform) ShowInFolder(localPath string) { mygo.Shell.ShowItemInFolder(
 
 // WriteClipboard puts an agent's text on the clipboard with Windows' line
 // ends, as programs pasting text expect. Its error never holds the text.
+// It runs on a worker, but mygo writes on the main thread, which, while
+// another program holds the clipboard, retries for up to a second handling
+// only sent messages (mygo internal/windows/system.go retryClipboard):
+// the window can stall that long. The 10 s limit per session (protocol
+// §5.5 clipboard.write) bounds how often an agent can cause it.
 func (p *platform) WriteClipboard(text string) error {
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n")
 	if err := mygo.Clipboard.Write(transfer.TextData(text)); err != nil {

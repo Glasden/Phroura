@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,12 +19,14 @@ type shotCall struct {
 }
 
 // fakeShots stands for the app's previews: targets by ID, the latest per
-// session, and the URL each page is at when captured.
+// session, and the page each one is, as the app tells it, right before
+// and right after its capture.
 type fakeShots struct {
 	mu      sync.Mutex
 	targets map[string]ShotTarget
-	latest  map[string]string // session → preview ID
-	moved   map[string]string // preview ID → URL when captured
+	latest  map[string]string     // session → preview ID
+	moved   map[string]ShotTarget // preview ID → the page before the capture
+	after   map[string]ShotTarget // preview ID → the page after it
 	calls   []shotCall
 }
 
@@ -40,20 +43,27 @@ func (f *fakeShots) FindPreview(previewID, session string) (ShotTarget, error) {
 	return t, nil
 }
 
-func (f *fakeShots) Screenshot(_ context.Context, target ShotTarget, delay time.Duration, out string, check func(string) error) (proto.PreviewScreenshotResult, error) {
+func (f *fakeShots) Screenshot(_ context.Context, target ShotTarget, delay time.Duration, out string, check func(ShotTarget) error) (proto.PreviewScreenshotResult, error) {
 	f.mu.Lock()
-	now := target.URL
-	if u, ok := f.moved[target.PreviewID]; ok {
-		now = u
+	before, ok := f.moved[target.PreviewID]
+	if !ok {
+		before = target
+	}
+	after, ok := f.after[target.PreviewID]
+	if !ok {
+		after = before
 	}
 	f.mu.Unlock()
-	if err := check(now); err != nil {
+	if err := check(before); err != nil {
+		return proto.PreviewScreenshotResult{}, err
+	}
+	if err := check(after); err != nil {
 		return proto.PreviewScreenshotResult{}, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, shotCall{target, delay, out})
-	return proto.PreviewScreenshotResult{Path: "/home/u/.phroura/shots/x-" + target.PreviewID + ".png", Width: 984, Height: 1040, Scale: 2, URL: now}, nil
+	return proto.PreviewScreenshotResult{Path: "/home/u/.phroura/shots/x-" + target.PreviewID + ".png", Width: 984, Height: 1040, Scale: 2, URL: after.URL}, nil
 }
 
 func (f *fakeShots) add(t ShotTarget) {
@@ -83,8 +93,10 @@ func noCard(t *testing.T, cards <-chan PendingRequest) {
 func TestScreenshotLevels(t *testing.T) {
 	shots := &fakeShots{latest: map[string]string{"ph-test-1": "pv_1"}}
 	shots.add(ShotTarget{Tab: "p_1", PreviewID: "pv_1", URL: "https://app.example.com/admin", Session: "ph-test-1"})
-	shots.add(ShotTarget{Tab: "p_2", PreviewID: "pv_2", URL: "http://localhost:5173/"})
+	shots.add(ShotTarget{Tab: "p_2", PreviewID: "pv_2", URL: "http://localhost:5173/", Tunneled: true})
 	shots.add(ShotTarget{Tab: "p_3", PreviewID: "pv_3", URL: "https://user:pw@Mail.Example.com./inbox?id=7", Session: "ph-other"})
+	// Loopback but on no tunnel: a service of the user's own computer.
+	shots.add(ShotTarget{Tab: "p_4", PreviewID: "pv_4", URL: "http://127.0.0.1:8888/tree"})
 	h, cards, _ := permissionHarness(t, func(a *Channel) { a.opts.Shots = shots })
 	c := h.dial(t)
 	res, err := hello(t, c, testToken, proto.Version)
@@ -106,7 +118,7 @@ func TestScreenshotLevels(t *testing.T) {
 	if len(got) != 1 || got[0].target.Tab != "p_1" || got[0].delay != 0 || got[0].out != "/tmp/a.png" || shot.Width != 984 {
 		t.Fatalf("captures %+v result %+v", got, shot)
 	}
-	// A loopback page no session opened: no card either; delay defaults.
+	// A tunneled page no session opened: no card either; delay defaults.
 	if err := call(t, c, proto.MethodPreviewScreenshot, proto.PreviewScreenshotParams{PreviewID: "pv_2"}, &shot); err != nil {
 		t.Fatal(err)
 	}
@@ -137,11 +149,25 @@ func TestScreenshotLevels(t *testing.T) {
 	if got := shots.captured(); len(got) != 3 || got[2].target.Tab != "p_3" {
 		t.Fatalf("captures %+v", got)
 	}
+	// The result has no user info either.
+	if shot.URL != "https://Mail.Example.com./inbox?id=7" {
+		t.Fatalf("result URL %q", shot.URL)
+	}
 	// The grant covers the host for this session.
 	if err := call(t, c, proto.MethodPreviewScreenshot, proto.PreviewScreenshotParams{PreviewID: "pv_3"}, &shot); err != nil {
 		t.Fatal(err)
 	}
 	noCard(t, cards)
+
+	// A loopback page on no tunnel asks; its grant is the host and port.
+	if err := call(t, c, proto.MethodPreviewScreenshot, proto.PreviewScreenshotParams{PreviewID: "pv_4"}, &pending); err != nil || !pending.Pending {
+		t.Fatalf("pv_4: %+v %v", pending, err)
+	}
+	if r := receiveCard(t, cards); r.GrantKey != "127.0.0.1:8888" {
+		t.Fatalf("card %+v", r)
+	} else {
+		r.Decide(Deny)
+	}
 
 	if err := call(t, c, proto.MethodPreviewScreenshot, proto.PreviewScreenshotParams{PreviewID: "pv_9"}, nil); err == nil {
 		t.Fatal("unknown preview")
@@ -160,39 +186,103 @@ func TestScreenshotLevels(t *testing.T) {
 	}
 }
 
+func TestShotSituation(t *testing.T) {
+	owner := &proto.SessionInfo{Name: "ph-test-1"}
+	for _, tc := range []struct {
+		target    ShotTarget
+		host, key string
+		owned     bool
+	}{
+		{ShotTarget{URL: "http://localhost:51234/", Tunneled: true}, "localhost", "localhost:51234", false},
+		{ShotTarget{URL: "http://[::1]:51234/", Tunneled: true}, "localhost", "[::1]:51234", false},
+		{ShotTarget{URL: "http://localhost/"}, "", "localhost:80", false},
+		{ShotTarget{URL: "https://LOCALHOST./"}, "", "localhost:443", false},
+		// A trailing dot makes an IP no loopback (§5.5), tunneled or not.
+		{ShotTarget{URL: "http://127.0.0.1.:51234/", Tunneled: true}, "", "127.0.0.1", false},
+		{ShotTarget{URL: "https://Docs.Example.com:8443/a", Session: "ph-test-1"}, "", "docs.example.com", true},
+		{ShotTarget{URL: "https://docs.example.com/", Session: "ph-other"}, "", "docs.example.com", false},
+		{ShotTarget{URL: "://bad", Session: "ph-test-1"}, "", "", true},
+	} {
+		situation, key := shotSituation(tc.target, owner)
+		if situation.Host != tc.host || key != tc.key || situation.Owned != tc.owned {
+			t.Errorf("%+v: host %q key %q owned %v", tc.target, situation.Host, key, situation.Owned)
+		}
+		if EffectiveLevel(proto.MethodPreviewScreenshot, situation, "") == Auto != (tc.host == "localhost" || tc.owned) {
+			t.Errorf("%+v: level %s", tc.target, EffectiveLevel(proto.MethodPreviewScreenshot, situation, ""))
+		}
+	}
+	if s, _ := shotSituation(ShotTarget{URL: "https://docs.example.com/", Session: "ph-test-1"}, nil); s.Owned {
+		t.Error("owned with no verified session")
+	}
+}
+
 func TestScreenshotPageThatMovedHost(t *testing.T) {
-	shots := &fakeShots{moved: map[string]string{
-		"pv_1": "https://mail.example.com/",   // a loopback page that redirected away
-		"pv_2": "http://localhost:5173/other", // stayed on its host
-		"pv_3": "https://elsewhere.example/",  // the session's own tab
-	}}
-	shots.add(ShotTarget{Tab: "p_1", PreviewID: "pv_1", URL: "http://localhost:5173/"})
-	shots.add(ShotTarget{Tab: "p_2", PreviewID: "pv_2", URL: "http://localhost:5173/"})
-	shots.add(ShotTarget{Tab: "p_3", PreviewID: "pv_3", URL: "http://localhost:5173/", Session: "ph-test-1"})
+	tunneled := ShotTarget{URL: "http://localhost:5173/", Tunneled: true}
+	at := func(id string, t ShotTarget) ShotTarget { t.Tab, t.PreviewID = "p_"+id[3:], id; return t }
+	shots := &fakeShots{
+		moved: map[string]ShotTarget{
+			"pv_1": at("pv_1", ShotTarget{URL: "https://mail.example.com/"}),                               // a tunneled page that redirected away
+			"pv_2": at("pv_2", ShotTarget{URL: "http://localhost:5173/other", Tunneled: true}),             // stayed where it was
+			"pv_3": at("pv_3", ShotTarget{URL: "https://elsewhere.example/"}),                              // the session's own tab, gone to another origin
+			"pv_4": at("pv_4", ShotTarget{URL: "http://localhost:8888/"}),                                  // to a service of the user's computer
+			"pv_6": at("pv_6", ShotTarget{URL: "https://staging.example.com:8443/", Session: "ph-test-1"}), // its own origin still
+		},
+		after: map[string]ShotTarget{
+			// Allowed right before the capture, gone while it ran.
+			"pv_5": at("pv_5", ShotTarget{URL: "https://mail.example.com/"}),
+			// The page's URL then holds the channel's token.
+			"pv_7": at("pv_7", ShotTarget{URL: "http://u:p@localhost:5173/cb?t=" + testToken + "#x", Tunneled: true}),
+		},
+	}
+	for _, id := range []string{"pv_1", "pv_2", "pv_4", "pv_5", "pv_7"} {
+		shots.add(at(id, tunneled))
+	}
+	shots.add(at("pv_3", ShotTarget{URL: "http://localhost:5173/", Tunneled: true, Session: "ph-test-1"}))
+	shots.add(at("pv_6", ShotTarget{URL: "https://staging.example.com:8443/login", Session: "ph-test-1"}))
 	h, cards, _ := permissionHarness(t, func(a *Channel) { a.opts.Shots = shots })
 	c := h.helloed(t)
-	err := call(t, c, proto.MethodPreviewScreenshot, proto.PreviewScreenshotParams{PreviewID: "pv_1"}, nil)
-	wantCode(t, err, proto.CodePolicyDenied)
+	for _, id := range []string{"pv_1", "pv_3", "pv_4", "pv_5"} {
+		err := call(t, c, proto.MethodPreviewScreenshot, proto.PreviewScreenshotParams{PreviewID: id}, nil)
+		wantCode(t, err, proto.CodePolicyDenied)
+	}
 	if len(shots.captured()) != 0 {
-		t.Fatal("captured a page that left loopback")
+		t.Fatalf("captured pages that went elsewhere: %+v", shots.captured())
 	}
 	var shot proto.PreviewScreenshotResult
-	for _, id := range []string{"pv_2", "pv_3"} {
+	for _, id := range []string{"pv_2", "pv_6"} {
 		if err := call(t, c, proto.MethodPreviewScreenshot, proto.PreviewScreenshotParams{PreviewID: id}, &shot); err != nil {
 			t.Fatalf("%s: %v", id, err)
 		}
 	}
-	if shot.URL != "https://elsewhere.example/" || len(shots.captured()) != 2 {
+	if shot.URL != "https://staging.example.com:8443/" || len(shots.captured()) != 2 {
 		t.Fatalf("result %+v captures %+v", shot, shots.captured())
+	}
+	// The result's URL is the page's after the capture, without user info
+	// and, as it holds the token, without its query and fragment.
+	if err := call(t, c, proto.MethodPreviewScreenshot, proto.PreviewScreenshotParams{PreviewID: "pv_7"}, &shot); err != nil {
+		t.Fatal(err)
+	}
+	if shot.URL != "http://localhost:5173/cb" {
+		t.Fatalf("result URL %q", shot.URL)
 	}
 	noCard(t, cards)
 }
 
 func TestScreenshotURLOpensFirst(t *testing.T) {
 	shots := &fakeShots{}
-	h, cards, host := permissionHarness(t, func(a *Channel) { a.opts.Shots = shots })
+	var gone atomic.Bool
+	h, cards, host := permissionHarness(t, func(a *Channel) {
+		a.opts.Shots = shots
+		a.opts.Session = func(o proto.Origin) *proto.SessionInfo {
+			if o.Tmux == nil || gone.Load() {
+				return nil
+			}
+			return &proto.SessionInfo{Name: "ph-test-1", Visible: true}
+		}
+	})
 	// The page opens as the host's preview of its ID, the session's.
 	host.setShow(func(context.Context, string, string) ([]string, error) { return nil, nil })
+	var vanish atomic.Bool
 	h.a.opts.Previewer = previewerFunc(func(ctx context.Context, p Preview) ([]string, error) {
 		session := ""
 		if p.Session != nil {
@@ -201,6 +291,11 @@ func TestScreenshotURLOpensFirst(t *testing.T) {
 		shots.add(ShotTarget{Tab: "p_" + p.ID, PreviewID: p.ID, URL: p.AgentURL, Session: session})
 		if !p.Reload {
 			t.Error("url opens with reload")
+		}
+		if vanish.Load() {
+			// The session goes while the page opens.
+			gone.Store(true)
+			h.a.opts.Policy.InvalidateRoutes()
 		}
 		return nil, nil
 	})
@@ -216,7 +311,7 @@ func TestScreenshotURLOpensFirst(t *testing.T) {
 	if r.Method != proto.MethodPreviewOpen || r.GrantKey != "staging.example.com" {
 		t.Fatalf("card %+v", r)
 	}
-	r.Decide(Allow)
+	r.Decide(AllowAlways)
 	var shot proto.PreviewScreenshotResult
 	if err := call(t, c, proto.MethodRequestWait, proto.RequestWaitParams{RequestID: pending.RequestID}, &shot); err != nil {
 		t.Fatal(err)
@@ -225,6 +320,18 @@ func TestScreenshotURLOpensFirst(t *testing.T) {
 		t.Fatalf("result %+v captures %+v", shot, got)
 	}
 	noCard(t, cards)
+
+	// The session gone while its page opened: the capture is for no
+	// session now, of a page on another host, and asks.
+	vanish.Store(true)
+	err := call(t, c, proto.MethodPreviewScreenshot, proto.PreviewScreenshotParams{URL: "https://staging.example.com/z"}, nil)
+	wantCode(t, err, proto.CodePolicyDenied)
+	if len(shots.captured()) != 1 {
+		t.Fatal("captured for a session that is gone")
+	}
+	vanish.Store(false)
+	gone.Store(false)
+	h.a.opts.Policy.InvalidateRoutes()
 
 	// No session: the page opens on confirmation, and its screenshot, of
 	// a page no session opened on another host, asks for one of its own.
@@ -237,7 +344,7 @@ func TestScreenshotURLOpensFirst(t *testing.T) {
 		t.Fatalf("url: %+v %v", pending, err)
 	}
 	receiveCard(t, cards).Decide(Allow)
-	err := call(t, c2, proto.MethodRequestWait, proto.RequestWaitParams{RequestID: pending.RequestID}, nil)
+	err = call(t, c2, proto.MethodRequestWait, proto.RequestWaitParams{RequestID: pending.RequestID}, nil)
 	e := wantCode(t, err, proto.CodePolicyDenied)
 	// The CLI prints the message: the ID to ask again for is in it.
 	if id, _ := e.Data["previewId"].(string); !proto.ValidPreviewID(id) || !strings.Contains(e.Message, id) {

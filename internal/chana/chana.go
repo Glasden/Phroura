@@ -90,6 +90,7 @@ type Event struct {
 	Summary string // no URL userinfo, query or fragment
 	Files   *FileEvent
 	Preview *PreviewEvent
+	Tunnel  *TunnelEvent
 }
 
 // PreviewEvent describes decoded preview.open params, including failed requests.
@@ -97,6 +98,14 @@ type PreviewEvent struct {
 	ID    string // empty until ShowPreview is called
 	URL   string // parsed agent URL without userinfo; empty if it did not parse
 	Title string
+}
+
+// TunnelEvent is the tunnel tunnel.open opened or tunnel.close closed, or
+// would have: its ID and local port are unknown when the open failed.
+type TunnelEvent struct {
+	ID        string
+	Target    string // the remote host and port, normalized
+	LocalPort int
 }
 
 // Timeouts of channel A.

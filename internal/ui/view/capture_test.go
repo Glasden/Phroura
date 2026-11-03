@@ -47,11 +47,12 @@ func TestCaptureMount(t *testing.T) {
 	m.Capture = &Capture{Tab: "p_b", Page: page("b")}
 	frame()
 	mounted, ok := tt.Find("page b")
-	if !ok || builds["a"] != 1 || builds["b"] != 1 || m.captured != "p_b" || m.Right.Chosen != 0 {
-		t.Fatalf("background: builds %v, captured %q, chosen %d", builds, m.captured, m.Right.Chosen)
+	if !ok || builds["a"] != 1 || builds["b"] != 1 || m.captured != "p_b" || m.Right.Chosen != 0 || m.Capture.Frames != 1 {
+		t.Fatalf("background: builds %v, captured %q, chosen %d, frames %d", builds, m.captured, m.Right.Chosen, m.Capture.Frames)
 	}
-	// Within a pixel of where the page shows.
-	if mounted.W != shown.W || mounted.H != shown.H || abs(mounted.X-shown.X) > 1 || abs(mounted.Y-shown.Y) > 1 {
+	// Within a pixel of where the page shows inside its 1 px border, at
+	// its size there.
+	if mounted.W != shown.W-2 || mounted.H != shown.H-2 || abs(mounted.X-shown.X-1) > 1 || abs(mounted.Y-shown.Y-1) > 1 {
 		t.Fatalf("mounted at %+v, pages show at %+v", mounted, shown)
 	}
 	// Under the terminal island, with the right island hidden, nothing of
@@ -74,8 +75,8 @@ func TestCaptureMount(t *testing.T) {
 	// The tab shown captures where it is: nothing mounts.
 	m.Capture = &Capture{Tab: "p_a", Page: page("a")}
 	frame()
-	if builds["a"] != 1 || m.captured != "" {
-		t.Fatalf("shown: builds %v, captured %q", builds, m.captured)
+	if builds["a"] != 1 || m.captured != "" || m.Capture.Frames != 1 {
+		t.Fatalf("shown: builds %v, captured %q, frames %d", builds, m.captured, m.Capture.Frames)
 	}
 	// The right island hidden builds its tab hidden: the capture mounts
 	// it in its place, built once.

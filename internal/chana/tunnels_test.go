@@ -107,6 +107,17 @@ func TestTunnelOpenConfirmsOtherHosts(t *testing.T) {
 		t.Fatalf("card for a loopback tunnel: %+v", r)
 	default:
 	}
+	// An IP with a trailing dot is no loopback as given (§5.5), though it
+	// normalizes to one.
+	var dotted proto.PendingResult
+	if err := call(t, c, proto.MethodTunnelOpen, proto.TunnelOpenParams{RemotePort: 8000, RemoteHost: "127.0.0.1."}, &dotted); err != nil || !dotted.Pending {
+		t.Fatalf("trailing dot: %+v %v", dotted, err)
+	}
+	if r := receiveCard(t, cards); r.Target != "127.0.0.1:8000" {
+		t.Fatalf("trailing dot card %+v", r)
+	} else {
+		r.Decide(Deny)
+	}
 
 	// Another host: a card with the normalized target, per-host grant.
 	var pending proto.PendingResult

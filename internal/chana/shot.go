@@ -3,6 +3,7 @@ package chana
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -23,12 +24,17 @@ type ShotTarget struct {
 	// PreviewID is the ID the capture is named after: the one asked for,
 	// or one that names the tab.
 	PreviewID string
-	// URL is the page's URL now; its host decides loopback (§5.5).
+	// URL is the page's URL now.
 	URL string
-	// Session is the session whose agent opened the tab, "" for a tab
-	// the user opened or one no session could tell (§5.5 "opened by this
-	// session").
+	// Session is the session whose agent opened the tab, while the page
+	// is still on the origin the agent opened: "" for a tab the user
+	// opened, one no session could tell, or a page that went to another
+	// origin since (§5.5 "opened by this session").
 	Session string
+	// Tunneled is set while URL is on a local port of one of the
+	// connection's tunnels: the page is the server's. A loopback URL
+	// elsewhere is a service of the user's own computer (§5.5 "loopback").
+	Tunneled bool
 }
 
 // Screenshotter captures previews for agents (§5.5 preview.screenshot).
@@ -41,23 +47,38 @@ type Screenshotter interface {
 	// Screenshot captures target once its page has loaded and delay has
 	// passed, and writes the PNG to out on the server: an absolute path
 	// whose directory exists, or "" for the default shots directory.
-	// Right before it captures, check takes the page's URL then; its
-	// error ends the screenshot.
-	Screenshot(ctx context.Context, target ShotTarget, delay time.Duration, out string, check func(url string) error) (proto.PreviewScreenshotResult, error)
+	// check takes the page as it is right before the capture and again
+	// right after it; its error ends the screenshot, and no image is
+	// written. The result's URL is the page's after the capture.
+	Screenshot(ctx context.Context, target ShotTarget, delay time.Duration, out string, check func(now ShotTarget) error) (proto.PreviewScreenshotResult, error)
 }
 
-// shotSituation is a screenshot's security facts (§5.3): whether the tab is
-// the verified session's agent's own, and the page's host as it is now.
+// shotSituation is a screenshot's security facts (§5.3) and the key of its
+// grants: whether the tab is the verified session's agent's own, and
+// whether the page is the server's, on a tunnel. The key is the page's
+// normalized host, with the port for a loopback one, which may be any
+// service of the user's computer.
 func shotSituation(target ShotTarget, owner *proto.SessionInfo) (Situation, string) {
-	host := ""
-	if u, err := url.Parse(target.URL); err == nil {
-		host = strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	situation := Situation{Owned: target.Session != "" && owner != nil && target.Session == owner.Name}
+	u, err := url.Parse(target.URL)
+	if err != nil {
+		return situation, ""
 	}
-	situation := Situation{Host: host, Owned: target.Session != "" && owner != nil && target.Session == owner.Name}
-	if proto.IsLoopbackHost(host) {
-		situation.Host = "localhost"
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	key := host
+	// The host as given decides loopback, as for preview.open: no trailing
+	// dot (§5.5).
+	if proto.IsLoopbackHost(u.Hostname()) {
+		port := u.Port()
+		if port == "" {
+			port = map[string]string{"http": "80", "https": "443"}[strings.ToLower(u.Scheme)]
+		}
+		key = net.JoinHostPort(host, port)
+		if target.Tunneled {
+			situation.Host = "localhost"
+		}
 	}
-	return situation, host
+	return situation, key
 }
 
 // previewScreenshot captures a preview (§5.5). A url opens it first as
@@ -77,7 +98,9 @@ func (s *session) previewScreenshot(ctx context.Context, req *proto.Request) (an
 	if p.URL != "" {
 		return s.screenshotURL(ctx, req, p)
 	}
-	target, err := s.a.opts.Shots.FindPreview(p.PreviewID, sessionName(s.session))
+	// The latest preview is the session's the origin resolves to now.
+	session, _ := s.a.resolvePermissionSession(s.identity)
+	target, err := s.a.opts.Shots.FindPreview(p.PreviewID, sessionName(session))
 	if err != nil {
 		return nil, summary, err
 	}
@@ -101,32 +124,34 @@ func (s *session) previewScreenshot(ctx context.Context, req *proto.Request) (an
 }
 
 // screenshot runs a capture the user's policy allowed and records it. What
-// was allowed is the page on its host then: a page that went to another host
+// was allowed is the page where it was then: a page that went elsewhere
 // since, as a loopback page redirecting to a site the user is signed in to,
-// is captured only when its new host needs no one either (§5.5 "the page's
-// actual URL when captured").
+// or to a service of the user's computer, is captured only when where it
+// went needs no one either, auto or this session's grant (§5.5 "check the
+// host again"). check runs right before the capture and right after it.
 func (a *Channel) screenshot(ctx context.Context, origin proto.Origin, owner *proto.SessionInfo, target ShotTarget,
 	p proto.PreviewScreenshotParams, summary string) (any, error) {
-	_, allowed := shotSituation(target, owner)
-	check := func(now string) error {
-		moved := target
-		moved.URL = now
-		situation, host := shotSituation(moved, owner)
-		if host == allowed {
+	allowed, allowedKey := shotSituation(target, owner)
+	check := func(now ShotTarget) error {
+		situation, key := shotSituation(now, owner)
+		if key == allowedKey && situation.Host == allowed.Host && situation.Owned == allowed.Owned {
 			return nil
 		}
 		policy := a.opts.Policy
 		policy.mu.Lock()
 		level := EffectiveLevel(proto.MethodPreviewScreenshot, situation, policy.levels[proto.MethodPreviewScreenshot])
+		granted := level == Confirm && sessionName(owner) != "" && key != "" &&
+			policy.grants[grant{sessionName(owner), proto.MethodPreviewScreenshot, key}]
 		policy.mu.Unlock()
-		if level == Auto {
+		if level == Auto || granted {
 			return nil
 		}
-		return proto.Errorf(proto.CodePolicyDenied, "the page went to another host before the screenshot; ask again")
+		return proto.Errorf(proto.CodePolicyDenied, "the page went to another address before the screenshot; ask again")
 	}
 	res, err := a.opts.Shots.Screenshot(ctx, target, time.Duration(p.Delay())*time.Millisecond, p.Out, check)
-	shot := &PreviewEvent{ID: target.PreviewID, URL: target.URL}
+	shot := &PreviewEvent{ID: target.PreviewID, URL: a.pageURL(target.URL)}
 	if err == nil {
+		res.URL = a.pageURL(res.URL)
 		shot.URL = res.URL
 	}
 	a.emit(Event{Time: time.Now(), Method: proto.MethodPreviewScreenshot, Origin: origin, Session: owner, Summary: summary, Preview: shot, Err: err})
@@ -134,6 +159,24 @@ func (a *Channel) screenshot(ctx context.Context, origin proto.Origin, owner *pr
 		return nil, err
 	}
 	return res, nil
+}
+
+// pageURL is a page's URL as an agent may see it (invariant 3): without
+// userinfo, and without the query and fragment when the URL holds the
+// channel's token, or empty when what is left still does.
+func (a *Channel) pageURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	u.User = nil
+	if a.containsToken(u.String()) {
+		u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = "", false, "", ""
+		if a.containsToken(u.String()) {
+			return ""
+		}
+	}
+	return u.String()
 }
 
 // screenshotURL opens url as preview.open does, reloading it and not
@@ -159,8 +202,16 @@ func (s *session) screenshotURL(ctx context.Context, req *proto.Request, p proto
 		summary := "screenshot " + r.PreviewID
 		target, err := s.a.opts.Shots.FindPreview(r.PreviewID, sessionName(owner))
 		if err == nil {
-			situation, grantKey := shotSituation(target, owner)
-			if denied := s.a.allowedNow(identity, owner, proto.MethodPreviewScreenshot, situation, grantKey); denied != nil {
+			situationOf := func(owner *proto.SessionInfo) Situation {
+				situation, _ := shotSituation(target, owner)
+				return situation
+			}
+			_, grantKey := shotSituation(target, nil)
+			var denied *proto.Error
+			// The session the capture is for is the one the origin
+			// resolves to now, as for a request of its own.
+			owner, denied = s.a.allowedNow(identity, proto.MethodPreviewScreenshot, situationOf, grantKey)
+			if denied != nil {
 				// The CLI prints the message, not the data: the ID is in
 				// both.
 				if denied == errNeedsUser {
@@ -172,7 +223,7 @@ func (s *session) screenshotURL(ctx context.Context, req *proto.Request, p proto
 		}
 		if err != nil {
 			s.a.emit(Event{Time: time.Now(), Method: proto.MethodPreviewScreenshot, Origin: origin, Session: owner, Summary: summary,
-				Preview: &PreviewEvent{ID: r.PreviewID, URL: target.URL}, Err: err})
+				Preview: &PreviewEvent{ID: r.PreviewID, URL: s.a.pageURL(target.URL)}, Err: err})
 			return nil, err
 		}
 		return s.a.screenshot(ctx, origin, owner, target, p, summary)
@@ -182,12 +233,15 @@ func (s *session) screenshotURL(ctx context.Context, req *proto.Request, p proto
 // errNeedsUser is allowedNow's error for a method that asks the user.
 var errNeedsUser = proto.Errorf(proto.CodePolicyDenied, "this needs the user's confirmation")
 
-// allowedNow reports whether method may run in situation without the user:
-// its level is auto, within the rate limit, or confirm with this session's
-// grant. A level that asks the user fails with errNeedsUser: the caller
-// asks again for a request of its own.
-func (a *Channel) allowedNow(identity proto.Origin, owner *proto.SessionInfo, method string, situation Situation, grantKey string) *proto.Error {
-	_, revision := a.resolvePermissionSession(identity)
+// allowedNow reports whether method may run without the user, as
+// authorizeWith would decide for identity now: its level in the situation
+// of the session identity resolves to, past a route change none, is auto,
+// within the rate limit, or confirm with that session's grant. It returns
+// that session. A level that asks the user fails with errNeedsUser: the
+// caller asks again for a request of its own.
+func (a *Channel) allowedNow(identity proto.Origin, method string, situationOf func(*proto.SessionInfo) Situation,
+	grantKey string) (*proto.SessionInfo, *proto.Error) {
+	owner, revision := a.resolvePermissionSession(identity)
 	a.requestsMu.Lock()
 	defer a.requestsMu.Unlock()
 	policy := a.opts.Policy
@@ -196,17 +250,17 @@ func (a *Channel) allowedNow(identity proto.Origin, owner *proto.SessionInfo, me
 	if revision != policy.revision {
 		owner = nil
 	}
-	switch level := EffectiveLevel(method, situation, policy.levels[method]); {
+	switch level := EffectiveLevel(method, situationOf(owner), policy.levels[method]); {
 	case level == Auto:
 		if err := a.rateLocked(OriginKey(identity, owner), method); err != nil {
 			pe, _ := proto.AsError(err)
-			return pe
+			return owner, pe
 		}
-		return nil
+		return owner, nil
 	case level == Confirm && sessionName(owner) != "" && grantKey != "" && policy.grants[grant{sessionName(owner), method, grantKey}]:
-		return nil
+		return owner, nil
 	case level == Disabled:
-		return proto.Errorf(proto.CodePolicyDenied, "this method is disabled")
+		return owner, proto.Errorf(proto.CodePolicyDenied, "this method is disabled")
 	}
-	return errNeedsUser
+	return owner, errNeedsUser
 }

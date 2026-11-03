@@ -312,12 +312,6 @@ func (a *Channel) rateLocked(key, method string) error {
 		retry := int(time.Until(times[0].Add(time.Minute)).Seconds()) + 1
 		return proto.Errorf(proto.CodeRateLimited, "too many display requests").With("retryAfter", retry)
 	}
-	if method == proto.MethodClipboardWrite {
-		if err := a.clipboardRateLocked(key, now, false); err != nil {
-			return err
-		}
-		a.clipboardRateLocked(key, now, true)
-	}
 	a.rates[key] = append(times, now)
 	return nil
 }

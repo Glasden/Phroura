@@ -2348,6 +2348,76 @@ func (msgs Messages) ActivityShotFailed(reason string) string {
 	return Catalog.Format(msgs.locale, "activityShotFailed", map[string]any{"reason": reason})
 }
 
+// ActivityTunnelOpened says "Opened a tunnel"
+// in the language the app shows.
+//
+// Activity entry: an agent opened a tunnel from a local port on this
+// computer to a port on the server. The server's host and port, and the
+// local port, are on the line below.
+func ActivityTunnelOpened() string { return In(i18n.Locale()).ActivityTunnelOpened() }
+
+// ActivityTunnelOpened says "Opened a tunnel"
+// in the language of msgs.
+//
+// Activity entry: an agent opened a tunnel from a local port on this
+// computer to a port on the server. The server's host and port, and the
+// local port, are on the line below.
+func (msgs Messages) ActivityTunnelOpened() string {
+	return Catalog.Format(msgs.locale, "activityTunnelOpened", nil)
+}
+
+// ActivityTunnelOpenFailed says "No tunnel · {reason}"
+// in the language the app shows.
+//
+// Activity entry of a tunnel an agent asked for that could not be opened.
+// reason is one of the error* strings.
+func ActivityTunnelOpenFailed(reason string) string {
+	return In(i18n.Locale()).ActivityTunnelOpenFailed(reason)
+}
+
+// ActivityTunnelOpenFailed says "No tunnel · {reason}"
+// in the language of msgs.
+//
+// Activity entry of a tunnel an agent asked for that could not be opened.
+// reason is one of the error* strings.
+func (msgs Messages) ActivityTunnelOpenFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "activityTunnelOpenFailed", map[string]any{"reason": reason})
+}
+
+// ActivityTunnelClosed says "Closed a tunnel"
+// in the language the app shows.
+//
+// Activity entry: an agent closed one of the connection's tunnels. Its
+// host, port and local port are on the line below.
+func ActivityTunnelClosed() string { return In(i18n.Locale()).ActivityTunnelClosed() }
+
+// ActivityTunnelClosed says "Closed a tunnel"
+// in the language of msgs.
+//
+// Activity entry: an agent closed one of the connection's tunnels. Its
+// host, port and local port are on the line below.
+func (msgs Messages) ActivityTunnelClosed() string {
+	return Catalog.Format(msgs.locale, "activityTunnelClosed", nil)
+}
+
+// ActivityTunnelCloseFailed says "Tunnel not closed · {reason}"
+// in the language the app shows.
+//
+// Activity entry of a tunnel an agent asked to close that could not be
+// closed. reason is one of the error* strings.
+func ActivityTunnelCloseFailed(reason string) string {
+	return In(i18n.Locale()).ActivityTunnelCloseFailed(reason)
+}
+
+// ActivityTunnelCloseFailed says "Tunnel not closed · {reason}"
+// in the language of msgs.
+//
+// Activity entry of a tunnel an agent asked to close that could not be
+// closed. reason is one of the error* strings.
+func (msgs Messages) ActivityTunnelCloseFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "activityTunnelCloseFailed", map[string]any{"reason": reason})
+}
+
 // ActivityAllowed says "Allowed · {action}"
 // in the language the app shows.
 //

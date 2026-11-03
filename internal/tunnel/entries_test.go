@@ -60,6 +60,44 @@ func TestAgentTag(t *testing.T) {
 	}
 }
 
+func TestReconcileSessions(t *testing.T) {
+	m := New(dialFunc(func(string, string) (net.Conn, error) { a, b := net.Pipe(); b.Close(); return a, nil }), nil)
+	defer m.Close()
+	open := func(source Source, session string) string {
+		t.Helper()
+		info, _, err := m.EnsureFrom(t.Context(), "localhost", freePort(t), 0, source, session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.ID
+	}
+	renamed, gone, kept, user := open(Agent, "a"), open(Agent, "b"), open(Agent, "c"), open(User, "")
+	changes := 0
+	m.OnChange(func() { changes++ })
+	// A swap and a removal at once, as a tmux snapshot gives them.
+	m.ReconcileSessions(map[string]string{"a": "b", "b": "", "x": "y"})
+	sessions := map[string]string{}
+	for _, e := range m.Entries() {
+		sessions[e.ID] = e.Session
+	}
+	if sessions[renamed] != "b" || sessions[gone] != "" || sessions[kept] != "c" || sessions[user] != "" || changes != 1 {
+		t.Fatalf("sessions %v, %d changes", sessions, changes)
+	}
+	// The gone session's tunnel is no one's for good: a new session with
+	// its name, or a late Tag, does not own it.
+	m.Tag(gone, Agent, "b")
+	for _, e := range m.Entries() {
+		if e.ID == gone && e.Session != "" {
+			t.Fatalf("a gone session's tunnel tagged: %+v", e)
+		}
+	}
+	before := changes
+	m.ReconcileSessions(map[string]string{"z": ""})
+	if changes != before {
+		t.Fatal("notified without a change")
+	}
+}
+
 func TestConnectionChangesAndSingleClose(t *testing.T) {
 	// Real local TCP streams exercise both copy directions and listener cleanup.
 	server, err := net.Listen("tcp", "127.0.0.1:0")

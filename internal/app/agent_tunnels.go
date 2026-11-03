@@ -108,3 +108,23 @@ func tunnelSubject(r chana.PendingRequest) view.Request {
 	}
 	return view.Request{Kind: view.ReqConfirm, Confirm: q}
 }
+
+// tunnelEvent records an agent's tunnel.open or tunnel.close in the
+// activity stream, the ones no card asked about included (protocol §5.6
+// rule 4). UI thread.
+func (a *App) tunnelEvent(e chana.Event) {
+	act := view.Activity{Time: e.Time, Kind: view.ActTunnelOpen}
+	if e.Method == proto.MethodTunnelClose {
+		act.Kind = view.ActTunnelClose
+	}
+	if e.Session != nil {
+		act.Session = e.Session.Name
+	}
+	if e.Tunnel != nil {
+		act.Detail, act.Count = e.Tunnel.Target, e.Tunnel.LocalPort
+	}
+	if e.Err != nil {
+		act.Error = errorReason(e.Err)
+	}
+	a.addActivity(act)
+}

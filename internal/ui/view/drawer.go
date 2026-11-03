@@ -459,6 +459,10 @@ func activityIcon(t *theme.Tokens, a Activity) (icons.Name, ui.Color) {
 		return icons.Upload, t.Color.TextMuted
 	case ActShot:
 		return icons.Camera, t.Color.TextMuted
+	case ActTunnelOpen:
+		return icons.Cable, t.Color.TextMuted
+	case ActTunnelClose:
+		return icons.Unplug, t.Color.TextMuted
 	}
 	return icons.Globe, t.Color.TextMuted
 }
@@ -540,6 +544,16 @@ func activityTitle(tx locales.Messages, a Activity) string {
 			return tx.ActivityShotFailed(errorText(tx, a.Error))
 		}
 		return tx.ActivityShot()
+	case ActTunnelOpen:
+		if a.Error != "" {
+			return tx.ActivityTunnelOpenFailed(errorText(tx, a.Error))
+		}
+		return tx.ActivityTunnelOpened()
+	case ActTunnelClose:
+		if a.Error != "" {
+			return tx.ActivityTunnelCloseFailed(errorText(tx, a.Error))
+		}
+		return tx.ActivityTunnelClosed()
 	case ActDecided:
 		action := ""
 		if a.Request != nil {
@@ -585,6 +599,12 @@ func activityDetail(c *ui.Context, t *theme.Tokens, a Activity) {
 		if err == nil {
 			mono(c, t, textsafe.Line(u.Activity(), 80), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
 		}
+	case ActTunnelOpen, ActTunnelClose:
+		target := textsafe.Line(a.Detail, 64)
+		if a.Count > 0 {
+			target += " → localhost:" + strconv.Itoa(a.Count)
+		}
+		mono(c, t, target, t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
 	case ActDiff:
 		ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
 			counts(c, t, a.Added, a.Removed)

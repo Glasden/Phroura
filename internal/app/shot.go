@@ -6,7 +6,11 @@ import (
 	"errors"
 	"image/png"
 	"math"
+	"net"
+	"net/url"
 	"path"
+	"strconv"
+	"strings"
 	"time"
 
 	"phroura/internal/chana"
@@ -30,38 +34,36 @@ const (
 	shotCaptureWait = 5 * time.Second
 )
 
-// frameWait is a wait for the frames left to be built.
-type frameWait struct {
-	left int
-	done chan struct{}
+// captureWait waits for the window to build the page of capture in
+// shotFrames frames.
+type captureWait struct {
+	capture *view.Capture
+	done    chan struct{}
 }
 
-// waitFrames returns a channel closed once n more frames were built. UI
-// thread.
-func (a *App) waitFrames(n int) <-chan struct{} {
-	w := &frameWait{left: n, done: make(chan struct{})}
-	a.frameWaits = append(a.frameWaits, w)
+// awaitFrames returns a channel closed once the window built the page of
+// capture, just mounted, in shotFrames frames. UI thread.
+func (a *App) awaitFrames(capture *view.Capture) <-chan struct{} {
+	a.captureWait = &captureWait{capture, make(chan struct{})}
 	a.o.Platform.Post(func() {}) // a frame
-	return w.done
+	return a.captureWait.done
 }
 
-// framed counts a frame built for the frame waits, asking for one more
-// while any is left. UI thread, from AfterFrame.
+// framed ends the frames wait once the window built its page in enough
+// frames, asking for one more frame until then, and drops it once its
+// capture is unmounted. AfterFrame also runs outside frames, from the
+// app's own updates: only the frames view.Capture counts are frames. UI
+// thread, from AfterFrame.
 func (a *App) framed() {
-	if len(a.frameWaits) == 0 {
-		return
-	}
-	kept := a.frameWaits[:0]
-	for _, w := range a.frameWaits {
-		if w.left--; w.left <= 0 {
-			close(w.done)
-		} else {
-			kept = append(kept, w)
-		}
-	}
-	clear(a.frameWaits[len(kept):])
-	a.frameWaits = kept
-	if len(kept) > 0 {
+	w := a.captureWait
+	switch {
+	case w == nil:
+	case a.m.Capture != w.capture:
+		a.captureWait = nil
+	case w.capture.Frames >= shotFrames:
+		close(w.done)
+		a.captureWait = nil
+	default:
 		a.o.Platform.Post(func() {})
 	}
 }
@@ -73,8 +75,10 @@ type connectionShots struct {
 	c *connection
 }
 
-// onUI runs fn on the UI thread while c is the live connection and returns
-// what it returns, or an error once ctx or c ends first.
+// onUI runs fn on the UI thread while c is the live connection and ctx
+// goes on, and returns what it returns, or an error once ctx or c ends
+// first. fn may still run after an error returned: what it leaves the
+// caller undoes.
 func onUI[T any](ctx context.Context, a *App, c *connection, fn func() (T, error)) (T, error) {
 	type result struct {
 		v   T
@@ -82,6 +86,10 @@ func onUI[T any](ctx context.Context, a *App, c *connection, fn func() (T, error
 	}
 	done := make(chan result, 1)
 	a.o.Platform.Post(func() {
+		if err := ctx.Err(); err != nil {
+			done <- result{err: err}
+			return
+		}
 		if !a.live(c) {
 			done <- result{err: proto.ErrClosed}
 			return
@@ -133,24 +141,63 @@ func (a *App) findShot(c *connection, previewID, session string) (chana.ShotTarg
 	if tab == nil {
 		return chana.ShotTarget{}, proto.Errorf(proto.CodeNotFound, "this session has no open preview")
 	}
+	return a.shotTarget(c, tab, previewID), nil
+}
+
+// shotTarget is the page of tab as a screenshot's policy sees it now
+// (protocol §5.5): its URL; the session whose agent opened it, while the
+// page is on the origin the agent opened, as the owner follows the
+// session's renames; and whether the URL is on a local port of one of c's
+// tunnels, the server's page, not a service of the user's computer. An
+// Unassigned tab the user moved into a session was no agent's of it. UI
+// thread.
+func (a *App) shotTarget(c *connection, tab *previewTab, previewID string) chana.ShotTarget {
 	target := chana.ShotTarget{Tab: tab.id, PreviewID: previewID, URL: tab.page.URL()}
 	if target.URL == "" {
 		target.URL = tab.model.URL
 	}
-	// The tab's owner follows the session's renames, and an Unassigned tab
-	// the user moved into a session was no agent's of it.
-	if tab.agentOpened {
+	if tab.agentOpened && tab.agentOrigin != "" && pageOrigin(target.URL) == tab.agentOrigin {
 		target.Session = tab.owner
 	}
-	return target, nil
+	u, err := url.Parse(target.URL)
+	if err != nil || !proto.IsLoopbackHost(u.Hostname()) || c.tunnels == nil {
+		return target
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		return target
+	}
+	for _, e := range c.tunnels.Entries() {
+		if e.LocalPort == port {
+			target.Tunneled = true
+		}
+	}
+	return target
+}
+
+// pageOrigin is the origin of a page's URL, its scheme, host and port,
+// with the port its scheme implies spelled out; "" for no URL with a host.
+func pageOrigin(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[scheme]
+	}
+	return scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
 }
 
 // Screenshot waits for the page to load and for delay, then, if check
 // allows the page where it is then, captures it: as it shows, or mounted
 // unseen for the capture when it does not (view.Capture), one capture at a
-// time. It writes the PNG to out, or to the default shots directory.
+// time. A page check no longer allows once captured is not written: it
+// may have gone elsewhere while the capture ran. It writes the PNG to out,
+// or to the default shots directory.
 func (s connectionShots) Screenshot(ctx context.Context, target chana.ShotTarget, delay time.Duration, out string,
-	check func(string) error) (proto.PreviewScreenshotResult, error) {
+	check func(chana.ShotTarget) error) (proto.PreviewScreenshotResult, error) {
 	a, c := s.a, s.c
 	var res proto.PreviewScreenshotResult
 	settled, err := onUI(ctx, a, c, func() (<-chan struct{}, error) {
@@ -184,9 +231,18 @@ func (s connectionShots) Screenshot(ctx context.Context, target chana.ShotTarget
 		return res, proto.ErrClosed
 	}
 	defer func() { <-a.shotTurn }()
+	// This capture's mount, and only it, is taken down: on every way out,
+	// including a mount whose answer came after its wait ended.
+	mount := &view.Capture{Tab: target.Tab}
+	unmountLocked := func() {
+		if a.m.Capture == mount {
+			a.m.Capture = nil
+		}
+	}
+	unmount := func() { a.o.Platform.Post(unmountLocked) }
+	defer unmount()
 	type ready struct {
 		page   Page
-		url    string
 		at     time.Time
 		frames <-chan struct{}
 	}
@@ -198,30 +254,35 @@ func (s connectionShots) Screenshot(ctx context.Context, target chana.ShotTarget
 		if tab.model.State == view.PreviewFailed {
 			return ready{}, proto.Errorf(proto.CodeLoadFailed, "the page failed to load")
 		}
-		// What the policy allowed was the page on its host then.
-		url := tab.page.URL()
-		if err := check(url); err != nil {
+		// What the policy allowed was the page where it was then.
+		if err := check(a.shotTarget(c, tab, target.PreviewID)); err != nil {
 			return ready{}, err
 		}
-		a.m.Capture = &view.Capture{Tab: tab.id, Page: tab.page.View}
-		return ready{tab.page, url, a.now(), a.waitFrames(shotFrames)}, nil
+		mount.Page = tab.page.View
+		a.m.Capture = mount
+		return ready{tab.page, a.now(), a.awaitFrames(mount)}, nil
 	})
 	if err != nil {
 		return res, err
 	}
-	unmount := func() {
-		a.o.Platform.Post(func() {
-			if a.m.Capture != nil && a.m.Capture.Tab == target.Tab {
-				a.m.Capture = nil
-			}
-		})
-	}
 	if err := waitFor(ctx, c, r.frames, shotFrameWait); err != nil && !errors.Is(err, errWaitOver) {
-		unmount()
 		return res, err
 	}
 	data, dip, err := capturePage(ctx, r.page, shotCaptureWait)
-	unmount()
+	if err != nil {
+		return res, err
+	}
+	// The page where it is once captured: one that went elsewhere while
+	// the capture ran is no capture of what was allowed.
+	after, err := onUI(ctx, a, c, func() (chana.ShotTarget, error) {
+		unmountLocked()
+		tab := a.previewTab(target.Tab)
+		if tab == nil {
+			return chana.ShotTarget{}, errShotGone
+		}
+		now := a.shotTarget(c, tab, target.PreviewID)
+		return now, check(now)
+	})
 	if err != nil {
 		return res, err
 	}
@@ -229,7 +290,7 @@ func (s connectionShots) Screenshot(ctx context.Context, target chana.ShotTarget
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
 		return res, proto.Errorf(proto.CodeNotReady, "the page's capture is no image")
 	}
-	res = proto.PreviewScreenshotResult{Width: cfg.Width, Height: cfg.Height, Scale: 1, URL: r.url}
+	res = proto.PreviewScreenshotResult{Width: cfg.Width, Height: cfg.Height, Scale: 1, URL: after.URL}
 	if dip > 0 {
 		res.Scale = math.Round(float64(cfg.Width)/dip*100) / 100
 	}

@@ -604,15 +604,17 @@ type Port struct {
 type ActivityKind int
 
 const (
-	ActPreview   ActivityKind = iota // preview.open: Title, Detail the URL
-	ActDiff                          // diff.open: Count files, Added, Removed, Detail the branch
-	ActFile                          // file.open: Title the file name, Detail its path
-	ActNotify                        // notify: Title the notification
-	ActSecret                        // secret.request answered: Detail the names, Count of them
-	ActClipboard                     // clipboard.write: Title the label, Count characters
-	ActPick                          // file.pick closed: Detail the files' names on the server, Count of them; the agent's reason when none, Error when its folder was not there
-	ActShot                          // preview.screenshot: Detail the page's URL
-	ActDecided                       // a request decided: Request, Allowed, Decided
+	ActPreview     ActivityKind = iota // preview.open: Title, Detail the URL
+	ActDiff                            // diff.open: Count files, Added, Removed, Detail the branch
+	ActFile                            // file.open: Title the file name, Detail its path
+	ActNotify                          // notify: Title the notification
+	ActSecret                          // secret.request answered: Detail the names, Count of them
+	ActClipboard                       // clipboard.write: Title the label, Count characters
+	ActPick                            // file.pick closed: Detail the files' names on the server, Count of them; the agent's reason when none, Error when its folder was not there
+	ActShot                            // preview.screenshot: Detail the page's URL
+	ActTunnelOpen                      // tunnel.open: Detail the remote host and port, Count the local port, 0 when it failed
+	ActTunnelClose                     // tunnel.close: Detail the remote host and port, Count the local port
+	ActDecided                         // a request decided: Request, Allowed, Decided
 )
 
 // Activity is one entry of the activity log.

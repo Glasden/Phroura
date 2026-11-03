@@ -130,7 +130,7 @@ type App struct {
 	previewIDs                   map[string]string
 	previewConns                 map[string]*connection // the connection whose channel gave each preview ID
 	agentSeq                     uint64                 // orders agents' openings of previews
-	frameWaits                   []*frameWait
+	captureWait                  *captureWait
 	shotTurn                     chan struct{} // held by the screenshot capturing
 	rights                       map[string]*view.RightPane
 	rightSession                 string
@@ -501,6 +501,10 @@ func (a *App) connectionEvent(c *connection, e chana.Event) {
 		}
 		if e.Method == proto.MethodPreviewScreenshot {
 			a.shotEvent(e)
+			return
+		}
+		if e.Method == proto.MethodTunnelOpen || e.Method == proto.MethodTunnelClose {
+			a.tunnelEvent(e)
 			return
 		}
 		if e.Method != proto.MethodPreviewOpen {

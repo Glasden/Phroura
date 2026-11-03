@@ -231,7 +231,7 @@ func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user boo
 		outcome = view.OutcomeDisconnected
 	}
 	// Archive a copy: the pending card may contain a query, fragment or userinfo.
-	if model.Confirm != nil && model.Confirm.Method == view.ConfirmPreview {
+	if model.Confirm != nil && (model.Confirm.Method == view.ConfirmPreview || model.Confirm.Method == view.ConfirmScreenshot) {
 		subject := *model.Confirm
 		subject.Target = activityURL(subject.Target)
 		model.Confirm = &subject
@@ -294,6 +294,12 @@ func (a *App) reconcilePermissions(changes map[string]string) {
 		c.mu.Lock()
 		channel = c.channel
 		c.mu.Unlock()
+		// Which session created an agent's tunnel follows the same
+		// changes: a new session with a gone one's name owns none of
+		// its tunnels (protocol §5.5 tunnel.close).
+		if c.tunnels != nil {
+			c.tunnels.ReconcileSessions(changes)
+		}
 	}
 	if channel != nil {
 		channel.ReconcileSessions(changes)

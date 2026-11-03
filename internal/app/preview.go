@@ -35,11 +35,13 @@ type previewTab struct {
 	model *view.Preview
 	load  *previewLoad
 	// agentOpened is set once the agent of a verified session, its
-	// owner, opened or reused the tab, last at agentSeq, as agentID
-	// (protocol §5.5 preview.screenshot "opened by this session").
+	// owner, opened or reused the tab, last at agentSeq, as agentID, on
+	// agentOrigin (protocol §5.5 preview.screenshot "opened by this
+	// session").
 	agentOpened bool
 	agentSeq    uint64
 	agentID     string
+	agentOrigin string
 }
 
 func (tab *previewTab) release(a *App) {
@@ -151,7 +153,7 @@ func (a *App) ShowPreview(ctx context.Context, p chana.Preview) ([]string, error
 		a.previewConns[p.ID] = a.current
 		if p.Session != nil {
 			a.agentSeq++
-			tab.agentOpened, tab.agentSeq, tab.agentID = true, a.agentSeq, p.ID
+			tab.agentOpened, tab.agentSeq, tab.agentID, tab.agentOrigin = true, a.agentSeq, p.ID, pageOrigin(p.URL)
 		}
 		if owner != a.m.Shown && owner != unownedOwner {
 			// Content for a session not in front: its row says so until

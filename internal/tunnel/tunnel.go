@@ -74,6 +74,7 @@ type tunnel struct {
 	remoteHost string
 	source     Source
 	session    string
+	orphaned   bool // its session is gone: Tag gives it no other
 	ctx        context.Context
 	cancel     context.CancelFunc
 	changed    func()

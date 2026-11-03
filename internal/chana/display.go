@@ -69,9 +69,17 @@ func (s *session) clipboardWrite(ctx context.Context, req *proto.Request) (any, 
 	p.Label = s.a.safeText(p.Label)
 	chars := utf8.RuneCountInString(p.Text)
 	summary = "clipboard " + strconv.Itoa(chars) + " characters"
-	origin := s.origin
+	origin, identity := s.origin, s.identity
+	// A write the limit would refuse asks no one.
+	session, _ := s.a.resolvePermissionSession(identity)
+	if err := s.a.clipboardTake(OriginKey(identity, session), false); err != nil {
+		return nil, summary, err
+	}
 	result, err := s.authorize(ctx, req, Situation{}, 0, p.Label, "", func(ctx context.Context, owner *proto.SessionInfo, _ any) (any, error) {
-		err := s.a.opts.Clipboard.WriteClipboard(ctx, p, origin, owner)
+		err := s.a.clipboardTake(OriginKey(identity, owner), true)
+		if err == nil {
+			err = s.a.opts.Clipboard.WriteClipboard(ctx, p, origin, owner)
+		}
 		s.a.emit(Event{Time: time.Now(), Method: proto.MethodClipboardWrite, Origin: origin, Session: owner, Summary: summary, Err: err})
 		if err != nil {
 			return nil, err
@@ -84,18 +92,21 @@ func (s *session) clipboardWrite(ctx context.Context, req *proto.Request) (any, 
 // clipboardRate is clipboard.write's own limit per origin key (§5.5).
 const clipboardRate = proto.ClipboardRateLimit * time.Second
 
-// clipboardRateLocked enforces clipboardRate before the display limit
-// counts the request; record marks a write that passed both.
-func (a *Channel) clipboardRateLocked(key string, now time.Time, record bool) error {
-	if record {
-		a.clipboards[key] = now
-		return nil
-	}
+// clipboardTake enforces clipboardRate for key on every way a write goes
+// ahead, auto, granted or confirmed: the limit counts on its own, apart
+// from the display limit (§5.5). take records a write that goes ahead.
+func (a *Channel) clipboardTake(key string, take bool) error {
+	a.requestsMu.Lock()
+	defer a.requestsMu.Unlock()
+	now := time.Now()
 	if last, ok := a.clipboards[key]; ok {
 		if wait := last.Add(clipboardRate).Sub(now); wait > 0 {
 			retry := int((wait + time.Second - 1) / time.Second)
 			return proto.Errorf(proto.CodeRateLimited, "one clipboard write every %d seconds", proto.ClipboardRateLimit).With("retryAfter", retry)
 		}
+	}
+	if take {
+		a.clipboards[key] = now
 	}
 	return nil
 }

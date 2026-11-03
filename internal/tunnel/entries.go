@@ -46,13 +46,34 @@ func (ts *Manager) notify() {
 func (ts *Manager) Tag(id string, source Source, session string) {
 	ts.mu.Lock()
 	for _, t := range ts.byPort {
-		if t.id == id && t.source == source && source == Agent && t.session == "" {
+		if t.id == id && t.source == source && source == Agent && t.session == "" && !t.orphaned {
 			t.session = session
 			break
 		}
 	}
 	ts.mu.Unlock()
 	ts.notify()
+}
+
+// ReconcileSessions follows the sessions changes renames, or removes with
+// "", in the agents' tunnels, as the permission grants do: a tunnel of a
+// session that is gone is no session's, and neither a new session that
+// takes the name nor a later Tag makes it one's (protocol §5.5
+// tunnel.close "created by this session").
+func (ts *Manager) ReconcileSessions(changes map[string]string) {
+	changed := false
+	ts.mu.Lock()
+	for _, t := range ts.byPort {
+		name, ok := changes[t.session]
+		if t.source != Agent || t.session == "" || !ok {
+			continue
+		}
+		t.session, t.orphaned, changed = name, name == "", true
+	}
+	ts.mu.Unlock()
+	if changed {
+		ts.notify()
+	}
 }
 
 func (ts *Manager) Entries() []Entry {

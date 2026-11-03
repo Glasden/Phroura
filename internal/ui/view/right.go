@@ -340,14 +340,17 @@ func preview(c *ui.Context, t *theme.Tokens, m *Model, id string, p *Preview) {
 		})
 		return
 	}
+	const border = 1
 	page := ui.Box(c.Key("page")).Grow(1).Shrink(1).MinHeight(0).Margin(0, theme.Space(2.5), theme.Space(2.5), theme.Space(2.5)).
-		Radius(t.Radius.Md).Clip().Border(1, t.Color.Hairline)
+		Radius(t.Radius.Md).Clip().Border(border, t.Color.Hairline)
 	// The island is built while hidden: a page a screenshot mounted
 	// elsewhere is not built twice.
 	if p.Page != nil && m.captured != id {
 		p.Page(c, page)
 		if !m.Panes.RightHidden {
+			// The page inside the border, as a capture mounts it bare.
 			m.pageSlot = page.Bounds()
+			m.pageSlot.W, m.pageSlot.H = m.pageSlot.W-2*border, m.pageSlot.H-2*border
 		}
 	}
 	if p.State == PreviewSlow {

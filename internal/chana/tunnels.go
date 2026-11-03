@@ -41,9 +41,10 @@ func (s *session) tunnelOpen(ctx context.Context, req *proto.Request) (any, stri
 	host, _ := proto.NormalizeHost(p.Host())
 	target := net.JoinHostPort(host, strconv.Itoa(p.RemotePort))
 	summary += " " + target
-	// The host as given decides loopback, as for preview.open (§5.5).
+	// The host as given decides loopback, as for preview.open (§5.5): the
+	// normalized one would make "127.0.0.1." loopback again.
 	loopback := proto.IsLoopbackHost(p.Host())
-	securityHost := host
+	securityHost := ""
 	if loopback {
 		securityHost = "localhost"
 	}
@@ -51,9 +52,11 @@ func (s *session) tunnelOpen(ctx context.Context, req *proto.Request) (any, stri
 	result, err := s.authorize(ctx, req, Situation{Host: securityHost}, p.Wait, target, host,
 		func(ctx context.Context, owner *proto.SessionInfo, _ any) (any, error) {
 			res, err := s.a.opts.AgentTunnels.OpenTunnel(ctx, p, !loopback, owner)
-			event := Event{Time: time.Now(), Method: proto.MethodTunnelOpen, Origin: origin, Session: owner, Summary: summary, Err: err}
+			event := Event{Time: time.Now(), Method: proto.MethodTunnelOpen, Origin: origin, Session: owner, Summary: summary, Err: err,
+				Tunnel: &TunnelEvent{Target: target}}
 			if err == nil {
 				event.Summary += fmt.Sprintf(" (%s, local %d)", res.ID, res.LocalPort)
+				event.Tunnel.ID, event.Tunnel.LocalPort = res.ID, res.LocalPort
 			}
 			s.a.emit(event)
 			if err != nil {
@@ -128,7 +131,8 @@ func (s *session) tunnelClose(ctx context.Context, req *proto.Request) (any, str
 	result, err := s.authorizeWith(ctx, req, situation, p.Wait, target, "",
 		func(ctx context.Context, owner *proto.SessionInfo, _ any) (any, error) {
 			err := s.a.opts.AgentTunnels.CloseTunnel(ctx, tun.ID)
-			s.a.emit(Event{Time: time.Now(), Method: proto.MethodTunnelClose, Origin: origin, Session: owner, Summary: summary, Err: err})
+			s.a.emit(Event{Time: time.Now(), Method: proto.MethodTunnelClose, Origin: origin, Session: owner, Summary: summary, Err: err,
+				Tunnel: &TunnelEvent{ID: tun.ID, Target: target, LocalPort: tun.LocalPort}})
 			if err != nil {
 				return nil, err
 			}

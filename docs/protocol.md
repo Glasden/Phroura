@@ -255,7 +255,7 @@ agent 识别规则（实现可扩展，至少包含）：
 - 下限为 `confirm` 的情形（这些动作会影响本机，或者把本机的内容交给服务器，AGENTS.md 不变量 4）：
   - `file.download` 的所有情形；
   - `preview.open`、`tunnel.open` 的目标不是回环地址时；
-  - `preview.screenshot` 截取的页面既不是本会话打开的、也不在回环地址上时。
+  - `preview.screenshot` 截取的页面既不是本会话打开的、也不是经本连接的隧道加载的服务器页面时（两者的定义见该方法）。
 - `input` 级方法（`secret.request`、`file.pick`）的下限是 `input`。
 - 其余情形的下限是 `auto`，比如 `tunnel.close` 关闭别人的隧道：默认 `confirm`，用户可以改成 `auto`。
 
@@ -298,7 +298,7 @@ agent 识别规则（实现可扩展，至少包含）：
 |---|---|---|
 | `ping` | — | 检查终端是否在线 |
 | `preview.open` | `auto`；目标非回环地址时 `confirm` | 建隧道并在右栏打开网页 |
-| `preview.screenshot` | `auto`；截取的不是本会话打开的、也不是回环地址的页面时 `confirm` | 截图并存到服务器 |
+| `preview.screenshot` | `auto`；截取的既不是本会话打开的、也不是经隧道加载的服务器页面时 `confirm` | 截图并存到服务器 |
 | `file.open` | `auto` | 右栏打开文件，可定位到行 |
 | `diff.open` | `auto` | 右栏打开 git 变更 |
 | `tunnel.open` | `auto`；目标非回环地址时 `confirm` | 只建隧道 |
@@ -394,10 +394,12 @@ agent 识别规则（实现可扩展，至少包含）：
 ```
 
 - **选哪个预览**：`previewId` 是 `preview.open` 返回过的 ID，指向它打开或复用的那个标签；标签已关闭，或者 ID 来自已经结束的连接，返回 `not_found`。`url` 先按 `preview.open` 打开（`reload` 为 true，`portWait` 为 0，标题用默认的），再截它，权限也按 `preview.open` 先判一次；打开之后，截图本身的级别照常判（见下面的"级别"），是 `auto` 或者有本会话的授权就直接截，否则不在这次调用里再出一张卡片，返回 `policy_denied`，消息和 `data.previewId` 里都带上刚打开的预览 ID（CLI 只打印消息），agent 用这个 ID 再截一次，那次照常确认。两者都不给时，取 origin 解析到的会话里最近一次由 agent 打开或复用的、还开着的预览；会话解析不到或没有这样的预览，返回 `not_found`。三者都不改变用户选中的标签（§5.6）。
-- **本会话打开的**：该标签由同一个已验证会话的 agent 打开（标签的归属不随 URL 跳转改变）。用户开的标签、别的会话的标签、未归属的标签都不算。"回环地址"看截图时页面的实际 URL 的 host（§5.5 的定义）；经隧道加载的页面实际 host 是 `localhost`。
-- **截图前再看一次 host**：授权看的是当时页面所在的 host。页面之后自己跳到了别的 host（比如回环地址上的页面重定向到用户登录着的网站），截图前发现新 host 和授权时的不同、而且新 host 本身也不是 `auto` 时，返回 `policy_denied`，不截。
+- **本会话打开的**：该标签由同一个已验证会话的 agent 打开，而且页面还在 agent 打开它时的源（scheme、host、端口）上。用户开的标签、别的会话的标签、未归属的标签都不算；标签的归属跟着会话改名走，但不跟着页面跳到别的源：agent 自己的页面重定向到用户登录着的网站，或者本机的别的服务，就不再算本会话的。
+- **经隧道加载的服务器页面**：截图时页面的实际 URL 是回环地址（§5.5 的定义，按原样判断，带尾点的不算），而且端口是本连接某条隧道的本地端口。别的回环端口是用户这台电脑上的服务（比如本机的 Jupyter、管理后台），不算，照常确认。
+- **授权的范围**："本会话总是允许"按页面实际 URL 的 host（小写、去掉尾点）记；回环地址的再加端口，如 `127.0.0.1:8888`，因为每个端口是本机的一个服务。一个 host 的授权不覆盖别的 host。
+- **截图前后再看一次**：授权看的是当时页面所在的地方。页面之后自己跳走了（比如隧道上的页面重定向到用户登录着的网站或本机的别的服务），截图前、以及截完之后各看一次：页面的授权范围或者上面两项情形和授权时不同，而且新的地方本身也不是 `auto`、也没有本会话的授权时，返回 `policy_denied`，截下来的图丢掉不写。结果里的 `url` 是截完之后页面的 URL，去掉 userinfo；含通道 A 的 token 时再去掉 query 和 fragment，还含就整个留空。
 - 页面还在加载时，等它加载完再开始算 `delayMs`，最多等 15 秒，之后按当时的样子截。加载失败（右栏显示的是失败提示）返回 `load_failed`。
-- `out` 必须是绝对路径、以 `.png` 结尾，所在目录必须已经存在，否则 `invalid_params` / `not_found`；`out` 是目录时 `invalid_params`；文件已存在时覆盖。默认目录 `~/.phroura/shots/` 不存在时由终端创建，文件名里的时间是终端的本地时间。
+- `out` 必须是绝对路径、以 `.png` 结尾，所在目录必须已经存在，否则 `invalid_params` / `not_found`；`out` 是目录时 `invalid_params`；文件已存在时覆盖：先写进同目录的临时文件（`0600`），再改名替换，`out` 是符号链接时替换的是链接本身。服务器不支持 SFTP 的 `posix-rename` 扩展时只能先删旧文件再改名，这一步失败会丢掉旧文件；SSH 已断时临时文件只能尽力清理。默认目录 `~/.phroura/shots/` 不存在时由终端创建，文件名里的时间是终端的本地时间。
 - v1 只截可见视口（`WebView.CapturePage`）。整页截图、指定视口尺寸留给 v2。
 - 页面不在可见的标签里（标签在后台、右栏收起、会话不可见）时照样截图，不切换标签、不展开右栏：终端把它临时挂在不透明的界面元素下面，按右栏的尺寸排版，截完拆掉（S2，`spikes/02-background-web`）。窗口最小化或被别的窗口挡住不影响截图。
 - `scale` 是 PNG 的宽度除以视口的 DIP 宽度；`width`、`height` 是 PNG 的设备像素尺寸。
@@ -470,7 +472,7 @@ agent 识别规则（实现可扩展，至少包含）：
 - 同一个"规范化 host + 远端端口"已有隧道时直接复用（`created: false`），不论是谁建的；`localPort` 和已有隧道的本地端口不同时加 warning。新建时本地端口优先用 `localPort`（没给就用远端端口号），被占用就换随机端口并加 warning，和 `preview.open` 一样。
 - 建立前先试连一次远端端口，连不上返回 `port_not_listening`。
 - `tunnel.list` 列出这条连接上的全部隧道，包括用户和自动建的。
-- `tunnel.close` 按 `remotePort` 关闭时，匹配到多条（比如 `localhost:8000` 和 `10.0.3.12:8000`）返回 `ambiguous`，`data.ids` 是候选的 ID；改用 `id`。没有匹配返回 `not_found`。"本会话 agent 建的"指隧道由 agent 建立、记下的会话就是这次调用解析到的已验证会话；其余情形默认 `confirm`，不提供"本会话总是允许"（没有 `grantKey`）。
+- `tunnel.close` 按 `remotePort` 关闭时，匹配到多条（比如 `localhost:8000` 和 `10.0.3.12:8000`）返回 `ambiguous`，`data.ids` 是候选的 ID；改用 `id`。没有匹配返回 `not_found`。"本会话 agent 建的"指隧道由 agent 建立、记下的会话就是这次调用解析到的已验证会话；记下的会话跟着改名走，会话消失后隧道不再属于任何会话，之后同名的新会话也不算。其余情形默认 `confirm`，不提供"本会话总是允许"（没有 `grantKey`）。
 - **生命周期**：agent 建的隧道在远端端口停止监听（通道 B `ports.changed`）**10 分钟**后自动关闭，时长可配置。
 - **重连**：SSH 重连期间保留本地监听和隧道 ID，所以 WebView 里的 URL 重连后仍然有效。断线期间进来的连接直接关闭。
 
@@ -601,7 +603,7 @@ agent 识别规则（实现可扩展，至少包含）：
 
 - 写入后显示提示："<会话名> 的 agent 写入了剪贴板：<label>（N 个字符）"；没有 label 时只显示字符数。提示里不显示正文，也不发系统通知（正文可能含有口令，系统通知会留在通知中心里）。
 - 参数：`text` 是非空的合法 UTF-8，按 UTF-8 编码不超过 256 KiB（262144 字节）；`label` 可选，不超过 100 字符。超出返回 `invalid_params`。N 按 Unicode 字符计。
-- 限流：每个会话（解析不到会话时按 origin key）每 10 秒最多 1 次，超出返回 `rate_limited`，`data.retryAfter` 是还要等的秒数（向上取整）。这条另算，展示类 `auto` 的每分钟 30 次照样适用。
+- 限流：每个会话（解析不到会话时按 origin key）每 10 秒最多 1 次，不论级别：`auto`、有授权和用户确认后写入的都算。超出返回 `rate_limited`，`data.retryAfter` 是还要等的秒数（向上取整）；会超出的请求不出卡片，直接返回。这条另算，展示类 `auto` 的每分钟 30 次照样适用。
 
 ---
 
@@ -1027,7 +1029,7 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 | `phroura serve --stdio [--tmux-socket PATH]` | 通道 B（终端内部使用） | — |
 
 - `version --json` 输出 `{"version": "0.1.0", "protocol": 1, "sha256": "<十六进制>"}`。`sha256` 是正在运行的可执行文件（`/proc/self/exe`）的哈希，终端部署时用它判断服务器上的 helper 是不是内嵌的那份（§3）；读不了时为空字符串。
-- 需要用户操作的命令，CLI 默认传 `wait: 60`，`--wait S` 可以覆盖。`preview` 也默认传 60：目标是否需要确认取决于终端的设置（§5.3），CLI 无从得知；不需要确认时终端忽略 `wait`。`screenshot`、`tunnel open`、`tunnel close` 同理。
+- 需要用户操作的命令，CLI 默认传 `wait: 60`，`--wait S` 可以覆盖。`preview` 也默认传 60：目标是否需要确认取决于终端的设置（§5.3），CLI 无从得知；不需要确认时终端忽略 `wait`。`screenshot`、`tunnel open`、`tunnel close` 同理。`notify`、`copy`、`tunnel list` 的方法没有 `wait` 参数，CLI 也没有 `--wait`：默认是 `auto`，用户在设置里改成 `confirm` 时终端立即返回待处理结果，CLI 打印 `pending <requestId> — run: phroura wait <requestId>`、退出码 5，agent 再用 `phroura wait` 等用户。
 - `screenshot` 的目标：形如 `pv_<数字>` 的是 `previewId`，其余按 `preview` 的目标规范成 URL；`--out` 的相对路径按工作目录解析。
 - `tunnel close` 的参数：形如 `tn_<数字>` 的是 `id`，1–65535 的数字是 `remotePort`。
 - `pick --accept` 用逗号分隔，没写点的补上点（`png,jpg` 等于 `.png,.jpg`）；`--dest` 的相对路径按工作目录解析。

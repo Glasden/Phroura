@@ -169,8 +169,15 @@ func TestClipboardConfirmationCardHoldsNoText(t *testing.T) {
 		t.Fatal(err)
 	}
 	host.mu.Lock()
-	defer host.mu.Unlock()
 	if len(host.clips) != 1 || host.clips[0].Text != clipboardText {
 		t.Fatalf("clips %d", len(host.clips))
 	}
+	host.mu.Unlock()
+	// The clipboard's own limit counts a confirmed write too: the next
+	// within it is refused, before any card.
+	err := call(t, c, proto.MethodClipboardWrite, proto.ClipboardWriteParams{Text: clipboardText, Label: "DB"}, nil)
+	if e := wantCode(t, err, proto.CodeRateLimited); e.Data["retryAfter"] == nil {
+		t.Fatalf("no retryAfter: %+v", e)
+	}
+	noCard(t, cards)
 }

@@ -9,12 +9,14 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"phroura/internal/chana"
 	"phroura/internal/proto"
+	"phroura/internal/tunnel"
 	"phroura/internal/ui/view"
 )
 
@@ -49,7 +51,7 @@ func offUI[T any](t *testing.T, h *harness, fn func() (T, error)) (T, error) {
 	return r.v, r.err
 }
 
-func allowAll(string) error { return nil }
+func allowAll(chana.ShotTarget) error { return nil }
 
 // shotHarness is an app connected with server files, its shown session
 // one whose agent opens previews.
@@ -202,7 +204,7 @@ func TestScreenshotWaitsAndRefuses(t *testing.T) {
 		t.Fatalf("after load: %v, %d captures", err, len(captured))
 	}
 
-	shoot := func(target chana.ShotTarget, out string, check func(string) error) error {
+	shoot := func(target chana.ShotTarget, out string, check func(chana.ShotTarget) error) error {
 		_, err := offUI(t, h, func() (proto.PreviewScreenshotResult, error) {
 			return shots.Screenshot(context.Background(), target, 0, out, check)
 		})
@@ -210,13 +212,50 @@ func TestScreenshotWaitsAndRefuses(t *testing.T) {
 	}
 	// Where the check refuses the page now, nothing mounts or captures.
 	denied := proto.Errorf(proto.CodePolicyDenied, "moved")
-	var checked string
-	if err := shoot(target, path.Join(home, "b.png"), func(now string) error { checked = now; return denied }); !errors.Is(err, denied) {
+	var checked chana.ShotTarget
+	if err := shoot(target, path.Join(home, "b.png"), func(now chana.ShotTarget) error { checked = now; return denied }); !errors.Is(err, denied) {
 		t.Fatalf("check: %v", err)
 	}
-	if checked != "http://localhost:3000/" || len(captured) != 1 || h.a.m.Capture != nil {
-		t.Fatalf("checked %q, %d captures, capture %+v", checked, len(captured), h.a.m.Capture)
+	if checked.URL != "http://localhost:3000/" || checked.Tab != tab.id || len(captured) != 1 || h.a.m.Capture != nil {
+		t.Fatalf("checked %+v, %d captures, capture %+v", checked, len(captured), h.a.m.Capture)
 	}
+	// A page that went elsewhere while it was captured is not written:
+	// the check sees it once captured too.
+	moving := make(chan struct{}, 1)
+	release := make(chan struct{})
+	page.capture = func() ([]byte, float64, error) { moving <- struct{}{}; <-release; return data, 10, nil }
+	var checks []string
+	moved := make(chan error, 1)
+	go func() {
+		_, err := shots.Screenshot(context.Background(), target, 0, path.Join(home, "moved.png"), func(now chana.ShotTarget) error {
+			checks = append(checks, now.URL) // the UI thread
+			if now.URL != "http://localhost:3000/" {
+				return denied
+			}
+			return nil
+		})
+		moved <- err
+	}()
+	until(t, h.frame, func() bool { return len(moving) == 1 })
+	page.url = "https://mail.example.com/"
+	close(release)
+	var movedErr error
+	until(t, h.frame, func() bool {
+		select {
+		case movedErr = <-moved:
+			return true
+		default:
+			return false
+		}
+	})
+	if !errors.Is(movedErr, denied) || len(checks) != 2 || checks[1] != "https://mail.example.com/" || h.a.m.Capture != nil {
+		t.Fatalf("moved while captured: %v, checks %q, capture %+v", movedErr, checks, h.a.m.Capture)
+	}
+	if _, err := os.Stat(path.Join(home, "moved.png")); !os.IsNotExist(err) {
+		t.Fatalf("written: %v", err)
+	}
+	page.url = "http://localhost:3000/"
+	page.capture = func() ([]byte, float64, error) { captured <- struct{}{}; return data, 10, nil }
 	// out's directory must be there; out must not be a directory.
 	if err := shoot(target, path.Join(home, "missing", "c.png"), allowAll); err == nil {
 		t.Fatal("missing directory")
@@ -329,5 +368,143 @@ func TestScreenshotActivityAndCard(t *testing.T) {
 	card := permissionSubject(chana.PendingRequest{Method: proto.MethodPreviewScreenshot, Target: "https://mail.example.com/"})
 	if card.Confirm == nil || card.Confirm.Method != view.ConfirmScreenshot || card.Confirm.Target != "https://mail.example.com/" {
 		t.Fatalf("card %+v", card)
+	}
+
+	// The decided card goes to the activity stream without the URL's
+	// query and fragment.
+	r, _ := testPermission(t, h, "rq_shot", "ph-app-1")
+	r.Method, r.Target, r.GrantKey = proto.MethodPreviewScreenshot, "https://mail.example.com/inbox?token=private#secret", "mail.example.com"
+	h.a.presentRequest(c, r)
+	h.frame()
+	h.a.do(view.Action{Kind: view.DoDeny, Request: r.ID})
+	h.frame()
+	if a := h.a.m.Activity[len(h.a.m.Activity)-1]; a.Kind != view.ActDecided || a.Request == nil || a.Request.Target != "https://mail.example.com/inbox" {
+		t.Fatalf("archived card %+v", a)
+	}
+}
+
+// A mount whose step's answer came after the request ended is taken down
+// all the same: however the race goes, nothing stays mounted.
+func TestScreenshotCancelledMountIsTornDown(t *testing.T) {
+	h, c, home := shotHarness(t)
+	tabID := openPreview(t, h, "pv_500", "http://localhost:5173/")
+	page := h.a.previewTab(tabID).page.(*fakePage)
+	data := testPNG(t, 10, 10)
+	page.capture = func() ([]byte, float64, error) { return data, 10, nil }
+	shots := connectionShots{h.a, c}
+	target, err := offUI(t, h, func() (chana.ShotTarget, error) { return shots.FindPreview("pv_500", "") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := path.Join(home, "cancelled.png")
+	for range 20 {
+		ctx, cancel := context.WithCancel(context.Background())
+		// Cancelled from within the mount's own step on the UI thread:
+		// the step mounts, and its caller may or may not see that.
+		_, err := offUI(t, h, func() (proto.PreviewScreenshotResult, error) {
+			return shots.Screenshot(ctx, target, 0, out, func(chana.ShotTarget) error { cancel(); return nil })
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled: %v", err)
+		}
+		h.frame()
+		if h.a.m.Capture != nil || countText(h, "page") != 0 {
+			t.Fatalf("a cancelled capture stayed mounted: %+v", h.a.m.Capture)
+		}
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatalf("written: %v", err)
+	}
+}
+
+// The page is captured once the window built it in two frames: the app's
+// own updates, which run AfterFrame outside frames, do not count.
+func TestScreenshotWaitsForWindowFrames(t *testing.T) {
+	h, c, home := shotHarness(t)
+	tabID := openPreview(t, h, "pv_600", "http://localhost:5173/")
+	page := h.a.previewTab(tabID).page.(*fakePage)
+	capturing := make(chan struct{}, 1)
+	data := testPNG(t, 10, 10)
+	page.capture = func() ([]byte, float64, error) { capturing <- struct{}{}; return data, 10, nil }
+	shots := connectionShots{h.a, c}
+	target, err := offUI(t, h, func() (chana.ShotTarget, error) { return shots.FindPreview("pv_600", "") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := shots.Screenshot(context.Background(), target, 0, path.Join(home, "frames.png"), allowAll)
+		done <- err
+	}()
+	update := func() { h.p.drain(); h.a.AfterFrame() }
+	until(t, update, func() bool { return h.a.m.Capture != nil })
+	for range 20 {
+		update()
+	}
+	if len(capturing) != 0 || h.a.m.Capture.Frames != 0 {
+		t.Fatalf("captured before the window built the page (%d frames)", h.a.m.Capture.Frames)
+	}
+	h.frame()
+	h.frame()
+	until(t, h.frame, func() bool { return len(capturing) == 1 })
+	var shotErr error
+	until(t, h.frame, func() bool {
+		select {
+		case shotErr = <-done:
+			return true
+		default:
+			return false
+		}
+	})
+	if shotErr != nil {
+		t.Fatal(shotErr)
+	}
+}
+
+// What a screenshot's policy sees of a page: whether it is on one of the
+// connection's tunnels, and whether it is still where its session's agent
+// opened it (protocol §5.5).
+func TestShotTargetTunnelAndOrigin(t *testing.T) {
+	h, c, _ := shotHarness(t)
+	c.tunnels = tunnel.New(&portDialer{}, nil)
+	t.Cleanup(func() { c.tunnels.Close() })
+	info, _, err := c.tunnels.EnsureFrom(h.a.ctx, "localhost", 30401, 0, tunnel.User, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := "http://localhost:" + strconv.Itoa(info.LocalPort) + "/"
+	tabID := openPreview(t, h, "pv_700", local)
+	page := h.a.previewTab(tabID).page.(*fakePage)
+	find := func() chana.ShotTarget {
+		t.Helper()
+		got, err := offUI(t, h, func() (chana.ShotTarget, error) { return connectionShots{h.a, c}.FindPreview("pv_700", "") })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := find(); !got.Tunneled || got.Session != "ph-app-1" {
+		t.Fatalf("tunneled page %+v", got)
+	}
+	for _, tc := range []struct {
+		url      string
+		tunneled bool
+		owned    bool
+	}{
+		{local + "admin?x=1", true, true},
+		{"http://127.0.0.1:" + strconv.Itoa(info.LocalPort) + "/", true, false}, // the same tunnel, another origin
+		{"http://localhost:8888/tree", false, false},                            // a service of this computer
+		{"https://mail.example.com/", false, false},
+	} {
+		page.url = tc.url
+		if got := find(); got.URL != tc.url || got.Tunneled != tc.tunneled || (got.Session != "") != tc.owned {
+			t.Errorf("%s: %+v", tc.url, got)
+		}
+	}
+	// The tunnel closed, its port is no longer the server's.
+	page.url = local
+	c.tunnels.Close(info.ID)
+	if got := find(); got.Tunneled {
+		t.Fatalf("closed tunnel %+v", got)
 	}
 }

@@ -15,6 +15,10 @@ import (
 type Capture struct {
 	Tab  string                               // the preview's tab
 	Page func(c *ui.Context, slot ui.Element) // its Preview.Page
+	// Frames counts the frames Window built the page in since the
+	// Capture was set, where it shows or mounted: the app waits for them
+	// before it captures, as its own updates run outside frames too.
+	Frames int
 }
 
 // previewShows reports whether the preview of tab shows this frame: its tab
@@ -37,14 +41,20 @@ func (m *Model) previewShows(tab string) bool {
 func captureMount(c *ui.Context, t *theme.Tokens, m *Model) {
 	m.captured = ""
 	row := ui.Row(c.Key("capture")).Height(0).Shrink(0).Justify(ui.End).AlignItems(ui.Start)
-	if m.Capture == nil || m.Capture.Page == nil || m.previewShows(m.Capture.Tab) {
+	if m.Capture == nil || m.Capture.Page == nil {
+		return
+	}
+	// Shown, the right island builds it this frame.
+	m.Capture.Frames++
+	if m.previewShows(m.Capture.Tab) {
 		return
 	}
 	m.captured = m.Capture.Tab
 	w, h := m.captureSize(c, t)
 	row.Children(func() {
+		// Where the page shows inside its 1 px border (right.go).
 		slot := ui.Box(c.Key("capture-page")).Width(w).Height(h).Shrink(0).
-			Margin(t.Height.TabBar+36, t.Layout.Gap+theme.Space(2.5), 0, 0)
+			Margin(t.Height.TabBar+36+1, t.Layout.Gap+theme.Space(2.5)+1, 0, 0)
 		m.Capture.Page(c, slot)
 	})
 }
@@ -57,7 +67,8 @@ func (m *Model) captureSize(c *ui.Context, t *theme.Tokens) (w, h float32) {
 	}
 	ww, wh := c.Size()
 	l := t.Layout
-	w = widget.RightPaneWidth(c, m.Panes, ww) - 2*theme.Space(2.5)
-	h = wh - l.TitleBar - l.StatusBar - t.Height.TabBar - 36 - theme.Space(2.5) - t.Drawer.BarHeight
+	// Less the page's margins and its 1 px border (right.go).
+	w = widget.RightPaneWidth(c, m.Panes, ww) - 2*theme.Space(2.5) - 2
+	h = wh - l.TitleBar - l.StatusBar - t.Height.TabBar - 36 - theme.Space(2.5) - t.Drawer.BarHeight - 2
 	return max(w, 1), max(h, 1)
 }
