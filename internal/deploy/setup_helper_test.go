@@ -111,12 +111,12 @@ func TestSetupCodexReportFromHelperApply(t *testing.T) {
 		if !deploy.ValidSetupReport(report, opts) {
 			t.Fatal("helper report rejected", out.String())
 		}
-		if len(report.Targets) != 5 {
+		if len(report.Targets) != 6 {
 			t.Fatal(report)
 		}
-		for j, target := range report.Targets[1:4] {
-			wantKinds := []string{proto.SetupHooks, proto.SetupNotify, proto.SetupDocs}
-			wantNames := []string{"hooks.json", "config.toml", "AGENTS.md"}
+		for j, target := range report.Targets[1:5] {
+			wantKinds := []string{proto.SetupHooks, proto.SetupNotify, proto.SetupRules, proto.SetupDocs}
+			wantNames := []string{"hooks.json", "config.toml", "rules/phroura.rules", "AGENTS.md"}
 			wantStatus := proto.SetupOK
 			if j == 0 {
 				wantStatus = proto.SetupUntrusted

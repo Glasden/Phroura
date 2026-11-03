@@ -200,6 +200,7 @@ func TestSetupSymlinksAndPermissions(t *testing.T) {
 		{path.Join(claude, "skills/phroura/SKILL.md"), "old skill"},
 		{path.Join(codex, "hooks.json"), `{}`},
 		{path.Join(codex, "config.toml"), "model = 'user'\n"},
+		{path.Join(codex, "rules/phroura.rules"), "# phroura:managed\n# old rules\n"},
 		{path.Join(codex, "AGENTS.md"), "user docs\n"},
 	}
 	for i, file := range files {
@@ -267,11 +268,11 @@ func TestSetupDirectoriesAndEnvironment(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", a)
 	t.Setenv("CODEX_HOME", c)
 	r := setupTestOK(t, "--no-docs")
-	if len(r.Targets) != 4 || r.Targets[0].Path != path.Join(a, "settings.json") || r.Targets[1].Path != path.Join(c, "hooks.json") || r.Targets[2].Path != path.Join(c, "config.toml") || r.Targets[3].Agent != proto.AgentPi || r.Targets[3].Status != "skipped" {
+	if len(r.Targets) != 5 || r.Targets[0].Path != path.Join(a, "settings.json") || r.Targets[1].Path != path.Join(c, "hooks.json") || r.Targets[2].Path != path.Join(c, "config.toml") || r.Targets[3].Path != path.Join(c, "rules/phroura.rules") || r.Targets[4].Agent != proto.AgentPi || r.Targets[4].Status != "skipped" {
 		t.Fatalf("env ignored: %+v", r)
 	}
 	r = setupTestOK(t, "--claude-dir", a, "--claude-dir="+b, "--claude-dir", b, "--claude-dir", path.Join(home, "absent"), "--codex-dir", c, "--no-docs")
-	if len(r.Targets) != 6 || r.Targets[2].Status != "skipped" || r.Targets[2].Kind != "directory" || r.Targets[3].Path != path.Join(c, "hooks.json") || r.Targets[4].Path != path.Join(c, "config.toml") || r.Targets[5].Agent != proto.AgentPi || r.Targets[5].Status != "skipped" {
+	if len(r.Targets) != 7 || r.Targets[2].Status != "skipped" || r.Targets[2].Kind != "directory" || r.Targets[3].Path != path.Join(c, "hooks.json") || r.Targets[4].Path != path.Join(c, "config.toml") || r.Targets[5].Path != path.Join(c, "rules/phroura.rules") || r.Targets[6].Agent != proto.AgentPi || r.Targets[6].Status != "skipped" {
 		t.Fatalf("%+v", r)
 	}
 	if _, err := os.Stat(path.Join(home, "absent")); !os.IsNotExist(err) {
@@ -527,10 +528,10 @@ func TestSetupCheckDryRunAndDisabled(t *testing.T) {
 	setupTestMkdir(t, codex)
 	for _, flag := range []string{"--check", "--dry-run"} {
 		r := setupTestOK(t, flag)
-		if r.Mode != strings.TrimPrefix(flag, "--") || len(r.Targets) != 6 || r.Targets[5].Agent != proto.AgentPi || r.Targets[5].Status != "skipped" {
+		if r.Mode != strings.TrimPrefix(flag, "--") || len(r.Targets) != 7 || r.Targets[6].Agent != proto.AgentPi || r.Targets[6].Status != "skipped" {
 			t.Fatalf("%+v", r)
 		}
-		for _, target := range r.Targets[:5] {
+		for _, target := range r.Targets[:6] {
 			if target.Changed || target.Status != "missing" || target.Action != "create" {
 				t.Fatalf("%+v", target)
 			}
@@ -561,7 +562,7 @@ func TestSetupCheckDryRunAndDisabled(t *testing.T) {
 	}
 	// Human output is one short English line per file.
 	code, out, stderr := runCLI(t, Env{Getenv: os.Getenv}, "setup", "--dry-run")
-	if code != 0 || stderr != "" || len(strings.Split(strings.TrimSpace(out), "\n")) != 6 || !strings.Contains(out, "outdated") {
+	if code != 0 || stderr != "" || len(strings.Split(strings.TrimSpace(out), "\n")) != 7 || !strings.Contains(out, "outdated") {
 		t.Fatalf("%d %q %q", code, out, stderr)
 	}
 }

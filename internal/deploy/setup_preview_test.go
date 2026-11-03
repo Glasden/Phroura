@@ -98,11 +98,11 @@ func TestSetupNewArgumentsAndInvalidCombinations(t *testing.T) {
 func TestSetupReportPreviewValidation(t *testing.T) {
 	o := SetupOptions{Check: true, Path: true, Tmux: true, Home: "/u", Dirs: map[string][]string{proto.AgentClaude: {"/u/.claude"}, proto.AgentCodex: {"/u/.codex"}, proto.AgentPi: {"/u/.pi/agent"}}}
 	base := setupReportFixture(o)
-	// File order: Claude 0/1, Codex 2/3/4, pi 5/6, PATH 7/8, tmux 9.
+	// File order: Claude 0/1, Codex 2/3/4/5, pi 6/7, PATH 8/9, tmux 10.
 	base.Targets[0].Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 1, Pointer: "/hooks/Stop/0", Text: `{"hooks":[]}`}}
 	base.Targets[1].Add = []proto.SetupChange{{Op: proto.SetupOpMkdir, Path: "/u/.claude/skills"}, {Op: proto.SetupOpCreate, Text: "owned"}}
-	base.Targets[5].Remove = []proto.SetupChange{{Op: proto.SetupOpRemove, Lines: 2}, {Op: proto.SetupOpRmdir, Path: "/u/.pi/agent/extensions"}}
-	base.Targets[9].Add = []proto.SetupChange{{Op: proto.SetupOpRun, Text: "tmux set-option -g focus-events on"}}
+	base.Targets[6].Remove = []proto.SetupChange{{Op: proto.SetupOpRemove, Lines: 2}, {Op: proto.SetupOpRmdir, Path: "/u/.pi/agent/extensions"}}
+	base.Targets[10].Add = []proto.SetupChange{{Op: proto.SetupOpRun, Text: "tmux set-option -g focus-events on"}}
 	extra := proto.SetupTarget{Kind: proto.SetupTmux, Path: "/u/.config/tmux/tmux.conf", Status: proto.SetupOK, Action: proto.SetupNone, Message: proto.SetupMessageAnotherConfig, Options: []string{}, Running: setupBool(true), Add: []proto.SetupChange{}, Remove: []proto.SetupChange{{Op: proto.SetupOpDelete, Line: 2, Lines: 8}}}
 	base.Targets = append(base.Targets, extra)
 	if !validSetupReport(base, o) {
@@ -113,17 +113,17 @@ func TestSetupReportPreviewValidation(t *testing.T) {
 		change func(*proto.SetupReport)
 	}{
 		{"wrong mode", func(r *proto.SetupReport) { r.Mode = proto.SetupRemove }},
-		{"PATH outside home", func(r *proto.SetupReport) { r.Targets[7].Path = "/other/.bashrc" }},
-		{"wrong rc", func(r *proto.SetupReport) { r.Targets[7].Path = "/u/.profile" }},
-		{"PATH with agent", func(r *proto.SetupReport) { r.Targets[7].Agent = proto.AgentClaude }},
-		{"missing rc", func(r *proto.SetupReport) { r.Targets = append(r.Targets[:7], r.Targets[8:]...) }},
-		{"wrong extra message", func(r *proto.SetupReport) { r.Targets[10].Message = "private sentinel" }},
+		{"PATH outside home", func(r *proto.SetupReport) { r.Targets[8].Path = "/other/.bashrc" }},
+		{"wrong rc", func(r *proto.SetupReport) { r.Targets[8].Path = "/u/.profile" }},
+		{"PATH with agent", func(r *proto.SetupReport) { r.Targets[8].Agent = proto.AgentClaude }},
+		{"missing rc", func(r *proto.SetupReport) { r.Targets = append(r.Targets[:8], r.Targets[9:]...) }},
+		{"wrong extra message", func(r *proto.SetupReport) { r.Targets[11].Message = "private sentinel" }},
 		{"extra writes", func(r *proto.SetupReport) {
-			r.Targets[10].Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 1, Text: "owned"}}
+			r.Targets[11].Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 1, Text: "owned"}}
 		}},
-		{"extra no options", func(r *proto.SetupReport) { r.Targets[10].Options = nil }},
-		{"extra pending", func(r *proto.SetupReport) { r.Targets[10].Status = proto.SetupMissing }},
-		{"duplicate tmux", func(r *proto.SetupReport) { r.Targets[10].Path = r.Targets[9].Path }},
+		{"extra no options", func(r *proto.SetupReport) { r.Targets[11].Options = nil }},
+		{"extra pending", func(r *proto.SetupReport) { r.Targets[11].Status = proto.SetupMissing }},
+		{"duplicate tmux", func(r *proto.SetupReport) { r.Targets[11].Path = r.Targets[10].Path }},
 		{"four tmux", func(r *proto.SetupReport) {
 			third := extra
 			third.Path = "/third"
@@ -131,8 +131,8 @@ func TestSetupReportPreviewValidation(t *testing.T) {
 			fourth.Path = "/fourth"
 			r.Targets = append(r.Targets, third, fourth)
 		}},
-		{"no running", func(r *proto.SetupReport) { r.Targets[9].Running = nil }},
-		{"running on PATH", func(r *proto.SetupReport) { r.Targets[7].Running = setupBool(false) }},
+		{"no running", func(r *proto.SetupReport) { r.Targets[10].Running = nil }},
+		{"running on PATH", func(r *proto.SetupReport) { r.Targets[8].Running = setupBool(false) }},
 		{"relative resolved", func(r *proto.SetupReport) { r.Targets[0].Resolved = "relative" }},
 		{"delete action in check", func(r *proto.SetupReport) { r.Targets[1].Action = proto.SetupDelete }},
 		{"missing add", func(r *proto.SetupReport) { r.Targets[0].Add = nil }},
@@ -141,16 +141,16 @@ func TestSetupReportPreviewValidation(t *testing.T) {
 		{"negative line", func(r *proto.SetupReport) { r.Targets[0].Add[0].Line = -1 }},
 		{"negative lines", func(r *proto.SetupReport) { r.Targets[0].Add[0].Lines = -1 }},
 		{"pointer on PATH", func(r *proto.SetupReport) {
-			r.Targets[7].Remove = []proto.SetupChange{{Op: proto.SetupOpDelete, Pointer: "/user"}}
+			r.Targets[8].Remove = []proto.SetupChange{{Op: proto.SetupOpDelete, Pointer: "/user"}}
 		}},
-		{"pointer on pi", func(r *proto.SetupReport) { r.Targets[5].Remove[0].Pointer = "/hooks" }},
+		{"pointer on pi", func(r *proto.SetupReport) { r.Targets[6].Remove[0].Pointer = "/hooks" }},
 		{"reason without keep", func(r *proto.SetupReport) { r.Targets[0].Add[0].Reason = proto.SetupKeepPosition }},
 		{"run on agent", func(r *proto.SetupReport) {
 			r.Targets[0].Add = []proto.SetupChange{{Op: proto.SetupOpRun, Text: "tmux x"}}
 		}},
 		{"run in remove", func(r *proto.SetupReport) {
-			r.Targets[9].Remove = r.Targets[9].Add
-			r.Targets[9].Add = []proto.SetupChange{}
+			r.Targets[10].Remove = r.Targets[10].Add
+			r.Targets[10].Add = []proto.SetupChange{}
 		}},
 		{"keep in add", func(r *proto.SetupReport) {
 			r.Targets[0].Add = []proto.SetupChange{{Op: proto.SetupOpKeep, Reason: proto.SetupKeepPosition}}
@@ -166,7 +166,7 @@ func TestSetupReportPreviewValidation(t *testing.T) {
 		}},
 		{"mkdir escapes config", func(r *proto.SetupReport) { r.Targets[1].Add[0].Path = "/u/.claude-other/skills" }},
 		{"mkdir cleans escape", func(r *proto.SetupReport) { r.Targets[1].Add[0].Path = "/u/.claude/../other" }},
-		{"rmdir config itself", func(r *proto.SetupReport) { r.Targets[5].Remove[1].Path = "/u/.pi/agent" }},
+		{"rmdir config itself", func(r *proto.SetupReport) { r.Targets[6].Remove[1].Path = "/u/.pi/agent" }},
 		{"rmdir in add", func(r *proto.SetupReport) { r.Targets[1].Add[0].Op = proto.SetupOpRmdir }},
 		{"too many changes", func(r *proto.SetupReport) {
 			r.Targets[0].Add = slices.Repeat(r.Targets[0].Add, proto.SetupMaxChanges+1)
@@ -244,5 +244,51 @@ func TestSetupDirectoryOperationsExcludeConfigRoot(t *testing.T) {
 	r.Targets[1].Remove = []proto.SetupChange{{Op: proto.SetupOpRmdir, Path: "/"}}
 	if validSetupReport(r, o) {
 		t.Fatal("accepted rmdir on config root")
+	}
+}
+
+func TestSetupCodexRulesReportValidation(t *testing.T) {
+	for _, mode := range []string{proto.SetupCheck, proto.SetupApply, proto.SetupRemove} {
+		t.Run(mode, func(t *testing.T) {
+			o := SetupOptions{Check: mode == proto.SetupCheck, Remove: mode == proto.SetupRemove, Agents: []string{proto.AgentCodex}, Dirs: map[string][]string{proto.AgentCodex: {"/u/.codex"}}}
+			r := setupReportFixture(o)
+			i := slices.IndexFunc(r.Targets, func(t proto.SetupTarget) bool { return t.Kind == proto.SetupRules })
+			if i < 0 || r.Targets[i].Path != "/u/.codex/rules/phroura.rules" {
+				t.Fatal("missing Codex rules target", r)
+			}
+			if o.Check || !o.Remove {
+				r.Targets[i].Add = []proto.SetupChange{{Op: proto.SetupOpMkdir, Path: "/u/.codex/rules"}, {Op: proto.SetupOpCreate, Text: "# phroura:managed\n"}}
+			}
+			if o.Check || o.Remove {
+				r.Targets[i].Remove = []proto.SetupChange{{Op: proto.SetupOpRemove, Lines: 1, Text: "# phroura:managed\n"}, {Op: proto.SetupOpRmdir, Path: "/u/.codex/rules"}}
+			}
+			b, _ := json.Marshal(r)
+			var decoded proto.SetupReport
+			if err := json.Unmarshal(b, &decoded); err != nil || !validSetupReport(decoded, o) {
+				t.Fatal("valid Codex rules report rejected", err)
+			}
+			if o.Check {
+				for _, change := range []func(*proto.SetupTarget){
+					func(t *proto.SetupTarget) { t.Path = "/u/.codex/other.rules" },
+					func(t *proto.SetupTarget) { t.Add[1].Pointer = "/rules" },
+					func(t *proto.SetupTarget) { t.Add[0].Path = "/u/.codex-other/rules" },
+					func(t *proto.SetupTarget) { t.Remove[1].Path = "/u/.codex" },
+				} {
+					if err := json.Unmarshal(b, &decoded); err != nil {
+						t.Fatal(err)
+					}
+					change(&decoded.Targets[i])
+					if validSetupReport(decoded, o) {
+						t.Fatal("accepted invalid rules report", decoded)
+					}
+				}
+			}
+		})
+	}
+	o := SetupOptions{Check: true, Agents: []string{proto.AgentClaude}, Dirs: map[string][]string{proto.AgentClaude: {"/u/.claude"}}}
+	r := setupReportFixture(o)
+	r.Targets[0].Kind, r.Targets[0].Path = proto.SetupRules, "/u/.claude/rules/phroura.rules"
+	if validSetupReport(r, o) {
+		t.Fatal("accepted Claude rules target")
 	}
 }

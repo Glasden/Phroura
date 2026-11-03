@@ -55,6 +55,7 @@ func (codexAgent) SetupTargets(dir string, env setupEnv) []setupTarget {
 		{Kind: proto.SetupNotify, Name: "config.toml", Plan: func(old []byte, remove bool) ([]byte, []proto.SetupChange, error) {
 			return setupNotifyPlan(old, env.Helper, remove)
 		}, Transform: func(old []byte) ([]byte, error) { return setupCodexNotify(old, env.Helper) }},
+		{Kind: proto.SetupRules, DeleteFile: true, Name: "rules/phroura.rules", Missing: codexRules(), Transform: setupCodexRules},
 		{Kind: proto.SetupDocs, Name: "AGENTS.md", Transform: setupAgentBlock, Plan: setupDocsPlan},
 	}
 }

@@ -307,7 +307,7 @@ func TestSetupCodexHooksLifecycle(t *testing.T) {
 	setupTestMkdir(t, dir)
 	for _, mode := range []string{"--check", "--dry-run"} {
 		r := setupTestOK(t, mode)
-		if len(r.Targets) != 5 || r.Targets[1].Kind != proto.SetupHooks || r.Targets[1].Status != proto.SetupMissing || r.Targets[2].Kind != proto.SetupNotify || r.Targets[3].Kind != proto.SetupDocs {
+		if len(r.Targets) != 6 || r.Targets[1].Kind != proto.SetupHooks || r.Targets[1].Status != proto.SetupMissing || r.Targets[2].Kind != proto.SetupNotify || r.Targets[3].Kind != proto.SetupRules || r.Targets[4].Kind != proto.SetupDocs {
 			t.Fatal(r)
 		}
 	}

@@ -1,0 +1,7 @@
+# phroura:managed: written by `phroura setup`; `phroura setup --remove` deletes it.
+# Lets phroura's agent commands reach the terminal's socket, which the Codex sandbox blocks.
+prefix_rule(
+    pattern = ["phroura", [/*COMMANDS*/]],
+    decision = "allow",
+    justification = "phroura talks to the Phroura terminal over a Unix socket",
+)

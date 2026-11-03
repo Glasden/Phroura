@@ -94,7 +94,7 @@ func TestSetupTmuxReportVector(t *testing.T) {
 }
 
 func TestSetupTargetOptionsRequireTmuxArray(t *testing.T) {
-	for _, kind := range []string{SetupTmux, SetupHooks, SetupDocs, SetupDirectory} {
+	for _, kind := range []string{SetupTmux, SetupHooks, SetupNotify, SetupRules, SetupDocs, SetupDirectory} {
 		for _, value := range []string{"null", "[]", `["focus-events"]`, `"focus-events"`, `{}`, "true"} {
 			t.Run(kind+"/"+value, func(t *testing.T) {
 				target := SetupTarget{Kind: kind, Status: SetupOK, Action: SetupNone}
@@ -219,7 +219,7 @@ func setupVectorEncode(v any) ([]byte, error) {
 
 func TestSetupRunningAndOptionalFieldValidation(t *testing.T) {
 	base := SetupTarget{Kind: SetupHooks, Status: SetupOK, Action: SetupNone}
-	for _, kind := range []string{SetupHooks, SetupTmux, SetupDirectory} {
+	for _, kind := range []string{SetupHooks, SetupNotify, SetupRules, SetupDocs, SetupTmux, SetupDirectory} {
 		for _, raw := range []string{"null", "false", "true", "0", `"false"`, "[]"} {
 			base.Kind = kind
 			b, _ := json.Marshal(base)

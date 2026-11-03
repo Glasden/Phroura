@@ -220,6 +220,9 @@ func setupPlanFile(old []byte, target setupTarget, remove bool) ([]byte, []proto
 		if !target.DeleteFile {
 			return old, nil, nil
 		}
+		if target.Kind == proto.SetupRules && !codexRulesManaged(old) {
+			return old, nil, nil
+		}
 		if target.Name == "extensions/phroura.ts" {
 			marker, _, _ := bytes.Cut(piExtensionTemplate, []byte("\n"))
 			first, _, _ := bytes.Cut(old, []byte("\n"))
@@ -232,6 +235,9 @@ func setupPlanFile(old []byte, target setupTarget, remove bool) ([]byte, []proto
 		current := setupSkill
 		if target.Name == "extensions/phroura.ts" {
 			current = piExtension()
+		}
+		if target.Kind == proto.SetupRules {
+			current = codexRules()
 		}
 		if bytes.Equal(bytes.ReplaceAll(old, []byte("\r\n"), []byte("\n")), current) {
 			ch.Text = string(current)

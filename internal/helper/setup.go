@@ -236,7 +236,7 @@ func (c *cli) setupDir(r *proto.SetupReport, installer setupInstaller, dir strin
 		return
 	}
 	for _, target := range installer.SetupTargets(dir, env) {
-		if (target.Kind == proto.SetupHooks || target.Kind == proto.SetupNotify) && flags["no-hooks"] || target.Kind == proto.SetupDocs && flags["no-docs"] {
+		if (target.Kind == proto.SetupHooks || target.Kind == proto.SetupNotify || target.Kind == proto.SetupRules) && flags["no-hooks"] || target.Kind == proto.SetupDocs && flags["no-docs"] {
 			continue
 		}
 		r.Targets = append(r.Targets, setupFile(agent, path.Join(dir, target.Name), r.Mode, target, expectations[path.Join(dir, target.Name)]))
@@ -507,6 +507,7 @@ func setupMessage(err error) string {
 		proto.SetupMessageCodexTopLevel,
 		proto.SetupMessageCodexHookType,
 		proto.SetupMessageCodexNotify,
+		proto.SetupMessageCodexRulesConflict,
 		proto.SetupMessagePiConflict,
 		proto.SetupMessageTmuxConflict,
 		proto.SetupMessageTmuxMissing,

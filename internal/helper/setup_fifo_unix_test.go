@@ -83,6 +83,7 @@ func TestSetupFIFOReportsComplete(t *testing.T) {
 		{name: "tmux-extra", file: ".config/tmux/tmux.conf", kind: proto.SetupTmux, extra: true},
 		{name: "codex-config", file: ".codex/config.toml", kind: proto.SetupNotify, agent: proto.AgentCodex},
 		{name: "codex-hooks", file: ".codex/hooks.json", kind: proto.SetupHooks, agent: proto.AgentCodex},
+		{name: "codex-rules", file: ".codex/rules/phroura.rules", kind: proto.SetupRules, agent: proto.AgentCodex},
 		{name: "codex-docs", file: ".codex/AGENTS.md", kind: proto.SetupDocs, agent: proto.AgentCodex},
 		{name: "claude-hooks", file: ".claude/settings.json", kind: proto.SetupHooks, agent: proto.AgentClaude},
 		{name: "claude-docs", file: ".claude/skills/phroura/SKILL.md", kind: proto.SetupDocs, agent: proto.AgentClaude},
@@ -133,7 +134,7 @@ func TestSetupFIFOReportsComplete(t *testing.T) {
 			if err := json.Unmarshal(stdout.Bytes(), &r); err != nil {
 				t.Fatalf("incomplete report: %v", err)
 			}
-			want := 10
+			want := 11
 			if tc.extra {
 				want++
 			}

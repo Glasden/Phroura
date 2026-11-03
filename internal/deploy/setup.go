@@ -287,7 +287,7 @@ func validSetupReport(r proto.SetupReport, o SetupOptions) bool {
 
 func validSetupChanges(t proto.SetupTarget, configDir string) bool {
 	jsonFile := t.Kind == proto.SetupHooks && (t.Agent == proto.AgentClaude || t.Agent == proto.AgentCodex)
-	ownFile := t.Kind == proto.SetupDocs || t.Kind == proto.SetupHooks && t.Agent == proto.AgentPi
+	ownFile := t.Kind == proto.SetupDocs || t.Kind == proto.SetupHooks && t.Agent == proto.AgentPi || t.Kind == proto.SetupRules && t.Agent == proto.AgentCodex
 	for direction, changes := range [][]proto.SetupChange{t.Add, t.Remove} {
 		if !proto.ValidSetupChanges(changes) {
 			return false

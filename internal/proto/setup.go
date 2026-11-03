@@ -43,6 +43,7 @@ const (
 	SetupTmux      = "tmux"
 	SetupHooks     = "hooks"
 	SetupNotify    = "notify" // Codex's notify line in config.toml
+	SetupRules     = "rules"  // Codex's owned rules/phroura.rules file
 	SetupDocs      = "docs"
 	SetupDirectory = "directory"
 	SetupOK        = "ok"
@@ -291,6 +292,7 @@ const (
 	SetupMessageCodexTopLevel        = "unsupported Codex hooks top-level key"
 	SetupMessageCodexHookType        = "unsupported Codex hook type"
 	SetupMessageCodexNotify          = "Codex notify has only one slot; merge the existing notify command manually"
+	SetupMessageCodexRulesConflict   = "existing rules/phroura.rules was not written by phroura; rename or remove it"
 	SetupMessagePiConflict           = "existing extensions/phroura.ts was not written by phroura; rename or remove it"
 	SetupMessageTmuxConflict         = "conflicting tmux options"
 	SetupMessageTmuxMissing          = "tmux not installed"

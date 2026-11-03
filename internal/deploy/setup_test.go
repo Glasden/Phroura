@@ -197,7 +197,8 @@ func TestSetupReportAgentValidation(t *testing.T) {
 		{"changed during check", func(r *proto.SetupReport) { r.Targets[0].Changed = true }, false},
 		{"untrusted hooks", func(r *proto.SetupReport) { r.Targets[4].Status = proto.SetupUntrusted }, true},
 		{"untrusted notify", func(r *proto.SetupReport) { r.Targets[5].Status = proto.SetupUntrusted }, false},
-		{"untrusted docs", func(r *proto.SetupReport) { r.Targets[6].Status = proto.SetupUntrusted }, false},
+		{"untrusted rules", func(r *proto.SetupReport) { r.Targets[6].Status = proto.SetupUntrusted }, false},
+		{"untrusted docs", func(r *proto.SetupReport) { r.Targets[7].Status = proto.SetupUntrusted }, false},
 		{"untrusted directory", func(r *proto.SetupReport) {
 			r.Targets = append(r.Targets[2:], proto.SetupTarget{Agent: proto.AgentClaude, Kind: proto.SetupDirectory, Path: "/u/shared", Status: proto.SetupUntrusted, Action: proto.SetupNone})
 		}, false},
