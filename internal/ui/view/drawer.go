@@ -265,9 +265,32 @@ func (m *Model) sessionActivity(all bool) []Activity {
 	return out
 }
 
+// streamState is the activity stream's list, and the stream it showed:
+// the shown session's, or "\x00all" for every session's.
+type streamState struct {
+	list  ui.ListState
+	shown string
+	seen  bool
+}
+
+type streamKey struct{}
+
+// The identities of the stream's rows (ListState.Key): the setup card; an
+// entry, by its time and its place among the entries of the same time; a
+// pending card, by its request's ID. A row keeps its state as rows above
+// it come and go, and the list keeps its place.
+type (
+	streamSetup struct{}
+	streamEntry struct {
+		at int64
+		n  int
+	}
+	streamCard string
+)
+
 // activityPane is the activity stream: the drawer expanded, or the whole
-// island when it has no tabs (full). Entries come oldest first, standing on
-// the bottom, the pending cards after them.
+// island when it has no tabs (full). Entries come oldest first, the
+// pending cards after them.
 func activityPane(c *ui.Context, t *theme.Tokens, m *Model, full bool) {
 	tx := locales.In(c.Locale())
 	ui.Row(c).Height(t.Height.Row).Shrink(0).Padding(0, theme.Space(2.5), 0, theme.Space(4)).Gap(theme.Space(2.5)).
@@ -305,24 +328,52 @@ func activityPane(c *ui.Context, t *theme.Tokens, m *Model, full bool) {
 		})
 		return
 	}
-	// Oldest first, the pending cards last. It stands at the top: keeping
-	// the newest in view as entries come is the stream's to do with
-	// ui.List (FollowEnd), with the real stream.
-	ui.Scroll(c.Key("stream")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
-		ui.Column(c).Padding(theme.Space(2)).Gap(theme.Space(.5)).Children(func() {
-			// The host's first setup heads every session's stream (§9.13).
-			if m.Setup.Visible {
-				ui.Box(c.Key("setup")).Padding(0, 0, theme.Space(1.5), 0).Children(func() { setupCard(c, t, m) })
-			}
-			for i, a := range acts {
-				activityRow(c.Key(i), t, m, a)
-			}
-			for _, r := range pending {
-				ui.Box(c.Key(r.ID)).Padding(theme.Space(1.5), 0, 0, 0).Children(func() {
+	// Oldest first, the pending cards last, standing at the top while they
+	// fit. Past that the list follows its end, the newest in view as
+	// entries come, until the user scrolls up; scrolling back down, or
+	// showing another session's stream, follows it again.
+	holder := ui.Column(c.Key("stream")).Grow(1).Shrink(1).MinHeight(0)
+	st := ui.Local(holder, streamKey{}, func() streamState { return streamState{} })
+	shown := m.Shown
+	if m.Drawer.AllSessions {
+		shown = "\x00all"
+	}
+	if st.seen && st.shown != shown {
+		st.list.ScrollToEnd()
+	}
+	st.seen, st.shown = true, shown
+	// The host's first setup heads every session's stream (§9.13).
+	keys := make([]any, 0, len(acts)+len(pending)+1)
+	if m.Setup.Visible {
+		keys = append(keys, streamSetup{})
+	}
+	first := len(keys)
+	same := map[int64]int{}
+	for _, a := range acts {
+		at := a.Time.UnixNano()
+		keys = append(keys, streamEntry{at, same[at]})
+		same[at]++
+	}
+	cards := len(keys)
+	for _, r := range pending {
+		keys = append(keys, streamCard(r.ID))
+	}
+	st.list.FollowEnd = true
+	st.list.Key = func(i int) any { return keys[i] }
+	holder.Children(func() {
+		ui.List(c, &st.list, len(keys), func(i int) {
+			switch {
+			case i < first:
+				ui.Box(c).Padding(0, 0, theme.Space(1.5), 0).Children(func() { setupCard(c, t, m) })
+			case i < cards:
+				activityRow(c, t, m, acts[i-first])
+			default:
+				r := pending[i-cards]
+				ui.Box(c).Padding(theme.Space(1.5), 0, 0, 0).Children(func() {
 					requestCard(c, t, m, r, cardStream)
 				})
 			}
-		})
+		}).Grow(1).Shrink(1).MinHeight(0).Padding(theme.Space(2)).Gap(theme.Space(.5))
 	})
 }
 

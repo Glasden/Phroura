@@ -22,7 +22,7 @@ func Segmented(c *ui.Context, selected *int, labels []string, o ...Opt) ui.Eleme
 	s := t.Segmented
 	cfg := collect(o)
 	p := ui.SegmentedBase(c, selected, len(labels))
-	track := p.Track.Disabled(cfg.disabled).Padding(s.Padding).Radius(s.ItemRadius + s.Padding).
+	track := cfg.faded(p.Track.Disabled(cfg.disabled)).Padding(s.Padding).Radius(s.ItemRadius + s.Padding).
 		Background(s.Track)
 	slide := ui.ElementTransition{Match: segmentMatch{selected}, Duration: t.Motion.Base.Duration, Ease: t.Motion.Base.Ease}
 	track.Children(func() {
@@ -73,7 +73,7 @@ func Switch(c *ui.Context, on *bool, label string, o ...Opt) ui.Element {
 	t := theme.Of(c)
 	s := t.Switch
 	cfg := collect(o)
-	row := ui.SwitchBase(c, on).Disabled(cfg.disabled).Gap(theme.Space(3)).AlignItems(ui.Center)
+	row := cfg.faded(ui.SwitchBase(c, on).Disabled(cfg.disabled)).Gap(theme.Space(3)).AlignItems(ui.Center)
 	inset := (s.Height - s.Knob) / 2
 	fill, outline, knob, pose := ui.Transparent, s.OffBorder, s.KnobOff, ui.Pose{Scale: s.KnobOffScale}
 	if *on {

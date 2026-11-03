@@ -56,7 +56,7 @@ func FontPicker(c *ui.Context, selected *string, fonts []FontChoice, o ...Opt) u
 	t := theme.Of(c)
 	cfg := collect(o)
 	msgs := locales.In(c.Locale())
-	trigger := ui.ButtonBase(c).Disabled(cfg.disabled)
+	trigger := cfg.faded(ui.ButtonBase(c).Disabled(cfg.disabled))
 	st := ui.Local(trigger, fontPickerKey{}, func() fontPickerState { return fontPickerState{hi: -1} })
 	if trigger.Clicked() {
 		st.open = !st.open

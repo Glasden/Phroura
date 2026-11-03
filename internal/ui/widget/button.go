@@ -39,7 +39,7 @@ func dressButton(c *ui.Context, b ui.Element, kind ButtonKind, label string, cfg
 	if cfg.compact {
 		h, glyph = t.Height.Compact, t.Icon.Small
 	}
-	b = b.Disabled(cfg.disabled).Height(h).Padding(0, theme.Space(3)).
+	b = cfg.faded(b.Disabled(cfg.disabled)).Height(h).Padding(0, theme.Space(3)).
 		Gap(theme.Space(1.5)).Radius(t.Button.Radius)
 	paintButton(b, t, buttonStyle(t, kind), kind != Ghost && kind != Danger)
 	return b.Children(func() {
@@ -66,7 +66,7 @@ func dressIconButton(c *ui.Context, b ui.Element, icon icons.Name, label string,
 	if cfg.compact {
 		h, glyph = t.Height.Compact, t.Icon.Small
 	}
-	b = b.Disabled(cfg.disabled).Size(h, h).Radius(t.Button.Radius).
+	b = cfg.faded(b.Disabled(cfg.disabled)).Size(h, h).Radius(t.Button.Radius).
 		Label(label).Tooltip(label)
 	paintButton(b, t, t.Button.Ghost, false)
 	return b.Children(func() { icons.Icon(c, icon, glyph) })

@@ -26,7 +26,7 @@ func Select[T comparable](c *ui.Context, selected *T, options []Option[T], o ...
 	t := theme.Of(c)
 	cfg := collect(o)
 	sel := ui.SelectBase(c, selected)
-	trigger := fieldTrigger(t, sel.Trigger.Disabled(cfg.disabled), sel.Open())
+	trigger := fieldTrigger(t, cfg.faded(sel.Trigger.Disabled(cfg.disabled)), sel.Open())
 	label := ""
 	for _, op := range options {
 		if op.Value == *selected {

@@ -39,7 +39,7 @@ func requestCard(c *ui.Context, t *theme.Tokens, m *Model, r *Request, place car
 	cd := t.Card
 	card := ui.Column(c.Key(r.ID)).Padding(theme.Space(3)).Gap(theme.Space(2)).Radius(cd.Radius).Background(cd.Background)
 	if r.Expired {
-		card = card.Border(1, t.Color.Hairline).Opacity(t.Opacity.Dim)
+		card = card.Border(1, t.Color.Hairline)
 	} else {
 		card = card.Border(1, cd.Border)
 	}
@@ -48,25 +48,79 @@ func requestCard(c *ui.Context, t *theme.Tokens, m *Model, r *Request, place car
 			card = card.Shadow(s.X, s.Y, s.Blur, s.Spread, s.Color)
 		}
 	}
-	armed := c.Now().Sub(r.Arrived) >= cd.ArmDelay
-	if !armed {
+	base := ui.Animation{Duration: t.Motion.Base.Duration, Ease: t.Motion.Base.Ease}
+	// The card fades in as it comes, over Motion.Base: timed from its
+	// arrival rather than from its element, so that a card built again,
+	// as the drawer expands or the stream scrolls back to it, shows at
+	// once.
+	if fresh := ui.Local(card, cardFreshKey{}, func() bool { return true }); *fresh {
+		*fresh = false
+		if c.Now().Sub(r.Arrived) < base.Duration {
+			card.Jump(cardEnterKey{}, 0)
+		}
+	}
+	opacity := card.AnimateTo(cardEnterKey{}, 1, base)
+	if r.Expired {
+		opacity *= t.Opacity.Dim
+	}
+	if opacity < 1 {
+		card = card.Opacity(opacity)
+	}
+	a := arm{on: c.Now().Sub(r.Arrived) >= cd.ArmDelay, fade: 1}
+	if !a.on {
 		c.After(cd.ArmDelay - c.Now().Sub(r.Arrived))
+		card.Jump(cardArmKey{}, t.Opacity.Disabled)
+	} else {
+		a.fade = card.AnimateTo(cardArmKey{}, 1, base)
 	}
 	card.Children(func() {
-		cardHead(c, t, m, r, place, armed)
+		cardHead(c, t, m, r, place, a)
 		if r.Expired {
 			expiredBody(c, t, r)
 			return
 		}
 		switch r.Kind {
 		case ReqConfirm:
-			confirmBody(c, t, m, r, armed)
+			confirmBody(c, t, m, r, a)
 		case ReqSecret:
-			secretBody(c, t, m, r, armed)
+			secretBody(c, t, m, r, a)
 		case ReqPick:
-			pickBody(c, t, m, r, armed)
+			pickBody(c, t, m, r, a)
 		}
 	})
+}
+
+// The keys of a card's own state: whether its element is new, and the
+// opacities it fades in with, the card's and its controls'.
+type (
+	cardFreshKey struct{}
+	cardEnterKey struct{}
+	cardArmKey   struct{}
+)
+
+// arm is a card's guard against misclicks (§3.2 rule 8): none of its
+// controls takes the pointer until Card.ArmDelay after it arrives, mygo
+// drawing them at half opacity meanwhile; then they fade into their
+// enabled look over Motion.Base, fade going from Opacity.Disabled to 1
+// (§9.1). The card fades its controls only, not itself: its text was
+// never dimmed.
+type arm struct {
+	on   bool
+	fade float32
+}
+
+// opt is the option of a card's widget: disabled until the card arms,
+// fading in after.
+func (a arm) opt() widget.Opt { return widget.Arming(a.on, a.fade) }
+
+// of disables a control built without a widget until the card arms, and
+// fades it in after, as opt does a widget.
+func (a arm) of(e ui.Element) ui.Element {
+	e = e.Disabled(!a.on)
+	if a.on && a.fade < 1 {
+		e = e.Opacity(a.fade)
+	}
+	return e
 }
 
 // cardHead is a card's first lines: what it asks of the user, how long it
@@ -74,7 +128,7 @@ func requestCard(c *ui.Context, t *theme.Tokens, m *Model, r *Request, place car
 // off; then where it comes from. The origin has a line of its own: on the
 // 360-wide floating card it would not fit beside the rest, and its
 // directory is what tells the user which agent asks (§3.2 rule 7).
-func cardHead(c *ui.Context, t *theme.Tokens, m *Model, r *Request, place cardPlace, armed bool) {
+func cardHead(c *ui.Context, t *theme.Tokens, m *Model, r *Request, place cardPlace, a arm) {
 	tx := locales.In(c.Locale())
 	small := t.Type.Caption
 	ui.Column(c).Gap(theme.Space(.5)).Children(func() {
@@ -111,10 +165,10 @@ func cardHead(c *ui.Context, t *theme.Tokens, m *Model, r *Request, place cardPl
 			if place != cardPeek {
 				return
 			}
-			if widget.IconButton(c, icons.ChevronUp, tx.DrawerExpand(), widget.Compact(), widget.Disabled(!armed)).Shrink(0).Clicked() {
+			if widget.IconButton(c, icons.ChevronUp, tx.DrawerExpand(), widget.Compact(), a.opt()).Shrink(0).Clicked() {
 				m.expandDrawer(c)
 			}
-			if widget.Button(c, widget.Ghost, tx.CardLater(), widget.Compact(), widget.Disabled(!armed)).Shrink(0).Clicked() {
+			if widget.Button(c, widget.Ghost, tx.CardLater(), widget.Compact(), a.opt()).Shrink(0).Clicked() {
 				if m.Drawer.Later == nil {
 					m.Drawer.Later = map[string]bool{}
 				}
@@ -225,7 +279,7 @@ func urlText(c *ui.Context, t *theme.Tokens, raw string, style theme.TextStyle, 
 }
 
 // confirmBody is a confirmation card's content (§9.3).
-func confirmBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, armed bool) {
+func confirmBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 	tx := locales.In(c.Locale())
 	q := r.Confirm
 	if q == nil {
@@ -259,7 +313,7 @@ func confirmBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, armed boo
 				param(c, t, kv[0], func() { mono(c, t, kv[1], t.Type.Small, t.Color.TextSecondary) })
 			}
 			if q.Why != "" {
-				param(c, t, tx.CardWhy(), func() { why(c, t, r, q.Why, true, armed) })
+				param(c, t, tx.CardWhy(), func() { why(c, t, r, q.Why, true, a) })
 			}
 		})
 	}
@@ -274,14 +328,14 @@ func confirmBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, armed boo
 		notice(c, t, icons.ShieldAlert, t.Color.Danger, tx.ConfirmExecutableNote())
 	}
 	ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Start).Padding(theme.Space(.5), 0, 0, 0).Children(func() {
-		if widget.Button(c, widget.Primary, tx.CardAllow(), widget.Disabled(!armed)).Clicked() {
+		if widget.Button(c, widget.Primary, tx.CardAllow(), a.opt()).Clicked() {
 			m.decide(c, Action{Kind: DoAllow, Request: r.ID})
 		}
 		if q.Grant != "" && q.Method != ConfirmDownloadOpen && q.Method != ConfirmExecutable {
 			// Start-aligned: the button keeps its width, whatever the
 			// scope under it.
 			ui.Column(c).Gap(theme.Space(1)).Shrink(1).MinWidth(0).AlignItems(ui.Start).Children(func() {
-				if widget.Button(c, widget.Secondary, tx.CardAllowAlways(), widget.Disabled(!armed)).Clicked() {
+				if widget.Button(c, widget.Secondary, tx.CardAllowAlways(), a.opt()).Clicked() {
 					m.decide(c, Action{Kind: DoAllowAlways, Request: r.ID})
 				}
 				grant := tx.CardGrant(textsafe.Line(q.Grant, 48))
@@ -292,7 +346,7 @@ func confirmBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, armed boo
 			})
 		}
 		grow(c)
-		if widget.Button(c, widget.Ghost, tx.CardDeny(), widget.Disabled(!armed)).Clicked() {
+		if widget.Button(c, widget.Ghost, tx.CardDeny(), a.opt()).Clicked() {
 			m.decide(c, Action{Kind: DoDeny, Request: r.ID})
 		}
 	})
@@ -304,7 +358,7 @@ const whyLines = 6
 
 // why shows an agent's reason, quoted when quote is set: at most whyLines
 // lines, with a button showing the rest when it may be longer.
-func why(c *ui.Context, t *theme.Tokens, r *Request, s string, quote bool, armed bool) {
+func why(c *ui.Context, t *theme.Tokens, r *Request, s string, quote bool, a arm) {
 	tx := locales.In(c.Locale())
 	s = textsafe.Block(s, 500)
 	if quote {
@@ -322,7 +376,7 @@ func why(c *ui.Context, t *theme.Tokens, r *Request, s string, quote bool, armed
 		if r.WhyOpen {
 			label = tx.CardWhyLess()
 		}
-		if widget.Button(c, widget.Ghost, label, widget.Compact(), widget.Disabled(!armed)).Clicked() {
+		if widget.Button(c, widget.Ghost, label, widget.Compact(), a.opt()).Clicked() {
 			r.WhyOpen = !r.WhyOpen
 		}
 	})
@@ -392,7 +446,7 @@ func expiredBody(c *ui.Context, t *theme.Tokens, r *Request) {
 }
 
 // secretBody is a private input card's content (§9.4).
-func secretBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, armed bool) {
+func secretBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 	tx := locales.In(c.Locale())
 	s := r.Secret
 	if s == nil {
@@ -401,7 +455,7 @@ func secretBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, armed bool
 	ui.Column(c).Gap(theme.Space(1)).Children(func() {
 		text(c, tx.CardSecretAsk(textsafe.Line(r.Agent, 32), textsafe.Line(r.Session, 48), len(s.Names)), t.Type.Title, t.Color.Text).MinWidth(0)
 		text(c, tx.CardWhyAgent(), t.Type.Caption, t.Color.TextMuted).Padding(theme.Space(1), 0, 0, 0)
-		why(c, t, r, s.Why, false, armed)
+		why(c, t, r, s.Why, false, a)
 	})
 	for i := range s.Names {
 		n := &s.Names[i]
@@ -414,13 +468,13 @@ func secretBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, armed bool
 					if n.Update {
 						choice = 1
 					}
-					widget.Segmented(c, &choice, []string{tx.SecretKeep(), tx.SecretUpdate()}, widget.Disabled(!armed))
+					widget.Segmented(c, &choice, []string{tx.SecretKeep(), tx.SecretUpdate()}, a.opt())
 					n.Update = choice == 1
 					text(c, tx.SecretSavedOn(day(c.Locale(), n.Saved)), t.Type.Caption, t.Color.TextMuted).Shrink(0)
 				})
 			}
 			if n.Saved.IsZero() || n.Update {
-				secretField(c, t, n, name, armed)
+				secretField(c, t, n, name, a)
 			}
 		})
 	}
@@ -431,7 +485,7 @@ func secretBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, armed bool
 			if s.Global {
 				scope = 1
 			}
-			widget.Segmented(c, &scope, []string{tx.SecretScopeSession(), tx.SecretScopeGlobal()}, widget.Disabled(!armed))
+			widget.Segmented(c, &scope, []string{tx.SecretScopeSession(), tx.SecretScopeGlobal()}, a.opt())
 			s.Global = scope == 1
 		})
 		ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
@@ -446,7 +500,7 @@ func secretBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, armed bool
 				{Value: 24 * time.Hour, Label: tx.SecretExpiryDay()},
 				{Value: 7 * 24 * time.Hour, Label: tx.SecretExpiryWeek()},
 			}
-			widget.Select(c, &exp, opts, widget.Disabled(!armed))
+			widget.Select(c, &exp, opts, a.opt())
 			s.Expiry = exp
 		})
 	})
@@ -458,10 +512,10 @@ func secretBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, armed bool
 		if s.Error != "" {
 			save = tx.SecretRetry()
 		}
-		if widget.Button(c, widget.Primary, save, widget.Disabled(!armed)).Clicked() {
+		if widget.Button(c, widget.Primary, save, a.opt()).Clicked() {
 			m.decide(c, Action{Kind: DoSaveSecret, Request: r.ID})
 		}
-		if widget.Button(c, widget.Ghost, tx.DialogCancel(), widget.Disabled(!armed)).Clicked() {
+		if widget.Button(c, widget.Ghost, tx.DialogCancel(), a.opt()).Clicked() {
 			m.decide(c, Action{Kind: DoCancel, Request: r.ID})
 		}
 	})
@@ -473,7 +527,7 @@ func secretBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, armed bool
 
 // secretField is a masked field for a value, with the eye that shows it
 // for revealFor (§9 inputs). Agents cannot fill it in.
-func secretField(c *ui.Context, t *theme.Tokens, n *SecretName, name string, armed bool) {
+func secretField(c *ui.Context, t *theme.Tokens, n *SecretName, name string, a arm) {
 	tx := locales.In(c.Locale())
 	shown := c.Now().Before(n.RevealUntil)
 	if shown {
@@ -481,8 +535,8 @@ func secretField(c *ui.Context, t *theme.Tokens, n *SecretName, name string, arm
 	}
 	ui.Row(c).Height(t.Height.Field).Radius(t.Radius.Md).Background(t.Color.Raised).Border(1, t.Color.Border).
 		Padding(0, theme.Space(1), 0, theme.Space(2.5)).Gap(theme.Space(1)).AlignItems(ui.Center).Children(func() {
-		in := ui.TextInputBase(c, &n.Value).Grow(1).Shrink(1).MinWidth(0).Font(t.Font.Mono).
-			FontSize(t.Type.Small.Size).Label(name).Disabled(!armed)
+		in := a.of(ui.TextInputBase(c, &n.Value)).Grow(1).Shrink(1).MinWidth(0).Font(t.Font.Mono).
+			FontSize(t.Type.Small.Size).Label(name)
 		if !shown {
 			in.Password()
 		}
@@ -490,7 +544,7 @@ func secretField(c *ui.Context, t *theme.Tokens, n *SecretName, name string, arm
 		if shown {
 			eye, label = icons.EyeOff, tx.SecretHide()
 		}
-		if widget.IconButton(c, eye, label, widget.Compact(), widget.Disabled(!armed)).Clicked() {
+		if widget.IconButton(c, eye, label, widget.Compact(), a.opt()).Clicked() {
 			if shown {
 				n.RevealUntil = time.Time{}
 			} else {
@@ -512,13 +566,13 @@ func pickAccept(tx locales.Messages, p *Pick) string {
 // pickBody is a file pick card's content (§9.5): the agent's reason, the
 // files being sent with their progress, and the button that opens the
 // system's file dialog, which nothing opens but the user (§8 rule 5).
-func pickBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, armed bool) {
+func pickBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 	tx := locales.In(c.Locale())
 	p := r.Pick
 	if p == nil {
 		return
 	}
-	why(c, t, r, p.Why, true, armed)
+	why(c, t, r, p.Why, true, a)
 	ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
 		icon(c, icons.Paperclip, t.Icon.Small-2, t.Color.TextMuted)
 		text(c, pickAccept(tx, p), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
@@ -548,11 +602,11 @@ func pickBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, armed bool) 
 		if len(p.Files) > 0 {
 			label = tx.CardPickMore()
 		}
-		if widget.Button(c, widget.Secondary, label, widget.Disabled(!armed)).Clicked() {
+		if widget.Button(c, widget.Secondary, label, a.opt()).Clicked() {
 			m.do(Action{Kind: DoPickFiles, Request: r.ID})
 		}
 		grow(c)
-		if widget.Button(c, widget.Ghost, tx.DialogCancel(), widget.Disabled(!armed)).Clicked() {
+		if widget.Button(c, widget.Ghost, tx.DialogCancel(), a.opt()).Clicked() {
 			m.decide(c, Action{Kind: DoCancel, Request: r.ID})
 		}
 	})
