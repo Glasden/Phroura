@@ -51,7 +51,7 @@ type Shell struct {
 	started, shutdown, selected bool
 	stateLoaded, configLoaded   bool
 	configGeneration            uint64
-	portPreferences             map[string]portPreferences
+	closeConfirmed              bool
 	// state is published by the initial loader before it closes
 	// stateOpened, and before its Post.
 	state         *localstate.State
@@ -183,9 +183,7 @@ func (s *Shell) loadHosts(initial bool) {
 				s.hosts.ConfigProblem = problem
 			}
 			s.updateHosts()
-			// Settings storage is pending; connecting the last host is
-			// always enabled for now (DESIGN §11.2).
-			if initial && !s.selected && s.o.Host == "" && s.state != nil {
+			if initial && !s.selected && s.o.Host == "" && s.state != nil && s.Model().Settings.ConnectLast {
 				if recent := s.state.Recent(); len(recent) > 0 {
 					s.Connect(recent[0].Target)
 				}
@@ -291,18 +289,9 @@ func (s *Shell) Connect(target string) {
 		}
 	}
 	a := New(o)
-	// Switching hosts replaces App; keep this run's port choices in the window.
-	if s.portPreferences == nil {
-		s.portPreferences = map[string]portPreferences{}
-	}
-	key := strings.ToLower(target)
-	prefs, ok := s.portPreferences[key]
-	if !ok {
-		prefs = portPreferences{ignored: map[int]bool{}, muted: map[int]bool{}}
-		s.portPreferences[key] = prefs
-	}
-	a.ignoredPorts, a.mutedPorts = prefs.ignored, prefs.muted
 	a.m.Panes, a.m.Page, a.m.Settings = previous.Panes, previous.Page, previous.Settings
+	a.m.Settings.Secrets = view.Secrets{State: view.SecretsIdle}
+	a.m.Closing = previous.Closing
 	a.m.Do, a.m.Hosts = s.do, s.hosts
 	s.app = a
 	a.Start()
@@ -331,6 +320,24 @@ func (s *Shell) do(action view.Action) {
 		return
 	}
 	switch action.Kind {
+	case view.DoCloseWindow:
+		// After the frame that asked: closing destroys the window that
+		// frame is being built in.
+		s.closeConfirmed = true
+		s.o.App.Platform.Post(s.o.App.Platform.Close)
+	case view.DoTestNotification:
+		testNotification(s.o.App.Platform, func() {
+			if !s.shutdown {
+				s.o.App.Platform.Activate()
+				s.Model().Page = view.PageMain
+			}
+		})
+	case view.DoSecretsLoad, view.DoSecretDelete:
+		if s.app != nil {
+			s.app.do(action)
+		} else {
+			s.Model().Settings.Secrets = view.Secrets{State: view.SecretsFailed}
+		}
 	case view.DoSetupDismiss, view.DoSetupRestore:
 		if s.app == nil {
 			return
@@ -432,4 +439,13 @@ func (s *Shell) logf(format string, args ...any) {
 	if s.o.App.Logf != nil {
 		s.o.App.Logf(format, args...)
 	}
+}
+
+// BeforeClose lets the view ask once before the native window closes.
+func (s *Shell) BeforeClose() bool {
+	if !s.Model().Settings.ConfirmClose || s.closeConfirmed {
+		return true
+	}
+	s.Model().Closing = true
+	return false
 }

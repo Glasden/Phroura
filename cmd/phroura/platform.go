@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,7 +20,8 @@ import (
 // platform is the app's way to mygo's window (app.Platform). win is set on
 // the main thread before the app starts, and read only after.
 type platform struct {
-	win *mygo.Window
+	win               *mygo.Window
+	notificationShown <-chan struct{} // UI thread; preserves replacement order.
 }
 
 func (p *platform) Post(fn func()) { p.win.Update(fn) }
@@ -128,3 +130,36 @@ func fallbackDownloadsDirectory() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, "Downloads")
 }
+
+func (p *platform) Notify(n app.Notification) {
+	note := mygo.NewNotification(mygo.NotificationOptions{ID: n.ID, Title: n.Title, Body: n.Body})
+	note.OnClick(func() {
+		p.win.Update(func() {
+			if n.OnClick != nil {
+				n.OnClick()
+			}
+		})
+	})
+	previous := p.notificationShown
+	shown := make(chan struct{})
+	p.notificationShown = shown
+	go func() {
+		defer close(shown)
+		if previous != nil {
+			<-previous
+		}
+		if err := note.Show(); err != nil {
+			log.Printf("notification failed (%T)", err)
+		}
+	}()
+}
+
+func (p *platform) Focused() bool { return p.win.IsFocused() }
+func (p *platform) Activate() {
+	if p.win.IsMinimized() {
+		p.win.Restore()
+	}
+	p.win.Show()
+	p.win.Focus()
+}
+func (p *platform) Close() { p.win.Close() }

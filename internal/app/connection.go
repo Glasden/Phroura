@@ -48,8 +48,9 @@ type connection struct {
 	retiring    bool          // UI thread; cleanup is owned by App.workers after removal
 	closeOnce   sync.Once
 	// Port history survives serve restarts, but belongs to this SSH connection.
-	portsReady bool
-	ports      map[int]view.Port // UI thread; includes ports no longer listening
+	portsSnapshot proto.PortsSnapshot
+	portsReady    bool
+	ports         map[int]view.Port // UI thread; includes ports no longer listening
 	// restore reopens the tabs of the connection this one replaced, once
 	// its helper is checked (ADR-0005's order); nil when nothing waits.
 	// UI thread.
@@ -113,8 +114,10 @@ func (a *App) Start() {
 		a.logf("invalid host or tmux session name")
 		return
 	}
+	a.syncSettings()
 	a.mu.Lock()
-	settings := conn.DefaultSettings()
+	settings := reconnectSettings(a.m.Settings)
+	a.appliedReconnect = settings
 	a.manager = conn.New(conn.Options{
 		Settings: &settings,
 		Dial: func(ctx context.Context, _ bool) (*ssh.Client, error) {
@@ -211,6 +214,7 @@ func (a *App) onState(s conn.State) {
 func (a *App) disconnect() {
 	a.invalidatePermissionRoutes()
 	a.m.Ports, a.m.PortPrompt = nil, 0
+	a.m.Settings.Secrets = view.Secrets{State: view.SecretsIdle}
 	a.m.Host.Latency = 0
 	a.m.ChannelA = view.ChanAPending
 	a.m.Helper = view.Helper{}
@@ -304,6 +308,7 @@ func (a *App) onConnected(client *ssh.Client, _ bool) {
 		}
 		a.current = c
 		a.m.Ports, a.m.PortPrompt = nil, 0
+		a.m.Settings.Secrets = view.Secrets{State: view.SecretsIdle}
 		if old != nil {
 			// ADR-0005's order: the helper, then the tabs. The helper's
 			// check and upload take SSH sessions of their own, which tabs

@@ -110,6 +110,7 @@ func (a *App) startServe(c *connection, helper string) {
 				a.o.Platform.Post(func() {
 					if a.live(c) {
 						a.loadHistory(c)
+						a.loadSecrets()
 						a.watchesReady(c)
 					}
 				})

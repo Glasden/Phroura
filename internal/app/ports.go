@@ -9,22 +9,12 @@ import (
 	"phroura/internal/ui/view"
 )
 
-// portPreferences stays in memory for the window's lifetime, by host.
-type portPreferences struct {
-	ignored, muted map[int]bool
-}
-
 // ephemeralPorts is where Linux's default local port range starts.
 const ephemeralPorts = 32768
 
-// These infrastructure services are rarely a development preview.
-func defaultIgnoredPort(port int) bool {
-	switch port {
-	case 22, 25, 53, 111, 631, 3306, 5432, 6379, 9200, 11211, 27017:
-		return true
-	}
-	return false
-}
+// These infrastructure services are rarely a development preview; the
+// Ports settings name the same list.
+func defaultIgnoredPort(port int) bool { return slices.Contains(view.DefaultIgnoredPorts, port) }
 
 // applyPorts merges listening addresses by port number. History belongs to
 // the SSH connection: restarting serve must not establish another baseline.
@@ -33,6 +23,11 @@ func (a *App) applyPorts(c *connection, snapshot proto.PortsSnapshot) {
 	if !a.live(c) {
 		return
 	}
+	c.portsSnapshot = snapshot
+	a.filterPorts(c, snapshot, false)
+}
+
+func (a *App) filterPorts(c *connection, snapshot proto.PortsSnapshot, baseline bool) {
 	if c.ports == nil {
 		c.ports = map[int]view.Port{}
 	}
@@ -41,14 +36,17 @@ func (a *App) applyPorts(c *connection, snapshot proto.PortsSnapshot) {
 	var fresh []int
 	for _, p := range snapshot.Ports {
 		if p.Port < 1 || p.Port > 65535 || p.PID == nil || *p.PID <= 0 ||
-			defaultIgnoredPort(p.Port) || a.ignoredPorts[p.Port] || seen[p.Port] {
+			defaultIgnoredPort(p.Port) || slices.Contains(a.m.Settings.IgnoredPorts, p.Port) || seen[p.Port] {
 			continue
 		}
 		seen[p.Port] = true
 		v, known := c.ports[p.Port]
 		v.Remote = p.Port
 		v.Process, v.Command, v.Dir = portText(p.Process), portText(p.Cmdline), portText(p.CWD)
-		if !known && c.portsReady {
+		if baseline && a.visiblePort(p.Port) == nil {
+			v.New = false
+		}
+		if !known && c.portsReady && !baseline {
 			v.New = true
 			fresh = append(fresh, p.Port)
 		}
@@ -58,7 +56,7 @@ func (a *App) applyPorts(c *connection, snapshot proto.PortsSnapshot) {
 	c.portsReady = true
 	slices.SortFunc(ports, func(a, b view.Port) int { return a.Remote - b.Remote })
 	a.m.Ports = ports
-	if !seen[a.m.PortPrompt] {
+	if !seen[a.m.PortPrompt] || !a.m.Settings.PromptPorts || slices.Contains(a.m.Settings.MutedPorts, a.m.PortPrompt) {
 		a.m.PortPrompt = 0
 	}
 	// Snapshots have no arrival order within them. Ascending port order
@@ -71,7 +69,7 @@ func (a *App) applyPorts(c *connection, snapshot proto.PortsSnapshot) {
 		if port >= ephemeralPorts {
 			continue
 		}
-		if !a.mutedPorts[port] {
+		if a.m.Settings.PromptPorts && !slices.Contains(a.m.Settings.MutedPorts, port) {
 			a.m.PortPrompt = port
 		}
 		a.forwardPort(c, port, false)
@@ -199,16 +197,10 @@ func (a *App) portAction(action view.Action) {
 		return
 	}
 	if action.Kind == view.DoPortIgnore {
-		if a.ignoredPorts == nil {
-			a.ignoredPorts = map[int]bool{}
-		}
-		a.ignoredPorts[port] = true
+		a.m.Settings.IgnoredPorts = normalizedPorts(append(a.m.Settings.IgnoredPorts, port))
 		a.m.Ports = slices.DeleteFunc(a.m.Ports, func(p view.Port) bool { return p.Remote == port })
 	} else {
-		if a.mutedPorts == nil {
-			a.mutedPorts = map[int]bool{}
-		}
-		a.mutedPorts[port] = true
+		a.m.Settings.MutedPorts = normalizedPorts(append(a.m.Settings.MutedPorts, port))
 	}
 	a.dismissPortPrompt(port)
 }
@@ -229,5 +221,17 @@ func (a *App) syncPortPreviews() {
 				break
 			}
 		}
+	}
+}
+
+func (a *App) syncPortSettings() {
+	if !slices.Equal(a.appliedIgnoredPorts, a.m.Settings.IgnoredPorts) {
+		a.appliedIgnoredPorts = slices.Clone(a.m.Settings.IgnoredPorts)
+		if c := a.current; c != nil && a.live(c) && c.portsReady {
+			a.filterPorts(c, c.portsSnapshot, true)
+		}
+	}
+	if !a.m.Settings.PromptPorts || slices.Contains(a.m.Settings.IgnoredPorts, a.m.PortPrompt) || slices.Contains(a.m.Settings.MutedPorts, a.m.PortPrompt) {
+		a.m.PortPrompt = 0
 	}
 }

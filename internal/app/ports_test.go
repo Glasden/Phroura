@@ -308,11 +308,55 @@ func TestPortPreferencesSurviveHostSwitch(t *testing.T) {
 	s.app.do(view.Action{Kind: view.DoPortIgnore, Port: 30151})
 	s.app.do(view.Action{Kind: view.DoPortMute, Port: 30152})
 	s.Connect("second")
-	if s.app.ignoredPorts[30151] || s.app.mutedPorts[30152] {
-		t.Fatal("port choices leaked to another host")
+	if !reflect.DeepEqual(s.app.m.Settings.IgnoredPorts, []int{30151}) || !reflect.DeepEqual(s.app.m.Settings.MutedPorts, []int{30152}) {
+		t.Fatal("global port preferences lost on host switch")
 	}
 	s.Connect("FIRST")
-	if !s.app.ignoredPorts[30151] || !s.app.mutedPorts[30152] {
+	if !reflect.DeepEqual(s.app.m.Settings.IgnoredPorts, []int{30151}) || !reflect.DeepEqual(s.app.m.Settings.MutedPorts, []int{30152}) {
 		t.Fatal("host switch forgot this run's port choices")
+	}
+}
+
+func TestPortSettingsUnignoreUsesBaseline(t *testing.T) {
+	a, p, _ := startPortsApp(t, nil, &portDialer{})
+	a.m.Settings.IgnoredPorts = []int{30161}
+	a.AfterFrame()
+	a.applyPorts(a.current, proto.PortsSnapshot{Ports: []proto.Port{ownedPort(30161, "::1")}})
+	if len(a.m.Ports) != 0 || len(a.current.tunnels.List()) != 0 {
+		t.Fatal("ignored port shown or forwarded")
+	}
+	a.m.Settings.IgnoredPorts = nil
+	a.AfterFrame()
+	v := a.visiblePort(30161)
+	if v == nil || v.New || v.Local != 0 || a.m.PortPrompt != 0 || len(a.current.tunnels.List()) != 0 {
+		t.Fatal("unignored port treated as newly discovered")
+	}
+	a.do(view.Action{Kind: view.DoPortPreview, Port: 30161})
+	until(t, p.drain, func() bool { return a.visiblePort(30161).Local != 0 })
+	a.m.PortPrompt = 30161
+	a.m.Settings.MutedPorts = []int{30161}
+	a.AfterFrame()
+	if a.m.PortPrompt != 0 {
+		t.Fatal("muted prompt stayed open")
+	}
+	a.m.Settings.IgnoredPorts = []int{30161}
+	a.AfterFrame()
+	if a.visiblePort(30161) != nil || len(a.current.tunnels.List()) != 1 {
+		t.Fatal("ignoring port kept row or closed existing tunnel")
+	}
+	a.m.Settings.IgnoredPorts = nil
+	a.AfterFrame()
+	if v := a.visiblePort(30161); v == nil || v.New || v.Local == 0 || a.m.PortPrompt != 0 {
+		t.Fatal("unignoring forgot existing tunnel")
+	}
+}
+
+func TestPortsPromptDisabledStillForwards(t *testing.T) {
+	a, p, _ := startPortsApp(t, nil, &portDialer{})
+	a.m.Settings.PromptPorts = false
+	a.applyPorts(a.current, proto.PortsSnapshot{Ports: []proto.Port{ownedPort(30162, "::1")}})
+	until(t, p.drain, func() bool { return a.visiblePort(30162).Local != 0 })
+	if a.m.PortPrompt != 0 || !a.visiblePort(30162).New {
+		t.Fatal("disabled prompt affected discovery or still prompted")
 	}
 }

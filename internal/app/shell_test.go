@@ -19,6 +19,7 @@ import (
 
 	"phroura/internal/chana"
 	"phroura/internal/conn"
+	"phroura/internal/localsettings"
 	"phroura/internal/localstate"
 	"phroura/internal/proto"
 	"phroura/internal/sshx"
@@ -575,5 +576,38 @@ func TestShellTeardownDuringLoad(t *testing.T) {
 	data, err := os.ReadFile(o.StatePath)
 	if err != nil || strings.Contains(string(data), "after-close") {
 		t.Fatalf("late state writer leaked: %s, %v", data, err)
+	}
+}
+
+func TestShellConnectLastDisabledAndExplicitHost(t *testing.T) {
+	for _, explicit := range []string{"", "explicit"} {
+		o := shellOptions(t)
+		o.Host, o.StatePath = explicit, writeRecent(t, localstate.Host{Target: "last"})
+		o.Settings = &settingsRecorder{value: localsettings.Snapshot{General: localsettings.General{ConnectLastHost: localsettings.Of(false)}}}
+		s, p := testShell(t, o)
+		s.Start()
+		until(t, p.drain, func() bool { return s.Model().Hosts.Loaded })
+		if explicit == "" && s.app != nil || explicit != "" && (s.app == nil || s.app.o.Host != explicit) {
+			t.Fatal("connect-last preference changed explicit host or connected recent host")
+		}
+	}
+}
+
+func TestShellBeforeClose(t *testing.T) {
+	s, p := testShell(t, shellOptions(t))
+	if !s.BeforeClose() || s.Model().Closing {
+		t.Fatal("default close was intercepted")
+	}
+	s.Model().Settings.ConfirmClose = true
+	if s.BeforeClose() || !s.Model().Closing || p.closes != 0 {
+		t.Fatal("close did not wait for user")
+	}
+	s.Model().Do(view.Action{Kind: view.DoCloseWindow})
+	if p.closes != 0 {
+		t.Fatal("closed inside the frame that asked")
+	}
+	p.drain()
+	if p.closes != 1 || !s.BeforeClose() {
+		t.Fatal("confirmed close did not close or was intercepted again")
 	}
 }

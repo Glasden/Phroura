@@ -3,26 +3,88 @@ package app
 import (
 	"slices"
 	"strings"
+	"time"
 
+	"phroura/internal/chana"
+	"phroura/internal/conn"
 	"phroura/internal/localsettings"
+	"phroura/internal/proto"
 	"phroura/internal/ui/theme"
 	"phroura/internal/ui/view"
+	"phroura/internal/version"
 )
+
+var settingsGiveUps = []string{"5m", "30m", "2h", "never"}
 
 var settingsCursors = [...]string{"block", "bar", "underline"}
 
 var settingsLineHeights = [...]float64{1, 1.2, 1.4}
 
 func defaultSettings() view.Settings {
-	return view.Settings{
+	s := view.Settings{
 		UIFont: theme.SansFamily, UIFontSize: theme.DefaultUIFontSize,
 		MonoFont: theme.MonoFamily, MonoFontSize: view.DefaultMonoFontSize, LineHeight: view.DefaultLineHeight,
 		Agents: view.DefaultAgents(), Quick: view.DefaultQuick(), HoverHints: true,
+		ConnectLast: true, AutoReconnect: true, MaxRetry: view.DefaultMaxRetry, GiveUp: view.DefaultGiveUp,
+		NotifyWaiting: true, NotifyRequests: true, NotifyMerge: true, PromptPorts: true,
+		Shortcuts: view.DefaultShortcuts(), Version: version.Version, Protocol: proto.Version,
 	}
+	for _, m := range chana.Configurable() {
+		level := slices.Index([]chana.Level{chana.Auto, chana.Confirm, chana.Disabled}, m.Default)
+		if m.Input {
+			level = 0
+		}
+		s.Permissions = append(s.Permissions, view.Permission{Method: m.Method, Input: m.Input,
+			AlwaysConfirm: m.AlwaysConfirm, ConfirmCase: m.ConfirmCase, Level: level, Default: level})
+	}
+	return s
 }
 
 func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 	s := defaultSettings()
+	for _, b := range []struct {
+		saved localsettings.Value[bool]
+		dst   *bool
+	}{
+		{v.General.ConnectLastHost, &s.ConnectLast}, {v.General.ConfirmClose, &s.ConfirmClose},
+		{v.General.AutoReconnect, &s.AutoReconnect}, {v.Notifications.SessionWaiting, &s.NotifyWaiting},
+		{v.Notifications.PendingRequests, &s.NotifyRequests}, {v.Notifications.Merge, &s.NotifyMerge},
+		{v.Ports.Prompt, &s.PromptPorts},
+	} {
+		if b.saved.Present {
+			*b.dst = b.saved.V
+		}
+	}
+	if x := v.General.MaxIntervalSeconds; x.Present && x.V >= view.MinMaxRetry && x.V <= view.MaxMaxRetry {
+		s.MaxRetry = x.V
+	}
+	if x := v.General.GiveUp; x.Present {
+		if i := slices.Index(settingsGiveUps, x.V); i >= 0 {
+			s.GiveUp = i
+		}
+	}
+	for i := range s.Permissions {
+		p := &s.Permissions[i]
+		x := v.Permissions[p.Method]
+		if !x.Present {
+			continue
+		}
+		if p.Input {
+			if x.V == "disabled" {
+				p.Level = 1
+			}
+		} else if level := slices.Index([]string{"auto", "confirm", "disabled"}, x.V); level >= 0 && !(p.AlwaysConfirm && level == view.LevelAuto) {
+			p.Level = level
+		}
+	}
+	s.IgnoredPorts, s.MutedPorts = normalizedPorts(v.Ports.Ignored), normalizedPorts(v.Ports.Muted)
+	shortcuts := map[string]view.KeyCombo{}
+	for action, x := range v.Shortcuts {
+		if k, ok := view.ParseKeyCombo(x.V); x.Present && ok {
+			shortcuts[action] = k
+		}
+	}
+	s.Shortcuts = view.NormalizeShortcuts(shortcuts)
 	if cursor := v.Terminal.Cursor; cursor.Present {
 		if index := slices.Index(settingsCursors[:], cursor.V); index >= 0 {
 			s.Cursor = index
@@ -134,6 +196,33 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 	if !slices.Equal(quick, view.DefaultQuick()) {
 		v.Quick = quick
 	}
+	v.General = localsettings.General{
+		ConnectLastHost: override(s.ConnectLast, true), ConfirmClose: override(s.ConfirmClose, false),
+		AutoReconnect: override(s.AutoReconnect, true), MaxIntervalSeconds: override(s.MaxRetry, view.DefaultMaxRetry),
+	}
+	if s.GiveUp >= 0 && s.GiveUp < len(settingsGiveUps) {
+		v.General.GiveUp = override(settingsGiveUps[s.GiveUp], settingsGiveUps[view.DefaultGiveUp])
+	}
+	for _, p := range s.Permissions {
+		if p.Level != p.Default {
+			if v.Permissions == nil {
+				v.Permissions = map[string]localsettings.Value[string]{}
+			}
+			v.Permissions[p.Method] = localsettings.Of(string(permissionLevel(p)))
+		}
+	}
+	v.Notifications = localsettings.Notifications{SessionWaiting: override(s.NotifyWaiting, true),
+		PendingRequests: override(s.NotifyRequests, true), Merge: override(s.NotifyMerge, true)}
+	v.Ports = localsettings.Ports{Prompt: override(s.PromptPorts, true), Ignored: normalizedPorts(s.IgnoredPorts), Muted: normalizedPorts(s.MutedPorts)}
+	def := view.DefaultShortcuts()
+	for action, k := range view.NormalizeShortcuts(s.Shortcuts) {
+		if k != def[action] {
+			if v.Shortcuts == nil {
+				v.Shortcuts = map[string]localsettings.Value[string]{}
+			}
+			v.Shortcuts[action] = localsettings.Of(k.String())
+		}
+	}
 	return v
 }
 
@@ -145,5 +234,73 @@ func (s *Shell) saveSettings() {
 	if !v.Equal(s.savedSettings) {
 		s.o.Settings.Set(v)
 		s.savedSettings = v
+	}
+}
+
+func normalizedPorts(ports []int) []int {
+	var out []int
+	for _, port := range ports {
+		if port >= 1 && port <= 65535 {
+			out = append(out, port)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func permissionLevel(p view.Permission) chana.Level {
+	if p.Input {
+		if p.Level == 1 {
+			return chana.Disabled
+		}
+		return chana.Input
+	}
+	switch p.Level {
+	case view.LevelAuto:
+		return chana.Auto
+	case view.LevelConfirm:
+		return chana.Confirm
+	default:
+		return chana.Disabled
+	}
+}
+
+func reconnectSettings(s view.Settings) conn.Settings {
+	giveUp := view.DefaultGiveUp
+	if s.GiveUp >= 0 && s.GiveUp < len(view.GiveUps) {
+		giveUp = s.GiveUp
+	}
+	return conn.Settings{AutoReconnect: s.AutoReconnect, MaxInterval: time.Duration(s.MaxRetry) * time.Second, GiveUp: view.GiveUps[giveUp]}
+}
+
+func (a *App) syncSettings() {
+	settings := reconnectSettings(a.m.Settings)
+	if a.manager != nil && settings != a.appliedReconnect {
+		a.manager.UpdateSettings(settings)
+		a.appliedReconnect = settings
+	}
+	if !slices.Equal(a.appliedPermissions, a.m.Settings.Permissions) {
+		levels := map[string]chana.Level{}
+		for _, p := range a.m.Settings.Permissions {
+			if p.Level != p.Default {
+				levels[p.Method] = permissionLevel(p)
+			}
+		}
+		a.permissions.SetLevels(levels)
+		a.appliedPermissions = slices.Clone(a.m.Settings.Permissions)
+	}
+	a.syncGrants()
+	a.syncPortSettings()
+}
+
+func (a *App) syncGrants() {
+	v := a.permissions.GrantsVersion()
+	if a.grantsSynced && a.grantsVersion == v {
+		return
+	}
+	a.grantsSynced, a.grantsVersion = true, v
+	a.m.Settings.Grants = nil
+	for _, g := range a.permissions.Grants() {
+		a.m.Settings.Grants = append(a.m.Settings.Grants, view.Grant{Session: g.Session, Method: g.Method, Key: g.Key})
 	}
 }

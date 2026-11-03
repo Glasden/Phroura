@@ -3,7 +3,11 @@ package app
 import (
 	"slices"
 
+	"github.com/egoist/mygo/i18n"
+
 	"phroura/internal/chana"
+	"phroura/internal/textsafe"
+	"phroura/internal/ui/locales"
 	"phroura/internal/ui/view"
 	"phroura/internal/ui/widget"
 )
@@ -50,6 +54,13 @@ func (a *App) presentRequest(c *connection, r chana.PendingRequest) {
 			a.resolveCard(r.ID, c, r.Resolution(), false)
 			return
 		default:
+		}
+		if a.m.Settings.NotifyRequests && a.outOfSight(model.Session) {
+			target := r.Method
+			if model.Confirm != nil && model.Confirm.Target != "" {
+				target = model.Confirm.Target
+			}
+			a.notifySession(model.Session, locales.In(i18n.Locale()).NotifyRequestBody(textsafe.Line(target, 80)))
 		}
 		a.markPending()
 	})

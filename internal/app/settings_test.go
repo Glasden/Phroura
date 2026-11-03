@@ -3,14 +3,19 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"github.com/egoist/mygo/plugins/terminal"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/plugins/terminal"
+
+	"phroura/internal/chana"
+	"phroura/internal/conn"
 	"phroura/internal/localsettings"
+	"phroura/internal/proto"
 	"phroura/internal/ui/theme"
 	"phroura/internal/ui/view"
 )
@@ -216,5 +221,151 @@ func TestNewTerminalUsesSelectedCursor(t *testing.T) {
 	next := <-h.terms
 	if next.Cursor != terminal.CursorUnderline || first.Cursor != terminal.CursorBar {
 		t.Fatal("cursor was not captured for each new terminal")
+	}
+}
+
+func TestSettingsNewGroupsRoundTrip(t *testing.T) {
+	def := defaultSettings()
+	if !def.ConnectLast || def.ConfirmClose || !def.AutoReconnect || def.MaxRetry != 30 || def.GiveUp != 1 ||
+		!def.NotifyWaiting || !def.NotifyRequests || !def.NotifyMerge || !def.PromptPorts || def.Version == "" || def.Protocol != proto.Version {
+		t.Fatal("new defaults differ")
+	}
+	p := settingsProjection(def)
+	if p.General != (localsettings.General{}) || p.Notifications != (localsettings.Notifications{}) || p.Ports.Prompt.Present || p.Ports.Ignored != nil || p.Ports.Muted != nil || len(p.Permissions) != 0 || len(p.Shortcuts) != 0 {
+		t.Fatal("new defaults became overrides")
+	}
+	for _, giveUp := range []int{0, 1, 2, 3} {
+		for _, retry := range []int{5, 30, 300} {
+			s := defaultSettings()
+			s.ConnectLast, s.ConfirmClose, s.AutoReconnect = false, true, false
+			s.MaxRetry, s.GiveUp = retry, giveUp
+			s.NotifyWaiting, s.NotifyRequests, s.NotifyMerge, s.PromptPorts = false, false, false, false
+			s.IgnoredPorts, s.MutedPorts = []int{22, 3000, 65535}, []int{8080}
+			for i := range s.Permissions {
+				if s.Permissions[i].Input {
+					s.Permissions[i].Level = 1
+				} else {
+					s.Permissions[i].Level = view.LevelDisabled
+				}
+			}
+			for i, action := range view.ShortcutActions {
+				k, ok := view.ParseKeyCombo(fmt.Sprintf("Ctrl+Alt+F%d", i+1))
+				if !ok {
+					t.Fatal("invalid test shortcut")
+				}
+				s.Shortcuts[action] = k
+			}
+			if got := settingsFromDisk(settingsProjection(s)); !reflect.DeepEqual(got, s) {
+				t.Fatal("new settings did not round trip")
+			}
+		}
+	}
+	s := defaultSettings()
+	s.Grants = []view.Grant{{Session: "session", Method: "file.open", Key: "key"}}
+	s.Secrets = view.Secrets{State: view.SecretsReady, List: []view.SavedSecret{{Name: "metadata", Why: "private reason"}}, Deleting: "scope/name"}
+	s.Version, s.Protocol = "display-only", 99
+	if !settingsProjection(s).Equal(p) {
+		t.Fatal("page state became persistent")
+	}
+}
+
+func TestSettingsInvalidNewOverrides(t *testing.T) {
+	v := localsettings.Snapshot{
+		General:     localsettings.General{MaxIntervalSeconds: localsettings.Of(301), GiveUp: localsettings.Of("unknown")},
+		Permissions: map[string]localsettings.Value[string]{"unknown": localsettings.Of("disabled"), "preview.open": localsettings.Of("invalid"), "file.download": localsettings.Of("auto"), "secret.request": localsettings.Of("auto"), "file.pick": localsettings.Of("confirm")},
+		Ports:       localsettings.Ports{Ignored: []int{65536, 0, -1, 3000, 22, 3000, 65535}, Muted: []int{70000, 8080, 8080}},
+		Shortcuts:   map[string]localsettings.Value[string]{"unknown": localsettings.Of("Ctrl+Shift+Z"), view.ShortcutToggleLeft: localsettings.Of("wrong"), view.ShortcutToggleRight: localsettings.Of("Ctrl+Shift+B"), view.ShortcutNewSession: localsettings.Of("Ctrl+Shift+C"), view.ShortcutBrowse: localsettings.Of("B")},
+	}
+	got := settingsFromDisk(v)
+	def := defaultSettings()
+	if got.MaxRetry != def.MaxRetry || got.GiveUp != def.GiveUp || !reflect.DeepEqual(got.Permissions, def.Permissions) || !reflect.DeepEqual(got.Shortcuts, def.Shortcuts) {
+		t.Fatal("invalid settings did not fall back to defaults")
+	}
+	if !reflect.DeepEqual(got.IgnoredPorts, []int{22, 3000, 65535}) || !reflect.DeepEqual(got.MutedPorts, []int{8080}) {
+		t.Fatal("ports not validated, sorted and unique")
+	}
+	for _, retry := range []int{-1, 0, 4, 301, 999} {
+		v.General.MaxIntervalSeconds = localsettings.Of(retry)
+		if settingsFromDisk(v).MaxRetry != def.MaxRetry {
+			t.Fatal("invalid retry interval accepted")
+		}
+	}
+	// Confirm and disabled use different indexes for input and ordinary methods.
+	v.Permissions = map[string]localsettings.Value[string]{"preview.open": localsettings.Of("confirm"), "secret.request": localsettings.Of("disabled")}
+	got = settingsFromDisk(v)
+	for _, p := range got.Permissions {
+		if p.Method == "preview.open" && p.Level != view.LevelConfirm || p.Method == "secret.request" && p.Level != 1 {
+			t.Fatal("permission index differs")
+		}
+	}
+	if !settingsProjection(settingsFromDisk(localsettings.Snapshot{Ports: localsettings.Ports{Ignored: []int{}, Muted: []int{}}})).Equal(settingsProjection(def)) {
+		t.Fatal("empty port lists became overrides")
+	}
+}
+
+func TestPermissionSettingsApplyAndReset(t *testing.T) {
+	a := New(Options{Platform: &fakePlatform{}})
+	t.Cleanup(func() { a.Shutdown(); a.Teardown(time.Second) })
+	a.m.Settings.Grants = []view.Grant{{Session: "old", Method: "preview.open", Key: "example.com"}}
+	a.AfterFrame()
+	if len(a.m.Settings.Grants) != 0 {
+		t.Fatal("first frame did not clear grants from previous App")
+	}
+	for i := range a.m.Settings.Permissions {
+		p := &a.m.Settings.Permissions[i]
+		if p.Input {
+			p.Level = 1
+		} else {
+			p.Level = view.LevelDisabled
+		}
+	}
+	a.AfterFrame()
+	for _, p := range a.m.Settings.Permissions {
+		if a.permissions.Level(p.Method, chana.Situation{}) != chana.Disabled {
+			t.Fatal("settings level not applied")
+		}
+	}
+	// Mutating the existing slice must still be detected on the next frame.
+	a.m.Settings.Permissions[0].Level = view.LevelConfirm
+	a.AfterFrame()
+	if a.permissions.Level("preview.open", chana.Situation{Host: "localhost"}) != chana.Confirm {
+		t.Fatal("in-place permission change not applied")
+	}
+	a.m.Settings.Permissions = defaultSettings().Permissions
+	a.AfterFrame()
+	for _, p := range a.m.Settings.Permissions {
+		if a.permissions.Level(p.Method, chana.Situation{Host: "localhost", Owned: true}) != permissionLevel(p) {
+			t.Fatal("reset did not remove override")
+		}
+	}
+}
+
+func TestReconnectSettingsAtStartAndAfterFrame(t *testing.T) {
+	for _, disableAtStart := range []bool{true, false} {
+		t.Run(fmt.Sprint(disableAtStart), func(t *testing.T) {
+			peer := newReconnectSSH(t)
+			h := newReconnectApp(t, peer.dial)
+			a := h.a
+			a.m.Settings.AutoReconnect = !disableAtStart
+			a.m.Settings.MaxRetry, a.m.Settings.GiveUp = 5, 3
+			a.Start()
+			h.ready(t, nil, "one")
+			if a.appliedReconnect != (conn.Settings{AutoReconnect: !disableAtStart, MaxInterval: 5 * time.Second, GiveUp: 0}) {
+				t.Fatal("startup ignored carried settings")
+			}
+			if !disableAtStart {
+				peer.drop()
+				until(t, h.p.drain, func() bool { return a.m.Host.State == view.ConnReconnecting })
+				a.m.Settings.AutoReconnect = false
+				a.m.Settings.MaxRetry, a.m.Settings.GiveUp = 300, 0
+				a.AfterFrame()
+				if a.appliedReconnect != (conn.Settings{MaxInterval: 300 * time.Second, GiveUp: 5 * time.Minute}) {
+					t.Fatal("changed reconnect settings not applied")
+				}
+			} else {
+				peer.drop()
+			}
+			until(t, h.p.drain, func() bool { return a.m.Host.State == view.ConnDisconnected })
+		})
 	}
 }

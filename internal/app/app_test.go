@@ -40,7 +40,16 @@ type fakePlatform struct {
 	saveGate        <-chan struct{}
 	colorModes      []int
 	locales         []string
+
+	notifications       []Notification
+	focused             bool
+	activations, closes int
 }
+
+func (p *fakePlatform) Notify(n Notification) { p.notifications = append(p.notifications, n) }
+func (p *fakePlatform) Focused() bool         { return p.focused }
+func (p *fakePlatform) Activate()             { p.activations++; p.focused = true }
+func (p *fakePlatform) Close()                { p.closes++ }
 
 func (p *fakePlatform) Post(fn func())          { p.mu.Lock(); p.queue = append(p.queue, fn); p.mu.Unlock() }
 func (p *fakePlatform) SetColorMode(mode int)   { p.colorModes = append(p.colorModes, mode) }

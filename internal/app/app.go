@@ -23,7 +23,16 @@ import (
 	"phroura/internal/ui/widget"
 )
 
+type Notification struct {
+	ID, Title, Body string
+	OnClick         func() // Called on the UI thread.
+}
+
 type Platform interface {
+	Notify(Notification)
+	Focused() bool
+	Activate()
+	Close()
 	Post(fn func())
 	NewPage() (Page, error)
 	// SetTitle shows the title the shown session's terminal gave itself
@@ -121,8 +130,13 @@ type App struct {
 	historyTimer                 func()                 // UI thread: cancels a sessions.list to come
 	retryTimer                   func()                 // UI thread: cancels the reconnect countdown
 	retryGeneration              uint64                 // rejects already queued countdown callbacks
-	ignoredPorts                 map[int]bool           // UI thread; this run on this host
-	mutedPorts                   map[int]bool           // UI thread; this run on this host
+	appliedReconnect             conn.Settings
+	appliedPermissions           []view.Permission
+	secretsGeneration            uint64
+	grantsVersion                uint64
+	grantsSynced                 bool
+	appliedIgnoredPorts          []int
+	notifications                map[string]notificationGroup
 
 	setTerminalFont func(*terminal.Terminal, terminal.Font) // injectable like NewTerminal
 
@@ -202,6 +216,7 @@ func (a *App) Model() *view.Model { return &a.m }
 func (a *App) AfterFrame() {
 	if !a.shutdown {
 		a.syncTerminalFonts()
+		a.syncSettings()
 	}
 	a.syncSetup()
 	if a.rightSession != a.m.Shown {
@@ -472,6 +487,15 @@ func (a *App) do(action view.Action) {
 		return
 	}
 	switch action.Kind {
+	case view.DoRevokeGrant:
+		a.permissions.Revoke(chana.Grant{Session: action.Session, Method: action.Method, Key: action.Name})
+		a.syncGrants()
+	case view.DoSecretsLoad:
+		a.loadSecrets()
+	case view.DoSecretDelete:
+		a.deleteSecret(action.Session, action.Name)
+	case view.DoTestNotification:
+		testNotification(a.o.Platform, func() { a.notificationClick("") })
 	case view.DoBrowseProject:
 		a.browseProject(action.Dir)
 	case view.DoBrowseGo, view.DoBrowseOpen, view.DoBrowseTermDir, view.DoBrowseRefresh:

@@ -7,9 +7,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
+
 	"phroura/internal/chana"
 	"phroura/internal/proto"
+	"phroura/internal/textsafe"
 	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
 	"phroura/internal/ui/view"
 	"phroura/internal/ui/widget"
 )
@@ -116,6 +120,13 @@ func (a *App) applyStatus(s chana.Status) {
 		a.statuses = map[string]agentStatus{}
 	}
 	a.statuses[name] = st
+	if p.State == proto.StateWaiting && (!had || prev.state != proto.StateWaiting) && a.m.Settings.NotifyWaiting && a.outOfSight(name) {
+		body := textsafe.Line(p.Message, 200)
+		if body == "" {
+			body = locales.In(i18n.Locale()).NotifyWaitingBody()
+		}
+		a.notifySession(name, body)
+	}
 	// A turn ends where the hook says so (turnEnd, protocol §5.5) or where
 	// running turns idle; no agent kind is special here.
 	finished := p.State == proto.StateIdle && (p.TurnEnd || had && prev.state == proto.StateRunning)

@@ -30,12 +30,18 @@ type fakeServe struct {
 	ports             []proto.Port
 	servers           []*proto.Conn
 	portSubscriptions int
+
+	secrets                          []proto.SecretMetadata
+	secretLists                      int
+	secretDeletes                    []proto.SecretDeleteParams
+	secretListFail, secretDeleteFail bool
+	secretGate                       <-chan struct{}
 }
 
 func (f *fakeServe) dial(context.Context) (io.ReadWriteCloser, error) {
 	client, server := net.Pipe()
 	conn := proto.NewConn(server, proto.ConnOptions{First: proto.MethodHello,
-		Handler: func(_ context.Context, req *proto.Request) (any, error) {
+		Handler: func(ctx context.Context, req *proto.Request) (any, error) {
 			switch req.Method {
 			case proto.MethodHello:
 				return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u", Tmux: proto.Tool{Available: !f.noTmux}}, nil
@@ -73,6 +79,45 @@ func (f *fakeServe) dial(context.Context) (io.ReadWriteCloser, error) {
 				defer f.mu.Unlock()
 				f.renamed = append(f.renamed, p)
 				return proto.TmuxRenameResult{Name: p.NewName}, nil
+			case proto.MethodSecretList:
+				f.mu.Lock()
+				f.secretLists++
+				metadata := append([]proto.SecretMetadata(nil), f.secrets...)
+				fail, gate := f.secretListFail, f.secretGate
+				f.mu.Unlock()
+				if gate != nil {
+					select {
+					case <-gate:
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+				}
+				if fail {
+					return nil, proto.Errorf(proto.CodeInternalError, "METADATA_NAME private-why")
+				}
+				return proto.SecretListResult{Secrets: metadata}, nil
+			case proto.MethodSecretDelete:
+				var p proto.SecretDeleteParams
+				if err := req.Decode(&p); err != nil {
+					return nil, err
+				}
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				f.secretDeletes = append(f.secretDeletes, p)
+				if f.secretDeleteFail {
+					return nil, proto.Errorf(proto.CodeInternalError, "METADATA_NAME private-why")
+				}
+				kept := f.secrets[:0]
+				deleted := 0
+				for _, s := range f.secrets {
+					if s.Scope == p.Scope && (p.Name == "" || s.Name == p.Name) {
+						deleted++
+					} else {
+						kept = append(kept, s)
+					}
+				}
+				f.secrets = kept
+				return proto.SecretDeleteResult{Deleted: deleted}, nil
 			case proto.MethodSessionsList:
 				var p proto.SessionsListParams
 				if err := req.Decode(&p); err != nil {

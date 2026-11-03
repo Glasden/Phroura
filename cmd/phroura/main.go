@@ -106,6 +106,12 @@ func main() {
 				})
 			}),
 		})
+		p.win.OnClose(func(e *mygo.CloseEvent) {
+			if !a.BeforeClose() {
+				e.PreventDefault()
+				p.win.Update(func() {})
+			}
+		})
 		p.win.OnClosed(a.Shutdown)
 		a.Start()
 	})

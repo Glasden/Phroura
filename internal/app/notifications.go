@@ -1,0 +1,63 @@
+package app
+
+import (
+	"crypto/rand"
+	"time"
+
+	"github.com/egoist/mygo/i18n"
+
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/view"
+)
+
+type notificationGroup struct {
+	id, body string
+	at       time.Time
+	more     int
+}
+
+func (a *App) outOfSight(session string) bool {
+	return !a.o.Platform.Focused() || a.m.Page != view.PageMain || session != "" && session != a.m.Shown
+}
+
+func (a *App) notifySession(session, body string) {
+	now := a.now()
+	group := a.notifications[session]
+	if a.m.Settings.NotifyMerge && group.id != "" && now.Sub(group.at) >= 0 && now.Sub(group.at) <= 5*time.Second {
+		group.more++
+		body = group.body + "\n" + locales.In(i18n.Locale()).NotifyMore(group.more)
+	} else {
+		group = notificationGroup{id: "phroura-" + rand.Text(), body: body, at: now}
+	}
+	if a.notifications == nil {
+		a.notifications = map[string]notificationGroup{}
+	}
+	if a.m.Settings.NotifyMerge {
+		a.notifications[session] = group
+	} else {
+		delete(a.notifications, session)
+	}
+	title := "Phroura"
+	if session != "" {
+		title = locales.In(i18n.Locale()).NotifyAgentTitle(session)
+	}
+	a.o.Platform.Notify(Notification{ID: group.id, Title: title, Body: body, OnClick: func() {
+		a.notificationClick(session)
+	}})
+}
+
+func (a *App) notificationClick(session string) {
+	if a.shutdown {
+		return
+	}
+	a.o.Platform.Activate()
+	if session != "" && a.hasRow(session) {
+		a.do(view.Action{Kind: view.DoOpenSession, Session: session})
+	}
+	a.m.Page = view.PageMain
+}
+
+func testNotification(p Platform, onClick func()) {
+	p.Notify(Notification{ID: "phroura-test-" + rand.Text(), Title: "Phroura",
+		Body: locales.In(i18n.Locale()).NotifyTestBody(), OnClick: onClick})
+}
