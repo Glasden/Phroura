@@ -1,8 +1,10 @@
 package helper
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"strconv"
 
 	"phroura/internal/proto"
 )
@@ -71,20 +73,66 @@ func (c *cli) requests(args []string, cancel bool) int {
 
 // requestResult recognizes result shapes without adding a method to the wire.
 func (c *cli) requestResult(raw json.RawMessage, asJSON bool) int {
-	var secret proto.SecretRequestResult
-	if json.Unmarshal(raw, &secret) == nil && len(secret.Secrets) > 0 && !asJSON {
-		return c.printSecretRequest(secret)
-	}
-	var r proto.PreviewOpenResult
-	if json.Unmarshal(raw, &r) != nil {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil || fields == nil {
 		return c.fail(errBadAnswer)
 	}
 	if asJSON {
 		c.printRaw(raw)
 		return proto.ExitOK
 	}
-	if r.PreviewID != "" {
+	var secret proto.SecretRequestResult
+	if json.Unmarshal(raw, &secret) == nil && len(secret.Secrets) > 0 {
+		return c.printSecretRequest(secret)
+	}
+	var r proto.PreviewOpenResult
+	if json.Unmarshal(raw, &r) == nil && r.PreviewID != "" {
 		return c.printPreview(r)
+	}
+	if fields["path"] != nil && fields["width"] != nil {
+		var shot proto.PreviewScreenshotResult
+		if json.Unmarshal(raw, &shot) == nil && shot.Path != "" && shot.Width > 0 && shot.Height > 0 && shot.Scale > 0 {
+			fmt.Fprintf(c.stdout, "saved %s (%dx%d @%sx)\n", shot.Path, shot.Width, shot.Height, strconv.FormatFloat(shot.Scale, 'f', -1, 64))
+			return proto.ExitOK
+		}
+	}
+	if files := bytes.TrimSpace(fields["files"]); bytes.HasPrefix(files, []byte("[")) && fields["requestId"] != nil {
+		var pick proto.FilePickResult
+		if json.Unmarshal(raw, &pick) == nil && pick.RequestID != "" {
+			for _, file := range pick.Files {
+				fmt.Fprintf(c.stdout, "uploaded %s (%d bytes)\n", file.Path, file.Size)
+			}
+			return proto.ExitOK
+		}
+	}
+	if fields["id"] != nil && fields["remotePort"] != nil && fields["localPort"] != nil {
+		var tunnel proto.TunnelOpenResult
+		if json.Unmarshal(raw, &tunnel) == nil && proto.ValidTunnelID(tunnel.ID) && tunnel.RemotePort > 0 && tunnel.LocalPort > 0 {
+			return c.printTunnelOpen(tunnel)
+		}
+	}
+	if len(fields) == 1 && fields["id"] != nil {
+		var tunnel proto.TunnelCloseResult
+		if json.Unmarshal(raw, &tunnel) == nil && proto.ValidTunnelID(tunnel.ID) {
+			fmt.Fprintf(c.stdout, "closed %s\n", tunnel.ID)
+			return proto.ExitOK
+		}
+	}
+	if tunnels := bytes.TrimSpace(fields["tunnels"]); bytes.HasPrefix(tunnels, []byte("[")) {
+		var list proto.TunnelListResult
+		if json.Unmarshal(raw, &list) == nil {
+			return c.printTunnels(list)
+		}
+	}
+	if fields["shown"] != nil {
+		var notice proto.NotifyResult
+		if json.Unmarshal(raw, &notice) == nil {
+			switch notice.Shown {
+			case proto.ShownInApp, proto.ShownSystem, proto.ShownSuppressed:
+				fmt.Fprintf(c.stdout, "notified (%s)\n", notice.Shown)
+				return proto.ExitOK
+			}
+		}
 	}
 	return c.printFileResult(raw)
 }

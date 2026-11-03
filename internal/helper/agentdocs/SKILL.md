@@ -1,6 +1,6 @@
 ---
 name: phroura
-description: Use Phroura to preview web apps, show server files and git changes, or download files after confirmation. Use right after starting or restarting a dev server (vite, next dev, a static server…), or when the user asks to see a page, if the user works through the Phroura terminal.
+description: Use Phroura to preview web apps, capture screenshots, manage tunnels, upload or download files, write the clipboard, show code changes, and notify the user. Use right after starting or restarting a dev server (vite, next dev, a static server…), or when the user asks to see a page, if the user works through the Phroura terminal.
 ---
 
 # Phroura
@@ -20,7 +20,12 @@ Output is one short English line; `--json` prints the raw result instead. Errors
 - Show repository changes with `phroura diff [path] [--base REV] [--staged]`; run inside the repository. A path limits the files shown.
 - Download a file to the user's Downloads folder with `phroura download <path> [--open] [--wait S]`. The terminal asks for confirmation; `--open` asks to open it with a local application. Executable files are only saved and always require confirmation. Waiting defaults to 60 seconds.
 - When a command needs a secret, request it with `phroura secret request NAME --why "reason"`, then use `phroura secret run NAME -- <command>`. Values stay out of the conversation. Never cat, echo, or print secret files. Local `secret run/list/path/rm` work without the terminal. `secret` must never be added to sandbox allow rules: `secret run` executes arbitrary commands.
+- After changing UI, run `phroura screenshot [port|URL|previewId]` and read the image at the returned path to check your work.
+- Manage tunnels with `phroura tunnel open <port> [--host H] [--local P]`, `phroura tunnel list`, and `phroura tunnel close <id|port>`.
+- When you need files from the user's machine, run `phroura pick --why "reason" [--multiple] [--accept .png,.jpg] [--dest DIR]`.
+- Write the user's clipboard with `phroura copy [text] [--label L]` (omit text to read stdin, e.g. `cmd | phroura copy`); the user sees the label and the length, not the text.
+- When a long task finishes or fails, run `phroura notify "result" [--title T] [--level info|success|warning|error]`.
 
-<!-- Add a line here for each phroura command as it is implemented (screenshot, secret, open, diff, notify…); a test fails while these docs name a command that is still a stub. -->
+<!-- Add a line here for each phroura command as it is implemented; a test fails while these docs name a command that is still a stub. -->
 
 If a command is killed while waiting for confirmation, find the requestId on stderr and run `phroura wait <requestId>` (or `phroura wait` for the latest unfinished request from this session). `phroura wait [requestId] --timeout 60` waits again; exit code 5 and `pending` mean it still needs the user. `phroura cancel [requestId]` cancels it. Cancelling after execution has started leaves the result unchanged.

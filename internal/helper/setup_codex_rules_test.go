@@ -31,7 +31,7 @@ func TestSetupCodexRulesTemplateAndCommands(t *testing.T) {
 	const want = "# phroura:managed: written by `phroura setup`; `phroura setup --remove` deletes it.\n" +
 		`# Lets phroura's agent commands reach the terminal's socket, which the Codex sandbox blocks.
 prefix_rule(
-    pattern = ["phroura", ["ping", "preview", "open", "diff", "download", "wait", "cancel", "status"]],
+    pattern = ["phroura", ["ping", "preview", "open", "diff", "download", "screenshot", "tunnel", "pick", "copy", "notify", "wait", "cancel", "status"]],
     decision = "allow",
     justification = "phroura talks to the Phroura terminal over a Unix socket",
 )
@@ -41,8 +41,8 @@ prefix_rule(
 	}
 	seen := map[string]bool{}
 	for _, command := range codexAllowedCommands {
-		if seen[command] || unsupported[command] {
-			t.Fatalf("duplicate or unsupported allowed command %q", command)
+		if seen[command] {
+			t.Fatalf("duplicate allowed command %q", command)
 		}
 		seen[command] = true
 		code, out, stderr := runCLI(t, Env{}, command, "--help")

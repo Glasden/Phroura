@@ -4,8 +4,6 @@
 // §5–7). It is built for linux/amd64 and linux/arm64
 // with CGO_ENABLED=0 and depends on nothing but the standard library and
 // /proc (AGENTS.md invariant 7).
-//
-// Unimplemented commands of §7.1 report unsupported.
 package helper
 
 import (
@@ -188,6 +186,16 @@ commands:
                       show repository changes
   download <path> [--open] [--wait S] [--json]
                       save to the local Downloads folder after confirmation
+  screenshot [port|URL|previewId] [--delay MS] [--out PATH] [--wait S] [--json]
+                      save a preview screenshot on this server
+  tunnel open|list|close
+                      manage tunnels to this server; see tunnel --help
+  pick --why "reason" [--multiple] [--accept .png,.jpg] [--dest DIR] [--wait S] [--json]
+                      ask the user for local files to upload
+  copy [text] [--label L] [--json]
+                      write the local clipboard; read stdin if text is omitted
+  notify <body>... [--title T] [--level L] [--json]
+                      notify the user when a task completes or fails
   version [--json]    print the version
   wait [requestId] [--timeout S] [--json]
                       wait for a pending request (default 60 seconds)
@@ -209,15 +217,6 @@ exit codes: 0 ok, 1 error, 2 usage, 3 not connected, 4 denied,
 5 waiting for the user (run: phroura wait <id>), 6 not found
 `
 
-// unsupported holds the commands of §7.1 this build does not implement.
-var unsupported = map[string]bool{
-	"screenshot": true,
-	"tunnel":     true,
-	"pick":       true,
-	"copy":       true,
-	"notify":     true,
-}
-
 // run dispatches to the command.
 func (c *cli) run(args []string) int {
 	if len(args) == 0 {
@@ -238,6 +237,16 @@ func (c *cli) run(args []string) int {
 		return c.secret(rest)
 	case "preview":
 		return c.preview(rest)
+	case "screenshot":
+		return c.screenshot(rest)
+	case "tunnel":
+		return c.tunnel(rest)
+	case "pick":
+		return c.pick(rest)
+	case "copy":
+		return c.copyText(rest)
+	case "notify":
+		return c.notify(rest)
 	case "wait":
 		return c.requests(rest, false)
 	case "cancel":
@@ -250,9 +259,6 @@ func (c *cli) run(args []string) int {
 		return c.hook(rest)
 	case "setup":
 		return c.setup(rest)
-	}
-	if unsupported[cmd] {
-		return c.fail(proto.Errorf(proto.CodeUnsupported, "%s is not implemented in this build", cmd))
 	}
 	return c.usageError(fmt.Sprintf("unknown command %q", cmd), usageMain)
 }

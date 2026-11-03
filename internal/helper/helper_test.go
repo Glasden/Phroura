@@ -839,16 +839,17 @@ func TestTimeout(t *testing.T) {
 	})
 }
 
-func TestUnsupported(t *testing.T) {
+func TestDisplayCommandsNeedConnection(t *testing.T) {
+	env := testEnv(map[string]string{"HOME": t.TempDir()})
 	for _, args := range [][]string{
 		{"screenshot"}, {"tunnel", "open", "5173"}, {"tunnel", "list"},
 		{"pick", "--why", "x"},
 		{"copy", "text"}, {"notify", "done"},
 	} {
-		code, stdout, stderr := runCLI(t, testEnv(nil), args...)
-		want := "phroura: unsupported: " + args[0] + " is not implemented in this build\n"
-		if code != proto.ExitError || stdout != "" || stderr != want {
-			t.Errorf("%v: got %d %q %q, want 1 %q", args, code, stdout, stderr, want)
+		code, stdout, stderr := runCLI(t, env, args...)
+		want := "phroura: not connected\n"
+		if code != proto.ExitNotConnected || stdout != "" || stderr != want {
+			t.Errorf("%v: got %d %q %q, want 3 %q", args, code, stdout, stderr, want)
 		}
 	}
 }

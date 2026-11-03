@@ -11,7 +11,7 @@ import (
 
 // Only implemented commands that talk to the terminal over its socket belong
 // here. In particular, secret, serve, setup and hook must never be allowed.
-var codexAllowedCommands = []string{"ping", "preview", "open", "diff", "download", "wait", "cancel", "status"}
+var codexAllowedCommands = []string{"ping", "preview", "open", "diff", "download", "screenshot", "tunnel", "pick", "copy", "notify", "wait", "cancel", "status"}
 
 //go:embed setup_codex_rules.rules
 var codexRulesTemplate []byte

@@ -200,6 +200,14 @@ func (c *cli) filesCommand(command string, args []string) int {
 	if code, ok := c.pending(raw, flags.bools["json"]); ok {
 		return code
 	}
+	if command == "open" && !flags.bools["json"] {
+		var result proto.FileOpenResult
+		if json.Unmarshal(raw, &result) != nil {
+			return c.fail(errBadAnswer)
+		}
+		fmt.Fprintln(c.stdout, "opened in phroura")
+		return proto.ExitOK
+	}
 	return c.requestResult(raw, flags.bools["json"])
 }
 
@@ -219,12 +227,13 @@ func (c *cli) printFileResult(raw json.RawMessage) int {
 		}
 	} else if _, ok := fields["files"]; ok {
 		var result proto.DiffOpenResult
-		if json.Unmarshal(raw, &result) != nil {
-			return c.fail(errBadAnswer)
+		if string(fields["files"]) == "null" || json.Unmarshal(raw, &result) != nil {
+			c.printRaw(raw)
+			return proto.ExitOK
 		}
 		fmt.Fprintf(c.stdout, "opened changes in phroura (%d files)\n", result.Files)
 	} else if len(fields) == 0 {
-		fmt.Fprintln(c.stdout, "opened in phroura")
+		fmt.Fprintln(c.stdout, "done")
 	} else {
 		c.printRaw(raw)
 	}

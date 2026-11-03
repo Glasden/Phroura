@@ -11,6 +11,11 @@ The user may work through the Phroura terminal, which can show web pages, server
 - Show repository changes with `phroura diff [path] [--base REV] [--staged]`; run inside the repository. A path limits the files shown.
 - Download a file to the user's Downloads folder with `phroura download <path> [--open] [--wait S]`. The terminal asks for confirmation; `--open` asks to open it with a local application. Executable files are only saved and always require confirmation. Waiting defaults to 60 seconds.
 - When a command needs a secret, request it with `phroura secret request NAME --why "reason"`, then use `phroura secret run NAME -- <command>`. Values stay out of the conversation. Never cat, echo, or print secret files. Local `secret run/list/path/rm` work without the terminal. `secret` must never be added to sandbox allow rules: `secret run` executes arbitrary commands.
+- After changing UI, run `phroura screenshot [port|URL|previewId]` and read the image at the returned path to check your work.
+- Manage tunnels with `phroura tunnel open <port> [--host H] [--local P]`, `phroura tunnel list`, and `phroura tunnel close <id|port>`.
+- When you need files from the user's machine, run `phroura pick --why "reason" [--multiple] [--accept .png,.jpg] [--dest DIR]`.
+- Write the user's clipboard with `phroura copy [text] [--label L]` (omit text to read stdin, e.g. `cmd | phroura copy`); the user sees the label and the length, not the text.
+- When a long task finishes or fails, run `phroura notify "result" [--title T] [--level info|success|warning|error]`.
 
 <!-- Add a line here for each phroura command as it is implemented; a test fails while these docs name a command that is still a stub. -->
 

@@ -618,15 +618,17 @@ func TestSetupUsageAndUnsafeTargets(t *testing.T) {
 
 func TestSetupEmbeddedCommandsImplemented(t *testing.T) {
 	setupTestHome(t)
-	commands := regexp.MustCompile(`\bphroura ([a-z][a-z-]*)`)
+	commands := regexp.MustCompile("`phroura ([a-z][a-z-]*)")
 	for _, doc := range [][]byte{setupSkill, setupAgents} {
 		matches := commands.FindAllSubmatch(doc, -1)
 		if len(matches) < 2 {
 			t.Fatal("command guard did not inspect docs")
 		}
 		for _, match := range matches {
-			if unsupported[string(match[1])] {
-				t.Errorf("embedded docs advertise unsupported command %s", match[1])
+			command := string(match[1])
+			code, out, stderr := runCLI(t, Env{}, command, "--help")
+			if code != 0 || out == "" || stderr != "" {
+				t.Errorf("embedded docs advertise unimplemented command %s: %d %q %q", command, code, out, stderr)
 			}
 		}
 	}
