@@ -6,7 +6,6 @@ import (
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
-	"phroura/internal/textsafe"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/theme"
@@ -213,8 +212,8 @@ func appearance(c *ui.Context, t *theme.Tokens, s *Settings) {
 }
 
 // agentSettings is the "Agents" group (§11.4): the project row's shortcuts,
-// then a tab for each agent with what Phroura runs and reads for it on the
-// server (ADR-0006).
+// then a tab for each agent: Phroura enabled for it on this server, and
+// what Phroura runs and reads for it there (ADR-0006).
 func agentSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
 	s := &m.Settings
@@ -238,6 +237,8 @@ func agentSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 		})
 	})
 	a := &s.Agents[s.AgentTab]
+	agentEnable(c.Key(a.Kind+"/enable"), t, m, a)
+	ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
 	agentLaunch(c.Key(a.Kind), t, a)
 }
 
@@ -486,45 +487,39 @@ func (s *Settings) monoChoices() []widget.FontChoice {
 	return out
 }
 
-// terminalSettings is the "Terminal" group (§11.2): this server's first
-// setup, its state from the server, with "Check again". Its other settings
-// are not drawn yet.
+// terminalSettings is the "Terminal" group (§11.3): this server's PATH and
+// tmux, from its last check, then what this computer's terminals do.
 func terminalSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
-	text(c, tx.SettingsTerminal(), t.Type.Display, t.Color.Text)
-	s := &m.Setup
-	connected := s.Path.State != SetupUnavailable || s.Agent.State != SetupUnavailable
-	heading := tx.SettingsThisServer()
-	if m.Host.Alias != "" {
-		heading = tx.SettingsThisServerNamed(textsafe.Line(m.Host.Alias, 64))
-	}
-	// As wide as the card in the right island: the results stay near the
-	// names they belong to.
-	ui.Column(c).MaxWidth(t.Layout.RightPane.Default).Children(func() { setupField(c, t, m, heading, connected) })
+	ui.Column(c).Gap(theme.Space(1)).Children(func() {
+		text(c, tx.SettingsTerminal(), t.Type.Display, t.Color.Text)
+		text(c, tx.SettingsAutoSave(), t.Type.Small, t.Color.TextMuted)
+	})
+	// Wider than the appearance: a change box's lines want the room.
+	ui.Column(c).MaxWidth(880).Gap(theme.Space(7)).Children(func() {
+		terminalServer(c, t, m)
+		ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
+		terminalLocal(c, t, &m.Settings)
+	})
 }
 
-// setupField is the Terminal group's first setup field.
-func setupField(c *ui.Context, t *theme.Tokens, m *Model, heading string, connected bool) {
+// terminalLocal is the Terminal group's "This computer": the cursor's
+// shape and the hints over paths and links, for every server.
+func terminalLocal(c *ui.Context, t *theme.Tokens, s *Settings) {
 	tx := locales.In(c.Locale())
-	s := &m.Setup
-	field(c, t, heading, "", nil, func() {
-		if !connected {
-			para(c, tx.SettingsSetupOffline(), t.Type.Small, t.Color.TextMuted)
-			return
-		}
-		ui.Column(c).Padding(theme.Space(3)).Gap(theme.Space(3)).Radius(t.Radius.Lg).Border(1, t.Color.Hairline).
-			Children(func() { setupItems(c, t, m, s) })
-		ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-			if s.Memory.Dismissed {
-				text(c, tx.SettingsSetupDismissed(), t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
-				if widget.Button(c, widget.Ghost, tx.SettingsSetupRestore(), widget.Compact()).Shrink(0).Clicked() {
-					m.do(Action{Kind: DoSetupRestore})
-				}
-			}
-			grow(c)
-			if widget.Button(c, widget.Secondary, tx.SetupRecheck(), widget.Compact(), widget.Disabled(s.Busy)).Shrink(0).Clicked() {
-				m.do(Action{Kind: DoSetupRecheck})
-			}
+	ui.Column(c).Gap(theme.Space(5)).Children(func() {
+		ui.Row(c).Gap(theme.Space(3)).AlignItems(ui.Baseline).Wrap().Children(func() {
+			text(c, tx.SettingsLocal(), t.Type.Heading, t.Color.Text)
+			text(c, tx.SettingsEveryServer(), t.Type.Caption, t.Color.TextMuted)
+		})
+		ui.Row(c).GapX(theme.Space(10)).GapY(theme.Space(5)).AlignItems(ui.Start).Wrap().Children(func() {
+			field(c, t, tx.SettingsCursor(), tx.SettingsCursorNote(), nil, func() {
+				widget.Segmented(c, &s.Cursor, []string{tx.SettingsCursorBlock(), tx.SettingsCursorBar(), tx.SettingsCursorUnderline()}).
+					AlignSelf(ui.Start)
+			})
+			field(c, t, tx.SettingsHoverHints(), tx.SettingsHoverHintsNote(), nil, func() {
+				widget.Switch(c, &s.HoverHints, tx.SettingsHoverHintsSwitch())
+			})
 		})
 	})
 }

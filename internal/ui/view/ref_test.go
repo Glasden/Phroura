@@ -262,15 +262,23 @@ var screens = []screen{
 	{name: "main-setup", w: 1440, h: 900,
 		model: setupModel,
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SetupTitle(), tx.SetupPathAdd(), tx.SetupAgentEnable(), tx.SetupTmuxWrite(),
-				tx.SetupDirConflict(), tx.SetupDirMissing(), tx.SetupDismiss()}
+			return []string{tx.SetupTitle(), tx.SetupGoSettings(), tx.SetupPathMissing(), tx.SetupTmuxLeft(3),
+				tx.SetupDirOff(), tx.SetupDirApprove(), tx.SetupDirConflict(), tx.SetupDismiss()}
 		}},
-	// The Terminal settings (§11.2): this server's first setup, all done.
+	// The Terminal settings (§11.3): what writing PATH and tmux would do on
+	// a server not set up yet.
 	{name: "settings-terminal", w: 1440, h: 900,
 		model: terminalSettingsModel,
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsTerminal(), tx.SetupPathAdded(), tx.SetupAgentEnabled(), tx.SetupTmuxDone(),
-				tx.SettingsSetupDismissed(), tx.SettingsSetupRestore(), tx.SetupRecheck()}
+			return []string{tx.SettingsTerminal(), tx.SetupPathTitle(), tx.SetupWhereInsert(213, 3), tx.SetupPathAdd(),
+				tx.SetupTmuxTitle(), tx.SetupWhereInsert(69, 8), tx.SetupTmuxWrite(), tx.SetupRecheck()}
+		}},
+	// The same once set up: what undoing would delete.
+	{name: "settings-terminal-done", w: 1440, h: 900,
+		model: terminalDoneModel,
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SettingsTerminal(), tx.SetupPathAdded(), tx.SetupWhereDeleteLines(213, 215), tx.SetupUndo(),
+				tx.SetupTmuxDone(), tx.SetupTmuxUndoRunning()}
 		}},
 	// The agents' settings (§11.4): the project row's shortcuts, then what
 	// the chosen agent's tab starts and resumes (ADR-0006).
@@ -278,7 +286,18 @@ var screens = []screen{
 		model: agentsModel,
 		want: func(tx locales.Messages) []string {
 			return []string{tx.SettingsAgents(), tx.SettingsQuickTitle(), tx.SettingsQuickEmpty(), tx.SettingsAgentLaunch(),
-				tx.SettingsAgentCommand(), tx.SettingsAgentResume(), tx.SettingsAgentRoots(), "Claude Code", "Codex", "pi"}
+				tx.SettingsAgentEnable("Claude Code"), tx.SetupAgentEnable(), "Claude Code", "Codex", "pi"}
+		}},
+	// Codex's tab: enabled, its hooks waiting for approval, one of them left
+	// alone by undoing (§11.4).
+	{name: "settings-agents-codex", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := agentsModel(t, l, now)
+			m.Settings.AgentTab = 1
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SettingsAgentEnable("Codex"), tx.SetupApproveCodex(), tx.SetupUndo(), tx.SetupRecheck()}
 		}},
 	// The status bar's states of the helper (§9.10), at the window's
 	// default width and its narrowest.

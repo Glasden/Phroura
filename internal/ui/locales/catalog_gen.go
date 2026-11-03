@@ -2982,22 +2982,6 @@ func (msgs Messages) SetupPathAbout() string {
 	return Catalog.Format(msgs.locale, "setupPathAbout", nil)
 }
 
-// SetupPathPending says "Appends a marked block to {files}."
-// in the language the app shows.
-//
-// First setup: what 'Add' will change. files are the server's shell startup
-// files, as '~/.bashrc, ~/.zshrc'.
-func SetupPathPending(files string) string { return In(i18n.Locale()).SetupPathPending(files) }
-
-// SetupPathPending says "Appends a marked block to {files}."
-// in the language of msgs.
-//
-// First setup: what 'Add' will change. files are the server's shell startup
-// files, as '~/.bashrc, ~/.zshrc'.
-func (msgs Messages) SetupPathPending(files string) string {
-	return Catalog.Format(msgs.locale, "setupPathPending", map[string]any{"files": files})
-}
-
 // SetupPathAdd says "Add"
 // in the language the app shows.
 //
@@ -3026,20 +3010,6 @@ func SetupPathAdded() string { return In(i18n.Locale()).SetupPathAdded() }
 // First setup: result of 'Add to PATH': ~/.phroura/bin is on PATH.
 func (msgs Messages) SetupPathAdded() string {
 	return Catalog.Format(msgs.locale, "setupPathAdded", nil)
-}
-
-// SetupPathDone says "~/.phroura/bin is on PATH."
-// in the language the app shows.
-//
-// First setup: under 'Add to PATH' once the block is in the startup files.
-func SetupPathDone() string { return In(i18n.Locale()).SetupPathDone() }
-
-// SetupPathDone says "~/.phroura/bin is on PATH."
-// in the language of msgs.
-//
-// First setup: under 'Add to PATH' once the block is in the startup files.
-func (msgs Messages) SetupPathDone() string {
-	return Catalog.Format(msgs.locale, "setupPathDone", nil)
 }
 
 // SetupPathReopen says "Reopen the tmux panes already open to get the new PATH."
@@ -3088,22 +3058,6 @@ func SetupAgentTitle() string { return In(i18n.Locale()).SetupAgentTitle() }
 // agents (Claude Code, Codex, pi) on the server.
 func (msgs Messages) SetupAgentTitle() string {
 	return Catalog.Format(msgs.locale, "setupAgentTitle", nil)
-}
-
-// SetupAgentAbout says "Installs hooks and instructions for Claude Code, Codex and pi."
-// in the language the app shows.
-//
-// First setup: what 'Enable Phroura for agents' does. Hooks: the agents'
-// configuration that tells Phroura what they do (for pi, an extension).
-func SetupAgentAbout() string { return In(i18n.Locale()).SetupAgentAbout() }
-
-// SetupAgentAbout says "Installs hooks and instructions for Claude Code, Codex and pi."
-// in the language of msgs.
-//
-// First setup: what 'Enable Phroura for agents' does. Hooks: the agents'
-// configuration that tells Phroura what they do (for pi, an extension).
-func (msgs Messages) SetupAgentAbout() string {
-	return Catalog.Format(msgs.locale, "setupAgentAbout", nil)
 }
 
 // SetupAgentEnable says "Enable"
@@ -3268,22 +3222,6 @@ func (msgs Messages) SetupTmuxAbout() string {
 	return Catalog.Format(msgs.locale, "setupTmuxAbout", nil)
 }
 
-// SetupTmuxPending says "Writes these lines in a marked block in {file} and applies them to the running tmux right away."
-// in the language the app shows.
-//
-// First setup: what 'Write' will change. file is the server's tmux
-// configuration file.
-func SetupTmuxPending(file string) string { return In(i18n.Locale()).SetupTmuxPending(file) }
-
-// SetupTmuxPending says "Writes these lines in a marked block in {file} and applies them to the running tmux right away."
-// in the language of msgs.
-//
-// First setup: what 'Write' will change. file is the server's tmux
-// configuration file.
-func (msgs Messages) SetupTmuxPending(file string) string {
-	return Catalog.Format(msgs.locale, "setupTmuxPending", map[string]any{"file": file})
-}
-
 // SetupTmuxWrite says "Write"
 // in the language the app shows.
 //
@@ -3314,22 +3252,6 @@ func SetupTmuxDone() string { return In(i18n.Locale()).SetupTmuxDone() }
 // is in the file and in the running tmux.
 func (msgs Messages) SetupTmuxDone() string {
 	return Catalog.Format(msgs.locale, "setupTmuxDone", nil)
-}
-
-// SetupTmuxConfigured says "{file} has these settings."
-// in the language the app shows.
-//
-// First setup: under the tmux item once every setting is in effect. file is
-// the server's tmux configuration file.
-func SetupTmuxConfigured(file string) string { return In(i18n.Locale()).SetupTmuxConfigured(file) }
-
-// SetupTmuxConfigured says "{file} has these settings."
-// in the language of msgs.
-//
-// First setup: under the tmux item once every setting is in effect. file is
-// the server's tmux configuration file.
-func (msgs Messages) SetupTmuxConfigured(file string) string {
-	return Catalog.Format(msgs.locale, "setupTmuxConfigured", map[string]any{"file": file})
 }
 
 // SetupTmuxReopen says "Close and reopen the tabs already open for extended keys to work."
@@ -3708,14 +3630,14 @@ func (msgs Messages) SettingsThisServerNamed(host string) string {
 	return Catalog.Format(msgs.locale, "settingsThisServerNamed", map[string]any{"host": host})
 }
 
-// SettingsSetupOffline says "Connect to a server to see its first setup."
+// SettingsSetupOffline says "Connect to a server to see its PATH and tmux configuration here."
 // in the language the app shows.
 //
 // Settings, Terminal: in place of the first setup items while no server is
 // connected.
 func SettingsSetupOffline() string { return In(i18n.Locale()).SettingsSetupOffline() }
 
-// SettingsSetupOffline says "Connect to a server to see its first setup."
+// SettingsSetupOffline says "Connect to a server to see its PATH and tmux configuration here."
 // in the language of msgs.
 //
 // Settings, Terminal: in place of the first setup items while no server is
@@ -6830,4 +6752,906 @@ func SidebarMoreShortcuts() string { return In(i18n.Locale()).SidebarMoreShortcu
 // of the agents and shell not on the row.
 func (msgs Messages) SidebarMoreShortcuts() string {
 	return Catalog.Format(msgs.locale, "sidebarMoreShortcuts", nil)
+}
+
+// SetupButtonFor says "{action}: {item}"
+// in the language the app shows.
+//
+// First setup: what screen readers say for a button of an item, as 'Undo:
+// Add to PATH'. action is the button's text, item the item's name.
+func SetupButtonFor(action string, item string) string {
+	return In(i18n.Locale()).SetupButtonFor(action, item)
+}
+
+// SetupButtonFor says "{action}: {item}"
+// in the language of msgs.
+//
+// First setup: what screen readers say for a button of an item, as 'Undo:
+// Add to PATH'. action is the button's text, item the item's name.
+func (msgs Messages) SetupButtonFor(action string, item string) string {
+	return Catalog.Format(msgs.locale, "setupButtonFor", map[string]any{"action": action, "item": item})
+}
+
+// SetupGoSettings says "Open settings"
+// in the language the app shows.
+//
+// First setup card: button that opens the settings where an item's changes
+// are shown, written and undone.
+func SetupGoSettings() string { return In(i18n.Locale()).SetupGoSettings() }
+
+// SetupGoSettings says "Open settings"
+// in the language of msgs.
+//
+// First setup card: button that opens the settings where an item's changes
+// are shown, written and undone.
+func (msgs Messages) SetupGoSettings() string {
+	return Catalog.Format(msgs.locale, "setupGoSettings", nil)
+}
+
+// SetupPathMissing says "Shells in sessions can't find the phroura command yet."
+// in the language the app shows.
+//
+// First setup card: 'Add to PATH' not done yet.
+func SetupPathMissing() string { return In(i18n.Locale()).SetupPathMissing() }
+
+// SetupPathMissing says "Shells in sessions can't find the phroura command yet."
+// in the language of msgs.
+//
+// First setup card: 'Add to PATH' not done yet.
+func (msgs Messages) SetupPathMissing() string {
+	return Catalog.Format(msgs.locale, "setupPathMissing", nil)
+}
+
+// SetupPathNotAdded says "Not added"
+// in the language the app shows.
+//
+// Settings, Terminal, PATH block: state at the right while PATH is not
+// added.
+func SetupPathNotAdded() string { return In(i18n.Locale()).SetupPathNotAdded() }
+
+// SetupPathNotAdded says "Not added"
+// in the language of msgs.
+//
+// Settings, Terminal, PATH block: state at the right while PATH is not
+// added.
+func (msgs Messages) SetupPathNotAdded() string {
+	return Catalog.Format(msgs.locale, "setupPathNotAdded", nil)
+}
+
+// SetupTmuxLeft says "{count, plural, one {# setting not in effect yet} other {# settings not in effect yet}}"
+// in the language the app shows.
+//
+// First setup card: the recommended tmux settings not in effect yet.
+func SetupTmuxLeft(count int) string { return In(i18n.Locale()).SetupTmuxLeft(count) }
+
+// SetupTmuxLeft says "{count, plural, one {# setting not in effect yet} other {# settings not in effect yet}}"
+// in the language of msgs.
+//
+// First setup card: the recommended tmux settings not in effect yet.
+func (msgs Messages) SetupTmuxLeft(count int) string {
+	return Catalog.Format(msgs.locale, "setupTmuxLeft", map[string]any{"count": count})
+}
+
+// SetupTmuxMissing says "tmux isn't installed on the server."
+// in the language the app shows.
+//
+// Settings, Terminal, tmux block: the server has no tmux.
+func SetupTmuxMissing() string { return In(i18n.Locale()).SetupTmuxMissing() }
+
+// SetupTmuxMissing says "tmux isn't installed on the server."
+// in the language of msgs.
+//
+// Settings, Terminal, tmux block: the server has no tmux.
+func (msgs Messages) SetupTmuxMissing() string {
+	return Catalog.Format(msgs.locale, "setupTmuxMissing", nil)
+}
+
+// SetupTmuxOld says "The server's tmux is older than 3.3 and can't use these settings."
+// in the language the app shows.
+//
+// Settings, Terminal, tmux block: the server's tmux is too old.
+func SetupTmuxOld() string { return In(i18n.Locale()).SetupTmuxOld() }
+
+// SetupTmuxOld says "The server's tmux is older than 3.3 and can't use these settings."
+// in the language of msgs.
+//
+// Settings, Terminal, tmux block: the server's tmux is too old.
+func (msgs Messages) SetupTmuxOld() string {
+	return Catalog.Format(msgs.locale, "setupTmuxOld", nil)
+}
+
+// SetupTmuxStopped says "tmux isn't running; this takes effect when it next starts."
+// in the language the app shows.
+//
+// Settings, Terminal, tmux block: what writing does while tmux's server is
+// not running.
+func SetupTmuxStopped() string { return In(i18n.Locale()).SetupTmuxStopped() }
+
+// SetupTmuxStopped says "tmux isn't running; this takes effect when it next starts."
+// in the language of msgs.
+//
+// Settings, Terminal, tmux block: what writing does while tmux's server is
+// not running.
+func (msgs Messages) SetupTmuxStopped() string {
+	return Catalog.Format(msgs.locale, "setupTmuxStopped", nil)
+}
+
+// SetupTmuxUndoRunning says "The running tmux keeps these settings until it restarts."
+// in the language the app shows.
+//
+// Settings, Terminal, tmux block: beside Undo, which leaves the running
+// tmux server's options as they are.
+func SetupTmuxUndoRunning() string { return In(i18n.Locale()).SetupTmuxUndoRunning() }
+
+// SetupTmuxUndoRunning says "The running tmux keeps these settings until it restarts."
+// in the language of msgs.
+//
+// Settings, Terminal, tmux block: beside Undo, which leaves the running
+// tmux server's options as they are.
+func (msgs Messages) SetupTmuxUndoRunning() string {
+	return Catalog.Format(msgs.locale, "setupTmuxUndoRunning", nil)
+}
+
+// SetupTmuxOtherFile says "A Phroura block in another configuration file, which tmux doesn't read:"
+// in the language the app shows.
+//
+// Settings, Terminal, tmux block: above a file other than the one tmux
+// reads that holds Phroura's block, shown so it can be undone.
+func SetupTmuxOtherFile() string { return In(i18n.Locale()).SetupTmuxOtherFile() }
+
+// SetupTmuxOtherFile says "A Phroura block in another configuration file, which tmux doesn't read:"
+// in the language of msgs.
+//
+// Settings, Terminal, tmux block: above a file other than the one tmux
+// reads that holds Phroura's block, shown so it can be undone.
+func (msgs Messages) SetupTmuxOtherFile() string {
+	return Catalog.Format(msgs.locale, "setupTmuxOtherFile", nil)
+}
+
+// SetupUpdate says "Update"
+// in the language the app shows.
+//
+// Settings, first setup blocks: main button when what there is to write
+// replaces Phroura's own older content.
+func SetupUpdate() string { return In(i18n.Locale()).SetupUpdate() }
+
+// SetupUpdate says "Update"
+// in the language of msgs.
+//
+// Settings, first setup blocks: main button when what there is to write
+// replaces Phroura's own older content.
+func (msgs Messages) SetupUpdate() string {
+	return Catalog.Format(msgs.locale, "setupUpdate", nil)
+}
+
+// SetupUndo says "Undo"
+// in the language the app shows.
+//
+// Settings, first setup blocks: button that deletes what Phroura wrote, as
+// shown.
+func SetupUndo() string { return In(i18n.Locale()).SetupUndo() }
+
+// SetupUndo says "Undo"
+// in the language of msgs.
+//
+// Settings, first setup blocks: button that deletes what Phroura wrote, as
+// shown.
+func (msgs Messages) SetupUndo() string {
+	return Catalog.Format(msgs.locale, "setupUndo", nil)
+}
+
+// SetupWriting says "Writing…"
+// in the language the app shows.
+//
+// Settings, first setup blocks: in place of the buttons while writing.
+func SetupWriting() string { return In(i18n.Locale()).SetupWriting() }
+
+// SetupWriting says "Writing…"
+// in the language of msgs.
+//
+// Settings, first setup blocks: in place of the buttons while writing.
+func (msgs Messages) SetupWriting() string {
+	return Catalog.Format(msgs.locale, "setupWriting", nil)
+}
+
+// SetupUndoing says "Undoing…"
+// in the language the app shows.
+//
+// Settings, first setup blocks: in place of the buttons while undoing.
+func SetupUndoing() string { return In(i18n.Locale()).SetupUndoing() }
+
+// SetupUndoing says "Undoing…"
+// in the language of msgs.
+//
+// Settings, first setup blocks: in place of the buttons while undoing.
+func (msgs Messages) SetupUndoing() string {
+	return Catalog.Format(msgs.locale, "setupUndoing", nil)
+}
+
+// SetupStale says "The files on the server just changed. Checked again: please look once more."
+// in the language the app shows.
+//
+// Settings, first setup: a write or undo found the server's files changed
+// since they were shown, so nothing was done and they were checked again.
+func SetupStale() string { return In(i18n.Locale()).SetupStale() }
+
+// SetupStale says "The files on the server just changed. Checked again: please look once more."
+// in the language of msgs.
+//
+// Settings, first setup: a write or undo found the server's files changed
+// since they were shown, so nothing was done and they were checked again.
+func (msgs Messages) SetupStale() string {
+	return Catalog.Format(msgs.locale, "setupStale", nil)
+}
+
+// SetupCodexUndoNote says "After undoing, Codex may ask you to approve again in /hooks when you enable it again."
+// in the language the app shows.
+//
+// Settings, Agents, Codex tab: beside Undo. Not a promise either way.
+func SetupCodexUndoNote() string { return In(i18n.Locale()).SetupCodexUndoNote() }
+
+// SetupCodexUndoNote says "After undoing, Codex may ask you to approve again in /hooks when you enable it again."
+// in the language of msgs.
+//
+// Settings, Agents, Codex tab: beside Undo. Not a promise either way.
+func (msgs Messages) SetupCodexUndoNote() string {
+	return Catalog.Format(msgs.locale, "setupCodexUndoNote", nil)
+}
+
+// SetupDirOff says "Not enabled"
+// in the language the app shows.
+//
+// First setup: an agent or a configuration directory where Phroura has not
+// been enabled.
+func SetupDirOff() string { return In(i18n.Locale()).SetupDirOff() }
+
+// SetupDirOff says "Not enabled"
+// in the language of msgs.
+//
+// First setup: an agent or a configuration directory where Phroura has not
+// been enabled.
+func (msgs Messages) SetupDirOff() string {
+	return Catalog.Format(msgs.locale, "setupDirOff", nil)
+}
+
+// SetupTurnedOffCodex says "Phroura's hooks are turned off in Codex: turn them on in Codex's /hooks."
+// in the language the app shows.
+//
+// Settings, Agents, Codex: the user turned Phroura's hooks off in Codex.
+func SetupTurnedOffCodex() string { return In(i18n.Locale()).SetupTurnedOffCodex() }
+
+// SetupTurnedOffCodex says "Phroura's hooks are turned off in Codex: turn them on in Codex's /hooks."
+// in the language of msgs.
+//
+// Settings, Agents, Codex: the user turned Phroura's hooks off in Codex.
+func (msgs Messages) SetupTurnedOffCodex() string {
+	return Catalog.Format(msgs.locale, "setupTurnedOffCodex", nil)
+}
+
+// SetupUnconfirmedCodex says "Phroura can't tell from Codex's config.toml whether its hooks are approved. Check in Codex's /hooks."
+// in the language the app shows.
+//
+// Settings, Agents, Codex: approval cannot be read from config.toml.
+func SetupUnconfirmedCodex() string { return In(i18n.Locale()).SetupUnconfirmedCodex() }
+
+// SetupUnconfirmedCodex says "Phroura can't tell from Codex's config.toml whether its hooks are approved. Check in Codex's /hooks."
+// in the language of msgs.
+//
+// Settings, Agents, Codex: approval cannot be read from config.toml.
+func (msgs Messages) SetupUnconfirmedCodex() string {
+	return Catalog.Format(msgs.locale, "setupUnconfirmedCodex", nil)
+}
+
+// SetupRunHeading says "Run in the running tmux"
+// in the language the app shows.
+//
+// Settings, Terminal, tmux block: heading of the commands writing runs in
+// tmux's running server.
+func SetupRunHeading() string { return In(i18n.Locale()).SetupRunHeading() }
+
+// SetupRunHeading says "Run in the running tmux"
+// in the language of msgs.
+//
+// Settings, Terminal, tmux block: heading of the commands writing runs in
+// tmux's running server.
+func (msgs Messages) SetupRunHeading() string {
+	return Catalog.Format(msgs.locale, "setupRunHeading", nil)
+}
+
+// SetupView says "View"
+// in the language the app shows.
+//
+// Settings, first setup: shows a whole file's content folded to its head.
+func SetupView() string { return In(i18n.Locale()).SetupView() }
+
+// SetupView says "View"
+// in the language of msgs.
+//
+// Settings, first setup: shows a whole file's content folded to its head.
+func (msgs Messages) SetupView() string {
+	return Catalog.Format(msgs.locale, "setupView", nil)
+}
+
+// SetupHide says "Hide"
+// in the language the app shows.
+//
+// Settings, first setup: folds a whole file's content back.
+func SetupHide() string { return In(i18n.Locale()).SetupHide() }
+
+// SetupHide says "Hide"
+// in the language of msgs.
+//
+// Settings, first setup: folds a whole file's content back.
+func (msgs Messages) SetupHide() string {
+	return Catalog.Format(msgs.locale, "setupHide", nil)
+}
+
+// SetupOldContent says "Written by an earlier Phroura and different from the current version; not shown here."
+// in the language the app shows.
+//
+// Settings, first setup: in a change box for content Phroura wrote earlier,
+// which the report does not carry.
+func SetupOldContent() string { return In(i18n.Locale()).SetupOldContent() }
+
+// SetupOldContent says "Written by an earlier Phroura and different from the current version; not shown here."
+// in the language of msgs.
+//
+// Settings, first setup: in a change box for content Phroura wrote earlier,
+// which the report does not carry.
+func (msgs Messages) SetupOldContent() string {
+	return Catalog.Format(msgs.locale, "setupOldContent", nil)
+}
+
+// SetupMkdirs says "Creates the folders {dirs}"
+// in the language the app shows.
+//
+// Settings, first setup: folders writing creates for a file.
+func SetupMkdirs(dirs string) string { return In(i18n.Locale()).SetupMkdirs(dirs) }
+
+// SetupMkdirs says "Creates the folders {dirs}"
+// in the language of msgs.
+//
+// Settings, first setup: folders writing creates for a file.
+func (msgs Messages) SetupMkdirs(dirs string) string {
+	return Catalog.Format(msgs.locale, "setupMkdirs", map[string]any{"dirs": dirs})
+}
+
+// SetupRmdirs says "Also deletes the empty folders {dirs}"
+// in the language the app shows.
+//
+// Settings, first setup: folders undoing deletes once empty.
+func SetupRmdirs(dirs string) string { return In(i18n.Locale()).SetupRmdirs(dirs) }
+
+// SetupRmdirs says "Also deletes the empty folders {dirs}"
+// in the language of msgs.
+//
+// Settings, first setup: folders undoing deletes once empty.
+func (msgs Messages) SetupRmdirs(dirs string) string {
+	return Catalog.Format(msgs.locale, "setupRmdirs", map[string]any{"dirs": dirs})
+}
+
+// SetupEachEvent says "{count, plural, one {One entry at the end of # event:} other {One entry at the end of each of # events:}}"
+// in the language the app shows.
+//
+// Settings, first setup: the same hook added to several events of a JSON
+// file; the events follow.
+func SetupEachEvent(count int) string { return In(i18n.Locale()).SetupEachEvent(count) }
+
+// SetupEachEvent says "{count, plural, one {One entry at the end of # event:} other {One entry at the end of each of # events:}}"
+// in the language of msgs.
+//
+// Settings, first setup: the same hook added to several events of a JSON
+// file; the events follow.
+func (msgs Messages) SetupEachEvent(count int) string {
+	return Catalog.Format(msgs.locale, "setupEachEvent", map[string]any{"count": count})
+}
+
+// SetupEachEventRemove says "{count, plural, one {Deletes the hook in # event:} other {Deletes the hook in # events:}}"
+// in the language the app shows.
+//
+// Settings, first setup: the same hook undoing deletes from several events;
+// the events follow.
+func SetupEachEventRemove(count int) string { return In(i18n.Locale()).SetupEachEventRemove(count) }
+
+// SetupEachEventRemove says "{count, plural, one {Deletes the hook in # event:} other {Deletes the hook in # events:}}"
+// in the language of msgs.
+//
+// Settings, first setup: the same hook undoing deletes from several events;
+// the events follow.
+func (msgs Messages) SetupEachEventRemove(count int) string {
+	return Catalog.Format(msgs.locale, "setupEachEventRemove", map[string]any{"count": count})
+}
+
+// SetupAtLine says "Line {line}"
+// in the language the app shows.
+//
+// Settings, first setup: where a change is.
+func SetupAtLine(line int) string { return In(i18n.Locale()).SetupAtLine(line) }
+
+// SetupAtLine says "Line {line}"
+// in the language of msgs.
+//
+// Settings, first setup: where a change is.
+func (msgs Messages) SetupAtLine(line int) string {
+	return Catalog.Format(msgs.locale, "setupAtLine", map[string]any{"line": line})
+}
+
+// SetupLines says "Lines {from}–{to}"
+// in the language the app shows.
+//
+// Settings, first setup: the lines something is on.
+func SetupLines(from int, to int) string { return In(i18n.Locale()).SetupLines(from, to) }
+
+// SetupLines says "Lines {from}–{to}"
+// in the language of msgs.
+//
+// Settings, first setup: the lines something is on.
+func (msgs Messages) SetupLines(from int, to int) string {
+	return Catalog.Format(msgs.locale, "setupLines", map[string]any{"from": from, "to": to})
+}
+
+// SetupKeepPosition says "Phroura's hook in {event} has other hooks after it; deleting it would make Codex ask to approve them again, so it stays."
+// in the language the app shows.
+//
+// Settings, Agents, Codex: what undoing leaves alone, and why.
+func SetupKeepPosition(event string) string { return In(i18n.Locale()).SetupKeepPosition(event) }
+
+// SetupKeepPosition says "Phroura's hook in {event} has other hooks after it; deleting it would make Codex ask to approve them again, so it stays."
+// in the language of msgs.
+//
+// Settings, Agents, Codex: what undoing leaves alone, and why.
+func (msgs Messages) SetupKeepPosition(event string) string {
+	return Catalog.Format(msgs.locale, "setupKeepPosition", map[string]any{"event": event})
+}
+
+// SetupKeepShared says "Phroura's hook in {event} shares its group with other hooks, so it stays."
+// in the language the app shows.
+//
+// Settings, Agents, Codex: what undoing leaves alone, and why.
+func SetupKeepShared(event string) string { return In(i18n.Locale()).SetupKeepShared(event) }
+
+// SetupKeepShared says "Phroura's hook in {event} shares its group with other hooks, so it stays."
+// in the language of msgs.
+//
+// Settings, Agents, Codex: what undoing leaves alone, and why.
+func (msgs Messages) SetupKeepShared(event string) string {
+	return Catalog.Format(msgs.locale, "setupKeepShared", map[string]any{"event": event})
+}
+
+// SetupKeepModified says "The notify line has comments on it, so it stays."
+// in the language the app shows.
+//
+// Settings, Agents, Codex: undoing leaves the notify statement alone, for
+// the user's comments on it.
+func SetupKeepModified() string { return In(i18n.Locale()).SetupKeepModified() }
+
+// SetupKeepModified says "The notify line has comments on it, so it stays."
+// in the language of msgs.
+//
+// Settings, Agents, Codex: undoing leaves the notify statement alone, for
+// the user's comments on it.
+func (msgs Messages) SetupKeepModified() string {
+	return Catalog.Format(msgs.locale, "setupKeepModified", nil)
+}
+
+// SetupKeepSymlink says "This file is a symbolic link, so it isn't deleted."
+// in the language the app shows.
+//
+// Settings, first setup: undoing leaves a file that is a symbolic link.
+func SetupKeepSymlink() string { return In(i18n.Locale()).SetupKeepSymlink() }
+
+// SetupKeepSymlink says "This file is a symbolic link, so it isn't deleted."
+// in the language of msgs.
+//
+// Settings, first setup: undoing leaves a file that is a symbolic link.
+func (msgs Messages) SetupKeepSymlink() string {
+	return Catalog.Format(msgs.locale, "setupKeepSymlink", nil)
+}
+
+// SetupKeepOther says "Undo leaves this alone."
+// in the language the app shows.
+//
+// Settings, first setup: undoing leaves something alone for a reason this
+// version doesn't know.
+func SetupKeepOther() string { return In(i18n.Locale()).SetupKeepOther() }
+
+// SetupKeepOther says "Undo leaves this alone."
+// in the language of msgs.
+//
+// Settings, first setup: undoing leaves something alone for a reason this
+// version doesn't know.
+func (msgs Messages) SetupKeepOther() string {
+	return Catalog.Format(msgs.locale, "setupKeepOther", nil)
+}
+
+// SetupWhereMissing says "Missing, skipped"
+// in the language the app shows.
+//
+// Settings, first setup: a file that does not exist, left alone.
+func SetupWhereMissing() string { return In(i18n.Locale()).SetupWhereMissing() }
+
+// SetupWhereMissing says "Missing, skipped"
+// in the language of msgs.
+//
+// Settings, first setup: a file that does not exist, left alone.
+func (msgs Messages) SetupWhereMissing() string {
+	return Catalog.Format(msgs.locale, "setupWhereMissing", nil)
+}
+
+// SetupWhereInsert says "{count, plural, one {# line at line {line}} other {# lines from line {line}}}"
+// in the language the app shows.
+//
+// Settings, first setup: where writing inserts lines.
+func SetupWhereInsert(line int, count int) string {
+	return In(i18n.Locale()).SetupWhereInsert(line, count)
+}
+
+// SetupWhereInsert says "{count, plural, one {# line at line {line}} other {# lines from line {line}}}"
+// in the language of msgs.
+//
+// Settings, first setup: where writing inserts lines.
+func (msgs Messages) SetupWhereInsert(line int, count int) string {
+	return Catalog.Format(msgs.locale, "setupWhereInsert", map[string]any{"line": line, "count": count})
+}
+
+// SetupWhereCreate says "{count, plural, one {New file, # line} other {New file, # lines}}"
+// in the language the app shows.
+//
+// Settings, first setup: writing creates the file.
+func SetupWhereCreate(count int) string { return In(i18n.Locale()).SetupWhereCreate(count) }
+
+// SetupWhereCreate says "{count, plural, one {New file, # line} other {New file, # lines}}"
+// in the language of msgs.
+//
+// Settings, first setup: writing creates the file.
+func (msgs Messages) SetupWhereCreate(count int) string {
+	return Catalog.Format(msgs.locale, "setupWhereCreate", map[string]any{"count": count})
+}
+
+// SetupWhereReplace says "{count, plural, one {Lines {from}–{to} become # line} other {Lines {from}–{to} become # lines}}"
+// in the language the app shows.
+//
+// Settings, first setup: writing replaces Phroura's older block.
+func SetupWhereReplace(from int, to int, count int) string {
+	return In(i18n.Locale()).SetupWhereReplace(from, to, count)
+}
+
+// SetupWhereReplace says "{count, plural, one {Lines {from}–{to} become # line} other {Lines {from}–{to} become # lines}}"
+// in the language of msgs.
+//
+// Settings, first setup: writing replaces Phroura's older block.
+func (msgs Messages) SetupWhereReplace(from int, to int, count int) string {
+	return Catalog.Format(msgs.locale, "setupWhereReplace", map[string]any{"from": from, "to": to, "count": count})
+}
+
+// SetupWhereReplaceFile says "{count, plural, one {Replaced with the current version, # line} other {Replaced with the current version, # lines}}"
+// in the language the app shows.
+//
+// Settings, first setup: writing replaces the whole file with the current
+// version.
+func SetupWhereReplaceFile(count int) string { return In(i18n.Locale()).SetupWhereReplaceFile(count) }
+
+// SetupWhereReplaceFile says "{count, plural, one {Replaced with the current version, # line} other {Replaced with the current version, # lines}}"
+// in the language of msgs.
+//
+// Settings, first setup: writing replaces the whole file with the current
+// version.
+func (msgs Messages) SetupWhereReplaceFile(count int) string {
+	return Catalog.Format(msgs.locale, "setupWhereReplaceFile", map[string]any{"count": count})
+}
+
+// SetupWhereMany says "{count, plural, one {# change} other {# changes}}"
+// in the language the app shows.
+//
+// Settings, first setup: a file writing changes in several places.
+func SetupWhereMany(count int) string { return In(i18n.Locale()).SetupWhereMany(count) }
+
+// SetupWhereMany says "{count, plural, one {# change} other {# changes}}"
+// in the language of msgs.
+//
+// Settings, first setup: a file writing changes in several places.
+func (msgs Messages) SetupWhereMany(count int) string {
+	return Catalog.Format(msgs.locale, "setupWhereMany", map[string]any{"count": count})
+}
+
+// SetupWhereFileDone says "The file is up to date"
+// in the language the app shows.
+//
+// Settings, Terminal, tmux block: the file needs nothing; only the running
+// tmux does.
+func SetupWhereFileDone() string { return In(i18n.Locale()).SetupWhereFileDone() }
+
+// SetupWhereFileDone says "The file is up to date"
+// in the language of msgs.
+//
+// Settings, Terminal, tmux block: the file needs nothing; only the running
+// tmux does.
+func (msgs Messages) SetupWhereFileDone() string {
+	return Catalog.Format(msgs.locale, "setupWhereFileDone", nil)
+}
+
+// SetupWhereDeleteLine says "Line {line} · Undo deletes it"
+// in the language the app shows.
+//
+// Settings, first setup: what Phroura wrote, one line.
+func SetupWhereDeleteLine(line int) string { return In(i18n.Locale()).SetupWhereDeleteLine(line) }
+
+// SetupWhereDeleteLine says "Line {line} · Undo deletes it"
+// in the language of msgs.
+//
+// Settings, first setup: what Phroura wrote, one line.
+func (msgs Messages) SetupWhereDeleteLine(line int) string {
+	return Catalog.Format(msgs.locale, "setupWhereDeleteLine", map[string]any{"line": line})
+}
+
+// SetupWhereDeleteLines says "Lines {from}–{to} · Undo deletes them"
+// in the language the app shows.
+//
+// Settings, first setup: what Phroura wrote, several lines.
+func SetupWhereDeleteLines(from int, to int) string {
+	return In(i18n.Locale()).SetupWhereDeleteLines(from, to)
+}
+
+// SetupWhereDeleteLines says "Lines {from}–{to} · Undo deletes them"
+// in the language of msgs.
+//
+// Settings, first setup: what Phroura wrote, several lines.
+func (msgs Messages) SetupWhereDeleteLines(from int, to int) string {
+	return Catalog.Format(msgs.locale, "setupWhereDeleteLines", map[string]any{"from": from, "to": to})
+}
+
+// SetupWhereDeleteMany says "{count, plural, one {# place · Undo deletes it} other {# places · Undo deletes them}}"
+// in the language the app shows.
+//
+// Settings, first setup: what Phroura wrote, in several places.
+func SetupWhereDeleteMany(count int) string { return In(i18n.Locale()).SetupWhereDeleteMany(count) }
+
+// SetupWhereDeleteMany says "{count, plural, one {# place · Undo deletes it} other {# places · Undo deletes them}}"
+// in the language of msgs.
+//
+// Settings, first setup: what Phroura wrote, in several places.
+func (msgs Messages) SetupWhereDeleteMany(count int) string {
+	return Catalog.Format(msgs.locale, "setupWhereDeleteMany", map[string]any{"count": count})
+}
+
+// SetupWhereRemove says "Undo deletes this file"
+// in the language the app shows.
+//
+// Settings, first setup: a file Phroura wrote whole.
+func SetupWhereRemove() string { return In(i18n.Locale()).SetupWhereRemove() }
+
+// SetupWhereRemove says "Undo deletes this file"
+// in the language of msgs.
+//
+// Settings, first setup: a file Phroura wrote whole.
+func (msgs Messages) SetupWhereRemove() string {
+	return Catalog.Format(msgs.locale, "setupWhereRemove", nil)
+}
+
+// SetupWhereNothing says "In place; nothing Phroura can undo"
+// in the language the app shows.
+//
+// Settings, first setup: a file in place whose content is not Phroura's
+// exactly, as a hook the user edited.
+func SetupWhereNothing() string { return In(i18n.Locale()).SetupWhereNothing() }
+
+// SetupWhereNothing says "In place; nothing Phroura can undo"
+// in the language of msgs.
+//
+// Settings, first setup: a file in place whose content is not Phroura's
+// exactly, as a hook the user edited.
+func (msgs Messages) SetupWhereNothing() string {
+	return Catalog.Format(msgs.locale, "setupWhereNothing", nil)
+}
+
+// SettingsAgentEnable says "Enable Phroura for {agent}"
+// in the language the app shows.
+//
+// Settings, Agents tab: heading of what Phroura writes for the agent on
+// this server.
+func SettingsAgentEnable(agent string) string { return In(i18n.Locale()).SettingsAgentEnable(agent) }
+
+// SettingsAgentEnable says "Enable Phroura for {agent}"
+// in the language of msgs.
+//
+// Settings, Agents tab: heading of what Phroura writes for the agent on
+// this server.
+func (msgs Messages) SettingsAgentEnable(agent string) string {
+	return Catalog.Format(msgs.locale, "settingsAgentEnable", map[string]any{"agent": agent})
+}
+
+// SettingsAgentOffline says "Connect to a server to see {agent}'s state on it here."
+// in the language the app shows.
+//
+// Settings, Agents tab: not connected.
+func SettingsAgentOffline(agent string) string { return In(i18n.Locale()).SettingsAgentOffline(agent) }
+
+// SettingsAgentOffline says "Connect to a server to see {agent}'s state on it here."
+// in the language of msgs.
+//
+// Settings, Agents tab: not connected.
+func (msgs Messages) SettingsAgentOffline(agent string) string {
+	return Catalog.Format(msgs.locale, "settingsAgentOffline", map[string]any{"agent": agent})
+}
+
+// SettingsAgentNoSetup says "Phroura doesn't set up {agent} yet."
+// in the language the app shows.
+//
+// Settings, Agents tab: an agent setup does not support.
+func SettingsAgentNoSetup(agent string) string { return In(i18n.Locale()).SettingsAgentNoSetup(agent) }
+
+// SettingsAgentNoSetup says "Phroura doesn't set up {agent} yet."
+// in the language of msgs.
+//
+// Settings, Agents tab: an agent setup does not support.
+func (msgs Messages) SettingsAgentNoSetup(agent string) string {
+	return Catalog.Format(msgs.locale, "settingsAgentNoSetup", map[string]any{"agent": agent})
+}
+
+// SettingsAgentEnableHooks says "Installs hooks so its sessions report their state, and a skill so it knows the phroura command."
+// in the language the app shows.
+//
+// Settings, Agents tab of Claude Code and pi: what enabling does.
+func SettingsAgentEnableHooks() string { return In(i18n.Locale()).SettingsAgentEnableHooks() }
+
+// SettingsAgentEnableHooks says "Installs hooks so its sessions report their state, and a skill so it knows the phroura command."
+// in the language of msgs.
+//
+// Settings, Agents tab of Claude Code and pi: what enabling does.
+func (msgs Messages) SettingsAgentEnableHooks() string {
+	return Catalog.Format(msgs.locale, "settingsAgentEnableHooks", nil)
+}
+
+// SettingsAgentEnableCodex says "Hooks in hooks.json, notify in config.toml, and a note in AGENTS.md so it knows the phroura command."
+// in the language the app shows.
+//
+// Settings, Agents tab of Codex: what enabling does.
+func SettingsAgentEnableCodex() string { return In(i18n.Locale()).SettingsAgentEnableCodex() }
+
+// SettingsAgentEnableCodex says "Hooks in hooks.json, notify in config.toml, and a note in AGENTS.md so it knows the phroura command."
+// in the language of msgs.
+//
+// Settings, Agents tab of Codex: what enabling does.
+func (msgs Messages) SettingsAgentEnableCodex() string {
+	return Catalog.Format(msgs.locale, "settingsAgentEnableCodex", nil)
+}
+
+// SettingsLocal says "This computer"
+// in the language the app shows.
+//
+// Settings, Terminal: heading of the settings kept on this computer.
+func SettingsLocal() string { return In(i18n.Locale()).SettingsLocal() }
+
+// SettingsLocal says "This computer"
+// in the language of msgs.
+//
+// Settings, Terminal: heading of the settings kept on this computer.
+func (msgs Messages) SettingsLocal() string {
+	return Catalog.Format(msgs.locale, "settingsLocal", nil)
+}
+
+// SettingsEveryServer says "Every server"
+// in the language the app shows.
+//
+// Settings, Terminal: beside 'This computer'.
+func SettingsEveryServer() string { return In(i18n.Locale()).SettingsEveryServer() }
+
+// SettingsEveryServer says "Every server"
+// in the language of msgs.
+//
+// Settings, Terminal: beside 'This computer'.
+func (msgs Messages) SettingsEveryServer() string {
+	return Catalog.Format(msgs.locale, "settingsEveryServer", nil)
+}
+
+// SettingsCursor says "Cursor"
+// in the language the app shows.
+//
+// Settings, Terminal: heading of the cursor shape.
+func SettingsCursor() string { return In(i18n.Locale()).SettingsCursor() }
+
+// SettingsCursor says "Cursor"
+// in the language of msgs.
+//
+// Settings, Terminal: heading of the cursor shape.
+func (msgs Messages) SettingsCursor() string {
+	return Catalog.Format(msgs.locale, "settingsCursor", nil)
+}
+
+// SettingsCursorBlock says "Block"
+// in the language the app shows.
+//
+// Settings, Terminal: cursor shape.
+func SettingsCursorBlock() string { return In(i18n.Locale()).SettingsCursorBlock() }
+
+// SettingsCursorBlock says "Block"
+// in the language of msgs.
+//
+// Settings, Terminal: cursor shape.
+func (msgs Messages) SettingsCursorBlock() string {
+	return Catalog.Format(msgs.locale, "settingsCursorBlock", nil)
+}
+
+// SettingsCursorBar says "Bar"
+// in the language the app shows.
+//
+// Settings, Terminal: cursor shape.
+func SettingsCursorBar() string { return In(i18n.Locale()).SettingsCursorBar() }
+
+// SettingsCursorBar says "Bar"
+// in the language of msgs.
+//
+// Settings, Terminal: cursor shape.
+func (msgs Messages) SettingsCursorBar() string {
+	return Catalog.Format(msgs.locale, "settingsCursorBar", nil)
+}
+
+// SettingsCursorUnderline says "Underline"
+// in the language the app shows.
+//
+// Settings, Terminal: cursor shape.
+func SettingsCursorUnderline() string { return In(i18n.Locale()).SettingsCursorUnderline() }
+
+// SettingsCursorUnderline says "Underline"
+// in the language of msgs.
+//
+// Settings, Terminal: cursor shape.
+func (msgs Messages) SettingsCursorUnderline() string {
+	return Catalog.Format(msgs.locale, "settingsCursorUnderline", nil)
+}
+
+// SettingsCursorNote says "New sessions and reconnected ones take it."
+// in the language the app shows.
+//
+// Settings, Terminal: when the cursor shape applies.
+func SettingsCursorNote() string { return In(i18n.Locale()).SettingsCursorNote() }
+
+// SettingsCursorNote says "New sessions and reconnected ones take it."
+// in the language of msgs.
+//
+// Settings, Terminal: when the cursor shape applies.
+func (msgs Messages) SettingsCursorNote() string {
+	return Catalog.Format(msgs.locale, "settingsCursorNote", nil)
+}
+
+// SettingsHoverHints says "Hover hints"
+// in the language the app shows.
+//
+// Settings, Terminal: heading of the hover hints setting.
+func SettingsHoverHints() string { return In(i18n.Locale()).SettingsHoverHints() }
+
+// SettingsHoverHints says "Hover hints"
+// in the language of msgs.
+//
+// Settings, Terminal: heading of the hover hints setting.
+func (msgs Messages) SettingsHoverHints() string {
+	return Catalog.Format(msgs.locale, "settingsHoverHints", nil)
+}
+
+// SettingsHoverHintsSwitch says "Show hints when hovering over paths and links"
+// in the language the app shows.
+//
+// Settings, Terminal: switch.
+func SettingsHoverHintsSwitch() string { return In(i18n.Locale()).SettingsHoverHintsSwitch() }
+
+// SettingsHoverHintsSwitch says "Show hints when hovering over paths and links"
+// in the language of msgs.
+//
+// Settings, Terminal: switch.
+func (msgs Messages) SettingsHoverHintsSwitch() string {
+	return Catalog.Format(msgs.locale, "settingsHoverHintsSwitch", nil)
+}
+
+// SettingsHoverHintsNote says "When off, they appear only while Ctrl is held."
+// in the language the app shows.
+//
+// Settings, Terminal: what turning hover hints off does.
+func SettingsHoverHintsNote() string { return In(i18n.Locale()).SettingsHoverHintsNote() }
+
+// SettingsHoverHintsNote says "When off, they appear only while Ctrl is held."
+// in the language of msgs.
+//
+// Settings, Terminal: what turning hover hints off does.
+func (msgs Messages) SettingsHoverHintsNote() string {
+	return Catalog.Format(msgs.locale, "settingsHoverHintsNote", nil)
 }

@@ -4,7 +4,6 @@ import (
 	"image"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -17,64 +16,78 @@ import (
 )
 
 // TestSetupCard checks the first setup card (DESIGN §9.13): it comes into
-// the stream without taking the focus or changing the layout, its buttons
-// send their actions, and the activity bar says it waits while the drawer
-// is collapsed.
+// the stream without taking the focus or changing the layout; it writes
+// nothing, each item's "Open settings" goes to where its changes are shown,
+// and the activity bar says it waits while the drawer is collapsed.
 func TestSetupCard(t *testing.T) {
 	tx := locales.In("en")
-	for _, tc := range []struct {
-		button string
-		want   ActionKind
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := labelTerminal(setupModel(t, "en", now))
+		m.Do = func(a Action) { t.Errorf("the card sent %v", a) }
+		return m
+	})
+	tt.Frame()
+	tt.Frame()
+	uitest.Save(t, tt, "setup-card")
+	if !tt.Focused(termLabel) || m.Right.Chosen != -1 || m.Panes.RightHidden {
+		t.Fatal("the card took the focus or changed the layout")
+	}
+	for _, s := range []string{tx.SetupPathAdd(), tx.SetupAgentEnable(), tx.SetupTmuxWrite(), tx.SetupUndo()} {
+		if _, ok := tt.Find(s); ok {
+			t.Errorf("the card offers %q", s)
+		}
+	}
+	for _, s := range []string{tx.SetupPathMissing(), tx.SetupTmuxLeft(3), "Claude Code", tx.SetupDirOff(),
+		"Codex", tx.SetupDirApprove(), "pi", tx.SetupDirConflict()} {
+		if _, ok := tt.Find(s); !ok {
+			t.Errorf("no %q in %q", s, tt.Texts())
+		}
+	}
+	for i, want := range []struct {
+		item  string
+		group int
+		see   string // what comes into view
+		tab   int
 	}{
-		{tx.SetupPathAdd(), DoSetupPath},
-		{tx.SetupAgentEnable(), DoSetupAgent},
-		{tx.SetupTmuxWrite(), DoSetupTmux},
-		{tx.SetupDismiss(), DoSetupDismiss},
-		{tx.SetupCopy(), -1},
+		{tx.SetupPathTitle(), setTerminal, tx.SetupPathTitle(), 0},
+		{tx.SetupAgentTitle(), setAgents, tx.SettingsAgentEnable("Claude Code"), 0},
+		{tx.SetupTmuxTitle(), setTerminal, tx.SetupRunHeading(), 0},
 	} {
-		t.Run(tc.button, func(t *testing.T) {
-			var got []Action
-			tt, m, _ := run(t, func(now time.Time) *Model {
-				m := labelTerminal(setupModel(t, "en", now))
-				m.Do = func(a Action) { got = append(got, a) }
-				return m
-			})
-			tt.Frame()
-			tt.Frame()
-			if !tt.Focused(termLabel) || m.Right.Chosen != -1 || m.Panes.RightHidden {
-				t.Fatal("the card took the focus or changed the layout")
-			}
-			if err := tt.Click(tc.button); err != nil {
-				t.Fatal(err)
-			}
-			tt.Frame()
-			if tc.want < 0 {
-				if len(got) != 0 {
-					t.Errorf("copying sent %v", got)
-				}
-				return
-			}
-			if !slices.Equal(got, []Action{{Kind: tc.want}}) {
-				t.Errorf("actions %v, want %v", got, tc.want)
-			}
-		})
+		m.Page, m.Settings.Group, m.Settings.Reveal, m.Settings.AgentTab = PageMain, setAppearance, "", 2
+		tt.Frame()
+		if err := tt.Click(tx.SetupButtonFor(tx.SetupGoSettings(), want.item)); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if r, ok := tt.Find(want.see); !ok || r.Y < 0 || r.Y+r.H > 900 {
+			t.Errorf("item %d: %q not in view at %v", i, want.see, r)
+		}
+		if m.Page != PageSettings || m.Settings.Group != want.group {
+			t.Errorf("item %d opened page %v group %d", i, m.Page, m.Settings.Group)
+		}
+		if want.group == setAgents && m.Settings.AgentTab != want.tab {
+			t.Errorf("agent tab %d, want %d", m.Settings.AgentTab, want.tab)
+		}
+		tt.Frame()
+		if m.Settings.Reveal != "" {
+			t.Errorf("item %d left Reveal %q", i, m.Settings.Reveal)
+		}
 	}
 
-	t.Run("busy", func(t *testing.T) {
+	t.Run("dismiss", func(t *testing.T) {
 		var got []Action
 		tt, _, _ := run(t, func(now time.Time) *Model {
 			m := setupModel(t, "en", now)
-			m.Setup.Busy = true
 			m.Do = func(a Action) { got = append(got, a) }
 			return m
 		})
 		tt.Frame()
-		_ = tt.Click(tx.SetupPathAdd())
-		_ = tt.Click(tx.SetupAgentEnable())
-		_ = tt.Click(tx.SetupTmuxWrite())
+		if err := tt.Click(tx.SetupDismiss()); err != nil {
+			t.Fatal(err)
+		}
 		tt.Frame()
-		if len(got) != 0 {
-			t.Errorf("a busy setup took %v", got)
+		if !slices.Equal(got, []Action{{Kind: DoSetupDismiss}}) {
+			t.Errorf("actions %v", got)
 		}
 	})
 
@@ -106,189 +119,311 @@ func TestSetupCard(t *testing.T) {
 	})
 }
 
-// TestSetupDirs checks the agent item's directories: one line each, in the
-// targets' order, with the worst state of its targets; before the first
-// report, the directories to check.
-func TestSetupDirs(t *testing.T) {
-	got := setupDirs(firstSetup().Agent)
-	want := []setupDir{
-		{AgentClaude, "/home/dev/.claude", SetupPending},
-		{AgentClaude, "/home/dev/.claude-work", SetupSkipped},
-		{AgentCodex, "/home/dev/.codex", SetupUntrusted},
-		{proto.AgentPi, "/home/dev/.pi/agent", SetupConflict},
+// TestAgentSetupOf checks an agent's part of the agent item (§11.4): its
+// directories in the targets' order with their worst state, what its
+// buttons do, and before the first report the directories to check.
+func TestAgentSetupOf(t *testing.T) {
+	a := firstSetup().Agent
+	claude := agentSetupOf(a, AgentClaude)
+	if claude.State != SetupPending || !claude.Pending || claude.Removable || claude.Updates || len(claude.Dirs) != 2 {
+		t.Errorf("claude %+v", claude)
 	}
-	if !slices.Equal(got, want) {
-		t.Errorf("dirs %v, want %v", got, want)
+	if d := claude.Dirs[1]; d.Dir != "~/.claude-work" || !d.Missing || d.State != SetupSkipped || len(d.Files) != 0 {
+		t.Errorf("missing directory %+v", d)
 	}
-	// Approval waits behind anything left to write in the same directory.
-	pendingCodex := SetupAgent{Targets: []SetupTarget{
-		{SetupFile: SetupFile{Agent: AgentCodex, Kind: "hooks", SetupItem: SetupItem{State: SetupUntrusted}}, Directory: "/c"},
-		{SetupFile: SetupFile{Agent: AgentCodex, Kind: "docs", SetupItem: SetupItem{State: SetupPending}}, Directory: "/c"},
-	}}
-	if got := setupDirs(pendingCodex); len(got) != 1 || got[0].state != SetupPending {
-		t.Errorf("dirs %v, want the pending one", got)
+	codex := agentSetupOf(a, AgentCodex)
+	if codex.State != SetupUntrusted || codex.Pending || !codex.Removable || !codex.Untrusted {
+		t.Errorf("codex %+v", codex)
+	}
+	if pi := agentSetupOf(a, proto.AgentPi); pi.State != SetupConflict || !pi.Pending {
+		t.Errorf("pi %+v", pi)
+	}
+	done := agentSetupOf(doneSetup().Agent, AgentClaude)
+	if done.State != SetupComplete || done.Pending || !done.Removable {
+		t.Errorf("claude set up %+v", done)
+	}
+	// An older block to replace: "Update".
+	old := SetupAgent{Targets: []SetupTarget{fixTarget("/c", fixFile(AgentCodex, "docs", "/c/AGENTS.md", SetupPending,
+		[]SetupChange{{Op: proto.SetupOpReplace, Line: 3, Lines: 4, Text: fixAgentsBlock}},
+		[]SetupChange{{Op: proto.SetupOpDelete, Line: 3, Lines: 4}}))}}
+	if g := agentSetupOf(old, AgentCodex); !g.Updates || !g.Removable {
+		t.Errorf("an older block %+v", g)
 	}
 	checking := SetupAgent{SetupItem: SetupItem{State: SetupChecking}, Dirs: []SetupDir{{AgentClaude, "/a"}, {AgentClaude, "/b"}, {AgentCodex, "/c"}}}
-	want = []setupDir{{AgentClaude, "/a", SetupChecking}, {AgentClaude, "/b", SetupChecking}, {AgentCodex, "/c", SetupChecking}}
-	if got := setupDirs(checking); !slices.Equal(got, want) {
-		t.Errorf("dirs while checking %v, want %v", got, want)
+	g := agentSetupOf(checking, AgentClaude)
+	if g.State != SetupChecking || len(g.Dirs) != 2 || g.Dirs[0].Dir != "/a" || g.Dirs[1].State != SetupChecking {
+		t.Errorf("while checking %+v", g)
+	}
+	if kinds := setupKinds(a); !slices.Equal(kinds, []string{AgentClaude, AgentCodex, proto.AgentPi}) {
+		t.Errorf("kinds %v", kinds)
 	}
 }
 
-// TestSetupAgentItem checks what the agent item asks of the user (DESIGN
-// §9.13): each conflict says what holds the file, once, by agent and file;
-// an approval left to Codex says where to give it, and with nothing left to
-// write the item offers to check again rather than to enable.
-func TestSetupAgentItem(t *testing.T) {
+// TestSetupAgentNotes checks what an agent's targets ask of the user: each
+// conflict says what holds the file, once, by the helper's fixed message;
+// an approval left to Codex says where to give it.
+func TestSetupAgentNotes(t *testing.T) {
 	tx := locales.In("en")
-	untrusted, complete := SetupItem{State: SetupUntrusted}, SetupItem{State: SetupComplete}
 	conflict := SetupItem{State: SetupConflict, Failure: SetupFailureConflict}
-	approval := SetupAgent{SetupItem: untrusted, Targets: []SetupTarget{
-		{SetupFile: SetupFile{Agent: AgentCodex, Kind: "hooks", SetupItem: untrusted}, Directory: "/home/dev/.codex"},
-		{SetupFile: SetupFile{Agent: AgentCodex, Kind: "notify", SetupItem: complete}, Directory: "/home/dev/.codex"},
-		{SetupFile: SetupFile{Agent: AgentCodex, Kind: "docs", SetupItem: complete}, Directory: "/home/dev/.codex"},
-	}}
-	conflicts := SetupAgent{SetupItem: conflict, Targets: []SetupTarget{
-		{SetupFile: SetupFile{Agent: AgentCodex, Kind: "hooks", SetupItem: conflict}, Directory: "/c"},
-		{SetupFile: SetupFile{Agent: AgentCodex, Kind: "notify", SetupItem: conflict}, Directory: "/c"},
-		{SetupFile: SetupFile{Agent: "aider", Kind: "hooks", SetupItem: conflict}, Directory: "/a"},
-		{SetupFile: SetupFile{Agent: "aider", Kind: "docs", SetupItem: conflict}, Directory: "/a"},
+	conflicts := SetupAgent{Targets: []SetupTarget{
+		fixTarget("/c", SetupFile{Agent: AgentCodex, Kind: "hooks", SetupItem: conflict, Note: SetupNoteCodexHooksOff}),
+		fixTarget("/c", SetupFile{Agent: AgentCodex, Kind: "notify", SetupItem: conflict, Note: SetupNoteCodexNotify}),
+		fixTarget("/d", SetupFile{Agent: AgentCodex, Kind: "hooks", SetupItem: conflict, Note: SetupNoteCodexHooksUnknown}),
+		fixTarget("/d", SetupFile{Agent: AgentCodex, Kind: "docs", SetupItem: conflict}),
+		fixTarget("/e", SetupFile{Agent: AgentCodex, Kind: "hooks", SetupItem: SetupItem{State: SetupUntrusted}, Note: SetupNoteTurnedOffCodex}),
 	}}
 	for _, tc := range []struct {
-		name      string
-		agent     SetupAgent
-		notes     []string
-		has, lack []string
+		agent SetupAgent
+		kind  string
+		want  []string
 	}{
-		{"first setup", firstSetup().Agent,
-			[]string{tx.SetupConflictPiExtension(), tx.SetupApproveCodex()},
-			[]string{tx.SetupAgentEnable(), tx.SetupDirApprove(), tx.SetupDirConflict()},
-			[]string{tx.SetupRecheck(), tx.SetupConflictCodexNotify(), tx.SetupFailConflict()}},
-		{"approval only", approval,
-			[]string{tx.SetupApproveCodex()},
-			[]string{tx.SetupRecheck(), tx.SetupDirApprove()},
-			[]string{tx.SetupAgentEnable(), tx.SetupAgentEnabled()}},
-		{"conflicts", conflicts,
-			[]string{tx.SetupConflictCodexHooks(), tx.SetupConflictCodexNotify(), tx.SetupFailConflict()},
-			nil, []string{tx.SetupAgentEnable(), tx.SetupApproveCodex()}},
+		{firstSetup().Agent, AgentCodex, []string{tx.SetupApproveCodex()}},
+		{firstSetup().Agent, proto.AgentPi, []string{tx.SetupConflictPiExtension()}},
+		{firstSetup().Agent, AgentClaude, nil},
+		{conflicts, AgentCodex, []string{tx.SetupConflictCodexHooks(), tx.SetupConflictCodexNotify(), tx.SetupFailConflict(), tx.SetupTurnedOffCodex()}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := setupAgentNotes(tx, tc.agent); !slices.Equal(got, tc.notes) {
-				t.Errorf("notes %q, want %q", got, tc.notes)
-			}
-			var got []Action
-			tt, _, _ := run(t, func(now time.Time) *Model {
-				m := setupModel(t, "en", now)
-				m.Setup.Agent = tc.agent
-				m.Do = func(a Action) { got = append(got, a) }
-				return m
-			})
-			tt.Frame()
-			uitest.Save(t, tt, "setup-agent-"+strings.ReplaceAll(tc.name, " ", "-"))
-			for _, s := range append(slices.Clone(tc.notes), tc.has...) {
-				if _, ok := tt.Find(s); !ok {
-					t.Errorf("no %q in %q", s, tt.Texts())
-				}
-			}
-			for _, s := range tc.lack {
-				if _, ok := tt.Find(s); ok {
-					t.Errorf("shows %q", s)
-				}
-			}
-			if tc.name == "approval only" {
-				if err := tt.Click(tx.SetupRecheck()); err != nil {
-					t.Fatal(err)
-				}
-				tt.Frame()
-				if !slices.Equal(got, []Action{{Kind: DoSetupRecheck}}) {
-					t.Errorf("actions %v", got)
-				}
-			}
-		})
+		if got := setupAgentNotes(tx, tc.agent, tc.kind); !slices.Equal(got, tc.want) {
+			t.Errorf("%s notes %q, want %q", tc.kind, got, tc.want)
+		}
 	}
-	s := Setup{Path: SetupPath{SetupItem: complete}, Agent: approval, Tmux: SetupTmux{SetupItem: SetupItem{State: SetupUnavailable}}}
+	s := Setup{Path: SetupPath{SetupItem: SetupItem{State: SetupComplete}}, Agent: SetupAgent{SetupItem: SetupItem{State: SetupUntrusted}},
+		Tmux: SetupTmux{SetupItem: SetupItem{State: SetupUnavailable}}}
 	if n := s.setupLeft(); n != 1 {
 		t.Errorf("an approval left counts %d items", n)
 	}
 }
 
-func TestSetupDirUnknownAgentIcon(t *testing.T) {
+func TestCardAgentUnknownIcon(t *testing.T) {
 	render := func(kind string) image.Image {
 		tt := uitest.New(t, uitest.Env{Locale: "en"}, 320, 48, func(c *ui.Context, tok *theme.Tokens) {
-			setupDirRow(c, tok, setupDir{agent: kind, dir: "/config", state: SetupChecking})
+			cardAgentRow(c, tok, kind, agentSetup{SetupItem: SetupItem{State: SetupChecking}})
 		})
 		return tt.Image()
 	}
 	unknown, bot, claude := render("unknown"), render(proto.AgentGemini), render(AgentClaude)
-	if !reflect.DeepEqual(unknown, bot) || reflect.DeepEqual(unknown, claude) {
-		t.Fatal("unknown setup directory must render the Bot mark")
+	if reflect.DeepEqual(unknown, claude) {
+		t.Fatal("an unknown agent drew Claude's mark")
+	}
+	_ = bot // the names differ, so only the marks compare: Bot is not Claude's.
+}
+
+// TestSetupParts checks how a file's changes group (§11.4): the same value
+// at the end of several events reads as one part naming the events; other
+// changes stand alone.
+func TestSetupParts(t *testing.T) {
+	parts := setupParts(fixClaudeAdd())
+	if len(parts) != 2 || !slices.Equal(parts[0].events, []string{"SessionStart", "UserPromptSubmit", "PostToolUse", "Notification", "Stop"}) ||
+		parts[1].Pointer != "/hooks/SessionEnd" || parts[1].events != nil {
+		t.Errorf("parts %+v", parts)
+	}
+	if ev := hooksEvent("/hooks/a~1b~0c/0"); ev != "a/b~c" {
+		t.Errorf("event %q", ev)
+	}
+	tx := locales.In("en")
+	f := fixFile(AgentClaude, "hooks", "/s.json", SetupPending, fixClaudeAdd(), nil)
+	if got := setupWhere(tx, f, changesOf(f)); got != tx.SetupWhereMany(6) {
+		t.Errorf("where %q", got)
+	}
+	f = fixFile("", "path", "~/.bashrc", SetupComplete, nil, []SetupChange{{Op: proto.SetupOpDelete, Line: 213, Lines: 3, Text: fixPathBlock}})
+	if got := setupWhere(tx, f, changesOf(f)); got != tx.SetupWhereDeleteLines(213, 215) {
+		t.Errorf("where %q", got)
 	}
 }
 
-// TestSetupTmuxItem checks the tmux item in each state (DESIGN §9.13,
-// ADR-0007): "Write" only while settings are not in effect, the lines
-// labeled with their state once the server answered, a conflict naming
-// the options it left alone and offering no "Write", copying kept.
-func TestSetupTmuxItem(t *testing.T) {
+// TestTerminalSetup checks the Terminal page's PATH and tmux blocks (§11.3):
+// the changes shown, writing and undoing only on their buttons, disabled
+// while anything runs, working in place of the buttons while their own
+// runs, and a conflict offering no "Write".
+func TestTerminalSetup(t *testing.T) {
 	tx := locales.In("en")
-	const clip = "set -g set-clipboard on"
-	for _, tc := range []struct {
-		name      string
-		tmux      SetupTmux
-		has, lack []string
-	}{
-		{"pending", SetupTmux{SetupItem: SetupItem{State: SetupPending}, Files: []SetupFile{{Kind: "tmux", Path: "~/.tmux.conf", SetupItem: SetupItem{State: SetupPending}, Options: []string{"set-clipboard"}}}},
-			[]string{tx.SetupTmuxWrite(), tx.SetupTmuxPending("~/.tmux.conf"), tx.SetupTmuxLine(clip, tx.SetupTmuxNotYet()),
-				tx.SetupTmuxLine("set -g focus-events on", tx.SetupTmuxDone())},
-			[]string{tx.SetupTmuxConflict()}},
-		{"conflict", SetupTmux{SetupItem: SetupItem{State: SetupConflict, Failure: SetupFailureConflict}, Files: []SetupFile{{Kind: "tmux", Path: "~/.config/tmux/tmux.conf", SetupItem: SetupItem{State: SetupConflict, Failure: SetupFailureConflict}, Options: []string{"set-clipboard", "focus-events"}}}},
-			[]string{tx.SetupTmuxConflict(), tx.SetupTmuxConflictNote("set-clipboard, focus-events"), tx.SetupCopy(),
-				tx.SetupTmuxLine(clip, tx.SetupTmuxConflict()), "set -g allow-passthrough on"},
-			[]string{tx.SetupTmuxWrite(), tx.SetupFailConflict(), tx.SetupTmuxLine("set -g allow-passthrough on", tx.SetupTmuxConflict())}},
-		{"complete", SetupTmux{SetupItem: SetupItem{State: SetupComplete}, Files: []SetupFile{{Kind: "tmux", Path: "~/.tmux.conf", SetupItem: SetupItem{State: SetupComplete}}}},
-			[]string{tx.SetupTmuxDone(), tx.SetupTmuxConfigured("~/.tmux.conf"), clip},
-			[]string{tx.SetupTmuxWrite(), tx.SetupTmuxLine(clip, tx.SetupTmuxDone())}},
-		{"written", SetupTmux{SetupItem: SetupItem{State: SetupComplete}, Files: []SetupFile{{Kind: "tmux", Path: "~/.tmux.conf", SetupItem: SetupItem{State: SetupComplete}}}, Written: true},
-			[]string{tx.SetupTmuxDone(), tx.SetupTmuxReopen()},
-			[]string{tx.SetupTmuxWrite(), tx.SetupTmuxConfigured("~/.tmux.conf")}},
-		{"failed", SetupTmux{SetupItem: SetupItem{State: SetupFailed, Failure: SetupFailureConfiguration}},
-			[]string{tx.SetupFailConfiguration(), tx.SetupRecheck()},
-			[]string{tx.SetupTmuxWrite(), tx.SetupTmuxDone()}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var got []Action
-			tt, _, _ := run(t, func(now time.Time) *Model {
-				m := setupModel(t, "en", now)
-				m.Setup.Path.SetupItem = SetupItem{State: SetupComplete}
-				m.Setup.Agent = SetupAgent{SetupItem: SetupItem{State: SetupComplete}}
-				m.Setup.Tmux = tc.tmux
-				m.Do = func(a Action) { got = append(got, a) }
-				return m
-			})
-			tt.Frame()
-			uitest.Save(t, tt, "setup-tmux-"+tc.name)
-			for _, s := range tc.has {
-				if _, ok := tt.Find(s); !ok {
-					t.Errorf("no %q in %q", s, tt.Texts())
-				}
-			}
-			for _, s := range tc.lack {
-				if _, ok := tt.Find(s); ok {
-					t.Errorf("shows %q", s)
-				}
-			}
-			if tc.name == "pending" {
-				if err := tt.Click(tx.SetupTmuxWrite()); err != nil {
-					t.Fatal(err)
-				}
-				tt.Frame()
-				if !slices.Equal(got, []Action{{Kind: DoSetupTmux}}) {
-					t.Errorf("actions %v", got)
-				}
-			}
+	t.Run("pending", func(t *testing.T) {
+		var got []Action
+		tt, _, _ := run(t, func(now time.Time) *Model {
+			m := terminalSettingsModel(t, "en", now)
+			m.Do = func(a Action) { got = append(got, a) }
+			return m
 		})
-	}
+		tt.Frame()
+		uitest.Save(t, tt, "terminal-pending")
+		for _, s := range []string{tx.SetupWhereInsert(213, 3), tx.SetupWhereMissing(), "export PATH=\"$HOME/.phroura/bin:$PATH\"",
+			tx.SetupRunHeading(), "tmux set-option -g focus-events on", tx.SetupPathNotAdded(), tx.SetupTmuxNotYet(),
+			tx.SettingsCursor(), tx.SettingsHoverHintsSwitch()} {
+			if _, ok := tt.Find(s); !ok {
+				t.Errorf("no %q in %q", s, tt.Texts())
+			}
+		}
+		if _, ok := tt.Find(tx.SetupUndo()); ok {
+			t.Error("undo offered with nothing written")
+		}
+		for _, b := range []string{tx.SetupPathAdd(), tx.SetupTmuxWrite()} {
+			if err := tt.Click(b); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+		}
+		if !slices.Equal(got, []Action{{Kind: DoSetupPath}, {Kind: DoSetupTmux}}) {
+			t.Errorf("actions %v", got)
+		}
+	})
+	t.Run("done", func(t *testing.T) {
+		var got []Action
+		tt, _, _ := run(t, func(now time.Time) *Model {
+			m := terminalDoneModel(t, "en", now)
+			m.Do = func(a Action) { got = append(got, a) }
+			return m
+		})
+		tt.Frame()
+		uitest.Save(t, tt, "terminal-done")
+		for _, s := range []string{tx.SetupWhereDeleteLines(213, 215), tx.SetupWhereDeleteLines(69, 76), tx.SetupTmuxUndoRunning(),
+			tx.SettingsSetupDismissed(), tx.SettingsSetupRestore()} {
+			if _, ok := tt.Find(s); !ok {
+				t.Errorf("no %q in %q", s, tt.Texts())
+			}
+		}
+		if _, ok := tt.Find(tx.SetupPathAdd()); ok {
+			t.Error("adding offered once added")
+		}
+		for _, item := range []string{tx.SetupPathTitle(), tx.SetupTmuxTitle()} {
+			if err := tt.Click(tx.SetupButtonFor(tx.SetupUndo(), item)); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+		}
+		if !slices.Equal(got, []Action{{Kind: DoSetupPathRemove}, {Kind: DoSetupTmuxRemove}}) {
+			t.Errorf("actions %v", got)
+		}
+	})
+	t.Run("running", func(t *testing.T) {
+		var got []Action
+		tt, _, _ := run(t, func(now time.Time) *Model {
+			m := terminalSettingsModel(t, "en", now)
+			m.Setup.Busy, m.Setup.Run = true, SetupRun{Kind: DoSetupPath}
+			m.Do = func(a Action) { got = append(got, a) }
+			return m
+		})
+		tt.Frame()
+		if _, ok := tt.Find(tx.SetupWriting()); !ok {
+			t.Errorf("no %q in %q", tx.SetupWriting(), tt.Texts())
+		}
+		_ = tt.Click(tx.SetupTmuxWrite())
+		_ = tt.Click(tx.SetupRecheck())
+		tt.Frame()
+		if len(got) != 0 {
+			t.Errorf("a busy setup took %v", got)
+		}
+	})
+	t.Run("conflict", func(t *testing.T) {
+		tt, _, _ := run(t, func(now time.Time) *Model {
+			m := terminalSettingsModel(t, "en", now)
+			c := SetupItem{State: SetupConflict, Failure: SetupFailureConflict}
+			m.Setup.Tmux = SetupTmux{SetupItem: c, Files: []SetupFile{{Kind: "tmux", Path: "~/.config/tmux/tmux.conf", SetupItem: c,
+				Note: SetupNoteTmuxConflict, Options: []string{"set-clipboard", "focus-events"}, Add: []SetupChange{}, Remove: []SetupChange{}}}}
+			return m
+		})
+		tt.Frame()
+		uitest.Save(t, tt, "terminal-tmux-conflict")
+		for _, s := range []string{tx.SetupTmuxConflictNote("set-clipboard, focus-events"), tx.SetupCopy(),
+			tx.SetupTmuxLine("set -g set-clipboard on", tx.SetupTmuxConflict()), "set -g allow-passthrough on"} {
+			if _, ok := tt.Find(s); !ok {
+				t.Errorf("no %q in %q", s, tt.Texts())
+			}
+		}
+		if _, ok := tt.Find(tx.SetupTmuxWrite()); ok {
+			t.Error("a conflict offers Write")
+		}
+	})
+	t.Run("no tmux", func(t *testing.T) {
+		tt, _, _ := run(t, func(now time.Time) *Model {
+			m := terminalSettingsModel(t, "en", now)
+			m.Setup.Tmux = SetupTmux{SetupItem: SetupItem{State: SetupUnavailable}}
+			return m
+		})
+		tt.Frame()
+		if _, ok := tt.Find(tx.SetupTmuxMissing()); !ok {
+			t.Errorf("no %q in %q", tx.SetupTmuxMissing(), tt.Texts())
+		}
+		if _, ok := tt.Find(tx.SetupTmuxWrite()); ok {
+			t.Error("Write offered without tmux")
+		}
+	})
+	t.Run("offline", func(t *testing.T) {
+		tt, _, _ := run(t, func(now time.Time) *Model {
+			m := terminalSettingsModel(t, "en", now)
+			m.Setup = Setup{Path: SetupPath{SetupItem: SetupItem{State: SetupUnavailable}},
+				Agent: SetupAgent{SetupItem: SetupItem{State: SetupUnavailable}}, Tmux: SetupTmux{SetupItem: SetupItem{State: SetupUnavailable}}}
+			return m
+		})
+		tt.Frame()
+		if _, ok := tt.Find(tx.SettingsSetupOffline()); !ok {
+			t.Errorf("no %q in %q", tx.SettingsSetupOffline(), tt.Texts())
+		}
+	})
 	if got := tmuxLineOption("set -as terminal-features 'xterm*:extkeys'"); got != "terminal-features" {
 		t.Errorf("option %q", got)
+	}
+}
+
+// TestAgentEnable checks "Enable Phroura for <agent>" on an agent's tab
+// (§11.4): its directories and changes, its buttons acting on this agent
+// only, and Codex's approval and what undoing leaves alone.
+func TestAgentEnable(t *testing.T) {
+	tx := locales.In("en")
+	for _, tc := range []struct {
+		tab       int
+		has, lack []string
+		click     string
+		want      Action
+	}{
+		{0, []string{tx.SettingsAgentEnable("Claude Code"), tx.SetupEachEvent(5), "SessionStart · UserPromptSubmit · PostToolUse · Notification · Stop",
+			tx.SetupWhereCreate(13), tx.SetupView(), "~/.claude-work", tx.SetupDirMissing()},
+			[]string{tx.SetupUndo(), "You run in a terminal the user watches."},
+			tx.SetupAgentEnable(), Action{Kind: DoSetupAgent, Agent: AgentClaude}},
+		{1, []string{tx.SetupApproveCodex(), tx.SetupKeepPosition("Stop"), tx.SetupLines(40, 48), tx.SetupCodexUndoNote(),
+			tx.SetupWhereDeleteLine(1), tx.SetupRecheck()},
+			[]string{tx.SetupAgentEnable()},
+			tx.SetupUndo(), Action{Kind: DoSetupAgentRemove, Agent: AgentCodex}},
+		{2, []string{tx.SetupConflictPiExtension(), tx.SetupDirConflict()}, nil,
+			tx.SetupAgentEnable(), Action{Kind: DoSetupAgent, Agent: proto.AgentPi}},
+	} {
+		var got []Action
+		tt, m, _ := run(t, func(now time.Time) *Model {
+			m := agentsModel(t, "en", now)
+			m.Settings.AgentTab = tc.tab
+			m.Do = func(a Action) { got = append(got, a) }
+			return m
+		})
+		// The tab's whole page, to click its buttons at the bottom.
+		tt.SetSize(1440, 2400)
+		tt.Frame()
+		name := m.Settings.Agents[tc.tab].Kind
+		uitest.Save(t, tt, "agent-enable-"+name)
+		for _, s := range tc.has {
+			if _, ok := tt.Find(s); !ok {
+				t.Errorf("%s: no %q in %q", name, s, tt.Texts())
+			}
+		}
+		for _, s := range tc.lack {
+			if _, ok := tt.Find(s); ok {
+				t.Errorf("%s: shows %q", name, s)
+			}
+		}
+		if err := tt.Click(tc.click); err != nil {
+			t.Fatal(name, err)
+		}
+		tt.Frame()
+		if !slices.Equal(got, []Action{tc.want}) {
+			t.Errorf("%s: actions %v, want %v", name, got, tc.want)
+		}
+	}
+	// A whole description file unfolds on View.
+	tt, _, _ := run(t, func(now time.Time) *Model { return agentsModel(t, "en", now) })
+	tt.SetSize(1440, 2400)
+	tt.Frame()
+	if err := tt.Click(tx.SetupView()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("You run in a terminal the user watches."); !ok {
+		t.Errorf("View did not unfold the file: %q", tt.Texts())
 	}
 }

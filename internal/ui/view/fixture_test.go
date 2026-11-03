@@ -3,6 +3,8 @@ package view
 import (
 	_ "embed"
 	"fmt"
+	"path"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -365,6 +367,8 @@ func agentsModel(t testing.TB, l lang, now time.Time) *Model {
 	a[0].Command, a[0].Roots = "command claude", "~/.claude\n~/.claude-profiles/*"
 	a[1].Command = "command codex --yolo"
 	m.Settings.Quick = []string{AgentClaude}
+	m.Setup = firstSetup()
+	m.Setup.Visible = false
 	return m
 }
 
@@ -460,34 +464,138 @@ func startModel(t testing.TB, l lang, now time.Time) *Model {
 // setupTmuxConfig is ADR-0002's five lines, as the app gives them.
 const setupTmuxConfig = "set -s extended-keys on\nset -as terminal-features 'xterm*:extkeys'\nset -g allow-passthrough on\nset -g set-clipboard on\nset -g focus-events on"
 
-// firstSetup is a server not set up yet: PATH to add to ~/.bashrc, Claude
-// Code to set up, Codex with another notify, tmux with three of the five
-// settings not in effect yet (§9.13).
+// What Phroura writes, as the helper reports it (protocol §7.6).
+const (
+	fixPathBlock   = "# >>> phroura >>>\nexport PATH=\"$HOME/.phroura/bin:$PATH\"\n# <<< phroura <<<\n"
+	fixTmuxBlock   = "# phroura:begin\n# Managed by phroura setup; this block is replaced on update.\n" + setupTmuxConfig + "\n# phroura:end\n"
+	fixClaudeHook  = "{\n  \"hooks\": [\n    {\n      \"type\": \"command\",\n      \"command\": \"$HOME/.phroura/bin/phroura hook claude\"\n    }\n  ]\n}"
+	fixCodexHooks  = "[\n  {\n    \"hooks\": [\n      {\n        \"type\": \"command\",\n        \"command\": \"/home/dev/.phroura/bin/phroura hook codex\",\n        \"timeout\": 3\n      }\n    ]\n  }\n]"
+	fixCodexNotify = "notify = [\"/home/dev/.phroura/bin/phroura\", \"hook\", \"codex\"]\n"
+	fixAgentsBlock = "<!-- phroura:begin -->\n## Phroura\n\nThis terminal can show web pages and take private input for you.\nRun `phroura --help` for the commands.\n<!-- phroura:end -->\n"
+	fixSkill       = "---\nname: phroura\ndescription: Show web pages, screenshots and private input in the user's terminal.\n---\n\n# Phroura\n\nYou run in a terminal the user watches.\n\n- `phroura preview <url>` opens a page beside the terminal.\n- `phroura ping` checks the terminal is there.\n\nAdd `--json` for output a program reads.\n"
+)
+
+// fixClaudeAdd is what writing does to a settings.json holding hooks of
+// its own: Phroura's hook at the end of five events, and the sixth added.
+func fixClaudeAdd() []SetupChange {
+	var out []SetupChange
+	for i, ev := range []string{"SessionStart", "UserPromptSubmit", "PostToolUse", "Notification", "Stop"} {
+		out = append(out, SetupChange{Op: proto.SetupOpInsert, Line: 14 + 9*i, Pointer: "/hooks/" + ev + "/1", Text: fixClaudeHook})
+	}
+	return append(out, SetupChange{Op: proto.SetupOpInsert, Line: 61, Pointer: "/hooks/SessionEnd",
+		Text: "[\n  " + strings.ReplaceAll(fixClaudeHook, "\n", "\n  ") + "\n]"})
+}
+
+// fixClaudeRemove is what undoing deletes from it once written.
+func fixClaudeRemove() []SetupChange {
+	var out []SetupChange
+	for i, ev := range []string{"SessionStart", "UserPromptSubmit", "PostToolUse", "Notification", "Stop"} {
+		out = append(out, SetupChange{Op: proto.SetupOpDelete, Line: 14 + 9*i, Lines: 8, Pointer: "/hooks/" + ev + "/1", Text: fixClaudeHook})
+	}
+	return append(out, SetupChange{Op: proto.SetupOpDelete, Line: 61, Lines: 10, Pointer: "/hooks/SessionEnd",
+		Text: "[\n  " + strings.ReplaceAll(fixClaudeHook, "\n", "\n  ") + "\n]"})
+}
+
+func fixFile(agent, kind, path string, state SetupState, add, remove []SetupChange) SetupFile {
+	return SetupFile{Agent: agent, Kind: kind, Path: path, SetupItem: SetupItem{State: state}, Add: add, Remove: remove}
+}
+
+func fixTarget(dir string, f SetupFile) SetupTarget { return SetupTarget{SetupFile: f, Directory: dir} }
+
+// firstSetup is a server not set up yet (§9.13, §11.3, §11.4): PATH to add
+// to ~/.bashrc, no ~/.zshrc; tmux with three of the five settings not in
+// effect in its running server; Claude Code to enable in one directory, not
+// installed in another; Codex enabled, its hooks waiting for approval, one
+// of them behind the user's own; pi with an extension of the same name.
 func firstSetup() Setup {
 	pending := SetupItem{State: SetupPending}
+	claude, codex, pi := "~/.claude", "~/.codex", "~/.pi/agent"
 	return Setup{
 		Visible: true,
 		Path: SetupPath{SetupItem: pending, Files: []SetupFile{
-			{Kind: "path", Path: "~/.bashrc", SetupItem: pending}, {Kind: "path", Path: "~/.zshrc", SetupItem: pending}}},
-		Tmux: SetupTmux{SetupItem: pending, Files: []SetupFile{{Kind: "tmux", Path: "~/.tmux.conf", SetupItem: pending,
-			Options: []string{"extended-keys", "terminal-features", "focus-events"}}}},
+			fixFile("", "path", "~/.bashrc", SetupPending, []SetupChange{{Op: proto.SetupOpInsert, Line: 213, Text: fixPathBlock}}, []SetupChange{}),
+			{Kind: "path", Path: "~/.zshrc", SetupItem: SetupItem{State: SetupSkipped}, Note: SetupNoteFileMissing},
+		}},
+		Tmux: SetupTmux{SetupItem: pending, Running: true, Files: []SetupFile{{
+			Kind: "tmux", Path: "~/.tmux.conf", SetupItem: pending,
+			Options: []string{"extended-keys", "terminal-features", "focus-events"},
+			Add: []SetupChange{
+				{Op: proto.SetupOpInsert, Line: 69, Text: fixTmuxBlock},
+				{Op: proto.SetupOpRun, Text: "tmux set-option -s extended-keys on"},
+				{Op: proto.SetupOpRun, Text: "tmux set-option -as terminal-features 'xterm*:extkeys'"},
+				{Op: proto.SetupOpRun, Text: "tmux set-option -g focus-events on"},
+			},
+		}}},
 		TmuxConfig: setupTmuxConfig,
 		Agent: SetupAgent{
 			SetupItem:   SetupItem{State: SetupConflict, Failure: SetupFailureConflict},
 			NeedsAction: true,
-			Dirs:        []SetupDir{{AgentClaude, "/home/dev/.claude"}, {AgentCodex, "/home/dev/.codex"}, {proto.AgentPi, "/home/dev/.pi/agent"}},
+			Dirs:        []SetupDir{{AgentClaude, claude}, {AgentClaude, "~/.claude-work"}, {AgentCodex, codex}, {proto.AgentPi, pi}},
 			Targets: []SetupTarget{
-				{SetupFile: SetupFile{Agent: AgentClaude, Kind: "hooks", Path: "/home/dev/.claude/settings.json", SetupItem: pending}, Directory: "/home/dev/.claude"},
-				{SetupFile: SetupFile{Agent: AgentClaude, Kind: "docs", Path: "/home/dev/.claude/skills/phroura/SKILL.md", SetupItem: pending}, Directory: "/home/dev/.claude"},
-				{SetupFile: SetupFile{Agent: AgentClaude, Kind: "directory", Path: "/home/dev/.claude-work", SetupItem: SetupItem{State: SetupSkipped}}, Directory: "/home/dev/.claude-work"},
-				{SetupFile: SetupFile{Agent: AgentCodex, Kind: "hooks", Path: "/home/dev/.codex/hooks.json", SetupItem: SetupItem{State: SetupUntrusted}}, Directory: "/home/dev/.codex"},
-				{SetupFile: SetupFile{Agent: AgentCodex, Kind: "notify", Path: "/home/dev/.codex/config.toml", SetupItem: SetupItem{State: SetupComplete}}, Directory: "/home/dev/.codex"},
-				{SetupFile: SetupFile{Agent: AgentCodex, Kind: "docs", Path: "/home/dev/.codex/AGENTS.md", SetupItem: SetupItem{State: SetupComplete}}, Directory: "/home/dev/.codex"},
-				{SetupFile: SetupFile{Agent: proto.AgentPi, Kind: "hooks", Path: "/home/dev/.pi/agent/extensions/phroura.ts", SetupItem: SetupItem{State: SetupConflict, Failure: SetupFailureConflict}}, Directory: "/home/dev/.pi/agent"},
-				{SetupFile: SetupFile{Agent: proto.AgentPi, Kind: "docs", Path: "/home/dev/.pi/agent/skills/phroura/SKILL.md", SetupItem: pending}, Directory: "/home/dev/.pi/agent"},
+				fixTarget(claude, fixFile(AgentClaude, "hooks", claude+"/settings.json", SetupPending, fixClaudeAdd(), nil)),
+				fixTarget(claude, fixFile(AgentClaude, "docs", claude+"/skills/phroura/SKILL.md", SetupPending, []SetupChange{
+					{Op: proto.SetupOpMkdir, Path: claude + "/skills"},
+					{Op: proto.SetupOpMkdir, Path: claude + "/skills/phroura"},
+					{Op: proto.SetupOpCreate, Text: fixSkill},
+				}, nil)),
+				fixTarget("~/.claude-work", SetupFile{Agent: AgentClaude, Kind: "directory", Path: "~/.claude-work",
+					SetupItem: SetupItem{State: SetupSkipped}, Note: SetupNoteFileMissing}),
+				fixTarget(codex, SetupFile{Agent: AgentCodex, Kind: "hooks", Path: codex + "/hooks.json",
+					SetupItem: SetupItem{State: SetupUntrusted}, Note: SetupNoteApproveCodex, Remove: []SetupChange{
+						{Op: proto.SetupOpDelete, Line: 3, Lines: 11, Pointer: "/hooks/SessionStart", Text: fixCodexHooks},
+						{Op: proto.SetupOpKeep, Line: 40, Lines: 9, Pointer: "/hooks/Stop/0", Reason: proto.SetupKeepPosition},
+					}}),
+				fixTarget(codex, fixFile(AgentCodex, "notify", codex+"/config.toml", SetupComplete, nil,
+					[]SetupChange{{Op: proto.SetupOpDelete, Line: 1, Lines: 1, Text: fixCodexNotify}})),
+				fixTarget(codex, fixFile(AgentCodex, "docs", codex+"/AGENTS.md", SetupComplete, nil,
+					[]SetupChange{{Op: proto.SetupOpDelete, Line: 58, Lines: 6, Text: fixAgentsBlock}})),
+				fixTarget(pi, SetupFile{Agent: proto.AgentPi, Kind: "hooks", Path: pi + "/extensions/phroura.ts",
+					SetupItem: SetupItem{State: SetupConflict, Failure: SetupFailureConflict}, Note: SetupNotePiExtension}),
+				fixTarget(pi, fixFile(proto.AgentPi, "docs", pi+"/skills/phroura/SKILL.md", SetupPending, []SetupChange{
+					{Op: proto.SetupOpMkdir, Path: pi + "/skills"},
+					{Op: proto.SetupOpMkdir, Path: pi + "/skills/phroura"},
+					{Op: proto.SetupOpCreate, Text: fixSkill},
+				}, nil)),
 			},
 		},
 	}
+}
+
+// doneSetup is that server set up: PATH and tmux written, with what undoing
+// deletes; Claude Code and pi enabled, Codex approved.
+func doneSetup() Setup {
+	done := SetupItem{State: SetupComplete}
+	s := firstSetup()
+	s.Visible = false
+	s.Path = SetupPath{SetupItem: done, Files: []SetupFile{
+		fixFile("", "path", "~/.bashrc", SetupComplete, nil, []SetupChange{{Op: proto.SetupOpDelete, Line: 213, Lines: 3, Text: fixPathBlock}}),
+		s.Path.Files[1],
+	}}
+	s.Tmux = SetupTmux{SetupItem: done, Running: true, Files: []SetupFile{
+		fixFile("", "tmux", "~/.tmux.conf", SetupComplete, nil, []SetupChange{{Op: proto.SetupOpDelete, Line: 69, Lines: 8, Text: fixTmuxBlock}}),
+	}}
+	s.Agent.SetupItem, s.Agent.NeedsAction = done, false
+	for i := range s.Agent.Targets {
+		tg := &s.Agent.Targets[i]
+		if tg.State == SetupSkipped {
+			continue
+		}
+		tg.SetupItem, tg.Note = done, SetupNoteNone
+		switch {
+		case tg.Agent == AgentClaude && tg.Kind == "hooks":
+			tg.Add, tg.Remove = nil, fixClaudeRemove()
+		case tg.Kind == "docs" && tg.Agent != AgentCodex:
+			dir := strings.TrimSuffix(tg.Path, "/SKILL.md")
+			tg.Add, tg.Remove = nil, []SetupChange{
+				{Op: proto.SetupOpRemove, Lines: 13, Text: fixSkill},
+				{Op: proto.SetupOpRmdir, Path: dir},
+				{Op: proto.SetupOpRmdir, Path: path.Dir(dir)},
+			}
+		case tg.Agent == proto.AgentPi && tg.Kind == "hooks":
+			tg.Remove = []SetupChange{{Op: proto.SetupOpRemove, Lines: 40}, {Op: proto.SetupOpRmdir, Path: "~/.pi/agent/extensions"}}
+		}
+	}
+	return s
 }
 
 // setupModel is the main window just connected to that server: no tab in
@@ -500,23 +608,22 @@ func setupModel(t testing.TB, l lang, now time.Time) *Model {
 	return m
 }
 
-// terminalSettingsModel is the settings page on "Terminal" for a server
-// set up: PATH added, both agents enabled, the tmux settings in effect,
-// the card dismissed.
+// terminalSettingsModel is the settings page on "Terminal" for that server
+// not set up yet: what writing PATH and tmux would do (§11.3).
 func terminalSettingsModel(t testing.TB, l lang, now time.Time) *Model {
 	m := settingsModel(t, l, now)
 	m.Settings.Group = setTerminal
-	done := SetupItem{State: SetupComplete}
-	s := firstSetup()
-	s.Visible, s.Memory.Dismissed = false, true
-	s.Path = SetupPath{SetupItem: done, Files: []SetupFile{{Kind: "path", Path: "~/.bashrc", SetupItem: done}}}
-	s.Tmux = SetupTmux{SetupItem: done, Files: []SetupFile{{Kind: "tmux", Path: "~/.tmux.conf", SetupItem: done}}}
-	s.Agent.SetupItem, s.Agent.NeedsAction = done, false
-	for i := range s.Agent.Targets {
-		if s.Agent.Targets[i].State != SetupSkipped {
-			s.Agent.Targets[i].SetupItem = done
-		}
-	}
-	m.Setup = s
+	m.Settings.HoverHints = true
+	m.Setup = firstSetup()
+	m.Setup.Visible = false
+	return m
+}
+
+// terminalDoneModel is the Terminal page for the server set up: what undoing
+// would delete, the card dismissed.
+func terminalDoneModel(t testing.TB, l lang, now time.Time) *Model {
+	m := terminalSettingsModel(t, l, now)
+	m.Setup = doneSetup()
+	m.Setup.Memory.Dismissed = true
 	return m
 }

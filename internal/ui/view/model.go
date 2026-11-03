@@ -674,6 +674,15 @@ type Settings struct {
 	// AgentTab is the Agents group's tab shown, an index of Agents (§11.4);
 	// the page's state, not saved.
 	AgentTab int
+	// Reveal is the block the first setup card's "Open settings" asked
+	// for, scrolled into view once drawn and then cleared (§9.13).
+	Reveal string
+	// Cursor is the terminal cursor's shape (§11.3): 0 block, 1 bar, 2
+	// underline. New sessions and reconnected ones take it.
+	Cursor int
+	// HoverHints shows the hints over paths and links on hover; off, only
+	// while Ctrl is held (§9.12, §11.3).
+	HoverHints bool
 }
 
 // Agent is an agent Phroura starts sessions of (§11.2, ADR-0006).
