@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"path"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -125,7 +128,7 @@ func TestReadDirRejectsUnsafeNamesBeforeFollowingLinks(t *testing.T) {
 				cc, peer := net.Pipe()
 				server := sftp.NewRequestServer(peer, sftp.Handlers{FileList: srv})
 				go func() { defer peer.Close(); _ = server.Serve() }()
-				client, err := sftp.NewClientPipe(cc, cc)
+				client, err := NewClientPipe(cc, cc)
 				return client, func() { cc.Close(); client.Close() }, err
 			}})
 			defer c.Close()
@@ -142,5 +145,104 @@ func TestReadDirRejectsUnsafeNamesBeforeFollowingLinks(t *testing.T) {
 				t.Fatal("invalid name was followed before being discarded")
 			}
 		})
+	}
+}
+
+// 按需生成，服务端不用先创建海量 FileInfo；计数能证明客户端提前停止。
+type generatedDirectory struct {
+	info   fs.FileInfo
+	count  int64
+	sent   atomic.Int64
+	closed atomic.Int32
+}
+
+func (g *generatedDirectory) ListAt(dst []fs.FileInfo, offset int64) (int, error) {
+	n := int(min(int64(len(dst)), g.count-offset))
+	for i := range n {
+		dst[i] = g.info
+	}
+	g.sent.Add(int64(n))
+	if offset+int64(n) == g.count {
+		return n, io.EOF
+	}
+	return n, nil
+}
+func (g *generatedDirectory) Close() error { g.closed.Add(1); return nil }
+
+type budgetDirectoryServer struct {
+	handlers
+	listing *generatedDirectory
+}
+
+func (s *budgetDirectoryServer) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
+	if r.Method == "List" {
+		return s.listing, nil
+	}
+	return s.handlers.Filelist(r)
+}
+
+type extendedDirectoryInfo struct{ fakeInfo }
+
+func (f extendedDirectoryInfo) Extended() []sftp.StatExtended {
+	return []sftp.StatExtended{{ExtType: "large", ExtData: strings.Repeat("a", 1800)}}
+}
+
+func TestReadDirHardBudgetWithMisreportedSize(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		info       fs.FileInfo
+		maxEntries int64
+	}{
+		{"entry count", fakeInfo{name: "x"}, maxDirectoryEntries + 1000},
+		{"names and longnames", fakeInfo{name: strings.Repeat("x", 800)}, maxDirectoryBytes/800 + 1000},
+		{"extended attributes", extendedDirectoryInfo{fakeInfo{name: "x"}}, maxDirectoryBytes/1800 + 1000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listing := &generatedDirectory{info: tc.info, count: 1_000_000}
+			srv := &budgetDirectoryServer{handlers: handlers{statSize: 1}, listing: listing}
+			var dials atomic.Int32
+			c := New(nil, Options{Dial: func(context.Context) (*sftp.Client, func(), error) {
+				dials.Add(1)
+				cc, peer := net.Pipe()
+				server := sftp.NewRequestServer(peer, sftp.Handlers{FileList: srv})
+				go func() { defer peer.Close(); _ = server.Serve() }()
+				sc, err := NewClientPipe(cc, cc)
+				return sc, func() { cc.Close(); sc.Close() }, err
+			}})
+			defer c.Close()
+			entries, total, err := c.ReadDir(context.Background(), "/dir", 2)
+			if !errors.Is(err, ErrTooLarge) || entries != nil || total != 0 {
+				t.Fatalf("ReadDir: %d/%d %v", len(entries), total, err)
+			}
+			if sent := listing.sent.Load(); sent == 0 || sent >= listing.count || sent > tc.maxEntries {
+				t.Fatalf("did not stop early: sent=%d total=%d", sent, listing.count)
+			}
+			if listing.closed.Load() != 1 {
+				t.Fatal("directory handle was not closed")
+			}
+			if _, err := c.Stat(context.Background(), "/ok"); err != nil || dials.Load() != 1 {
+				t.Fatalf("budget failure broke shared SFTP: %v, dials=%d", err, dials.Load())
+			}
+		})
+	}
+}
+
+// A directory of tens of thousands of entries, its size misreported,
+// lists its first entries and counts them all (DESIGN §9.11.5): the
+// budget stops only what no real listing needs.
+func TestReadDirBudgetAllowsLargeDirectories(t *testing.T) {
+	listing := &generatedDirectory{info: fakeInfo{name: "node_modules_entry"}, count: 50_000}
+	srv := &budgetDirectoryServer{handlers: handlers{statSize: 1}, listing: listing}
+	c := New(nil, Options{Dial: func(context.Context) (*sftp.Client, func(), error) {
+		cc, peer := net.Pipe()
+		server := sftp.NewRequestServer(peer, sftp.Handlers{FileList: srv})
+		go func() { defer peer.Close(); _ = server.Serve() }()
+		sc, err := NewClientPipe(cc, cc)
+		return sc, func() { cc.Close(); sc.Close() }, err
+	}})
+	defer c.Close()
+	entries, total, err := c.ReadDir(context.Background(), "/dir", 2)
+	if err != nil || len(entries) != 2 || total != 50_000 {
+		t.Fatalf("ReadDir: %d/%d %v", len(entries), total, err)
 	}
 }

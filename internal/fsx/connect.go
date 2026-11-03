@@ -89,7 +89,7 @@ func Connect(ctx context.Context, client *ssh.Client) (*sftp.Client, func(), err
 				go func() { _, _ = io.Copy(io.Discard, stderr) }()
 				go func() { _, err := io.Copy(incomingWriter, rd); incomingWriter.CloseWithError(err) }()
 				go func() { _, err := io.Copy(wr, outgoingReader); outgoingReader.CloseWithError(err) }()
-				sc, err = sftp.NewClientPipe(incoming, outgoing)
+				sc, err = NewClientPipe(incoming, outgoing)
 			}
 		}
 		select {

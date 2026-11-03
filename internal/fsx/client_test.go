@@ -52,7 +52,7 @@ func (f *fixture) dial(t *testing.T) func(context.Context) (*sftp.Client, func()
 		}
 		finished := make(chan struct{})
 		go func() { defer close(finished); defer peer.Close(); _ = serve() }()
-		sc, err := sftp.NewClientPipe(cc, cc)
+		sc, err := NewClientPipe(cc, cc)
 		if err != nil {
 			cc.Close()
 			return nil, nil, err

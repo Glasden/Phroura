@@ -10,10 +10,8 @@ import (
 	"time"
 )
 
-// ext4 and XFS directory sizes grow with entry count. 8 MiB typically covers
-// hundreds of thousands of entries; reject larger directories before the SFTP
-// library materializes their entire listing (it has no public paged API).
-// This is a heuristic: a server may report a smaller or meaningless size.
+// 目录大小超过 8 MiB 的不读；大小不实时，传输层另按响应字节和条目数
+// 在累计完整目录之前中止，详见 directory_budget.go。
 const maxDirectorySize = 8 << 20
 
 // Bound listings even on filesystems whose directory size is not informative.
@@ -110,6 +108,8 @@ func (c *Client) Stat(ctx context.Context, p string) (Info, error) {
 	return info, pathError("lstat", p, err)
 }
 
+// ReadDir 返回服务端顺序中的前 limit 个安全条目及全部安全条目的总数。
+// limit <= 0 时取 2000；超出目录预算或读取失败时不返回部分结果。
 func (c *Client) ReadDir(ctx context.Context, dir string, limit int) ([]Info, int, error) {
 	dir, err := absolute(dir)
 	if err != nil {

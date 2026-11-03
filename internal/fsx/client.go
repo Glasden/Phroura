@@ -17,6 +17,7 @@ type Options struct {
 	Logf        func(format string, args ...any)
 	// Dial replaces Connect in tests. Its context belongs to Client, not to
 	// any one operation: canceling a waiter must not abandon channel creation.
+	// 自定义 Dial 用 NewClientPipe 创建 client，以施加目录预算。
 	// Cleanup must interrupt client I/O;
 	// close the underlying transport before closing the SFTP client.
 	Dial func(ctx context.Context) (*sftp.Client, func(), error)

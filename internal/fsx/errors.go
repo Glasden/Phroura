@@ -59,6 +59,8 @@ func safeError(err error) error {
 	var status *sftp.StatusError
 	if errors.As(err, &status) {
 		switch status.Code {
+		case directoryLimitStatus:
+			return ErrTooLarge
 		case 2, 10: // SSH_FX_NO_SUCH_FILE, SSH_FX_NO_SUCH_PATH
 			return ErrNotFound
 		case 3:
