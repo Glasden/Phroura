@@ -97,6 +97,7 @@ func main() {
 			TitleBarStyle:   mygo.TitleBarHidden,
 			TitleBarHeight:  int(layout.TitleBar),
 			BackgroundColor: theme.WindowBackground(),
+			Page:            mygo.PageOptions{DevTools: devTools(os.Getenv("PHROURA_DEVTOOLS"))},
 			Content: ui.View(func(c *ui.Context) {
 				widget.Frame(c, a.ThemeSettings(), func(*theme.Tokens) {
 					view.Window(c, a.Model())
@@ -133,6 +134,17 @@ func windowTitle(name string) string {
 		return "Phroura"
 	}
 	return name + " — Phroura"
+}
+
+// devTools keeps mygo's inspector of native UI off unless env is "1": a
+// build not made with `mygo build` has it on, and its keys (F12,
+// Ctrl+Shift+I, Ctrl+Shift+C) come before the view's, so Ctrl+Shift+C
+// would open it instead of copying from the terminal (DESIGN §9.17).
+func devTools(env string) mygo.DevTools {
+	if env == "1" {
+		return mygo.DevToolsEnabled
+	}
+	return mygo.DevToolsDisabled
 }
 
 // settingsDisplayPath abbreviates only descendants of the Windows roaming directory.
