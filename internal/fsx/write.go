@@ -60,8 +60,8 @@ func (c *Client) WriteFile(ctx context.Context, p string, data []byte) error {
 		tmp = path.Join(dir, ".phroura.tmp-"+rand.Text())
 		remote, err := s.sc.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 		if err != nil {
-			if uploadConflict(s.sc, tmp, err) {
-				tmp = "" // An exclusive-open conflict belongs to someone else.
+			if uploadConflict(s.sc, tmp, err) || !uploadOpenMayHaveCreated(ctx, err) {
+				tmp = "" // A conflict or explicitly denied OPEN created nothing.
 			}
 			return err
 		}
@@ -105,7 +105,7 @@ func (c *Client) WriteFile(ctx context.Context, p string, data []byte) error {
 	}
 	c.mu.Unlock()
 	if err != nil && tmp != "" {
-		c.cleanupUpload([]Uploaded{{Path: tmp}})
+		c.cleanupUpload(nil, tmp, false)
 	}
 	return safeError(err)
 }

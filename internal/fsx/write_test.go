@@ -112,6 +112,7 @@ func TestWriteFileValidatesPaths(t *testing.T) {
 // writeHandlers uses real files and SFTP packets, with deterministic failures.
 type writeHandlers struct {
 	t         *testing.T
+	open      func(*sftp.Request) (io.WriterAt, error)
 	write     func(*os.File, []byte, int64) (int, error)
 	closeErr  error
 	posixErr  error
@@ -131,6 +132,9 @@ func (h *writeHandlers) Lstat(r *sftp.Request) (sftp.ListerAt, error) {
 }
 
 func (h *writeHandlers) Filewrite(r *sftp.Request) (io.WriterAt, error) {
+	if h.open != nil {
+		return h.open(r)
+	}
 	if r.Pflags() != (sftp.FileOpenFlags{Write: true, Creat: true, Excl: true}) || !strings.HasPrefix(path.Base(r.Filepath), ".phroura.tmp-") {
 		h.t.Errorf("unexpected temporary OPEN: %q, %+v", r.Filepath, r.Pflags())
 	}
@@ -335,6 +339,90 @@ func TestWriteFileCancelCleansBeforeReturning(t *testing.T) {
 			unblock()
 		})
 	}
+}
+
+func TestWriteFileLostOpenResponse(t *testing.T) {
+	for _, replacement := range []string{"empty", "nonempty", "directory", "symlink", "missing"} {
+		t.Run(replacement, func(t *testing.T) {
+			f := newFixture(t)
+			c, opened, release := stalledOpenClient(t, f)
+			defer release()
+			p := path.Join(f.home, "shot.png")
+			if err := os.WriteFile(p, []byte("original"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- c.WriteFile(ctx, p, []byte("new")) }()
+			tmp := awaitOpenPath(t, opened)
+			if !strings.HasPrefix(path.Base(tmp), ".phroura.tmp-") {
+				t.Fatalf("unexpected temporary path: %q", tmp)
+			}
+			if replacement != "empty" {
+				if err := os.Remove(tmp); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch replacement {
+			case "nonempty":
+				if err := os.WriteFile(tmp, []byte("partial temporary content"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case "directory":
+				if err := os.Mkdir(tmp, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			case "symlink":
+				if err := os.Symlink("shot.png", tmp); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cancel()
+			awaitError(t, done, context.Canceled)
+			assertUploadContents(t, p, "original")
+			fi, err := os.Lstat(tmp)
+			switch replacement {
+			case "empty", "nonempty", "missing":
+				if !errors.Is(err, fs.ErrNotExist) {
+					t.Fatalf("temporary file not removed: %v, %v", fi, err)
+				}
+			case "directory":
+				if err != nil || !fi.IsDir() {
+					t.Fatalf("replacement directory removed: %v, %v", fi, err)
+				}
+			case "symlink":
+				if err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+					t.Fatalf("replacement symlink removed: %v, %v", fi, err)
+				}
+			}
+			if f.dials.Load() != 2 {
+				t.Fatalf("cleanup did not use fresh session: %d dials", f.dials.Load())
+			}
+		})
+	}
+}
+
+func TestWriteFileOpenPermissionDeniedPreservesCandidate(t *testing.T) {
+	f := newFixture(t)
+	var tmp string
+	h := &writeHandlers{t: t, open: func(r *sftp.Request) (io.WriterAt, error) {
+		tmp = r.Filepath
+		if err := os.WriteFile(tmp, nil, 0o600); err != nil {
+			t.Error(err)
+		}
+		return nil, sftp.ErrSSHFxPermissionDenied
+	}}
+	c := writeRequestClient(t, f, h, nil)
+	p := path.Join(f.home, "shot.png")
+	if err := c.WriteFile(t.Context(), p, []byte("new")); !errors.Is(err, ErrPermission) {
+		t.Fatalf("OPEN denial: %v", err)
+	}
+	assertUploadContents(t, tmp, "")
+	if f.dials.Load() != 1 {
+		t.Fatal("explicit OPEN denial unnecessarily dialed cleanup")
+	}
+	assertUploadNames(t, f.home, path.Base(tmp))
 }
 
 func TestWriteFileFailuresCleanTemporaryFile(t *testing.T) {

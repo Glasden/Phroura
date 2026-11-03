@@ -163,6 +163,144 @@ func TestUploadExclusiveConflictStatus(t *testing.T) {
 	assertUploadContents(t, p, "original")
 }
 
+// stalledOpenClient creates the file but withholds HANDLE until the test ends.
+// Cleanup must complete on another session while the original OPEN is blocked.
+func stalledOpenClient(t *testing.T, f *fixture) (*Client, <-chan string, func()) {
+	t.Helper()
+	opened, release := make(chan string, 1), make(chan struct{})
+	h := &writeHandlers{t: t, open: func(r *sftp.Request) (io.WriterAt, error) {
+		file, err := os.OpenFile(r.Filepath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		opened <- r.Filepath
+		<-release
+		return file, nil
+	}}
+	c := writeRequestClient(t, f, h, nil)
+	return c, opened, func() { close(release) }
+}
+
+func awaitOpenPath(t *testing.T, opened <-chan string) string {
+	t.Helper()
+	select {
+	case p := <-opened:
+		return p
+	case <-time.After(2 * time.Second):
+		t.Fatal("server did not create OPEN candidate")
+		return ""
+	}
+}
+
+func TestUploadLostOpenResponse(t *testing.T) {
+	for _, end := range []string{"cancel", "close client", "disconnect"} {
+		for _, replacement := range []string{"empty", "nonempty", "directory", "symlink", "missing"} {
+			t.Run(end+"/"+replacement, func(t *testing.T) {
+				f := newFixture(t)
+				original := path.Join(f.home, "candidate")
+				if err := os.WriteFile(original, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				c, opened, release := stalledOpenClient(t, f)
+				defer release()
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := make(chan error, 1)
+				go func() {
+					got, err := c.Upload(ctx, f.home, []UploadFile{uploadSource("candidate", "new")}, nil)
+					if got != nil {
+						t.Error("failed OPEN returned upload results")
+					}
+					done <- err
+				}()
+				p := awaitOpenPath(t, opened)
+				if p != path.Join(f.home, "candidate-1") {
+					t.Fatalf("unexpected suffixed candidate: %q", p)
+				}
+				if replacement != "empty" {
+					if err := os.Remove(p); err != nil {
+						t.Fatal(err)
+					}
+				}
+				switch replacement {
+				case "nonempty":
+					if err := os.WriteFile(p, []byte("replacement"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				case "directory":
+					if err := os.Mkdir(p, 0o700); err != nil {
+						t.Fatal(err)
+					}
+				case "symlink":
+					// Even a link to an empty regular file must remain untouched.
+					if err := os.WriteFile(path.Join(f.home, "target"), nil, 0o600); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink("target", p); err != nil {
+						t.Fatal(err)
+					}
+				}
+				want := error(ErrClosed)
+				switch end {
+				case "cancel":
+					cancel()
+					want = context.Canceled
+				case "close client":
+					_ = c.Close()
+				case "disconnect":
+					c.mu.Lock()
+					closeTransport := c.current.cleanup
+					c.mu.Unlock()
+					closeTransport()
+				}
+				awaitError(t, done, want)
+				assertUploadContents(t, original, "")
+				fi, err := os.Lstat(p)
+				switch replacement {
+				case "empty", "missing":
+					if !errors.Is(err, fs.ErrNotExist) {
+						t.Fatalf("candidate not removed: %v, %v", fi, err)
+					}
+				case "nonempty":
+					assertUploadContents(t, p, "replacement")
+				case "directory":
+					if err != nil || !fi.IsDir() {
+						t.Fatalf("replacement directory removed: %v, %v", fi, err)
+					}
+				case "symlink":
+					if err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+						t.Fatalf("replacement symlink removed: %v, %v", fi, err)
+					}
+					assertUploadContents(t, path.Join(f.home, "target"), "")
+				}
+				if f.dials.Load() != 2 {
+					t.Fatalf("cleanup did not use fresh session: %d dials", f.dials.Load())
+				}
+			})
+		}
+	}
+}
+
+func TestUploadOpenPermissionDeniedPreservesCandidate(t *testing.T) {
+	f := newFixture(t)
+	p := path.Join(f.home, "candidate")
+	h := &writeHandlers{t: t, open: func(r *sftp.Request) (io.WriterAt, error) {
+		// Another actor occupies the candidate before OPEN is explicitly denied.
+		if err := os.WriteFile(r.Filepath, nil, 0o600); err != nil {
+			t.Error(err)
+		}
+		return nil, sftp.ErrSSHFxPermissionDenied
+	}}
+	got, err := writeRequestClient(t, f, h, nil).Upload(t.Context(), f.home, []UploadFile{uploadSource("candidate", "new")}, nil)
+	if got != nil || !errors.Is(err, ErrPermission) {
+		t.Fatalf("OPEN denial: %+v, %v", got, err)
+	}
+	assertUploadContents(t, p, "")
+	if f.dials.Load() != 1 {
+		t.Fatal("explicit OPEN denial unnecessarily dialed cleanup")
+	}
+}
+
 func TestUploadSameBatchNames(t *testing.T) {
 	f := newFixture(t)
 	got, err := f.client(t, 0).Upload(t.Context(), f.home, []UploadFile{

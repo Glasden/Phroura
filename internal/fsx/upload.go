@@ -60,6 +60,7 @@ func (c *Client) Upload(ctx context.Context, dir string, files []UploadFile, pro
 	})
 	defer stop()
 	created := make([]Uploaded, 0, len(files))
+	var possible string
 	err = func() error {
 		fi, err := s.sc.Stat(dir)
 		if err != nil {
@@ -74,6 +75,9 @@ func (c *Client) Upload(ctx context.Context, dir string, files []UploadFile, pro
 			}
 			remote, name, err := createUpload(ctx, s.sc, dir, file.Name)
 			if err != nil {
+				if name != "" {
+					possible = path.Join(dir, name)
+				}
 				return err
 			}
 			created = append(created, Uploaded{Name: name, Path: path.Join(dir, name)})
@@ -96,12 +100,14 @@ func (c *Client) Upload(ctx context.Context, dir string, files []UploadFile, pro
 	}
 	c.mu.Unlock()
 	if err != nil {
-		c.cleanupUpload(created)
+		c.cleanupUpload(created, possible, true)
 		return nil, safeError(err)
 	}
 	return created, nil
 }
 
+// On an ambiguous OPEN failure, createUpload returns the candidate name so the
+// caller can clean up a file whose HANDLE response may have been lost.
 func createUpload(ctx context.Context, sc *sftp.Client, dir, name string) (*sftp.File, string, error) {
 	ext := path.Ext(name)
 	if ext == name { // A lone leading dot belongs to the base name.
@@ -122,10 +128,25 @@ func createUpload(ctx context.Context, sc *sftp.Client, dir, name string) (*sftp
 			return file, candidate, nil
 		}
 		if !uploadConflict(sc, p, err) {
+			if uploadOpenMayHaveCreated(ctx, err) {
+				return nil, candidate, err
+			}
 			return nil, "", err
 		}
 	}
 	return nil, "", errIO
+}
+
+func uploadOpenMayHaveCreated(ctx context.Context, err error) bool {
+	if ctx.Err() != nil || errors.Is(safeError(err), ErrClosed) {
+		return true
+	}
+	// pkg/sftp normalizes these explicit STATUS refusals to stdlib errors.
+	if errors.Is(err, fs.ErrPermission) || errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	var status *sftp.StatusError
+	return !errors.As(err, &status)
 }
 
 func uploadConflict(sc *sftp.Client, p string, err error) bool {
@@ -200,8 +221,13 @@ func copyUpload(ctx context.Context, remote *sftp.File, open func() (io.ReadClos
 	}
 }
 
-func (c *Client) cleanupUpload(created []Uploaded) {
-	if len(created) == 0 {
+// cleanupUpload also checks a possible creation after a lost OPEN response.
+// Exclusive OPEN means the name was free when it executed: an empty regular
+// upload file is almost certainly ours. Another actor can still replace it
+// with an empty file, or change it between Lstat and Remove. Random WriteFile
+// temporary names belong to us even when nonempty (emptyOnly is false).
+func (c *Client) cleanupUpload(created []Uploaded, possible string, emptyOnly bool) {
+	if len(created) == 0 && possible == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -215,6 +241,24 @@ func (c *Client) cleanupUpload(created []Uploaded) {
 	}
 	if err := cleanup.Remove(ctx, paths...); err != nil && c.o.Logf != nil {
 		c.o.Logf("upload cleanup: %v", safeError(err))
+	}
+	if possible != "" {
+		_, err := run(ctx, cleanup, func(s *session) (struct{}, error) {
+			fi, err := s.sc.Lstat(possible)
+			if err != nil {
+				return struct{}{}, err
+			}
+			if !fi.Mode().IsRegular() || (emptyOnly && fi.Size() != 0) {
+				return struct{}{}, nil
+			}
+			if err := ctx.Err(); err != nil {
+				return struct{}{}, err
+			}
+			return struct{}{}, s.sc.Remove(possible)
+		})
+		if err != nil && c.o.Logf != nil {
+			c.o.Logf("upload cleanup: %v", safeError(err))
+		}
 	}
 }
 
