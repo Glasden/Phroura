@@ -74,7 +74,9 @@ func settingsPage(c *ui.Context, t *theme.Tokens, m *Model) {
 	ti := t.TerminalIsland
 	ti.Elevation.Apply(ui.Column(c.Key("settings")).Grow(1).Shrink(1).MinWidth(0).Margin(0, l.Gap, 0, 0).
 		Background(t.Color.Stage).Radius(t.Radius.Lg)).Clip().Children(func() {
-		ui.Scroll(c).Fill().Children(func() {
+		// Keyed by group: each group opens at its top, not at the offset the
+		// previous one was scrolled to.
+		ui.Scroll(c.Key(m.Settings.Group)).Fill().Children(func() {
 			ui.Column(c).Padding(theme.Space(7), theme.Space(9)).Gap(theme.Space(5.5)).Children(func() {
 				// The other groups are not drawn yet (docs/PROGRESS.md).
 				switch m.Settings.Group {

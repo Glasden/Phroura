@@ -293,6 +293,28 @@ func TestTerminalSetup(t *testing.T) {
 			t.Errorf("actions %v", got)
 		}
 	})
+	// Another group opens at its top, not at the offset this one was
+	// scrolled to (seen on Windows: Agents opened with its heading cut off).
+	t.Run("group opens at top", func(t *testing.T) {
+		tt, _, _ := run(t, func(now time.Time) *Model { return terminalSettingsModel(t, "en", now) })
+		tt.Frame()
+		top, ok := tt.Find(tx.SettingsAutoSave())
+		if !ok {
+			t.Fatal("no Terminal page")
+		}
+		tt.Scroll(top.X+top.W/2, 500, 0, 400)
+		tt.Frame()
+		if moved, ok := tt.Find(tx.SettingsAutoSave()); ok && moved.Y == top.Y {
+			t.Fatal("the Terminal page did not scroll")
+		}
+		if err := tt.Click(tx.SettingsAgents()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if got, ok := tt.Find(tx.SettingsAutoSave()); !ok || got.Y != top.Y {
+			t.Errorf("Agents opened at %v, want its top at %v", got, top)
+		}
+	})
 	t.Run("running", func(t *testing.T) {
 		var got []Action
 		tt, _, _ := run(t, func(now time.Time) *Model {
