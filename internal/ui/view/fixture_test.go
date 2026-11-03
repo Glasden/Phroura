@@ -467,23 +467,24 @@ func firstSetup() Setup {
 	pending := SetupItem{State: SetupPending}
 	return Setup{
 		Visible: true,
-		Path:    SetupPath{SetupItem: pending, Pending: []string{".bashrc", ".zshrc"}},
-		Tmux: SetupTmux{SetupItem: pending, Path: "~/.tmux.conf",
-			Options: []string{"extended-keys", "terminal-features", "focus-events"}},
+		Path: SetupPath{SetupItem: pending, Files: []SetupFile{
+			{Kind: "path", Path: "~/.bashrc", SetupItem: pending}, {Kind: "path", Path: "~/.zshrc", SetupItem: pending}}},
+		Tmux: SetupTmux{SetupItem: pending, Files: []SetupFile{{Kind: "tmux", Path: "~/.tmux.conf", SetupItem: pending,
+			Options: []string{"extended-keys", "terminal-features", "focus-events"}}}},
 		TmuxConfig: setupTmuxConfig,
 		Agent: SetupAgent{
 			SetupItem:   SetupItem{State: SetupConflict, Failure: SetupFailureConflict},
 			NeedsAction: true,
 			Dirs:        []SetupDir{{AgentClaude, "/home/dev/.claude"}, {AgentCodex, "/home/dev/.codex"}, {proto.AgentPi, "/home/dev/.pi/agent"}},
 			Targets: []SetupTarget{
-				{Agent: AgentClaude, Kind: "hooks", Directory: "/home/dev/.claude", Path: "/home/dev/.claude/settings.json", SetupItem: pending},
-				{Agent: AgentClaude, Kind: "docs", Directory: "/home/dev/.claude", Path: "/home/dev/.claude/skills/phroura/SKILL.md", SetupItem: pending},
-				{Agent: AgentClaude, Kind: "directory", Directory: "/home/dev/.claude-work", Path: "/home/dev/.claude-work", SetupItem: SetupItem{State: SetupSkipped}},
-				{Agent: AgentCodex, Kind: "hooks", Directory: "/home/dev/.codex", Path: "/home/dev/.codex/hooks.json", SetupItem: SetupItem{State: SetupUntrusted}},
-				{Agent: AgentCodex, Kind: "notify", Directory: "/home/dev/.codex", Path: "/home/dev/.codex/config.toml", SetupItem: SetupItem{State: SetupComplete}},
-				{Agent: AgentCodex, Kind: "docs", Directory: "/home/dev/.codex", Path: "/home/dev/.codex/AGENTS.md", SetupItem: SetupItem{State: SetupComplete}},
-				{Agent: proto.AgentPi, Kind: "hooks", Directory: "/home/dev/.pi/agent", Path: "/home/dev/.pi/agent/extensions/phroura.ts", SetupItem: SetupItem{State: SetupConflict, Failure: SetupFailureConflict}},
-				{Agent: proto.AgentPi, Kind: "docs", Directory: "/home/dev/.pi/agent", Path: "/home/dev/.pi/agent/skills/phroura/SKILL.md", SetupItem: pending},
+				{SetupFile: SetupFile{Agent: AgentClaude, Kind: "hooks", Path: "/home/dev/.claude/settings.json", SetupItem: pending}, Directory: "/home/dev/.claude"},
+				{SetupFile: SetupFile{Agent: AgentClaude, Kind: "docs", Path: "/home/dev/.claude/skills/phroura/SKILL.md", SetupItem: pending}, Directory: "/home/dev/.claude"},
+				{SetupFile: SetupFile{Agent: AgentClaude, Kind: "directory", Path: "/home/dev/.claude-work", SetupItem: SetupItem{State: SetupSkipped}}, Directory: "/home/dev/.claude-work"},
+				{SetupFile: SetupFile{Agent: AgentCodex, Kind: "hooks", Path: "/home/dev/.codex/hooks.json", SetupItem: SetupItem{State: SetupUntrusted}}, Directory: "/home/dev/.codex"},
+				{SetupFile: SetupFile{Agent: AgentCodex, Kind: "notify", Path: "/home/dev/.codex/config.toml", SetupItem: SetupItem{State: SetupComplete}}, Directory: "/home/dev/.codex"},
+				{SetupFile: SetupFile{Agent: AgentCodex, Kind: "docs", Path: "/home/dev/.codex/AGENTS.md", SetupItem: SetupItem{State: SetupComplete}}, Directory: "/home/dev/.codex"},
+				{SetupFile: SetupFile{Agent: proto.AgentPi, Kind: "hooks", Path: "/home/dev/.pi/agent/extensions/phroura.ts", SetupItem: SetupItem{State: SetupConflict, Failure: SetupFailureConflict}}, Directory: "/home/dev/.pi/agent"},
+				{SetupFile: SetupFile{Agent: proto.AgentPi, Kind: "docs", Path: "/home/dev/.pi/agent/skills/phroura/SKILL.md", SetupItem: pending}, Directory: "/home/dev/.pi/agent"},
 			},
 		},
 	}
@@ -508,8 +509,8 @@ func terminalSettingsModel(t testing.TB, l lang, now time.Time) *Model {
 	done := SetupItem{State: SetupComplete}
 	s := firstSetup()
 	s.Visible, s.Memory.Dismissed = false, true
-	s.Path = SetupPath{SetupItem: done, Existing: []string{".bashrc"}}
-	s.Tmux = SetupTmux{SetupItem: done, Path: "~/.tmux.conf"}
+	s.Path = SetupPath{SetupItem: done, Files: []SetupFile{{Kind: "path", Path: "~/.bashrc", SetupItem: done}}}
+	s.Tmux = SetupTmux{SetupItem: done, Files: []SetupFile{{Kind: "tmux", Path: "~/.tmux.conf", SetupItem: done}}}
 	s.Agent.SetupItem, s.Agent.NeedsAction = done, false
 	for i := range s.Agent.Targets {
 		if s.Agent.Targets[i].State != SetupSkipped {

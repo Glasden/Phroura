@@ -21,6 +21,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"phroura/internal/proto"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/widget"
 )
@@ -751,26 +752,94 @@ type SetupItem struct {
 	Failure SetupFailure
 }
 
+// SetupNote is the fixed sentence a file's state calls for: the app maps
+// protocol §7.6's closed set of messages onto it, and the views never show
+// the server's words (AGENTS.md invariant 3).
+type SetupNote int
+
+const (
+	SetupNoteNone              SetupNote = iota
+	SetupNoteFileMissing                 // skipped: the rc file or the agent's directory does not exist
+	SetupNoteChanged                     // conflict: the file changed between the check and the click (--expect)
+	SetupNoteApproveCodex                // untrusted: approve in Codex /hooks
+	SetupNoteTurnedOffCodex              // untrusted: turned off in Codex /hooks
+	SetupNoteUnconfirmedCodex            // untrusted: cannot confirm approval in Codex config.toml
+	SetupNoteCodexHooksOff               // conflict: hooks are turned off in Codex config.toml
+	SetupNoteCodexHooksUnknown           // conflict: hooks.json holds content Codex rejects
+	SetupNoteCodexNotify                 // conflict: another notify holds Codex's one slot
+	SetupNotePiExtension                 // conflict: a pi extension of the same name is not Phroura's
+	SetupNoteTmuxConflict                // conflict: the user's tmux configuration sets an option otherwise
+	SetupNoteTmuxMissing                 // skipped: tmux is not installed
+	SetupNoteTmuxOld                     // skipped: tmux is older than 3.3
+	SetupNoteTooMany                     // error: more changes than a report carries
+)
+
+// SetupChange is one change of protocol §7.6, as the settings pages show
+// it. The app makes Text and Path safe to show; Text is "" where the report
+// gave none, for content that is not Phroura's current text.
+type SetupChange struct {
+	Op          string // proto.SetupOp* values
+	Line, Lines int    // 0 for none
+	Pointer     string // a JSON Pointer into the file, "" for none
+	Path        string // for mkdir and rmdir: the directory, "~/..." under the server's home
+	Text        string
+	Reason      string // for keep: proto.SetupKeep* values
+}
+
+// SetupFile is a file target of protocol §7.6 with both directions of its
+// changes: Add is what writing would do, Remove what undoing would do, both
+// against the same file (alternatives, not steps). A skipped or
+// inaccessible agent directory is a SetupFile of Kind "directory" with no
+// changes.
+type SetupFile struct {
+	Agent, Kind string // protocol §7.6 values; Agent is "" for PATH and tmux
+	// Path is "~/..." under the server's home; Resolved is a symbolic
+	// link's target, "" for none. Both are untrusted display text.
+	Path, Resolved string
+	SetupItem
+	Note        SetupNote
+	Add, Remove []SetupChange
+	Options     []string // tmux: options not in effect yet (Pending), or set otherwise (Conflict)
+}
+
+// Removable reports whether undoing would change anything: something in
+// Remove other than what it keeps.
+func (f SetupFile) Removable() bool {
+	for _, c := range f.Remove {
+		if c.Op != proto.SetupOpKeep {
+			return true
+		}
+	}
+	return false
+}
+
 // SetupTmux is the recommended tmux configuration (ADR-0007).
 type SetupTmux struct {
 	SetupItem
-	Path    string   // the configuration file, "~/..." under the server's home
-	Options []string // options not in effect yet (Pending), or set otherwise (Conflict)
-	// Written is set once "Write" succeeded on this connection: clients
+	// Files are the file writing goes to first, then other candidate
+	// configuration files that hold a Phroura block (protocol §7.6).
+	Files   []SetupFile
+	Running bool // tmux's server runs: writing also sets the options in it, undoing does not
+	// Written is set once writing succeeded on this connection: clients
 	// attached before it keep their terminal features until they reattach.
+	// Undoing clears it.
 	Written bool
 }
 
+// SetupPath is "Add to PATH" (protocol §3 rule 5): ~/.bashrc and ~/.zshrc.
 type SetupPath struct {
 	SetupItem
-	Pending, Existing, Added, Missing []string // rc names relative to server home
+	Files []SetupFile
+	// Added is set once adding succeeded on this connection: shells
+	// already running keep their PATH. Undoing clears it.
+	Added bool
 }
 
-// SetupTarget is a hooks/docs file, or a skipped/inaccessible directory.
-// Agent and Kind use protocol §7.6 values. Paths are untrusted display text.
+// SetupTarget is a file target of an agent, or its skipped or
+// inaccessible configuration directory, with that directory.
 type SetupTarget struct {
-	Agent, Kind, Directory, Path string
-	SetupItem
+	SetupFile
+	Directory string
 }
 
 type SetupDir struct{ Agent, Dir string }
@@ -784,8 +853,15 @@ type SetupAgent struct {
 	NeedsAction bool
 }
 
-// Setup is shared by the first-setup card and Settings' Terminal group.
-// Busy serializes all checks/writes. Writes require an explicit user Action.
+// SetupRun is the write or undo running, for its item's spinner.
+type SetupRun struct {
+	Kind  ActionKind // DoSetupPath, DoSetupPathRemove, ...; zero for none
+	Agent string     // for DoSetupAgent and DoSetupAgentRemove
+}
+
+// Setup is shared by the first-setup card and Settings' Terminal and
+// Agents groups. Busy serializes all checks, writes and undos; writes and
+// undos require an explicit user Action.
 type Setup struct {
 	Path          SetupPath
 	Agent         SetupAgent
@@ -793,6 +869,11 @@ type Setup struct {
 	TmuxConfig    string
 	Memory        SetupMemory
 	Visible, Busy bool
+	Run           SetupRun
+	// Stale is set when a write or undo found the server's files changed
+	// since they were shown and the app checked them again: the page asks
+	// the user to look again. The next write, undo or check clears it.
+	Stale bool
 }
 
 // Action is something the user chose that goes beyond the views.
@@ -865,9 +946,12 @@ const (
 	DoPortIgnore        // hide Port for this run on this host
 	DoPortMute          // stop prompts for Port for this run on this host
 	DoPortDismissPrompt // clear the prompt if it is for Port (or Port is zero)
-	DoSetupPath         // user enables PATH, then app verifies it
-	DoSetupAgent        // user enables hooks/docs in the checked directories
-	DoSetupTmux         // Write the recommended tmux configuration
+	DoSetupPath         // write PATH's block into the rc files shown (§11.3), then check again
+	DoSetupAgent        // write Agent's hooks, notify and docs in its directories shown (§11.4)
+	DoSetupTmux         // write the recommended tmux configuration shown (§11.3)
+	DoSetupPathRemove   // undo what Phroura wrote for PATH (ADR-0010)
+	DoSetupAgentRemove  // undo what Phroura wrote for Agent
+	DoSetupTmuxRemove   // undo the tmux block; the running server keeps its options
 	DoSetupDismiss      // Shell remembers "Do not show again" for the whole card
 	DoSetupRecheck      // read-only; also refreshes Settings when the card is dismissed
 	DoSetupRestore      // Shell forgets "Do not show again" for this host

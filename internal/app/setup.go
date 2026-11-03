@@ -226,7 +226,7 @@ func (a *App) setupAction(kind view.ActionKind) {
 		a.checkSetup(true)
 		return
 	}
-	if kind == view.DoSetupPath && len(a.m.Setup.Path.Pending) == 0 {
+	if kind == view.DoSetupPath && a.m.Setup.Path.State != view.SetupPending {
 		return
 	}
 	if kind == view.DoSetupAgent && !a.m.Setup.Agent.NeedsAction {
@@ -313,13 +313,13 @@ func (a *App) runSetup(s *setupConnection, o deploy.SetupOptions, kind view.Acti
 			a.m.Setup.Busy = false
 			previousAdded, written := a.m.Setup.Path.Added, a.m.Setup.Tmux.Written
 			a.m.Setup.Path = setupPathModel(pr, pathErr)
-			changed := append(slices.Clone(previousAdded), added...)
-			slices.Sort(changed)
-			a.m.Setup.Path.Added = slices.Compact(changed)
+			a.m.Setup.Path.Added = previousAdded || len(added) > 0
 			a.m.Setup.Agent = setupAgentModel(report, agentErr)
 			if o.Tmux {
 				a.m.Setup.Tmux = setupTmuxModel(report, agentErr)
-				a.m.Setup.Tmux.Path = homePath(home, a.m.Setup.Tmux.Path)
+				for i := range a.m.Setup.Tmux.Files {
+					a.m.Setup.Tmux.Files[i].Path = homePath(home, a.m.Setup.Tmux.Files[i].Path)
+				}
 				a.m.Setup.Tmux.Written = written || kind == view.DoSetupTmux && tmuxApplyErr == nil
 			}
 			a.m.Setup.Agent.Dirs = setupModelDirs(o)
@@ -370,7 +370,16 @@ func setupFailed(err error) view.SetupItem {
 }
 
 func setupPathModel(r deploy.PathResult, err error) view.SetupPath {
-	m := view.SetupPath{Pending: r.Pending, Existing: r.Existing, Added: r.Added, Missing: r.Missing}
+	var m view.SetupPath
+	files := func(names []string, item view.SetupItem, note view.SetupNote) {
+		for _, n := range names {
+			m.Files = append(m.Files, view.SetupFile{Kind: "path", Path: "~/" + n, SetupItem: item, Note: note})
+		}
+	}
+	files(r.Pending, view.SetupItem{State: view.SetupPending}, view.SetupNoteNone)
+	files(r.Existing, view.SetupItem{State: view.SetupComplete}, view.SetupNoteNone)
+	files(r.Added, view.SetupItem{State: view.SetupComplete}, view.SetupNoteNone)
+	files(r.Missing, view.SetupItem{State: view.SetupSkipped}, view.SetupNoteFileMissing)
 	switch {
 	case err != nil:
 		m.SetupItem = setupFailed(err)
@@ -394,7 +403,7 @@ func setupAgentModel(r proto.SetupReport, err error) view.SetupAgent {
 		if t.Kind == proto.SetupTmux {
 			continue
 		}
-		target := view.SetupTarget{Agent: t.Agent, Kind: t.Kind, Path: t.Path, Directory: t.Path}
+		target := view.SetupTarget{SetupFile: view.SetupFile{Agent: t.Agent, Kind: t.Kind, Path: t.Path}, Directory: t.Path}
 		if t.Kind != proto.SetupDirectory {
 			target.Directory = path.Dir(t.Path)
 			spec, _ := proto.LookupAgent(t.Agent)
@@ -484,7 +493,6 @@ func setupTmuxModel(r proto.SetupReport, err error) view.SetupTmux {
 			return view.SetupTmux{SetupItem: setupFailed(deploy.ErrSetupReport)}
 		}
 		found = true
-		m.Path, m.Options = t.Path, slices.Clone(t.Options)
 		switch t.Status {
 		case proto.SetupOK:
 			m.State = view.SetupComplete
@@ -497,6 +505,7 @@ func setupTmuxModel(r proto.SetupReport, err error) view.SetupTmux {
 		default:
 			m.State, m.Failure = view.SetupFailed, view.SetupFailureConfiguration
 		}
+		m.Files = []view.SetupFile{{Kind: proto.SetupTmux, Path: t.Path, SetupItem: m.SetupItem, Options: slices.Clone(t.Options)}}
 	}
 	if !found {
 		m.SetupItem = setupFailed(deploy.ErrSetupReport)

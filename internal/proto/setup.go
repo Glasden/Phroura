@@ -47,6 +47,25 @@ const (
 	SetupUpdate    = "update"
 )
 
+// The changes of a file target (protocol §7.6 "变更", ADR-0010): ops and
+// keep's reasons.
+const (
+	SetupOpInsert  = "insert"
+	SetupOpCreate  = "create"
+	SetupOpReplace = "replace"
+	SetupOpDelete  = "delete"
+	SetupOpRemove  = "remove"
+	SetupOpMkdir   = "mkdir"
+	SetupOpRmdir   = "rmdir"
+	SetupOpRun     = "run"
+	SetupOpKeep    = "keep"
+
+	SetupKeepPosition = "position" // Codex: other groups follow; deleting would shift their approval keys
+	SetupKeepShared   = "shared"   // Codex: the handler shares its group with others
+	SetupKeepModified = "modified" // Codex: the notify statement carries comments
+	SetupKeepSymlink  = "symlink"  // the file to delete is a symbolic link
+)
+
 // UnmarshalJSON requires every field of protocol §7.6, not null: a field
 // left out would read as its zero value, as a target already done.
 // Unknown fields are allowed.

@@ -224,7 +224,7 @@ func TestSetupCheckApplyAndSerialization(t *testing.T) {
 	a.do(view.Action{Kind: view.DoSetupPath})
 	a.deployHelper(c)
 	until(t, p.drain, func() bool { return !a.m.Setup.Busy && a.m.Setup.Path.State == view.SetupComplete })
-	if len(a.m.Setup.Path.Added) != 1 {
+	if !a.m.Setup.Path.Added {
 		t.Fatal("lost modified rc names")
 	}
 	a.do(view.Action{Kind: view.DoSetupAgent})
@@ -443,7 +443,7 @@ func TestSetupTmuxModels(t *testing.T) {
 	} {
 		r := proto.SetupReport{Targets: []proto.SetupTarget{{Kind: proto.SetupTmux, Path: "/u/.tmux.conf", Status: tc.status, Options: []string{"focus-events"}, Message: "private sentinel"}}}
 		got := setupTmuxModel(r, nil)
-		if got.State != tc.state || got.Path != "/u/.tmux.conf" || !slices.Equal(got.Options, []string{"focus-events"}) || strings.Contains(fmt.Sprintf("%+v", got), "sentinel") {
+		if got.State != tc.state || len(got.Files) != 1 || got.Files[0].Path != "/u/.tmux.conf" || !slices.Equal(got.Files[0].Options, []string{"focus-events"}) || strings.Contains(fmt.Sprintf("%+v", got), "sentinel") {
 			t.Fatal(got)
 		}
 		agent := setupAgentModel(r, nil)
@@ -453,7 +453,7 @@ func TestSetupTmuxModels(t *testing.T) {
 	}
 	for _, options := range [][]string{{"private sentinel"}, {"focus-events", "focus-events"}} {
 		got := setupTmuxModel(proto.SetupReport{Targets: []proto.SetupTarget{{Kind: proto.SetupTmux, Options: options}}}, nil)
-		if got.State != view.SetupFailed || got.Failure != view.SetupFailureReport || len(got.Options) > 0 {
+		if got.State != view.SetupFailed || got.Failure != view.SetupFailureReport || len(got.Files) > 0 {
 			t.Fatal(got)
 		}
 	}
@@ -494,7 +494,7 @@ func TestSetupTmuxWriteThenCheckAndSerialization(t *testing.T) {
 	if a.m.Setup.Tmux.State != view.SetupPending || len(calls) != 1 || !calls[0].Check || !calls[0].Tmux || calls[0].NoAgents {
 		t.Fatal(a.m.Setup, calls)
 	}
-	if a.m.Setup.Tmux.Path != "~/.tmux.conf" || a.m.Setup.Tmux.Written {
+	if len(a.m.Setup.Tmux.Files) != 1 || a.m.Setup.Tmux.Files[0].Path != "~/.tmux.conf" || a.m.Setup.Tmux.Written {
 		t.Fatal("tmux before writing", a.m.Setup.Tmux)
 	}
 	a.do(view.Action{Kind: view.DoSetupTmux})

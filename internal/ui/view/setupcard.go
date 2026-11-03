@@ -137,13 +137,28 @@ func setupRecheck(c *ui.Context, m *Model, s *Setup) {
 	}
 }
 
-// rcNames writes rc files as "~/.bashrc, ~/.zshrc".
-func rcNames(tx locales.Messages, names []string) string {
-	out := make([]string, len(names))
-	for i, n := range names {
-		out[i] = "~/" + textsafe.Line(n, 64)
+// rcNames writes the files in state as "~/.bashrc, ~/.zshrc".
+func rcNames(tx locales.Messages, files []SetupFile, state SetupState) string {
+	var out []string
+	for _, f := range files {
+		if f.State == state {
+			out = append(out, textsafe.MiddlePath(textsafe.Line(f.Path, 512), 44))
+		}
 	}
 	return strings.Join(out, tx.ListSeparator())
+}
+
+// options are the tmux options its files list, once each.
+func (x SetupTmux) options() []string {
+	var out []string
+	for _, f := range x.Files {
+		for _, o := range f.Options {
+			if !slices.Contains(out, o) {
+				out = append(out, o)
+			}
+		}
+	}
+	return out
 }
 
 // setupPathItem is "Add to PATH" (protocol §3 rule 5).
@@ -153,9 +168,9 @@ func setupPathItem(c *ui.Context, t *theme.Tokens, m *Model, s *Setup) {
 	setupItem(c, t, p.State, tx.SetupPathTitle(), func() {
 		switch p.State {
 		case SetupPending:
-			setupNote(c, t, tx.SetupPathPending(rcNames(tx, p.Pending)))
+			setupNote(c, t, tx.SetupPathPending(rcNames(tx, p.Files, SetupPending)))
 		case SetupComplete:
-			if len(p.Added) > 0 {
+			if p.Added {
 				setupNote(c, t, tx.SetupPathReopen())
 			} else {
 				setupNote(c, t, tx.SetupPathDone())
@@ -343,9 +358,9 @@ func setupDirRow(c *ui.Context, t *theme.Tokens, d setupDir) {
 func setupTmuxItem(c *ui.Context, t *theme.Tokens, m *Model, s *Setup) {
 	tx := locales.In(c.Locale())
 	x := s.Tmux
-	file := x.Path
-	if file == "" {
-		file = "~/.tmux.conf"
+	file := "~/.tmux.conf"
+	if len(x.Files) > 0 {
+		file = x.Files[0].Path
 	}
 	file = textsafe.MiddlePath(textsafe.Line(file, 512), 44)
 	setupItem(c, t, x.State, tx.SetupTmuxTitle(), func() {
@@ -359,7 +374,7 @@ func setupTmuxItem(c *ui.Context, t *theme.Tokens, m *Model, s *Setup) {
 				setupNote(c, t, tx.SetupTmuxConfigured(file))
 			}
 		case SetupConflict:
-			setupNote(c, t, tx.SetupTmuxConflictNote(strings.Join(x.Options, tx.ListSeparator())))
+			setupNote(c, t, tx.SetupTmuxConflictNote(strings.Join(x.options(), tx.ListSeparator())))
 		case SetupFailed:
 			setupNote(c, t, setupFailure(tx, x.Failure))
 		default:
@@ -381,7 +396,7 @@ func setupTmuxItem(c *ui.Context, t *theme.Tokens, m *Model, s *Setup) {
 			setupRecheck(c, m, s)
 		}
 	}, func() {
-		marked := x.State == SetupConflict || x.State == SetupPending && len(x.Options) > 0
+		marked := x.State == SetupConflict || x.State == SetupPending && len(x.options()) > 0
 		ui.Row(c).Padding(theme.Space(2), theme.Space(1), theme.Space(2), theme.Space(2.5)).Gap(theme.Space(2)).
 			AlignItems(ui.Start).Radius(t.Radius.Md).Background(t.Card.Params).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(.5)).Children(func() {
@@ -407,7 +422,7 @@ func setupTmuxItem(c *ui.Context, t *theme.Tokens, m *Model, s *Setup) {
 // brighter ones.
 func setupTmuxLine(c *ui.Context, t *theme.Tokens, x SetupTmux, line string) {
 	tx := locales.In(c.Locale())
-	listed := slices.Contains(x.Options, tmuxLineOption(line))
+	listed := slices.Contains(x.options(), tmuxLineOption(line))
 	label, col := "", t.Color.TextSecondary
 	switch {
 	case x.State == SetupConflict && listed:

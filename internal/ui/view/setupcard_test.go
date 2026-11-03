@@ -122,8 +122,8 @@ func TestSetupDirs(t *testing.T) {
 	}
 	// Approval waits behind anything left to write in the same directory.
 	pendingCodex := SetupAgent{Targets: []SetupTarget{
-		{Agent: AgentCodex, Kind: "hooks", Directory: "/c", SetupItem: SetupItem{State: SetupUntrusted}},
-		{Agent: AgentCodex, Kind: "docs", Directory: "/c", SetupItem: SetupItem{State: SetupPending}},
+		{SetupFile: SetupFile{Agent: AgentCodex, Kind: "hooks", SetupItem: SetupItem{State: SetupUntrusted}}, Directory: "/c"},
+		{SetupFile: SetupFile{Agent: AgentCodex, Kind: "docs", SetupItem: SetupItem{State: SetupPending}}, Directory: "/c"},
 	}}
 	if got := setupDirs(pendingCodex); len(got) != 1 || got[0].state != SetupPending {
 		t.Errorf("dirs %v, want the pending one", got)
@@ -144,15 +144,15 @@ func TestSetupAgentItem(t *testing.T) {
 	untrusted, complete := SetupItem{State: SetupUntrusted}, SetupItem{State: SetupComplete}
 	conflict := SetupItem{State: SetupConflict, Failure: SetupFailureConflict}
 	approval := SetupAgent{SetupItem: untrusted, Targets: []SetupTarget{
-		{Agent: AgentCodex, Kind: "hooks", Directory: "/home/dev/.codex", SetupItem: untrusted},
-		{Agent: AgentCodex, Kind: "notify", Directory: "/home/dev/.codex", SetupItem: complete},
-		{Agent: AgentCodex, Kind: "docs", Directory: "/home/dev/.codex", SetupItem: complete},
+		{SetupFile: SetupFile{Agent: AgentCodex, Kind: "hooks", SetupItem: untrusted}, Directory: "/home/dev/.codex"},
+		{SetupFile: SetupFile{Agent: AgentCodex, Kind: "notify", SetupItem: complete}, Directory: "/home/dev/.codex"},
+		{SetupFile: SetupFile{Agent: AgentCodex, Kind: "docs", SetupItem: complete}, Directory: "/home/dev/.codex"},
 	}}
 	conflicts := SetupAgent{SetupItem: conflict, Targets: []SetupTarget{
-		{Agent: AgentCodex, Kind: "hooks", Directory: "/c", SetupItem: conflict},
-		{Agent: AgentCodex, Kind: "notify", Directory: "/c", SetupItem: conflict},
-		{Agent: "aider", Kind: "hooks", Directory: "/a", SetupItem: conflict},
-		{Agent: "aider", Kind: "docs", Directory: "/a", SetupItem: conflict},
+		{SetupFile: SetupFile{Agent: AgentCodex, Kind: "hooks", SetupItem: conflict}, Directory: "/c"},
+		{SetupFile: SetupFile{Agent: AgentCodex, Kind: "notify", SetupItem: conflict}, Directory: "/c"},
+		{SetupFile: SetupFile{Agent: "aider", Kind: "hooks", SetupItem: conflict}, Directory: "/a"},
+		{SetupFile: SetupFile{Agent: "aider", Kind: "docs", SetupItem: conflict}, Directory: "/a"},
 	}}
 	for _, tc := range []struct {
 		name      string
@@ -237,19 +237,18 @@ func TestSetupTmuxItem(t *testing.T) {
 		tmux      SetupTmux
 		has, lack []string
 	}{
-		{"pending", SetupTmux{SetupItem: SetupItem{State: SetupPending}, Path: "~/.tmux.conf", Options: []string{"set-clipboard"}},
+		{"pending", SetupTmux{SetupItem: SetupItem{State: SetupPending}, Files: []SetupFile{{Kind: "tmux", Path: "~/.tmux.conf", SetupItem: SetupItem{State: SetupPending}, Options: []string{"set-clipboard"}}}},
 			[]string{tx.SetupTmuxWrite(), tx.SetupTmuxPending("~/.tmux.conf"), tx.SetupTmuxLine(clip, tx.SetupTmuxNotYet()),
 				tx.SetupTmuxLine("set -g focus-events on", tx.SetupTmuxDone())},
 			[]string{tx.SetupTmuxConflict()}},
-		{"conflict", SetupTmux{SetupItem: SetupItem{State: SetupConflict, Failure: SetupFailureConflict}, Path: "~/.config/tmux/tmux.conf",
-			Options: []string{"set-clipboard", "focus-events"}},
+		{"conflict", SetupTmux{SetupItem: SetupItem{State: SetupConflict, Failure: SetupFailureConflict}, Files: []SetupFile{{Kind: "tmux", Path: "~/.config/tmux/tmux.conf", SetupItem: SetupItem{State: SetupConflict, Failure: SetupFailureConflict}, Options: []string{"set-clipboard", "focus-events"}}}},
 			[]string{tx.SetupTmuxConflict(), tx.SetupTmuxConflictNote("set-clipboard, focus-events"), tx.SetupCopy(),
 				tx.SetupTmuxLine(clip, tx.SetupTmuxConflict()), "set -g allow-passthrough on"},
 			[]string{tx.SetupTmuxWrite(), tx.SetupFailConflict(), tx.SetupTmuxLine("set -g allow-passthrough on", tx.SetupTmuxConflict())}},
-		{"complete", SetupTmux{SetupItem: SetupItem{State: SetupComplete}, Path: "~/.tmux.conf"},
+		{"complete", SetupTmux{SetupItem: SetupItem{State: SetupComplete}, Files: []SetupFile{{Kind: "tmux", Path: "~/.tmux.conf", SetupItem: SetupItem{State: SetupComplete}}}},
 			[]string{tx.SetupTmuxDone(), tx.SetupTmuxConfigured("~/.tmux.conf"), clip},
 			[]string{tx.SetupTmuxWrite(), tx.SetupTmuxLine(clip, tx.SetupTmuxDone())}},
-		{"written", SetupTmux{SetupItem: SetupItem{State: SetupComplete}, Path: "~/.tmux.conf", Written: true},
+		{"written", SetupTmux{SetupItem: SetupItem{State: SetupComplete}, Files: []SetupFile{{Kind: "tmux", Path: "~/.tmux.conf", SetupItem: SetupItem{State: SetupComplete}}}, Written: true},
 			[]string{tx.SetupTmuxDone(), tx.SetupTmuxReopen()},
 			[]string{tx.SetupTmuxWrite(), tx.SetupTmuxConfigured("~/.tmux.conf")}},
 		{"failed", SetupTmux{SetupItem: SetupItem{State: SetupFailed, Failure: SetupFailureConfiguration}},
