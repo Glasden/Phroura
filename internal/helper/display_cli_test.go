@@ -345,9 +345,10 @@ func TestScreenshotTimeoutBudget(t *testing.T) {
 		args []string
 		secs int
 	}{
-		{[]string{"screenshot"}, pingTimeout + 5 + 1 + 60},
-		{[]string{"screenshot", "pv_3", "--delay=0", "--wait=0"}, pingTimeout + 5},
-		{[]string{"screenshot", "5173", "--delay=10000", "--wait=2"}, pingTimeout + 5 + 10 + 2 + previewBaseTimeout},
+		{[]string{"screenshot"}, pingTimeout + shotBaseTimeout + 1 + 60},
+		// An 18 s capture of a slow page is within it.
+		{[]string{"screenshot", "pv_3", "--delay=0", "--wait=0"}, pingTimeout + shotBaseTimeout},
+		{[]string{"screenshot", "5173", "--delay=10000", "--wait=2"}, pingTimeout + shotBaseTimeout + 10 + 2 + previewBaseTimeout},
 	} {
 		f := newFakeTerminal(t, fakeOpts{handle: func(ctx context.Context, _ *proto.Request, _ *proto.Conn) (any, error) {
 			<-ctx.Done()

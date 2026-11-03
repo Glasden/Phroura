@@ -73,8 +73,9 @@ func (c *cli) screenshot(args []string) int {
 	if e := p.Validate(); e != nil {
 		return c.usageError(e.Message, usageScreenshot)
 	}
-	// Include the default delay, capture's five seconds and transport margin.
-	timeout := pingTimeout + 5 + (p.Delay()+999)/1000 + p.Wait
+	// The terminal's own bounds, the delay (by default too), the wait and
+	// a margin for the transport and the write.
+	timeout := pingTimeout + shotBaseTimeout + (p.Delay()+999)/1000 + p.Wait
 	if p.URL != "" {
 		timeout += previewBaseTimeout
 	}
