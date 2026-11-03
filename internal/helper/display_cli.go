@@ -23,7 +23,7 @@ const (
 	usageTunnelClose = "usage: phroura tunnel close <id|port> [--wait S] [--json]"
 	usageTunnel      = usageTunnelOpen + "\n" + usageTunnelList + "\n" + usageTunnelClose
 	usagePick        = "usage: phroura pick --why \"reason\" [--multiple] [--accept .png,.jpg] [--dest DIR] [--wait S] [--json]"
-	usageCopy        = "usage: phroura copy [text] [--label L] [--json]"
+	usageCopy        = "usage: phroura copy [text] [--label L] [--wait S] [--json]\n    Offer text on a copy card in the terminal; the user clicks Copy to write the clipboard.\n    Read stdin if text is omitted; --wait waits 0-600 seconds (default 0)."
 	usageNotify      = "usage: phroura notify <body>... [--title T] [--level L] [--json]"
 )
 
@@ -79,7 +79,7 @@ func (c *cli) screenshot(args []string) int {
 	if p.URL != "" {
 		timeout += previewBaseTimeout
 	}
-	return c.displayCommand(proto.MethodPreviewScreenshot, p, timeout, f.bools["json"], "")
+	return c.displayCommand(proto.MethodPreviewScreenshot, p, timeout, f.bools["json"])
 }
 
 func cliPort(s string) (int, error) {
@@ -167,7 +167,7 @@ func (c *cli) tunnel(args []string) int {
 			params = p
 		}
 	}
-	return c.displayCommand(method, params, timeout, f.bools["json"], "")
+	return c.displayCommand(method, params, timeout, f.bools["json"])
 }
 
 func (c *cli) pick(args []string) int {
@@ -215,11 +215,11 @@ func (c *cli) pick(args []string) int {
 			return c.fail(proto.Errorf(proto.CodeInvalidParams, "destination must be a directory"))
 		}
 	}
-	return c.displayCommand(proto.MethodFilePick, p, pingTimeout+p.Wait, f.bools["json"], "")
+	return c.displayCommand(proto.MethodFilePick, p, pingTimeout+p.Wait, f.bools["json"])
 }
 
 func (c *cli) copyText(args []string) int {
-	f, err := parseArgs(args, flagSpec{"label": true, "json": false})
+	f, err := parseArgs(args, flagSpec{"label": true, "wait": true, "json": false})
 	if err != nil {
 		return c.usageError(err.Error(), usageCopy)
 	}
@@ -231,6 +231,9 @@ func (c *cli) copyText(args []string) int {
 		return c.usageError("copy takes at most one text argument", usageCopy)
 	}
 	p := proto.ClipboardWriteParams{Label: f.values["label"]}
+	if p.Wait, _, err = f.seconds("wait", proto.MaxWait); err != nil {
+		return c.usageError(err.Error(), usageCopy)
+	}
 	if len(f.args) == 1 {
 		p.Text = f.args[0]
 	} else if c.env.Stdin != nil {
@@ -257,8 +260,33 @@ func (c *cli) copyText(args []string) int {
 		}
 		return c.fail(err)
 	}
-	success := fmt.Sprintf("copied %d characters to the clipboard", utf8.RuneCountInString(p.Text))
-	return c.displayCommand(proto.MethodClipboardWrite, p, pingTimeout, f.bools["json"], success)
+	// Set before connect starts the notification reader; copy does not wait
+	// by default, so there is no interrupted wait to recover (§7.1).
+	c.quietPending = p.Wait == 0
+	s, err := c.connect()
+	if err != nil {
+		return c.fail(err)
+	}
+	defer s.close()
+	raw, err := s.call(proto.MethodClipboardWrite, p, pingTimeout+p.Wait)
+	if err != nil {
+		return c.fail(err)
+	}
+	if f.bools["json"] {
+		c.printRaw(raw)
+		return proto.ExitOK
+	}
+	var result proto.PendingResult
+	if json.Unmarshal(raw, &result) != nil {
+		return c.fail(errBadAnswer)
+	}
+	n := utf8.RuneCountInString(p.Text)
+	if result.Pending {
+		fmt.Fprintf(c.stdout, "offered %d characters on a copy card (%s); the user copies them with a click\n", n, result.RequestID)
+	} else {
+		fmt.Fprintf(c.stdout, "copied %d characters to the clipboard\n", n)
+	}
+	return proto.ExitOK
 }
 
 func (c *cli) notify(args []string) int {
@@ -280,12 +308,11 @@ func (c *cli) notify(args []string) int {
 	if e := p.Validate(); e != nil {
 		return c.usageError(e.Message, usageNotify)
 	}
-	return c.displayCommand(proto.MethodNotify, p, pingTimeout, f.bools["json"], "")
+	return c.displayCommand(proto.MethodNotify, p, pingTimeout, f.bools["json"])
 }
 
 // displayCommand shares the channel A lifecycle with all display commands.
-// success is used when the result alone cannot describe the action (copy).
-func (c *cli) displayCommand(method string, params any, timeout int, asJSON bool, success string) int {
+func (c *cli) displayCommand(method string, params any, timeout int, asJSON bool) int {
 	s, err := c.connect()
 	if err != nil {
 		return c.fail(err)
@@ -297,14 +324,6 @@ func (c *cli) displayCommand(method string, params any, timeout int, asJSON bool
 	}
 	if code, ok := c.pending(raw, asJSON); ok {
 		return code
-	}
-	if success != "" && !asJSON {
-		var result proto.ClipboardWriteResult
-		if json.Unmarshal(raw, &result) != nil {
-			return c.fail(errBadAnswer)
-		}
-		fmt.Fprintln(c.stdout, success)
-		return proto.ExitOK
 	}
 	return c.requestResult(raw, asJSON)
 }

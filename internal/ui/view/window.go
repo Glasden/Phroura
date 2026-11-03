@@ -351,7 +351,7 @@ func showNotices(c *ui.Context, m *Model) {
 		case NoticeWarning:
 			ts.Type = widget.ToastWarning
 		}
-		if n.Text == NoticeAgent || n.Text == NoticeClipboard {
+		if n.Text == NoticeAgent {
 			// Under the agent's name, its words quoted (§3.2 rule 7).
 			ts.Title = agentName(tx, n.Session)
 			ts.Description = agentNotice(tx, n)
@@ -395,15 +395,8 @@ const agentNoticeLines = 6
 
 // agentNotice is what an agent's toast says under its name: the
 // notification quoted, its title on a line of its own, then how many more
-// merged into it; or what it wrote to the clipboard, its label quoted and
-// never the text.
+// merged into it.
 func agentNotice(tx locales.Messages, n Notice) string {
-	if n.Text == NoticeClipboard {
-		if label := textsafe.Line(n.Arg, proto.MaxClipboardLabel); label != "" {
-			return tx.NoticeClipboardLabel(tx.SessionQuote(label), n.Count)
-		}
-		return tx.ActivityClipboard(n.Count)
-	}
 	said := textsafe.Block(n.Arg, proto.MaxNotifyBody)
 	if title := textsafe.Line(n.Title, proto.MaxNotifyTitle); title != "" {
 		said = title + "\n" + said
@@ -464,6 +457,12 @@ func noticeText(tx locales.Messages, notice Notice) string {
 		return tx.NoticeRenameFailed()
 	case NoticeHistoryFailed:
 		return tx.NoticeHistoryFailed()
+	case NoticeClipboard:
+		// What the user copied: the agent's label quoted, never the text.
+		if label := textsafe.Line(notice.Arg, proto.MaxClipboardLabel); label != "" {
+			return tx.NoticeCopiedLabel(tx.SessionQuote(label), notice.Count)
+		}
+		return tx.NoticeCopied(notice.Count)
 	}
 	return ""
 }

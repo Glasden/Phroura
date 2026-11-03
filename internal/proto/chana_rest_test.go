@@ -28,7 +28,7 @@ func TestChannelARestVectors(t *testing.T) {
 		{`{"id":"tn_2"}`, &TunnelCloseResult{}, false},
 		{`{"why":"需要设计稿来还原页面","multiple":false,"accept":[".png",".jpg",".pdf"],"dest":"/home/u/proj/assets","wait":60}`, &FilePickParams{}, true},
 		{`{"requestId":"rq_8","files":[{"name":"design.png","path":"/home/u/proj/assets/design.png","size":482133}]}`, &FilePickResult{}, false},
-		{`{"text":"postgres://…","label":"数据库连接串"}`, &ClipboardWriteParams{}, true},
+		{`{"text":"postgres://…","label":"数据库连接串","wait":0}`, &ClipboardWriteParams{}, true},
 		{`{}`, &ClipboardWriteResult{}, false},
 		{`{"body":"测试全部通过","title":"ph-web-1","level":"success"}`, &NotifyParams{}, true},
 		{`{"shown":"system"}`, &NotifyResult{}, false},
@@ -103,6 +103,8 @@ func TestChannelARestValidation(t *testing.T) {
 		ClipboardWriteParams{Text: strings.Repeat("x", MaxClipboardBytes+1)},
 		ClipboardWriteParams{Text: "\xff"},
 		ClipboardWriteParams{Text: "x", Label: strings.Repeat("标", 101)},
+		ClipboardWriteParams{Text: "x", Wait: -1},
+		ClipboardWriteParams{Text: "x", Wait: 601},
 		NotifyParams{},
 		NotifyParams{Body: " \n"},
 		NotifyParams{Body: strings.Repeat("字", 1001)},
@@ -125,7 +127,7 @@ func TestChannelARestValidation(t *testing.T) {
 		TunnelCloseParams{RemotePort: 65535, Wait: 600},
 		FilePickParams{Why: strings.Repeat("字", 500), Accept: []string{".gz", ".c++"}, Dest: "/"},
 		ClipboardWriteParams{Text: strings.Repeat("x", MaxClipboardBytes), Label: strings.Repeat("标", 100)},
-		ClipboardWriteParams{Text: "\n"},
+		ClipboardWriteParams{Text: "\n", Wait: 600},
 		NotifyParams{Body: strings.Repeat("字", 1000), Title: strings.Repeat("t", 100), Level: NotifyError},
 	}
 	for _, p := range good {

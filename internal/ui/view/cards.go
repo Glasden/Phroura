@@ -86,6 +86,8 @@ func requestCard(c *ui.Context, t *theme.Tokens, m *Model, r *Request, place car
 			secretBody(c, t, m, r, a)
 		case ReqPick:
 			pickBody(c, t, m, r, a)
+		case ReqCopy:
+			copyBody(c, t, m, r, a)
 		}
 	})
 }
@@ -149,6 +151,9 @@ func cardHead(c *ui.Context, t *theme.Tokens, m *Model, r *Request, place cardPl
 			case r.Kind == ReqPick:
 				icon(c, icons.Upload, t.Icon.Small, t.Card.Title)
 				title(tx.CardPickTitle(), t.Card.Title)
+			case r.Kind == ReqCopy:
+				icon(c, icons.ClipboardCopy, t.Icon.Small, t.Card.Title)
+				title(tx.CardCopyTitle(), t.Card.Title)
 			default:
 				dot(c, 7, t.Color.AccentDot)
 				title(tx.CardConfirmTitle(), t.Card.Title)
@@ -233,8 +238,6 @@ func confirmAction(tx locales.Messages, m ConfirmMethod) string {
 		return tx.ConfirmDiffOpen()
 	case ConfirmNotify:
 		return tx.ConfirmNotify()
-	case ConfirmClipboard:
-		return tx.ConfirmClipboard()
 	case ConfirmTunnelList:
 		return tx.ConfirmTunnelList()
 	}
@@ -249,7 +252,7 @@ func isPath(m ConfirmMethod) bool { return m >= ConfirmDownload && m <= ConfirmD
 
 // isQuote reports whether a method's target is an agent's words, which
 // show quoted in the body's font (§3.2 rule 7).
-func isQuote(m ConfirmMethod) bool { return m == ConfirmNotify || m == ConfirmClipboard }
+func isQuote(m ConfirmMethod) bool { return m == ConfirmNotify }
 
 // targetText is a confirmation's target on one line, made safe: a URL as
 // its scheme, host and path, without what may carry tokens (§3.2 rule 6),
@@ -331,9 +334,6 @@ func confirmBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 			owner = textsafe.Line(q.Owner, 48)
 		}
 		rows = append(rows, [2]string{tx.CardOwner(), owner}, [2]string{tx.CardConns(), strconv.Itoa(q.Conns)})
-	}
-	if q.Method == ConfirmClipboard {
-		rows = append(rows, [2]string{tx.CardChars(), strconv.Itoa(q.Count)})
 	}
 	if len(rows) > 0 || q.Why != "" {
 		ui.Column(c).Radius(t.Radius.Md).Background(t.Card.Params).Padding(theme.Space(1.75), theme.Space(2.5)).
@@ -740,6 +740,112 @@ func pickBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 			m.decide(c, Action{Kind: DoCancel, Request: r.ID})
 		}
 	})
+}
+
+// copyLines and copyRunes are how much of an offered text its card shows
+// unopened: its first lines, up to so many characters (§3.2 rule 7).
+const (
+	copyLines = 6
+	copyRunes = 240
+)
+
+// copyBody is a copy card's content (§9.5): the agent's label, the text as
+// untrusted text, its lines wrapped so that nothing hides past a line's
+// end and its invisible characters shown, and Copy, which alone puts it on
+// the clipboard (protocol §5.5 clipboard.write). The whole text is copied,
+// as it came.
+func copyBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
+	tx := locales.In(c.Locale())
+	p := r.Copy
+	if p == nil {
+		return
+	}
+	chars := tx.CardCopyChars(p.Count)
+	if p.Breaks > 0 {
+		// Not lines the card shows, yet what a command line runs on.
+		chars += " · " + tx.CardCopyBreaks(p.Breaks)
+	}
+	if label := textsafe.Line(p.Label, 100); label != "" {
+		ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Baseline).Wrap().Children(func() {
+			text(c, tx.SessionQuote(label), t.Type.Title, t.Color.Text).Shrink(1).MinWidth(0)
+			text(c, chars, t.Type.Small, t.Color.TextMuted).Shrink(0)
+		})
+	} else {
+		text(c, chars, t.Type.Title, t.Color.Text)
+	}
+	shown := copyPreview(p.Text)
+	collapsed, cut := copyCollapse(shown)
+	if !p.Open {
+		shown = collapsed
+	}
+	ui.Column(c).Gap(theme.Space(1)).AlignItems(ui.Start).Children(func() {
+		ui.Box(c).AlignSelf(ui.Stretch).Radius(t.Radius.Md).Background(t.Card.Params).Padding(theme.Space(1.75), theme.Space(2.5)).
+			Children(func() {
+				para(c, shown, t.Type.Small, t.Color.Text).Font(t.Font.Mono).FontFeatures(monoFeatures(t)...)
+			})
+		if p.Open && p.Rest > 0 {
+			text(c, tx.CardCopyRest(p.Rest), t.Type.Caption, t.Color.TextMuted).MinWidth(0)
+		}
+		if !cut && p.Rest == 0 {
+			return
+		}
+		label := tx.CardWhyMore()
+		if p.Open {
+			label = tx.CardWhyLess()
+		}
+		if widget.Button(c, widget.Ghost, label, widget.Compact(), a.opt()).Clicked() {
+			p.Open = !p.Open
+		}
+	})
+	if p.Hidden > 0 {
+		notice(c, t, icons.TriangleAlert, t.Color.Warning, tx.CardCopyHidden(p.Hidden))
+	}
+	if p.Failed {
+		notice(c, t, icons.CircleX, t.Color.Danger, tx.CardCopyFailed())
+	}
+	ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Padding(theme.Space(.5), 0, 0, 0).Children(func() {
+		label := tx.CardCopy()
+		if p.Copying {
+			label = tx.CardCopying()
+		}
+		if widget.Button(c, widget.Primary, label, a.optOff(p.Copying)).Clicked() {
+			m.do(Action{Kind: DoCopy, Request: r.ID})
+		}
+		grow(c)
+		if widget.Button(c, widget.Ghost, tx.CardIgnore(), a.optOff(p.Copying)).Clicked() {
+			m.decide(c, Action{Kind: DoDeny, Request: r.ID})
+		}
+	})
+}
+
+// copyPreview is an offered text as its card shows it: its lines and
+// indentation kept, tabs as four spaces, and the characters that would
+// not show, or would change how it looks, as their code points, a leading
+// BOM too (textsafe.Pasted), so that what the card shows is what gets
+// pasted. The line breaks it ends with the card says in words (Breaks).
+func copyPreview(s string) string {
+	shown, _ := textsafe.Pasted(strings.ReplaceAll(s, "\t", "    "))
+	return strings.TrimRight(shown, "\n")
+}
+
+// copyCollapse is what a copy card shows of a preview unopened: its first
+// copyLines lines, at most copyRunes characters, ending in "…" where it
+// left something out, and whether it did. It cuts by content, not by
+// layout: the toggle shows whenever something is left out, whatever the
+// font size and however the lines wrap.
+func copyCollapse(shown string) (string, bool) {
+	lines, n := 1, 0
+	for i, r := range shown {
+		if r == '\n' {
+			if lines++; lines > copyLines {
+				return shown[:i] + "…", true
+			}
+		}
+		if n++; n > copyRunes {
+			return strings.TrimRight(shown[:i], " \n") + "…", true
+		}
+	}
+	return shown, false
 }
 
 // progress is a progress bar at f, from 0 to 1.

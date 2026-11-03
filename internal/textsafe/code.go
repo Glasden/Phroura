@@ -26,7 +26,16 @@ type Hidden struct {
 // 开头的 BOM 去掉，\r\n 统一成 \n。非法 UTF-8 字节换成 U+FFFD。
 // 和本包其他函数一样，返回值只用于显示，不能用于安全判断。
 func Code(src string) (text string, hidden []Hidden) {
-	src = strings.TrimPrefix(src, "\ufeff")
+	return code(strings.TrimPrefix(src, "\ufeff"))
+}
+
+// Pasted 和 Code 一样，只是开头的 BOM 也换成占位：给要原样粘贴出去的文本
+// （复制卡片，protocol §5.5 clipboard.write）用，BOM 会跟着别的字符一起进剪贴板。
+func Pasted(src string) (text string, hidden []Hidden) {
+	return code(src)
+}
+
+func code(src string) (text string, hidden []Hidden) {
 	var b strings.Builder
 	b.Grow(len(src))
 	for i := 0; i < len(src); {

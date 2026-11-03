@@ -150,8 +150,8 @@ func (p *platform) ShowInFolder(localPath string) { mygo.Shell.ShowItemInFolder(
 // It runs on a worker, but mygo writes on the main thread, which, while
 // another program holds the clipboard, retries for up to a second handling
 // only sent messages (mygo internal/windows/system.go retryClipboard):
-// the window can stall that long. The 10 s limit per session (protocol
-// §5.5 clipboard.write) bounds how often an agent can cause it.
+// the window can stall that long. Only the user's click on a copy card
+// calls it (protocol §5.5 clipboard.write), one write at a time.
 func (p *platform) WriteClipboard(text string) error {
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n")
 	if err := mygo.Clipboard.Write(transfer.TextData(text)); err != nil {

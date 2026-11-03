@@ -44,6 +44,8 @@ func TestDisplayCLIParametersAndResults(t *testing.T) {
 		{"pick options", []string{"pick", "--why=design", "--multiple", "--accept", " png, .jpg ,C++ ", "--dest", ".", "--wait=0"}, "", proto.MethodFilePick, proto.FilePickParams{Why: "design", Multiple: true, Accept: []string{".png", ".jpg", ".C++"}, Dest: dir}, picked, "uploaded /uploads/design.png (482133 bytes)\nuploaded /uploads/other.jpg (2 bytes)\n"},
 		{"pick home", []string{"pick", "--why=design", "--dest=~"}, "", proto.MethodFilePick, proto.FilePickParams{Why: "design", Dest: dir, Wait: 60}, picked, "uploaded /uploads/design.png (482133 bytes)\nuploaded /uploads/other.jpg (2 bytes)\n"},
 		{"copy argument", []string{"copy", "你好🌍", "--label", "text"}, "ignored", proto.MethodClipboardWrite, proto.ClipboardWriteParams{Text: "你好🌍", Label: "text"}, proto.ClipboardWriteResult{}, "copied 3 characters to the clipboard\n"},
+		{"copy wait", []string{"copy", "你好🌍", "--wait", "30"}, "", proto.MethodClipboardWrite, proto.ClipboardWriteParams{Text: "你好🌍", Wait: 30}, proto.ClipboardWriteResult{}, "copied 3 characters to the clipboard\n"},
+		{"copy max wait", []string{"copy", "你好🌍", "--wait=600"}, "", proto.MethodClipboardWrite, proto.ClipboardWriteParams{Text: "你好🌍", Wait: 600}, proto.ClipboardWriteResult{}, "copied 3 characters to the clipboard\n"},
 		{"copy stdin", []string{"copy"}, "hello\r\n\n", proto.MethodClipboardWrite, proto.ClipboardWriteParams{Text: "hello\r\n\n"}, proto.ClipboardWriteResult{}, "copied 8 characters to the clipboard\n"},
 		{"copy limit", []string{"copy"}, strings.Repeat("a", proto.MaxClipboardBytes), proto.MethodClipboardWrite, proto.ClipboardWriteParams{Text: strings.Repeat("a", proto.MaxClipboardBytes)}, proto.ClipboardWriteResult{}, fmt.Sprintf("copied %d characters to the clipboard\n", proto.MaxClipboardBytes)},
 		{"notify defaults", []string{"notify", "task", "done"}, "", proto.MethodNotify, proto.NotifyParams{Body: "task done"}, proto.NotifyResult{Shown: "system"}, "notified (system)\n"},
@@ -150,6 +152,13 @@ func TestDisplayCLILocalValidationNeverConnects(t *testing.T) {
 		{[]string{"copy", ""}, 2},
 		{[]string{"copy", "\xff"}, 2},
 		{[]string{"copy", "x", "--label=" + strings.Repeat("x", 101)}, 2},
+		{[]string{"copy", "x", "--wait=-1"}, 2},
+		{[]string{"copy", "x", "--wait=601"}, 2},
+		{[]string{"copy", "x", "--wait=invalid"}, 2},
+		{[]string{"copy", "x", "--wait=1.5"}, 2},
+		{[]string{"copy", "x", "--wait="}, 2},
+		{[]string{"copy", "x", "--wait"}, 2},
+		{[]string{"copy", "x", "--wait=999999999999999999999"}, 2},
 		{[]string{"copy", strings.Repeat("x", proto.MaxClipboardBytes+1)}, 2},
 		{[]string{"copy", strings.Repeat("\x01", proto.MaxClipboardBytes)}, 1},
 		{[]string{"notify"}, 2},
@@ -167,6 +176,9 @@ func TestDisplayCLILocalValidationNeverConnects(t *testing.T) {
 		}
 		if tc.args[0] == "copy" && tc.code == 1 && !strings.Contains(stderr, "too_large") {
 			t.Fatalf("encoded limit: %q", stderr)
+		}
+		if tc.args[0] == "copy" && tc.code == 2 && !strings.Contains(stderr, "phroura: usage:") {
+			t.Fatalf("copy usage: %q", stderr)
 		}
 		if tc.code == 6 && !strings.Contains(stderr, "not_found") {
 			t.Fatalf("missing directory: %q", stderr)
@@ -192,6 +204,9 @@ func TestDisplayCLIHelp(t *testing.T) {
 			if code != 0 || !strings.Contains(out, "usage: phroura "+strings.Join(command, " ")) || stderr != "" {
 				t.Fatalf("%v: %d %q %q", args, code, out, stderr)
 			}
+			if command[0] == "copy" && (!strings.Contains(out, "[--wait S]") || !strings.Contains(out, "copy card") || !strings.Contains(out, "clicks Copy")) {
+				t.Fatalf("copy help: %q", out)
+			}
 		}
 		code, _, stderr := runCLI(t, Env{}, append(append([]string(nil), command...), "--unknown")...)
 		if code != 2 || stderr == "" {
@@ -201,7 +216,7 @@ func TestDisplayCLIHelp(t *testing.T) {
 }
 
 func TestDisplayCLIPendingAndErrors(t *testing.T) {
-	for _, command := range [][]string{{"screenshot"}, {"tunnel", "open", "8000"}, {"tunnel", "list"}, {"tunnel", "close", "tn_1"}, {"pick", "--why=x"}, {"copy", "text"}, {"notify", "done"}} {
+	for _, command := range [][]string{{"screenshot"}, {"tunnel", "open", "8000"}, {"tunnel", "list"}, {"tunnel", "close", "tn_1"}, {"pick", "--why=x"}, {"copy", "你好🌍"}, {"copy", "你好🌍", "--wait=0"}, {"copy", "你好🌍", "--wait", "30"}, {"notify", "done"}} {
 		t.Run(strings.Join(command, " "), func(t *testing.T) {
 			for _, asJSON := range []bool{false, true} {
 				f := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, r *proto.Request, _ *proto.Conn) (any, error) {
@@ -212,13 +227,34 @@ func TestDisplayCLIPendingAndErrors(t *testing.T) {
 				}})
 				args := append([]string(nil), command...)
 				want := "pending rq_display — run: phroura wait rq_display\n"
+				wantCode := proto.ExitPending
+				wantStderr := "phroura: waiting for user (rq_display). If this command is killed by a timeout, run: phroura wait rq_display\n"
+				if command[0] == "copy" {
+					wantCode = proto.ExitOK
+					want = "offered 3 characters on a copy card (rq_display); the user copies them with a click\n"
+					if len(command) < 4 {
+						wantStderr = ""
+					}
+				}
 				if asJSON {
 					args = append(args, "--json")
 					want = "{\"pending\":true,\"requestId\":\"rq_display\"}\n"
 				}
 				code, out, stderr := f.run(t, args...)
-				if code != 5 || out != want || stderr != "phroura: waiting for user (rq_display). If this command is killed by a timeout, run: phroura wait rq_display\n" {
+				if code != wantCode || out != want || stderr != wantStderr {
 					t.Fatalf("json=%v: %d %q %q", asJSON, code, out, stderr)
+				}
+				if command[0] == "copy" {
+					var p struct {
+						Wait *int `json:"wait"`
+					}
+					wait := 0
+					if len(command) == 4 {
+						wait = 30
+					}
+					if err := json.Unmarshal(f.lastCall(t).params, &p); err != nil || p.Wait == nil || *p.Wait != wait {
+						t.Fatalf("copy wait parameter: %+v, %v; want %d", p, err, wait)
+					}
 				}
 			}
 			f := newFakeTerminal(t, fakeOpts{handle: func(context.Context, *proto.Request, *proto.Conn) (any, error) {
@@ -311,7 +347,7 @@ func TestCopyStdinReadBoundAndError(t *testing.T) {
 func TestCopyEncodedMessageBoundary(t *testing.T) {
 	// Six bytes per escaped control character. Leave exactly enough room for
 	// the JSON-RPC envelope, not just the params object (§4.1).
-	const envelope = `{"jsonrpc":"2.0","id":1,"method":"clipboard.write","params":{"text":""}}`
+	const envelope = `{"jsonrpc":"2.0","id":1,"method":"clipboard.write","params":{"text":"","wait":0}}`
 	available := proto.MaxMessageSize - len(envelope)
 	text := strings.Repeat("\x01", available/6) + strings.Repeat("a", available%6)
 	for _, extra := range []string{"", "a"} {
@@ -337,7 +373,7 @@ func TestCopyEncodedMessageBoundary(t *testing.T) {
 	}
 }
 
-func TestScreenshotTimeoutBudget(t *testing.T) {
+func TestDisplayTimeoutBudget(t *testing.T) {
 	old := second
 	second = 25 * time.Millisecond
 	t.Cleanup(func() { second = old })
@@ -349,6 +385,8 @@ func TestScreenshotTimeoutBudget(t *testing.T) {
 		// An 18 s capture of a slow page is within it.
 		{[]string{"screenshot", "pv_3", "--delay=0", "--wait=0"}, pingTimeout + shotBaseTimeout},
 		{[]string{"screenshot", "5173", "--delay=10000", "--wait=2"}, pingTimeout + shotBaseTimeout + 10 + 2 + previewBaseTimeout},
+		{[]string{"copy", "text"}, pingTimeout},
+		{[]string{"copy", "text", "--wait", "30"}, pingTimeout + 30},
 	} {
 		f := newFakeTerminal(t, fakeOpts{handle: func(ctx context.Context, _ *proto.Request, _ *proto.Conn) (any, error) {
 			<-ctx.Done()

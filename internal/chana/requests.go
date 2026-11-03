@@ -513,10 +513,9 @@ func (a *Channel) ReconcileSessions(changes map[string]string) {
 			a.busy[r.key] = r
 		}
 	}
-	// A renamed session keeps its limits' counts: a rename resets neither
-	// the clipboard's nor the display requests' (§5.3, §5.5). A gone
-	// session's stay with its name, at worst delaying a new one's.
-	a.clipboards = renameSessionKeys(a.clipboards, changes)
+	// A renamed session keeps its display requests' count: a rename does
+	// not reset the limit (§5.3). A gone session's stays with its name, at
+	// worst delaying a new one's.
 	a.rates = renameSessionKeys(a.rates, changes)
 }
 

@@ -2268,20 +2268,52 @@ func (msgs Messages) ActivitySecretHidden() string {
 	return Catalog.Format(msgs.locale, "activitySecretHidden", nil)
 }
 
-// ActivityClipboard says "Wrote to the clipboard ({count, plural, one {# character} other {# characters}})"
+// ActivityClipboard says "Copied to the clipboard ({count, plural, one {# character} other {# characters}})"
 // in the language the app shows.
 //
-// Activity entry: an agent wrote to the clipboard. The text never shows,
-// only its length; the agent's label is quoted below.
+// Activity entry: the user copied the text an agent offered on a copy card.
+// The text never shows, only its length; the agent's label is quoted below.
 func ActivityClipboard(count int) string { return In(i18n.Locale()).ActivityClipboard(count) }
 
-// ActivityClipboard says "Wrote to the clipboard ({count, plural, one {# character} other {# characters}})"
+// ActivityClipboard says "Copied to the clipboard ({count, plural, one {# character} other {# characters}})"
 // in the language of msgs.
 //
-// Activity entry: an agent wrote to the clipboard. The text never shows,
-// only its length; the agent's label is quoted below.
+// Activity entry: the user copied the text an agent offered on a copy card.
+// The text never shows, only its length; the agent's label is quoted below.
 func (msgs Messages) ActivityClipboard(count int) string {
 	return Catalog.Format(msgs.locale, "activityClipboard", map[string]any{"count": count})
+}
+
+// ActivityCopyAction says "Copy card"
+// in the language the app shows.
+//
+// Activity entry: an agent's text offered on a copy card, as the action in
+// "Expired · {action}" when it closed without the user copying it.
+func ActivityCopyAction() string { return In(i18n.Locale()).ActivityCopyAction() }
+
+// ActivityCopyAction says "Copy card"
+// in the language of msgs.
+//
+// Activity entry: an agent's text offered on a copy card, as the action in
+// "Expired · {action}" when it closed without the user copying it.
+func (msgs Messages) ActivityCopyAction() string {
+	return Catalog.Format(msgs.locale, "activityCopyAction", nil)
+}
+
+// ActivityCopyIgnored says "Ignored · Copy card"
+// in the language the app shows.
+//
+// Activity entry: the user dismissed a copy card with Ignore; the clipboard
+// was not changed.
+func ActivityCopyIgnored() string { return In(i18n.Locale()).ActivityCopyIgnored() }
+
+// ActivityCopyIgnored says "Ignored · Copy card"
+// in the language of msgs.
+//
+// Activity entry: the user dismissed a copy card with Ignore; the clipboard
+// was not changed.
+func (msgs Messages) ActivityCopyIgnored() string {
+	return Catalog.Format(msgs.locale, "activityCopyIgnored", nil)
 }
 
 // ActivityPick says "{count, plural, one {Uploaded # file} other {Uploaded # files}}"
@@ -3074,24 +3106,6 @@ func (msgs Messages) ConfirmNotify() string {
 	return Catalog.Format(msgs.locale, "confirmNotify", nil)
 }
 
-// ConfirmClipboard says "Write to the clipboard"
-// in the language the app shows.
-//
-// Request card: an agent asks to write to this computer's clipboard (when
-// the settings ask to confirm it); its label follows, quoted. The text
-// itself never shows.
-func ConfirmClipboard() string { return In(i18n.Locale()).ConfirmClipboard() }
-
-// ConfirmClipboard says "Write to the clipboard"
-// in the language of msgs.
-//
-// Request card: an agent asks to write to this computer's clipboard (when
-// the settings ask to confirm it); its label follows, quoted. The text
-// itself never shows.
-func (msgs Messages) ConfirmClipboard() string {
-	return Catalog.Format(msgs.locale, "confirmClipboard", nil)
-}
-
 // ConfirmTunnelList says "List tunnels"
 // in the language the app shows.
 //
@@ -3108,40 +3122,40 @@ func (msgs Messages) ConfirmTunnelList() string {
 	return Catalog.Format(msgs.locale, "confirmTunnelList", nil)
 }
 
-// CardChars says "Characters"
+// NoticeCopied says "{count, plural, one {Copied # character} other {Copied # characters}}"
 // in the language the app shows.
 //
-// Request card to write to the clipboard: label of how many characters the
-// text has. The text itself never shows.
-func CardChars() string { return In(i18n.Locale()).CardChars() }
+// Toast: the user clicked Copy on a copy card and the text is on the
+// clipboard. The text itself never shows, only its length.
+func NoticeCopied(count int) string { return In(i18n.Locale()).NoticeCopied(count) }
 
-// CardChars says "Characters"
+// NoticeCopied says "{count, plural, one {Copied # character} other {Copied # characters}}"
 // in the language of msgs.
 //
-// Request card to write to the clipboard: label of how many characters the
-// text has. The text itself never shows.
-func (msgs Messages) CardChars() string {
-	return Catalog.Format(msgs.locale, "cardChars", nil)
+// Toast: the user clicked Copy on a copy card and the text is on the
+// clipboard. The text itself never shows, only its length.
+func (msgs Messages) NoticeCopied(count int) string {
+	return Catalog.Format(msgs.locale, "noticeCopied", map[string]any{"count": count})
 }
 
-// NoticeClipboardLabel says "Wrote to the clipboard: {label} ({count, plural, one {# character} other {# characters}})"
+// NoticeCopiedLabel says "Copied {label} ({count, plural, one {# character} other {# characters}})"
 // in the language the app shows.
 //
-// Toast under the agent's name: it wrote to this computer's clipboard.
-// label is the agent's own name for what it wrote; the text itself never
-// shows, only its length.
-func NoticeClipboardLabel(label string, count int) string {
-	return In(i18n.Locale()).NoticeClipboardLabel(label, count)
+// Toast: the user clicked Copy on a copy card and the text is on the
+// clipboard. label is the agent's own name for the text, quoted; the text
+// itself never shows, only its length.
+func NoticeCopiedLabel(label string, count int) string {
+	return In(i18n.Locale()).NoticeCopiedLabel(label, count)
 }
 
-// NoticeClipboardLabel says "Wrote to the clipboard: {label} ({count, plural, one {# character} other {# characters}})"
+// NoticeCopiedLabel says "Copied {label} ({count, plural, one {# character} other {# characters}})"
 // in the language of msgs.
 //
-// Toast under the agent's name: it wrote to this computer's clipboard.
-// label is the agent's own name for what it wrote; the text itself never
-// shows, only its length.
-func (msgs Messages) NoticeClipboardLabel(label string, count int) string {
-	return Catalog.Format(msgs.locale, "noticeClipboardLabel", map[string]any{"label": label, "count": count})
+// Toast: the user clicked Copy on a copy card and the text is on the
+// clipboard. label is the agent's own name for the text, quoted; the text
+// itself never shows, only its length.
+func (msgs Messages) NoticeCopiedLabel(label string, count int) string {
+	return Catalog.Format(msgs.locale, "noticeCopiedLabel", map[string]any{"label": label, "count": count})
 }
 
 // NoticeUnknownAgent says "An agent of no known session"
@@ -3678,6 +3692,152 @@ func CardPickChoose() string { return In(i18n.Locale()).CardPickChoose() }
 // File pick card: opens the system's file dialog.
 func (msgs Messages) CardPickChoose() string {
 	return Catalog.Format(msgs.locale, "cardPickChoose", nil)
+}
+
+// CardCopyTitle says "Text for you to copy"
+// in the language the app shows.
+//
+// Copy card: its heading. An agent offers a text; it reaches the clipboard
+// only when the user clicks Copy.
+func CardCopyTitle() string { return In(i18n.Locale()).CardCopyTitle() }
+
+// CardCopyTitle says "Text for you to copy"
+// in the language of msgs.
+//
+// Copy card: its heading. An agent offers a text; it reaches the clipboard
+// only when the user clicks Copy.
+func (msgs Messages) CardCopyTitle() string {
+	return Catalog.Format(msgs.locale, "cardCopyTitle", nil)
+}
+
+// CardCopyChars says "{count, plural, one {# character} other {# characters}}"
+// in the language the app shows.
+//
+// Copy card: how long the offered text is; also its heading when the agent
+// gave no label.
+func CardCopyChars(count int) string { return In(i18n.Locale()).CardCopyChars(count) }
+
+// CardCopyChars says "{count, plural, one {# character} other {# characters}}"
+// in the language of msgs.
+//
+// Copy card: how long the offered text is; also its heading when the agent
+// gave no label.
+func (msgs Messages) CardCopyChars(count int) string {
+	return Catalog.Format(msgs.locale, "cardCopyChars", map[string]any{"count": count})
+}
+
+// CardCopyRest says "{count, plural, one {# more character not shown; Copy copies all of it} other {# more characters not shown; Copy copi…"
+// in the language the app shows.
+//
+// Copy card: the text is longer than the card shows, even opened; Copy
+// still copies the whole text.
+func CardCopyRest(count int) string { return In(i18n.Locale()).CardCopyRest(count) }
+
+// CardCopyRest says "{count, plural, one {# more character not shown; Copy copies all of it} other {# more characters not shown; Copy copi…"
+// in the language of msgs.
+//
+// Copy card: the text is longer than the card shows, even opened; Copy
+// still copies the whole text.
+func (msgs Messages) CardCopyRest(count int) string {
+	return Catalog.Format(msgs.locale, "cardCopyRest", map[string]any{"count": count})
+}
+
+// CardCopy says "Copy"
+// in the language the app shows.
+//
+// Copy card: the button that writes the offered text to this computer's
+// clipboard.
+func CardCopy() string { return In(i18n.Locale()).CardCopy() }
+
+// CardCopy says "Copy"
+// in the language of msgs.
+//
+// Copy card: the button that writes the offered text to this computer's
+// clipboard.
+func (msgs Messages) CardCopy() string {
+	return Catalog.Format(msgs.locale, "cardCopy", nil)
+}
+
+// CardCopying says "Copying…"
+// in the language the app shows.
+//
+// Copy card: the Copy button while the clipboard is being written.
+func CardCopying() string { return In(i18n.Locale()).CardCopying() }
+
+// CardCopying says "Copying…"
+// in the language of msgs.
+//
+// Copy card: the Copy button while the clipboard is being written.
+func (msgs Messages) CardCopying() string {
+	return Catalog.Format(msgs.locale, "cardCopying", nil)
+}
+
+// CardIgnore says "Ignore"
+// in the language the app shows.
+//
+// Copy card: closes the card without copying; the clipboard is not changed.
+func CardIgnore() string { return In(i18n.Locale()).CardIgnore() }
+
+// CardIgnore says "Ignore"
+// in the language of msgs.
+//
+// Copy card: closes the card without copying; the clipboard is not changed.
+func (msgs Messages) CardIgnore() string {
+	return Catalog.Format(msgs.locale, "cardIgnore", nil)
+}
+
+// CardCopyBreaks says "{count, plural, one {ends with a line break} other {ends with # line breaks}}"
+// in the language the app shows.
+//
+// Copy card: beside the character count, when the offered text ends with
+// line breaks. The preview does not show them as lines; pasted on a command
+// line, a final line break may run the command at once.
+func CardCopyBreaks(count int) string { return In(i18n.Locale()).CardCopyBreaks(count) }
+
+// CardCopyBreaks says "{count, plural, one {ends with a line break} other {ends with # line breaks}}"
+// in the language of msgs.
+//
+// Copy card: beside the character count, when the offered text ends with
+// line breaks. The preview does not show them as lines; pasted on a command
+// line, a final line break may run the command at once.
+func (msgs Messages) CardCopyBreaks(count int) string {
+	return Catalog.Format(msgs.locale, "cardCopyBreaks", map[string]any{"count": count})
+}
+
+// CardCopyHidden says "{count, plural, one {# invisible character, shown as its code point} other {# invisible characters, shown as their co…"
+// in the language the app shows.
+//
+// Copy card: warning when the offered text has bidirectional controls,
+// zero-width or control characters. The preview shows them as placeholders
+// like U+202E; pasted, they may make a command do something else than it
+// looks like.
+func CardCopyHidden(count int) string { return In(i18n.Locale()).CardCopyHidden(count) }
+
+// CardCopyHidden says "{count, plural, one {# invisible character, shown as its code point} other {# invisible characters, shown as their co…"
+// in the language of msgs.
+//
+// Copy card: warning when the offered text has bidirectional controls,
+// zero-width or control characters. The preview shows them as placeholders
+// like U+202E; pasted, they may make a command do something else than it
+// looks like.
+func (msgs Messages) CardCopyHidden(count int) string {
+	return Catalog.Format(msgs.locale, "cardCopyHidden", map[string]any{"count": count})
+}
+
+// CardCopyFailed says "The clipboard could not be written; another program may be holding it. Click Copy to try again."
+// in the language the app shows.
+//
+// Copy card: the last Copy failed; the card stays so the user can click
+// again.
+func CardCopyFailed() string { return In(i18n.Locale()).CardCopyFailed() }
+
+// CardCopyFailed says "The clipboard could not be written; another program may be holding it. Click Copy to try again."
+// in the language of msgs.
+//
+// Copy card: the last Copy failed; the card stays so the user can click
+// again.
+func (msgs Messages) CardCopyFailed() string {
+	return Catalog.Format(msgs.locale, "cardCopyFailed", nil)
 }
 
 // SettingsBack says "Back to sessions"
@@ -10140,16 +10300,18 @@ func (msgs Messages) SettingsPermDownload() string {
 	return Catalog.Format(msgs.locale, "settingsPermDownload", nil)
 }
 
-// SettingsPermClipboard says "Write to this computer's clipboard"
+// SettingsPermClipboard says "Offer text for you to copy"
 // in the language the app shows.
 //
-// Settings, Agent permissions: what clipboard.write does.
+// Settings, Agent permissions: what clipboard.write does: it shows a copy
+// card, and the clipboard changes only when the user clicks Copy.
 func SettingsPermClipboard() string { return In(i18n.Locale()).SettingsPermClipboard() }
 
-// SettingsPermClipboard says "Write to this computer's clipboard"
+// SettingsPermClipboard says "Offer text for you to copy"
 // in the language of msgs.
 //
-// Settings, Agent permissions: what clipboard.write does.
+// Settings, Agent permissions: what clipboard.write does: it shows a copy
+// card, and the clipboard changes only when the user clicks Copy.
 func (msgs Messages) SettingsPermClipboard() string {
 	return Catalog.Format(msgs.locale, "settingsPermClipboard", nil)
 }
@@ -10182,16 +10344,18 @@ func (msgs Messages) SettingsPermStatusReport() string {
 	return Catalog.Format(msgs.locale, "settingsPermStatusReport", nil)
 }
 
-// SettingsPermInputNote says "The form itself is the permission."
+// SettingsPermInputNote says "The card itself is the permission."
 // in the language the app shows.
 //
-// Settings, Agent permissions: under a method asking for input.
+// Settings, Agent permissions: under a method whose card the user fills in
+// or acts on (private input, file pick, copy).
 func SettingsPermInputNote() string { return In(i18n.Locale()).SettingsPermInputNote() }
 
-// SettingsPermInputNote says "The form itself is the permission."
+// SettingsPermInputNote says "The card itself is the permission."
 // in the language of msgs.
 //
-// Settings, Agent permissions: under a method asking for input.
+// Settings, Agent permissions: under a method whose card the user fills in
+// or acts on (private input, file pick, copy).
 func (msgs Messages) SettingsPermInputNote() string {
 	return Catalog.Format(msgs.locale, "settingsPermInputNote", nil)
 }
@@ -10294,18 +10458,18 @@ func (msgs Messages) SettingsLevelDisabled() string {
 	return Catalog.Format(msgs.locale, "settingsLevelDisabled", nil)
 }
 
-// SettingsLevelInput says "Form"
+// SettingsLevelInput says "Card"
 // in the language the app shows.
 //
-// Settings, Agent permissions: level of a method asking for input: a form
-// shows.
+// Settings, Agent permissions: level of a method whose card the user fills
+// in or acts on: the card shows every time.
 func SettingsLevelInput() string { return In(i18n.Locale()).SettingsLevelInput() }
 
-// SettingsLevelInput says "Form"
+// SettingsLevelInput says "Card"
 // in the language of msgs.
 //
-// Settings, Agent permissions: level of a method asking for input: a form
-// shows.
+// Settings, Agent permissions: level of a method whose card the user fills
+// in or acts on: the card shows every time.
 func (msgs Messages) SettingsLevelInput() string {
 	return Catalog.Format(msgs.locale, "settingsLevelInput", nil)
 }

@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"slices"
 	"time"
-	"unicode/utf8"
 
 	"phroura/internal/proto"
 	"phroura/internal/textsafe"
@@ -105,35 +104,6 @@ func noticeLevel(level string) view.NoticeLevel {
 		return view.NoticeError
 	}
 	return view.NoticeInfo
-}
-
-func (d connectionDisplay) WriteClipboard(ctx context.Context, p proto.ClipboardWriteParams, _ proto.Origin, owner *proto.SessionInfo) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	a := d.app
-	// Off the UI thread: another program may hold the clipboard a while.
-	if err := a.o.Platform.WriteClipboard(p.Text); err != nil {
-		// Never the platform's message: nothing of the text may reach it.
-		return proto.Errorf(proto.CodeNotReady, "the clipboard is busy")
-	}
-	chars := utf8.RuneCountInString(p.Text)
-	session := ""
-	if owner != nil {
-		session = owner.Name
-	}
-	label := p.Label
-	a.o.Platform.Post(func() {
-		if !a.live(d.c) {
-			return
-		}
-		// The label and the length only: the text is never shown, logged
-		// or kept (AGENTS.md invariant 3), and no system notification,
-		// which Windows keeps in its notification center (DESIGN §9.6).
-		a.notifyAgent(view.Notice{Level: view.NoticeInfo, Text: view.NoticeClipboard, Arg: label, Count: chars, Session: session, Key: session})
-		a.addActivity(view.Activity{Time: a.now(), Session: session, Kind: view.ActClipboard, Title: label, Count: chars})
-	})
-	return nil
 }
 
 // addActivity records an entry in the activity stream, which keeps the

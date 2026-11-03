@@ -44,7 +44,7 @@ var methodPolicies = map[string]methodPolicy{
 	"file.open": {Auto, true}, "diff.open": {Auto, true}, "tunnel.open": {Auto, true},
 	"tunnel.list": {Auto, false}, "tunnel.close": {Auto, false},
 	"secret.request": {Input, false}, "file.pick": {Input, false}, "file.download": {Confirm, false},
-	"clipboard.write": {Auto, true}, "notify": {Auto, true},
+	"clipboard.write": {Input, false}, "notify": {Auto, true},
 }
 
 // MethodSetting describes a permission row and its mandatory floors (§5.3).
@@ -69,7 +69,7 @@ func Configurable() []MethodSetting {
 		{Method: "secret.request", Default: Input, Input: true},
 		{Method: "file.pick", Default: Input, Input: true},
 		{Method: "file.download", Default: Confirm, AlwaysConfirm: true},
-		{Method: "clipboard.write", Default: Auto},
+		{Method: "clipboard.write", Default: Input, Input: true},
 		{Method: "notify", Default: Auto},
 		{Method: "session.status", Default: Auto},
 	}

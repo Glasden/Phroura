@@ -17,7 +17,7 @@ func TestPermissionLevelsAndFloors(t *testing.T) {
 		{"file.open", Auto, Auto, Auto}, {"diff.open", Auto, Auto, Auto}, {"tunnel.open", Auto, Confirm, Confirm},
 		{"tunnel.list", Auto, Auto, Auto}, {"tunnel.close", Auto, Confirm, Auto},
 		{"secret.request", Input, Input, Input}, {"file.pick", Input, Input, Input}, {"file.download", Confirm, Confirm, Confirm},
-		{"clipboard.write", Auto, Auto, Auto}, {"notify", Auto, Auto, Auto}, {"session.status", Auto, Auto, Auto},
+		{"clipboard.write", Input, Input, Input}, {"notify", Auto, Auto, Auto}, {"session.status", Auto, Auto, Auto},
 	} {
 		t.Run(tc.method, func(t *testing.T) {
 			if _, ok := methodPolicies[tc.method]; !ok {

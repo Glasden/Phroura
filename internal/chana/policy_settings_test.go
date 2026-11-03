@@ -18,7 +18,7 @@ func TestConfigurablePolicies(t *testing.T) {
 		{"secret.request", Input, true, false, false},
 		{"file.pick", Input, true, false, false},
 		{"file.download", Confirm, false, true, false},
-		{"clipboard.write", Auto, false, false, false},
+		{"clipboard.write", Input, true, false, false},
 		{"notify", Auto, false, false, false},
 		{"session.status", Auto, false, false, false},
 	}

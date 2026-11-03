@@ -51,7 +51,6 @@ type Options struct {
 	DiffOpener  DiffOpener
 	Downloader  FileDownloader
 	Notifier    Notifier
-	Clipboard   ClipboardWriter
 	Previewer   Previewer
 	Tunnels     Tunnels // required when Previewer is set
 	// AgentTunnels offers tunnel.open, tunnel.list and tunnel.close.
@@ -60,6 +59,10 @@ type Options struct {
 	// uploads what the user chose, then submits a proto.FilePickResult,
 	// or a *proto.Error to end the request with.
 	Picks bool
+	// Copies offers clipboard.write, with OnRequest: the card of its
+	// request writes the clipboard as the user clicks Copy, then submits
+	// ClipboardCopied (§5.5).
+	Copies bool
 	// Shots offers preview.screenshot, with Previewer.
 	Shots   Screenshotter
 	Session func(o proto.Origin) *proto.SessionInfo // verified routes only; no display fallback
@@ -133,7 +136,6 @@ type Channel struct {
 	requests                        map[string]*pendingRequest
 	busy                            map[string]*pendingRequest
 	rates                           map[string][]time.Time
-	clipboards                      map[string]time.Time // the last clipboard.write per origin key
 	requestWG                       sync.WaitGroup
 	confirmTTL, inputTTL, resultTTL time.Duration
 	opts                            Options
@@ -168,7 +170,7 @@ func newChannel(opts Options, token string) *Channel {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Channel{
-		requestCtx: ctx, requestCancel: cancel, requests: map[string]*pendingRequest{}, busy: map[string]*pendingRequest{}, rates: map[string][]time.Time{}, clipboards: map[string]time.Time{},
+		requestCtx: ctx, requestCancel: cancel, requests: map[string]*pendingRequest{}, busy: map[string]*pendingRequest{}, rates: map[string][]time.Time{},
 		confirmTTL: 10 * time.Minute, inputTTL: 30 * time.Minute, resultTTL: 10 * time.Minute,
 		opts:        opts,
 		token:       token,

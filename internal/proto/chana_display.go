@@ -14,18 +14,19 @@ const (
 // Limits of clipboard.write and notify, in UTF-8 bytes for the clipboard's
 // text and in runes for the rest (§4.3).
 const (
-	MaxClipboardBytes  = 256 << 10
-	MaxClipboardLabel  = 100
-	MaxNotifyBody      = 1000
-	MaxNotifyTitle     = 100
-	ClipboardRateLimit = 10 // seconds between two clipboard.write of a session
+	MaxClipboardBytes = 256 << 10
+	MaxClipboardLabel = 100
+	MaxNotifyBody     = 1000
+	MaxNotifyTitle    = 100
 )
 
-// ClipboardWriteParams are the params of clipboard.write. Text never goes
-// into a log, an Event or a notification (AGENTS.md invariant 3).
+// ClipboardWriteParams are the params of clipboard.write, which offers Text
+// on a copy card. Text never goes into a log, an Event, the activity stream
+// or a notification (AGENTS.md invariant 3).
 type ClipboardWriteParams struct {
 	Text  string `json:"text"`
 	Label string `json:"label,omitempty"`
+	Wait  int    `json:"wait"`
 }
 
 func (p ClipboardWriteParams) Validate() *Error {
@@ -38,6 +39,8 @@ func (p ClipboardWriteParams) Validate() *Error {
 		return Errorf(CodeInvalidParams, "text must be UTF-8")
 	case !utf8.ValidString(p.Label) || utf8.RuneCountInString(p.Label) > MaxClipboardLabel:
 		return Errorf(CodeInvalidParams, "label is longer than %d characters", MaxClipboardLabel)
+	case p.Wait < 0 || p.Wait > MaxWait:
+		return Errorf(CodeInvalidParams, "wait must be 0-%d", MaxWait)
 	}
 	return nil
 }

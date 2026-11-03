@@ -486,13 +486,13 @@ func userDecided(a Activity) bool {
 	return o == OutcomeAllowed || o == OutcomeDenied || o == OutcomeUserCancelled
 }
 
-// unansweredInput reports whether an entry records a private input or a
-// file request that closed without the user's values or files: cancelled,
-// withdrawn, expired, its session or connection gone. It reads as a
-// confirmation's outcome does, not as values saved (§3.2 rule 6) or files
-// uploaded.
+// unansweredInput reports whether an entry records a private input, a
+// file request or a copy card that closed without the user's values, files
+// or click: cancelled, withdrawn, expired, its session or connection gone.
+// It reads as a confirmation's outcome does, not as values saved (§3.2
+// rule 6), files uploaded or text copied.
 func unansweredInput(a Activity) bool {
-	return (a.Kind == ActSecret || a.Kind == ActPick) && a.Outcome != OutcomeUnspecified && a.Outcome != OutcomeAllowed
+	return (a.Kind == ActSecret || a.Kind == ActPick || a.Kind == ActClipboard) && a.Outcome != OutcomeUnspecified && a.Outcome != OutcomeAllowed
 }
 
 // outcomeTitle says how a request closed, for its action as words.
@@ -538,6 +538,12 @@ func activityTitle(tx locales.Messages, a Activity) string {
 		}
 		return tx.ActivityPick(a.Count)
 	case ActClipboard:
+		switch {
+		case a.Outcome == OutcomeDenied:
+			return tx.ActivityCopyIgnored()
+		case unansweredInput(a):
+			return outcomeTitle(tx, a.Outcome, tx.ActivityCopyAction())
+		}
 		return tx.ActivityClipboard(a.Count)
 	case ActShot:
 		if a.Error != "" {
@@ -658,6 +664,11 @@ func requestLine(tx locales.Messages, r *Request) (head, summary string) {
 		return tx.CardSecretHead(), strings.Join(names, ", ")
 	case r.Kind == ReqPick && r.Pick != nil:
 		return tx.CardPickTitle(), pickAccept(tx, r.Pick)
+	case r.Kind == ReqCopy && r.Copy != nil:
+		if label := textsafe.Line(r.Copy.Label, 64); label != "" {
+			return tx.CardCopyTitle(), tx.SessionQuote(label)
+		}
+		return tx.CardCopyTitle(), tx.CardCopyChars(r.Copy.Count)
 	case r.Confirm != nil:
 		return tx.CardConfirmTitle(), confirmAction(tx, r.Confirm.Method) + " " + targetText(tx, r.Confirm)
 	}

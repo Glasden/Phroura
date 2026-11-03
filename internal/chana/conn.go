@@ -181,7 +181,7 @@ func (s *session) dispatch(ctx context.Context, req *proto.Request) (any, string
 		}
 		return s.notify(ctx, req)
 	case proto.MethodClipboardWrite:
-		if s.a.opts.Clipboard == nil {
+		if !s.a.opts.Copies || s.a.opts.OnRequest == nil {
 			break
 		}
 		return s.clipboardWrite(ctx, req)
@@ -249,7 +249,7 @@ func (s *session) hello(req *proto.Request) (any, string, error) {
 		{proto.MethodDiffOpen, s.a.opts.DiffOpener != nil},
 		{proto.MethodFileDownload, s.a.opts.Downloader != nil},
 		{proto.MethodNotify, s.a.opts.Notifier != nil},
-		{proto.MethodClipboardWrite, s.a.opts.Clipboard != nil},
+		{proto.MethodClipboardWrite, s.a.opts.Copies && s.a.opts.OnRequest != nil},
 		{proto.MethodTunnelOpen, s.a.opts.AgentTunnels != nil},
 		{proto.MethodTunnelList, s.a.opts.AgentTunnels != nil},
 		{proto.MethodTunnelClose, s.a.opts.AgentTunnels != nil},

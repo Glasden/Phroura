@@ -50,6 +50,7 @@ type Platform interface {
 	ShowInFolder(localPath string)
 	// WriteClipboard puts text on the clipboard; it may block while
 	// another program holds the clipboard, so call it off the UI thread.
+	// Agents' texts reach it only by the user's click on a copy card.
 	WriteClipboard(text string) error
 	// ChooseFiles shows the system's file dialog for an agent's file
 	// request, offering accept's extensions first, and returns what the
@@ -582,6 +583,8 @@ func (a *App) do(action view.Action) {
 		a.permissionAction(action)
 	case view.DoPickFiles:
 		a.pickFiles(action.Request)
+	case view.DoCopy:
+		a.copyRequest(action.Request)
 	case view.DoRetryConnection:
 		if a.manager != nil {
 			a.manager.RetryNow()

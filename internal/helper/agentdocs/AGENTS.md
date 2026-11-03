@@ -14,7 +14,7 @@ The user may work through the Phroura terminal, which can show web pages, server
 - After changing UI, run `phroura screenshot [port|URL|previewId]` and read the image at the returned path to check your work.
 - Manage tunnels with `phroura tunnel open <port> [--host H] [--local P]`, `phroura tunnel list`, and `phroura tunnel close <id|port>`.
 - When you need files from the user's machine, run `phroura pick --why "reason" [--multiple] [--accept .png,.jpg] [--dest DIR]`.
-- Write the user's clipboard with `phroura copy [text] [--label L]` (omit text to read stdin, e.g. `cmd | phroura copy`); the user sees the label and the length, not the text.
+- Offer text on a copy card in the terminal with `phroura copy [text] [--label L]` (omit text to read stdin); it returns immediately, and only the user's click on Copy writes the clipboard. Tell the user to click the card, not that it is already copied; use `phroura wait <id>` to wait if needed.
 - When a long task finishes or fails, run `phroura notify "result" [--title T] [--level info|success|warning|error]`.
 
 <!-- Add a line here for each phroura command as it is implemented; a test fails while these docs name a command that is still a stub. -->

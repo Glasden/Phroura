@@ -17,13 +17,10 @@ type Notifier interface {
 	Notify(context.Context, proto.NotifyParams, proto.Origin, *proto.SessionInfo) (string, error)
 }
 
-// ClipboardWriter puts an agent's text on this computer's clipboard and
-// tells the user (protocol §5.5 clipboard.write). The text must never be
-// logged, shown or kept (AGENTS.md invariant 3); the label is the agent's
-// words, the channel token already redacted.
-type ClipboardWriter interface {
-	WriteClipboard(context.Context, proto.ClipboardWriteParams, proto.Origin, *proto.SessionInfo) error
-}
+// ClipboardCopied is what the host submits for a clipboard.write request
+// once the user clicked Copy on its card and the text is on the clipboard
+// (protocol §5.5).
+type ClipboardCopied struct{}
 
 // notify passes a notification on (§5.5). Its Event's summary holds
 // neither its title nor its body.
@@ -55,8 +52,10 @@ func (s *session) notify(ctx context.Context, req *proto.Request) (any, string, 
 	return result, summary, err
 }
 
-// clipboardWrite writes the clipboard (§5.5). Neither its Event nor the
-// card of a confirmation holds the text: only its length and the label.
+// clipboardWrite offers the text on a copy card (§5.5): the host writes the
+// clipboard as the user clicks Copy, then submits ClipboardCopied; a
+// failed write keeps the card for another click. Neither the Event nor the
+// card's target holds the text: only its length and the label.
 func (s *session) clipboardWrite(ctx context.Context, req *proto.Request) (any, string, error) {
 	summary := "clipboard"
 	var p proto.ClipboardWriteParams
@@ -66,19 +65,21 @@ func (s *session) clipboardWrite(ctx context.Context, req *proto.Request) (any, 
 	if err := p.Validate(); err != nil {
 		return nil, summary, err
 	}
-	p.Label = s.a.safeText(p.Label)
+	// The card shows the text, which the user may paste anywhere.
+	if s.a.containsToken(p.Text) {
+		return nil, summary, proto.Errorf(proto.CodeInvalidParams, "text contains protected channel data")
+	}
 	chars := utf8.RuneCountInString(p.Text)
 	summary = "clipboard " + strconv.Itoa(chars) + " characters"
-	origin, identity := s.origin, s.identity
-	// A write the limit would refuse asks no one.
-	session, _ := s.a.resolvePermissionSession(identity)
-	if err := s.a.clipboardTake(OriginKey(identity, session), false); err != nil {
-		return nil, summary, err
-	}
-	result, err := s.authorize(ctx, req, Situation{}, 0, p.Label, "", func(ctx context.Context, owner *proto.SessionInfo, _ any) (any, error) {
-		err := s.a.clipboardTake(OriginKey(identity, owner), true)
-		if err == nil {
-			err = s.a.opts.Clipboard.WriteClipboard(ctx, p, origin, owner)
+	origin := s.origin
+	result, err := s.authorize(ctx, req, Situation{}, p.Wait, p.Label, "", func(_ context.Context, owner *proto.SessionInfo, input any) (any, error) {
+		var err error
+		switch v := input.(type) {
+		case ClipboardCopied:
+		case *proto.Error:
+			err = v
+		default:
+			err = proto.Errorf(proto.CodeInternalError, "invalid clipboard submission")
 		}
 		s.a.emit(Event{Time: time.Now(), Method: proto.MethodClipboardWrite, Origin: origin, Session: owner, Summary: summary, Err: err})
 		if err != nil {
@@ -87,26 +88,4 @@ func (s *session) clipboardWrite(ctx context.Context, req *proto.Request) (any, 
 		return proto.ClipboardWriteResult{}, nil
 	})
 	return result, summary, err
-}
-
-// clipboardRate is clipboard.write's own limit per origin key (§5.5).
-const clipboardRate = proto.ClipboardRateLimit * time.Second
-
-// clipboardTake enforces clipboardRate for key on every way a write goes
-// ahead, auto, granted or confirmed: the limit counts on its own, apart
-// from the display limit (§5.5). take records a write that goes ahead.
-func (a *Channel) clipboardTake(key string, take bool) error {
-	a.requestsMu.Lock()
-	defer a.requestsMu.Unlock()
-	now := time.Now()
-	if last, ok := a.clipboards[key]; ok {
-		if wait := last.Add(clipboardRate).Sub(now); wait > 0 {
-			retry := int((wait + time.Second - 1) / time.Second)
-			return proto.Errorf(proto.CodeRateLimited, "one clipboard write every %d seconds", proto.ClipboardRateLimit).With("retryAfter", retry)
-		}
-	}
-	if take {
-		a.clipboards[key] = now
-	}
-	return nil
 }

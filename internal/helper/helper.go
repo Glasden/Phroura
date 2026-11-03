@@ -148,9 +148,10 @@ func Run(env Env, args []string, stdout, stderr io.Writer) int {
 
 // cli is one run of the CLI.
 type cli struct {
-	env    Env
-	stdout io.Writer   // serve writes only through proto.Conn
-	stderr *syncWriter // also written by the connection's reader goroutine
+	env          Env
+	stdout       io.Writer   // serve writes only through proto.Conn
+	stderr       *syncWriter // also written by the connection's reader goroutine
+	quietPending bool        // fixed before connect starts the notification reader
 }
 
 // Synopses of the commands, printed after a usage error.
@@ -192,8 +193,10 @@ commands:
                       manage tunnels to this server; see tunnel --help
   pick --why "reason" [--multiple] [--accept .png,.jpg] [--dest DIR] [--wait S] [--json]
                       ask the user for local files to upload
-  copy [text] [--label L] [--json]
-                      write the local clipboard; read stdin if text is omitted
+  copy [text] [--label L] [--wait S] [--json]
+                      offer text on a copy card in the terminal; the user
+                      clicks Copy to write the clipboard; read stdin if text
+                      is omitted; --wait defaults to 0 seconds (0-600)
   notify <body>... [--title T] [--level L] [--json]
                       notify the user when a task completes or fails
   version [--json]    print the version
@@ -370,7 +373,7 @@ func (c *cli) printRaw(raw json.RawMessage) {
 // onNotify hears the terminal's notifications, on the connection's
 // reader goroutine.
 func (c *cli) onNotify(method string, params json.RawMessage) {
-	if method != proto.NotifyRequestPending {
+	if c.quietPending || method != proto.NotifyRequestPending {
 		return
 	}
 	var p proto.RequestPendingParams

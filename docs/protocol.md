@@ -263,7 +263,7 @@ agent 识别规则（实现可扩展，至少包含）：
 |---|---|
 | `auto` | 直接执行。只能是展示类或不影响本机安全的动作。 |
 | `confirm` | 需要用户在确认卡片上点"允许"。卡片显示 origin（会话名、agent、目录）、动作、关键参数。按钮：**允许** / **本会话总是允许** / **拒绝**。 |
-| `input` | 需要用户填写或选择（secret、选文件）。弹出的表单本身就是授权。 |
+| `input` | 需要用户填写、选择或动手（secret、选文件、复制）。弹出的卡片本身就是授权。 |
 | `disabled` | 直接返回 `policy_denied`。 |
 
 - **授权记忆**：选"本会话总是允许"时记录 `(会话名, 方法, grantKey)`，会话重命名时随之改名，会话被关闭或从 tmux 快照消失时清除，终端进程退出时全部丢弃。不持久化。会话身份按 tmux socket、session ID 和快照中的创建时间核对；同一身份改名时迁移授权和待处理请求，同名而身份不同视为新会话。重连后的第一份快照也要核对，无法确认身份时清除旧授权，旧待处理卡片按会话已关闭结束。解析不到已验证会话时不提供、也不使用授权记忆。`grantKey` 由方法定义（如 `preview.open` 为目标 host）。关闭、改名 RPC 成功后，只有当前快照里同名会话的 socket、session ID、创建时间与发起时不同（已是另一个会话），才忽略这次响应；快照里已经没有这个名字、或发起时还没收到它的快照，照常处理。失败的响应总是提示用户。
@@ -309,7 +309,7 @@ agent 识别规则（实现可扩展，至少包含）：
 | `file.download` | `confirm` | 把服务器文件下载到本机 |
 | `request.wait` | — | 等待并取回待处理请求的结果 |
 | `request.cancel` | — | 取消待处理请求 |
-| `clipboard.write` | `auto`（带提示） | 写入本机剪贴板 |
+| `clipboard.write` | `input` | 在复制卡片上给出文本，用户点"复制"才写入本机剪贴板 |
 | `notify` | `auto` | 通知 |
 | `session.status` | `auto` | 上报会话状态 |
 
@@ -592,18 +592,20 @@ agent 识别规则（实现可扩展，至少包含）：
 
 #### `clipboard.write`
 
-写入本机剪贴板，用于替代在 agent 的 Bash 工具里无法生效的 OSC 52。
+把一段文本放到终端的复制卡片上，用户点"复制"才写入本机剪贴板。用于替代在 agent 的 Bash 工具里无法生效的 OSC 52；不经用户的点击，agent 改不了剪贴板，因为服务器上的 agent 可能被注入，悄悄换掉用户接下来要粘贴的内容。
 
 ```jsonc
 // params
-{"text": "postgres://…", "label": "数据库连接串"}  // text ≤256 KiB；label 可选，提示里展示
-// result
+{"text": "postgres://…", "label": "数据库连接串", "wait": 0}  // text ≤256 KiB；label 可选，卡片上展示
+// result：用户点了"复制"、已经写入
 {}
 ```
 
-- 写入后显示提示："<会话名> 的 agent 写入了剪贴板：<label>（N 个字符）"；没有 label 时只显示字符数。提示里不显示正文，也不发系统通知（正文可能含有口令，系统通知会留在通知中心里）。
-- 参数：`text` 是非空的合法 UTF-8，按 UTF-8 编码不超过 256 KiB（262144 字节）；`label` 可选，不超过 100 字符。超出返回 `invalid_params`。N 按 Unicode 字符计。
-- 限流：每个会话（解析不到会话时按 origin key）每 10 秒最多 1 次，不论级别：`auto` 和用户确认后写入的都算（这个方法没有"总是允许"）。超出返回 `rate_limited`，`data.retryAfter` 是还要等的秒数（向上取整）；会超出的请求不出卡片，直接返回。这条另算，展示类 `auto` 的每分钟 30 次照样适用。
+- `input` 级，走 §5.4 的生命周期：`wait` 默认 `0`，终端立即返回待处理结果，卡片留到用户处理或 30 分钟后过期。用户点"复制"后写入剪贴板，结果为 `{}`；点"忽略"返回 `denied`。设置里只能把它禁用，不能改成不经用户。
+- 卡片显示 origin、label、字符数和正文，让用户看清要复制的是什么：正文保留每一行和缩进，长行折行而不截断行尾，看不见的字符（双向控制符、零宽字符、控制字符、开头的 BOM）显示成码位并按全文提示个数，以换行结尾时写明末尾有几个换行；默认显示前 6 行、最多 240 个字符，截掉了就可以展开看前 4000 个字符，再往后写明还有多少字符没显示（DESIGN §9.5）。“复制”写入的是完整的原文。正文不进活动流、日志和系统通知：卡片关闭后活动流里只留 label、字符数和结果；会话不可见时的待处理通知（DESIGN §9.6）正文写 label，没有 label 时写"供你复制的文本"。
+- 写入失败（别的程序一直占着剪贴板）时卡片留着，写明原因，用户可以再点一次；请求不因此结束。写入成功后卡片关闭，显示一条提示："已复制“<label>”（N 个字符）"，没有 label 时只写字符数。
+- 参数：`text` 是非空的合法 UTF-8，按 UTF-8 编码不超过 256 KiB（262144 字节）；`label` 可选，不超过 100 字符；`wait` 为 0–600。超出返回 `invalid_params`。`text` 包含通道 A 的 token（忽略大小写）时也返回 `invalid_params`，错误不回显正文，也不出卡片。N 按 Unicode 字符计。
+- 限流：没有单独的限额。每张卡片都要用户动手，同一会话同时最多 1 个待处理请求（§5.3），第二个返回 `busy`。
 
 ---
 
@@ -1016,7 +1018,7 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 | `phroura download <路径> [--open]` | `file.download` | ✓ |
 | `phroura wait [<requestId>] [--timeout S]` | `request.wait` | ✓ |
 | `phroura cancel [<requestId>]` | `request.cancel` | ✓ |
-| `phroura copy [<文本>] [--label L]`（不给文本则读 stdin） | `clipboard.write` | ✓ |
+| `phroura copy [<文本>] [--label L] [--wait S]`（不给文本则读 stdin） | `clipboard.write` | ✓ |
 | `phroura notify <内容>... [--title T] [--level L]`（多个参数用空格连起来） | `notify` | ✓ |
 | `phroura status <state> [--message M]` | `session.status` | ✓ |
 | `phroura hook claude\|codex\|pi` | `session.status` | ✓（不在线也退出码 0） |
@@ -1029,7 +1031,8 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 | `phroura serve --stdio [--tmux-socket PATH]` | 通道 B（终端内部使用） | — |
 
 - `version --json` 输出 `{"version": "0.1.0", "protocol": 1, "sha256": "<十六进制>"}`。`sha256` 是正在运行的可执行文件（`/proc/self/exe`）的哈希，终端部署时用它判断服务器上的 helper 是不是内嵌的那份（§3）；读不了时为空字符串。
-- 需要用户操作的命令，CLI 默认传 `wait: 60`，`--wait S` 可以覆盖。`preview` 也默认传 60：目标是否需要确认取决于终端的设置（§5.3），CLI 无从得知；不需要确认时终端忽略 `wait`。`screenshot`、`tunnel open`、`tunnel close` 同理。`notify`、`copy`、`tunnel list` 的方法没有 `wait` 参数，CLI 也没有 `--wait`：默认是 `auto`，用户在设置里改成 `confirm` 时终端立即返回待处理结果，CLI 打印 `pending <requestId> — run: phroura wait <requestId>`、退出码 5，agent 再用 `phroura wait` 等用户。
+- 需要用户操作的命令，CLI 默认传 `wait: 60`，`--wait S` 可以覆盖。`preview` 也默认传 60：目标是否需要确认取决于终端的设置（§5.3），CLI 无从得知；不需要确认时终端忽略 `wait`。`screenshot`、`tunnel open`、`tunnel close` 同理。`notify`、`tunnel list` 的方法没有 `wait` 参数，CLI 也没有 `--wait`：默认是 `auto`，用户在设置里改成 `confirm` 时终端立即返回待处理结果，CLI 打印 `pending <requestId> — run: phroura wait <requestId>`、退出码 5，agent 再用 `phroura wait` 等用户。
+- `copy` 例外：默认传 `wait: 0`，不等用户。把文本放上卡片就是它要做的事，所以待处理结果算成功：stdout 输出 `offered <N> characters on a copy card (rq_7); the user copies them with a click`，退出码 0（`--json` 时照常输出待处理结果，退出码同样是 0）。agent 告诉用户去点卡片即可；要知道用户点没点，再运行 `phroura wait rq_7`。`wait` 为 0 时不打印 §7.2 收到 `request.pending` 时的那行 stderr：命令不会等，也就不会被超时杀掉。给了 `--wait S` 且用户在时限内点了"复制"，输出 `copied <N> characters to the clipboard`；点了"忽略"按 `denied` 报错。
 - `screenshot` 的目标：形如 `pv_<数字>` 的是 `previewId`，其余按 `preview` 的目标规范成 URL；`--out` 的相对路径按工作目录解析。
 - `tunnel close` 的参数：形如 `tn_<数字>` 的是 `id`，1–65535 的数字是 `remotePort`。
 - `pick --accept` 用逗号分隔，没写点的补上点（`png,jpg` 等于 `.png,.jpg`）；`--dest` 的相对路径按工作目录解析。
@@ -1069,7 +1072,7 @@ $ phroura pick --why "需要设计稿" --accept .png
 uploaded /home/u/.phroura/uploads/20261031/design.png (482133 bytes)
 
 $ phroura copy "postgres://…" --label "数据库连接串"
-copied 13 characters to the clipboard
+offered 13 characters on a copy card (rq_8); the user copies them with a click
 
 $ phroura notify "测试全部通过" --level success
 notified (system)
@@ -1426,6 +1429,7 @@ pi 没有 shell 命令形式的 hook，只有进程内的 TS 扩展。`phroura s
 - **命令被超时杀掉时**：从输出中找 requestId，运行 `phroura wait <id>`；找不到 ID 就直接运行 `phroura wait`。
 - **让用户看某处代码或变更时**：`phroura open file:line` / `phroura diff`。
 - **长任务完成或失败时**：`phroura notify`。
+- **要用户复制一段文本时**（命令、连接串）：`phroura copy` 把它放到终端的复制卡片上，用户点"复制"才进剪贴板；命令立即返回，告诉用户去点卡片即可，不要说"已复制"。
 - **沙箱配置**（`spikes/03-agent-sandbox`）：沙箱默认拦住通道 A 的 socket，要用户配置，或者每次批准沙箱外执行。
   - Codex 的 `read-only`、`workspace-write` 都连不上（seccomp 对 `connect` 返回 `EPERM`，与路径和可写目录无关）。在设置里为 Codex 启用 Phroura 时，setup 写 `<配置目录>/rules/phroura.rules`（§7.6，ADR-0011），用 `prefix_rule(pattern=["phroura", ["ping", "preview", …]], decision="allow")` 让已实现的 agent 子命令在沙箱外执行（实测在真实会话里生效，Codex 把命令包成 `bash -lc` 也照样命中；项目里的 `.codex/rules/` 只在受信任的项目里加载），以后实现一个命令就加进 helper 的放行表；`secret run` 会在沙箱外执行任意命令，不能放进去。打开沙箱网络（`network.enabled`）也能连上，但整个沙箱随之能联网。规则按命令名匹配，所以 `phroura` 要在 PATH 里（§3 第 5 条），用绝对路径调用不会命中。
   - Claude Code（Linux）开沙箱时：`sandbox.excludedCommands` 加 `"phroura *"`，让它在沙箱外运行；或者 `sandbox.network.allowAllUnixSockets: true`，但它放开所有 Unix socket（含 docker.sock、ssh-agent）。按路径放行的 `allowUnixSockets` 只在 macOS 生效。两种写法都实测过；沙箱要 `bubblewrap` 和 `socat` 才起得来，缺 `socat` 时 Claude Code 只警告、不开沙箱。

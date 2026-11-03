@@ -1,8 +1,6 @@
 package app
 
 import (
-	"context"
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -118,65 +116,19 @@ func TestAgentNotifyGoesWhereTheSessionShows(t *testing.T) {
 	}
 }
 
-func TestAgentClipboardShowsLabelAndLengthOnly(t *testing.T) {
-	h := newHarness(t)
-	a, p := h.a, h.p
-	c := permissionConnection(t, h)
-	d := connectionDisplay{a, c}
-	const text = "postgres://u:hunter2-very-secret@db/app\n"
-	owner := &proto.SessionInfo{Name: "ph-app-1"}
-	if _, err := awaitDisplay(t, h, func() (struct{}, error) {
-		return struct{}{}, d.WriteClipboard(t.Context(), proto.ClipboardWriteParams{Text: text, Label: "DB"}, proto.Origin{}, owner)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if len(p.clipboard) != 1 || p.clipboard[0] != text {
-		t.Fatalf("clipboard %q", p.clipboard)
-	}
-	notices := agentNotices(&a.m, view.NoticeClipboard)
-	if len(notices) != 1 || notices[0].Arg != "DB" || notices[0].Count != len([]rune(text)) || notices[0].Session != "ph-app-1" {
-		t.Fatalf("notice %+v", notices)
-	}
-	if len(p.notifications) != 0 {
-		t.Fatal("clipboard writes never send system notifications")
-	}
-	act := a.m.Activity[len(a.m.Activity)-1]
-	if act.Kind != view.ActClipboard || act.Title != "DB" || act.Count != len([]rune(text)) {
-		t.Fatalf("activity %+v", act)
-	}
-	for _, n := range a.m.Notices {
-		if strings.Contains(n.Arg+n.Title, "hunter2") {
-			t.Fatal("clipboard text reached a notice")
-		}
-	}
-	for _, act := range a.m.Activity {
-		if strings.Contains(act.Title+act.Detail, "hunter2") {
-			t.Fatal("clipboard text reached the activity stream")
-		}
-	}
-
-	p.clipboardErr = errors.New("OpenClipboard failed: " + text)
-	_, err := awaitDisplay(t, h, func() (struct{}, error) {
-		return struct{}{}, d.WriteClipboard(context.Background(), proto.ClipboardWriteParams{Text: text}, proto.Origin{}, owner)
-	})
-	if pe, ok := proto.AsError(err); !ok || pe.Code != proto.CodeNotReady || strings.Contains(pe.Error(), "hunter2") {
-		t.Fatalf("clipboard failure %v", err)
-	}
-}
-
 func TestAgentToastsSayTheAgentsWords(t *testing.T) {
 	h := newHarness(t)
 	a := h.a
 	h.frame()
 	a.m.Notices = append(a.m.Notices,
 		view.Notice{Level: view.NoticeSuccess, Text: view.NoticeAgent, Session: "ph-app-1", Title: "CI", Arg: "tests\u202e pass", Key: "k", More: 2},
-		view.Notice{Text: view.NoticeClipboard, Session: "", Arg: "DB", Count: 41, Key: ""})
+		view.Notice{Text: view.NoticeAgent, Session: "", Arg: "orphan", Key: "o"})
 	h.frame()
 	h.frame()
 	texts := strings.Join(h.tt.Texts(), "\n")
 	tx := locales.In("en")
 	for _, want := range []string{tx.NotifyAgentTitle("ph-app-1"), "“CI\ntests pass”\n" + tx.NotifyMore(2), tx.NoticeUnknownAgent(),
-		tx.NoticeClipboardLabel(tx.SessionQuote("DB"), 41)} {
+		tx.SessionQuote("orphan")} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("toasts lack %q:\n%s", want, texts)
 		}

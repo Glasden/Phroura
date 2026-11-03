@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo/i18n"
 
@@ -81,6 +80,13 @@ func (a *App) presentRequest(c *connection, r chana.PendingRequest) {
 			if model.Pick != nil {
 				target = model.Pick.Why
 			}
+			if model.Copy != nil {
+				// The label, never the text (DESIGN §9.6).
+				target = model.Copy.Label
+				if target == "" {
+					target = locales.In(i18n.Locale()).CardCopyTitle()
+				}
+			}
 			a.notifySession(model.Session, locales.In(i18n.Locale()).NotifyRequestBody(textsafe.Line(target, 80)))
 		}
 		a.markPending()
@@ -121,6 +127,9 @@ func permissionSubject(r chana.PendingRequest) view.Request {
 	if r.Method == proto.MethodFilePick {
 		return pickSubject(r)
 	}
+	if r.Method == proto.MethodClipboardWrite {
+		return copySubject(r)
+	}
 	if r.Method == proto.MethodFileDownload {
 		var p proto.FileDownloadParams
 		_ = json.Unmarshal(r.Params, &p)
@@ -145,11 +154,6 @@ func permissionSubject(r chana.PendingRequest) view.Request {
 		method = view.ConfirmScreenshot
 	case proto.MethodTunnelList:
 		method = view.ConfirmTunnelList
-	case proto.MethodClipboardWrite:
-		// The length only: the text itself never reaches the card.
-		var p proto.ClipboardWriteParams
-		_ = json.Unmarshal(r.Params, &p)
-		return view.Request{Kind: view.ReqConfirm, Confirm: &view.Confirm{Method: view.ConfirmClipboard, Target: r.Target, Count: utf8.RuneCountInString(p.Text)}}
 	}
 	return view.Request{Kind: view.ReqConfirm, Confirm: &view.Confirm{Method: method, Target: r.Target}}
 }
@@ -252,6 +256,11 @@ func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user boo
 		a.m.Activity = append(a.m.Activity, view.Activity{Time: now, Session: model.Session, Kind: view.ActSecret, Detail: strings.Join(names, ", "), Title: scope, Count: len(names), Outcome: outcome, Error: r.Reason})
 	} else if model.Pick != nil {
 		a.m.Activity = append(a.m.Activity, pickActivity(now, model, card.picked, card.pickFailed, outcome, r.Reason))
+	} else if model.Copy != nil {
+		// The label and the length only: the text is never kept (AGENTS.md
+		// invariant 3).
+		a.m.Activity = append(a.m.Activity, view.Activity{Time: now, Session: model.Session, Kind: view.ActClipboard,
+			Title: model.Copy.Label, Count: model.Copy.Count, Outcome: outcome, Error: r.Reason})
 	} else {
 		a.m.Activity = append(a.m.Activity, view.Activity{Time: now, Session: model.Session, Kind: view.ActDecided,
 			Request: model.Confirm, Allowed: r.Reason == "", Outcome: outcome, Decided: now, Error: r.Reason})

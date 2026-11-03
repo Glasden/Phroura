@@ -82,8 +82,8 @@ const (
 	// More how many later ones merged into it; Key the session's group,
 	// so a merged one takes the earlier one's place.
 	NoticeAgent
-	// An agent wrote to the clipboard (§9.6): Session the agent's, Arg
-	// its label, Count the text's characters.
+	// The user copied an agent's text from its card (§9.5): Arg its
+	// label, Count its characters.
 	NoticeClipboard
 	// An agent's file request ended as the folder it named is not on the
 	// server (any more): the card the user chose files on is gone.
@@ -609,7 +609,7 @@ const (
 	ActFile                            // file.open: Title the file name, Detail its path
 	ActNotify                          // notify: Title the notification
 	ActSecret                          // secret.request answered: Detail the names, Count of them
-	ActClipboard                       // clipboard.write: Title the label, Count characters
+	ActClipboard                       // clipboard.write's card closed: Title the label, Count characters, Outcome how
 	ActPick                            // file.pick closed: Detail the files' names on the server, Count of them; the agent's reason when none, Error when its folder was not there
 	ActShot                            // preview.screenshot: Detail the page's URL
 	ActTunnelOpen                      // tunnel.open: Detail the remote host and port, Count the local port, 0 when it failed
@@ -648,6 +648,7 @@ const (
 	ReqConfirm RequestKind = iota // §9.3
 	ReqSecret                     // §9.4
 	ReqPick                       // §9.5
+	ReqCopy                       // §9.5, the copy card
 )
 
 // Request is a request of an agent waiting for the user.
@@ -670,6 +671,7 @@ type Request struct {
 	Confirm *Confirm
 	Secret  *Secret
 	Pick    *Pick
+	Copy    *Copy
 }
 
 // ConfirmMethod is the method a confirmation asks for (§9.3).
@@ -687,11 +689,9 @@ const (
 	// (§11.2); Target is the path, the repository's for diff.open.
 	ConfirmFileOpen
 	ConfirmDiffOpen
-	// notify, clipboard.write and tunnel.list where the settings ask to
-	// confirm them (§11.2): Target is the notification's text and the
-	// clipboard's label, Count the clipboard text's characters.
+	// notify and tunnel.list where the settings ask to confirm them
+	// (§11.2): Target is the notification's text.
 	ConfirmNotify
-	ConfirmClipboard
 	ConfirmTunnelList
 )
 
@@ -714,8 +714,6 @@ type Confirm struct {
 	// and Conns the connections it carries (§9.3, tunnel.close).
 	Owner string
 	Conns int
-	// Count is the characters of a clipboard text, which never shows.
-	Count int
 }
 
 // Secret is a request for private values (§9.4).
@@ -766,6 +764,36 @@ type Pick struct {
 	// the user may choose again.
 	Error PickError
 }
+
+// Copy is an agent's text offered on a copy card (protocol §5.5
+// clipboard.write, §9.5): the clipboard has it only once the user clicks
+// Copy. The card shows its beginning; the app keeps the text and archives
+// the label and the length only (§3.2 rule 6).
+type Copy struct {
+	// Label is the agent's name for the text, made safe by the channel.
+	Label string
+	// Text is the text's first CopyPreviewRunes characters, as they came,
+	// and Rest how many more it has; Count is all its characters.
+	Text        string
+	Rest, Count int
+	// Hidden is how many invisible characters the whole text has (bidi
+	// controls, zero-width characters, controls, a leading BOM): the card
+	// shows those of Text as their code points, and warns of them.
+	Hidden int
+	// Breaks is how many line breaks the whole text ends with: the card
+	// does not show them as lines, and says so, for pasted on a command
+	// line they may run what comes before them.
+	Breaks int
+	// Open shows Text whole, past its first lines: the user's choice.
+	Open bool
+	// Copying is set while the app writes the clipboard, and Failed once
+	// a write failed: the card stays for another click.
+	Copying, Failed bool
+}
+
+// CopyPreviewRunes is how much of an offered text its card can show: what
+// a command or a connection string takes, and more than fits unopened.
+const CopyPreviewRunes = 4000
 
 // PickError is why a file request's upload failed.
 type PickError int
@@ -1089,6 +1117,7 @@ const (
 	DoSaveSecret
 	DoCancel      // cancel Request
 	DoPickFiles   // open the system's file dialog for Request
+	DoCopy        // copy the text of Request, a copy card, to the clipboard
 	DoOpenSession // show Session, attaching it if it has no tab
 	DoDetach      // close Session's terminal tab: its tmux client detaches, the session runs on
 	// DoNewSession makes a session in Project at Dir, or in the shown

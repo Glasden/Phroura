@@ -71,3 +71,15 @@ func FuzzCode(f *testing.F) {
 		}
 	})
 }
+
+// TestPasted shows a leading BOM too: it goes on the clipboard with the
+// rest of the text.
+func TestPasted(t *testing.T) {
+	text, hidden := Pasted("\ufeff\ufeffecho\r\n")
+	if text != "U+FEFFU+FEFFecho\n" || len(hidden) != 2 || hidden[0].Rune != 0xfeff || hidden[1].Start != 6 {
+		t.Fatalf("Pasted = %q %+v", text, hidden)
+	}
+	if text, hidden := Code("\ufeffecho"); text != "echo" || len(hidden) != 0 {
+		t.Fatalf("Code = %q %+v", text, hidden)
+	}
+}
