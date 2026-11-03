@@ -332,8 +332,8 @@ var screens = []screen{
 		},
 		draw: cardSheet,
 		want: func(tx locales.Messages) []string {
-			return []string{tx.ConfirmTunnel(), tx.ConfirmDownloadOpen(), tx.CardSecretHead(), tx.CardPickTitle(), tx.CardExpired(),
-				tx.CardOwner(), tx.SecretRetry(), tx.CardEveryTime()}
+			return []string{tx.ConfirmTunnel(), tx.ConfirmDownloadOpen(), tx.ConfirmFileOpen(), tx.CardSecretHead(), tx.CardPickTitle(),
+				tx.CardExpired(), tx.CardOwner(), tx.SecretRetry(), tx.CardEveryTime()}
 		}},
 }
 

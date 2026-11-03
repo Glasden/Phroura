@@ -124,7 +124,7 @@ func code(c *ui.Context, t *theme.Tokens, f *File) {
 			// (§9.11.3).
 			f.Target = false
 			f.targetAt = c.Now()
-			st.GoTo(editor.Pos{Line: f.Line - 1})
+			st.GoTo(editor.Pos{Line: f.Line - 1, Col: byteColumn(st.Buffer, f.Line-1, f.Column)})
 		}
 		st.LineBackgrounds = append(st.LineBackgrounds, editor.LineBackground{
 			First: f.Line - 1, Last: f.Line - 1, Color: targetColor(c, t, f.targetAt),
@@ -134,6 +134,24 @@ func code(c *ui.Context, t *theme.Tokens, f *File) {
 		Radius(t.Radius.Lg).Background(t.Color.Stage).Border(1, t.Color.Hairline).Clip().Children(func() {
 		editor.View(c, st).Fill()
 	})
+}
+
+// byteColumn is where column, from 1 in characters, falls on line of
+// buf, in bytes from the line's start as editor.Pos counts; past the end,
+// the end. 0 is the line's start.
+func byteColumn(buf *editor.Buffer, line, column int) int {
+	if buf == nil || column <= 1 {
+		return 0
+	}
+	s := buf.Line(line)
+	n := 1
+	for i := range s {
+		if n == column {
+			return i
+		}
+		n++
+	}
+	return len(s)
 }
 
 // targetColor is the color of the line a link went to at since: Target,

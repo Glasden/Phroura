@@ -124,7 +124,7 @@ func TestAgentFilesDoNotTakeOver(t *testing.T) {
 						t.Fatalf("missing agent mark: %+v", tab)
 					}
 					kinds[tab.Kind] = true
-					if tab.File != nil && (tab.File.Line != 2 || tab.Column != 3) {
+					if tab.File != nil && (tab.File.Line != 2 || tab.File.Column != 3) {
 						t.Fatal("lost location")
 					}
 				}
@@ -461,5 +461,23 @@ func TestSentinelDiffBranchRedaction(t *testing.T) {
 	last := h.a.m.Activity[len(h.a.m.Activity)-1]
 	if last.Kind != view.ActDiff || last.Detail != "feature/[redacted]" {
 		t.Fatal("diff activity did not use channel redaction")
+	}
+}
+
+// File and diff requests the settings ask to confirm show their own verb
+// and the path, not a preview's; preview.open stays a preview.
+func TestConfirmSubjectsOfFileMethods(t *testing.T) {
+	for _, tc := range []struct {
+		method string
+		want   view.ConfirmMethod
+	}{
+		{proto.MethodFileOpen, view.ConfirmFileOpen},
+		{proto.MethodDiffOpen, view.ConfirmDiffOpen},
+		{proto.MethodPreviewOpen, view.ConfirmPreview},
+	} {
+		subject := permissionSubject(chana.PendingRequest{Method: tc.method, Target: "/srv/app/main.go"})
+		if subject.Kind != view.ReqConfirm || subject.Confirm.Method != tc.want || subject.Confirm.Target != "/srv/app/main.go" {
+			t.Errorf("%s: card %+v", tc.method, subject.Confirm)
+		}
 	}
 }

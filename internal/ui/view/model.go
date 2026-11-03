@@ -387,7 +387,6 @@ const (
 
 // RightTab is one tab of the right island.
 type RightTab struct {
-	Column int // optional 1-based file target column; zero when omitted
 	// ID names the tab while it lives, unique among the session's tabs:
 	// activity entries show it again by it, and its content keeps its
 	// state by it as tabs before it close.
@@ -644,12 +643,15 @@ const (
 	ConfirmDownload                          // file.download
 	ConfirmDownloadOpen                      // file.download with open
 	ConfirmExecutable                        // file.download of an executable
+	// file.open and diff.open where the settings ask to confirm them
+	// (§11.2); Target is the path, the repository's for diff.open.
+	ConfirmFileOpen
+	ConfirmDiffOpen
 )
 
 // Confirm is a confirmation's subject.
 type Confirm struct {
-	RPCMethod string // exact protocol method, including configurable file.open/diff.open confirmations
-	Method    ConfirmMethod
+	Method ConfirmMethod
 	// Target is the host and port, the URL or the path.
 	Target string
 	// Local is a tunnel's local address.

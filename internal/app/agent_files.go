@@ -116,15 +116,12 @@ func (f connectionFiles) ShowFile(ctx context.Context, p proto.FileOpenParams, o
 			var file *fileTab
 			file, err = a.openFileTab(agentOwner(owner), p.Path, line, false)
 			tab = file
-			if err == nil && (p.Column != nil || p.Line != nil) {
-				pane := a.rightPane(agentOwner(owner))
-				for i := range pane.Tabs {
-					if pane.Tabs[i].ID == file.id {
-						pane.Tabs[i].Column = 0
-						if p.Column != nil {
-							pane.Tabs[i].Column = *p.Column
-						}
-					}
+			if err == nil && line > 0 {
+				// The caret goes to the column with the line, the
+				// first frame with the text.
+				file.file.Column = 0
+				if p.Column != nil {
+					file.file.Column = *p.Column
 				}
 			}
 		}

@@ -224,6 +224,10 @@ func confirmAction(tx locales.Messages, m ConfirmMethod) string {
 		return tx.ConfirmDownload()
 	case ConfirmDownloadOpen:
 		return tx.ConfirmDownloadOpen()
+	case ConfirmFileOpen:
+		return tx.ConfirmFileOpen()
+	case ConfirmDiffOpen:
+		return tx.ConfirmDiffOpen()
 	}
 	return tx.ConfirmTunnel()
 }

@@ -59,7 +59,7 @@ func (a *App) openFileTab(owner, p string, line int, user bool) (*fileTab, error
 		tab, ok := a.rightTabs[model.ID].(*fileTab)
 		if ok && tab.file.Path == p {
 			if user || line > 0 {
-				tab.file.Line, tab.file.Target = max(0, line), true
+				tab.file.Line, tab.file.Column, tab.file.Target = max(0, line), 0, true
 			}
 			if user {
 				right.Chosen = i
@@ -301,7 +301,7 @@ func (a *App) readFile(tab *fileTab, user bool) {
 			}
 			result.file.Path, result.file.Root = p, tab.file.Root
 			tab.stamp = result.stamp
-			result.file.Line, result.file.Target = tab.file.Line, tab.file.Target
+			result.file.Line, result.file.Column, result.file.Target = tab.file.Line, tab.file.Column, tab.file.Target
 			result.file.CanDiff = fileCanDiff(c)
 			result.file.Change, result.file.ChangedAt = tab.file.Change, tab.file.ChangedAt
 			*tab.file = result.file

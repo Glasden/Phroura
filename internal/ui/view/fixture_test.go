@@ -396,6 +396,8 @@ func cardRequests(l lang, now time.Time) []Request {
 			Target: "~/atlas-web/design/search.fig", Size: 18_400_000, Why: l.s("搜索页的设计稿，需要你确认标签的样式。", "The search page's design: please check the tags' style.")}}),
 		origin(Request{ID: "exe", Kind: ReqConfirm, Expires: exp, Confirm: &Confirm{Method: ConfirmExecutable,
 			Target: "~/atlas-web/dist/atlas-setup.exe", Size: 42_100_000, Why: l.s("Windows 安装包，打好了。", "The Windows installer is built.")}}),
+		origin(Request{ID: "file-open", Kind: ReqConfirm, Expires: exp, Confirm: &Confirm{Method: ConfirmFileOpen,
+			Target: "~/atlas-web/src/lib/server/search.ts"}}),
 		origin(Request{ID: "secret", Kind: ReqSecret, Expires: exp, Secret: &Secret{
 			Why: l.s("连接 staging 数据库跑迁移检查。", "Connect to the staging database for the migration check."),
 			Names: []SecretName{

@@ -57,6 +57,9 @@ type File struct {
 	// The header shows it and the view scrolls to it once, the first
 	// frame the text is there, as its Target says.
 	Line int
+	// Column is where on Line the caret goes with it, from 1, in
+	// characters, as file.open asks; 0 for the line's start.
+	Column int
 	// Symlink is what Path links to, as the link says, "" when it is no
 	// link (§9.11.3).
 	Symlink string

@@ -423,3 +423,16 @@ func TestFileKeepScroll(t *testing.T) {
 		t.Fatalf("reloaded at line %d, want 8", first+1)
 	}
 }
+
+// TestByteColumn counts a column in characters, not bytes, and stops at
+// the line's end.
+func TestByteColumn(t *testing.T) {
+	buf := editor.NewBuffer("x := \"中文\" + y\nshort\n")
+	for _, tc := range []struct{ line, column, want int }{
+		{0, 0, 0}, {0, 1, 0}, {0, 7, 6}, {0, 8, 9}, {0, 11, 14}, {1, 99, 5},
+	} {
+		if got := byteColumn(buf, tc.line, tc.column); got != tc.want {
+			t.Errorf("line %d column %d: byte %d, want %d", tc.line, tc.column, got, tc.want)
+		}
+	}
+}

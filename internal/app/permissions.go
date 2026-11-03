@@ -116,9 +116,16 @@ func permissionSubject(r chana.PendingRequest) view.Request {
 		if chana.ExecutableDownload(p.Path) {
 			method = view.ConfirmExecutable
 		}
-		return view.Request{Kind: view.ReqConfirm, Confirm: &view.Confirm{RPCMethod: r.Method, Method: method, Target: r.Target, Size: r.Size}}
+		return view.Request{Kind: view.ReqConfirm, Confirm: &view.Confirm{Method: method, Target: r.Target, Size: r.Size}}
 	}
-	return view.Request{Kind: view.ReqConfirm, Confirm: &view.Confirm{RPCMethod: r.Method, Method: view.ConfirmPreview, Target: r.Target}}
+	method := view.ConfirmPreview
+	switch r.Method {
+	case proto.MethodFileOpen:
+		method = view.ConfirmFileOpen
+	case proto.MethodDiffOpen:
+		method = view.ConfirmDiffOpen
+	}
+	return view.Request{Kind: view.ReqConfirm, Confirm: &view.Confirm{Method: method, Target: r.Target}}
 }
 
 func (a *App) permissionAction(action view.Action) {
@@ -198,7 +205,7 @@ func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user boo
 		outcome = view.OutcomeDisconnected
 	}
 	// Archive a copy: the pending card may contain a query, fragment or userinfo.
-	if model.Confirm != nil && model.Confirm.Method == view.ConfirmPreview && (model.Confirm.RPCMethod == "" || model.Confirm.RPCMethod == proto.MethodPreviewOpen) {
+	if model.Confirm != nil && model.Confirm.Method == view.ConfirmPreview {
 		subject := *model.Confirm
 		subject.Target = activityURL(subject.Target)
 		model.Confirm = &subject
