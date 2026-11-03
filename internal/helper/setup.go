@@ -1,11 +1,12 @@
 package helper
 
 import (
-	"bytes"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"strings"
@@ -19,7 +20,7 @@ var setupSkill []byte
 //go:embed agentdocs/AGENTS.md
 var setupAgents []byte
 
-const usageSetup = "usage: phroura setup [--check | --dry-run] [--json] [--agent-dir KIND=DIR]... [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--tmux] [--no-agents]"
+const usageSetup = "usage: phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--agent-dir KIND=DIR]... [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--tmux] [--path] [--no-agents] [--expect PATH=DIGEST]..."
 
 func (c *cli) setup(args []string) int {
 	// parseArgs intentionally keeps only the last value. Extract repeatable
@@ -30,6 +31,8 @@ func (c *cli) setup(args []string) int {
 		specs[spec.Kind] = spec
 	}
 	dirs := make(map[string][]string)
+	selected := map[string]bool{}
+	expectations := map[string]string{}
 	var rest []string
 	for i := 0; i < len(args); i++ {
 		name, value, equal := strings.Cut(args[i], "=")
@@ -37,7 +40,7 @@ func (c *cli) setup(args []string) int {
 			rest = append(rest, args[i:]...)
 			break
 		}
-		if name != "--agent-dir" && name != "--claude-dir" && name != "--codex-dir" {
+		if name != "--agent-dir" && name != "--claude-dir" && name != "--codex-dir" && name != "--agent" && name != "--expect" {
 			rest = append(rest, args[i])
 			continue
 		}
@@ -47,6 +50,29 @@ func (c *cli) setup(args []string) int {
 			}
 			i++
 			value = args[i]
+		}
+		if name == "--expect" {
+			split := strings.LastIndexByte(value, '=')
+			if split <= 0 {
+				return c.usageError("--expect needs PATH=DIGEST", usageSetup)
+			}
+			p, digest := value[:split], value[split+1:]
+			decoded, err := hex.DecodeString(digest)
+			if !path.IsAbs(p) || err != nil || len(decoded) != 32 || digest != strings.ToLower(digest) {
+				return c.usageError("invalid setup expectation", usageSetup)
+			}
+			expectations[p] = digest
+			continue
+		}
+		if name == "--agent" {
+			if !proto.ValidAgentKind(value) {
+				return c.usageError("invalid setup agent kind", usageSetup)
+			}
+			if _, ok := specs[value]; !ok {
+				return c.usageError("unknown setup agent", usageSetup)
+			}
+			selected[value] = true
+			continue
 		}
 		kind := proto.AgentClaude
 		switch name {
@@ -77,25 +103,43 @@ func (c *cli) setup(args []string) int {
 		}
 		dirs[kind] = append(dirs[kind], value)
 	}
-	f, err := parseArgs(rest, flagSpec{"check": false, "dry-run": false, "json": false, "no-hooks": false, "no-docs": false, "tmux": false, "no-agents": false})
+	f, err := parseArgs(rest, flagSpec{"check": false, "dry-run": false, "json": false, "no-hooks": false, "no-docs": false, "tmux": false, "no-agents": false, "path": false, "remove": false})
 	if err != nil {
-		return c.usageError(err.Error(), usageSetup)
+		return c.usageError("invalid setup arguments", usageSetup)
 	}
 	if f.help {
 		fmt.Fprintln(c.stdout, usageSetup)
 		return 0
 	}
-	if len(f.args) != 0 || f.bools["check"] && f.bools["dry-run"] {
-		return c.usageError("setup takes no positional arguments; --check and --dry-run are mutually exclusive", usageSetup)
+	modes := 0
+	for _, flag := range []string{"check", "dry-run", "remove"} {
+		if f.bools[flag] {
+			modes++
+		}
 	}
-	if f.bools["no-agents"] && (!f.bools["tmux"] || len(dirs) > 0 || f.bools["no-hooks"] || f.bools["no-docs"]) {
-		return c.usageError("--no-agents requires --tmux and excludes agent flags", usageSetup)
+	if len(f.args) != 0 || modes > 1 {
+		return c.usageError("setup takes no positional arguments; setup modes are mutually exclusive", usageSetup)
+	}
+	if len(expectations) > 0 && (f.bools["check"] || f.bools["dry-run"]) {
+		return c.usageError("--expect requires apply or remove", usageSetup)
+	}
+	if len(selected) > 0 {
+		for kind := range dirs {
+			if !selected[kind] {
+				return c.usageError("directory given for an unselected agent", usageSetup)
+			}
+		}
+	}
+	if f.bools["no-agents"] && (!(f.bools["tmux"] || f.bools["path"]) || len(dirs) > 0 || len(selected) > 0 || f.bools["no-hooks"] || f.bools["no-docs"]) {
+		return c.usageError("--no-agents requires --tmux or --path and excludes agent flags", usageSetup)
 	}
 	report := proto.SetupReport{Mode: proto.SetupApply, Targets: []proto.SetupTarget{}}
 	if f.bools["check"] {
 		report.Mode = proto.SetupCheck
 	} else if f.bools["dry-run"] {
 		report.Mode = proto.SetupDryRun
+	} else if f.bools["remove"] {
+		report.Mode = proto.SetupRemove
 	}
 	// UserHomeDir honors HOME and does not inspect agent configuration.
 	home, homeErr := os.UserHomeDir()
@@ -106,6 +150,9 @@ func (c *cli) setup(args []string) int {
 	if !f.bools["no-agents"] {
 		env := setupEnv{Home: home, Helper: path.Join(home, proto.BinDir, proto.HelperName)}
 		for _, spec := range agents {
+			if len(selected) > 0 && !selected[spec.Kind] {
+				continue
+			}
 			installer, ok := lookupAdapter(spec.Kind).(setupInstaller)
 			if !ok {
 				continue
@@ -123,13 +170,19 @@ func (c *cli) setup(args []string) int {
 				dir = setupAbs(dir)
 				if !seen[dir] {
 					seen[dir] = true
-					c.setupDir(&report, installer, dir, env, f.bools)
+					c.setupDir(&report, installer, dir, env, f.bools, expectations)
 				}
 			}
 		}
 	}
+	if f.bools["path"] {
+		for _, rc := range []string{".bashrc", ".zshrc"} {
+			name := path.Join(home, rc)
+			report.Targets = append(report.Targets, setupFile("", name, report.Mode, setupTarget{Kind: proto.SetupPath, Name: rc, ExistingOnly: true, Plan: setupPathPlan}, expectations[name]))
+		}
+	}
 	if f.bools["tmux"] {
-		report.Targets = append(report.Targets, c.setupTmux(home, report.Mode))
+		report.Targets = append(report.Targets, c.setupTmuxTargets(home, report.Mode, expectations)...)
 	}
 	code := 0
 	for _, t := range report.Targets {
@@ -142,7 +195,9 @@ func (c *cli) setup(args []string) int {
 		}
 	}
 	if f.bools["json"] {
-		if err := json.NewEncoder(c.stdout).Encode(report); err != nil {
+		encoder := json.NewEncoder(c.stdout)
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(report); err != nil {
 			c.stderr.printf("phroura: error: cannot write setup report\n")
 			return 1
 		}
@@ -161,7 +216,7 @@ func setupAbs(name string) string {
 	return path.Join(wd, name)
 }
 
-func (c *cli) setupDir(r *proto.SetupReport, installer setupInstaller, dir string, env setupEnv, flags map[string]bool) {
+func (c *cli) setupDir(r *proto.SetupReport, installer setupInstaller, dir string, env setupEnv, flags map[string]bool, expectations map[string]string) {
 	if flags["no-hooks"] && flags["no-docs"] {
 		return
 	}
@@ -170,11 +225,11 @@ func (c *cli) setupDir(r *proto.SetupReport, installer setupInstaller, dir strin
 	info, err := os.Stat(dir)
 	switch {
 	case !path.IsAbs(dir):
-		t.Status, t.Message = proto.SetupError, "absolute target directory unavailable"
+		t.Status, t.Message = proto.SetupError, proto.SetupMessageAbsoluteDirectory
 	case os.IsNotExist(err):
-		t.Status, t.Message = proto.SetupSkipped, "directory missing"
+		t.Status, t.Message = proto.SetupSkipped, proto.SetupMessageDirectoryMissing
 	case err != nil || !info.IsDir():
-		t.Status, t.Message = proto.SetupError, "cannot access target directory"
+		t.Status, t.Message = proto.SetupError, proto.SetupMessageAccessDirectory
 	}
 	if t.Status != "" {
 		r.Targets = append(r.Targets, t)
@@ -184,7 +239,7 @@ func (c *cli) setupDir(r *proto.SetupReport, installer setupInstaller, dir strin
 		if (target.Kind == proto.SetupHooks || target.Kind == proto.SetupNotify) && flags["no-hooks"] || target.Kind == proto.SetupDocs && flags["no-docs"] {
 			continue
 		}
-		r.Targets = append(r.Targets, setupFile(agent, path.Join(dir, target.Name), r.Mode, target))
+		r.Targets = append(r.Targets, setupFile(agent, path.Join(dir, target.Name), r.Mode, target, expectations[path.Join(dir, target.Name)]))
 	}
 }
 
@@ -192,69 +247,301 @@ type setupConflict string
 
 func (e setupConflict) Error() string { return string(e) }
 
-const errSetupConflict setupConflict = "Codex notify has only one slot; merge the existing notify command manually"
+const errSetupConflict setupConflict = proto.SetupMessageCodexNotify
 
-func setupFile(agent, name, mode string, target setupTarget) proto.SetupTarget {
+func setupFile(agent, name, mode string, target setupTarget, expectations ...string) proto.SetupTarget {
 	t := proto.SetupTarget{Agent: agent, Kind: target.Kind, Path: name, Status: proto.SetupError, Action: proto.SetupNone}
-	resolved, err := setupResolve(name)
-	if err != nil {
-		t.Message = "cannot resolve target file or symbolic link"
-		return t
+	check := mode == proto.SetupCheck || mode == proto.SetupDryRun
+	if check {
+		t.Add, t.Remove = []proto.SetupChange{}, []proto.SetupChange{}
+	} else if mode == proto.SetupRemove {
+		t.Remove = []proto.SetupChange{}
+	} else {
+		t.Add = []proto.SetupChange{}
 	}
-	if info, err := os.Stat(resolved); err == nil && !info.Mode().IsRegular() {
-		t.Message = "target is not a regular file"
-		return t
-	}
-	old, err := os.ReadFile(resolved)
-	missing := os.IsNotExist(err)
-	if err != nil && !missing {
-		t.Message = "cannot read target file"
-		return t
-	}
-	input := old
-	if missing {
-		input = target.Missing
-	}
-	next, err := target.Transform(input)
-	if err != nil {
-		t.Message = err.Error() // transforms return fixed messages, never config values.
+	fail := func(err error) proto.SetupTarget {
+		t.Status, t.Message = proto.SetupError, setupMessage(err)
 		var conflict setupConflict
 		if errors.As(err, &conflict) {
 			t.Status = proto.SetupConflict
 		}
 		return t
 	}
+	// Deleting owned files never follows a final symbolic link, including a
+	// dangling one. Updating block/JSON files does follow it.
+	link, linkErr := os.Lstat(name)
+	if mode == proto.SetupRemove && target.DeleteFile && linkErr == nil && link.Mode()&os.ModeSymlink != 0 {
+		t.Status, t.Message = proto.SetupOK, proto.SetupMessageAlreadyConfigured
+		t.Remove = []proto.SetupChange{{Op: proto.SetupOpKeep, Reason: proto.SetupKeepSymlink}}
+		if len(expectations) > 0 && expectations[0] != "" && proto.SetupDigest(t.Remove) != expectations[0] {
+			t.Status, t.Message = proto.SetupConflict, proto.SetupMessageChangedSinceCheck
+			t.Remove = []proto.SetupChange{}
+			return t
+		}
+		if resolved, err := setupResolve(name); err == nil {
+			t.Resolved = setupRealFile(resolved)
+		}
+		return t
+	}
+	resolved, err := setupResolve(name)
+	if err != nil {
+		return fail(err)
+	}
+	if linkErr == nil && link.Mode()&os.ModeSymlink != 0 {
+		t.Resolved = setupRealFile(resolved)
+	}
+	info, err := os.Stat(resolved)
+	missing := os.IsNotExist(err)
+	if err != nil && !missing {
+		return fail(err)
+	}
+	if !missing && !info.Mode().IsRegular() {
+		return fail(errors.New(proto.SetupMessageNotRegular))
+	}
+	if !missing && info.Size() > tmuxSetupLimit {
+		return fail(errors.New(proto.SetupMessageSizeLimit))
+	}
+	var old []byte
+	if !missing {
+		f, err := openRegularFile(resolved)
+		if err != nil {
+			return fail(err)
+		}
+		old, err = io.ReadAll(io.LimitReader(f, tmuxSetupLimit+1))
+		f.Close()
+		if err != nil {
+			return fail(err)
+		}
+		if len(old) > tmuxSetupLimit {
+			return fail(errors.New(proto.SetupMessageSizeLimit))
+		}
+	}
+	if missing && (target.ExistingOnly || mode == proto.SetupRemove) {
+		t.Status, t.Message = proto.SetupSkipped, proto.SetupMessageFileMissing
+		if !check && len(expectations) > 0 && expectations[0] != "" && proto.SetupDigest(nil) != expectations[0] {
+			t.Status, t.Message = proto.SetupConflict, proto.SetupMessageChangedSinceCheck
+		}
+		return t
+	}
+	input := old
+	if missing {
+		input = target.Missing
+	}
+	// Compute both directions before any mutation. A write-only conflict does
+	// not suppress the independent removal plan.
+	removed, removals, removeErr := setupPlanFile(old, target, true)
+	if missing {
+		removed, removals, removeErr = old, nil, nil
+	}
+	if target.DeleteFile && linkErr == nil && link.Mode()&os.ModeSymlink != 0 {
+		removed, removals, removeErr = old, []proto.SetupChange{{Op: proto.SetupOpKeep, Reason: proto.SetupKeepSymlink}}, nil
+	}
+	if target.DeleteFile && len(removals) > 0 && removals[0].Op == proto.SetupOpRemove {
+		removals = append(removals, setupRmdirs(name, target.Name)...)
+	}
+	var next []byte
+	var additions []proto.SetupChange
+	var addErr error
+	if mode != proto.SetupRemove {
+		next, additions, addErr = setupPlanFile(input, target, false)
+	}
+	if addErr == nil && mode != proto.SetupRemove {
+		if missing {
+			if target.Name == "settings.json" || target.Name == "hooks.json" {
+				next = []byte(setupJSONText(next) + "\n")
+			}
+			additions = []proto.SetupChange{{Op: proto.SetupOpCreate, Text: strings.ReplaceAll(string(next), "\r\n", "\n")}}
+		}
+		if target.DeleteFile && len(additions) > 0 {
+			additions = append(setupMkdirs(name), additions...)
+		}
+		if len(next) > tmuxSetupLimit {
+			addErr = errors.New(proto.SetupMessageSizeLimit)
+		}
+	}
+	if !proto.ValidSetupChanges(additions) || !proto.ValidSetupChanges(removals) {
+		if check {
+			t.Add, t.Remove = []proto.SetupChange{}, []proto.SetupChange{}
+		}
+		return fail(errors.New(proto.SetupMessageTooManyChanges))
+	}
+	if removeErr != nil {
+		var conflict setupConflict
+		if target.Kind == proto.SetupNotify && errors.As(addErr, &conflict) {
+			removals = nil
+		} else {
+			return fail(removeErr)
+		}
+	}
+	if check {
+		t.Remove = append(t.Remove, removals...)
+	}
+	if mode == proto.SetupRemove {
+		t.Status, t.Message = proto.SetupOK, proto.SetupMessageAlreadyConfigured
+		if len(expectations) > 0 && expectations[0] != "" && proto.SetupDigest(removals) != expectations[0] {
+			t.Status, t.Message = proto.SetupConflict, proto.SetupMessageChangedSinceCheck
+			return t
+		}
+		active := false
+		for _, ch := range removals {
+			active = active || ch.Op != proto.SetupOpKeep
+		}
+		if active {
+			if target.DeleteFile {
+				if err := setupCheckStat(resolved, info); err != nil {
+					return fail(err)
+				}
+				if err := os.Remove(resolved); err != nil {
+					return fail(err)
+				}
+				t.Action = proto.SetupDelete
+				// rmdir only; a concurrently populated directory is never recursed into.
+				t.Remove = append(t.Remove, removals[0])
+				for _, ch := range removals[1:] {
+					if !setupRealSubdir(setupConfigRoot(name, target.Name), ch.Path) {
+						t.Changed = true
+						return fail(errors.New(proto.SetupMessageTargetChanged))
+					}
+					if err := os.Remove(ch.Path); err != nil {
+						t.Changed = true
+						return fail(err)
+					}
+					t.Remove = append(t.Remove, ch)
+				}
+			} else {
+				if err := setupWriteChecked(resolved, removed, info); err != nil {
+					return fail(err)
+				}
+				t.Action = proto.SetupUpdate
+				t.Remove = append(t.Remove, removals...)
+			}
+			t.Changed = true
+			t.Message = proto.SetupMessageConfigured
+		} else {
+			t.Remove = append(t.Remove, removals...)
+		}
+		return t
+	}
+	if addErr != nil {
+		var conflict setupConflict
+		if !errors.As(addErr, &conflict) && check {
+			t.Remove = []proto.SetupChange{}
+		}
+		return fail(addErr)
+	}
 	var approval, message string
 	if target.Approval != nil {
 		approval, message = target.Approval(input, next)
 		if approval == proto.SetupConflict {
-			t.Status, t.Message = approval, message
-			return t
+			return fail(setupConflict(message))
+		}
+		if approval == proto.SetupError {
+			return fail(errors.New(message))
 		}
 	}
-	if !missing && bytes.Equal(old, next) {
-		t.Status, t.Message = proto.SetupOK, "already configured"
+	t.Status, t.Message = proto.SetupOK, proto.SetupMessageAlreadyConfigured
+	if !check && len(expectations) > 0 && expectations[0] != "" && proto.SetupDigest(additions) != expectations[0] {
+		t.Status, t.Message = proto.SetupConflict, proto.SetupMessageChangedSinceCheck
+		return t
+	}
+	if len(additions) == 0 {
 		if approval == proto.SetupUntrusted {
 			t.Status, t.Message = approval, message
 		}
 		return t
 	}
-	t.Status, t.Action, t.Message = proto.SetupOutdated, proto.SetupUpdate, "update required"
+	t.Status, t.Action, t.Message = proto.SetupOutdated, proto.SetupUpdate, proto.SetupMessageUpdateRequired
 	if missing {
-		t.Status, t.Action, t.Message = proto.SetupMissing, proto.SetupCreate, "file missing"
+		t.Status, t.Action, t.Message = proto.SetupMissing, proto.SetupCreate, proto.SetupMessageFileMissing
 	}
-	if mode != proto.SetupApply {
+	if target.ExistingOnly && len(removals) == 0 {
+		t.Status, t.Action, t.Message = proto.SetupMissing, proto.SetupUpdate, proto.SetupMessageConfigurationMissing
+	}
+	if check {
+		t.Add = append(t.Add, additions...)
 		return t
 	}
-	if err := setupWrite(resolved, next); err != nil {
-		t.Status, t.Message = proto.SetupError, "cannot atomically write target file"
-		return t
+	// Record mkdirs as they succeed, including if a later file write fails.
+	for _, ch := range additions {
+		if ch.Op != proto.SetupOpMkdir {
+			continue
+		}
+		if err := os.Mkdir(ch.Path, 0o700); err != nil {
+			return fail(err)
+		}
+		t.Add = append(t.Add, ch)
+		t.Changed = true
 	}
-	t.Status, t.Message, t.Changed = proto.SetupOK, "configured", true
+	if err := setupWriteChecked(resolved, next, info); err != nil {
+		return fail(err)
+	}
+	for _, ch := range additions {
+		if ch.Op != proto.SetupOpMkdir {
+			t.Add = append(t.Add, ch)
+		}
+	}
+	t.Status, t.Message, t.Changed = proto.SetupOK, proto.SetupMessageConfigured, true
 	if approval == proto.SetupUntrusted {
 		t.Status, t.Message = approval, message
 	}
 	return t
+}
+
+// Errors exposed to agents belong to the protocol's closed diagnostic set.
+func setupMessage(err error) string {
+	switch err.Error() {
+	case proto.SetupMessageFileMissing,
+		proto.SetupMessageDirectoryMissing,
+		proto.SetupMessageConfigurationMissing,
+		proto.SetupMessageAlreadyConfigured,
+		proto.SetupMessageUpdateRequired,
+		proto.SetupMessageChangedSinceCheck,
+		proto.SetupMessageTargetChanged,
+		proto.SetupMessageInvalidTarget,
+		proto.SetupMessageTooManyChanges,
+		proto.SetupMessageAnotherConfig,
+		proto.SetupMessageCodexApprove,
+		proto.SetupMessageCodexOff,
+		proto.SetupMessageCodexUnknown,
+		proto.SetupMessageCodexHooksOff,
+		proto.SetupMessageCodexTopLevel,
+		proto.SetupMessageCodexHookType,
+		proto.SetupMessageCodexNotify,
+		proto.SetupMessagePiConflict,
+		proto.SetupMessageTmuxConflict,
+		proto.SetupMessageTmuxMissing,
+		proto.SetupMessageTmuxTooOld,
+		proto.SetupMessageTmuxVersion,
+		proto.SetupMessageTmuxRead,
+		proto.SetupMessageTmuxApply,
+		proto.SetupMessageSizeLimit,
+		proto.SetupMessageResolve,
+		proto.SetupMessageNotRegular,
+		proto.SetupMessageRead,
+		proto.SetupMessageWrite,
+		proto.SetupMessageConfigured,
+		proto.SetupMessageAbsoluteDirectory,
+		proto.SetupMessageAccessDirectory,
+		proto.SetupMessageDocMarkers,
+		proto.SetupMessageTmuxMarkers,
+		proto.SetupMessageTmuxParse:
+		return err.Error()
+	default:
+		return proto.SetupMessageInvalidTarget
+	}
+}
+
+func setupRealFile(name string) string {
+	f, err := openRegularFile(name)
+	if err != nil {
+		return name
+	}
+	defer f.Close()
+	real, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", f.Fd()))
+	if err != nil {
+		return name
+	}
+	return real
 }
 
 // Follow the final link ourselves: rename must replace its referent, not it.
@@ -285,18 +572,43 @@ func setupResolve(name string) (string, error) {
 			return "", err
 		}
 	}
-	return "", errors.New("too many symbolic links")
+	return "", errors.New(proto.SetupMessageInvalidTarget)
+}
+
+// Tests can change the target after the temporary file has been written.
+var setupBeforeRename func(string)
+
+func setupCheckStat(name string, before os.FileInfo) error {
+	if setupBeforeRename != nil {
+		setupBeforeRename(name)
+	}
+	after, err := os.Stat(name)
+	if before == nil && os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return errors.New(proto.SetupMessageTargetChanged)
+	}
+	if before == nil || !os.SameFile(before, after) || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) {
+		return errors.New(proto.SetupMessageTargetChanged)
+	}
+	return nil
 }
 
 func setupWrite(name string, data []byte) error {
-	mode := os.FileMode(0o600)
-	if info, err := os.Stat(name); err == nil {
-		if !info.Mode().IsRegular() {
-			return errors.New("not a regular file")
-		}
-		mode = info.Mode() & (os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky)
-	} else if !os.IsNotExist(err) {
+	info, err := os.Stat(name)
+	if err != nil && !os.IsNotExist(err) {
 		return err
+	}
+	return setupWriteChecked(name, data, info)
+}
+func setupWriteChecked(name string, data []byte, before os.FileInfo) error {
+	mode := os.FileMode(0o600)
+	if before != nil {
+		if !before.Mode().IsRegular() {
+			return errors.New(proto.SetupMessageNotRegular)
+		}
+		mode = before.Mode() & (os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky)
 	}
 	if err := os.MkdirAll(setupParent(name), 0o700); err != nil {
 		return err
@@ -316,6 +628,9 @@ func setupWrite(name string, data []byte) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
+	if err := setupCheckStat(name, before); err != nil {
+		return err
+	}
 	return os.Rename(f.Name(), name)
 }
 
@@ -327,21 +642,6 @@ const setupBegin = "<!-- phroura:begin -->"
 const setupEnd = "<!-- phroura:end -->"
 
 func setupAgentBlock(old []byte) ([]byte, error) {
-	block := []byte(setupBegin + "\n" + string(setupAgents) + setupEnd)
-	begin, end := bytes.Index(old, []byte(setupBegin)), bytes.Index(old, []byte(setupEnd))
-	if begin < 0 && end < 0 {
-		next := bytes.Clone(old)
-		if len(next) > 0 {
-			if next[len(next)-1] != '\n' {
-				next = append(next, '\n')
-			}
-			next = append(next, '\n')
-		}
-		return append(append(next, block...), '\n'), nil
-	}
-	if begin < 0 || end < begin || bytes.Count(old, []byte(setupBegin)) != 1 || bytes.Count(old, []byte(setupEnd)) != 1 {
-		return nil, errors.New("invalid phroura documentation markers")
-	}
-	next := append(bytes.Clone(old[:begin]), block...)
-	return append(next, old[end+len(setupEnd):]...), nil
+	next, _, err := setupDocsPlan(old, false)
+	return next, err
 }

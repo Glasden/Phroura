@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"github.com/egoist/mygo/plugins/terminal"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -162,5 +163,58 @@ func TestQuickNormalization(t *testing.T) {
 	s := settingsFromDisk(localsettings.Snapshot{Quick: []string{"", view.QuickShell, view.QuickShell, "future", "claude", "codex", "pi"}})
 	if !reflect.DeepEqual(s.Quick, []string{"shell", "future", "claude"}) {
 		t.Fatal("quick is not ordered, unique and bounded")
+	}
+}
+
+func TestTerminalSettingsDefaultsMappingAndInvalidCursor(t *testing.T) {
+	defaults := defaultSettings()
+	if defaults.Cursor != 0 || !defaults.HoverHints {
+		t.Fatal("wrong terminal defaults")
+	}
+	if settingsProjection(defaults).Terminal != (localsettings.Terminal{}) {
+		t.Fatal("terminal defaults became overrides")
+	}
+	for index, cursor := range []string{"block", "bar", "underline"} {
+		s := settingsFromDisk(localsettings.Snapshot{Terminal: localsettings.Terminal{Cursor: localsettings.Of(cursor), HoverHints: localsettings.Of(false)}})
+		if s.Cursor != index || s.HoverHints || terminalCursor(s) != terminal.CursorStyle(index) {
+			t.Fatal(cursor, s.Cursor, s.HoverHints)
+		}
+		projected := settingsProjection(s).Terminal
+		if projected.HoverHints != localsettings.Of(false) || index == 0 && projected.Cursor.Present || index > 0 && projected.Cursor != localsettings.Of(cursor) {
+			t.Fatal(projected)
+		}
+		if re := settingsFromDisk(settingsProjection(s)); re.Cursor != s.Cursor || re.HoverHints != s.HoverHints {
+			t.Fatal("terminal preferences did not round trip")
+		}
+	}
+	invalid := settingsFromDisk(localsettings.Snapshot{Terminal: localsettings.Terminal{Cursor: localsettings.Of("unknown")}})
+	if invalid.Cursor != 0 || !invalid.HoverHints {
+		t.Fatal("invalid terminal settings changed defaults")
+	}
+	for _, cursor := range []int{-1, 3, 999} {
+		s := defaults
+		s.Cursor = cursor
+		if settingsProjection(s).Terminal.Cursor.Present || terminalCursor(s) != terminal.CursorBlock {
+			t.Fatal("invalid cursor did not fall back")
+		}
+	}
+}
+
+func TestNewTerminalUsesSelectedCursor(t *testing.T) {
+	peer := newReconnectSSH(t)
+	h := newReconnectApp(t, peer.dial)
+	h.a.Model().Settings.Cursor = 1
+	h.a.Start()
+	h.ready(t, nil, "one")
+	first := <-h.terms
+	if first.Cursor != terminal.CursorBar {
+		t.Fatal(first.Cursor)
+	}
+	h.a.Model().Settings.Cursor = 2
+	h.a.openSession("second")
+	h.ready(t, nil, "one", "second")
+	next := <-h.terms
+	if next.Cursor != terminal.CursorUnderline || first.Cursor != terminal.CursorBar {
+		t.Fatal("cursor was not captured for each new terminal")
 	}
 }

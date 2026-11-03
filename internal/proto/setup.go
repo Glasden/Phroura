@@ -1,6 +1,9 @@
 package proto
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -16,17 +19,24 @@ type SetupReport struct {
 // SetupTarget describes one file or a skipped/inaccessible directory.
 // Message is diagnostic text, never configuration content.
 type SetupTarget struct {
-	Agent   string   `json:"agent"`
-	Kind    string   `json:"kind"`
-	Path    string   `json:"path"`
-	Status  string   `json:"status"`
-	Action  string   `json:"action"`
-	Changed bool     `json:"changed"`
-	Message string   `json:"message"`
-	Options []string `json:"options,omitzero"`
+	Agent    string        `json:"agent"`
+	Kind     string        `json:"kind"`
+	Path     string        `json:"path"`
+	Status   string        `json:"status"`
+	Action   string        `json:"action"`
+	Changed  bool          `json:"changed"`
+	Message  string        `json:"message"`
+	Options  []string      `json:"options,omitzero"`
+	Running  *bool         `json:"running,omitempty"`
+	Add      []SetupChange `json:"add,omitzero"`
+	Remove   []SetupChange `json:"remove,omitzero"`
+	Resolved string        `json:"resolved,omitempty"`
 }
 
 const (
+	SetupRemove    = "remove"
+	SetupPath      = "path"
+	SetupDelete    = "delete"
 	SetupApply     = "apply"
 	SetupCheck     = "check"
 	SetupDryRun    = "dry-run"
@@ -66,6 +76,75 @@ const (
 	SetupKeepSymlink  = "symlink"  // the file to delete is a symbolic link
 )
 
+// SetupChange contains only positions and Phroura-owned text. Field order is
+// also the canonical digest order shared by helper and terminal.
+type SetupChange struct {
+	Op      string `json:"op"`
+	Line    int    `json:"line,omitempty"`
+	Lines   int    `json:"lines,omitempty"`
+	Pointer string `json:"pointer,omitempty"`
+	Path    string `json:"path,omitempty"`
+	Text    string `json:"text,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+const SetupMaxChanges = 64
+const SetupMaxText = 64 << 10
+
+// SetupDigest hashes compact canonical JSON without HTML escaping or a newline.
+// A nil slice has the same encoding as an empty array.
+func SetupDigest(changes []SetupChange) string {
+	if changes == nil {
+		changes = []SetupChange{}
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(changes)
+	sum := sha256.Sum256(bytes.TrimSuffix(b.Bytes(), []byte("\n")))
+	return hex.EncodeToString(sum[:])
+}
+
+func ValidSetupChanges(changes []SetupChange) bool {
+	if len(changes) > SetupMaxChanges {
+		return false
+	}
+	for _, c := range changes {
+		if len(c.Text) > SetupMaxText {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *SetupChange) UnmarshalJSON(b []byte) error {
+	if err := requireFields(b, "op"); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(b, &fields); err != nil {
+		return err
+	}
+	for name, raw := range fields {
+		switch strings.ToLower(name) {
+		case "line", "lines", "pointer", "path", "text", "reason":
+			if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+				return fmt.Errorf("setup report: null change field")
+			}
+		}
+	}
+	type plain SetupChange
+	var v plain
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	if len(v.Text) > SetupMaxText {
+		return fmt.Errorf("setup report: change text too long")
+	}
+	*c = SetupChange(v)
+	return nil
+}
+
 // UnmarshalJSON requires every field of protocol §7.6, not null: a field
 // left out would read as its zero value, as a target already done.
 // Unknown fields are allowed.
@@ -74,7 +153,19 @@ func (r *SetupReport) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	type plain SetupReport
-	return json.Unmarshal(b, (*plain)(r))
+	var decoded plain
+	if err := json.Unmarshal(b, &decoded); err != nil {
+		return err
+	}
+	if decoded.Mode == SetupCheck || decoded.Mode == SetupDryRun {
+		for _, t := range decoded.Targets {
+			if t.Kind != SetupDirectory && (t.Add == nil || t.Remove == nil) {
+				return fmt.Errorf("setup report: missing change arrays")
+			}
+		}
+	}
+	*r = SetupReport(decoded)
+	return nil
 }
 
 // UnmarshalJSON requires every field of a target, as SetupReport does.
@@ -95,6 +186,31 @@ func (t *SetupTarget) UnmarshalJSON(b []byte) error {
 		if strings.EqualFold(name, "options") && (decoded.Kind != SetupTmux || !strings.HasPrefix(strings.TrimSpace(string(raw)), "[")) {
 			return fmt.Errorf("setup report: invalid options field")
 		}
+	}
+	for name, raw := range fields {
+		switch strings.ToLower(name) {
+		case "resolved":
+			if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+				return fmt.Errorf("setup report: null resolved field")
+			}
+		case "running":
+			if decoded.Kind != SetupTmux || string(raw) != "true" && string(raw) != "false" {
+				return fmt.Errorf("setup report: invalid running field")
+			}
+		case "add", "remove":
+			if decoded.Kind == SetupDirectory || !strings.HasPrefix(strings.TrimSpace(string(raw)), "[") {
+				return fmt.Errorf("setup report: invalid change array")
+			}
+		}
+	}
+	if decoded.Kind == SetupTmux && decoded.Running == nil {
+		return fmt.Errorf("setup report: missing running field")
+	}
+	if !ValidTmuxOptions(decoded.Options) {
+		return fmt.Errorf("setup report: invalid tmux options")
+	}
+	if !ValidSetupChanges(decoded.Add) || !ValidSetupChanges(decoded.Remove) {
+		return fmt.Errorf("setup report: too many changes")
 	}
 	*t = SetupTarget(decoded)
 	return nil
@@ -155,3 +271,42 @@ func ValidTmuxOptions(options []string) bool {
 	}
 	return true
 }
+
+// Setup messages are a closed set; never include parser or filesystem errors.
+const (
+	SetupMessageFileMissing          = "file missing"
+	SetupMessageDirectoryMissing     = "directory missing"
+	SetupMessageConfigurationMissing = "configuration missing"
+	SetupMessageAlreadyConfigured    = "already configured"
+	SetupMessageUpdateRequired       = "update required"
+	SetupMessageChangedSinceCheck    = "changed since check"
+	SetupMessageTargetChanged        = "target changed while writing"
+	SetupMessageInvalidTarget        = "invalid target file"
+	SetupMessageTooManyChanges       = "too many changes"
+	SetupMessageAnotherConfig        = "another configuration file"
+	SetupMessageCodexApprove         = "approve in Codex /hooks"
+	SetupMessageCodexOff             = "turned off in Codex /hooks"
+	SetupMessageCodexUnknown         = "cannot confirm approval in Codex config.toml"
+	SetupMessageCodexHooksOff        = "hooks are turned off in Codex config.toml"
+	SetupMessageCodexTopLevel        = "unsupported Codex hooks top-level key"
+	SetupMessageCodexHookType        = "unsupported Codex hook type"
+	SetupMessageCodexNotify          = "Codex notify has only one slot; merge the existing notify command manually"
+	SetupMessagePiConflict           = "existing extensions/phroura.ts was not written by phroura; rename or remove it"
+	SetupMessageTmuxConflict         = "conflicting tmux options"
+	SetupMessageTmuxMissing          = "tmux not installed"
+	SetupMessageTmuxTooOld           = "tmux 3.3 or later required"
+	SetupMessageTmuxVersion          = "could not determine tmux version"
+	SetupMessageTmuxRead             = "could not read running tmux options"
+	SetupMessageTmuxApply            = "could not apply to the running tmux server"
+	SetupMessageSizeLimit            = "target file exceeds size limit"
+	SetupMessageResolve              = "cannot resolve target file or symbolic link"
+	SetupMessageNotRegular           = "target is not a regular file"
+	SetupMessageRead                 = "cannot read target file"
+	SetupMessageWrite                = "cannot atomically write target file"
+	SetupMessageConfigured           = "configured"
+	SetupMessageAbsoluteDirectory    = "absolute target directory unavailable"
+	SetupMessageAccessDirectory      = "cannot access target directory"
+	SetupMessageDocMarkers           = "invalid phroura documentation markers"
+	SetupMessageTmuxMarkers          = "invalid phroura tmux markers"
+	SetupMessageTmuxParse            = "could not parse tmux configuration"
+)

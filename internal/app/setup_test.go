@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -24,25 +23,49 @@ import (
 )
 
 // Existing app fixtures have no real SSH peer for first-setup I/O.
-func idleSetupPath(context.Context, *ssh.Client, string, bool) (deploy.PathResult, error) {
-	return deploy.PathResult{Missing: []string{".bashrc", ".zshrc"}}, nil
-}
-func idleSetupAgent(_ context.Context, _ *ssh.Client, _ string, o deploy.SetupOptions) (proto.SetupReport, error) {
-	r := proto.SetupReport{Mode: proto.SetupCheck}
-	if !o.Check {
-		r.Mode = proto.SetupApply
+func idleSetupExec(_ context.Context, _ *ssh.Client, _ string, o deploy.SetupOptions) (proto.SetupReport, error) {
+	mode := proto.SetupApply
+	if o.Check {
+		mode = proto.SetupCheck
+	} else if o.Remove {
+		mode = proto.SetupRemove
 	}
+	r := proto.SetupReport{Mode: mode, Targets: []proto.SetupTarget{}}
 	if !o.NoAgents {
 		for _, spec := range proto.SetupAgents() {
+			if len(o.Agents) > 0 && !slices.Contains(o.Agents, spec.Kind) {
+				continue
+			}
 			for _, dir := range o.Dirs[spec.Kind] {
-				r.Targets = append(r.Targets, proto.SetupTarget{Agent: spec.Kind, Kind: proto.SetupDirectory, Path: dir, Status: proto.SetupSkipped, Action: proto.SetupNone})
+				r.Targets = append(r.Targets, proto.SetupTarget{Agent: spec.Kind, Kind: proto.SetupDirectory, Path: dir, Status: proto.SetupSkipped, Action: proto.SetupNone, Message: proto.SetupMessageDirectoryMissing})
 			}
 		}
 	}
-	if o.Tmux {
-		r.Targets = append(r.Targets, proto.SetupTarget{Kind: proto.SetupTmux, Path: "/home/u/.tmux.conf", Status: proto.SetupOK, Action: proto.SetupNone})
+	file := func(t proto.SetupTarget) {
+		if o.Check {
+			t.Add, t.Remove = []proto.SetupChange{}, []proto.SetupChange{}
+		} else if o.Remove {
+			t.Remove = []proto.SetupChange{}
+		} else {
+			t.Add = []proto.SetupChange{}
+		}
+		r.Targets = append(r.Targets, t)
+	}
+	if o.Path {
+		for _, rc := range []string{".bashrc", ".zshrc"} {
+			file(proto.SetupTarget{Kind: proto.SetupPath, Path: path.Join(o.Home, rc), Status: proto.SetupSkipped, Action: proto.SetupNone, Message: proto.SetupMessageFileMissing})
+		}
+	}
+	if o.Tmux && !o.Remove {
+		running := false
+		file(proto.SetupTarget{Kind: proto.SetupTmux, Path: "/home/u/.tmux.conf", Status: proto.SetupOK, Action: proto.SetupNone, Running: &running, Options: []string{}})
 	}
 	return r, nil
+}
+
+func setupPendingTarget(t *proto.SetupTarget) {
+	t.Status, t.Action = proto.SetupMissing, proto.SetupUpdate
+	t.Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 1, Text: "# owned\n"}}
 }
 
 func TestSetupDirs(t *testing.T) {
@@ -72,17 +95,19 @@ func TestSetupDirs(t *testing.T) {
 }
 
 func TestSetupModels(t *testing.T) {
-	if got := setupPathModel(deploy.PathResult{Missing: []string{".bashrc", ".zshrc"}}, nil); got.State != view.SetupNoRC {
+	r := proto.SetupReport{Targets: []proto.SetupTarget{{Kind: proto.SetupPath, Status: proto.SetupSkipped}, {Kind: proto.SetupPath, Status: proto.SetupSkipped}}}
+	if got := setupPathReportModel(r, nil, ""); got.State != view.SetupNoRC {
 		t.Fatal(got)
 	}
-	if got := setupPathModel(deploy.PathResult{Existing: []string{".bashrc"}, Pending: []string{".zshrc"}}, nil); got.State != view.SetupPending {
+	r.Targets[0].Status = proto.SetupMissing
+	if got := setupPathReportModel(r, nil, ""); got.State != view.SetupPending {
 		t.Fatal(got)
 	}
 	report := proto.SetupReport{Targets: []proto.SetupTarget{
-		{Agent: proto.AgentClaude, Kind: proto.SetupDocs, Path: "/home/u/.claude/skills/phroura/SKILL.md", Status: proto.SetupMissing, Message: "private sentinel"},
+		{Agent: proto.AgentClaude, Kind: proto.SetupDocs, Path: "/home/u/.claude/skills/phroura/SKILL.md", Status: proto.SetupMissing, Add: []proto.SetupChange{{Op: proto.SetupOpCreate, Text: "own"}}, Message: "private sentinel"},
 		{Agent: proto.AgentCodex, Kind: proto.SetupNotify, Path: "/home/u/.codex/config.toml", Status: proto.SetupConflict, Message: "private sentinel"},
 	}}
-	m := setupAgentModel(report, nil)
+	m := setupAgentModel(report, nil, "")
 	if m.State != view.SetupConflict || m.Failure != view.SetupFailureConflict || !m.NeedsAction || m.Targets[0].Directory != "/home/u/.claude" || m.Targets[1].Directory != "/home/u/.codex" || strings.Contains(fmt.Sprintf("%+v", m), "sentinel") {
 		t.Fatalf("model %+v", m)
 	}
@@ -93,16 +118,16 @@ func TestSetupModels(t *testing.T) {
 		{Agent: proto.AgentCodex, Kind: proto.SetupHooks, Path: "/home/u/.codex/hooks.json", Status: proto.SetupUntrusted, Message: "private sentinel"},
 		{Agent: proto.AgentCodex, Kind: proto.SetupNotify, Path: "/home/u/.codex/config.toml", Status: proto.SetupOK},
 	}}
-	m = setupAgentModel(approval, nil)
+	m = setupAgentModel(approval, nil, "")
 	if m.State != view.SetupUntrusted || m.NeedsAction || m.Targets[1].State != view.SetupUntrusted || m.Targets[1].Directory != "/home/u/.codex" || strings.Contains(fmt.Sprintf("%+v", m), "sentinel") {
 		t.Fatalf("approval model %+v", m)
 	}
-	approval.Targets = append(approval.Targets, proto.SetupTarget{Agent: proto.AgentCodex, Kind: proto.SetupDocs, Path: "/home/u/.codex/AGENTS.md", Status: proto.SetupMissing})
-	if m = setupAgentModel(approval, nil); m.State != view.SetupPending || !m.NeedsAction {
+	approval.Targets = append(approval.Targets, proto.SetupTarget{Agent: proto.AgentCodex, Kind: proto.SetupDocs, Path: "/home/u/.codex/AGENTS.md", Status: proto.SetupMissing, Add: []proto.SetupChange{{Op: proto.SetupOpCreate, Text: "own"}}})
+	if m = setupAgentModel(approval, nil, ""); m.State != view.SetupPending || !m.NeedsAction {
 		t.Fatalf("pending behind an approval: %+v", m)
 	}
 	report.Targets = append(report.Targets, proto.SetupTarget{Status: proto.SetupError})
-	if got := setupAgentModel(report, nil); got.State != view.SetupFailed || got.Failure != view.SetupFailureConfiguration {
+	if got := setupAgentModel(report, nil, ""); got.State != view.SetupFailed || got.Failure != view.SetupFailureConfiguration {
 		t.Fatal(got)
 	}
 	for _, tc := range []struct {
@@ -120,7 +145,7 @@ func TestSetupModels(t *testing.T) {
 
 func TestSetupDirectoryGrouping(t *testing.T) {
 	a := deploy.SetupOptions{Dirs: map[string][]string{proto.AgentCodex: {"/c"}, proto.AgentClaude: {"/a", "/b"}}}
-	if got := setupModelDirs(a); !slices.Equal(got, []view.SetupDir{{Agent: proto.AgentClaude, Dir: "/a"}, {Agent: proto.AgentClaude, Dir: "/b"}, {Agent: proto.AgentCodex, Dir: "/c"}}) {
+	if got := setupModelDirs(a, ""); !slices.Equal(got, []view.SetupDir{{Agent: proto.AgentClaude, Dir: "/a"}, {Agent: proto.AgentClaude, Dir: "/b"}, {Agent: proto.AgentCodex, Dir: "/c"}}) {
 		t.Fatal("view directories lost table order", got)
 	}
 	for _, tc := range []struct {
@@ -149,7 +174,7 @@ func TestSetupDirectoryGrouping(t *testing.T) {
 		{proto.AgentCodex, proto.SetupDirectory, "/u/config", "/u/config"},
 		{"unknown", proto.SetupDocs, "/u/unknown.md", "/u"},
 	} {
-		m := setupAgentModel(proto.SetupReport{Targets: []proto.SetupTarget{{Agent: tc.agent, Kind: tc.kind, Path: tc.file, Status: proto.SetupOK}}}, nil)
+		m := setupAgentModel(proto.SetupReport{Targets: []proto.SetupTarget{{Agent: tc.agent, Kind: tc.kind, Path: tc.file, Status: proto.SetupOK}}}, nil, "")
 		if got := m.Targets[0].Directory; got != tc.dir {
 			t.Errorf("directory of %s = %q, want %q", tc.file, got, tc.dir)
 		}
@@ -167,85 +192,12 @@ func readySetup(t *testing.T) (*App, *fakePlatform, *connection) {
 	return a, p, c
 }
 
-func TestSetupCheckApplyAndSerialization(t *testing.T) {
-	a, p, c := readySetup(t)
-	var pathAdded, agentEnabled bool // only touched by the serialized worker
-	var mu sync.Mutex
-	var calls []string
-	record := func(s string) { mu.Lock(); calls = append(calls, s); mu.Unlock() }
-	a.o.SetupPath = func(_ context.Context, _ *ssh.Client, home string, apply bool) (deploy.PathResult, error) {
-		if home != "/home/u" {
-			t.Errorf("home %q", home)
-		}
-		record(fmt.Sprintf("path:%v", apply))
-		if apply {
-			pathAdded = true
-			return deploy.PathResult{Added: []string{".bashrc"}}, nil
-		}
-		if pathAdded {
-			return deploy.PathResult{Existing: []string{".bashrc"}}, nil
-		}
-		return deploy.PathResult{Pending: []string{".bashrc"}}, nil
-	}
-	a.o.SetupAgent = func(_ context.Context, _ *ssh.Client, _ string, o deploy.SetupOptions) (proto.SetupReport, error) {
-		record(fmt.Sprintf("agent:%v", o.Check))
-		if !o.Check {
-			agentEnabled = true
-		}
-		state := proto.SetupMissing
-		if agentEnabled {
-			state = proto.SetupOK
-		}
-		targets := []proto.SetupTarget{{Agent: proto.AgentClaude, Kind: proto.SetupHooks, Path: "/home/u/.claude/settings.json", Status: state}}
-		if o.Tmux {
-			targets = append(targets, proto.SetupTarget{Kind: proto.SetupTmux, Path: "/home/u/.tmux.conf", Status: proto.SetupOK})
-		}
-		return proto.SetupReport{Mode: proto.SetupCheck, Targets: targets}, nil
-	}
-	a.checkSetup(true)
-	if a.m.Setup.Busy {
-		t.Fatal("checked before hello's home")
-	}
-	a.m.Shown, a.m.Page = "kept", view.PageSettings
-	beforePanes, beforeDrawer := a.m.Panes, a.m.Drawer
-	a.setupHello(c, "/home/u", true)
-	until(t, p.drain, func() bool { return !a.m.Setup.Busy && a.m.Setup.Path.State == view.SetupPending })
-	if !a.m.Setup.Visible || a.m.Shown != "kept" || a.m.Page != view.PageSettings || a.m.Panes != beforePanes || !reflect.DeepEqual(a.m.Drawer, beforeDrawer) {
-		t.Fatal("check took over window or hid pending card")
-	}
-	mu.Lock()
-	first := slices.Clone(calls)
-	mu.Unlock()
-	if !slices.Equal(first, []string{"path:false", "agent:true"}) {
-		t.Fatal("automatic write", first)
-	}
-	a.do(view.Action{Kind: view.DoSetupPath})
-	// Repeated clicks and redeployment cannot start concurrent work.
-	a.do(view.Action{Kind: view.DoSetupPath})
-	a.deployHelper(c)
-	until(t, p.drain, func() bool { return !a.m.Setup.Busy && a.m.Setup.Path.State == view.SetupComplete })
-	if !a.m.Setup.Path.Added {
-		t.Fatal("lost modified rc names")
-	}
-	a.do(view.Action{Kind: view.DoSetupAgent})
-	until(t, p.drain, func() bool { return !a.m.Setup.Busy && a.m.Setup.Agent.State == view.SetupComplete })
-	if a.m.Setup.Visible || a.m.Setup.Tmux.State != view.SetupComplete {
-		t.Fatalf("completion %+v", a.m.Setup)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	want := []string{"path:false", "agent:true", "path:true", "path:false", "agent:true", "agent:false", "path:false", "agent:true"}
-	if !slices.Equal(calls, want) {
-		t.Fatal(calls)
-	}
-}
-
 func TestSetupDiscoveryDebounceAndLateResults(t *testing.T) {
 	a, p, c := readySetup(t)
 	var checks atomic.Int32
-	a.o.SetupAgent = func(ctx context.Context, client *ssh.Client, helper string, o deploy.SetupOptions) (proto.SetupReport, error) {
+	a.o.SetupExec = func(ctx context.Context, client *ssh.Client, helper string, o deploy.SetupOptions) (proto.SetupReport, error) {
 		checks.Add(1)
-		return idleSetupAgent(ctx, client, helper, o)
+		return idleSetupExec(ctx, client, helper, o)
 	}
 	a.setupHello(c, "/home/u", false)
 	until(t, p.drain, func() bool { return checks.Load() == 1 && !a.m.Setup.Busy })
@@ -271,7 +223,7 @@ func TestSetupDiscoveryDebounceAndLateResults(t *testing.T) {
 		t.Fatal("unchanged roots checked again")
 	}
 	entered, release := make(chan struct{}), make(chan struct{})
-	a.o.SetupAgent = func(context.Context, *ssh.Client, string, deploy.SetupOptions) (proto.SetupReport, error) {
+	a.o.SetupExec = func(context.Context, *ssh.Client, string, deploy.SetupOptions) (proto.SetupReport, error) {
 		close(entered)
 		<-release
 		return proto.SetupReport{}, errors.New("late private sentinel")
@@ -357,13 +309,13 @@ func TestSetupCompletedHostDoesNotFlashCardWhileChecking(t *testing.T) {
 	a, p, c := readySetup(t)
 	a.setSetupMemory(view.SetupMemory{})
 	gate := make(chan struct{})
-	a.o.SetupPath = func(ctx context.Context, _ *ssh.Client, _ string, _ bool) (deploy.PathResult, error) {
+	a.o.SetupExec = func(ctx context.Context, client *ssh.Client, helper string, o deploy.SetupOptions) (proto.SetupReport, error) {
 		select {
 		case <-gate:
 		case <-ctx.Done():
-			return deploy.PathResult{}, ctx.Err()
+			return proto.SetupReport{}, ctx.Err()
 		}
-		return deploy.PathResult{Existing: []string{".bashrc"}}, nil
+		return idleSetupExec(ctx, client, helper, o)
 	}
 	a.setupHello(c, "/home/u", true)
 	if a.m.Setup.Visible || !a.m.Setup.Busy {
@@ -380,7 +332,7 @@ func TestSetupChecksNewRootsDiscoveredWhileBusy(t *testing.T) {
 	a, p, c := readySetup(t)
 	entered, release := make(chan struct{}), make(chan struct{})
 	var checks atomic.Int32
-	a.o.SetupAgent = func(ctx context.Context, client *ssh.Client, helper string, o deploy.SetupOptions) (proto.SetupReport, error) {
+	a.o.SetupExec = func(ctx context.Context, client *ssh.Client, helper string, o deploy.SetupOptions) (proto.SetupReport, error) {
 		if checks.Add(1) == 1 {
 			close(entered)
 			select {
@@ -389,7 +341,7 @@ func TestSetupChecksNewRootsDiscoveredWhileBusy(t *testing.T) {
 				return proto.SetupReport{}, ctx.Err()
 			}
 		}
-		return idleSetupAgent(ctx, client, helper, o)
+		return idleSetupExec(ctx, client, helper, o)
 	}
 	var timers []func()
 	a.after = func(_ time.Duration, fn func()) func() { timers = append(timers, fn); return func() {} }
@@ -400,18 +352,18 @@ func TestSetupChecksNewRootsDiscoveredWhileBusy(t *testing.T) {
 	until(t, p.drain, func() bool { return !a.m.Setup.Busy && len(timers) == 1 })
 	timers[0]()
 	until(t, p.drain, func() bool { return !a.m.Setup.Busy && checks.Load() == 2 })
-	if !slices.Contains(a.m.Setup.Agent.Dirs, view.SetupDir{Agent: proto.AgentClaude, Dir: "/home/u/new"}) {
+	if !slices.Contains(a.m.Setup.Agent.Dirs, view.SetupDir{Agent: proto.AgentClaude, Dir: "~/new"}) {
 		t.Fatal("root discovered during check was lost")
 	}
 }
 
 func TestSetupWaitsForHostMemoryBeforeShowingCard(t *testing.T) {
 	a, p, c := readySetup(t)
-	a.o.SetupAgent = func(ctx context.Context, client *ssh.Client, helper string, o deploy.SetupOptions) (proto.SetupReport, error) {
-		r, err := idleSetupAgent(ctx, client, helper, o)
+	a.o.SetupExec = func(ctx context.Context, client *ssh.Client, helper string, o deploy.SetupOptions) (proto.SetupReport, error) {
+		r, err := idleSetupExec(ctx, client, helper, o)
 		for i := range r.Targets {
 			if r.Targets[i].Kind == proto.SetupTmux {
-				r.Targets[i].Status = proto.SetupMissing
+				setupPendingTarget(&r.Targets[i])
 			}
 		}
 		return r, err
@@ -442,23 +394,23 @@ func TestSetupTmuxModels(t *testing.T) {
 		{proto.SetupConflict, view.SetupConflict}, {proto.SetupSkipped, view.SetupUnavailable}, {proto.SetupError, view.SetupFailed},
 	} {
 		r := proto.SetupReport{Targets: []proto.SetupTarget{{Kind: proto.SetupTmux, Path: "/u/.tmux.conf", Status: tc.status, Options: []string{"focus-events"}, Message: "private sentinel"}}}
-		got := setupTmuxModel(r, nil)
+		got := setupTmuxModel(r, nil, "")
 		if got.State != tc.state || len(got.Files) != 1 || got.Files[0].Path != "/u/.tmux.conf" || !slices.Equal(got.Files[0].Options, []string{"focus-events"}) || strings.Contains(fmt.Sprintf("%+v", got), "sentinel") {
 			t.Fatal(got)
 		}
-		agent := setupAgentModel(r, nil)
+		agent := setupAgentModel(r, nil, "")
 		if len(agent.Targets) != 0 || agent.NeedsAction {
 			t.Fatal("tmux became agent target", agent)
 		}
 	}
 	for _, options := range [][]string{{"private sentinel"}, {"focus-events", "focus-events"}} {
-		got := setupTmuxModel(proto.SetupReport{Targets: []proto.SetupTarget{{Kind: proto.SetupTmux, Options: options}}}, nil)
+		got := setupTmuxModel(proto.SetupReport{Targets: []proto.SetupTarget{{Kind: proto.SetupTmux, Options: options}}}, nil, "")
 		if got.State != view.SetupFailed || got.Failure != view.SetupFailureReport || len(got.Files) > 0 {
 			t.Fatal(got)
 		}
 	}
 	for _, err := range []error{deploy.ErrSetupReport, context.DeadlineExceeded, errors.New("private sentinel")} {
-		got := setupTmuxModel(proto.SetupReport{}, err)
+		got := setupTmuxModel(proto.SetupReport{}, err, "")
 		if got.State != view.SetupFailed || strings.Contains(fmt.Sprintf("%+v", got), "sentinel") {
 			t.Fatal(got)
 		}
@@ -470,7 +422,7 @@ func TestSetupTmuxWriteThenCheckAndSerialization(t *testing.T) {
 	var calls []deploy.SetupOptions // worker is serialized; read only after it stops
 	var applied bool
 	entered, release := make(chan struct{}), make(chan struct{})
-	a.o.SetupAgent = func(ctx context.Context, client *ssh.Client, helper string, o deploy.SetupOptions) (proto.SetupReport, error) {
+	a.o.SetupExec = func(ctx context.Context, client *ssh.Client, helper string, o deploy.SetupOptions) (proto.SetupReport, error) {
 		calls = append(calls, o)
 		if !o.Check {
 			close(entered)
@@ -481,10 +433,17 @@ func TestSetupTmuxWriteThenCheckAndSerialization(t *testing.T) {
 			}
 			applied = true
 		}
-		r, err := idleSetupAgent(ctx, client, helper, o)
+		r, err := idleSetupExec(ctx, client, helper, o)
 		for i := range r.Targets {
 			if r.Targets[i].Kind == proto.SetupTmux && !applied {
-				r.Targets[i].Status = proto.SetupMissing
+				setupPendingTarget(&r.Targets[i])
+			}
+		}
+		if !o.Check {
+			for i := range r.Targets {
+				if r.Targets[i].Kind == proto.SetupTmux {
+					r.Targets[i].Changed = true
+				}
 			}
 		}
 		return r, err
@@ -534,14 +493,15 @@ func TestSetupTmuxWriteThenCheckAndSerialization(t *testing.T) {
 // read-only check after it sees the settings missing again.
 func TestSetupTmuxApplyReportError(t *testing.T) {
 	a, p, c := readySetup(t)
-	a.o.SetupAgent = func(ctx context.Context, client *ssh.Client, helper string, o deploy.SetupOptions) (proto.SetupReport, error) {
+	a.o.SetupExec = func(ctx context.Context, client *ssh.Client, helper string, o deploy.SetupOptions) (proto.SetupReport, error) {
 		if !o.Check {
 			return proto.SetupReport{Mode: proto.SetupApply, Targets: []proto.SetupTarget{{Kind: proto.SetupTmux, Path: "/home/u/.tmux.conf",
-				Status: proto.SetupError, Action: proto.SetupNone, Message: "could not apply to the running tmux server", Options: []string{}}}}, nil
+				Status: proto.SetupError, Action: proto.SetupNone, Message: "could not apply to the running tmux server", Options: []string{}, Running: func() *bool { v := false; return &v }(), Add: []proto.SetupChange{}}}}, nil
 		}
-		r, err := idleSetupAgent(ctx, client, helper, o)
+		r, err := idleSetupExec(ctx, client, helper, o)
 		for i := range r.Targets {
 			if r.Targets[i].Kind == proto.SetupTmux {
+				setupPendingTarget(&r.Targets[i])
 				r.Targets[i].Status, r.Targets[i].Options = proto.SetupOutdated, []string{"focus-events"}
 			}
 		}
@@ -559,16 +519,16 @@ func TestSetupTmuxApplyReportError(t *testing.T) {
 func TestSetupTmuxLateWriteResultIsDiscarded(t *testing.T) {
 	a, p, c := readySetup(t)
 	entered, release := make(chan struct{}), make(chan struct{})
-	a.o.SetupAgent = func(ctx context.Context, client *ssh.Client, helper string, o deploy.SetupOptions) (proto.SetupReport, error) {
+	a.o.SetupExec = func(ctx context.Context, client *ssh.Client, helper string, o deploy.SetupOptions) (proto.SetupReport, error) {
 		if !o.Check {
 			close(entered)
 			<-release
 			return proto.SetupReport{}, errors.New("late private sentinel")
 		}
-		r, err := idleSetupAgent(ctx, client, helper, o)
+		r, err := idleSetupExec(ctx, client, helper, o)
 		for i := range r.Targets {
 			if r.Targets[i].Kind == proto.SetupTmux {
-				r.Targets[i].Status = proto.SetupMissing
+				setupPendingTarget(&r.Targets[i])
 			}
 		}
 		return r, err

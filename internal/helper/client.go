@@ -90,7 +90,7 @@ func tokenPath(sock string) string { return path.Join(path.Dir(sock), proto.Toke
 // readToken reads the token file. The terminal writes it on every
 // connection; without it there is no terminal to talk to.
 func readToken(name string) (string, error) {
-	f, err := os.Open(name)
+	f, err := openRegularFile(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", errNotConnected
 	}

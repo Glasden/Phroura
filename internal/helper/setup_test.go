@@ -153,10 +153,10 @@ func TestSetupClaudeMergeOrderAndPartial(t *testing.T) {
 	var stop, start []json.RawMessage
 	json.Unmarshal(hooks.get("Stop"), &stop)
 	json.Unmarshal(hooks.get("SessionStart"), &start)
-	if len(stop) != 2 || len(start) != 1 || !strings.Contains(out, "echo user") || !strings.Contains(out, `"untouched": true`) {
+	if len(stop) != 2 || len(start) != 1 || !strings.Contains(out, "echo user") || !strings.Contains(out, `"untouched":true`) {
 		t.Fatalf("bad merge: %s", out)
 	}
-	if strings.Index(out, `"z": 1`) > strings.Index(out, `"a": 2`) {
+	if strings.Index(out, `"z":1`) > strings.Index(out, `"a":2`) {
 		t.Fatal("nested user order changed")
 	}
 	setupTestOK(t, "--no-docs")
@@ -340,7 +340,7 @@ func TestSetupAgentDirFlag(t *testing.T) {
 		{"empty kind", []string{"--agent-dir", "=PRIVATE-DIRECTORY"}, "invalid setup agent kind"},
 		{"invalid syntax", []string{"--agent-dir", "bad_kind=PRIVATE-DIRECTORY"}, "invalid setup agent kind"},
 		{"empty directory", []string{"--agent-dir", "claude="}, "directory must not be empty"},
-		{"no agents", []string{"--no-agents", "--tmux", "--agent-dir", "claude=" + a}, "--no-agents requires --tmux and excludes agent flags"},
+		{"no agents", []string{"--no-agents", "--tmux", "--agent-dir", "claude=" + a}, "--no-agents requires --tmux or --path and excludes agent flags"},
 		{"legacy twice", []string{"--codex-dir", c, "--codex-dir", a}, "--codex-dir may only be given once"},
 		{"new then legacy", []string{"--agent-dir", "codex=" + c, "--codex-dir", a}, "--codex-dir may only be given once"},
 		{"legacy then new", []string{"--codex-dir", c, "--agent-dir", "codex=" + a}, "codex takes at most 1 directories"},
@@ -495,7 +495,7 @@ func TestSetupDocsBlockAndSkill(t *testing.T) {
 	prefix, suffix := "\xef\xbb\xbfkeep\r\n\n", "\r\nlast byte!"
 	setupTestWrite(t, name, prefix+setupBegin+"\nold\n"+setupEnd+suffix)
 	setupTestOK(t, "--no-hooks")
-	expected := prefix + strings.TrimSuffix(block, "\n") + suffix
+	expected := prefix + strings.ReplaceAll(strings.TrimSuffix(block, "\n"), "\n", "\r\n") + suffix
 	if setupTestRead(t, name) != expected {
 		t.Fatal("block-external bytes changed")
 	}

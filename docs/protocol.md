@@ -94,7 +94,7 @@ Windows 本机：Phroura 终端                          服务器
 
    不另存 sha256 文件：两个终端交错部署时，它和二进制可能对不上，判断就会出错；helper 报告的哈希总是它自己的。
 4. **确认**：上传后再 exec 一次 `version --json`，三项都一致才算部署成功。没有内嵌构建的开发版终端只检查、不上传，只要求 `protocol` 一致。uname、建立 SFTP 和每次 exec 都有超时，SFTP 操作和上传 30 秒没有进展（上传以服务器确认写入的字节计）就放弃；失败时界面显示"helper 部署失败"，可以重试（DESIGN §9.10）。
-5. **PATH**：终端提供一次性操作"加入 PATH"：向 `~/.bashrc`、`~/.zshrc`（存在者）追加以下标记块，已存在则跳过：
+5. **PATH**：终端提供"加入 PATH"和撤销，由 `phroura setup --path` 执行（§7.6，ADR-0010）：向 `~/.bashrc`、`~/.zshrc`（存在者）追加以下标记块，已存在则跳过；撤销时删掉这个块：
    ```sh
    # >>> phroura >>>
    export PATH="$HOME/.phroura/bin:$PATH"
@@ -1060,25 +1060,37 @@ $ phroura secret run OPENAI_API_KEY -- npm test
 ### 7.6 `setup`
 
 ```sh
-phroura setup [--check | --dry-run] [--json] [--agent-dir KIND=DIR]... [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--tmux] [--no-agents]
+phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--agent-dir KIND=DIR]... [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--tmux] [--path] [--no-agents] [--expect PATH=DIGEST]...
 ```
 
-本地安装 agent 的 hook 和说明，可选写入推荐的 tmux 配置，不连接终端，也不修改 PATH 或沙箱配置。目录参数支持 `--flag=value`，相对路径以当前目录为基准，不展开 `~`。`--agent-dir KIND=DIR` 可重复，在第一个 `=` 处切开；KIND 必须是支持 setup 的 agent（目前为 `claude`、`codex`、`pi`），否则是用法错误。`--claude-dir DIR` 等同 `--agent-dir claude=DIR`，`--codex-dir DIR` 等同 `--agent-dir codex=DIR`，旧写法永久保留，新旧写法可以混用、合并计数。同一 agent 的重复路径只处理一次；Claude 最多 32 个目录（`MaxSessionRoots`），Codex、pi 各最多一个（超出时经 `--codex-dir` 报 `--codex-dir may only be given once`，其余报 `<kind> takes at most N directories`）。空目录参数、位置参数、未知参数和同时使用 `--check` / `--dry-run` 是用法错误；用法错误的消息不回显参数值。
+本地安装 agent 的 hook 和说明，可选写入推荐的 tmux 配置和 PATH 的标记块，也能把它们撤销；不连接终端，也不修改沙箱配置。目录参数支持 `--flag=value`，相对路径以当前目录为基准，不展开 `~`。`--agent-dir KIND=DIR` 可重复，在第一个 `=` 处切开；KIND 必须是支持 setup 的 agent（目前为 `claude`、`codex`、`pi`），否则是用法错误。`--claude-dir DIR` 等同 `--agent-dir claude=DIR`，`--codex-dir DIR` 等同 `--agent-dir codex=DIR`，旧写法永久保留，新旧写法可以混用、合并计数。同一 agent 的重复路径只处理一次；Claude 最多 32 个目录（`MaxSessionRoots`），Codex、pi 各最多一个（超出时经 `--codex-dir` 报 `--codex-dir may only be given once`，其余报 `<kind> takes at most N directories`）。空目录参数、位置参数、未知参数和 `--check`、`--dry-run`、`--remove` 中任意两个同用是用法错误；用法错误的消息不回显参数值。
 
-`--tmux` 增加 tmux 目标；`--no-agents` 排除所有 agent 目标（包括 directory），必须带 `--tmux`，且不能与 `--agent-dir`、`--claude-dir`、`--codex-dir`、`--no-hooks`、`--no-docs` 同用，否则退出 `2`。不带 `--tmux` 时行为不变。
+`--agent KIND` 可重复，只处理这些 agent（KIND 规则同 `--agent-dir`）；不给时处理全部支持 setup 的 agent。给了 `--agent` 时，为没选中的 agent 传目录是用法错误。`--tmux` 增加 tmux 目标，`--path` 增加 PATH 目标；`--no-agents` 排除所有 agent 目标（包括 directory），必须带 `--tmux` 或 `--path`，且不能与 `--agent`、`--agent-dir`、`--claude-dir`、`--codex-dir`、`--no-hooks`、`--no-docs` 同用，否则退出 `2`。
 
-终端经一次性 exec 调用 agent 目标时，总是为每个支持 setup 的 agent 显式传入绝对路径的 `--agent-dir`，不依赖交互 shell 的环境变量；先用 `--check` 检查，用户点击后才执行写入。
+`--remove` 撤销所选目标里 Phroura 写的内容（见下面的"撤销"），不写入新内容。
+
+`--expect PATH=DIGEST` 可重复，在最后一个 `=` 处切开，PATH 是报告里某个文件目标的 `path`，DIGEST 是这个目标在 check 报告里、本次要执行的方向（写入为 `add`，撤销为 `remove`）的变更摘要（见下面的"变更"）。执行写入或撤销时，给了 `--expect` 的目标先重新算出变更，摘要不同就不动这个目标，状态 `conflict`，message `changed since check`；没有对应目标的 `--expect` 忽略。与 `--check`、`--dry-run` 同用是用法错误。
+
+终端经一次性 exec 调用 agent 目标时，总是为选中的每个 agent 显式传入绝对路径的 `--agent-dir`，不依赖交互 shell 的环境变量；先用 `--check` 检查（一次 exec 带上 `--path`、`--tmux` 和全部 agent），用户在设置页看过变更、点了按钮才执行写入或撤销，每次只处理一项：PATH、tmux，或者一个 agent（ADR-0010）。执行时为展示过的每个文件目标传 `--expect`：展示和执行之间文件变了，就不执行，重新检查后再给用户看。
 
 - **目标目录**：每个 agent 使用给它的全部目录；未给时使用非空的配置目录环境变量（Claude Code 为 `$CLAUDE_CONFIG_DIR`，Codex 为 `$CODEX_HOME`，pi 为 `$PI_CODING_AGENT_DIR`），否则默认目录（`~/.claude`、`~/.codex`、`~/.pi/agent`）。报告按 agent 的固定顺序（Claude Code、Codex、pi）排列，同一 agent 内按参数顺序，最后是 tmux。home 由 `os.UserHomeDir()` 取得。不存在的配置目录报告 `skipped`，不创建；不是目录或无法访问则 `error`。仅在已有配置目录内创建说明所需的子目录。
-- **Claude hook**（除非 `--no-hooks`）：将附录 B 的六个事件合并进 `settings.json`，命令为 `$HOME/.phroura/bin/phroura hook claude`。每个事件的命令中已有 `phroura hook claude` 子串时不追加，否则在事件数组末尾追加一个 hook；已有事件、其他 hook 和顶层键的值保留。保留顶层对象和 `hooks` 对象的键顺序，缺少的键按附录 B 的顺序追加。发生更改才输出两空格缩进和末尾换行；缺文件则创建只含 hooks 的文件。无效 JSON（包括注释）、重复的受编辑对象键或不符合 hook 对象/数组结构时报告 `error`，不写该文件，不输出配置内容。
-- **Codex hooks**（除非 `--no-hooks`）：将附录 B 的七个事件合并进 `hooks.json`，命令为 `<home>/.phroura/bin/phroura hook codex`，带 `"timeout": 3`。helper 路径为绝对路径（理由同 notify）；路径含 `[A-Za-z0-9_./+-]` 以外的字符时整体加 POSIX 单引号（Codex 用登录 shell 加 `-c` 执行它）。某个事件已有命令含 `phroura hook codex` 子串或恰好等于要写的命令时不追加，否则在该事件数组末尾追加一组 `{"hooks": [<处理器>]}`。**只追加，永不修改、删除或重排已有的组和处理器**：Codex 的信任键含组和处理器的下标，哈希覆盖处理器的内容，任何改动都会让用户的批准失效（ADR-0009）。保留键顺序、格式和缺文件时的处理同 Claude hook。顶层有 `description`、`hooks` 以外的键，或某个处理器的 `type` 不是 `command`、`mcp_tool`、`prompt`、`agent` 时，Codex 会丢弃整个文件，报告 `conflict`、不写；无效 JSON 或结构不符报告 `error`。
+- **Claude hook**（除非 `--no-hooks`）：将附录 B 的六个事件合并进 `settings.json`，命令为 `$HOME/.phroura/bin/phroura hook claude`。每个事件的命令中已有 `phroura hook claude` 子串时不追加，否则在事件数组末尾追加一个 hook；已有事件、其他 hook 和顶层键的值保留。缺少的事件按附录 B 的顺序追加在 `hooks` 对象末尾，缺少 `hooks` 时追加在顶层对象末尾。已有文件**只插入、不重排**（ADR-0010）：插入的值以外的字节逐字节保留，格式按下面的规则，只从原文复制空白（空格、制表符、`\r`、`\n`），不复制别的字节：
+  - 容器的开括号和第一个成员之间、或任意两个成员之间有换行，算多行；空容器的两个括号之间有换行算多行，没有也按多行写（`{}` 展开成多行）。其余算单行。
+  - 多行容器：新值另起一行。缩进取前一个兄弟所在行行首连续的空格和制表符；没有兄弟时取开括号所在行的行首空白再加一级。一级是制表符（缩进里有制表符时）或两个空格。值本身按同样的一级逐层展开，换行风格同文件里第一个换行（`\r\n` 或 `\n`）。空容器展开时，闭括号另起一行，缩进同开括号所在行。
+  - 单行容器：在最后一个成员后面写 `, ` 再写新值；值本身也写成单行：对象 `{"k": v, "k2": v2}`、数组 `[v, v2]`。
+  - 缺文件则创建只含 hooks 的文件，两空格缩进、`\n` 换行、末尾换行。字符串一律不转义 `<`、`>`、`&`（Codex 的 `hooks.json` 也是）。
+  - 写入前把结果用同一个解析器重新解析，结果不合法、或和"原值加上插入的值"不同，报告 `error`、不写。
+  - 无效 JSON（包括注释）、重复的受编辑对象键或不符合 hook 对象/数组结构时报告 `error`，不写该文件，不输出配置内容。
+- **Codex hooks**（除非 `--no-hooks`）：将附录 B 的七个事件合并进 `hooks.json`，命令为 `<home>/.phroura/bin/phroura hook codex`，带 `"timeout": 3`。helper 路径为绝对路径（理由同 notify）；路径含 `[A-Za-z0-9_./+-]` 以外的字符时整体加 POSIX 单引号（Codex 用登录 shell 加 `-c` 执行它）。某个事件已有命令含 `phroura hook codex` 子串或恰好等于要写的命令时不追加，否则在该事件数组末尾追加一组 `{"hooks": [<处理器>]}`。**写入只追加，永不修改、删除或重排已有的组和处理器**：Codex 的信任键含组和处理器的下标，哈希覆盖处理器的内容，任何改动都会让用户的批准失效（ADR-0009）；撤销只删不影响别的下标的组，见下面的"撤销"。只插入不重排、缺文件时的处理同 Claude hook。顶层有 `description`、`hooks` 以外的键，或某个处理器的 `type` 不是 `command`、`mcp_tool`、`prompt`、`agent` 时，Codex 会丢弃整个文件，报告 `conflict`、不写；无效 JSON 或结构不符报告 `error`。
 - **Codex 的批准**：文件已是最新（或本次刚写好）时，只读检查用户有没有在 Codex 里批准，永不写入 `config.toml` 的信任状态，也不计算 Codex 的哈希。七个事件各取第一个属于 phroura 的处理器，键为 `<配置目录的真实路径>/hooks.json:<蛇形事件名>:<组下标>:<处理器下标>`（下标从 0 起，蛇形事件名为 `session_start`、`user_prompt_submit`、`permission_request`、`post_tool_use`、`stop`、`interrupt`、`session_end`）。`config.toml` 逐行读，跳过多行字符串和多行数组，键按 TOML 1.1 的写法归一（带引号、点分、表头里的空格、转义都算同一个键；`\xHH` 是字符 U+00HH），找 `hooks.state."<键>"` 下的 `trusted_hash` 和 `enabled`：每个键都有非空的 `trusted_hash` 且没有 `enabled = false`，并且处理器在写入前就在这个位置上，才算已批准，状态为 `ok`；否则为 `untrusted`，message 为 `approve in Codex /hooks`（`config.toml` 不存在也是这样；本次新加的处理器即使位置上留着别的处理器的信任也算这一种，下次检查时才可能是 `ok`），有 `enabled = false` 的为 `turned off in Codex /hooks`。键里含 `"`、`\`、`'` 或控制字符；`config.toml` 存在却读不了、超过 1 MiB、有读不懂的行；`features`、`hooks`、`hooks.state` 或某个键的信任写成了内联表或表数组；`trusted_hash` 不是单行字符串、`enabled` 或 `[features]` 的那两项不是布尔值（包括写成了表、下面还有键）时，无法判断，也报 `untrusted`，message 为 `cannot confirm approval in Codex config.toml`。`config.toml` 里的内联 hook（`[[hooks.Stop]]` 这类）不影响判断。check / dry-run 里文件还要改时报 `missing` / `outdated`，不检查批准。`config.toml` 的 `[features]` 表里有 `hooks = false` 或 `codex_hooks = false`（或顶层的 `features.hooks = false`、`features.codex_hooks = false`）时 hook 一律不执行，无论 `hooks.json` 是否最新都报告 `conflict`、不写，message 为 `hooks are turned off in Codex config.toml`。
 - **Codex notify**（除非 `--no-hooks`）：只处理 `config.toml` 的顶层 `notify` 行，报告的 kind 为 `notify`。hooks 被批准之前，回合结束只有它报。没有时在第一个表之前插入 `notify = ["<home>/.phroura/bin/phroura", "hook", "codex"]`；没有表就追加。helper 路径为绝对路径，不用 `$HOME`（Codex 不展开它）。已有相同数组（允许空白、单引号和行尾注释）时不动；已有其他 notify、重复 notify 或无法安全识别的 notify 值则 `conflict`，告知 Codex notify 只有一个槽，需用户自己合并。只做文本处理，保留其他字节；无法安全定位顶层行时报告 `error`，不猜测修改。
 - **pi 扩展**（除非 `--no-hooks`）：写自有文件 `extensions/phroura.ts`（附录 B），内容是内嵌的模板，订阅的事件由 helper 的事件表填入。文件第一行是标记 `// phroura:managed…`：不存在就创建；第一行是标记就整体替换为当前版本（相同则不写）；存在但第一行不是标记（包括空文件）则 `conflict`，不覆盖用户自己的同名文件。pi 在启动时加载扩展，已经在跑的 pi 要 `/reload` 或重启后才上报。
-- **说明**（除非 `--no-docs`）：将内嵌 skill 写入 Claude Code 和 pi 配置目录的 `skills/phroura/SKILL.md`（两者用同一份）；在 Codex `AGENTS.md` 中追加或替换 `<!-- phroura:begin -->` … `<!-- phroura:end -->` 块。追加时与原文空一行，替换时块外字节完全保留；标记不成对、重复或顺序错误则 `error`，不写。说明仅列当前实现的 ping、preview、wait、cancel、JSON 输出与退出码，其他命令逐步实现后补充。
-- **写入**：内容相同则完全不写；需要写时使用目标同目录的临时文件再 rename，保留原权限位，新文件权限为 `0600`。目标为符号链接时更新指向的文件，保留链接；悬空或循环链接报告 `error`。旧说明文件/块不备份。各文件独立执行：某个文件失败仍检查和处理其余目标，不提供跨文件事务；不支持与其他配置写入者并发修改。
+- **说明**（除非 `--no-docs`）：将内嵌 skill 写入 Claude Code 和 pi 配置目录的 `skills/phroura/SKILL.md`（两者用同一份）。`skills/phroura/` 是 Phroura 的目录：这个文件不论内容一律整体替换为当前版本（相同则不写），撤销时也一律删掉（ADR-0010）。在 Codex `AGENTS.md` 中追加或替换 `<!-- phroura:begin -->` … `<!-- phroura:end -->` 块。两个标记必须各占一行（去掉行首行尾的空白和行尾 `\r` 后等于标记），成对、唯一且顺序正确，否则 `error`，不写（ADR-0010 起收紧：以前不要求独占一行）。追加时与原文空一行，替换时块外字节完全保留，撤销按整行删（见下面的"撤销"）。说明仅列当前实现的 ping、preview、wait、cancel、JSON 输出与退出码，其他命令逐步实现后补充。
+- **PATH**（`--path`，§3 第 5 条）：目标依次是 `~/.bashrc`、`~/.zshrc`，agent 为空、kind 为 `path`。文件不存在报告 `skipped`（message `file missing`），不创建。标记块是 §3 第 5 条的三行，开始和结束标记各占一行（比较时去掉行尾 `\r`）、成对、唯一且顺序正确，否则 `error`、不写（以前的 `deploy/path.go` 只看开始标记，只有开始标记或有两个块时跳过；现在收紧为 `error`）；块内容完全一致为 `ok`，不同为 `outdated`（替换块，块外字节逐字节保留），没有块为 `missing`、action `update`、message `configuration missing`（追加在文件末尾，不加空行；文件不以换行结尾时先补一个换行）。读取和写入前生成的新内容上限 1 MiB。
+- **写入**：内容相同则完全不写；需要写时使用目标同目录的临时文件再 rename，保留原权限位，新文件权限为 `0600`。rename 之前再看一次目标，大小、修改时间或 inode 和读取时不同就放弃，报告 `error`，message `target changed while writing`。目标为符号链接时更新指向的文件，保留链接；悬空或循环链接报告 `error`。插入的行用文件里第一个换行的风格（`\r\n` 或 `\n`），新文件用 `\n`。旧说明文件/块不备份。各文件独立执行：某个文件失败仍检查和处理其余目标，不提供跨文件事务；除了上面的两道检查（`--expect` 和 rename 前的比较），不支持与其他配置写入者并发修改。
+- **诊断**：message 只用固定英文短句。各目标的转换和解析遇到的错误先归到固定的句子，归不进去的一律报 `invalid target file`，不把底层错误（比如 JSON 解析器给出的字符）写进 message 或 stderr（不变量 3）。
 
-**tmux 目标**（`--tmux`，ADR-0007）：先经 LookPath 找 tmux，再读 `tmux -V`。未安装时 `skipped`，path 为 `""`，message 为 `tmux not installed`；`tmux next-3.5` 这类版本去掉 `next-` 后解析，`tmux master` 视为满足要求，其他不可解析版本为 error。版本早于 3.3 时 `skipped`，message 为 `tmux 3.3 or later required`，不写文件。配置文件依次选已存在的 `~/.tmux.conf`、`$XDG_CONFIG_HOME/tmux/tmux.conf`（变量非空且为绝对路径）、`~/.config/tmux/tmux.conf`；都不存在则新建 `~/.tmux.conf`。读取和写入前生成的新内容上限均为 1 MiB，超过为 error（`target file exceeds size limit`），不写。写入沿用上面的符号链接、原子 rename 和权限规则。
+**tmux 目标**（`--tmux`，ADR-0007）：配置文件依次选已存在的 `~/.tmux.conf`、`$XDG_CONFIG_HOME/tmux/tmux.conf`（变量非空且为绝对路径）、`~/.config/tmux/tmux.conf`；都不存在则新建 `~/.tmux.conf`。再经 LookPath 找 tmux，读 `tmux -V`。未安装时 `skipped`，message 为 `tmux not installed`，path 为选中的已存在的配置文件（都不存在时为 `""`）；`tmux next-3.5` 这类版本去掉 `next-` 后解析，`tmux master` 视为满足要求，其他不可解析版本为 error。版本早于 3.3 时 `skipped`，message 为 `tmux 3.3 or later required`，不写文件。tmux 目标都带 `running`（布尔）：tmux 的服务器在运行（按下面读有效值的规则判断；未安装、版本太旧为 false）。读取和写入前生成的新内容上限均为 1 MiB，超过为 error（`target file exceeds size limit`），不写。写入沿用上面的符号链接、原子 rename 和权限规则。
 
 推荐配置和标记块固定为（5 行与终端展示共用 proto 的定义）：
 
@@ -1097,28 +1109,92 @@ set -g focus-events on
 - 冲突只解析本文件块外的语句，不跟 source-file、不解释 if-shell。反斜杠结尾的行先与下一行拼接；分词支持单双引号（保留引号内空白、去掉引号），引号外以 `#` 开头的词及其后是注释。识别 `set`、`set-option`、`setw`、`set-window-option`。选项前以 `-` 开头的 flag 逐字符解析：`t` 带目标参数（`-t X` 消费下一词，`-tX` 不消费），`u` 恢复默认，`a` 追加，其余无参数；`--` 结束 flag。选项名取 `[` 前的部分，支持带引号及数组下标。
 - extended-keys 兼容 on/always，allow-passthrough 兼容 on/all，set-clipboard、focus-events 仅兼容 on；块外任何位置的不兼容值或 unset 都为冲突，兼容语句算用户已提供。
 - terminal-features 按语句顺序求值：unset 清为 false；带下标或 append 将原状态与值是否包含 xterm*+extkeys 做逻辑或；其余 set 替换整个数组，状态仅取决于新值。无标记块时从 false 遍历全文件，最终为 true 才算用户已提供。有标记块时忽略块前的状态，从 true 遍历块后的语句，最终为 false 则该选项为冲突（替换块仍无法生效），不写不 set。
-- 用默认 socket（`-L default`）的 `show-options` 读有效值；show-options、set-option 参数均以 `-L default` 开头，避免继承的 `$TMUX` 选中其他 socket（仍按 `TMUX_TMPDIR` 找目录）；`-V` 无需指定 socket。仅输出含 `no server running`，或同时含 `error connecting to` 和 `No such file or directory` / `Connection refused` 时视为未运行；其他错误（如 Permission denied）为 error，message 为 `could not read running tmux options`。extended-keys、terminal-features 用 `-s`；其余先 `-g`，读不到再 `-s`。兼容值同上，terminal-features 必须有模式为 xterm* 且含 extkeys 的项（模式与特性、各特性之间以冒号分隔）。
+- 用默认 socket（`-L default`）的 `show-options` 读有效值；show-options、set-option 参数均以 `-L default` 开头，避免继承的 `$TMUX` 选中其他 socket（仍按 `TMUX_TMPDIR` 找目录）；`-V` 无需指定 socket。仅输出含 `no server running`，或同时含 `error connecting to` 和 `No such file or directory` / `Connection refused` 时视为未运行；其他错误（如 Permission denied）和 5 秒内没有返回都为 error，message 为 `could not read running tmux options`。extended-keys、terminal-features 用 `-s`；其余先 `-g`，读不到再 `-s`。兼容值同上，terminal-features 必须有模式为 xterm* 且含 extkeys 的项（模式与特性、各特性之间以冒号分隔）。
 - 冲突优先为 conflict、action none，options 为冲突选项；否则文件的五项就绪且服务器未运行或有效值全部兼容为 ok。文件尚缺项为 missing（文件不存在 action create，否则 update），块过期为 outdated/update；文件就绪但运行值缺项也为 outdated/update。missing/outdated 的 options 为文件或运行值缺失的选项；其余为空数组。
 - apply 只处理 missing/outdated：块未就绪时追加或替换，随后仅对运行服务器中缺失的项逐条执行相应的 `set-option`（与配置的 scope、flag、值一致）；terminal-features 已有 xterm*:extkeys 时绝不重复追加；tmux 只在客户端挂载时读它，已挂载的客户端要重新挂载才有扩展按键，有效值检查看的是服务器选项，不看各客户端。不 source 整个文件。最后重新检查生成报告，changed 表示写过文件或执行过 set。set 失败为 error，message 固定为 `could not apply to the running tmux server`，保留已写文件。check/dry-run 不写也不 set。所有诊断都是固定英文短句，不含文件内容或 tmux 输出。conflict/error 退出 1，skipped 退出 0。
 
-默认执行，stdout 为每个目标一行简短英文。`--check` 只检查状态；`--dry-run` 同样不写，报告将创建/更新的文件。`--no-hooks` 排除 hook、notify 和 pi 扩展目标，`--no-docs` 排除说明目标，不输出它们的条目。目标按 Claude 参数顺序（hook、说明）、Codex（hooks、notify、说明）、pi（扩展、说明）输出；缺少目录只输出一条 `kind: "directory"`；tmux 目标最后输出。
+**撤销**（`--remove`，ADR-0010）：只删 Phroura 写的内容，不还原备份，不写新内容；上面写入的规则（临时文件再 rename、rename 前的比较、权限位、符号链接、1 MiB 上限、各文件独立执行、`--expect`）照旧。"是不是 Phroura 写的"只靠比对固定内容判断，服务器上不另存记录。撤销的结果只由下面的规则决定，写入方向的前置条件不挡它：Codex 关掉了 hooks、`hooks.json` 顶层有别的键、tmux 块外有冲突或读不懂的语句、tmux 没装或版本太旧，都照样撤销。
 
-`--json` 的 stdout 是一个 JSON 对象（末尾换行），即使部分目标失败也完整输出：`mode` 为 `apply` / `check` / `dry-run`；`targets` 为数组，每项固定含 `agent`（支持 setup 的 agent，tmux 目标为空）、`kind`（`hooks` / `notify` / `docs` / `directory` / `tmux`；`notify` 只用于 Codex 的 `config.toml`）、`path`（绝对路径，tmux 不可用时可为空）、`status`、`action`（`none` / `create` / `update`）、`changed`（本次是否实际写入或执行 tmux set）和英文 `message`。状态：`ok`（已符合，包括执行成功）、`missing`（文件缺少）、`outdated`（需更新）、`untrusted`（文件已是最新，但要用户在 agent 里批准才会执行；目前只有 Codex 的 `hooks`）、`conflict`、`skipped`、`error`。apply 写好 Codex 的 `hooks.json` 后状态为 `untrusted`，`changed` 为 true。check / dry-run 的 `missing`、`outdated` 不算失败；apply 成功后状态为 `ok`，保留实际执行的 action。错误或冲突同时按 §7.2 写 stderr，固定诊断不包含配置值。
+- **标记块**（PATH、tmux、Codex 的 `AGENTS.md`）：删掉从开始标记所在行到结束标记所在行的整行。tmux 和 `AGENTS.md` 追加时与原文空了一行，块紧前面是一个空行（只含空白）、而且块不在文件开头时，连这个空行一起删；PATH 追加时不加空行，只删块的行。块里的内容改没改过都整块删：标记表明块是 Phroura 的，更新时也是整块替换。标记的要求同写入（各占一行、成对、唯一、顺序正确），不满足为 `error`、不写。文件删完只剩空白也不删文件（可能是用户自己建的空文件）。
+- **Claude 的 `settings.json`**：六个事件里，和我们写的处理器 `{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}` 按 JSON 值相同的处理器都删掉；组的 `hooks` 因此为空时删整个组，事件数组因此为空时删这个事件，`hooks` 因此为空时删 `hooks` 键。只是命令里含 `phroura hook claude` 子串的处理器是用户的，不动。文件不删。
+- **Codex 的 `hooks.json`**：七个事件各自判断。事件数组末尾连续的、按 JSON 值恰好是 `{"hooks": [我们的处理器]}`（处理器含 `"timeout": 3`）的组，从末尾删掉：删数组的末尾不改变任何别的组和处理器的下标（ADR-0009 的信任键）。恰好是我们的组、但后面还有别的组的，不删，报一项 `keep`，reason `position`；我们的处理器和别的处理器在同一组里的，不删，报 `keep`，reason `shared`。只是命令里含 `phroura hook codex` 子串的处理器是用户的，不动、不报。事件数组因此为空时删这个事件；`hooks` 因此为空时留下空的 `"hooks": {}`（Codex 对没有 `hooks` 键的文件的行为没验证过）。撤销不改 `config.toml` 里的信任记录（helper 永不写信任状态）：以后在同一位置写回相同的处理器，Codex 可能直接认这条旧记录，也可能要重新批准；用户在 `/hooks` 里关掉过的（`enabled = false`）也留在那个位置的键上。
+- **Codex 的 `config.toml`**：删掉和我们写的数组相同的顶层 `notify` 语句的整行（"相同"同写入，允许空白和单引号）。语句的行上或多行数组中间有注释的，不删，报 `keep`，reason `modified`：整行删会带走用户的注释。不是我们的 notify 不动、不报。
+- **说明文件和 pi 扩展**：删 `skills/phroura/SKILL.md`（不看内容，`skills/phroura/` 是 Phroura 的目录）；删 `extensions/phroura.ts`，只在它第一行是 Phroura 的标记时。只删普通文件（按 Lstat，不跟随链接）：路径本身是符号链接的不删，报 `keep`，reason `symlink`。删完后，`skills/phroura/`、`skills/`、`extensions/` 是真目录（Lstat）且因此变空的，逐个删掉（rmdir，不递归，不删符号链接，不删配置目录本身）。
+- **tmux**：扫描上面三个候选配置文件，每个有标记块的文件都删块；没有块的候选文件不出现在撤销的报告里。不依赖 tmux 可执行文件。**不改正在运行的 tmux**：配置文件以外可能有设置同一选项的地方（`source-file`、插件、`/etc/tmux.conf`、运行中手动设的），helper 分不清哪些值是 Phroura 设的；已经生效的扩展按键、passthrough、剪贴板、焦点事件要等 tmux 的服务器重启才还原，界面按 `running` 提示。
+- **符号链接的块文件和 JSON 文件**（`.bashrc`、`tmux.conf`、`settings.json` 等）：同写入，改链接指向的文件，保留链接。
+
+撤销的报告：`mode` 为 `remove`，文件目标带 `remove`（实际执行的变更，含 `keep`）。删过内容为 `ok`、`changed` 为 true，action 为 `update`（改了文件）或 `delete`（删了文件）；没有可删的为 `ok`、action `none`；只剩 `keep` 的也是 `ok`，`keep` 不算失败。文件或配置目录不存在为 `skipped`；文件解析不了、标记不对、读写失败为 `error`；`--expect` 不符为 `conflict`。Codex 的 `hooks` 撤销后不再检查批准。
+
+**变更**（ADR-0010）：`--json` 时，文件目标（kind 为 `hooks`、`notify`、`docs`、`path`、`tmux`）带变更数组，`directory` 目标不带：
+
+- check 和 dry-run 必须同时带 `add` 和 `remove`，可以是空数组，不能缺（缺了终端按无效报告处理，不会出现没有预览的"启用"）。`add` 是现在执行写入会做的变更，`remove` 是现在执行 `--remove` 会做的变更，和执行用同一个函数算出。两者互相独立，都相对于同一份变更前的文件，不是先后两步。
+- apply 的报告带 `add`，remove 的报告带 `remove`，都是实际执行了的变更。
+- 文件解析不了（无效 JSON、标记不对）时状态为 `error`，两个数组为空。写入方向的 `conflict`、`skipped` 只让 `add` 为空，`remove` 照常按撤销的规则算。
+
+每项变更是一个对象：
+
+- `op`：
+  - `insert`：在变更前的第 `line` 行之前插入 text；追加到末尾时 `line` 为原行数加一。
+  - `create`：新建文件，内容是 text。
+  - `replace`：把第 `line` 行起的 `lines` 行换成 text（标记块的更新）；没有 `line` 时换掉整个文件（说明文件、pi 扩展）。
+  - `delete`：删掉第 `line` 行起的 `lines` 行；JSON 文件里是删掉 `pointer` 处的值，它占这些行。
+  - `remove`：删掉整个文件，原有 `lines` 行。
+  - `mkdir`、`rmdir`：新建、删掉目录 `path`，只随说明文件和 pi 扩展的新建、删除出现。
+  - `run`：对正在运行的 tmux 执行的命令，只出现在 `add` 里。
+  - `keep`：Phroura 的内容，撤销时留着不动，原因在 `reason`，位置在 `line`、`lines`、`pointer`；只出现在 `remove` 里。
+- `line`：从 1 起的行号，按变更前的文件数。JSON 的插入点和被删的值可能在一行中间，`line` 是它所在（开始）的那行；写成一行的 JSON 文件里所有变更都在第 1 行，靠 `pointer` 区分。
+- `lines`：原文件里被替换、删掉或保留的行数，按原文数，不必和 text 的行数相同。
+- `pointer`：只用于 JSON 文件，插入、删除或保留的值的位置（RFC 6901），比如 `/hooks/Stop/2`、`/hooks/Notification`；对象成员的键是 pointer 的最后一段。
+- `path`：只用于 `mkdir`、`rmdir`，绝对路径。
+- `text`：**只放 Phroura 自己的文本**（不变量 3），换行一律为 `\n`：
+  - `insert`、`create`、`replace`、`run`：要写入或执行的内容，总是给。标记块、notify 行这类按行的内容是完整的行，每行以 `\n` 结尾；JSON 是值本身（不含键），首行不缩进，内层两个空格一级；`run` 是一行 POSIX shell 写法的命令，以 `tmux ` 开头，需要的参数加单引号（helper 实际执行时不经 shell，并在 `tmux` 后加 `-L default`）。
+  - `delete`、`remove`：被删的内容和 Phroura 现在写的相同时才给（按行的内容去掉行尾 `\r` 后逐字节相同；JSON 按值相同，text 按上面的写法），否则不给：改过的旧块、旧版的说明文件、用户的行都不进报告。
+  - `keep`、`mkdir`、`rmdir` 不带 text。
+- `reason`：只用于 `keep`。`position`：Codex 的组后面还有别的组，删了会改变它们的下标、让它们失去批准；`shared`：Codex 的处理器和别的处理器同组；`modified`：Codex 的 notify 语句上有注释；`symlink`：要删的文件是符号链接。
+
+位置和 Phroura 的文本是精确的；为插入或删除而增删的分隔逗号、缩进和换行，追加时补的结尾换行和隔开的空行，不单独列出。JSON 的删除按容器计算：同一个容器里要删的成员，中间没有留下的成员的连成一段；段前有留下的成员时，删掉从那个成员的末尾到段末尾的字节；段前没有、段后有时，删掉从段开头到下一个留下的成员开头的字节；成员全删了而容器留下（Codex 的 `hooks`）时，括号之间清空成 `{}`。删完同样用解析器重新验证，不合法或和预期的值不同就报 `error`、不写。
+
+同一个目标里插入点相同的几项按数组顺序写入。每个文件目标的 `add`、`remove` 各最多 64 项，每项 text 最多 64 KiB；超过时这个目标报 `error`，message `too many changes`，两个数组为空。
+
+- **变更摘要**：一个方向的变更数组按 `internal/proto` 的固定编码（字段顺序固定、不转义 HTML、没有多余空白）序列化后的 SHA-256，小写十六进制。两端用 proto 里同一个函数计算，不进报告；终端执行时经 `--expect` 传回。
+- **符号链接**：文件目标的 `path` 是符号链接时另带 `resolved`，是链接最终指向的绝对路径（写入和撤销实际改的文件）；不是链接时不带。
+- **终端怎么读**：`status` 仍是写入方向的状态。有要写的：`add` 非空。有能撤销的：`remove` 里有 `keep` 以外的项。已启用：`status` 为 `ok` 或 `untrusted`，且 `add` 为空。没启用过：`add` 非空、`remove` 为空。要更新：两个都非空（缺了几个事件、块过期）。`status` 为 `ok` 而两个都为空：已符合但没有能撤销的（比如用户改过的处理器，命令里还有 `phroura hook`）。
+- 终端把 `text`、`path`、`resolved`、`pointer` 当作服务器给的不可信文本：校验数量和长度上限，显示前清洗控制字符和双向控制符。
 
 ```json
-{"mode":"check","targets":[{"agent":"claude","kind":"hooks","path":"/home/u/.claude/settings.json","status":"outdated","action":"update","changed":false,"message":"update required"},{"agent":"claude","kind":"docs","path":"/home/u/.claude/skills/phroura/SKILL.md","status":"missing","action":"create","changed":false,"message":"file missing"},{"agent":"codex","kind":"directory","path":"/home/u/.codex","status":"skipped","action":"none","changed":false,"message":"directory missing"}]}
+{"mode":"check","targets":[{"agent":"","kind":"path","path":"/home/u/.bashrc","status":"missing","action":"update","changed":false,"message":"configuration missing","add":[{"op":"insert","line":213,"text":"# >>> phroura >>>\nexport PATH=\"$HOME/.phroura/bin:$PATH\"\n# <<< phroura <<<\n"}],"remove":[]},{"agent":"","kind":"path","path":"/home/u/.zshrc","status":"skipped","action":"none","changed":false,"message":"file missing","add":[],"remove":[]}]}
 ```
 
-tmux 目标的 agent 为空、kind 为 tmux，path 为配置绝对路径（未安装时为空）；仅此目标携带可选字段 options，出现时必须是 JSON 数组（不接受 null，非 tmux 目标不能带此字段），数组元素只可能为 extended-keys、terminal-features、allow-passthrough、set-clipboard、focus-events，不重复。新增可选字段不升协议版本。例如：
+已经启用过的 Claude 目录，撤销会删掉六个事件里的处理器（这里只列两项）、说明文件和因此变空的目录：
 
 ```json
-{"mode":"check","targets":[{"agent":"","kind":"tmux","path":"/home/u/.tmux.conf","status":"missing","action":"create","changed":false,"message":"file missing","options":["extended-keys","terminal-features","allow-passthrough","set-clipboard","focus-events"]}]}
+{"mode":"check","targets":[{"agent":"claude","kind":"hooks","path":"/home/u/.claude/settings.json","status":"ok","action":"none","changed":false,"message":"already configured","add":[],"remove":[{"op":"delete","line":14,"lines":10,"pointer":"/hooks/SessionStart","text":"[\n  {\n    \"hooks\": [\n      {\n        \"type\": \"command\",\n        \"command\": \"$HOME/.phroura/bin/phroura hook claude\"\n      }\n    ]\n  }\n]"},{"op":"delete","line":31,"lines":8,"pointer":"/hooks/Stop/1","text":"{\n  \"hooks\": [\n    {\n      \"type\": \"command\",\n      \"command\": \"$HOME/.phroura/bin/phroura hook claude\"\n    }\n  ]\n}"}]},{"agent":"claude","kind":"docs","path":"/home/u/.claude/skills/phroura/SKILL.md","status":"ok","action":"none","changed":false,"message":"already configured","add":[],"remove":[{"op":"remove","lines":21,"text":"…SKILL.md 的全文…"},{"op":"rmdir","path":"/home/u/.claude/skills/phroura"},{"op":"rmdir","path":"/home/u/.claude/skills"}]}]}
 ```
 
-Codex 的三个目标，`hooks.json` 已是最新但还没在 Codex 里批准：
+tmux 还没写入、服务器在运行，写入会追加标记块并执行三条 set：
 
 ```json
-{"mode":"check","targets":[{"agent":"codex","kind":"hooks","path":"/home/u/.codex/hooks.json","status":"untrusted","action":"none","changed":false,"message":"approve in Codex /hooks"},{"agent":"codex","kind":"notify","path":"/home/u/.codex/config.toml","status":"ok","action":"none","changed":false,"message":"already configured"},{"agent":"codex","kind":"docs","path":"/home/u/.codex/AGENTS.md","status":"ok","action":"none","changed":false,"message":"already configured"}]}
+{"mode":"check","targets":[{"agent":"","kind":"tmux","path":"/home/u/.tmux.conf","status":"missing","action":"update","changed":false,"message":"configuration missing","options":["extended-keys","terminal-features","focus-events"],"running":true,"add":[{"op":"insert","line":69,"text":"# phroura:begin\n# Managed by phroura setup; this block is replaced on update.\nset -s extended-keys on\nset -as terminal-features 'xterm*:extkeys'\nset -g allow-passthrough on\nset -g set-clipboard on\nset -g focus-events on\n# phroura:end\n"},{"op":"run","text":"tmux set-option -s extended-keys on"},{"op":"run","text":"tmux set-option -as terminal-features 'xterm*:extkeys'"},{"op":"run","text":"tmux set-option -g focus-events on"}],"remove":[]}]}
+```
+
+默认执行，stdout 为每个目标一行简短英文。`--check` 只检查状态；`--dry-run` 同样不写，报告将创建/更新的文件；`--remove` 撤销。`--no-hooks` 排除 hook、notify 和 pi 扩展目标，`--no-docs` 排除说明目标，不输出它们的条目。目标按 Claude 参数顺序（hook、说明）、Codex（hooks、notify、说明）、pi（扩展、说明）输出；缺少目录只输出一条 `kind: "directory"`；然后是 PATH（`.bashrc`、`.zshrc`），tmux 目标最后输出。
+
+`--json` 的 stdout 是一个 JSON 对象（末尾换行），即使部分目标失败也完整输出：`mode` 为 `apply` / `check` / `dry-run` / `remove`；`targets` 为数组，每项固定含 `agent`（支持 setup 的 agent，PATH 和 tmux 目标为空）、`kind`（`hooks` / `notify` / `docs` / `directory` / `path` / `tmux`；`notify` 只用于 Codex 的 `config.toml`）、`path`（绝对路径，tmux 目标没有已存在的配置文件且不可用时可为空）、`status`、`action`（`none` / `create` / `update` / `delete`；`delete` 只出现在撤销里）、`changed`（本次是否实际写入、删除或执行 tmux set）和英文 `message`；文件目标另有 `add`、`remove`、`resolved`（见上面的"变更"）。状态：`ok`（已符合，包括执行成功）、`missing`（文件缺少）、`outdated`（需更新）、`untrusted`（文件已是最新，但要用户在 agent 里批准才会执行；目前只有 Codex 的 `hooks`）、`conflict`、`skipped`、`error`。apply 写好 Codex 的 `hooks.json` 后状态为 `untrusted`，`changed` 为 true。check / dry-run 的 `missing`、`outdated` 不算失败；apply 成功后状态为 `ok`，保留实际执行的 action。错误或冲突同时按 §7.2 写 stderr，固定诊断不包含配置值。message 是固定英文短句的封闭集合（本节出现的这些），终端可以按它区分同一状态下的不同情形，认不出的按通用说明显示，不显示原文。
+
+```json
+{"mode":"check","targets":[{"agent":"claude","kind":"docs","path":"/home/u/.claude/skills/phroura/SKILL.md","status":"missing","action":"create","changed":false,"message":"file missing","add":[{"op":"mkdir","path":"/home/u/.claude/skills"},{"op":"mkdir","path":"/home/u/.claude/skills/phroura"},{"op":"create","text":"…SKILL.md 的全文…"}],"remove":[]},{"agent":"codex","kind":"directory","path":"/home/u/.codex","status":"skipped","action":"none","changed":false,"message":"directory missing"}]}
+```
+
+tmux 目标的 agent 为空、kind 为 tmux，path 为配置绝对路径（没有已存在的配置文件且 tmux 不可用时为空），都带 `running`；仅此目标携带可选字段 options，出现时必须是 JSON 数组（不接受 null，非 tmux 目标不能带此字段），数组元素只可能为 extended-keys、terminal-features、allow-passthrough、set-clipboard、focus-events，不重复。另一个候选配置文件里也有块的，那个文件单独一个 tmux 目标，排在写入的目标之后：撤销的报告里它和写入的目标一样处理；check 和 dry-run 里它的状态为 `ok`、action `none`、message `another configuration file`、options 为空数组、`add` 为空，`remove` 照常算（界面靠它提供撤销；tmux 只读第一个存在的候选文件，这个块并不生效）。新增可选字段不升协议版本。例如：
+
+```json
+{"mode":"check","targets":[{"agent":"","kind":"tmux","path":"/home/u/.tmux.conf","status":"missing","action":"create","changed":false,"message":"file missing","options":["extended-keys","terminal-features","allow-passthrough","set-clipboard","focus-events"],"running":false,"add":[{"op":"create","text":"# phroura:begin\n# Managed by phroura setup; this block is replaced on update.\nset -s extended-keys on\nset -as terminal-features 'xterm*:extkeys'\nset -g allow-passthrough on\nset -g set-clipboard on\nset -g focus-events on\n# phroura:end\n"}],"remove":[]}]}
+```
+
+Codex 的三个目标，`hooks.json` 已是最新但还没在 Codex 里批准。撤销会删掉 `SessionStart` 里的组；`Stop` 里 Phroura 的组后面还有用户自己的组，留着不动（`hooks.json` 只列这两项）：
+
+```json
+{"mode":"check","targets":[{"agent":"codex","kind":"hooks","path":"/home/u/.codex/hooks.json","status":"untrusted","action":"none","changed":false,"message":"approve in Codex /hooks","add":[],"remove":[{"op":"delete","line":3,"lines":11,"pointer":"/hooks/SessionStart","text":"[\n  {\n    \"hooks\": [\n      {\n        \"type\": \"command\",\n        \"command\": \"/home/u/.phroura/bin/phroura hook codex\",\n        \"timeout\": 3\n      }\n    ]\n  }\n]"},{"op":"keep","line":40,"lines":9,"pointer":"/hooks/Stop/0","reason":"position"}]},{"agent":"codex","kind":"notify","path":"/home/u/.codex/config.toml","status":"ok","action":"none","changed":false,"message":"already configured","add":[],"remove":[{"op":"delete","line":1,"lines":1,"text":"notify = [\"/home/u/.phroura/bin/phroura\", \"hook\", \"codex\"]\n"}]},{"agent":"codex","kind":"docs","path":"/home/u/.codex/AGENTS.md","status":"ok","action":"none","changed":false,"message":"already configured","add":[],"remove":[{"op":"delete","line":58,"lines":30,"text":"<!-- phroura:begin -->\n…\n<!-- phroura:end -->\n"}]}]}
 ```
 
 退出码沿用 §7.3：全部成功、仅缺目录、`untrusted` 或无事可做为 `0`；任何 `error` / `conflict` 为 `1`；参数错误为 `2`（此时仅 stderr 输出用法错误，不输出 JSON）。

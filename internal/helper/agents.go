@@ -61,9 +61,12 @@ type setupInstaller interface {
 type setupEnv struct{ Home, Helper string } // absolute paths
 
 type setupTarget struct {
-	Kind, Name string                           // match proto.SetupFile; Name is relative
-	Missing    []byte                           // input when the file does not exist
-	Transform  func(old []byte) ([]byte, error) // errors contain only fixed messages
+	Plan         func(old []byte, remove bool) ([]byte, []proto.SetupChange, error)
+	DeleteFile   bool
+	ExistingOnly bool
+	Kind, Name   string                           // match proto.SetupFile; Name is relative
+	Missing      []byte                           // input when the file does not exist
+	Transform    func(old []byte) ([]byte, error) // errors contain only fixed messages
 	// Approval checks transformed content before any write, old being what
 	// Transform got. Conflict prevents writing; untrusted requires user
 	// approval after configuration succeeds.

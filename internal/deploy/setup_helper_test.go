@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path"
 	"testing"
 
@@ -133,4 +134,59 @@ func TestSetupCodexReportFromHelperApply(t *testing.T) {
 			args = append(args, "--check")
 		}
 	}
+}
+
+// A real helper in an isolated HOME exercises the full report boundary without
+// a real tmux process. Unavailable tmux must still offer block removal.
+func TestSetupPreviewAndRemovalReportsFromHelper(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	opts := deploy.SetupOptions{Check: true, Home: home, Path: true, Tmux: true, Dirs: map[string][]string{}}
+	args := []string{"setup", "--json", "--check", "--path", "--tmux"}
+	for _, spec := range proto.SetupAgents() {
+		t.Setenv(spec.SetupEnv, "")
+		dir := path.Join(home, spec.SetupDefault)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		opts.Dirs[spec.Kind] = []string{dir}
+		args = append(args, "--agent-dir", spec.Kind+"="+dir)
+	}
+	for name, text := range map[string]string{".bashrc": "# user\n", ".tmux.conf": "# phroura:begin\n# old managed block\n# phroura:end\n"} {
+		if err := os.WriteFile(path.Join(home, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(args []string, o deploy.SetupOptions) proto.SetupReport {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		code := helper.Run(helper.Env{Getenv: os.Getenv, LookPath: func(string) (string, error) { return "", exec.ErrNotFound }}, args, &stdout, &stderr)
+		if code != 0 {
+			t.Fatalf("helper failed: %d", code)
+		}
+		var r proto.SetupReport
+		if err := json.Unmarshal(stdout.Bytes(), &r); err != nil {
+			t.Fatal(err)
+		}
+		if !deploy.ValidSetupReport(r, o) {
+			t.Fatal("helper's new report rejected")
+		}
+		return r
+	}
+	check := run(args, opts)
+	last := check.Targets[len(check.Targets)-1]
+	if last.Status != proto.SetupSkipped || len(last.Remove) == 0 || last.Running == nil || *last.Running {
+		t.Fatal(last)
+	}
+	// Write and remove one selected agent, including its owned directories.
+	agent := proto.AgentClaude
+	dir := opts.Dirs[agent][0]
+	applyOpts := deploy.SetupOptions{Agents: []string{agent}, Dirs: map[string][]string{agent: {dir}}}
+	applyArgs := []string{"setup", "--json", "--agent", agent, "--agent-dir", agent + "=" + dir}
+	run(applyArgs, applyOpts)
+	applyOpts.Remove = true
+	run(append(applyArgs, "--remove"), applyOpts)
+	// No executable is needed to remove the tmux block.
+	undo := deploy.SetupOptions{Tmux: true, NoAgents: true, Remove: true, Expect: map[string]string{last.Path: proto.SetupDigest(last.Remove)}}
+	run([]string{"setup", "--json", "--tmux", "--no-agents", "--remove", "--expect", last.Path + "=" + undo.Expect[last.Path]}, undo)
 }

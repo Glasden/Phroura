@@ -61,7 +61,7 @@ func (s *serveState) secretRoot(create bool) (*os.File, error) {
 	if root == "" {
 		root = "/dev/shm"
 	}
-	parent, err := os.Open(root)
+	parent, err := openDirectory(root)
 	if err != nil {
 		return nil, err
 	}
@@ -131,13 +131,20 @@ func atomicPrivateFile(dir *os.File, name string, b []byte) error {
 }
 func readMetadata(dir *os.File, name string) (proto.SecretMetadata, error) {
 	var m proto.SecretMetadata
+	info, err := os.Lstat(path.Join(fdPath(dir), name))
+	if err != nil {
+		return m, err
+	}
+	if !info.Mode().IsRegular() {
+		return m, errNotRegularFile
+	}
 	fd, err := syscall.Openat(int(dir.Fd()), name, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		return m, err
 	}
 	f := os.NewFile(uintptr(fd), name)
 	defer f.Close()
-	info, err := f.Stat()
+	info, err = f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 32768 {
 		return m, errors.New("invalid metadata")
 	}

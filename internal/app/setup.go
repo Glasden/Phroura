@@ -7,11 +7,13 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/ssh"
 
 	"phroura/internal/deploy"
 	"phroura/internal/proto"
+	"phroura/internal/textsafe"
 	"phroura/internal/ui/view"
 )
 
@@ -26,11 +28,12 @@ type setupConnection struct {
 	c               *connection
 	helper, home    string
 	tmux            bool
-	busy, checked   bool
+	busy            bool
 	opts            deploy.SetupOptions
 	timer           func()
 	timerGeneration uint64
 	recheck         bool
+	report          *proto.SetupReport
 }
 
 // setupDirs resolves the union without relying on the exec shell's environment.
@@ -98,12 +101,12 @@ func setupDirs(home string, agents []view.Agent, hooks map[string][]string, hist
 		}
 		o.Dirs[spec.Kind] = dirs
 	}
-	o.Check = true
+	o.Check, o.Path, o.Tmux, o.Home = true, true, true, home
 	return o, true
 }
 
 func sameSetupDirs(a, b deploy.SetupOptions) bool {
-	if a.Tmux != b.Tmux || len(a.Dirs) != len(b.Dirs) {
+	if a.Tmux != b.Tmux || a.Path != b.Path || a.Home != b.Home || len(a.Dirs) != len(b.Dirs) {
 		return false
 	}
 	for kind, dirs := range a.Dirs {
@@ -114,11 +117,11 @@ func sameSetupDirs(a, b deploy.SetupOptions) bool {
 	return true
 }
 
-func setupModelDirs(o deploy.SetupOptions) []view.SetupDir {
+func setupModelDirs(o deploy.SetupOptions, home string) []view.SetupDir {
 	var dirs []view.SetupDir
 	for _, spec := range proto.SetupAgents() {
 		for _, dir := range o.Dirs[spec.Kind] {
-			dirs = append(dirs, view.SetupDir{Agent: spec.Kind, Dir: dir})
+			dirs = append(dirs, view.SetupDir{Agent: spec.Kind, Dir: setupDisplayPath(home, dir)})
 		}
 	}
 	return dirs
@@ -155,7 +158,6 @@ func (a *App) syncSetup() {
 		return
 	}
 	o, ok := setupDirs(s.home, a.m.Settings.Agents, a.hookRoots, a.history)
-	o.Tmux = s.tmux
 	if !ok || sameSetupDirs(o, s.opts) {
 		return
 	}
@@ -187,23 +189,26 @@ func (a *App) checkSetup(force bool) {
 		return
 	}
 	o, ok := setupDirs(s.home, a.m.Settings.Agents, a.hookRoots, a.history)
-	o.Tmux = s.tmux
 	if !ok {
+		a.m.Setup.Stale = false
 		item := view.SetupItem{State: view.SetupFailed, Failure: view.SetupFailureDirectories}
 		a.m.Setup.Path.SetupItem, a.m.Setup.Agent.SetupItem = item, item
-		if s.tmux {
-			a.m.Setup.Tmux.SetupItem = item
-		}
+		a.m.Setup.Tmux.SetupItem = item
+		s.report = nil
 		a.showSetup()
 		return
 	}
 	if !force && sameSetupDirs(o, s.opts) {
 		return
 	}
-	a.runSetup(s, o, view.DoSetupRecheck)
+	a.runSetup(s, o, view.Action{Kind: view.DoSetupRecheck}, deploy.SetupOptions{})
 }
 
-func (a *App) setupAction(kind view.ActionKind) {
+func (a *App) setupAction(action view.Action) {
+	kind := action.Kind
+	if a.setup != nil && a.setup.busy && kind != view.DoSetupDismiss && kind != view.DoSetupRestore {
+		return
+	}
 	switch kind {
 	case view.DoSetupDismiss, view.DoSetupRestore:
 		a.setupMemory.Dismissed = kind == view.DoSetupDismiss
@@ -214,123 +219,181 @@ func (a *App) setupAction(kind view.ActionKind) {
 		return
 	}
 	s := a.setup
-	if s == nil || !a.live(s.c) || s.busy || s.c.deploying || !s.checked {
-		return
-	}
-	if kind == view.DoSetupTmux && a.m.Setup.Tmux.State != view.SetupPending {
+	if s == nil || !a.live(s.c) || s.busy || s.c.deploying || s.report == nil {
 		return
 	}
 	o, ok := setupDirs(s.home, a.m.Settings.Agents, a.hookRoots, a.history)
-	o.Tmux = s.tmux
 	if !ok || !sameSetupDirs(o, s.opts) {
 		a.checkSetup(true)
 		return
 	}
-	if kind == view.DoSetupPath && a.m.Setup.Path.State != view.SetupPending {
+	apply := deploy.SetupOptions{Home: s.home, Expect: map[string]string{}}
+	switch kind {
+	case view.DoSetupPath, view.DoSetupPathRemove:
+		apply.Path, apply.NoAgents = true, true
+	case view.DoSetupTmux, view.DoSetupTmuxRemove:
+		apply.Tmux, apply.NoAgents = true, true
+	case view.DoSetupAgent, view.DoSetupAgentRemove:
+		spec, valid := proto.LookupAgent(action.Agent)
+		if !valid || len(spec.SetupFiles) == 0 {
+			return
+		}
+		apply.Agents = []string{action.Agent}
+		apply.Dirs = map[string][]string{action.Agent: slices.Clone(o.Dirs[action.Agent])}
+	default:
 		return
 	}
-	if kind == view.DoSetupAgent && !a.m.Setup.Agent.NeedsAction {
+	apply.Remove = kind == view.DoSetupPathRemove || kind == view.DoSetupTmuxRemove || kind == view.DoSetupAgentRemove
+	available := false
+	for _, target := range s.report.Targets {
+		// A tmux target without a file (tmux unusable, nothing found) has
+		// nothing to bind, and an empty path would make the request invalid.
+		if target.Kind == proto.SetupDirectory || target.Path == "" || !setupActionTarget(target, action) {
+			continue
+		}
+		changes := target.Add
+		if apply.Remove {
+			changes = target.Remove
+		}
+		apply.Expect[target.Path] = proto.SetupDigest(changes)
+		for _, ch := range changes {
+			available = available || ch.Op != proto.SetupOpKeep
+		}
+	}
+	if !available {
 		return
 	}
-	a.runSetup(s, o, kind)
+	a.runSetup(s, o, action, apply)
 }
 
-// runSetup serializes PATH's SFTP and setup's exec, including verification.
-// deployHelper rejects a redeploy while this worker holds the setup slot.
-func (a *App) runSetup(s *setupConnection, o deploy.SetupOptions, kind view.ActionKind) {
+func setupActionTarget(t proto.SetupTarget, action view.Action) bool {
+	switch action.Kind {
+	case view.DoSetupPath, view.DoSetupPathRemove:
+		return t.Kind == proto.SetupPath
+	case view.DoSetupTmux, view.DoSetupTmuxRemove:
+		return t.Kind == proto.SetupTmux
+	case view.DoSetupAgent, view.DoSetupAgentRemove:
+		return t.Agent == action.Agent
+	}
+	return false
+}
+
+// One worker holds the slot for both the optional mutation and its subsequent
+// full read-only check. Only immutable requests cross the UI-thread boundary.
+func (a *App) runSetup(s *setupConnection, o deploy.SetupOptions, action view.Action, apply deploy.SetupOptions) {
 	if s.timer != nil {
 		s.timer()
 		s.timer = nil
 	}
 	s.timerGeneration++
 	s.busy, s.recheck, s.opts = true, false, o
-	a.m.Setup.Busy = true
-	a.m.Setup.Path.SetupItem = view.SetupItem{State: view.SetupChecking}
-	a.m.Setup.Agent.SetupItem = view.SetupItem{State: view.SetupChecking}
-	if o.Tmux {
-		a.m.Setup.Tmux.SetupItem = view.SetupItem{State: view.SetupChecking}
-	}
-	a.m.Setup.Agent.Dirs = setupModelDirs(o)
-	if kind == view.DoSetupPath {
-		a.m.Setup.Path.State = view.SetupApplying
-	}
-	if kind == view.DoSetupAgent {
-		a.m.Setup.Agent.State = view.SetupApplying
-	}
-	if kind == view.DoSetupTmux {
-		a.m.Setup.Tmux.State = view.SetupApplying
-	}
-	// Capture all values before leaving the UI thread.
-	c, home, helper := s.c, s.home, s.helper
-	pathRun, setupRun := a.o.SetupPath, a.o.SetupAgent
-	if pathRun == nil {
-		pathRun = func(ctx context.Context, client *ssh.Client, home string, apply bool) (deploy.PathResult, error) {
-			if apply {
-				return deploy.EnablePath(ctx, client, home)
+	s.report = nil
+	a.m.Setup.Busy, a.m.Setup.Stale = true, false
+	writing := action.Kind != view.DoSetupRecheck
+	if writing {
+		a.m.Setup.Run = view.SetupRun{Kind: action.Kind, Agent: action.Agent}
+		item := view.SetupItem{State: view.SetupApplying}
+		switch action.Kind {
+		case view.DoSetupPath, view.DoSetupPathRemove:
+			a.m.Setup.Path.SetupItem = item
+		case view.DoSetupTmux, view.DoSetupTmuxRemove:
+			a.m.Setup.Tmux.SetupItem = item
+		case view.DoSetupAgent, view.DoSetupAgentRemove:
+			a.m.Setup.Agent.SetupItem = item
+			for i := range a.m.Setup.Agent.Targets {
+				if a.m.Setup.Agent.Targets[i].Agent == action.Agent {
+					a.m.Setup.Agent.Targets[i].SetupItem = item
+				}
 			}
-			return deploy.PathCheck(ctx, client, home)
 		}
+	} else {
+		a.m.Setup.Run = view.SetupRun{}
+		item := view.SetupItem{State: view.SetupChecking}
+		a.m.Setup.Path.SetupItem, a.m.Setup.Agent.SetupItem, a.m.Setup.Tmux.SetupItem = item, item, item
 	}
+	a.m.Setup.Agent.Dirs = setupModelDirs(o, s.home)
+	c, home, helper := s.c, s.home, s.helper
+	setupRun := a.o.SetupExec
 	if setupRun == nil {
 		setupRun = deploy.RunSetup
 	}
 	a.worker(func() {
-		// The wrappers have their own per-operation deadlines; this also bounds
-		// injected implementations and the complete write/verification sequence.
 		ctx, cancel := context.WithTimeout(c.ctx, 2*time.Minute)
 		defer cancel()
-		var added []string
-		var pathApplyErr, agentApplyErr, tmuxApplyErr error
-		if kind == view.DoSetupPath {
-			r, err := pathRun(ctx, c.client, home, true)
-			added, pathApplyErr = r.Added, err
+		call := func(options deploy.SetupOptions) (proto.SetupReport, error) {
+			report, err := setupRun(ctx, c.client, helper, options)
+			if err == nil && !deploy.ValidSetupReport(report, options) {
+				return proto.SetupReport{}, deploy.ErrSetupReport
+			}
+			return report, err
 		}
-		if kind == view.DoSetupAgent {
-			apply := o
-			apply.Check, apply.Tmux = false, false
-			_, agentApplyErr = setupRun(ctx, c.client, helper, apply)
-		}
-		if kind == view.DoSetupTmux {
-			var r proto.SetupReport
-			r, tmuxApplyErr = setupRun(ctx, c.client, helper, deploy.SetupOptions{Tmux: true, NoAgents: true})
-			// A failed write or set exits 1 with a complete report: keep the
-			// failure, which the read-only check after it may not see.
-			if tmuxApplyErr == nil && slices.ContainsFunc(r.Targets, func(t proto.SetupTarget) bool {
-				return t.Kind == proto.SetupTmux && t.Status == proto.SetupError
-			}) {
-				tmuxApplyErr = errSetupApply
+		var applied proto.SetupReport
+		var applyErr error
+		stale, changed := false, false
+		if writing {
+			applied, applyErr = call(apply)
+			if applyErr == nil {
+				for _, t := range applied.Targets {
+					changed = changed || t.Changed
+					if t.Status == proto.SetupConflict && t.Message == proto.SetupMessageChangedSinceCheck {
+						stale = true
+					}
+					if t.Status == proto.SetupError {
+						applyErr = errSetupApply
+					}
+				}
 			}
 		}
-		pr, pathErr := pathRun(ctx, c.client, home, false)
-		report, agentErr := setupRun(ctx, c.client, helper, o)
-		// Only fixed categories and counts are logged, never output, paths or messages.
-		a.logf("first setup checked (path=%d, agent=%d, targets=%d)", setupFailure(pathErr), setupFailure(agentErr), len(report.Targets))
+		report, checkErr := call(o)
+		a.logf("first setup checked (failure=%d, targets=%d)", setupFailure(checkErr), len(report.Targets))
 		a.o.Platform.Post(func() {
 			if a.setup != s || !a.live(c) {
 				return
 			}
-			s.busy, s.checked = false, true
+			s.busy = false
 			a.m.Setup.Busy = false
-			previousAdded, written := a.m.Setup.Path.Added, a.m.Setup.Tmux.Written
-			a.m.Setup.Path = setupPathModel(pr, pathErr)
-			a.m.Setup.Path.Added = previousAdded || len(added) > 0
-			a.m.Setup.Agent = setupAgentModel(report, agentErr)
-			if o.Tmux {
-				a.m.Setup.Tmux = setupTmuxModel(report, agentErr)
-				for i := range a.m.Setup.Tmux.Files {
-					a.m.Setup.Tmux.Files[i].Path = homePath(home, a.m.Setup.Tmux.Files[i].Path)
+			a.m.Setup.Run = view.SetupRun{}
+			a.m.Setup.Stale = stale
+			if checkErr == nil {
+				s.report = &report
+			}
+			added, written := a.m.Setup.Path.Added, a.m.Setup.Tmux.Written
+			a.m.Setup.Path = setupPathReportModel(report, checkErr, home)
+			a.m.Setup.Agent = setupAgentModel(report, checkErr, home)
+			a.m.Setup.Tmux = setupTmuxModel(report, checkErr, home)
+			a.m.Setup.Agent.Dirs = setupModelDirs(o, home)
+			if writing && applyErr == nil {
+				if apply.Path {
+					if apply.Remove {
+						added = false
+					} else {
+						added = added || changed
+					}
 				}
-				a.m.Setup.Tmux.Written = written || kind == view.DoSetupTmux && tmuxApplyErr == nil
+				if apply.Tmux {
+					if apply.Remove {
+						written = false
+					} else {
+						written = written || changed
+					}
+				}
 			}
-			a.m.Setup.Agent.Dirs = setupModelDirs(o)
-			if pathApplyErr != nil && a.m.Setup.Path.State != view.SetupComplete {
-				a.m.Setup.Path.SetupItem = setupFailed(pathApplyErr)
-			}
-			if agentApplyErr != nil && a.m.Setup.Agent.State != view.SetupComplete {
-				a.m.Setup.Agent.SetupItem = setupFailed(agentApplyErr)
-			}
-			if tmuxApplyErr != nil && a.m.Setup.Tmux.State != view.SetupComplete {
-				a.m.Setup.Tmux.SetupItem = setupFailed(tmuxApplyErr)
+			a.m.Setup.Path.Added, a.m.Setup.Tmux.Written = added, written
+			if applyErr != nil {
+				item := setupFailed(applyErr)
+				switch action.Kind {
+				case view.DoSetupPath, view.DoSetupPathRemove:
+					a.m.Setup.Path.SetupItem = item
+				case view.DoSetupTmux, view.DoSetupTmuxRemove:
+					a.m.Setup.Tmux.SetupItem = item
+				case view.DoSetupAgent, view.DoSetupAgentRemove:
+					a.m.Setup.Agent.SetupItem = item
+					for i := range a.m.Setup.Agent.Targets {
+						if a.m.Setup.Agent.Targets[i].Agent == action.Agent {
+							a.m.Setup.Agent.Targets[i].SetupItem = item
+						}
+					}
+				}
 			}
 			a.showSetup()
 			if s.recheck {
@@ -369,68 +432,124 @@ func setupFailed(err error) view.SetupItem {
 	return view.SetupItem{State: view.SetupFailed, Failure: setupFailure(err)}
 }
 
-func setupPathModel(r deploy.PathResult, err error) view.SetupPath {
-	var m view.SetupPath
-	files := func(names []string, item view.SetupItem, note view.SetupNote) {
-		for _, n := range names {
-			m.Files = append(m.Files, view.SetupFile{Kind: "path", Path: "~/" + n, SetupItem: item, Note: note})
+const setupDisplayLimit = 4096
+
+func setupDisplayPath(home, name string) string {
+	return textsafe.Line(homePath(home, name), setupDisplayLimit)
+}
+
+var setupNotes = map[string]view.SetupNote{
+	proto.SetupMessageFileMissing:       view.SetupNoteFileMissing,
+	proto.SetupMessageDirectoryMissing:  view.SetupNoteFileMissing,
+	proto.SetupMessageChangedSinceCheck: view.SetupNoteChanged,
+	proto.SetupMessageCodexApprove:      view.SetupNoteApproveCodex,
+	proto.SetupMessageCodexOff:          view.SetupNoteTurnedOffCodex,
+	proto.SetupMessageCodexUnknown:      view.SetupNoteUnconfirmedCodex,
+	proto.SetupMessageCodexHooksOff:     view.SetupNoteCodexHooksOff,
+	proto.SetupMessageCodexTopLevel:     view.SetupNoteCodexHooksUnknown,
+	proto.SetupMessageCodexHookType:     view.SetupNoteCodexHooksUnknown,
+	proto.SetupMessageCodexNotify:       view.SetupNoteCodexNotify,
+	proto.SetupMessagePiConflict:        view.SetupNotePiExtension,
+	proto.SetupMessageTmuxConflict:      view.SetupNoteTmuxConflict,
+	proto.SetupMessageTmuxMissing:       view.SetupNoteTmuxMissing,
+	proto.SetupMessageTmuxTooOld:        view.SetupNoteTmuxOld,
+	proto.SetupMessageTooManyChanges:    view.SetupNoteTooMany,
+}
+
+func setupTargetItem(t proto.SetupTarget) view.SetupItem {
+	switch t.Status {
+	case proto.SetupOK:
+		return view.SetupItem{State: view.SetupComplete}
+	case proto.SetupMissing, proto.SetupOutdated:
+		return view.SetupItem{State: view.SetupPending}
+	case proto.SetupUntrusted:
+		return view.SetupItem{State: view.SetupUntrusted}
+	case proto.SetupSkipped:
+		return view.SetupItem{State: view.SetupSkipped}
+	case proto.SetupConflict:
+		return view.SetupItem{State: view.SetupConflict, Failure: view.SetupFailureConflict}
+	default:
+		return view.SetupItem{State: view.SetupFailed, Failure: view.SetupFailureConfiguration}
+	}
+}
+func setupFileModel(t proto.SetupTarget, home string) view.SetupFile {
+	m := view.SetupFile{Agent: t.Agent, Kind: t.Kind, Path: setupDisplayPath(home, t.Path), Resolved: setupDisplayPath(home, t.Resolved), SetupItem: setupTargetItem(t), Note: setupNotes[t.Message], Options: slices.Clone(t.Options)}
+	changes := func(source []proto.SetupChange) []view.SetupChange {
+		var out []view.SetupChange
+		for _, c := range source {
+			text := c.Text
+			if len(text) > proto.SetupMaxText {
+				text = text[:proto.SetupMaxText]
+			}
+			// Keep code layout; only invisible, misleading characters become labels.
+			text, _ = textsafe.Code(text)
+			if len(text) > proto.SetupMaxText {
+				text = text[:proto.SetupMaxText]
+				for !utf8.ValidString(text) {
+					text = text[:len(text)-1]
+				}
+			}
+			out = append(out, view.SetupChange{Op: c.Op, Line: c.Line, Lines: c.Lines, Pointer: textsafe.Line(c.Pointer, setupDisplayLimit), Path: setupDisplayPath(home, c.Path), Text: text, Reason: c.Reason})
+		}
+		return out
+	}
+	m.Add, m.Remove = changes(t.Add), changes(t.Remove)
+	return m
+}
+func setupPathReportModel(r proto.SetupReport, err error, home string) view.SetupPath {
+	m := view.SetupPath{SetupItem: view.SetupItem{State: view.SetupComplete}}
+	if err != nil {
+		m.SetupItem = setupFailed(err)
+		return m
+	}
+	skipped := 0
+	pending, failed := false, false
+	for _, t := range r.Targets {
+		if t.Kind == proto.SetupPath {
+			f := setupFileModel(t, home)
+			m.Files = append(m.Files, f)
+			if t.Status == proto.SetupSkipped {
+				skipped++
+			}
+			pending = pending || t.Status == proto.SetupMissing || t.Status == proto.SetupOutdated
+			failed = failed || t.Status == proto.SetupError
 		}
 	}
-	files(r.Pending, view.SetupItem{State: view.SetupPending}, view.SetupNoteNone)
-	files(r.Existing, view.SetupItem{State: view.SetupComplete}, view.SetupNoteNone)
-	files(r.Added, view.SetupItem{State: view.SetupComplete}, view.SetupNoteNone)
-	files(r.Missing, view.SetupItem{State: view.SetupSkipped}, view.SetupNoteFileMissing)
 	switch {
-	case err != nil:
-		m.SetupItem = setupFailed(err)
-	case len(r.Pending) > 0:
+	case len(m.Files) == 0:
+		m.SetupItem = setupFailed(deploy.ErrSetupReport)
+	case failed:
+		m.SetupItem = setupFailed(errSetupApply)
+	case pending:
 		m.State = view.SetupPending
-	case len(r.Existing) > 0 || len(r.Added) > 0:
-		m.State = view.SetupComplete
-	default:
+	case skipped == len(m.Files):
 		m.State = view.SetupNoRC
 	}
 	return m
 }
 
-func setupAgentModel(r proto.SetupReport, err error) view.SetupAgent {
+func setupAgentModel(r proto.SetupReport, err error, home string) view.SetupAgent {
 	if err != nil {
 		return view.SetupAgent{SetupItem: setupFailed(err)}
 	}
 	m := view.SetupAgent{SetupItem: view.SetupItem{State: view.SetupComplete}}
-	allSkipped := len(r.Targets) > 0
+	allSkipped := true
 	for _, t := range r.Targets {
-		if t.Kind == proto.SetupTmux {
+		if t.Kind == proto.SetupTmux || t.Kind == proto.SetupPath {
 			continue
 		}
-		target := view.SetupTarget{SetupFile: view.SetupFile{Agent: t.Agent, Kind: t.Kind, Path: t.Path}, Directory: t.Path}
+		dir := t.Path
 		if t.Kind != proto.SetupDirectory {
-			target.Directory = path.Dir(t.Path)
+			dir = path.Dir(t.Path)
 			spec, _ := proto.LookupAgent(t.Agent)
 			if name, ok := spec.SetupFileOf(t.Kind); ok && strings.HasSuffix(t.Path, "/"+name) {
-				target.Directory = path.Clean(strings.TrimSuffix(t.Path, name))
+				dir = path.Clean(strings.TrimSuffix(t.Path, name))
 			}
 		}
-		switch t.Status {
-		case proto.SetupOK:
-			target.State = view.SetupComplete
-		case proto.SetupMissing, proto.SetupOutdated:
-			target.State = view.SetupPending
-			m.NeedsAction = true
-		case proto.SetupUntrusted:
-			target.State = view.SetupUntrusted
-		case proto.SetupSkipped:
-			target.State = view.SetupSkipped
-		case proto.SetupConflict:
-			target.State, target.Failure = view.SetupConflict, view.SetupFailureConflict
-		default:
-			target.State, target.Failure = view.SetupFailed, view.SetupFailureConfiguration
-		}
+		target := view.SetupTarget{SetupFile: setupFileModel(t, home), Directory: setupDisplayPath(home, dir)}
+		m.NeedsAction = m.NeedsAction || len(t.Add) > 0
 		allSkipped = allSkipped && target.State == view.SetupSkipped
 		m.Targets = append(m.Targets, target)
-		// Errors and conflicts dominate the summary while NeedsAction exposes
-		// independent writable targets; an approval left to the agent counts
-		// only once nothing here is left to write.
 		if setupRank(target.State) < setupRank(m.State) {
 			m.SetupItem = target.SetupItem
 		}
@@ -468,8 +587,10 @@ func (a *App) setSetupMemory(m view.SetupMemory) {
 func (a *App) showSetup() {
 	m := &a.m.Setup
 	m.Memory, m.TmuxConfig = a.setupMemory, RecommendedTmuxConfig
-	if s := a.setup; s == nil || !a.live(s.c) || s.home == "" || !s.tmux {
+	if s := a.setup; s == nil || !a.live(s.c) || s.home == "" {
 		m.Tmux = view.SetupTmux{SetupItem: view.SetupItem{State: view.SetupUnavailable}}
+	} else if !s.tmux {
+		m.Tmux.State = view.SetupUnavailable
 	}
 	needs := func(state view.SetupState) bool {
 		return state == view.SetupPending || state == view.SetupFailed || state == view.SetupConflict || state == view.SetupUntrusted
@@ -478,36 +599,32 @@ func (a *App) showSetup() {
 		(needs(m.Path.State) || needs(m.Agent.State) || needs(m.Tmux.State) || m.Busy && m.Visible)
 }
 
-func setupTmuxModel(r proto.SetupReport, err error) view.SetupTmux {
+func setupTmuxModel(r proto.SetupReport, err error, home string) view.SetupTmux {
 	m := view.SetupTmux{}
 	if err != nil {
 		m.SetupItem = setupFailed(err)
 		return m
 	}
-	found := false
 	for _, t := range r.Targets {
 		if t.Kind != proto.SetupTmux {
 			continue
 		}
-		if found || t.Agent != "" || !proto.ValidTmuxOptions(t.Options) || t.Path != "" && (!path.IsAbs(t.Path) || !proto.ValidSessionRoot(t.Path) || strings.Contains(t.Path, "*")) {
+		if t.Agent != "" || !proto.ValidTmuxOptions(t.Options) {
 			return view.SetupTmux{SetupItem: setupFailed(deploy.ErrSetupReport)}
 		}
-		found = true
-		switch t.Status {
-		case proto.SetupOK:
-			m.State = view.SetupComplete
-		case proto.SetupMissing, proto.SetupOutdated:
-			m.State = view.SetupPending
-		case proto.SetupConflict:
-			m.State, m.Failure = view.SetupConflict, view.SetupFailureConflict
-		case proto.SetupSkipped:
-			m.State = view.SetupUnavailable
-		default:
-			m.State, m.Failure = view.SetupFailed, view.SetupFailureConfiguration
+		f := setupFileModel(t, home)
+		if len(m.Files) == 0 {
+			m.SetupItem = f.SetupItem
+			if t.Status == proto.SetupSkipped {
+				m.State = view.SetupUnavailable
+			}
+			if t.Running != nil {
+				m.Running = *t.Running
+			}
 		}
-		m.Files = []view.SetupFile{{Kind: proto.SetupTmux, Path: t.Path, SetupItem: m.SetupItem, Options: slices.Clone(t.Options)}}
+		m.Files = append(m.Files, f)
 	}
-	if !found {
+	if len(m.Files) == 0 {
 		m.SetupItem = setupFailed(deploy.ErrSetupReport)
 	}
 	return m
@@ -515,6 +632,9 @@ func setupTmuxModel(r proto.SetupReport, err error) view.SetupTmux {
 
 // homePath writes a server path under home as "~/...", as the card shows it.
 func homePath(home, name string) string {
+	if home != "" && home != "/" && name == home {
+		return "~"
+	}
 	if home != "" && home != "/" && strings.HasPrefix(name, home+"/") {
 		return "~/" + name[len(home)+1:]
 	}

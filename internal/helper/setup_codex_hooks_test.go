@@ -211,7 +211,7 @@ func TestSetupCodexApproval(t *testing.T) {
 		t.Fatal(status, message)
 	}
 	setupTestMkdir(t, path.Join(dir, "config.toml"))
-	if status, message := setupCodexApproval(dir, helper, next, next); status != proto.SetupUntrusted || message != "cannot confirm approval in Codex config.toml" {
+	if status, message := setupCodexApproval(dir, helper, next, next); status != proto.SetupError || message != proto.SetupMessageNotRegular {
 		t.Fatal(status, message)
 	}
 }
@@ -331,7 +331,7 @@ func TestSetupCodexHooksLifecycle(t *testing.T) {
 	// is asked for until a check finds the handlers in place.
 	installed := setupTestRead(t, path.Join(dir, "hooks.json"))
 	setupTestWrite(t, path.Join(dir, "hooks.json"), `{}`)
-	if r = setupTestOK(t); r.Targets[1].Status != proto.SetupUntrusted || !r.Targets[1].Changed || setupTestRead(t, path.Join(dir, "hooks.json")) != installed {
+	if r = setupTestOK(t); r.Targets[1].Status != proto.SetupUntrusted || !r.Targets[1].Changed || !setupJSONEqual([]byte(setupTestRead(t, path.Join(dir, "hooks.json"))), []byte(installed)) {
 		t.Fatal(r)
 	}
 	if r = setupTestOK(t, "--check"); r.Targets[1].Status != proto.SetupOK {
@@ -386,7 +386,7 @@ func TestSetupFileApproval(t *testing.T) {
 							if string(old) != want {
 								t.Fatal("approval did not receive the content transformed")
 							}
-							return approval, "fixed approval message"
+							return approval, proto.SetupMessageCodexApprove
 						},
 					}
 					r := setupFile(proto.AgentCodex, name, mode, target)
@@ -412,7 +412,7 @@ func TestSetupFileApproval(t *testing.T) {
 					if calls != 1 || r.Status != wantStatus || r.Action != wantAction || r.Changed != changed {
 						t.Fatal(calls, r)
 					}
-					if (wantStatus == proto.SetupConflict || wantStatus == proto.SetupUntrusted) && r.Message != "fixed approval message" {
+					if (wantStatus == proto.SetupConflict || wantStatus == proto.SetupUntrusted) && r.Message != proto.SetupMessageCodexApprove {
 						t.Fatal(r)
 					}
 					data, err := os.ReadFile(name)

@@ -26,7 +26,7 @@ func (s *serveState) portsSnapshot(ctx context.Context, previous []proto.Port) (
 		if s.cli.env.ProcRoot == "" {
 			continue
 		}
-		f, err := os.Open(path.Join(s.cli.env.ProcRoot, "net", family))
+		f, err := openRegularFile(path.Join(s.cli.env.ProcRoot, "net", family))
 		if os.IsNotExist(err) {
 			continue
 		}

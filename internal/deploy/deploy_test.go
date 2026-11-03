@@ -11,7 +11,6 @@ import (
 	"net"
 	"os"
 	"path"
-	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -515,90 +514,6 @@ func TestRenameFallback(t *testing.T) {
 	mustWrite(t, f.file(proto.HelperName), "different", 0o755)
 	if !mustRun(t, f).Deployed {
 		t.Fatal("fallback did not replace helper")
-	}
-}
-
-func TestPath(t *testing.T) {
-	for _, names := range [][]string{nil, {".bashrc"}, {".zshrc"}, {".bashrc", ".zshrc"}} {
-		for _, content := range []string{"", "export TEST=1", "export TEST=1\n", pathBlock, "prefix " + pathMarker + "\n"} {
-			t.Run(fmt.Sprint(names)+fmt.Sprint(len(content)), func(t *testing.T) {
-				home := t.TempDir()
-				sc := sftpClient(t, home)
-				for _, name := range names {
-					mustWrite(t, path.Join(home, name), content, 0o640)
-				}
-				state, err := PathState(sc, home)
-				if err != nil || len(state.Added) != 0 {
-					t.Fatalf("state %+v %v", state, err)
-				}
-				wantPending := len(names)
-				if content == pathBlock {
-					wantPending = 0
-				}
-				if len(state.Pending) != wantPending {
-					t.Fatalf("pending %+v", state)
-				}
-				for _, name := range names {
-					b, _ := os.ReadFile(path.Join(home, name))
-					if string(b) != content {
-						t.Fatal("PathState wrote file")
-					}
-				}
-				r, err := AddToPath(sc, home)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if len(r.Missing) != 2-len(names) {
-					t.Fatalf("result %+v", r)
-				}
-				if content == pathBlock {
-					if !reflect.DeepEqual(r.Existing, names) {
-						t.Fatalf("existing %+v", r)
-					}
-				} else if !reflect.DeepEqual(r.Added, names) {
-					t.Fatalf("added %+v", r)
-				}
-				for _, name := range names {
-					want := content
-					if content != pathBlock {
-						if content != "" && !strings.HasSuffix(content, "\n") {
-							want += "\n"
-						}
-						want += pathBlock
-					}
-					b, _ := os.ReadFile(path.Join(home, name))
-					if string(b) != want {
-						t.Fatalf("content %q, want %q", b, want)
-					}
-					checkMode(t, path.Join(home, name), 0o640)
-				}
-				r, err = AddToPath(sc, home)
-				if err != nil || len(r.Added) != 0 || len(r.Existing) != len(names) {
-					t.Fatalf("repeat %+v %v", r, err)
-				}
-			})
-		}
-	}
-}
-
-func TestPathSymlinkAndLimit(t *testing.T) {
-	home := t.TempDir()
-	sc := sftpClient(t, home)
-	target := path.Join(home, "dotfiles")
-	mustWrite(t, target, "original", 0o644)
-	if err := os.Symlink(target, path.Join(home, ".bashrc")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := AddToPath(sc, home); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := os.ReadFile(target)
-	if string(b) != "original\n"+pathBlock {
-		t.Fatalf("symlink target %q", b)
-	}
-	mustWrite(t, target, strings.Repeat("x", (1<<20)+1), 0o644)
-	if _, err := AddToPath(sc, home); err == nil {
-		t.Fatal("accepted oversized rc")
 	}
 }
 

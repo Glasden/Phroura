@@ -5,7 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"strings"
+
+	"phroura/internal/proto"
 )
 
 type setupMember struct {
@@ -18,7 +19,7 @@ type setupMember struct {
 type setupObject []setupMember
 
 func setupReadObject(data []byte) (setupObject, error) {
-	bad := errors.New("invalid JSON object or duplicate keys in settings")
+	bad := errors.New(proto.SetupMessageInvalidTarget)
 	d := json.NewDecoder(bytes.NewReader(data))
 	if token, err := d.Token(); err != nil || token != json.Delim('{') {
 		return nil, bad
@@ -85,25 +86,16 @@ func (o setupObject) raw() []byte {
 // setupHookFile is an agent's JSON hooks file as setupMergeHooks edits it:
 // {"hooks": {"<event>": [{"hooks": [<handler>, ...]}, ...]}}.
 type setupHookFile struct {
-	agent  string      // in fixed diagnostics only
 	events []hookEvent // events given a group of ours, in order
 	owned  func(command string) bool
 	group  json.RawMessage // appended to an event without an owned handler
 	// strict refuses, as conflicts, what makes the agent drop the whole
 	// file (Codex): top-level keys other than description and hooks, and
-	// handler types it does not know, in any event, not only ours. It also
-	// keeps the user's bytes in an event it appends to, where json.Marshal
-	// would HTML-escape them.
+	// handler types it does not know, in any event, not only ours.
 	strict bool
 }
 
-func setupClaudeHooks(old []byte) ([]byte, error) {
-	return setupMergeHooks(old, setupHookFile{
-		agent: "Claude", events: claudeHookEvents,
-		owned: func(command string) bool { return strings.Contains(command, "phroura hook claude") },
-		group: json.RawMessage(`{"hooks":[{"type":"command","command":"$HOME/.phroura/bin/phroura hook claude"}]}`),
-	})
-}
+func setupClaudeHooks(old []byte) ([]byte, error) { return setupMergeHooks(old, setupClaudeHookFile()) }
 
 // setupMergeHooks appends f's group to each of its events that has no
 // handler of ours, and never changes, removes or reorders what is there:
@@ -111,104 +103,39 @@ func setupClaudeHooks(old []byte) ([]byte, error) {
 // Only the edited object levels are decoded, so user values keep their
 // key order.
 func setupMergeHooks(old []byte, f setupHookFile) ([]byte, error) {
-	if len(old) == 0 {
-		// Empty existing files are invalid JSON; the caller distinguishes a
-		// missing file by supplying {} (see setupFile).
-		return nil, errors.New("invalid JSON settings")
-	}
-	root, err := setupReadObject(old)
-	if err != nil {
-		return nil, err
-	}
-	if f.strict {
-		for _, member := range root {
-			if member.key != "description" && member.key != "hooks" {
-				return nil, setupConflict("unsupported " + f.agent + " hooks top-level key")
-			}
-		}
-	}
-	hooks := setupObject{}
-	if raw := root.get("hooks"); raw != nil {
-		hooks, err = setupReadObject(raw)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if f.strict {
-		for _, member := range hooks {
-			if _, _, _, err := setupHookEntries(member.value, f); err != nil {
-				return nil, err
-			}
-		}
-	}
-	changed := false
-	for _, hook := range f.events {
-		entries := []json.RawMessage{}
-		found := -1
-		if raw := hooks.get(hook.Name); raw != nil {
-			entries, found, _, err = setupHookEntries(raw, f)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if found >= 0 {
-			continue
-		}
-		entries = append(entries, f.group)
-		raw, _ := json.Marshal(entries)
-		if f.strict {
-			raw = []byte("[")
-			for i, entry := range entries {
-				if i > 0 {
-					raw = append(raw, ',')
-				}
-				raw = append(raw, entry...)
-			}
-			raw = append(raw, ']')
-		}
-		hooks.set(hook.Name, raw)
-		changed = true
-	}
-	if !changed {
-		return old, nil
-	}
-	root.set("hooks", hooks.raw())
-	var formatted bytes.Buffer
-	if err := json.Indent(&formatted, root.raw(), "", "  "); err != nil {
-		return nil, errors.New("cannot format " + f.agent + " settings")
-	}
-	return append(formatted.Bytes(), '\n'), nil
+	next, _, err := setupPlanHooks(old, f, false)
+	return next, err
 }
 
 // setupHookEntries checks an event's groups and returns them with the
 // position of the first handler of ours, or -1, -1: Codex's approval keys
 // name it by group and handler.
 func setupHookEntries(raw json.RawMessage, f setupHookFile) (entries []json.RawMessage, group, handler int, err error) {
-	invalid := func(what string) ([]json.RawMessage, int, int, error) {
-		return nil, -1, -1, errors.New("invalid " + f.agent + " hook " + what)
+	invalid := func() ([]json.RawMessage, int, int, error) {
+		return nil, -1, -1, errors.New(proto.SetupMessageInvalidTarget)
 	}
 	if json.Unmarshal(raw, &entries) != nil || entries == nil {
-		return invalid("event array")
+		return invalid()
 	}
 	group, handler = -1, -1
 	for i, entry := range entries {
 		g, err := setupReadObject(entry)
 		if err != nil {
-			return invalid("group")
+			return invalid()
 		}
 		var handlers []json.RawMessage
 		if json.Unmarshal(g.get("hooks"), &handlers) != nil || handlers == nil {
-			return invalid("command array")
+			return invalid()
 		}
 		for j, raw := range handlers {
 			h, err := setupReadObject(raw)
 			if err != nil {
-				return invalid("command")
+				return invalid()
 			}
 			var text string
 			if value := h.get("command"); value != nil {
 				if json.Unmarshal(value, &text) != nil || f.strict && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-					return invalid("command string")
+					return invalid()
 				}
 			}
 			if f.strict {
@@ -217,7 +144,7 @@ func setupHookEntries(raw json.RawMessage, f setupHookFile) (entries []json.RawM
 				switch kind {
 				case "command", "mcp_tool", "prompt", "agent":
 				default:
-					return nil, -1, -1, setupConflict("unsupported " + f.agent + " hook type")
+					return nil, -1, -1, setupConflict(proto.SetupMessageCodexHookType)
 				}
 			}
 			if group < 0 && f.owned(text) {

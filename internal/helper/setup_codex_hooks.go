@@ -31,9 +31,9 @@ func setupCodexCommand(helper string) string {
 // released: any change to it voids the user's approval (ADR-0009).
 func setupCodexHookFile(helper string) setupHookFile {
 	command := setupCodexCommand(helper)
-	quoted, _ := json.Marshal(command)
+	quoted := setupJSONEncode(command)
 	return setupHookFile{
-		agent: "Codex", events: codexHookEvents, strict: true,
+		events: codexHookEvents, strict: true,
 		owned: func(text string) bool { return strings.Contains(text, "phroura hook codex") || text == command },
 		group: json.RawMessage(`{"hooks":[{"type":"command","command":` + string(quoted) + `,"timeout":3}]}`),
 	}
@@ -50,7 +50,7 @@ func setupCodexHooks(old []byte, helper string) ([]byte, error) {
 func setupCodexJSONKeys(data []byte) error {
 	data = bytes.TrimSpace(data)
 	if len(data) == 0 {
-		return errors.New("invalid JSON settings")
+		return errors.New(proto.SetupMessageInvalidTarget)
 	}
 	switch data[0] {
 	case '{':
@@ -66,7 +66,7 @@ func setupCodexJSONKeys(data []byte) error {
 	case '[':
 		var values []json.RawMessage
 		if json.Unmarshal(data, &values) != nil {
-			return errors.New("invalid JSON settings")
+			return errors.New(proto.SetupMessageInvalidTarget)
 		}
 		for _, value := range values {
 			if err := setupCodexJSONKeys(value); err != nil {
@@ -199,7 +199,7 @@ type setupCodexTrust struct{ hash, disabled, opaque bool }
 // cannot read is an error, so that approval stays unknown.
 func setupCodexReadConfig(data []byte) (setupCodexConfig, error) {
 	c := setupCodexConfig{trust: map[string]setupCodexTrust{}}
-	unreadable := errors.New("cannot safely read Codex approval tables")
+	unreadable := errors.New(proto.SetupMessageInvalidTarget)
 	state := setupTOMLState{}
 	var table []string
 	for _, line := range strings.Split(string(bytes.TrimPrefix(data, utf8BOM)), "\n") {
@@ -285,11 +285,14 @@ func (c *setupCodexConfig) mark(key string, f func(*setupCodexTrust)) {
 // next, the hooks.json about to be written over old, from config.toml
 // alone: it never computes Codex's hash, so it fails closed.
 func setupCodexApproval(dir, helper string, old, next []byte) (string, string) {
-	const unknown = "cannot confirm approval in Codex config.toml"
-	const approve = "approve in Codex /hooks"
-	f, err := os.Open(path.Join(dir, "config.toml"))
+	const unknown = proto.SetupMessageCodexUnknown
+	const approve = proto.SetupMessageCodexApprove
+	f, err := openRegularFile(path.Join(dir, "config.toml"))
 	if os.IsNotExist(err) {
 		return proto.SetupUntrusted, approve
+	}
+	if errors.Is(err, errNotRegularFile) {
+		return proto.SetupError, proto.SetupMessageNotRegular
 	}
 	if err != nil {
 		return proto.SetupUntrusted, unknown
@@ -301,13 +304,13 @@ func setupCodexApproval(dir, helper string, old, next []byte) (string, string) {
 	}
 	config, err := setupCodexReadConfig(data)
 	if config.off {
-		return proto.SetupConflict, "hooks are turned off in Codex config.toml"
+		return proto.SetupConflict, proto.SetupMessageCodexHooksOff
 	}
 	if err != nil || config.opaque {
 		return proto.SetupUntrusted, unknown
 	}
 	// /proc resolves directory symlinks without resolving hooks.json itself.
-	d, err := os.Open(dir)
+	d, err := openDirectory(dir)
 	if err != nil {
 		return proto.SetupUntrusted, unknown
 	}
@@ -343,7 +346,7 @@ func setupCodexApproval(dir, helper string, old, next []byte) (string, string) {
 			return proto.SetupUntrusted, unknown
 		}
 		if trust.disabled {
-			return proto.SetupUntrusted, "turned off in Codex /hooks"
+			return proto.SetupUntrusted, proto.SetupMessageCodexOff
 		}
 		// A handler this write adds was approved by no one: the trust kept
 		// at its place is a former handler's.

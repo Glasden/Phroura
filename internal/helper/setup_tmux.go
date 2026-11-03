@@ -25,48 +25,7 @@ func tmuxSetupBlock() string {
 // Offsets cover only the marker text, retaining indentation and the end
 // marker's trailing whitespace/line ending outside the replacement.
 func tmuxSetupMarkers(old []byte) (begin, end int, err error) {
-	begin, end = -1, -1
-	offset := 0
-	for _, line := range bytes.SplitAfter(old, []byte("\n")) {
-		text := strings.TrimSuffix(string(line), "\n")
-		marker := strings.TrimSpace(text)
-		if strings.Contains(text, tmuxSetupBegin) && marker != tmuxSetupBegin || strings.Contains(text, tmuxSetupEnd) && marker != tmuxSetupEnd {
-			return -1, -1, errors.New("invalid markers")
-		}
-		if marker == tmuxSetupBegin {
-			if begin >= 0 || end >= 0 {
-				return -1, -1, errors.New("invalid markers")
-			}
-			begin = offset + strings.Index(text, tmuxSetupBegin)
-		}
-		if marker == tmuxSetupEnd {
-			if begin < 0 || end >= 0 {
-				return -1, -1, errors.New("invalid markers")
-			}
-			end = offset + strings.Index(text, tmuxSetupEnd) + len(tmuxSetupEnd)
-		}
-		offset += len(line)
-	}
-	if (begin < 0) != (end < 0) {
-		return -1, -1, errors.New("invalid markers")
-	}
-	return
-}
-
-func tmuxSetupNext(old []byte, begin, end int) []byte {
-	block := []byte(tmuxSetupBlock())
-	if begin >= 0 {
-		next := append(bytes.Clone(old[:begin]), block...)
-		return append(next, old[end:]...)
-	}
-	next := bytes.Clone(old)
-	if len(next) > 0 {
-		if next[len(next)-1] != '\n' {
-			next = append(next, '\n')
-		}
-		next = append(next, '\n')
-	}
-	return append(append(next, block...), '\n')
+	return setupMarkers(old, tmuxSetupBegin, tmuxSetupEnd, false)
 }
 
 func tmuxCompatible(name, value string) bool {
@@ -120,7 +79,7 @@ func tmuxSetupWords(config []byte) ([][]string, error) {
 		r := runes[i]
 		if r == '\\' && quote != '\'' {
 			if i+1 == len(runes) {
-				return nil, errors.New("invalid tmux statement")
+				return nil, errors.New(proto.SetupMessageInvalidTarget)
 			}
 			i++
 			word.WriteRune(runes[i])
@@ -148,7 +107,7 @@ func tmuxSetupWords(config []byte) ([][]string, error) {
 		}
 	}
 	if quote != 0 {
-		return nil, errors.New("invalid tmux statement")
+		return nil, errors.New(proto.SetupMessageInvalidTarget)
 	}
 	finishStatement()
 	return statements, nil
@@ -260,99 +219,104 @@ type tmuxSetupState struct {
 	old            []byte
 	begin, end     int
 	ready, running bool
+	info           os.FileInfo
+	loaded         bool
 	effective      map[string]bool
 }
 
+func (c *cli) tmuxSetupCandidates(home string) []string {
+	names := []string{path.Join(home, ".tmux.conf")}
+	if xdg := c.env.getenv("XDG_CONFIG_HOME"); path.IsAbs(xdg) {
+		names = append(names, path.Join(xdg, "tmux/tmux.conf"))
+	}
+	names = append(names, path.Join(home, ".config/tmux/tmux.conf"))
+	var result []string
+	seen := map[string]bool{}
+	for _, n := range names {
+		if !seen[n] {
+			seen[n] = true
+			result = append(result, n)
+		}
+	}
+	return result
+}
 func (c *cli) checkTmuxSetup(home string) (s tmuxSetupState) {
 	s.target = proto.SetupTarget{Kind: proto.SetupTmux, Status: proto.SetupError, Action: proto.SetupNone, Options: []string{}}
+	defer func() { running := s.running; s.target.Running = &running }()
+	candidates := c.tmuxSetupCandidates(home)
+	existing := ""
+	for _, name := range candidates {
+		if _, err := os.Lstat(name); !os.IsNotExist(err) {
+			existing = name
+			break
+		}
+	}
+	s.target.Path = existing
 	fail := func(message string) tmuxSetupState { s.target.Message = message; return s }
 	executable, err := findExecutable(c.env, "tmux")
 	if err != nil {
-		s.target.Status, s.target.Message = proto.SetupSkipped, "tmux not installed"
+		s.target.Status, s.target.Message = proto.SetupSkipped, proto.SetupMessageTmuxMissing
 		return s
 	}
 	version, err := runCommand(context.Background(), executable, "-V")
 	if err != nil {
-		return fail("could not determine tmux version")
+		return fail(proto.SetupMessageTmuxVersion)
 	}
 	var major, minor int
 	versionText, ok := strings.CutPrefix(strings.TrimSpace(string(version)), "tmux ")
 	if !ok {
-		return fail("could not determine tmux version")
+		return fail(proto.SetupMessageTmuxVersion)
 	}
 	if versionText == "master" {
 		major, minor = 3, 3
 	} else if _, err := fmt.Sscanf(strings.TrimPrefix(versionText, "next-"), "%d.%d", &major, &minor); err != nil {
-		return fail("could not determine tmux version")
+		return fail(proto.SetupMessageTmuxVersion)
 	}
 	if major < 3 || major == 3 && minor < 3 {
-		s.target.Status, s.target.Message = proto.SetupSkipped, "tmux 3.3 or later required"
+		s.target.Status, s.target.Message = proto.SetupSkipped, proto.SetupMessageTmuxTooOld
 		return s
 	}
-	s.target.Path = path.Join(home, ".tmux.conf")
-	candidates := []string{s.target.Path}
-	if xdg := c.env.getenv("XDG_CONFIG_HOME"); path.IsAbs(xdg) {
-		candidates = append(candidates, path.Join(xdg, "tmux/tmux.conf"))
-	}
-	candidates = append(candidates, path.Join(home, ".config/tmux/tmux.conf"))
-	for _, name := range candidates {
-		if _, err := os.Lstat(name); !os.IsNotExist(err) {
-			s.target.Path = name
-			break
-		}
+	if existing == "" {
+		s.target.Path = candidates[0]
 	}
 	s.resolved, err = setupResolve(s.target.Path)
+	if link, e := os.Lstat(s.target.Path); e == nil && link.Mode()&os.ModeSymlink != 0 {
+		s.target.Resolved = setupRealFile(s.resolved)
+	}
 	if err != nil {
-		return fail("cannot resolve target file or symbolic link")
+		return fail(proto.SetupMessageResolve)
 	}
 	missing := false
 	info, err := os.Stat(s.resolved)
+	s.info = info
 	if os.IsNotExist(err) {
 		missing = true
 	} else if err != nil {
-		return fail("cannot read target file")
+		return fail(proto.SetupMessageRead)
 	} else {
 		if !info.Mode().IsRegular() {
-			return fail("target is not a regular file")
+			return fail(proto.SetupMessageNotRegular)
 		}
 		if info.Size() > tmuxSetupLimit {
-			return fail("target file exceeds size limit")
+			return fail(proto.SetupMessageSizeLimit)
 		}
-		f, err := os.Open(s.resolved)
+		f, err := openRegularFile(s.resolved)
+		if errors.Is(err, errNotRegularFile) {
+			return fail(proto.SetupMessageNotRegular)
+		}
 		if err != nil {
-			return fail("cannot read target file")
+			return fail(proto.SetupMessageRead)
 		}
 		defer f.Close()
 		s.old, err = io.ReadAll(io.LimitReader(f, tmuxSetupLimit+1))
 		if err != nil {
-			return fail("cannot read target file")
+			return fail(proto.SetupMessageRead)
 		}
 		if len(s.old) > tmuxSetupLimit {
-			return fail("target file exceeds size limit")
+			return fail(proto.SetupMessageSizeLimit)
 		}
 	}
-	s.begin, s.end, err = tmuxSetupMarkers(s.old)
-	if err != nil {
-		return fail("invalid phroura tmux markers")
-	}
-	s.ready = s.begin >= 0 && string(s.old[s.begin:s.end]) == tmuxSetupBlock()
-	before, after := s.old, []byte(nil)
-	if s.begin >= 0 {
-		before, after = s.old[:s.begin], s.old[s.end:]
-	}
-	provided, conflicts, err := tmuxSetupUserOptions(before, after, s.begin >= 0)
-	if err != nil {
-		return fail("could not parse tmux configuration")
-	}
-	for _, o := range proto.TmuxRecommended {
-		if conflicts[o.Name] {
-			s.target.Options = append(s.target.Options, o.Name)
-		}
-	}
-	if len(s.target.Options) > 0 {
-		s.target.Status, s.target.Message = proto.SetupConflict, "conflicting tmux options"
-		return s
-	}
+	s.loaded = true
 	s.effective = map[string]bool{}
 	for _, o := range proto.TmuxRecommended {
 		scope := "-gv"
@@ -373,22 +337,44 @@ func (c *cli) checkTmuxSetup(home string) (s tmuxSetupState) {
 		}
 		s.running = true
 		if err != nil {
-			return fail("could not read running tmux options")
+			return fail(proto.SetupMessageTmuxRead)
 		}
 		s.effective[o.Name] = tmuxCompatible(o.Name, strings.TrimSpace(string(out)))
+	}
+	s.begin, s.end, err = tmuxSetupMarkers(s.old)
+	if err != nil {
+		return fail(proto.SetupMessageTmuxMarkers)
+	}
+	s.ready = s.begin >= 0 && string(s.old[s.begin:s.end]) == strings.ReplaceAll(tmuxSetupBlock(), "\n", setupNewline(s.old))
+	before, after := s.old, []byte(nil)
+	if s.begin >= 0 {
+		before, after = s.old[:s.begin], s.old[s.end:]
+	}
+	provided, conflicts, err := tmuxSetupUserOptions(before, after, s.begin >= 0)
+	if err != nil {
+		return fail(proto.SetupMessageTmuxParse)
+	}
+	for _, o := range proto.TmuxRecommended {
+		if conflicts[o.Name] {
+			s.target.Options = append(s.target.Options, o.Name)
+		}
+	}
+	if len(s.target.Options) > 0 {
+		s.target.Status, s.target.Message = proto.SetupConflict, proto.SetupMessageTmuxConflict
+		return s
 	}
 	for _, o := range proto.TmuxRecommended {
 		if !(s.ready || provided[o.Name]) || s.running && !s.effective[o.Name] {
 			s.target.Options = append(s.target.Options, o.Name)
 		}
 	}
-	s.target.Status, s.target.Message = proto.SetupOK, "already configured"
+	s.target.Status, s.target.Message = proto.SetupOK, proto.SetupMessageAlreadyConfigured
 	if len(s.target.Options) > 0 || s.begin >= 0 && !s.ready {
-		s.target.Status, s.target.Action, s.target.Message = proto.SetupMissing, proto.SetupUpdate, "configuration missing"
+		s.target.Status, s.target.Action, s.target.Message = proto.SetupMissing, proto.SetupUpdate, proto.SetupMessageConfigurationMissing
 		if missing {
-			s.target.Action, s.target.Message = proto.SetupCreate, "file missing"
+			s.target.Action, s.target.Message = proto.SetupCreate, proto.SetupMessageFileMissing
 		} else if s.begin >= 0 && !s.ready || tmuxFileReady(s.ready, provided) {
-			s.target.Status, s.target.Message = proto.SetupOutdated, "update required"
+			s.target.Status, s.target.Message = proto.SetupOutdated, proto.SetupMessageUpdateRequired
 		}
 	}
 	return s
@@ -404,40 +390,228 @@ func tmuxFileReady(block bool, provided map[string]bool) bool {
 }
 
 func (c *cli) setupTmux(home, mode string) proto.SetupTarget {
+	return c.setupTmuxTargets(home, mode, nil)[0]
+}
+
+func (c *cli) setupTmuxTargets(home, mode string, expectations map[string]string) []proto.SetupTarget {
 	s := c.checkTmuxSetup(home)
-	if mode != proto.SetupApply || (s.target.Status != proto.SetupMissing && s.target.Status != proto.SetupOutdated) {
-		return s.target
-	}
-	t := s.target
-	if !s.ready {
-		next := tmuxSetupNext(s.old, s.begin, s.end)
-		if len(next) > tmuxSetupLimit {
-			t.Status, t.Message, t.Options = proto.SetupError, "target file exceeds size limit", []string{}
-			return t
-		}
-		if err := setupWrite(s.resolved, next); err != nil {
-			t.Status, t.Message, t.Options = proto.SetupError, "cannot atomically write target file", []string{}
-			return t
-		}
-		t.Changed = true
-	}
-	if s.running {
-		for _, o := range proto.TmuxRecommended {
-			if s.effective[o.Name] {
+	candidates := c.tmuxSetupCandidates(home)
+	if mode == proto.SetupRemove {
+		var result []proto.SetupTarget
+		for _, name := range candidates {
+			resolved, err := setupResolve(name)
+			if err != nil {
+				if _, e := os.Lstat(name); e == nil {
+					t := setupFile("", name, mode, setupTarget{Kind: proto.SetupTmux, Plan: setupTmuxPlan}, expectations[name])
+					t.Running = s.target.Running
+					t.Options = []string{}
+					result = append(result, t)
+				}
 				continue
 			}
-			executable, err := findExecutable(c.env, "tmux")
-			if err == nil {
-				t.Changed = true
-				_, err = runCommand(context.Background(), executable, "-L", "default", "set-option", o.Flags, o.Name, o.Value)
-			}
+			data, err := setupReadLimited(resolved)
 			if err != nil {
-				t.Status, t.Message, t.Options = proto.SetupError, "could not apply to the running tmux server", []string{}
-				return t
+				if !os.IsNotExist(err) {
+					t := setupFile("", name, mode, setupTarget{Kind: proto.SetupTmux, Plan: setupTmuxPlan}, expectations[name])
+					t.Running = s.target.Running
+					t.Options = []string{}
+					result = append(result, t)
+				}
+				continue
+			}
+			if !bytes.Contains(data, []byte(tmuxSetupBegin)) && !bytes.Contains(data, []byte(tmuxSetupEnd)) {
+				continue
+			}
+			t := setupFile("", name, mode, setupTarget{Kind: proto.SetupTmux, Plan: setupTmuxPlan}, expectations[name])
+			t.Running = s.target.Running
+			t.Options = []string{}
+			result = append(result, t)
+		}
+		return result
+	}
+	t := s.target
+	check := mode == proto.SetupCheck || mode == proto.SetupDryRun
+	t.Add = []proto.SetupChange{}
+	if check {
+		t.Remove = []proto.SetupChange{}
+	}
+	// The reverse plan is independent of tmux's executable, conflicts and
+	// runtime values. No command is executed while computing it.
+	var removals []proto.SetupChange
+	if t.Path != "" {
+		old := s.old
+		var readErr error
+		if !s.loaded {
+			resolved, err := setupResolve(t.Path)
+			if err != nil {
+				readErr = err
+			} else {
+				old, readErr = setupReadLimited(resolved)
+			}
+		}
+		if readErr != nil && !os.IsNotExist(readErr) {
+			t.Status, t.Message = proto.SetupError, setupMessage(readErr)
+		} else if readErr == nil {
+			var err error
+			_, removals, err = setupTmuxPlan(old, true)
+			if err != nil {
+				t.Status, t.Message = proto.SetupError, proto.SetupMessageInvalidTarget
 			}
 		}
 	}
-	checked := c.checkTmuxSetup(home).target
-	checked.Changed, checked.Action = t.Changed, t.Action
-	return checked
+	if check && t.Status != proto.SetupError {
+		t.Remove = append(t.Remove, removals...)
+	}
+	var next []byte
+	var additions []proto.SetupChange
+	if t.Status == proto.SetupMissing || t.Status == proto.SetupOutdated {
+		if !s.ready {
+			var err error
+			next, additions, err = setupTmuxPlan(s.old, false)
+			if err != nil {
+				t.Status, t.Message = proto.SetupError, setupMessage(err)
+			}
+			if s.info == nil {
+				additions = []proto.SetupChange{{Op: proto.SetupOpCreate, Text: tmuxSetupBlock() + "\n"}}
+			}
+			if len(next) > tmuxSetupLimit {
+				t.Status, t.Message, t.Options = proto.SetupError, proto.SetupMessageSizeLimit, []string{}
+			}
+		}
+		if s.running {
+			for _, o := range proto.TmuxRecommended {
+				if !s.effective[o.Name] {
+					value := o.Value
+					if !setupCodexSafeHelper.MatchString(value) {
+						value = "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+					}
+					additions = append(additions, proto.SetupChange{Op: proto.SetupOpRun, Text: "tmux set-option " + o.Flags + " " + o.Name + " " + value})
+				}
+			}
+		}
+	}
+	if !proto.ValidSetupChanges(additions) || !proto.ValidSetupChanges(removals) {
+		t.Status, t.Message = proto.SetupError, proto.SetupMessageTooManyChanges
+		t.Add = []proto.SetupChange{}
+		if check {
+			t.Remove = []proto.SetupChange{}
+		}
+	}
+	if check && t.Status != proto.SetupError {
+		t.Add = append(t.Add, additions...)
+	}
+	if t.Status == proto.SetupError && check {
+		t.Remove = []proto.SetupChange{}
+	}
+	if mode == proto.SetupApply {
+		if want, ok := expectations[t.Path]; ok && proto.SetupDigest(additions) != want {
+			t.Status, t.Message, t.Action = proto.SetupConflict, proto.SetupMessageChangedSinceCheck, proto.SetupNone
+		} else if t.Status == proto.SetupMissing || t.Status == proto.SetupOutdated {
+			failed := false
+			if next != nil {
+				if err := setupWriteChecked(s.resolved, next, s.info); err != nil {
+					t.Status, t.Message, t.Options = proto.SetupError, setupMessage(err), []string{}
+					failed = true
+				} else {
+					t.Changed = true
+					for _, ch := range additions {
+						if ch.Op != proto.SetupOpRun {
+							t.Add = append(t.Add, ch)
+						}
+					}
+				}
+			}
+			if !failed && s.running {
+				for _, o := range proto.TmuxRecommended {
+					if s.effective[o.Name] {
+						continue
+					}
+					executable, err := findExecutable(c.env, "tmux")
+					if err == nil {
+						_, err = runCommand(context.Background(), executable, "-L", "default", "set-option", o.Flags, o.Name, o.Value)
+					}
+					if err != nil {
+						t.Status, t.Message, t.Options = proto.SetupError, proto.SetupMessageTmuxApply, []string{}
+						failed = true
+						break
+					}
+					t.Changed = true
+					for _, ch := range additions {
+						if ch.Op == proto.SetupOpRun && strings.Contains(ch.Text, " "+o.Name+" ") {
+							t.Add = append(t.Add, ch)
+						}
+					}
+				}
+			}
+			if !failed {
+				checked := c.checkTmuxSetup(home).target
+				checked.Changed, checked.Action, checked.Add = t.Changed, t.Action, t.Add
+				t = checked
+			}
+		}
+	}
+	result := []proto.SetupTarget{t}
+	for _, name := range candidates {
+		if name == t.Path {
+			continue
+		}
+		resolved, err := setupResolve(name)
+		if err != nil {
+			continue
+		}
+		old, err := setupReadLimited(resolved)
+		if err != nil {
+			if !os.IsNotExist(err) {
+				extra := proto.SetupTarget{Kind: proto.SetupTmux, Path: name, Status: proto.SetupError, Action: proto.SetupNone, Message: setupMessage(err), Running: t.Running, Options: []string{}, Add: []proto.SetupChange{}}
+				if check {
+					extra.Remove = []proto.SetupChange{}
+				}
+				result = append(result, extra)
+			}
+			continue
+		}
+		if !bytes.Contains(old, []byte(tmuxSetupBegin)) && !bytes.Contains(old, []byte(tmuxSetupEnd)) {
+			continue
+		}
+		extra := setupFile("", name, mode, setupTarget{Kind: proto.SetupTmux, Plan: func(old []byte, remove bool) ([]byte, []proto.SetupChange, error) {
+			if remove {
+				return setupTmuxPlan(old, true)
+			}
+			return old, nil, nil
+		}}, expectations[name])
+		extra.Running = t.Running
+		extra.Options = []string{}
+		if extra.Status == proto.SetupOK {
+			extra.Status, extra.Action, extra.Message = proto.SetupOK, proto.SetupNone, proto.SetupMessageAnotherConfig
+		}
+		if !check {
+			extra.Add = []proto.SetupChange{}
+			extra.Remove = nil
+		}
+		result = append(result, extra)
+	}
+	return result
+}
+
+func setupReadLimited(name string) ([]byte, error) {
+	f, err := openRegularFile(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New(proto.SetupMessageNotRegular)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, tmuxSetupLimit+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > tmuxSetupLimit {
+		return nil, errors.New(proto.SetupMessageSizeLimit)
+	}
+	return data, nil
 }

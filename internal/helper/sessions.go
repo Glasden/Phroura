@@ -186,7 +186,7 @@ func (s *sessionScan) readDir(name string, visit func(os.DirEntry)) {
 	if s.ctx.Err() != nil || s.entries >= sessionMaxEntries {
 		return
 	}
-	f, err := os.Open(name)
+	f, err := openDirectory(name)
 	if err != nil {
 		return
 	}
@@ -335,7 +335,7 @@ func (s *sessionScan) readWindows(name string, size int64, window int, both bool
 	if s.ctx.Err() != nil {
 		return nil, nil, false
 	}
-	f, err := os.Open(name)
+	f, err := openRegularFile(name)
 	if err != nil {
 		return nil, nil, false
 	}

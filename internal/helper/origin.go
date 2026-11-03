@@ -135,7 +135,7 @@ func readArgv(name string) []string {
 // readFileLimit reads at most limit bytes of a file. Files in /proc
 // report size 0, so it reads to the end rather than trusting the size.
 func readFileLimit(name string, limit int64) ([]byte, error) {
-	f, err := os.Open(name)
+	f, err := openRegularFile(name)
 	if err != nil {
 		return nil, err
 	}

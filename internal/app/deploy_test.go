@@ -20,7 +20,7 @@ import (
 func deployApp(t *testing.T, fn func(context.Context, *ssh.Client, func(deploy.Progress)) (deploy.Result, error)) (*App, *fakePlatform, *connection) {
 	t.Helper()
 	p := &fakePlatform{}
-	a := New(Options{Host: "test", Platform: p, Deploy: fn, SetupPath: idleSetupPath, SetupAgent: idleSetupAgent})
+	a := New(Options{Host: "test", Platform: p, Deploy: fn, SetupExec: idleSetupExec})
 	ctx, cancel := context.WithCancel(a.ctx)
 	c := &connection{ctx: ctx, cancel: cancel, tunnels: tunnel.New(nil, nil)}
 	a.current = c

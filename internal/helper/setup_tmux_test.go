@@ -535,7 +535,7 @@ func TestSetupTmuxCRLFReplacementPreservesOutsideBytes(t *testing.T) {
 	original := prefix + tmuxSetupBegin + " \t\r\nold block\r\n  " + tmuxSetupEnd + suffix
 	setupTestWrite(t, name, original)
 	code, item := runTmuxSetup(t, env)
-	want := prefix + tmuxSetupBlock() + suffix
+	want := prefix + strings.ReplaceAll(tmuxSetupBlock(), "\n", "\r\n") + suffix
 	if code != 0 || item.Status != proto.SetupOK || !item.Changed || setupTestRead(t, name) != want {
 		t.Fatal(code, item, setupTestRead(t, name))
 	}

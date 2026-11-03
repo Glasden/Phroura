@@ -278,7 +278,7 @@ func (c *cli) version(args []string) int {
 
 // executableSHA256 hashes the running inode, even after its path is replaced.
 func executableSHA256() string {
-	f, err := os.Open("/proc/self/exe")
+	f, err := openRegularFile("/proc/self/exe")
 	if err != nil {
 		return ""
 	}

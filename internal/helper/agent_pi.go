@@ -27,16 +27,17 @@ func piExtension() []byte {
 func setupPiExtension(old []byte) ([]byte, error) {
 	marker, _, _ := bytes.Cut(piExtensionTemplate, []byte{'\n'})
 	first, _, _ := bytes.Cut(old, []byte{'\n'})
+	first = bytes.TrimSuffix(first, []byte("\r"))
 	if !bytes.Equal(first, marker) {
-		return nil, setupConflict("existing extensions/phroura.ts was not written by phroura; rename or remove it")
+		return nil, setupConflict(proto.SetupMessagePiConflict)
 	}
 	return piExtension(), nil
 }
 
 func (piAgent) SetupTargets(_ string, _ setupEnv) []setupTarget {
 	return []setupTarget{
-		{Kind: proto.SetupHooks, Name: "extensions/phroura.ts", Missing: piExtension(), Transform: setupPiExtension},
-		{Kind: proto.SetupDocs, Name: "skills/phroura/SKILL.md", Transform: func([]byte) ([]byte, error) { return setupSkill, nil }},
+		{Kind: proto.SetupHooks, DeleteFile: true, Name: "extensions/phroura.ts", Missing: piExtension(), Transform: setupPiExtension},
+		{Kind: proto.SetupDocs, DeleteFile: true, Name: "skills/phroura/SKILL.md", Transform: func([]byte) ([]byte, error) { return setupSkill, nil }},
 	}
 }
 

@@ -13,7 +13,7 @@ func (s *serveState) logDirectory(create bool) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	parent, err := os.Open(home)
+	parent, err := openDirectory(home)
 	if err != nil {
 		return nil, err
 	}

@@ -61,9 +61,8 @@ type Options struct {
 	Connected func()
 	// Deploy overrides helper setup. Nil uses embedded builds and BinDir.
 	Deploy func(context.Context, *ssh.Client, func(deploy.Progress)) (deploy.Result, error)
-	// SetupPath and SetupAgent override first-setup I/O for tests.
-	SetupPath          func(context.Context, *ssh.Client, string, bool) (deploy.PathResult, error)
-	SetupAgent         func(context.Context, *ssh.Client, string, deploy.SetupOptions) (proto.SetupReport, error)
+	// SetupExec overrides setup exec for tests.
+	SetupExec          func(context.Context, *ssh.Client, string, deploy.SetupOptions) (proto.SetupReport, error)
 	SetupMemory        view.SetupMemory
 	SetupMemoryPending bool // Shell is still loading this host's remembered choices.
 	// ServeDial overrides the SSH exec of channel B's serve (unit tests).
@@ -489,8 +488,8 @@ func (a *App) do(action view.Action) {
 		a.previewPort(action.Port)
 	case view.DoPortIgnore, view.DoPortMute, view.DoPortDismissPrompt:
 		a.portAction(action)
-	case view.DoSetupPath, view.DoSetupAgent, view.DoSetupTmux, view.DoSetupDismiss, view.DoSetupRecheck, view.DoSetupRestore:
-		a.setupAction(action.Kind)
+	case view.DoSetupPath, view.DoSetupAgent, view.DoSetupTmux, view.DoSetupPathRemove, view.DoSetupAgentRemove, view.DoSetupTmuxRemove, view.DoSetupDismiss, view.DoSetupRecheck, view.DoSetupRestore:
+		a.setupAction(action)
 	case view.DoAllow, view.DoAllowAlways, view.DoDeny, view.DoCancel:
 		a.permissionAction(action)
 	case view.DoRetryConnection:

@@ -2,8 +2,8 @@ package helper
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
+	"phroura/internal/proto"
 	"regexp"
 	"strconv"
 	"strings"
@@ -26,7 +26,7 @@ func setupTOMLIsNotify(key string) (bool, error) {
 	}
 	decoded, err := setupTOMLString(key)
 	if err != nil {
-		return false, errors.New("cannot safely identify top-level TOML key")
+		return false, errors.New(proto.SetupMessageInvalidTarget)
 	}
 	return decoded == "notify", nil
 }
@@ -89,12 +89,12 @@ func (s *setupTOMLState) line(line string) (string, error) {
 		case ']', '}':
 			s.depth--
 			if s.depth < 0 {
-				return "", errors.New("cannot safely locate top-level TOML entries")
+				return "", errors.New(proto.SetupMessageInvalidTarget)
 			}
 		}
 	}
 	if s.quote != 0 && !s.triple {
-		return "", errors.New("cannot safely locate top-level TOML entries")
+		return "", errors.New(proto.SetupMessageInvalidTarget)
 	}
 	return clean.String(), nil
 }
@@ -104,6 +104,13 @@ func (s *setupTOMLState) line(line string) (string, error) {
 var utf8BOM = []byte("\xef\xbb\xbf")
 
 func setupCodexNotify(old []byte, helper string) ([]byte, error) {
+	next, _, err := setupCodexNotifyAt(old, helper)
+	return next, err
+}
+
+// The offset is into old, not the output: previews and writes share the
+// exact insertion decision even when identical text occurs inside a string.
+func setupCodexNotifyAt(old []byte, helper string) ([]byte, int, error) {
 	state := setupTOMLState{}
 	insert := len(old)
 	var notify strings.Builder
@@ -131,10 +138,10 @@ func setupCodexNotify(old []byte, helper string) ([]byte, error) {
 				if table := setupNotifyTable.FindStringSubmatch(trimmed); len(table) != 0 {
 					isNotify, err := setupTOMLIsNotify(table[1])
 					if err != nil {
-						return nil, err
+						return nil, -1, err
 					}
 					if isNotify {
-						return nil, errSetupConflict
+						return nil, -1, errSetupConflict
 					}
 				}
 			}
@@ -142,7 +149,7 @@ func setupCodexNotify(old []byte, helper string) ([]byte, error) {
 			if top && len(key) != 0 {
 				isNotify, err := setupTOMLIsNotify(key[1])
 				if err != nil {
-					return nil, err
+					return nil, -1, err
 				}
 				if !isNotify {
 					key = nil
@@ -150,10 +157,10 @@ func setupCodexNotify(old []byte, helper string) ([]byte, error) {
 			}
 			if top && len(key) != 0 {
 				if key[2] != "=" {
-					return nil, errSetupConflict
+					return nil, -1, errSetupConflict
 				}
 				if found {
-					return nil, errSetupConflict
+					return nil, -1, errSetupConflict
 				}
 				found, collecting = true, true
 			}
@@ -161,9 +168,9 @@ func setupCodexNotify(old []byte, helper string) ([]byte, error) {
 		clean, err := state.line(line)
 		if err != nil {
 			if collecting {
-				return nil, errSetupConflict
+				return nil, -1, errSetupConflict
 			}
-			return nil, err
+			return nil, -1, err
 		}
 		if collecting {
 			notify.WriteString(clean)
@@ -176,34 +183,34 @@ func setupCodexNotify(old []byte, helper string) ([]byte, error) {
 	}
 	if !state.clear() {
 		if found {
-			return nil, errSetupConflict
+			return nil, -1, errSetupConflict
 		}
-		return nil, errors.New("cannot safely locate top-level TOML entries")
+		return nil, -1, errors.New(proto.SetupMessageInvalidTarget)
 	}
 	if found {
 		parts := setupNotifyArray.FindStringSubmatch(notify.String())
 		if len(parts) != 4 {
-			return nil, errSetupConflict
+			return nil, -1, errSetupConflict
 		}
 		want := []string{helper, "hook", "codex"}
 		for i, text := range parts[1:] {
 			value, err := setupTOMLString(text)
 			if err != nil || value != want[i] {
-				return nil, errSetupConflict
+				return nil, -1, errSetupConflict
 			}
 		}
-		return old, nil
+		return old, -1, nil
 	}
 	newline := "\n"
-	if bytes.Contains(old, []byte("\r\n")) {
+	if setupNewline(old) == "\r\n" {
 		newline = "\r\n"
 	}
-	quoted, _ := json.Marshal(helper)
+	quoted := setupJSONEncode(helper)
 	line := "notify = [" + string(quoted) + `, "hook", "codex"]` + newline
 	next := bytes.Clone(old[:insert])
 	if len(next) > start && next[len(next)-1] != '\n' {
 		next = append(next, newline...)
 	}
 	next = append(next, line...)
-	return append(next, old[insert:]...), nil
+	return append(next, old[insert:]...), insert, nil
 }

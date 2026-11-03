@@ -48,9 +48,14 @@ func (codexAgent) SetupTargets(dir string, env setupEnv) []setupTarget {
 	return []setupTarget{
 		{Kind: proto.SetupHooks, Name: "hooks.json", Missing: []byte("{}"),
 			Transform: func(old []byte) ([]byte, error) { return setupCodexHooks(old, env.Helper) },
-			Approval:  func(old, next []byte) (string, string) { return setupCodexApproval(dir, env.Helper, old, next) }},
-		{Kind: proto.SetupNotify, Name: "config.toml", Transform: func(old []byte) ([]byte, error) { return setupCodexNotify(old, env.Helper) }},
-		{Kind: proto.SetupDocs, Name: "AGENTS.md", Transform: setupAgentBlock},
+			Plan: func(old []byte, remove bool) ([]byte, []proto.SetupChange, error) {
+				return setupPlanHooks(old, setupCodexHookFile(env.Helper), remove)
+			},
+			Approval: func(old, next []byte) (string, string) { return setupCodexApproval(dir, env.Helper, old, next) }},
+		{Kind: proto.SetupNotify, Name: "config.toml", Plan: func(old []byte, remove bool) ([]byte, []proto.SetupChange, error) {
+			return setupNotifyPlan(old, env.Helper, remove)
+		}, Transform: func(old []byte) ([]byte, error) { return setupCodexNotify(old, env.Helper) }},
+		{Kind: proto.SetupDocs, Name: "AGENTS.md", Transform: setupAgentBlock, Plan: setupDocsPlan},
 	}
 }
 

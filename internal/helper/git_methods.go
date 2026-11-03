@@ -460,10 +460,17 @@ func (s *serveState) gitFileVersions(ctx context.Context, p proto.GitFileVersion
 				err = e
 				b = []byte(target)
 			} else if info.Mode().IsRegular() {
-				f, e := tree.Open(name)
+				f, e := tree.OpenFile(name, readFileFlags, 0)
 				err = e
 				if err == nil {
-					b, err = io.ReadAll(io.LimitReader(f, maxGitContent+1))
+					opened, statErr := f.Stat()
+					if statErr != nil {
+						err = statErr
+					} else if !opened.Mode().IsRegular() {
+						err = errNotRegularFile
+					} else {
+						b, err = io.ReadAll(io.LimitReader(f, maxGitContent+1))
+					}
 					f.Close()
 				}
 			} else {

@@ -8,14 +8,12 @@ import (
 	"errors"
 	"io"
 	"net"
-	"os"
 	"path"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
 	"phroura/internal/proto"
@@ -171,7 +169,7 @@ func TestSetupReportAgentValidation(t *testing.T) {
 	for _, spec := range proto.SetupAgents() {
 		for _, dir := range opts.Dirs[spec.Kind] {
 			for _, file := range spec.SetupFiles {
-				base.Targets = append(base.Targets, proto.SetupTarget{Agent: spec.Kind, Kind: file.Kind, Path: path.Join(dir, file.Name), Status: proto.SetupMissing, Action: proto.SetupCreate})
+				base.Targets = append(base.Targets, proto.SetupTarget{Agent: spec.Kind, Kind: file.Kind, Path: path.Join(dir, file.Name), Status: proto.SetupMissing, Action: proto.SetupCreate, Add: []proto.SetupChange{}, Remove: []proto.SetupChange{}})
 			}
 		}
 	}
@@ -219,65 +217,13 @@ func TestSetupReportAgentValidation(t *testing.T) {
 	}
 }
 
-func TestPathWrappers(t *testing.T) {
-	home := t.TempDir()
-	bashrc := path.Join(home, ".bashrc")
-	if err := os.WriteFile(bashrc, []byte("# preserve\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	client := setupSSH(t, func(ch ssh.Channel, reqs <-chan *ssh.Request) {
-		for req := range reqs {
-			if req.Type != "subsystem" {
-				req.Reply(false, nil)
-				continue
-			}
-			req.Reply(true, nil)
-			srv, err := sftp.NewServer(ch)
-			if err != nil {
-				return
-			}
-			defer srv.Close()
-			_ = srv.Serve()
-			return
-		}
-	})
-	before, err := PathCheck(context.Background(), client, home)
-	if err != nil || len(before.Pending) != 1 || len(before.Missing) != 1 {
-		t.Fatalf("check %+v %v", before, err)
-	}
-	added, err := EnablePath(context.Background(), client, home)
-	if err != nil || len(added.Added) != 1 {
-		t.Fatalf("apply %+v %v", added, err)
-	}
-	again, err := PathCheck(context.Background(), client, home)
-	if err != nil || len(again.Existing) != 1 || len(again.Pending) != 0 {
-		t.Fatalf("verify %+v %v", again, err)
-	}
-	data, err := os.ReadFile(bashrc)
-	if err != nil || string(data) != "# preserve\n"+pathBlock {
-		t.Fatal("rc content changed unexpectedly", err)
-	}
-	if _, err := os.Stat(path.Join(home, ".zshrc")); !os.IsNotExist(err) {
-		t.Fatal("created absent rc")
-	}
-	empty, err := PathCheck(context.Background(), client, t.TempDir())
-	if err != nil || len(empty.Missing) != 2 || len(empty.Existing) != 0 {
-		t.Fatalf("empty %+v %v", empty, err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := PathCheck(ctx, client, home); !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
-	}
-}
-
 func TestRunSetupTmuxAndNoAgents(t *testing.T) {
 	for _, noAgents := range []bool{false, true} {
 		opts := SetupOptions{Check: true, Tmux: true, NoAgents: noAgents, Dirs: map[string][]string{proto.AgentClaude: {"/u/.claude"}, proto.AgentCodex: {"/u/.codex"}, proto.AgentPi: {"/u/.pi/agent"}}}
-		targets := []proto.SetupTarget{{Kind: proto.SetupTmux, Status: proto.SetupSkipped, Action: proto.SetupNone, Message: "tmux not installed", Options: []string{}}}
+		targets := []proto.SetupTarget{{Kind: proto.SetupTmux, Status: proto.SetupSkipped, Action: proto.SetupNone, Message: "tmux not installed", Options: []string{}, Running: setupBool(false), Add: []proto.SetupChange{}, Remove: []proto.SetupChange{}}}
 		want := "'/helper' setup --json --check --tmux"
 		if noAgents {
-			opts.Dirs = map[string][]string{proto.AgentClaude: {"invalid ignored"}, proto.AgentCodex: {"relative ignored"}, "unknown": {"also ignored"}}
+			opts.Dirs = nil
 			want += " --no-agents"
 		} else {
 			want += " --agent-dir 'claude=/u/.claude' --agent-dir 'codex=/u/.codex' --agent-dir 'pi=/u/.pi/agent'"
@@ -304,7 +250,7 @@ func TestRunSetupTmuxAndNoAgents(t *testing.T) {
 
 func TestSetupReportTmuxValidation(t *testing.T) {
 	opts := SetupOptions{Check: true, Tmux: true, NoAgents: true}
-	item := proto.SetupTarget{Kind: proto.SetupTmux, Path: "/u/.tmux.conf", Status: proto.SetupMissing, Action: proto.SetupUpdate, Options: []string{"focus-events"}}
+	item := proto.SetupTarget{Kind: proto.SetupTmux, Path: "/u/.tmux.conf", Status: proto.SetupMissing, Action: proto.SetupUpdate, Options: []string{"focus-events"}, Running: setupBool(false), Add: []proto.SetupChange{}, Remove: []proto.SetupChange{}}
 	valid := func(targets []proto.SetupTarget, o SetupOptions) bool {
 		return validSetupReport(proto.SetupReport{Mode: proto.SetupCheck, Targets: targets}, o)
 	}
@@ -387,3 +333,5 @@ func TestSetupReportRejectsAgentOptions(t *testing.T) {
 		t.Fatal("accepted null tmux JSON options", err)
 	}
 }
+
+func setupBool(v bool) *bool { return &v }

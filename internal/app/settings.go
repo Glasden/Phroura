@@ -9,18 +9,28 @@ import (
 	"phroura/internal/ui/view"
 )
 
+var settingsCursors = [...]string{"block", "bar", "underline"}
+
 var settingsLineHeights = [...]float64{1, 1.2, 1.4}
 
 func defaultSettings() view.Settings {
 	return view.Settings{
 		UIFont: theme.SansFamily, UIFontSize: theme.DefaultUIFontSize,
 		MonoFont: theme.MonoFamily, MonoFontSize: view.DefaultMonoFontSize, LineHeight: view.DefaultLineHeight,
-		Agents: view.DefaultAgents(), Quick: view.DefaultQuick(),
+		Agents: view.DefaultAgents(), Quick: view.DefaultQuick(), HoverHints: true,
 	}
 }
 
 func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 	s := defaultSettings()
+	if cursor := v.Terminal.Cursor; cursor.Present {
+		if index := slices.Index(settingsCursors[:], cursor.V); index >= 0 {
+			s.Cursor = index
+		}
+	}
+	if v.Terminal.HoverHints.Present {
+		s.HoverHints = v.Terminal.HoverHints.V
+	}
 	p := v.Appearance
 	s.ColorMode = slices.Index([]string{"", "light", "dark"}, p.ColorMode.V)
 	s.Motion = slices.Index([]string{"", "full", "reduced"}, p.Motion.V)
@@ -102,6 +112,10 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 		p.LineHeight = override(settingsLineHeights[s.LineHeight], settingsLineHeights[view.DefaultLineHeight])
 	}
 	v := localsettings.Snapshot{Appearance: p, Agents: map[string]localsettings.Agent{}}
+	v.Terminal = localsettings.Terminal{HoverHints: override(s.HoverHints, true)}
+	if s.Cursor >= 0 && s.Cursor < len(settingsCursors) {
+		v.Terminal.Cursor = override(settingsCursors[s.Cursor], settingsCursors[0])
+	}
 	for _, a := range s.Agents {
 		info := view.AgentInfoOf(a.Kind)
 		saved := localsettings.Agent{Command: override(a.LaunchCommand(), info.Command)}

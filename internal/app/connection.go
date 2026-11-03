@@ -542,6 +542,7 @@ func (a *App) startTerminal(c *connection, name, id string, reconnect bool) {
 	if cols <= 0 || rows <= 0 {
 		cols, rows = 120, 36 // nothing laid out yet: the view resizes it
 	}
+	cursor := terminalCursor(a.m.Settings)
 	font := terminalSettings(a.m.Settings) // capture on the UI thread, before SSH work
 	a.worker(func() {
 		p, err := pty.Open(c.client, command, cols, rows)
@@ -557,7 +558,7 @@ func (a *App) startTerminal(c *connection, name, id string, reconnect bool) {
 		// Its resizeConn serializes Resize calls on a goroutine (terminal.go),
 		// so a view resizing this PTY never performs SSH I/O itself.
 		term, err := a.o.NewTerminal(terminal.Options{
-			Conn: p, Font: font.font(),
+			Conn: p, Font: font.font(), Cursor: cursor,
 			Theme: light.Terminal.Theme, DarkTheme: dark.Terminal.Theme, Padding: light.Terminal.Padding,
 			OpenLink: func(link string) bool { return a.openTerminalLink(tab, link) },
 			OnTitle:  func(title string) { a.terminalTitle(tab, title) },
@@ -643,4 +644,15 @@ func (a *App) tabName(tab *terminalTab) string {
 		}
 	}
 	return ""
+}
+
+func terminalCursor(settings view.Settings) terminal.CursorStyle {
+	switch settings.Cursor {
+	case 1:
+		return terminal.CursorBar
+	case 2:
+		return terminal.CursorUnderline
+	default:
+		return terminal.CursorBlock
+	}
 }

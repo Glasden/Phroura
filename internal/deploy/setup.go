@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"path"
@@ -9,85 +10,67 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
-	"phroura/internal/fsx"
 	"phroura/internal/proto"
 )
 
 const setupTimeout = 30 * time.Second
-const setupOutputLimit = 1 << 20
+
+// Both directions now carry owned text, potentially for 32 Claude roots.
+// 4 MiB leaves room for ordinary previews and JSON escaping while bounding
+// untrusted SSH output independently of each change's protocol limit.
+const setupOutputLimit = 4 << 20
 
 var ErrSetupReport = errors.New("invalid setup report")
-var ErrSetupDirectories = errors.New("invalid setup directories")
+var ErrSetupDirectories = errors.New("invalid setup options or directories")
 
-// SetupOptions names explicit agent directories unless NoAgents is set.
+// SetupOptions always supplies explicit directories for the selected agents.
+// Home comes from hello, independently of the report, to constrain PATH targets.
 type SetupOptions struct {
-	Check          bool
-	Tmux, NoAgents bool
-	Dirs           map[string][]string
+	Check                bool
+	Tmux, Path, NoAgents bool
+	Remove               bool
+	Agents               []string
+	Dirs                 map[string][]string
+	Expect               map[string]string
+	Home                 string
 }
 
-// PathCheck opens a dedicated SFTP session and inspects existing rc files.
-func PathCheck(ctx context.Context, client *ssh.Client, home string) (PathResult, error) {
-	return runPath(ctx, func(ctx context.Context) (*sftp.Client, func(), error) { return fsx.Connect(ctx, client) }, home, false)
-}
-
-// EnablePath appends the PATH block only to rc files that already exist.
-func EnablePath(ctx context.Context, client *ssh.Client, home string) (PathResult, error) {
-	return runPath(ctx, func(ctx context.Context) (*sftp.Client, func(), error) { return fsx.Connect(ctx, client) }, home, true)
-}
-
-func runPath(parent context.Context, open openSFTP, home string, apply bool) (r PathResult, err error) {
-	if !absoluteSetupDir(home) {
-		return r, ErrSetupDirectories
-	}
-	ctx, cancel := context.WithTimeout(parent, setupTimeout)
-	defer cancel()
-	if ctx.Err() != nil {
-		return r, ctx.Err()
-	}
-	sc, closeSFTP, err := open(ctx)
-	if err != nil {
-		return r, &OpError{"PATH sftp", err}
-	}
-	defer closeSFTP()
-	stop := context.AfterFunc(ctx, closeSFTP)
-	defer stop()
-	if apply {
-		r, err = AddToPath(sc, home)
-	} else {
-		r, err = PathState(sc, home)
-	}
-	if ctx.Err() != nil {
-		return r, ctx.Err()
-	}
-	return r, err
-}
-
-// RunSetup uses one exec session. A status-1 exit still carries the full report;
-// neither stderr nor arbitrary output is included in returned errors.
 func RunSetup(ctx context.Context, client *ssh.Client, helperPath string, opts SetupOptions) (proto.SetupReport, error) {
 	return runSetup(ctx, sshExecutor{client}, helperPath, opts)
 }
-
 func absoluteSetupDir(s string) bool {
 	return proto.ValidSessionRoot(s) && path.IsAbs(s) && !strings.Contains(s, "*")
 }
-
+func setupSelected(o SetupOptions, kind string) bool {
+	return !o.NoAgents && (len(o.Agents) == 0 || slices.Contains(o.Agents, kind))
+}
 func validSetupDirectories(o SetupOptions) bool {
-	if o.NoAgents {
-		return o.Tmux
+	if o.Check && (o.Remove || len(o.Expect) > 0) || o.Path && !absoluteSetupDir(o.Home) || o.Home != "" && !absoluteSetupDir(o.Home) {
+		return false
+	}
+	if o.NoAgents && (!(o.Tmux || o.Path) || len(o.Agents) > 0 || len(o.Dirs) > 0) {
+		return false
+	}
+	for _, kind := range o.Agents {
+		spec, ok := proto.LookupAgent(kind)
+		if !ok || len(spec.SetupFiles) == 0 {
+			return false
+		}
 	}
 	for kind := range o.Dirs {
-		if spec, ok := proto.LookupAgent(kind); !ok || len(spec.SetupFiles) == 0 {
+		spec, ok := proto.LookupAgent(kind)
+		if !ok || len(spec.SetupFiles) == 0 || !setupSelected(o, kind) {
 			return false
 		}
 	}
 	for _, spec := range proto.SetupAgents() {
+		if !setupSelected(o, spec.Kind) {
+			continue
+		}
 		dirs := o.Dirs[spec.Kind]
-		if !proto.ValidAgentKind(spec.Kind) || len(dirs) == 0 || len(dirs) > spec.SetupMaxDirs {
+		if len(dirs) == 0 || len(dirs) > spec.SetupMaxDirs {
 			return false
 		}
 		for _, dir := range dirs {
@@ -96,9 +79,26 @@ func validSetupDirectories(o SetupOptions) bool {
 			}
 		}
 	}
+	for name, digest := range o.Expect {
+		sum, err := hex.DecodeString(digest)
+		if !absoluteSetupDir(name) || name != path.Clean(name) || err != nil || len(sum) != 32 || digest != strings.ToLower(digest) {
+			return false
+		}
+	}
 	return true
 }
+func setupMode(o SetupOptions) string {
+	if o.Check {
+		return proto.SetupCheck
+	}
+	if o.Remove {
+		return proto.SetupRemove
+	}
+	return proto.SetupApply
+}
 
+// A status-1 exit still carries a complete report. No server output is ever
+// incorporated into an error message.
 func runSetup(parent context.Context, ex executor, helper string, o SetupOptions) (r proto.SetupReport, err error) {
 	if !absoluteSetupDir(helper) || !validSetupDirectories(o) {
 		return r, ErrSetupDirectories
@@ -107,17 +107,34 @@ func runSetup(parent context.Context, ex executor, helper string, o SetupOptions
 	if o.Check {
 		command += " --check"
 	}
+	if o.Remove {
+		command += " --remove"
+	}
 	if o.Tmux {
 		command += " --tmux"
+	}
+	if o.Path {
+		command += " --path"
 	}
 	if o.NoAgents {
 		command += " --no-agents"
 	} else {
+		for _, kind := range o.Agents {
+			command += " --agent " + shellQuote(kind)
+		}
 		for _, spec := range proto.SetupAgents() {
 			for _, dir := range o.Dirs[spec.Kind] {
 				command += " --agent-dir " + shellQuote(spec.Kind+"="+dir)
 			}
 		}
+	}
+	names := make([]string, 0, len(o.Expect))
+	for name := range o.Expect {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		command += " --expect " + shellQuote(name+"="+o.Expect[name])
 	}
 	ctx, cancel := context.WithTimeout(parent, setupTimeout)
 	defer cancel()
@@ -140,77 +157,115 @@ func runSetup(parent context.Context, ex executor, helper string, o SetupOptions
 	return r, nil
 }
 
-// ValidSetupReport lets tests and callers recheck a report against its requested options.
-func ValidSetupReport(r proto.SetupReport, o SetupOptions) bool {
-	return validSetupReport(r, o)
-}
+func ValidSetupReport(r proto.SetupReport, o SetupOptions) bool { return validSetupReport(r, o) }
 
-// Validate the bounded report against the exact requested targets. Unknown
-// JSON fields are ignored; unrecognized states cannot look like success.
 func validSetupReport(r proto.SetupReport, o SetupOptions) bool {
-	mode := proto.SetupApply
-	if o.Check {
-		mode = proto.SetupCheck
-	}
-	if r.Mode != mode || len(r.Targets) == 0 || !validSetupDirectories(o) {
+	if !validSetupDirectories(o) || r.Mode != setupMode(o) {
 		return false
 	}
 	type directory struct{ agent, dir string }
 	expected := map[directory]proto.AgentSpec{}
-	maxTargets := 1
-	if !o.NoAgents {
-		for _, spec := range proto.SetupAgents() {
-			maxTargets += len(o.Dirs[spec.Kind]) * len(spec.SetupFiles)
+	maxTargets := 0
+	for _, spec := range proto.SetupAgents() {
+		if setupSelected(o, spec.Kind) {
 			for _, dir := range o.Dirs[spec.Kind] {
 				expected[directory{spec.Kind, path.Clean(dir)}] = spec
+				maxTargets += len(spec.SetupFiles)
 			}
 		}
+	}
+	if o.Path {
+		maxTargets += 2
+	}
+	if o.Tmux {
+		maxTargets += 3
 	}
 	if len(r.Targets) > maxTargets {
 		return false
 	}
 	seen := map[directory]map[string]bool{}
+	paths := map[string]bool{}
+	tmuxPaths := map[string]bool{}
 	tmuxCount := 0
 	for _, t := range r.Targets {
-		if !slices.Contains([]string{proto.SetupOK, proto.SetupMissing, proto.SetupOutdated, proto.SetupUntrusted, proto.SetupConflict, proto.SetupSkipped, proto.SetupError}, t.Status) || !slices.Contains([]string{proto.SetupNone, proto.SetupCreate, proto.SetupUpdate}, t.Action) || o.Check && t.Changed || t.Status == proto.SetupUntrusted && t.Kind != proto.SetupHooks {
+		if !slices.Contains([]string{proto.SetupOK, proto.SetupMissing, proto.SetupOutdated, proto.SetupUntrusted, proto.SetupConflict, proto.SetupSkipped, proto.SetupError}, t.Status) || !slices.Contains([]string{proto.SetupNone, proto.SetupCreate, proto.SetupUpdate, proto.SetupDelete}, t.Action) || t.Action == proto.SetupDelete && !o.Remove || o.Check && t.Changed || t.Status == proto.SetupUntrusted && (t.Kind != proto.SetupHooks || t.Agent != proto.AgentCodex) {
 			return false
 		}
-		if t.Kind == proto.SetupTmux {
-			tmuxCount++
-			if !o.Tmux || tmuxCount != 1 || t.Agent != "" || t.Path != "" && !absoluteSetupDir(t.Path) || !proto.ValidTmuxOptions(t.Options) {
+		if o.Remove && !slices.Contains([]string{proto.SetupOK, proto.SetupSkipped, proto.SetupError, proto.SetupConflict}, t.Status) {
+			return false
+		}
+		if t.Resolved != "" && (!absoluteSetupDir(t.Resolved) || t.Resolved != path.Clean(t.Resolved)) {
+			return false
+		}
+		if t.Kind != proto.SetupTmux && (t.Options != nil || t.Running != nil) {
+			return false
+		}
+		if t.Kind != proto.SetupDirectory {
+			if o.Check && (t.Add == nil || t.Remove == nil) || !o.Check && !o.Remove && t.Add == nil || o.Remove && t.Remove == nil {
 				return false
 			}
-			continue
 		}
-		if o.NoAgents || !absoluteSetupDir(t.Path) || t.Options != nil {
-			return false
-		}
-		spec, ok := proto.LookupAgent(t.Agent)
-		if !ok || len(spec.SetupFiles) == 0 {
-			return false
-		}
-		name, file := spec.SetupFileOf(t.Kind)
-		if t.Kind != proto.SetupDirectory && !file {
-			return false
-		}
-		var key directory
-		found := false
-		for _, dir := range o.Dirs[t.Agent] {
-			dir = path.Clean(dir)
-			if t.Kind == proto.SetupDirectory && t.Path == dir || file && t.Path == path.Join(dir, name) {
-				key, found = directory{t.Agent, dir}, true
-				break
+		configDir := ""
+		switch t.Kind {
+		case proto.SetupTmux:
+			tmuxCount++
+			if tmuxCount > 3 || !o.Tmux || t.Agent != "" || t.Running == nil || !proto.ValidTmuxOptions(t.Options) || tmuxPaths[t.Path] || t.Path != "" && (!absoluteSetupDir(t.Path) || t.Path != path.Clean(t.Path)) {
+				return false
+			}
+			if t.Path == "" && (t.Status != proto.SetupSkipped && t.Status != proto.SetupError || t.Action != proto.SetupNone || *t.Running || len(t.Add) > 0 || len(t.Remove) > 0) {
+				return false
+			}
+			// Candidates after the first are never written: they carry only
+			// their removal preview, or the error that prevented reading them.
+			other := t.Status == proto.SetupOK && t.Message == proto.SetupMessageAnotherConfig || t.Status == proto.SetupError
+			if !o.Remove && tmuxCount > 1 && (!other || t.Action != proto.SetupNone || t.Changed || t.Options == nil || len(t.Options) > 0 || len(t.Add) > 0) {
+				return false
+			}
+			tmuxPaths[t.Path] = true
+		case proto.SetupPath:
+			if !o.Path || t.Agent != "" || paths[t.Path] || t.Path != path.Join(o.Home, ".bashrc") && t.Path != path.Join(o.Home, ".zshrc") {
+				return false
+			}
+			paths[t.Path] = true
+		default:
+			if !absoluteSetupDir(t.Path) || t.Path != path.Clean(t.Path) || !setupSelected(o, t.Agent) {
+				return false
+			}
+			spec, ok := proto.LookupAgent(t.Agent)
+			if !ok || len(spec.SetupFiles) == 0 {
+				return false
+			}
+			name, file := spec.SetupFileOf(t.Kind)
+			if t.Kind != proto.SetupDirectory && !file {
+				return false
+			}
+			var key directory
+			found := false
+			for _, dir := range o.Dirs[t.Agent] {
+				dir = path.Clean(dir)
+				if t.Kind == proto.SetupDirectory && t.Path == dir || file && t.Path == path.Join(dir, name) {
+					key = directory{t.Agent, dir}
+					configDir = dir
+					found = true
+					break
+				}
+			}
+			if !found || seen[key][t.Kind] {
+				return false
+			}
+			if seen[key] == nil {
+				seen[key] = map[string]bool{}
+			}
+			seen[key][t.Kind] = true
+			if t.Kind == proto.SetupDirectory && (t.Add != nil || t.Remove != nil || t.Resolved != "" || t.Changed || t.Action != proto.SetupNone || t.Status != proto.SetupSkipped && t.Status != proto.SetupError) {
+				return false
 			}
 		}
-		if !found || seen[key][t.Kind] {
+		if !validSetupChanges(t, configDir) {
 			return false
 		}
-		if seen[key] == nil {
-			seen[key] = map[string]bool{}
-		}
-		seen[key][t.Kind] = true
 	}
-	if o.Tmux != (tmuxCount == 1) {
+	if o.Path && len(paths) != 2 || o.Tmux && !o.Remove && tmuxCount == 0 {
 		return false
 	}
 	for key, spec := range expected {
@@ -223,6 +278,53 @@ func validSetupReport(r proto.SetupReport, o SetupOptions) bool {
 		}
 		for _, file := range spec.SetupFiles {
 			if !items[file.Kind] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func validSetupChanges(t proto.SetupTarget, configDir string) bool {
+	jsonFile := t.Kind == proto.SetupHooks && (t.Agent == proto.AgentClaude || t.Agent == proto.AgentCodex)
+	ownFile := t.Kind == proto.SetupDocs || t.Kind == proto.SetupHooks && t.Agent == proto.AgentPi
+	for direction, changes := range [][]proto.SetupChange{t.Add, t.Remove} {
+		if !proto.ValidSetupChanges(changes) {
+			return false
+		}
+		for _, c := range changes {
+			if c.Line < 0 || c.Lines < 0 || c.Pointer != "" && !jsonFile || c.Reason != "" && c.Op != proto.SetupOpKeep {
+				return false
+			}
+			switch c.Op {
+			case proto.SetupOpInsert, proto.SetupOpCreate, proto.SetupOpReplace:
+				if direction != 0 {
+					return false
+				}
+			case proto.SetupOpDelete:
+				if direction != 1 {
+					return false
+				}
+			case proto.SetupOpRemove:
+				if direction != 1 || !ownFile {
+					return false
+				}
+			case proto.SetupOpMkdir, proto.SetupOpRmdir:
+				if !ownFile || configDir == "" || c.Path == configDir || !absoluteSetupDir(c.Path) || c.Path != path.Clean(c.Path) || !strings.HasPrefix(c.Path, strings.TrimSuffix(configDir, "/")+"/") || c.Text != "" || c.Line != 0 || c.Lines != 0 || c.Pointer != "" || c.Op == proto.SetupOpMkdir && direction != 0 || c.Op == proto.SetupOpRmdir && direction != 1 {
+					return false
+				}
+			case proto.SetupOpRun:
+				if direction != 0 || t.Kind != proto.SetupTmux || c.Line != 0 || c.Lines != 0 || c.Pointer != "" {
+					return false
+				}
+			case proto.SetupOpKeep:
+				if direction != 1 || c.Text != "" || !slices.Contains([]string{proto.SetupKeepPosition, proto.SetupKeepShared, proto.SetupKeepModified, proto.SetupKeepSymlink}, c.Reason) {
+					return false
+				}
+			default:
+				return false
+			}
+			if c.Path != "" && c.Op != proto.SetupOpMkdir && c.Op != proto.SetupOpRmdir {
 				return false
 			}
 		}

@@ -333,3 +333,55 @@ func TestCommandsAreWrittenAsTyped(t *testing.T) {
 		t.Errorf("settings.json should end in one newline:\n%q", data)
 	}
 }
+
+func TestTerminalOverridesAndUnknownFields(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "settings.json")
+	file(t, name, `{"version":1,"terminal":{"cursor":"bar","hoverHints":false,"future":{"keep":true}}}`)
+	s := openStore(t, name)
+	want := Terminal{Cursor: Of("bar"), HoverHints: Of(false)}
+	if s.Snapshot().Terminal != want {
+		t.Fatal(s.Snapshot().Terminal)
+	}
+	v := s.Snapshot()
+	v.Terminal.Cursor = Of("underline")
+	s.Set(v)
+	closeStore(t, s)
+	re := openStore(t, name)
+	if re.Snapshot().Terminal != v.Terminal {
+		t.Fatal("terminal round trip")
+	}
+	v.Terminal = Terminal{}
+	re.Set(v)
+	closeStore(t, re)
+	terminal := obj(disk(t, name)["terminal"])
+	if len(terminal) != 1 || !sameJSON(terminal["future"], json.RawMessage(`{"keep":true}`)) {
+		t.Fatal("reset lost unknown terminal fields")
+	}
+	if (Snapshot{}).Equal(Snapshot{Terminal: want}) {
+		t.Fatal("terminal changes ignored by equality")
+	}
+}
+
+func TestInvalidTerminalValuesAreAbsent(t *testing.T) {
+	for _, raw := range []string{`{}`, `{"terminal":null}`, `{"terminal":[]}`, `{"terminal":{"cursor":"other","hoverHints":"false"}}`, `{"terminal":{"cursor":1,"hoverHints":null}}`, `{"terminal":{"cursor":null,"hoverHints":[]}}`} {
+		name := filepath.Join(t.TempDir(), "settings.json")
+		file(t, name, raw)
+		s := openStore(t, name)
+		if s.Snapshot().Terminal != (Terminal{}) {
+			t.Fatal("invalid terminal preference not absent")
+		}
+		s.Set(s.Snapshot())
+		closeStore(t, s)
+		if _, present := disk(t, name)["terminal"]; present {
+			t.Fatal("invalid terminal values retained")
+		}
+	}
+	for _, cursor := range []string{"block", "bar", "underline"} {
+		name := filepath.Join(t.TempDir(), "settings.json")
+		file(t, name, `{"terminal":{"cursor":"`+cursor+`","hoverHints":true}}`)
+		s := openStore(t, name)
+		if s.Snapshot().Terminal != (Terminal{Cursor: Of(cursor), HoverHints: Of(true)}) {
+			t.Fatal(cursor)
+		}
+	}
+}
