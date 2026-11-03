@@ -16,8 +16,9 @@ type Capture struct {
 	Tab  string                               // the preview's tab
 	Page func(c *ui.Context, slot ui.Element) // its Preview.Page
 	// Frames counts the frames Window built the page in since the
-	// Capture was set, where it shows or mounted: the app waits for them
-	// before it captures, as its own updates run outside frames too.
+	// Capture was set, where it shows or mounted, and only those: the app
+	// waits for them before it captures, as its own updates run outside
+	// frames too.
 	Frames int
 }
 
@@ -44,20 +45,27 @@ func captureMount(c *ui.Context, t *theme.Tokens, m *Model) {
 	if m.Capture == nil || m.Capture.Page == nil {
 		return
 	}
-	// Shown, the right island builds it this frame.
-	m.Capture.Frames++
+	// Shown, the right island builds it this frame, and counts the frame
+	// there: a click on another tab later in the frame builds that one.
 	if m.previewShows(m.Capture.Tab) {
 		return
 	}
+	m.Capture.Frames++
 	m.captured = m.Capture.Tab
 	w, h := m.captureSize(c, t)
 	row.Children(func() {
-		// Where the page shows inside its 1 px border (right.go).
+		// Where the page shows: inside the island's border and the
+		// page's own (right.go).
 		slot := ui.Box(c.Key("capture-page")).Width(w).Height(h).Shrink(0).
-			Margin(t.Height.TabBar+36+1, t.Layout.Gap+theme.Space(2.5)+1, 0, 0)
+			Margin(captureBorders+t.Height.TabBar+36, t.Layout.Gap+captureBorders+theme.Space(2.5), 0, 0)
 		m.Capture.Page(c, slot)
 	})
 }
+
+// captureBorders is what borders put between a right island's edge and its
+// page, on each side: the island's 1 px (theme.Elevation.Island) and the
+// page's 1 px (right.go).
+const captureBorders = 2
 
 // captureSize is the size a preview's page shows at: as it last showed, or,
 // before any showed, what the right island leaves it.
@@ -67,8 +75,7 @@ func (m *Model) captureSize(c *ui.Context, t *theme.Tokens) (w, h float32) {
 	}
 	ww, wh := c.Size()
 	l := t.Layout
-	// Less the page's margins and its 1 px border (right.go).
-	w = widget.RightPaneWidth(c, m.Panes, ww) - 2*theme.Space(2.5) - 2
-	h = wh - l.TitleBar - l.StatusBar - t.Height.TabBar - 36 - theme.Space(2.5) - t.Drawer.BarHeight - 2
+	w = widget.RightPaneWidth(c, m.Panes, ww) - 2*captureBorders - 2*theme.Space(2.5)
+	h = wh - l.TitleBar - l.StatusBar - 2*captureBorders - t.Height.TabBar - 36 - theme.Space(2.5) - t.Drawer.BarHeight
 	return max(w, 1), max(h, 1)
 }

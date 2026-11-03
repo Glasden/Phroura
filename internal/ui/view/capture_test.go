@@ -19,12 +19,14 @@ func TestCaptureMount(t *testing.T) {
 	page := func(id string) func(*ui.Context, ui.Element) {
 		return func(c *ui.Context, slot ui.Element) {
 			builds[id]++
+			// The web view fills its slot, as the platform's does.
 			slot.Label("page " + id).Children(func() {
-				ui.Box(c).Fill().Background(tok.Color.Danger)
+				ui.Box(c).Fill().Background(tok.Color.Danger).Label("web " + id)
 			})
 		}
 	}
-	m := &Model{Page: PageMain, Shown: "ph-a-1", Right: RightPane{Chosen: 0, Tabs: []RightTab{
+	// No page has shown yet: none is chosen.
+	m := &Model{Page: PageMain, Shown: "ph-a-1", Right: RightPane{Chosen: -1, Tabs: []RightTab{
 		{ID: "p_a", Kind: TabPreview, Agent: true, Title: "a", Preview: &Preview{URL: "http://localhost:1/", Page: page("a")}},
 		{ID: "p_b", Kind: TabPreview, Agent: true, Title: "b", Preview: &Preview{URL: "http://localhost:2/", Page: page("b")}},
 	}}}
@@ -36,25 +38,37 @@ func TestCaptureMount(t *testing.T) {
 		clear(builds)
 		tt.Frame()
 	}
+	same := func(what string, a, b ui.Rect) {
+		t.Helper()
+		if abs(a.X-b.X) > 0.5 || abs(a.Y-b.Y) > 0.5 || abs(a.W-b.W) > 0.5 || abs(a.H-b.H) > 0.5 {
+			t.Fatalf("%s: mounted web view at %+v, it shows at %+v", what, a, b)
+		}
+	}
+	// Before any page showed, the mount is the size the island leaves a
+	// page: what it shows at once chosen.
+	m.Capture = &Capture{Tab: "p_a", Page: page("a")}
 	frame()
-	shown, ok := tt.Find("page a")
+	early, ok := tt.Find("web a")
+	if !ok || m.captured != "p_a" {
+		t.Fatalf("fixture: captured %q", m.captured)
+	}
+	m.Capture, m.Right.Chosen = nil, 0
+	frame()
+	shown, ok := tt.Find("web a")
 	if !ok || builds["a"] != 1 || builds["b"] != 0 {
 		t.Fatalf("fixture: builds %v", builds)
 	}
+	same("before any showed", early, shown)
 
 	// A background tab mounts, hidden under the panes, at the size pages
 	// show at; the tab chosen stays.
 	m.Capture = &Capture{Tab: "p_b", Page: page("b")}
 	frame()
-	mounted, ok := tt.Find("page b")
+	mounted, ok := tt.Find("web b")
 	if !ok || builds["a"] != 1 || builds["b"] != 1 || m.captured != "p_b" || m.Right.Chosen != 0 || m.Capture.Frames != 1 {
 		t.Fatalf("background: builds %v, captured %q, chosen %d, frames %d", builds, m.captured, m.Right.Chosen, m.Capture.Frames)
 	}
-	// Within a pixel of where the page shows inside its 1 px border, at
-	// its size there.
-	if mounted.W != shown.W-2 || mounted.H != shown.H-2 || abs(mounted.X-shown.X-1) > 1 || abs(mounted.Y-shown.Y-1) > 1 {
-		t.Fatalf("mounted at %+v, pages show at %+v", mounted, shown)
-	}
+	same("background", mounted, shown)
 	// Under the terminal island, with the right island hidden, nothing of
 	// it shows.
 	m.Panes.RightHidden = true
@@ -97,6 +111,19 @@ func TestCaptureMount(t *testing.T) {
 	tt.Advance(time.Second)
 	if builds["a"] != 1 || builds["b"] != 0 || m.captured != "" {
 		t.Fatalf("after: builds %v, captured %q", builds, m.captured)
+	}
+
+	// A frame the user chooses another tab in builds that one, though the
+	// capture's showed as the frame began: the capture counts only the
+	// frames its page was built in, however many the click takes.
+	m.Capture = &Capture{Tab: "p_a", Page: page("a")}
+	frame()
+	if err := tt.Click("b"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if m.Right.Chosen != 1 || builds["b"] == 0 || m.Capture.Frames != builds["a"] {
+		t.Fatalf("chose another: chosen %d, builds %v, frames %d", m.Right.Chosen, builds, m.Capture.Frames)
 	}
 }
 

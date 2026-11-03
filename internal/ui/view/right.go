@@ -347,6 +347,9 @@ func preview(c *ui.Context, t *theme.Tokens, m *Model, id string, p *Preview) {
 	// elsewhere is not built twice.
 	if p.Page != nil && m.captured != id {
 		p.Page(c, page)
+		if m.Capture != nil && m.Capture.Tab == id && m.Capture.Page != nil {
+			m.Capture.Frames++
+		}
 		if !m.Panes.RightHidden {
 			// The page inside the border, as a capture mounts it bare.
 			m.pageSlot = page.Bounds()
