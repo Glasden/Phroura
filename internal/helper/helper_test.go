@@ -842,7 +842,7 @@ func TestTimeout(t *testing.T) {
 func TestUnsupported(t *testing.T) {
 	for _, args := range [][]string{
 		{"screenshot"}, {"tunnel", "open", "5173"}, {"tunnel", "list"},
-		{"secret", "request", "KEY", "--why", "x"}, {"secret", "run", "KEY", "--", "env"}, {"pick", "--why", "x"},
+		{"pick", "--why", "x"},
 		{"copy", "text"}, {"notify", "done"},
 	} {
 		code, stdout, stderr := runCLI(t, testEnv(nil), args...)

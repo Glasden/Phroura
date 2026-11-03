@@ -34,11 +34,14 @@ const (
 type Resolution struct {
 	Decision Decision
 	Reason   string
+	// Deferred means the card closed while storage is still running.
+	Deferred bool
 }
 
 // PendingRequest is immutable presentation data shared with the app. Decide
 // only claims a transition; approved I/O always runs on a channel worker.
-// Closed closes when the card should disappear, including before approved I/O.
+// Closed closes when the card should disappear. Secret input stays open until
+// storage succeeds so a failed submission can be retried.
 type PendingRequest struct {
 	ID, Kind, Method, Target, GrantKey string
 	// Params is the validated method input, for method-specific card adapters.
@@ -52,8 +55,10 @@ type PendingRequest struct {
 	Decide           func(Decision) bool
 	// Submit transfers method-specific input to the worker. It is never logged
 	// or retained with the result; the method controls its result's contents.
-	Submit     func(any) bool
-	Closed     <-chan struct{}
+	Submit func(any) bool
+	Closed <-chan struct{}
+	// Completed closes after the final result, possibly later than Closed.
+	Completed  <-chan struct{}
 	Resolution func() Resolution
 	// End atomically claims a cleanup outcome, or returns the existing winner.
 	End func(EndReason) Resolution
@@ -66,7 +71,10 @@ type pendingRequest struct {
 	run               func(context.Context, *proto.SessionInfo, any) (any, error)
 	cardClosed, done  chan struct{}
 	resolution        Resolution
+	deferred          *Resolution
 	running, finished bool
+	retryInput        bool
+	inputCancel       context.CancelFunc
 	result            any
 	err               error
 	expiry, retention *time.Timer
@@ -161,7 +169,7 @@ func (s *session) authorize(ctx context.Context, req *proto.Request, situation S
 		ttl = a.inputTTL
 	}
 	info := PendingRequest{ID: id, Kind: kind, Method: req.Method,
-		Size: situation.Size, Target: a.safeText(target), GrantKey: grantKey, Params: append(json.RawMessage(nil), req.Params...), Origin: s.origin, Session: s.session, Arrived: now, Expires: now.Add(ttl), Closed: r.cardClosed}
+		Size: situation.Size, Target: a.safeText(target), GrantKey: grantKey, Params: append(json.RawMessage(nil), req.Params...), Origin: s.origin, Session: s.session, Arrived: now, Expires: now.Add(ttl), Closed: r.cardClosed, Completed: r.done}
 	info.Decide = func(d Decision) bool {
 		if kind == proto.RequestInput && (d == Allow || d == AllowAlways) {
 			return false
@@ -169,7 +177,12 @@ func (s *session) authorize(ctx context.Context, req *proto.Request, situation S
 		return a.decide(r, d, "", nil)
 	}
 	if kind == proto.RequestInput {
-		info.Submit = func(input any) bool { return a.decide(r, Allow, "", input) }
+		info.Submit = func(input any) bool {
+			if req.Method == proto.MethodSecretRequest && a.opts.SecretStore != nil {
+				return a.submitSecret(r, input)
+			}
+			return a.decide(r, Allow, "", input)
+		}
 	}
 	info.CurrentSession = func() *proto.SessionInfo {
 		a.requestsMu.Lock()
@@ -183,6 +196,7 @@ func (s *session) authorize(ctx context.Context, req *proto.Request, situation S
 		a.endPendingLocked(r, reason)
 		return r.resolution
 	}
+	r.retryInput = req.Method == proto.MethodSecretRequest && a.opts.SecretStore != nil
 	r.info = info
 	if old := a.busy[r.key]; old != nil {
 		unlock()
@@ -204,7 +218,7 @@ func (s *session) authorize(ctx context.Context, req *proto.Request, situation S
 
 func (a *Channel) decide(r *pendingRequest, d Decision, reason string, input any) bool {
 	a.requestsMu.Lock()
-	if r.running || r.finished || a.requestCtx.Err() != nil {
+	if r.running && (!r.retryInput || d == Allow || d == AllowAlways) || r.finished || a.requestCtx.Err() != nil {
 		a.requestsMu.Unlock()
 		return false
 	}
@@ -215,6 +229,19 @@ func (a *Channel) decide(r *pendingRequest, d Decision, reason string, input any
 	if d < Allow || d > Cancel {
 		a.requestsMu.Unlock()
 		return false
+	}
+	if r.running {
+		resolution := Resolution{Decision: d, Reason: reason}
+		if resolution.Reason == "" {
+			if d == Deny {
+				resolution.Reason = "denied"
+			} else {
+				resolution.Reason = "cancelled"
+			}
+		}
+		claimed := deferSecretEndLocked(r, resolution)
+		a.requestsMu.Unlock()
+		return claimed
 	}
 	r.expiry.Stop()
 	delete(a.busy, r.key)
@@ -227,7 +254,7 @@ func (a *Channel) decide(r *pendingRequest, d Decision, reason string, input any
 			r.resolution.Reason = "cancelled"
 		}
 	}
-	close(r.cardClosed)
+	r.closeCardLocked()
 	if d == Allow || d == AllowAlways {
 		if d == AllowAlways {
 			a.opts.Policy.remember(sessionName(r.info.Session), r.info.Method, r.info.GrantKey)
@@ -269,21 +296,59 @@ func (a *Channel) decide(r *pendingRequest, d Decision, reason string, input any
 	return true
 }
 
-// endPendingLocked only claims a still-pending card. Existing decisions, including
-// approved work still running, are immutable. requestsMu must be held.
+// endPendingLocked leaves already-started storage alone except on connection
+// loss. A deferred end closes presentation; the worker decides the final result.
 func (a *Channel) endPendingLocked(r *pendingRequest, reason EndReason) {
-	if r.running || r.finished {
+	if r.finished || r.running && !r.retryInput {
+		return
+	}
+	if r.running && reason != EndConnectionLost {
+		deferSecretEndLocked(r, Resolution{Decision: Cancel, Reason: string(reason)})
 		return
 	}
 	r.expiry.Stop()
+	if reason == EndConnectionLost && r.inputCancel != nil {
+		r.inputCancel()
+	}
 	delete(a.busy, r.key)
 	r.resolution = Resolution{Decision: Cancel, Reason: string(reason)}
-	close(r.cardClosed)
-	var err error = proto.ErrClosed
-	if reason == EndSessionClosed {
-		err = proto.Errorf(proto.CodeCancelled, "session closed").With("cause", "session_closed")
+	r.closeCardLocked()
+	a.finishRequest(r, nil, resolutionError(r.resolution))
+}
+
+// All card and result transitions hold requestsMu.
+func (r *pendingRequest) closeCardLocked() {
+	select {
+	case <-r.cardClosed:
+	default:
+		close(r.cardClosed)
 	}
-	a.finishRequest(r, nil, err)
+}
+func deferSecretEndLocked(r *pendingRequest, resolution Resolution) bool {
+	if r.deferred != nil {
+		return false
+	}
+	r.deferred = &resolution
+	r.resolution = resolution
+	r.resolution.Deferred = true
+	r.expiry.Stop()
+	r.closeCardLocked()
+	return true
+}
+func resolutionError(r Resolution) error {
+	if r.Reason == "connection_lost" {
+		return proto.ErrClosed
+	}
+	if r.Reason == "session_closed" {
+		return proto.Errorf(proto.CodeCancelled, "session closed").With("cause", "session_closed")
+	}
+	code := proto.CodeCancelled
+	if r.Reason == "expired" {
+		code = proto.CodeExpired
+	} else if r.Reason == "denied" {
+		code = proto.CodeDenied
+	}
+	return proto.Errorf(code, "request %s", r.Reason)
 }
 
 // finishRequest requires requestsMu. Only finalized results have retention timers.
@@ -433,7 +498,7 @@ func (a *Channel) ReconcileSessions(changes map[string]string) {
 	}
 	// Rebuild after all renames, so swaps and name reuse cannot overwrite slots.
 	for _, r := range a.requests {
-		if !r.finished && !r.running {
+		if !r.finished && (!r.running || r.retryInput) {
 			a.busy[r.key] = r
 		}
 	}

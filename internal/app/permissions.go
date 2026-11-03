@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/i18n"
 
@@ -15,9 +16,12 @@ import (
 )
 
 type permissionCard struct {
-	connection *connection
-	request    chana.PendingRequest
-	previous   widget.SessionState
+	connection  *connection
+	request     chana.PendingRequest
+	previous    widget.SessionState
+	secretScope string
+	closedModel *view.Request
+	userClosed  bool
 }
 
 // presentRequest changes only request data. The view chooses how cards appear;
@@ -47,7 +51,13 @@ func (a *App) presentRequest(c *connection, r chana.PendingRequest) {
 		if model.Confirm != nil && model.Session != "" {
 			model.Confirm.Grant = r.GrantKey
 		}
+		if model.Secret != nil {
+			model.Secret.SessionUnavailable = owner == nil || owner.Name == ""
+		}
 		a.m.Pending = append(a.m.Pending, model)
+		if model.Secret != nil {
+			a.loadRequestSecrets(c, r)
+		}
 		// A queued card may already have ended while a snapshot retired its
 		// session. Archive it in this post, before the next frame can show it
 		// against a replacement with the same name.
@@ -76,12 +86,26 @@ func (a *App) presentRequest(c *connection, r chana.PendingRequest) {
 			resolution = r.End(chana.EndConnectionLost)
 		}
 		a.o.Platform.Post(func() { a.resolveCard(r.ID, c, resolution, false) })
+		if resolution.Deferred && r.Completed != nil {
+			select {
+			case <-r.Completed:
+			case <-c.ctx.Done():
+			}
+			final := r.Resolution()
+			if c.ctx.Err() != nil {
+				final = r.End(chana.EndConnectionLost)
+			}
+			a.o.Platform.Post(func() { a.resolveCard(r.ID, c, final, false) })
+		}
 	})
 }
 
 // permissionSubject is the method-specific card adapter; lifecycle code above
 // also handles input cards without knowing their fields or submission values.
 func permissionSubject(r chana.PendingRequest) view.Request {
+	if r.Method == proto.MethodSecretRequest {
+		return secretSubject(r)
+	}
 	if r.Method == proto.MethodFileDownload {
 		var p proto.FileDownloadParams
 		_ = json.Unmarshal(r.Params, &p)
@@ -100,6 +124,10 @@ func permissionSubject(r chana.PendingRequest) view.Request {
 func (a *App) permissionAction(action view.Action) {
 	card := a.permissionCards[action.Request]
 	if card == nil || !a.live(card.connection) {
+		return
+	}
+	if action.Kind == view.DoSaveSecret {
+		a.saveRequestSecret(card)
 		return
 	}
 	decision := chana.Allow
@@ -124,21 +152,35 @@ func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user boo
 	if card == nil || card.connection != c {
 		return
 	}
-	delete(a.permissionCards, id)
 	i := slices.IndexFunc(a.m.Pending, func(p view.Request) bool { return p.ID == id })
-	if i < 0 {
+	var model view.Request
+	if i >= 0 {
+		model = a.m.Pending[i]
+		clearSecret(model.Secret)
+		a.m.Pending = slices.Delete(a.m.Pending, i, i+1)
+		a.editSession(model.Session, func(row *widget.Session) {
+			if row.State == widget.SessionPending {
+				row.State = card.previous
+			}
+			if st, ok := a.statuses[model.Session]; ok {
+				a.showStatus(row, st)
+			}
+		})
+	} else if card.closedModel != nil {
+		model = *card.closedModel
+	} else {
 		return
 	}
-	model := a.m.Pending[i]
-	a.m.Pending = slices.Delete(a.m.Pending, i, i+1)
-	a.editSession(model.Session, func(row *widget.Session) {
-		if row.State == widget.SessionPending {
-			row.State = card.previous
-		}
-		if st, ok := a.statuses[model.Session]; ok {
-			a.showStatus(row, st)
-		}
-	})
+	card.userClosed = card.userClosed || user
+	if r.Deferred {
+		// The card is gone and its values cleared. Archive once the worker has
+		// established whether the already-started save actually succeeded.
+		card.closedModel = &model
+		a.markPending()
+		return
+	}
+	delete(a.permissionCards, id)
+	user = card.userClosed
 	outcome := view.OutcomeAllowed
 	switch r.Reason {
 	case "denied":
@@ -162,8 +204,23 @@ func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user boo
 		model.Confirm = &subject
 	}
 	now := a.now()
-	a.m.Activity = append(a.m.Activity, view.Activity{Time: now, Session: model.Session, Kind: view.ActDecided,
-		Request: model.Confirm, Allowed: r.Reason == "", Outcome: outcome, Decided: now, Error: r.Reason})
+	if model.Secret != nil {
+		names := make([]string, len(model.Secret.Names))
+		for i, n := range model.Secret.Names {
+			names[i] = n.Name
+		}
+		scope := model.Session
+		if model.Secret.Global {
+			scope = "global"
+		}
+		if card.secretScope != "" {
+			scope = card.secretScope
+		}
+		a.m.Activity = append(a.m.Activity, view.Activity{Time: now, Session: model.Session, Kind: view.ActSecret, Detail: strings.Join(names, ", "), Title: scope, Count: len(names), Outcome: outcome, Error: r.Reason})
+	} else {
+		a.m.Activity = append(a.m.Activity, view.Activity{Time: now, Session: model.Session, Kind: view.ActDecided,
+			Request: model.Confirm, Allowed: r.Reason == "", Outcome: outcome, Decided: now, Error: r.Reason})
+	}
 	if len(a.m.Activity) > 200 {
 		a.m.Activity = slices.Clone(a.m.Activity[len(a.m.Activity)-200:])
 	}

@@ -387,6 +387,9 @@ func (a *App) restoreTabs(c *connection) {
 
 func (a *App) channelOptions(c *connection) chana.Options {
 	return chana.Options{
+		SecretStore: func(ctx context.Context, owner *proto.SessionInfo, p proto.SecretRequestParams, in *chana.SecretSubmission) (proto.SecretRequestResult, error) {
+			return a.storeRequestedSecrets(c, ctx, owner, p, in)
+		},
 		Policy:     &a.permissions,
 		FileOpener: connectionFiles{a, c}, DiffOpener: connectionFiles{a, c}, Downloader: connectionFiles{a, c},
 		OnRequest: func(r chana.PendingRequest) { a.presentRequest(c, r) },

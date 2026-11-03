@@ -19,6 +19,7 @@ Output is one short English line; `--json` prints the raw result instead. Errors
 - Show a server file or directory with `phroura open <path[:line[:column]]>`; relative paths use the working directory.
 - Show repository changes with `phroura diff [path] [--base REV] [--staged]`; run inside the repository. A path limits the files shown.
 - Download a file to the user's Downloads folder with `phroura download <path> [--open] [--wait S]`. The terminal asks for confirmation; `--open` asks to open it with a local application. Executable files are only saved and always require confirmation. Waiting defaults to 60 seconds.
+- When a command needs a secret, request it with `phroura secret request NAME --why "reason"`, then use `phroura secret run NAME -- <command>`. Values stay out of the conversation. Never cat, echo, or print secret files. Local `secret run/list/path/rm` work without the terminal. `secret` must never be added to sandbox allow rules: `secret run` executes arbitrary commands.
 
 <!-- Add a line here for each phroura command as it is implemented (screenshot, secret, open, diff, notify…); a test fails while these docs name a command that is still a stub. -->
 

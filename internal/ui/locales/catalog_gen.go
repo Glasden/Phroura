@@ -10345,3 +10345,51 @@ func ShortcutUseSearch() string { return In(i18n.Locale()).ShortcutUseSearch() }
 func (msgs Messages) ShortcutUseSearch() string {
 	return Catalog.Format(msgs.locale, "shortcutUseSearch", nil)
 }
+
+// SecretSessionRequired says "A verified session is required. Choose global scope explicitly."
+// in the language the app shows.
+//
+// Private input card: session scope cannot be used without a verified
+// request session.
+func SecretSessionRequired() string { return In(i18n.Locale()).SecretSessionRequired() }
+
+// SecretSessionRequired says "A verified session is required. Choose global scope explicitly."
+// in the language of msgs.
+//
+// Private input card: session scope cannot be used without a verified
+// request session.
+func (msgs Messages) SecretSessionRequired() string {
+	return Catalog.Format(msgs.locale, "secretSessionRequired", nil)
+}
+
+// SecretStoreUnavailable says "Secret storage is unavailable. Retry or cancel."
+// in the language the app shows.
+//
+// Private input card: storage submission failed; values are kept locally
+// for retry. Never includes remote error text.
+func SecretStoreUnavailable() string { return In(i18n.Locale()).SecretStoreUnavailable() }
+
+// SecretStoreUnavailable says "Secret storage is unavailable. Retry or cancel."
+// in the language of msgs.
+//
+// Private input card: storage submission failed; values are kept locally
+// for retry. Never includes remote error text.
+func (msgs Messages) SecretStoreUnavailable() string {
+	return Catalog.Format(msgs.locale, "secretStoreUnavailable", nil)
+}
+
+// SecretScopeChanged says "Scope changed. Choose a saved value in this scope or enter a new value."
+// in the language the app shows.
+//
+// Private input card: the saved-value selection belongs to a different
+// scope; require an explicit new selection or update.
+func SecretScopeChanged() string { return In(i18n.Locale()).SecretScopeChanged() }
+
+// SecretScopeChanged says "Scope changed. Choose a saved value in this scope or enter a new value."
+// in the language of msgs.
+//
+// Private input card: the saved-value selection belongs to a different
+// scope; require an explicit new selection or update.
+func (msgs Messages) SecretScopeChanged() string {
+	return Catalog.Format(msgs.locale, "secretScopeChanged", nil)
+}

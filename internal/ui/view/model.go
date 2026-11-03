@@ -670,6 +670,11 @@ type Confirm struct {
 
 // Secret is a request for private values (§9.4).
 type Secret struct {
+	Multiline          bool
+	Saving             bool
+	SessionUnavailable bool
+	// Saved contains metadata for scope changes; never private values.
+	Saved []SavedSecret
 	Why   string
 	Names []SecretName
 	// Global is the scope chosen, and Expiry how long the values are
@@ -688,7 +693,8 @@ const SecretExpiryDefault = 24 * time.Hour
 
 // SecretName is one value asked for.
 type SecretName struct {
-	Name string
+	SavedScope string
+	Name       string
 	// Saved is when a value of the name was saved, zero for none; Update
 	// is set when the user replaces it.
 	Saved  time.Time

@@ -679,5 +679,11 @@
   "shortcutUsePaste": "粘贴",
   "shortcutUseSelectAll": "全选",
   "shortcutUsePalette": "命令面板",
-  "shortcutUseSearch": "终端搜索"
+  "shortcutUseSearch": "终端搜索",
+  "secretSessionRequired": "无法确认请求所属的会话。请明确选择全局作用范围。",
+  "secretStoreUnavailable": "隐私值存储暂不可用，请重试或取消。",
+  "@secretSessionRequired": {"description": "Private input card: session scope cannot be used without a verified request session."},
+  "@secretStoreUnavailable": {"description": "Private input card: storage submission failed; values are kept locally for retry. Never includes remote error text."},
+  "secretScopeChanged": "作用范围已改变，请选择此范围内的已有值或重新填写。",
+  "@secretScopeChanged": {"description": "Private input card: the saved-value selection belongs to a different scope; require an explicit new selection or update."}
 }

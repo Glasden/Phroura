@@ -528,7 +528,7 @@ func (a *App) do(action view.Action) {
 		a.portAction(action)
 	case view.DoSetupPath, view.DoSetupAgent, view.DoSetupTmux, view.DoSetupPathRemove, view.DoSetupAgentRemove, view.DoSetupTmuxRemove, view.DoSetupDismiss, view.DoSetupRecheck, view.DoSetupRestore:
 		a.setupAction(action)
-	case view.DoAllow, view.DoAllowAlways, view.DoDeny, view.DoCancel:
+	case view.DoAllow, view.DoAllowAlways, view.DoDeny, view.DoCancel, view.DoSaveSecret:
 		a.permissionAction(action)
 	case view.DoRetryConnection:
 		if a.manager != nil {

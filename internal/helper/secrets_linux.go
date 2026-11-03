@@ -97,17 +97,8 @@ func (s *serveState) secretScope(root *os.File, scope string, create bool) (*os.
 	}
 	return privateDir(int(root.Fd()), cleanScope(scope), uid, create)
 }
-func cleanScope(scope string) string {
-	var b strings.Builder
-	for _, r := range scope {
-		if r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || strings.ContainsRune("_-", r) {
-			b.WriteRune(r)
-		} else {
-			b.WriteByte('_')
-		}
-	}
-	return b.String()
-}
+func cleanScope(scope string) string { return proto.SecretScopeDir(scope) }
+
 func atomicPrivateFile(dir *os.File, name string, b []byte) error {
 	var random [16]byte
 	if _, err := rand.Read(random[:]); err != nil {
@@ -158,6 +149,23 @@ func readMetadata(dir *os.File, name string) (proto.SecretMetadata, error) {
 	err = json.Unmarshal(b, &m)
 	return m, err
 }
+
+// secretValueInfo checks the leaf through the already-open scope directory.
+// Only ENOENT is absence; a symlink, special file or other error is unsafe.
+func secretValueInfo(dir *os.File, name string) (os.FileInfo, error) {
+	info, err := os.Lstat(path.Join(fdPath(dir), name))
+	if os.IsNotExist(err) {
+		regularRemove(fdPath(dir), name+".meta.json")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errNotRegularFile
+	}
+	return info, nil
+}
+
 func (s *serveState) secretError() error {
 	s.diagnostic("secret storage validation or operation failed")
 	return proto.Errorf(proto.CodeInternalError, "secret storage validation or operation failed")
@@ -302,6 +310,12 @@ func (s *serveState) listSecrets() (any, error) {
 			if err != nil || entry.Name() != m.Name+".meta.json" || cleanScope(m.Scope) != scope.Name() {
 				continue
 			}
+			if _, err := secretValueInfo(dir, m.Name); os.IsNotExist(err) {
+				continue
+			} else if err != nil {
+				dir.Close()
+				return nil, s.secretError()
+			}
 			if expiry, err := time.Parse(time.RFC3339, m.ExpiresAt); err == nil && expiry.After(s.cli.env.now()) {
 				result.Secrets = append(result.Secrets, m)
 			}
@@ -356,8 +370,8 @@ func (s *serveState) cleanupSecretsLocked(sessions map[string]bool) {
 			}
 			if strings.HasSuffix(name, ".meta.json") {
 				value := strings.TrimSuffix(name, ".meta.json")
-				info, err := os.Lstat(path.Join(fdPath(dir), value))
-				if err != nil || !info.Mode().IsRegular() {
+				_, err := os.Lstat(path.Join(fdPath(dir), value))
+				if os.IsNotExist(err) {
 					regularRemove(fdPath(dir), name)
 				}
 				continue

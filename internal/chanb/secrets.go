@@ -35,3 +35,19 @@ func (c *Client) SecretDelete(ctx context.Context, scope, name string) (int, err
 	}
 	return r.Deleted, err
 }
+
+// SecretStore transfers private input without exposing server error text.
+func (c *Client) SecretStore(ctx context.Context, p proto.SecretStoreParams) (proto.SecretStoreResult, error) {
+	var r proto.SecretStoreResult
+	if err := p.Validate(); err != nil {
+		return r, err
+	}
+	conn, err := c.current()
+	if err == nil {
+		err = call(ctx, conn, proto.MethodSecretStore, p, &r)
+	}
+	if err != nil {
+		return proto.SecretStoreResult{}, proto.Errorf(proto.CodeNotReady, "secret storage is unavailable")
+	}
+	return r, nil
+}

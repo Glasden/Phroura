@@ -71,6 +71,10 @@ func (c *cli) requests(args []string, cancel bool) int {
 
 // requestResult recognizes result shapes without adding a method to the wire.
 func (c *cli) requestResult(raw json.RawMessage, asJSON bool) int {
+	var secret proto.SecretRequestResult
+	if json.Unmarshal(raw, &secret) == nil && len(secret.Secrets) > 0 && !asJSON {
+		return c.printSecretRequest(secret)
+	}
 	var r proto.PreviewOpenResult
 	if json.Unmarshal(raw, &r) != nil {
 		return c.fail(errBadAnswer)

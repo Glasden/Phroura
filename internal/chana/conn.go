@@ -168,6 +168,8 @@ func (s *session) dispatch(ctx context.Context, req *proto.Request) (any, string
 		return s.files(ctx, req)
 	case proto.MethodPreviewOpen:
 		return s.previewOpen(ctx, req)
+	case proto.MethodSecretRequest:
+		return s.secretRequest(ctx, req)
 	case proto.MethodRequestWait:
 		return s.requestWait(ctx, req)
 	case proto.MethodRequestCancel:
@@ -220,6 +222,9 @@ func (s *session) hello(req *proto.Request) (any, string, error) {
 		if capability.available {
 			methods = append(methods, capability.method)
 		}
+	}
+	if s.a.opts.SecretStore != nil && s.a.opts.OnRequest != nil {
+		methods = append(methods, proto.MethodSecretRequest)
 	}
 	if s.a.opts.OnStatus != nil {
 		methods = append(methods, proto.MethodSessionStatus)

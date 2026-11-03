@@ -90,3 +90,48 @@ func TestSecretCalls(t *testing.T) {
 		})
 	}
 }
+
+func TestSecretStoreSanitizesRemoteErrors(t *testing.T) {
+	const sentinel = "FAKE_PRIVATE_VALUE_SENTINEL"
+	requests := make(chan proto.SecretStoreParams, 2)
+	fail := false
+	f := newFake(func(_ context.Context, req *proto.Request) (any, error) {
+		if req.Method == proto.MethodHello {
+			return helloResult(false), nil
+		}
+		var p proto.SecretStoreParams
+		if err := req.Decode(&p); err != nil {
+			return nil, err
+		}
+		requests <- p
+		if fail {
+			return nil, proto.Errorf(proto.CodeInternalError, sentinel).With("detail", sentinel)
+		}
+		return proto.SecretStoreResult{Path: "/dev/shm/phroura-1000/secrets/global/KEY", ExpiresAt: "2026-11-04T00:00:00Z"}, nil
+	})
+	r := newRecorder()
+	o := r.options()
+	o.Dial = f.dial
+	ctx := testContext(t)
+	c := Start(ctx, nil, o)
+	defer func() { c.Close(); f.stopped(t) }()
+	r.state(t, Ready)
+	p := proto.SecretStoreParams{Scope: "global", Name: "KEY", Value: sentinel, TTL: 60}
+	got, err := c.SecretStore(ctx, p)
+	if err != nil || got.Path == "" {
+		t.Fatal("store failed")
+	}
+	if received := <-requests; received.Value != sentinel {
+		t.Fatal("value not transferred")
+	}
+	fail = true
+	_, err = c.SecretStore(ctx, p)
+	<-requests
+	assertCode(t, err, proto.CodeNotReady)
+	if strings.Contains(err.Error(), sentinel) {
+		t.Fatal("value leaked into error")
+	}
+	c.Close()
+	_, err = c.SecretStore(ctx, p)
+	assertCode(t, err, proto.CodeNotReady)
+}

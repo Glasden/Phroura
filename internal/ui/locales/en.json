@@ -1377,5 +1377,11 @@
   "shortcutUsePalette": "the command palette",
   "@shortcutUsePalette": {"description": "What a key is kept for."},
   "shortcutUseSearch": "searching the terminal",
-  "@shortcutUseSearch": {"description": "What a key is kept for."}
+  "@shortcutUseSearch": {"description": "What a key is kept for."},
+  "secretSessionRequired": "A verified session is required. Choose global scope explicitly.",
+  "secretStoreUnavailable": "Secret storage is unavailable. Retry or cancel.",
+  "@secretSessionRequired": {"description": "Private input card: session scope cannot be used without a verified request session."},
+  "@secretStoreUnavailable": {"description": "Private input card: storage submission failed; values are kept locally for retry. Never includes remote error text."},
+  "secretScopeChanged": "Scope changed. Choose a saved value in this scope or enter a new value.",
+  "@secretScopeChanged": {"description": "Private input card: the saved-value selection belongs to a different scope; require an explicit new selection or update."}
 }

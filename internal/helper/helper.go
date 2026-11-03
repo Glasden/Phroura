@@ -33,6 +33,8 @@ import (
 type Env struct {
 	// Stdin carries channel B requests for serve.
 	Stdin io.Reader
+	// Environ supplies the child environment for secret run; nil is empty.
+	Environ func() []string
 	// Getuid, Username, Hostname and LookPath supply serve system information.
 	Getuid   func() int
 	Username func() (string, error)
@@ -108,8 +110,9 @@ func Main(args []string, stdout, stderr io.Writer) int {
 // osEnv returns the process's real environment.
 func osEnv() Env {
 	return Env{
-		Stdin:  os.Stdin,
-		Getuid: os.Getuid,
+		Stdin:   os.Stdin,
+		Environ: os.Environ,
+		Getuid:  os.Getuid,
 		Username: func() (string, error) {
 			u, err := user.Current()
 			if err != nil {
@@ -193,6 +196,8 @@ commands:
   status <state> [--message M] [--json]
                       report running, waiting, idle, ended or error
   hook <agent>        report an agent hook (claude, codex, pi); always silent and exits 0
+  secret request|run|list|path|rm
+                      request private input or use locally stored secrets
   setup [options]     install agent hooks and docs locally; see setup --help
   help                print this help
 
@@ -208,7 +213,6 @@ exit codes: 0 ok, 1 error, 2 usage, 3 not connected, 4 denied,
 var unsupported = map[string]bool{
 	"screenshot": true,
 	"tunnel":     true,
-	"secret":     true,
 	"pick":       true,
 	"copy":       true,
 	"notify":     true,
@@ -230,6 +234,8 @@ func (c *cli) run(args []string) int {
 		return c.ping(rest)
 	case "open", "diff", "download":
 		return c.filesCommand(cmd, rest)
+	case "secret":
+		return c.secret(rest)
 	case "preview":
 		return c.preview(rest)
 	case "wait":
