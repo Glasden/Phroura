@@ -224,6 +224,7 @@ func (a *App) readBrowse(tab *browseTab, initial bool) {
 			b.Entries, b.Total, b.State, b.Failure = entries, total, view.BrowseLoaded, ""
 			a.subscribeBrowse(tab, c)
 			applyBrowseGit(b, tab.gitChanges)
+			a.markBrowseIgnored(tab, c)
 			a.requestBrowseGit(tab)
 		})
 	})
@@ -550,4 +551,45 @@ func browseGitLast(ctx context.Context, client *fsx.Client, dir string, entries 
 		}
 	}
 	return last
+}
+
+// 查询只属于这次目录读取；离开、刷新或重连后旧标记都不能写回。
+func (a *App) markBrowseIgnored(tab *browseTab, c *connection) {
+	serve := c.serveClient()
+	if serve == nil || len(tab.browse.Entries) == 0 {
+		return
+	}
+	hello, ready := serve.Hello()
+	if !ready || !hello.Git.Available {
+		return
+	}
+	generation, readGeneration, dir := tab.generation, tab.readGeneration, tab.browse.Dir
+	names := make([]string, 0, len(tab.browse.Entries))
+	for _, entry := range tab.browse.Entries {
+		names = append(names, entry.Name)
+	}
+	a.worker(func() {
+		// 界面导航只丢弃结果，不取消共用的通道 B。
+		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
+		defer cancel()
+		result, err := serve.GitIgnored(ctx, proto.GitIgnoredParams{Dir: dir, Names: names})
+		if err != nil {
+			return
+		}
+		ignored := make(map[string]bool, len(result.Ignored))
+		for _, name := range result.Ignored {
+			if name != ".git" {
+				ignored[name] = true
+			}
+		}
+		a.o.Platform.Post(func() {
+			if !a.live(c) || a.rightTabs[tab.id] != tab || tab.generation != generation || tab.readGeneration != readGeneration {
+				return
+			}
+			for i := range tab.browse.Entries {
+				entry := &tab.browse.Entries[i]
+				entry.Ignored = ignored[entry.Name]
+			}
+		})
+	})
 }

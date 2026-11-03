@@ -69,7 +69,7 @@ func browseClient(t *testing.T, f *browseServer) *fsx.Client {
 		cc, peer := net.Pipe()
 		srv := sftp.NewRequestServer(peer, sftp.Handlers{FileList: f, FileGet: &f.fileServer})
 		go func() { defer peer.Close(); _ = srv.Serve() }()
-		sc, err := sftp.NewClientPipe(cc, cc)
+		sc, err := fsx.NewClientPipe(cc, cc)
 		return sc, func() { cc.Close(); sc.Close() }, err
 	}})
 	t.Cleanup(func() { _ = c.Close() })
@@ -273,11 +273,14 @@ func TestBrowseGitMergeAndLast(t *testing.T) {
 // browseServe uses real channel B framing, with gated git requests to observe
 // serialization and result disposal without canceling the shared connection.
 type browseServe struct {
-	calls   atomic.Int32
-	watches atomic.Int32
-	gate    <-chan struct{}
-	result  proto.GitChangesResult
-	err     error
+	ignoredCalls atomic.Int32
+	ignoredFn    func(proto.GitIgnoredParams) (proto.GitIgnoredResult, error)
+	noGit        bool
+	calls        atomic.Int32
+	watches      atomic.Int32
+	gate         <-chan struct{}
+	result       proto.GitChangesResult
+	err          error
 }
 
 func (f *browseServe) dial(context.Context) (io.ReadWriteCloser, error) {
@@ -285,11 +288,21 @@ func (f *browseServe) dial(context.Context) (io.ReadWriteCloser, error) {
 	srv := proto.NewConn(peer, proto.ConnOptions{First: proto.MethodHello, Handler: func(_ context.Context, r *proto.Request) (any, error) {
 		switch r.Method {
 		case proto.MethodHello:
-			return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u", Git: proto.Tool{Available: true}}, nil
+			return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u", Git: proto.Tool{Available: !f.noGit}}, nil
 		case proto.MethodPortsSubscribe:
 			return proto.PortsSnapshot{Ports: []proto.Port{}}, nil
 		case proto.MethodSessionsList:
 			return proto.SessionsListResult{Sessions: []proto.AgentSession{}}, nil
+		case proto.MethodGitIgnored:
+			f.ignoredCalls.Add(1)
+			var params proto.GitIgnoredParams
+			if err := r.Decode(&params); err != nil {
+				return nil, err
+			}
+			if f.ignoredFn != nil {
+				return f.ignoredFn(params)
+			}
+			return proto.GitIgnoredResult{Ignored: []string{}}, nil
 		case proto.MethodGitChanges:
 			f.calls.Add(1)
 			if f.gate != nil {
@@ -507,4 +520,120 @@ func TestBrowseWatchEndedRefreshRecovery(t *testing.T) {
 	f.version.Store(1)
 	serve.notify(t, proto.FSChangedParams{WatchID: "w_2", Paths: []string{"new1"}})
 	until(t, p.drain, func() bool { return len(tab.browse.Entries) == 2 })
+}
+
+func TestBrowseIgnoredMarkAndRefresh(t *testing.T) {
+	for _, code := range []int{0, proto.CodeNotFound, proto.CodeUnsupported, proto.CodeInternalError} {
+		t.Run(fmt.Sprint(code), func(t *testing.T) {
+			f := &browseServer{dirs: map[string]fileTestList{"/repo": {fileTestInfo{name: "a"}, fileTestInfo{name: ".git"}, fileTestInfo{name: "main.go"}}}}
+			a, p, c := browseApp(t, f)
+			var params []proto.GitIgnoredParams
+			serve := &browseServe{ignoredFn: func(param proto.GitIgnoredParams) (proto.GitIgnoredResult, error) {
+				params = append(params, param)
+				if code != 0 {
+					return proto.GitIgnoredResult{}, proto.Errorf(code, "UNTRUSTED")
+				}
+				return proto.GitIgnoredResult{Ignored: []string{"a", ".git", "../main.go", "unknown", "new1"}}, nil
+			}}
+			a.o.ServeDial = serve.dial
+			a.startServe(c, "/helper")
+			readyFileServe(t, p, c)
+			a.openBrowse("one", "/repo", "")
+			tab := a.browseFor("one")
+			until(t, p.drain, func() bool { return serve.ignoredCalls.Load() == 1 && c.watches["/repo"].id != "" })
+			a.workers.Wait()
+			p.drain()
+			for _, entry := range tab.browse.Entries {
+				if entry.Ignored != (code == 0 && entry.Name == "a") {
+					t.Fatalf("entry=%+v", entry)
+				}
+			}
+			if len(params) != 1 || params[0].Dir != "/repo" || !reflect.DeepEqual(params[0].Names, []string{".git", "a", "main.go"}) {
+				t.Fatalf("params=%+v", params)
+			}
+			f.version.Add(1)
+			a.dispatchFS(c, chanb.FSEvent{Watch: c.watches["/repo"].id, Paths: []string{"new1"}})
+			until(t, p.drain, func() bool { return serve.ignoredCalls.Load() == 2 })
+			a.workers.Wait()
+			p.drain()
+			for _, entry := range tab.browse.Entries {
+				want := code == 0 && (entry.Name == "a" || entry.Name == "new1")
+				if entry.Ignored != want {
+					t.Fatalf("refreshed entry=%+v", entry)
+				}
+			}
+			if len(a.m.Notices) != 0 {
+				t.Fatalf("ignore query produced notices: %+v", a.m.Notices)
+			}
+		})
+	}
+}
+
+func TestBrowseIgnoredWithoutGit(t *testing.T) {
+	a, p, c := browseApp(t, &browseServer{dirs: map[string]fileTestList{"/repo": {fileTestInfo{name: "a"}}}})
+	serve := &browseServe{noGit: true}
+	a.o.ServeDial = serve.dial
+	a.startServe(c, "/helper")
+	readyFileServe(t, p, c)
+	a.openBrowse("one", "/repo", "")
+	until(t, p.drain, func() bool { return a.browseFor("one").browse.State == view.BrowseLoaded })
+	a.workers.Wait()
+	p.drain()
+	if serve.ignoredCalls.Load() != 0 || a.browseFor("one").browse.Entries[0].Ignored {
+		t.Fatal("queried ignored entries without git")
+	}
+}
+
+func TestBrowseIgnoredDiscardsStaleResults(t *testing.T) {
+	for _, action := range []string{"navigate", "refresh", "close"} {
+		t.Run(action, func(t *testing.T) {
+			gate := make(chan struct{})
+			var once sync.Once
+			release := func() { once.Do(func() { close(gate) }) }
+			defer release()
+			f := &browseServer{dirs: map[string]fileTestList{"/old": {fileTestInfo{name: "a"}}, "/new": {fileTestInfo{name: "a"}, fileTestInfo{name: "new"}}}}
+			a, p, c := browseApp(t, f)
+			var calls int
+			serve := &browseServe{ignoredFn: func(proto.GitIgnoredParams) (proto.GitIgnoredResult, error) {
+				calls++
+				if calls == 1 {
+					<-gate
+					return proto.GitIgnoredResult{Ignored: []string{"a"}}, nil
+				}
+				return proto.GitIgnoredResult{}, proto.Errorf(proto.CodeInternalError, "ignore lookup timed out")
+			}}
+			a.o.ServeDial = serve.dial
+			a.startServe(c, "/helper")
+			readyFileServe(t, p, c)
+			a.openBrowse("one", "/old", "")
+			tab := a.browseFor("one")
+			until(t, p.drain, func() bool { return serve.ignoredCalls.Load() == 1 })
+			switch action {
+			case "navigate":
+				a.browseGo(tab, "/new")
+			case "refresh":
+				f.version.Add(1)
+				a.readBrowse(tab, false)
+			case "close":
+				a.destroyRightTab(tab.id)
+			}
+			if action != "close" {
+				until(t, p.drain, func() bool { return len(tab.browse.Entries) == 2 })
+			}
+			release()
+			a.workers.Wait()
+			p.drain()
+			// Post 可能启动排队的 git.changes，等它也结束。
+			a.workers.Wait()
+			p.drain()
+			for _, entry := range tab.browse.Entries {
+				if entry.Ignored {
+					t.Fatalf("stale result published after %s: %+v", action, entry)
+				}
+			}
+			if _, ready := c.serveClient().Hello(); !ready {
+				t.Fatal("navigation canceled shared serve")
+			}
+		})
+	}
 }

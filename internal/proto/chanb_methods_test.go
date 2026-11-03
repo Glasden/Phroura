@@ -20,6 +20,8 @@ func TestRemainingChannelBVectors(t *testing.T) {
 		{`{"text":"src/app.ts:42:7","pane":"%3","cwd":null}`, &PathResolveParams{}},
 		{`{"path":"/home/u/proj/src/app.ts","line":42,"column":7,"kind":"file"}`, &PathResolveResult{}},
 		{`{"path":null}`, &PathResolveResult{}},
+		{`{"dir":"/home/u/proj/src","names":["dist","app.log","main.go"]}`, &GitIgnoredParams{}},
+		{`{"ignored":["dist","app.log"]}`, &GitIgnoredResult{}},
 		{`{"repo":"/home/u/proj","base":"HEAD"}`, &GitChangesParams{}},
 		{`{"root":"/home/u/proj","branch":"main","head":"a1b2c3d…","files":[{"path":"src/app.ts","status":"M","oldPath":null,"staged":false,"additions":3,"deletions":1},{"path":"src/new.ts","status":"?","oldPath":null,"staged":false,"additions":20,"deletions":0}]}`, &GitChangesResult{}},
 		{`{"repo":"/home/u/proj","path":"src/app.ts","base":"HEAD","staged":false}`, &GitFileVersionsParams{}},

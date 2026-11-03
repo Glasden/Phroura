@@ -682,6 +682,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `path.resolve` | 把终端输出里点到的文本解析成文件路径 | — |
 | `sessions.list` | 读取 agent 的会话记录 | — |
 | `git.changes` / `git.fileVersions` | git 变更列表和单文件新旧内容 | — |
+| `git.ignored` | 判断当前目录下被 git 忽略的条目 | — |
 | `fs.watch` / `fs.unwatch` | 监听目录变化 | `fs.changed` |
 | `secret.store` / `secret.delete` / `secret.list` | 管理 secret | — |
 
@@ -887,6 +888,22 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - `old` 为 base 版本，`new` 为工作区版本（`staged: true` 时为暂存区版本）；新增文件的 `old` 为 null，删除文件的 `new` 为 null。`path` 相对仓库根目录，不能是绝对路径或含 `..` 段。
 - 每侧内容上限 384 KiB，超出时 `truncated: true`、该侧为 null；两侧编码后整条响应仍超过单条消息上限（§4.1）时，两侧都为 null、`truncated: true`。非 UTF-8 或含 NUL 的内容视为二进制：`binary: true`、内容为 null。工作区里的符号链接按链接文本比较（git 存的也是它），不跟随。
 - serve 跑 git 不经 shell，关掉 pager、外部 diff、textconv 和 fsmonitor，不加可选锁；整个请求最多 5 秒。
+
+#### `git.ignored`
+
+只读的通道 B 查询，由终端文件浏览调用，不涉及通道 A 的权限确认，也没有 agent CLI 映射。
+
+```jsonc
+// git.ignored params
+{"dir": "/home/u/proj/src", "names": ["dist", "app.log", "main.go"]}
+// git.ignored result
+{"ignored": ["dist", "app.log"]}
+```
+
+- `dir` 是绝对路径；`names` 为这一层的 1–2000 个条目名，每个为非空、有效 UTF-8 的单个路径段，不含 `/`、NUL，不是 `.` 或 `..`。不符合时返回 `invalid_params`。
+- `dir` 不在 git 工作区里 → `not_found`；服务器没有 git → `unsupported`；查询失败或超过整个请求 5 秒的时限 → `internal_error`；结果超过单条消息上限 → `too_large`。
+- 语义同 `git check-ignore`：已跟踪的文件不算忽略。serve 用 lstat 判断是否为目录，目录按带结尾 `/` 的路径查询，以支持只匹配目录的规则；符号链接按文件查询、不跟随。读取期间消失或无法 lstat 的条目跳过。`.git` 本身不报告。`ignored` 只包含输入的条目名，按输入顺序去重；没有匹配时为 `[]`。
+- 不经 shell，关掉 pager、fsmonitor、外部 diff 和 textconv，不加可选锁（`GIT_OPTIONAL_LOCKS=0`）。名字用 `check-ignore --stdin -z` 传入，不放进命令行参数；每个路径加 `./` 前缀，避免带冒号等名字被解释成特殊路径。沿用 `git.changes` 的环境隔离和输出上限。
 
 ### 6.9 `fs.watch` / `fs.unwatch`
 

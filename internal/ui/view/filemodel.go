@@ -169,6 +169,8 @@ type Entry struct {
 	Time time.Time // modified
 	// Hidden: a dotfile; the view mutes its name.
 	Hidden bool
+	// Ignored：被 git 忽略的条目，供名字变淡和隐藏开关使用。
+	Ignored bool
 	// Git is its status letter in the working tree (M, A, D, R, ?), 0 for
 	// none; Changed marks a directory with changes inside.
 	Git     byte

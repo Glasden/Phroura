@@ -27,6 +27,15 @@ func TestFileCalls(t *testing.T) {
 				}
 				return c.PathResolve(ctx, p)
 			}},
+		{proto.MethodGitIgnored, proto.GitIgnoredParams{Dir: "/repo", Names: []string{"dist"}},
+			proto.GitIgnoredResult{Ignored: []string{"dist"}},
+			func(c *Client, ctx context.Context, invalid bool) (any, error) {
+				p := proto.GitIgnoredParams{Dir: "/repo", Names: []string{"dist"}}
+				if invalid {
+					p.Names = []string{"../dist"}
+				}
+				return c.GitIgnored(ctx, p)
+			}},
 		{proto.MethodGitChanges, proto.GitChangesParams{Repo: "/repo", Base: "HEAD"},
 			proto.GitChangesResult{Root: "/repo", Files: []proto.GitChange{{Path: "file", Status: "M"}}},
 			func(c *Client, ctx context.Context, invalid bool) (any, error) {

@@ -35,18 +35,25 @@ func newGitRunner(e Env, repo string) (gitRunner, error) {
 	return gitRunner{executable: executable, repo: repo, env: e}, nil
 }
 func (g gitRunner) run(ctx context.Context, args ...string) ([]byte, error) {
+	return g.runInput(ctx, nil, append([]string{"--literal-pathspecs"}, args...)...)
+}
+func (g gitRunner) runInput(ctx context.Context, input io.Reader, args ...string) ([]byte, error) {
 	// Git owns its command environment; the tmux executor has no environment hook.
-	flags := []string{"--no-pager", "--literal-pathspecs", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-C", g.repo}
-	return g.runCommand(ctx, append(flags, args...)...)
+	flags := []string{"--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-C", g.repo}
+	return g.runCommandInput(ctx, input, append(flags, args...)...)
 }
 
 // runCommand is the git counterpart of the tmux executor. Output is bounded
 // while still draining the pipe so a large object cannot consume unbounded RAM.
 func (g gitRunner) runCommand(ctx context.Context, args ...string) ([]byte, error) {
+	return g.runCommandInput(ctx, nil, args...)
+}
+func (g gitRunner) runCommandInput(ctx context.Context, input io.Reader, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, g.executable, args...)
 	cmd.WaitDelay = time.Second
+	cmd.Stdin = input
 	for _, variable := range os.Environ() {
 		key, _, _ := strings.Cut(variable, "=")
 		if !strings.HasPrefix(key, "GIT_") && key != "LC_ALL" && key != "HOME" {
