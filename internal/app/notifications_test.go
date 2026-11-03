@@ -186,3 +186,35 @@ func TestIdleShellTestNotification(t *testing.T) {
 		t.Fatal("idle test click did not activate")
 	}
 }
+
+// A session's name comes from tmux on the server: the title is cleaned like
+// any other untrusted line, and a click opens the session only while it is
+// still the one the notification came from.
+func TestNotificationTitleAndReplacedSession(t *testing.T) {
+	h := newHarness(t)
+	a, p := h.a, h.p
+	name := "ph-\u202eevil\u2066" + strings.Repeat("x", 100)
+	a.addSession(name)
+	a.terminals[name] = &terminalTab{id: name}
+	a.tmux = &proto.TmuxSnapshot{Socket: "/tmp/tmux-1/default", Sessions: []proto.TmuxSession{
+		{Name: name, ID: "$1", Created: "2026-11-03T00:00:00Z", Windows: []proto.TmuxWindow{}},
+	}}
+	a.m.Shown, a.m.Page = "ph-app-1", view.PageSettings
+	a.notifySession(name, "body")
+	n := p.notifications[0]
+	if n.Title != locales.In(i18n.Locale()).NotifyAgentTitle(textsafe.Line(name, 64)) || strings.ContainsAny(n.Title, "\u202e\u2066") || len([]rune(n.Title)) > 84 {
+		t.Fatalf("title not cleaned: %q", n.Title)
+	}
+	// Closed and made again under the same name: another session.
+	a.tmux.Sessions[0].ID, a.tmux.Sessions[0].Created = "$7", "2026-11-03T01:00:00Z"
+	n.OnClick()
+	if p.activations != 1 || a.m.Shown != "ph-app-1" || a.m.Page != view.PageMain {
+		t.Fatal("click opened a replaced session")
+	}
+	a.tmux.Sessions[0].ID, a.tmux.Sessions[0].Created = "$1", "2026-11-03T00:00:00Z"
+	a.m.Page = view.PageSettings
+	n.OnClick()
+	if p.activations != 2 || a.m.Shown != name || a.m.Page != view.PageMain {
+		t.Fatal("click did not open the same session")
+	}
+}

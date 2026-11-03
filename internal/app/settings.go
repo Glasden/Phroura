@@ -203,11 +203,15 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 	if s.GiveUp >= 0 && s.GiveUp < len(settingsGiveUps) {
 		v.General.GiveUp = override(settingsGiveUps[s.GiveUp], settingsGiveUps[view.DefaultGiveUp])
 	}
+	// The store merges these maps by key, keeping keys it is not given (a
+	// newer build's methods and actions): a method or action back at its
+	// default is given as absent, which removes it from the file.
 	for _, p := range s.Permissions {
+		if v.Permissions == nil {
+			v.Permissions = map[string]localsettings.Value[string]{}
+		}
+		v.Permissions[p.Method] = localsettings.Value[string]{}
 		if p.Level != p.Default {
-			if v.Permissions == nil {
-				v.Permissions = map[string]localsettings.Value[string]{}
-			}
 			v.Permissions[p.Method] = localsettings.Of(string(permissionLevel(p)))
 		}
 	}
@@ -215,11 +219,10 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 		PendingRequests: override(s.NotifyRequests, true), Merge: override(s.NotifyMerge, true)}
 	v.Ports = localsettings.Ports{Prompt: override(s.PromptPorts, true), Ignored: normalizedPorts(s.IgnoredPorts), Muted: normalizedPorts(s.MutedPorts)}
 	def := view.DefaultShortcuts()
+	v.Shortcuts = map[string]localsettings.Value[string]{}
 	for action, k := range view.NormalizeShortcuts(s.Shortcuts) {
+		v.Shortcuts[action] = localsettings.Value[string]{}
 		if k != def[action] {
-			if v.Shortcuts == nil {
-				v.Shortcuts = map[string]localsettings.Value[string]{}
-			}
 			v.Shortcuts[action] = localsettings.Of(k.String())
 		}
 	}

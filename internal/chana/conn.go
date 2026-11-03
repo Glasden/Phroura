@@ -229,6 +229,10 @@ func (s *session) sessionStatus(ctx context.Context, req *proto.Request) (any, s
 	if err := p.Validate(); err != nil {
 		return nil, "", err
 	}
+	// The message is shown in the session's tooltip and system
+	// notifications, which Windows keeps: a peer copying the token into it
+	// must not put it there (invariant 3).
+	p.Message = s.a.safeText(p.Message)
 	origin := s.origin
 	result, err := s.authorize(ctx, req, Situation{}, 0, "", "", func(_ context.Context, owner *proto.SessionInfo, _ any) (any, error) {
 		if owner != nil {

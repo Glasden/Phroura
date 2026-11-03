@@ -7,10 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/chana"
 	"phroura/internal/conn"
@@ -164,6 +166,48 @@ func TestShellSettingsDiskContainsOnlyOverridesAndTeardownCapturesLastEdit(t *te
 	}
 }
 
+// TestSettingsBackToDefaultLeavesTheFile sets a method's level and a
+// shortcut, puts both back, and finds neither in the file: the store merges
+// these maps by key, so a default must be given as absent. A key of a
+// newer build stays.
+func TestSettingsBackToDefaultLeavesTheFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"version":1,"permissions":{"future.method":"disabled"},"shortcuts":{"palette":"Ctrl+Alt+P"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := localsettings.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := shellOptions(t)
+	o.Settings = store
+	s, _ := testShell(t, o)
+	st := &s.Model().Settings
+	method := slices.IndexFunc(st.Permissions, func(p view.Permission) bool { return p.Method == "secret.request" })
+	st.Permissions[method].Level = 1
+	st.Shortcuts[view.ShortcutNewSession] = view.KeyCombo{Mods: ui.Ctrl | ui.Alt, Key: ui.KeyN}
+	s.AfterFrame()
+	if snap := store.Snapshot(); snap.Permissions["secret.request"] != localsettings.Of("disabled") || snap.Shortcuts[view.ShortcutNewSession] != localsettings.Of("Ctrl+Alt+N") {
+		t.Fatalf("not set: %v %v", snap.Permissions, snap.Shortcuts)
+	}
+	st.Permissions[method].Level = st.Permissions[method].Default
+	st.Shortcuts = view.DefaultShortcuts()
+	s.Shutdown()
+	s.Teardown(time.Second)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"version": float64(1), "permissions": map[string]any{"future.method": "disabled"}, "shortcuts": map[string]any{"palette": "Ctrl+Alt+P"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("file %s", data)
+	}
+}
+
 func TestQuickNormalization(t *testing.T) {
 	s := settingsFromDisk(localsettings.Snapshot{Quick: []string{"", view.QuickShell, view.QuickShell, "future", "claude", "codex", "pi"}})
 	if !reflect.DeepEqual(s.Quick, []string{"shell", "future", "claude"}) {
@@ -231,8 +275,20 @@ func TestSettingsNewGroupsRoundTrip(t *testing.T) {
 		t.Fatal("new defaults differ")
 	}
 	p := settingsProjection(def)
-	if p.General != (localsettings.General{}) || p.Notifications != (localsettings.Notifications{}) || p.Ports.Prompt.Present || p.Ports.Ignored != nil || p.Ports.Muted != nil || len(p.Permissions) != 0 || len(p.Shortcuts) != 0 {
+	if p.General != (localsettings.General{}) || p.Notifications != (localsettings.Notifications{}) || p.Ports.Prompt.Present || p.Ports.Ignored != nil || p.Ports.Muted != nil {
 		t.Fatal("new defaults became overrides")
+	}
+	// Methods and actions at their defaults are given as absent, which
+	// takes them out of the file (TestSettingsBackToDefaultLeavesTheFile).
+	for _, m := range [](map[string]localsettings.Value[string]){p.Permissions, p.Shortcuts} {
+		for k, v := range m {
+			if v.Present {
+				t.Fatalf("%s became an override", k)
+			}
+		}
+	}
+	if len(p.Permissions) != len(def.Permissions) || len(p.Shortcuts) != len(view.ShortcutActions) {
+		t.Fatal("a default method or action not given as absent")
 	}
 	for _, giveUp := range []int{0, 1, 2, 3} {
 		for _, retry := range []int{5, 30, 300} {

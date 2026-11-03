@@ -37,6 +37,11 @@ func TestSessionStatus(t *testing.T) {
 		t.Fatalf("session.status: %v %v", r, err)
 	}
 	wantCode(t, call(t, c, proto.MethodSessionStatus, proto.SessionStatusParams{State: "busy"}, nil), proto.CodeInvalidParams)
+	// The token copied into the message does not get past the channel.
+	leak := proto.SessionStatusParams{State: proto.StateWaiting, Message: "paste " + testToken + " here"}
+	if err := call(t, c, proto.MethodSessionStatus, leak, &r); err != nil {
+		t.Fatal(err)
+	}
 
 	// A hello whose origin resolves to no session.
 	other := h.dial(t)
@@ -50,9 +55,12 @@ func TestSessionStatus(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(got) != 1 || got[0].Session.Name != "ph-test-1" || got[0].Params.State != proto.StateWaiting ||
+	if len(got) != 2 || got[0].Session.Name != "ph-test-1" || got[0].Params.State != proto.StateWaiting ||
 		got[0].Params.Message != "needs approval" || got[0].Params.Agent.SessionID != "8f3c2a" || got[0].Origin.PID != 4242 {
 		t.Fatalf("passed on %+v", got)
+	}
+	if m := got[1].Params.Message; strings.Contains(m, testToken) || m != "paste [redacted] here" {
+		t.Errorf("the token passed on in %q", m)
 	}
 	events, _ := h.rec.snapshot()
 	for _, e := range events {

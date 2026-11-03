@@ -495,7 +495,7 @@ func (a *App) do(action view.Action) {
 	case view.DoSecretDelete:
 		a.deleteSecret(action.Session, action.Name)
 	case view.DoTestNotification:
-		testNotification(a.o.Platform, func() { a.notificationClick("") })
+		testNotification(a.o.Platform, func() { a.notificationClick("", tmuxIdentity{}, false) })
 	case view.DoBrowseProject:
 		a.browseProject(action.Dir)
 	case view.DoBrowseGo, view.DoBrowseOpen, view.DoBrowseTermDir, view.DoBrowseRefresh:
