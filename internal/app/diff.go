@@ -165,7 +165,7 @@ func (a *App) changesAction(act view.Action) {
 			}
 		}
 		a.openDiff(tab.owner, dir, act.Path)
-	case view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase:
+	case view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffAll:
 		tab, _ := a.rightTabs[act.Tab].(*diffTab)
 		if tab == nil {
 			return
@@ -203,6 +203,11 @@ func (a *App) changesAction(act view.Action) {
 			tab.next = time.Time{}
 			tab.stopTimer()
 			a.requestDiff(tab)
+		case view.DoDiffAll:
+			tab.filter = ""
+			if tab.listed {
+				a.applyDiffFiles(tab, nil, false)
+			}
 		}
 	}
 }
@@ -259,7 +264,9 @@ func (a *App) applyDiffFiles(tab *diffTab, dirty map[string]bool, all bool) {
 	d := tab.diff
 	previous, hadPrevious := selectedDiff(d)
 	d.Files = diffFiles(tab.last, d.Staged)
+	d.Filter = ""
 	if tab.filter != "" && tab.filter != "." {
+		d.Filter = tab.filter
 		d.Files = slices.DeleteFunc(d.Files, func(f view.DiffFile) bool { return f.Path != tab.filter && !strings.HasPrefix(f.Path, tab.filter+"/") })
 	}
 	d.Chosen = -1

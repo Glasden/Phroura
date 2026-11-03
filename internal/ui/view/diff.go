@@ -54,6 +54,11 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 		}
 		diffHead(c, t, d, act, setBase)
 		if len(d.Files) == 0 {
+			if d.Filter != "" {
+				// Not the tree: what the agent narrowed the list to.
+				empty(c, t, icons.GitCompare, tx.DiffCleanUnder(textsafe.Line(d.Filter, 80)), "", tx.DiffFilterAll(), func() { act(DoDiffAll) })
+				return
+			}
 			clean := tx.DiffClean()
 			if d.Staged {
 				clean = tx.DiffCleanStaged()
@@ -82,6 +87,9 @@ func diffHead(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), set
 			mono(c, t, textsafe.Line(d.Branch, 48), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
 		}
 		diffBase(c, t, d, setBase)
+		if d.Filter != "" {
+			diffFilter(c, t, d.Filter, func() { act(DoDiffAll) })
+		}
 		if d.Poll > 0 {
 			text(c, "· "+tx.DiffPoll(max(1, int(d.Poll.Seconds()+.5))), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
 		}
@@ -92,6 +100,28 @@ func diffHead(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), set
 		if d.Staged != staged {
 			act(DoDiffStaged)
 		}
+	})
+}
+
+// diffFilter is the header's chip of the path an agent's diff.open
+// narrowed the list to (§9.8), which would otherwise pass for all the
+// changes: clicking it lists them all.
+func diffFilter(c *ui.Context, t *theme.Tokens, filter string, all func()) {
+	label := locales.In(c.Locale()).DiffFilterAll()
+	st := t.Chip.Port
+	b := ui.ButtonBase(c).Label(label).Tooltip(label).Height(t.Chip.Height).Shrink(1).MinWidth(0).
+		Padding(0, theme.Space(1.5), 0, theme.Space(2)).Gap(theme.Space(1)).AlignItems(ui.Center).
+		Radius(t.Chip.Radius).Background(st.Background).Transition(t.Motion.Colors())
+	if b.Hovered() {
+		b.Background(t.Color.StateActive)
+	}
+	if b.Clicked() {
+		all()
+	}
+	b.Children(func() {
+		icon(c, icons.ListFilter, t.Icon.Small, st.Text).Shrink(0)
+		mono(c, t, textsafe.Line(filter, 80), t.Type.Caption, st.Text).Shrink(1).MinWidth(0)
+		icon(c, icons.X, t.Icon.Small, st.Text).Shrink(0)
 	})
 }
 

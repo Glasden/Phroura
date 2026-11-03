@@ -461,6 +461,10 @@ type Diff struct {
 	Files []DiffFile
 	// Truncated says Files are the first of more (protocol §6.8).
 	Truncated bool
+	// Filter is the path, relative to Repo, that an agent's diff.open
+	// narrowed Files to, "" for all of them; the header shows it, and
+	// DoDiffAll lists them all again.
+	Filter string
 	// Chosen is the file Body shows, -1 for none.
 	Chosen int
 	// Body is the chosen file's change.
@@ -1135,6 +1139,9 @@ const (
 	// DoDiffBase compares Tab's changes with the revision Name instead,
 	// as "main" or "HEAD".
 	DoDiffBase
+	// DoDiffAll lists all of Tab's changes, not only those under the
+	// path an agent narrowed them to (Diff.Filter).
+	DoDiffAll
 	// DoRevealDownload shows the downloaded copy at local Path in the
 	// system's file manager, from NoticeDownloaded's toast.
 	DoRevealDownload

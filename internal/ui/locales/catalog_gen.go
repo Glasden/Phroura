@@ -5116,6 +5116,38 @@ func (msgs Messages) DiffCleanStaged() string {
 	return Catalog.Format(msgs.locale, "diffCleanStaged", nil)
 }
 
+// DiffCleanUnder says "No changes in {path}"
+// in the language the app shows.
+//
+// Changes view narrowed by an agent to a path of the repository: nothing
+// under it changed.
+func DiffCleanUnder(path string) string { return In(i18n.Locale()).DiffCleanUnder(path) }
+
+// DiffCleanUnder says "No changes in {path}"
+// in the language of msgs.
+//
+// Changes view narrowed by an agent to a path of the repository: nothing
+// under it changed.
+func (msgs Messages) DiffCleanUnder(path string) string {
+	return Catalog.Format(msgs.locale, "diffCleanUnder", map[string]any{"path": path})
+}
+
+// DiffFilterAll says "Show all changes"
+// in the language the app shows.
+//
+// Button in the changes view, beside the path an agent narrowed the list
+// to, and on its empty state: list the whole repository's changes.
+func DiffFilterAll() string { return In(i18n.Locale()).DiffFilterAll() }
+
+// DiffFilterAll says "Show all changes"
+// in the language of msgs.
+//
+// Button in the changes view, beside the path an agent narrowed the list
+// to, and on its empty state: list the whole repository's changes.
+func (msgs Messages) DiffFilterAll() string {
+	return Catalog.Format(msgs.locale, "diffFilterAll", nil)
+}
+
 // DiffPoll says "Refreshes every {seconds, plural, one {# second} other {# seconds}}"
 // in the language the app shows.
 //

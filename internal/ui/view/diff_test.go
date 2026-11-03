@@ -39,6 +39,12 @@ func manyFiles(d *Diff) {
 	d.Body.Hidden = 2
 }
 
+// narrowed is the change as an agent's diff.open narrowed it to src/lib.
+func narrowed(d *Diff) {
+	d.Filter, d.Files, d.Chosen = "src/lib", d.Files[1:], 0
+	d.Body = DiffBody{State: FileLoaded, Code: diffState("TagFilter.svelte", "", "<script lang=\"ts\">\n</script>\n")}
+}
+
 var diffScreens = []screen{
 	{name: "diff", w: 1440, h: 900, model: diffModel,
 		want: func(tx locales.Messages) []string {
@@ -50,6 +56,8 @@ var diffScreens = []screen{
 		}},
 	{name: "diff-clean", w: 1440, h: 900, model: diffEdit(func(d *Diff) { d.Files, d.Chosen, d.Body = nil, -1, DiffBody{} }),
 		want: func(tx locales.Messages) []string { return []string{tx.DiffClean()} }},
+	{name: "diff-filter", w: 1440, h: 900, model: diffEdit(narrowed),
+		want: func(tx locales.Messages) []string { return []string{"src/lib", "TagFilter.svelte"} }},
 	{name: "diff-binary", w: 1440, h: 900, model: diffEdit(func(d *Diff) { d.Body = DiffBody{State: FileBinary} }),
 		want: func(tx locales.Messages) []string { return []string{tx.DiffBinary()} }},
 	{name: "diff-notrepo", w: 1440, h: 900, model: diffEdit(func(d *Diff) { *d = Diff{State: DiffNotRepo, Chosen: -1} }),
@@ -93,6 +101,50 @@ func TestDiffActions(t *testing.T) {
 	tt.Frame()
 	if len(got) != 3 || got[2] != (Action{Kind: DoDiffRetry, Tab: "diff-atlas"}) {
 		t.Fatalf("retry: %+v", got)
+	}
+}
+
+// TestDiffFilter shows the path an agent narrowed the list to, which
+// would otherwise pass for all the changes, and lists them all again from
+// its chip or, with nothing under it, from the empty state (§9.8).
+func TestDiffFilter(t *testing.T) {
+	var got []Action
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := diffEdit(narrowed)(t, "en", now)
+		m.Do = func(a Action) { got = append(got, a) }
+		return m
+	})
+	tx := locales.In("en")
+	d := m.Right.Tabs[1].Diff
+	tt.Frame()
+	if !tt.HasText("src/lib") {
+		t.Fatalf("no filter in the header: %v", tt.Texts())
+	}
+	all := Action{Kind: DoDiffAll, Tab: "diff-atlas"}
+	if err := tt.Click(tx.DiffFilterAll()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !slices.Equal(got, []Action{all}) {
+		t.Fatalf("chip: %+v", got)
+	}
+	d.Files, d.Chosen, d.Body = nil, -1, DiffBody{}
+	tt.Frame()
+	if tt.HasText(tx.DiffClean()) || !tt.HasText(tx.DiffCleanUnder("src/lib")) {
+		t.Fatalf("empty under the filter: %v", tt.Texts())
+	}
+	// The empty state's button, under its title, lists all too.
+	got = nil
+	r, ok := tt.Find(tx.DiffCleanUnder("src/lib"))
+	if !ok {
+		t.Fatal("no empty state")
+	}
+	for y := r.Y + r.H; len(got) == 0 && y < r.Y+r.H+80; y += 4 {
+		tt.ClickAt(r.X+r.W/2, y)
+		tt.Frame()
+	}
+	if !slices.Equal(got, []Action{all}) {
+		t.Fatalf("empty state: %+v", got)
 	}
 }
 

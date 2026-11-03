@@ -327,6 +327,8 @@
   "diffBaseInvalid": "不是有效的版本写法：不能以 - 开头，不能含空格和 : * ? [ \\",
   "diffClean": "工作区是干净的",
   "diffCleanStaged": "暂存区没有改动",
+  "diffCleanUnder": "{path} 下没有改动",
+  "diffFilterAll": "显示全部改动",
   "diffPoll": "{seconds, plural, other {每 # 秒刷新}}",
   "diffNotRepo": "这里不是 git 仓库",
   "diffNoGit": "服务器上没有 git",
