@@ -693,3 +693,33 @@ func TestWatchModeAfterRestore(t *testing.T) {
 		t.Fatalf("modes %v, watch %q", modes, w.mode)
 	}
 }
+
+// The user compares with another revision: the list and the files' reads
+// go against it, a revision git must not take is refused, and HEAD comes
+// back.
+func TestDiffBaseChoice(t *testing.T) {
+	f := &diffServe{result: proto.GitChangesResult{Root: "/project", Files: []proto.GitChange{change("a", false, 1)}},
+		versions: map[string]proto.GitFileVersionsResult{"a": {Old: textPointer("old"), New: textPointer("new")}}}
+	a, p, _ := diffFixture(t, f)
+	browseTimers(a)
+	a.openDiff("one", "/project", "/project/a")
+	tab := awaitDiff(t, a, p, "one")
+	for _, bad := range []string{"-p", "main:a", "a b"} {
+		a.do(view.Action{Kind: view.DoDiffBase, Tab: tab.id, Name: bad})
+		if tab.diff.Base != "HEAD" {
+			t.Fatalf("%q was taken: %q", bad, tab.diff.Base)
+		}
+	}
+	a.do(view.Action{Kind: view.DoDiffBase, Tab: tab.id, Name: "origin/main"})
+	if tab.diff.Base != "origin/main" {
+		t.Fatalf("base %q", tab.diff.Base)
+	}
+	until(t, p.drain, func() bool {
+		lists, reads, _ := f.calls()
+		return len(lists) > 0 && lists[len(lists)-1].Base == "origin/main" && len(reads) > 0 && reads[len(reads)-1].Base == "origin/main"
+	})
+	a.do(view.Action{Kind: view.DoDiffBase, Tab: tab.id, Name: ""})
+	if tab.diff.Base != "HEAD" {
+		t.Fatalf("back to HEAD: %q", tab.diff.Base)
+	}
+}

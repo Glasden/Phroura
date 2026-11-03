@@ -165,10 +165,21 @@ func (a *App) changesAction(act view.Action) {
 			}
 		}
 		a.openDiff(tab.owner, dir, act.Path)
-	case view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry:
+	case view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase:
 		tab, _ := a.rightTabs[act.Tab].(*diffTab)
 		if tab == nil {
 			return
+		}
+		if act.Kind == view.DoDiffBase {
+			base := act.Name
+			if base == "" {
+				base = "HEAD"
+			}
+			if base == tab.diff.Base || !proto.ValidGitRevision(base) {
+				return
+			}
+			// As a new diff.open's base: the old body is of the old base.
+			tab.diff.Base, tab.diff.Body, tab.bodyPath = base, view.DiffBody{}, ""
 		}
 		if act.Kind != view.DoDiffRetry {
 			a.diffSeq++
@@ -182,6 +193,11 @@ func (a *App) changesAction(act view.Action) {
 			if tab.listed {
 				a.applyDiffFiles(tab, nil, false)
 			}
+			a.requestDiff(tab)
+		case view.DoDiffBase:
+			// Another question, not a refresh: no waiting for the next.
+			tab.next = time.Time{}
+			tab.stopTimer()
 			a.requestDiff(tab)
 		case view.DoDiffRetry:
 			tab.next = time.Time{}

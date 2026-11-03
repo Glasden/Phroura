@@ -444,7 +444,7 @@ type Diff struct {
 	State  DiffState
 	Repo   string // the repository's root on the server
 	Branch string // the branch checked out, "" while HEAD is detached
-	Base   string // what the changes are against, as "HEAD"
+	Base   string // what the changes are against, as "HEAD" or "main"
 	// Staged lists only the changes in the index, the header's switch.
 	Staged bool
 	// Poll is how often the tab refreshes while the server polls for
@@ -1007,7 +1007,7 @@ type Action struct {
 	Dir     string // Project's directory on the server
 	Agent   string // an agent's kind, of Settings.Agents
 	Tab     string // a right island tab's ID
-	Name    string // a session's name the user typed; the host, for DoConnect and DoForgetHost
+	Name    string // a session's name the user typed; the host, for DoConnect and DoForgetHost; the revision, for DoDiffBase
 	ID      string // conversation ID for DoResume; tunnel ID for DoTunnelClose
 	Method  string // a channel A method, for DoRevokeGrant
 	Host    string // remote host for DoTunnelCreate
@@ -1122,6 +1122,9 @@ const (
 	DoDiffStaged
 	DoDiffChoose
 	DoDiffRetry
+	// DoDiffBase compares Tab's changes with the revision Name instead,
+	// as "main" or "HEAD".
+	DoDiffBase
 	// DoRevealDownload shows the downloaded copy at local Path in the
 	// system's file manager, from NoticeDownloaded's toast.
 	DoRevealDownload

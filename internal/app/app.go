@@ -512,7 +512,7 @@ func (a *App) do(action view.Action) {
 		a.browseProject(action.Dir)
 	case view.DoBrowseGo, view.DoBrowseOpen, view.DoBrowseTermDir, view.DoBrowseRefresh:
 		a.browseAction(action)
-	case view.DoBrowseChanges, view.DoDownload, view.DoOpenChanges, view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry:
+	case view.DoBrowseChanges, view.DoDownload, view.DoOpenChanges, view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase:
 		a.changesAction(action)
 	case view.DoRevealDownload:
 		a.revealDownload(action.Path)

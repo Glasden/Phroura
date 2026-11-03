@@ -4984,16 +4984,108 @@ func (msgs Messages) SecretRetry() string {
 // in the language the app shows.
 //
 // Changes view header: after the branch, what the changes are compared
-// with. base is a branch.
+// with. base is a revision, as HEAD or main.
 func DiffBase(base string) string { return In(i18n.Locale()).DiffBase(base) }
 
 // DiffBase says "against {base}"
 // in the language of msgs.
 //
 // Changes view header: after the branch, what the changes are compared
-// with. base is a branch.
+// with. base is a revision, as HEAD or main.
 func (msgs Messages) DiffBase(base string) string {
 	return Catalog.Format(msgs.locale, "diffBase", map[string]any{"base": base})
+}
+
+// DiffBaseChoose says "Choose what to compare with"
+// in the language the app shows.
+//
+// Changes view header: accessible name of the 'against HEAD' button, which
+// opens the choice of what the changes are compared with.
+func DiffBaseChoose() string { return In(i18n.Locale()).DiffBaseChoose() }
+
+// DiffBaseChoose says "Choose what to compare with"
+// in the language of msgs.
+//
+// Changes view header: accessible name of the 'against HEAD' button, which
+// opens the choice of what the changes are compared with.
+func (msgs Messages) DiffBaseChoose() string {
+	return Catalog.Format(msgs.locale, "diffBaseChoose", nil)
+}
+
+// DiffBaseTitle says "Compare with"
+// in the language the app shows.
+//
+// Changes view: title of the popover choosing what the changes are compared
+// with.
+func DiffBaseTitle() string { return In(i18n.Locale()).DiffBaseTitle() }
+
+// DiffBaseTitle says "Compare with"
+// in the language of msgs.
+//
+// Changes view: title of the popover choosing what the changes are compared
+// with.
+func (msgs Messages) DiffBaseTitle() string {
+	return Catalog.Format(msgs.locale, "diffBaseTitle", nil)
+}
+
+// DiffBaseHead says "Last commit (HEAD)"
+// in the language the app shows.
+//
+// Changes view, compare popover: the default choice, the changes since the
+// last commit. Keep HEAD.
+func DiffBaseHead() string { return In(i18n.Locale()).DiffBaseHead() }
+
+// DiffBaseHead says "Last commit (HEAD)"
+// in the language of msgs.
+//
+// Changes view, compare popover: the default choice, the changes since the
+// last commit. Keep HEAD.
+func (msgs Messages) DiffBaseHead() string {
+	return Catalog.Format(msgs.locale, "diffBaseHead", nil)
+}
+
+// DiffBaseRev says "Branch, tag or commit"
+// in the language the app shows.
+//
+// Changes view, compare popover: field of another revision to compare with,
+// as main or a commit hash.
+func DiffBaseRev() string { return In(i18n.Locale()).DiffBaseRev() }
+
+// DiffBaseRev says "Branch, tag or commit"
+// in the language of msgs.
+//
+// Changes view, compare popover: field of another revision to compare with,
+// as main or a commit hash.
+func (msgs Messages) DiffBaseRev() string {
+	return Catalog.Format(msgs.locale, "diffBaseRev", nil)
+}
+
+// DiffBaseApply says "Compare"
+// in the language the app shows.
+//
+// Changes view, compare popover: button comparing with the revision typed.
+func DiffBaseApply() string { return In(i18n.Locale()).DiffBaseApply() }
+
+// DiffBaseApply says "Compare"
+// in the language of msgs.
+//
+// Changes view, compare popover: button comparing with the revision typed.
+func (msgs Messages) DiffBaseApply() string {
+	return Catalog.Format(msgs.locale, "diffBaseApply", nil)
+}
+
+// DiffBaseInvalid says "Not a revision: no leading -, spaces or : * ? [ \\"
+// in the language the app shows.
+//
+// Changes view, compare popover: the revision typed cannot go to git.
+func DiffBaseInvalid() string { return In(i18n.Locale()).DiffBaseInvalid() }
+
+// DiffBaseInvalid says "Not a revision: no leading -, spaces or : * ? [ \\"
+// in the language of msgs.
+//
+// Changes view, compare popover: the revision typed cannot go to git.
+func (msgs Messages) DiffBaseInvalid() string {
+	return Catalog.Format(msgs.locale, "diffBaseInvalid", nil)
 }
 
 // DiffClean says "The working tree is clean"

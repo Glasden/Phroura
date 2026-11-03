@@ -3,10 +3,12 @@ package view
 import (
 	"path"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"phroura/internal/proto"
 	"phroura/internal/textsafe"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
@@ -29,6 +31,7 @@ const diffSplitWidth = 880
 func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 	tx := locales.In(c.Locale())
 	act := func(k ActionKind) { m.do(Action{Kind: k, Tab: id}) }
+	setBase := func(base string) { m.do(Action{Kind: DoDiffBase, Tab: id, Name: base}) }
 	ui.Column(c.Key("diff-state")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 		switch d.State {
 		case DiffLoading:
@@ -49,7 +52,7 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 			empty(c, t, icons.TriangleAlert, tx.DiffFailed(), "", tx.FileRetry(), func() { act(DoDiffRetry) })
 			return
 		}
-		diffHead(c, t, d, act)
+		diffHead(c, t, d, act, setBase)
 		if len(d.Files) == 0 {
 			clean := tx.DiffClean()
 			if d.Staged {
@@ -66,7 +69,7 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 // diffHead is a diff tab's header (§9.8): the branch, what the changes
 // are against, how often it refreshes while the server polls, the lines
 // added and removed, and the switch to the staged changes alone.
-func diffHead(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind)) {
+func diffHead(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), setBase func(string)) {
 	tx := locales.In(c.Locale())
 	added, removed := 0, 0
 	for _, f := range d.Files {
@@ -78,9 +81,7 @@ func diffHead(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind)) {
 			icon(c, icons.GitBranch, t.Icon.Small, t.Color.TextMuted)
 			mono(c, t, textsafe.Line(d.Branch, 48), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
 		}
-		if d.Base != "" {
-			text(c, tx.DiffBase(textsafe.Line(d.Base, 32)), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
-		}
+		diffBase(c, t, d, setBase)
 		if d.Poll > 0 {
 			text(c, "· "+tx.DiffPoll(max(1, int(d.Poll.Seconds()+.5))), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
 		}
@@ -92,6 +93,102 @@ func diffHead(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind)) {
 			act(DoDiffStaged)
 		}
 	})
+}
+
+// diffBaseState is the base popover's state: whether it shows, what is
+// typed, whether that is no revision, and whether its field is to take
+// the focus.
+type diffBaseState struct {
+	open, bad, focus bool
+	typed            string
+}
+
+type diffBaseKey struct{}
+
+// diffBase is the header's "against HEAD", a button opening what to
+// compare with (§9.8): HEAD, or a branch, tag or commit typed, which must
+// be a revision protocol §6.8 lets go to git.
+func diffBase(c *ui.Context, t *theme.Tokens, d *Diff, setBase func(string)) {
+	tx := locales.In(c.Locale())
+	base := d.Base
+	if base == "" {
+		base = "HEAD"
+	}
+	b := ui.ButtonBase(c.Key("base")).Height(t.Chip.Height).Shrink(1).MinWidth(0).Padding(0, theme.Space(1.5)).
+		Gap(theme.Space(1)).AlignItems(ui.Center).Radius(t.Chip.Radius).Label(tx.DiffBaseChoose())
+	st := ui.Local(b, diffBaseKey{}, func() diffBaseState { return diffBaseState{} })
+	if b.Hovered() || st.open {
+		b.Background(t.Color.StateHover)
+	}
+	if b.Clicked() {
+		st.open = !st.open
+		st.typed, st.bad, st.focus = "", false, st.open
+		if base != "HEAD" {
+			st.typed = base
+		}
+	}
+	b.Children(func() {
+		text(c, tx.DiffBase(textsafe.Line(base, 32)), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
+		icon(c, icons.ChevronDown, t.Icon.Small-2, t.Color.TextMuted)
+	})
+	choose := func(rev string) {
+		if !proto.ValidGitRevision(rev) {
+			st.bad = true
+			return
+		}
+		st.open = false
+		if rev != base {
+			setBase(rev)
+		}
+	}
+	var in ui.Element
+	widget.Popover(c, b, &st.open, func(panel ui.Element) {
+		panel.Width(t.Layout.DiffBase).Padding(theme.Space(1.5))
+		ui.Column(c).Children(func() {
+			ui.Row(c).Padding(theme.Space(2), theme.Space(2.5)).Children(func() {
+				text(c, tx.DiffBaseTitle(), t.Type.BodyStrong, t.Color.Text)
+			})
+			head := ui.ButtonBase(c.Key("head")).Height(t.Height.MenuRow).Padding(0, theme.Space(2.5)).Gap(theme.Space(2)).
+				AlignItems(ui.Center).Justify(ui.Start).Radius(t.Radius.Md).Label(tx.DiffBaseHead())
+			if head.Hovered() {
+				head.Background(t.Color.StateHover)
+			}
+			head.Children(func() {
+				check := t.Color.Text
+				if base != "HEAD" {
+					check = ui.Transparent
+				}
+				icon(c, icons.Check, t.Icon.Small, check)
+				text(c, tx.DiffBaseHead(), t.Type.Body, t.Color.Text).Shrink(1).MinWidth(0)
+			})
+			if head.Clicked() {
+				choose("HEAD")
+			}
+			ui.Box(c).Height(1).Shrink(0).Margin(theme.Space(1.5), 0).Background(t.Color.Hairline)
+			ui.Column(c).Padding(theme.Space(1), theme.Space(2.5), theme.Space(2.5), theme.Space(2.5)).Gap(theme.Space(2.5)).Children(func() {
+				formField(c, t, tx.DiffBaseRev(), func() {
+					in = textField(c, t, &st.typed, tx.DiffBaseRev(), "main", true)
+					if in.Changed() {
+						st.bad = false
+					}
+				})
+				if st.bad {
+					hint(c, t, tx.DiffBaseInvalid())
+				}
+				ui.Row(c).Children(func() {
+					grow(c)
+					apply := widget.Button(c, widget.Primary, tx.DiffBaseApply(), widget.Compact(), widget.Disabled(strings.TrimSpace(st.typed) == ""))
+					if strings.TrimSpace(st.typed) != "" && (apply.Clicked() || in.Submitted()) {
+						choose(strings.TrimSpace(st.typed))
+					}
+				})
+			})
+		})
+	})
+	if st.open && st.focus && in.Valid() {
+		in.Focus()
+		st.focus = false
+	}
 }
 
 // diffFiles is the list of changed files (§9.8), diffListRows high at

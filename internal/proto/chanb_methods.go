@@ -89,9 +89,11 @@ type PathResolveResult struct {
 	Kind   string  `json:"kind,omitempty"`
 }
 
-// A colon can select a tree path and a leading dash can become an option.
-// Keep Unicode ref names valid; git itself verifies that the revision is a commit.
-func validGitRevision(base string) bool {
+// ValidGitRevision reports whether base may go to git as a revision
+// (§6.8): a colon can select a tree path and a leading dash can become an
+// option. Keep Unicode ref names valid; git itself verifies that the
+// revision is a commit.
+func ValidGitRevision(base string) bool {
 	if strings.HasPrefix(base, "-") || utf8.RuneCountInString(base) > 256 || hasControl(base) || strings.ContainsAny(base, ":*?[\\") {
 		return false
 	}
@@ -109,7 +111,7 @@ type GitChangesParams struct {
 }
 
 func (p *GitChangesParams) Validate() *Error {
-	if !validAbsolutePath(p.Repo) || p.Base != "" && !validGitRevision(p.Base) {
+	if !validAbsolutePath(p.Repo) || p.Base != "" && !ValidGitRevision(p.Base) {
 		return Errorf(CodeInvalidParams, "invalid repo or base")
 	}
 	return nil
