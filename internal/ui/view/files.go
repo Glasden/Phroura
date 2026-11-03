@@ -26,9 +26,15 @@ const targetHold = time.Second
 func fileView(c *ui.Context, t *theme.Tokens, m *Model, id string, f *File) {
 	tx := locales.In(c.Locale())
 	act := func(k ActionKind) { m.do(Action{Kind: k, Tab: id, Path: f.Path}) }
+	// A tail's lines are not numbered from the file's first (code), so the
+	// line a link went to is nowhere in it.
+	line := f.Line
+	if f.Part == PartTail {
+		line = 0
+	}
 	fileHead(c, t, m, id, f.Path, f.Root, f.Symlink, func() {
-		if f.Line > 0 {
-			chipText(c, t, t.Chip.Port, tx.FileLine(f.Line)).Font(t.Font.Mono).FontFeatures(monoFeatures(t)...).
+		if line > 0 {
+			chipText(c, t, t.Chip.Port, tx.FileLine(line)).Font(t.Font.Mono).FontFeatures(monoFeatures(t)...).
 				Margin(0, theme.Space(1), 0, 0)
 		}
 	})
@@ -52,6 +58,9 @@ func fileView(c *ui.Context, t *theme.Tokens, m *Model, id string, f *File) {
 	}
 	if len(f.Hidden) > 0 {
 		strip(c, t, icons.TriangleAlert, t.Color.Warning, tx.FileHidden(len(f.Hidden)), nil)
+	}
+	if f.Part == PartHead && line > f.Code.Buffer.LineCount() {
+		strip(c, t, icons.Info, t.Color.Info, tx.FileLineBeyond(line), nil)
 	}
 	if f.Part != PartAll {
 		shown := size(c.Locale(), int64(f.Code.Buffer.Len()))
@@ -113,12 +122,12 @@ func code(c *ui.Context, t *theme.Tokens, f *File) {
 		f.KeepTop = 0
 		f.tailShown = st
 	}
-	if f.Part == PartTail && f.Line == 0 && f.tailShown != st && st.Buffer != nil {
+	if f.Part == PartTail && f.tailShown != st && st.Buffer != nil {
 		// A tail is read for its newest lines, as a log's: show them.
 		f.tailShown = st
 		st.GoTo(editor.Pos{Line: max(st.Buffer.LineCount()-1, 0)})
 	}
-	if f.Line > 0 {
+	if f.Line > 0 && f.Part != PartTail {
 		if f.Target {
 			// The first frame with the text: go to the line, its middle
 			// (§9.11.3).

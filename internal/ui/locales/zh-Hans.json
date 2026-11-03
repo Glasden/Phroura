@@ -408,6 +408,7 @@
   "fileDownload": "下载…",
   "fileSaveAllFiles": "所有文件",
   "filePartHead": "只显示了开头 {shown}，文件有 {size}",
+  "fileLineBeyond": "第 {line} 行不在显示的部分里",
   "filePartTail": "只显示了末尾 {shown}，文件有 {size}",
   "fileShowHead": "显示开头",
   "fileShowTail": "显示末尾",

@@ -829,6 +829,8 @@
   "@fileSaveAllFiles": {"description": "The only file type in the native Save dialog that downloads open, so its type list isn't empty."},
   "filePartHead": "Showing the first {shown} of {size}",
   "@filePartHead": {"description": "Banner in a file tab when the file is longer than the viewer reads: it shows the beginning. shown and size are sizes, as \"1 MB\".", "placeholders": {"shown": {"type": "String", "example": "1 MB"}, "size": {"type": "String", "example": "38.2 MB"}}},
+  "fileLineBeyond": "Line {line} is past the part shown",
+  "@fileLineBeyond": {"description": "Banner in a file tab that shows only the beginning of a long file, when the line a link or an agent opened it at lies further on.", "placeholders": {"line": {"type": "int", "example": "39990"}}},
   "filePartTail": "Showing the last {shown} of {size}",
   "@filePartTail": {"description": "Banner in a file tab when the file is longer than the viewer reads: it shows the end, as for logs.", "placeholders": {"shown": {"type": "String", "example": "1 MB"}, "size": {"type": "String", "example": "38.2 MB"}}},
   "fileShowHead": "Show the beginning",

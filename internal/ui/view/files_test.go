@@ -182,7 +182,12 @@ func TestFileScreens(t *testing.T) { runScreens(t, fileScreens) }
 // frame with the text, and marks it, fading after a second (§9.11.3); and
 // that hidden characters' placeholders are filled.
 func TestFileTarget(t *testing.T) {
-	tt, m, tok := run(t, func(now time.Time) *Model { return noticesModel(t, "en", now) })
+	tt, m, tok := run(t, func(now time.Time) *Model {
+		m := noticesModel(t, "en", now)
+		// The head: a tail's lines are not the file's (TestFileTailLine).
+		m.Right.Tabs[len(m.Right.Tabs)-1].File.Part = PartHead
+		return m
+	})
 	tt.Frame()
 	f := m.Right.Tabs[len(m.Right.Tabs)-1].File
 	if f.Target {
@@ -205,6 +210,27 @@ func TestFileTarget(t *testing.T) {
 	}
 	if !f.Code.ReadOnly {
 		t.Fatal("the viewer is editable")
+	}
+}
+
+// TestFileTailLine checks that a tail, whose lines are not counted from
+// the file's first, shows its end, not the line a link went to; and that
+// a head shorter than that line says so.
+func TestFileTailLine(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := run(t, func(now time.Time) *Model { return noticesModel(t, "en", now) })
+	tt.Frame()
+	f := m.Right.Tabs[len(m.Right.Tabs)-1].File
+	if tt.HasText(tx.FileLine(42)) || len(f.Code.LineBackgrounds) != 0 {
+		t.Fatalf("a tail shows line 42: %v", f.Code.LineBackgrounds)
+	}
+	if _, last := f.Code.VisibleLines(); last != f.Code.Buffer.LineCount()-1 {
+		t.Fatalf("the tail's end is not in view: last %d of %d", last+1, f.Code.Buffer.LineCount())
+	}
+	f.Part, f.Line, f.Target = PartHead, 39990, true
+	tt.Frame()
+	if !tt.HasText(tx.FileLine(39990)) || !tt.HasText(tx.FileLineBeyond(39990)) {
+		t.Fatal("a line past the head is not told")
 	}
 }
 

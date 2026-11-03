@@ -6354,6 +6354,22 @@ func (msgs Messages) FilePartHead(shown string, size string) string {
 	return Catalog.Format(msgs.locale, "filePartHead", map[string]any{"shown": shown, "size": size})
 }
 
+// FileLineBeyond says "Line {line} is past the part shown"
+// in the language the app shows.
+//
+// Banner in a file tab that shows only the beginning of a long file, when
+// the line a link or an agent opened it at lies further on.
+func FileLineBeyond(line int) string { return In(i18n.Locale()).FileLineBeyond(line) }
+
+// FileLineBeyond says "Line {line} is past the part shown"
+// in the language of msgs.
+//
+// Banner in a file tab that shows only the beginning of a long file, when
+// the line a link or an agent opened it at lies further on.
+func (msgs Messages) FileLineBeyond(line int) string {
+	return Catalog.Format(msgs.locale, "fileLineBeyond", map[string]any{"line": line})
+}
+
 // FilePartTail says "Showing the last {shown} of {size}"
 // in the language the app shows.
 //

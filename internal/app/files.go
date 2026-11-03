@@ -60,6 +60,12 @@ func (a *App) openFileTab(owner, p string, line int, user bool) (*fileTab, error
 		if ok && tab.file.Path == p {
 			if user || line > 0 {
 				tab.file.Line, tab.file.Column, tab.file.Target = max(0, line), 0, true
+				// A tail's lines are not the file's: a line is read in the
+				// head, as a new tab opened at a line reads it.
+				if line > 0 && tab.tail {
+					tab.tail, tab.keepTop = false, 0
+					a.readFile(tab, user)
+				}
 			}
 			if user {
 				right.Chosen = i
@@ -105,6 +111,9 @@ func (a *App) fileAction(act view.Action) {
 	case view.DoFilePart:
 		tab.tail = !tab.tail
 		tab.keepTop = 0
+		// Back to the head, back to the line a link went to; the tail
+		// leaves it be (view.File.Line).
+		tab.file.Target = !tab.tail && tab.file.Line > 0
 		a.readFile(tab, true)
 	case view.DoFileReveal:
 		a.openBrowse(tab.owner, path.Dir(tab.file.Path), path.Base(tab.file.Path))

@@ -206,6 +206,25 @@ func TestFilePartAndLogTail(t *testing.T) {
 	if model.File.Part != view.PartHead {
 		t.Fatalf("log at a line: part=%v", model.File.Part)
 	}
+	// To the tail and back: the head goes to the line again, the tail
+	// does not (view.File.Line).
+	model.File.Target = false
+	for _, want := range []view.FilePart{view.PartTail, view.PartHead} {
+		a.do(view.Action{Kind: view.DoFilePart, Tab: model.ID})
+		until(t, p.drain, func() bool { return model.File.State != view.FileLoading })
+		if model.File.Part != want || model.File.Line != 3 || model.File.Target != (want == view.PartHead) {
+			t.Fatalf("switched to %v: part=%v line=%d target=%v", want, model.File.Part, model.File.Line, model.File.Target)
+		}
+	}
+	// A log open on its tail, opened again at a line, reads its head.
+	a.openFile("three", "/server.log", 0, true)
+	model = a.rightPane("three").Tabs[len(a.rightPane("three").Tabs)-1]
+	until(t, p.drain, func() bool { return model.File.State != view.FileLoading })
+	a.openFile("three", "/server.log", 5, false)
+	until(t, p.drain, func() bool { return model.File.State != view.FileLoading })
+	if model.File.Part != view.PartHead || model.File.Line != 5 || !model.File.Target {
+		t.Fatalf("tail opened at a line: part=%v line=%d target=%v", model.File.Part, model.File.Line, model.File.Target)
+	}
 }
 
 func TestFileReuseAndCloseDuringRead(t *testing.T) {

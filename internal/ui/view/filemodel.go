@@ -55,7 +55,8 @@ type File struct {
 	Path, Root string
 	// Line is the line a link or file.open went to, from 1; 0 for none.
 	// The header shows it and the view scrolls to it once, the first
-	// frame the text is there, as its Target says.
+	// frame the text is there, as its Target says. A tail (PartTail)
+	// ignores it: its lines are not counted from the file's first.
 	Line int
 	// Column is where on Line the caret goes with it, from 1, in
 	// characters, as file.open asks; 0 for the line's start.
