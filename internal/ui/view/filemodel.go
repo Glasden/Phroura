@@ -153,11 +153,12 @@ type Browse struct {
 	// Git is the working tree's changes when Dir is in a git repository,
 	// nil otherwise or when the server has no git.
 	Git *BrowseGit
-	// The view's own state: hiding hidden entries (the More menu), the
-	// filter typed, the row the keys move.
-	HideHidden bool
-	Filter     string
-	Cursor     int
+	// The view's own state: hiding hidden entries and those git ignores
+	// (the More menu), the filter typed, the row the keys move.
+	HideHidden  bool
+	HideIgnored bool
+	Filter      string
+	Cursor      int
 	// Select names the entry the app wants chosen, as Reveal in file
 	// browser does (§9.11.3); the view moves Cursor to it and clears it.
 	Select string
@@ -172,7 +173,8 @@ type Entry struct {
 	Time time.Time // modified
 	// Hidden: a dotfile; the view mutes its name.
 	Hidden bool
-	// Ignored：被 git 忽略的条目，供名字变淡和隐藏开关使用。
+	// Ignored: git ignores it (git.ignored); the view mutes its name, and
+	// the More menu can hide it.
 	Ignored bool
 	// Git is its status letter in the working tree (M, A, D, R, ?), 0 for
 	// none; Changed marks a directory with changes inside.

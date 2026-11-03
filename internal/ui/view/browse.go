@@ -111,12 +111,19 @@ func browseHeader(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse
 		if more.Clicked() {
 			st.more = !st.more
 		}
-		item := widget.MenuItem{Icon: icons.EyeOff, Label: tx.BrowseHideHidden()}
+		hidden := widget.MenuItem{Icon: icons.EyeOff, Label: tx.BrowseHideHidden()}
 		if b.HideHidden {
-			item = widget.MenuItem{Icon: icons.Eye, Label: tx.BrowseShowHidden()}
+			hidden = widget.MenuItem{Icon: icons.Eye, Label: tx.BrowseShowHidden()}
 		}
-		if widget.Menu(c, more, &st.more, []widget.MenuItem{item}) == 0 {
+		ignored := widget.MenuItem{Icon: icons.EyeOff, Label: tx.BrowseHideIgnored()}
+		if b.HideIgnored {
+			ignored = widget.MenuItem{Icon: icons.Eye, Label: tx.BrowseShowIgnored()}
+		}
+		switch widget.Menu(c, more, &st.more, []widget.MenuItem{hidden, ignored}) {
+		case 0:
 			b.HideHidden = !b.HideHidden
+		case 1:
+			b.HideIgnored = !b.HideIgnored
 		}
 	})
 }
@@ -406,12 +413,13 @@ func browseSkeleton(c *ui.Context, t *theme.Tokens) {
 }
 
 // browseShown returns the indices of the entries the browser lists:
-// hidden ones while it hides them, and those whose names hold the filter.
+// hidden and ignored ones while it hides them, and those whose names hold
+// the filter.
 func browseShown(b *Browse) []int {
 	filter := strings.ToLower(b.Filter)
 	shown := make([]int, 0, len(b.Entries))
 	for i, e := range b.Entries {
-		if b.HideHidden && e.Hidden || filter != "" && !strings.Contains(strings.ToLower(e.Name), filter) {
+		if b.HideHidden && e.Hidden || b.HideIgnored && e.Ignored || filter != "" && !strings.Contains(strings.ToLower(e.Name), filter) {
 			continue
 		}
 		shown = append(shown, i)
@@ -439,6 +447,9 @@ func browseList(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, 
 			}
 			if e.Hidden && b.HideHidden {
 				b.HideHidden = false
+			}
+			if e.Ignored && b.HideIgnored {
+				b.HideIgnored = false
 			}
 			if b.Filter != "" && !strings.Contains(strings.ToLower(e.Name), strings.ToLower(b.Filter)) {
 				b.Filter = ""
@@ -499,7 +510,11 @@ func browseList(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, 
 				empty(c, t, icons.SearchX, tx.BrowseNoMatch(), "", "", nil)
 			case len(b.Entries) > 0:
 				// All hidden: not empty, and one click shows them.
-				empty(c, t, icons.EyeOff, "", "", tx.BrowseShowHidden(), func() { b.HideHidden = false })
+				show := tx.BrowseShowHidden()
+				if !b.HideHidden {
+					show = tx.BrowseShowIgnored()
+				}
+				empty(c, t, icons.EyeOff, "", "", show, func() { b.HideHidden, b.HideIgnored = false, false })
 			default:
 				empty(c, t, icons.Folder, tx.BrowseEmpty(), "", "", nil)
 			}
@@ -581,7 +596,7 @@ func entryRow(c *ui.Context, t *theme.Tokens, b *Browse, e Entry, stop, chosen b
 	}
 	nameCol, iconCol := t.Color.Text, t.Color.TextMuted
 	switch {
-	case e.Hidden:
+	case e.Hidden || e.Ignored:
 		nameCol = t.Color.TextMuted
 	case e.Dir:
 		iconCol = t.Color.TextSecondary

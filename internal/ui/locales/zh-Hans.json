@@ -420,6 +420,8 @@
   "browseNoMatch": "没有匹配的结果",
   "browseHideHidden": "隐藏隐藏文件",
   "browseShowHidden": "显示隐藏文件",
+  "browseHideIgnored": "隐藏 git 忽略的条目",
+  "browseShowIgnored": "显示 git 忽略的条目",
   "browseGit": "工作区有 {count} 处改动",
   "browseGitLast": "最近一次 {ago}",
   "browseShowChanges": "查看变更",

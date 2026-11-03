@@ -31,8 +31,8 @@ func rootBrowse(now time.Time) *Browse {
 	days := func(n int) time.Time { return now.AddDate(0, 0, -n) }
 	return &Browse{Root: "/home/dev/atlas-web", Home: "/home/dev", Dir: "/home/dev/atlas-web", State: BrowseLoaded,
 		Git: atlasGit(now), Total: 12, Entries: []Entry{
-			{Name: ".svelte-kit", Dir: true, Hidden: true, Time: ago(3 * time.Hour)},
-			{Name: "node_modules", Dir: true, Time: days(1)},
+			{Name: ".svelte-kit", Dir: true, Hidden: true, Ignored: true, Time: ago(3 * time.Hour)},
+			{Name: "node_modules", Dir: true, Ignored: true, Time: days(1)},
 			{Name: "src", Dir: true, Changed: true, Time: ago(time.Minute)},
 			{Name: "static", Dir: true, Time: days(10)},
 			{Name: "tests", Dir: true, Time: days(3)},
@@ -495,7 +495,8 @@ func TestBrowseSelect(t *testing.T) {
 	}
 }
 
-// TestBrowseHidden checks More's menu, hiding and showing hidden files.
+// TestBrowseHidden checks More's menu, hiding and showing hidden files
+// and the entries git ignores.
 func TestBrowseHidden(t *testing.T) {
 	tx := locales.In("en")
 	var got []Action
@@ -519,6 +520,15 @@ func TestBrowseHidden(t *testing.T) {
 	toggle(tx.BrowseShowHidden())
 	if b.HideHidden || !tt.HasText(".gitignore") {
 		t.Errorf("shown: %q", tt.Texts())
+	}
+	// What git ignores is listed, muted, until the menu hides it.
+	toggle(tx.BrowseHideIgnored())
+	if !b.HideIgnored || tt.HasText("node_modules") || tt.HasText(".svelte-kit") || !tt.HasText(".gitignore") {
+		t.Errorf("ignored hidden: %q", tt.Texts())
+	}
+	toggle(tx.BrowseShowIgnored())
+	if b.HideIgnored || !tt.HasText("node_modules") {
+		t.Errorf("ignored shown: %q", tt.Texts())
 	}
 	if len(got) != 0 {
 		t.Errorf("hiding sent %v", got)

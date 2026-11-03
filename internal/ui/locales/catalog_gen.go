@@ -6530,6 +6530,36 @@ func (msgs Messages) BrowseShowHidden() string {
 	return Catalog.Format(msgs.locale, "browseShowHidden", nil)
 }
 
+// BrowseHideIgnored says "Hide entries git ignores"
+// in the language the app shows.
+//
+// File browser's More menu: stop listing the entries git ignores
+// (.gitignore).
+func BrowseHideIgnored() string { return In(i18n.Locale()).BrowseHideIgnored() }
+
+// BrowseHideIgnored says "Hide entries git ignores"
+// in the language of msgs.
+//
+// File browser's More menu: stop listing the entries git ignores
+// (.gitignore).
+func (msgs Messages) BrowseHideIgnored() string {
+	return Catalog.Format(msgs.locale, "browseHideIgnored", nil)
+}
+
+// BrowseShowIgnored says "Show entries git ignores"
+// in the language the app shows.
+//
+// File browser's More menu: list the entries git ignores again.
+func BrowseShowIgnored() string { return In(i18n.Locale()).BrowseShowIgnored() }
+
+// BrowseShowIgnored says "Show entries git ignores"
+// in the language of msgs.
+//
+// File browser's More menu: list the entries git ignores again.
+func (msgs Messages) BrowseShowIgnored() string {
+	return Catalog.Format(msgs.locale, "browseShowIgnored", nil)
+}
+
 // BrowseGit says "{count, plural, one {# change in the working tree} other {# changes in the working tree}}"
 // in the language the app shows.
 //
