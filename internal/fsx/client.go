@@ -1,4 +1,5 @@
-// Package fsx provides bounded, read-only access to server files over SFTP.
+// Package fsx provides bounded access to server files over SFTP. Writes are
+// limited to exclusive uploads that never overwrite, directory creation and removal.
 package fsx
 
 import (

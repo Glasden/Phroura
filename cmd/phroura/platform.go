@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -16,6 +18,7 @@ import (
 	"phroura/internal/localsave"
 	"phroura/internal/textsafe/urltext"
 	"phroura/internal/ui/locales"
+	"phroura/internal/ui/view"
 )
 
 // platform is the app's way to mygo's window (app.Platform). win is set on
@@ -135,6 +138,52 @@ func (p *platform) WriteClipboard(text string) error {
 		return errors.New("clipboard write failed")
 	}
 	return nil
+}
+
+// ChooseFiles blocks only its worker while the native dialog is open. The
+// agent's extensions are the first file type, then all files: they set
+// what the dialog shows, and nothing enforces them (protocol §5.5
+// file.pick). Its error never names a path.
+func (p *platform) ChooseFiles(multiple bool, accept []string) ([]app.LocalFile, error) {
+	var filters []mygo.FileFilter
+	if len(accept) > 0 {
+		exts := make([]string, len(accept))
+		for i, e := range accept {
+			exts[i] = strings.TrimPrefix(e, ".")
+		}
+		filters = append(filters, mygo.FileFilter{Name: strings.Join(accept, " "), Extensions: exts})
+	}
+	filters = append(filters, mygo.FileFilter{Name: locales.FileSaveAllFiles(), Extensions: []string{"*"}})
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: p.win, Filters: filters, Multiple: multiple})
+	if err != nil {
+		return nil, errors.New("file dialog failed")
+	}
+	files := make([]app.LocalFile, 0, len(paths))
+	for _, name := range paths {
+		fi, err := os.Stat(name)
+		if err != nil || !fi.Mode().IsRegular() {
+			return nil, errors.New("a chosen file cannot be read")
+		}
+		files = append(files, app.LocalFile{Name: filepath.Base(name), Size: fi.Size(),
+			Open: func() (io.ReadCloser, error) { return os.Open(name) }})
+	}
+	return files, nil
+}
+
+// ConfirmUpload asks with a native dialog, as the user's own choice of
+// files just closed one; Escape and closing it upload nothing.
+func (p *platform) ConfirmUpload(total int64) bool {
+	locale := i18n.Locale()
+	tx := locales.In(locale)
+	res, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Parent:       p.win,
+		Type:         mygo.MessageWarning,
+		Message:      tx.PickLargeTitle(view.Size(locale, total)),
+		Detail:       tx.PickLargeDetail(),
+		Buttons:      []string{tx.PickLargeUpload(), tx.DialogCancel()},
+		CancelButton: 1,
+	})
+	return err == nil && res.Button == 0
 }
 
 func fallbackDownloadsDirectory() string {

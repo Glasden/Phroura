@@ -41,8 +41,8 @@ type directoryBudget struct {
 	used    map[string]directoryUsage
 }
 
-// NewClientPipe 给测试的 Dial 和正式 Connect 使用，保留 sftp 的公开 API，
-// 同时对目录响应施加硬预算。自定义 Dial 也必须用它创建 client。
+// NewClientPipe applies directory response budgets and private creation modes.
+// Both Connect and custom Dial implementations must use it to create clients.
 func NewClientPipe(rd io.Reader, wr io.WriteCloser) (*sftp.Client, error) {
 	budget := &directoryBudget{pending: make(map[uint32]directoryRequest), used: make(map[string]directoryUsage)}
 	return sftp.NewClientPipe(&directoryReader{rd: rd, budget: budget}, &directoryWriter{WriteCloser: wr, budget: budget})
@@ -177,7 +177,15 @@ func (w *directoryWriter) Write(p []byte) (int, error) {
 			break
 		}
 		w.budget.request(w.packet[4 : 4+int(size)])
+		packet := uploadPermissions(w.packet[:4+int(size)])
+		n, err := w.WriteCloser.Write(packet)
+		if err != nil {
+			return 0, err
+		}
+		if n != len(packet) {
+			return 0, io.ErrShortWrite
+		}
 		w.packet = w.packet[4+int(size):]
 	}
-	return w.WriteCloser.Write(p)
+	return len(p), nil
 }

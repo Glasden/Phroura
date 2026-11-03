@@ -427,7 +427,7 @@ func activityRow(c *ui.Context, t *theme.Tokens, m *Model, a Activity) {
 
 // activityIcon is an entry's icon and its color.
 func activityIcon(t *theme.Tokens, a Activity) (icons.Name, ui.Color) {
-	if a.Kind == ActDecided || unsavedSecret(a) {
+	if a.Kind == ActDecided || unansweredInput(a) {
 		// Nothing about a closed request waits for the user or failed:
 		// no Warning, whatever its outcome (§5.3).
 		switch decidedOutcome(a) {
@@ -455,6 +455,8 @@ func activityIcon(t *theme.Tokens, a Activity) (icons.Name, ui.Color) {
 		return icons.KeyRound, t.Color.TextMuted
 	case ActClipboard:
 		return icons.ClipboardCopy, t.Color.TextMuted
+	case ActPick:
+		return icons.Upload, t.Color.TextMuted
 	}
 	return icons.Globe, t.Color.TextMuted
 }
@@ -478,12 +480,13 @@ func userDecided(a Activity) bool {
 	return o == OutcomeAllowed || o == OutcomeDenied || o == OutcomeUserCancelled
 }
 
-// unsavedSecret reports whether an entry records a private input request
-// that closed without saving: cancelled, withdrawn, expired, its session
-// or connection gone. It reads as a confirmation's outcome does, not as
-// values saved (§3.2 rule 6).
-func unsavedSecret(a Activity) bool {
-	return a.Kind == ActSecret && a.Outcome != OutcomeUnspecified && a.Outcome != OutcomeAllowed
+// unansweredInput reports whether an entry records a private input or a
+// file request that closed without the user's values or files: cancelled,
+// withdrawn, expired, its session or connection gone. It reads as a
+// confirmation's outcome does, not as values saved (§3.2 rule 6) or files
+// uploaded.
+func unansweredInput(a Activity) bool {
+	return (a.Kind == ActSecret || a.Kind == ActPick) && a.Outcome != OutcomeUnspecified && a.Outcome != OutcomeAllowed
 }
 
 // outcomeTitle says how a request closed, for its action as words.
@@ -515,10 +518,19 @@ func activityTitle(tx locales.Messages, a Activity) string {
 	case ActNotify:
 		return tx.ActivityNotify()
 	case ActSecret:
-		if unsavedSecret(a) {
+		if unansweredInput(a) {
 			return outcomeTitle(tx, a.Outcome, tx.CardSecretTitle())
 		}
 		return tx.ActivitySecret(a.Count)
+	case ActPick:
+		switch {
+		case unansweredInput(a):
+			return outcomeTitle(tx, a.Outcome, tx.ActivityPickAction())
+		case a.Error != "":
+			// The one way the request fails once the user chose files.
+			return tx.PickErrorDest()
+		}
+		return tx.ActivityPick(a.Count)
 	case ActClipboard:
 		return tx.ActivityClipboard(a.Count)
 	case ActDecided:
@@ -581,12 +593,18 @@ func activityDetail(c *ui.Context, t *theme.Tokens, a Activity) {
 		ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).MinWidth(0).Children(func() {
 			mono(c, t, textsafe.Line(a.Detail, 80), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
 			// Nothing was saved: no values to hide.
-			if !unsavedSecret(a) {
+			if !unansweredInput(a) {
 				muted(tx.ActivitySecretHidden())
 			}
 		})
 	case ActClipboard:
 		muted(tx.SessionQuote(textsafe.Line(a.Title, 64)))
+	case ActPick:
+		if a.Count == 0 {
+			muted(tx.SessionQuote(textsafe.Line(a.Detail, 64)))
+		} else {
+			mono(c, t, textsafe.Line(a.Detail, 80), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
+		}
 	case ActDecided:
 		target := ""
 		if a.Request != nil {

@@ -2284,6 +2284,38 @@ func (msgs Messages) ActivityClipboard(count int) string {
 	return Catalog.Format(msgs.locale, "activityClipboard", map[string]any{"count": count})
 }
 
+// ActivityPick says "{count, plural, one {Uploaded # file} other {Uploaded # files}}"
+// in the language the app shows.
+//
+// Activity entry: the files the user chose for an agent's request are
+// uploaded.
+func ActivityPick(count int) string { return In(i18n.Locale()).ActivityPick(count) }
+
+// ActivityPick says "{count, plural, one {Uploaded # file} other {Uploaded # files}}"
+// in the language of msgs.
+//
+// Activity entry: the files the user chose for an agent's request are
+// uploaded.
+func (msgs Messages) ActivityPick(count int) string {
+	return Catalog.Format(msgs.locale, "activityPick", map[string]any{"count": count})
+}
+
+// ActivityPickAction says "File request"
+// in the language the app shows.
+//
+// Activity entry: an agent's request for files, as the action in "Cancelled
+// · {action}" when it closed without files.
+func ActivityPickAction() string { return In(i18n.Locale()).ActivityPickAction() }
+
+// ActivityPickAction says "File request"
+// in the language of msgs.
+//
+// Activity entry: an agent's request for files, as the action in "Cancelled
+// · {action}" when it closed without files.
+func (msgs Messages) ActivityPickAction() string {
+	return Catalog.Format(msgs.locale, "activityPickAction", nil)
+}
+
 // ActivityAllowed says "Allowed · {action}"
 // in the language the app shows.
 //
@@ -3075,15 +3107,15 @@ func (msgs Messages) PickLargeUpload() string {
 // PickErrorDest says "The destination folder is not on the server"
 // in the language the app shows.
 //
-// File request card: the upload failed because the folder the agent named
-// does not exist (any more).
+// Toast: an agent's request for files ended because the folder it named to
+// upload into is not on the server (any more).
 func PickErrorDest() string { return In(i18n.Locale()).PickErrorDest() }
 
 // PickErrorDest says "The destination folder is not on the server"
 // in the language of msgs.
 //
-// File request card: the upload failed because the folder the agent named
-// does not exist (any more).
+// Toast: an agent's request for files ended because the folder it named to
+// upload into is not on the server (any more).
 func (msgs Messages) PickErrorDest() string {
 	return Catalog.Format(msgs.locale, "pickErrorDest", nil)
 }
@@ -3518,6 +3550,20 @@ func (msgs Messages) CardPickMany(exts string) string {
 	return Catalog.Format(msgs.locale, "cardPickMany", map[string]any{"exts": exts})
 }
 
+// CardPickAny says "Any file type"
+// in the language the app shows.
+//
+// File pick card: the agent named no file types, so any file may be chosen.
+func CardPickAny() string { return In(i18n.Locale()).CardPickAny() }
+
+// CardPickAny says "Any file type"
+// in the language of msgs.
+//
+// File pick card: the agent named no file types, so any file may be chosen.
+func (msgs Messages) CardPickAny() string {
+	return Catalog.Format(msgs.locale, "cardPickAny", nil)
+}
+
 // CardPickChoose says "Choose files…"
 // in the language the app shows.
 //
@@ -3530,20 +3576,6 @@ func CardPickChoose() string { return In(i18n.Locale()).CardPickChoose() }
 // File pick card: opens the system's file dialog.
 func (msgs Messages) CardPickChoose() string {
 	return Catalog.Format(msgs.locale, "cardPickChoose", nil)
-}
-
-// CardPickMore says "Choose more…"
-// in the language the app shows.
-//
-// File pick card with files already chosen: opens the file dialog again.
-func CardPickMore() string { return In(i18n.Locale()).CardPickMore() }
-
-// CardPickMore says "Choose more…"
-// in the language of msgs.
-//
-// File pick card with files already chosen: opens the file dialog again.
-func (msgs Messages) CardPickMore() string {
-	return Catalog.Format(msgs.locale, "cardPickMore", nil)
 }
 
 // SettingsBack says "Back to sessions"

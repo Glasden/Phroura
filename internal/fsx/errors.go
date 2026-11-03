@@ -16,6 +16,8 @@ var (
 	ErrNotFound   = errors.New("file not found")
 	ErrPermission = errors.New("permission denied")
 	ErrNotRegular = errors.New("not a regular file")
+	ErrNotDir     = errors.New("not a directory")
+	ErrLocalRead  = errors.New("local file read failed")
 	ErrNoSFTP     = errors.New("SFTP subsystem unavailable")
 	ErrNoSession  = errors.New("SSH session refused")
 	ErrClosed     = errors.New("SFTP session closed")
@@ -43,7 +45,7 @@ func safeError(err error) error {
 			}
 		}
 	}
-	for _, known := range []error{context.Canceled, context.DeadlineExceeded, ErrNotFound, ErrPermission, ErrNotRegular, ErrNoSFTP, ErrNoSession, ErrClosed, ErrTooLarge, fs.ErrInvalid} {
+	for _, known := range []error{context.Canceled, context.DeadlineExceeded, ErrNotFound, ErrPermission, ErrNotRegular, ErrNotDir, ErrLocalRead, ErrNoSFTP, ErrNoSession, ErrClosed, ErrTooLarge, fs.ErrInvalid} {
 		if errors.Is(err, known) {
 			var nr *NotRegularError
 			if known == ErrNotRegular && errors.As(err, &nr) {

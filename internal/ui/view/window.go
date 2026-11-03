@@ -436,6 +436,8 @@ func noticeText(tx locales.Messages, notice Notice) string {
 		return tx.TunnelUnavailable()
 	case NoticeTunnelFailed:
 		return tx.TunnelFailed()
+	case NoticePickDest:
+		return tx.PickErrorDest()
 	case NoticeNewCommand:
 		return tx.NoticeNewCommand()
 	case NoticeNewUnavailable:

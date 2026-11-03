@@ -99,6 +99,9 @@ func countdown(d time.Duration) string {
 	return strconv.Itoa(s/60) + ":" + sec
 }
 
+// Size writes n bytes as the window does, for the platform's own dialogs.
+func Size(locale string, n int64) string { return size(locale, n) }
+
 // size writes n bytes as people read sizes: "48.2 MB", "1.2 KB".
 func size(locale string, n int64) string {
 	units := []string{"B", "KB", "MB", "GB"}

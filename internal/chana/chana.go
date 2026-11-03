@@ -57,8 +57,12 @@ type Options struct {
 	Tunnels     Tunnels // required when Previewer is set
 	// AgentTunnels offers tunnel.open, tunnel.list and tunnel.close.
 	AgentTunnels AgentTunnels
-	Session      func(o proto.Origin) *proto.SessionInfo // verified routes only; no display fallback
-	RunDir       string                                  // relative to the remote home; proto.RunDir when empty
+	// Picks offers file.pick, with OnRequest: the card of its request
+	// uploads what the user chose, then submits a proto.FilePickResult,
+	// or a *proto.Error to end the request with.
+	Picks   bool
+	Session func(o proto.Origin) *proto.SessionInfo // verified routes only; no display fallback
+	RunDir  string                                  // relative to the remote home; proto.RunDir when empty
 	// OnStatus takes a session.status whose origin resolved to a session
 	// (§5.5); without it the method is not offered.
 	OnStatus func(Status)

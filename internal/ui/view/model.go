@@ -85,6 +85,9 @@ const (
 	// An agent wrote to the clipboard (§9.6): Session the agent's, Arg
 	// its label, Count the text's characters.
 	NoticeClipboard
+	// An agent's file request ended as the folder it named is not on the
+	// server (any more): the card the user chose files on is gone.
+	NoticePickDest
 )
 
 // Notice is a toast the app asks the view to show (§9.6).
@@ -601,6 +604,7 @@ const (
 	ActNotify                        // notify: Title the notification
 	ActSecret                        // secret.request answered: Detail the names, Count of them
 	ActClipboard                     // clipboard.write: Title the label, Count characters
+	ActPick                          // file.pick closed: Detail the files' names on the server, Count of them; the agent's reason when none, Error when its folder was not there
 	ActDecided                       // a request decided: Request, Allowed, Decided
 )
 
@@ -746,8 +750,22 @@ type Pick struct {
 	Why      string
 	Accept   []string // extensions, as ".png"
 	Multiple bool
-	Files    []PickedFile
+	// Files are the files being uploaded, while they are: the card then
+	// offers only to cancel (protocol §5.5 file.pick).
+	Files []PickedFile
+	// Error is why the last upload failed, what it had uploaded removed;
+	// the user may choose again.
+	Error PickError
 }
+
+// PickError is why a file request's upload failed.
+type PickError int
+
+const (
+	PickOK     PickError = iota
+	PickFailed           // the server or the connection failed
+	PickRead             // a chosen file could not be read on this computer
+)
 
 // PickedFile is a file being uploaded: Done of Size bytes sent.
 type PickedFile struct {

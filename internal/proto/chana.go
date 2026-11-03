@@ -25,6 +25,9 @@ const (
 	BinDir     = ".phroura/bin"
 	HelperName = "phroura"
 	RunDir     = ".phroura/run"
+	// UploadsDir holds file.pick's uploads by the terminal's local date,
+	// in directories named as 20261103 (§2, §5.5 file.pick).
+	UploadsDir = ".phroura/uploads"
 	SocketName = "phroura.sock"
 	TokenName  = "token"
 	// SocketEnv names the socket in place of $HOME/.phroura/run/phroura.sock;

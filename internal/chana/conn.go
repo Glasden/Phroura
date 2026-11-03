@@ -191,6 +191,11 @@ func (s *session) dispatch(ctx context.Context, req *proto.Request) (any, string
 			return s.tunnelList(ctx, req)
 		}
 		return s.tunnelClose(ctx, req)
+	case proto.MethodFilePick:
+		if !s.a.opts.Picks || s.a.opts.OnRequest == nil {
+			break
+		}
+		return s.filePick(ctx, req)
 	case proto.MethodRequestWait:
 		return s.requestWait(ctx, req)
 	case proto.MethodRequestCancel:
@@ -243,6 +248,7 @@ func (s *session) hello(req *proto.Request) (any, string, error) {
 		{proto.MethodTunnelOpen, s.a.opts.AgentTunnels != nil},
 		{proto.MethodTunnelList, s.a.opts.AgentTunnels != nil},
 		{proto.MethodTunnelClose, s.a.opts.AgentTunnels != nil},
+		{proto.MethodFilePick, s.a.opts.Picks && s.a.opts.OnRequest != nil},
 	} {
 		if capability.available {
 			methods = append(methods, capability.method)

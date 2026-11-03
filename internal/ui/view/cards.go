@@ -679,6 +679,9 @@ func secretField(c *ui.Context, t *theme.Tokens, n *SecretName, name string, a a
 // pickAccept says what files a request takes.
 func pickAccept(tx locales.Messages, p *Pick) string {
 	exts := textsafe.Line(strings.Join(p.Accept, " "), 48)
+	if exts == "" {
+		exts = tx.CardPickAny()
+	}
 	if p.Multiple {
 		return tx.CardPickMany(exts)
 	}
@@ -699,7 +702,8 @@ func pickBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 		icon(c, icons.Paperclip, t.Icon.Small-2, t.Color.TextMuted)
 		text(c, pickAccept(tx, p), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
 	})
-	if len(p.Files) > 0 {
+	uploading := len(p.Files) > 0
+	if uploading {
 		ui.Column(c).Gap(theme.Space(1.5)).Children(func() {
 			for i, f := range p.Files {
 				ui.Row(c.Key(i)).Gap(theme.Space(2.5)).AlignItems(ui.Center).Children(func() {
@@ -719,12 +723,16 @@ func pickBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 			}
 		})
 	}
+	switch p.Error {
+	case PickFailed:
+		notice(c, t, icons.CircleX, t.Color.Danger, tx.PickErrorFailed())
+	case PickRead:
+		notice(c, t, icons.CircleX, t.Color.Danger, tx.PickErrorRead())
+	}
 	ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
-		label := tx.CardPickChoose()
-		if len(p.Files) > 0 {
-			label = tx.CardPickMore()
-		}
-		if widget.Button(c, widget.Secondary, label, a.opt()).Clicked() {
+		// One choice at a time: the request is done once these files are
+		// uploaded, and cancelling removes them.
+		if !uploading && widget.Button(c, widget.Secondary, tx.CardPickChoose(), a.opt()).Clicked() {
 			m.do(Action{Kind: DoPickFiles, Request: r.ID})
 		}
 		grow(c)

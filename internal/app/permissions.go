@@ -23,6 +23,11 @@ type permissionCard struct {
 	secretScope string
 	closedModel *view.Request
 	userClosed  bool
+	// picking is set while a file request's dialog shows or its upload
+	// runs, and picked holds what it uploaded once submitted.
+	picking    bool
+	picked     []proto.PickedFile
+	pickFailed string // the error reason the host ended the request with
 }
 
 // presentRequest changes only request data. The view chooses how cards appear;
@@ -73,6 +78,9 @@ func (a *App) presentRequest(c *connection, r chana.PendingRequest) {
 			if model.Confirm != nil && model.Confirm.Target != "" {
 				target = model.Confirm.Target
 			}
+			if model.Pick != nil {
+				target = model.Pick.Why
+			}
 			a.notifySession(model.Session, locales.In(i18n.Locale()).NotifyRequestBody(textsafe.Line(target, 80)))
 		}
 		a.markPending()
@@ -109,6 +117,9 @@ func permissionSubject(r chana.PendingRequest) view.Request {
 	}
 	if r.Method == proto.MethodTunnelOpen || r.Method == proto.MethodTunnelClose {
 		return tunnelSubject(r)
+	}
+	if r.Method == proto.MethodFilePick {
+		return pickSubject(r)
 	}
 	if r.Method == proto.MethodFileDownload {
 		var p proto.FileDownloadParams
@@ -237,6 +248,8 @@ func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user boo
 			scope = card.secretScope
 		}
 		a.m.Activity = append(a.m.Activity, view.Activity{Time: now, Session: model.Session, Kind: view.ActSecret, Detail: strings.Join(names, ", "), Title: scope, Count: len(names), Outcome: outcome, Error: r.Reason})
+	} else if model.Pick != nil {
+		a.m.Activity = append(a.m.Activity, pickActivity(now, model, card.picked, card.pickFailed, outcome, r.Reason))
 	} else {
 		a.m.Activity = append(a.m.Activity, view.Activity{Time: now, Session: model.Session, Kind: view.ActDecided,
 			Request: model.Confirm, Allowed: r.Reason == "", Outcome: outcome, Decided: now, Error: r.Reason})

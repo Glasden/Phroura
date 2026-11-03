@@ -51,6 +51,21 @@ type Platform interface {
 	// WriteClipboard puts text on the clipboard; it may block while
 	// another program holds the clipboard, so call it off the UI thread.
 	WriteClipboard(text string) error
+	// ChooseFiles shows the system's file dialog for an agent's file
+	// request, offering accept's extensions first, and returns what the
+	// user chose, in order: none when cancelled. It blocks; call it in a
+	// worker.
+	ChooseFiles(multiple bool, accept []string) ([]LocalFile, error)
+	// ConfirmUpload asks once more before uploading total bytes, past
+	// proto.PickConfirmBytes (DESIGN §9.5). It blocks; call it in a worker.
+	ConfirmUpload(total int64) bool
+}
+
+// LocalFile is a file the user chose on this computer.
+type LocalFile struct {
+	Name string // its base name
+	Size int64
+	Open func() (io.ReadCloser, error)
 }
 
 // Page methods are called on the UI thread, and OnLoad delivers there too,
@@ -537,6 +552,8 @@ func (a *App) do(action view.Action) {
 		a.setupAction(action)
 	case view.DoAllow, view.DoAllowAlways, view.DoDeny, view.DoCancel, view.DoSaveSecret:
 		a.permissionAction(action)
+	case view.DoPickFiles:
+		a.pickFiles(action.Request)
 	case view.DoRetryConnection:
 		if a.manager != nil {
 			a.manager.RetryNow()
