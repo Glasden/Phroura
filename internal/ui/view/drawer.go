@@ -457,6 +457,8 @@ func activityIcon(t *theme.Tokens, a Activity) (icons.Name, ui.Color) {
 		return icons.ClipboardCopy, t.Color.TextMuted
 	case ActPick:
 		return icons.Upload, t.Color.TextMuted
+	case ActShot:
+		return icons.Camera, t.Color.TextMuted
 	}
 	return icons.Globe, t.Color.TextMuted
 }
@@ -533,6 +535,11 @@ func activityTitle(tx locales.Messages, a Activity) string {
 		return tx.ActivityPick(a.Count)
 	case ActClipboard:
 		return tx.ActivityClipboard(a.Count)
+	case ActShot:
+		if a.Error != "" {
+			return tx.ActivityShotFailed(errorText(tx, a.Error))
+		}
+		return tx.ActivityShot()
 	case ActDecided:
 		action := ""
 		if a.Request != nil {
@@ -573,7 +580,7 @@ func activityDetail(c *ui.Context, t *theme.Tokens, a Activity) {
 	tx := locales.In(c.Locale())
 	muted := func(s string) { text(c, s, t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0) }
 	switch a.Kind {
-	case ActPreview:
+	case ActPreview, ActShot:
 		u, err := urltext.Parse(a.Detail)
 		if err == nil {
 			mono(c, t, textsafe.Line(u.Activity(), 80), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)

@@ -144,6 +144,8 @@
   "activityClipboard": "{count, plural, other {写入了剪贴板（# 个字符）}}",
   "activityPick": "{count, plural, other {上传了 # 个文件}}",
   "activityPickAction": "选择文件的请求",
+  "activityShot": "截取了页面",
+  "activityShotFailed": "没有截图 · {reason}",
   "activityAllowed": "已允许 · {action}",
   "activityDenied": "已拒绝 · {action}",
   "activityCancelled": "已取消 · {action}",

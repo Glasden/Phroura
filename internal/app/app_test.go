@@ -92,6 +92,7 @@ type fakePage struct {
 	loadErr                             error
 	destroyed, reloads, backs, forwards int
 	canBack, canForward                 bool
+	capture                             func() ([]byte, float64, error) // off the UI thread
 }
 
 func (p *fakePage) LoadURL(s string) error              { p.url = s; p.urls = append(p.urls, s); return p.loadErr }
@@ -104,6 +105,7 @@ func (p *fakePage) URL() string                         { return p.url }
 func (p *fakePage) OnLoad(fn func(string, error))       { p.load = fn }
 func (p *fakePage) View(c *ui.Context, slot ui.Element) { slot.Children(func() { ui.Text(c, "page") }) }
 func (p *fakePage) Destroy()                            { p.destroyed++ }
+func (p *fakePage) Capture() ([]byte, float64, error)   { return p.capture() }
 
 type fakeTimer struct {
 	d       time.Duration

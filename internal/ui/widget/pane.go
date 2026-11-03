@@ -71,6 +71,14 @@ func ThreePane(c *ui.Context, st *Panes, left, center, right func(slot ui.Elemen
 	return row
 }
 
+// RightPaneWidth is the width the right island shows at in a window w wide,
+// or would show at while it is hidden.
+func RightPaneWidth(c *ui.Context, st Panes, w float32) float32 {
+	st.RightHidden = false
+	_, right := paneWidths(theme.Of(c).Layout, st, w)
+	return right
+}
+
 // paneWidths returns the widths the left column and the right island show
 // in a window w wide: the widths kept, or the defaults, within their
 // ranges, the right island at most RightPaneMaxFraction of the window;

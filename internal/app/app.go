@@ -82,6 +82,11 @@ type Page interface {
 	URL() string
 	OnLoad(fn func(failedURL string, err error))
 	View(c *ui.Context, slot ui.Element)
+	// Capture returns a PNG of the page as it shows and the width in DIPs
+	// its web view showed at. It runs off the UI thread and may block
+	// while the web view is not built (protocol §5.5 preview.screenshot):
+	// callers bound it.
+	Capture() ([]byte, float64, error)
 	Destroy()
 }
 
@@ -123,6 +128,10 @@ type App struct {
 	terminals                    map[string]*terminalTab
 	rightTabs                    map[string]rightTab
 	previewIDs                   map[string]string
+	previewConns                 map[string]*connection // the connection whose channel gave each preview ID
+	agentSeq                     uint64                 // orders agents' openings of previews
+	frameWaits                   []*frameWait
+	shotTurn                     chan struct{} // held by the screenshot capturing
 	rights                       map[string]*view.RightPane
 	rightSession                 string
 	nextTerminal, nextPreview    int
@@ -199,7 +208,8 @@ func New(o Options) *App {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &App{o: o, ctx: ctx, cancel: cancel, terminals: map[string]*terminalTab{},
-		rightTabs: map[string]rightTab{}, previewIDs: map[string]string{}, rights: map[string]*view.RightPane{},
+		rightTabs: map[string]rightTab{}, previewIDs: map[string]string{}, previewConns: map[string]*connection{}, shotTurn: make(chan struct{}, 1),
+		rights:  map[string]*view.RightPane{},
 		closers: map[*terminal.Terminal]func(){}, teardownDone: make(chan struct{}), creating: map[string]bool{},
 		probe: httpStatus, now: time.Now}
 	a.after = func(d time.Duration, fn func()) func() {
@@ -244,6 +254,7 @@ func (a *App) AfterFrame() {
 		a.syncTerminalFonts()
 		a.syncSettings()
 	}
+	a.framed()
 	a.syncSetup()
 	if a.rightSession != a.m.Shown {
 		previous := a.m.Right
@@ -485,7 +496,14 @@ func (a *App) connectionEvent(c *connection, e chana.Event) {
 			a.fileEvent(c, e)
 			return
 		}
-		if a.shutdown || (c != nil && !a.live(c)) || e.Method != proto.MethodPreviewOpen {
+		if a.shutdown || (c != nil && !a.live(c)) {
+			return
+		}
+		if e.Method == proto.MethodPreviewScreenshot {
+			a.shotEvent(e)
+			return
+		}
+		if e.Method != proto.MethodPreviewOpen {
 			return
 		}
 		// One for no session the window can tell shows under all sessions
@@ -499,10 +517,11 @@ func (a *App) connectionEvent(c *connection, e chana.Event) {
 			if act.Title == "" {
 				act.Title = previewTitle(e.Preview.URL)
 			}
+			// The ID keeps naming its tab for preview.screenshot until
+			// the tab closes.
 			if e.Err == nil {
 				act.TabID = a.previewIDs[e.Preview.ID]
 			}
-			delete(a.previewIDs, e.Preview.ID)
 		}
 		if e.Err != nil {
 			act.Error = errorReason(e.Err)

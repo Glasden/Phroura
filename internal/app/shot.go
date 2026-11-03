@@ -1,0 +1,351 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"image/png"
+	"math"
+	"path"
+	"time"
+
+	"phroura/internal/chana"
+	"phroura/internal/fsx"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
+)
+
+// The bounds of a screenshot's steps (protocol §5.5 preview.screenshot).
+const (
+	// shotLoadWait bounds the wait for the page to load, as preview.open
+	// waits; a page still loading then is captured as it is.
+	shotLoadWait = 15 * time.Second
+	// shotFrames are the frames a page mounted for a screenshot is given
+	// to lay out and paint, within shotFrameWait: a minimized window draws
+	// none, and the capture then goes on to its own bound.
+	shotFrames    = 2
+	shotFrameWait = time.Second
+	// shotCaptureWait bounds CapturePage, which does not return while its
+	// web view is not built (spikes/02-background-web).
+	shotCaptureWait = 5 * time.Second
+)
+
+// frameWait is a wait for the frames left to be built.
+type frameWait struct {
+	left int
+	done chan struct{}
+}
+
+// waitFrames returns a channel closed once n more frames were built. UI
+// thread.
+func (a *App) waitFrames(n int) <-chan struct{} {
+	w := &frameWait{left: n, done: make(chan struct{})}
+	a.frameWaits = append(a.frameWaits, w)
+	a.o.Platform.Post(func() {}) // a frame
+	return w.done
+}
+
+// framed counts a frame built for the frame waits, asking for one more
+// while any is left. UI thread, from AfterFrame.
+func (a *App) framed() {
+	if len(a.frameWaits) == 0 {
+		return
+	}
+	kept := a.frameWaits[:0]
+	for _, w := range a.frameWaits {
+		if w.left--; w.left <= 0 {
+			close(w.done)
+		} else {
+			kept = append(kept, w)
+		}
+	}
+	clear(a.frameWaits[len(kept):])
+	a.frameWaits = kept
+	if len(kept) > 0 {
+		a.o.Platform.Post(func() {})
+	}
+}
+
+// connectionShots captures the previews of c for its channel A
+// (chana.Screenshotter).
+type connectionShots struct {
+	a *App
+	c *connection
+}
+
+// onUI runs fn on the UI thread while c is the live connection and returns
+// what it returns, or an error once ctx or c ends first.
+func onUI[T any](ctx context.Context, a *App, c *connection, fn func() (T, error)) (T, error) {
+	type result struct {
+		v   T
+		err error
+	}
+	done := make(chan result, 1)
+	a.o.Platform.Post(func() {
+		if !a.live(c) {
+			done <- result{err: proto.ErrClosed}
+			return
+		}
+		v, err := fn()
+		done <- result{v, err}
+	})
+	var zero T
+	select {
+	case r := <-done:
+		return r.v, r.err
+	case <-ctx.Done():
+		return zero, ctx.Err()
+	case <-c.ctx.Done():
+		return zero, proto.ErrClosed
+	}
+}
+
+// errShotGone is a screenshot's preview closed while it was waited for.
+var errShotGone = proto.Errorf(proto.CodeNotFound, "the preview was closed")
+
+func (s connectionShots) FindPreview(previewID, session string) (chana.ShotTarget, error) {
+	return onUI(s.c.ctx, s.a, s.c, func() (chana.ShotTarget, error) { return s.a.findShot(s.c, previewID, session) })
+}
+
+// findShot finds the preview previewID names, an ID c's channel gave, or
+// with "" the open preview the agent of session opened or reused last
+// (protocol §5.5 preview.screenshot). UI thread.
+func (a *App) findShot(c *connection, previewID, session string) (chana.ShotTarget, error) {
+	var tab *previewTab
+	if previewID != "" {
+		// An ID of a connection that ended names nothing (§5.5).
+		if a.previewConns[previewID] == c {
+			tab = a.previewTab(a.previewIDs[previewID])
+		}
+		if tab == nil {
+			return chana.ShotTarget{}, proto.Errorf(proto.CodeNotFound, "no open preview has this ID on this connection")
+		}
+	} else if session != "" {
+		for _, rt := range a.rightTabs {
+			if t, ok := rt.(*previewTab); ok && t.agentOpened && t.owner == session && (tab == nil || t.agentSeq > tab.agentSeq) {
+				tab = t
+			}
+		}
+		if tab != nil {
+			previewID = tab.agentID
+		}
+	}
+	if tab == nil {
+		return chana.ShotTarget{}, proto.Errorf(proto.CodeNotFound, "this session has no open preview")
+	}
+	target := chana.ShotTarget{Tab: tab.id, PreviewID: previewID, URL: tab.page.URL()}
+	if target.URL == "" {
+		target.URL = tab.model.URL
+	}
+	// The tab's owner follows the session's renames, and an Unassigned tab
+	// the user moved into a session was no agent's of it.
+	if tab.agentOpened {
+		target.Session = tab.owner
+	}
+	return target, nil
+}
+
+// Screenshot waits for the page to load and for delay, then, if check
+// allows the page where it is then, captures it: as it shows, or mounted
+// unseen for the capture when it does not (view.Capture), one capture at a
+// time. It writes the PNG to out, or to the default shots directory.
+func (s connectionShots) Screenshot(ctx context.Context, target chana.ShotTarget, delay time.Duration, out string,
+	check func(string) error) (proto.PreviewScreenshotResult, error) {
+	a, c := s.a, s.c
+	var res proto.PreviewScreenshotResult
+	settled, err := onUI(ctx, a, c, func() (<-chan struct{}, error) {
+		tab := a.previewTab(target.Tab)
+		if tab == nil {
+			return nil, errShotGone
+		}
+		if tab.load != nil && !tab.load.finished {
+			return tab.load.settled, nil
+		}
+		return nil, nil
+	})
+	if err != nil {
+		return res, err
+	}
+	if settled != nil {
+		// Past the bound the page is captured as it is.
+		if err := waitFor(ctx, c, settled, shotLoadWait); err != nil && !errors.Is(err, errWaitOver) {
+			return res, err
+		}
+	}
+	if err := waitFor(ctx, c, nil, delay); err != nil {
+		return res, err
+	}
+	// The window mounts one page for a capture.
+	select {
+	case a.shotTurn <- struct{}{}:
+	case <-ctx.Done():
+		return res, ctx.Err()
+	case <-c.ctx.Done():
+		return res, proto.ErrClosed
+	}
+	defer func() { <-a.shotTurn }()
+	type ready struct {
+		page   Page
+		url    string
+		at     time.Time
+		frames <-chan struct{}
+	}
+	r, err := onUI(ctx, a, c, func() (ready, error) {
+		tab := a.previewTab(target.Tab)
+		if tab == nil {
+			return ready{}, errShotGone
+		}
+		if tab.model.State == view.PreviewFailed {
+			return ready{}, proto.Errorf(proto.CodeLoadFailed, "the page failed to load")
+		}
+		// What the policy allowed was the page on its host then.
+		url := tab.page.URL()
+		if err := check(url); err != nil {
+			return ready{}, err
+		}
+		a.m.Capture = &view.Capture{Tab: tab.id, Page: tab.page.View}
+		return ready{tab.page, url, a.now(), a.waitFrames(shotFrames)}, nil
+	})
+	if err != nil {
+		return res, err
+	}
+	unmount := func() {
+		a.o.Platform.Post(func() {
+			if a.m.Capture != nil && a.m.Capture.Tab == target.Tab {
+				a.m.Capture = nil
+			}
+		})
+	}
+	if err := waitFor(ctx, c, r.frames, shotFrameWait); err != nil && !errors.Is(err, errWaitOver) {
+		unmount()
+		return res, err
+	}
+	data, dip, err := capturePage(ctx, r.page, shotCaptureWait)
+	unmount()
+	if err != nil {
+		return res, err
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return res, proto.Errorf(proto.CodeNotReady, "the page's capture is no image")
+	}
+	res = proto.PreviewScreenshotResult{Width: cfg.Width, Height: cfg.Height, Scale: 1, URL: r.url}
+	if dip > 0 {
+		res.Scale = math.Round(float64(cfg.Width)/dip*100) / 100
+	}
+	res.Path, err = writeShot(ctx, c.files, out, r.at.Format("20060102-150405")+"-"+target.PreviewID+".png", data)
+	if err != nil {
+		return proto.PreviewScreenshotResult{}, err
+	}
+	return res, nil
+}
+
+// shotEvent records an agent's screenshot in the activity stream, linked
+// to its tab while that is open. UI thread.
+func (a *App) shotEvent(e chana.Event) {
+	act := view.Activity{Time: e.Time, Kind: view.ActShot}
+	if e.Session != nil {
+		act.Session = e.Session.Name
+	}
+	if e.Preview != nil {
+		act.Detail = activityURL(e.Preview.URL)
+		act.TabID = a.previewIDs[e.Preview.ID]
+	}
+	if e.Err != nil {
+		act.Error = errorReason(e.Err)
+	}
+	a.addActivity(act)
+}
+
+// errWaitOver is a wait that ran to its bound.
+var errWaitOver = errors.New("wait over")
+
+// waitFor waits for done to close, if it is not nil, for at most d: past d
+// it fails with errWaitOver when done is set, and succeeds when it is nil.
+func waitFor(ctx context.Context, c *connection, done <-chan struct{}, d time.Duration) error {
+	if done == nil && d <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return nil
+	case <-timer.C:
+		if done != nil {
+			return errWaitOver
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.ctx.Done():
+		return proto.ErrClosed
+	}
+}
+
+// capturePage captures p within wait. A capture past it is left to return
+// whenever it does.
+func capturePage(ctx context.Context, p Page, wait time.Duration) ([]byte, float64, error) {
+	type result struct {
+		data []byte
+		dip  float64
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		data, dip, err := p.Capture()
+		done <- result{data, dip, err}
+	}()
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case r := <-done:
+		if r.err != nil || len(r.data) == 0 {
+			return nil, 0, proto.Errorf(proto.CodeNotReady, "the page could not be captured")
+		}
+		return r.data, r.dip, nil
+	case <-timer.C:
+		return nil, 0, proto.Errorf(proto.CodeNotReady, "the page did not capture in time; it may not have painted yet")
+	case <-ctx.Done():
+		return nil, 0, ctx.Err()
+	}
+}
+
+// writeShot writes data to out on the server, or, without out, to name in
+// the default shots directory, which it creates, and returns the path.
+func writeShot(ctx context.Context, files *fsx.Client, out, name string, data []byte) (string, error) {
+	if files == nil {
+		return "", proto.Errorf(proto.CodeNotReady, "the server's files are unavailable")
+	}
+	if out == "" {
+		home, err := files.Home(ctx)
+		if err != nil {
+			return "", shotWriteError(ctx, err)
+		}
+		dir := path.Join(home, proto.ShotsDir)
+		if err := files.MkdirAll(ctx, dir); err != nil {
+			return "", shotWriteError(ctx, err)
+		}
+		out = path.Join(dir, name)
+	}
+	if err := files.WriteFile(ctx, out, data); err != nil {
+		return "", shotWriteError(ctx, err)
+	}
+	return out, nil
+}
+
+// shotWriteError is the protocol's error for a screenshot not written
+// (§5.5): fsx's errors name no path.
+func shotWriteError(ctx context.Context, err error) error {
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(err, fsx.ErrNotFound), errors.Is(err, fsx.ErrNotDir):
+		return proto.Errorf(proto.CodeNotFound, "out's directory does not exist")
+	case errors.Is(err, fsx.ErrNotRegular):
+		return proto.Errorf(proto.CodeInvalidParams, "out is a directory")
+	case errors.Is(err, fsx.ErrClosed):
+		return proto.ErrClosed
+	}
+	return proto.Errorf(proto.CodeTransferFailed, "the screenshot could not be written")
+}

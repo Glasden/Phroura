@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/pkg/sftp"
@@ -60,7 +59,9 @@ type Options struct {
 	// Picks offers file.pick, with OnRequest: the card of its request
 	// uploads what the user chose, then submits a proto.FilePickResult,
 	// or a *proto.Error to end the request with.
-	Picks   bool
+	Picks bool
+	// Shots offers preview.screenshot, with Previewer.
+	Shots   Screenshotter
 	Session func(o proto.Origin) *proto.SessionInfo // verified routes only; no display fallback
 	RunDir  string                                  // relative to the remote home; proto.RunDir when empty
 	// OnStatus takes a session.status whose origin resolved to a session
@@ -132,7 +133,6 @@ type Channel struct {
 	socketPath                      string
 	idle                            time.Duration
 	loadTimeout                     time.Duration
-	previews                        atomic.Int64
 	// cleanup removes the socket and the token from the server, giving up
 	// on the run directory's lock when ctx ends; nil when there is no
 	// server, as in tests.

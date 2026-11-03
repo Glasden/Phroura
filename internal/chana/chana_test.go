@@ -605,7 +605,8 @@ func TestPreviewTunnel(t *testing.T) {
 		t.Fatalf("preview: %v", err)
 	}
 	want := fmt.Sprintf("http://localhost:%d/admin?x=1#top", port)
-	if res.PreviewID != "pv_1" || res.LocalURL != want || res.Warnings == nil || len(res.Warnings) != 0 {
+	first := res.PreviewID
+	if !proto.ValidPreviewID(first) || res.LocalURL != want || res.Warnings == nil || len(res.Warnings) != 0 {
 		t.Errorf("result %+v, want localUrl %s and no warnings", res, want)
 	}
 	if res.Tunnel == nil || res.Tunnel.ID != "tn_1" || res.Tunnel.RemotePort != port || res.Tunnel.LocalPort != port || !res.Tunnel.Created {
@@ -624,7 +625,7 @@ func TestPreviewTunnel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second preview: %v", err)
 	}
-	if res.PreviewID != "pv_2" || res.LocalURL != fmt.Sprintf("http://localhost:%d/", port) ||
+	if !proto.ValidPreviewID(res.PreviewID) || res.PreviewID == first || res.LocalURL != fmt.Sprintf("http://localhost:%d/", port) ||
 		res.Tunnel == nil || res.Tunnel.ID != "tn_1" || res.Tunnel.Created {
 		t.Errorf("second result %+v tunnel %+v", res, res.Tunnel)
 	}

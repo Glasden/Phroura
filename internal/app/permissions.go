@@ -141,6 +141,8 @@ func permissionSubject(r chana.PendingRequest) view.Request {
 		method = view.ConfirmDiffOpen
 	case proto.MethodNotify:
 		method = view.ConfirmNotify
+	case proto.MethodPreviewScreenshot:
+		method = view.ConfirmScreenshot
 	case proto.MethodTunnelList:
 		method = view.ConfirmTunnelList
 	case proto.MethodClipboardWrite:

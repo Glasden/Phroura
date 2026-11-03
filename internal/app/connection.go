@@ -392,7 +392,7 @@ func (a *App) channelOptions(c *connection) chana.Options {
 		},
 		Policy:     &a.permissions,
 		FileOpener: connectionFiles{a, c}, DiffOpener: connectionFiles{a, c}, Downloader: connectionFiles{a, c},
-		Notifier: connectionDisplay{a, c}, Clipboard: connectionDisplay{a, c}, AgentTunnels: connectionTunnels{a, c}, Picks: true,
+		Notifier: connectionDisplay{a, c}, Clipboard: connectionDisplay{a, c}, AgentTunnels: connectionTunnels{a, c}, Picks: true, Shots: connectionShots{a, c},
 		OnRequest: func(r chana.PendingRequest) { a.presentRequest(c, r) },
 		Previewer: connectionPreviewer{a, c.ctx}, Tunnels: c.tunnels, Session: func(o proto.Origin) *proto.SessionInfo {
 			if c.ctx.Err() != nil || !c.routesReady.Load() {

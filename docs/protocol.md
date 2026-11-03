@@ -393,9 +393,11 @@ agent 识别规则（实现可扩展，至少包含）：
 }
 ```
 
-- **选哪个预览**：`previewId` 是 `preview.open` 返回过的 ID，指向它打开或复用的那个标签；标签已关闭，或者 ID 来自已经结束的连接，返回 `not_found`。`url` 先按 `preview.open` 打开（`reload` 为 true，`portWait` 为 0，标题用默认的），再截它，权限也按 `preview.open` 先判一次。两者都不给时，取 origin 解析到的会话里最近一次由 agent 打开或复用的、还开着的预览；会话解析不到或没有这样的预览，返回 `not_found`。三者都不改变用户选中的标签（§5.6）。
+- **选哪个预览**：`previewId` 是 `preview.open` 返回过的 ID，指向它打开或复用的那个标签；标签已关闭，或者 ID 来自已经结束的连接，返回 `not_found`。`url` 先按 `preview.open` 打开（`reload` 为 true，`portWait` 为 0，标题用默认的），再截它，权限也按 `preview.open` 先判一次；打开之后，截图本身的级别照常判（见下面的"级别"），是 `auto` 或者有本会话的授权就直接截，否则不在这次调用里再出一张卡片，返回 `policy_denied`，消息和 `data.previewId` 里都带上刚打开的预览 ID（CLI 只打印消息），agent 用这个 ID 再截一次，那次照常确认。两者都不给时，取 origin 解析到的会话里最近一次由 agent 打开或复用的、还开着的预览；会话解析不到或没有这样的预览，返回 `not_found`。三者都不改变用户选中的标签（§5.6）。
 - **本会话打开的**：该标签由同一个已验证会话的 agent 打开（标签的归属不随 URL 跳转改变）。用户开的标签、别的会话的标签、未归属的标签都不算。"回环地址"看截图时页面的实际 URL 的 host（§5.5 的定义）；经隧道加载的页面实际 host 是 `localhost`。
-- `out` 必须是绝对路径、以 `.png` 结尾，所在目录必须已经存在，否则 `invalid_params` / `not_found`；文件已存在时覆盖。默认目录 `~/.phroura/shots/` 不存在时由终端创建。
+- **截图前再看一次 host**：授权看的是当时页面所在的 host。页面之后自己跳到了别的 host（比如回环地址上的页面重定向到用户登录着的网站），截图前发现新 host 和授权时的不同、而且新 host 本身也不是 `auto` 时，返回 `policy_denied`，不截。
+- 页面还在加载时，等它加载完再开始算 `delayMs`，最多等 15 秒，之后按当时的样子截。加载失败（右栏显示的是失败提示）返回 `load_failed`。
+- `out` 必须是绝对路径、以 `.png` 结尾，所在目录必须已经存在，否则 `invalid_params` / `not_found`；`out` 是目录时 `invalid_params`；文件已存在时覆盖。默认目录 `~/.phroura/shots/` 不存在时由终端创建，文件名里的时间是终端的本地时间。
 - v1 只截可见视口（`WebView.CapturePage`）。整页截图、指定视口尺寸留给 v2。
 - 页面不在可见的标签里（标签在后台、右栏收起、会话不可见）时照样截图，不切换标签、不展开右栏：终端把它临时挂在不透明的界面元素下面，按右栏的尺寸排版，截完拆掉（S2，`spikes/02-background-web`）。窗口最小化或被别的窗口挡住不影响截图。
 - `scale` 是 PNG 的宽度除以视口的 DIP 宽度；`width`、`height` 是 PNG 的设备像素尺寸。

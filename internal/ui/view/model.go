@@ -160,6 +160,12 @@ type Model struct {
 	// (protocol §5.6 rule 1), oldest first: the right island's Unassigned
 	// tab lists it under every session (§9.11.7).
 	Unowned []Unowned
+	// Capture is the preview a screenshot is capturing, nil when none.
+	Capture *Capture
+	// captured is the tab whose page captureMount mounted this frame, and
+	// pageSlot the size a preview's page last showed at.
+	captured string
+	pageSlot ui.Rect
 
 	// Activity is the agents' activity log (protocol §5.6 rule 4), oldest
 	// first, and Pending their requests waiting for the user, in the order
@@ -605,6 +611,7 @@ const (
 	ActSecret                        // secret.request answered: Detail the names, Count of them
 	ActClipboard                     // clipboard.write: Title the label, Count characters
 	ActPick                          // file.pick closed: Detail the files' names on the server, Count of them; the agent's reason when none, Error when its folder was not there
+	ActShot                          // preview.screenshot: Detail the page's URL
 	ActDecided                       // a request decided: Request, Allowed, Decided
 )
 

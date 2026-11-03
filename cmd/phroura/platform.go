@@ -4,10 +4,12 @@ import (
 	"errors"
 	"io"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
@@ -82,9 +84,10 @@ func openBrowser(raw string) {
 }
 
 // page is a preview tab's web view (app.Page). Its methods run on the main
-// thread.
+// thread, but Capture.
 type page struct {
-	wv *mygo.WebView
+	wv    *mygo.WebView
+	width atomic.Uint32 // float32 bits: the DIP width the web view last showed at
 }
 
 func (p *page) LoadURL(url string) error { return p.wv.Page().LoadURL(url) }
@@ -114,8 +117,20 @@ func (p *page) OnLoad(fn func(failedURL string, err error)) {
 // View shows the web view in slot, filling it.
 func (p *page) View(c *ui.Context, slot ui.Element) {
 	slot.Column().Children(func() {
-		ui.WebView(c, p.wv).Grow(1)
+		// Bounds is the last frame's, as the capture that follows a frame
+		// wants.
+		if w := ui.WebView(c, p.wv).Grow(1).Bounds().W; w > 0 {
+			p.width.Store(math.Float32bits(w))
+		}
 	})
+}
+
+// Capture blocks its goroutine until WebView2 gives the PNG, which it
+// does not while the web view is not built (spikes/02-background-web);
+// the app bounds it and leaves it.
+func (p *page) Capture() ([]byte, float64, error) {
+	data, err := p.wv.CapturePage()
+	return data, float64(math.Float32frombits(p.width.Load())), err
 }
 
 // SaveFile blocks only its worker while the native dialog is open. The one

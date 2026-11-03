@@ -24,6 +24,7 @@ type previewResult struct {
 type previewLoad struct {
 	url      string
 	done     chan previewResult
+	settled  chan struct{} // closed as it finishes, for screenshots waiting
 	stop     func()
 	finished bool
 }
@@ -33,12 +34,19 @@ type previewTab struct {
 	page  Page
 	model *view.Preview
 	load  *previewLoad
+	// agentOpened is set once the agent of a verified session, its
+	// owner, opened or reused the tab, last at agentSeq, as agentID
+	// (protocol §5.5 preview.screenshot "opened by this session").
+	agentOpened bool
+	agentSeq    uint64
+	agentID     string
 }
 
 func (tab *previewTab) release(a *App) {
 	for previewID, tabID := range a.previewIDs {
 		if tabID == tab.id {
 			delete(a.previewIDs, previewID)
+			delete(a.previewConns, previewID)
 		}
 	}
 	if tab.load != nil {
@@ -140,6 +148,11 @@ func (a *App) ShowPreview(ctx context.Context, p chana.Preview) ([]string, error
 			}
 		}
 		a.previewIDs[p.ID] = tab.id
+		a.previewConns[p.ID] = a.current
+		if p.Session != nil {
+			a.agentSeq++
+			tab.agentOpened, tab.agentSeq, tab.agentID = true, a.agentSeq, p.ID
+		}
 		if owner != a.m.Shown && owner != unownedOwner {
 			// Content for a session not in front: its row says so until
 			// the user shows it (protocol §5.6 rule 1, DESIGN §9.2).
@@ -208,7 +221,7 @@ func (a *App) beginLoad(tab *previewTab, raw string, done chan previewResult) *p
 	if tab.load != nil {
 		a.finishLoad(tab.load, previewResult{warnings: []string{"superseded by a newer preview"}})
 	}
-	load := &previewLoad{url: raw, done: done}
+	load := &previewLoad{url: raw, done: done, settled: make(chan struct{})}
 	tab.load = load
 	tab.model.State, tab.model.Failure = view.PreviewLoading, ""
 	load.stop = a.after(15*time.Second, func() {
@@ -224,6 +237,9 @@ func (a *App) finishLoad(load *previewLoad, r previewResult) {
 		return
 	}
 	load.finished = true
+	if load.settled != nil {
+		close(load.settled)
+	}
 	if load.stop != nil {
 		load.stop()
 	}

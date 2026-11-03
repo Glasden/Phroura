@@ -342,8 +342,13 @@ func preview(c *ui.Context, t *theme.Tokens, m *Model, id string, p *Preview) {
 	}
 	page := ui.Box(c.Key("page")).Grow(1).Shrink(1).MinHeight(0).Margin(0, theme.Space(2.5), theme.Space(2.5), theme.Space(2.5)).
 		Radius(t.Radius.Md).Clip().Border(1, t.Color.Hairline)
-	if p.Page != nil {
+	// The island is built while hidden: a page a screenshot mounted
+	// elsewhere is not built twice.
+	if p.Page != nil && m.captured != id {
 		p.Page(c, page)
+		if !m.Panes.RightHidden {
+			m.pageSlot = page.Bounds()
+		}
 	}
 	if p.State == PreviewSlow {
 		// Over the page's top, painted after the web view (§9.11.2).

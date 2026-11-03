@@ -168,6 +168,11 @@ func (s *session) dispatch(ctx context.Context, req *proto.Request) (any, string
 		return s.files(ctx, req)
 	case proto.MethodPreviewOpen:
 		return s.previewOpen(ctx, req)
+	case proto.MethodPreviewScreenshot:
+		if s.a.opts.Shots == nil || s.a.opts.Previewer == nil {
+			break
+		}
+		return s.previewScreenshot(ctx, req)
 	case proto.MethodSecretRequest:
 		return s.secretRequest(ctx, req)
 	case proto.MethodNotify:
@@ -249,6 +254,7 @@ func (s *session) hello(req *proto.Request) (any, string, error) {
 		{proto.MethodTunnelList, s.a.opts.AgentTunnels != nil},
 		{proto.MethodTunnelClose, s.a.opts.AgentTunnels != nil},
 		{proto.MethodFilePick, s.a.opts.Picks && s.a.opts.OnRequest != nil},
+		{proto.MethodPreviewScreenshot, s.a.opts.Shots != nil && s.a.opts.Previewer != nil},
 	} {
 		if capability.available {
 			methods = append(methods, capability.method)
@@ -304,6 +310,14 @@ func (a *Channel) containsToken(text string) bool {
 
 // previewOpen validates before entering the shared permission gate (§5.3).
 func (s *session) previewOpen(ctx context.Context, req *proto.Request) (any, string, error) {
+	return s.previewOpenThen(ctx, req, nil)
+}
+
+// previewOpenThen is previewOpen, then, once the page opened, then with its
+// result, as the work the permission allowed: preview.screenshot's url
+// (§5.5). A nil then returns the result.
+func (s *session) previewOpenThen(ctx context.Context, req *proto.Request,
+	then func(context.Context, *proto.SessionInfo, any) (any, error)) (any, string, error) {
 	summary := "preview"
 	var p proto.PreviewOpenParams
 	if err := req.Decode(&p); err != nil {
@@ -359,7 +373,10 @@ func (s *session) previewOpen(ctx context.Context, req *proto.Request) (any, str
 			event.Preview = &opened
 			event.Err = e
 			s.a.emit(event)
-			return result, e
+			if e != nil || then == nil {
+				return result, e
+			}
+			return then(runCtx, owner, result)
 		})
 	return result, summary, runErr
 }
@@ -380,7 +397,7 @@ func (a *Channel) openPreview(ctx context.Context, p proto.PreviewOpenParams, u 
 		localURL = localURLOf(u, t.LocalPort)
 		detail = fmt.Sprintf(" (tunnel remote:%d -> local:%d)", t.RemotePort, t.LocalPort)
 	}
-	preview.ID = "pv_" + strconv.FormatInt(a.previews.Add(1), 10)
+	preview.ID = "pv_" + strconv.FormatInt(previewSeq.Add(1), 10)
 	load := Preview{ID: preview.ID, URL: localURL, AgentURL: preview.URL, Title: p.Title, Reload: p.ReloadOrDefault(), Origin: origin, Session: owner}
 	if tun != nil {
 		load.Remote, load.Local, load.TunnelID = tun.RemotePort, tun.LocalPort, tun.ID

@@ -2316,6 +2316,38 @@ func (msgs Messages) ActivityPickAction() string {
 	return Catalog.Format(msgs.locale, "activityPickAction", nil)
 }
 
+// ActivityShot says "Took a screenshot"
+// in the language the app shows.
+//
+// Activity entry: an agent took a screenshot of a web preview and saved it
+// on the server. The page's address is on the line below.
+func ActivityShot() string { return In(i18n.Locale()).ActivityShot() }
+
+// ActivityShot says "Took a screenshot"
+// in the language of msgs.
+//
+// Activity entry: an agent took a screenshot of a web preview and saved it
+// on the server. The page's address is on the line below.
+func (msgs Messages) ActivityShot() string {
+	return Catalog.Format(msgs.locale, "activityShot", nil)
+}
+
+// ActivityShotFailed says "No screenshot · {reason}"
+// in the language the app shows.
+//
+// Activity entry of a screenshot an agent asked for that could not be
+// taken. reason is one of the error* strings, as 'the page didn't load'.
+func ActivityShotFailed(reason string) string { return In(i18n.Locale()).ActivityShotFailed(reason) }
+
+// ActivityShotFailed says "No screenshot · {reason}"
+// in the language of msgs.
+//
+// Activity entry of a screenshot an agent asked for that could not be
+// taken. reason is one of the error* strings, as 'the page didn't load'.
+func (msgs Messages) ActivityShotFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "activityShotFailed", map[string]any{"reason": reason})
+}
+
 // ActivityAllowed says "Allowed · {action}"
 // in the language the app shows.
 //
