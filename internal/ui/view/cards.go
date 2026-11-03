@@ -605,7 +605,9 @@ func secretArea(c *ui.Context, t *theme.Tokens, n *SecretName, name string, a ar
 			})
 		}
 		if widget.IconButton(c, icons.ClipboardPaste, tx.SecretPaste(), widget.Compact(), a.opt()).Clicked() {
-			n.Value = c.ReadClipboard()
+			// Windows' clipboard has CRLF line breaks; typed and pasted
+			// text in the field has LF, as the editor makes it.
+			n.Value = strings.ReplaceAll(c.ReadClipboard(), "\r\n", "\n")
 		}
 		eye, label := icons.Eye, tx.SecretReveal()
 		if shown {

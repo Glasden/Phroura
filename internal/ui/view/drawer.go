@@ -427,7 +427,7 @@ func activityRow(c *ui.Context, t *theme.Tokens, m *Model, a Activity) {
 
 // activityIcon is an entry's icon and its color.
 func activityIcon(t *theme.Tokens, a Activity) (icons.Name, ui.Color) {
-	if a.Kind == ActDecided {
+	if a.Kind == ActDecided || unsavedSecret(a) {
 		// Nothing about a closed request waits for the user or failed:
 		// no Warning, whatever its outcome (§5.3).
 		switch decidedOutcome(a) {
@@ -478,6 +478,33 @@ func userDecided(a Activity) bool {
 	return o == OutcomeAllowed || o == OutcomeDenied || o == OutcomeUserCancelled
 }
 
+// unsavedSecret reports whether an entry records a private input request
+// that closed without saving: cancelled, withdrawn, expired, its session
+// or connection gone. It reads as a confirmation's outcome does, not as
+// values saved (§3.2 rule 6).
+func unsavedSecret(a Activity) bool {
+	return a.Kind == ActSecret && a.Outcome != OutcomeUnspecified && a.Outcome != OutcomeAllowed
+}
+
+// outcomeTitle says how a request closed, for its action as words.
+func outcomeTitle(tx locales.Messages, o RequestOutcome, action string) string {
+	switch o {
+	case OutcomeAllowed:
+		return tx.ActivityAllowed(action)
+	case OutcomeCancelled:
+		return tx.ActivityWithdrawn(action)
+	case OutcomeSessionClosed:
+		return tx.ActivitySessionClosed(action)
+	case OutcomeUserCancelled:
+		return tx.ActivityCancelled(action)
+	case OutcomeExpired:
+		return tx.ActivityExpired(action)
+	case OutcomeDisconnected:
+		return tx.ActivityDisconnected(action)
+	}
+	return tx.ActivityDenied(action)
+}
+
 // activityTitle says what an entry records, on one line.
 func activityTitle(tx locales.Messages, a Activity) string {
 	switch a.Kind {
@@ -488,6 +515,9 @@ func activityTitle(tx locales.Messages, a Activity) string {
 	case ActNotify:
 		return tx.ActivityNotify()
 	case ActSecret:
+		if unsavedSecret(a) {
+			return outcomeTitle(tx, a.Outcome, tx.CardSecretTitle())
+		}
 		return tx.ActivitySecret(a.Count)
 	case ActClipboard:
 		return tx.ActivityClipboard(a.Count)
@@ -496,21 +526,7 @@ func activityTitle(tx locales.Messages, a Activity) string {
 		if a.Request != nil {
 			action = confirmAction(tx, a.Request.Method)
 		}
-		switch decidedOutcome(a) {
-		case OutcomeAllowed:
-			return tx.ActivityAllowed(action)
-		case OutcomeCancelled:
-			return tx.ActivityWithdrawn(action)
-		case OutcomeSessionClosed:
-			return tx.ActivitySessionClosed(action)
-		case OutcomeUserCancelled:
-			return tx.ActivityCancelled(action)
-		case OutcomeExpired:
-			return tx.ActivityExpired(action)
-		case OutcomeDisconnected:
-			return tx.ActivityDisconnected(action)
-		}
-		return tx.ActivityDenied(action)
+		return outcomeTitle(tx, decidedOutcome(a), action)
 	}
 	if a.Error != "" {
 		return tx.ActivityPreviewFailed(errorText(tx, a.Error))
@@ -564,7 +580,10 @@ func activityDetail(c *ui.Context, t *theme.Tokens, a Activity) {
 	case ActSecret:
 		ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).MinWidth(0).Children(func() {
 			mono(c, t, textsafe.Line(a.Detail, 80), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
-			muted(tx.ActivitySecretHidden())
+			// Nothing was saved: no values to hide.
+			if !unsavedSecret(a) {
+				muted(tx.ActivitySecretHidden())
+			}
 		})
 	case ActClipboard:
 		muted(tx.SessionQuote(textsafe.Line(a.Title, 64)))

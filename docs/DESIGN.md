@@ -96,7 +96,7 @@
    - 每个会话最多 5 个 agent 打开的标签。超出时替换这个会话里最早的、没有钉住的 agent 标签；用户的标签和钉住的标签永远不动（protocol §5.6 第 3 条）。
 5. **右栏收起时**，agent 打开预览也只新建标签，并在紧凑动态条上提示，不自动展开右栏。后台标签里的网页照常加载，`preview.open` 不加 warning。截图时把后台页面临时挂在不透明的元素下面（右栏里当前内容的下面，右栏收起时在终端浮岛下面），截完拆掉，用户看不到任何变化（S2，`spikes/02-background-web`）。直接对不可见的 WebView 调 CapturePage 会一直等下去，所以一定带超时。
 6. **活动流里不出现敏感内容。**
-   - secret 值和剪贴板正文永远不出现（AGENTS.md 不变量 3）。secret 那一条写成"保存了 2 个值（不显示）"，剪贴板那一条只写 label 和字符数。
+   - secret 值和剪贴板正文永远不出现（AGENTS.md 不变量 3）。secret 那一条写成"保存了 2 个值（不显示）"；没保存成的（取消、撤回、过期、会话关闭、断线）和确认请求一样只写结果，如"已取消 · 隐私输入"，下面列名字。剪贴板那一条只写 label 和字符数。
    - URL 只显示 scheme、host 和 path，去掉 query、fragment 和 userinfo，因为那里面可能带 token。
 7. **agent 和服务器给的所有字符串都按不可信文本显示。**
    - 范围：`why`、通知标题和正文、会话消息（`session.status` 的 message）、预览标题、URL、路径、文件名、剪贴板 label、origin 里的目录、`file.pick` 的 `dest` 和 `accept`、secret 的 `why`（设置页也会显示）、agent 会话的标题、会话名。

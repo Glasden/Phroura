@@ -65,3 +65,49 @@ func TestRequestOutcomes(t *testing.T) {
 		})
 	}
 }
+
+// TestSecretOutcomes checks that a private input request closed without
+// saving reads as a confirmation's outcome, with its names and no "values
+// not shown": nothing was saved. One saved reads as values saved.
+func TestSecretOutcomes(t *testing.T) {
+	tx := locales.In("en")
+	action := tx.CardSecretTitle()
+	for _, tc := range []struct {
+		name    string
+		outcome RequestOutcome
+		reason  string
+		title   string
+		saved   bool
+	}{
+		{"saved", OutcomeAllowed, "", tx.ActivitySecret(2), true},
+		{"legacy saved", OutcomeUnspecified, "", tx.ActivitySecret(2), true},
+		{"cancelled by the user", OutcomeUserCancelled, "cancelled", tx.ActivityCancelled(action), false},
+		{"withdrawn", OutcomeCancelled, "cancelled", tx.ActivityWithdrawn(action), false},
+		{"denied", OutcomeDenied, "denied", tx.ActivityDenied(action), false},
+		{"expired", OutcomeExpired, "expired", tx.ActivityExpired(action), false},
+		{"session closed", OutcomeSessionClosed, "session_closed", tx.ActivitySessionClosed(action), false},
+		{"connection lost", OutcomeDisconnected, "connection_lost", tx.ActivityDisconnected(action), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := Activity{Kind: ActSecret, Detail: "DB_URL, DB_USER", Title: "ph-atlas-1", Count: 2, Outcome: tc.outcome, Error: tc.reason}
+			tt, _, tok := run(t, func(now time.Time) *Model {
+				m := mainModel(t, "en", now, false)
+				m.Drawer.Expanded = true
+				a.Time, a.Session = now, m.Shown
+				// The fixture's stream has a saved secret of its own.
+				m.Activity = []Activity{a}
+				return m
+			})
+			tt.Frame()
+			if !tt.HasText(tc.title) || !tt.HasText("DB_URL, DB_USER") {
+				t.Fatalf("no %q with the names in %v", tc.title, tt.Texts())
+			}
+			if tt.HasText(tx.ActivitySecretHidden()) != tc.saved {
+				t.Errorf("%q shown %v for saved %v", tx.ActivitySecretHidden(), !tc.saved, tc.saved)
+			}
+			if _, col := activityIcon(tok, a); col == tok.Color.Warning {
+				t.Error("a closed request shows as a Warning")
+			}
+		})
+	}
+}

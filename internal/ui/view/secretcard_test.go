@@ -72,7 +72,9 @@ func TestSecretMultiline(t *testing.T) {
 	if !tt.HasText(tx.SecretLinesEmpty()) {
 		t.Fatalf("no empty masked field: %v", tt.Texts())
 	}
-	tt.SetClipboard(key)
+	// Windows' clipboard has CRLF line breaks: the value keeps LF, as the
+	// editor's.
+	tt.SetClipboard(strings.ReplaceAll(key, "\n", "\r\n"))
 	if err := tt.Click(tx.SecretPaste()); err != nil {
 		t.Fatal(err)
 	}
