@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/app"
@@ -125,6 +126,16 @@ func (p *platform) SaveFile(name string) (string, error) {
 }
 
 func (p *platform) ShowInFolder(localPath string) { mygo.Shell.ShowItemInFolder(localPath) }
+
+// WriteClipboard puts an agent's text on the clipboard with Windows' line
+// ends, as programs pasting text expect. Its error never holds the text.
+func (p *platform) WriteClipboard(text string) error {
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n")
+	if err := mygo.Clipboard.Write(transfer.TextData(text)); err != nil {
+		return errors.New("clipboard write failed")
+	}
+	return nil
+}
 
 func fallbackDownloadsDirectory() string {
 	home, _ := os.UserHomeDir()

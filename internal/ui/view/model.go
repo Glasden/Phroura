@@ -40,13 +40,17 @@ type NoticeLevel int
 const (
 	NoticeInfo NoticeLevel = iota
 	NoticeError
+	// The other levels of an agent's notification (protocol §5.5 notify).
+	NoticeSuccess
+	NoticeWarning
 )
 
 // NoticeText is one of the fixed texts an application toast can say: the
-// view says it in the window's language. Only the download notices carry
-// a string, Notice.Arg, a file's name or the copy's local path, which the
-// view shows as untrusted text (§3.2 rule 7); nothing an agent sent
-// reaches a toast (AGENTS.md invariant 3).
+// view says it in the window's language. The download notices carry a
+// string, Notice.Arg, a file's name or the copy's local path; an agent's
+// notices carry what the agent sent as its notification or its
+// clipboard's label, never the clipboard's text (AGENTS.md invariant 3).
+// The view shows all of them as untrusted text (§3.2 rule 7).
 type NoticeText int
 
 const (
@@ -73,6 +77,14 @@ const (
 	// toast is for a panel closed before the answer came.
 	NoticeTunnelUnavailable
 	NoticeTunnelFailed
+	// An agent's notification shown in the window (protocol §5.5
+	// notify, §9.6): Session the agent's, Title its title, Arg its body,
+	// More how many later ones merged into it; Key the session's group,
+	// so a merged one takes the earlier one's place.
+	NoticeAgent
+	// An agent wrote to the clipboard (§9.6): Session the agent's, Arg
+	// its label, Count the text's characters.
+	NoticeClipboard
 )
 
 // Notice is a toast the app asks the view to show (§9.6).
@@ -83,8 +95,14 @@ type Notice struct {
 	Arg string
 	// Key ties the notices of one download together: a notice replaces
 	// the toast of an earlier one with the same Key, as "saved" replaces
-	// "downloading". Empty for the others.
+	// "downloading". An agent's notification's Key is its session's
+	// merge group. Empty for the others.
 	Key string
+	// For an agent's notices: the session ("" when unknown), the
+	// notification's title, the clipboard text's length and how many
+	// notifications merged into this one.
+	Session, Title string
+	Count, More    int
 }
 
 // Model is what the window shows.
@@ -656,6 +674,12 @@ const (
 	// (§11.2); Target is the path, the repository's for diff.open.
 	ConfirmFileOpen
 	ConfirmDiffOpen
+	// notify, clipboard.write and tunnel.list where the settings ask to
+	// confirm them (§11.2): Target is the notification's text and the
+	// clipboard's label, Count the clipboard text's characters.
+	ConfirmNotify
+	ConfirmClipboard
+	ConfirmTunnelList
 )
 
 // Confirm is a confirmation's subject.
@@ -677,6 +701,8 @@ type Confirm struct {
 	// and Conns the connections it carries (§9.3, tunnel.close).
 	Owner string
 	Conns int
+	// Count is the characters of a clipboard text, which never shows.
+	Count int
 }
 
 // Secret is a request for private values (§9.4).

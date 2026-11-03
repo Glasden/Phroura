@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"phroura/internal/proto"
 	"phroura/internal/textsafe"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
@@ -340,8 +341,22 @@ func showNotices(c *ui.Context, m *Model) {
 	tx := locales.In(c.Locale())
 	for _, n := range m.Notices {
 		ts := ui.Toast{ID: "notice-" + strconv.Itoa(int(n.Text)), Title: noticeText(tx, n), Type: widget.ToastInfo}
-		if n.Level == NoticeError {
+		switch n.Level {
+		case NoticeError:
 			ts.Type = widget.ToastError
+		case NoticeSuccess:
+			ts.Type = widget.ToastSuccess
+		case NoticeWarning:
+			ts.Type = widget.ToastWarning
+		}
+		if n.Text == NoticeAgent || n.Text == NoticeClipboard {
+			// Under the agent's name, its words quoted (§3.2 rule 7).
+			ts.Title = agentName(tx, n.Session)
+			ts.Description = agentNotice(tx, n)
+			ts.ID = "agent-" + strconv.Itoa(int(n.Text)) + "-" + n.Key
+			ts.Timeout = 6 * time.Second
+			c.AddToast(ts)
+			continue
 		}
 		if n.Key != "" {
 			ts.ID = "download-" + n.Key
@@ -361,6 +376,44 @@ func showNotices(c *ui.Context, m *Model) {
 		}
 	}
 	m.Notices = nil
+}
+
+// agentName is who an agent's toast is from: its session's agent, or one
+// of no known session. Session names are untrusted server text.
+func agentName(tx locales.Messages, session string) string {
+	if s := textsafe.Line(session, 48); s != "" {
+		return tx.NotifyAgentTitle(s)
+	}
+	return tx.NoticeUnknownAgent()
+}
+
+// agentNoticeLines is how many lines of an agent's notification a toast
+// shows (§3.2 rule 7: six in a place of many lines).
+const agentNoticeLines = 6
+
+// agentNotice is what an agent's toast says under its name: the
+// notification quoted, its title on a line of its own, then how many more
+// merged into it; or what it wrote to the clipboard, its label quoted and
+// never the text.
+func agentNotice(tx locales.Messages, n Notice) string {
+	if n.Text == NoticeClipboard {
+		if label := textsafe.Line(n.Arg, proto.MaxClipboardLabel); label != "" {
+			return tx.NoticeClipboardLabel(tx.SessionQuote(label), n.Count)
+		}
+		return tx.ActivityClipboard(n.Count)
+	}
+	said := textsafe.Block(n.Arg, proto.MaxNotifyBody)
+	if title := textsafe.Line(n.Title, proto.MaxNotifyTitle); title != "" {
+		said = title + "\n" + said
+	}
+	if lines := strings.Split(said, "\n"); len(lines) > agentNoticeLines {
+		said = strings.Join(lines[:agentNoticeLines], "\n") + "…"
+	}
+	said = tx.SessionQuote(said)
+	if n.More > 0 {
+		said += "\n" + tx.NotifyMore(n.More)
+	}
+	return said
 }
 
 // localPath shows a path on this machine elided in its middle, as

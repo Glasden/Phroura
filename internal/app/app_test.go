@@ -43,6 +43,8 @@ type fakePlatform struct {
 	saveGate        <-chan struct{}
 	colorModes      []int
 	locales         []string
+	clipboard       []string
+	clipboardErr    error
 
 	notifications       []Notification
 	focused             bool
@@ -832,6 +834,15 @@ func (p *fakePlatform) ShowInFolder(localPath string) {
 }
 
 func (p *fakePlatform) DownloadsDirectory() (string, error) { return p.downloadsDir, nil }
+func (p *fakePlatform) WriteClipboard(text string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.clipboardErr != nil {
+		return p.clipboardErr
+	}
+	p.clipboard = append(p.clipboard, text)
+	return nil
+}
 func (p *fakePlatform) OpenLocal(localPath string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()

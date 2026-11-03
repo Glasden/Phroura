@@ -13,6 +13,8 @@ import (
 
 type notificationGroup struct {
 	id, body string
+	title    string // an in-app group's first title
+	level    string // and its first level
 	at       time.Time
 	more     int
 }

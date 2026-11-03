@@ -2924,6 +2924,200 @@ func (msgs Messages) ConfirmDiffOpen() string {
 	return Catalog.Format(msgs.locale, "confirmDiffOpen", nil)
 }
 
+// ConfirmNotify says "Send notification"
+// in the language the app shows.
+//
+// Request card: an agent asks to send a notification (when the settings ask
+// to confirm notify); the notification's text follows, quoted.
+func ConfirmNotify() string { return In(i18n.Locale()).ConfirmNotify() }
+
+// ConfirmNotify says "Send notification"
+// in the language of msgs.
+//
+// Request card: an agent asks to send a notification (when the settings ask
+// to confirm notify); the notification's text follows, quoted.
+func (msgs Messages) ConfirmNotify() string {
+	return Catalog.Format(msgs.locale, "confirmNotify", nil)
+}
+
+// ConfirmClipboard says "Write to the clipboard"
+// in the language the app shows.
+//
+// Request card: an agent asks to write to this computer's clipboard (when
+// the settings ask to confirm it); its label follows, quoted. The text
+// itself never shows.
+func ConfirmClipboard() string { return In(i18n.Locale()).ConfirmClipboard() }
+
+// ConfirmClipboard says "Write to the clipboard"
+// in the language of msgs.
+//
+// Request card: an agent asks to write to this computer's clipboard (when
+// the settings ask to confirm it); its label follows, quoted. The text
+// itself never shows.
+func (msgs Messages) ConfirmClipboard() string {
+	return Catalog.Format(msgs.locale, "confirmClipboard", nil)
+}
+
+// ConfirmTunnelList says "List tunnels"
+// in the language the app shows.
+//
+// Request card: an agent asks to list the connection's tunnels (when the
+// settings ask to confirm it).
+func ConfirmTunnelList() string { return In(i18n.Locale()).ConfirmTunnelList() }
+
+// ConfirmTunnelList says "List tunnels"
+// in the language of msgs.
+//
+// Request card: an agent asks to list the connection's tunnels (when the
+// settings ask to confirm it).
+func (msgs Messages) ConfirmTunnelList() string {
+	return Catalog.Format(msgs.locale, "confirmTunnelList", nil)
+}
+
+// CardChars says "Characters"
+// in the language the app shows.
+//
+// Request card to write to the clipboard: label of how many characters the
+// text has. The text itself never shows.
+func CardChars() string { return In(i18n.Locale()).CardChars() }
+
+// CardChars says "Characters"
+// in the language of msgs.
+//
+// Request card to write to the clipboard: label of how many characters the
+// text has. The text itself never shows.
+func (msgs Messages) CardChars() string {
+	return Catalog.Format(msgs.locale, "cardChars", nil)
+}
+
+// NoticeClipboardLabel says "Wrote to the clipboard: {label} ({count, plural, one {# character} other {# characters}})"
+// in the language the app shows.
+//
+// Toast under the agent's name: it wrote to this computer's clipboard.
+// label is the agent's own name for what it wrote; the text itself never
+// shows, only its length.
+func NoticeClipboardLabel(label string, count int) string {
+	return In(i18n.Locale()).NoticeClipboardLabel(label, count)
+}
+
+// NoticeClipboardLabel says "Wrote to the clipboard: {label} ({count, plural, one {# character} other {# characters}})"
+// in the language of msgs.
+//
+// Toast under the agent's name: it wrote to this computer's clipboard.
+// label is the agent's own name for what it wrote; the text itself never
+// shows, only its length.
+func (msgs Messages) NoticeClipboardLabel(label string, count int) string {
+	return Catalog.Format(msgs.locale, "noticeClipboardLabel", map[string]any{"label": label, "count": count})
+}
+
+// NoticeUnknownAgent says "An agent of no known session"
+// in the language the app shows.
+//
+// Toast title for something an agent did when Phroura cannot tell its
+// session.
+func NoticeUnknownAgent() string { return In(i18n.Locale()).NoticeUnknownAgent() }
+
+// NoticeUnknownAgent says "An agent of no known session"
+// in the language of msgs.
+//
+// Toast title for something an agent did when Phroura cannot tell its
+// session.
+func (msgs Messages) NoticeUnknownAgent() string {
+	return Catalog.Format(msgs.locale, "noticeUnknownAgent", nil)
+}
+
+// PickLargeTitle says "Upload {size}?"
+// in the language the app shows.
+//
+// Native dialog after the user chose files for an agent's file request
+// adding up to more than 200 MB. size is their total, as 350 MB.
+func PickLargeTitle(size string) string { return In(i18n.Locale()).PickLargeTitle(size) }
+
+// PickLargeTitle says "Upload {size}?"
+// in the language of msgs.
+//
+// Native dialog after the user chose files for an agent's file request
+// adding up to more than 200 MB. size is their total, as 350 MB.
+func (msgs Messages) PickLargeTitle(size string) string {
+	return Catalog.Format(msgs.locale, "pickLargeTitle", map[string]any{"size": size})
+}
+
+// PickLargeDetail says "The files you chose add up to more than 200 MB."
+// in the language the app shows.
+//
+// Native dialog asking once more before a large upload: the detail line.
+func PickLargeDetail() string { return In(i18n.Locale()).PickLargeDetail() }
+
+// PickLargeDetail says "The files you chose add up to more than 200 MB."
+// in the language of msgs.
+//
+// Native dialog asking once more before a large upload: the detail line.
+func (msgs Messages) PickLargeDetail() string {
+	return Catalog.Format(msgs.locale, "pickLargeDetail", nil)
+}
+
+// PickLargeUpload says "Upload"
+// in the language the app shows.
+//
+// Native dialog asking once more before a large upload: the button that
+// uploads.
+func PickLargeUpload() string { return In(i18n.Locale()).PickLargeUpload() }
+
+// PickLargeUpload says "Upload"
+// in the language of msgs.
+//
+// Native dialog asking once more before a large upload: the button that
+// uploads.
+func (msgs Messages) PickLargeUpload() string {
+	return Catalog.Format(msgs.locale, "pickLargeUpload", nil)
+}
+
+// PickErrorDest says "The destination folder is not on the server"
+// in the language the app shows.
+//
+// File request card: the upload failed because the folder the agent named
+// does not exist (any more).
+func PickErrorDest() string { return In(i18n.Locale()).PickErrorDest() }
+
+// PickErrorDest says "The destination folder is not on the server"
+// in the language of msgs.
+//
+// File request card: the upload failed because the folder the agent named
+// does not exist (any more).
+func (msgs Messages) PickErrorDest() string {
+	return Catalog.Format(msgs.locale, "pickErrorDest", nil)
+}
+
+// PickErrorFailed says "The upload failed. Choose the files again to retry."
+// in the language the app shows.
+//
+// File request card: the upload failed; what was uploaded was removed.
+func PickErrorFailed() string { return In(i18n.Locale()).PickErrorFailed() }
+
+// PickErrorFailed says "The upload failed. Choose the files again to retry."
+// in the language of msgs.
+//
+// File request card: the upload failed; what was uploaded was removed.
+func (msgs Messages) PickErrorFailed() string {
+	return Catalog.Format(msgs.locale, "pickErrorFailed", nil)
+}
+
+// PickErrorRead says "A chosen file could not be read"
+// in the language the app shows.
+//
+// File request card: a file the user chose could not be opened or read on
+// this computer.
+func PickErrorRead() string { return In(i18n.Locale()).PickErrorRead() }
+
+// PickErrorRead says "A chosen file could not be read"
+// in the language of msgs.
+//
+// File request card: a file the user chose could not be opened or read on
+// this computer.
+func (msgs Messages) PickErrorRead() string {
+	return Catalog.Format(msgs.locale, "pickErrorRead", nil)
+}
+
 // ConfirmDownload says "Download"
 // in the language the app shows.
 //

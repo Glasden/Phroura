@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/i18n"
 
@@ -124,6 +125,15 @@ func permissionSubject(r chana.PendingRequest) view.Request {
 		method = view.ConfirmFileOpen
 	case proto.MethodDiffOpen:
 		method = view.ConfirmDiffOpen
+	case proto.MethodNotify:
+		method = view.ConfirmNotify
+	case proto.MethodTunnelList:
+		method = view.ConfirmTunnelList
+	case proto.MethodClipboardWrite:
+		// The length only: the text itself never reaches the card.
+		var p proto.ClipboardWriteParams
+		_ = json.Unmarshal(r.Params, &p)
+		return view.Request{Kind: view.ReqConfirm, Confirm: &view.Confirm{Method: view.ConfirmClipboard, Target: r.Target, Count: utf8.RuneCountInString(p.Text)}}
 	}
 	return view.Request{Kind: view.ReqConfirm, Confirm: &view.Confirm{Method: method, Target: r.Target}}
 }

@@ -231,6 +231,12 @@ func confirmAction(tx locales.Messages, m ConfirmMethod) string {
 		return tx.ConfirmFileOpen()
 	case ConfirmDiffOpen:
 		return tx.ConfirmDiffOpen()
+	case ConfirmNotify:
+		return tx.ConfirmNotify()
+	case ConfirmClipboard:
+		return tx.ConfirmClipboard()
+	case ConfirmTunnelList:
+		return tx.ConfirmTunnelList()
 	}
 	return tx.ConfirmTunnel()
 }
@@ -239,7 +245,11 @@ func confirmAction(tx locales.Messages, m ConfirmMethod) string {
 func isURL(m ConfirmMethod) bool { return m == ConfirmPreview || m == ConfirmScreenshot }
 
 // isPath reports whether a method's target is a path on the server.
-func isPath(m ConfirmMethod) bool { return m >= ConfirmDownload }
+func isPath(m ConfirmMethod) bool { return m >= ConfirmDownload && m <= ConfirmDiffOpen }
+
+// isQuote reports whether a method's target is an agent's words, which
+// show quoted in the body's font (§3.2 rule 7).
+func isQuote(m ConfirmMethod) bool { return m == ConfirmNotify || m == ConfirmClipboard }
 
 // targetText is a confirmation's target on one line, made safe: a URL as
 // its scheme, host and path, without what may carry tokens (§3.2 rule 6),
@@ -254,6 +264,11 @@ func targetText(tx locales.Messages, q *Confirm) string {
 		return textsafe.Line(u.Activity(), 120)
 	case isPath(q.Method):
 		return textsafe.MiddlePath(q.Target, 56)
+	case isQuote(q.Method):
+		if s := textsafe.Line(q.Target, 80); s != "" {
+			return tx.SessionQuote(s)
+		}
+		return ""
 	}
 	return textsafe.Line(q.Target, 80)
 }
@@ -263,6 +278,10 @@ func targetText(tx locales.Messages, q *Confirm) string {
 func target(c *ui.Context, t *theme.Tokens, q *Confirm, style theme.TextStyle, col ui.Color) {
 	if isURL(q.Method) {
 		urlText(c, t, q.Target, style, col)
+		return
+	}
+	if isQuote(q.Method) {
+		text(c, targetText(locales.In(c.Locale()), q), style, col).Shrink(1).MinWidth(0)
 		return
 	}
 	mono(c, t, targetText(locales.In(c.Locale()), q), style, col).Shrink(1).MinWidth(0)
@@ -312,6 +331,9 @@ func confirmBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 			owner = textsafe.Line(q.Owner, 48)
 		}
 		rows = append(rows, [2]string{tx.CardOwner(), owner}, [2]string{tx.CardConns(), strconv.Itoa(q.Conns)})
+	}
+	if q.Method == ConfirmClipboard {
+		rows = append(rows, [2]string{tx.CardChars(), strconv.Itoa(q.Count)})
 	}
 	if len(rows) > 0 || q.Why != "" {
 		ui.Column(c).Radius(t.Radius.Md).Background(t.Card.Params).Padding(theme.Space(1.75), theme.Space(2.5)).

@@ -170,6 +170,16 @@ func (s *session) dispatch(ctx context.Context, req *proto.Request) (any, string
 		return s.previewOpen(ctx, req)
 	case proto.MethodSecretRequest:
 		return s.secretRequest(ctx, req)
+	case proto.MethodNotify:
+		if s.a.opts.Notifier == nil {
+			break
+		}
+		return s.notify(ctx, req)
+	case proto.MethodClipboardWrite:
+		if s.a.opts.Clipboard == nil {
+			break
+		}
+		return s.clipboardWrite(ctx, req)
 	case proto.MethodRequestWait:
 		return s.requestWait(ctx, req)
 	case proto.MethodRequestCancel:
@@ -178,10 +188,9 @@ func (s *session) dispatch(ctx context.Context, req *proto.Request) (any, string
 		if s.a.opts.OnStatus != nil {
 			return s.sessionStatus(ctx, req)
 		}
-		fallthrough
-	default:
-		return nil, "", proto.Errorf(proto.CodeMethodNotFound, "unknown method %s", clip(req.Method, maxMethodLen))
 	}
+	// Unknown, or not offered by this terminal (hello's methods).
+	return nil, "", proto.Errorf(proto.CodeMethodNotFound, "unknown method %s", clip(req.Method, maxMethodLen))
 }
 
 // hello checks the protocol version and the token (§5.2). A refused hello
@@ -218,6 +227,8 @@ func (s *session) hello(req *proto.Request) (any, string, error) {
 		{proto.MethodFileOpen, s.a.opts.FileOpener != nil},
 		{proto.MethodDiffOpen, s.a.opts.DiffOpener != nil},
 		{proto.MethodFileDownload, s.a.opts.Downloader != nil},
+		{proto.MethodNotify, s.a.opts.Notifier != nil},
+		{proto.MethodClipboardWrite, s.a.opts.Clipboard != nil},
 	} {
 		if capability.available {
 			methods = append(methods, capability.method)

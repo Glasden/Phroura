@@ -48,6 +48,9 @@ type Platform interface {
 	DownloadsDirectory() (string, error)
 	OpenLocal(localPath string) error
 	ShowInFolder(localPath string)
+	// WriteClipboard puts text on the clipboard; it may block while
+	// another program holds the clipboard, so call it off the UI thread.
+	WriteClipboard(text string) error
 }
 
 // Page methods are called on the UI thread, and OnLoad delivers there too,
@@ -142,6 +145,9 @@ type App struct {
 	grantsSynced                 bool
 	appliedIgnoredPorts          []int
 	notifications                map[string]notificationGroup
+	// inAppNotices are the merge groups of agents' notifications shown in
+	// the window, by session.
+	inAppNotices map[string]notificationGroup
 
 	setTerminalFont func(*terminal.Terminal, terminal.Font) // injectable like NewTerminal
 
