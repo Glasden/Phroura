@@ -1,7 +1,11 @@
 package app
 
 import (
+	"context"
+	"io"
+	"net"
 	"reflect"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -9,6 +13,76 @@ import (
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/view"
 )
+
+func TestHistoryFailureNotices(t *testing.T) {
+	for _, origin := range []string{"automatic", "user", "automatic-busy", "user-busy", "retired"} {
+		t.Run(origin, func(t *testing.T) {
+			a, p, c := deployApp(t, nil)
+			var calls atomic.Int32
+			replies := make(chan error, 2)
+			a.o.ServeDial = func(context.Context) (io.ReadWriteCloser, error) {
+				client, server := net.Pipe()
+				peer := proto.NewConn(server, proto.ConnOptions{First: proto.MethodHello, Handler: func(ctx context.Context, req *proto.Request) (any, error) {
+					switch req.Method {
+					case proto.MethodHello:
+						return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u"}, nil
+					case proto.MethodTmuxSubscribe:
+						return proto.TmuxSnapshot{}, nil
+					case proto.MethodPortsSubscribe:
+						return proto.PortsSnapshot{}, nil
+					case proto.MethodSessionsList:
+						calls.Add(1)
+						select {
+						case err := <-replies:
+							return proto.SessionsListResult{}, err
+						case <-ctx.Done():
+							return nil, ctx.Err()
+						}
+					}
+					return nil, proto.Errorf(proto.CodeMethodNotFound, "unknown method")
+				}})
+				go peer.Run()
+				return client, nil
+			}
+			a.startServe(c, "/helper")
+			until(t, p.drain, func() bool { return calls.Load() == 1 && a.historyBusy })
+			user := origin == "user" || origin == "user-busy" || origin == "retired"
+			if user {
+				// Finish Ready's automatic load before the user starts a list.
+				replies <- nil
+				until(t, p.drain, func() bool { return !a.historyBusy })
+				a.do(view.Action{Kind: view.DoHistory})
+				until(t, p.drain, func() bool { return calls.Load() == 2 && a.historyBusy })
+			}
+			if origin == "automatic-busy" || origin == "user-busy" {
+				for range 3 {
+					a.do(view.Action{Kind: view.DoHistory})
+				}
+			}
+			if origin == "retired" {
+				c.cancel()
+			}
+			previous := []proto.AgentSession{{Agent: "claude", ID: "previous"}}
+			a.history = previous
+			replies <- proto.Errorf(proto.CodeInternalError, "PRIVATE_HISTORY_DIAGNOSTIC").With("reason", "PRIVATE_HISTORY_DIAGNOSTIC")
+			until(t, p.drain, func() bool { return !a.historyBusy })
+			want := []view.Notice(nil)
+			if user && origin != "retired" {
+				want = []view.Notice{{Level: view.NoticeError, Text: view.NoticeHistoryFailed}}
+			}
+			if !reflect.DeepEqual(a.m.Notices, want) {
+				t.Fatalf("notices %+v, want %+v", a.m.Notices, want)
+			}
+			wantCalls := int32(1)
+			if user {
+				wantCalls++
+			}
+			if calls.Load() != wantCalls || !reflect.DeepEqual(a.history, previous) {
+				t.Fatalf("busy request duplicated or history lost: calls=%d history=%+v", calls.Load(), a.history)
+			}
+		})
+	}
+}
 
 func (f *fakeServe) lists() []proto.SessionsListParams {
 	f.mu.Lock()

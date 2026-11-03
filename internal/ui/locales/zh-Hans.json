@@ -333,6 +333,7 @@
   "noticeRenameUnavailable": "没能重命名会话，服务器上的 helper 或 tmux 不可用",
   "noticeRenameName": "没能重命名会话，名字无效或已被占用",
   "noticeRenameFailed": "服务器没能重命名会话",
+  "noticeHistoryFailed": "没能读取会话历史",
   "noticeDownloading": "正在下载 {name}…",
   "noticeDownloaded": "已保存到 {path}",
   "noticeDownloadFailed": "没能下载 {name}",

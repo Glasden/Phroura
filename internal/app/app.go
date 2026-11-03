@@ -533,7 +533,7 @@ func (a *App) do(action view.Action) {
 	case view.DoRenameSession:
 		a.renameSession(action.Session, action.Name)
 	case view.DoHistory:
-		a.loadHistory(a.current)
+		a.listHistory(a.current, true)
 	case view.DoResume:
 		a.resume(action)
 	case view.DoDetach:

@@ -61,6 +61,7 @@ const (
 	NoticeRenameUnavailable                       // no helper or no tmux to rename the session with
 	NoticeRenameName                              // the new name is invalid or taken
 	NoticeRenameFailed                            // the server failed to rename the session
+	NoticeHistoryFailed                           // the server failed to list the agents' conversations
 	// The user's download of a server file (§9.11.3, §9.16): it began, as
 	// the user chose where to save it; it is saved, the toast offering to
 	// show the copy in its folder (DoRevealDownload); it failed.

@@ -679,6 +679,8 @@
   "@noticeRenameName": {"description": "Toast after the user renamed a session to a name tmux can't use, or which another session already has."},
   "noticeRenameFailed": "The server couldn't rename the session",
   "@noticeRenameFailed": {"description": "Toast after the server failed to rename the session."},
+  "noticeHistoryFailed": "Couldn't read session history",
+  "@noticeHistoryFailed": {"description": "Toast after the user expanded a project's session history and the server failed to list the agents' conversations."},
   "noticeDownloading": "Downloading {name}…",
   "@noticeDownloading": {"description": "Toast after the user chose where to save a file from the server: the download began. name is the file's name.", "placeholders": {"name": {"type": "String", "example": "report.pdf"}}},
   "noticeDownloaded": "Saved to {path}",

@@ -5188,6 +5188,22 @@ func (msgs Messages) NoticeRenameFailed() string {
 	return Catalog.Format(msgs.locale, "noticeRenameFailed", nil)
 }
 
+// NoticeHistoryFailed says "Couldn't read session history"
+// in the language the app shows.
+//
+// Toast after the user expanded a project's session history and the server
+// failed to list the agents' conversations.
+func NoticeHistoryFailed() string { return In(i18n.Locale()).NoticeHistoryFailed() }
+
+// NoticeHistoryFailed says "Couldn't read session history"
+// in the language of msgs.
+//
+// Toast after the user expanded a project's session history and the server
+// failed to list the agents' conversations.
+func (msgs Messages) NoticeHistoryFailed() string {
+	return Catalog.Format(msgs.locale, "noticeHistoryFailed", nil)
+}
+
 // NoticeDownloading says "Downloading {name}…"
 // in the language the app shows.
 //

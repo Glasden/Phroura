@@ -29,6 +29,12 @@ const (
 // §6.7) and shows them in the left column, each in its project's history.
 // One list at a time; a failed list leaves the last one shown. UI thread.
 func (a *App) loadHistory(c *connection) {
+	a.listHistory(c, false)
+}
+
+// listHistory reports a failure only for a list started by the user. An
+// expansion while another list is busy leaves that request's origin alone.
+func (a *App) listHistory(c *connection, user bool) {
 	if c == nil || !a.live(c) || a.historyBusy || c.serveClient() == nil {
 		return
 	}
@@ -47,7 +53,13 @@ func (a *App) loadHistory(c *connection) {
 		}
 		a.o.Platform.Post(func() {
 			a.historyBusy = false
-			if err != nil || !a.live(c) {
+			if !a.live(c) {
+				return
+			}
+			if err != nil {
+				if user {
+					a.notify(view.NoticeError, view.NoticeHistoryFailed)
+				}
 				return
 			}
 			a.history = list

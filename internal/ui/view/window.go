@@ -399,6 +399,8 @@ func noticeText(tx locales.Messages, notice Notice) string {
 		return tx.NoticeRenameName()
 	case NoticeRenameFailed:
 		return tx.NoticeRenameFailed()
+	case NoticeHistoryFailed:
+		return tx.NoticeHistoryFailed()
 	}
 	return ""
 }
