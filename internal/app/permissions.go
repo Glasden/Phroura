@@ -107,6 +107,9 @@ func permissionSubject(r chana.PendingRequest) view.Request {
 	if r.Method == proto.MethodSecretRequest {
 		return secretSubject(r)
 	}
+	if r.Method == proto.MethodTunnelOpen || r.Method == proto.MethodTunnelClose {
+		return tunnelSubject(r)
+	}
 	if r.Method == proto.MethodFileDownload {
 		var p proto.FileDownloadParams
 		_ = json.Unmarshal(r.Params, &p)

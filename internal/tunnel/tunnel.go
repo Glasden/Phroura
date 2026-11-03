@@ -78,6 +78,7 @@ type tunnel struct {
 	cancel     context.CancelFunc
 	changed    func()
 	localPort  int
+	preferred  int // the local port asked for
 	listeners  []net.Listener
 
 	mu         sync.Mutex
@@ -115,11 +116,35 @@ func (ts *Manager) Ensure(ctx context.Context, host string, remotePort int, port
 
 // EnsureFrom records the first creator atomically with publishing a new tunnel.
 func (ts *Manager) EnsureFrom(ctx context.Context, host string, remotePort int, portWait time.Duration, source Source, session string) (proto.TunnelInfo, []string, error) {
-	// Only the user's own tunnels reach past the server's loopback: an
-	// agent's to another host needs tunnel.open's confirmation (protocol
-	// §5.3), and ports found listening are the server's own. One
-	// definition of loopback for preview.open and tunnels (§5.5).
-	if source != User && !proto.IsLoopbackHost(host) {
+	return ts.Open(ctx, Request{Host: host, RemotePort: remotePort, PortWait: portWait, Source: source, Session: session})
+}
+
+// Request describes a tunnel to open or reuse.
+type Request struct {
+	Host       string
+	RemotePort int
+	// LocalPort is the local port to try first, the remote port's number
+	// when 0; a taken one gives way to a port the system picks, with a
+	// warning (protocol §5.5 tunnel.open).
+	LocalPort int
+	PortWait  time.Duration
+	Source    Source
+	Session   string
+	// Remote lets an agent's tunnel reach past the server's loopback,
+	// which only tunnel.open's confirmation by the user allows (§5.3).
+	Remote bool
+}
+
+// Open returns the tunnel to r's host and port on the server, opening one
+// unless one is open, with its warnings; as Ensure, it tries the port
+// first, for up to r.PortWait.
+func (ts *Manager) Open(ctx context.Context, r Request) (proto.TunnelInfo, []string, error) {
+	host, remotePort, source, session := r.Host, r.RemotePort, r.Source, r.Session
+	// Only the user's own tunnels and the ones an agent had the user
+	// confirm reach past the server's loopback (protocol §5.3); ports found
+	// listening are the server's own. One definition of loopback for
+	// preview.open and tunnels (§5.5), on the host as given.
+	if source != User && !(source == Agent && r.Remote) && !proto.IsLoopbackHost(host) {
 		return proto.TunnelInfo{}, nil, proto.Errorf(proto.CodeInvalidParams, "host must be loopback")
 	}
 	host, err := normalizeHost(host)
@@ -128,6 +153,13 @@ func (ts *Manager) EnsureFrom(ctx context.Context, host string, remotePort int, 
 	}
 	if remotePort < 1 || remotePort > 65535 {
 		return proto.TunnelInfo{}, nil, proto.Errorf(proto.CodeInvalidParams, "invalid port")
+	}
+	preferred := r.LocalPort
+	if preferred == 0 {
+		preferred = remotePort
+	}
+	if preferred < 1 || preferred > 65535 {
+		return proto.TunnelInfo{}, nil, proto.Errorf(proto.CodeInvalidParams, "invalid local port")
 	}
 	if source != Agent && source != User && source != Auto {
 		return proto.TunnelInfo{}, nil, proto.Errorf(proto.CodeInvalidParams, "invalid source")
@@ -157,7 +189,7 @@ func (ts *Manager) EnsureFrom(ctx context.Context, host string, remotePort int, 
 		}
 		ts.mu.Unlock()
 	}()
-	remoteAddr, err := ts.probe(ctx, host, remotePort, portWait)
+	remoteAddr, err := ts.probe(ctx, host, remotePort, r.PortWait)
 	if err == nil {
 		err = ctx.Err()
 	}
@@ -179,9 +211,13 @@ func (ts *Manager) EnsureFrom(ctx context.Context, host string, remotePort int, 
 			t.remoteAddr = remoteAddr
 		}
 		t.mu.Unlock()
-		return t.info(false), t.warnings(), nil
+		warnings := t.warnings()
+		if r.LocalPort != 0 && r.LocalPort != t.localPort {
+			warnings = append(warnings, fmt.Sprintf("reused tunnel %s, which listens on local port %d", t.id, t.localPort))
+		}
+		return t.info(false), warnings, nil
 	}
-	ls, localPort, err := listenLocal(remotePort)
+	ls, localPort, err := listenLocal(preferred)
 	if err != nil {
 		return proto.TunnelInfo{}, nil, proto.Errorf(proto.CodeTunnelFailed, "cannot listen on a local port: %v", err)
 	}
@@ -199,6 +235,7 @@ func (ts *Manager) EnsureFrom(ctx context.Context, host string, remotePort int, 
 		changed:    ts.notify,
 		remoteAddr: remoteAddr,
 		localPort:  localPort,
+		preferred:  preferred,
 		listeners:  ls,
 		conns:      map[net.Conn]struct{}{},
 	}
@@ -528,10 +565,13 @@ func (t *tunnel) info(created bool) proto.TunnelInfo {
 }
 
 func (t *tunnel) warnings() []string {
-	if t.localPort == t.remotePort {
+	switch {
+	case t.localPort == t.preferred:
 		return nil
+	case t.preferred == t.remotePort:
+		return []string{fmt.Sprintf("local port differs from remote (%d -> %d); hard-coded callback URLs may break", t.remotePort, t.localPort)}
 	}
-	return []string{fmt.Sprintf("local port differs from remote (%d -> %d); hard-coded callback URLs may break", t.remotePort, t.localPort)}
+	return []string{fmt.Sprintf("local port %d is taken; using %d", t.preferred, t.localPort)}
 }
 
 // List returns the open tunnels in the order they were opened, with

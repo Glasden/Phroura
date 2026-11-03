@@ -45,7 +45,9 @@ type Resolution struct {
 type PendingRequest struct {
 	ID, Kind, Method, Target, GrantKey string
 	// Params is the validated method input, for method-specific card adapters.
-	Size    int64 // server file size established before presenting the card
+	Size int64 // server file size established before presenting the card
+	// Tunnel is the tunnel tunnel.close would close, for its card.
+	Tunnel  *proto.TunnelEntry
 	Params  json.RawMessage
 	Origin  proto.Origin
 	Session *proto.SessionInfo
@@ -121,6 +123,14 @@ func sessionName(s *proto.SessionInfo) string {
 // independent of the CLI connection (§5.4).
 func (s *session) authorize(ctx context.Context, req *proto.Request, situation Situation, wait int, target, grantKey string,
 	run func(context.Context, *proto.SessionInfo, any) (any, error)) (any, error) {
+	return s.authorizeWith(ctx, req, func(*proto.SessionInfo) Situation { return situation }, wait, target, grantKey, run)
+}
+
+// authorizeWith is authorize for a situation that depends on the verified
+// session the call resolves to, as whether a tunnel is the caller's own.
+// situation runs under the policy's lock and must not block.
+func (s *session) authorizeWith(ctx context.Context, req *proto.Request, situationOf func(*proto.SessionInfo) Situation, wait int, target, grantKey string,
+	run func(context.Context, *proto.SessionInfo, any) (any, error)) (any, error) {
 	a := s.a
 	owner, revision := a.resolvePermissionSession(s.identity)
 	id := newRequestID()
@@ -136,6 +146,7 @@ func (s *session) authorize(ctx context.Context, req *proto.Request, situation S
 		owner = nil
 	}
 	s.session = owner
+	situation := situationOf(owner)
 	level := EffectiveLevel(req.Method, situation, policy.levels[req.Method])
 	if level == Disabled {
 		unlock()
@@ -169,7 +180,7 @@ func (s *session) authorize(ctx context.Context, req *proto.Request, situation S
 		ttl = a.inputTTL
 	}
 	info := PendingRequest{ID: id, Kind: kind, Method: req.Method,
-		Size: situation.Size, Target: a.safeText(target), GrantKey: grantKey, Params: append(json.RawMessage(nil), req.Params...), Origin: s.origin, Session: s.session, Arrived: now, Expires: now.Add(ttl), Closed: r.cardClosed, Completed: r.done}
+		Size: situation.Size, Tunnel: situation.Tunnel, Target: a.safeText(target), GrantKey: grantKey, Params: append(json.RawMessage(nil), req.Params...), Origin: s.origin, Session: s.session, Arrived: now, Expires: now.Add(ttl), Closed: r.cardClosed, Completed: r.done}
 	info.Decide = func(d Decision) bool {
 		if kind == proto.RequestInput && (d == Allow || d == AllowAlways) {
 			return false

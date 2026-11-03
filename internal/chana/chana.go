@@ -54,9 +54,11 @@ type Options struct {
 	Notifier    Notifier
 	Clipboard   ClipboardWriter
 	Previewer   Previewer
-	Tunnels     Tunnels                                 // required when Previewer is set
-	Session     func(o proto.Origin) *proto.SessionInfo // verified routes only; no display fallback
-	RunDir      string                                  // relative to the remote home; proto.RunDir when empty
+	Tunnels     Tunnels // required when Previewer is set
+	// AgentTunnels offers tunnel.open, tunnel.list and tunnel.close.
+	AgentTunnels AgentTunnels
+	Session      func(o proto.Origin) *proto.SessionInfo // verified routes only; no display fallback
+	RunDir       string                                  // relative to the remote home; proto.RunDir when empty
 	// OnStatus takes a session.status whose origin resolved to a session
 	// (§5.5); without it the method is not offered.
 	OnStatus func(Status)

@@ -180,6 +180,17 @@ func (s *session) dispatch(ctx context.Context, req *proto.Request) (any, string
 			break
 		}
 		return s.clipboardWrite(ctx, req)
+	case proto.MethodTunnelOpen, proto.MethodTunnelList, proto.MethodTunnelClose:
+		if s.a.opts.AgentTunnels == nil {
+			break
+		}
+		switch req.Method {
+		case proto.MethodTunnelOpen:
+			return s.tunnelOpen(ctx, req)
+		case proto.MethodTunnelList:
+			return s.tunnelList(ctx, req)
+		}
+		return s.tunnelClose(ctx, req)
 	case proto.MethodRequestWait:
 		return s.requestWait(ctx, req)
 	case proto.MethodRequestCancel:
@@ -229,6 +240,9 @@ func (s *session) hello(req *proto.Request) (any, string, error) {
 		{proto.MethodFileDownload, s.a.opts.Downloader != nil},
 		{proto.MethodNotify, s.a.opts.Notifier != nil},
 		{proto.MethodClipboardWrite, s.a.opts.Clipboard != nil},
+		{proto.MethodTunnelOpen, s.a.opts.AgentTunnels != nil},
+		{proto.MethodTunnelList, s.a.opts.AgentTunnels != nil},
+		{proto.MethodTunnelClose, s.a.opts.AgentTunnels != nil},
 	} {
 		if capability.available {
 			methods = append(methods, capability.method)

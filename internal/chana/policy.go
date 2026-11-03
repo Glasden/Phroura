@@ -27,6 +27,8 @@ type Situation struct {
 	Size  int64 // stat result for a download confirmation
 	Host  string
 	Owned bool
+	// Tunnel is the tunnel tunnel.close would close: its card shows it.
+	Tunnel *proto.TunnelEntry
 }
 
 type methodPolicy struct {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
@@ -175,5 +176,68 @@ func TestSingleCloseCancelsPendingEnsure(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("Ensure still waiting")
+	}
+}
+
+// tunnel.open's local port: the one asked for, else the remote port's
+// number; a taken one gives way with a warning, and a reused tunnel says
+// where it listens (protocol §5.5).
+func TestOpenLocalPort(t *testing.T) {
+	m := New(dialFunc(func(string, string) (net.Conn, error) { a, b := net.Pipe(); b.Close(); return a, nil }), nil)
+	defer m.Close()
+	remote, local := freePort(t), freePort(t)
+	info, warnings, err := m.Open(t.Context(), Request{Host: "localhost", RemotePort: remote, LocalPort: local, Source: Agent, Session: "s"})
+	if err != nil || info.LocalPort != local || len(warnings) != 0 {
+		t.Fatalf("asked local port: %+v %q %v", info, warnings, err)
+	}
+	again, warnings, err := m.Open(t.Context(), Request{Host: "localhost", RemotePort: remote, LocalPort: freePort(t), Source: Agent})
+	if err != nil || again.ID != info.ID || again.Created || len(warnings) != 1 || !strings.Contains(warnings[0], fmt.Sprint(local)) {
+		t.Fatalf("reuse with another local port: %+v %q %v", again, warnings, err)
+	}
+	if _, warnings, _ := m.Open(t.Context(), Request{Host: "localhost", RemotePort: remote, Source: Agent}); len(warnings) != 0 {
+		t.Fatalf("reuse without a local port: %q", warnings)
+	}
+	// A taken local port gives way.
+	taken, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+	busy := taken.Addr().(*net.TCPAddr).Port
+	other, warnings, err := m.Open(t.Context(), Request{Host: "localhost", RemotePort: freePort(t), LocalPort: busy, Source: Agent})
+	if err != nil || other.LocalPort == busy || len(warnings) != 1 || warnings[0] != fmt.Sprintf("local port %d is taken; using %d", busy, other.LocalPort) {
+		t.Fatalf("taken local port: %+v %q %v", other, warnings, err)
+	}
+	if _, _, err := m.Open(t.Context(), Request{Host: "localhost", RemotePort: 80, LocalPort: 70000, Source: Agent}); err == nil {
+		t.Fatal("invalid local port")
+	}
+}
+
+// Only a tunnel the user confirmed reaches past the server's loopback for an
+// agent; the flag means nothing for ports found listening.
+func TestOpenRemoteNeedsConfirmation(t *testing.T) {
+	var dialed []string
+	m := New(dialFunc(func(_, addr string) (net.Conn, error) {
+		dialed = append(dialed, addr)
+		a, b := net.Pipe()
+		b.Close()
+		return a, nil
+	}), nil)
+	defer m.Close()
+	if _, _, err := m.Open(t.Context(), Request{Host: "10.0.3.12", RemotePort: 5432, Source: Agent}); err == nil {
+		t.Fatal("an agent's tunnel to another host without confirmation")
+	}
+	if _, _, err := m.Open(t.Context(), Request{Host: "10.0.3.12", RemotePort: 5432, Source: Auto, Remote: true}); err == nil {
+		t.Fatal("an automatic tunnel to another host")
+	}
+	if len(dialed) != 0 {
+		t.Fatalf("dialed %v", dialed)
+	}
+	info, _, err := m.Open(t.Context(), Request{Host: "DB.Internal.", RemotePort: 5432, Source: Agent, Session: "s", Remote: true})
+	if err != nil || len(dialed) != 1 || dialed[0] != "db.internal:5432" {
+		t.Fatalf("confirmed: %+v %v %v", info, err, dialed)
+	}
+	if e := m.Entries()[0]; e.Source != Agent || e.Session != "s" || e.RemoteHost != "db.internal" {
+		t.Fatalf("entry %+v", e)
 	}
 }
