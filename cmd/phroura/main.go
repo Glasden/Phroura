@@ -113,6 +113,7 @@ func main() {
 				p.win.Update(func() {})
 			}
 		})
+		p.win.OnFocus(a.WindowFocused)
 		p.win.OnClosed(a.Shutdown)
 		a.Start()
 	})

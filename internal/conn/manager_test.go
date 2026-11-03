@@ -585,3 +585,88 @@ func TestLiveGiveUpCanBeExtendedOrRemoved(t *testing.T) {
 		})
 	}
 }
+
+// consumed waits until the manager has taken RetryWaiting's request.
+func (h *harness) consumed() {
+	h.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		h.m.retryMu.Lock()
+		w := h.m.retryWaiting
+		h.m.retryMu.Unlock()
+		if !w {
+			return
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatal("RetryWaiting's request not handled")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestRetryWaitingDialsWhileWaiting(t *testing.T) {
+	h := newHarness(t, nil, func() float64 { return .5 })
+	h.connectAndDrop()
+	h.waiting(Reconnecting)
+	h.clock.advance(time.Second)
+	p := h.call(true)
+	p.answer <- dialResult{err: transient()}
+	if s := h.waiting(Reconnecting); s.NextRetry.Sub(h.clock.Now()) != 2*time.Second {
+		t.Fatal(s)
+	}
+	// It dials at once, without the clock moving, and resets backoff.
+	h.m.RetryWaiting()
+	p = h.call(true)
+	p.answer <- dialResult{err: transient()}
+	if s := h.waiting(Reconnecting); s.NextRetry.Sub(h.clock.Now()) != time.Second || s.Attempts != 2 {
+		t.Fatal(s)
+	}
+}
+
+// A request that finds a dial in flight, the round given up, or the first
+// connection or a connected one does nothing: no dial is canceled or
+// started. The manager's Done joins its dial workers, so a dial it started
+// would be in calls by then.
+func TestRetryWaitingIgnoredOutsideTheWait(t *testing.T) {
+	for _, when := range []string{"dialing", "gave up", "connecting", "connected"} {
+		t.Run(when, func(t *testing.T) {
+			settings := DefaultSettings()
+			settings.GiveUp = 5 * time.Minute
+			h := newHarness(t, &settings, func() float64 { return .5 })
+			var p pendingDial
+			switch when {
+			case "connecting":
+				p = h.call(false)
+			case "connected":
+				p = h.call(false)
+				client, _ := fakeClient()
+				p.answer <- dialResult{client: client}
+				h.state(Connected)
+				receive(t, h.connected)
+			default:
+				h.connectAndDrop()
+				h.waiting(Reconnecting)
+				if when == "dialing" {
+					h.clock.advance(time.Second)
+					p = h.call(true)
+					h.state(Reconnecting) // the dial's own notification
+				} else {
+					h.clock.advance(5 * time.Minute)
+					if s := h.state(Disconnected); s.Reason != GaveUp {
+						t.Fatalf("state=%+v", s)
+					}
+				}
+			}
+			h.m.RetryWaiting()
+			h.consumed()
+			if (when == "dialing" || when == "connecting") && p.ctx.Err() != nil {
+				t.Fatal("the dial in flight was canceled")
+			}
+			h.m.Close()
+			receive(t, h.m.Done())
+			if len(h.calls) != 0 {
+				t.Fatal("RetryWaiting started a dial")
+			}
+		})
+	}
+}

@@ -117,6 +117,7 @@ type Manager struct {
 	retry        chan struct{} // wakeup only; it never carries a request
 	retryMu      sync.Mutex
 	retryPending bool
+	retryWaiting bool // RetryWaiting's request: acted on only while a retry waits
 	updated      chan struct{}
 	settings     atomic.Pointer[Settings]
 }
@@ -157,6 +158,22 @@ func (m *Manager) RetryNow() {
 	// that a transition discarded. No callback or I/O runs under this lock.
 	m.retryMu.Lock()
 	m.retryPending = true
+	m.retryMu.Unlock()
+	select {
+	case m.retry <- struct{}{}:
+	default:
+	}
+}
+
+// RetryWaiting is RetryNow for a reconnect waiting for its next attempt, as
+// when the user comes back to the window (ADR-0005): it resets backoff and
+// dials at once. In any other state, a reconnect dial in flight and
+// Disconnected included, it does nothing. The manager judges the state as it
+// handles the request, so a caller's view of it a moment old cannot cancel a
+// dial that has just started or begin a round the manager has just given up.
+func (m *Manager) RetryWaiting() {
+	m.retryMu.Lock()
+	m.retryWaiting = true
 	m.retryMu.Unlock()
 	select {
 	case m.retry <- struct{}{}:
@@ -207,7 +224,7 @@ func (m *Manager) run(ctx context.Context, o Options) {
 	setState := func(next State) {
 		m.retryMu.Lock()
 		if next.Kind != state.Kind {
-			m.retryPending = false
+			m.retryPending, m.retryWaiting = false, false
 		}
 		state = next
 		m.retryMu.Unlock()
@@ -353,10 +370,12 @@ func (m *Manager) run(ctx context.Context, o Options) {
 			}
 		case <-m.retry:
 			m.retryMu.Lock()
-			pending := m.retryPending
-			m.retryPending = false
+			pending, waiting := m.retryPending, m.retryWaiting
+			m.retryPending, m.retryWaiting = false, false
 			m.retryMu.Unlock()
-			if !pending {
+			// RetryWaiting's request counts only while a retry is scheduled
+			// and no dial is in flight; RetryNow's, alongside it, wins.
+			if !pending && (!waiting || state.Kind != Reconnecting || inFlight || retryC == nil) {
 				continue
 			}
 			switch state.Kind {
