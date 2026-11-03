@@ -1,11 +1,13 @@
 package app
 
 import (
+	"encoding/json"
 	"slices"
 
 	"github.com/egoist/mygo/i18n"
 
 	"phroura/internal/chana"
+	"phroura/internal/proto"
 	"phroura/internal/textsafe"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/view"
@@ -80,7 +82,19 @@ func (a *App) presentRequest(c *connection, r chana.PendingRequest) {
 // permissionSubject is the method-specific card adapter; lifecycle code above
 // also handles input cards without knowing their fields or submission values.
 func permissionSubject(r chana.PendingRequest) view.Request {
-	return view.Request{Kind: view.ReqConfirm, Confirm: &view.Confirm{Method: view.ConfirmPreview, Target: r.Target}}
+	if r.Method == proto.MethodFileDownload {
+		var p proto.FileDownloadParams
+		_ = json.Unmarshal(r.Params, &p)
+		method := view.ConfirmDownload
+		if p.Open {
+			method = view.ConfirmDownloadOpen
+		}
+		if chana.ExecutableDownload(p.Path) {
+			method = view.ConfirmExecutable
+		}
+		return view.Request{Kind: view.ReqConfirm, Confirm: &view.Confirm{RPCMethod: r.Method, Method: method, Target: r.Target, Size: r.Size}}
+	}
+	return view.Request{Kind: view.ReqConfirm, Confirm: &view.Confirm{RPCMethod: r.Method, Method: view.ConfirmPreview, Target: r.Target}}
 }
 
 func (a *App) permissionAction(action view.Action) {
@@ -142,7 +156,7 @@ func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user boo
 		outcome = view.OutcomeDisconnected
 	}
 	// Archive a copy: the pending card may contain a query, fragment or userinfo.
-	if model.Confirm != nil && model.Confirm.Method == view.ConfirmPreview {
+	if model.Confirm != nil && model.Confirm.Method == view.ConfirmPreview && (model.Confirm.RPCMethod == "" || model.Confirm.RPCMethod == proto.MethodPreviewOpen) {
 		subject := *model.Confirm
 		subject.Target = activityURL(subject.Target)
 		model.Confirm = &subject

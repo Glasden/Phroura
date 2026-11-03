@@ -12,6 +12,7 @@ import (
 
 	"phroura/internal/chanb"
 	"phroura/internal/fsx"
+	"phroura/internal/proto"
 	"phroura/internal/textsafe"
 	"phroura/internal/ui/view"
 )
@@ -44,8 +45,12 @@ func (tab *fileTab) release(_ *App) {
 
 // openFile receives server paths, never local paths. All tab ownership is UI-only.
 func (a *App) openFile(owner, p string, line int, user bool) {
+	_, _ = a.openFileTab(owner, p, line, user)
+}
+
+func (a *App) openFileTab(owner, p string, line int, user bool) (*fileTab, error) {
 	if a.shutdown || !path.IsAbs(p) || strings.ContainsRune(p, 0) {
-		return
+		return nil, proto.Errorf(proto.CodeNotReady, "file view is unavailable")
 	}
 	p = path.Clean(p)
 	a.AfterFrame()
@@ -53,12 +58,14 @@ func (a *App) openFile(owner, p string, line int, user bool) {
 	for i, model := range right.Tabs {
 		tab, ok := a.rightTabs[model.ID].(*fileTab)
 		if ok && tab.file.Path == p {
-			tab.file.Line, tab.file.Target = max(0, line), true
+			if user || line > 0 {
+				tab.file.Line, tab.file.Target = max(0, line), true
+			}
 			if user {
 				right.Chosen = i
 				a.m.Panes.RightHidden = false
 			}
-			return
+			return tab, nil
 		}
 	}
 	_, root := a.groupOf(owner)
@@ -70,7 +77,7 @@ func (a *App) openFile(owner, p string, line int, user bool) {
 		model.Kind, model.File, model.Image = view.TabImage, nil, tab.image
 	}
 	if err := a.registerRightTab(tab, model); err != nil {
-		return
+		return nil, err
 	}
 	if user {
 		right.Chosen = len(right.Tabs) - 1
@@ -78,6 +85,7 @@ func (a *App) openFile(owner, p string, line int, user bool) {
 	}
 	a.readFile(tab, user)
 	a.subscribeFile(tab, a.current)
+	return tab, nil
 }
 
 func (a *App) fileAction(act view.Action) {

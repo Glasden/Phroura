@@ -2896,6 +2896,34 @@ func (msgs Messages) ConfirmScreenshot() string {
 	return Catalog.Format(msgs.locale, "confirmScreenshot", nil)
 }
 
+// ConfirmFileOpen says "Open file"
+// in the language the app shows.
+//
+// Request card: an agent asks to open a server file or directory.
+func ConfirmFileOpen() string { return In(i18n.Locale()).ConfirmFileOpen() }
+
+// ConfirmFileOpen says "Open file"
+// in the language of msgs.
+//
+// Request card: an agent asks to open a server file or directory.
+func (msgs Messages) ConfirmFileOpen() string {
+	return Catalog.Format(msgs.locale, "confirmFileOpen", nil)
+}
+
+// ConfirmDiffOpen says "Show changes"
+// in the language the app shows.
+//
+// Request card: an agent asks to show repository changes.
+func ConfirmDiffOpen() string { return In(i18n.Locale()).ConfirmDiffOpen() }
+
+// ConfirmDiffOpen says "Show changes"
+// in the language of msgs.
+//
+// Request card: an agent asks to show repository changes.
+func (msgs Messages) ConfirmDiffOpen() string {
+	return Catalog.Format(msgs.locale, "confirmDiffOpen", nil)
+}
+
 // ConfirmDownload says "Download"
 // in the language the app shows.
 //

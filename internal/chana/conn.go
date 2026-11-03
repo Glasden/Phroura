@@ -34,12 +34,13 @@ type session struct {
 	a    *Channel
 	conn *proto.Conn
 
-	helloed  bool
-	origin   proto.Origin
-	identity proto.Origin
-	noEvent  bool
-	session  *proto.SessionInfo
-	preview  *PreviewEvent
+	helloed    bool
+	origin     proto.Origin
+	identity   proto.Origin
+	noEvent    bool
+	session    *proto.SessionInfo
+	filesEvent *FileEvent
+	preview    *PreviewEvent
 
 	mu    sync.Mutex
 	cond  *sync.Cond // signalled when busy turns false
@@ -122,6 +123,7 @@ func (s *session) handle(ctx context.Context, req *proto.Request) (any, error) {
 	}
 	defer s.leave()
 	s.preview = nil
+	s.filesEvent = nil
 	s.noEvent = false
 	if s.helloed && s.a.opts.Session != nil {
 		s.session = s.a.opts.Session(s.identity)
@@ -137,6 +139,7 @@ func (s *session) handle(ctx context.Context, req *proto.Request) (any, error) {
 			Method:  clip(req.Method, maxMethodLen),
 			Origin:  s.origin,
 			Session: s.session,
+			Files:   s.filesEvent,
 			Preview: s.preview,
 			Summary: summary,
 			Err:     err,
@@ -161,6 +164,8 @@ func (s *session) dispatch(ctx context.Context, req *proto.Request) (any, string
 	switch req.Method {
 	case proto.MethodPing:
 		return proto.PingResult{Time: time.Now().UTC().Format(time.RFC3339)}, "", nil
+	case proto.MethodFileOpen, proto.MethodDiffOpen, proto.MethodFileDownload:
+		return s.files(ctx, req)
 	case proto.MethodPreviewOpen:
 		return s.previewOpen(ctx, req)
 	case proto.MethodRequestWait:
@@ -203,6 +208,18 @@ func (s *session) hello(req *proto.Request) (any, string, error) {
 	methods := []string{proto.MethodPing, proto.MethodRequestWait, proto.MethodRequestCancel}
 	if s.a.opts.Previewer != nil {
 		methods = append(methods, proto.MethodPreviewOpen)
+	}
+	for _, capability := range []struct {
+		method    string
+		available bool
+	}{
+		{proto.MethodFileOpen, s.a.opts.FileOpener != nil},
+		{proto.MethodDiffOpen, s.a.opts.DiffOpener != nil},
+		{proto.MethodFileDownload, s.a.opts.Downloader != nil},
+	} {
+		if capability.available {
+			methods = append(methods, capability.method)
+		}
 	}
 	if s.a.opts.OnStatus != nil {
 		methods = append(methods, proto.MethodSessionStatus)
@@ -407,6 +424,9 @@ func shownOrigin(o proto.Origin) proto.Origin {
 	}
 	return o
 }
+
+// SafeText applies channel token redaction to server metadata recorded by the app.
+func (a *Channel) SafeText(s string) string { return a.safeText(s) }
 
 // safeText also covers a peer deliberately copying the channel token into
 // another field. Tokens are base64url, so they are literal inside JSON strings.

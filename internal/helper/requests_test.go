@@ -22,7 +22,7 @@ func TestWaitAndCancelCLI(t *testing.T) {
 		{[]string{"wait"}, proto.PendingResult{Pending: true, RequestID: "rq_7"}, nil, proto.MethodRequestWait, `{"timeout":60}`, 5, "pending rq_7 — run: phroura wait rq_7\n"},
 		{[]string{"wait", "rq_7", "--timeout", "0"}, proto.PreviewOpenResult{PreviewID: "pv_4", LocalURL: "http://example.com/", Warnings: []string{}}, nil, proto.MethodRequestWait, `{"requestId":"rq_7","timeout":0}`, 0, "opened http://example.com/ in phroura (pv_4)\n"},
 		{[]string{"wait", "rq_7", "--json"}, map[string]any{"files": 2}, nil, proto.MethodRequestWait, `{"requestId":"rq_7","timeout":60}`, 0, "{\"files\":2}\n"},
-		{[]string{"wait", "rq_7"}, map[string]any{"files": 2}, nil, proto.MethodRequestWait, `{"requestId":"rq_7","timeout":60}`, 0, "{\"files\":2}\n"},
+		{[]string{"wait", "rq_7"}, map[string]any{"files": 2}, nil, proto.MethodRequestWait, `{"requestId":"rq_7","timeout":60}`, 0, "opened changes in phroura (2 files)\n"},
 		{[]string{"cancel"}, struct{}{}, nil, proto.MethodRequestCancel, `{}`, 0, "cancel requested\n"},
 		{[]string{"cancel", "rq_7", "--json"}, struct{}{}, nil, proto.MethodRequestCancel, `{"requestId":"rq_7"}`, 0, "{}\n"},
 		{[]string{"wait", "rq_7"}, nil, proto.Errorf(proto.CodeDenied, "request denied"), proto.MethodRequestWait, `{"requestId":"rq_7","timeout":60}`, 4, ""},

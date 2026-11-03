@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -119,5 +120,121 @@ func TestDownloadValidatesHandleAndWriter(t *testing.T) {
 	}
 	if f.hooks.readBytes.Load() != before {
 		t.Fatal("read special handle")
+	}
+}
+
+func TestDownloadExpectRejectsChangedFile(t *testing.T) {
+	for _, change := range []string{"size", "mtime", "symlink"} {
+		t.Run(change, func(t *testing.T) {
+			f := newFixture(t)
+			p := path.Join(f.home, "report")
+			if err := os.WriteFile(p, []byte("old"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			c := f.client(t, 0)
+			expected, err := c.StatFollow(t.Context(), p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch change {
+			case "size":
+				if err := os.WriteFile(p, []byte("replacement"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			case "mtime":
+				if err := os.Chtimes(p, expected.ModTime.Add(time.Second), expected.ModTime.Add(time.Second)); err != nil {
+					t.Fatal(err)
+				}
+			case "symlink":
+				target := path.Join(f.home, "replacement")
+				if err := os.WriteFile(target, []byte("replacement"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Remove(p); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, p); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var out bytes.Buffer
+			_, err = c.DownloadExpect(t.Context(), p, &out, expected.Size, expected.ModTime)
+			if !errors.Is(err, ErrFileChanged) || out.Len() != 0 {
+				t.Fatalf("changed file: %v, wrote %d bytes", err, out.Len())
+			}
+		})
+	}
+}
+
+func TestDownloadExpectChecksOpenedHandle(t *testing.T) {
+	for _, special := range []bool{false, true} {
+		f := newFixture(t)
+		f.hooks = &handlers{}
+		f.hooks.stat = func(string) (fs.FileInfo, error) {
+			info := fakeInfo{name: "file", size: 10}
+			if f.hooks.opened.Load() {
+				if special {
+					info.mode = fs.ModeNamedPipe
+				} else {
+					info.size++
+				}
+			}
+			return info, nil
+		}
+		var out bytes.Buffer
+		_, err := f.client(t, 0).DownloadExpect(t.Context(), "/file", &out, 10, time.Unix(100, 0))
+		if !errors.Is(err, ErrFileChanged) || out.Len() != 0 || f.hooks.opens.Load() != 1 || f.hooks.readBytes.Load() != 0 {
+			t.Fatal("changed handle was not rejected before reading")
+		}
+	}
+}
+
+type growingDownloadWriter struct {
+	bytes.Buffer
+	grow func()
+	once sync.Once
+}
+
+func (w *growingDownloadWriter) Write(p []byte) (int, error) {
+	w.once.Do(w.grow)
+	return w.Buffer.Write(p)
+}
+
+func TestDownloadExpectBoundsGrowingFile(t *testing.T) {
+	// Exercise both the short-file and concurrent WriteTo paths, including a
+	// final chunk that straddles the confirmation's byte limit.
+	for _, size := range []int{19, 96*1024 + 17} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			f := newFixture(t)
+			p := path.Join(f.home, "log")
+			original := strings.Repeat("a", size)
+			if err := os.WriteFile(p, []byte(original), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			c := f.client(t, 0)
+			expected, err := c.StatFollow(t.Context(), p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := &growingDownloadWriter{grow: func() {
+				file, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND, 0)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer file.Close()
+				if _, err := io.WriteString(file, strings.Repeat("b", 128*1024)); err != nil {
+					t.Error(err)
+				}
+			}}
+			info, err := c.DownloadExpect(t.Context(), p, out, expected.Size, expected.ModTime)
+			if err != nil || out.String() != original || info.Size != expected.Size {
+				t.Fatalf("bounded copy: %v, size %d, wrote %d", err, info.Size, out.Len())
+			}
+			var full bytes.Buffer
+			if _, err := c.Download(t.Context(), p, &full); err != nil || full.Len() != size+128*1024 {
+				t.Fatal("ordinary Download no longer copies the whole file")
+			}
+		})
 	}
 }

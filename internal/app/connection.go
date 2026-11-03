@@ -387,7 +387,8 @@ func (a *App) restoreTabs(c *connection) {
 
 func (a *App) channelOptions(c *connection) chana.Options {
 	return chana.Options{
-		Policy:    &a.permissions,
+		Policy:     &a.permissions,
+		FileOpener: connectionFiles{a, c}, DiffOpener: connectionFiles{a, c}, Downloader: connectionFiles{a, c},
 		OnRequest: func(r chana.PendingRequest) { a.presentRequest(c, r) },
 		Previewer: connectionPreviewer{a, c.ctx}, Tunnels: c.tunnels, Session: func(o proto.Origin) *proto.SessionInfo {
 			if c.ctx.Err() != nil || !c.routesReady.Load() {

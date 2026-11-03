@@ -46,11 +46,14 @@ type Options struct {
 	// Policy survives reconnects; nil uses defaults without shared grants.
 	Policy *Policy
 	// OnRequest must enqueue presentation without blocking on the user.
-	OnRequest func(PendingRequest)
-	Previewer Previewer
-	Tunnels   Tunnels                                 // required when Previewer is set
-	Session   func(o proto.Origin) *proto.SessionInfo // verified routes only; no display fallback
-	RunDir    string                                  // relative to the remote home; proto.RunDir when empty
+	OnRequest  func(PendingRequest)
+	FileOpener FileOpener
+	DiffOpener DiffOpener
+	Downloader FileDownloader
+	Previewer  Previewer
+	Tunnels    Tunnels                                 // required when Previewer is set
+	Session    func(o proto.Origin) *proto.SessionInfo // verified routes only; no display fallback
+	RunDir     string                                  // relative to the remote home; proto.RunDir when empty
 	// OnStatus takes a session.status whose origin resolved to a session
 	// (§5.5); without it the method is not offered.
 	OnStatus func(Status)
@@ -75,6 +78,7 @@ type Event struct {
 	Session *proto.SessionInfo
 	Err     error
 	Summary string // no URL userinfo, query or fragment
+	Files   *FileEvent
 	Preview *PreviewEvent
 }
 

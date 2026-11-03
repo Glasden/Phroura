@@ -5,8 +5,7 @@
 // with CGO_ENABLED=0 and depends on nothing but the standard library and
 // /proc (AGENTS.md invariant 7).
 //
-// This build implements ping, preview, serve, version and help; the other
-// commands of §7.1 report that they are unsupported.
+// Unimplemented commands of §7.1 report unsupported.
 package helper
 
 import (
@@ -180,7 +179,13 @@ commands:
   ping                check that phroura is connected (exit code 3 if not)
   preview <port|URL>  open a web page in phroura's preview pane; pages on
                       this server go through a tunnel
-` + previewFlagsHelp + `  version [--json]    print the version
+` + previewFlagsHelp + `  open <path[:line[:column]]> [--json]
+                      show a server file or directory
+  diff [path] [--base REV] [--staged] [--json]
+                      show repository changes
+  download <path> [--open] [--wait S] [--json]
+                      save to the local Downloads folder after confirmation
+  version [--json]    print the version
   wait [requestId] [--timeout S] [--json]
                       wait for a pending request (default 60 seconds)
   cancel [requestId] [--json]
@@ -202,12 +207,9 @@ exit codes: 0 ok, 1 error, 2 usage, 3 not connected, 4 denied,
 // unsupported holds the commands of §7.1 this build does not implement.
 var unsupported = map[string]bool{
 	"screenshot": true,
-	"open":       true,
-	"diff":       true,
 	"tunnel":     true,
 	"secret":     true,
 	"pick":       true,
-	"download":   true,
 	"copy":       true,
 	"notify":     true,
 }
@@ -226,6 +228,8 @@ func (c *cli) run(args []string) int {
 		return c.version(rest)
 	case "ping":
 		return c.ping(rest)
+	case "open", "diff", "download":
+		return c.filesCommand(cmd, rest)
 	case "preview":
 		return c.preview(rest)
 	case "wait":

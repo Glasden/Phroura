@@ -42,6 +42,7 @@ type Resolution struct {
 type PendingRequest struct {
 	ID, Kind, Method, Target, GrantKey string
 	// Params is the validated method input, for method-specific card adapters.
+	Size    int64 // server file size established before presenting the card
 	Params  json.RawMessage
 	Origin  proto.Origin
 	Session *proto.SessionInfo
@@ -160,7 +161,7 @@ func (s *session) authorize(ctx context.Context, req *proto.Request, situation S
 		ttl = a.inputTTL
 	}
 	info := PendingRequest{ID: id, Kind: kind, Method: req.Method,
-		Target: a.safeText(target), GrantKey: grantKey, Params: append(json.RawMessage(nil), req.Params...), Origin: s.origin, Session: s.session, Arrived: now, Expires: now.Add(ttl), Closed: r.cardClosed}
+		Size: situation.Size, Target: a.safeText(target), GrantKey: grantKey, Params: append(json.RawMessage(nil), req.Params...), Origin: s.origin, Session: s.session, Arrived: now, Expires: now.Add(ttl), Closed: r.cardClosed}
 	info.Decide = func(d Decision) bool {
 		if kind == proto.RequestInput && (d == Allow || d == AllowAlways) {
 			return false

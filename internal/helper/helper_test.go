@@ -841,9 +841,9 @@ func TestTimeout(t *testing.T) {
 
 func TestUnsupported(t *testing.T) {
 	for _, args := range [][]string{
-		{"screenshot"}, {"open", "main.go:12"}, {"diff"}, {"tunnel", "open", "5173"}, {"tunnel", "list"},
+		{"screenshot"}, {"tunnel", "open", "5173"}, {"tunnel", "list"},
 		{"secret", "request", "KEY", "--why", "x"}, {"secret", "run", "KEY", "--", "env"}, {"pick", "--why", "x"},
-		{"download", "a.txt"}, {"copy", "text"}, {"notify", "done"},
+		{"copy", "text"}, {"notify", "done"},
 	} {
 		code, stdout, stderr := runCLI(t, testEnv(nil), args...)
 		want := "phroura: unsupported: " + args[0] + " is not implemented in this build\n"

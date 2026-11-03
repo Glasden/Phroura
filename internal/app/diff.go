@@ -37,6 +37,7 @@ type diffTab struct {
 	// the user last chose in it or opened it on a target (App.diffSeq): a
 	// tab merged late hands over its target only when it is the newer.
 	openSeq, chosenSeq uint64
+	filter             string // repository-relative agent path filter
 }
 
 func (tab *diffTab) stopTimer() {
@@ -75,36 +76,63 @@ func (a *App) chooseDiffTab(tab *diffTab) {
 
 // openDiff accepts server directories; target may be a file or directory.
 func (a *App) openDiff(owner, dir, target string) {
+	_, _ = a.openDiffTab(owner, dir, target, "HEAD", false, false)
+}
+
+func (a *App) openDiffTab(owner, dir, target, base string, staged, agent bool) (*diffTab, error) {
 	if a.shutdown || !serverPath(dir) || target != "" && !serverPath(target) {
-		return
+		return nil, proto.Errorf(proto.CodeNotReady, "diff view is unavailable")
 	}
 	dir = path.Clean(dir)
 	a.AfterFrame()
 	for _, model := range a.rightPane(owner).Tabs {
 		if tab, ok := a.rightTabs[model.ID].(*diffTab); ok && (tab.diff.Repo == dir || tab.requestRepo == dir) {
+			if !agent {
+				base, staged = tab.diff.Base, tab.diff.Staged
+			}
+			if agent && model.Pinned && (tab.diff.Base != base || tab.diff.Staged != staged) {
+				return nil, proto.Errorf(proto.CodeNotReady, "the diff view is pinned")
+			}
+			if tab.diff.Base != base || tab.diff.Staged != staged {
+				tab.diff.Body = view.DiffBody{}
+				tab.bodyPath = ""
+			}
+			if agent {
+				tab.release(a)
+			}
+			tab.diff.Base, tab.diff.Staged, tab.filter = base, staged, ""
 			a.diffSeq++
 			tab.chosenSeq = a.diffSeq
 			tab.target, tab.targetPending = target, true
-			a.chooseDiffTab(tab)
-			if tab.listed {
+			if !agent {
+				a.chooseDiffTab(tab)
+			}
+			if tab.listed && !agent {
 				a.applyDiffFiles(tab, nil, false)
 				// Keep the user's target for the fresh list too; it may be absent from
 				// this cached snapshot. Choosing a file explicitly cancels that intent.
 				tab.targetPending = true
 			}
-			a.requestDiff(tab)
-			return
+			if !agent {
+				a.requestDiff(tab)
+			}
+			return tab, nil
 		}
 	}
 	a.diffSeq++
 	tab := &diffTab{rightTabState: rightTabState{id: a.nextTab("d", &a.nextDiff), owner: owner}, requestRepo: dir,
-		target: target, targetPending: true, diff: &view.Diff{State: view.DiffLoading, Base: "HEAD", Chosen: -1},
+		target: target, targetPending: true, diff: &view.Diff{State: view.DiffLoading, Base: base, Staged: staged, Chosen: -1},
 		openSeq: a.diffSeq, chosenSeq: a.diffSeq}
-	if err := a.registerRightTab(tab, view.RightTab{ID: tab.id, Kind: view.TabDiff, Title: path.Base(dir), Diff: tab.diff}); err != nil {
-		return
+	if err := a.registerRightTab(tab, view.RightTab{ID: tab.id, Kind: view.TabDiff, Agent: agent, Title: path.Base(dir), Diff: tab.diff}); err != nil {
+		return nil, err
 	}
-	a.chooseDiffTab(tab)
-	a.requestDiff(tab)
+	if !agent {
+		a.chooseDiffTab(tab)
+	}
+	if !agent {
+		a.requestDiff(tab)
+	}
+	return tab, nil
 }
 
 func (a *App) changesAction(act view.Action) {
@@ -215,6 +243,9 @@ func (a *App) applyDiffFiles(tab *diffTab, dirty map[string]bool, all bool) {
 	d := tab.diff
 	previous, hadPrevious := selectedDiff(d)
 	d.Files = diffFiles(tab.last, d.Staged)
+	if tab.filter != "" && tab.filter != "." {
+		d.Files = slices.DeleteFunc(d.Files, func(f view.DiffFile) bool { return f.Path != tab.filter && !strings.HasPrefix(f.Path, tab.filter+"/") })
+	}
 	d.Chosen = -1
 	if tab.targetPending {
 		target := path.Clean(tab.target)
@@ -285,7 +316,7 @@ func (a *App) startDiff(tab *diffTab) {
 	tab.stopTimer()
 	tab.connection = c
 	tab.busy, tab.pending, tab.next = true, false, a.now().Add(browseGitInterval)
-	generation, repo := tab.generation, tab.requestRepo
+	generation, repo, base := tab.generation, tab.requestRepo, tab.diff.Base
 	if tab.diff.Repo != "" {
 		repo = tab.diff.Repo
 	}
@@ -294,7 +325,7 @@ func (a *App) startDiff(tab *diffTab) {
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 		defer cancel()
-		result, err := serve.GitChanges(ctx, proto.GitChangesParams{Repo: repo})
+		result, err := serve.GitChanges(ctx, proto.GitChangesParams{Repo: repo, Base: base})
 		if err == nil && !serverPath(result.Root) {
 			err = proto.Errorf(proto.CodeInternalError, "invalid repository root")
 		}
@@ -349,6 +380,8 @@ func (a *App) mergeDiff(tab *diffTab, root string) bool {
 		if tab.targetPending && tab.openSeq > existing.chosenSeq {
 			existing.chosenSeq = tab.openSeq
 			existing.target, existing.targetPending = tab.target, true
+			existing.diff.Base, existing.diff.Staged, existing.filter = tab.diff.Base, tab.diff.Staged, tab.filter
+			existing.dirtyAll = true
 			a.applyDiffFiles(existing, nil, false)
 			existing.targetPending = true
 		}
@@ -403,12 +436,12 @@ func (a *App) readDiff(tab *diffTab) {
 		tab.diff.Body.State = view.FileFailed
 		return
 	}
-	generation, readGeneration, repo := tab.generation, tab.readGeneration, tab.diff.Repo
+	generation, readGeneration, repo, base := tab.generation, tab.readGeneration, tab.diff.Repo, tab.diff.Base
 	tab.reading = true
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 		defer cancel()
-		result, err := serve.GitFileVersions(ctx, proto.GitFileVersionsParams{Repo: repo, Path: f.Path, Staged: f.Staged})
+		result, err := serve.GitFileVersions(ctx, proto.GitFileVersionsParams{Repo: repo, Path: f.Path, Base: base, Staged: f.Staged})
 		state := view.FileLoaded
 		var old, new *editor.Buffer
 		hidden := 0

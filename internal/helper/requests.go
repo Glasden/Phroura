@@ -75,9 +75,12 @@ func (c *cli) requestResult(raw json.RawMessage, asJSON bool) int {
 	if json.Unmarshal(raw, &r) != nil {
 		return c.fail(errBadAnswer)
 	}
-	if asJSON || r.PreviewID == "" {
+	if asJSON {
 		c.printRaw(raw)
 		return proto.ExitOK
 	}
-	return c.printPreview(r)
+	if r.PreviewID != "" {
+		return c.printPreview(r)
+	}
+	return c.printFileResult(raw)
 }

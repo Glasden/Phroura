@@ -24,6 +24,7 @@ const (
 // Situation contains the security facts established by a method's handler.
 // Owned means a preview or tunnel belongs to the requesting session.
 type Situation struct {
+	Size  int64 // stat result for a download confirmation
 	Host  string
 	Owned bool
 }

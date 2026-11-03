@@ -1,6 +1,6 @@
 ---
 name: phroura
-description: Show a web app running on this server in the user's Phroura preview pane. Use right after starting or restarting a dev server (vite, next dev, a static server…), or when the user asks to see a page, if the user works through the Phroura terminal.
+description: Use Phroura to preview web apps, show server files and git changes, or download files after confirmation. Use right after starting or restarting a dev server (vite, next dev, a static server…), or when the user asks to see a page, if the user works through the Phroura terminal.
 ---
 
 # Phroura
@@ -15,6 +15,10 @@ The user's terminal, Phroura, can show pages served on this machine in a pane be
 3. If `phroura` is not on PATH, run `"$HOME/.phroura/bin/phroura"` instead.
 
 Output is one short English line; `--json` prints the raw result instead. Errors go to stderr as `phroura: <reason>: <message>`. Exit codes: 0 done, 1 error, 2 bad arguments, 3 not connected, 4 denied or cancelled, 5 pending or expired, 6 not found (as a port that is not listening within `--port-wait`).
+
+- Show a server file or directory with `phroura open <path[:line[:column]]>`; relative paths use the working directory.
+- Show repository changes with `phroura diff [path] [--base REV] [--staged]`; run inside the repository. A path limits the files shown.
+- Download a file to the user's Downloads folder with `phroura download <path> [--open] [--wait S]`. The terminal asks for confirmation; `--open` asks to open it with a local application. Executable files are only saved and always require confirmation. Waiting defaults to 60 seconds.
 
 <!-- Add a line here for each phroura command as it is implemented (screenshot, secret, open, diff, notify…); a test fails while these docs name a command that is still a stub. -->
 

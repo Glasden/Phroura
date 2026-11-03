@@ -19,6 +19,7 @@ const browseGitInterval = 3 * time.Second
 type browseTab struct {
 	rightTabState
 	browse                     *view.Browse
+	user                       bool // whether the current navigation was requested by the user
 	connection                 *connection
 	generation, readGeneration uint64
 	stop, slow, gitTimer       func()
@@ -62,26 +63,39 @@ func (a *App) browseFor(owner string) *browseTab {
 }
 
 func (a *App) openBrowse(owner, dir, selectName string) {
+	_, _ = a.openBrowseTab(owner, dir, selectName, true)
+}
+
+func (a *App) openBrowseTab(owner, dir, selectName string, user bool) (*browseTab, error) {
 	if a.shutdown || !serverPath(dir) {
-		return
+		return nil, proto.Errorf(proto.CodeNotReady, "file browser is unavailable")
 	}
 	a.AfterFrame()
 	right := a.rightPane(owner)
 	tab := a.browseFor(owner)
 	if tab == nil {
 		_, root := a.groupOf(owner)
-		tab = &browseTab{rightTabState: rightTabState{id: a.nextTab("b", &a.nextBrowse), owner: owner},
-			browse: &view.Browse{Root: root, Home: a.serverHome}}
-		if err := a.registerRightTab(tab, view.RightTab{ID: tab.id, Kind: view.TabBrowse, Browse: tab.browse}); err != nil {
-			return
+		tab = &browseTab{rightTabState: rightTabState{id: a.nextTab("b", &a.nextBrowse), owner: owner}, browse: &view.Browse{Root: root, Home: a.serverHome}}
+		if err := a.registerRightTab(tab, view.RightTab{ID: tab.id, Kind: view.TabBrowse, Agent: !user, Browse: tab.browse}); err != nil {
+			return nil, err
+		}
+	} else if !user && tab.browse.Dir != path.Clean(dir) {
+		for _, model := range right.Tabs {
+			if model.ID == tab.id && model.Pinned {
+				return nil, proto.Errorf(proto.CodeNotReady, "the file browser is pinned")
+			}
 		}
 	}
-	right.Chosen = slices.IndexFunc(right.Tabs, func(t view.RightTab) bool { return t.ID == tab.id })
-	a.m.Panes.RightHidden = false
+	if user {
+		right.Chosen = slices.IndexFunc(right.Tabs, func(t view.RightTab) bool { return t.ID == tab.id })
+		a.m.Panes.RightHidden = false
+	}
 	if selectName != "" {
 		tab.browse.Select = selectName
 	}
+	tab.user = user
 	a.browseGo(tab, dir)
+	return tab, nil
 }
 
 func (a *App) browseProject(dir string) {
@@ -201,7 +215,13 @@ func (a *App) readBrowse(tab *browseTab, initial bool) {
 			}
 			if file && initial {
 				a.destroyRightTab(tab.id)
-				a.openFile(tab.owner, dir, 0, true)
+				file, err := a.openFileTab(tab.owner, dir, 0, tab.user)
+				if err == nil && file.at.IsZero() {
+					file.agent, file.dir, file.at = tab.agent, tab.dir, tab.at
+					if file.owner == unownedOwner {
+						a.syncUnowned()
+					}
+				}
 				return
 			}
 			b := tab.browse
@@ -295,6 +315,10 @@ func (a *App) browseAction(act view.Action) {
 	}
 	switch act.Kind {
 	case view.DoBrowseGo:
+		if !serverPath(act.Path) {
+			return
+		}
+		tab.user = true
 		a.browseGo(tab, act.Path)
 	case view.DoBrowseOpen:
 		a.statBrowsePath(tab, act.Path)
@@ -324,6 +348,7 @@ func (a *App) statBrowsePath(tab *browseTab, p string) {
 			if err != nil {
 				a.linkToasts = append(a.linkToasts, linkToast{})
 			} else if directory(info) {
+				tab.user = true
 				a.browseGo(tab, p)
 			} else {
 				a.openFile(tab.owner, p, 0, true)
@@ -367,6 +392,7 @@ func (a *App) browseTermDir(tab *browseTab) {
 				a.logf("terminal directory resolution failed")
 				return
 			}
+			tab.user = true
 			a.browseGo(tab, *result.Path)
 		})
 	})

@@ -163,3 +163,11 @@ func (p *platform) Activate() {
 	p.win.Focus()
 }
 func (p *platform) Close() { p.win.Close() }
+
+func (p *platform) DownloadsDirectory() (string, error) {
+	dir := downloadsDirectory()
+	if !filepath.IsAbs(dir) {
+		return "", errors.New("downloads directory is unavailable")
+	}
+	return dir, nil
+}

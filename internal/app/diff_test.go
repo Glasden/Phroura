@@ -213,8 +213,8 @@ func TestDiffOpenReuseAndMerge(t *testing.T) {
 	}
 	calls, _, _ := f.calls()
 	for _, call := range calls {
-		if call.Base != "" {
-			t.Fatal("sent explicit base")
+		if call.Revision() != "HEAD" {
+			t.Fatal("unexpected default base")
 		}
 	}
 }
@@ -282,7 +282,7 @@ func TestDiffVersionsAndStagedActions(t *testing.T) {
 		t.Fatalf("staged params: %+v", reads)
 	}
 	for _, read := range reads {
-		if read.Base != "" || read.Repo != "/project" {
+		if read.Base != "HEAD" || read.Repo != "/project" {
 			t.Fatalf("params %+v", read)
 		}
 	}

@@ -34,6 +34,9 @@ type fakePlatform struct {
 	pageErr         error
 	externalCalls   int
 	savePath        string
+	downloadsDir    string
+	openedLocal     []string
+	openLocalErr    error
 	saveErr         error
 	saveNames       []string
 	revealed        []string
@@ -826,4 +829,12 @@ func (p *fakePlatform) ShowInFolder(localPath string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.revealed = append(p.revealed, localPath)
+}
+
+func (p *fakePlatform) DownloadsDirectory() (string, error) { return p.downloadsDir, nil }
+func (p *fakePlatform) OpenLocal(localPath string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.openedLocal = append(p.openedLocal, localPath)
+	return p.openLocalErr
 }

@@ -181,6 +181,8 @@
   "confirmPreview": "打开网页",
   "confirmCloseTunnel": "关闭隧道",
   "confirmScreenshot": "截取页面",
+  "confirmFileOpen": "打开文件",
+  "confirmDiffOpen": "查看变更",
   "confirmDownload": "下载",
   "confirmDownloadOpen": "下载并打开",
   "confirmPreviewNote": "直接从本机加载，不经过隧道。",

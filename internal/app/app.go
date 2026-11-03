@@ -45,6 +45,8 @@ type Platform interface {
 	OpenExternal(url string)
 	// SaveFile blocks and must only be called in a worker. Empty means canceled.
 	SaveFile(name string) (string, error)
+	DownloadsDirectory() (string, error)
+	OpenLocal(localPath string) error
 	ShowInFolder(localPath string)
 }
 
@@ -457,6 +459,10 @@ func (a *App) connectionEvent(c *connection, e chana.Event) {
 		a.logf("channel A: %s", e.Summary)
 	}
 	a.o.Platform.Post(func() {
+		if e.Method == proto.MethodFileOpen || e.Method == proto.MethodDiffOpen {
+			a.fileEvent(c, e)
+			return
+		}
 		if a.shutdown || (c != nil && !a.live(c)) || e.Method != proto.MethodPreviewOpen {
 			return
 		}
