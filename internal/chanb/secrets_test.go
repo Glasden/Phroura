@@ -1,0 +1,92 @@
+package chanb
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+
+	"phroura/internal/proto"
+)
+
+func TestSecretCalls(t *testing.T) {
+	metadata := []proto.SecretMetadata{{Scope: "ph-web-1", Name: "API_KEY", Why: "untrusted reason", CreatedAt: "2026-11-01T20:30:00Z", ExpiresAt: "2026-11-02T20:30:00Z"}}
+	remoteErr := proto.Errorf(proto.CodeInternalError, "remote-error").With("detail", "preserved")
+	for _, tc := range []struct {
+		name, method         string
+		params, result, want any
+		invoke               func(*Client, context.Context) (any, error)
+	}{
+		{"list", proto.MethodSecretList, proto.SecretListParams{}, proto.SecretListResult{Secrets: metadata}, metadata,
+			func(c *Client, ctx context.Context) (any, error) { return c.SecretList(ctx) }},
+		{"empty list", proto.MethodSecretList, proto.SecretListParams{}, proto.SecretListResult{Secrets: []proto.SecretMetadata{}}, []proto.SecretMetadata{},
+			func(c *Client, ctx context.Context) (any, error) { return c.SecretList(ctx) }},
+		{"delete name", proto.MethodSecretDelete, proto.SecretDeleteParams{Scope: "ph-web-1", Name: "API_KEY"}, proto.SecretDeleteResult{Deleted: 1}, 1,
+			func(c *Client, ctx context.Context) (any, error) { return c.SecretDelete(ctx, "ph-web-1", "API_KEY") }},
+		{"delete scope", proto.MethodSecretDelete, proto.SecretDeleteParams{Scope: "global"}, proto.SecretDeleteResult{Deleted: 3}, 3,
+			func(c *Client, ctx context.Context) (any, error) { return c.SecretDelete(ctx, "global", "") }},
+		{"delete missing", proto.MethodSecretDelete, proto.SecretDeleteParams{Scope: "global", Name: "MISSING"}, proto.SecretDeleteResult{}, 0,
+			func(c *Client, ctx context.Context) (any, error) { return c.SecretDelete(ctx, "global", "MISSING") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requests := make(chan json.RawMessage, 4)
+			fail := make(chan bool, 2)
+			fail <- false
+			fail <- true
+			f := newFake(func(_ context.Context, req *proto.Request) (any, error) {
+				if req.Method == proto.MethodHello {
+					return helloResult(false), nil
+				}
+				if req.Method != tc.method {
+					t.Errorf("unexpected method %s", req.Method)
+				}
+				requests <- req.Params
+				if <-fail {
+					return nil, remoteErr
+				}
+				return tc.result, nil
+			})
+			r := newRecorder()
+			o := r.options()
+			o.Dial = f.dial
+			ctx := testContext(t)
+			c := Start(ctx, nil, o)
+			defer func() { c.Close(); f.stopped(t) }()
+			r.state(t, Ready)
+			got, err := tc.invoke(c, ctx)
+			if err != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("result=%+v err=%v", got, err)
+			}
+			var actual, expected any
+			json.Unmarshal(receive(t, requests), &actual)
+			encoded, _ := json.Marshal(tc.params)
+			json.Unmarshal(encoded, &expected)
+			if !reflect.DeepEqual(actual, expected) {
+				t.Fatalf("params=%v want=%v", actual, expected)
+			}
+			_, err = tc.invoke(c, ctx)
+			if !reflect.DeepEqual(err, remoteErr) {
+				t.Fatalf("remote error changed: %v", err)
+			}
+			receive(t, requests)
+			for _, invalid := range []proto.SecretDeleteParams{
+				{}, {Scope: "../scope"}, {Scope: "global", Name: "bad-name"}, {Scope: "global", Name: strings.Repeat("A", 257)},
+			} {
+				deleted, err := c.SecretDelete(ctx, invalid.Scope, invalid.Name)
+				assertCode(t, err, proto.CodeInvalidParams)
+				if deleted != 0 {
+					t.Fatal("invalid deletion returned a count")
+				}
+			}
+			select {
+			case <-requests:
+				t.Fatal("sent invalid parameters")
+			default:
+			}
+			c.Close()
+			_, err = tc.invoke(c, ctx)
+			assertCode(t, err, proto.CodeNotReady)
+		})
+	}
+}

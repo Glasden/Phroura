@@ -1,7 +1,10 @@
 package chana
 
 import (
+	"cmp"
 	"encoding/json"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -39,6 +42,34 @@ var methodPolicies = map[string]methodPolicy{
 	"tunnel.list": {Auto, false}, "tunnel.close": {Auto, false},
 	"secret.request": {Input, false}, "file.pick": {Input, false}, "file.download": {Confirm, false},
 	"clipboard.write": {Auto, true}, "notify": {Auto, true},
+}
+
+// MethodSetting describes a permission row and its mandatory floors (§5.3).
+type MethodSetting struct {
+	Method        string
+	Default       Level
+	Input         bool
+	AlwaysConfirm bool
+	ConfirmCase   bool
+}
+
+// Configurable returns a fresh method table in protocol §5.5 order.
+func Configurable() []MethodSetting {
+	return []MethodSetting{
+		{Method: "preview.open", Default: Auto, ConfirmCase: true},
+		{Method: "preview.screenshot", Default: Auto, ConfirmCase: true},
+		{Method: "file.open", Default: Auto},
+		{Method: "diff.open", Default: Auto},
+		{Method: "tunnel.open", Default: Auto, ConfirmCase: true},
+		{Method: "tunnel.list", Default: Auto},
+		{Method: "tunnel.close", Default: Auto},
+		{Method: "secret.request", Default: Input, Input: true},
+		{Method: "file.pick", Default: Input, Input: true},
+		{Method: "file.download", Default: Confirm, AlwaysConfirm: true},
+		{Method: "clipboard.write", Default: Auto},
+		{Method: "notify", Default: Auto},
+		{Method: "session.status", Default: Auto},
+	}
 }
 
 // EffectiveLevel applies defaults and mandatory floors. Unknown methods fail closed.
@@ -86,13 +117,17 @@ func EffectiveLevel(method string, situation Situation, setting Level) Level {
 
 type grant struct{ session, method, key string }
 
+// Grant is one "always allow in this session" (protocol §5.3).
+type Grant struct{ Session, Method, Key string }
+
 // Policy is process-local settings and grants, shared by successive connections.
 // Its zero value uses protocol defaults. It does no I/O.
 type Policy struct {
-	mu       sync.Mutex
-	revision uint64
-	levels   map[string]Level
-	grants   map[grant]bool
+	mu            sync.Mutex
+	revision      uint64
+	grantsVersion uint64
+	levels        map[string]Level
+	grants        map[grant]bool
 }
 
 func (p *Policy) Level(method string, s Situation) Level {
@@ -114,6 +149,56 @@ func (p *Policy) SetLevel(method string, level Level) {
 	p.levels[method] = level
 }
 
+// SetLevels atomically replaces overrides; omitted methods use their defaults.
+func (p *Policy) SetLevels(levels map[string]Level) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.levels = maps.Clone(levels)
+}
+
+// Grants returns a sorted copy of the process-local authorization memory.
+func (p *Policy) Grants() []Grant {
+	if p == nil {
+		return nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var grants []Grant
+	for g := range p.grants {
+		grants = append(grants, Grant{g.session, g.method, g.key})
+	}
+	slices.SortFunc(grants, func(a, b Grant) int {
+		return cmp.Or(cmp.Compare(a.Session, b.Session), cmp.Compare(a.Method, b.Method), cmp.Compare(a.Key, b.Key))
+	})
+	return grants
+}
+
+// Revoke removes one grant and reports whether it existed.
+func (p *Policy) Revoke(g Grant) bool {
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	key := grant{g.Session, g.Method, g.Key}
+	if !p.grants[key] {
+		return false
+	}
+	delete(p.grants, key)
+	p.grantsVersion++
+	return true
+}
+
+// GrantsVersion changes only when the authorization set changes.
+func (p *Policy) GrantsVersion() uint64 {
+	if p == nil {
+		return 0
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.grantsVersion
+}
+
 func (p *Policy) allowed(session, method, key string) bool {
 	if p == nil || session == "" || key == "" {
 		return false
@@ -132,7 +217,11 @@ func (p *Policy) remember(session, method, key string) {
 	if p.grants == nil {
 		p.grants = map[grant]bool{}
 	}
-	p.grants[grant{session, method, key}] = true
+	g := grant{session, method, key}
+	if !p.grants[g] {
+		p.grants[g] = true
+		p.grantsVersion++
+	}
 }
 
 // InvalidateRoutes rejects permission resolutions taken before a route update.
@@ -157,15 +246,16 @@ func (p *Policy) ReconcileSessions(changes map[string]string) {
 	moved := map[grant]bool{}
 	for g := range p.grants {
 		if name, changed := changes[g.session]; changed {
-			delete(p.grants, g)
-			if name != "" {
-				g.session = name
-				moved[g] = true
+			if name == "" {
+				continue
 			}
+			g.session = name
 		}
+		moved[g] = true
 	}
-	for g := range moved {
-		p.grants[g] = true
+	if !maps.Equal(p.grants, moved) {
+		p.grants = moved
+		p.grantsVersion++
 	}
 }
 

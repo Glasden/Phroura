@@ -11,10 +11,12 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // Value distinguishes an override from an absent preference. Its zero value is absent.
@@ -37,6 +39,19 @@ type Terminal struct {
 	HoverHints Value[bool]
 }
 
+type General struct {
+	ConnectLastHost, ConfirmClose, AutoReconnect Value[bool]
+	MaxIntervalSeconds                           Value[int]
+	GiveUp                                       Value[string]
+}
+
+type Notifications struct{ SessionWaiting, PendingRequests, Merge Value[bool] }
+
+type Ports struct {
+	Prompt         Value[bool]
+	Ignored, Muted []int // nil is absent; an empty non-nil slice explicitly clears it.
+}
+
 type Agent struct {
 	Command, Resume Value[string]
 	Roots           []string // nil is absent; an empty non-nil slice is an explicit override.
@@ -44,15 +59,24 @@ type Agent struct {
 
 // Snapshot owns its slices and maps. Store methods copy them at the boundary.
 type Snapshot struct {
-	Appearance Appearance
-	Terminal   Terminal
-	Agents     map[string]Agent
-	Quick      []string // nil is the default quick area; [] explicitly clears it.
+	Appearance    Appearance
+	Terminal      Terminal
+	Agents        map[string]Agent
+	Quick         []string // nil is the default quick area; [] explicitly clears it.
+	General       General
+	Permissions   map[string]Value[string]
+	Notifications Notifications
+	Ports         Ports
+	Shortcuts     map[string]Value[string]
 }
 
 func (v Snapshot) clone() Snapshot {
 	v.Quick = slices.Clone(v.Quick)
 	v.Agents = maps.Clone(v.Agents)
+	v.Permissions = maps.Clone(v.Permissions)
+	v.Shortcuts = maps.Clone(v.Shortcuts)
+	v.Ports.Ignored = slices.Clone(v.Ports.Ignored)
+	v.Ports.Muted = slices.Clone(v.Ports.Muted)
 	for k, a := range v.Agents {
 		a.Roots = slices.Clone(a.Roots)
 		v.Agents[k] = a
@@ -63,6 +87,12 @@ func (v Snapshot) clone() Snapshot {
 // Equal compares persistent values, including absent versus empty arrays.
 func (v Snapshot) Equal(b Snapshot) bool {
 	if v.Appearance != b.Appearance || v.Terminal != b.Terminal || (v.Quick == nil) != (b.Quick == nil) || !slices.Equal(v.Quick, b.Quick) || len(v.Agents) != len(b.Agents) {
+		return false
+	}
+	if v.General != b.General || v.Notifications != b.Notifications || v.Ports.Prompt != b.Ports.Prompt ||
+		(v.Ports.Ignored == nil) != (b.Ports.Ignored == nil) || !slices.Equal(v.Ports.Ignored, b.Ports.Ignored) ||
+		(v.Ports.Muted == nil) != (b.Ports.Muted == nil) || !slices.Equal(v.Ports.Muted, b.Ports.Muted) ||
+		!maps.Equal(v.Permissions, b.Permissions) || !maps.Equal(v.Shortcuts, b.Shortcuts) {
 		return false
 	}
 	for k, a := range v.Agents {
@@ -151,6 +181,37 @@ func array(m object, key string) []string {
 	}
 	return values
 }
+
+var permissionKey = regexp.MustCompile(`^[a-z][a-z.]{0,63}$`)
+var shortcutKey = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9]{0,63}$`)
+
+func stringMap(m object, keyValid, valueValid func(string) bool) map[string]Value[string] {
+	values := map[string]Value[string]{}
+	for k := range m {
+		if v := read(m, k, valueValid); keyValid(k) && v.Present {
+			values[k] = v
+		}
+	}
+	return values
+}
+
+func portArray(m object, key string) []int {
+	var entries []json.RawMessage
+	if json.Unmarshal(m[key], &entries) != nil || entries == nil {
+		return nil
+	}
+	values := make([]int, 0, len(entries))
+	seen := map[int]bool{}
+	for _, entry := range entries {
+		v := read(object{"v": entry}, "v", func(v int) bool { return v >= 1 && v <= 65535 })
+		if v.Present && !seen[v.V] {
+			values = append(values, v.V)
+			seen[v.V] = true
+		}
+	}
+	return values
+}
+
 func (s *Store) decode() {
 	// ParseFloat also identifies future versions too large for float64 (+Inf).
 	version, _ := strconv.ParseFloat(string(s.original["version"]), 64)
@@ -171,6 +232,19 @@ func (s *Store) decode() {
 		s.current.Agents[k] = Agent{read[string](a, "command", nil), read[string](a, "resume", nil), array(a, "roots")}
 	}
 	s.current.Quick = array(s.original, "quick")
+	g := obj(s.original["general"])
+	r := obj(g["reconnect"])
+	s.current.General = General{
+		ConnectLastHost: read[bool](g, "connectLastHost", nil), ConfirmClose: read[bool](g, "confirmClose", nil),
+		AutoReconnect: read[bool](r, "auto", nil), MaxIntervalSeconds: read(r, "maxIntervalSeconds", func(v int) bool { return v >= 5 && v <= 300 }),
+		GiveUp: read(r, "giveUp", oneOf("5m", "30m", "2h", "never")),
+	}
+	s.current.Permissions = stringMap(obj(s.original["permissions"]), permissionKey.MatchString, oneOf("auto", "confirm", "disabled"))
+	n := obj(s.original["notifications"])
+	s.current.Notifications = Notifications{read[bool](n, "sessionWaiting", nil), read[bool](n, "pendingRequests", nil), read[bool](n, "merge", nil)}
+	ports := obj(s.original["ports"])
+	s.current.Ports = Ports{read[bool](ports, "prompt", nil), portArray(ports, "ignored"), portArray(ports, "muted")}
+	s.current.Shortcuts = stringMap(obj(s.original["shortcuts"]), shortcutKey.MatchString, func(v string) bool { n := utf8.RuneCountInString(v); return n >= 1 && n <= 64 })
 }
 
 // Writable reports whether this file can be saved, as determined by Open.
@@ -180,16 +254,28 @@ func (s *Store) Snapshot() Snapshot { s.mu.Lock(); defer s.mu.Unlock(); return s
 
 // Set replaces known preferences. Agent kinds supplied here replace only their
 // command/resume/roots; omitted kinds and all unknown fields survive unchanged.
+// Permissions and shortcuts update only supplied keys; absent Values reset them.
 func (s *Store) Set(v Snapshot) {
 	v = v.clone()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	v.Permissions = mergeValues(s.current.Permissions, v.Permissions)
+	v.Shortcuts = mergeValues(s.current.Shortcuts, v.Shortcuts)
 	s.current = v
 	if s.closing || !s.writable {
 		return
 	}
 	s.pending, s.dirty, s.changed = v, true, time.Now()
 	s.notify()
+}
+
+func mergeValues(current, updates map[string]Value[string]) map[string]Value[string] {
+	if len(current) == 0 {
+		return updates
+	}
+	merged := maps.Clone(current)
+	maps.Copy(merged, updates)
+	return merged
 }
 func (s *Store) notify() {
 	select {
@@ -280,11 +366,21 @@ func put[T comparable](m object, k string, v Value[T]) {
 		m[k] = raw(v.V)
 	}
 }
-func putArray(m object, k string, v []string) {
+func putArray[T any](m object, k string, v []T) {
 	delete(m, k)
 	if v != nil {
 		m[k] = raw(v)
 	}
+}
+
+func putStringMap(fields object, key string, values map[string]Value[string], validKey func(string) bool) {
+	m := obj(fields[key])
+	for k, v := range values {
+		if validKey(k) {
+			put(m, k, v)
+		}
+	}
+	putObject(fields, key, m)
 }
 func putObject(m object, k string, v object) {
 	delete(m, k)
@@ -326,6 +422,27 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	}
 	putObject(fields, "agents", agents)
 	putArray(fields, "quick", v.Quick)
+	g := obj(fields["general"])
+	put(g, "connectLastHost", v.General.ConnectLastHost)
+	put(g, "confirmClose", v.General.ConfirmClose)
+	r := obj(g["reconnect"])
+	put(r, "auto", v.General.AutoReconnect)
+	put(r, "maxIntervalSeconds", v.General.MaxIntervalSeconds)
+	put(r, "giveUp", v.General.GiveUp)
+	putObject(g, "reconnect", r)
+	putObject(fields, "general", g)
+	putStringMap(fields, "permissions", v.Permissions, permissionKey.MatchString)
+	n := obj(fields["notifications"])
+	put(n, "sessionWaiting", v.Notifications.SessionWaiting)
+	put(n, "pendingRequests", v.Notifications.PendingRequests)
+	put(n, "merge", v.Notifications.Merge)
+	putObject(fields, "notifications", n)
+	ports := obj(fields["ports"])
+	put(ports, "prompt", v.Ports.Prompt)
+	putArray(ports, "ignored", v.Ports.Ignored)
+	putArray(ports, "muted", v.Ports.Muted)
+	putObject(fields, "ports", ports)
+	putStringMap(fields, "shortcuts", v.Shortcuts, shortcutKey.MatchString)
 	data, err := encode(fields, true)
 	if err == nil && s.corrupt {
 		err = os.Rename(s.path, s.path+".corrupt")

@@ -1,0 +1,201 @@
+package localsettings
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const sectionsJSON = `{
+	"version":1,
+	"general":{"connectLastHost":true,"confirmClose":false,"reconnect":{"auto":true,"maxIntervalSeconds":30,"giveUp":"30m"}},
+	"permissions":{"preview.open":"confirm","future.method":"disabled"},
+	"notifications":{"sessionWaiting":true,"pendingRequests":false,"merge":true},
+	"ports":{"prompt":false,"ignored":[3000,80],"muted":[5173]},
+	"shortcuts":{"toggleLeft":"Ctrl+Shift+B","Future2":"Alt+F"}
+}`
+
+func sectionOverrides() Snapshot {
+	return Snapshot{
+		General:       General{ConnectLastHost: Of(true), ConfirmClose: Of(false), AutoReconnect: Of(true), MaxIntervalSeconds: Of(30), GiveUp: Of("30m")},
+		Permissions:   map[string]Value[string]{"preview.open": Of("confirm"), "future.method": Of("disabled")},
+		Notifications: Notifications{SessionWaiting: Of(true), PendingRequests: Of(false), Merge: Of(true)},
+		Ports:         Ports{Prompt: Of(false), Ignored: []int{3000, 80}, Muted: []int{5173}},
+		Shortcuts:     map[string]Value[string]{"toggleLeft": Of("Ctrl+Shift+B"), "Future2": Of("Alt+F")},
+	}
+}
+
+func TestSectionsReadWriteAndOwnership(t *testing.T) {
+	for _, fromDisk := range []bool{false, true} {
+		name := filepath.Join(t.TempDir(), "settings.json")
+		if fromDisk {
+			file(t, name, sectionsJSON)
+		}
+		s := openStore(t, name)
+		want := sectionOverrides()
+		if fromDisk && !s.Snapshot().Equal(want) {
+			t.Fatal("new sections decoded incorrectly")
+		}
+		v := sectionOverrides()
+		s.Set(v)
+		v.Permissions["preview.open"] = Of("auto")
+		v.Shortcuts["toggleLeft"] = Of("mutated")
+		v.Ports.Ignored[0], v.Ports.Muted[0] = 1, 2
+		copy := s.Snapshot()
+		if !copy.Equal(want) {
+			t.Fatal("Set retained caller-owned data")
+		}
+		copy.Permissions["preview.open"] = Of("auto")
+		copy.Shortcuts["toggleLeft"] = Of("mutated")
+		copy.Ports.Ignored[0], copy.Ports.Muted[0] = 1, 2
+		if !s.Snapshot().Equal(want) {
+			t.Fatal("Snapshot exposed internal data")
+		}
+		closeStore(t, s)
+		if !sameJSON(raw(disk(t, name)), json.RawMessage(sectionsJSON)) {
+			t.Fatal("new sections encoded incorrectly")
+		}
+		if !openStore(t, name).Snapshot().Equal(want) {
+			t.Fatal("new sections did not round trip")
+		}
+	}
+}
+
+func TestInvalidSectionValuesAreAbsent(t *testing.T) {
+	for _, data := range []string{
+		`{"general":null,"permissions":[],"notifications":42,"ports":false,"shortcuts":"bad"}`,
+		`{"general":{"connectLastHost":"true","confirmClose":1,"reconnect":{"auto":null,"maxIntervalSeconds":4,"giveUp":"1h"}},"notifications":{"sessionWaiting":0,"pendingRequests":[],"merge":"true"},"ports":{"prompt":null,"ignored":null,"muted":42}}`,
+		`{"general":{"connectLastHost":null,"confirmClose":[],"reconnect":{"auto":1,"maxIntervalSeconds":301,"giveUp":30}},"notifications":{"sessionWaiting":null,"pendingRequests":"false","merge":{}},"ports":{"prompt":0,"ignored":{},"muted":"5173"}}`,
+		`{"general":{"reconnect":{"maxIntervalSeconds":30.5,"giveUp":null}}}`,
+		`{"general":{"reconnect":[]}}`,
+		`{"permissions":{"preview.open":"input","tunnel.open":null,"notify":true},"shortcuts":{"toggleLeft":"","toggleRight":42,"toggleOther":null}}`,
+		`{"shortcuts":{"toggleLeft":"` + strings.Repeat("界", 65) + `"}}`,
+	} {
+		name := filepath.Join(t.TempDir(), "settings.json")
+		file(t, name, data)
+		s := openStore(t, name)
+		if !s.Snapshot().Equal(Snapshot{}) {
+			t.Fatalf("invalid values were not absent: %s", data)
+		}
+	}
+}
+
+func TestSectionValidationBoundaries(t *testing.T) {
+	for _, giveUp := range []string{"5m", "30m", "2h", "never"} {
+		for _, interval := range []int{5, 300} {
+			name := filepath.Join(t.TempDir(), "settings.json")
+			v := Snapshot{General: General{MaxIntervalSeconds: Of(interval), GiveUp: Of(giveUp)}}
+			s := openStore(t, name)
+			s.Set(v)
+			closeStore(t, s)
+			if !openStore(t, name).Snapshot().Equal(v) {
+				t.Fatal("valid reconnect boundary lost")
+			}
+		}
+	}
+	name := filepath.Join(t.TempDir(), "settings.json")
+	pkey, skey, shortcut := "a"+strings.Repeat(".", 63), "A"+strings.Repeat("9", 63), strings.Repeat("界", 64)
+	file(t, name, string(raw(map[string]any{
+		"permissions": map[string]any{pkey: "auto", "a": "disabled", pkey + ".": "auto", "Upper": "auto", "a1": "auto", "": "auto"},
+		"shortcuts":   map[string]any{skey: shortcut, "a": "B", skey + "9": "B", "1key": "B", "key.name": "B", "": "B"},
+	})))
+	s := openStore(t, name)
+	want := Snapshot{Permissions: map[string]Value[string]{pkey: Of("auto"), "a": Of("disabled")}, Shortcuts: map[string]Value[string]{skey: Of(shortcut), "a": Of("B")}}
+	if !s.Snapshot().Equal(want) {
+		t.Fatal("key or shortcut length boundaries decoded incorrectly")
+	}
+	s.Set(s.Snapshot())
+	closeStore(t, s)
+	if !openStore(t, name).Snapshot().Equal(want) {
+		t.Fatal("key or shortcut length boundaries did not round trip")
+	}
+}
+
+func TestPortArraysFilterAndKeepPresence(t *testing.T) {
+	for _, tc := range []struct {
+		data string
+		want []int
+	}{
+		{`null`, nil}, {`42`, nil}, {`[]`, []int{}},
+		{`[null,"80",{},[],false,0,65536,-1,1.5,1e100]`, []int{}},
+		{`[65535,3000,"80",null,0,3000,1,65535,80]`, []int{65535, 3000, 1, 80}},
+	} {
+		name := filepath.Join(t.TempDir(), "settings.json")
+		file(t, name, `{"ports":{"ignored":`+tc.data+`,"muted":`+tc.data+`}}`)
+		s := openStore(t, name)
+		want := Snapshot{Ports: Ports{Ignored: tc.want, Muted: tc.want}}
+		if !s.Snapshot().Equal(want) {
+			t.Fatalf("array decoded incorrectly: %s", tc.data)
+		}
+		s.Set(s.Snapshot())
+		closeStore(t, s)
+		if !openStore(t, name).Snapshot().Equal(want) {
+			t.Fatal("array presence or order lost")
+		}
+	}
+}
+
+func TestSectionsPreserveUnknownFieldsAndPartialMaps(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "settings.json")
+	file(t, name, `{"future":[1,true],"general":{"connectLastHost":true,"future":[2],"reconnect":{"auto":false,"future":{"x":1}}},"notifications":{"merge":true,"future":[3]},"ports":{"prompt":true,"future":[4]},"permissions":{"preview.open":"auto","notify":"disabled","future.method":"confirm","Bad-key":{"keep":5}},"shortcuts":{"toggleLeft":"Ctrl+B","Future2":"Alt+F","bad-key":{"keep":6}}}`)
+	s := openStore(t, name)
+	s.Set(Snapshot{
+		Permissions: map[string]Value[string]{"preview.open": Of("confirm"), "notify": {}, "Bad-key": Of("auto"), "new.method": Of("disabled")},
+		Shortcuts:   map[string]Value[string]{"toggleLeft": {}, "bad-key": Of("B"), "newKey": Of("Ctrl+N")},
+	})
+	// A later partial update must retain earlier changes, including deletions.
+	s.Set(Snapshot{Permissions: map[string]Value[string]{"other.method": Of("auto")}, Shortcuts: map[string]Value[string]{"otherKey": Of("Alt+O")}})
+	closeStore(t, s)
+	want := `{"version":1,"future":[1,true],"general":{"future":[2],"reconnect":{"future":{"x":1}}},"notifications":{"future":[3]},"ports":{"future":[4]},"permissions":{"preview.open":"confirm","future.method":"confirm","Bad-key":{"keep":5},"new.method":"disabled","other.method":"auto"},"shortcuts":{"Future2":"Alt+F","bad-key":{"keep":6},"newKey":"Ctrl+N","otherKey":"Alt+O"}}`
+	if !sameJSON(raw(disk(t, name)), json.RawMessage(want)) {
+		t.Fatalf("unknown fields or partial updates lost: %s", raw(disk(t, name)))
+	}
+}
+
+func TestDefaultSectionsAreOmitted(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "settings.json")
+	s := openStore(t, name)
+	s.Set(Snapshot{Permissions: map[string]Value[string]{"preview.open": {}}, Shortcuts: map[string]Value[string]{"toggleLeft": {}}})
+	closeStore(t, s)
+	if len(disk(t, name)) != 1 {
+		t.Fatal("empty sections written")
+	}
+	s = openStore(t, name)
+	s.Set(sectionOverrides())
+	closeStore(t, s)
+	s = openStore(t, name)
+	s.Set(Snapshot{Permissions: map[string]Value[string]{"preview.open": {}, "future.method": {}}, Shortcuts: map[string]Value[string]{"toggleLeft": {}, "Future2": {}}})
+	closeStore(t, s)
+	if len(disk(t, name)) != 1 {
+		t.Fatal("reset sections retained")
+	}
+}
+
+func TestEqualCoversNewSectionFields(t *testing.T) {
+	for name, change := range map[string]func(*Snapshot){
+		"connectLastHost": func(v *Snapshot) { v.General.ConnectLastHost = Of(false) },
+		"confirmClose":    func(v *Snapshot) { v.General.ConfirmClose = Of(false) },
+		"autoReconnect":   func(v *Snapshot) { v.General.AutoReconnect = Of(false) },
+		"maxInterval":     func(v *Snapshot) { v.General.MaxIntervalSeconds = Of(30) },
+		"giveUp":          func(v *Snapshot) { v.General.GiveUp = Of("never") },
+		"permissions":     func(v *Snapshot) { v.Permissions = map[string]Value[string]{"notify": Of("auto")} },
+		"sessionWaiting":  func(v *Snapshot) { v.Notifications.SessionWaiting = Of(false) },
+		"pendingRequests": func(v *Snapshot) { v.Notifications.PendingRequests = Of(false) },
+		"merge":           func(v *Snapshot) { v.Notifications.Merge = Of(false) },
+		"prompt":          func(v *Snapshot) { v.Ports.Prompt = Of(false) },
+		"ignoredEmpty":    func(v *Snapshot) { v.Ports.Ignored = []int{} },
+		"ignored":         func(v *Snapshot) { v.Ports.Ignored = []int{3000} },
+		"mutedEmpty":      func(v *Snapshot) { v.Ports.Muted = []int{} },
+		"muted":           func(v *Snapshot) { v.Ports.Muted = []int{5173} },
+		"shortcuts":       func(v *Snapshot) { v.Shortcuts = map[string]Value[string]{"toggleLeft": Of("Ctrl+B")} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var zero, changed Snapshot
+			change(&changed)
+			if zero.Equal(changed) || changed.Equal(zero) || !changed.Equal(changed.clone()) {
+				t.Fatal("Equal ignored a field or rejected a clone")
+			}
+		})
+	}
+}
