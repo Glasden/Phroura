@@ -23,7 +23,7 @@
 - **断线重连的终端侧**（ADR-0005）：自动重连、重连后重做 helper、serve、通道 A 并重新 attach 各标签、状态条的次数和倒计时及重试按钮已有。剩下：隧道换到新连接且 ID 不变（现在随旧连接关闭，预览页要等 agent 再 `preview.open`）、窗口获得焦点时立即重试。合盖、换网络这类静默断开（靠 keepalive 发现）在 Windows 真机上的表现待实测，服务器端断开已在真机上验证过。
 - **helper 的其余命令**：protocol §7.1 里除 `ping`、`preview`、`version`、`serve`、`status`、`hook`、`setup` 以外的命令都还是返回 unsupported 的存根，`internal/proto` 里通道 A 也只有 hello、ping、preview.open、session.status 的类型。`secret run/list/path/rm` 在服务器本地执行，不依赖终端和权限流程。`preview.screenshot` 整条链路没开工（`app.Page` 还没有截图方法），只做本会话预览的 auto 情形时不依赖权限流程；后台页面的截法按 S2 的结论（`spikes/02-background-web`）：临时挂到不透明元素下面、按右栏尺寸布局，5 秒超时返回 `not_ready`。S2 只测了 100% 缩放，150% 缩放下 PNG 与 DIP 的换算、窗口最小化时临时挂载能否出图，实现时要在真机上补测。
 - **应用图标的点亮状态**（DESIGN §9.18）：有待处理的请求时经 `Window.SetIcon` 换成点亮的图标，处理完传 nil 换回。`SetIcon` 只收一张 PNG、按 DPI 缩放到两档，16 和 24 的单独绘制用不上，要么接受缩放、要么给 mygo 提多尺寸。钉在任务栏上的图标会不会跟着变，待验证。系统通知的来源显示为 `phroura.exe`：exe 没有版本资源（FileDescription、ProductName），要和图标一起由 `scripts/appicon/build.py` 写进资源。
-- **e2e 驱动**：参考界面已经能在 Windows 上单独开窗（`scripts/build-view-e2e.sh`，可接真实终端、注入请求），但焦点、Esc 和截图对比目前是手工驱动的。缺一个经 automation socket 跑场景、存截图的测试驱动。`drive` 在标着"不再维护"的 `spikes/01-mainlink/drive`，却是 `build-windows.sh -e2e` 和 `build-view-e2e.sh` 的构建依赖，先搬到正式位置。驱动只管操作界面，不管程序怎么送到 Windows 上。
+- **e2e 驱动**：参考界面已经能在 Windows 上单独开窗（`scripts/build-view-e2e.sh`，可接真实终端、注入请求），但焦点、Esc 和截图对比目前是手工驱动的。缺一个经 automation socket 跑场景、存截图的测试驱动，在 `cmd/drive` 的单条命令之上搭。驱动只管操作界面，不管程序怎么送到 Windows 上。
 - **更多 agent**（ADR-0009）：Claude Code、Codex、pi 已接上。按顺序再加 omp（复用 pi 的扩展模板）、opencode（先有 phroura 自己的会话索引，helper 读不了 SQLite）、agy（先写 ADR 放宽不变量 6）、dsh（一个进程多个对话）；Gemini 只识别，agy 落地时决定去留。
 - **AGENTS.md 不变量里标"待加"的检查**：终端的日志和活动日志的哨兵值扫描（通道 A 本身已有）；helper 在没有 tmux 的环境里降级的测试。
 

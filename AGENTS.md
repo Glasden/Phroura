@@ -31,6 +31,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 |---|---|
 | `cmd/phroura/` | 终端应用入口，目标平台 windows/amd64。`rsrc_windows_amd64.syso` 是应用图标，由 `scripts/appicon/build.py` 生成，不要手改 |
 | `cmd/phroura-helper/` | helper 入口，目标平台 linux/amd64、linux/arm64，`CGO_ENABLED=0`；部署到服务器后叫 `phroura` |
+| `cmd/drive/` | mygo automation socket 的命令行客户端（元素树、等文字、输入、截图），给 `-e2e` 构建和参考界面窗口用；和被驱动的程序在同一台 Windows 上运行 |
 | `internal/proto/` | 通道 A/B 的消息类型、错误码、NDJSON 编解码。协议在代码里只有这一份实现 |
 | `internal/sshx/` | 单次 SSH 拨号：读 `~/.ssh/config`、ssh-agent、known_hosts、keepalive、口令缓存，错误分成可重试和不可重试（`Retryable`） |
 | `internal/conn/` | 连接管理：首次连接与断线重连的状态机、退避、停止条件（ADR-0005）。不依赖界面，重连后的恢复由调用方做 |

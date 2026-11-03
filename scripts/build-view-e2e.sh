@@ -10,7 +10,7 @@ set -euo pipefail
 out=dist/view-e2e
 mkdir -p "$out"
 GOOS=windows GOARCH=amd64 go test -c -tags e2e -o "$out/view-e2e.exe" ./internal/ui/view
-GOOS=windows GOARCH=amd64 go build -o "$out/drive.exe" ./spikes/01-mainlink/drive
+GOOS=windows GOARCH=amd64 go build -o "$out/drive.exe" ./cmd/drive
 
 plugin="$(go list -m -f '{{.Dir}}' github.com/egoist/mygo)/plugins/terminal/mygo-plugin.json"
 read -r url sum < <(python3 -c '

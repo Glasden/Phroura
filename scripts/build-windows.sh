@@ -26,7 +26,7 @@ out=dist/phroura
 mkdir -p "$out"
 GOOS=windows GOARCH=amd64 go build "${tags[@]}" -ldflags "$ldflags" -o "$out/phroura.exe" ./cmd/phroura
 if [[ ${#tags[@]} -gt 0 ]]; then
-	GOOS=windows GOARCH=amd64 go build -o "$out/drive.exe" ./spikes/01-mainlink/drive
+	GOOS=windows GOARCH=amd64 go build -o "$out/drive.exe" ./cmd/drive
 fi
 
 plugin="$(go list -m -f '{{.Dir}}' github.com/egoist/mygo)/plugins/terminal/mygo-plugin.json"
