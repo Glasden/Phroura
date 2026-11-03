@@ -67,7 +67,8 @@ var neverTranslated = []string{"Phroura", "Ctrl+Shift+P", "Esc", "Enter", i18n.A
 var (
 	noLetters = regexp.MustCompile(`^[^\pL]*$`)
 	timeOfDay = regexp.MustCompile(`^\d{1,2}:\d{2}(\s?[AP]M)?$`)
-	monthDay  = regexp.MustCompile(`^[A-Z][a-z]{2,3}\.? \d{1,2}$`) // CLDR's MMMd, as "Oct 31"
+	monthDay  = regexp.MustCompile(`^[A-Z][a-z]{2,3}\.? \d{1,2}$`)                           // CLDR's MMMd, as "Oct 31"
+	dayTime   = regexp.MustCompile(`^[A-Z][a-z]{2,3}\.? \d{1,2}, \d{1,2}:\d{2}(\s?[AP]M)?$`) // MMMdjm, as "Oct 31, 3:21 PM"
 	fileSize  = regexp.MustCompile(`^[\d.,]+\s?(B|KB|MB|GB)$`)
 	gitStatus = regexp.MustCompile(`^[MADR?]$`)
 	version   = regexp.MustCompile(`^helper \d+\.\d+\.\d+$`)
@@ -78,7 +79,7 @@ var (
 func isData(s string, data []string) bool {
 	s = strings.TrimPrefix(strings.TrimSpace(s), "· ")
 	switch {
-	case noLetters.MatchString(s), timeOfDay.MatchString(s), monthDay.MatchString(s), fileSize.MatchString(s),
+	case noLetters.MatchString(s), timeOfDay.MatchString(s), monthDay.MatchString(s), dayTime.MatchString(s), fileSize.MatchString(s),
 		gitStatus.MatchString(s), version.MatchString(s):
 		return true
 	}
@@ -90,8 +91,16 @@ func isData(s string, data []string) bool {
 	for _, part := range strings.Split(s, " · ") {
 		found := false
 		for _, d := range data {
-			if strings.Contains(d, strings.TrimRight(part, "…")) {
-				found = true
+			// A shortened value keeps pieces of it around an ellipsis:
+			// its start, or its start and end (a path's middle).
+			found = true
+			for _, piece := range strings.Split(part, "…") {
+				if !strings.Contains(d, piece) {
+					found = false
+					break
+				}
+			}
+			if found {
 				break
 			}
 		}

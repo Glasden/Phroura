@@ -3,6 +3,7 @@ package sshx
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -277,7 +278,7 @@ func TestKeyCacheDials(t *testing.T) {
 				cache = &KeyCache{}
 			}
 			var asks atomic.Int32
-			opts := DialOptions{Keys: cache, KeepAlive: -1, Passphrase: func(string) ([]byte, error) { asks.Add(1); return []byte(testPassphrase), nil }}
+			opts := DialOptions{Keys: cache, KeepAlive: -1, Passphrase: func(PassphraseRequest) ([]byte, error) { asks.Add(1); return []byte(testPassphrase), nil }}
 			dial := func() {
 				t.Helper()
 				c, err := Dial(testCtx(t), nil, hc, opts)
@@ -320,7 +321,7 @@ func TestKeyCacheDials(t *testing.T) {
 				opts.Passphrase = nil
 				dial()
 				cache.Clear()
-				opts.Passphrase = func(string) ([]byte, error) { asks.Add(1); return []byte(testPassphrase), nil }
+				opts.Passphrase = func(PassphraseRequest) ([]byte, error) { asks.Add(1); return []byte(testPassphrase), nil }
 				dial()
 				want++
 				if asks.Load() != want {
@@ -343,7 +344,7 @@ func TestKeyCacheUnencryptedAndConcurrent(t *testing.T) {
 	keyPath := filepath.Join(t.TempDir(), "id")
 	writeUserKey(t, keyPath)
 	load := func() ssh.Signer {
-		ids := identities{ctx: context.Background(), keys: cache, passphrase: func(string) ([]byte, error) { t.Error("unexpected prompt"); return nil, nil }}
+		ids := identities{ctx: context.Background(), keys: cache, passphrase: func(PassphraseRequest) ([]byte, error) { t.Error("unexpected prompt"); return nil, nil }}
 		signer, reason := ids.loadFile(keyPath)
 		if signer == nil {
 			t.Errorf("loadFile failed: %s", reason)
@@ -388,9 +389,14 @@ func TestKeyCacheSecretSentinels(t *testing.T) {
 		ids := &identities{
 			ctx: context.Background(), target: "alice@test:22", files: []string{file}, keys: cache,
 			pause: func() {}, resume: func() {},
-			passphrase: func(string) ([]byte, error) { return []byte(testPassphrase), errors.New(secret + testPassphrase) },
+			passphrase: func(PassphraseRequest) ([]byte, error) {
+				return []byte(testPassphrase), errors.New(secret + testPassphrase)
+			},
 		}
-		_, err := ids.callback()
+		signers, err := ids.callback()
+		if err == nil && len(signers) > 0 {
+			_, err = signers[0].Sign(rand.Reader, []byte("test"))
+		}
 		if err == nil {
 			t.Fatal("expected unusable key")
 		}

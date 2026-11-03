@@ -220,6 +220,8 @@ type Model struct {
 	open openState
 	// about is what About shows open.
 	about aboutState
+	// conn: the connection's dialogs (§9.10).
+	conn connDialogs
 }
 
 // focusState holds the elements the view moves the keyboard focus to at
@@ -243,6 +245,72 @@ type Host struct {
 	// Problem is why the connection is down, while State is
 	// ConnDisconnected.
 	Problem ConnProblem
+	// Detail is what Details shows of Problem (§9.10), nil when there is
+	// nothing to show.
+	Detail *ConnDetail
+	// Passphrase is the private key passphrase the connection waits for,
+	// nil when it waits for none: its dialog shows while it is set
+	// (§9.10).
+	Passphrase *PassphrasePrompt
+}
+
+// ConnDetail is why the connection is down, as Details shows it (§9.10).
+type ConnDetail struct {
+	Target  string    // the host as the user chose it
+	Address string    // user@host[:port] as ssh_config resolves Target; "" when unknown
+	At      time.Time // when the connection failed
+	// Message is the SSH layer's account of the failure, in English. It
+	// may quote the server: the view shows it as untrusted text. It never
+	// holds a passphrase or key material (AGENTS.md invariant 3).
+	Message string
+	// Key is set when the server's host key is unknown or changed.
+	Key *HostKeyDetail
+}
+
+// HostKeyDetail is a host key that failed verification (ADR-0012).
+type HostKeyDetail struct {
+	// Changed: the key differs from the one known_hosts has; otherwise
+	// known_hosts has none for the host.
+	Changed bool
+	// Host is the name known_hosts files the key under: host,
+	// [host]:port, or the HostKeyAlias.
+	Host string
+	// Jump is the ProxyJump host's alias when the key is a jump host's,
+	// "" for the destination's.
+	Jump                 string
+	KeyType, Fingerprint string
+	// File is where trusting writes the key, for an unknown one ("" when
+	// UserKnownHostsFile is none); the file with the old key, for a
+	// changed one, at Line.
+	File string
+	Line int
+	// Strict: ssh_config sets StrictHostKeyChecking yes for the host, so
+	// Phroura does not add it.
+	Strict bool
+	// Ask opens the trust dialog by itself, once: the app sets it as the
+	// first connection fails, and the view clears it.
+	Ask bool
+	// Trusting is set while the key is being written; TrustFailed after
+	// writing it failed.
+	Trusting, TrustFailed bool
+}
+
+// Trustable reports whether the user may trust k: an unknown key with a
+// file to write to and no StrictHostKeyChecking yes (ADR-0012).
+func (k *HostKeyDetail) Trustable() bool {
+	return k != nil && !k.Changed && !k.Strict && k.File != ""
+}
+
+// PassphrasePrompt asks for an encrypted private key's passphrase (§9.10).
+type PassphrasePrompt struct {
+	File   string // the key file's local path
+	Target string // the hop, user@host:port
+	// Retry is set after an incorrect passphrase; Checking once the user
+	// sent one, until the key is unlocked or asked for again.
+	Retry, Checking bool
+	// Value is what the user typed. DoPassphrase hands it over and the app
+	// clears it; it is never logged (AGENTS.md invariant 3).
+	Value string
 }
 
 // HostList is what the window can connect to (§9.14): the hosts it
@@ -295,7 +363,7 @@ const (
 	// ProblemUnreachable: the server could not be reached, or the
 	// handshake failed before authentication.
 	ProblemUnreachable
-	// ProblemHostKey: the host key is unknown or changed (known_hosts).
+	// ProblemHostKey: known_hosts has no key for the host (ADR-0012).
 	ProblemHostKey
 	// ProblemAuth: the server refused every identity.
 	ProblemAuth
@@ -303,6 +371,13 @@ const (
 	ProblemNoIdentity
 	// ProblemFailed: anything else, as an unreadable ssh config.
 	ProblemFailed
+	// ProblemHostKeyChanged: the host key differs from known_hosts'.
+	ProblemHostKeyChanged
+	// ProblemPassphrase: the user gave no passphrase for the key the
+	// server accepted; ProblemPassphraseWrong: an incorrect one, three
+	// times.
+	ProblemPassphrase
+	ProblemPassphraseWrong
 )
 
 // ChanAState is the state of channel A (protocol §5.1).
@@ -1239,6 +1314,16 @@ const (
 	DoTestNotification
 	// DoCloseWindow closes the window, as the user confirmed.
 	DoCloseWindow
+	// DoPassphrase unlocks the key Host.Passphrase asks for with its
+	// Value; DoPassphraseCancel gives none, which stops the connection.
+	DoPassphrase
+	DoPassphraseCancel
+	// DoTrustHostKey adds the unknown host key of Host.Detail to
+	// known_hosts and connects again (ADR-0012).
+	DoTrustHostKey
+	// DoLayoutChanged: the user dragged a pane's width or reset it; the
+	// window keeps Panes for the next start (§2.2).
+	DoLayoutChanged
 )
 
 // do sends a to m.Do.

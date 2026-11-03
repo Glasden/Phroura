@@ -37,6 +37,11 @@ type reconnectSSH struct {
 	commands []string
 	sizes    []string // each PTY's size as asked, "colsxrows"
 	missing  string
+	// running answers `tmux list-sessions`, one name a line, which exits
+	// with listExit; listDrop closes its channel with no exit status.
+	running  []string
+	listExit uint32
+	listDrop bool
 	wg       sync.WaitGroup
 }
 
@@ -125,8 +130,17 @@ func (s *reconnectSSH) session(ch ssh.Channel, requests <-chan *ssh.Request) {
 			s.mu.Lock()
 			s.commands = append(s.commands, command)
 			missing := s.missing != "" && strings.Contains(command, " attach-session -t "+shellQuote("="+s.missing))
+			list := strings.Contains(command, " list-sessions ")
+			running, listExit, listDrop := strings.Join(s.running, "\n"), s.listExit, s.listDrop
 			s.mu.Unlock()
 			_ = req.Reply(true, nil)
+			if list {
+				if !listDrop {
+					_, _ = io.WriteString(ch, running+"\n")
+					_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{listExit}))
+				}
+				return
+			}
 			if missing {
 				_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{1}))
 				return
@@ -584,7 +598,8 @@ func TestReconnectTerminalProblems(t *testing.T) {
 		want view.ConnProblem
 	}{
 		{&sshx.UnknownHostError{}, view.ProblemHostKey},
-		{&sshx.HostKeyMismatchError{}, view.ProblemHostKey},
+		{&sshx.HostKeyMismatchError{}, view.ProblemHostKeyChanged},
+		{&sshx.PassphraseError{Canceled: true}, view.ProblemPassphrase},
 		{&sshx.NoIdentityError{}, view.ProblemNoIdentity},
 	} {
 		h.a.onState(conn.State{Kind: conn.Disconnected, Reason: conn.Failure, Err: tc.err})

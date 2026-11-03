@@ -184,8 +184,8 @@ func TestDialCertAuthority(t *testing.T) {
 			var mismatch *HostKeyMismatchError
 			switch {
 			case tt.wantUnknown:
-				want := UnknownHostError{Host: host, KeyType: ssh.KeyAlgoED25519, Fingerprint: fp}
-				if !errors.As(err, &unknown) || *unknown != want {
+				want := UnknownHostError{Host: host, KeyType: ssh.KeyAlgoED25519, Fingerprint: fp, Key: hostKey.PublicKey(), File: kh}
+				if !errors.As(err, &unknown) || !reflect.DeepEqual(*unknown, want) {
 					t.Fatalf("Dial error = %v, want %+v", err, want)
 				}
 			case tt.wantMismatch != 0:

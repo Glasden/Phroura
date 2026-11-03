@@ -15,6 +15,7 @@ import (
 	"phroura/internal/localstate"
 	"phroura/internal/sshx"
 	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
 )
 
 // SettingsStore is the local preference store, injectable for window tests.
@@ -66,6 +67,17 @@ type Shell struct {
 	fontsLoading                      bool
 	fontFamilies                      []ui.FontFamily
 	fontsLocale                       string
+
+	// keys are the private keys unlocked with a passphrase, for every
+	// App of the window (DESIGN §9.10).
+	keys sshx.KeyCache
+	// layout is the panes as last kept in the state (DESIGN §2.2);
+	// layoutSet asks to keep them after the frame, as a drag ended.
+	layout    localstate.Layout
+	layoutSet bool
+	// tabsWaiting load the tabs of connections made before the state
+	// was read, once it is.
+	tabsWaiting []func()
 }
 
 func NewShell(o ShellOptions) *Shell {
@@ -125,6 +137,7 @@ func (s *Shell) AfterFrame() {
 		s.applyAppearance()
 		s.loadFonts()
 		s.saveSettings()
+		s.saveLayout()
 	}
 	if s.app != nil && !s.shutdown {
 		s.app.AfterFrame()
@@ -176,6 +189,12 @@ func (s *Shell) loadHosts(initial bool) {
 				s.pending = nil
 				if s.app != nil {
 					s.applySetupMemory(s.app)
+				}
+				s.restoreLayout()
+				waiting := s.tabsWaiting
+				s.tabsWaiting = nil
+				for _, load := range waiting {
+					load()
 				}
 			}
 			if generation == s.configGeneration {
@@ -288,13 +307,83 @@ func (s *Shell) Connect(target string) {
 			s.o.App.Connected()
 		}
 	}
-	a := New(o)
+	o.Keys = &s.keys
+	o.LoadTabs = func(done func([]string, string)) {
+		load := func() {
+			var t localstate.Tabs
+			if s.state != nil {
+				t = s.state.Tabs(target)
+			}
+			done(t.Sessions, t.Shown)
+		}
+		// -host may connect before the state is read: the tabs wait for
+		// it, or the defaults would replace them (DESIGN §9.14).
+		if !s.stateLoaded {
+			s.tabsWaiting = append(s.tabsWaiting, load)
+			return
+		}
+		load()
+	}
+	o.TabsChanged = func(tabs []string, shown string) {
+		s.changeState(func(state *localstate.State) {
+			state.SetTabs(target, localstate.Tabs{Sessions: tabs, Shown: shown})
+		})
+	}
+	var a *App
+	o.Reconnect = func() {
+		if s.app == a {
+			s.Connect(target)
+		}
+	}
+	a = New(o)
 	a.m.Panes, a.m.Page, a.m.Settings = previous.Panes, previous.Page, previous.Settings
 	a.m.Settings.Secrets = view.Secrets{State: view.SecretsIdle}
 	a.m.Closing = previous.Closing
 	a.m.Do, a.m.Hosts = s.do, s.hosts
 	s.app = a
 	a.Start()
+}
+
+// restoreLayout shows the panes as the user left them last run, unless
+// they moved one already. UI thread.
+func (s *Shell) restoreLayout() {
+	if s.state == nil {
+		return
+	}
+	l, ok := s.state.Layout()
+	if !ok {
+		return
+	}
+	p := &s.Model().Panes
+	if *p != defaultModel().Panes {
+		// Moved before the state was read: that wins, and is kept.
+		return
+	}
+	if l.Left > 0 {
+		p.Left = l.Left
+	}
+	if l.Right > 0 {
+		p.Right = l.Right
+	}
+	p.LeftHidden, p.RightHidden = l.LeftHidden, l.RightHidden
+	s.layout = layoutOf(*p)
+}
+
+// saveLayout keeps the panes once a drag ended (DoLayoutChanged) or a
+// pane was hidden or shown: widths change every frame of a drag, which
+// would be a write each. UI thread.
+func (s *Shell) saveLayout() {
+	l := layoutOf(s.Model().Panes)
+	if !s.stateLoaded || l == s.layout ||
+		!s.layoutSet && l.LeftHidden == s.layout.LeftHidden && l.RightHidden == s.layout.RightHidden {
+		return
+	}
+	s.layout, s.layoutSet = l, false
+	s.changeState(func(state *localstate.State) { state.SetLayout(l) })
+}
+
+func layoutOf(p widget.Panes) localstate.Layout {
+	return localstate.Layout{Left: p.Left, Right: p.Right, LeftHidden: p.LeftHidden, RightHidden: p.RightHidden}
 }
 
 func (s *Shell) changeState(change func(*localstate.State)) {
@@ -354,6 +443,8 @@ func (s *Shell) do(action view.Action) {
 		s.Connect(action.Name)
 	case view.DoSwitchHost:
 		s.loadHosts(false)
+	case view.DoLayoutChanged:
+		s.layoutSet = true
 	case view.DoForgetHost:
 		for _, entry := range s.hosts.Entries {
 			if strings.EqualFold(entry.Target, action.Name) && entry.Config {

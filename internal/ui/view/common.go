@@ -89,6 +89,12 @@ func day(locale string, tm time.Time) string {
 	return i18n.FormatDate(locale, tm, i18n.DateOptions{Skeleton: "MMMd"})
 }
 
+// dayClock writes the date and the time of day of tm together, in the
+// locale's order and with its separator.
+func dayClock(locale string, tm time.Time) string {
+	return i18n.FormatDate(locale, tm, i18n.DateOptions{Skeleton: "MMMdjm"})
+}
+
 // countdown writes d as minutes and seconds, "9:52", never below 0:00.
 func countdown(d time.Duration) string {
 	s := max(int(d.Round(time.Second)/time.Second), 0)

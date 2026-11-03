@@ -24,3 +24,4 @@
 | [0009](0009-agent-adapters.md) | agent 适配器：kind、helper 能力接口、终端外观集中成三张编译期的表，每个 hook 来源一张事件表；Codex 改用 hooks（只追加、只读查信任），notify 作后备；pi 为第三个 agent；Gemini 冻结为只识别 | 已采纳（"不写卸载代码"已被 0010 取代） |
 | [0010](0010-setup-preview-remove.md) | 首次设置的写入放进设置页：报告带上精确的变更（只含 Phroura 自己的文本），可以一键撤销（只删 Phroura 写的部分）；JSON 只插入不重排；PATH 也交给 helper；setup 可以只处理一个 agent | 已采纳 |
 | [0011](0011-codex-sandbox-rules.md) | 为 Codex 启用 Phroura 时一并写 `rules/phroura.rules`（整文件归 Phroura，撤销即删），用 `prefix_rule` 让已实现的 agent 子命令在沙箱外执行；放行表由测试和命令表绑定，`secret` 永不放行 | 已采纳 |
+| [0012](0012-unknown-host-key.md) | 未知主机密钥：用户发起的首次连接弹确认框，信任后按 OpenSSH 格式追加进 known_hosts；`StrictHostKeyChecking yes` 的主机不问；已变更的密钥永不放行 | 已采纳 |

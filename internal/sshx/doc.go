@@ -1,7 +1,7 @@
 // Package sshx is the terminal's SSH layer (ADR-0001): it reads the subset of
 // OpenSSH's ssh_config that Phroura supports, verifies host keys against
-// known_hosts, authenticates with private key files, dials the server
-// (optionally through ProxyJump hosts) and keeps the connection alive.
+// known_hosts, authenticates with ssh-agent and private key files, dials the
+// server (optionally through ProxyJump hosts) and keeps the connection alive.
 //
 // All paths handled here are paths on the local (Windows) machine, so this
 // package uses path/filepath; server paths never pass through it.
@@ -24,8 +24,8 @@
 // with explicit user and port taking precedence over matching Host options.
 //
 // Supported keywords: Host, HostName, HostKeyAlias, User, Port, IdentityFile,
-// IdentitiesOnly, ProxyJump, ProxyCommand (recorded only so that Dial can
-// refuse it), UserKnownHostsFile, StrictHostKeyChecking,
+// IdentityAgent, IdentitiesOnly, ProxyJump, ProxyCommand (recorded only so
+// that Dial can refuse it), UserKnownHostsFile, StrictHostKeyChecking,
 // ServerAliveInterval, ServerAliveCountMax and ConnectTimeout. IdentityFile
 // accumulates over all matching lines; UserKnownHostsFile takes several
 // files on one line and, as in OpenSSH, the first line obtained wins.
@@ -39,9 +39,10 @@
 //   - Include: the line is ignored.
 //   - Every other keyword is ignored, notably CanonicalizeHostname,
 //     CheckHostIP, GlobalKnownHostsFile, CertificateFile,
-//     AddKeysToAgent, IdentityAgent, ForwardAgent and the -o style overrides.
+//     AddKeysToAgent, ForwardAgent and the -o style overrides.
 //   - The tokens %C, %i, %j, %k and ${VAR} environment references are left
-//     as written.
+//     as written outside IdentityAgent. IdentityAgent accepts a whole-value
+//     $VAR or ${VAR} reference, or expands paths like IdentityFile.
 //
 // Differences from OpenSSH:
 //   - Host patterns match case-insensitively.
@@ -56,7 +57,15 @@
 // Host keys are always checked strictly against the user's known_hosts
 // files, whatever StrictHostKeyChecking says (the value is only reported in
 // HostConfig): an unknown host fails with *UnknownHostError and a changed key
-// with *HostKeyMismatchError. Adding keys (trust on first use) is the UI's job.
+// with *HostKeyMismatchError. After explicit user approval, AddKnownHost appends
+// an unknown key to the first UserKnownHostsFile (the default is
+// ~/.ssh/known_hosts). It creates missing directories/files with 0700/0600,
+// preserves existing bytes, and writes unhashed names with LF and no BOM.
+// HostKeyAlias is written without a port; other names include non-default
+// ports. UnknownHostError carries the certified key for an unverified host
+// certificate. No write is available for changed keys, UserKnownHostsFile none,
+// or a replacement HostKeyCallback. Unlike OpenSSH, there is no automatic
+// trust-on-first-use mode.
 // The connection only offers the host key algorithms of the keys known_hosts
 // has for the host, so that a server with several host keys presents the one
 // that can be verified.
@@ -78,16 +87,34 @@
 //
 // # Authentication
 //
-// Only public key authentication with private key files is implemented: the
+// Public key authentication tries ssh-agent keys in agent order, then the
 // IdentityFile list, or ~/.ssh/id_ed25519, id_ecdsa and id_rsa when none is
-// configured. Encrypted keys ask DialOptions.Passphrase for every encrypted
-// file before the server is asked whether it accepts the key (OpenSSH offers
-// the public key first and only then asks for the passphrase).
-// DialOptions.Keys can retain decrypted signers in memory across reconnects;
-// unencrypted files are always reread and changes invalidate cached signers.
-// IdentitiesOnly is recorded but has no effect yet.
+// configured. IdentityAgent none disables the agent; an unset value or
+// SSH_AUTH_SOCK uses that environment variable, then on Windows the named pipe
+// \\.\pipe\openssh-ssh-agent. Other paths use Unix sockets; Windows also
+// accepts named pipes. Missing/unreachable/empty agents fall back to files;
+// their diagnostic appears only if no identity is usable. Agent operations
+// have deadlines (5 seconds to connect/list, 30 seconds to sign); context
+// cancellation or the handshake timeout closes the connection, and each hop
+// closes its agent after authentication. Files matching agent keys are skipped.
+// IdentitiesOnly yes selects only agent keys matching configured/default files'
+// public keys, without asking for passphrases.
 //
-// TODO: ssh-agent support (on Windows the agent is the named pipe
-// \\.\pipe\openssh-ssh-agent), keyboard-interactive and password
-// authentication.
+// As in OpenSSH, encrypted keys with an accessible public key (OpenSSH's clear
+// public key or a sibling .pub file) are offered before asking for a passphrase.
+// Only an accepted key invokes DialOptions.Passphrase, with the hop's target
+// and attempt number. RSA uses negotiated SHA2 signatures when supported.
+// Incorrect passphrases are retried up to three times. Canceling or exhausting
+// attempts aborts authentication with *PassphraseError, which is not retryable.
+// Unlike OpenSSH, old encrypted PEM files without a public key must be
+// decrypted before offering them; canceling or exhausting attempts skips that
+// file. A nil callback skips encrypted keys. The handshake budget is suspended
+// during file loading/decryption/prompts, but context cancellation returns
+// without waiting for the callback and clears any late passphrase answer.
+// Passphrase slices are cleared after use; errors omit secrets and parser or
+// callback error text. DialOptions.Keys can retain decrypted signers in memory
+// across reconnects; unencrypted files are reread and file changes invalidate
+// cached signers. Unlike OpenSSH, decrypted keys are never added to an agent.
+//
+// TODO: keyboard-interactive and password authentication.
 package sshx

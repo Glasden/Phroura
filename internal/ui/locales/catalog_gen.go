@@ -64,22 +64,6 @@ func (msgs Messages) ConnNeedPassphrase() string {
 	return Catalog.Format(msgs.locale, "connNeedPassphrase", nil)
 }
 
-// ConnHostKeyFailed says "Host key verification failed"
-// in the language the app shows.
-//
-// Status bar when the server's host key is unknown or changed. The
-// connection fails; there is no button to accept the key.
-func ConnHostKeyFailed() string { return In(i18n.Locale()).ConnHostKeyFailed() }
-
-// ConnHostKeyFailed says "Host key verification failed"
-// in the language of msgs.
-//
-// Status bar when the server's host key is unknown or changed. The
-// connection fails; there is no button to accept the key.
-func (msgs Messages) ConnHostKeyFailed() string {
-	return Catalog.Format(msgs.locale, "connHostKeyFailed", nil)
-}
-
 // ConnAuthFailed says "Authentication failed. Phroura won't retry automatically."
 // in the language the app shows.
 //
@@ -170,6 +154,500 @@ func ConnDetails() string { return In(i18n.Locale()).ConnDetails() }
 // Button next to a connection error; shows the error type, host and time.
 func (msgs Messages) ConnDetails() string {
 	return Catalog.Format(msgs.locale, "connDetails", nil)
+}
+
+// ConnHostKeyUnknown says "Unknown host key"
+// in the language the app shows.
+//
+// Status bar when the server's host key is not in known_hosts. The
+// connection stopped; on the first connection a dialog asks whether to
+// trust the key.
+func ConnHostKeyUnknown() string { return In(i18n.Locale()).ConnHostKeyUnknown() }
+
+// ConnHostKeyUnknown says "Unknown host key"
+// in the language of msgs.
+//
+// Status bar when the server's host key is not in known_hosts. The
+// connection stopped; on the first connection a dialog asks whether to
+// trust the key.
+func (msgs Messages) ConnHostKeyUnknown() string {
+	return Catalog.Format(msgs.locale, "connHostKeyUnknown", nil)
+}
+
+// ConnHostKeyChanged says "Host key changed"
+// in the language the app shows.
+//
+// Status bar when the server's host key differs from the one in
+// known_hosts, which may mean someone intercepts the connection. There is
+// no button to accept it.
+func ConnHostKeyChanged() string { return In(i18n.Locale()).ConnHostKeyChanged() }
+
+// ConnHostKeyChanged says "Host key changed"
+// in the language of msgs.
+//
+// Status bar when the server's host key differs from the one in
+// known_hosts, which may mean someone intercepts the connection. There is
+// no button to accept it.
+func (msgs Messages) ConnHostKeyChanged() string {
+	return Catalog.Format(msgs.locale, "connHostKeyChanged", nil)
+}
+
+// ConnPassphraseMissing says "No passphrase given for the private key"
+// in the language the app shows.
+//
+// Status bar after the user cancelled the private key passphrase dialog:
+// the connection stopped. Never retried automatically.
+func ConnPassphraseMissing() string { return In(i18n.Locale()).ConnPassphraseMissing() }
+
+// ConnPassphraseMissing says "No passphrase given for the private key"
+// in the language of msgs.
+//
+// Status bar after the user cancelled the private key passphrase dialog:
+// the connection stopped. Never retried automatically.
+func (msgs Messages) ConnPassphraseMissing() string {
+	return Catalog.Format(msgs.locale, "connPassphraseMissing", nil)
+}
+
+// ConnPassphraseWrong says "Incorrect private key passphrase"
+// in the language the app shows.
+//
+// Status bar after an incorrect passphrase was entered three times: the
+// connection stopped. Never retried automatically.
+func ConnPassphraseWrong() string { return In(i18n.Locale()).ConnPassphraseWrong() }
+
+// ConnPassphraseWrong says "Incorrect private key passphrase"
+// in the language of msgs.
+//
+// Status bar after an incorrect passphrase was entered three times: the
+// connection stopped. Never retried automatically.
+func (msgs Messages) ConnPassphraseWrong() string {
+	return Catalog.Format(msgs.locale, "connPassphraseWrong", nil)
+}
+
+// ConnDetailHost says "Host"
+// in the language the app shows.
+//
+// Connection details dialog: label of the host chosen.
+func ConnDetailHost() string { return In(i18n.Locale()).ConnDetailHost() }
+
+// ConnDetailHost says "Host"
+// in the language of msgs.
+//
+// Connection details dialog: label of the host chosen.
+func (msgs Messages) ConnDetailHost() string {
+	return Catalog.Format(msgs.locale, "connDetailHost", nil)
+}
+
+// ConnDetailAddress says "Address"
+// in the language the app shows.
+//
+// Connection details dialog: label of user@host:port as the ssh config
+// resolves the host.
+func ConnDetailAddress() string { return In(i18n.Locale()).ConnDetailAddress() }
+
+// ConnDetailAddress says "Address"
+// in the language of msgs.
+//
+// Connection details dialog: label of user@host:port as the ssh config
+// resolves the host.
+func (msgs Messages) ConnDetailAddress() string {
+	return Catalog.Format(msgs.locale, "connDetailAddress", nil)
+}
+
+// ConnDetailTime says "Time"
+// in the language the app shows.
+//
+// Connection details dialog: label of when the connection failed.
+func ConnDetailTime() string { return In(i18n.Locale()).ConnDetailTime() }
+
+// ConnDetailTime says "Time"
+// in the language of msgs.
+//
+// Connection details dialog: label of when the connection failed.
+func (msgs Messages) ConnDetailTime() string {
+	return Catalog.Format(msgs.locale, "connDetailTime", nil)
+}
+
+// ConnDetailTechnical says "Technical details"
+// in the language the app shows.
+//
+// Connection details dialog: caption above the SSH library's error message,
+// in English, which the user can select and copy.
+func ConnDetailTechnical() string { return In(i18n.Locale()).ConnDetailTechnical() }
+
+// ConnDetailTechnical says "Technical details"
+// in the language of msgs.
+//
+// Connection details dialog: caption above the SSH library's error message,
+// in English, which the user can select and copy.
+func (msgs Messages) ConnDetailTechnical() string {
+	return Catalog.Format(msgs.locale, "connDetailTechnical", nil)
+}
+
+// ConnDetailClose says "Close"
+// in the language the app shows.
+//
+// Button closing the connection details dialog.
+func ConnDetailClose() string { return In(i18n.Locale()).ConnDetailClose() }
+
+// ConnDetailClose says "Close"
+// in the language of msgs.
+//
+// Button closing the connection details dialog.
+func (msgs Messages) ConnDetailClose() string {
+	return Catalog.Format(msgs.locale, "connDetailClose", nil)
+}
+
+// HostKeyTrustTitle says "Verify the host key of {host}"
+// in the language the app shows.
+//
+// Title of the dialog shown when a server's host key is not in known_hosts
+// yet. host is the SSH host alias.
+func HostKeyTrustTitle(host string) string { return In(i18n.Locale()).HostKeyTrustTitle(host) }
+
+// HostKeyTrustTitle says "Verify the host key of {host}"
+// in the language of msgs.
+//
+// Title of the dialog shown when a server's host key is not in known_hosts
+// yet. host is the SSH host alias.
+func (msgs Messages) HostKeyTrustTitle(host string) string {
+	return Catalog.Format(msgs.locale, "hostKeyTrustTitle", map[string]any{"host": host})
+}
+
+// HostKeyTrustBody says "Phroura doesn't know this server's key yet: it isn't in known_hosts. Check the fingerprint below with the server's ad…"
+// in the language the app shows.
+//
+// Body of the unknown host key dialog.
+func HostKeyTrustBody() string { return In(i18n.Locale()).HostKeyTrustBody() }
+
+// HostKeyTrustBody says "Phroura doesn't know this server's key yet: it isn't in known_hosts. Check the fingerprint below with the server's ad…"
+// in the language of msgs.
+//
+// Body of the unknown host key dialog.
+func (msgs Messages) HostKeyTrustBody() string {
+	return Catalog.Format(msgs.locale, "hostKeyTrustBody", nil)
+}
+
+// HostKeyStrict says "Your ssh config sets StrictHostKeyChecking yes for this host, so Phroura won't add it. Check the key and add it with …"
+// in the language the app shows.
+//
+// Unknown host key dialog, in place of the trust button, when the user's
+// ssh config forbids adding new hosts. StrictHostKeyChecking is an
+// ssh_config keyword; keep it.
+func HostKeyStrict() string { return In(i18n.Locale()).HostKeyStrict() }
+
+// HostKeyStrict says "Your ssh config sets StrictHostKeyChecking yes for this host, so Phroura won't add it. Check the key and add it with …"
+// in the language of msgs.
+//
+// Unknown host key dialog, in place of the trust button, when the user's
+// ssh config forbids adding new hosts. StrictHostKeyChecking is an
+// ssh_config keyword; keep it.
+func (msgs Messages) HostKeyStrict() string {
+	return Catalog.Format(msgs.locale, "hostKeyStrict", nil)
+}
+
+// HostKeyNoFile says "UserKnownHostsFile is none for this host: there is no file to add the key to."
+// in the language the app shows.
+//
+// Unknown host key dialog, in place of the trust button, when known_hosts
+// is turned off for the host. UserKnownHostsFile is an ssh_config keyword;
+// keep it.
+func HostKeyNoFile() string { return In(i18n.Locale()).HostKeyNoFile() }
+
+// HostKeyNoFile says "UserKnownHostsFile is none for this host: there is no file to add the key to."
+// in the language of msgs.
+//
+// Unknown host key dialog, in place of the trust button, when known_hosts
+// is turned off for the host. UserKnownHostsFile is an ssh_config keyword;
+// keep it.
+func (msgs Messages) HostKeyNoFile() string {
+	return Catalog.Format(msgs.locale, "hostKeyNoFile", nil)
+}
+
+// HostKeyJump says "Jump host"
+// in the language the app shows.
+//
+// Host key dialog: label of the ProxyJump host whose key it is, shown when
+// it is not the destination's.
+func HostKeyJump() string { return In(i18n.Locale()).HostKeyJump() }
+
+// HostKeyJump says "Jump host"
+// in the language of msgs.
+//
+// Host key dialog: label of the ProxyJump host whose key it is, shown when
+// it is not the destination's.
+func (msgs Messages) HostKeyJump() string {
+	return Catalog.Format(msgs.locale, "hostKeyJump", nil)
+}
+
+// HostKeyName says "Host name"
+// in the language the app shows.
+//
+// Host key dialog: label of the host name the key is filed under in
+// known_hosts: host, [host]:port, or the HostKeyAlias.
+func HostKeyName() string { return In(i18n.Locale()).HostKeyName() }
+
+// HostKeyName says "Host name"
+// in the language of msgs.
+//
+// Host key dialog: label of the host name the key is filed under in
+// known_hosts: host, [host]:port, or the HostKeyAlias.
+func (msgs Messages) HostKeyName() string {
+	return Catalog.Format(msgs.locale, "hostKeyName", nil)
+}
+
+// HostKeyType says "Key type"
+// in the language the app shows.
+//
+// Host key dialog: label of the key's algorithm, such as ssh-ed25519.
+func HostKeyType() string { return In(i18n.Locale()).HostKeyType() }
+
+// HostKeyType says "Key type"
+// in the language of msgs.
+//
+// Host key dialog: label of the key's algorithm, such as ssh-ed25519.
+func (msgs Messages) HostKeyType() string {
+	return Catalog.Format(msgs.locale, "hostKeyType", nil)
+}
+
+// HostKeyFingerprint says "Fingerprint"
+// in the language the app shows.
+//
+// Host key dialog: label of the key's SHA256 fingerprint.
+func HostKeyFingerprint() string { return In(i18n.Locale()).HostKeyFingerprint() }
+
+// HostKeyFingerprint says "Fingerprint"
+// in the language of msgs.
+//
+// Host key dialog: label of the key's SHA256 fingerprint.
+func (msgs Messages) HostKeyFingerprint() string {
+	return Catalog.Format(msgs.locale, "hostKeyFingerprint", nil)
+}
+
+// HostKeyFile says "Saved to"
+// in the language the app shows.
+//
+// Unknown host key dialog: label of the known_hosts file trusting adds the
+// key to.
+func HostKeyFile() string { return In(i18n.Locale()).HostKeyFile() }
+
+// HostKeyFile says "Saved to"
+// in the language of msgs.
+//
+// Unknown host key dialog: label of the known_hosts file trusting adds the
+// key to.
+func (msgs Messages) HostKeyFile() string {
+	return Catalog.Format(msgs.locale, "hostKeyFile", nil)
+}
+
+// HostKeyKnownAt says "Old key"
+// in the language the app shows.
+//
+// Changed host key dialog: label of the known_hosts file and line holding
+// the key that no longer matches.
+func HostKeyKnownAt() string { return In(i18n.Locale()).HostKeyKnownAt() }
+
+// HostKeyKnownAt says "Old key"
+// in the language of msgs.
+//
+// Changed host key dialog: label of the known_hosts file and line holding
+// the key that no longer matches.
+func (msgs Messages) HostKeyKnownAt() string {
+	return Catalog.Format(msgs.locale, "hostKeyKnownAt", nil)
+}
+
+// HostKeyKnownLine says "{file}, line {line}"
+// in the language the app shows.
+//
+// Changed host key dialog: where the old key is. file is a local path.
+func HostKeyKnownLine(file string, line int) string {
+	return In(i18n.Locale()).HostKeyKnownLine(file, line)
+}
+
+// HostKeyKnownLine says "{file}, line {line}"
+// in the language of msgs.
+//
+// Changed host key dialog: where the old key is. file is a local path.
+func (msgs Messages) HostKeyKnownLine(file string, line int) string {
+	return Catalog.Format(msgs.locale, "hostKeyKnownLine", map[string]any{"file": file, "line": line})
+}
+
+// HostKeyTrust says "Trust and connect"
+// in the language the app shows.
+//
+// Unknown host key dialog: button adding the key to known_hosts and
+// connecting again.
+func HostKeyTrust() string { return In(i18n.Locale()).HostKeyTrust() }
+
+// HostKeyTrust says "Trust and connect"
+// in the language of msgs.
+//
+// Unknown host key dialog: button adding the key to known_hosts and
+// connecting again.
+func (msgs Messages) HostKeyTrust() string {
+	return Catalog.Format(msgs.locale, "hostKeyTrust", nil)
+}
+
+// HostKeyTrusting says "Saving…"
+// in the language the app shows.
+//
+// Unknown host key dialog: the trust button while the key is written.
+func HostKeyTrusting() string { return In(i18n.Locale()).HostKeyTrusting() }
+
+// HostKeyTrusting says "Saving…"
+// in the language of msgs.
+//
+// Unknown host key dialog: the trust button while the key is written.
+func (msgs Messages) HostKeyTrusting() string {
+	return Catalog.Format(msgs.locale, "hostKeyTrusting", nil)
+}
+
+// HostKeyTrustFailed says "Couldn't write {file}"
+// in the language the app shows.
+//
+// Unknown host key dialog: writing the key failed. file is a local path.
+func HostKeyTrustFailed(file string) string { return In(i18n.Locale()).HostKeyTrustFailed(file) }
+
+// HostKeyTrustFailed says "Couldn't write {file}"
+// in the language of msgs.
+//
+// Unknown host key dialog: writing the key failed. file is a local path.
+func (msgs Messages) HostKeyTrustFailed(file string) string {
+	return Catalog.Format(msgs.locale, "hostKeyTrustFailed", map[string]any{"file": file})
+}
+
+// HostKeyChangedTitle says "The host key of {host} changed"
+// in the language the app shows.
+//
+// Title of the dialog explaining a changed host key. host is the SSH host
+// alias.
+func HostKeyChangedTitle(host string) string { return In(i18n.Locale()).HostKeyChangedTitle(host) }
+
+// HostKeyChangedTitle says "The host key of {host} changed"
+// in the language of msgs.
+//
+// Title of the dialog explaining a changed host key. host is the SSH host
+// alias.
+func (msgs Messages) HostKeyChangedTitle(host string) string {
+	return Catalog.Format(msgs.locale, "hostKeyChangedTitle", map[string]any{"host": host})
+}
+
+// HostKeyChangedBody says "The server presented a different key from the one in known_hosts. It may have been reinstalled or given a new key, or…"
+// in the language the app shows.
+//
+// Body of the changed host key dialog. Phroura offers no button to accept
+// the new key.
+func HostKeyChangedBody() string { return In(i18n.Locale()).HostKeyChangedBody() }
+
+// HostKeyChangedBody says "The server presented a different key from the one in known_hosts. It may have been reinstalled or given a new key, or…"
+// in the language of msgs.
+//
+// Body of the changed host key dialog. Phroura offers no button to accept
+// the new key.
+func (msgs Messages) HostKeyChangedBody() string {
+	return Catalog.Format(msgs.locale, "hostKeyChangedBody", nil)
+}
+
+// PassphraseTitle says "Private key passphrase"
+// in the language the app shows.
+//
+// Title of the dialog asking for an encrypted private key's passphrase
+// while connecting.
+func PassphraseTitle() string { return In(i18n.Locale()).PassphraseTitle() }
+
+// PassphraseTitle says "Private key passphrase"
+// in the language of msgs.
+//
+// Title of the dialog asking for an encrypted private key's passphrase
+// while connecting.
+func (msgs Messages) PassphraseTitle() string {
+	return Catalog.Format(msgs.locale, "passphraseTitle", nil)
+}
+
+// PassphraseBody says "This private key is protected by a passphrase. Enter it to unlock the key; it stays unlocked in memory until Phroura …"
+// in the language the app shows.
+//
+// Body of the passphrase dialog, above the key's path and the server.
+func PassphraseBody() string { return In(i18n.Locale()).PassphraseBody() }
+
+// PassphraseBody says "This private key is protected by a passphrase. Enter it to unlock the key; it stays unlocked in memory until Phroura …"
+// in the language of msgs.
+//
+// Body of the passphrase dialog, above the key's path and the server.
+func (msgs Messages) PassphraseBody() string {
+	return Catalog.Format(msgs.locale, "passphraseBody", nil)
+}
+
+// PassphraseKey says "Key"
+// in the language the app shows.
+//
+// Passphrase dialog: label of the private key file's local path.
+func PassphraseKey() string { return In(i18n.Locale()).PassphraseKey() }
+
+// PassphraseKey says "Key"
+// in the language of msgs.
+//
+// Passphrase dialog: label of the private key file's local path.
+func (msgs Messages) PassphraseKey() string {
+	return Catalog.Format(msgs.locale, "passphraseKey", nil)
+}
+
+// PassphraseLabel says "Passphrase"
+// in the language the app shows.
+//
+// Passphrase dialog: label of the masked field.
+func PassphraseLabel() string { return In(i18n.Locale()).PassphraseLabel() }
+
+// PassphraseLabel says "Passphrase"
+// in the language of msgs.
+//
+// Passphrase dialog: label of the masked field.
+func (msgs Messages) PassphraseLabel() string {
+	return Catalog.Format(msgs.locale, "passphraseLabel", nil)
+}
+
+// PassphraseWrong says "Incorrect passphrase. Try again."
+// in the language the app shows.
+//
+// Passphrase dialog: the last passphrase was incorrect.
+func PassphraseWrong() string { return In(i18n.Locale()).PassphraseWrong() }
+
+// PassphraseWrong says "Incorrect passphrase. Try again."
+// in the language of msgs.
+//
+// Passphrase dialog: the last passphrase was incorrect.
+func (msgs Messages) PassphraseWrong() string {
+	return Catalog.Format(msgs.locale, "passphraseWrong", nil)
+}
+
+// PassphraseUnlock says "Unlock"
+// in the language the app shows.
+//
+// Passphrase dialog: button sending the passphrase.
+func PassphraseUnlock() string { return In(i18n.Locale()).PassphraseUnlock() }
+
+// PassphraseUnlock says "Unlock"
+// in the language of msgs.
+//
+// Passphrase dialog: button sending the passphrase.
+func (msgs Messages) PassphraseUnlock() string {
+	return Catalog.Format(msgs.locale, "passphraseUnlock", nil)
+}
+
+// PassphraseChecking says "Unlocking…"
+// in the language the app shows.
+//
+// Passphrase dialog: the unlock button while the key is being decrypted,
+// which can take a second.
+func PassphraseChecking() string { return In(i18n.Locale()).PassphraseChecking() }
+
+// PassphraseChecking says "Unlocking…"
+// in the language of msgs.
+//
+// Passphrase dialog: the unlock button while the key is being decrypted,
+// which can take a second.
+func (msgs Messages) PassphraseChecking() string {
+	return Catalog.Format(msgs.locale, "passphraseChecking", nil)
 }
 
 // ConnUnreachable says "Can't reach {host}"

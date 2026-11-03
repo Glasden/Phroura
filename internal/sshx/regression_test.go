@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -26,7 +27,7 @@ func TestDialPasswordOnlyAuthentication(t *testing.T) {
 	srv.start()
 	writeFile(t, f.khPath, knownHostsLine(srv.addr, host.PublicKey()))
 	cfg := f.parse(t, f.hostBlock("srv", srv, "IdentityFile none"))
-	_, err := Dial(testCtx(t), cfg, cfg.Lookup("srv"), DialOptions{Timeout: 3 * time.Second, Passphrase: func(string) ([]byte, error) { t.Error("publickey callback should not run"); return nil, nil }})
+	_, err := Dial(testCtx(t), cfg, cfg.Lookup("srv"), DialOptions{Timeout: 3 * time.Second, Passphrase: func(PassphraseRequest) ([]byte, error) { t.Error("publickey callback should not run"); return nil, nil }})
 	var auth *AuthenticationError
 	var handshake *HandshakeError
 	if !errors.As(err, &auth) || errors.As(err, &handshake) || Retryable(err) || len(auth.Files) != 0 {
@@ -157,8 +158,13 @@ func TestPassphraseBytesClearedOnCallbackError(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "encrypted")
 	writeEncryptedKey(t, file)
 	pass := []byte("synthetic-secret-sentinel")
-	ids := identities{ctx: context.Background(), passphrase: func(string) ([]byte, error) { return pass, errors.New("prompt failed") }}
-	signer, reason := ids.loadFile(file)
+	ids := identities{ctx: context.Background(), passphrase: func(PassphraseRequest) ([]byte, error) { return pass, errors.New("prompt failed") }}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, reason := ids.decrypt(file, data, [32]byte{}, 0)
+	clear(data)
 	if signer != nil || reason != reasonNoPassphrase {
 		t.Fatal("expected passphrase callback failure")
 	}
@@ -170,7 +176,9 @@ func TestPassphraseBytesClearedOnCallbackError(t *testing.T) {
 func TestDialRekeyDuringPassphraseFailure(t *testing.T) {
 	f := newFixture(t)
 	enc := filepath.Join(f.home, "encrypted")
-	pub := writeEncryptedKey(t, enc)
+	// No clear public key: the prompt must run during loading, before a
+	// pending rekey can block the public-key acceptance reply.
+	pub := writeLegacyEncryptedKey(t, enc, false)
 	_, host := newEd25519Signer(t)
 	srv := newTestServer(t, pub, host)
 	srv.config.RekeyThreshold = 256
@@ -199,7 +207,7 @@ func TestDialRekeyDuringPassphraseFailure(t *testing.T) {
 				}
 				return nil
 			},
-			Passphrase: func(string) ([]byte, error) {
+			Passphrase: func(PassphraseRequest) ([]byte, error) {
 				select {
 				case <-rekey:
 				case <-time.After(5 * time.Second):

@@ -51,17 +51,20 @@ func (c *KeyCache) get(file string, hash [32]byte) (ssh.Signer, uint64) {
 	return nil, c.generation
 }
 
-func (c *KeyCache) put(file string, hash [32]byte, signer ssh.Signer, generation uint64) {
+// put reports whether the signer was stored: not without a cache, or after
+// a Clear since the matching get.
+func (c *KeyCache) put(file string, hash [32]byte, signer ssh.Signer, generation uint64) bool {
 	if c == nil {
-		return
+		return false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.generation != generation {
-		return
+		return false
 	}
 	if c.data == nil {
 		c.data = &keyCacheData{entries: make(map[string]cachedKey)}
 	}
 	c.data.entries[file] = cachedKey{hash: hash, signer: signer}
+	return true
 }

@@ -33,6 +33,19 @@ type UnknownHostError struct {
 	KeyType string
 	// Fingerprint is the SHA256 fingerprint of that key ("SHA256:...").
 	Fingerprint string
+	// Key is the presented key, or the certified key of an unverified host
+	// certificate: what AddKnownHost writes.
+	Key ssh.PublicKey
+	// File is the first UserKnownHostsFile, else ~/.ssh/known_hosts.
+	// Empty means the first entry is "none", or a custom callback is used.
+	File string
+	// Jump is the ProxyJump host's alias when the key is a jump host's,
+	// "" for the destination's.
+	Jump string
+	// Strict is set when ssh_config says StrictHostKeyChecking yes for the
+	// hop: the user asked never to add a host, so the UI offers no trust
+	// (ADR-0012).
+	Strict bool
 }
 
 func (e *UnknownHostError) Error() string {
@@ -47,6 +60,45 @@ func (e *UnknownHostError) Error() string {
 		e.Host, e.KeyType, e.Fingerprint, args)
 }
 
+// AddKnownHost appends the key of e to e.File as one known_hosts line
+// in OpenSSH's format (host names not hashed), creating the file and its
+// directory when missing. It never rewrites what the file holds.
+func AddKnownHost(e *UnknownHostError) error {
+	if e == nil || e.Key == nil || e.File == "" || e.Host == "" {
+		return errors.New("ssh: incomplete unknown host; cannot add known_hosts entry")
+	}
+	if err := os.MkdirAll(filepath.Dir(e.File), 0o700); err != nil {
+		return fmt.Errorf("ssh: add known host: %w", err)
+	}
+	// Read only the last byte; O_APPEND on the writer preserves existing data.
+	prefix := ""
+	r, err := os.Open(e.File)
+	if err == nil {
+		info, statErr := r.Stat()
+		if statErr != nil {
+			r.Close()
+			return fmt.Errorf("ssh: add known host: %w", statErr)
+		}
+		if info.Size() > 0 {
+			var last [1]byte
+			_, err = r.ReadAt(last[:], info.Size()-1)
+			if err == nil && last[0] != '\n' {
+				prefix = "\n"
+			}
+		}
+		r.Close()
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("ssh: add known host: %w", err)
+	}
+	f, err := os.OpenFile(e.File, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("ssh: add known host: %w", err)
+	}
+	_, writeErr := f.WriteString(prefix + knownhosts.Line([]string{e.Host}, e.Key) + "\n")
+	return errors.Join(writeErr, f.Close())
+}
+
 // HostKeyMismatchError reports a server whose key differs from the one
 // known_hosts has for it. It may mean a man-in-the-middle attack.
 type HostKeyMismatchError struct {
@@ -59,6 +111,9 @@ type HostKeyMismatchError struct {
 	// KnownFile and KnownLine locate the known key that did not match.
 	KnownFile string
 	KnownLine int
+	// Jump is the ProxyJump host's alias when the key is a jump host's,
+	// "" for the destination's.
+	Jump string
 }
 
 func (e *HostKeyMismatchError) Error() string {
@@ -111,7 +166,11 @@ func newHostKeyCheck(addr string, files []string) (*hostKeyCheck, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ssh: known_hosts: %w", err)
 	}
-	db := &knownHosts{kh: kh, authorities: authorities}
+	file := ""
+	if len(files) > 0 && !strings.EqualFold(files[0], "none") {
+		file = files[0]
+	}
+	db := &knownHosts{kh: kh, authorities: authorities, file: file}
 	return &hostKeyCheck{
 		callback:   db.check,
 		algorithms: hostKeyAlgorithms(db.entries(addr)),
@@ -137,6 +196,7 @@ type lineRef struct {
 // that matches the host, CA keys included, so without this a host covered
 // only by a CA would look like a host whose key changed.
 type knownHosts struct {
+	file        string
 	kh          ssh.HostKeyCallback
 	authorities map[lineRef]bool
 }
@@ -283,7 +343,7 @@ func (db *knownHosts) translate(err error, hostname string, key ssh.PublicKey) e
 		// unknown when it presents a plain key.
 		known := db.hostKeys(keyErr.Want)
 		if len(known) == 0 {
-			return &UnknownHostError{Host: host, KeyType: key.Type(), Fingerprint: fp}
+			return &UnknownHostError{Host: host, KeyType: key.Type(), Fingerprint: fp, Key: key, File: db.file}
 		}
 		// Report the known key of the presented type: that is the one that
 		// changed. Otherwise the first known key.

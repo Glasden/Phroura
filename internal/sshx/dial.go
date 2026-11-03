@@ -23,16 +23,27 @@ const (
 	MaxJumpHosts = 8
 )
 
+// PassphraseRequest is one ask for an encrypted identity file's passphrase.
+type PassphraseRequest struct {
+	File    string // the key file's local path
+	Target  string // user@host:port of the hop
+	Attempt int    // 1 for the first ask; 2 and 3 after an incorrect passphrase
+}
+
 // DialOptions are the per-connection settings that do not come from
 // ssh_config.
 type DialOptions struct {
 	// Passphrase returns the passphrase of an encrypted identity file. It
 	// runs on a goroutine of its own (never the UI thread; the calls of one
 	// Dial never overlap) while the handshake timeout is suspended.
-	// Returning an error or an empty passphrase skips the file. The
+	// Returning an error or an empty passphrase cancels use of the key. The
 	// returned slice is zeroed after use. When the dial's ctx is done, Dial
 	// returns without waiting for the answer. Nil skips encrypted files.
-	Passphrase func(file string) ([]byte, error)
+	// Accessible public keys are offered first; canceling an accepted key
+	// aborts with PassphraseError. Old PEM without .pub prompts during loading
+	// instead, and cancellation skips that file. Incorrect answers get up to
+	// three attempts.
+	Passphrase func(PassphraseRequest) ([]byte, error)
 	// Keys optionally retains decrypted encrypted keys across dials. Nil disables
 	// caching. Share one cache across the initial dial and reconnects.
 	Keys *KeyCache
@@ -100,6 +111,19 @@ func Dial(ctx context.Context, cfg *Config, hc HostConfig, opts DialOptions) (*s
 		}
 	}
 
+	// A server closing the connection after a passphrase unlocked a key
+	// is most likely sshd's LoginGraceTime (2 minutes by default, often
+	// less) running out while the user typed. The key is in the KeyCache
+	// now: one more dial asks for nothing, as if the user had been quick.
+	hop := func(via *ssh.Client, h HostConfig, jump string) (ssh.Conn, <-chan ssh.NewChannel, <-chan *ssh.Request, error) {
+		conn, chans, reqs, err := dialHop(ctx, via, h, jump, home, opts)
+		var auth *AuthenticationError
+		if errors.As(err, &auth) && auth.unlocked {
+			return dialHop(ctx, via, h, jump, home, opts)
+		}
+		return conn, chans, reqs, err
+	}
+
 	var jumps []*ssh.Client
 	closeJumps := func() {
 		for i := len(jumps) - 1; i >= 0; i-- {
@@ -108,7 +132,7 @@ func Dial(ctx context.Context, cfg *Config, hc HostConfig, opts DialOptions) (*s
 	}
 	var via *ssh.Client
 	for i, h := range hops {
-		conn, chans, reqs, err := dialHop(ctx, via, h, home, opts)
+		conn, chans, reqs, err := hop(via, h, h.Alias)
 		if err != nil {
 			closeJumps()
 			return nil, fmt.Errorf("ssh: jump host %d of %d (%s): %w", i+1, len(hops), h.Alias, err)
@@ -116,7 +140,7 @@ func Dial(ctx context.Context, cfg *Config, hc HostConfig, opts DialOptions) (*s
 		via = ssh.NewClient(conn, chans, reqs)
 		jumps = append(jumps, via)
 	}
-	conn, chans, reqs, err := dialHop(ctx, via, hc, home, opts)
+	conn, chans, reqs, err := hop(via, hc, "")
 	if err != nil {
 		closeJumps()
 		return nil, err
@@ -169,7 +193,7 @@ func normalize(hc HostConfig) HostConfig {
 
 // dialHop opens the transport to hc, directly (via == nil) or through via,
 // and runs the SSH handshake on it.
-func dialHop(ctx context.Context, via *ssh.Client, hc HostConfig, home string, opts DialOptions) (ssh.Conn, <-chan ssh.NewChannel, <-chan *ssh.Request, error) {
+func dialHop(ctx context.Context, via *ssh.Client, hc HostConfig, jump, home string, opts DialOptions) (ssh.Conn, <-chan ssh.NewChannel, <-chan *ssh.Request, error) {
 	// known_hosts names are lower case (OpenSSH lowercases host names).
 	addr := net.JoinHostPort(strings.ToLower(hc.HostName), strconv.Itoa(hc.Port))
 	keyAddr := addr
@@ -236,36 +260,58 @@ func dialHop(ctx context.Context, via *ssh.Client, hc HostConfig, home string, o
 			return conn.Close()
 		}
 	}
-	guard := newHandshakeGuard(ctx, closeConn, time.Until(deadline))
+	handshakeCtx, stopHandshake := context.WithCancel(ctx)
+	defer stopHandshake()
+	guard := newHandshakeGuard(ctx, func() error {
+		stopHandshake() // Agent I/O must stop along with the SSH transport.
+		return closeConn()
+	}, time.Until(deadline))
 	files := hc.IdentityFiles
 	if len(files) == 0 {
 		files = defaultIdentityFiles(home)
 	}
 	ids := &identities{
-		ctx:        ctx,
-		target:     target,
-		files:      files,
-		passphrase: opts.Passphrase,
-		keys:       opts.Keys,
-		pause:      guard.pause,
-		resume:     guard.resume,
+		ctx:            handshakeCtx,
+		agentPath:      identityAgentPath(hc.IdentityAgent),
+		identitiesOnly: hc.IdentitiesOnly,
+		target:         target,
+		files:          files,
+		passphrase:     opts.Passphrase,
+		keys:           opts.Keys,
+		pause:          guard.pause,
+		resume:         guard.resume,
 	}
+	defer ids.closeAgent()
 	// Rekeys run on x/crypto's transport goroutine, even while authentication
 	// is returning an error. All accesses to this progress record need the lock.
 	var hostMu sync.Mutex
 	var hostErr error
 	var authStarted bool
 	config := &ssh.ClientConfig{
-		User: hc.User,
-		Auth: []ssh.AuthMethod{ssh.PublicKeysCallback(ids.callback)},
+		User:         hc.User,
+		AuthCallback: ids.nextAuth,
 		HostKeyCallback: func(_ string, remote net.Addr, key ssh.PublicKey) error {
 			err := hostKey.callback(keyAddr, remote, key)
 			var unknown *UnknownHostError
-			if hc.HostKeyAlias != "" && errors.As(err, &unknown) {
-				// Keep the configured route in the suggested command, including
-				// ProxyJump. A callback may reuse its error, so copy it first.
+			var mismatch *HostKeyMismatchError
+			switch {
+			case errors.As(err, &unknown):
+				// A callback may reuse its error, so copy it first.
 				detail := *unknown
-				detail.SSHAlias = hc.Alias
+				if hc.HostKeyAlias != "" {
+					// Keep the configured route in the suggested command,
+					// including ProxyJump.
+					detail.SSHAlias = hc.Alias
+				}
+				if opts.HostKeyCallback != nil {
+					detail.File = ""
+				}
+				detail.Jump = jump
+				detail.Strict = strings.EqualFold(hc.StrictHostKeyChecking, "yes")
+				err = &detail
+			case errors.As(err, &mismatch):
+				detail := *mismatch
+				detail.Jump = jump
 				err = &detail
 			}
 			hostMu.Lock()
@@ -299,6 +345,7 @@ func dialHop(ctx context.Context, via *ssh.Client, hc HostConfig, home string, o
 	keyErr, started := hostErr, authStarted
 	hostMu.Unlock()
 	var noID *NoIdentityError
+	var passphrase *PassphraseError
 	switch {
 	case canceled:
 		return nil, nil, nil, fmt.Errorf("ssh: connect to %s: %w", addr, ctx.Err())
@@ -306,12 +353,14 @@ func dialHop(ctx context.Context, via *ssh.Client, hc HostConfig, home string, o
 		return nil, nil, nil, keyErr
 	case timedOut:
 		return nil, nil, nil, &ConnectError{Addr: addr, Timeout: true, Duration: timeout, AuthStarted: started, Err: errors.Join(context.DeadlineExceeded, unwrapHandshake(err))}
+	case errors.As(ids.err, &passphrase):
+		return nil, nil, nil, passphrase
 	case errors.As(ids.err, &noID):
 		return nil, nil, nil, noID
 	case ids.err != nil:
 		return nil, nil, nil, fmt.Errorf("ssh: connect to %s: %w", addr, ids.err)
 	case started:
-		return nil, nil, nil, &AuthenticationError{Target: target, Files: ids.used, Err: unwrapHandshake(err)}
+		return nil, nil, nil, &AuthenticationError{Target: target, Files: ids.used, Err: unwrapHandshake(err), unlocked: ids.unlocked && closedByServer(err)}
 	default:
 		return nil, nil, nil, &HandshakeError{Addr: addr, Err: unwrapHandshake(err)}
 	}
@@ -333,6 +382,14 @@ func (e *HandshakeError) Error() string {
 }
 
 func (e *HandshakeError) Unwrap() error { return e.Err }
+
+// closedByServer reports a transport that ended without an SSH reason, as
+// when sshd exits on LoginGraceTime. A rejection or a disconnect message
+// (such as too many authentication failures) is not one.
+func closedByServer(err error) bool {
+	var op *net.OpError
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &op)
+}
 
 // unwrapHandshake strips x/crypto's "ssh: handshake failed:" prefix, which
 // the callers' messages already convey.

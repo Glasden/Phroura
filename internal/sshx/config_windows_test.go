@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+const testUnixPermissions = false
+
 // On Windows, a file written with / or \ separators, through %d or ~, must
 // expand to one spelling, so that duplicates are recognized.
 func TestLookupWindowsPathSeparators(t *testing.T) {

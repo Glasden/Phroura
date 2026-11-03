@@ -249,11 +249,67 @@ var screens = []screen{
 	{name: "start-failed", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := startModel(t, l, now)
-			m.Host = Host{Alias: "ora1", State: ConnDisconnected, Problem: ProblemHostKey}
+			m.Host = Host{Alias: "ora1", State: ConnDisconnected, Problem: ProblemAuth, Detail: authDetail(now)}
 			return m
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.HostsFailed(), tx.ConnHostKeyFailed()}
+			return []string{tx.HostsFailed(), tx.ConnAuthFailed(), tx.ConnDetails()}
+		}},
+	// Details of that failure, opened from the status bar (§9.10).
+	{name: "start-details", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := startModel(t, l, now)
+			m.Host = Host{Alias: "ora1", State: ConnDisconnected, Problem: ProblemAuth, Detail: authDetail(now)}
+			m.conn.details = true
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.ConnDetailHost(), tx.ConnDetailAddress(), tx.ConnDetailTechnical(), tx.ConnDetailClose(),
+				"ubuntu@127.0.0.1:2201"}
+		}},
+	// The first connection to a server whose key known_hosts lacks: the
+	// dialog asking to trust it opens by itself (ADR-0012).
+	{name: "start-hostkey", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := startModel(t, l, now)
+			m.Host = Host{Alias: "build-arm", State: ConnDisconnected, Problem: ProblemHostKey, Detail: &ConnDetail{
+				Target: "build-arm", Address: "ci@10.8.0.12:2200", At: now,
+				Key: &HostKeyDetail{Host: "[10.8.0.12]:2200", KeyType: "ssh-ed25519",
+					Fingerprint: "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s",
+					File:        `C:\Users\dev\.ssh\known_hosts`, Ask: true}}}
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.HostKeyTrustTitle("build-arm"), tx.HostKeyTrust(), tx.HostKeyFingerprint(), tx.ConnHostKeyUnknown(),
+				"SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s"}
+		}},
+	// A changed key: no way to accept it, only how to fix it (ADR-0012).
+	{name: "start-hostkey-changed", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := startModel(t, l, now)
+			m.Host = Host{Alias: "dev-hk", State: ConnDisconnected, Problem: ProblemHostKeyChanged, Detail: &ConnDetail{
+				Target: "dev-hk", Address: "root@203.0.113.6", At: now,
+				Message: `ssh: HOST KEY MISMATCH for 203.0.113.6: the server presented ssh-ed25519 SHA256:p6Q4dHdvVwX8yVKsXCeVz5GVZaxBp1s9QSrvqYaZ0gU, which differs from the key in C:\Users\dev\.ssh\known_hosts line 7; this may be a man-in-the-middle attack.`,
+				Key: &HostKeyDetail{Changed: true, Host: "203.0.113.6", KeyType: "ssh-ed25519",
+					Fingerprint: "SHA256:p6Q4dHdvVwX8yVKsXCeVz5GVZaxBp1s9QSrvqYaZ0gU",
+					File:        `C:\Users\dev\.ssh\known_hosts`, Line: 7}}}
+			m.conn.details = true
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.HostKeyChangedTitle("dev-hk"), tx.HostKeyKnownAt(), tx.ConnDetailClose()}
+		}},
+	// An encrypted key the server accepted, after an incorrect passphrase.
+	// The path is longer than the row: its middle gives way to the name.
+	{name: "start-passphrase", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := startModel(t, l, now)
+			m.Host = Host{Alias: "ora1", State: ConnConnecting, Passphrase: &PassphrasePrompt{
+				File: `C:\Users\dev\Documents\ssh-keys\work\id_ed25519_build`, Target: "ubuntu@127.0.0.1:2201", Retry: true}}
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.PassphraseTitle(), tx.PassphraseWrong(), tx.PassphraseUnlock(), tx.ConnNeedPassphrase()}
 		}},
 	// The title bar's host switcher open over the connected window.
 	{name: "switcher", w: 1440, h: 900,

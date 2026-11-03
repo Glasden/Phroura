@@ -22,6 +22,31 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
+// Keep every test independent of a developer's real agent.
+func TestMain(m *testing.M) {
+	if err := os.Setenv("SSH_AUTH_SOCK", ""); err != nil {
+		panic(err)
+	}
+	// Empty SSH_AUTH_SOCK still selects Windows' built-in pipe. Override
+	// that fallback with an absent temporary socket, never the real agent.
+	dir := ""
+	if defaultAgentPath() != "" {
+		var err error
+		dir, err = os.MkdirTemp("", "phroura-test-agent-")
+		if err != nil {
+			panic(err)
+		}
+		if err := os.Setenv("SSH_AUTH_SOCK", filepath.Join(dir, "absent.sock")); err != nil {
+			panic(err)
+		}
+	}
+	code := m.Run()
+	if dir != "" {
+		os.RemoveAll(dir)
+	}
+	os.Exit(code)
+}
+
 // newEd25519Signer generates an ed25519 key pair.
 func newEd25519Signer(t *testing.T) (ed25519.PrivateKey, ssh.Signer) {
 	t.Helper()
@@ -131,8 +156,9 @@ type testServer struct {
 	hostKeys []ssh.Signer
 	config   *ssh.ServerConfig
 
-	forward    bool // accept direct-tcpip
-	dropGlobal bool // never answer global requests
+	forward     bool   // accept direct-tcpip
+	forwardAddr string // optional in-process target, including tests of port 22
+	dropGlobal  bool   // never answer global requests
 
 	closed chan struct{} // one value per finished connection
 
@@ -302,7 +328,11 @@ func (s *testServer) directTCPIP(nc ssh.NewChannel) {
 		nc.Reject(ssh.ConnectionFailed, "bad payload")
 		return
 	}
-	target, err := net.Dial("tcp", net.JoinHostPort(p.Host, strconv.Itoa(int(p.Port))))
+	addr := net.JoinHostPort(p.Host, strconv.Itoa(int(p.Port)))
+	if s.forwardAddr != "" {
+		addr = s.forwardAddr
+	}
+	target, err := net.Dial("tcp", addr)
 	if err != nil {
 		nc.Reject(ssh.ConnectionFailed, err.Error())
 		return

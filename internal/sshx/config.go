@@ -40,9 +40,11 @@ type HostConfig struct {
 	// and tokens expanded and duplicates removed. Empty means "try the
 	// default key files". A "none" entry means no key file.
 	IdentityFiles []string
-	// IdentitiesOnly is recorded but has no effect until ssh-agent support
-	// exists.
+	// IdentitiesOnly restricts agent keys to the configured identity files.
 	IdentitiesOnly bool
+	// IdentityAgent selects an agent socket, "none", or "SSH_AUTH_SOCK".
+	// Empty uses SSH_AUTH_SOCK, then the platform default.
+	IdentityAgent string
 	// ProxyJump is the comma-separated list of jump hosts; "" or "none"
 	// means a direct connection.
 	ProxyJump string
@@ -101,6 +103,7 @@ const (
 	kwUser                  = "user"
 	kwPort                  = "port"
 	kwIdentityFile          = "identityfile"
+	kwIdentityAgent         = "identityagent"
 	kwIdentitiesOnly        = "identitiesonly"
 	kwProxyJump             = "proxyjump"
 	kwProxyCommand          = "proxycommand"
@@ -281,7 +284,7 @@ func isSpace(c byte) bool {
 // for keywords this package ignores.
 func parseValue(key string, args []string) (val any, known bool, err error) {
 	switch key {
-	case kwHostName, kwHostKeyAlias, kwUser, kwIdentityFile, kwStrictHostKeyChecking, kwProxyJump,
+	case kwHostName, kwHostKeyAlias, kwUser, kwIdentityFile, kwIdentityAgent, kwStrictHostKeyChecking, kwProxyJump,
 		kwPort, kwIdentitiesOnly, kwServerAliveInterval, kwServerAliveCountMax, kwConnectTimeout:
 		if len(args) != 1 {
 			return nil, true, fmt.Errorf("%s takes exactly one argument", key)
@@ -536,6 +539,8 @@ func (c *Config) lookup(alias, user string, port int) HostConfig {
 					hc.User = o.val.(string)
 				case kwPort:
 					hc.Port = o.val.(int)
+				case kwIdentityAgent:
+					hc.IdentityAgent = o.val.(string)
 				case kwIdentitiesOnly:
 					hc.IdentitiesOnly = o.val.(bool)
 				case kwProxyJump:
@@ -579,6 +584,20 @@ func (c *Config) lookup(alias, user string, port int) HostConfig {
 		home = c.home
 	}
 	tokens := pathTokens(home, hc)
+	switch {
+	case hc.IdentityAgent == "", strings.EqualFold(hc.IdentityAgent, "none"), hc.IdentityAgent == "SSH_AUTH_SOCK":
+	case strings.HasPrefix(hc.IdentityAgent, "$"):
+		name := strings.TrimPrefix(hc.IdentityAgent, "$")
+		if strings.HasPrefix(name, "{") && strings.HasSuffix(name, "}") {
+			name = name[1 : len(name)-1]
+		}
+		hc.IdentityAgent = os.Getenv(name)
+		if hc.IdentityAgent == "" {
+			hc.IdentityAgent = "none"
+		}
+	default:
+		hc.IdentityAgent = expandPath(hc.IdentityAgent, home, tokens)
+	}
 	for _, f := range identities {
 		f = expandPath(f, home, tokens)
 		if !slices.Contains(hc.IdentityFiles, f) {

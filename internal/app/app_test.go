@@ -502,7 +502,8 @@ func TestConnectionProblems(t *testing.T) {
 		err  error
 		want view.ConnProblem
 	}{
-		{&sshx.UnknownHostError{}, view.ProblemHostKey}, {&sshx.HostKeyMismatchError{}, view.ProblemHostKey},
+		{&sshx.UnknownHostError{}, view.ProblemHostKey}, {&sshx.HostKeyMismatchError{}, view.ProblemHostKeyChanged},
+		{&sshx.PassphraseError{Canceled: true}, view.ProblemPassphrase}, {&sshx.PassphraseError{}, view.ProblemPassphraseWrong},
 		{&sshx.AuthenticationError{}, view.ProblemAuth}, {&sshx.NoIdentityError{}, view.ProblemNoIdentity},
 		{&sshx.ConnectError{}, view.ProblemUnreachable}, {&sshx.HandshakeError{}, view.ProblemUnreachable},
 		{context.DeadlineExceeded, view.ProblemUnreachable}, {errors.New("ProxyCommand"), view.ProblemFailed},

@@ -11,6 +11,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -35,10 +36,14 @@ import (
 // files on the server, the sessions, the tunnels and the connection.
 const teardownTimeout = 8 * time.Second
 
+// windowStateTimeout bounds the wait for window-state.json's last save
+// after the window closed.
+const windowStateTimeout = 2 * time.Second
+
 func main() {
 	var o app.Options
 	flag.StringVar(&o.Host, "host", "", "connect to this host alias at start instead of the last one")
-	flag.StringVar(&o.Session, "session", "ph-home-1", "tmux session to attach, or to create when the server has none of that name")
+	flag.StringVar(&o.Session, "session", "ph-home-1", "tmux session to show first, created when the server has none of that name; without it, the tabs open last time on the host reopen")
 	flag.StringVar(&o.ConfigPath, "config", "", "ssh config file (default ~/.ssh/config)")
 	logPath := flag.String("log", "", "also write the log to this file")
 	flag.Parse()
@@ -46,6 +51,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: phroura [-host <target>] [-session name] [-config file] [-log file]")
 		os.Exit(2)
 	}
+	flag.Visit(func(f *flag.Flag) { o.SessionGiven = o.SessionGiven || f.Name == "session" })
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	if *logPath != "" {
 		f, err := os.OpenFile(*logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
@@ -70,10 +76,13 @@ func main() {
 	statePath := ""
 	var settings app.SettingsStore
 	settingsFile := ""
+	var windows *windowStates
 	if dir, err := mygo.App.Path(mygo.PathUserData); err != nil {
 		log.Printf("user data path unavailable (%T)", err)
 	} else {
 		statePath = filepath.Join(dir, "state.json")
+		windows = openWindowStates(filepath.Join(dir, "window-state.json"))
+		mygo.App.SetWindowStateStore(windows)
 		settingsPath := filepath.Join(dir, "settings.json")
 		store, err := localsettings.Open(settingsPath)
 		settings = store
@@ -92,6 +101,9 @@ func main() {
 			Height:    900,
 			MinWidth:  960,
 			MinHeight: 600,
+			// mygo keeps where the user left the window, its size and
+			// whether it was maximized, in window-state.json (§2.2).
+			StateKey: "main",
 			// The view draws the title bar (§2.1), under the system's
 			// window buttons.
 			TitleBarStyle:   mygo.TitleBarHidden,
@@ -122,6 +134,13 @@ func main() {
 	// then could finish: what waits for the server runs here, bounded
 	// (AGENTS.md pitfalls).
 	a.Teardown(teardownTimeout)
+	if windows != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), windowStateTimeout)
+		if err := windows.Close(ctx); err != nil {
+			log.Printf("window state save failed (%T)", err)
+		}
+		cancel()
+	}
 	if err != nil {
 		log.Fatal(err)
 	}

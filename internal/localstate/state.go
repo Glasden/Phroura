@@ -32,21 +32,55 @@ type SetupMemory struct {
 	Dismissed bool `json:"dismissed"`
 }
 
+// Layout is the window's panes as the user left them (DESIGN §2.2): the
+// widths dragged to, zero for the defaults, and which are hidden.
+type Layout struct {
+	Left        float32 `json:"left,omitempty"`
+	Right       float32 `json:"right,omitempty"`
+	LeftHidden  bool    `json:"leftHidden,omitempty"`
+	RightHidden bool    `json:"rightHidden,omitempty"`
+}
+
+// Tabs are a host's terminal tabs as the window last had them (DESIGN
+// §9.14): its tmux sessions in the tab bar's order and the one shown.
+type Tabs struct {
+	Sessions []string `json:"sessions"`
+	Shown    string   `json:"shown,omitempty"`
+}
+
 // MaxRecent bounds the list.
 const MaxRecent = 20
 
+// MaxTabs bounds the sessions remembered for a host, and maxTabHosts the
+// hosts tabs are remembered for.
+const (
+	MaxTabs     = 32
+	maxTabHosts = 64
+	maxPaneSize = 8192
+)
+
+// snapshot is what the writer saves. Its parts are never mutated after
+// publication, so changes after Close stay off disk.
+type snapshot struct {
+	recent []Host
+	setup  map[string]json.RawMessage
+	tabs   map[string]Tabs
+	layout *Layout
+}
+
 // State owns connection history and its background writer. Use Open to create it.
 type State struct {
-	mu           sync.Mutex
-	recent       []Host
-	pending      []Host // Immutable snapshots keep changes after Close off disk.
-	setup        map[string]json.RawMessage
-	pendingSetup map[string]json.RawMessage
-	dirty        bool
-	closing      bool
-	saveErr      error
-	wake         chan struct{}
-	done         chan struct{}
+	mu      sync.Mutex
+	recent  []Host
+	setup   map[string]json.RawMessage
+	tabs    map[string]Tabs
+	layout  *Layout
+	pending snapshot
+	dirty   bool
+	closing bool
+	saveErr error
+	wake    chan struct{}
+	done    chan struct{}
 
 	path     string
 	extra    map[string]json.RawMessage
@@ -77,7 +111,7 @@ func open(path string, write func(string, []byte) error) (*State, error) {
 	default:
 		err = s.decode(data)
 		if err != nil {
-			s.recent, s.extra, s.setup = nil, nil, nil
+			s.recent, s.extra, s.setup, s.tabs, s.layout = nil, nil, nil, nil, nil
 			s.corrupt = true
 			err = fmt.Errorf("decode local state: %w", err)
 		}
@@ -149,9 +183,36 @@ func (s *State) decode(data []byte) error {
 			}
 		}
 	}
-	delete(fields, "hostSetup")
-	delete(fields, "version")
-	delete(fields, "recentHosts")
+	// The layout and the tabs are conveniences: a value that does not
+	// read is dropped, not a reason to set the file aside as corrupt.
+	if raw, ok := fields["layout"]; ok {
+		var l Layout
+		if json.Unmarshal(raw, &l) == nil {
+			l = cleanLayout(l)
+			s.layout = &l
+		}
+	}
+	if raw, ok := fields["hostTabs"]; ok {
+		var entries map[string]Tabs
+		if json.Unmarshal(raw, &entries) == nil {
+			keys := slices.Sorted(maps.Keys(entries))
+			for _, key := range keys {
+				t, ok := cleanTabs(entries[key])
+				if !validTarget(key) || !ok {
+					continue
+				}
+				if s.tabs == nil {
+					s.tabs = map[string]Tabs{}
+				}
+				if _, exists := s.tabs[setupKey(key)]; !exists && len(s.tabs) < maxTabHosts {
+					s.tabs[setupKey(key)] = t
+				}
+			}
+		}
+	}
+	for _, k := range []string{"hostSetup", "layout", "hostTabs", "version", "recentHosts"} {
+		delete(fields, k)
+	}
 	s.extra = fields
 	return nil
 }
@@ -242,12 +303,120 @@ func (s *State) SetSetup(target string, m SetupMemory) {
 	s.schedule()
 }
 
+// Layout returns the panes as the user left them; ok is false when none
+// were kept.
+func (s *State) Layout() (l Layout, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.layout == nil {
+		return Layout{}, false
+	}
+	return *s.layout, true
+}
+
+// SetLayout keeps l, and schedules a save when it differs.
+func (s *State) SetLayout(l Layout) {
+	l = cleanLayout(l)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.layout != nil && *s.layout == l {
+		return
+	}
+	s.layout = &l
+	s.schedule()
+}
+
+// cleanLayout drops widths no window could show.
+func cleanLayout(l Layout) Layout {
+	for _, w := range []*float32{&l.Left, &l.Right} {
+		if !(*w > 0 && *w <= maxPaneSize) {
+			*w = 0
+		}
+	}
+	return l
+}
+
+// Tabs returns target's tabs (setupKey), none when nothing was kept.
+func (s *State) Tabs(target string) Tabs {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.tabs[setupKey(target)]
+	t.Sessions = slices.Clone(t.Sessions)
+	return t
+}
+
+// SetTabs keeps t for target, and schedules a save when it differs. Names
+// that are no tmux session's are left out; a Shown not among Sessions is
+// dropped.
+func (s *State) SetTabs(target string, t Tabs) {
+	if !validTarget(target) {
+		return
+	}
+	t, _ = cleanTabs(t)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := setupKey(target)
+	if old, ok := s.tabs[key]; ok && slices.Equal(old.Sessions, t.Sessions) && old.Shown == t.Shown {
+		return
+	}
+	tabs := maps.Clone(s.tabs)
+	if tabs == nil {
+		tabs = map[string]Tabs{}
+	}
+	tabs[key] = t
+	if len(tabs) > maxTabHosts {
+		// Hosts no longer recent go first, then any but this one.
+		recent := map[string]bool{key: true}
+		for _, h := range s.recent {
+			recent[setupKey(h.Target)] = true
+		}
+		for _, k := range slices.Sorted(maps.Keys(tabs)) {
+			if len(tabs) > maxTabHosts && !recent[k] {
+				delete(tabs, k)
+			}
+		}
+		for _, k := range slices.Sorted(maps.Keys(tabs)) {
+			if len(tabs) > maxTabHosts && k != key {
+				delete(tabs, k)
+			}
+		}
+	}
+	s.tabs = tabs
+	s.schedule()
+}
+
+// cleanTabs keeps the names a tmux session can have, once each, at most
+// MaxTabs; ok is false when t held a name that is none.
+func cleanTabs(t Tabs) (Tabs, bool) {
+	ok := true
+	var out Tabs
+	for _, name := range t.Sessions {
+		if !validSession(name) || slices.Contains(out.Sessions, name) || len(out.Sessions) == MaxTabs {
+			ok = false
+			continue
+		}
+		out.Sessions = append(out.Sessions, name)
+	}
+	if slices.Contains(out.Sessions, t.Shown) {
+		out.Shown = t.Shown
+	} else if t.Shown != "" {
+		ok = false
+	}
+	return out, ok
+}
+
+// validSession matches the terminal's check of a tmux session name.
+func validSession(name string) bool {
+	return name != "" && len(name) <= 255 && !strings.ContainsAny(name, ".:") &&
+		!strings.ContainsFunc(name, unicode.IsControl)
+}
+
 // schedule requires mu. Snapshots are never mutated after publication.
 func (s *State) schedule() {
 	if s.closing || !s.writable {
 		return
 	}
-	s.pending, s.pendingSetup, s.dirty = s.recent, s.setup, true
+	s.pending, s.dirty = snapshot{recent: s.recent, setup: s.setup, tabs: s.tabs, layout: s.layout}, true
 	s.notify()
 }
 
@@ -293,11 +462,11 @@ func (s *State) run(write func(string, []byte) error) {
 				}
 				break
 			}
-			hosts, setup := s.pending, s.pendingSetup
-			s.pending, s.pendingSetup, s.dirty = nil, nil, false
+			snap := s.pending
+			s.pending, s.dirty = snapshot{}, false
 			s.mu.Unlock()
 
-			err := s.save(hosts, setup, write)
+			err := s.save(snap, write)
 			s.mu.Lock()
 			s.saveErr = err
 			s.mu.Unlock()
@@ -305,23 +474,31 @@ func (s *State) run(write func(string, []byte) error) {
 	}
 }
 
-func (s *State) save(hosts []Host, setup map[string]json.RawMessage, write func(string, []byte) error) error {
-	fields := make(map[string]json.RawMessage, len(s.extra)+2)
+func (s *State) save(snap snapshot, write func(string, []byte) error) error {
+	fields := make(map[string]json.RawMessage, len(s.extra)+5)
 	for key, raw := range s.extra {
 		fields[key] = raw
 	}
 	fields["version"] = json.RawMessage("1")
-	raw, err := json.Marshal(hosts)
+	raw, err := json.Marshal(snap.recent)
 	if err != nil {
 		return err
 	}
 	fields["recentHosts"] = raw
-	if len(setup) > 0 {
-		raw, err = json.Marshal(setup)
-		if err != nil {
+	if len(snap.setup) > 0 {
+		if fields["hostSetup"], err = json.Marshal(snap.setup); err != nil {
 			return err
 		}
-		fields["hostSetup"] = raw
+	}
+	if len(snap.tabs) > 0 {
+		if fields["hostTabs"], err = json.Marshal(snap.tabs); err != nil {
+			return err
+		}
+	}
+	if snap.layout != nil {
+		if fields["layout"], err = json.Marshal(snap.layout); err != nil {
+			return err
+		}
 	}
 	data, err := json.Marshal(fields)
 	if err != nil {

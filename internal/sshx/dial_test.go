@@ -173,9 +173,9 @@ func TestDialHostKeyAliasErrors(t *testing.T) {
 				var unknown *UnknownHostError
 				want := UnknownHostError{
 					Host: keyAlias, SSHAlias: "forwarded", KeyType: ssh.KeyAlgoED25519,
-					Fingerprint: ssh.FingerprintSHA256(hostKey.PublicKey()),
+					Fingerprint: ssh.FingerprintSHA256(hostKey.PublicKey()), Key: hostKey.PublicKey(), File: f.khPath,
 				}
-				if !errors.As(err, &unknown) || *unknown != want {
+				if !errors.As(err, &unknown) || !reflect.DeepEqual(*unknown, want) {
 					t.Fatalf("Dial error = %v, want %+v", err, want)
 				}
 				if !strings.Contains(err.Error(), "(ssh forwarded)") {
@@ -392,13 +392,13 @@ func TestDialEncryptedKey(t *testing.T) {
 	writeFile(t, f.khPath, knownHostsLine(srv.addr, hostKey.PublicKey()))
 	block := fmt.Sprintf("Host srv\n  HostName 127.0.0.1\n  Port %d\n  User alice\n  IdentityFile %q\n  UserKnownHostsFile %q\n",
 		srv.port, encPath, f.khPath)
-	cfg := f.parse(t, block)
+	cfg := f.parse(t, "IdentityAgent none\n"+block)
 
 	t.Run("passphrase given", func(t *testing.T) {
 		var asked []string
 		client, err := dialAlias(t, cfg, "srv", DialOptions{
-			Passphrase: func(file string) ([]byte, error) {
-				asked = append(asked, file)
+			Passphrase: func(req PassphraseRequest) ([]byte, error) {
+				asked = append(asked, req.File)
 				return []byte(passphrase), nil
 			},
 		})
@@ -413,23 +413,26 @@ func TestDialEncryptedKey(t *testing.T) {
 
 	cases := []struct {
 		name       string
-		passphrase func(string) ([]byte, error)
+		passphrase func(PassphraseRequest) ([]byte, error)
 		reason     string
 	}{
 		{"no prompt", nil, reasonEncrypted},
-		{"wrong passphrase", func(string) ([]byte, error) { return []byte("Tr0ub4dor&3-wrong"), nil }, reasonBadPassphrase},
-		{"prompt cancelled", func(string) ([]byte, error) { return nil, errors.New("cancelled") }, reasonNoPassphrase},
+		{"wrong passphrase", func(PassphraseRequest) ([]byte, error) { return []byte("Tr0ub4dor&3-wrong"), nil }, reasonBadPassphrase},
+		{"prompt cancelled", func(PassphraseRequest) ([]byte, error) { return nil, errors.New("cancelled") }, reasonNoPassphrase},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := dialAlias(t, cfg, "srv", DialOptions{Passphrase: tc.passphrase})
-			var noID *NoIdentityError
-			if !errors.As(err, &noID) {
-				t.Fatalf("Dial error = %v, want *NoIdentityError", err)
-			}
-			want := []TriedIdentity{{File: encPath, Reason: tc.reason}}
-			if !reflect.DeepEqual(noID.Tried, want) {
-				t.Errorf("Tried = %+v, want %+v", noID.Tried, want)
+			if tc.passphrase == nil {
+				var noID *NoIdentityError
+				if !errors.As(err, &noID) || !reflect.DeepEqual(noID.Tried, []TriedIdentity{{File: encPath, Reason: tc.reason}}) {
+					t.Fatalf("Dial error = %v, want skipped encrypted key", err)
+				}
+			} else {
+				var passErr *PassphraseError
+				if !errors.As(err, &passErr) || passErr.Canceled != (tc.reason == reasonNoPassphrase) || Retryable(err) {
+					t.Fatalf("Dial error = %v, want terminal PassphraseError", err)
+				}
 			}
 			msg := err.Error()
 			for _, secret := range []string{passphrase, "Tr0ub4dor", "PRIVATE KEY"} {
@@ -455,7 +458,7 @@ func TestDialPassphraseDoesNotCountTowardsTimeout(t *testing.T) {
 	}
 	client, err := Dial(testCtx(t), nil, hc, DialOptions{
 		Timeout: time.Second,
-		Passphrase: func(string) ([]byte, error) {
+		Passphrase: func(PassphraseRequest) ([]byte, error) {
 			time.Sleep(2 * time.Second)
 			return []byte(testPassphrase), nil
 		},
@@ -489,7 +492,7 @@ func TestDialCancelDuringPassphrase(t *testing.T) {
 		cancel()
 	}()
 	_, err := Dial(ctx, nil, hc, DialOptions{
-		Passphrase: func(string) ([]byte, error) {
+		Passphrase: func(PassphraseRequest) ([]byte, error) {
 			close(prompted)
 			<-release // the user never answers
 			return nil, errors.New("closed")
@@ -532,7 +535,7 @@ func TestDialNoIdentity(t *testing.T) {
 	writeFile(t, filepath.Join(home, ".ssh", "known_hosts"), knownHostsLine(srv.addr, hostKey.PublicKey()))
 	const sentinel = "SENTINEL-NOT-A-KEY-7f3a"
 	writeFile(t, filepath.Join(home, ".ssh", "id_rsa"), "-----BEGIN OPENSSH PRIVATE KEY-----", sentinel, "-----END OPENSSH PRIVATE KEY-----")
-	cfg, err := ParseConfig(strings.NewReader(fmt.Sprintf("Host srv\n  HostName 127.0.0.1\n  Port %d\n", srv.port)), home)
+	cfg, err := ParseConfig(strings.NewReader(fmt.Sprintf("IdentityAgent none\nHost srv\n  HostName 127.0.0.1\n  Port %d\n", srv.port)), home)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -31,11 +31,15 @@ func (e *ConnectError) Unwrap() error { return e.Err }
 
 // AuthenticationError reports failure after the initial host key check succeeds,
 // including when the server offers no supported authentication method.
-// Files contains only local key file names (paths), never their contents.
+// Files contains local key paths and agent labels, never key contents.
 type AuthenticationError struct {
 	Target string // user@host:port
 	Files  []string
 	Err    error
+
+	// unlocked: the server closed the connection after a passphrase
+	// unlocked a key into the KeyCache (see Dial).
+	unlocked bool
 }
 
 func (e *AuthenticationError) Error() string {
@@ -48,6 +52,22 @@ func (e *AuthenticationError) Error() string {
 
 func (e *AuthenticationError) Unwrap() error { return e.Err }
 
+// PassphraseError reports that an identity the server accepted could not
+// be used: the user gave no passphrase, or an incorrect one three times.
+type PassphraseError struct {
+	Target   string // user@host:port
+	File     string
+	Canceled bool // no passphrase given; false: incorrect three times
+}
+
+func (e *PassphraseError) Error() string {
+	reason := reasonBadPassphrase + " three times"
+	if e.Canceled {
+		reason = reasonNoPassphrase
+	}
+	return fmt.Sprintf("ssh: identity %s for %s: %s", e.File, e.Target, reason)
+}
+
 // Retryable classifies reconnect failures, including wrapped ProxyJump errors.
 // ConnectError before authentication (TCP refusal, unreachable host, DNS failure,
 // TCP timeout or initial key exchange timeout) and HandshakeError are retryable:
@@ -55,7 +75,7 @@ func (e *AuthenticationError) Unwrap() error { return e.Err }
 // refusals are terminal unless the jump host reports ssh.ConnectionFailed;
 // configuration errors and unknown dial errors are never ConnectError.
 // AuthenticationError and ConnectError after authentication starts are terminal
-// to avoid fail2ban. UnknownHostError, HostKeyMismatchError and NoIdentityError
+// to avoid fail2ban. PassphraseError, UnknownHostError, HostKeyMismatchError and NoIdentityError
 // require user intervention. Cancellation, nil and all unrecognized errors
 // (including configuration, known_hosts I/O and host certificate errors) fail
 // closed. A caller's context deadline is terminal too; only a timeout classified
@@ -64,11 +84,12 @@ func Retryable(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return false
 	}
+	var passphrase *PassphraseError
 	var auth *AuthenticationError
 	var unknown *UnknownHostError
 	var mismatch *HostKeyMismatchError
 	var noID *NoIdentityError
-	if errors.As(err, &auth) || errors.As(err, &unknown) || errors.As(err, &mismatch) || errors.As(err, &noID) {
+	if errors.As(err, &passphrase) || errors.As(err, &auth) || errors.As(err, &unknown) || errors.As(err, &mismatch) || errors.As(err, &noID) {
 		return false
 	}
 	var connect *ConnectError

@@ -18,6 +18,7 @@ import (
 	"phroura/internal/conn"
 	"phroura/internal/deploy"
 	"phroura/internal/proto"
+	"phroura/internal/sshx"
 	"phroura/internal/ui/theme"
 	"phroura/internal/ui/view"
 	"phroura/internal/ui/widget"
@@ -112,6 +113,22 @@ type Options struct {
 	NewTerminal func(o terminal.Options) (*terminal.Terminal, error)
 	RunDir      string
 	TmuxSocket  string
+	// Keys keeps the private keys unlocked with a passphrase, for the
+	// window's life: reconnecting and other hosts do not ask again.
+	Keys *sshx.KeyCache
+	// SessionGiven: Session was asked for (the -session flag), and shows
+	// first whatever tabs are remembered.
+	SessionGiven bool
+	// LoadTabs calls done with the tabs remembered for Host, in the tab
+	// bar's order, and the one shown (DESIGN §9.14): at once, or once the
+	// local state is read, lest a connection quicker than the read take
+	// "none yet" for "none". TabsChanged keeps them as they change. All
+	// run on the UI thread.
+	LoadTabs    func(done func(tabs []string, shown string))
+	TabsChanged func(tabs []string, shown string)
+	// Reconnect connects to Host afresh, after the user trusted its host
+	// key on the first connection (ADR-0012). UI thread.
+	Reconnect func()
 }
 
 type App struct {
@@ -174,12 +191,29 @@ type App struct {
 	// the window, by session.
 	inAppNotices map[string]notificationGroup
 
+	// passReply is the dial waiting for Host.Passphrase's answer, nil
+	// when none waits; passDial is the context of the dial the prompt is
+	// for, passDeclined that of the dial whose passphrase the user said no
+	// to while it was unlocking. UI thread.
+	passReply              chan []byte
+	passDial, passDeclined context.Context
+	// unknownHost is the unknown host key Host.Detail offers to trust.
+	// UI thread.
+	unknownHost *sshx.UnknownHostError
+	// tabsReady is set once the first connection opened its tabs: from
+	// then on they are remembered (syncTabMemory), as last told. UI
+	// thread.
+	tabsReady, tabsSaved bool
+	savedTabs            []string
+	savedShown           string
+
 	setTerminalFont func(*terminal.Terminal, terminal.Font) // injectable like NewTerminal
 
 	// No I/O or Post while holding mu. Workers register resources before
 	// posting them, so teardown also owns resources whose UI post never runs.
 	mu           sync.Mutex
 	stopping     bool
+	address      string // user@host[:port] the last dial went to, for Details
 	manager      *conn.Manager
 	connections  []*connection
 	closers      map[*terminal.Terminal]func()
@@ -299,6 +333,7 @@ func (a *App) AfterFrame() {
 	a.mu.Unlock()
 	a.syncTitle()
 	a.syncPortPreviews()
+	a.syncTabMemory()
 }
 
 // editSession changes the row of the session named name, if it has one.
@@ -398,6 +433,7 @@ func (a *App) Shutdown() {
 		return
 	}
 	a.shutdown = true
+	a.dropPassphrase()
 	if c := a.current; c != nil {
 		a.tunnelsUnavailable(c)
 	}
@@ -589,6 +625,12 @@ func (a *App) do(action view.Action) {
 		if a.manager != nil {
 			a.manager.RetryNow()
 		}
+	case view.DoPassphrase:
+		a.answerPassphrase()
+	case view.DoPassphraseCancel:
+		a.cancelPassphrase()
+	case view.DoTrustHostKey:
+		a.trustHostKey()
 	case view.DoRedeployHelper:
 		if c := a.current; c != nil {
 			a.deployHelper(c)

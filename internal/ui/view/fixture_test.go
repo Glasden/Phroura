@@ -469,6 +469,12 @@ func startModel(t testing.TB, l lang, now time.Time) *Model {
 	}
 }
 
+// authDetail is a failed login's details, as sshx words it.
+func authDetail(now time.Time) *ConnDetail {
+	return &ConnDetail{Target: "ora1", Address: "ubuntu@127.0.0.1:2201", At: now,
+		Message: `ssh: authentication as ubuntu@127.0.0.1:2201 failed (offered keys: C:\Users\dev\.ssh\id_ed25519): ssh: unable to authenticate, attempted methods [none publickey], no supported methods remain`}
+}
+
 // setupTmuxConfig is ADR-0002's five lines, as the app gives them.
 const setupTmuxConfig = "set -s extended-keys on\nset -as terminal-features 'xterm*:extkeys'\nset -g allow-passthrough on\nset -g set-clipboard on\nset -g focus-events on"
 

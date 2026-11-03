@@ -34,14 +34,19 @@ func Window(c *ui.Context, m *Model) {
 				settingsPage(c, t, m)
 				return
 			}
-			widget.ThreePane(c, &m.Panes,
+			panes := widget.ThreePane(c, &m.Panes,
 				func(slot ui.Element) { sidebar(c, t, m, slot) },
 				func(slot ui.Element) { center(c, t, m, slot) },
 				func(slot ui.Element) { right(c, t, m, slot) })
+			if panes.Changed() {
+				// A drag ended, or a double click reset a width (§2.2).
+				m.do(Action{Kind: DoLayoutChanged})
+			}
 		})
 		statusBar(c, t, m)
 	})
 	sessionDialogs(c, t, m)
+	connDialogsView(c, t, m)
 	windowShortcuts(c, m)
 	tx := locales.In(c.Locale())
 	if widget.ConfirmDialog(c, &m.Closing, widget.Confirm{
@@ -230,10 +235,15 @@ func connStatus(c *ui.Context, t *theme.Tokens, m *Model) {
 	alias := textsafe.Line(m.Host.Alias, 64)
 	var s string
 	switch m.Host.State {
-	case ConnConnecting:
-		s = tx.ConnConnecting(alias)
-	case ConnReconnecting:
-		s = tx.ConnReconnecting(max(m.Host.Attempt, 1), int(m.Host.RetryIn/time.Second))
+	case ConnConnecting, ConnReconnecting:
+		switch {
+		case m.Host.Passphrase != nil:
+			s = tx.ConnNeedPassphrase()
+		case m.Host.State == ConnConnecting:
+			s = tx.ConnConnecting(alias)
+		default:
+			s = tx.ConnReconnecting(max(m.Host.Attempt, 1), int(m.Host.RetryIn/time.Second))
+		}
 	case ConnDisconnected:
 		s = problemText(tx, m.Host.Problem, alias)
 	case ConnIdle:
@@ -262,6 +272,10 @@ func connStatus(c *ui.Context, t *theme.Tokens, m *Model) {
 			label = tx.ConnRetryNow()
 		case m.Host.State == ConnDisconnected && !m.Start:
 			label = tx.ConnReconnect()
+		}
+		if m.Host.State == ConnDisconnected && m.Host.Detail != nil &&
+			widget.Button(c, widget.Ghost, tx.ConnDetails(), widget.Compact()).Shrink(0).Clicked() {
+			m.conn.details = true
 		}
 		if label != "" && widget.Button(c, widget.Ghost, label, widget.Compact()).Shrink(0).Clicked() {
 			m.do(Action{Kind: DoRetryConnection})
@@ -321,11 +335,17 @@ func problemText(tx locales.Messages, p ConnProblem, alias string) string {
 	case ProblemUnreachable:
 		return tx.ConnUnreachable(alias)
 	case ProblemHostKey:
-		return tx.ConnHostKeyFailed()
+		return tx.ConnHostKeyUnknown()
+	case ProblemHostKeyChanged:
+		return tx.ConnHostKeyChanged()
 	case ProblemAuth:
 		return tx.ConnAuthFailed()
 	case ProblemNoIdentity:
 		return tx.ConnNoIdentity()
+	case ProblemPassphrase:
+		return tx.ConnPassphraseMissing()
+	case ProblemPassphraseWrong:
+		return tx.ConnPassphraseWrong()
 	case ProblemFailed:
 		return tx.ConnFailed(alias)
 	}

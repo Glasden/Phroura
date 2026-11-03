@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -52,10 +53,12 @@ type connection struct {
 	portsSnapshot proto.PortsSnapshot
 	portsReady    bool
 	ports         map[int]view.Port // UI thread; includes ports no longer listening
-	// restore reopens the tabs of the connection this one replaced, once
-	// its helper is checked (ADR-0005's order); nil when nothing waits.
-	// UI thread.
-	restore func()
+	// restore reopens the tabs of the connection this one replaced, or
+	// those remembered from the last run, once its helper is checked
+	// (ADR-0005's order); nil when nothing waits. helperChecked is set
+	// once it is. UI thread.
+	restore       func()
+	helperChecked bool
 
 	helperRedeployed bool   // UI thread; one automatic redeployment per SSH connection
 	serveClosing     bool   // UI thread
@@ -148,7 +151,17 @@ func (a *App) Start() {
 			if err != nil {
 				return nil, err
 			}
-			return sshx.Dial(ctx, cfg, target, sshx.DialOptions{})
+			address := target.HostName
+			if target.Port != sshx.DefaultPort {
+				address = net.JoinHostPort(address, strconv.Itoa(target.Port))
+			}
+			a.mu.Lock()
+			a.address = target.User + "@" + address
+			a.mu.Unlock()
+			// Unlocked keys stay in the window's cache: reconnecting and
+			// other hosts do not ask again (ADR-0005, DESIGN §9.10).
+			ask := func(req sshx.PassphraseRequest) ([]byte, error) { return a.askPassphrase(ctx, req) }
+			return sshx.Dial(ctx, cfg, target, sshx.DialOptions{Passphrase: ask, Keys: a.o.Keys})
 		},
 		OnState:     func(s conn.State) { a.o.Platform.Post(func() { a.onState(s) }) },
 		OnConnected: a.onConnected,
@@ -171,9 +184,19 @@ func (a *App) onState(s conn.State) {
 	}
 	if s.Reason == conn.Failure {
 		switch p := connProblem(s.Err, false); p {
-		case view.ProblemAuth, view.ProblemHostKey, view.ProblemNoIdentity:
+		case view.ProblemAuth, view.ProblemHostKey, view.ProblemHostKeyChanged, view.ProblemNoIdentity,
+			view.ProblemPassphrase, view.ProblemPassphraseWrong:
 			problem = p
 		}
+	}
+	// A dial that ended asks for no passphrase any more; one waiting for
+	// its next try has ended too.
+	if dialing := (s.Kind == conn.Connecting || s.Kind == conn.Reconnecting) && s.NextRetry.IsZero(); !dialing {
+		a.dropPassphrase()
+	}
+	a.m.Host.Detail = nil
+	if s.Kind == conn.Disconnected && problem != view.ProblemNone && s.Err != nil {
+		a.m.Host.Detail = a.failureDetail(s.Err)
 	}
 	if s.Kind == conn.Disconnected {
 		// The error's type tells which (an unknown host key or a changed
@@ -256,14 +279,21 @@ func connProblem(err error, connected bool) view.ConnProblem {
 	}
 	var unknown *sshx.UnknownHostError
 	var mismatch *sshx.HostKeyMismatchError
+	var passphrase *sshx.PassphraseError
 	var auth *sshx.AuthenticationError
 	var identity *sshx.NoIdentityError
 	var connect *sshx.ConnectError
 	var handshake *sshx.HandshakeError
 	var timeout net.Error
 	switch {
-	case errors.As(err, &unknown), errors.As(err, &mismatch):
+	case errors.As(err, &unknown):
 		return view.ProblemHostKey
+	case errors.As(err, &mismatch):
+		return view.ProblemHostKeyChanged
+	case errors.As(err, &passphrase) && passphrase.Canceled:
+		return view.ProblemPassphrase
+	case errors.As(err, &passphrase):
+		return view.ProblemPassphraseWrong
 	case errors.As(err, &auth):
 		return view.ProblemAuth
 	case errors.As(err, &identity):
@@ -326,8 +356,10 @@ func (a *App) onConnected(client *ssh.Client, _ bool) {
 			a.after(restoreFallback, func() { a.runRestore(c) })
 		}
 		a.deployHelper(c)
-		if old == nil {
-			a.openSession(a.o.Session)
+		if !a.tabsReady {
+			// The first connection's tabs, or those it was lost before
+			// opening.
+			a.openInitial(c)
 		}
 	})
 	a.worker(func() {
