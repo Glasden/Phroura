@@ -2,9 +2,9 @@
 
 Windows 上的个人终端，专为"SSH 到云服务器、在上面用 Claude Code / Codex 做 vibe coding"优化。终端自己持有 SSH 连接；服务器上部署一个 helper，让 agent 能主动调用终端的能力：网页预览、截图、隐私输入、通知、会话状态。
 
-## 当前阶段
+## 文档
 
-S1 主链路已移植进正式的终端（`cmd/phroura`）：连一台主机、attach tmux 会话、通道 A 的 ping 和 preview、右栏的预览标签，连接后自动部署 helper，界面是 `internal/ui/view`。通道 B、断线重连的恢复、权限确认还没有，见 `docs/PROGRESS.md`。已经定下来的东西都在文档里：
+已经定下来的东西都在文档里，做了什么、还缺什么看代码和 `docs/PROGRESS.md`：
 
 - `docs/protocol.md`：helper ↔ 终端的协议规格（两条通道、方法、权限分级、错误码、CLI）。实现任何一端之前先读；改协议先改它。
 - `docs/adr/`：已做的决定，从 `docs/adr/README.md` 的索引看起。已采纳的 ADR 不要推翻，要改就写新的 ADR。
@@ -25,7 +25,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 服务器（Linux amd64/arm64）：~/.phroura/bin/phroura，静态 Go 二进制；既是 agent 调用的 CLI，也是 serve
 ```
 
-## 目录（落地后的约定，搭骨架时按实际修订）
+## 目录
 
 | 路径 | 内容 |
 |---|---|
@@ -56,7 +56,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `spikes/<编号>-<名字>/` | 技术验证，结论写进该目录的 README 和对应 ADR。不按产品标准维护，移植进正式代码时要重新审视 |
 | `scripts/` | 开发和构建脚本 |
 
-## 命令（搭骨架时补全）
+## 命令
 
 | 命令 | 用途 |
 |---|---|
