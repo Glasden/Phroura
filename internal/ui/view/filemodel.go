@@ -82,6 +82,11 @@ type File struct {
 	// Target asks the view to go to Line: the app sets it as it opens or
 	// opens again a file at a line, and the view clears it as it has.
 	Target bool
+	// KeepTop asks the view to scroll Code so that this line, from 1, is
+	// at the top on the first frame of the text: the app sets it as the
+	// user reloads the file, so that reading goes on where it was
+	// (§9.11.3), and the view clears it as it has. 0 asks nothing.
+	KeepTop int
 	// Change says the file changed on the server since Code was read, at
 	// ChangedAt; CanDiff that git can show the change (§9.11.3).
 	Change    FileChange

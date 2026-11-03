@@ -92,6 +92,12 @@ func code(c *ui.Context, t *theme.Tokens, f *File) {
 	// A viewer stops at the last line: going to a line near the end
 	// shows the lines above it rather than room below.
 	st.NoScrollPastEnd = true
+	// A tail's lines are numbered from where it starts, not from the
+	// file's first line, which is not known: no numbers (§9.11.3).
+	st.LineNumbers = editor.LineNumbersOn
+	if f.Part == PartTail {
+		st.LineNumbers = editor.LineNumbersOff
+	}
 	st.Label = path.Base(f.Path)
 	if len(st.TextBackgrounds) != len(f.Hidden) {
 		st.TextBackgrounds = make([]editor.TextBackground, len(f.Hidden))
@@ -100,6 +106,13 @@ func code(c *ui.Context, t *theme.Tokens, f *File) {
 		}
 	}
 	st.LineBackgrounds = st.LineBackgrounds[:0]
+	if f.KeepTop > 0 && st.Buffer != nil {
+		// By its line: the new text's lines are not measured before its
+		// first frame, so a height in DIPs would land elsewhere.
+		st.ScrollTo(min(f.KeepTop, st.Buffer.LineCount()) - 1)
+		f.KeepTop = 0
+		f.tailShown = st
+	}
 	if f.Part == PartTail && f.Line == 0 && f.tailShown != st && st.Buffer != nil {
 		// A tail is read for its newest lines, as a log's: show them.
 		f.tailShown = st

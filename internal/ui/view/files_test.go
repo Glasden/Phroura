@@ -388,4 +388,38 @@ func TestFileTailShowsEnd(t *testing.T) {
 	if first == 0 || last < n-1 {
 		t.Fatalf("lines %d–%d of %d shown, want the end", first, last, n)
 	}
+	if st.LineNumbers != editor.LineNumbersOff {
+		t.Fatal("a tail is numbered from its own first line")
+	}
+}
+
+// TestFileKeepScroll checks that text read again on the user's reload
+// opens where it was scrolled, and that a head read is numbered.
+func TestFileKeepScroll(t *testing.T) {
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := fileModel(t, "en", now)
+		f := m.Right.Tabs[len(m.Right.Tabs)-1].File
+		f.Line, f.Target, f.Part = 0, false, PartHead
+		return m
+	})
+	tt.Frame()
+	f := m.Right.Tabs[len(m.Right.Tabs)-1].File
+	if f.Code.LineNumbers != editor.LineNumbersOn {
+		t.Fatal("a head read is not numbered")
+	}
+	first, _ := f.Code.VisibleLines()
+	if first != 0 {
+		t.Fatalf("opened at line %d", first+1)
+	}
+	f.Code = &editor.State{Buffer: editor.NewBuffer(f.Code.Buffer.String())}
+	f.KeepTop = 8
+	for range 2 {
+		tt.Frame()
+	}
+	if f.KeepTop != 0 {
+		t.Fatal("the view did not take the scroll")
+	}
+	if first, _ := f.Code.VisibleLines(); first != 7 {
+		t.Fatalf("reloaded at line %d, want 8", first+1)
+	}
 }

@@ -29,6 +29,9 @@ type fileTab struct {
 	stop                         func()
 	stamp                        *fileStamp
 	changeNamed                  bool // a named event survives overlapping anonymous checks
+	// keepTop is the line, from 1, at the top of the text as the user
+	// reloaded it, for the text read again (§9.11.3); 0 for none.
+	keepTop int
 }
 
 func (tab *fileTab) release(_ *App) {
@@ -84,9 +87,16 @@ func (a *App) fileAction(act view.Action) {
 	}
 	switch act.Kind {
 	case view.DoFileReload:
+		tab.keepTop = 0
+		if tab.file.State == view.FileLoaded && tab.file.Code != nil && tab.file.Code.Buffer != nil {
+			if top := topLine(tab.file.Code); top > 0 {
+				tab.keepTop = top + 1
+			}
+		}
 		a.readFile(tab, true)
 	case view.DoFilePart:
 		tab.tail = !tab.tail
+		tab.keepTop = 0
 		a.readFile(tab, true)
 	case view.DoFileReveal:
 		a.openBrowse(tab.owner, path.Dir(tab.file.Path), path.Base(tab.file.Path))
@@ -95,6 +105,21 @@ func (a *App) fileAction(act view.Action) {
 	case view.DoFileDownload:
 		a.downloadFile(tab.file.Path)
 	}
+}
+
+// topLine is the line, from 0, at the top of st as it is scrolled.
+func topLine(st *editor.State) int {
+	y := st.ScrollY()
+	lo, hi := 0, max(st.Buffer.LineCount()-1, 0)
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		if st.LineTop(mid) <= y {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	return lo
 }
 
 func fileError(err error) (view.FileState, string) {
@@ -272,6 +297,10 @@ func (a *App) readFile(tab *fileTab, user bool) {
 			result.file.CanDiff = fileCanDiff(c)
 			result.file.Change, result.file.ChangedAt = tab.file.Change, tab.file.ChangedAt
 			*tab.file = result.file
+			if tab.file.State == view.FileLoaded {
+				tab.file.KeepTop = tab.keepTop
+			}
+			tab.keepTop = 0
 			if image {
 				result.image.Path, result.image.Root = p, tab.image.Root
 				result.image.Actual = tab.image.Actual

@@ -328,6 +328,30 @@ func TestFileChangeReloadAndDeletion(t *testing.T) {
 	}
 }
 
+// TestFileReloadKeepsTop checks that the user's reload asks the view to
+// keep the line at the top, and that switching parts does not.
+func TestFileReloadKeepsTop(t *testing.T) {
+	text := strings.Repeat("line\n", 200)
+	f := &fileServer{data: map[string][]byte{"/a": []byte(text)}}
+	a, p, _ := fileApp(t, f)
+	a.openFile("one", "/a", 0, true)
+	tab := a.rightTabs[a.rightPane("one").Tabs[0].ID].(*fileTab)
+	until(t, p.drain, func() bool { return tab.file.State == view.FileLoaded })
+	tab.file.Code.SetScrollY(tab.file.Code.LineTop(30))
+	a.fileAction(view.Action{Kind: view.DoFileReload, Tab: tab.id})
+	until(t, p.drain, func() bool { return tab.file.State == view.FileLoaded })
+	if tab.file.KeepTop != 31 || tab.keepTop != 0 {
+		t.Fatalf("keep top %d, pending %d", tab.file.KeepTop, tab.keepTop)
+	}
+	tab.file.KeepTop = 0
+	tab.file.Code.SetScrollY(tab.file.Code.LineTop(30))
+	a.fileAction(view.Action{Kind: view.DoFilePart, Tab: tab.id})
+	until(t, p.drain, func() bool { return tab.file.State == view.FileLoaded })
+	if tab.file.KeepTop != 0 {
+		t.Fatalf("switching parts kept line %d", tab.file.KeepTop)
+	}
+}
+
 func TestFileSupersededRead(t *testing.T) {
 	f := &fileServer{data: map[string][]byte{"/a": []byte("first")}}
 	a, p, _ := fileApp(t, f)
