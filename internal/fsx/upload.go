@@ -34,6 +34,8 @@ type Uploaded struct {
 // creation. dir must be an existing absolute directory and names must be base
 // names. Conflicts try suffixes -1 through -1000 before the extension. Each
 // written chunk calls progress with the file index and its cumulative bytes.
+// Each candidate is checked with Lstat before exclusive OPEN; without conflicts,
+// this adds one Lstat per file to the successful upload path.
 // Any failure or cancellation removes all files this call created, including
 // partial files, using a fresh session and an independent, bounded context.
 func (c *Client) Upload(ctx context.Context, dir string, files []UploadFile, progress func(i int, done int64)) ([]Uploaded, error) {
@@ -106,8 +108,10 @@ func (c *Client) Upload(ctx context.Context, dir string, files []UploadFile, pro
 	return created, nil
 }
 
-// On an ambiguous OPEN failure, createUpload returns the candidate name so the
-// caller can clean up a file whose HANDLE response may have been lost.
+// On an ambiguous OPEN failure, createUpload returns the candidate name only
+// when preflight Lstat confirmed absence, so the caller can clean up a file
+// whose HANDLE response may have been lost. Another actor can still create an
+// empty file between Lstat and OPEN; cleanup cannot distinguish that file.
 func createUpload(ctx context.Context, sc *sftp.Client, dir, name string) (*sftp.File, string, error) {
 	ext := path.Ext(name)
 	if ext == name { // A lone leading dot belongs to the base name.
@@ -123,12 +127,17 @@ func createUpload(ctx context.Context, sc *sftp.Client, dir, name string) (*sftp
 			candidate = base + "-" + strconv.Itoa(suffix) + ext
 		}
 		p := path.Join(dir, candidate)
+		_, statErr := sc.Lstat(p)
+		if statErr == nil {
+			continue // Includes dangling symlinks; do not OPEN an occupied name.
+		}
+		absent := safeError(statErr) == ErrNotFound
 		file, err := sc.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 		if err == nil {
 			return file, candidate, nil
 		}
 		if !uploadConflict(sc, p, err) {
-			if uploadOpenMayHaveCreated(ctx, err) {
+			if absent && uploadOpenMayHaveCreated(ctx, err) {
 				return nil, candidate, err
 			}
 			return nil, "", err
@@ -222,10 +231,10 @@ func copyUpload(ctx context.Context, remote *sftp.File, open func() (io.ReadClos
 }
 
 // cleanupUpload also checks a possible creation after a lost OPEN response.
-// Exclusive OPEN means the name was free when it executed: an empty regular
-// upload file is almost certainly ours. Another actor can still replace it
-// with an empty file, or change it between Lstat and Remove. Random WriteFile
-// temporary names belong to us even when nonempty (emptyOnly is false).
+// Preflight absence makes an empty regular upload file likely ours, but another
+// actor can create it between preflight Lstat and OPEN, replace it with an empty
+// file, or change it between cleanup Lstat and Remove. WriteFile only allows a
+// nonempty temporary file (emptyOnly is false) after OPEN returned its HANDLE.
 func (c *Client) cleanupUpload(created []Uploaded, possible string, emptyOnly bool) {
 	if len(created) == 0 && possible == "" {
 		return

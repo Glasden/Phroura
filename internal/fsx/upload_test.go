@@ -163,6 +163,124 @@ func TestUploadExclusiveConflictStatus(t *testing.T) {
 	assertUploadContents(t, p, "original")
 }
 
+func TestUploadPreflightSkipsExistingCandidates(t *testing.T) {
+	for _, existing := range []string{"empty file", "directory", "dangling symlink"} {
+		t.Run(existing, func(t *testing.T) {
+			f := newFixture(t)
+			p := path.Join(f.home, "candidate")
+			var err error
+			switch existing {
+			case "empty file":
+				err = os.WriteFile(p, nil, 0o600)
+			case "directory":
+				err = os.Mkdir(p, 0o700)
+			case "dangling symlink":
+				err = os.Symlink("missing", p)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.Lstat(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := &writeHandlers{t: t}
+			h.lstat = func(r *sftp.Request) (sftp.ListerAt, error) {
+				h.record("Lstat " + r.Filepath)
+				fi, err := os.Lstat(r.Filepath)
+				return infoList{fi}, err
+			}
+			h.open = func(r *sftp.Request) (io.WriterAt, error) {
+				h.record("Open " + r.Filepath)
+				if r.Pflags() != (sftp.FileOpenFlags{Write: true, Creat: true, Excl: true}) {
+					t.Errorf("OPEN lost exclusive creation flags: %+v", r.Pflags())
+				}
+				return os.OpenFile(r.Filepath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+			}
+			got, err := writeRequestClient(t, f, h, nil).Upload(t.Context(), f.home, []UploadFile{uploadSource("candidate", "new")}, nil)
+			if err != nil || len(got) != 1 || got[0].Name != "candidate-1" {
+				t.Fatalf("preflight conflict: %+v, %v", got, err)
+			}
+			assertUploadContents(t, got[0].Path, "new")
+			after, err := os.Lstat(p)
+			if err != nil || !os.SameFile(before, after) {
+				t.Fatalf("existing candidate changed: %v, %v", after, err)
+			}
+			want := []string{"Lstat " + p, "Lstat " + got[0].Path, "Open " + got[0].Path}
+			h.mu.Lock()
+			commands := append([]string(nil), h.commands...)
+			h.mu.Unlock()
+			if !reflect.DeepEqual(commands, want) {
+				t.Fatalf("SFTP requests: %v, want %v", commands, want)
+			}
+		})
+	}
+}
+
+func TestUploadLostConflictResponsePreservesExistingFile(t *testing.T) {
+	for _, end := range []string{"cancel", "disconnect"} {
+		t.Run(end, func(t *testing.T) {
+			f := newFixture(t)
+			p := path.Join(f.home, "candidate")
+			if err := os.WriteFile(p, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			blocked, release := make(chan struct{}), make(chan struct{})
+			defer close(release)
+			var ended atomic.Bool
+			h := &writeHandlers{t: t, lstat: func(r *sftp.Request) (sftp.ListerAt, error) {
+				// Preflight cannot establish absence, but OPEN must still run.
+				// A later cleanup Lstat would see the original empty file.
+				if !ended.Load() {
+					return nil, sftp.ErrSSHFxPermissionDenied
+				}
+				fi, err := os.Lstat(r.Filepath)
+				return infoList{fi}, err
+			}, open: func(r *sftp.Request) (io.WriterAt, error) {
+				file, err := os.OpenFile(r.Filepath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+				if file != nil {
+					_ = file.Close()
+				}
+				if !errors.Is(err, fs.ErrExist) {
+					t.Errorf("exclusive OPEN: %v, want EEXIST", err)
+				}
+				close(blocked)
+				<-release // Withhold the EEXIST response until after cancellation.
+				return nil, err
+			}}
+			c := writeRequestClient(t, f, h, nil)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				got, err := c.Upload(ctx, f.home, []UploadFile{uploadSource("candidate", "new")}, nil)
+				if got != nil {
+					t.Error("failed OPEN returned upload results")
+				}
+				done <- err
+			}()
+			await(t, blocked)
+			ended.Store(true)
+			want := error(context.Canceled)
+			if end == "cancel" {
+				cancel()
+			} else {
+				c.mu.Lock()
+				closeTransport := c.current.cleanup
+				c.mu.Unlock()
+				closeTransport()
+				want = ErrClosed
+			}
+			awaitError(t, done, want)
+			assertUploadContents(t, p, "")
+			assertUploadNames(t, f.home, "candidate")
+			if f.dials.Load() != 1 {
+				t.Fatal("unconfirmed preflight absence triggered cleanup")
+			}
+		})
+	}
+}
+
 // stalledOpenClient creates the file but withholds HANDLE until the test ends.
 // Cleanup must complete on another session while the original OPEN is blocked.
 func stalledOpenClient(t *testing.T, f *fixture) (*Client, <-chan string, func()) {

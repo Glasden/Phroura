@@ -42,6 +42,7 @@ func (c *Client) WriteFile(ctx context.Context, p string, data []byte) error {
 	})
 	defer stop()
 	var tmp string
+	var opened bool
 	err = func() error {
 		dir := path.Dir(p)
 		fi, err := s.sc.Stat(dir)
@@ -65,6 +66,7 @@ func (c *Client) WriteFile(ctx context.Context, p string, data []byte) error {
 			}
 			return err
 		}
+		opened = true
 		if _, err := copyUpload(ctx, remote, func() (io.ReadCloser, error) {
 			return io.NopCloser(bytes.NewReader(data)), nil
 		}, 0, nil); err != nil {
@@ -105,7 +107,7 @@ func (c *Client) WriteFile(ctx context.Context, p string, data []byte) error {
 	}
 	c.mu.Unlock()
 	if err != nil && tmp != "" {
-		c.cleanupUpload(nil, tmp, false)
+		c.cleanupUpload(nil, tmp, !opened)
 	}
 	return safeError(err)
 }

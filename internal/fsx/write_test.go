@@ -113,6 +113,7 @@ func TestWriteFileValidatesPaths(t *testing.T) {
 type writeHandlers struct {
 	t         *testing.T
 	open      func(*sftp.Request) (io.WriterAt, error)
+	lstat     func(*sftp.Request) (sftp.ListerAt, error)
 	write     func(*os.File, []byte, int64) (int, error)
 	closeErr  error
 	posixErr  error
@@ -127,6 +128,9 @@ func (h *writeHandlers) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 }
 
 func (h *writeHandlers) Lstat(r *sftp.Request) (sftp.ListerAt, error) {
+	if h.lstat != nil {
+		return h.lstat(r)
+	}
 	fi, err := os.Lstat(r.Filepath)
 	return infoList{fi}, err
 }
@@ -383,10 +387,12 @@ func TestWriteFileLostOpenResponse(t *testing.T) {
 			assertUploadContents(t, p, "original")
 			fi, err := os.Lstat(tmp)
 			switch replacement {
-			case "empty", "nonempty", "missing":
+			case "empty", "missing":
 				if !errors.Is(err, fs.ErrNotExist) {
 					t.Fatalf("temporary file not removed: %v, %v", fi, err)
 				}
+			case "nonempty":
+				assertUploadContents(t, tmp, "partial temporary content")
 			case "directory":
 				if err != nil || !fi.IsDir() {
 					t.Fatalf("replacement directory removed: %v, %v", fi, err)
