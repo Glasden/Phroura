@@ -25,7 +25,7 @@ var agentInfos = []AgentInfo{
 	// the first TUI's pane (spikes/04-codex-hooks), so Phroura starts it alone.
 	{Kind: proto.AgentCodex, Name: "Codex", Icon: icons.OpenAI, Command: "codex --no-daemon", ResumeArgs: "resume {id}", Roots: "~/.codex", Listed: true, Quick: true},
 	{Kind: proto.AgentGemini, Name: "Gemini CLI", Icon: icons.Bot},
-	{Kind: proto.AgentPi, Name: "pi", Icon: icons.Pi, Command: "pi", ResumeArgs: "--session {id}", Roots: "~/.pi/agent", Listed: true},
+	{Kind: proto.AgentPi, Name: "pi", Icon: icons.PiAgent, Command: "pi", ResumeArgs: "--session {id}", Roots: "~/.pi/agent", Listed: true},
 }
 
 // The agents' kinds (protocol §5.2).

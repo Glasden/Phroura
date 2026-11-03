@@ -19,7 +19,6 @@ const (
 	Ellipsis
 	SquareTerminal
 	Bot
-	Pi
 	CodeXml
 	History
 	RotateCcw
@@ -80,6 +79,7 @@ const (
 	SearchX
 	Claude
 	OpenAI
+	PiAgent
 )
 
 // LucideVersion is the pinned lucide-static npm release.
@@ -103,7 +103,6 @@ var iconNames = [...]string{
 	"ellipsis",
 	"square-terminal",
 	"bot",
-	"pi",
 	"code-xml",
 	"history",
 	"rotate-ccw",
@@ -164,6 +163,7 @@ var iconNames = [...]string{
 	"search-x",
 	"claude",
 	"openai",
+	"pi",
 }
 
 var svgSHA256 = [...]string{
@@ -181,7 +181,6 @@ var svgSHA256 = [...]string{
 	"edf70837df72da01051463d2ddec41d7be62ac6016ff538f7a5adc786b44f0c1",
 	"7dbd0191121b3d2df39c12fa2804dc8086e8715453c186a3959b53edc0cb1e77",
 	"6efbecbc3f4163d0ba8db987986406ab851effc65d2d51d3f903ca3b4cea47b5",
-	"9b486b1bc86aeb865f4eff8f38d8ec02e039846e9068d555cfba264fdb5ab51c",
 	"2cc811b1f61fbb3d321a00de7e139a3bea69e3ca170161f5df60c6037a629bc1",
 	"c7ab3c530e49fc1de2c6450fd9e625e0b5c675b9720d9ce0680da3f52eaa730e",
 	"b5a82d987232ad1e5c3038fe38850ec6aa8c7253b7dc2e4be35ac51b61605a3b",
@@ -242,4 +241,5 @@ var svgSHA256 = [...]string{
 	"a1ceaf624b8deba5a8a1d0442344b0819b5d5002714e8bbc0d1844180b6f34cd",
 	"0df6406e25065ccab1eaab2f2783872f6717390fcfb73a17d51b5725d8d130c3",
 	"357d6a754b4337e3708b602ac6235756b840b1377cfbf3228efa6bfe13af8b72",
+	"405b181cb67fef002b378b6bcd9e68ac50f8e4ee2c1c4f8e1c80a1dcad8c97e1",
 }

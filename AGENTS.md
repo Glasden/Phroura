@@ -98,7 +98,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 ## 常见任务的固定顺序
 
 - **新的协议方法**：`docs/protocol.md`（参数、结果、错误、权限级别、CLI 映射）→ `internal/proto` 的类型和测试向量 → 终端侧处理 → helper 侧 CLI → 如果 agent 需要知道，再改 protocol 附录 C 的 agent 说明。
-- **新的 agent**（ADR-0009）：`docs/protocol.md`（kind、hook 映射、setup 的文件）→ `proto.Agents` 一条 → helper 的 `agent_<kind>.go` 适配器 → `view.AgentInfo` 一条 → 夹具。三张表由一致性测试绑在一起，漏改哪张都会失败。
+- **新的 agent**（ADR-0009）：`docs/protocol.md`（kind、hook 映射、setup 的文件）→ `proto.Agents` 一条 → helper 的 `agent_<kind>.go` 适配器 → `view.AgentInfo` 一条（标志先在锁定版本的 lobe-icons 里找，名字写进 `internal/ui/icons/brands.txt` 再生成；没有才用 Bot）→ 夹具。三张表由一致性测试绑在一起，漏改哪张都会失败。
 - **读取 agent 的内部数据**（会话记录、hook 输入）：按 agent 写适配器，某一条解析失败只跳过这一条。格式随 agent 版本变化，测试夹具用真实文件的脱敏片段。
 - **界面改动**：先读 `docs/DESIGN.md`，颜色和尺寸只取自主题 token，界面文字只取自 `internal/ui/locales`。改完导出截图看效果。
 - **新的设计决定**：写 ADR（提议 → 已采纳）；结论依赖实测的，先做 spike，ADR 状态写"待验证"。
