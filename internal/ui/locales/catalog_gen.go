@@ -3786,22 +3786,6 @@ func (msgs Messages) SettingsAgentsNote() string {
 	return Catalog.Format(msgs.locale, "settingsAgentsNote", nil)
 }
 
-// SettingsAgentShown says "Show on the projects' rows"
-// in the language the app shows.
-//
-// Settings, Agents group: switch putting the agent's one-click button on
-// each project's row in the left column.
-func SettingsAgentShown() string { return In(i18n.Locale()).SettingsAgentShown() }
-
-// SettingsAgentShown says "Show on the projects' rows"
-// in the language of msgs.
-//
-// Settings, Agents group: switch putting the agent's one-click button on
-// each project's row in the left column.
-func (msgs Messages) SettingsAgentShown() string {
-	return Catalog.Format(msgs.locale, "settingsAgentShown", nil)
-}
-
 // SettingsAgentCommand says "Launch command"
 // in the language the app shows.
 //
@@ -6631,15 +6615,219 @@ func (msgs Messages) SidebarNewShellSession() string {
 // SettingsAgentQuickFull says "The project row holds at most {count} shortcuts"
 // in the language the app shows.
 //
-// Tooltip on an agent shortcut switch disabled because the quick area is
-// full.
+// Tooltip on a shortcut that cannot be added to the project row because its
+// slots are full.
 func SettingsAgentQuickFull(count int) string { return In(i18n.Locale()).SettingsAgentQuickFull(count) }
 
 // SettingsAgentQuickFull says "The project row holds at most {count} shortcuts"
 // in the language of msgs.
 //
-// Tooltip on an agent shortcut switch disabled because the quick area is
-// full.
+// Tooltip on a shortcut that cannot be added to the project row because its
+// slots are full.
 func (msgs Messages) SettingsAgentQuickFull(count int) string {
 	return Catalog.Format(msgs.locale, "settingsAgentQuickFull", map[string]any{"count": count})
+}
+
+// SettingsQuickTitle says "Project row"
+// in the language the app shows.
+//
+// Settings, Agents group: heading of the palette choosing the new-session
+// shortcuts on each project's row in the sidebar.
+func SettingsQuickTitle() string { return In(i18n.Locale()).SettingsQuickTitle() }
+
+// SettingsQuickTitle says "Project row"
+// in the language of msgs.
+//
+// Settings, Agents group: heading of the palette choosing the new-session
+// shortcuts on each project's row in the sidebar.
+func (msgs Messages) SettingsQuickTitle() string {
+	return Catalog.Format(msgs.locale, "settingsQuickTitle", nil)
+}
+
+// SettingsQuickNote says "Shortcuts for new sessions, at most {count}. Drag to reorder; drag one back down to remove it."
+// in the language the app shows.
+//
+// Settings, Agents group: note under the project row palette's heading.
+func SettingsQuickNote(count int) string { return In(i18n.Locale()).SettingsQuickNote(count) }
+
+// SettingsQuickNote says "Shortcuts for new sessions, at most {count}. Drag to reorder; drag one back down to remove it."
+// in the language of msgs.
+//
+// Settings, Agents group: note under the project row palette's heading.
+func (msgs Messages) SettingsQuickNote(count int) string {
+	return Catalog.Format(msgs.locale, "settingsQuickNote", map[string]any{"count": count})
+}
+
+// SettingsQuickEmpty says "Empty"
+// in the language the app shows.
+//
+// Settings, Agents group: an empty slot of the project row palette.
+func SettingsQuickEmpty() string { return In(i18n.Locale()).SettingsQuickEmpty() }
+
+// SettingsQuickEmpty says "Empty"
+// in the language of msgs.
+//
+// Settings, Agents group: an empty slot of the project row palette.
+func (msgs Messages) SettingsQuickEmpty() string {
+	return Catalog.Format(msgs.locale, "settingsQuickEmpty", nil)
+}
+
+// SettingsQuickPoolEmpty says "All of them are on the project row"
+// in the language the app shows.
+//
+// Settings, Agents group: the palette's tray of shortcuts not on the
+// project row, when it is empty.
+func SettingsQuickPoolEmpty() string { return In(i18n.Locale()).SettingsQuickPoolEmpty() }
+
+// SettingsQuickPoolEmpty says "All of them are on the project row"
+// in the language of msgs.
+//
+// Settings, Agents group: the palette's tray of shortcuts not on the
+// project row, when it is empty.
+func (msgs Messages) SettingsQuickPoolEmpty() string {
+	return Catalog.Format(msgs.locale, "settingsQuickPoolEmpty", nil)
+}
+
+// SettingsQuickAdd says "Add to project row"
+// in the language the app shows.
+//
+// Context menu of a shortcut in the project row palette: put it on the
+// project row.
+func SettingsQuickAdd() string { return In(i18n.Locale()).SettingsQuickAdd() }
+
+// SettingsQuickAdd says "Add to project row"
+// in the language of msgs.
+//
+// Context menu of a shortcut in the project row palette: put it on the
+// project row.
+func (msgs Messages) SettingsQuickAdd() string {
+	return Catalog.Format(msgs.locale, "settingsQuickAdd", nil)
+}
+
+// SettingsQuickRemove says "Remove from project row"
+// in the language the app shows.
+//
+// Context menu of a shortcut in the project row palette: take it off the
+// project row.
+func SettingsQuickRemove() string { return In(i18n.Locale()).SettingsQuickRemove() }
+
+// SettingsQuickRemove says "Remove from project row"
+// in the language of msgs.
+//
+// Context menu of a shortcut in the project row palette: take it off the
+// project row.
+func (msgs Messages) SettingsQuickRemove() string {
+	return Catalog.Format(msgs.locale, "settingsQuickRemove", nil)
+}
+
+// SettingsQuickLeft says "Move left"
+// in the language the app shows.
+//
+// Context menu of a shortcut on the project row palette: move it one place
+// earlier.
+func SettingsQuickLeft() string { return In(i18n.Locale()).SettingsQuickLeft() }
+
+// SettingsQuickLeft says "Move left"
+// in the language of msgs.
+//
+// Context menu of a shortcut on the project row palette: move it one place
+// earlier.
+func (msgs Messages) SettingsQuickLeft() string {
+	return Catalog.Format(msgs.locale, "settingsQuickLeft", nil)
+}
+
+// SettingsQuickRight says "Move right"
+// in the language the app shows.
+//
+// Context menu of a shortcut on the project row palette: move it one place
+// later.
+func SettingsQuickRight() string { return In(i18n.Locale()).SettingsQuickRight() }
+
+// SettingsQuickRight says "Move right"
+// in the language of msgs.
+//
+// Context menu of a shortcut on the project row palette: move it one place
+// later.
+func (msgs Messages) SettingsQuickRight() string {
+	return Catalog.Format(msgs.locale, "settingsQuickRight", nil)
+}
+
+// SettingsQuickProject says "project"
+// in the language the app shows.
+//
+// Settings, Agents group: the project name in the project row preview when
+// no project is known yet.
+func SettingsQuickProject() string { return In(i18n.Locale()).SettingsQuickProject() }
+
+// SettingsQuickProject says "project"
+// in the language of msgs.
+//
+// Settings, Agents group: the project name in the project row preview when
+// no project is known yet.
+func (msgs Messages) SettingsQuickProject() string {
+	return Catalog.Format(msgs.locale, "settingsQuickProject", nil)
+}
+
+// SettingsQuickPreview says "Preview"
+// in the language the app shows.
+//
+// Settings, Agents group: label over the drawing of a project row with the
+// chosen shortcuts.
+func SettingsQuickPreview() string { return In(i18n.Locale()).SettingsQuickPreview() }
+
+// SettingsQuickPreview says "Preview"
+// in the language of msgs.
+//
+// Settings, Agents group: label over the drawing of a project row with the
+// chosen shortcuts.
+func (msgs Messages) SettingsQuickPreview() string {
+	return Catalog.Format(msgs.locale, "settingsQuickPreview", nil)
+}
+
+// SettingsAgentLaunch says "Launch and resume"
+// in the language the app shows.
+//
+// Settings, Agents group: heading of an agent tab's commands and
+// conversation folders.
+func SettingsAgentLaunch() string { return In(i18n.Locale()).SettingsAgentLaunch() }
+
+// SettingsAgentLaunch says "Launch and resume"
+// in the language of msgs.
+//
+// Settings, Agents group: heading of an agent tab's commands and
+// conversation folders.
+func (msgs Messages) SettingsAgentLaunch() string {
+	return Catalog.Format(msgs.locale, "settingsAgentLaunch", nil)
+}
+
+// SettingsAgentLaunchScope says "This computer · every server"
+// in the language the app shows.
+//
+// Settings, Agents group: beside 'Launch and resume': these settings are
+// kept on this computer and used with every server.
+func SettingsAgentLaunchScope() string { return In(i18n.Locale()).SettingsAgentLaunchScope() }
+
+// SettingsAgentLaunchScope says "This computer · every server"
+// in the language of msgs.
+//
+// Settings, Agents group: beside 'Launch and resume': these settings are
+// kept on this computer and used with every server.
+func (msgs Messages) SettingsAgentLaunchScope() string {
+	return Catalog.Format(msgs.locale, "settingsAgentLaunchScope", nil)
+}
+
+// SidebarMoreShortcuts says "More ways to start a session"
+// in the language the app shows.
+//
+// Tooltip of the … button after a project row's shortcuts: opens a menu
+// of the agents and shell not on the row.
+func SidebarMoreShortcuts() string { return In(i18n.Locale()).SidebarMoreShortcuts() }
+
+// SidebarMoreShortcuts says "More ways to start a session"
+// in the language of msgs.
+//
+// Tooltip of the … button after a project row's shortcuts: opens a menu
+// of the agents and shell not on the row.
+func (msgs Messages) SidebarMoreShortcuts() string {
+	return Catalog.Format(msgs.locale, "sidebarMoreShortcuts", nil)
 }

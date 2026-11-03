@@ -239,7 +239,6 @@
   "settingsSetupRestore": "恢复提示",
   "settingsAgents": "agent",
   "settingsAgentsNote": "项目行的一键新建和历史里的恢复，都在服务器上运行这里的命令。",
-  "settingsAgentShown": "显示在项目行",
   "settingsAgentCommand": "启动命令",
   "settingsAgentCommandNote": "在会话的 shell 里像手动输入一样执行。包装器如果自己保活会话（tmux、dtach、screen），用 command 绕过它，比如 command codex。不要在这里写密钥：命令会留在 shell 历史里。",
   "settingsAgentResume": "恢复命令",
@@ -429,5 +428,18 @@
   "linkTip": "Ctrl+点击打开",
   "linkTipLine": "Ctrl+点击打开 · 第 {line} 行",
   "sidebarNewShellSession": "新建 shell 会话",
-  "settingsAgentQuickFull": "项目行最多放 {count} 个"
+  "settingsAgentQuickFull": "项目行最多放 {count} 个",
+  "settingsQuickTitle": "项目行",
+  "settingsQuickNote": "新建会话的快捷按钮，最多 {count} 个。拖动调整顺序，拖回下面就移出。",
+  "settingsQuickEmpty": "空",
+  "settingsQuickPoolEmpty": "都在项目行上了",
+  "settingsQuickAdd": "加入项目行",
+  "settingsQuickRemove": "移出项目行",
+  "settingsQuickLeft": "左移",
+  "settingsQuickRight": "右移",
+  "settingsQuickProject": "项目",
+  "settingsQuickPreview": "预览",
+  "settingsAgentLaunch": "启动和恢复",
+  "settingsAgentLaunchScope": "本机 · 所有主机通用",
+  "sidebarMoreShortcuts": "更多新建方式"
 }

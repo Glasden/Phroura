@@ -1,7 +1,6 @@
 package view
 
 import (
-	"slices"
 	"strconv"
 
 	"github.com/egoist/mygo/i18n"
@@ -81,7 +80,7 @@ func settingsPage(c *ui.Context, t *theme.Tokens, m *Model) {
 				// The other groups are not drawn yet (docs/PROGRESS.md).
 				switch m.Settings.Group {
 				case setAgents:
-					agentSettings(c, t, &m.Settings)
+					agentSettings(c, t, m)
 				case setTerminal:
 					terminalSettings(c, t, m)
 				default:
@@ -213,48 +212,50 @@ func appearance(c *ui.Context, t *theme.Tokens, s *Settings) {
 	})
 }
 
-// agentSettings is the "Agents" group (§11.2): for each agent, whether its
-// button shows on the projects' rows, and what Phroura runs and reads for
-// it on the server (ADR-0006).
-func agentSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
+// agentSettings is the "Agents" group (§11.4): the project row's shortcuts,
+// then a tab for each agent with what Phroura runs and reads for it on the
+// server (ADR-0006).
+func agentSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
+	s := &m.Settings
 	ui.Column(c).Gap(theme.Space(1)).Children(func() {
 		text(c, tx.SettingsAgents(), t.Type.Display, t.Color.Text)
-		text(c, tx.SettingsAgentsNote(), t.Type.Small, t.Color.TextMuted)
+		text(c, tx.SettingsAutoSave(), t.Type.Small, t.Color.TextMuted)
 	})
-	for i := range s.Agents {
-		if i > 0 {
-			ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
-		}
-		agentSection(c.Key(s.Agents[i].Kind), t, s, &s.Agents[i])
+	quickPalette(c, t, m)
+	if len(s.Agents) == 0 {
+		return
 	}
+	ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
+	tabs := make([]widget.Tab, len(s.Agents))
+	for i, a := range s.Agents {
+		tabs[i] = widget.Tab{Icon: a.Icon, Title: a.Name}
+	}
+	s.AgentTab = max(0, min(s.AgentTab, len(s.Agents)-1))
+	ui.Row(c).Children(func() {
+		ui.Row(c).Shrink(1).MinWidth(0).Radius(t.Radius.Lg).Border(1, t.Color.Hairline).Children(func() {
+			widget.TabBar(c, &s.AgentTab, tabs)
+		})
+	})
+	a := &s.Agents[s.AgentTab]
+	agentLaunch(c.Key(a.Kind), t, a)
 }
 
-// agentSection is one agent's settings: its mark, name and switch, then
-// its commands beside its conversations' folders.
-func agentSection(c *ui.Context, t *theme.Tokens, s *Settings, a *Agent) {
+// agentLaunch is an agent's launch and resume settings, kept on this
+// computer for every server: its commands beside its conversations'
+// folders.
+func agentLaunch(c *ui.Context, t *theme.Tokens, a *Agent) {
 	tx := locales.In(c.Locale())
 	// The fields left empty show what is used in their place.
 	launch := Agent{Kind: a.Kind}.LaunchCommand()
 	resume := Agent{Kind: a.Kind, Command: a.Command}.ResumeCommand()
 	ui.Column(c).Gap(theme.Space(4)).Children(func() {
-		ui.Row(c).Gap(theme.Space(2.5)).AlignItems(ui.Center).Children(func() {
-			icon(c, a.Icon, t.Icon.Large, t.Color.Text)
-			text(c, a.Name, t.Type.Heading, t.Color.Text).Grow(1).Shrink(1).MinWidth(0)
-			on := slices.Contains(s.Quick, a.Kind)
-			was := on
-			full := !on && len(s.Quick) >= MaxQuick
-			b := widget.Switch(c, &on, tx.SettingsAgentShown(), widget.Disabled(full))
-			if full {
-				b.Tooltip(tx.SettingsAgentQuickFull(MaxQuick))
-			}
-			if was != on {
-				if on {
-					s.Quick = append(s.Quick, a.Kind)
-				} else {
-					s.Quick = slices.DeleteFunc(s.Quick, func(kind string) bool { return kind == a.Kind })
-				}
-			}
+		ui.Column(c).Gap(theme.Space(1)).Children(func() {
+			ui.Row(c).Gap(theme.Space(3)).AlignItems(ui.Baseline).Wrap().Children(func() {
+				text(c, tx.SettingsAgentLaunch(), t.Type.Heading, t.Color.Text)
+				text(c, tx.SettingsAgentLaunchScope(), t.Type.Caption, t.Color.TextMuted)
+			})
+			para(c, tx.SettingsAgentsNote(), t.Type.Small, t.Color.TextMuted)
 		})
 		ui.Row(c).Gap(theme.Space(10)).AlignItems(ui.Start).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(5)).Children(func() {

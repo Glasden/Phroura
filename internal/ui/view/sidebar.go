@@ -99,29 +99,55 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, menu [
 				focused = browseProjectButton(c, t, m, g, hovered || *keys)
 			}
 			ui.Row(c).Gap(theme.Space(1)).AlignItems(ui.Center).Children(func() {
-				for _, kind := range m.Settings.Quick {
-					a := Agent{Icon: icons.SquareTerminal}
-					label := tx.SidebarNewShellSession()
-					if kind != QuickShell {
-						i := slices.IndexFunc(m.Settings.Agents, func(a Agent) bool { return a.Kind == kind })
-						if i < 0 {
-							continue
-						}
-						a = m.Settings.Agents[i]
-						label = tx.SidebarNewAgentSession(a.Name)
+				newSession := func(e quickEntry) {
+					kind := e.Kind
+					if kind == QuickShell {
+						kind = ""
 					}
-					if m.NoTmux {
-						label = tx.SidebarNoTmuxDisabled()
-					}
-					b := widget.IconButton(c.Key("new-"+kind), a.Icon, label, widget.Compact(), widget.Disabled(m.NoTmux)).
-						Shrink(0)
+					m.do(Action{Kind: DoNewSession, Project: g.Project, Dir: g.Dir, Agent: kind})
+				}
+				quiet := func(b ui.Element) {
 					focused = focused || b.FocusVisible()
 					if !b.Hovered() && !b.Pressed() {
 						// As quiet as the project's name until the pointer comes.
 						b.TextColor(t.Color.TextMuted)
 					}
+				}
+				for _, kind := range m.Settings.Quick {
+					if kind != QuickShell && !slices.ContainsFunc(m.Settings.Agents, func(a Agent) bool { return a.Kind == kind }) {
+						continue
+					}
+					e := quickEntryOf(&m.Settings, tx, kind)
+					label := e.newSessionLabel(tx)
+					if m.NoTmux {
+						label = tx.SidebarNoTmuxDisabled()
+					}
+					b := widget.IconButton(c.Key("new-"+kind), e.Icon, label, widget.Compact(), widget.Disabled(m.NoTmux)).
+						Shrink(0)
+					quiet(b)
 					if b.Clicked() {
-						m.do(Action{Kind: DoNewSession, Project: g.Project, Dir: g.Dir, Agent: a.Kind})
+						newSession(e)
+					}
+				}
+				// The rest, behind a … (§9.13).
+				if rest := quickRest(&m.Settings, tx); len(rest) > 0 {
+					label := tx.SidebarMoreShortcuts()
+					if m.NoTmux {
+						label = tx.SidebarNoTmuxDisabled()
+					}
+					b := widget.IconButton(c.Key("new-more"), icons.Ellipsis, label, widget.Compact(), widget.Disabled(m.NoTmux)).
+						Shrink(0)
+					quiet(b)
+					open := ui.Local(b, moreKey{}, func() bool { return false })
+					if b.Clicked() {
+						*open = !*open
+					}
+					items := make([]widget.MenuItem, len(rest))
+					for i, e := range rest {
+						items[i] = widget.MenuItem{Icon: e.Icon, Label: e.newSessionLabel(tx)}
+					}
+					if i := widget.Menu(c, b, open, items); i >= 0 {
+						newSession(rest[i])
 					}
 				}
 			})
@@ -219,6 +245,9 @@ func browseProjectButton(c *ui.Context, t *theme.Tokens, m *Model, g Group, show
 
 // groupHead keys a group's header, and its state.
 type groupHead struct{ project, dir string }
+
+// moreKey keys whether a group header's … menu is open.
+type moreKey struct{}
 
 // maxHistoryRows is how many conversations an open history lists.
 const maxHistoryRows = 20

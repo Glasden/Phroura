@@ -2,6 +2,7 @@ package view
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -66,30 +67,238 @@ func TestQuickSetsNewFormDefault(t *testing.T) {
 	}
 }
 
-func TestAgentQuickSwitchLimit(t *testing.T) {
+func TestQuickPlace(t *testing.T) {
+	for _, tc := range []struct {
+		quick []string
+		kind  string
+		at    int
+		want  []string
+	}{
+		// From the tray: before the slot, or at the end of a short row.
+		{[]string{"a", "b"}, "x", 0, []string{"x", "a", "b"}},
+		{[]string{"a"}, "x", 2, []string{"a", "x"}},
+		{nil, "x", 1, []string{"x"}},
+		// From the tray onto a full row: takes the slot's place.
+		{[]string{"a", "b", "c"}, "x", 1, []string{"a", "x", "c"}},
+		{[]string{"a", "b", "c"}, "x", 5, []string{"a", "b", "x"}},
+		// Within the row: moves there.
+		{[]string{"a", "b", "c"}, "a", 2, []string{"b", "c", "a"}},
+		{[]string{"a", "b", "c"}, "c", 0, []string{"c", "a", "b"}},
+		{[]string{"a", "b", "c"}, "b", 1, []string{"a", "b", "c"}},
+		{[]string{"a", "b"}, "a", 2, []string{"b", "a"}},
+	} {
+		in := slices.Clone(tc.quick)
+		if got := quickPlace(tc.quick, tc.kind, tc.at); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("quickPlace(%v, %s, %d) = %v, want %v", tc.quick, tc.kind, tc.at, got, tc.want)
+		}
+		if !reflect.DeepEqual(tc.quick, in) {
+			t.Errorf("quickPlace changed its input %v", in)
+		}
+	}
+	if got := quickRemove([]string{"a", "b"}, "a"); !reflect.DeepEqual(got, []string{"b"}) {
+		t.Errorf("quickRemove = %v", got)
+	}
+}
+
+// palette renders the Agents group's palette alone, wide enough for the
+// preview beside it.
+func palette(t *testing.T, m *Model) *ui.Tester {
+	return uitest.New(t, en, 1000, 300, func(c *ui.Context, tok *theme.Tokens) {
+		ui.Column(c).Fill().Background(tok.Color.Stage).Padding(24).Children(func() { quickPalette(c, tok, m) })
+	})
+}
+
+func TestQuickPaletteClick(t *testing.T) {
 	tx := locales.In("en")
-	s := Settings{Agents: DefaultAgents(), Quick: []string{AgentClaude, QuickShell, AgentCodex}}
-	a := &s.Agents[2] // pi has no shortcut; all three slots are occupied.
-	tt := uitest.New(t, en, 1000, 500, func(c *ui.Context, tok *theme.Tokens) { agentSection(c, tok, &s, a) })
+	m := &Model{Settings: Settings{Agents: DefaultAgents(), Quick: []string{AgentClaude, AgentCodex}}}
+	tt := palette(t, m)
+	if !tt.HasText(tx.SettingsQuickEmpty()) {
+		t.Fatal("the free slot does not say it is empty")
+	}
+	// A chip in the tray goes to the row's end.
+	if err := tt.Click("pi"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{AgentClaude, AgentCodex, "pi"}; !reflect.DeepEqual(m.Settings.Quick, want) {
+		t.Fatalf("tray click: %v", m.Settings.Quick)
+	}
+	// The row is full: the shell stays in the tray.
+	_ = tt.Click(tx.NewSessionShell())
+	if len(m.Settings.Quick) != MaxQuick {
+		t.Fatalf("a full row took another: %v", m.Settings.Quick)
+	}
 	uitest.Save(t, tt, "settings-quick-full")
-	_ = tt.Click(tx.SettingsAgentShown())
-	if len(s.Quick) != MaxQuick {
-		t.Fatal("disabled switch changed quick area")
+	// A chip on the row goes back to the tray.
+	if err := tt.Click("Codex"); err != nil {
+		t.Fatal(err)
 	}
-	s.Quick = s.Quick[:2]
+	if want := []string{AgentClaude, "pi"}; !reflect.DeepEqual(m.Settings.Quick, want) {
+		t.Fatalf("row click: %v", m.Settings.Quick)
+	}
+	m.Settings.Quick = nil
 	tt.Frame()
-	if err := tt.Click(tx.SettingsAgentShown()); err != nil {
+	for _, name := range []string{"Claude Code", "Codex", "pi", tx.NewSessionShell()} {
+		if !tt.HasText(name) {
+			t.Fatalf("emptied row: %s is not in the tray", name)
+		}
+	}
+	// A kind this terminal does not know keeps its slot, and can go.
+	m.Settings.Quick = []string{"future", AgentClaude}
+	tt.Frame()
+	if err := tt.Click("Agent"); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{AgentClaude, QuickShell, a.Kind}
-	if !reflect.DeepEqual(s.Quick, want) {
-		t.Fatalf("switch did not append: %v", s.Quick)
+	if want := []string{AgentClaude}; !reflect.DeepEqual(m.Settings.Quick, want) {
+		t.Fatalf("unknown kind: %v", m.Settings.Quick)
 	}
-	// A member stays enabled even when all slots are occupied.
-	if err := tt.Click(tx.SettingsAgentShown()); err != nil {
+	m.Settings.Agents = m.Settings.Agents[:2]
+	m.Settings.Quick = []string{AgentClaude, AgentCodex, QuickShell}
+	tt.Frame()
+	if !tt.HasText(tx.SettingsQuickPoolEmpty()) {
+		t.Fatal("the empty tray says nothing")
+	}
+}
+
+// middle returns the middle of what shows s.
+func middle(t *testing.T, tt *ui.Tester, s string) (float32, float32) {
+	t.Helper()
+	r, ok := tt.Find(s)
+	if !ok {
+		t.Fatalf("%q is not shown", s)
+	}
+	return r.X + r.W/2, r.Y + r.H/2
+}
+
+// drag drags what shows from onto (x, y) in steps, as a pointer does.
+func drag(t *testing.T, tt *ui.Tester, from string, x, y float32) {
+	t.Helper()
+	fx, fy := middle(t, tt, from)
+	tt.Press(fx, fy)
+	for i := 1; i <= 4; i++ {
+		f := float32(i) / 4
+		tt.Move(fx+(x-fx)*f, fy+(y-fy)*f)
+	}
+	tt.Release(x, y)
+	tt.Frame()
+}
+
+func TestQuickPaletteDrag(t *testing.T) {
+	tx := locales.In("en")
+	m := &Model{Settings: Settings{Agents: DefaultAgents(), Quick: []string{AgentClaude, AgentCodex}}}
+	tt := palette(t, m)
+	// From the tray onto the first slot: before it.
+	x, y := middle(t, tt, "Claude Code")
+	drag(t, tt, "pi", x, y)
+	if want := []string{"pi", AgentClaude, AgentCodex}; !reflect.DeepEqual(m.Settings.Quick, want) {
+		t.Fatalf("tray to slot: %v", m.Settings.Quick)
+	}
+	// From the tray onto a full row: swaps with the slot.
+	x, y = middle(t, tt, "Codex")
+	drag(t, tt, tx.NewSessionShell(), x, y)
+	if want := []string{"pi", AgentClaude, QuickShell}; !reflect.DeepEqual(m.Settings.Quick, want) {
+		t.Fatalf("tray to full row: %v", m.Settings.Quick)
+	}
+	// Within the row: to the last slot.
+	x, y = middle(t, tt, tx.NewSessionShell())
+	drag(t, tt, "pi", x, y)
+	if want := []string{AgentClaude, QuickShell, "pi"}; !reflect.DeepEqual(m.Settings.Quick, want) {
+		t.Fatalf("reorder: %v", m.Settings.Quick)
+	}
+	// Back to the tray: off the row.
+	x, y = middle(t, tt, "Codex")
+	drag(t, tt, "Claude Code", x+60, y)
+	if want := []string{QuickShell, "pi"}; !reflect.DeepEqual(m.Settings.Quick, want) {
+		t.Fatalf("to tray: %v", m.Settings.Quick)
+	}
+	// Into an empty slot: the row's end.
+	x, y = middle(t, tt, tx.SettingsQuickEmpty())
+	drag(t, tt, "Codex", x, y)
+	if want := []string{QuickShell, "pi", AgentCodex}; !reflect.DeepEqual(m.Settings.Quick, want) {
+		t.Fatalf("to empty slot: %v", m.Settings.Quick)
+	}
+	// Escape gives a drag up.
+	fx, fy := middle(t, tt, "pi")
+	tt.Press(fx, fy)
+	tt.Move(fx+20, fy+30)
+	tt.Move(fx+40, fy+60)
+	tt.Key(0, ui.KeyEscape)
+	tt.Release(fx+40, fy+60)
+	tt.Frame()
+	if want := []string{QuickShell, "pi", AgentCodex}; !reflect.DeepEqual(m.Settings.Quick, want) {
+		t.Fatalf("escaped drag changed the row: %v", m.Settings.Quick)
+	}
+}
+
+func TestQuickPaletteMenu(t *testing.T) {
+	tx := locales.In("en")
+	m := &Model{Settings: Settings{Agents: DefaultAgents(), Quick: []string{AgentClaude, AgentCodex}}}
+	tt := palette(t, m)
+	choose := func(chip, item string) {
+		t.Helper()
+		if err := tt.RightClick(chip); err != nil {
+			t.Fatal(err)
+		}
+		if err := tt.Click(item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	choose("Claude Code", tx.SettingsQuickRight())
+	if want := []string{AgentCodex, AgentClaude}; !reflect.DeepEqual(m.Settings.Quick, want) {
+		t.Fatalf("move right: %v", m.Settings.Quick)
+	}
+	choose("Claude Code", tx.SettingsQuickLeft())
+	if want := []string{AgentClaude, AgentCodex}; !reflect.DeepEqual(m.Settings.Quick, want) {
+		t.Fatalf("move left: %v", m.Settings.Quick)
+	}
+	choose("pi", tx.SettingsQuickAdd())
+	choose("Codex", tx.SettingsQuickRemove())
+	if want := []string{AgentClaude, "pi"}; !reflect.DeepEqual(m.Settings.Quick, want) {
+		t.Fatalf("add and remove: %v", m.Settings.Quick)
+	}
+	// What cannot be done is off: the first chip does not move left.
+	_ = tt.RightClick("Claude Code")
+	_ = tt.Click(tx.SettingsQuickLeft())
+	if want := []string{AgentClaude, "pi"}; !reflect.DeepEqual(m.Settings.Quick, want) {
+		t.Fatalf("disabled item acted: %v", m.Settings.Quick)
+	}
+}
+
+func TestQuickMoreMenu(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		m.Settings.Quick = []string{AgentClaude}
+		m.Do = func(a Action) { got = append(got, a) }
+		return m
+	})
+	if err := tt.Click(tx.SidebarMoreShortcuts()); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(s.Quick, want[:2]) {
-		t.Fatal("switch did not remove only its agent")
+	for _, name := range []string{"Codex", "pi"} {
+		if !tt.HasText(tx.SidebarNewAgentSession(name)) {
+			t.Fatalf("the … menu lacks %s", name)
+		}
+	}
+	var rest []string
+	for _, e := range quickRest(&m.Settings, tx) {
+		rest = append(rest, e.Kind)
+	}
+	if want := []string{AgentCodex, "pi", QuickShell}; !reflect.DeepEqual(rest, want) {
+		t.Fatalf("the … menu lists %v", rest)
+	}
+	uitest.Save(t, tt, "sidebar-more-menu")
+	if err := tt.Click(tx.SidebarNewShellSession()); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Kind != DoNewSession || got[0].Agent != "" || got[0].Project != "atlas-web" {
+		t.Fatalf("shell from the … menu: %v", got)
+	}
+	// With every agent and the shell on the row, no … is left.
+	m.Settings.Agents = m.Settings.Agents[:2]
+	m.Settings.Quick = []string{AgentClaude, AgentCodex, QuickShell}
+	tt.Frame()
+	if tt.HasText(tx.SidebarMoreShortcuts()) {
+		t.Fatal("the … shows with nothing behind it")
 	}
 }

@@ -272,13 +272,13 @@ var screens = []screen{
 			return []string{tx.SettingsTerminal(), tx.SetupPathAdded(), tx.SetupAgentEnabled(), tx.SetupTmuxDone(),
 				tx.SettingsSetupDismissed(), tx.SettingsSetupRestore(), tx.SetupRecheck()}
 		}},
-	// The agents' settings (§11.2): what the projects' rows start and
-	// resume (ADR-0006).
+	// The agents' settings (§11.4): the project row's shortcuts, then what
+	// the chosen agent's tab starts and resumes (ADR-0006).
 	{name: "settings-agents", w: 1440, h: 900,
 		model: agentsModel,
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsAgents(), tx.SettingsAgentShown(), tx.SettingsAgentCommand(),
-				tx.SettingsAgentResume(), tx.SettingsAgentRoots(), "Claude Code", "Codex"}
+			return []string{tx.SettingsAgents(), tx.SettingsQuickTitle(), tx.SettingsQuickEmpty(), tx.SettingsAgentLaunch(),
+				tx.SettingsAgentCommand(), tx.SettingsAgentResume(), tx.SettingsAgentRoots(), "Claude Code", "Codex", "pi"}
 		}},
 	// The status bar's states of the helper (§9.10), at the window's
 	// default width and its narrowest.

@@ -670,6 +670,9 @@ type Settings struct {
 	Quick []string
 	// Agents are the agents sessions can be started of (§11.2).
 	Agents []Agent
+	// AgentTab is the Agents group's tab shown, an index of Agents (§11.4);
+	// the page's state, not saved.
+	AgentTab int
 }
 
 // Agent is an agent Phroura starts sessions of (§11.2, ADR-0006).
