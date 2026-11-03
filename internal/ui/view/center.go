@@ -73,6 +73,14 @@ func center(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 			// it (§9.12).
 			name := m.Shown
 			ui.Column(c.Key("ended-" + name)).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+				if g, cv, ok := m.resumeOf(name); ok && !m.NoTmux {
+					// The agent's conversation is known: resuming it beats
+					// a new shell of the same name (§9.12).
+					empty(c, t, icons.SquareTerminal, tx.TerminalSessionEnded(), tx.TerminalSessionEndedDesc(), tx.TerminalResumeAgent(), func() {
+						m.do(Action{Kind: DoResume, Session: name, Project: g.Project, Dir: g.Dir, Agent: cv.Agent, ID: cv.ID})
+					})
+					return
+				}
 				empty(c, t, icons.SquareTerminal, tx.TerminalSessionEnded(), tx.TerminalSessionEndedDesc(), tx.TerminalReopen(), func() {
 					m.do(Action{Kind: DoOpenSession, Session: name})
 				})

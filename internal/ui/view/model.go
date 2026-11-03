@@ -321,6 +321,10 @@ type Group struct {
 	// History is the project's agent conversations that can be resumed,
 	// newest first, listed under a collapsed "History" row (§9.13).
 	History []Conversation
+	// Resumes holds, by session name, the conversation each of the
+	// sessions in widget.SessionResumable resumes: its tmux session is
+	// gone, the agent's conversation in it remembered (§9.2).
+	Resumes map[string]Conversation
 }
 
 // Conversation is an agent conversation the server keeps, which a new
@@ -970,8 +974,12 @@ const (
 	DoCloseSession  // end Session, as the user confirmed (§9.13)
 	DoHistory       // the user opened Dir's history: list it again
 	// DoResume makes a session in Dir resuming Agent's conversation ID
-	// (ADR-0006).
+	// (ADR-0006); Session names the resumable row it came from, if any,
+	// which goes as the session is made (§9.2).
 	DoResume
+	// DoForgetSession takes Session's resumable row out of the left
+	// column (§9.2): its conversation stays in the project's history.
+	DoForgetSession
 	// DoSwitchHost tells that the user opened the host list (§9.14): the
 	// app reads ~/.ssh/config again, so that edits show.
 	DoSwitchHost

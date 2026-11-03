@@ -200,6 +200,7 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 			}
 		}
 	}
+	a.noteVanished(s, changes)
 	a.reconcilePermissions(changes)
 	// Rename view ownership in two passes, so swaps and reused names cannot
 	// overwrite another surviving session's state. These names are never drawn.
@@ -222,6 +223,7 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 	}
 	a.m.Groups = groupSessions(s, a.serverHome, a.m.Groups, a.m.Host.State != view.ConnConnected,
 		func(name string) bool { return a.terminals[name] != nil || a.creating[name] })
+	a.m.Groups = a.withResumable(a.m.Groups)
 	a.m.Groups = attachHistory(a.m.Groups, a.history, a.serverHome, a.now())
 	a.showStatuses()
 	a.markPending()
@@ -372,6 +374,12 @@ func (a *App) closeSession(name string) {
 	}
 	identity, known := a.sessionIdentity(name)
 	serve := c.serveClient()
+	// The snapshot without it may come before the reply: closed on
+	// purpose, it is not resumable (DESIGN §9.2).
+	if a.closing == nil {
+		a.closing = map[string]bool{}
+	}
+	a.closing[name] = true
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, sessionCallTimeout)
 		defer cancel()
@@ -384,6 +392,9 @@ func (a *App) closeSession(name string) {
 			a.logf("close session failed (%s)", codeReason(err))
 		}
 		a.o.Platform.Post(func() {
+			// Either way the snapshot no longer needs telling: a session
+			// gone is out of a.tmux after dropSession.
+			delete(a.closing, name)
 			switch {
 			case !a.live(c):
 			case !gone:

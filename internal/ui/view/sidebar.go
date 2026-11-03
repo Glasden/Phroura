@@ -21,6 +21,13 @@ const (
 	menuClose
 )
 
+// The items of a resumable row's menu (§9.2), in this order.
+const (
+	resumableResume = iota
+	_               // the separator
+	resumableForget
+)
+
 // sidebar builds the left column (§2.1, §9.13): new session and settings
 // on top, then the sessions by project.
 func sidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
@@ -157,7 +164,25 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, menu [
 		*keys = focused
 		c.Invalidate()
 	}
+	// A resumable row's session is gone: resuming makes another (§9.2).
+	resumable := []widget.MenuItem{
+		{Icon: icons.RotateCcw, Label: tx.SessionResume(), Disabled: m.NoTmux},
+		{Separator: true},
+		{Icon: icons.X, Label: tx.SessionForget()},
+	}
 	for _, s := range g.Sessions {
+		if cv, ok := g.Resumes[s.Name]; ok && s.State == widget.SessionResumable {
+			// Like a history row, the whole row resumes (§9.13): there is
+			// no session left to show.
+			r := widget.SessionRow(c.Key(s.Name), s, s.Name == m.Shown, resumable)
+			switch {
+			case (r.Row.Clicked() || r.Resume || r.Menu == resumableResume) && !m.NoTmux:
+				m.do(Action{Kind: DoResume, Session: s.Name, Project: g.Project, Dir: g.Dir, Agent: cv.Agent, ID: cv.ID})
+			case r.Menu == resumableForget:
+				m.do(Action{Kind: DoForgetSession, Session: s.Name})
+			}
+			continue
+		}
 		r := widget.SessionRow(c.Key(s.Name), s, s.Name == m.Shown, menu)
 		switch {
 		case r.Row.Clicked() || r.Menu == menuOpen:
@@ -241,6 +266,17 @@ func browseProjectButton(c *ui.Context, t *theme.Tokens, m *Model, g Group, show
 		wrap.Width(0).Clip().Opacity(0)
 	}
 	return focused
+}
+
+// resumeOf returns the conversation that resumes the session named name,
+// gone from tmux (§9.2), and its group.
+func (m *Model) resumeOf(name string) (Group, Conversation, bool) {
+	for _, g := range m.Groups {
+		if cv, ok := g.Resumes[name]; ok {
+			return g, cv, true
+		}
+	}
+	return Group{}, Conversation{}, false
 }
 
 // groupHead keys a group's header, and its state.

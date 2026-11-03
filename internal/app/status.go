@@ -26,6 +26,9 @@ type agentStatus struct {
 	kind    string    // the agent's kind, "" when nothing told it
 	id      string    // its conversation's ID, valid (proto.ValidAgentSessionID) or ""
 	at      time.Time // when it came
+	// idleSince is when the agent went idle, for the tooltip (DESIGN
+	// §9.2): idle statuses after the first keep it.
+	idleSince time.Time
 	// hooked are the agent processes whose statuses here told their
 	// transcripts, as hooks do: an idle of theirs without one that names
 	// another conversation comes from an internal thread of the agent's,
@@ -97,6 +100,12 @@ func (a *App) applyStatus(s chana.Status) {
 		return
 	}
 	st := agentStatus{state: p.State, message: p.Message, id: prev.id, kind: prev.kind, at: a.now(), hooked: prev.hooked}
+	if p.State == proto.StateIdle {
+		st.idleSince = st.at
+		if had && prev.state == proto.StateIdle && !prev.idleSince.IsZero() {
+			st.idleSince = prev.idleSince
+		}
+	}
 	if s.Origin.Agent != nil {
 		st.kind = proto.ShownAgentKind(s.Origin.Agent.Kind)
 	}
@@ -160,9 +169,13 @@ func (a *App) showStatus(row *widget.Session, st agentStatus) {
 			row.State = widget.SessionIdle
 		}
 	}
-	row.Status = st.message
-	if row.Status == "" && st.kind != "" {
+	row.Status, row.IdleSince = st.message, time.Time{}
+	if st.kind != "" && (row.Status == "" || st.state == proto.StateIdle) {
+		// Idle, the agent's name and for how long (§9.2).
 		row.Status = view.AgentInfoOf(st.kind).Name
+	}
+	if st.state == proto.StateIdle {
+		row.IdleSince = st.idleSince
 	}
 	if title := a.conversationTitle(st); title != "" && autoName.MatchString(row.Name) {
 		row.Title = title

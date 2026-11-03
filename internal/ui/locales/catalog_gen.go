@@ -382,6 +382,22 @@ func (msgs Messages) TerminalReopen() string {
 	return Catalog.Format(msgs.locale, "terminalReopen", nil)
 }
 
+// TerminalResumeAgent says "Resume agent session"
+// in the language the app shows.
+//
+// Button below 'Session ended', when the agent conversation that ran in the
+// session is known: starts a new session resuming it.
+func TerminalResumeAgent() string { return In(i18n.Locale()).TerminalResumeAgent() }
+
+// TerminalResumeAgent says "Resume agent session"
+// in the language of msgs.
+//
+// Button below 'Session ended', when the agent conversation that ran in the
+// session is known: starts a new session resuming it.
+func (msgs Messages) TerminalResumeAgent() string {
+	return Catalog.Format(msgs.locale, "terminalResumeAgent", nil)
+}
+
 // SettingsLanguage says "Language"
 // in the language the app shows.
 //
@@ -570,6 +586,24 @@ func (msgs Messages) SessionResume() string {
 	return Catalog.Format(msgs.locale, "sessionResume", nil)
 }
 
+// SessionForget says "Remove from list"
+// in the language the app shows.
+//
+// Menu of a session row whose tmux session is gone but whose agent
+// conversation can be resumed: takes the row out of the left column. The
+// conversation stays in the project's history.
+func SessionForget() string { return In(i18n.Locale()).SessionForget() }
+
+// SessionForget says "Remove from list"
+// in the language of msgs.
+//
+// Menu of a session row whose tmux session is gone but whose agent
+// conversation can be resumed: takes the row out of the left column. The
+// conversation stays in the project's history.
+func (msgs Messages) SessionForget() string {
+	return Catalog.Format(msgs.locale, "sessionForget", nil)
+}
+
 // SessionMore says "More actions"
 // in the language the app shows.
 //
@@ -650,6 +684,72 @@ func SessionClients(count int) string { return In(i18n.Locale()).SessionClients(
 // attached, said when more than one.
 func (msgs Messages) SessionClients(count int) string {
 	return Catalog.Format(msgs.locale, "sessionClients", map[string]any{"count": count})
+}
+
+// SessionIdleNow says "{agent} · idle"
+// in the language the app shows.
+//
+// Tooltip of a session row: the agent in it is idle, for less than a
+// minute.
+func SessionIdleNow(agent string) string { return In(i18n.Locale()).SessionIdleNow(agent) }
+
+// SessionIdleNow says "{agent} · idle"
+// in the language of msgs.
+//
+// Tooltip of a session row: the agent in it is idle, for less than a
+// minute.
+func (msgs Messages) SessionIdleNow(agent string) string {
+	return Catalog.Format(msgs.locale, "sessionIdleNow", map[string]any{"agent": agent})
+}
+
+// SessionIdleMinutes says "{agent} · idle for {n, plural, one {# minute} other {# minutes}}"
+// in the language the app shows.
+//
+// Tooltip of a session row: the agent in it has been idle this many
+// minutes.
+func SessionIdleMinutes(agent string, n int) string {
+	return In(i18n.Locale()).SessionIdleMinutes(agent, n)
+}
+
+// SessionIdleMinutes says "{agent} · idle for {n, plural, one {# minute} other {# minutes}}"
+// in the language of msgs.
+//
+// Tooltip of a session row: the agent in it has been idle this many
+// minutes.
+func (msgs Messages) SessionIdleMinutes(agent string, n int) string {
+	return Catalog.Format(msgs.locale, "sessionIdleMinutes", map[string]any{"agent": agent, "n": n})
+}
+
+// SessionIdleHours says "{agent} · idle for {n, plural, one {# hour} other {# hours}}"
+// in the language the app shows.
+//
+// Tooltip of a session row: the agent in it has been idle this many hours,
+// under a day.
+func SessionIdleHours(agent string, n int) string {
+	return In(i18n.Locale()).SessionIdleHours(agent, n)
+}
+
+// SessionIdleHours says "{agent} · idle for {n, plural, one {# hour} other {# hours}}"
+// in the language of msgs.
+//
+// Tooltip of a session row: the agent in it has been idle this many hours,
+// under a day.
+func (msgs Messages) SessionIdleHours(agent string, n int) string {
+	return Catalog.Format(msgs.locale, "sessionIdleHours", map[string]any{"agent": agent, "n": n})
+}
+
+// SessionIdleDays says "{agent} · idle for {n, plural, one {# day} other {# days}}"
+// in the language the app shows.
+//
+// Tooltip of a session row: the agent in it has been idle this many days.
+func SessionIdleDays(agent string, n int) string { return In(i18n.Locale()).SessionIdleDays(agent, n) }
+
+// SessionIdleDays says "{agent} · idle for {n, plural, one {# day} other {# days}}"
+// in the language of msgs.
+//
+// Tooltip of a session row: the agent in it has been idle this many days.
+func (msgs Messages) SessionIdleDays(agent string, n int) string {
+	return Catalog.Format(msgs.locale, "sessionIdleDays", map[string]any{"agent": agent, "n": n})
 }
 
 // SidebarNewAgentSession says "New {agent} session"

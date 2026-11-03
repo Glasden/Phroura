@@ -66,6 +66,10 @@ type Session struct {
 	// Offline marks a session of a connection being restored: its marker
 	// stands still, hollow, and the row is dimmed.
 	Offline bool
+	// IdleSince is when the agent of a SessionIdle session went idle, as
+	// its hook told; zero when not known. The tooltip says for how long,
+	// after the agent's name in Status.
+	IdleSince time.Time
 }
 
 // SessionRowResult is what the user did with a session row in this frame.
@@ -114,7 +118,7 @@ func SessionRow(c *ui.Context, s Session, selected bool, menu []MenuItem) Sessio
 		title = s.Name
 	}
 	title = textsafe.Line(title, 200)
-	row := ui.ButtonBase(c).Label(title).Tooltip(sessionTip(msgs, s)).Height(tr.Height).
+	row := ui.ButtonBase(c).Label(title).Tooltip(sessionTip(msgs, s, c.Now())).Height(tr.Height).
 		Padding(0, theme.Space(2)).Gap(theme.Space(2.5)).Radius(tr.Radius).AlignItems(ui.Center).
 		Transition(t.Motion.Colors())
 	res.Row = row
@@ -269,14 +273,17 @@ func statusDot(c *ui.Context, t *theme.Tokens, color ui.Color, offline, ring boo
 	})
 }
 
-// sessionTip is the tooltip of s's row: the tmux session's name, then its
-// state in words and what else the row leaves out, a line each.
-func sessionTip(msgs locales.Messages, s Session) string {
+// sessionTip is the tooltip of s's row at now: the tmux session's name,
+// then its state in words and what else the row leaves out, a line each.
+func sessionTip(msgs locales.Messages, s Session, now time.Time) string {
 	lines := []string{textsafe.Line(s.Name, 200)}
 	if s.Status != "" {
 		status := textsafe.Line(s.Status, 200)
-		if s.State == SessionWaiting {
+		switch {
+		case s.State == SessionWaiting:
 			status = msgs.SessionQuote(status)
+		case s.State == SessionIdle && !s.IdleSince.IsZero():
+			status = idleFor(msgs, status, now.Sub(s.IdleSince))
 		}
 		lines = append(lines, status)
 	}
@@ -290,6 +297,20 @@ func sessionTip(msgs locales.Messages, s Session) string {
 		lines = append(lines, msgs.SessionClients(s.Clients))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// idleFor is the agent's name and how long it has been idle, d, in the
+// largest whole unit (§9.2).
+func idleFor(msgs locales.Messages, agent string, d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return msgs.SessionIdleNow(agent)
+	case d < time.Hour:
+		return msgs.SessionIdleMinutes(agent, int(d/time.Minute))
+	case d < 24*time.Hour:
+		return msgs.SessionIdleHours(agent, int(d/time.Hour))
+	}
+	return msgs.SessionIdleDays(agent, int(d/(24*time.Hour)))
 }
 
 // cycle returns how far into its period, from 0 to 1, a cycle started at
