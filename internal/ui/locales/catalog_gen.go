@@ -3564,6 +3564,22 @@ func (msgs Messages) SetupConflictPiExtension() string {
 	return Catalog.Format(msgs.locale, "setupConflictPiExtension", nil)
 }
 
+// SetupConflictCodexRules says "Codex has a rules/phroura.rules that Phroura didn't write. Move it away, then check again."
+// in the language the app shows.
+//
+// Settings, Agents: Codex has a rules file of the name Phroura writes that
+// is not Phroura's (ADR-0011).
+func SetupConflictCodexRules() string { return In(i18n.Locale()).SetupConflictCodexRules() }
+
+// SetupConflictCodexRules says "Codex has a rules/phroura.rules that Phroura didn't write. Move it away, then check again."
+// in the language of msgs.
+//
+// Settings, Agents: Codex has a rules file of the name Phroura writes that
+// is not Phroura's (ADR-0011).
+func (msgs Messages) SetupConflictCodexRules() string {
+	return Catalog.Format(msgs.locale, "setupConflictCodexRules", nil)
+}
+
 // SetupApproveCodex says "Codex runs Phroura's hooks once you approve them: type /hooks in Codex to review and trust them. Until then, Codex se…"
 // in the language the app shows.
 //
@@ -7502,13 +7518,13 @@ func (msgs Messages) SettingsAgentEnableHooks() string {
 	return Catalog.Format(msgs.locale, "settingsAgentEnableHooks", nil)
 }
 
-// SettingsAgentEnableCodex says "Hooks in hooks.json, notify in config.toml, and a note in AGENTS.md so it knows the phroura command."
+// SettingsAgentEnableCodex says "Hooks in hooks.json, notify in config.toml, sandbox rules in rules/phroura.rules so phroura reaches the terminal, and…"
 // in the language the app shows.
 //
 // Settings, Agents tab of Codex: what enabling does.
 func SettingsAgentEnableCodex() string { return In(i18n.Locale()).SettingsAgentEnableCodex() }
 
-// SettingsAgentEnableCodex says "Hooks in hooks.json, notify in config.toml, and a note in AGENTS.md so it knows the phroura command."
+// SettingsAgentEnableCodex says "Hooks in hooks.json, notify in config.toml, sandbox rules in rules/phroura.rules so phroura reaches the terminal, and…"
 // in the language of msgs.
 //
 // Settings, Agents tab of Codex: what enabling does.
@@ -7654,4 +7670,2118 @@ func SettingsHoverHintsNote() string { return In(i18n.Locale()).SettingsHoverHin
 // Settings, Terminal: what turning hover hints off does.
 func (msgs Messages) SettingsHoverHintsNote() string {
 	return Catalog.Format(msgs.locale, "settingsHoverHintsNote", nil)
+}
+
+// AboutTagline says "A terminal for coding with agents over SSH. φρουρά: the watch."
+// in the language the app shows.
+//
+// Settings, About: under the app's name. φρουρά is Greek, kept as it
+// is.
+func AboutTagline() string { return In(i18n.Locale()).AboutTagline() }
+
+// AboutTagline says "A terminal for coding with agents over SSH. φρουρά: the watch."
+// in the language of msgs.
+//
+// Settings, About: under the app's name. φρουρά is Greek, kept as it
+// is.
+func (msgs Messages) AboutTagline() string {
+	return Catalog.Format(msgs.locale, "aboutTagline", nil)
+}
+
+// AboutTerminal says "Terminal"
+// in the language the app shows.
+//
+// Settings, About: row naming this build of the terminal; its version is at
+// the right.
+func AboutTerminal() string { return In(i18n.Locale()).AboutTerminal() }
+
+// AboutTerminal says "Terminal"
+// in the language of msgs.
+//
+// Settings, About: row naming this build of the terminal; its version is at
+// the right.
+func (msgs Messages) AboutTerminal() string {
+	return Catalog.Format(msgs.locale, "aboutTerminal", nil)
+}
+
+// AboutTerminalNote says "This build, on this computer."
+// in the language the app shows.
+//
+// Settings, About: note under the terminal's row.
+func AboutTerminalNote() string { return In(i18n.Locale()).AboutTerminalNote() }
+
+// AboutTerminalNote says "This build, on this computer."
+// in the language of msgs.
+//
+// Settings, About: note under the terminal's row.
+func (msgs Messages) AboutTerminalNote() string {
+	return Catalog.Format(msgs.locale, "aboutTerminalNote", nil)
+}
+
+// AboutProtocol says "Protocol"
+// in the language the app shows.
+//
+// Settings, About: row naming the version of the protocol between the
+// terminal and the helper.
+func AboutProtocol() string { return In(i18n.Locale()).AboutProtocol() }
+
+// AboutProtocol says "Protocol"
+// in the language of msgs.
+//
+// Settings, About: row naming the version of the protocol between the
+// terminal and the helper.
+func (msgs Messages) AboutProtocol() string {
+	return Catalog.Format(msgs.locale, "aboutProtocol", nil)
+}
+
+// AboutProtocolNote says "What the terminal and the helper speak. Both come from the same build."
+// in the language the app shows.
+//
+// Settings, About: note under the protocol's row.
+func AboutProtocolNote() string { return In(i18n.Locale()).AboutProtocolNote() }
+
+// AboutProtocolNote says "What the terminal and the helper speak. Both come from the same build."
+// in the language of msgs.
+//
+// Settings, About: note under the protocol's row.
+func (msgs Messages) AboutProtocolNote() string {
+	return Catalog.Format(msgs.locale, "aboutProtocolNote", nil)
+}
+
+// AboutHelper says "Helper"
+// in the language the app shows.
+//
+// Settings, About: heading of the server's helper (the phroura program
+// Phroura deploys on the server); the server's name follows it.
+func AboutHelper() string { return In(i18n.Locale()).AboutHelper() }
+
+// AboutHelper says "Helper"
+// in the language of msgs.
+//
+// Settings, About: heading of the server's helper (the phroura program
+// Phroura deploys on the server); the server's name follows it.
+func (msgs Messages) AboutHelper() string {
+	return Catalog.Format(msgs.locale, "aboutHelper", nil)
+}
+
+// AboutHelperOffline says "Not connected"
+// in the language the app shows.
+//
+// Settings, About: the helper's state while no server is connected.
+func AboutHelperOffline() string { return In(i18n.Locale()).AboutHelperOffline() }
+
+// AboutHelperOffline says "Not connected"
+// in the language of msgs.
+//
+// Settings, About: the helper's state while no server is connected.
+func (msgs Messages) AboutHelperOffline() string {
+	return Catalog.Format(msgs.locale, "aboutHelperOffline", nil)
+}
+
+// AboutHelperPending says "Checking…"
+// in the language the app shows.
+//
+// Settings, About: the helper's state while it is being checked.
+func AboutHelperPending() string { return In(i18n.Locale()).AboutHelperPending() }
+
+// AboutHelperPending says "Checking…"
+// in the language of msgs.
+//
+// Settings, About: the helper's state while it is being checked.
+func (msgs Messages) AboutHelperPending() string {
+	return Catalog.Format(msgs.locale, "aboutHelperPending", nil)
+}
+
+// AboutHelperReady says "This build's"
+// in the language the app shows.
+//
+// Settings, About: the helper's state when the server runs this build's
+// helper.
+func AboutHelperReady() string { return In(i18n.Locale()).AboutHelperReady() }
+
+// AboutHelperReady says "This build's"
+// in the language of msgs.
+//
+// Settings, About: the helper's state when the server runs this build's
+// helper.
+func (msgs Messages) AboutHelperReady() string {
+	return Catalog.Format(msgs.locale, "aboutHelperReady", nil)
+}
+
+// AboutHelperDeploying says "Uploading, {percent}%"
+// in the language the app shows.
+//
+// Settings, About: the helper's state while this build's is uploaded.
+func AboutHelperDeploying(percent int) string { return In(i18n.Locale()).AboutHelperDeploying(percent) }
+
+// AboutHelperDeploying says "Uploading, {percent}%"
+// in the language of msgs.
+//
+// Settings, About: the helper's state while this build's is uploaded.
+func (msgs Messages) AboutHelperDeploying(percent int) string {
+	return Catalog.Format(msgs.locale, "aboutHelperDeploying", map[string]any{"percent": percent})
+}
+
+// AboutHelperUnsupported says "No helper for {system}"
+// in the language the app shows.
+//
+// Settings, About: the server's system has no helper build. system came
+// from the server.
+func AboutHelperUnsupported(system string) string {
+	return In(i18n.Locale()).AboutHelperUnsupported(system)
+}
+
+// AboutHelperUnsupported says "No helper for {system}"
+// in the language of msgs.
+//
+// Settings, About: the server's system has no helper build. system came
+// from the server.
+func (msgs Messages) AboutHelperUnsupported(system string) string {
+	return Catalog.Format(msgs.locale, "aboutHelperUnsupported", map[string]any{"system": system})
+}
+
+// AboutHelperFailed says "Checking or uploading failed"
+// in the language the app shows.
+//
+// Settings, About: the helper's state when its check or upload failed.
+func AboutHelperFailed() string { return In(i18n.Locale()).AboutHelperFailed() }
+
+// AboutHelperFailed says "Checking or uploading failed"
+// in the language of msgs.
+//
+// Settings, About: the helper's state when its check or upload failed.
+func (msgs Messages) AboutHelperFailed() string {
+	return Catalog.Format(msgs.locale, "aboutHelperFailed", nil)
+}
+
+// AboutHelperVersion says "Version"
+// in the language the app shows.
+//
+// Settings, About: label before the helper's version.
+func AboutHelperVersion() string { return In(i18n.Locale()).AboutHelperVersion() }
+
+// AboutHelperVersion says "Version"
+// in the language of msgs.
+//
+// Settings, About: label before the helper's version.
+func (msgs Messages) AboutHelperVersion() string {
+	return Catalog.Format(msgs.locale, "aboutHelperVersion", nil)
+}
+
+// AboutHelperArch says "System"
+// in the language the app shows.
+//
+// Settings, About: label before the server's system, as linux/arm64.
+func AboutHelperArch() string { return In(i18n.Locale()).AboutHelperArch() }
+
+// AboutHelperArch says "System"
+// in the language of msgs.
+//
+// Settings, About: label before the server's system, as linux/arm64.
+func (msgs Messages) AboutHelperArch() string {
+	return Catalog.Format(msgs.locale, "aboutHelperArch", nil)
+}
+
+// AboutRedeploy says "Deploy again"
+// in the language the app shows.
+//
+// Settings, About: button checking the server's helper and uploading this
+// build's where it differs.
+func AboutRedeploy() string { return In(i18n.Locale()).AboutRedeploy() }
+
+// AboutRedeploy says "Deploy again"
+// in the language of msgs.
+//
+// Settings, About: button checking the server's helper and uploading this
+// build's where it differs.
+func (msgs Messages) AboutRedeploy() string {
+	return Catalog.Format(msgs.locale, "aboutRedeploy", nil)
+}
+
+// AboutRedeployNote says "Checks the helper on the server and uploads this build's where it differs."
+// in the language the app shows.
+//
+// Settings, About: note beside Deploy again.
+func AboutRedeployNote() string { return In(i18n.Locale()).AboutRedeployNote() }
+
+// AboutRedeployNote says "Checks the helper on the server and uploads this build's where it differs."
+// in the language of msgs.
+//
+// Settings, About: note beside Deploy again.
+func (msgs Messages) AboutRedeployNote() string {
+	return Catalog.Format(msgs.locale, "aboutRedeployNote", nil)
+}
+
+// AboutLicenses says "Licenses"
+// in the language the app shows.
+//
+// Settings, About: heading of the licenses of what the terminal embeds.
+func AboutLicenses() string { return In(i18n.Locale()).AboutLicenses() }
+
+// AboutLicenses says "Licenses"
+// in the language of msgs.
+//
+// Settings, About: heading of the licenses of what the terminal embeds.
+func (msgs Messages) AboutLicenses() string {
+	return Catalog.Format(msgs.locale, "aboutLicenses", nil)
+}
+
+// AboutLicenseFonts says "Inter and JetBrains Mono, the embedded fonts"
+// in the language the app shows.
+//
+// Settings, About: row of the embedded fonts' license.
+func AboutLicenseFonts() string { return In(i18n.Locale()).AboutLicenseFonts() }
+
+// AboutLicenseFonts says "Inter and JetBrains Mono, the embedded fonts"
+// in the language of msgs.
+//
+// Settings, About: row of the embedded fonts' license.
+func (msgs Messages) AboutLicenseFonts() string {
+	return Catalog.Format(msgs.locale, "aboutLicenseFonts", nil)
+}
+
+// AboutLicenseIcons says "Lucide's icons and lobe-icons' agent marks"
+// in the language the app shows.
+//
+// Settings, About: row of the embedded icons' licenses.
+func AboutLicenseIcons() string { return In(i18n.Locale()).AboutLicenseIcons() }
+
+// AboutLicenseIcons says "Lucide's icons and lobe-icons' agent marks"
+// in the language of msgs.
+//
+// Settings, About: row of the embedded icons' licenses.
+func (msgs Messages) AboutLicenseIcons() string {
+	return Catalog.Format(msgs.locale, "aboutLicenseIcons", nil)
+}
+
+// AboutLicenseShow says "Show"
+// in the language the app shows.
+//
+// Settings, About: button showing a license's text.
+func AboutLicenseShow() string { return In(i18n.Locale()).AboutLicenseShow() }
+
+// AboutLicenseShow says "Show"
+// in the language of msgs.
+//
+// Settings, About: button showing a license's text.
+func (msgs Messages) AboutLicenseShow() string {
+	return Catalog.Format(msgs.locale, "aboutLicenseShow", nil)
+}
+
+// AboutLicenseHide says "Hide"
+// in the language the app shows.
+//
+// Settings, About: button hiding a license's text.
+func AboutLicenseHide() string { return In(i18n.Locale()).AboutLicenseHide() }
+
+// AboutLicenseHide says "Hide"
+// in the language of msgs.
+//
+// Settings, About: button hiding a license's text.
+func (msgs Messages) AboutLicenseHide() string {
+	return Catalog.Format(msgs.locale, "aboutLicenseHide", nil)
+}
+
+// CloseWindowTitle says "Close Phroura?"
+// in the language the app shows.
+//
+// Dialog asking before the window closes, when Settings, General asks for
+// it.
+func CloseWindowTitle() string { return In(i18n.Locale()).CloseWindowTitle() }
+
+// CloseWindowTitle says "Close Phroura?"
+// in the language of msgs.
+//
+// Dialog asking before the window closes, when Settings, General asks for
+// it.
+func (msgs Messages) CloseWindowTitle() string {
+	return Catalog.Format(msgs.locale, "closeWindowTitle", nil)
+}
+
+// CloseWindowBody says "Your sessions keep running in tmux on the server; closing the window only disconnects."
+// in the language the app shows.
+//
+// Body of the dialog asking before the window closes.
+func CloseWindowBody() string { return In(i18n.Locale()).CloseWindowBody() }
+
+// CloseWindowBody says "Your sessions keep running in tmux on the server; closing the window only disconnects."
+// in the language of msgs.
+//
+// Body of the dialog asking before the window closes.
+func (msgs Messages) CloseWindowBody() string {
+	return Catalog.Format(msgs.locale, "closeWindowBody", nil)
+}
+
+// CloseWindowAction says "Close"
+// in the language the app shows.
+//
+// Button of the dialog asking before the window closes: close it.
+func CloseWindowAction() string { return In(i18n.Locale()).CloseWindowAction() }
+
+// CloseWindowAction says "Close"
+// in the language of msgs.
+//
+// Button of the dialog asking before the window closes: close it.
+func (msgs Messages) CloseWindowAction() string {
+	return Catalog.Format(msgs.locale, "closeWindowAction", nil)
+}
+
+// NotifyAgentTitle says "{session}'s agent"
+// in the language the app shows.
+//
+// Title of a system notification from a session's agent; the agent's own
+// title goes in the body.
+func NotifyAgentTitle(session string) string { return In(i18n.Locale()).NotifyAgentTitle(session) }
+
+// NotifyAgentTitle says "{session}'s agent"
+// in the language of msgs.
+//
+// Title of a system notification from a session's agent; the agent's own
+// title goes in the body.
+func (msgs Messages) NotifyAgentTitle(session string) string {
+	return Catalog.Format(msgs.locale, "notifyAgentTitle", map[string]any{"session": session})
+}
+
+// NotifyMore says "{count, plural, one {and # more} other {and # more}}"
+// in the language the app shows.
+//
+// Last line of a system notification standing for a session's notifications
+// merged into it.
+func NotifyMore(count int) string { return In(i18n.Locale()).NotifyMore(count) }
+
+// NotifyMore says "{count, plural, one {and # more} other {and # more}}"
+// in the language of msgs.
+//
+// Last line of a system notification standing for a session's notifications
+// merged into it.
+func (msgs Messages) NotifyMore(count int) string {
+	return Catalog.Format(msgs.locale, "notifyMore", map[string]any{"count": count})
+}
+
+// NotifyWaitingBody says "Waiting for you"
+// in the language the app shows.
+//
+// Body of the system notification sent as a session's agent waits for the
+// user.
+func NotifyWaitingBody() string { return In(i18n.Locale()).NotifyWaitingBody() }
+
+// NotifyWaitingBody says "Waiting for you"
+// in the language of msgs.
+//
+// Body of the system notification sent as a session's agent waits for the
+// user.
+func (msgs Messages) NotifyWaitingBody() string {
+	return Catalog.Format(msgs.locale, "notifyWaitingBody", nil)
+}
+
+// NotifyRequestBody says "Wants your answer: {what}"
+// in the language the app shows.
+//
+// Body of the system notification sent as a request card comes. what is the
+// request's action, as the card titles it.
+func NotifyRequestBody(what string) string { return In(i18n.Locale()).NotifyRequestBody(what) }
+
+// NotifyRequestBody says "Wants your answer: {what}"
+// in the language of msgs.
+//
+// Body of the system notification sent as a request card comes. what is the
+// request's action, as the card titles it.
+func (msgs Messages) NotifyRequestBody(what string) string {
+	return Catalog.Format(msgs.locale, "notifyRequestBody", map[string]any{"what": what})
+}
+
+// NotifyTestBody says "This is how Phroura's notifications look."
+// in the language the app shows.
+//
+// Body of the test notification sent from Settings, Notifications.
+func NotifyTestBody() string { return In(i18n.Locale()).NotifyTestBody() }
+
+// NotifyTestBody says "This is how Phroura's notifications look."
+// in the language of msgs.
+//
+// Body of the test notification sent from Settings, Notifications.
+func (msgs Messages) NotifyTestBody() string {
+	return Catalog.Format(msgs.locale, "notifyTestBody", nil)
+}
+
+// SettingsWindowTitle says "Opening and closing"
+// in the language the app shows.
+//
+// Settings, General: heading of what the window does as it opens and
+// closes.
+func SettingsWindowTitle() string { return In(i18n.Locale()).SettingsWindowTitle() }
+
+// SettingsWindowTitle says "Opening and closing"
+// in the language of msgs.
+//
+// Settings, General: heading of what the window does as it opens and
+// closes.
+func (msgs Messages) SettingsWindowTitle() string {
+	return Catalog.Format(msgs.locale, "settingsWindowTitle", nil)
+}
+
+// SettingsConnectLast says "Connect to the last server at startup"
+// in the language the app shows.
+//
+// Settings, General: switch.
+func SettingsConnectLast() string { return In(i18n.Locale()).SettingsConnectLast() }
+
+// SettingsConnectLast says "Connect to the last server at startup"
+// in the language of msgs.
+//
+// Settings, General: switch.
+func (msgs Messages) SettingsConnectLast() string {
+	return Catalog.Format(msgs.locale, "settingsConnectLast", nil)
+}
+
+// SettingsConnectLastNote says "Off, the window opens on the server list."
+// in the language the app shows.
+//
+// Settings, General: note under Connect to the last server.
+func SettingsConnectLastNote() string { return In(i18n.Locale()).SettingsConnectLastNote() }
+
+// SettingsConnectLastNote says "Off, the window opens on the server list."
+// in the language of msgs.
+//
+// Settings, General: note under Connect to the last server.
+func (msgs Messages) SettingsConnectLastNote() string {
+	return Catalog.Format(msgs.locale, "settingsConnectLastNote", nil)
+}
+
+// SettingsConfirmClose says "Ask before closing the window"
+// in the language the app shows.
+//
+// Settings, General: switch.
+func SettingsConfirmClose() string { return In(i18n.Locale()).SettingsConfirmClose() }
+
+// SettingsConfirmClose says "Ask before closing the window"
+// in the language of msgs.
+//
+// Settings, General: switch.
+func (msgs Messages) SettingsConfirmClose() string {
+	return Catalog.Format(msgs.locale, "settingsConfirmClose", nil)
+}
+
+// SettingsConfirmCloseNote says "Sessions keep running in tmux on the server either way."
+// in the language the app shows.
+//
+// Settings, General: note under Ask before closing.
+func SettingsConfirmCloseNote() string { return In(i18n.Locale()).SettingsConfirmCloseNote() }
+
+// SettingsConfirmCloseNote says "Sessions keep running in tmux on the server either way."
+// in the language of msgs.
+//
+// Settings, General: note under Ask before closing.
+func (msgs Messages) SettingsConfirmCloseNote() string {
+	return Catalog.Format(msgs.locale, "settingsConfirmCloseNote", nil)
+}
+
+// SettingsReconnectTitle says "Reconnecting"
+// in the language the app shows.
+//
+// Settings, General: heading of the reconnect settings.
+func SettingsReconnectTitle() string { return In(i18n.Locale()).SettingsReconnectTitle() }
+
+// SettingsReconnectTitle says "Reconnecting"
+// in the language of msgs.
+//
+// Settings, General: heading of the reconnect settings.
+func (msgs Messages) SettingsReconnectTitle() string {
+	return Catalog.Format(msgs.locale, "settingsReconnectTitle", nil)
+}
+
+// SettingsAutoReconnect says "Reconnect automatically"
+// in the language the app shows.
+//
+// Settings, General: switch.
+func SettingsAutoReconnect() string { return In(i18n.Locale()).SettingsAutoReconnect() }
+
+// SettingsAutoReconnect says "Reconnect automatically"
+// in the language of msgs.
+//
+// Settings, General: switch.
+func (msgs Messages) SettingsAutoReconnect() string {
+	return Catalog.Format(msgs.locale, "settingsAutoReconnect", nil)
+}
+
+// SettingsAutoReconnectNote says "Only network failures are retried; a failed login or a changed host key never is."
+// in the language the app shows.
+//
+// Settings, General: note under Reconnect automatically.
+func SettingsAutoReconnectNote() string { return In(i18n.Locale()).SettingsAutoReconnectNote() }
+
+// SettingsAutoReconnectNote says "Only network failures are retried; a failed login or a changed host key never is."
+// in the language of msgs.
+//
+// Settings, General: note under Reconnect automatically.
+func (msgs Messages) SettingsAutoReconnectNote() string {
+	return Catalog.Format(msgs.locale, "settingsAutoReconnectNote", nil)
+}
+
+// SettingsMaxRetry says "Longest wait between retries"
+// in the language the app shows.
+//
+// Settings, General: dropdown of the longest wait between reconnect
+// attempts.
+func SettingsMaxRetry() string { return In(i18n.Locale()).SettingsMaxRetry() }
+
+// SettingsMaxRetry says "Longest wait between retries"
+// in the language of msgs.
+//
+// Settings, General: dropdown of the longest wait between reconnect
+// attempts.
+func (msgs Messages) SettingsMaxRetry() string {
+	return Catalog.Format(msgs.locale, "settingsMaxRetry", nil)
+}
+
+// SettingsMaxRetryNote says "Waits start at 1 second and double up to this."
+// in the language the app shows.
+//
+// Settings, General: note under the longest wait.
+func SettingsMaxRetryNote() string { return In(i18n.Locale()).SettingsMaxRetryNote() }
+
+// SettingsMaxRetryNote says "Waits start at 1 second and double up to this."
+// in the language of msgs.
+//
+// Settings, General: note under the longest wait.
+func (msgs Messages) SettingsMaxRetryNote() string {
+	return Catalog.Format(msgs.locale, "settingsMaxRetryNote", nil)
+}
+
+// SettingsGiveUp says "Give up after"
+// in the language the app shows.
+//
+// Settings, General: segmented control of how long reconnecting goes on.
+func SettingsGiveUp() string { return In(i18n.Locale()).SettingsGiveUp() }
+
+// SettingsGiveUp says "Give up after"
+// in the language of msgs.
+//
+// Settings, General: segmented control of how long reconnecting goes on.
+func (msgs Messages) SettingsGiveUp() string {
+	return Catalog.Format(msgs.locale, "settingsGiveUp", nil)
+}
+
+// SettingsGiveUpMinutes says "{minutes, plural, one {# minute} other {# minutes}}"
+// in the language the app shows.
+//
+// Settings, General: a duration in minutes, a choice of Give up after.
+func SettingsGiveUpMinutes(minutes int) string {
+	return In(i18n.Locale()).SettingsGiveUpMinutes(minutes)
+}
+
+// SettingsGiveUpMinutes says "{minutes, plural, one {# minute} other {# minutes}}"
+// in the language of msgs.
+//
+// Settings, General: a duration in minutes, a choice of Give up after.
+func (msgs Messages) SettingsGiveUpMinutes(minutes int) string {
+	return Catalog.Format(msgs.locale, "settingsGiveUpMinutes", map[string]any{"minutes": minutes})
+}
+
+// SettingsGiveUpHours says "{hours, plural, one {# hour} other {# hours}}"
+// in the language the app shows.
+//
+// Settings, General: a duration in hours, a choice of Give up after.
+func SettingsGiveUpHours(hours int) string { return In(i18n.Locale()).SettingsGiveUpHours(hours) }
+
+// SettingsGiveUpHours says "{hours, plural, one {# hour} other {# hours}}"
+// in the language of msgs.
+//
+// Settings, General: a duration in hours, a choice of Give up after.
+func (msgs Messages) SettingsGiveUpHours(hours int) string {
+	return Catalog.Format(msgs.locale, "settingsGiveUpHours", map[string]any{"hours": hours})
+}
+
+// SettingsGiveUpNever says "Never"
+// in the language the app shows.
+//
+// Settings, General: choice of Give up after: retry for ever.
+func SettingsGiveUpNever() string { return In(i18n.Locale()).SettingsGiveUpNever() }
+
+// SettingsGiveUpNever says "Never"
+// in the language of msgs.
+//
+// Settings, General: choice of Give up after: retry for ever.
+func (msgs Messages) SettingsGiveUpNever() string {
+	return Catalog.Format(msgs.locale, "settingsGiveUpNever", nil)
+}
+
+// SettingsSeconds says "{seconds, plural, one {# second} other {# seconds}}"
+// in the language the app shows.
+//
+// Settings, General: a wait in seconds, a choice of the longest wait.
+func SettingsSeconds(seconds int) string { return In(i18n.Locale()).SettingsSeconds(seconds) }
+
+// SettingsSeconds says "{seconds, plural, one {# second} other {# seconds}}"
+// in the language of msgs.
+//
+// Settings, General: a wait in seconds, a choice of the longest wait.
+func (msgs Messages) SettingsSeconds(seconds int) string {
+	return Catalog.Format(msgs.locale, "settingsSeconds", map[string]any{"seconds": seconds})
+}
+
+// SettingsRetryOff says "A dropped connection stays down until you choose Retry now in the status bar."
+// in the language the app shows.
+//
+// Settings, General: under the retry timeline while reconnecting is off.
+// Retry now is the status bar's button.
+func SettingsRetryOff() string { return In(i18n.Locale()).SettingsRetryOff() }
+
+// SettingsRetryOff says "A dropped connection stays down until you choose Retry now in the status bar."
+// in the language of msgs.
+//
+// Settings, General: under the retry timeline while reconnecting is off.
+// Retry now is the status bar's button.
+func (msgs Messages) SettingsRetryOff() string {
+	return Catalog.Format(msgs.locale, "settingsRetryOff", nil)
+}
+
+// SettingsRetryGiveUp says "Gives up {after} after the connection drops."
+// in the language the app shows.
+//
+// Settings, General: under the timeline of the reconnect attempts. after is
+// a duration, as 30 minutes.
+func SettingsRetryGiveUp(after string) string { return In(i18n.Locale()).SettingsRetryGiveUp(after) }
+
+// SettingsRetryGiveUp says "Gives up {after} after the connection drops."
+// in the language of msgs.
+//
+// Settings, General: under the timeline of the reconnect attempts. after is
+// a duration, as 30 minutes.
+func (msgs Messages) SettingsRetryGiveUp(after string) string {
+	return Catalog.Format(msgs.locale, "settingsRetryGiveUp", map[string]any{"after": after})
+}
+
+// SettingsRetryForever says "Keeps retrying until the connection is back."
+// in the language the app shows.
+//
+// Settings, General: under the timeline of the reconnect attempts, when it
+// never gives up.
+func SettingsRetryForever() string { return In(i18n.Locale()).SettingsRetryForever() }
+
+// SettingsRetryForever says "Keeps retrying until the connection is back."
+// in the language of msgs.
+//
+// Settings, General: under the timeline of the reconnect attempts, when it
+// never gives up.
+func (msgs Messages) SettingsRetryForever() string {
+	return Catalog.Format(msgs.locale, "settingsRetryForever", nil)
+}
+
+// SettingsSystemNotifications says "System notifications"
+// in the language the app shows.
+//
+// Settings, Notifications: heading.
+func SettingsSystemNotifications() string { return In(i18n.Locale()).SettingsSystemNotifications() }
+
+// SettingsSystemNotifications says "System notifications"
+// in the language of msgs.
+//
+// Settings, Notifications: heading.
+func (msgs Messages) SettingsSystemNotifications() string {
+	return Catalog.Format(msgs.locale, "settingsSystemNotifications", nil)
+}
+
+// SettingsNotifyWaiting says "When a session waits for you"
+// in the language the app shows.
+//
+// Settings, Notifications: switch.
+func SettingsNotifyWaiting() string { return In(i18n.Locale()).SettingsNotifyWaiting() }
+
+// SettingsNotifyWaiting says "When a session waits for you"
+// in the language of msgs.
+//
+// Settings, Notifications: switch.
+func (msgs Messages) SettingsNotifyWaiting() string {
+	return Catalog.Format(msgs.locale, "settingsNotifyWaiting", nil)
+}
+
+// SettingsNotifyWaitingNote says "An agent stopped for your input in a session out of sight."
+// in the language the app shows.
+//
+// Settings, Notifications: note under When a session waits.
+func SettingsNotifyWaitingNote() string { return In(i18n.Locale()).SettingsNotifyWaitingNote() }
+
+// SettingsNotifyWaitingNote says "An agent stopped for your input in a session out of sight."
+// in the language of msgs.
+//
+// Settings, Notifications: note under When a session waits.
+func (msgs Messages) SettingsNotifyWaitingNote() string {
+	return Catalog.Format(msgs.locale, "settingsNotifyWaitingNote", nil)
+}
+
+// SettingsNotifyRequests says "When a request needs you"
+// in the language the app shows.
+//
+// Settings, Notifications: switch.
+func SettingsNotifyRequests() string { return In(i18n.Locale()).SettingsNotifyRequests() }
+
+// SettingsNotifyRequests says "When a request needs you"
+// in the language of msgs.
+//
+// Settings, Notifications: switch.
+func (msgs Messages) SettingsNotifyRequests() string {
+	return Catalog.Format(msgs.locale, "settingsNotifyRequests", nil)
+}
+
+// SettingsNotifyRequestsNote says "A confirmation or form came while its session is out of sight."
+// in the language the app shows.
+//
+// Settings, Notifications: note under When a request needs you.
+func SettingsNotifyRequestsNote() string { return In(i18n.Locale()).SettingsNotifyRequestsNote() }
+
+// SettingsNotifyRequestsNote says "A confirmation or form came while its session is out of sight."
+// in the language of msgs.
+//
+// Settings, Notifications: note under When a request needs you.
+func (msgs Messages) SettingsNotifyRequestsNote() string {
+	return Catalog.Format(msgs.locale, "settingsNotifyRequestsNote", nil)
+}
+
+// SettingsNotifyMerge says "Merge notifications"
+// in the language the app shows.
+//
+// Settings, Notifications: switch.
+func SettingsNotifyMerge() string { return In(i18n.Locale()).SettingsNotifyMerge() }
+
+// SettingsNotifyMerge says "Merge notifications"
+// in the language of msgs.
+//
+// Settings, Notifications: switch.
+func (msgs Messages) SettingsNotifyMerge() string {
+	return Catalog.Format(msgs.locale, "settingsNotifyMerge", nil)
+}
+
+// SettingsNotifyMergeNote says "A session's notifications within 5 seconds become one."
+// in the language the app shows.
+//
+// Settings, Notifications: note under Merge notifications.
+func SettingsNotifyMergeNote() string { return In(i18n.Locale()).SettingsNotifyMergeNote() }
+
+// SettingsNotifyMergeNote says "A session's notifications within 5 seconds become one."
+// in the language of msgs.
+//
+// Settings, Notifications: note under Merge notifications.
+func (msgs Messages) SettingsNotifyMergeNote() string {
+	return Catalog.Format(msgs.locale, "settingsNotifyMergeNote", nil)
+}
+
+// SettingsNotifyVisible says "Out of sight: the window isn't in front, or the session's tab isn't shown. Cards come in the drawer either way."
+// in the language the app shows.
+//
+// Settings, Notifications: note under the switches.
+func SettingsNotifyVisible() string { return In(i18n.Locale()).SettingsNotifyVisible() }
+
+// SettingsNotifyVisible says "Out of sight: the window isn't in front, or the session's tab isn't shown. Cards come in the drawer either way."
+// in the language of msgs.
+//
+// Settings, Notifications: note under the switches.
+func (msgs Messages) SettingsNotifyVisible() string {
+	return Catalog.Format(msgs.locale, "settingsNotifyVisible", nil)
+}
+
+// SettingsNotifyPreview says "Preview"
+// in the language the app shows.
+//
+// Settings, Notifications: heading of the drawing of a system notification.
+func SettingsNotifyPreview() string { return In(i18n.Locale()).SettingsNotifyPreview() }
+
+// SettingsNotifyPreview says "Preview"
+// in the language of msgs.
+//
+// Settings, Notifications: heading of the drawing of a system notification.
+func (msgs Messages) SettingsNotifyPreview() string {
+	return Catalog.Format(msgs.locale, "settingsNotifyPreview", nil)
+}
+
+// SettingsNotifyNow says "now"
+// in the language the app shows.
+//
+// Settings, Notifications: the time in the drawing of a system
+// notification.
+func SettingsNotifyNow() string { return In(i18n.Locale()).SettingsNotifyNow() }
+
+// SettingsNotifyNow says "now"
+// in the language of msgs.
+//
+// Settings, Notifications: the time in the drawing of a system
+// notification.
+func (msgs Messages) SettingsNotifyNow() string {
+	return Catalog.Format(msgs.locale, "settingsNotifyNow", nil)
+}
+
+// SettingsNotifySampleBody says "Wants your answer: open example.com in the preview"
+// in the language the app shows.
+//
+// Settings, Notifications: the body in the drawing of a system
+// notification; an example.
+func SettingsNotifySampleBody() string { return In(i18n.Locale()).SettingsNotifySampleBody() }
+
+// SettingsNotifySampleBody says "Wants your answer: open example.com in the preview"
+// in the language of msgs.
+//
+// Settings, Notifications: the body in the drawing of a system
+// notification; an example.
+func (msgs Messages) SettingsNotifySampleBody() string {
+	return Catalog.Format(msgs.locale, "settingsNotifySampleBody", nil)
+}
+
+// SettingsNotifyTest says "Send a test notification"
+// in the language the app shows.
+//
+// Settings, Notifications: button.
+func SettingsNotifyTest() string { return In(i18n.Locale()).SettingsNotifyTest() }
+
+// SettingsNotifyTest says "Send a test notification"
+// in the language of msgs.
+//
+// Settings, Notifications: button.
+func (msgs Messages) SettingsNotifyTest() string {
+	return Catalog.Format(msgs.locale, "settingsNotifyTest", nil)
+}
+
+// SettingsNotifyClick says "Clicking a notification brings the window to the front and shows that session."
+// in the language the app shows.
+//
+// Settings, Notifications: note under the test button.
+func SettingsNotifyClick() string { return In(i18n.Locale()).SettingsNotifyClick() }
+
+// SettingsNotifyClick says "Clicking a notification brings the window to the front and shows that session."
+// in the language of msgs.
+//
+// Settings, Notifications: note under the test button.
+func (msgs Messages) SettingsNotifyClick() string {
+	return Catalog.Format(msgs.locale, "settingsNotifyClick", nil)
+}
+
+// SettingsPortPrompt says "Offer a preview of new ports"
+// in the language the app shows.
+//
+// Settings, Ports: switch.
+func SettingsPortPrompt() string { return In(i18n.Locale()).SettingsPortPrompt() }
+
+// SettingsPortPrompt says "Offer a preview of new ports"
+// in the language of msgs.
+//
+// Settings, Ports: switch.
+func (msgs Messages) SettingsPortPrompt() string {
+	return Catalog.Format(msgs.locale, "settingsPortPrompt", nil)
+}
+
+// SettingsPortPromptNote says "Off, new ports are still forwarded; only the prompt stays away."
+// in the language the app shows.
+//
+// Settings, Ports: note under the prompt switch.
+func SettingsPortPromptNote() string { return In(i18n.Locale()).SettingsPortPromptNote() }
+
+// SettingsPortPromptNote says "Off, new ports are still forwarded; only the prompt stays away."
+// in the language of msgs.
+//
+// Settings, Ports: note under the prompt switch.
+func (msgs Messages) SettingsPortPromptNote() string {
+	return Catalog.Format(msgs.locale, "settingsPortPromptNote", nil)
+}
+
+// SettingsIgnoredPorts says "Ignored ports"
+// in the language the app shows.
+//
+// Settings, Ports: heading of the ports neither listed nor forwarded.
+func SettingsIgnoredPorts() string { return In(i18n.Locale()).SettingsIgnoredPorts() }
+
+// SettingsIgnoredPorts says "Ignored ports"
+// in the language of msgs.
+//
+// Settings, Ports: heading of the ports neither listed nor forwarded.
+func (msgs Messages) SettingsIgnoredPorts() string {
+	return Catalog.Format(msgs.locale, "settingsIgnoredPorts", nil)
+}
+
+// SettingsIgnoredPortsNote says "Neither listed nor forwarded. A port prompt's Ignore adds one here."
+// in the language the app shows.
+//
+// Settings, Ports: note under Ignored ports. Ignore is the port prompt's
+// button.
+func SettingsIgnoredPortsNote() string { return In(i18n.Locale()).SettingsIgnoredPortsNote() }
+
+// SettingsIgnoredPortsNote says "Neither listed nor forwarded. A port prompt's Ignore adds one here."
+// in the language of msgs.
+//
+// Settings, Ports: note under Ignored ports. Ignore is the port prompt's
+// button.
+func (msgs Messages) SettingsIgnoredPortsNote() string {
+	return Catalog.Format(msgs.locale, "settingsIgnoredPortsNote", nil)
+}
+
+// SettingsPortAdd says "Add"
+// in the language the app shows.
+//
+// Settings, Ports: button adding the port typed to the ignored ones; also
+// names the field.
+func SettingsPortAdd() string { return In(i18n.Locale()).SettingsPortAdd() }
+
+// SettingsPortAdd says "Add"
+// in the language of msgs.
+//
+// Settings, Ports: button adding the port typed to the ignored ones; also
+// names the field.
+func (msgs Messages) SettingsPortAdd() string {
+	return Catalog.Format(msgs.locale, "settingsPortAdd", nil)
+}
+
+// SettingsPortRemove says "Remove port {port}"
+// in the language the app shows.
+//
+// Settings, Ports: button on a port's chip.
+func SettingsPortRemove(port int) string { return In(i18n.Locale()).SettingsPortRemove(port) }
+
+// SettingsPortRemove says "Remove port {port}"
+// in the language of msgs.
+//
+// Settings, Ports: button on a port's chip.
+func (msgs Messages) SettingsPortRemove(port int) string {
+	return Catalog.Format(msgs.locale, "settingsPortRemove", map[string]any{"port": port})
+}
+
+// SettingsPortInvalid says "A port is a number from 1 to 65535."
+// in the language the app shows.
+//
+// Settings, Ports: what was typed is not a port.
+func SettingsPortInvalid() string { return In(i18n.Locale()).SettingsPortInvalid() }
+
+// SettingsPortInvalid says "A port is a number from 1 to 65535."
+// in the language of msgs.
+//
+// Settings, Ports: what was typed is not a port.
+func (msgs Messages) SettingsPortInvalid() string {
+	return Catalog.Format(msgs.locale, "settingsPortInvalid", nil)
+}
+
+// SettingsPortDefaults says "Always ignored as well: {ports} (databases and system services). Ports from 32768 up are listed but not forwarded."
+// in the language the app shows.
+//
+// Settings, Ports: note on the ports ignored by default.
+func SettingsPortDefaults(ports string) string { return In(i18n.Locale()).SettingsPortDefaults(ports) }
+
+// SettingsPortDefaults says "Always ignored as well: {ports} (databases and system services). Ports from 32768 up are listed but not forwarded."
+// in the language of msgs.
+//
+// Settings, Ports: note on the ports ignored by default.
+func (msgs Messages) SettingsPortDefaults(ports string) string {
+	return Catalog.Format(msgs.locale, "settingsPortDefaults", map[string]any{"ports": ports})
+}
+
+// SettingsMutedPorts says "Ports without a prompt"
+// in the language the app shows.
+//
+// Settings, Ports: heading of the ports forwarded without the prompt.
+func SettingsMutedPorts() string { return In(i18n.Locale()).SettingsMutedPorts() }
+
+// SettingsMutedPorts says "Ports without a prompt"
+// in the language of msgs.
+//
+// Settings, Ports: heading of the ports forwarded without the prompt.
+func (msgs Messages) SettingsMutedPorts() string {
+	return Catalog.Format(msgs.locale, "settingsMutedPorts", nil)
+}
+
+// SettingsMutedPortsNote says "Forwarded as usual, without the prompt."
+// in the language the app shows.
+//
+// Settings, Ports: note under Ports without a prompt.
+func SettingsMutedPortsNote() string { return In(i18n.Locale()).SettingsMutedPortsNote() }
+
+// SettingsMutedPortsNote says "Forwarded as usual, without the prompt."
+// in the language of msgs.
+//
+// Settings, Ports: note under Ports without a prompt.
+func (msgs Messages) SettingsMutedPortsNote() string {
+	return Catalog.Format(msgs.locale, "settingsMutedPortsNote", nil)
+}
+
+// SettingsMutedPortsEmpty says "None yet. A port prompt's Don't notify about this port adds one here."
+// in the language the app shows.
+//
+// Settings, Ports: no port without a prompt.
+func SettingsMutedPortsEmpty() string { return In(i18n.Locale()).SettingsMutedPortsEmpty() }
+
+// SettingsMutedPortsEmpty says "None yet. A port prompt's Don't notify about this port adds one here."
+// in the language of msgs.
+//
+// Settings, Ports: no port without a prompt.
+func (msgs Messages) SettingsMutedPortsEmpty() string {
+	return Catalog.Format(msgs.locale, "settingsMutedPortsEmpty", nil)
+}
+
+// SettingsPermLevels says "Levels"
+// in the language the app shows.
+//
+// Settings, Agent permissions: heading of the methods' levels.
+func SettingsPermLevels() string { return In(i18n.Locale()).SettingsPermLevels() }
+
+// SettingsPermLevels says "Levels"
+// in the language of msgs.
+//
+// Settings, Agent permissions: heading of the methods' levels.
+func (msgs Messages) SettingsPermLevels() string {
+	return Catalog.Format(msgs.locale, "settingsPermLevels", nil)
+}
+
+// SettingsPermNote says "Agents ask the terminal through phroura commands. Automatic does it at once, Confirm waits for you on a card, Off ref…"
+// in the language the app shows.
+//
+// Settings, Agent permissions: note under Levels.
+func SettingsPermNote() string { return In(i18n.Locale()).SettingsPermNote() }
+
+// SettingsPermNote says "Agents ask the terminal through phroura commands. Automatic does it at once, Confirm waits for you on a card, Off ref…"
+// in the language of msgs.
+//
+// Settings, Agent permissions: note under Levels.
+func (msgs Messages) SettingsPermNote() string {
+	return Catalog.Format(msgs.locale, "settingsPermNote", nil)
+}
+
+// SettingsPermView says "Previews and files"
+// in the language the app shows.
+//
+// Settings, Agent permissions: group of methods.
+func SettingsPermView() string { return In(i18n.Locale()).SettingsPermView() }
+
+// SettingsPermView says "Previews and files"
+// in the language of msgs.
+//
+// Settings, Agent permissions: group of methods.
+func (msgs Messages) SettingsPermView() string {
+	return Catalog.Format(msgs.locale, "settingsPermView", nil)
+}
+
+// SettingsPermTunnels says "Tunnels"
+// in the language the app shows.
+//
+// Settings, Agent permissions: group of methods.
+func SettingsPermTunnels() string { return In(i18n.Locale()).SettingsPermTunnels() }
+
+// SettingsPermTunnels says "Tunnels"
+// in the language of msgs.
+//
+// Settings, Agent permissions: group of methods.
+func (msgs Messages) SettingsPermTunnels() string {
+	return Catalog.Format(msgs.locale, "settingsPermTunnels", nil)
+}
+
+// SettingsPermTransfer says "Input and transfer"
+// in the language the app shows.
+//
+// Settings, Agent permissions: group of methods.
+func SettingsPermTransfer() string { return In(i18n.Locale()).SettingsPermTransfer() }
+
+// SettingsPermTransfer says "Input and transfer"
+// in the language of msgs.
+//
+// Settings, Agent permissions: group of methods.
+func (msgs Messages) SettingsPermTransfer() string {
+	return Catalog.Format(msgs.locale, "settingsPermTransfer", nil)
+}
+
+// SettingsPermStatus says "Notifications and status"
+// in the language the app shows.
+//
+// Settings, Agent permissions: group of methods.
+func SettingsPermStatus() string { return In(i18n.Locale()).SettingsPermStatus() }
+
+// SettingsPermStatus says "Notifications and status"
+// in the language of msgs.
+//
+// Settings, Agent permissions: group of methods.
+func (msgs Messages) SettingsPermStatus() string {
+	return Catalog.Format(msgs.locale, "settingsPermStatus", nil)
+}
+
+// SettingsPermPreviewOpen says "Open a web page in the right island"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what preview.open does.
+func SettingsPermPreviewOpen() string { return In(i18n.Locale()).SettingsPermPreviewOpen() }
+
+// SettingsPermPreviewOpen says "Open a web page in the right island"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what preview.open does.
+func (msgs Messages) SettingsPermPreviewOpen() string {
+	return Catalog.Format(msgs.locale, "settingsPermPreviewOpen", nil)
+}
+
+// SettingsPermScreenshot says "Take a screenshot of a preview"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what preview.screenshot does.
+func SettingsPermScreenshot() string { return In(i18n.Locale()).SettingsPermScreenshot() }
+
+// SettingsPermScreenshot says "Take a screenshot of a preview"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what preview.screenshot does.
+func (msgs Messages) SettingsPermScreenshot() string {
+	return Catalog.Format(msgs.locale, "settingsPermScreenshot", nil)
+}
+
+// SettingsPermFileOpen says "Open a file in the right island"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what file.open does.
+func SettingsPermFileOpen() string { return In(i18n.Locale()).SettingsPermFileOpen() }
+
+// SettingsPermFileOpen says "Open a file in the right island"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what file.open does.
+func (msgs Messages) SettingsPermFileOpen() string {
+	return Catalog.Format(msgs.locale, "settingsPermFileOpen", nil)
+}
+
+// SettingsPermDiffOpen says "Show git changes in the right island"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what diff.open does.
+func SettingsPermDiffOpen() string { return In(i18n.Locale()).SettingsPermDiffOpen() }
+
+// SettingsPermDiffOpen says "Show git changes in the right island"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what diff.open does.
+func (msgs Messages) SettingsPermDiffOpen() string {
+	return Catalog.Format(msgs.locale, "settingsPermDiffOpen", nil)
+}
+
+// SettingsPermTunnelOpen says "Open a tunnel to a port"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what tunnel.open does.
+func SettingsPermTunnelOpen() string { return In(i18n.Locale()).SettingsPermTunnelOpen() }
+
+// SettingsPermTunnelOpen says "Open a tunnel to a port"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what tunnel.open does.
+func (msgs Messages) SettingsPermTunnelOpen() string {
+	return Catalog.Format(msgs.locale, "settingsPermTunnelOpen", nil)
+}
+
+// SettingsPermTunnelList says "List the tunnels"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what tunnel.list does.
+func SettingsPermTunnelList() string { return In(i18n.Locale()).SettingsPermTunnelList() }
+
+// SettingsPermTunnelList says "List the tunnels"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what tunnel.list does.
+func (msgs Messages) SettingsPermTunnelList() string {
+	return Catalog.Format(msgs.locale, "settingsPermTunnelList", nil)
+}
+
+// SettingsPermTunnelClose says "Close a tunnel"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what tunnel.close does.
+func SettingsPermTunnelClose() string { return In(i18n.Locale()).SettingsPermTunnelClose() }
+
+// SettingsPermTunnelClose says "Close a tunnel"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what tunnel.close does.
+func (msgs Messages) SettingsPermTunnelClose() string {
+	return Catalog.Format(msgs.locale, "settingsPermTunnelClose", nil)
+}
+
+// SettingsPermSecret says "Ask you for private values"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what secret.request does.
+func SettingsPermSecret() string { return In(i18n.Locale()).SettingsPermSecret() }
+
+// SettingsPermSecret says "Ask you for private values"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what secret.request does.
+func (msgs Messages) SettingsPermSecret() string {
+	return Catalog.Format(msgs.locale, "settingsPermSecret", nil)
+}
+
+// SettingsPermFilePick says "Ask you for files from this computer"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what file.pick does.
+func SettingsPermFilePick() string { return In(i18n.Locale()).SettingsPermFilePick() }
+
+// SettingsPermFilePick says "Ask you for files from this computer"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what file.pick does.
+func (msgs Messages) SettingsPermFilePick() string {
+	return Catalog.Format(msgs.locale, "settingsPermFilePick", nil)
+}
+
+// SettingsPermDownload says "Download a file to this computer"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what file.download does.
+func SettingsPermDownload() string { return In(i18n.Locale()).SettingsPermDownload() }
+
+// SettingsPermDownload says "Download a file to this computer"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what file.download does.
+func (msgs Messages) SettingsPermDownload() string {
+	return Catalog.Format(msgs.locale, "settingsPermDownload", nil)
+}
+
+// SettingsPermClipboard says "Write to this computer's clipboard"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what clipboard.write does.
+func SettingsPermClipboard() string { return In(i18n.Locale()).SettingsPermClipboard() }
+
+// SettingsPermClipboard says "Write to this computer's clipboard"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what clipboard.write does.
+func (msgs Messages) SettingsPermClipboard() string {
+	return Catalog.Format(msgs.locale, "settingsPermClipboard", nil)
+}
+
+// SettingsPermNotify says "Send a notification"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what notify does.
+func SettingsPermNotify() string { return In(i18n.Locale()).SettingsPermNotify() }
+
+// SettingsPermNotify says "Send a notification"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what notify does.
+func (msgs Messages) SettingsPermNotify() string {
+	return Catalog.Format(msgs.locale, "settingsPermNotify", nil)
+}
+
+// SettingsPermStatusReport says "Report the session's state"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what session.status does.
+func SettingsPermStatusReport() string { return In(i18n.Locale()).SettingsPermStatusReport() }
+
+// SettingsPermStatusReport says "Report the session's state"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what session.status does.
+func (msgs Messages) SettingsPermStatusReport() string {
+	return Catalog.Format(msgs.locale, "settingsPermStatusReport", nil)
+}
+
+// SettingsPermInputNote says "The form itself is the permission."
+// in the language the app shows.
+//
+// Settings, Agent permissions: under a method asking for input.
+func SettingsPermInputNote() string { return In(i18n.Locale()).SettingsPermInputNote() }
+
+// SettingsPermInputNote says "The form itself is the permission."
+// in the language of msgs.
+//
+// Settings, Agent permissions: under a method asking for input.
+func (msgs Messages) SettingsPermInputNote() string {
+	return Catalog.Format(msgs.locale, "settingsPermInputNote", nil)
+}
+
+// SettingsPermAlwaysConfirm says "It puts a server's file on this computer, so it always asks."
+// in the language the app shows.
+//
+// Settings, Agent permissions: under file.download.
+func SettingsPermAlwaysConfirm() string { return In(i18n.Locale()).SettingsPermAlwaysConfirm() }
+
+// SettingsPermAlwaysConfirm says "It puts a server's file on this computer, so it always asks."
+// in the language of msgs.
+//
+// Settings, Agent permissions: under file.download.
+func (msgs Messages) SettingsPermAlwaysConfirm() string {
+	return Catalog.Format(msgs.locale, "settingsPermAlwaysConfirm", nil)
+}
+
+// SettingsPermLoopbackNote says "Targets other than localhost always ask."
+// in the language the app shows.
+//
+// Settings, Agent permissions: under preview.open and tunnel.open.
+func SettingsPermLoopbackNote() string { return In(i18n.Locale()).SettingsPermLoopbackNote() }
+
+// SettingsPermLoopbackNote says "Targets other than localhost always ask."
+// in the language of msgs.
+//
+// Settings, Agent permissions: under preview.open and tunnel.open.
+func (msgs Messages) SettingsPermLoopbackNote() string {
+	return Catalog.Format(msgs.locale, "settingsPermLoopbackNote", nil)
+}
+
+// SettingsPermScreenshotNote says "Another session's pages off localhost always ask."
+// in the language the app shows.
+//
+// Settings, Agent permissions: under preview.screenshot.
+func SettingsPermScreenshotNote() string { return In(i18n.Locale()).SettingsPermScreenshotNote() }
+
+// SettingsPermScreenshotNote says "Another session's pages off localhost always ask."
+// in the language of msgs.
+//
+// Settings, Agent permissions: under preview.screenshot.
+func (msgs Messages) SettingsPermScreenshotNote() string {
+	return Catalog.Format(msgs.locale, "settingsPermScreenshotNote", nil)
+}
+
+// SettingsPermTunnelCloseNote says "Closing another session's tunnel asks by default."
+// in the language the app shows.
+//
+// Settings, Agent permissions: under tunnel.close.
+func SettingsPermTunnelCloseNote() string { return In(i18n.Locale()).SettingsPermTunnelCloseNote() }
+
+// SettingsPermTunnelCloseNote says "Closing another session's tunnel asks by default."
+// in the language of msgs.
+//
+// Settings, Agent permissions: under tunnel.close.
+func (msgs Messages) SettingsPermTunnelCloseNote() string {
+	return Catalog.Format(msgs.locale, "settingsPermTunnelCloseNote", nil)
+}
+
+// SettingsLevelAuto says "Automatic"
+// in the language the app shows.
+//
+// Settings, Agent permissions: level: done at once.
+func SettingsLevelAuto() string { return In(i18n.Locale()).SettingsLevelAuto() }
+
+// SettingsLevelAuto says "Automatic"
+// in the language of msgs.
+//
+// Settings, Agent permissions: level: done at once.
+func (msgs Messages) SettingsLevelAuto() string {
+	return Catalog.Format(msgs.locale, "settingsLevelAuto", nil)
+}
+
+// SettingsLevelConfirm says "Confirm"
+// in the language the app shows.
+//
+// Settings, Agent permissions: level: asks on a card.
+func SettingsLevelConfirm() string { return In(i18n.Locale()).SettingsLevelConfirm() }
+
+// SettingsLevelConfirm says "Confirm"
+// in the language of msgs.
+//
+// Settings, Agent permissions: level: asks on a card.
+func (msgs Messages) SettingsLevelConfirm() string {
+	return Catalog.Format(msgs.locale, "settingsLevelConfirm", nil)
+}
+
+// SettingsLevelDisabled says "Off"
+// in the language the app shows.
+//
+// Settings, Agent permissions: level: refused.
+func SettingsLevelDisabled() string { return In(i18n.Locale()).SettingsLevelDisabled() }
+
+// SettingsLevelDisabled says "Off"
+// in the language of msgs.
+//
+// Settings, Agent permissions: level: refused.
+func (msgs Messages) SettingsLevelDisabled() string {
+	return Catalog.Format(msgs.locale, "settingsLevelDisabled", nil)
+}
+
+// SettingsLevelInput says "Form"
+// in the language the app shows.
+//
+// Settings, Agent permissions: level of a method asking for input: a form
+// shows.
+func SettingsLevelInput() string { return In(i18n.Locale()).SettingsLevelInput() }
+
+// SettingsLevelInput says "Form"
+// in the language of msgs.
+//
+// Settings, Agent permissions: level of a method asking for input: a form
+// shows.
+func (msgs Messages) SettingsLevelInput() string {
+	return Catalog.Format(msgs.locale, "settingsLevelInput", nil)
+}
+
+// SettingsLevelLocked says "Downloads always ask"
+// in the language the app shows.
+//
+// Settings, Agent permissions: tooltip of Automatic, unavailable for
+// file.download.
+func SettingsLevelLocked() string { return In(i18n.Locale()).SettingsLevelLocked() }
+
+// SettingsLevelLocked says "Downloads always ask"
+// in the language of msgs.
+//
+// Settings, Agent permissions: tooltip of Automatic, unavailable for
+// file.download.
+func (msgs Messages) SettingsLevelLocked() string {
+	return Catalog.Format(msgs.locale, "settingsLevelLocked", nil)
+}
+
+// SettingsGrants says "Allowed in this run"
+// in the language the app shows.
+//
+// Settings, Agent permissions: heading of what Always allow in this session
+// remembered.
+func SettingsGrants() string { return In(i18n.Locale()).SettingsGrants() }
+
+// SettingsGrants says "Allowed in this run"
+// in the language of msgs.
+//
+// Settings, Agent permissions: heading of what Always allow in this session
+// remembered.
+func (msgs Messages) SettingsGrants() string {
+	return Catalog.Format(msgs.locale, "settingsGrants", nil)
+}
+
+// SettingsGrantsScope says "Until Phroura quits"
+// in the language the app shows.
+//
+// Settings, Agent permissions: after Allowed in this run, how long they
+// last.
+func SettingsGrantsScope() string { return In(i18n.Locale()).SettingsGrantsScope() }
+
+// SettingsGrantsScope says "Until Phroura quits"
+// in the language of msgs.
+//
+// Settings, Agent permissions: after Allowed in this run, how long they
+// last.
+func (msgs Messages) SettingsGrantsScope() string {
+	return Catalog.Format(msgs.locale, "settingsGrantsScope", nil)
+}
+
+// SettingsGrantsNote says "What Always allow in this session remembered on the cards."
+// in the language the app shows.
+//
+// Settings, Agent permissions: note under Allowed in this run. Always allow
+// in this session is the card's button.
+func SettingsGrantsNote() string { return In(i18n.Locale()).SettingsGrantsNote() }
+
+// SettingsGrantsNote says "What Always allow in this session remembered on the cards."
+// in the language of msgs.
+//
+// Settings, Agent permissions: note under Allowed in this run. Always allow
+// in this session is the card's button.
+func (msgs Messages) SettingsGrantsNote() string {
+	return Catalog.Format(msgs.locale, "settingsGrantsNote", nil)
+}
+
+// SettingsGrantsEmpty says "Nothing yet."
+// in the language the app shows.
+//
+// Settings, Agent permissions: nothing allowed in this run.
+func SettingsGrantsEmpty() string { return In(i18n.Locale()).SettingsGrantsEmpty() }
+
+// SettingsGrantsEmpty says "Nothing yet."
+// in the language of msgs.
+//
+// Settings, Agent permissions: nothing allowed in this run.
+func (msgs Messages) SettingsGrantsEmpty() string {
+	return Catalog.Format(msgs.locale, "settingsGrantsEmpty", nil)
+}
+
+// SettingsGrantRevoke says "Revoke"
+// in the language the app shows.
+//
+// Settings, Agent permissions: button forgetting one Always allow in this
+// session.
+func SettingsGrantRevoke() string { return In(i18n.Locale()).SettingsGrantRevoke() }
+
+// SettingsGrantRevoke says "Revoke"
+// in the language of msgs.
+//
+// Settings, Agent permissions: button forgetting one Always allow in this
+// session.
+func (msgs Messages) SettingsGrantRevoke() string {
+	return Catalog.Format(msgs.locale, "settingsGrantRevoke", nil)
+}
+
+// SettingsGrantRevokeFor says "Revoke {target} in {session}"
+// in the language the app shows.
+//
+// Settings, Agent permissions: accessible name of Revoke.
+func SettingsGrantRevokeFor(target string, session string) string {
+	return In(i18n.Locale()).SettingsGrantRevokeFor(target, session)
+}
+
+// SettingsGrantRevokeFor says "Revoke {target} in {session}"
+// in the language of msgs.
+//
+// Settings, Agent permissions: accessible name of Revoke.
+func (msgs Messages) SettingsGrantRevokeFor(target string, session string) string {
+	return Catalog.Format(msgs.locale, "settingsGrantRevokeFor", map[string]any{"target": target, "session": session})
+}
+
+// SettingsSecretsWhere says "Saved on the server, readable by your user's processes"
+// in the language the app shows.
+//
+// Settings, Secrets: heading of the note on where secrets live.
+func SettingsSecretsWhere() string { return In(i18n.Locale()).SettingsSecretsWhere() }
+
+// SettingsSecretsWhere says "Saved on the server, readable by your user's processes"
+// in the language of msgs.
+//
+// Settings, Secrets: heading of the note on where secrets live.
+func (msgs Messages) SettingsSecretsWhere() string {
+	return Catalog.Format(msgs.locale, "settingsSecretsWhere", nil)
+}
+
+// SettingsSecretsWhereNote says "Values live in memory (/dev/shm) until they expire or the server restarts. Only names and reasons show here, never va…"
+// in the language the app shows.
+//
+// Settings, Secrets: the note on where secrets live.
+func SettingsSecretsWhereNote() string { return In(i18n.Locale()).SettingsSecretsWhereNote() }
+
+// SettingsSecretsWhereNote says "Values live in memory (/dev/shm) until they expire or the server restarts. Only names and reasons show here, never va…"
+// in the language of msgs.
+//
+// Settings, Secrets: the note on where secrets live.
+func (msgs Messages) SettingsSecretsWhereNote() string {
+	return Catalog.Format(msgs.locale, "settingsSecretsWhereNote", nil)
+}
+
+// SettingsSecretsOffline says "Connect to a server to see the secrets saved on it."
+// in the language the app shows.
+//
+// Settings, Secrets: while no server is connected.
+func SettingsSecretsOffline() string { return In(i18n.Locale()).SettingsSecretsOffline() }
+
+// SettingsSecretsOffline says "Connect to a server to see the secrets saved on it."
+// in the language of msgs.
+//
+// Settings, Secrets: while no server is connected.
+func (msgs Messages) SettingsSecretsOffline() string {
+	return Catalog.Format(msgs.locale, "settingsSecretsOffline", nil)
+}
+
+// SettingsSecretsLoading says "Listing…"
+// in the language the app shows.
+//
+// Settings, Secrets: while the server's secrets are listed.
+func SettingsSecretsLoading() string { return In(i18n.Locale()).SettingsSecretsLoading() }
+
+// SettingsSecretsLoading says "Listing…"
+// in the language of msgs.
+//
+// Settings, Secrets: while the server's secrets are listed.
+func (msgs Messages) SettingsSecretsLoading() string {
+	return Catalog.Format(msgs.locale, "settingsSecretsLoading", nil)
+}
+
+// SettingsSecretsFailed says "Couldn't list the secrets. Check again."
+// in the language the app shows.
+//
+// Settings, Secrets: listing failed; the button beside the heading tries
+// again.
+func SettingsSecretsFailed() string { return In(i18n.Locale()).SettingsSecretsFailed() }
+
+// SettingsSecretsFailed says "Couldn't list the secrets. Check again."
+// in the language of msgs.
+//
+// Settings, Secrets: listing failed; the button beside the heading tries
+// again.
+func (msgs Messages) SettingsSecretsFailed() string {
+	return Catalog.Format(msgs.locale, "settingsSecretsFailed", nil)
+}
+
+// SettingsSecretsEmpty says "No secrets on this server"
+// in the language the app shows.
+//
+// Settings, Secrets: none saved.
+func SettingsSecretsEmpty() string { return In(i18n.Locale()).SettingsSecretsEmpty() }
+
+// SettingsSecretsEmpty says "No secrets on this server"
+// in the language of msgs.
+//
+// Settings, Secrets: none saved.
+func (msgs Messages) SettingsSecretsEmpty() string {
+	return Catalog.Format(msgs.locale, "settingsSecretsEmpty", nil)
+}
+
+// SettingsSecretsEmptyNote says "Agents ask for them with phroura secret request; the values never pass through the conversation."
+// in the language the app shows.
+//
+// Settings, Secrets: note under No secrets.
+func SettingsSecretsEmptyNote() string { return In(i18n.Locale()).SettingsSecretsEmptyNote() }
+
+// SettingsSecretsEmptyNote says "Agents ask for them with phroura secret request; the values never pass through the conversation."
+// in the language of msgs.
+//
+// Settings, Secrets: note under No secrets.
+func (msgs Messages) SettingsSecretsEmptyNote() string {
+	return Catalog.Format(msgs.locale, "settingsSecretsEmptyNote", nil)
+}
+
+// SettingsSecretDelete says "Delete"
+// in the language the app shows.
+//
+// Settings, Secrets: button deleting a secret on the server.
+func SettingsSecretDelete() string { return In(i18n.Locale()).SettingsSecretDelete() }
+
+// SettingsSecretDelete says "Delete"
+// in the language of msgs.
+//
+// Settings, Secrets: button deleting a secret on the server.
+func (msgs Messages) SettingsSecretDelete() string {
+	return Catalog.Format(msgs.locale, "settingsSecretDelete", nil)
+}
+
+// SettingsSecretDeleteFor says "Delete {name}"
+// in the language the app shows.
+//
+// Settings, Secrets: accessible name of Delete.
+func SettingsSecretDeleteFor(name string) string {
+	return In(i18n.Locale()).SettingsSecretDeleteFor(name)
+}
+
+// SettingsSecretDeleteFor says "Delete {name}"
+// in the language of msgs.
+//
+// Settings, Secrets: accessible name of Delete.
+func (msgs Messages) SettingsSecretDeleteFor(name string) string {
+	return Catalog.Format(msgs.locale, "settingsSecretDeleteFor", map[string]any{"name": name})
+}
+
+// SettingsSecretExpired says "Saved {saved} · expired"
+// in the language the app shows.
+//
+// Settings, Secrets: when a secret was saved; it expired.
+func SettingsSecretExpired(saved string) string {
+	return In(i18n.Locale()).SettingsSecretExpired(saved)
+}
+
+// SettingsSecretExpired says "Saved {saved} · expired"
+// in the language of msgs.
+//
+// Settings, Secrets: when a secret was saved; it expired.
+func (msgs Messages) SettingsSecretExpired(saved string) string {
+	return Catalog.Format(msgs.locale, "settingsSecretExpired", map[string]any{"saved": saved})
+}
+
+// SettingsSecretMinutes says "Saved {saved} · expires in {minutes, plural, one {# minute} other {# minutes}}"
+// in the language the app shows.
+//
+// Settings, Secrets: when a secret was saved and expires.
+func SettingsSecretMinutes(saved string, minutes int) string {
+	return In(i18n.Locale()).SettingsSecretMinutes(saved, minutes)
+}
+
+// SettingsSecretMinutes says "Saved {saved} · expires in {minutes, plural, one {# minute} other {# minutes}}"
+// in the language of msgs.
+//
+// Settings, Secrets: when a secret was saved and expires.
+func (msgs Messages) SettingsSecretMinutes(saved string, minutes int) string {
+	return Catalog.Format(msgs.locale, "settingsSecretMinutes", map[string]any{"saved": saved, "minutes": minutes})
+}
+
+// SettingsSecretHours says "Saved {saved} · expires in {hours, plural, one {# hour} other {# hours}}"
+// in the language the app shows.
+//
+// Settings, Secrets: when a secret was saved and expires.
+func SettingsSecretHours(saved string, hours int) string {
+	return In(i18n.Locale()).SettingsSecretHours(saved, hours)
+}
+
+// SettingsSecretHours says "Saved {saved} · expires in {hours, plural, one {# hour} other {# hours}}"
+// in the language of msgs.
+//
+// Settings, Secrets: when a secret was saved and expires.
+func (msgs Messages) SettingsSecretHours(saved string, hours int) string {
+	return Catalog.Format(msgs.locale, "settingsSecretHours", map[string]any{"saved": saved, "hours": hours})
+}
+
+// SettingsSecretDays says "Saved {saved} · expires in {days, plural, one {# day} other {# days}}"
+// in the language the app shows.
+//
+// Settings, Secrets: when a secret was saved and expires.
+func SettingsSecretDays(saved string, days int) string {
+	return In(i18n.Locale()).SettingsSecretDays(saved, days)
+}
+
+// SettingsSecretDays says "Saved {saved} · expires in {days, plural, one {# day} other {# days}}"
+// in the language of msgs.
+//
+// Settings, Secrets: when a secret was saved and expires.
+func (msgs Messages) SettingsSecretDays(saved string, days int) string {
+	return Catalog.Format(msgs.locale, "settingsSecretDays", map[string]any{"saved": saved, "days": days})
+}
+
+// SettingsShortcutsWindow says "Window shortcuts"
+// in the language the app shows.
+//
+// Settings, Shortcuts: heading.
+func SettingsShortcutsWindow() string { return In(i18n.Locale()).SettingsShortcutsWindow() }
+
+// SettingsShortcutsWindow says "Window shortcuts"
+// in the language of msgs.
+//
+// Settings, Shortcuts: heading.
+func (msgs Messages) SettingsShortcutsWindow() string {
+	return Catalog.Format(msgs.locale, "settingsShortcutsWindow", nil)
+}
+
+// SettingsShortcutsNote says "They come before the terminal, so they use Ctrl+Shift or Ctrl+Alt, away from the shell's, readline's and tmux's keys."
+// in the language the app shows.
+//
+// Settings, Shortcuts: note under Window shortcuts.
+func SettingsShortcutsNote() string { return In(i18n.Locale()).SettingsShortcutsNote() }
+
+// SettingsShortcutsNote says "They come before the terminal, so they use Ctrl+Shift or Ctrl+Alt, away from the shell's, readline's and tmux's keys."
+// in the language of msgs.
+//
+// Settings, Shortcuts: note under Window shortcuts.
+func (msgs Messages) SettingsShortcutsNote() string {
+	return Catalog.Format(msgs.locale, "settingsShortcutsNote", nil)
+}
+
+// SettingsResetAll says "Reset all"
+// in the language the app shows.
+//
+// Settings, Shortcuts: button putting every shortcut back to its default.
+func SettingsResetAll() string { return In(i18n.Locale()).SettingsResetAll() }
+
+// SettingsResetAll says "Reset all"
+// in the language of msgs.
+//
+// Settings, Shortcuts: button putting every shortcut back to its default.
+func (msgs Messages) SettingsResetAll() string {
+	return Catalog.Format(msgs.locale, "settingsResetAll", nil)
+}
+
+// SettingsShortcutsFixed says "Fixed keys"
+// in the language the app shows.
+//
+// Settings, Shortcuts: heading of the keys that cannot be changed.
+func SettingsShortcutsFixed() string { return In(i18n.Locale()).SettingsShortcutsFixed() }
+
+// SettingsShortcutsFixed says "Fixed keys"
+// in the language of msgs.
+//
+// Settings, Shortcuts: heading of the keys that cannot be changed.
+func (msgs Messages) SettingsShortcutsFixed() string {
+	return Catalog.Format(msgs.locale, "settingsShortcutsFixed", nil)
+}
+
+// SettingsShortcutChange says "Change"
+// in the language the app shows.
+//
+// Settings, Shortcuts: button recording a new shortcut.
+func SettingsShortcutChange() string { return In(i18n.Locale()).SettingsShortcutChange() }
+
+// SettingsShortcutChange says "Change"
+// in the language of msgs.
+//
+// Settings, Shortcuts: button recording a new shortcut.
+func (msgs Messages) SettingsShortcutChange() string {
+	return Catalog.Format(msgs.locale, "settingsShortcutChange", nil)
+}
+
+// SettingsShortcutChangeFor says "Change the shortcut of {action}"
+// in the language the app shows.
+//
+// Settings, Shortcuts: accessible name of Change.
+func SettingsShortcutChangeFor(action string) string {
+	return In(i18n.Locale()).SettingsShortcutChangeFor(action)
+}
+
+// SettingsShortcutChangeFor says "Change the shortcut of {action}"
+// in the language of msgs.
+//
+// Settings, Shortcuts: accessible name of Change.
+func (msgs Messages) SettingsShortcutChangeFor(action string) string {
+	return Catalog.Format(msgs.locale, "settingsShortcutChangeFor", map[string]any{"action": action})
+}
+
+// SettingsShortcutResetFor says "Reset the shortcut of {action}"
+// in the language the app shows.
+//
+// Settings, Shortcuts: button putting a shortcut back to its default.
+func SettingsShortcutResetFor(action string) string {
+	return In(i18n.Locale()).SettingsShortcutResetFor(action)
+}
+
+// SettingsShortcutResetFor says "Reset the shortcut of {action}"
+// in the language of msgs.
+//
+// Settings, Shortcuts: button putting a shortcut back to its default.
+func (msgs Messages) SettingsShortcutResetFor(action string) string {
+	return Catalog.Format(msgs.locale, "settingsShortcutResetFor", map[string]any{"action": action})
+}
+
+// SettingsShortcutRecording says "Press the new shortcut of {action}"
+// in the language the app shows.
+//
+// Settings, Shortcuts: accessible name of the box recording a shortcut.
+func SettingsShortcutRecording(action string) string {
+	return In(i18n.Locale()).SettingsShortcutRecording(action)
+}
+
+// SettingsShortcutRecording says "Press the new shortcut of {action}"
+// in the language of msgs.
+//
+// Settings, Shortcuts: accessible name of the box recording a shortcut.
+func (msgs Messages) SettingsShortcutRecording(action string) string {
+	return Catalog.Format(msgs.locale, "settingsShortcutRecording", map[string]any{"action": action})
+}
+
+// SettingsShortcutPress says "Press the keys…"
+// in the language the app shows.
+//
+// Settings, Shortcuts: in the box recording a shortcut.
+func SettingsShortcutPress() string { return In(i18n.Locale()).SettingsShortcutPress() }
+
+// SettingsShortcutPress says "Press the keys…"
+// in the language of msgs.
+//
+// Settings, Shortcuts: in the box recording a shortcut.
+func (msgs Messages) SettingsShortcutPress() string {
+	return Catalog.Format(msgs.locale, "settingsShortcutPress", nil)
+}
+
+// SettingsShortcutHint says "Esc cancels."
+// in the language the app shows.
+//
+// Settings, Shortcuts: under the box recording a shortcut.
+func SettingsShortcutHint() string { return In(i18n.Locale()).SettingsShortcutHint() }
+
+// SettingsShortcutHint says "Esc cancels."
+// in the language of msgs.
+//
+// Settings, Shortcuts: under the box recording a shortcut.
+func (msgs Messages) SettingsShortcutHint() string {
+	return Catalog.Format(msgs.locale, "settingsShortcutHint", nil)
+}
+
+// SettingsShortcutUnusable says "Use Ctrl+Shift or Ctrl+Alt with a letter, a digit, a symbol or a function key."
+// in the language the app shows.
+//
+// Settings, Shortcuts: the key pressed cannot be a window shortcut.
+func SettingsShortcutUnusable() string { return In(i18n.Locale()).SettingsShortcutUnusable() }
+
+// SettingsShortcutUnusable says "Use Ctrl+Shift or Ctrl+Alt with a letter, a digit, a symbol or a function key."
+// in the language of msgs.
+//
+// Settings, Shortcuts: the key pressed cannot be a window shortcut.
+func (msgs Messages) SettingsShortcutUnusable() string {
+	return Catalog.Format(msgs.locale, "settingsShortcutUnusable", nil)
+}
+
+// SettingsShortcutReserved says "The terminal keeps it for {use}."
+// in the language the app shows.
+//
+// Settings, Shortcuts: the key pressed is the terminal's. use is what for,
+// as copying.
+func SettingsShortcutReserved(use string) string {
+	return In(i18n.Locale()).SettingsShortcutReserved(use)
+}
+
+// SettingsShortcutReserved says "The terminal keeps it for {use}."
+// in the language of msgs.
+//
+// Settings, Shortcuts: the key pressed is the terminal's. use is what for,
+// as copying.
+func (msgs Messages) SettingsShortcutReserved(use string) string {
+	return Catalog.Format(msgs.locale, "settingsShortcutReserved", map[string]any{"use": use})
+}
+
+// SettingsShortcutTaken says "{action} has it already."
+// in the language the app shows.
+//
+// Settings, Shortcuts: another action has the key pressed.
+func SettingsShortcutTaken(action string) string {
+	return In(i18n.Locale()).SettingsShortcutTaken(action)
+}
+
+// SettingsShortcutTaken says "{action} has it already."
+// in the language of msgs.
+//
+// Settings, Shortcuts: another action has the key pressed.
+func (msgs Messages) SettingsShortcutTaken(action string) string {
+	return Catalog.Format(msgs.locale, "settingsShortcutTaken", map[string]any{"action": action})
+}
+
+// ShortcutToggleLeft says "Show or hide the left column"
+// in the language the app shows.
+//
+// Shortcut action.
+func ShortcutToggleLeft() string { return In(i18n.Locale()).ShortcutToggleLeft() }
+
+// ShortcutToggleLeft says "Show or hide the left column"
+// in the language of msgs.
+//
+// Shortcut action.
+func (msgs Messages) ShortcutToggleLeft() string {
+	return Catalog.Format(msgs.locale, "shortcutToggleLeft", nil)
+}
+
+// ShortcutToggleRight says "Show or hide the right island"
+// in the language the app shows.
+//
+// Shortcut action.
+func ShortcutToggleRight() string { return In(i18n.Locale()).ShortcutToggleRight() }
+
+// ShortcutToggleRight says "Show or hide the right island"
+// in the language of msgs.
+//
+// Shortcut action.
+func (msgs Messages) ShortcutToggleRight() string {
+	return Catalog.Format(msgs.locale, "shortcutToggleRight", nil)
+}
+
+// ShortcutNewSession says "New session"
+// in the language the app shows.
+//
+// Shortcut action.
+func ShortcutNewSession() string { return In(i18n.Locale()).ShortcutNewSession() }
+
+// ShortcutNewSession says "New session"
+// in the language of msgs.
+//
+// Shortcut action.
+func (msgs Messages) ShortcutNewSession() string {
+	return Catalog.Format(msgs.locale, "shortcutNewSession", nil)
+}
+
+// ShortcutBrowse says "Browse the shown session's project"
+// in the language the app shows.
+//
+// Shortcut action.
+func ShortcutBrowse() string { return In(i18n.Locale()).ShortcutBrowse() }
+
+// ShortcutBrowse says "Browse the shown session's project"
+// in the language of msgs.
+//
+// Shortcut action.
+func (msgs Messages) ShortcutBrowse() string {
+	return Catalog.Format(msgs.locale, "shortcutBrowse", nil)
+}
+
+// ShortcutZoom says "Terminal font size: larger, smaller, as set"
+// in the language the app shows.
+//
+// Settings, Shortcuts: fixed keys.
+func ShortcutZoom() string { return In(i18n.Locale()).ShortcutZoom() }
+
+// ShortcutZoom says "Terminal font size: larger, smaller, as set"
+// in the language of msgs.
+//
+// Settings, Shortcuts: fixed keys.
+func (msgs Messages) ShortcutZoom() string {
+	return Catalog.Format(msgs.locale, "shortcutZoom", nil)
+}
+
+// ShortcutEscape says "Close a popover, collapse the drawer, leave settings"
+// in the language the app shows.
+//
+// Settings, Shortcuts: fixed keys.
+func ShortcutEscape() string { return In(i18n.Locale()).ShortcutEscape() }
+
+// ShortcutEscape says "Close a popover, collapse the drawer, leave settings"
+// in the language of msgs.
+//
+// Settings, Shortcuts: fixed keys.
+func (msgs Messages) ShortcutEscape() string {
+	return Catalog.Format(msgs.locale, "shortcutEscape", nil)
+}
+
+// ShortcutListMove says "Move in a list"
+// in the language the app shows.
+//
+// Settings, Shortcuts: fixed keys.
+func ShortcutListMove() string { return In(i18n.Locale()).ShortcutListMove() }
+
+// ShortcutListMove says "Move in a list"
+// in the language of msgs.
+//
+// Settings, Shortcuts: fixed keys.
+func (msgs Messages) ShortcutListMove() string {
+	return Catalog.Format(msgs.locale, "shortcutListMove", nil)
+}
+
+// ShortcutCopyPaste says "Copy and paste in the terminal"
+// in the language the app shows.
+//
+// Settings, Shortcuts: fixed keys.
+func ShortcutCopyPaste() string { return In(i18n.Locale()).ShortcutCopyPaste() }
+
+// ShortcutCopyPaste says "Copy and paste in the terminal"
+// in the language of msgs.
+//
+// Settings, Shortcuts: fixed keys.
+func (msgs Messages) ShortcutCopyPaste() string {
+	return Catalog.Format(msgs.locale, "shortcutCopyPaste", nil)
+}
+
+// ShortcutUseCopy says "copying"
+// in the language the app shows.
+//
+// What the terminal keeps a key for, in The terminal keeps it for {use}.
+func ShortcutUseCopy() string { return In(i18n.Locale()).ShortcutUseCopy() }
+
+// ShortcutUseCopy says "copying"
+// in the language of msgs.
+//
+// What the terminal keeps a key for, in The terminal keeps it for {use}.
+func (msgs Messages) ShortcutUseCopy() string {
+	return Catalog.Format(msgs.locale, "shortcutUseCopy", nil)
+}
+
+// ShortcutUsePaste says "pasting"
+// in the language the app shows.
+//
+// What the terminal keeps a key for.
+func ShortcutUsePaste() string { return In(i18n.Locale()).ShortcutUsePaste() }
+
+// ShortcutUsePaste says "pasting"
+// in the language of msgs.
+//
+// What the terminal keeps a key for.
+func (msgs Messages) ShortcutUsePaste() string {
+	return Catalog.Format(msgs.locale, "shortcutUsePaste", nil)
+}
+
+// ShortcutUseSelectAll says "selecting all"
+// in the language the app shows.
+//
+// What the terminal keeps a key for.
+func ShortcutUseSelectAll() string { return In(i18n.Locale()).ShortcutUseSelectAll() }
+
+// ShortcutUseSelectAll says "selecting all"
+// in the language of msgs.
+//
+// What the terminal keeps a key for.
+func (msgs Messages) ShortcutUseSelectAll() string {
+	return Catalog.Format(msgs.locale, "shortcutUseSelectAll", nil)
+}
+
+// ShortcutUsePalette says "the command palette"
+// in the language the app shows.
+//
+// What a key is kept for.
+func ShortcutUsePalette() string { return In(i18n.Locale()).ShortcutUsePalette() }
+
+// ShortcutUsePalette says "the command palette"
+// in the language of msgs.
+//
+// What a key is kept for.
+func (msgs Messages) ShortcutUsePalette() string {
+	return Catalog.Format(msgs.locale, "shortcutUsePalette", nil)
+}
+
+// ShortcutUseSearch says "searching the terminal"
+// in the language the app shows.
+//
+// What a key is kept for.
+func ShortcutUseSearch() string { return In(i18n.Locale()).ShortcutUseSearch() }
+
+// ShortcutUseSearch says "searching the terminal"
+// in the language of msgs.
+//
+// What a key is kept for.
+func (msgs Messages) ShortcutUseSearch() string {
+	return Catalog.Format(msgs.locale, "shortcutUseSearch", nil)
 }

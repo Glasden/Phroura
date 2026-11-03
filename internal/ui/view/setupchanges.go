@@ -224,12 +224,12 @@ func dirList(tx locales.Messages, dirs []string) string {
 
 // setupPartView is a part of a file's changes. Several parts each get a
 // line saying where they go (one has it in the file's head); the value put
-// in several events says which. A whole description or extension file
-// folds to its head until "View".
+// in several events says which. A whole description, extension or rules
+// file folds to its head until "View".
 func setupPartView(c *ui.Context, t *theme.Tokens, f SetupFile, p setupPart, add, many bool) {
 	tx := locales.In(c.Locale())
 	col := ui.Column(c).Gap(theme.Space(1))
-	folds := wholeFile(p.SetupChange) && p.Text != "" && (f.Kind == proto.SetupDocs || f.Agent == proto.AgentPi && f.Kind == proto.SetupHooks)
+	folds := wholeFile(p.SetupChange) && p.Text != "" && (f.Kind == proto.SetupDocs || f.Kind == proto.SetupRules || f.Agent == proto.AgentPi && f.Kind == proto.SetupHooks)
 	open := ui.Local(col, setupFoldKey{}, func() bool { return false })
 	col.Children(func() {
 		head := ""
@@ -793,6 +793,7 @@ var setupConflicts = map[SetupNote]func(locales.Messages) string{
 	SetupNoteCodexHooksOff:     locales.Messages.SetupConflictCodexHooks,
 	SetupNoteCodexHooksUnknown: locales.Messages.SetupConflictCodexHooks,
 	SetupNotePiExtension:       locales.Messages.SetupConflictPiExtension,
+	SetupNoteCodexRules:        locales.Messages.SetupConflictCodexRules,
 }
 
 // setupAgentNotes are what kind's targets ask of the user, once each, in

@@ -1,0 +1,256 @@
+package view
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// GiveUps are how long reconnecting goes on before it gives up (ADR-0005),
+// GiveUp's choices: zero retries for ever.
+var GiveUps = []time.Duration{5 * time.Minute, 30 * time.Minute, 2 * time.Hour, 0}
+
+// The defaults of the General group (§11.2, ADR-0005).
+const (
+	DefaultMaxRetry = 30 // seconds
+	DefaultGiveUp   = 1  // 30 minutes
+	MinMaxRetry     = 5
+	MaxMaxRetry     = 300
+)
+
+// Permission is a channel A method whose level the user sets (protocol
+// §5.3, §11.2).
+type Permission struct {
+	Method string
+	// Input methods have two levels, input and disabled; the others
+	// auto, confirm and disabled.
+	Input bool
+	// AlwaysConfirm: confirm is its floor in every case, so auto is not
+	// offered (file.download).
+	AlwaysConfirm bool
+	// ConfirmCase: some of its cases always ask, whatever the level
+	// (preview.open's and tunnel.open's targets off the loopback).
+	ConfirmCase bool
+	// Level is the level set, Default the protocol's: indexes of the
+	// method's levels (auto, confirm, disabled; input, disabled).
+	Level, Default int
+}
+
+// The levels of a method that is not Input, as Permission.Level.
+const (
+	LevelAuto = iota
+	LevelConfirm
+	LevelDisabled
+)
+
+// Grant is one "Always allow in this session" of this run (protocol §5.3):
+// Method allowed in Session for Key, the target's host for preview.open.
+// Key came from an agent.
+type Grant struct{ Session, Method, Key string }
+
+// Secrets is the server's saved secrets (protocol §6.10, §6.11), by their
+// metadata: never their values.
+type Secrets struct {
+	State SecretsState
+	List  []SavedSecret
+	// Deleting is the secret being deleted, "scope/name".
+	Deleting string
+}
+
+// SecretsState is where listing the server's secrets is.
+type SecretsState int
+
+const (
+	SecretsIdle    SecretsState = iota // not listed since the connection came up
+	SecretsLoading                     // being listed
+	SecretsReady                       // List is the server's
+	SecretsFailed                      // listing failed; DoSecretsLoad tries again
+)
+
+// SavedSecret is one saved secret: Name in Scope, a session's name; Why is the
+// agent's reason, untrusted text.
+type SavedSecret struct {
+	Scope, Name, Why string
+	Created, Expires time.Time
+}
+
+// The window's shortcuts (§9.17), by the action they do.
+const (
+	ShortcutToggleLeft  = "toggleLeft"
+	ShortcutToggleRight = "toggleRight"
+	ShortcutNewSession  = "newSession"
+	ShortcutBrowse      = "browseFiles"
+)
+
+// ShortcutActions are the actions with a shortcut the user can change, in
+// the Shortcuts group's order. The command palette and the terminal's
+// search join them as they come.
+var ShortcutActions = []string{ShortcutToggleLeft, ShortcutToggleRight, ShortcutNewSession, ShortcutBrowse}
+
+// KeyCombo is a key with the modifiers held: a shortcut.
+type KeyCombo struct {
+	Mods ui.Modifiers
+	Key  ui.Key
+}
+
+// DefaultShortcuts are §9.17's: Ctrl+Shift, away from the shell's,
+// readline's and tmux's keys.
+func DefaultShortcuts() map[string]KeyCombo {
+	cs := ui.Ctrl | ui.Shift
+	return map[string]KeyCombo{
+		ShortcutToggleLeft:  {cs, ui.KeyB},
+		ShortcutToggleRight: {cs, ui.KeyJ},
+		ShortcutNewSession:  {cs, ui.KeyT},
+		ShortcutBrowse:      {cs, ui.KeyE},
+	}
+}
+
+// keyNames names the keys a shortcut can take, as written in settings.json
+// and shown: the letters and digits by themselves.
+var keyNames = map[ui.Key]string{
+	ui.KeyF1: "F1", ui.KeyF2: "F2", ui.KeyF3: "F3", ui.KeyF4: "F4", ui.KeyF5: "F5", ui.KeyF6: "F6",
+	ui.KeyF7: "F7", ui.KeyF8: "F8", ui.KeyF9: "F9", ui.KeyF10: "F10", ui.KeyF11: "F11", ui.KeyF12: "F12",
+	ui.KeyMinus: "-", ui.KeyEqual: "=", ui.KeyComma: ",", ui.KeyPeriod: ".", ui.KeySlash: "/",
+	ui.KeySemicolon: ";", ui.KeyQuote: "'", ui.KeyBracketLeft: "[", ui.KeyBracketRight: "]",
+	ui.KeyBackslash: "\\", ui.KeyBackquote: "`", ui.KeySpace: "Space", ui.KeyEnter: "Enter",
+	ui.KeyTab: "Tab", ui.KeyBackspace: "Backspace", ui.KeyDelete: "Delete", ui.KeyInsert: "Insert",
+	ui.KeyHome: "Home", ui.KeyEnd: "End", ui.KeyPageUp: "PageUp", ui.KeyPageDown: "PageDown",
+	ui.KeyLeft: "Left", ui.KeyRight: "Right", ui.KeyUp: "Up", ui.KeyDown: "Down",
+}
+
+func keyName(k ui.Key) string {
+	switch {
+	case k >= ui.KeyA && k <= ui.KeyZ:
+		return string(rune('A' + k - ui.KeyA))
+	case k >= ui.Key0 && k <= ui.Key9:
+		return string(rune('0' + k - ui.Key0))
+	}
+	return keyNames[k]
+}
+
+// String writes k as "Ctrl+Shift+B": the modifiers in Ctrl, Alt, Shift
+// order, then the key. It is "" for a key with no name.
+func (k KeyCombo) String() string {
+	name := keyName(k.Key)
+	if name == "" {
+		return ""
+	}
+	var b strings.Builder
+	for _, m := range []struct {
+		mod  ui.Modifiers
+		name string
+	}{{ui.Ctrl, "Ctrl"}, {ui.Alt, "Alt"}, {ui.Shift, "Shift"}} {
+		if k.Mods&m.mod != 0 {
+			b.WriteString(m.name + "+")
+		}
+	}
+	return b.String() + name
+}
+
+// ParseKeyCombo reads what String writes; it reports false for anything
+// else, the Windows key included.
+func ParseKeyCombo(s string) (KeyCombo, bool) {
+	parts := strings.Split(s, "+")
+	var k KeyCombo
+	for _, p := range parts[:len(parts)-1] {
+		switch p {
+		case "Ctrl":
+			k.Mods |= ui.Ctrl
+		case "Alt":
+			k.Mods |= ui.Alt
+		case "Shift":
+			k.Mods |= ui.Shift
+		default:
+			return KeyCombo{}, false
+		}
+	}
+	key, ok := keyByName(parts[len(parts)-1])
+	if !ok {
+		return KeyCombo{}, false
+	}
+	k.Key = key
+	// One spelling only: the modifiers once each, in String's order.
+	return k, k.String() == s
+}
+
+func keyByName(name string) (ui.Key, bool) {
+	if len(name) == 1 {
+		switch c := name[0]; {
+		case c >= 'A' && c <= 'Z':
+			return ui.KeyA + ui.Key(c-'A'), true
+		case c >= '0' && c <= '9':
+			return ui.Key0 + ui.Key(c-'0'), true
+		}
+	}
+	for k, n := range keyNames {
+		if n == name {
+			return k, true
+		}
+	}
+	return ui.KeyUnknown, false
+}
+
+// usable reports whether k may be a window shortcut. The window takes its
+// shortcuts before the terminal (§9.17), so they must be keys no shell,
+// readline, tmux or full-screen program uses: Ctrl+Shift or Ctrl+Alt with
+// a key that types or a function key, not Enter, Tab, Space and the keys
+// that delete.
+func (k KeyCombo) usable() bool {
+	return keyName(k.Key) != "" && k.Mods&ui.Ctrl != 0 && k.Mods&(ui.Shift|ui.Alt) != 0 &&
+		!slices.Contains([]ui.Key{ui.KeyEnter, ui.KeyTab, ui.KeyBackspace, ui.KeyDelete, ui.KeySpace}, k.Key)
+}
+
+// reserved names what the terminal does with k, the keys it binds
+// (terminal.DefaultKeybinds on Windows), and the ones kept for the command
+// palette and the terminal's search (§9.17); reservedNone for none.
+func (k KeyCombo) reserved() int {
+	if k.Mods != ui.Ctrl|ui.Shift {
+		return reservedNone
+	}
+	switch k.Key {
+	case ui.KeyC:
+		return reservedCopy
+	case ui.KeyV:
+		return reservedPaste
+	case ui.KeyA:
+		return reservedSelectAll
+	case ui.KeyP:
+		return reservedPalette
+	case ui.KeyF:
+		return reservedSearch
+	}
+	return reservedNone
+}
+
+const (
+	reservedNone = iota
+	reservedCopy
+	reservedPaste
+	reservedSelectAll
+	reservedPalette
+	reservedSearch
+)
+
+// shortcutNote is what the Shortcuts group says of the key just pressed.
+type shortcutNote struct {
+	reason int    // noteNone, noteUnusable, noteReserved or noteTaken
+	other  string // the action that has it, for noteTaken
+	use    int    // what the terminal does with it, for noteReserved
+}
+
+const (
+	noteNone = iota
+	noteUnusable
+	noteReserved
+	noteTaken
+)
+
+// ShortcutFor returns the key of action: the user's, or the default.
+func (s *Settings) ShortcutFor(action string) KeyCombo {
+	if k, ok := s.Shortcuts[action]; ok {
+		return k
+	}
+	return DefaultShortcuts()[action]
+}

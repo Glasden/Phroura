@@ -247,10 +247,13 @@ func TestTerminalSetup(t *testing.T) {
 		uitest.Save(t, tt, "terminal-pending")
 		for _, s := range []string{tx.SetupWhereInsert(213, 3), tx.SetupWhereMissing(), "export PATH=\"$HOME/.phroura/bin:$PATH\"",
 			tx.SetupRunHeading(), "tmux set-option -g focus-events on", tx.SetupPathNotAdded(), tx.SetupTmuxNotYet(),
-			tx.SettingsCursor(), tx.SettingsHoverHintsSwitch()} {
+			tx.SettingsCursor()} {
 			if _, ok := tt.Find(s); !ok {
 				t.Errorf("no %q in %q", s, tt.Texts())
 			}
+		}
+		if _, ok := tt.Find(tx.SettingsHoverHintsSwitch()); ok {
+			t.Error("hover hints offered before the terminal can show them (DESIGN §13)")
 		}
 		if _, ok := tt.Find(tx.SetupUndo()); ok {
 			t.Error("undo offered with nothing written")

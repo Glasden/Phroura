@@ -439,21 +439,22 @@ func setupDisplayPath(home, name string) string {
 }
 
 var setupNotes = map[string]view.SetupNote{
-	proto.SetupMessageFileMissing:       view.SetupNoteFileMissing,
-	proto.SetupMessageDirectoryMissing:  view.SetupNoteFileMissing,
-	proto.SetupMessageChangedSinceCheck: view.SetupNoteChanged,
-	proto.SetupMessageCodexApprove:      view.SetupNoteApproveCodex,
-	proto.SetupMessageCodexOff:          view.SetupNoteTurnedOffCodex,
-	proto.SetupMessageCodexUnknown:      view.SetupNoteUnconfirmedCodex,
-	proto.SetupMessageCodexHooksOff:     view.SetupNoteCodexHooksOff,
-	proto.SetupMessageCodexTopLevel:     view.SetupNoteCodexHooksUnknown,
-	proto.SetupMessageCodexHookType:     view.SetupNoteCodexHooksUnknown,
-	proto.SetupMessageCodexNotify:       view.SetupNoteCodexNotify,
-	proto.SetupMessagePiConflict:        view.SetupNotePiExtension,
-	proto.SetupMessageTmuxConflict:      view.SetupNoteTmuxConflict,
-	proto.SetupMessageTmuxMissing:       view.SetupNoteTmuxMissing,
-	proto.SetupMessageTmuxTooOld:        view.SetupNoteTmuxOld,
-	proto.SetupMessageTooManyChanges:    view.SetupNoteTooMany,
+	proto.SetupMessageFileMissing:        view.SetupNoteFileMissing,
+	proto.SetupMessageDirectoryMissing:   view.SetupNoteFileMissing,
+	proto.SetupMessageChangedSinceCheck:  view.SetupNoteChanged,
+	proto.SetupMessageCodexApprove:       view.SetupNoteApproveCodex,
+	proto.SetupMessageCodexOff:           view.SetupNoteTurnedOffCodex,
+	proto.SetupMessageCodexUnknown:       view.SetupNoteUnconfirmedCodex,
+	proto.SetupMessageCodexHooksOff:      view.SetupNoteCodexHooksOff,
+	proto.SetupMessageCodexTopLevel:      view.SetupNoteCodexHooksUnknown,
+	proto.SetupMessageCodexHookType:      view.SetupNoteCodexHooksUnknown,
+	proto.SetupMessageCodexNotify:        view.SetupNoteCodexNotify,
+	proto.SetupMessagePiConflict:         view.SetupNotePiExtension,
+	proto.SetupMessageCodexRulesConflict: view.SetupNoteCodexRules,
+	proto.SetupMessageTmuxConflict:       view.SetupNoteTmuxConflict,
+	proto.SetupMessageTmuxMissing:        view.SetupNoteTmuxMissing,
+	proto.SetupMessageTmuxTooOld:         view.SetupNoteTmuxOld,
+	proto.SetupMessageTooManyChanges:     view.SetupNoteTooMany,
 }
 
 func setupTargetItem(t proto.SetupTarget) view.SetupItem {

@@ -3,6 +3,7 @@ package widget
 import (
 	"github.com/egoist/mygo/ui"
 
+	"phroura/internal/ui/icons"
 	"phroura/internal/ui/theme"
 )
 
@@ -14,8 +15,8 @@ type segmentMatch struct{ selected *int }
 // *selected among labels, and returns its track; Changed reports a new
 // choice. The chosen segment lies on an Overlay block with a fine shadow,
 // which slides to the segment chosen next (Match, Motion.Base). Name the
-// control for assistive technology with Label. It reads the option
-// Disabled.
+// control for assistive technology with Label. It reads the options
+// Disabled and Locked.
 func Segmented(c *ui.Context, selected *int, labels []string, o ...Opt) ui.Element {
 	t := theme.Of(c)
 	s := t.Segmented
@@ -27,13 +28,22 @@ func Segmented(c *ui.Context, selected *int, labels []string, o ...Opt) ui.Eleme
 	track.Children(func() {
 		for i, label := range labels {
 			seg := p.Segment(i).Height(s.ItemHeight).Padding(0, theme.Space(3)).Radius(s.ItemRadius)
+			tip, locked := cfg.locked[i]
+			if locked {
+				seg.Disabled(true).Tooltip(tip)
+			}
 			on := i == *selected
 			fg := s.Text
-			if on || seg.Hovered() {
+			if on || seg.Hovered() && !locked {
 				fg = s.SelectedText
 			}
 			text := func() ui.Element {
-				return ui.Text(c, label).SingleLine().FontSize(t.Type.Label.Size).FontWeight(t.Type.Label.Weight)
+				return ui.Row(c).Gap(theme.Space(1)).AlignItems(ui.Center).Children(func() {
+					if locked {
+						icons.Icon(c, icons.Lock, t.Icon.Small)
+					}
+					ui.Text(c, label).SingleLine().FontSize(t.Type.Label.Size).FontWeight(t.Type.Label.Weight)
+				})
 			}
 			// mygo paints a parent's Absolute children after the others,
 			// so the indicator would cover a label in the flow: an

@@ -39,6 +39,13 @@ func Window(c *ui.Context, m *Model) {
 		statusBar(c, t, m)
 	})
 	sessionDialogs(c, t, m)
+	windowShortcuts(c, m)
+	tx := locales.In(c.Locale())
+	if widget.ConfirmDialog(c, &m.Closing, widget.Confirm{
+		Title: tx.CloseWindowTitle(), Body: tx.CloseWindowBody(), Action: tx.CloseWindowAction(),
+	}) {
+		m.do(Action{Kind: DoCloseWindow})
+	}
 }
 
 // titleBar builds the title bar (§2.1): the left column's toggle and where

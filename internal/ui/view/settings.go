@@ -33,6 +33,19 @@ func (m *Model) AppearanceSettingsOpen() bool {
 	return m.Page == PageSettings && m.Settings.Group == setAppearance
 }
 
+// openGroup shows settings group i. Secrets are listed as their group
+// opens: they come and go on the server.
+func (m *Model) openGroup(i int) {
+	if m.Settings.Group != i {
+		m.Settings.recording, m.Settings.recordNote = "", shortcutNote{}
+	}
+	m.Settings.Group = i
+	if i == setSecrets && m.Host.State == ConnConnected && m.Settings.Secrets.State != SecretsLoading {
+		m.Settings.Secrets.State = SecretsLoading
+		m.do(Action{Kind: DoSecretsLoad})
+	}
+}
+
 // settingsPage builds the settings page (§11): its navigation in place of
 // the left column, the group shown in the center island. It is a page,
 // not a dialog: the terminal keeps running behind it, and Escape goes back.
@@ -63,12 +76,12 @@ func settingsPage(c *ui.Context, t *theme.Tokens, m *Model) {
 		}
 		for i, n := range names {
 			if navItem(c.Key(i), t, n, m.Settings.Group == i, nil, nil).Clicked() {
-				m.Settings.Group = i
+				m.openGroup(i)
 			}
 		}
 		grow(c)
 		if navItem(c.Key(setAbout), t, tx.SettingsAbout(), m.Settings.Group == setAbout, nil, nil).Clicked() {
-			m.Settings.Group = setAbout
+			m.openGroup(setAbout)
 		}
 	})
 	ti := t.TerminalIsland
@@ -78,12 +91,25 @@ func settingsPage(c *ui.Context, t *theme.Tokens, m *Model) {
 		// previous one was scrolled to.
 		ui.Scroll(c.Key(m.Settings.Group)).Fill().Children(func() {
 			ui.Column(c).Padding(theme.Space(7), theme.Space(9)).Gap(theme.Space(5.5)).Children(func() {
-				// The other groups are not drawn yet (docs/PROGRESS.md).
 				switch m.Settings.Group {
+				case setGeneral:
+					generalSettings(c, t, &m.Settings)
 				case setAgents:
 					agentSettings(c, t, m)
 				case setTerminal:
 					terminalSettings(c, t, m)
+				case setPermissions:
+					permissionSettings(c, t, m)
+				case setNotifications:
+					notificationSettings(c, t, m)
+				case setPorts:
+					portSettings(c, t, &m.Settings)
+				case setSecrets:
+					secretsSettings(c, t, m)
+				case setShortcuts:
+					shortcutSettings(c, t, &m.Settings)
+				case setAbout:
+					aboutSettings(c, t, m)
 				default:
 					appearance(c, t, &m.Settings)
 				}
@@ -506,7 +532,9 @@ func terminalSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 }
 
 // terminalLocal is the Terminal group's "This computer": the cursor's
-// shape and the hints over paths and links, for every server.
+// shape, for every server. The switch for hints on hover waits for mygo
+// to report the link under the pointer without Ctrl (§13): until then the
+// hints show only while Ctrl is held, and the switch would do nothing.
 func terminalLocal(c *ui.Context, t *theme.Tokens, s *Settings) {
 	tx := locales.In(c.Locale())
 	ui.Column(c).Gap(theme.Space(5)).Children(func() {
@@ -514,14 +542,9 @@ func terminalLocal(c *ui.Context, t *theme.Tokens, s *Settings) {
 			text(c, tx.SettingsLocal(), t.Type.Heading, t.Color.Text)
 			text(c, tx.SettingsEveryServer(), t.Type.Caption, t.Color.TextMuted)
 		})
-		ui.Row(c).GapX(theme.Space(10)).GapY(theme.Space(5)).AlignItems(ui.Start).Wrap().Children(func() {
-			field(c, t, tx.SettingsCursor(), tx.SettingsCursorNote(), nil, func() {
-				widget.Segmented(c, &s.Cursor, []string{tx.SettingsCursorBlock(), tx.SettingsCursorBar(), tx.SettingsCursorUnderline()}).
-					AlignSelf(ui.Start)
-			})
-			field(c, t, tx.SettingsHoverHints(), tx.SettingsHoverHintsNote(), nil, func() {
-				widget.Switch(c, &s.HoverHints, tx.SettingsHoverHintsSwitch())
-			})
+		field(c, t, tx.SettingsCursor(), tx.SettingsCursorNote(), nil, func() {
+			widget.Segmented(c, &s.Cursor, []string{tx.SettingsCursorBlock(), tx.SettingsCursorBar(), tx.SettingsCursorUnderline()}).
+				AlignSelf(ui.Start)
 		})
 	})
 }

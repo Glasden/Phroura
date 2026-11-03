@@ -114,6 +114,7 @@ var (
 		"IconButton": {at: []int{2}},
 		"Switch":     {at: []int{2}},
 		"Segmented":  {at: []int{2}},
+		"Locked":     {at: []int{1}},
 		"Dialog":     {at: []int{2}},
 		"DialogText": {at: []int{1}},
 	}

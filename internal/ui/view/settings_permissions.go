@@ -1,0 +1,193 @@
+package view
+
+import (
+	"github.com/egoist/mygo/ui"
+
+	"phroura/internal/textsafe"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/widget"
+)
+
+// permissionGroups put the methods of protocol §5.5 under headings, in its
+// order within each.
+var permissionGroups = []struct {
+	title   func(locales.Messages) string
+	methods []string
+}{
+	{locales.Messages.SettingsPermView, []string{"preview.open", "preview.screenshot", "file.open", "diff.open"}},
+	{locales.Messages.SettingsPermTunnels, []string{"tunnel.open", "tunnel.list", "tunnel.close"}},
+	{locales.Messages.SettingsPermTransfer, []string{"secret.request", "file.pick", "file.download", "clipboard.write"}},
+	{locales.Messages.SettingsPermStatus, []string{"notify", "session.status"}},
+}
+
+// permissionSettings is the Agent permissions group (§11.2): a level for
+// each method, those under its floor locked, and this run's "Always allow
+// in this session".
+func permissionSettings(c *ui.Context, t *theme.Tokens, m *Model) {
+	tx := locales.In(c.Locale())
+	s := &m.Settings
+	groupTitle(c, t, tx.SettingsPermissions())
+	ui.Column(c).MaxWidth(880).Gap(theme.Space(7)).Children(func() {
+		ui.Column(c).Gap(theme.Space(3)).Children(func() {
+			sectionTitle(c, t, tx.SettingsPermLevels(), tx.SettingsEveryServer(), nil)
+			para(c, tx.SettingsPermNote(), t.Type.Small, t.Color.TextMuted)
+			settingsList(c, t, func() {
+				for gi, g := range permissionGroups {
+					rows := 0
+					for _, method := range g.methods {
+						for i := range s.Permissions {
+							if s.Permissions[i].Method != method {
+								continue
+							}
+							if rows == 0 {
+								permissionHeading(c, t, g.title(tx), gi == 0)
+							}
+							rows++
+							permissionRow(c.Key(method), t, &s.Permissions[i])
+						}
+					}
+				}
+			})
+		})
+		ui.Column(c).Gap(theme.Space(3)).Children(func() {
+			sectionTitle(c, t, tx.SettingsGrants(), tx.SettingsGrantsScope(), nil)
+			para(c, tx.SettingsGrantsNote(), t.Type.Small, t.Color.TextMuted)
+			if len(s.Grants) == 0 {
+				ui.Row(c).Padding(theme.Space(3.5), theme.Space(4)).Gap(theme.Space(2.5)).AlignItems(ui.Center).
+					Radius(t.Radius.Lg).Border(1, t.Color.Hairline).Children(func() {
+					icon(c, icons.ShieldCheck, t.Icon.Small, t.Color.TextMuted)
+					para(c, tx.SettingsGrantsEmpty(), t.Type.Small, t.Color.TextMuted)
+				})
+				return
+			}
+			settingsList(c, t, func() {
+				for i, g := range s.Grants {
+					grantRow(c.Key(g), t, g, i == 0, m)
+				}
+			})
+		})
+	})
+}
+
+// permissionHeading heads a group of methods in the list.
+func permissionHeading(c *ui.Context, t *theme.Tokens, title string, first bool) {
+	if !first {
+		ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
+	}
+	ui.Row(c).Padding(theme.Space(2.5), theme.Space(4)).Background(t.Card.Params).Children(func() {
+		text(c, title, t.Type.Caption, t.Color.TextMuted).FontWeight(theme.Semibold).LetterSpacing(.2)
+	})
+}
+
+// permissionRow is a method's row: its name as agents call it, what it
+// does, the case that always asks, and its level.
+func permissionRow(c *ui.Context, t *theme.Tokens, p *Permission) {
+	tx := locales.In(c.Locale())
+	ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
+	ui.Row(c).Padding(theme.Space(3), theme.Space(4)).Gap(theme.Space(6)).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(.5)).Children(func() {
+			ui.Row(c).Gap(theme.Space(2.5)).AlignItems(ui.Baseline).Wrap().Children(func() {
+				mono(c, t, p.Method, t.Type.Label, t.Color.Text)
+				text(c, methodPurpose(tx, p.Method), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+			})
+			if note := methodCaveat(tx, p); note != "" {
+				para(c, note, t.Type.Caption, t.Color.TextMuted)
+			}
+		})
+		labels := []string{tx.SettingsLevelAuto(), tx.SettingsLevelConfirm(), tx.SettingsLevelDisabled()}
+		var o []widget.Opt
+		if p.Input {
+			labels = []string{tx.SettingsLevelInput(), tx.SettingsLevelDisabled()}
+		} else if p.AlwaysConfirm {
+			o = append(o, widget.Locked(LevelAuto, tx.SettingsLevelLocked()))
+		}
+		widget.Segmented(c, &p.Level, labels, o...).Shrink(0).Label(p.Method)
+	})
+}
+
+// methodPurpose says what a method asks of the terminal.
+func methodPurpose(tx locales.Messages, method string) string {
+	switch method {
+	case "preview.open":
+		return tx.SettingsPermPreviewOpen()
+	case "preview.screenshot":
+		return tx.SettingsPermScreenshot()
+	case "file.open":
+		return tx.SettingsPermFileOpen()
+	case "diff.open":
+		return tx.SettingsPermDiffOpen()
+	case "tunnel.open":
+		return tx.SettingsPermTunnelOpen()
+	case "tunnel.list":
+		return tx.SettingsPermTunnelList()
+	case "tunnel.close":
+		return tx.SettingsPermTunnelClose()
+	case "secret.request":
+		return tx.SettingsPermSecret()
+	case "file.pick":
+		return tx.SettingsPermFilePick()
+	case "file.download":
+		return tx.SettingsPermDownload()
+	case "clipboard.write":
+		return tx.SettingsPermClipboard()
+	case "notify":
+		return tx.SettingsPermNotify()
+	case "session.status":
+		return tx.SettingsPermStatusReport()
+	}
+	return ""
+}
+
+// methodCaveat is what holds whatever the level (protocol §5.3): the cases
+// that always ask, and what input means.
+func methodCaveat(tx locales.Messages, p *Permission) string {
+	switch {
+	case p.Input:
+		return tx.SettingsPermInputNote()
+	case p.AlwaysConfirm:
+		return tx.SettingsPermAlwaysConfirm()
+	case p.Method == "preview.screenshot":
+		return tx.SettingsPermScreenshotNote()
+	case p.ConfirmCase:
+		return tx.SettingsPermLoopbackNote()
+	case p.Method == "tunnel.close":
+		return tx.SettingsPermTunnelCloseNote()
+	}
+	return ""
+}
+
+// grantRow is one "Always allow in this session": the session, the method
+// and what it covers, the agent's text, with a button revoking it.
+func grantRow(c *ui.Context, t *theme.Tokens, g Grant, first bool, m *Model) {
+	tx := locales.In(c.Locale())
+	if !first {
+		ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
+	}
+	ui.Row(c).Padding(theme.Space(3), theme.Space(4)).Gap(theme.Space(4)).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(2.5)).AlignItems(ui.Center).Children(func() {
+			mono(c, t, textsafe.Line(g.Session, 64), t.Type.Label, t.Color.Text).Shrink(0)
+			text(c, "·", t.Type.Label, t.Color.TextMuted)
+			mono(c, t, g.Method, t.Type.Label, t.Color.TextSecondary).Shrink(0)
+			text(c, "·", t.Type.Label, t.Color.TextMuted)
+			mono(c, t, textsafe.Line(g.Key, 120), t.Type.Label, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+		})
+		if widget.Button(c, widget.Secondary, tx.SettingsGrantRevoke(), widget.Compact()).Shrink(0).
+			Label(tx.SettingsGrantRevokeFor(textsafe.Line(g.Key, 120), textsafe.Line(g.Session, 64))).Clicked() {
+			m.revoke(g)
+		}
+	})
+}
+
+// revoke takes g out of the list at once, and has the app forget it.
+func (m *Model) revoke(g Grant) {
+	s := &m.Settings
+	for i, x := range s.Grants {
+		if x == g {
+			s.Grants = append(s.Grants[:i:i], s.Grants[i+1:]...)
+			break
+		}
+	}
+	m.do(Action{Kind: DoRevokeGrant, Session: g.Session, Method: g.Method, Name: g.Key})
+}

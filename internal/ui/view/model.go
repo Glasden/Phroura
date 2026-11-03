@@ -158,6 +158,11 @@ type Model struct {
 
 	Settings Settings
 
+	// Closing asks whether to close the window (§11.2, "Ask before
+	// closing"): the app sets it as the window is about to close, and
+	// DoCloseWindow closes it.
+	Closing bool
+
 	// Do carries out what the user chose; nil drops it.
 	Do func(Action)
 
@@ -171,6 +176,8 @@ type Model struct {
 	history map[string]bool
 	// open is the right island's "+" menu (§9.11.1).
 	open openState
+	// about is what About shows open.
+	about aboutState
 }
 
 // focusState holds the elements the view moves the keyboard focus to at
@@ -683,6 +690,43 @@ type Settings struct {
 	// HoverHints shows the hints over paths and links on hover; off, only
 	// while Ctrl is held (§9.12, §11.3).
 	HoverHints bool
+
+	// The General group (§11.2). ConnectLast connects the host connected
+	// last as the window opens; ConfirmClose asks before it closes.
+	ConnectLast, ConfirmClose bool
+	// AutoReconnect, MaxRetry (the longest wait between retries, in
+	// seconds, 5–300) and GiveUp (an index of GiveUps) are ADR-0005's.
+	AutoReconnect bool
+	MaxRetry      int
+	GiveUp        int
+	// Permissions are the agents' methods whose level the user sets
+	// (protocol §5.3), in §5.5's order.
+	Permissions []Permission
+	// Grants are this run's "Always allow in this session" (§5.3).
+	Grants []Grant
+	// The Notifications group (§9.6): system notifications as a session
+	// waits and as a request comes, and merging a session's notifications.
+	NotifyWaiting, NotifyRequests, NotifyMerge bool
+	// The Ports group (§9.11.6): PromptPorts offers a new port's preview;
+	// IgnoredPorts are neither shown nor forwarded, MutedPorts not
+	// offered. Both sorted.
+	PromptPorts              bool
+	IgnoredPorts, MutedPorts []int
+	// Secrets are the server's saved secrets, by their metadata (§11.2).
+	Secrets Secrets
+	// Shortcuts are the window's shortcuts by action (§9.17): one for each
+	// of ShortcutActions.
+	Shortcuts map[string]KeyCombo
+	// Version and Protocol are this build's, for About.
+	Version  string
+	Protocol int
+
+	// The page's state, not saved: the port being typed into the ignored
+	// ones, and the shortcut being recorded with what went wrong last.
+	portInput  string
+	portBad    bool
+	recording  string
+	recordNote shortcutNote
 }
 
 // Agent is an agent Phroura starts sessions of (§11.2, ADR-0006).
@@ -781,6 +825,7 @@ const (
 	SetupNoteTmuxMissing                 // skipped: tmux is not installed
 	SetupNoteTmuxOld                     // skipped: tmux is older than 3.3
 	SetupNoteTooMany                     // error: more changes than a report carries
+	SetupNoteCodexRules                  // conflict: a rules/phroura.rules of Codex's is not Phroura's (ADR-0011)
 )
 
 // SetupChange is one change of protocol §7.6, as the settings pages show
@@ -896,6 +941,7 @@ type Action struct {
 	Tab     string // a right island tab's ID
 	Name    string // a session's name the user typed; the host, for DoConnect and DoForgetHost
 	ID      string // an agent conversation's ID, for DoResume
+	Method  string // a channel A method, for DoRevokeGrant
 	Port    int    // the remote port, for DoPort*; zero dismisses the current prompt
 	// Path is a path on the server: absolute, but as the user typed it
 	// for DoOpenPath.
@@ -1004,6 +1050,18 @@ const (
 	// DoRevealDownload shows the downloaded copy at local Path in the
 	// system's file manager, from NoticeDownloaded's toast.
 	DoRevealDownload
+	// DoRevokeGrant forgets "Always allow in this session" of Session,
+	// Method and the grant key in Name (§11.2).
+	DoRevokeGrant
+	// DoSecretsLoad lists the server's secrets again; DoSecretDelete
+	// deletes the one of scope Session named Name (§11.2).
+	DoSecretsLoad
+	DoSecretDelete
+	// DoTestNotification shows a system notification as Notifications'
+	// settings would (§9.6).
+	DoTestNotification
+	// DoCloseWindow closes the window, as the user confirmed.
+	DoCloseWindow
 )
 
 // do sends a to m.Do.

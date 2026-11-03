@@ -11,6 +11,19 @@ type opts struct {
 	disabled       bool
 	compact        bool
 	installedFonts []FontChoice
+	locked         map[int]string
+}
+
+// Locked makes segment i of a Segmented unavailable: it shows a lock
+// before its label and tip as its tooltip, saying why (docs/DESIGN.md
+// §11.2). It can be given for several segments.
+func Locked(i int, tip string) Opt {
+	return func(o *opts) {
+		if o.locked == nil {
+			o.locked = map[int]string{}
+		}
+		o.locked[i] = tip
+	}
 }
 
 // InstalledFonts supplies the complete catalog to a filtered FontPicker,
