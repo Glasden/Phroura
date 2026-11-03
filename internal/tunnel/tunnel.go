@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,22 +30,38 @@ type target struct {
 	port int
 }
 
+// NormalizeHost validates a remote forwarding target without resolving DNS:
+// a literal IP or a host name, "0.0.0.0" and "::" standing for loopback.
+func NormalizeHost(host string) (string, error) { return normalizeHost(host) }
+
 func normalizeHost(host string) (string, error) {
-	if !proto.IsLoopbackHost(host) {
-		return "", proto.Errorf(proto.CodeInvalidParams, "host must be loopback")
-	}
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
 	if host == "localhost" {
 		return host, nil
 	}
-	ip := net.ParseIP(host)
-	if ip.IsUnspecified() {
-		if ip.To4() != nil {
-			return "127.0.0.1", nil
+	if ip, err := netip.ParseAddr(host); err == nil && ip.Zone() == "" {
+		if ip.IsUnspecified() {
+			if ip.Is4() {
+				return "127.0.0.1", nil
+			}
+			return "::1", nil
 		}
-		return "::1", nil
+		return ip.String(), nil
 	}
-	return ip.String(), nil
+	if len(host) == 0 || len(host) > 253 {
+		return "", proto.Errorf(proto.CodeInvalidParams, "invalid host")
+	}
+	for _, label := range strings.Split(host, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return "", proto.Errorf(proto.CodeInvalidParams, "invalid host")
+		}
+		for _, ch := range label {
+			if !(ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '-') {
+				return "", proto.Errorf(proto.CodeInvalidParams, "invalid host")
+			}
+		}
+	}
+	return host, nil
 }
 
 // portRetry is how often a port that is not listening yet is tried again
@@ -64,22 +81,31 @@ type Manager struct {
 	done chan struct{} // closed by Close: ends waits for ports
 	wg   sync.WaitGroup
 
-	mu     sync.Mutex
-	byPort map[target]*tunnel
-	nextID int
-	closed bool
+	mu      sync.Mutex
+	byPort  map[target]*tunnel
+	nextID  int
+	closed  bool
+	waits   map[target]map[*pending]struct{}
+	changed func()
 }
 
 // tunnel forwards connections to its local listeners to remoteAddr on the
-// server. Its fields above mu are set before it is shared.
+// server. Its session is guarded by Manager.mu; fields below mu by its own lock.
 type tunnel struct {
 	n          int    // the number in id
 	id         string // "tn_<n>"
 	remotePort int
+	remoteHost string
+	source     Source
+	session    string
+	ctx        context.Context
+	cancel     context.CancelFunc
+	changed    func()
 	localPort  int
 	listeners  []net.Listener
 
 	mu         sync.Mutex
+	active     int    // accepted local connections; remote halves do not count
 	remoteAddr string // as dialed on the server: 127.0.0.1:<port> or [::1]:<port>
 	conns      map[net.Conn]struct{}
 	closed     bool
@@ -97,6 +123,7 @@ func New(d Dialer, logf func(format string, args ...any)) *Manager {
 		dialWait: dialWait,
 		done:     make(chan struct{}),
 		byPort:   map[target]*tunnel{},
+		waits:    map[target]map[*pending]struct{}{},
 	}
 }
 
@@ -105,7 +132,20 @@ func New(d Dialer, logf func(format string, args ...any)) *Manager {
 // up to portWait for the port to listen: one try when portWait is 0. The
 // port is tried when a tunnel is open too, so that a server that is still
 // starting gets its portWait.
+// Channel A uses this entry point; app callers use EnsureFrom to name a source.
 func (ts *Manager) Ensure(ctx context.Context, host string, remotePort int, portWait time.Duration) (proto.TunnelInfo, []string, error) {
+	return ts.EnsureFrom(ctx, host, remotePort, portWait, Agent, "")
+}
+
+// EnsureFrom records the first creator atomically with publishing a new tunnel.
+func (ts *Manager) EnsureFrom(ctx context.Context, host string, remotePort int, portWait time.Duration, source Source, session string) (proto.TunnelInfo, []string, error) {
+	// Only the user's own tunnels reach past the server's loopback: an
+	// agent's to another host needs tunnel.open's confirmation (protocol
+	// §5.3), and ports found listening are the server's own. One
+	// definition of loopback for preview.open and tunnels (§5.5).
+	if source != User && !proto.IsLoopbackHost(host) {
+		return proto.TunnelInfo{}, nil, proto.Errorf(proto.CodeInvalidParams, "host must be loopback")
+	}
 	host, err := normalizeHost(host)
 	if err != nil {
 		return proto.TunnelInfo{}, nil, err
@@ -113,7 +153,34 @@ func (ts *Manager) Ensure(ctx context.Context, host string, remotePort int, port
 	if remotePort < 1 || remotePort > 65535 {
 		return proto.TunnelInfo{}, nil, proto.Errorf(proto.CodeInvalidParams, "invalid port")
 	}
+	if source != Agent && source != User && source != Auto {
+		return proto.TunnelInfo{}, nil, proto.Errorf(proto.CodeInvalidParams, "invalid source")
+	}
+	if source != Agent {
+		session = ""
+	}
 	key := target{host, remotePort}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	w := &pending{cancel: cancel}
+	ts.mu.Lock()
+	if ts.closed {
+		ts.mu.Unlock()
+		return proto.TunnelInfo{}, nil, errTunnelsClosed()
+	}
+	if ts.waits[key] == nil {
+		ts.waits[key] = map[*pending]struct{}{}
+	}
+	ts.waits[key][w] = struct{}{}
+	ts.mu.Unlock()
+	defer func() {
+		ts.mu.Lock()
+		delete(ts.waits[key], w)
+		if len(ts.waits[key]) == 0 {
+			delete(ts.waits, key)
+		}
+		ts.mu.Unlock()
+	}()
 	remoteAddr, err := ts.probe(ctx, host, remotePort, portWait)
 	if err == nil {
 		err = ctx.Err()
@@ -123,8 +190,8 @@ func (ts *Manager) Ensure(ctx context.Context, host string, remotePort int, port
 	}
 
 	ts.mu.Lock()
-	defer ts.mu.Unlock()
-	if ts.closed {
+	defer func() { ts.mu.Unlock(); ts.notify() }()
+	if ts.closed || ctx.Err() != nil {
 		return proto.TunnelInfo{}, nil, errTunnelsClosed()
 	}
 	if t, ok := ts.byPort[key]; ok {
@@ -143,10 +210,17 @@ func (ts *Manager) Ensure(ctx context.Context, host string, remotePort int, port
 		return proto.TunnelInfo{}, nil, proto.Errorf(proto.CodeTunnelFailed, "cannot listen on a local port: %v", err)
 	}
 	ts.nextID++
+	tunnelCtx, tunnelCancel := context.WithCancel(context.Background())
 	t := &tunnel{
 		n:          ts.nextID,
 		id:         "tn_" + strconv.Itoa(ts.nextID),
 		remotePort: remotePort,
+		remoteHost: host,
+		source:     source,
+		session:    session,
+		ctx:        tunnelCtx,
+		cancel:     tunnelCancel,
+		changed:    ts.notify,
 		remoteAddr: remoteAddr,
 		localPort:  localPort,
 		listeners:  ls,
@@ -348,7 +422,7 @@ func (ts *Manager) acceptLoop(t *tunnel, l net.Listener) {
 		if c == nil {
 			return
 		}
-		if !t.track(c) {
+		if !t.track(c, true) {
 			c.Close()
 			continue
 		}
@@ -380,11 +454,11 @@ func accept(l net.Listener, closed func() bool, logf func(string, ...any), name 
 // forward joins local to a new connection to the tunnel's remote address.
 func (ts *Manager) forward(t *tunnel, local net.Conn) {
 	defer ts.wg.Done()
-	defer t.untrack(local)
+	defer t.untrack(local, true)
 	t.mu.Lock()
 	addr := t.remoteAddr
 	t.mu.Unlock()
-	remote, err := ts.dial(context.Background(), addr)
+	remote, err := ts.dial(t.ctx, addr)
 	if err != nil {
 		local.Close()
 		if !t.isClosed() {
@@ -392,12 +466,12 @@ func (ts *Manager) forward(t *tunnel, local net.Conn) {
 		}
 		return
 	}
-	if !t.track(remote) {
+	if !t.track(remote, false) {
 		remote.Close()
 		local.Close()
 		return
 	}
-	defer t.untrack(remote)
+	defer t.untrack(remote, false)
 	join(local, remote)
 }
 
@@ -426,20 +500,27 @@ func join(a, b net.Conn) {
 }
 
 // track adds a live connection, unless t is closed.
-func (t *tunnel) track(c net.Conn) bool {
+func (t *tunnel) track(c net.Conn, local bool) bool {
 	t.mu.Lock()
-	defer t.mu.Unlock()
+	defer func() { t.mu.Unlock(); t.changed() }()
 	if t.closed {
 		return false
 	}
 	t.conns[c] = struct{}{}
+	if local {
+		t.active++
+	}
 	return true
 }
 
-func (t *tunnel) untrack(c net.Conn) {
+func (t *tunnel) untrack(c net.Conn, local bool) {
 	t.mu.Lock()
 	delete(t.conns, c)
+	if local {
+		t.active--
+	}
 	t.mu.Unlock()
+	t.changed()
 }
 
 func (t *tunnel) isClosed() bool {
@@ -452,6 +533,7 @@ func (t *tunnel) isClosed() bool {
 func (t *tunnel) close() {
 	t.mu.Lock()
 	t.closed = true
+	t.cancel()
 	conns := make([]net.Conn, 0, len(t.conns))
 	for c := range t.conns {
 		conns = append(conns, c)
@@ -493,9 +575,15 @@ func (ts *Manager) List() []proto.TunnelInfo {
 	return infos
 }
 
-// Close closes every tunnel, ends waits for ports, and returns once the
-// goroutines of the tunnels have ended.
-func (ts *Manager) Close() {
+// Close(ids...) closes those tunnels and cancels pending Ensure calls to their
+// targets. Close() shuts down the manager and waits for all forwarding loops.
+func (ts *Manager) Close(ids ...string) {
+	if len(ids) > 0 {
+		for _, id := range ids {
+			ts.closeID(id)
+		}
+		return
+	}
 	ts.mu.Lock()
 	if ts.closed {
 		ts.mu.Unlock()
@@ -503,6 +591,11 @@ func (ts *Manager) Close() {
 		return
 	}
 	ts.closed = true
+	for _, waits := range ts.waits {
+		for w := range waits {
+			w.cancel()
+		}
+	}
 	close(ts.done)
 	all := make([]*tunnel, 0, len(ts.byPort))
 	for _, t := range ts.byPort {
@@ -510,6 +603,7 @@ func (ts *Manager) Close() {
 	}
 	clear(ts.byPort)
 	ts.mu.Unlock()
+	ts.notify()
 	for _, t := range all {
 		t.close()
 	}

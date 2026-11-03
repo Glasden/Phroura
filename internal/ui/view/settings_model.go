@@ -291,3 +291,8 @@ func (s *Settings) ShortcutFor(action string) KeyCombo {
 	}
 	return DefaultShortcuts()[action]
 }
+
+// AgentTunnelCloseOptions are offered by settings; custom positive values survive.
+var AgentTunnelCloseOptions = []time.Duration{time.Minute, 10 * time.Minute, time.Hour, 0}
+
+const DefaultAgentTunnelCloseAfter = 10 * time.Minute

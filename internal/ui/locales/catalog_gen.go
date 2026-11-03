@@ -34,6 +34,68 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// TunnelInvalidHost says "Enter a valid remote host."
+// in the language the app shows.
+//
+// Tunnel creation form and error toast: the remote host is empty or
+// malformed.
+func TunnelInvalidHost() string { return In(i18n.Locale()).TunnelInvalidHost() }
+
+// TunnelInvalidHost says "Enter a valid remote host."
+// in the language of msgs.
+//
+// Tunnel creation form and error toast: the remote host is empty or
+// malformed.
+func (msgs Messages) TunnelInvalidHost() string {
+	return Catalog.Format(msgs.locale, "tunnelInvalidHost", nil)
+}
+
+// TunnelInvalidPort says "Enter a port from 1 to 65535."
+// in the language the app shows.
+//
+// Tunnel creation form and error toast: the remote port is outside the
+// valid TCP range.
+func TunnelInvalidPort() string { return In(i18n.Locale()).TunnelInvalidPort() }
+
+// TunnelInvalidPort says "Enter a port from 1 to 65535."
+// in the language of msgs.
+//
+// Tunnel creation form and error toast: the remote port is outside the
+// valid TCP range.
+func (msgs Messages) TunnelInvalidPort() string {
+	return Catalog.Format(msgs.locale, "tunnelInvalidPort", nil)
+}
+
+// TunnelUnavailable says "Connect to a host before creating a tunnel."
+// in the language the app shows.
+//
+// Tunnel creation form and error toast: there is no active SSH connection.
+func TunnelUnavailable() string { return In(i18n.Locale()).TunnelUnavailable() }
+
+// TunnelUnavailable says "Connect to a host before creating a tunnel."
+// in the language of msgs.
+//
+// Tunnel creation form and error toast: there is no active SSH connection.
+func (msgs Messages) TunnelUnavailable() string {
+	return Catalog.Format(msgs.locale, "tunnelUnavailable", nil)
+}
+
+// TunnelFailed says "Couldn’t create the tunnel. Check the remote service and SSH forwarding."
+// in the language the app shows.
+//
+// Tunnel creation form and error toast: a tunnel could not be established;
+// never include raw SSH errors.
+func TunnelFailed() string { return In(i18n.Locale()).TunnelFailed() }
+
+// TunnelFailed says "Couldn’t create the tunnel. Check the remote service and SSH forwarding."
+// in the language of msgs.
+//
+// Tunnel creation form and error toast: a tunnel could not be established;
+// never include raw SSH errors.
+func (msgs Messages) TunnelFailed() string {
+	return Catalog.Format(msgs.locale, "tunnelFailed", nil)
+}
+
 // ConnConnecting says "Connecting to {host}…"
 // in the language the app shows.
 //

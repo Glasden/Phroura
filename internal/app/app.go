@@ -362,6 +362,10 @@ func (a *App) Shutdown() {
 		return
 	}
 	a.shutdown = true
+	if c := a.current; c != nil {
+		a.tunnelsUnavailable(c)
+	}
+	a.m.Tunnels, a.m.TunnelForm = nil, view.TunnelForm{}
 	a.retryGeneration++
 	if a.retryTimer != nil {
 		a.retryTimer()
@@ -510,6 +514,8 @@ func (a *App) do(action view.Action) {
 		a.pickerGo(action.Path)
 	case view.DoFileReveal, view.DoFileReload, view.DoFileDiff, view.DoFilePart, view.DoFileDownload:
 		a.fileAction(action)
+	case view.DoTunnelCreate, view.DoTunnelClose:
+		a.tunnelAction(action)
 	case view.DoPortPreview:
 		a.previewPort(action.Port)
 	case view.DoPortIgnore, view.DoPortMute, view.DoPortDismissPrompt:

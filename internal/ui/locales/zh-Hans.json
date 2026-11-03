@@ -1,5 +1,9 @@
 {
   "@@locale": "zh-Hans",
+  "tunnelInvalidHost": "请输入有效的远端主机。",
+  "tunnelInvalidPort": "请输入 1–65535 之间的端口。",
+  "tunnelUnavailable": "请先连接主机，再创建隧道。",
+  "tunnelFailed": "无法创建隧道，请检查远端服务和 SSH 转发设置。",
   "connConnecting": "正在连接 {host}…",
   "connNeedPassphrase": "需要口令",
   "connHostKeyFailed": "主机密钥校验失败",

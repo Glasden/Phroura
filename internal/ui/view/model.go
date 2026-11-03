@@ -70,6 +70,13 @@ const (
 	NoticeDownloadFailed // Arg: the file's name
 )
 
+const (
+	NoticeTunnelInvalidHost NoticeText = NoticeDownloadFailed + 1 + iota
+	NoticeTunnelInvalidPort
+	NoticeTunnelUnavailable
+	NoticeTunnelFailed
+)
+
 // Notice is a toast the app asks the view to show (§9.6).
 type Notice struct {
 	Level NoticeLevel
@@ -137,7 +144,9 @@ type Model struct {
 	Pending  []Request
 	Drawer   Drawer
 
-	Ports []Port
+	Ports      []Port
+	Tunnels    []Tunnel
+	TunnelForm TunnelForm
 	// PortPrompt is the remote port to offer preview for, or zero. The view
 	// owns its timer and sends DoPortDismissPrompt when it expires.
 	PortPrompt int
@@ -502,8 +511,43 @@ type Drawer struct {
 	AllSessions bool
 }
 
+// TunnelSource is the first creator, using protocol §5.5's values.
+type TunnelSource string
+
+const (
+	TunnelAgent TunnelSource = "agent"
+	TunnelUser  TunnelSource = "user"
+	TunnelAuto  TunnelSource = "auto"
+)
+
+// Tunnel is ordered by creation. Session is untrusted server text.
+type Tunnel struct {
+	ID, RemoteHost string
+	Remote, Local  int
+	Source         TunnelSource
+	Session        string
+	Conns          int
+	ClosesAt       time.Time
+}
+
+// TunnelForm holds asynchronous creation state. Error names a localized message.
+type TunnelForm struct {
+	Pending bool
+	Error   TunnelError
+}
+type TunnelError int
+
+const (
+	TunnelOK TunnelError = iota
+	TunnelInvalidHost
+	TunnelInvalidPort
+	TunnelUnavailable
+	TunnelFailed
+)
+
 // Port is a port listening on the server (§9.11.6).
 type Port struct {
+	TunnelID      string
 	Remote, Local int
 	LocalURL      string // http://localhost:<Local>; empty until forwarded
 	Process       string // untrusted server text; sanitize before displaying
@@ -717,6 +761,8 @@ type Settings struct {
 	// offered. Both sorted.
 	PromptPorts              bool
 	IgnoredPorts, MutedPorts []int
+	// AgentTunnelCloseAfter is zero for never; otherwise a positive duration.
+	AgentTunnelCloseAfter time.Duration
 	// Secrets are the server's saved secrets, by their metadata (§11.2).
 	Secrets Secrets
 	// Shortcuts are the window's shortcuts by action (§9.17): one for each
@@ -945,8 +991,9 @@ type Action struct {
 	Agent   string // an agent's kind, of Settings.Agents
 	Tab     string // a right island tab's ID
 	Name    string // a session's name the user typed; the host, for DoConnect and DoForgetHost
-	ID      string // an agent conversation's ID, for DoResume
+	ID      string // conversation ID for DoResume; tunnel ID for DoTunnelClose
 	Method  string // a channel A method, for DoRevokeGrant
+	Host    string // remote host for DoTunnelCreate
 	Port    int    // the remote port, for DoPort*; zero dismisses the current prompt
 	// Path is a path on the server: absolute, but as the user typed it
 	// for DoOpenPath.
@@ -1006,6 +1053,8 @@ const (
 	// DoRetryConnection retries immediately while reconnecting, or reconnects
 	// while disconnected; corresponds to conn.Manager.RetryNow.
 	DoRetryConnection
+	DoTunnelClose       // ID identifies the tunnel; also used by the port menu
+	DoTunnelCreate      // Host and Port are the remote target
 	DoPortPreview       // forward Port if needed, then show it in the shown session
 	DoPortIgnore        // hide Port for this run on this host
 	DoPortMute          // stop prompts for Port for this run on this host

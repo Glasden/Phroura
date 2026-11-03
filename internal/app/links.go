@@ -19,6 +19,7 @@ import (
 	"phroura/internal/proto"
 	"phroura/internal/textsafe"
 	"phroura/internal/textsafe/urltext"
+	"phroura/internal/tunnel"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/widget"
 )
@@ -106,8 +107,9 @@ func (a *App) openLoopbackLink(tab *terminalTab, u *url.URL) {
 	if u.Port() != "" {
 		port, _ = strconv.Atoi(u.Port()) // classifyLink validated the port.
 	}
+	a.watchTunnels(c)
 	a.worker(func() {
-		info, _, err := c.tunnels.Ensure(c.ctx, u.Hostname(), port, 0)
+		info, _, err := c.tunnels.EnsureFrom(c.ctx, u.Hostname(), port, 0, tunnel.User, "")
 		if err != nil {
 			a.logf("terminal link forwarding failed (%s)", codeReason(err))
 			return
@@ -122,7 +124,7 @@ func (a *App) openLoopbackLink(tab *terminalTab, u *url.URL) {
 			if !a.live(c) {
 				return
 			}
-			a.portForwarded(c, port, info.LocalPort)
+			a.syncTunnels(c)
 			a.openUserPreview(chana.Preview{URL: local.String(), Remote: port, Local: info.LocalPort})
 			a.syncPortPreviews()
 		})

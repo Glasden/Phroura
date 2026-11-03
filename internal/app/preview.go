@@ -11,6 +11,7 @@ import (
 	"phroura/internal/chana"
 	"phroura/internal/proto"
 	"phroura/internal/textsafe/urltext"
+	"phroura/internal/tunnel"
 	"phroura/internal/ui/view"
 	"phroura/internal/ui/widget"
 )
@@ -99,8 +100,17 @@ func (a *App) ShowPreview(ctx context.Context, p chana.Preview) ([]string, error
 			return
 		}
 		a.AfterFrame()
+		if c := a.current; c != nil && a.live(c) && c.tunnels != nil && p.TunnelID != "" {
+			session := ""
+			if p.Session != nil {
+				session = p.Session.Name
+			}
+			c.tunnels.Tag(p.TunnelID, tunnel.Agent, session)
+			a.watchTunnels(c)
+			a.syncTunnels(c)
+		}
 		// Channel A can create the same localhost tunnel before a port click.
-		if u, err := url.Parse(p.AgentURL); err == nil && u.Hostname() == "localhost" && a.current != nil && a.live(a.current) {
+		if u, err := url.Parse(p.AgentURL); err == nil && p.TunnelID == "" && u.Hostname() == "localhost" && a.current != nil && a.live(a.current) {
 			a.portForwarded(a.current, p.Remote, p.Local)
 		}
 		defer a.syncPortPreviews()

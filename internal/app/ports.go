@@ -1,11 +1,13 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"slices"
 
 	"phroura/internal/chana"
 	"phroura/internal/proto"
+	"phroura/internal/tunnel"
 	"phroura/internal/ui/view"
 )
 
@@ -23,6 +25,7 @@ func (a *App) applyPorts(c *connection, snapshot proto.PortsSnapshot) {
 	if !a.live(c) {
 		return
 	}
+	a.tunnelPorts(c, snapshot)
 	c.portsSnapshot = snapshot
 	a.filterPorts(c, snapshot, false)
 }
@@ -64,8 +67,8 @@ func (a *App) filterPorts(c *connection, snapshot proto.PortsSnapshot, baseline 
 	slices.Sort(fresh)
 	for _, port := range fresh {
 		// Ports from 32768 up are mostly ephemeral (Linux's local port
-		// range): they show, but neither prompt nor take a tunnel, which
-		// cannot be closed alone. A click forwards them on demand.
+		// range): they show, but neither prompt nor take a tunnel.
+		// A click forwards them on demand.
 		if port >= ephemeralPorts {
 			continue
 		}
@@ -74,6 +77,7 @@ func (a *App) filterPorts(c *connection, snapshot proto.PortsSnapshot, baseline 
 		}
 		a.forwardPort(c, port, false)
 	}
+	a.syncTunnels(c)
 	a.syncPortPreviews()
 }
 
@@ -112,16 +116,38 @@ func (a *App) forwardPort(c *connection, port int, preview bool) {
 	if c.tunnels == nil {
 		return
 	}
+	a.watchTunnels(c)
+	ctx, cancel := context.WithCancel(c.ctx)
+	if c.tunnelState.forwards == nil {
+		c.tunnelState.forwards = map[int]map[*portForward]struct{}{}
+	}
+	if c.tunnelState.forwards[port] == nil {
+		c.tunnelState.forwards[port] = map[*portForward]struct{}{}
+	}
+	pending := &portForward{cancel: cancel}
+	c.tunnelState.forwards[port][pending] = struct{}{}
 	a.worker(func() {
-		info, _, err := c.tunnels.Ensure(c.ctx, "localhost", port, 0)
+		defer cancel()
+		_, _, err := c.tunnels.EnsureFrom(ctx, "localhost", port, 0, tunnel.Auto, "")
 		if err != nil {
 			a.logf("port forwarding failed (%s)", codeReason(err))
 		}
 		a.o.Platform.Post(func() {
-			if !a.live(c) || err != nil {
+			if !a.live(c) {
 				return
 			}
-			a.portForwarded(c, port, info.LocalPort)
+			delete(c.tunnelState.forwards[port], pending)
+			if len(c.tunnelState.forwards[port]) == 0 {
+				delete(c.tunnelState.forwards, port)
+			}
+			if slices.Contains(a.m.Settings.IgnoredPorts, port) {
+				a.ignorePortTunnels(c, []int{port})
+				return
+			}
+			if err != nil {
+				return
+			}
+			a.syncTunnels(c)
 			if preview && a.visiblePort(port) != nil {
 				a.openPortPreview(port)
 			}
@@ -198,6 +224,9 @@ func (a *App) portAction(action view.Action) {
 	}
 	if action.Kind == view.DoPortIgnore {
 		a.m.Settings.IgnoredPorts = normalizedPorts(append(a.m.Settings.IgnoredPorts, port))
+		if c := a.current; c != nil && a.live(c) {
+			a.ignorePortTunnels(c, []int{port})
+		}
 		a.m.Ports = slices.DeleteFunc(a.m.Ports, func(p view.Port) bool { return p.Remote == port })
 	} else {
 		a.m.Settings.MutedPorts = normalizedPorts(append(a.m.Settings.MutedPorts, port))
@@ -226,6 +255,9 @@ func (a *App) syncPortPreviews() {
 
 func (a *App) syncPortSettings() {
 	if !slices.Equal(a.appliedIgnoredPorts, a.m.Settings.IgnoredPorts) {
+		if c := a.current; c != nil && a.live(c) {
+			a.ignorePortTunnels(c, a.m.Settings.IgnoredPorts)
+		}
 		a.appliedIgnoredPorts = slices.Clone(a.m.Settings.IgnoredPorts)
 		if c := a.current; c != nil && a.live(c) && c.portsReady {
 			a.filterPorts(c, c.portsSnapshot, true)

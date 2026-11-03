@@ -39,6 +39,7 @@ type connection struct {
 	watches     map[string]*dirWatch     // UI thread
 	watchEarly  map[string]chanb.FSEvent // UI thread
 	watchEpoch  uint64                   // UI thread; Ready can overtake a Watch failure post
+	tunnelState tunnelState
 	tunnels     *tunnel.Manager
 	ctx         context.Context
 	cancel      context.CancelFunc
@@ -81,6 +82,7 @@ func (c *connection) close() {
 
 func (a *App) retire(c *connection) {
 	c.cancel()
+	a.tunnelsUnavailable(c)
 	a.filesDisconnected(c)
 	c.watches, c.watchEarly = nil, nil
 	a.closePermissionCards(c)
@@ -218,6 +220,7 @@ func (a *App) onState(s conn.State) {
 func (a *App) disconnect() {
 	a.invalidatePermissionRoutes()
 	a.m.Ports, a.m.PortPrompt = nil, 0
+	a.m.Tunnels, a.m.TunnelForm = nil, view.TunnelForm{}
 	a.m.Settings.Secrets = view.Secrets{State: view.SecretsIdle}
 	a.m.Host.Latency = 0
 	a.m.ChannelA = view.ChanAPending
@@ -312,6 +315,8 @@ func (a *App) onConnected(client *ssh.Client, _ bool) {
 		}
 		a.current = c
 		a.m.Ports, a.m.PortPrompt = nil, 0
+		a.m.Tunnels, a.m.TunnelForm = nil, view.TunnelForm{}
+		a.watchTunnels(c)
 		a.m.Settings.Secrets = view.Secrets{State: view.SecretsIdle}
 		if old != nil {
 			// ADR-0005's order: the helper, then the tabs. The helper's

@@ -341,13 +341,14 @@ func TestPortSettingsUnignoreUsesBaseline(t *testing.T) {
 	}
 	a.m.Settings.IgnoredPorts = []int{30161}
 	a.AfterFrame()
-	if a.visiblePort(30161) != nil || len(a.current.tunnels.List()) != 1 {
-		t.Fatal("ignoring port kept row or closed existing tunnel")
+	until(t, p.drain, func() bool { return len(a.current.tunnels.List()) == 0 })
+	if a.visiblePort(30161) != nil {
+		t.Fatal("ignoring port kept row")
 	}
 	a.m.Settings.IgnoredPorts = nil
 	a.AfterFrame()
-	if v := a.visiblePort(30161); v == nil || v.New || v.Local == 0 || a.m.PortPrompt != 0 {
-		t.Fatal("unignoring forgot existing tunnel")
+	if v := a.visiblePort(30161); v == nil || v.New || v.Local != 0 || v.LocalURL != "" || a.m.PortPrompt != 0 {
+		t.Fatal("unignoring restored a closed automatic tunnel")
 	}
 }
 

@@ -48,8 +48,9 @@ type General struct {
 type Notifications struct{ SessionWaiting, PendingRequests, Merge Value[bool] }
 
 type Ports struct {
-	Prompt         Value[bool]
-	Ignored, Muted []int // nil is absent; an empty non-nil slice explicitly clears it.
+	AgentTunnelCloseSeconds Value[int] // zero means never
+	Prompt                  Value[bool]
+	Ignored, Muted          []int // nil is absent; an empty non-nil slice explicitly clears it.
 }
 
 type Agent struct {
@@ -89,7 +90,7 @@ func (v Snapshot) Equal(b Snapshot) bool {
 	if v.Appearance != b.Appearance || v.Terminal != b.Terminal || (v.Quick == nil) != (b.Quick == nil) || !slices.Equal(v.Quick, b.Quick) || len(v.Agents) != len(b.Agents) {
 		return false
 	}
-	if v.General != b.General || v.Notifications != b.Notifications || v.Ports.Prompt != b.Ports.Prompt ||
+	if v.General != b.General || v.Notifications != b.Notifications || v.Ports.Prompt != b.Ports.Prompt || v.Ports.AgentTunnelCloseSeconds != b.Ports.AgentTunnelCloseSeconds ||
 		(v.Ports.Ignored == nil) != (b.Ports.Ignored == nil) || !slices.Equal(v.Ports.Ignored, b.Ports.Ignored) ||
 		(v.Ports.Muted == nil) != (b.Ports.Muted == nil) || !slices.Equal(v.Ports.Muted, b.Ports.Muted) ||
 		!maps.Equal(v.Permissions, b.Permissions) || !maps.Equal(v.Shortcuts, b.Shortcuts) {
@@ -243,7 +244,7 @@ func (s *Store) decode() {
 	n := obj(s.original["notifications"])
 	s.current.Notifications = Notifications{read[bool](n, "sessionWaiting", nil), read[bool](n, "pendingRequests", nil), read[bool](n, "merge", nil)}
 	ports := obj(s.original["ports"])
-	s.current.Ports = Ports{read[bool](ports, "prompt", nil), portArray(ports, "ignored"), portArray(ports, "muted")}
+	s.current.Ports = Ports{Prompt: read[bool](ports, "prompt", nil), Ignored: portArray(ports, "ignored"), Muted: portArray(ports, "muted"), AgentTunnelCloseSeconds: read(ports, "agentTunnelCloseSeconds", func(v int) bool { return v >= 0 && int64(v) <= int64((1<<63-1)/time.Second) })}
 	s.current.Shortcuts = stringMap(obj(s.original["shortcuts"]), shortcutKey.MatchString, func(v string) bool { n := utf8.RuneCountInString(v); return n >= 1 && n <= 64 })
 }
 
@@ -439,6 +440,7 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	putObject(fields, "notifications", n)
 	ports := obj(fields["ports"])
 	put(ports, "prompt", v.Ports.Prompt)
+	put(ports, "agentTunnelCloseSeconds", v.Ports.AgentTunnelCloseSeconds)
 	putArray(ports, "ignored", v.Ports.Ignored)
 	putArray(ports, "muted", v.Ports.Muted)
 	putObject(fields, "ports", ports)

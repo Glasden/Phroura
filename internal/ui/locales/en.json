@@ -1,5 +1,13 @@
 {
   "@@locale": "en",
+  "tunnelInvalidHost": "Enter a valid remote host.",
+  "@tunnelInvalidHost": {"description": "Tunnel creation form and error toast: the remote host is empty or malformed."},
+  "tunnelInvalidPort": "Enter a port from 1 to 65535.",
+  "@tunnelInvalidPort": {"description": "Tunnel creation form and error toast: the remote port is outside the valid TCP range."},
+  "tunnelUnavailable": "Connect to a host before creating a tunnel.",
+  "@tunnelUnavailable": {"description": "Tunnel creation form and error toast: there is no active SSH connection."},
+  "tunnelFailed": "Couldn’t create the tunnel. Check the remote service and SSH forwarding.",
+  "@tunnelFailed": {"description": "Tunnel creation form and error toast: a tunnel could not be established; never include raw SSH errors."},
   "connConnecting": "Connecting to {host}…",
   "@connConnecting": {
     "description": "Status bar while the SSH connection is being made. host is the SSH host alias.",

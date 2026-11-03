@@ -115,6 +115,7 @@ func (a *App) startServe(c *connection, helper string) {
 					return
 				}
 				if s.Kind != chanb.Ready {
+					a.tunnelsUnavailable(c)
 					c.routesReady.Store(false)
 					a.invalidatePermissionRoutes()
 					if s.Kind == chanb.Failed {

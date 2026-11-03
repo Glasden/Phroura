@@ -72,10 +72,37 @@ func TestRejectNonLoopback(t *testing.T) {
 	for _, host := range []string{"", "example.com", "10.0.0.1", "128.0.0.1", "2001:db8::1", "[::1]", "localhost.evil", "::1%lo",
 		// IPv4-mapped IPv6 is not loopback (protocol §5.5): one definition for preview.open and tunnels.
 		"::ffff:127.0.0.1"} {
+		// Agents' tunnels (Ensure) and those of ports found listening.
 		_, _, err := m.Ensure(t.Context(), host, 80, 0)
 		pe, ok := proto.AsError(err)
 		if !ok || pe.Code != proto.CodeInvalidParams {
 			t.Errorf("Ensure(%q): %v", host, err)
+		}
+		_, _, err = m.EnsureFrom(t.Context(), host, 80, 0, Auto, "")
+		if pe, ok := proto.AsError(err); !ok || pe.Code != proto.CodeInvalidParams {
+			t.Errorf("EnsureFrom(%q, auto): %v", host, err)
+		}
+	}
+}
+
+// The user's own tunnels may reach other hosts, by a literal IP or a host
+// name, but not by what is neither.
+func TestRejectInvalidHost(t *testing.T) {
+	m := New(dialFunc(func(string, string) (net.Conn, error) {
+		t.Error("dialed invalid target")
+		return nil, errors.New("unexpected dial")
+	}), nil)
+	defer m.Close()
+	for _, host := range []string{"", "[::1]", "::1%lo", "bad host", "foo:80", "https://example.com", "-host", "host-", "foo..bar", ".", "foo/../bar"} {
+		_, _, err := m.EnsureFrom(t.Context(), host, 80, 0, User, "")
+		pe, ok := proto.AsError(err)
+		if !ok || pe.Code != proto.CodeInvalidParams {
+			t.Errorf("EnsureFrom(%q, user): %v", host, err)
+		}
+	}
+	for _, host := range []string{"example.com", "10.0.0.1", "2001:db8::1"} {
+		if got, err := NormalizeHost(host); err != nil || got != host {
+			t.Errorf("NormalizeHost(%q) = %q, %v", host, got, err)
 		}
 	}
 	for _, port := range []int{-1, 0, 65536} {

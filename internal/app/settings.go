@@ -27,7 +27,8 @@ func defaultSettings() view.Settings {
 		Agents: view.DefaultAgents(), Quick: view.DefaultQuick(), HoverHints: true,
 		ConnectLast: true, AutoReconnect: true, MaxRetry: view.DefaultMaxRetry, GiveUp: view.DefaultGiveUp,
 		NotifyWaiting: true, NotifyRequests: true, NotifyMerge: true, PromptPorts: true,
-		Shortcuts: view.DefaultShortcuts(), Version: version.Version, Protocol: proto.Version,
+		AgentTunnelCloseAfter: view.DefaultAgentTunnelCloseAfter,
+		Shortcuts:             view.DefaultShortcuts(), Version: version.Version, Protocol: proto.Version,
 	}
 	for _, m := range chana.Configurable() {
 		level := slices.Index([]chana.Level{chana.Auto, chana.Confirm, chana.Disabled}, m.Default)
@@ -76,6 +77,9 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 		} else if level := slices.Index([]string{"auto", "confirm", "disabled"}, x.V); level >= 0 && !(p.AlwaysConfirm && level == view.LevelAuto) {
 			p.Level = level
 		}
+	}
+	if x := v.Ports.AgentTunnelCloseSeconds; x.Present && x.V >= 0 && int64(x.V) <= int64((1<<63-1)/time.Second) {
+		s.AgentTunnelCloseAfter = time.Duration(x.V) * time.Second
 	}
 	s.IgnoredPorts, s.MutedPorts = normalizedPorts(v.Ports.Ignored), normalizedPorts(v.Ports.Muted)
 	shortcuts := map[string]view.KeyCombo{}
@@ -217,7 +221,7 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 	}
 	v.Notifications = localsettings.Notifications{SessionWaiting: override(s.NotifyWaiting, true),
 		PendingRequests: override(s.NotifyRequests, true), Merge: override(s.NotifyMerge, true)}
-	v.Ports = localsettings.Ports{Prompt: override(s.PromptPorts, true), Ignored: normalizedPorts(s.IgnoredPorts), Muted: normalizedPorts(s.MutedPorts)}
+	v.Ports = localsettings.Ports{AgentTunnelCloseSeconds: override(int(s.AgentTunnelCloseAfter/time.Second), int(view.DefaultAgentTunnelCloseAfter/time.Second)), Prompt: override(s.PromptPorts, true), Ignored: normalizedPorts(s.IgnoredPorts), Muted: normalizedPorts(s.MutedPorts)}
 	def := view.DefaultShortcuts()
 	v.Shortcuts = map[string]localsettings.Value[string]{}
 	for action, k := range view.NormalizeShortcuts(s.Shortcuts) {
@@ -294,6 +298,7 @@ func (a *App) syncSettings() {
 	}
 	a.syncGrants()
 	a.syncPortSettings()
+	a.syncTunnelSettings()
 }
 
 func (a *App) syncGrants() {
