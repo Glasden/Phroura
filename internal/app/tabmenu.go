@@ -1,8 +1,10 @@
 package app
 
 import (
+	"context"
 	"slices"
 
+	"phroura/internal/textsafe"
 	"phroura/internal/ui/view"
 )
 
@@ -46,4 +48,66 @@ func (a *App) openTypedPath(text string) {
 		return
 	}
 	a.openServerPath(a.m.Shown, abs)
+}
+
+// completePath lists the layer of the path typed in the "+" menu, layer
+// being the text up to its last slash, from the shown session's project.
+// Only that directory is read, never the project's tree. UI thread.
+func (a *App) completePath(layer string) {
+	pc := &view.PathCompletion{Dir: layer, State: view.BrowseLoading}
+	a.m.Complete = pc
+	a.completeGeneration++
+	generation := a.completeGeneration
+	c := a.current
+	if a.m.Shown == "" || a.m.Shown == unownedOwner || c == nil || !a.live(c) || c.files == nil {
+		pc.State = view.BrowseFailed
+		return
+	}
+	_, base := a.groupOf(a.m.Shown)
+	text := layer
+	if text == "" {
+		text = "."
+	}
+	dir, err := resolveTypedPath(text, a.serverHome, base)
+	if err != nil {
+		pc.State = view.BrowseFailed
+		return
+	}
+	a.worker(func() {
+		ctx, cancel := context.WithTimeout(c.ctx, fileReadTimeout)
+		defer cancel()
+		infos, _, err := c.files.ReadDir(ctx, dir, 2000)
+		entries := slices.DeleteFunc(browseEntries(infos), func(e view.Entry) bool {
+			// Server text: only names the field can take and shows as they are.
+			return !validPathText(e.Name) || textsafe.Line(e.Name, len(e.Name)+1) != e.Name
+		})
+		a.o.Platform.Post(func() {
+			if a.shutdown || !a.live(c) || a.m.Complete != pc || a.completeGeneration != generation {
+				return
+			}
+			a.AfterFrame()
+			if err != nil {
+				pc.State = browseError(err)
+				return
+			}
+			pc.Entries, pc.State = entries, view.BrowseLoaded
+		})
+	})
+}
+
+// openTypedPreview previews the address typed after the "+" menu's "Web
+// preview…", through a tunnel to the server's loopback, in the shown
+// session's right island. UI thread.
+func (a *App) openTypedPreview(text string) {
+	u, ok := view.PreviewURL(text)
+	if !ok {
+		return
+	}
+	kind, link := classifyLink(u)
+	c := a.current
+	if kind != linkLoopback || c == nil || !a.live(c) || c.tunnels == nil {
+		a.logf("typed preview unavailable")
+		return
+	}
+	a.previewLoopback(c, link, "typed preview")
 }

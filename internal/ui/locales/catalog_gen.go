@@ -5990,6 +5990,86 @@ func (msgs Messages) OpenChanges() string {
 	return Catalog.Format(msgs.locale, "openChanges", nil)
 }
 
+// OpenPreview says "Web preview…"
+// in the language the app shows.
+//
+// Menu item in the right pane's + menu: asks for an address on the server
+// to preview.
+func OpenPreview() string { return In(i18n.Locale()).OpenPreview() }
+
+// OpenPreview says "Web preview…"
+// in the language of msgs.
+//
+// Menu item in the right pane's + menu: asks for an address on the server
+// to preview.
+func (msgs Messages) OpenPreview() string {
+	return Catalog.Format(msgs.locale, "openPreview", nil)
+}
+
+// OpenPreviewField says "Address to preview"
+// in the language the app shows.
+//
+// Accessible label of the address field after Web preview… in the right
+// pane's + menu.
+func OpenPreviewField() string { return In(i18n.Locale()).OpenPreviewField() }
+
+// OpenPreviewField says "Address to preview"
+// in the language of msgs.
+//
+// Accessible label of the address field after Web preview… in the right
+// pane's + menu.
+func (msgs Messages) OpenPreviewField() string {
+	return Catalog.Format(msgs.locale, "openPreviewField", nil)
+}
+
+// OpenPreviewPlaceholder says "Port or address, as 5173 or localhost:3000"
+// in the language the app shows.
+//
+// Placeholder of the address field after Web preview… in the right pane's
+// + menu.
+func OpenPreviewPlaceholder() string { return In(i18n.Locale()).OpenPreviewPlaceholder() }
+
+// OpenPreviewPlaceholder says "Port or address, as 5173 or localhost:3000"
+// in the language of msgs.
+//
+// Placeholder of the address field after Web preview… in the right pane's
+// + menu.
+func (msgs Messages) OpenPreviewPlaceholder() string {
+	return Catalog.Format(msgs.locale, "openPreviewPlaceholder", nil)
+}
+
+// OpenPreviewNote says "Opens through a tunnel, from the server's localhost"
+// in the language the app shows.
+//
+// Caption under the address field after Web preview…: the address is on
+// the server and reached through an SSH tunnel.
+func OpenPreviewNote() string { return In(i18n.Locale()).OpenPreviewNote() }
+
+// OpenPreviewNote says "Opens through a tunnel, from the server's localhost"
+// in the language of msgs.
+//
+// Caption under the address field after Web preview…: the address is on
+// the server and reached through an SSH tunnel.
+func (msgs Messages) OpenPreviewNote() string {
+	return Catalog.Format(msgs.locale, "openPreviewNote", nil)
+}
+
+// OpenPreviewInvalid says "Only the server's localhost can be previewed, as localhost:5173"
+// in the language the app shows.
+//
+// Hint under the address field after Web preview… when the address typed
+// is not a port or an http(s) address on the server's loopback.
+func OpenPreviewInvalid() string { return In(i18n.Locale()).OpenPreviewInvalid() }
+
+// OpenPreviewInvalid says "Only the server's localhost can be previewed, as localhost:5173"
+// in the language of msgs.
+//
+// Hint under the address field after Web preview… when the address typed
+// is not a port or an http(s) address on the server's loopback.
+func (msgs Messages) OpenPreviewInvalid() string {
+	return Catalog.Format(msgs.locale, "openPreviewInvalid", nil)
+}
+
 // FileLine says "Line {line}"
 // in the language the app shows.
 //

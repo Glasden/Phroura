@@ -130,6 +130,11 @@ type Model struct {
 	// shows, nil otherwise: the view asks for a folder with DoPickerGo,
 	// the app fills it in, and the view sets it back to nil as it closes.
 	Picker *DirPicker
+	// Complete is the "+" menu's completion of the path typed (§9.11.1)
+	// while the menu shows, nil otherwise: the view asks for the layer
+	// being typed with DoOpenComplete, the app lists it, and the view sets
+	// it back to nil as the menu closes.
+	Complete *PathCompletion
 	// Unowned is what agents opened for no session the window could tell
 	// (protocol §5.6 rule 1), oldest first: the right island's Unassigned
 	// tab lists it under every session (§9.11.7).
@@ -1110,9 +1115,14 @@ const (
 	DoBrowseProject
 	// The right island's "+" menu (§9.11.1): DoOpenPath opens Path, as the
 	// user typed it, from the shown session's project; DoOpenChanges its
-	// working tree's changes.
+	// working tree's changes; DoOpenComplete lists the directory Path, the
+	// path typed up to its last slash, into Model.Complete; DoOpenPreview
+	// previews the URL Path, on the server's loopback, as PreviewURL made
+	// it.
 	DoOpenPath
 	DoOpenChanges
+	DoOpenComplete
+	DoOpenPreview
 	// DoPickerGo shows directory Path in the new session popover's folder
 	// picker (§9.13).
 	DoPickerGo

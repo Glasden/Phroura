@@ -15,6 +15,7 @@ import (
 
 	"phroura/internal/textsafe"
 	"phroura/internal/ui/locales"
+	"phroura/internal/ui/uitest"
 )
 
 // searchTS is src/lib/search.ts of the fixtures' project: filterByTag at
@@ -433,6 +434,191 @@ func TestByteColumn(t *testing.T) {
 	} {
 		if got := byteColumn(buf, tc.line, tc.column); got != tc.want {
 			t.Errorf("line %d column %d: byte %d, want %d", tc.line, tc.column, got, tc.want)
+		}
+	}
+}
+
+// TestOpenerComplete checks the "+" menu's completion (§9.11.1): the menu
+// asks for the layer being typed, lists its entries beginning with what
+// follows the last slash, Tab completes a single one or what they share,
+// the arrows and Enter choose, a directory continues the path, and the
+// listing goes as the menu closes.
+func TestOpenerComplete(t *testing.T) {
+	tx := locales.In("en")
+	layers := map[string][]Entry{
+		"":     {{Name: "scripts", Dir: true}, {Name: "src", Dir: true}, {Name: ".env", Hidden: true}, {Name: "README.md"}},
+		"src/": {{Name: "lib", Dir: true}, {Name: "app.test.ts"}, {Name: "app.ts"}},
+	}
+	var got []Action
+	var asked []string
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := fileModel(t, "en", now)
+		m.Panes.LeftHidden = true
+		m.Do = func(a Action) {
+			if a.Kind == DoOpenComplete {
+				asked = append(asked, a.Path)
+				m.Complete = &PathCompletion{Dir: a.Path, State: BrowseLoaded, Entries: layers[a.Path]}
+				return
+			}
+			got = append(got, a)
+		}
+		return m
+	})
+	tt.Frame()
+	open := func() {
+		t.Helper()
+		if err := tt.Click(tx.TabOpenMenu()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Frame()
+	}
+	open()
+	if !slices.Equal(asked, []string{""}) {
+		t.Fatalf("asked %q as it opened", asked)
+	}
+	tt.Type("s")
+	tt.Frame()
+	if !tt.HasText("src/") || !tt.HasText("scripts/") || tt.HasText("README.md") || tt.HasText(".env") {
+		t.Fatalf("completions of s: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	if m.open.path != "s" || !tt.Focused(tx.TabOpenMenu()) {
+		t.Fatalf("Tab on two with nothing more in common: %q", m.open.path)
+	}
+	tt.Type("r")
+	tt.Frame()
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	tt.Frame()
+	if m.open.path != "src/" || !slices.Equal(asked, []string{"", "src/"}) {
+		t.Fatalf("Tab on one: %q, asked %q", m.open.path, asked)
+	}
+	// The caret went to the end: typing goes on after the slash.
+	tt.Type("app")
+	tt.Frame()
+	tt.Key(0, ui.KeyTab)
+	tt.Frame()
+	tt.Frame()
+	uitest.Save(t, tt, "opener-complete")
+	if m.open.path != "src/app.t" || !tt.HasText("app.ts") || !tt.HasText("app.test.ts") {
+		t.Fatalf("Tab on what two share: %q %v", m.open.path, tt.Texts())
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	if !slices.Equal(got, []Action{{Kind: DoOpenPath, Path: "src/app.ts"}}) || m.open.open || m.Complete != nil {
+		t.Fatalf("Enter on the second: %v, open %v, complete %v", got, m.open.open, m.Complete)
+	}
+	// A click on a directory goes on typing in it.
+	open()
+	tt.Type("sc")
+	tt.Frame()
+	if err := tt.Click("scripts/"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if m.open.path != "scripts/" || !m.open.open || !tt.Focused(tx.TabOpenMenu()) {
+		t.Fatalf("click on a directory: %q, open %v", m.open.path, m.open.open)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	// Dotfiles once a dot is typed.
+	open()
+	tt.Type(".")
+	tt.Frame()
+	if !tt.HasText(".env") {
+		t.Fatalf("no dotfile after a dot: %v", tt.Texts())
+	}
+}
+
+// TestOpenerPreview checks the "+" menu's "Web preview…" (§9.11.1): an
+// address on the server's loopback, or a port the status bar lists.
+func TestOpenerPreview(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := fileModel(t, "en", now)
+		m.Panes.LeftHidden = true
+		m.Ports = []Port{{Remote: 3000, Process: "node"}}
+		m.Do = func(a Action) {
+			if a.Kind != DoOpenComplete {
+				got = append(got, a)
+			}
+		}
+		return m
+	})
+	tt.Frame()
+	preview := func() {
+		t.Helper()
+		if err := tt.Click(tx.TabOpenMenu()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if err := tt.Click(tx.OpenPreview()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Frame()
+		if !tt.Focused(tx.OpenPreviewField()) {
+			t.Fatalf("the address has not the focus: %v", tt.Texts())
+		}
+	}
+	preview()
+	tt.Type("example.com")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	uitest.Save(t, tt, "opener-preview")
+	if len(got) != 0 || !tt.HasText(tx.OpenPreviewInvalid()) || !m.open.open {
+		t.Fatalf("an address off the server: %v %v", got, tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	preview()
+	tt.Type("5173")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !slices.Equal(got, []Action{{Kind: DoOpenPreview, Path: "http://localhost:5173/"}}) || m.open.open {
+		t.Fatalf("a port: %v", got)
+	}
+	got = nil
+	preview()
+	if err := tt.Click(tx.PortPreviewNamed(":3000") + " · node"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !slices.Equal(got, []Action{{Kind: DoPortPreview, Port: 3000}}) {
+		t.Fatalf("a listed port: %v", got)
+	}
+}
+
+func TestPreviewURL(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+		ok       bool
+	}{
+		{"5173", "http://localhost:5173/", true},
+		{" :8080 ", "http://localhost:8080/", true},
+		{"localhost:3000", "http://localhost:3000/", true},
+		{"127.0.0.1:3000/app?x=1", "http://127.0.0.1:3000/app?x=1", true},
+		{"https://[::1]:8443/", "https://[::1]:8443/", true},
+		{"HTTP://LOCALHOST", "http://LOCALHOST/", true},
+		{"0", "", false},
+		{"65536", "", false},
+		{"example.com", "", false},
+		{"http://user@localhost:3000/", "", false},
+		{"file:///etc/passwd", "", false},
+		{"localhost:3000/a b", "", false},
+		{"localhost:0", "", false},
+		{"", "", false},
+	} {
+		got, ok := PreviewURL(tc.in)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("PreviewURL(%q) = %q, %v", tc.in, got, ok)
 		}
 	}
 }

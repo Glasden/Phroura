@@ -114,6 +114,7 @@ type App struct {
 	diffSeq                      uint64 // orders diff tabs' openings and the user's choices in them
 	downloads                    map[string]bool
 	pickerGeneration             uint64
+	completeGeneration           uint64
 	linkToasts                   []linkToast // UI thread, rendered by buildTerminal
 	nextRightTab                 uint64
 	title                        string                             // UI thread: the window's, as last set
@@ -571,6 +572,10 @@ func (a *App) do(action view.Action) {
 		a.insertPath(action.Path)
 	case view.DoOpenPath:
 		a.openTypedPath(action.Path)
+	case view.DoOpenComplete:
+		a.completePath(action.Path)
+	case view.DoOpenPreview:
+		a.openTypedPreview(action.Path)
 	case view.DoOpenUnowned:
 		a.openUnowned(action.Tab)
 	case view.DoClearUnowned:

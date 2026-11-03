@@ -202,6 +202,16 @@ type DirPicker struct {
 	Recent []RecentDir
 }
 
+// PathCompletion is the listing of the layer of the path typed in the "+"
+// menu (§9.11.1). Dir is the path typed up to its last slash, as the view
+// asked for it ("" for the project's directory); Entries are its entries,
+// directories first, without names that can't be typed.
+type PathCompletion struct {
+	Dir     string
+	State   BrowseState
+	Entries []Entry
+}
+
 // RecentDir is a project's directory the picker offers.
 type RecentDir struct {
 	Dir      string

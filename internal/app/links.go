@@ -100,6 +100,13 @@ func (a *App) openLoopbackLink(tab *terminalTab, u *url.URL) {
 		a.logf("terminal link preview unavailable")
 		return
 	}
+	a.previewLoopback(c, u, "terminal link")
+}
+
+// previewLoopback forwards u's port on the server's loopback and previews
+// u through the tunnel in the session shown as it is ready: the user's
+// click, from a terminal link or the "+" menu. what names it in the log.
+func (a *App) previewLoopback(c *connection, u *url.URL, what string) {
 	port := 80
 	if u.Scheme == "https" {
 		port = 443
@@ -111,7 +118,7 @@ func (a *App) openLoopbackLink(tab *terminalTab, u *url.URL) {
 	a.worker(func() {
 		info, _, err := c.tunnels.EnsureFrom(c.ctx, u.Hostname(), port, 0, tunnel.User, "")
 		if err != nil {
-			a.logf("terminal link forwarding failed (%s)", codeReason(err))
+			a.logf("%s forwarding failed (%s)", what, codeReason(err))
 			return
 		}
 		local := *u
