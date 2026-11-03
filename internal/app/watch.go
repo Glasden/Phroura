@@ -116,6 +116,18 @@ func (a *App) startWatch(c *connection, w *dirWatch) {
 		a.o.Platform.Post(func() {
 			w.pending = false
 			defer pruneWatchEarly(c)
+			if a.live(c) && c.serveClient() != s {
+				// The client asked was replaced (watchesRetired): what it
+				// answered means nothing to the next, which is asked anew.
+				if c.watches[w.key] == w {
+					if len(w.subscribers) == 0 {
+						delete(c.watches, w.key)
+					} else {
+						a.startWatch(c, w)
+					}
+				}
+				return
+			}
 			if !a.live(c) || c.watches[w.key] != w || len(w.subscribers) == 0 {
 				if c.watches[w.key] == w {
 					delete(c.watches, w.key)
@@ -163,6 +175,19 @@ func (a *App) startWatch(c *connection, w *dirWatch) {
 			}
 		})
 	})
+}
+
+// watchesRetired forgets the watch IDs of c's channel B client once it is
+// replaced, as by a redeployment: the next client knows none of them and
+// numbers its own afresh, so the watches register again when it is ready
+// (watchesReady), and an event for a reused ID cannot reach the wrong one.
+// A client restarting serve itself keeps its IDs (protocol §6.1). UI thread.
+func (a *App) watchesRetired(c *connection) {
+	for _, w := range c.watches {
+		w.id = ""
+	}
+	c.watchEarly = nil
+	c.watchEpoch++
 }
 
 func (a *App) watchesReady(c *connection) {

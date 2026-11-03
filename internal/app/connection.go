@@ -55,6 +55,10 @@ type connection struct {
 	// its helper is checked (ADR-0005's order); nil when nothing waits.
 	// UI thread.
 	restore func()
+
+	helperRedeployed bool   // UI thread; one automatic redeployment per SSH connection
+	serveClosing     bool   // UI thread
+	serveGeneration  uint64 // UI thread; invalidates callbacks from a replaced serve
 }
 
 // restoreFallback is how long tabs wait for the helper's check before they

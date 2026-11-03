@@ -11,9 +11,10 @@ import (
 
 // deployHelper starts on the UI thread. Connection identity and cancellation
 // guard every posted update, including progress and results of a retry.
-func (a *App) deployHelper(c *connection) {
-	if a.shutdown || a.current != c || c.ctx.Err() != nil || c.deploying || a.setup != nil && a.setup.c == c && a.setup.busy {
-		return
+// It reports whether a deployment started.
+func (a *App) deployHelper(c *connection) bool {
+	if !a.live(c) || c.deploying || c.serveClosing || a.setup != nil && a.setup.c == c && a.setup.busy {
+		return false
 	}
 	oldSetup := a.setup
 	a.resetSetup(c)
@@ -82,4 +83,5 @@ func (a *App) deployHelper(c *connection) {
 			}
 		})
 	})
+	return true
 }

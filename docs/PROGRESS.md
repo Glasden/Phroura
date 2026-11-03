@@ -15,7 +15,6 @@
   - serve 的 secret 各方法和清理（§6.11）终端还没用上；`path.resolve`、`git.changes`、`git.fileVersions`、`fs.watch`（含递归监听）已接上。
   - 端口（DESIGN §9.11.6）：状态条的端口区、新端口自动建隧道和提示、从端口打开预览已有。剩下：隧道面板（列表、来源、连接数、单独关闭、"新建隧道…"），所以菜单里还没有"关闭隧道"；agent 建的隧道在端口停止监听 10 分钟后自动关闭（protocol §5.5），连同设置页"端口与隧道"里的时长设置（DESIGN §11.2）；设置里新忽略的端口，已有的和正在建的隧道不关，等能单独关闭隧道时一起做。
 - **权限分级和确认流程**（protocol §5.3–§5.6）：通用机制已有（级别和下限、request.pending、`wait`、`request.wait`/`request.cancel`、按 tmux 会话身份记的"本会话总是允许"、展示类 auto 限流、每会话一个待处理），用 `preview.open` 的非回环目标接通了确认卡片；断线、会话关闭时关闭卡片，活动流记下结局。剩下：其余 confirm 级方法（`tunnel.open`、`file.download`、`clipboard.write` 等）随各自的方法实现；input 级的隐私输入、选文件卡片还没接上实际方法（`secret.request`、`file.pick` 是存根）；DESIGN §9.3 说过期后卡片变淡、留在流里，现在过期直接关闭卡片、记一条活动。
-- **helper 部署的其余部分**（protocol §3）：通道 B 的 hello 报协议不一致时重新部署。
 - **基础组件**（DESIGN §9）：标签的拖动重排；会话列表本身（上下键、增删的 Collapse 过渡）；常驻动效在窗口最小化时暂停（§7.3）还没接，要在 theme 里加暂停标志、widget 的 Draw 回调读它。`widget.Frame`、按钮、三栏 Pane、标签条、分段控件、开关、弹出层、菜单和右键菜单、下拉、字体选择器、对话框（含确认对话框）、toast（含操作和关闭按钮）、会话行、进度条、测试夹具 `internal/ui/uitest` 和不可信文本的清洗函数（`internal/textsafe`）已有。无窗口测试覆盖不到、要到 Windows 上验证的：标签的中键关闭（发不出中键），菜单开着时再次右键、按下和松开落在同一帧时在新位置重开。
 - **终端和窗口的其余交互**（DESIGN §9.9、§9.12、§9.16、§9.17）：命令面板（标题栏的"搜索或运行命令"现在点了没反应，Ctrl+Shift+P 留给它）、粘贴上传、终端内搜索（Ctrl+Shift+F 留给它；两者实现后加进设置里可改的快捷键表，DESIGN §9.17）、自写的终端右键菜单。tmux 没开 mouse 时滚轮在 agent 里是翻输入历史还是回看输出，待真机确认后决定进不进推荐配置。
 - **参考界面的缺口**（`internal/ui/view`，基准在 `docs/screens/`）：卡片进场的淡入；活动流跟随最新一条（`ui.List` 的 FollowEnd）；隐私输入的多行值；动态条上打开新预览的按钮；预览标签在没有 `title` 参数时用页面标题（DESIGN §9.11 的表），现在用的是 host:port：mygo 的 WebView 没有标题变化的事件，要在加载完成后读 `document.title`，按不可信文本处理。

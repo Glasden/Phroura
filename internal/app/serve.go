@@ -55,14 +55,18 @@ func (a *App) live(c *connection) bool {
 func (a *App) startServe(c *connection, helper string) {
 	// deploy.Ensure always gives the helper's path; an injected Deploy
 	// (unit tests) may not, and then there is no channel B.
-	if !a.live(c) || c.serveClient() != nil || helper == "" {
+	if !a.live(c) || c.serveClosing || c.serveClient() != nil || helper == "" {
 		return
 	}
+	c.serveGeneration++
+	generation := c.serveGeneration
+	// Called only by posted UI updates, after Start's client is stored.
+	live := func() bool { return a.live(c) && c.serveGeneration == generation }
 	serve := chanb.Start(c.ctx, c.client, chanb.Options{
 		HelperPath: helper, TmuxSocket: a.o.TmuxSocket, Logf: a.o.Logf, Dial: a.o.ServeDial,
 		OnHello: func(h proto.ServeHelloResult) {
 			a.o.Platform.Post(func() {
-				if a.live(c) {
+				if live() {
 					a.serverHome, a.tmuxAvailable = h.Home, h.Tmux.Available
 					a.m.NoTmux = !h.Tmux.Available
 					a.setupHello(c, h.Home, h.Tmux.Available)
@@ -79,47 +83,91 @@ func (a *App) startServe(c *connection, helper string) {
 		},
 		OnTmux: func(s proto.TmuxSnapshot) {
 			a.o.Platform.Post(func() {
-				if a.live(c) {
+				if live() {
 					a.applyTmux(s)
 					c.routesReady.Store(true)
 				}
 			})
 		},
-		OnFS: func(e chanb.FSEvent) { a.o.Platform.Post(func() { a.dispatchFS(c, e) }) },
+		OnFS: func(e chanb.FSEvent) {
+			a.o.Platform.Post(func() {
+				if live() {
+					a.dispatchFS(c, e)
+				}
+			})
+		},
 		OnPorts: func(s proto.PortsSnapshot) {
 			a.o.Platform.Post(func() {
-				if a.live(c) {
+				if live() {
 					a.applyPorts(c, s)
 				}
 			})
 		},
 		OnState: func(s chanb.State) {
-			// The error's type alone: its text may hold the server's.
-			a.logf("channel B state %d (%T)", s.Kind, s.Err)
-			if s.Kind != chanb.Ready {
-				a.o.Platform.Post(func() {
-					if a.live(c) {
-						c.routesReady.Store(false)
-						a.invalidatePermissionRoutes()
-					}
-				})
+			// Only the type and code, never text or data from the server.
+			code := 0
+			if e, ok := proto.AsError(s.Err); ok {
+				code = e.Code
 			}
-			if s.Kind == chanb.Ready {
+			a.logf("channel B state %d (%T, code=%d)", s.Kind, s.Err, code)
+			a.o.Platform.Post(func() {
+				if !live() {
+					return
+				}
+				if s.Kind != chanb.Ready {
+					c.routesReady.Store(false)
+					a.invalidatePermissionRoutes()
+					if s.Kind == chanb.Failed {
+						a.serveFailed(c, s.Err)
+					}
+					return
+				}
 				// Calls wait for Ready, which comes after OnHello and the
 				// first snapshot; a serve started again lists again.
-				a.o.Platform.Post(func() {
-					if a.live(c) {
-						a.loadHistory(c)
-						a.loadSecrets()
-						a.watchesReady(c)
-					}
-				})
-			}
+				a.loadHistory(c)
+				a.loadSecrets()
+				a.watchesReady(c)
+			})
 		},
 	})
 	c.mu.Lock()
 	c.serve = serve
 	c.mu.Unlock()
+}
+
+// serveFailed retires a failed client before redeployment can start another.
+// Close waits for callbacks, so it must run off the UI thread. UI thread.
+func (a *App) serveFailed(c *connection, err error) {
+	e, ok := proto.AsError(err)
+	redeploy := ok && e.Code == proto.CodeProtocolMismatch && !c.helperRedeployed
+	if redeploy {
+		c.helperRedeployed = true
+	}
+	serve := c.serveClient()
+	c.serveGeneration++
+	generation := c.serveGeneration
+	c.serveClosing = true
+	a.m.Helper = view.Helper{State: view.HelperPending}
+	a.worker(func() {
+		if serve != nil {
+			_ = serve.Close()
+		}
+		a.o.Platform.Post(func() {
+			if !a.live(c) || c.serveGeneration != generation {
+				return
+			}
+			c.mu.Lock()
+			c.serve = nil
+			c.mu.Unlock()
+			c.serveClosing = false
+			a.watchesRetired(c)
+			// A busy deployment or setup must not silently eat the retry.
+			// Leave the existing manual redeploy action available instead.
+			if !redeploy || !a.deployHelper(c) {
+				a.m.Helper = view.Helper{State: view.HelperFailed}
+			}
+		})
+	})
 }
 
 // sameTmuxIdentity fails closed when either snapshot lacks a stable ID. A
