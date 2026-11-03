@@ -19,7 +19,7 @@
 | [0004](0004-visual-system.md) | 视觉体系：浮岛布局加 agent 动态抽屉，窑红只表示"需要你处理"；三层 token；内嵌 Inter 和 JetBrains Mono；界面做中英双语；细则见 `docs/DESIGN.md` | 已采纳 |
 | [0005](0005-reconnect.md) | 断线自动重连：指数退避（1 秒起、上限 30 秒）、30 分钟后放弃，都可以配置；只重试认证之前的网络层失败；断线期间丢弃输入 | 已采纳 |
 | [0006](0006-launch-commands.md) | 一键新建和恢复用设置里可配置的启动命令，在会话的登录 shell 里像用户输入一样执行；认 agent 靠进程树；会话记录目录由终端给 | 已采纳（"启动命令可配置"一条里的默认命令已被 0009 取代） |
-| [0007](0007-tmux-config-setup.md) | 推荐的 tmux 配置由终端经 `phroura setup --tmux` 代为写入（标记块、不覆盖用户已有的设置、写完立即生效），状态以服务器上 tmux 的有效值为准 | 已采纳 |
+| [0007](0007-tmux-config-setup.md) | 推荐的 tmux 配置由终端经 `phroura setup --tmux` 代为写入（标记块、不覆盖用户已有的设置、写完立即生效），状态以服务器上 tmux 的有效值为准 | 已采纳（"在卡片上同意"已被 0010 取代） |
 | [0008](0008-rename-phroura.md) | 产品改名为 Phroura（φρουρά，守望）：界面写 Phroura，技术名一律小写 `phroura`，会话名前缀 `ph-`；不写迁移代码，旧版的部署手动清理一次；0001–0007 正文里的 glaterm 按 0008 的对照表理解 | 已采纳 |
-| [0009](0009-agent-adapters.md) | agent 适配器：kind、helper 能力接口、终端外观集中成三张编译期的表，每个 hook 来源一张事件表；Codex 改用 hooks（只追加、只读查信任），notify 作后备；pi 为第三个 agent；Gemini 冻结为只识别 | 已采纳 |
-| [0010](0010-setup-preview-remove.md) | 首次设置的写入放进设置页：报告带上精确的变更（只含 Phroura 自己的文本），可以一键撤销（只删 Phroura 写的部分）；JSON 只插入不重排；PATH 也交给 helper；setup 可以只处理一个 agent | 提议 |
+| [0009](0009-agent-adapters.md) | agent 适配器：kind、helper 能力接口、终端外观集中成三张编译期的表，每个 hook 来源一张事件表；Codex 改用 hooks（只追加、只读查信任），notify 作后备；pi 为第三个 agent；Gemini 冻结为只识别 | 已采纳（"不写卸载代码"已被 0010 取代） |
+| [0010](0010-setup-preview-remove.md) | 首次设置的写入放进设置页：报告带上精确的变更（只含 Phroura 自己的文本），可以一键撤销（只删 Phroura 写的部分）；JSON 只插入不重排；PATH 也交给 helper；setup 可以只处理一个 agent | 已采纳 |
