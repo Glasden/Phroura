@@ -181,20 +181,20 @@ func TestTunnelNonLoopbackAndOtherSourcesNeverExpire(t *testing.T) {
 
 func TestTunnelCreateValidationFailureAndSingleClose(t *testing.T) {
 	a, p, _, _ := tunnelsApp(t, &portDialer{})
+	// The form says what it sent wrong; no toast repeats it.
 	for _, tc := range []struct {
-		host   string
-		port   int
-		want   view.TunnelError
-		notice view.NoticeText
+		host string
+		port int
+		want view.TunnelError
 	}{
-		{"", 80, view.TunnelInvalidHost, view.NoticeTunnelInvalidHost},
-		{"bad/host", 80, view.TunnelInvalidHost, view.NoticeTunnelInvalidHost},
-		{"localhost", 0, view.TunnelInvalidPort, view.NoticeTunnelInvalidPort},
-		{"localhost", 65536, view.TunnelInvalidPort, view.NoticeTunnelInvalidPort},
+		{"", 80, view.TunnelInvalidHost},
+		{"bad/host", 80, view.TunnelInvalidHost},
+		{"localhost", 0, view.TunnelInvalidPort},
+		{"localhost", 65536, view.TunnelInvalidPort},
 	} {
 		a.m.Notices = nil
 		a.do(view.Action{Kind: view.DoTunnelCreate, Host: tc.host, Port: tc.port})
-		if a.m.TunnelForm.Error != tc.want || a.m.TunnelForm.Pending || len(a.m.Notices) != 1 || a.m.Notices[0].Text != tc.notice {
+		if a.m.TunnelForm.Error != tc.want || a.m.TunnelForm.Pending || len(a.m.Notices) != 0 {
 			t.Fatalf("validation: %+v / %+v", a.m.TunnelForm, a.m.Notices)
 		}
 	}

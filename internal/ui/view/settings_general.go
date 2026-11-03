@@ -263,6 +263,10 @@ func portSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 			settingsItem(c, t, true, tx.SettingsPortPrompt(), tx.SettingsPortPromptNote(), func() {
 				widget.Switch(c, &s.PromptPorts, "").Label(tx.SettingsPortPrompt())
 			})
+			settingsItem(c, t, false, tx.SettingsAgentTunnelClose(), tx.SettingsAgentTunnelCloseNote(), func() {
+				widget.Select(c, &s.AgentTunnelCloseAfter, agentTunnelChoices(tx, s.AgentTunnelCloseAfter)).Width(160).
+					Label(tx.SettingsAgentTunnelClose())
+			})
 		})
 		ui.Column(c).Gap(theme.Space(3)).Children(func() {
 			sectionTitle(c, t, tx.SettingsIgnoredPorts(), tx.SettingsEveryServer(), nil)
@@ -296,6 +300,44 @@ func portSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 			})
 		})
 	})
+}
+
+// agentTunnelChoices are how long after its remote port goes an agent's
+// tunnel closes (protocol §5.5), never last, and the one set when it is
+// none of them (settings.json takes any number of seconds).
+func agentTunnelChoices(tx locales.Messages, current time.Duration) []widget.Option[time.Duration] {
+	values := slices.Clone(AgentTunnelCloseOptions)
+	if current > 0 && !slices.Contains(values, current) {
+		values = append(values, current)
+	}
+	slices.SortFunc(values, func(a, b time.Duration) int {
+		switch {
+		case a == b:
+			return 0
+		case a == 0:
+			return 1
+		case b == 0:
+			return -1
+		case a < b:
+			return -1
+		}
+		return 1
+	})
+	out := make([]widget.Option[time.Duration], len(values))
+	for i, d := range values {
+		label := tx.SettingsNeverClose()
+		switch {
+		case d == 0:
+		case d%time.Hour == 0:
+			label = tx.SettingsAfterHours(int(d / time.Hour))
+		case d%time.Minute == 0:
+			label = tx.SettingsAfterMinutes(int(d / time.Minute))
+		default:
+			label = tx.SettingsAfterSeconds(int(d / time.Second))
+		}
+		out[i] = widget.Option[time.Duration]{Value: d, Label: label}
+	}
+	return out
 }
 
 // portList writes ports as "22, 25, 53".

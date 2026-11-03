@@ -158,6 +158,7 @@ type Layout struct {
 	StartPage      float32 // most width of the start page's column (§9.14)
 	HostSwitcher   float32 // width of the title bar's host list popover (§9.14)
 	PortPrompt     float32 // least width of the new port prompt (§9.11.6)
+	TunnelPanel    float32 // width of the status bar's tunnel panel (§9.11.6)
 	// TerminalPadding is the padding inside the terminal (terminal.Options.Padding),
 	// a build-time constant: the plugin has no setter for it.
 	TerminalPadding struct{ X, Y float32 }
@@ -215,6 +216,7 @@ func layout() Layout {
 		StartPage:            520,
 		HostSwitcher:         400,
 		PortPrompt:           340,
+		TunnelPanel:          400,
 	}
 	l.CommandEntry.Width, l.CommandEntry.Height = 400, 30
 	l.TerminalPadding.X, l.TerminalPadding.Y = 16, 12

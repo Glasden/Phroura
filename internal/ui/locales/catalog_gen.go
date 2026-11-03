@@ -34,68 +34,6 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
-// TunnelInvalidHost says "Enter a valid remote host."
-// in the language the app shows.
-//
-// Tunnel creation form and error toast: the remote host is empty or
-// malformed.
-func TunnelInvalidHost() string { return In(i18n.Locale()).TunnelInvalidHost() }
-
-// TunnelInvalidHost says "Enter a valid remote host."
-// in the language of msgs.
-//
-// Tunnel creation form and error toast: the remote host is empty or
-// malformed.
-func (msgs Messages) TunnelInvalidHost() string {
-	return Catalog.Format(msgs.locale, "tunnelInvalidHost", nil)
-}
-
-// TunnelInvalidPort says "Enter a port from 1 to 65535."
-// in the language the app shows.
-//
-// Tunnel creation form and error toast: the remote port is outside the
-// valid TCP range.
-func TunnelInvalidPort() string { return In(i18n.Locale()).TunnelInvalidPort() }
-
-// TunnelInvalidPort says "Enter a port from 1 to 65535."
-// in the language of msgs.
-//
-// Tunnel creation form and error toast: the remote port is outside the
-// valid TCP range.
-func (msgs Messages) TunnelInvalidPort() string {
-	return Catalog.Format(msgs.locale, "tunnelInvalidPort", nil)
-}
-
-// TunnelUnavailable says "Connect to a host before creating a tunnel."
-// in the language the app shows.
-//
-// Tunnel creation form and error toast: there is no active SSH connection.
-func TunnelUnavailable() string { return In(i18n.Locale()).TunnelUnavailable() }
-
-// TunnelUnavailable says "Connect to a host before creating a tunnel."
-// in the language of msgs.
-//
-// Tunnel creation form and error toast: there is no active SSH connection.
-func (msgs Messages) TunnelUnavailable() string {
-	return Catalog.Format(msgs.locale, "tunnelUnavailable", nil)
-}
-
-// TunnelFailed says "Couldn’t create the tunnel. Check the remote service and SSH forwarding."
-// in the language the app shows.
-//
-// Tunnel creation form and error toast: a tunnel could not be established;
-// never include raw SSH errors.
-func TunnelFailed() string { return In(i18n.Locale()).TunnelFailed() }
-
-// TunnelFailed says "Couldn’t create the tunnel. Check the remote service and SSH forwarding."
-// in the language of msgs.
-//
-// Tunnel creation form and error toast: a tunnel could not be established;
-// never include raw SSH errors.
-func (msgs Messages) TunnelFailed() string {
-	return Catalog.Format(msgs.locale, "tunnelFailed", nil)
-}
-
 // ConnConnecting says "Connecting to {host}…"
 // in the language the app shows.
 //
@@ -1108,6 +1046,334 @@ func PortMore(count int) string { return In(i18n.Locale()).PortMore(count) }
 // many.
 func (msgs Messages) PortMore(count int) string {
 	return Catalog.Format(msgs.locale, "portMore", map[string]any{"count": count})
+}
+
+// TunnelInvalidHost says "Enter a valid remote host."
+// in the language the app shows.
+//
+// Tunnel creation form and error toast: the remote host is empty or
+// malformed.
+func TunnelInvalidHost() string { return In(i18n.Locale()).TunnelInvalidHost() }
+
+// TunnelInvalidHost says "Enter a valid remote host."
+// in the language of msgs.
+//
+// Tunnel creation form and error toast: the remote host is empty or
+// malformed.
+func (msgs Messages) TunnelInvalidHost() string {
+	return Catalog.Format(msgs.locale, "tunnelInvalidHost", nil)
+}
+
+// TunnelInvalidPort says "Enter a port from 1 to 65535."
+// in the language the app shows.
+//
+// Tunnel creation form and error toast: the remote port is outside the
+// valid TCP range.
+func TunnelInvalidPort() string { return In(i18n.Locale()).TunnelInvalidPort() }
+
+// TunnelInvalidPort says "Enter a port from 1 to 65535."
+// in the language of msgs.
+//
+// Tunnel creation form and error toast: the remote port is outside the
+// valid TCP range.
+func (msgs Messages) TunnelInvalidPort() string {
+	return Catalog.Format(msgs.locale, "tunnelInvalidPort", nil)
+}
+
+// TunnelUnavailable says "Connect to a host before creating a tunnel."
+// in the language the app shows.
+//
+// Tunnel creation form and error toast: there is no active SSH connection.
+func TunnelUnavailable() string { return In(i18n.Locale()).TunnelUnavailable() }
+
+// TunnelUnavailable says "Connect to a host before creating a tunnel."
+// in the language of msgs.
+//
+// Tunnel creation form and error toast: there is no active SSH connection.
+func (msgs Messages) TunnelUnavailable() string {
+	return Catalog.Format(msgs.locale, "tunnelUnavailable", nil)
+}
+
+// TunnelFailed says "Couldn’t create the tunnel. Check the remote service and SSH forwarding."
+// in the language the app shows.
+//
+// Tunnel creation form and error toast: a tunnel could not be established;
+// never include raw SSH errors.
+func TunnelFailed() string { return In(i18n.Locale()).TunnelFailed() }
+
+// TunnelFailed says "Couldn’t create the tunnel. Check the remote service and SSH forwarding."
+// in the language of msgs.
+//
+// Tunnel creation form and error toast: a tunnel could not be established;
+// never include raw SSH errors.
+func (msgs Messages) TunnelFailed() string {
+	return Catalog.Format(msgs.locale, "tunnelFailed", nil)
+}
+
+// TunnelsTitle says "Tunnels"
+// in the language the app shows.
+//
+// Status bar: title of the tunnel panel, and the accessible name of the
+// button at the start of the ports that opens it. A tunnel forwards a port
+// on this computer to one on the server.
+func TunnelsTitle() string { return In(i18n.Locale()).TunnelsTitle() }
+
+// TunnelsTitle says "Tunnels"
+// in the language of msgs.
+//
+// Status bar: title of the tunnel panel, and the accessible name of the
+// button at the start of the ports that opens it. A tunnel forwards a port
+// on this computer to one on the server.
+func (msgs Messages) TunnelsTitle() string {
+	return Catalog.Format(msgs.locale, "tunnelsTitle", nil)
+}
+
+// TunnelsCount says "{count, plural, =0 {No tunnels} one {# tunnel} other {# tunnels}}"
+// in the language the app shows.
+//
+// Status bar: tooltip of the button opening the tunnel panel. count is how
+// many tunnels are open.
+func TunnelsCount(count int) string { return In(i18n.Locale()).TunnelsCount(count) }
+
+// TunnelsCount says "{count, plural, =0 {No tunnels} one {# tunnel} other {# tunnels}}"
+// in the language of msgs.
+//
+// Status bar: tooltip of the button opening the tunnel panel. count is how
+// many tunnels are open.
+func (msgs Messages) TunnelsCount(count int) string {
+	return Catalog.Format(msgs.locale, "tunnelsCount", map[string]any{"count": count})
+}
+
+// TunnelsEmpty says "No tunnels. Previewing a port opens one, and so does a new port."
+// in the language the app shows.
+//
+// Tunnel panel: shown instead of the list while no tunnel is open.
+func TunnelsEmpty() string { return In(i18n.Locale()).TunnelsEmpty() }
+
+// TunnelsEmpty says "No tunnels. Previewing a port opens one, and so does a new port."
+// in the language of msgs.
+//
+// Tunnel panel: shown instead of the list while no tunnel is open.
+func (msgs Messages) TunnelsEmpty() string {
+	return Catalog.Format(msgs.locale, "tunnelsEmpty", nil)
+}
+
+// TunnelSourceAgent says "Agent"
+// in the language the app shows.
+//
+// Tunnel panel: who opened a tunnel: an agent on the server, through the
+// helper.
+func TunnelSourceAgent() string { return In(i18n.Locale()).TunnelSourceAgent() }
+
+// TunnelSourceAgent says "Agent"
+// in the language of msgs.
+//
+// Tunnel panel: who opened a tunnel: an agent on the server, through the
+// helper.
+func (msgs Messages) TunnelSourceAgent() string {
+	return Catalog.Format(msgs.locale, "tunnelSourceAgent", nil)
+}
+
+// TunnelSourceUser says "You"
+// in the language the app shows.
+//
+// Tunnel panel: who opened a tunnel: the user, with New tunnel…
+func TunnelSourceUser() string { return In(i18n.Locale()).TunnelSourceUser() }
+
+// TunnelSourceUser says "You"
+// in the language of msgs.
+//
+// Tunnel panel: who opened a tunnel: the user, with New tunnel…
+func (msgs Messages) TunnelSourceUser() string {
+	return Catalog.Format(msgs.locale, "tunnelSourceUser", nil)
+}
+
+// TunnelSourceAuto says "Auto"
+// in the language the app shows.
+//
+// Tunnel panel: who opened a tunnel: Phroura, for a port that started
+// listening or one the user previewed.
+func TunnelSourceAuto() string { return In(i18n.Locale()).TunnelSourceAuto() }
+
+// TunnelSourceAuto says "Auto"
+// in the language of msgs.
+//
+// Tunnel panel: who opened a tunnel: Phroura, for a port that started
+// listening or one the user previewed.
+func (msgs Messages) TunnelSourceAuto() string {
+	return Catalog.Format(msgs.locale, "tunnelSourceAuto", nil)
+}
+
+// TunnelConns says "{count, plural, =0 {No connections} one {# connection} other {# connections}}"
+// in the language the app shows.
+//
+// Tunnel panel: how many connections go through a tunnel now.
+func TunnelConns(count int) string { return In(i18n.Locale()).TunnelConns(count) }
+
+// TunnelConns says "{count, plural, =0 {No connections} one {# connection} other {# connections}}"
+// in the language of msgs.
+//
+// Tunnel panel: how many connections go through a tunnel now.
+func (msgs Messages) TunnelConns(count int) string {
+	return Catalog.Format(msgs.locale, "tunnelConns", map[string]any{"count": count})
+}
+
+// TunnelClosesIn says "Closes in {time}"
+// in the language the app shows.
+//
+// Tunnel panel: an agent's tunnel whose remote port stopped listening
+// closes by itself; time is how long until then, as 9:52 (minutes:seconds).
+func TunnelClosesIn(time_ string) string { return In(i18n.Locale()).TunnelClosesIn(time_) }
+
+// TunnelClosesIn says "Closes in {time}"
+// in the language of msgs.
+//
+// Tunnel panel: an agent's tunnel whose remote port stopped listening
+// closes by itself; time is how long until then, as 9:52 (minutes:seconds).
+func (msgs Messages) TunnelClosesIn(time_ string) string {
+	return Catalog.Format(msgs.locale, "tunnelClosesIn", map[string]any{"time": time_})
+}
+
+// TunnelLocalDiffers says "Port {remote} was taken on this computer: the tunnel listens on {local}."
+// in the language the app shows.
+//
+// Tunnel panel: tooltip of the warning mark beside a tunnel's local port
+// when it differs from the remote one.
+func TunnelLocalDiffers(remote string, local string) string {
+	return In(i18n.Locale()).TunnelLocalDiffers(remote, local)
+}
+
+// TunnelLocalDiffers says "Port {remote} was taken on this computer: the tunnel listens on {local}."
+// in the language of msgs.
+//
+// Tunnel panel: tooltip of the warning mark beside a tunnel's local port
+// when it differs from the remote one.
+func (msgs Messages) TunnelLocalDiffers(remote string, local string) string {
+	return Catalog.Format(msgs.locale, "tunnelLocalDiffers", map[string]any{"remote": remote, "local": local})
+}
+
+// TunnelClose says "Close tunnel"
+// in the language the app shows.
+//
+// Tunnel panel: button closing a tunnel; also an item of a port's menu in
+// the status bar, disabled while the port has no tunnel.
+func TunnelClose() string { return In(i18n.Locale()).TunnelClose() }
+
+// TunnelClose says "Close tunnel"
+// in the language of msgs.
+//
+// Tunnel panel: button closing a tunnel; also an item of a port's menu in
+// the status bar, disabled while the port has no tunnel.
+func (msgs Messages) TunnelClose() string {
+	return Catalog.Format(msgs.locale, "tunnelClose", nil)
+}
+
+// TunnelNew says "New tunnel…"
+// in the language the app shows.
+//
+// Tunnel panel: button at the bottom showing the form that opens a tunnel
+// to a host and port the user types.
+func TunnelNew() string { return In(i18n.Locale()).TunnelNew() }
+
+// TunnelNew says "New tunnel…"
+// in the language of msgs.
+//
+// Tunnel panel: button at the bottom showing the form that opens a tunnel
+// to a host and port the user types.
+func (msgs Messages) TunnelNew() string {
+	return Catalog.Format(msgs.locale, "tunnelNew", nil)
+}
+
+// TunnelNewTitle says "New tunnel"
+// in the language the app shows.
+//
+// Tunnel panel: heading of the form that opens a tunnel to a host and port
+// the user types.
+func TunnelNewTitle() string { return In(i18n.Locale()).TunnelNewTitle() }
+
+// TunnelNewTitle says "New tunnel"
+// in the language of msgs.
+//
+// Tunnel panel: heading of the form that opens a tunnel to a host and port
+// the user types.
+func (msgs Messages) TunnelNewTitle() string {
+	return Catalog.Format(msgs.locale, "tunnelNewTitle", nil)
+}
+
+// TunnelHost says "Remote host"
+// in the language the app shows.
+//
+// Tunnel panel, New tunnel form: field of the host on the server's side, as
+// localhost or 10.0.0.5.
+func TunnelHost() string { return In(i18n.Locale()).TunnelHost() }
+
+// TunnelHost says "Remote host"
+// in the language of msgs.
+//
+// Tunnel panel, New tunnel form: field of the host on the server's side, as
+// localhost or 10.0.0.5.
+func (msgs Messages) TunnelHost() string {
+	return Catalog.Format(msgs.locale, "tunnelHost", nil)
+}
+
+// TunnelPort says "Port"
+// in the language the app shows.
+//
+// Tunnel panel, New tunnel form: field of the remote port.
+func TunnelPort() string { return In(i18n.Locale()).TunnelPort() }
+
+// TunnelPort says "Port"
+// in the language of msgs.
+//
+// Tunnel panel, New tunnel form: field of the remote port.
+func (msgs Messages) TunnelPort() string {
+	return Catalog.Format(msgs.locale, "tunnelPort", nil)
+}
+
+// TunnelOpen says "Open"
+// in the language the app shows.
+//
+// Tunnel panel, New tunnel form: button opening the tunnel.
+func TunnelOpen() string { return In(i18n.Locale()).TunnelOpen() }
+
+// TunnelOpen says "Open"
+// in the language of msgs.
+//
+// Tunnel panel, New tunnel form: button opening the tunnel.
+func (msgs Messages) TunnelOpen() string {
+	return Catalog.Format(msgs.locale, "tunnelOpen", nil)
+}
+
+// TunnelOpening says "Opening…"
+// in the language the app shows.
+//
+// Tunnel panel, New tunnel form: the Open button while the tunnel is being
+// opened.
+func TunnelOpening() string { return In(i18n.Locale()).TunnelOpening() }
+
+// TunnelOpening says "Opening…"
+// in the language of msgs.
+//
+// Tunnel panel, New tunnel form: the Open button while the tunnel is being
+// opened.
+func (msgs Messages) TunnelOpening() string {
+	return Catalog.Format(msgs.locale, "tunnelOpening", nil)
+}
+
+// TunnelLoopbackNote says "Listens on this computer's loopback address only."
+// in the language the app shows.
+//
+// Tunnel panel, New tunnel form: note under the fields: the local end is
+// never reachable from the network.
+func TunnelLoopbackNote() string { return In(i18n.Locale()).TunnelLoopbackNote() }
+
+// TunnelLoopbackNote says "Listens on this computer's loopback address only."
+// in the language of msgs.
+//
+// Tunnel panel, New tunnel form: note under the fields: the local end is
+// never reachable from the network.
+func (msgs Messages) TunnelLoopbackNote() string {
+	return Catalog.Format(msgs.locale, "tunnelLoopbackNote", nil)
 }
 
 // SidebarSessions says "Sessions"
@@ -8758,6 +9024,94 @@ func SettingsPortPromptNote() string { return In(i18n.Locale()).SettingsPortProm
 // Settings, Ports: note under the prompt switch.
 func (msgs Messages) SettingsPortPromptNote() string {
 	return Catalog.Format(msgs.locale, "settingsPortPromptNote", nil)
+}
+
+// SettingsAgentTunnelClose says "Close agents' tunnels"
+// in the language the app shows.
+//
+// Settings, Ports: dropdown of how long after its remote port stops
+// listening an agent's tunnel closes by itself.
+func SettingsAgentTunnelClose() string { return In(i18n.Locale()).SettingsAgentTunnelClose() }
+
+// SettingsAgentTunnelClose says "Close agents' tunnels"
+// in the language of msgs.
+//
+// Settings, Ports: dropdown of how long after its remote port stops
+// listening an agent's tunnel closes by itself.
+func (msgs Messages) SettingsAgentTunnelClose() string {
+	return Catalog.Format(msgs.locale, "settingsAgentTunnelClose", nil)
+}
+
+// SettingsAgentTunnelCloseNote says "Counted from when the remote port stops listening. Tunnels you or Phroura opened stay."
+// in the language the app shows.
+//
+// Settings, Ports: note under Close agents' tunnels.
+func SettingsAgentTunnelCloseNote() string { return In(i18n.Locale()).SettingsAgentTunnelCloseNote() }
+
+// SettingsAgentTunnelCloseNote says "Counted from when the remote port stops listening. Tunnels you or Phroura opened stay."
+// in the language of msgs.
+//
+// Settings, Ports: note under Close agents' tunnels.
+func (msgs Messages) SettingsAgentTunnelCloseNote() string {
+	return Catalog.Format(msgs.locale, "settingsAgentTunnelCloseNote", nil)
+}
+
+// SettingsAfterMinutes says "{minutes, plural, one {After # minute} other {After # minutes}}"
+// in the language the app shows.
+//
+// Settings, Ports: a choice of Close agents' tunnels.
+func SettingsAfterMinutes(minutes int) string { return In(i18n.Locale()).SettingsAfterMinutes(minutes) }
+
+// SettingsAfterMinutes says "{minutes, plural, one {After # minute} other {After # minutes}}"
+// in the language of msgs.
+//
+// Settings, Ports: a choice of Close agents' tunnels.
+func (msgs Messages) SettingsAfterMinutes(minutes int) string {
+	return Catalog.Format(msgs.locale, "settingsAfterMinutes", map[string]any{"minutes": minutes})
+}
+
+// SettingsAfterHours says "{hours, plural, one {After # hour} other {After # hours}}"
+// in the language the app shows.
+//
+// Settings, Ports: a choice of Close agents' tunnels.
+func SettingsAfterHours(hours int) string { return In(i18n.Locale()).SettingsAfterHours(hours) }
+
+// SettingsAfterHours says "{hours, plural, one {After # hour} other {After # hours}}"
+// in the language of msgs.
+//
+// Settings, Ports: a choice of Close agents' tunnels.
+func (msgs Messages) SettingsAfterHours(hours int) string {
+	return Catalog.Format(msgs.locale, "settingsAfterHours", map[string]any{"hours": hours})
+}
+
+// SettingsAfterSeconds says "{seconds, plural, one {After # second} other {After # seconds}}"
+// in the language the app shows.
+//
+// Settings, Ports: a choice of Close agents' tunnels, for a value
+// settings.json set that is no whole minute.
+func SettingsAfterSeconds(seconds int) string { return In(i18n.Locale()).SettingsAfterSeconds(seconds) }
+
+// SettingsAfterSeconds says "{seconds, plural, one {After # second} other {After # seconds}}"
+// in the language of msgs.
+//
+// Settings, Ports: a choice of Close agents' tunnels, for a value
+// settings.json set that is no whole minute.
+func (msgs Messages) SettingsAfterSeconds(seconds int) string {
+	return Catalog.Format(msgs.locale, "settingsAfterSeconds", map[string]any{"seconds": seconds})
+}
+
+// SettingsNeverClose says "Never"
+// in the language the app shows.
+//
+// Settings, Ports: choice of Close agents' tunnels: they stay until closed.
+func SettingsNeverClose() string { return In(i18n.Locale()).SettingsNeverClose() }
+
+// SettingsNeverClose says "Never"
+// in the language of msgs.
+//
+// Settings, Ports: choice of Close agents' tunnels: they stay until closed.
+func (msgs Messages) SettingsNeverClose() string {
+	return Catalog.Format(msgs.locale, "settingsNeverClose", nil)
 }
 
 // SettingsIgnoredPorts says "Ignored ports"

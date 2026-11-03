@@ -50,7 +50,7 @@ func TestNotices(t *testing.T) {
 func TestNoticeTexts(t *testing.T) {
 	for _, env := range uitest.Envs {
 		tx := locales.In(env.Locale)
-		for n := NoticeNewCommand; n <= NoticeDownloadFailed; n++ {
+		for n := NoticeNewCommand; n <= NoticeTunnelFailed; n++ {
 			if noticeText(tx, Notice{Text: n, Arg: "report.pdf"}) == "" {
 				t.Errorf("%s: notice %d has no text", env, n)
 			}

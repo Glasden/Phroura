@@ -199,7 +199,9 @@ func statusBar(c *ui.Context, t *theme.Tokens, m *Model) {
 			}
 			return
 		}
-		if len(m.Ports) > 0 {
+		// Connected, the tunnel panel is there to open a tunnel by hand
+		// even before any port listens; down, while tunnels remain.
+		if len(m.Ports) > 0 || len(m.Tunnels) > 0 || m.Host.State == ConnConnected && m.Host.Alias != "" {
 			rule(c, t, 12)
 			statusPorts(c, t, m)
 		}
@@ -377,6 +379,10 @@ func noticeText(tx locales.Messages, notice Notice) string {
 		return tx.NoticeDownloaded(localPath(notice.Arg, 64))
 	case NoticeDownloadFailed:
 		return tx.NoticeDownloadFailed(textsafe.Line(notice.Arg, 64))
+	case NoticeTunnelUnavailable:
+		return tx.TunnelUnavailable()
+	case NoticeTunnelFailed:
+		return tx.TunnelFailed()
 	case NoticeNewCommand:
 		return tx.NoticeNewCommand()
 	case NoticeNewUnavailable:

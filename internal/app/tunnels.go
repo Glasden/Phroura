@@ -256,13 +256,19 @@ func (a *App) tunnelAction(action view.Action) {
 		})
 	})
 }
+
+// tunnelError tells the New tunnel form what went wrong. What the form
+// could only have sent while it showed (a bad host or port) it alone says;
+// what comes later, as the server's refusal, a toast says too, for a panel
+// closed in the meantime.
 func (a *App) tunnelError(err view.TunnelError) {
 	a.m.TunnelForm.Error = err
-	text := map[view.TunnelError]view.NoticeText{
-		view.TunnelInvalidHost: view.NoticeTunnelInvalidHost, view.TunnelInvalidPort: view.NoticeTunnelInvalidPort,
-		view.TunnelUnavailable: view.NoticeTunnelUnavailable, view.TunnelFailed: view.NoticeTunnelFailed,
-	}[err]
-	a.notify(view.NoticeError, text)
+	switch err {
+	case view.TunnelUnavailable:
+		a.notify(view.NoticeError, view.NoticeTunnelUnavailable)
+	case view.TunnelFailed:
+		a.notify(view.NoticeError, view.NoticeTunnelFailed)
+	}
 }
 
 // ignorePortTunnels cancels the automatic forwards being made to ports

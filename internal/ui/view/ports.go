@@ -21,15 +21,16 @@ const portChipsMax = 4
 // portPromptFor is how long the new port prompt stays up (§9.11.6).
 const portPromptFor = 8 * time.Second
 
-// statusPorts builds the status bar's ports (§9.11.6): a chip for each port
-// the server listens on, new ones on AccentSoft, the new port prompt above
-// the chip of the port it is for. A chip's menu previews the port or
-// copies its local address. Chips the bar has no room for fold into "+n":
-// the prompt's port, new ports and previewed ones go first.
+// statusPorts builds the status bar's ports (§9.11.6): the button opening
+// the tunnel panel, then a chip for each port the server listens on, new
+// ones on AccentSoft, the new port prompt above the chip of the port it is
+// for. A chip's menu previews the port, copies its local address or closes
+// its tunnel. Chips the bar has no room for fold into "+n": the prompt's
+// port, new ports and previewed ones go first.
 func statusPorts(c *ui.Context, t *theme.Tokens, m *Model) {
 	shown, rest := splitPorts(m.Ports, m.PortPrompt)
 	ui.Row(c.Key("ports")).Gap(theme.Space(1.5)).AlignItems(ui.Center).Shrink(0).Children(func() {
-		icon(c, icons.Cable, t.Icon.Small, t.Color.TextMuted)
+		tunnelsButton(c, t, m)
 		for _, p := range shown {
 			portChip(c.Key(p.Remote), t, m, p)
 		}
@@ -130,6 +131,8 @@ func portChip(c *ui.Context, t *theme.Tokens, m *Model, p Port) {
 		m.do(Action{Kind: DoPortPreview, Port: p.Remote})
 	case 1:
 		c.WriteClipboard(p.LocalURL)
+	case 2:
+		m.do(Action{Kind: DoTunnelClose, ID: p.TunnelID})
 	}
 	switch {
 	case m.PortPrompt != p.Remote:
@@ -142,12 +145,13 @@ func portChip(c *ui.Context, t *theme.Tokens, m *Model, p Port) {
 
 type portMenuKey struct{}
 
-// portMenu is a port's menu (§9.16): preview it, copy its local address,
-// which it has once forwarded.
+// portMenu is a port's menu (§9.16): preview it, copy its local address
+// and close its tunnel, which it has once forwarded.
 func portMenu(tx locales.Messages, p Port) []widget.MenuItem {
 	return []widget.MenuItem{
 		{Icon: icons.Globe, Label: tx.PortPreview()},
 		{Icon: icons.Copy, Label: tx.PortCopyAddress(), Disabled: p.LocalURL == ""},
+		{Icon: icons.Unplug, Label: tx.TunnelClose(), Disabled: p.TunnelID == ""},
 	}
 }
 

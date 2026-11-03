@@ -53,6 +53,21 @@ var screens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{tx.PortNew(), tx.PortPreview(), tx.PortIgnore(), tx.PortMute(), "+2"}
 		}},
+	// The tunnel panel open from the status bar (§9.11.6): an automatic
+	// tunnel, an agent's about to close on another local port, the user's
+	// to a host outside loopback; the New tunnel form under them, saying
+	// why the last one failed.
+	{name: "main-tunnels", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := tunnelsModel(t, l, now)
+			m.tunnels.open = true
+			m.tunnels.form, m.tunnels.host, m.tunnels.port, m.tunnels.tried = true, "localhost", "9000", true
+			m.TunnelForm.Error = TunnelFailed
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.TunnelsTitle(), "10.0.3.12:9000", tx.TunnelSourceAgent(), tx.TunnelNewTitle(), tx.TunnelFailed()}
+		}},
 	{name: "main-expanded", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, true)

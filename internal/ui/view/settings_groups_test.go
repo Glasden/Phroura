@@ -44,6 +44,7 @@ func settingsGroupModel(t testing.TB, l lang, now time.Time, group int) *Model {
 	s.ConnectLast, s.AutoReconnect, s.MaxRetry, s.GiveUp = true, true, DefaultMaxRetry, DefaultGiveUp
 	s.NotifyWaiting, s.NotifyRequests, s.NotifyMerge = true, true, true
 	s.PromptPorts, s.IgnoredPorts, s.MutedPorts = true, []int{4000, 9229}, []int{5173, 8787}
+	s.AgentTunnelCloseAfter = DefaultAgentTunnelCloseAfter
 	s.Permissions = fixPermissions()
 	s.Grants = []Grant{
 		{Session: "ph-atlas-1", Method: "preview.open", Key: "staging.atlas.dev"},

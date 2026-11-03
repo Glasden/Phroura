@@ -68,11 +68,9 @@ const (
 	NoticeDownloading    // Arg: the file's name
 	NoticeDownloaded     // Arg: the copy's local path
 	NoticeDownloadFailed // Arg: the file's name
-)
-
-const (
-	NoticeTunnelInvalidHost NoticeText = NoticeDownloadFailed + 1 + iota
-	NoticeTunnelInvalidPort
+	// The user's new tunnel (§9.11.6) could not be opened: no connection,
+	// or the server or SSH refused it. The panel's form says it too; the
+	// toast is for a panel closed before the answer came.
 	NoticeTunnelUnavailable
 	NoticeTunnelFailed
 )
@@ -178,6 +176,8 @@ type Model struct {
 
 	focus focusState
 	forms sessionForms
+	// tunnels is the status bar's tunnel panel (§9.11.6).
+	tunnels tunnelPanel
 	// start and switcher: the host lists of the start page and of the
 	// title bar (§9.14).
 	start    hostsState
@@ -520,7 +520,12 @@ const (
 	TunnelAuto  TunnelSource = "auto"
 )
 
-// Tunnel is ordered by creation. Session is untrusted server text.
+// Tunnel is a tunnel the panel lists (§9.11.6), in the order they opened:
+// Local on this computer's loopback forwards to RemoteHost:Remote on the
+// server's side. Session is the session of the agent that opened it, the
+// server's, untrusted; Conns how many connections go through it now.
+// ClosesAt is when an agent's tunnel closes by itself, its remote port
+// gone; zero for never.
 type Tunnel struct {
 	ID, RemoteHost string
 	Remote, Local  int
@@ -530,7 +535,9 @@ type Tunnel struct {
 	ClosesAt       time.Time
 }
 
-// TunnelForm holds asynchronous creation state. Error names a localized message.
+// TunnelForm is the New tunnel form's state, as the app answers it:
+// Pending while the tunnel opens, Error what went wrong last, which the
+// form says (§9.11.6).
 type TunnelForm struct {
 	Pending bool
 	Error   TunnelError
