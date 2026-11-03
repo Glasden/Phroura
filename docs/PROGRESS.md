@@ -23,7 +23,6 @@
 - **应用图标的点亮状态**（DESIGN §9.18）：有待处理的请求时经 `Window.SetIcon` 换成点亮的图标，处理完传 nil 换回。`SetIcon` 只收一张 PNG、按 DPI 缩放到两档，16 和 24 的单独绘制用不上，要么接受缩放、要么给 mygo 提多尺寸。钉在任务栏上的图标会不会跟着变，待验证。系统通知的来源显示为 `phroura.exe`：exe 没有版本资源（FileDescription、ProductName），要和图标一起由 `scripts/appicon/build.py` 写进资源。
 - **e2e 驱动**：参考界面已经能在 Windows 上单独开窗（`scripts/build-view-e2e.sh`，可接真实终端、注入请求），但焦点、Esc 和截图对比目前是手工驱动的。缺一个经 automation socket 跑场景、存截图的测试驱动，在 `cmd/drive` 的单条命令之上搭。驱动只管操作界面，不管程序怎么送到 Windows 上。
 - **更多 agent**（ADR-0009）：Claude Code、Codex、pi 已接上。按顺序再加 omp（复用 pi 的扩展模板）、opencode（先有 phroura 自己的会话索引，helper 读不了 SQLite）、agy（先写 ADR 放宽不变量 6）、dsh（一个进程多个对话）；Gemini 只识别，agy 落地时决定去留。
-- **AGENTS.md 不变量里标"待加"的检查**：终端的日志和活动日志的哨兵值扫描（通道 A 本身已有）；helper 在没有 tmux 的环境里降级的测试。
 
 ## 维护这份文件
 
