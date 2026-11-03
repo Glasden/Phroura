@@ -69,7 +69,6 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `python3 scripts/appicon/build.py` | 改了 `internal/ui/appicon/` 的 SVG 后重新生成应用图标（要先装固定版本的 CairoSVG，见脚本开头） |
 | `PHROURA_SHOTS=docs/screens go test ./internal/ui/view -run 'TestReferenceScreens/.*/(dark\|light)-zh-Hans'` | 界面有意改动后刷新 `docs/screens/` 的参考截图，看过再提交（DESIGN §12） |
 | `bash scripts/build-windows.sh [-e2e]` | 终端的 Windows 产物（`phroura.exe`、`ghostty-vt.dll`）到 `dist/phroura/`；`-e2e` 带上 automation 插件和 `drive.exe` |
-| `bash spikes/01-mainlink/build-windows.sh` | S1 的 Windows 产物（带 automation 的 exe、`drive.exe`、`ghostty-vt.dll`）到 `dist/s1/` |
 | `bash scripts/build-view-e2e.sh` | 参考界面的 Windows 窗口（`view-e2e.exe -e2e.screen <画面> [-e2e.term]`）到 `dist/view-e2e/`，用来做 DESIGN §12 第 4 级的检查 |
 
 ## 验证阶梯

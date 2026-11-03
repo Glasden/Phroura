@@ -12,15 +12,5 @@ mkdir -p "$out"
 GOOS=windows GOARCH=amd64 go test -c -tags e2e -o "$out/view-e2e.exe" ./internal/ui/view
 GOOS=windows GOARCH=amd64 go build -o "$out/drive.exe" ./cmd/drive
 
-plugin="$(go list -m -f '{{.Dir}}' github.com/egoist/mygo)/plugins/terminal/mygo-plugin.json"
-read -r url sum < <(python3 -c '
-import json, sys
-f = json.load(open(sys.argv[1]))["libraries"][0]["files"]["windows-amd64"]
-print(f["url"], f["sha256"])' "$plugin")
-dll="$out/ghostty-vt.dll"
-if ! echo "$sum  $dll" | sha256sum -c --status 2>/dev/null; then
-	curl -fsSL -o "$dll.tmp" "$url"
-	echo "$sum  $dll.tmp" | sha256sum -c --status || { echo "ghostty-vt.dll: SHA-256 mismatch" >&2; rm -f "$dll.tmp"; exit 1; }
-	mv "$dll.tmp" "$dll"
-fi
+bash scripts/ghostty-dll.sh "$out"
 ls -l "$out"
