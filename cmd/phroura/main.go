@@ -17,12 +17,14 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/app"
+	"phroura/internal/localsettings"
 	"phroura/internal/ui/fonts"
 	"phroura/internal/ui/theme"
 	"phroura/internal/ui/view"
@@ -66,12 +68,22 @@ func main() {
 	o.Platform = p
 	o.Logf = log.Printf
 	statePath := ""
+	var settings app.SettingsStore
+	settingsFile := ""
 	if dir, err := mygo.App.Path(mygo.PathUserData); err != nil {
 		log.Printf("user data path unavailable (%T)", err)
 	} else {
 		statePath = filepath.Join(dir, "state.json")
+		settingsPath := filepath.Join(dir, "settings.json")
+		store, err := localsettings.Open(settingsPath)
+		settings = store
+		if err != nil {
+			log.Printf("settings unavailable (%T)", err)
+		} else if store.Writable() {
+			settingsFile = settingsDisplayPath(settingsPath, os.Getenv("APPDATA"))
+		}
 	}
-	a := app.NewShell(app.ShellOptions{App: o, Host: o.Host, StatePath: statePath})
+	a := app.NewShell(app.ShellOptions{App: o, Host: o.Host, StatePath: statePath, Settings: settings, SettingsFile: settingsFile})
 	mygo.App.WhenReady(func() {
 		layout := theme.Resolve(false, ui.Preferences{TextScale: 1}, theme.Settings{}).Layout
 		p.win = mygo.NewWindow(mygo.WindowOptions{
@@ -115,4 +127,15 @@ func windowTitle(name string) string {
 		return "Phroura"
 	}
 	return name + " — Phroura"
+}
+
+// settingsDisplayPath abbreviates only descendants of the Windows roaming directory.
+func settingsDisplayPath(path, appData string) string {
+	if appData != "" {
+		rel, err := filepath.Rel(appData, path)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+			return filepath.Join("%AppData%", rel)
+		}
+	}
+	return path
 }

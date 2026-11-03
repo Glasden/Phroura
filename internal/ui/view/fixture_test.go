@@ -323,7 +323,7 @@ func mainModel(t testing.TB, l lang, now time.Time, pending bool) *Model {
 		Activity: activity(l, !pending),
 		Ports:    []Port{{Remote: 5173, Local: 5173, Previewing: true}, {Remote: 8080, Local: 8080, New: true}},
 		Helper:   Helper{State: HelperReady, Version: "0.3.0"},
-		Settings: Settings{Agents: DefaultAgents()},
+		Settings: Settings{Agents: DefaultAgents(), Quick: DefaultQuick()},
 	}
 	m.TermSize.Cols, m.TermSize.Rows = 118, 36
 	if pending {
@@ -350,7 +350,7 @@ func settingsModel(t testing.TB, l lang, now time.Time) *Model {
 			{Family: "Cascadia Code", Label: "Cascadia Code"},
 			{Family: "Consolas", Label: "Consolas"},
 		},
-		Agents: DefaultAgents(),
+		Agents: DefaultAgents(), Quick: DefaultQuick(),
 	}
 	return m
 }
@@ -363,7 +363,8 @@ func agentsModel(t testing.TB, l lang, now time.Time) *Model {
 	m.Settings.Group = setAgents
 	a := m.Settings.Agents
 	a[0].Command, a[0].Roots = "command claude", "~/.claude\n~/.claude-profiles/*"
-	a[1].Command, a[1].Shown = "command codex --yolo", false
+	a[1].Command = "command codex --yolo"
+	m.Settings.Quick = []string{AgentClaude}
 	return m
 }
 
@@ -452,7 +453,7 @@ func startModel(t testing.TB, l lang, now time.Time) *Model {
 		Start:    true,
 		Hosts:    fixtureHosts(now),
 		Panes:    widget.Panes{Left: 240, Right: 492},
-		Settings: Settings{Agents: DefaultAgents()},
+		Settings: Settings{Agents: DefaultAgents(), Quick: DefaultQuick()},
 	}
 }
 

@@ -6611,3 +6611,35 @@ func LinkTipLine(line int) string { return In(i18n.Locale()).LinkTipLine(line) }
 func (msgs Messages) LinkTipLine(line int) string {
 	return Catalog.Format(msgs.locale, "linkTipLine", map[string]any{"line": line})
 }
+
+// SidebarNewShellSession says "New shell session"
+// in the language the app shows.
+//
+// Tooltip for the project-row shortcut that creates an ordinary shell
+// session.
+func SidebarNewShellSession() string { return In(i18n.Locale()).SidebarNewShellSession() }
+
+// SidebarNewShellSession says "New shell session"
+// in the language of msgs.
+//
+// Tooltip for the project-row shortcut that creates an ordinary shell
+// session.
+func (msgs Messages) SidebarNewShellSession() string {
+	return Catalog.Format(msgs.locale, "sidebarNewShellSession", nil)
+}
+
+// SettingsAgentQuickFull says "The project row holds at most {count} shortcuts"
+// in the language the app shows.
+//
+// Tooltip on an agent shortcut switch disabled because the quick area is
+// full.
+func SettingsAgentQuickFull(count int) string { return In(i18n.Locale()).SettingsAgentQuickFull(count) }
+
+// SettingsAgentQuickFull says "The project row holds at most {count} shortcuts"
+// in the language of msgs.
+//
+// Tooltip on an agent shortcut switch disabled because the quick area is
+// full.
+func (msgs Messages) SettingsAgentQuickFull(count int) string {
+	return Catalog.Format(msgs.locale, "settingsAgentQuickFull", map[string]any{"count": count})
+}

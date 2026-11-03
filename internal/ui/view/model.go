@@ -666,8 +666,9 @@ type Settings struct {
 	AllMonoFonts bool
 	// UIFonts and MonoFonts are the fonts the pickers offer.
 	UIFonts, MonoFonts []widget.FontChoice
-	// Agents are the agents sessions can be started of, in the order of
-	// their buttons on the projects' rows (§9.13, §11.2).
+	// Quick is the ordered project-row shortcut area (§9.13), at most MaxQuick entries.
+	Quick []string
+	// Agents are the agents sessions can be started of (§11.2).
 	Agents []Agent
 }
 
@@ -676,8 +677,6 @@ type Agent struct {
 	Kind string     // the protocol's agent kind: "claude", "codex"
 	Name string     // as the interface says it, not translated
 	Icon icons.Name // its mark (§7.1)
-	// Shown puts its one-click button on the projects' rows (§9.13).
-	Shown bool
 	// Command starts the agent: typed into a new session's shell, as the
 	// user would (ADR-0006).
 	Command string

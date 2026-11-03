@@ -2,6 +2,7 @@ package view
 
 import (
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -110,8 +111,12 @@ func toggleNew(m *Model, from newFrom) {
 		f.dir = m.Groups[0].Dir
 	}
 	f.was = f.dir
-	for i, a := range m.Settings.Agents {
-		if a.Shown {
+	for _, kind := range m.Settings.Quick {
+		if kind == QuickShell {
+			break
+		}
+		i := slices.IndexFunc(m.Settings.Agents, func(a Agent) bool { return a.Kind == kind })
+		if i >= 0 {
 			f.agent = i
 			break
 		}

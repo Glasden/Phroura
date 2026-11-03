@@ -1,6 +1,8 @@
 package view
 
 import (
+	"slices"
+
 	"phroura/internal/proto"
 	"phroura/internal/ui/icons"
 )
@@ -14,14 +16,14 @@ type AgentInfo struct {
 	ResumeArgs string // appended to the launch command, with {id}
 	Roots      string // default conversation folders, one per line
 	Listed     bool   // a Settings group by default
-	Shown      bool   // a project-row button by default
+	Quick      bool   // a project-row button by default
 }
 
 var agentInfos = []AgentInfo{
-	{Kind: proto.AgentClaude, Name: "Claude Code", Icon: icons.Claude, Command: "claude", ResumeArgs: "--resume {id}", Roots: "~/.claude", Listed: true, Shown: true},
+	{Kind: proto.AgentClaude, Name: "Claude Code", Icon: icons.Claude, Command: "claude", ResumeArgs: "--resume {id}", Roots: "~/.claude", Listed: true, Quick: true},
 	// --no-daemon: Codex's shared daemon gives hooks and the agent's commands
 	// the first TUI's pane (spikes/04-codex-hooks), so Phroura starts it alone.
-	{Kind: proto.AgentCodex, Name: "Codex", Icon: icons.OpenAI, Command: "codex --no-daemon", ResumeArgs: "resume {id}", Roots: "~/.codex", Listed: true, Shown: true},
+	{Kind: proto.AgentCodex, Name: "Codex", Icon: icons.OpenAI, Command: "codex --no-daemon", ResumeArgs: "resume {id}", Roots: "~/.codex", Listed: true, Quick: true},
 	{Kind: proto.AgentGemini, Name: "Gemini CLI", Icon: icons.Bot},
 	{Kind: proto.AgentPi, Name: "pi", Icon: icons.Pi, Command: "pi", ResumeArgs: "--session {id}", Roots: "~/.pi/agent", Listed: true},
 }
@@ -48,8 +50,40 @@ func DefaultAgents() []Agent {
 	for _, info := range agentInfos {
 		if info.Listed {
 			agents = append(agents, Agent{Kind: info.Kind, Name: info.Name, Icon: info.Icon,
-				Shown: info.Shown, Command: info.Command, Roots: info.Roots})
+				Command: info.Command, Roots: info.Roots})
 		}
 	}
 	return agents
+}
+
+// QuickShell is the ordinary login shell shortcut; MaxQuick bounds the area.
+const (
+	QuickShell = "shell"
+	MaxQuick   = 3
+)
+
+// DefaultQuick returns a fresh list in registry order.
+func DefaultQuick() []string {
+	var quick []string
+	for _, info := range agentInfos {
+		if info.Quick {
+			quick = append(quick, info.Kind)
+		}
+	}
+	return quick
+}
+
+// NormalizeQuick keeps the first occurrence of each nonempty kind, up to MaxQuick.
+// Unknown kinds remain in the model so newer agents survive older terminals.
+func NormalizeQuick(quick []string) []string {
+	out := make([]string, 0, min(len(quick), MaxQuick))
+	for _, kind := range quick {
+		if kind != "" && !slices.Contains(out, kind) {
+			out = append(out, kind)
+		}
+		if len(out) == MaxQuick {
+			break
+		}
+	}
+	return out
 }

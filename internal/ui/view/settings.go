@@ -1,6 +1,7 @@
 package view
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/egoist/mygo/i18n"
@@ -219,13 +220,13 @@ func agentSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 		if i > 0 {
 			ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
 		}
-		agentSection(c.Key(s.Agents[i].Kind), t, &s.Agents[i])
+		agentSection(c.Key(s.Agents[i].Kind), t, s, &s.Agents[i])
 	}
 }
 
 // agentSection is one agent's settings: its mark, name and switch, then
 // its commands beside its conversations' folders.
-func agentSection(c *ui.Context, t *theme.Tokens, a *Agent) {
+func agentSection(c *ui.Context, t *theme.Tokens, s *Settings, a *Agent) {
 	tx := locales.In(c.Locale())
 	// The fields left empty show what is used in their place.
 	launch := Agent{Kind: a.Kind}.LaunchCommand()
@@ -234,7 +235,20 @@ func agentSection(c *ui.Context, t *theme.Tokens, a *Agent) {
 		ui.Row(c).Gap(theme.Space(2.5)).AlignItems(ui.Center).Children(func() {
 			icon(c, a.Icon, t.Icon.Large, t.Color.Text)
 			text(c, a.Name, t.Type.Heading, t.Color.Text).Grow(1).Shrink(1).MinWidth(0)
-			widget.Switch(c, &a.Shown, tx.SettingsAgentShown())
+			on := slices.Contains(s.Quick, a.Kind)
+			was := on
+			full := !on && len(s.Quick) >= MaxQuick
+			b := widget.Switch(c, &on, tx.SettingsAgentShown(), widget.Disabled(full))
+			if full {
+				b.Tooltip(tx.SettingsAgentQuickFull(MaxQuick))
+			}
+			if was != on {
+				if on {
+					s.Quick = append(s.Quick, a.Kind)
+				} else {
+					s.Quick = slices.DeleteFunc(s.Quick, func(kind string) bool { return kind == a.Kind })
+				}
+			}
 		})
 		ui.Row(c).Gap(theme.Space(10)).AlignItems(ui.Start).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(5)).Children(func() {
@@ -421,8 +435,8 @@ func monoSample(c *ui.Context, t *theme.Tokens, s *Settings) {
 const (
 	minMonoFontSize     = 10
 	maxMonoFontSize     = 20
-	defaultMonoFontSize = 13
-	defaultLineHeight   = 1 // 1.2
+	DefaultMonoFontSize = 13
+	DefaultLineHeight   = 1 // 1.2
 )
 
 // uiDefault reports whether the interface font is the default: the
@@ -438,12 +452,12 @@ func (s *Settings) resetUI() {
 // monoDefault reports whether the terminal's font settings are the
 // defaults.
 func (s *Settings) monoDefault() bool {
-	return (s.MonoFont == "" || s.MonoFont == theme.MonoFamily) && s.MonoFontSize == defaultMonoFontSize &&
-		s.LineHeight == defaultLineHeight && !s.Ligatures
+	return (s.MonoFont == "" || s.MonoFont == theme.MonoFamily) && s.MonoFontSize == DefaultMonoFontSize &&
+		s.LineHeight == DefaultLineHeight && !s.Ligatures
 }
 
 func (s *Settings) resetMono() {
-	s.MonoFont, s.MonoFontSize, s.LineHeight, s.Ligatures = theme.MonoFamily, defaultMonoFontSize, defaultLineHeight, false
+	s.MonoFont, s.MonoFontSize, s.LineHeight, s.Ligatures = theme.MonoFamily, DefaultMonoFontSize, DefaultLineHeight, false
 }
 
 // monoChoices is what the terminal's font picker offers: the monospace

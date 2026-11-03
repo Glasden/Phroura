@@ -179,12 +179,11 @@ func defaultModel() view.Model {
 		Host: view.Host{State: view.ConnIdle}, Start: true,
 		Panes: widget.Panes{Left: tok.Layout.Sidebar.Default, Right: tok.Layout.RightPane.Default},
 		Right: view.RightPane{Chosen: -1}, Ended: map[string]bool{},
-		// Settings are not stored yet; use the defaults each run.
 		Setup: view.Setup{TmuxConfig: RecommendedTmuxConfig,
 			Path:  view.SetupPath{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
 			Agent: view.SetupAgent{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
 			Tmux:  view.SetupTmux{SetupItem: view.SetupItem{State: view.SetupUnavailable}}},
-		Settings: view.Settings{Agents: view.DefaultAgents()},
+		Settings: defaultSettings(),
 	}
 }
 

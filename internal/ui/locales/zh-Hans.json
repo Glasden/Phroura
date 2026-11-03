@@ -427,5 +427,7 @@
   "linkNotFound": "找不到这个路径 · 在 {dir} 下",
   "linkNotFoundNoDir": "找不到这个路径",
   "linkTip": "Ctrl+点击打开",
-  "linkTipLine": "Ctrl+点击打开 · 第 {line} 行"
+  "linkTipLine": "Ctrl+点击打开 · 第 {line} 行",
+  "sidebarNewShellSession": "新建 shell 会话",
+  "settingsAgentQuickFull": "项目行最多放 {count} 个"
 }

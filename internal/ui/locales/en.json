@@ -868,5 +868,14 @@
   "linkTip": "Ctrl+click to open",
   "@linkTip": {"description": "Tooltip under a path or link in the terminal while Ctrl is held over it (DESIGN §9.12)."},
   "linkTipLine": "Ctrl+click to open · line {line}",
-  "@linkTipLine": {"description": "linkTip for a path with a line number.", "placeholders": {"line": {"type": "int", "example": "42"}}}
+  "@linkTipLine": {"description": "linkTip for a path with a line number.", "placeholders": {"line": {"type": "int", "example": "42"}}},
+  "sidebarNewShellSession": "New shell session",
+  "@sidebarNewShellSession": {
+    "description": "Tooltip for the project-row shortcut that creates an ordinary shell session."
+  },
+  "settingsAgentQuickFull": "The project row holds at most {count} shortcuts",
+  "@settingsAgentQuickFull": {
+    "description": "Tooltip on an agent shortcut switch disabled because the quick area is full.",
+    "placeholders": {"count": {"type": "int", "example": "3"}}
+  }
 }

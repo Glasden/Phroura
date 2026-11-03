@@ -9,16 +9,26 @@ import (
 	"sync"
 	"time"
 
+	"phroura/internal/localsettings"
 	"phroura/internal/localstate"
 	"phroura/internal/sshx"
 	"phroura/internal/ui/view"
 )
 
+// SettingsStore is the local preference store, injectable for window tests.
+type SettingsStore interface {
+	Snapshot() localsettings.Snapshot
+	Set(localsettings.Snapshot)
+	Close(context.Context) error
+}
+
 // ShellOptions configures one window and the Apps it creates.
 type ShellOptions struct {
-	App       Options
-	Host      string // Explicit startup target, ahead of recent hosts.
-	StatePath string // Empty disables connection history.
+	App          Options
+	Host         string        // Explicit startup target, ahead of recent hosts.
+	StatePath    string        // Empty disables connection history.
+	Settings     SettingsStore // Opened synchronously before the event loop; nil disables persistence.
+	SettingsFile string        // Display path, empty when storage is unavailable.
 
 	// Test hooks keep startup races and cleanup deadlines controllable.
 	openState       func(string) (*localstate.State, error)
@@ -41,12 +51,13 @@ type Shell struct {
 	portPreferences             map[string]portPreferences
 	// state is published by the initial loader before it closes
 	// stateOpened, and before its Post.
-	state        *localstate.State
-	stateOpened  chan struct{}
-	pending      []func(*localstate.State)
-	retired      sync.WaitGroup
-	teardownOnce sync.Once
-	teardownDone chan struct{}
+	state         *localstate.State
+	stateOpened   chan struct{}
+	pending       []func(*localstate.State)
+	retired       sync.WaitGroup
+	teardownOnce  sync.Once
+	teardownDone  chan struct{}
+	savedSettings localsettings.Snapshot
 }
 
 func NewShell(o ShellOptions) *Shell {
@@ -66,6 +77,11 @@ func NewShell(o ShellOptions) *Shell {
 		o.teardownTimeout = 8 * time.Second
 	}
 	s := &Shell{o: o, idle: defaultModel(), stateOpened: make(chan struct{}), teardownDone: make(chan struct{})}
+	if o.Settings != nil {
+		s.idle.Settings = settingsFromDisk(o.Settings.Snapshot())
+		s.idle.Settings.File = o.SettingsFile
+	}
+	s.savedSettings = settingsProjection(s.idle.Settings)
 	s.idle.Do = s.do
 	return s
 }
@@ -90,6 +106,9 @@ func (s *Shell) Start() {
 }
 
 func (s *Shell) AfterFrame() {
+	if !s.shutdown {
+		s.saveSettings()
+	}
 	if s.app != nil && !s.shutdown {
 		s.app.AfterFrame()
 	}
@@ -335,14 +354,26 @@ func (s *Shell) Shutdown() {
 	}
 }
 
-// Teardown gives all Apps and the state writer one shared deadline. It also
+// Teardown gives all Apps and local writers one shared deadline. It also
 // owns a state opened after Shutdown whose UI post will never be delivered.
 func (s *Shell) Teardown(timeout time.Duration) {
 	s.teardownOnce.Do(func() {
+		s.saveSettings()
+		ctx, cancel := context.WithTimeout(context.Background(), max(0, timeout))
 		pending, started, current := s.pending, s.started, s.app
 		go func() {
 			defer close(s.teardownDone)
+			defer cancel()
 			var cleanup sync.WaitGroup
+			if s.o.Settings != nil {
+				cleanup.Add(1)
+				go func() {
+					defer cleanup.Done()
+					if err := s.o.Settings.Close(ctx); err != nil {
+						s.logf("settings save failed (%T)", err)
+					}
+				}()
+			}
 			if current != nil {
 				cleanup.Add(1)
 				go func() {
@@ -362,7 +393,7 @@ func (s *Shell) Teardown(timeout time.Duration) {
 					for _, change := range pending {
 						change(s.state)
 					}
-					if err := s.state.Close(context.Background()); err != nil {
+					if err := s.state.Close(ctx); err != nil {
 						s.logf("local state save failed (%T)", err)
 					}
 				}

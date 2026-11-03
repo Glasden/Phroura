@@ -346,7 +346,7 @@ func TestNewAgentSession(t *testing.T) {
 		t.Errorf("actions %v, want %v", got, want)
 	}
 
-	m.Settings.Agents[1].Shown = false
+	m.Settings.Quick = []string{AgentClaude}
 	tt.Frame()
 	if _, ok := tt.Find(codex); ok {
 		t.Error("Codex's button shows with Codex hidden from the project row")

@@ -1,6 +1,8 @@
 package view
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/textsafe"
@@ -64,15 +66,14 @@ func sidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 	})
 }
 
-// group builds one project's sessions under its name and its agents'
-// one-click buttons, and its collapsed history (§9.13).
+// group builds one project's sessions, ordered quick buttons and collapsed history (§9.13).
 func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, menu []widget.MenuItem) {
 	tx := locales.In(c.Locale())
 	top := theme.Space(3)
 	if first {
 		top = theme.Space(1)
 	}
-	// The project's name, and a button for each agent shown on the rows,
+	// The project's name, and a button for each quick-area entry,
 	// lined up with the rows' … buttons. The header is Control high, with
 	// the room above it the same as before it lit up as the pointer came.
 	head := ui.Row(c.Key(groupHead{g.Project, g.Dir})).Margin(top-theme.Space(.5), 0, theme.Space(.5), 0).
@@ -98,15 +99,21 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, menu [
 				focused = browseProjectButton(c, t, m, g, hovered || *keys)
 			}
 			ui.Row(c).Gap(theme.Space(1)).AlignItems(ui.Center).Children(func() {
-				for _, a := range m.Settings.Agents {
-					if !a.Shown {
-						continue
+				for _, kind := range m.Settings.Quick {
+					a := Agent{Icon: icons.SquareTerminal}
+					label := tx.SidebarNewShellSession()
+					if kind != QuickShell {
+						i := slices.IndexFunc(m.Settings.Agents, func(a Agent) bool { return a.Kind == kind })
+						if i < 0 {
+							continue
+						}
+						a = m.Settings.Agents[i]
+						label = tx.SidebarNewAgentSession(a.Name)
 					}
-					label := tx.SidebarNewAgentSession(a.Name)
 					if m.NoTmux {
 						label = tx.SidebarNoTmuxDisabled()
 					}
-					b := widget.IconButton(c.Key("new-"+a.Kind), a.Icon, label, widget.Compact(), widget.Disabled(m.NoTmux)).
+					b := widget.IconButton(c.Key("new-"+kind), a.Icon, label, widget.Compact(), widget.Disabled(m.NoTmux)).
 						Shrink(0)
 					focused = focused || b.FocusVisible()
 					if !b.Hovered() && !b.Pressed() {

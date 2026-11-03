@@ -38,8 +38,8 @@ func TestAgentInfos(t *testing.T) {
 		}
 	}
 	want := []Agent{
-		{Kind: AgentClaude, Name: "Claude Code", Icon: icons.Claude, Shown: true, Command: "claude", Roots: "~/.claude"},
-		{Kind: AgentCodex, Name: "Codex", Icon: icons.OpenAI, Shown: true, Command: "codex --no-daemon", Roots: "~/.codex"},
+		{Kind: AgentClaude, Name: "Claude Code", Icon: icons.Claude, Command: "claude", Roots: "~/.claude"},
+		{Kind: AgentCodex, Name: "Codex", Icon: icons.OpenAI, Command: "codex --no-daemon", Roots: "~/.codex"},
 		// Listed for its settings and history, without a project-row button (ADR-0009).
 		{Kind: proto.AgentPi, Name: "pi", Icon: icons.Pi, Command: "pi", Roots: "~/.pi/agent"},
 	}
@@ -59,5 +59,17 @@ func TestAgentInfos(t *testing.T) {
 	}
 	if got := (Agent{Kind: proto.AgentPi}).ResumeCommand(); got != "pi --session {id}" {
 		t.Errorf("pi resume = %q", got)
+	}
+}
+
+func TestDefaultQuick(t *testing.T) {
+	want := []string{AgentClaude, AgentCodex}
+	if got := DefaultQuick(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("DefaultQuick = %v", got)
+	}
+	got := DefaultQuick()
+	got[0] = QuickShell
+	if !reflect.DeepEqual(DefaultQuick(), want) {
+		t.Fatal("DefaultQuick returned shared storage")
 	}
 }

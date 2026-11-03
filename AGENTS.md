@@ -39,6 +39,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `internal/deploy/` | helper 的部署（protocol §3）和"加入 PATH"。内嵌的构建在 `helperbin/bin/`，由 `scripts/build-helpers.sh` 生成、不进仓库；缺了照样能编译和测试，终端只检查不上传 |
 | `internal/chana/` | 通道 A 的终端侧：服务器上的 run 目录、token、streamlocal 监听，hello 和各方法的处理。展示交给 `Previewer` 这类接口 |
 | `internal/chanb/` | 通道 B 的终端侧：经 exec 起 `serve --stdio`、hello、自动订阅，serve 退出时退避重启并恢复订阅。快照经回调交给调用方 |
+| `internal/localsettings/` | 本机 `settings.json` 的纯存储：可选覆盖值、未知字段保留、防抖原子写入；默认值由 app 提供 |
 | `internal/app/` | 控制器：conn.Manager、会话标签和终端、通道 A、隧道、预览页，把状态写进 `view.Model`。窗口系统经 `Platform` 接口注入，测试用假的 |
 | `internal/ui/` | 界面：三栏、表单、确认卡片。逻辑要能在 Linux 上用 `ui.NewTester` 跑 |
 | `internal/ui/widget/` | 基础组件（DESIGN §9），只读主题 token。根 view 一律经过 `widget.Frame`：它设主题，并每帧建 toast 层，没有它弹出层和对话框的进出场不播放 |
