@@ -12,9 +12,6 @@ import (
 	"phroura/internal/ui/widget"
 )
 
-// now is the clock secretsSettings tells expiry by; tests set it.
-var now = time.Now
-
 // secretsSettings is the Secrets group (§11.2): the secrets saved on this
 // server, by their metadata only, each with a button deleting it. It
 // first says who can read them.
@@ -92,7 +89,7 @@ func secretRow(c *ui.Context, t *theme.Tokens, m *Model, sec SavedSecret, first 
 			if why := textsafe.Line(sec.Why, 300); why != "" {
 				para(c, why, t.Type.Small, t.Color.TextSecondary).MaxLines(2)
 			}
-			text(c, secretTimes(tx, c.Locale(), sec), t.Type.Caption, t.Color.TextMuted)
+			text(c, secretTimes(tx, c.Locale(), sec, c.Now()), t.Type.Caption, t.Color.TextMuted)
 		})
 		deleting := m.Settings.Secrets.Deleting == id
 		if widget.Button(c, widget.Secondary, tx.SettingsSecretDelete(), widget.Compact(), widget.Icon(icons.Trash2),
@@ -104,10 +101,10 @@ func secretRow(c *ui.Context, t *theme.Tokens, m *Model, sec SavedSecret, first 
 	})
 }
 
-// secretTimes says when a secret was saved and when it expires.
-func secretTimes(tx locales.Messages, locale string, sec SavedSecret) string {
+// secretTimes says when a secret was saved and when it expires, as of now.
+func secretTimes(tx locales.Messages, locale string, sec SavedSecret, now time.Time) string {
 	saved := day(locale, sec.Created) + " " + clock(locale, sec.Created)
-	left := sec.Expires.Sub(now())
+	left := sec.Expires.Sub(now)
 	switch {
 	case left <= 0:
 		return tx.SettingsSecretExpired(saved)

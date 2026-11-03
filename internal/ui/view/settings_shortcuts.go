@@ -96,9 +96,13 @@ func shortcutSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 				}
 				for i, f := range fixed {
 					settingsItem(c, t, i == 0, f.name, "", func() {
-						ui.Row(c).Gap(theme.Space(1.5)).Children(func() {
-							for _, k := range splitKeys(f.keys) {
-								kbd(c, t, k)
+						ui.Row(c).Gap(theme.Space(3)).Children(func() {
+							for _, combo := range splitKeys(f.keys) {
+								ui.Row(c).Gap(theme.Space(1)).Children(func() {
+									for _, part := range splitCombo(combo) {
+										kbd(c, t, part)
+									}
+								})
 							}
 						})
 					})
@@ -136,7 +140,9 @@ func shortcutRow(c *ui.Context, t *theme.Tokens, s *Settings, action string, fir
 		ui.Row(c).Gap(theme.Space(4)).AlignItems(ui.Center).Children(func() {
 			text(c, shortcutName(tx, action), t.Type.BodyStrong, t.Color.Text).Grow(1).Shrink(1).MinWidth(0)
 			if recording {
-				rec := ui.Row(c).Height(t.Height.Field).Padding(0, theme.Space(3)).Gap(theme.Space(2)).AlignItems(ui.Center).
+				// A key of its own: in the place of the keys, it must be a new
+				// element for AutoFocus to take the keys pressed.
+				rec := ui.Row(c.Key("recording")).Height(t.Height.Field).Padding(0, theme.Space(3)).Gap(theme.Space(2)).AlignItems(ui.Center).
 					Radius(t.Radius.Md).Border(1, t.Color.Text).Background(t.Color.Raised).Focusable().AutoFocus().
 					Label(tx.SettingsShortcutRecording(shortcutName(tx, action)))
 				rec.HandleInput(func(ev ui.InputEvent) bool {

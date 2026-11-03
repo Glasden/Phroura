@@ -3,6 +3,7 @@ package view
 import (
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -277,7 +278,7 @@ func portSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 			if s.portBad {
 				text(c, tx.SettingsPortInvalid(), t.Type.Small, t.Color.Danger)
 			}
-			para(c, tx.SettingsPortDefaults("22, 25, 53, 111, 631, 3306, 5432, 6379, 9200, 11211, 27017"), t.Type.Small, t.Color.TextMuted)
+			para(c, tx.SettingsPortDefaults(portList(DefaultIgnoredPorts)), t.Type.Small, t.Color.TextMuted)
 		})
 		ui.Column(c).Gap(theme.Space(3)).Children(func() {
 			sectionTitle(c, t, tx.SettingsMutedPorts(), tx.SettingsEveryServer(), nil)
@@ -295,6 +296,15 @@ func portSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 			})
 		})
 	})
+}
+
+// portList writes ports as "22, 25, 53".
+func portList(ports []int) string {
+	out := make([]string, len(ports))
+	for i, p := range ports {
+		out[i] = strconv.Itoa(p)
+	}
+	return strings.Join(out, ", ")
 }
 
 // ignoredChip is a port in a list, with a button taking it out; it reports

@@ -471,6 +471,7 @@ const (
 	fixClaudeHook  = "{\n  \"hooks\": [\n    {\n      \"type\": \"command\",\n      \"command\": \"$HOME/.phroura/bin/phroura hook claude\"\n    }\n  ]\n}"
 	fixCodexHooks  = "[\n  {\n    \"hooks\": [\n      {\n        \"type\": \"command\",\n        \"command\": \"/home/dev/.phroura/bin/phroura hook codex\",\n        \"timeout\": 3\n      }\n    ]\n  }\n]"
 	fixCodexNotify = "notify = [\"/home/dev/.phroura/bin/phroura\", \"hook\", \"codex\"]\n"
+	fixCodexRules  = "# phroura:managed: written by `phroura setup`; `phroura setup --remove` deletes it.\n# Lets phroura's agent commands reach the terminal's socket, which the Codex sandbox blocks.\nprefix_rule(\n    pattern = [\"phroura\", [\"ping\", \"preview\", \"wait\", \"cancel\", \"status\"]],\n    decision = \"allow\",\n    justification = \"phroura talks to the Phroura terminal over a Unix socket\",\n)\n"
 	fixAgentsBlock = "<!-- phroura:begin -->\n## Phroura\n\nThis terminal can show web pages and take private input for you.\nRun `phroura --help` for the commands.\n<!-- phroura:end -->\n"
 	fixSkill       = "---\nname: phroura\ndescription: Show web pages, screenshots and private input in the user's terminal.\n---\n\n# Phroura\n\nYou run in a terminal the user watches.\n\n- `phroura preview <url>` opens a page beside the terminal.\n- `phroura ping` checks the terminal is there.\n\nAdd `--json` for output a program reads.\n"
 )
@@ -547,6 +548,10 @@ func firstSetup() Setup {
 					}}),
 				fixTarget(codex, fixFile(AgentCodex, "notify", codex+"/config.toml", SetupComplete, nil,
 					[]SetupChange{{Op: proto.SetupOpDelete, Line: 1, Lines: 1, Text: fixCodexNotify}})),
+				fixTarget(codex, fixFile(AgentCodex, "rules", codex+"/rules/phroura.rules", SetupComplete, nil, []SetupChange{
+					{Op: proto.SetupOpRemove, Lines: 7, Text: fixCodexRules},
+					{Op: proto.SetupOpRmdir, Path: codex + "/rules"},
+				})),
 				fixTarget(codex, fixFile(AgentCodex, "docs", codex+"/AGENTS.md", SetupComplete, nil,
 					[]SetupChange{{Op: proto.SetupOpDelete, Line: 58, Lines: 6, Text: fixAgentsBlock}})),
 				fixTarget(pi, SetupFile{Agent: proto.AgentPi, Kind: "hooks", Path: pi + "/extensions/phroura.ts",

@@ -7792,14 +7792,14 @@ func (msgs Messages) AboutHelperPending() string {
 	return Catalog.Format(msgs.locale, "aboutHelperPending", nil)
 }
 
-// AboutHelperReady says "This build's"
+// AboutHelperReady says "Matches this build"
 // in the language the app shows.
 //
 // Settings, About: the helper's state when the server runs this build's
 // helper.
 func AboutHelperReady() string { return In(i18n.Locale()).AboutHelperReady() }
 
-// AboutHelperReady says "This build's"
+// AboutHelperReady says "Matches this build"
 // in the language of msgs.
 //
 // Settings, About: the helper's state when the server runs this build's

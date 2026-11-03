@@ -52,11 +52,16 @@ func (m *Model) openGroup(i int) {
 func settingsPage(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
 	l := t.Layout
-	// Esc goes back wherever the focus is. A window's shortcut takes a key
-	// last, after the focused element and an open picker's list; and no
-	// terminal is built on this page to want it.
+	// Esc goes back wherever the focus is; and no terminal is built on
+	// this page to want it. Recording a shortcut, it stops recording
+	// instead: the window's shortcuts take a key before the focused
+	// element's HandleInput, so the recording box never sees it.
 	if c.Shortcut(0, ui.KeyEscape) {
-		m.Page = PageMain
+		if m.Settings.recording != "" {
+			m.Settings.recording, m.Settings.recordNote = "", shortcutNote{}
+		} else {
+			m.Page = PageMain
+		}
 	}
 	width := l.Sidebar.Default
 	if m.Panes.Left > 0 {

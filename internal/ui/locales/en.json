@@ -1032,7 +1032,7 @@
   "@aboutHelperOffline": {"description": "Settings, About: the helper's state while no server is connected."},
   "aboutHelperPending": "Checking…",
   "@aboutHelperPending": {"description": "Settings, About: the helper's state while it is being checked."},
-  "aboutHelperReady": "This build's",
+  "aboutHelperReady": "Matches this build",
   "@aboutHelperReady": {"description": "Settings, About: the helper's state when the server runs this build's helper."},
   "aboutHelperDeploying": "Uploading, {percent}%",
   "@aboutHelperDeploying": {"description": "Settings, About: the helper's state while this build's is uploaded.", "placeholders": {"percent": {"type": "int", "example": "40"}}},

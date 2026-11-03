@@ -20,6 +20,10 @@ const (
 	MaxMaxRetry     = 300
 )
 
+// DefaultIgnoredPorts are always ignored (§9.11.6): infrastructure
+// services, rarely a development preview.
+var DefaultIgnoredPorts = []int{22, 25, 53, 111, 631, 3306, 5432, 6379, 9200, 11211, 27017}
+
 // Permission is a channel A method whose level the user sets (protocol
 // §5.3, §11.2).
 type Permission struct {
@@ -246,6 +250,39 @@ const (
 	noteReserved
 	noteTaken
 )
+
+// NormalizeShortcuts is m with a key for each of ShortcutActions: m's
+// where the Shortcuts group could have recorded it, the default where m
+// has none or one it would have refused (§9.17): unusable, the terminal's,
+// or another action's already. Of two actions with one key, the one the
+// user set goes back to its default, the later first.
+func NormalizeShortcuts(m map[string]KeyCombo) map[string]KeyCombo {
+	def := DefaultShortcuts()
+	out := DefaultShortcuts()
+	for _, a := range ShortcutActions {
+		if k, ok := m[a]; ok && k.usable() && k.reserved() == reservedNone {
+			out[a] = k
+		}
+	}
+	// Each pass puts one more action back to its default, so it ends.
+	for clash := true; clash; {
+		clash = false
+		for i, a := range ShortcutActions {
+			for _, b := range ShortcutActions[i+1:] {
+				if out[a] != out[b] {
+					continue
+				}
+				for _, x := range []string{b, a} {
+					if out[x] != def[x] {
+						out[x], clash = def[x], true
+						break
+					}
+				}
+			}
+		}
+	}
+	return out
+}
 
 // ShortcutFor returns the key of action: the user's, or the default.
 func (s *Settings) ShortcutFor(action string) KeyCombo {

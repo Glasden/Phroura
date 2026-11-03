@@ -1,6 +1,7 @@
 package view
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -364,7 +365,9 @@ func statusSheet(c *ui.Context, t *theme.Tokens, m *Model) {
 	})
 }
 
-func TestReferenceScreens(t *testing.T) { runScreens(t, screens) }
+func TestReferenceScreens(t *testing.T) {
+	runScreens(t, append(slices.Clone(screens), settingsScreens...))
+}
 
 // runScreens renders screens in every environment, checks the text each
 // must show and saves them (uitest.Save).
