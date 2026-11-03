@@ -11,95 +11,29 @@
 //	drive [-sock path] type <text>
 //	drive [-sock path] key <key>            (as menu accelerators: Enter, CmdOrCtrl+A)
 //	drive [-sock path] act <key> <action>   (an element's Key, e.g. press)
+//	drive [-sock path] click <selector>     (key:<key> or label:<complete label>)
 //	drive [-sock path] call <method> [json-params]
 //
 // The socket defaults to $MYGO_AUTOMATION.
 package main
 
 import (
-	"bufio"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"net"
 	"os"
+	"strconv"
 	"strings"
 	"time"
+
+	"phroura/internal/drive"
 )
-
-type client struct {
-	conn net.Conn
-	r    *bufio.Reader
-	id   int
-}
-
-type rpcError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
-func (e *rpcError) Error() string { return e.Code + ": " + e.Message }
-
-func (c *client) call(method string, params any) (json.RawMessage, error) {
-	c.id++
-	req := map[string]any{"id": c.id, "method": method}
-	if params != nil {
-		req["params"] = params
-	}
-	line, err := json.Marshal(req)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := c.conn.Write(append(line, '\n')); err != nil {
-		return nil, err
-	}
-	answer, err := c.r.ReadBytes('\n')
-	if err != nil {
-		return nil, err
-	}
-	var res struct {
-		Result json.RawMessage `json:"result"`
-		Error  *rpcError       `json:"error"`
-	}
-	if err := json.Unmarshal(answer, &res); err != nil {
-		return nil, err
-	}
-	if res.Error != nil {
-		return nil, res.Error
-	}
-	return res.Result, nil
-}
-
-type node struct {
-	ID     string   `json:"id"`
-	Role   string   `json:"role"`
-	Key    any      `json:"key,omitempty"`
-	Label  string   `json:"label,omitempty"`
-	Value  string   `json:"value,omitempty"`
-	States []string `json:"states,omitempty"`
-	Bounds *struct {
-		X, Y, Width, Height float64
-	} `json:"bounds,omitempty"`
-}
-
-func (c *client) tree() ([]node, error) {
-	raw, err := c.call("tree", nil)
-	if err != nil {
-		return nil, err
-	}
-	var t struct {
-		Nodes []node `json:"nodes"`
-	}
-	err = json.Unmarshal(raw, &t)
-	return t.Nodes, err
-}
 
 func main() {
 	sock := flag.String("sock", os.Getenv("MYGO_AUTOMATION"), "automation socket")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: drive [-sock path] windows|tree|wait-text|capture|idle|type|key|act|call ...")
+		fmt.Fprintln(os.Stderr, "usage: drive [-sock path] windows|tree|wait-text|capture|idle|type|key|act|click|call ...")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -113,20 +47,6 @@ func main() {
 	}
 }
 
-func dial(sock string, wait time.Duration) (*client, error) {
-	deadline := time.Now().Add(wait)
-	for {
-		conn, err := net.Dial("unix", sock)
-		if err == nil {
-			return &client{conn: conn, r: bufio.NewReaderSize(conn, 1<<20)}, nil
-		}
-		if time.Now().After(deadline) {
-			return nil, err
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-}
-
 func run(sock, cmd string, args []string) error {
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	timeout := fs.Duration("timeout", 60*time.Second, "how long to wait")
@@ -135,11 +55,11 @@ func run(sock, cmd string, args []string) error {
 
 	// The app may still be starting: wait for its socket as long as the
 	// command waits.
-	c, err := dial(sock, *timeout)
+	c, err := drive.Dial(sock, *timeout)
 	if err != nil {
 		return err
 	}
-	defer c.conn.Close()
+	defer c.Close()
 
 	need := func(n int) error {
 		if len(args) < n {
@@ -151,65 +71,56 @@ func run(sock, cmd string, args []string) error {
 	case "windows":
 		return printCall(c, "windows", nil)
 	case "tree":
-		nodes, err := c.tree()
+		tree, err := c.Tree()
 		if err != nil {
 			return err
 		}
-		for _, n := range nodes {
-			fmt.Printf("%-10s key=%v label=%q value=%q states=%v\n", n.Role, n.Key, n.Label, n.Value, n.States)
+		for _, n := range tree.Nodes {
+			fmt.Printf("%-10s key=%v label=%q value=%q states=%v\n", n.Role, cliKey(n), n.Label, n.Value, n.States)
 		}
 		return nil
 	case "wait-text":
 		if err := need(1); err != nil {
 			return err
 		}
-		return waitText(c, args[0], *timeout)
+		n, err := c.WaitText(args[0], *timeout)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("found %s key=%v label=%q value=%q\n", n.Role, cliKey(n), n.Label, n.Value)
+		return nil
 	case "capture":
 		if err := need(1); err != nil {
 			return err
 		}
-		c.call("idle", map[string]any{"timeout": 5000})
-		raw, err := c.call("capture", nil)
+		width, height, err := c.CaptureFile(args[0])
 		if err != nil {
 			return err
 		}
-		var img struct {
-			PNG           string `json:"png"`
-			Width, Height int
-		}
-		if err := json.Unmarshal(raw, &img); err != nil {
-			return err
-		}
-		data, err := base64.StdEncoding.DecodeString(img.PNG)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(args[0], data, 0o644); err != nil {
-			return err
-		}
-		fmt.Printf("captured %s (%dx%d)\n", args[0], img.Width, img.Height)
+		fmt.Printf("captured %s (%dx%d)\n", args[0], width, height)
 		return nil
 	case "idle":
-		_, err := c.call("idle", map[string]any{"timeout": timeout.Milliseconds()})
-		return err
+		return c.Idle(*timeout)
 	case "type":
 		if err := need(1); err != nil {
 			return err
 		}
-		_, err := c.call("input", map[string]any{"events": []any{map[string]any{"type": "text", "text": args[0]}}})
-		return err
+		return c.Type(args[0])
 	case "key":
 		if err := need(1); err != nil {
 			return err
 		}
-		_, err := c.call("input", map[string]any{"events": []any{map[string]any{"type": "key", "key": args[0]}}})
-		return err
+		return c.PressKey(args[0])
 	case "act":
 		if err := need(2); err != nil {
 			return err
 		}
-		_, err := c.call("act", map[string]any{"key": args[0], "action": args[1]})
-		return err
+		return act(c, args[0], args[1])
+	case "click":
+		if err := need(1); err != nil {
+			return err
+		}
+		return click(c, args[0])
 	case "call":
 		if err := need(1); err != nil {
 			return err
@@ -225,43 +136,68 @@ func run(sock, cmd string, args []string) error {
 	return fmt.Errorf("unknown command %q", cmd)
 }
 
-func printCall(c *client, method string, params any) error {
-	raw, err := c.call(method, params)
-	if err != nil {
+func printCall(c *drive.Client, method string, params any) error {
+	var raw json.RawMessage
+	if err := c.Call(method, params, &raw); err != nil {
 		return err
 	}
 	fmt.Println(string(raw))
 	return nil
 }
 
-// waitText polls the tree until an element's label or value contains text.
-func waitText(c *client, text string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	var last []node
-	for {
-		nodes, err := c.tree()
-		var rerr *rpcError
-		if err != nil && !errors.As(err, &rerr) {
+// cliKey preserves the old CLI's %v rendering, including <nil> for absent keys.
+func cliKey(n drive.Node) any {
+	var key any
+	json.Unmarshal(n.Key, &key)
+	return key
+}
+
+// integerKey is a fallback: a numeric-looking string key takes precedence.
+func integerKey(text string) (int, bool) {
+	key, err := strconv.Atoi(text)
+	return key, err == nil
+}
+
+func act(c *drive.Client, key, action string) error {
+	err := c.ActKey(key, action, nil)
+	var protocolError *drive.Error
+	if errors.As(err, &protocolError) && protocolError.Code == "no_element" {
+		if number, ok := integerKey(key); ok {
+			return c.ActKey(number, action, nil)
+		}
+	}
+	return err
+}
+
+func parseSelector(text string) (drive.Selector, error) {
+	kind, value, ok := strings.Cut(text, ":")
+	if ok {
+		switch kind {
+		case "key":
+			return drive.ByKey(value), nil
+		case "label":
+			return drive.ByLabel(value), nil
+		}
+	}
+	return drive.Selector{}, fmt.Errorf("invalid selector %q: want key:<key> or label:<complete label>", text)
+}
+
+func click(c *drive.Client, text string) error {
+	selector, err := parseSelector(text)
+	if err != nil {
+		return err
+	}
+	kind, value, _ := strings.Cut(text, ":")
+	if number, ok := integerKey(value); kind == "key" && ok {
+		tree, err := c.Tree()
+		if err != nil {
 			return err
 		}
-		for _, n := range nodes {
-			if strings.Contains(n.Label, text) || strings.Contains(n.Value, text) {
-				fmt.Printf("found %s key=%v label=%q value=%q\n", n.Role, n.Key, n.Label, n.Value)
-				return nil
-			}
+		// Resolve the fallback before Click. A click error after finding the
+		// string key must not accidentally target an unrelated integer key.
+		if len(tree.Find(selector)) == 0 {
+			selector = drive.ByKey(number)
 		}
-		if nodes != nil {
-			last = nodes
-		}
-		if time.Now().After(deadline) {
-			var labels []string
-			for _, n := range last {
-				if n.Label != "" {
-					labels = append(labels, n.Label)
-				}
-			}
-			return fmt.Errorf("no element shows %q after %v; labels: %q", text, timeout, labels)
-		}
-		time.Sleep(500 * time.Millisecond)
 	}
+	return c.Click(selector)
 }
