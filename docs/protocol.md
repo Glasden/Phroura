@@ -393,6 +393,9 @@ agent 识别规则（实现可扩展，至少包含）：
 }
 ```
 
+- **选哪个预览**：`previewId` 是 `preview.open` 返回过的 ID，指向它打开或复用的那个标签；标签已关闭，或者 ID 来自已经结束的连接，返回 `not_found`。`url` 先按 `preview.open` 打开（`reload` 为 true，`portWait` 为 0，标题用默认的），再截它，权限也按 `preview.open` 先判一次。两者都不给时，取 origin 解析到的会话里最近一次由 agent 打开或复用的、还开着的预览；会话解析不到或没有这样的预览，返回 `not_found`。三者都不改变用户选中的标签（§5.6）。
+- **本会话打开的**：该标签由同一个已验证会话的 agent 打开（标签的归属不随 URL 跳转改变）。用户开的标签、别的会话的标签、未归属的标签都不算。"回环地址"看截图时页面的实际 URL 的 host（§5.5 的定义）；经隧道加载的页面实际 host 是 `localhost`。
+- `out` 必须是绝对路径、以 `.png` 结尾，所在目录必须已经存在，否则 `invalid_params` / `not_found`；文件已存在时覆盖。默认目录 `~/.phroura/shots/` 不存在时由终端创建。
 - v1 只截可见视口（`WebView.CapturePage`）。整页截图、指定视口尺寸留给 v2。
 - 页面不在可见的标签里（标签在后台、右栏收起、会话不可见）时照样截图，不切换标签、不展开右栏：终端把它临时挂在不透明的界面元素下面，按右栏的尺寸排版，截完拆掉（S2，`spikes/02-background-web`）。窗口最小化或被别的窗口挡住不影响截图。
 - `scale` 是 PNG 的宽度除以视口的 DIP 宽度；`width`、`height` 是 PNG 的设备像素尺寸。
@@ -439,15 +442,15 @@ agent 识别规则（实现可扩展，至少包含）：
 
 ```jsonc
 // tunnel.open params
-{"remotePort": 8000, "remoteHost": "127.0.0.1", "localPort": 8000, "wait": 0}  // remoteHost 默认 127.0.0.1，localPort 可选
+{"remotePort": 8000, "remoteHost": "localhost", "localPort": 8000, "wait": 0}  // remoteHost 默认 localhost，localPort 可选
 // tunnel.open result
-{"id": "tn_2", "remoteHost": "127.0.0.1", "remotePort": 8000, "localPort": 8000, "created": true, "warnings": []}
+{"id": "tn_2", "remoteHost": "localhost", "remotePort": 8000, "localPort": 8000, "created": true, "warnings": []}
 
 // tunnel.list params
 {}
 // tunnel.list result
 {"tunnels": [{
-  "id": "tn_2", "remoteHost": "127.0.0.1", "remotePort": 8000, "localPort": 8000,
+  "id": "tn_2", "remoteHost": "localhost", "remotePort": 8000, "localPort": 8000,
   "createdBy": "agent",     // "agent" | "user" | "auto"（自动检测到端口后建立）
   "session": "ph-web-1",    // 创建它的会话；用户建的为 null
   "connections": 2          // 当前活跃连接数
@@ -456,11 +459,16 @@ agent 识别规则（实现可扩展，至少包含）：
 // tunnel.close params（二选一）
 {"id": "tn_2"}
 {"remotePort": 8000}
-// tunnel.close result
-{}
+// tunnel.close result：关掉的隧道
+{"id": "tn_2"}
 ```
 
-- `tunnel.open`：`remoteHost` 是回环地址时为 `auto`，否则 `confirm`（`grantKey` 为 `remoteHost`）。
+- `tunnel.open`：`remoteHost` 是回环地址时为 `auto`，否则 `confirm`（`grantKey` 为规范化后的 `remoteHost`）。
+- `remoteHost` 是字面 IP 或主机名（ASCII 字母、数字、连字符组成的标签，不查询 DNS），ASCII 小写并去掉一个尾点；`0.0.0.0`、`::` 按 `127.0.0.1`、`::1` 连接。默认 `localhost`：和 `preview.open`、端口面板用同一条隧道，服务器在 `127.0.0.1` 和 `::1` 之间换了监听地址也能跟上。结果里的 `remoteHost` 是规范化后的写法。
+- 同一个"规范化 host + 远端端口"已有隧道时直接复用（`created: false`），不论是谁建的；`localPort` 和已有隧道的本地端口不同时加 warning。新建时本地端口优先用 `localPort`（没给就用远端端口号），被占用就换随机端口并加 warning，和 `preview.open` 一样。
+- 建立前先试连一次远端端口，连不上返回 `port_not_listening`。
+- `tunnel.list` 列出这条连接上的全部隧道，包括用户和自动建的。
+- `tunnel.close` 按 `remotePort` 关闭时，匹配到多条（比如 `localhost:8000` 和 `10.0.3.12:8000`）返回 `ambiguous`，`data.ids` 是候选的 ID；改用 `id`。没有匹配返回 `not_found`。"本会话 agent 建的"指隧道由 agent 建立、记下的会话就是这次调用解析到的已验证会话；其余情形默认 `confirm`，不提供"本会话总是允许"（没有 `grantKey`）。
 - **生命周期**：agent 建的隧道在远端端口停止监听（通道 B `ports.changed`）**10 分钟**后自动关闭，时长可配置。
 - **重连**：SSH 重连期间保留本地监听和隧道 ID，所以 WebView 里的 URL 重连后仍然有效。断线期间进来的连接直接关闭。
 
@@ -527,6 +535,10 @@ agent 识别规则（实现可扩展，至少包含）：
 
 - 终端先显示卡片（含 `why` 和"选择文件"按钮），**用户点按钮后**才弹系统文件对话框；不自动弹出模态对话框，以免抢焦点。
 - 文件名冲突时追加 `-1`、`-2`……；单次总大小超过 200 MB 时需要额外确认。
+- 参数：`why` 1–500 字符；`accept` 最多 20 项，每项是点加 1–16 个 ASCII 字母、数字、`_`、`+`、`-`（如 `.png`），只用来设对话框的文件类型，终端不强制；`dest` 是绝对路径（helper 把相对路径按工作目录解析）。
+- `dest` 必须是已经存在的目录，helper 发送前先检查，终端上传前再查一次，不存在返回 `not_found`；终端不替 agent 建目录。默认目录不存在时由终端创建，日期取终端本机的日期。
+- 文件逐个上传，以独占方式新建目标文件（已存在就换下一个后缀），不覆盖服务器上已有的文件。上传期间卡片留着显示进度，用户可以取消；上传失败时卡片显示原因、删掉这次已经传上去的文件，用户可以重新选择。全部传完才算用户完成了请求；请求在上传期间被取消或过期时，同样删掉已经传上去的文件。
+- `files` 按用户选择的顺序排列，`name` 是服务器上的文件名（可能带了后缀），`size` 是字节数。
 
 ---
 
@@ -586,7 +598,8 @@ agent 识别规则（实现可扩展，至少包含）：
 ```
 
 - 写入后显示提示："<会话名> 的 agent 写入了剪贴板：<label>（N 个字符）"；没有 label 时只显示字符数。提示里不显示正文，也不发系统通知（正文可能含有口令，系统通知会留在通知中心里）。
-- 限流：每个会话每 10 秒最多 1 次。
+- 参数：`text` 是非空的合法 UTF-8，按 UTF-8 编码不超过 256 KiB（262144 字节）；`label` 可选，不超过 100 字符。超出返回 `invalid_params`。N 按 Unicode 字符计。
+- 限流：每个会话（解析不到会话时按 origin key）每 10 秒最多 1 次，超出返回 `rate_limited`，`data.retryAfter` 是还要等的秒数（向上取整）。这条另算，展示类 `auto` 的每分钟 30 次照样适用。
 
 ---
 
@@ -601,6 +614,8 @@ agent 识别规则（实现可扩展，至少包含）：
 
 - 终端窗口在前台、且该会话的标签页可见 → 应用内提示；否则 → Windows 系统通知。
 - 同一会话 5 秒内的多条通知合并显示。
+- 参数：`body` 必填，1–1000 字符；`title` 可选，不超过 100 字符；都不能是空白。`shown` 是终端实际的去向：`inapp`、`system`；`suppressed` 表示终端决定不显示，目前没有这种情形，留给以后的勿扰设置，CLI 照样按成功处理。
+- 解析不到会话的通知照样显示，系统通知的标题是"Phroura"。
 
 ---
 
@@ -986,19 +1001,19 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 |---|---|---|
 | `phroura ping` | `ping` | ✓ |
 | `phroura preview <端口\|URL> [--title T] [--port-wait S] [--wait S] [--no-reload]` | `preview.open` | ✓ |
-| `phroura screenshot [<端口\|URL\|previewId>] [--delay MS] [--out PATH]` | `preview.screenshot` | ✓ |
+| `phroura screenshot [<端口\|URL\|previewId>] [--delay MS] [--out PATH] [--wait S]` | `preview.screenshot` | ✓ |
 | `phroura open <路径[:行[:列]]>` | `file.open` | ✓ |
 | `phroura diff [<路径>] [--base REV] [--staged]` | `diff.open` | ✓ |
-| `phroura tunnel open <端口> [--local P] [--host H]` | `tunnel.open` | ✓ |
+| `phroura tunnel open <端口> [--local P] [--host H] [--wait S]` | `tunnel.open` | ✓ |
 | `phroura tunnel list` | `tunnel.list` | ✓ |
-| `phroura tunnel close <id\|端口>` | `tunnel.close` | ✓ |
+| `phroura tunnel close <id\|端口> [--wait S]` | `tunnel.close` | ✓ |
 | `phroura secret request <NAME>... --why "…" [--multiline] [--global] [--ttl S]` | `secret.request` | ✓ |
-| `phroura pick --why "…" [--multiple] [--accept .png,.jpg] [--dest DIR]` | `file.pick` | ✓ |
+| `phroura pick --why "…" [--multiple] [--accept .png,.jpg] [--dest DIR] [--wait S]` | `file.pick` | ✓ |
 | `phroura download <路径> [--open]` | `file.download` | ✓ |
 | `phroura wait [<requestId>] [--timeout S]` | `request.wait` | ✓ |
 | `phroura cancel [<requestId>]` | `request.cancel` | ✓ |
 | `phroura copy [<文本>] [--label L]`（不给文本则读 stdin） | `clipboard.write` | ✓ |
-| `phroura notify <内容> [--title T] [--level L]` | `notify` | ✓ |
+| `phroura notify <内容>... [--title T] [--level L]`（多个参数用空格连起来） | `notify` | ✓ |
 | `phroura status <state> [--message M]` | `session.status` | ✓ |
 | `phroura hook claude\|codex\|pi` | `session.status` | ✓（不在线也退出码 0） |
 | `phroura secret run <NAME>... [--scope S] [--no-redact] -- <cmd> [args…]` | 本地执行 | ✗ |
@@ -1010,7 +1025,11 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 | `phroura serve --stdio [--tmux-socket PATH]` | 通道 B（终端内部使用） | — |
 
 - `version --json` 输出 `{"version": "0.1.0", "protocol": 1, "sha256": "<十六进制>"}`。`sha256` 是正在运行的可执行文件（`/proc/self/exe`）的哈希，终端部署时用它判断服务器上的 helper 是不是内嵌的那份（§3）；读不了时为空字符串。
-- 需要用户操作的命令，CLI 默认传 `wait: 60`，`--wait S` 可以覆盖。`preview` 也默认传 60：目标是否需要确认取决于终端的设置（§5.3），CLI 无从得知；不需要确认时终端忽略 `wait`。
+- 需要用户操作的命令，CLI 默认传 `wait: 60`，`--wait S` 可以覆盖。`preview` 也默认传 60：目标是否需要确认取决于终端的设置（§5.3），CLI 无从得知；不需要确认时终端忽略 `wait`。`screenshot`、`tunnel open`、`tunnel close` 同理。
+- `screenshot` 的目标：形如 `pv_<数字>` 的是 `previewId`，其余按 `preview` 的目标规范成 URL；`--out` 的相对路径按工作目录解析。
+- `tunnel close` 的参数：形如 `tn_<数字>` 的是 `id`，1–65535 的数字是 `remotePort`。
+- `pick --accept` 用逗号分隔，没写点的补上点（`png,jpg` 等于 `.png,.jpg`）；`--dest` 的相对路径按工作目录解析。
+- `copy` 不给文本时读 stdin 直到 EOF，原样发送，不去掉末尾的换行；超过 256 KiB 就不发，报参数错误。
 - 所有在线命令都支持 `--json`：stdout 原样输出 JSON-RPC 的 `result`。
 
 ### 7.2 输出
@@ -1031,6 +1050,25 @@ opened http://localhost:5173/ in phroura (pv_3); tunnel remote:5173 -> local:517
 
 $ phroura screenshot
 saved /home/u/.phroura/shots/20261031-203000-pv_3.png (2560x1600 @2x)
+
+$ phroura tunnel open 8000
+tunnel tn_2: local 8000 -> remote localhost:8000
+
+$ phroura tunnel list
+tn_2  local 8000 -> localhost:8000  agent ph-web-1  2 connections
+tn_3  local 15432 -> 10.0.3.12:5432  user  0 connections
+
+$ phroura tunnel close 8000
+closed tn_2
+
+$ phroura pick --why "需要设计稿" --accept .png
+uploaded /home/u/.phroura/uploads/20261031/design.png (482133 bytes)
+
+$ phroura copy "postgres://…" --label "数据库连接串"
+copied 13 characters to the clipboard
+
+$ phroura notify "测试全部通过" --level success
+notified (system)
 
 $ phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
 phroura: waiting for user (rq_7). If this command is killed by a timeout, run: phroura wait rq_7

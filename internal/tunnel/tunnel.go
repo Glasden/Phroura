@@ -6,10 +6,8 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/netip"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -35,33 +33,11 @@ type target struct {
 func NormalizeHost(host string) (string, error) { return normalizeHost(host) }
 
 func normalizeHost(host string) (string, error) {
-	host = strings.TrimSuffix(strings.ToLower(host), ".")
-	if host == "localhost" {
-		return host, nil
+	h, err := proto.NormalizeHost(host)
+	if err != nil {
+		return "", err
 	}
-	if ip, err := netip.ParseAddr(host); err == nil && ip.Zone() == "" {
-		if ip.IsUnspecified() {
-			if ip.Is4() {
-				return "127.0.0.1", nil
-			}
-			return "::1", nil
-		}
-		return ip.String(), nil
-	}
-	if len(host) == 0 || len(host) > 253 {
-		return "", proto.Errorf(proto.CodeInvalidParams, "invalid host")
-	}
-	for _, label := range strings.Split(host, ".") {
-		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-			return "", proto.Errorf(proto.CodeInvalidParams, "invalid host")
-		}
-		for _, ch := range label {
-			if !(ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '-') {
-				return "", proto.Errorf(proto.CodeInvalidParams, "invalid host")
-			}
-		}
-	}
-	return host, nil
+	return h, nil
 }
 
 // portRetry is how often a port that is not listening yet is tried again
