@@ -58,16 +58,21 @@ func (m *Model) peeking() *Request {
 func drawer(c *ui.Context, t *theme.Tokens, m *Model, mode drawerState) {
 	d := t.Drawer
 	_, wh := c.Size()
-	h := d.BarHeight
-	switch mode {
-	case drawerPeek:
-		h = d.PeekHeight
-	case drawerExpanded:
-		h = (wh - t.Layout.TitleBar - t.Layout.StatusBar) * d.ExpandedFraction
-	}
-	box := ui.Column(c.Key("drawer")).Absolute().Left(0).Right(0).Bottom(0).Height(h).
+	expanded := (wh - t.Layout.TitleBar - t.Layout.StatusBar) * d.ExpandedFraction
+	box := ui.Column(c.Key("drawer")).Absolute().Left(0).Right(0).Bottom(0).
 		Radius(d.Radius, d.Radius, 0, 0).Background(d.Background).Clip().
 		Transition(ui.ElementTransition{Duration: t.Motion.Drawer.Duration, Ease: t.Motion.Drawer.Ease, Size: true})
+	switch mode {
+	case drawerPeek:
+		// PeekHeight, or as high as a taller card, as a private input's
+		// with its scope and its buttons, up to the expanded height, past
+		// which the card scrolls (§3.1): its buttons must not be cut off.
+		box = box.MinHeight(d.PeekHeight).MaxHeight(max(expanded, d.PeekHeight))
+	case drawerExpanded:
+		box = box.Height(expanded)
+	default:
+		box = box.Height(d.BarHeight)
+	}
 	// Esc collapses it (§9.9) unless the terminal has the focus: a shortcut
 	// of the window's comes before the terminal's keys (mygo's terminal
 	// plugin), and would take the Esc that interrupts the agent. So it is
@@ -79,8 +84,10 @@ func drawer(c *ui.Context, t *theme.Tokens, m *Model, mode drawerState) {
 	d.Elevation.Apply(box).Children(func() {
 		switch mode {
 		case drawerPeek:
-			ui.Box(c.Key("peek")).Padding(theme.Space(2)).Children(func() {
-				requestCard(c, t, m, m.peeking(), cardPeek)
+			ui.Scroll(c.Key("peek")).Shrink(1).MinHeight(0).Children(func() {
+				ui.Box(c).Padding(theme.Space(2)).Children(func() {
+					requestCard(c, t, m, m.peeking(), cardPeek)
+				})
 			})
 		case drawerExpanded:
 			activityPane(c, t, m, false)

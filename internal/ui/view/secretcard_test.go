@@ -132,3 +132,55 @@ func TestSecretSaving(t *testing.T) {
 		t.Errorf("saved again while saving: %v", got)
 	}
 }
+
+// TestSecretCardPeeksWhole checks that the drawer peeking with a private
+// input's card, taller than a confirmation's, grows to show it whole in a
+// window 900 high: its main button above the status bar, not cut off
+// (§3.1).
+func TestSecretCardPeeksWhole(t *testing.T) {
+	tx := locales.In("en")
+	for _, tc := range []struct{ id, button string }{
+		{"secret", tx.SecretSave()}, {"secret-failed", tx.SecretRetry()}, {"secret-key", tx.SecretSave()},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			tt, m, tok := run(t, func(now time.Time) *Model {
+				m := mainModel(t, "en", now, false)
+				for _, r := range cardRequests("en", now) {
+					if r.ID == tc.id {
+						m.Pending = []Request{r}
+					}
+				}
+				return m
+			})
+			tt.Frame()
+			tt.Advance(time.Second)
+			tt.Frame()
+			if m.peeking() == nil || !tt.HasText(tx.CardLater()) {
+				t.Fatal("the drawer does not peek")
+			}
+			r, ok := tt.Find(tc.button)
+			if !ok {
+				t.Fatalf("no %q: %v", tc.button, tt.Texts())
+			}
+			if bottom := r.Y + r.H; bottom > 900-tok.Layout.StatusBar {
+				t.Fatalf("%q ends at %v, under the status bar at %v", tc.button, bottom, 900-tok.Layout.StatusBar)
+			}
+		})
+	}
+}
+
+// peekScreens are the drawer peeking with cards taller than a
+// confirmation's, which it grows to show whole (§3.1).
+var peekScreens = []screen{
+	{name: "peek-secret", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.Pending = []Request{cardRequests(l, now)[slices.IndexFunc(cardRequests(l, now), func(r Request) bool { return r.ID == "secret" })]}
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{"ATLAS_STAGING_DB_USER", tx.SecretSave(), tx.CardLater()}
+		}},
+}
+
+func TestPeekScreens(t *testing.T) { runScreens(t, peekScreens) }
