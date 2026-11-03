@@ -381,7 +381,13 @@ func statusSheet(c *ui.Context, t *theme.Tokens, m *Model) {
 }
 
 func TestReferenceScreens(t *testing.T) {
-	runScreens(t, append(slices.Clone(screens), settingsScreens...))
+	runScreens(t, referenceScreens())
+}
+
+// referenceScreens are the screens of docs/screens: those TestReferenceScreens
+// draws, and the window of e2e_test.go shows and lists.
+func referenceScreens() []screen {
+	return append(slices.Clone(screens), settingsScreens...)
 }
 
 // runScreens renders screens in every environment, checks the text each

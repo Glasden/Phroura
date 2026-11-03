@@ -31,7 +31,8 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 |---|---|
 | `cmd/phroura/` | 终端应用入口，目标平台 windows/amd64。`rsrc_windows_amd64.syso` 是应用图标，由 `scripts/appicon/build.py` 生成，不要手改 |
 | `cmd/phroura-helper/` | helper 入口，目标平台 linux/amd64、linux/arm64，`CGO_ENABLED=0`；部署到服务器后叫 `phroura` |
-| `cmd/drive/` | mygo automation socket 的命令行客户端（元素树、等文字、输入、截图），给 `-e2e` 构建和参考界面窗口用；和被驱动的程序在同一台 Windows 上运行 |
+| `cmd/drive/` | mygo automation socket 的命令行客户端（元素树、等文字、点击、输入、截图），手动驱动 `-e2e` 构建和参考界面窗口；和被驱动的程序在同一台 Windows 上运行 |
+| `internal/drive/` | automation 的客户端库：元素树、选择器、输入、截图，以及起被测程序（独立的 socket、收集日志、关窗）。`cmd/drive` 和 e2e 场景都用它 |
 | `internal/proto/` | 通道 A/B 的消息类型、错误码、NDJSON 编解码。协议在代码里只有这一份实现 |
 | `internal/sshx/` | 单次 SSH 拨号：读 `~/.ssh/config`、ssh-agent、known_hosts、keepalive、口令缓存，错误分成可重试和不可重试（`Retryable`） |
 | `internal/conn/` | 连接管理：首次连接与断线重连的状态机、退避、停止条件（ADR-0005）。不依赖界面，重连后的恢复由调用方做 |
@@ -45,7 +46,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `internal/ui/` | 界面：三栏、表单、确认卡片。逻辑要能在 Linux 上用 `ui.NewTester` 跑 |
 | `internal/ui/widget/` | 基础组件（DESIGN §9），只读主题 token。根 view 一律经过 `widget.Frame`：它设主题，并每帧建 toast 层，没有它弹出层和对话框的进出场不播放 |
 | `internal/ui/uitest/` | 无窗口界面测试的夹具：经 `widget.Frame`、注册内嵌字体、深浅两种模式 × 三种语言；设了 `PHROURA_SHOTS` 就把截图写进那个目录 |
-| `internal/ui/view/` | 窗口的各个视图（标题栏、三栏、抽屉、卡片、状态条、设置页），只画 `Model`，用户的决定经 `Model.Do` 送出。参考界面截图和它们的夹具也在这里 |
+| `internal/ui/view/` | 窗口的各个视图（标题栏、三栏、抽屉、卡片、状态条、设置页），只画 `Model`，用户的决定经 `Model.Do` 送出。参考界面截图和它们的夹具也在这里；`e2e/` 是参考界面窗口在 Windows 上的场景（焦点、按键、全部画面的截图） |
 | `internal/ui/locales/` | 界面文字的目录（`en.json` 为源、`zh-Hans.json` 必须完整）和生成的 `catalog_gen.go` |
 | `internal/ui/fonts/` | 内嵌的字体子集和 OFL 许可证，由 `scripts/fonts/build.py` 生成，不要手改 |
 | `internal/ui/appicon/` | 应用图标的 SVG 源文件（DESIGN §9.18），手画的，待机和点亮两套 |
@@ -69,7 +70,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `python3 scripts/appicon/build.py` | 改了 `internal/ui/appicon/` 的 SVG 后重新生成应用图标（要先装固定版本的 CairoSVG，见脚本开头） |
 | `PHROURA_SHOTS=docs/screens go test ./internal/ui/view -run 'TestReferenceScreens/.*/(dark\|light)-zh-Hans'` | 界面有意改动后刷新 `docs/screens/` 的参考截图，看过再提交（DESIGN §12） |
 | `bash scripts/build-windows.sh [-e2e]` | 终端的 Windows 产物（`phroura.exe`、`ghostty-vt.dll`）到 `dist/phroura/`；`-e2e` 带上 automation 插件和 `drive.exe` |
-| `bash scripts/build-view-e2e.sh` | 参考界面的 Windows 窗口（`view-e2e.exe -e2e.screen <画面> [-e2e.term]`）到 `dist/view-e2e/`，用来做 DESIGN §12 第 4 级的检查 |
+| `bash scripts/build-view-e2e.sh` | 参考界面的 Windows 窗口（`view-e2e.exe -e2e.screen <画面> [-e2e.term]`）和它的场景 `e2e.exe` 到 `dist/view-e2e/`。在桌面会话里、那个目录下跑 `e2e.exe -test.v`，做 DESIGN §12 第 4 级的检查；跑的时候别碰窗口 |
 
 ## 验证阶梯
 

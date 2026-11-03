@@ -17,7 +17,7 @@
 - **断线重连的终端侧**（ADR-0005）：自动重连、重连后重做 helper、serve、通道 A 并重新 attach 各标签、状态条的次数和倒计时及重试按钮已有。剩下：隧道换到新连接且 ID 不变（现在随旧连接关闭，预览页要等 agent 再 `preview.open`）。合盖、换网络这类静默断开（靠 keepalive 发现）在 Windows 真机上的表现待实测；服务器端断开、等待重试时窗口获得焦点立即重试（2026-11-03）已在真机上验证过。
 - **截图和剪贴板的遗留**：150% 缩放下 `preview.screenshot` 的 `scale` 没测（测试机的显示器是 100%）。窗口最小化时截图要等满 5 秒才返回 `not_ready`，可以改成立即返回、说明窗口最小化了。剪贴板被别的程序占着时，mygo 在主线程上最多重试 1 秒，点"复制"后窗口会卡这么久，看是否需要给 mygo 提改成异步。
 - **应用图标的点亮状态**（DESIGN §9.18）：有待处理的请求时经 `Window.SetIcon` 换成点亮的图标，处理完传 nil 换回。`SetIcon` 只收一张 PNG、按 DPI 缩放到两档，16 和 24 的单独绘制用不上，要么接受缩放、要么给 mygo 提多尺寸。钉在任务栏上的图标会不会跟着变，待验证。系统通知的来源显示为 `phroura.exe`：exe 没有版本资源（FileDescription、ProductName），要和图标一起由 `scripts/appicon/build.py` 写进资源。
-- **e2e 驱动**：参考界面已经能在 Windows 上单独开窗（`scripts/build-view-e2e.sh`，可接真实终端、注入请求），但焦点、Esc 和截图对比目前是手工驱动的。缺一个经 automation socket 跑场景、存截图的测试驱动，在 `cmd/drive` 的单条命令之上搭。驱动只管操作界面，不管程序怎么送到 Windows 上。
+- **正式终端的 e2e 场景**：参考界面窗口的焦点、按键和全部画面的截图已由 `internal/ui/view/e2e` 自动跑；`build-windows.sh -e2e` 的正式终端还没有场景，连接、重连、权限卡片、预览的真机检查仍是手工经 `cmd/drive` 驱动。要接真实服务器，场景得先能指定主机和测试会话，不碰真实的配置。
 - **更多 agent**（ADR-0009）：Claude Code、Codex、pi 已接上。按顺序再加 omp（复用 pi 的扩展模板）、opencode（先有 phroura 自己的会话索引，helper 读不了 SQLite）、agy（先写 ADR 放宽不变量 6）、dsh（一个进程多个对话）；Gemini 只识别，agy 落地时决定去留。
 
 ## 维护这份文件

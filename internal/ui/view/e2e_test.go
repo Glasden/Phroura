@@ -13,7 +13,9 @@ package view
 //	view-e2e.exe -e2e.screen main-bar -e2e.term
 //
 // It logs on its standard error what the checks read: the keys the
-// terminal sees, the drawer opening and closing, the requests injected.
+// terminal sees, the drawer opening and closing, the requests injected,
+// the user's decisions. The scenarios of internal/ui/view/e2e start it
+// and wait for those lines, so change them together.
 
 import (
 	"flag"
@@ -41,10 +43,17 @@ var (
 	e2eTerm    = flag.Bool("e2e.term", false, "a real terminal, running a program that prints the keys it reads, in place of the drawn one")
 	e2eInject  = flag.String("e2e.inject", "", "a file whose appearance adds a request of the shown session")
 	e2eAnimate = flag.Bool("e2e.animate", false, "keep animations on")
+	e2eList    = flag.Bool("e2e.list", false, "print the reference screens' names, one a line, and exit")
 )
 
 func TestMain(m *testing.M) {
 	flag.Parse()
+	if *e2eList {
+		for _, sc := range referenceScreens() {
+			fmt.Println(sc.name)
+		}
+		os.Exit(0)
+	}
 	if *e2eScreen == "" {
 		os.Exit(m.Run())
 	}
@@ -68,9 +77,10 @@ const keyEcho = `[Console]::TreatControlCAsInput = $true; Write-Host 'phroura e2
 
 func showScreen() error {
 	var sc *screen
-	for i := range screens {
-		if screens[i].name == *e2eScreen {
-			sc = &screens[i]
+	all := referenceScreens()
+	for i := range all {
+		if all[i].name == *e2eScreen {
+			sc = &all[i]
 		}
 	}
 	if sc == nil {
@@ -118,7 +128,7 @@ func showScreen() error {
 					if m == nil {
 						m = sc.model(stubTB{}, l, c.Now())
 						m.Do = func(a Action) {
-							log.Printf("action %+v", a)
+							log.Printf("action kind=%d request=%q %+v", a.Kind, a.Request, a)
 							switch a.Kind {
 							case DoAllow, DoAllowAlways, DoDeny, DoCancel:
 								// As the terminal does once the helper has the answer.
@@ -156,6 +166,12 @@ func showScreen() error {
 				})
 			}),
 		})
+		// Width and Height size the window's frame on Windows, borders and
+		// all; a screen's size is its content's, as the headless reference
+		// draws it, so the two compare pixel for pixel.
+		if cb := win.ContentBounds(); cb.Width != sc.w || cb.Height != sc.h {
+			win.SetContentBounds(mygo.Rectangle{X: cb.X, Y: cb.Y, Width: sc.w, Height: sc.h})
+		}
 		if *e2eInject != "" {
 			go watchInject(win, *e2eInject, func() {
 				r := tunnelRequest(l, time.Now())
