@@ -414,6 +414,10 @@ func cardRequests(l lang, now time.Time) []Request {
 		origin(Request{ID: "pick", Kind: ReqPick, Expires: exp, Pick: &Pick{
 			Why: l.s("要你截一张登录页报错的图。", "A screenshot of the error on the sign-in page, please."), Accept: []string{".png", ".jpg"}, Multiple: true,
 			Files: []PickedFile{{Name: "login-error.png", Size: 482_000, Done: 482_000}, {Name: "console.png", Size: 1_310_000, Done: 640_000}}}}),
+		origin(Request{ID: "secret-key", Kind: ReqSecret, Expires: exp, Secret: &Secret{
+			Why:       l.s("部署要用服务器的 SSH 私钥。", "The deploy needs the server's SSH key."),
+			Multiline: true, Expiry: 24 * time.Hour,
+			Names: []SecretName{{Name: "DEPLOY_SSH_KEY", Value: "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----"}}}}),
 		origin(Request{ID: "expired", Kind: ReqConfirm, Expired: true, Arrived: now.Add(-11 * time.Minute),
 			Confirm: &Confirm{Method: ConfirmCloseTunnel, Target: ":5432"}}),
 	}

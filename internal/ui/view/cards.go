@@ -113,6 +113,9 @@ type arm struct {
 // fading in after.
 func (a arm) opt() widget.Opt { return widget.Arming(a.on, a.fade) }
 
+// optOff is opt for a widget that is also unavailable while off.
+func (a arm) optOff(off bool) widget.Opt { return widget.Arming(a.on && !off, a.fade) }
+
 // of disables a control built without a widget until the card arms, and
 // fades it in after, as opt does a widget.
 func (a arm) of(e ui.Element) ui.Element {
@@ -477,7 +480,11 @@ func secretBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 					text(c, tx.SecretSavedOn(day(c.Locale(), n.Saved)), t.Type.Caption, t.Color.TextMuted).Shrink(0)
 				})
 			}
-			if n.Saved.IsZero() || n.Update {
+			switch {
+			case !n.Saved.IsZero() && !n.Update:
+			case s.Multiline:
+				secretArea(c, t, n, name, a)
+			default:
 				secretField(c, t, n, name, a)
 			}
 		})
@@ -489,8 +496,17 @@ func secretBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 			if s.Global {
 				scope = 1
 			}
-			widget.Segmented(c, &scope, []string{tx.SecretScopeSession(), tx.SecretScopeGlobal()}, a.opt())
-			s.Global = scope == 1
+			opts := []widget.Opt{a.opt()}
+			if s.SessionUnavailable {
+				// No verified session to save under: global, chosen, or
+				// nothing (protocol §5.5).
+				opts = append(opts, widget.Locked(0, tx.SecretSessionRequired()))
+			}
+			widget.Segmented(c, &scope, []string{tx.SecretScopeSession(), tx.SecretScopeGlobal()}, opts...)
+			if global := scope == 1; global != s.Global {
+				s.Global = global
+				rescope(s, r.Session)
+			}
 		})
 		ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
 			text(c, tx.SecretExpiry(), t.Type.Small, t.Color.TextSecondary).Shrink(0)
@@ -513,10 +529,13 @@ func secretBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 	}
 	ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
 		save := tx.SecretSave()
-		if s.Error != "" {
+		switch {
+		case s.Saving:
+			save = tx.SecretSaving()
+		case s.Error != "":
 			save = tx.SecretRetry()
 		}
-		if widget.Button(c, widget.Primary, save, a.opt()).Clicked() {
+		if widget.Button(c, widget.Primary, save, a.optOff(s.Saving)).Clicked() {
 			m.decide(c, Action{Kind: DoSaveSecret, Request: r.ID})
 		}
 		if widget.Button(c, widget.Ghost, tx.DialogCancel(), a.opt()).Clicked() {
@@ -528,6 +547,81 @@ func secretBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 		para(c, tx.SecretNote(), t.Type.Caption, t.Color.TextMuted).Grow(1).Shrink(1).MinWidth(0)
 	})
 }
+
+// rescope offers again to keep the values saved in the scope s now has,
+// the session's or global, after the user switched it: a value saved in
+// the other scope is no value to keep here (§9.4).
+func rescope(s *Secret, session string) {
+	scope := session
+	if s.Global {
+		scope = "global"
+	}
+	for i := range s.Names {
+		n := &s.Names[i]
+		n.Saved, n.SavedScope = time.Time{}, ""
+		for _, saved := range s.Saved {
+			if saved.Name == n.Name && saved.Scope == scope && scope != "" {
+				n.Saved, n.SavedScope = saved.Created, scope
+			}
+		}
+		n.Update = !n.Saved.IsZero() && n.Value != ""
+	}
+}
+
+// secretArea is the field of a value of several lines, as a certificate or
+// a key (§9.4). A text area cannot mask what it holds, so the value shows
+// only while the eye shows it, for revealFor; masked, the field says how
+// many lines it holds, and the clipboard button fills it in unseen.
+func secretArea(c *ui.Context, t *theme.Tokens, n *SecretName, name string, a arm) {
+	tx := locales.In(c.Locale())
+	shown := c.Now().Before(n.RevealUntil)
+	if shown {
+		c.After(n.RevealUntil.Sub(c.Now()))
+	}
+	row := ui.Row(c).Radius(t.Radius.Md).Background(t.Color.Raised).Border(1, t.Color.Border).
+		Padding(theme.Space(1), theme.Space(1), theme.Space(1), theme.Space(2.5)).Gap(theme.Space(1)).AlignItems(ui.Start)
+	// focus: the user's eye opened the field to type in (§8 rule 6).
+	focus := ui.Local(row, secretAreaKey{}, func() bool { return false })
+	row.Children(func() {
+		if shown {
+			area := a.of(ui.TextAreaBase(c, &n.Value)).Grow(1).Shrink(1).MinWidth(0).Height(theme.Space(24)).
+				Margin(theme.Space(1), 0).Font(t.Font.Mono).FontSize(t.Type.Small.Size).Label(name)
+			if *focus {
+				area.Focus()
+				*focus = false
+			}
+			if area.Changed() {
+				// Typing by hand keeps it open: it masks revealFor after the
+				// last change.
+				n.RevealUntil = c.Now().Add(revealFor)
+			}
+		} else {
+			summary, col := tx.SecretLinesEmpty(), t.Color.TextMuted
+			if n.Value != "" {
+				summary, col = tx.SecretLines(strings.Count(strings.TrimRight(n.Value, "\n"), "\n")+1), t.Color.TextSecondary
+			}
+			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Height(t.Height.Field - theme.Space(2)).AlignItems(ui.Center).Children(func() {
+				text(c, summary, t.Type.Small, col).Shrink(1).MinWidth(0)
+			})
+		}
+		if widget.IconButton(c, icons.ClipboardPaste, tx.SecretPaste(), widget.Compact(), a.opt()).Clicked() {
+			n.Value = c.ReadClipboard()
+		}
+		eye, label := icons.Eye, tx.SecretReveal()
+		if shown {
+			eye, label = icons.EyeOff, tx.SecretHide()
+		}
+		if widget.IconButton(c, eye, label, widget.Compact(), a.opt()).Clicked() {
+			if shown {
+				n.RevealUntil = time.Time{}
+			} else {
+				n.RevealUntil, *focus = c.Now().Add(revealFor), true
+			}
+		}
+	})
+}
+
+type secretAreaKey struct{}
 
 // secretField is a masked field for a value, with the eye that shows it
 // for revealFor (§9 inputs). Agents cannot fill it in.

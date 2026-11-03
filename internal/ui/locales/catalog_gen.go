@@ -3100,6 +3100,72 @@ func (msgs Messages) SecretHide() string {
 	return Catalog.Format(msgs.locale, "secretHide", nil)
 }
 
+// SecretPaste says "Paste from clipboard"
+// in the language the app shows.
+//
+// Private input card: button beside a field of several lines (a
+// certificate, a key) that fills it with the clipboard's text without
+// showing it.
+func SecretPaste() string { return In(i18n.Locale()).SecretPaste() }
+
+// SecretPaste says "Paste from clipboard"
+// in the language of msgs.
+//
+// Private input card: button beside a field of several lines (a
+// certificate, a key) that fills it with the clipboard's text without
+// showing it.
+func (msgs Messages) SecretPaste() string {
+	return Catalog.Format(msgs.locale, "secretPaste", nil)
+}
+
+// SecretLinesEmpty says "Paste a certificate or key, or show the field to type it."
+// in the language the app shows.
+//
+// Private input card: a masked empty field of several lines. A text area
+// cannot hide its text, so it shows only while the eye button shows it.
+func SecretLinesEmpty() string { return In(i18n.Locale()).SecretLinesEmpty() }
+
+// SecretLinesEmpty says "Paste a certificate or key, or show the field to type it."
+// in the language of msgs.
+//
+// Private input card: a masked empty field of several lines. A text area
+// cannot hide its text, so it shows only while the eye button shows it.
+func (msgs Messages) SecretLinesEmpty() string {
+	return Catalog.Format(msgs.locale, "secretLinesEmpty", nil)
+}
+
+// SecretLines says "{lines, plural, one {# line entered} other {# lines entered}}"
+// in the language the app shows.
+//
+// Private input card: a masked field of several lines that holds a value:
+// how many lines, never the text.
+func SecretLines(lines int) string { return In(i18n.Locale()).SecretLines(lines) }
+
+// SecretLines says "{lines, plural, one {# line entered} other {# lines entered}}"
+// in the language of msgs.
+//
+// Private input card: a masked field of several lines that holds a value:
+// how many lines, never the text.
+func (msgs Messages) SecretLines(lines int) string {
+	return Catalog.Format(msgs.locale, "secretLines", map[string]any{"lines": lines})
+}
+
+// SecretSaving says "Saving…"
+// in the language the app shows.
+//
+// Private input card: the Save button while the values are being written on
+// the server.
+func SecretSaving() string { return In(i18n.Locale()).SecretSaving() }
+
+// SecretSaving says "Saving…"
+// in the language of msgs.
+//
+// Private input card: the Save button while the values are being written on
+// the server.
+func (msgs Messages) SecretSaving() string {
+	return Catalog.Format(msgs.locale, "secretSaving", nil)
+}
+
 // SecretScope says "Scope"
 // in the language the app shows.
 //
