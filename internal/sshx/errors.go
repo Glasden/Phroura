@@ -6,7 +6,19 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
+
+// SessionLimit reports whether the server refused one more session channel on
+// this connection, as sshd does past MaxSessions: ConnectionFailed, "open
+// failed". The connection and whatever runs on the server are unaffected, and
+// the refusal is not told apart from the limit any further than this. A channel
+// refused as Prohibited is the server's policy, not a shortage.
+func SessionLimit(err error) bool {
+	var refused *ssh.OpenChannelError
+	return errors.As(err, &refused) && (refused.Reason == ssh.ConnectionFailed || refused.Reason == ssh.ResourceShortage)
+}
 
 // ConnectError reports a failed TCP connection (including a ProxyJump channel)
 // or a TCP/handshake timeout. AuthStarted is conservatively true once the first

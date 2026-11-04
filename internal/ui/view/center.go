@@ -94,6 +94,14 @@ func center(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 					m.do(Action{Kind: DoOpenSession, Session: name})
 				})
 			})
+		case m.Shown != "" && m.NoSlot[m.Shown]:
+			// The server refused one more session: nothing ended (§9.12).
+			name := m.Shown
+			ui.Column(c.Key("no-slot-" + name)).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+				empty(c, t, icons.SquareTerminal, tx.TerminalNoSlot(), tx.TerminalNoSlotDesc(), tx.TerminalNoSlotRetry(), func() {
+					m.do(Action{Kind: DoOpenSession, Session: name})
+				})
+			})
 		case m.Terminal != nil && m.Shown != "":
 			// The user showed it, opening the window, choosing the session or
 			// leaving the settings: typing goes there (§8 rule 6).

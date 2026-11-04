@@ -16,7 +16,6 @@
 - **断线重连的终端侧**（ADR-0005）：自动重连、重连后重做 helper、serve、通道 A 并重新 attach 各标签、状态条的次数和倒计时及重试按钮已有。剩下：隧道换到新连接且 ID 不变（现在随旧连接关闭，预览页要等 agent 再 `preview.open`）。真的合盖、换网络时的表现待实测（keepalive 发现静默断开由 `TestSilentDrop` 模拟）；服务器端断开、等待重试时窗口获得焦点立即重试（2026-11-03）已在真机上验证过。
 - **截图和剪贴板的遗留**：150% 缩放下 `preview.screenshot` 的 `scale` 没测（测试机的显示器是 100%）。窗口最小化时截图要等满 5 秒才返回 `not_ready`，可以改成立即返回、说明窗口最小化了。剪贴板被别的程序占着时，mygo 在主线程上最多重试 1 秒，点"复制"后窗口会卡这么久，看是否需要给 mygo 提改成异步。
 - **正式终端 e2e 的缺口**（`cmd/phroura/e2e`）：首次设置的真实写入、选文件和下载的原生对话框、等待重试时窗口获得焦点立即重试。通知、任务栏按钮的显示、剪贴板和拖放在窗口外、动的是用户的桌面，不进场景。
-- **分屏和子 agent 的前置修复**：hook 读入上限（64 KiB 时长回复的 `Stop` 整条丢掉，stdin 和 argv 拆成两个常量）；超出 `MaxSessions` 的标签被标成已结束并从记住的标签里删掉（ADR-0015）；`tmux.newSession` 的 `cols`、`rows` 和建好后叫轮询立刻查一次（protocol §6.5）；agent 识别不扫 prompt（protocol §5.2）；`internal/archtest` 禁止适配器之外的 kind 分支，并修掉 `deploy/setup.go`、`view/setupchanges.go` 对 pi 的特判（ADR-0016）。
 - **窗格组**（ADR-0015）：还没开始。先过 S6，做到拖标签分屏、图标、平铺、布局恢复都在真机上跑通算完。
 - **`phroura spawn`**（ADR-0016）：还没开始，protocol §5.5、§6.12、§7.7 已定义。先做 `exec` 模式，再做 `tui` 模式；`send` 不在第一版。做到 Claude Code、Codex 都能并排跑完一轮并由 `join` 拿到回复，附上参考 skill 算完。
 - **更多 agent**（ADR-0009）：Claude Code、Codex、pi 已接上。按顺序再加 omp（复用 pi 的扩展模板）、opencode（先有 phroura 自己的会话索引，helper 读不了 SQLite）、agy（先写 ADR 放宽不变量 6）、dsh（一个进程多个对话）；Gemini 只识别，agy 落地时决定去留。

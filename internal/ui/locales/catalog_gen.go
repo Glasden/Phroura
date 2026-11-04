@@ -860,6 +860,54 @@ func (msgs Messages) TerminalReopen() string {
 	return Catalog.Format(msgs.locale, "terminalReopen", nil)
 }
 
+// TerminalNoSlot says "Not connected: no session slot left"
+// in the language the app shows.
+//
+// Shown in place of the terminal when the server refused one more SSH
+// session on this connection, usually sshd's MaxSessions. The tmux session
+// is unaffected.
+func TerminalNoSlot() string { return In(i18n.Locale()).TerminalNoSlot() }
+
+// TerminalNoSlot says "Not connected: no session slot left"
+// in the language of msgs.
+//
+// Shown in place of the terminal when the server refused one more SSH
+// session on this connection, usually sshd's MaxSessions. The tmux session
+// is unaffected.
+func (msgs Messages) TerminalNoSlot() string {
+	return Catalog.Format(msgs.locale, "terminalNoSlot", nil)
+}
+
+// TerminalNoSlotDesc says "The server refused one more session on this SSH connection, usually because of sshd's MaxSessions. Nothing on the ser…"
+// in the language the app shows.
+//
+// Below 'Not connected: no session slot left'.
+func TerminalNoSlotDesc() string { return In(i18n.Locale()).TerminalNoSlotDesc() }
+
+// TerminalNoSlotDesc says "The server refused one more session on this SSH connection, usually because of sshd's MaxSessions. Nothing on the ser…"
+// in the language of msgs.
+//
+// Below 'Not connected: no session slot left'.
+func (msgs Messages) TerminalNoSlotDesc() string {
+	return Catalog.Format(msgs.locale, "terminalNoSlotDesc", nil)
+}
+
+// TerminalNoSlotRetry says "Try again"
+// in the language the app shows.
+//
+// Button below 'Not connected: no session slot left': asks the server for a
+// session again.
+func TerminalNoSlotRetry() string { return In(i18n.Locale()).TerminalNoSlotRetry() }
+
+// TerminalNoSlotRetry says "Try again"
+// in the language of msgs.
+//
+// Button below 'Not connected: no session slot left': asks the server for a
+// session again.
+func (msgs Messages) TerminalNoSlotRetry() string {
+	return Catalog.Format(msgs.locale, "terminalNoSlotRetry", nil)
+}
+
 // TerminalResumeAgent says "Resume agent session"
 // in the language the app shows.
 //

@@ -441,6 +441,7 @@ func (a *App) dropSession(name string) {
 	}
 	a.clearSessionRightTabs(name)
 	delete(a.m.Ended, name)
+	delete(a.m.NoSlot, name)
 	for i := range a.m.Groups {
 		a.m.Groups[i].Sessions = slices.DeleteFunc(a.m.Groups[i].Sessions, func(s widget.Session) bool { return s.Name == name })
 	}
@@ -543,6 +544,9 @@ func (a *App) renameView(old, name string) {
 	if tab := a.terminals[old]; tab != nil {
 		delete(a.terminals, old)
 		a.terminals[name] = tab
+		// The tab this takes the place of, if any, said these of itself.
+		delete(a.m.Ended, name)
+		delete(a.m.NoSlot, name)
 	}
 	for i, n := range a.m.Mounted {
 		if n == old {
@@ -567,6 +571,10 @@ func (a *App) renameView(old, name string) {
 	if a.m.Ended[old] {
 		delete(a.m.Ended, old)
 		a.m.Ended[name] = true
+	}
+	if a.m.NoSlot[old] {
+		delete(a.m.NoSlot, old)
+		a.m.NoSlot[name] = true
 	}
 	for _, p := range a.rightTabs {
 		if p.tabState().owner == old {

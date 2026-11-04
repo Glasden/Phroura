@@ -191,6 +191,7 @@ func TestSearchEndsWithItsTerminal(t *testing.T) {
 		{"another tab", func(m *Model) { m.Shown = m.Mounted[1] }},
 		{"settings", func(m *Model) { m.Page = PageSettings }},
 		{"session ended", func(m *Model) { m.Ended = map[string]bool{m.Shown: true} }},
+		{"no session slot", func(m *Model) { m.NoSlot = map[string]bool{m.Shown: true} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tt, m, got := searchTester(t)

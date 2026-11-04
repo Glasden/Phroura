@@ -42,7 +42,15 @@ type reconnectSSH struct {
 	running  []string
 	listExit uint32
 	listDrop bool
-	wg       sync.WaitGroup
+	// refuse answers session channels the way sshd does past MaxSessions.
+	refuse bool
+	wg     sync.WaitGroup
+}
+
+func (s *reconnectSSH) setRefuse(refuse bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refuse = refuse
 }
 
 func newReconnectSSH(t *testing.T) *reconnectSSH {
@@ -85,6 +93,13 @@ func newReconnectSSH(t *testing.T) *reconnectSSH {
 				for incoming := range channels {
 					if incoming.ChannelType() != "session" {
 						_ = incoming.Reject(ssh.UnknownChannelType, "unsupported")
+						continue
+					}
+					s.mu.Lock()
+					refuse := s.refuse
+					s.mu.Unlock()
+					if refuse {
+						_ = incoming.Reject(ssh.ConnectionFailed, "open failed")
 						continue
 					}
 					ch, reqs, err := incoming.Accept()
@@ -402,6 +417,128 @@ func TestReconnectKilledSession(t *testing.T) {
 	}
 	if !h.a.m.Ended["one"] {
 		t.Fatal("missing tmux session was not marked ended")
+	}
+}
+
+// A session the server opens no more channels for has not ended (ADR-0015):
+// its tab stays remembered, and asking again or reconnecting attaches it.
+func TestTerminalNoSlot(t *testing.T) {
+	s := newReconnectSSH(t)
+	h := newReconnectApp(t, s.dial)
+	var remembered []string
+	h.a.o.TabsChanged = func(tabs []string, _ string) { remembered = slices.Clone(tabs) }
+	h.a.Start()
+	h.ready(t, nil, "one")
+
+	s.setRefuse(true)
+	h.a.openSession("two")
+	until(t, h.p.drain, func() bool { return h.a.m.NoSlot["two"] })
+	if h.a.m.Ended["two"] || h.a.m.Shown != "two" || !slices.Contains(h.a.m.Mounted, "two") {
+		t.Fatalf("refused tab: ended %v, shown %q, mounted %v", h.a.m.Ended["two"], h.a.m.Shown, h.a.m.Mounted)
+	}
+	if !h.a.live(h.a.current) || h.a.m.Host.State != view.ConnConnected {
+		t.Fatalf("a refused channel took the connection down: %v", h.a.m.Host.State)
+	}
+	h.a.tabsReady = true
+	h.a.syncTabMemory()
+	if !slices.Contains(remembered, "two") {
+		t.Fatalf("refused tab forgotten: %v", remembered)
+	}
+
+	// Asked again and still refused, it says so again.
+	h.a.do(view.Action{Kind: view.DoOpenSession, Session: "two"})
+	if h.a.m.NoSlot["two"] {
+		t.Fatal("did not try again")
+	}
+	until(t, h.p.drain, func() bool { return h.a.m.NoSlot["two"] })
+
+	s.setRefuse(false)
+	h.a.do(view.Action{Kind: view.DoOpenSession, Session: "two"})
+	h.ready(t, nil, "one", "two")
+	if h.a.m.NoSlot["two"] || h.a.m.Ended["two"] {
+		t.Fatalf("attached: no slot %v, ended %v", h.a.m.NoSlot["two"], h.a.m.Ended["two"])
+	}
+
+	// The next connection tries it by itself.
+	s.setRefuse(true)
+	h.a.openSession("three")
+	until(t, h.p.drain, func() bool { return h.a.m.NoSlot["three"] })
+	s.setRefuse(false)
+	old := h.a.current
+	s.drop()
+	until(t, h.p.drain, func() bool { return h.a.m.Host.State == view.ConnReconnecting })
+	h.a.do(view.Action{Kind: view.DoRetryConnection})
+	h.ready(t, old, "one", "two", "three")
+	if h.a.m.NoSlot["three"] || h.a.m.Ended["three"] {
+		t.Fatalf("reconnected: no slot %v, ended %v", h.a.m.NoSlot["three"], h.a.m.Ended["three"])
+	}
+}
+
+func TestTerminalFailedReasons(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		err           error
+		lost          bool
+		ended, noSlot bool
+	}{
+		{name: "refused", err: fmt.Errorf("open session: %w", &ssh.OpenChannelError{Reason: ssh.ConnectionFailed, Message: "open failed"}), noSlot: true},
+		{name: "policy", err: &ssh.OpenChannelError{Reason: ssh.Prohibited}, ended: true},
+		{name: "other", err: errors.New("EOF"), ended: true},
+		{name: "refused as the connection went", err: &ssh.OpenChannelError{Reason: ssh.ConnectionFailed}, lost: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			c := &connection{ctx: ctx, cancel: cancel}
+			tab := &terminalTab{id: "t_1"}
+			h.a.current, h.a.terminals["one"] = c, tab
+			if tc.lost {
+				cancel()
+			}
+			h.a.terminalFailed(c, tab, tc.err)
+			h.frame()
+			if h.a.m.Ended["one"] != tc.ended || h.a.m.NoSlot["one"] != tc.noSlot {
+				t.Fatalf("ended %v, no slot %v", h.a.m.Ended["one"], h.a.m.NoSlot["one"])
+			}
+		})
+	}
+}
+
+func TestNoSlotFollowsItsTab(t *testing.T) {
+	h := newHarness(t)
+	h.a.m.NoSlot["one"] = true
+	h.a.renameView("one", "two")
+	if h.a.m.NoSlot["one"] || !h.a.m.NoSlot["two"] {
+		t.Fatalf("after a rename: %v", h.a.m.NoSlot)
+	}
+	h.a.do(view.Action{Kind: view.DoDetach, Session: "two"})
+	if h.a.m.NoSlot["two"] {
+		t.Fatal("closing the tab left it")
+	}
+	h.a.m.NoSlot["three"] = true
+	h.a.dropSession("three")
+	if h.a.m.NoSlot["three"] {
+		t.Fatal("the session going left it")
+	}
+	// A live session renamed onto a name whose session went: its terminal is
+	// not hidden behind what the old tab said.
+	for _, said := range []map[string]bool{h.a.m.NoSlot, h.a.m.Ended} {
+		live := &terminalTab{id: "t_live"}
+		h.a.terminals["live"], h.a.terminals["gone"] = live, &terminalTab{id: "t_gone"}
+		said["gone"] = true
+		h.a.renameView("live", "gone")
+		if h.a.terminals["gone"] != live || said["gone"] {
+			t.Fatalf("renamed over a tab: %v", said)
+		}
+		delete(h.a.terminals, "gone")
+	}
+	// With no terminal of its own, it leaves the tab there and what it says.
+	h.a.terminals["kept"] = &terminalTab{id: "t_kept"}
+	h.a.m.NoSlot["kept"] = true
+	h.a.renameView("row", "kept")
+	if !h.a.m.NoSlot["kept"] {
+		t.Fatal("a rename with no terminal cleared the tab it did not replace")
 	}
 }
 

@@ -247,6 +247,17 @@ var screens = []screen{
 			return []string{tx.ConnChannelAUnavailable(), tx.TerminalSessionEnded(), tx.TerminalReopen(),
 				tx.PreviewLoadFailed(), tx.PreviewRetry(), tx.ActivityPreviewFailed(tx.ErrorPortNotListening())}
 		}},
+	// The server refused the shown session one more channel: nothing ended
+	// (§9.12).
+	{name: "main-no-slot", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.NoSlot = map[string]bool{"ph-atlas-1": true}
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.TerminalNoSlot(), tx.TerminalNoSlotRetry()}
+		}},
 	// A page loading for more than 15 seconds (§9.11.2).
 	{name: "main-slow", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {

@@ -23,7 +23,7 @@ type searchBarState struct {
 
 // canSearch reports whether the window shows a terminal to search.
 func canSearch(m *Model) bool {
-	return m.Shown != "" && m.Terminal != nil && !m.Ended[m.Shown]
+	return m.Shown != "" && m.Terminal != nil && !m.Ended[m.Shown] && !m.NoSlot[m.Shown]
 }
 
 // openSearch opens the search bar on the shown session, or, open, takes the

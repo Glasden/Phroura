@@ -12,6 +12,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
+
+	"phroura/internal/sshx"
 )
 
 func TestIntegration(t *testing.T) {
@@ -19,6 +21,34 @@ func TestIntegration(t *testing.T) {
 		t.Skip("set PHROURA_IT_SSH=1")
 	}
 	testPTY(t, dialTestSSH(t), filepath.Join(t.TempDir(), "tmux.sock"))
+}
+
+// What a real sshd answers past MaxSessions is what the terminal reads as "no
+// slot" (ADR-0015). The limit is per connection: this one is the test's own.
+func TestIntegrationSessionLimit(t *testing.T) {
+	if os.Getenv("PHROURA_IT_SSH") != "1" {
+		t.Skip("set PHROURA_IT_SSH=1")
+	}
+	client := dialTestSSH(t)
+	for i := range 256 {
+		s, err := client.NewSession()
+		if err != nil {
+			if !sshx.SessionLimit(err) {
+				t.Fatalf("session %d refused with %#v", i, err)
+			}
+			p, err := Open(client, "exit", 80, 24)
+			if err == nil {
+				p.Close()
+				t.Fatal("Open succeeded past the limit")
+			}
+			if !sshx.SessionLimit(err) {
+				t.Fatalf("Open past the limit: %v", err)
+			}
+			return
+		}
+		t.Cleanup(func() { s.Close() })
+	}
+	t.Skip("no limit within 256 sessions")
 }
 
 // testPTY attaches tmux on the private socket tmuxSock in a PTY, types a

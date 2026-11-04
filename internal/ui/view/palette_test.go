@@ -289,6 +289,11 @@ func TestPaletteLeavesOutWhatCannotBeDone(t *testing.T) {
 	hasNot(names, tx.ShortcutSearch(), tx.PaletteUploadImage())
 
 	m = mainModel(t, "en", time.Now(), false)
+	m.NoSlot = map[string]bool{m.Shown: true}
+	names = paletteListed(t, m)
+	hasNot(names, tx.ShortcutSearch(), tx.PaletteUploadImage())
+
+	m = mainModel(t, "en", time.Now(), false)
 	m.Host.State = ConnReconnecting
 	names = paletteListed(t, m)
 	has(names, tx.ConnRetryNow())

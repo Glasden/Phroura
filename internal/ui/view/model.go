@@ -218,6 +218,11 @@ type Model struct {
 	// Ended holds the mounted sessions whose tmux session ended: their
 	// island says so in place of the terminal (§9.12).
 	Ended map[string]bool
+	// NoSlot holds the mounted sessions the server would not open one more
+	// session channel for (sshd's MaxSessions): they are not attached, and
+	// nothing happened to them on the server, so their tabs stay remembered
+	// and a reconnection tries them again (§9.12).
+	NoSlot map[string]bool
 	// NoTmux is set when the server has no tmux (channel B's hello): its
 	// sessions end with the connection, and making, resuming, renaming
 	// and closing sessions are off (§9.13).

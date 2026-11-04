@@ -555,7 +555,7 @@ func (a *App) openSession(name string) {
 		return
 	}
 	a.addSession(name)
-	if tab := a.terminals[name]; tab != nil && !a.m.Ended[name] {
+	if tab := a.terminals[name]; tab != nil && !a.m.Ended[name] && !a.m.NoSlot[name] {
 		a.m.Shown = name
 		return
 	}
@@ -590,6 +590,7 @@ func (a *App) startTerminal(c *connection, name, id string, reconnect bool) {
 	tab := &terminalTab{id: id, connection: c}
 	a.terminals[name] = tab
 	delete(a.m.Ended, name)
+	delete(a.m.NoSlot, name)
 	command := a.attachCommand(name)
 	if reconnect {
 		command = a.tmuxCommand() + " attach-session -t " + shellQuote("="+name) + " \\; set-option status off"
@@ -693,10 +694,19 @@ func (a *App) terminalExited(c *connection, tab *terminalTab) {
 	})
 }
 
+// terminalFailed says why tab has no terminal. A refused session channel
+// (sshd's MaxSessions) is not an ended session: the tab stays remembered and
+// the next connection tries it again.
 func (a *App) terminalFailed(c *connection, tab *terminalTab, err error) {
 	a.logf("terminal setup failed (%T)", err)
+	refused := sshx.SessionLimit(err)
 	a.o.Platform.Post(func() {
-		if name := a.tabName(tab); !a.shutdown && a.current == c && c.ctx.Err() == nil && name != "" {
+		name := a.tabName(tab)
+		switch {
+		case a.shutdown || a.current != c || c.ctx.Err() != nil || name == "":
+		case refused:
+			a.m.NoSlot[name] = true
+		default:
 			a.m.Ended[name] = true
 		}
 	})

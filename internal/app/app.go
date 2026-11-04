@@ -305,7 +305,7 @@ func defaultModel() view.Model {
 	return view.Model{
 		Host: view.Host{State: view.ConnIdle}, Start: true,
 		Panes: widget.Panes{Left: tok.Layout.Sidebar.Default, Right: tok.Layout.RightPane.Default},
-		Right: view.RightPane{Chosen: -1}, Ended: map[string]bool{},
+		Right: view.RightPane{Chosen: -1}, Ended: map[string]bool{}, NoSlot: map[string]bool{},
 		Setup: view.Setup{TmuxConfig: RecommendedTmuxConfig,
 			Path:  view.SetupPath{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
 			Agent: view.SetupAgent{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
@@ -724,6 +724,7 @@ func (a *App) do(action view.Action) {
 			}
 		}
 		delete(a.m.Ended, action.Session)
+		delete(a.m.NoSlot, action.Session)
 	case view.DoCloseTab:
 		a.noteDiffClosed(action.Tab)
 		a.destroyRightTab(action.Tab)
