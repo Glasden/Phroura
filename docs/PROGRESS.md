@@ -6,7 +6,6 @@
 
 - **S3 的 E-3**（ADR-0003，protocol 附录 E-3；沙箱的结论见 `spikes/03-agent-sandbox`）：Codex 命令的默认超时、被杀时是否保留部分输出，要等确认流程的 `wait` 有了再测。
 - **S6 分屏的真机验证**（ADR-0015，`spikes/06-panes`）：状态条的列行和 ADR 的表对得上；60×16、50×16 下真实的 Claude Code、Codex 还能用，定下硬下限；拖出标签转交 `Drag(value)` 的场景进 `view/e2e`；切换不同尺寸组的成员时重排看不出闪动；`Absolute` 平铺时组的状态在分割、关闭后不丢。
-- **S7 spawn 的启动和信号**（ADR-0016，`spikes/07-spawn`）：那一行命令经真实的账号切换工具时进程树和环境变量对、退出码拿得到、慢启动 rc 吞掉时能判失败，zsh、fish 下尾部和退出码的行为；bubblewrap 这类开了 PID 命名空间的沙箱里 `join` 能否判断（protocol §6.12 第 2、3 条）；Esc 打断在两边的事件和 transcript 标记的时序；Claude 的 `Stop` 的 `background_tasks`、`session_crons` 字段；Codex 子代理时 `Stop` 的次数和间隔（回合内等子代理时是否只有一个）；`codex exec`、`claude -p` 收到 SIGINT 是被杀还是自己退出；首条 prompt 加 `--resume` 两边是否可用；`codex exec` 怎么取 session id；Claude 的 `excludedCommands` 能否逐子命令放行；Codex 作父 agent 时阻塞 `join` 的工具超时。
 
 ## 骨架
 
@@ -17,7 +16,8 @@
 - **截图和剪贴板的遗留**：150% 缩放下 `preview.screenshot` 的 `scale` 没测（测试机的显示器是 100%）。窗口最小化时截图要等满 5 秒才返回 `not_ready`，可以改成立即返回、说明窗口最小化了。剪贴板被别的程序占着时，mygo 在主线程上最多重试 1 秒，点"复制"后窗口会卡这么久，看是否需要给 mygo 提改成异步。
 - **正式终端 e2e 的缺口**（`cmd/phroura/e2e`）：首次设置的真实写入、选文件和下载的原生对话框、等待重试时窗口获得焦点立即重试。通知、任务栏按钮的显示、剪贴板和拖放在窗口外、动的是用户的桌面，不进场景。
 - **窗格组**（ADR-0015）：还没开始。先过 S6，做到拖标签分屏、图标、平铺、布局恢复都在真机上跑通算完。
-- **`phroura spawn`**（ADR-0016）：还没开始，protocol §5.5、§6.12、§7.7 已定义。先做 `exec` 模式，再做 `tui` 模式；`send` 不在第一版。做到 Claude Code、Codex 都能并排跑完一轮并由 `join` 拿到回复，附上参考 skill 算完。
+- **`phroura spawn`**（ADR-0016，实测见 `spikes/07-spawn`）：还没开始，protocol §5.5、§6.12、§7.7 和附录 B（Claude 的 `StopFailure`、Codex 的 `SubagentStart`、`SubagentStop`）、附录 C（逐条的 `excludedCommands`）已定义。先做 `exec` 模式，再做 `tui` 模式；`send` 不在第一版。做到 Claude Code、Codex 都能并排跑完一轮并由 `join` 拿到回复，附上参考 skill 算完。
+- **API 失败后左栏一直显示运行中**：回合因 API 错误结束时 Claude 只发 `StopFailure`（现在没装，靠 60 秒后的 `idle_prompt` 恢复），Codex 什么都不发（到下一个事件才恢复，protocol 附录 B）。Claude 装上 `StopFailure` 就好；Codex 要 serve 读 rollout 末尾。
 - **更多 agent**（ADR-0009）：Claude Code、Codex、pi 已接上。按顺序再加 omp（复用 pi 的扩展模板）、opencode（先有 phroura 自己的会话索引，helper 读不了 SQLite）、agy（先写 ADR 放宽不变量 6）、dsh（一个进程多个对话）；Gemini 只识别，agy 落地时决定去留。
 
 ## 维护这份文件

@@ -272,7 +272,7 @@ agent 识别规则（实现可扩展，至少包含）：
 
 - **授权记忆**：选"本会话总是允许"时记录 `(会话名, 方法, grantKey)`，会话重命名时随之改名，会话被关闭或从 tmux 快照消失时清除，终端进程退出时全部丢弃。不持久化。会话身份按 tmux socket、session ID 和快照中的创建时间核对；同一身份改名时迁移授权和待处理请求，同名而身份不同视为新会话。重连后的第一份快照也要核对，无法确认身份时清除旧授权，旧待处理卡片按会话已关闭结束。解析不到已验证会话时不提供、也不使用授权记忆。`grantKey` 由方法定义（如 `preview.open` 为目标 host）。关闭、改名 RPC 成功后，只有当前快照里同名会话的 socket、session ID、创建时间与发起时不同（已是另一个会话），才忽略这次响应；快照里已经没有这个名字、或发起时还没收到它的快照，照常处理。失败的响应总是提示用户。
 - **限流**：每个会话（解析不到会话时按 origin key）：展示类 `auto` 方法每分钟最多 30 次（滚动 60 秒窗口）；`hello`、`ping`、`session.status`、`request.wait`、`request.cancel` 豁免。需要用户操作的请求同时最多 1 个，第二个返回 `busy`，`data.requestId` 指向已有请求。权限路由的快照、标签挂载、卸载、重新 attach 或连接切换发生变化时，递增路由版本并复核锁外取得的解析结果；纯显示状态变化不递增。
-- **`agent.spawn` 的级别**（ADR-0016）：方法级设成 `disabled` 时一律 `disabled`；否则每条取预设的 `level`，预设没设就取方法的级别。一批里有一条要确认，整批就要确认。预设是 `auto` 而 `agent.checkCwd`（§6.12）说 `cwd` 不在父会话的仓库或它的 worktree 内时，这一条抬到 `confirm`。没有下限。卡片的按钮是**允许** / **允许并并排**（请求带 `split` 时）/ **拒绝**，没有"本会话总是允许"，免确认用预设的 `auto`。
+- **`agent.spawn` 的级别**（ADR-0016）：方法级设成 `disabled` 时一律 `disabled`；否则每条取预设的 `level`，预设没设就取方法的级别。一批里有一条要确认，整批就要确认。这一条的级别是 `auto` 而 `agent.checkCwd`（§6.12）说 `cwd` 不在父会话的仓库或它的 worktree 内时，抬到 `confirm`。除此之外没有下限。卡片的按钮是**允许** / **允许并并排**（请求带 `split` 时）/ **拒绝**，没有"本会话总是允许"，免确认用预设的 `auto`。
 - **`agent.spawn` 的硬上限**：与级别无关，按整条终端连接计（origin 是自报的，按 origin 计可以绕过），范围是这条连接的通道 B 看到的 tmux server。超出返回 `limit_reached`，整批不启动。
   - `alive` ≤ 12：快照里带 `spawn` 的会话，包括进程已退出、窗格还留着等用户回看的。
   - `running` ≤ 8：其中 `spawn.state` 是 `starting`、`running` 或 `waiting` 的（§6.12）。回合结束后 TUI 还开着的 `idle` 不算。
@@ -678,7 +678,7 @@ agent 识别规则（实现可扩展，至少包含）：
     "cwd": "/home/u/wt/auth",     // 必填
     "name": "auth",               // 可选，显示名，^[A-Za-z0-9._-]{1,32}$，省略时是 <kind>-<n>
     "split": "right",             // 可选，"right" | "down"，希望并排的方向，只是提示
-    "resume": "8f3c2a…",          // 可选，续接这个 agent 会话；按 §6.7 的规则校验
+    "resume": "8f3c2a…",          // 可选，续接这个 agent 会话；只查 §6.7 的 id 格式，不要求它在 sessions.list 里（exec 的会话不在）
     "prompt": "实现登录接口…"      // 必填
   }],
   "wait": 60                      // 可选，等用户的秒数（§5.4）
@@ -1141,11 +1141,13 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
   "kind": "codex",
   "preset": "impl",
   "mode": "exec",                      // "exec" | "tui"
-  "input": "codex exec -o \"$PHROURA_RESULT_FILE\" - < \"$PHROURA_PROMPT_FILE\"",  // 预设命令，续接时是替换了 {id} 的 resume；含义同 tmux.newSession 的 input
+  "input": "codex exec --skip-git-repo-check -o \"$PHROURA_RESULT_FILE\" - < \"$PHROURA_PROMPT_FILE\"",  // 预设命令，续接时是替换了 {id} 的 resume；含义同 tmux.newSession 的 input
   "prompt": "实现登录接口…",
   "parent": "$3",                      // 父会话的 tmux session ID
+  "parentCreated": "2026-11-04T09:00:00Z",  // 取自快照，和 parent 一起认父会话，$N 在 tmux server 重启后从头编号
   "parentName": "ph-web-1",
   "parentSocket": "/tmp/tmux-1000/default",
+  "resume": "8f3c2a…",                 // 可选，续接的 agent 会话；agentSessionId 的初值
   "name": "auth",
   "cols": 120, "rows": 40              // 可选，规则同 tmux.newSession
 }
@@ -1155,7 +1157,7 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 
 serve 依次做：
 
-1. 校验参数，拼好整行：`<helper> __spawn <id> started; <命令>; <helper> __spawn <id> exited <退出码变量>`。`<helper>`、`<id>` 经过 shell 转义。`<命令>` 去掉结尾的空白和 `;`，结尾是 `&` 返回 `invalid_params`；`tui` 模式再追加适配器的参数（如 `-- "$(cat "$PHROURA_PROMPT_FILE")"`）。退出码变量按 `tmux show -gv default-shell`（`default-command` 非空时取它的第一个词）选：`sh`、`bash`、`dash`、`zsh`、`ksh` 用 `$?`，`fish` 用 `$status`，其它返回 `unsupported`。整行要通过 `tmux.newSession` 的 `input` 校验。
+1. 校验参数，拼好整行：`<helper> __spawn <id> started; <命令>; <helper> __spawn <id> exited <退出码变量>`。`<helper>`、`<id>` 经过 shell 转义。`<命令>` 去掉结尾的空白和 `;`；结尾是 `&`、`|`、`\` 或开头是 `exec ` 时返回 `invalid_params`（`&` 在 zsh、fish 下不是语法错误，尾部会立刻跑；`\` 把尾部变成命令的参数；`exec` 让 shell 自己变成作业）。`tui` 模式再追加适配器的参数（如 `-- "$(cat "$PHROURA_PROMPT_FILE")"`）。退出码变量按 `tmux show -gv default-shell`（`default-command` 非空时取它的第一个词）选：`sh`、`bash`、`dash`、`zsh`、`ksh` 用 `$?`，`fish` 用 `$status`，其它返回 `unsupported`；fish 低于 3.4 时 `tui` 模式返回 `unsupported`（它不认 `$(...)`，下面的检查也查不出）。整行要通过 `tmux.newSession` 的 `input` 校验，再让同一个 shell 只解析不执行：`<shell> -n -c '<整行>'`（zsh 加 `-f`，fish 加 `--no-config`，超时 2 秒）。退出码非 0 返回 `invalid_params`，message 带它的第一行错误，否则未闭合的引号会让会话停在续行状态、吞掉之后的输入。shell 不在或超时就跳过这项检查（不变量 7）。两种写法查不出来，是已知的限制：以注释结尾的预设尾部不跑，命令结束后读出来是 `interrupted`；`exec` 写在别的位置（`cd x && exec …`），shell 变成作业，结束后读出来是 `closed`。
 2. 建 `~/.phroura/spawn/<id>/`（0700，`O_EXCL`、`O_NOFOLLOW` 加 rename，写法同 §6.10），写 `prompt.md`（0600）。`prompt.md` 开头固定一行来源说明：`[phroura] This task was sent by the agent in session <parentName>, not typed by the user here.`。
 3. 一次 tmux 调用建好会话并写选项，分开调用时轮询会看到没有选项的新会话：`new-session -d -s <session> -c <cwd> -x -y -e … -P -F '#{session_id} #{session_created} #{socket_path}' ; set-option -t =<session>: status off ; set-option … @phroura-spawn <id> ; set-option … @phroura-parent <parent> ; set-option … @phroura-name <name>`。环境变量：`PHROURA_SPAWN`、`PHROURA_PROMPT_FILE`、`PHROURA_RESULT_FILE`。这里的 `;` 是单独的参数，用来分隔 tmux 命令，不按 §6.5 转义；值仍然按 §6.5 转义。
 4. 原子写 `meta.json`（tmp 加 rename）。
@@ -1168,13 +1170,15 @@ serve 依次做：
 
 ```
 ~/.phroura/spawn/<id>/
-  meta.json       serve 写，之后不变：id、kind、preset、mode、parent、parentCreated、parentSocket、name、session、tmuxId、socket、created、cwd
+  meta.json       serve 写，之后不变：id、kind、preset、mode、parent、parentCreated、parentSocket、resume、name、session、tmuxId、socket、created、cwd
   prompt.md       serve 写；__spawn exited 时删除
   events.ndjson   __spawn 和 hook 追加，每行小于 4 KiB，O_APPEND；见下
   replies/<e>.md  tui 模式的回复，hook 写，tmp 加 rename；<e> 是事件 id；超过 256 KiB 截断，事件行标 truncated
-  result.md       exec 模式的回复，由预设命令写到 $PHROURA_RESULT_FILE
+  result.md       exec 模式的结果，由预设命令写到 $PHROURA_RESULT_FILE；怎么读见下面的"result.md 的解读"
   exit.json       __spawn exited 写：{"code": 0, "at": "…"}
 ```
+
+每次派发一个新目录，所以 `result.md` 不会是旧的：`codex exec -o` 失败时既不创建也不动已有文件。
 
 - `<id>` 处处校验 `^sp_[0-9a-f]{16,64}$`，文档里的示例是缩短的。没有 `meta.json` 的目录是还没建完的，`join`、`children` 跳过。
 - **身份**：子会话是（`socket`、`tmuxId`、`created`），不看名字。`close` 和存活判断都按这三个；`tmux` 的 `$N` 在 server 重启后从头编号，只比 ID 不够。
@@ -1186,42 +1190,73 @@ serve 依次做：
  "sessionId": "01a1…", "turnId": "01a1…", "transcript": "/home/u/.codex/sessions/…", "reply": true, "truncated": false, "bgWork": false}
 ```
 
-- `via` 是 `spawn`（`__spawn`）或 `hook`。`event` 是 agent 原生的事件名（`SessionStart`、`UserPromptSubmit`、`Stop`、`Interrupt`、`agent-turn-complete` 等），`__spawn` 的是 `started`、`exited`。`bgWork` 是 Claude 的 `Stop` 带了非空的 `background_tasks` 或 `session_crons`。`subagent` 是这个事件表示回合派生了子代理（Codex 的 `PostToolUse` 且 `tool_name` 为 `spawn_agent`），没有时省略。
-- `started` 另外带 `shell`（调用者即 shell 的 pid）、`shellStart`（它在 `/proc/<pid>/stat` 的 starttime）、`pidns`（`/proc/self/ns/pid` 的链接值）；`exited` 带 `code`。
+- `via` 是 `spawn`（`__spawn`）、`hook` 或 `serve`（见"状态"）。`event` 是 agent 原生的事件名（`SessionStart`、`UserPromptSubmit`、`Stop`、`StopFailure`、`Interrupt`、`SubagentStart`、`SubagentStop`、`agent-turn-complete` 等），`__spawn` 的是 `started`、`exited`。`turnId` 是 Codex 的 `turn_id`、Claude 的 `prompt_id`（`SessionStart` 没有）。下面几个没有时省略：`bgWork` 是 Claude 的 `Stop` 带了非空的 `background_tasks`（不看 `session_crons`，循环任务永远不会清空）。`continues` 是这个 `UserPromptSubmit` 接着当前回合，不是新任务（Claude 的后台任务结束时客户端自己提交的 `<task-notification>`），由适配器判断。`failed` 和 `error` 是回合因 API 错误结束（Claude 的 `StopFailure`），`error` 是错误文字，截到 1 KiB。
+- `started` 另外带 `shell`（调用者即 shell 的 pid）、`shellStart`（它在 `/proc/<pid>/stat` 的 starttime）、`pidns`（`/proc/self/ns/pid` 的链接值）；`exited` 带 `code`，挂起时带 `suspended: true`。
 - `hook` 在 `PHROURA_SPAWN` 非空时写这个目录，仍受不变量 6 约束（不输出、1 秒内结束、退出码 0）。先写目录再连终端，两者的失败互不影响。先把回复文件 rename 好，再追加事件行，读的一方才不会看到 `reply: true` 而文件还没有。下面三种不写：
-  - `exec` 模式，或已有 `exit.json`：子 agent 退出后 shell 还在，用户在这个窗格里再起的 agent 继承同一个环境变量，它的事件不算这个子 agent 的。
+  - 已有 `exit.json`：子 agent 退出后 shell 还在，用户在这个窗格里再起的 agent 继承同一个环境变量，它的事件不算这个子 agent 的。
   - hook 的进程祖先里没有 `started` 记的 `shell`：`new-session -e` 是会话级的环境，同一会话别的窗口里的 agent 也继承它，不挡住的话，子 agent 还卡在启动对话框时，别人的事件会先抢走绑定。
   - hook 的 agent 进程是几个会话共用的（§5.2）：这个环境变量不属于这个窗格。
-- hook 只追加，不判断回合。`running` 和 `waiting` 与上一行相同就不追加（带 `subagent` 的除外），免得工具调用多的回合写爆文件。文件超过 1 MiB 后只追加 `UserPromptSubmit`、带 `turnEnd` 的和 `Interrupt`。
+- `exec` 模式只写 `SessionStart`：它只用来记下 `agentSessionId`，不参与状态和回复。hook 没批准时 `codex exec` 一个 hook 都不跑，也不报错，这时 `agentSessionId` 是 `meta.json` 的 `resume`，不是续接就是空的。
+- 带 `agent_id` 的子代理事件只写 `SubagentStart`、`SubagentStop`（带 `agentId` 用来配对；都不带 `transcript`，前者的路径是子代理自己的）和 `PermissionRequest`。子代理的 `UserPromptSubmit` 带父的 `session_id`，写了会多算回合。
+- hook 只追加，不判断回合。`running` 和 `waiting` 与上一行相同就不追加（`SubagentStart`、`SubagentStop` 除外），免得工具调用多的回合写爆文件。文件超过 1 MiB 后只追加 `UserPromptSubmit`、带 `turnEnd` 的、`Interrupt`、`SubagentStart`、`SubagentStop` 和 serve 的 `state`。
 - `__spawn` 只供那一行命令使用，不进 `--help`。它只写文件，不连 socket，不输出、不阻塞，退出码永远是 0。左栏状态在 `tui` 模式来自 hook，在 `exec` 模式来自快照的 `spawn`（`starting`、`running` 显示运行中，`exited` 显示空闲并标"有更新"，`reason` 是 `child_error` 时显示错误）：Ctrl+C 时尾部不跑，靠 `__spawn` 上报就会停在运行中。
-- `exited` 的退出码是 147 到 150 时（Ctrl+Z 这类挂起，shell 接着往下跑了，作业其实还在）只追加事件，不写 `exit.json`，不删 `prompt.md`。
+- `__spawn exited` 要认出挂起：退出码是 147 到 150，或者 shell 还有别的子进程处于 T 状态（Ctrl+Z；fish 下退出码是 0，只能靠后者）。这时 shell 接着往下跑了，作业其实还在，所以只追加带 `suspended` 的事件，不写 `exit.json`，不删 `prompt.md`。`fg` 之后不会再跑一次尾部。
 
-**状态。** 不写进文件，由读的一方按同一条规则算，serve（快照的 `spawn.state`、`spawn.reason`）、`join`、`children` 共用一份实现。按顺序取第一条成立的：
+**状态。** 由读的一方按同一条规则算，serve（快照的 `spawn.state`、`spawn.reason`）、`join`、`children` 共用一份实现。按顺序取第一条成立的：
 
-1. 有 `exit.json`：`exited`。两个例外：`code` 是 130，算 `interrupted`（子进程自己处理了 Ctrl+C 再退出，尾部照跑）；`code` 是 129 或 143 且 shell 已不在，算 `closed`（`tmux kill-session` 之后 bash 可能还跑完了尾部）。
-2. 有 `started`，且 shell 已不在（`/proc/<shell>` 没有，或 starttime 不符）：`closed`。
-3. 有 `started`，shell 还在，相隔至少 1 秒的两次读取都没有子进程：
-   - 有过 147 到 150 的 `exited` 事件：`exited`，退出码未知。用户 `fg` 之后作业结束了，尾部已经跑过，不会再有 `exit.json`。
+1. 有 `exit.json`：`exited`。三个例外：
+   - `code` 是 130：`interrupted`。子进程自己处理了 Ctrl+C 再退出，尾部照跑。
+   - `code` 是 129 或 143，且 shell 已不在：`closed`。作业先收到信号、shell 还跑完了尾部时才有；`tmux kill-session` 的实测里没出现过，保留无害。
+   - `exec` 模式，`result.md` 解读成打断（见下）：`interrupted`。`claude -p` 收到 Ctrl+C 自己退出，退出码是 0。
+2. 有 `started`，且 shell 已不在：`closed`。"不在"是 `/proc/<shell>` 返回 `ENOENT`、starttime 不符，或状态是 Z（僵尸的目录和 starttime 都还在）。
+3. 有 `started`，shell 还在，相隔至少 1 秒的两次读取都没有子进程。Z 状态的子进程不算（fish 会留一个）；`children` 读不出来不等于没有，这时跳过这一条。第二次读完再看一遍第 1、2 条：两次读取之间作业可能刚好正常结束，或 shell 刚好没了。
+   - 有过带 `suspended` 的 `exited` 事件：用户 `fg` 之后作业结束了，尾部已经跑过，不会再有 `exit.json`。`exec` 模式的 `result.md` 解读成打断时算 `interrupted`，否则 `exited`，退出码未知。
    - 否则 `interrupted`。Ctrl+C 让 shell 放弃了整行，尾部不会再跑。
 4. 没有 `started`，`created` 已过 30 秒：`failed`，原因 `launch_failed`。迟到的 `started` 会让它回到后面的规则。
 5. 没有 `started`：`starting`。
-6. `exec` 模式：`running`。
-7. `tui` 模式：最新回合按下面折叠的结果，是 `starting`、`running`、`waiting`、`idle` 或 `interrupted`。
+6. shell 有 T 状态的子进程：`running`，`reason` 是 `suspended`。Ctrl+Z 挂起的作业要用户 `fg` 才继续。
+7. `exec` 模式：`running`。
+8. `tui` 模式：最新回合按下面折叠的结果，是 `starting`、`running`、`waiting`、`idle` 或 `interrupted`。
 
-读的一方和 `started` 记下的 `pidns` 不同时（沙箱开了 PID 命名空间，`/proc` 里看不到 shell），跳过第 1 条的 129、143 例外和第 2、3 条，`join` 在 stderr 说明看不到进程。结果目录没了而会话还在（总量清理、用户手动删）时，快照的 `spawn.state` 是 `exited`，`reason` 是 `not_found`。
+读的一方和 `started` 记下的 `pidns` 不同、读不了自己的 `/proc/self/ns/pid`，或 `/proc/<shell>` 返回 `ENOENT` 以外的错误时（agent 的沙箱），`/proc` 不可信，跳过第 1 条的 129、143 例外和第 2、3、6 条，改用 serve 记下的状态：serve 在沙箱外，它按第 2、3、6 条算出的结果一变，就往 `events.ndjson` 追加一行 `{"e": "…", "at": "…", "via": "serve", "event": "state", "state": "closed", "reason": "session_closed"}`，回到运行中也追加。沙箱里的读者取最新这一行，别的读者不用它、照常按规则算。这是 Ctrl+C 和关窗格能传到沙箱里的唯一途径：终端离线时没有 serve，也就没有这一行，所以 `join` 在 stderr 说明这里判断不了进程，并建议带 `--timeout`。`exit.json` 和 hook 事件不受影响。
+
+第 3 条的已知限制：shell 自己就是作业时（内建循环、`read`、只跑内建的函数），约 1 秒后被读成 `interrupted`；极短命令的循环有小概率两次都读到空；双 fork 或 `setsid` 的命令会立刻读成 `exited`，实际还在跑。真实 agent 是 shell 的长期子进程，不受影响。
+
+**`result.md` 的解读。** `exec` 模式读结果时，kind 的适配器可以声明解读方式，没有声明或内容不是预期的形状就按原文。Claude 的预设写 `--output-format json`：`type` 是 `result` 时，`is_error` 为假取 `result` 字段作回复，`is_error` 为真且 `terminal_reason` 以 `aborted_` 开头算打断，别的 `is_error` 为真算 `child_error`（文字写到 stderr）。其中的 `session_id` 优先作 `agentSessionId`。
 
 **`tui` 模式的折叠。** 只看 `via` 为 `hook` 的行：
 
 - 绑定：第一个带 `transcript` 的事件绑定 `sessionId`，之后别的 `sessionId` 的事件忽略。
-- 回合：`UserPromptSubmit` 开始新回合，回合号从 1 起，只在这里加一。第一个回合开始之前都是 `starting`。`SessionStart`（任何 `source`）、Claude 的 `idle_prompt` 不改变回合状态。
-- 回合内：`waiting` 就是 `waiting`，`running` 就是 `running`。
-- 结束：带 `turnEnd` 的第一个事件结束回合，`bgWork` 的除外。之后再来的 `Stop` 替换回复，按 `turnId` 归到它所属的回合（Codex 有子代理时同一个 `turnId` 发两次，第二次可能在用户下一条 prompt 之后才到；Claude 没有 `turnId`，归当前回合）。notify 只在还没有回复时补上。
-- 定下来：`turnEnd` 之后 1 秒没有新事件才算有结局，notify 比 `Stop` 晚 25 到 30 毫秒。
+- 回合：`UserPromptSubmit` 开始新回合，回合号从 1 起，只在这里加一；带 `continues` 的不开新回合，它的 `turnId` 归到最近一个带 `bgWork` 结束的回合，没有就归到当前回合。第一个回合开始之前都是 `starting`。`SessionStart`（任何 `source`）、Claude 的 `idle_prompt` 不改变回合状态。Claude 的定时任务提交的 prompt 和手打的分不出来，算新回合，这是已知的限制，默认的第 1 回合不受影响。
+- 回合内：`waiting` 就是 `waiting`，`running` 就是 `running`。用户批准之后，要等工具跑完的 `PostToolUse` 才回到 `running`，长命令期间还是 `waiting`，这是已知的限制，所以 `approval` 只是提示。
+- 结束：带 `turnEnd` 的第一个事件结束回合，`bgWork` 的按下一条。之后再来的 `Stop` 替换回复，按 `turnId` 归到它所属的回合（Codex 同一个 `turnId` 偶尔发两次，Claude 的后台任务结束后还有一个 `Stop`）。notify 只在还没有回复时补上。
+- 后台任务：带 `bgWork` 的 `Stop` 先不结束回合，最多等到这一回合第一个带 `bgWork` 的 `Stop` 之后 60 秒。其间来了不带 `bgWork` 的 `Stop`，回合照常结束。到时间还没有，或者来了不带 `continues` 的 `UserPromptSubmit`、进程退出、会话没了，回合就以当时最新的回复结束，`background` 为 `true`（循环任务、长驻进程不会再有事件，不能一直等）。时间按事件行里的算，是文件和当前时间的纯函数，`join` 重跑不会重新计时。之后来的 `Stop` 照常替换回复，再 `join` 一次读到最新的。
+- 失败：`StopFailure` 结束回合，结局是失败，原因 `turn_failed`。已经有回复的回合不受影响（后台任务结束后那一下失败了，之前的回复还是对的）。之后同一回合来了 `Stop`，结局改成正常。
+- 定下来：`turnEnd` 之后 1 秒没有新事件才算有结局，notify 比 `Stop` 晚 25 到 30 毫秒。新回合开始、进程退出或会话没了时不用等。
 - 回复：都没有回复文件时，目标回合是最新回合才读 transcript 末尾，否则读到的是后面回合的内容，算 `no_reply`。
-- 取代：新回合开始时上一回合还没有结局，上一回合的结局就是 `interrupted`。Claude 被打断时没有事件，用户接着打字就是这种情况。
-- 打断：回合开始之后收到 Codex 的 `Interrupt` 算 `interrupted`。Claude 没有这个事件：`running` 或 `waiting` 超过 30 秒没有新事件时读 transcript 末尾，有已知的中断标记才算，否则状态不变。
-- 子代理：这一回合有过 `subagent` 事件时，第一个 `Stop` 可能只是中间回复。不能等第二个：模型在回合内等子代理的话只有一个 `Stop`，等了就永远卡住。所以 `join` 照常返回，在 stderr 注明，`--json` 的 `subagents` 为 `true`；再 `join` 一次读到的是最新的回复。
-- `no_signal`：`started` 之后 60 秒没有能绑定会话或开始回合的行（带 `transcript` 的行、`UserPromptSubmit`）：仍是 `starting`，`reason` 为 `no_signal`（§7.7）。Codex 的 hook 没批准时 notify 照报，但它绑不上会话（标题线程也走它），既不算信号，它带的回复也不用。计时只用文件里的时间，`join` 重跑不会重新计时。终端据此把会话标成需要处理（可能卡在启动对话框或 hook 没批准），不发任何按键。
+- 取代：新回合开始时上一回合既没有 `turnEnd` 也没有 `Interrupt`，先按它的 `turnId` 查 transcript（见"没有事件的结局"），查到就用，否则它的结局是 `interrupted`。这样 Codex 失败的回合，用户接着打字之后也不会读成被打断。
+- 打断：回合开始之后收到 Codex 的 `Interrupt` 算 `interrupted`。
+- 没有事件的结局：`running` 或 `waiting` 超过 5 秒没有新事件时，适配器读 transcript 末尾（1 MiB 以内，认不出的行跳过），没有结论就隔 5 秒再读，认不出一律还算运行中，误判成结束比多等更糟。
+  - Claude 看最后一条 `user` 或 `assistant` 行（`last-prompt`、`mode` 这类记账行跳过）。`user` 行带 `interruptedMessageId` 算 `interrupted`，被打断时没有 hook。`assistant` 行的 `stop_reason` 是 `end_turn`，且安静超过 30 秒算结束，回复取这一行：`Stop` 的 hook 可能丢（超时、崩溃），不能一直等；等 30 秒是因为用户自己的 `Stop` hook 可能拦下来让它接着干。
+  - Codex 按这一回合的 `turn_id` 找：`task_complete` 带 `error` 算失败，原因 `turn_failed`（API 失败时没有 hook），带 `last_agent_message` 算结束；`turn_aborted` 算 `interrupted`。
+- 子代理：这一回合里开始的 `SubagentStart`（`UserPromptSubmit` 之后、`Stop` 之前的行）到 `Stop` 时还没有 `agentId` 相同的 `SubagentStop`，表示回合结束时子代理还没跑完，它们的结果不在这条回复里（Codex 要到下一条 prompt 之前才交给模型）。再等也不会有新的 `Stop`，所以 `join` 照常返回，在 stderr 注明，`--json` 的 `subagents` 为 `true`。同一个 `turnId` 的第二个 `Stop` 是罕见的竞态（相隔约 0.1 秒），由上面的"结束"和"定下来"吸收。
+- `no_signal`：`started` 之后 60 秒还没有 `UserPromptSubmit`：仍是 `starting`，`reason` 为 `no_signal`（§7.7）。Claude 的 `SessionStart` 能绑定会话，但首条 prompt 没提交时之后什么都没有，所以绑定不算。Codex 的 hook 没批准时 notify 照报，它开始不了回合（标题线程也走它），也不算，它带的回复也不用。计时只用文件里的时间，`join` 重跑不会重新计时。终端据此把会话标成需要处理（可能卡在启动对话框或 hook 没批准），不发任何按键。
+
+**结局一览。** serve、`join`、`children` 都按这张表。`spawn.state` 和左栏看最新回合，`join` 看目标回合（§7.7）：
+
+| 情形 | `spawn.state` | `spawn.reason` | 算进 `running` 上限 | `join` |
+|---|---|---|---|---|
+| 没有 `started`，或还没有回合 | `starting` | 60 秒后 `no_signal`（`tui`） | 是 | 5，`running` 或 `no_signal` |
+| 启动超时 | `failed` | `launch_failed` | 否 | 1 |
+| 运行中 | `running` | 挂起时 `suspended` | 是 | 5，`running` 或 `suspended` |
+| 等批准 | `waiting` | | 是 | 5，`approval` |
+| 回合正常结束 | `idle` | | 否 | 0；没有回复时 1，`no_reply` |
+| 回合失败 | `idle` | `turn_failed` | 否 | 1，`turn_failed` |
+| `exec` 正常退出 | `exited` | | 否 | 0；回复为空时 1，`no_reply` |
+| `exec` 非 0 退出，或 `result.md` 解读成错误 | `exited` | `child_error` | 否 | 1，`child_error` |
+| `tui` 的进程退出了，回合没有结局 | `exited` | `child_exited` | 否 | 1，`child_exited` |
+| 打断（第 1 条的例外、第 3 条、折叠的结果） | `interrupted` | `interrupted` | 否 | 4，`interrupted` |
+| 会话没了 | `closed` | `session_closed` | 否 | 4，`session_closed` |
 
 ---
 
@@ -1375,8 +1410,8 @@ phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--age
   - 缺文件则创建只含 hooks 的文件，两空格缩进、`\n` 换行、末尾换行。字符串一律不转义 `<`、`>`、`&`（Codex 的 `hooks.json` 也是）。
   - 写入前把结果用同一个解析器重新解析，结果不合法、或和"原值加上插入的值"不同，报告 `error`、不写。
   - 无效 JSON（包括注释）、重复的受编辑对象键或不符合 hook 对象/数组结构时报告 `error`，不写该文件，不输出配置内容。
-- **Codex hooks**（除非 `--no-hooks`）：将附录 B 的七个事件合并进 `hooks.json`，命令为 `<home>/.phroura/bin/phroura hook codex`，带 `"timeout": 3`。helper 路径为绝对路径（理由同 notify）；路径含 `[A-Za-z0-9_./+-]` 以外的字符时整体加 POSIX 单引号（Codex 用登录 shell 加 `-c` 执行它）。某个事件已有命令含 `phroura hook codex` 子串或恰好等于要写的命令时不追加，否则在该事件数组末尾追加一组 `{"hooks": [<处理器>]}`。**写入只追加，永不修改、删除或重排已有的组和处理器**：Codex 的信任键含组和处理器的下标，哈希覆盖处理器的内容，任何改动都会让用户的批准失效（ADR-0009）；撤销只删不影响别的下标的组，见下面的"撤销"。只插入不重排、缺文件时的处理同 Claude hook。顶层有 `description`、`hooks` 以外的键，或某个处理器的 `type` 不是 `command`、`mcp_tool`、`prompt`、`agent` 时，Codex 会丢弃整个文件，报告 `conflict`、不写；无效 JSON 或结构不符报告 `error`。
-- **Codex 的批准**：文件已是最新（或本次刚写好）时，只读检查用户有没有在 Codex 里批准，永不写入 `config.toml` 的信任状态，也不计算 Codex 的哈希。七个事件各取第一个属于 phroura 的处理器，键为 `<配置目录的真实路径>/hooks.json:<蛇形事件名>:<组下标>:<处理器下标>`（下标从 0 起，蛇形事件名为 `session_start`、`user_prompt_submit`、`permission_request`、`post_tool_use`、`stop`、`interrupt`、`session_end`）。`config.toml` 逐行读，跳过多行字符串和多行数组，键按 TOML 1.1 的写法归一（带引号、点分、表头里的空格、转义都算同一个键；`\xHH` 是字符 U+00HH），找 `hooks.state."<键>"` 下的 `trusted_hash` 和 `enabled`：每个键都有非空的 `trusted_hash` 且没有 `enabled = false`，并且处理器在写入前就在这个位置上，才算已批准，状态为 `ok`；否则为 `untrusted`，message 为 `approve in Codex /hooks`（`config.toml` 不存在也是这样；本次新加的处理器即使位置上留着别的处理器的信任也算这一种，下次检查时才可能是 `ok`），有 `enabled = false` 的为 `turned off in Codex /hooks`。键里含 `"`、`\`、`'` 或控制字符；`config.toml` 存在却读不了、超过 1 MiB、有读不懂的行；`features`、`hooks`、`hooks.state` 或某个键的信任写成了内联表或表数组；`trusted_hash` 不是单行字符串、`enabled` 或 `[features]` 的那两项不是布尔值（包括写成了表、下面还有键）时，无法判断，也报 `untrusted`，message 为 `cannot confirm approval in Codex config.toml`。`config.toml` 里的内联 hook（`[[hooks.Stop]]` 这类）不影响判断。check / dry-run 里文件还要改时报 `missing` / `outdated`，不检查批准。`config.toml` 的 `[features]` 表里有 `hooks = false` 或 `codex_hooks = false`（或顶层的 `features.hooks = false`、`features.codex_hooks = false`）时 hook 一律不执行，无论 `hooks.json` 是否最新都报告 `conflict`、不写，message 为 `hooks are turned off in Codex config.toml`。
+- **Codex hooks**（除非 `--no-hooks`）：将附录 B 的九个事件合并进 `hooks.json`，命令为 `<home>/.phroura/bin/phroura hook codex`，带 `"timeout": 3`。helper 路径为绝对路径（理由同 notify）；路径含 `[A-Za-z0-9_./+-]` 以外的字符时整体加 POSIX 单引号（Codex 用登录 shell 加 `-c` 执行它）。某个事件已有命令含 `phroura hook codex` 子串或恰好等于要写的命令时不追加，否则在该事件数组末尾追加一组 `{"hooks": [<处理器>]}`。**写入只追加，永不修改、删除或重排已有的组和处理器**：Codex 的信任键含组和处理器的下标，哈希覆盖处理器的内容，任何改动都会让用户的批准失效（ADR-0009）；撤销只删不影响别的下标的组，见下面的"撤销"。只插入不重排、缺文件时的处理同 Claude hook。顶层有 `description`、`hooks` 以外的键，或某个处理器的 `type` 不是 `command`、`mcp_tool`、`prompt`、`agent` 时，Codex 会丢弃整个文件，报告 `conflict`、不写；无效 JSON 或结构不符报告 `error`。
+- **Codex 的批准**：文件已是最新（或本次刚写好）时，只读检查用户有没有在 Codex 里批准，永不写入 `config.toml` 的信任状态，也不计算 Codex 的哈希。九个事件各取第一个属于 phroura 的处理器，键为 `<配置目录的真实路径>/hooks.json:<蛇形事件名>:<组下标>:<处理器下标>`（下标从 0 起，蛇形事件名为 `session_start`、`user_prompt_submit`、`permission_request`、`post_tool_use`、`stop`、`interrupt`、`session_end`、`subagent_start`、`subagent_stop`）。`config.toml` 逐行读，跳过多行字符串和多行数组，键按 TOML 1.1 的写法归一（带引号、点分、表头里的空格、转义都算同一个键；`\xHH` 是字符 U+00HH），找 `hooks.state."<键>"` 下的 `trusted_hash` 和 `enabled`：每个键都有非空的 `trusted_hash` 且没有 `enabled = false`，并且处理器在写入前就在这个位置上，才算已批准，状态为 `ok`；否则为 `untrusted`，message 为 `approve in Codex /hooks`（`config.toml` 不存在也是这样；本次新加的处理器即使位置上留着别的处理器的信任也算这一种，下次检查时才可能是 `ok`），有 `enabled = false` 的为 `turned off in Codex /hooks`。键里含 `"`、`\`、`'` 或控制字符；`config.toml` 存在却读不了、超过 1 MiB、有读不懂的行；`features`、`hooks`、`hooks.state` 或某个键的信任写成了内联表或表数组；`trusted_hash` 不是单行字符串、`enabled` 或 `[features]` 的那两项不是布尔值（包括写成了表、下面还有键）时，无法判断，也报 `untrusted`，message 为 `cannot confirm approval in Codex config.toml`。`config.toml` 里的内联 hook（`[[hooks.Stop]]` 这类）不影响判断。check / dry-run 里文件还要改时报 `missing` / `outdated`，不检查批准。`config.toml` 的 `[features]` 表里有 `hooks = false` 或 `codex_hooks = false`（或顶层的 `features.hooks = false`、`features.codex_hooks = false`）时 hook 一律不执行，无论 `hooks.json` 是否最新都报告 `conflict`、不写，message 为 `hooks are turned off in Codex config.toml`。
 - **Codex notify**（除非 `--no-hooks`）：只处理 `config.toml` 的顶层 `notify` 行，报告的 kind 为 `notify`。hooks 被批准之前，回合结束只有它报。没有时在第一个表之前插入 `notify = ["<home>/.phroura/bin/phroura", "hook", "codex"]`；没有表就追加。helper 路径为绝对路径，不用 `$HOME`（Codex 不展开它）。已有相同数组（允许空白、单引号和行尾注释）时不动；已有其他 notify、重复 notify 或无法安全识别的 notify 值则 `conflict`，告知 Codex notify 只有一个槽，需用户自己合并。只做文本处理，保留其他字节；无法安全定位顶层行时报告 `error`，不猜测修改。
 - **pi 扩展**（除非 `--no-hooks`）：写自有文件 `extensions/phroura.ts`（附录 B），内容是内嵌的模板，订阅的事件由 helper 的事件表填入。文件第一行是标记 `// phroura:managed…`：不存在就创建；第一行是标记就整体替换为当前版本（相同则不写）；存在但第一行不是标记（包括空文件）则 `conflict`，不覆盖用户自己的同名文件。pi 在启动时加载扩展，已经在跑的 pi 要 `/reload` 或重启后才上报。
 - **Codex 规则**（除非 `--no-hooks`，ADR-0011）：写自有文件 `rules/phroura.rules`，kind 为 `rules`，让 `phroura` 的 agent 子命令在 Codex 的沙箱外执行（附录 C）。内容是内嵌的模板：第一行是标记 `# phroura:managed`（后面可以跟说明文字），然后是一条 `prefix_rule(pattern = ["phroura", [<子命令>…]], decision = "allow", justification = …)`，子命令取自 helper 的放行表：只放已实现、只经 socket 和终端对话、结果不会在沙箱外执行 agent 指定内容的子命令（目前是 `ping`、`preview`、`open`、`diff`、`download`、`screenshot`、`tunnel`、`pick`、`copy`、`notify`、`wait`、`cancel`、`status`、`presets`），`secret`、`serve`、`setup`、`hook`、`spawn`、`close`、`__spawn` 永不放行。不存在就创建，`rules/` 不存在时在已有的配置目录里新建；第一行是标记就整体替换为当前版本（相同则不写）；存在但第一行不是标记（包括空文件）则 `conflict`，不覆盖用户自己的同名文件。
@@ -1414,7 +1449,7 @@ set -g mouse on
 
 - **标记块**（PATH、tmux、Codex 的 `AGENTS.md`）：删掉从开始标记所在行到结束标记所在行的整行。tmux 和 `AGENTS.md` 追加时与原文空了一行，块紧前面是一个空行（只含空白）、而且块不在文件开头时，连这个空行一起删；PATH 追加时不加空行，只删块的行。块里的内容改没改过都整块删：标记表明块是 Phroura 的，更新时也是整块替换。标记的要求同写入（各占一行、成对、唯一、顺序正确），不满足为 `error`、不写。文件删完只剩空白也不删文件（可能是用户自己建的空文件）。
 - **Claude 的 `settings.json`**：六个事件里，和我们写的处理器 `{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}` 按 JSON 值相同的处理器都删掉；组的 `hooks` 因此为空时删整个组，事件数组因此为空时删这个事件，`hooks` 因此为空时删 `hooks` 键。只是命令里含 `phroura hook claude` 子串的处理器是用户的，不动。文件不删。
-- **Codex 的 `hooks.json`**：七个事件各自判断。事件数组末尾连续的、按 JSON 值恰好是 `{"hooks": [我们的处理器]}`（处理器含 `"timeout": 3`）的组，从末尾删掉：删数组的末尾不改变任何别的组和处理器的下标（ADR-0009 的信任键）。恰好是我们的组、但后面还有别的组的，不删，报一项 `keep`，reason `position`；我们的处理器和别的处理器在同一组里的，不删，报 `keep`，reason `shared`。只是命令里含 `phroura hook codex` 子串的处理器是用户的，不动、不报。事件数组因此为空时删这个事件；`hooks` 因此为空时留下空的 `"hooks": {}`（Codex 对没有 `hooks` 键的文件的行为没验证过）。撤销不改 `config.toml` 里的信任记录（helper 永不写信任状态）：以后在同一位置写回相同的处理器，Codex 可能直接认这条旧记录，也可能要重新批准；用户在 `/hooks` 里关掉过的（`enabled = false`）也留在那个位置的键上。
+- **Codex 的 `hooks.json`**：九个事件各自判断。事件数组末尾连续的、按 JSON 值恰好是 `{"hooks": [我们的处理器]}`（处理器含 `"timeout": 3`）的组，从末尾删掉：删数组的末尾不改变任何别的组和处理器的下标（ADR-0009 的信任键）。恰好是我们的组、但后面还有别的组的，不删，报一项 `keep`，reason `position`；我们的处理器和别的处理器在同一组里的，不删，报 `keep`，reason `shared`。只是命令里含 `phroura hook codex` 子串的处理器是用户的，不动、不报。事件数组因此为空时删这个事件；`hooks` 因此为空时留下空的 `"hooks": {}`（Codex 对没有 `hooks` 键的文件的行为没验证过）。撤销不改 `config.toml` 里的信任记录（helper 永不写信任状态）：以后在同一位置写回相同的处理器，Codex 可能直接认这条旧记录，也可能要重新批准；用户在 `/hooks` 里关掉过的（`enabled = false`）也留在那个位置的键上。
 - **Codex 的 `config.toml`**：删掉和我们写的数组相同的顶层 `notify` 语句的整行（"相同"同写入，允许空白和单引号）。语句的行上或多行数组中间有注释的，不删，报 `keep`，reason `modified`：整行删会带走用户的注释。不是我们的 notify 不动、不报。
 - **说明文件、pi 扩展和 Codex 规则**：删 `skills/phroura/SKILL.md`（不看内容，`skills/phroura/` 是 Phroura 的目录）；删 `extensions/phroura.ts`、`rules/phroura.rules`，只在它们第一行是 Phroura 的标记时。只删普通文件（按 Lstat，不跟随链接）：路径本身是符号链接的不删，报 `keep`，reason `symlink`。删完后，`skills/phroura/`、`skills/`、`extensions/`、`rules/` 是真目录（Lstat）且因此变空的，逐个删掉（rmdir，不递归，不删符号链接，不删配置目录本身）。
 - **tmux**：扫描上面三个候选配置文件，每个有标记块的文件都删块；没有块的候选文件不出现在撤销的报告里。不依赖 tmux 可执行文件。**不改正在运行的 tmux**：配置文件以外可能有设置同一选项的地方（`source-file`、插件、`/etc/tmux.conf`、运行中手动设的），helper 分不清哪些值是 Phroura 设的；已经生效的扩展按键、passthrough、剪贴板、焦点事件要等 tmux 的服务器重启才还原，界面按 `running` 提示。
@@ -1520,7 +1555,7 @@ Codex 的三个目标，`hooks.json` 已是最新但还没在 Codex 里批准。
 ```jsonc
 // join --json
 {"id": "sp_1a2b", "state": "idle", "session": "ph-auth-1", "agentSessionId": "01a1…", "turn": 1,
- "reply": "…", "replyTruncated": false, "subagents": false, "reason": ""}
+ "reply": "…", "replyTruncated": false, "subagents": false, "background": false, "reason": ""}
 // children --json
 {"children": [{"id": "sp_1a2b", "name": "auth", "session": "ph-auth-1", "kind": "codex", "mode": "exec",
                "state": "running", "reason": "", "parent": "$3", "created": "2026-11-04T10:00:00Z"}]}
@@ -1528,16 +1563,21 @@ Codex 的三个目标，`hooks.json` 已是最新但还没在 Codex 里批准。
 
 | 退出码 | 情形 | `reason` |
 |---|---|---|
-| 0 | 目标回合正常结束且有回复；`exec` 的进程以 0 退出且 `result.md` 非空；`exec` 退出码未知（§6.12）但 `result.md` 非空 | 空 |
-| 1 | 进程非 0 退出；进程退出了或回合结束了但没有回复；启动失败 | `child_error`、`child_exited`、`no_reply`、`launch_failed` |
+| 0 | 目标回合正常结束且有回复；`exec` 的进程以 0 退出且回复非空（§6.12 的 `result.md` 解读）；`exec` 退出码未知（§6.12）但 `result.md` 非空 | 空 |
+| 1 | 进程非 0 退出，或 `result.md` 解读成错误；进程退出了或回合结束了但没有回复；回合因 API 错误结束；启动失败 | `child_error`、`child_exited`、`no_reply`、`turn_failed`、`launch_failed` |
 | 4 | 用户打断或关掉了子 agent（`closed` 时 `result.md` 非空也算这里，内容可能不完整，`--json` 的 `reply` 带上它） | `interrupted`、`session_closed` |
-| 5 | 超过 `--timeout` 还没结束。stdout 为空，stderr 打印 `running sp_1a2b (<原因>) - run: phroura join sp_1a2b` | `running`、`approval`、`no_signal` |
+| 5 | 超过 `--timeout` 还没结束。stdout 为空，stderr 打印 `running sp_1a2b (<原因>) - run: phroura join sp_1a2b` | `running`、`approval`、`no_signal`、`suspended` |
 | 6 | id 不存在、已被清理，或回合不存在 | `not_found` |
 
-- `approval`：`tui` 模式的 `waiting`，子 agent 在等用户批准，只有用户能处理。
-- `no_signal`：`tui` 模式启动 60 秒后还没有 hook 事件（§6.12），多半卡在启动对话框或 hook 没批准，要用户去窗格里看。
+- `approval`：`tui` 模式的 `waiting`，子 agent 多半在等用户批准，只有用户能处理；批准之后的长命令期间也是它（§6.12）。
+- `no_signal`：`tui` 模式启动 60 秒后还没有 `UserPromptSubmit`（§6.12），多半卡在启动对话框或 hook 没批准，要用户去窗格里看。
+- `suspended`：用户在窗格里按了 Ctrl+Z，`fg` 之后才继续。
 - `running`：其余情形，包括 `starting`。
-- 这一回合派生过子代理时（§6.12）stderr 写 `phroura: this turn spawned subagents; the reply may be interim, run join again for the latest`。
+- 回合结束时子代理还没跑完（§6.12），stderr 写 `phroura: this turn ended with subagents still running; their results are not in this reply`。
+- 后台任务还没结束就交付了回复（§6.12），stderr 写 `phroura: background tasks are still running; the reply may be interim, run join again for the latest`。
+- `turn_failed` 时 stderr 写错误文字。`codex exec` 收到 Ctrl+C 退出码是 1、没有结果文件，和失败分不开，所以读出来是 `child_error`，不是 `interrupted`。
+- `agentSessionId` 是空的（不是续接，`codex exec` 的 hook 也没批准，§6.12）时无从 `spawn --resume`，stderr 写明要先在 Codex 的 `/hooks` 里批准。
+- `join` 期间 Codex 父 agent 的工具调用每 10 到 30 秒返回一次，它要接着轮询，每轮一次模型调用；实测约 13 秒一轮。等得久就有这个费用，`--help` 和参考 skill 写明，建议先 `spawn`，做别的事，再 `join`。
 - `launch_failed` 时 stderr 提示 `the session may still start; run: phroura close <id> before spawning again`，免得跑两份。
 - `reply` 和 stdout 最多 256 KiB（`result.md` 也按这个读），超出时 `replyTruncated` 为 `true`，stderr 注明。截断的记号存在事件行里，不靠比较文件大小。
 
@@ -1631,6 +1671,7 @@ agent 运行 `phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
     "PostToolUse":      [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
     "Notification":     [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
     "Stop":             [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
+    "StopFailure":      [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
     "SessionEnd":       [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}]
   }
 }
@@ -1645,6 +1686,7 @@ agent 运行 `phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
 | `PostToolUse` | `running` | 用户批准权限后，没有其它事件能把状态切回 running，靠它纠正 |
 | `Notification` | `waiting` | `message` 取 hook 输入里的 `message`。按 `notification_type`：`idle_prompt`（回复完约 60 秒没有输入）为 `idle`；`permission_prompt`、`elicitation_dialog`、`elicitation_url_dialog`、`agent_needs_input` 为 `waiting`；其余取值（`auth_success`、`agent_completed`、`quota_*` 等）不发。没有这个字段的旧版本一律 `waiting`，只有 `message` 恰好是 `Claude is waiting for your input` 时为 `idle` |
 | `Stop` | `idle` | 带 `turnEnd: true` |
+| `StopFailure` | `idle` | 带 `turnEnd: true`。回合因 API 错误结束时只有它，没有 `Stop`；`error` 是错误类别，`last_assistant_message` 是错误文字 |
 | `SessionEnd` | `ended` | |
 
 用了 `CLAUDE_CONFIG_DIR` 或者有多个配置目录（账号切换工具的各个槽位）时，Claude Code 读的是 `<配置目录>/settings.json`，所以每个目录各写一份（ADR-0006）。
@@ -1662,7 +1704,9 @@ agent 运行 `phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
     "PostToolUse":       [{"hooks": [{"type": "command", "command": "/home/u/.phroura/bin/phroura hook codex", "timeout": 3}]}],
     "Stop":              [{"hooks": [{"type": "command", "command": "/home/u/.phroura/bin/phroura hook codex", "timeout": 3}]}],
     "Interrupt":         [{"hooks": [{"type": "command", "command": "/home/u/.phroura/bin/phroura hook codex", "timeout": 3}]}],
-    "SessionEnd":        [{"hooks": [{"type": "command", "command": "/home/u/.phroura/bin/phroura hook codex", "timeout": 3}]}]
+    "SessionEnd":        [{"hooks": [{"type": "command", "command": "/home/u/.phroura/bin/phroura hook codex", "timeout": 3}]}],
+    "SubagentStart":     [{"hooks": [{"type": "command", "command": "/home/u/.phroura/bin/phroura hook codex", "timeout": 3}]}],
+    "SubagentStop":      [{"hooks": [{"type": "command", "command": "/home/u/.phroura/bin/phroura hook codex", "timeout": 3}]}]
   }
 }
 ```
@@ -1676,10 +1720,10 @@ agent 运行 `phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
 | `PermissionRequest` | `waiting` | 不带 `message`：hook 输入里只有命令原文和模型写的理由 |
 | `PostToolUse` | `running` | 批准后靠它回到 running |
 | `Stop` | `idle` | 带 `turnEnd: true` |
-| `Interrupt` | `idle` | 按 Esc 或拒绝批准时只有它，没有 `Stop` |
+| `Interrupt` | `idle` | 按 Esc 或拒绝批准时只有它，没有 `Stop`。回合因 API 错误结束时它和 `Stop` 都没有，只有会话记录里的 `task_complete` 带 `error` |
 | `SessionEnd` | `ended` | |
 
-带 `agent_id` 的是子代理的事件，`session_id` 是父会话的：除 `PermissionRequest` 外都不发，否则父会话会在子代理跑完后停在 running。其他事件不发。
+带 `agent_id` 的是子代理的事件，`session_id` 是父会话的：除 `PermissionRequest` 外都不发，否则父会话会在子代理跑完后停在 running。`SubagentStart`、`SubagentStop` 不发，只写进派发的结果目录（§6.12）。其他事件不发。加了这两个事件之后，已批准七个事件的用户要在 `/hooks` 里再批准一次，批准之前 setup 报 `untrusted`；已有的七个处理器位置不变，信任不受影响。
 
 `config.toml` 里的 notify 保留，hooks 被批准之前回合结束只有它报：
 
@@ -1735,8 +1779,8 @@ pi 没有 shell 命令形式的 hook，只有进程内的 TS 扩展。`phroura s
 - **委派给别的 agent**：只有用户或 skill 要求时才用 `phroura spawn`，详见 `phroura spawn --help`。语法、退出码和各 harness 怎么等都在 help 里，不写进常驻说明（ADR-0016）。
 - **沙箱配置**（`spikes/03-agent-sandbox`）：沙箱默认拦住通道 A 的 socket，要用户配置，或者每次批准沙箱外执行。
   - Codex 的 `read-only`、`workspace-write` 都连不上（seccomp 对 `connect` 返回 `EPERM`，与路径和可写目录无关）。在设置里为 Codex 启用 Phroura 时，setup 写 `<配置目录>/rules/phroura.rules`（§7.6，ADR-0011），用 `prefix_rule(pattern=["phroura", ["ping", "preview", …]], decision="allow")` 让已实现的 agent 子命令在沙箱外执行（实测在真实会话里生效，Codex 把命令包成 `bash -lc` 也照样命中；项目里的 `.codex/rules/` 只在受信任的项目里加载），以后实现一个命令就加进 helper 的放行表；`secret run` 会在沙箱外执行任意命令，不能放进去。打开沙箱网络（`network.enabled`）也能连上，但整个沙箱随之能联网。规则按命令名匹配，所以 `phroura` 要在 PATH 里（§3 第 5 条），用绝对路径调用不会命中。
-  - Claude Code（Linux）开沙箱时：`sandbox.excludedCommands` 加 `"phroura *"`，让它在沙箱外运行；或者 `sandbox.network.allowAllUnixSockets: true`，但它放开所有 Unix socket（含 docker.sock、ssh-agent）。按路径放行的 `allowUnixSockets` 只在 macOS 生效。两种写法都实测过；沙箱要 `bubblewrap` 和 `socat` 才起得来，缺 `socat` 时 Claude Code 只警告、不开沙箱。
-  - `"phroura *"` 放得太宽：`secret run` 会在沙箱外执行任意命令，`spawn` 会在沙箱外起 agent。ADR-0016 要把它收窄成和 helper 放行表同源的逐子命令列表；逐条写法能否按预期放行还没实测（`docs/PROGRESS.md` 的 S7），实测前这里的建议不变，开沙箱的用户要知道这个缺口。
+  - Claude Code（Linux）开沙箱时：`sandbox.excludedCommands` 逐条列 `"phroura <子命令> *"`（`"phroura ping *"`、`"phroura preview *"`……），子命令和 Codex 的放行表同源（含 `presets`），不列 `secret`、`spawn`、`close`、`__spawn`。不要写 `"phroura *"`：实测它让 `phroura secret run … -- <命令>` 在沙箱外执行了任意命令。或者 `sandbox.network.allowAllUnixSockets: true`，但它放开所有 Unix socket（含 docker.sock、ssh-agent）。按路径放行的 `allowUnixSockets` 只在 macOS 生效。沙箱要 `bubblewrap` 和 `socat` 才起得来，缺 `socat` 时 Claude Code 只警告、不开沙箱。
+  - `excludedCommands` 按整条命令判断，每个子命令都命中才在沙箱外跑（`spikes/07-spawn`）：`&&`、`;`、`|`、`$()`、子 shell 都夹带不出去。反过来，环境变量前缀、重定向都会让它留在沙箱里，而沙箱里连不上 socket，所以直接写 `phroura …`，输出留在 stdout，不要重定向。
 
 ---
 
@@ -1762,5 +1806,5 @@ ESC ] 7717 ; phroura ; <base64url(JSON-RPC 通知)> ESC \
 4. **截图存放位置**：默认放在 `~/.phroura/shots`。Claude Code 读取工作区以外的路径可能需要权限确认；是否改为默认存到项目内的 `.phroura/`（并自动写入 `.gitignore`）。
 5. **v2 预览能力**：`preview.console`（取页面 console 和报错）、`preview.eval`、`preview.setViewport` 是否进入 v2。取决于 mygo 是否支持页面初始化脚本。
 6. **多个配置目录下的恢复**：claudeswitch 这类在多个 `CLAUDE_CONFIG_DIR` 之间轮换的工具，恢复另一个目录里记录的会话时，是否要显式指定目录（比如恢复命令支持 `{root}` 占位，写成 `CLAUDE_CONFIG_DIR={root} command claude --resume {id}`，或者用工具自己的参数），需要在做 `sessions.list` 时实测。还要确认这类工具同步配置时会不会覆盖 Phroura 写入的 hook。
-7. **`input` 被吞掉**：`tmux.newSession` 的 `input` 在 shell 读完配置前就进了输入缓冲，启动脚本很慢、读 stdin 或清空输入缓冲时可能丢失（ADR-0006）。实现时用慢启动的 rc 实测，必要时改成等窗格出现提示符再发。
+7. **`input` 被吞掉**：`tmux.newSession` 的 `input` 在 shell 读完配置前就进了输入缓冲（ADR-0006）。实测（`spikes/07-spawn`）：只是慢不会丢，3 秒的 rc 之后跑一次；rc 读了 tty 或 `tcflush` 时整行丢失，在 rc 开头做就是竞态。`agent.launch` 有 `launch_failed` 兜底（§6.12），普通的 `tmux.newSession` 还没有，有用户遇到再改成等窗格出现提示符才发。
 8. **`send`**：往活着的子 agent 发新一轮（ADR-0016）。原生通道都能送进可见窗格、不回答批准框：Claude 的收件箱 socket 帧格式没公开，接收方是 bypass 模式时消息会被扣下弹审批框；`codex queue --thread` 是实验性的，约 5 秒延迟，线程已退出时仍报成功。两边稳定后再定。

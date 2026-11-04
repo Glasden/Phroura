@@ -23,9 +23,9 @@
 | [0008](0008-rename-phroura.md) | 产品改名为 Phroura（φρουρά，守望）：界面写 Phroura，技术名一律小写 `phroura`，会话名前缀 `ph-`；不写迁移代码，旧版的部署手动清理一次；0001–0007 正文里的 glaterm 按 0008 的对照表理解 | 已采纳 |
 | [0009](0009-agent-adapters.md) | agent 适配器：kind、helper 能力接口、终端外观集中成三张编译期的表，每个 hook 来源一张事件表；Codex 改用 hooks（只追加、只读查信任），notify 作后备；pi 为第三个 agent；Gemini 冻结为只识别 | 已采纳（"不写卸载代码"已被 0010 取代） |
 | [0010](0010-setup-preview-remove.md) | 首次设置的写入放进设置页：报告带上精确的变更（只含 Phroura 自己的文本），可以一键撤销（只删 Phroura 写的部分）；JSON 只插入不重排；PATH 也交给 helper；setup 可以只处理一个 agent | 已采纳 |
-| [0011](0011-codex-sandbox-rules.md) | 为 Codex 启用 Phroura 时一并写 `rules/phroura.rules`（整文件归 Phroura，撤销即删），用 `prefix_rule` 让已实现的 agent 子命令在沙箱外执行；放行表由测试和命令表绑定，`secret` 永不放行 | 已采纳 |
+| [0011](0011-codex-sandbox-rules.md) | 为 Codex 启用 Phroura 时一并写 `rules/phroura.rules`（整文件归 Phroura，撤销即删），用 `prefix_rule` 让已实现的 agent 子命令在沙箱外执行；放行表由测试和命令表绑定，`secret` 永不放行 | 已采纳（收录标准已被 0016 部分取代） |
 | [0012](0012-unknown-host-key.md) | 未知主机密钥：用户发起的首次连接弹确认框，信任后按 OpenSSH 格式追加进 known_hosts；`StrictHostKeyChecking yes` 的主机不问；已变更的密钥永不放行 | 已采纳 |
 | [0013](0013-terminal-search-tmux.md) | 终端搜索在 tmux 的 copy-mode 里做（`tmux.search`），因为备用屏上插件只搜得到当前屏；普通 shell 仍用插件的搜索；去掉大小写开关 | 已采纳 |
 | [0014](0014-right-pane-auto-show.md) | 右栏自动显示项目文件夹和变更（两个开关，默认开）：不动焦点和布局，只在用户没有主动选中别的内容时切换标签，一段改动只显示一次；差异视图跟随会话的工作目录，`git.worktrees` 列出并切换 worktree | 已采纳 |
 | [0015](0015-pane-groups.md) | 分屏用窗格组：分割树的叶子是一组会话，每组一条标签条、一个显示中的成员，窄时收成图标，不做组里套组；一个窗格一个 tmux session；成员都有 PTY，超出 `MaxSessions` 显示名额不足而不是已结束 | 待验证（S6） |
-| [0016](0016-agent-spawn.md) | `phroura spawn`：启动走通道 A 和卡片，等结果用只读服务器文件的 `join`；启动命令只来自本机预设，`exec` 和 `tui` 两种模式；默认确认、可按预设免确认；默认不改布局，用户打开开关才自动并排；核心不认 kind，调用规则归用户的 skill | 待验证（S7） |
+| [0016](0016-agent-spawn.md) | `phroura spawn`：启动走通道 A 和卡片，等结果用只读服务器文件的 `join`；启动命令只来自本机预设，`exec` 和 `tui` 两种模式；默认确认、可按预设免确认；默认不改布局，用户打开开关才自动并排；核心不认 kind，调用规则归用户的 skill | 已采纳 |

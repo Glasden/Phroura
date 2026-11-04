@@ -1,6 +1,6 @@
 # ADR-0011 为 Codex 启用 Phroura 时一并写沙箱规则：`rules/phroura.rules` 放行已实现的 agent 命令
 
-- 状态：已采纳
+- 状态：已采纳（放行表的收录标准已被 ADR-0016 部分取代：还要求结果不会在沙箱外执行 agent 指定的内容，所以 `spawn`、`close`、`__spawn` 永不进表）
 - 日期：2026-11-03
 
 ## 背景
