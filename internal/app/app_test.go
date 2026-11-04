@@ -45,6 +45,7 @@ type fakePlatform struct {
 	locales         []string
 	clipboard       []string
 	clipboardErr    error
+	clipboardImages [][]byte
 	// chooseFiles answers ChooseFiles, which records what it was asked;
 	// confirmUpload answers ConfirmUpload, which records the totals.
 	chooseFiles    func(multiple bool, accept []string) ([]LocalFile, error)
@@ -853,6 +854,15 @@ func (p *fakePlatform) WriteClipboard(text string) error {
 		return p.clipboardErr
 	}
 	p.clipboard = append(p.clipboard, text)
+	return nil
+}
+func (p *fakePlatform) WriteClipboardImage(png []byte) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.clipboardErr != nil {
+		return p.clipboardErr
+	}
+	p.clipboardImages = append(p.clipboardImages, png)
 	return nil
 }
 func (p *fakePlatform) ChooseFiles(multiple bool, accept []string) ([]LocalFile, error) {

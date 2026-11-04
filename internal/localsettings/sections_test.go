@@ -14,7 +14,7 @@ const sectionsJSON = `{
 	"notifications":{"sessionWaiting":true,"pendingRequests":false,"merge":true},
 	"ports":{"prompt":false,"ignored":[3000,80],"muted":[5173]},
 	"shortcuts":{"toggleLeft":"Ctrl+Shift+B","Future2":"Alt+F"},
-	"preview":{"autoBrowse":false,"autoChanges":false,"wrap":true}
+	"preview":{"autoBrowse":false,"autoChanges":false,"wrap":true,"autoZoomImage":true}
 }`
 
 func sectionOverrides() Snapshot {
@@ -24,7 +24,7 @@ func sectionOverrides() Snapshot {
 		Notifications: Notifications{SessionWaiting: Of(true), PendingRequests: Of(false), Merge: Of(true)},
 		Ports:         Ports{Prompt: Of(false), Ignored: []int{3000, 80}, Muted: []int{5173}},
 		Shortcuts:     map[string]Value[string]{"toggleLeft": Of("Ctrl+Shift+B"), "Future2": Of("Alt+F")},
-		Preview:       Preview{AutoBrowse: Of(false), AutoChanges: Of(false), Wrap: Of(true)},
+		Preview:       Preview{AutoBrowse: Of(false), AutoChanges: Of(false), Wrap: Of(true), AutoZoomImage: Of(true)},
 	}
 }
 
@@ -194,6 +194,7 @@ func TestEqualCoversNewSectionFields(t *testing.T) {
 		"autoBrowse":      func(v *Snapshot) { v.Preview.AutoBrowse = Of(false) },
 		"autoChanges":     func(v *Snapshot) { v.Preview.AutoChanges = Of(false) },
 		"wrap":            func(v *Snapshot) { v.Preview.Wrap = Of(true) },
+		"autoZoomImage":   func(v *Snapshot) { v.Preview.AutoZoomImage = Of(true) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			var zero, changed Snapshot

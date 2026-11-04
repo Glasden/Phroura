@@ -61,6 +61,7 @@ func (a *App) openUnowned(id string) {
 	tab.tabState().owner = a.m.Shown
 	a.m.Right.Tabs = append(a.m.Right.Tabs, tb)
 	a.m.Right.Chosen, a.m.Right.Inbox = len(a.m.Right.Tabs)-1, false
+	a.m.PickedTab(tb)
 	a.syncUnowned()
 }
 

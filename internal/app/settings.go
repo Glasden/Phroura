@@ -53,6 +53,7 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 		{v.Notifications.PendingRequests, &s.NotifyRequests}, {v.Notifications.Merge, &s.NotifyMerge},
 		{v.Ports.Prompt, &s.PromptPorts}, {v.Preview.AutoBrowse, &s.AutoBrowse},
 		{v.Preview.AutoChanges, &s.AutoChanges}, {v.Preview.Wrap, &s.PreviewWrap},
+		{v.Preview.AutoZoomImage, &s.AutoZoomImage},
 	} {
 		if b.saved.Present {
 			*b.dst = b.saved.V
@@ -181,7 +182,7 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 	}
 	v := localsettings.Snapshot{Appearance: p, Agents: map[string]localsettings.Agent{}}
 	v.Terminal = localsettings.Terminal{HoverHints: override(s.HoverHints, true)}
-	v.Preview = localsettings.Preview{AutoBrowse: override(s.AutoBrowse, true), AutoChanges: override(s.AutoChanges, true), Wrap: override(s.PreviewWrap, false)}
+	v.Preview = localsettings.Preview{AutoBrowse: override(s.AutoBrowse, true), AutoChanges: override(s.AutoChanges, true), Wrap: override(s.PreviewWrap, false), AutoZoomImage: override(s.AutoZoomImage, false)}
 	if s.Cursor >= 0 && s.Cursor < len(settingsCursors) {
 		v.Terminal.Cursor = override(settingsCursors[s.Cursor], settingsCursors[0])
 	}

@@ -39,8 +39,8 @@ type Terminal struct {
 	HoverHints Value[bool]
 }
 
-// Preview is the right pane's file viewer and changes (DESIGN §9.11.3, §9.11.8).
-type Preview struct{ AutoBrowse, AutoChanges, Wrap Value[bool] }
+// Preview is the right pane's file viewer, images and changes (DESIGN §9.11.3, §9.11.4, §9.11.8).
+type Preview struct{ AutoBrowse, AutoChanges, Wrap, AutoZoomImage Value[bool] }
 
 type General struct {
 	ConnectLastHost, ConfirmClose, AutoReconnect Value[bool]
@@ -232,7 +232,7 @@ func (s *Store) decode() {
 	terminal := obj(s.original["terminal"])
 	s.current.Terminal = Terminal{Cursor: read(terminal, "cursor", oneOf("block", "bar", "underline")), HoverHints: read[bool](terminal, "hoverHints", nil)}
 	preview := obj(s.original["preview"])
-	s.current.Preview = Preview{read[bool](preview, "autoBrowse", nil), read[bool](preview, "autoChanges", nil), read[bool](preview, "wrap", nil)}
+	s.current.Preview = Preview{read[bool](preview, "autoBrowse", nil), read[bool](preview, "autoChanges", nil), read[bool](preview, "wrap", nil), read[bool](preview, "autoZoomImage", nil)}
 	s.current.Agents = map[string]Agent{}
 	for k, raw := range obj(s.original["agents"]) {
 		a := obj(raw)
@@ -423,6 +423,7 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	put(preview, "autoBrowse", v.Preview.AutoBrowse)
 	put(preview, "autoChanges", v.Preview.AutoChanges)
 	put(preview, "wrap", v.Preview.Wrap)
+	put(preview, "autoZoomImage", v.Preview.AutoZoomImage)
 	putObject(fields, "preview", preview)
 	agents := obj(fields["agents"])
 	for k, agent := range v.Agents {

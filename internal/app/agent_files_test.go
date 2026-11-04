@@ -62,6 +62,8 @@ func TestAgentFilesDoNotTakeOver(t *testing.T) {
 				h.a.AfterFrame()
 				h.a.m.Right = view.RightPane{Tabs: []view.RightTab{{ID: "chosen", Kind: view.TabFile, Title: "User content"}}, Chosen: 0}
 				h.a.m.Panes.RightHidden = hidden
+				// Enlarging images is for what the user opens, not an agent.
+				h.a.m.Settings.AutoZoomImage = true
 				h.frame()
 				h.frame()
 				if !h.tt.Focused("files terminal") {
@@ -113,6 +115,9 @@ func TestAgentFilesDoNotTakeOver(t *testing.T) {
 				h.frame()
 				if h.a.m.Shown != "ph-app-1" || h.a.m.Right.Chosen != 0 || h.a.m.Right.Tabs[0].ID != "chosen" || !reflect.DeepEqual(h.a.m.Panes, panes) || !reflect.DeepEqual(h.a.m.Drawer, drawer) || !h.tt.Focused("files terminal") {
 					t.Fatal("agent content changed selection, layout or focus")
+				}
+				if h.a.m.ZoomedImage() != "" {
+					t.Fatal("an agent's image enlarged")
 				}
 				pane := h.a.rightPane(owner)
 				kinds := map[view.TabKind]bool{}

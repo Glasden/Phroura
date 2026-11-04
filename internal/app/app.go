@@ -53,6 +53,10 @@ type Platform interface {
 	// another program holds the clipboard, so call it off the UI thread.
 	// Agents' texts reach it only by the user's click on a copy card.
 	WriteClipboard(text string) error
+	// WriteClipboardImage puts a PNG on the clipboard, for programs that
+	// paste images; it may block as WriteClipboard does. Only the user's
+	// copying an image calls it (DESIGN §9.11.4).
+	WriteClipboardImage(png []byte) error
 	// ChooseFiles shows the system's file dialog for an agent's file
 	// request, offering accept's extensions first, and returns what the
 	// user chose, in order: none when cancelled. It blocks; call it in a
@@ -164,6 +168,7 @@ type App struct {
 	pickerGeneration             uint64
 	completeGeneration           uint64
 	linkToasts                   []linkToast // UI thread, rendered by buildTerminal
+	copyingImage                 bool        // UI thread
 	nextRightTab                 uint64
 	title                        string                             // UI thread: the window's, as last set
 	after                        func(time.Duration, func()) func() // UI thread; injected by unit tests
@@ -633,7 +638,7 @@ func (a *App) do(action view.Action) {
 		a.revealDownload(action.Path)
 	case view.DoPickerGo:
 		a.pickerGo(action.Path)
-	case view.DoFileReveal, view.DoFileReload, view.DoFileDiff, view.DoFilePart, view.DoFileDownload:
+	case view.DoFileReveal, view.DoFileReload, view.DoFileDiff, view.DoFilePart, view.DoFileDownload, view.DoImageCopy:
 		a.fileAction(action)
 	case view.DoTunnelCreate, view.DoTunnelClose:
 		a.tunnelAction(action)

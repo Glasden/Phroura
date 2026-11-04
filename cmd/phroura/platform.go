@@ -160,6 +160,16 @@ func (p *platform) WriteClipboard(text string) error {
 	return nil
 }
 
+// WriteClipboardImage puts a PNG on the clipboard; on Windows mygo offers it
+// as a DIB too, for programs that paste no PNG. Its error never holds the
+// image's bytes. It may stall as WriteClipboard does.
+func (p *platform) WriteClipboardImage(png []byte) error {
+	if err := mygo.Clipboard.WriteImage(png); err != nil {
+		return errors.New("clipboard write failed")
+	}
+	return nil
+}
+
 // ChooseFiles blocks only its worker while the native dialog is open. The
 // agent's extensions are the first file type, then all files: they set
 // what the dialog shows, and nothing enforces them (protocol §5.5

@@ -33,6 +33,9 @@ type fileTab struct {
 	// keepTop is the line, from 1, at the top of the text as the user
 	// reloaded it, for the text read again (§9.11.3); 0 for none.
 	keepTop int
+	// imageData is the bytes of the image shown, which its bitmap holds on
+	// to anyway, for copying it (DESIGN §9.11.4); nil while none shows.
+	imageData []byte
 }
 
 func (tab *fileTab) release(_ *App) {
@@ -70,6 +73,7 @@ func (a *App) openFileTab(owner, p string, line int, user bool) (*fileTab, error
 			if user {
 				right.Chosen = i
 				a.m.Panes.RightHidden = false
+				a.zoomOpened(owner, tab)
 			}
 			return tab, nil
 		}
@@ -88,10 +92,21 @@ func (a *App) openFileTab(owner, p string, line int, user bool) (*fileTab, error
 	if user {
 		right.Chosen = len(right.Tabs) - 1
 		a.m.Panes.RightHidden = false
+		a.zoomOpened(owner, tab)
 	}
 	a.readFile(tab, user)
 	a.subscribeFile(tab, a.current)
 	return tab, nil
+}
+
+// zoomOpened shows an image the user just opened over the window, when they
+// asked for that (DESIGN §9.11.4). At once, while it still loads: one that
+// came up later could take the keys from what they went on typing. Only the
+// user's opens come here; an agent's never do (AGENTS.md invariant 4).
+func (a *App) zoomOpened(owner string, tab *fileTab) {
+	if tab.image != nil && a.m.Settings.AutoZoomImage && owner == a.rightSession {
+		a.m.ZoomImage(tab.id)
+	}
 }
 
 func (a *App) fileAction(act view.Action) {
@@ -121,6 +136,8 @@ func (a *App) fileAction(act view.Action) {
 		a.openDiff(tab.owner, path.Dir(tab.file.Path), tab.file.Path)
 	case view.DoFileDownload:
 		a.downloadFile(tab.file.Path)
+	case view.DoImageCopy:
+		a.copyImage(tab)
 	}
 }
 
@@ -170,6 +187,7 @@ func fileKind(k fsx.Kind) string {
 type fileResult struct {
 	file      view.File
 	image     view.Image
+	imageData []byte // the bytes of the image decoded
 	directory bool
 	stamp     *fileStamp
 }
@@ -238,6 +256,9 @@ func loadFile(ctx context.Context, client *fsx.Client, p string, tail, image boo
 		out.file.State = out.image.State
 		if out.image.State == view.FileFailed {
 			out.stamp = nil
+		}
+		if out.image.State == view.FileLoaded {
+			out.imageData = content.Data
 		}
 		return out
 	}
@@ -320,9 +341,10 @@ func (a *App) readFile(tab *fileTab, user bool) {
 			tab.keepTop = 0
 			if image {
 				result.image.Path, result.image.Root = p, tab.image.Root
-				result.image.Actual = tab.image.Actual
+				result.image.Actual, result.image.Seen = tab.image.Actual, tab.image.Seen
 				result.image.Change, result.image.ChangedAt = tab.image.Change, tab.image.ChangedAt
 				*tab.image = result.image
+				tab.imageData = result.imageData
 			}
 			if result.stamp != nil {
 				a.subscribeFile(tab, c)
