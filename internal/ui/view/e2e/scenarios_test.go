@@ -20,43 +20,43 @@ import (
 // agent, and the drawer stays (DESIGN §8 rule 6).
 func TestDrawerFocus(t *testing.T) {
 	w := open(t, "main-bar", "-e2e.term")
-	w.focusOn("the terminal", isTerm)
+	w.FocusOn("the terminal", isTerm)
 
 	w.expand()
-	w.focusOn("the collapse button", isCollapse)
-	mark := w.app.Mark()
-	w.key("Escape")
-	w.waitLog(mark, "expanded=false")
-	w.focusOn("the terminal", isTerm)
-	w.noLog(mark, "terminal key", "Esc with the collapse button focused reached the terminal")
+	w.FocusOn("the collapse button", isCollapse)
+	mark := w.App.Mark()
+	w.Key("Escape")
+	w.WaitLog(mark, "expanded=false")
+	w.FocusOn("the terminal", isTerm)
+	w.NoLog(mark, "terminal key", "Esc with the collapse button focused reached the terminal")
 
 	// The scrim, over the island above the drawer.
 	w.expand()
-	scrim := w.one(drive.ByKey("scrim"))
-	mark = w.app.Mark()
-	w.clickAt(scrim.Bounds.X+scrim.Bounds.Width-40, scrim.Bounds.Y+40)
-	w.waitLog(mark, "expanded=false")
-	w.focusOn("the terminal", isTerm)
+	scrim := w.One(drive.ByKey("scrim"))
+	mark = w.App.Mark()
+	w.ClickAt(scrim.Bounds.X+scrim.Bounds.Width-40, scrim.Bounds.Y+40)
+	w.WaitLog(mark, "expanded=false")
+	w.FocusOn("the terminal", isTerm)
 
 	// A click on the drawer's title, off its controls, leaves the focus on
 	// nothing; Esc still collapses the drawer.
 	w.expand()
-	w.click(drive.ByLabel(tx.DrawerTitle()))
-	w.waitFor("the focus on nothing", func(t *drive.Tree) bool { return t.Focus == "" })
-	mark = w.app.Mark()
-	w.key("Escape")
-	w.waitLog(mark, "expanded=false")
-	w.focusOn("the terminal", isTerm)
+	w.Click(drive.ByLabel(tx.DrawerTitle()))
+	w.WaitFor("the focus on nothing", func(t *drive.Tree) bool { return t.Focus == "" })
+	mark = w.App.Mark()
+	w.Key("Escape")
+	w.WaitLog(mark, "expanded=false")
+	w.FocusOn("the terminal", isTerm)
 
 	// The terminal clicked with the drawer expanded: Esc is the terminal's.
 	w.expand()
-	w.click(drive.ByKey("term"))
-	w.focusOn("the terminal", isTerm)
-	mark = w.app.Mark()
-	w.key("Escape")
-	w.waitLog(mark, "terminal key Escape")
-	w.noLog(mark, "expanded=false", "Esc in the terminal collapsed the drawer")
-	w.focusOn("the terminal", isTerm)
+	w.Click(drive.ByKey("term"))
+	w.FocusOn("the terminal", isTerm)
+	mark = w.App.Mark()
+	w.Key("Escape")
+	w.WaitLog(mark, "terminal key Escape")
+	w.NoLog(mark, "expanded=false", "Esc in the terminal collapsed the drawer")
+	w.FocusOn("the terminal", isTerm)
 }
 
 // TestCardFocus is view's TestCardFocus in the real window: allowing a
@@ -72,14 +72,14 @@ func TestCardFocus(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := open(t, tc.screen, "-e2e.term")
-			w.focusOn("the terminal", isTerm)
-			w.shown("the card", drive.ByLabel(tx.CardAllow()))
+			w.FocusOn("the terminal", isTerm)
+			w.Shown("the card", drive.ByLabel(tx.CardAllow()))
 			time.Sleep(armDelay)
-			mark := w.app.Mark()
-			w.click(drive.ByLabel(tx.CardAllow()))
-			w.waitLog(mark, fmt.Sprintf("action kind=%d ", view.DoAllow))
-			w.gone("the card", drive.ByLabel(tx.CardAllow()))
-			w.focusOn(tc.want, tc.match)
+			mark := w.App.Mark()
+			w.Click(drive.ByLabel(tx.CardAllow()))
+			w.WaitLog(mark, fmt.Sprintf("action kind=%d ", view.DoAllow))
+			w.Gone("the card", drive.ByLabel(tx.CardAllow()))
+			w.FocusOn(tc.want, tc.match)
 		})
 	}
 }
@@ -88,12 +88,12 @@ func TestCardFocus(t *testing.T) {
 // card off gives the focus back to the terminal.
 func TestLaterFocus(t *testing.T) {
 	w := open(t, "main-peek", "-e2e.term")
-	w.focusOn("the terminal", isTerm)
-	w.shown("the card", drive.ByLabel(tx.CardLater()))
+	w.FocusOn("the terminal", isTerm)
+	w.Shown("the card", drive.ByLabel(tx.CardLater()))
 	time.Sleep(armDelay)
-	w.click(drive.ByLabel(tx.CardLater()))
-	w.gone("the card", drive.ByLabel(tx.CardAllow()))
-	w.focusOn("the terminal", isTerm)
+	w.Click(drive.ByLabel(tx.CardLater()))
+	w.Gone("the card", drive.ByLabel(tx.CardAllow()))
+	w.FocusOn("the terminal", isTerm)
 }
 
 // TestRequestsDoNotTakeOver checks AGENTS.md invariant 4 in the real
@@ -103,37 +103,37 @@ func TestLaterFocus(t *testing.T) {
 func TestRequestsDoNotTakeOver(t *testing.T) {
 	inject := filepath.Join(t.TempDir(), "inject")
 	w := open(t, "main-bar", "-e2e.term", "-e2e.inject", inject)
-	tree := w.waitFor("the first frame", func(t *drive.Tree) bool { return len(t.Nodes) > 0 })
+	tree := w.WaitFor("the first frame", func(t *drive.Tree) bool { return len(t.Nodes) > 0 })
 	tabs := selectedTabs(tree)
-	w.focusOn("the terminal", isTerm)
+	w.FocusOn("the terminal", isTerm)
 
 	request := func() {
 		t.Helper()
-		mark := w.app.Mark()
+		mark := w.App.Mark()
 		if err := os.WriteFile(inject, nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		w.waitLog(mark, "injected request")
+		w.WaitLog(mark, "injected request")
 	}
 
 	request()
-	w.shown("the card", drive.ByLabel(tx.CardAllow()))
+	w.Shown("the card", drive.ByLabel(tx.CardAllow()))
 	time.Sleep(settle)
-	w.focusOn("the terminal", isTerm)
-	mark := w.app.Mark()
-	w.key("Escape")
-	w.waitLog(mark, "terminal key Escape")
-	if now := selectedTabs(w.waitFor("a frame", func(*drive.Tree) bool { return true })); now != tabs {
+	w.FocusOn("the terminal", isTerm)
+	mark := w.App.Mark()
+	w.Key("Escape")
+	w.WaitLog(mark, "terminal key Escape")
+	if now := selectedTabs(w.WaitFor("a frame", func(*drive.Tree) bool { return true })); now != tabs {
 		t.Errorf("the chosen tabs went from %s to %s with the request", tabs, now)
 	}
 
 	w.expand()
-	w.focusOn("the collapse button", isCollapse)
-	mark = w.app.Mark()
+	w.FocusOn("the collapse button", isCollapse)
+	mark = w.App.Mark()
 	request()
-	w.waitFor("both cards", func(t *drive.Tree) bool { return len(t.Find(drive.ByLabel(tx.CardAllow()))) >= 2 })
-	w.noLog(mark, "expanded=false", "a request collapsed the drawer")
-	w.focusOn("the collapse button", isCollapse)
+	w.WaitFor("both cards", func(t *drive.Tree) bool { return len(t.Find(drive.ByLabel(tx.CardAllow()))) >= 2 })
+	w.NoLog(mark, "expanded=false", "a request collapsed the drawer")
+	w.FocusOn("the collapse button", isCollapse)
 }
 
 // TestScreens captures every reference screen, dark and light, in the
@@ -158,8 +158,8 @@ func TestScreens(t *testing.T) {
 					args = append(args, "-e2e.light")
 				}
 				w := open(t, name, args...)
-				w.waitFor("the first frame", func(t *drive.Tree) bool { return len(t.Nodes) > 0 })
-				if _, _, err := w.c.CaptureFile(outPath(t, "screens", name+"-"+mode+"-zh-Hans.png")); err != nil {
+				w.WaitFor("the first frame", func(t *drive.Tree) bool { return len(t.Nodes) > 0 })
+				if _, _, err := w.C.CaptureFile(outPath(t, "screens", name+"-"+mode+"-zh-Hans.png")); err != nil {
 					t.Fatal(err)
 				}
 			})

@@ -198,8 +198,14 @@ func (c *Client) one(s Selector) (Node, error) {
 // Click scrolls an offscreen element into view, re-reads its bounds, and clicks
 // their center through input rather than an accessibility press action. Like
 // the other actions of a user below (Hover, Press, Focus, PressKey, Type), it
-// returns once the window has settled; Input and Act do not wait.
+// returns once the window has settled; Input and Act do not wait. It also
+// lets the window settle before it reads the bounds: an element that just
+// came may still be growing into its place, as a row of a list, and a click
+// at its center then lands beside it.
 func (c *Client) Click(s Selector) error {
+	if err := c.settle(); err != nil {
+		return err
+	}
 	n, err := c.one(s)
 	if err != nil {
 		return err
@@ -238,8 +244,12 @@ func (c *Client) settle() error {
 	return err
 }
 
-// Hover moves the pointer to the element's center.
+// Hover moves the pointer to the element's center, once the window settled
+// as for Click.
 func (c *Client) Hover(s Selector) error {
+	if err := c.settle(); err != nil {
+		return err
+	}
 	n, err := c.one(s)
 	if err != nil {
 		return err

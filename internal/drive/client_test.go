@@ -185,14 +185,14 @@ func TestClickScrollsAndRereadsBounds(t *testing.T) {
 			t.Fatalf("window missing: %+v", r)
 		}
 	}
-	if !reflect.DeepEqual(methods, []string{"tree", "act", "idle", "tree", "input", "idle"}) {
+	if !reflect.DeepEqual(methods, []string{"idle", "tree", "act", "idle", "tree", "input", "idle"}) {
 		t.Fatalf("request order: %v", methods)
 	}
-	if string(requests[1].Params["id"]) != `"1"` || string(requests[1].Params["action"]) != `"scrollIntoView"` || string(requests[2].Params["timeout"]) != "5000" {
-		t.Fatalf("scroll/idle params: %+v", requests[1:3])
+	if string(requests[2].Params["id"]) != `"1"` || string(requests[2].Params["action"]) != `"scrollIntoView"` || string(requests[3].Params["timeout"]) != "5000" {
+		t.Fatalf("scroll/idle params: %+v", requests[2:4])
 	}
 	var events []Event
-	if err := json.Unmarshal(requests[4].Params["events"], &events); err != nil || !reflect.DeepEqual(events, []Event{Click(30, 40)}) {
+	if err := json.Unmarshal(requests[5].Params["events"], &events); err != nil || !reflect.DeepEqual(events, []Event{Click(30, 40)}) {
 		t.Fatalf("click events: %v, %v", events, err)
 	}
 }
@@ -281,7 +281,7 @@ func TestActions(t *testing.T) {
 		methods = append(methods, r.Method)
 	}
 	// ActKey is raw; the actions of a user settle after what they send.
-	want := []string{"act", "tree", "act", "idle", "tree", "act", "idle", "tree", "input", "idle", "input", "idle", "input", "idle"}
+	want := []string{"act", "tree", "act", "idle", "tree", "act", "idle", "idle", "tree", "input", "idle", "input", "idle", "input", "idle"}
 	if !reflect.DeepEqual(methods, want) {
 		t.Fatalf("request order: %v, want %v", methods, want)
 	}
@@ -293,7 +293,7 @@ func TestActions(t *testing.T) {
 	}
 	for i, event := range []Event{PointerMove(10, 15), Key("Escape"), Text("hello")} {
 		var events []Event
-		if err := json.Unmarshal(requests[8+2*i].Params["events"], &events); err != nil || !reflect.DeepEqual(events, []Event{event}) {
+		if err := json.Unmarshal(requests[9+2*i].Params["events"], &events); err != nil || !reflect.DeepEqual(events, []Event{event}) {
 			t.Fatalf("input: %v, %v", events, err)
 		}
 	}
