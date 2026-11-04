@@ -24,6 +24,7 @@ const (
 	CodePolicyDenied = 2004
 	CodeRateLimited  = 2005
 	CodeBusy         = 2006
+	CodeLimitReached = 2007
 
 	CodeNotFound         = 3001
 	CodePortNotListening = 3002
@@ -66,6 +67,7 @@ var codes = map[int]codeInfo{
 	CodeExpired:          {"expired", ExitPending},
 	CodePolicyDenied:     {"policy_denied", ExitDenied},
 	CodeRateLimited:      {"rate_limited", ExitError},
+	CodeLimitReached:     {"limit_reached", ExitError},
 	CodeBusy:             {"busy", ExitError},
 	CodeNotFound:         {"not_found", ExitNotFound},
 	CodePortNotListening: {"port_not_listening", ExitNotFound},

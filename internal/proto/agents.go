@@ -44,6 +44,9 @@ type AgentSpec struct {
 	SetupMaxDirs  int         // maximum configuration directories for setup
 	SetupEnv      string      // default directory's environment variable, for manual setup only
 	SetupDefault  string      // default directory relative to home
+	// Spawn declares tui mode of agent.spawn (ADR-0016): its helper adapter
+	// has the capabilities, and hooks tell its turns. exec mode needs none.
+	Spawn bool
 }
 
 // Agents lists registered kinds in detection and setup order.

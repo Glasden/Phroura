@@ -70,6 +70,11 @@ type Session struct {
 	// its hook told; zero when not known. The tooltip says for how long,
 	// after the agent's name in Status.
 	IdleSince time.Time
+	// Child is the display name of a session a parent agent started
+	// (ADR-0016); Parent is that parent's session while it lives, and the
+	// row goes under its row. A child without a Parent stays in the list by
+	// its directory.
+	Child, Parent string
 }
 
 // SessionRowResult is what the user did with a session row in this frame.

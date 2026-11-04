@@ -858,6 +858,8 @@ const (
 	// (§11.2): Target is the notification's text.
 	ConfirmNotify
 	ConfirmTunnelList
+	// agent.spawn (§9.3, ADR-0016): Spawn lists its children, Target is empty.
+	ConfirmSpawn
 )
 
 // Confirm is a confirmation's subject.
@@ -879,6 +881,25 @@ type Confirm struct {
 	// and Conns the connections it carries (§9.3, tunnel.close).
 	Owner string
 	Conns int
+	// Spawn is what agent.spawn would start, one row a child.
+	Spawn []SpawnRow
+}
+
+// SpawnRow is a child on agent.spawn's card (protocol §5.5). Prompt and the
+// others come from the agent or the server: untrusted text.
+type SpawnRow struct {
+	Name, Kind, Preset, Mode string
+	// Command is the line that would run, from the local settings.
+	Command string
+	// CWD is canonical, as agent.checkCwd said; Worktree its working tree's
+	// root, "" outside a repository; Others the sessions working in it.
+	CWD, Worktree string
+	Others        []string
+	// Resume is the conversation it continues, "" for a new one.
+	Resume string
+	// Prompt is the whole prompt, as clipboard.write's card has its text;
+	// the card shows its first lines and invisible characters as code points.
+	Prompt string
 }
 
 // Secret is a request for private values (§9.4).

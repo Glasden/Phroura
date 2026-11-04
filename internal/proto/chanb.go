@@ -38,6 +38,7 @@ var ChannelBMethods = []string{
 	MethodPortsSubscribe, MethodTmuxSubscribe, MethodTmuxNewSession, MethodTmuxKillSession,
 	MethodTmuxRename, MethodTmuxSearch, MethodPathResolve, MethodSessionsList, MethodGitChanges, MethodGitFileVersions, MethodGitWorktrees, MethodGitIgnored,
 	MethodFSWatch, MethodFSUnwatch, MethodSecretStore, MethodSecretDelete, MethodSecretList,
+	MethodAgentCheckCwd, MethodAgentLaunch,
 }
 
 // The serve command line (§6.1, §7.1): ServeCommand ServeStdio, and
@@ -130,6 +131,8 @@ type TmuxSession struct {
 	Created  string       `json:"created"` // RFC 3339, UTC
 	Attached int          `json:"attached"`
 	Windows  []TmuxWindow `json:"windows"` // never null on the wire
+	// Spawn is set on a session agent.launch made (ADR-0016).
+	Spawn *TmuxSpawn `json:"spawn,omitempty"`
 }
 
 // TmuxWindow is a window of a session.
