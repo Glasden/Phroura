@@ -506,7 +506,9 @@ func validSession(name string) bool { return name != "" && !strings.ContainsAny(
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 
 func (a *App) attachCommand(name string) string {
-	return a.tmuxCommand() + " new-session -A -s " + shellQuote(name) + " \\; set-option status off"
+	// -s is a format: the name comes from tmux's list and may be anything, and a
+	// row's click must not run what it holds.
+	return a.tmuxCommand() + " new-session -A -s " + shellQuote(proto.TmuxLiteral(name)) + " \\; set-option status off"
 }
 
 func (a *App) tmuxCommand() string {

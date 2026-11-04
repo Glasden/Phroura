@@ -552,6 +552,12 @@ func TestStartValidationAndTeardownBeforeStart(t *testing.T) {
 	if cmd := a.attachCommand("it's fine"); cmd != "tmux -u -S '/tmp/it'\\''s mine' new-session -A -s 'it'\\''s fine' \\; set-option status off" {
 		t.Fatal(cmd)
 	}
+	if cmd := a.attachCommand("a#[x"); !strings.Contains(cmd, "new-session -A -s 'a#[x' ") {
+		t.Errorf("attach of a name with a style in it: %q", cmd)
+	}
+	if cmd := a.attachCommand("a#(id)"); !strings.Contains(cmd, "new-session -A -s 'a##(id)' ") {
+		t.Fatal(cmd)
+	}
 	a.Teardown(time.Second)
 	a.Teardown(time.Second)
 	a.Start()

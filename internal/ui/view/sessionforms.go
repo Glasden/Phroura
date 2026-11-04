@@ -543,7 +543,7 @@ func validDir(dir string) bool {
 func SessionName(project string, taken func(name string) bool) string {
 	var b strings.Builder
 	for _, r := range project {
-		if r == '.' || r == ':' || r == '~' || r == '/' || unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+		if r == '.' || r == ':' || r == '~' || r == '/' || r == '#' || unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			r = '_'
 		}
 		b.WriteRune(r)

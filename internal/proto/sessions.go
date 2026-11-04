@@ -156,3 +156,28 @@ func SessionTitle(s string) string {
 	}
 	return b.String()
 }
+
+// TmuxLiteral keeps s from being read as a format. tmux expands new-session's -s
+// and rename-session's new name, and "#(cmd)" in a format runs cmd, so a session
+// called that would run it. "##" gives back "#", except that tmux copies a run of
+// #s right before "[" as it stands: doubling those would make another name, and
+// everything that looks the session up by its name would miss (protocol §6.5).
+func TmuxLiteral(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] != '#' {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		run := i
+		for i < len(s) && s[i] == '#' {
+			i++
+		}
+		b.WriteString(s[run:i])
+		if i == len(s) || s[i] != '[' {
+			b.WriteString(s[run:i])
+		}
+	}
+	return b.String()
+}

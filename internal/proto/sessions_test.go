@@ -83,3 +83,26 @@ func TestSessionTitle(t *testing.T) {
 		}
 	}
 }
+
+// The expected values were checked against tmux 3.4 by reading each name back;
+// internal/helper's TestSessionNamesAndDirectoriesAreNotFormats does so still.
+func TestTmuxLiteral(t *testing.T) {
+	for in, want := range map[string]string{
+		"plain":              "plain",
+		"a#b":                "a##b",
+		"a##b":               "a####b",
+		"a#":                 "a##",
+		"#(id)":              "##(id)",
+		"#{session_id}":      "##{session_id}",
+		"a#[x":               "a#[x",
+		"a##[x":              "a##[x",
+		"#[":                 "#[",
+		"a#[#(id)":           "a#[##(id)",
+		"#b#[c":              "##b#[c",
+		"a#[x]#{session_id}": "a#[x]##{session_id}",
+	} {
+		if got := TmuxLiteral(in); got != want {
+			t.Errorf("TmuxLiteral(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

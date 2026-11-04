@@ -29,9 +29,16 @@ func findExecutable(e Env, name string) (string, error) {
 // runCommand bounds every external command and never invokes a shell.
 // Its raw output is kept internal because tmux may echo sensitive arguments.
 func runCommand(ctx context.Context, executable string, args ...string) ([]byte, error) {
+	return runCommandIn(ctx, "", executable, args...)
+}
+
+// runCommandIn is runCommand in the directory dir, "" for the current one.
+func runCommandIn(ctx context.Context, dir, executable string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, executable, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, executable, args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
 		return out, ctx.Err()
 	}
@@ -44,6 +51,26 @@ type tmuxRunner struct {
 }
 
 func (t tmuxRunner) run(ctx context.Context, args ...string) ([]byte, error) {
+	return t.runIn(ctx, "", args...)
+}
+
+// runIn is run with the tmux client in dir. A session made without -c starts
+// there: -c is a format, and a directory's name is not to be read as one.
+func (t tmuxRunner) runIn(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	escaped := make([]string, len(args))
+	for i, a := range args {
+		escaped[i] = tmuxArg(a)
+	}
+	return t.runEscapedIn(ctx, dir, escaped...)
+}
+
+// runEscaped is used only when composing an atomic tmux command sequence.
+// Callers escape values and insert the literal separator themselves.
+func (t tmuxRunner) runEscaped(ctx context.Context, args ...string) ([]byte, error) {
+	return t.runEscapedIn(ctx, "", args...)
+}
+
+func (t tmuxRunner) runEscapedIn(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	executable, err := findExecutable(t.env, "tmux")
 	if err != nil {
 		return nil, proto.Errorf(proto.CodeUnsupported, "tmux is unavailable")
@@ -53,9 +80,9 @@ func (t tmuxRunner) run(ctx context.Context, args ...string) ([]byte, error) {
 		flags = append(flags, "-S", t.socket)
 	}
 	for _, a := range args {
-		flags = append(flags, tmuxArg(a))
+		flags = append(flags, a)
 	}
-	return runCommand(ctx, executable, flags...)
+	return runCommandIn(ctx, dir, executable, flags...)
 }
 
 // tmuxArg keeps a an argument of the command it is given to: tmux ends a
@@ -214,7 +241,7 @@ func (t tmuxRunner) newSession(ctx context.Context, p proto.TmuxNewSessionParams
 	if exists {
 		return nil, proto.Errorf(proto.CodeInvalidParams, "session already exists")
 	}
-	args := []string{"new-session", "-d", "-s", p.Name, "-c", cwd}
+	args := []string{"new-session", "-d", "-s", proto.TmuxLiteral(p.Name)}
 	if p.Cols > 0 {
 		args = append(args, "-x", strconv.Itoa(p.Cols))
 	}
@@ -231,7 +258,7 @@ func (t tmuxRunner) newSession(ctx context.Context, p proto.TmuxNewSessionParams
 		}
 		args = append(args, strings.Join(quoted, " "))
 	}
-	if _, err := t.run(ctx, args...); err != nil {
+	if _, err := t.runIn(ctx, cwd, args...); err != nil {
 		return nil, proto.Errorf(proto.CodeInternalError, "tmux session creation failed")
 	}
 	// The colon is required by tmux 3.4 set-option target parsing, too.
@@ -286,7 +313,7 @@ func (t tmuxRunner) renameSession(ctx context.Context, p proto.TmuxRenameParams)
 		return nil, proto.Errorf(proto.CodeInvalidParams, "session already exists")
 	}
 	// "--": a new name may start with "-".
-	if _, err := t.run(ctx, "rename-session", "-t", "="+p.Name, "--", p.NewName); err != nil {
+	if _, err := t.run(ctx, "rename-session", "-t", "="+p.Name, "--", proto.TmuxLiteral(p.NewName)); err != nil {
 		return nil, proto.Errorf(proto.CodeInternalError, "tmux session rename failed")
 	}
 	return proto.TmuxRenameResult{Name: p.NewName}, nil

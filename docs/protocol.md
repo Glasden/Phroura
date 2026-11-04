@@ -876,6 +876,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 - `cwd`：绝对路径，或以 `~/` 开头（serve 展开）；目录不存在时返回 `not_found`。
 - `env` 的键必须匹配 `^[A-Za-z_][A-Za-z0-9_]*$`；`options` 的键必须匹配 `^@?[a-z][a-z0-9-]{0,63}$`（tmux 选项名或 `@` 开头的用户选项），在会话建好后逐个 `set-option -t =<name>:` 设置（tmux 3.4 不认不带冒号的 `=<name>`）；`input` 发到 `=<name>:`，即这个会话当前窗口的当前窗格。
 - tmux 把以 `;` 结尾的参数当作命令的分隔：serve 传给 tmux 的每个参数，结尾的 `;` 都写成 `\;`，tmux 读回字面的 `;`。以 `;` 结尾的 `input`、选项值照原样到达，不会截断成另一条 tmux 命令。例外只有 `agent.launch`（§6.12）的单独一个 `;` 参数，它就是用来分隔命令的。
+- tmux 把 `new-session` 的 `-s`、`-c` 和 `rename-session` 的新名字当格式展开，而格式里的 `#(cmd)` 会执行 `cmd`：一个叫这个名字的目录或会话不能就这样传进去。名字经 `proto.TmuxLiteral`：`#` 写成 `##`，紧贴 `[` 的一串 `#` 除外，tmux 会原样保留它们，翻倍了读回来就是另一个名字，之后按名字定位都会落空；目录不传 `-c`，tmux 客户端直接在那个目录里运行，新会话从客户端的目录开始。
 - `input`：会话照常起登录 shell，serve 再把这一行当作用户输入发进去（`tmux send-keys -l` 发文字，再发 `Enter`），一键新建和恢复 agent 都用它（ADR-0006）。内容是用户在设置里写的启动命令或恢复命令，终端原样转发、不做转义；必须是一行，含换行或其它控制字符时返回 `invalid_params`。同时给了 `command` 和 `input` 也返回 `invalid_params`。
 - 会话建好就返回，不等 `input` 里的程序起来。serve 建好后叫轮询 goroutine 立刻查一次，新会话很快在 `tmux.changed` 里出现，不用等下一个间隔。`tmux.changed` 只由这个 goroutine 发，快照才不会倒退。
 - `cols`、`rows`：可选，1 到 10000 的整数，超出返回 `invalid_params`（tmux 对过大的值报错，对 10001 又悄悄改成 10000）；0 等于没给。新会话的窗口尺寸（`new-session -x -y`）。终端新建时给目标窗格的尺寸，界面还没布局时不给；没有 client 挂着的会话不给就是 tmux 默认的 80×24。
