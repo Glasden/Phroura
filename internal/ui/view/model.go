@@ -714,6 +714,11 @@ type Activity struct {
 	// Outcome distinguishes cancellation, expiry and disconnection from denial.
 	Outcome RequestOutcome
 	Decided time.Time
+	// Card is the card a request that expired while it waited leaves in
+	// the stream, Expired set (§9.3): dimmed, without buttons, in the
+	// entry's place. It holds what the card said of its subject, never a
+	// value: no secret, no clipboard text (§3.2 rule 6).
+	Card *Request
 }
 
 // RequestKind is the kind of a request waiting for the user (protocol §5.4).

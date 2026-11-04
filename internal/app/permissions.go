@@ -265,10 +265,41 @@ func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user boo
 		a.m.Activity = append(a.m.Activity, view.Activity{Time: now, Session: model.Session, Kind: view.ActDecided,
 			Request: model.Confirm, Allowed: r.Reason == "", Outcome: outcome, Decided: now, Error: r.Reason})
 	}
+	if outcome == view.OutcomeExpired && !user {
+		// The card stays in the stream, dimmed (DESIGN §9.3), unless the
+		// user had already acted on it, as by saving.
+		a.m.Activity[len(a.m.Activity)-1].Card = expiredCard(model)
+	}
 	if len(a.m.Activity) > 200 {
 		a.m.Activity = slices.Clone(a.m.Activity[len(a.m.Activity)-200:])
 	}
 	a.markPending()
+}
+
+// expiredCard is what the card of model, which expired, keeps in the
+// stream (DESIGN §9.3): where it came from and what it asked, built anew
+// field by field so that no value comes along: no secret, no clipboard
+// text, no file being uploaded (AGENTS.md invariant 3). A preview's or a
+// screenshot's URL comes as the activity has it, without its query.
+func expiredCard(model view.Request) *view.Request {
+	card := &view.Request{ID: model.ID, Kind: model.Kind, Session: model.Session, Agent: model.Agent, Dir: model.Dir,
+		Arrived: model.Arrived, Expires: model.Expires, Expired: true}
+	switch {
+	case model.Confirm != nil:
+		subject := *model.Confirm
+		card.Confirm = &subject
+	case model.Secret != nil:
+		names := make([]view.SecretName, len(model.Secret.Names))
+		for i, n := range model.Secret.Names {
+			names[i] = view.SecretName{Name: n.Name}
+		}
+		card.Secret = &view.Secret{Names: names}
+	case model.Pick != nil:
+		card.Pick = &view.Pick{Why: model.Pick.Why}
+	case model.Copy != nil:
+		card.Copy = &view.Copy{Label: model.Copy.Label, Count: model.Copy.Count}
+	}
+	return card
 }
 
 func (a *App) markPending() {

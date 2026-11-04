@@ -60,9 +60,14 @@ func requestCard(c *ui.Context, t *theme.Tokens, m *Model, r *Request, place car
 		}
 	}
 	opacity := card.AnimateTo(cardEnterKey{}, 1, base)
+	// An expired card dims (§9.3): over Motion.Base as the card the user
+	// sees expires, its element kept by the stream; at once when it is
+	// built expired.
+	dim := float32(1)
 	if r.Expired {
-		opacity *= t.Opacity.Dim
+		dim = t.Opacity.Dim
 	}
+	opacity *= card.AnimateTo(cardDimKey{}, dim, base)
 	if opacity < 1 {
 		card = card.Opacity(opacity)
 	}
@@ -92,12 +97,14 @@ func requestCard(c *ui.Context, t *theme.Tokens, m *Model, r *Request, place car
 	})
 }
 
-// The keys of a card's own state: whether its element is new, and the
-// opacities it fades in with, the card's and its controls'.
+// The keys of a card's own state: whether its element is new, the
+// opacities it fades in with, the card's and its controls', and the one
+// it dims to as it expires.
 type (
 	cardFreshKey struct{}
 	cardEnterKey struct{}
 	cardArmKey   struct{}
+	cardDimKey   struct{}
 )
 
 // arm is a card's guard against misclicks (§3.2 rule 8): none of its
@@ -462,14 +469,39 @@ func colorTint(t *theme.Tokens, col ui.Color) ui.Color {
 }
 
 // expiredBody is what an expired card keeps (§9.3): its subject, greyed,
-// without buttons.
+// without buttons. The subject is what the stream's entry would have said:
+// a confirmation's action and target, a private input's names, a file
+// request's reason, a copy card's label; never a value (§3.2 rule 6).
 func expiredBody(c *ui.Context, t *theme.Tokens, r *Request) {
 	tx := locales.In(c.Locale())
-	if r.Confirm != nil {
+	subject := func(action string, detail func()) {
 		ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Baseline).Wrap().Children(func() {
-			text(c, confirmAction(tx, r.Confirm.Method), t.Type.Title, t.Color.TextSecondary)
-			target(c, t, r.Confirm, t.Type.Body, t.Color.TextSecondary)
+			text(c, action, t.Type.Title, t.Color.TextSecondary)
+			detail()
 		})
+	}
+	quoted := func(s string, n int) func() {
+		return func() {
+			text(c, tx.SessionQuote(textsafe.Line(s, n)), t.Type.Body, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+		}
+	}
+	switch {
+	case r.Confirm != nil:
+		subject(confirmAction(tx, r.Confirm.Method), func() { target(c, t, r.Confirm, t.Type.Body, t.Color.TextSecondary) })
+	case r.Secret != nil:
+		names := make([]string, len(r.Secret.Names))
+		for i, n := range r.Secret.Names {
+			names[i] = n.Name
+		}
+		subject(tx.CardSecretTitle(), func() {
+			mono(c, t, textsafe.Line(strings.Join(names, ", "), 80), t.Type.Body, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+		})
+	case r.Pick != nil:
+		subject(tx.ActivityPickAction(), quoted(r.Pick.Why, 80))
+	case r.Copy != nil && r.Copy.Label != "":
+		subject(tx.ActivityCopyAction(), quoted(r.Copy.Label, 64))
+	case r.Copy != nil:
+		subject(tx.ActivityCopyAction(), func() {})
 	}
 	para(c, tx.CardExpiredNote(), t.Type.Small, t.Color.TextMuted)
 }

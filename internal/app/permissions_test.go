@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -201,6 +203,56 @@ func TestPermissionActionsAndOutcomes(t *testing.T) {
 		until(t, h.frame, func() bool { return len(h.a.m.Pending) == 0 })
 		if h.a.m.Activity[0].Outcome != tc.outcome || len(h.p.pages) != 0 {
 			t.Fatal("external resolution")
+		}
+		// Only an expired card stays in the stream, dimmed (DESIGN §9.3);
+		// the agent's withdrawal leaves an entry.
+		card := h.a.m.Activity[0].Card
+		if expired := tc.outcome == view.OutcomeExpired; expired != (card != nil) {
+			t.Fatalf("%s: card left in the stream %+v", tc.reason, card)
+		}
+		if card != nil && (!card.Expired || card.ID != r.ID || card.Session != "ph-app-1" || card.Agent == "" || card.Dir != "/srv/web" ||
+			card.Confirm == nil || card.Confirm.Method != view.ConfirmPreview || card.Confirm.Target != "http://example.com/") {
+			t.Fatalf("expired card %+v %+v", card, card.Confirm)
+		}
+	}
+}
+
+// The card a private input leaves as it expires names what it asked for,
+// and keeps none of the values typed into it (AGENTS.md invariant 3),
+// nor the reason's place for them: the copy is built field by field.
+func TestSentinelExpiredCardKeepsNoValues(t *testing.T) {
+	h := newHarness(t)
+	c := permissionConnection(t, h)
+	logs := recordAppSentinels(t, h.a, h.p)
+	r := appSecretRequest(t, h, c, "ph-app-1", proto.SecretRequestParams{Names: []string{"KEY"}, Why: "why"})
+	s := h.a.pendingSecret(r.ID)
+	s.Names[0].Value = appSentinels[1]
+	r.End(chana.EndReason("expired"))
+	until(t, h.p.drain, func() bool { return len(h.a.m.Pending) == 0 })
+	if len(h.a.m.Activity) != 1 || h.a.m.Activity[0].Outcome != view.OutcomeExpired {
+		t.Fatalf("activity %+v", h.a.m.Activity)
+	}
+	card := h.a.m.Activity[0].Card
+	if card == nil || !card.Expired || card.Secret == nil || len(card.Secret.Names) != 1 || card.Secret.Names[0].Name != "KEY" || card.Secret.Names[0].Value != "" {
+		t.Fatalf("expired card %+v", card)
+	}
+	checkAppSentinels(t, h.a, logs)
+
+	// Every kind, filled with what a card may hold while it waits.
+	for _, model := range []view.Request{
+		{ID: "copy", Kind: view.ReqCopy, Copy: &view.Copy{Label: "token", Text: appSentinels[0], Count: 12}},
+		{ID: "pick", Kind: view.ReqPick, Pick: &view.Pick{Why: "a file", Files: []view.PickedFile{{Name: appSentinels[2]}}}},
+		{ID: "secret", Kind: view.ReqSecret, Secret: &view.Secret{Names: []view.SecretName{{Name: "KEY", Value: appSentinels[1]}},
+			Saved: []view.SavedSecret{{Name: "KEY", Why: appSentinels[3]}}, Error: appSentinels[3]}},
+	} {
+		b, err := json.Marshal(expiredCard(model))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, sentinel := range appSentinels {
+			if strings.Contains(string(b), sentinel) {
+				t.Errorf("%s: the expired card keeps a value", model.ID)
+			}
 		}
 	}
 }

@@ -284,8 +284,9 @@ type streamKey struct{}
 
 // The identities of the stream's rows (ListState.Key): the setup card; an
 // entry, by its time and its place among the entries of the same time; a
-// pending card, by its request's ID. A row keeps its state as rows above
-// it come and go, and the list keeps its place.
+// pending card, and the card it leaves as it expires, by its request's ID.
+// A row keeps its state as rows above it come and go, and the list keeps
+// its place.
 type (
 	streamSetup struct{}
 	streamEntry struct {
@@ -357,6 +358,12 @@ func activityPane(c *ui.Context, t *theme.Tokens, m *Model, full bool) {
 	first := len(keys)
 	same := map[int64]int{}
 	for _, a := range acts {
+		if a.Card != nil {
+			// The card an expiry left keeps its pending card's identity,
+			// and so its element: it dims where it stood (§9.3).
+			keys = append(keys, streamCard(a.Card.ID))
+			continue
+		}
 		at := a.Time.UnixNano()
 		keys = append(keys, streamEntry{at, same[at]})
 		same[at]++
@@ -372,6 +379,11 @@ func activityPane(c *ui.Context, t *theme.Tokens, m *Model, full bool) {
 			switch {
 			case i < first:
 				ui.Box(c).Padding(0, 0, theme.Space(1.5), 0).Children(func() { setupCard(c, t, m) })
+			case i < cards && acts[i-first].Card != nil:
+				// Built as the pending card is, for its element to carry over.
+				ui.Box(c).Padding(theme.Space(1.5), 0, 0, 0).Children(func() {
+					requestCard(c, t, m, acts[i-first].Card, cardStream)
+				})
 			case i < cards:
 				activityRow(c, t, m, acts[i-first])
 			default:
