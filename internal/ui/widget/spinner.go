@@ -16,9 +16,11 @@ const spinnerArc = .28
 // from since. It is drawn in a Draw callback at Motion.AmbientFPS, so that
 // only its area repaints; it stands still where motion is reduced (§7.4)
 // and when still is set, as for a session of a connection being restored.
+// While the window is minimized it asks for no frames (Motion.Paused).
 func Spinner(c *ui.Context, size float32, color ui.Color, since time.Time, still bool) ui.Element {
 	t := theme.Of(c)
 	moving := !still && !t.Motion.Reduced
+	paused := t.Motion.Paused
 	period, fps := t.Motion.Spin, float32(t.Motion.AmbientFPS)
 	const width = 1.5
 	return ui.Box(c).Size(size, size).Shrink(0).DrawOver(func(p *ui.Painter, r ui.Rect) {
@@ -39,7 +41,7 @@ func Spinner(c *ui.Context, size float32, color ui.Color, since time.Time, still
 		if to > 1 {
 			arc(0, to-1)
 		}
-		if moving {
+		if moving && !paused {
 			p.AnimationFrameRate(fps)
 		}
 	})

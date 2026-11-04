@@ -165,6 +165,21 @@ func TestMotionReduced(t *testing.T) {
 	}
 }
 
+// Paused (the window minimized, §7.3) changes nothing but itself.
+func TestMotionPaused(t *testing.T) {
+	prefs := ui.Preferences{TextScale: 1}
+	running, paused := Resolve(true, prefs, Settings{}), Resolve(true, prefs, Settings{Paused: true})
+	if running.Motion.Paused || !paused.Motion.Paused {
+		t.Fatalf("Paused = %v, %v", running.Motion.Paused, paused.Motion.Paused)
+	}
+	m := paused.Motion
+	m.Paused = false
+	if m.Spin != running.Motion.Spin || m.PulseWaiting != running.Motion.PulseWaiting || m.AmbientFPS != running.Motion.AmbientFPS ||
+		m.Reduced != running.Motion.Reduced || paused.Color != running.Color || paused.Layout != running.Layout {
+		t.Fatal("pausing changed other tokens")
+	}
+}
+
 func TestWindowBackground(t *testing.T) {
 	if got, want := WindowBackground(), "light-dark(#e5e2d9, #151413)"; got != want {
 		t.Errorf("WindowBackground() = %q, want %q", got, want)

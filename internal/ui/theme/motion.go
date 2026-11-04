@@ -56,6 +56,10 @@ type Motion struct {
 	// setting. Ambient animations drawn by Phroura read it and turn static
 	// (§7.4); mygo handles its own animations.
 	Reduced bool
+	// Paused reports whether the window is minimized (Settings.Paused):
+	// ambient animations draw as they are, and ask for no next frame
+	// (§7.3), until the window is restored and builds them again.
+	Paused bool
 }
 
 // Colors returns the transition of an element's colors on hover and
@@ -82,7 +86,7 @@ func (m Motion) Fade() ui.ElementTransition {
 	return ui.ElementTransition{Duration: m.Slow.Duration, Ease: m.Slow.Ease, Enter: from, Exit: from}
 }
 
-func motion(reduced bool) Motion {
+func motion(reduced, paused bool) Motion {
 	return Motion{
 		Fast:            Curve{120 * time.Millisecond, Standard},
 		Base:            Curve{200 * time.Millisecond, Standard},
@@ -97,6 +101,7 @@ func motion(reduced bool) Motion {
 		Spin:            time.Second,
 		AmbientFPS:      30,
 		Reduced:         reduced,
+		Paused:          paused,
 	}
 }
 

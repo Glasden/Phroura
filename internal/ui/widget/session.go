@@ -249,7 +249,8 @@ func sessionMarkerView(c *ui.Context, t *theme.Tokens, m marker, offline bool, s
 
 // statusDot draws a status dot, hollow while offline, with a ring spreading
 // from it every Motion.PulseWaiting from since when ring is set, unless
-// motion is reduced or the session is offline.
+// motion is reduced or the session is offline. While the window is
+// minimized the ring asks for no frames (Motion.Paused).
 func statusDot(c *ui.Context, t *theme.Tokens, color ui.Color, offline, ring bool, since time.Time) {
 	tr := t.SessionRow
 	dot := ui.Box(c).Size(tr.Dot, tr.Dot).Radius(tr.Dot / 2)
@@ -261,7 +262,7 @@ func statusDot(c *ui.Context, t *theme.Tokens, color ui.Color, offline, ring boo
 	if !ring || offline || t.Motion.Reduced {
 		return
 	}
-	period, fps := t.Motion.PulseWaiting, float32(t.Motion.AmbientFPS)
+	period, fps, paused := t.Motion.PulseWaiting, float32(t.Motion.AmbientFPS), t.Motion.Paused
 	dot.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		phase := cycle(p.Now(), since, period)
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
@@ -269,7 +270,9 @@ func statusDot(c *ui.Context, t *theme.Tokens, color ui.Color, offline, ring boo
 		// Fades out as it spreads, easing out.
 		alpha := float32(.55 * math.Pow(float64(1-phase), 1.6))
 		p.Stroke(ui.Rect{X: cx - rad, Y: cy - rad, W: 2 * rad, H: 2 * rad}, color.Alpha(alpha), rad, 1.5)
-		p.AnimationFrameRate(fps)
+		if !paused {
+			p.AnimationFrameRate(fps)
+		}
 	})
 }
 

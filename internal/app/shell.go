@@ -65,8 +65,11 @@ type Shell struct {
 
 	appliedColorMode, appliedLanguage int
 	fontsLoading                      bool
-	fontFamilies                      []ui.FontFamily
-	fontsLocale                       string
+	// minimized is set while the window is minimized: ambient
+	// animations ask for no frames then (DESIGN §7.3). UI thread.
+	minimized    bool
+	fontFamilies []ui.FontFamily
+	fontsLocale  string
 
 	// keys are the private keys unlocked with a passphrase, for every
 	// App of the window (DESIGN §9.10).

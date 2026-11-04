@@ -17,7 +17,18 @@ import (
 )
 
 // ThemeSettings is the cheap, current projection used by the root Frame.
-func (s *Shell) ThemeSettings() theme.Settings { return themeSettings(s.Model().Settings) }
+func (s *Shell) ThemeSettings() theme.Settings {
+	t := themeSettings(s.Model().Settings)
+	t.Paused = s.minimized
+	return t
+}
+
+// WindowMinimized records that the window was minimized, or restored from
+// minimized. Windows keeps painting a minimized window, so the spinners
+// and rings drawn in Draw callbacks stop asking for frames until it is
+// restored (DESIGN §7.3). Call it in a Window.Update, whose frame builds
+// them anew. UI thread.
+func (s *Shell) WindowMinimized(minimized bool) { s.minimized = minimized }
 
 func themeSettings(s view.Settings) theme.Settings {
 	return theme.Settings{

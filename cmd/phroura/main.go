@@ -126,6 +126,11 @@ func main() {
 			}
 		})
 		p.win.OnFocus(a.WindowFocused)
+		// The spinners and rings stop asking for frames while minimized:
+		// Windows keeps painting the window (DESIGN §7.3). Update builds
+		// the frame anew, its Draw callbacks with it.
+		p.win.OnMinimize(func() { p.win.Update(func() { a.WindowMinimized(true) }) })
+		p.win.OnRestore(func() { p.win.Update(func() { a.WindowMinimized(false) }) })
 		p.win.OnClosed(a.Shutdown)
 		a.Start()
 	})

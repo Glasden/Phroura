@@ -23,6 +23,10 @@ type Settings struct {
 	SystemAccent bool
 	// Motion is the "Animations" setting.
 	Motion MotionMode
+	// Paused stops ambient animations from asking for frames while the
+	// window is minimized: Windows keeps painting a minimized window
+	// (§7.3). The app sets it from Window.OnMinimize and OnRestore.
+	Paused bool
 }
 
 // Tokens are every value the interface draws with, resolved for one mode,
@@ -70,6 +74,7 @@ type Tokens struct {
 // key is what the tokens depend on.
 type key struct {
 	dark, highContrast, reduced bool
+	paused                      bool
 	textScale                   float32
 	accent                      ui.Color // Transparent for kiln red
 	uiFont, monoFont            string
@@ -81,6 +86,7 @@ func keyOf(dark bool, p ui.Preferences, s Settings) key {
 		dark:         dark,
 		highContrast: p.HighContrast,
 		reduced:      p.ReduceMotion || s.Motion == MotionReduced,
+		paused:       s.Paused,
 		textScale:    p.TextScale,
 		uiFont:       s.UIFont,
 		monoFont:     s.MonoFont,
@@ -129,7 +135,7 @@ func build(k key) *Tokens {
 		Opacity:   Opacities{Disabled: .5, Dim: .6},
 		Focus:     Focus{Width: 2, Offset: 1},
 		Elevation: elevations(k.dark),
-		Motion:    motion(k.reduced),
+		Motion:    motion(k.reduced, k.paused),
 	}
 	tc := terminalColors(c, k.dark)
 	t.Terminal = Terminal{

@@ -49,6 +49,19 @@ func TestShellFrameThemeSettings(t *testing.T) {
 		t.Fatal("font tokens did not follow the settings")
 	}
 	uitest.Save(t, tt, "settings-applied-custom")
+
+	// Minimized, the ambient animations pause (DESIGN §7.3); restored,
+	// they go on.
+	s.WindowMinimized(true)
+	tt.Frame()
+	if !s.ThemeSettings().Paused || !got.Motion.Paused {
+		t.Fatal("minimizing did not pause the ambient animations")
+	}
+	s.WindowMinimized(false)
+	tt.Frame()
+	if s.ThemeSettings() != want || got.Motion.Paused {
+		t.Fatal("restoring did not resume the ambient animations")
+	}
 }
 
 func TestShellAppearancePlatformChangesOnly(t *testing.T) {

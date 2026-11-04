@@ -208,27 +208,33 @@ func TestSessionRowTooltip(t *testing.T) {
 }
 
 // §7.3, §7.4: a pulsing dot and a spinner move as time goes, but not
-// where motion is reduced, nor in a list with neither, nor offline. (The Tester does not
-// count the repaints Draw callbacks ask for as frames pending; what moves
-// shows in the picture.)
+// where motion is reduced, nor in a list with neither, nor offline, nor
+// while the window is minimized, where they ask for no frames. (The Tester
+// does not count the repaints Draw callbacks ask for as frames pending;
+// what moves shows in the picture.)
 func TestSessionRowAmbient(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		sessions []widget.Session
 		animated bool // else the Reduced setting, as uitest runs views
+		paused   bool // the window minimized
 		moves    bool
 	}{
-		{"running", testSessions[1:2], true, true},
-		{"pending", testSessions[0:1], true, true},
-		{"reduced", testSessions[0:2], false, false},
-		{"still", testSessions[2:6], true, false},
-		{"offline", testSessions[7:8], true, false},
+		{"running", testSessions[1:2], true, false, true},
+		{"pending", testSessions[0:1], true, false, true},
+		{"reduced", testSessions[0:2], false, false, false},
+		{"still", testSessions[2:6], true, false, false},
+		{"offline", testSessions[7:8], true, false, false},
+		{"minimized", testSessions[0:2], true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := &sessionList{sessions: tc.sessions}
 			var opts []uitest.Option
 			if tc.animated {
 				opts = append(opts, uitest.Animated())
+			}
+			if tc.paused {
+				opts = append(opts, uitest.Settings(theme.Settings{Paused: true}))
 			}
 			tt := uitest.New(t, uitest.Env{Dark: true, Locale: "en"}, 400, 200, l.view, opts...)
 			tt.Advance(time.Second) // past the colors' transitions
