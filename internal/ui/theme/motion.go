@@ -77,6 +77,14 @@ func (m Motion) Pop() ui.ElementTransition {
 	return ui.ElementTransition{Duration: m.Base.Duration, Ease: m.Base.Ease, Enter: from, Exit: from}
 }
 
+// Move returns the transition of an element moving to a new place as
+// the others around it come, go or move, as the tabs making room for one
+// dragged (§9.12), over Base. Give it to the element in every frame, keyed,
+// for it to move from where the frame before laid it out.
+func (m Motion) Move() ui.ElementTransition {
+	return ui.ElementTransition{Position: true, Duration: m.Base.Duration, Ease: m.Base.Ease}
+}
+
 // Fade returns the transition of a dialog entering and leaving, the
 // command palette's too, over Slow. Set it on DialogBase's backdrop, which
 // the panel fades with: a Transition on the panel does not play, as the

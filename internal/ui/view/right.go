@@ -34,7 +34,7 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 			tabs := make([]widget.Tab, len(rp.Tabs), len(rp.Tabs)+1)
 			for i, tb := range rp.Tabs {
 				tabs[i] = widget.Tab{Icon: tabIcon(tb), Title: tabTitle(tx, tb), Agent: tb.Agent, Pinned: tb.Pinned, Closable: true,
-					Menu: tabMenu(tx, tb)}
+					Movable: true, Menu: tabMenu(tx, tb), ID: tb.ID}
 			}
 			if inbox {
 				tabs = append(tabs, widget.Tab{Icon: icons.Inbox, Title: tx.TabUnowned(len(m.Unowned))})
@@ -47,13 +47,19 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 			}
 			before := chosen
 			ui.Row(c).Height(t.Height.TabBar).Shrink(0).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(t.Color.Hairline).Children(func() {
-				bar, closed, menuTab, item := widget.TabBarMenus(c, &chosen, tabs)
-				bar.Grow(1).Shrink(1).MinWidth(0)
+				r := widget.TabStrip(c, &chosen, tabs)
+				r.Bar.Grow(1).Shrink(1).MinWidth(0)
+				closed, menuTab, item := r.Closed, r.MenuTab, r.MenuItem
 				if chosen != before {
 					rp.Inbox = inbox && chosen == len(rp.Tabs)
 					if !rp.Inbox {
 						rp.Chosen = chosen
 					}
+				}
+				// The Unassigned tab is not movable, and stays last.
+				if r.MoveFrom >= 0 && r.MoveFrom < len(rp.Tabs) && r.MoveTo <= len(rp.Tabs) {
+					rp.move(r.MoveFrom, r.MoveTo)
+					closed, menuTab = -1, -1
 				}
 				if menuTab >= 0 && menuTab < len(rp.Tabs) {
 					closed = rp.tabMenuChosen(m, menuTab, item, closed)
@@ -185,6 +191,21 @@ func (m *Model) takeUnowned(id string) {
 	m.Unowned = slices.DeleteFunc(m.Unowned, func(u Unowned) bool { return u.ID == id })
 	if len(m.Unowned) == 0 {
 		m.Right.Inbox = false
+	}
+}
+
+// move moves tab from before tab to, len for the end, at the user's
+// doing (§9.12); the tab chosen stays chosen. The app keeps the order
+// the tabs came in apart from it, for an agent's sixth tab to replace the
+// oldest (§3.2 rule 4).
+func (rp *RightPane) move(from, to int) {
+	chosen := ""
+	if rp.Chosen >= 0 && rp.Chosen < len(rp.Tabs) {
+		chosen = rp.Tabs[rp.Chosen].ID
+	}
+	rp.Tabs = widget.Moved(rp.Tabs, from, to)
+	if chosen != "" {
+		rp.Chosen = slices.IndexFunc(rp.Tabs, func(tb RightTab) bool { return tb.ID == chosen })
 	}
 }
 

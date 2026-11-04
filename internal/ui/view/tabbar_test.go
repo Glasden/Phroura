@@ -2,12 +2,63 @@ package view
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/theme"
 )
+
+// dragTo presses the middle of from and drags it, in steps, to x, y,
+// where it lets go.
+func dragTo(tt *ui.Tester, from ui.Rect, x, y float32) {
+	sx, sy := from.X+from.W/2, from.Y+from.H/2
+	tt.Move(sx, sy)
+	tt.Press(sx, sy)
+	for i := 1; i <= 8; i++ {
+		f := float32(i) / 8
+		tt.Move(sx+(x-sx)*f, sy+(y-sy)*f)
+	}
+	tt.Release(x, y)
+	tt.Frame()
+}
+
+// TestTabsMove checks that the user reorders tabs by dragging them
+// (§9.12): the terminal's, the session shown staying shown, and the right
+// island's, the tab chosen staying chosen.
+func TestTabsMove(t *testing.T) {
+	tt, m, _ := run(t, func(now time.Time) *Model { return mainModel(t, "en", now, false) })
+	tt.Frame()
+	// The first tab's title; the sidebar has a row of the second's name
+	// before its tab, which lies a title as wide past the first's: past
+	// the first's ×, its padding and the gap, the second's first padding.
+	from, ok := tt.Find("ph-atlas-1")
+	if !ok || from.X < float32(m.Panes.Left) {
+		t.Fatalf("no terminal tab at %v in %v", from, tt.Texts())
+	}
+	second := from.X + from.W + 40 + from.W*.9
+	dragTo(tt, from, second, from.Y+from.H/2)
+	if !slices.Equal(m.Mounted, []string{"ph-atlas-2", "ph-atlas-1"}) || m.Shown != "ph-atlas-1" {
+		t.Fatalf("terminal tabs %v, shown %q", m.Mounted, m.Shown)
+	}
+
+	tx := locales.In("en")
+	from, ok1 := tt.Find(tx.TabDiffTitle("atlas-web"))
+	to, ok2 := tt.Find("Search · tags")
+	if !ok1 || !ok2 {
+		t.Fatalf("no right tabs in %v", tt.Texts())
+	}
+	dragTo(tt, from, to.X+to.W*.1, to.Y+to.H/2)
+	if got := []string{m.Right.Tabs[0].ID, m.Right.Tabs[1].ID}; !slices.Equal(got, []string{"diff-atlas", "preview-search"}) {
+		t.Fatalf("right tabs %v", got)
+	}
+	if m.Right.Chosen != 1 {
+		t.Fatalf("chosen %d, want the preview, now second", m.Right.Chosen)
+	}
+}
 
 // TestTabBarOverflow checks that many tabs scroll inside their bar: what
 // follows the bar stays in its island, and a tab chosen past the bar's

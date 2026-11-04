@@ -32,16 +32,25 @@ func center(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 					Title:    textsafe.Line(name, 64),
 					Pending:  s.State == widget.SessionPending || s.State == widget.SessionWaiting,
 					Closable: true,
+					Movable:  true,
+					ID:       name,
 				}
 				if name == m.Shown {
 					chosen = i
 				}
 			}
 			was := chosen
-			bar, closed := widget.TabBar(c, &chosen, tabs)
-			bar.Shrink(1).MinWidth(0)
+			r := widget.TabStrip(c, &chosen, tabs)
+			r.Bar.Shrink(1).MinWidth(0)
+			closed := r.Closed
 			if chosen != was && chosen >= 0 {
 				m.Shown = m.Mounted[chosen]
+			}
+			if r.MoveFrom >= 0 {
+				// The user's order (§9.12), kept with the window's tabs
+				// (§2.2); the tab shown stays shown.
+				m.Mounted = widget.Moved(m.Mounted, r.MoveFrom, r.MoveTo)
+				closed = -1
 			}
 			if closed >= 0 {
 				// Closing a tab detaches; the session keeps running (§9.12).

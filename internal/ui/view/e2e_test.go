@@ -44,6 +44,7 @@ var (
 	e2eInject  = flag.String("e2e.inject", "", "a file whose appearance adds a request of the shown session")
 	e2eAnimate = flag.Bool("e2e.animate", false, "keep animations on")
 	e2eList    = flag.Bool("e2e.list", false, "print the reference screens' names, one a line, and exit")
+	e2eTabs    = flag.Int("e2e.tabs", 0, "this many more terminal tabs, as many as overflow the bar")
 )
 
 func TestMain(m *testing.M) {
@@ -127,6 +128,9 @@ func showScreen() error {
 				widget.Frame(c, settings, func(tok *theme.Tokens) {
 					if m == nil {
 						m = sc.model(stubTB{}, l, c.Now())
+						for i := range *e2eTabs {
+							m.Mounted = append(m.Mounted, fmt.Sprintf("ph-extra-%d", i+1))
+						}
 						m.Do = func(a Action) {
 							log.Printf("action kind=%d request=%q %+v", a.Kind, a.Request, a)
 							switch a.Kind {
