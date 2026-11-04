@@ -291,10 +291,19 @@ func pendingCard(t *testing.T, r *rig, w *terminal, url string) string {
 	return id
 }
 
+// checkIconLit checks the window's icon against DESIGN §9.18: its own, the
+// lit one, while a request waits, and otherwise its class's, the idle one.
+func checkIconLit(t *testing.T, w *terminal, lit bool) {
+	t.Helper()
+	if got := w.App.WindowHasOwnIcon(); got != lit {
+		t.Errorf("the window has an icon of its own: %v, with a request waiting: %v", got, lit)
+	}
+}
+
 // TestPermissionCard checks the confirmation of a real helper's request:
 // the card leaves the focus and the keys where they were (AGENTS.md
-// invariant 4), and denying, allowing once and allowing for the session do
-// what they say to the agent waiting.
+// invariant 4), lights the app's icon, and denying, allowing once and
+// allowing for the session do what they say to the agent waiting.
 func TestPermissionCard(t *testing.T) {
 	const (
 		url   = "https://example.com"
@@ -307,8 +316,10 @@ func TestPermissionCard(t *testing.T) {
 	w := r.connect(session)
 	shown := w.checkedTab()
 	w.FocusOn("the terminal", isTerm(session))
+	checkIconLit(t, w, false)
 
 	id := pendingCard(t, r, w, url)
+	checkIconLit(t, w, true)
 	w.FocusOn("the terminal", isTerm(session))
 	if now := w.checkedTab(); now != shown {
 		t.Errorf("the card changed the terminal shown from %q to %q", shown, now)
@@ -326,6 +337,7 @@ func TestPermissionCard(t *testing.T) {
 	w.Click(drive.ByLabel(tx.CardDeny()))
 	waiting.expect(4)
 	w.Gone("the card", drive.ByKey(id))
+	checkIconLit(t, w, false)
 	w.Shown("what the activity says", drive.ByLabelPrefix(tx.ActivityDenied("")))
 	w.Gone("a preview", tabOf("ext"))
 

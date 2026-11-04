@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"debug/pe"
 	"encoding/binary"
+	"image"
+	"image/color"
 	"image/png"
 	"testing"
+	"unicode/utf16"
 )
 
-// The icon resource that scripts/appicon/build.py writes (DESIGN §9.18).
-// mygo loads icon group 1 as the icon of its windows, so the group must be
-// there with an image for each size Windows asks for.
+// The resources that scripts/appicon/build.py writes (DESIGN §9.18). mygo
+// loads icon group 1 as the icon of its windows, and SetIconLit group 2, so
+// both must be there with an image for each size Windows asks for.
 func TestIconResource(t *testing.T) {
 	f, err := pe.Open("rsrc_windows_amd64.syso")
 	if err != nil {
@@ -61,25 +64,96 @@ func TestIconResource(t *testing.T) {
 		return nil
 	}
 
-	const rtIcon, rtGroupIcon = 3, 14
-	group := resource(rtGroupIcon, 1)
+	const rtIcon, rtGroupIcon, rtVersion = 3, 14, 16
+	// images checks an icon group and returns its images, one per size.
+	images := func(id uint32, sizes []int) []image.Image {
+		t.Helper()
+		group := resource(rtGroupIcon, id)
+		if n := int(le.Uint16(group[4:])); n != len(sizes) {
+			t.Fatalf("group %d: %d images, want %d", id, n, len(sizes))
+		}
+		out := make([]image.Image, len(sizes))
+		for i, want := range sizes {
+			e := group[6+14*i:]
+			dim := int(e[0])
+			if dim == 0 {
+				dim = 256
+			}
+			data := resource(rtIcon, uint32(le.Uint16(e[12:])))
+			if dim != want || int(le.Uint32(e[8:])) != len(data) {
+				t.Errorf("group %d, image %d: %d px and %d bytes in the group, want %d px and %d bytes", id, i, dim, le.Uint32(e[8:]), want, len(data))
+			}
+			img, err := png.Decode(bytes.NewReader(data))
+			if err != nil || img.Bounds().Dx() != want || img.Bounds().Dy() != want {
+				t.Fatalf("group %d, image %d: not a %dx%d PNG (%v)", id, i, want, want, err)
+			}
+			out[i] = img
+		}
+		return out
+	}
 	sizes := []int{16, 24, 32, 48, 64, 128, 256}
-	if n := int(le.Uint16(group[4:])); n != len(sizes) {
-		t.Fatalf("%d images, want %d", n, len(sizes))
+	idle, lit := images(1, sizes), images(2, sizes)
+	// Between the two only the flame, in the right half, changes, from
+	// gray to the kiln's red: group 1 is what the window shows at rest.
+	for i, size := range sizes {
+		warmIdle, warmLit := 0, 0
+		for y := range size {
+			for x := range size {
+				a, b := idle[i].At(x, y), lit[i].At(x, y)
+				if x < size/2 && a != b {
+					t.Fatalf("%d px: the icons differ at %d,%d, left of the flame", size, x, y)
+				}
+				warmIdle += warm(a)
+				warmLit += warm(b)
+			}
+		}
+		if warmIdle != 0 || warmLit == 0 {
+			t.Errorf("%d px: %d warm pixels at rest and %d lit", size, warmIdle, warmLit)
+		}
 	}
-	for i, want := range sizes {
-		e := group[6+14*i:]
-		dim := int(e[0])
-		if dim == 0 {
-			dim = 256
+
+	// The badge shows over the icon: clear around the dot, and the red of
+	// the waiting state.
+	for _, img := range images(3, []int{16, 20, 24, 32}) {
+		size := img.Bounds().Dx()
+		if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
+			t.Errorf("%d px badge: the top left corner is not clear", size)
 		}
-		img := resource(rtIcon, uint32(le.Uint16(e[12:])))
-		if dim != want || int(le.Uint32(e[8:])) != len(img) {
-			t.Errorf("image %d: %d px and %d bytes in the group, want %d px and %d bytes", i, dim, le.Uint32(e[8:]), want, len(img))
-		}
-		cfg, err := png.DecodeConfig(bytes.NewReader(img))
-		if err != nil || cfg.Width != want || cfg.Height != want {
-			t.Errorf("image %d: %dx%d PNG (%v), want %dx%d", i, cfg.Width, cfg.Height, err, want, want)
+		if warm(img.At(size*10/16, size*10/16)) != 1 {
+			t.Errorf("%d px badge: the middle of the dot is not red", size)
 		}
 	}
+
+	// The name Windows shows as the source of notifications, and no sign of
+	// a `mygo build` app, which is the identifier.
+	version := resource(rtVersion, 1)
+	if int(le.Uint16(version)) != len(version) {
+		t.Errorf("version info of %d bytes says %d", len(version), le.Uint16(version))
+	}
+	for _, want := range []string{"VS_VERSION_INFO", "FileDescription", "Phroura", "FileVersion"} {
+		if !bytes.Contains(version, utf16z(want)) {
+			t.Errorf("version info without %s", want)
+		}
+	}
+	if bytes.Contains(version, utf16z("MyGoIdentifier")) {
+		t.Error("version info with mygo's identifier")
+	}
+}
+
+// warm is 1 for a pixel clearly more red than blue, as nothing is in the
+// grays of the idle icon.
+func warm(c color.Color) int {
+	r, _, b, _ := c.RGBA()
+	if r > b+0x3000 {
+		return 1
+	}
+	return 0
+}
+
+func utf16z(s string) []byte {
+	var out []byte
+	for _, u := range utf16.Encode([]rune(s + "\x00")) {
+		out = binary.LittleEndian.AppendUint16(out, u)
+	}
+	return out
 }

@@ -218,6 +218,7 @@
 | 确认卡片、隐私输入卡片、选择文件卡片 | 1 px 描边是 `Accent` 42%；卡片标题行用 `AccentInk` |
 | 中栏标签，所属会话在等待时 | 标签名前的小圆点（`AccentDot`） |
 | 动态条 | 待处理数量 |
+| 应用图标，有待处理请求时 | 火焰换成窑红，任务栏按钮加窑红圆点，见 §9.18 |
 | 端口和隧道标记 | 新端口用 `AccentSoft` 底；非回环目标用 `AccentInk` 文字加描边 |
 | 文字选区 | `Selection`。这是唯一和"待处理"无关的用法，沿用常见习惯 |
 
@@ -885,9 +886,10 @@ origin 解析不到会话的内容（protocol §5.6 第 1 条）放进"未归属
 
 - **图形**：烽火光标。深色圆角底板上，左边是提示符 `>`，光标的位置是一簇火焰：提示符后面的光标就是烽火，对应名字的来历（ADR-0008）。
 - **颜色**：取原始色板（`internal/ui/theme/raw.go`）里的值。底板 Gray732，1 px 描边 Gray641，提示符 Gray40。待机时火焰两层，分别是 Gray314 和 Gray193，不用窑红。底板不随颜色模式变，在浅色和深色的任务栏上都清楚。
-- **点亮**：火焰换成 Kiln366 和 Kiln292，只表示"有请求等你处理"，和界面里窑红的用法一致（§5）。还没接上，见 `docs/PROGRESS.md`。
+- **点亮**：有待处理的请求时（"稍后"放着的也算），窗口和任务栏按钮上的图标换成点亮版，火焰换成 Kiln366 和 Kiln292，只表示"有请求等你处理"，和界面里窑红的用法一致（§5）。同时任务栏按钮的右下角出现窑红圆点（`ITaskbarList3::SetOverlayIcon`）：钉在任务栏上的按钮显示快捷方式的图标，不跟窗口的图标变（真机验证过），只有这个圆点。最后一个请求结束（处理、过期、撤回、断线）两者都撤掉。这些都不动焦点、不激活窗口（§8）。
 - **尺寸**：16、24、32 各画一张，笔画落在整像素上，火焰只留一层；48 到 256 由 256 格的主图缩放。
-- **文件**：源文件是 `internal/ui/appicon/` 里的 `idle*.svg` 和 `lit*.svg`。`scripts/appicon/build.py` 把待机的各个尺寸画成 PNG，写进 `cmd/phroura/rsrc_windows_amd64.syso` 的图标组 1。mygo 用 `LoadIconW(实例, 1)` 取窗口类的图标，所以这一组同时是 exe、窗口和任务栏的图标。改了 SVG 要重新生成，和产物一起提交；`cmd/phroura` 的 `TestIconResource` 检查图标组的结构。
+- **文件**：源文件是 `internal/ui/appicon/` 里的 `idle*.svg` 和 `lit*.svg`。`scripts/appicon/build.py` 把两套的各个尺寸画成 PNG，写进 `cmd/phroura/rsrc_windows_amd64.syso`：待机是图标组 1，点亮是图标组 2，圆点 `badge.svg` 是图标组 3。mygo 用 `LoadIconW(实例, 1)` 取窗口类的图标，所以组 1 同时是 exe、窗口和任务栏的图标。点亮时终端用 `LoadIconW(实例, 2)` 取图标，经 `WM_SETICON` 设给窗口，换回时同样设组 1 的句柄。两组按同样的规则选尺寸，切换时只有火焰变；`Window.SetIcon` 只收一张 PNG 再缩放，做不到这一点，它的 `SetIcon(nil)` 发空句柄，任务栏按钮还留在点亮版（真机验证过）。改了 SVG 要重新生成，和产物一起提交；`cmd/phroura` 的 `TestIconResource` 检查三个图标组的结构和颜色。
+- **版本信息**：同一个 syso 里有版本资源，`FileDescription` 是 Windows 显示的系统通知来源。版本号固定写 `0.0.0.0`，因为 syso 进仓库，每次构建的真实版本在程序里。不写 mygo 的 `MyGoIdentifier`：mygo 以它判断 exe 是不是 `mygo build` 的产物。
 
 ## 10. i18n
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -134,6 +135,81 @@ func TestPermissionRequestsDoNotTakeOver(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The app icon is lit exactly while a request waits (DESIGN §9.18), through
+// "later", and whichever way the last one ends.
+func TestAppIconLit(t *testing.T) {
+	want := func(t *testing.T, h *harness, calls ...bool) {
+		t.Helper()
+		if !slices.Equal(h.p.iconLit, calls) {
+			t.Fatalf("SetIconLit calls %v, want %v", h.p.iconLit, calls)
+		}
+	}
+	allowed := chana.Resolution{}
+
+	t.Run("first to last", func(t *testing.T) {
+		h := newHarness(t)
+		c := permissionConnection(t, h)
+		first, endFirst := testPermission(t, h, "rq_first", "ph-app-1")
+		second, endSecond := testPermission(t, h, "rq_second", "ph-app-2")
+		h.a.presentRequest(c, first)
+		h.frame()
+		want(t, h, true)
+		h.a.presentRequest(c, second)
+		h.frame()
+		want(t, h, true)
+		h.a.m.Drawer.Later = map[string]bool{"rq_first": true}
+		h.frame()
+		want(t, h, true)
+		endFirst(allowed)
+		until(t, h.frame, func() bool { return len(h.a.m.Pending) == 1 })
+		want(t, h, true)
+		endSecond(allowed)
+		until(t, h.frame, func() bool { return len(h.a.m.Pending) == 0 })
+		want(t, h, true, false)
+		if h.p.activations != 0 {
+			t.Fatal("the icon activated the window")
+		}
+	})
+
+	t.Run("ended before it showed", func(t *testing.T) {
+		h := newHarness(t)
+		c := permissionConnection(t, h)
+		r, end := testPermission(t, h, "rq_gone", "ph-app-1")
+		end(allowed)
+		h.a.presentRequest(c, r)
+		h.frame()
+		if len(h.a.m.Pending) != 0 {
+			t.Fatalf("pending %+v", h.a.m.Pending)
+		}
+		want(t, h)
+	})
+
+	t.Run("connection lost", func(t *testing.T) {
+		h := newHarness(t)
+		c := permissionConnection(t, h)
+		r, _ := testPermission(t, h, "rq_lost", "ph-app-1")
+		h.a.presentRequest(c, r)
+		h.frame()
+		h.a.closePermissionCards(c)
+		want(t, h, true, false)
+	})
+
+	// Switching hosts: the App that follows starts from the idle icon, and
+	// what ends late in the old one must not put out the new one's.
+	t.Run("shutdown", func(t *testing.T) {
+		h := newHarness(t)
+		c := permissionConnection(t, h)
+		r, _ := testPermission(t, h, "rq_shut", "ph-app-1")
+		h.a.presentRequest(c, r)
+		h.frame()
+		h.a.Shutdown()
+		want(t, h, true, false)
+		h.a.closePermissionCards(c)
+		h.p.drain()
+		want(t, h, true, false)
+	})
 }
 
 func TestPermissionAgentNames(t *testing.T) {

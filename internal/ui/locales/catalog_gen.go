@@ -10032,6 +10032,22 @@ func (msgs Messages) NotifyRequestBody(what string) string {
 	return Catalog.Format(msgs.locale, "notifyRequestBody", map[string]any{"what": what})
 }
 
+// AppIconWaiting says "Requests are waiting for you"
+// in the language the app shows.
+//
+// What screen readers say of the badge on the taskbar button while requests
+// wait (DESIGN §9.18).
+func AppIconWaiting() string { return In(i18n.Locale()).AppIconWaiting() }
+
+// AppIconWaiting says "Requests are waiting for you"
+// in the language of msgs.
+//
+// What screen readers say of the badge on the taskbar button while requests
+// wait (DESIGN §9.18).
+func (msgs Messages) AppIconWaiting() string {
+	return Catalog.Format(msgs.locale, "appIconWaiting", nil)
+}
+
 // NotifyTestBody says "This is how Phroura's notifications look."
 // in the language the app shows.
 //

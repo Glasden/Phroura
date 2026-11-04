@@ -90,6 +90,7 @@ func (a *App) presentRequest(c *connection, r chana.PendingRequest) {
 			a.notifySession(model.Session, locales.In(i18n.Locale()).NotifyRequestBody(textsafe.Line(target, 80)))
 		}
 		a.markPending()
+		a.syncIconLit()
 	})
 	a.worker(func() {
 		select {
@@ -195,6 +196,7 @@ func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user boo
 		model = a.m.Pending[i]
 		clearSecret(model.Secret)
 		a.m.Pending = slices.Delete(a.m.Pending, i, i+1)
+		a.syncIconLit()
 		a.editSession(model.Session, func(row *widget.Session) {
 			if row.State == widget.SessionPending {
 				row.State = card.previous
@@ -314,6 +316,17 @@ func (a *App) markPending() {
 			}
 			row.State = widget.SessionPending
 		})
+	}
+}
+
+// syncIconLit keeps the app icon lit exactly while a request waits. Not frames
+// but the changes call it: a minimized window, where the icon matters most,
+// draws none. After Shutdown it leaves the icon to the App that replaces this
+// one, whatever of its cards end late. UI thread.
+func (a *App) syncIconLit() {
+	if lit := len(a.m.Pending) > 0 && !a.shutdown; lit != a.iconLit {
+		a.iconLit = lit
+		a.o.Platform.SetIconLit(lit)
 	}
 }
 

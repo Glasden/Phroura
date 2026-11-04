@@ -39,6 +39,10 @@ type Platform interface {
 	// SetTitle shows the title the shown session's terminal gave itself
 	// in the window's title; the platform adds the brand. Empty shows only the brand.
 	SetTitle(title string)
+	// SetIconLit shows the lit app icon on the window and its taskbar button
+	// while requests wait for the user, the idle one otherwise (DESIGN §9.18).
+	// It never activates the window (AGENTS.md invariant 4).
+	SetIconLit(lit bool)
 	// SetColorMode uses the settings index: system (0), light (1), dark (2).
 	// Both preference setters also work before the window/event loop exists.
 	SetColorMode(mode int)
@@ -147,6 +151,7 @@ type App struct {
 	setupMemoryReady             bool
 	permissions                  chana.Policy
 	permissionCards              map[string]*permissionCard
+	iconLit                      bool // what SetIconLit last showed
 	o                            Options
 	m                            view.Model
 	ctx                          context.Context
@@ -469,6 +474,7 @@ func (a *App) Shutdown() {
 	a.stopSearch(true)
 	a.dropPastes(nil, nil, false)
 	a.shutdown = true
+	a.syncIconLit()
 	a.dropPassphrase()
 	if c := a.current; c != nil {
 		a.tunnelsUnavailable(c)

@@ -1318,6 +1318,10 @@
   "@notifyWaitingBody": {"description": "Body of the system notification sent as a session's agent waits for the user."},
   "notifyRequestBody": "Wants your answer: {what}",
   "@notifyRequestBody": {"description": "Body of the system notification sent as a request card comes. what is the request's action, as the card titles it.", "placeholders": {"what": {"type": "String", "example": "open example.com"}}},
+  "appIconWaiting": "Requests are waiting for you",
+  "@appIconWaiting": {
+    "description": "What screen readers say of the badge on the taskbar button while requests wait (DESIGN §9.18)."
+  },
   "notifyTestBody": "This is how Phroura's notifications look.",
   "@notifyTestBody": {"description": "Body of the test notification sent from Settings, Notifications."},
   "settingsWindowTitle": "Opening and closing",

@@ -650,6 +650,7 @@
   "notifyMore": "另有 {count} 条",
   "notifyWaitingBody": "在等你",
   "notifyRequestBody": "等你处理：{what}",
+  "appIconWaiting": "有请求等你处理",
   "notifyTestBody": "Phroura 的通知就是这样的。",
   "settingsWindowTitle": "启动和关闭",
   "settingsConnectLast": "启动时连接上次的主机",
