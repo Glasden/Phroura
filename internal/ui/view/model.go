@@ -772,6 +772,7 @@ const (
 	ActTunnelOpen                      // tunnel.open: Detail the remote host and port, Count the local port, 0 when it failed
 	ActTunnelClose                     // tunnel.close: Detail the remote host and port, Count the local port
 	ActDecided                         // a request decided: Request, Allowed, Decided
+	ActSpawn                           // agent.spawn: Detail the children started, Count of them, Failed those that did not
 )
 
 // Activity is one entry of the activity log.
@@ -784,6 +785,8 @@ type Activity struct {
 	Count   int
 	// Added and Removed are an ActDiff's line counts.
 	Added, Removed int
+	// Failed is how many of an ActSpawn's children did not start.
+	Failed int
 	// TabID is the right island tab the entry can show again with its
 	// "Show" button, "" for none.
 	TabID string
@@ -900,6 +903,8 @@ type SpawnRow struct {
 	// Prompt is the whole prompt, as clipboard.write's card has its text;
 	// the card shows its first lines and invisible characters as code points.
 	Prompt string
+	// Open is whether the card shows the whole prompt.
+	Open bool
 }
 
 // Secret is a request for private values (§9.4).

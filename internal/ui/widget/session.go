@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"cmp"
 	"math"
 	"strings"
 	"time"
@@ -73,8 +74,8 @@ type Session struct {
 	// Child is the display name of a session a parent agent started
 	// (ADR-0016); Parent is that parent's session while it lives, and the
 	// row goes under its row. A child without a Parent stays in the list by
-	// its directory.
-	Child, Parent string
+	// its directory. Created (RFC 3339) orders a parent's children.
+	Child, Parent, Created string
 }
 
 // SessionRowResult is what the user did with a session row in this frame.
@@ -119,13 +120,16 @@ func SessionRow(c *ui.Context, s Session, selected bool, menu []MenuItem) Sessio
 	tr := t.SessionRow
 	msgs := locales.In(c.Locale())
 	res := SessionRowResult{Menu: -1}
-	title := s.Title
-	if title == "" {
-		title = s.Name
-	}
+	title := cmp.Or(s.Title, s.Child, s.Name)
 	title = textsafe.Line(title, 200)
+	// A row under its parent's starts further in, its background still the
+	// list's width, so that it stays one more row to point at.
+	indent := float32(0)
+	if s.Parent != "" {
+		indent = tr.ChildIndent
+	}
 	row := ui.ButtonBase(c).Label(title).Tooltip(sessionTip(msgs, s, c.Now())).Height(tr.Height).
-		Padding(0, theme.Space(2)).Gap(theme.Space(2.5)).Radius(tr.Radius).AlignItems(ui.Center).
+		Padding(0, theme.Space(2), 0, theme.Space(2)+indent).Gap(theme.Space(2.5)).Radius(tr.Radius).AlignItems(ui.Center).
 		Transition(t.Motion.Colors())
 	res.Row = row
 	st := ui.Local(row, sessionKey{}, func() sessionRowState { return sessionRowState{} })
@@ -286,6 +290,9 @@ func statusDot(c *ui.Context, t *theme.Tokens, color ui.Color, offline, ring boo
 // then its state in words and what else the row leaves out, a line each.
 func sessionTip(msgs locales.Messages, s Session, now time.Time) string {
 	lines := []string{textsafe.Line(s.Name, 200)}
+	if s.Parent != "" {
+		lines = append(lines, msgs.SessionChildOf(textsafe.Line(s.Parent, 200)))
+	}
 	if s.Status != "" {
 		status := textsafe.Line(s.Status, 200)
 		switch {

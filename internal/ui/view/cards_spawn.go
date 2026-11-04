@@ -1,0 +1,149 @@
+package view
+
+import (
+	"strings"
+	"unicode/utf8"
+
+	"github.com/egoist/mygo/ui"
+
+	"phroura/internal/textsafe"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/widget"
+)
+
+type spawnPromptKey struct{}
+
+// spawnPrompt is a task as its card shows it, like a copy card's text (§9.5),
+// worked out once: it may be 120 KiB and it does not change.
+type spawnPrompt struct {
+	collapsed, open     string
+	cut                 bool
+	count, rest, hidden int
+}
+
+func spawnPromptOf(prompt string) spawnPrompt {
+	p := spawnPrompt{count: utf8.RuneCountInString(prompt)}
+	shown := prompt
+	if p.count > CopyPreviewRunes {
+		shown = string([]rune(prompt)[:CopyPreviewRunes])
+		p.rest = p.count - CopyPreviewRunes
+	}
+	// Invisible characters anywhere in it, past what the card shows too.
+	_, hidden := textsafe.Pasted(prompt)
+	p.hidden = len(hidden)
+	p.open = copyPreview(shown)
+	p.collapsed, p.cut = copyCollapse(p.open)
+	if p.rest > 0 {
+		p.open += "…"
+	}
+	return p
+}
+
+// spawnBody is agent.spawn's list on its card (§9.3, protocol §5.5): what
+// each child would run and where, for the user to agree to. The buttons
+// are the confirmation's own.
+func spawnBody(c *ui.Context, t *theme.Tokens, q *Confirm, a arm) {
+	tx := locales.In(c.Locale())
+	// A batch of eight, each with its command and task, must leave the buttons
+	// on the screen, and a floating card has no other scroll. So the list is
+	// what the drawer's height leaves it, as a tall window shows more of it.
+	_, wh := c.Size()
+	room := (wh-t.Layout.TitleBar-t.Layout.StatusBar)*t.Drawer.ExpandedFraction - t.Card.ListChrome
+	ui.Scroll(c.Key("spawn-rows")).MaxHeight(max(room, t.Card.ListMin)).Shrink(0).Children(func() {
+		ui.Column(c).Gap(theme.Space(1.5)).Children(func() {
+			for i := range q.Spawn {
+				spawnChild(c.Key(i), t, &q.Spawn[i], a)
+			}
+		})
+	})
+	para(c, tx.CardSpawnNote(), t.Type.Small, t.Color.TextSecondary)
+}
+
+// spawnChild is one child: who it is, then its command and folder, whole,
+// and its task, which comes from the agent and so shows as untrusted text.
+func spawnChild(c *ui.Context, t *theme.Tokens, row *SpawnRow, a arm) {
+	tx := locales.In(c.Locale())
+	box := ui.Column(c).Radius(t.Radius.Md).Background(t.Card.Params).Padding(theme.Space(1.75), theme.Space(2.5)).Gap(theme.Space(1))
+	prompt := ui.Local(box, spawnPromptKey{}, func() spawnPrompt { return spawnPromptOf(row.Prompt) })
+	box.Children(func() {
+		info := AgentInfoOf(row.Kind)
+		ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Padding(0, 0, theme.Space(.5), 0).Children(func() {
+			icon(c, info.Icon, t.Icon.Small, t.Color.TextSecondary)
+			mono(c, t, textsafe.Line(row.Name, 32), t.Type.Small, t.Color.Text).FontWeight(theme.Semibold).Shrink(0)
+			detail := info.Name + " · " + textsafe.Line(row.Preset, 32)
+			if row.Mode != row.Preset {
+				detail += " · " + textsafe.Line(row.Mode, 8)
+			}
+			text(c, detail, t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
+		})
+		spawnParam(c, t, tx.CardSpawnCommand(), func() {
+			monoBlock(c, t, textsafe.Block(row.Command, 2000), t.Color.Text)
+		})
+		spawnParam(c, t, tx.CardSpawnDir(), func() {
+			mono(c, t, textsafe.MiddlePath(row.CWD, 48), t.Type.Small, t.Color.TextSecondary).MinWidth(0)
+		})
+		if row.Worktree != "" && row.Worktree != row.CWD {
+			spawnParam(c, t, tx.CardSpawnWorktree(), func() {
+				mono(c, t, textsafe.MiddlePath(row.Worktree, 48), t.Type.Small, t.Color.TextSecondary).MinWidth(0)
+			})
+		}
+		if row.Resume != "" {
+			spawnParam(c, t, tx.CardSpawnResume(), func() {
+				mono(c, t, textsafe.Line(row.Resume, 64), t.Type.Small, t.Color.TextSecondary).MinWidth(0)
+			})
+		}
+		spawnParam(c, t, tx.CardSpawnPrompt(), func() { spawnTask(c, t, row, prompt, a) })
+		if len(row.Others) > 0 {
+			notice(c, t, icons.TriangleAlert, t.Color.Warning, tx.CardSpawnOthers(textsafe.Line(strings.Join(row.Others, ", "), 120)))
+		}
+		if prompt.hidden > 0 {
+			notice(c, t, icons.TriangleAlert, t.Color.Warning, tx.CardCopyHidden(prompt.hidden))
+		}
+	})
+}
+
+// spawnParam is param with a label column as wide as this card's longest
+// label, so that a child's values line up in each language.
+func spawnParam(c *ui.Context, t *theme.Tokens, label string, value func()) {
+	ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Start).Children(func() {
+		text(c, label, t.Type.Small, t.Color.TextMuted).MinWidth(theme.Space(15)).Shrink(0)
+		ui.Box(c).Grow(1).Shrink(1).MinWidth(0).Children(value)
+	})
+}
+
+// spawnTask shows a task as a copy card shows its text: lines kept, wrapped
+// so that nothing hides past a line's end, its invisible characters shown.
+func spawnTask(c *ui.Context, t *theme.Tokens, row *SpawnRow, p *spawnPrompt, a arm) {
+	tx := locales.In(c.Locale())
+	ui.Column(c).Gap(theme.Space(.5)).AlignItems(ui.Start).Children(func() {
+		shown := p.collapsed
+		if row.Open {
+			shown = p.open
+		}
+		monoBlock(c, t, shown, t.Color.TextSecondary)
+		ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+			text(c, tx.CardCopyChars(p.count), t.Type.Caption, t.Color.TextMuted).MinWidth(0)
+			if row.Open && p.rest > 0 {
+				text(c, tx.CardSpawnPromptRest(p.rest), t.Type.Caption, t.Color.TextMuted).MinWidth(0)
+			}
+			if !p.cut && p.rest == 0 {
+				return
+			}
+			label := tx.CardWhyMore()
+			if row.Open {
+				label = tx.CardWhyLess()
+			}
+			if widget.Button(c, widget.Ghost, label, widget.Compact(), a.opt()).Clicked() {
+				row.Open = !row.Open
+			}
+		})
+	})
+}
+
+// monoBlock is wrapped text in the monospace font: a command or a task, whose
+// end must not hide past the line's.
+func monoBlock(c *ui.Context, t *theme.Tokens, s string, col ui.Color) ui.Element {
+	return para(c, s, t.Type.Small, col).Font(t.Font.Mono).FontFeatures(monoFeatures(t)...)
+}

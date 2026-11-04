@@ -247,6 +247,8 @@ func confirmAction(tx locales.Messages, m ConfirmMethod) string {
 		return tx.ConfirmNotify()
 	case ConfirmTunnelList:
 		return tx.ConfirmTunnelList()
+	case ConfirmSpawn:
+		return tx.ConfirmSpawn()
 	}
 	return tx.ConfirmTunnel()
 }
@@ -266,6 +268,8 @@ func isQuote(m ConfirmMethod) bool { return m == ConfirmNotify }
 // a path elided in its middle.
 func targetText(tx locales.Messages, q *Confirm) string {
 	switch {
+	case q.Method == ConfirmSpawn:
+		return tx.CardSpawnCount(len(q.Spawn))
 	case isURL(q.Method):
 		u, err := urltext.Parse(q.Target)
 		if err != nil {
@@ -290,7 +294,7 @@ func target(c *ui.Context, t *theme.Tokens, q *Confirm, style theme.TextStyle, c
 		urlText(c, t, q.Target, style, col)
 		return
 	}
-	if isQuote(q.Method) {
+	if isQuote(q.Method) || q.Method == ConfirmSpawn {
 		text(c, targetText(locales.In(c.Locale()), q), style, col).Shrink(1).MinWidth(0)
 		return
 	}
@@ -323,7 +327,12 @@ func confirmBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 	}
 	ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Baseline).Wrap().Children(func() {
 		text(c, confirmAction(tx, q.Method), t.Type.Title, t.Color.Text)
-		target(c, t, q, t.Type.BodyStrong, t.Color.Text)
+		if q.Method == ConfirmSpawn {
+			// The list below says what starts; this is only how many.
+			target(c, t, q, t.Type.Small, t.Color.TextMuted)
+		} else {
+			target(c, t, q, t.Type.BodyStrong, t.Color.Text)
+		}
 		switch q.Method {
 		case ConfirmTunnel, ConfirmPreview:
 			chipText(c, t, t.Chip.NonLoopback, tx.ChipNonLoopback())
@@ -331,6 +340,9 @@ func confirmBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 			text(c, size(c.Locale(), q.Size), t.Type.Small, t.Color.TextMuted)
 		}
 	})
+	if q.Method == ConfirmSpawn {
+		spawnBody(c, t, q, a)
+	}
 	var rows [][2]string
 	if q.Local != "" {
 		rows = append(rows, [2]string{tx.CardLocal(), textsafe.Line(q.Local, 80)})

@@ -1212,6 +1212,22 @@ func (msgs Messages) SessionClients(count int) string {
 	return Catalog.Format(msgs.locale, "sessionClients", map[string]any{"count": count})
 }
 
+// SessionChildOf says "Started by {parent}"
+// in the language the app shows.
+//
+// Tooltip of a session row: a parent agent in that session started this
+// one.
+func SessionChildOf(parent string) string { return In(i18n.Locale()).SessionChildOf(parent) }
+
+// SessionChildOf says "Started by {parent}"
+// in the language of msgs.
+//
+// Tooltip of a session row: a parent agent in that session started this
+// one.
+func (msgs Messages) SessionChildOf(parent string) string {
+	return Catalog.Format(msgs.locale, "sessionChildOf", map[string]any{"parent": parent})
+}
+
 // SessionIdleNow says "{agent} · idle"
 // in the language the app shows.
 //
@@ -3042,6 +3058,54 @@ func (msgs Messages) ActivityTunnelCloseFailed(reason string) string {
 	return Catalog.Format(msgs.locale, "activityTunnelCloseFailed", map[string]any{"reason": reason})
 }
 
+// ActivitySpawned says "{count, plural, one {Started # sub-agent} other {Started # sub-agents}}"
+// in the language the app shows.
+//
+// Activity entry: an agent started sub-agents. Their names are on the next
+// line.
+func ActivitySpawned(count int) string { return In(i18n.Locale()).ActivitySpawned(count) }
+
+// ActivitySpawned says "{count, plural, one {Started # sub-agent} other {Started # sub-agents}}"
+// in the language of msgs.
+//
+// Activity entry: an agent started sub-agents. Their names are on the next
+// line.
+func (msgs Messages) ActivitySpawned(count int) string {
+	return Catalog.Format(msgs.locale, "activitySpawned", map[string]any{"count": count})
+}
+
+// ActivitySpawnPartial says "Started {started} of {total} sub-agents"
+// in the language the app shows.
+//
+// Activity entry: some of the sub-agents an agent asked for did not start.
+func ActivitySpawnPartial(started int, total int) string {
+	return In(i18n.Locale()).ActivitySpawnPartial(started, total)
+}
+
+// ActivitySpawnPartial says "Started {started} of {total} sub-agents"
+// in the language of msgs.
+//
+// Activity entry: some of the sub-agents an agent asked for did not start.
+func (msgs Messages) ActivitySpawnPartial(started int, total int) string {
+	return Catalog.Format(msgs.locale, "activitySpawnPartial", map[string]any{"started": started, "total": total})
+}
+
+// ActivitySpawnFailed says "Sub-agents not started · {reason}"
+// in the language the app shows.
+//
+// Activity entry: an agent asked for sub-agents and none started. reason is
+// one of the error* strings.
+func ActivitySpawnFailed(reason string) string { return In(i18n.Locale()).ActivitySpawnFailed(reason) }
+
+// ActivitySpawnFailed says "Sub-agents not started · {reason}"
+// in the language of msgs.
+//
+// Activity entry: an agent asked for sub-agents and none started. reason is
+// one of the error* strings.
+func (msgs Messages) ActivitySpawnFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "activitySpawnFailed", map[string]any{"reason": reason})
+}
+
 // ActivityAllowed says "Allowed · {action}"
 // in the language the app shows.
 //
@@ -3304,6 +3368,50 @@ func ErrorNotReady() string { return In(i18n.Locale()).ErrorNotReady() }
 // Why an agent's request failed (not_ready). Lowercase.
 func (msgs Messages) ErrorNotReady() string {
 	return Catalog.Format(msgs.locale, "errorNotReady", nil)
+}
+
+// ErrorLimitReached says "too many sub-agents"
+// in the language the app shows.
+//
+// Activity entries: a limit on sub-agents was reached (running, alive or
+// started in the last minute).
+func ErrorLimitReached() string { return In(i18n.Locale()).ErrorLimitReached() }
+
+// ErrorLimitReached says "too many sub-agents"
+// in the language of msgs.
+//
+// Activity entries: a limit on sub-agents was reached (running, alive or
+// started in the last minute).
+func (msgs Messages) ErrorLimitReached() string {
+	return Catalog.Format(msgs.locale, "errorLimitReached", nil)
+}
+
+// ErrorPolicyDenied says "not allowed"
+// in the language the app shows.
+//
+// Activity entries: the terminal's rules do not allow the request.
+func ErrorPolicyDenied() string { return In(i18n.Locale()).ErrorPolicyDenied() }
+
+// ErrorPolicyDenied says "not allowed"
+// in the language of msgs.
+//
+// Activity entries: the terminal's rules do not allow the request.
+func (msgs Messages) ErrorPolicyDenied() string {
+	return Catalog.Format(msgs.locale, "errorPolicyDenied", nil)
+}
+
+// ErrorNotFound says "not found"
+// in the language the app shows.
+//
+// Activity entries: what the request names does not exist.
+func ErrorNotFound() string { return In(i18n.Locale()).ErrorNotFound() }
+
+// ErrorNotFound says "not found"
+// in the language of msgs.
+//
+// Activity entries: what the request names does not exist.
+func (msgs Messages) ErrorNotFound() string {
+	return Catalog.Format(msgs.locale, "errorNotFound", nil)
 }
 
 // ErrorOther says "something went wrong"
@@ -3712,6 +3820,22 @@ func ConfirmTunnelList() string { return In(i18n.Locale()).ConfirmTunnelList() }
 // settings ask to confirm it).
 func (msgs Messages) ConfirmTunnelList() string {
 	return Catalog.Format(msgs.locale, "confirmTunnelList", nil)
+}
+
+// ConfirmSpawn says "Start sub-agents"
+// in the language the app shows.
+//
+// Request card: a parent agent asks to start sub-agents; the card lists
+// them below.
+func ConfirmSpawn() string { return In(i18n.Locale()).ConfirmSpawn() }
+
+// ConfirmSpawn says "Start sub-agents"
+// in the language of msgs.
+//
+// Request card: a parent agent asks to start sub-agents; the card lists
+// them below.
+func (msgs Messages) ConfirmSpawn() string {
+	return Catalog.Format(msgs.locale, "confirmSpawn", nil)
 }
 
 // NoticeCopied says "{count, plural, one {Copied # character} other {Copied # characters}}"
@@ -4430,6 +4554,138 @@ func CardCopyFailed() string { return In(i18n.Locale()).CardCopyFailed() }
 // again.
 func (msgs Messages) CardCopyFailed() string {
 	return Catalog.Format(msgs.locale, "cardCopyFailed", nil)
+}
+
+// CardSpawnCount says "{count, plural, one {# agent} other {# agents}}"
+// in the language the app shows.
+//
+// Sub-agent card: how many it would start, beside the action.
+func CardSpawnCount(count int) string { return In(i18n.Locale()).CardSpawnCount(count) }
+
+// CardSpawnCount says "{count, plural, one {# agent} other {# agents}}"
+// in the language of msgs.
+//
+// Sub-agent card: how many it would start, beside the action.
+func (msgs Messages) CardSpawnCount(count int) string {
+	return Catalog.Format(msgs.locale, "cardSpawnCount", map[string]any{"count": count})
+}
+
+// CardSpawnCommand says "Command"
+// in the language the app shows.
+//
+// Sub-agent card: the line that would run, from this computer's presets.
+func CardSpawnCommand() string { return In(i18n.Locale()).CardSpawnCommand() }
+
+// CardSpawnCommand says "Command"
+// in the language of msgs.
+//
+// Sub-agent card: the line that would run, from this computer's presets.
+func (msgs Messages) CardSpawnCommand() string {
+	return Catalog.Format(msgs.locale, "cardSpawnCommand", nil)
+}
+
+// CardSpawnDir says "Folder"
+// in the language the app shows.
+//
+// Sub-agent card: the folder on the server it would run in.
+func CardSpawnDir() string { return In(i18n.Locale()).CardSpawnDir() }
+
+// CardSpawnDir says "Folder"
+// in the language of msgs.
+//
+// Sub-agent card: the folder on the server it would run in.
+func (msgs Messages) CardSpawnDir() string {
+	return Catalog.Format(msgs.locale, "cardSpawnDir", nil)
+}
+
+// CardSpawnWorktree says "Worktree"
+// in the language the app shows.
+//
+// Sub-agent card: the root of the git working tree that folder is in, when
+// that is another folder.
+func CardSpawnWorktree() string { return In(i18n.Locale()).CardSpawnWorktree() }
+
+// CardSpawnWorktree says "Worktree"
+// in the language of msgs.
+//
+// Sub-agent card: the root of the git working tree that folder is in, when
+// that is another folder.
+func (msgs Messages) CardSpawnWorktree() string {
+	return Catalog.Format(msgs.locale, "cardSpawnWorktree", nil)
+}
+
+// CardSpawnResume says "Continues"
+// in the language the app shows.
+//
+// Sub-agent card: the agent conversation it would continue.
+func CardSpawnResume() string { return In(i18n.Locale()).CardSpawnResume() }
+
+// CardSpawnResume says "Continues"
+// in the language of msgs.
+//
+// Sub-agent card: the agent conversation it would continue.
+func (msgs Messages) CardSpawnResume() string {
+	return Catalog.Format(msgs.locale, "cardSpawnResume", nil)
+}
+
+// CardSpawnPrompt says "Task"
+// in the language the app shows.
+//
+// Sub-agent card: the prompt the parent agent wrote for it.
+func CardSpawnPrompt() string { return In(i18n.Locale()).CardSpawnPrompt() }
+
+// CardSpawnPrompt says "Task"
+// in the language of msgs.
+//
+// Sub-agent card: the prompt the parent agent wrote for it.
+func (msgs Messages) CardSpawnPrompt() string {
+	return Catalog.Format(msgs.locale, "cardSpawnPrompt", nil)
+}
+
+// CardSpawnPromptRest says "{count, plural, one {# more character not shown} other {# more characters not shown}}"
+// in the language the app shows.
+//
+// Sub-agent card: the task is longer than the card shows, even opened.
+func CardSpawnPromptRest(count int) string { return In(i18n.Locale()).CardSpawnPromptRest(count) }
+
+// CardSpawnPromptRest says "{count, plural, one {# more character not shown} other {# more characters not shown}}"
+// in the language of msgs.
+//
+// Sub-agent card: the task is longer than the card shows, even opened.
+func (msgs Messages) CardSpawnPromptRest(count int) string {
+	return Catalog.Format(msgs.locale, "cardSpawnPromptRest", map[string]any{"count": count})
+}
+
+// CardSpawnOthers says "Sessions already working in this folder: {sessions}"
+// in the language the app shows.
+//
+// Sub-agent card: warning that other sessions work in the same working tree
+// and may write the same files. sessions is their names.
+func CardSpawnOthers(sessions string) string { return In(i18n.Locale()).CardSpawnOthers(sessions) }
+
+// CardSpawnOthers says "Sessions already working in this folder: {sessions}"
+// in the language of msgs.
+//
+// Sub-agent card: warning that other sessions work in the same working tree
+// and may write the same files. sessions is their names.
+func (msgs Messages) CardSpawnOthers(sessions string) string {
+	return Catalog.Format(msgs.locale, "cardSpawnOthers", map[string]any{"sessions": sessions})
+}
+
+// CardSpawnNote says "The agent only picks a preset; the command comes from this computer's settings. The reply goes back to the agent that…"
+// in the language the app shows.
+//
+// Sub-agent card: note under the list, so the user knows what the agent
+// could and could not decide.
+func CardSpawnNote() string { return In(i18n.Locale()).CardSpawnNote() }
+
+// CardSpawnNote says "The agent only picks a preset; the command comes from this computer's settings. The reply goes back to the agent that…"
+// in the language of msgs.
+//
+// Sub-agent card: note under the list, so the user knows what the agent
+// could and could not decide.
+func (msgs Messages) CardSpawnNote() string {
+	return Catalog.Format(msgs.locale, "cardSpawnNote", nil)
 }
 
 // SettingsBack says "Back to sessions"
@@ -11056,6 +11312,20 @@ func (msgs Messages) SettingsPermStatus() string {
 	return Catalog.Format(msgs.locale, "settingsPermStatus", nil)
 }
 
+// SettingsPermAgents says "Sub-agents"
+// in the language the app shows.
+//
+// Settings, Agent permissions: group of methods.
+func SettingsPermAgents() string { return In(i18n.Locale()).SettingsPermAgents() }
+
+// SettingsPermAgents says "Sub-agents"
+// in the language of msgs.
+//
+// Settings, Agent permissions: group of methods.
+func (msgs Messages) SettingsPermAgents() string {
+	return Catalog.Format(msgs.locale, "settingsPermAgents", nil)
+}
+
 // SettingsPermPreviewOpen says "Open a web page in the right island"
 // in the language the app shows.
 //
@@ -11068,6 +11338,34 @@ func SettingsPermPreviewOpen() string { return In(i18n.Locale()).SettingsPermPre
 // Settings, Agent permissions: what preview.open does.
 func (msgs Messages) SettingsPermPreviewOpen() string {
 	return Catalog.Format(msgs.locale, "settingsPermPreviewOpen", nil)
+}
+
+// SettingsPermSpawn says "Start a sub-agent in a session on the server"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what agent.spawn does.
+func SettingsPermSpawn() string { return In(i18n.Locale()).SettingsPermSpawn() }
+
+// SettingsPermSpawn says "Start a sub-agent in a session on the server"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what agent.spawn does.
+func (msgs Messages) SettingsPermSpawn() string {
+	return Catalog.Format(msgs.locale, "settingsPermSpawn", nil)
+}
+
+// SettingsPermPresets says "List the start presets, without their commands"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what agent.presets does.
+func SettingsPermPresets() string { return In(i18n.Locale()).SettingsPermPresets() }
+
+// SettingsPermPresets says "List the start presets, without their commands"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what agent.presets does.
+func (msgs Messages) SettingsPermPresets() string {
+	return Catalog.Format(msgs.locale, "settingsPermPresets", nil)
 }
 
 // SettingsPermScreenshot says "Take a screenshot of a preview"
@@ -11282,6 +11580,20 @@ func SettingsPermLoopbackNote() string { return In(i18n.Locale()).SettingsPermLo
 // Settings, Agent permissions: under preview.open and tunnel.open.
 func (msgs Messages) SettingsPermLoopbackNote() string {
 	return Catalog.Format(msgs.locale, "settingsPermLoopbackNote", nil)
+}
+
+// SettingsPermSpawnNote says "A preset may set its own level. A folder outside the asking session's repository always asks."
+// in the language the app shows.
+//
+// Settings, Agent permissions: under agent.spawn.
+func SettingsPermSpawnNote() string { return In(i18n.Locale()).SettingsPermSpawnNote() }
+
+// SettingsPermSpawnNote says "A preset may set its own level. A folder outside the asking session's repository always asks."
+// in the language of msgs.
+//
+// Settings, Agent permissions: under agent.spawn.
+func (msgs Messages) SettingsPermSpawnNote() string {
+	return Catalog.Format(msgs.locale, "settingsPermSpawnNote", nil)
 }
 
 // SettingsPermScreenshotNote says "Another session's pages off localhost always ask."

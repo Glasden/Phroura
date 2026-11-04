@@ -61,6 +61,9 @@ type SessionRow struct {
 	SpinnerSize                      float32
 	// MarkerSlot is the square at the row's end a marker sits in.
 	MarkerSlot float32
+	// ChildIndent is how much further in a sub-agent's row starts than its
+	// parent's: the mark then sits under the parent's title.
+	ChildIndent float32
 }
 
 // Card is a request card (§9.3–§9.5) and a floating card (§3.1).
@@ -69,10 +72,14 @@ type Card struct {
 	Border     ui.Color // the accent at 42%: the card waits for you
 	Title      ui.Color
 	Params     ui.Color // the parameter table's fill
-	Radius     float32
-	Width      float32 // a floating card
-	Inset      float32 // from the terminal island's corner
-	Elevation  Elevation
+	// ListChrome is what a card with a list spends around it, its header and
+	// its buttons, and ListMin the least its list keeps: the list scrolls so
+	// that the buttons stay in the drawer's height.
+	ListChrome, ListMin float32
+	Radius              float32
+	Width               float32 // a floating card
+	Inset               float32 // from the terminal island's corner
+	Elevation           Elevation
 	// ArmDelay is how long buttons ignore the pointer after the card appears.
 	ArmDelay time.Duration
 }
@@ -265,12 +272,15 @@ func components(t *Tokens) {
 		PendingDot: c.AccentDot, ErrorDot: c.Danger, UpdatedDot: c.Text,
 		Spinner: c.TextMuted,
 		Dot:     8, SpinnerSize: t.Icon.Small, MarkerSlot: t.Icon.Medium,
+		ChildIndent: t.Icon.Medium + Space(2.5),
 	}
 	t.Card = Card{
 		Background: c.Overlay,
 		Border:     colorx.WithAlpha(c.Accent, .42),
 		Title:      c.AccentInk,
 		Params:     c.StateHover,
+		ListChrome: 190,
+		ListMin:    240,
 		Radius:     r.Lg,
 		Width:      360,
 		Inset:      14,

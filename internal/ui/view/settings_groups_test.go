@@ -27,6 +27,8 @@ func fixPermissions() []Permission {
 		{Method: "file.download", AlwaysConfirm: true, Level: LevelConfirm, Default: LevelConfirm},
 		{Method: "clipboard.write"},
 		{Method: "notify"},
+		{Method: "agent.spawn", ConfirmCase: true, Level: LevelConfirm, Default: LevelConfirm},
+		{Method: "agent.presets"},
 	}
 	p[6].Level = LevelConfirm
 	p[10].Level = LevelDisabled

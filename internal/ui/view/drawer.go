@@ -565,6 +565,8 @@ func activityIcon(t *theme.Tokens, a Activity) (icons.Name, ui.Color) {
 		return icons.Cable, t.Color.TextMuted
 	case ActTunnelClose:
 		return icons.Unplug, t.Color.TextMuted
+	case ActSpawn:
+		return icons.Bot, t.Color.TextMuted
 	}
 	return icons.Globe, t.Color.TextMuted
 }
@@ -662,6 +664,14 @@ func activityTitle(tx locales.Messages, a Activity) string {
 			return tx.ActivityTunnelCloseFailed(errorText(tx, a.Error))
 		}
 		return tx.ActivityTunnelClosed()
+	case ActSpawn:
+		switch {
+		case a.Error != "":
+			return tx.ActivitySpawnFailed(errorText(tx, a.Error))
+		case a.Failed > 0:
+			return tx.ActivitySpawnPartial(a.Count, a.Count+a.Failed)
+		}
+		return tx.ActivitySpawned(a.Count)
 	case ActDecided:
 		action := ""
 		if a.Request != nil {
@@ -691,6 +701,12 @@ func errorText(tx locales.Messages, reason string) string {
 		return tx.ErrorUnsupported()
 	case "not_ready":
 		return tx.ErrorNotReady()
+	case "limit_reached":
+		return tx.ErrorLimitReached()
+	case "policy_denied":
+		return tx.ErrorPolicyDenied()
+	case "not_found":
+		return tx.ErrorNotFound()
 	}
 	return tx.ErrorOther()
 }
@@ -722,6 +738,10 @@ func activityDetail(c *ui.Context, t *theme.Tokens, a Activity) {
 		})
 	case ActFile:
 		mono(c, t, textsafe.MiddlePath(a.Detail, 64), t.Type.Caption, t.Color.TextMuted)
+	case ActSpawn:
+		if a.Detail != "" {
+			mono(c, t, textsafe.Line(a.Detail, 80), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
+		}
 	case ActNotify:
 		text(c, tx.SessionQuote(textsafe.Line(a.Title, 200)), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
 	case ActSecret:

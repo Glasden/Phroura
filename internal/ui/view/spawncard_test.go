@@ -1,0 +1,241 @@
+package view
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/widget"
+)
+
+const (
+	spawnExecCodex  = `codex exec --skip-git-repo-check -o "$PHROURA_RESULT_FILE" - < "$PHROURA_PROMPT_FILE"`
+	spawnExecClaude = `claude -p --output-format json < "$PHROURA_PROMPT_FILE" > "$PHROURA_RESULT_FILE"`
+)
+
+// spawnTask1 is a task an agent writes for a sub-agent: a few lines, one long
+// enough to wrap.
+const spawnTask1 = "Review the search page's pagination in src/lib/server/search.ts.\n\n" +
+	"Report anything that breaks when the offset is past the last page, with the file and line of each and a test that shows it.\nDo not change the code.\n"
+
+// spawnTaskLong is past what a card shows unopened.
+func spawnTaskLong() string {
+	var b strings.Builder
+	b.WriteString("Port the search index migration to the new schema:\n")
+	for i := range 12 {
+		b.WriteString("- table ")
+		b.WriteString(itoa(i))
+		b.WriteString(": keep the columns, rewrite the indexes\n")
+	}
+	return b.String()
+}
+
+// spawnRequests are sub-agent cards in each of their shapes.
+func spawnRequests(now time.Time) []Request {
+	origin := func(id string, rows ...SpawnRow) Request {
+		return Request{ID: id, Kind: ReqConfirm, Session: "ph-atlas-1", Agent: "Claude Code", Dir: "~/atlas-web",
+			Arrived: now.Add(-10 * time.Second), Expires: now.Add(9 * time.Minute),
+			Confirm: &Confirm{Method: ConfirmSpawn, Spawn: rows}}
+	}
+	exec := func(name, kind, command string) SpawnRow {
+		return SpawnRow{Name: name, Kind: kind, Preset: "exec", Mode: "exec", Command: command,
+			CWD: "/home/dev/atlas-web", Worktree: "/home/dev/atlas-web", Prompt: spawnTask1}
+	}
+	sub := exec("codex-3", "codex", spawnExecCodex)
+	sub.CWD, sub.Worktree = "/home/dev/atlas-web/packages/search/src/lib", "/home/dev/atlas-web"
+	sub.Others = []string{"ph-atlas-1", "ph-atlas-2"}
+	sub.Prompt = spawnTaskLong()
+	open := exec("review", "codex", spawnExecCodex)
+	open.Prompt, open.Open = spawnTaskLong(), true
+	resumed := exec("claude-1", "claude", `claude -p --resume 01a1a7c5-1379-7112-b97c-4f6100a42c7b --output-format json < "$PHROURA_PROMPT_FILE" > "$PHROURA_RESULT_FILE"`)
+	resumed.Resume = "01a1a7c5-1379-7112-b97c-4f6100a42c7b"
+	hidden := exec("codex-4", "codex", spawnExecCodex)
+	hidden.Prompt = "Clean up the build folder.‮/ ~ ‬#\n"
+	return []Request{
+		origin("spawn-one", exec("codex-1", "codex", spawnExecCodex)),
+		origin("spawn-batch", exec("codex-1", "codex", spawnExecCodex), exec("codex-2", "codex", spawnExecCodex), sub),
+		origin("spawn-resume", resumed),
+		origin("spawn-open", open),
+		origin("spawn-hidden", hidden),
+		origin("spawn-others", sub),
+	}
+}
+
+func spawnRequest(t testing.TB, now time.Time, id string) Request {
+	rs := spawnRequests(now)
+	i := slices.IndexFunc(rs, func(r Request) bool { return r.ID == id })
+	if i < 0 {
+		t.Fatalf("no sub-agent request %q", id)
+	}
+	return rs[i]
+}
+
+// spawnSessions puts a parent's children under it, the way the app sorts them:
+// a parent's title, two running children and one finished with an update.
+func spawnSessions(m *Model) {
+	g := &m.Groups[0]
+	children := []widget.Session{
+		{Name: "ph-atlas-5", Child: "review", Parent: g.Sessions[0].Name, Icon: icons.OpenAI, State: widget.SessionRunning},
+		{Name: "ph-atlas-6", Child: "codex-2", Parent: g.Sessions[0].Name, Icon: icons.OpenAI, State: widget.SessionRunning},
+		{Name: "ph-atlas-7", Child: "claude-1", Parent: g.Sessions[0].Name, Icon: icons.Claude, State: widget.SessionIdle, Updated: true},
+	}
+	g.Sessions = slices.Insert(g.Sessions, 1, children...)
+}
+
+var spawnScreens = []screen{
+	{name: "spawn-cards", w: 1176, h: 1500,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.Pending = spawnRequests(now)
+			return m
+		},
+		draw: cardSheet,
+		want: func(tx locales.Messages) []string {
+			return []string{tx.ConfirmSpawn(), tx.CardSpawnCount(3), tx.CardSpawnCount(1),
+				tx.CardSpawnCommand(), tx.CardSpawnDir(), tx.CardSpawnWorktree(), tx.CardSpawnResume(), tx.CardSpawnPrompt(),
+				tx.CardSpawnOthers("ph-atlas-1, ph-atlas-2"), tx.CardCopyHidden(2), "U+202E", tx.CardWhyMore(), tx.CardWhyLess(), tx.CardSpawnNote()}
+		}},
+	{name: "peek-spawn", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.Pending = []Request{spawnRequest(t, now, "spawn-batch")}
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.ConfirmSpawn(), tx.CardSpawnCount(3), tx.CardAllow(), tx.CardDeny()}
+		}},
+	// Tall enough for the agents' group, past the reference screen's end.
+	{name: "settings-permissions-spawn", w: 1440, h: 1400,
+		model: func(t testing.TB, l lang, now time.Time) *Model { return settingsGroupModel(t, l, now, setPermissions) },
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SettingsPermAgents(), "agent.spawn", tx.SettingsPermSpawn(), tx.SettingsPermSpawnNote(), "agent.presets", tx.SettingsPermPresets()}
+		}},
+	{name: "sidebar-children", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			spawnSessions(m)
+			return m
+		},
+		want: func(tx locales.Messages) []string { return []string{"review", "codex-2", "claude-1"} }},
+}
+
+func TestSpawnScreens(t *testing.T) { runScreens(t, spawnScreens) }
+
+// TestSpawnCardDecides checks that the buttons are a confirmation's: not
+// before the card is armed, and with no "always" (protocol §5.3), since a
+// batch has no one thing to grant.
+func TestSpawnCardDecides(t *testing.T) {
+	tx := locales.In("en")
+	var done []Action
+	tt, _, tok := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		r := spawnRequest(t, now, "spawn-batch")
+		r.Arrived = now
+		m.Pending = []Request{r}
+		m.Do = func(a Action) { done = append(done, a) }
+		return m
+	})
+	tt.Frame()
+	if err := tt.Click(tx.CardAllow()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(done) != 0 {
+		t.Fatalf("a click as the card came did %v", done)
+	}
+	tt.Advance(tok.Card.ArmDelay)
+	tt.Frame()
+	if tt.HasText(tx.CardAllowAlways()) {
+		t.Fatal("a sub-agent card offers to always allow")
+	}
+	if err := tt.Click(tx.CardAllow()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if want := []Action{{Kind: DoAllow, Request: "spawn-batch"}}; !slices.Equal(done, want) {
+		t.Fatalf("did %v, want %v", done, want)
+	}
+}
+
+// TestSpawnCardShowsWhatRuns checks what the user agrees to: each child's whole
+// command, even in a batch, and the task unopened and opened.
+func TestSpawnCardShowsWhatRuns(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, tok := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		r := spawnRequest(t, now, "spawn-batch")
+		r.Arrived = now
+		m.Pending = []Request{r}
+		return m
+	})
+	tt.Frame()
+	tt.Advance(tok.Card.ArmDelay)
+	tt.Frame()
+	if !tt.HasText(spawnExecCodex) {
+		t.Fatalf("the card does not show the whole command: %q", tt.Texts())
+	}
+	// The task past six lines, on a card of its own: in a batch's list its
+	// toggle may be past the list's end.
+	m.Pending = []Request{spawnRequest(t, tt.Now(), "spawn-others")}
+	tt.Frame()
+	tt.Advance(tok.Card.ArmDelay)
+	tt.Frame()
+	const tail = "- table 11: keep the columns, rewrite the indexes"
+	if strings.Contains(strings.Join(tt.Texts(), "\n"), tail) {
+		t.Fatal("a long task shows whole, unopened")
+	}
+	if err := tt.Click(tx.CardWhyMore()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !m.Pending[0].Confirm.Spawn[0].Open || !tt.HasText(tx.CardWhyLess()) {
+		t.Fatal("the toggle did not open the long task")
+	}
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), tail) {
+		t.Fatal("the opened task does not show its end")
+	}
+}
+
+// TestSpawnPromptOf checks what a card keeps of a task: a task past the limit
+// is cut, says so, and is still searched whole for invisible characters.
+func TestSpawnPromptOf(t *testing.T) {
+	long := strings.Repeat("x", CopyPreviewRunes+7) + "‮"
+	p := spawnPromptOf(long)
+	if p.rest != 8 || p.count != CopyPreviewRunes+8 {
+		t.Fatalf("rest %d, count %d", p.rest, p.count)
+	}
+	if p.hidden != 1 {
+		t.Fatalf("hidden %d past the limit, want 1", p.hidden)
+	}
+	if !strings.HasSuffix(p.open, "…") {
+		t.Fatalf("a cut task does not say so: %q", p.open[len(p.open)-8:])
+	}
+	if short := spawnPromptOf("a task\n"); short.rest != 0 || short.cut || short.hidden != 0 {
+		t.Fatalf("a short task: %+v", short)
+	}
+}
+
+func TestSpawnActivityTitles(t *testing.T) {
+	tx := locales.In("en")
+	for _, tc := range []struct {
+		a    Activity
+		want string
+	}{
+		{Activity{Kind: ActSpawn, Count: 3}, "Started 3 sub-agents"},
+		{Activity{Kind: ActSpawn, Count: 1}, "Started 1 sub-agent"},
+		{Activity{Kind: ActSpawn, Count: 2, Failed: 1}, "Started 2 of 3 sub-agents"},
+		{Activity{Kind: ActSpawn, Error: "limit_reached"}, "Sub-agents not started · too many sub-agents"},
+	} {
+		if got := activityTitle(tx, tc.a); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.a, got, tc.want)
+		}
+	}
+	// A decided card's summary says how many, not "0" and not an empty target.
+	q := &Confirm{Method: ConfirmSpawn, Spawn: make([]SpawnRow, 2)}
+	if got := targetText(tx, q); got != tx.CardSpawnCount(2) {
+		t.Errorf("target %q", got)
+	}
+}
