@@ -313,6 +313,64 @@ func TestCardOverTheFolder(t *testing.T) {
 	w.chosen("the folder, the preview open", folder)
 }
 
+// TestBarOpensWhatCame runs what an agent puts behind the tab shown: a
+// preview, a file and changes each come as a tab, the folder and the keys
+// staying where they are, and the bar's "Open" shows them (DESIGN §3.2 rule
+// 4). With the island hidden it stays hidden until the user's "Open" (rule 5).
+func TestBarOpensWhatCame(t *testing.T) {
+	r := newRig(t)
+	r.srv.project()
+	if err := os.MkdirAll(r.data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{"version":1,"preview":{"autoChanges":false}}`
+	if err := os.WriteFile(filepath.Join(r.data, "settings.json"), []byte(settings), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w := r.connect(projSession)
+	folder := tabOf("proj")
+	w.chosen("the project's folder", folder)
+	w.FocusOn("the terminal", isTerm(projSession))
+	open := drive.ByLabel(tx.DrawerOpenNew())
+
+	came := func(what string, tab, front drive.Selector) {
+		t.Helper()
+		w.Shown(what+"'s tab", tab)
+		w.Shown("the bar's button, for "+what, open)
+		w.chosen("the tab in front, "+what+" behind it", front)
+		w.FocusOn("the terminal", isTerm(projSession))
+		w.Click(open)
+		w.chosen(what, tab)
+		w.Gone("the bar's button, "+what+" showing", open)
+		w.FocusOn("the terminal", isTerm(projSession))
+	}
+
+	p := r.srv.servePage()
+	r.srv.inPane(projSession, fmt.Sprintf("%s preview %d --title e2e-page", helper, p.port)).expect(0)
+	p.loaded(t)
+	preview := tabOf("e2e-page")
+	came("the preview", preview, folder)
+
+	r.srv.inPane(projSession, helper+" open README.md").expect(0)
+	file := tabOf("README.md")
+	came("the file", file, preview)
+
+	r.srv.must("echo two >> " + readme)
+	r.srv.inPane(projSession, helper+" diff").expect(0)
+	came("the changes", tabOf(tx.TabDiffTitle("proj")), file)
+
+	w.palette(tx.ShortcutToggleRight())
+	w.FocusOn("the terminal", isTerm(projSession))
+	r.srv.inPane(projSession, fmt.Sprintf("%s preview http://localhost:%d/docked --title e2e-docked", helper, p.port)).expect(0)
+	docked := tabOf("e2e-docked")
+	w.Shown("the compact bar's button", open)
+	w.FocusOn("the terminal", isTerm(projSession))
+	w.Click(open)
+	w.chosen("the preview, the island showing", docked)
+	w.Gone("the compact bar's button", open)
+	w.FocusOn("the terminal", isTerm(projSession))
+}
+
 // TestRightPaneAutoOff checks that with the two switches off, the right pane
 // stays empty whatever happens in the project.
 func TestRightPaneAutoOff(t *testing.T) {

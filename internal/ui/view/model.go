@@ -782,6 +782,9 @@ type Activity struct {
 	// TabID is the right island tab the entry can show again with its
 	// "Show" button, "" for none.
 	TabID string
+	// Viewed is set once that tab has been in front while the entry was the
+	// session's newest: the activity bar no longer offers to open it.
+	Viewed bool
 	// Error is the protocol's error code when the action failed, as
 	// "port_not_listening" (protocol §4.4); "" when it succeeded.
 	Error string

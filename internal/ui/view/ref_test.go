@@ -109,6 +109,28 @@ var screens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.CardConfirmTitle(), tx.CardAllow()} }},
+	// An agent opened a preview behind the tab shown, and behind the island
+	// hidden: the bars offer to open it (§3.2 rules 4 and 5).
+	{name: "main-bar-new", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.Right.Chosen = 1
+			m.Activity = append(m.Activity, newPreviewEntry())
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.DrawerNewPreview("Search · tags"), tx.DrawerOpenNew()}
+		}},
+	{name: "main-docked-new", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.Panes.RightHidden = true
+			m.Activity = append(m.Activity, newPreviewEntry())
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.DrawerNewPreview("Search · tags"), tx.DrawerOpenNew()}
+		}},
 	// The command palette (§9.9): all it offers, then narrowed by what was
 	// typed, with the runes that matched in bold.
 	{name: "main-palette", w: 1440, h: 900,

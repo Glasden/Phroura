@@ -303,6 +303,13 @@ func activity(l lang, decided bool) []Activity {
 	return acts
 }
 
+// newPreviewEntry is the entry of mainModel's preview, opened again: the
+// shown session's newest.
+func newPreviewEntry() Activity {
+	return Activity{Time: at(14, 9), Session: "ph-atlas-1", Kind: ActPreview, Title: "Search · tags",
+		Detail: "http://localhost:5173/search?tag=design", TabID: "preview-search"}
+}
+
 // mainModel is the main window: ph-atlas-1 in front, its preview and diff
 // on the right. With pending, its tunnel request waits.
 func mainModel(t testing.TB, l lang, now time.Time, pending bool) *Model {

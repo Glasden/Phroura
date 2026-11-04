@@ -25,6 +25,7 @@ func Window(c *ui.Context, m *Model) {
 	if m.Right.Chosen >= len(m.Right.Tabs) {
 		m.Right.Chosen = -1
 	}
+	m.noteViewed()
 	syncSearch(c, m)
 	m.RightFocused, m.RightHovered = false, false // the right island sets them
 	ui.Column(c).Fill().Background(t.Color.Base).Children(func() {

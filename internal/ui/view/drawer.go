@@ -98,25 +98,90 @@ func drawer(c *ui.Context, t *theme.Tokens, m *Model, mode drawerState) {
 }
 
 // activityBar is the drawer's one line (§3.1): what needs the user, or the
-// newest activity, its time and the number of entries.
+// newest activity, its time and the number of entries, and the button
+// opening what an agent just put on the right (§3.2 rule 4).
 func activityBar(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
-	b := ui.ButtonBase(c.Key("bar")).Height(t.Drawer.BarHeight).Shrink(0).Padding(0, theme.Space(3), 0, theme.Space(3.5)).
-		Gap(theme.Space(2.5)).AlignItems(ui.Center).Label(tx.DrawerExpand())
-	if b.Hovered() {
-		b.Background(t.Color.StateHover)
-	}
-	if b.Clicked() {
-		m.expandDrawer(c)
-	}
-	b.Children(func() {
-		barLine(c, t, m)
-		if n := len(m.Activity); n > 0 {
-			mono(c, t, clock(c.Locale(), m.Activity[n-1].Time), t.Type.Caption, t.Color.TextMuted)
+	offer := m.barOffer()
+	row := ui.Row(c.Key("bar")).Height(t.Drawer.BarHeight).Shrink(0).AlignItems(ui.Center)
+	row.Children(func() {
+		b := ui.ButtonBase(c.Key("bar-expand")).Height(t.Drawer.BarHeight).Grow(1).Shrink(1).MinWidth(0).
+			Padding(0, theme.Space(3), 0, theme.Space(3.5)).Gap(theme.Space(2.5)).AlignItems(ui.Center).Label(tx.DrawerExpand())
+		// The bar lights up as the button it mostly is, not over its "Open".
+		if b.Hovered() {
+			row.Background(t.Color.StateHover)
 		}
-		pendingChip(c, t, m)
-		icon(c, icons.ChevronUp, t.Icon.Small, t.Color.TextMuted)
+		if b.Clicked() {
+			m.expandDrawer(c)
+		}
+		b.Children(func() {
+			barLine(c, t, m)
+			if a := m.newestActivity(); a != nil {
+				mono(c, t, clock(c.Locale(), a.Time), t.Type.Caption, t.Color.TextMuted)
+			}
+			pendingChip(c, t, m)
+			icon(c, icons.ChevronUp, t.Icon.Small, t.Color.TextMuted)
+		})
+		if offer >= 0 {
+			row.Padding(0, theme.Space(3), 0, 0)
+			if widget.Button(c, widget.Secondary, tx.DrawerOpenNew(), widget.Compact()).Shrink(0).Clicked() {
+				m.showTab(c, offer)
+			}
+		}
 	})
+}
+
+// newestActivity returns the shown session's newest entry, nil for none.
+func (m *Model) newestActivity() *Activity {
+	for i := len(m.Activity) - 1; i >= 0; i-- {
+		if m.Activity[i].Session == m.Shown {
+			return &m.Activity[i]
+		}
+	}
+	return nil
+}
+
+// frontTab returns the ID of the tab the right island shows, "" for none:
+// the island hidden, or showing the activity or what is unassigned.
+func (m *Model) frontTab() string {
+	rp := &m.Right
+	if m.Page != PageMain || m.Panes.RightHidden || rp.Inbox || rp.Chosen < 0 || rp.Chosen >= len(rp.Tabs) {
+		return ""
+	}
+	return rp.Tabs[rp.Chosen].ID
+}
+
+// noteViewed marks the newest entry as seen once its tab shows, however it
+// came to the front: the tab bar, the app, or the bar's own "Open".
+func (m *Model) noteViewed() {
+	if a := m.newestActivity(); a != nil && a.TabID != "" && a.TabID == m.frontTab() {
+		a.Viewed = true
+	}
+}
+
+// barOffer returns the index of the tab the bar offers to open, -1 for
+// none (§3.2 rule 4): the newest entry's, while the user has not looked at
+// it and no request waits. The first setup comes after it: that can wait for
+// long, and the offer ends with a look.
+func (m *Model) barOffer() int {
+	if m.floating() != nil || m.othersWaiting() > 0 {
+		return -1
+	}
+	a := m.newestActivity()
+	if a == nil || a.Viewed {
+		return -1
+	}
+	return m.tabIndex(a.TabID)
+}
+
+// showTab shows the right island's tab i at the user's doing: with the
+// island, were it hidden, and the drawer collapsed. What they clicked is
+// gone in the next frame, so the focus goes back to where they work (§8
+// rule 6).
+func (m *Model) showTab(c *ui.Context, i int) {
+	m.Right.Chosen, m.Right.Inbox, m.Panes.RightHidden = i, false, false
+	m.PickedTab(m.Right.Tabs[i])
+	m.collapseDrawer(c)
 }
 
 // barLine is the text of the activity bar and the compact bar: a request
@@ -140,45 +205,71 @@ func barLine(c *ui.Context, t *theme.Tokens, m *Model) {
 			text(c, tx.DrawerOthersWaiting(n), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
 			return
 		}
+		offer := m.barOffer()
 		// The first setup waits for the user, though no agent asks (§9.13).
-		if n := m.Setup.setupLeft(); m.Setup.Visible && n > 0 {
+		if n := m.Setup.setupLeft(); offer < 0 && m.Setup.Visible && n > 0 {
 			icon(c, icons.Settings, t.Icon.Small, t.Color.TextMuted)
 			text(c, tx.SetupBar(n), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
 			return
 		}
-		acts := m.sessionActivity(false)
-		if len(acts) == 0 {
+		a := m.newestActivity()
+		if a == nil {
 			text(c, tx.DrawerEmpty(), t.Type.Small, t.Color.TextMuted)
 			return
 		}
-		a := acts[len(acts)-1]
-		glyph, col := activityIcon(t, a)
+		glyph, col := activityIcon(t, *a)
 		icon(c, glyph, t.Icon.Small, col)
-		text(c, activityTitle(tx, a), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+		title := activityTitle(tx, *a)
+		if offer >= 0 {
+			title = offerTitle(tx, *a, m.Right.Tabs[offer])
+		}
+		text(c, title, t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
 	})
 }
 
+// offerTitle says what the entry a brings for its "Open" to show, by tb's
+// title as it is now: a preview's follows its page (§9.11.1). A screenshot
+// brings nothing new, and says what it did.
+func offerTitle(tx locales.Messages, a Activity, tb RightTab) string {
+	switch a.Kind {
+	case ActPreview:
+		return tx.DrawerNewPreview(tabTitle(tx, tb))
+	case ActFile:
+		return tx.DrawerNewFile(tabTitle(tx, tb))
+	case ActDiff:
+		return tx.DrawerNewChanges(a.Count)
+	}
+	return activityTitle(tx, a)
+}
+
 // compactBar is the drawer docked in the status bar while the right island
-// is hidden (§3.1). A click shows the island with the drawer open: the
-// user's doing, so it may change the layout.
+// is hidden (§3.1). A click shows the island with the drawer open, and its
+// "Open" the island with the tab (§3.2 rule 5): the user's doing, so either
+// may change the layout.
 func compactBar(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
-	b := ui.ButtonBase(c.Key("compact-bar")).Height(t.Drawer.CompactHeight).MaxWidth(520).Shrink(1).MinWidth(0).
-		Radius(t.Radius.Md).Padding(0, theme.Space(2)).Gap(theme.Space(2)).AlignItems(ui.Center).
-		Label(tx.DrawerExpand())
-	if b.Hovered() {
-		b.Background(t.Color.StateHover)
-	}
-	if b.Clicked() {
-		m.Panes.RightHidden = false
-		// With a card waiting, it peeks in the drawer instead.
-		m.Drawer.Expanded = m.floating() == nil
-		m.refocus(c)
-	}
-	b.Children(func() {
-		icon(c, icons.Activity, t.Icon.Small, t.Color.TextMuted)
-		barLine(c, t, m)
-		pendingChip(c, t, m)
+	offer := m.barOffer()
+	ui.Row(c.Key("compact-bar")).MaxWidth(520).Shrink(1).MinWidth(0).Gap(theme.Space(1)).AlignItems(ui.Center).Children(func() {
+		b := ui.ButtonBase(c.Key("compact-expand")).Height(t.Drawer.CompactHeight).Shrink(1).MinWidth(0).
+			Radius(t.Radius.Md).Padding(0, theme.Space(2)).Gap(theme.Space(2)).AlignItems(ui.Center).
+			Label(tx.DrawerExpand())
+		if b.Hovered() {
+			b.Background(t.Color.StateHover)
+		}
+		if b.Clicked() {
+			m.Panes.RightHidden = false
+			// With a card waiting, it peeks in the drawer instead.
+			m.Drawer.Expanded = m.floating() == nil
+			m.refocus(c)
+		}
+		b.Children(func() {
+			icon(c, icons.Activity, t.Icon.Small, t.Color.TextMuted)
+			barLine(c, t, m)
+			pendingChip(c, t, m)
+		})
+		if offer >= 0 && widget.Button(c, widget.Secondary, tx.DrawerOpenNew(), widget.Compact()).Shrink(0).Clicked() {
+			m.showTab(c, offer)
+		}
 	})
 }
 
@@ -430,9 +521,7 @@ func activityRow(c *ui.Context, t *theme.Tokens, m *Model, a Activity) {
 		ui.Column(c).Shrink(0).AlignItems(ui.End).Gap(theme.Space(1)).Children(func() {
 			mono(c, t, clock(c.Locale(), a.Time), t.Type.Caption, t.Color.TextMuted)
 			if tab >= 0 && widget.Button(c, widget.Secondary, tx.ActivityShow()).Clicked() {
-				m.Right.Chosen = tab
-				m.PickedTab(m.Right.Tabs[tab])
-				m.collapseDrawer(c)
+				m.showTab(c, tab)
 			}
 		})
 	})

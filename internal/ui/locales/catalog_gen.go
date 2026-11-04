@@ -2636,6 +2636,72 @@ func (msgs Messages) DrawerEmpty() string {
 	return Catalog.Format(msgs.locale, "drawerEmpty", nil)
 }
 
+// DrawerNewPreview says "New preview: {title}"
+// in the language the app shows.
+//
+// Activity bar: an agent opened a web preview in a tab the user has not
+// looked at yet. title is the tab's title, untrusted: from the agent or the
+// page.
+func DrawerNewPreview(title string) string { return In(i18n.Locale()).DrawerNewPreview(title) }
+
+// DrawerNewPreview says "New preview: {title}"
+// in the language of msgs.
+//
+// Activity bar: an agent opened a web preview in a tab the user has not
+// looked at yet. title is the tab's title, untrusted: from the agent or the
+// page.
+func (msgs Messages) DrawerNewPreview(title string) string {
+	return Catalog.Format(msgs.locale, "drawerNewPreview", map[string]any{"title": title})
+}
+
+// DrawerNewFile says "New file: {name}"
+// in the language the app shows.
+//
+// Activity bar: an agent opened a file, an image or a folder in a tab the
+// user has not looked at yet. name is the tab's title. It need not be a
+// file just created.
+func DrawerNewFile(name string) string { return In(i18n.Locale()).DrawerNewFile(name) }
+
+// DrawerNewFile says "New file: {name}"
+// in the language of msgs.
+//
+// Activity bar: an agent opened a file, an image or a folder in a tab the
+// user has not looked at yet. name is the tab's title. It need not be a
+// file just created.
+func (msgs Messages) DrawerNewFile(name string) string {
+	return Catalog.Format(msgs.locale, "drawerNewFile", map[string]any{"name": name})
+}
+
+// DrawerNewChanges says "New changes: {count, plural, one {# file} other {# files}}"
+// in the language the app shows.
+//
+// Activity bar: an agent opened the git changes of a repository in a tab
+// the user has not looked at yet. count is how many files changed.
+func DrawerNewChanges(count int) string { return In(i18n.Locale()).DrawerNewChanges(count) }
+
+// DrawerNewChanges says "New changes: {count, plural, one {# file} other {# files}}"
+// in the language of msgs.
+//
+// Activity bar: an agent opened the git changes of a repository in a tab
+// the user has not looked at yet. count is how many files changed.
+func (msgs Messages) DrawerNewChanges(count int) string {
+	return Catalog.Format(msgs.locale, "drawerNewChanges", map[string]any{"count": count})
+}
+
+// DrawerOpenNew says "Open"
+// in the language the app shows.
+//
+// Activity bar: button showing the tab the bar says an agent just opened.
+func DrawerOpenNew() string { return In(i18n.Locale()).DrawerOpenNew() }
+
+// DrawerOpenNew says "Open"
+// in the language of msgs.
+//
+// Activity bar: button showing the tab the bar says an agent just opened.
+func (msgs Messages) DrawerOpenNew() string {
+	return Catalog.Format(msgs.locale, "drawerOpenNew", nil)
+}
+
 // ActivityShow says "Show"
 // in the language the app shows.
 //
