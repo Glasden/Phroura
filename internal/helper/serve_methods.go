@@ -54,6 +54,11 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		if err = decodeMethod(req, &p); err == nil {
 			result, err = s.gitChanges(ctx, p)
 		}
+	case proto.MethodGitWorktrees:
+		var p proto.GitWorktreesParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.gitWorktrees(ctx, p)
+		}
 	case proto.MethodGitIgnored:
 		var p proto.GitIgnoredParams
 		if err = decodeMethod(req, &p); err == nil {

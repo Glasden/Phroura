@@ -1,0 +1,364 @@
+package helper
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"os/exec"
+	"path"
+	"reflect"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"phroura/internal/proto"
+)
+
+func worktreeFixture(t *testing.T) (Env, string, string) {
+	t.Helper()
+	e, repo := tempGit(t)
+	writeTestFile(t, path.Join(repo, ".gitignore"), "ignored\n")
+	writeTestFile(t, path.Join(repo, "edit"), "base\n")
+	writeTestFile(t, path.Join(repo, "src/file"), "source\n")
+	testGit(t, e, repo, "add", "--", ".")
+	tree := strings.TrimSpace(testGit(t, e, repo, "write-tree"))
+	head := strings.TrimSpace(testGit(t, e, repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit-tree", tree, "-m", "base"))
+	testGit(t, e, repo, "update-ref", "HEAD", head)
+	return e, repo, head
+}
+
+func TestGitWorktrees(t *testing.T) {
+	e, repo, head := worktreeFixture(t)
+	sibling := path.Join(t.TempDir(), "linked")
+	nested := path.Join(repo, "nested")
+	testGit(t, e, repo, "worktree", "add", "-b", "feat", sibling)
+	testGit(t, e, repo, "worktree", "add", "-b", "nested", nested)
+	// 锁定的工作区仍可列出；嵌套工作区自己的改动不属于父工作区。
+	testGit(t, e, repo, "worktree", "lock", "--reason", "in use", sibling)
+	writeTestFile(t, path.Join(nested, "edit"), "nested change\n")
+	p := newServePeer(t, e)
+	p.hello(t)
+	load := func(dir string) proto.GitWorktreesResult {
+		t.Helper()
+		var got proto.GitWorktreesResult
+		if err := p.call(proto.MethodGitWorktrees, proto.GitWorktreesParams{Repo: dir}, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	order := []string{nested, sibling}
+	sort.Strings(order)
+	order = append([]string{repo}, order...)
+	branches := map[string]string{repo: "main", nested: "nested", sibling: "feat"}
+	empty := sha256.Sum256(nil)
+	emptyState := hex.EncodeToString(empty[:])
+	for _, dir := range []string{repo, path.Join(repo, "src"), path.Join(sibling, "src"), nested} {
+		got := load(dir)
+		current := dir
+		if path.Base(dir) == "src" {
+			current = path.Dir(dir)
+		}
+		if got.Current != current || got.Truncated || len(got.Worktrees) != 3 {
+			t.Fatalf("from %q: %+v", dir, got)
+		}
+		for i, w := range got.Worktrees {
+			wantChanges := 0
+			if w.Path == nested {
+				wantChanges = 1
+			}
+			if w.Path != order[i] || w.Main != (i == 0) || w.Branch != branches[w.Path] || w.Head == nil || *w.Head != head || w.Changes == nil || *w.Changes != wantChanges || w.State == nil {
+				t.Fatalf("worktree[%d]=%+v", i, w)
+			}
+			if wantChanges == 0 && *w.State != emptyState {
+				t.Fatalf("clean state=%s", *w.State)
+			}
+		}
+	}
+	var changes proto.GitChangesResult
+	if err := p.call(proto.MethodGitChanges, proto.GitChangesParams{Repo: repo}, &changes); err != nil || len(changes.Files) != 0 {
+		t.Fatalf("nested worktree leaked into changes: %+v %v", changes, err)
+	}
+	writeTestFile(t, path.Join(repo, "edit"), "changed\n")
+	mtime := time.Unix(1_700_000_000, 0)
+	if err := os.Chtimes(path.Join(repo, "edit"), mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+	before := load(repo).Worktrees[0]
+	// 内容长度相同，确保这个断言能发现指纹漏算 mtime。
+	writeTestFile(t, path.Join(repo, "edit"), "another\n")
+	mtime = mtime.Add(2 * time.Second)
+	if err := os.Chtimes(path.Join(repo, "edit"), mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+	after := load(repo).Worktrees[0]
+	if *before.Changes != 1 || *after.Changes != 1 || *before.State == *after.State {
+		t.Fatalf("second edit: before=%+v after=%+v", before, after)
+	}
+	writeTestFile(t, path.Join(repo, "ignored"), "ignored change\n")
+	ignored := load(repo).Worktrees[0]
+	if *ignored.State != *after.State || *ignored.Changes != 1 {
+		t.Fatal("ignored file changed state")
+	}
+	if err := p.call(proto.MethodGitChanges, proto.GitChangesParams{Repo: repo}, &changes); err != nil || len(changes.Files) != 1 || changes.Files[0].Path != "edit" {
+		t.Fatalf("changes=%+v err=%v", changes, err)
+	}
+	writeTestFile(t, path.Join(repo, "edit"), "base\n")
+	clean := load(repo).Worktrees[0]
+	if *clean.Changes != 0 || *clean.State != emptyState {
+		t.Fatalf("restored worktree=%+v", clean)
+	}
+	requireCode(t, p.call(proto.MethodGitWorktrees, proto.GitWorktreesParams{Repo: t.TempDir()}, &proto.GitWorktreesResult{}), proto.CodeNotFound)
+	requireCode(t, p.call(proto.MethodGitWorktrees, proto.GitWorktreesParams{Repo: "relative"}, &proto.GitWorktreesResult{}), proto.CodeInvalidParams)
+}
+
+func TestGitWorktreesDetachedPrunableAndBare(t *testing.T) {
+	e, repo, head := worktreeFixture(t)
+	detached := path.Join(t.TempDir(), "detached")
+	missing := path.Join(t.TempDir(), "missing")
+	testGit(t, e, repo, "worktree", "add", "--detach", detached, head)
+	testGit(t, e, repo, "worktree", "add", "-b", "missing", missing)
+	if err := os.RemoveAll(missing); err != nil {
+		t.Fatal(err)
+	}
+	p := newServePeer(t, e)
+	p.hello(t)
+	var got proto.GitWorktreesResult
+	if err := p.call(proto.MethodGitWorktrees, proto.GitWorktreesParams{Repo: detached}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Current != detached || len(got.Worktrees) != 2 || got.Worktrees[1].Branch != "" || got.Worktrees[1].Head == nil || *got.Worktrees[1].Head != head {
+		t.Fatalf("detached/prunable=%+v", got)
+	}
+	bare := path.Join(t.TempDir(), "bare")
+	testGit(t, e, repo, "clone", "--bare", "--", repo, bare)
+	linked := path.Join(t.TempDir(), "bare-linked")
+	testGit(t, e, bare, "worktree", "add", "-b", "linked", linked)
+	if err := p.call(proto.MethodGitWorktrees, proto.GitWorktreesParams{Repo: linked}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Current != linked || len(got.Worktrees) != 1 || got.Worktrees[0].Path != linked || got.Worktrees[0].Main {
+		t.Fatalf("bare linked=%+v", got)
+	}
+}
+
+func TestGitWorktreesUnborn(t *testing.T) {
+	e, repo := tempGit(t)
+	p := newServePeer(t, e)
+	p.hello(t)
+	var got proto.GitWorktreesResult
+	if err := p.call(proto.MethodGitWorktrees, proto.GitWorktreesParams{Repo: repo}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Worktrees) != 1 || got.Worktrees[0].Head != nil || got.Worktrees[0].Branch != "main" || !got.Worktrees[0].Main || got.Worktrees[0].Changes == nil || *got.Worktrees[0].Changes != 0 {
+		t.Fatalf("unborn=%+v", got)
+	}
+}
+
+func TestGitWorktreesWithoutGit(t *testing.T) {
+	e := testMethodEnv(t)
+	t.Setenv("PATH", t.TempDir())
+	e.LookPath = nil
+	p := newServePeer(t, e)
+	if p.hello(t).Git.Available {
+		t.Fatal("git available with empty PATH")
+	}
+	requireCode(t, p.call(proto.MethodGitWorktrees, proto.GitWorktreesParams{Repo: t.TempDir()}, &proto.GitWorktreesResult{}), proto.CodeUnsupported)
+	var sessions proto.SessionsListResult
+	if err := p.call(proto.MethodSessionsList, proto.SessionsListParams{}, &sessions); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestParseGitWorktrees(t *testing.T) {
+	main, linked := t.TempDir(), path.Join(t.TempDir(), "linked\n\"中文")
+	if err := os.Mkdir(linked, 0700); err != nil {
+		t.Fatal(err)
+	}
+	head := strings.Repeat("a", 40)
+	for _, nul := range []bool{false, true} {
+		t.Run(fmt.Sprintf("nul=%t", nul), func(t *testing.T) {
+			sep := "\n"
+			linkedPath := strconv.Quote(linked)
+			if nul {
+				sep, linkedPath = "\x00", linked
+			}
+			out := strings.Join([]string{"worktree " + main, "HEAD " + head, "branch refs/heads/main", "future some value", "", "worktree " + linkedPath, "HEAD " + strings.Repeat("0", 40), "detached", "locked reason", "", "worktree " + main, "prunable reason", "", "worktree " + main, "bare", "", "worktree " + path.Join(main, "missing"), ""}, sep)
+			got, truncated := parseGitWorktrees([]byte(out))
+			want := []proto.GitWorktree{{Path: main, Branch: "main", Head: &head, Main: true}, {Path: linked}}
+			if truncated || !reflect.DeepEqual(got, want) {
+				t.Fatalf("parsed=%+v truncated=%t", got, truncated)
+			}
+		})
+	}
+	// 第一项按过滤前的位置决定；裸仓库过滤后不能把 linked 标成 main。
+	got, _ := parseGitWorktrees([]byte("worktree " + main + "\x00bare\x00\x00worktree " + linked + "\x00detached\x00\x00"))
+	if len(got) != 1 || got[0].Main {
+		t.Fatalf("filtered main=%+v", got)
+	}
+	for _, count := range []int{proto.MaxGitWorktrees, proto.MaxGitWorktrees + 1} {
+		out := strings.Repeat("worktree "+main+"\x00HEAD "+head+"\x00\x00", count)
+		got, truncated := parseGitWorktrees([]byte(out))
+		if len(got) != proto.MaxGitWorktrees || truncated != (count > proto.MaxGitWorktrees) {
+			t.Fatalf("count=%d: len=%d truncated=%t", count, len(got), truncated)
+		}
+	}
+}
+
+func TestGitWorktreeStateRecords(t *testing.T) {
+	root := t.TempDir()
+	// 旧路径即使看起来像另一条状态，也必须合并进重命名记录。
+	a := []byte("R  missing\x00?? old\x00 M other\x00")
+	n, state := gitWorktreeState(root, a)
+	if n != 2 || len(state) != sha256.Size*2 {
+		t.Fatalf("rename count=%d state=%q", n, state)
+	}
+	_, changed := gitWorktreeState(root, []byte("R  missing\x00?? different\x00 M other\x00"))
+	if state == changed {
+		t.Fatal("rename source missing from fingerprint")
+	}
+	// lstat 不跟随符号链接，目标文件的变化不影响状态。
+	target := path.Join(root, "target")
+	writeTestFile(t, target, "first")
+	if err := os.Symlink("target", path.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	_, before := gitWorktreeState(root, []byte(" M link\x00"))
+	writeTestFile(t, target, "second longer")
+	_, after := gitWorktreeState(root, []byte(" M link\x00"))
+	if before != after {
+		t.Fatal("fingerprint followed symlink")
+	}
+	// 第 2001 条起只纳入状态记录。
+	out := []byte(strings.Repeat(" M missing\x00", maxGitFiles) + " M target\x00")
+	n, before = gitWorktreeState(root, out)
+	writeTestFile(t, target, "third")
+	_, after = gitWorktreeState(root, out)
+	if n != maxGitFiles+1 || before != after {
+		t.Fatal("lstat limit was not respected")
+	}
+}
+
+func TestNestedLinkedWorktree(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, path.Join(root, "linked/.git"), "gitdir: /repo/.git/worktrees/linked\n")
+	writeTestFile(t, path.Join(root, "ordinary/.git"), "ordinary content")
+	if err := os.MkdirAll(path.Join(root, "standalone/.git"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(path.Join(root, "symlink"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../linked/.git", path.Join(root, "symlink/.git")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, status string
+		want         bool
+	}{{"linked/", "??", true}, {"linked", "??", false}, {"linked/", " M", false}, {"ordinary/", "??", false}, {"standalone/", "??", false}, {"symlink/", "??", false}, {"missing/", "??", false}} {
+		if got := nestedLinkedWorktree(root, tc.name, tc.status); got != tc.want {
+			t.Fatalf("%q %q: %t", tc.name, tc.status, got)
+		}
+	}
+	n, state := gitWorktreeState(root, []byte("?? linked/\x00?? ordinary/\x00"))
+	n2, state2 := gitWorktreeState(root, []byte("?? ordinary/\x00"))
+	if n != 1 || n2 != n || state != state2 {
+		t.Fatal("nested worktree contributed to fingerprint")
+	}
+}
+
+func TestGitWorktreesFallbackAndPartialFailure(t *testing.T) {
+	e, repo, _ := worktreeFixture(t)
+	linked := path.Join(t.TempDir(), "linked")
+	testGit(t, e, repo, "worktree", "add", "-b", "feat", linked)
+	realGit, err := e.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	marker := path.Join(t.TempDir(), "fallback")
+	tool := path.Join(t.TempDir(), "git")
+	script := "#!/bin/sh\n" +
+		"case \"$*\" in\n" +
+		"*'worktree list --porcelain -z'*) : > " + shellQuote(marker) + "; exit 129;;\n" +
+		"*'status --porcelain=v1'*)\n" +
+		"  prev=; for arg do\n" +
+		"    if [ \"$prev\" = '-C' ] && [ \"$arg\" = " + shellQuote(linked) + " ]; then exit 1; fi\n" +
+		"    prev=$arg\n  done;;\nesac\n" +
+		"exec " + shellQuote(realGit) + " \"$@\"\n"
+	if err := os.WriteFile(tool, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	e.LookPath = func(name string) (string, error) {
+		if name == "git" {
+			return tool, nil
+		}
+		return "", exec.ErrNotFound
+	}
+	s := serveState{cli: &cli{env: e}}
+	value, err := s.gitWorktrees(context.Background(), proto.GitWorktreesParams{Repo: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := value.(proto.GitWorktreesResult)
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("-z was not attempted")
+	}
+	if len(got.Worktrees) != 2 || got.Worktrees[0].Changes == nil || *got.Worktrees[0].Changes != 0 || got.Worktrees[0].State == nil || got.Worktrees[1].Changes != nil || got.Worktrees[1].State != nil {
+		t.Fatalf("fallback/partial failure=%+v", got)
+	}
+}
+
+func TestGitWorktreesTimeouts(t *testing.T) {
+	e, repo, _ := worktreeFixture(t)
+	linked := path.Join(t.TempDir(), "linked")
+	testGit(t, e, repo, "worktree", "add", "-b", "feat", linked)
+	realGit, err := e.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, phase := range []string{"root", "list", "status", "list-failure"} {
+		t.Run(phase, func(t *testing.T) {
+			marker := path.Join(t.TempDir(), "fallback")
+			tool := path.Join(t.TempDir(), "git")
+			var intercept string
+			switch phase {
+			case "root":
+				intercept = "*'rev-parse --show-toplevel'*) exec sleep 10;;\n"
+			case "list":
+				intercept = "*'worktree list --porcelain -z'*) exec sleep 10;;\n*'worktree list --porcelain'*) : > " + shellQuote(marker) + "; exit 1;;\n"
+			case "status":
+				intercept = "*'status --porcelain=v1'*) prev=; for arg do\n" +
+					"if [ \"$prev\" = '-C' ] && [ \"$arg\" = " + shellQuote(linked) + " ]; then exec sleep 10; fi\nprev=$arg\ndone;;\n"
+			case "list-failure":
+				intercept = "*'worktree list'*) exit 1;;\n"
+			}
+			script := "#!/bin/sh\ncase \"$*\" in\n" + intercept + "esac\nexec " + shellQuote(realGit) + " \"$@\"\n"
+			if err := os.WriteFile(tool, []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			env := e
+			env.LookPath = func(string) (string, error) { return tool, nil }
+			s := serveState{cli: &cli{env: env}}
+			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+			defer cancel()
+			value, err := s.gitWorktrees(ctx, proto.GitWorktreesParams{Repo: repo})
+			if phase != "status" {
+				requireCode(t, err, proto.CodeInternalError)
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := value.(proto.GitWorktreesResult)
+				if len(got.Worktrees) != 2 || got.Worktrees[0].Changes == nil || got.Worktrees[1].Changes != nil || got.Worktrees[1].State != nil {
+					t.Fatalf("partial timeout=%+v", got)
+				}
+			}
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Fatal("timed out list should not fall back")
+			}
+		})
+	}
+}

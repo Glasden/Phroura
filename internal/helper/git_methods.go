@@ -354,6 +354,9 @@ func (s *serveState) gitChanges(ctx context.Context, p proto.GitChangesParams) (
 		}
 	}
 	for _, file := range untracked {
+		if nestedLinkedWorktree(root, file.Path, "??") {
+			continue
+		}
 		if len(result.Files) >= maxGitFiles {
 			result.Truncated = true
 			break

@@ -26,6 +26,8 @@ func TestRemainingChannelBVectors(t *testing.T) {
 		{`{"root":"/home/u/proj","branch":"main","head":"a1b2c3d…","files":[{"path":"src/app.ts","status":"M","oldPath":null,"staged":false,"additions":3,"deletions":1},{"path":"src/new.ts","status":"?","oldPath":null,"staged":false,"additions":20,"deletions":0}]}`, &GitChangesResult{}},
 		{`{"repo":"/home/u/proj","path":"src/app.ts","base":"HEAD","staged":false}`, &GitFileVersionsParams{}},
 		{`{"old":"…","new":"…","binary":false,"truncated":false}`, &GitFileVersionsResult{}},
+		{`{"repo":"/home/u/proj/src"}`, &GitWorktreesParams{}},
+		{`{"current":"/home/u/proj-feat","worktrees":[{"path":"/home/u/proj","branch":"main","head":"a1b2c3d…","main":true,"changes":0,"state":"9f86d081…"},{"path":"/home/u/proj-feat","branch":"feat","head":"c3d4e5f…","main":false,"changes":3,"state":"2c26b46b…"},{"path":"/home/u/proj-old","branch":"","head":"e5f6a7b…","main":false,"changes":null,"state":null}]}`, &GitWorktreesResult{}},
 		{`{"path":"/home/u/proj","debounceMs":300,"ignore":[".git","node_modules","dist"]}`, &FSWatchParams{}},
 		{`{"path":"/home/u/proj/src","recursive":false}`, &FSWatchParams{}},
 		{`{"watchId":"w_1","mode":"inotify"}`, &FSWatchResult{}},

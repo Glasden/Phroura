@@ -704,6 +704,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `path.resolve` | 把终端输出里点到的文本解析成文件路径 | — |
 | `sessions.list` | 读取 agent 的会话记录 | — |
 | `git.changes` / `git.fileVersions` | git 变更列表和单文件新旧内容 | — |
+| `git.worktrees` | 仓库的 worktree 列表，以及各自有没有改动 | — |
 | `git.ignored` | 判断当前目录下被 git 忽略的条目 | — |
 | `fs.watch` / `fs.unwatch` | 监听目录变化 | `fs.changed` |
 | `secret.store` / `secret.delete` / `secret.list` | 管理 secret | — |
@@ -936,6 +937,32 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - `old` 为 base 版本，`new` 为工作区版本（`staged: true` 时为暂存区版本）；新增文件的 `old` 为 null，删除文件的 `new` 为 null。`path` 相对仓库根目录，不能是绝对路径或含 `..` 段。
 - 每侧内容上限 384 KiB，超出时 `truncated: true`、该侧为 null；两侧编码后整条响应仍超过单条消息上限（§4.1）时，两侧都为 null、`truncated: true`。非 UTF-8 或含 NUL 的内容视为二进制：`binary: true`、内容为 null。工作区里的符号链接按链接文本比较（git 存的也是它），不跟随。
 - serve 跑 git 不经 shell，关掉 pager、外部 diff、textconv 和 fsmonitor，不加可选锁；整个请求最多 5 秒。
+- 嵌套在工作区里的 linked worktree（未跟踪的目录，它的 `.git` 是内容以 `gitdir:` 开头的文件）不算这个工作区的改动，不进 `files`：差异显示不了目录，它的改动属于它自己的工作区（`git.worktrees`）。
+
+#### `git.worktrees`
+
+只读的通道 B 查询，由终端的差异视图和自动显示变更调用（DESIGN §9.8、§9.11.8，ADR-0014），不涉及通道 A 的权限确认，也没有 agent CLI 映射。
+
+```jsonc
+// git.worktrees params
+{"repo": "/home/u/proj/src"}   // 绝对路径，可以是任一 worktree 里的任何目录
+// git.worktrees result
+{
+  "current": "/home/u/proj-feat",   // repo 所在 worktree 的根目录
+  "worktrees": [
+    {"path": "/home/u/proj", "branch": "main", "head": "a1b2c3d…", "main": true, "changes": 0, "state": "9f86d081…"},
+    {"path": "/home/u/proj-feat", "branch": "feat", "head": "c3d4e5f…", "main": false, "changes": 3, "state": "2c26b46b…"},
+    {"path": "/home/u/proj-old", "branch": "", "head": "e5f6a7b…", "main": false, "changes": null, "state": null}
+  ]
+}
+```
+
+- 不是 git 仓库 → `not_found`；服务器没有 git → `unsupported`；`repo` 不是绝对路径或含 NUL → `invalid_params`；列出失败 → `internal_error`。
+- `worktrees` 按 `git worktree list` 的顺序，第一项是主 worktree（`main: true`）。裸仓库本身、标记为 `prunable` 的和目录已经不存在的条目不列；因此裸仓库的 linked worktree 全都是 `main: false`。最多 32 条，超出时截断，结果带 `"truncated": true`（未截断时省略）。`current` 不在截断后的列表里时照常返回。
+- `branch` 是分支短名，HEAD 游离时为 `""`；`head` 是完整哈希，还没有提交时为 null。
+- `changes` 是这个工作区里改动的路径数（`git status --porcelain=v1 -z --untracked-files=all` 的条数，重命名算一条，不含上面 §6.8 说的嵌套 linked worktree）。`state` 是这些改动的不透明指纹：对每条状态记录加上该路径的 lstat 结果（大小和 mtime，最多 2000 条，取不到就只算记录）求 SHA-256 的十六进制。终端只比较它是否相等，不解析。同一文件被再次修改时 `state` 也会变，被 git 忽略的文件变化不影响它。没有改动时 `changes` 为 0，`state` 是空输入的指纹。
+- 某个 worktree 的状态在时限内读不出来时，那一条的 `changes` 和 `state` 都为 null，其余照常返回，不让整个调用失败。
+- 同时最多跑 4 个 `git status`；整个请求最多 5 秒。git 的环境隔离和输出上限同 `git.changes`。路径来自服务器，终端按不可信文本显示。
 
 #### `git.ignored`
 
