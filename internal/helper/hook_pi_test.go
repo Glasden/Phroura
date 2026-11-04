@@ -69,7 +69,7 @@ func TestHookPi(t *testing.T) {
 		{"pi"}, {"pi", ""}, {"pi", "null"}, {"pi", "[]"}, {"pi", `{"event":`},
 		{"pi", `{"event":"ui_prompt_end","mode":"tui","idle":42}`},
 		{"pi", `{"event":"agent_start","mode":"tui","cwd":"relative"}`},
-		{"pi", `{"event":"agent_start","mode":"tui","padding":"` + strings.Repeat("x", maxHookInput) + `"}`},
+		{"pi", `{"event":"agent_start","mode":"tui","padding":"` + strings.Repeat("x", maxHookArg) + `"}`},
 	} {
 		before := hookCallCount(f)
 		e := hookEnv(f)
@@ -79,10 +79,10 @@ func TestHookPi(t *testing.T) {
 			t.Fatal("invalid pi input sent status")
 		}
 	}
-	// A complete envelope at exactly 64 KiB is accepted.
+	// A complete envelope of exactly the limit is accepted.
 	prefix, suffix := `{"event":"agent_start","mode":"tui","padding":"`, `"}`
 	before := hookCallCount(f)
-	runHook(t, hookEnv(f), "pi", prefix+strings.Repeat("x", maxHookInput-len(prefix)-len(suffix))+suffix)
+	runHook(t, hookEnv(f), "pi", prefix+strings.Repeat("x", maxHookArg-len(prefix)-len(suffix))+suffix)
 	if hookCallCount(f) != before+1 {
 		t.Fatal("complete envelope at the input limit was discarded")
 	}

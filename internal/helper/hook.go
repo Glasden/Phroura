@@ -12,7 +12,12 @@ import (
 )
 
 const (
-	maxHookInput     = 64 << 10
+	// maxHookStdin holds a whole Stop event: the agent's final reply is in
+	// it, and a document cut short does not parse, so the turn's end would
+	// be lost. maxHookArg stays under the kernel's limit for one argument
+	// (131071 bytes with 4 KiB pages).
+	maxHookStdin     = 1 << 20
+	maxHookArg       = 128 << 10
 	hookInputTimeout = 300 * time.Millisecond
 	hookBudget       = 800 * time.Millisecond
 	maxHookLogSize   = 1 << 20
@@ -68,7 +73,7 @@ func (c *cli) reportHook(ctx context.Context, parser hookParser, args []string) 
 			return
 		}
 		input = []byte(args[len(args)-1])
-		if len(input) > maxHookInput {
+		if len(input) > maxHookArg {
 			c.writeHookLog(kind, "invalid input", "size")
 			return
 		}
@@ -134,7 +139,7 @@ func readHookInput(r io.Reader) ([]byte, error) {
 				done <- result{err: errors.New("input panic")}
 			}
 		}()
-		b, err := io.ReadAll(io.LimitReader(r, maxHookInput))
+		b, err := io.ReadAll(io.LimitReader(r, maxHookStdin))
 		done <- result{b, err}
 	}()
 	timer := time.NewTimer(hookInputTimeout)

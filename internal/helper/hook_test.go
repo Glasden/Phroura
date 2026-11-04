@@ -167,7 +167,7 @@ func TestHookCodex(t *testing.T) {
 		{[]string{"codex"}, false},
 		{[]string{"codex", `{"type":`}, false},
 		{[]string{"codex", "null"}, false},
-		{[]string{"codex", `{"type":"agent-turn-complete","padding":"` + strings.Repeat("x", maxHookInput) + `"}`}, false},
+		{[]string{"codex", `{"type":"agent-turn-complete","padding":"` + strings.Repeat("x", maxHookArg) + `"}`}, false},
 	} {
 		before := hookCallCount(f)
 		runHook(t, hookEnv(f), tc.args...)
@@ -197,7 +197,7 @@ func TestHookInvalidInputAndParams(t *testing.T) {
 		`{"hook_event_name":"Stop","cwd":"relative"}`,
 		`{"hook_event_name":"Stop","session_id":"bad\nvalue"}`,
 		`{"hook_event_name":"Stop","session_id":"` + strings.Repeat("x", 4097) + `"}`,
-		`{"hook_event_name":"Stop","padding":"` + strings.Repeat("x", maxHookInput) + `"}`,
+		`{"hook_event_name":"Stop","padding":"` + strings.Repeat("x", maxHookStdin) + `"}`,
 	} {
 		e := hookEnv(f)
 		e.Stdin = strings.NewReader(input)
@@ -237,20 +237,40 @@ func TestHookStdinDeadline(t *testing.T) {
 }
 
 func TestHookInputLimit(t *testing.T) {
-	r := strings.NewReader(strings.Repeat("x", maxHookInput+100))
+	r := strings.NewReader(strings.Repeat("x", maxHookStdin+100))
 	b, err := readHookInput(r)
-	if err != nil || len(b) != maxHookInput || r.Len() != 100 {
+	if err != nil || len(b) != maxHookStdin || r.Len() != 100 {
 		t.Fatalf("stdin limit: got %d bytes, remaining %d, error %v", len(b), r.Len(), err)
 	}
-	// An exactly 64 KiB complete document is within the allowed size.
+	// A complete document of exactly the limit is within the allowed size.
 	prefix, suffix := `{"hook_event_name":"Stop","padding":"`, `"}`
-	input := prefix + strings.Repeat("x", maxHookInput-len(prefix)-len(suffix)) + suffix
+	input := prefix + strings.Repeat("x", maxHookStdin-len(prefix)-len(suffix)) + suffix
 	f := newHookTerminal(t, fakeOpts{})
 	e := hookEnv(f)
 	e.Stdin = strings.NewReader(input)
 	runHook(t, e, "claude")
 	if hookCallCount(f) != 1 {
 		t.Fatal("complete document at the size limit was discarded")
+	}
+}
+
+// A Stop event carries the agent's final reply, so a long reply must not
+// lose the turn's end: the session would look like it is still running.
+func TestHookStopWithLongReply(t *testing.T) {
+	for _, kind := range []string{proto.AgentClaude, proto.AgentCodex} {
+		t.Run(kind, func(t *testing.T) {
+			f := newHookTerminal(t, fakeOpts{})
+			e := hookEnv(f)
+			e.Stdin = strings.NewReader(`{"hook_event_name":"Stop","session_id":"s","last_assistant_message":"` + strings.Repeat("x", 256<<10) + `"}`)
+			runHook(t, e, kind)
+			var p proto.SessionStatusParams
+			if hookCallCount(f) != 1 || json.Unmarshal(f.lastCall(t).params, &p) != nil {
+				t.Fatal("a Stop with a long reply sent no status")
+			}
+			if p.State != proto.StateIdle || !p.TurnEnd {
+				t.Errorf("status = %+v, want idle at the end of a turn", p)
+			}
+		})
 	}
 }
 
