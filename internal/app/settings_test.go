@@ -65,7 +65,7 @@ func TestSettingsDefaultsAndProjection(t *testing.T) {
 	s.UIFont = "Segoe UI"
 	s.MonoFont = "Cascadia Mono"
 	projected := settingsProjection(s)
-	if !reflect.DeepEqual(projected.Agents[view.AgentClaude].Roots, []string{"~/.claude", "~/.claude-work"}) {
+	if !reflect.DeepEqual(projected.Agents[proto.AgentClaude].Roots, []string{"~/.claude", "~/.claude-work"}) {
 		t.Fatal("roots were not trimmed")
 	}
 	loaded := settingsFromDisk(projected)
@@ -76,7 +76,7 @@ func TestSettingsDefaultsAndProjection(t *testing.T) {
 	s.Agents[0].Command = "  claude  "
 	s.Agents[0].Resume = "claude --resume {id}"
 	s.Agents[0].Roots = " \n ~/.claude  \n ~/.claude-profiles/*\n"
-	a := settingsProjection(s).Agents[view.AgentClaude]
+	a := settingsProjection(s).Agents[proto.AgentClaude]
 	if a.Command.Present || a.Resume.Present || a.Roots != nil {
 		t.Fatal("equivalent agent defaults not omitted")
 	}
@@ -84,7 +84,7 @@ func TestSettingsDefaultsAndProjection(t *testing.T) {
 
 func TestShellSettingsLoadedBeforeStartupAndCarriedToConnect(t *testing.T) {
 	o := shellOptions(t)
-	store := &settingsRecorder{value: localsettings.Snapshot{Appearance: localsettings.Appearance{Language: localsettings.Of("en"), UIFontSize: localsettings.Of(16)}, Agents: map[string]localsettings.Agent{view.AgentClaude: {Command: localsettings.Of("custom")}}, Quick: []string{view.QuickShell, view.AgentCodex}}}
+	store := &settingsRecorder{value: localsettings.Snapshot{Appearance: localsettings.Appearance{Language: localsettings.Of("en"), UIFontSize: localsettings.Of(16)}, Agents: map[string]localsettings.Agent{proto.AgentClaude: {Command: localsettings.Of("custom")}}, Quick: []string{view.QuickShell, proto.AgentCodex}}}
 	o.Settings = store
 	o.SettingsFile = "display/settings.json"
 	o.Host = "explicit"
@@ -114,7 +114,7 @@ func TestShellIdleSettingsSaveAndPageStateIgnored(t *testing.T) {
 	s, _ := testShell(t, o)
 	s.Model().Settings.Agents[0].Command = "custom"
 	s.AfterFrame()
-	if store.sets != 1 || store.value.Agents[view.AgentClaude].Command != localsettings.Of("custom") {
+	if store.sets != 1 || store.value.Agents[proto.AgentClaude].Command != localsettings.Of("custom") {
 		t.Fatal("idle settings were not saved")
 	}
 	s.Model().Settings.Group = 3

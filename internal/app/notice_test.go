@@ -104,7 +104,7 @@ func TestNoticeGuardsAndDeduplication(t *testing.T) {
 		{view.Action{Kind: view.DoResume, Agent: "custom", Dir: "/p", ID: "valid-id"}, view.NoticeResumeCommand},
 		{view.Action{Kind: view.DoNewSession, Agent: "missing"}, view.NoticeNewCommand},
 		{view.Action{Kind: view.DoResume, Agent: "missing"}, view.NoticeResumeInvalid},
-		{view.Action{Kind: view.DoResume, Agent: view.AgentCodex, Dir: "/p", ID: "valid-id"}, view.NoticeNewUnavailable},
+		{view.Action{Kind: view.DoResume, Agent: proto.AgentCodex, Dir: "/p", ID: "valid-id"}, view.NoticeNewUnavailable},
 		{view.Action{Kind: view.DoNewSession}, view.NoticeNewUnavailable},
 		{view.Action{Kind: view.DoCloseSession}, view.NoticeCloseUnavailable},
 		{view.Action{Kind: view.DoRenameSession}, view.NoticeRenameUnavailable},

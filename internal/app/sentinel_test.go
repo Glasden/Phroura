@@ -470,7 +470,7 @@ func TestSentinelServerErrorsAndSecretMetadata(t *testing.T) {
 	// The launch command is a local setting that can contain credentials.
 	// Exercise its actual forwarding and failure path, never local config.
 	a.m.Settings.Agents[0].Command = "env FAKE_KEY=" + appSentinels[1] + " claude"
-	a.do(view.Action{Kind: view.DoNewSession, Name: "new-one", Dir: "/home/u/project", Agent: view.AgentClaude})
+	a.do(view.Action{Kind: view.DoNewSession, Name: "new-one", Dir: "/home/u/project", Agent: proto.AgentClaude})
 	until(t, p.drain, func() bool { return inputSeen.Load() && logs.contains("new session failed") && !a.creating["new-one"] })
 	a.do(view.Action{Kind: view.DoRenameSession, Session: "one", Name: "renamed"})
 	until(t, p.drain, func() bool { return logs.contains("rename session failed") && len(a.m.Notices) >= 2 })

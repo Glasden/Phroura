@@ -31,12 +31,6 @@ var agentInfos = []AgentInfo{
 	{Kind: proto.AgentPi, Name: "pi", Icon: icons.PiAgent, Command: "pi", ResumeArgs: "--session {id}", Roots: "~/.pi/agent", Listed: true},
 }
 
-// The agents' kinds (protocol §5.2).
-const (
-	AgentClaude = proto.AgentClaude
-	AgentCodex  = proto.AgentCodex
-)
-
 // AgentInfoOf returns a kind's defaults, or the generic Agent presentation.
 func AgentInfoOf(kind string) AgentInfo {
 	for _, info := range agentInfos {

@@ -19,6 +19,13 @@ import (
 	"phroura/internal/ui/widget"
 )
 
+// Short names for this package's tests: outside them, a kind goes through
+// proto, where internal/archtest can see it.
+const (
+	AgentClaude = proto.AgentClaude
+	AgentCodex  = proto.AgentCodex
+)
+
 // The reference screens' fixtures (docs/DESIGN.md §12): one afternoon of
 // a session on dev-hk, as the design canvas tells it. Text that comes
 // from the server or an agent is in the screen's language, as an agent

@@ -170,7 +170,7 @@ func TestServeSessions(t *testing.T) {
 		t.Fatalf("groups %+v", g)
 	}
 
-	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "/home/u/web", Agent: view.AgentCodex})
+	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "/home/u/web", Agent: proto.AgentCodex})
 	until(t, p.drain, func() bool { return len(f.sent()) == 1 && a.hasRow("ph-web-2") })
 	want := proto.TmuxNewSessionParams{Name: "ph-web-2", CWD: "/home/u/web", Input: "codex --no-daemon", Options: map[string]string{"status": "off"}}
 	if got := f.sent()[0]; !reflect.DeepEqual(got, want) {
@@ -182,7 +182,7 @@ func TestServeSessions(t *testing.T) {
 
 	// The user's launch command; the name skips the one being made.
 	a.m.Settings.Agents[0].Command = "command claude --model x"
-	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "/home/u/web", Agent: view.AgentClaude})
+	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "/home/u/web", Agent: proto.AgentClaude})
 	until(t, p.drain, func() bool { return len(f.sent()) == 2 && a.hasRow("ph-web-3") })
 	if got := f.sent()[1]; got.Name != "ph-web-3" || got.Input != "command claude --model x" {
 		t.Errorf("sent %+v, want ph-web-3 typing the user's command", got)
@@ -195,7 +195,7 @@ func TestServeSessions(t *testing.T) {
 
 	// Once a terminal is laid out, a new session opens at its size.
 	a.m.TermSize.Cols, a.m.TermSize.Rows = 123, 45
-	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "/home/u/web", Agent: view.AgentClaude})
+	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "/home/u/web", Agent: proto.AgentClaude})
 	until(t, p.drain, func() bool { return len(f.sent()) == 3 })
 	if got := f.sent()[2]; got.Cols != 123 || got.Rows != 45 {
 		t.Errorf("sent size %dx%d, want 123x45", got.Cols, got.Rows)

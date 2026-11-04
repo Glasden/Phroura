@@ -46,9 +46,6 @@ func TestAgentInfos(t *testing.T) {
 	if got := DefaultAgents(); !reflect.DeepEqual(got, want) {
 		t.Errorf("DefaultAgents = %+v, want %+v", got, want)
 	}
-	if AgentClaude != proto.AgentClaude || AgentCodex != proto.AgentCodex {
-		t.Error("view and protocol agent constants differ")
-	}
 	for _, info := range agentInfos {
 		if got := (Agent{Kind: info.Kind}).LaunchCommand(); got != info.Command {
 			t.Errorf("default launch for %q = %q, want %q", info.Kind, got, info.Command)
