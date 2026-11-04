@@ -1,15 +1,18 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"phroura/internal/chana"
 	"phroura/internal/proto"
+	"phroura/internal/textsafe"
 	"phroura/internal/textsafe/urltext"
 	"phroura/internal/tunnel"
 	"phroura/internal/ui/view"
@@ -34,6 +37,10 @@ type previewTab struct {
 	page  Page
 	model *view.Preview
 	load  *previewLoad
+	// given is the title the agent gave, pageTitle the one the page gives
+	// itself and address where the tab points: its title is the first that
+	// is not "" (docs/DESIGN.md §9.11.1).
+	given, pageTitle, address string
 	// agentOpened is set once the agent of a verified session, its
 	// owner, opened or reused the tab, last at agentSeq, as agentID, on
 	// agentOrigin (protocol §5.5 preview.screenshot "opened by this
@@ -57,9 +64,60 @@ func (tab *previewTab) release(a *App) {
 	tab.page.Destroy()
 }
 
+func (tab *previewTab) title() string {
+	return cmp.Or(tab.given, tab.pageTitle, tab.address)
+}
+
 func (a *App) previewTab(id string) *previewTab {
 	tab, _ := a.rightTabs[id].(*previewTab)
 	return tab
+}
+
+// syncPreviewTitle gives the tab's model its title. UI thread.
+func (a *App) syncPreviewTitle(tab *previewTab) {
+	right := a.rightPane(tab.owner)
+	for i := range right.Tabs {
+		if right.Tabs[i].ID == tab.id {
+			right.Tabs[i].Title = tab.title()
+		}
+	}
+	if tab.owner == unownedOwner {
+		a.syncUnowned()
+	}
+}
+
+// pageTitled takes the title the page gave itself, which the page wrote:
+// the view shows it as untrusted text, and it goes nowhere else, least of
+// all to an agent (docs/DESIGN.md §3.2 rule 7). A page that failed to load
+// has no title of its own: the web view's error page has one. UI thread.
+func (a *App) pageTitled(tab *previewTab, raw string) {
+	if a.shutdown || a.previewTab(tab.id) != tab || tab.model.State == view.PreviewFailed {
+		return
+	}
+	tab.pageTitle = pageTitleOf(raw, tab.page.URL())
+	a.syncPreviewTitle(tab)
+}
+
+// maxPageTitle bounds what a tab keeps of its page's title, past the most
+// that shows of it.
+const maxPageTitle = 64
+
+// pageTitleOf returns the title raw of the page at pageURL, cleaned, "" when
+// it only names the page. WebView2 makes up a title for a page without one
+// from its URL, as "localhost:46187/?token=x" (seen on Windows): it would
+// show the tunnel's local port, and the query, which may carry a token
+// (docs/DESIGN.md §3.2 rule 6). A real title naming the host loses nothing,
+// as the tab then shows the address.
+func pageTitleOf(raw, pageURL string) string {
+	title := textsafe.Line(raw, maxPageTitle)
+	lower := strings.ToLower(title)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "about:") {
+		return ""
+	}
+	if u, err := url.Parse(pageURL); err == nil && u.Hostname() != "" && strings.Contains(lower, strings.ToLower(u.Hostname())) {
+		return ""
+	}
+	return title
 }
 
 // previewAddress gives an empty root path its browser-equivalent slash.
@@ -160,17 +218,8 @@ func (a *App) ShowPreview(ctx context.Context, p chana.Preview) ([]string, error
 			// the user shows it (protocol §5.6 rule 1, DESIGN §9.2).
 			a.editSession(owner, func(s *widget.Session) { s.Unread++ })
 		}
-		for i := range right.Tabs {
-			if right.Tabs[i].ID == tab.id {
-				right.Tabs[i].Title = p.Title
-				if p.Title == "" {
-					right.Tabs[i].Title = previewTitle(p.AgentURL)
-				}
-			}
-		}
-		if owner == unownedOwner {
-			a.syncUnowned()
-		}
+		tab.given, tab.address = p.Title, previewTitle(cmp.Or(p.AgentURL, p.URL))
+		a.syncPreviewTitle(tab)
 		if old := tab.load; old != nil {
 			a.finishLoad(old, previewResult{warnings: []string{"superseded by a newer preview"}})
 		}
@@ -203,19 +252,17 @@ func (a *App) newPreview(owner string, p chana.Preview, agent bool) (*previewTab
 	}
 	id := a.nextTab("p", &a.nextPreview)
 	model := &view.Preview{URL: p.URL, Remote: p.Remote, Local: p.Local, State: view.PreviewLoading, Page: page.View}
-	tab := &previewTab{rightTabState: rightTabState{id: id, owner: owner, dir: p.Origin.CWD, at: a.now()}, page: page, model: model}
+	tab := &previewTab{rightTabState: rightTabState{id: id, owner: owner, dir: p.Origin.CWD, at: a.now()}, page: page, model: model,
+		given: p.Title, address: previewTitle(cmp.Or(p.AgentURL, p.URL))}
 	if p.Origin.Agent != nil {
 		tab.agent = p.Origin.Agent.Kind
 	}
-	title := p.Title
-	if title == "" {
-		title = previewTitle(p.URL)
-	}
-	if err := a.registerRightTab(tab, view.RightTab{ID: id, Kind: view.TabPreview, Agent: agent, Title: title, Preview: model}); err != nil {
+	if err := a.registerRightTab(tab, view.RightTab{ID: id, Kind: view.TabPreview, Agent: agent, Title: tab.title(), Preview: model}); err != nil {
 		a.nextPreview--
 		return nil, err
 	}
 	page.OnLoad(func(failedURL string, err error) { a.loaded(tab, failedURL, err) })
+	page.OnTitle(func(title string) { a.pageTitled(tab, title) })
 	return tab, nil
 }
 
@@ -287,6 +334,8 @@ func (a *App) loaded(tab *previewTab, failedURL string, err error) {
 				a.finishLoad(load, previewResult{warnings: []string{fmt.Sprintf("the server answered HTTP %d", status)}})
 			} else {
 				tab.model.State, tab.model.Failure = view.PreviewFailed, detail
+				tab.pageTitle = ""
+				a.syncPreviewTitle(tab)
 				a.finishLoad(load, previewResult{err: proto.Errorf(proto.CodeLoadFailed, "page failed to load").With("detail", detail)})
 			}
 		})

@@ -90,6 +90,9 @@ type Page interface {
 	CanGoForward() bool
 	URL() string
 	OnLoad(fn func(failedURL string, err error))
+	// OnTitle gives fn the title the page gives itself as it changes,
+	// untrusted, on the UI thread.
+	OnTitle(fn func(title string))
 	View(c *ui.Context, slot ui.Element)
 	// Capture returns a PNG of the page as it shows and the width in DIPs
 	// its web view showed at. It runs off the UI thread and may block

@@ -114,6 +114,12 @@ func (p *page) OnLoad(fn func(failedURL string, err error)) {
 	})
 }
 
+// OnTitle gives fn the page's <title> as it changes. A web view's page has
+// no window title of its own to change (mygo webViewNative.SetTitle).
+func (p *page) OnTitle(fn func(title string)) {
+	p.wv.Page().OnPageTitleUpdated(func(e *mygo.TitleEvent) { fn(e.Title) })
+}
+
 // View shows the web view in slot, filling it.
 func (p *page) View(c *ui.Context, slot ui.Element) {
 	slot.Column().Children(func() {

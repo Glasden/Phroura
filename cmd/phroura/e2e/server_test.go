@@ -237,6 +237,12 @@ const pageBody = `<!doctype html><title>phroura e2e</title><h1>phroura e2e page<
 // servePage starts a page, for the rest of the scenario.
 func (s *server) servePage() *page {
 	s.t.Helper()
+	return s.serveBody(pageBody)
+}
+
+// serveBody starts a page of the given body, for the rest of the scenario.
+func (s *server) serveBody(body string) *page {
+	s.t.Helper()
 	l, err := s.client.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		s.t.Fatalf("listening on the server: %v", err)
@@ -249,7 +255,7 @@ func (s *server) servePage() *page {
 		default:
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write([]byte(pageBody))
+		w.Write([]byte(body))
 	})}
 	go srv.Serve(l)
 	return p

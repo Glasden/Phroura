@@ -371,6 +371,46 @@ func TestBarOpensWhatCame(t *testing.T) {
 	w.FocusOn("the terminal", isTerm(projSession))
 }
 
+// TestPreviewTakesPageTitle runs the title of a preview the agent gave no
+// title (DESIGN §9.11.1) in the real web view: the page's, also as it
+// changes, and not what the web view makes up for a page without one, which
+// would show the tunnel's port and the query's token.
+func TestPreviewTakesPageTitle(t *testing.T) {
+	r := newRig(t)
+	r.srv.project()
+	r.quietRight()
+	w := r.connect(projSession)
+
+	named := r.srv.serveBody(`<!doctype html><title>phroura first</title><h1>named</h1>` +
+		`<script>setTimeout(function () { document.title = "phroura later" }, 1000)</script>`)
+	r.srv.inPane(projSession, fmt.Sprintf("%s preview %d", helper, named.port)).expect(0)
+	named.loaded(t)
+	w.Shown("the page's title", tabOf("phroura first"))
+	w.Shown("the page's new title", tabOf("phroura later"))
+	w.FocusOn("the terminal", isTerm(projSession))
+
+	untitled := r.srv.serveBody(`<!doctype html><h1>no title</h1>`)
+	r.srv.inPane(projSession, fmt.Sprintf(`%s preview "http://localhost:%d/?token=e2e-secret"`, helper, untitled.port)).expect(0)
+	untitled.loaded(t)
+	bare := tabOf(fmt.Sprintf("localhost:%d", untitled.port))
+	w.Shown("where the page without a title points", bare)
+	// Settled: what the web view makes up comes as the page commits.
+	time.Sleep(zoomSettle)
+	w.Shown("where the page without a title points, still", bare)
+	tree, err := w.C.Tree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := tree.Find(drive.ByLabelPrefix("127.0.0.1").Role("tab")); len(n) != 0 {
+		t.Errorf("a tab names the tunnel: %q", n[0].Label)
+	}
+	for _, n := range tree.Find(drive.ByLabelPrefix("localhost").Role("tab")) {
+		if strings.Contains(n.Label, "secret") {
+			t.Errorf("a tab shows the query: %q", n.Label)
+		}
+	}
+}
+
 // TestRightPaneAutoOff checks that with the two switches off, the right pane
 // stays empty whatever happens in the project.
 func TestRightPaneAutoOff(t *testing.T) {

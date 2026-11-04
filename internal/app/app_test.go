@@ -92,6 +92,7 @@ type fakePage struct {
 	url                                 string
 	urls                                []string
 	load                                func(string, error)
+	title                               func(string)
 	loadErr                             error
 	destroyed, reloads, backs, forwards int
 	canBack, canForward                 bool
@@ -106,6 +107,7 @@ func (p *fakePage) CanGoBack() bool                     { return p.canBack }
 func (p *fakePage) CanGoForward() bool                  { return p.canForward }
 func (p *fakePage) URL() string                         { return p.url }
 func (p *fakePage) OnLoad(fn func(string, error))       { p.load = fn }
+func (p *fakePage) OnTitle(fn func(string))             { p.title = fn }
 func (p *fakePage) View(c *ui.Context, slot ui.Element) { slot.Children(func() { ui.Text(c, "page") }) }
 func (p *fakePage) Destroy()                            { p.destroyed++ }
 func (p *fakePage) Capture() ([]byte, float64, error)   { return p.capture() }
