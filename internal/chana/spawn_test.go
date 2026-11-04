@@ -133,6 +133,35 @@ func waitSpawn(t *testing.T, c *proto.Conn, id string) proto.AgentSpawnResult {
 	}
 	return result
 }
+
+// TestSpawnTUILaunchesItsMode: the default preset of a kind with the adapter
+// reaches the server as tui, with the local command and nothing from the agent.
+func TestSpawnTUILaunchesItsMode(t *testing.T) {
+	h, cards, f := spawnHarness(t, nil)
+	c := h.helloed(t)
+	params := spawnParams(1)
+	params.Children[0].Preset = ""
+	var pending proto.PendingResult
+	if err := call(t, c, proto.MethodAgentSpawn, params, &pending); err != nil {
+		t.Fatal(err)
+	}
+	r := receiveCard(t, cards)
+	if len(r.Spawn) != 1 || r.Spawn[0].Mode != proto.SpawnModeTUI || r.Spawn[0].Command != "local-tui" {
+		t.Fatalf("card: %+v", r.Spawn)
+	}
+	if !r.Decide(Allow) {
+		t.Fatal("decision rejected")
+	}
+	result := waitSpawn(t, c, r.ID)
+	if len(result.Children) != 1 || result.Children[0].Error != nil || result.Children[0].Mode != proto.SpawnModeTUI {
+		t.Fatalf("result: %+v", result)
+	}
+	launches := f.launches()
+	if len(launches) != 1 || launches[0].Mode != proto.SpawnModeTUI || launches[0].Input != "local-tui" {
+		t.Fatalf("launches: %+v", launches)
+	}
+}
+
 func TestSpawnBatchPrivateAndLocalCommands(t *testing.T) {
 	h, cards, f := spawnHarness(t, func(a *Channel, f *fakeSpawner) {
 		f.check = func(p proto.AgentCheckCwdParams) (proto.AgentCheckCwdResult, error) {
@@ -212,7 +241,14 @@ func TestSpawnCallerAndValidation(t *testing.T) {
 		{name: "token_prompt", params: func() proto.AgentSpawnParams { p := spawnParams(1); p.Children[0].Prompt = testToken; return p }, code: proto.CodeInvalidParams},
 		{name: "token_cwd", params: func() proto.AgentSpawnParams { p := spawnParams(1); p.Children[0].CWD = "/srv/" + testToken; return p }, code: proto.CodeInvalidParams},
 		{name: "unknown_preset", params: func() proto.AgentSpawnParams { p := spawnParams(1); p.Children[0].Preset = "missing"; return p }, code: proto.CodeNotFound},
-		{name: "tui_unsupported", params: func() proto.AgentSpawnParams { p := spawnParams(1); p.Children[0].Preset = ""; return p }, code: proto.CodeUnsupported},
+		{name: "tui_unsupported", tweak: func(_ *Channel, f *fakeSpawner) {
+			f.presets = append(f.presets, SpawnPreset{Name: "mine", Kind: proto.AgentPi, Mode: proto.SpawnModeTUI, Command: "local-pi"})
+		}, params: func() proto.AgentSpawnParams {
+			p := spawnParams(1)
+			p.Children[0].Kind, p.Children[0].Preset = proto.AgentPi, "mine"
+			return p
+		}, code: proto.CodeUnsupported},
+		{name: "mode_unknown", tweak: func(_ *Channel, f *fakeSpawner) { f.presets[0].Mode = "server" }, code: proto.CodeUnsupported},
 		{name: "resume_missing", tweak: func(_ *Channel, f *fakeSpawner) { f.presets[0].Resume = "" }, params: func() proto.AgentSpawnParams { p := spawnParams(1); p.Children[0].Resume = "01234567-abcd"; return p }, code: proto.CodeInvalidParams},
 		{name: "cwd_missing", tweak: func(_ *Channel, f *fakeSpawner) {
 			f.check = func(proto.AgentCheckCwdParams) (proto.AgentCheckCwdResult, error) {

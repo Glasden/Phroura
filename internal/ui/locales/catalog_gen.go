@@ -1228,6 +1228,70 @@ func (msgs Messages) SessionChildOf(parent string) string {
 	return Catalog.Format(msgs.locale, "sessionChildOf", map[string]any{"parent": parent})
 }
 
+// SessionNoSignal says "Has not started its task. It may be stuck on a startup dialog, or its hooks are not approved. Check the pane."
+// in the language the app shows.
+//
+// Tooltip of a sub-agent's session row: no sign yet that it began the task
+// it was given. Phroura does not answer dialogs for it, so the user has to
+// look.
+func SessionNoSignal() string { return In(i18n.Locale()).SessionNoSignal() }
+
+// SessionNoSignal says "Has not started its task. It may be stuck on a startup dialog, or its hooks are not approved. Check the pane."
+// in the language of msgs.
+//
+// Tooltip of a sub-agent's session row: no sign yet that it began the task
+// it was given. Phroura does not answer dialogs for it, so the user has to
+// look.
+func (msgs Messages) SessionNoSignal() string {
+	return Catalog.Format(msgs.locale, "sessionNoSignal", nil)
+}
+
+// SessionTurnFailed says "Its last turn failed with an API error"
+// in the language the app shows.
+//
+// Tooltip of a sub-agent's session row: its agent stopped on an API error.
+// The session is still there.
+func SessionTurnFailed() string { return In(i18n.Locale()).SessionTurnFailed() }
+
+// SessionTurnFailed says "Its last turn failed with an API error"
+// in the language of msgs.
+//
+// Tooltip of a sub-agent's session row: its agent stopped on an API error.
+// The session is still there.
+func (msgs Messages) SessionTurnFailed() string {
+	return Catalog.Format(msgs.locale, "sessionTurnFailed", nil)
+}
+
+// SessionChildError says "Its command exited with an error"
+// in the language the app shows.
+//
+// Tooltip of a sub-agent's session row: a headless agent's command failed.
+func SessionChildError() string { return In(i18n.Locale()).SessionChildError() }
+
+// SessionChildError says "Its command exited with an error"
+// in the language of msgs.
+//
+// Tooltip of a sub-agent's session row: a headless agent's command failed.
+func (msgs Messages) SessionChildError() string {
+	return Catalog.Format(msgs.locale, "sessionChildError", nil)
+}
+
+// SessionLaunchFailed says "Its command did not start"
+// in the language the app shows.
+//
+// Tooltip of a sub-agent's session row: the shell in its session never ran
+// the command it was given.
+func SessionLaunchFailed() string { return In(i18n.Locale()).SessionLaunchFailed() }
+
+// SessionLaunchFailed says "Its command did not start"
+// in the language of msgs.
+//
+// Tooltip of a sub-agent's session row: the shell in its session never ran
+// the command it was given.
+func (msgs Messages) SessionLaunchFailed() string {
+	return Catalog.Format(msgs.locale, "sessionLaunchFailed", nil)
+}
+
 // SessionIdleNow says "{agent} · idle"
 // in the language the app shows.
 //

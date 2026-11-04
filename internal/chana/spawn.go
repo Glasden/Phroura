@@ -370,8 +370,11 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 		if preset == nil {
 			return nil, summary, proto.Errorf(proto.CodeNotFound, "spawn preset not found")
 		}
+		// tui mode tells turns through the agent's hooks; exec needs none (ADR-0016).
 		if preset.Mode != proto.SpawnModeExec {
-			return nil, summary, proto.Errorf(proto.CodeUnsupported, "only exec spawn presets are supported")
+			if spec, known := proto.LookupAgent(c.Kind); preset.Mode != proto.SpawnModeTUI || !known || !spec.Spawn {
+				return nil, summary, proto.Errorf(proto.CodeUnsupported, "this agent cannot run in tui mode; use a preset with mode exec")
+			}
 		}
 		command := preset.Command
 		if c.Resume != "" {

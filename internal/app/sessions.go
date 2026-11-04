@@ -118,18 +118,24 @@ func sessionRow(ts proto.TmuxSession) widget.Session {
 			s.State = widget.SessionRunning
 		case proto.SpawnStateWaiting:
 			s.State = widget.SessionWaiting
-		case proto.SpawnStateExited:
+		// idle is a tui child's turn over with its process still there, news as
+		// an exec child's exit is. groupSessions keeps this to the change itself.
+		case proto.SpawnStateExited, proto.SpawnStateIdle:
 			s.State, s.Updated = widget.SessionIdle, true
 		case proto.SpawnStateFailed:
 			s.State = widget.SessionError
 		default:
 			s.State = widget.SessionIdle
 		}
-		if ts.Spawn.Reason == proto.SpawnReasonChildError || ts.Spawn.Reason == proto.SpawnReasonTurnFailed {
-			s.State = widget.SessionError
-		}
-		if ts.Spawn.Reason == proto.SpawnReasonNoSignal {
-			s.State = widget.SessionWaiting
+		switch ts.Spawn.Reason {
+		case proto.SpawnReasonChildError:
+			s.State, s.Note = widget.SessionError, widget.SessionNoteChildError
+		case proto.SpawnReasonTurnFailed:
+			s.State, s.Note = widget.SessionError, widget.SessionNoteTurnFailed
+		case proto.SpawnReasonLaunchFailed:
+			s.Note = widget.SessionNoteLaunchFailed
+		case proto.SpawnReasonNoSignal:
+			s.State, s.Note = widget.SessionWaiting, widget.SessionNoteNoSignal
 		}
 	}
 	return s

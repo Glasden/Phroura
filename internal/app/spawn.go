@@ -64,7 +64,9 @@ func (a *App) syncSpawnSettings() {
 		if ag := a.agent(spec.Kind); ag != nil {
 			command, resume = ag.LaunchCommand(), ag.ResumeCommand()
 		}
-		if command != "" {
+		// tui mode needs the helper's adapter (ADR-0016): a kind without it is not
+		// offered one, and its own tui presets are refused before any card.
+		if command != "" && spec.Spawn {
 			presets = append(presets, chana.SpawnPreset{Name: proto.DefaultSpawnPreset, Kind: spec.Kind, Mode: proto.SpawnModeTUI, Command: command, Resume: resume})
 		}
 		if info.ExecCommand != "" {

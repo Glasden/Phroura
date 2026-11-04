@@ -76,7 +76,26 @@ type Session struct {
 	// row goes under its row. A child without a Parent stays in the list by
 	// its directory. Created (RFC 3339) orders a parent's children.
 	Child, Parent, Created string
+	// Note is what Phroura knows of a child that its marker cannot say. The
+	// tooltip says it in place of Status.
+	Note SessionNote
 }
+
+// SessionNote is a Session's Note.
+type SessionNote uint8
+
+const (
+	SessionNoteNone SessionNote = iota
+	// SessionNoteNoSignal: the child has shown no sign of starting its task;
+	// it may be stuck on a startup dialog (protocol §6.12).
+	SessionNoteNoSignal
+	// SessionNoteTurnFailed: an API error ended the child's turn.
+	SessionNoteTurnFailed
+	// SessionNoteChildError: the child's command failed.
+	SessionNoteChildError
+	// SessionNoteLaunchFailed: the child's command never started.
+	SessionNoteLaunchFailed
+)
 
 // SessionRowResult is what the user did with a session row in this frame.
 type SessionRowResult struct {
@@ -293,7 +312,10 @@ func sessionTip(msgs locales.Messages, s Session, now time.Time) string {
 	if s.Parent != "" {
 		lines = append(lines, msgs.SessionChildOf(textsafe.Line(s.Parent, 200)))
 	}
-	if s.Status != "" {
+	switch note := sessionNote(msgs, s.Note); {
+	case note != "":
+		lines = append(lines, note)
+	case s.Status != "":
 		status := textsafe.Line(s.Status, 200)
 		switch {
 		case s.State == SessionWaiting:
@@ -313,6 +335,21 @@ func sessionTip(msgs locales.Messages, s Session, now time.Time) string {
 		lines = append(lines, msgs.SessionClients(s.Clients))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// sessionNote is a SessionNote in words, "" for none.
+func sessionNote(msgs locales.Messages, note SessionNote) string {
+	switch note {
+	case SessionNoteNoSignal:
+		return msgs.SessionNoSignal()
+	case SessionNoteTurnFailed:
+		return msgs.SessionTurnFailed()
+	case SessionNoteChildError:
+		return msgs.SessionChildError()
+	case SessionNoteLaunchFailed:
+		return msgs.SessionLaunchFailed()
+	}
+	return ""
 }
 
 // idleFor is the agent's name and how long it has been idle, d, in the

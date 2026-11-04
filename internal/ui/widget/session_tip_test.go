@@ -32,3 +32,25 @@ func TestSessionTipIdle(t *testing.T) {
 		t.Errorf("running: %q", got)
 	}
 }
+
+// §9.2: what Phroura knows of a child takes the status's place, unquoted: the
+// quotes are for what an agent said.
+func TestSessionTipNote(t *testing.T) {
+	msgs := locales.In("en")
+	now := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		note SessionNote
+		want string
+	}{
+		{SessionNoteNoSignal, msgs.SessionNoSignal()},
+		{SessionNoteTurnFailed, msgs.SessionTurnFailed()},
+		{SessionNoteChildError, msgs.SessionChildError()},
+		{SessionNoteLaunchFailed, msgs.SessionLaunchFailed()},
+		{SessionNoteNone, msgs.SessionQuote("Claude Code")},
+	} {
+		s := Session{Name: "ph-a-1", State: SessionWaiting, Status: "Claude Code", Note: tc.note}
+		if got := sessionTip(msgs, s, now); got != "ph-a-1\n"+tc.want {
+			t.Errorf("note %d: %q", tc.note, got)
+		}
+	}
+}

@@ -51,6 +51,12 @@ func TestSpawnPresetSettingsAndSessionNames(t *testing.T) {
 	if find(proto.AgentPi, "exec") != nil || find(proto.AgentPi, "custom") == nil {
 		t.Fatal("invented exec capability or lost custom preset")
 	}
+	// A kind without the tui adapter is not offered a tui default.
+	for _, spec := range proto.Agents {
+		if got := find(spec.Kind, proto.DefaultSpawnPreset) != nil; got != (spec.Spawn && view.AgentInfoOf(spec.Kind).Command != "") {
+			t.Fatalf("%s: default preset listed = %v, adapter = %v", spec.Kind, got, spec.Spawn)
+		}
+	}
 	presets[0].Command = "mutated"
 	if spawner.Presets()[0].Command == "mutated" {
 		t.Fatal("presets alias published configuration")
@@ -77,20 +83,40 @@ func TestSpawnSessionRowsAndGrouping(t *testing.T) {
 		state, reason string
 		want          widget.SessionState
 		updated       bool
+		note          widget.SessionNote
 	}{
-		{proto.SpawnStateStarting, "", widget.SessionRunning, false},
-		{proto.SpawnStateRunning, "", widget.SessionRunning, false},
-		{proto.SpawnStateWaiting, "", widget.SessionWaiting, false},
-		{proto.SpawnStateExited, "", widget.SessionIdle, true},
-		{proto.SpawnStateExited, proto.SpawnReasonChildError, widget.SessionError, true},
-		{proto.SpawnStateStarting, proto.SpawnReasonNoSignal, widget.SessionWaiting, false},
-		{proto.SpawnStateFailed, proto.SpawnReasonLaunchFailed, widget.SessionError, false},
+		{proto.SpawnStateStarting, "", widget.SessionRunning, false, widget.SessionNoteNone},
+		{proto.SpawnStateRunning, "", widget.SessionRunning, false, widget.SessionNoteNone},
+		{proto.SpawnStateWaiting, "", widget.SessionWaiting, false, widget.SessionNoteNone},
+		{proto.SpawnStateExited, "", widget.SessionIdle, true, widget.SessionNoteNone},
+		{proto.SpawnStateExited, proto.SpawnReasonChildError, widget.SessionError, true, widget.SessionNoteChildError},
+		{proto.SpawnStateStarting, proto.SpawnReasonNoSignal, widget.SessionWaiting, false, widget.SessionNoteNoSignal},
+		{proto.SpawnStateFailed, proto.SpawnReasonLaunchFailed, widget.SessionError, false, widget.SessionNoteLaunchFailed},
+		// A tui child: a turn over is news like an exit, a failed one an error,
+		// and Esc in the pane the user's own doing.
+		{proto.SpawnStateIdle, "", widget.SessionIdle, true, widget.SessionNoteNone},
+		{proto.SpawnStateIdle, proto.SpawnReasonTurnFailed, widget.SessionError, true, widget.SessionNoteTurnFailed},
+		{proto.SpawnStateInterrupted, proto.SpawnReasonInterrupted, widget.SessionIdle, false, widget.SessionNoteNone},
+		{proto.SpawnStateRunning, proto.SpawnReasonSuspended, widget.SessionRunning, false, widget.SessionNoteNone},
 	} {
 		child.Spawn.State, child.Spawn.Reason = tc.state, tc.reason
 		row := sessionRow(child)
-		if row.State != tc.want || row.Updated != tc.updated {
+		if row.State != tc.want || row.Updated != tc.updated || row.Note != tc.note {
 			t.Fatalf("state=%s reason=%s got=%+v", tc.state, tc.reason, row)
 		}
+	}
+	// "Updated" follows the change: another round of the same idle is no news,
+	// and neither is a finished turn the user has already seen.
+	before := []view.Group{{Sessions: []widget.Session{{Name: "a-child", Child: "auth", State: widget.SessionRunning}}}}
+	one := proto.TmuxSnapshot{Sessions: []proto.TmuxSession{child}}
+	one.Sessions[0].Spawn = &proto.TmuxSpawn{ID: child.Spawn.ID, Parent: "$3", Name: "auth", State: proto.SpawnStateIdle}
+	turned := groupSessions(one, "", before, false, nil)
+	if !turned[0].Sessions[0].Updated {
+		t.Fatal("a child's finished turn is not news")
+	}
+	turned[0].Sessions[0].Updated = false
+	if again := groupSessions(one, "", turned, false, nil); again[0].Sessions[0].Updated {
+		t.Fatal("the same idle again counted as news")
 	}
 	snapshot.Sessions = []proto.TmuxSession{child}
 	groups = groupSessions(snapshot, "", nil, false, nil)
@@ -98,6 +124,7 @@ func TestSpawnSessionRowsAndGrouping(t *testing.T) {
 		t.Fatal("orphan did not return to own directory")
 	}
 	// A stale exec SessionStart must not override the authoritative state.
+	child.Spawn.State, child.Spawn.Reason = proto.SpawnStateFailed, proto.SpawnReasonLaunchFailed
 	row := sessionRow(child)
 	h := newHarness(t)
 	h.a.showStatus(&row, agentStatus{state: proto.StateIdle, kind: proto.AgentCodex})
