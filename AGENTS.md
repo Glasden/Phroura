@@ -30,9 +30,11 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | 路径 | 内容 |
 |---|---|
 | `cmd/phroura/` | 终端应用入口，目标平台 windows/amd64。`rsrc_windows_amd64.syso` 是应用图标，由 `scripts/appicon/build.py` 生成，不要手改 |
+| `cmd/phroura/e2e/` | 正式终端在 Windows 上的场景：连接、部署、恢复标签、预览、权限卡片、隐私值、断线重连。连专用的服务器账号，账号里没有 `~/.phroura-e2e` 就拒绝运行；怎么准备、怎么跑见它的 `doc.go` |
 | `cmd/phroura-helper/` | helper 入口，目标平台 linux/amd64、linux/arm64，`CGO_ENABLED=0`；部署到服务器后叫 `phroura` |
 | `cmd/drive/` | mygo automation socket 的命令行客户端（元素树、等文字、点击、输入、截图），手动驱动 `-e2e` 构建和参考界面窗口；和被驱动的程序在同一台 Windows 上运行 |
 | `internal/drive/` | automation 的客户端库：元素树、选择器、输入、截图，以及起被测程序（独立的 socket、收集日志、关窗）。`cmd/drive` 和 e2e 场景都用它 |
+| `internal/drive/drivetest/` | 场景的步骤（等日志、等元素、点击、按键、失败时留下截图和元素树），两处 e2e 场景共用 |
 | `internal/proto/` | 通道 A/B 的消息类型、错误码、NDJSON 编解码。协议在代码里只有这一份实现 |
 | `internal/sshx/` | 单次 SSH 拨号：读 `~/.ssh/config`、ssh-agent、known_hosts、keepalive、口令缓存，错误分成可重试和不可重试（`Retryable`） |
 | `internal/conn/` | 连接管理：首次连接与断线重连的状态机、退避、停止条件（ADR-0005）。不依赖界面，重连后的恢复由调用方做 |
@@ -69,7 +71,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `python3 scripts/icons/build.py` | 改了 `internal/ui/icons/names.txt` 或 `brands.txt` 后重新生成图标（只用标准库）；测试会查产物和名单是否一致 |
 | `python3 scripts/appicon/build.py` | 改了 `internal/ui/appicon/` 的 SVG 后重新生成应用图标（要先装固定版本的 CairoSVG，见脚本开头） |
 | `PHROURA_SHOTS=docs/screens go test ./internal/ui/view -run 'TestReferenceScreens/.*/(dark\|light)-zh-Hans'` | 界面有意改动后刷新 `docs/screens/` 的参考截图，看过再提交（DESIGN §12） |
-| `bash scripts/build-windows.sh [-e2e]` | 终端的 Windows 产物（`phroura.exe`、`ghostty-vt.dll`）到 `dist/phroura/`；`-e2e` 带上 automation 插件和 `drive.exe`，本机数据放在 `Phroura E2E` 名下、不碰已安装的终端，`-data <目录>` 再换到指定目录 |
+| `bash scripts/build-windows.sh [-e2e]` | 终端的 Windows 产物（`phroura.exe`、`ghostty-vt.dll`）到 `dist/phroura/`；`-e2e` 带上 automation 插件、`drive.exe` 和场景 `e2e.exe`，本机数据放在 `Phroura E2E` 名下、不碰已安装的终端，`-data <目录>` 再换到指定目录。场景在桌面会话里、那个目录下跑：`e2e.exe -test.v -config <ssh_config> -host <别名>` |
 | `bash scripts/build-view-e2e.sh` | 参考界面的 Windows 窗口（`view-e2e.exe -e2e.screen <画面> [-e2e.term]`）和它的场景 `e2e.exe` 到 `dist/view-e2e/`。在桌面会话里、那个目录下跑 `e2e.exe -test.v`，做 DESIGN §12 第 4 级的检查；跑的时候别碰窗口 |
 
 ## 验证阶梯
