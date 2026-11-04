@@ -136,6 +136,36 @@ func TestRequestsDoNotTakeOver(t *testing.T) {
 	w.FocusOn("the collapse button", isCollapse)
 }
 
+// TestImageZoomKeys opens the full-window image view with the focus in a real
+// terminal, as an image the user opens by a link in it does: the keys are the
+// view's while it shows, Ctrl+C above all, an interrupt in the terminal, and
+// the focus goes back to the terminal as it closes (DESIGN §9.11.4).
+func TestImageZoomKeys(t *testing.T) {
+	trigger := filepath.Join(t.TempDir(), "zoom")
+	w := open(t, "image-tab", "-e2e.term", "-e2e.zoom", trigger)
+	w.FocusOn("the terminal", isTerm)
+	closeButton := func(n drive.Node) bool { return n.Label == tx.ImageZoomClose() }
+
+	mark := w.App.Mark()
+	if err := os.WriteFile(trigger, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w.WaitLog(mark, "enlarged the image")
+	w.FocusOn("the view's close button", closeButton)
+
+	mark = w.App.Mark()
+	w.Key("Ctrl+C")
+	w.WaitLog(mark, fmt.Sprintf("action kind=%d", view.DoImageCopy))
+	w.Key("Ctrl+S")
+	w.WaitLog(mark, fmt.Sprintf("action kind=%d", view.DoFileDownload))
+	w.NoLog(mark, "terminal key", "the view's keys reached the terminal")
+
+	w.Key("Escape")
+	w.Gone("the view", drive.ByLabel(tx.ImageZoomClose()))
+	w.FocusOn("the terminal", isTerm)
+	w.NoLog(mark, "terminal key", "the view's Esc reached the terminal")
+}
+
 // TestScreens captures every reference screen, dark and light, in the
 // window with the system's fonts and scaling, under -out's screens with
 // the names of docs/screens, for a person to compare. It checks nothing

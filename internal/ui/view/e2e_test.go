@@ -42,6 +42,7 @@ var (
 	e2eLocale  = flag.String("e2e.locale", "zh-Hans", "the interface's language")
 	e2eTerm    = flag.Bool("e2e.term", false, "a real terminal, running a program that prints the keys it reads, in place of the drawn one")
 	e2eInject  = flag.String("e2e.inject", "", "a file whose appearance adds a request of the shown session")
+	e2eZoom    = flag.String("e2e.zoom", "", "a file whose appearance enlarges the image of the chosen tab")
 	e2eAnimate = flag.Bool("e2e.animate", false, "keep animations on")
 	e2eList    = flag.Bool("e2e.list", false, "print the reference screens' names, one a line, and exit")
 	e2eTabs    = flag.Int("e2e.tabs", 0, "this many more terminal tabs, as many as overflow the bar")
@@ -184,6 +185,12 @@ func showScreen() error {
 				r.ID = fmt.Sprintf("injected-%d", len(m.Pending))
 				m.Pending = append(m.Pending, r)
 				log.Printf("injected request %s: drawer %d", r.ID, m.drawerMode())
+			})
+		}
+		if *e2eZoom != "" {
+			go watchInject(win, *e2eZoom, func() {
+				m.ZoomImage(m.Right.Tabs[m.Right.Chosen].ID)
+				log.Printf("enlarged the image")
 			})
 		}
 	})
