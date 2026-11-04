@@ -301,6 +301,9 @@ func TestPermissionCard(t *testing.T) {
 		other = "https://example.org"
 	)
 	r := newRig(t)
+	// The activity fills the pane and tells what became of each request.
+	// TestCardOverTheFolder is the card over a tab.
+	r.quietRight()
 	w := r.connect(session)
 	shown := w.checkedTab()
 	w.FocusOn("the terminal", isTerm(session))
@@ -358,6 +361,7 @@ func TestPermissionCard(t *testing.T) {
 // terminal and the helper leave on the server.
 func TestSecret(t *testing.T) {
 	r := newRig(t)
+	r.quietRight() // the activity fills the pane, to tell the value was given
 	w := r.connect(session)
 	name := "E2E_TOKEN_" + strings.ToUpper(unique())
 	value := "e2e-sentinel-" + unique()
