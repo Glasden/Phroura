@@ -121,6 +121,7 @@ func fileApp(t *testing.T, f *fileServer) (*App, *fakePlatform, *connection) {
 	t.Helper()
 	p := &fakePlatform{}
 	a := New(Options{Platform: p})
+	quietRight(a)
 	ctx, cancel := context.WithCancel(a.ctx)
 	c := &connection{ctx: ctx, cancel: cancel, files: fileClient(t, f)}
 	a.current, a.connections = c, []*connection{c}

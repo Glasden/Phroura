@@ -34,6 +34,9 @@ type agentStatus struct {
 	// another conversation comes from an internal thread of the agent's,
 	// not from the session.
 	hooked []agentProcess
+	// cwd is the directory the agent's hook last said it works in, cleaned,
+	// "" when none did: the worktree the session follows (ADR-0014).
+	cwd string
 }
 
 // agentProcess is an agent process by its origin (protocol §5.2).
@@ -96,10 +99,11 @@ func (a *App) applyStatus(s chana.Status) {
 			}
 			row.Icon, row.Status, row.Title = icons.SquareTerminal, "", ""
 		})
+		a.requestAutoCheck(name)
 		a.AfterFrame()
 		return
 	}
-	st := agentStatus{state: p.State, message: p.Message, id: prev.id, kind: prev.kind, at: a.now(), hooked: prev.hooked}
+	st := agentStatus{state: p.State, message: p.Message, id: prev.id, kind: prev.kind, at: a.now(), hooked: prev.hooked, cwd: prev.cwd}
 	if p.State == proto.StateIdle {
 		st.idleSince = st.at
 		if had && prev.state == proto.StateIdle && !prev.idleSince.IsZero() {
@@ -118,6 +122,9 @@ func (a *App) applyStatus(s chana.Status) {
 			}
 		}
 		a.addHookRoot(st.kind, p.Agent.TranscriptPath)
+		if dir := cleanServerPath(p.Agent.CWD); dir != "" {
+			st.cwd = dir
+		}
 		if p.Agent.TranscriptPath != "" && proc.pid != 0 && !slices.Contains(st.hooked, proc) {
 			st.hooked = append(slices.Clone(st.hooked), proc)
 			if len(st.hooked) > maxHooked {
@@ -148,6 +155,7 @@ func (a *App) applyStatus(s chana.Status) {
 	if st.id != "" && (p.State == proto.StateIdle || a.conversationTitle(st) == "") {
 		a.historySoon()
 	}
+	a.requestAutoCheck(name)
 	a.AfterFrame()
 }
 

@@ -126,6 +126,7 @@ func newHarness(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{p: &fakePlatform{}}
 	h.a = New(Options{Host: "it", Session: "ph-app-1", Platform: h.p})
+	quietRight(h.a)
 	// The harness drives a window past its first connection: the tab bar
 	// and the terminal, not the start page.
 	h.a.m.Start = false

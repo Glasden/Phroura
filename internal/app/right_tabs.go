@@ -20,6 +20,9 @@ type rightTabState struct {
 	// Source metadata for the Unassigned list (DESIGN §9.11.7).
 	agent, dir string
 	at         time.Time
+	// auto: opened by automatic showing and not touched by the user since,
+	// so that more of it may take the tab's place (ADR-0014).
+	auto bool
 }
 
 func (s *rightTabState) tabState() *rightTabState { return s }
@@ -130,10 +133,14 @@ func (a *App) clearSessionRightTabs(owner string) {
 	if a.rightSession == owner {
 		a.m.Right = view.RightPane{Chosen: -1}
 	}
+	a.dropAuto(owner)
 }
 
 func (a *App) clearRightTabs() {
 	for id := range a.rightTabs {
 		a.destroyRightTab(id)
+	}
+	for name := range a.autos {
+		a.dropAuto(name)
 	}
 }

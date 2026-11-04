@@ -408,6 +408,7 @@ func (a *App) checkFileChange(tab *fileTab, c *connection, named bool) {
 func (a *App) filesDisconnected(c *connection) {
 	a.browsesDisconnected(c)
 	a.diffsDisconnected(c)
+	a.autosDisconnected(c)
 	for _, registered := range a.rightTabs {
 		if tab, ok := registered.(*fileTab); ok && tab.connection == c {
 			tab.generation++

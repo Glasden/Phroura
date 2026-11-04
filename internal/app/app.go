@@ -191,6 +191,8 @@ type App struct {
 	grantsSynced                 bool
 	appliedIgnoredPorts          []int
 	notifications                map[string]notificationGroup
+	autos                        map[string]*sessionAuto // UI thread: automatic showing, by session (ADR-0014)
+	autoSeen                     string                  // UI thread: the session last looked at for being shown
 	// inAppNotices are the merge groups of agents' notifications shown in
 	// the window, by session.
 	inAppNotices map[string]notificationGroup
@@ -354,6 +356,7 @@ func (a *App) AfterFrame() {
 	a.syncTitle()
 	a.syncPortPreviews()
 	a.syncTabMemory()
+	a.syncAutoShow()
 }
 
 // editSession changes the row of the session named name, if it has one.
@@ -624,7 +627,7 @@ func (a *App) do(action view.Action) {
 		a.browseProject(action.Dir)
 	case view.DoBrowseGo, view.DoBrowseOpen, view.DoBrowseTermDir, view.DoBrowseRefresh:
 		a.browseAction(action)
-	case view.DoBrowseChanges, view.DoDownload, view.DoOpenChanges, view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffAll:
+	case view.DoBrowseChanges, view.DoDownload, view.DoOpenChanges, view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffWorktree, view.DoDiffAll:
 		a.changesAction(action)
 	case view.DoRevealDownload:
 		a.revealDownload(action.Path)
@@ -706,6 +709,7 @@ func (a *App) do(action view.Action) {
 		}
 		delete(a.m.Ended, action.Session)
 	case view.DoCloseTab:
+		a.noteDiffClosed(action.Tab)
 		a.destroyRightTab(action.Tab)
 	case view.DoPinTab, view.DoUnpinTab, view.DoCloseOtherTabs:
 		a.tabMenu(action)

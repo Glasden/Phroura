@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"path"
 	"slices"
 	"strings"
@@ -38,6 +39,12 @@ type diffTab struct {
 	// tab merged late hands over its target only when it is the newer.
 	openSeq, chosenSeq uint64
 	filter             string // repository-relative agent path filter
+	// fallback is the directory to list instead if requestRepo turns out not
+	// to be in a repository, before anything was listed (ADR-0014).
+	fallback string
+	// plain: opened by "Changes" or by itself, which ask nothing of a tab
+	// they merge into.
+	plain bool
 }
 
 func (tab *diffTab) stopTimer() {
@@ -68,9 +75,14 @@ func (tab *diffTab) release(_ *App) {
 	tab.diff.Poll = 0
 }
 
-func (a *App) chooseDiffTab(tab *diffTab) {
+// selectDiffTab chooses tab in its pane, leaving the pane as it is.
+func (a *App) selectDiffTab(tab *diffTab) {
 	right := a.rightPane(tab.owner)
 	right.Chosen = slices.IndexFunc(right.Tabs, func(t view.RightTab) bool { return t.ID == tab.id })
+}
+
+func (a *App) chooseDiffTab(tab *diffTab) {
+	a.selectDiffTab(tab)
 	a.m.Panes.RightHidden = false
 }
 
@@ -89,6 +101,7 @@ func (a *App) openDiffTab(owner, dir, target, base string, staged, agent bool) (
 		if tab, ok := a.rightTabs[model.ID].(*diffTab); ok && (tab.diff.Repo == dir || tab.requestRepo == dir) {
 			if !agent {
 				base, staged = tab.diff.Base, tab.diff.Staged
+				tab.auto = false
 			}
 			if agent && model.Pinned && (tab.diff.Base != base || tab.diff.Staged != staged) {
 				return nil, proto.Errorf(proto.CodeNotReady, "the diff view is pinned")
@@ -119,11 +132,8 @@ func (a *App) openDiffTab(owner, dir, target, base string, staged, agent bool) (
 			return tab, nil
 		}
 	}
-	a.diffSeq++
-	tab := &diffTab{rightTabState: rightTabState{id: a.nextTab("d", &a.nextDiff), owner: owner}, requestRepo: dir,
-		target: target, targetPending: true, diff: &view.Diff{State: view.DiffLoading, Base: base, Staged: staged, Chosen: -1},
-		openSeq: a.diffSeq, chosenSeq: a.diffSeq}
-	if err := a.registerRightTab(tab, view.RightTab{ID: tab.id, Kind: view.TabDiff, Agent: agent, Title: path.Base(dir), Diff: tab.diff}); err != nil {
+	tab, err := a.newDiffTab(owner, dir, target, base, staged, agent)
+	if err != nil {
 		return nil, err
 	}
 	if !agent {
@@ -135,18 +145,37 @@ func (a *App) openDiffTab(owner, dir, target, base string, staged, agent bool) (
 	return tab, nil
 }
 
+// newDiffTab registers a tab on dir, a clean server path, choosing nothing
+// and listing nothing yet.
+func (a *App) newDiffTab(owner, dir, target, base string, staged, agent bool) (*diffTab, error) {
+	a.diffSeq++
+	tab := &diffTab{rightTabState: rightTabState{id: a.nextTab("d", &a.nextDiff), owner: owner}, requestRepo: dir,
+		target: target, targetPending: true, diff: &view.Diff{State: view.DiffLoading, Base: base, Staged: staged, Chosen: -1},
+		openSeq: a.diffSeq, chosenSeq: a.diffSeq}
+	if err := a.registerRightTab(tab, view.RightTab{ID: tab.id, Kind: view.TabDiff, Agent: agent, Title: path.Base(dir), Diff: tab.diff}); err != nil {
+		return nil, err
+	}
+	return tab, nil
+}
+
 func (a *App) changesAction(act view.Action) {
 	switch act.Kind {
 	case view.DoOpenChanges:
-		_, dir := a.groupOf(a.m.Shown)
-		if a.m.Shown != "" {
-			a.openDiff(a.m.Shown, dir, "")
+		if a.m.Shown == "" {
+			return
+		}
+		_, group := a.groupOf(a.m.Shown)
+		dir := a.sessionWorkDir(a.m.Shown)
+		tab, err := a.openDiffTab(a.m.Shown, dir, "", "HEAD", false, false)
+		if err == nil && !tab.listed {
+			tab.fallback, tab.plain = group, true
 		}
 	case view.DoBrowseChanges, view.DoDownload:
 		tab, _ := a.rightTabs[act.Tab].(*browseTab)
 		if tab == nil {
 			return
 		}
+		tab.auto = false
 		if act.Kind == view.DoDownload {
 			a.downloadFile(act.Path)
 			return
@@ -165,7 +194,7 @@ func (a *App) changesAction(act view.Action) {
 			}
 		}
 		a.openDiff(tab.owner, dir, act.Path)
-	case view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffAll:
+	case view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffWorktree, view.DoDiffAll:
 		tab, _ := a.rightTabs[act.Tab].(*diffTab)
 		if tab == nil {
 			return
@@ -184,6 +213,7 @@ func (a *App) changesAction(act view.Action) {
 		if act.Kind != view.DoDiffRetry {
 			a.diffSeq++
 			tab.chosenSeq = a.diffSeq
+			tab.auto = false
 		}
 		switch act.Kind {
 		case view.DoDiffChoose:
@@ -203,6 +233,8 @@ func (a *App) changesAction(act view.Action) {
 			tab.next = time.Time{}
 			tab.stopTimer()
 			a.requestDiff(tab)
+		case view.DoDiffWorktree:
+			a.switchDiffWorktree(tab, act.Path)
 		case view.DoDiffAll:
 			tab.filter = ""
 			if tab.listed {
@@ -352,12 +384,30 @@ func (a *App) startDiff(tab *diffTab) {
 		if err == nil && !serverPath(result.Root) {
 			err = proto.Errorf(proto.CodeInternalError, "invalid repository root")
 		}
+		var worktrees []view.DiffWorktree
+		if err == nil {
+			// The chooser's; without it the head shows the branch as before.
+			listed, cancelList := context.WithTimeout(c.ctx, chanb.CallTimeout)
+			defer cancelList()
+			if r, listErr := serve.GitWorktrees(listed, proto.GitWorktreesParams{Repo: result.Root}); listErr == nil {
+				worktrees = diffWorktrees(cleanWorktrees(r))
+			}
+		}
 		a.o.Platform.Post(func() {
 			if a.rightTabs[tab.id] != tab || tab.generation != generation || !a.live(c) {
 				return
 			}
 			tab.busy = false
 			if err != nil {
+				if isNotFound(err) && !tab.listed && tab.fallback != "" && tab.fallback != repo {
+					tab.requestRepo, tab.fallback = tab.fallback, ""
+					tab.pending, tab.next = true, time.Time{}
+					a.startDiff(tab)
+					return
+				}
+				if isNotFound(err) && tab.listed {
+					a.checkDiffRepo(tab, c)
+				}
 				if !tab.listed {
 					tab.diff.State = diffError(err)
 				}
@@ -377,6 +427,9 @@ func (a *App) startDiff(tab *diffTab) {
 				}
 				tab.last, tab.listed = result, true
 				tab.diff.Repo, tab.diff.Branch, tab.diff.Truncated, tab.diff.State = result.Root, result.Branch, result.Truncated, view.DiffReady
+				if worktrees != nil {
+					tab.diff.Worktrees = worktrees
+				}
 				for i := range a.rightPane(tab.owner).Tabs {
 					model := &a.rightPane(tab.owner).Tabs[i]
 					if model.ID == tab.id {
@@ -400,7 +453,8 @@ func (a *App) mergeDiff(tab *diffTab, root string) bool {
 		}
 		pane := a.rightPane(tab.owner)
 		selected := pane.Chosen >= 0 && pane.Chosen < len(pane.Tabs) && pane.Tabs[pane.Chosen].ID == tab.id
-		if tab.targetPending && tab.openSeq > existing.chosenSeq {
+		existing.auto = existing.auto && tab.auto
+		if tab.targetPending && !tab.plain && tab.openSeq > existing.chosenSeq {
 			existing.chosenSeq = tab.openSeq
 			existing.target, existing.targetPending = tab.target, true
 			existing.diff.Base, existing.diff.Staged, existing.filter = tab.diff.Base, tab.diff.Staged, tab.filter
@@ -410,12 +464,95 @@ func (a *App) mergeDiff(tab *diffTab, root string) bool {
 		}
 		a.destroyRightTab(tab.id)
 		if selected {
-			a.chooseDiffTab(existing)
+			a.selectDiffTab(existing)
 		}
 		a.requestDiff(existing)
 		return true
 	}
 	return false
+}
+
+func diffWorktrees(r proto.GitWorktreesResult) []view.DiffWorktree {
+	out := make([]view.DiffWorktree, 0, len(r.Worktrees))
+	for _, w := range r.Worktrees {
+		entry := view.DiffWorktree{Path: w.Path, Branch: w.Branch, Changes: -1}
+		if w.Head != nil {
+			entry.Head = *w.Head
+		}
+		if w.Changes != nil {
+			entry.Changes = max(0, *w.Changes)
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+// switchDiffWorktree shows another worktree of the repository, in the tab
+// already on it or else in this one (§9.8): the user's choice from the head.
+func (a *App) switchDiffWorktree(tab *diffTab, root string) {
+	if !serverPath(root) {
+		return
+	}
+	root = path.Clean(root)
+	if root == tab.diff.Repo || !slices.ContainsFunc(tab.diff.Worktrees, func(w view.DiffWorktree) bool { return w.Path == root }) {
+		return
+	}
+	for _, model := range a.rightPane(tab.owner).Tabs {
+		if other, ok := a.rightTabs[model.ID].(*diffTab); ok && other != tab && (other.diff.Repo == root || other.requestRepo == root) {
+			other.auto = false
+			a.chooseDiffTab(other)
+			a.requestDiff(other)
+			return
+		}
+	}
+	a.retargetDiff(tab, root)
+}
+
+// retargetDiff turns the tab to the worktree at root, as if newly opened on
+// it. The worktrees stay for the chooser until the listing replaces them.
+func (a *App) retargetDiff(tab *diffTab, root string) {
+	tab.release(a)
+	tab.requestRepo, tab.fallback, tab.plain = root, "", false
+	tab.listed, tab.last = false, proto.GitChangesResult{}
+	tab.dirty, tab.dirtyAll = nil, false
+	tab.target, tab.targetPending, tab.filter = "", false, ""
+	tab.bodyPath, tab.bodyStaged = "", false
+	d := tab.diff
+	d.Repo, d.Branch, d.Filter, d.Truncated = "", "", "", false
+	d.State, d.Files, d.Chosen, d.Body = view.DiffLoading, nil, -1, view.DiffBody{}
+	right := a.rightPane(tab.owner)
+	for i := range right.Tabs {
+		if right.Tabs[i].ID == tab.id {
+			right.Tabs[i].Title = path.Base(root)
+		}
+	}
+	a.requestDiff(tab)
+}
+
+// checkDiffRepo finds out whether the tab's worktree is gone after a listing
+// said not_found, which a base that no longer resolves says too.
+func (a *App) checkDiffRepo(tab *diffTab, c *connection) {
+	root, generation := tab.diff.Repo, tab.generation
+	if c.files == nil {
+		return
+	}
+	a.worker(func() {
+		ctx, cancel := context.WithTimeout(c.ctx, fileReadTimeout)
+		defer cancel()
+		_, err := c.files.Stat(ctx, root)
+		a.o.Platform.Post(func() {
+			if !a.live(c) || a.rightTabs[tab.id] != tab || tab.generation != generation || tab.diff.Repo != root || !errors.Is(err, fsx.ErrNotFound) {
+				return
+			}
+			for _, w := range tab.diff.Worktrees {
+				if w.Path != root {
+					a.retargetDiff(tab, w.Path)
+					return
+				}
+			}
+			tab.listed, tab.diff.State = false, view.DiffNotRepo
+		})
+	})
 }
 
 func diffBuffers(p string, result proto.GitFileVersionsResult) (*editor.Buffer, *editor.Buffer, int) {

@@ -368,6 +368,9 @@ func (s *Shell) restoreLayout() {
 	if l.Right > 0 {
 		p.Right = l.Right
 	}
+	if l.DiffList > 0 {
+		p.DiffList = l.DiffList
+	}
 	p.LeftHidden, p.RightHidden = l.LeftHidden, l.RightHidden
 	s.layout = layoutOf(*p)
 }
@@ -386,7 +389,7 @@ func (s *Shell) saveLayout() {
 }
 
 func layoutOf(p widget.Panes) localstate.Layout {
-	return localstate.Layout{Left: p.Left, Right: p.Right, LeftHidden: p.LeftHidden, RightHidden: p.RightHidden}
+	return localstate.Layout{Left: p.Left, Right: p.Right, DiffList: p.DiffList, LeftHidden: p.LeftHidden, RightHidden: p.RightHidden}
 }
 
 func (s *Shell) changeState(change func(*localstate.State)) {

@@ -555,6 +555,7 @@ func (a *App) renameView(old, name string) {
 	if a.rightSession == old {
 		a.rightSession = name
 	}
+	a.renameAuto(old, name)
 	delete(a.rights, old)
 	a.rights[name] = &right
 	if a.rightSession == name {

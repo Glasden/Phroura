@@ -27,6 +27,7 @@ func (a *App) tabMenu(action view.Action) {
 	case view.DoCloseOtherTabs:
 		for _, tab := range slices.Clone(right.Tabs) {
 			if tab.ID != action.Tab && !tab.Pinned {
+				a.noteDiffClosed(tab.ID)
 				a.destroyRightTab(tab.ID)
 			}
 		}

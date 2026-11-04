@@ -34,6 +34,30 @@ type diffServe struct {
 	watches                   []proto.FSWatchParams
 	unwatches                 []string
 	servers                   []*proto.Conn
+	// worktrees answers git.worktrees, nil for method_not_found as a helper
+	// that does not have it would. Runs on the server's goroutine.
+	worktrees func(repo string) (proto.GitWorktreesResult, error)
+	looks     []string
+	// changesFor answers git.changes in place of result, by directory.
+	changesFor func(repo string) (proto.GitChangesResult, error)
+}
+
+func (f *diffServe) setWorktrees(fn func(repo string) (proto.GitWorktreesResult, error)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.worktrees = fn
+}
+
+func (f *diffServe) setResult(result proto.GitChangesResult, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.result, f.changesErr = result, err
+}
+
+func (f *diffServe) worktreeLooks() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.looks)
 }
 
 func (f *diffServe) dial(context.Context) (io.ReadWriteCloser, error) {
@@ -54,11 +78,27 @@ func (f *diffServe) dial(context.Context) (io.ReadWriteCloser, error) {
 			f.mu.Lock()
 			f.changes = append(f.changes, p)
 			result, err, gate := f.result, f.changesErr, f.changesGate
+			if f.changesFor != nil {
+				result, err = f.changesFor(p.Repo)
+			}
 			f.mu.Unlock()
 			if gate != nil {
 				<-gate
 			}
 			return result, err
+		case proto.MethodGitWorktrees:
+			var p proto.GitWorktreesParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.looks = append(f.looks, p.Repo)
+			fn := f.worktrees
+			f.mu.Unlock()
+			if fn == nil {
+				return nil, proto.Errorf(proto.CodeMethodNotFound, "unsupported")
+			}
+			return fn(p.Repo)
 		case proto.MethodGitFileVersions:
 			var p proto.GitFileVersionsParams
 			if err := r.Decode(&p); err != nil {

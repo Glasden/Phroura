@@ -89,6 +89,7 @@ func (a *App) openBrowseTab(owner, dir, selectName string, user bool) (*browseTa
 	if user {
 		right.Chosen = slices.IndexFunc(right.Tabs, func(t view.RightTab) bool { return t.ID == tab.id })
 		a.m.Panes.RightHidden = false
+		tab.auto = false
 	}
 	if selectName != "" {
 		tab.browse.Select = selectName
@@ -312,6 +313,9 @@ func (a *App) browseAction(act view.Action) {
 	tab, _ := a.rightTabs[act.Tab].(*browseTab)
 	if tab == nil {
 		return
+	}
+	if act.Kind != view.DoBrowseRefresh {
+		tab.auto = false
 	}
 	switch act.Kind {
 	case view.DoBrowseGo:
