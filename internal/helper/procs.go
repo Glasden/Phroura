@@ -66,9 +66,9 @@ func (tree processTree) agent(pid int) *proto.PaneAgent {
 				continue
 			}
 			visited[pid] = true
-			kind := agentKind(process.comm, "")
+			kind := agentKind(process.comm, nil)
 			if kind == "" {
-				kind = agentKind(process.comm, readCmdline(path.Join(tree.root, strconv.Itoa(pid), "cmdline")))
+				kind = agentKind(process.comm, readArgv(path.Join(tree.root, strconv.Itoa(pid), "cmdline")))
 			}
 			if kind != "" {
 				return &proto.PaneAgent{Kind: kind, PID: pid}

@@ -13,8 +13,8 @@ type claudeAgent struct{}
 
 func (claudeAgent) Kind() string { return proto.AgentClaude }
 
-func (claudeAgent) MatchProcess(comm, cmdline string) bool {
-	return comm == "claude" || strings.Contains(cmdline, "@anthropic-ai/claude-code")
+func (claudeAgent) MatchProcess(comm, target string) bool {
+	return comm == "claude" || strings.Contains(target, "@anthropic-ai/claude-code")
 }
 
 func (claudeAgent) FindTranscripts(s *sessionScan, root string, since time.Time) {

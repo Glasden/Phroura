@@ -12,9 +12,10 @@ type agentAdapter interface{ Kind() string }
 
 type processRecognizer interface {
 	agentAdapter
-	// comm is the kernel name (<= 15 bytes); cmdline is NUL->space joined,
-	// or empty when unreadable. Matching is pure.
-	MatchProcess(comm, cmdline string) bool
+	// comm is the kernel name (<= 15 bytes); target is what the process
+	// runs (runTarget), empty when asked about the name alone. Matching is
+	// pure.
+	MatchProcess(comm, target string) bool
 }
 
 type hookSource uint8

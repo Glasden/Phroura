@@ -238,12 +238,14 @@ origin 由 helper 从自身环境计算，**只在 hello 中发送一次**。会
 
 agent 识别规则（实现可扩展，至少包含）：
 
-| kind | 匹配条件（进程名或 cmdline） |
+| kind | 匹配条件（进程名或运行目标） |
 |---|---|
-| `claude` | 进程名为 `claude`，或 argv[0]、argv[1] 含 `@anthropic-ai/claude-code`（不扫后面的参数：子 agent 的 prompt 可能在 argv 里） |
+| `claude` | 进程名为 `claude`，或运行目标含 `@anthropic-ai/claude-code` |
 | `codex` | 进程名为 `codex` 或以 `codex-` 开头 |
-| `gemini` | 进程名为 `gemini`，或 argv[0]、argv[1] 含 `@google/gemini-cli` |
+| `gemini` | 进程名为 `gemini`，或运行目标含 `@google/gemini-cli` |
 | `pi` | 进程名为 `pi` |
+
+先按进程名认，所有 agent 都不匹配时才看运行目标。运行目标是 argv[0] 加上解释器跑的脚本，也就是第一个不以 `-` 开头的参数；`--` 之后的、含空白的（如 `sh -c` 的命令）不算。别的参数都不看：子 agent 的 prompt 可能在 argv 里（ADR-0016），提到别的 agent 不能改变它的 kind。
 
 沿父进程链向上最多走 32 层，遇到 tmux server 或 pid 1 停止。
 

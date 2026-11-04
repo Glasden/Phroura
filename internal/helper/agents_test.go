@@ -180,16 +180,33 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 			t.Errorf("unsupported hook %s = %+v, %v", kind, p, err)
 		}
 	}
-	for _, tc := range []struct{ comm, cmdline, want string }{
-		{"codex", "@anthropic-ai/claude-code", proto.AgentClaude},
-		{"codex", "@google/gemini-cli", proto.AgentCodex},
-		{"node", "@anthropic-ai/claude-code @google/gemini-cli", proto.AgentClaude},
-		{"pi", "", proto.AgentPi},
-		{"node", "pi", ""},
-		{"pi-other", "", ""},
+	const claudeScript = "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"
+	const geminiScript = "/usr/lib/node_modules/@google/gemini-cli/dist/index.js"
+	for _, tc := range []struct {
+		comm string
+		argv []string
+		want string
+	}{
+		{"pi", nil, proto.AgentPi},
+		{"pi-other", nil, ""},
+		{"node", []string{"node", "pi"}, ""},
+		// An interpreter is the agent its script is, flags or not.
+		{"node", []string{"node", claudeScript}, proto.AgentClaude},
+		{"node", []string{"node", "--no-warnings", geminiScript, "--yolo"}, proto.AgentGemini},
+		// A prompt in the arguments is data (ADR-0016): the name decides,
+		// and an interpreter's script is all that is read after it.
+		{"codex", []string{"codex", "fix @anthropic-ai/claude-code"}, proto.AgentCodex},
+		{"codex", []string{"codex", "@anthropic-ai/claude-code"}, proto.AgentCodex},
+		{"codex", []string{"codex", "--no-daemon", "--", "@google/gemini-cli"}, proto.AgentCodex},
+		{"claude", []string{"claude", "--", "@google/gemini-cli"}, proto.AgentClaude},
+		{"node", []string{"node", geminiScript, "--", "@anthropic-ai/claude-code"}, proto.AgentGemini},
+		{"node", []string{"node", "/opt/tool.js", "@anthropic-ai/claude-code"}, ""},
+		{"node", []string{"node", "--", "@anthropic-ai/claude-code"}, ""},
+		// So is the command of a shell, whose child is looked at on its own.
+		{"bash", []string{"bash", "-c", "tool run @anthropic-ai/claude-code"}, ""},
 	} {
-		if got := agentKind(tc.comm, tc.cmdline); got != tc.want {
-			t.Errorf("agentKind(%q, %q) = %q, want %q", tc.comm, tc.cmdline, got, tc.want)
+		if got := agentKind(tc.comm, tc.argv); got != tc.want {
+			t.Errorf("agentKind(%q, %q) = %q, want %q", tc.comm, tc.argv, got, tc.want)
 		}
 	}
 	if spec, _ := proto.LookupAgent(proto.AgentGemini); !reflect.DeepEqual(spec, proto.AgentSpec{Kind: proto.AgentGemini}) {

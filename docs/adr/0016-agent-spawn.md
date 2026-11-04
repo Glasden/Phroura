@@ -144,7 +144,7 @@ worktree 由 skill 建好再传 `--cwd`：helper 的 git 全是只读的（不�
 - 不变量 4 多一个受限例外，落地时改 AGENTS.md 和 DESIGN 原则 3，由新的 `TestAutoSplitDoesNotTakeFocus`、`TestSpawnNeverChangesLayoutByDefault` 守着。`setup_codex_rules_test.go` 的禁止名单加上 spawn、close、`__spawn`。
 - 落地时要改 DESIGN：§2.2（自动并排和窄窗格）、§5.3（`no_signal` 是窑红的一种新用法）、§9.2（子会话的左栏行和归属）、§9.3（卡片的"允许并并排"）、§9.13（确认卡片的批量形式）、§11.2（权限分组加 spawn 和"自动并排"开关）、§11.4（预设编辑器）。
 - 采纳时在 ADR-0011 的状态和索引里注明放行表的收录标准被本 ADR 部分取代。
-- agent 识别不能再扫整条 cmdline：`claudeAgent.MatchProcess` 对 `@anthropic-ai/claude-code` 的匹配现在看全部参数，子 agent 的 prompt 进了 argv 后，提到这个包名的 Codex 会被认成 Claude。只看 argv[0]、argv[1]，gemini 同理。
+- agent 识别不再扫整条 cmdline：子 agent 的 prompt 进了 argv 后，提到 `@anthropic-ai/claude-code` 的 Codex 会被认成 Claude。现在先按进程名认，都不匹配才看 argv[0] 和解释器跑的脚本（protocol §5.2）。
 - 用户自己写的包装器（固定了 `--disable hooks`、用独立配置目录的那种）只能作 `exec` 预设。预设命令是原样执行的，包装器自带的参数不能重复传。并行启动有竞态的包装器，在 `--batch` 下会随机失败，这要用户修自己的脚本。
 - 不带 `--yolo` 的 Codex 在每个新 worktree 都会弹目录信任框，子 agent 卡住等用户点。这是 Codex 的规则，Phroura 不绕过，只把会话标出来；要免这个框由预设命令自己处理。
 - 左栏多了子会话，要有回收：`phroura close <id>`、会话行上的关闭；结果目录在结束 24 小时后清理（protocol §6.11）。

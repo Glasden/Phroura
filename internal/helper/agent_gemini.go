@@ -10,6 +10,6 @@ type geminiAgent struct{}
 
 func (geminiAgent) Kind() string { return proto.AgentGemini }
 
-func (geminiAgent) MatchProcess(comm, cmdline string) bool {
-	return comm == "gemini" || strings.Contains(cmdline, "@google/gemini-cli")
+func (geminiAgent) MatchProcess(comm, target string) bool {
+	return comm == "gemini" || strings.Contains(target, "@google/gemini-cli")
 }

@@ -64,7 +64,7 @@ func findAgent(procRoot string, pid int) (agent *proto.AgentOrigin, shared bool)
 		}
 		// An unreadable cmdline reads as empty: comm can still match.
 		argv := readArgv(path.Join(dir, "cmdline"))
-		if kind := agentKind(comm, strings.TrimSpace(strings.Join(argv, " "))); kind != "" {
+		if kind := agentKind(comm, argv); kind != "" {
 			cwd, err := os.Readlink(path.Join(dir, "cwd"))
 			if err != nil {
 				cwd = ""
@@ -77,14 +77,47 @@ func findAgent(procRoot string, pid int) (agent *proto.AgentOrigin, shared bool)
 	return nil, false
 }
 
-// agentKind returns the kind of agent a process is (§5.2), or "".
-func agentKind(comm, cmdline string) string {
-	for _, a := range capable[processRecognizer]() {
-		if a.MatchProcess(comm, cmdline) {
+// agentKind returns the kind of agent a process is (§5.2), or "". The name
+// decides first: a process named after one agent is that agent, whatever
+// its arguments say.
+func agentKind(comm string, argv []string) string {
+	recognizers := capable[processRecognizer]()
+	for _, a := range recognizers {
+		if a.MatchProcess(comm, "") {
 			return a.Kind()
 		}
 	}
+	if target := runTarget(argv); target != "" {
+		for _, a := range recognizers {
+			if a.MatchProcess(comm, target) {
+				return a.Kind()
+			}
+		}
+	}
 	return ""
+}
+
+// runTarget returns what a process runs: its program and, for an interpreter
+// like node, the script, which is the first argument that is not a flag.
+// The rest is data, and may be a prompt that names another agent (ADR-0016),
+// so it is not looked at. Nor is an argument with a space in it, like the
+// command of "sh -c", and nothing after "--".
+func runTarget(argv []string) string {
+	if len(argv) == 0 {
+		return ""
+	}
+	for _, arg := range argv[1:] {
+		if arg == "--" {
+			break
+		}
+		if !strings.HasPrefix(arg, "-") {
+			if strings.ContainsAny(arg, " \t\n") {
+				break
+			}
+			return argv[0] + " " + arg
+		}
+	}
+	return argv[0]
 }
 
 // readStat returns the name and the parent of a process from its
@@ -110,12 +143,6 @@ func readStat(name string) (comm string, ppid int, ok bool) {
 		return "", 0, false
 	}
 	return s[open+1 : end], ppid, true
-}
-
-// readCmdline returns the command line of a process from its
-// /proc/<pid>/cmdline, arguments joined by spaces; "" when unreadable.
-func readCmdline(name string) string {
-	return strings.TrimSpace(strings.Join(readArgv(name), " "))
 }
 
 // readArgv returns the arguments of a process from its /proc/<pid>/cmdline,
