@@ -71,7 +71,7 @@ Waiting is not failing: exit code 5 never means it stopped. A killed `join` does
 **A child in mode `tui` can wait for something only the user can give.** `join` writes one line on stderr and goes on waiting. Tell the user which session to look at; do not close it and start another.
 
 - `approval`: it asks for a permission. It stays this way through a long command after the user approves, so read it as a hint.
-- `no_signal`: 60 seconds in, it has not started the task. It is probably stuck on a startup dialog, a folder it does not trust, hooks not approved, or a conversation still open in another pane. Phroura does not answer those for it.
+- `no_signal`: 60 seconds in, it has not started the task. It is probably stuck on a startup dialog, a launcher asking which account to use, a folder it does not trust, hooks not approved, or a conversation still open in another pane. Phroura does not answer those for it.
 
 **Turns in mode `tui`.** `join` gives the first turn, the task you sent, even when the user has typed more in the pane since; `--turn N` gives a later one. A reply it already gave stays yours after the child exits or is closed. Two lines on stderr qualify a reply: subagents were still running when the turn ended, so their results are not in it; or background tasks were still running, so it may be interim, and another `join` reads the latest.
 
