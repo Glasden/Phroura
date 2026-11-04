@@ -45,6 +45,8 @@ func (r *rig) spawnPresets() {
 			codex("hangs", "does not answer", "sleep 600", ""),
 			codex("quick", "needs no card inside the repository", replyCommand, "auto"),
 			codex("off", "switched off", replyCommand, "disabled"),
+			{"tui", "claude", "tui", `"$HOME/e2e/fake-tui.sh"`, "a stand-in for an interface", ""},
+			{"stuck", "claude", "tui", `"$HOME/e2e/stuck-tui.sh"`, "held up before its first prompt", ""},
 		},
 	})
 	if err != nil {
