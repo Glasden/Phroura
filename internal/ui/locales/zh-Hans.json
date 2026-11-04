@@ -491,6 +491,10 @@
   "imageCaption": "{width} × {height} · {size} · {format} · {zoom}%",
   "imageTooLarge": "图片太大，不显示 · {size}",
   "imageFailed": "没能显示这张图片",
+  "imageZoom": "放大预览",
+  "imageCopy": "复制图片",
+  "imageZoomClose": "关闭图片",
+  "imageZoomHint": "Ctrl+C 复制 · Ctrl+S 下载 · Esc 关闭",
   "browseHome": "主目录",
   "browseTermDir": "跳到终端当前目录",
   "browseRefresh": "刷新",
@@ -653,6 +657,8 @@
   "settingsAutoBrowseNote": "会话第一次显示、右栏还是空的时候，在右栏打开它所在项目的文件夹。",
   "settingsAutoChanges": "产生变更时显示变更预览",
   "settingsAutoChangesNote": "文件有新改动时打开变更标签。正在看你自己打开的内容时，只在旁边打开，不切换。",
+  "settingsAutoZoomImage": "打开图片时自动放大预览",
+  "settingsAutoZoomImageNote": "你打开的图片直接铺满窗口。agent 打开的图片留在标签里，第一次点开这个标签时才放大。",
   "previewWrap": "长行自动换行",
   "settingsPreviewWrapNote": "用于文件查看器和变更预览。关掉时长行横向滚动。",
   "settingsReconnectTitle": "断线重连",
@@ -833,5 +839,7 @@
   "noticeUploadPath": "服务器上的路径含控制字符，没有写入",
   "@noticeUploadPath": {"description": "Toast: a file uploaded but its path holds control characters, which typing would run as keys."},
   "noticeUploadNoImage": "剪贴板里没有图片",
+  "noticeImageCopied": "已复制图片",
+  "noticeImageCopyFailed": "复制图片失败",
   "@noticeUploadNoImage": {"description": "Toast: the command palette's upload found no image."}
 }

@@ -55,6 +55,7 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 					rp.Inbox = inbox && chosen == len(rp.Tabs)
 					if !rp.Inbox {
 						rp.Chosen = chosen
+						m.PickedTab(rp.Tabs[chosen])
 					}
 				}
 				// The Unassigned tab is not movable, and stays last.

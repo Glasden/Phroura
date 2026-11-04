@@ -152,6 +152,22 @@ func imageModel(t testing.TB, l lang, now time.Time) *Model {
 	return m
 }
 
+// wideImageModel shows a wide screenshot in its tab, which leaves it small.
+func wideImageModel(t testing.TB, l lang, now time.Time) *Model {
+	m := mainModel(t, l, now, false)
+	data := testPNG(t, 2560, 1080)
+	bmp, err := ui.DecodeBitmap(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Right.Tabs = append(m.Right.Tabs, RightTab{ID: "image-wide", Kind: TabImage, Title: "dashboard.png", Image: &Image{
+		Path: "/home/dev/atlas-web/e2e/shots/dashboard.png", Root: "/home/dev/atlas-web", State: FileLoaded,
+		Format: "png", Width: 2560, Height: 1080, Size: int64(len(data)), Bitmap: bmp,
+	}})
+	m.Right.Chosen = len(m.Right.Tabs) - 1
+	return m
+}
+
 var fileScreens = []screen{
 	{name: "file-code", w: 1440, h: 900, model: fileModel,
 		want: func(tx locales.Messages) []string {

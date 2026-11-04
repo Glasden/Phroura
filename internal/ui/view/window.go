@@ -50,6 +50,7 @@ func Window(c *ui.Context, m *Model) {
 	sessionDialogs(c, t, m)
 	connDialogsView(c, t, m)
 	commandPalette(c, t, m)
+	imageZoom(c, t, m)
 	windowShortcuts(c, m)
 	tx := locales.In(c.Locale())
 	if widget.ConfirmDialog(c, &m.Closing, widget.Confirm{
@@ -471,6 +472,10 @@ func noticeText(tx locales.Messages, notice Notice) string {
 		return tx.NoticeUploadPath()
 	case NoticeUploadNoImage:
 		return tx.NoticeUploadNoImage()
+	case NoticeImageCopied:
+		return tx.NoticeImageCopied()
+	case NoticeImageCopyFailed:
+		return tx.NoticeImageCopyFailed()
 	case NoticeNewCommand:
 		return tx.NoticeNewCommand()
 	case NoticeNewUnavailable:

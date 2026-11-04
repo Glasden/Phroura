@@ -99,6 +99,9 @@ const (
 	NoticeUploadOffline
 	NoticeUploadPath
 	NoticeUploadNoImage
+	// The user copied an image (§9.11.4), or that failed.
+	NoticeImageCopied
+	NoticeImageCopyFailed
 )
 
 // Notice is a toast the app asks the view to show (§9.6).
@@ -197,6 +200,8 @@ type Model struct {
 	Activity []Activity
 	Pending  []Request
 	Drawer   Drawer
+	// zoom is the full-window image view (§9.11.4).
+	zoom imageZoomState
 
 	Ports      []Port
 	Tunnels    []Tunnel
@@ -1005,8 +1010,9 @@ type Settings struct {
 	// AutoBrowse opens a project's folder in a session's empty right
 	// island as it first shows, AutoChanges the Changes tab as files
 	// change (§9.11.8, ADR-0014). PreviewWrap wraps long lines in the file
-	// viewer and the changes (§9.11.3).
-	AutoBrowse, AutoChanges, PreviewWrap bool
+	// viewer and the changes (§9.11.3). AutoZoomImage shows an image the
+	// user opens in the full-window view at once (§9.11.4).
+	AutoBrowse, AutoChanges, PreviewWrap, AutoZoomImage bool
 	// AutoReconnect, MaxRetry (the longest wait between retries, in
 	// seconds, 5–300) and GiveUp (an index of GiveUps) are ADR-0005's.
 	AutoReconnect bool
@@ -1346,6 +1352,7 @@ const (
 	DoFileDiff     // show the file's change in a diff tab
 	DoFilePart     // read the other end of a long file than it shows
 	DoFileDownload // save a copy of the file on this machine, where the user chooses
+	DoImageCopy    // put the image, as it shows, on the clipboard (§9.11.4)
 	// The file browser (§9.11.5), for Tab.
 	DoBrowseGo      // show directory Path
 	DoBrowseOpen    // open Path: a file in its tab, a directory here

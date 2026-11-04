@@ -431,6 +431,7 @@ func activityRow(c *ui.Context, t *theme.Tokens, m *Model, a Activity) {
 			mono(c, t, clock(c.Locale(), a.Time), t.Type.Caption, t.Color.TextMuted)
 			if tab >= 0 && widget.Button(c, widget.Secondary, tx.ActivityShow()).Clicked() {
 				m.Right.Chosen = tab
+				m.PickedTab(m.Right.Tabs[tab])
 				m.collapseDrawer(c)
 			}
 		})

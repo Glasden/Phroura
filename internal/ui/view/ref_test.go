@@ -32,6 +32,22 @@ type screen struct {
 }
 
 var screens = []screen{
+	// A wide screenshot in its tab, small, and over the whole window
+	// (§9.11.4), a request waiting behind it.
+	{name: "image-tab", w: 1440, h: 900, model: wideImageModel,
+		want: func(tx locales.Messages) []string {
+			return []string{"dashboard.png", tx.ImageFit(), tx.ImageActual()}
+		}},
+	{name: "image-zoom", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := wideImageModel(t, l, now)
+			m.Pending = []Request{tunnelRequest(l, now)}
+			m.ZoomImage("image-wide")
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{"dashboard.png", tx.ImageFit(), tx.ImageActual(), tx.ImageCopy(), tx.FileDownload(), tx.ImageZoomHint(), tx.DrawerPending(1)}
+		}},
 	{name: "main-peek", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model { return mainModel(t, l, now, true) },
 		want: func(tx locales.Messages) []string {

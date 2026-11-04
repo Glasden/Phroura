@@ -194,22 +194,29 @@ func fileHead(c *ui.Context, t *theme.Tokens, m *Model, id, p, root, link string
 	tx := locales.In(c.Locale())
 	ui.Row(c).Height(36).Shrink(0).Padding(0, theme.Space(1.5), 0, theme.Space(3.5)).Gap(theme.Space(.5)).
 		AlignItems(ui.Center).Children(func() {
-		dir, base := shownPath(p, root)
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
-			if dir != "" {
-				mono(c, t, dir, t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
-			}
-			mono(c, t, base, t.Type.Small, t.Color.Text).FontWeight(theme.Medium).Shrink(0).MaxWidth(320)
-			if link != "" {
-				mono(c, t, " → "+textsafe.MiddlePath(link, 48), t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
-			}
-		})
+		headPath(c, t, p, root, link)
 		extra()
 		if widget.IconButton(c, icons.Copy, tx.FileCopyPath(), widget.Compact()).Clicked() {
 			c.WriteClipboard(p)
 		}
 		if widget.IconButton(c, icons.FolderSearch, tx.FileReveal(), widget.Compact()).Clicked() {
 			m.do(Action{Kind: DoFileReveal, Tab: id, Path: p})
+		}
+	})
+}
+
+// headPath is a viewer header's path: from the project when it is in it,
+// its directory muted and its name in Text, a symlink's target after it. It
+// takes the room the header leaves.
+func headPath(c *ui.Context, t *theme.Tokens, p, root, link string) {
+	dir, base := shownPath(p, root)
+	ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
+		if dir != "" {
+			mono(c, t, dir, t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
+		}
+		mono(c, t, base, t.Type.Small, t.Color.Text).FontWeight(theme.Medium).Shrink(0).MaxWidth(320)
+		if link != "" {
+			mono(c, t, " → "+textsafe.MiddlePath(link, 48), t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
 		}
 	})
 }
@@ -292,24 +299,24 @@ func fileKind(tx locales.Messages, kind string) string {
 	return tx.FileKindOther()
 }
 
-// imageView builds an image's tab (§9.11.4): the header with Fit and 100%,
-// the image on Stage over a light checkerboard where it is transparent,
-// and its caption.
+// imageView builds an image's tab (§9.11.4): the header with Fit and 100%
+// and the button enlarging it, the image on Stage over a light checkerboard
+// where it is transparent, and its caption. Fitted, a click on the stage
+// enlarges it; at 100% the pointer drags it.
 func imageView(c *ui.Context, t *theme.Tokens, m *Model, id string, im *Image) {
 	tx := locales.In(c.Locale())
 	act := func(k ActionKind) { m.do(Action{Kind: k, Tab: id, Path: im.Path}) }
+	im.Seen = true
 	shown := im.State == FileLoaded && im.Bitmap != nil
 	fileHead(c, t, m, id, im.Path, im.Root, "", func() {
 		if !shown {
 			return
 		}
-		mode := 0
-		if im.Actual {
-			mode = 1
-		}
-		if widget.Segmented(c, &mode, []string{tx.ImageFit(), tx.ImageActual()}).Margin(0, theme.Space(1)).Changed() {
-			im.Actual = mode == 1
+		if imageModes(c, tx, &im.Actual) {
 			im.pan = ui.Point{}
+		}
+		if widget.IconButton(c, icons.Maximize, tx.ImageZoom(), widget.Compact()).Clicked() {
+			m.ZoomImage(id)
 		}
 	})
 	if !shown {
@@ -324,6 +331,40 @@ func imageView(c *ui.Context, t *theme.Tokens, m *Model, id string, im *Image) {
 		fileState(c, t, m, id, st, "", im.Failure, im.Size, act)
 		return
 	}
+	imageChange(c, t, tx, im, act)
+	stage, img, zoom := imageStage(c, t, im, im.Actual, &im.pan)
+	if !im.Actual {
+		stage.Cursor(ui.CursorPointer).Label(tx.ImageZoom())
+		if stage.Clicked() {
+			m.ZoomImage(id)
+		}
+	}
+	imageMenu(c, stage, m, id, im, false)
+	if img.Valid() {
+		imageMenu(c, img, m, id, im, false)
+	}
+	ui.Row(c).Height(28).Shrink(0).Padding(0, theme.Space(4)).AlignItems(ui.Center).Children(func() {
+		imageCaption(c, t, tx, im, zoom)
+	})
+}
+
+// imageModes builds the control between Fit and 100%, and reports whether
+// it changed *actual.
+func imageModes(c *ui.Context, tx locales.Messages, actual *bool) bool {
+	mode := 0
+	if *actual {
+		mode = 1
+	}
+	if !widget.Segmented(c, &mode, []string{tx.ImageFit(), tx.ImageActual()}).Margin(0, theme.Space(1)).Changed() {
+		return false
+	}
+	*actual = mode == 1
+	return true
+}
+
+// imageChange is the notice under an image's header that its file changed
+// or went away.
+func imageChange(c *ui.Context, t *theme.Tokens, tx locales.Messages, im *Image, act func(ActionKind)) {
 	switch im.Change {
 	case FileChanged:
 		strip(c, t, icons.Info, t.Color.Info, tx.FileChanged(clock(c.Locale(), im.ChangedAt)), func() {
@@ -334,39 +375,97 @@ func imageView(c *ui.Context, t *theme.Tokens, m *Model, id string, im *Image) {
 	case FileRemoved:
 		strip(c, t, icons.Info, t.Color.Info, tx.FileRemoved(), nil)
 	}
+}
+
+// imageCaption is the line under an image: its size in pixels and in bytes,
+// its format and the zoom it shows at.
+func imageCaption(c *ui.Context, t *theme.Tokens, tx locales.Messages, im *Image, zoom int) {
+	w, h := im.Bitmap.Size()
+	text(c, tx.ImageCaption(w, h, size(c.Locale(), im.Size), strings.ToUpper(im.Format), zoom), t.Type.Caption, t.Color.TextMuted)
+}
+
+// imagePad is the room between a fitted image and its stage.
+var imagePad = theme.Space(4)
+
+// imageStage builds the stage showing im's bitmap, fitted to it, which only
+// makes it smaller, or at 100%, as large as its pixels and centered, where
+// the pointer drags it by *pan within the stage. It returns the stage, the
+// image at 100%, which takes the pointer from the stage (none when fitted),
+// and the zoom it shows at.
+func imageStage(c *ui.Context, t *theme.Tokens, im *Image, actual bool, pan *ui.Point) (ui.Element, ui.Element, int) {
 	w, h := im.Bitmap.Size()
 	checker := im.Format != "jpeg" && im.Format != "bmp"
 	stage := ui.Box(c.Key("stage")).Grow(1).Shrink(1).MinHeight(0).Margin(0, theme.Space(2.5)).
 		Radius(t.Radius.Lg).Background(t.Color.Stage).Border(1, t.Color.Hairline).Clip()
-	zoom := 100
-	if im.Actual {
-		// At 100% the image is as large as its pixels, centered, and the
-		// pointer drags it within the stage.
+	if actual {
 		b := stage.Bounds()
 		dx, dy := max(float32(w)-b.W, 0)/2, max(float32(h)-b.H, 0)/2
+		var img ui.Element
 		stage.Center().Children(func() {
-			ui.Box(c.Key("actual")).Size(float32(w), float32(h)).Shrink(0).
-				Draggable(&im.pan, ui.DraggableOptions{Bounds: &ui.Rect{X: -dx, Y: -dy, W: 2 * dx, H: 2 * dy}, Rigid: true}).
+			img = ui.Box(c.Key("actual")).Size(float32(w), float32(h)).Shrink(0).
+				Draggable(pan, ui.DraggableOptions{Bounds: &ui.Rect{X: -dx, Y: -dy, W: 2 * dx, H: 2 * dy}, Rigid: true}).
 				Draw(func(p *ui.Painter, r ui.Rect) { paintImage(p, t, im.Bitmap, r, checker) })
-		})
-	} else {
-		pad := theme.Space(4)
-		if b := stage.Bounds(); b.W > 0 && b.H > 0 {
-			zoom = int(min(1, (b.W-2*pad)/float32(w), (b.H-2*pad)/float32(h)) * 100)
-		}
-		stage.Padding(pad).Draw(func(p *ui.Painter, r ui.Rect) {
-			r = ui.Rect{X: r.X + pad, Y: r.Y + pad, W: r.W - 2*pad, H: r.H - 2*pad}
-			s := min(1, r.W/float32(w), r.H/float32(h))
-			if s <= 0 {
-				return
+			if dx > 0 || dy > 0 {
+				img.Cursor(ui.CursorGrab)
 			}
-			dw, dh := float32(w)*s, float32(h)*s
-			paintImage(p, t, im.Bitmap, ui.Rect{X: r.X + (r.W-dw)/2, Y: r.Y + (r.H-dh)/2, W: dw, H: dh}, checker)
 		})
+		return stage, img, 100
 	}
-	ui.Row(c).Height(28).Shrink(0).Padding(0, theme.Space(4)).AlignItems(ui.Center).Children(func() {
-		text(c, tx.ImageCaption(w, h, size(c.Locale(), im.Size), strings.ToUpper(im.Format), zoom), t.Type.Caption, t.Color.TextMuted)
+	zoom := 100
+	if b := stage.Bounds(); b.W > 0 && b.H > 0 {
+		zoom = int(min(1, (b.W-2*imagePad)/float32(w), (b.H-2*imagePad)/float32(h)) * 100)
+	}
+	stage.Padding(imagePad).Draw(func(p *ui.Painter, r ui.Rect) {
+		if d := fittedImage(r, w, h); d.W > 0 {
+			paintImage(p, t, im.Bitmap, d, checker)
+		}
 	})
+	return stage, ui.Element{}, zoom
+}
+
+// fittedImage is where an image of w×h pixels shows fitted in a stage at r:
+// empty when the stage has no room.
+func fittedImage(r ui.Rect, w, h int) ui.Rect {
+	r = ui.Rect{X: r.X + imagePad, Y: r.Y + imagePad, W: r.W - 2*imagePad, H: r.H - 2*imagePad}
+	s := min(1, r.W/float32(w), r.H/float32(h))
+	if s <= 0 {
+		return ui.Rect{}
+	}
+	dw, dh := float32(w)*s, float32(h)*s
+	return ui.Rect{X: r.X + (r.W-dw)/2, Y: r.Y + (r.H-dh)/2, W: dw, H: dh}
+}
+
+// imageMenu gives stage the menu of what can be done with the image shown
+// (§9.16): enlarging it from its tab, copying and downloading it, copying
+// its path, showing it in the file browser. In the full-window view (zoomed)
+// items name their keys, and showing it in the browser closes that view.
+func imageMenu(c *ui.Context, stage ui.Element, m *Model, id string, im *Image, zoomed bool) {
+	tx := locales.In(c.Locale())
+	var items []widget.MenuItem
+	var acts []func()
+	add := func(it widget.MenuItem, f func()) {
+		items = append(items, it)
+		acts = append(acts, f)
+	}
+	send := func(k ActionKind) func() {
+		return func() { m.do(Action{Kind: k, Tab: id, Path: im.Path}) }
+	}
+	copyKey, downloadKey := "", ""
+	if zoomed {
+		copyKey, downloadKey = "Ctrl+C", "Ctrl+S"
+	} else {
+		add(widget.MenuItem{Icon: icons.Maximize, Label: tx.ImageZoom()}, func() { m.ZoomImage(id) })
+	}
+	add(widget.MenuItem{Icon: icons.ClipboardCopy, Label: tx.ImageCopy(), Shortcut: copyKey}, send(DoImageCopy))
+	add(widget.MenuItem{Icon: icons.Download, Label: tx.FileDownload(), Shortcut: downloadKey}, send(DoFileDownload))
+	add(widget.MenuItem{Icon: icons.Copy, Label: tx.FileCopyPath()}, func() { c.WriteClipboard(im.Path) })
+	add(widget.MenuItem{Icon: icons.FolderSearch, Label: tx.FileReveal()}, func() {
+		m.zoom.open = false
+		send(DoFileReveal)()
+	})
+	if j := widget.ContextMenu(c, stage, items); j >= 0 {
+		acts[j]()
+	}
 }
 
 // checkerCell is the side of the checkerboard's squares, in DIPs.

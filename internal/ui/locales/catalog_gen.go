@@ -7660,6 +7660,66 @@ func (msgs Messages) ImageFailed() string {
 	return Catalog.Format(msgs.locale, "imageFailed", nil)
 }
 
+// ImageZoom says "Enlarge image"
+// in the language the app shows.
+//
+// Button and menu item in an image tab: show the image over the whole
+// window.
+func ImageZoom() string { return In(i18n.Locale()).ImageZoom() }
+
+// ImageZoom says "Enlarge image"
+// in the language of msgs.
+//
+// Button and menu item in an image tab: show the image over the whole
+// window.
+func (msgs Messages) ImageZoom() string {
+	return Catalog.Format(msgs.locale, "imageZoom", nil)
+}
+
+// ImageCopy says "Copy image"
+// in the language the app shows.
+//
+// Button and menu item: put the image on the clipboard.
+func ImageCopy() string { return In(i18n.Locale()).ImageCopy() }
+
+// ImageCopy says "Copy image"
+// in the language of msgs.
+//
+// Button and menu item: put the image on the clipboard.
+func (msgs Messages) ImageCopy() string {
+	return Catalog.Format(msgs.locale, "imageCopy", nil)
+}
+
+// ImageZoomClose says "Close image"
+// in the language the app shows.
+//
+// Button closing the image shown over the whole window.
+func ImageZoomClose() string { return In(i18n.Locale()).ImageZoomClose() }
+
+// ImageZoomClose says "Close image"
+// in the language of msgs.
+//
+// Button closing the image shown over the whole window.
+func (msgs Messages) ImageZoomClose() string {
+	return Catalog.Format(msgs.locale, "imageZoomClose", nil)
+}
+
+// ImageZoomHint says "Ctrl+C copy · Ctrl+S download · Esc close"
+// in the language the app shows.
+//
+// Hint at the bottom right of the image shown over the whole window: its
+// keys.
+func ImageZoomHint() string { return In(i18n.Locale()).ImageZoomHint() }
+
+// ImageZoomHint says "Ctrl+C copy · Ctrl+S download · Esc close"
+// in the language of msgs.
+//
+// Hint at the bottom right of the image shown over the whole window: its
+// keys.
+func (msgs Messages) ImageZoomHint() string {
+	return Catalog.Format(msgs.locale, "imageZoomHint", nil)
+}
+
 // BrowseHome says "Home folder"
 // in the language the app shows.
 //
@@ -10068,6 +10128,36 @@ func (msgs Messages) SettingsAutoChangesNote() string {
 	return Catalog.Format(msgs.locale, "settingsAutoChangesNote", nil)
 }
 
+// SettingsAutoZoomImage says "Enlarge images when opening them"
+// in the language the app shows.
+//
+// Settings, General: switch. An image the user opens shows over the whole
+// window at once.
+func SettingsAutoZoomImage() string { return In(i18n.Locale()).SettingsAutoZoomImage() }
+
+// SettingsAutoZoomImage says "Enlarge images when opening them"
+// in the language of msgs.
+//
+// Settings, General: switch. An image the user opens shows over the whole
+// window at once.
+func (msgs Messages) SettingsAutoZoomImage() string {
+	return Catalog.Format(msgs.locale, "settingsAutoZoomImage", nil)
+}
+
+// SettingsAutoZoomImageNote says "An image you open fills the window at once. One an agent opens stays in its tab until you first pick that tab."
+// in the language the app shows.
+//
+// Settings, General: note under the switch enlarging images.
+func SettingsAutoZoomImageNote() string { return In(i18n.Locale()).SettingsAutoZoomImageNote() }
+
+// SettingsAutoZoomImageNote says "An image you open fills the window at once. One an agent opens stays in its tab until you first pick that tab."
+// in the language of msgs.
+//
+// Settings, General: note under the switch enlarging images.
+func (msgs Messages) SettingsAutoZoomImageNote() string {
+	return Catalog.Format(msgs.locale, "settingsAutoZoomImageNote", nil)
+}
+
 // PreviewWrap says "Wrap long lines"
 // in the language the app shows.
 //
@@ -12242,4 +12332,32 @@ func NoticeUploadNoImage() string { return In(i18n.Locale()).NoticeUploadNoImage
 // Toast: the command palette's upload found no image.
 func (msgs Messages) NoticeUploadNoImage() string {
 	return Catalog.Format(msgs.locale, "noticeUploadNoImage", nil)
+}
+
+// NoticeImageCopied says "Image copied"
+// in the language the app shows.
+//
+// Toast: the user copied an image to the clipboard.
+func NoticeImageCopied() string { return In(i18n.Locale()).NoticeImageCopied() }
+
+// NoticeImageCopied says "Image copied"
+// in the language of msgs.
+//
+// Toast: the user copied an image to the clipboard.
+func (msgs Messages) NoticeImageCopied() string {
+	return Catalog.Format(msgs.locale, "noticeImageCopied", nil)
+}
+
+// NoticeImageCopyFailed says "Couldn't copy the image"
+// in the language the app shows.
+//
+// Toast: copying an image to the clipboard failed.
+func NoticeImageCopyFailed() string { return In(i18n.Locale()).NoticeImageCopyFailed() }
+
+// NoticeImageCopyFailed says "Couldn't copy the image"
+// in the language of msgs.
+//
+// Toast: copying an image to the clipboard failed.
+func (msgs Messages) NoticeImageCopyFailed() string {
+	return Catalog.Format(msgs.locale, "noticeImageCopyFailed", nil)
 }

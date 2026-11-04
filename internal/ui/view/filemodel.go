@@ -116,7 +116,11 @@ type Image struct {
 	Bitmap     *ui.Bitmap
 	// Actual shows the image at 100% rather than fitted to the tab; the
 	// view owns it.
-	Actual    bool
+	Actual bool
+	// Seen is whether the tab has shown; the view owns it. The first time
+	// the user picks a tab an agent opened, it goes to the full-window view
+	// when AutoZoomImage is on (§9.11.4).
+	Seen      bool
 	Change    FileChange
 	ChangedAt time.Time
 

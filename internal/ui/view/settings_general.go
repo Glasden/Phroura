@@ -94,6 +94,9 @@ func generalSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 				settingsItem(c, t, false, tx.PreviewWrap(), tx.SettingsPreviewWrapNote(), func() {
 					widget.Switch(c, &s.PreviewWrap, "").Label(tx.PreviewWrap())
 				})
+				settingsItem(c, t, false, tx.SettingsAutoZoomImage(), tx.SettingsAutoZoomImageNote(), func() {
+					widget.Switch(c, &s.AutoZoomImage, "").Label(tx.SettingsAutoZoomImage())
+				})
 			})
 		})
 		ui.Column(c).Gap(theme.Space(3)).Children(func() {
