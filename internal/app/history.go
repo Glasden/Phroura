@@ -23,7 +23,26 @@ const (
 	historyLimit  = 500
 	// historyTimeout bounds sessions.list, which reads the agents' files.
 	historyTimeout = 20 * time.Second
+	// listHoldLimit bounds how long the left column waits for the first
+	// list: past it, say while the helper uploads, what is known shows.
+	listHoldLimit = 5 * time.Second
 )
+
+// holdList keeps the left column back after the window's first connection,
+// until the first list (DESIGN §9.13). UI thread.
+func (a *App) holdList() {
+	a.m.ListHeld = true
+	a.listHoldTimer = a.after(listHoldLimit, a.releaseList)
+}
+
+// releaseList shows the left column. UI thread.
+func (a *App) releaseList() {
+	a.m.ListHeld = false
+	if a.listHoldTimer != nil {
+		a.listHoldTimer()
+		a.listHoldTimer = nil
+	}
+}
 
 // loadHistory lists the agents' conversations on c's server (protocol
 // §6.7) and shows them in the left column, each in its project's history.
@@ -40,6 +59,7 @@ func (a *App) listHistory(c *connection, user bool) {
 	}
 	p, ok := historyParams(a.m.Settings.Agents, a.hookRoots, a.now())
 	if !ok {
+		a.releaseList()
 		return
 	}
 	serve := c.serveClient()
@@ -53,6 +73,7 @@ func (a *App) listHistory(c *connection, user bool) {
 		}
 		a.o.Platform.Post(func() {
 			a.historyBusy = false
+			a.releaseList()
 			if !a.live(c) {
 				return
 			}
@@ -117,11 +138,14 @@ func attachHistory(groups []view.Group, list []proto.AgentSession, home string, 
 		byDir[dir] = append(byDir[dir], view.Conversation{Agent: s.Agent, Mark: view.AgentInfoOf(s.Agent).Icon, ID: s.ID,
 			Title: s.Title, Updated: updated})
 	}
+	recent := func(h []view.Conversation) bool {
+		return slices.ContainsFunc(h, func(c view.Conversation) bool { return now.Sub(c.Updated) < historyRecent })
+	}
 	out := make([]view.Group, 0, len(groups)+len(dirs))
 	have := map[string]bool{}
 	for _, g := range groups {
-		if len(g.Sessions) == 0 && g.Dir != "" && len(byDir[g.Dir]) == 0 {
-			// A group of history alone, whose conversations are gone.
+		if len(g.Sessions) == 0 && !recent(byDir[g.Dir]) {
+			// No session left, and no history that gives it a group.
 			continue
 		}
 		g.History = byDir[g.Dir]
@@ -129,11 +153,10 @@ func attachHistory(groups []view.Group, list []proto.AgentSession, home string, 
 		out = append(out, g)
 	}
 	for _, dir := range dirs {
-		h := byDir[dir]
-		if have[dir] || !slices.ContainsFunc(h, func(c view.Conversation) bool { return now.Sub(c.Updated) < historyRecent }) {
+		if have[dir] || !recent(byDir[dir]) {
 			continue
 		}
-		out = append(out, view.Group{Project: projectName(dir, home), Dir: dir, History: h})
+		out = append(out, view.Group{Project: projectName(dir, home), Dir: dir, History: byDir[dir]})
 	}
 	for i := range out {
 		slices.SortStableFunc(out[i].History, func(a, b view.Conversation) int { return b.Updated.Compare(a.Updated) })

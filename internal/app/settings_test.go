@@ -75,7 +75,7 @@ func TestSettingsDefaultsAndProjection(t *testing.T) {
 	}
 	s.Agents[0].Command = "  claude  "
 	s.Agents[0].Resume = "claude --resume {id}"
-	s.Agents[0].Roots = " \n ~/.claude  \n"
+	s.Agents[0].Roots = " \n ~/.claude  \n ~/.claude-profiles/*\n"
 	a := settingsProjection(s).Agents[view.AgentClaude]
 	if a.Command.Present || a.Resume.Present || a.Roots != nil {
 		t.Fatal("equivalent agent defaults not omitted")

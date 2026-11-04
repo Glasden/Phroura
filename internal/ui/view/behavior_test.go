@@ -533,3 +533,28 @@ func TestConnectionRetry(t *testing.T) {
 		})
 	}
 }
+
+// TestListHeldKeepsRowsBack checks that the session list shows nothing while
+// held, then all of it (§9.13), and leaves the rest of the sidebar in place.
+func TestListHeldKeepsRowsBack(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		m.Groups = append(m.Groups, Group{Project: "history-only", Dir: "/srv/history-only",
+			History: []Conversation{{Agent: AgentClaude, ID: "c-1", Title: "t", Updated: now}}})
+		m.ListHeld = true
+		return m
+	})
+	tt.Frame()
+	if tt.HasText("history-only") {
+		t.Fatal("a project shows while the list is held")
+	}
+	if !tt.HasText(tx.SidebarSessions()) {
+		t.Fatalf("the column's header is gone: %q", tt.Texts())
+	}
+	m.ListHeld = false
+	tt.Frame()
+	if !tt.HasText("history-only") {
+		t.Fatalf("no project once released: %q", tt.Texts())
+	}
+}

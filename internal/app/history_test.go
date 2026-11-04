@@ -5,10 +5,12 @@ import (
 	"io"
 	"net"
 	"reflect"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"phroura/internal/conn"
 	"phroura/internal/proto"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/view"
@@ -209,5 +211,169 @@ func TestAttachHistoryDropsEmpty(t *testing.T) {
 	}
 	if g = attachHistory(g, nil, "/home/u", now); len(g) != 0 {
 		t.Errorf("groups %+v", g)
+	}
+}
+
+// TestCloseKeepsHistoryGroups checks the left column as soon as closing a
+// session takes its row away (DESIGN §9.13): already what the next snapshot
+// shows, so a group of history alone neither goes nor comes back with it. A
+// group left with recent history stays; one left with nothing, or only with
+// history too old to give it a group, goes.
+func TestCloseKeepsHistoryGroups(t *testing.T) {
+	now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
+	shell := window(true, pane("%1", "zsh", "", true))
+	f := &fakeServe{
+		snapshot: proto.TmuxSnapshot{Socket: "/tmux", Sessions: []proto.TmuxSession{
+			tmuxSession("ph-web-1", "/home/u/web", 0, shell),
+			tmuxSession("ph-run-1", "/home/u/run", 0, shell),
+			tmuxSession("ph-old-1", "/home/u/old", 0, shell),
+		}},
+		sessions: []proto.AgentSession{
+			conversation("codex", "x-api", "/home/u/api", "", now.Add(-time.Hour)),
+			conversation("codex", "x-run", "/home/u/run", "", now.Add(-time.Hour)),
+			conversation("codex", "x-old", "/home/u/old", "", now.Add(-20*24*time.Hour)),
+		},
+	}
+	a, p := serveApp(t, f)
+	a.now = func() time.Time { return now }
+	until(t, p.drain, func() bool { return len(a.history) == 3 && a.hasRow("ph-web-1") && a.tmuxAvailable })
+	dirs := func() []string {
+		out := []string{}
+		for _, g := range a.m.Groups {
+			out = append(out, g.Dir)
+		}
+		return out
+	}
+	const api, old, run, web = "/home/u/api", "/home/u/old", "/home/u/run", "/home/u/web"
+	if got := dirs(); !slices.Equal(got, []string{api, old, run, web}) {
+		t.Fatalf("before closing: %v", got)
+	}
+	closed := func(name string, want ...string) {
+		t.Helper()
+		a.closeSession(name)
+		until(t, p.drain, func() bool { return !a.hasRow(name) })
+		if got := dirs(); !slices.Equal(got, want) {
+			t.Fatalf("after closing %s: %v, want %v", name, got, want)
+		}
+		if g := a.m.Groups[0]; g.Dir != api || len(g.History) != 1 {
+			t.Fatalf("the group of history alone changed: %+v", g)
+		}
+	}
+	closed("ph-web-1", api, old, run)
+	closed("ph-run-1", api, old, run)
+	if g := a.m.Groups[2]; len(g.Sessions) != 0 || len(g.History) != 1 {
+		t.Fatalf("the group of a closed session keeps its history: %+v", g)
+	}
+	closed("ph-old-1", api, run)
+	a.applyTmux(proto.TmuxSnapshot{Socket: "/tmux"})
+	if got := dirs(); !slices.Equal(got, []string{api, run}) {
+		t.Fatalf("the next snapshot shows otherwise: %v", got)
+	}
+}
+
+// TestHistoryDefaultRootsListProfiles checks that the first list on a
+// server needs no hook to have told of the account switcher's slots
+// (ADR-0006): each keeps conversations the left column should show at once.
+func TestHistoryDefaultRootsListProfiles(t *testing.T) {
+	a, _, _ := deployApp(t, nil)
+	p, ok := historyParams(a.m.Settings.Agents, nil, time.Now())
+	if !ok || !slices.Equal(p.Roots[proto.AgentClaude], []string{"~/.claude", "~/.claude-profiles/*"}) {
+		t.Fatalf("default roots %v", p.Roots)
+	}
+	if p.Validate() != nil {
+		t.Fatalf("default roots do not validate: %+v", p)
+	}
+}
+
+// TestListHeldForFirstList checks that the left column waits for the first
+// list after the first connection (DESIGN §9.13), showing sessions and
+// history's projects together: however that list ends, at the limit if it
+// does not end, once the connection is lost; and that a later connection
+// does not hold back rows the window already shows.
+func TestListHeldForFirstList(t *testing.T) {
+	for _, end := range []string{"listed", "failed", "limit", "connection lost"} {
+		t.Run(end, func(t *testing.T) {
+			a, p, c := deployApp(t, nil)
+			var calls atomic.Int32
+			replies := make(chan error, 1)
+			a.o.ServeDial = func(context.Context) (io.ReadWriteCloser, error) {
+				client, server := net.Pipe()
+				peer := proto.NewConn(server, proto.ConnOptions{First: proto.MethodHello, Handler: func(ctx context.Context, req *proto.Request) (any, error) {
+					switch req.Method {
+					case proto.MethodHello:
+						return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u", Tmux: proto.Tool{Available: true}}, nil
+					case proto.MethodTmuxSubscribe:
+						return proto.TmuxSnapshot{Sessions: []proto.TmuxSession{tmuxSession("ph-web-1", "/home/u/web", 0, window(true, pane("%1", "zsh", "", true)))}}, nil
+					case proto.MethodPortsSubscribe:
+						return proto.PortsSnapshot{}, nil
+					case proto.MethodSessionsList:
+						calls.Add(1)
+						select {
+						case err := <-replies:
+							return proto.SessionsListResult{}, err
+						case <-ctx.Done():
+							return nil, ctx.Err()
+						}
+					}
+					return nil, proto.Errorf(proto.CodeMethodNotFound, "unknown method")
+				}})
+				go peer.Run()
+				return client, nil
+			}
+			var limit func()
+			a.after = func(d time.Duration, fn func()) func() {
+				if d == listHoldLimit {
+					limit = fn
+				}
+				return func() {}
+			}
+			a.onState(conn.State{Kind: conn.Connected})
+			if !a.m.ListHeld || limit == nil {
+				t.Fatalf("not held at the first connection (held %v)", a.m.ListHeld)
+			}
+			a.startServe(c, "/helper")
+			until(t, p.drain, func() bool { return calls.Load() == 1 && a.hasRow("ph-web-1") })
+			if !a.m.ListHeld {
+				t.Fatal("released by the snapshot alone")
+			}
+			switch end {
+			case "listed":
+				replies <- nil
+				until(t, p.drain, func() bool { return !a.historyBusy })
+			case "failed":
+				replies <- proto.Errorf(proto.CodeInternalError, "failed")
+				until(t, p.drain, func() bool { return !a.historyBusy })
+			case "limit":
+				limit()
+			case "connection lost":
+				a.onState(conn.State{Kind: conn.Reconnecting, Attempts: 1})
+			}
+			if a.m.ListHeld {
+				t.Fatal("still held")
+			}
+			a.onState(conn.State{Kind: conn.Connected})
+			if a.m.ListHeld {
+				t.Fatal("held at a later connection")
+			}
+		})
+	}
+}
+
+// TestListNotHeldWithoutList checks that settings with no agent to list
+// do not leave the left column waiting for the limit.
+func TestListNotHeldWithoutList(t *testing.T) {
+	f := &fakeServe{snapshot: proto.TmuxSnapshot{Sessions: []proto.TmuxSession{
+		tmuxSession("ph-web-1", "/home/u/web", 0, window(true, pane("%1", "zsh", "", true))),
+	}}}
+	a, p := serveApp(t, f)
+	a.after = func(time.Duration, func()) func() { return func() {} }
+	a.m.Settings.Agents = []view.Agent{{Kind: proto.AgentGemini}}
+	a.onState(conn.State{Kind: conn.Connected})
+	if !a.m.ListHeld {
+		t.Fatal("not held at the first connection")
+	}
+	until(t, p.drain, func() bool { return !a.m.ListHeld && a.hasRow("ph-web-1") })
+	if got := f.lists(); len(got) != 0 {
+		t.Fatalf("listed %+v", got)
 	}
 }

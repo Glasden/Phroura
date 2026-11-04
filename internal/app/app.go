@@ -181,6 +181,7 @@ type App struct {
 	closing                      map[string]bool             // UI thread: sessions the user is closing, not to be resumable
 	hookRoots                    map[string][]string         // UI thread: sessions.list roots hooks told of, by agent
 	historyTimer                 func()                      // UI thread: cancels a sessions.list to come
+	listHoldTimer                func()                      // UI thread: cancels the limit of Model.ListHeld
 	retryTimer                   func()                      // UI thread: cancels the reconnect countdown
 	retryGeneration              uint64                      // rejects already queued countdown callbacks
 	appliedReconnect             conn.Settings

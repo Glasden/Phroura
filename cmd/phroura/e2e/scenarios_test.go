@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -148,6 +149,93 @@ func TestSessionEnds(t *testing.T) {
 	w.Shown("the terminal again", drive.ByKey(termKey(session)))
 	r.srv.until("the session again", func() bool { return r.srv.hasSession(session) })
 	w.Gone("the session's end", drive.ByLabel(tx.TerminalSessionEnded()))
+}
+
+// TestSessionList checks the left column at both ends of a session's life
+// (DESIGN §9.13). A window's first connection shows all of it at once,
+// including a project with no session whose only conversation is in an
+// account switcher's slot that no hook told of (ADR-0006). Closing a session
+// leaves the other projects in every frame, until and after the next
+// snapshot, and takes away only the project left with nothing.
+func TestSessionList(t *testing.T) {
+	r := newRig(t)
+	// The first connection here may upload the helper, for longer than the
+	// list waits: the one that counts comes after it.
+	r.connect(session).Close()
+
+	const closing = "ph-list-closing"
+	remove := `rm -rf "$HOME/.claude-profiles" "$HOME/e2e-list"`
+	t.Cleanup(func() { _, _, _ = r.srv.run(remove) })
+	r.srv.must(remove + ` && d="$HOME/.claude-profiles/slot/projects/list" && ` +
+		`mkdir -p "$d" "$HOME/e2e-list/only-history" "$HOME/e2e-list/running" "$HOME/e2e-list/closing" && ` +
+		`printf '{"type":"user","cwd":"%s","timestamp":"%s","message":{"role":"user","content":"hello"}}\n' ` +
+		`"$HOME/e2e-list/only-history" "$(date -u +%FT%TZ)" > "$d/e2e-list-conversation.jsonl" && ` +
+		`tmux new-session -d -s ph-list-running -c "$HOME/e2e-list/running" && ` +
+		`tmux new-session -d -s ` + closing + ` -c "$HOME/e2e-list/closing"`)
+
+	projects := []string{"only-history", "running", "closing"}
+	shown := func(tree *drive.Tree) []string {
+		var names []string
+		for _, name := range projects {
+			if len(tree.Find(drive.ByLabel(name))) > 0 {
+				names = append(names, name)
+			}
+		}
+		return names
+	}
+	w := r.start("-host", *testHost, "-session", session)
+	for deadline := time.Now().Add(waitLong); ; {
+		tree, err := w.C.Tree()
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := shown(tree)
+		if len(names) == len(projects) {
+			break
+		}
+		if len(names) > 0 {
+			t.Fatalf("the list came in parts: first only %v", names)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no project in the list")
+		}
+	}
+	w.ready(0, session)
+
+	// Through the row's menu, as the user does: the snapshot alone does not
+	// run what closing a session runs. The … button shows on the row the
+	// pointer is on, at its end, and is part of the row in the element tree.
+	if err := w.C.Hover(sessionRow(closing)); err != nil {
+		t.Fatal(err)
+	}
+	row := w.One(sessionRow(closing))
+	_, y, ok := row.Center()
+	if !ok {
+		t.Fatalf("the row of %s has no place", closing)
+	}
+	w.ClickAt(row.Bounds.X+row.Bounds.Width-row.Bounds.Height/2, y)
+	w.Click(drive.ByLabel(tx.SessionMenuClose()))
+	w.Shown("the confirmation", drive.ByLabel(tx.SessionCloseBody()))
+	w.Click(drive.ByLabel(tx.SessionMenuClose()))
+	// Longer than two of tmux's snapshots: a project gone after the reply
+	// came back with the next one.
+	for start := time.Now(); time.Since(start) < 5*time.Second; {
+		tree, err := w.C.Tree()
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := shown(tree)
+		for _, stays := range projects[:2] {
+			if !slices.Contains(names, stays) {
+				t.Fatalf("closing a session took the project %s away %v after the click, showing %v", stays, time.Since(start), names)
+			}
+		}
+	}
+	w.Gone("the row of the closed session", sessionRow(closing))
+	w.Gone("the project left with nothing", drive.ByLabel("closing"))
+	if r.srv.hasSession(closing) {
+		t.Errorf("%s is still on the server", closing)
+	}
 }
 
 // TestPreview checks an agent opening a preview of a port on the server,

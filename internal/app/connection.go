@@ -230,6 +230,9 @@ func (a *App) onState(s conn.State) {
 		first := !a.connected
 		a.connected = true
 		a.m.Start = false
+		if first {
+			a.holdList()
+		}
 		a.m.Host.State, a.m.Host.Problem = view.ConnConnected, view.ProblemNone
 		a.m.Host.Attempt, a.m.Host.RetryIn = 0, 0
 		for i := range a.m.Groups {
@@ -250,6 +253,7 @@ func (a *App) onState(s conn.State) {
 // disconnect is idempotent: terminal content stays until replacement PTYs open.
 func (a *App) disconnect() {
 	a.leaveSearch()
+	a.releaseList()
 	a.invalidatePermissionRoutes()
 	a.m.Ports, a.m.PortPrompt = nil, 0
 	a.m.Tunnels, a.m.TunnelForm = nil, view.TunnelForm{}

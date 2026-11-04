@@ -145,7 +145,7 @@ func TestSessionStatus(t *testing.T) {
 	a.applyStatus(status("ph-web-1", proto.StateIdle, "claude", "c-2")) // no path: no root
 	timers[0]()
 	until(t, p.drain, func() bool { return len(f.lists()) == 2 && !a.historyBusy })
-	if got := f.lists()[1].Roots["claude"]; !slices.Equal(got, []string{"~/.claude", "/home/u/.claude-profiles/alt"}) {
+	if got := f.lists()[1].Roots["claude"]; !slices.Equal(got, []string{"~/.claude", "~/.claude-profiles/*", "/home/u/.claude-profiles/alt"}) {
 		t.Errorf("claude roots %v", got)
 	}
 }

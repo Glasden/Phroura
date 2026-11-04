@@ -133,6 +133,10 @@ type Model struct {
 	// tabs (§9.14, §9.15): until the window's connection first comes up,
 	// while it is made and when it failed. The status bar tells its state.
 	Start bool
+	// ListHeld keeps the session list back after the first connection until
+	// the server told all of it (§9.13): the sessions and the projects of
+	// history appear together, not one after the other.
+	ListHeld bool
 	// Hosts is the host list of the start page and of the title bar's
 	// switcher (§9.14).
 	Hosts HostList

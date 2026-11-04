@@ -20,7 +20,10 @@ type AgentInfo struct {
 }
 
 var agentInfos = []AgentInfo{
-	{Kind: proto.AgentClaude, Name: "Claude Code", Icon: icons.Claude, Command: "claude", ResumeArgs: "--resume {id}", Roots: "~/.claude", Listed: true, Quick: true},
+	// ~/.claude-profiles/*: an account switcher's slots (ADR-0006). A folder
+	// hooks would tell of only once an agent there reports its state, and
+	// each slot's projects would be missing from the left column till then.
+	{Kind: proto.AgentClaude, Name: "Claude Code", Icon: icons.Claude, Command: "claude", ResumeArgs: "--resume {id}", Roots: "~/.claude\n~/.claude-profiles/*", Listed: true, Quick: true},
 	// --no-daemon: Codex's shared daemon gives hooks and the agent's commands
 	// the first TUI's pane (spikes/04-codex-hooks), so Phroura starts it alone.
 	{Kind: proto.AgentCodex, Name: "Codex", Icon: icons.OpenAI, Command: "codex --no-daemon", ResumeArgs: "resume {id}", Roots: "~/.codex", Listed: true, Quick: true},

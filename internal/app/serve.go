@@ -441,7 +441,8 @@ func (a *App) dropSession(name string) {
 	for i := range a.m.Groups {
 		a.m.Groups[i].Sessions = slices.DeleteFunc(a.m.Groups[i].Sessions, func(s widget.Session) bool { return s.Name == name })
 	}
-	a.m.Groups = slices.DeleteFunc(a.m.Groups, func(g view.Group) bool { return len(g.Sessions) == 0 })
+	// What the next snapshot will show: a project's history keeps its group.
+	a.m.Groups = attachHistory(a.m.Groups, a.history, a.serverHome, a.now())
 	a.mu.Lock()
 	a.tmuxStale = false
 	a.mu.Unlock()

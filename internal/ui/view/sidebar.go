@@ -57,9 +57,10 @@ func sidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 		})
 		ui.Scroll(c).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 			ui.Column(c).Padding(0, room).Gap(theme.Space(.5)).Children(func() {
-				if m.Start {
+				if m.Start || m.ListHeld {
 					// Before the first connection, the sessions are only the
-					// ones asked for at start, not yet the server's.
+					// ones asked for at start, not yet the server's; after
+					// it, only part of them until the first list.
 					return
 				}
 				// The list's items come and go with Motion.List: each group,
