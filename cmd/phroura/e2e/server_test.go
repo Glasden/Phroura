@@ -72,7 +72,7 @@ func dialServer(t *testing.T) *server {
 // what TestHelperDeploy is for.
 func (s *server) reset() {
 	s.t.Helper()
-	s.must(`tmux kill-server 2>/dev/null; rm -rf "$HOME/.phroura/run" "$HOME/.phroura/uploads" "$HOME/.phroura/shots" ` + paneDir + `; mkdir -p ` + paneDir)
+	s.must(`tmux kill-server 2>/dev/null; rm -rf "$HOME/.phroura/run" "$HOME/.phroura/uploads" "$HOME/.phroura/shots" "$HOME/.phroura/spawn" ` + paneDir + `; mkdir -p ` + paneDir)
 }
 
 // run runs a shell command on the server, outside tmux, and returns what it
