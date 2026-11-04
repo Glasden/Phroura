@@ -89,8 +89,15 @@ func TestTerminalOpenLink(t *testing.T) {
 			t.Fatalf("OpenLink delegated %q to the system", text)
 		}
 	}
-	if h.p.externalCalls != 0 || len(h.p.pages) != 0 || len(h.a.rightTabs) != 0 {
-		t.Fatal("discarded or path link had a visible effect")
+	// The folder tab opens by itself once the connection is up, whenever that lands.
+	opened := 0
+	for _, tab := range h.a.rightTabs {
+		if _, folder := tab.(*browseTab); !folder {
+			opened++
+		}
+	}
+	if h.p.externalCalls != 0 || len(h.p.pages) != 0 || opened != 0 {
+		t.Fatalf("discarded or path link had a visible effect: %d external, %d pages, right tabs %v", h.p.externalCalls, len(h.p.pages), h.a.rightTabs)
 	}
 	if !open("HTTPS://User:Secret@EXAMPLE.COM/a?b#c") || h.p.externalCalls != 1 || h.p.external != "https://example.com/a?b#c" {
 		t.Fatalf("external calls = %d, URL = %q", h.p.externalCalls, h.p.external)
