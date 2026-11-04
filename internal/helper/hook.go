@@ -95,6 +95,27 @@ func (c *cli) reportHook(ctx context.Context, parser hookParser, args []string) 
 	if ctx.Err() != nil {
 		return
 	}
+	// Directory and terminal delivery are independent, including filesystem stalls.
+	spawnDone := make(chan struct{})
+	go func() {
+		defer close(spawnDone)
+		defer func() { _ = recover() }()
+		c.recordSpawnHook(parser, source, input, p)
+	}()
+	select {
+	case <-spawnDone:
+	case <-time.After(50 * time.Millisecond):
+	case <-ctx.Done():
+		return
+	}
+	// A slow directory does not hold up the terminal's report, but the process
+	// must not exit before the write either, within the hook's budget.
+	defer func() {
+		select {
+		case <-spawnDone:
+		case <-ctx.Done():
+		}
+	}()
 	s, err := c.connectHook(ctx)
 	if err != nil {
 		var ee *exitError

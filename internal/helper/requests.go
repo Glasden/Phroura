@@ -77,6 +77,13 @@ func (c *cli) requestResult(raw json.RawMessage, asJSON bool) int {
 	if json.Unmarshal(raw, &fields) != nil || fields == nil {
 		return c.fail(errBadAnswer)
 	}
+	if fields["children"] != nil {
+		var r proto.AgentSpawnResult
+		if json.Unmarshal(raw, &r) != nil {
+			return c.fail(errBadAnswer)
+		}
+		return c.printSpawnResult(r, raw, asJSON)
+	}
 	if asJSON {
 		c.printRaw(raw)
 		return proto.ExitOK

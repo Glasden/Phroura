@@ -31,7 +31,7 @@ func TestSetupCodexRulesTemplateAndCommands(t *testing.T) {
 	const want = "# phroura:managed: written by `phroura setup`; `phroura setup --remove` deletes it.\n" +
 		`# Lets phroura's agent commands reach the terminal's socket, which the Codex sandbox blocks.
 prefix_rule(
-    pattern = ["phroura", ["ping", "preview", "open", "diff", "download", "screenshot", "tunnel", "pick", "copy", "notify", "wait", "cancel", "status"]],
+    pattern = ["phroura", ["ping", "preview", "open", "diff", "download", "screenshot", "tunnel", "pick", "copy", "notify", "wait", "cancel", "status", "presets"]],
     decision = "allow",
     justification = "phroura talks to the Phroura terminal over a Unix socket",
 )
@@ -50,7 +50,7 @@ prefix_rule(
 			t.Fatalf("allowed command %s is not implemented: %d %q %q", command, code, out, stderr)
 		}
 	}
-	for _, command := range []string{"secret", "serve", "setup", "hook"} {
+	for _, command := range []string{"secret", "serve", "setup", "hook", "spawn", "close", "__spawn"} {
 		if slices.Contains(codexAllowedCommands, command) {
 			t.Errorf("unsafe allowed command %q", command)
 		}

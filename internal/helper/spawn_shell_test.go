@@ -1,0 +1,411 @@
+package helper
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path"
+	"strings"
+	"testing"
+	"time"
+
+	"phroura/internal/proto"
+)
+
+const spawnTestHelperEnv = "PHROURA_SPAWN_TEST_HELPER"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(spawnTestHelperEnv) == "1" {
+		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr))
+	}
+	os.Exit(m.Run())
+}
+func spawnTestState(e Env, runner tmuxRunner) *serveState {
+	return &serveState{cli: &cli{env: e, stdout: os.Stdout, stderr: &syncWriter{w: os.Stderr}}, tmux: runner, tmuxNudge: make(chan struct{}, 1)}
+}
+func spawnTestLaunch(t *testing.T, e Env, runner tmuxRunner, home, input string) (*serveState, proto.SpawnMeta) {
+	t.Helper()
+	parent := findSession(mustSnapshot(t, runner), "ph-parent")
+	if parent == nil {
+		t.Fatal("missing parent")
+	}
+	s := spawnTestState(e, runner)
+	p := proto.AgentLaunchParams{ID: testSpawnID, Session: "ph-child", CWD: home, Kind: proto.AgentCodex, Preset: "exec", Mode: "exec", Input: input, Prompt: "private-prompt-sentinel", Parent: parent.ID, ParentCreated: parent.Created, ParentName: parent.Name, ParentSocket: runner.socket, Name: "auth", Cols: 80, Rows: 24}
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.launchSpawn(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := spawnDirectory(e, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	var meta proto.SpawnMeta
+	if !spawnJSON(dir, proto.SpawnMetaFile, &meta) {
+		t.Fatal("missing meta")
+	}
+	return s, meta
+}
+func TestSpawnRealShells(t *testing.T) {
+	for _, name := range []string{"bash", "dash", "zsh", "fish"} {
+		t.Run(name, func(t *testing.T) {
+			shell, err := exec.LookPath(name)
+			if err != nil {
+				t.Skip(name + " is unavailable")
+			}
+			for _, scenario := range []string{"zero", "nonzero", "ctrl-c", "kill-session"} {
+				t.Run(scenario, func(t *testing.T) {
+					e, runner, home := privateTmux(t, shell)
+					e.ProcRoot = "/proc"
+					runner.env = e
+					t.Setenv(spawnTestHelperEnv, "1")
+					mustTmux(t, runner, "new-session", "-d", "-s", "ph-parent", "-c", home, "-x", "80", "-y", "24")
+					mustTmux(t, runner, "set-option", "-g", "default-shell", shell)
+					command := `sh -c 'printf answer > "$PHROURA_RESULT_FILE"; exit 0'`
+					want := "exited"
+					if scenario == "nonzero" {
+						command = `sh -c 'exit 7'`
+					}
+					if scenario == "ctrl-c" || scenario == "kill-session" {
+						command = "sleep 60"
+					}
+					if scenario == "ctrl-c" {
+						want = "interrupted"
+					}
+					if scenario == "kill-session" {
+						want = "closed"
+					}
+					s, meta := spawnTestLaunch(t, e, runner, home, command)
+					dir, err := spawnDirectory(e, meta.ID)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer dir.Close()
+					deadline := time.Now().Add(8 * time.Second)
+					var start proto.SpawnEvent
+					for time.Now().Before(deadline) {
+						for _, ev := range spawnEvents(dir) {
+							if ev.Event == "started" {
+								start = ev
+							}
+						}
+						if start.Shell > 0 {
+							break
+						}
+						time.Sleep(10 * time.Millisecond)
+					}
+					if start.Shell == 0 {
+						out := mustTmux(t, runner, "capture-pane", "-p", "-t", meta.TmuxID+":")
+						t.Fatalf("no started, pane=%s", out)
+					}
+					if scenario == "ctrl-c" || scenario == "kill-session" {
+						// Wait for the long-lived fake agent, not the short __spawn process.
+						for time.Now().Before(deadline) {
+							b, _ := readFileLimit(path.Join("/proc", fmt.Sprint(start.Shell), "task", fmt.Sprint(start.Shell), "children"), 4096)
+							ready := false
+							for _, pid := range strings.Fields(string(b)) {
+								comm, _, ok := readStat(path.Join("/proc", pid, "stat"))
+								if ok && comm == "sleep" {
+									ready = true
+								}
+							}
+							if ready {
+								break
+							}
+							time.Sleep(10 * time.Millisecond)
+						}
+						if scenario == "ctrl-c" {
+							mustTmux(t, runner, "send-keys", "-t", meta.TmuxID+":", "C-c")
+						} else {
+							mustTmux(t, runner, "kill-session", "-t", meta.TmuxID)
+						}
+					}
+					var out spawnOutcome
+					probe := spawnProbe{}
+					for time.Now().Before(deadline) {
+						out = spawnEvaluate(e, dir, meta, probe)
+						probe = out.Probe
+						if out.State == want {
+							break
+						}
+						time.Sleep(40 * time.Millisecond)
+					}
+					if out.State != want {
+						t.Fatalf("want %s, got %+v", want, out)
+					}
+					if scenario == "zero" && (out.Reply != "answer" || spawnJoinCode(&out) != 0) {
+						t.Fatal(out)
+					}
+					if scenario == "nonzero" && (out.Reason != "child_error" || spawnJoinCode(&out) != 1) {
+						t.Fatal(out)
+					}
+					if scenario == "ctrl-c" || scenario == "kill-session" {
+						// Serve must publish process-derived outcomes even when the killed
+						// session no longer occurs in list-panes.
+						now := time.Now()
+						s.cli.env.Now = func() time.Time { return now }
+						if _, err := s.spawnSnapshot(context.Background()); err != nil {
+							t.Fatal(err)
+						}
+						now = now.Add(time.Second)
+						if _, err := s.spawnSnapshot(context.Background()); err != nil {
+							t.Fatal(err)
+						}
+						e.ProcRoot = "/missing-proc"
+						r := spawnEvaluate(e, dir, meta, spawnProbe{})
+						if r.State != want {
+							t.Fatalf("sandbox state %+v", r)
+						}
+					}
+					if scenario != "kill-session" {
+						pane := mustTmux(t, runner, "capture-pane", "-p", "-t", meta.TmuxID+":")
+						if strings.Contains(pane, "private-prompt-sentinel") {
+							t.Fatal("prompt leaked into pane")
+						}
+					}
+				})
+			}
+		})
+	}
+}
+func TestSpawnTmuxSeparatorsAndShellValidation(t *testing.T) {
+	e, runner, home := privateTmux(t, "/bin/sh")
+	e.ProcRoot = "/proc"
+	runner.env = e
+	t.Setenv(spawnTestHelperEnv, "1")
+	// A cwd ending in ';' also tests an environment value ending in ';' via
+	// the independent option sequence below. Values must stay literal.
+	odd := path.Join(home, "directory;")
+	if err := os.Mkdir(odd, 0700); err != nil {
+		t.Fatal(err)
+	}
+	mustTmux(t, runner, "new-session", "-d", "-s", "ph-parent", "-c", home)
+	args := []string{"new-session", "-d", "-s", "literal", "-c", tmuxArg(odd), "-e", tmuxArg("TEST_VALUE=literal;"), ";", "set-option", "-t", "=literal:", "status", "off", ";", "set-option", "-t", "=literal:", "@literal", tmuxArg("value;"), ";", "set-option", "-t", "=literal:", "@next", "safe"}
+	if out, err := runner.runEscaped(context.Background(), args...); err != nil {
+		t.Fatalf("literal semicolon: %s %v", out, err)
+	}
+	if got := mustTmux(t, runner, "show-options", "-v", "-t", "=literal:", "@literal"); got != "value;" {
+		t.Fatal(got)
+	}
+	if got := mustTmux(t, runner, "show-options", "-v", "-t", "=literal:", "@next"); got != "safe" {
+		t.Fatal(got)
+	}
+	if got := mustTmux(t, runner, "show-environment", "-t", "=literal:", "TEST_VALUE"); got != "TEST_VALUE=literal;" {
+		t.Fatal(got)
+	}
+	for _, input := range []string{"echo 'private-unclosed", "sleep 1 &", "echo x |", "echo x \\", "exec sleep 1", "exec\tsleep 1", " ; "} {
+		_, err := runner.spawnLine(context.Background(), proto.AgentLaunchParams{ID: testSpawnID, Mode: "exec", Input: input})
+		e := requireCode(t, err, proto.CodeInvalidParams)
+		if strings.Contains(e.Error(), "private-unclosed") {
+			t.Fatal("syntax diagnostic leaked command")
+		}
+	}
+	_, err := runner.spawnLine(context.Background(), proto.AgentLaunchParams{Mode: "tui"})
+	requireCode(t, err, proto.CodeUnsupported)
+	s, meta := spawnTestLaunch(t, e, runner, odd, "true ;  ")
+	dir, err := spawnDirectory(e, meta.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	info, err := dir.Stat(proto.SpawnMetaFile)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal(info, err)
+	}
+	snap, err := s.spawnSnapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := findSession(snap, "ph-child")
+	if child == nil || child.Spawn == nil || child.Spawn.ID != testSpawnID || child.Spawn.Parent != meta.Parent || child.Spawn.Name != "auth" {
+		t.Fatal(child)
+	}
+	code, out, stderr := runCLI(t, e, "close", meta.ID)
+	if code != 0 || out != "" || stderr != "" {
+		t.Fatal(code, out, stderr)
+	}
+	if ok, _ := runner.exists(context.Background(), "ph-parent"); !ok {
+		t.Fatal("close touched parent")
+	}
+}
+
+func TestSpawnRollbackOnInputFailure(t *testing.T) {
+	e, runner, home := privateTmux(t, "/bin/sh")
+	mustTmux(t, runner, "new-session", "-d", "-s", "ph-parent", "-c", home)
+	executable, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapper := path.Join(home, "tmux-wrapper")
+	script := "#!/bin/sh\nfor arg do\n if [ \"$arg\" = send-keys ]; then printf '%s\\n' 'private diagnostic must not escape' >&2; exit 1; fi\ndone\nexec " + shellQuote(executable) + " \"$@\"\n"
+	if err := os.WriteFile(wrapper, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	lookup := e.LookPath
+	e.LookPath = func(name string) (string, error) {
+		if name == "tmux" {
+			return wrapper, nil
+		}
+		return lookup(name)
+	}
+	runner.env = e
+	s := spawnTestState(e, runner)
+	p := proto.AgentLaunchParams{ID: testSpawnID, Session: "ph-child", CWD: home, Kind: proto.AgentCodex, Preset: "exec", Mode: "exec", Input: "true", Prompt: "private prompt must not escape", Name: "child"}
+	_, err = s.launchSpawn(context.Background(), p)
+	rpc := requireCode(t, err, proto.CodeInternalError)
+	if strings.Contains(rpc.Error(), "private") {
+		t.Fatal("diagnostic leaked", rpc)
+	}
+	if yes, err := runner.exists(context.Background(), "ph-child"); err != nil || yes {
+		t.Fatal("child survived rollback", yes, err)
+	}
+	location, _ := spawnPath(e, testSpawnID)
+	if _, err := os.Stat(location); !os.IsNotExist(err) {
+		t.Fatal("result directory survived rollback", err)
+	}
+	if yes, err := runner.exists(context.Background(), "ph-parent"); err != nil || !yes {
+		t.Fatal("rollback touched parent", yes, err)
+	}
+}
+func TestCloseRefusesReusedIdentity(t *testing.T) {
+	e, runner, home := privateTmux(t, "/bin/sh")
+	mustTmux(t, runner, "new-session", "-d", "-s", "ph-parent", "-c", home)
+	session := mustSnapshot(t, runner).Sessions[0]
+	base, err := spawnBase(e, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = base.Mkdir(testSpawnID, 0700); err != nil {
+		t.Fatal(err)
+	}
+	base.Close()
+	d, err := spawnDirectory(e, testSpawnID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	meta := proto.SpawnMeta{ID: testSpawnID, TmuxID: session.ID, Socket: runner.socket, Created: "2000-01-01T00:00:00Z"}
+	spawnWriteJSON(d, proto.SpawnMetaFile, meta)
+	code, out, _ := runCLI(t, e, "close", testSpawnID)
+	if code != 6 || out != "" {
+		t.Fatal(code, out)
+	}
+	if yes, _ := runner.exists(context.Background(), "ph-parent"); !yes {
+		t.Fatal("closed reused identity")
+	}
+}
+
+// tmux runs "#(cmd)" where it reads a format, and new-session's -s and -c and
+// rename-session's new name are read as formats. A directory or a session called
+// that must run nothing, and a directory must be the one the session starts in.
+func TestSessionNamesAndDirectoriesAreNotFormats(t *testing.T) {
+	e, runner, home := privateTmux(t, "/bin/sh")
+	e.ProcRoot = "/proc"
+	runner.env = e
+	t.Setenv(spawnTestHelperEnv, "1")
+	dir := func(name string) string {
+		t.Helper()
+		full := path.Join(home, name)
+		if err := os.Mkdir(full, 0700); err != nil {
+			t.Fatal(err)
+		}
+		return full
+	}
+	mustTmux(t, runner, "new-session", "-d", "-s", "ph-parent", "-c", home)
+	// What this is about: tmux does run it, and this gives it the time to.
+	mustTmux(t, runner, "new-session", "-d", "-s", "control", "-c", path.Join(home, "#(cd;>control)"))
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(path.Join(home, "control")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("tmux did not run the control's job")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	first := dir("#(cd;>cwd)")
+	_, meta := spawnTestLaunch(t, e, runner, first, "true")
+	if s := findSession(mustSnapshot(t, runner), meta.Session); s == nil || s.Path != first {
+		t.Fatalf("spawned session %+v, want the path %q", s, first)
+	}
+	second := dir("#[x]")
+	name := "ph-#(cd;>name)-1"
+	if _, err := runner.newSession(context.Background(), proto.TmuxNewSessionParams{Name: name, CWD: second}); err != nil {
+		t.Fatal(err)
+	}
+	s := findSession(mustSnapshot(t, runner), name)
+	if s == nil || s.Path != second {
+		t.Fatalf("session %+v, want the path %q", s, second)
+	}
+	if _, err := runner.renameSession(context.Background(), proto.TmuxRenameParams{Name: name, NewName: "ph-#(cd;>renamed)-1"}); err != nil {
+		t.Fatal(err)
+	}
+	// Each name comes back as it was asked for: what comes after looks it up by it.
+	ctx := context.Background()
+	for _, name := range []string{"ph-#[x]-1", "ph-##[x]-2", "ph-a#b-3", "ph-#[#(cd;>bracket)-4", "ph-#{session_id}-5"} {
+		if _, err := runner.newSession(ctx, proto.TmuxNewSessionParams{Name: name, CWD: home}); err != nil {
+			t.Fatal(err)
+		}
+		if findSession(mustSnapshot(t, runner), name) == nil {
+			t.Errorf("no session called %q", name)
+		}
+		if exists, err := runner.exists(ctx, name); err != nil || !exists {
+			t.Errorf("%q exists: %v, %v", name, exists, err)
+		}
+	}
+	if _, err := runner.renameSession(ctx, proto.TmuxRenameParams{Name: "ph-#[x]-1", NewName: "ph-#[y]-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if findSession(mustSnapshot(t, runner), "ph-#[y]-1") == nil {
+		t.Error("the renamed session is not called what it was renamed to")
+	}
+	time.Sleep(time.Second)
+	for _, marker := range []string{"cwd", "name", "renamed", "bracket"} {
+		if _, err := os.Stat(path.Join(home, marker)); err == nil {
+			t.Errorf("tmux ran the job in %s", marker)
+		}
+	}
+}
+
+// The directory approved is where the child starts or it does not start: one that
+// resolves elsewhere now was swapped since it was checked.
+func TestSpawnLaunchRefusesAMovedDirectory(t *testing.T) {
+	e, runner, home := privateTmux(t, "/bin/sh")
+	e.ProcRoot = "/proc"
+	runner.env = e
+	mustTmux(t, runner, "new-session", "-d", "-s", "ph-parent", "-c", home)
+	parent := findSession(mustSnapshot(t, runner), "ph-parent")
+	if parent == nil {
+		t.Fatal("missing parent")
+	}
+	elsewhere := path.Join(home, "elsewhere")
+	if err := os.Mkdir(elsewhere, 0700); err != nil {
+		t.Fatal(err)
+	}
+	checked := path.Join(home, "checked")
+	if err := os.Symlink(elsewhere, checked); err != nil {
+		t.Fatal(err)
+	}
+	s := spawnTestState(e, runner)
+	p := proto.AgentLaunchParams{ID: testSpawnID, Session: "ph-child", CWD: checked, Kind: proto.AgentCodex, Preset: "exec", Mode: "exec", Input: "true", Prompt: "task", Parent: parent.ID, ParentCreated: parent.Created, ParentName: parent.Name, ParentSocket: runner.socket, Name: "auth"}
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.launchSpawn(context.Background(), p)
+	if e, ok := proto.AsError(err); !ok || e.Code != proto.CodeNotFound {
+		t.Fatalf("launch in a directory that moved: %v", err)
+	}
+	if findSession(mustSnapshot(t, runner), "ph-child") != nil {
+		t.Fatal("a session started")
+	}
+	if dir, err := spawnDirectory(e, testSpawnID); err == nil {
+		dir.Close()
+		t.Fatal("the child's files were left")
+	}
+}

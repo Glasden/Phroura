@@ -103,6 +103,7 @@ var paneFields = []string{
 	"#{session_attached}", "#{window_id}", "#{window_name}", "#{window_active}",
 	"#{pane_id}", "#{pane_pid}", "#{pane_current_path}", "#{pane_current_command}", "#{pane_active}",
 	"#{socket_path}",
+	"#{@phroura-spawn}", "#{@phroura-parent}", "#{@phroura-name}",
 }
 
 // paneToken returns what separates a snapshot's fields, new for each
@@ -168,7 +169,7 @@ func parsePanes(output, sep string) proto.TmuxSnapshot {
 			record = record[strings.LastIndexByte(record[:i], '\n')+1:]
 		}
 		f := strings.Split(record, sep)
-		if len(f) != len(paneFields) {
+		if len(f) != len(paneFields) && len(f) != 14 {
 			continue
 		}
 		socket = cmp.Or(socket, f[13])
@@ -181,6 +182,9 @@ func parsePanes(output, sep string) proto.TmuxSnapshot {
 		session := sessions[f[0]]
 		if session == nil {
 			session = &proto.TmuxSession{Name: f[0], ID: f[1], Path: f[2], Created: time.Unix(created, 0).UTC().Format(time.RFC3339), Attached: attached, Windows: []proto.TmuxWindow{}}
+			if len(f) == len(paneFields) && proto.ValidSpawnID(f[14]) {
+				session.Spawn = &proto.TmuxSpawn{ID: f[14], Parent: f[15], Name: f[16], State: proto.SpawnStateStarting}
+			}
 			sessions[f[0]] = session
 			windowIndexes[f[0]] = map[string]int{}
 		}

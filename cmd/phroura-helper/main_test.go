@@ -184,3 +184,29 @@ func staleSocket(t *testing.T, sock string) {
 		t.Fatalf("the stale socket is gone: %v", err)
 	}
 }
+
+func TestSpawnSignalProcess(t *testing.T) {
+	for _, args := range [][]string{{"__spawn"}, {"__spawn", "../bad", "started"}, {"__spawn", "sp_0123456789abcdef", "started"}, {"__spawn", "sp_0123456789abcdef", "exited", "0"}, {"__spawn", "sp_0123456789abcdef", "exited", "invalid"}, {"__spawn", "--help"}} {
+		t.Run(strings.Join(args, "_"), func(t *testing.T) {
+			home := shortTempDir(t)
+			dir := filepath.Join(home, proto.SpawnDir, "sp_0123456789abcdef")
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, proto.SpawnMetaFile), []byte(`{"id":"sp_0123456789abcdef","mode":"exec"}`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, os.Args[0], args...)
+			cmd.Env = []string{hookTestProcess + "=1", "HOME=" + home, "GORACE=atexit_sleep_ms=0"}
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout = &stdout
+			cmd.Stderr = &stderr
+			start := time.Now()
+			if err := cmd.Run(); err != nil || time.Since(start) >= time.Second || stdout.Len() != 0 || stderr.Len() != 0 {
+				t.Fatalf("signal: %v stdout=%q stderr=%q elapsed=%s", err, stdout.String(), stderr.String(), time.Since(start))
+			}
+		})
+	}
+}

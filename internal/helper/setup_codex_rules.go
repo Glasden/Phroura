@@ -10,8 +10,9 @@ import (
 )
 
 // Only implemented commands that talk to the terminal over its socket belong
-// here. In particular, secret, serve, setup and hook must never be allowed.
-var codexAllowedCommands = []string{"ping", "preview", "open", "diff", "download", "screenshot", "tunnel", "pick", "copy", "notify", "wait", "cancel", "status"}
+// here, and their results must not execute agent-selected content outside
+// the sandbox. secret, spawn, close and __spawn must never be allowed.
+var codexAllowedCommands = []string{"ping", "preview", "open", "diff", "download", "screenshot", "tunnel", "pick", "copy", "notify", "wait", "cancel", "status", "presets"}
 
 //go:embed setup_codex_rules.rules
 var codexRulesTemplate []byte

@@ -209,6 +209,11 @@ commands:
   hook <agent>        report an agent hook (claude, codex, pi); always silent and exits 0
   secret request|run|list|path|rm
                       request private input or use locally stored secrets
+  spawn <kind>        launch a visible child agent; see spawn --help
+  presets [--json]    list agent launch presets
+  join <id>           wait for a child reply; see spawn --help
+  children [--all]    list children of this tmux session
+  close <id>          close a child tmux session
   setup [options]     install agent hooks and docs locally; see setup --help
   help                print this help
 
@@ -260,6 +265,18 @@ func (c *cli) run(args []string) int {
 		return c.serve(rest)
 	case "hook":
 		return c.hook(rest)
+	case "spawn":
+		return c.spawn(rest)
+	case "presets":
+		return c.presets(rest)
+	case "join":
+		return c.join(rest)
+	case "children":
+		return c.children(rest)
+	case "close":
+		return c.closeSpawn(rest)
+	case proto.SpawnCommand:
+		return c.spawnSignal(rest)
 	case "setup":
 		return c.setup(rest)
 	}

@@ -26,8 +26,12 @@ const (
 	MaxSpawnRate        = 16 // starts in a rolling minute
 )
 
-// MaxSpawnReplyBytes bounds what join reads of a reply or of result.md (§7.7).
+// MaxSpawnReplyBytes bounds a reply, on stdout and in join --json (§7.7).
 const MaxSpawnReplyBytes = 256 << 10
+
+// MaxSpawnResultBytes bounds what join reads of a result.md that an adapter
+// interprets (§6.12). The limit on the reply applies to what it reads out of it.
+const MaxSpawnResultBytes = 16 << 20
 
 // Modes of a preset (ADR-0016).
 const (

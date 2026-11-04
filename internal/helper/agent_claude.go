@@ -111,3 +111,65 @@ func (a claudeAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStat
 	}
 	return nil, nil
 }
+
+// ReadResult recognizes only the documented JSON result envelope. Custom
+// presets producing another shape retain their literal output. An envelope that
+// stops partway is not another shape: its outcome is lost, and it may have been a
+// failure, so it does not count as a reply.
+func (claudeAgent) ReadResult(data []byte) resultOutcome {
+	var r struct {
+		Type           string  `json:"type"`
+		IsError        bool    `json:"is_error"`
+		TerminalReason string  `json:"terminal_reason"`
+		Result         *string `json:"result"`
+		SessionID      string  `json:"session_id"`
+	}
+	if json.Unmarshal(data, &r) != nil {
+		if claudeEnvelopeStart(data) {
+			return resultOutcome{Failed: true, Error: "the result file is incomplete"}
+		}
+		return resultOutcome{Reply: string(data)}
+	}
+	if r.Type != "result" {
+		return resultOutcome{Reply: string(data)}
+	}
+	out := resultOutcome{SessionID: r.SessionID}
+	if r.Result != nil {
+		out.Reply = *r.Result
+	}
+	if r.IsError {
+		out.Interrupted = strings.HasPrefix(r.TerminalReason, "aborted_")
+		out.Failed = !out.Interrupted
+		out.Error = out.Reply
+		if out.Error == "" {
+			out.Error = r.TerminalReason
+		}
+		out.Reply = ""
+	}
+	return out
+}
+
+// claudeEnvelopeStart reports whether data, which does not parse, starts as the
+// envelope: an object whose type is "result", or that stops at the type's value.
+// By tokens, as neither spaces nor the order of the fields change what it is.
+func claudeEnvelopeStart(data []byte) bool {
+	d := json.NewDecoder(bytes.NewReader(data))
+	if t, err := d.Token(); err != nil || t != json.Delim('{') {
+		return false
+	}
+	for d.More() {
+		key, err := d.Token()
+		if err != nil {
+			return false
+		}
+		if key == "type" {
+			value, err := d.Token()
+			return err != nil || value == "result"
+		}
+		var skipped json.RawMessage
+		if d.Decode(&skipped) != nil {
+			return false
+		}
+	}
+	return false
+}

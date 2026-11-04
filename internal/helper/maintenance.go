@@ -64,6 +64,7 @@ func (s *serveState) cleanup(ctx context.Context) {
 		cleanupOldRoot(ctx, dir, s.cli.env.now().Add(-7*24*time.Hour))
 		dir.Close()
 	}
+	s.cleanupSpawn(ctx, base)
 	s.logMu.Lock()
 	s.rotateServeLog()
 	s.logMu.Unlock()

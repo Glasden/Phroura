@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -115,6 +116,7 @@ func TestSessionsClaudeSkippedFiles(t *testing.T) {
 	valid := claudeFixture(t, "/srv/project", sessionTestTime)
 	for name, body := range map[string]string{
 		"projects/p/no-cwd.jsonl":                         `{"type":"user","message":{"content":"no cwd"}}`,
+		"projects/p/print-mode.jsonl":                     `{"type":"user","entrypoint":"sdk-cli","cwd":"/srv/project","message":{"content":"from claude -p"}}`,
 		"projects/p/bad id.jsonl":                         valid,
 		"projects/p/-bad.jsonl":                           valid,
 		"projects/p/good/subagents/agent-deep.jsonl":      valid,
@@ -281,5 +283,32 @@ func TestSessionsServe(t *testing.T) {
 	}
 	if bytes.Contains(log, []byte(sentinel)) {
 		t.Fatal("session content reached serve.log")
+	}
+}
+
+// Only a conversation that nothing but claude -p or the SDK wrote is left out.
+func TestSessionsClaudeEntrypoints(t *testing.T) {
+	s, home := sessionTestState(t)
+	root := path.Join(home, "claude")
+	line := func(entrypoint string) string {
+		return `{"type":"user","entrypoint":"` + entrypoint + `","cwd":"/srv/project","message":{"content":"a task"}}` + "\n"
+	}
+	for name, body := range map[string]string{
+		"interactive":       line("cli"),
+		"resumed-by-script": line("cli") + line("sdk-cli"),
+		"came-back-to":      line("sdk-cli") + line("cli"),
+		"older-version":     `{"type":"user","cwd":"/srv/project","message":{"content":"a task"}}`,
+		"headless":          line("sdk-cli") + line("sdk-cli"),
+		"sdk":               line("sdk-ts"),
+	} {
+		sessionFile(t, path.Join(root, "projects/p/"+name+".jsonl"), body, sessionTestTime)
+	}
+	var ids []string
+	for _, session := range listSessionAgent(s, proto.AgentClaude, root, 0, "") {
+		ids = append(ids, session.ID)
+	}
+	slices.Sort(ids)
+	if want := []string{"came-back-to", "interactive", "older-version", "resumed-by-script"}; !slices.Equal(ids, want) {
+		t.Fatalf("listed %v, want %v", ids, want)
 	}
 }

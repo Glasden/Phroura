@@ -12,6 +12,7 @@ import (
 
 type claudeSessionLine struct {
 	Type        string `json:"type"`
+	Entrypoint  string `json:"entrypoint"`
 	CWD         string `json:"cwd"`
 	Timestamp   string `json:"timestamp"`
 	AITitle     string `json:"aiTitle"`
@@ -30,11 +31,23 @@ func claudeSession(name string, head, tail []byte, mtime time.Time) sessionRecor
 	}
 	var cwd, prompt, summary, aiTitle string
 	var started, updated time.Time
+	// A conversation only claude -p or the SDK wrote: what asked for them holds it.
+	// Listed, each delegated task would be a row (codexSession's "exec"). One the
+	// user had or came back to stays, even if a script resumed it too.
+	headless, interactive := false, false
+	entrypoint := func(row claudeSessionLine) {
+		if strings.HasPrefix(row.Entrypoint, "sdk-") {
+			headless = true
+		} else if row.Entrypoint != "" {
+			interactive = true
+		}
+	}
 	for line := range bytes.SplitSeq(head, []byte{'\n'}) {
 		var row claudeSessionLine
 		if json.Unmarshal(line, &row) != nil {
 			continue
 		}
+		entrypoint(row)
 		if cwd == "" {
 			cwd = row.CWD
 		}
@@ -59,6 +72,7 @@ func claudeSession(name string, head, tail []byte, mtime time.Time) sessionRecor
 		if json.Unmarshal(line, &row) != nil {
 			continue
 		}
+		entrypoint(row)
 		if timestamp := sessionTime(row.Timestamp); !timestamp.IsZero() {
 			updated = timestamp
 		}
@@ -68,6 +82,9 @@ func claudeSession(name string, head, tail []byte, mtime time.Time) sessionRecor
 		case "summary":
 			summary = row.Summary
 		}
+	}
+	if headless && !interactive {
+		return sessionRecord{}
 	}
 	if started.IsZero() {
 		started = mtime

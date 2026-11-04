@@ -1,0 +1,259 @@
+package helper
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"phroura/internal/proto"
+)
+
+// Opening the directory resolves symlinks in the kernel; reading our own fd
+// gives a canonical Linux path without host-platform filepath operations.
+func spawnRealDir(name string) (string, error) {
+	if !path.IsAbs(name) {
+		return "", os.ErrInvalid
+	}
+	f, err := openDirectory(path.Clean(name))
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	return os.Readlink("/proc/self/fd/" + strconv.Itoa(int(f.Fd())))
+}
+func (s *serveState) checkSpawnCwd(ctx context.Context, p proto.AgentCheckCwdParams) (any, error) {
+	cwd, err := spawnRealDir(p.CWD)
+	if err != nil {
+		return nil, proto.Errorf(proto.CodeNotFound, "cwd is not an existing directory")
+	}
+	r := proto.AgentCheckCwdResult{CWD: cwd, Sessions: []string{}}
+	snapshotCtx := ctx
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	git, err := findExecutable(s.cli.env, "git")
+	query := func(dir, arg string) string {
+		out, err := (gitRunner{executable: git, repo: dir, env: s.cli.env}).run(ctx, "rev-parse", arg)
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSuffix(string(out), "\n")
+	}
+	if err == nil {
+		if worktree := query(cwd, "--show-toplevel"); worktree != "" {
+			r.Worktree, _ = spawnRealDir(worktree)
+		}
+		common := query(cwd, "--git-common-dir")
+		if common != "" && !path.IsAbs(common) {
+			common = path.Join(cwd, common)
+		}
+		common, _ = spawnRealDir(common)
+		if parent, err := spawnRealDir(p.ParentCWD); p.ParentCWD != "" && err == nil {
+			pc := query(parent, "--git-common-dir")
+			if pc != "" && !path.IsAbs(pc) {
+				pc = path.Join(parent, pc)
+			}
+			pc, _ = spawnRealDir(pc)
+			r.SameRepo = ctx.Err() == nil && r.Worktree != "" && common != "" && common == pc
+		}
+	}
+	// Snapshot lookup has its own budget; a failed optional git query must not
+	// prevent the card's concurrent-session warning.
+	snap, err := s.tmux.snapshot(snapshotCtx)
+	if err == nil {
+		base := cwd
+		if r.Worktree != "" {
+			base = r.Worktree
+		}
+		for _, session := range snap.Sessions {
+			found := false
+			for _, w := range session.Windows {
+				for _, pane := range w.Panes {
+					dir, err := spawnRealDir(pane.CWD)
+					if err == nil && (dir == base || strings.HasPrefix(dir, strings.TrimSuffix(base, "/")+"/")) {
+						found = true
+					}
+				}
+			}
+			if found {
+				r.Sessions = append(r.Sessions, session.Name)
+			}
+		}
+	}
+	sort.Strings(r.Sessions)
+	return r, nil
+}
+func (t tmuxRunner) spawnLine(ctx context.Context, p proto.AgentLaunchParams) (string, error) {
+	if p.Mode == proto.SpawnModeTUI {
+		spec, ok := proto.LookupAgent(p.Kind)
+		if !ok || !spec.Spawn {
+			return "", proto.Errorf(proto.CodeUnsupported, "agent does not support tui spawn")
+		}
+		// When AgentSpec.Spawn is declared, append spawnLauncher words here.
+		// No adapter implements that capability in the exec-only phase.
+		return "", proto.Errorf(proto.CodeUnsupported, "tui spawn is unavailable")
+	}
+	input := strings.TrimLeft(strings.TrimRight(p.Input, " \t;"), " \t")
+	if input == "" || strings.ContainsAny(input[len(input)-1:], "&|\\") || input == "exec" || strings.HasPrefix(input, "exec ") || strings.HasPrefix(input, "exec\t") {
+		return "", proto.Errorf(proto.CodeInvalidParams, "preset must leave the shell waiting for its foreground command")
+	}
+	out, err := t.run(ctx, "show-options", "-gv", "default-shell")
+	if err != nil {
+		return "", proto.Errorf(proto.CodeInternalError, "shell lookup failed")
+	}
+	shell := strings.TrimSpace(string(out))
+	out, err = t.run(ctx, "show-options", "-gv", "default-command")
+	if err != nil {
+		return "", proto.Errorf(proto.CodeInternalError, "shell lookup failed")
+	}
+	if command := strings.Fields(string(out)); len(command) > 0 {
+		shell = strings.Trim(command[0], "'\"")
+	}
+	status := "$?"
+	base := path.Base(shell)
+	switch base {
+	case "sh", "bash", "dash", "zsh", "ksh":
+	case "fish":
+		status = "$status"
+	default:
+		return "", proto.Errorf(proto.CodeUnsupported, "shell is unsupported")
+	}
+	helper, err := os.Executable()
+	if err != nil {
+		return "", proto.Errorf(proto.CodeInternalError, "helper path is unavailable")
+	}
+	prefix := shellQuote(helper) + " __spawn " + shellQuote(p.ID)
+	line := prefix + " started; " + input + "; " + prefix + " exited " + status
+	if !proto.ValidInputLine(line) {
+		return "", proto.Errorf(proto.CodeInvalidParams, "launch line is invalid")
+	}
+	args := []string{"-n", "-c", line}
+	if base == "zsh" {
+		args = append([]string{"-f"}, args...)
+	}
+	if base == "fish" {
+		args = append([]string{"--no-config"}, args...)
+	}
+	check, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	// Discard diagnostics: shell errors may echo a command containing private
+	// text. Protocol asks for its first line; invariant 3 takes precedence.
+	err = exec.CommandContext(check, shell, args...).Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && check.Err() == nil {
+		return "", proto.Errorf(proto.CodeInvalidParams, "preset failed shell syntax check")
+	}
+	return line, nil // missing shell/timeouts are optional checks
+}
+func (s *serveState) launchSpawn(ctx context.Context, p proto.AgentLaunchParams) (result any, err error) {
+	if _, e := findExecutable(s.cli.env, "tmux"); e != nil {
+		return nil, proto.Errorf(proto.CodeUnsupported, "tmux is unavailable")
+	}
+	cwd, e := spawnRealDir(p.CWD)
+	if e != nil {
+		return nil, proto.Errorf(proto.CodeNotFound, "cwd is not an existing directory")
+	}
+	// p.CWD is what checkCwd resolved and the card showed. Resolving elsewhere now
+	// means it was swapped, and the child would start where no one agreed to.
+	if cwd != p.CWD {
+		return nil, proto.Errorf(proto.CodeNotFound, "cwd changed after it was checked")
+	}
+	exists, e := s.tmux.exists(ctx, p.Session)
+	if e != nil {
+		return nil, e
+	}
+	if exists {
+		return nil, proto.Errorf(proto.CodeInvalidParams, "session already exists")
+	}
+	line, e := s.tmux.spawnLine(ctx, p)
+	if e != nil {
+		return nil, e
+	}
+	base, e := spawnBase(s.cli.env, true)
+	if e != nil {
+		return nil, proto.Errorf(proto.CodeInternalError, "spawn directory could not be created")
+	}
+	defer base.Close()
+	if !proto.ValidSpawnID(p.ID) {
+		return nil, proto.Errorf(proto.CodeInvalidParams, "invalid spawn id")
+	}
+	if e = base.Mkdir(p.ID, 0700); e != nil {
+		return nil, proto.Errorf(proto.CodeInternalError, "spawn directory could not be created")
+	}
+	tmuxID := ""
+	defer func() {
+		if err != nil {
+			if tmuxID != "" {
+				s.tmux.run(context.WithoutCancel(ctx), "kill-session", "-t", tmuxID)
+			}
+			base.RemoveAll(p.ID)
+		}
+	}()
+	dir, e := openCleanupRoot(base, p.ID)
+	if e != nil {
+		return nil, proto.Errorf(proto.CodeInternalError, "spawn directory could not be opened")
+	}
+	defer dir.Close()
+	if e = spawnAtomic(dir, proto.SpawnPromptFile, []byte(fmt.Sprintf(proto.SpawnPromptSource, p.ParentName)+"\n"+p.Prompt)); e != nil {
+		return nil, proto.Errorf(proto.CodeInternalError, "prompt could not be written")
+	}
+	location, e := spawnPath(s.cli.env, p.ID)
+	if e != nil {
+		return nil, proto.Errorf(proto.CodeInternalError, "spawn directory is unavailable")
+	}
+	args := []string{"new-session", "-d", "-s", proto.TmuxLiteral(p.Session), "-P", "-F", "#{session_id} #{session_created} #{socket_path}"}
+	if p.Cols > 0 {
+		args = append(args, "-x", strconv.Itoa(p.Cols))
+	}
+	if p.Rows > 0 {
+		args = append(args, "-y", strconv.Itoa(p.Rows))
+	}
+	for _, v := range []string{proto.SpawnEnvID + "=" + p.ID, proto.SpawnEnvPromptFile + "=" + path.Join(location, proto.SpawnPromptFile), proto.SpawnEnvResultFile + "=" + path.Join(location, proto.SpawnResultFile)} {
+		args = append(args, "-e", v)
+	}
+	// Escape all values before adding the literal command separators.
+	for i := range args {
+		args[i] = tmuxArg(args[i])
+	}
+	for _, option := range [][2]string{{"status", "off"}, {proto.SpawnOptionID, p.ID}, {proto.SpawnOptionParent, p.Parent}, {proto.SpawnOptionName, p.Name}} {
+		args = append(args, ";", "set-option", "-t", tmuxArg("="+p.Session+":"), option[0], tmuxArg(option[1]))
+	}
+	out, e := s.tmux.runEscapedIn(ctx, p.CWD, args...)
+	// new-session may have succeeded before a later set-option failed.
+	first := strings.SplitN(strings.TrimSuffix(string(out), "\n"), " ", 3)
+	if len(first) > 0 && proto.ValidTmuxSessionID(first[0]) {
+		tmuxID = first[0]
+	}
+	if e != nil || len(first) != 3 || tmuxID == "" {
+		return nil, proto.Errorf(proto.CodeInternalError, "spawn session could not be created")
+	}
+	seconds, e := strconv.ParseInt(first[1], 10, 64)
+	if e != nil {
+		return nil, proto.Errorf(proto.CodeInternalError, "spawn identity is invalid")
+	}
+	created := time.Unix(seconds, 0).UTC().Format(time.RFC3339)
+	meta := proto.SpawnMeta{ID: p.ID, Kind: p.Kind, Preset: p.Preset, Mode: p.Mode, Parent: p.Parent, ParentCreated: p.ParentCreated, ParentSocket: p.ParentSocket, Resume: p.Resume, Name: p.Name, Session: p.Session, TmuxID: tmuxID, Socket: first[2], Created: created, CWD: p.CWD}
+	if e = spawnWriteJSON(dir, proto.SpawnMetaFile, meta); e != nil {
+		return nil, proto.Errorf(proto.CodeInternalError, "spawn metadata could not be written")
+	}
+	s.spawnMu.Lock()
+	if s.spawnKnown == nil {
+		s.spawnKnown = map[string]proto.SpawnMeta{}
+	}
+	s.spawnKnown[meta.ID] = meta
+	s.spawnMu.Unlock()
+	s.nudgeTmux()
+	if _, e = s.tmux.run(ctx, "send-keys", "-t", tmuxID+":", "-l", "--", line); e != nil {
+		return nil, proto.Errorf(proto.CodeInternalError, "spawn input failed")
+	}
+	if _, e = s.tmux.run(ctx, "send-keys", "-t", tmuxID+":", "Enter"); e != nil {
+		return nil, proto.Errorf(proto.CodeInternalError, "spawn input failed")
+	}
+	return proto.AgentLaunchResult{ID: p.ID, Session: p.Session, TmuxID: tmuxID, Created: created}, nil
+}

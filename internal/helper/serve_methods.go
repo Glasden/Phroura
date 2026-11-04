@@ -22,6 +22,16 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 	var result any
 	var err error
 	switch req.Method {
+	case proto.MethodAgentCheckCwd:
+		var p proto.AgentCheckCwdParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.checkSpawnCwd(ctx, p)
+		}
+	case proto.MethodAgentLaunch:
+		var p proto.AgentLaunchParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.launchSpawn(ctx, p)
+		}
 	case proto.MethodPortsSubscribe:
 		var p proto.PortsSubscribeParams
 		if err = decodeMethod(req, &p); err != nil {

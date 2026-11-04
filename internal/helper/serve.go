@@ -91,6 +91,10 @@ type serveState struct {
 	watches        map[string]*fileWatch
 	nextWatch      int
 	sessions       *sessionCache
+	spawnMu        sync.Mutex
+	spawnProbes    map[string]spawnProbe
+	spawnKnown     map[string]proto.SpawnMeta
+	spawnLoaded    bool
 	searchMu       sync.Mutex
 	searches       map[string]tmuxSearchCache
 }
@@ -127,7 +131,7 @@ func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error
 		}
 		// Retire the old worker before reading the returned baseline.
 		s.stopPolling()
-		snapshot, err := s.tmux.snapshot(ctx)
+		snapshot, err := s.spawnSnapshot(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -225,7 +229,7 @@ func (s *serveState) startPolling(ctx context.Context, req *proto.Request, inter
 			case <-ticker.C:
 			case <-s.tmuxNudge:
 			}
-			snapshot, err := s.tmux.snapshot(ctx)
+			snapshot, err := s.spawnSnapshot(ctx)
 			if ctx.Err() != nil {
 				return
 			}
