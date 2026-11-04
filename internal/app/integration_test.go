@@ -97,6 +97,7 @@ func TestIntegration(t *testing.T) {
 		},
 	})
 	defer func() { a.Shutdown(); a.Teardown(8 * time.Second) }()
+	quietRight(a)
 	tt := uitest.New(t, uitest.Env{Dark: true, Locale: "en"}, 1440, 880, func(c *ui.Context, _ *theme.Tokens) { view.Window(c, a.Model()); a.AfterFrame() })
 	step := func() { p.drain(); tt.Frame() }
 	a.Start()
@@ -124,8 +125,18 @@ func TestIntegration(t *testing.T) {
 			return deploy.Result{}
 		}
 	}
+	// A deployment is refused while the setup check the last one started is
+	// under way (deployHelper), leaving the helper Ready as it was: ask until
+	// it starts, which it shows at once.
+	redeploy := func() {
+		t.Helper()
+		until(t, step, func() bool {
+			a.do(view.Action{Kind: view.DoRedeployHelper})
+			return a.m.Helper.State != view.HelperReady
+		})
+	}
 	first := checkDeployment(true)
-	a.do(view.Action{Kind: view.DoRedeployHelper})
+	redeploy()
 	checkDeployment(false)
 	sc, err := sftp.NewClient(cleanupClient)
 	if err != nil {
@@ -145,7 +156,7 @@ func TestIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.do(view.Action{Kind: view.DoRedeployHelper})
+	redeploy()
 	checkDeployment(true)
 	term := a.terminals[a.o.Session].term
 	until(t, step, func() bool { return strings.Contains(term.Text(), "$") || strings.Contains(term.Text(), "#") })
@@ -194,8 +205,10 @@ func TestIntegration(t *testing.T) {
 	port := srv.Listener.Addr().(*net.TCPAddr).Port
 	previewDone := helper("preview", fmt.Sprint(port), "--title", "integration")
 	until(t, step, func() bool { return len(p.pages) == 1 && len(p.pages[0].urls) == 1 })
-	localURL := a.m.Right.Tabs[0].Preview.URL
-	if want := fmt.Sprintf("http://localhost:%d/", a.m.Right.Tabs[0].Preview.Local); p.pages[0].urls[0] != want {
+	// The helper runs in no pane, so its tab waits under Unassigned (§9.11.7).
+	shownPreview := a.rightPane(unownedOwner).Tabs[0].Preview
+	localURL := shownPreview.URL
+	if want := fmt.Sprintf("http://localhost:%d/", shownPreview.Local); p.pages[0].urls[0] != want {
 		t.Fatalf("LoadURL %q, want %q", p.pages[0].urls[0], want)
 	}
 	if status, ok := httpStatus(context.Background(), localURL); !ok || status != 200 {
