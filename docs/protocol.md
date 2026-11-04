@@ -1192,7 +1192,7 @@ serve 依次做：
  "sessionId": "01a1…", "turnId": "01a1…", "transcript": "/home/u/.codex/sessions/…", "reply": true, "truncated": false, "bgWork": false}
 ```
 
-- `via` 是 `spawn`（`__spawn`）、`hook` 或 `serve`（见"状态"）。`event` 是 agent 原生的事件名（`SessionStart`、`UserPromptSubmit`、`Stop`、`StopFailure`、`Interrupt`、`SubagentStart`、`SubagentStop`、`agent-turn-complete` 等），`__spawn` 的是 `started`、`exited`。`turnId` 是 Codex 的 `turn_id`、Claude 的 `prompt_id`（`SessionStart` 没有）。下面几个没有时省略：`bgWork` 是 Claude 的 `Stop` 带了非空的 `background_tasks`（不看 `session_crons`，循环任务永远不会清空）。`continues` 是这个 `UserPromptSubmit` 接着当前回合，不是新任务（Claude 的后台任务结束时客户端自己提交的 `<task-notification>`），由适配器判断。`failed` 和 `error` 是回合因 API 错误结束（Claude 的 `StopFailure`），`error` 是错误文字，截到 1 KiB。
+- `via` 是 `spawn`（`__spawn`）、`hook` 或 `serve`（见"状态"）。`event` 是 agent 原生的事件名（`SessionStart`、`UserPromptSubmit`、`Stop`、`StopFailure`、`Interrupt`、`SubagentStart`、`SubagentStop`、`agent-turn-complete` 等），只用来排查，`__spawn` 的是 `started`、`exited`。`turnId` 是 Codex 的 `turn_id`、Claude 的 `prompt_id`（`SessionStart` 没有）。下面几个没有时省略：`phase` 是适配器标出的角色，折叠和文件超限的规则只看它，不看原生事件名，所以接别的 harness 不用改核心：`start`（开始回合，`UserPromptSubmit`）、`interrupt`（Codex 的 `Interrupt`）、`subagent_start`、`subagent_stop`；回合结束看 `turnEnd`。`fallback` 是这一行的回复只在回合还没有回复时补上（Codex 的 notify）。`bgWork` 是 Claude 的 `Stop` 带了非空的 `background_tasks`（不看 `session_crons`，循环任务永远不会清空）。`continues` 是这个 `UserPromptSubmit` 接着当前回合，不是新任务（Claude 的后台任务结束时客户端自己提交的 `<task-notification>`），由适配器判断。`failed` 和 `error` 是回合因 API 错误结束（Claude 的 `StopFailure`），`error` 是错误文字，截到 1 KiB。
 - `started` 另外带 `shell`（调用者即 shell 的 pid）、`shellStart`（它在 `/proc/<pid>/stat` 的 starttime）、`pidns`（`/proc/self/ns/pid` 的链接值）；`exited` 带 `code`，挂起时带 `suspended: true`。
 - `hook` 在 `PHROURA_SPAWN` 非空时写这个目录，仍受不变量 6 约束（不输出、1 秒内结束、退出码 0）。先写目录再连终端，两者的失败互不影响。先把回复文件 rename 好，再追加事件行，读的一方才不会看到 `reply: true` 而文件还没有。下面三种不写：
   - 已有 `exit.json`：子 agent 退出后 shell 还在，用户在这个窗格里再起的 agent 继承同一个环境变量，它的事件不算这个子 agent 的。
@@ -1200,8 +1200,8 @@ serve 依次做：
   - hook 的 agent 进程是几个会话共用的（§5.2）：这个环境变量不属于这个窗格。
 - `exec` 模式只写 `SessionStart`：它只用来记下 `agentSessionId`，不参与状态和回复。hook 没批准时 `codex exec` 一个 hook 都不跑，也不报错，这时 `agentSessionId` 是 `meta.json` 的 `resume`，不是续接就是空的。
 - 带 `agent_id` 的子代理事件只写 `SubagentStart`、`SubagentStop`（带 `agentId` 用来配对；都不带 `transcript`，前者的路径是子代理自己的）和 `PermissionRequest`。子代理的 `UserPromptSubmit` 带父的 `session_id`，写了会多算回合。
-- hook 只追加，不判断回合。`running` 和 `waiting` 与上一行相同就不追加（`SubagentStart`、`SubagentStop` 除外），免得工具调用多的回合写爆文件。文件超过 1 MiB 后只追加 `UserPromptSubmit`、带 `turnEnd` 的、`Interrupt`、`SubagentStart`、`SubagentStop` 和 serve 的 `state`。
-- `__spawn` 只供那一行命令使用，不进 `--help`。它只写文件，不连 socket，不输出、不阻塞，退出码永远是 0。左栏状态在 `tui` 模式来自 hook，在 `exec` 模式来自快照的 `spawn`（`starting`、`running` 显示运行中，`exited` 显示空闲并标"有更新"，`reason` 是 `child_error` 时显示错误）：Ctrl+C 时尾部不跑，靠 `__spawn` 上报就会停在运行中。
+- hook 只追加，不判断回合。`running` 和 `waiting` 与上一行相同就不追加（`SubagentStart`、`SubagentStop` 除外），免得工具调用多的回合写爆文件。文件超过 1 MiB 后只追加 `UserPromptSubmit`、带 `turnEnd` 的、`Interrupt`、`SubagentStart`、`SubagentStop` 和 serve 的 `state`；超过 8 MiB 后 hook 一行也不写，读的一方也只读这么多，再往后的回合看不到。回合号要从头数，所以 `tui` 模式整个文件都读，不像 `exec` 只读头尾。
+- `__spawn` 只供那一行命令使用，不进 `--help`。它只写文件，不连 socket，不输出、不阻塞，退出码永远是 0。子会话的左栏状态两种模式都来自快照的 `spawn`，不来自 `session.status`（`starting`、`running` 显示运行中，`waiting` 显示等你，`exited` 和 `tui` 的 `idle` 显示空闲并在变成它的那一次标"有更新"，`reason` 是 `child_error`、`turn_failed` 时显示错误，`no_signal` 见下）：Ctrl+C 时尾部不跑，靠 `__spawn` 上报就会停在运行中；回合是否定下来、有没有后台任务也只有折叠知道，一条 hook 说不清。代价是比 hook 晚一轮快照。
 - `__spawn exited` 要认出挂起：退出码是 147 到 150，或者 shell 还有别的子进程处于 T 状态（Ctrl+Z；fish 下退出码是 0，只能靠后者）。这时 shell 接着往下跑了，作业其实还在，所以只追加带 `suspended` 的事件，不写 `exit.json`，不删 `prompt.md`。`fg` 之后不会再跑一次尾部。
 
 **状态。** 由读的一方按同一条规则算，serve（快照的 `spawn.state`、`spawn.reason`）、`join`、`children` 共用一份实现。按顺序取第一条成立的：
@@ -1229,20 +1229,20 @@ serve 依次做：
 **`tui` 模式的折叠。** 只看 `via` 为 `hook` 的行：
 
 - 绑定：第一个带 `transcript` 的事件绑定 `sessionId`，之后别的 `sessionId` 的事件忽略。
-- 回合：`UserPromptSubmit` 开始新回合，回合号从 1 起，只在这里加一；带 `continues` 的不开新回合，它的 `turnId` 归到最近一个带 `bgWork` 结束的回合，没有就归到当前回合。第一个回合开始之前都是 `starting`。`SessionStart`（任何 `source`）、Claude 的 `idle_prompt` 不改变回合状态。Claude 的定时任务提交的 prompt 和手打的分不出来，算新回合，这是已知的限制，默认的第 1 回合不受影响。
+- 回合：`UserPromptSubmit` 开始新回合，回合号从 1 起，只在这里加一；带 `continues` 的不开新回合，它的 `turnId` 归到最近一个带 `bgWork` 结束的回合，没有就归到当前回合。`turnId` 已经属于某个回合的再来一次不开新回合，也不算取代。第一个回合开始之前都是 `starting`。`SessionStart`（任何 `source`）、Claude 的 `idle_prompt` 不改变回合状态。Claude 的定时任务提交的 prompt 和手打的分不出来，算新回合，这是已知的限制，默认的第 1 回合不受影响。
 - 回合内：`waiting` 就是 `waiting`，`running` 就是 `running`。用户批准之后，要等工具跑完的 `PostToolUse` 才回到 `running`，长命令期间还是 `waiting`，这是已知的限制，所以 `approval` 只是提示。
-- 结束：带 `turnEnd` 的第一个事件结束回合，`bgWork` 的按下一条。之后再来的 `Stop` 替换回复，按 `turnId` 归到它所属的回合（Codex 同一个 `turnId` 偶尔发两次，Claude 的后台任务结束后还有一个 `Stop`）。notify 只在还没有回复时补上。
+- 结束：带 `turnEnd` 的第一个事件结束回合，`bgWork` 的按下一条。之后再来的 `Stop` 替换回复，按 `turnId` 归到它所属的回合（Codex 同一个 `turnId` 偶尔发两次，Claude 的后台任务结束后还有一个 `Stop`）。notify 只在还没有回复时补上。当前回合有 `turnId`，而结束事件的 `turnId` 不属于任何回合时，是另一个回合的结束，它的开始没写进文件（hook 写失败）：这一行既不结束当前回合，也不替换回复，交付别的任务的回复比多等更糟。回合没有 `turnId` 时分不出来，归到当前回合。结束之后这一回合又来了 `running` 或 `waiting`（子代理的除外），是用户自己的 `Stop` hook 拦下来让它接着干：回合重新打开，等下一个结束，那个结束说过的一律不算了（回复、失败、后台任务的计时）。`at` 不晚于那个结束的行不算，它是几个 hook 同时写时排在后面的，那时候回合还没结束。安静 1 秒之内没等到这些事件的话，`join` 已经交付了中间的回复，再 `join` 一次读到最新的，这是已知的限制，`Stop` 本身看不出会不会被拦。
 - 后台任务：带 `bgWork` 的 `Stop` 先不结束回合，最多等到这一回合第一个带 `bgWork` 的 `Stop` 之后 60 秒。其间来了不带 `bgWork` 的 `Stop`，回合照常结束。到时间还没有，或者来了不带 `continues` 的 `UserPromptSubmit`、进程退出、会话没了，回合就以当时最新的回复结束，`background` 为 `true`（循环任务、长驻进程不会再有事件，不能一直等）。时间按事件行里的算，是文件和当前时间的纯函数，`join` 重跑不会重新计时。之后来的 `Stop` 照常替换回复，再 `join` 一次读到最新的。
 - 失败：`StopFailure` 结束回合，结局是失败，原因 `turn_failed`。已经有回复的回合不受影响（后台任务结束后那一下失败了，之前的回复还是对的）。之后同一回合来了 `Stop`，结局改成正常。
-- 定下来：`turnEnd` 之后 1 秒没有新事件才算有结局，notify 比 `Stop` 晚 25 到 30 毫秒。新回合开始、进程退出或会话没了时不用等。
-- 回复：都没有回复文件时，目标回合是最新回合才读 transcript 末尾，否则读到的是后面回合的内容，算 `no_reply`。
+- 定下来：`turnEnd` 之后 1 秒没有新事件才算有结局，notify 比 `Stop` 晚 25 到 30 毫秒。新回合开始、进程退出或会话没了时不用等。时间取到这一行为止最晚的 `at`：解析不了或倒退的不算数，几个 hook 同时写，行的顺序不一定是时间的顺序。
+- 回复：都没有回复文件时，目标回合是最新回合才按它的 `turnId` 读 transcript 末尾，否则读到的是后面回合的内容，算 `no_reply`。
 - 取代：新回合开始时上一回合既没有 `turnEnd` 也没有 `Interrupt`，先按它的 `turnId` 查 transcript（见"没有事件的结局"），查到就用，否则它的结局是 `interrupted`。这样 Codex 失败的回合，用户接着打字之后也不会读成被打断。
 - 打断：回合开始之后收到 Codex 的 `Interrupt` 算 `interrupted`。
-- 没有事件的结局：`running` 或 `waiting` 超过 5 秒没有新事件时，适配器读 transcript 末尾（1 MiB 以内，认不出的行跳过），没有结论就隔 5 秒再读，认不出一律还算运行中，误判成结束比多等更糟。
-  - Claude 看最后一条 `user` 或 `assistant` 行（`last-prompt`、`mode` 这类记账行跳过）。`user` 行带 `interruptedMessageId` 算 `interrupted`，被打断时没有 hook。`assistant` 行的 `stop_reason` 是 `end_turn`，且安静超过 30 秒算结束，回复取这一行：`Stop` 的 hook 可能丢（超时、崩溃），不能一直等；等 30 秒是因为用户自己的 `Stop` hook 可能拦下来让它接着干。
+- 没有事件的结局：`running` 或 `waiting` 超过 5 秒没有新事件时，适配器读 transcript 末尾（1 MiB 以内，认不出的行跳过），之后每隔 5 秒再读，直到来了新的 hook 或进程没了（进程没了再读最后一次），认不出一律还算运行中，误判成结束比多等更糟。已经有结论了也接着读：用户的 `Stop` hook 可能跑得比要求的安静还久，拦下来时 transcript 又有了新内容，长期运行的 serve 和新起的 `join` 不能因此得出不同的结论。结论要求安静多久，就只认安静够了之后的那一次读取；之前读到的不留用，这几秒里可能又写进了打断。来了新的 hook，读到的结论一律作废，它可能是上一回合的。
+  - Claude 看最后一条 `user` 或 `assistant` 行（`last-prompt`、`mode` 这类记账行跳过）。`user` 行带 `interruptedMessageId` 算 `interrupted`，被打断时没有 hook；回合开头落到 1 MiB 之外、窗口里还没有带 `promptId` 的行时，这一行仍算这个回合的。`assistant` 行的 `stop_reason` 是 `end_turn`，且最后一条 hook 和 transcript 的修改时间都过去了 30 秒算结束，回复取这一行：`Stop` 的 hook 可能丢（超时、崩溃），不能一直等；等 30 秒是因为用户自己的 `Stop` hook 可能拦下来让它接着干，所以从 `end_turn` 写下来的时候算，不从回合开始算。回合有 `turnId`，窗口里却认不出这个 `end_turn` 属于哪个回合时，不算结束；回合没有 `turnId` 时只能看末尾。
   - Codex 按这一回合的 `turn_id` 找：`task_complete` 带 `error` 算失败，原因 `turn_failed`（API 失败时没有 hook），带 `last_agent_message` 算结束；`turn_aborted` 算 `interrupted`。
-- 子代理：这一回合里开始的 `SubagentStart`（`UserPromptSubmit` 之后、`Stop` 之前的行）到 `Stop` 时还没有 `agentId` 相同的 `SubagentStop`，表示回合结束时子代理还没跑完，它们的结果不在这条回复里（Codex 要到下一条 prompt 之前才交给模型）。再等也不会有新的 `Stop`，所以 `join` 照常返回，在 stderr 注明，`--json` 的 `subagents` 为 `true`。同一个 `turnId` 的第二个 `Stop` 是罕见的竞态（相隔约 0.1 秒），由上面的"结束"和"定下来"吸收。
-- `no_signal`：`started` 之后 60 秒还没有 `UserPromptSubmit`：仍是 `starting`，`reason` 为 `no_signal`（§7.7）。Claude 的 `SessionStart` 能绑定会话，但首条 prompt 没提交时之后什么都没有，所以绑定不算。Codex 的 hook 没批准时 notify 照报，它开始不了回合（标题线程也走它），也不算，它带的回复也不用。计时只用文件里的时间，`join` 重跑不会重新计时。终端据此把会话标成需要处理（可能卡在启动对话框或 hook 没批准），不发任何按键。
+- 子代理：这一回合里开始的 `SubagentStart`（`UserPromptSubmit` 之后、`Stop` 之前的行）到 `Stop` 时还没有 `agentId` 相同的 `SubagentStop`，表示回合结束时子代理还没跑完，它们的结果不在这条回复里（Codex 要到下一条 prompt 之前才交给模型）。再等也不会有新的 `Stop`，所以 `join` 照常返回，在 stderr 注明，`--json` 的 `subagents` 为 `true`。同一个 `turnId` 的第二个 `Stop` 是罕见的竞态（相隔约 0.1 秒），由上面的"结束"和"定下来"吸收。notify 比 `Stop` 晚，不改这个判断；回合只有 notify、没有 `Stop` 时才按 notify 的时刻算。
+- `no_signal`：`started` 之后 60 秒还没有 `UserPromptSubmit`：仍是 `starting`，`reason` 为 `no_signal`（§7.7）。Claude 的 `SessionStart` 能绑定会话，但首条 prompt 没提交时之后什么都没有，所以绑定不算。Codex 的 hook 没批准时 notify 照报，它开始不了回合（标题线程也走它），也不算，它带的回复也不用。Codex 续接的对话还开在别的窗格时也是这样：它弹对话框要先关掉那边，按 `r` 重试之后 prompt 留在输入框里，要用户按回车。计时只用文件里的时间，`join` 重跑不会重新计时。终端据此把会话标成需要处理，不发任何按键。
 
 **结局一览。** serve、`join`、`children` 都按这张表。`spawn.state` 和左栏看最新回合，`join` 看目标回合（§7.7）：
 
@@ -1572,7 +1572,7 @@ Codex 的三个目标，`hooks.json` 已是最新但还没在 Codex 里批准。
 | 6 | id 不存在、已被清理，或回合不存在 | `not_found` |
 
 - `approval`：`tui` 模式的 `waiting`，子 agent 多半在等用户批准，只有用户能处理；批准之后的长命令期间也是它（§6.12）。
-- `no_signal`：`tui` 模式启动 60 秒后还没有 `UserPromptSubmit`（§6.12），多半卡在启动对话框或 hook 没批准，要用户去窗格里看。
+- `no_signal`：`tui` 模式启动 60 秒后还没有 `UserPromptSubmit`（§6.12），多半卡在启动对话框、hook 没批准，或者续接的对话还开在别的窗格里，要用户去窗格里看。
 - `suspended`：用户在窗格里按了 Ctrl+Z，`fg` 之后才继续。
 - `running`：其余情形，包括 `starting`。
 - 回合结束时子代理还没跑完（§6.12），stderr 写 `phroura: this turn ended with subagents still running; their results are not in this reply`。

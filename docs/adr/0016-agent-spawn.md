@@ -121,7 +121,7 @@ phroura __spawn sp_x started; <预设命令>; phroura __spawn sp_x exited $?
 type spawnLauncher interface { agentAdapter; SpawnWords(promptFile string) []string } // 追加到启动命令后面的参数
 type turnReporter  interface {
 	agentAdapter
-	ParseTurn(src hookSource, input []byte) (*turnReport, error) // 原生事件名、turnId、agentId、bgWork、continues、failed
+	ParseTurn(src hookSource, input []byte) (*turnReport, error) // 原生事件名、phase、turnId、agentId、bgWork、continues、failed、fallback
 	ReplyFromTranscript(path string) (string, bool)
 	OutcomeFromTranscript(path, turnID string) (turnOutcome, bool) // 安静 5 秒后才调，只认已知的记录
 }
