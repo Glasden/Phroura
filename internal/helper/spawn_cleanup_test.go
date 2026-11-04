@@ -152,3 +152,52 @@ func TestSpawnCleanupDoesNotFollowDirectoryLink(t *testing.T) {
 		t.Fatal("followed directory link", err)
 	}
 }
+
+func TestSpawnCleanupPreservesIdleTUIAndCountsReplies(t *testing.T) {
+	registerFakeTurnAgent(t, fakeTurnAgent{})
+	e, d, m, now := tuiFixture(t)
+	_, runner, home := privateTmux(t, "/bin/sh")
+	mustTmux(t, runner, "new-session", "-d", "-s", "ph-child", "-c", home)
+	real := mustSnapshot(t, runner).Sessions[0]
+	m.TmuxID, m.Created, m.Socket = real.ID, real.Created, runner.socket
+	spawnWriteJSON(d, proto.SpawnMetaFile, m)
+	appendTurnEvents(t, d, turnEvent("start", "t1"), turnReply("t1"))
+	*now = now.Add(8 * 24 * time.Hour)
+	replies, err := openCleanupRoot(d, proto.SpawnRepliesDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := replies.OpenFile("large.md", os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.Truncate(65 << 20); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	replies.Close()
+	size, _, ok := spawnUsage(context.Background(), d, 0)
+	if !ok || size < 65<<20 {
+		t.Fatal("reply usage not counted", size, ok)
+	}
+	if r := spawnEvaluate(e, d, m, spawnProbe{}); r.State != "idle" {
+		t.Fatal(r)
+	}
+	root, err := os.OpenRoot(path.Join(e.getenv("HOME"), ".phroura"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	s := spawnTestState(e, runner)
+	s.cleanupSpawn(context.Background(), root)
+	location, _ := spawnPath(e, m.ID)
+	if _, err = os.Stat(location); err != nil {
+		t.Fatal("removed living idle TUI", err)
+	}
+	mustTmux(t, runner, "kill-session", "-t", real.ID)
+	spawnWriteJSON(d, proto.SpawnExitFile, proto.SpawnExit{Code: 0, At: now.Format(time.RFC3339)})
+	s.cleanupSpawn(context.Background(), root)
+	if _, err = os.Stat(location); !os.IsNotExist(err) {
+		t.Fatal("quota did not prune replies of absent TUI", err)
+	}
+}

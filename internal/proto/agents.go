@@ -52,7 +52,7 @@ type AgentSpec struct {
 // Agents lists registered kinds in detection and setup order.
 var Agents = []AgentSpec{
 	{
-		Kind: AgentClaude, Hooks: true, Sessions: true,
+		Kind: AgentClaude, Hooks: true, Sessions: true, Spawn: true,
 		DefaultRoots: []string{"~/.claude"}, TranscriptDir: "projects",
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "settings.json", JSONPointers: true},
@@ -61,7 +61,7 @@ var Agents = []AgentSpec{
 		SetupMaxDirs: MaxSessionRoots, SetupEnv: "CLAUDE_CONFIG_DIR", SetupDefault: ".claude",
 	},
 	{
-		Kind: AgentCodex, Hooks: true, Sessions: true,
+		Kind: AgentCodex, Hooks: true, Sessions: true, Spawn: true,
 		DefaultRoots: []string{"~/.codex"},
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "hooks.json", JSONPointers: true},

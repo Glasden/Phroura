@@ -215,3 +215,30 @@ func spawnPath(e Env, id string) (string, error) {
 	}
 	return path.Join(home, proto.SpawnDir, id), nil
 }
+
+const (
+	maxSpawnHookSoftBytes   = 1 << 20
+	maxSpawnHookHardBytes   = 8 << 20
+	maxSpawnEventsReadBytes = 9 << 20
+)
+
+// TUI turn numbers require history from the beginning. A partial final write
+// is invisible until its newline arrives.
+func spawnAllEvents(root *os.Root) []proto.SpawnEvent {
+	b, err := spawnRead(root, proto.SpawnEventsFile, maxSpawnEventsReadBytes)
+	if err != nil {
+		return nil
+	}
+	var events []proto.SpawnEvent
+	lines := bytes.Split(b, []byte{'\n'})
+	for _, line := range lines[:len(lines)-1] {
+		if len(line) == 0 || len(line) >= proto.MaxSpawnEventBytes {
+			continue
+		}
+		var e proto.SpawnEvent
+		if json.Unmarshal(line, &e) == nil {
+			events = append(events, e)
+		}
+	}
+	return events
+}

@@ -21,18 +21,24 @@ type resultReader interface {
 	ReadResult([]byte) resultOutcome
 }
 
-// The only history is evidence of an empty children read, never a persisted
-// verdict. Callers pass it back; evaluation does not mutate files or sleep.
+// Callers retain empty-children observations and bounded transcript probes.
+// Evaluation returns the next probe; it never mutates files or sleeps.
 type spawnProbe struct {
-	EmptyAt    time.Time
-	ShellStart string
+	EmptyAt           time.Time
+	ShellStart        string
+	TranscriptAt      time.Time
+	TranscriptEvent   string // the last hook when it was read
+	TranscriptOutcome turnOutcome
+	TranscriptKnown   bool
+	TranscriptGone    bool // read once more since the process went
 }
 type spawnOutcome struct {
 	proto.SpawnJoinResult
-	Probe      spawnProbe
-	Restricted bool
-	Error      string
-	ProcState  bool
+	Probe                       spawnProbe
+	Restricted                  bool
+	Error                       string
+	ProcessState, ProcessReason string
+	ProcState                   bool
 }
 type spawnProcess struct {
 	State, Start string
@@ -168,13 +174,12 @@ func spawnResult(root *os.Root, kind string) (resultOutcome, bool) {
 	out.Error, _ = cutSpawnText(out.Error, maxSpawnErrorBytes)
 	return out, truncated
 }
-func spawnEvaluate(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnProbe) spawnOutcome {
+func spawnEvaluateProcess(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnProbe, events []proto.SpawnEvent) spawnOutcome {
 	r := spawnOutcome{SpawnJoinResult: proto.SpawnJoinResult{ID: meta.ID, Session: meta.Session, AgentSessionID: meta.Resume, Turn: 1}}
 	var started *proto.SpawnEvent
 	var served *proto.SpawnEvent
 	suspended := false
 	bound := false
-	events := spawnEvents(root)
 	for i := range events {
 		ev := &events[i]
 		switch {
@@ -184,14 +189,18 @@ func spawnEvaluate(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnProbe)
 			suspended = true
 		case ev.Via == proto.SpawnViaServe && ev.Event == proto.SpawnEventState:
 			served = ev
-		case ev.Via == proto.SpawnViaHook && ev.Event == "SessionStart" && ev.SessionID != "" && ev.Transcript != "":
+		case meta.Mode == proto.SpawnModeExec && ev.Via == proto.SpawnViaHook && ev.Event == "SessionStart" && ev.SessionID != "" && ev.Transcript != "":
 			if !bound {
 				r.AgentSessionID = ev.SessionID
 				bound = true
 			}
 		}
 	}
-	result, truncated := spawnResult(root, meta.Kind)
+	var result resultOutcome
+	var truncated bool
+	if meta.Mode == proto.SpawnModeExec {
+		result, truncated = spawnResult(root, meta.Kind)
+	}
 	r.Reply = result.Reply
 	r.ReplyTruncated = truncated
 	r.Error = result.Error
@@ -202,7 +211,9 @@ func spawnEvaluate(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnProbe)
 	r.Restricted = started != nil && !trusted
 	set := func(state, reason string) spawnOutcome { r.State = state; r.Reason = reason; return r }
 	exited := func(code *int) spawnOutcome {
-		result, truncated = spawnResult(root, meta.Kind)
+		if meta.Mode == proto.SpawnModeExec {
+			result, truncated = spawnResult(root, meta.Kind)
+		}
 		r.Reply, r.ReplyTruncated, r.Error = result.Reply, truncated, result.Error
 		if result.SessionID != "" {
 			r.AgentSessionID = result.SessionID
@@ -266,6 +277,11 @@ func spawnEvaluate(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnProbe)
 		}
 	}
 	if r.Restricted && served != nil {
+		if meta.Mode == proto.SpawnModeTUI && (served.State == proto.SpawnStateIdle || served.State == proto.SpawnStateWaiting || served.State == proto.SpawnStateStarting || served.State == proto.SpawnStateFailed) {
+			served = nil
+		}
+	}
+	if r.Restricted && served != nil {
 		switch served.State {
 		case proto.SpawnStateStarting, proto.SpawnStateRunning, proto.SpawnStateWaiting, proto.SpawnStateExited, proto.SpawnStateInterrupted, proto.SpawnStateClosed, proto.SpawnStateFailed:
 			r.State = served.State
@@ -284,10 +300,213 @@ func spawnEvaluate(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnProbe)
 		r.ProcState = true
 		return set(proto.SpawnStateRunning, proto.SpawnReasonSuspended)
 	}
-	if meta.Mode == proto.SpawnModeExec {
-		r.ProcState = trusted
-		return set(proto.SpawnStateRunning, "")
+	r.ProcState = trusted
+	return set(proto.SpawnStateRunning, "")
+}
+
+// target == 0 observes the latest turn for snapshots/children/cleanup. A join
+// uses a positive target and delivers its conclusion before process verdicts.
+func spawnEvaluate(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnProbe) spawnOutcome {
+	return spawnEvaluateTurn(e, root, meta, prior, 0)
+}
+func spawnEvaluateTurn(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnProbe, target int) spawnOutcome {
+	var events []proto.SpawnEvent
+	if meta.Mode == proto.SpawnModeTUI {
+		events = spawnAllEvents(root)
+	} else {
+		events = spawnEvents(root)
 	}
-	// TUI turn folding (rule 8) belongs to the next implementation phase.
-	return set(proto.SpawnStateStarting, "")
+	// A concluded target is delivered without consulting /proc at all. This
+	// also keeps offline/sandbox joins independent of process visibility.
+	if meta.Mode == proto.SpawnModeTUI && target > 0 {
+		pending := spawnOutcome{SpawnJoinResult: proto.SpawnJoinResult{ID: meta.ID, Session: meta.Session, AgentSessionID: meta.Resume, State: proto.SpawnStateRunning}, Probe: prior}
+		pending = spawnEvaluateTUI(e, root, meta, prior, target, events, pending)
+		if pending.State == proto.SpawnStateIdle || pending.State == proto.SpawnStateInterrupted {
+			return pending
+		}
+		prior = pending.Probe
+	}
+	r := spawnEvaluateProcess(e, root, meta, prior, events)
+	if meta.Mode != proto.SpawnModeTUI {
+		return r
+	}
+	return spawnEvaluateTUI(e, root, meta, prior, target, events, r)
+}
+func spawnEvaluateTUI(e Env, root *os.Root, meta proto.SpawnMeta, prior spawnProbe, target int, events []proto.SpawnEvent, r spawnOutcome) spawnOutcome {
+	r.ProcessState, r.ProcessReason = r.State, r.Reason
+	// The process probe and transcript cache have independent invalidation rules.
+	r.Probe.TranscriptAt, r.Probe.TranscriptEvent = prior.TranscriptAt, prior.TranscriptEvent
+	r.Probe.TranscriptOutcome, r.Probe.TranscriptKnown, r.Probe.TranscriptGone = prior.TranscriptOutcome, prior.TranscriptKnown, prior.TranscriptGone
+	fold := foldSpawnTurns(events)
+	if fold.Transcript != "" {
+		r.AgentSessionID = fold.SessionID
+	}
+	if target == 0 && (r.State == proto.SpawnStateStarting || r.State == proto.SpawnStateFailed) {
+		return r
+	}
+	reader, _ := lookupAdapter(meta.Kind).(turnReporter)
+	gone := r.State == proto.SpawnStateExited || r.State == proto.SpawnStateClosed || r.State == proto.SpawnStateInterrupted
+	number := target
+	if number == 0 {
+		number = len(fold.Turns)
+	}
+	r.Turn = number
+	if number > 0 && number <= len(fold.Turns) {
+		t := &fold.Turns[number-1]
+		latest := number == len(fold.Turns)
+		state, reason, transcriptReply, errText, background := spawnTurnConclusion(e.now(), fold, t, latest, gone, reader, &r.Probe)
+		if state != "" {
+			r.Background, r.Subagents, r.Error = background, t.Subagents, errText
+			r.Reply = transcriptReply
+			if target > 0 && t.ReplyE != "" {
+				// E is untrusted file content. Only generated IDs can name a reply.
+				if len(t.ReplyE) <= 64 && spawnHexID(t.ReplyE) {
+					if replies, err := openCleanupRoot(root, proto.SpawnRepliesDir); err == nil {
+						b, err := spawnRead(replies, t.ReplyE+".md", proto.MaxSpawnReplyBytes+1)
+						replies.Close()
+						if err == nil {
+							r.Reply, r.ReplyTruncated = cutSpawnText(string(b), proto.MaxSpawnReplyBytes)
+							r.ReplyTruncated = r.ReplyTruncated || t.Truncated
+						}
+					}
+				}
+			}
+			if target > 0 && r.Reply == "" && reason == "" && latest && reader != nil {
+				if reply, ok := reader.ReplyFromTranscript(fold.Transcript, t.lastID()); ok {
+					r.Reply = reply
+				}
+			}
+			var truncated bool
+			r.Reply, truncated = cutSpawnText(r.Reply, proto.MaxSpawnReplyBytes)
+			r.ReplyTruncated = r.ReplyTruncated || truncated
+			r.Error, _ = cutSpawnText(r.Error, maxSpawnErrorBytes)
+			if target > 0 {
+				r.State, r.Reason = state, reason
+				return r
+			}
+			// Latest snapshots retain process rule precedence. A normal exit can
+			// carry a completed turn, while signal exceptions retain their meaning.
+			if r.State == proto.SpawnStateExited {
+				r.Reason = ""
+				if reason == proto.SpawnReasonTurnFailed {
+					r.Reason = reason
+				}
+				return r
+			}
+			if gone || r.State == proto.SpawnStateFailed || r.Reason == proto.SpawnReasonSuspended {
+				return r
+			}
+			r.State, r.Reason = state, reason
+			return r
+		}
+		if !gone && r.State != proto.SpawnStateFailed && r.Reason != proto.SpawnReasonSuspended {
+			r.State, r.Reason = t.State, ""
+			if !t.EndAt.IsZero() || !t.BgAt.IsZero() {
+				r.State = proto.SpawnStateRunning
+			}
+		}
+	} else {
+		if target > 1 && gone {
+			r.Reason = proto.SpawnReasonNotFound
+			return r
+		}
+		if !gone && r.State != proto.SpawnStateFailed && r.Reason != proto.SpawnReasonSuspended {
+			r.State, r.Reason = proto.SpawnStateRunning, ""
+			if number <= 1 {
+				r.State = proto.SpawnStateStarting
+				for _, ev := range events {
+					if ev.Via == proto.SpawnViaSpawn && ev.Event == proto.SpawnEventStarted && !spawnEventTime(ev).IsZero() && e.now().Sub(spawnEventTime(ev)) >= 60*time.Second {
+						r.Reason = proto.SpawnReasonNoSignal
+					}
+				}
+			}
+		}
+	}
+	return r
+}
+func spawnHexID(s string) bool {
+	for _, c := range s {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return s != ""
+}
+
+// transcriptStands says whether the last read of the transcript can be concluded
+// from: it was made once the outcome's quiet had passed, since the last hook and
+// since what it rests on was written. What an earlier read found may be overtaken.
+func (p spawnProbe) transcriptStands(lastHook time.Time) bool {
+	since := p.TranscriptOutcome.Since
+	if since.Before(lastHook) {
+		since = lastHook
+	}
+	return p.TranscriptKnown && p.TranscriptAt.Sub(since) >= p.TranscriptOutcome.MinQuiet
+}
+
+func spawnTurnConclusion(now time.Time, f spawnFold, t *spawnTurn, latest, gone bool, reader turnReporter, probe *spawnProbe) (state, reason, reply, errText string, background bool) {
+	if t.Interrupted {
+		return proto.SpawnStateInterrupted, proto.SpawnReasonInterrupted, "", "", false
+	}
+	quiet := now.Sub(f.LastAt)
+	settled := !latest || gone || now.Sub(t.SettleFrom) >= time.Second
+	if !t.BgAt.IsZero() && t.EndAt.IsZero() {
+		if !latest || gone || now.Sub(t.BgAt) >= 60*time.Second {
+			return proto.SpawnStateIdle, "", "", "", true
+		}
+		return "", "", "", "", false
+	}
+	if !t.EndAt.IsZero() {
+		if settled {
+			if t.Failed && t.ReplyE == "" {
+				return proto.SpawnStateIdle, proto.SpawnReasonTurnFailed, "", t.Error, t.Background
+			}
+			return proto.SpawnStateIdle, "", "", "", t.Background
+		}
+		return "", "", "", "", false
+	}
+	if reader == nil {
+		if !latest {
+			return proto.SpawnStateInterrupted, proto.SpawnReasonInterrupted, "", "", false
+		}
+		return "", "", "", "", false
+	}
+	if !latest || gone || quiet >= 5*time.Second {
+		// A hook since the read, whatever time it gives: what was read may be the
+		// last turn's.
+		if probe.TranscriptEvent != f.LastE {
+			probe.TranscriptAt, probe.TranscriptKnown, probe.TranscriptGone = time.Time{}, false, false
+			probe.TranscriptEvent = f.LastE
+		}
+		// Every 5 seconds, even after a conclusion: a Stop hook of the user's can run
+		// past the quiet and hold the turn, and a serve that has been up all along
+		// must not say otherwise than a join just started. After the process went, one
+		// last look: the transcript cannot change any more, and a session left open
+		// must not cost a read a poll.
+		due := probe.TranscriptAt.IsZero() || !probe.TranscriptGone && now.Sub(probe.TranscriptAt) >= 5*time.Second
+		if !latest || gone && !probe.TranscriptGone || due {
+			probe.TranscriptAt, probe.TranscriptGone = now, gone
+			probe.TranscriptOutcome, probe.TranscriptKnown = turnOutcome{}, false
+			// Without an ID an adapter can only read the end of the transcript,
+			// which by now is a later turn's.
+			if id := t.lastID(); latest || id != "" {
+				probe.TranscriptOutcome, probe.TranscriptKnown = reader.OutcomeFromTranscript(f.Transcript, id)
+			}
+		}
+		out := probe.TranscriptOutcome
+		if probe.TranscriptKnown && (!latest || gone || probe.transcriptStands(f.LastAt)) {
+			switch {
+			case out.Interrupted:
+				return proto.SpawnStateInterrupted, proto.SpawnReasonInterrupted, "", "", false
+			case out.Failed:
+				return proto.SpawnStateIdle, proto.SpawnReasonTurnFailed, "", out.Error, false
+			case out.Ended:
+				return proto.SpawnStateIdle, "", out.Reply, "", false
+			}
+		}
+		if !latest {
+			return proto.SpawnStateInterrupted, proto.SpawnReasonInterrupted, "", "", false
+		}
+	}
+	return "", "", "", "", false
 }

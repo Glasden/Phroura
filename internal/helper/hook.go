@@ -85,12 +85,20 @@ func (c *cli) reportHook(ctx context.Context, parser hookParser, args []string) 
 		c.writeHookLog(kind, "invalid input", "json")
 		return
 	}
-	if p == nil {
-		return
-	}
-	if err := p.Validate(); err != nil {
-		c.writeHookLog(kind, "invalid status", strconv.Itoa(err.Code))
-		return
+	if p != nil {
+		if err := p.Validate(); err != nil {
+			c.writeHookLog(kind, "invalid status", strconv.Itoa(err.Code))
+			return
+		}
+	} else {
+		reporter, ok := parser.(turnReporter)
+		if !ok {
+			return
+		}
+		report, err := reporter.ParseTurn(source, input)
+		if err != nil || report == nil {
+			return
+		}
 	}
 	if ctx.Err() != nil {
 		return
@@ -116,6 +124,9 @@ func (c *cli) reportHook(ctx context.Context, parser hookParser, args []string) 
 		case <-ctx.Done():
 		}
 	}()
+	if p == nil {
+		return
+	}
 	s, err := c.connectHook(ctx)
 	if err != nil {
 		var ee *exitError

@@ -32,7 +32,7 @@ func TestSetupCodexHooksMerge(t *testing.T) {
 			for _, member := range hooks {
 				keys = append(keys, member.key)
 			}
-			if !reflect.DeepEqual(keys, []string{"Stop", "FutureEvent", "SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Interrupt", "SessionEnd"}) {
+			if !reflect.DeepEqual(keys, []string{"Stop", "FutureEvent", "SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Interrupt", "SessionEnd", "SubagentStart", "SubagentStop"}) {
 				t.Fatal(keys)
 			}
 			entries, group, handler, err := setupHookEntries(hooks.get("Stop"), setupCodexHookFile(helper))
@@ -127,7 +127,7 @@ func TestSetupCodexHooksInvalid(t *testing.T) {
 
 func codexTestApproved(dir string, group, handler int) string {
 	var config strings.Builder
-	for _, event := range []string{"session_start", "user_prompt_submit", "permission_request", "post_tool_use", "stop", "interrupt", "session_end"} {
+	for _, event := range []string{"session_start", "user_prompt_submit", "permission_request", "post_tool_use", "stop", "interrupt", "session_end", "subagent_start", "subagent_stop"} {
 		fmt.Fprintf(&config, "[hooks.state.\"%s/hooks.json:%s:%d:%d\"]\ntrusted_hash = \"some-hash\"\n", dir, event, group, handler)
 	}
 	return config.String()
@@ -440,5 +440,45 @@ func TestSetupFileApproval(t *testing.T) {
 	})
 	if r.Status != proto.SetupError {
 		t.Fatal(r)
+	}
+}
+
+func TestSetupCodexAddsSubagentEventsWithoutMovingApprovedHandlers(t *testing.T) {
+	home := setupTestHome(t)
+	dir := path.Join(home, "codex")
+	setupTestMkdir(t, dir)
+	helper := path.Join(home, ".phroura/bin/phroura")
+	full, err := setupCodexHooks([]byte(`{}`), helper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, _ := setupReadObject(full)
+	hooks, _ := setupReadObject(root.get("hooks"))
+	// This fixture is the previously shipped seven-handler configuration.
+	oldHooks := append(setupObject(nil), hooks[:7]...)
+	old := []byte(`{"hooks":` + string(oldHooks.raw()) + `}`)
+	next, err := setupCodexHooks(old, helper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextRoot, _ := setupReadObject(next)
+	nextHooks, _ := setupReadObject(nextRoot.get("hooks"))
+	if len(nextHooks) != 9 || nextHooks[7].key != "SubagentStart" || nextHooks[8].key != "SubagentStop" {
+		t.Fatal(string(next))
+	}
+	for i := range 7 {
+		if hooks[i].key != nextHooks[i].key || !bytes.Equal(hooks[i].value, nextHooks[i].value) {
+			t.Fatal("released handler changed", i)
+		}
+	}
+	approved := codexTestApproved(dir, 0, 0)
+	if i := strings.Index(approved, "[hooks.state.\""+dir+"/hooks.json:subagent_start:"); i >= 0 {
+		approved = approved[:i]
+	} else {
+		t.Fatal("missing fixture trust")
+	}
+	setupTestWrite(t, path.Join(dir, "config.toml"), approved)
+	if status, _ := setupCodexApproval(dir, helper, next, next); status != proto.SetupUntrusted {
+		t.Fatal("new handlers silently trusted", status)
 	}
 }

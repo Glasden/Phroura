@@ -103,7 +103,7 @@ func TestSetupClaudeCreateAndIdempotence(t *testing.T) {
 		t.Fatalf("%s: %v", first, err)
 	}
 	hooks, err := setupReadObject(obj[0].value)
-	if err != nil || len(hooks) != 6 {
+	if err != nil || len(hooks) != 7 {
 		t.Fatalf("%s: %v", first, err)
 	}
 	for i, event := range (claudeAgent{}).HookEvents(hookStdin) {
@@ -147,7 +147,7 @@ func TestSetupClaudeMergeOrderAndPartial(t *testing.T) {
 	for _, h := range hooks {
 		keys = append(keys, h.key)
 	}
-	if !reflect.DeepEqual(keys, []string{"Stop", "SessionStart", "Custom", "UserPromptSubmit", "PostToolUse", "Notification", "SessionEnd"}) {
+	if !reflect.DeepEqual(keys, []string{"Stop", "SessionStart", "Custom", "UserPromptSubmit", "PostToolUse", "Notification", "StopFailure", "SessionEnd"}) {
 		t.Fatalf("hook order %v", keys)
 	}
 	var stop, start []json.RawMessage

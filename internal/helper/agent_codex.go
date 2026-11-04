@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"bytes"
 	"encoding/json"
 	"path"
 	"slices"
@@ -75,6 +76,8 @@ var codexHookEvents = []hookEvent{
 	{Name: "Stop", State: proto.StateIdle, TurnEnd: true},
 	{Name: "Interrupt", State: proto.StateIdle},
 	{Name: "SessionEnd", State: proto.StateEnded},
+	{Name: "SubagentStart"},
+	{Name: "SubagentStop"},
 }
 
 var codexNotifyEvents = []hookEvent{{Name: "agent-turn-complete", State: proto.StateIdle, TurnEnd: true}}
@@ -101,7 +104,7 @@ func (a codexAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStatu
 		if err := json.Unmarshal(input, &event); err != nil {
 			return nil, err
 		}
-		if event.AgentID != "" && event.Event != "PermissionRequest" {
+		if event.Event == "SubagentStart" || event.Event == "SubagentStop" || event.AgentID != "" && event.Event != "PermissionRequest" {
 			return nil, nil
 		}
 		for _, hook := range a.HookEvents(src) {
@@ -132,4 +135,123 @@ func (a codexAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStatu
 		}
 	}
 	return nil, nil
+}
+
+func (codexAgent) SpawnWords(promptFile string) []string {
+	return []string{"--", `"$(cat ` + promptFile + `)"`}
+}
+func (a codexAgent) ParseTurn(src hookSource, input []byte) (*turnReport, error) {
+	if src == hookLastArg {
+		var e struct {
+			Event     string `json:"type"`
+			SessionID string `json:"thread-id"`
+			TurnID    string `json:"turn-id"`
+			Reply     string `json:"last-assistant-message"`
+		}
+		if err := json.Unmarshal(input, &e); err != nil {
+			return nil, err
+		}
+		if e.Event != "agent-turn-complete" {
+			return nil, nil
+		}
+		return &turnReport{Event: e.Event, SessionID: e.SessionID, TurnID: e.TurnID, Reply: e.Reply, HasReply: e.Reply != "", Fallback: true}, nil
+	}
+	if src != hookStdin {
+		return nil, nil
+	}
+	var e struct {
+		Event      string `json:"hook_event_name"`
+		SessionID  string `json:"session_id"`
+		Transcript string `json:"transcript_path"`
+		AgentID    string `json:"agent_id"`
+		TurnID     string `json:"turn_id"`
+		Reply      string `json:"last_assistant_message"`
+	}
+	if err := json.Unmarshal(input, &e); err != nil {
+		return nil, err
+	}
+	known := false
+	for _, h := range a.HookEvents(src) {
+		known = known || h.Name == e.Event
+	}
+	if !known {
+		return nil, nil
+	}
+	r := &turnReport{Event: e.Event, SessionID: e.SessionID, Transcript: e.Transcript, AgentID: e.AgentID, TurnID: e.TurnID}
+	switch e.Event {
+	case "UserPromptSubmit":
+		r.Phase = proto.SpawnPhaseStart
+	case "Stop":
+		r.Reply, r.HasReply = e.Reply, e.Reply != ""
+	case "Interrupt":
+		r.Phase = proto.SpawnPhaseInterrupt
+	case "SubagentStart":
+		r.Phase, r.Transcript = proto.SpawnPhaseSubagentStart, ""
+	case "SubagentStop":
+		r.Phase, r.Transcript = proto.SpawnPhaseSubagentStop, ""
+	}
+	return r, nil
+}
+
+type codexTurnLine struct {
+	Type    string `json:"type"`
+	Payload struct {
+		Type   string          `json:"type"`
+		TurnID string          `json:"turn_id"`
+		Reply  string          `json:"last_agent_message"`
+		Error  json.RawMessage `json:"error"`
+	} `json:"payload"`
+}
+
+func codexTurnLines(name string) []codexTurnLine {
+	var lines []codexTurnLine
+	text, _ := spawnTranscript(name)
+	for _, raw := range bytes.Split(text, []byte{'\n'}) {
+		var l codexTurnLine
+		if json.Unmarshal(raw, &l) == nil && l.Type == "event_msg" {
+			lines = append(lines, l)
+		}
+	}
+	return lines
+}
+func (codexAgent) ReplyFromTranscript(name, turnID string) (string, bool) {
+	lines := codexTurnLines(name)
+	for i := len(lines) - 1; i >= 0; i-- {
+		if lines[i].Payload.Type == "task_complete" && (turnID == "" || lines[i].Payload.TurnID == turnID) {
+			s := lines[i].Payload.Reply
+			return s, s != ""
+		}
+	}
+	return "", false
+}
+func (codexAgent) OutcomeFromTranscript(name, turnID string) (turnOutcome, bool) {
+	if turnID == "" {
+		return turnOutcome{}, false
+	}
+	var out turnOutcome
+	known := false
+	for _, l := range codexTurnLines(name) {
+		p := l.Payload
+		if p.TurnID != turnID {
+			continue
+		}
+		switch p.Type {
+		case "turn_aborted":
+			out, known = turnOutcome{Interrupted: true}, true
+		case "task_complete":
+			out, known = turnOutcome{}, false
+			if len(p.Error) > 0 && string(p.Error) != "null" && string(p.Error) != `""` {
+				var e struct {
+					Message string `json:"message"`
+				}
+				if json.Unmarshal(p.Error, &e) != nil {
+					continue
+				}
+				out, known = turnOutcome{Failed: true, Error: e.Message}, true
+			} else if p.Reply != "" {
+				out, known = turnOutcome{Ended: true, Reply: p.Reply}, true
+			}
+		}
+	}
+	return out, known
 }

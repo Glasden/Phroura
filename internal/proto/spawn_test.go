@@ -207,3 +207,24 @@ func TestSpawnRunningStates(t *testing.T) {
 		}
 	}
 }
+
+func TestSpawnTurnEventFields(t *testing.T) {
+	for _, phase := range []string{SpawnPhaseStart, SpawnPhaseInterrupt, SpawnPhaseSubagentStart, SpawnPhaseSubagentStop} {
+		e := SpawnEvent{E: "1a2b3c", At: "2026-11-04T10:00:03Z", Via: SpawnViaHook, Event: "native", Phase: phase, Fallback: true}
+		b, err := json.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got SpawnEvent
+		if err := json.Unmarshal(b, &got); err != nil || got != e {
+			t.Fatal(got, err)
+		}
+		if !strings.Contains(string(b), `"phase":"`+phase+`"`) || !strings.Contains(string(b), `"fallback":true`) {
+			t.Fatal(string(b))
+		}
+	}
+	b, err := json.Marshal(SpawnEvent{})
+	if err != nil || strings.Contains(string(b), `"phase"`) || strings.Contains(string(b), `"fallback"`) {
+		t.Fatal(string(b), err)
+	}
+}

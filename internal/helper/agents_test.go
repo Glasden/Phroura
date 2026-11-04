@@ -29,6 +29,11 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 		if _, sessions := a.(sessionReader); sessions != spec.Sessions {
 			t.Errorf("%s session capability = %v, specification = %v", kind, sessions, spec.Sessions)
 		}
+		_, launches := a.(spawnLauncher)
+		_, reports := a.(turnReporter)
+		if launches != spec.Spawn || reports != spec.Spawn {
+			t.Errorf("%s spawn capabilities = %v/%v, specification = %v", kind, launches, reports, spec.Spawn)
+		}
 		installer, setup := a.(setupInstaller)
 		if setup != (len(spec.SetupFiles) > 0) {
 			t.Errorf("%s setup capability = %v, specification has %d files", kind, setup, len(spec.SetupFiles))
@@ -90,6 +95,7 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 		{Name: "PostToolUse", State: proto.StateRunning},
 		{Name: "Notification"},
 		{Name: "Stop", State: proto.StateIdle, TurnEnd: true},
+		{Name: "StopFailure", State: proto.StateIdle, TurnEnd: true},
 		{Name: "SessionEnd", State: proto.StateEnded},
 	}
 	if !slices.Equal(claudeHookEvents, wantEvents) || !slices.Equal(claude.HookEvents(hookStdin), wantEvents) {
@@ -106,6 +112,8 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 		{Name: "Stop", State: proto.StateIdle, TurnEnd: true},
 		{Name: "Interrupt", State: proto.StateIdle},
 		{Name: "SessionEnd", State: proto.StateEnded},
+		{Name: "SubagentStart"},
+		{Name: "SubagentStop"},
 	}
 	if !slices.Equal(codex.HookEvents(hookStdin), wantCodexEvents) {
 		t.Errorf("Codex stdin events = %v, want %v", codex.HookEvents(hookStdin), wantCodexEvents)

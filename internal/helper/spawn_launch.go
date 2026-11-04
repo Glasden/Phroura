@@ -90,18 +90,20 @@ func (s *serveState) checkSpawnCwd(ctx context.Context, p proto.AgentCheckCwdPar
 	return r, nil
 }
 func (t tmuxRunner) spawnLine(ctx context.Context, p proto.AgentLaunchParams) (string, error) {
+	var launcher spawnLauncher
 	if p.Mode == proto.SpawnModeTUI {
 		spec, ok := proto.LookupAgent(p.Kind)
-		if !ok || !spec.Spawn {
+		launcher, _ = lookupAdapter(p.Kind).(spawnLauncher)
+		if !ok || !spec.Spawn || launcher == nil {
 			return "", proto.Errorf(proto.CodeUnsupported, "agent does not support tui spawn")
 		}
-		// When AgentSpec.Spawn is declared, append spawnLauncher words here.
-		// No adapter implements that capability in the exec-only phase.
-		return "", proto.Errorf(proto.CodeUnsupported, "tui spawn is unavailable")
 	}
 	input := strings.TrimLeft(strings.TrimRight(p.Input, " \t;"), " \t")
 	if input == "" || strings.ContainsAny(input[len(input)-1:], "&|\\") || input == "exec" || strings.HasPrefix(input, "exec ") || strings.HasPrefix(input, "exec\t") {
 		return "", proto.Errorf(proto.CodeInvalidParams, "preset must leave the shell waiting for its foreground command")
+	}
+	if launcher != nil {
+		input += " " + strings.Join(launcher.SpawnWords(`"$PHROURA_PROMPT_FILE"`), " ")
 	}
 	out, err := t.run(ctx, "show-options", "-gv", "default-shell")
 	if err != nil {
@@ -121,6 +123,14 @@ func (t tmuxRunner) spawnLine(ctx context.Context, p proto.AgentLaunchParams) (s
 	case "sh", "bash", "dash", "zsh", "ksh":
 	case "fish":
 		status = "$status"
+		if launcher != nil {
+			check, cancel := context.WithTimeout(ctx, 2*time.Second)
+			version, err := exec.CommandContext(check, shell, "--version").Output()
+			cancel()
+			if err == nil && spawnOldFish(string(version)) {
+				return "", proto.Errorf(proto.CodeUnsupported, "tui spawn requires fish 3.4 or later")
+			}
+		}
 	default:
 		return "", proto.Errorf(proto.CodeUnsupported, "shell is unsupported")
 	}
@@ -256,4 +266,18 @@ func (s *serveState) launchSpawn(ctx context.Context, p proto.AgentLaunchParams)
 		return nil, proto.Errorf(proto.CodeInternalError, "spawn input failed")
 	}
 	return proto.AgentLaunchResult{ID: p.ID, Session: p.Session, TmuxID: tmuxID, Created: created}, nil
+}
+
+func spawnOldFish(version string) bool {
+	fields := strings.Fields(version)
+	if len(fields) == 0 {
+		return false
+	}
+	parts := strings.Split(fields[len(fields)-1], ".")
+	if len(parts) < 2 {
+		return false
+	}
+	major, a := strconv.Atoi(parts[0])
+	minor, b := strconv.Atoi(parts[1])
+	return a == nil && b == nil && (major < 3 || major == 3 && minor < 4)
 }

@@ -386,14 +386,18 @@ type SpawnMeta struct {
 	CWD           string `json:"cwd"`
 }
 
-// Values of SpawnEvent.Via and the Event of __spawn's and serve's lines.
+// Values of SpawnEvent.Phase, Via and the Event of spawn/serve lines.
 const (
-	SpawnViaSpawn     = "spawn"
-	SpawnViaHook      = "hook"
-	SpawnViaServe     = "serve"
-	SpawnEventStarted = "started"
-	SpawnEventExited  = "exited"
-	SpawnEventState   = "state"
+	SpawnPhaseStart         = "start"
+	SpawnPhaseInterrupt     = "interrupt"
+	SpawnPhaseSubagentStart = "subagent_start"
+	SpawnPhaseSubagentStop  = "subagent_stop"
+	SpawnViaSpawn           = "spawn"
+	SpawnViaHook            = "hook"
+	SpawnViaServe           = "serve"
+	SpawnEventStarted       = "started"
+	SpawnEventExited        = "exited"
+	SpawnEventState         = "state"
 )
 
 // MaxSpawnEventBytes bounds a line of events.ndjson (§6.12): shorter lines
@@ -407,6 +411,8 @@ type SpawnEvent struct {
 	At         string `json:"at"`
 	Via        string `json:"via"`
 	Event      string `json:"event"`
+	Phase      string `json:"phase,omitempty"`
+	Fallback   bool   `json:"fallback,omitempty"`
 	State      string `json:"state,omitempty"`
 	Reason     string `json:"reason,omitempty"`
 	TurnEnd    bool   `json:"turnEnd,omitempty"`

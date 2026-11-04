@@ -11,7 +11,7 @@ import (
 )
 
 func TestSpawnHookGuards(t *testing.T) {
-	for _, scenario := range []string{"record", "exit exists", "wrong ancestry", "shared process", "stop ignored", "tui ignored", "directory fails", "events too large", "terminal absent"} {
+	for _, scenario := range []string{"record", "exit exists", "wrong ancestry", "shared process", "stop ignored", "directory fails", "events too large", "terminal absent"} {
 		t.Run(scenario, func(t *testing.T) {
 			e, d, m, _ := spawnFixture(t)
 			spawnStarted(t, e, d)
@@ -40,8 +40,6 @@ func TestSpawnHookGuards(t *testing.T) {
 				os.WriteFile(path.Join(e.ProcRoot, "43/cmdline"), []byte("codex\x00app-server\x00"), 0600)
 			case "stop ignored":
 				event = "Stop"
-			case "tui ignored":
-				m.Mode = "tui"
 			case "events too large":
 				f, err := d.OpenFile(proto.SpawnEventsFile, os.O_WRONLY, 0)
 				if err != nil {

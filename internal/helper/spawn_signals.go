@@ -76,18 +76,10 @@ func (c *cli) writeSpawnSignal(args []string) {
 	_ = spawnAppend(dir, event)
 }
 
-// This phase records only SessionStart. TUI raw turn events can be added here
-// through an adapter capability without changing the existing status channel.
+// The process guards are shared by both modes; hook recording never folds turns.
 func (c *cli) recordSpawnHook(parser hookParser, source hookSource, input []byte, p *proto.SessionStatusParams) {
 	id := c.env.getenv(proto.SpawnEnvID)
-	if !proto.ValidSpawnID(id) || source != hookStdin || p.Agent == nil {
-		return
-	}
-	var native struct {
-		Event   string `json:"hook_event_name"`
-		AgentID string `json:"agent_id"`
-	}
-	if json.Unmarshal(input, &native) != nil || native.Event != "SessionStart" || native.AgentID != "" {
+	if !proto.ValidSpawnID(id) {
 		return
 	}
 	dir, err := spawnDirectory(c.env, id)
@@ -96,15 +88,52 @@ func (c *cli) recordSpawnHook(parser hookParser, source hookSource, input []byte
 	}
 	defer dir.Close()
 	var meta proto.SpawnMeta
-	if !spawnJSON(dir, proto.SpawnMetaFile, &meta) || meta.ID != id || meta.Kind != parser.Kind() || meta.Mode != proto.SpawnModeExec {
+	if !spawnJSON(dir, proto.SpawnMetaFile, &meta) || meta.ID != id || meta.Kind != parser.Kind() {
+		return
+	}
+	event := proto.SpawnEvent{At: c.env.now().UTC().Format(time.RFC3339Nano), Via: proto.SpawnViaHook}
+	var report *turnReport
+	if meta.Mode == proto.SpawnModeExec {
+		if source != hookStdin || p == nil || p.Agent == nil {
+			return
+		}
+		var native struct {
+			Event   string `json:"hook_event_name"`
+			AgentID string `json:"agent_id"`
+		}
+		if json.Unmarshal(input, &native) != nil || native.Event != "SessionStart" || native.AgentID != "" {
+			return
+		}
+		event.Event, event.SessionID, event.Transcript = native.Event, p.Agent.SessionID, p.Agent.TranscriptPath
+	} else if meta.Mode == proto.SpawnModeTUI {
+		reporter, ok := parser.(turnReporter)
+		if !ok {
+			return
+		}
+		report, err = reporter.ParseTurn(source, input)
+		if err != nil || report == nil {
+			return
+		}
+		if report.AgentID != "" && report.Phase != proto.SpawnPhaseSubagentStart && report.Phase != proto.SpawnPhaseSubagentStop && (p == nil || p.State != proto.StateWaiting) {
+			return
+		}
+		event.Event, event.Phase = report.Event, report.Phase
+		event.SessionID, event.TurnID, event.AgentID, event.Transcript = report.SessionID, report.TurnID, report.AgentID, report.Transcript
+		event.BgWork, event.Continues, event.Failed, event.Fallback = report.BgWork, report.Continues, report.Failed, report.Fallback
+		event.Error, _ = cutSpawnText(report.Error, 1<<10)
+		if p != nil {
+			event.State, event.TurnEnd = p.State, p.TurnEnd
+		}
+	} else {
 		return
 	}
 	if _, err := dir.Lstat(proto.SpawnExitFile); !os.IsNotExist(err) {
 		return
 	}
-	// SessionStart is not one of the critical events allowed beyond 1 MiB.
-	if info, err := dir.Lstat(proto.SpawnEventsFile); err == nil && info.Size() > 1<<20 {
-		return
+	if info, err := dir.Lstat(proto.SpawnEventsFile); err == nil {
+		if info.Size() > maxSpawnHookHardBytes || info.Size() > maxSpawnHookSoftBytes && event.Phase == "" && !event.TurnEnd {
+			return
+		}
 	}
 	_, shared := findAgent(c.env.ProcRoot, c.env.getppid())
 	if shared {
@@ -140,7 +169,36 @@ func (c *cli) recordSpawnHook(parser hookParser, source hookSource, input []byte
 	if !descendant {
 		return
 	}
-	_ = spawnAppend(dir, proto.SpawnEvent{At: c.env.now().UTC().Format(time.RFC3339Nano), Via: proto.SpawnViaHook, Event: native.Event, SessionID: p.Agent.SessionID, Transcript: p.Agent.TranscriptPath})
+	if event.Phase == "" && !event.TurnEnd && (event.State == proto.StateRunning || event.State == proto.StateWaiting) && len(events) > 0 {
+		last := events[len(events)-1]
+		if last.Via == proto.SpawnViaHook && last.State == event.State {
+			return
+		}
+	}
+	event.E = spawnEventID()
+	if event.E == "" {
+		return
+	}
+	if report != nil && report.HasReply {
+		event.Reply, event.Truncated = spawnHookReply(dir, event.E, report.Reply)
+	}
+	_ = spawnAppend(dir, event)
+}
+
+func spawnHookReply(dir *os.Root, id, text string) (bool, bool) {
+	if err := dir.Mkdir(proto.SpawnRepliesDir, 0700); err != nil && !os.IsExist(err) {
+		return false, false
+	}
+	replies, err := openCleanupRoot(dir, proto.SpawnRepliesDir)
+	if err != nil {
+		return false, false
+	}
+	defer replies.Close()
+	reply, truncated := cutSpawnText(text, proto.MaxSpawnReplyBytes)
+	if spawnAtomic(replies, id+".md", []byte(reply)) != nil {
+		return false, false
+	}
+	return true, truncated
 }
 
 func (s *serveState) spawnSnapshot(ctx context.Context) (proto.TmuxSnapshot, error) {
@@ -195,14 +253,18 @@ func (s *serveState) spawnSnapshot(ctx context.Context) (proto.TmuxSnapshot, err
 		// Restricted readers use this only when they cannot trust /proc. Record
 		// recovery to running too, so an earlier suspension cannot become sticky.
 		if r.ProcState {
+			processState, processReason := r.State, r.Reason
+			if meta.Mode == proto.SpawnModeTUI {
+				processState, processReason = r.ProcessState, r.ProcessReason
+			}
 			previous := proto.SpawnEvent{}
 			for _, ev := range spawnEvents(dir) {
 				if ev.Via == proto.SpawnViaServe && ev.Event == proto.SpawnEventState {
 					previous = ev
 				}
 			}
-			if previous.State != r.State || previous.Reason != r.Reason {
-				_ = spawnAppend(dir, proto.SpawnEvent{At: s.cli.env.now().UTC().Format(time.RFC3339Nano), Via: proto.SpawnViaServe, Event: proto.SpawnEventState, State: r.State, Reason: r.Reason})
+			if previous.State != processState || previous.Reason != processReason {
+				_ = spawnAppend(dir, proto.SpawnEvent{At: s.cli.env.now().UTC().Format(time.RFC3339Nano), Via: proto.SpawnViaServe, Event: proto.SpawnEventState, State: processState, Reason: processReason})
 			}
 		}
 		dir.Close()

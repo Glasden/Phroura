@@ -107,7 +107,7 @@ func TestHookCodexStdinParsing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if subagent != "" && event.Name != "PermissionRequest" {
+			if event.Name == "SubagentStart" || event.Name == "SubagentStop" || subagent != "" && event.Name != "PermissionRequest" {
 				if p != nil {
 					t.Fatal("subagent sent status", event.Name)
 				}

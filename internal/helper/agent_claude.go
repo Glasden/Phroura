@@ -53,6 +53,7 @@ var claudeHookEvents = []hookEvent{
 	{Name: "PostToolUse", State: proto.StateRunning},
 	{Name: "Notification"},
 	{Name: "Stop", State: proto.StateIdle, TurnEnd: true},
+	{Name: "StopFailure", State: proto.StateIdle, TurnEnd: true},
 	{Name: "SessionEnd", State: proto.StateEnded},
 }
 
@@ -172,4 +173,120 @@ func claudeEnvelopeStart(data []byte) bool {
 		}
 	}
 	return false
+}
+
+func (claudeAgent) SpawnWords(promptFile string) []string {
+	return []string{"--", `"$(cat ` + promptFile + `)"`}
+}
+func (a claudeAgent) ParseTurn(src hookSource, input []byte) (*turnReport, error) {
+	if src != hookStdin {
+		return nil, nil
+	}
+	var e struct {
+		Event      string            `json:"hook_event_name"`
+		SessionID  string            `json:"session_id"`
+		Transcript string            `json:"transcript_path"`
+		AgentID    string            `json:"agent_id"`
+		TurnID     string            `json:"prompt_id"`
+		Prompt     string            `json:"prompt"`
+		Reply      string            `json:"last_assistant_message"`
+		Error      string            `json:"error"`
+		Background []json.RawMessage `json:"background_tasks"`
+	}
+	if err := json.Unmarshal(input, &e); err != nil {
+		return nil, err
+	}
+	known := false
+	for _, h := range a.HookEvents(src) {
+		known = known || h.Name == e.Event
+	}
+	if !known {
+		return nil, nil
+	}
+	r := &turnReport{Event: e.Event, SessionID: e.SessionID, Transcript: e.Transcript, AgentID: e.AgentID, TurnID: e.TurnID}
+	switch e.Event {
+	case "UserPromptSubmit":
+		r.Phase, r.Continues = proto.SpawnPhaseStart, strings.HasPrefix(e.Prompt, "<task-notification>")
+	case "Stop":
+		r.Reply, r.HasReply, r.BgWork = e.Reply, e.Reply != "", len(e.Background) > 0
+	case "StopFailure":
+		r.Failed, r.Error = true, e.Reply
+		if r.Error == "" {
+			r.Error = e.Error
+		}
+	}
+	return r, nil
+}
+
+type claudeTurnLine struct {
+	Type        string `json:"type"`
+	PromptID    string `json:"promptId"`
+	Sidechain   bool   `json:"isSidechain"`
+	Meta        bool   `json:"isMeta"`
+	Interrupted string `json:"interruptedMessageId"`
+	Message     struct {
+		StopReason string          `json:"stop_reason"`
+		Content    json.RawMessage `json:"content"`
+	} `json:"message"`
+}
+
+func claudeTurnLines(name, turnID string) ([]claudeTurnLine, time.Time) {
+	var lines []claudeTurnLine
+	prompt := ""
+	text, written := spawnTranscript(name)
+	for _, raw := range bytes.Split(text, []byte{'\n'}) {
+		var l claudeTurnLine
+		if json.Unmarshal(raw, &l) != nil || (l.Type != "user" && l.Type != "assistant") || l.Sidechain || l.Type == "user" && l.Meta {
+			continue
+		}
+		// An interruption ends the prompt before it, whatever ID it carries:
+		// a few real ones have a new one (Esc with a prompt queued). With no prompt
+		// in the window yet, the turn's first lines are out of it, and nothing else
+		// will say this one was interrupted. An end is another matter: nothing ties
+		// it to the turn, and it can wait for the Stop.
+		if l.Type == "user" && l.PromptID != "" && l.Interrupted == "" {
+			prompt = l.PromptID
+		}
+		if turnID == "" || prompt == turnID || prompt == "" && l.Interrupted != "" {
+			lines = append(lines, l)
+		}
+	}
+	return lines, written
+}
+func (l claudeTurnLine) text() string {
+	var s strings.Builder
+	var content []struct{ Type, Text string }
+	if json.Unmarshal(l.Message.Content, &content) != nil {
+		return ""
+	}
+	for _, c := range content {
+		if c.Type == "text" {
+			s.WriteString(c.Text)
+		}
+	}
+	return s.String()
+}
+func (claudeAgent) ReplyFromTranscript(name, turnID string) (string, bool) {
+	lines, _ := claudeTurnLines(name, turnID)
+	for i := len(lines) - 1; i >= 0; i-- {
+		if lines[i].Type == "assistant" {
+			s := lines[i].text()
+			return s, s != ""
+		}
+	}
+	return "", false
+}
+func (claudeAgent) OutcomeFromTranscript(name, turnID string) (turnOutcome, bool) {
+	lines, written := claudeTurnLines(name, turnID)
+	if len(lines) == 0 {
+		return turnOutcome{}, false
+	}
+	l := lines[len(lines)-1]
+	if l.Type == "user" && l.Interrupted != "" {
+		return turnOutcome{Interrupted: true}, true
+	}
+	if l.Type == "assistant" && l.Message.StopReason == "end_turn" {
+		return turnOutcome{Ended: true, Reply: l.text(), MinQuiet: 30 * time.Second, Since: written}, true
+	}
+	return turnOutcome{}, false
 }

@@ -20,7 +20,8 @@ const usageJoin = "usage: phroura join (<id> | --name N) [--timeout S] [--turn N
 const spawnHelp = usageSpawn + `
 
 Only delegate when the user or a skill asks. Presets come from the user's
-terminal settings. Use --preset exec in this phase; tui is unsupported.
+terminal settings. The default preset runs a visible TUI using installed,
+approved hooks; --preset exec runs a command until its process exits.
 Use phroura presets to list names, modes, descriptions and permission levels.
 --cwd defaults to the working directory; --split is a layout hint only.
 --wait waits for approval (0-600 seconds, default 60), not for the child.
@@ -38,6 +39,8 @@ If killed, the child keeps running: recover its id with phroura children,
 then run phroura join <id> again. join/children read local files and work offline.
 join --name N selects the newest matching child of this tmux session.
 join --turn N defaults to turn 1; exec has only turn 1. --json returns metadata.
+approval means ask the user to check the child pane; no_signal after 60 seconds
+means its first prompt has not started (a startup dialog or unapproved hooks).
 close <id> closes the matching tmux session, retaining files for later join.
 close cannot guarantee that background jobs stop. Claude background Bash can
 survive closing a session; Esc in Codex TUI does not kill running tool jobs.
@@ -315,7 +318,7 @@ func (c *cli) join(args []string) int {
 		return c.usageError(err.Error(), usageJoin)
 	}
 	if f.help {
-		fmt.Fprintln(c.stdout, usageJoin)
+		fmt.Fprintln(c.stdout, usageJoin+"\nWait for TUI turn 1 by default; --turn N selects a later turn. exec has only turn 1.\napproval asks the user to check the pane; no_signal means no first prompt after 60 seconds.")
 		return 0
 	}
 	timeout, err := spawnTimeout(f)
@@ -362,6 +365,9 @@ func (c *cli) join(args []string) int {
 	return c.joinSpawn(id, turn, timeout, f.bools["json"])
 }
 func spawnJoinCode(r *spawnOutcome) int {
+	if r.Reason == proto.SpawnReasonNotFound {
+		return 6
+	}
 	switch r.State {
 	case proto.SpawnStateExited, proto.SpawnStateIdle:
 		if r.Reason != "" {
@@ -420,8 +426,11 @@ func (c *cli) joinSpawn(id string, turn int, timeout *time.Duration, asJSON bool
 	warned := false
 	lastReason := ""
 	for {
-		r := spawnEvaluate(c.env, dir, meta, probe)
+		r := spawnEvaluateTurn(c.env, dir, meta, probe, turn)
 		probe = r.Probe
+		if r.Reason == proto.SpawnReasonNotFound {
+			return c.fail(proto.Errorf(proto.CodeNotFound, "turn not found"))
+		}
 		r.Turn = turn
 		code := spawnJoinCode(&r)
 		if r.Restricted && !warned {
@@ -438,6 +447,12 @@ func (c *cli) joinSpawn(id string, turn int, timeout *time.Duration, asJSON bool
 			}
 			if text := spawnReasonText[r.Reason]; text != "" {
 				c.stderr.printf("phroura: %s: %s\n", r.Reason, text)
+			}
+			if r.Subagents {
+				c.stderr.printf("phroura: this turn ended with subagents still running; their results are not in this reply\n")
+			}
+			if r.Background {
+				c.stderr.printf("phroura: background tasks are still running; the reply may be interim, run join again for the latest\n")
 			}
 			if r.ReplyTruncated {
 				c.stderr.printf("phroura: reply truncated to 256 KiB\n")

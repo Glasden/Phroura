@@ -2,7 +2,9 @@ package helper
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -17,6 +19,11 @@ const spawnTestHelperEnv = "PHROURA_SPAWN_TEST_HELPER"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(spawnTestHelperEnv) == "1" {
+		agentAdapters = append(agentAdapters, fakeTurnAgent{})
+		proto.Agents = append(proto.Agents, proto.AgentSpec{Kind: "fakeagent", Spawn: true, Hooks: true})
+		if len(os.Args) > 1 && os.Args[1] == "fake-tui" {
+			os.Exit(spawnFakeTUI())
+		}
 		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	os.Exit(m.Run())
@@ -407,5 +414,172 @@ func TestSpawnLaunchRefusesAMovedDirectory(t *testing.T) {
 	if dir, err := spawnDirectory(e, testSpawnID); err == nil {
 		dir.Close()
 		t.Fatal("the child's files were left")
+	}
+}
+
+// This is a child of the tmux shell, and invokes the real hook command entry
+// in another process. It never starts an installed agent or reads its files.
+func spawnFakeTUI() int {
+	if len(os.Args) != 4 || os.Args[2] != "--task-file" {
+		return 2
+	}
+	prompt, err := os.ReadFile(os.Args[3])
+	if err != nil || !strings.Contains(string(prompt), "fake TUI task") {
+		return 3
+	}
+	transcript := path.Join(path.Dir(os.Args[3]), "fake-transcript.jsonl")
+	if os.WriteFile(transcript, nil, 0600) != nil {
+		return 4
+	}
+	for _, r := range []turnReport{
+		{Event: "turn_open", Phase: proto.SpawnPhaseStart, TurnID: "native-turn", SessionID: "fake-session", Transcript: transcript},
+		{Event: "turn_done", TurnID: "native-turn", SessionID: "fake-session", Transcript: transcript, Reply: "fake TUI reply", HasReply: true},
+	} {
+		b, _ := json.Marshal(r)
+		command := exec.Command(os.Args[0], "hook", "fakeagent")
+		command.Stdin = strings.NewReader(string(b))
+		if err := command.Run(); err != nil {
+			return 5
+		}
+	}
+	fmt.Fprintln(os.Stdout, "fake TUI ready")
+	// A real TUI stays in the pane after finishing its turn.
+	_, _ = io.Copy(io.Discard, os.Stdin)
+	return 0
+}
+func TestSpawnRealTUIJoinSurvivesClose(t *testing.T) {
+	registerFakeTurnAgent(t, fakeTurnAgent{})
+	e, runner, home := privateTmux(t, "/bin/sh")
+	e.ProcRoot = "/proc"
+	runner.env = e
+	t.Setenv(spawnTestHelperEnv, "1")
+	mustTmux(t, runner, "new-session", "-d", "-s", "ph-parent", "-c", home)
+	parent := mustSnapshot(t, runner).Sessions[0]
+	helper, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := spawnTestState(e, runner)
+	p := proto.AgentLaunchParams{ID: testSpawnID, Session: "ph-fake-child", Kind: "fakeagent", Preset: "default", Mode: proto.SpawnModeTUI, Input: shellQuote(helper) + " fake-tui", CWD: home, Prompt: "fake TUI task", Parent: parent.ID, ParentCreated: parent.Created, ParentName: parent.Name, ParentSocket: runner.socket, Name: "fake"}
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.launchSpawn(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	launched := result.(proto.AgentLaunchResult)
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		dir, err := spawnDirectory(e, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := foldSpawnTurns(spawnAllEvents(dir))
+		dir.Close()
+		if len(f.Turns) == 1 && !f.Turns[0].EndAt.IsZero() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("fake TUI did not report: %s", mustTmux(t, runner, "capture-pane", "-p", "-t", launched.TmuxID+":"))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	now := time.Now().Add(2 * time.Second)
+	e.Now = func() time.Time { return now }
+	for _, closed := range []bool{false, true} {
+		if closed {
+			code, out, stderr := runCLI(t, e, "close", p.ID)
+			if code != 0 || out != "" || stderr != "" {
+				t.Fatal(code, out, stderr)
+			}
+		}
+		code, out, stderr := runCLI(t, e, "join", p.ID, "--timeout", "0", "--json")
+		var r proto.SpawnJoinResult
+		if code != 0 || json.Unmarshal([]byte(out), &r) != nil || r.Reply != "fake TUI reply" || r.State != "idle" || r.AgentSessionID != "fake-session" {
+			t.Fatalf("closed=%v %d %s %s", closed, code, out, stderr)
+		}
+	}
+}
+func TestSpawnTUIWordsAndFishVersion(t *testing.T) {
+	registerFakeTurnAgent(t, fakeTurnAgent{})
+	_, runner, home := privateTmux(t, "/bin/sh")
+	mustTmux(t, runner, "new-session", "-d", "-s", "ph-parent", "-c", home)
+	mustTmux(t, runner, "set-option", "-g", "default-shell", "/bin/sh")
+	p := proto.AgentLaunchParams{ID: testSpawnID, Kind: "fakeagent", Mode: proto.SpawnModeTUI, Input: "fake --flag"}
+	line, err := runner.spawnLine(context.Background(), p)
+	if err != nil || !strings.Contains(line, `fake --flag --task-file "$PHROURA_PROMPT_FILE";`) || strings.Contains(line, "$(cat") {
+		t.Fatal(line, err)
+	}
+	for _, v := range []string{"fish, version 3.3.1", "fish, version 2.7.0", "fish, version 3.0.0"} {
+		if !spawnOldFish(v) {
+			t.Fatal(v)
+		}
+	}
+	for _, v := range []string{"fish, version 3.4.0", "fish, version 4.1.0", "unknown", "fish version x.y"} {
+		if spawnOldFish(v) {
+			t.Fatal(v)
+		}
+	}
+	// This shell is only a version probe. Existing exec mode still accepts it.
+	shellDir := path.Join(home, "shell")
+	os.Mkdir(shellDir, 0700)
+	fish := path.Join(shellDir, "fish")
+	os.WriteFile(fish, []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'fish, version 3.3.1'; fi\n"), 0700)
+	mustTmux(t, runner, "set-option", "-g", "default-shell", fish)
+	_, err = runner.spawnLine(context.Background(), p)
+	requireCode(t, err, proto.CodeUnsupported)
+	p.Mode = proto.SpawnModeExec
+	if _, err = runner.spawnLine(context.Background(), p); err != nil {
+		t.Fatal("exec affected by old fish", err)
+	}
+}
+
+func TestSpawnTUISnapshotStoresOnlyProcessState(t *testing.T) {
+	registerFakeTurnAgent(t, fakeTurnAgent{})
+	e, d, m, now := tuiFixture(t)
+	_, runner, home := privateTmux(t, "/bin/sh")
+	mustTmux(t, runner, "new-session", "-d", "-s", "ph-child", "-c", home)
+	real := mustSnapshot(t, runner).Sessions[0]
+	m.TmuxID, m.Created, m.Socket, m.Session = real.ID, real.Created, runner.socket, real.Name
+	spawnWriteJSON(d, proto.SpawnMetaFile, m)
+	mustTmux(t, runner, "set-option", "-t", m.TmuxID, proto.SpawnOptionID, m.ID)
+	mustTmux(t, runner, "set-option", "-t", m.TmuxID, proto.SpawnOptionParent, "$3")
+	mustTmux(t, runner, "set-option", "-t", m.TmuxID, proto.SpawnOptionName, m.Name)
+	appendTurnEvents(t, d, turnEvent("start", "t1"), turnReply("t1"))
+	*now = now.Add(time.Second)
+	s := spawnTestState(e, runner)
+	snap, err := s.spawnSnapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if child := findSession(snap, m.Session); child == nil || child.Spawn == nil || child.Spawn.State != "idle" {
+		t.Fatal(snap)
+	}
+	seen := 0
+	for _, ev := range spawnAllEvents(d) {
+		if ev.Via == "serve" {
+			seen++
+			if ev.State != "running" || ev.Reason != "" {
+				t.Fatal("fold leaked to process evidence", ev)
+			}
+		}
+	}
+	if seen != 1 {
+		t.Fatal(seen)
+	}
+	// A later turn leaves the same process verdict: no extra state row.
+	appendTurnEvents(t, d, turnEvent("start", "t2"))
+	if _, err = s.spawnSnapshot(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, ev := range spawnAllEvents(d) {
+		if ev.Via == "serve" {
+			count++
+		}
+	}
+	if count != seen {
+		t.Fatal("each turn appended process state", count)
 	}
 }
