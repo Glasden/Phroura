@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -164,6 +165,53 @@ func TestTmuxKillSessionValidate(t *testing.T) {
 		p := TmuxKillSessionParams{Name: name}
 		if e := p.Validate(); (e == nil) != ok {
 			t.Errorf("%q: %v, want ok %v", name, e, ok)
+		}
+	}
+}
+
+func TestTmuxSearchValidate(t *testing.T) {
+	// The vector of §6.5.
+	m := read(t, `{"jsonrpc":"2.0","id":4,"method":"tmux.search","params":{"session":"ph-web-1","action":"find","text":"error"}}`)
+	var p TmuxSearchParams
+	if err := (&Request{Method: m.Method, Params: m.Params}).Decode(&p); err != nil || m.Method != MethodTmuxSearch {
+		t.Fatalf("%+v: %v", m, err)
+	}
+	if p != (TmuxSearchParams{Session: "ph-web-1", Action: TmuxSearchFind, Text: "error"}) || p.Validate() != nil {
+		t.Fatalf("vector params %+v: %v", p, p.Validate())
+	}
+	b, _ := json.Marshal(TmuxSearchResult{Active: true, Found: true, Total: 12, Selected: 1})
+	if string(b) != `{"active":true,"found":true,"total":12,"selected":1}` {
+		t.Errorf("result = %s", b)
+	}
+	if !slices.Contains(ChannelBMethods, MethodTmuxSearch) {
+		t.Error("tmux.search is not among channel B's methods")
+	}
+	for _, tc := range []struct {
+		session, action, text string
+		ok                    bool
+	}{
+		{"my session", TmuxSearchFind, "x", true}, // an external name may be searched
+		{"ph-web-1", TmuxSearchNext, "", true},
+		{"ph-web-1", TmuxSearchPrevious, "", true},
+		{"ph-web-1", TmuxSearchEnd, "", true},
+		{"ph-web-1", TmuxSearchFind, "-dash;", true}, // literal, as tmux takes it
+		{"ph-web-1", TmuxSearchFind, "错误", true},
+		{"ph-web-1", TmuxSearchFind, strings.Repeat("字", MaxTmuxSearchText), true},
+		{"ph-web-1", TmuxSearchFind, "", false},
+		{"ph-web-1", TmuxSearchFind, "a\nb", false},
+		{"ph-web-1", TmuxSearchFind, "a" + string(rune(0x2028)) + "b", false},
+		{"ph-web-1", TmuxSearchFind, "a" + string(rune(0x2029)) + "b", false},
+		{"ph-web-1", TmuxSearchFind, "a\u200bb", false},
+		{"ph-web-1", TmuxSearchFind, strings.Repeat("字", MaxTmuxSearchText+1), false},
+		{"ph-web-1", "again", "", false},
+		{"ph-web-1", "", "", false},
+		{"", TmuxSearchEnd, "", false},
+		{"ph-web:1", TmuxSearchEnd, "", false},
+		{"ph.web", TmuxSearchEnd, "", false},
+	} {
+		p := TmuxSearchParams{Session: tc.session, Action: tc.action, Text: tc.text}
+		if e := p.Validate(); (e == nil) != tc.ok {
+			t.Errorf("%+v: %v, want ok %v", p, e, tc.ok)
 		}
 	}
 }

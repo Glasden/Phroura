@@ -448,6 +448,18 @@ func (c *Client) RenameSession(ctx context.Context, name, newName string) error 
 	return call(ctx, conn, proto.MethodTmuxRename, proto.TmuxRenameParams{Name: name, NewName: newName}, nil)
 }
 
+// TmuxSearch finds in a session's pane history, in its copy-mode (protocol
+// §6.5). Its error semantics match NewSession.
+func (c *Client) TmuxSearch(ctx context.Context, p proto.TmuxSearchParams) (proto.TmuxSearchResult, error) {
+	conn, err := c.current()
+	if err != nil {
+		return proto.TmuxSearchResult{}, err
+	}
+	var r proto.TmuxSearchResult
+	err = call(ctx, conn, proto.MethodTmuxSearch, p, &r)
+	return r, err
+}
+
 // SessionsList lists the agents' conversations on the server (protocol
 // §6.7). Their titles and IDs are the server's: untrusted.
 func (c *Client) SessionsList(ctx context.Context, p proto.SessionsListParams) ([]proto.AgentSession, error) {

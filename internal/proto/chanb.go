@@ -16,6 +16,7 @@ const (
 	MethodTmuxNewSession  = "tmux.newSession"
 	MethodTmuxKillSession = "tmux.killSession"
 	MethodTmuxRename      = "tmux.renameSession"
+	MethodTmuxSearch      = "tmux.search"
 	MethodPathResolve     = "path.resolve"
 	MethodSessionsList    = "sessions.list"
 	MethodGitChanges      = "git.changes"
@@ -35,7 +36,7 @@ const (
 // method_not_found.
 var ChannelBMethods = []string{
 	MethodPortsSubscribe, MethodTmuxSubscribe, MethodTmuxNewSession, MethodTmuxKillSession,
-	MethodTmuxRename, MethodPathResolve, MethodSessionsList, MethodGitChanges, MethodGitFileVersions, MethodGitIgnored,
+	MethodTmuxRename, MethodTmuxSearch, MethodPathResolve, MethodSessionsList, MethodGitChanges, MethodGitFileVersions, MethodGitIgnored,
 	MethodFSWatch, MethodFSUnwatch, MethodSecretStore, MethodSecretDelete, MethodSecretList,
 }
 
@@ -248,6 +249,58 @@ func (p *TmuxRenameParams) Validate() *Error {
 // TmuxRenameResult is the result of tmux.renameSession.
 type TmuxRenameResult struct {
 	Name string `json:"name"`
+}
+
+// The actions of tmux.search (§6.5).
+const (
+	TmuxSearchFind     = "find"
+	TmuxSearchNext     = "next"
+	TmuxSearchPrevious = "previous"
+	TmuxSearchEnd      = "end"
+)
+
+// MaxTmuxSearchText bounds what tmux.search looks for, in characters.
+const MaxTmuxSearchText = 256
+
+// TmuxSearchParams are the params of tmux.search (§6.5). Text belongs to
+// TmuxSearchFind alone.
+type TmuxSearchParams struct {
+	Session string `json:"session"`
+	Action  string `json:"action"`
+	Text    string `json:"text,omitempty"`
+}
+
+// Validate checks the params as serve must (§6.5): Session as killSession's
+// name, Text a literal line for TmuxSearchFind.
+func (p *TmuxSearchParams) Validate() *Error {
+	if !validTarget(p.Session) {
+		return Errorf(CodeInvalidParams, "session must be a tmux session's name")
+	}
+	switch p.Action {
+	case TmuxSearchFind:
+		// U+2028 and U+2029 are neither control nor format characters.
+		if p.Text == "" || utf8.RuneCountInString(p.Text) > MaxTmuxSearchText || hasControl(p.Text) ||
+			strings.ContainsRune(p.Text, 0x2028) || strings.ContainsRune(p.Text, 0x2029) {
+			return Errorf(CodeInvalidParams, "text must be 1-%d characters without control characters", MaxTmuxSearchText)
+		}
+	case TmuxSearchNext, TmuxSearchPrevious, TmuxSearchEnd:
+	default:
+		return Errorf(CodeInvalidParams, "action must be find, next, previous or end")
+	}
+	return nil
+}
+
+// TmuxSearchResult is the result of tmux.search (§6.5).
+type TmuxSearchResult struct {
+	// Active: the pane is in copy-mode now.
+	Active bool `json:"active"`
+	// Found: the cursor is on a match.
+	Found bool `json:"found"`
+	// Total counts the matches in the pane's history as of the last find.
+	Total int `json:"total"`
+	// Selected is the cursor's match among them, 1 the newest; 0 when it
+	// cannot be told.
+	Selected int `json:"selected"`
 }
 
 // TmuxNewSessionResult is the result of tmux.newSession.

@@ -90,6 +90,8 @@ type serveState struct {
 	watches        map[string]*fileWatch
 	nextWatch      int
 	sessions       *sessionCache
+	searchMu       sync.Mutex
+	searches       map[string]tmuxSearchCache
 }
 
 func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error) {
@@ -159,6 +161,15 @@ func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error
 			return nil, err
 		}
 		return s.tmux.renameSession(ctx, p)
+	case proto.MethodTmuxSearch:
+		var p proto.TmuxSearchParams
+		if err := req.Decode(&p); err != nil {
+			return nil, err
+		}
+		if err := p.Validate(); err != nil {
+			return nil, err
+		}
+		return s.tmuxSearch(ctx, p)
 	}
 	if result, err, handled := s.handleMethods(ctx, req); handled {
 		return result, err

@@ -700,6 +700,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `ports.subscribe` | 订阅远端监听端口 | `ports.changed` |
 | `tmux.subscribe` | 订阅 tmux 会话结构 | `tmux.changed` |
 | `tmux.newSession` / `tmux.killSession` / `tmux.renameSession` | 新建、关闭或重命名会话 | — |
+| `tmux.search` | 用窗格的 copy-mode 搜索它的历史（ADR-0013） | — |
 | `path.resolve` | 把终端输出里点到的文本解析成文件路径 | — |
 | `sessions.list` | 读取 agent 的会话记录 | — |
 | `git.changes` / `git.fileVersions` | git 变更列表和单文件新旧内容 | — |
@@ -816,6 +817,32 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 - `tmux.renameSession`：`name` 按 killSession 的规则，`newName` 按 newSession 的 `name` 规则，不合规则返回 `invalid_params`；`name` 不存在返回 `not_found`，`newName` 已被别的会话占用返回 `invalid_params`，两者相同时什么也不做、直接成功。挂载着这个会话的客户端跟着改名，不会断开；新名字在下一次 `tmux.changed` 里出现。
 - 挂载会话时，终端在带 PTY 的 session 通道里执行 `tmux attach -t =<name>`（`=` 前缀表示精确匹配）。
 - 服务器没有 tmux 时，这几个方法返回 `unsupported`。
+
+#### `tmux.search`
+
+终端的搜索条（DESIGN §9.12）。tmux 把终端切到备用屏，历史输出只在 tmux 里，所以在窗格的 copy-mode 里搜（ADR-0013）。
+
+```jsonc
+// tmux.search params
+{"session": "ph-web-1", "action": "find", "text": "error"}
+// tmux.search result
+{"active": true, "found": true, "total": 12, "selected": 1}
+```
+
+- `session`：按 killSession 的 `name` 规则，不合规则返回 `invalid_params`；不存在返回 `not_found`。搜的是 `=<session>:`，即这个会话当前窗口的当前窗格；`find` 时记下这个窗格，之后的 `next`、`previous`、`end` 都对它做，用户中途换了窗格也不会动到别的窗格。
+- `action`：下面四个之一，其它值返回 `invalid_params`。`text` 只属于 `find`，别的动作带了也不看。
+  - `find`：进 copy-mode（已经在就留在里面），同步到窗格的最新内容（`refresh-from-pane`），回到历史底部，再朝更早的方向搜 `text`（`search-backward-text`）。`text` 是字面文字，不是正则：1 到 256 个字符，不含控制字符、格式字符（Unicode Cf）、U+2028/U+2029 和 U+FFFD，否则返回 `invalid_params`。大小写规则跟 tmux：全是小写时不分大小写，含大写时区分。同一次搜索里改了 `text` 就再调一次 `find`。
+  - `next`：跳到更早的一个命中（`search-again`），到头回绕（tmux 的 `wrap-search`，默认开）。
+  - `previous`：跳到更新的一个命中（`search-reverse`）。tmux 换方向时第一下停在同一个命中上，serve 再跳一次，调用方看到的总是换了一个。
+  - `end`：退出 copy-mode（`cancel`）。窗格不在任何模式里、或者已经关掉时什么也不做，直接成功。
+- 结果：
+  - `active`：窗格现在在 copy-mode 里。`next`、`previous` 时窗格已经不在（用户在里面按了 `q`、换了窗格的内容），或者用户换到了别的窗格（serve 先让原来的窗格退出 copy-mode），返回 `false`，其余字段为零，serve 不会替它再进去。
+  - `found`：光标停在一个命中上。`find` 没搜到时为 `false`，窗格仍留在 copy-mode 里，等下一次 `find` 或 `end`。
+  - `total`：最近一次 `find` 那一刻窗格历史里的命中数，按屏幕上的行逐行数，所以跨折行的命中不计。`find` 没搜到时为 0；光标停在命中上而一个也没数到时（只有跨折行的命中，或者 serve 重启过）为 1。
+  - `selected`：光标所在命中的序号，1 是最新的；算不出来时为 0（比如它正是一个跨折行的命中）。调用方只显示 `total`。
+- 搜索期间窗格的画面停在 copy-mode 里，里面的程序照常运行，输出继续进历史；`end` 之后回到最新。高亮颜色是 tmux 的 `copy-mode-match-style`、`copy-mode-current-match-style`，经终端的调色板显示。
+- tmux 早于 3.2（没有 `refresh-from-pane`）或服务器没有 tmux 时返回 `unsupported`，别的 tmux 失败返回 `internal_error`，错误信息是固定的英文短句。
+- 窗格的内容和 `text` 只在 serve 进程里用来数命中，不进日志、错误信息和结果（不变量 3）。
 
 ### 6.6 `path.resolve`
 
