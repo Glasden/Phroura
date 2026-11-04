@@ -14,7 +14,7 @@ const (
 	serveHelloLine  = `{"jsonrpc":"2.0","id":0,"method":"hello","params":{"protocol":1,"terminal":"0.1.0"}}`
 	serveResultLine = `{"jsonrpc":"2.0","id":0,"result":{"protocol":1,"helper":"0.1.0","user":"u","uid":1000,"home":"/home/u","hostname":"dev-box","arch":"amd64","shmDir":"/dev/shm/phroura-1000","tmux":{"available":true,"version":"3.4"},"git":{"available":true,"version":"2.43.0"}}}`
 	tmuxChangedLine = `{"jsonrpc":"2.0","method":"tmux.changed","params":{"socket":"/tmp/tmux-1000/default","sessions":[{"name":"ph-web-1","id":"$3","path":"/home/u/proj","created":"2026-10-31T10:00:00Z","attached":1,"windows":[{"id":"@2","name":"claude","active":true,"panes":[{"id":"%3","pid":4700,"cwd":"/home/u/proj","command":"claude","agent":{"kind":"claude","pid":4712},"active":true}]}]}]}}`
-	newSessionLine  = `{"jsonrpc":"2.0","id":2,"method":"tmux.newSession","params":{"name":"ph-web-2","cwd":"/home/u/proj","input":"command claude --resume 8f3c2a","env":{"PHROURA_TAB":"t_5"},"options":{"status":"off"}}}`
+	newSessionLine  = `{"jsonrpc":"2.0","id":2,"method":"tmux.newSession","params":{"name":"ph-web-2","cwd":"/home/u/proj","input":"command claude --resume 8f3c2a","env":{"PHROURA_TAB":"t_5"},"options":{"status":"off"},"cols":120,"rows":40}}`
 )
 
 func read(t *testing.T, line string) *Message {

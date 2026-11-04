@@ -165,7 +165,13 @@ type TmuxNewSessionParams struct {
 	Input   string            `json:"input,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
 	Options map[string]string `json:"options,omitempty"`
+	Cols    int               `json:"cols,omitempty"`
+	Rows    int               `json:"rows,omitempty"`
 }
+
+// MaxTmuxWindowSize bounds Cols and Rows: tmux refuses 0 and much larger
+// sizes, and quietly makes 10001 into 10000.
+const MaxTmuxWindowSize = 10000
 
 var envKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
@@ -202,6 +208,9 @@ func (p *TmuxNewSessionParams) Validate() *Error {
 		if !optionName.MatchString(k) || hasControl(v) {
 			return Errorf(CodeInvalidParams, "options hold an invalid option")
 		}
+	}
+	if p.Cols < 0 || p.Cols > MaxTmuxWindowSize || p.Rows < 0 || p.Rows > MaxTmuxWindowSize {
+		return Errorf(CodeInvalidParams, "cols and rows must be 1-%d", MaxTmuxWindowSize)
 	}
 	return nil
 }

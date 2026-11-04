@@ -204,6 +204,34 @@ func waitChange(t *testing.T, p *servePeer, name string, present bool) proto.Tmu
 	}
 }
 
+// TestNewSessionSizeAndSnapshot checks that a new session has the size asked
+// for, not tmux's 80x24, and reaches the terminal without waiting for the
+// next tick: a slow interval would otherwise fail the wait.
+func TestNewSessionSizeAndSnapshot(t *testing.T) {
+	env, runner, _ := privateTmux(t, "/bin/sh")
+	p := newServePeer(t, env, "--tmux-socket", runner.socket)
+	p.hello(t)
+	var initial proto.TmuxSnapshot
+	if err := p.call(proto.MethodTmuxSubscribe, proto.TmuxSubscribeParams{IntervalMs: proto.MaxTmuxIntervalMs}, &initial); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.call(proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "ph-size-1", CWD: "~", Cols: 123, Rows: 45}, nil); err != nil {
+		t.Fatal(err)
+	}
+	waitChange(t, p, "ph-size-1", true)
+	if size := mustTmux(t, runner, "display-message", "-p", "-t", "=ph-size-1:", "#{window_width}x#{window_height}"); size != "123x45" {
+		t.Errorf("window size = %s, want 123x45", size)
+	}
+	// Without a size it stays tmux's default.
+	if err := p.call(proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "ph-size-2", CWD: "~"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	waitChange(t, p, "ph-size-2", true)
+	if size := mustTmux(t, runner, "display-message", "-p", "-t", "=ph-size-2:", "#{window_width}x#{window_height}"); size != "80x24" {
+		t.Errorf("default window size = %s, want 80x24", size)
+	}
+}
+
 func TestServeRealTmux(t *testing.T) {
 	env, runner, home := privateTmux(t, "/bin/sh")
 	p := newServePeer(t, env, "--tmux-socket", runner.socket)
@@ -343,7 +371,8 @@ func TestServeRealTmux(t *testing.T) {
 	for len(p.changes) > 0 {
 		<-p.changes
 	}
-	newSession(proto.TmuxNewSessionParams{Name: "ph-resub-1", CWD: home})
+	// Made behind serve's back: tmux.newSession would not wait for a tick.
+	mustTmux(t, runner, "new-session", "-d", "-s", "ph-resub-1", "-c", home)
 	waitChange(t, p, "ph-resub-1", true)
 	if elapsed := time.Since(start); elapsed < 950*time.Millisecond {
 		t.Fatalf("replacement used old polling interval: %s", elapsed)

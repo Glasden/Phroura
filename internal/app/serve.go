@@ -312,6 +312,9 @@ func (a *App) makeSession(act view.Action, input string) {
 	}
 	a.creating[name] = true
 	p := proto.TmuxNewSessionParams{Name: name, CWD: dir, Input: input, Options: map[string]string{"status": "off"}}
+	// Open at the size it will have, or the first attach resizes tmux's 80x24
+	// and an agent's TUI redraws twice. Nothing laid out yet leaves it to tmux.
+	p.Cols, p.Rows = a.m.TermSize.Cols, a.m.TermSize.Rows
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, newSessionTimeout)
 		defer cancel()

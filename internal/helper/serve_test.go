@@ -178,6 +178,8 @@ func TestServeInvalidParams(t *testing.T) {
 		{proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "ok", CWD: "/", Command: []string{"sh"}, Input: "echo hi"}},
 		{proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "ok", CWD: "/", Env: map[string]string{"BAD=KEY": "sentinel-secret"}}},
 		{proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "ok", CWD: "/", Options: map[string]string{"-bad": "on"}}},
+		{proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "ok", CWD: "/", Cols: -1}},
+		{proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "ok", CWD: "/", Rows: proto.MaxTmuxWindowSize + 1}},
 		{proto.MethodTmuxNewSession, map[string]any{"name": 1}},
 		{proto.MethodTmuxKillSession, nil},
 		{proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "x\nx"}},

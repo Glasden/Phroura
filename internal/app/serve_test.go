@@ -192,6 +192,14 @@ func TestServeSessions(t *testing.T) {
 	if !a.hasRow("ph-web-2") || !a.hasRow("ph-web-3") {
 		t.Errorf("sessions being made went with an older snapshot: %+v", a.m.Groups)
 	}
+
+	// Once a terminal is laid out, a new session opens at its size.
+	a.m.TermSize.Cols, a.m.TermSize.Rows = 123, 45
+	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "/home/u/web", Agent: view.AgentClaude})
+	until(t, p.drain, func() bool { return len(f.sent()) == 3 })
+	if got := f.sent()[2]; got.Cols != 123 || got.Rows != 45 {
+		t.Errorf("sent size %dx%d, want 123x45", got.Cols, got.Rows)
+	}
 }
 
 // serveApp is an app whose helper is ready and whose channel B is f,

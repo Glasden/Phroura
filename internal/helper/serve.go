@@ -53,7 +53,7 @@ func (c *cli) serve(args []string) int {
 	if input == nil {
 		input = strings.NewReader("")
 	}
-	s := &serveState{cli: c, tmux: tmuxRunner{env: c.env, socket: f.values["tmux-socket"]}}
+	s := &serveState{cli: c, tmux: tmuxRunner{env: c.env, socket: f.values["tmux-socket"]}, tmuxNudge: make(chan struct{}, 1)}
 	conn := proto.NewConn(stdioStream{input, c.stdout}, proto.ConnOptions{Handler: s.handle, First: proto.MethodHello})
 	err = conn.Run()
 	// Mark closed under the same lock used to register workers. Conn also
@@ -80,6 +80,7 @@ type serveState struct {
 	workers        sync.WaitGroup
 	closed         bool
 	tmuxDone       chan struct{}
+	tmuxNudge      chan struct{} // asks the polling goroutine to look now
 	portsCancel    context.CancelFunc
 	portsDone      chan struct{}
 	portsSeen      []proto.Port
@@ -142,7 +143,13 @@ func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error
 		if err := p.Validate(); err != nil {
 			return nil, err
 		}
-		return s.tmux.newSession(ctx, p)
+		result, err := s.tmux.newSession(ctx, p)
+		if err == nil {
+			// The agent typed into it reports soon, and the terminal drops a
+			// status from a session its snapshot does not hold yet.
+			s.nudgeTmux()
+		}
+		return result, err
 	case proto.MethodTmuxKillSession:
 		var p proto.TmuxKillSessionParams
 		if err := req.Decode(&p); err != nil {
@@ -216,25 +223,37 @@ func (s *serveState) startPolling(ctx context.Context, req *proto.Request, inter
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				snapshot, err := s.tmux.snapshot(ctx)
-				if ctx.Err() != nil {
-					return
-				}
-				if err != nil {
-					s.diagnostic("tmux snapshot failed")
-					continue
-				}
-				next, _ := json.Marshal(snapshot)
-				if string(next) == string(last) {
-					continue
-				}
-				if err := req.Notify(proto.NotifyTmuxChanged, snapshot); err != nil {
-					return
-				}
-				last = next
+			case <-s.tmuxNudge:
 			}
+			snapshot, err := s.tmux.snapshot(ctx)
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				s.diagnostic("tmux snapshot failed")
+				continue
+			}
+			next, _ := json.Marshal(snapshot)
+			if string(next) == string(last) {
+				continue
+			}
+			if err := req.Notify(proto.NotifyTmuxChanged, snapshot); err != nil {
+				return
+			}
+			last = next
 		}
 	}()
+}
+
+// nudgeTmux makes the polling goroutine look now rather than at its next
+// tick. Only that goroutine sends tmux.changed, so that snapshots never go
+// back in time. A nudge already waiting is enough, and without a
+// subscription this one just waits for it.
+func (s *serveState) nudgeTmux() {
+	select {
+	case s.tmuxNudge <- struct{}{}:
+	default:
+	}
 }
 
 func (s *serveState) hello(ctx context.Context) proto.ServeHelloResult {

@@ -215,6 +215,12 @@ func (t tmuxRunner) newSession(ctx context.Context, p proto.TmuxNewSessionParams
 		return nil, proto.Errorf(proto.CodeInvalidParams, "session already exists")
 	}
 	args := []string{"new-session", "-d", "-s", p.Name, "-c", cwd}
+	if p.Cols > 0 {
+		args = append(args, "-x", strconv.Itoa(p.Cols))
+	}
+	if p.Rows > 0 {
+		args = append(args, "-y", strconv.Itoa(p.Rows))
+	}
 	for _, key := range sortedKeys(p.Env) {
 		args = append(args, "-e", key+"="+p.Env[key])
 	}

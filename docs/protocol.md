@@ -855,7 +855,8 @@ hello 之后，serve 立即执行一次清理（§6.11）。
   "command": ["htop"],                          // 可选，argv 数组，由 serve 负责 shell 转义，tmux 直接运行它；省略 = 登录 shell
   "input": "command claude --resume 8f3c2a",    // 可选，见下；和 command 互斥
   "env": {"PHROURA_TAB": "t_5"},                // 可选
-  "options": {"status": "off"}                  // 可选，会话级 tmux 选项
+  "options": {"status": "off"},                 // 可选，会话级 tmux 选项
+  "cols": 120, "rows": 40                       // 可选，见下
 }
 // tmux.newSession result
 {"name": "ph-web-2"}
@@ -877,7 +878,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 - tmux 把以 `;` 结尾的参数当作命令的分隔：serve 传给 tmux 的每个参数，结尾的 `;` 都写成 `\;`，tmux 读回字面的 `;`。以 `;` 结尾的 `input`、选项值照原样到达，不会截断成另一条 tmux 命令。例外只有 `agent.launch`（§6.12）的单独一个 `;` 参数，它就是用来分隔命令的。
 - `input`：会话照常起登录 shell，serve 再把这一行当作用户输入发进去（`tmux send-keys -l` 发文字，再发 `Enter`），一键新建和恢复 agent 都用它（ADR-0006）。内容是用户在设置里写的启动命令或恢复命令，终端原样转发、不做转义；必须是一行，含换行或其它控制字符时返回 `invalid_params`。同时给了 `command` 和 `input` 也返回 `invalid_params`。
 - 会话建好就返回，不等 `input` 里的程序起来。serve 建好后叫轮询 goroutine 立刻查一次，新会话很快在 `tmux.changed` 里出现，不用等下一个间隔。`tmux.changed` 只由这个 goroutine 发，快照才不会倒退。
-- `cols`、`rows`：可选，1 到 10000 的整数，超出返回 `invalid_params`（tmux 对 0 和过大的值报错，对 10001 又悄悄改成 10000）。新会话的窗口尺寸（`new-session -x -y`）。终端新建时给目标窗格的尺寸；没有 client 挂着的会话不给就是 tmux 默认的 80×24。
+- `cols`、`rows`：可选，1 到 10000 的整数，超出返回 `invalid_params`（tmux 对过大的值报错，对 10001 又悄悄改成 10000）；0 等于没给。新会话的窗口尺寸（`new-session -x -y`）。终端新建时给目标窗格的尺寸，界面还没布局时不给；没有 client 挂着的会话不给就是 tmux 默认的 80×24。
 - `tmux.killSession` 的 `name` 可以是不合 newSession 规则的已有会话名（比如用户自己建的带空格的会话），但不能为空、超过 256 个字符，或含 `.`、`:`、控制字符：这几种会被 tmux 当作窗口、窗格的目标，关掉别的会话，返回 `invalid_params`。会话不存在时返回 `not_found`。
 - `tmux.renameSession`：`name` 按 killSession 的规则，`newName` 按 newSession 的 `name` 规则，不合规则返回 `invalid_params`；`name` 不存在返回 `not_found`，`newName` 已被别的会话占用返回 `invalid_params`，两者相同时什么也不做、直接成功。挂载着这个会话的客户端跟着改名，不会断开；新名字在下一次 `tmux.changed` 里出现。
 - 挂载会话时，终端在带 PTY 的 session 通道里执行 `tmux attach -t =<name>`（`=` 前缀表示精确匹配）。
