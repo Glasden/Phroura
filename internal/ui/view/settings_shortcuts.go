@@ -9,37 +9,57 @@ import (
 	"phroura/internal/ui/widget"
 )
 
-// windowShortcuts does the window's shortcuts (§9.17) on the main page.
-// The window takes them before the terminal. None works while one is being
-// recorded, so that the key pressed records instead.
+// windowShortcuts does the window's shortcuts (§9.17): on the main page,
+// and the palette's on the settings page too. The window takes them before
+// the terminal. None works while one is being recorded, so that the key
+// pressed records instead.
 func windowShortcuts(c *ui.Context, m *Model) {
-	if m.Page != PageMain || m.Settings.recording != "" {
+	if m.Settings.recording != "" {
 		return
 	}
 	for _, action := range ShortcutActions {
+		if m.Page != PageMain && action != ShortcutPalette {
+			continue
+		}
 		k := m.Settings.ShortcutFor(action)
 		if k.Key == ui.KeyUnknown || !c.Shortcut(k.Mods, k.Key) {
 			continue
 		}
 		switch action {
+		case ShortcutPalette:
+			togglePalette(m)
 		case ShortcutToggleLeft:
 			m.Panes.LeftHidden = !m.Panes.LeftHidden
 		case ShortcutToggleRight:
 			m.Panes.RightHidden = !m.Panes.RightHidden
+		case ShortcutSearch:
+			openSearch(c, m)
 		case ShortcutNewSession:
-			if !m.NoTmux && m.Host.State == ConnConnected {
-				from := newFromTabBar
-				if len(m.Mounted) == 0 {
-					from = newFromEmpty
-				}
-				toggleNew(m, from)
-			}
+			newSession(m)
 		case ShortcutBrowse:
-			if g, ok := m.groupOf(m.Shown); ok && g.Dir != "" {
-				m.Panes.RightHidden = false
-				m.do(Action{Kind: DoBrowseProject, Project: g.Project, Dir: g.Dir})
-			}
+			browseShownProject(m)
 		}
+	}
+}
+
+// newSession opens the new-session popover where the window has its button,
+// when a session can be made.
+func newSession(m *Model) {
+	if m.NoTmux || m.Host.State != ConnConnected {
+		return
+	}
+	from := newFromTabBar
+	if len(m.Mounted) == 0 {
+		from = newFromEmpty
+	}
+	toggleNew(m, from)
+}
+
+// browseShownProject shows the file browser of the shown session's project.
+func browseShownProject(m *Model) {
+	if g, ok := m.groupOf(m.Shown); ok && g.Dir != "" {
+		m.Panes.RightHidden = false
+		m.do(Action{Kind: DoBrowseProject, Project: g.Project, Dir: g.Dir})
 	}
 }
 
@@ -55,6 +75,10 @@ func shortcutName(tx locales.Messages, action string) string {
 		return tx.ShortcutNewSession()
 	case ShortcutBrowse:
 		return tx.ShortcutBrowse()
+	case ShortcutPalette:
+		return tx.ShortcutPalette()
+	case ShortcutSearch:
+		return tx.ShortcutSearch()
 	}
 	return action
 }
@@ -245,7 +269,6 @@ func shortcutNoteLine(c *ui.Context, t *theme.Tokens, n shortcutNote) {
 	case noteReserved:
 		use := map[int]string{
 			reservedCopy: tx.ShortcutUseCopy(), reservedPaste: tx.ShortcutUsePaste(), reservedSelectAll: tx.ShortcutUseSelectAll(),
-			reservedPalette: tx.ShortcutUsePalette(), reservedSearch: tx.ShortcutUseSearch(),
 		}[n.use]
 		msg = tx.SettingsShortcutReserved(use)
 	case noteTaken:

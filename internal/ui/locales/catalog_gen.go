@@ -1330,13 +1330,13 @@ func (msgs Messages) PaletteOpen() string {
 	return Catalog.Format(msgs.locale, "paletteOpen", nil)
 }
 
-// PalettePlaceholder says "Search sessions, files or commands"
+// PalettePlaceholder says "Search commands, sessions or settings"
 // in the language the app shows.
 //
 // Placeholder text of the command palette's entry in the title bar.
 func PalettePlaceholder() string { return In(i18n.Locale()).PalettePlaceholder() }
 
-// PalettePlaceholder says "Search sessions, files or commands"
+// PalettePlaceholder says "Search commands, sessions or settings"
 // in the language of msgs.
 //
 // Placeholder text of the command palette's entry in the title bar.
@@ -11604,34 +11604,6 @@ func (msgs Messages) ShortcutUseSelectAll() string {
 	return Catalog.Format(msgs.locale, "shortcutUseSelectAll", nil)
 }
 
-// ShortcutUsePalette says "the command palette"
-// in the language the app shows.
-//
-// What a key is kept for.
-func ShortcutUsePalette() string { return In(i18n.Locale()).ShortcutUsePalette() }
-
-// ShortcutUsePalette says "the command palette"
-// in the language of msgs.
-//
-// What a key is kept for.
-func (msgs Messages) ShortcutUsePalette() string {
-	return Catalog.Format(msgs.locale, "shortcutUsePalette", nil)
-}
-
-// ShortcutUseSearch says "searching the terminal"
-// in the language the app shows.
-//
-// What a key is kept for.
-func ShortcutUseSearch() string { return In(i18n.Locale()).ShortcutUseSearch() }
-
-// ShortcutUseSearch says "searching the terminal"
-// in the language of msgs.
-//
-// What a key is kept for.
-func (msgs Messages) ShortcutUseSearch() string {
-	return Catalog.Format(msgs.locale, "shortcutUseSearch", nil)
-}
-
 // SecretSessionRequired says "A verified session is required. Choose global scope explicitly."
 // in the language the app shows.
 //
@@ -11678,4 +11650,428 @@ func SecretScopeChanged() string { return In(i18n.Locale()).SecretScopeChanged()
 // scope; require an explicit new selection or update.
 func (msgs Messages) SecretScopeChanged() string {
 	return Catalog.Format(msgs.locale, "secretScopeChanged", nil)
+}
+
+// ShortcutPalette says "Command palette"
+// in the language the app shows.
+//
+// Shortcut action.
+func ShortcutPalette() string { return In(i18n.Locale()).ShortcutPalette() }
+
+// ShortcutPalette says "Command palette"
+// in the language of msgs.
+//
+// Shortcut action.
+func (msgs Messages) ShortcutPalette() string {
+	return Catalog.Format(msgs.locale, "shortcutPalette", nil)
+}
+
+// ShortcutSearch says "Search the terminal"
+// in the language the app shows.
+//
+// Shortcut action, and the command palette's command.
+func ShortcutSearch() string { return In(i18n.Locale()).ShortcutSearch() }
+
+// ShortcutSearch says "Search the terminal"
+// in the language of msgs.
+//
+// Shortcut action, and the command palette's command.
+func (msgs Messages) ShortcutSearch() string {
+	return Catalog.Format(msgs.locale, "shortcutSearch", nil)
+}
+
+// PaletteGroupCommands says "Commands"
+// in the language the app shows.
+//
+// Command palette: group of commands.
+func PaletteGroupCommands() string { return In(i18n.Locale()).PaletteGroupCommands() }
+
+// PaletteGroupCommands says "Commands"
+// in the language of msgs.
+//
+// Command palette: group of commands.
+func (msgs Messages) PaletteGroupCommands() string {
+	return Catalog.Format(msgs.locale, "paletteGroupCommands", nil)
+}
+
+// PaletteGroupSessions says "Sessions"
+// in the language the app shows.
+//
+// Command palette: group of the sessions to switch to.
+func PaletteGroupSessions() string { return In(i18n.Locale()).PaletteGroupSessions() }
+
+// PaletteGroupSessions says "Sessions"
+// in the language of msgs.
+//
+// Command palette: group of the sessions to switch to.
+func (msgs Messages) PaletteGroupSessions() string {
+	return Catalog.Format(msgs.locale, "paletteGroupSessions", nil)
+}
+
+// PaletteGroupSettings says "Settings"
+// in the language the app shows.
+//
+// Command palette: group of the settings page and its groups.
+func PaletteGroupSettings() string { return In(i18n.Locale()).PaletteGroupSettings() }
+
+// PaletteGroupSettings says "Settings"
+// in the language of msgs.
+//
+// Command palette: group of the settings page and its groups.
+func (msgs Messages) PaletteGroupSettings() string {
+	return Catalog.Format(msgs.locale, "paletteGroupSettings", nil)
+}
+
+// PaletteNoMatch says "No matches"
+// in the language the app shows.
+//
+// Command palette: nothing matches what was typed.
+func PaletteNoMatch() string { return In(i18n.Locale()).PaletteNoMatch() }
+
+// PaletteNoMatch says "No matches"
+// in the language of msgs.
+//
+// Command palette: nothing matches what was typed.
+func (msgs Messages) PaletteNoMatch() string {
+	return Catalog.Format(msgs.locale, "paletteNoMatch", nil)
+}
+
+// PaletteHint says "↑↓ move · Enter run · Esc close"
+// in the language the app shows.
+//
+// Command palette: the line at its bottom.
+func PaletteHint() string { return In(i18n.Locale()).PaletteHint() }
+
+// PaletteHint says "↑↓ move · Enter run · Esc close"
+// in the language of msgs.
+//
+// Command palette: the line at its bottom.
+func (msgs Messages) PaletteHint() string {
+	return Catalog.Format(msgs.locale, "paletteHint", nil)
+}
+
+// PaletteChanges says "Show changes"
+// in the language the app shows.
+//
+// Command palette: shows the shown session's working tree changes in the
+// right island.
+func PaletteChanges() string { return In(i18n.Locale()).PaletteChanges() }
+
+// PaletteChanges says "Show changes"
+// in the language of msgs.
+//
+// Command palette: shows the shown session's working tree changes in the
+// right island.
+func (msgs Messages) PaletteChanges() string {
+	return Catalog.Format(msgs.locale, "paletteChanges", nil)
+}
+
+// PaletteUploadImage says "Upload the clipboard's image"
+// in the language the app shows.
+//
+// Command palette: uploads the image on the clipboard even when the
+// clipboard also holds text, and types its path on the server into the
+// input line.
+func PaletteUploadImage() string { return In(i18n.Locale()).PaletteUploadImage() }
+
+// PaletteUploadImage says "Upload the clipboard's image"
+// in the language of msgs.
+//
+// Command palette: uploads the image on the clipboard even when the
+// clipboard also holds text, and types its path on the server into the
+// input line.
+func (msgs Messages) PaletteUploadImage() string {
+	return Catalog.Format(msgs.locale, "paletteUploadImage", nil)
+}
+
+// PaletteSwitchHost says "Switch host"
+// in the language the app shows.
+//
+// Command palette: opens the host list.
+func PaletteSwitchHost() string { return In(i18n.Locale()).PaletteSwitchHost() }
+
+// PaletteSwitchHost says "Switch host"
+// in the language of msgs.
+//
+// Command palette: opens the host list.
+func (msgs Messages) PaletteSwitchHost() string {
+	return Catalog.Format(msgs.locale, "paletteSwitchHost", nil)
+}
+
+// PaletteOpenSettings says "Open settings"
+// in the language the app shows.
+//
+// Command palette: opens the settings page.
+func PaletteOpenSettings() string { return In(i18n.Locale()).PaletteOpenSettings() }
+
+// PaletteOpenSettings says "Open settings"
+// in the language of msgs.
+//
+// Command palette: opens the settings page.
+func (msgs Messages) PaletteOpenSettings() string {
+	return Catalog.Format(msgs.locale, "paletteOpenSettings", nil)
+}
+
+// SearchHistory says "Search the terminal"
+// in the language the app shows.
+//
+// Terminal search bar: the input's placeholder and accessible name.
+func SearchHistory() string { return In(i18n.Locale()).SearchHistory() }
+
+// SearchHistory says "Search the terminal"
+// in the language of msgs.
+//
+// Terminal search bar: the input's placeholder and accessible name.
+func (msgs Messages) SearchHistory() string {
+	return Catalog.Format(msgs.locale, "searchHistory", nil)
+}
+
+// SearchScreen says "Search this screen"
+// in the language the app shows.
+//
+// Terminal search bar: the input's placeholder when only what the terminal
+// shows can be searched, as tmux's history is out of reach.
+func SearchScreen() string { return In(i18n.Locale()).SearchScreen() }
+
+// SearchScreen says "Search this screen"
+// in the language of msgs.
+//
+// Terminal search bar: the input's placeholder when only what the terminal
+// shows can be searched, as tmux's history is out of reach.
+func (msgs Messages) SearchScreen() string {
+	return Catalog.Format(msgs.locale, "searchScreen", nil)
+}
+
+// SearchNoResults says "No results"
+// in the language the app shows.
+//
+// Terminal search bar: nothing matches.
+func SearchNoResults() string { return In(i18n.Locale()).SearchNoResults() }
+
+// SearchNoResults says "No results"
+// in the language of msgs.
+//
+// Terminal search bar: nothing matches.
+func (msgs Messages) SearchNoResults() string {
+	return Catalog.Format(msgs.locale, "searchNoResults", nil)
+}
+
+// SearchTotal says "{total, plural, one {# match} other {# matches}}"
+// in the language the app shows.
+//
+// Terminal search bar: how many matches, when the shown one's place among
+// them is not known.
+func SearchTotal(total int) string { return In(i18n.Locale()).SearchTotal(total) }
+
+// SearchTotal says "{total, plural, one {# match} other {# matches}}"
+// in the language of msgs.
+//
+// Terminal search bar: how many matches, when the shown one's place among
+// them is not known.
+func (msgs Messages) SearchTotal(total int) string {
+	return Catalog.Format(msgs.locale, "searchTotal", map[string]any{"total": total})
+}
+
+// SearchPrevious says "Newer match"
+// in the language the app shows.
+//
+// Terminal search bar: button going to a newer match. Shift+Enter does the
+// same.
+func SearchPrevious() string { return In(i18n.Locale()).SearchPrevious() }
+
+// SearchPrevious says "Newer match"
+// in the language of msgs.
+//
+// Terminal search bar: button going to a newer match. Shift+Enter does the
+// same.
+func (msgs Messages) SearchPrevious() string {
+	return Catalog.Format(msgs.locale, "searchPrevious", nil)
+}
+
+// SearchNext says "Older match"
+// in the language the app shows.
+//
+// Terminal search bar: button going to an older match. Enter does the same.
+func SearchNext() string { return In(i18n.Locale()).SearchNext() }
+
+// SearchNext says "Older match"
+// in the language of msgs.
+//
+// Terminal search bar: button going to an older match. Enter does the same.
+func (msgs Messages) SearchNext() string {
+	return Catalog.Format(msgs.locale, "searchNext", nil)
+}
+
+// SearchClose says "Close search"
+// in the language the app shows.
+//
+// Terminal search bar: its close button.
+func SearchClose() string { return In(i18n.Locale()).SearchClose() }
+
+// SearchClose says "Close search"
+// in the language of msgs.
+//
+// Terminal search bar: its close button.
+func (msgs Messages) SearchClose() string {
+	return Catalog.Format(msgs.locale, "searchClose", nil)
+}
+
+// UploadTitle says "Uploading to the server"
+// in the language the app shows.
+//
+// Paste upload card: its title.
+func UploadTitle() string { return In(i18n.Locale()).UploadTitle() }
+
+// UploadTitle says "Uploading to the server"
+// in the language of msgs.
+//
+// Paste upload card: its title.
+func (msgs Messages) UploadTitle() string {
+	return Catalog.Format(msgs.locale, "uploadTitle", nil)
+}
+
+// UploadFileOf says "File {n} of {total}"
+// in the language the app shows.
+//
+// Paste upload card: which file of the batch is going.
+func UploadFileOf(n int, total int) string { return In(i18n.Locale()).UploadFileOf(n, total) }
+
+// UploadFileOf says "File {n} of {total}"
+// in the language of msgs.
+//
+// Paste upload card: which file of the batch is going.
+func (msgs Messages) UploadFileOf(n int, total int) string {
+	return Catalog.Format(msgs.locale, "uploadFileOf", map[string]any{"n": n, "total": total})
+}
+
+// UploadQueued says "{count, plural, one {# more paste waiting} other {# more pastes waiting}}"
+// in the language the app shows.
+//
+// Paste upload card: pastes waiting behind this one.
+func UploadQueued(count int) string { return In(i18n.Locale()).UploadQueued(count) }
+
+// UploadQueued says "{count, plural, one {# more paste waiting} other {# more pastes waiting}}"
+// in the language of msgs.
+//
+// Paste upload card: pastes waiting behind this one.
+func (msgs Messages) UploadQueued(count int) string {
+	return Catalog.Format(msgs.locale, "uploadQueued", map[string]any{"count": count})
+}
+
+// UploadCancel says "Cancel upload"
+// in the language the app shows.
+//
+// Paste upload card: accessible name of its cancel button.
+func UploadCancel() string { return In(i18n.Locale()).UploadCancel() }
+
+// UploadCancel says "Cancel upload"
+// in the language of msgs.
+//
+// Paste upload card: accessible name of its cancel button.
+func (msgs Messages) UploadCancel() string {
+	return Catalog.Format(msgs.locale, "uploadCancel", nil)
+}
+
+// UploadDrop says "Drop to upload to the server"
+// in the language the app shows.
+//
+// Over the terminal while files are dragged over it.
+func UploadDrop() string { return In(i18n.Locale()).UploadDrop() }
+
+// UploadDrop says "Drop to upload to the server"
+// in the language of msgs.
+//
+// Over the terminal while files are dragged over it.
+func (msgs Messages) UploadDrop() string {
+	return Catalog.Format(msgs.locale, "uploadDrop", nil)
+}
+
+// NoticeUploadFailed says "Couldn't upload {name}"
+// in the language the app shows.
+//
+// Toast: a paste upload failed; what it had uploaded was removed. name is
+// the first file's name.
+func NoticeUploadFailed(name string) string { return In(i18n.Locale()).NoticeUploadFailed(name) }
+
+// NoticeUploadFailed says "Couldn't upload {name}"
+// in the language of msgs.
+//
+// Toast: a paste upload failed; what it had uploaded was removed. name is
+// the first file's name.
+func (msgs Messages) NoticeUploadFailed(name string) string {
+	return Catalog.Format(msgs.locale, "noticeUploadFailed", map[string]any{"name": name})
+}
+
+// NoticeUploadFolder says "Folders can't be uploaded. Zip it first."
+// in the language the app shows.
+//
+// Toast: what was pasted or dropped holds a folder; nothing was uploaded.
+func NoticeUploadFolder() string { return In(i18n.Locale()).NoticeUploadFolder() }
+
+// NoticeUploadFolder says "Folders can't be uploaded. Zip it first."
+// in the language of msgs.
+//
+// Toast: what was pasted or dropped holds a folder; nothing was uploaded.
+func (msgs Messages) NoticeUploadFolder() string {
+	return Catalog.Format(msgs.locale, "noticeUploadFolder", nil)
+}
+
+// NoticeUploadRead says "Couldn't read the file on this computer"
+// in the language the app shows.
+//
+// Toast: a file pasted or dropped could not be read; nothing was uploaded.
+func NoticeUploadRead() string { return In(i18n.Locale()).NoticeUploadRead() }
+
+// NoticeUploadRead says "Couldn't read the file on this computer"
+// in the language of msgs.
+//
+// Toast: a file pasted or dropped could not be read; nothing was uploaded.
+func (msgs Messages) NoticeUploadRead() string {
+	return Catalog.Format(msgs.locale, "noticeUploadRead", nil)
+}
+
+// NoticeUploadOffline says "Not connected: nothing was uploaded"
+// in the language the app shows.
+//
+// Toast: the paste upload could not start or was cut short by the
+// connection.
+func NoticeUploadOffline() string { return In(i18n.Locale()).NoticeUploadOffline() }
+
+// NoticeUploadOffline says "Not connected: nothing was uploaded"
+// in the language of msgs.
+//
+// Toast: the paste upload could not start or was cut short by the
+// connection.
+func (msgs Messages) NoticeUploadOffline() string {
+	return Catalog.Format(msgs.locale, "noticeUploadOffline", nil)
+}
+
+// NoticeUploadPath says "The path on the server can't be typed safely, so it wasn't"
+// in the language the app shows.
+//
+// Toast: a file uploaded but its path holds control characters, which
+// typing would run as keys.
+func NoticeUploadPath() string { return In(i18n.Locale()).NoticeUploadPath() }
+
+// NoticeUploadPath says "The path on the server can't be typed safely, so it wasn't"
+// in the language of msgs.
+//
+// Toast: a file uploaded but its path holds control characters, which
+// typing would run as keys.
+func (msgs Messages) NoticeUploadPath() string {
+	return Catalog.Format(msgs.locale, "noticeUploadPath", nil)
+}
+
+// NoticeUploadNoImage says "No image on the clipboard"
+// in the language the app shows.
+//
+// Toast: the command palette's upload found no image.
+func NoticeUploadNoImage() string { return In(i18n.Locale()).NoticeUploadNoImage() }
+
+// NoticeUploadNoImage says "No image on the clipboard"
+// in the language of msgs.
+//
+// Toast: the command palette's upload found no image.
+func (msgs Messages) NoticeUploadNoImage() string {
+	return Catalog.Format(msgs.locale, "noticeUploadNoImage", nil)
 }

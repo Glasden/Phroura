@@ -178,16 +178,40 @@ func (p *platform) ChooseFiles(multiple bool, accept []string) ([]app.LocalFile,
 	if err != nil {
 		return nil, errors.New("file dialog failed")
 	}
+	files, err := p.LocalFiles(paths)
+	if err != nil {
+		return nil, errors.New("a chosen file cannot be read")
+	}
+	return files, nil
+}
+
+func (p *platform) LocalFiles(paths []string) ([]app.LocalFile, error) {
 	files := make([]app.LocalFile, 0, len(paths))
 	for _, name := range paths {
 		fi, err := os.Stat(name)
-		if err != nil || !fi.Mode().IsRegular() {
-			return nil, errors.New("a chosen file cannot be read")
+		if err != nil {
+			return nil, errors.New("a local file cannot be read")
+		}
+		if fi.IsDir() {
+			return nil, app.ErrLocalDirectory
+		}
+		if !fi.Mode().IsRegular() {
+			return nil, errors.New("a local file cannot be read")
 		}
 		files = append(files, app.LocalFile{Name: filepath.Base(name), Size: fi.Size(),
-			Open: func() (io.ReadCloser, error) { return os.Open(name) }})
+			Open: func() (io.ReadCloser, error) {
+				f, err := os.Open(name)
+				if err != nil {
+					return nil, errors.New("a local file cannot be read")
+				}
+				return f, nil
+			}})
 	}
 	return files, nil
+}
+
+func (p *platform) ClipboardImage() ([]byte, error) {
+	return mygo.Clipboard.ReadFormat(transfer.PNG)
 }
 
 // ConfirmUpload asks with a native dialog, as the user's own choice of

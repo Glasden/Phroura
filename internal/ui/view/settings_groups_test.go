@@ -162,7 +162,9 @@ func TestNormalizeShortcuts(t *testing.T) {
 			with(with(def, ShortcutToggleLeft, KeyCombo{cs, ui.KeyJ}), ShortcutToggleRight, KeyCombo{cs, ui.KeyB})},
 		{"one key twice", map[string]KeyCombo{ShortcutToggleLeft: {ca, ui.KeyX}, ShortcutBrowse: {ca, ui.KeyX}},
 			with(def, ShortcutToggleLeft, KeyCombo{ca, ui.KeyX})},
-		{"unknown action", map[string]KeyCombo{"palette": {ca, ui.KeyP}}, def},
+		{"unknown action", map[string]KeyCombo{"launchRocket": {ca, ui.KeyP}}, def},
+		{"palette and search too", map[string]KeyCombo{ShortcutPalette: {ca, ui.KeyP}, ShortcutSearch: {ca, ui.KeyF}},
+			with(with(def, ShortcutPalette, KeyCombo{ca, ui.KeyP}), ShortcutSearch, KeyCombo{ca, ui.KeyF})},
 	} {
 		if got := NormalizeShortcuts(tc.in); !mapsEqual(got, tc.want) {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)

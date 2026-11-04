@@ -93,6 +93,57 @@ var screens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.CardConfirmTitle(), tx.CardAllow()} }},
+	// The command palette (§9.9): all it offers, then narrowed by what was
+	// typed, with the runes that matched in bold.
+	{name: "main-palette", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.palette.open = true
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.PaletteGroupCommands(), tx.PaletteGroupSessions(), tx.PaletteHint(), tx.ShortcutSearch()}
+		}},
+	{name: "main-palette-typed", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.palette.open, m.palette.wasOpen = true, true
+			m.palette.query = locales.In(string(l)).SettingsTerminal()
+			return m
+		},
+		want: func(tx locales.Messages) []string { return []string{tx.PaletteGroupSettings(), tx.PaletteHint()} }},
+	// The terminal's search bar, at the third of twelve matches (§9.12).
+	{name: "main-search", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.Search = TermSearch{Open: true, Session: m.Shown, Text: "error", Searched: "error", Total: 12, Selected: 3}
+			return m
+		},
+		want: func(tx locales.Messages) []string { return []string{"3/12"} }},
+	// A paste upload's progress over the floating card, with a second file
+	// going and another paste behind it (§9.12).
+	{name: "main-upload", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, true)
+			m.Panes.RightHidden = true
+			m.Upload = &UploadCard{Session: m.Shown, Queued: 1, Files: []PickedFile{
+				{Name: "design-notes.pdf", Size: 400 << 10, Done: 400 << 10},
+				{Name: "screenshot-2026-11-04.png", Size: 900 << 10, Done: 360 << 10},
+			}}
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.UploadTitle(), tx.UploadFileOf(2, 2), tx.UploadQueued(1), tx.CardAllow()}
+		}},
+	// Files dragged over the terminal (§9.12): it holds them from the
+	// terminal's own handling, a frame at a time as a drag goes on.
+	{name: "main-drop", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model { return mainModel(t, l, now, false) },
+		draw: func(c *ui.Context, tok *theme.Tokens, m *Model) {
+			m.dropping = true
+			Window(c, m)
+		},
+		want: func(tx locales.Messages) []string { return []string{tx.UploadDrop()} }},
 	{name: "main-empty", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, false)

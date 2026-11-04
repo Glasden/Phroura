@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/crypto/ssh"
 
@@ -35,20 +36,23 @@ type connection struct {
 	// A queued update from the retired connection cannot enable the new one.
 	routesReady atomic.Bool
 	deploying   bool // UI thread
-	client      *ssh.Client
-	files       *fsx.Client
-	watches     map[string]*dirWatch     // UI thread
-	watchEarly  map[string]chanb.FSEvent // UI thread
-	watchEpoch  uint64                   // UI thread; Ready can overtake a Watch failure post
-	tunnelState tunnelState
-	tunnels     *tunnel.Manager
-	ctx         context.Context
-	cancel      context.CancelFunc
-	mu          sync.Mutex
-	channel     *chana.Channel
-	serve       *chanb.Client // channel B, started once the helper is ready
-	retiring    bool          // UI thread; cleanup is owned by App.workers after removal
-	closeOnce   sync.Once
+	// noTmuxSearch: this server's tmux said it cannot search (ADR-0013). UI
+	// thread.
+	noTmuxSearch bool
+	client       *ssh.Client
+	files        *fsx.Client
+	watches      map[string]*dirWatch     // UI thread
+	watchEarly   map[string]chanb.FSEvent // UI thread
+	watchEpoch   uint64                   // UI thread; Ready can overtake a Watch failure post
+	tunnelState  tunnelState
+	tunnels      *tunnel.Manager
+	ctx          context.Context
+	cancel       context.CancelFunc
+	mu           sync.Mutex
+	channel      *chana.Channel
+	serve        *chanb.Client // channel B, started once the helper is ready
+	retiring     bool          // UI thread; cleanup is owned by App.workers after removal
+	closeOnce    sync.Once
 	// Port history survives serve restarts, but belongs to this SSH connection.
 	portsSnapshot proto.PortsSnapshot
 	portsReady    bool
@@ -84,6 +88,10 @@ func (c *connection) close() {
 }
 
 func (a *App) retire(c *connection) {
+	a.dropPastes(nil, c, true)
+	if a.search.tab != nil && a.search.tab.connection == c {
+		a.leaveSearch()
+	}
 	c.cancel()
 	a.tunnelsUnavailable(c)
 	a.filesDisconnected(c)
@@ -241,6 +249,7 @@ func (a *App) onState(s conn.State) {
 
 // disconnect is idempotent: terminal content stays until replacement PTYs open.
 func (a *App) disconnect() {
+	a.leaveSearch()
 	a.invalidatePermissionRoutes()
 	a.m.Ports, a.m.PortPrompt = nil, 0
 	a.m.Tunnels, a.m.TunnelForm = nil, view.TunnelForm{}
@@ -614,6 +623,9 @@ func (a *App) startTerminal(c *connection, name, id string, reconnect bool) {
 			OpenLink: func(link string) bool { return a.openTerminalLink(tab, link) },
 			OnTitle:  func(title string) { a.terminalTitle(tab, title) },
 			OnZoom:   a.zoomFont,
+			OnPaste:  func(d transfer.Data) bool { return a.terminalPaste(tab, d) },
+			OnSearch: func(s terminal.SearchStatus) { a.terminalSearchStatus(tab, s) },
+			OnKey:    func(mods ui.Modifiers, key ui.Key) bool { return a.terminalSearchKey(tab, mods, key) },
 			OnExit: func(_ int) {
 				a.terminalExited(c, tab)
 			},

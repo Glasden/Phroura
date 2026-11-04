@@ -47,10 +47,12 @@ type fakePlatform struct {
 	clipboardErr    error
 	// chooseFiles answers ChooseFiles, which records what it was asked;
 	// confirmUpload answers ConfirmUpload, which records the totals.
-	chooseFiles   func(multiple bool, accept []string) ([]LocalFile, error)
-	chooseAsked   [][]string
-	confirmUpload bool
-	confirmAsked  []int64
+	chooseFiles    func(multiple bool, accept []string) ([]LocalFile, error)
+	chooseAsked    [][]string
+	localFiles     func([]string) ([]LocalFile, error)
+	clipboardImage func() ([]byte, error)
+	confirmUpload  bool
+	confirmAsked   []int64
 
 	notifications       []Notification
 	focused             bool
@@ -873,4 +875,23 @@ func (p *fakePlatform) OpenLocal(localPath string) error {
 	defer p.mu.Unlock()
 	p.openedLocal = append(p.openedLocal, localPath)
 	return p.openLocalErr
+}
+
+func (p *fakePlatform) LocalFiles(paths []string) ([]LocalFile, error) {
+	p.mu.Lock()
+	fn := p.localFiles
+	p.mu.Unlock()
+	if fn == nil {
+		return nil, nil
+	}
+	return fn(paths)
+}
+func (p *fakePlatform) ClipboardImage() ([]byte, error) {
+	p.mu.Lock()
+	fn := p.clipboardImage
+	p.mu.Unlock()
+	if fn == nil {
+		return nil, nil
+	}
+	return fn()
 }

@@ -98,10 +98,15 @@ func center(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 			// The user showed it, opening the window, choosing the session or
 			// leaving the settings: typing goes there (§8 rule 6).
 			slot := ui.Box(c.Key("terminal-" + m.Shown)).Grow(1).Shrink(1).MinHeight(0)
-			m.Terminal(c, slot).AutoFocus().Bind(&m.focus.term)
+			term := m.Terminal(c, slot).AutoFocus().Bind(&m.focus.term)
 			if m.Host.State == ConnDisconnected || m.Host.State == ConnReconnecting {
 				offline(c, t)
 			}
+			if m.Search.Open && m.Search.Session == m.Shown {
+				searchBar(c, t, m)
+			}
+			// Over the bar as well: files dragged onto it go up all the same.
+			fileDrop(c, t, m, term)
 		default:
 			ui.Column(c.Key("no-tab")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 				action := tx.SidebarNewSession()
@@ -116,13 +121,7 @@ func center(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 				}
 			})
 		}
-		if m.Panes.RightHidden {
-			if r := m.floating(); r != nil {
-				cd := t.Card
-				ui.Box(c.Key("floating-card")).Absolute().Right(cd.Inset).Bottom(cd.Inset).Width(cd.Width).
-					Children(func() { requestCard(c, t, m, r, cardFloating) })
-			}
-		}
+		floatingCards(c, t, m)
 	})
 }
 

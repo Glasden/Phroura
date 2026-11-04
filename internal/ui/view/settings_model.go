@@ -86,12 +86,13 @@ const (
 	ShortcutToggleRight = "toggleRight"
 	ShortcutNewSession  = "newSession"
 	ShortcutBrowse      = "browseFiles"
+	ShortcutPalette     = "palette"
+	ShortcutSearch      = "searchTerminal"
 )
 
 // ShortcutActions are the actions with a shortcut the user can change, in
-// the Shortcuts group's order. The command palette and the terminal's
-// search join them as they come.
-var ShortcutActions = []string{ShortcutToggleLeft, ShortcutToggleRight, ShortcutNewSession, ShortcutBrowse}
+// the Shortcuts group's order.
+var ShortcutActions = []string{ShortcutPalette, ShortcutToggleLeft, ShortcutToggleRight, ShortcutSearch, ShortcutNewSession, ShortcutBrowse}
 
 // KeyCombo is a key with the modifiers held: a shortcut.
 type KeyCombo struct {
@@ -108,6 +109,8 @@ func DefaultShortcuts() map[string]KeyCombo {
 		ShortcutToggleRight: {cs, ui.KeyJ},
 		ShortcutNewSession:  {cs, ui.KeyT},
 		ShortcutBrowse:      {cs, ui.KeyE},
+		ShortcutPalette:     {cs, ui.KeyP},
+		ShortcutSearch:      {cs, ui.KeyF},
 	}
 }
 
@@ -207,8 +210,7 @@ func (k KeyCombo) usable() bool {
 }
 
 // reserved names what the terminal does with k, the keys it binds
-// (terminal.DefaultKeybinds on Windows), and the ones kept for the command
-// palette and the terminal's search (§9.17); reservedNone for none.
+// (terminal.DefaultKeybinds on Windows, §9.17); reservedNone for none.
 func (k KeyCombo) reserved() int {
 	if k.Mods != ui.Ctrl|ui.Shift {
 		return reservedNone
@@ -220,10 +222,6 @@ func (k KeyCombo) reserved() int {
 		return reservedPaste
 	case ui.KeyA:
 		return reservedSelectAll
-	case ui.KeyP:
-		return reservedPalette
-	case ui.KeyF:
-		return reservedSearch
 	}
 	return reservedNone
 }
@@ -233,8 +231,6 @@ const (
 	reservedCopy
 	reservedPaste
 	reservedSelectAll
-	reservedPalette
-	reservedSearch
 )
 
 // shortcutNote is what the Shortcuts group says of the key just pressed.

@@ -172,7 +172,7 @@ func TestShellSettingsDiskContainsOnlyOverridesAndTeardownCapturesLastEdit(t *te
 // newer build stays.
 func TestSettingsBackToDefaultLeavesTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(path, []byte(`{"version":1,"permissions":{"future.method":"disabled"},"shortcuts":{"palette":"Ctrl+Alt+P"}}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"version":1,"permissions":{"future.method":"disabled"},"shortcuts":{"launchRocket":"Ctrl+Alt+P"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	store, err := localsettings.Open(path)
@@ -202,7 +202,7 @@ func TestSettingsBackToDefaultLeavesTheFile(t *testing.T) {
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"version": float64(1), "permissions": map[string]any{"future.method": "disabled"}, "shortcuts": map[string]any{"palette": "Ctrl+Alt+P"}}
+	want := map[string]any{"version": float64(1), "permissions": map[string]any{"future.method": "disabled"}, "shortcuts": map[string]any{"launchRocket": "Ctrl+Alt+P"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("file %s", data)
 	}

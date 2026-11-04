@@ -88,6 +88,17 @@ const (
 	// An agent's file request ended as the folder it named is not on the
 	// server (any more): the card the user chose files on is gone.
 	NoticePickDest
+	// A paste upload (§9.12) did not reach the input line: it failed (Arg:
+	// its first file's name); it held a folder; a file could not be read
+	// on this computer; the connection was down; the path could not be
+	// typed safely. NoticeUploadNoImage: the command palette's upload found
+	// no image on the clipboard.
+	NoticeUploadFailed
+	NoticeUploadFolder
+	NoticeUploadRead
+	NoticeUploadOffline
+	NoticeUploadPath
+	NoticeUploadNoImage
 )
 
 // Notice is a toast the app asks the view to show (§9.6).
@@ -144,6 +155,11 @@ type Model struct {
 	Terminal func(c *ui.Context, slot ui.Element) ui.Element
 	// TermSize is the terminal's size in cells, for the status bar.
 	TermSize struct{ Cols, Rows int }
+	// Search is the terminal's search bar (§9.12).
+	Search TermSearch
+	// Upload is the card of the paste upload going to the shown session
+	// (§9.12), nil when it has none or it is too young to show.
+	Upload *UploadCard
 
 	// Right is the right island's tabs of the shown session (§9.11).
 	Right RightPane
@@ -207,7 +223,12 @@ type Model struct {
 	Do func(Action)
 
 	focus focusState
-	forms sessionForms
+	// palette is the command palette (§9.9), searchBar the terminal's search
+	// bar, and dropping whether files are dragged over the terminal (§9.12).
+	palette   paletteState
+	searchBar searchBarState
+	dropping  bool
+	forms     sessionForms
 	// tunnels is the status bar's tunnel panel (§9.11.6).
 	tunnels tunnelPanel
 	// start and switcher: the host lists of the start page and of the
@@ -222,6 +243,35 @@ type Model struct {
 	about aboutState
 	// conn: the connection's dialogs (§9.10).
 	conn connDialogs
+}
+
+// TermSearch is the terminal's search bar (§9.12). The view owns Open,
+// Session and Text, and tells the app with DoSearchText, DoSearchNext,
+// DoSearchPrevious and DoSearchEnd; the app owns what it found, and sets Open
+// false when the search ended by itself. The bar shows for Session alone.
+type TermSearch struct {
+	Open    bool
+	Session string
+	Text    string
+	// Screen: only the terminal's screen can be searched though the session
+	// has more in tmux (no channel B, or a tmux too old; ADR-0013).
+	Screen bool
+	// Searched is the text Total and Selected are for, "" before the first
+	// answer: the bar shows them while it equals Text.
+	Searched string
+	// Total counts the matches, Selected is the one shown among them, 1 the
+	// newest; zero when it cannot be told.
+	Total, Selected int
+}
+
+// UploadCard is a paste upload's progress (§9.12), for its session's
+// terminal island. DoUploadCancel cancels it.
+type UploadCard struct {
+	Session string
+	// Files are the batch's files, in order: each Done of Size bytes sent.
+	Files []PickedFile
+	// Queued counts the batches waiting behind this one.
+	Queued int
 }
 
 // focusState holds the elements the view moves the keyboard focus to at
@@ -1185,6 +1235,9 @@ type Action struct {
 	// Path is a path on the server: absolute, but as the user typed it
 	// for DoOpenPath.
 	Path string
+	// Files are local paths, for DoUploadFiles; by a pointer, as Action stays
+	// comparable.
+	Files *[]string
 }
 
 // ActionKind is the kind of an Action.
@@ -1329,6 +1382,22 @@ const (
 	// DoLayoutChanged: the user dragged a pane's width or reset it; the
 	// window keeps Panes for the next start (§2.2).
 	DoLayoutChanged
+	// The terminal's search bar (§9.12), for Session: DoSearchText looks for
+	// Name, as the user typed it ("" clears what was found, the bar staying
+	// open); DoSearchNext goes to an older match, DoSearchPrevious to a newer
+	// one; DoSearchEnd: the bar closed.
+	DoSearchText
+	DoSearchNext
+	DoSearchPrevious
+	DoSearchEnd
+	// DoUploadFiles uploads the local Files dropped on Session's terminal,
+	// and types their paths on the server into its input line (§9.12).
+	DoUploadFiles
+	// DoUploadClipboardImage does that with the clipboard's image for the
+	// shown session, whatever else the clipboard holds (§9.9).
+	DoUploadClipboardImage
+	// DoUploadCancel cancels the upload Model.Upload shows.
+	DoUploadCancel
 )
 
 // do sends a to m.Do.

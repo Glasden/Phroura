@@ -128,6 +128,7 @@ func (a *App) startServe(c *connection, helper string) {
 				a.loadHistory(c)
 				a.loadSecrets()
 				a.watchesReady(c)
+				a.endLeftSearch(c)
 			})
 		},
 	})
@@ -546,6 +547,9 @@ func (a *App) renameView(old, name string) {
 	}
 	if a.m.Shown == old {
 		a.m.Shown = name
+	}
+	if a.m.Search.Session == old {
+		a.m.Search.Session = name
 	}
 	if a.rightSession == old {
 		a.rightSession = name

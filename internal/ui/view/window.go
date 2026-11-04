@@ -25,6 +25,7 @@ func Window(c *ui.Context, m *Model) {
 	if m.Right.Chosen >= len(m.Right.Tabs) {
 		m.Right.Chosen = -1
 	}
+	syncSearch(c, m)
 	ui.Column(c).Fill().Background(t.Color.Base).Children(func() {
 		titleBar(c, t, m)
 		captureMount(c, t, m)
@@ -47,6 +48,7 @@ func Window(c *ui.Context, m *Model) {
 	})
 	sessionDialogs(c, t, m)
 	connDialogsView(c, t, m)
+	commandPalette(c, t, m)
 	windowShortcuts(c, m)
 	tx := locales.In(c.Locale())
 	if widget.ConfirmDialog(c, &m.Closing, widget.Confirm{
@@ -164,10 +166,13 @@ func commandEntry(c *ui.Context, t *theme.Tokens, m *Model) {
 	if b.Hovered() {
 		b.Border(1, t.Color.Border)
 	}
+	if b.Clicked() {
+		togglePalette(m)
+	}
 	b.Children(func() {
 		icons.Icon(c, icons.Search, t.Icon.Small)
 		text(c, tx.PalettePlaceholder(), t.Type.Label, t.Color.TextMuted).FontWeight(t.Type.Body.Weight).Grow(1)
-		kbd(c, t, "Ctrl+Shift+P")
+		kbd(c, t, m.Settings.ShortcutFor(ShortcutPalette).String())
 	})
 }
 
@@ -453,6 +458,18 @@ func noticeText(tx locales.Messages, notice Notice) string {
 		return tx.TunnelFailed()
 	case NoticePickDest:
 		return tx.PickErrorDest()
+	case NoticeUploadFailed:
+		return tx.NoticeUploadFailed(textsafe.Line(notice.Arg, 64))
+	case NoticeUploadFolder:
+		return tx.NoticeUploadFolder()
+	case NoticeUploadRead:
+		return tx.NoticeUploadRead()
+	case NoticeUploadOffline:
+		return tx.NoticeUploadOffline()
+	case NoticeUploadPath:
+		return tx.NoticeUploadPath()
+	case NoticeUploadNoImage:
+		return tx.NoticeUploadNoImage()
 	case NoticeNewCommand:
 		return tx.NoticeNewCommand()
 	case NoticeNewUnavailable:

@@ -33,6 +33,15 @@ func (m *Model) AppearanceSettingsOpen() bool {
 	return m.Page == PageSettings && m.Settings.Group == setAppearance
 }
 
+// settingsGroupNames names the settings groups, by their constants.
+func settingsGroupNames(tx locales.Messages) []string {
+	return []string{
+		setGeneral: tx.SettingsGeneral(), setAppearance: tx.SettingsAppearance(), setTerminal: tx.SettingsTerminal(),
+		setAgents: tx.SettingsAgents(), setPermissions: tx.SettingsPermissions(), setNotifications: tx.SettingsNotifications(),
+		setPorts: tx.SettingsPorts(), setSecrets: tx.SettingsSecrets(), setShortcuts: tx.SettingsShortcuts(), setAbout: tx.SettingsAbout(),
+	}
+}
+
 // openGroup shows settings group i. Secrets are listed as their group
 // opens: they come and go on the server.
 func (m *Model) openGroup(i int) {
@@ -75,17 +84,14 @@ func settingsPage(c *ui.Context, t *theme.Tokens, m *Model) {
 		if back.Clicked() {
 			m.Page = PageMain
 		}
-		names := []string{
-			tx.SettingsGeneral(), tx.SettingsAppearance(), tx.SettingsTerminal(), tx.SettingsAgents(), tx.SettingsPermissions(),
-			tx.SettingsNotifications(), tx.SettingsPorts(), tx.SettingsSecrets(), tx.SettingsShortcuts(),
-		}
-		for i, n := range names {
+		names := settingsGroupNames(tx)
+		for i, n := range names[:setAbout] {
 			if navItem(c.Key(i), t, n, m.Settings.Group == i, nil, nil).Clicked() {
 				m.openGroup(i)
 			}
 		}
 		grow(c)
-		if navItem(c.Key(setAbout), t, tx.SettingsAbout(), m.Settings.Group == setAbout, nil, nil).Clicked() {
+		if navItem(c.Key(setAbout), t, names[setAbout], m.Settings.Group == setAbout, nil, nil).Clicked() {
 			m.openGroup(setAbout)
 		}
 	})

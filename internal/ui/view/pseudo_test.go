@@ -62,7 +62,7 @@ func TestPseudoLocalized(t *testing.T) {
 
 // neverTranslated are texts Phroura shows as they are in every language
 // (§10): its name, key names, and language names in their own language.
-var neverTranslated = []string{"Phroura", "Ctrl+Shift+P", "Esc", "Enter", i18n.Autonym("zh-Hans"), i18n.Autonym("en")}
+var neverTranslated = []string{"Phroura", "Esc", "Enter", i18n.Autonym("zh-Hans"), i18n.Autonym("en")}
 
 var (
 	noLetters = regexp.MustCompile(`^[^\pL]*$`)
@@ -72,6 +72,7 @@ var (
 	fileSize  = regexp.MustCompile(`^[\d.,]+\s?(B|KB|MB|GB)$`)
 	gitStatus = regexp.MustCompile(`^[MADR?]$`)
 	version   = regexp.MustCompile(`^helper \d+\.\d+\.\d+$`)
+	keyChord  = regexp.MustCompile(`^(Ctrl\+|Shift\+|Alt\+)+\S+$`)
 )
 
 // isData reports whether s is data rather than Phroura's own text: in the
@@ -80,7 +81,7 @@ func isData(s string, data []string) bool {
 	s = strings.TrimPrefix(strings.TrimSpace(s), "· ")
 	switch {
 	case noLetters.MatchString(s), timeOfDay.MatchString(s), monthDay.MatchString(s), dayTime.MatchString(s), fileSize.MatchString(s),
-		gitStatus.MatchString(s), version.MatchString(s):
+		gitStatus.MatchString(s), version.MatchString(s), keyChord.MatchString(s):
 		return true
 	}
 	for _, w := range neverTranslated {

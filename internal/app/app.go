@@ -58,6 +58,9 @@ type Platform interface {
 	// user chose, in order: none when cancelled. It blocks; call it in a
 	// worker.
 	ChooseFiles(multiple bool, accept []string) ([]LocalFile, error)
+	// LocalFiles and ClipboardImage may block; call them only in a worker.
+	LocalFiles(paths []string) ([]LocalFile, error)
+	ClipboardImage() ([]byte, error)
 	// ConfirmUpload asks once more before uploading total bytes, past
 	// proto.PickConfirmBytes (DESIGN §9.5). It blocks; call it in a worker.
 	ConfirmUpload(total int64) bool
@@ -207,6 +210,16 @@ type App struct {
 	savedTabs            []string
 	savedShown           string
 
+	pastes                                []*pasteBatch
+	pasteRunning                          *pasteBatch
+	pasteText                             func(*terminal.Terminal, string)
+	search                                terminalSearch
+	searchLeft                            leftSearch
+	searchQueue                           []searchCall
+	searchBusy                            bool
+	searchText                            func(*terminal.Terminal, string)
+	searchNext, searchPrevious, searchEnd func(*terminal.Terminal)
+
 	setTerminalFont func(*terminal.Terminal, terminal.Font) // injectable like NewTerminal
 
 	// No I/O or Post while holding mu. Workers register resources before
@@ -252,6 +265,11 @@ func New(o Options) *App {
 		return func() { t.Stop() }
 	}
 	a.setTerminalFont = (*terminal.Terminal).SetFont
+	a.pasteText = (*terminal.Terminal).Paste
+	a.searchText = (*terminal.Terminal).Search
+	a.searchNext = (*terminal.Terminal).SearchNext
+	a.searchPrevious = (*terminal.Terminal).SearchPrevious
+	a.searchEnd = (*terminal.Terminal).EndSearch
 	a.m = defaultModel()
 	a.setupMemory = o.SetupMemory
 	a.setupMemoryReady = !o.SetupMemoryPending
@@ -291,6 +309,7 @@ func (a *App) AfterFrame() {
 	}
 	a.framed()
 	a.syncSetup()
+	a.syncPasteCard()
 	if a.rightSession != a.m.Shown {
 		previous := a.m.Right
 		a.rights[a.rightSession] = &previous
@@ -432,6 +451,11 @@ func (a *App) Shutdown() {
 	if a.shutdown {
 		return
 	}
+	a.m.Search.Open = false
+	// Best effort, with the connection about to close: otherwise the pane
+	// comes back in copy-mode the next time.
+	a.stopSearch(true)
+	a.dropPastes(nil, nil, false)
 	a.shutdown = true
 	a.dropPassphrase()
 	if c := a.current; c != nil {
@@ -617,6 +641,19 @@ func (a *App) do(action view.Action) {
 		a.setupAction(action)
 	case view.DoAllow, view.DoAllowAlways, view.DoDeny, view.DoCancel, view.DoSaveSecret:
 		a.permissionAction(action)
+	case view.DoSearchText, view.DoSearchNext, view.DoSearchPrevious, view.DoSearchEnd:
+		a.searchAction(action)
+	case view.DoUploadFiles:
+		if action.Files != nil {
+			a.pasteFiles(a.terminals[action.Session], *action.Files)
+		}
+	case view.DoUploadClipboardImage:
+		a.pasteClipboardImage()
+	case view.DoUploadCancel:
+		if b := a.pasteRunning; b != nil {
+			b.canceled = true
+			b.cancel()
+		}
 	case view.DoPickFiles:
 		a.pickFiles(action.Request)
 	case view.DoCopy:
@@ -654,6 +691,13 @@ func (a *App) do(action view.Action) {
 		a.forgetResumable(action.Session)
 	case view.DoDetach:
 		if tab := a.terminals[action.Session]; tab != nil {
+			a.dropPastes(tab, nil, false)
+			if a.search.tab == tab {
+				// While the tab can still name its session: the session goes
+				// on, and its pane must not stay in copy-mode.
+				a.m.Search.Open = false
+				a.stopSearch(true)
+			}
 			delete(a.terminals, action.Session)
 			if tab.close != nil {
 				go tab.close()
