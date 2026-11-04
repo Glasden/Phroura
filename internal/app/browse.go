@@ -118,7 +118,7 @@ func (a *App) browseGo(tab *browseTab, dir string) {
 	b := tab.browse
 	b.Dir, b.Home = path.Clean(dir), a.serverHome
 	b.State, b.Failure, b.Skeleton = view.BrowseLoading, "", false
-	b.Entries, b.Total, b.Git, tab.gitChanges = nil, 0, nil, nil
+	b.Entries, b.Total, b.Git, b.OtherWorktree, tab.gitChanges = nil, 0, nil, nil, nil
 	tab.gitNext = time.Time{}
 	right := a.rightPane(tab.owner)
 	for i := range right.Tabs {
@@ -472,9 +472,16 @@ func (a *App) startBrowseGit(tab *browseTab) {
 		result, err := serve.GitChanges(ctx, proto.GitChangesParams{Repo: dir})
 		var changes map[string]proto.GitChange
 		var summary *view.BrowseGit
+		var other *view.DiffWorktree
+		listed := false
 		if err == nil {
 			changes, summary = browseGitChanges(result)
 			summary.Last = browseGitLast(ctx, c.files, dir, entries, changes)
+			worktrees, cancelList := context.WithTimeout(c.ctx, chanb.CallTimeout)
+			defer cancelList()
+			if r, listErr := serve.GitWorktrees(worktrees, proto.GitWorktreesParams{Repo: dir}); listErr == nil {
+				other, listed = otherWorktree(cleanWorktrees(r)), true
+			}
 		}
 		a.o.Platform.Post(func() {
 			tab.gitBusy = false
@@ -489,11 +496,81 @@ func (a *App) startBrowseGit(tab *browseTab) {
 				if err == nil || missing {
 					tab.gitChanges, tab.browse.Git = changes, summary
 					applyBrowseGit(tab.browse, changes)
+					// A listing that failed leaves the banner as it was.
+					if listed || err != nil {
+						tab.browse.OtherWorktree = other
+					}
 				}
 			}
 			a.startBrowseGit(tab)
 		})
 	})
+}
+
+// otherWorktree is the worktree the browser's banner goes to (§9.11.5): of
+// the others with changes, the earliest made, so that several lead to the
+// same one until it comes clean. r is cleaned; nil when none has changes.
+func otherWorktree(r proto.GitWorktreesResult) *view.DiffWorktree {
+	changed := slices.DeleteFunc(slices.Clone(r.Worktrees), func(w proto.GitWorktree) bool {
+		return w.Path == r.Current || w.Changes == nil || *w.Changes <= 0
+	})
+	if r.Current == "" || len(changed) == 0 {
+		return nil
+	}
+	first := diffWorktree(slices.MinFunc(changed, compareWorktreeAge))
+	return &first
+}
+
+// compareWorktreeAge orders worktrees by when they were made. The main worktree
+// comes first, being where the others were made from; one whose time is not
+// known comes last, and ties stay in the listing's order.
+func compareWorktreeAge(a, b proto.GitWorktree) int {
+	age := func(w proto.GitWorktree) (int, time.Time) {
+		if w.Main {
+			return 0, time.Time{}
+		}
+		made, err := time.Parse(time.RFC3339, w.CreatedAt)
+		if err != nil {
+			return 2, time.Time{}
+		}
+		return 1, made
+	}
+	rankA, madeA := age(a)
+	rankB, madeB := age(b)
+	if rankA != rankB {
+		return rankA - rankB
+	}
+	return madeA.Compare(madeB)
+}
+
+// shownBrowse is the file browser the window shows, nil while it shows none.
+// UI thread.
+func (a *App) shownBrowse() *browseTab {
+	right := &a.m.Right
+	if a.m.Panes.RightHidden || right.Inbox || right.Chosen < 0 || right.Chosen >= len(right.Tabs) {
+		return nil
+	}
+	tab, _ := a.rightTabs[right.Tabs[right.Chosen].ID].(*browseTab)
+	return tab
+}
+
+// refreshShownBrowse looks at the repository again for the browser the window
+// shows. Its watch sees only the directory it lists, not the rest of the tree
+// nor the other worktrees: an agent's report is what tells of those (§9.11.5).
+// UI thread.
+func (a *App) refreshShownBrowse() {
+	if tab := a.shownBrowse(); tab != nil && tab.browse.State == view.BrowseLoaded {
+		a.requestBrowseGit(tab)
+	}
+}
+
+// syncBrowseShown looks again as a browser comes to show, after what it did
+// not hear of while behind. Runs at the end of every frame. UI thread.
+func (a *App) syncBrowseShown() {
+	if tab := a.shownBrowse(); tab != a.browseSeen {
+		a.browseSeen = tab
+		a.refreshShownBrowse()
+	}
 }
 
 func browseGitChanges(result proto.GitChangesResult) (map[string]proto.GitChange, *view.BrowseGit) {

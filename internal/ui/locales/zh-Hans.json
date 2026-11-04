@@ -512,6 +512,8 @@
   "browseGit": "工作区有 {count} 处改动",
   "browseGitLast": "最近一次 {ago}",
   "browseShowChanges": "查看变更",
+  "browseOtherWorktree": "其它工作区有变更",
+  "browseOtherWorktreeGo": "跳转",
   "browseColName": "名称",
   "browseColSize": "大小",
   "browseColTime": "修改时间",

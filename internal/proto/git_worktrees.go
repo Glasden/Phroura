@@ -21,6 +21,8 @@ type GitWorktree struct {
 	Main    bool    `json:"main"`
 	Changes *int    `json:"changes"`
 	State   *string `json:"state"`
+	// CreatedAt is RFC 3339, UTC; a linked worktree's, when it can be told.
+	CreatedAt string `json:"createdAt,omitempty"`
 }
 
 type GitWorktreesResult struct {

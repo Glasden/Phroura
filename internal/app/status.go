@@ -100,6 +100,7 @@ func (a *App) applyStatus(s chana.Status) {
 			row.Icon, row.Status, row.Title = icons.SquareTerminal, "", ""
 		})
 		a.requestAutoCheck(name)
+		a.refreshShownBrowse()
 		a.AfterFrame()
 		return
 	}
@@ -156,6 +157,7 @@ func (a *App) applyStatus(s chana.Status) {
 		a.historySoon()
 	}
 	a.requestAutoCheck(name)
+	a.refreshShownBrowse()
 	a.AfterFrame()
 }
 

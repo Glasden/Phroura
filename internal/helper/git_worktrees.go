@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"phroura/internal/proto"
 )
@@ -44,6 +45,11 @@ func (s *serveState) gitWorktrees(ctx context.Context, p proto.GitWorktreesParam
 	}
 	worktrees, truncated := parseGitWorktrees(out)
 	result := proto.GitWorktreesResult{Current: root, Worktrees: worktrees, Truncated: truncated}
+	for i := range result.Worktrees {
+		if w := &result.Worktrees[i]; !w.Main {
+			w.CreatedAt = worktreeCreatedAt(w.Path)
+		}
+	}
 	sem := make(chan struct{}, 4)
 	var wg sync.WaitGroup
 statuses:
@@ -132,6 +138,29 @@ func parseGitWorktrees(out []byte) ([]proto.GitWorktree, bool) {
 	}
 	flush()
 	return result, truncated
+}
+
+// worktreeCreatedAt 取 linked worktree 的创建时间：git 目录里 commondir 的 mtime。
+// 只有 git worktree add 写这个文件；取不到时返回空串。
+func worktreeCreatedAt(root string) string {
+	content, err := readFileLimit(path.Join(root, ".git"), 4096)
+	if err != nil {
+		return ""
+	}
+	line, _, _ := strings.Cut(string(content), "\n")
+	dir, ok := strings.CutPrefix(strings.TrimSpace(line), "gitdir:")
+	dir = strings.TrimSpace(dir)
+	if !ok || dir == "" {
+		return ""
+	}
+	if !path.IsAbs(dir) {
+		dir = path.Join(root, dir)
+	}
+	info, err := os.Lstat(path.Join(dir, "commondir"))
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return info.ModTime().UTC().Format(time.RFC3339)
 }
 
 func gitWorktreeState(root string, status []byte) (int, string) {

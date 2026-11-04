@@ -16,6 +16,7 @@ import (
 
 	"github.com/pkg/sftp"
 
+	"phroura/internal/chana"
 	"phroura/internal/chanb"
 	"phroura/internal/fsx"
 	"phroura/internal/proto"
@@ -281,6 +282,9 @@ type browseServe struct {
 	gate         <-chan struct{}
 	result       proto.GitChangesResult
 	err          error
+	// worktrees is what git.worktrees answers, nil for a failure.
+	worktrees     atomic.Pointer[proto.GitWorktreesResult]
+	worktreeCalls atomic.Int32
 }
 
 func (f *browseServe) dial(context.Context) (io.ReadWriteCloser, error) {
@@ -309,6 +313,12 @@ func (f *browseServe) dial(context.Context) (io.ReadWriteCloser, error) {
 				<-f.gate
 			}
 			return f.result, f.err
+		case proto.MethodGitWorktrees:
+			f.worktreeCalls.Add(1)
+			if r := f.worktrees.Load(); r != nil {
+				return *r, nil
+			}
+			return nil, proto.Errorf(proto.CodeInternalError, "git worktree listing failed")
 		case proto.MethodFSWatch:
 			return proto.FSWatchResult{WatchID: fmt.Sprintf("w_%d", f.watches.Add(1)), Mode: "poll"}, nil
 		case proto.MethodFSUnwatch:
@@ -318,6 +328,153 @@ func (f *browseServe) dial(context.Context) (io.ReadWriteCloser, error) {
 	}})
 	go srv.Run()
 	return cc, nil
+}
+
+func TestOtherWorktree(t *testing.T) {
+	n := func(v int) *int { return &v }
+	head := "c3d4e5f"
+	mainDirty := proto.GitWorktree{Path: "/main", Branch: "main", Main: true, Changes: n(1)}
+	mainClean := proto.GitWorktree{Path: "/main", Branch: "main", Main: true, Changes: n(0)}
+	early := proto.GitWorktree{Path: "/z-early", Branch: "early", Head: &head, Changes: n(2), CreatedAt: "2026-10-01T00:00:00Z"}
+	late := proto.GitWorktree{Path: "/a-late", Branch: "late", Changes: n(3), CreatedAt: "2026-10-02T00:00:00Z"}
+	unknown := proto.GitWorktree{Path: "/b-unknown", Branch: "unknown", Changes: n(4)}
+	garbled := proto.GitWorktree{Path: "/a-garbled", Branch: "garbled", Changes: n(5), CreatedAt: "yesterday"}
+	clean := proto.GitWorktree{Path: "/clean", Changes: n(0), CreatedAt: "2026-09-01T00:00:00Z"}
+	unread := proto.GitWorktree{Path: "/unread", CreatedAt: "2026-09-01T00:00:00Z"}
+	for _, tc := range []struct {
+		name    string
+		current string
+		list    []proto.GitWorktree
+		want    string
+	}{
+		{"alone", "/main", []proto.GitWorktree{mainDirty}, ""},
+		{"only the current one changed", "/z-early", []proto.GitWorktree{mainClean, early}, ""},
+		{"the others clean or unread", "/main", []proto.GitWorktree{mainDirty, clean, unread}, ""},
+		{"from the main one", "/main", []proto.GitWorktree{mainDirty, early}, "/z-early"},
+		{"the main one first", "/a-late", []proto.GitWorktree{mainDirty, late, early}, "/main"},
+		{"the earliest, against the listing's order", "/main", []proto.GitWorktree{mainClean, late, early}, "/z-early"},
+		{"the next one from the earliest", "/z-early", []proto.GitWorktree{mainClean, late, early}, "/a-late"},
+		{"no time comes after a time", "/main", []proto.GitWorktree{mainClean, unknown, late}, "/a-late"},
+		{"a garbled time is none", "/main", []proto.GitWorktree{mainClean, garbled, late}, "/a-late"},
+		{"no times: the listing's order", "/main", []proto.GitWorktree{mainClean, garbled, unknown}, "/a-garbled"},
+		{"no current path", "", []proto.GitWorktree{mainDirty, early}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := otherWorktree(proto.GitWorktreesResult{Current: tc.current, Worktrees: tc.list})
+			if tc.want == "" {
+				if got != nil {
+					t.Fatalf("got %+v", got)
+				}
+				return
+			}
+			if got == nil || got.Path != tc.want {
+				t.Fatalf("got %+v, want %s", got, tc.want)
+			}
+		})
+	}
+	if got := otherWorktree(proto.GitWorktreesResult{Current: "/main", Worktrees: []proto.GitWorktree{mainClean, early}}); got == nil || *got != (view.DiffWorktree{Path: "/z-early", Branch: "early", Head: head, Changes: 2}) {
+		t.Fatalf("carried %+v", got)
+	}
+}
+
+// TestBrowseOtherWorktreeFlow runs the banner's data through the channel: a
+// look at the worktrees with each look at the changes, from an agent's report
+// and on coming to show too; the banner staying over a failed listing, and
+// going with the directory.
+func TestBrowseOtherWorktreeFlow(t *testing.T) {
+	f := &browseServer{dirs: map[string]fileTestList{"/repo": {fileTestInfo{name: "a"}}, "/feat": {fileTestInfo{name: "b"}}}}
+	a, p, c := browseApp(t, f)
+	browseTimers(a)
+	now := time.Unix(100, 0)
+	a.now = func() time.Time { return now }
+	count := func(v int) *int { return &v }
+	worktrees := func(current string, mainChanges, feat, later int) *proto.GitWorktreesResult {
+		return &proto.GitWorktreesResult{Current: current, Worktrees: []proto.GitWorktree{
+			{Path: "/repo", Branch: "main", Main: true, Changes: count(mainChanges)},
+			{Path: "/a-later", Branch: "later", Changes: count(later), CreatedAt: "2026-10-02T00:00:00Z"},
+			{Path: "/feat", Branch: "feat", Changes: count(feat), CreatedAt: "2026-10-01T00:00:00Z"},
+		}}
+	}
+	serve := &browseServe{result: proto.GitChangesResult{Root: "/repo"}}
+	serve.worktrees.Store(worktrees("/repo", 0, 3, 1))
+	a.o.ServeDial = serve.dial
+	a.startServe(c, "/helper")
+	readyFileServe(t, p, c)
+	a.openBrowse("one", "/repo", "")
+	tab := a.browseFor("one")
+	looked := func(n int32) {
+		t.Helper()
+		until(t, p.drain, func() bool { return serve.worktreeCalls.Load() == n && !tab.gitBusy })
+	}
+	other := func() string {
+		if w := tab.browse.OtherWorktree; w != nil {
+			return w.Path
+		}
+		return ""
+	}
+	report := func() {
+		now = now.Add(browseGitInterval)
+		a.applyStatus(chana.Status{Session: proto.SessionInfo{Name: "one"}, Params: proto.SessionStatusParams{State: proto.StateRunning}})
+	}
+	looked(1)
+	if other() != "/feat" {
+		t.Fatalf("first look: %q", other())
+	}
+
+	// An agent's report looks again: nothing in the listed directory changed.
+	serve.worktrees.Store(worktrees("/repo", 0, 0, 1))
+	report()
+	looked(2)
+	if other() != "/a-later" {
+		t.Fatalf("after a report: %q", other())
+	}
+
+	// A listing that failed says nothing of the worktrees.
+	serve.worktrees.Store(nil)
+	report()
+	looked(3)
+	if other() != "/a-later" {
+		t.Fatalf("after a failed listing: %q", other())
+	}
+
+	// Behind, a browser does not look; it does on coming to show.
+	serve.worktrees.Store(worktrees("/repo", 0, 0, 0))
+	a.m.Panes.RightHidden = true
+	a.AfterFrame()
+	report()
+	a.workers.Wait()
+	p.drain()
+	if got := serve.worktreeCalls.Load(); got != 3 {
+		t.Fatalf("a hidden browser looked: %d calls", got)
+	}
+	a.m.Panes.RightHidden = false
+	a.AfterFrame()
+	looked(4)
+	if other() != "" {
+		t.Fatalf("all clean: %q", other())
+	}
+
+	// Going there: the banner goes at once, the new directory has its own.
+	serve.worktrees.Store(worktrees("/repo", 0, 3, 0))
+	report()
+	looked(5)
+	serve.worktrees.Store(worktrees("/feat", 2, 3, 0))
+	a.browseAction(view.Action{Kind: view.DoBrowseGo, Tab: tab.id, Path: other()})
+	if tab.browse.Dir != "/feat" || other() != "" {
+		t.Fatalf("went to %q, banner %q", tab.browse.Dir, other())
+	}
+	looked(6)
+	if other() != "/repo" {
+		t.Fatalf("from the worktree: %q", other())
+	}
+
+	// Outside any repository there are no others, and no looking for them.
+	serve.err = proto.Errorf(proto.CodeNotFound, "not a repository")
+	report()
+	until(t, p.drain, func() bool { return serve.calls.Load() == 7 && !tab.gitBusy })
+	if other() != "" || serve.worktreeCalls.Load() != 6 {
+		t.Fatalf("outside a repository: banner %q, %d calls", other(), serve.worktreeCalls.Load())
+	}
 }
 
 func TestBrowseGitThrottleAndNotRepository(t *testing.T) {

@@ -57,6 +57,11 @@ func searchBrowse(now time.Time) *Browse {
 		}}
 }
 
+// searchWorktree is another worktree of atlas-web, with changes.
+func searchWorktree() *DiffWorktree {
+	return &DiffWorktree{Path: "/home/dev/atlas-web-search", Branch: "feat/search", Changes: 3}
+}
+
 // manyBrowse is node_modules: more entries than the app lists, filtered.
 func manyBrowse(now time.Time, filter string) *Browse {
 	names := []string{"@sveltejs", "@types", "acorn", "esbuild", "kleur", "magic-string", "svelte", "svelte-check",
@@ -142,6 +147,17 @@ var browseScreens = []screen{
 		draw: browseSheet,
 		want: func(tx locales.Messages) []string {
 			return []string{"package.json", ".gitignore", tx.BrowseFooter(12, 5), tx.BrowseColName()}
+		}},
+	{name: "browse-worktree", w: 1120, h: 480,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			clean, changed := rootBrowse(now), rootBrowse(now)
+			clean.Git = &BrowseGit{}
+			clean.OtherWorktree, changed.OtherWorktree = searchWorktree(), searchWorktree()
+			return sheetModel(t, l, now, clean, changed)
+		},
+		draw: browseSheet,
+		want: func(tx locales.Messages) []string {
+			return []string{tx.BrowseOtherWorktree(), "· feat/search", tx.DiffWorktreeChanges(3), tx.BrowseOtherWorktreeGo(), tx.BrowseGit(5), tx.BrowseShowChanges()}
 		}},
 	{name: "browse-toomany", w: 560, h: 640,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
@@ -365,6 +381,113 @@ func TestBrowseGitBanner(t *testing.T) {
 	tt.Frame()
 	if tt.HasText(tx.BrowseShowChanges()) {
 		t.Fatalf("the banner stayed as the tree came clean: %q", tt.Texts())
+	}
+}
+
+// TestBrowseOtherWorktreeBanner tells of another worktree's changes, over a
+// clean tree and under the banner of a changed one, and goes there.
+func TestBrowseOtherWorktreeBanner(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	b := searchBrowse(time.Now())
+	b.Git = &BrowseGit{}
+	tt, _ := browseRun(t, b, &got)
+	if tt.HasText(tx.BrowseOtherWorktree()) {
+		t.Fatalf("a banner with no other worktree: %q", tt.Texts())
+	}
+	b.OtherWorktree = searchWorktree()
+	tt.Frame()
+	for _, s := range []string{tx.BrowseOtherWorktree(), "· feat/search", tx.DiffWorktreeChanges(3)} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in %q", s, tt.Texts())
+		}
+	}
+	if tt.HasText(tx.BrowseShowChanges()) {
+		t.Errorf("the clean tree's banner: %q", tt.Texts())
+	}
+	if err := tt.Click(tx.BrowseOtherWorktreeGo()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a := lastAction(t, got); a.Kind != DoBrowseGo || a.Path != "/home/dev/atlas-web-search" || a.Tab != browseTab {
+		t.Errorf("go there: %+v", a)
+	}
+	b.Git = &BrowseGit{Changes: 1, Modified: 1}
+	tt.Frame()
+	if !tt.HasText(tx.BrowseShowChanges()) || !tt.HasText(tx.BrowseOtherWorktree()) {
+		t.Errorf("not both banners: %q", tt.Texts())
+	}
+	// HEAD detached, it goes by its commit.
+	b.OtherWorktree = &DiffWorktree{Path: "/home/dev/atlas-web-old", Head: "c3d4e5f0123", Changes: 1}
+	tt.Frame()
+	if !tt.HasText("· c3d4e5f") {
+		t.Errorf("no commit in %q", tt.Texts())
+	}
+	b.OtherWorktree = nil
+	tt.Frame()
+	if tt.HasText(tx.BrowseOtherWorktree()) {
+		t.Errorf("the banner stayed: %q", tt.Texts())
+	}
+}
+
+// TestBrowseOtherWorktreeNarrow: the banner fits the narrowest right island,
+// however long the branch.
+func TestBrowseOtherWorktreeNarrow(t *testing.T) {
+	for _, env := range uitest.Envs {
+		t.Run(env.String(), func(t *testing.T) {
+			var m *Model
+			b := rootBrowse(time.Now())
+			b.OtherWorktree = &DiffWorktree{Path: "/home/dev/atlas-web-" + strings.Repeat("x", 60), Branch: "feature/" + strings.Repeat("long-branch-", 8), Changes: 3}
+			var w float32
+			tt := uitest.New(t, env, 392, 360, func(c *ui.Context, tok *theme.Tokens) {
+				if m == nil {
+					m = sheetModel(t, lang(env.Locale), c.Now(), b)
+				}
+				w = tok.Layout.RightPane.Min + 2*theme.Space(4)
+				browseSheet(c, tok, m)
+			})
+			tt.Frame()
+			if w != 392 {
+				t.Errorf("the window is for an island of 360, its least is %v wide with the sheet's padding", w)
+			}
+			if !tt.HasText(locales.In(env.Locale).BrowseOtherWorktreeGo()) {
+				t.Errorf("no button in %q", tt.Texts())
+			}
+			uitest.Save(t, tt, "browse-worktree-narrow-"+env.String())
+		})
+	}
+}
+
+// TestBrowseBannersKeepTheFilter: banners come and go by what the server says,
+// over the filter the user is typing in.
+func TestBrowseBannersKeepTheFilter(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	b := manyBrowse(time.Now(), "")
+	tt, _ := browseRun(t, b, &got)
+	if err := tt.Click(tx.BrowseFilter()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	typed := ""
+	for i, change := range []func(){
+		func() { b.OtherWorktree = searchWorktree() },
+		func() { b.Git = &BrowseGit{Changes: 1, Modified: 1} },
+		func() { b.OtherWorktree = nil },
+		func() { b.Git = nil },
+	} {
+		change()
+		tt.Frame()
+		tt.Frame()
+		if !tt.Focused(tx.BrowseFilter()) {
+			t.Fatalf("change %d took the focus from the filter", i)
+		}
+		tt.Type("s")
+		tt.Frame()
+		typed += "s"
+		if b.Filter != typed {
+			t.Fatalf("change %d: filter %q, want %q", i, b.Filter, typed)
+		}
 	}
 }
 

@@ -206,6 +206,7 @@ type App struct {
 	notifications                map[string]notificationGroup
 	autos                        map[string]*sessionAuto // UI thread: automatic showing, by session (ADR-0014)
 	autoSeen                     string                  // UI thread: the session last looked at for being shown
+	browseSeen                   *browseTab              // UI thread: the file browser the window last showed
 	// inAppNotices are the merge groups of agents' notifications shown in
 	// the window, by session.
 	inAppNotices map[string]notificationGroup
@@ -370,6 +371,7 @@ func (a *App) AfterFrame() {
 	a.syncPortPreviews()
 	a.syncTabMemory()
 	a.syncAutoShow()
+	a.syncBrowseShown()
 }
 
 // editSession changes the row of the session named name, if it has one.

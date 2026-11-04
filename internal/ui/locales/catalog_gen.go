@@ -7978,6 +7978,36 @@ func (msgs Messages) BrowseShowChanges() string {
 	return Catalog.Format(msgs.locale, "browseShowChanges", nil)
 }
 
+// BrowseOtherWorktree says "Another worktree has changes"
+// in the language the app shows.
+//
+// Banner of the file browser while another worktree of the repository has
+// changes.
+func BrowseOtherWorktree() string { return In(i18n.Locale()).BrowseOtherWorktree() }
+
+// BrowseOtherWorktree says "Another worktree has changes"
+// in the language of msgs.
+//
+// Banner of the file browser while another worktree of the repository has
+// changes.
+func (msgs Messages) BrowseOtherWorktree() string {
+	return Catalog.Format(msgs.locale, "browseOtherWorktree", nil)
+}
+
+// BrowseOtherWorktreeGo says "Go there"
+// in the language the app shows.
+//
+// Button on browseOtherWorktree's banner: browse that worktree instead.
+func BrowseOtherWorktreeGo() string { return In(i18n.Locale()).BrowseOtherWorktreeGo() }
+
+// BrowseOtherWorktreeGo says "Go there"
+// in the language of msgs.
+//
+// Button on browseOtherWorktree's banner: browse that worktree instead.
+func (msgs Messages) BrowseOtherWorktreeGo() string {
+	return Catalog.Format(msgs.locale, "browseOtherWorktreeGo", nil)
+}
+
 // BrowseColName says "Name"
 // in the language the app shows.
 //

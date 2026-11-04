@@ -428,10 +428,11 @@ func browseShown(b *Browse) []int {
 }
 
 // browseList builds a directory listed (§9.11.5): the working tree's
-// banner, the banner of a directory with more entries than listed and its
-// filter, the columns' names, the entries and the footer. ↑ ↓ move the
-// cursor, Enter opens its entry, Backspace goes up a level; a click opens
-// an entry, a secondary click its menu (§9.16).
+// banner, the banner of another worktree's changes, the banner of a directory
+// with more entries than listed and its filter, the columns' names, the
+// entries and the footer. ↑ ↓ move the cursor, Enter opens its entry,
+// Backspace goes up a level; a click opens an entry, a secondary click its
+// menu (§9.16).
 func browseList(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, st *browseState) {
 	tx := locales.In(c.Locale())
 	if b.Cursor < 0 || b.Cursor >= len(b.Entries) {
@@ -460,12 +461,17 @@ func browseList(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, 
 		b.Select = ""
 	}
 	// A clean tree has nothing to tell: Git still says it is a repository.
+	// The banners come and go as the server tells, the keys keeping the filter
+	// and its focus in place.
 	if b.Git != nil && b.Git.Changes > 0 {
-		gitBanner(c, t, m, id, b.Git)
+		gitBanner(c.Key("git-banner"), t, m, id, b.Git)
+	}
+	if b.OtherWorktree != nil {
+		otherWorktreeBanner(c.Key("worktree-banner"), t, m, id, b)
 	}
 	var filter ui.Element
 	if b.Total > len(b.Entries) {
-		filter = tooManyBanner(c, t, b)
+		filter = tooManyBanner(c.Key("too-many-banner"), t, b)
 	}
 	shown := browseShown(b)
 	cur := indexOf(shown, b.Cursor)
@@ -777,6 +783,28 @@ func gitBanner(c *ui.Context, t *theme.Tokens, m *Model, id string, g *BrowseGit
 		})
 		if widget.Button(c, widget.Ghost, tx.BrowseShowChanges(), widget.Compact()).Shrink(0).Clicked() {
 			m.do(Action{Kind: DoBrowseChanges, Tab: id})
+		}
+	})
+}
+
+// otherWorktreeBanner tells of the changes in another of the repository's
+// worktrees, and goes there (§9.11.5). It has less to tell than the working
+// tree's banner: the branch and how many changes.
+func otherWorktreeBanner(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse) {
+	tx := locales.In(c.Locale())
+	w := b.OtherWorktree
+	browseBanner(c, t, func() {
+		icon(c, icons.GitBranch, t.Icon.Small, t.Color.TextMuted)
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).GapX(theme.Space(1)).GapY(theme.Space(.5)).AlignItems(ui.Center).Wrap().Children(func() {
+			text(c, tx.BrowseOtherWorktree(), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+			if name := diffWorktreeName(*w); name != "" {
+				text(c, "· "+name, t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
+			}
+		})
+		text(c, tx.DiffWorktreeChanges(w.Changes), t.Type.Caption, t.Color.TextMuted).Shrink(0)
+		if widget.Button(c, widget.Ghost, tx.BrowseOtherWorktreeGo(), widget.Compact()).Shrink(0).
+			Tooltip(textsafe.MiddlePath(tilde(b.Home, w.Path), 96)).Clicked() {
+			m.do(Action{Kind: DoBrowseGo, Tab: id, Path: w.Path})
 		}
 	})
 }

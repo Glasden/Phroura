@@ -475,16 +475,20 @@ func (a *App) mergeDiff(tab *diffTab, root string) bool {
 func diffWorktrees(r proto.GitWorktreesResult) []view.DiffWorktree {
 	out := make([]view.DiffWorktree, 0, len(r.Worktrees))
 	for _, w := range r.Worktrees {
-		entry := view.DiffWorktree{Path: w.Path, Branch: w.Branch, Changes: -1}
-		if w.Head != nil {
-			entry.Head = *w.Head
-		}
-		if w.Changes != nil {
-			entry.Changes = max(0, *w.Changes)
-		}
-		out = append(out, entry)
+		out = append(out, diffWorktree(w))
 	}
 	return out
+}
+
+func diffWorktree(w proto.GitWorktree) view.DiffWorktree {
+	entry := view.DiffWorktree{Path: w.Path, Branch: w.Branch, Changes: -1}
+	if w.Head != nil {
+		entry.Head = *w.Head
+	}
+	if w.Changes != nil {
+		entry.Changes = max(0, *w.Changes)
+	}
+	return entry
 }
 
 // switchDiffWorktree shows another worktree of the repository, in the tab

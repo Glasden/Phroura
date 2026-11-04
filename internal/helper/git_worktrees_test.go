@@ -115,6 +115,87 @@ func TestGitWorktrees(t *testing.T) {
 	requireCode(t, p.call(proto.MethodGitWorktrees, proto.GitWorktreesParams{Repo: "relative"}, &proto.GitWorktreesResult{}), proto.CodeInvalidParams)
 }
 
+// TestGitWorktreesCreatedAt: a linked worktree's time stays what it was over
+// what is done to it afterwards; the main one has none.
+func TestGitWorktreesCreatedAt(t *testing.T) {
+	e, repo, _ := worktreeFixture(t)
+	dir := t.TempDir()
+	linked := path.Join(dir, "linked")
+	testGit(t, e, repo, "worktree", "add", "-b", "feat", linked)
+	made := time.Date(2026, 10, 30, 8, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(path.Join(repo, ".git/worktrees/linked/commondir"), made, made); err != nil {
+		t.Fatal(err)
+	}
+	p := newServePeer(t, e)
+	p.hello(t)
+	createdAt := func(root string) string {
+		t.Helper()
+		var got proto.GitWorktreesResult
+		if err := p.call(proto.MethodGitWorktrees, proto.GitWorktreesParams{Repo: repo}, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Worktrees[0].CreatedAt != "" {
+			t.Fatalf("the main worktree: %+v", got.Worktrees[0])
+		}
+		for _, w := range got.Worktrees {
+			if w.Path == root {
+				return w.CreatedAt
+			}
+		}
+		t.Fatalf("%s is not in %+v", root, got.Worktrees)
+		return ""
+	}
+	const want = "2026-10-30T08:00:00Z"
+	if got := createdAt(linked); got != want {
+		t.Fatalf("createdAt=%q", got)
+	}
+	writeTestFile(t, path.Join(linked, "edit"), "committed\n")
+	testGit(t, e, linked, "add", "--", "edit")
+	testGit(t, e, linked, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "work")
+	testGit(t, e, linked, "status")
+	if got := createdAt(linked); got != want {
+		t.Fatalf("after a commit: createdAt=%q", got)
+	}
+	moved := path.Join(dir, "moved")
+	testGit(t, e, repo, "worktree", "move", linked, moved)
+	testGit(t, e, repo, "worktree", "repair")
+	if got := createdAt(moved); got != want {
+		t.Fatalf("after a move: createdAt=%q", got)
+	}
+}
+
+func TestWorktreeCreatedAt(t *testing.T) {
+	made := time.Date(2026, 10, 30, 8, 0, 0, 0, time.UTC)
+	root := t.TempDir()
+	writeTestFile(t, path.Join(root, "admin/commondir"), "../..\n")
+	if err := os.Chtimes(path.Join(root, "admin/commondir"), made, made); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, gitfile, want string }{
+		{"absolute", "gitdir: " + path.Join(root, "admin") + "\n", "2026-10-30T08:00:00Z"},
+		{"relative", "gitdir: ../admin\n", "2026-10-30T08:00:00Z"},
+		{"no commondir", "gitdir: " + root + "\n", ""},
+		{"not a gitdir file", "something else\n", ""},
+		{"empty", "gitdir:\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			work := path.Join(root, "work")
+			writeTestFile(t, path.Join(work, ".git"), tc.gitfile)
+			if got := worktreeCreatedAt(work); got != tc.want {
+				t.Fatalf("createdAt=%q, want %q", got, tc.want)
+			}
+		})
+	}
+	// A main worktree's .git is a directory.
+	main := path.Join(root, "main")
+	if err := os.MkdirAll(path.Join(main, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := worktreeCreatedAt(main); got != "" {
+		t.Fatalf("a .git directory: %q", got)
+	}
+}
+
 func TestGitWorktreesDetachedPrunableAndBare(t *testing.T) {
 	e, repo, head := worktreeFixture(t)
 	detached := path.Join(t.TempDir(), "detached")

@@ -176,6 +176,43 @@ func TestRightPaneShowsTheWork(t *testing.T) {
 	w.chosen("the main worktree's tab", changes)
 }
 
+// TestBrowseOtherWorktree runs the folder's banner of another worktree's
+// changes (DESIGN §9.11.5): an agent's report brings it, the keys staying in
+// the terminal, and it goes to the worktree made first.
+func TestBrowseOtherWorktree(t *testing.T) {
+	r := newRig(t)
+	r.srv.project()
+	// Listed before the other by its path, made after it by more than the second
+	// the time is told in: the time decides, not the listing.
+	laterDir := `"$HOME/e2e/proj-a-later"`
+	r.srv.must("sleep 2; git -C " + projDir + " worktree add -q -b later " + laterDir)
+	w := r.connect(projSession)
+	folder := tabOf("proj")
+	w.chosen("the project's folder", folder)
+	w.Shown("the file in the folder", drive.ByKey("README.md"))
+	// The user's, so that the changes opening behind it leave it chosen.
+	w.Click(folder)
+	w.chosen("the folder, clicked", folder)
+	goThere := drive.ByLabel(tx.BrowseOtherWorktreeGo()).Role("button")
+	w.Gone("the banner, the others clean", goThere)
+
+	r.srv.must("echo new > " + laterDir + "/new.txt; echo new > " + featDir + "/new.txt")
+	r.srv.inPane(projSession, helper+" status running").expect(0)
+	w.Shown("the banner, on an agent's report", goThere)
+	if _, err := w.C.WaitText("· feat", waitLong); err != nil {
+		t.Errorf("the banner names another worktree: %v", err)
+	}
+	w.chosen("the folder, as it was", folder)
+
+	w.Click(goThere)
+	w.chosen("the folder, on the worktree", tabOf("proj-feat"))
+	w.Shown("the worktree's new file", drive.ByKey("new.txt"))
+	w.Shown("the worktree's own banner", drive.ByLabel(tx.BrowseShowChanges()))
+	if _, err := w.C.WaitText("· later", waitLong); err != nil {
+		t.Errorf("the banner from the worktree: %v", err)
+	}
+}
+
 // TestRightPaneDragAndWrap drags the list of changed files, which stays over
 // a restart, and turns long lines' wrapping on, which stays too.
 func TestRightPaneDragAndWrap(t *testing.T) {

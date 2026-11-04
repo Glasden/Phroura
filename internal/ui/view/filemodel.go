@@ -158,6 +158,9 @@ type Browse struct {
 	// Git is the working tree's changes when Dir is in a git repository,
 	// nil otherwise or when the server has no git.
 	Git *BrowseGit
+	// OtherWorktree is the worktree the second banner goes to: another of the
+	// repository's with changes, the earliest made. nil when there is none.
+	OtherWorktree *DiffWorktree
 	// The view's own state: hiding hidden entries and those git ignores
 	// (the More menu), the filter typed, the row the keys move.
 	HideHidden  bool
