@@ -178,6 +178,35 @@ var fileScreens = []screen{
 
 func TestFileScreens(t *testing.T) { runScreens(t, fileScreens) }
 
+// TestFileWrap follows the setting for long lines, from the header's button
+// too, and has no such button while the text is not there (§9.11.3).
+func TestFileWrap(t *testing.T) {
+	tt, m, _ := run(t, func(now time.Time) *Model { return fileModel(t, "en", now) })
+	tx := locales.In("en")
+	f := m.Right.Tabs[m.Right.Chosen].File
+	tt.Frame()
+	if f.Code.SoftWrap {
+		t.Fatal("wrapped by default")
+	}
+	if err := tt.Click(tx.PreviewWrap()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !m.Settings.PreviewWrap || !f.Code.SoftWrap {
+		t.Fatalf("after the button: setting %v, view %v", m.Settings.PreviewWrap, f.Code.SoftWrap)
+	}
+	m.Settings.PreviewWrap = false
+	tt.Frame()
+	if f.Code.SoftWrap {
+		t.Fatal("the setting off, the view still wraps")
+	}
+	f.State = FileNotFound
+	tt.Frame()
+	if err := tt.Click(tx.PreviewWrap()); err == nil {
+		t.Fatal("a wrap button with no text")
+	}
+}
+
 // TestFileTarget checks that the view goes to the line once, the first
 // frame with the text, and marks it, fading after a second (§9.11.3); and
 // that hidden characters' placeholders are filled.

@@ -10,9 +10,12 @@ import (
 // §2.2) that the settings keep: the widths the user dragged the left
 // column and the right island to, zero for the defaults, and which of the
 // two are hidden. A narrow window shows them narrower than the widths
-// kept, which it shows again once it is wide enough.
+// kept, which it shows again once it is wide enough. DiffList is the
+// height the diff tabs' list of files was dragged to (§9.8), kept with
+// them; ThreePane does not use it.
 type Panes struct {
 	Left, Right             float32
+	DiffList                float32
 	LeftHidden, RightHidden bool
 }
 
@@ -130,8 +133,16 @@ func clampWidth(v, def, lo, hi float32) float32 {
 // how far the pointer moved since, toward widening the pane.
 type paneDrag struct {
 	active bool
+	left   bool // it moved: back where it started is then a place to set too
 	start  float32
 	moved  float32
+}
+
+// moving reports whether the drag is to set a size: a press alone leaves the
+// default as it is.
+func (d *paneDrag) moving() bool {
+	d.left = d.left || d.moved != 0
+	return d.active && d.left
 }
 
 // splitter builds the gap beside a pane shown wide as a handle: dragging
@@ -152,7 +163,7 @@ func splitter(c *ui.Context, t *theme.Tokens, key string, shown, sign float32, f
 	default:
 		d.moved += dx * sign
 	}
-	if d.active && d.moved != 0 {
+	if d.moving() {
 		*width = fit(d.start + d.moved)
 	}
 	if _, _, ended := h.DragEnded(); ended {
@@ -173,4 +184,49 @@ func splitter(c *ui.Context, t *theme.Tokens, key string, shown, sign float32, f
 		ui.Box(c).Width(2).HeightPercent(100).Radius(t.Radius.Pill).Background(bar).Transition(t.Motion.Colors())
 	})
 	return set
+}
+
+// RowSplitter builds a gap of height between two stacked parts as a handle,
+// the sideways counterpart of the panes' splitter: dragging it calls set
+// with the height the part above would reach from shown, its height now,
+// and a double click calls set with 0, the default. It reports a height the
+// user set, as a drag ends or a double click resets, to save it. It takes
+// no focus, as the panes' does not: resizing leaves the keyboard where it
+// was, in the terminal.
+func RowSplitter(c *ui.Context, t *theme.Tokens, key string, height, shown float32, set func(float32)) bool {
+	h := ui.Box(c.Key(key)).Height(height).Shrink(0).Cursor(ui.CursorResizeNS).
+		AlignItems(ui.Center).Justify(ui.Center)
+	d := ui.Local(h, "drag", func() paneDrag { return paneDrag{} })
+	_, dy, held := h.Dragged()
+	done := false
+	switch {
+	case !held:
+		d.active = false
+	case !d.active:
+		*d = paneDrag{active: true, start: shown, moved: dy}
+	default:
+		d.moved += dy
+	}
+	if d.moving() {
+		// Never 0, which is the default's: the caller keeps its own least.
+		set(max(d.start+d.moved, 1))
+	}
+	if _, _, ended := h.DragEnded(); ended {
+		done = true
+	}
+	if h.DoubleClicked() {
+		set(0)
+		done = true
+	}
+	bar := ui.Transparent
+	switch {
+	case held:
+		bar = t.Color.TextMuted
+	case h.Hovered():
+		bar = t.Color.Border
+	}
+	h.Children(func() {
+		ui.Box(c).Height(2).WidthPercent(100).Radius(t.Radius.Pill).Background(bar).Transition(t.Motion.Colors())
+	})
+	return done
 }

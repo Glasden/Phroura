@@ -26,3 +26,4 @@
 | [0011](0011-codex-sandbox-rules.md) | 为 Codex 启用 Phroura 时一并写 `rules/phroura.rules`（整文件归 Phroura，撤销即删），用 `prefix_rule` 让已实现的 agent 子命令在沙箱外执行；放行表由测试和命令表绑定，`secret` 永不放行 | 已采纳 |
 | [0012](0012-unknown-host-key.md) | 未知主机密钥：用户发起的首次连接弹确认框，信任后按 OpenSSH 格式追加进 known_hosts；`StrictHostKeyChecking yes` 的主机不问；已变更的密钥永不放行 | 已采纳 |
 | [0013](0013-terminal-search-tmux.md) | 终端搜索在 tmux 的 copy-mode 里做（`tmux.search`），因为备用屏上插件只搜得到当前屏；普通 shell 仍用插件的搜索；去掉大小写开关 | 已采纳 |
+| [0014](0014-right-pane-auto-show.md) | 右栏自动显示项目文件夹和变更（两个开关，默认开）：不动焦点和布局，只在用户没有主动选中别的内容时切换标签，一段改动只显示一次；差异视图跟随会话的工作目录，`git.worktrees` 列出并切换 worktree | 已采纳 |

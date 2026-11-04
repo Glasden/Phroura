@@ -343,6 +343,31 @@ func TestBrowseKeys(t *testing.T) {
 	}
 }
 
+// TestBrowseGitBanner shows the working tree's banner only with changes to
+// tell of (§9.11.5), and it comes and goes as they do.
+func TestBrowseGitBanner(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	b := searchBrowse(time.Now())
+	b.Git = &BrowseGit{}
+	tt, _ := browseRun(t, b, &got)
+	tt.Frame()
+	if tt.HasText(tx.BrowseGit(0)) || tt.HasText(tx.BrowseShowChanges()) {
+		t.Fatalf("a banner over a clean tree: %q", tt.Texts())
+	}
+	uitest.Save(t, tt, "browse-clean")
+	b.Git = &BrowseGit{Changes: 1, Modified: 1}
+	tt.Frame()
+	if !tt.HasText(tx.BrowseGit(1)) || !tt.HasText(tx.BrowseShowChanges()) {
+		t.Fatalf("no banner with a change: %q", tt.Texts())
+	}
+	b.Git = &BrowseGit{}
+	tt.Frame()
+	if tt.HasText(tx.BrowseShowChanges()) {
+		t.Fatalf("the banner stayed as the tree came clean: %q", tt.Texts())
+	}
+}
+
 // TestBrowseMenu checks an entry's menu (§9.16): each item's action and
 // path, the paths copied, and the items left out for a folder and for a
 // name a terminal would run.

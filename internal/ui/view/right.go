@@ -23,6 +23,7 @@ import (
 func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 	tx := locales.In(c.Locale())
 	isl := t.Elevation.Island.Apply(slot.Background(t.Color.Raised).Radius(t.Radius.Lg)).Clip()
+	m.RightFocused, m.RightHovered = isl.FocusWithin(), isl.Hovered()
 	rp := &m.Right
 	// The Unassigned tab is there while something is (§9.11.7).
 	inbox := len(m.Unowned) > 0

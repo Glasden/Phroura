@@ -6206,6 +6206,68 @@ func (msgs Messages) DiffTruncated(count int) string {
 	return Catalog.Format(msgs.locale, "diffTruncated", map[string]any{"count": count})
 }
 
+// DiffWorktreeChoose says "Choose a worktree"
+// in the language the app shows.
+//
+// Changes view header: what screen readers say of the button with the
+// branch, which opens the list of the repository's git worktrees.
+func DiffWorktreeChoose() string { return In(i18n.Locale()).DiffWorktreeChoose() }
+
+// DiffWorktreeChoose says "Choose a worktree"
+// in the language of msgs.
+//
+// Changes view header: what screen readers say of the button with the
+// branch, which opens the list of the repository's git worktrees.
+func (msgs Messages) DiffWorktreeChoose() string {
+	return Catalog.Format(msgs.locale, "diffWorktreeChoose", nil)
+}
+
+// DiffWorktreeTitle says "Worktrees"
+// in the language the app shows.
+//
+// Changes view: title of the popover listing the repository's git
+// worktrees.
+func DiffWorktreeTitle() string { return In(i18n.Locale()).DiffWorktreeTitle() }
+
+// DiffWorktreeTitle says "Worktrees"
+// in the language of msgs.
+//
+// Changes view: title of the popover listing the repository's git
+// worktrees.
+func (msgs Messages) DiffWorktreeTitle() string {
+	return Catalog.Format(msgs.locale, "diffWorktreeTitle", nil)
+}
+
+// DiffWorktreeChanges says "{count, plural, one {# change} other {# changes}}"
+// in the language the app shows.
+//
+// Changes view, list of worktrees: how many files have changed in a
+// worktree.
+func DiffWorktreeChanges(count int) string { return In(i18n.Locale()).DiffWorktreeChanges(count) }
+
+// DiffWorktreeChanges says "{count, plural, one {# change} other {# changes}}"
+// in the language of msgs.
+//
+// Changes view, list of worktrees: how many files have changed in a
+// worktree.
+func (msgs Messages) DiffWorktreeChanges(count int) string {
+	return Catalog.Format(msgs.locale, "diffWorktreeChanges", map[string]any{"count": count})
+}
+
+// DiffWorktreeClean says "No changes"
+// in the language the app shows.
+//
+// Changes view, list of worktrees: a worktree with no changed files.
+func DiffWorktreeClean() string { return In(i18n.Locale()).DiffWorktreeClean() }
+
+// DiffWorktreeClean says "No changes"
+// in the language of msgs.
+//
+// Changes view, list of worktrees: a worktree with no changed files.
+func (msgs Messages) DiffWorktreeClean() string {
+	return Catalog.Format(msgs.locale, "diffWorktreeClean", nil)
+}
+
 // DiffBinary says "Binary file, no diff"
 // in the language the app shows.
 //
@@ -9928,6 +9990,112 @@ func SettingsConfirmCloseNote() string { return In(i18n.Locale()).SettingsConfir
 // Settings, General: note under Ask before closing.
 func (msgs Messages) SettingsConfirmCloseNote() string {
 	return Catalog.Format(msgs.locale, "settingsConfirmCloseNote", nil)
+}
+
+// SettingsPreviewTitle says "Files and changes"
+// in the language the app shows.
+//
+// Settings, General: heading of the settings of the right pane's file
+// viewer and changes.
+func SettingsPreviewTitle() string { return In(i18n.Locale()).SettingsPreviewTitle() }
+
+// SettingsPreviewTitle says "Files and changes"
+// in the language of msgs.
+//
+// Settings, General: heading of the settings of the right pane's file
+// viewer and changes.
+func (msgs Messages) SettingsPreviewTitle() string {
+	return Catalog.Format(msgs.locale, "settingsPreviewTitle", nil)
+}
+
+// SettingsAutoBrowse says "Show the project's folder when opening a project"
+// in the language the app shows.
+//
+// Settings, General: switch. Opens the file browser by itself as a session
+// first shows.
+func SettingsAutoBrowse() string { return In(i18n.Locale()).SettingsAutoBrowse() }
+
+// SettingsAutoBrowse says "Show the project's folder when opening a project"
+// in the language of msgs.
+//
+// Settings, General: switch. Opens the file browser by itself as a session
+// first shows.
+func (msgs Messages) SettingsAutoBrowse() string {
+	return Catalog.Format(msgs.locale, "settingsAutoBrowse", nil)
+}
+
+// SettingsAutoBrowseNote says "When a session first shows with nothing in its right pane, the pane opens its project's folder."
+// in the language the app shows.
+//
+// Settings, General: note under the switch showing the project's folder.
+func SettingsAutoBrowseNote() string { return In(i18n.Locale()).SettingsAutoBrowseNote() }
+
+// SettingsAutoBrowseNote says "When a session first shows with nothing in its right pane, the pane opens its project's folder."
+// in the language of msgs.
+//
+// Settings, General: note under the switch showing the project's folder.
+func (msgs Messages) SettingsAutoBrowseNote() string {
+	return Catalog.Format(msgs.locale, "settingsAutoBrowseNote", nil)
+}
+
+// SettingsAutoChanges says "Show changes as files change"
+// in the language the app shows.
+//
+// Settings, General: switch. Opens the Changes tab by itself as files
+// change on the server.
+func SettingsAutoChanges() string { return In(i18n.Locale()).SettingsAutoChanges() }
+
+// SettingsAutoChanges says "Show changes as files change"
+// in the language of msgs.
+//
+// Settings, General: switch. Opens the Changes tab by itself as files
+// change on the server.
+func (msgs Messages) SettingsAutoChanges() string {
+	return Catalog.Format(msgs.locale, "settingsAutoChanges", nil)
+}
+
+// SettingsAutoChangesNote says "New changes open the Changes tab. If you are looking at something you opened yourself, the tab opens beside it withou…"
+// in the language the app shows.
+//
+// Settings, General: note under the switch showing changes.
+func SettingsAutoChangesNote() string { return In(i18n.Locale()).SettingsAutoChangesNote() }
+
+// SettingsAutoChangesNote says "New changes open the Changes tab. If you are looking at something you opened yourself, the tab opens beside it withou…"
+// in the language of msgs.
+//
+// Settings, General: note under the switch showing changes.
+func (msgs Messages) SettingsAutoChangesNote() string {
+	return Catalog.Format(msgs.locale, "settingsAutoChangesNote", nil)
+}
+
+// PreviewWrap says "Wrap long lines"
+// in the language the app shows.
+//
+// Settings, General: switch; and the tooltip of the button doing the same
+// in the file viewer's and the changes' headers.
+func PreviewWrap() string { return In(i18n.Locale()).PreviewWrap() }
+
+// PreviewWrap says "Wrap long lines"
+// in the language of msgs.
+//
+// Settings, General: switch; and the tooltip of the button doing the same
+// in the file viewer's and the changes' headers.
+func (msgs Messages) PreviewWrap() string {
+	return Catalog.Format(msgs.locale, "previewWrap", nil)
+}
+
+// SettingsPreviewWrapNote says "In the file viewer and the changes. Off, long lines scroll sideways."
+// in the language the app shows.
+//
+// Settings, General: note under the switch wrapping long lines.
+func SettingsPreviewWrapNote() string { return In(i18n.Locale()).SettingsPreviewWrapNote() }
+
+// SettingsPreviewWrapNote says "In the file viewer and the changes. Off, long lines scroll sideways."
+// in the language of msgs.
+//
+// Settings, General: note under the switch wrapping long lines.
+func (msgs Messages) SettingsPreviewWrapNote() string {
+	return Catalog.Format(msgs.locale, "settingsPreviewWrapNote", nil)
 }
 
 // SettingsReconnectTitle says "Reconnecting"

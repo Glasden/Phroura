@@ -26,6 +26,7 @@ func Window(c *ui.Context, m *Model) {
 		m.Right.Chosen = -1
 	}
 	syncSearch(c, m)
+	m.RightFocused, m.RightHovered = false, false // the right island sets them
 	ui.Column(c).Fill().Background(t.Color.Base).Children(func() {
 		titleBar(c, t, m)
 		captureMount(c, t, m)

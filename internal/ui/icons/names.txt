@@ -41,6 +41,7 @@ file
 file-code
 file-text
 file-json
+wrap-text
 folder-search
 link
 list-filter

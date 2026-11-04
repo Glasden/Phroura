@@ -183,7 +183,9 @@ type Entry struct {
 	Changed bool
 }
 
-// BrowseGit is the working tree's changes, the browser's banner (§9.11.5).
+// BrowseGit is the working tree's changes, the browser's banner while there
+// are any (§9.11.5). None at all, in a repository, is a BrowseGit with no
+// Changes; outside one, nil.
 type BrowseGit struct {
 	Changes int       // files changed
 	Last    time.Time // the latest change's modification time

@@ -180,6 +180,10 @@ type Model struct {
 	// (protocol §5.6 rule 1), oldest first: the right island's Unassigned
 	// tab lists it under every session (§9.11.7).
 	Unowned []Unowned
+	// RightFocused and RightHovered: the keyboard's focus and the pointer are
+	// in the right island, as of the frame just built. The automatic showing
+	// reads them (§9.11.8); the view writes them.
+	RightFocused, RightHovered bool
 	// Capture is the preview a screenshot is capturing, nil when none.
 	Capture *Capture
 	// captured is the tab whose page captureMount mounted this frame, and
@@ -606,6 +610,9 @@ type Diff struct {
 	Repo   string // the repository's root on the server
 	Branch string // the branch checked out, "" while HEAD is detached
 	Base   string // what the changes are against, as "HEAD" or "main"
+	// Worktrees are the repository's worktrees, the main one first, which
+	// the header offers while there is more than one (protocol §6.8).
+	Worktrees []DiffWorktree
 	// Staged lists only the changes in the index, the header's switch.
 	Staged bool
 	// Poll is how often the tab refreshes while the server polls for
@@ -627,6 +634,17 @@ type Diff struct {
 	Body DiffBody
 
 	listShown string // the chosen file the list last scrolled into view
+}
+
+// DiffWorktree is one of a repository's worktrees (§9.8), the server's:
+// its text is untrusted.
+type DiffWorktree struct {
+	Path   string // its root, absolute
+	Branch string // the branch checked out, "" while HEAD is detached
+	Head   string // the commit, shown while HEAD is detached; "" before the first
+	// Changes counts the paths changed in it, negative when it could not
+	// be read.
+	Changes int
 }
 
 // DiffState is the state of a diff tab as a whole.
@@ -984,6 +1002,11 @@ type Settings struct {
 	// The General group (§11.2). ConnectLast connects the host connected
 	// last as the window opens; ConfirmClose asks before it closes.
 	ConnectLast, ConfirmClose bool
+	// AutoBrowse opens a project's folder in a session's empty right
+	// island as it first shows, AutoChanges the Changes tab as files
+	// change (§9.11.8, ADR-0014). PreviewWrap wraps long lines in the file
+	// viewer and the changes (§9.11.3).
+	AutoBrowse, AutoChanges, PreviewWrap bool
 	// AutoReconnect, MaxRetry (the longest wait between retries, in
 	// seconds, 5–300) and GiveUp (an index of GiveUps) are ADR-0005's.
 	AutoReconnect bool
@@ -1358,6 +1381,9 @@ const (
 	// DoDiffBase compares Tab's changes with the revision Name instead,
 	// as "main" or "HEAD".
 	DoDiffBase
+	// DoDiffWorktree shows the changes of the worktree at Path in Tab, or
+	// in the tab that already shows them (§9.8).
+	DoDiffWorktree
 	// DoDiffAll lists all of Tab's changes, not only those under the
 	// path an agent narrowed them to (Diff.Filter).
 	DoDiffAll

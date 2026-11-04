@@ -39,6 +39,9 @@ type Terminal struct {
 	HoverHints Value[bool]
 }
 
+// Preview is the right pane's file viewer and changes (DESIGN §9.11.3, §9.11.8).
+type Preview struct{ AutoBrowse, AutoChanges, Wrap Value[bool] }
+
 type General struct {
 	ConnectLastHost, ConfirmClose, AutoReconnect Value[bool]
 	MaxIntervalSeconds                           Value[int]
@@ -62,6 +65,7 @@ type Agent struct {
 type Snapshot struct {
 	Appearance    Appearance
 	Terminal      Terminal
+	Preview       Preview
 	Agents        map[string]Agent
 	Quick         []string // nil is the default quick area; [] explicitly clears it.
 	General       General
@@ -87,7 +91,7 @@ func (v Snapshot) clone() Snapshot {
 
 // Equal compares persistent values, including absent versus empty arrays.
 func (v Snapshot) Equal(b Snapshot) bool {
-	if v.Appearance != b.Appearance || v.Terminal != b.Terminal || (v.Quick == nil) != (b.Quick == nil) || !slices.Equal(v.Quick, b.Quick) || len(v.Agents) != len(b.Agents) {
+	if v.Appearance != b.Appearance || v.Terminal != b.Terminal || v.Preview != b.Preview || (v.Quick == nil) != (b.Quick == nil) || !slices.Equal(v.Quick, b.Quick) || len(v.Agents) != len(b.Agents) {
 		return false
 	}
 	if v.General != b.General || v.Notifications != b.Notifications || v.Ports.Prompt != b.Ports.Prompt || v.Ports.AgentTunnelCloseSeconds != b.Ports.AgentTunnelCloseSeconds ||
@@ -227,6 +231,8 @@ func (s *Store) decode() {
 	}
 	terminal := obj(s.original["terminal"])
 	s.current.Terminal = Terminal{Cursor: read(terminal, "cursor", oneOf("block", "bar", "underline")), HoverHints: read[bool](terminal, "hoverHints", nil)}
+	preview := obj(s.original["preview"])
+	s.current.Preview = Preview{read[bool](preview, "autoBrowse", nil), read[bool](preview, "autoChanges", nil), read[bool](preview, "wrap", nil)}
 	s.current.Agents = map[string]Agent{}
 	for k, raw := range obj(s.original["agents"]) {
 		a := obj(raw)
@@ -413,6 +419,11 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	put(terminal, "cursor", v.Terminal.Cursor)
 	put(terminal, "hoverHints", v.Terminal.HoverHints)
 	putObject(fields, "terminal", terminal)
+	preview := obj(fields["preview"])
+	put(preview, "autoBrowse", v.Preview.AutoBrowse)
+	put(preview, "autoChanges", v.Preview.AutoChanges)
+	put(preview, "wrap", v.Preview.Wrap)
+	putObject(fields, "preview", preview)
 	agents := obj(fields["agents"])
 	for k, agent := range v.Agents {
 		a := obj(agents[k])

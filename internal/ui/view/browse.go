@@ -459,7 +459,8 @@ func browseList(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, 
 		}
 		b.Select = ""
 	}
-	if b.Git != nil {
+	// A clean tree has nothing to tell: Git still says it is a repository.
+	if b.Git != nil && b.Git.Changes > 0 {
 		gitBanner(c, t, m, id, b.Git)
 	}
 	var filter ui.Element

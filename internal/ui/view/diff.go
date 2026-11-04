@@ -16,10 +16,21 @@ import (
 	"phroura/internal/ui/widget"
 )
 
-// diffListRows is how many changed files the list shows before it
-// scrolls; it then shows half a row more, so that the cut says there are
-// more.
-const diffListRows = 6
+const (
+	// diffListRows is how many changed files the list shows before it
+	// scrolls, until the user drags it taller or shorter (§9.8); it then
+	// shows half a row more, so that the cut says there are more.
+	diffListRows = 6
+	// diffListMinRows is the least the list can be dragged to, in rows.
+	diffListMinRows = 1.5
+	// diffBodyMin is the height dragging the list leaves the body.
+	diffBodyMin = 120
+	// diffHeadHeight is the header's height.
+	diffHeadHeight = 36
+	// diffWorktreeRows is how many worktrees the popover shows before it
+	// scrolls.
+	diffWorktreeRows = 8
+)
 
 // diffSplitWidth is the body's width from which it shows the versions
 // side by side; narrower, one over the other (§9.8).
@@ -32,7 +43,10 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 	tx := locales.In(c.Locale())
 	act := func(k ActionKind) { m.do(Action{Kind: k, Tab: id}) }
 	setBase := func(base string) { m.do(Action{Kind: DoDiffBase, Tab: id, Name: base}) }
-	ui.Column(c.Key("diff-state")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+	setWorktree := func(root string) { m.do(Action{Kind: DoDiffWorktree, Tab: id, Path: root}) }
+	col := ui.Column(c.Key("diff-state")).Grow(1).Shrink(1).MinHeight(0)
+	room := col.Bounds().H
+	col.Children(func() {
 		switch d.State {
 		case DiffLoading:
 			ui.Column(c).Fill().Center().Children(func() {
@@ -52,7 +66,7 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 			empty(c, t, icons.TriangleAlert, tx.DiffFailed(), "", tx.FileRetry(), func() { act(DoDiffRetry) })
 			return
 		}
-		diffHead(c, t, d, act, setBase)
+		diffHead(c, t, m, d, act, setBase, setWorktree)
 		if len(d.Files) == 0 {
 			if d.Filter != "" {
 				// Not the tree: what the agent narrowed the list to.
@@ -66,23 +80,28 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 			empty(c, t, icons.GitCompare, clean, "", "", nil)
 			return
 		}
-		diffFiles(c, t, d, act)
-		diffBody(c, t, d, act)
+		diffFiles(c, t, m, d, act, room)
+		diffBody(c, t, m, d, act)
 	})
 }
 
-// diffHead is a diff tab's header (§9.8): the branch, what the changes
-// are against, how often it refreshes while the server polls, the lines
-// added and removed, and the switch to the staged changes alone.
-func diffHead(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), setBase func(string)) {
+// diffHead is a diff tab's header (§9.8): the branch, or the worktree
+// chooser while the repository has several, what the changes are against,
+// how often it refreshes while the server polls, the lines added and
+// removed, whether long lines wrap, and the switch to the staged changes
+// alone.
+func diffHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind), setBase, setWorktree func(string)) {
 	tx := locales.In(c.Locale())
 	added, removed := 0, 0
 	for _, f := range d.Files {
 		added += f.Added
 		removed += f.Removed
 	}
-	ui.Row(c).Height(36).Shrink(0).Padding(0, theme.Space(2), 0, theme.Space(3.5)).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-		if d.Branch != "" {
+	ui.Row(c).Height(diffHeadHeight).Shrink(0).Padding(0, theme.Space(2), 0, theme.Space(3.5)).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+		switch {
+		case len(d.Worktrees) > 1:
+			diffWorktree(c, t, d, setWorktree)
+		case d.Branch != "":
 			icon(c, icons.GitBranch, t.Icon.Small, t.Color.TextMuted)
 			mono(c, t, textsafe.Line(d.Branch, 48), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
 		}
@@ -95,12 +114,124 @@ func diffHead(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), set
 		}
 		grow(c)
 		counts(c, t, added, removed)
+		wrapToggle(c, t, m)
 		staged := d.Staged
 		widget.Switch(c, &d.Staged, tx.DiffStaged()).Shrink(0)
 		if d.Staged != staged {
 			act(DoDiffStaged)
 		}
 	})
+}
+
+// wrapToggle is the button a viewer's header has for whether long lines
+// wrap (§9.11.3): one setting, for the file viewer and the changes alike.
+func wrapToggle(c *ui.Context, t *theme.Tokens, m *Model) {
+	s := &m.Settings
+	b := widget.IconButton(c, icons.WrapText, locales.In(c.Locale()).PreviewWrap(), widget.Compact()).Checked(s.PreviewWrap).Shrink(0)
+	if s.PreviewWrap {
+		b.Background(t.Color.StateActive).TextColor(t.Color.Text)
+	}
+	if b.Clicked() {
+		s.PreviewWrap = !s.PreviewWrap
+	}
+}
+
+// diffWorktreeName is how the worktree w goes by in the chooser: its
+// branch, or its commit while HEAD is detached.
+func diffWorktreeName(w DiffWorktree) string {
+	if w.Branch != "" {
+		return textsafe.Line(w.Branch, 48)
+	}
+	return textsafe.Line(w.Head[:min(len(w.Head), 7)], 7)
+}
+
+// diffWorktreeKey is the worktree popover's state.
+type diffWorktreeKey struct{}
+
+// diffWorktree is the header's chooser of the repository's worktrees
+// (§9.8), in the branch's place: the branch checked out where the tab
+// looks, and a popover of them all, each with its branch, its changes and
+// its path.
+func diffWorktree(c *ui.Context, t *theme.Tokens, d *Diff, choose func(string)) {
+	tx := locales.In(c.Locale())
+	name := textsafe.Line(d.Branch, 48)
+	for _, w := range d.Worktrees {
+		if w.Path == d.Repo {
+			name = diffWorktreeName(w)
+		}
+	}
+	b := ui.ButtonBase(c.Key("worktree")).Height(t.Chip.Height).Shrink(1).MinWidth(0).
+		Margin(0, 0, 0, -theme.Space(1.5)).Padding(0, theme.Space(1.5)).Gap(theme.Space(1.5)).AlignItems(ui.Center).
+		Radius(t.Chip.Radius).Label(tx.DiffWorktreeChoose()).Tooltip(textsafe.MiddlePath(d.Repo, 96))
+	open := ui.Local(b, diffWorktreeKey{}, func() bool { return false })
+	if b.Hovered() || *open {
+		b.Background(t.Color.StateHover)
+	}
+	if b.Clicked() {
+		*open = !*open
+	}
+	b.Children(func() {
+		icon(c, icons.GitBranch, t.Icon.Small, t.Color.TextMuted).Shrink(0)
+		mono(c, t, name, t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+		icon(c, icons.ChevronDown, t.Icon.Small-2, t.Color.TextMuted).Shrink(0)
+	})
+	widget.Popover(c, b, open, func(panel ui.Element) {
+		panel.Width(t.Layout.DiffWorktree).Padding(theme.Space(1.5))
+		ui.Row(c).Padding(theme.Space(2), theme.Space(2.5)).Children(func() {
+			text(c, tx.DiffWorktreeTitle(), t.Type.BodyStrong, t.Color.Text)
+		})
+		ui.Scroll(c.Key("worktrees")).MaxHeight(diffWorktreeRows * diffWorktreeRowHeight(t)).Children(func() {
+			ui.Column(c).Children(func() {
+				for _, w := range d.Worktrees {
+					if diffWorktreeRow(c.Key(w.Path), t, w, w.Path == d.Repo) {
+						*open = false
+						if w.Path != d.Repo {
+							choose(w.Path)
+						}
+					}
+				}
+			})
+		})
+	})
+}
+
+// diffWorktreeRowHeight is the height of a worktree's row in the popover.
+func diffWorktreeRowHeight(t *theme.Tokens) float32 {
+	return t.Height.MenuRow + theme.Space(5)
+}
+
+// diffWorktreeRow is one worktree in the popover: the check of the one
+// shown, its branch and its changes over its path. It reports a click.
+func diffWorktreeRow(c *ui.Context, t *theme.Tokens, w DiffWorktree, on bool) bool {
+	tx := locales.In(c.Locale())
+	name := diffWorktreeName(w)
+	shown := textsafe.MiddlePath(w.Path, 64)
+	row := ui.ButtonBase(c).Height(diffWorktreeRowHeight(t)).Shrink(0).Padding(0, theme.Space(2.5)).Gap(theme.Space(2)).
+		AlignItems(ui.Center).Justify(ui.Start).Radius(t.Radius.Md).Label(name + " " + shown)
+	if row.Hovered() {
+		row.Background(t.Color.StateHover)
+	}
+	row.Children(func() {
+		check := t.Color.Text
+		if !on {
+			check = ui.Transparent
+		}
+		icon(c, icons.Check, t.Icon.Small, check).Shrink(0)
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(.5)).Children(func() {
+			ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+				mono(c, t, name, t.Type.Small, t.Color.Text).Shrink(1).MinWidth(0)
+				grow(c)
+				switch {
+				case w.Changes > 0:
+					text(c, tx.DiffWorktreeChanges(w.Changes), t.Type.Caption, t.Color.TextSecondary).Shrink(0)
+				case w.Changes == 0:
+					text(c, tx.DiffWorktreeClean(), t.Type.Caption, t.Color.TextSecondary).Shrink(0)
+				}
+			})
+			mono(c, t, shown, t.Type.Caption, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+		})
+	})
+	return row.Clicked()
 }
 
 // diffFilter is the header's chip of the path an agent's diff.open
@@ -221,18 +352,41 @@ func diffBase(c *ui.Context, t *theme.Tokens, d *Diff, setBase func(string)) {
 	}
 }
 
-// diffFiles is the list of changed files (§9.8), diffListRows high at
-// most: each a row of git's letter, the path, its directory muted, and
-// the lines added and removed. Choosing one shows its change.
-func diffFiles(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind)) {
+// diffFiles is the list of changed files (§9.8), each a row of git's
+// letter, the path, its directory muted, and the lines added and removed,
+// and the handle under it: diffListRows high until the user drags it,
+// never higher than its rows and never leaving the body less than
+// diffBodyMin of room, the diff tab's height. Choosing a file shows its
+// change.
+func diffFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind), room float32) {
 	tx := locales.In(c.Locale())
 	row, gap := t.Height.Control, theme.Space(.5)
 	pad := theme.Space(.5)
-	shown := float32(len(d.Files))
-	if len(d.Files) > diffListRows {
-		shown = diffListRows + .5
+	high := func(rows float32) float32 { return rows*row + (rows-1)*gap + 2*pad }
+	rows := high(float32(len(d.Files)))
+	least := min(rows, high(diffListMinRows))
+	most := high(diffListRows + .5)
+	if m.Panes.DiffList > 0 {
+		most = m.Panes.DiffList
 	}
-	list := ui.Scroll(c.Key("diff-files")).Shrink(0).Height(shown*row+(shown-1)*gap+2*pad).
+	split := theme.Space(2)
+	// What else lies between the head and the code.
+	var notes float32
+	if d.Truncated {
+		notes += theme.Space(1) + t.Type.Caption.Size*t.Type.LineHeight
+	}
+	if b := d.Body; b.Hidden > 0 && b.State == FileLoaded {
+		notes += t.Height.Control + theme.Space(1) + theme.Space(2) + theme.Space(2)
+	}
+	// Room is the last frame's: there is none yet on the first.
+	fit := func(h float32) float32 {
+		if room > 0 {
+			h = min(h, room-diffHeadHeight-split-notes-diffBodyMin)
+		}
+		return max(least, h)
+	}
+	shown := fit(min(most, rows))
+	list := ui.Scroll(c.Key("diff-files")).Shrink(0).Height(shown).
 		Margin(0, theme.Space(2))
 	list.Children(func() {
 		ui.Column(c).Padding(pad, 0).Gap(gap).Children(func() {
@@ -272,6 +426,17 @@ func diffFiles(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind)) {
 			text(c, tx.DiffTruncated(len(d.Files)), t.Type.Caption, t.Color.TextMuted)
 		})
 	}
+	// Past its rows the list stops, but the height dragged to is kept, for
+	// a longer list.
+	dragged := widget.RowSplitter(c, t, "diff-split", split, shown, func(h float32) {
+		if h > 0 {
+			h = fit(h)
+		}
+		m.Panes.DiffList = h
+	})
+	if dragged {
+		m.do(Action{Kind: DoLayoutChanged})
+	}
 }
 
 // diffPath is a changed file's path in the list: its directory muted and
@@ -297,16 +462,18 @@ func diffPath(c *ui.Context, t *theme.Tokens, f DiffFile, on bool) {
 // characters, then the versions in a box on Stage as the file viewer's
 // code (§9.11.3), one over the other, side by side from diffSplitWidth;
 // or what stands for them.
-func diffBody(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind)) {
+func diffBody(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind)) {
 	tx := locales.In(c.Locale())
 	if d.Chosen < 0 || d.Chosen >= len(d.Files) {
 		grow(c)
 		return
 	}
 	b := d.Body
+	// The handle above leaves room over the code, a notice none under it.
+	var top float32
 	if b.Hidden > 0 && b.State == FileLoaded {
-		ui.Box(c).Shrink(0).Height(theme.Space(2))
 		strip(c, t, icons.TriangleAlert, t.Color.Warning, tx.FileHidden(b.Hidden), nil)
+		top = theme.Space(2)
 	}
 	f := d.Files[d.Chosen]
 	key := "diff-body-" + f.Path
@@ -326,17 +493,19 @@ func diffBody(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind)) {
 		case b.State != FileLoaded || b.Code == nil:
 			empty(c, t, icons.TriangleAlert, tx.DiffFileFailed(), "", tx.FileRetry(), func() { act(DoDiffChoose) })
 		default:
-			diffCode(c, t, b.Code, f.Path)
+			diffCode(c, t, b.Code, f.Path, top, m.Settings.PreviewWrap)
 		}
 	})
 }
 
 // diffCode lays out and themes the versions as the file viewer's code
-// (§9.11.3), read only, in a box on Stage inset in the island.
-func diffCode(c *ui.Context, t *theme.Tokens, dv *editor.DiffState, name string) {
-	box := ui.Box(c).Grow(1).Shrink(1).MinHeight(0).Margin(theme.Space(2), theme.Space(2.5), theme.Space(2.5), theme.Space(2.5)).
+// (§9.11.3), read only, in a box on Stage inset in the island, top under
+// what is above it.
+func diffCode(c *ui.Context, t *theme.Tokens, dv *editor.DiffState, name string, top float32, wrap bool) {
+	box := ui.Box(c).Grow(1).Shrink(1).MinHeight(0).Margin(top, theme.Space(2.5), theme.Space(2.5), theme.Space(2.5)).
 		Padding(theme.Space(1), 0).Radius(t.Radius.Lg).Background(t.Color.Stage).Border(1, t.Color.Hairline).Clip()
 	dv.Editable = false
+	dv.Wrap = wrap
 	dv.Theme = t.Code.DiffTheme
 	dv.Font = ui.Font{Family: t.Font.Mono, Size: t.Type.Small.Size, Features: "calt=0, liga=0"}
 	dv.Indicators = editor.DiffClassic

@@ -13,7 +13,8 @@ const sectionsJSON = `{
 	"permissions":{"preview.open":"confirm","future.method":"disabled"},
 	"notifications":{"sessionWaiting":true,"pendingRequests":false,"merge":true},
 	"ports":{"prompt":false,"ignored":[3000,80],"muted":[5173]},
-	"shortcuts":{"toggleLeft":"Ctrl+Shift+B","Future2":"Alt+F"}
+	"shortcuts":{"toggleLeft":"Ctrl+Shift+B","Future2":"Alt+F"},
+	"preview":{"autoBrowse":false,"autoChanges":false,"wrap":true}
 }`
 
 func sectionOverrides() Snapshot {
@@ -23,6 +24,7 @@ func sectionOverrides() Snapshot {
 		Notifications: Notifications{SessionWaiting: Of(true), PendingRequests: Of(false), Merge: Of(true)},
 		Ports:         Ports{Prompt: Of(false), Ignored: []int{3000, 80}, Muted: []int{5173}},
 		Shortcuts:     map[string]Value[string]{"toggleLeft": Of("Ctrl+Shift+B"), "Future2": Of("Alt+F")},
+		Preview:       Preview{AutoBrowse: Of(false), AutoChanges: Of(false), Wrap: Of(true)},
 	}
 }
 
@@ -189,6 +191,9 @@ func TestEqualCoversNewSectionFields(t *testing.T) {
 		"mutedEmpty":      func(v *Snapshot) { v.Ports.Muted = []int{} },
 		"muted":           func(v *Snapshot) { v.Ports.Muted = []int{5173} },
 		"shortcuts":       func(v *Snapshot) { v.Shortcuts = map[string]Value[string]{"toggleLeft": Of("Ctrl+B")} },
+		"autoBrowse":      func(v *Snapshot) { v.Preview.AutoBrowse = Of(false) },
+		"autoChanges":     func(v *Snapshot) { v.Preview.AutoChanges = Of(false) },
+		"wrap":            func(v *Snapshot) { v.Preview.Wrap = Of(true) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			var zero, changed Snapshot

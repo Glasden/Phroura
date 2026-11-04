@@ -22,7 +22,7 @@ func TestLayoutAndTabsRoundTrip(t *testing.T) {
 	if got := s.Tabs("dev"); len(got.Sessions) != 0 || got.Shown != "" {
 		t.Fatalf("tabs before any were kept: %+v", got)
 	}
-	s.SetLayout(Layout{Left: 280, Right: maxPaneSize + 1, RightHidden: true})
+	s.SetLayout(Layout{Left: 280, Right: maxPaneSize + 1, DiffList: 150, RightHidden: true})
 	s.SetTabs("Alice@Dev:2222", Tabs{Sessions: []string{"ph-a-1", "bad.name", "ph-b-1", "ph-a-1", "with:colon"}, Shown: "ph-b-1"})
 	s.SetTabs("other", Tabs{Sessions: []string{"one"}, Shown: "gone"})
 	s.SetTabs(" ", Tabs{Sessions: []string{"one"}})
@@ -34,7 +34,7 @@ func TestLayoutAndTabsRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(readFile(t, name), &fields); err != nil {
 		t.Fatal(err)
 	}
-	if string(fields["layout"]) != `{"left":280,"rightHidden":true}` {
+	if string(fields["layout"]) != `{"left":280,"diffList":150,"rightHidden":true}` {
 		t.Fatalf("layout on disk %s", fields["layout"])
 	}
 	var tabs map[string]Tabs
@@ -43,7 +43,7 @@ func TestLayoutAndTabsRoundTrip(t *testing.T) {
 	}
 
 	r := openState(t, name)
-	if l, ok := r.Layout(); !ok || l != (Layout{Left: 280, RightHidden: true}) {
+	if l, ok := r.Layout(); !ok || l != (Layout{Left: 280, DiffList: 150, RightHidden: true}) {
 		t.Fatalf("layout %+v %v", l, ok)
 	}
 	if got := r.Tabs("Alice@DEV:2222"); !reflect.DeepEqual(got, Tabs{Sessions: []string{"ph-a-1", "ph-b-1"}, Shown: "ph-b-1"}) {

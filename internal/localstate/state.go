@@ -33,10 +33,12 @@ type SetupMemory struct {
 }
 
 // Layout is the window's panes as the user left them (DESIGN §2.2): the
-// widths dragged to, zero for the defaults, and which are hidden.
+// widths dragged to, zero for the defaults, and which are hidden. DiffList
+// is the height the diff tabs' file list was dragged to (DESIGN §9.8).
 type Layout struct {
 	Left        float32 `json:"left,omitempty"`
 	Right       float32 `json:"right,omitempty"`
+	DiffList    float32 `json:"diffList,omitempty"`
 	LeftHidden  bool    `json:"leftHidden,omitempty"`
 	RightHidden bool    `json:"rightHidden,omitempty"`
 }
@@ -328,7 +330,7 @@ func (s *State) SetLayout(l Layout) {
 
 // cleanLayout drops widths no window could show.
 func cleanLayout(l Layout) Layout {
-	for _, w := range []*float32{&l.Left, &l.Right} {
+	for _, w := range []*float32{&l.Left, &l.Right, &l.DiffList} {
 		if !(*w > 0 && *w <= maxPaneSize) {
 			*w = 0
 		}

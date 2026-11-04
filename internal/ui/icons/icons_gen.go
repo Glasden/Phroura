@@ -42,6 +42,7 @@ const (
 	FileCode
 	FileText
 	FileJson
+	WrapText
 	FolderSearch
 	Link
 	ListFilter
@@ -126,6 +127,7 @@ var iconNames = [...]string{
 	"file-code",
 	"file-text",
 	"file-json",
+	"wrap-text",
 	"folder-search",
 	"link",
 	"list-filter",
@@ -204,6 +206,7 @@ var svgSHA256 = [...]string{
 	"6078c375f2a08d443f874a6b06c32c791206a12f1173ee3848e612f14d23bab3",
 	"d6bd5d888f763ee82c66ed51f22dc579013466d755cb0c98d206d1d387b3eca8",
 	"4f9a84b75495883ba873e759d1ac2d8ccb08d3a0cf36c816ee86e0890bbe0d02",
+	"235b6fcc11e65030258f0ef0b64a58b19b60332fddd322591209afeb1972e55e",
 	"532f966df619be60cd024cb11ba976aacf03fe4bde85e9044c4fe0a8e9c61b0e",
 	"d567945d6fa680d04babe6fd86b69dd9fcc0bacbade905d22384f4bde704ec36",
 	"df3a60c053098443e17de4453a2ea02203bc096729b70f7a6d22cfe5aa4f80d1",

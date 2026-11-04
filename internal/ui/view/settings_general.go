@@ -83,6 +83,20 @@ func generalSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 			})
 		})
 		ui.Column(c).Gap(theme.Space(3)).Children(func() {
+			sectionTitle(c, t, tx.SettingsPreviewTitle(), tx.SettingsEveryServer(), nil)
+			settingsList(c, t, func() {
+				settingsItem(c, t, true, tx.SettingsAutoBrowse(), tx.SettingsAutoBrowseNote(), func() {
+					widget.Switch(c, &s.AutoBrowse, "").Label(tx.SettingsAutoBrowse())
+				})
+				settingsItem(c, t, false, tx.SettingsAutoChanges(), tx.SettingsAutoChangesNote(), func() {
+					widget.Switch(c, &s.AutoChanges, "").Label(tx.SettingsAutoChanges())
+				})
+				settingsItem(c, t, false, tx.PreviewWrap(), tx.SettingsPreviewWrapNote(), func() {
+					widget.Switch(c, &s.PreviewWrap, "").Label(tx.PreviewWrap())
+				})
+			})
+		})
+		ui.Column(c).Gap(theme.Space(3)).Children(func() {
 			sectionTitle(c, t, tx.SettingsReconnectTitle(), tx.SettingsEveryServer(), nil)
 			settingsList(c, t, func() {
 				settingsItem(c, t, true, tx.SettingsAutoReconnect(), tx.SettingsAutoReconnectNote(), func() {

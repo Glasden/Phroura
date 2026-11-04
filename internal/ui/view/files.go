@@ -37,6 +37,9 @@ func fileView(c *ui.Context, t *theme.Tokens, m *Model, id string, f *File) {
 			chipText(c, t, t.Chip.Port, tx.FileLine(line)).Font(t.Font.Mono).FontFeatures(monoFeatures(t)...).
 				Margin(0, theme.Space(1), 0, 0)
 		}
+		if f.State == FileLoaded && f.Code != nil {
+			wrapToggle(c, t, m)
+		}
 	})
 	if f.State != FileLoaded || f.Code == nil {
 		fileState(c, t, m, id, f.State, f.Kind, f.Failure, f.Size, act)
@@ -74,7 +77,7 @@ func fileView(c *ui.Context, t *theme.Tokens, m *Model, id string, f *File) {
 			}
 		})
 	}
-	code(c, t, f)
+	code(c, t, f, m.Settings.PreviewWrap)
 	lang := f.Lang
 	if lang == "" {
 		lang = tx.FilePlainText()
@@ -91,10 +94,11 @@ func fileView(c *ui.Context, t *theme.Tokens, m *Model, id string, f *File) {
 // code builds the file's text in a box on Stage, inset in the island
 // (§9.11.3): the editor read-only, in the terminal's colors (§5.4), the
 // placeholders of hidden characters filled, and the line a link went to
-// marked.
-func code(c *ui.Context, t *theme.Tokens, f *File) {
+// marked. Long lines wrap as the settings say (§9.11.3).
+func code(c *ui.Context, t *theme.Tokens, f *File, wrap bool) {
 	st := f.Code
 	st.ReadOnly = true
+	st.SoftWrap = wrap
 	st.Theme = t.Code.Theme
 	st.Font = ui.Font{Family: t.Font.Mono, Size: t.Type.Small.Size, Features: "calt=0, liga=0"}
 	st.NoFolding = true

@@ -42,6 +42,7 @@ func settingsGroupModel(t testing.TB, l lang, now time.Time, group int) *Model {
 	s := &m.Settings
 	s.Group = group
 	s.ConnectLast, s.AutoReconnect, s.MaxRetry, s.GiveUp = true, true, DefaultMaxRetry, DefaultGiveUp
+	s.AutoBrowse, s.AutoChanges = true, true
 	s.NotifyWaiting, s.NotifyRequests, s.NotifyMerge = true, true, true
 	s.PromptPorts, s.IgnoredPorts, s.MutedPorts = true, []int{4000, 9229}, []int{5173, 8787}
 	s.AgentTunnelCloseAfter = DefaultAgentTunnelCloseAfter
@@ -69,8 +70,8 @@ var settingsScreens = []screen{
 	{name: "settings-general", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model { return settingsGroupModel(t, l, now, setGeneral) },
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsConnectLast(), tx.SettingsConfirmClose(), tx.SettingsAutoReconnect(),
-				tx.SettingsSeconds(30), tx.SettingsGiveUpNever(), "16s", tx.SettingsRetryGiveUp(tx.SettingsGiveUpMinutes(30))}
+			return []string{tx.SettingsConnectLast(), tx.SettingsConfirmClose(), tx.SettingsPreviewTitle(), tx.SettingsAutoBrowse(),
+				tx.SettingsAutoChanges(), tx.PreviewWrap(), tx.SettingsAutoReconnect(), tx.SettingsSeconds(30), tx.SettingsGiveUpNever(), "16s", tx.SettingsRetryGiveUp(tx.SettingsGiveUpMinutes(30))}
 		}},
 	{name: "settings-permissions", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model { return settingsGroupModel(t, l, now, setPermissions) },
