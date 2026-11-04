@@ -90,7 +90,9 @@ func showScreen() error {
 	if err := fonts.Register(); err != nil {
 		return err
 	}
-	mygo.App.SetName("Phroura")
+	// Not the installed terminal's name: SetLocale saves the language in
+	// %AppData%\<name>, and the terminal may be running beside it.
+	mygo.App.SetName("Phroura E2E")
 	mygo.App.SetLocale(*e2eLocale)
 	if *e2eLight {
 		mygo.Theme.SetSource(mygo.ThemeLight)

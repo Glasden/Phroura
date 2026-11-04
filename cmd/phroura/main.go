@@ -3,11 +3,12 @@
 // (ADR-0002), channel A for the agents on the server (ADR-0003) and the
 // previews they open, in the window docs/DESIGN.md lays out.
 //
-//	phroura [-host <target>] [-session ph-home-1] [-config file] [-log file]
+//	phroura [-host <target>] [-session ph-home-1] [-config file] [-log file] [-data dir]
 //
 // Built with -tags e2e, mygo's automation plugin lets another process
 // drive it through the socket MYGO_AUTOMATION names (AGENTS.md
-// verification level 4).
+// verification level 4), and the app keeps its data under another name
+// than the installed terminal's (e2e.go).
 package main
 
 import (
@@ -46,9 +47,10 @@ func main() {
 	flag.StringVar(&o.Session, "session", "ph-home-1", "tmux session to show first, created when the server has none of that name; without it, the tabs open last time on the host reopen")
 	flag.StringVar(&o.ConfigPath, "config", "", "ssh config file (default ~/.ssh/config)")
 	logPath := flag.String("log", "", "also write the log to this file")
+	dataDir := flag.String("data", "", "keep settings, state, the window's place and the web views' data in this directory instead of the user's")
 	flag.Parse()
 	if flag.NArg() > 0 {
-		fmt.Fprintln(os.Stderr, "usage: phroura [-host <target>] [-session name] [-config file] [-log file]")
+		fmt.Fprintln(os.Stderr, "usage: phroura [-host <target>] [-session name] [-config file] [-log file] [-data dir]")
 		os.Exit(2)
 	}
 	flag.Visit(func(f *flag.Flag) { o.SessionGiven = o.SessionGiven || f.Name == "session" })
@@ -63,12 +65,17 @@ func main() {
 		// and MultiWriter stops at the first writer that fails.
 		log.SetOutput(io.MultiWriter(f, os.Stderr))
 	}
+	if *dataDir != "" {
+		if err := useDataDir(*dataDir); err != nil {
+			log.Fatal(err)
+		}
+	}
 	if err := fonts.Register(); err != nil {
 		log.Fatal(err)
 	}
 	// The settings and the locale mygo keeps live under the app's name,
 	// which is the executable's unless set (docs/DESIGN.md §11).
-	mygo.App.SetName("Phroura")
+	mygo.App.SetName(appName)
 
 	p := &platform{}
 	o.Platform = p
@@ -156,9 +163,33 @@ func main() {
 // language translates (docs/DESIGN.md §10 rule 7).
 func windowTitle(name string) string {
 	if name == "" {
-		return "Phroura"
+		return appName
 	}
-	return name + " — Phroura"
+	return name + " — " + appName
+}
+
+// webViewDataEnv names the directory of WebView2's profile, which mygo
+// otherwise puts in %LocalAppData%\<app name>\WebView2.
+const webViewDataEnv = "WEBVIEW2_USER_DATA_FOLDER"
+
+// useDataDir keeps what the app saves on this machine in dir instead of
+// the user's directories: settings.json, state.json, window-state.json and
+// mygo's language in dir, WebView2's profile in its WebView2, unless
+// webViewDataEnv already names one. The e2e scenarios start every run from
+// an empty dir. Before anything reads the user data directory.
+func useDataDir(dir string) error {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(abs, 0o700); err != nil {
+		return err
+	}
+	mygo.App.SetPath(mygo.PathUserData, abs)
+	if os.Getenv(webViewDataEnv) == "" {
+		return os.Setenv(webViewDataEnv, filepath.Join(abs, "WebView2"))
+	}
+	return nil
 }
 
 // devTools keeps mygo's inspector of native UI off unless env is "1": a
