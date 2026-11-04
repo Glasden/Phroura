@@ -217,6 +217,7 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 		}
 	}
 	a.tmux = &s
+	a.spawnState.Update(s)
 	a.mu.Lock()
 	a.tmuxStale = false
 	a.mu.Unlock()
@@ -227,6 +228,8 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 		func(name string) bool { return a.terminals[name] != nil || a.creating[name] })
 	a.m.Groups = a.withResumable(a.m.Groups)
 	a.m.Groups = attachHistory(a.m.Groups, a.history, a.serverHome, a.now())
+	// A child that finished in front of the user is no news (DESIGN §9.2).
+	a.editSession(a.m.Shown, func(row *widget.Session) { row.Updated = false })
 	a.showStatuses()
 	a.markPending()
 	a.AfterFrame()

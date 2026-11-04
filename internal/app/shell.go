@@ -296,6 +296,9 @@ func (s *Shell) Connect(target string) {
 		}()
 	}
 	o := s.o.App
+	if s.o.Settings != nil {
+		o.SpawnPresets = s.o.Settings.Snapshot().Presets
+	}
 	o.Host = target
 	o.SetupMemory = view.SetupMemory{}
 	o.SetupMemoryPending = !s.stateLoaded && s.o.StatePath != ""

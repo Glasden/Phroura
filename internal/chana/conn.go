@@ -162,6 +162,14 @@ func (s *session) dispatch(ctx context.Context, req *proto.Request) (any, string
 		return nil, "", proto.Errorf(proto.CodeUnauthorized, "send hello first")
 	}
 	switch req.Method {
+	case proto.MethodAgentSpawn, proto.MethodAgentPresets:
+		if s.a.opts.Spawner == nil {
+			break
+		}
+		if req.Method == proto.MethodAgentSpawn {
+			return s.agentSpawn(ctx, req)
+		}
+		return s.agentPresets(ctx, req)
 	case proto.MethodPing:
 		return proto.PingResult{Time: time.Now().UTC().Format(time.RFC3339)}, "", nil
 	case proto.MethodFileOpen, proto.MethodDiffOpen, proto.MethodFileDownload:
@@ -245,6 +253,8 @@ func (s *session) hello(req *proto.Request) (any, string, error) {
 		method    string
 		available bool
 	}{
+		{proto.MethodAgentSpawn, s.a.opts.Spawner != nil},
+		{proto.MethodAgentPresets, s.a.opts.Spawner != nil},
 		{proto.MethodFileOpen, s.a.opts.FileOpener != nil},
 		{proto.MethodDiffOpen, s.a.opts.DiffOpener != nil},
 		{proto.MethodFileDownload, s.a.opts.Downloader != nil},

@@ -435,7 +435,7 @@ func (a *App) channelOptions(c *connection) chana.Options {
 		SecretStore: func(ctx context.Context, owner *proto.SessionInfo, p proto.SecretRequestParams, in *chana.SecretSubmission) (proto.SecretRequestResult, error) {
 			return a.storeRequestedSecrets(c, ctx, owner, p, in)
 		},
-		Policy:     &a.permissions,
+		Policy: &a.permissions, Spawner: connectionSpawner{a, c}, SpawnState: &a.spawnState,
 		FileOpener: connectionFiles{a, c}, DiffOpener: connectionFiles{a, c}, Downloader: connectionFiles{a, c},
 		Notifier: connectionDisplay{a, c}, Copies: true, AgentTunnels: connectionTunnels{a, c}, Picks: true, Shots: connectionShots{a, c},
 		OnRequest: func(r chana.PendingRequest) { a.presentRequest(c, r) },

@@ -38,6 +38,11 @@ type Resolution struct {
 	Deferred bool
 }
 
+// autoApproved marks the context of a spawn's run that no card approved: what
+// allowed it is a level computed from the situation, which may have changed by
+// then. A card's approval rests on what the user saw instead.
+type autoApproved struct{}
+
 // PendingRequest is immutable presentation data shared with the app. Decide
 // only claims a transition; approved I/O always runs on a channel worker.
 // Closed closes when the card should disappear. Secret input stays open until
@@ -46,6 +51,9 @@ type PendingRequest struct {
 	ID, Kind, Method, Target, GrantKey string
 	// Params is the validated method input, for method-specific card adapters.
 	Size int64 // server file size established before presenting the card
+	// Spawn is the resolved batch; SpawnParentCWD is the verified caller pane.
+	Spawn          []SpawnRow
+	SpawnParentCWD string
 	// Tunnel is the tunnel tunnel.close would close, for its card.
 	Tunnel  *proto.TunnelEntry
 	Params  json.RawMessage
@@ -159,11 +167,17 @@ func (s *session) authorizeWith(ctx context.Context, req *proto.Request, situati
 		}
 		unlock()
 		s.noEvent = true
+		if req.Method == proto.MethodAgentSpawn {
+			ctx = context.WithValue(a.requestCtx, autoApproved{}, true)
+		}
 		return run(ctx, s.session, nil)
 	}
 	if level == Confirm && sessionName(owner) != "" && grantKey != "" && policy.grants[grant{sessionName(owner), req.Method, grantKey}] {
 		unlock()
 		s.noEvent = true
+		if req.Method == proto.MethodAgentSpawn {
+			ctx = a.requestCtx
+		}
 		return run(ctx, s.session, nil)
 	}
 	if a.opts.OnRequest == nil {
@@ -180,7 +194,7 @@ func (s *session) authorizeWith(ctx context.Context, req *proto.Request, situati
 		ttl = a.inputTTL
 	}
 	info := PendingRequest{ID: id, Kind: kind, Method: req.Method,
-		Size: situation.Size, Tunnel: situation.Tunnel, Target: a.safeText(target), GrantKey: grantKey, Params: append(json.RawMessage(nil), req.Params...), Origin: s.origin, Session: s.session, Arrived: now, Expires: now.Add(ttl), Closed: r.cardClosed, Completed: r.done}
+		Size: situation.Size, Tunnel: situation.Tunnel, Spawn: situation.Spawn, SpawnParentCWD: situation.SpawnParentCWD, Target: a.safeText(target), GrantKey: grantKey, Params: append(json.RawMessage(nil), req.Params...), Origin: s.origin, Session: s.session, Arrived: now, Expires: now.Add(ttl), Closed: r.cardClosed, Completed: r.done}
 	info.Decide = func(d Decision) bool {
 		if kind == proto.RequestInput && (d == Allow || d == AllowAlways) {
 			return false

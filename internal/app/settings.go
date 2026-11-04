@@ -285,6 +285,7 @@ func reconnectSettings(s view.Settings) conn.Settings {
 }
 
 func (a *App) syncSettings() {
+	a.syncSpawnSettings()
 	settings := reconnectSettings(a.m.Settings)
 	if a.manager != nil && settings != a.appliedReconnect {
 		a.manager.UpdateSettings(settings)

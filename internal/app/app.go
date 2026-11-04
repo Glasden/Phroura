@@ -17,6 +17,7 @@ import (
 	"phroura/internal/chana"
 	"phroura/internal/conn"
 	"phroura/internal/deploy"
+	"phroura/internal/localsettings"
 	"phroura/internal/proto"
 	"phroura/internal/sshx"
 	"phroura/internal/ui/theme"
@@ -107,6 +108,8 @@ type Page interface {
 }
 
 type Options struct {
+	// SpawnPresets are local settings supplied by Shell; workers use a published copy.
+	SpawnPresets []localsettings.SpawnPreset
 	// Connected runs on the UI thread after the first successful connection.
 	Connected func()
 	// Deploy overrides helper setup. Nil uses embedded builds and BinDir.
@@ -149,6 +152,10 @@ type App struct {
 	setup                        *setupConnection
 	setupMemory                  view.SetupMemory
 	setupMemoryReady             bool
+	spawnState                   chana.SpawnState
+	spawnMu                      sync.Mutex
+	spawnPresets                 []chana.SpawnPreset
+	appliedSpawnAgents           []view.Agent
 	permissions                  chana.Policy
 	permissionCards              map[string]*permissionCard
 	iconLit                      bool // what SetIconLit last showed
@@ -582,6 +589,10 @@ func (a *App) connectionEvent(c *connection, e chana.Event) {
 		}
 		// What a screenshot or a tunnel's call did, it did on the server or
 		// the connection: recorded, though the connection ended since.
+		if e.Method == proto.MethodAgentSpawn {
+			a.spawnEvent(e)
+			return
+		}
 		if e.Method == proto.MethodPreviewScreenshot {
 			a.shotEvent(e)
 			return

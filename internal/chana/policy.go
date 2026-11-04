@@ -28,7 +28,10 @@ type Situation struct {
 	Host  string
 	Owned bool
 	// Tunnel is the tunnel tunnel.close would close: its card shows it.
-	Tunnel *proto.TunnelEntry
+	Tunnel          *proto.TunnelEntry
+	Spawn           []SpawnRow
+	SpawnRouteValid bool
+	SpawnParentCWD  string
 }
 
 type methodPolicy struct {
@@ -40,7 +43,8 @@ type methodPolicy struct {
 var methodPolicies = map[string]methodPolicy{
 	proto.MethodHello: {}, proto.MethodPing: {}, proto.MethodRequestWait: {}, proto.MethodRequestCancel: {},
 	proto.MethodSessionStatus: {Auto, false},
-	proto.MethodPreviewOpen:   {Auto, true}, "preview.screenshot": {Auto, true},
+	proto.MethodAgentSpawn:    {Confirm, false}, proto.MethodAgentPresets: {Auto, false},
+	proto.MethodPreviewOpen: {Auto, true}, "preview.screenshot": {Auto, true},
 	"file.open": {Auto, true}, "diff.open": {Auto, true}, "tunnel.open": {Auto, true},
 	"tunnel.list": {Auto, false}, "tunnel.close": {Auto, false},
 	"secret.request": {Input, false}, "file.pick": {Input, false}, "file.download": {Confirm, false},
@@ -72,6 +76,8 @@ func Configurable() []MethodSetting {
 		{Method: "clipboard.write", Default: Input, Input: true},
 		{Method: "notify", Default: Auto},
 		{Method: "session.status", Default: Auto},
+		{Method: proto.MethodAgentSpawn, Default: Confirm, ConfirmCase: true},
+		{Method: proto.MethodAgentPresets, Default: Auto},
 	}
 }
 
@@ -98,6 +104,25 @@ func EffectiveLevel(method string, situation Situation, setting Level) Level {
 	}
 	if setting != Auto && setting != Confirm {
 		return Disabled
+	}
+	if method == proto.MethodAgentSpawn {
+		result := Auto
+		if len(situation.Spawn) == 0 {
+			return Confirm
+		}
+		for _, row := range situation.Spawn {
+			level := row.Level
+			if level == "" {
+				level = setting
+			}
+			if level == Disabled || level != Auto && level != Confirm {
+				return Disabled
+			}
+			if level == Confirm || !row.SameRepo || !situation.SpawnRouteValid {
+				result = Confirm
+			}
+		}
+		return result
 	}
 	floor := Auto
 	switch method {

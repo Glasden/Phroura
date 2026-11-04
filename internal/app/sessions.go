@@ -47,6 +47,12 @@ func groupSessions(snap proto.TmuxSnapshot, home string, prev []view.Group, offl
 		}
 		g.Sessions = append(g.Sessions, s)
 	}
+	byID := map[string]proto.TmuxSession{}
+	for _, ts := range snap.Sessions {
+		if ts.ID != "" {
+			byID[ts.ID] = ts
+		}
+	}
 	seen := map[string]bool{}
 	for _, ts := range snap.Sessions {
 		if seen[ts.Name] {
@@ -55,10 +61,21 @@ func groupSessions(snap proto.TmuxSnapshot, home string, prev []view.Group, offl
 		seen[ts.Name] = true
 		s := sessionRow(ts)
 		if old, ok := before[ts.Name]; ok {
-			s.Title, s.Updated, s.Unread = old.Title, old.Updated, old.Unread
+			s.Title, s.Unread = old.Title, old.Unread
+			if ts.Spawn == nil || old.Child != "" && old.State == s.State {
+				s.Updated = old.Updated
+			} else {
+				s.Updated = s.Updated || old.Updated
+			}
 		}
 		s.Offline = offline
 		dir := path.Clean(cmp.Or(ts.Path, "/"))
+		if ts.Spawn != nil {
+			if parent, ok := byID[ts.Spawn.Parent]; ok && parent.ID != ts.ID {
+				s.Parent = parent.Name
+				dir = path.Clean(cmp.Or(parent.Path, "/"))
+			}
+		}
 		add(view.Group{Project: projectName(dir, home), Dir: dir}, s)
 	}
 	for name, s := range before {
@@ -72,7 +89,7 @@ func groupSessions(snap proto.TmuxSnapshot, home string, prev []view.Group, offl
 	})
 	out := make([]view.Group, len(groups))
 	for i, g := range groups {
-		slices.SortFunc(g.Sessions, func(a, b widget.Session) int { return compareNames(a.Name, b.Name) })
+		slices.SortFunc(g.Sessions, compareSessionRows)
 		out[i] = *g
 	}
 	return out
@@ -93,6 +110,27 @@ func sessionRow(ts proto.TmuxSession) widget.Session {
 		// Until hooks report its state (protocol §5.5 session.status), an
 		// agent shows as idle.
 		s.Icon, s.State, s.Status = agentIcon(agent.Kind), widget.SessionIdle, agentName(agent.Kind)
+	}
+	if ts.Spawn != nil {
+		s.Child, s.Created = ts.Spawn.Name, ts.Created
+		switch ts.Spawn.State {
+		case proto.SpawnStateStarting, proto.SpawnStateRunning:
+			s.State = widget.SessionRunning
+		case proto.SpawnStateWaiting:
+			s.State = widget.SessionWaiting
+		case proto.SpawnStateExited:
+			s.State, s.Updated = widget.SessionIdle, true
+		case proto.SpawnStateFailed:
+			s.State = widget.SessionError
+		default:
+			s.State = widget.SessionIdle
+		}
+		if ts.Spawn.Reason == proto.SpawnReasonChildError || ts.Spawn.Reason == proto.SpawnReasonTurnFailed {
+			s.State = widget.SessionError
+		}
+		if ts.Spawn.Reason == proto.SpawnReasonNoSignal {
+			s.State = widget.SessionWaiting
+		}
 	}
 	return s
 }
@@ -248,27 +286,43 @@ func (r *sessionRoutes) resolve(o proto.Origin) *proto.SessionInfo {
 	return &found
 }
 
-// compareNames orders session names with their trailing numbers as
-// numbers: ph-web-2 before ph-web-10.
+// compareNames orders session names with their trailing numbers as numbers:
+// ph-web-2 before ph-web-10. A total order whatever the names are, which a sort
+// needs: only the same prefix gets to compare numbers, and only the same name
+// compares equal, so ph-web-1 and ph-web-01 have their place too.
 func compareNames(a, b string) int {
-	sa, na, oka := splitNumber(a)
-	sb, nb, okb := splitNumber(b)
-	if oka && okb && sa == sb {
-		return cmp.Compare(na, nb)
-	}
-	return cmp.Compare(a, b)
+	sa, na := splitNumber(a)
+	sb, nb := splitNumber(b)
+	return cmp.Or(cmp.Compare(sa, sb), cmp.Compare(na, nb), cmp.Compare(a, b))
 }
 
-// splitNumber splits s into what precedes its trailing decimal number and
-// the number.
-func splitNumber(s string) (string, int, bool) {
+// splitNumber splits s into what precedes its trailing decimal number and the
+// number, -1 for none.
+func splitNumber(s string) (string, int) {
 	i := len(s)
 	for i > 0 && s[i-1] >= '0' && s[i-1] <= '9' {
 		i--
 	}
 	if i == len(s) || len(s)-i > 9 {
-		return s, 0, false
+		return s, -1
 	}
 	n, _ := strconv.Atoi(s[i:])
-	return s[:i], n, true
+	return s[:i], n
+}
+
+// compareSessionRows keeps children immediately after their living parent,
+// including when resumable rows are merged into an existing group.
+func compareSessionRows(a, b widget.Session) int {
+	rootA, rootB := cmp.Or(a.Parent, a.Name), cmp.Or(b.Parent, b.Name)
+	if rootA != rootB {
+		return compareNames(rootA, rootB)
+	}
+	if a.Parent == "" && b.Parent != "" {
+		return -1
+	}
+	if a.Parent != "" && b.Parent == "" {
+		return 1
+	}
+	// In the order they started. Those of one second, a batch, by what the row shows.
+	return cmp.Or(cmp.Compare(a.Created, b.Created), compareNames(cmp.Or(a.Child, a.Name), cmp.Or(b.Child, b.Name)), compareNames(a.Name, b.Name))
 }

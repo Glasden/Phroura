@@ -23,7 +23,8 @@ type resumableSession struct {
 // noteVanished remembers as resumable the sessions of the last snapshot
 // that next lacks, by name, whose agent's conversation a status named,
 // unless the user closed them (DESIGN §9.2): a session closed on purpose
-// leaves its conversation to the history. changes maps the sessions of
+// leaves its conversation to the history. A parent agent's child leaves none:
+// its conversation is the parent's to continue. changes maps the sessions of
 // the last snapshot that next renamed or lacks, as applyTmux finds them.
 // A session of next takes its name back from a resumable row. UI thread.
 func (a *App) noteVanished(next proto.TmuxSnapshot, changes map[string]string) {
@@ -48,7 +49,7 @@ func (a *App) noteVanished(next proto.TmuxSnapshot, changes map[string]string) {
 			continue
 		}
 		st, ok := a.statuses[name]
-		if !ok || st.id == "" || !proto.ValidAgentSessionID(st.id) {
+		if !ok || st.id == "" || !proto.ValidAgentSessionID(st.id) || old.Spawn != nil {
 			continue
 		}
 		ag := a.agent(st.kind)
@@ -115,7 +116,7 @@ func (a *App) withResumable(groups []view.Group) []view.Group {
 				gi = len(out) - 1
 			}
 			out[gi].Sessions = append(out[gi].Sessions, row)
-			slices.SortFunc(out[gi].Sessions, func(a, b widget.Session) int { return compareNames(a.Name, b.Name) })
+			slices.SortFunc(out[gi].Sessions, compareSessionRows)
 		}
 		g := &out[gi]
 		if g.Resumes == nil {

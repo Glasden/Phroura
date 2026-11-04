@@ -55,6 +55,8 @@ type Options struct {
 	Tunnels     Tunnels // required when Previewer is set
 	// AgentTunnels offers tunnel.open, tunnel.list and tunnel.close.
 	AgentTunnels AgentTunnels
+	Spawner      Spawner
+	SpawnState   *SpawnState
 	// Picks offers file.pick, with OnRequest: the card of its request
 	// uploads what the user chose, then submits a proto.FilePickResult,
 	// or a *proto.Error to end the request with.
@@ -94,6 +96,16 @@ type Event struct {
 	Files   *FileEvent
 	Preview *PreviewEvent
 	Tunnel  *TunnelEvent
+	Spawn   *SpawnEvent
+}
+
+// SpawnEvent is what an agent.spawn started: display names and how many
+// failed, never a prompt or a command.
+type SpawnEvent struct {
+	Started []string
+	Failed  int
+	// Reason is the first failure's protocol reason.
+	Reason string
 }
 
 // PreviewEvent describes decoded preview.open params, including failed requests.
@@ -165,6 +177,9 @@ type Channel struct {
 
 // newChannel returns a channel that is not listening yet.
 func newChannel(opts Options, token string) *Channel {
+	if opts.SpawnState == nil {
+		opts.SpawnState = &SpawnState{}
+	}
 	if opts.Policy == nil {
 		opts.Policy = &Policy{}
 	}

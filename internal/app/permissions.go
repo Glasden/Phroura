@@ -43,6 +43,9 @@ func (a *App) presentRequest(c *connection, r chana.PendingRequest) {
 		a.permissionCards[r.ID] = card
 		model := permissionSubject(r)
 		model.ID, model.Dir, model.Arrived, model.Expires = r.ID, r.Origin.CWD, r.Arrived, r.Expires
+		if r.Method == proto.MethodAgentSpawn {
+			model.Dir = r.SpawnParentCWD
+		}
 		owner := r.Session
 		if r.CurrentSession != nil {
 			owner = r.CurrentSession()
@@ -119,6 +122,9 @@ func (a *App) presentRequest(c *connection, r chana.PendingRequest) {
 // permissionSubject is the method-specific card adapter; lifecycle code above
 // also handles input cards without knowing their fields or submission values.
 func permissionSubject(r chana.PendingRequest) view.Request {
+	if r.Method == proto.MethodAgentSpawn {
+		return spawnSubject(r)
+	}
 	if r.Method == proto.MethodSecretRequest {
 		return secretSubject(r)
 	}
@@ -242,6 +248,7 @@ func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user boo
 		subject.Target = activityURL(subject.Target)
 		model.Confirm = &subject
 	}
+	model.Confirm = redactSpawnConfirm(model.Confirm)
 	now := a.now()
 	if model.Secret != nil {
 		names := make([]string, len(model.Secret.Names))

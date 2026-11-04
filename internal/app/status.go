@@ -94,6 +94,9 @@ func (a *App) applyStatus(s chana.Status) {
 	if p.State == proto.StateEnded {
 		delete(a.statuses, name)
 		a.editSession(name, func(row *widget.Session) {
+			if row.Child != "" {
+				return
+			}
 			if row.State != widget.SessionPending {
 				row.State = widget.SessionShell
 			}
@@ -149,7 +152,7 @@ func (a *App) applyStatus(s chana.Status) {
 	finished := p.State == proto.StateIdle && (p.TurnEnd || had && prev.state == proto.StateRunning)
 	a.editSession(name, func(row *widget.Session) {
 		a.showStatus(row, st)
-		if finished && name != a.m.Shown {
+		if finished && row.Child == "" && name != a.m.Shown {
 			row.Updated = true
 		}
 	})
@@ -164,6 +167,9 @@ func (a *App) applyStatus(s chana.Status) {
 // showStatus puts st into row, a pending request of Phroura's own staying
 // the marker shown.
 func (a *App) showStatus(row *widget.Session, st agentStatus) {
+	if row.Child != "" {
+		return
+	}
 	if st.kind != "" {
 		row.Icon = view.AgentInfoOf(st.kind).Icon
 	}

@@ -120,3 +120,19 @@ func TestIdleSince(t *testing.T) {
 		t.Fatalf("running: %+v", r)
 	}
 }
+
+// A child that goes leaves no row to resume, however it went: its conversation is
+// its parent's to continue (--resume), and rows would pile up with each delegation.
+func TestSpawnChildLeavesNoResumableRow(t *testing.T) {
+	claude := window(true, pane("%1", "claude", "claude", true))
+	child := tmuxSession("ph-work-1", "/home/u/work", 0, claude)
+	child.Spawn = &proto.TmuxSpawn{ID: "sp_0123456789abcdef", Parent: "$9", Name: "auth", State: proto.SpawnStateRunning}
+	a, p := serveApp(t, &fakeServe{snapshot: proto.TmuxSnapshot{Socket: "/tmux", Sessions: []proto.TmuxSession{child}}})
+	until(t, p.drain, func() bool { return a.hasRow("ph-work-1") })
+	a.applyStatus(status("ph-work-1", proto.StateIdle, "claude", "c-work"))
+	a.applyTmux(proto.TmuxSnapshot{Socket: "/tmux"})
+	p.drain()
+	if len(a.resumable) != 0 || len(a.m.Groups) != 0 {
+		t.Fatalf("resumable %v, groups %+v", a.resumable, a.m.Groups)
+	}
+}

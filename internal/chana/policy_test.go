@@ -17,6 +17,7 @@ func TestPermissionLevelsAndFloors(t *testing.T) {
 		{"file.open", Auto, Auto, Auto}, {"diff.open", Auto, Auto, Auto}, {"tunnel.open", Auto, Confirm, Confirm},
 		{"tunnel.list", Auto, Auto, Auto}, {"tunnel.close", Auto, Confirm, Auto},
 		{"secret.request", Input, Input, Input}, {"file.pick", Input, Input, Input}, {"file.download", Confirm, Confirm, Confirm},
+		{"agent.spawn", Confirm, Confirm, Confirm}, {"agent.presets", Auto, Auto, Auto},
 		{"clipboard.write", Input, Input, Input}, {"notify", Auto, Auto, Auto}, {"session.status", Auto, Auto, Auto},
 	} {
 		t.Run(tc.method, func(t *testing.T) {
@@ -48,7 +49,7 @@ func TestPermissionLevelsAndFloors(t *testing.T) {
 			}
 		})
 	}
-	if len(methodPolicies) != 17 {
+	if len(methodPolicies) != 19 {
 		t.Fatal("update the independent method table")
 	}
 	if EffectiveLevel("new.undeclared", Situation{}, Auto) != Disabled {
