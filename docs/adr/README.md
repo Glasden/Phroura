@@ -27,5 +27,5 @@
 | [0012](0012-unknown-host-key.md) | 未知主机密钥：用户发起的首次连接弹确认框，信任后按 OpenSSH 格式追加进 known_hosts；`StrictHostKeyChecking yes` 的主机不问；已变更的密钥永不放行 | 已采纳 |
 | [0013](0013-terminal-search-tmux.md) | 终端搜索在 tmux 的 copy-mode 里做（`tmux.search`），因为备用屏上插件只搜得到当前屏；普通 shell 仍用插件的搜索；去掉大小写开关 | 已采纳 |
 | [0014](0014-right-pane-auto-show.md) | 右栏自动显示项目文件夹和变更（两个开关，默认开）：不动焦点和布局，只在用户没有主动选中别的内容时切换标签，一段改动只显示一次；差异视图跟随会话的工作目录，`git.worktrees` 列出并切换 worktree | 已采纳 |
-| [0015](0015-pane-groups.md) | 分屏用窗格组：分割树的叶子是一组会话，每组一条标签条、一个显示中的成员，窄时收成图标，不做组里套组；一个窗格一个 tmux session；成员都有 PTY，超出 `MaxSessions` 显示名额不足而不是已结束 | 待验证（S6） |
+| [0015](0015-pane-groups.md) | 分屏用窗格组：分割树的叶子是一组会话，每组一条标签条、一个显示中的成员，窄时收成图标，不做组里套组；一个窗格一个 tmux session；成员都有 PTY，超出 `MaxSessions` 显示名额不足而不是已结束；硬下限 48×16 | 已采纳 |
 | [0016](0016-agent-spawn.md) | `phroura spawn`：启动走通道 A 和卡片，等结果用只读服务器文件的 `join`；启动命令只来自本机预设，`exec` 和 `tui` 两种模式；默认确认、可按预设免确认；默认不改布局，用户打开开关才自动并排；核心不认 kind，调用规则归用户的 skill | 已采纳 |
