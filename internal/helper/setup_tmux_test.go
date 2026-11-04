@@ -152,7 +152,7 @@ func TestSetupTmuxFiles(t *testing.T) {
 			case "no-server":
 				setupTestWrite(t, path.Join(fakeTmuxRoot(t, env), "no-server"), "")
 			case "user":
-				before = "set -s extended-keys always\nset -as terminal-features 'xterm*:RGB:extkeys'\nset-option -gq allow-passthrough all\nset -g set-clipboard on\nset -g focus-events on\n"
+				before = "set -s extended-keys always\nset -as terminal-features 'xterm*:RGB:extkeys'\nset-option -gq allow-passthrough all\nset -g set-clipboard on\nset -g focus-events on\nset -g mouse on\n"
 				want = before
 			case "check", "dry-run":
 				args = []string{"--" + kind}
@@ -184,7 +184,7 @@ func TestSetupTmuxFiles(t *testing.T) {
 				t.Fatalf("%d %+v", code, item)
 			}
 			if kind == "check" || kind == "dry-run" {
-				if item.Status != proto.SetupMissing || item.Action != proto.SetupCreate || item.Changed || len(item.Options) != 5 {
+				if item.Status != proto.SetupMissing || item.Action != proto.SetupCreate || item.Changed || len(item.Options) != 6 {
 					t.Fatal(item)
 				}
 				if _, err := os.Stat(target); !os.IsNotExist(err) {
@@ -225,6 +225,7 @@ func TestSetupTmuxConflictAndErrors(t *testing.T) {
 	}{
 		{"off", "set -g set-clipboard off\n", proto.SetupConflict, []string{"set-clipboard"}},
 		{"unset", "set-option -gqu focus-events\n", proto.SetupConflict, []string{"focus-events"}},
+		{"mouse off", "set -g mouse off\n", proto.SetupConflict, []string{"mouse"}},
 		{"mixed", "set -s extended-keys off\nset -g allow-passthrough off\n", proto.SetupConflict, []string{"extended-keys", "allow-passthrough"}},
 		{"unpaired", tmuxSetupBegin + "\n", proto.SetupError, []string{}},
 		{"inline-marker", "prefix " + tmuxSetupBegin + "\n" + tmuxSetupEnd + "\n", proto.SetupError, []string{}},
@@ -505,7 +506,7 @@ func TestSetupTmuxDevelopmentVersions(t *testing.T) {
 			_, env := setupFakeTmux(t)
 			setupTestWrite(t, path.Join(fakeTmuxRoot(t, env), "version"), version+"\n")
 			code, item := runTmuxSetup(t, env, "--check")
-			if code != 0 || item.Status != proto.SetupMissing || len(item.Options) != 5 {
+			if code != 0 || item.Status != proto.SetupMissing || len(item.Options) != 6 {
 				t.Fatal(code, item)
 			}
 		})

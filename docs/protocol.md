@@ -1182,7 +1182,7 @@ phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--age
 
 **tmux 目标**（`--tmux`，ADR-0007）：配置文件依次选已存在的 `~/.tmux.conf`、`$XDG_CONFIG_HOME/tmux/tmux.conf`（变量非空且为绝对路径）、`~/.config/tmux/tmux.conf`；都不存在则新建 `~/.tmux.conf`。再经 LookPath 找 tmux，读 `tmux -V`。未安装时 `skipped`，message 为 `tmux not installed`，path 为选中的已存在的配置文件（都不存在时为 `""`）；`tmux next-3.5` 这类版本去掉 `next-` 后解析，`tmux master` 视为满足要求，其他不可解析版本为 error。版本早于 3.3 时 `skipped`，message 为 `tmux 3.3 or later required`，不写文件。tmux 目标都带 `running`（布尔）：tmux 的服务器在运行（按下面读有效值的规则判断；未安装、版本太旧为 false）。读取和写入前生成的新内容上限均为 1 MiB，超过为 error（`target file exceeds size limit`），不写。写入沿用上面的符号链接、原子 rename 和权限规则。
 
-推荐配置和标记块固定为（5 行与终端展示共用 proto 的定义）：
+推荐配置和标记块固定为（6 行与终端展示共用 proto 的定义）：
 
 ```tmux
 # phroura:begin
@@ -1192,15 +1192,17 @@ set -as terminal-features 'xterm*:extkeys'
 set -g allow-passthrough on
 set -g set-clipboard on
 set -g focus-events on
+set -g mouse on
 # phroura:end
 ```
 
 - 标记必须各占一行，成对、唯一且顺序正确，否则 error、不写；块内容完全一致才就绪，不同则过期。追加时与原文空一行，替换范围从 begin 标记文字的起点到 end 标记文字的终点，行首空白及 end 后的空白、CRLF 均留在块外，逐字节保留。
 - 冲突只解析本文件块外的语句，不跟 source-file、不解释 if-shell。反斜杠结尾的行先与下一行拼接；分词支持单双引号（保留引号内空白、去掉引号），引号外以 `#` 开头的词及其后是注释。识别 `set`、`set-option`、`setw`、`set-window-option`。选项前以 `-` 开头的 flag 逐字符解析：`t` 带目标参数（`-t X` 消费下一词，`-tX` 不消费），`u` 恢复默认，`a` 追加，其余无参数；`--` 结束 flag。选项名取 `[` 前的部分，支持带引号及数组下标。
-- extended-keys 兼容 on/always，allow-passthrough 兼容 on/all，set-clipboard、focus-events 仅兼容 on；块外任何位置的不兼容值或 unset 都为冲突，兼容语句算用户已提供。
+- `mouse on` 是为了滚轮（2026-11-04 实测 tmux 3.4、Claude Code 2.1.318、Codex 0.162.1）：不开时外层终端在 tmux 的备用屏上把滚轮变成方向键，agent 的输入框空着时翻的是输入历史，输出回看不了；开了之后全屏接管鼠标的程序（Claude Code）自己滚动，其余的（Codex、shell）由 tmux 进 copy-mode 回看。代价：拖选走 tmux 的选区（经 `set-clipboard` 写进剪贴板），右键是 tmux 的菜单，都是按住 Shift 才轮到终端；Ctrl+点击不受影响。
+- extended-keys 兼容 on/always，allow-passthrough 兼容 on/all，set-clipboard、focus-events、mouse 仅兼容 on；块外任何位置的不兼容值或 unset 都为冲突，兼容语句算用户已提供。
 - terminal-features 按语句顺序求值：unset 清为 false；带下标或 append 将原状态与值是否包含 xterm*+extkeys 做逻辑或；其余 set 替换整个数组，状态仅取决于新值。无标记块时从 false 遍历全文件，最终为 true 才算用户已提供。有标记块时忽略块前的状态，从 true 遍历块后的语句，最终为 false 则该选项为冲突（替换块仍无法生效），不写不 set。
 - 用默认 socket（`-L default`）的 `show-options` 读有效值；show-options、set-option 参数均以 `-L default` 开头，避免继承的 `$TMUX` 选中其他 socket（仍按 `TMUX_TMPDIR` 找目录）；`-V` 无需指定 socket。仅输出含 `no server running`，或同时含 `error connecting to` 和 `No such file or directory` / `Connection refused` 时视为未运行；其他错误（如 Permission denied）和 5 秒内没有返回都为 error，message 为 `could not read running tmux options`。extended-keys、terminal-features 用 `-s`；其余先 `-g`，读不到再 `-s`。兼容值同上，terminal-features 必须有模式为 xterm* 且含 extkeys 的项（模式与特性、各特性之间以冒号分隔）。
-- 冲突优先为 conflict、action none，options 为冲突选项；否则文件的五项就绪且服务器未运行或有效值全部兼容为 ok。文件尚缺项为 missing（文件不存在 action create，否则 update），块过期为 outdated/update；文件就绪但运行值缺项也为 outdated/update。missing/outdated 的 options 为文件或运行值缺失的选项；其余为空数组。
+- 冲突优先为 conflict、action none，options 为冲突选项；否则文件的六项就绪且服务器未运行或有效值全部兼容为 ok。文件尚缺项为 missing（文件不存在 action create，否则 update），块过期为 outdated/update；文件就绪但运行值缺项也为 outdated/update。missing/outdated 的 options 为文件或运行值缺失的选项；其余为空数组。
 - apply 只处理 missing/outdated：块未就绪时追加或替换，随后仅对运行服务器中缺失的项逐条执行相应的 `set-option`（与配置的 scope、flag、值一致）；terminal-features 已有 xterm*:extkeys 时绝不重复追加；tmux 只在客户端挂载时读它，已挂载的客户端要重新挂载才有扩展按键，有效值检查看的是服务器选项，不看各客户端。不 source 整个文件。最后重新检查生成报告，changed 表示写过文件或执行过 set。set 失败为 error，message 固定为 `could not apply to the running tmux server`，保留已写文件。check/dry-run 不写也不 set。所有诊断都是固定英文短句，不含文件内容或 tmux 输出。conflict/error 退出 1，skipped 退出 0。
 
 **撤销**（`--remove`，ADR-0010）：只删 Phroura 写的内容，不还原备份，不写新内容；上面写入的规则（临时文件再 rename、rename 前的比较、权限位、符号链接、1 MiB 上限、各文件独立执行、`--expect`）照旧。"是不是 Phroura 写的"只靠比对固定内容判断，服务器上不另存记录。撤销的结果只由下面的规则决定，写入方向的前置条件不挡它：Codex 关掉了 hooks、`hooks.json` 顶层有别的键、tmux 块外有冲突或读不懂的语句、tmux 没装或版本太旧，都照样撤销。
@@ -1264,7 +1266,7 @@ set -g focus-events on
 tmux 还没写入、服务器在运行，写入会追加标记块并执行三条 set：
 
 ```json
-{"mode":"check","targets":[{"agent":"","kind":"tmux","path":"/home/u/.tmux.conf","status":"missing","action":"update","changed":false,"message":"configuration missing","options":["extended-keys","terminal-features","focus-events"],"running":true,"add":[{"op":"insert","line":69,"text":"# phroura:begin\n# Managed by phroura setup; this block is replaced on update.\nset -s extended-keys on\nset -as terminal-features 'xterm*:extkeys'\nset -g allow-passthrough on\nset -g set-clipboard on\nset -g focus-events on\n# phroura:end\n"},{"op":"run","text":"tmux set-option -s extended-keys on"},{"op":"run","text":"tmux set-option -as terminal-features 'xterm*:extkeys'"},{"op":"run","text":"tmux set-option -g focus-events on"}],"remove":[]}]}
+{"mode":"check","targets":[{"agent":"","kind":"tmux","path":"/home/u/.tmux.conf","status":"missing","action":"update","changed":false,"message":"configuration missing","options":["extended-keys","terminal-features","focus-events"],"running":true,"add":[{"op":"insert","line":69,"text":"# phroura:begin\n# Managed by phroura setup; this block is replaced on update.\nset -s extended-keys on\nset -as terminal-features 'xterm*:extkeys'\nset -g allow-passthrough on\nset -g set-clipboard on\nset -g focus-events on\nset -g mouse on\n# phroura:end\n"},{"op":"run","text":"tmux set-option -s extended-keys on"},{"op":"run","text":"tmux set-option -as terminal-features 'xterm*:extkeys'"},{"op":"run","text":"tmux set-option -g focus-events on"}],"remove":[]}]}
 ```
 
 默认执行，stdout 为每个目标一行简短英文。`--check` 只检查状态；`--dry-run` 同样不写，报告将创建/更新的文件；`--remove` 撤销。`--no-hooks` 排除 hook、notify、pi 扩展和 Codex 规则目标，`--no-docs` 排除说明目标，不输出它们的条目。目标按 Claude 参数顺序（hook、说明）、Codex（hooks、notify、规则、说明）、pi（扩展、说明）输出；缺少目录只输出一条 `kind: "directory"`；然后是 PATH（`.bashrc`、`.zshrc`），tmux 目标最后输出。
@@ -1278,7 +1280,7 @@ tmux 还没写入、服务器在运行，写入会追加标记块并执行三条
 tmux 目标的 agent 为空、kind 为 tmux，path 为配置绝对路径（没有已存在的配置文件且 tmux 不可用时为空），都带 `running`；仅此目标携带可选字段 options，出现时必须是 JSON 数组（不接受 null，非 tmux 目标不能带此字段），数组元素只可能为 extended-keys、terminal-features、allow-passthrough、set-clipboard、focus-events，不重复。另一个候选配置文件里也有块的，那个文件单独一个 tmux 目标，排在写入的目标之后：撤销的报告里它和写入的目标一样处理；check 和 dry-run 里它的状态为 `ok`、action `none`、message `another configuration file`、options 为空数组、`add` 为空，`remove` 照常算（界面靠它提供撤销；tmux 只读第一个存在的候选文件，这个块并不生效）。新增可选字段不升协议版本。例如：
 
 ```json
-{"mode":"check","targets":[{"agent":"","kind":"tmux","path":"/home/u/.tmux.conf","status":"missing","action":"create","changed":false,"message":"file missing","options":["extended-keys","terminal-features","allow-passthrough","set-clipboard","focus-events"],"running":false,"add":[{"op":"create","text":"# phroura:begin\n# Managed by phroura setup; this block is replaced on update.\nset -s extended-keys on\nset -as terminal-features 'xterm*:extkeys'\nset -g allow-passthrough on\nset -g set-clipboard on\nset -g focus-events on\n# phroura:end\n"}],"remove":[]}]}
+{"mode":"check","targets":[{"agent":"","kind":"tmux","path":"/home/u/.tmux.conf","status":"missing","action":"create","changed":false,"message":"file missing","options":["extended-keys","terminal-features","allow-passthrough","set-clipboard","focus-events","mouse"],"running":false,"add":[{"op":"create","text":"# phroura:begin\n# Managed by phroura setup; this block is replaced on update.\nset -s extended-keys on\nset -as terminal-features 'xterm*:extkeys'\nset -g allow-passthrough on\nset -g set-clipboard on\nset -g focus-events on\nset -g mouse on\n# phroura:end\n"}],"remove":[]}]}
 ```
 
 Codex 的三个目标，`hooks.json` 已是最新但还没在 Codex 里批准。撤销会删掉 `SessionStart` 里的组；`Stop` 里 Phroura 的组后面还有用户自己的组，留着不动（`hooks.json` 只列这两项）：

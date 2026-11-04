@@ -244,6 +244,7 @@ var TmuxRecommended = []TmuxOption{
 	{"allow-passthrough", "-g", "on"},
 	{"set-clipboard", "-g", "on"},
 	{"focus-events", "-g", "on"},
+	{"mouse", "-g", "on"},
 }
 
 func TmuxRecommendedConfig() string {

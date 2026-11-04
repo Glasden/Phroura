@@ -68,7 +68,7 @@ func TestSetupReportRequiresFields(t *testing.T) {
 	}
 }
 
-const setupTmuxReportVector = `{"mode":"check","targets":[{"agent":"","kind":"tmux","path":"/home/u/.tmux.conf","status":"missing","action":"create","changed":false,"message":"file missing","options":["extended-keys","terminal-features","allow-passthrough","set-clipboard","focus-events"],"running":false,"add":[{"op":"create","text":"# phroura:begin\n# Managed by phroura setup; this block is replaced on update.\nset -s extended-keys on\nset -as terminal-features 'xterm*:extkeys'\nset -g allow-passthrough on\nset -g set-clipboard on\nset -g focus-events on\n# phroura:end\n"}],"remove":[]}]}`
+const setupTmuxReportVector = `{"mode":"check","targets":[{"agent":"","kind":"tmux","path":"/home/u/.tmux.conf","status":"missing","action":"create","changed":false,"message":"file missing","options":["extended-keys","terminal-features","allow-passthrough","set-clipboard","focus-events","mouse"],"running":false,"add":[{"op":"create","text":"# phroura:begin\n# Managed by phroura setup; this block is replaced on update.\nset -s extended-keys on\nset -as terminal-features 'xterm*:extkeys'\nset -g allow-passthrough on\nset -g set-clipboard on\nset -g focus-events on\nset -g mouse on\n# phroura:end\n"}],"remove":[]}]}`
 
 func TestSetupTmuxReportVector(t *testing.T) {
 	doc, err := os.ReadFile("../../docs/protocol.md")
@@ -79,7 +79,7 @@ func TestSetupTmuxReportVector(t *testing.T) {
 	if err := json.Unmarshal([]byte(setupTmuxReportVector), &r); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Targets) != 1 || r.Targets[0].Kind != SetupTmux || !ValidTmuxOptions(r.Targets[0].Options) || len(r.Targets[0].Options) != 5 {
+	if len(r.Targets) != 1 || r.Targets[0].Kind != SetupTmux || !ValidTmuxOptions(r.Targets[0].Options) || len(r.Targets[0].Options) != 6 {
 		t.Fatal(r)
 	}
 	b, err := setupVectorEncode(r)
@@ -154,7 +154,7 @@ func TestSetupPreviewVectors(t *testing.T) {
 	for _, vector := range []string{
 		`{"mode":"check","targets":[{"agent":"","kind":"path","path":"/home/u/.bashrc","status":"missing","action":"update","changed":false,"message":"configuration missing","add":[{"op":"insert","line":213,"text":"# >>> phroura >>>\nexport PATH=\"$HOME/.phroura/bin:$PATH\"\n# <<< phroura <<<\n"}],"remove":[]},{"agent":"","kind":"path","path":"/home/u/.zshrc","status":"skipped","action":"none","changed":false,"message":"file missing","add":[],"remove":[]}]}`,
 		`{"mode":"check","targets":[{"agent":"claude","kind":"hooks","path":"/home/u/.claude/settings.json","status":"ok","action":"none","changed":false,"message":"already configured","add":[],"remove":[{"op":"delete","line":14,"lines":10,"pointer":"/hooks/SessionStart","text":"[\n  {\n    \"hooks\": [\n      {\n        \"type\": \"command\",\n        \"command\": \"$HOME/.phroura/bin/phroura hook claude\"\n      }\n    ]\n  }\n]"},{"op":"delete","line":31,"lines":8,"pointer":"/hooks/Stop/1","text":"{\n  \"hooks\": [\n    {\n      \"type\": \"command\",\n      \"command\": \"$HOME/.phroura/bin/phroura hook claude\"\n    }\n  ]\n}"}]},{"agent":"claude","kind":"docs","path":"/home/u/.claude/skills/phroura/SKILL.md","status":"ok","action":"none","changed":false,"message":"already configured","add":[],"remove":[{"op":"remove","lines":21,"text":"…SKILL.md 的全文…"},{"op":"rmdir","path":"/home/u/.claude/skills/phroura"},{"op":"rmdir","path":"/home/u/.claude/skills"}]}]}`,
-		`{"mode":"check","targets":[{"agent":"","kind":"tmux","path":"/home/u/.tmux.conf","status":"missing","action":"update","changed":false,"message":"configuration missing","options":["extended-keys","terminal-features","focus-events"],"running":true,"add":[{"op":"insert","line":69,"text":"# phroura:begin\n# Managed by phroura setup; this block is replaced on update.\nset -s extended-keys on\nset -as terminal-features 'xterm*:extkeys'\nset -g allow-passthrough on\nset -g set-clipboard on\nset -g focus-events on\n# phroura:end\n"},{"op":"run","text":"tmux set-option -s extended-keys on"},{"op":"run","text":"tmux set-option -as terminal-features 'xterm*:extkeys'"},{"op":"run","text":"tmux set-option -g focus-events on"}],"remove":[]}]}`,
+		`{"mode":"check","targets":[{"agent":"","kind":"tmux","path":"/home/u/.tmux.conf","status":"missing","action":"update","changed":false,"message":"configuration missing","options":["extended-keys","terminal-features","focus-events"],"running":true,"add":[{"op":"insert","line":69,"text":"# phroura:begin\n# Managed by phroura setup; this block is replaced on update.\nset -s extended-keys on\nset -as terminal-features 'xterm*:extkeys'\nset -g allow-passthrough on\nset -g set-clipboard on\nset -g focus-events on\nset -g mouse on\n# phroura:end\n"},{"op":"run","text":"tmux set-option -s extended-keys on"},{"op":"run","text":"tmux set-option -as terminal-features 'xterm*:extkeys'"},{"op":"run","text":"tmux set-option -g focus-events on"}],"remove":[]}]}`,
 	} {
 		if !strings.Contains(string(doc), vector) {
 			t.Fatal("vector absent from protocol")
