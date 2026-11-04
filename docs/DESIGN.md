@@ -215,6 +215,7 @@
 | 位置 | 用法 |
 |---|---|
 | 左栏会话行，等待确认时 | 行尾的状态点用 `AccentDot`，带不带扩散的环见 §9.2 |
+| 左栏子会话行，`no_signal` 时 | 行尾的状态点用 `AccentDot`，不带环：子 agent 多半卡在启动对话框上，要用户去窗格里看（ADR-0016） |
 | 确认卡片、隐私输入卡片、选择文件卡片 | 1 px 描边是 `Accent` 42%；卡片标题行用 `AccentInk` |
 | 中栏标签，所属会话在等待时 | 标签名前的小圆点（`AccentDot`） |
 | 动态条 | 待处理数量 |
@@ -470,13 +471,13 @@ mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Se
 一行高 32（`Height.Field`），只有一行文字：16 号的 agent 标志、会话标题、行尾的状态标记、"更多"按钮（…）。选中的行叠加 `StateActive`。左栏只回答"有哪些会话、哪个要我处理"，所以不放 agent 的状态文字：被拿掉的信息放进行的 tooltip，悬停或键盘聚焦时出现；在等什么本来就写在动态抽屉的卡片上（§3）。
 
 - **标志**：Claude Code 用 `claude`，Codex 用 `openai`，pi 用 `pi`，普通 shell 和 agent 已结束的会话用 `square-terminal`，认不出的 agent 用 `bot`（§7.1）。颜色 `TextSecondary`，选中和悬停的行用 `Text`。
-- **标题**：按顺序取第一个有的：用户改过的名字；会话里 agent 对话的标题（第一条用户消息，截到 80 字符，protocol §6.7；经 hook 上报的 `agent.sessionId` 找到对应的记录）；tmux 会话名。`Body` 字号，选中的行字重 500。
+- **标题**：按顺序取第一个有的：用户改过的名字；会话里 agent 对话的标题（第一条用户消息，截到 80 字符，protocol §6.7；经 hook 上报的 `agent.sessionId` 找到对应的记录）；子 agent 的显示名（protocol §6.5 的 `spawn.name`）；tmux 会话名。`Body` 字号，选中的行字重 500。
 - **状态标记**：行尾留一格 16×16，按优先级只显示一个：
 
 | 优先级 | 情况 | 来源 | 标记 |
 |---|---|---|---|
 | 1 | 有待处理请求 | Phroura 自己的待处理请求（confirm 级、input 级） | `AccentDot` 加扩散环 |
-| 2 | agent 在等你 | `session.status` 为 waiting（hook 上报，比如 Claude Code 在终端里请求权限） | `AccentDot`，不带环 |
+| 2 | agent 在等你 | `session.status` 为 waiting（hook 上报，比如 Claude Code 在终端里请求权限）；子会话的 `no_signal`（§5.3） | `AccentDot`，不带环 |
 | 3 | 出错 | error | 13 号的 `circle-x`，`Danger`：形状和等你的红点分开 |
 | 4 | 运行中 | running | 13 号转圈，`TextMuted` |
 | 5 | 有更新 | 会话不在前台时 agent 跑完了一轮（状态上报带 `turnEnd`，或者从 running 变成 idle，protocol §5.5 `session.status`），或者有 agent 内容路由到这个没有挂载的会话（protocol §5.6 第 1 条） | 中性的实心圆点，`Text` |
@@ -486,7 +487,8 @@ mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Se
   - 两种"等待"分开显示，是为了让红色带环的点只来自 Phroura 自己：agent 可以随意上报 waiting，但伪造不出 Phroura 的确认卡片。
   - Codex 的 hook 只报得出"跑完一轮"（protocol 附录 B），所以它的会话不显示运行中和等你，只在不在前台时跑完一轮显示"有更新"。
 - **tooltip**：第一行是 tmux 会话名，下面每项一行：状态文字（Phroura 生成的"等待确认 · 打开隧道"；agent 的 message，加引号；空闲时 agent 名加空闲时长；普通 shell 时的当前命令）、"有 n 条 agent 内容"、"外部"（不是 Phroura 建的会话，§9.13）、"2 个客户端"（同时被几个客户端挂载）。标题和 tooltip 的内容都来自服务器，按不可信文本清洗后显示（§3.2 第 7 条）。
-- **可以恢复**：tmux 会话已经不在、但还记着 agent 会话时，行整体降低透明度，状态标记的位置换成紧凑的次要按钮"恢复"。
+- **子会话**（`agent.spawn` 建的，protocol §6.5 的 `spawn` 字段，ADR-0016）：行内容比父会话多缩进一个标志加间距（`SessionRow.ChildIndent`），标志正好落在父会话标题的下面；背景和选中态仍然占满列表宽度，它照样是一行可以点的会话。不画连接线：缩进和紧跟父会话的位置（§9.13）已经说明归属，线在 32 高的行上只添噪声。tooltip 的第二行写"由 <父会话> 派发"。父会话已经不在时按普通行显示。`exec` 模式的状态来自快照的 `spawn.state`：`starting`、`running` 显示运行中；`exited` 是空闲，不在前台时加"有更新"；`reason` 为 `child_error` 时显示出错。子会话只进左栏，不挂载标签也不切换（不变量 4）。
+- **可以恢复**：tmux 会话已经不在、但还记着 agent 会话时，行整体降低透明度，状态标记的位置换成紧凑的次要按钮"恢复"。子会话不留这一行：对话归父 agent 续接（`--resume`），否则每派发一次就多一行。
 - **重连中**：SSH 断开时，标记保持断开前的样子，圆点变空心、转圈停住，整行降低透明度。
 - **细节**："更多"按钮和状态标记共用行尾的一格（28 宽）：行被悬停、菜单开着或按钮有键盘焦点时显示"更多"，其余时候显示标记，所以选中而没被悬停的行照样看得到红点。这一格的宽度不变，行不跟着指针重排。右键、菜单键和 Shift+F10 打开同一个菜单（§9.16）。
 - **常驻动效**：扩散环和转圈都画在 `DrawOver` 回调里（§7.3 第一级），相位从这一行进入当前状态的时刻算起，同一时刻画面确定，截图稳定。
@@ -511,7 +513,13 @@ mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Se
 | `file.download`，`open: true` | 下载并打开 <路径> | 写明"下载后用本地程序打开"，不显示"本会话总是允许" |
 | `file.download`，可执行文件（不论 `open`） | 下载 <路径> | 每次都要确认，目录授权也不覆盖。显示 `Danger` 底的一条："这是可执行文件，只下载，不会打开"。按钮只有"允许"和"拒绝" |
 | `file.open`、`diff.open`，设置里调成确认时 | 打开文件 <路径> / 查看变更 <仓库> | 默认是 `auto`，不出卡片；没有 grantKey，每次都要确认 |
+| `agent.spawn` | 派发子 agent，后面是数量（`Small`、`TextMuted`） | 没有 grantKey，每次都要确认，一批共用一组按钮。见下 |
 
+- **`agent.spawn` 的卡片**：用户同意的是"谁、在哪、跑什么、做什么"，所以一批里的每一条都单独列全，不合并：
+  - 每条一块 `Card.Params` 底：头行是标志、等宽的显示名（字重 600）和 `Caption` 的"<agent> · <预设>"（模式和预设名不同时再加模式）；下面是参数表：命令（等宽折行，**不截断**，这是批准的核心）、目录（从中间省略）、工作树（和目录不同时才有）、续接（`--resume` 的会话）、任务。
+  - 任务来自 agent，按不可信文本显示（§3.2 第 7 条）：和复制卡片一样保留换行、折叠到 6 行（§9.5），看不见的字符显示成码位。"显示全部"的开关状态放在这一条上，多个任务互不影响。超过预览上限时写"还有 n 个字符没有显示"；看不见的字符按整段统计，上限之后的也算，`Warning` 底提示一条。
+  - 同一工作树里已经有别的会话时，`Warning` 底提示一条"这些会话已经在这个目录里工作：…"：并行改同一批文件要由用户判断。
+  - 列表可以滚动，高度是抽屉展开高度减去卡片的头和按钮（`Card.ListChrome`），不低于 `Card.ListMin`：一批 8 条时按钮也要留在屏幕上，高窗口能多看几条。列表下面一行说明"agent 只能选预设，命令来自这台电脑的设置。回复会交给发起请求的 agent。"
 - "非回环"按 protocol §5.5 的定义：`localhost`、`127.0.0.0/8`、`::1`、`0.0.0.0`、`::` 以外的 host。
 - 过期时间：confirm 级 10 分钟，input 级 30 分钟（protocol §5.4）。过期以后，卡片透明度降到 60%，标题改成"已过期"，按钮去掉，留在活动流里。SSH 断开时关闭所有卡片，活动流里记一条。
 - 处理完以后，卡片在活动流里变成一条记录。下载完成时再弹一条 toast：保存位置，加"在文件夹中显示"按钮（这是用户点击才执行的动作）；下载失败时弹 error toast。
@@ -786,6 +794,7 @@ origin 解析不到会话的内容（protocol §5.6 第 1 条）放进"未归属
   - 分组标题行：左边是项目名（`Caption`、`TextMuted`、字重 500），右边是一键新建的按钮；可以折叠。不显示会话数。
   - "浏览文件"：指针在标题行上、或键盘焦点在行内时，一键新建按钮的左边出现一个紧凑的 folder-open 图标按钮，和一键新建之间隔一条细竖线；平时不显示，免得标题行太挤。tooltip 写"浏览 <项目> 的文件"。点击后在当前显示的会话的右栏打开文件浏览，根是这个项目的目录（§9.11.5）。只有历史的分组也有。
   - 用户自己建的非 `ph-` 会话也列出来，tooltip 里写"外部"（§9.2）。
+  - 子会话排在父会话所在的分组里、紧跟父会话之后，即使它的目录属于另一个项目；父会话不在了就按它自己的目录归组（§9.2）。同一个父会话的子会话按启动顺序排（会话名来自目录，按名字排会乱），同一秒启动的（一批）按显示名。
 - **一键新建**：分组标题行右侧，按快捷区的顺序，每项（agent 或普通 shell）一个紧凑的图标按钮（`Height.Compact`，图标 13；平时用 `TextMuted`，和项目名一样安静，悬停时按幽灵按钮变亮），一直显示，tooltip 写"新建 Claude Code 会话"。点一下就在这个项目的目录里新建会话、运行该 agent 的启动命令（§11.2；执行方式见 ADR-0006），名称按 `ph-<项目>-<n>` 自动生成，建好后挂载并切过去（这是用户自己点的，不受 §8 第 1 条限制）。快捷区之外还有能启动的 agent 或 shell 时，按钮后面多一个"…"，点开是其余几项的菜单（§11.4）。
 - **新建会话**：左栏顶部的"+"打开一个弹出层，填三项：
   - 项目目录：最近用过的目录，或者"其他目录…"。"其他目录…"把弹出层换成精简的文件浏览（选择目录）：顶部是回到表单的返回按钮和从 `~` 开始的面包屑（上一级目录从面包屑点），"最近"一段列 `sessions.list` 里会话最多的 3 个项目目录（带会话数），下面只列子目录；单击进入，底部显示当前路径和"选这个目录"，点它选定当前目录、回到表单，目录填进下拉框下面的路径框（也能手输，服务器没开 SFTP 时只能手输）；
@@ -937,7 +946,7 @@ origin 解析不到会话的内容（protocol §5.6 第 1 条）放进"未归属
 - **分组**：通用、外观与字体、终端、agent、agent 权限、通知、端口与隧道、隐私值、快捷键、关于。
 - **存储**：修改立即生效。设置存成 `App.Path(mygo.PathUserData)` 下的 `settings.json`（也就是 `%AppData%\Phroura\settings.json`）。这个目录名取自 `App.Name()`，默认是 exe 的文件名，所以启动时显式 `SetName("Phroura")`，以免改了 exe 名就换了目录。
   - JSON 格式 v1（`version: 1`），`appearance` 存外观、语言和字体，`agents` 按 kind 存 `command`、`resume` 和 `roots`（目录数组），`quick` 存快捷区的有序 kind 列表，普通 shell 是 `"shell"`；
-  - `terminal` 存 `cursor`、`hoverHints`；`preview` 存 `autoBrowse`、`autoChanges`、`wrap`、`autoZoomImage`；`general` 存 `connectLastHost`、`confirmClose` 和 `reconnect`（`auto`、`maxIntervalSeconds`、`giveUp`：`"5m"`、`"30m"`、`"2h"` 或 `"never"`）；`permissions` 按方法存 `"auto"`、`"confirm"` 或 `"disabled"`；`notifications` 存 `sessionWaiting`、`pendingRequests`、`merge`；`ports` 存 `prompt` 和 `ignored`、`muted` 两个端口数组；`shortcuts` 见 §9.17。`permissions` 和 `shortcuts` 按键合并，读回时低于下限的级别（比如 `file.download` 的 `auto`）当缺省；
+  - `terminal` 存 `cursor`、`hoverHints`；`preview` 存 `autoBrowse`、`autoChanges`、`wrap`、`autoZoomImage`；`general` 存 `connectLastHost`、`confirmClose` 和 `reconnect`（`auto`、`maxIntervalSeconds`、`giveUp`：`"5m"`、`"30m"`、`"2h"` 或 `"never"`）；`permissions` 按方法存 `"auto"`、`"confirm"` 或 `"disabled"`；`notifications` 存 `sessionWaiting`、`pendingRequests`、`merge`；`ports` 存 `prompt` 和 `ignored`、`muted` 两个端口数组；`shortcuts` 见 §9.17；`presets` 是启动预设的数组（ADR-0016），每条有 `name`、`kind`、`mode`（`exec` 或 `tui`）、`command`、`resume`、`description`、`level`，按（`kind`、`name`）覆盖内置的，不合法的条目不生效，写回时原样保留。`permissions` 和 `shortcuts` 按键合并，读回时低于下限的级别（比如 `file.download` 的 `auto`）当缺省；
   - 缺省即默认，只存用户改过的项；全默认的 agent 和 `appearance` 对象不写出（有未知字段时仍保留）。默认值由应用和 agent 注册表提供，新默认值和新 agent 自动生效；`quick` 缺省用默认快捷区，`[]` 表示用户明确清空；
   - 未知字段原样保留，包括顶层、`appearance`、agent 对象内和不认识的 kind 整条。单项值不合法就当缺省，不让整个文件失效；
   - 原子写入：同目录临时文件，写入、Sync、Close，再 Rename；失败删除临时文件；
@@ -977,7 +986,7 @@ origin 解析不到会话的内容（protocol §5.6 第 1 条）放进"未归属
 | 通用 | 启动时连接上次的主机（默认开）；关闭窗口前确认（默认关，开着时关窗口先弹确认框，说明会话在 tmux 里继续运行）；文件与变更：打开项目时显示项目文件夹、产生变更时显示变更预览（都默认开，§9.11.8）、长行自动换行（默认关，§9.11.3）、打开图片时自动放大预览（默认关，§9.11.4）；断线重连：自动重连（默认开）、最长重试间隔（默认 30 秒，下拉 5–300 秒，`settings.json` 里的其他合法值也列出来）、多久后放弃（默认 30 分钟，可选 5 分钟 / 30 分钟 / 2 小时 / 一直重试），见 ADR-0005。下面一条时间线按当前设置画出每次重试前的等待和何时放弃，关掉自动重连时改写"断线后不会自动重连，要在状态条上点'立即重试'"。改动立刻交给 `conn.Manager`，正在等的重试按新设置重算 |
 | 终端 | 见 §11.3：这台服务器的 PATH 和 tmux（精确的变更、写入和撤销），本机的光标样式 |
 | agent | 见 §11.4：项目行的快捷按钮（调色板），每个 agent 一个标签：为它启用 Phroura（这台服务器）、启动和恢复（本机） |
-| agent 权限 | ① 每个方法一行（`chana.Configurable()` 的表，按 §5.5 的顺序分成预览和查看、隧道、输入和传输、通知和状态四组；`session.status` 不可设置），用分段控件选 auto / confirm / disabled。低于下限的选项禁用并带锁图标，tooltip 说明原因（protocol §5.3）：`file.download` 只能 confirm 或 disabled，input 级方法只能 input 或 disabled。有固定 confirm 情形的方法（`preview.open`、`tunnel.open` 的非回环目标，`preview.screenshot` 截别人的页面），行下用 `Caption` 写明"非回环目标始终需要确认"。② "本次运行的授权"：列出"本会话总是允许"记下的（会话、方法、范围），每条可以撤销；终端退出时清空，换主机时也清空（授权属于连接） |
+| agent 权限 | ① 每个方法一行（`chana.Configurable()` 的表，按 §5.5 的顺序分成预览和查看、隧道、输入和传输、通知和状态、子 agent 五组；`session.status` 不可设置），用分段控件选 auto / confirm / disabled。低于下限的选项禁用并带锁图标，tooltip 说明原因（protocol §5.3）：`file.download` 只能 confirm 或 disabled，input 级方法只能 input 或 disabled。有固定 confirm 情形的方法（`preview.open`、`tunnel.open` 的非回环目标，`preview.screenshot` 截别人的页面），行下用 `Caption` 写明"非回环目标始终需要确认"。`agent.spawn` 默认 confirm，行下写"预设可以单独设级别。目录不在发起会话的仓库里时始终需要确认"。② "本次运行的授权"：列出"本会话总是允许"记下的（会话、方法、范围），每条可以撤销；终端退出时清空，换主机时也清空（授权属于连接） |
 | 通知 | 会话等待时发系统通知；有待处理请求时发系统通知；通知合并（规则见 §9.6）。右边画一条 Windows 样子的通知作预览，下面"发一条测试通知" |
 | 端口与隧道 | 新端口提示的开关（关掉后照样自动转发，只是不提示）；忽略的端口（不显示、不转发；端口提示上点"忽略"的加到这里，也可以手动输入添加），下面写明另外总会忽略的默认端口和 32768 以上只显示不转发；不再提示的端口（端口提示上点"不再提示这个端口"的）。两个列表所有主机通用，改动立刻重新过滤当前的端口：取消忽略后回来的端口当作已知端口，不提示、不自动转发。agent 隧道自动关闭：远端端口停止监听后多久关闭 agent 建的隧道，下拉 1 分钟 / 10 分钟（默认）/ 1 小时 / 不自动关闭，`settings.json` 里的其他正数秒也列出来；用户和自动建的隧道不受影响，改动立刻重算正在计时的隧道 |
 | 隐私值 | 顶部一块写清"存在服务器上，同一用户的进程都能读到"和存放位置；下面是这台服务器上保存的 secret，只显示元数据：名字、作用范围（会话名，小标记）、原因（按不可信文本显示，最多两行）、保存时间和多久后过期，每条可以删除，同时只删一条。打开这一组和通道 B 就绪时各列一次，右上角"重新检查"；没连接、读取中、失败、没有，各一句 |

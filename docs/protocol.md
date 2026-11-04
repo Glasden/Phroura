@@ -273,11 +273,12 @@ agent 识别规则（实现可扩展，至少包含）：
 - **授权记忆**：选"本会话总是允许"时记录 `(会话名, 方法, grantKey)`，会话重命名时随之改名，会话被关闭或从 tmux 快照消失时清除，终端进程退出时全部丢弃。不持久化。会话身份按 tmux socket、session ID 和快照中的创建时间核对；同一身份改名时迁移授权和待处理请求，同名而身份不同视为新会话。重连后的第一份快照也要核对，无法确认身份时清除旧授权，旧待处理卡片按会话已关闭结束。解析不到已验证会话时不提供、也不使用授权记忆。`grantKey` 由方法定义（如 `preview.open` 为目标 host）。关闭、改名 RPC 成功后，只有当前快照里同名会话的 socket、session ID、创建时间与发起时不同（已是另一个会话），才忽略这次响应；快照里已经没有这个名字、或发起时还没收到它的快照，照常处理。失败的响应总是提示用户。
 - **限流**：每个会话（解析不到会话时按 origin key）：展示类 `auto` 方法每分钟最多 30 次（滚动 60 秒窗口）；`hello`、`ping`、`session.status`、`request.wait`、`request.cancel` 豁免。需要用户操作的请求同时最多 1 个，第二个返回 `busy`，`data.requestId` 指向已有请求。权限路由的快照、标签挂载、卸载、重新 attach 或连接切换发生变化时，递增路由版本并复核锁外取得的解析结果；纯显示状态变化不递增。
 - **`agent.spawn` 的级别**（ADR-0016）：方法级设成 `disabled` 时一律 `disabled`；否则每条取预设的 `level`，预设没设就取方法的级别。一批里有一条要确认，整批就要确认。这一条的级别是 `auto` 而 `agent.checkCwd`（§6.12）说 `cwd` 不在父会话的仓库或它的 worktree 内时，抬到 `confirm`。除此之外没有下限。卡片的按钮是**允许** / **允许并并排**（请求带 `split` 时）/ **拒绝**，没有"本会话总是允许"，免确认用预设的 `auto`。
+- **`agent.spawn` 的复核**：批准之后、启动之前再看一次，级别按此刻的设置算。方法或任何一条的预设这时是 `disabled`、或者预设已经没了，就返回 `policy_denied`，待处理的卡片也一样。卡片批准的沿用用户看到的内容，等待期间路由变了不影响，只要调用方还是同一个会话。免确认的没有人看过：此刻的级别不再是 `auto` 就返回 `policy_denied`，不补弹卡片；它的级别还靠检查时的路由和 `sameRepo`，从判定到启动之间路由版本变了，或者调用方窗格的目录变了，也返回 `policy_denied`（`data.cause` 为 `unresolved`），不启动。
 - **`agent.spawn` 的硬上限**：与级别无关，按整条终端连接计（origin 是自报的，按 origin 计可以绕过），范围是这条连接的通道 B 看到的 tmux server。超出返回 `limit_reached`，整批不启动。
   - `alive` ≤ 12：快照里带 `spawn` 的会话，包括进程已退出、窗格还留着等用户回看的。
   - `running` ≤ 8：其中 `spawn.state` 是 `starting`、`running` 或 `waiting` 的（§6.12）。回合结束后 TUI 还开着的 `idle` 不算。
   - `rate`：滚动 60 秒内启动 ≤ 16 条，按条计，一批最多 8 条（§5.5）所以不会自相矛盾。
-  - `alive`、`running` 从最新的快照算，终端重启不清零。`rate` 的窗口只在终端进程内。收到请求时先判一次，超了就不弹卡片；批准之后在同一把锁里再判一次并预留，启动失败的立刻释放，启动成功的保留到快照里出现这些会话为止，否则快照追上之前的第二批会多算出名额。启动用通道 B 的 ctx，不用 CLI 的，CLI 被杀不留下启动到一半的一批。
+  - `alive`、`running` 从最新的快照算，终端重启不清零。`rate` 的窗口只在终端进程内。收到请求时先判一次，超了就不弹卡片；批准之后在同一把锁里再判一次并预留，启动失败的立刻释放，启动成功的保留到快照里出现这些会话为止，否则快照追上之前的第二批会多算出名额；启动后 30 秒还没出现的（马上被关掉、连接断了）不再计入，否则要占到终端退出。启动用通道 B 的 ctx，不用 CLI 的，CLI 被杀不留下启动到一半的一批。
 - **`agent.spawn` 的调用方**：第一版不许递归。调用方的会话已是子会话（快照里带 `spawn`）时返回 `policy_denied`，`data.cause` 为 `recursion`；解析不到已验证的会话时 `data.cause` 为 `unresolved`。这是尽力而为：登记来自 tmux 选项，没有沙箱的子 agent 能改掉它，真正的底线是硬上限。
 
 ### 5.4 需要用户操作的请求
@@ -968,7 +969,7 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - `since` 按 `updatedAt` 过滤；结果按 `updatedAt` 从新到旧排，最多 `limit` 条（默认 200，上限 1000），编码后整条响应超过单条消息上限（§4.1）时从旧的一端截掉。
 - `title` 去掉控制字符、连续空白并成一个空格，截断到 80 字符。终端照样按不可信文本显示。
 - 按 agent 写适配器，目前三个：
-  - **Claude Code**：`<root>/projects/*/*.jsonl`（子目录里的子代理记录不算），`id` 是文件名去掉 `.jsonl`。`cwd` 和 `startedAt` 取开头第一条带它们的记录（目录名的编码有损，不可靠）；`updatedAt` 取结尾最后一条带 `timestamp` 的记录，没有就用 mtime。`title` 依次取：结尾里最后一条 `type: "ai-title"` 的 `aiTitle`；`type: "summary"` 的 `summary`；开头里第一条用户消息（`type: "user"`，不是 `isMeta`、`isSidechain`，内容是字符串或第一个 `text` 块，不以 `<` 开头）。开头读不到 `cwd` 的文件跳过。默认的恢复命令是 `claude --resume <id>`。
+  - **Claude Code**：`<root>/projects/*/*.jsonl`（子目录里的子代理记录不算），`id` 是文件名去掉 `.jsonl`。`cwd` 和 `startedAt` 取开头第一条带它们的记录（目录名的编码有损，不可靠）；`updatedAt` 取结尾最后一条带 `timestamp` 的记录，没有就用 mtime。`title` 依次取：结尾里最后一条 `type: "ai-title"` 的 `aiTitle`；`type: "summary"` 的 `summary`；开头里第一条用户消息（`type: "user"`，不是 `isMeta`、`isSidechain`，内容是字符串或第一个 `text` 块，不以 `<` 开头）。开头读不到 `cwd` 的文件跳过。读到的记录（头尾两段）的 `entrypoint` 全以 `sdk-` 开头（`claude -p`、SDK，交互式是 `cli`）的也跳过，和 Codex 的 `exec` 一样：对话归发起它的程序，列出来的话每派发一次就多一行。其中也有别的 `entrypoint` 的照常列出：用户自己的对话被脚本续接过，还是用户的。默认的恢复命令是 `claude --resume <id>`。
   - **Codex**：`<root>/sessions/**/rollout-*.jsonl`，首行 `type: "session_meta"` 的 `payload` 里有 `id`、`cwd`、`timestamp`（作 `startedAt`）；`updatedAt` 用 mtime。`payload.source` 是对象（子代理）、为 `"exec"` 或 `"mcp"`、或带 `parent_thread_id` 的跳过。`title` 依次取：`<root>/session_index.jsonl` 里该 `id` 最后一条的 `thread_name`；`<root>/history.jsonl` 里该会话（`session_id`）第一条的 `text`。这两个索引各只读结尾最多 1 MiB。默认的恢复命令是 `codex --no-daemon resume <id>`（§5.2）。
   - **pi**：`<root>/sessions/*/*.jsonl`，首行 `type: "session"` 里有 `id`、`cwd`、`timestamp`（作 `startedAt`），首行不是它或缺 `id`、`cwd` 的文件跳过。`updatedAt` 取结尾最后一条带 `timestamp` 的记录，没有就用 mtime。`title` 依次取：最后一条 `type: "session_info"` 的 `name`（先找结尾，再找开头）；开头里第一条 `type: "message"`、`message.role` 为 `user` 的消息的第一个 `text` 块。默认的恢复命令是 `pi --session <id>`。
 - 这些都是 agent 的**内部格式**，随版本变化。适配器只读记录文件开头和结尾各最多 64 KiB 和文件 mtime；某一行解析失败只跳过这一行，整个文件读不出需要的字段就跳过该文件，不让整个调用失败。
@@ -1158,9 +1159,9 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 
 serve 依次做：
 
-1. 校验参数，拼好整行：`<helper> __spawn <id> started; <命令>; <helper> __spawn <id> exited <退出码变量>`。`<helper>`、`<id>` 经过 shell 转义。`<命令>` 去掉结尾的空白和 `;`；结尾是 `&`、`|`、`\` 或开头是 `exec ` 时返回 `invalid_params`（`&` 在 zsh、fish 下不是语法错误，尾部会立刻跑；`\` 把尾部变成命令的参数；`exec` 让 shell 自己变成作业）。`tui` 模式再追加适配器的参数（如 `-- "$(cat "$PHROURA_PROMPT_FILE")"`）。退出码变量按 `tmux show -gv default-shell`（`default-command` 非空时取它的第一个词）选：`sh`、`bash`、`dash`、`zsh`、`ksh` 用 `$?`，`fish` 用 `$status`，其它返回 `unsupported`；fish 低于 3.4 时 `tui` 模式返回 `unsupported`（它不认 `$(...)`，下面的检查也查不出）。整行要通过 `tmux.newSession` 的 `input` 校验，再让同一个 shell 只解析不执行：`<shell> -n -c '<整行>'`（zsh 加 `-f`，fish 加 `--no-config`，超时 2 秒）。退出码非 0 返回 `invalid_params`，message 带它的第一行错误，否则未闭合的引号会让会话停在续行状态、吞掉之后的输入。shell 不在或超时就跳过这项检查（不变量 7）。两种写法查不出来，是已知的限制：以注释结尾的预设尾部不跑，命令结束后读出来是 `interrupted`；`exec` 写在别的位置（`cd x && exec …`），shell 变成作业，结束后读出来是 `closed`。
+1. 校验参数（`cwd` 现在解析出来的必须还是它自己：批准之后目录被换成了别的，就返回 `not_found`，不启动），拼好整行：`<helper> __spawn <id> started; <命令>; <helper> __spawn <id> exited <退出码变量>`。`<helper>`、`<id>` 经过 shell 转义。`<命令>` 去掉结尾的空白和 `;`；结尾是 `&`、`|`、`\` 或开头是 `exec ` 时返回 `invalid_params`（`&` 在 zsh、fish 下不是语法错误，尾部会立刻跑；`\` 把尾部变成命令的参数；`exec` 让 shell 自己变成作业）。`tui` 模式再追加适配器的参数（如 `-- "$(cat "$PHROURA_PROMPT_FILE")"`）。退出码变量按 `tmux show -gv default-shell`（`default-command` 非空时取它的第一个词）选：`sh`、`bash`、`dash`、`zsh`、`ksh` 用 `$?`，`fish` 用 `$status`，其它返回 `unsupported`；fish 低于 3.4 时 `tui` 模式返回 `unsupported`（它不认 `$(...)`，下面的检查也查不出）。整行要通过 `tmux.newSession` 的 `input` 校验，再让同一个 shell 只解析不执行：`<shell> -n -c '<整行>'`（zsh 加 `-f`，fish 加 `--no-config`，超时 2 秒）。退出码非 0 返回 `invalid_params`（message 是固定文字，不转发 shell 的诊断），否则未闭合的引号会让会话停在续行状态、吞掉之后的输入。shell 不在或超时就跳过这项检查（不变量 7）。两种写法查不出来，是已知的限制：以注释结尾的预设尾部不跑，命令结束后读出来是 `interrupted`；`exec` 写在别的位置（`cd x && exec …`），shell 变成作业，结束后读出来是 `closed`。
 2. 建 `~/.phroura/spawn/<id>/`（0700，`O_EXCL`、`O_NOFOLLOW` 加 rename，写法同 §6.10），写 `prompt.md`（0600）。`prompt.md` 开头固定一行来源说明：`[phroura] This task was sent by the agent in session <parentName>, not typed by the user here.`。
-3. 一次 tmux 调用建好会话并写选项，分开调用时轮询会看到没有选项的新会话：`new-session -d -s <session> -c <cwd> -x -y -e … -P -F '#{session_id} #{session_created} #{socket_path}' ; set-option -t =<session>: status off ; set-option … @phroura-spawn <id> ; set-option … @phroura-parent <parent> ; set-option … @phroura-name <name>`。环境变量：`PHROURA_SPAWN`、`PHROURA_PROMPT_FILE`、`PHROURA_RESULT_FILE`。这里的 `;` 是单独的参数，用来分隔 tmux 命令，不按 §6.5 转义；值仍然按 §6.5 转义。
+3. 一次 tmux 调用建好会话并写选项，分开调用时轮询会看到没有选项的新会话：tmux 客户端在 `<cwd>` 里运行（§6.5）：`new-session -d -s <session> -x -y -e … -P -F '#{session_id} #{session_created} #{socket_path}' ; set-option -t =<session>: status off ; set-option … @phroura-spawn <id> ; set-option … @phroura-parent <parent> ; set-option … @phroura-name <name>`。环境变量：`PHROURA_SPAWN`、`PHROURA_PROMPT_FILE`、`PHROURA_RESULT_FILE`。这里的 `;` 是单独的参数，用来分隔 tmux 命令，不按 §6.5 转义；值仍然按 §6.5 转义。
 4. 原子写 `meta.json`（tmp 加 rename）。
 5. 叫轮询 goroutine 立刻查一次（§6.5）。子会话的第一个 hook 不会因为终端的快照还没更新而丢。
 6. 把整行当作用户输入发进会话的登录 shell（同 `tmux.newSession` 的 `input`），返回。
@@ -1223,7 +1224,7 @@ serve 依次做：
 
 第 3 条的已知限制：shell 自己就是作业时（内建循环、`read`、只跑内建的函数），约 1 秒后被读成 `interrupted`；极短命令的循环有小概率两次都读到空；双 fork 或 `setsid` 的命令会立刻读成 `exited`，实际还在跑。真实 agent 是 shell 的长期子进程，不受影响。
 
-**`result.md` 的解读。** `exec` 模式读结果时，kind 的适配器可以声明解读方式，没有声明或内容不是预期的形状就按原文。Claude 的预设写 `--output-format json`：`type` 是 `result` 时，`is_error` 为假取 `result` 字段作回复，`is_error` 为真且 `terminal_reason` 以 `aborted_` 开头算打断，别的 `is_error` 为真算 `child_error`（文字写到 stderr）。其中的 `session_id` 优先作 `agentSessionId`。
+**`result.md` 的解读。** `exec` 模式读结果时，kind 的适配器可以声明解读方式，没有声明或内容不是预期的形状就按原文。写到一半的信封不算别的形状：整体解析不了，但按 JSON 读得到顶层的 `type` 是 `result`，或者正好断在这个值上，结局已经丢了，可能本来是失败，算 `child_error`。Claude 的预设写 `--output-format json`：`type` 是 `result` 时，`is_error` 为假取 `result` 字段作回复，`is_error` 为真且 `terminal_reason` 以 `aborted_` 开头算打断，别的 `is_error` 为真算 `child_error`（文字写到 stderr）。其中的 `session_id` 优先作 `agentSessionId`。回复的上限（§7.7）是对解读出来的回复，不是对文件：先截断的话 JSON 解析不了，打断会被读成成功。有适配器的 kind 最多读 16 MiB，文件更大时读不出判定，算 `child_error`。
 
 **`tui` 模式的折叠。** 只看 `via` 为 `hook` 的行：
 
@@ -1577,10 +1578,11 @@ Codex 的三个目标，`hooks.json` 已是最新但还没在 Codex 里批准。
 - 回合结束时子代理还没跑完（§6.12），stderr 写 `phroura: this turn ended with subagents still running; their results are not in this reply`。
 - 后台任务还没结束就交付了回复（§6.12），stderr 写 `phroura: background tasks are still running; the reply may be interim, run join again for the latest`。
 - `turn_failed` 时 stderr 写错误文字。`codex exec` 收到 Ctrl+C 退出码是 1、没有结果文件，和失败分不开，所以读出来是 `child_error`，不是 `interrupted`。
-- `agentSessionId` 是空的（不是续接，`codex exec` 的 hook 也没批准，§6.12）时无从 `spawn --resume`，stderr 写明要先在 Codex 的 `/hooks` 里批准。
+- `agentSessionId` 是空的（不是续接，`codex exec` 的 hook 也没批准，§6.12）时无从 `spawn --resume`，stderr 写明要装好 agent 的 hook，Codex 还要在 `/hooks` 里批准。
 - `join` 期间 Codex 父 agent 的工具调用每 10 到 30 秒返回一次，它要接着轮询，每轮一次模型调用；实测约 13 秒一轮。等得久就有这个费用，`--help` 和参考 skill 写明，建议先 `spawn`，做别的事，再 `join`。
 - `launch_failed` 时 stderr 提示 `the session may still start; run: phroura close <id> before spawning again`，免得跑两份。
-- `reply` 和 stdout 最多 256 KiB（`result.md` 也按这个读），超出时 `replyTruncated` 为 `true`，stderr 注明。截断的记号存在事件行里，不靠比较文件大小。
+- 退出码 1、4 时 stderr 写一行 `phroura: <reason>: <说明>`，`--json` 之外这是知道原因的唯一地方（stdout 只留给回复）。
+- `reply` 和 stdout 最多 256 KiB，从解读之后的回复上截（§6.12），超出时 `replyTruncated` 为 `true`，stderr 注明。截断的记号存在事件行里，不靠比较文件大小。
 
 `children` 列出调用方会话派发的子 agent，每行 `id 显示名 会话 状态`，用来在丢了 id 之后恢复。父会话已经没了或者换了会话时要 `--all`；服务器重启后 tmux 的 `$N` 从头编号，不带 `--all` 也可能列出同编号的旧目录。
 
