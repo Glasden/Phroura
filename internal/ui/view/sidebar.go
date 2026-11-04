@@ -62,19 +62,61 @@ func sidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 					// ones asked for at start, not yet the server's.
 					return
 				}
+				// The list's items come and go with Motion.List: each group,
+				// and in a group its rows and its history (§9).
 				if m.NoTmux {
-					noTmux(c, t)
+					ui.Column(c.Key("no-tmux")).Transition(t.Motion.List()).Children(func() { noTmux(c, t) })
 				}
+				var nav listNav
 				for i, g := range m.Groups {
-					group(c, t, m, g, i == 0, menu)
+					ui.Column(c.Key(groupBox{g.Project, g.Dir})).Gap(theme.Space(.5)).Transition(t.Motion.List()).Children(func() {
+						group(c, t, m, g, i == 0, menu, &nav)
+					})
 				}
 			})
 		})
 	})
 }
 
-// group builds one project's sessions, ordered quick buttons and collapsed history (§9.13).
-func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, menu []widget.MenuItem) {
+// groupBox identifies a project's group in the session list.
+type groupBox struct{ project, dir string }
+
+// listNav moves the keyboard's focus along the session list's rows with
+// the up and down arrows (§9, §9.17): the sessions' rows, the history's
+// button and rows, in the order they are built in a frame, across the
+// groups. The group headers' buttons are Tab's.
+type listNav struct {
+	prev ui.Element
+	has  bool
+	// next: Down was pressed on the row before, whose next row takes the
+	// focus as it is built.
+	next bool
+}
+
+// row adds the next row of the list, a control that takes the focus.
+func (n *listNav) row(row ui.Element) {
+	if n.next {
+		row.Focus().ScrollIntoView()
+		n.next = false
+	}
+	if row.Shortcut(0, ui.KeyDown) {
+		n.next = true
+	}
+	if row.Shortcut(0, ui.KeyUp) && n.has {
+		n.prev.Focus().ScrollIntoView()
+	}
+	n.prev, n.has = row, true
+}
+
+// item builds an item of the session list, keyed by key, which comes and
+// goes with Motion.List.
+func item(c *ui.Context, t *theme.Tokens, key any, build func()) {
+	ui.Column(c.Key(key)).Transition(t.Motion.List()).Children(build)
+}
+
+// group builds one project's sessions, ordered quick buttons and collapsed
+// history (§9.13), its rows taking their places in nav.
+func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, menu []widget.MenuItem, nav *listNav) {
 	tx := locales.In(c.Locale())
 	top := theme.Space(3)
 	if first {
@@ -170,36 +212,46 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, menu [
 		{Separator: true},
 		{Icon: icons.X, Label: tx.SessionForget()},
 	}
+	// Each row is an item keyed by its session's name (widget.SessionRow).
 	for _, s := range g.Sessions {
-		if cv, ok := g.Resumes[s.Name]; ok && s.State == widget.SessionResumable {
-			// Like a history row, the whole row resumes (§9.13): there is
-			// no session left to show.
-			r := widget.SessionRow(c.Key(s.Name), s, s.Name == m.Shown, resumable)
-			switch {
-			case (r.Row.Clicked() || r.Resume || r.Menu == resumableResume) && !m.NoTmux:
-				m.do(Action{Kind: DoResume, Session: s.Name, Project: g.Project, Dir: g.Dir, Agent: cv.Agent, ID: cv.ID})
-			case r.Menu == resumableForget:
-				m.do(Action{Kind: DoForgetSession, Session: s.Name})
+		item(c, t, s.Name, func() {
+			if cv, ok := g.Resumes[s.Name]; ok && s.State == widget.SessionResumable {
+				// Like a history row, the whole row resumes (§9.13): there is
+				// no session left to show.
+				r := widget.SessionRow(c, s, s.Name == m.Shown, resumable)
+				nav.row(r.Row)
+				switch {
+				case (r.Row.Clicked() || r.Resume || r.Menu == resumableResume) && !m.NoTmux:
+					m.do(Action{Kind: DoResume, Session: s.Name, Project: g.Project, Dir: g.Dir, Agent: cv.Agent, ID: cv.ID})
+				case r.Menu == resumableForget:
+					m.do(Action{Kind: DoForgetSession, Session: s.Name})
+				}
+				return
 			}
-			continue
-		}
-		r := widget.SessionRow(c.Key(s.Name), s, s.Name == m.Shown, menu)
-		switch {
-		case r.Row.Clicked() || r.Menu == menuOpen:
-			show(m, s.Name)
-		case r.Menu == menuRename:
-			askRename(m, s.Name)
-		case r.Menu == menuCopyName:
-			c.WriteClipboard(s.Name)
-		case r.Menu == menuClose:
-			askClose(m, s.Name)
-		}
+			r := widget.SessionRow(c, s, s.Name == m.Shown, menu)
+			nav.row(r.Row)
+			switch {
+			case r.Row.Clicked() || r.Menu == menuOpen:
+				show(m, s.Name)
+			case r.Menu == menuRename:
+				askRename(m, s.Name)
+			case r.Menu == menuCopyName:
+				c.WriteClipboard(s.Name)
+			case r.Menu == menuClose:
+				askClose(m, s.Name)
+			}
+		})
 	}
-	if n := len(g.History); n > 0 {
-		open := m.history[g.Dir]
-		b := ui.ButtonBase(c.Key("history-"+g.Dir)).Height(t.Height.Control).Radius(t.Radius.Md).Padding(0, theme.Space(2)).
+	n := len(g.History)
+	if n == 0 {
+		return
+	}
+	open := m.history[g.Dir]
+	item(c, t, "history-"+g.Dir, func() {
+		b := ui.ButtonBase(c).Height(t.Height.Control).Radius(t.Radius.Md).Padding(0, theme.Space(2)).
 			Gap(theme.Space(2)).AlignItems(ui.Center).TextColor(t.Color.TextMuted).
 			Label(tx.SidebarHistory(n)).Expanded(open)
+		nav.row(b)
 		if b.Hovered() {
 			b.Background(t.Color.StateHover)
 		}
@@ -222,16 +274,25 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, menu [
 			text(c, tx.SidebarHistory(n), t.Type.Small, t.Color.TextMuted).Grow(1)
 			icons.Icon(c, chevron, t.Icon.Small)
 		})
-		if open {
-			shown := g.History[:min(n, maxHistoryRows)]
-			for _, h := range shown {
-				historyRow(c.Key("h-"+g.Dir+"-"+h.Agent+"-"+h.ID), t, m, g, h)
+	})
+	if !open {
+		return
+	}
+	shown := g.History[:min(n, maxHistoryRows)]
+	for _, h := range shown {
+		item(c, t, "h-"+g.Dir+"-"+h.Agent+"-"+h.ID, func() {
+			row := historyRow(c, t, m, g, h)
+			// Without tmux the rows are off, and take no focus.
+			if !m.NoTmux {
+				nav.row(row)
 			}
-			if n > len(shown) {
-				text(c, tx.SidebarHistoryMore(n-len(shown)), t.Type.Caption, t.Color.TextMuted).
-					Padding(theme.Space(1), theme.Space(2), theme.Space(1), theme.Space(7))
-			}
-		}
+		})
+	}
+	if n > len(shown) {
+		item(c, t, "more-"+g.Dir, func() {
+			text(c, tx.SidebarHistoryMore(n-len(shown)), t.Type.Caption, t.Color.TextMuted).
+				Padding(theme.Space(1), theme.Space(2), theme.Space(1), theme.Space(7))
+		})
 	}
 }
 
@@ -292,8 +353,9 @@ const maxHistoryRows = 20
 // agent's mark, its title and the day it was last updated. The row is
 // Resume, which makes a session in the project resuming it, and a Resume
 // button takes the day's place while the pointer or the keyboard focus is
-// on the row, as a session row's … does. Its title is the server's.
-func historyRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, h Conversation) {
+// on the row, as a session row's … does. Its title is the server's. It
+// returns the row.
+func historyRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, h Conversation) ui.Element {
 	tx := locales.In(c.Locale())
 	title := textsafe.Line(h.Title, 64)
 	col := t.Color.Text
@@ -337,6 +399,7 @@ func historyRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, h Conversatio
 	if resume {
 		m.do(Action{Kind: DoResume, Project: g.Project, Dir: g.Dir, Agent: h.Agent, ID: h.ID})
 	}
+	return row
 }
 
 // newButton builds a + that opens the new-session popover from from, off

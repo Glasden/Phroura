@@ -352,7 +352,7 @@
 | token | 时长 | 曲线 | 用在哪里 |
 |---|---|---|---|
 | `Motion.Fast` | 120 ms | Standard `CubicBezier(.4,0,.2,1)` | 悬停和按下时的背景色、描边色 |
-| `Motion.Base` | 200 ms | Standard | 弹出层、菜单、toast 入场，分段控件和标签的指示条，右栏内容淡入，拖动标签时其它标签让位（`Motion.Move()`） |
+| `Motion.Base` | 200 ms | Standard | 弹出层、菜单、toast 入场，分段控件和标签的指示条，右栏内容淡入，会话列表的行增删（`Motion.List()`），拖动标签时其它标签让位（`Motion.Move()`） |
 | `Motion.Slow` | 280 ms | Standard | 对话框、命令面板入场，设置页进出 |
 | `Motion.Drawer` | 240 ms | Expo-out `CubicBezier(.19,1,.22,1)` | 抽屉高度 |
 | 退场 | 和入场相同 | 和入场相同 | `ElementTransition` 的进场和退场共用一个时长和曲线 |
@@ -426,7 +426,7 @@ mygo 的内置控件有几处不合用：Sidebar 用 Accent 填充选中项，Se
 | 组件 | 基于 | 要点 |
 |---|---|---|
 | 按钮 | `ButtonBase` | 变体：主要（反色）、次要（`Border` 描边）、幽灵、危险（`Danger` 文字，悬停时叠 12% 的底色）、实心危险（`Danger` 底，只用于确认对话框）、图标（28×28）。悬停和按下的颜色在 view 里按 `Hovered()`、`Pressed()` 选取 |
-| 会话列表 | `Scroll` 加 `ButtonBase` 行 | 不用 `ui.Sidebar`。选中行叠加 `StateActive`，不用强调色。上下键用 `Element.Shortcut` 处理。行用 `c.Key(会话名)` 标识，增删时用 `Transition{Enter/Exit: Collapse}` |
+| 会话列表 | `Scroll` 加 `ButtonBase` 行 | 不用 `ui.Sidebar`。选中行叠加 `StateActive`，不用强调色。上下键用 `Element.Shortcut` 处理，在行之间移动焦点：会话行、历史的开关和历史行，跨分组，不进分组标题的按钮（那些归 Tab），到头不绕回；只移焦点，不切换会话，Enter 或点击才打开。不用 `FocusGroup`：它把行里的"更多"也纳进方向键，还让整栏只占一个 Tab 停靠点。增删用 `Motion.List()`（Collapse 加淡入淡出，后面的项跟着移动，`Motion.Base`）：mygo 里离开的元素不占位置，后面的项要有同样的位置过渡才不跳，所以每个分组一层带 key 的 Column，组内的行、历史开关、历史行也各包一层，key 分别是会话名、项目和目录；行自己的颜色过渡留在行上 |
 | 标签条 | `TabsBase` 放进 `ScrollHorizontal` | 选中项叠加 `StateActive`、字重 500，悬停叠加 `StateHover`。可关闭的标签右侧有 ×，只在悬停或选中时显示，平时也占着位置，标签宽度不跟着指针变；中键也能关闭。拖动重排（`Draggable`，到位预览）：拖起的标签浮起来跟着指针横向走，底换成不透明的 `Overlay`，加 `Elevation.Pop` 的描边和阴影，盖住经过的标签，浮起那一帧就换好、不渐变；它只在能移动的标签的范围内走。盖过邻居一半，邻居就滑到另一边给它让出位置（`Motion.Move()`，Base），让出的空位就是松手后的位置；松手后它从指针处滑进空位，仍在其它标签上面，落定后颜色经 `Motion.Colors()` 淡回。松手的位置只看横向，指针移出标签条也照样按预览放。Esc 取消：已让开的标签滑回原处，拖起的标签也滑回原位，直到松手都停在那里；Esc 在拖动期间由标签条接住，焦点在终端时也不会传给 agent。标签条放不下时，拖到离两端 32 以内，标签条往那边滚，越靠边越快，速度和 mygo 拖动时的纵向滚动一样（mygo 不横向滚，由标签条自己做），拖起的标签留在指针下。鼠标竖向滚轮在标签条上横向滚动它，往下是往末尾，一格滑过去（Base）、连着几格累加；触控板直接跟手。标签要有 `ID` 才能在顺序变化后保住自己的元素，滑动才连贯；没有 `ID` 的照样能重排，只是落下时不滑。拖动不算点击，不改选中的标签。右栏的"未归属"不能移动，总在最后；agent 的第 6 个标签替换最早打开的那个，按打开的先后算，不按标签条上的位置（§3.2 第 4 条） |
 | 分段控件 | `SegmentedBase` | 选中的那一格用 `Overlay` 底加细阴影，指示块滑动（`Match`）。mygo 先画普通子元素、后画 `Absolute` 的，指示块会盖住文字，所以用一份不可见的文字撑开格子，指示块和可见文字都绝对定位 |
 | 开关 | `SwitchBase` | 关闭时是 `TextMuted` 描边的空轨道，旋钮 `TextSecondary`、缩小到 12；打开时轨道用 `Inverse` 填充，旋钮 `OnInverse`、14。浅色的填充轨道达不到状态需要的 3:1，所以学 Windows 用描边。整行（含文字）可以点 |

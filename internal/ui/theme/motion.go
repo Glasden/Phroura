@@ -77,6 +77,16 @@ func (m Motion) Pop() ui.ElementTransition {
 	return ui.ElementTransition{Duration: m.Base.Duration, Ease: m.Base.Ease, Enter: from, Exit: from}
 }
 
+// List returns the transition of the items of a list whose rows come and
+// go, as the session list's (§9): a row coming unfolds from nothing and
+// fades in, one going folds away as it fades, and the items after them
+// follow, over Base. Give it to every item of the list, each keyed, for
+// them to move in step.
+func (m Motion) List() ui.ElementTransition {
+	fold := &ui.Motion{Collapse: true}
+	return ui.ElementTransition{Position: true, Duration: m.Base.Duration, Ease: m.Base.Ease, Enter: fold, Exit: fold}
+}
+
 // Move returns the transition of an element moving to a new place as
 // the others around it come, go or move, as the tabs making room for one
 // dragged (§9.12), over Base. Give it to the element in every frame, keyed,

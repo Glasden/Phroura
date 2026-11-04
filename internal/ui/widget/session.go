@@ -101,7 +101,8 @@ type sessionRowState struct {
 // hovered, its menu is open or the button has the keyboard focus. What the
 // row leaves out, from the tmux session's name to the agent's message, its
 // tooltip says. The selected row lies on StateActive. Build each row with
-// c.Key of its session's name.
+// c.Key of its session's name, or alone in an element keyed so, as the
+// session list's items are (theme.Motion.List).
 //
 // The title and the tooltip are made safe for display (internal/textsafe):
 // they come from the server, the status from the agent. The ring of a
