@@ -229,7 +229,7 @@ func dirList(tx locales.Messages, dirs []string) string {
 func setupPartView(c *ui.Context, t *theme.Tokens, f SetupFile, p setupPart, add, many bool) {
 	tx := locales.In(c.Locale())
 	col := ui.Column(c).Gap(theme.Space(1))
-	folds := wholeFile(p.SetupChange) && p.Text != "" && (f.Kind == proto.SetupDocs || f.Kind == proto.SetupRules || f.Agent == proto.AgentPi && f.Kind == proto.SetupHooks)
+	folds := wholeFile(p.SetupChange) && p.Text != "" && (f.Kind == proto.SetupDocs || f.Kind == proto.SetupRules || proto.LookupSetupFile(f.Agent, f.Kind).Owned)
 	open := ui.Local(col, setupFoldKey{}, func() bool { return false })
 	col.Children(func() {
 		head := ""

@@ -27,8 +27,10 @@ func ValidAgentKind(s string) bool {
 
 // SetupFile is one file phroura setup manages under an agent's configuration directory (§7.6).
 type SetupFile struct {
-	Kind string // SetupHooks, SetupNotify, SetupRules or SetupDocs
-	Name string // relative, '/'-separated
+	Kind         string // SetupHooks, SetupNotify, SetupRules or SetupDocs
+	Name         string // relative, '/'-separated
+	JSONPointers bool   // changes may address parts of the file by JSON Pointer
+	Owned        bool   // the entire file belongs to Phroura
 }
 
 // AgentSpec is what both ends know about one agent kind (ADR-0009).
@@ -49,20 +51,31 @@ var Agents = []AgentSpec{
 	{
 		Kind: AgentClaude, Hooks: true, Sessions: true,
 		DefaultRoots: []string{"~/.claude"}, TranscriptDir: "projects",
-		SetupFiles:   []SetupFile{{SetupHooks, "settings.json"}, {SetupDocs, "skills/phroura/SKILL.md"}},
+		SetupFiles: []SetupFile{
+			{Kind: SetupHooks, Name: "settings.json", JSONPointers: true},
+			{Kind: SetupDocs, Name: "skills/phroura/SKILL.md", Owned: true},
+		},
 		SetupMaxDirs: MaxSessionRoots, SetupEnv: "CLAUDE_CONFIG_DIR", SetupDefault: ".claude",
 	},
 	{
 		Kind: AgentCodex, Hooks: true, Sessions: true,
 		DefaultRoots: []string{"~/.codex"},
-		SetupFiles:   []SetupFile{{SetupHooks, "hooks.json"}, {SetupNotify, "config.toml"}, {SetupRules, "rules/phroura.rules"}, {SetupDocs, "AGENTS.md"}},
+		SetupFiles: []SetupFile{
+			{Kind: SetupHooks, Name: "hooks.json", JSONPointers: true},
+			{Kind: SetupNotify, Name: "config.toml"},
+			{Kind: SetupRules, Name: "rules/phroura.rules", Owned: true},
+			{Kind: SetupDocs, Name: "AGENTS.md"},
+		},
 		SetupMaxDirs: 1, SetupEnv: "CODEX_HOME", SetupDefault: ".codex",
 	},
 	{Kind: AgentGemini},
 	{
 		Kind: AgentPi, Hooks: true, Sessions: true,
 		DefaultRoots: []string{"~/.pi/agent"}, TranscriptDir: "sessions",
-		SetupFiles:   []SetupFile{{SetupHooks, "extensions/phroura.ts"}, {SetupDocs, "skills/phroura/SKILL.md"}},
+		SetupFiles: []SetupFile{
+			{Kind: SetupHooks, Name: "extensions/phroura.ts", Owned: true},
+			{Kind: SetupDocs, Name: "skills/phroura/SKILL.md", Owned: true},
+		},
 		SetupMaxDirs: 1, SetupEnv: "PI_CODING_AGENT_DIR", SetupDefault: ".pi/agent",
 	},
 }
@@ -75,6 +88,17 @@ func LookupAgent(kind string) (AgentSpec, bool) {
 		}
 	}
 	return AgentSpec{}, false
+}
+
+// LookupSetupFile returns the declared file, or the zero value if not registered.
+func LookupSetupFile(agent, kind string) SetupFile {
+	spec, _ := LookupAgent(agent)
+	for _, file := range spec.SetupFiles {
+		if file.Kind == kind {
+			return file
+		}
+	}
+	return SetupFile{}
 }
 
 // KnownAgent reports whether kind is registered; AgentOther is not registered.

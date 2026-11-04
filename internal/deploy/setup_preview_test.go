@@ -292,3 +292,28 @@ func TestSetupCodexRulesReportValidation(t *testing.T) {
 		t.Fatal("accepted Claude rules target")
 	}
 }
+
+func TestSetupChangeFileShapes(t *testing.T) {
+	for _, agent := range []string{proto.AgentClaude, proto.AgentCodex, proto.AgentGemini, proto.AgentPi, proto.AgentOther, "unknown", ""} {
+		for _, kind := range []string{proto.SetupHooks, proto.SetupDocs, proto.SetupNotify, proto.SetupRules, proto.SetupDirectory, proto.SetupPath, proto.SetupTmux, "unknown", ""} {
+			jsonFile := kind == proto.SetupHooks && (agent == proto.AgentClaude || agent == proto.AgentCodex)
+			ownFile := kind == proto.SetupDocs || kind == proto.SetupHooks && agent == proto.AgentPi || kind == proto.SetupRules && agent == proto.AgentCodex
+			for _, tc := range []struct {
+				name   string
+				target proto.SetupTarget
+				want   bool
+			}{
+				{"pointer", proto.SetupTarget{Add: []proto.SetupChange{{Op: proto.SetupOpInsert, Pointer: "/hooks", Text: "{}"}}}, jsonFile},
+				{"remove", proto.SetupTarget{Remove: []proto.SetupChange{{Op: proto.SetupOpRemove, Lines: 1}}}, ownFile},
+				{"mkdir", proto.SetupTarget{Add: []proto.SetupChange{{Op: proto.SetupOpMkdir, Path: "/config/child"}}}, ownFile},
+				{"rmdir", proto.SetupTarget{Remove: []proto.SetupChange{{Op: proto.SetupOpRmdir, Path: "/config/child"}}}, ownFile},
+			} {
+				target := tc.target
+				target.Agent, target.Kind = agent, kind
+				if got := validSetupChanges(target, "/config"); got != tc.want {
+					t.Errorf("%s/%s %s = %v, want %v", agent, kind, tc.name, got, tc.want)
+				}
+			}
+		}
+	}
+}

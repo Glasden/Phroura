@@ -36,6 +36,9 @@ func TestAgentSpecs(t *testing.T) {
 		}
 		files := make(map[string]bool)
 		for _, f := range s.SetupFiles {
+			if got := LookupSetupFile(s.Kind, f.Kind); got != f {
+				t.Errorf("LookupSetupFile(%q, %q) = %+v, want %+v", s.Kind, f.Kind, got, f)
+			}
 			if files[f.Kind] || (f.Kind != SetupHooks && f.Kind != SetupDocs && !(s.Kind == AgentCodex && (f.Kind == SetupNotify || f.Kind == SetupRules))) {
 				t.Errorf("%s has invalid or duplicate setup target kind %q", s.Kind, f.Kind)
 			}
@@ -92,6 +95,23 @@ func TestAgentSpecs(t *testing.T) {
 	for _, kind := range []string{"", "0a", "-a", "A", "aB", "a_b", "a.b", "a/b", "a\n", "a\x00", "a中", strings.Repeat("a", MaxAgentKindLen+1)} {
 		if ValidAgentKind(kind) {
 			t.Errorf("invalid kind %q accepted", kind)
+		}
+	}
+}
+
+func TestSetupFileShapes(t *testing.T) {
+	for _, agent := range []string{AgentClaude, AgentCodex, AgentGemini, AgentPi, AgentOther, "unknown", ""} {
+		for _, kind := range []string{SetupHooks, SetupDocs, SetupNotify, SetupRules, SetupDirectory, SetupPath, SetupTmux, "unknown", ""} {
+			file := LookupSetupFile(agent, kind)
+			jsonFile := kind == SetupHooks && (agent == AgentClaude || agent == AgentCodex)
+			ownFile := kind == SetupDocs || kind == SetupHooks && agent == AgentPi || kind == SetupRules && agent == AgentCodex
+			folds := kind == SetupDocs || kind == SetupRules || agent == AgentPi && kind == SetupHooks
+			if file.JSONPointers != jsonFile || (kind == SetupDocs || file.Owned) != ownFile || (kind == SetupDocs || kind == SetupRules || file.Owned) != folds {
+				t.Errorf("%s/%s shape changes validation or folding: %+v", agent, kind, file)
+			}
+			if file.Name == "" && file != (SetupFile{}) {
+				t.Errorf("%s/%s missing file did not return zero value: %+v", agent, kind, file)
+			}
 		}
 	}
 }

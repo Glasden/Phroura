@@ -53,7 +53,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `internal/ui/fonts/` | 内嵌的字体子集和 OFL 许可证，由 `scripts/fonts/build.py` 生成，不要手改 |
 | `internal/ui/appicon/` | 应用图标的 SVG 源文件（DESIGN §9.18），手画的，待机和点亮两套，加上任务栏按钮的圆点角标 |
 | `internal/ui/icons/` | 内嵌的 Lucide 图标子集、lobe-icons 的单色 agent 标志和两份许可证。名单在 `names.txt`、`brands.txt`，其余由 `scripts/icons/build.py` 生成，不要手改 |
-| `internal/archtest/` | 只有测试：仓库级的依赖规则（不变量 1、7） |
+| `internal/archtest/` | 只有测试：仓库级的依赖规则（不变量 1、5、7），以及适配器之外不许按 agent 名字写分支（ADR-0009），现有的泄漏登记成只减不增的表 |
 | `internal/helper/` | helper 的 CLI 与 serve |
 | `spikes/<编号>-<名字>/` | 技术验证，结论写进该目录的 README 和对应 ADR。不按产品标准维护，移植进正式代码时要重新审视 |
 | `scripts/` | 开发和构建脚本 |

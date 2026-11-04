@@ -42,7 +42,9 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 					t.Errorf("%s setup target %s has no transform", kind, target.Kind)
 				}
 			}
-			if !slices.Equal(files, spec.SetupFiles) {
+			if !slices.EqualFunc(files, spec.SetupFiles, func(a, b proto.SetupFile) bool {
+				return a.Kind == b.Kind && a.Name == b.Name
+			}) {
 				t.Errorf("%s setup files = %v, want %v", kind, files, spec.SetupFiles)
 			}
 		}
