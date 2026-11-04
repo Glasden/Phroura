@@ -206,6 +206,10 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 		{"node", []string{"node", "--", "@anthropic-ai/claude-code"}, ""},
 		// So is the command of a shell, whose child is looked at on its own.
 		{"bash", []string{"bash", "-c", "tool run @anthropic-ai/claude-code"}, ""},
+		// A flag's value reads as the script, and a path with a space as data:
+		// a miss, not another agent (protocol §5.2).
+		{"node", []string{"node", "--require", "/opt/preload.js", claudeScript}, ""},
+		{"node", []string{"node", "/srv/my app/node_modules/@anthropic-ai/claude-code/cli.js"}, ""},
 	} {
 		if got := agentKind(tc.comm, tc.argv); got != tc.want {
 			t.Errorf("agentKind(%q, %q) = %q, want %q", tc.comm, tc.argv, got, tc.want)

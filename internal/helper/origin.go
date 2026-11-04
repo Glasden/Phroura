@@ -102,6 +102,10 @@ func agentKind(comm string, argv []string) string {
 // The rest is data, and may be a prompt that names another agent (ADR-0016),
 // so it is not looked at. Nor is an argument with a space in it, like the
 // command of "sh -c", and nothing after "--".
+//
+// Telling flags' values from scripts would take each interpreter's options, so
+// "node --require x cli.js" and a script path with a space read as no agent:
+// a miss, never the wrong agent (protocol §5.2).
 func runTarget(argv []string) string {
 	if len(argv) == 0 {
 		return ""
