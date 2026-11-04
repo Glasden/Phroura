@@ -224,7 +224,13 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 	for _, ts := range s.Sessions {
 		delete(a.creating, ts.Name)
 	}
-	a.m.Groups = groupSessions(s, a.serverHome, a.m.Groups, a.m.Host.State != view.ConnConnected,
+	a.regroup()
+	a.AfterFrame()
+}
+
+// regroup builds the left column from the last snapshot. UI thread.
+func (a *App) regroup() {
+	a.m.Groups = groupSessions(*a.tmux, a.serverHome, a.m.Groups, a.m.Host.State != view.ConnConnected,
 		func(name string) bool { return a.terminals[name] != nil || a.creating[name] })
 	a.m.Groups = a.withResumable(a.m.Groups)
 	a.m.Groups = attachHistory(a.m.Groups, a.history, a.serverHome, a.now())
@@ -232,7 +238,6 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 	a.editSession(a.m.Shown, func(row *widget.Session) { row.Updated = false })
 	a.showStatuses()
 	a.markPending()
-	a.AfterFrame()
 }
 
 // newSession makes a session for act (DESIGN §9.13): in its project, or

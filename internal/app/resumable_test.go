@@ -99,6 +99,38 @@ func TestResumableSessions(t *testing.T) {
 	}
 }
 
+// A session gone from tmux keeps its row while its tab says what became of it. Closing
+// the tab takes the row with it, with no snapshot to do so: tmux may not change again.
+// A session still there keeps its row, and one with a conversation to resume its own.
+func TestRowOfAnEndedSessionGoesWithItsTab(t *testing.T) {
+	claude := window(true, pane("%1", "claude", "claude", true))
+	ended := tmuxSession("ph-web-1", "/home/u/web", 0, claude)
+	alive := tmuxSession("ph-web-2", "/home/u/web", 0, claude)
+	resumable := tmuxSession("ph-web-3", "/home/u/web", 0, claude)
+	a, p := serveApp(t, &fakeServe{snapshot: proto.TmuxSnapshot{Socket: "/tmux", Sessions: []proto.TmuxSession{ended, alive, resumable}}})
+	until(t, p.drain, func() bool { return a.hasRow("ph-web-3") })
+	a.applyStatus(status("ph-web-3", proto.StateIdle, "claude", "c-web"))
+	for _, name := range []string{"ph-web-1", "ph-web-2", "ph-web-3"} {
+		a.terminals[name] = &terminalTab{}
+	}
+	a.applyTmux(proto.TmuxSnapshot{Socket: "/tmux", Sessions: []proto.TmuxSession{alive}})
+	if !a.hasRow("ph-web-1") {
+		t.Fatal("the row went while its tab was open")
+	}
+	a.do(view.Action{Kind: view.DoDetach, Session: "ph-web-2"})
+	if !a.hasRow("ph-web-2") || !a.hasRow("ph-web-1") {
+		t.Fatalf("closing a live session's tab: %+v", a.m.Groups)
+	}
+	a.do(view.Action{Kind: view.DoDetach, Session: "ph-web-1"})
+	if a.hasRow("ph-web-1") || !a.hasRow("ph-web-2") {
+		t.Fatalf("closing an ended session's tab: %+v", a.m.Groups)
+	}
+	a.do(view.Action{Kind: view.DoDetach, Session: "ph-web-3"})
+	if a.row(t, "ph-web-3").State != widget.SessionResumable {
+		t.Fatalf("closing the tab of one to resume: %+v", a.m.Groups)
+	}
+}
+
 // TestIdleSince checks that an idle row's tooltip counts from the first of
 // its idle statuses (DESIGN §9.2), and that other states do not.
 func TestIdleSince(t *testing.T) {

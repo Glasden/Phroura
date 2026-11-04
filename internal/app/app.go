@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 	"time"
 
@@ -736,6 +737,11 @@ func (a *App) do(action view.Action) {
 		}
 		delete(a.m.Ended, action.Session)
 		delete(a.m.NoSlot, action.Session)
+		// Gone from tmux, the session kept its row for this tab alone, and no
+		// snapshot may come to take it away.
+		if a.tmux != nil && !slices.ContainsFunc(a.tmux.Sessions, func(s proto.TmuxSession) bool { return s.Name == action.Session }) {
+			a.regroup()
+		}
 	case view.DoCloseTab:
 		a.noteDiffClosed(action.Tab)
 		a.destroyRightTab(action.Tab)
