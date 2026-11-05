@@ -9,6 +9,7 @@ import (
 	"io"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
@@ -274,6 +275,9 @@ type terminalTab struct {
 	close      func()
 	title      string        // as its program set it, made safe to show
 	opened     chan struct{} // closed after the bounded opening attempt, before its UI post
+	// session is the name a job waiting in the restore queue attaches: the UI
+	// thread keeps it as the session is renamed, for the worker to read.
+	session atomic.Pointer[string]
 }
 
 func New(o Options) *App {

@@ -239,7 +239,7 @@ func statusBar(c *ui.Context, t *theme.Tokens, m *Model) {
 			mono(c, t, "helper "+textsafe.Line(m.Helper.Version, 32), t.Type.Caption, t.Color.TextMuted).Shrink(0)
 		}
 		// Short and exact: the warnings at the left give way instead.
-		if m.Shown != "" && m.TermSize.Cols > 0 {
+		if m.Shown != "" && !m.noTerminal(m.Shown) && m.TermSize.Cols > 0 {
 			mono(c, t, strconv.Itoa(m.TermSize.Cols)+"×"+strconv.Itoa(m.TermSize.Rows), t.Type.Caption, t.Color.TextMuted).Shrink(0)
 		}
 	})

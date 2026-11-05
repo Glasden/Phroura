@@ -114,10 +114,13 @@ func (m *Model) SplitTab(name, stackID string, side panes.Side) bool {
 	}
 	l := m.Layout
 	if l == nil {
-		l = panes.New(m.Mounted, m.Shown)
-		if stackID == "" {
-			stackID = l.Focus
+		// Any other ID is a stack that went earlier in this frame, not the new
+		// tree's first, which only shares it.
+		if stackID != "" {
+			return false
 		}
+		l = panes.New(m.Mounted, m.Shown)
+		stackID = l.Focus
 	}
 	if !l.CanSplit(name, stackID, side, m.paneArea, m.paneMetrics) {
 		return false
@@ -136,10 +139,11 @@ func (m *Model) TileStack(stackID string) bool {
 	}
 	l := m.Layout
 	if l == nil {
-		l = panes.New(m.Mounted, m.Shown)
-		if stackID == "" {
-			stackID = l.Focus
+		if stackID != "" {
+			return false
 		}
+		l = panes.New(m.Mounted, m.Shown)
+		stackID = l.Focus
 	}
 	if !l.CanTile(stackID, m.paneArea, m.paneMetrics) || !l.Tile(stackID) {
 		return false
@@ -149,7 +153,13 @@ func (m *Model) TileStack(stackID string) bool {
 	return true
 }
 
+// RenameTab gives a session's tab its new name. A tab kept under that name, its
+// session ended, gives way: the name is the live session's now, and one name twice
+// is no tree (Clean drops it, and the whole layout from what is remembered).
 func (m *Model) RenameTab(old, name string) {
+	if old != name && slices.Contains(m.Mounted, old) && slices.Contains(m.Mounted, name) {
+		m.CloseTab(name)
+	}
 	if m.Layout != nil {
 		m.Layout.Rename(old, name)
 		m.syncTabs()
@@ -340,15 +350,28 @@ func (m *Model) termHandle(stackID string) *ui.Handle {
 // termFocus is the handle of the focus stack's terminal.
 func (m *Model) termFocus() *ui.Handle { return m.termHandle(m.FocusStackID()) }
 
-// terminalHasFocus reports whether some stack's terminal has the keyboard.
+// terminalHasFocus reports whether some stack's terminal has the keyboard: not the
+// button a stack shows in its place (standIn), which holds the same handle, and
+// does nothing with the Esc this is asked about.
 func (m *Model) terminalHasFocus(c *ui.Context) bool {
-	for _, h := range m.focus.terms {
-		if h.FocusWithin(c) {
+	for id, h := range m.focus.terms {
+		if h.FocusWithin(c) && !m.noTerminal(m.activeOf(id)) {
 			return true
 		}
 	}
 	return false
 }
+
+// activeOf is the session a stack shows: the shown one for the single stack.
+func (m *Model) activeOf(stackID string) string {
+	if s := m.Layout.Stack(stackID); s != nil {
+		return s.Active
+	}
+	return m.Shown
+}
+
+// noTerminal reports whether a tab shows what stands for its terminal instead.
+func (m *Model) noTerminal(session string) bool { return m.Ended[session] || m.NoSlot[session] }
 
 func (m *Model) VisibleSessions() []string {
 	if m.Layout != nil {

@@ -3,6 +3,7 @@ package panes
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 )
 
 // Bound recursion and work on untrusted persisted trees, independently of tab limits.
@@ -27,7 +28,9 @@ func (l *Layout) Clean(keep func(string) bool) *Layout {
 		}
 		seen[n] = true
 		if s := n.Stack; s != nil {
-			if n.A != nil || n.B != nil || n.Dir != "" || s.ID == "" || ids[s.ID] {
+			// A gap's key joins two IDs with "-" (geometry), and what this
+			// program makes has none: two gaps with one key crash the view.
+			if n.A != nil || n.B != nil || n.Dir != "" || s.ID == "" || strings.Contains(s.ID, "-") || ids[s.ID] {
 				return false
 			}
 			ids[s.ID] = true

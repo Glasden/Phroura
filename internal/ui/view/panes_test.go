@@ -258,3 +258,76 @@ func TestPaneGridMatchesTerminalView(t *testing.T) {
 		})
 	}
 }
+
+// The name a tab is renamed to may be that of a tab kept for a session that ended
+// (§9.12): the name is the live session's now, and the kept tab gives way, or the
+// tree would hold one member twice and be dropped from what is remembered.
+func TestRenameOntoAKeptTab(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		layout  func() *panes.Layout
+		mounted []string
+		visible []string
+		shown   string
+	}{
+		{"its own stack", func() *panes.Layout {
+			l := panes.New([]string{"aa", "bb", "cc"}, "aa")
+			l.Split("cc", "s1", panes.Right)
+			return l
+		}, []string{"bb", "cc"}, []string{"bb", "cc"}, "cc"},
+		{"another stack", func() *panes.Layout {
+			l := panes.New([]string{"aa", "dd", "bb"}, "aa")
+			l.Split("bb", "s1", panes.Right)
+			return l
+		}, []string{"bb", "dd"}, []string{"bb"}, "bb"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := &Model{}
+			l := tc.layout()
+			m.RestoreTabs(l, l.Members(), l.FocusStack().Active)
+			m.RenameTab("aa", "bb")
+			if !slices.Equal(m.Mounted, tc.mounted) {
+				t.Fatalf("mounted %v, want %v", m.Mounted, tc.mounted)
+			}
+			if m.Shown != tc.shown {
+				t.Errorf("shown %q, want %q", m.Shown, tc.shown)
+			}
+			if !slices.Equal(m.VisibleSessions(), tc.visible) {
+				t.Errorf("visible %v, want %v", m.VisibleSessions(), tc.visible)
+			}
+			if m.Layout != nil && m.Layout.Clean(nil) == nil {
+				t.Error("what remains is no valid tree")
+			}
+		})
+	}
+	t.Run("no tree", func(t *testing.T) {
+		// As closing it would: the tab beside it shows.
+		m := &Model{Mounted: []string{"aa", "bb", "cc"}, Shown: "bb"}
+		m.RenameTab("aa", "bb")
+		if !slices.Equal(m.Mounted, []string{"bb", "cc"}) || m.Shown != "cc" {
+			t.Fatalf("mounted %v, shown %q", m.Mounted, m.Shown)
+		}
+	})
+	t.Run("a session with no tab keeps the kept tab", func(t *testing.T) {
+		m := &Model{Mounted: []string{"bb"}, Shown: "bb"}
+		m.RenameTab("aa", "bb")
+		if !slices.Equal(m.Mounted, []string{"bb"}) || m.Shown != "bb" {
+			t.Fatalf("mounted %v, shown %q", m.Mounted, m.Shown)
+		}
+	})
+}
+
+// A stack ID from before this frame's changes is no name for the single stack that
+// is left: the new tree's first stack only shares the ID.
+func TestSplitOfAStackGone(t *testing.T) {
+	e := stacksWindow(t, 1920, 1080, nil, func(m *Model) { m.Mounted, m.Shown = []string{"aa", "bb"}, "aa" })
+	if e.m.SplitTab("bb", "s1", panes.Right) || e.m.Layout != nil {
+		t.Error("split a stack that is not there")
+	}
+	if e.m.TileStack("s1") || e.m.Layout != nil {
+		t.Error("tiled a stack that is not there")
+	}
+	if !e.m.SplitTab("bb", "", panes.Right) || e.m.Layout == nil {
+		t.Error("the single stack did not split")
+	}
+}

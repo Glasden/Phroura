@@ -56,8 +56,10 @@ func (s Splitter) Ratio() float32 {
 	return s.node.Ratio
 }
 
+// Set moves the gap within its range. A gap with no range has no room to move:
+// the ratio stays what it was, for the window to grow back to.
 func (s Splitter) Set(ratio float32) {
-	if s.node != nil && !math.IsNaN(float64(ratio)) {
+	if s.node != nil && s.Lo < s.Hi && !math.IsNaN(float64(ratio)) {
 		s.node.Ratio = max(s.Lo, min(ratio, s.Hi))
 	}
 }
@@ -145,12 +147,21 @@ func (l *Layout) geometry(area Rect, m Metrics, leaf func(*Stack, Rect), split f
 		if n.Dir == Col {
 			length, minA, minB = r.H, minimum[n.A].H, minimum[n.B].H
 		}
-		avail := length - m.Gap
+		avail := max(length-m.Gap, 0)
 		a := n.Ratio * avail
 		lo, hi := n.Ratio, n.Ratio
-		if avail > 0 && minA+minB <= avail {
+		switch {
+		case avail <= 0:
+		case minA+minB <= avail:
 			a = max(minA, min(a, avail-minB))
-			lo, hi = minA/avail, 1-minB/avail
+			// Rounding must not turn an exact fit into an empty range past itself.
+			lo, hi = minA/avail, max(minA/avail, 1-minB/avail)
+		default:
+			// Short of the least sizes, whatever the ratio: each side gets its
+			// share of what there is by those, so that nothing jumps as the
+			// window gets here, and every stack below stays in sight.
+			a = avail * minA / (minA + minB)
+			lo, hi = a/avail, a/avail
 		}
 		ra, rb, gap := r, r, r
 		if n.Dir == Col {

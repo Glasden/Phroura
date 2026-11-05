@@ -56,7 +56,7 @@ func TestPlaceClampAndRestore(t *testing.T) {
 		t.Fatal("placing clamped stored ratio")
 	}
 	undersized := l.Place(Rect{W: 600, H: 500}, metrics)
-	near(t, undersized["s1"].W, 59.2)
+	near(t, undersized["s1"].W, 296)
 	if l.Fits(Rect{W: 600, H: 500}, metrics) || !l.Fits(Rect{W: 840, H: 368}, metrics) || l.Fits(Rect{W: 840, H: 367}, metrics) {
 		t.Fatal("minimum fit check")
 	}
@@ -123,8 +123,7 @@ func TestSplitters(t *testing.T) {
 	v.Set(0)
 	near(t, l.Root.B.Ratio, v.Lo)
 	for _, s := range l.Splitters(Rect{W: 300, H: 300}, metrics) {
-		near(t, s.Lo, s.Ratio())
-		near(t, s.Hi, s.Ratio())
+		near(t, s.Lo, s.Hi)
 		before := s.Ratio()
 		s.Set(.9)
 		near(t, s.Ratio(), before)
@@ -221,5 +220,63 @@ func TestGridAndMinCountTheIslandsBorder(t *testing.T) {
 	}
 	if cols, _ := m.Grid(Rect{W: w - 1, H: h}); cols != MinCols-1 {
 		t.Fatalf("a DIP less gives %d columns: the border did not count", cols)
+	}
+}
+
+// Short of the least sizes the stacks share what there is in proportion to them:
+// with no jump where that starts, no negative size however deep the tree or wild
+// the ratio, and what the user set back as the window grows. A gap there moves
+// nothing, nor forgets what it would be.
+func TestPlaceShortOfRoom(t *testing.T) {
+	for _, ratio := range []float32{.001, .1, .5, .8, .999} {
+		l := &Layout{Root: branch(Row, ratio, leaf("s1", "a"), leaf("s2", "b")), Focus: "s1"}
+		var last map[string]Rect
+		for w := float32(1400); w >= 0; w-- {
+			at := l.Place(Rect{W: w, H: 500}, metrics)
+			a, b := at["s1"], at["s2"]
+			if a.W < 0 || b.W < 0 {
+				t.Fatalf("ratio %v, %v wide: %+v %+v", ratio, w, a, b)
+			}
+			if last != nil && (a.W > last["s1"].W+.01 || b.W > last["s2"].W+.01 || a.W < last["s1"].W-1.01 || b.W < last["s2"].W-1.01) {
+				t.Fatalf("ratio %v, %v wide jumps: %+v %+v after %+v %+v", ratio, w, a, b, last["s1"], last["s2"])
+			}
+			last = at
+			for _, s := range l.Splitters(Rect{W: w, H: 500}, metrics) {
+				if s.Lo > s.Hi {
+					t.Fatalf("ratio %v, %v wide: Lo %v over Hi %v", ratio, w, s.Lo, s.Hi)
+				}
+			}
+		}
+	}
+
+	deep := &Layout{Root: branch(Row, .999, leaf("s1", "a"), branch(Row, .5, leaf("s2", "b"), leaf("s3", "c"))), Focus: "s1"}
+	at := deep.Place(Rect{W: 600, H: 500}, metrics)
+	for _, id := range []string{"s1", "s2", "s3"} {
+		if at[id].W <= 150 || at[id].W >= 210 {
+			t.Errorf("%s is %v wide of 600 among three", id, at[id].W)
+		}
+	}
+
+	for _, s := range deep.Splitters(Rect{W: 600, H: 500}, metrics) {
+		before := s.Ratio()
+		s.Set(.2)
+		if s.Ratio() != before {
+			t.Errorf("a gap with no room to move set the ratio to %v", s.Ratio())
+		}
+	}
+	if deep.Root.Ratio != .999 {
+		t.Errorf("placing changed the ratio to %v", deep.Root.Ratio)
+	}
+}
+
+// A gap's key comes from the stacks beside it: IDs that read as two of them would
+// give two gaps one key.
+func TestGapKeysAreUnique(t *testing.T) {
+	l := &Layout{Root: branch(Row, .5,
+		branch(Row, .5, leaf("a", "1"), leaf("b-c", "2")),
+		branch(Row, .5, leaf("a-b", "3"), leaf("c", "4")),
+	), Focus: "a"}
+	if l.Clean(nil) != nil {
+		t.Error("kept IDs that make gaps' keys ambiguous")
 	}
 }

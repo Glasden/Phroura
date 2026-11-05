@@ -272,7 +272,7 @@ func TabStripWith(c *ui.Context, selected *int, tabs []Tab, o TabStripOptions) T
 						}
 						switch {
 						case i == handed:
-							id.carry(c, bar, tab, o.Handoff(i), giveUp, i, &res)
+							id.carry(c, bar, tab, o.Handoff, giveUp, i, &res)
 						case tb.Movable:
 							dragging := tab.Dragging()
 							off := id.offset(k)
@@ -445,7 +445,7 @@ func (b *tabBar) handOff(bar ui.Element, o TabStripOptions, from int) (ui.Point,
 // carry goes on with the tab handed on, i, its value as this frame has it.
 // It calls Drag and never Draggable: with both, a press moving a few DIPs
 // starts the value's drag while the tab still follows the pointer.
-func (b *tabBar) carry(c *ui.Context, bar, tab ui.Element, value any, giveUp bool, i int, res *TabStripResult) {
+func (b *tabBar) carry(c *ui.Context, bar, tab ui.Element, handoff func(int) any, giveUp bool, i int, res *TabStripResult) {
 	h := b.hand
 	// Pressed goes false as the pointer leaves the tab; Dragged's third value
 	// is the press itself.
@@ -465,19 +465,25 @@ func (b *tabBar) carry(c *ui.Context, bar, tab ui.Element, value any, giveUp boo
 	// from then until the value's drag starts, as the pointer next moves.
 	dragging := tab.Dragging()
 	h.started = h.started || dragging && h.moved
-	if !h.canceled && (h.started && !dragging || giveUp && !h.started) {
+	if !h.canceled && (h.started && !dragging || giveUp && !h.started || handoff == nil) {
 		// Escape. Once the value's drag started mygo takes the key and gives
 		// the drag up, which only Dragging tells. Before, no longer offering
-		// the value keeps it from starting.
+		// the value keeps it from starting. The caller can stop offering it
+		// too, as the last other tab closes under a tab held out of the bar.
 		h.canceled = true
 		res.Canceled = h.told
 		c.AnimationFrame()
+		if handoff == nil {
+			// A drag under way keeps the last value it was given, for the drop,
+			// and only Escape ends it early. No target takes nil.
+			tab.Drag(nil)
+		}
 	}
 	if h.canceled {
 		return // until let go
 	}
 	// In every frame: mygo forgets the value, and draws no copy without it.
-	tab.Drag(value)
+	tab.Drag(handoff(i))
 	h.told = true
 	res.Handing, res.Handed = true, i
 }

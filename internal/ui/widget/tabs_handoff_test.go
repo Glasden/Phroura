@@ -751,3 +751,33 @@ func TestTabHandoffShots(t *testing.T) {
 		})
 	}
 }
+
+// A tab out of the bar, and then no more Handoff: the drag ends as Escape ends it,
+// and the bar does not call what is not there.
+func TestTabHandoffWithdrawn(t *testing.T) {
+	s := newStrip()
+	tt := uitest.New(t, uitest.Env{Dark: true, Locale: "en"}, 800, 900, s.view)
+	tt.Frame()
+	x, y := s.bar.X+40, s.bar.Y+s.bar.H/2
+	tt.Press(x, y)
+	tt.Move(x, y+60)
+	tt.Move(x, y+80)
+	if !s.handing || !s.res.Handing {
+		t.Fatalf("the tab did not leave: %+v", s.res)
+	}
+	s.opts.Handoff = nil
+	tt.Frame()
+	tt.Frame()
+	if s.res.Handing || s.canceled != 1 {
+		t.Errorf("withdrawn: handing %v, canceled %d", s.res.Handing, s.canceled)
+	}
+	tt.Move(300, 400)
+	if s.over != "" {
+		t.Errorf("a target still takes %q", s.over)
+	}
+	tt.Release(300, 400)
+	tt.Frame()
+	if len(s.dropped) != 0 || s.ended != 0 {
+		t.Errorf("let go: dropped %v, ended %d", s.dropped, s.ended)
+	}
+}

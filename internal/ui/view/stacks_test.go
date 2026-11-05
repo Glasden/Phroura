@@ -1239,3 +1239,84 @@ func TestDropLayerIsTheStacks(t *testing.T) {
 		t.Fatalf("%d layers, in cc's %v", e.count(e.tx.UploadDrop()), e.holds("cc", e.tx.UploadDrop()))
 	}
 }
+
+// What let a tab leave its bar can end while it is out: the tab beside it closes,
+// or tmux goes. The drag ends there, with nothing moved.
+func TestHandoffWithdrawnInTheDrag(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		edit    func(m *Model)
+		mounted []string
+	}{
+		{"the other tab closes", func(m *Model) { m.CloseTab("bb") }, []string{"aa"}},
+		{"tmux goes", func(m *Model) { m.NoTmux = true }, []string{"aa", "bb"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := stacksWindow(t, 1440, 900, nil, func(m *Model) { m.Mounted, m.Shown = []string{"aa", "bb"}, "aa" })
+			e.hand("aa")
+			tc.edit(e.m)
+			e.Frame()
+			e.Frame()
+			if e.m.tabDrag != nil {
+				t.Errorf("still dragging: %+v", e.m.tabDrag)
+			}
+			b := e.body("aa")
+			e.dropAt(b.X+b.W*.9, b.Y+b.H/2)
+			if e.m.Layout != nil || !slices.Equal(e.m.Mounted, tc.mounted) || e.m.Shown != "aa" {
+				t.Errorf("let go: layout %+v, mounted %v, shown %s", e.m.Layout, e.m.Mounted, e.m.Shown)
+			}
+			// The next one is a drag like any other.
+			e.Advance(time.Second)
+			if err := e.Click("aa"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+// A button in the place of the focus stack's terminal is no terminal: Esc there
+// collapses the drawer, as it would with the keyboard on nothing (§8 rule 6). In a
+// live terminal Esc stays the terminal's.
+func TestEscOnAStandInCollapsesTheDrawer(t *testing.T) {
+	e := stacksWindow(t, 1920, 1080, columns(), func(m *Model) {
+		m.Panes = widget.Panes{}
+		m.Right.Tabs = []RightTab{{ID: "page", Kind: TabPreview, Title: "Page"}}
+		m.Right.Chosen = 0
+		m.Drawer.Expanded = true
+	})
+	e.Key(0, ui.KeyEscape)
+	e.Frame()
+	if !e.m.Drawer.Expanded {
+		t.Fatal("Esc in a live terminal collapsed the drawer")
+	}
+	e.m.Ended = map[string]bool{"cc": true}
+	e.m.FocusNextStack(1)
+	e.Frame()
+	e.Frame()
+	if !e.Focused(e.tx.TerminalReopen()) {
+		t.Fatal("the keyboard is not on the button standing in for the terminal")
+	}
+	e.Key(0, ui.KeyEscape)
+	e.Frame()
+	if e.m.Drawer.Expanded {
+		t.Error("Esc on the button left the drawer expanded")
+	}
+}
+
+// The status bar tells the size of the terminal in the focus stack: with none
+// there, what the other stack's measured is no size of anything here.
+func TestStatusBarSizeNeedsATerminal(t *testing.T) {
+	e := stacksWindow(t, 1440, 900, columns(), func(m *Model) { m.TermSize.Cols, m.TermSize.Rows = 107, 59 })
+	if !e.holdsText("107×59") {
+		t.Fatalf("no size with a terminal: %q", e.Texts())
+	}
+	e.m.Ended = map[string]bool{"cc": true}
+	e.m.FocusNextStack(1)
+	e.Frame()
+	e.Frame()
+	if e.holdsText("107×59") {
+		t.Error("the other stack's size stays on a stack with no terminal")
+	}
+}
+
+func (e *stacksEnv) holdsText(s string) bool { return slices.Contains(e.Texts(), s) }

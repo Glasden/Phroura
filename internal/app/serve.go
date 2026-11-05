@@ -556,7 +556,11 @@ func (a *App) renameView(old, name string) {
 	}
 	if tab := a.terminals[old]; tab != nil {
 		delete(a.terminals, old)
+		if kept := a.terminals[name]; kept != nil && kept.close != nil {
+			go kept.close()
+		}
 		a.terminals[name] = tab
+		tab.session.Store(&name)
 		// The tab this takes the place of, if any, said these of itself.
 		delete(a.m.Ended, name)
 		delete(a.m.NoSlot, name)

@@ -627,18 +627,11 @@ func (a *App) prepareTerminal(c *connection, name, id string, reconnect bool) fu
 	}
 	ctx, cancel := context.WithCancel(c.ctx)
 	tab := &terminalTab{id: id, connection: c, opened: make(chan struct{}), close: cancel}
+	tab.session.Store(&name)
 	a.terminals[name] = tab
 	delete(a.m.Ended, name)
 	delete(a.m.NoSlot, name)
-	command := a.attachCommand(name)
-	if reconnect {
-		command = a.tmuxCommand() + " attach-session -t " + shellQuote("="+name) + " \\; set-option status off"
-	}
-	if a.plainShell {
-		// No tmux (§9.13): the session is the login shell, and ends
-		// with the connection.
-		command = ""
-	}
+	plain := a.plainShell
 	cols, rows := a.terminalGrid(name)
 	cursor := terminalCursor(a.m.Settings)
 	font := terminalSettings(a.m.Settings) // capture on the UI thread, before SSH work
@@ -646,6 +639,15 @@ func (a *App) prepareTerminal(c *connection, name, id string, reconnect bool) fu
 		defer close(tab.opened)
 		if ctx.Err() != nil {
 			return
+		}
+		// Built only now: in the queue the session can have got a new name, and
+		// the old one would make a new session (ADR-0002) or find none.
+		var command string
+		if !plain { // no tmux (§9.13): the session is the login shell, and ends with the connection
+			command = a.attachCommand(*tab.session.Load())
+			if reconnect {
+				command = a.tmuxCommand() + " attach-session -t " + shellQuote("="+*tab.session.Load()) + " \\; set-option status off"
+			}
 		}
 		openCtx, stop := context.WithTimeout(ctx, terminalOpenTimeout)
 		p, err := openPTY(openCtx, c.client, command, cols, rows)

@@ -130,6 +130,67 @@ func TestPaneRenameSwapAndGroupClose(t *testing.T) {
 	}
 }
 
+// A session may be renamed, or a kept tab's name taken, before anything is opened
+// for it: the tab that gives way goes with its terminal, and the one kept keeps
+// its own.
+func TestPaneRenameOntoEndedSession(t *testing.T) {
+	h := newHarness(t)
+	l := panes.New([]string{"a", "b"}, "a")
+	l.Split("b", "s1", panes.Right)
+	h.a.m.RestoreTabs(l, l.Members(), "a")
+	h.a.m.Ended["b"] = true
+	closed := make(chan struct{})
+	live := &terminalTab{id: "t_a"}
+	h.a.terminals["a"] = live
+	h.a.terminals["b"] = &terminalTab{id: "t_b", close: func() { close(closed) }}
+	h.a.tabsReady = true
+	var saved []localstate.Tabs
+	h.a.o.TabsChanged = func(tabs localstate.Tabs) { saved = append(saved, tabs) }
+	h.a.renameView("a", "b")
+	if !slices.Equal(h.a.m.Mounted, []string{"b"}) || h.a.m.Shown != "b" || h.a.m.Ended["b"] || h.a.terminals["b"] != live {
+		t.Fatalf("mounted %v shown %q ended %v", h.a.m.Mounted, h.a.m.Shown, h.a.m.Ended)
+	}
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the terminal of the tab that gave way stayed open")
+	}
+	h.a.syncTabMemory()
+	if n := len(saved); n == 0 || !slices.Equal(saved[n-1].Sessions, []string{"b"}) {
+		t.Fatalf("remembered %+v", saved)
+	}
+}
+
+// A job waits in the restore queue for what is before it, long enough for the
+// session to be renamed: it attaches what the session is called as it runs, or it
+// would make a new session of the old name.
+func TestPaneQueuedTerminalAttachesTheNewName(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		reconnect bool
+		want      string
+	}{
+		{"first connection", false, " new-session -A -s " + shellQuote("new")},
+		{"reconnection", true, " attach-session -t " + shellQuote("=new")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			peer := newReconnectSSH(t)
+			peer.running = []string{"one", "old", "new"}
+			h := newReconnectApp(t, peer.dial)
+			h.a.Start()
+			h.ready(t, nil, "one")
+			job := h.a.prepareTerminal(h.a.current, "old", "t_old", tc.reconnect)
+			h.a.renameView("old", "new")
+			job()
+			commands := peer.sent()
+			last := commands[len(commands)-1]
+			if !strings.Contains(last, tc.want) {
+				t.Fatalf("ran %q, want %q in it", last, tc.want)
+			}
+		})
+	}
+}
+
 func TestPaneHelloVisibleSet(t *testing.T) {
 	h := newHarness(t)
 	l := appPaneLayout()
