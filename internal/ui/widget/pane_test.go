@@ -160,6 +160,156 @@ func TestThreePaneHide(t *testing.T) {
 	}
 }
 
+// gapStage is an element with the keyboard focus and a GapHandle at a
+// rectangle of its parent, which it does not fill.
+type gapStage struct {
+	axis    ui.Orientation
+	rect    ui.Rect
+	last    widget.GapDrag
+	began   int
+	ended   int
+	doubles int
+	focused bool
+}
+
+func (g *gapStage) view(c *ui.Context, tok *theme.Tokens) {
+	ui.Box(c).Fill().Background(tok.Color.Base).Children(func() {
+		f := ui.Box(c.Key("field")).Size(80, 30).Focusable().AutoFocus()
+		g.focused = f.Focused()
+		ui.Box(c.Key("stage")).Absolute().Left(100).Top(100).Width(600).Height(400).Children(func() {
+			d := widget.GapHandle(c, tok, "gap", g.axis, g.rect)
+			g.last = d
+			if d.Began {
+				g.began++
+			}
+			if d.Ended {
+				g.ended++
+			}
+			if d.DoubleClicked {
+				g.doubles++
+			}
+		})
+	})
+}
+
+// §2.3: a handle where the rectangle says, in its parent, reports the moves of
+// a press from where it began, along its axis only, with the cursor for it; a
+// press alone is no move; a double click says so; and the keyboard stays.
+func TestGapHandle(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		axis   ui.Orientation
+		rect   ui.Rect
+		cursor ui.Cursor
+		dx, dy float32 // the way that counts
+	}{
+		{"horizontal", ui.Horizontal, ui.Rect{X: 296, Y: 0, W: 8, H: 400}, ui.CursorResizeEW, 1, 0},
+		{"vertical", ui.Vertical, ui.Rect{X: 0, Y: 196, W: 600, H: 8}, ui.CursorResizeNS, 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &gapStage{axis: tc.axis, rect: tc.rect}
+			tt := uitest.New(t, uitest.Env{Dark: true, Locale: "en"}, 800, 600, g.view)
+			tt.Frame()
+			if !g.focused {
+				t.Fatal("the field took no focus: the test shows nothing")
+			}
+			x, y := 100+tc.rect.X+tc.rect.W/2, 100+tc.rect.Y+tc.rect.H/2
+
+			// Hovering shows the cursor; beside the handle, there is none of it.
+			tt.Move(x, y)
+			if got := tt.Cursor(); got != tc.cursor {
+				t.Errorf("over the handle, cursor %v, want %v", got, tc.cursor)
+			}
+			tt.Move(x-20*tc.dx+50*tc.dy, y-20*tc.dy+50*tc.dx)
+			if got := tt.Cursor(); got == tc.cursor {
+				t.Errorf("beside the handle, cursor %v", got)
+			}
+
+			// A press alone moves nothing and ends nothing.
+			tt.Move(x, y)
+			tt.Press(x, y)
+			if g.began != 1 || !g.last.Held || g.last.Moving {
+				t.Errorf("pressed: began %d, %+v", g.began, g.last)
+			}
+			tt.Release(x, y)
+			tt.Frame()
+			if g.last.Held || g.ended != 0 {
+				t.Errorf("let go unmoved: ended %d, %+v", g.ended, g.last)
+			}
+
+			// A drag, out and back, counts from the press, and sideways is
+			// nothing. Back at the start is a place to set too.
+			tt.Advance(time.Second)
+			tt.Press(x, y)
+			if g.began != 2 {
+				t.Errorf("began %d times over two presses", g.began)
+			}
+			tt.Move(x+30*tc.dx+5*tc.dy, y+30*tc.dy+5*tc.dx)
+			tt.Move(x+50*tc.dx+9*tc.dy, y+50*tc.dy+9*tc.dx)
+			if !g.last.Held || !g.last.Moving || !about(g.last.Moved, 50) {
+				t.Errorf("dragged 50: %+v", g.last)
+			}
+			if g.ended != 0 {
+				t.Errorf("ended %d times while held", g.ended)
+			}
+			tt.Move(x, y)
+			if !g.last.Moving || !about(g.last.Moved, 0) {
+				t.Errorf("back where it began: %+v", g.last)
+			}
+			tt.Move(x-40*tc.dx, y-40*tc.dy)
+			if !about(g.last.Moved, -40) {
+				t.Errorf("dragged -40: %+v", g.last)
+			}
+			tt.Release(x-40*tc.dx, y-40*tc.dy)
+			tt.Frame()
+			if g.ended != 1 || g.last.Held || g.last.Moving {
+				t.Errorf("let go: ended %d, %+v", g.ended, g.last)
+			}
+
+			// A double click.
+			tt.Advance(time.Second)
+			tt.ClickAt(x, y)
+			if g.doubles != 0 {
+				t.Errorf("one click counted as %d double clicks", g.doubles)
+			}
+			tt.ClickAt(x, y)
+			if g.doubles != 1 {
+				t.Errorf("double clicked: %d", g.doubles)
+			}
+
+			if !g.focused {
+				t.Error("the handle took the focus")
+			}
+		})
+	}
+}
+
+// The handle looks as the splitters do: nothing until hovered, a bar in its
+// middle then, another color while held. With PHROURA_SHOTS set it saves
+// gap-<state>.png.
+func TestGapHandleLook(t *testing.T) {
+	g := &gapStage{axis: ui.Horizontal, rect: ui.Rect{X: 296, Y: 0, W: 8, H: 400}}
+	tt := uitest.New(t, uitest.Env{Dark: true, Locale: "en"}, 800, 600, g.view)
+	x, y := float32(100+296+4), float32(300)
+	at := func() [3]uint8 {
+		px := tt.Image().RGBAAt(int(x), int(y))
+		return [3]uint8{px.R, px.G, px.B}
+	}
+	rest := at()
+	tt.Move(x, y)
+	uitest.Save(t, tt, "gap-hover")
+	hover := at()
+	if hover == rest {
+		t.Error("hovered, no bar shows")
+	}
+	tt.Press(x, y)
+	uitest.Save(t, tt, "gap-held")
+	if held := at(); held == hover || held == rest {
+		t.Errorf("held %v, hovered %v, at rest %v", held, hover, rest)
+	}
+	tt.Release(x, y)
+}
+
 // The three panes in both modes, a gap hovered. With PHROURA_SHOTS set it
 // saves panes-<env>.png.
 func TestThreePaneShots(t *testing.T) {
@@ -171,5 +321,60 @@ func TestThreePaneShots(t *testing.T) {
 			tt.Move(x, y)
 			uitest.Save(t, tt, "panes-"+env.String())
 		})
+	}
+}
+
+// §2.2, §2.3: resizing leaves the keyboard where it was, in the terminal: a press
+// on a splitter of the panes, or on RowSplitter's, takes it nowhere.
+func TestSplittersKeepTheKeyboard(t *testing.T) {
+	var focused bool
+	height := float32(120)
+	view := func(c *ui.Context, tok *theme.Tokens) {
+		ui.Column(c).Fill().Background(tok.Color.Base).Children(func() {
+			ps := &widget.Panes{}
+			widget.ThreePane(c, ps,
+				func(slot ui.Element) { slot.Label("left").Children(func() {}) },
+				func(slot ui.Element) {
+					slot.Label("center").Column().Children(func() {
+						f := ui.Box(c.Key("field")).Height(height).Shrink(0).Label("above").Focusable().AutoFocus()
+						focused = f.Focused()
+						widget.RowSplitter(c, tok, "row", tok.Layout.Gap, height, func(float32) {})
+						ui.Box(c.Key("below")).Grow(1)
+					})
+				},
+				func(slot ui.Element) { slot.Children(func() {}) },
+			).Grow(1)
+		})
+	}
+	tt := uitest.New(t, uitest.Env{Dark: true, Locale: "en"}, 1600, 600, view)
+	tt.Frame()
+	if !focused {
+		t.Fatal("the field took no focus: the test shows nothing")
+	}
+	gap := theme.Resolve(true, ui.Preferences{TextScale: 1}, theme.Settings{}).Layout.Gap
+	above, ok := tt.Find("above")
+	if !ok {
+		t.Fatal("no field")
+	}
+	lx, ly := gapAfter(t, tt, "left")
+	rx, ry := gapAfter(t, tt, "center")
+	for _, at := range []struct {
+		name string
+		x, y float32
+	}{
+		{"the left splitter", lx, ly},
+		{"the right splitter", rx, ry},
+		{"the row splitter", above.X + above.W/2, above.Y + above.H + gap/2},
+	} {
+		tt.Advance(time.Second)
+		tt.Press(at.x, at.y)
+		if !focused {
+			t.Errorf("pressing %s took the keyboard", at.name)
+		}
+		tt.Release(at.x, at.y)
+		tt.Frame()
+		if !focused {
+			t.Errorf("after pressing %s the keyboard is gone", at.name)
+		}
 	}
 }

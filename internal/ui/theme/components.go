@@ -206,6 +206,10 @@ type TerminalIsland struct {
 	// Offline lies over the terminal while the connection is down: the
 	// Scrim at 30% (§9.12).
 	Offline ui.Color
+	// DropFill and DropBorder paint the part of a pane a tab dragged would
+	// take (§9.12): a neutral veil the terminal's text still reads through,
+	// and none of the kiln red, which means "this needs you" (§5.3).
+	DropFill, DropBorder ui.Color
 }
 
 func buttons(c Colors, r Radii, h Heights) Buttons {
@@ -341,6 +345,7 @@ func components(t *Tokens) {
 	t.TerminalIsland = TerminalIsland{
 		Background: c.Stage, Radius: r.Lg,
 		Elevation: t.Elevation.IslandFocus, Blurred: t.Elevation.Island,
-		Offline: colorx.WithAlpha(c.Scrim, .30),
+		Offline:  colorx.WithAlpha(c.Scrim, .30),
+		DropFill: colorx.WithAlpha(c.Inverse, .10), DropBorder: c.Border,
 	}
 }

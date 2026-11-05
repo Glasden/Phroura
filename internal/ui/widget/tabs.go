@@ -66,6 +66,48 @@ type TabStripResult struct {
 	// MoveTo, len(tabs) for after the last; -1 and -1 for none. Moved
 	// applies the move to the slice the tabs show.
 	MoveFrom, MoveTo int
+	// Handing reports that a tab left the bar and its value is on its way
+	// (TabStripOptions.Handoff), from the frame it left until it is let go
+	// or given up, and Handed which tab that is, -1 for none. The value's
+	// drag itself starts as the pointer next moves.
+	Handing bool
+	Handed  int
+	// HandEnded reports the frame the pointer let go of that tab, the one
+	// frame ui.Drop gives its value in: what takes it stays built through
+	// this frame, whichever of it and the bar is built first.
+	HandEnded bool
+	// Canceled reports the frame Escape gave that tab up. Nothing is
+	// dropped once it is let go, and no HandEnded follows.
+	Canceled bool
+	// Boxes are the tabs' boxes as the last frame laid them out, in the
+	// bar's coordinates as Bar.PointerPosition gives them: as scrolled, from
+	// the bar's left and top.
+	Boxes []ui.Rect
+}
+
+// TabStripOptions are what TabStripWith does beyond TabStrip.
+type TabStripOptions struct {
+	// Handoff lets a movable tab leave the bar for elsewhere in the window
+	// (§9.12): once the pointer dragging it goes HandoffAt past the bar, on
+	// any side, as two bars side by side lie at one height, the tab goes back
+	// to its place and the same press drags the value Handoff returns for
+	// it, for ui.Drop to take; mygo draws its copy under the pointer. Handoff
+	// is asked once the tab is that far, and in every frame from then on; nil
+	// keeps the tab in the bar. A tab handed needs an ID: told by its place,
+	// the tab would lose the press as the tabs before it change. Without
+	// Handoff, a tab stays within the bar wherever the pointer goes.
+	Handoff func(i int) any
+	// HandoffAt is how far past the bar in DIPs, 0 for 24 (§9.12).
+	HandoffAt float32
+	// Compact shows each tab as its Icon and a status dot, a square that
+	// keeps its width as the dot comes and goes, with its title for a tooltip
+	// and a label: for a bar too narrow for titles (§2.3). The caller gives
+	// every tab an Icon and decides when the titles do not fit. A closable
+	// tab has no × then, and closes with a middle click or its Menu.
+	Compact bool
+	// Inactive is for a bar of a pane the keyboard focus is not in: the
+	// chosen tab lies on StateHover in the secondary text color (§2.3).
+	Inactive bool
 }
 
 // TabStrip is TabBar with the tabs' context menus and their moves
@@ -76,8 +118,13 @@ type TabStripResult struct {
 // reorder tabs itself: their order is the caller's, and a move glides
 // only for tabs with an ID.
 func TabStrip(c *ui.Context, selected *int, tabs []Tab) TabStripResult {
+	return TabStripWith(c, selected, tabs, TabStripOptions{})
+}
+
+// TabStripWith is TabStrip with the options o.
+func TabStripWith(c *ui.Context, selected *int, tabs []Tab, o TabStripOptions) TabStripResult {
 	t := theme.Of(c)
-	res := TabStripResult{Closed: -1, MenuTab: -1, MenuItem: -1, MoveFrom: -1, MoveTo: -1}
+	res := TabStripResult{Closed: -1, MenuTab: -1, MenuItem: -1, MoveFrom: -1, MoveTo: -1, Handed: -1}
 	// TabsBase keeps its choice in range; *selected changes only when the
 	// user chooses.
 	sel := *selected
@@ -86,6 +133,7 @@ func TabStrip(c *ui.Context, selected *int, tabs []Tab) TabStripResult {
 	id := *ui.Local(bar, "drag", func() *tabBar { return &tabBar{} })
 	var movable []int // the movable tabs
 	from := -1        // the tab dragged
+	handed := -1      // the tab handed on
 	for i, tb := range tabs {
 		if !tb.Movable {
 			continue
@@ -94,10 +142,30 @@ func TabStrip(c *ui.Context, selected *int, tabs []Tab) TabStripResult {
 		if d := id.drag; d != nil && tabKeyOf(tb, i) == d.key {
 			from = i
 		}
+		if h := id.hand; h != nil && tabKeyOf(tb, i) == h.key {
+			handed = i
+		}
 	}
 	if from < 0 {
 		id.drag = nil // gone, as closed by the agent that opened it
 	}
+	if h := id.hand; h != nil && handed < 0 {
+		// Gone: a drop built before the bar moved it away, in the frame it
+		// was let go, or it closed while held.
+		id.hand = nil
+		res.HandEnded = h.told && !h.canceled
+		c.AnimationFrame()
+	}
+	if at, ok := id.handOff(bar, o, from); ok {
+		id.hand = &tabHanding{key: id.drag.key, at: at}
+		id.drag, handed, from = nil, from, -1
+		// A view that builds drop targets on Handing built those before this
+		// bar without them.
+		c.AnimationFrame()
+	}
+	// Escape before the value's drag starts stays with the tab too; once it
+	// has, mygo takes the key and this does not see it.
+	giveUp := id.hand != nil && c.Shortcut(0, ui.KeyEscape)
 	d := id.drag
 	// lift is how the tab dragged shows: lifted, out of the list's flow
 	// at left in the list, the others leaving it room at d.slot; landing,
@@ -147,7 +215,9 @@ func TabStrip(c *ui.Context, selected *int, tabs []Tab) TabStripResult {
 	// into view, and again as the bar narrows or widens. A bar with no
 	// width yet, as in a hidden island, waits until it has one.
 	shown := ui.Local(bar, "shown", func() tabShown { return tabShown{tab: -1} })
-	width := bar.Bounds().W
+	barBox := bar.Bounds()
+	width := barBox.W
+	res.Boxes = make([]ui.Rect, len(tabs))
 	boxes := make(map[tabKey]ui.Rect, len(tabs))
 	offsets := make(map[tabKey]*ui.Point, len(movable))
 	bar.Children(func() {
@@ -200,7 +270,10 @@ func TabStrip(c *ui.Context, selected *int, tabs []Tab) TabStripResult {
 							tab.ScrollIntoView()
 							*shown = tabShown{i, width}
 						}
-						if tb.Movable {
+						switch {
+						case i == handed:
+							id.carry(c, bar, tab, o.Handoff(i), giveUp, i, &res)
+						case tb.Movable:
 							dragging := tab.Dragging()
 							off := id.offset(k)
 							offsets[k] = off
@@ -228,16 +301,22 @@ func TabStrip(c *ui.Context, selected *int, tabs []Tab) TabStripResult {
 								}
 							case d == nil && dragging && id.drag == nil:
 								// The pointer moved far enough to drag it.
-								o := slices.Index(movable, i)
+								slot := slices.Index(movable, i)
 								id.drag = &tabDragging{key: k, home: box.LayoutBounds().X - list.X, scrolled: id.scroll.X,
-									first: id.boxes[tabKeyOf(tabs[movable[0]], movable[0])].X, origin: o, slot: o}
+									first: id.boxes[tabKeyOf(tabs[movable[0]], movable[0])].X, origin: slot, slot: slot}
+								if o.Handoff != nil {
+									// One jump of the pointer may take it
+									// straight past the bar, and no other
+									// follow: the next frame hands it on.
+									c.AnimationFrame()
+								}
 							}
 						}
 						look := liftNone
 						if lifted {
 							look = lift
 						}
-						if tabItem(c, t, tab, tb, i == *selected, look) {
+						if tabItem(c, t, tab, tb, i == *selected, look, o) {
 							res.Closed = i
 						}
 						if len(tb.Menu) > 0 {
@@ -249,6 +328,9 @@ func TabStrip(c *ui.Context, selected *int, tabs []Tab) TabStripResult {
 					b := box.LayoutBounds()
 					b.X -= list.X
 					boxes[k] = b
+					// The tab's box moves as the bar scrolls; the bar does not.
+					shows := box.Bounds()
+					res.Boxes[i] = ui.Rect{X: shows.X - barBox.X, Y: shows.Y - barBox.Y, W: shows.W, H: shows.H}
 					if tb.Movable && i != from {
 						others++
 					}
@@ -267,6 +349,7 @@ func TabStrip(c *ui.Context, selected *int, tabs []Tab) TabStripResult {
 // tabBar is what a tab bar keeps from frame to frame for its tabs' moves.
 type tabBar struct {
 	drag   *tabDragging // the tab the pointer drags, nil for none
+	hand   *tabHanding  // the tab handed on from it, nil for none
 	scroll ui.ScrollState
 	// edgeAt is the time of the last frame that scrolled the bar at an
 	// end, zero when the last frame did not.
@@ -313,6 +396,19 @@ type tabDragging struct {
 	landing                    int
 }
 
+// tabHanding is a tab that left the bar, the same press now dragging its
+// value (TabStripOptions.Handoff).
+type tabHanding struct {
+	key tabKey
+	// at is where the pointer was in the bar as it left, and moved tells that
+	// it moved since.
+	at    ui.Point
+	moved bool
+	// started is set once the value's drag is under way, canceled once it was
+	// given up, and told once Handing said so.
+	started, canceled, told bool
+}
+
 // tabLift is how a tab dragged shows.
 type tabLift int
 
@@ -321,6 +417,70 @@ const (
 	liftHeld                   // lifted, at once
 	liftLanding                // lifted, gliding to its place, and fading back once there
 )
+
+// tabHandoffAt is how far past the bar a tab dragged leaves it (§9.12).
+const tabHandoffAt = 24
+
+// handOff reports whether the tab dragged, from, leaves the bar in this
+// frame, and where the pointer is in the bar then. The bar measures it: the
+// tab follows the pointer, so it would never be far from the tab. A tab let go
+// or given up stays.
+func (b *tabBar) handOff(bar ui.Element, o TabStripOptions, from int) (ui.Point, bool) {
+	d := b.drag
+	if d == nil || o.Handoff == nil || d.released || d.canceled {
+		return ui.Point{}, false
+	}
+	at := o.HandoffAt
+	if at == 0 {
+		at = tabHandoffAt
+	}
+	x, y, _ := bar.PointerPosition()
+	size := bar.Bounds()
+	if x >= -at && x <= size.W+at && y >= -at && y <= size.H+at || o.Handoff(from) == nil {
+		return ui.Point{}, false
+	}
+	return ui.Point{X: x, Y: y}, true
+}
+
+// carry goes on with the tab handed on, i, its value as this frame has it.
+// It calls Drag and never Draggable: with both, a press moving a few DIPs
+// starts the value's drag while the tab still follows the pointer.
+func (b *tabBar) carry(c *ui.Context, bar, tab ui.Element, value any, giveUp bool, i int, res *TabStripResult) {
+	h := b.hand
+	// Pressed goes false as the pointer leaves the tab; Dragged's third value
+	// is the press itself.
+	_, _, held := tab.Dragged()
+	if !held {
+		// The press is over, and this frame delivers what it dropped. A tab
+		// let go in the frame it left the bar has nothing to end: no drag
+		// started.
+		b.hand = nil
+		res.HandEnded = h.told && !h.canceled
+		c.AnimationFrame()
+		return
+	}
+	x, y, _ := bar.PointerPosition()
+	h.moved = h.moved || (ui.Point{X: x, Y: y}) != h.at
+	// Dragging still echoes Draggable right after the tab left, and is false
+	// from then until the value's drag starts, as the pointer next moves.
+	dragging := tab.Dragging()
+	h.started = h.started || dragging && h.moved
+	if !h.canceled && (h.started && !dragging || giveUp && !h.started) {
+		// Escape. Once the value's drag started mygo takes the key and gives
+		// the drag up, which only Dragging tells. Before, no longer offering
+		// the value keeps it from starting.
+		h.canceled = true
+		res.Canceled = h.told
+		c.AnimationFrame()
+	}
+	if h.canceled {
+		return // until let go
+	}
+	// In every frame: mygo forgets the value, and draws no copy without it.
+	tab.Drag(value)
+	h.told = true
+	res.Handing, res.Handed = true, i
+}
 
 // offset returns where Draggable shows the movable tab k from its box,
 // kept as long as the tab is there.
@@ -499,8 +659,10 @@ type tabShown struct {
 // tabItem draws one tab and reports whether the user closed it. A tab
 // lifted, as dragged along the bar, lies on Overlay with Pop's outline and
 // shadows, opaque over the tabs it passes from the first frame: its colors
-// change at once as it is lifted, and fade back once it landed.
-func tabItem(c *ui.Context, t *theme.Tokens, tab ui.Element, tb Tab, on bool, lift tabLift) bool {
+// change at once as it is lifted, and fade back once it landed. A tab handed
+// on leaves the lift as it is, as the frames before had no Transition to fade
+// from: mygo's copy of it shows none of it.
+func tabItem(c *ui.Context, t *theme.Tokens, tab ui.Element, tb Tab, on bool, lift tabLift, o TabStripOptions) bool {
 	closed := false
 	hovered := tab.Hovered()
 	bg, fg, weight := ui.Transparent, t.Color.TextSecondary, t.Type.Body.Weight
@@ -516,12 +678,17 @@ func tabItem(c *ui.Context, t *theme.Tokens, tab ui.Element, tb Tab, on bool, li
 		for _, s := range t.Elevation.Pop.Shadows {
 			tab.Shadow(s.X, s.Y, s.Blur, s.Spread, s.Color)
 		}
+	case on && o.Inactive:
+		bg = t.Color.StateHover
+		if hovered {
+			fg = t.Color.Text
+		}
 	case on:
 		bg, fg = t.Color.StateActive, t.Color.Text
 	case hovered:
 		bg, fg = t.Color.StateHover, t.Color.Text
 	}
-	right := theme.Space(2.5)
+	left, right := theme.Space(2.5), theme.Space(2.5)
 	if tb.Closable {
 		right = theme.Space(1)
 		// The middle button comes as input between frames, which the
@@ -538,12 +705,23 @@ func tabItem(c *ui.Context, t *theme.Tokens, tab ui.Element, tb Tab, on bool, li
 			return false
 		})
 	}
-	tab.Height(t.Height.Control).Padding(0, right, 0, theme.Space(2.5)).Gap(theme.Space(1.5)).
+	if o.Compact {
+		left, right = 0, 0
+		tab.Width(t.Height.Control).Justify(ui.Center).Label(tb.Title).Tooltip(tb.Title)
+	}
+	tab.Height(t.Height.Control).Padding(0, right, 0, left).Gap(theme.Space(1.5)).
 		Radius(t.Radius.Md).AlignItems(ui.Center).Background(bg).TextColor(fg)
 	if lift != liftHeld {
 		tab.Transition(t.Motion.Colors())
 	}
 	tab.Children(func() {
+		if o.Compact {
+			if tb.Icon != 0 {
+				icons.Icon(c, tb.Icon, t.Icon.Small)
+			}
+			compactDot(c, t, tb)
+			return
+		}
 		if tb.Pending {
 			dot(c, 6, t.Color.AccentDot)
 		}
@@ -562,6 +740,20 @@ func tabItem(c *ui.Context, t *theme.Tokens, tab ui.Element, tb Tab, on bool, li
 		}
 	})
 	return closed
+}
+
+// compactDot is a compact tab's status dot, in its corner beside the icon:
+// out of the flow, as what an agent does moves no tab along the bar (§8).
+func compactDot(c *ui.Context, t *theme.Tokens, tb Tab) {
+	d, col := float32(6), t.Color.AccentDot
+	switch {
+	case tb.Pending:
+	case tb.Agent:
+		d, col = 4, t.Color.TextMuted
+	default:
+		return
+	}
+	ui.Box(c).Absolute().Top(theme.Space(.75)).Right(theme.Space(.75)).Size(d, d).Radius(d / 2).Background(col)
 }
 
 // tabClose is a tab's × button, kept in its place while hidden so that

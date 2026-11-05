@@ -157,83 +157,119 @@ func (d *paneDrag) moving() bool {
 // for one on the right); a double click sets it to 0, the default. It
 // reports a width the user set, as a drag ends or a double click resets.
 func splitter(c *ui.Context, t *theme.Tokens, key string, shown, sign float32, fit func(float32) float32, width *float32) bool {
-	h := ui.Box(c.Key(key)).Width(t.Layout.Gap).Shrink(0).Cursor(ui.CursorResizeEW).
-		AlignItems(ui.Center).Justify(ui.Center)
+	h := ui.Box(c.Key(key)).Width(t.Layout.Gap).Shrink(0)
+	g := gapGrip(c, t, h, ui.Horizontal, shown)
+	if g.moving {
+		*width = fit(g.start + g.moved*sign)
+	}
+	if g.double {
+		*width = 0
+	}
+	return g.ended || g.double
+}
+
+// gripped is what the pointer did with a gap's handle in a frame: whether it
+// holds the handle, and began to in this frame; where the drag started from
+// and how far the pointer moved since along the handle's axis; whether that
+// is a place to set, as moving says of paneDrag; whether a drag ended, and
+// whether a double click came.
+type gripped struct {
+	held, began, moving, ended, double bool
+	start, moved                       float32
+}
+
+// gapGrip makes h, a gap sized and placed by the caller, a handle moving along
+// axis, shown at shown as the press finds it: the resize cursor, and the bar
+// in its middle, not seen until hovered, in Border then and TextMuted while
+// held (§2.2). It leaves the keyboard where it was, in the terminal, which a
+// press on an element that takes no focus would otherwise clear.
+func gapGrip(c *ui.Context, t *theme.Tokens, h ui.Element, axis ui.Orientation, shown float32) gripped {
+	cursor := ui.CursorResizeEW
+	if axis == ui.Vertical {
+		cursor = ui.CursorResizeNS
+	}
+	h.KeepFocus().Cursor(cursor).AlignItems(ui.Center).Justify(ui.Center)
 	d := ui.Local(h, "drag", func() paneDrag { return paneDrag{} })
-	dx, _, held := h.Dragged()
-	set := false
+	dx, dy, held := h.Dragged()
+	along := dx
+	if axis == ui.Vertical {
+		along = dy
+	}
+	g := gripped{held: held}
 	switch {
 	case !held:
 		d.active = false
 	case !d.active:
-		*d = paneDrag{active: true, start: shown, moved: dx * sign}
+		*d = paneDrag{active: true, start: shown, moved: along}
+		g.began = true
 	default:
-		d.moved += dx * sign
+		d.moved += along
 	}
-	if d.moving() {
-		*width = fit(d.start + d.moved)
-	}
-	if _, _, ended := h.DragEnded(); ended {
-		set = true
-	}
-	if h.DoubleClicked() {
-		*width = 0
-		set = true
-	}
-	bar := ui.Transparent
+	g.start, g.moved, g.moving = d.start, d.moved, d.moving()
+	_, _, g.ended = h.DragEnded()
+	g.double = h.DoubleClicked()
+	col := ui.Transparent
 	switch {
 	case held:
-		bar = t.Color.TextMuted
+		col = t.Color.TextMuted
 	case h.Hovered():
-		bar = t.Color.Border
+		col = t.Color.Border
 	}
 	h.Children(func() {
-		ui.Box(c).Width(2).HeightPercent(100).Radius(t.Radius.Pill).Background(bar).Transition(t.Motion.Colors())
+		bar := ui.Box(c).Radius(t.Radius.Pill).Background(col).Transition(t.Motion.Colors())
+		if axis == ui.Vertical {
+			bar.Height(2).WidthPercent(100)
+		} else {
+			bar.Width(2).HeightPercent(100)
+		}
 	})
-	return set
+	return g
+}
+
+// GapDrag is what the pointer did with a GapHandle in this frame.
+type GapDrag struct {
+	// Handle is the handle's element.
+	Handle ui.Element
+	// Held reports that the pointer presses the handle, and Began that the
+	// press began in this frame: read there what Moved will count from.
+	Held, Began bool
+	// Moved is how far the pointer moved along the handle's axis since the
+	// press, and Moving that it moved at all since: back where it started
+	// (Moved 0) is a place to set too, as a press alone is not.
+	Moved  float32
+	Moving bool
+	// Ended reports that a drag ended in this frame, a press that moved let
+	// go: the time to save where it went.
+	Ended bool
+	// DoubleClicked reports a double click, which resets the gap by §2.3.
+	DoubleClicked bool
+}
+
+// GapHandle builds a gap at the rectangle r of its parent as a handle moving
+// along axis, as the panes' splitter and RowSplitter do the gaps they lie in:
+// for a gap that the flow of its parent does not place, as between pane groups
+// laid out flat (§2.3). Horizontal is a gap between two parts side by side.
+// It reports what the pointer did and changes nothing itself.
+func GapHandle(c *ui.Context, t *theme.Tokens, key string, axis ui.Orientation, r ui.Rect) GapDrag {
+	h := ui.Box(c.Key(key)).Absolute().Left(r.X).Top(r.Y).Width(r.W).Height(r.H)
+	g := gapGrip(c, t, h, axis, 0)
+	return GapDrag{Handle: h, Held: g.held, Began: g.began, Moved: g.moved, Moving: g.moving, Ended: g.ended, DoubleClicked: g.double}
 }
 
 // RowSplitter builds a gap of height between two stacked parts as a handle,
 // the sideways counterpart of the panes' splitter: dragging it calls set
 // with the height the part above would reach from shown, its height now,
 // and a double click calls set with 0, the default. It reports a height the
-// user set, as a drag ends or a double click resets, to save it. It takes
-// no focus, as the panes' does not: resizing leaves the keyboard where it
-// was, in the terminal.
+// user set, as a drag ends or a double click resets, to save it.
 func RowSplitter(c *ui.Context, t *theme.Tokens, key string, height, shown float32, set func(float32)) bool {
-	h := ui.Box(c.Key(key)).Height(height).Shrink(0).Cursor(ui.CursorResizeNS).
-		AlignItems(ui.Center).Justify(ui.Center)
-	d := ui.Local(h, "drag", func() paneDrag { return paneDrag{} })
-	_, dy, held := h.Dragged()
-	done := false
-	switch {
-	case !held:
-		d.active = false
-	case !d.active:
-		*d = paneDrag{active: true, start: shown, moved: dy}
-	default:
-		d.moved += dy
-	}
-	if d.moving() {
+	h := ui.Box(c.Key(key)).Height(height).Shrink(0)
+	g := gapGrip(c, t, h, ui.Vertical, shown)
+	if g.moving {
 		// Never 0, which is the default's: the caller keeps its own least.
-		set(max(d.start+d.moved, 1))
+		set(max(g.start+g.moved, 1))
 	}
-	if _, _, ended := h.DragEnded(); ended {
-		done = true
-	}
-	if h.DoubleClicked() {
+	if g.double {
 		set(0)
-		done = true
 	}
-	bar := ui.Transparent
-	switch {
-	case held:
-		bar = t.Color.TextMuted
-	case h.Hovered():
-		bar = t.Color.Border
-	}
-	h.Children(func() {
-		ui.Box(c).Height(2).WidthPercent(100).Radius(t.Radius.Pill).Background(bar).Transition(t.Motion.Colors())
-	})
-	return done
+	return g.ended || g.double
 }

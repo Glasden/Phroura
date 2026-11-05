@@ -25,6 +25,9 @@ check
 x
 
 # 终端
+layout-grid
+columns-2
+rows-2
 clipboard-paste
 eraser
 case-sensitive
