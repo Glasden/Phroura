@@ -9,7 +9,7 @@ import (
 
 const sectionsJSON = `{
 	"version":1,
-	"general":{"connectLastHost":true,"confirmClose":false,"reconnect":{"auto":true,"maxIntervalSeconds":30,"giveUp":"30m"}},
+	"general":{"connectLastHost":true,"confirmClose":false,"autoCollapseRight":true,"reconnect":{"auto":true,"maxIntervalSeconds":30,"giveUp":"30m"}},
 	"permissions":{"preview.open":"confirm","future.method":"disabled"},
 	"notifications":{"sessionWaiting":true,"pendingRequests":false,"merge":true},
 	"ports":{"prompt":false,"ignored":[3000,80],"muted":[5173]},
@@ -19,7 +19,7 @@ const sectionsJSON = `{
 
 func sectionOverrides() Snapshot {
 	return Snapshot{
-		General:       General{ConnectLastHost: Of(true), ConfirmClose: Of(false), AutoReconnect: Of(true), MaxIntervalSeconds: Of(30), GiveUp: Of("30m")},
+		General:       General{ConnectLastHost: Of(true), ConfirmClose: Of(false), AutoCollapseRight: Of(true), AutoReconnect: Of(true), MaxIntervalSeconds: Of(30), GiveUp: Of("30m")},
 		Permissions:   map[string]Value[string]{"preview.open": Of("confirm"), "future.method": Of("disabled")},
 		Notifications: Notifications{SessionWaiting: Of(true), PendingRequests: Of(false), Merge: Of(true)},
 		Ports:         Ports{Prompt: Of(false), Ignored: []int{3000, 80}, Muted: []int{5173}},
@@ -67,7 +67,7 @@ func TestSectionsReadWriteAndOwnership(t *testing.T) {
 func TestInvalidSectionValuesAreAbsent(t *testing.T) {
 	for _, data := range []string{
 		`{"general":null,"permissions":[],"notifications":42,"ports":false,"shortcuts":"bad"}`,
-		`{"general":{"connectLastHost":"true","confirmClose":1,"reconnect":{"auto":null,"maxIntervalSeconds":4,"giveUp":"1h"}},"notifications":{"sessionWaiting":0,"pendingRequests":[],"merge":"true"},"ports":{"prompt":null,"ignored":null,"muted":42}}`,
+		`{"general":{"connectLastHost":"true","confirmClose":1,"autoCollapseRight":"true","reconnect":{"auto":null,"maxIntervalSeconds":4,"giveUp":"1h"}},"notifications":{"sessionWaiting":0,"pendingRequests":[],"merge":"true"},"ports":{"prompt":null,"ignored":null,"muted":42}}`,
 		`{"general":{"connectLastHost":null,"confirmClose":[],"reconnect":{"auto":1,"maxIntervalSeconds":301,"giveUp":30}},"notifications":{"sessionWaiting":null,"pendingRequests":"false","merge":{}},"ports":{"prompt":0,"ignored":{},"muted":"5173"}}`,
 		`{"general":{"reconnect":{"maxIntervalSeconds":30.5,"giveUp":null}}}`,
 		`{"general":{"reconnect":[]}}`,
@@ -178,6 +178,7 @@ func TestEqualCoversNewSectionFields(t *testing.T) {
 	for name, change := range map[string]func(*Snapshot){
 		"connectLastHost": func(v *Snapshot) { v.General.ConnectLastHost = Of(false) },
 		"confirmClose":    func(v *Snapshot) { v.General.ConfirmClose = Of(false) },
+		"autoCollapse":    func(v *Snapshot) { v.General.AutoCollapseRight = Of(true) },
 		"autoReconnect":   func(v *Snapshot) { v.General.AutoReconnect = Of(false) },
 		"maxInterval":     func(v *Snapshot) { v.General.MaxIntervalSeconds = Of(30) },
 		"giveUp":          func(v *Snapshot) { v.General.GiveUp = Of("never") },

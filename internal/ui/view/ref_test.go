@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"phroura/internal/panes"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/theme"
@@ -29,6 +30,9 @@ type screen struct {
 	draw func(c *ui.Context, tok *theme.Tokens, m *Model)
 	// want is text the screen must show, in the screen's language.
 	want func(tx locales.Messages) []string
+	// act does what the screen shows being done, as a drag under way, once it
+	// is up. The window of e2e_test.go shows the screen without it.
+	act func(tt *ui.Tester)
 }
 
 var screens = []screen{
@@ -176,12 +180,85 @@ var screens = []screen{
 	// Files dragged over the terminal (§9.12): it holds them from the
 	// terminal's own handling, a frame at a time as a drag goes on.
 	{name: "main-drop", w: 1440, h: 900,
-		model: func(t testing.TB, l lang, now time.Time) *Model { return mainModel(t, l, now, false) },
-		draw: func(c *ui.Context, tok *theme.Tokens, m *Model) {
-			m.dropping = true
-			Window(c, m)
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			draw := m.Terminal
+			m.Terminal = func(c *ui.Context, slot ui.Element, session string) ui.Element {
+				*ui.Local(slot, "dropping", func() bool { return true }) = true
+				return draw(c, slot, session)
+			}
+			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.UploadDrop()} }},
+	// Pane groups (§2.3): two columns beside the right island, the left with
+	// the focus and a second tab, which it has no room to spread.
+	{name: "panes-columns", w: 1920, h: 1080,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			return stacksModel(t, l, now, false, func() *panes.Layout {
+				p := panes.New([]string{"ph-atlas-1", "ph-atlas-2", "ph-api-1"}, "ph-atlas-1")
+				p.Split("ph-api-1", "s1", panes.Right)
+				p.SetFocus("s1")
+				return p
+			})
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{"ph-atlas-1", "ph-atlas-2", "ph-api-1", tx.PaneTileNoRoom(panes.MinCols, panes.MinRows)}
+		}},
+	// Four of them, right island hidden, the bottom left one with the focus.
+	{name: "panes-grid", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			return stacksModel(t, l, now, true, func() *panes.Layout {
+				p := panes.New([]string{"ph-atlas-1", "ph-api-1", "ph-api-3", "ph-infra-1"}, "ph-atlas-1")
+				p.Tile("s1")
+				p.SetFocus(p.StackOf("ph-api-3").ID)
+				return p
+			})
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{"ph-atlas-1", "ph-api-1", "ph-api-3", "ph-infra-1"}
+		}},
+	// Too many tabs for their titles: icons and status dots, the titles for
+	// tooltips and labels (§2.3).
+	{name: "panes-narrow", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := stacksModel(t, l, now, true, func() *panes.Layout {
+				p := panes.New([]string{"ph-atlas-1", "ph-atlas-2", "ph-api-1", "ph-api-2", "ph-api-3", "ph-infra-1"}, "ph-api-1")
+				p.Split("ph-infra-1", "s1", panes.Right)
+				p.SetFocus("s1")
+				return p
+			})
+			m.Pending = []Request{tunnelRequest(l, now)}
+			return m
+		},
+		want: func(tx locales.Messages) []string { return []string{"ph-atlas-2", "ph-api-3"} }},
+	// A tab dragged out of its bar, over the bottom edge of the other stack:
+	// the part it would take shows, and mygo's copy of it follows the pointer
+	// (§9.12). Two columns leave no room for a third, so no zone there.
+	{name: "panes-drag", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			return stacksModel(t, l, now, true, func() *panes.Layout {
+				p := panes.New([]string{"ph-atlas-1", "ph-atlas-2", "ph-api-1"}, "ph-atlas-1")
+				p.Split("ph-api-1", "s1", panes.Right)
+				p.SetFocus("s1")
+				return p
+			})
+		},
+		act: func(tt *ui.Tester) {
+			from, ok := tt.Find("ph-atlas-1")
+			if !ok {
+				return
+			}
+			x, y := from.X+from.W/2, from.Y+from.H/2
+			tt.Move(x, y)
+			tt.Press(x, y)
+			tt.Move(x+10, y)
+			tt.Move(x+10, y+160)
+			tt.Move(1138, 780)
+			tt.Move(1139, 781)
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.PaneDropBottom(), tx.PaneDropJoin()}
+		}},
 	{name: "main-empty", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, false)
@@ -564,6 +641,9 @@ func runScreens(t *testing.T, screens []screen) {
 					Window(c, m)
 				})
 				tt.Frame()
+				if sc.act != nil {
+					sc.act(tt)
+				}
 				for _, s := range sc.want(locales.In(env.Locale)) {
 					if !tt.HasText(s) {
 						t.Errorf("no %q in %q", s, tt.Texts())

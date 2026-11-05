@@ -33,9 +33,21 @@ func TestPseudoLocalized(t *testing.T) {
 				Window(c, m)
 			})
 			tt.Frame()
+			if sc.act != nil {
+				sc.act(tt)
+			}
 			data := modelText(m)
 			for _, state := range []string{"pending", "allowed"} {
 				for _, ln := range claudeSession(lang(env.Locale), state) {
+					var b strings.Builder
+					for _, s := range ln {
+						b.WriteString(s.text)
+					}
+					data = append(data, b.String())
+				}
+			}
+			for _, lines := range stackScreens(lang(env.Locale)) {
+				for _, ln := range lines {
 					var b strings.Builder
 					for _, s := range ln {
 						b.WriteString(s.text)

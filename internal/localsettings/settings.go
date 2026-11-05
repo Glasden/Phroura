@@ -43,9 +43,9 @@ type Terminal struct {
 type Preview struct{ AutoBrowse, AutoChanges, Wrap, AutoZoomImage Value[bool] }
 
 type General struct {
-	ConnectLastHost, ConfirmClose, AutoReconnect Value[bool]
-	MaxIntervalSeconds                           Value[int]
-	GiveUp                                       Value[string]
+	ConnectLastHost, ConfirmClose, AutoCollapseRight, AutoReconnect Value[bool]
+	MaxIntervalSeconds                                              Value[int]
+	GiveUp                                                          Value[string]
 }
 
 type Notifications struct{ SessionWaiting, PendingRequests, Merge Value[bool] }
@@ -249,7 +249,8 @@ func (s *Store) decode() {
 	r := obj(g["reconnect"])
 	s.current.General = General{
 		ConnectLastHost: read[bool](g, "connectLastHost", nil), ConfirmClose: read[bool](g, "confirmClose", nil),
-		AutoReconnect: read[bool](r, "auto", nil), MaxIntervalSeconds: read(r, "maxIntervalSeconds", func(v int) bool { return v >= 5 && v <= 300 }),
+		AutoCollapseRight: read[bool](g, "autoCollapseRight", nil),
+		AutoReconnect:     read[bool](r, "auto", nil), MaxIntervalSeconds: read(r, "maxIntervalSeconds", func(v int) bool { return v >= 5 && v <= 300 }),
 		GiveUp: read(r, "giveUp", oneOf("5m", "30m", "2h", "never")),
 	}
 	s.current.Permissions = stringMap(obj(s.original["permissions"]), permissionKey.MatchString, oneOf("auto", "confirm", "disabled"))
@@ -448,6 +449,7 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	g := obj(fields["general"])
 	put(g, "connectLastHost", v.General.ConnectLastHost)
 	put(g, "confirmClose", v.General.ConfirmClose)
+	put(g, "autoCollapseRight", v.General.AutoCollapseRight)
 	r := obj(g["reconnect"])
 	put(r, "auto", v.General.AutoReconnect)
 	put(r, "maxIntervalSeconds", v.General.MaxIntervalSeconds)

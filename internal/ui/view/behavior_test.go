@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"phroura/internal/panes"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/theme"
 	"phroura/internal/ui/uitest"
@@ -77,44 +78,87 @@ func TestDrawerMode(t *testing.T) {
 
 // TestRequestsDoNotTakeOver checks that what agents send changes no more
 // than the drawer peeking (§3.2 rules 1 and 4, protocol §5.6): the tab
-// chosen, the session shown, the panes and the focus stay the user's.
+// chosen, the session shown, the panes, the stacks with what each shows and
+// the focus stay the user's. One request is for the session the focus stack
+// shows; with stacks, the other for the session another stack shows.
 func TestRequestsDoNotTakeOver(t *testing.T) {
 	tx := locales.In("en")
-	tt, m, _ := run(t, func(now time.Time) *Model {
-		m := labelTerminal(mainModel(t, "en", now, false))
-		m.Right.Chosen = 1
-		m.Panes.RightHidden = false
-		return m
-	})
-	tt.Frame()
-	if !tt.Focused(termLabel) {
-		t.Fatal("the terminal has not the focus before the request")
-	}
-	r := tunnelRequest("en", tt.Now())
-	other := r
-	other.ID, other.Session = "r-other", "ph-api-1"
-	m.Pending = append(m.Pending, other, r)
-	m.Right.Tabs = append(m.Right.Tabs, RightTab{ID: "admin", Kind: TabPreview, Title: "Admin", Agent: true,
-		Preview: &Preview{URL: "http://localhost:3000/admin", Remote: 3000}})
-	tt.Frame()
+	for _, tc := range []struct {
+		name   string
+		layout func() *panes.Layout
+	}{
+		{"one stack", func() *panes.Layout { return nil }},
+		{"stacks", func() *panes.Layout {
+			p := panes.New([]string{"ph-atlas-1", "ph-atlas-2", "ph-api-1"}, "ph-atlas-1")
+			p.Split("ph-api-1", "s1", panes.Right)
+			p.SetFocus("s1")
+			return p
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			focused := map[string]bool{}
+			tt, m, _ := run(t, func(now time.Time) *Model {
+				m := labelTerminal(mainModel(t, "en", now, false))
+				m.Right.Chosen = 1
+				m.Panes.RightHidden = false
+				if p := tc.layout(); p != nil {
+					m.RestoreTabs(p, p.Members(), p.FocusStack().Active)
+				}
+				draw := m.Terminal
+				m.Terminal = func(c *ui.Context, slot ui.Element, session string) ui.Element {
+					v := draw(c, slot, session)
+					focused[session] = v.FocusWithin()
+					return v
+				}
+				return m
+			})
+			tt.Frame()
+			tt.Frame()
+			if !focused["ph-atlas-1"] || focused["ph-api-1"] {
+				t.Fatalf("the focus before the request: %v", focused)
+			}
+			before := m.Layout.Clone()
+			active := map[string]string{}
+			for _, s := range m.Layout.Stacks() {
+				active[s.ID] = s.Active
+			}
+			mounted := slices.Clone(m.Mounted)
+			r := tunnelRequest("en", tt.Now())
+			other := r
+			other.ID, other.Session = "r-other", "ph-api-1"
+			m.Pending = append(m.Pending, other, r)
+			m.Right.Tabs = append(m.Right.Tabs, RightTab{ID: "admin", Kind: TabPreview, Title: "Admin", Agent: true,
+				Preview: &Preview{URL: "http://localhost:3000/admin", Remote: 3000}})
+			tt.Frame()
 
-	if m.Right.Chosen != 1 || m.Shown != "ph-atlas-1" || m.Panes.RightHidden || m.Drawer.Expanded {
-		t.Errorf("chosen %d, shown %q, right hidden %v, expanded %v; want 1, ph-atlas-1, false, false",
-			m.Right.Chosen, m.Shown, m.Panes.RightHidden, m.Drawer.Expanded)
-	}
-	if got := m.drawerMode(); got != drawerPeek {
-		t.Errorf("drawer %d, want peeking (%d)", got, drawerPeek)
-	}
-	if !tt.HasText(tx.CardAllow()) {
-		t.Fatalf("no card in %q", tt.Texts())
-	}
-	for _, s := range []string{tx.CardAllow(), tx.CardAllowAlways(), tx.CardDeny(), tx.CardLater()} {
-		if tt.Focused(s) {
-			t.Errorf("the card's %q took the focus", s)
-		}
-	}
-	if !tt.Focused(termLabel) {
-		t.Error("the terminal lost the focus")
+			if m.Right.Chosen != 1 || m.Shown != "ph-atlas-1" || m.Panes.RightHidden || m.Drawer.Expanded {
+				t.Errorf("chosen %d, shown %q, right hidden %v, expanded %v; want 1, ph-atlas-1, false, false",
+					m.Right.Chosen, m.Shown, m.Panes.RightHidden, m.Drawer.Expanded)
+			}
+			if !panes.Equal(before, m.Layout) || !slices.Equal(mounted, m.Mounted) {
+				t.Errorf("the tree or the tabs changed: %+v, %q", m.Layout, m.Mounted)
+			}
+			for _, s := range m.Layout.Stacks() {
+				if s.Active != active[s.ID] {
+					t.Errorf("stack %s shows %q, showed %q", s.ID, s.Active, active[s.ID])
+				}
+			}
+			if got := m.drawerMode(); got != drawerPeek {
+				t.Errorf("drawer %d, want peeking (%d)", got, drawerPeek)
+			}
+			if !tt.HasText(tx.CardAllow()) {
+				t.Fatalf("no card in %q", tt.Texts())
+			}
+			for _, s := range []string{tx.CardAllow(), tx.CardAllowAlways(), tx.CardDeny(), tx.CardLater()} {
+				if tt.Focused(s) {
+					t.Errorf("the card's %q took the focus", s)
+				}
+			}
+			tt.Frame()
+			if !focused["ph-atlas-1"] || focused["ph-api-1"] {
+				t.Errorf("the terminal lost the focus: %v", focused)
+			}
+		})
 	}
 }
 

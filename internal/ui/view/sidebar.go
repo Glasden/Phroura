@@ -406,15 +406,21 @@ func historyRow(c *ui.Context, t *theme.Tokens, m *Model, g Group, h Conversatio
 // newButton builds a + that opens the new-session popover from from, off
 // without tmux (§9.13), and the popover below it.
 func newButton(c *ui.Context, m *Model, from newFrom) ui.Element {
+	b := plusButton(c, m)
+	newSessionPopover(c, theme.Of(c), m, b, from)
+	return b
+}
+
+// plusButton is newButton without its popover, of which the window has one for
+// each place it opens from: another stack's + moves the focus there first.
+func plusButton(c *ui.Context, m *Model) ui.Element {
 	tx := locales.In(c.Locale())
 	label := tx.SidebarNewSession()
 	if m.NoTmux {
 		label = tx.SidebarNoTmuxDisabled()
 	}
 	// Before the first connection there is no server to make it on.
-	b := widget.IconButton(c, icons.Plus, label, widget.Disabled(m.NoTmux || m.Start))
-	newSessionPopover(c, theme.Of(c), m, b, from)
-	return b
+	return widget.IconButton(c, icons.Plus, label, widget.Disabled(m.NoTmux || m.Start))
 }
 
 // noTmux is the line on top of the sessions while the server has no tmux

@@ -188,6 +188,168 @@ func (m *Model) FocusStack(stackID string) {
 	}
 }
 
+// FocusNextStack moves the focus delta stacks along the tree, and the keyboard
+// with it as the next frame builds (followFocus), and returns the stack it is
+// in. It is for the user's keys; with one stack it does nothing.
+func (m *Model) FocusNextStack(delta int) string {
+	if m.Layout == nil {
+		return ""
+	}
+	id := m.Layout.NextFocus(delta)
+	m.syncTabs()
+	return id
+}
+
+// FocusStackID is the ID of the stack with the focus, "" for the single stack.
+func (m *Model) FocusStackID() string {
+	if s := m.Layout.FocusStack(); s != nil {
+		return s.ID
+	}
+	return ""
+}
+
+// CanSplitTab reports whether SplitTab would split, by the same rules, with
+// nothing changed: the drop zones (§9.12) and whoever offers a split ask it.
+func (m *Model) CanSplitTab(name, stackID string, side panes.Side) bool {
+	if m.NoTmux {
+		return false
+	}
+	l := m.Layout
+	if l == nil {
+		l = panes.New(m.Mounted, m.Shown)
+		if stackID == "" {
+			stackID = l.Focus
+		}
+	}
+	return l.CanSplit(name, stackID, side, m.paneArea, m.paneMetrics)
+}
+
+// CanTileStack reports whether TileStack would spread the stack, by the same
+// rules, with nothing changed.
+func (m *Model) CanTileStack(stackID string) bool {
+	if m.NoTmux {
+		return false
+	}
+	l := m.Layout
+	if l == nil {
+		l = panes.New(m.Mounted, m.Shown)
+		if stackID == "" {
+			stackID = l.Focus
+		}
+	}
+	return l.CanTile(stackID, m.paneArea, m.paneMetrics)
+}
+
+// SplitShown splits the focus stack's shown member off to side of its stack,
+// and TileFocusStack spreads that stack: what the user's keys and menus do.
+func (m *Model) SplitShown(side panes.Side) bool {
+	return m.userSplit(m.Shown, m.FocusStackID(), side)
+}
+
+func (m *Model) TileFocusStack() bool { return m.userTile(m.FocusStackID()) }
+
+// autoCollapseCols is how many columns the right island gives way to, with
+// AutoCollapseRight on (ADR-0015): a terminal's usual width, which agents' TUIs
+// are comfortable at.
+const autoCollapseCols = 80
+
+// The user's own changes to the tree, the only ones the right island gives way
+// to (ADR-0015 rule 1): userSplit and userTile as the others, userClose and
+// userMove when a stack goes with its last tab. The app's and agents' changes do
+// not come through here: only the user moves the right island.
+
+func (m *Model) userSplit(name, stackID string, side panes.Side) bool {
+	ok := m.SplitTab(name, stackID, side)
+	m.weighRight = m.weighRight || ok
+	return ok
+}
+
+func (m *Model) userTile(stackID string) bool {
+	ok := m.TileStack(stackID)
+	m.weighRight = m.weighRight || ok
+	return ok
+}
+
+// userClose closes a tab, which detaches: the session keeps running (§9.12).
+func (m *Model) userClose(name string) {
+	stacks := len(m.Layout.Stacks())
+	m.do(Action{Kind: DoDetach, Session: name})
+	m.CloseTab(name)
+	m.weighRight = m.weighRight || len(m.Layout.Stacks()) < stacks
+}
+
+func (m *Model) userMove(name, stackID string, at int) {
+	stacks := len(m.Layout.Stacks())
+	m.MoveTab(name, stackID, at)
+	m.weighRight = m.weighRight || len(m.Layout.Stacks()) < stacks
+}
+
+// syncRightIsland hides the right island by itself as ADR-0015 says. It runs as
+// the frame starts, before anything takes the island's width, so that the
+// terminals change size once, for the user's change and the hiding together
+// (§2.2). The floor came earlier: SplitTab and TileStack refuse what does not fit
+// with the island as it is, so nothing hides to make room. Here it hides only if
+// that brings every stack to autoCollapseCols, which four columns on a window
+// 2560 wide never reach.
+func (m *Model) syncRightIsland(c *ui.Context, w, h float32) {
+	if m.autoCollapsed && !m.Panes.RightHidden {
+		// The user wants it after all, for this form of the tree.
+		m.autoCollapsed, m.keptShape = false, m.Layout.Shape()
+	}
+	if m.keptShape != "" && m.keptShape != m.Layout.Shape() {
+		m.keptShape = ""
+	}
+	weigh := m.weighRight
+	m.weighRight = false
+	if !weigh || !m.Settings.AutoCollapseRight || m.Layout == nil || m.Panes.RightHidden || m.keptShape != "" {
+		return
+	}
+	// Computed, not read from the terminals: they take a frame to follow.
+	hidden := m.Panes
+	hidden.RightHidden = true
+	if m.fewestCols(panes.Rect{W: widget.CenterWidth(c, m.Panes, w), H: h}) < autoCollapseCols &&
+		m.fewestCols(panes.Rect{W: widget.CenterWidth(c, hidden, w), H: h}) >= autoCollapseCols {
+		m.Panes.RightHidden, m.autoCollapsed = true, true
+	}
+}
+
+// fewestCols is how many columns the narrowest stack of the tree has in area.
+func (m *Model) fewestCols(area panes.Rect) int {
+	fewest := 0
+	for _, r := range m.Layout.Place(area, m.paneMetrics) {
+		if cols, _ := m.paneMetrics.Grid(r); fewest == 0 || cols < fewest {
+			fewest = cols
+		}
+	}
+	return fewest
+}
+
+// termHandle is the handle of a stack's terminal, kept as long as the stack.
+func (m *Model) termHandle(stackID string) *ui.Handle {
+	h := m.focus.terms[stackID]
+	if h == nil {
+		if m.focus.terms == nil {
+			m.focus.terms = map[string]*ui.Handle{}
+		}
+		h = &ui.Handle{}
+		m.focus.terms[stackID] = h
+	}
+	return h
+}
+
+// termFocus is the handle of the focus stack's terminal.
+func (m *Model) termFocus() *ui.Handle { return m.termHandle(m.FocusStackID()) }
+
+// terminalHasFocus reports whether some stack's terminal has the keyboard.
+func (m *Model) terminalHasFocus(c *ui.Context) bool {
+	for _, h := range m.focus.terms {
+		if h.FocusWithin(c) {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Model) VisibleSessions() []string {
 	if m.Layout != nil {
 		return m.Layout.Visible()
@@ -282,5 +444,7 @@ func (m *Model) syncPaneGeometry(c *ui.Context, t *theme.Tokens) {
 	m.paneMetrics.Bar, m.paneMetrics.Gap = t.Height.TabBar, t.Layout.Gap
 	m.paneMetrics.Frame = 1 // theme.Elevation.Apply's border
 	w, h := c.Size()
-	m.paneArea = panes.Rect{W: widget.CenterWidth(c, m.Panes, w), H: h - t.Layout.TitleBar - t.Layout.StatusBar}
+	h -= t.Layout.TitleBar + t.Layout.StatusBar
+	m.syncRightIsland(c, w, h)
+	m.paneArea = panes.Rect{W: widget.CenterWidth(c, m.Panes, w), H: h}
 }

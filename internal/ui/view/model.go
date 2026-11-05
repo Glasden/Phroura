@@ -159,21 +159,35 @@ type Model struct {
 	paneMetrics panes.Metrics
 	scale       float32
 	paneFont    paneFontKey
+	// paneOps is what the user did with the stacks while they were being
+	// built, done once all of them are; tabDrag the tab on its way to another
+	// place in them (§9.12), and tabWidths how wide tabs want to be, by title.
+	paneOps   []func()
+	tabDrag   *tabDrag
+	tabWidths map[tabWidthKey]float32
+	// weighRight asks the next frame whether the right island should give way
+	// to what the user just did with the stacks. autoCollapsed says that it
+	// hides because it did, and keptShape is the tree's Shape as the user showed
+	// it again: until the tree changes form it stays (ADR-0015). None is saved.
+	weighRight    bool
+	autoCollapsed bool
+	keptShape     string
 	// Branch is the git branch of the shown session's directory, "" for
 	// none.
 	Branch string
 	// Terminal builds session's terminal into slot, which is
-	// laid out, and returns the element that takes the keys. The terminal
+	// laid out, and returns the element that takes the keys: it is called
+	// once per stack, each with the member the stack shows. The terminal
 	// pads itself (theme's Terminal.Padding, terminal.Options.Padding), so
-	// that a click on the padding is on it. It gets the focus as it
-	// appears, and back when the user collapses the drawer (docs/DESIGN.md
-	// §8). Nil leaves the island empty.
+	// that a click on the padding is on it. The focus stack's gets the focus
+	// as it appears, and back when the user collapses the drawer
+	// (docs/DESIGN.md §8). Nil leaves the island empty.
 	Terminal func(c *ui.Context, slot ui.Element, session string) ui.Element
 	// TermSize is the terminal's size in cells, for the status bar.
 	TermSize struct{ Cols, Rows int }
 	// Search is the terminal's search bar (§9.12).
 	Search TermSearch
-	// Upload is the card of the paste upload going to the shown session
+	// Upload is the card of the paste upload going to a session a stack shows
 	// (§9.12), nil when it has none or it is too young to show.
 	Upload *UploadCard
 
@@ -250,11 +264,10 @@ type Model struct {
 	Do func(Action)
 
 	focus focusState
-	// palette is the command palette (§9.9), searchBar the terminal's search
-	// bar, and dropping whether files are dragged over the terminal (§9.12).
+	// palette is the command palette (§9.9), and searchBar the terminal's
+	// search bar (§9.12).
 	palette   paletteState
 	searchBar searchBarState
-	dropping  bool
 	forms     sessionForms
 	// tunnels is the status bar's tunnel panel (§9.11.6).
 	tunnels tunnelPanel
@@ -304,7 +317,16 @@ type UploadCard struct {
 // focusState holds the elements the view moves the keyboard focus to at
 // the user's doing (docs/DESIGN.md §8).
 type focusState struct {
-	term, collapse ui.Handle
+	// terms are the stacks' terminals, by stack ID, "" for the single stack:
+	// a handle bound to two controls in one build panics, and each stack
+	// shows a terminal (§2.3).
+	terms    map[string]*ui.Handle
+	collapse ui.Handle
+	// stack is the focus stack the keyboard last followed, and back asks for
+	// the keyboard to come back to its terminal even if it stayed the focus
+	// stack, as what the user clicked goes.
+	stack string
+	back  bool
 }
 
 // Host is the server and the connection to it (§9.10).
@@ -1049,7 +1071,9 @@ type Settings struct {
 
 	// The General group (§11.2). ConnectLast connects the host connected
 	// last as the window opens; ConfirmClose asks before it closes.
-	ConnectLast, ConfirmClose bool
+	// AutoCollapseRight hides the right island where it leaves panes too
+	// narrow, as the user changes them (§2.3, ADR-0015).
+	ConnectLast, ConfirmClose, AutoCollapseRight bool
 	// AutoBrowse opens a project's folder in a session's empty right
 	// island as it first shows, AutoChanges the Changes tab as files
 	// change (§9.11.8, ADR-0014). PreviewWrap wraps long lines in the file

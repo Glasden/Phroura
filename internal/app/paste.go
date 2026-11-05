@@ -273,7 +273,7 @@ func (a *App) syncPasteCard() {
 	}
 	b := a.pastes[0]
 	name := a.tabName(b.tab)
-	if !b.started || !b.visible || b.canceled || name == "" || name != a.m.Shown {
+	if !b.started || !b.visible || b.canceled || name == "" || !slices.Contains(a.m.VisibleSessions(), name) {
 		return
 	}
 	a.m.Upload = &view.UploadCard{Session: name, Files: b.files, Queued: len(a.pastes) - 1}

@@ -49,6 +49,7 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 		dst   *bool
 	}{
 		{v.General.ConnectLastHost, &s.ConnectLast}, {v.General.ConfirmClose, &s.ConfirmClose},
+		{v.General.AutoCollapseRight, &s.AutoCollapseRight},
 		{v.General.AutoReconnect, &s.AutoReconnect}, {v.Notifications.SessionWaiting, &s.NotifyWaiting},
 		{v.Notifications.PendingRequests, &s.NotifyRequests}, {v.Notifications.Merge, &s.NotifyMerge},
 		{v.Ports.Prompt, &s.PromptPorts}, {v.Preview.AutoBrowse, &s.AutoBrowse},
@@ -206,7 +207,8 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 	}
 	v.General = localsettings.General{
 		ConnectLastHost: override(s.ConnectLast, true), ConfirmClose: override(s.ConfirmClose, false),
-		AutoReconnect: override(s.AutoReconnect, true), MaxIntervalSeconds: override(s.MaxRetry, view.DefaultMaxRetry),
+		AutoCollapseRight: override(s.AutoCollapseRight, false),
+		AutoReconnect:     override(s.AutoReconnect, true), MaxIntervalSeconds: override(s.MaxRetry, view.DefaultMaxRetry),
 	}
 	if s.GiveUp >= 0 && s.GiveUp < len(settingsGiveUps) {
 		v.General.GiveUp = override(settingsGiveUps[s.GiveUp], settingsGiveUps[view.DefaultGiveUp])

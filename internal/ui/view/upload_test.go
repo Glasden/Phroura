@@ -118,7 +118,7 @@ func TestDropOnTheTerminal(t *testing.T) {
 		!slices.Equal(*dropped.Files, []string{`C:\a b\one.png`, `C:\two.txt`}) {
 		t.Fatalf("did %+v", *got)
 	}
-	if m.dropping || tt.HasText(tx.UploadDrop()) {
+	if tt.HasText(tx.UploadDrop()) {
 		t.Fatal("the layer stayed after the drop")
 	}
 }

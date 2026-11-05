@@ -78,7 +78,7 @@ func drawer(c *ui.Context, t *theme.Tokens, m *Model, mode drawerState) {
 	// plugin), and would take the Esc that interrupts the agent. So it is
 	// the window's only while the focus is elsewhere: in the drawer, or on
 	// nothing, where a click in the drawer off its controls leaves it.
-	if mode == drawerExpanded && !m.focus.term.FocusWithin(c) && c.Shortcut(0, ui.KeyEscape) {
+	if mode == drawerExpanded && !m.terminalHasFocus(c) && c.Shortcut(0, ui.KeyEscape) {
 		m.collapseDrawer(c)
 	}
 	d.Elevation.Apply(box).Children(func() {
@@ -305,14 +305,16 @@ func (m *Model) decide(c *ui.Context, a Action) {
 // expired or cancelled, leaves it on nothing: in the terminal, the rest of
 // a secret being typed would go to the agent (AGENTS.md invariants 3, 4).
 func (m *Model) refocus(c *ui.Context) {
-	m.focus.term.CancelFocus(c)
+	for _, h := range m.focus.terms {
+		h.CancelFocus(c)
+	}
 	m.focus.collapse.CancelFocus(c)
 	switch {
 	case m.Page != PageMain:
 	case m.drawerMode() == drawerExpanded:
 		m.focus.collapse.Focus(c)
 	case m.Terminal != nil && m.Shown != "":
-		m.focus.term.Focus(c)
+		m.termFocus().Focus(c)
 	}
 }
 

@@ -1,6 +1,7 @@
 package view
 
 import (
+	"slices"
 	"strconv"
 	"unicode/utf8"
 
@@ -21,9 +22,23 @@ type searchBarState struct {
 	wasOpen, hadFocus bool
 }
 
-// canSearch reports whether the window shows a terminal to search.
-func canSearch(m *Model) bool {
-	return m.Shown != "" && m.Terminal != nil && !m.Ended[m.Shown] && !m.NoSlot[m.Shown]
+// canSearch reports whether the focus stack shows a terminal to search.
+func canSearch(m *Model) bool { return canSearchIn(m, m.Shown) }
+
+// canSearchIn reports whether some stack shows session, in a terminal to
+// search: the focus moving to another stack takes nothing from it (§9.12).
+func canSearchIn(m *Model, session string) bool {
+	return session != "" && m.Terminal != nil && !m.Ended[session] && !m.NoSlot[session] &&
+		slices.Contains(m.VisibleSessions(), session)
+}
+
+// searchTerminal is the handle of the terminal the search is over, or, its
+// session gone from every stack, of the focus stack's, where the user works.
+func (m *Model) searchTerminal() *ui.Handle {
+	if s := m.Layout.StackOf(m.Search.Session); s != nil {
+		return m.termHandle(s.ID)
+	}
+	return m.termFocus()
 }
 
 // openSearch opens the search bar on the shown session, or, open, takes the
@@ -37,18 +52,23 @@ func openSearch(c *ui.Context, m *Model) {
 		c.Invalidate()
 		return
 	}
+	// One search at a time: another stack's goes as this one comes, while the
+	// app still knows it by its session.
+	if m.Search.Open {
+		m.do(Action{Kind: DoSearchEnd, Session: m.Search.Session})
+	}
 	m.Search = TermSearch{Open: true, Session: m.Shown}
 	// Nothing to find yet: the app says what can be searched, for the
 	// placeholder to tell.
 	m.do(Action{Kind: DoSearchText, Session: m.Shown})
 }
 
-// closeSearch is the user closing the search bar: the terminal gets the
-// focus back.
+// closeSearch is the user closing the search bar: the terminal it was over
+// gets the focus back.
 func closeSearch(c *ui.Context, m *Model) {
 	m.Search.Open = false
 	m.do(Action{Kind: DoSearchEnd, Session: m.Search.Session})
-	m.focus.term.Focus(c)
+	m.searchTerminal().Focus(c)
 }
 
 // syncSearch ends the search as its terminal goes from view, and gives the
@@ -56,12 +76,12 @@ func closeSearch(c *ui.Context, m *Model) {
 // copy-mode, or the connection dropped (§9.12).
 func syncSearch(c *ui.Context, m *Model) {
 	s, st := &m.Search, &m.searchBar
-	if s.Open && (m.Page != PageMain || s.Session != m.Shown || !canSearch(m)) {
+	if s.Open && (m.Page != PageMain || !canSearchIn(m, s.Session)) {
 		s.Open, st.hadFocus = false, false
 		m.do(Action{Kind: DoSearchEnd, Session: s.Session})
 	}
 	if st.wasOpen && !s.Open && st.hadFocus {
-		m.focus.term.Focus(c)
+		m.searchTerminal().Focus(c)
 	}
 	st.wasOpen = s.Open
 	if !s.Open {

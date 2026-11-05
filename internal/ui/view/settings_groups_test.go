@@ -73,7 +73,8 @@ var settingsScreens = []screen{
 		model: func(t testing.TB, l lang, now time.Time) *Model { return settingsGroupModel(t, l, now, setGeneral) },
 		want: func(tx locales.Messages) []string {
 			return []string{tx.SettingsConnectLast(), tx.SettingsConfirmClose(), tx.SettingsPreviewTitle(), tx.SettingsAutoBrowse(),
-				tx.SettingsAutoChanges(), tx.PreviewWrap(), tx.SettingsAutoZoomImage(), tx.SettingsAutoReconnect(), tx.SettingsSeconds(30), tx.SettingsGiveUpNever(), "16s", tx.SettingsRetryGiveUp(tx.SettingsGiveUpMinutes(30))}
+				tx.SettingsAutoChanges(), tx.PreviewWrap(), tx.SettingsAutoZoomImage(), tx.SettingsLayoutTitle(), tx.SettingsAutoCollapseRight(),
+				tx.SettingsAutoReconnect(), tx.SettingsSeconds(30), tx.SettingsGiveUpNever(), "16s", tx.SettingsRetryGiveUp(tx.SettingsGiveUpMinutes(30))}
 		}},
 	{name: "settings-permissions", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model { return settingsGroupModel(t, l, now, setPermissions) },
@@ -103,7 +104,7 @@ var settingsScreens = []screen{
 	{name: "settings-shortcuts", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model { return settingsGroupModel(t, l, now, setShortcuts) },
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsShortcutsWindow(), tx.ShortcutToggleLeft(), tx.ShortcutNewSession(), "Alt",
+			return []string{tx.SettingsShortcutsWindow(), tx.ShortcutToggleLeft(), tx.ShortcutNewSession(), tx.ShortcutFocusNextPane(), tx.ShortcutFocusPrevPane(), "Alt",
 				tx.SettingsResetAll(), tx.SettingsShortcutsFixed(), "Esc"}
 		}},
 	// Recording a shortcut, the key just pressed refused as the terminal's.

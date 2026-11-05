@@ -136,6 +136,78 @@ func TestPaneRestoreAndAttachOrder(t *testing.T) {
 	}
 }
 
+// A real view in each stack of a tree measures what Metrics.Grid predicts from
+// the stack's rectangle: this pins Frame and Bar as the stack's elements make
+// them, and what a stack's terminal is told before it is drawn.
+func TestStackGridMatchesTerminalView(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		w, h        int
+		zoom, scale float32
+		layout      func() *panes.Layout
+	}{
+		{"columns", 1920, 1080, 1, 1, func() *panes.Layout {
+			l := panes.New([]string{"a", "b"}, "a")
+			l.Split("b", "s1", panes.Right)
+			return l
+		}},
+		{"grid", 1920, 1080, 1, 1, func() *panes.Layout {
+			l := panes.New([]string{"a", "b", "c", "d"}, "a")
+			l.Tile("s1")
+			return l
+		}},
+		{"rows zoomed", 1600, 1200, 1.25, 1.25, func() *panes.Layout {
+			l := panes.New([]string{"a", "b"}, "a")
+			l.Split("b", "s1", panes.Bottom)
+			return l
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tok := theme.Resolve(false, ui.Preferences{TextScale: 1}, theme.Settings{})
+			font := TerminalFont{Family: theme.MonoFamily, Size: 13, LineHeight: 1.2}
+			l := tc.layout()
+			terms := map[string]*terminal.Terminal{}
+			for _, name := range l.Members() {
+				client, server := net.Pipe()
+				defer client.Close()
+				defer server.Close()
+				term, err := terminal.New(terminal.Options{Conn: client, Font: terminal.Font{Family: font.Family, Size: font.Size, LineHeight: font.LineHeight}, Padding: tok.Terminal.Padding})
+				if err != nil {
+					t.Skipf("libghostty-vt unavailable: %v", err)
+				}
+				defer term.Close()
+				terms[name] = term
+			}
+			m := &Model{TermFont: font}
+			m.RestoreTabs(l, l.Members(), l.FocusStack().Active)
+			m.Terminal = func(c *ui.Context, slot ui.Element, session string) ui.Element {
+				var el ui.Element
+				slot.Children(func() { el = terminal.View(c, terms[session]).Fill() })
+				return el
+			}
+			tt := uitest.New(t, uitest.Env{Locale: "en"}, tc.w, tc.h, func(c *ui.Context, _ *theme.Tokens) { Window(c, m) })
+			tt.SetZoom(tc.zoom)
+			tt.SetScale(tc.scale)
+			tt.Image()
+			tt.Frame()
+			tt.Image()
+			tt.Frame()
+			tt.Image()
+			places := m.Layout.Place(m.paneArea, m.paneMetrics)
+			for name, term := range terms {
+				cols, rows := m.paneMetrics.Grid(places[m.StackIDOf(name)])
+				gotCols, gotRows := term.Size()
+				if cols != gotCols || rows != gotRows {
+					t.Errorf("%s: predicted %dx%d, plugin %dx%d; metrics %+v rect %+v", name, cols, rows, gotCols, gotRows, m.paneMetrics, places[m.StackIDOf(name)])
+				}
+				if c2, r2, ok := m.GridOf(name); !ok || c2 != cols || r2 != rows {
+					t.Errorf("%s: GridOf %dx%d %v, want %dx%d", name, c2, r2, ok, cols, rows)
+				}
+			}
+		})
+	}
+}
+
 // The plugin measures during paint, so compare the predicted grid with a real
 // view after Image, including font changes, device DPI and content zoom.
 // Use the terminal slot's bounds: the current island's one-DIP outline is

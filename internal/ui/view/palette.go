@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"phroura/internal/panes"
 	"phroura/internal/textsafe"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
@@ -95,6 +96,23 @@ func paletteItems(c *ui.Context, t *theme.Tokens, m *Model) []paletteItem {
 		add(icons.Upload, tx.PaletteUploadImage(), en.PaletteUploadImage(), "", func() {
 			m.do(Action{Kind: DoUploadClipboardImage, Session: m.Shown})
 		})
+	}
+	// The stacks (§2.3). The two questions also say no for a stack with one tab,
+	// which splitting would leave as it was, for what has no tabs and without
+	// tmux.
+	stack := m.FocusStackID()
+	if !m.Start && m.CanSplitTab(m.Shown, stack, panes.Right) {
+		add(icons.Columns2, tx.PaletteSplitRight(), en.PaletteSplitRight(), "", func() { m.SplitShown(panes.Right) })
+	}
+	if !m.Start && m.CanSplitTab(m.Shown, stack, panes.Bottom) {
+		add(icons.Rows2, tx.PaletteSplitDown(), en.PaletteSplitDown(), "", func() { m.SplitShown(panes.Bottom) })
+	}
+	if !m.Start && m.CanTileStack(stack) {
+		add(icons.LayoutGrid, tx.PaletteTile(), en.PaletteTile(), "", func() { m.TileFocusStack() })
+	}
+	if m.Layout != nil {
+		add(icons.ArrowRight, tx.ShortcutFocusNextPane(), en.ShortcutFocusNextPane(), ActionFocusNextPane, func() { m.FocusNextStack(1) })
+		add(icons.ArrowLeft, tx.ShortcutFocusPrevPane(), en.ShortcutFocusPrevPane(), ActionFocusPrevPane, func() { m.FocusNextStack(-1) })
 	}
 	add(icons.PanelLeft, tx.ShortcutToggleLeft(), en.ShortcutToggleLeft(), ShortcutToggleLeft, func() { m.Panes.LeftHidden = !m.Panes.LeftHidden })
 	add(icons.PanelRight, tx.ShortcutToggleRight(), en.ShortcutToggleRight(), ShortcutToggleRight, func() { m.Panes.RightHidden = !m.Panes.RightHidden })

@@ -10,17 +10,18 @@ import (
 	"phroura/internal/ui/widget"
 )
 
-// floatingCards stacks what floats at the terminal's bottom right: a paste
-// upload's progress, over the oldest pending card while the right island is
-// hidden (§3.1, §9.12). The card keeps its key as the progress comes and
-// goes: building it anew would arm its buttons anew.
-func floatingCards(c *ui.Context, t *theme.Tokens, m *Model) {
+// floatingCards stacks what floats at the bottom right of a stack's terminal:
+// a paste upload's progress in the stack showing its session, over the oldest
+// pending card in the focus stack while the right island is hidden (§3.1,
+// §9.12). The card keeps its key as the progress comes and goes: building it
+// anew would arm its buttons anew.
+func floatingCards(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 	var r *Request
-	if m.Panes.RightHidden {
+	if m.Panes.RightHidden && s.focus {
 		r = m.floating()
 	}
 	up := m.Upload
-	if up != nil && up.Session != m.Shown {
+	if up != nil && up.Session != s.active {
 		up = nil
 	}
 	if r == nil && up == nil {
@@ -84,24 +85,26 @@ func uploadCard(c *ui.Context, t *theme.Tokens, m *Model, u *UploadCard) {
 	})
 }
 
-// fileDrop lies over the terminal while files are dragged over it (§9.12):
-// it says where they go, and takes them from the terminal's own handling,
-// which would type this machine's paths into the input line. term shows the
-// drag first, so that it stays out of the way until then; the frame after a
-// drop still builds it, as dragging kept it, and it reads the files.
-func fileDrop(c *ui.Context, t *theme.Tokens, m *Model, term ui.Element) {
+// fileDrop lies over a stack's terminal while files are dragged over it
+// (§9.12): it says where they go, session, and takes them from the terminal's
+// own handling, which would type this machine's paths into the input line.
+// term shows the drag first, so that it stays out of the way until then; the
+// frame after a drop still builds it, as dragging kept it, and it reads the
+// files. slot, the terminal's, keeps that: each stack has its own, and it goes
+// with the terminal.
+func fileDrop(c *ui.Context, t *theme.Tokens, m *Model, slot, term ui.Element, session string) {
 	over := term.FileDragOver()
-	if !over && !m.dropping {
+	dropping := ui.Local(slot, "dropping", func() bool { return false })
+	if !over && !*dropping {
 		return
 	}
 	tx := locales.In(c.Locale())
-	session := m.Shown
 	layer := ui.Column(c.Key("term-drop")).Absolute().Top(t.Height.TabBar).Left(0).Right(0).Bottom(0).Center().
 		Background(t.TerminalIsland.Offline).Transition(t.Motion.Fade())
 	if files := layer.DroppedFiles(); len(files) > 0 {
 		m.do(Action{Kind: DoUploadFiles, Session: session, Files: &files})
 	}
-	m.dropping = over || layer.FileDragOver()
+	*dropping = over || layer.FileDragOver()
 	layer.Children(func() {
 		ui.Row(c).Height(t.Height.Control).Padding(0, theme.Space(3)).Gap(theme.Space(2)).AlignItems(ui.Center).
 			Radius(t.Radius.Pill).Background(t.Color.Raised).Border(1, t.Color.Hairline).Shrink(1).MinWidth(0).

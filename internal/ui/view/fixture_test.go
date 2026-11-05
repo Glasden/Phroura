@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"phroura/internal/panes"
 	"phroura/internal/proto"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
@@ -345,6 +346,68 @@ func mainModel(t testing.TB, l lang, now time.Time, pending bool) *Model {
 	if pending {
 		m.Pending = []Request{tunnelRequest(l, now)}
 	}
+	return m
+}
+
+// stackScreens are what the fixtures' sessions show while stacks show several
+// at once: an afternoon's work, each in its own state.
+func stackScreens(l lang) map[string][]termLine {
+	return map[string][]termLine{
+		"ph-atlas-1": claudeSession(l, "allowed"),
+		"ph-atlas-2": {
+			{sp("  VITE v6.2.0  ", green), sp("ready in 412 ms", dim)},
+			{},
+			{sp("  ➜  Local:   ", dim), sp("http://localhost:5173/", cyan)},
+			{sp("  ➜  Network: ", dim), sp("use --host to expose", dim)},
+			{},
+			{sp("  14:03:11 ", dim), sp("[vite] ", cyan), sp("hmr update /src/routes/search/+page.svelte", fg)},
+			{sp("  14:06:48 ", dim), sp("[vite] ", cyan), sp("hmr update /src/lib/components/TagFilter.svelte", fg)},
+		},
+		"ph-api-1": {
+			{sp("  ", dim), bold("Add tags to the seed data")},
+			{},
+			{sp("  edit  ", dim), sp("prisma/seed.ts  ", fg), sp("+18", green), sp(" ", fg), sp("-2", red)},
+			{sp("  $ ", dim), bold("npm run db:seed")},
+			{sp("    seeded 240 rows", dim)},
+			{},
+			{sp(l.s("  种子数据已经加上 tags 字段。", "  The seed data now has tags."), fg)},
+			{sp(l.s("  要我把 staging 的种子数据也更新吗？", "  Should I update the staging seed data too?"), yellow)},
+			{},
+			{sp("  > ", dim), sp("█", fg)},
+		},
+		"ph-api-2": {
+			{sp(l.s("  错误码整理好了，等你看。", "  The error codes are tidied up, for you to look at."), fg)},
+			{},
+			{sp("  > ", dim), sp("█", fg)},
+		},
+		"ph-api-3": {
+			{sp("  $ ", dim), bold("go test ./...")},
+			{sp("  ok   ", green), sp("atlas-api/orders    1.204s", dim)},
+			{sp("  ok   ", green), sp("atlas-api/pagination  0.310s", dim)},
+			{sp("  ?    ", dim), sp("atlas-api/cmd/server  [no test files]", dim)},
+			{},
+			{sp("  > ", dim), sp("█", fg)},
+		},
+		"ph-infra-1": {
+			{sp("  $ ", dim), bold("terraform plan")},
+			{sp("  Error: ", red), sp("Unsupported argument", fg)},
+			{sp("    on main.tf line 42, in resource \"aws_lb\" \"web\":", dim)},
+			{sp("    exit status 1", dim)},
+		},
+	}
+}
+
+// stacksModel is mainModel with the center split as layout says, each session
+// showing its own screen.
+func stacksModel(t testing.TB, l lang, now time.Time, rightHidden bool, layout func() *panes.Layout) *Model {
+	m := mainModel(t, l, now, false)
+	m.Panes.RightHidden = rightHidden
+	screens := stackScreens(l)
+	m.Terminal = func(c *ui.Context, slot ui.Element, session string) ui.Element {
+		return fakeTerminal(screens[session])(c, slot, session)
+	}
+	p := layout()
+	m.RestoreTabs(p, p.Members(), p.FocusStack().Active)
 	return m
 }
 

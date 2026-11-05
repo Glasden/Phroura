@@ -66,7 +66,8 @@ func settingsItem(c *ui.Context, t *theme.Tokens, first bool, name, note string,
 }
 
 // generalSettings is the General group (§11.2): what the window does as it
-// opens and closes, and reconnecting (ADR-0005).
+// opens and closes, the right island's files and changes, the panes (§2.3), and
+// reconnecting (ADR-0005).
 func generalSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 	tx := locales.In(c.Locale())
 	groupTitle(c, t, tx.SettingsGeneral())
@@ -96,6 +97,14 @@ func generalSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 				})
 				settingsItem(c, t, false, tx.SettingsAutoZoomImage(), tx.SettingsAutoZoomImageNote(), func() {
 					widget.Switch(c, &s.AutoZoomImage, "").Label(tx.SettingsAutoZoomImage())
+				})
+			})
+		})
+		ui.Column(c).Gap(theme.Space(3)).Children(func() {
+			sectionTitle(c, t, tx.SettingsLayoutTitle(), tx.SettingsEveryServer(), nil)
+			settingsList(c, t, func() {
+				settingsItem(c, t, true, tx.SettingsAutoCollapseRight(), tx.SettingsAutoCollapseRightNote(autoCollapseCols), func() {
+					widget.Switch(c, &s.AutoCollapseRight, "").Label(tx.SettingsAutoCollapseRight())
 				})
 			})
 		})

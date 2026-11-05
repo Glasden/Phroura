@@ -3,6 +3,7 @@ package view
 import (
 	"github.com/egoist/mygo/ui"
 
+	"phroura/internal/panes"
 	"phroura/internal/textsafe"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
@@ -10,121 +11,638 @@ import (
 	"phroura/internal/ui/widget"
 )
 
-// center builds the terminal island (§2.1, §9.12): the sessions' tabs and
-// the shown session's terminal, and, while the right island is hidden, the
-// oldest pending card floating at its bottom right (§3.1).
+// stackPane is a stack as the view builds it, shared by the two ways of laying
+// the center out: a stack of the tree, or, with no tree, the window's one
+// stack, whose ID is "".
+type stackPane struct {
+	id      string
+	members []string
+	active  string
+	// focus is set for the stack with the focus, as the only stack always is;
+	// many says it has others beside it.
+	focus, many bool
+	// rect is where it lies in the center.
+	rect panes.Rect
+	// arrived says the keyboard focus just came into it from outside, while
+	// it is not the focus stack: the user clicked in it.
+	arrived bool
+}
+
+// tabValue is what a tab dragged out of its bar carries (§9.12). The right
+// island's bars carry none, so that their tabs land nowhere here.
+type tabValue struct{ Session string }
+
+// tabDrag is a tab on its way to another place in the center (§9.12), which
+// every stack builds drop zones for, its own and the single one too.
+type tabDrag struct {
+	// Session is the tab's, and From the stack it left.
+	Session, From string
+	// ended is set in the frame the pointer let go: the frame that delivers
+	// the drop, to zones that have to stay built through it, whichever stack
+	// is built first. live says that a bar still tells of the drag: a tab whose
+	// whole stack went tells nothing, and the drag ends with it.
+	ended, live bool
+}
+
+// center builds the terminal column (§2.1, §2.3, §9.12): one island with no
+// tree, as the start page has too, or one island for each stack of the tree.
+// These lie flat in the slot, at the rectangles the tree gives them, so that a
+// split changes no stack's parent and what the elements of the others hold
+// stays (ADR-0015); every stack is built in every frame for the same reason.
 func center(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
-	tx := locales.In(c.Locale())
+	m.followFocus(c)
 	ti := t.TerminalIsland
-	ti.Elevation.Apply(slot.Background(ti.Background).Radius(ti.Radius)).Clip().Column().Children(func() {
-		if m.Start {
-			// No connection yet: no tabs to show, nor sessions to make.
-			startPage(c, t, m)
-			return
-		}
-		ui.Row(c).Height(t.Height.TabBar).Shrink(0).AlignItems(ui.Center).Padding(0, theme.Space(2), 0, 0).
-			BorderWidth(0, 0, 1, 0).BorderColor(t.Color.Hairline).Children(func() {
-			tabs := make([]widget.Tab, len(m.Mounted))
-			chosen := -1
-			for i, name := range m.Mounted {
-				s, _ := m.session(name)
-				tabs[i] = widget.Tab{
-					Title:    textsafe.Line(name, 64),
-					Pending:  s.State == widget.SessionPending || s.State == widget.SessionWaiting,
-					Closable: true,
-					Movable:  true,
-					ID:       name,
-				}
-				if name == m.Shown {
-					chosen = i
-				}
+	if m.Start || m.Layout == nil {
+		ti.Elevation.Apply(slot.Background(ti.Background).Radius(ti.Radius)).Clip().Column().Children(func() {
+			if m.Start {
+				// No connection yet: no tabs to show, nor sessions to make.
+				startPage(c, t, m)
+				return
 			}
-			was := chosen
-			r := widget.TabStrip(c, &chosen, tabs)
-			r.Bar.Shrink(1).MinWidth(0)
-			closed := r.Closed
-			if chosen != was && chosen >= 0 {
-				m.ActivateTab(m.StackIDOf(m.Mounted[chosen]), m.Mounted[chosen])
-			}
-			if r.MoveFrom >= 0 {
-				// The user's order (§9.12), kept with the window's tabs
-				// (§2.2); the tab shown stays shown.
-				m.ReorderTab("", r.MoveFrom, r.MoveTo)
-				closed = -1
-			}
-			if closed >= 0 {
-				// Closing a tab detaches; the session keeps running (§9.12).
-				name := m.Mounted[closed]
-				m.do(Action{Kind: DoDetach, Session: name})
-				m.CloseTab(name)
-			}
-			if b := newButton(c, m, newFromTabBar); b.Clicked() {
-				toggleNew(m, newFromTabBar)
-			}
-			grow(c)
-			if m.Branch != "" {
-				ui.Row(c).Gap(theme.Space(1)).AlignItems(ui.Center).Shrink(0).Children(func() {
-					icon(c, icons.GitBranch, t.Icon.Small, t.Color.TextMuted)
-					text(c, textsafe.Line(m.Branch, 48), t.Type.Small, t.Color.TextMuted)
-				})
-			}
+			stackView(c, t, m, stackPane{members: m.Mounted, active: m.Shown, focus: true, rect: m.paneArea})
 		})
-		// The terminal and the empty states alternate here: each has a key
-		// of its own, and each session's terminal too (AGENTS.md pitfalls).
-		switch {
-		case m.Shown != "" && m.Ended[m.Shown]:
-			// The tmux session exited: its tab stays until the user closes
-			// it (§9.12).
-			name := m.Shown
-			ui.Column(c.Key("ended-" + name)).Grow(1).Shrink(1).MinHeight(0).Children(func() {
-				if g, cv, ok := m.resumeOf(name); ok && !m.NoTmux {
-					// The agent's conversation is known: resuming it beats
-					// a new shell of the same name (§9.12).
-					empty(c, t, icons.SquareTerminal, tx.TerminalSessionEnded(), tx.TerminalSessionEndedDesc(), tx.TerminalResumeAgent(), func() {
-						m.do(Action{Kind: DoResume, Session: name, Project: g.Project, Dir: g.Dir, Agent: cv.Agent, ID: cv.ID})
-					})
+	} else {
+		rects := m.Layout.Place(m.paneArea, m.paneMetrics)
+		focus := m.Layout.FocusStack()
+		slot.Children(func() {
+			// The focus stack last: its shadow falls on the others, not under them.
+			for _, s := range m.Layout.Stacks() {
+				if s != focus {
+					stackRoot(c, t, m, s, rects[s.ID])
+				}
+			}
+			if focus != nil {
+				stackRoot(c, t, m, focus, rects[focus.ID])
+			}
+			stackGaps(c, t, m)
+		})
+	}
+	m.endStacks(c)
+}
+
+// stackRoot builds a stack of the tree as an island of its own, raised while it
+// has the focus (§2.3).
+func stackRoot(c *ui.Context, t *theme.Tokens, m *Model, s *panes.Stack, r panes.Rect) {
+	ti := t.TerminalIsland
+	focused := s.ID == m.Layout.Focus
+	raised := ti.Blurred
+	if focused {
+		raised = ti.Elevation
+	}
+	root := ui.Column(c.Key("stack-" + s.ID)).Absolute().Left(r.X).Top(r.Y).Width(r.W).Height(r.H).
+		Background(ti.Background).Radius(ti.Radius).Clip()
+	raised.Apply(root)
+	// Only as it comes: a row of the left column moves the focus stack with the
+	// keyboard still in this one, which must not take it back.
+	had := ui.Local(root, "hadFocus", func() bool { return false })
+	within := root.FocusWithin()
+	arrived := within && !*had && !focused
+	*had = within
+	root.Children(func() {
+		stackView(c, t, m, stackPane{id: s.ID, members: s.Members, active: s.Active, focus: focused, many: true, rect: r, arrived: arrived})
+	})
+}
+
+// stackGaps makes the gaps between the stacks handles (§2.3): dragging one sets
+// its split's ratio at once, within what the stacks' least sizes leave, and a
+// double click halves it. They leave the keyboard where it is.
+func stackGaps(c *ui.Context, t *theme.Tokens, m *Model) {
+	for _, s := range m.Layout.Splitters(m.paneArea, m.paneMetrics) {
+		axis := ui.Horizontal
+		if s.Dir == panes.Col {
+			axis = ui.Vertical
+		}
+		g := widget.GapHandle(c, t, s.Key, axis, ui.Rect{X: s.Rect.X, Y: s.Rect.Y, W: s.Rect.W, H: s.Rect.H})
+		start := ui.Local(g.Handle, "start", func() float32 { return 0 })
+		if g.Began {
+			// As it shows: a window made smaller shows the ratio clamped, and
+			// the drag starts from there, with no dead stretch first.
+			*start = max(s.Lo, min(s.Ratio(), s.Hi))
+		}
+		was := s.Ratio()
+		if g.Moving && s.Span() > 0 {
+			s.Set(*start + g.Moved/s.Span())
+		}
+		if g.DoubleClicked {
+			s.Set(.5)
+		}
+		if s.Ratio() != was {
+			c.Invalidate()
+		}
+	}
+}
+
+// later does what the user did with a stack. With no tree, at once, as nothing
+// else is built from it; with one, once all the stacks are built: this frame
+// built those before from the tree as it was, and those after must not be built
+// from one that lost them. The focus comes back to the terminal then, as what
+// was clicked may be gone.
+func (m *Model) later(f func()) {
+	if m.Layout == nil {
+		f()
+		return
+	}
+	m.afterStacks(f)
+}
+
+// afterStacks is later for what a drop does, which waits with no tree too: it
+// may make one, in the middle of building the single stack.
+func (m *Model) afterStacks(f func()) {
+	m.paneOps = append(m.paneOps, func() {
+		f()
+		m.focus.back = true
+	})
+}
+
+// endStacks ends a build of the stacks: the drag once it ended, then what the
+// user did. A drop reads as this frame's outcome: delivering it has mygo build
+// the view again at once, from what this leaves.
+func (m *Model) endStacks(c *ui.Context) {
+	if d := m.tabDrag; d != nil {
+		if d.ended || !d.live {
+			m.tabDrag = nil
+			c.AnimationFrame()
+		} else {
+			d.live = false
+		}
+	}
+	if ops := m.paneOps; len(ops) > 0 {
+		m.paneOps = nil
+		for _, op := range ops {
+			op()
+		}
+		c.Invalidate()
+	}
+	for id := range m.focus.terms {
+		if id != "" && m.Layout.Stack(id) == nil {
+			delete(m.focus.terms, id)
+		}
+	}
+}
+
+// followFocus takes the keyboard to the terminal of the stack the focus moved
+// to, as a row of the left column, a key or closing a stack moved it, or back to
+// the focus stack's where the user acted on a stack. Only the user's doing moves
+// the focus stack (§8), and a terminal not there yet takes the focus as it
+// appears instead.
+func (m *Model) followFocus(c *ui.Context) {
+	id := m.FocusStackID()
+	if id == m.focus.stack && !m.focus.back {
+		return
+	}
+	m.focus.stack, m.focus.back = id, false
+	if m.Terminal == nil || m.Shown == "" {
+		return
+	}
+	// Beside other stacks, what stands for a terminal takes the keyboard too
+	// (standIn): left where it was, it would type into the stack the focus left.
+	if m.Layout != nil || !m.Ended[m.Shown] && !m.NoSlot[m.Shown] {
+		m.termFocus().Focus(c)
+	}
+}
+
+// standIn lets the button in the place of a stack's terminal take the keyboard as
+// the focus comes to its stack. Alone in the window it need not: the terminal
+// that had the keyboard is gone with the tab.
+func (m *Model) standIn(s stackPane, b ui.Element) {
+	if s.many && b.Valid() {
+		b.Bind(m.termHandle(s.id))
+	}
+}
+
+// stackView builds what a stack shows, whichever way it is laid out: its tabs,
+// the shown member's terminal or what stands for it, and what lies over them.
+func stackView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
+	tx := locales.In(c.Locale())
+	stackStrip(c, t, m, s)
+	if s.id == "" {
+		s.active = m.Shown // the strip chooses at once with no tree
+	}
+	// The terminal and the empty states alternate here: each has a key
+	// of its own, and each session's terminal too (AGENTS.md pitfalls).
+	switch {
+	case s.active != "" && m.Ended[s.active]:
+		// The tmux session exited: its tab stays until the user closes
+		// it (§9.12).
+		name := s.active
+		ui.Column(c.Key("ended-" + name)).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+			if g, cv, ok := m.resumeOf(name); ok && !m.NoTmux {
+				// The agent's conversation is known: resuming it beats
+				// a new shell of the same name (§9.12).
+				m.standIn(s, empty(c, t, icons.SquareTerminal, tx.TerminalSessionEnded(), tx.TerminalSessionEndedDesc(), tx.TerminalResumeAgent(), func() {
+					m.do(Action{Kind: DoResume, Session: name, Project: g.Project, Dir: g.Dir, Agent: cv.Agent, ID: cv.ID})
+				}))
+				return
+			}
+			m.standIn(s, empty(c, t, icons.SquareTerminal, tx.TerminalSessionEnded(), tx.TerminalSessionEndedDesc(), tx.TerminalReopen(), func() {
+				m.do(Action{Kind: DoOpenSession, Session: name})
+			}))
+		})
+	case s.active != "" && m.NoSlot[s.active]:
+		// The server refused one more session: nothing ended (§9.12).
+		name := s.active
+		ui.Column(c.Key("no-slot-" + name)).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+			m.standIn(s, empty(c, t, icons.SquareTerminal, tx.TerminalNoSlot(), tx.TerminalNoSlotDesc(), tx.TerminalNoSlotRetry(), func() {
+				m.do(Action{Kind: DoOpenSession, Session: name})
+			}))
+		})
+	case m.Terminal != nil && s.active != "":
+		slot := ui.Box(c.Key("terminal-" + s.active)).Grow(1).Shrink(1).MinHeight(0)
+		term := m.Terminal(c, slot, s.active).Bind(m.termHandle(s.id))
+		if s.focus {
+			// The user showed it, opening the window, choosing the session or
+			// leaving the settings: typing goes there (§8 rule 6). Only the
+			// focus stack's: stacks restored in one frame would fight for it.
+			term.AutoFocus()
+		}
+		if m.Host.State == ConnDisconnected || m.Host.State == ConnReconnecting {
+			offline(c, t)
+		}
+		if m.Search.Open && m.Search.Session == s.active {
+			searchBar(c, t, m)
+		}
+		// Over the bar as well: files dragged onto it go up all the same.
+		fileDrop(c, t, m, slot, term, s.active)
+	default:
+		ui.Column(c.Key("no-tab")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+			action := tx.SidebarNewSession()
+			if m.NoTmux {
+				action = ""
+			}
+			b := empty(c, t, icons.SquareTerminal, tx.EmptyNoTabTitle(), tx.EmptyNoTabDesc(), action, func() {
+				if s.focus {
+					toggleNew(m, newFromEmpty)
 					return
 				}
-				empty(c, t, icons.SquareTerminal, tx.TerminalSessionEnded(), tx.TerminalSessionEndedDesc(), tx.TerminalReopen(), func() {
-					m.do(Action{Kind: DoOpenSession, Session: name})
-				})
-			})
-		case m.Shown != "" && m.NoSlot[m.Shown]:
-			// The server refused one more session: nothing ended (§9.12).
-			name := m.Shown
-			ui.Column(c.Key("no-slot-" + name)).Grow(1).Shrink(1).MinHeight(0).Children(func() {
-				empty(c, t, icons.SquareTerminal, tx.TerminalNoSlot(), tx.TerminalNoSlotDesc(), tx.TerminalNoSlotRetry(), func() {
-					m.do(Action{Kind: DoOpenSession, Session: name})
-				})
-			})
-		case m.Terminal != nil && m.Shown != "":
-			// The user showed it, opening the window, choosing the session or
-			// leaving the settings: typing goes there (§8 rule 6).
-			slot := ui.Box(c.Key("terminal-" + m.Shown)).Grow(1).Shrink(1).MinHeight(0)
-			term := m.Terminal(c, slot, m.Shown).AutoFocus().Bind(&m.focus.term)
-			if m.Host.State == ConnDisconnected || m.Host.State == ConnReconnecting {
-				offline(c, t)
-			}
-			if m.Search.Open && m.Search.Session == m.Shown {
-				searchBar(c, t, m)
-			}
-			// Over the bar as well: files dragged onto it go up all the same.
-			fileDrop(c, t, m, term)
-		default:
-			ui.Column(c.Key("no-tab")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
-				action := tx.SidebarNewSession()
-				if m.NoTmux {
-					action = ""
-				}
-				b := empty(c, t, icons.SquareTerminal, tx.EmptyNoTabTitle(), tx.EmptyNoTabDesc(), action, func() {
+				m.later(func() {
+					m.FocusStack(s.id)
 					toggleNew(m, newFromEmpty)
 				})
-				if b.Valid() {
-					newSessionPopover(c, t, m, b, newFromEmpty)
+			})
+			if b.Valid() && s.focus {
+				newSessionPopover(c, t, m, b, newFromEmpty)
+			}
+		})
+	}
+	floatingCards(c, t, m, s)
+	dropZones(c, t, m, s)
+}
+
+// stackStrip builds a stack's tab bar (§9.12): its members' tabs, what makes a
+// session in it, and, while a tab is dragged out of a bar, where it would go in
+// this one.
+func stackStrip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
+	row := ui.Row(c).Height(t.Height.TabBar).Shrink(0).AlignItems(ui.Center).Padding(0, theme.Space(2), 0, 0).
+		BorderWidth(0, 0, 1, 0).BorderColor(t.Color.Hairline)
+	row.Children(func() {
+		tile := s.many && len(s.members) >= 2
+		compact, left := false, float32(0)
+		if s.many {
+			compact, left = m.tabsFit(t, s, tile)
+		}
+		tabs := make([]widget.Tab, len(s.members))
+		menu := m.centerTabMenu(locales.In(c.Locale()), s)
+		chosen := -1
+		for i, name := range s.members {
+			st, _ := m.session(name)
+			tabs[i] = widget.Tab{
+				Title:    textsafe.Line(name, 64),
+				Pending:  st.State == widget.SessionPending || st.State == widget.SessionWaiting,
+				Closable: true,
+				Movable:  true,
+				ID:       name,
+				Menu:     menu,
+			}
+			if compact {
+				tabs[i].Icon = st.Icon
+				if tabs[i].Icon == 0 {
+					tabs[i].Icon = icons.SquareTerminal
 				}
+			}
+			if name == s.active {
+				chosen = i
+			}
+		}
+		was := chosen
+		o := widget.TabStripOptions{Compact: compact, Inactive: s.many && !s.focus}
+		// Without tmux nothing splits, and one tab alone has nowhere to go.
+		if !m.NoTmux && (s.many || len(s.members) > 1) {
+			o.Handoff = func(i int) any { return tabValue{s.members[i]} }
+		}
+		r := widget.TabStripWith(c, &chosen, tabs, o)
+		r.Bar.Shrink(1).MinWidth(0)
+		switch {
+		case r.Canceled:
+			// Stacks built before this bar built their zones in this frame: the
+			// bar asks for the next, which builds none.
+			m.tabDrag = nil
+		case r.HandEnded:
+			if d := m.tabDrag; d != nil {
+				d.ended, d.live = true, true
+			}
+		case r.Handing:
+			if m.tabDrag == nil {
+				m.tabDrag = &tabDrag{From: s.id}
+			}
+			m.tabDrag.Session, m.tabDrag.live = s.members[r.Handed], true
+		}
+		closed := r.Closed
+		if r.MenuTab >= 0 {
+			closed = m.centerTabMenuChosen(s, r.MenuTab, r.MenuItem, len(menu), closed)
+		}
+		if chosen != was && chosen >= 0 {
+			name := s.members[chosen]
+			m.later(func() { m.ActivateTab(s.id, name) })
+		}
+		if r.MoveFrom >= 0 {
+			// The user's order (§9.12), kept with the window's tabs
+			// (§2.2); the tab shown stays shown.
+			from, to := r.MoveFrom, r.MoveTo
+			m.later(func() { m.ReorderTab(s.id, from, to) })
+			closed = -1
+		}
+		if closed >= 0 {
+			name := s.members[closed]
+			m.later(func() { m.userClose(name) })
+		}
+		b := plusButton(c, m)
+		// One popover at a time, under the focus stack's +: another stack's
+		// moves the focus first.
+		if s.focus {
+			newSessionPopover(c, t, m, b, newFromTabBar)
+		}
+		if b.Clicked() {
+			if s.focus {
+				toggleNew(m, newFromTabBar)
+			} else {
+				m.later(func() {
+					m.FocusStack(s.id)
+					toggleNew(m, newFromTabBar)
+				})
+			}
+		}
+		grow(c)
+		if s.focus && m.Branch != "" {
+			branch := textsafe.Line(m.Branch, 48)
+			// Beside other stacks the tabs need the room first: what they
+			// show must not depend on where the focus is.
+			if !s.many || m.textWidth(t, branch, t.Type.Small)+t.Icon.Small+theme.Space(2) <= left {
+				ui.Row(c).Gap(theme.Space(1)).AlignItems(ui.Center).Shrink(0).Children(func() {
+					icon(c, icons.GitBranch, t.Icon.Small, t.Color.TextMuted)
+					text(c, branch, t.Type.Small, t.Color.TextMuted)
+				})
+			}
+		}
+		if tile {
+			stackTile(c, t, m, s)
+		}
+		if m.tabDrag != nil {
+			x, _, _ := r.Bar.PointerPosition()
+			at, line := tabInsert(r.Boxes, x)
+			if _, over := ui.DragOver[tabValue](row); over {
+				bar, box := r.Bar.Bounds(), row.Bounds()
+				line = max(0, min(line, bar.W)) + bar.X - box.X
+				ui.Box(c.Key("tab-insert")).Absolute().Left(line-1).Top((t.Height.TabBar-t.Height.Control)/2).
+					Size(2, t.Height.Control).Radius(t.Radius.Pill).Background(t.Color.TextMuted).PassThrough()
+			}
+			if v, ok := ui.Drop[tabValue](row); ok {
+				m.afterStacks(func() { m.userMove(v.Session, s.id, at) })
+			}
+		}
+	})
+	if s.arrived {
+		// On the tab bar's own controls, which leave the terminal unfocused
+		// (§8 rule 6): the terminal takes it. Elsewhere in the stack, as in its
+		// search bar, the keyboard stays where the user put it.
+		toTerminal := row.FocusWithin()
+		m.paneOps = append(m.paneOps, func() {
+			m.FocusStack(s.id)
+			if !toTerminal {
+				m.focus.stack = s.id
+			}
+		})
+	}
+	// The blank of the bar, what its tabs and buttons leave: it takes no focus,
+	// so nothing arrives, and the press cleared the keyboard wherever it was.
+	if s.many && row.Clicked() {
+		m.later(func() { m.FocusStack(s.id) })
+	}
+}
+
+// The items of a center tab's menu that part a stack's tabs: first, as far as the
+// stack has tabs to part.
+const (
+	tabMenuSplitRight = iota
+	tabMenuSplitDown
+	tabMenuTile
+)
+
+// centerTabMenu is a center tab's context menu (§9.12), the same for each tab of
+// a stack, as whichever tab leaves it, the tree comes out the same: a stack with
+// one tab has nothing to part, and without tmux nothing splits, so only closing
+// is listed then; what would not fit (§2.3) is there, disabled.
+func (m *Model) centerTabMenu(tx locales.Messages, s stackPane) []widget.MenuItem {
+	closeTab := widget.MenuItem{Icon: icons.X, Label: tx.PaneMenuClose()}
+	if m.NoTmux || len(s.members) < 2 {
+		return []widget.MenuItem{closeTab}
+	}
+	return []widget.MenuItem{
+		tabMenuSplitRight: {Icon: icons.Columns2, Label: tx.PaneMenuSplitRight(), Disabled: !m.CanSplitTab(s.members[0], s.id, panes.Right)},
+		tabMenuSplitDown:  {Icon: icons.Rows2, Label: tx.PaneMenuSplitDown(), Disabled: !m.CanSplitTab(s.members[0], s.id, panes.Bottom)},
+		tabMenuTile:       {Icon: icons.LayoutGrid, Label: tx.PaneMenuTile(), Disabled: !m.CanTileStack(s.id)},
+		3:                 {Separator: true},
+		4:                 closeTab,
+	}
+}
+
+// centerTabMenuChosen does item of tab i's menu, of n items, and returns the tab
+// to close now, closed when it is none of the menu's. What parts the stack waits
+// with no tree too: it makes one.
+func (m *Model) centerTabMenuChosen(s stackPane, i, item, n, closed int) int {
+	if item == n-1 {
+		return i
+	}
+	name := s.members[i]
+	switch item {
+	case tabMenuSplitRight:
+		m.afterStacks(func() { m.userSplit(name, s.id, panes.Right) })
+	case tabMenuSplitDown:
+		m.afterStacks(func() { m.userSplit(name, s.id, panes.Bottom) })
+	case tabMenuTile:
+		m.afterStacks(func() { m.userTile(s.id) })
+	}
+	return closed
+}
+
+// stackTile is the button spreading a stack's tabs into panes of their own
+// (§2.3), which says why it cannot where they would not fit. mygo shows no tip
+// for a disabled element: its box says it.
+func stackTile(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
+	tx := locales.In(c.Locale())
+	can := m.CanTileStack(s.id)
+	label := tx.PaneTile()
+	if !can {
+		label = tx.PaneTileNoRoom(panes.MinCols, panes.MinRows)
+	}
+	box := ui.Box(c.Key("stack-tile")).Shrink(0)
+	if !can {
+		box.Tooltip(label)
+	}
+	box.Children(func() {
+		if widget.IconButton(c, icons.LayoutGrid, label, widget.Disabled(!can)).Clicked() {
+			m.later(func() { m.userTile(s.id) })
+		}
+	})
+}
+
+// tabInsert returns where a tab dropped at x in a bar goes among the tabs at
+// boxes, by their middles, and the x of the line that shows it: between two tabs,
+// or past the last.
+func tabInsert(boxes []ui.Rect, x float32) (at int, line float32) {
+	at = len(boxes)
+	for i, b := range boxes {
+		if x < b.X+b.W/2 {
+			at = i
+			break
+		}
+	}
+	switch {
+	case len(boxes) == 0:
+	case at == len(boxes):
+		last := boxes[at-1]
+		line = last.X + last.W + theme.Space(.25)
+	default:
+		line = boxes[at].X - theme.Space(.25)
+	}
+	return at, line
+}
+
+// tabWidthKey is what a text's width depends on.
+type tabWidthKey struct {
+	text, family string
+	size         float32
+	weight       int
+}
+
+// maxTabWidths bounds what textWidth keeps: titles are few, but names change.
+const maxTabWidths = 256
+
+// textWidth is how wide text is in the interface's font, kept: tabs are measured
+// in every frame, and shaping them is not free.
+func (m *Model) textWidth(t *theme.Tokens, text string, style theme.TextStyle) float32 {
+	k := tabWidthKey{text, t.Font.UI, style.Size, style.Weight}
+	if w, ok := m.tabWidths[k]; ok {
+		return w
+	}
+	if m.tabWidths == nil || len(m.tabWidths) >= maxTabWidths {
+		m.tabWidths = map[tabWidthKey]float32{}
+	}
+	w, _ := ui.ShapeText(text, ui.Font{Family: k.family, Size: k.size, Weight: k.weight}, 0).Size()
+	m.tabWidths[k] = w
+	return w
+}
+
+// tabsFit says whether a stack's tabs show as icons (§2.3), as their titles do
+// not fit its bar, and how much of the bar they leave. It asks of each tab what
+// it could take at most, with a status dot and in the chosen tab's weight: an
+// agent starting to wait or the user choosing another tab must not turn the bar
+// to icons and back.
+func (m *Model) tabsFit(t *theme.Tokens, s stackPane, tile bool) (compact bool, left float32) {
+	// The bar's padding on the right, the + and the tile button.
+	room := s.rect.W - 2*m.paneMetrics.Frame - theme.Space(2) - t.Button.Height
+	if tile {
+		room -= t.Button.Height
+	}
+	n := float32(len(s.members))
+	list := 2*theme.Space(1.5) + theme.Space(.5)*max(n-1, 0)
+	const dot = 6
+	tabGap, closeButton := theme.Space(1.5), t.Height.Control-2*theme.Space(1.25)
+	want := list
+	for _, name := range s.members {
+		want += theme.Space(2.5) + dot + tabGap + m.textWidth(t, textsafe.Line(name, 64), t.Type.Label) + tabGap + closeButton + theme.Space(1)
+	}
+	if want <= room {
+		return false, room - want
+	}
+	return true, room - list - n*t.Height.Control
+}
+
+// dropZone is where a tab dragged lands in a stack's body (§9.12), and what it
+// would take there, both in percent of the body: its middle joins the stack, its
+// edges make a new stack on that side.
+type dropZone struct {
+	key        string
+	join       bool
+	side       panes.Side
+	x, y, w, h float32
+	area       [4]float32
+}
+
+var dropZoneTable = []dropZone{
+	{key: "join", join: true, x: 25, y: 25, w: 50, h: 50, area: [4]float32{0, 0, 100, 100}},
+	{key: "left", side: panes.Left, w: 25, h: 100, area: [4]float32{0, 0, 50, 100}},
+	{key: "right", side: panes.Right, x: 75, w: 25, h: 100, area: [4]float32{50, 0, 50, 100}},
+	{key: "top", side: panes.Top, x: 25, w: 50, h: 25, area: [4]float32{0, 0, 100, 50}},
+	{key: "bottom", side: panes.Bottom, x: 25, y: 75, w: 50, h: 25, area: [4]float32{0, 50, 100, 50}},
+}
+
+func (z dropZone) label(tx locales.Messages) string {
+	switch {
+	case z.join:
+		return tx.PaneDropJoin()
+	case z.side == panes.Left:
+		return tx.PaneDropLeft()
+	case z.side == panes.Right:
+		return tx.PaneDropRight()
+	case z.side == panes.Top:
+		return tx.PaneDropTop()
+	}
+	return tx.PaneDropBottom()
+}
+
+// dropZones lies over a stack's body while a tab is dragged (§9.12): an empty
+// box for each place it can land, and over them, taking no pointer, the part of
+// the body the tab would take from where the pointer is. A tab's own stack has no
+// middle to join, and an edge it would not fit on (§2.3) is not built at all, so
+// it neither shows nor takes the tab. Last of what the stack builds: it covers
+// the cards and the search bar too, which take no tab.
+func dropZones(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
+	d := m.tabDrag
+	if d == nil {
+		return
+	}
+	tx := locales.In(c.Locale())
+	ti := t.TerminalIsland
+	ui.Box(c.Key("drop-zones")).Absolute().Top(t.Height.TabBar).Left(0).Right(0).Bottom(0).PassThrough().Children(func() {
+		var area *[4]float32
+		for i := range dropZoneTable {
+			z := &dropZoneTable[i]
+			if z.join && s.id == d.From || !z.join && !m.CanSplitTab(d.Session, s.id, z.side) {
+				continue
+			}
+			e := ui.Box(c.Key("drop-" + z.key)).Absolute().LeftPercent(z.x).TopPercent(z.y).WidthPercent(z.w).HeightPercent(z.h).
+				Label(z.label(tx))
+			if _, over := ui.DragOver[tabValue](e); over {
+				area = &z.area
+			}
+			if v, ok := ui.Drop[tabValue](e); ok {
+				zone := *z
+				m.afterStacks(func() {
+					if zone.join {
+						m.userMove(v.Session, s.id, len(s.members))
+					} else {
+						m.userSplit(v.Session, s.id, zone.side)
+					}
+				})
+			}
+		}
+		if area != nil {
+			a := *area
+			ui.Box(c.Key("drop-area")).Absolute().LeftPercent(a[0]).TopPercent(a[1]).WidthPercent(a[2]).HeightPercent(a[3]).
+				Padding(theme.Space(1)).PassThrough().Children(func() {
+				ui.Box(c).Fill().PassThrough().Radius(t.Radius.Md).Background(ti.DropFill).Border(1, ti.DropBorder)
 			})
 		}
-		floatingCards(c, t, m)
 	})
 }
 

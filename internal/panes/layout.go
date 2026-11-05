@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/big"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -167,6 +168,32 @@ func (l *Layout) Visible() []string {
 }
 
 func (l *Layout) Single() bool { return l != nil && l.Root != nil && l.Root.Stack != nil }
+
+// Shape names the tree's form and nothing else: how many stacks it has and its
+// split directions in preorder, as "3:row,col", "" for no tree. Tabs moving
+// between stacks and ratios changing leave it as it is, so that it can tell
+// whether the user changed the panes since they last had a say (ADR-0015).
+func (l *Layout) Shape() string {
+	if l == nil || l.Root == nil {
+		return ""
+	}
+	stacks := 0
+	var dirs []string
+	var visit func(*Node)
+	visit = func(n *Node) {
+		switch {
+		case n == nil:
+		case n.Stack != nil:
+			stacks++
+		default:
+			dirs = append(dirs, string(n.Dir))
+			visit(n.A)
+			visit(n.B)
+		}
+	}
+	visit(l.Root)
+	return strconv.Itoa(stacks) + ":" + strings.Join(dirs, ",")
+}
 
 func (l *Layout) Open(name string) {
 	if l == nil {

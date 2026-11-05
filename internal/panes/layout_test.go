@@ -408,3 +408,39 @@ func TestCleanLimitsAndDecode(t *testing.T) {
 		t.Fatal("unknown fields or stale selection prevented decoding")
 	}
 }
+
+func TestShape(t *testing.T) {
+	var none *Layout
+	for _, tc := range []struct {
+		name string
+		l    *Layout
+		want string
+	}{
+		{"no tree", none, ""},
+		{"no root", &Layout{}, ""},
+		{"one stack", New([]string{"a", "b"}, "a"), "1:"},
+		{"columns", &Layout{Root: branch(Row, .5, leaf("s1", "a"), leaf("s2", "b"))}, "2:row"},
+		{"rows", &Layout{Root: branch(Col, .5, leaf("s1", "a"), leaf("s2", "b"))}, "2:col"},
+		{"preorder", fixture(), "3:row,col"},
+		{"preorder the other way", &Layout{Root: branch(Col, .5, branch(Row, .5, leaf("s1", "a"), leaf("s2", "b")), leaf("s3", "c"))}, "3:col,row"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requireEqual(t, tc.l.Shape(), tc.want)
+		})
+	}
+	// What the user does within the form leaves it, and what changes the form
+	// changes it.
+	l := fixture()
+	was := l.Shape()
+	l.Root.Ratio = .7
+	l.Move("b", "s2", 0)
+	l.Rename("a", "z")
+	l.SetFocus("s3")
+	requireEqual(t, l.Shape(), was)
+	if _, ok := l.Split("b", "s2", Bottom); !ok {
+		t.Fatal("no split")
+	}
+	requireEqual(t, l.Shape(), "4:row,col,col")
+	l.Close("b")
+	requireEqual(t, l.Shape(), was)
+}

@@ -88,11 +88,15 @@ const (
 	ShortcutBrowse      = "browseFiles"
 	ShortcutPalette     = "palette"
 	ShortcutSearch      = "searchTerminal"
+	// These two work only while the terminal is split (§2.3): otherwise their
+	// keys stay the terminal's.
+	ActionFocusNextPane = "focusNextPane"
+	ActionFocusPrevPane = "focusPrevPane"
 )
 
 // ShortcutActions are the actions with a shortcut the user can change, in
 // the Shortcuts group's order.
-var ShortcutActions = []string{ShortcutPalette, ShortcutToggleLeft, ShortcutToggleRight, ShortcutSearch, ShortcutNewSession, ShortcutBrowse}
+var ShortcutActions = []string{ShortcutPalette, ShortcutToggleLeft, ShortcutToggleRight, ShortcutSearch, ShortcutNewSession, ShortcutBrowse, ActionFocusNextPane, ActionFocusPrevPane}
 
 // KeyCombo is a key with the modifiers held: a shortcut.
 type KeyCombo struct {
@@ -100,11 +104,13 @@ type KeyCombo struct {
 	Key  ui.Key
 }
 
-// DefaultShortcuts are §9.17's: Ctrl+Shift, away from the shell's,
-// readline's and tmux's keys.
+// DefaultShortcuts are §9.17's: Ctrl+Shift, and Ctrl+Alt for the arrows, away
+// from the shell's, readline's and tmux's keys.
 func DefaultShortcuts() map[string]KeyCombo {
-	cs := ui.Ctrl | ui.Shift
+	cs, ca := ui.Ctrl|ui.Shift, ui.Ctrl|ui.Alt
 	return map[string]KeyCombo{
+		ActionFocusNextPane: {ca, ui.KeyRight},
+		ActionFocusPrevPane: {ca, ui.KeyLeft},
 		ShortcutToggleLeft:  {cs, ui.KeyB},
 		ShortcutToggleRight: {cs, ui.KeyJ},
 		ShortcutNewSession:  {cs, ui.KeyT},

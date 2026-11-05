@@ -7434,6 +7434,182 @@ func (msgs Messages) TabOpenMenu() string {
 	return Catalog.Format(msgs.locale, "tabOpenMenu", nil)
 }
 
+// PaneTile says "Spread these tabs into panes"
+// in the language the app shows.
+//
+// Tooltip of the button on a pane's tab bar: gives each of the pane's tabs
+// a pane of its own, in a grid.
+func PaneTile() string { return In(i18n.Locale()).PaneTile() }
+
+// PaneTile says "Spread these tabs into panes"
+// in the language of msgs.
+//
+// Tooltip of the button on a pane's tab bar: gives each of the pane's tabs
+// a pane of its own, in a grid.
+func (msgs Messages) PaneTile() string {
+	return Catalog.Format(msgs.locale, "paneTile", nil)
+}
+
+// PaneTileNoRoom says "Not enough room to spread these tabs: each pane needs at least {cols}×{rows}"
+// in the language the app shows.
+//
+// Tooltip of the disabled button on a pane's tab bar: the tabs cannot be
+// spread into panes, as some would be too small. cols and rows are the
+// least size of a pane, in characters and lines.
+func PaneTileNoRoom(cols int, rows int) string { return In(i18n.Locale()).PaneTileNoRoom(cols, rows) }
+
+// PaneTileNoRoom says "Not enough room to spread these tabs: each pane needs at least {cols}×{rows}"
+// in the language of msgs.
+//
+// Tooltip of the disabled button on a pane's tab bar: the tabs cannot be
+// spread into panes, as some would be too small. cols and rows are the
+// least size of a pane, in characters and lines.
+func (msgs Messages) PaneTileNoRoom(cols int, rows int) string {
+	return Catalog.Format(msgs.locale, "paneTileNoRoom", map[string]any{"cols": cols, "rows": rows})
+}
+
+// PaneDropJoin says "Move to this pane"
+// in the language the app shows.
+//
+// Accessibility label of the area in the middle of a pane while a tab is
+// dragged: dropping the tab there moves it to this pane.
+func PaneDropJoin() string { return In(i18n.Locale()).PaneDropJoin() }
+
+// PaneDropJoin says "Move to this pane"
+// in the language of msgs.
+//
+// Accessibility label of the area in the middle of a pane while a tab is
+// dragged: dropping the tab there moves it to this pane.
+func (msgs Messages) PaneDropJoin() string {
+	return Catalog.Format(msgs.locale, "paneDropJoin", nil)
+}
+
+// PaneDropLeft says "Split to the left"
+// in the language the app shows.
+//
+// Accessibility label of the area at the left of a pane while a tab is
+// dragged: dropping the tab there gives it a new pane on that side.
+func PaneDropLeft() string { return In(i18n.Locale()).PaneDropLeft() }
+
+// PaneDropLeft says "Split to the left"
+// in the language of msgs.
+//
+// Accessibility label of the area at the left of a pane while a tab is
+// dragged: dropping the tab there gives it a new pane on that side.
+func (msgs Messages) PaneDropLeft() string {
+	return Catalog.Format(msgs.locale, "paneDropLeft", nil)
+}
+
+// PaneDropRight says "Split to the right"
+// in the language the app shows.
+//
+// Accessibility label of the area at the right of a pane while a tab is
+// dragged: dropping the tab there gives it a new pane on that side.
+func PaneDropRight() string { return In(i18n.Locale()).PaneDropRight() }
+
+// PaneDropRight says "Split to the right"
+// in the language of msgs.
+//
+// Accessibility label of the area at the right of a pane while a tab is
+// dragged: dropping the tab there gives it a new pane on that side.
+func (msgs Messages) PaneDropRight() string {
+	return Catalog.Format(msgs.locale, "paneDropRight", nil)
+}
+
+// PaneDropTop says "Split upward"
+// in the language the app shows.
+//
+// Accessibility label of the area at the top of a pane while a tab is
+// dragged: dropping the tab there gives it a new pane on that side.
+func PaneDropTop() string { return In(i18n.Locale()).PaneDropTop() }
+
+// PaneDropTop says "Split upward"
+// in the language of msgs.
+//
+// Accessibility label of the area at the top of a pane while a tab is
+// dragged: dropping the tab there gives it a new pane on that side.
+func (msgs Messages) PaneDropTop() string {
+	return Catalog.Format(msgs.locale, "paneDropTop", nil)
+}
+
+// PaneDropBottom says "Split downward"
+// in the language the app shows.
+//
+// Accessibility label of the area at the bottom of a pane while a tab is
+// dragged: dropping the tab there gives it a new pane on that side.
+func PaneDropBottom() string { return In(i18n.Locale()).PaneDropBottom() }
+
+// PaneDropBottom says "Split downward"
+// in the language of msgs.
+//
+// Accessibility label of the area at the bottom of a pane while a tab is
+// dragged: dropping the tab there gives it a new pane on that side.
+func (msgs Messages) PaneDropBottom() string {
+	return Catalog.Format(msgs.locale, "paneDropBottom", nil)
+}
+
+// PaneMenuSplitRight says "Split right"
+// in the language the app shows.
+//
+// Terminal tab menu: moves the tab to a new pane on the right of the pane
+// it is in.
+func PaneMenuSplitRight() string { return In(i18n.Locale()).PaneMenuSplitRight() }
+
+// PaneMenuSplitRight says "Split right"
+// in the language of msgs.
+//
+// Terminal tab menu: moves the tab to a new pane on the right of the pane
+// it is in.
+func (msgs Messages) PaneMenuSplitRight() string {
+	return Catalog.Format(msgs.locale, "paneMenuSplitRight", nil)
+}
+
+// PaneMenuSplitDown says "Split down"
+// in the language the app shows.
+//
+// Terminal tab menu: moves the tab to a new pane below the pane it is in.
+func PaneMenuSplitDown() string { return In(i18n.Locale()).PaneMenuSplitDown() }
+
+// PaneMenuSplitDown says "Split down"
+// in the language of msgs.
+//
+// Terminal tab menu: moves the tab to a new pane below the pane it is in.
+func (msgs Messages) PaneMenuSplitDown() string {
+	return Catalog.Format(msgs.locale, "paneMenuSplitDown", nil)
+}
+
+// PaneMenuTile says "Tile this group"
+// in the language the app shows.
+//
+// Terminal tab menu: gives each of the tabs of the pane a pane of its own,
+// in a grid.
+func PaneMenuTile() string { return In(i18n.Locale()).PaneMenuTile() }
+
+// PaneMenuTile says "Tile this group"
+// in the language of msgs.
+//
+// Terminal tab menu: gives each of the tabs of the pane a pane of its own,
+// in a grid.
+func (msgs Messages) PaneMenuTile() string {
+	return Catalog.Format(msgs.locale, "paneMenuTile", nil)
+}
+
+// PaneMenuClose says "Close"
+// in the language the app shows.
+//
+// Terminal tab menu: closes the tab; the session keeps running on the
+// server.
+func PaneMenuClose() string { return In(i18n.Locale()).PaneMenuClose() }
+
+// PaneMenuClose says "Close"
+// in the language of msgs.
+//
+// Terminal tab menu: closes the tab; the session keeps running on the
+// server.
+func (msgs Messages) PaneMenuClose() string {
+	return Catalog.Format(msgs.locale, "paneMenuClose", nil)
+}
+
 // OpenPathPlaceholder says "Path, from {project}"
 // in the language the app shows.
 //
@@ -10668,6 +10844,56 @@ func (msgs Messages) SettingsPreviewWrapNote() string {
 	return Catalog.Format(msgs.locale, "settingsPreviewWrapNote", nil)
 }
 
+// SettingsLayoutTitle says "Layout"
+// in the language the app shows.
+//
+// Settings, General: heading of the settings of how the window's panes are
+// laid out.
+func SettingsLayoutTitle() string { return In(i18n.Locale()).SettingsLayoutTitle() }
+
+// SettingsLayoutTitle says "Layout"
+// in the language of msgs.
+//
+// Settings, General: heading of the settings of how the window's panes are
+// laid out.
+func (msgs Messages) SettingsLayoutTitle() string {
+	return Catalog.Format(msgs.locale, "settingsLayoutTitle", nil)
+}
+
+// SettingsAutoCollapseRight says "Hide the right island when splitting"
+// in the language the app shows.
+//
+// Settings, General: switch. The right island hides by itself where it
+// leaves the terminal panes too narrow.
+func SettingsAutoCollapseRight() string { return In(i18n.Locale()).SettingsAutoCollapseRight() }
+
+// SettingsAutoCollapseRight says "Hide the right island when splitting"
+// in the language of msgs.
+//
+// Settings, General: switch. The right island hides by itself where it
+// leaves the terminal panes too narrow.
+func (msgs Messages) SettingsAutoCollapseRight() string {
+	return Catalog.Format(msgs.locale, "settingsAutoCollapseRight", nil)
+}
+
+// SettingsAutoCollapseRightNote says "After you split, tile or close a pane: if a pane has under {cols} columns and hiding the right island gives them all …"
+// in the language the app shows.
+//
+// Settings, General: note under the switch hiding the right island by
+// itself. cols is how many columns a pane should have.
+func SettingsAutoCollapseRightNote(cols int) string {
+	return In(i18n.Locale()).SettingsAutoCollapseRightNote(cols)
+}
+
+// SettingsAutoCollapseRightNote says "After you split, tile or close a pane: if a pane has under {cols} columns and hiding the right island gives them all …"
+// in the language of msgs.
+//
+// Settings, General: note under the switch hiding the right island by
+// itself. cols is how many columns a pane should have.
+func (msgs Messages) SettingsAutoCollapseRightNote(cols int) string {
+	return Catalog.Format(msgs.locale, "settingsAutoCollapseRightNote", map[string]any{"cols": cols})
+}
+
 // SettingsReconnectTitle says "Reconnecting"
 // in the language the app shows.
 //
@@ -12474,6 +12700,38 @@ func (msgs Messages) ShortcutSearch() string {
 	return Catalog.Format(msgs.locale, "shortcutSearch", nil)
 }
 
+// ShortcutFocusNextPane says "Next pane"
+// in the language the app shows.
+//
+// Shortcut action, and the command palette's command: moves the keyboard to
+// the next terminal pane, while the terminal is split.
+func ShortcutFocusNextPane() string { return In(i18n.Locale()).ShortcutFocusNextPane() }
+
+// ShortcutFocusNextPane says "Next pane"
+// in the language of msgs.
+//
+// Shortcut action, and the command palette's command: moves the keyboard to
+// the next terminal pane, while the terminal is split.
+func (msgs Messages) ShortcutFocusNextPane() string {
+	return Catalog.Format(msgs.locale, "shortcutFocusNextPane", nil)
+}
+
+// ShortcutFocusPrevPane says "Previous pane"
+// in the language the app shows.
+//
+// Shortcut action, and the command palette's command: moves the keyboard to
+// the previous terminal pane, while the terminal is split.
+func ShortcutFocusPrevPane() string { return In(i18n.Locale()).ShortcutFocusPrevPane() }
+
+// ShortcutFocusPrevPane says "Previous pane"
+// in the language of msgs.
+//
+// Shortcut action, and the command palette's command: moves the keyboard to
+// the previous terminal pane, while the terminal is split.
+func (msgs Messages) ShortcutFocusPrevPane() string {
+	return Catalog.Format(msgs.locale, "shortcutFocusPrevPane", nil)
+}
+
 // PaletteGroupCommands says "Commands"
 // in the language the app shows.
 //
@@ -12604,6 +12862,54 @@ func PaletteOpenSettings() string { return In(i18n.Locale()).PaletteOpenSettings
 // Command palette: opens the settings page.
 func (msgs Messages) PaletteOpenSettings() string {
 	return Catalog.Format(msgs.locale, "paletteOpenSettings", nil)
+}
+
+// PaletteSplitRight says "Split the current tab right"
+// in the language the app shows.
+//
+// Command palette: moves the tab shown to a new pane on the right of the
+// pane it is in.
+func PaletteSplitRight() string { return In(i18n.Locale()).PaletteSplitRight() }
+
+// PaletteSplitRight says "Split the current tab right"
+// in the language of msgs.
+//
+// Command palette: moves the tab shown to a new pane on the right of the
+// pane it is in.
+func (msgs Messages) PaletteSplitRight() string {
+	return Catalog.Format(msgs.locale, "paletteSplitRight", nil)
+}
+
+// PaletteSplitDown says "Split the current tab down"
+// in the language the app shows.
+//
+// Command palette: moves the tab shown to a new pane below the pane it is
+// in.
+func PaletteSplitDown() string { return In(i18n.Locale()).PaletteSplitDown() }
+
+// PaletteSplitDown says "Split the current tab down"
+// in the language of msgs.
+//
+// Command palette: moves the tab shown to a new pane below the pane it is
+// in.
+func (msgs Messages) PaletteSplitDown() string {
+	return Catalog.Format(msgs.locale, "paletteSplitDown", nil)
+}
+
+// PaletteTile says "Tile the current group"
+// in the language the app shows.
+//
+// Command palette: gives each of the tabs of the current pane a pane of its
+// own, in a grid.
+func PaletteTile() string { return In(i18n.Locale()).PaletteTile() }
+
+// PaletteTile says "Tile the current group"
+// in the language of msgs.
+//
+// Command palette: gives each of the tabs of the current pane a pane of its
+// own, in a grid.
+func (msgs Messages) PaletteTile() string {
+	return Catalog.Format(msgs.locale, "paletteTile", nil)
 }
 
 // SearchHistory says "Search the terminal"

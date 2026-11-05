@@ -21,6 +21,11 @@ func windowShortcuts(c *ui.Context, m *Model) {
 		if m.Page != PageMain && action != ShortcutPalette {
 			continue
 		}
+		// Not even asked with no panes to go to: a key no element asks for
+		// goes on to the terminal.
+		if m.Layout == nil && (action == ActionFocusNextPane || action == ActionFocusPrevPane) {
+			continue
+		}
 		k := m.Settings.ShortcutFor(action)
 		if k.Key == ui.KeyUnknown || !c.Shortcut(k.Mods, k.Key) {
 			continue
@@ -38,6 +43,10 @@ func windowShortcuts(c *ui.Context, m *Model) {
 			newSession(m)
 		case ShortcutBrowse:
 			browseShownProject(m)
+		case ActionFocusNextPane:
+			m.FocusNextStack(1)
+		case ActionFocusPrevPane:
+			m.FocusNextStack(-1)
 		}
 	}
 }
@@ -79,6 +88,10 @@ func shortcutName(tx locales.Messages, action string) string {
 		return tx.ShortcutPalette()
 	case ShortcutSearch:
 		return tx.ShortcutSearch()
+	case ActionFocusNextPane:
+		return tx.ShortcutFocusNextPane()
+	case ActionFocusPrevPane:
+		return tx.ShortcutFocusPrevPane()
 	}
 	return action
 }
