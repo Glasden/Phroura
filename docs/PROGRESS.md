@@ -5,7 +5,6 @@
 ## 待验证（spike，结论写进 `spikes/<名字>/README.md` 和对应 ADR）
 
 - **S3 的 E-3**（ADR-0003，protocol 附录 E-3；沙箱的结论见 `spikes/03-agent-sandbox`）：Codex 命令的默认超时、被杀时是否保留部分输出，要等确认流程的 `wait` 有了再测。
-- **S6 剩一项观感**（ADR-0015，其余实测见 `spikes/06-panes`）：切到尺寸过期的成员时看不看得出闪动，数字是 90 到 204 ms，要用户在前台看一次。看得出来的话，组变尺寸时也给隐藏成员发 resize。
 
 ## 骨架
 
@@ -15,8 +14,7 @@
 - **断线重连的终端侧**（ADR-0005）：自动重连、重连后重做 helper、serve、通道 A 并重新 attach 各标签、状态条的次数和倒计时及重试按钮已有。剩下：隧道换到新连接且 ID 不变（现在随旧连接关闭，预览页要等 agent 再 `preview.open`）。真的合盖、换网络时的表现待实测（keepalive 发现静默断开由 `TestSilentDrop` 模拟）；服务器端断开、等待重试时窗口获得焦点立即重试（2026-11-03）已在真机上验证过。
 - **截图和剪贴板的遗留**：150% 缩放下 `preview.screenshot` 的 `scale` 没测（测试机的显示器是 100%）。窗口最小化时截图要等满 5 秒才返回 `not_ready`，可以改成立即返回、说明窗口最小化了。剪贴板被别的程序占着时，mygo 在主线程上最多重试 1 秒，点"复制"后窗口会卡这么久，看是否需要给 mygo 提改成异步。
 - **正式终端 e2e 的缺口**（`cmd/phroura/e2e`）：首次设置的真实写入、选文件和下载的原生对话框、等待重试时窗口获得焦点立即重试。通知、任务栏按钮的显示、剪贴板和拖放在窗口外、动的是用户的桌面，不进场景。
-- **窗格组**（ADR-0015）：拖标签分屏、图标、平铺、布局恢复已有，真机场景在 `cmd/phroura/e2e/panes_test.go` 和 `internal/ui/view/e2e/panes_test.go`。还在 `panes` 分支上，合并前要做两件事：在 Windows 上重跑这两组场景（最后一次全跑是审查修复之前的构建）；再看一项观感，见上面的 S6。
-- **`phroura spawn` 的并排**（ADR-0016，实测见 `spikes/07-spawn`）：两种模式、批量、`--resume` 和参考 skill（`docs/skills/delegate`）已有；`--split` 只校验不生效，卡片也没有"允许并并排"。要先有窗格组。做到 Claude Code、Codex 都能并排跑完一轮并由 `join` 拿到回复算完；`send` 不在第一版。
+- **`phroura spawn` 的并排**（ADR-0016，实测见 `spikes/07-spawn`）：两种模式、批量、`--resume` 和参考 skill（`docs/skills/delegate`）已有；`--split` 只校验不生效，卡片也没有"允许并并排"。做到 Claude Code、Codex 都能并排跑完一轮并由 `join` 拿到回复算完；`send` 不在第一版。
 - **启动预设的编辑**（DESIGN §11.4）：现在要关掉 Phroura、手写 `settings.json` 的 `presets`，再启动才生效。做到设置页能增删改、改完立即生效算完。
 - **spawn 认父会话**：`children` 和 `join --name` 按 socket 和 `$N` 认，tmux server 重启后 `$N` 会复用，新会话可能看到上一轮同号会话的子 agent。把 server 的身份也比上算完。
 - **快照里带 `$` 的路径**：tmux 的格式输出把 `$` 写成 `\$`，会话目录含 `$` 时快照里的路径是错的。读回时还原算完。

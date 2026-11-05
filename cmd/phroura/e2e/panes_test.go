@@ -1,6 +1,8 @@
 package e2e
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"testing"
@@ -404,4 +406,76 @@ func TestPaneRequestStaysWithItsSession(t *testing.T) {
 	waiting.expect(4)
 	w.Gone("the card", deny)
 	w.FocusOn("the terminal, the card answered", isTerm(paneC))
+}
+
+// TestRenameLeavesTheKeyboard: renaming a session on the server is what an agent can
+// do at will, and it builds the session's terminal anew. A keyboard in that terminal
+// stays in it under the new name. One half way through a secret stays in the field,
+// where the rest of the value goes, and none of it lands in the agent's terminal
+// (invariants 3, 4).
+func TestRenameLeavesTheKeyboard(t *testing.T) {
+	r := newRig(t)
+	r.quietRight()
+	w := r.connect(session)
+	const first, second = "ph-e2e-renamed", "ph-e2e-again"
+	rename := func(from, to string) {
+		t.Helper()
+		r.srv.must("tmux rename-session -t " + shellQuote("="+from) + " " + to)
+		w.Shown("the tab of "+to, tabOf(to))
+		if err := w.C.Idle(5 * time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w.FocusOn("the terminal", isTerm(session))
+	rename(session, first)
+	w.typedIn(first)
+
+	name := "E2E_TOKEN_" + strings.ToUpper(unique())
+	start, rest := "e2e-start-"+unique(), "e2e-rest-"+unique()
+	t.Cleanup(func() { r.srv.run(helper + " secret rm " + name + " --scope " + second) })
+	asking := r.srv.inPane(first, helper+" secret request "+name+` --why "e2e scenario"`)
+	w.Shown("the secret's field", drive.ByLabel(name))
+	time.Sleep(armDelay)
+	tree, err := w.C.Tree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var field drive.Node
+	for _, n := range tree.Find(drive.ByLabel(name)) {
+		if n.Can("setValue") {
+			field = n
+		}
+	}
+	x, y, ok := field.Center()
+	if field.ID == "" || !ok {
+		t.Fatalf("no field takes the value of %s", name)
+	}
+	w.ClickAt(x, y)
+	inField := func(n drive.Node) bool { return n.ID == field.ID }
+	w.FocusOn("the secret's field", inField)
+	if err := w.C.Type(start); err != nil {
+		t.Fatal(err)
+	}
+
+	rename(first, second)
+	w.FocusOn("the secret's field, after the rename", inField)
+	if err := w.C.Type(rest); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.C.Idle(5 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if screen := r.srv.screen(second); strings.Contains(screen, rest) || strings.Contains(screen, start) {
+		t.Errorf("the value reached the agent's terminal:\n%s", screen)
+	}
+
+	w.Click(drive.ByLabel(tx.SecretSave()))
+	asking.expect(0)
+	sum := sha256.Sum256([]byte(start + rest))
+	// As the agent asks for it: saved under what its session is called by now.
+	cmd := fmt.Sprintf(`%s secret run %s -- sh -c 'printf %%s "$%s" | sha256sum'`, helper, name, name)
+	if said := r.srv.inPane(second, cmd).expect(0); !strings.Contains(said, hex.EncodeToString(sum[:])) {
+		t.Errorf("the field got another value: its hash is %q", said)
+	}
 }
