@@ -150,7 +150,7 @@ func showScreen() error {
 							term = t
 						}
 						if term != nil {
-							m.Terminal = func(c *ui.Context, slot ui.Element) ui.Element {
+							m.Terminal = func(c *ui.Context, slot ui.Element, session string) ui.Element {
 								var v ui.Element
 								slot.Children(func() {
 									v = terminal.View(c.Key("term"), term).Fill()

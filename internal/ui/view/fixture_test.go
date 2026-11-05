@@ -130,8 +130,8 @@ func claudeSession(l lang, state string) []termLine {
 }
 
 // fakeTerminal draws lines as the terminal would, standing on the bottom.
-func fakeTerminal(lines []termLine) func(c *ui.Context, slot ui.Element) ui.Element {
-	return func(c *ui.Context, slot ui.Element) ui.Element {
+func fakeTerminal(lines []termLine) func(c *ui.Context, slot ui.Element, session string) ui.Element {
+	return func(c *ui.Context, slot ui.Element, session string) ui.Element {
 		t := theme.Of(c)
 		tc := t.Terminal.Colors
 		pad := t.Layout.TerminalPadding // terminal.Options.Padding, inside the terminal

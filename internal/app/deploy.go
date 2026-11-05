@@ -21,6 +21,7 @@ func (a *App) deployHelper(c *connection) bool {
 	if oldSetup != nil && oldSetup.c == c {
 		a.setup.home, a.setup.tmux = oldSetup.home, oldSetup.tmux
 	}
+	c.serveBarrier()
 	c.deploying = true
 	a.m.Helper = view.Helper{State: view.HelperPending}
 	a.worker(func() {
@@ -79,6 +80,9 @@ func (a *App) deployHelper(c *connection) bool {
 				}
 				// The tabs of a reconnection, and those remembered from the
 				// last run, wait for the helper's check, whatever its outcome.
+				if err != nil || r.Path == "" {
+					c.finishServeAttempt()
+				}
 				c.helperChecked = true
 				a.runRestore(c)
 			}

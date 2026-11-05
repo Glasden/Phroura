@@ -433,13 +433,11 @@ func noTmux(c *ui.Context, t *theme.Tokens) {
 
 // show shows session name in the center, giving it a tab if it has none.
 func show(m *Model, name string) {
-	m.Shown = name
-	for _, n := range m.Mounted {
-		if n == name {
-			return
-		}
+	mounted := contains(m.Mounted, name)
+	m.ShowTab(name)
+	if mounted {
+		return
 	}
-	m.Mounted = append(m.Mounted, name)
 	m.do(Action{Kind: DoOpenSession, Session: name})
 }
 

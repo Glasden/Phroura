@@ -20,10 +20,10 @@ const slotLabel = "terminal slot"
 // is, named termLabel, which a click gives the focus.
 func labelTerminal(m *Model) *Model {
 	draw := m.Terminal
-	m.Terminal = func(c *ui.Context, slot ui.Element) ui.Element {
+	m.Terminal = func(c *ui.Context, slot ui.Element, session string) ui.Element {
 		var v ui.Element
 		slot.Label(slotLabel).Children(func() {
-			v = draw(c, ui.Box(c).Fill()).Label(termLabel).Focusable()
+			v = draw(c, ui.Box(c).Fill(), session).Label(termLabel).Focusable()
 		})
 		return v
 	}

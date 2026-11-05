@@ -20,6 +20,7 @@ import (
 func Window(c *ui.Context, m *Model) {
 	showNotices(c, m)
 	t := theme.Of(c)
+	m.syncPaneGeometry(c, t)
 	// A tab chosen past the last is none: kept as -1, lest the first tab an
 	// agent opens make it a tab, changing the layout (§3.2 rule 4).
 	if m.Right.Chosen >= len(m.Right.Tabs) {
@@ -39,7 +40,15 @@ func Window(c *ui.Context, m *Model) {
 			}
 			panes := widget.ThreePane(c, &m.Panes,
 				func(slot ui.Element) { sidebar(c, t, m, slot) },
-				func(slot ui.Element) { center(c, t, m, slot) },
+				func(slot ui.Element) {
+					slot.Draw(func(p *ui.Painter, _ ui.Rect) {
+						if m.scale != p.Scale() {
+							m.scale = p.Scale()
+							p.AnimationFrame()
+						}
+					})
+					center(c, t, m, slot)
+				},
 				func(slot ui.Element) { right(c, t, m, slot) })
 			if panes.Changed() {
 				// A drag ended, or a double click reset a width (§2.2).

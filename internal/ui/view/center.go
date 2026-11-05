@@ -44,24 +44,19 @@ func center(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 			r.Bar.Shrink(1).MinWidth(0)
 			closed := r.Closed
 			if chosen != was && chosen >= 0 {
-				m.Shown = m.Mounted[chosen]
+				m.ActivateTab(m.StackIDOf(m.Mounted[chosen]), m.Mounted[chosen])
 			}
 			if r.MoveFrom >= 0 {
 				// The user's order (§9.12), kept with the window's tabs
 				// (§2.2); the tab shown stays shown.
-				m.Mounted = widget.Moved(m.Mounted, r.MoveFrom, r.MoveTo)
+				m.ReorderTab("", r.MoveFrom, r.MoveTo)
 				closed = -1
 			}
 			if closed >= 0 {
 				// Closing a tab detaches; the session keeps running (§9.12).
-				m.do(Action{Kind: DoDetach, Session: m.Mounted[closed]})
-				m.Mounted = append(m.Mounted[:closed:closed], m.Mounted[closed+1:]...)
-				if m.Shown != "" && !contains(m.Mounted, m.Shown) {
-					m.Shown = ""
-					if len(m.Mounted) > 0 {
-						m.Shown = m.Mounted[min(closed, len(m.Mounted)-1)]
-					}
-				}
+				name := m.Mounted[closed]
+				m.do(Action{Kind: DoDetach, Session: name})
+				m.CloseTab(name)
 			}
 			if b := newButton(c, m, newFromTabBar); b.Clicked() {
 				toggleNew(m, newFromTabBar)
@@ -106,7 +101,7 @@ func center(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 			// The user showed it, opening the window, choosing the session or
 			// leaving the settings: typing goes there (§8 rule 6).
 			slot := ui.Box(c.Key("terminal-" + m.Shown)).Grow(1).Shrink(1).MinHeight(0)
-			term := m.Terminal(c, slot).AutoFocus().Bind(&m.focus.term)
+			term := m.Terminal(c, slot, m.Shown).AutoFocus().Bind(&m.focus.term)
 			if m.Host.State == ConnDisconnected || m.Host.State == ConnReconnecting {
 				offline(c, t)
 			}

@@ -22,6 +22,7 @@ import (
 	"phroura/internal/chana"
 	"phroura/internal/conn"
 	"phroura/internal/deploy"
+	"phroura/internal/localstate"
 	"phroura/internal/proto"
 	"phroura/internal/sshx"
 	"phroura/internal/ui/view"
@@ -43,8 +44,9 @@ type reconnectSSH struct {
 	listExit uint32
 	listDrop bool
 	// refuse answers session channels the way sshd does past MaxSessions.
-	refuse bool
-	wg     sync.WaitGroup
+	refuse    bool
+	intercept func(ssh.NewChannel) bool // optional per-channel behavior, set before dialing
+	wg        sync.WaitGroup
 }
 
 func (s *reconnectSSH) setRefuse(refuse bool) {
@@ -93,6 +95,9 @@ func newReconnectSSH(t *testing.T) *reconnectSSH {
 				for incoming := range channels {
 					if incoming.ChannelType() != "session" {
 						_ = incoming.Reject(ssh.UnknownChannelType, "unsupported")
+						continue
+					}
+					if s.intercept != nil && s.intercept(incoming) {
 						continue
 					}
 					s.mu.Lock()
@@ -426,7 +431,7 @@ func TestTerminalNoSlot(t *testing.T) {
 	s := newReconnectSSH(t)
 	h := newReconnectApp(t, s.dial)
 	var remembered []string
-	h.a.o.TabsChanged = func(tabs []string, _ string) { remembered = slices.Clone(tabs) }
+	h.a.o.TabsChanged = func(tabs localstate.Tabs) { remembered = slices.Clone(tabs.Sessions) }
 	h.a.Start()
 	h.ready(t, nil, "one")
 

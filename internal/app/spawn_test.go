@@ -14,6 +14,7 @@ import (
 
 	"phroura/internal/chana"
 	"phroura/internal/localsettings"
+	"phroura/internal/panes"
 	"phroura/internal/proto"
 	"phroura/internal/ui/view"
 	"phroura/internal/ui/widget"
@@ -180,7 +181,11 @@ func TestSpawnNeverChangesLayoutByDefault(t *testing.T) {
 			readyFileServe(t, h.p, c)
 			h.a.m.Shown = "ph-app-1"
 			h.a.m.Mounted = []string{"ph-app-1"}
-			h.a.m.Terminal = func(ctx *ui.Context, slot ui.Element) ui.Element {
+			layout := panes.New([]string{"ph-app-1", "other"}, "ph-app-1")
+			layout.Split("other", "s1", panes.Right)
+			layout.SetFocus("s1")
+			h.a.m.RestoreTabs(layout, layout.Members(), "ph-app-1")
+			h.a.m.Terminal = func(ctx *ui.Context, slot ui.Element, session string) ui.Element {
 				var terminal ui.Element
 				slot.Children(func() { terminal = ui.Box(ctx).Fill().Label("spawn terminal").Focusable() })
 				return terminal
@@ -190,7 +195,7 @@ func TestSpawnNeverChangesLayoutByDefault(t *testing.T) {
 			if !h.tt.Focused("spawn terminal") {
 				t.Fatal("terminal did not start focused")
 			}
-			shown, mounted, panes, drawer := h.a.m.Shown, slices.Clone(h.a.m.Mounted), h.a.m.Panes, h.a.m.Drawer
+			shown, mounted, columns, drawer := h.a.m.Shown, slices.Clone(h.a.m.Mounted), h.a.m.Panes, h.a.m.Drawer
 			spawner := h.a.channelOptions(c).Spawner
 			awaitAgentFile(t, h.p, func() error {
 				_, err := spawner.CheckCwd(t.Context(), proto.AgentCheckCwdParams{CWD: "/srv/work/../work", ParentCWD: "/srv/parent/pane"})
@@ -226,7 +231,7 @@ func TestSpawnNeverChangesLayoutByDefault(t *testing.T) {
 			after.Sessions = append(after.Sessions, proto.TmuxSession{Name: "ph-work-1", ID: "$7", Path: "/srv/work", Spawn: &proto.TmuxSpawn{ID: "sp_0123456789abcdef", Parent: "$3", Name: "auth", State: proto.SpawnStateRunning}})
 			h.a.applyTmux(after)
 			h.frame()
-			if h.a.m.Shown != shown || !slices.Equal(h.a.m.Mounted, mounted) || !reflect.DeepEqual(h.a.m.Panes, panes) || !reflect.DeepEqual(h.a.m.Drawer, drawer) || !h.tt.Focused("spawn terminal") || h.a.terminals["ph-work-1"] != nil {
+			if !panes.Equal(layout, h.a.m.Layout) || h.a.m.Shown != shown || !slices.Equal(h.a.m.Mounted, mounted) || !reflect.DeepEqual(h.a.m.Panes, columns) || !reflect.DeepEqual(h.a.m.Drawer, drawer) || !h.tt.Focused("spawn terminal") || h.a.terminals["ph-work-1"] != nil {
 				t.Fatal("spawn changed focus, tabs or layout, or attached child")
 			}
 			if row := h.a.row(t, "ph-work-1"); row.Parent != "ph-app-1" || row.Child != "auth" {

@@ -21,6 +21,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"phroura/internal/panes"
 	"phroura/internal/proto"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/widget"
@@ -146,20 +147,28 @@ type Model struct {
 
 	// Groups are the sessions on the server by project (§9.13).
 	Groups []Group
-	// Mounted are the sessions with a terminal tab, in the tab bar's order
-	// (§9.12); Shown is the one in front, "" for none.
+	// Mounted is the tab order, flattened in preorder when Layout is present.
+	// Shown is the focused stack's active member, "" for none. Only the
+	// methods in panes.go write these projections (ADR-0015).
 	Mounted []string
 	Shown   string
+	// Layout nil preserves the legacy single stack and its element identities.
+	Layout      *panes.Layout
+	TermFont    TerminalFont
+	paneArea    panes.Rect
+	paneMetrics panes.Metrics
+	scale       float32
+	paneFont    paneFontKey
 	// Branch is the git branch of the shown session's directory, "" for
 	// none.
 	Branch string
-	// Terminal builds the shown session's terminal into slot, which is
+	// Terminal builds session's terminal into slot, which is
 	// laid out, and returns the element that takes the keys. The terminal
 	// pads itself (theme's Terminal.Padding, terminal.Options.Padding), so
 	// that a click on the padding is on it. It gets the focus as it
 	// appears, and back when the user collapses the drawer (docs/DESIGN.md
 	// §8). Nil leaves the island empty.
-	Terminal func(c *ui.Context, slot ui.Element) ui.Element
+	Terminal func(c *ui.Context, slot ui.Element, session string) ui.Element
 	// TermSize is the terminal's size in cells, for the status bar.
 	TermSize struct{ Cols, Rows int }
 	// Search is the terminal's search bar (§9.12).

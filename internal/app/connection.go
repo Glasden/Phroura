@@ -61,8 +61,10 @@ type connection struct {
 	// those remembered from the last run, once its helper is checked
 	// (ADR-0005's order); nil when nothing waits. helperChecked is set
 	// once it is. UI thread.
-	restore       func()
-	helperChecked bool
+	restore          func()
+	helperChecked    bool
+	serveAttempt     chan struct{} // initialized on the UI thread; closed by serve callbacks
+	serveAttemptDone sync.Once
 
 	helperRedeployed bool   // UI thread; one automatic redeployment per SSH connection
 	serveClosing     bool   // UI thread
@@ -419,14 +421,52 @@ func (a *App) restoreTabs(c *connection) {
 	if a.plainShell {
 		a.logf("connection restored; reopening login shells")
 	}
-	for _, name := range a.m.Mounted {
+	// Prepare on the UI thread, but consume this queue in one worker so SSH
+	// channel arrival follows focus, other visible members, then hidden tabs.
+	var jobs []func()
+	order := a.m.AttachOrder()
+	shown := a.m.Shown
+	ready := c.serveBarrier()
+	var waited sync.Once
+	for _, name := range order {
+		var job func()
 		switch tab := a.terminals[name]; {
 		case tab == nil:
-			a.startTerminal(c, name, a.nextTab("t", &a.nextTerminal), false)
+			job = a.prepareTerminal(c, name, a.nextTab("t", &a.nextTerminal), false)
 		case tab.connection != c && !a.m.Ended[name]:
-			a.startTerminal(c, name, tab.id, true)
+			job = a.prepareTerminal(c, name, tab.id, true)
+		case tab.connection == c && tab.opened != nil:
+			// The initial focused tab can already be opening before deployment.
+			// Wait for it as part of the queue, rather than racing the next PTY.
+			job = func() {
+				select {
+				case <-tab.opened:
+				case <-c.ctx.Done():
+				}
+			}
 		}
+		if job == nil {
+			continue
+		}
+		if name != shown {
+			open := job
+			job = func() {
+				waited.Do(func() { waitServeAttempt(c.ctx, ready) })
+				if c.ctx.Err() == nil {
+					open()
+				}
+			}
+		}
+		jobs = append(jobs, job)
 	}
+	a.worker(func() {
+		for _, job := range jobs {
+			if c.ctx.Err() != nil {
+				return
+			}
+			job()
+		}
+	})
 	a.AfterFrame()
 }
 
@@ -558,7 +598,7 @@ func (a *App) openSession(name string) {
 	}
 	a.addSession(name)
 	if tab := a.terminals[name]; tab != nil && !a.m.Ended[name] && !a.m.NoSlot[name] {
-		a.m.Shown = name
+		a.m.ShowTab(name)
 		return
 	}
 	c := a.current
@@ -566,16 +606,7 @@ func (a *App) openSession(name string) {
 	if c == nil || c.client == nil {
 		return
 	}
-	found := false
-	for _, n := range a.m.Mounted {
-		if n == name {
-			found = true
-		}
-	}
-	if !found {
-		a.m.Mounted = append(a.m.Mounted, name)
-	}
-	a.m.Shown = name
+	a.m.ShowTab(name)
 	if c.ctx.Err() != nil {
 		// The connection is down: the next one opens it (restoreTabs).
 		return
@@ -586,10 +617,16 @@ func (a *App) openSession(name string) {
 
 // startTerminal replaces a terminal without changing the shown or mounted tabs.
 func (a *App) startTerminal(c *connection, name, id string, reconnect bool) {
+	a.worker(a.prepareTerminal(c, name, id, reconnect))
+}
+
+// prepareTerminal captures UI state before returning the worker's opening job.
+func (a *App) prepareTerminal(c *connection, name, id string, reconnect bool) func() {
 	if old := a.terminals[name]; old != nil && old.close != nil {
 		go old.close()
 	}
-	tab := &terminalTab{id: id, connection: c}
+	ctx, cancel := context.WithCancel(c.ctx)
+	tab := &terminalTab{id: id, connection: c, opened: make(chan struct{}), close: cancel}
 	a.terminals[name] = tab
 	delete(a.m.Ended, name)
 	delete(a.m.NoSlot, name)
@@ -602,17 +639,17 @@ func (a *App) startTerminal(c *connection, name, id string, reconnect bool) {
 		// with the connection.
 		command = ""
 	}
-	// Every tab fills the same pane: open at the shown terminal's size, or
-	// a tab attached in the background (a reconnection's) resizes its tmux
-	// window until it is shown, and an agent's TUI redraws twice.
-	cols, rows := a.m.TermSize.Cols, a.m.TermSize.Rows
-	if cols <= 0 || rows <= 0 {
-		cols, rows = 120, 36 // nothing laid out yet: the view resizes it
-	}
+	cols, rows := a.terminalGrid(name)
 	cursor := terminalCursor(a.m.Settings)
 	font := terminalSettings(a.m.Settings) // capture on the UI thread, before SSH work
-	a.worker(func() {
-		p, err := pty.Open(c.client, command, cols, rows)
+	return func() {
+		defer close(tab.opened)
+		if ctx.Err() != nil {
+			return
+		}
+		openCtx, stop := context.WithTimeout(ctx, terminalOpenTimeout)
+		p, err := openPTY(openCtx, c.client, command, cols, rows)
+		stop()
 		if err != nil {
 			a.terminalFailed(c, tab, err)
 			return
@@ -642,10 +679,16 @@ func (a *App) startTerminal(c *connection, name, id string, reconnect bool) {
 			a.terminalFailed(c, tab, err)
 			return
 		}
+		// The emulator starts at 80x24 and reads at once. With the PTY already
+		// at the size the first paint asks for, tmux gets no SIGWINCH and never
+		// redraws what it laid out for this size: a member shown for the first
+		// time would show that parsed at 80x24.
+		term.Resize(cols, rows)
 		var once sync.Once
 		close := func() {
 			once.Do(func() {
 				_ = p.Close()
+				cancel()
 				_ = term.Close()
 				a.mu.Lock()
 				delete(a.closers, term)
@@ -655,12 +698,12 @@ func (a *App) startTerminal(c *connection, name, id string, reconnect bool) {
 		a.mu.Lock()
 		a.closers[term] = close
 		a.mu.Unlock()
-		if c.ctx.Err() != nil {
+		if ctx.Err() != nil {
 			close()
 			return
 		}
 		a.o.Platform.Post(func() {
-			if !a.live(c) || a.tabName(tab) == "" {
+			if !a.live(c) || ctx.Err() != nil || a.tabName(tab) == "" {
 				go close()
 				return
 			}
@@ -669,7 +712,75 @@ func (a *App) startTerminal(c *connection, name, id string, reconnect bool) {
 			// Settings may have changed while opening the PTY/emulator.
 			a.syncTerminalFonts()
 		})
-	})
+	}
+}
+
+// terminalOpenTimeout bounds a queue entry even if SSH never answers it.
+const terminalOpenTimeout = 15 * time.Second
+
+// openPTY cannot cancel x/crypto's channel opening or PTY requests. Abandon
+// the wait without closing the shared client; a late PTY is closed by its
+// creator. A peer that never replies keeps that creator until SSH disconnects.
+func openPTY(ctx context.Context, client *ssh.Client, command string, cols, rows int) (*pty.PTY, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	type result struct {
+		p   *pty.PTY
+		err error
+	}
+	done := make(chan result)
+	go func() {
+		p, err := pty.Open(client, command, cols, rows)
+		select {
+		case done <- result{p, err}:
+		case <-ctx.Done():
+			if p != nil {
+				_ = p.Close()
+			}
+		}
+	}()
+	select {
+	case r := <-done:
+		return r.p, r.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (a *App) terminalGrid(name string) (cols, rows int) {
+	if cols, rows, ok := a.m.GridOf(name); ok {
+		return cols, rows
+	}
+	cols, rows = a.m.TermSize.Cols, a.m.TermSize.Rows
+	if cols <= 0 || rows <= 0 {
+		return 120, 36
+	}
+	return cols, rows
+}
+
+// serveBarrier is initialized before workers or callbacks can use it.
+func (c *connection) serveBarrier() <-chan struct{} {
+	if c.serveAttempt == nil {
+		c.serveAttempt = make(chan struct{})
+	}
+	return c.serveAttempt
+}
+
+func (c *connection) finishServeAttempt() {
+	c.serveAttemptDone.Do(func() { close(c.serveAttempt) })
+}
+
+// A hello proves serve owns its channel; Restarting/Failed reports failure.
+// The timeout also covers deployments that have not produced a serve yet.
+func waitServeAttempt(ctx context.Context, ready <-chan struct{}) {
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-ready:
+	case <-ctx.Done():
+	case <-timer.C:
+	}
 }
 
 // terminalTitle posts a program's untrusted title without letting a retired
@@ -697,11 +808,12 @@ func (a *App) terminalExited(c *connection, tab *terminalTab) {
 }
 
 // terminalFailed says why tab has no terminal. A refused session channel
-// (sshd's MaxSessions) is not an ended session: the tab stays remembered and
-// the next connection tries it again.
+// (sshd's MaxSessions) is not an ended session, and neither is a server that
+// did not answer in time: the tab stays remembered and the next connection
+// tries it again.
 func (a *App) terminalFailed(c *connection, tab *terminalTab, err error) {
 	a.logf("terminal setup failed (%T)", err)
-	refused := sshx.SessionLimit(err)
+	refused := sshx.SessionLimit(err) || errors.Is(err, context.DeadlineExceeded)
 	a.o.Platform.Post(func() {
 		name := a.tabName(tab)
 		switch {

@@ -84,7 +84,7 @@ func TestPermissionRequestsDoNotTakeOver(t *testing.T) {
 			c := permissionConnection(t, h)
 			h.a.m.Shown = "ph-app-1"
 			h.a.m.Mounted = []string{"ph-app-1"}
-			h.a.m.Terminal = func(ctx *ui.Context, slot ui.Element) ui.Element {
+			h.a.m.Terminal = func(ctx *ui.Context, slot ui.Element, session string) ui.Element {
 				var terminal ui.Element
 				slot.Children(func() { terminal = ui.Box(ctx).Fill().Label("permission terminal").Focusable() })
 				return terminal

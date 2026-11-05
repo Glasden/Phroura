@@ -58,6 +58,7 @@ func (a *App) startServe(c *connection, helper string) {
 	if !a.live(c) || c.serveClosing || c.serveClient() != nil || helper == "" {
 		return
 	}
+	c.serveBarrier()
 	c.serveGeneration++
 	generation := c.serveGeneration
 	// Called only by posted UI updates, after Start's client is stored.
@@ -65,6 +66,7 @@ func (a *App) startServe(c *connection, helper string) {
 	serve := chanb.Start(c.ctx, c.client, chanb.Options{
 		HelperPath: helper, TmuxSocket: a.o.TmuxSocket, Logf: a.o.Logf, Dial: a.o.ServeDial,
 		OnHello: func(h proto.ServeHelloResult) {
+			c.finishServeAttempt()
 			a.o.Platform.Post(func() {
 				if live() {
 					a.serverHome, a.tmuxAvailable = h.Home, h.Tmux.Available
@@ -104,6 +106,9 @@ func (a *App) startServe(c *connection, helper string) {
 			})
 		},
 		OnState: func(s chanb.State) {
+			if s.Kind == chanb.Restarting || s.Kind == chanb.Failed {
+				c.finishServeAttempt()
+			}
 			// Only the type and code, never text or data from the server.
 			code := 0
 			if e, ok := proto.AsError(s.Err); ok {
@@ -321,8 +326,16 @@ func (a *App) makeSession(act view.Action, input string) {
 	a.creating[name] = true
 	p := proto.TmuxNewSessionParams{Name: name, CWD: dir, Input: input, Options: map[string]string{"status": "off"}}
 	// Open at the size it will have, or the first attach resizes tmux's 80x24
-	// and an agent's TUI redraws twice. Nothing laid out yet leaves it to tmux.
-	p.Cols, p.Rows = a.m.TermSize.Cols, a.m.TermSize.Rows
+	// and an agent's TUI redraws twice. Preserve the legacy unsized request
+	// when no single-pane view has ever been laid out.
+	var sized bool
+	p.Cols, p.Rows, sized = a.m.GridOf(name)
+	if !sized {
+		p.Cols, p.Rows = a.m.TermSize.Cols, a.m.TermSize.Rows
+		if a.m.Layout != nil && (p.Cols <= 0 || p.Rows <= 0) {
+			p.Cols, p.Rows = 120, 36
+		}
+	}
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, newSessionTimeout)
 		defer cancel()
@@ -438,15 +451,7 @@ func (a *App) dropSession(name string) {
 			go tab.close()
 		}
 	}
-	if i := slices.Index(a.m.Mounted, name); i >= 0 {
-		a.m.Mounted = slices.Delete(a.m.Mounted, i, i+1)
-		if a.m.Shown == name {
-			a.m.Shown = ""
-			if len(a.m.Mounted) > 0 {
-				a.m.Shown = a.m.Mounted[min(i, len(a.m.Mounted)-1)]
-			}
-		}
-	}
+	a.m.CloseTab(name)
 	a.clearSessionRightTabs(name)
 	delete(a.m.Ended, name)
 	delete(a.m.NoSlot, name)
@@ -556,14 +561,7 @@ func (a *App) renameView(old, name string) {
 		delete(a.m.Ended, name)
 		delete(a.m.NoSlot, name)
 	}
-	for i, n := range a.m.Mounted {
-		if n == old {
-			a.m.Mounted[i] = name
-		}
-	}
-	if a.m.Shown == old {
-		a.m.Shown = name
-	}
+	a.m.RenameTab(old, name)
 	if a.m.Search.Session == old {
 		a.m.Search.Session = name
 	}
@@ -607,6 +605,8 @@ func (a *App) renameView(old, name string) {
 // the tmux they ran is not there. UI thread.
 func (a *App) usePlainShell() {
 	a.plainShell = true
+	a.m.NoTmux = true
+	a.m.RestoreTabs(nil, a.m.Mounted, a.m.Shown)
 	for _, name := range slices.Clone(a.m.Mounted) {
 		if tab := a.terminals[name]; tab != nil {
 			delete(a.terminals, name)

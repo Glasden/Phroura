@@ -82,6 +82,13 @@ func RightPaneWidth(c *ui.Context, st Panes, w float32) float32 {
 	return right
 }
 
+// CenterWidth returns the terminal area width using ThreePane's allocation.
+func CenterWidth(c *ui.Context, st Panes, w float32) float32 {
+	l := theme.Of(c).Layout
+	left, right := paneWidths(l, st, w)
+	return max(w-left-right-paneGaps(l, st), 0)
+}
+
 // paneWidths returns the widths the left column and the right island show
 // in a window w wide: the widths kept, or the defaults, within their
 // ranges, the right island at most RightPaneMaxFraction of the window;

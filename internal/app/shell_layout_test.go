@@ -28,7 +28,7 @@ func TestShellTabsWaitForState(t *testing.T) {
 	<-entered
 	var got [][]string
 	load := func() {
-		s.app.o.LoadTabs(func(tabs []string, shown string) { got = append(got, append(tabs, "shown:"+shown)) })
+		s.app.o.LoadTabs(func(tabs localstate.Tabs) { got = append(got, append(tabs.Sessions, "shown:"+tabs.Shown)) })
 	}
 	load()
 	if len(got) != 0 {

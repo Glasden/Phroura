@@ -10,6 +10,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"phroura/internal/localstate"
+	"phroura/internal/panes"
 	"phroura/internal/sshx"
 	"phroura/internal/ui/view"
 )
@@ -177,11 +179,11 @@ func (a *App) openInitial(c *connection) {
 		a.tabsReady = true
 		return
 	}
-	a.o.LoadTabs(func(tabs []string, shown string) {
+	a.o.LoadTabs(func(tabs localstate.Tabs) {
 		if !a.live(c) || a.tabsReady {
 			return
 		}
-		if len(tabs) == 0 {
+		if len(tabs.Sessions) == 0 {
 			a.openSession(a.o.Session)
 			a.tabsReady = true
 			return
@@ -191,7 +193,7 @@ func (a *App) openInitial(c *connection) {
 			running := listSessions(c, command)
 			a.o.Platform.Post(func() {
 				if a.live(c) && !a.tabsReady {
-					a.reopenTabs(c, tabs, shown, running)
+					a.reopenTabs(c, tabs, running)
 				}
 			})
 		})
@@ -251,9 +253,10 @@ func runList(ctx context.Context, c *connection, command string) map[string]bool
 // last (or Session, when it was asked for). With running nil, unknown,
 // it mounts them all: a connection lost meanwhile leaves them to the
 // next one, which restores the mounted tabs. UI thread.
-func (a *App) reopenTabs(c *connection, tabs []string, shown string, running map[string]bool) {
+func (a *App) reopenTabs(c *connection, tabs localstate.Tabs, running map[string]bool) {
+	shown := tabs.Shown
 	var keep []string
-	for _, name := range tabs {
+	for _, name := range tabs.Sessions {
 		if (running == nil || running[name]) && validSession(name) && !slices.Contains(keep, name) {
 			keep = append(keep, name)
 		}
@@ -262,6 +265,10 @@ func (a *App) reopenTabs(c *connection, tabs []string, shown string, running map
 	if len(keep) == 0 {
 		a.openSession(a.o.Session)
 		return
+	}
+	layout := tabs.Panes.Clean(func(name string) bool { return slices.Contains(keep, name) })
+	if layout != nil {
+		shown = layout.FocusStack().Active
 	}
 	if a.o.SessionGiven {
 		shown = a.o.Session
@@ -277,7 +284,7 @@ func (a *App) reopenTabs(c *connection, tabs []string, shown string, running map
 	for _, name := range mounted {
 		a.addSession(name)
 	}
-	a.m.Mounted = mounted
+	a.m.RestoreTabs(layout, mounted, shown)
 	a.openSession(shown)
 	if c.helperChecked {
 		a.restoreTabs(c)
@@ -304,9 +311,17 @@ func (a *App) syncTabMemory() {
 	if !slices.Contains(tabs, shown) {
 		shown = ""
 	}
-	if a.tabsSaved && slices.Equal(tabs, a.savedTabs) && shown == a.savedShown {
+	layout := a.m.Layout.Clean(func(name string) bool { return slices.Contains(tabs, name) })
+	if layout != nil {
+		shown = layout.FocusStack().Active
+	}
+	if layout.Single() {
+		layout = nil
+	}
+	if a.tabsSaved && slices.Equal(tabs, a.savedTabs) && shown == a.savedShown && panes.Equal(layout, a.savedPanes) {
 		return
 	}
 	a.tabsSaved, a.savedTabs, a.savedShown = true, tabs, shown
-	a.o.TabsChanged(tabs, shown)
+	a.savedPanes = layout.Clone()
+	a.o.TabsChanged(localstate.Tabs{Sessions: slices.Clone(tabs), Shown: shown, Panes: layout})
 }

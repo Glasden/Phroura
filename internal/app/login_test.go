@@ -22,6 +22,7 @@ import (
 
 	"phroura/internal/conn"
 	"phroura/internal/deploy"
+	"phroura/internal/localstate"
 	"phroura/internal/proto"
 	"phroura/internal/sshx"
 	"phroura/internal/ui/locales"
@@ -384,9 +385,13 @@ func TestRememberedTabs(t *testing.T) {
 				}
 			}
 			h.a.o.Session, h.a.o.SessionGiven = tc.session, tc.given
-			h.a.o.LoadTabs = func(done func([]string, string)) { done(slices.Clone(tc.tabs), tc.shown) }
+			h.a.o.LoadTabs = func(done func(localstate.Tabs)) {
+				done(localstate.Tabs{Sessions: slices.Clone(tc.tabs), Shown: tc.shown})
+			}
 			var told [][]string
-			h.a.o.TabsChanged = func(tabs []string, shown string) { told = append(told, append(slices.Clone(tabs), "shown:"+shown)) }
+			h.a.o.TabsChanged = func(tabs localstate.Tabs) {
+				told = append(told, append(slices.Clone(tabs.Sessions), "shown:"+tabs.Shown))
+			}
 			h.a.Start()
 			h.a.AfterFrame()
 			// The shown tab opens at once; the others wait for the helper.
@@ -427,18 +432,18 @@ func TestRememberedTabsAfterLostConnection(t *testing.T) {
 	s.running = []string{"two", "three"}
 	h := newReconnectApp(t, s.dial)
 	h.snap = &proto.TmuxSnapshot{Sessions: []proto.TmuxSession{tmuxSession("two", "/p", 1), tmuxSession("three", "/p", 2)}}
-	var loads []func([]string, string)
-	h.a.o.LoadTabs = func(done func([]string, string)) { loads = append(loads, done) }
+	var loads []func(localstate.Tabs)
+	h.a.o.LoadTabs = func(done func(localstate.Tabs)) { loads = append(loads, done) }
 	h.a.Start()
 	until(t, h.p.drain, func() bool { return len(loads) == 1 })
 	old := h.a.current
 	s.drop()
 	until(t, h.p.drain, func() bool { return h.a.current != old && len(loads) == 2 })
-	loads[0]([]string{"gone"}, "gone")
+	loads[0](localstate.Tabs{Sessions: []string{"gone"}, Shown: "gone"})
 	if len(h.a.m.Mounted) != 0 || h.a.tabsReady {
 		t.Fatalf("the lost connection's tabs opened: %q", h.a.m.Mounted)
 	}
-	loads[1]([]string{"two", "three"}, "three")
+	loads[1](localstate.Tabs{Sessions: []string{"two", "three"}, Shown: "three"})
 	h.ready(t, old, "two", "three")
 	if !reflect.DeepEqual(h.a.m.Mounted, []string{"two", "three"}) || h.a.m.Shown != "three" || !h.a.tabsReady {
 		t.Fatalf("mounted %q, shown %q", h.a.m.Mounted, h.a.m.Shown)
@@ -501,8 +506,8 @@ func TestListSessionsBounded(t *testing.T) {
 func TestTabMemoryFollowsTabs(t *testing.T) {
 	p := &fakePlatform{}
 	var told [][]string
-	a := New(Options{Host: "it", Session: "one", Platform: p, TabsChanged: func(tabs []string, shown string) {
-		told = append(told, append(slices.Clone(tabs), "shown:"+shown))
+	a := New(Options{Host: "it", Session: "one", Platform: p, TabsChanged: func(tabs localstate.Tabs) {
+		told = append(told, append(slices.Clone(tabs.Sessions), "shown:"+tabs.Shown))
 	}})
 	t.Cleanup(func() { a.Shutdown(); a.Teardown(time.Second); p.drain() })
 	a.m.Mounted, a.m.Shown = []string{"one", "two"}, "two"

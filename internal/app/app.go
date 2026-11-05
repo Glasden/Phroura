@@ -19,6 +19,8 @@ import (
 	"phroura/internal/conn"
 	"phroura/internal/deploy"
 	"phroura/internal/localsettings"
+	"phroura/internal/localstate"
+	"phroura/internal/panes"
 	"phroura/internal/proto"
 	"phroura/internal/sshx"
 	"phroura/internal/ui/theme"
@@ -142,8 +144,8 @@ type Options struct {
 	// local state is read, lest a connection quicker than the read take
 	// "none yet" for "none". TabsChanged keeps them as they change. All
 	// run on the UI thread.
-	LoadTabs    func(done func(tabs []string, shown string))
-	TabsChanged func(tabs []string, shown string)
+	LoadTabs    func(done func(localstate.Tabs))
+	TabsChanged func(localstate.Tabs)
 	// Reconnect connects to Host afresh, after the user trusted its host
 	// key on the first connection (ADR-0012). UI thread.
 	Reconnect func()
@@ -234,6 +236,7 @@ type App struct {
 	tabsReady, tabsSaved bool
 	savedTabs            []string
 	savedShown           string
+	savedPanes           *panes.Layout
 
 	pastes                                []*pasteBatch
 	pasteRunning                          *pasteBatch
@@ -269,7 +272,8 @@ type terminalTab struct {
 	term       *terminal.Terminal
 	font       terminalFontSettings
 	close      func()
-	title      string // as its program set it, made safe to show
+	title      string        // as its program set it, made safe to show
+	opened     chan struct{} // closed after the bounded opening attempt, before its UI post
 }
 
 func New(o Options) *App {
@@ -296,6 +300,7 @@ func New(o Options) *App {
 	a.searchPrevious = (*terminal.Terminal).SearchPrevious
 	a.searchEnd = (*terminal.Terminal).EndSearch
 	a.m = defaultModel()
+	a.syncPaneFont()
 	a.setupMemory = o.SetupMemory
 	a.setupMemoryReady = !o.SetupMemoryPending
 	a.resetSetup(nil)
@@ -329,6 +334,7 @@ func (a *App) Model() *view.Model { return &a.m }
 // built), so this hook publishes the final state of every frame for hello.
 func (a *App) AfterFrame() {
 	if !a.shutdown {
+		a.syncPaneFont()
 		a.syncTerminalFonts()
 		a.syncSettings()
 	}
@@ -363,7 +369,7 @@ func (a *App) AfterFrame() {
 			}
 		}
 		if a.tmux != nil {
-			routes = newRoutes(*a.tmux, tabs, a.m.Shown)
+			routes = newRoutes(*a.tmux, tabs, a.m.VisibleSessions()...)
 		}
 	}
 	a.mu.Lock()
@@ -454,18 +460,28 @@ func (a *App) invalidatePermissionRoutes() {
 	a.permissions.InvalidateRoutes()
 }
 
-func (a *App) buildTerminal(c *ui.Context, slot ui.Element) ui.Element {
-	a.showLinkToasts(c)
-	tab := a.terminals[a.m.Shown]
+// syncPaneFont shares the terminal settings with geometry before an attach.
+func (a *App) syncPaneFont() {
+	f := terminalSettings(a.m.Settings).font()
+	a.m.TermFont = view.TerminalFont{Family: f.Family, Size: f.Size, Weight: f.Weight, LineHeight: f.LineHeight}
+}
+
+func (a *App) buildTerminal(c *ui.Context, slot ui.Element, session string) ui.Element {
+	if session == a.m.Shown {
+		a.showLinkToasts(c)
+	}
+	tab := a.terminals[session]
 	if tab == nil || tab.term == nil {
 		return slot
 	}
 	var el ui.Element
 	slot.Children(func() {
-		el = terminal.View(c.Key("term-"+a.m.Shown), tab.term).Fill()
+		el = terminal.View(c.Key("term-"+session), tab.term).Fill()
 		linkTip(c, slot, tab.term)
 	})
-	a.m.TermSize.Cols, a.m.TermSize.Rows = tab.term.Size()
+	if session == a.m.Shown {
+		a.m.TermSize.Cols, a.m.TermSize.Rows = tab.term.Size()
+	}
 	return el
 }
 
@@ -735,6 +751,7 @@ func (a *App) do(action view.Action) {
 				go tab.close()
 			}
 		}
+		a.m.CloseTab(action.Session)
 		delete(a.m.Ended, action.Session)
 		delete(a.m.NoSlot, action.Session)
 		// Gone from tmux, the session kept its row for this tab alone, and no

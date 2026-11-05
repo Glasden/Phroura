@@ -314,13 +314,13 @@ func (s *Shell) Connect(target string) {
 		}
 	}
 	o.Keys = &s.keys
-	o.LoadTabs = func(done func([]string, string)) {
+	o.LoadTabs = func(done func(localstate.Tabs)) {
 		load := func() {
 			var t localstate.Tabs
 			if s.state != nil {
 				t = s.state.Tabs(target)
 			}
-			done(t.Sessions, t.Shown)
+			done(t)
 		}
 		// -host may connect before the state is read: the tabs wait for
 		// it, or the defaults would replace them (DESIGN §9.14).
@@ -330,9 +330,9 @@ func (s *Shell) Connect(target string) {
 		}
 		load()
 	}
-	o.TabsChanged = func(tabs []string, shown string) {
+	o.TabsChanged = func(tabs localstate.Tabs) {
 		s.changeState(func(state *localstate.State) {
-			state.SetTabs(target, localstate.Tabs{Sessions: tabs, Shown: shown})
+			state.SetTabs(target, tabs)
 		})
 	}
 	var a *App

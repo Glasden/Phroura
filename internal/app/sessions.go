@@ -198,13 +198,13 @@ type sessionRoutes struct {
 }
 
 // newRoutes makes the routes of snap, tabs giving the tab of each mounted
-// session and shown the session shown.
-func newRoutes(snap proto.TmuxSnapshot, tabs map[string]string, shown string) *sessionRoutes {
+// session and visible the members shown across all stacks.
+func newRoutes(snap proto.TmuxSnapshot, tabs map[string]string, visible ...string) *sessionRoutes {
 	r := &sessionRoutes{socket: snap.Socket, panes: map[string]string{}, infos: map[string]proto.SessionInfo{}, verified: map[string]bool{}}
 	info := func(name string) proto.SessionInfo {
 		i := proto.SessionInfo{Name: name}
 		if id, ok := tabs[name]; ok {
-			i.Tab, i.Visible = &id, name == shown
+			i.Tab, i.Visible = &id, slices.Contains(visible, name)
 		}
 		return i
 	}
