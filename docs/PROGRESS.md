@@ -14,7 +14,9 @@
 - **断线重连的终端侧**（ADR-0005）：自动重连、重连后重做 helper、serve、通道 A 并重新 attach 各标签、状态条的次数和倒计时及重试按钮已有。剩下：隧道换到新连接且 ID 不变（现在随旧连接关闭，预览页要等 agent 再 `preview.open`）。真的合盖、换网络时的表现待实测（keepalive 发现静默断开由 `TestSilentDrop` 模拟）；服务器端断开、等待重试时窗口获得焦点立即重试（2026-11-03）已在真机上验证过。
 - **截图和剪贴板的遗留**：150% 缩放下 `preview.screenshot` 的 `scale` 没测（测试机的显示器是 100%）。窗口最小化时截图要等满 5 秒才返回 `not_ready`，可以改成立即返回、说明窗口最小化了。剪贴板被别的程序占着时，mygo 在主线程上最多重试 1 秒，点"复制"后窗口会卡这么久，看是否需要给 mygo 提改成异步。
 - **正式终端 e2e 的缺口**（`cmd/phroura/e2e`）：首次设置的真实写入、选文件和下载的原生对话框、等待重试时窗口获得焦点立即重试。通知、任务栏按钮的显示、剪贴板和拖放在窗口外、动的是用户的桌面，不进场景。
-- **`phroura spawn` 的并排**（ADR-0016，实测见 `spikes/07-spawn`）：两种模式、批量、`--resume` 和参考 skill（`docs/skills/delegate`）已有；`--split` 只校验不生效，卡片也没有"允许并并排"。做到 Claude Code、Codex 都能并排跑完一轮并由 `join` 拿到回复算完；`send` 不在第一版。
+- **窗格组的显示模式**（ADR-0017）：标签、总览、并排和切换控件都还没有，平铺还没删。做到三种模式能随时切换、存盘恢复，第 4 级场景通过算完。
+- **子 agent 自动分屏**（ADR-0016、0017，实测见 `spikes/07-spawn`）：两种模式、批量、`--resume` 和参考 skill（`docs/skills/delegate`）已有；`--split` 只校验不生效，要删，设置项还没有，依赖上一条。做到 Claude Code、Codex 都能在旁边的组里跑完一轮并由 `join` 拿到回复算完；`send` 不在第一版。
+- **Codex 提问框的信号**（ADR-0017）：提问框开着时一直显示运行中。setup 加带 `matcher` 的 `PreToolUse` 报 `waiting`，参考 skill 和 `spawn --help` 写明问题要写进回复算完。
 - **启动预设的编辑**（DESIGN §11.4）：现在要关掉 Phroura、手写 `settings.json` 的 `presets`，再启动才生效。做到设置页能增删改、改完立即生效算完。
 - **spawn 认父会话**：`children` 和 `join --name` 按 socket 和 `$N` 认，tmux server 重启后 `$N` 会复用，新会话可能看到上一轮同号会话的子 agent。把 server 的身份也比上算完。
 - **快照里带 `$` 的路径**：tmux 的格式输出把 `$` 写成 `\$`，会话目录含 `$` 时快照里的路径是错的。读回时还原算完。

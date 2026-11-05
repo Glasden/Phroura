@@ -1,6 +1,6 @@
 # ADR-0015：分屏用窗格组：分割树的叶子是一组会话，每个窗格挂一个 tmux session
 
-状态：已采纳（S6 实测见 `spikes/06-panes/README.md`）
+状态：已采纳（S6 实测见 `spikes/06-panes/README.md`；每组只显示一个成员、平铺、`Layout` 为 nil 即单组已被 ADR-0017 部分取代）
 
 ## 背景
 

@@ -1,6 +1,6 @@
 # ADR-0016：`phroura spawn`：父 agent 在看得见的窗格里派发子 agent，用法和 `codex exec` 一样
 
-状态：已采纳（2026-11-04；实测见 `spikes/07-spawn`）
+状态：已采纳（2026-11-04；实测见 `spikes/07-spawn`；`--split`、卡片的"允许并并排"和并排的方向已被 ADR-0017 取代）
 
 ## 背景
 
