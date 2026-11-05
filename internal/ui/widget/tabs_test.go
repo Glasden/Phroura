@@ -69,6 +69,38 @@ func (b *tabBars) view(c *ui.Context, tok *theme.Tokens) {
 	})
 }
 
+// With no tab chosen, each is one to click, the first too, which mygo's tabs take
+// for the one chosen.
+func TestTabBarNoneChosen(t *testing.T) {
+	for _, tc := range []struct {
+		title string
+		want  int
+	}{{"one", 0}, {"two", 1}} {
+		t.Run(tc.title, func(t *testing.T) {
+			selected, changed := -1, 0
+			tt := uitest.New(t, uitest.Env{Locale: "en"}, 640, 200, func(c *ui.Context, tok *theme.Tokens) {
+				ui.Column(c).Fill().Children(func() {
+					bar, _ := widget.TabBar(c, &selected, []widget.Tab{{Title: "one"}, {Title: "two"}})
+					if bar.Changed() {
+						changed++
+					}
+				})
+			})
+			tt.Frame()
+			if selected != -1 {
+				t.Fatalf("chosen by itself: %d", selected)
+			}
+			if err := tt.Click(tc.title); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if selected != tc.want || changed == 0 {
+				t.Errorf("selected %d, changed %d", selected, changed)
+			}
+		})
+	}
+}
+
 // titles are the titles of tabs, in order.
 func titles(tabs []widget.Tab) []string {
 	out := make([]string, len(tabs))

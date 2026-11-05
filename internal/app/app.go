@@ -178,6 +178,8 @@ type App struct {
 	shotTurn                     chan struct{} // held by the screenshot capturing
 	rights                       map[string]*view.RightPane
 	rightSession                 string
+	watched                      string                 // what view.Model.Watched last said
+	spawnRounds                  map[string]*spawnRound // by the tmux id of the session whose children they are
 	nextTerminal, nextPreview    int
 	nextFile                     int
 	nextBrowse                   int
@@ -337,6 +339,7 @@ func (a *App) Model() *view.Model { return &a.m }
 // itself can change Mounted/Shown without Do (including when no terminal is
 // built), so this hook publishes the final state of every frame for hello.
 func (a *App) AfterFrame() {
+	a.watchSpawnRounds()
 	if !a.shutdown {
 		a.syncPaneFont()
 		a.syncTerminalFonts()
@@ -353,10 +356,15 @@ func (a *App) AfterFrame() {
 			a.m.Right = *right
 		}
 		a.rightSession = a.m.Shown
-		// Seen now: what came to it unseen is no longer news (§9.2).
-		a.editSession(a.m.Shown, func(s *widget.Session) { s.Updated, s.Unread = false, 0 })
 		// The pane can change after Window already drew it. Request one
 		// further frame, without scheduling a perpetual polling redraw.
+		a.o.Platform.Post(func() {})
+	}
+	if w := a.m.Watched(); a.watched != w {
+		a.watched = w
+		// Seen now: what came to it unseen is no longer news (§9.2). Going back
+		// from a stack's cards to the session selected there changes only this.
+		a.editSession(w, func(s *widget.Session) { s.Updated, s.Unread = false, 0 })
 		a.o.Platform.Post(func() {})
 	}
 	var s *proto.SessionInfo
@@ -368,7 +376,7 @@ func (a *App) AfterFrame() {
 				tabs[name] = tab.id
 				if name == a.m.Shown {
 					id := tab.id
-					s = &proto.SessionInfo{Name: name, Tab: &id, Visible: true}
+					s = &proto.SessionInfo{Name: name, Tab: &id, Visible: slices.Contains(a.m.VisibleSessions(), name)}
 				}
 			}
 		}
@@ -611,7 +619,7 @@ func (a *App) connectionEvent(c *connection, e chana.Event) {
 		// What a screenshot or a tunnel's call did, it did on the server or
 		// the connection: recorded, though the connection ended since.
 		if e.Method == proto.MethodAgentSpawn {
-			a.spawnEvent(e)
+			a.spawnEvent(c, e)
 			return
 		}
 		if e.Method == proto.MethodPreviewScreenshot {
@@ -726,6 +734,8 @@ func (a *App) do(action view.Action) {
 		}
 	case view.DoOpenSession:
 		a.openSession(action.Session)
+		// The user asked to see it, as a notification clicked does too (ADR-0017).
+		a.m.ForUser(action.Session)
 	case view.DoNewSession:
 		a.newSession(action)
 	case view.DoCloseSession:

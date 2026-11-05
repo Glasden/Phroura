@@ -23,7 +23,7 @@ func windowShortcuts(c *ui.Context, m *Model) {
 		}
 		// Not even asked with no panes to go to: a key no element asks for
 		// goes on to the terminal.
-		if m.Layout == nil && (action == ActionFocusNextPane || action == ActionFocusPrevPane) {
+		if !m.splitUp() && (action == ActionFocusNextPane || action == ActionFocusPrevPane) {
 			continue
 		}
 		k := m.Settings.ShortcutFor(action)

@@ -288,9 +288,9 @@ func TestSpawnEventActivity(t *testing.T) {
 	h := newHarness(t)
 	session := &proto.SessionInfo{Name: "ph-app-1"}
 	h.a.connectionEvent(nil, chana.Event{Method: proto.MethodAgentPresets, Session: session, Summary: "agent presets"})
-	h.a.spawnEvent(chana.Event{Method: proto.MethodAgentSpawn, Session: session, Spawn: &chana.SpawnEvent{Started: []string{"auth", "billing"}, Failed: 1, Reason: "not_ready"}})
-	h.a.spawnEvent(chana.Event{Method: proto.MethodAgentSpawn, Session: session, Spawn: &chana.SpawnEvent{Failed: 2, Reason: "not_ready"}})
-	h.a.spawnEvent(chana.Event{Method: proto.MethodAgentSpawn, Session: session, Err: proto.Errorf(proto.CodeLimitReached, "x")})
+	h.a.spawnEvent(&connection{ctx: h.a.ctx}, chana.Event{Method: proto.MethodAgentSpawn, Session: session, Spawn: &chana.SpawnEvent{Started: []string{"auth", "billing"}, Failed: 1, Reason: "not_ready"}})
+	h.a.spawnEvent(&connection{ctx: h.a.ctx}, chana.Event{Method: proto.MethodAgentSpawn, Session: session, Spawn: &chana.SpawnEvent{Failed: 2, Reason: "not_ready"}})
+	h.a.spawnEvent(&connection{ctx: h.a.ctx}, chana.Event{Method: proto.MethodAgentSpawn, Session: session, Err: proto.Errorf(proto.CodeLimitReached, "x")})
 	h.frame()
 	var acts []view.Activity
 	for _, a := range h.a.m.Activity {

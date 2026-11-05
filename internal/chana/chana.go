@@ -103,7 +103,11 @@ type Event struct {
 // failed, never a prompt or a command.
 type SpawnEvent struct {
 	Started []string
-	Failed  int
+	// Children are those of Started; Parent is the tmux id of the session that asked
+	// and ParentName its name, for the terminal's layout (ADR-0017).
+	Children           []proto.SpawnedChild
+	Parent, ParentName string
+	Failed             int
 	// Reason is the first failure's protocol reason.
 	Reason string
 }

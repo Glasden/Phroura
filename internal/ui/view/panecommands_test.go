@@ -28,13 +28,13 @@ func paletteOf(t *testing.T, w, h int, m *Model) []string {
 }
 
 // The palette lists what the stacks can do now and nothing else (§9.9): a stack
-// of one tab has nothing to split or tile, what would not fit is left out, and
+// of one tab has nothing to split or lay out, what would not fit is left out, and
 // there is no next pane with one.
 func TestPalettePaneCommands(t *testing.T) {
 	tx := locales.In("en")
-	right, down, tile := tx.PaletteSplitRight(), tx.PaletteSplitDown(), tx.PaletteTile()
+	right, down, grid := tx.PaletteSplitRight(), tx.PaletteSplitDown(), tx.PaletteViewGrid()
 	next, prev := tx.ShortcutFocusNextPane(), tx.ShortcutFocusPrevPane()
-	all := []string{right, down, tile, next, prev}
+	all := []string{right, down, grid, next, prev}
 	tabs := func(names ...string) func(m *Model) {
 		return func(m *Model) { m.Mounted, m.Shown = names, names[0] }
 	}
@@ -45,7 +45,7 @@ func TestPalettePaneCommands(t *testing.T) {
 		edit func(m *Model)
 		want []string
 	}{
-		{"one stack of two", 2560, 1392, nil, tabs("aa", "bb"), []string{right, down, tile}},
+		{"one stack of two", 2560, 1392, nil, tabs("aa", "bb"), []string{right, down, grid}},
 		{"one stack of one", 2560, 1392, nil, tabs("aa"), nil},
 		{"no tabs", 2560, 1392, nil, nil, nil},
 		{"no tmux", 2560, 1392, nil, func(m *Model) { tabs("aa", "bb")(m); m.NoTmux = true }, nil},
@@ -58,8 +58,8 @@ func TestPalettePaneCommands(t *testing.T) {
 			p.SetFocus("s2")
 			return p
 		}(), nil, []string{next, prev}},
-		{"no room beside", 1100, 1392, columns(), nil, []string{down, next, prev}},
-		{"no room below", 2560, 500, columns(), nil, []string{right, tile, next, prev}},
+		{"no room beside, down is enough for two cells", 1100, 1392, columns(), nil, []string{down, grid, next, prev}},
+		{"no room below", 2560, 500, columns(), nil, []string{right, grid, next, prev}},
 		{"no room at all", 1100, 500, columns(), nil, []string{next, prev}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -145,13 +145,13 @@ func TestPalettePaneCommandsMoveTheKeyboard(t *testing.T) {
 			t.Fatalf("aa is not below its stack: %+v", r)
 		}
 	})
-	t.Run("tile", func(t *testing.T) {
+	t.Run("grid", func(t *testing.T) {
 		e := stacksWindow(t, 2560, 1392, nil, func(m *Model) { m.Mounted, m.Shown = []string{"aa", "bb", "cc"}, "bb" })
-		e.runCommand(tx.PaletteTile())
-		if e.m.Layout == nil || len(e.m.Layout.Stacks()) != 3 {
-			t.Fatalf("not tiled: %+v", e.m.Layout)
+		e.runCommand(tx.PaletteViewGrid())
+		if e.m.Layout == nil || e.m.Layout.FocusStack().Shows() != panes.ViewGrid {
+			t.Fatalf("no grid: %+v", e.m.Layout)
 		}
-		settled(e, "tile", e.m.StackIDOf("bb"), "bb")
+		settled(e, "grid", e.m.StackIDOf("bb"), "bb")
 	})
 }
 
@@ -168,7 +168,7 @@ func (e *stacksEnv) openTabMenu(session string) {
 // fit is there and does nothing, and what it does comes out as from the keys.
 func TestCenterTabMenu(t *testing.T) {
 	tx := locales.In("en")
-	parts := []string{tx.PaneMenuSplitRight(), tx.PaneMenuSplitDown(), tx.PaneMenuTile()}
+	parts := []string{tx.PaneMenuSplitRight(), tx.PaneMenuSplitDown()}
 	lists := func(e *stacksEnv, want bool) {
 		t.Helper()
 		if !e.HasText(tx.PaneMenuClose()) {
@@ -285,18 +285,6 @@ func TestCenterTabMenu(t *testing.T) {
 		e.Frame()
 		if e.m.Layout.Focus != "s1" || e.m.Shown != "bb" || !e.Focused("term bb") {
 			t.Fatalf("focus %s, shown %q, in its terminal %v", e.m.Layout.Focus, e.m.Shown, e.Focused("term bb"))
-		}
-	})
-	t.Run("tile", func(t *testing.T) {
-		e := stacksWindow(t, 2560, 1392, nil, func(m *Model) { m.Mounted, m.Shown = []string{"aa", "bb"}, "aa" })
-		e.openTabMenu("bb")
-		if err := e.Click(tx.PaneMenuTile()); err != nil {
-			t.Fatal(err)
-		}
-		e.Frame()
-		e.Frame()
-		if e.m.Layout == nil || len(e.m.Layout.Stacks()) != 2 || !e.Focused("term "+e.m.Shown) {
-			t.Fatalf("shown %q, layout %+v", e.m.Shown, e.m.Layout)
 		}
 	})
 	t.Run("close", func(t *testing.T) {
@@ -600,7 +588,14 @@ func (e *stacksEnv) dropRightOf(session, of string) {
 func TestAutoCollapseNumbers(t *testing.T) {
 	tx := locales.In("en")
 	closeFirst := func(e *stacksEnv) { e.fromMenu("aa", tx.PaneMenuClose()) }
-	tile := func(e *stacksEnv) { e.fromMenu("aa", tx.PaneMenuTile()) }
+	grid := func(e *stacksEnv) {
+		e.t.Helper()
+		if err := e.Click(tx.PaneViewGrid()); err != nil {
+			e.t.Fatal(err)
+		}
+		e.Frame()
+		e.Frame()
+	}
 	drop := func(e *stacksEnv) { e.dropRightOf("bb", "aa") }
 	for _, tc := range []struct {
 		name      string
@@ -615,12 +610,12 @@ func TestAutoCollapseNumbers(t *testing.T) {
 	}{
 		{name: "three even columns at 100%, a stack closed", zoom: 1, l: evenColumns("aa", "bb", "cc", "dd"), do: closeFirst, reads: "bb",
 			open: [2]int{70, 70}, hidden: [2]int{90, 91}, collapses: true},
-		{name: "three even columns at 100%, tiled", zoom: 1, tabs: []string{"aa", "bb", "cc", "dd", "ee", "ff"}, do: tile, reads: "aa",
-			open: [2]int{70, 70}, hidden: [2]int{90, 91}, collapses: true},
+		{name: "a grid of three by two at 100%", zoom: 1, tabs: []string{"aa", "bb", "cc", "dd", "ee", "ff"}, do: grid, reads: "aa",
+			open: [2]int{70, 72}, hidden: [2]int{90, 92}, collapses: true},
 		{name: "two columns at 125%, a split landed", zoom: 1.25, tabs: []string{"aa", "bb"}, do: drop, reads: "aa",
 			open: [2]int{75, 76}, hidden: [2]int{107, 107}, collapses: true},
-		{name: "a grid of two by two at 125%, tiled", zoom: 1.25, tabs: []string{"aa", "bb", "cc", "dd"}, do: tile, reads: "aa",
-			open: [2]int{75, 76}, hidden: [2]int{107, 107}, collapses: true},
+		{name: "a grid of two by two at 125%", zoom: 1.25, tabs: []string{"aa", "bb", "cc", "dd"}, do: grid, reads: "aa",
+			open: [2]int{75, 78}, hidden: [2]int{107, 109}, collapses: true},
 		{name: "two columns at 100%, wide enough already", zoom: 1, tabs: []string{"aa", "bb"}, do: drop, reads: "aa",
 			open: [2]int{107, 108}, hidden: [2]int{139, 139}},
 		{name: "four even columns at 100%, not wide enough even so", zoom: 1, l: evenColumns("aa", "bb", "cc", "dd", "ee"), do: closeFirst, reads: "bb",
@@ -759,7 +754,7 @@ func TestAutoCollapseMarkers(t *testing.T) {
 	})
 }
 
-// Rule 1: only the user's splits, tiles and stacks closed weigh the island. These
+// Rule 1: only the user's splits, grids and stacks closed weigh the island. These
 // would hide it if they did.
 func TestAutoCollapseOnlyAfterThoseActions(t *testing.T) {
 	tx := locales.In("en")
@@ -884,8 +879,7 @@ func TestAutoCollapseFromEveryEntry(t *testing.T) {
 		{"a drop", func(e *stacksEnv) { e.dropRightOf("bb", "aa") }},
 		{"the menu", func(e *stacksEnv) { e.fromMenu("bb", tx.PaneMenuSplitRight()) }},
 		{"the palette's split", func(e *stacksEnv) { e.runCommand(tx.PaletteSplitRight()) }},
-		{"the palette's tile", func(e *stacksEnv) { e.runCommand(tx.PaletteTile()) }},
-		{"the menu's tile", func(e *stacksEnv) { e.fromMenu("bb", tx.PaneMenuTile()) }},
+		{"the palette's grid", func(e *stacksEnv) { e.runCommand(tx.PaletteViewGrid()) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := rightOpen(t, 2560, 1.25, true, []string{"aa", "bb"}, nil)
@@ -900,18 +894,18 @@ func TestAutoCollapseFromEveryEntry(t *testing.T) {
 		})
 	}
 	t.Run("the button on the bar", func(t *testing.T) {
-		// aa and bb over cc: spread, aa and bb are half as wide as the window has
-		// room for, as at the table's two columns.
+		// aa and bb over cc: side by side, aa and bb are half as wide as the window
+		// has room for, as at the table's two columns.
 		p := panes.New([]string{"aa", "bb", "cc"}, "aa")
 		p.Split("cc", "s1", panes.Bottom)
 		p.SetFocus("s1")
 		e := rightOpen(t, 2560, 1.25, true, nil, p)
-		if err := e.Click(tx.PaneTile()); err != nil {
+		if err := e.Click(tx.PaneViewGrid()); err != nil {
 			t.Fatal(err)
 		}
 		e.Frame()
 		e.Frame()
-		if len(e.m.Layout.Stacks()) != 3 || !e.m.Panes.RightHidden || !e.m.autoCollapsed {
+		if len(e.m.Layout.Stacks()) != 2 || !e.m.Panes.RightHidden || !e.m.autoCollapsed {
 			t.Fatalf("%d stacks, hidden %v, marked %v", len(e.m.Layout.Stacks()), e.m.Panes.RightHidden, e.m.autoCollapsed)
 		}
 	})

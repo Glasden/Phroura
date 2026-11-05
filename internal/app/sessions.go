@@ -117,7 +117,8 @@ func sessionRow(ts proto.TmuxSession) widget.Session {
 		case proto.SpawnStateStarting, proto.SpawnStateRunning:
 			s.State = widget.SessionRunning
 		case proto.SpawnStateWaiting:
-			s.State = widget.SessionWaiting
+			// A status while waiting is the agent's own words, and a child sends none.
+			s.State, s.Status = widget.SessionWaiting, ""
 		// idle is a tui child's turn over with its process still there, news as
 		// an exec child's exit is. groupSessions keeps this to the change itself.
 		case proto.SpawnStateExited, proto.SpawnStateIdle:

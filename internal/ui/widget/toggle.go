@@ -63,6 +63,66 @@ func Segmented(c *ui.Context, selected *int, labels []string, o ...Opt) ui.Eleme
 	return track
 }
 
+// IconSegment is a segment of an IconSegmented.
+type IconSegment struct {
+	Icon icons.Name
+	// Label names the segment and is its tooltip.
+	Label string
+	// Why says why it cannot be chosen now, as its tooltip; "" for it can.
+	Why string
+}
+
+// IconSegmentedWidth is how wide an IconSegmented of n segments is.
+func IconSegmentedWidth(t *theme.Tokens, n int) float32 {
+	s := t.Segmented
+	return float32(n)*s.ItemHeight + 2*s.Padding
+}
+
+// IconSegmented is Segmented with an icon for each segment, squares that keep its
+// width known beforehand. *selected has to stay at one address from frame to frame
+// for the indicator to slide. mygo shows no tip for a disabled element: a box around
+// the segment says why.
+func IconSegmented(c *ui.Context, selected *int, segs []IconSegment) ui.Element {
+	t := theme.Of(c)
+	s := t.Segmented
+	p := ui.SegmentedBase(c, selected, len(segs))
+	track := p.Track.Padding(s.Padding).Radius(s.ItemRadius + s.Padding).Background(s.Track)
+	slide := ui.ElementTransition{Match: segmentMatch{selected}, Duration: t.Motion.Base.Duration, Ease: t.Motion.Base.Ease}
+	track.Children(func() {
+		for i, sg := range segs {
+			box := ui.Box(c.Key(i)).Shrink(0)
+			if sg.Why != "" {
+				box.Tooltip(sg.Why)
+			}
+			box.Children(func() {
+				seg := p.Segment(i).Size(s.ItemHeight, s.ItemHeight).Radius(s.ItemRadius).Label(sg.Label)
+				if sg.Why != "" {
+					seg.Disabled(true)
+				} else {
+					seg.Tooltip(sg.Label)
+				}
+				on := i == *selected
+				fg := s.Text
+				if on || seg.Hovered() && sg.Why == "" {
+					fg = s.SelectedText
+				}
+				seg.TextColor(fg).Children(func() {
+					if on {
+						sh := s.SelectedShadow
+						ui.Box(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).Radius(s.ItemRadius).
+							Background(s.Selected).Shadow(sh.X, sh.Y, sh.Blur, sh.Spread, sh.Color).Transition(slide)
+					}
+					// Over the indicator: mygo paints a parent's Absolute children last.
+					ui.Row(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).Center().Children(func() {
+						icons.Icon(c, sg.Icon, t.Icon.Small)
+					})
+				})
+			})
+		}
+	})
+	return track
+}
+
 // Switch builds a switch (§9) toggling *on, label before it, and returns
 // the row; Changed reports a toggle. The whole row toggles, label too.
 // Off, the track is outlined and the knob smaller; on, the track is

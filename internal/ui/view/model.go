@@ -162,7 +162,9 @@ type Model struct {
 	// paneOps is what the user did with the stacks while they were being
 	// built, done once all of them are; tabDrag the tab on its way to another
 	// place in them (§9.12), and tabWidths how wide tabs want to be, by title.
-	paneOps   []func()
+	paneOps []func()
+	// soleStack is the id the window's one stack had in the tree it came out of.
+	soleStack string
 	tabDrag   *tabDrag
 	tabWidths map[tabWidthKey]float32
 	// weighRight asks the next frame whether the right island should give way
@@ -332,6 +334,8 @@ type focusState struct {
 	// stack, as what the user clicked goes.
 	stack string
 	back  bool
+	// held is the session a move of the keyboard is for while a dialog holds it up.
+	held string
 	// session is the terminal the focus stack showed in the last build, "" for what
 	// stands for one, and handle that stack's. quiet is the session whose terminal,
 	// if this build makes it, takes no keyboard (holdKeyboard).
@@ -1085,6 +1089,9 @@ type Settings struct {
 	// AutoCollapseRight hides the right island where it leaves panes too
 	// narrow, as the user changes them (§2.3, ADR-0015).
 	ConnectLast, ConfirmClose, AutoCollapseRight bool
+	// AutoSplit opens a stack beside a session for the children its agent spawns,
+	// showing them this way (ADR-0017).
+	AutoSplit AutoSplit
 	// AutoBrowse opens a project's folder in a session's empty right
 	// island as it first shows, AutoChanges the Changes tab as files
 	// change (§9.11.8, ADR-0014). PreviewWrap wraps long lines in the file
@@ -1535,3 +1542,27 @@ const (
 	OutcomeSessionClosed // the session that asked was closed or replaced
 	OutcomeUserCancelled // the user cancelled an input card (§9.4, §9.5)
 )
+
+// AutoSplit is the choice of what a stack opened for spawned agents shows.
+type AutoSplit string
+
+const (
+	AutoSplitOff      AutoSplit = "off"
+	AutoSplitTabs     AutoSplit = "tabs"
+	AutoSplitOverview AutoSplit = "overview"
+	AutoSplitGrid     AutoSplit = "grid"
+)
+
+// View is the view such a stack starts in, and false for no stack: that is every
+// value but those above, the zero one too.
+func (a AutoSplit) View() (panes.View, bool) {
+	switch a {
+	case AutoSplitTabs:
+		return panes.ViewTabs, true
+	case AutoSplitOverview:
+		return panes.ViewOverview, true
+	case AutoSplitGrid:
+		return panes.ViewGrid, true
+	}
+	return panes.ViewTabs, false
+}

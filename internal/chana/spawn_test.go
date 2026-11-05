@@ -656,7 +656,8 @@ func TestSpawnEventSaysWhatStarted(t *testing.T) {
 			spawn = e.Spawn
 		}
 	}
-	if spawn == nil || !slices.Equal(spawn.Started, []string{"codex-2", "codex-3"}) || spawn.Failed != 1 || spawn.Reason != "not_ready" {
+	if spawn == nil || !slices.Equal(spawn.Started, []string{"codex-2", "codex-3"}) || spawn.Failed != 1 || spawn.Reason != "not_ready" ||
+		len(spawn.Children) != 2 || spawn.Children[0].Session == spawn.Children[1].Session || spawn.Parent == "" || spawn.ParentName == "" {
 		t.Fatalf("event %+v", spawn)
 	}
 	checkNoSecrets(t, h.rec, "PRIVATE_PROMPT_SENTINEL_71ac")

@@ -24,7 +24,7 @@ command behaves, and mistakes there do not report an error.
    $ git worktree add ../wt/auth -b agent/auth
    ```
 
-4. Write the prompt to a file. The child does not see this conversation, so say what it must know: the goal, the files, what is out of scope, how to verify, and the form of the reply you want.
+4. Write the prompt to a file. The child does not see this conversation, so say what it must know: the goal, the files, what is out of scope, how to verify, and the form of the reply you want. If it may need an answer from you, tell it to write the question in its reply and end its turn, not to open a question dialog: only the user can answer a dialog, and `join` would just wait. You answer with `spawn --resume`.
 5. Start it and wait for the reply:
 
    ```console
@@ -70,7 +70,7 @@ Waiting is not failing: exit code 5 never means it stopped. A killed `join` does
 
 **A child in mode `tui` can wait for something only the user can give.** `join` writes one line on stderr and goes on waiting. Tell the user which session to look at; do not close it and start another.
 
-- `approval`: it asks for a permission. It stays this way through a long command after the user approves, so read it as a hint.
+- `approval`: it asks for a permission or an answer in a dialog. It stays this way through a long command after the user approves, so read it as a hint.
 - `no_signal`: 60 seconds in, it has not started the task. It is probably stuck on a startup dialog, a launcher asking which account to use, a folder it does not trust, hooks not approved, or a conversation still open in another pane. Phroura does not answer those for it.
 
 **Turns in mode `tui`.** `join` gives the first turn, the task you sent, even when the user has typed more in the pane since; `--turn N` gives a later one. A reply it already gave stays yours after the child exits or is closed. Two lines on stderr qualify a reply: subagents were still running when the turn ended, so their results are not in it; or background tasks were still running, so it may be interim, and another `join` reads the latest.

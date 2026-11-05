@@ -25,7 +25,7 @@ func defaultSettings() view.Settings {
 		UIFont: theme.SansFamily, UIFontSize: theme.DefaultUIFontSize,
 		MonoFont: theme.MonoFamily, MonoFontSize: view.DefaultMonoFontSize, LineHeight: view.DefaultLineHeight,
 		Agents: view.DefaultAgents(), Quick: view.DefaultQuick(), HoverHints: true,
-		ConnectLast: true, AutoBrowse: true, AutoChanges: true,
+		ConnectLast: true, AutoSplit: view.AutoSplitOff, AutoBrowse: true, AutoChanges: true,
 		AutoReconnect: true, MaxRetry: view.DefaultMaxRetry, GiveUp: view.DefaultGiveUp,
 		NotifyWaiting: true, NotifyRequests: true, NotifyMerge: true, PromptPorts: true,
 		AgentTunnelCloseAfter: view.DefaultAgentTunnelCloseAfter,
@@ -62,6 +62,9 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 	}
 	if x := v.General.MaxIntervalSeconds; x.Present && x.V >= view.MinMaxRetry && x.V <= view.MaxMaxRetry {
 		s.MaxRetry = x.V
+	}
+	if x := v.General.AutoSplit; x.Present {
+		s.AutoSplit = view.AutoSplit(x.V)
 	}
 	if x := v.General.GiveUp; x.Present {
 		if i := slices.Index(settingsGiveUps, x.V); i >= 0 {
@@ -208,6 +211,7 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 	v.General = localsettings.General{
 		ConnectLastHost: override(s.ConnectLast, true), ConfirmClose: override(s.ConfirmClose, false),
 		AutoCollapseRight: override(s.AutoCollapseRight, false),
+		AutoSplit:         override(string(s.AutoSplit), string(view.AutoSplitOff)),
 		AutoReconnect:     override(s.AutoReconnect, true), MaxIntervalSeconds: override(s.MaxRetry, view.DefaultMaxRetry),
 	}
 	if s.GiveUp >= 0 && s.GiveUp < len(settingsGiveUps) {

@@ -142,6 +142,21 @@ func (w *terminal) rightEdge(session string) (x, y float64) {
 	return box.X + box.Width*.9, box.Y + box.Height/2
 }
 
+// closeTab closes a tab as the hand does: its middle button.
+func (w *terminal) closeTab(tab drive.Selector) {
+	w.T.Helper()
+	// The tab closed before this one left a place the others slide into.
+	if err := w.C.Idle(5 * time.Second); err != nil {
+		w.T.Fatal(err)
+	}
+	x, y, ok := w.One(tab).Center()
+	if !ok {
+		w.T.Fatalf("the tab %v has no place", tab)
+	}
+	w.input(drive.PointerMove(x, y), drive.Event{Type: "click", X: x, Y: y, Button: "middle"})
+	w.Gone("the closed tab", tab)
+}
+
 // snap leaves what the window shows, for a person to look at.
 func (w *terminal) snap(name string) {
 	w.T.Helper()
@@ -300,16 +315,7 @@ func TestPaneGroups(t *testing.T) {
 
 	// Closing tabs: the sessions go on, and the last tab of a stack takes it along.
 	for _, s := range []string{paneC, paneB} {
-		// The tab closed before this one left a place the others slide into.
-		if err := w.C.Idle(5 * time.Second); err != nil {
-			t.Fatal(err)
-		}
-		cx, cy, ok := w.One(tabOf(s)).Center()
-		if !ok {
-			t.Fatalf("the tab of %s has no place", s)
-		}
-		w.input(drive.PointerMove(cx, cy), drive.Event{Type: "click", X: cx, Y: cy, Button: "middle"})
-		w.Gone("the closed tab", tabOf(s))
+		w.closeTab(tabOf(s))
 	}
 	w.FocusOn("the terminal left", isTerm(session))
 	srv.until("the whole width again", func() bool {

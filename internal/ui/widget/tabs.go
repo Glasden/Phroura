@@ -220,6 +220,9 @@ func TabStripWith(c *ui.Context, selected *int, tabs []Tab, o TabStripOptions) T
 	res.Boxes = make([]ui.Rect, len(tabs))
 	boxes := make(map[tabKey]ui.Rect, len(tabs))
 	offsets := make(map[tabKey]*ui.Point, len(movable))
+	// TabsBase takes no tab chosen for the first: a click on that one changes
+	// nothing for it, and this has to tell.
+	first := -1
 	bar.Children(func() {
 		p = ui.TabsBase(c, &sel, len(tabs))
 		list := p.List.LayoutBounds()
@@ -266,6 +269,9 @@ func TabStripWith(c *ui.Context, selected *int, tabs []Tab, o TabStripOptions) T
 					}
 					box.Children(func() {
 						tab := p.Tab(i)
+						if *selected < 0 && tab.Clicked() {
+							first = i
+						}
 						if i == *selected && width > 0 && *shown != (tabShown{i, width}) {
 							tab.ScrollIntoView()
 							*shown = tabShown{i, width}
@@ -339,8 +345,12 @@ func TabStripWith(c *ui.Context, selected *int, tabs []Tab, o TabStripOptions) T
 			})
 	})
 	id.boxes, id.offsets = boxes, offsets
-	if p.List.Changed() {
+	switch {
+	case p.List.Changed():
 		*selected = sel
+		bar.SetChanged()
+	case first >= 0:
+		*selected = first
 		bar.SetChanged()
 	}
 	return res

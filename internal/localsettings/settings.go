@@ -45,7 +45,7 @@ type Preview struct{ AutoBrowse, AutoChanges, Wrap, AutoZoomImage Value[bool] }
 type General struct {
 	ConnectLastHost, ConfirmClose, AutoCollapseRight, AutoReconnect Value[bool]
 	MaxIntervalSeconds                                              Value[int]
-	GiveUp                                                          Value[string]
+	GiveUp, AutoSplit                                               Value[string]
 }
 
 type Notifications struct{ SessionWaiting, PendingRequests, Merge Value[bool] }
@@ -250,6 +250,7 @@ func (s *Store) decode() {
 	s.current.General = General{
 		ConnectLastHost: read[bool](g, "connectLastHost", nil), ConfirmClose: read[bool](g, "confirmClose", nil),
 		AutoCollapseRight: read[bool](g, "autoCollapseRight", nil),
+		AutoSplit:         read(g, "autoSplit", oneOf("off", "tabs", "overview", "grid")),
 		AutoReconnect:     read[bool](r, "auto", nil), MaxIntervalSeconds: read(r, "maxIntervalSeconds", func(v int) bool { return v >= 5 && v <= 300 }),
 		GiveUp: read(r, "giveUp", oneOf("5m", "30m", "2h", "never")),
 	}
@@ -450,6 +451,7 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	put(g, "connectLastHost", v.General.ConnectLastHost)
 	put(g, "confirmClose", v.General.ConfirmClose)
 	put(g, "autoCollapseRight", v.General.AutoCollapseRight)
+	put(g, "autoSplit", v.General.AutoSplit)
 	r := obj(g["reconnect"])
 	put(r, "auto", v.General.AutoReconnect)
 	put(r, "maxIntervalSeconds", v.General.MaxIntervalSeconds)

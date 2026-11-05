@@ -114,6 +114,7 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 		{Name: "SessionEnd", State: proto.StateEnded},
 		{Name: "SubagentStart"},
 		{Name: "SubagentStop"},
+		{Name: "PreToolUse", State: proto.StateWaiting, Matcher: "^request_user_input$"},
 	}
 	if !slices.Equal(codex.HookEvents(hookStdin), wantCodexEvents) {
 		t.Errorf("Codex stdin events = %v, want %v", codex.HookEvents(hookStdin), wantCodexEvents)

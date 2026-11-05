@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 
 	"phroura/internal/proto"
 )
@@ -88,7 +89,7 @@ func (o setupObject) raw() []byte {
 type setupHookFile struct {
 	events []hookEvent // events given a group of ours, in order
 	owned  func(command string) bool
-	group  json.RawMessage // appended to an event without an owned handler
+	group  json.RawMessage // appended to an event without an owned handler (groupOf)
 	// strict refuses, as conflicts, what makes the agent drop the whole
 	// file (Codex): top-level keys other than description and hooks, and
 	// handler types it does not know, in any event, not only ours.
@@ -96,6 +97,25 @@ type setupHookFile struct {
 }
 
 func setupClaudeHooks(old []byte) ([]byte, error) { return setupMergeHooks(old, setupClaudeHookFile()) }
+
+// groupOf is the group an event gets: group, with the event's matcher first if it has
+// one.
+func (f setupHookFile) groupOf(e hookEvent) json.RawMessage {
+	if e.Matcher == "" {
+		return f.group
+	}
+	return slices.Concat([]byte(`{"matcher":`), setupJSONEncode(e.Matcher), []byte(`,`), f.group[1:])
+}
+
+// ownGroup says raw is exactly the group some event of ours gets.
+func (f setupHookFile) ownGroup(raw []byte) bool {
+	for _, e := range f.events {
+		if setupJSONEqual(raw, f.groupOf(e)) {
+			return true
+		}
+	}
+	return false
+}
 
 // setupMergeHooks appends f's group to each of its events that has no
 // handler of ours, and never changes, removes or reorders what is there:
@@ -109,8 +129,9 @@ func setupMergeHooks(old []byte, f setupHookFile) ([]byte, error) {
 
 // setupHookEntries checks an event's groups and returns them with the
 // position of the first handler of ours, or -1, -1: Codex's approval keys
-// name it by group and handler.
-func setupHookEntries(raw json.RawMessage, f setupHookFile) (entries []json.RawMessage, group, handler int, err error) {
+// name it by group and handler. With a matcher, one in a group with any other is not
+// ours: it would not fire as it should.
+func setupHookEntries(raw json.RawMessage, f setupHookFile, matcher string) (entries []json.RawMessage, group, handler int, err error) {
 	invalid := func() ([]json.RawMessage, int, int, error) {
 		return nil, -1, -1, errors.New(proto.SetupMessageInvalidTarget)
 	}
@@ -127,6 +148,8 @@ func setupHookEntries(raw json.RawMessage, f setupHookFile) (entries []json.RawM
 		if json.Unmarshal(g.get("hooks"), &handlers) != nil || handlers == nil {
 			return invalid()
 		}
+		var groupMatcher string
+		_ = json.Unmarshal(g.get("matcher"), &groupMatcher)
 		for j, raw := range handlers {
 			h, err := setupReadObject(raw)
 			if err != nil {
@@ -147,7 +170,7 @@ func setupHookEntries(raw json.RawMessage, f setupHookFile) (entries []json.RawM
 					return nil, -1, -1, setupConflict(proto.SetupMessageCodexHookType)
 				}
 			}
-			if group < 0 && f.owned(text) {
+			if group < 0 && f.owned(text) && (matcher == "" || groupMatcher == matcher) {
 				group, handler = i, j
 			}
 		}

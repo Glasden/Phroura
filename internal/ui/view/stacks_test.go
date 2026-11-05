@@ -20,6 +20,8 @@ import (
 // to share their names with the tabs, each terminal an element labeled for its
 // session in a slot labeled for it, the right island hidden unless they ask.
 type stacksEnv struct {
+	// before runs once ahead of the next build: what comes between a click and that.
+	before func()
 	*ui.Tester
 	t   *testing.T
 	m   *Model
@@ -50,6 +52,10 @@ func stacksWindow(t *testing.T, w, h int, l *panes.Layout, edit ...func(m *Model
 	}
 	e.Tester = uitest.New(t, en, w, h, func(c *ui.Context, tok *theme.Tokens) {
 		e.tok = tok
+		if f := e.before; f != nil {
+			e.before = nil
+			f()
+		}
 		Window(c, e.m)
 	})
 	e.Frame()
@@ -505,7 +511,7 @@ func TestBlankOfATabBarMovesTheFocus(t *testing.T) {
 	e := stacksWindow(t, 1440, 900, columns())
 	blank := func(session string) (x, y float32) {
 		b := e.body(session)
-		return b.X + b.W - 80, b.Y - e.tok.Height.TabBar/2
+		return b.X + b.W - 180, b.Y - e.tok.Height.TabBar/2
 	}
 	settled := func(what, stack, session string) {
 		t.Helper()
@@ -931,57 +937,41 @@ func TestStackGapDrags(t *testing.T) {
 	e.Frame()
 }
 
-// The button spreading a stack's tabs shows with two tabs beside other stacks,
-// does it where they fit, and says why it cannot where they do not.
-func TestTileButton(t *testing.T) {
+// The grid's segment does it where two cells fit, leaving the tree as it is, and
+// says why it cannot where they do not.
+func TestGridSegment(t *testing.T) {
 	t.Run("room", func(t *testing.T) {
 		e := stacksWindow(t, 2560, 1392, columns())
-		if err := e.Click(e.tx.PaneTile()); err != nil {
+		shape := e.m.Layout.Stacks()
+		if err := e.Click(e.tx.PaneViewGrid()); err != nil {
 			t.Fatal(err)
 		}
 		e.Frame()
-		if a, b := e.m.Layout.StackOf("aa"), e.m.Layout.StackOf("bb"); a == nil || b == nil || a == b {
-			t.Fatalf("not spread: %+v %+v", a, b)
+		e.Frame()
+		if got := e.m.Layout.Stacks(); len(got) != len(shape) || e.m.Layout.Stack("s1").Shows() != panes.ViewGrid {
+			t.Fatalf("stacks %+v", got)
 		}
-		if e.HasText(e.tx.PaneTile()) {
-			t.Fatal("the button stayed with one tab in each")
+		if !e.Focused("term aa") {
+			t.Error("the keyboard did not stay with the selected cell")
 		}
 	})
 	t.Run("no room", func(t *testing.T) {
-		e := stacksWindow(t, 1440, 900, columns())
-		label := e.tx.PaneTileNoRoom(panes.MinCols, panes.MinRows)
+		e := stacksWindow(t, 900, 480, two())
 		before := e.m.Layout.Clone()
-		if err := e.Click(label); err != nil {
-			t.Fatal(err)
-		}
-		e.Frame()
-		if !panes.Equal(before, e.m.Layout) {
-			t.Fatal("it spread them with no room")
-		}
-		// Its box says why: a disabled button shows no tip.
-		x, y := midOf(e.where(label))
+		label := e.tx.PaneGridNoRoom(panes.MinCols, panes.MinRows)
+		x, y := midOf(e.where(e.tx.PaneViewGrid()))
+		// Its box says why: a disabled segment shows no tip. A click would hide it.
 		e.Move(x, y)
 		e.Advance(2 * time.Second)
 		e.Frame()
-		if got := e.count(label); got < 2 {
+		if !e.HasText(label) {
 			t.Fatalf("no tip: %q", e.Texts())
 		}
-	})
-	t.Run("one stack", func(t *testing.T) {
-		e := stacksWindow(t, 2560, 1392, nil, func(m *Model) { m.Mounted, m.Shown = []string{"aa", "bb"}, "aa" })
-		if e.HasText(e.tx.PaneTile()) {
-			t.Fatal("no stacks beside it: this is for keys and menus")
-		}
-	})
-	t.Run("the model's", func(t *testing.T) {
-		e := stacksWindow(t, 2560, 1392, nil, func(m *Model) { m.Mounted, m.Shown = []string{"aa", "bb"}, "bb" })
-		if !e.m.TileFocusStack() {
-			t.Fatal("no tile")
-		}
+		e.ClickAt(x, y)
 		e.Frame()
 		e.Frame()
-		if !e.Focused("term bb") || e.m.Layout == nil {
-			t.Fatal("tile lost the keyboard")
+		if !panes.Equal(before, e.m.Layout) {
+			t.Fatal("a grid with no room for it")
 		}
 	})
 }

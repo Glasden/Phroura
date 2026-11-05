@@ -24,10 +24,10 @@ type SpawnPreset struct {
 // SpawnRow contains resolved, immutable card data. Only Prompt is private;
 // it must not be copied into activity records.
 type SpawnRow struct {
-	Name, Kind, Preset, Mode, Command, CWD, Worktree, Resume, Prompt, Split string
-	Others                                                                  []string
-	Level                                                                   Level
-	SameRepo                                                                bool
+	Name, Kind, Preset, Mode, Command, CWD, Worktree, Resume, Prompt string
+	Others                                                           []string
+	Level                                                            Level
+	SameRepo                                                         bool
 }
 
 // Spawner bridges local settings and channel B. Presets and SessionName are
@@ -386,7 +386,7 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 		if command == "" || !proto.ValidInputLine(command) {
 			return nil, summary, proto.Errorf(proto.CodeInvalidParams, "preset has no usable command")
 		}
-		rows[i] = SpawnRow{Name: c.Name, Kind: c.Kind, Preset: c.PresetName(), Mode: preset.Mode, Command: command, Resume: c.Resume, Prompt: c.Prompt, Split: c.Split, Level: preset.Level}
+		rows[i] = SpawnRow{Name: c.Name, Kind: c.Kind, Preset: c.PresetName(), Mode: preset.Mode, Command: command, Resume: c.Resume, Prompt: c.Prompt, Level: preset.Level}
 	}
 	for i, c := range p.Children {
 		checked, err := a.opts.Spawner.CheckCwd(ctx, proto.AgentCheckCwdParams{CWD: c.CWD, ParentCWD: parent.CWD})
@@ -462,6 +462,7 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 		}
 		out := proto.AgentSpawnResult{Children: make([]proto.SpawnedChild, 0, len(params))}
 		for _, p := range params {
+			outcome.Parent, outcome.ParentName = p.Parent, p.ParentName
 			_, err := a.opts.Spawner.Launch(ctx, p)
 			child := proto.SpawnedChild{Name: p.Name}
 			if err != nil {
@@ -476,6 +477,7 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 				a.opts.SpawnState.started(p.ID)
 				child.ID, child.Session, child.Mode = p.ID, p.Session, p.Mode
 				outcome.Started = append(outcome.Started, p.Name)
+				outcome.Children = append(outcome.Children, child)
 			}
 			out.Children = append(out.Children, child)
 		}

@@ -90,19 +90,19 @@ func TestPaneModelMutations(t *testing.T) {
 	}
 }
 
-func TestPaneSplitAndTileAreAtomic(t *testing.T) {
+func TestPaneSplitIsAtomic(t *testing.T) {
 	m := paneModel()
 	m.paneArea.W = 100
 	before := slices.Clone(m.Mounted)
-	if m.SplitTab("a", "", panes.Left) || m.TileStack("") || m.Layout != nil || !slices.Equal(before, m.Mounted) || m.Shown != "b" {
+	if m.SplitTab("a", "", panes.Left) || m.Layout != nil || !slices.Equal(before, m.Mounted) || m.Shown != "b" {
 		t.Fatal("failed operation changed the single stack")
 	}
 	m.paneArea.W = 2000
 	if m.SplitTab("missing", "", panes.Left) || m.Layout != nil {
 		t.Fatal("invalid split changed state")
 	}
-	if !m.TileStack("") || m.Shown != "b" {
-		t.Fatal("tile lost focus")
+	if !m.SplitTab("a", "", panes.Left) {
+		t.Fatal("no split")
 	}
 	saved := m.Layout.Clone()
 	m.paneArea.W = 100
@@ -110,7 +110,7 @@ func TestPaneSplitAndTileAreAtomic(t *testing.T) {
 		t.Fatal("failed split changed the tree")
 	}
 	m.NoTmux = true
-	if m.TileStack(m.StackIDOf("a")) || m.SplitTab("a", m.StackIDOf("b"), panes.Right) {
+	if m.SetStackView(m.StackIDOf("a"), panes.ViewOverview) || m.SplitTab("a", m.StackIDOf("b"), panes.Right) {
 		t.Fatal("plain shell split")
 	}
 }
@@ -153,7 +153,9 @@ func TestStackGridMatchesTerminalView(t *testing.T) {
 		}},
 		{"grid", 1920, 1080, 1, 1, func() *panes.Layout {
 			l := panes.New([]string{"a", "b", "c", "d"}, "a")
-			l.Tile("s1")
+			l.Split("b", "s1", panes.Right)
+			l.Split("c", "s1", panes.Bottom)
+			l.Split("d", "s2", panes.Bottom)
 			return l
 		}},
 		{"rows zoomed", 1600, 1200, 1.25, 1.25, func() *panes.Layout {
@@ -324,8 +326,8 @@ func TestSplitOfAStackGone(t *testing.T) {
 	if e.m.SplitTab("bb", "s1", panes.Right) || e.m.Layout != nil {
 		t.Error("split a stack that is not there")
 	}
-	if e.m.TileStack("s1") || e.m.Layout != nil {
-		t.Error("tiled a stack that is not there")
+	if e.m.SetStackView("s1", panes.ViewOverview) || e.m.Layout != nil {
+		t.Error("a view for a stack that is not there")
 	}
 	if !e.m.SplitTab("bb", "", panes.Right) || e.m.Layout == nil {
 		t.Error("the single stack did not split")

@@ -58,6 +58,7 @@ func openSearch(c *ui.Context, m *Model) {
 		m.do(Action{Kind: DoSearchEnd, Session: m.Search.Session})
 	}
 	m.Search = TermSearch{Open: true, Session: m.Shown}
+	m.searchBar.refocus = true
 	// Nothing to find yet: the app says what can be searched, for the
 	// placeholder to tell.
 	m.do(Action{Kind: DoSearchText, Session: m.Shown})
@@ -104,23 +105,30 @@ func searchCount(tx locales.Messages, s *TermSearch) string {
 }
 
 // searchBar floats at the top right of the terminal (§9.12), over it and
-// not taking room from it. Up goes to older matches, which is up the
-// terminal, as Enter does; down to newer ones, as Shift+Enter does.
-func searchBar(c *ui.Context, t *theme.Tokens, m *Model) {
+// not taking room from it, which starts top DIPs down its parent. Up goes to
+// older matches, which is up the terminal, as Enter does; down to newer ones,
+// as Shift+Enter does.
+func searchBar(c *ui.Context, t *theme.Tokens, m *Model, top float32) {
 	tx := locales.In(c.Locale())
 	s, st := &m.Search, &m.searchBar
 	session := s.Session
+	// Its stack changing builds it anew: it keeps the keyboard it has, and takes none.
+	// As of now, and not the last frame: a click may have moved that since.
+	kept := st.bar.FocusWithin(c)
 	hint := tx.SearchHistory()
 	if s.Screen {
 		hint = tx.SearchScreen()
 	}
-	bar := ui.Row(c.Key("term-search")).Absolute().Top(t.Height.TabBar+theme.Space(2)).Right(theme.Space(3)).
+	bar := ui.Row(c.Key("term-search")).Absolute().Top(top+theme.Space(2)).Right(theme.Space(3)).
 		Width(t.Layout.TermSearch).Padding(theme.Space(1), theme.Space(1), theme.Space(1), theme.Space(3)).Gap(theme.Space(1)).
 		AlignItems(ui.Center).Radius(t.Radius.Lg).Background(t.Color.Overlay).Transition(t.Motion.Fade()).Bind(&st.bar)
 	t.Elevation.Pop.Apply(bar).Children(func() {
 		icon(c, icons.Search, t.Icon.Small, t.Color.TextMuted).Margin(0, theme.Space(1), 0, 0)
 		field := ui.TextInputBase(c, &s.Text).Grow(1).Shrink(1).MinWidth(0).Label(hint).Placeholder(hint).
-			FontSize(t.Type.Body.Size).TextColor(t.Color.Text).AutoFocus().Bind(&st.field)
+			FontSize(t.Type.Body.Size).TextColor(t.Color.Text).Bind(&st.field)
+		if kept {
+			field.AutoFocus()
+		}
 		// Enter submits whatever Shift says; only this tells them apart.
 		field.OnTextKey(func(k ui.TextKey) bool {
 			if k.Key != ui.KeyEnter || k.Mods != ui.Shift {

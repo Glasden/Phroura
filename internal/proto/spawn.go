@@ -46,12 +46,6 @@ const (
 	SpawnExecPreset    = "exec"
 )
 
-// Split directions of a child, a hint only (§5.5).
-const (
-	SpawnSplitRight = "right"
-	SpawnSplitDown  = "down"
-)
-
 // Values of the spawn field of a snapshot's session and of join (§6.12).
 const (
 	SpawnStateStarting    = "starting"
@@ -159,7 +153,6 @@ type AgentSpawnChild struct {
 	Preset string `json:"preset,omitempty"`
 	CWD    string `json:"cwd"`
 	Name   string `json:"name,omitempty"`
-	Split  string `json:"split,omitempty"`
 	Resume string `json:"resume,omitempty"`
 	Prompt string `json:"prompt"`
 }
@@ -201,8 +194,6 @@ func (p *AgentSpawnParams) Validate() *Error {
 			return Errorf(CodeInvalidParams, "cwd must be an absolute path without NUL")
 		case c.Name != "" && !ValidSpawnName(c.Name):
 			return Errorf(CodeInvalidParams, "name must match ^[A-Za-z0-9._-]{1,32}$")
-		case c.Split != "" && c.Split != SpawnSplitRight && c.Split != SpawnSplitDown:
-			return Errorf(CodeInvalidParams, "split must be right or down")
 		case c.Resume != "" && !ValidAgentSessionID(c.Resume):
 			return Errorf(CodeInvalidParams, "resume is not an agent session's ID")
 		}
@@ -215,7 +206,7 @@ func (p *AgentSpawnParams) Validate() *Error {
 			}
 			names[c.Name] = true
 		}
-		total += len(c.Kind) + len(c.Preset) + len(c.CWD) + len(c.Name) + len(c.Split) + len(c.Resume) + len(c.Prompt)
+		total += len(c.Kind) + len(c.Preset) + len(c.CWD) + len(c.Name) + len(c.Resume) + len(c.Prompt)
 	}
 	if total > MaxSpawnParamsBytes {
 		return Errorf(CodeInvalidParams, "children must be at most %d bytes", MaxSpawnParamsBytes)

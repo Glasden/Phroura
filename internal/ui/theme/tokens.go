@@ -53,6 +53,7 @@ type Tokens struct {
 	// The component layer (components.go).
 	Button         Buttons
 	SessionRow     SessionRow
+	SessionCard    SessionCard
 	Card           Card
 	Drawer         Drawer
 	Notify         Notify

@@ -51,6 +51,10 @@ func (l *Layout) Clean(keep func(string) bool) *Layout {
 	clean = func(n *Node) *Node {
 		if s := n.Stack; s != nil {
 			out := &Stack{ID: s.ID, Active: s.Active}
+			// A value this build does not know shows the tabs, as an old file does.
+			if s.View == ViewOverview || s.View == ViewGrid {
+				out.View = s.View
+			}
 			for _, name := range s.Members {
 				if keep == nil || keep(name) {
 					out.Members = append(out.Members, name)

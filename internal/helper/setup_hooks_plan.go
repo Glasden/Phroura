@@ -44,7 +44,8 @@ func setupPlanHooks(old []byte, f setupHookFile, remove bool) ([]byte, []proto.S
 				known = known || e.Name == event.key
 			}
 			if known {
-				if _, _, _, err := setupHookEntries(old[event.start:event.end], check); err != nil {
+				// Only checking what it holds: whose it is comes below.
+				if _, _, _, err := setupHookEntries(old[event.start:event.end], check, ""); err != nil {
 					return nil, nil, err
 				}
 			}
@@ -72,20 +73,21 @@ func setupPlanHooks(old []byte, f setupHookFile, remove bool) ([]byte, []proto.S
 		}
 		pointer := "/hooks/" + setupJSONPointer(event.Name)
 		if node != nil {
-			entries, found, _, err := setupHookEntries(old[node.start:node.end], f)
+			entries, found, _, err := setupHookEntries(old[node.start:node.end], f, event.Matcher)
 			if err != nil {
 				return nil, nil, err
 			}
 			if found >= 0 {
 				continue
 			}
-			edits = append(edits, setupJSONAppend(old, node, []setupJSONInsert{{raw: f.group}}))
+			group := f.groupOf(event)
+			edits = append(edits, setupJSONAppend(old, node, []setupJSONInsert{{raw: group}}))
 			offset := setupJSONAppendOffset(node)
-			changes = append(changes, proto.SetupChange{Op: proto.SetupOpInsert, Line: setupLine(old, offset), Pointer: pointer + "/" + setupIndex(len(entries)), Text: setupJSONText(f.group)})
-			entries = append(entries, f.group)
+			changes = append(changes, proto.SetupChange{Op: proto.SetupOpInsert, Line: setupLine(old, offset), Pointer: pointer + "/" + setupIndex(len(entries)), Text: setupJSONText(group)})
+			entries = append(entries, group)
 			hookValues.set(event.Name, setupJSONEncode(entries))
 		} else {
-			raw := append(append([]byte("["), f.group...), ']')
+			raw := append(append([]byte("["), f.groupOf(event)...), ']')
 			newEvents = append(newEvents, setupJSONInsert{event.Name, raw})
 			hookValues.set(event.Name, raw)
 		}
@@ -130,15 +132,23 @@ func setupRemoveHooks(old []byte, root, hooks *jsonSpan, f setupHookFile) ([]byt
 			continue
 		}
 		if f.strict {
+			group := f.groupOf(event)
 			tail := len(arr.children)
-			for tail > 0 && setupJSONEqual(old[arr.children[tail-1].start:arr.children[tail-1].end], f.group) {
+			for tail > 0 && setupJSONEqual(old[arr.children[tail-1].start:arr.children[tail-1].end], group) {
 				tail--
 				deleted[arr.children[tail]] = true
 			}
 			for _, g := range arr.children[:tail] {
-				if setupJSONEqual(old[g.start:g.end], f.group) {
+				if setupJSONEqual(old[g.start:g.end], group) {
 					reasons[g] = proto.SetupKeepPosition
 					continue
+				}
+				// Another matcher's group holds what the user wrote, whatever it runs.
+				if event.Matcher != "" {
+					m := g.get("matcher")
+					if m == nil || !setupJSONEqual(old[m.start:m.end], setupJSONEncode(event.Matcher)) {
+						continue
+					}
 				}
 				hs := g.get("hooks")
 				for _, h := range hs.children {
@@ -243,7 +253,7 @@ func setupRemoveHooks(old []byte, root, hooks *jsonSpan, f setupHookFile) ([]byt
 // A cascading deletion can cover metadata belonging to the user. Only show
 // text when the complete deleted subtree consists of our frozen schema.
 func setupOwnedHookValue(raw []byte, f setupHookFile, handler []byte) bool {
-	if setupJSONEqual(raw, handler) || setupJSONEqual(raw, f.group) {
+	if setupJSONEqual(raw, handler) || f.ownGroup(raw) {
 		return true
 	}
 	n, err := scanSetupJSON(raw)
@@ -255,7 +265,7 @@ func setupOwnedHookValue(raw []byte, f setupHookFile, handler []byte) bool {
 			return false
 		}
 		for _, c := range n.children {
-			if !setupJSONEqual(raw[c.start:c.end], f.group) {
+			if !f.ownGroup(raw[c.start:c.end]) {
 				return false
 			}
 		}

@@ -16,7 +16,7 @@ func TestSpawnVectors(t *testing.T) {
 		raw   string
 		value any
 	}{
-		{`{"children":[{"kind":"codex","preset":"impl","cwd":"/home/u/wt/auth","name":"auth","split":"right","resume":"8f3c2a","prompt":"实现登录接口…"}],"wait":60}`, &AgentSpawnParams{}},
+		{`{"children":[{"kind":"codex","preset":"impl","cwd":"/home/u/wt/auth","name":"auth","resume":"8f3c2a","prompt":"实现登录接口…"}],"wait":60}`, &AgentSpawnParams{}},
 		{`{"children":[{"id":"sp_1a2b","session":"ph-auth-1","name":"auth","mode":"exec"}]}`, &AgentSpawnResult{}},
 		{`{"children":[{"name":"auth","error":{"reason":"not_found","message":"…"}}]}`, &AgentSpawnResult{}},
 		{`{"presets":[{"name":"default","kind":"codex","mode":"tui","level":"confirm","description":""},{"name":"impl","kind":"codex","mode":"exec","level":"auto","description":"实现任务"}]}`, &AgentPresetsResult{}},
@@ -95,7 +95,6 @@ func TestAgentSpawnValidate(t *testing.T) {
 		"name space":    func(c *AgentSpawnChild) { c.Name = "a b" },
 		"name dollar":   func(c *AgentSpawnChild) { c.Name = "$x" },
 		"name long":     func(c *AgentSpawnChild) { c.Name = strings.Repeat("a", 33) },
-		"split":         func(c *AgentSpawnChild) { c.Split = "left" },
 		"resume":        func(c *AgentSpawnChild) { c.Resume = "a b;rm" },
 		"no prompt":     func(c *AgentSpawnChild) { c.Prompt = "" },
 		"long prompt":   func(c *AgentSpawnChild) { c.Prompt = strings.Repeat("a", MaxSpawnPromptBytes+1) },

@@ -22,8 +22,9 @@ const (
 )
 
 // spawnPresets writes the presets into the settings of the terminal to start,
-// with the right pane left to the activity as in quietRight.
-func (r *rig) spawnPresets() {
+// with the right pane left to the activity as in quietRight, and what the setting
+// for a stack of spawned agents says, if it is given.
+func (r *rig) spawnPresets(autoSplit ...string) {
 	r.t.Helper()
 	type preset struct {
 		Name        string `json:"name"`
@@ -36,8 +37,13 @@ func (r *rig) spawnPresets() {
 	codex := func(name, description, command, level string) preset {
 		return preset{name, "codex", "exec", command, description, level}
 	}
+	general := map[string]string{}
+	for _, v := range autoSplit {
+		general["autoSplit"] = v
+	}
 	settings, err := json.Marshal(map[string]any{
 		"version": 1,
+		"general": general,
 		"preview": map[string]bool{"autoBrowse": false, "autoChanges": false},
 		"presets": []preset{
 			codex("reply", "answers at once", replyCommand, ""),
@@ -47,6 +53,7 @@ func (r *rig) spawnPresets() {
 			codex("off", "switched off", replyCommand, "disabled"),
 			{"tui", "claude", "tui", `"$HOME/e2e/fake-tui.sh"`, "a stand-in for an interface", ""},
 			{"stuck", "claude", "tui", `"$HOME/e2e/stuck-tui.sh"`, "held up before its first prompt", ""},
+			{"gone", "claude", "tui", `"$HOME/e2e/gone.sh"`, "ends its session as it starts", ""},
 		},
 	})
 	if err != nil {

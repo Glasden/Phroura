@@ -29,6 +29,7 @@ const (
 	Check
 	X
 	LayoutGrid
+	PanelTop
 	Columns2
 	Rows2
 	ClipboardPaste
@@ -117,6 +118,7 @@ var iconNames = [...]string{
 	"check",
 	"x",
 	"layout-grid",
+	"panel-top",
 	"columns-2",
 	"rows-2",
 	"clipboard-paste",
@@ -199,6 +201,7 @@ var svgSHA256 = [...]string{
 	"a2008e4d15d478da745edb2f45a9d4753d5cad824ff82fb563402009ec0f2962",
 	"ab35d4780f28dc8527a31066e7c19732b4e5ceb7dab6d6bf0e43d1ffc08914e5",
 	"c79e0c5f1ef1286f593737561cd4d799ee39b0803615a58d8b29169a094cc0e5",
+	"f09cd0d54b46a1af2cf59102844c00f24c45ea653a7542b5b9deb6600c1dee17",
 	"a55ac7a3671727cf6d4d7b2c133847b286d1f384e408346b5c032c422393b9d1",
 	"c41bfd14452a50c21eab752d8d926e29a001aa2a13137dac9b0650f7c5bf326b",
 	"1e2a3524ace1f9c6399ab940883e9693d1c0b60db0b28b77726f653699a6f0a5",

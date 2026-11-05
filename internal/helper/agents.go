@@ -30,6 +30,9 @@ type hookEvent struct {
 	Name    string // the agent's native event name
 	State   string // proto.State*; empty = adapter decides
 	TurnEnd bool   // the idle ends a turn (proto.SessionStatusParams.TurnEnd)
+	// Matcher is the tool pattern the agent's hooks file gives this event's group,
+	// which then is ours only with exactly this: "" for a group for every tool.
+	Matcher string
 }
 
 type hookParser interface {

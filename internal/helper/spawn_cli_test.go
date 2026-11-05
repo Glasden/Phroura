@@ -150,3 +150,11 @@ func TestCloseBlockedTmuxUsesExitThree(t *testing.T) {
 		t.Fatal(code, out, stderr)
 	}
 }
+
+// The layout is the user's (ADR-0017): an agent has no flag for it any more.
+func TestSpawnHasNoSplit(t *testing.T) {
+	code, out, stderr := runCLI(t, testEnv(nil), "spawn", "codex", "--split", "right", "--prompt", "task")
+	if code != 2 || out != "" || !strings.Contains(stderr, "invalid spawn arguments") || strings.Contains(stderr, "--split") {
+		t.Fatalf("code %d, out %q, stderr %q", code, out, stderr)
+	}
+}

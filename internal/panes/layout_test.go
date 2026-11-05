@@ -37,13 +37,13 @@ func TestNil(t *testing.T) {
 	if l.Clone() != nil || !Equal(l, nil) || Equal(l, &Layout{}) || l.Stack("s1") != nil || l.StackOf("a") != nil || l.FocusStack() != nil || l.Single() {
 		t.Fatal("nil read returned a nonzero value")
 	}
-	if l.Stacks() != nil || l.Members() != nil || l.Visible() != nil || l.NextFocus(1) != "" || l.Clean(nil) != nil {
+	if l.Stacks() != nil || l.Members() != nil || actives(l) != nil || l.NextFocus(1) != "" || l.Clean(nil) != nil {
 		t.Fatal("nil collection returned a nonzero value")
 	}
 	l.Open("a")
 	l.Reorder("s1", 0, 1)
 	l.Rename("a", "b")
-	if l.Activate("s1", "a") || l.SetFocus("s1") || l.Close("a") || l.Move("a", "s1", 0) || l.Tile("s1") {
+	if l.Activate("s1", "a") || l.SetFocus("s1") || l.Close("a") || l.Move("a", "s1", 0) {
 		t.Fatal("nil mutation succeeded")
 	}
 	id, ok := l.Split("a", "s1", Right)
@@ -60,11 +60,11 @@ func TestNewAndReads(t *testing.T) {
 		t.Fatal("incorrect initial stack")
 	}
 	requireEqual(t, l.Members(), []string{"one", "two"})
-	requireEqual(t, New([]string{"a"}, "missing").Visible(), []string{"a"})
-	requireEqual(t, New(nil, "missing").Visible(), []string{""})
+	requireEqual(t, actives(New([]string{"a"}, "missing")), []string{"a"})
+	requireEqual(t, actives(New(nil, "missing")), []string{""})
 	l = fixture()
 	requireEqual(t, l.Members(), []string{"a", "b", "c", "d", "e", "f"})
-	requireEqual(t, l.Visible(), []string{"a", "d", "e"})
+	requireEqual(t, actives(l), []string{"a", "d", "e"})
 	if l.Single() || l.Stack("missing") != nil || l.StackOf("missing") != nil || l.StackOf("f") != l.Stack("s3") {
 		t.Fatal("incorrect stack lookup")
 	}
@@ -262,48 +262,8 @@ func TestRenameSwap(t *testing.T) {
 	l.Rename("d", "a")
 	l.Rename("\x00swap", "d")
 	requireEqual(t, l.Members(), []string{"d", "b", "c", "a", "e", "f"})
-	requireEqual(t, l.Visible(), []string{"d", "a", "e"})
+	requireEqual(t, actives(l), []string{"d", "a", "e"})
 	requireEqual(t, l.Focus, "s1")
-}
-
-func TestTile(t *testing.T) {
-	for _, tc := range []struct {
-		n      int
-		shape  string
-		ratios []float32
-	}{
-		{2, "row(s1,s2)", []float32{.5}},
-		{3, "col(row(s1,s2),s3)", []float32{.5, .5}},
-		{4, "col(row(s1,s2),row(s3,s4))", []float32{.5, .5, .5}},
-		{5, "col(row(s1,row(s2,s3)),row(s4,s5))", []float32{.5, 1. / 3, .5, .5}},
-		{7, "col(row(s1,row(s2,s3)),col(row(s4,row(s5,s6)),s7))", []float32{1. / 3, 1. / 3, .5, .5, 1. / 3, .5}},
-	} {
-		t.Run(fmt.Sprint(tc.n), func(t *testing.T) {
-			var members []string
-			for i := range tc.n {
-				members = append(members, fmt.Sprintf("m%d", i))
-			}
-			l := New(members, members[tc.n-1])
-			if !l.Tile("s1") {
-				t.Fatal("tile rejected")
-			}
-			requireEqual(t, shape(l.Root), tc.shape)
-			requireEqual(t, ratios(l.Root), tc.ratios)
-			requireEqual(t, l.Members(), members)
-			requireEqual(t, l.FocusStack().Active, members[tc.n-1])
-			if l.Clean(nil) == nil {
-				t.Fatal("tile produced invalid tree")
-			}
-		})
-	}
-	l := fixture()
-	if !l.Tile("s3") || l.StackOf("e").ID != "s3" || l.StackOf("f").ID != "s4" || l.Focus != "s3" {
-		t.Fatal("nested tile did not retain original ID and follow active")
-	}
-	before := l.Clone()
-	if l.Tile("s2") || l.Tile("missing") || !Equal(before, l) || New(nil, "").Tile("s1") {
-		t.Fatal("invalid tile changed state")
-	}
 }
 
 func shape(n *Node) string {
@@ -443,4 +403,13 @@ func TestShape(t *testing.T) {
 	requireEqual(t, l.Shape(), "4:row,col,col")
 	l.Close("b")
 	requireEqual(t, l.Shape(), was)
+}
+
+// actives is each stack's chosen member, in the tree's order.
+func actives(l *Layout) []string {
+	var out []string
+	for _, s := range l.Stacks() {
+		out = append(out, s.Active)
+	}
+	return out
 }

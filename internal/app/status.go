@@ -152,7 +152,7 @@ func (a *App) applyStatus(s chana.Status) {
 	finished := p.State == proto.StateIdle && (p.TurnEnd || had && prev.state == proto.StateRunning)
 	a.editSession(name, func(row *widget.Session) {
 		a.showStatus(row, st)
-		if finished && row.Child == "" && name != a.m.Shown {
+		if finished && row.Child == "" && name != a.m.Watched() {
 			row.Updated = true
 		}
 	})
@@ -186,8 +186,9 @@ func (a *App) showStatus(row *widget.Session, st agentStatus) {
 		}
 	}
 	row.Status, row.IdleSince = st.message, time.Time{}
-	if st.kind != "" && (row.Status == "" || st.state == proto.StateIdle) {
-		// Idle, the agent's name and for how long (§9.2).
+	if st.kind != "" && (row.Status == "" && st.state != proto.StateWaiting || st.state == proto.StateIdle) {
+		// Idle, the agent's name and for how long (§9.2). Waiting, what shows is the
+		// agent's own words in quotes: with none, nothing.
 		row.Status = view.AgentInfoOf(st.kind).Name
 	}
 	if st.state == proto.StateIdle {

@@ -379,7 +379,7 @@ func setupCodexHandlers(data []byte, file setupHookFile) (map[string][2]int, err
 		if hooks.get(event.Name) == nil {
 			continue
 		}
-		_, group, handler, err := setupHookEntries(hooks.get(event.Name), file)
+		_, group, handler, err := setupHookEntries(hooks.get(event.Name), file, event.Matcher)
 		if err != nil {
 			return nil, err
 		}

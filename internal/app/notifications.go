@@ -20,7 +20,7 @@ type notificationGroup struct {
 }
 
 func (a *App) outOfSight(session string) bool {
-	return !a.o.Platform.Focused() || a.m.Page != view.PageMain || session != "" && session != a.m.Shown
+	return !a.o.Platform.Focused() || a.m.Page != view.PageMain || session != "" && session != a.m.Watched()
 }
 
 func (a *App) notifySession(session, body string) {

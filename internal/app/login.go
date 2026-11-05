@@ -315,7 +315,7 @@ func (a *App) syncTabMemory() {
 	if layout != nil {
 		shown = layout.FocusStack().Active
 	}
-	if layout.Single() {
+	if layout.Plain() {
 		layout = nil
 	}
 	if a.tabsSaved && slices.Equal(tabs, a.savedTabs) && shown == a.savedShown && panes.Equal(layout, a.savedPanes) {

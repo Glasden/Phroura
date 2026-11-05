@@ -1130,6 +1130,138 @@ func (msgs Messages) SessionForget() string {
 	return Catalog.Format(msgs.locale, "sessionForget", nil)
 }
 
+// SessionWordRunning says "Working"
+// in the language the app shows.
+//
+// A session's state on its card in a pane's overview: the agent is working
+// on a turn.
+func SessionWordRunning() string { return In(i18n.Locale()).SessionWordRunning() }
+
+// SessionWordRunning says "Working"
+// in the language of msgs.
+//
+// A session's state on its card in a pane's overview: the agent is working
+// on a turn.
+func (msgs Messages) SessionWordRunning() string {
+	return Catalog.Format(msgs.locale, "sessionWordRunning", nil)
+}
+
+// SessionWordNeedsYou says "Needs you"
+// in the language the app shows.
+//
+// A session's state on its card in a pane's overview: a request waits for
+// the user's decision, or the agent waits for the user in its terminal.
+func SessionWordNeedsYou() string { return In(i18n.Locale()).SessionWordNeedsYou() }
+
+// SessionWordNeedsYou says "Needs you"
+// in the language of msgs.
+//
+// A session's state on its card in a pane's overview: a request waits for
+// the user's decision, or the agent waits for the user in its terminal.
+func (msgs Messages) SessionWordNeedsYou() string {
+	return Catalog.Format(msgs.locale, "sessionWordNeedsYou", nil)
+}
+
+// SessionWordReplied says "Replied"
+// in the language the app shows.
+//
+// A session's state on its card in a pane's overview: the agent ended a
+// turn the user has not looked at. It may have finished, or may be asking
+// something in its reply, so do not say finished or done.
+func SessionWordReplied() string { return In(i18n.Locale()).SessionWordReplied() }
+
+// SessionWordReplied says "Replied"
+// in the language of msgs.
+//
+// A session's state on its card in a pane's overview: the agent ended a
+// turn the user has not looked at. It may have finished, or may be asking
+// something in its reply, so do not say finished or done.
+func (msgs Messages) SessionWordReplied() string {
+	return Catalog.Format(msgs.locale, "sessionWordReplied", nil)
+}
+
+// SessionWordIdle says "Idle"
+// in the language the app shows.
+//
+// A session's state on its card in a pane's overview: the agent is not
+// working, and the user has seen its last turn.
+func SessionWordIdle() string { return In(i18n.Locale()).SessionWordIdle() }
+
+// SessionWordIdle says "Idle"
+// in the language of msgs.
+//
+// A session's state on its card in a pane's overview: the agent is not
+// working, and the user has seen its last turn.
+func (msgs Messages) SessionWordIdle() string {
+	return Catalog.Format(msgs.locale, "sessionWordIdle", nil)
+}
+
+// SessionWordError says "Error"
+// in the language the app shows.
+//
+// A session's state on its card in a pane's overview: the agent reported an
+// error.
+func SessionWordError() string { return In(i18n.Locale()).SessionWordError() }
+
+// SessionWordError says "Error"
+// in the language of msgs.
+//
+// A session's state on its card in a pane's overview: the agent reported an
+// error.
+func (msgs Messages) SessionWordError() string {
+	return Catalog.Format(msgs.locale, "sessionWordError", nil)
+}
+
+// SessionWordEnded says "Ended"
+// in the language the app shows.
+//
+// A session's state on its card in a pane's overview: its tmux session is
+// gone.
+func SessionWordEnded() string { return In(i18n.Locale()).SessionWordEnded() }
+
+// SessionWordEnded says "Ended"
+// in the language of msgs.
+//
+// A session's state on its card in a pane's overview: its tmux session is
+// gone.
+func (msgs Messages) SessionWordEnded() string {
+	return Catalog.Format(msgs.locale, "sessionWordEnded", nil)
+}
+
+// SessionWordNoSlot says "Not connected"
+// in the language the app shows.
+//
+// A session's state on its card in a pane's overview: the server refused
+// one more session over this connection, so the terminal could not open.
+// The session itself keeps running.
+func SessionWordNoSlot() string { return In(i18n.Locale()).SessionWordNoSlot() }
+
+// SessionWordNoSlot says "Not connected"
+// in the language of msgs.
+//
+// A session's state on its card in a pane's overview: the server refused
+// one more session over this connection, so the terminal could not open.
+// The session itself keeps running.
+func (msgs Messages) SessionWordNoSlot() string {
+	return Catalog.Format(msgs.locale, "sessionWordNoSlot", nil)
+}
+
+// SessionWordShell says "Shell"
+// in the language the app shows.
+//
+// A session's state on its card in a pane's overview: no agent runs in it,
+// and the foreground command is not known yet.
+func SessionWordShell() string { return In(i18n.Locale()).SessionWordShell() }
+
+// SessionWordShell says "Shell"
+// in the language of msgs.
+//
+// A session's state on its card in a pane's overview: no agent runs in it,
+// and the foreground command is not known yet.
+func (msgs Messages) SessionWordShell() string {
+	return Catalog.Format(msgs.locale, "sessionWordShell", nil)
+}
+
 // SessionMore says "More actions"
 // in the language the app shows.
 //
@@ -7434,38 +7566,90 @@ func (msgs Messages) TabOpenMenu() string {
 	return Catalog.Format(msgs.locale, "tabOpenMenu", nil)
 }
 
-// PaneTile says "Spread these tabs into panes"
+// PaneView says "How this group shows its sessions"
 // in the language the app shows.
 //
-// Tooltip of the button on a pane's tab bar: gives each of the pane's tabs
-// a pane of its own, in a grid.
-func PaneTile() string { return In(i18n.Locale()).PaneTile() }
+// Accessible name of the control at the right end of a pane's tab bar,
+// which chooses how the pane shows its tabs.
+func PaneView() string { return In(i18n.Locale()).PaneView() }
 
-// PaneTile says "Spread these tabs into panes"
+// PaneView says "How this group shows its sessions"
 // in the language of msgs.
 //
-// Tooltip of the button on a pane's tab bar: gives each of the pane's tabs
-// a pane of its own, in a grid.
-func (msgs Messages) PaneTile() string {
-	return Catalog.Format(msgs.locale, "paneTile", nil)
+// Accessible name of the control at the right end of a pane's tab bar,
+// which chooses how the pane shows its tabs.
+func (msgs Messages) PaneView() string {
+	return Catalog.Format(msgs.locale, "paneView", nil)
 }
 
-// PaneTileNoRoom says "Not enough room to spread these tabs: each pane needs at least {cols}×{rows}"
+// PaneViewTabs says "Tabs"
 // in the language the app shows.
 //
-// Tooltip of the disabled button on a pane's tab bar: the tabs cannot be
-// spread into panes, as some would be too small. cols and rows are the
-// least size of a pane, in characters and lines.
-func PaneTileNoRoom(cols int, rows int) string { return In(i18n.Locale()).PaneTileNoRoom(cols, rows) }
+// Tooltip of a segment of the control at the right end of a pane's tab bar:
+// the pane shows one of its sessions at a time, chosen with its tabs.
+func PaneViewTabs() string { return In(i18n.Locale()).PaneViewTabs() }
 
-// PaneTileNoRoom says "Not enough room to spread these tabs: each pane needs at least {cols}×{rows}"
+// PaneViewTabs says "Tabs"
 // in the language of msgs.
 //
-// Tooltip of the disabled button on a pane's tab bar: the tabs cannot be
-// spread into panes, as some would be too small. cols and rows are the
-// least size of a pane, in characters and lines.
-func (msgs Messages) PaneTileNoRoom(cols int, rows int) string {
-	return Catalog.Format(msgs.locale, "paneTileNoRoom", map[string]any{"cols": cols, "rows": rows})
+// Tooltip of a segment of the control at the right end of a pane's tab bar:
+// the pane shows one of its sessions at a time, chosen with its tabs.
+func (msgs Messages) PaneViewTabs() string {
+	return Catalog.Format(msgs.locale, "paneViewTabs", nil)
+}
+
+// PaneViewGrid says "Side by side"
+// in the language the app shows.
+//
+// Tooltip of a segment of the control at the right end of a pane's tab bar:
+// the pane shows the terminals of all its sessions at once, as many as fit.
+func PaneViewGrid() string { return In(i18n.Locale()).PaneViewGrid() }
+
+// PaneViewGrid says "Side by side"
+// in the language of msgs.
+//
+// Tooltip of a segment of the control at the right end of a pane's tab bar:
+// the pane shows the terminals of all its sessions at once, as many as fit.
+func (msgs Messages) PaneViewGrid() string {
+	return Catalog.Format(msgs.locale, "paneViewGrid", nil)
+}
+
+// PaneGridNoRoom says "Not enough room to show these side by side: each needs at least {cols}×{rows}"
+// in the language the app shows.
+//
+// Tooltip of the disabled segment of the control at the right end of a
+// pane's tab bar: this pane is too small to show two of its sessions at
+// once. cols and rows are the least size of a terminal, in characters and
+// lines.
+func PaneGridNoRoom(cols int, rows int) string { return In(i18n.Locale()).PaneGridNoRoom(cols, rows) }
+
+// PaneGridNoRoom says "Not enough room to show these side by side: each needs at least {cols}×{rows}"
+// in the language of msgs.
+//
+// Tooltip of the disabled segment of the control at the right end of a
+// pane's tab bar: this pane is too small to show two of its sessions at
+// once. cols and rows are the least size of a terminal, in characters and
+// lines.
+func (msgs Messages) PaneGridNoRoom(cols int, rows int) string {
+	return Catalog.Format(msgs.locale, "paneGridNoRoom", map[string]any{"cols": cols, "rows": rows})
+}
+
+// PaneViewOverview says "Overview"
+// in the language the app shows.
+//
+// Tooltip of a segment of the control at the right end of a pane's tab bar:
+// the pane shows a card with the state of each of its sessions, and no
+// terminal.
+func PaneViewOverview() string { return In(i18n.Locale()).PaneViewOverview() }
+
+// PaneViewOverview says "Overview"
+// in the language of msgs.
+//
+// Tooltip of a segment of the control at the right end of a pane's tab bar:
+// the pane shows a card with the state of each of its sessions, and no
+// terminal.
+func (msgs Messages) PaneViewOverview() string {
+	return Catalog.Format(msgs.locale, "paneViewOverview", nil)
 }
 
 // PaneDropJoin says "Move to this pane"
@@ -7576,22 +7760,6 @@ func PaneMenuSplitDown() string { return In(i18n.Locale()).PaneMenuSplitDown() }
 // Terminal tab menu: moves the tab to a new pane below the pane it is in.
 func (msgs Messages) PaneMenuSplitDown() string {
 	return Catalog.Format(msgs.locale, "paneMenuSplitDown", nil)
-}
-
-// PaneMenuTile says "Tile this group"
-// in the language the app shows.
-//
-// Terminal tab menu: gives each of the tabs of the pane a pane of its own,
-// in a grid.
-func PaneMenuTile() string { return In(i18n.Locale()).PaneMenuTile() }
-
-// PaneMenuTile says "Tile this group"
-// in the language of msgs.
-//
-// Terminal tab menu: gives each of the tabs of the pane a pane of its own,
-// in a grid.
-func (msgs Messages) PaneMenuTile() string {
-	return Catalog.Format(msgs.locale, "paneMenuTile", nil)
 }
 
 // PaneMenuClose says "Close"
@@ -10876,7 +11044,7 @@ func (msgs Messages) SettingsAutoCollapseRight() string {
 	return Catalog.Format(msgs.locale, "settingsAutoCollapseRight", nil)
 }
 
-// SettingsAutoCollapseRightNote says "After you split, tile or close a pane: if a pane has under {cols} columns and hiding the right island gives them all …"
+// SettingsAutoCollapseRightNote says "After you split, close a pane or show a group side by side: if a pane has under {cols} columns and hiding the right i…"
 // in the language the app shows.
 //
 // Settings, General: note under the switch hiding the right island by
@@ -10885,13 +11053,61 @@ func SettingsAutoCollapseRightNote(cols int) string {
 	return In(i18n.Locale()).SettingsAutoCollapseRightNote(cols)
 }
 
-// SettingsAutoCollapseRightNote says "After you split, tile or close a pane: if a pane has under {cols} columns and hiding the right island gives them all …"
+// SettingsAutoCollapseRightNote says "After you split, close a pane or show a group side by side: if a pane has under {cols} columns and hiding the right i…"
 // in the language of msgs.
 //
 // Settings, General: note under the switch hiding the right island by
 // itself. cols is how many columns a pane should have.
 func (msgs Messages) SettingsAutoCollapseRightNote(cols int) string {
 	return Catalog.Format(msgs.locale, "settingsAutoCollapseRightNote", map[string]any{"cols": cols})
+}
+
+// SettingsAutoSplit says "Open a pane for spawned agents"
+// in the language the app shows.
+//
+// Settings, General: dropdown. When an agent starts other agents, a pane
+// group opens beside it for them; the choice is how that group shows them.
+func SettingsAutoSplit() string { return In(i18n.Locale()).SettingsAutoSplit() }
+
+// SettingsAutoSplit says "Open a pane for spawned agents"
+// in the language of msgs.
+//
+// Settings, General: dropdown. When an agent starts other agents, a pane
+// group opens beside it for them; the choice is how that group shows them.
+func (msgs Messages) SettingsAutoSplit() string {
+	return Catalog.Format(msgs.locale, "settingsAutoSplit", nil)
+}
+
+// SettingsAutoSplitNote says "When an agent you can see runs phroura spawn, its children open in a group beside it, shown this way. Your keyboard a…"
+// in the language the app shows.
+//
+// Settings, General: note under the dropdown for a pane group opening for
+// spawned agents.
+func SettingsAutoSplitNote() string { return In(i18n.Locale()).SettingsAutoSplitNote() }
+
+// SettingsAutoSplitNote says "When an agent you can see runs phroura spawn, its children open in a group beside it, shown this way. Your keyboard a…"
+// in the language of msgs.
+//
+// Settings, General: note under the dropdown for a pane group opening for
+// spawned agents.
+func (msgs Messages) SettingsAutoSplitNote() string {
+	return Catalog.Format(msgs.locale, "settingsAutoSplitNote", nil)
+}
+
+// SettingsAutoSplitOff says "Off"
+// in the language the app shows.
+//
+// Settings, General: the choice of not opening a pane group for spawned
+// agents.
+func SettingsAutoSplitOff() string { return In(i18n.Locale()).SettingsAutoSplitOff() }
+
+// SettingsAutoSplitOff says "Off"
+// in the language of msgs.
+//
+// Settings, General: the choice of not opening a pane group for spawned
+// agents.
+func (msgs Messages) SettingsAutoSplitOff() string {
+	return Catalog.Format(msgs.locale, "settingsAutoSplitOff", nil)
 }
 
 // SettingsReconnectTitle says "Reconnecting"
@@ -12896,20 +13112,52 @@ func (msgs Messages) PaletteSplitDown() string {
 	return Catalog.Format(msgs.locale, "paletteSplitDown", nil)
 }
 
-// PaletteTile says "Tile the current group"
+// PaletteViewTabs says "Show the current group as tabs"
 // in the language the app shows.
 //
-// Command palette: gives each of the tabs of the current pane a pane of its
-// own, in a grid.
-func PaletteTile() string { return In(i18n.Locale()).PaletteTile() }
+// Command palette: the current pane goes back to showing one of its
+// sessions at a time, chosen with its tabs.
+func PaletteViewTabs() string { return In(i18n.Locale()).PaletteViewTabs() }
 
-// PaletteTile says "Tile the current group"
+// PaletteViewTabs says "Show the current group as tabs"
 // in the language of msgs.
 //
-// Command palette: gives each of the tabs of the current pane a pane of its
-// own, in a grid.
-func (msgs Messages) PaletteTile() string {
-	return Catalog.Format(msgs.locale, "paletteTile", nil)
+// Command palette: the current pane goes back to showing one of its
+// sessions at a time, chosen with its tabs.
+func (msgs Messages) PaletteViewTabs() string {
+	return Catalog.Format(msgs.locale, "paletteViewTabs", nil)
+}
+
+// PaletteViewGrid says "Show the current group side by side"
+// in the language the app shows.
+//
+// Command palette: the current pane shows the terminals of all its sessions
+// at once, as many as fit.
+func PaletteViewGrid() string { return In(i18n.Locale()).PaletteViewGrid() }
+
+// PaletteViewGrid says "Show the current group side by side"
+// in the language of msgs.
+//
+// Command palette: the current pane shows the terminals of all its sessions
+// at once, as many as fit.
+func (msgs Messages) PaletteViewGrid() string {
+	return Catalog.Format(msgs.locale, "paletteViewGrid", nil)
+}
+
+// PaletteViewOverview says "Show the current group as an overview"
+// in the language the app shows.
+//
+// Command palette: the current pane shows a card with the state of each of
+// its sessions, and no terminal.
+func PaletteViewOverview() string { return In(i18n.Locale()).PaletteViewOverview() }
+
+// PaletteViewOverview says "Show the current group as an overview"
+// in the language of msgs.
+//
+// Command palette: the current pane shows a card with the state of each of
+// its sessions, and no terminal.
+func (msgs Messages) PaletteViewOverview() string {
+	return Catalog.Format(msgs.locale, "paletteViewOverview", nil)
 }
 
 // SearchHistory says "Search the terminal"

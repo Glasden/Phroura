@@ -191,7 +191,7 @@ var screens = []screen{
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.UploadDrop()} }},
 	// Pane groups (§2.3): two columns beside the right island, the left with
-	// the focus and a second tab, which it has no room to spread.
+	// the focus and a second tab.
 	{name: "panes-columns", w: 1920, h: 1080,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			return stacksModel(t, l, now, false, func() *panes.Layout {
@@ -202,14 +202,16 @@ var screens = []screen{
 			})
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{"ph-atlas-1", "ph-atlas-2", "ph-api-1", tx.PaneTileNoRoom(panes.MinCols, panes.MinRows)}
+			return []string{"ph-atlas-1", "ph-atlas-2", "ph-api-1"}
 		}},
 	// Four of them, right island hidden, the bottom left one with the focus.
 	{name: "panes-grid", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			return stacksModel(t, l, now, true, func() *panes.Layout {
 				p := panes.New([]string{"ph-atlas-1", "ph-api-1", "ph-api-3", "ph-infra-1"}, "ph-atlas-1")
-				p.Tile("s1")
+				p.Split("ph-api-1", "s1", panes.Right)
+				p.Split("ph-api-3", "s1", panes.Bottom)
+				p.Split("ph-infra-1", "s2", panes.Bottom)
 				p.SetFocus(p.StackOf("ph-api-3").ID)
 				return p
 			})
@@ -231,6 +233,50 @@ var screens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{"ph-atlas-2", "ph-api-3"} }},
+	// A stack's grid beside a stack in its tabs (ADR-0017): a title line for each
+	// cell, the selected one's standing out, and the last row sharing its width.
+	{name: "panes-side-by-side", w: 1920, h: 1080,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			return stacksModel(t, l, now, true, func() *panes.Layout {
+				p := panes.New([]string{"ph-atlas-1", "ph-atlas-2", "ph-api-1", "ph-api-2", "ph-infra-1", "ph-api-3"}, "ph-api-1")
+				p.Split("ph-api-3", "s1", panes.Right)
+				p.Root.Ratio = .68
+				p.SetFocus("s1")
+				p.SetView("s1", panes.ViewGrid)
+				return p
+			})
+		},
+		want: func(tx locales.Messages) []string { return []string{"ph-atlas-2", "ph-api-3"} }},
+	// A stack's overview beside a stack in its tabs (ADR-0017): every state a
+	// card can say, the selected member's outline, and the tabs as icons.
+	{name: "panes-overview", w: 1600, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := stacksModel(t, l, now, true, func() *panes.Layout {
+				p := panes.New([]string{"ph-atlas-1", "ph-api-1", "ph-api-2", "ph-api-3", "ph-infra-1", "ph-atlas-2", "ph-infra-2"}, "ph-api-3")
+				p.Split("ph-atlas-2", "s1", panes.Right)
+				p.SetFocus("s1")
+				p.SetView("s1", panes.ViewOverview)
+				return p
+			})
+			for _, g := range m.Groups {
+				for i := range g.Sessions {
+					s := &g.Sessions[i]
+					switch s.Name {
+					case "ph-atlas-1":
+						s.State, s.Updated, s.Status = widget.SessionIdle, true, "Claude Code"
+					case "ph-api-2":
+						s.Unread, s.Status = 0, "Claude Code"
+					case "ph-api-3":
+						s.Status = "Codex"
+					}
+				}
+			}
+			m.Ended = map[string]bool{"ph-infra-2": true}
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SessionWordReplied(), tx.SessionWordNeedsYou(), tx.SessionWordIdle(), tx.SessionWordRunning(), tx.SessionWordError(), tx.SessionWordEnded()}
+		}},
 	// A tab dragged out of its bar, over the bottom edge of the other stack:
 	// the part it would take shows, and mygo's copy of it follows the pointer
 	// (§9.12). Two columns leave no room for a third, so no zone there.

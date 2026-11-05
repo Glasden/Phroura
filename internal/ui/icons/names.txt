@@ -26,6 +26,7 @@ x
 
 # 终端
 layout-grid
+panel-top
 columns-2
 rows-2
 clipboard-paste

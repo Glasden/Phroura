@@ -32,10 +32,10 @@ func TestSetupCodexHooksMerge(t *testing.T) {
 			for _, member := range hooks {
 				keys = append(keys, member.key)
 			}
-			if !reflect.DeepEqual(keys, []string{"Stop", "FutureEvent", "SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Interrupt", "SessionEnd", "SubagentStart", "SubagentStop"}) {
+			if !reflect.DeepEqual(keys, []string{"Stop", "FutureEvent", "SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Interrupt", "SessionEnd", "SubagentStart", "SubagentStop", "PreToolUse"}) {
 				t.Fatal(keys)
 			}
-			entries, group, handler, err := setupHookEntries(hooks.get("Stop"), setupCodexHookFile(helper))
+			entries, group, handler, err := setupHookEntries(hooks.get("Stop"), setupCodexHookFile(helper), "")
 			if err != nil || len(entries) != 2 || group != 1 || handler != 0 {
 				t.Fatal(group, handler, err)
 			}
@@ -127,7 +127,7 @@ func TestSetupCodexHooksInvalid(t *testing.T) {
 
 func codexTestApproved(dir string, group, handler int) string {
 	var config strings.Builder
-	for _, event := range []string{"session_start", "user_prompt_submit", "permission_request", "post_tool_use", "stop", "interrupt", "session_end", "subagent_start", "subagent_stop"} {
+	for _, event := range []string{"session_start", "user_prompt_submit", "permission_request", "post_tool_use", "stop", "interrupt", "session_end", "subagent_start", "subagent_stop", "pre_tool_use"} {
 		fmt.Fprintf(&config, "[hooks.state.\"%s/hooks.json:%s:%d:%d\"]\ntrusted_hash = \"some-hash\"\n", dir, event, group, handler)
 	}
 	return config.String()
@@ -269,7 +269,12 @@ func TestSetupCodexApprovalPathsAndIndices(t *testing.T) {
 			if i > 0 {
 				hooks.WriteByte(',')
 			}
-			fmt.Fprintf(&hooks, `%q:[{"hooks":[{"type":"command","command":"user"}]},{"hooks":[{"type":"prompt"},{"type":"command","command":"custom/phroura hook codex"},{"type":"command","command":"second/phroura hook codex"}]}]`, event.Name)
+			// The group with ours has the event's matcher, or it would not be ours.
+			matcher := ""
+			if event.Matcher != "" {
+				matcher = fmt.Sprintf(`"matcher":%q,`, event.Matcher)
+			}
+			fmt.Fprintf(&hooks, `%q:[{"hooks":[{"type":"command","command":"user"}]},{%s"hooks":[{"type":"prompt"},{"type":"command","command":"custom/phroura hook codex"},{"type":"command","command":"second/phroura hook codex"}]}]`, event.Name, matcher)
 		}
 		hooks.WriteString(`}}`)
 		next, err := setupCodexHooks([]byte(hooks.String()), helper)
@@ -463,7 +468,7 @@ func TestSetupCodexAddsSubagentEventsWithoutMovingApprovedHandlers(t *testing.T)
 	}
 	nextRoot, _ := setupReadObject(next)
 	nextHooks, _ := setupReadObject(nextRoot.get("hooks"))
-	if len(nextHooks) != 9 || nextHooks[7].key != "SubagentStart" || nextHooks[8].key != "SubagentStop" {
+	if len(nextHooks) != 10 || nextHooks[7].key != "SubagentStart" || nextHooks[8].key != "SubagentStop" || nextHooks[9].key != "PreToolUse" {
 		t.Fatal(string(next))
 	}
 	for i := range 7 {
@@ -480,5 +485,121 @@ func TestSetupCodexAddsSubagentEventsWithoutMovingApprovedHandlers(t *testing.T)
 	setupTestWrite(t, path.Join(dir, "config.toml"), approved)
 	if status, _ := setupCodexApproval(dir, helper, next, next); status != proto.SetupUntrusted {
 		t.Fatal("new handlers silently trusted", status)
+	}
+}
+
+// The tenth event's group has a matcher, the first of them (ADR-0017): what setup writes
+// and takes back knows it, and the nine approved before do not move.
+func TestSetupCodexPreToolUseMatcher(t *testing.T) {
+	home := setupTestHome(t)
+	helper := path.Join(home, ".phroura/bin/phroura")
+	file := setupCodexHookFile(helper)
+	full, err := setupCodexHooks([]byte(`{}`), helper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		Hooks map[string][]struct {
+			Matcher string `json:"matcher"`
+			Hooks   []struct {
+				Command string `json:"command"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(full, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if got := decoded.Hooks["PreToolUse"]; len(got) != 1 || got[0].Matcher != "^request_user_input$" || len(got[0].Hooks) != 1 {
+		t.Fatalf("PreToolUse %+v", got)
+	}
+	for name, groups := range decoded.Hooks {
+		if name != "PreToolUse" && groups[0].Matcher != "" {
+			t.Errorf("%s has a matcher", name)
+		}
+	}
+
+	t.Run("nine approved before stay as they are", func(t *testing.T) {
+		root, _ := setupReadObject(full)
+		hooks, _ := setupReadObject(root.get("hooks"))
+		nine := append(setupObject(nil), hooks[:9]...)
+		old := []byte(`{"hooks":` + string(nine.raw()) + `}`)
+		next, err := setupCodexHooks(old, helper)
+		if err != nil {
+			t.Fatal(err)
+		}
+		nextRoot, _ := setupReadObject(next)
+		after, _ := setupReadObject(nextRoot.get("hooks"))
+		if len(after) != 10 {
+			t.Fatal(string(next))
+		}
+		for i := range 9 {
+			if hooks[i].key != after[i].key || !bytes.Equal(hooks[i].value, after[i].value) {
+				t.Fatalf("%s moved", hooks[i].key)
+			}
+		}
+	})
+	t.Run("again changes nothing", func(t *testing.T) {
+		next, err := setupCodexHooks(full, helper)
+		if err != nil || !bytes.Equal(next, full) {
+			t.Fatalf("%v\n%s", err, next)
+		}
+	})
+	t.Run("another matcher is not ours", func(t *testing.T) {
+		command, _ := json.Marshal(setupCodexCommand(helper))
+		wide := []byte(`{"hooks":{"PreToolUse":[{"matcher":".*","hooks":[{"type":"command","command":` + string(command) + `,"timeout":3}]}]}}`)
+		next, err := setupCodexHooks(wide, helper)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root, _ := setupReadObject(next)
+		hooks, _ := setupReadObject(root.get("hooks"))
+		entries, group, _, err := setupHookEntries(hooks.get("PreToolUse"), file, "^request_user_input$")
+		if err != nil || len(entries) != 2 || group != 1 {
+			t.Fatalf("%d entries, ours at %d, %v: %s", len(entries), group, err, next)
+		}
+	})
+	t.Run("removing takes it with the others", func(t *testing.T) {
+		next, changes, err := setupPlanHooks(full, file, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root, _ := setupReadObject(next)
+		if h := root.get("hooks"); h != nil {
+			hooks, _ := setupReadObject(h)
+			if len(hooks) != 0 {
+				t.Fatalf("left: %s", next)
+			}
+		}
+		found := false
+		for _, c := range changes {
+			found = found || strings.Contains(c.Pointer, "PreToolUse") && strings.Contains(c.Text, "request_user_input")
+		}
+		if !found {
+			t.Errorf("the preview does not show its matcher: %+v", changes)
+		}
+	})
+	t.Run("removing leaves another matcher's", func(t *testing.T) {
+		command, _ := json.Marshal(setupCodexCommand(helper))
+		mine := `{"matcher":"^Bash$","hooks":[{"type":"command","command":` + string(command) + `,"timeout":3}]}`
+		both := []byte(`{"hooks":{"PreToolUse":[` + mine + `]}}`)
+		next, _, err := setupPlanHooks(both, file, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(next), "^Bash$") {
+			t.Fatalf("taken: %s", next)
+		}
+	})
+}
+
+// A user's group of another matcher is no group of ours, whatever it runs.
+func TestSetupRemoveLeavesOtherMatchers(t *testing.T) {
+	old := []byte(`{"hooks":{"PreToolUse":[{"matcher":"^Bash$","hooks":[{"type":"command","command":"/bin/phroura hook codex","timeout":3}]}]}}`)
+	next, changes, err := setupPlanHooks(old, setupCodexHookFile("/bin/phroura"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(next, old) || len(changes) != 0 {
+		t.Errorf("user-only group reported as ours: %+v", changes)
 	}
 }

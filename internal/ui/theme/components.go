@@ -66,6 +66,23 @@ type SessionRow struct {
 	ChildIndent float32
 }
 
+// SessionCard is a member's card in a stack's overview (§2.3): its markers are
+// SessionRow's. Only Pending, the outline of a card that needs you, is the accent.
+type SessionCard struct {
+	MinWidth, MaxWidth, Height float32
+	Radius, Padding            float32
+	// Gap lies between the cards and Inset around them.
+	Gap, Inset float32
+	Mark       float32 // the agent's mark
+	Background ui.Color
+	Hover      ui.Color
+	Border     ui.Color
+	// Selected outlines the member the stack would show in its tabs, which the
+	// right island and the left column follow.
+	Selected ui.Color
+	Pending  ui.Color
+}
+
 // Card is a request card (§9.3–§9.5) and a floating card (§3.1).
 type Card struct {
 	Background ui.Color
@@ -277,6 +294,14 @@ func components(t *Tokens) {
 		Spinner: c.TextMuted,
 		Dot:     8, SpinnerSize: t.Icon.Small, MarkerSlot: t.Icon.Medium,
 		ChildIndent: t.Icon.Medium + Space(2.5),
+	}
+	t.SessionCard = SessionCard{
+		MinWidth: 216, MaxWidth: 320, Height: 112,
+		Radius: r.Lg, Padding: Space(3.5), Gap: Space(3), Inset: Space(4),
+		Mark:       t.Icon.Large,
+		Background: c.Raised, Hover: c.Overlay,
+		Border: c.Hairline, Selected: c.TextMuted,
+		Pending: colorx.WithAlpha(c.Accent, .42),
 	}
 	t.Card = Card{
 		Background: c.Overlay,

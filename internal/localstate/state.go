@@ -428,7 +428,8 @@ func cleanTabs(t Tabs) (Tabs, bool) {
 	if out.Panes != nil {
 		out.Shown = out.Panes.FocusStack().Active
 	}
-	if out.Panes.Single() {
+	// One stack in its tabs is what no tree says; in another view, only a tree holds it.
+	if out.Panes.Plain() {
 		out.Panes = nil
 	}
 	return out, ok

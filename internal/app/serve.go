@@ -190,6 +190,7 @@ const renameStop = "\x00rename:"
 // applyTmux shows a tmux snapshot in the left column. UI thread.
 func (a *App) applyTmux(s proto.TmuxSnapshot) {
 	a.invalidatePermissionRoutes()
+	a.endSpawnRounds(s)
 	changes := map[string]string{}
 	if a.tmux != nil {
 		for _, old := range a.tmux.Sessions {
@@ -246,7 +247,7 @@ func (a *App) regroup() {
 	a.m.Groups = a.withResumable(a.m.Groups)
 	a.m.Groups = attachHistory(a.m.Groups, a.history, a.serverHome, a.now())
 	// A child that finished in front of the user is no news (DESIGN §9.2).
-	a.editSession(a.m.Shown, func(row *widget.Session) { row.Updated = false })
+	a.editSession(a.m.Watched(), func(row *widget.Session) { row.Updated = false })
 	a.showStatuses()
 	a.markPending()
 }
@@ -362,6 +363,8 @@ func (a *App) makeSession(act view.Action, input string) {
 			if a.live(c) {
 				a.placeSession(project, dir, name, act.Agent)
 				a.openSession(name)
+				// The user made it to see it: cards of the stack it joined give way.
+				a.m.ForUser(name)
 			}
 		})
 	})

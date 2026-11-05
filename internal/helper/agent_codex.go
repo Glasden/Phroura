@@ -78,7 +78,13 @@ var codexHookEvents = []hookEvent{
 	{Name: "SessionEnd", State: proto.StateEnded},
 	{Name: "SubagentStart"},
 	{Name: "SubagentStop"},
+	// The question dialog tells nothing else: it has no PermissionRequest (ADR-0017).
+	{Name: "PreToolUse", State: proto.StateWaiting, Matcher: "^" + codexQuestionTool + "$"},
 }
+
+// codexQuestionTool is the tool behind Codex's question dialog, under this name for
+// hooks too (spikes/07-spawn).
+const codexQuestionTool = "request_user_input"
 
 var codexNotifyEvents = []hookEvent{{Name: "agent-turn-complete", State: proto.StateIdle, TurnEnd: true}}
 
@@ -100,11 +106,18 @@ func (a codexAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStatu
 			TranscriptPath string `json:"transcript_path"`
 			CWD            string `json:"cwd"`
 			AgentID        string `json:"agent_id"`
+			ToolName       string `json:"tool_name"`
 		}
 		if err := json.Unmarshal(input, &event); err != nil {
 			return nil, err
 		}
-		if event.Event == "SubagentStart" || event.Event == "SubagentStop" || event.AgentID != "" && event.Event != "PermissionRequest" {
+		// A dialog is the user's, a subagent's too. A hand-written matcher wider than
+		// ours must not say every tool is waiting.
+		waits := event.Event == "PermissionRequest" || event.Event == "PreToolUse"
+		if event.Event == "PreToolUse" && event.ToolName != codexQuestionTool {
+			return nil, nil
+		}
+		if event.Event == "SubagentStart" || event.Event == "SubagentStop" || event.AgentID != "" && !waits {
 			return nil, nil
 		}
 		for _, hook := range a.HookEvents(src) {
@@ -166,9 +179,13 @@ func (a codexAgent) ParseTurn(src hookSource, input []byte) (*turnReport, error)
 		AgentID    string `json:"agent_id"`
 		TurnID     string `json:"turn_id"`
 		Reply      string `json:"last_assistant_message"`
+		ToolName   string `json:"tool_name"`
 	}
 	if err := json.Unmarshal(input, &e); err != nil {
 		return nil, err
+	}
+	if e.Event == "PreToolUse" && e.ToolName != codexQuestionTool {
+		return nil, nil
 	}
 	known := false
 	for _, h := range a.HookEvents(src) {

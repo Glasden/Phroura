@@ -31,6 +31,7 @@ func TestHookCodexSamples(t *testing.T) {
 		{"user-prompt-submit.json", proto.StateRunning, false},
 		{"user-prompt-submit.subagent.json", "", false},
 		{"permission-request.json", proto.StateWaiting, false},
+		{"pre-tool-use.request-user-input.json", proto.StateWaiting, false},
 		{"post-tool-use.bash.json", proto.StateRunning, false},
 		{"post-tool-use.spawn-agent.json", proto.StateRunning, false},
 		{"stop.json", proto.StateIdle, true},
@@ -102,12 +103,12 @@ func TestHookCodexStdinParsing(t *testing.T) {
 	setupTestHome(t)
 	for _, event := range codexHookEvents {
 		for _, subagent := range []string{"", "child"} {
-			input, _ := json.Marshal(map[string]any{"hook_event_name": event.Name, "session_id": "parent", "agent_id": subagent, "cwd": "/project", "transcript_path": "/transcript", "message": "private-sentinel", "tool_input": map[string]string{"command": "private-sentinel"}})
+			input, _ := json.Marshal(map[string]any{"tool_name": "request_user_input", "hook_event_name": event.Name, "session_id": "parent", "agent_id": subagent, "cwd": "/project", "transcript_path": "/transcript", "message": "private-sentinel", "tool_input": map[string]string{"command": "private-sentinel"}})
 			p, err := parseAgentHook(codexAgent{}, hookStdin, input)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if event.Name == "SubagentStart" || event.Name == "SubagentStop" || subagent != "" && event.Name != "PermissionRequest" {
+			if event.Name == "SubagentStart" || event.Name == "SubagentStop" || subagent != "" && event.Name != "PermissionRequest" && event.Name != "PreToolUse" {
 				if p != nil {
 					t.Fatal("subagent sent status", event.Name)
 				}
@@ -117,6 +118,14 @@ func TestHookCodexStdinParsing(t *testing.T) {
 				t.Fatal(event.Name, p)
 			}
 		}
+	}
+	// A matcher someone widened by hand fires for every tool: none of those is a dialog.
+	other := []byte(`{"hook_event_name":"PreToolUse","session_id":"parent","tool_name":"Bash"}`)
+	if p, err := parseAgentHook(codexAgent{}, hookStdin, other); err != nil || p != nil {
+		t.Fatal("another tool sent status", p, err)
+	}
+	if r, err := (codexAgent{}).ParseTurn(hookStdin, other); err != nil || r != nil {
+		t.Fatal("another tool made a turn report", r, err)
 	}
 	for _, input := range []string{`{`, `[]`, `{"hook_event_name":"Stop"} trailing`} {
 		if _, err := (codexAgent{}).ParseHook(hookStdin, []byte(input)); err == nil {

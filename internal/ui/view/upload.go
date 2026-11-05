@@ -3,6 +3,7 @@ package view
 import (
 	"github.com/egoist/mygo/ui"
 
+	"phroura/internal/panes"
 	"phroura/internal/textsafe"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
@@ -21,17 +22,29 @@ func floatingCards(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 		r = m.floating()
 	}
 	up := m.Upload
-	if up != nil && up.Session != s.active {
-		up = nil
+	cd := t.Card
+	var at uploadSpot
+	if up != nil {
+		var ok bool
+		if at, ok = m.uploadPlace(s, up.Session); !ok {
+			up = nil
+		}
 	}
 	if r == nil && up == nil {
 		return
 	}
-	cd := t.Card
-	ui.Column(c.Key("floating-cards")).Absolute().Right(cd.Inset).Bottom(cd.Inset).Width(cd.Width).MaxWidthPercent(90).
+	// With a request they share the stack's corner, one over the other.
+	if r != nil {
+		at = uploadSpot{}
+	}
+	width := cd.Width
+	if at.cell > 0 {
+		width = min(width, at.cell-2*cd.Inset)
+	}
+	ui.Column(c.Key("floating-cards")).Absolute().Right(cd.Inset + at.right).Bottom(cd.Inset + at.bottom).Width(width).MaxWidthPercent(90).
 		Gap(theme.Space(2)).Children(func() {
 		if up != nil {
-			uploadCard(c.Key("upload-card"), t, m, up)
+			uploadCard(c.Key("upload-card"), t, m, up, width)
 		}
 		if r != nil {
 			ui.Box(c.Key("floating-card")).Children(func() { requestCard(c, t, m, r, cardFloating) })
@@ -39,9 +52,32 @@ func floatingCards(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 	})
 }
 
-// uploadCard is the progress of a paste upload (§9.12). It waits on no
+// uploadSpot is where an upload's card goes: how far from the stack's corner, and the
+// width of the cell it stays in, 0 with the stack to itself.
+type uploadSpot struct{ right, bottom, cell float32 }
+
+// uploadPlace says whether a stack shows the upload into session, and where: a grid
+// has it in the session's cell (ADR-0017), whichever is selected.
+func (m *Model) uploadPlace(s stackPane, session string) (uploadSpot, bool) {
+	if s.view != panes.ViewGrid {
+		return uploadSpot{}, session == s.active
+	}
+	cells := m.paneMetrics.Cells(s.rect, s.members, s.active).Cells
+	var w, h float32
+	for _, cell := range cells {
+		w, h = max(w, cell.Rect.X+cell.Rect.W), max(h, cell.Rect.Y+cell.Rect.H)
+	}
+	for _, cell := range cells {
+		if cell.Member == session {
+			return uploadSpot{w - cell.Rect.X - cell.Rect.W, h - cell.Rect.Y - cell.Rect.H, cell.Rect.W}, true
+		}
+	}
+	return uploadSpot{}, false
+}
+
+// uploadCard is the progress of a paste upload (§9.12), width wide. It waits on no
 // decision, so it has none of a request card's accent.
-func uploadCard(c *ui.Context, t *theme.Tokens, m *Model, u *UploadCard) {
+func uploadCard(c *ui.Context, t *theme.Tokens, m *Model, u *UploadCard, width float32) {
 	tx := locales.In(c.Locale())
 	cd := t.Card
 	pad := theme.Space(3)
@@ -77,7 +113,7 @@ func uploadCard(c *ui.Context, t *theme.Tokens, m *Model, u *UploadCard) {
 					}
 				})
 			}
-			widget.Progress(c, min(cd.Width, t.Layout.Dialog)-pad-theme.Space(3), progress)
+			widget.Progress(c, min(width, t.Layout.Dialog)-pad-theme.Space(3), progress)
 			if u.Queued > 0 {
 				text(c, tx.UploadQueued(u.Queued), t.Type.Caption, t.Color.TextMuted)
 			}
@@ -92,14 +128,14 @@ func uploadCard(c *ui.Context, t *theme.Tokens, m *Model, u *UploadCard) {
 // frame after a drop still builds it, as dragging kept it, and it reads the
 // files. slot, the terminal's, keeps that: each stack has its own, and it goes
 // with the terminal.
-func fileDrop(c *ui.Context, t *theme.Tokens, m *Model, slot, term ui.Element, session string) {
+func fileDrop(c *ui.Context, t *theme.Tokens, m *Model, slot, term ui.Element, session string, top float32) {
 	over := term.FileDragOver()
 	dropping := ui.Local(slot, "dropping", func() bool { return false })
 	if !over && !*dropping {
 		return
 	}
 	tx := locales.In(c.Locale())
-	layer := ui.Column(c.Key("term-drop")).Absolute().Top(t.Height.TabBar).Left(0).Right(0).Bottom(0).Center().
+	layer := ui.Column(c.Key("term-drop")).Absolute().Top(top).Left(0).Right(0).Bottom(0).Center().
 		Background(t.TerminalIsland.Offline).Transition(t.Motion.Fade())
 	if files := layer.DroppedFiles(); len(files) > 0 {
 		m.do(Action{Kind: DoUploadFiles, Session: session, Files: &files})

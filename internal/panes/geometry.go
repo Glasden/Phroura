@@ -7,7 +7,8 @@ type Rect struct{ X, Y, W, H float32 }
 // Metrics are what a stack's rectangle needs to tell its grid: the terminal's
 // cell and padding in device pixels, the device pixels to a DIP, and in DIPs
 // the tab bar's height, the island's border on each side, and the gap between
-// stacks.
+// stacks; for a stack's grid (ADR-0017), a cell's title line and the hairline
+// between cells.
 type Metrics struct {
 	CellW, CellH int
 	PadX, PadY   int
@@ -15,6 +16,8 @@ type Metrics struct {
 	Bar          float32
 	Frame        float32
 	Gap          float32
+	CellBar      float32
+	Line         float32
 }
 
 func (m Metrics) valid() bool {
@@ -92,11 +95,6 @@ func (l *Layout) CanSplit(name, stackID string, side Side, area Rect, m Metrics)
 	copy := l.Clone()
 	_, ok := copy.Split(name, stackID, side)
 	return ok && copy.Fits(area, m)
-}
-
-func (l *Layout) CanTile(stackID string, area Rect, m Metrics) bool {
-	copy := l.Clone()
-	return copy.Tile(stackID) && copy.Fits(area, m)
 }
 
 func (l *Layout) Splitters(area Rect, m Metrics) []Splitter {

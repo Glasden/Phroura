@@ -2,7 +2,6 @@
 package panes
 
 import (
-	"math"
 	"math/big"
 	"slices"
 	"strconv"
@@ -30,10 +29,33 @@ const (
 	Bottom
 )
 
+// View is how a stack shows its members (ADR-0017).
+type View string
+
+const (
+	// ViewTabs shows one member at a time, chosen with the tabs.
+	ViewTabs View = ""
+	// ViewOverview shows a card for each member, and no terminal.
+	ViewOverview View = "overview"
+	// ViewGrid shows every member's terminal, as many as fit.
+	ViewGrid View = "grid"
+)
+
 type Stack struct {
 	ID      string   `json:"id"`
 	Members []string `json:"members"`
 	Active  string   `json:"active"`
+	// View is what the user chose for the stack. Shows says what that comes to.
+	View View `json:"view,omitempty"`
+}
+
+// Shows is how the stack shows its members now: with fewer than two there is
+// nothing to lay out, and the choice waits for a second member to come back.
+func (s *Stack) Shows() View {
+	if s == nil || len(s.Members) < 2 {
+		return ViewTabs
+	}
+	return s.View
 }
 
 type Node struct {
@@ -49,8 +71,11 @@ type Layout struct {
 	Focus string `json:"focus"`
 }
 
+// FirstStack is the ID of the stack New makes.
+const FirstStack = "s1"
+
 func New(members []string, active string) *Layout {
-	s := &Stack{ID: "s1", Members: slices.Clone(members), Active: active}
+	s := &Stack{ID: FirstStack, Members: slices.Clone(members), Active: active}
 	if !slices.Contains(members, active) {
 		s.Active = ""
 		if len(members) > 0 {
@@ -99,7 +124,7 @@ func equalNodes(a, b *Node) bool {
 		if a.Stack != b.Stack {
 			return false
 		}
-	} else if a.Stack.ID != b.Stack.ID || a.Stack.Active != b.Stack.Active || !slices.Equal(a.Stack.Members, b.Stack.Members) {
+	} else if a.Stack.ID != b.Stack.ID || a.Stack.Active != b.Stack.Active || a.Stack.View != b.Stack.View || !slices.Equal(a.Stack.Members, b.Stack.Members) {
 		return false
 	}
 	return equalNodes(a.A, b.A) && equalNodes(a.B, b.B)
@@ -159,31 +184,43 @@ func (l *Layout) Members() []string {
 	return out
 }
 
-func (l *Layout) Visible() []string {
-	var out []string
-	for _, s := range l.Stacks() {
-		out = append(out, s.Active)
-	}
-	return out
-}
-
 func (l *Layout) Single() bool { return l != nil && l.Root != nil && l.Root.Stack != nil }
 
+// Plain says that the tree holds nothing the window's tabs do not: one stack, in
+// its tabs. No tree stands for that (ADR-0017).
+func (l *Layout) Plain() bool { return l.Single() && l.Root.Stack.View == ViewTabs }
+
+// SetView sets how a stack shows its members. It changes nothing else: not the
+// tree, its ratios, nor the focus.
+func (l *Layout) SetView(stackID string, v View) bool {
+	s := l.Stack(stackID)
+	if s == nil {
+		return false
+	}
+	s.View = v
+	return true
+}
+
 // Shape names the tree's form and nothing else: how many stacks it has and its
-// split directions in preorder, as "3:row,col", "" for no tree. Tabs moving
-// between stacks and ratios changing leave it as it is, so that it can tell
-// whether the user changed the panes since they last had a say (ADR-0015).
+// split directions in preorder, as "3:row,col", "" for no tree, then the stacks not
+// in their tabs, as ";1=grid". Tabs moving between stacks and ratios changing leave
+// it as it is, so that it can tell whether the user changed the panes since they
+// last had a say (ADR-0015, ADR-0017).
 func (l *Layout) Shape() string {
 	if l == nil || l.Root == nil {
 		return ""
 	}
 	stacks := 0
 	var dirs []string
+	var views strings.Builder
 	var visit func(*Node)
 	visit = func(n *Node) {
 		switch {
 		case n == nil:
 		case n.Stack != nil:
+			if v := n.Stack.Shows(); v != ViewTabs {
+				views.WriteString(";" + strconv.Itoa(stacks) + "=" + string(v))
+			}
 			stacks++
 		default:
 			dirs = append(dirs, string(n.Dir))
@@ -192,7 +229,7 @@ func (l *Layout) Shape() string {
 		}
 	}
 	visit(l.Root)
-	return strconv.Itoa(stacks) + ":" + strings.Join(dirs, ",")
+	return strconv.Itoa(stacks) + ":" + strings.Join(dirs, ",") + views.String()
 }
 
 func (l *Layout) Open(name string) {
@@ -328,13 +365,19 @@ func (l *Layout) Split(name, stackID string, side Side) (string, bool) {
 	}
 	id := l.nextID().next()
 	l.Close(name)
-	fresh := &Node{Stack: &Stack{ID: id, Members: []string{name}, Active: name}}
+	l.beside(target, &Stack{ID: id, Members: []string{name}, Active: name}, side)
+	l.Focus = id
+	return id, true
+}
+
+// beside puts a new stack on a side of target.
+func (l *Layout) beside(target, fresh *Stack, side Side) {
 	walk(l.Root, func(n *Node) {
 		if n.Stack != target {
 			return
 		}
 		old := *n
-		a, b := &old, fresh
+		a, b := &old, &Node{Stack: fresh}
 		if side == Left || side == Top {
 			a, b = b, a
 		}
@@ -344,8 +387,40 @@ func (l *Layout) Split(name, stackID string, side Side) (string, bool) {
 		}
 		*n = Node{Dir: dir, Ratio: .5, A: a, B: b}
 	})
-	l.Focus = id
+}
+
+// Insert puts sessions no stack holds in a new stack of the given view on a side of
+// stackID, the first of them active. Unlike Split it leaves the focus and what every
+// stack shows as they are: nothing the user did asked for it (ADR-0017).
+func (l *Layout) Insert(names []string, stackID string, side Side, v View) (string, bool) {
+	target := l.Stack(stackID)
+	if target == nil || len(names) == 0 || side < Left || side > Bottom {
+		return "", false
+	}
+	for _, name := range names {
+		if name == "" || l.StackOf(name) != nil {
+			return "", false
+		}
+	}
+	id := l.nextID().next()
+	l.beside(target, &Stack{ID: id, Members: slices.Clone(names), Active: names[0], View: v}, side)
 	return id, true
+}
+
+// Join adds sessions no stack holds to the end of a stack, leaving the focus and what
+// it shows as they are, as Insert does. Those a stack holds already stay where they
+// are.
+func (l *Layout) Join(names []string, stackID string) bool {
+	s := l.Stack(stackID)
+	if s == nil {
+		return false
+	}
+	for _, name := range names {
+		if name != "" && l.StackOf(name) == nil {
+			s.Members = append(s.Members, name)
+		}
+	}
+	return true
 }
 
 // Decimal IDs cannot wrap or reuse a live ID, even when restored from a file.
@@ -382,45 +457,6 @@ func (l *Layout) Rename(old, name string) {
 			s.Active = name
 		}
 	}
-}
-
-func (l *Layout) Tile(stackID string) bool {
-	s := l.Stack(stackID)
-	if s == nil || len(s.Members) < 2 {
-		return false
-	}
-	seq := l.nextID()
-	cols := int(math.Ceil(math.Sqrt(float64(len(s.Members)))))
-	var rows []*Node
-	for start := 0; start < len(s.Members); start += cols {
-		var cells []*Node
-		for i := start; i < min(start+cols, len(s.Members)); i++ {
-			id := s.ID
-			if i > 0 {
-				id = seq.next()
-			}
-			name := s.Members[i]
-			cells = append(cells, &Node{Stack: &Stack{ID: id, Members: []string{name}, Active: name}})
-			if name == s.Active {
-				l.Focus = id
-			}
-		}
-		rows = append(rows, divide(Row, cells))
-	}
-	fresh := divide(Col, rows)
-	walk(l.Root, func(n *Node) {
-		if n.Stack == s {
-			*n = *fresh
-		}
-	})
-	return true
-}
-
-func divide(dir Dir, nodes []*Node) *Node {
-	if len(nodes) == 1 {
-		return nodes[0]
-	}
-	return &Node{Dir: dir, Ratio: 1 / float32(len(nodes)), A: nodes[0], B: divide(dir, nodes[1:])}
 }
 
 func (l *Layout) NextFocus(delta int) string {

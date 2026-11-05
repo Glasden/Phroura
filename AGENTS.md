@@ -31,7 +31,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | 路径 | 内容 |
 |---|---|
 | `cmd/phroura/` | 终端应用入口，目标平台 windows/amd64。`rsrc_windows_amd64.syso` 是应用图标和版本信息，由 `scripts/appicon/build.py` 生成，不要手改 |
-| `cmd/phroura/e2e/` | 正式终端在 Windows 上的场景：连接、部署、恢复标签、左栏列表、预览、权限卡片、隐私值、断线重连、命令面板、终端搜索、右栏自动显示和 worktree、派发子 agent、窗格组。连专用的服务器账号，账号里没有 `~/.phroura-e2e` 就拒绝运行；怎么准备、怎么跑见它的 `doc.go` |
+| `cmd/phroura/e2e/` | 正式终端在 Windows 上的场景：连接、部署、恢复标签、左栏列表、预览、权限卡片、隐私值、断线重连、命令面板、终端搜索、右栏自动显示和 worktree、派发子 agent、窗格组和它的显示模式、子 agent 自动分屏。连专用的服务器账号，账号里没有 `~/.phroura-e2e` 就拒绝运行；怎么准备、怎么跑见它的 `doc.go` |
 | `cmd/phroura-helper/` | helper 入口，目标平台 linux/amd64、linux/arm64，`CGO_ENABLED=0`；部署到服务器后叫 `phroura` |
 | `cmd/drive/` | mygo automation socket 的命令行客户端（元素树、等文字、点击、输入、截图），手动驱动 `-e2e` 构建和参考界面窗口；和被驱动的程序在同一台 Windows 上运行 |
 | `internal/drive/` | automation 的客户端库：元素树、选择器、输入、截图，以及起被测程序（独立的 socket、收集日志、关窗）。`cmd/drive` 和 e2e 场景都用它 |
@@ -45,7 +45,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `internal/chana/` | 通道 A 的终端侧：服务器上的 run 目录、token、streamlocal 监听，hello 和各方法的处理。展示交给 `Previewer` 这类接口 |
 | `internal/chanb/` | 通道 B 的终端侧：经 exec 起 `serve --stdio`、hello、自动订阅，serve 退出时退避重启并恢复订阅。快照经回调交给调用方 |
 | `internal/localsettings/` | 本机 `settings.json` 的纯存储：可选覆盖值、未知字段保留、防抖原子写入；默认值由 app 提供 |
-| `internal/panes/` | 窗格组的纯逻辑：分割树、成员与焦点、尺寸计算和布局清洗，不依赖界面 |
+| `internal/panes/` | 窗格组的纯逻辑：分割树、成员与焦点、显示模式、并排的网格、尺寸计算和布局清洗，不依赖界面 |
 | `internal/app/` | 控制器：conn.Manager、会话标签和终端、通道 A、隧道、预览页，把状态写进 `view.Model`。窗口系统经 `Platform` 接口注入，测试用假的 |
 | `internal/ui/` | 界面：三栏、表单、确认卡片。逻辑要能在 Linux 上用 `ui.NewTester` 跑 |
 | `internal/ui/widget/` | 基础组件（DESIGN §9），只读主题 token。根 view 一律经过 `widget.Frame`：它设主题，并每帧建 toast 层，没有它弹出层和对话框的进出场不播放 |
@@ -93,7 +93,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 1. **服务器上的路径一律用 `path`，不用 `path/filepath`。** 终端跑在 Windows 上，`filepath.Join` 会拼出反斜杠。守护：`internal/archtest` 的 `TestServerPathImports`，处理服务器路径的新包要加进它的目录表。
 2. **协议在代码里只有 `internal/proto` 一份实现。** 改协议的顺序：先改 `docs/protocol.md`，再改 proto，再改两端。新增方法、新增可选字段不升协议版本，不兼容的变更才升。终端内嵌并自动部署 helper，两端始终由同一个提交构建。守护：`internal/proto` 的测试向量取自 protocol.md 的示例，新方法要补上它的示例。
 3. **secret 值、SSH 私钥和口令、通道 A 的 token，不进任何日志、错误信息、活动日志和 agent 能看到的输出。** 隐私输入框存在的意义就是让值不经过对话上下文。守护：sshx 和 helper 的测试检查口令、私钥、token 不进错误和输出；`internal/app` 的 `TestSentinel*` 扫描终端的日志、活动日志和 toast。
-4. **影响本机的 agent 动作必须经过权限分级（protocol §5.3），不为图方便加 `auto` 例外；agent 动作不抢键盘焦点、不切换标签页（§5.6）。** 服务器上的 agent 可能被仓库内容或网页提示注入。守护：`internal/ui/view` 的 `TestRequestsDoNotTakeOver`（请求来时焦点、标签和布局不动）和 `TestCardArming`；`internal/chana` 的 `TestPermissionLevelsAndFloors`（级别和下限）、`TestPreviewTargetsCannotBypassConfirmation`（各种 URL 写法不落到 auto）；`internal/app` 的 `TestPermissionRequestsDoNotTakeOver` 和 `TestPermissionUnknownRoutesDoNotUseDisplayFallback`（解析不到会话时不借用显示中会话的授权）。`agent.spawn` 批准后的复核由 `internal/chana` 的 `TestSpawnRouteHolds`、`TestSpawnDisabledWhileCardWaits` 守着。用户开着"产生变更时显示变更预览"时的例外见 ADR-0014，由 `TestAutoChangesDoNotTakeOver` 守着。图片的自动放大只响应用户的操作，`TestAgentFilesDoNotTakeOver` 和 `TestAutoZoomFirstPick` 守着。服务器上的改名不移动键盘，`internal/ui/view` 的 `TestRenameOnTheServerLeavesTheKeyboard` 和 `internal/app` 的 `TestPaneSnapshotRenameKeepsTheKeyboard` 守着，真机场景是 `cmd/phroura/e2e` 的 `TestRenameLeavesTheKeyboard`。
+4. **影响本机的 agent 动作必须经过权限分级（protocol §5.3），不为图方便加 `auto` 例外；agent 动作不抢键盘焦点、不切换标签页（§5.6）。** 服务器上的 agent 可能被仓库内容或网页提示注入。守护：`internal/ui/view` 的 `TestRequestsDoNotTakeOver`（请求来时焦点、标签和布局不动）和 `TestCardArming`；`internal/chana` 的 `TestPermissionLevelsAndFloors`（级别和下限）、`TestPreviewTargetsCannotBypassConfirmation`（各种 URL 写法不落到 auto）；`internal/app` 的 `TestPermissionRequestsDoNotTakeOver` 和 `TestPermissionUnknownRoutesDoNotUseDisplayFallback`（解析不到会话时不借用显示中会话的授权）。`agent.spawn` 批准后的复核由 `internal/chana` 的 `TestSpawnRouteHolds`、`TestSpawnDisabledWhileCardWaits` 守着。用户开着"产生变更时显示变更预览"时的例外见 ADR-0014，由 `TestAutoChangesDoNotTakeOver` 守着；开着"子 agent 自动分屏"时的例外见 ADR-0017，由 `internal/app` 的 `TestAutoSplitDoesNotTakeFocus`、`TestSpawnNeverChangesLayoutByDefault` 守着。图片的自动放大只响应用户的操作，`TestAgentFilesDoNotTakeOver` 和 `TestAutoZoomFirstPick` 守着。服务器上的改名不移动键盘，`internal/ui/view` 的 `TestRenameOnTheServerLeavesTheKeyboard` 和 `internal/app` 的 `TestPaneSnapshotRenameKeepsTheKeyboard` 守着，真机场景是 `cmd/phroura/e2e` 的 `TestRenameLeavesTheKeyboard`。
 5. **本地只监听回环地址（127.0.0.1、::1）。** 隧道绑到局域网，等于把服务器上的开发服务开放给同网的人。守护：`internal/tunnel` 的 `TestListenLocalLoopbackOnly` 和 `internal/archtest` 的 `TestLocalListenersOnlyInTunnel`。
 6. **`phroura hook` 永远以退出码 0 退出、stdout 不输出任何内容、1 秒内结束。** Claude Code 会把部分 hook 的 stdout 加进对话上下文；hook 报错或卡住会打断 agent。守护：helper 的 `TestHook`，以及 `cmd/phroura-helper` 起真实进程的 `TestHookProcess`（stdin 不关闭、socket 不回复）。
 7. **helper 不假设服务器上装了什么。** 静态链接，只依赖 Go 标准库和 `/proc`；tmux、git 是可选依赖，缺了就降级，不能整体失败。守护：`internal/archtest` 的 `TestHelperDependencies`（依赖闭包只许标准库和 helper 自己的包）；`internal/helper` 的 `TestNoTmuxServe`、`TestNoTmuxHookAndStatus`（PATH 里没有 tmux 时 serve、hook、status 照常）。

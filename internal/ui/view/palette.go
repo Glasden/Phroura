@@ -107,10 +107,23 @@ func paletteItems(c *ui.Context, t *theme.Tokens, m *Model) []paletteItem {
 	if !m.Start && m.CanSplitTab(m.Shown, stack, panes.Bottom) {
 		add(icons.Rows2, tx.PaletteSplitDown(), en.PaletteSplitDown(), "", func() { m.SplitShown(panes.Bottom) })
 	}
-	if !m.Start && m.CanTileStack(stack) {
-		add(icons.LayoutGrid, tx.PaletteTile(), en.PaletteTile(), "", func() { m.TileFocusStack() })
+	if !m.Start && m.canSwitchView(m.focusMembers()) {
+		now := m.Layout.FocusStack().Shows()
+		for _, v := range viewChoices {
+			if v == now || !m.CanStackView(stack, v) {
+				continue
+			}
+			switch v {
+			case panes.ViewOverview:
+				add(icons.LayoutGrid, tx.PaletteViewOverview(), en.PaletteViewOverview(), "", func() { m.SetFocusStackView(v) })
+			case panes.ViewGrid:
+				add(icons.Columns2, tx.PaletteViewGrid(), en.PaletteViewGrid(), "", func() { m.SetFocusStackView(v) })
+			default:
+				add(icons.PanelTop, tx.PaletteViewTabs(), en.PaletteViewTabs(), "", func() { m.SetFocusStackView(v) })
+			}
+		}
 	}
-	if m.Layout != nil {
+	if m.splitUp() {
 		add(icons.ArrowRight, tx.ShortcutFocusNextPane(), en.ShortcutFocusNextPane(), ActionFocusNextPane, func() { m.FocusNextStack(1) })
 		add(icons.ArrowLeft, tx.ShortcutFocusPrevPane(), en.ShortcutFocusPrevPane(), ActionFocusPrevPane, func() { m.FocusNextStack(-1) })
 	}

@@ -18,6 +18,9 @@ type stackPane struct {
 	id      string
 	members []string
 	active  string
+	// view is how it shows its members now (viewOf), and chosen what the user
+	// has it at, which a grid with no room for two cells draws as its tabs.
+	view, chosen panes.View
 	// focus is set for the stack with the focus, as the only stack always is;
 	// many says it has others beside it.
 	focus, many bool
@@ -99,7 +102,7 @@ func stackRoot(c *ui.Context, t *theme.Tokens, m *Model, s *panes.Stack, r panes
 	arrived := within && !*had && !focused
 	*had = within
 	root.Children(func() {
-		stackView(c, t, m, stackPane{id: s.ID, members: s.Members, active: s.Active, focus: focused, many: true, rect: r, arrived: arrived})
+		stackView(c, t, m, stackPane{id: s.ID, members: s.Members, active: s.Active, view: m.viewOf(s, r), chosen: s.Shows(), focus: focused, many: !m.Layout.Single(), rect: r, arrived: arrived})
 	})
 }
 
@@ -184,90 +187,126 @@ func (m *Model) endStacks(c *ui.Context) {
 // to, as a row of the left column, a key or closing a stack moved it, or back to
 // the focus stack's where the user acted on a stack. Only the user's doing moves
 // the focus stack (§8), and a terminal not there yet takes the focus as it
-// appears instead.
+// appears instead. A dialog has the keyboard, and would give it back to where it
+// came from as it closes: this waits for that, and comes first, unless the session
+// it was for went meanwhile, on the server's word: another takes no keyboard for it.
 func (m *Model) followFocus(c *ui.Context) {
 	id := m.FocusStackID()
 	if id == m.focus.stack && !m.focus.back {
 		return
 	}
-	m.focus.stack, m.focus.back = id, false
-	if m.Terminal == nil || m.Shown == "" {
+	if m.dialogOpen() {
+		if m.focus.held == "" {
+			m.focus.held = m.Shown
+		}
 		return
 	}
-	// Beside other stacks, what stands for a terminal takes the keyboard too
-	// (standIn): left where it was, it would type into the stack the focus left.
+	held := m.focus.held
+	m.focus.stack, m.focus.back, m.focus.held = id, false, ""
+	if m.Terminal == nil || m.Shown == "" || held != "" && held != m.Shown {
+		return
+	}
+	// In a tree, what stands for a terminal takes the keyboard too (standIn): left
+	// where it was, it would type into the stack or the cell the focus left.
 	if m.Layout != nil || !m.Ended[m.Shown] && !m.NoSlot[m.Shown] {
 		m.termFocus().Focus(c)
 	}
 }
 
+// dialogOpen says that one of the window's dialogs is up, which a click on a
+// notification can come behind.
+func (m *Model) dialogOpen() bool {
+	return m.Closing || m.forms.closeOpen || m.forms.renameOpen || m.conn.details || m.conn.pass ||
+		m.palette.open || m.zoom.open
+}
+
 // standIn lets the button in the place of a stack's terminal take the keyboard as
-// the focus comes to its stack. Alone in the window it need not: the terminal
-// that had the keyboard is gone with the tab.
-func (m *Model) standIn(s stackPane, b ui.Element) {
-	if s.many && b.Valid() {
+// the focus comes to its stack or its cell, if it is the member the stack's handle
+// goes to. Alone in the window with no tree it need not: the terminal that had the
+// keyboard is gone with the tab.
+func (m *Model) standIn(s stackPane, own bool, b ui.Element) {
+	if own && s.id != "" && b.Valid() {
 		b.Bind(m.termHandle(s.id))
 	}
 }
 
 // stackView builds what a stack shows, whichever way it is laid out: its tabs,
-// the shown member's terminal or what stands for it, and what lies over them.
+// then its members as its view has them, and what lies over them.
 func stackView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
-	tx := locales.In(c.Locale())
 	stackStrip(c, t, m, s)
 	if s.id == "" {
 		s.active = m.Shown // the strip chooses at once with no tree
 	}
+	switch s.view {
+	case panes.ViewOverview:
+		stackOverview(c, t, m, s)
+	case panes.ViewGrid:
+		stackGrid(c, t, m, s)
+	default:
+		memberView(c, t, m, s, s.active, t.Height.TabBar, true)
+	}
+	floatingCards(c, t, m, s)
+	dropZones(c, t, m, s)
+}
+
+// memberView builds a member's terminal or what stands for it, under what lies top
+// DIPs high over its parent. own says that it is the member the stack's handle goes
+// to, the one with the stack's keyboard: the shown member, or a grid's selected cell.
+func memberView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name string, top float32, own bool) {
+	tx := locales.In(c.Locale())
 	// The terminal and the empty states alternate here: each has a key
 	// of its own, and each session's terminal too (AGENTS.md pitfalls).
 	switch {
-	case s.active != "" && m.Ended[s.active]:
+	case name != "" && m.Ended[name]:
 		// The tmux session exited: its tab stays until the user closes
 		// it (§9.12).
-		name := s.active
 		ui.Column(c.Key("ended-" + name)).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 			if g, cv, ok := m.resumeOf(name); ok && !m.NoTmux {
 				// The agent's conversation is known: resuming it beats
 				// a new shell of the same name (§9.12).
-				m.standIn(s, empty(c, t, icons.SquareTerminal, tx.TerminalSessionEnded(), tx.TerminalSessionEndedDesc(), tx.TerminalResumeAgent(), func() {
+				m.standIn(s, own, empty(c, t, icons.SquareTerminal, tx.TerminalSessionEnded(), tx.TerminalSessionEndedDesc(), tx.TerminalResumeAgent(), func() {
 					m.do(Action{Kind: DoResume, Session: name, Project: g.Project, Dir: g.Dir, Agent: cv.Agent, ID: cv.ID})
 				}))
 				return
 			}
-			m.standIn(s, empty(c, t, icons.SquareTerminal, tx.TerminalSessionEnded(), tx.TerminalSessionEndedDesc(), tx.TerminalReopen(), func() {
+			m.standIn(s, own, empty(c, t, icons.SquareTerminal, tx.TerminalSessionEnded(), tx.TerminalSessionEndedDesc(), tx.TerminalReopen(), func() {
 				m.do(Action{Kind: DoOpenSession, Session: name})
 			}))
 		})
-	case s.active != "" && m.NoSlot[s.active]:
+	case name != "" && m.NoSlot[name]:
 		// The server refused one more session: nothing ended (§9.12).
-		name := s.active
 		ui.Column(c.Key("no-slot-" + name)).Grow(1).Shrink(1).MinHeight(0).Children(func() {
-			m.standIn(s, empty(c, t, icons.SquareTerminal, tx.TerminalNoSlot(), tx.TerminalNoSlotDesc(), tx.TerminalNoSlotRetry(), func() {
+			m.standIn(s, own, empty(c, t, icons.SquareTerminal, tx.TerminalNoSlot(), tx.TerminalNoSlotDesc(), tx.TerminalNoSlotRetry(), func() {
 				m.do(Action{Kind: DoOpenSession, Session: name})
 			}))
 		})
-	case m.Terminal != nil && s.active != "":
-		slot := ui.Box(c.Key("terminal-" + s.active)).Grow(1).Shrink(1).MinHeight(0)
-		term := m.Terminal(c, slot, s.active).Bind(m.termHandle(s.id))
+	case m.Terminal != nil && name != "":
+		slot := ui.Box(c.Key("terminal-" + name)).Grow(1).Shrink(1).MinHeight(0)
+		term := m.Terminal(c, slot, name)
+		if own {
+			term.Bind(m.termHandle(s.id))
+		}
 		// Local, as a click has mygo build twice in its frame, and AutoFocus goes by
 		// the frame: for the second build too this was born of what the first saw. A
 		// slot with the keyboard has it from the user, who chose it with no PTY yet,
 		// and the terminal appearing takes it from there.
-		quiet := *ui.Local(slot, "quiet", func() bool { return s.active == m.focus.quiet })
-		if s.focus && (!quiet || slot.FocusWithin()) {
+		quiet := *ui.Local(slot, "quiet", func() bool { return name == m.focus.quiet })
+		if own && s.focus && (!quiet || slot.FocusWithin()) {
 			// The user showed it, opening the window, choosing the session or
 			// leaving the settings: typing goes there (§8 rule 6). Only the
-			// focus stack's: stacks restored in one frame would fight for it.
+			// focus stack's: stacks restored in one frame would fight for it,
+			// and only the selected cell of a grid (ADR-0017).
 			term.AutoFocus()
 		}
-		if m.Host.State == ConnDisconnected || m.Host.State == ConnReconnecting {
+		// A grid's lies over all its cells (stackGrid).
+		if s.view != panes.ViewGrid && m.isOffline() {
 			offline(c, t)
 		}
-		if m.Search.Open && m.Search.Session == s.active {
-			searchBar(c, t, m)
+		if m.Search.Open && m.Search.Session == name {
+			searchBar(c, t, m, top)
 		}
 		// Over the bar as well: files dragged onto it go up all the same.
-		fileDrop(c, t, m, slot, term, s.active)
+		fileDrop(c, t, m, slot, term, name, top)
 	default:
 		ui.Column(c.Key("no-tab")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 			action := tx.SidebarNewSession()
@@ -289,8 +328,11 @@ func stackView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 			}
 		})
 	}
-	floatingCards(c, t, m, s)
-	dropZones(c, t, m, s)
+}
+
+// isOffline says that the connection is down, which offline shows.
+func (m *Model) isOffline() bool {
+	return m.Host.State == ConnDisconnected || m.Host.State == ConnReconnecting
 }
 
 // stackStrip builds a stack's tab bar (§9.12): its members' tabs, what makes a
@@ -300,10 +342,9 @@ func stackStrip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 	row := ui.Row(c).Height(t.Height.TabBar).Shrink(0).AlignItems(ui.Center).Padding(0, theme.Space(2), 0, 0).
 		BorderWidth(0, 0, 1, 0).BorderColor(t.Color.Hairline)
 	row.Children(func() {
-		tile := s.many && len(s.members) >= 2
 		compact, left := false, float32(0)
-		if s.many {
-			compact, left = m.tabsFit(t, s, tile)
+		if s.many || s.view != panes.ViewTabs {
+			compact, left = m.tabsFit(t, s)
 		}
 		tabs := make([]widget.Tab, len(s.members))
 		menu := m.centerTabMenu(locales.In(c.Locale()), s)
@@ -324,7 +365,9 @@ func stackStrip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 					tabs[i].Icon = icons.SquareTerminal
 				}
 			}
-			if name == s.active {
+			// In an overview no tab is chosen, so that each is one to click: its
+			// card says which is selected.
+			if name == s.active && s.view != panes.ViewOverview {
 				chosen = i
 			}
 		}
@@ -357,7 +400,11 @@ func stackStrip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 		}
 		if chosen != was && chosen >= 0 {
 			name := s.members[chosen]
-			m.later(func() { m.ActivateTab(s.id, name) })
+			if s.view == panes.ViewOverview {
+				m.later(func() { m.expandMember(s.id, name) })
+			} else {
+				m.later(func() { m.ActivateTab(s.id, name) })
+			}
 		}
 		if r.MoveFrom >= 0 {
 			// The user's order (§9.12), kept with the window's tabs
@@ -398,8 +445,8 @@ func stackStrip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 				})
 			}
 		}
-		if tile {
-			stackTile(c, t, m, s)
+		if m.canSwitchView(len(s.members)) {
+			viewSwitch(c, t, m, s, row)
 		}
 		if m.tabDrag != nil {
 			x, _, _ := r.Bar.PointerPosition()
@@ -439,7 +486,6 @@ func stackStrip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 const (
 	tabMenuSplitRight = iota
 	tabMenuSplitDown
-	tabMenuTile
 )
 
 // centerTabMenu is a center tab's context menu (§9.12), the same for each tab of
@@ -454,9 +500,8 @@ func (m *Model) centerTabMenu(tx locales.Messages, s stackPane) []widget.MenuIte
 	return []widget.MenuItem{
 		tabMenuSplitRight: {Icon: icons.Columns2, Label: tx.PaneMenuSplitRight(), Disabled: !m.CanSplitTab(s.members[0], s.id, panes.Right)},
 		tabMenuSplitDown:  {Icon: icons.Rows2, Label: tx.PaneMenuSplitDown(), Disabled: !m.CanSplitTab(s.members[0], s.id, panes.Bottom)},
-		tabMenuTile:       {Icon: icons.LayoutGrid, Label: tx.PaneMenuTile(), Disabled: !m.CanTileStack(s.id)},
-		3:                 {Separator: true},
-		4:                 closeTab,
+		2:                 {Separator: true},
+		3:                 closeTab,
 	}
 }
 
@@ -473,31 +518,8 @@ func (m *Model) centerTabMenuChosen(s stackPane, i, item, n, closed int) int {
 		m.afterStacks(func() { m.userSplit(name, s.id, panes.Right) })
 	case tabMenuSplitDown:
 		m.afterStacks(func() { m.userSplit(name, s.id, panes.Bottom) })
-	case tabMenuTile:
-		m.afterStacks(func() { m.userTile(s.id) })
 	}
 	return closed
-}
-
-// stackTile is the button spreading a stack's tabs into panes of their own
-// (§2.3), which says why it cannot where they would not fit. mygo shows no tip
-// for a disabled element: its box says it.
-func stackTile(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
-	tx := locales.In(c.Locale())
-	can := m.CanTileStack(s.id)
-	label := tx.PaneTile()
-	if !can {
-		label = tx.PaneTileNoRoom(panes.MinCols, panes.MinRows)
-	}
-	box := ui.Box(c.Key("stack-tile")).Shrink(0)
-	if !can {
-		box.Tooltip(label)
-	}
-	box.Children(func() {
-		if widget.IconButton(c, icons.LayoutGrid, label, widget.Disabled(!can)).Clicked() {
-			m.later(func() { m.userTile(s.id) })
-		}
-	})
 }
 
 // tabInsert returns where a tab dropped at x in a bar goes among the tabs at
@@ -548,15 +570,15 @@ func (m *Model) textWidth(t *theme.Tokens, text string, style theme.TextStyle) f
 }
 
 // tabsFit says whether a stack's tabs show as icons (§2.3), as their titles do
-// not fit its bar, and how much of the bar they leave. It asks of each tab what
-// it could take at most, with a status dot and in the chosen tab's weight: an
-// agent starting to wait or the user choosing another tab must not turn the bar
-// to icons and back.
-func (m *Model) tabsFit(t *theme.Tokens, s stackPane, tile bool) (compact bool, left float32) {
-	// The bar's padding on the right, the + and the tile button.
+// not fit its bar or it shows its members in the body, and how much of the bar
+// they leave. It asks of each tab what it could take at most, with a status dot
+// and in the chosen tab's weight: an agent starting to wait or the user choosing
+// another tab must not turn the bar to icons and back.
+func (m *Model) tabsFit(t *theme.Tokens, s stackPane) (compact bool, left float32) {
+	// The bar's padding on the right, the + and the view switch.
 	room := s.rect.W - 2*m.paneMetrics.Frame - theme.Space(2) - t.Button.Height
-	if tile {
-		room -= t.Button.Height
+	if m.canSwitchView(len(s.members)) {
+		room -= widget.IconSegmentedWidth(t, len(viewChoices)) + theme.Space(1.5)
 	}
 	n := float32(len(s.members))
 	list := 2*theme.Space(1.5) + theme.Space(.5)*max(n-1, 0)
@@ -566,7 +588,7 @@ func (m *Model) tabsFit(t *theme.Tokens, s stackPane, tile bool) (compact bool, 
 	for _, name := range s.members {
 		want += theme.Space(2.5) + dot + tabGap + m.textWidth(t, textsafe.Line(name, 64), t.Type.Label) + tabGap + closeButton + theme.Space(1)
 	}
-	if want <= room {
+	if want <= room && s.view == panes.ViewTabs {
 		return false, room - want
 	}
 	return true, room - list - n*t.Height.Control

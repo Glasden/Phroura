@@ -55,6 +55,26 @@ func TestPaneTabsRoundTripAndOwnership(t *testing.T) {
 	}
 }
 
+// One stack has a tree on disk only for a view other than its tabs (ADR-0017).
+func TestPaneTabsKeepOneStacksView(t *testing.T) {
+	for _, v := range []panes.View{panes.ViewOverview, panes.ViewGrid} {
+		name := filepath.Join(t.TempDir(), "state.json")
+		s := openState(t, name)
+		l := panes.New([]string{"a", "b"}, "b")
+		l.SetView(l.Focus, v)
+		s.SetTabs("Alice@Dev", Tabs{Sessions: []string{"a", "b"}, Shown: "b", Panes: l})
+		closeState(t, s)
+		got := openState(t, name).Tabs("Alice@Dev")
+		if got.Panes.FocusStack().Shows() != v || got.Shown != "b" || !panes.Equal(got.Panes, l) {
+			t.Errorf("%v came back as %+v, shown %q", v, got.Panes, got.Shown)
+		}
+	}
+	l := panes.New([]string{"a", "b"}, "b")
+	if out, _ := cleanTabs(Tabs{Sessions: []string{"a", "b"}, Shown: "b", Panes: l}); out.Panes != nil {
+		t.Errorf("one stack in its tabs kept a tree: %+v", out.Panes)
+	}
+}
+
 func TestPaneTabsClean(t *testing.T) {
 	for _, tc := range []struct {
 		name        string

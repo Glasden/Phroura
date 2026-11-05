@@ -139,30 +139,29 @@ func TestCanTransform(t *testing.T) {
 	l := New([]string{"a", "b", "c", "d"}, "b")
 	before := l.Clone()
 	for _, tc := range []struct {
-		area        Rect
-		split, tile bool
+		area  Rect
+		split bool
 	}{
-		{Rect{W: 840, H: 744}, true, true},
-		{Rect{W: 839, H: 744}, true, true},
-		{Rect{W: 838, H: 744}, false, false},
-		{Rect{W: 840, H: 368}, true, false},
+		{Rect{W: 840, H: 744}, true},
+		{Rect{W: 839, H: 744}, true},
+		{Rect{W: 838, H: 744}, false},
+		{Rect{W: 840, H: 368}, true},
 	} {
 		requireEqual(t, l.CanSplit("a", "s1", Right, tc.area, metrics), tc.split)
-		requireEqual(t, l.CanTile("s1", tc.area, metrics), tc.tile)
 	}
-	if !Equal(l, before) || l.CanSplit("missing", "s1", Right, Rect{W: 2000, H: 1000}, metrics) || l.CanTile("missing", Rect{W: 2000, H: 1000}, metrics) {
+	if !Equal(l, before) || l.CanSplit("missing", "s1", Right, Rect{W: 2000, H: 1000}, metrics) {
 		t.Fatal("preview changed input or accepted invalid operation")
 	}
 	// The untouched left stack is undersized; the right operation must still fail.
 	l = &Layout{Root: branch(Row, .1, leaf("s1", "a"), leaf("s2", "b", "c")), Focus: "s2"}
-	if l.CanSplit("c", "s2", Right, Rect{W: 1000, H: 800}, metrics) || l.CanTile("s2", Rect{W: 1000, H: 800}, metrics) {
+	if l.CanSplit("c", "s2", Right, Rect{W: 1000, H: 800}, metrics) {
 		t.Fatal("operation ignored another undersized stack")
 	}
 }
 
 func TestNilGeometry(t *testing.T) {
 	for _, l := range []*Layout{nil, {}} {
-		if l.Place(Rect{}, metrics) != nil || l.Splitters(Rect{}, metrics) != nil || l.Fits(Rect{}, metrics) || l.CanSplit("a", "s1", Right, Rect{}, metrics) || l.CanTile("s1", Rect{}, metrics) {
+		if l.Place(Rect{}, metrics) != nil || l.Splitters(Rect{}, metrics) != nil || l.Fits(Rect{}, metrics) || l.CanSplit("a", "s1", Right, Rect{}, metrics) {
 			t.Fatal("empty geometry returned a nonzero result")
 		}
 	}
