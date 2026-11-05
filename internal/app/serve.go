@@ -183,6 +183,10 @@ func sameTmuxIdentity(a, b proto.TmuxSession) bool {
 	return a.ID != "" && a.ID == b.ID && a.Created == b.Created
 }
 
+// renameStop is where applyTmux keeps a session's view between its two passes: no
+// session can have it as a name, and no frame is built with it.
+const renameStop = "\x00rename:"
+
 // applyTmux shows a tmux snapshot in the left column. UI thread.
 func (a *App) applyTmux(s proto.TmuxSnapshot) {
 	a.invalidatePermissionRoutes()
@@ -213,12 +217,14 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 	// overwrite another surviving session's state. These names are never drawn.
 	for old, name := range changes {
 		if name != "" {
-			a.renameView(old, "\x00rename:"+old)
+			// Nobody's doing here, and an agent can do it at will (invariant 4).
+			a.m.KeepKeyboard = true
+			a.renameView(old, renameStop+old)
 		}
 	}
 	for old, name := range changes {
 		if name != "" {
-			a.renameView("\x00rename:"+old, name)
+			a.renameView(renameStop+old, name)
 		}
 	}
 	a.tmux = &s
@@ -560,7 +566,11 @@ func (a *App) renameView(old, name string) {
 			go kept.close()
 		}
 		a.terminals[name] = tab
-		tab.session.Store(&name)
+		// A job in the queue reads this as it runs. A stop on the way is no name:
+		// until the second pass it reads the one before, as a moment sooner.
+		if !strings.HasPrefix(name, renameStop) {
+			tab.session.Store(&name)
+		}
 		// The tab this takes the place of, if any, said these of itself.
 		delete(a.m.Ended, name)
 		delete(a.m.NoSlot, name)

@@ -264,6 +264,11 @@ type Model struct {
 	Do func(Action)
 
 	focus focusState
+	// KeepKeyboard says that what changes before the next frame is not the user's
+	// doing (a rename on the server, which an agent can do at will), so that frame
+	// moves the keyboard for none of it (invariant 4). Set before the change; the
+	// view clears it.
+	KeepKeyboard bool
 	// palette is the command palette (§9.9), and searchBar the terminal's
 	// search bar (§9.12).
 	palette   paletteState
@@ -327,6 +332,12 @@ type focusState struct {
 	// stack, as what the user clicked goes.
 	stack string
 	back  bool
+	// session is the terminal the focus stack showed in the last build, "" for what
+	// stands for one, and handle that stack's. quiet is the session whose terminal,
+	// if this build makes it, takes no keyboard (holdKeyboard).
+	session string
+	handle  *ui.Handle
+	quiet   string
 }
 
 // Host is the server and the connection to it (§9.10).

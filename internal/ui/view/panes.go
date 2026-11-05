@@ -158,7 +158,19 @@ func (m *Model) TileStack(stackID string) bool {
 // is no tree (Clean drops it, and the whole layout from what is remembered).
 func (m *Model) RenameTab(old, name string) {
 	if old != name && slices.Contains(m.Mounted, old) && slices.Contains(m.Mounted, name) {
+		// A focus stack going with the tab moves the focus. On the server's word the
+		// keyboard does not follow it (followFocus), unless the user moved it since.
+		was := m.FocusStackID()
 		m.CloseTab(name)
+		if m.KeepKeyboard && m.focus.stack == was {
+			m.focus.stack = m.FocusStackID()
+		}
+		if m.focus.session == name {
+			m.focus.session = ""
+		}
+	}
+	if m.focus.session == old {
+		m.focus.session = name
 	}
 	if m.Layout != nil {
 		m.Layout.Rename(old, name)
@@ -360,6 +372,25 @@ func (m *Model) terminalHasFocus(c *ui.Context) bool {
 		}
 	}
 	return false
+}
+
+// holdKeyboard reads KeepKeyboard for this build, before it, while the handles stand
+// for what the last one built. A session's terminal that had the keyboard takes it
+// again as its new name builds it anew, in a stack or alone in the window. If it did
+// not, what the focus stack shows now stays without it (stackView): another session's
+// in the place of a tab that went, or the renamed one's with the keyboard elsewhere.
+// It names the session: the left column, built first, can still show another for the
+// user, and that one takes the keyboard as ever.
+func (m *Model) holdKeyboard(c *ui.Context) {
+	m.focus.quiet = ""
+	if m.KeepKeyboard && (m.focus.session == "" || m.focus.session != m.Shown || !m.focus.handle.FocusWithin(c)) {
+		m.focus.quiet = m.Shown
+	}
+	m.KeepKeyboard = false
+	m.focus.session, m.focus.handle = "", m.termFocus()
+	if !m.noTerminal(m.Shown) {
+		m.focus.session = m.Shown
+	}
 }
 
 // activeOf is the session a stack shows: the shown one for the single stack.

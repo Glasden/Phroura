@@ -249,7 +249,12 @@ func stackView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 	case m.Terminal != nil && s.active != "":
 		slot := ui.Box(c.Key("terminal-" + s.active)).Grow(1).Shrink(1).MinHeight(0)
 		term := m.Terminal(c, slot, s.active).Bind(m.termHandle(s.id))
-		if s.focus {
+		// Local, as a click has mygo build twice in its frame, and AutoFocus goes by
+		// the frame: for the second build too this was born of what the first saw. A
+		// slot with the keyboard has it from the user, who chose it with no PTY yet,
+		// and the terminal appearing takes it from there.
+		quiet := *ui.Local(slot, "quiet", func() bool { return s.active == m.focus.quiet })
+		if s.focus && (!quiet || slot.FocusWithin()) {
 			// The user showed it, opening the window, choosing the session or
 			// leaving the settings: typing goes there (§8 rule 6). Only the
 			// focus stack's: stacks restored in one frame would fight for it.

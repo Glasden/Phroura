@@ -28,6 +28,7 @@ func Window(c *ui.Context, m *Model) {
 	}
 	m.noteViewed()
 	syncSearch(c, m)
+	m.holdKeyboard(c)
 	m.RightFocused, m.RightHovered = false, false // the right island sets them
 	ui.Column(c).Fill().Background(t.Color.Base).Children(func() {
 		titleBar(c, t, m)

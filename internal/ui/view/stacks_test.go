@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/panes"
+	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/theme"
 	"phroura/internal/ui/uitest"
@@ -29,11 +30,15 @@ type stacksEnv struct {
 	// of the slots ever built it is, so that a slot built anew shows.
 	born  map[string]int
 	slots int
+	// opening holds the sessions with no PTY yet, and own whether a terminal element
+	// itself has the keyboard: Tester.Focused also says so of the slot around it.
+	opening map[string]bool
+	own     map[string]bool
 }
 
 func stacksWindow(t *testing.T, w, h int, l *panes.Layout, edit ...func(m *Model)) *stacksEnv {
 	t.Helper()
-	e := &stacksEnv{t: t, tx: locales.In("en"), born: map[string]int{}}
+	e := &stacksEnv{t: t, tx: locales.In("en"), born: map[string]int{}, own: map[string]bool{}}
 	e.m = &Model{Panes: widget.Panes{RightHidden: true}}
 	e.m.Do = func(a Action) { e.did = append(e.did, a) }
 	e.m.Terminal = e.terminal
@@ -57,11 +62,22 @@ func (e *stacksEnv) terminal(c *ui.Context, slot ui.Element, session string) ui.
 		e.slots++
 		return e.slots
 	})
+	if e.opening[session] {
+		return slot.Label("slot " + session)
+	}
 	var v ui.Element
 	slot.Label("slot " + session).Children(func() {
 		v = ui.Box(c).Fill().Label("term " + session).Focusable()
 	})
+	e.own[session] = v.Focused()
 	return v
+}
+
+// serverRename is what the controller does with a rename in a snapshot (applyTmux).
+func (e *stacksEnv) serverRename(old, name string) {
+	e.m.KeepKeyboard = true
+	e.m.RenameTab(old, name)
+	delete(e.m.Ended, name)
 }
 
 // columns is aa and bb beside cc, with the focus on the left, in stacks s1 and
@@ -1320,3 +1336,282 @@ func TestStatusBarSizeNeedsATerminal(t *testing.T) {
 }
 
 func (e *stacksEnv) holdsText(s string) bool { return slices.Contains(e.Texts(), s) }
+
+// A rename on the server is nobody's doing here, and an agent can do it at will
+// (invariant 4): the keyboard stays where the user left it. A terminal holding it
+// keeps it under the new name, and nothing else gets it: not the terminal of the
+// renamed session, not the one a kept tab leaves showing, not the next stack's.
+func TestRenameOnTheServerLeavesTheKeyboard(t *testing.T) {
+	const elsewhere = "elsewhere"
+	for _, tc := range []struct {
+		name     string
+		layout   func() *panes.Layout
+		ended    string // a kept tab, its stack's shown one
+		from     string // where the keyboard is: a terminal, or elsewhere
+		old, new string
+		want     string // who has the keyboard after
+		none     []string
+	}{
+		{name: "the shown session, the keyboard elsewhere", layout: columns,
+			from: elsewhere, old: "aa", new: "xx", want: elsewhere, none: []string{"xx", "cc"}},
+		{name: "the shown session, the keyboard in it", layout: columns,
+			from: "aa", old: "aa", new: "xx", want: "xx", none: []string{"cc"}},
+		{name: "a session beside it", layout: columns,
+			from: "aa", old: "cc", new: "xx", want: "aa", none: []string{"xx"}},
+		{name: "onto the focus stack's only tab, the keyboard elsewhere",
+			layout: func() *panes.Layout {
+				p := sideBySide("aa", "bb", "cc")
+				p.SetFocus(p.StackOf("bb").ID)
+				return p
+			},
+			ended: "bb", from: elsewhere, old: "aa", new: "bb", want: elsewhere, none: []string{"bb", "cc"}},
+		{name: "onto the focus stack's only tab, the keyboard on it",
+			layout: func() *panes.Layout {
+				p := sideBySide("aa", "bb", "cc")
+				p.SetFocus(p.StackOf("bb").ID)
+				return p
+			},
+			ended: "bb", from: "stand-in", old: "aa", new: "bb", none: []string{"bb", "cc"}},
+		{name: "onto a tab with another behind it, the keyboard elsewhere", layout: columns,
+			ended: "aa", from: elsewhere, old: "cc", new: "aa", want: elsewhere, none: []string{"aa", "bb"}},
+		{name: "no tree, the keyboard elsewhere", layout: func() *panes.Layout { return nil },
+			from: elsewhere, old: "aa", new: "xx", want: elsewhere, none: []string{"xx"}},
+		{name: "no tree, the keyboard in it", layout: func() *panes.Layout { return nil },
+			from: "aa", old: "aa", new: "xx", want: "xx"},
+		// The button is no terminal: what comes in its place is another session's.
+		{name: "onto a tab with another behind it, the keyboard on it", layout: columns,
+			ended: "aa", from: "stand-in", old: "cc", new: "aa", none: []string{"aa", "bb"}},
+		{name: "the tab behind takes its name, the keyboard on it", layout: columns,
+			ended: "aa", from: "stand-in", old: "bb", new: "aa", none: []string{"aa", "cc"}},
+		// The other stack goes, the tree with it, and the terminal is built anew
+		// alone in the window.
+		{name: "the last other stack goes, the keyboard in it",
+			layout: func() *panes.Layout { return sideBySide("aa", "cc") },
+			ended:  "cc", from: "aa", old: "aa", new: "cc", want: "cc"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := stacksWindow(t, 2560, 1392, tc.layout(), func(m *Model) {
+				if m.Layout == nil {
+					m.Mounted, m.Shown = []string{"aa", "bb"}, "aa"
+				}
+				if tc.ended != "" {
+					m.Ended = map[string]bool{tc.ended: true}
+				}
+			})
+			toggle := e.tx.TitleToggleSidebar()
+			if tc.from == elsewhere {
+				if err := e.Click(toggle); err != nil {
+					t.Fatal(err)
+				}
+				e.Frame()
+			}
+			switch tc.from {
+			case elsewhere:
+				if !e.Focused(toggle) {
+					t.Fatal("before: the control has no keyboard")
+				}
+			case "stand-in":
+				if !e.Focused(e.tx.TerminalReopen()) {
+					t.Fatal("before: the stand-in has no keyboard")
+				}
+			default:
+				if !e.Focused("term " + tc.from) {
+					t.Fatalf("before: term %s has no keyboard", tc.from)
+				}
+			}
+			e.serverRename(tc.old, tc.new)
+			e.Frame()
+			e.Frame()
+			e.Frame()
+			switch tc.want {
+			case "":
+			case elsewhere:
+				if !e.Focused(toggle) {
+					t.Error("the control lost the keyboard")
+				}
+			default:
+				if !e.Focused("term " + tc.want) {
+					t.Errorf("term %s lost the keyboard", tc.want)
+				}
+			}
+			for _, s := range tc.none {
+				if e.Focused("term " + s) {
+					t.Errorf("term %s took the keyboard", s)
+				}
+			}
+		})
+	}
+
+	// A click has mygo build twice in its frame, and a terminal born in the first
+	// still counts as born in the second.
+	t.Run("as a click lets go", func(t *testing.T) {
+		e := stacksWindow(t, 1440, 900, columns())
+		toggle := e.tx.TitleToggleSidebar()
+		r := e.where(toggle)
+		x, y := r.X+r.W/2, r.Y+r.H/2
+		e.Press(x, y)
+		e.Frame()
+		e.serverRename("aa", "xx")
+		e.Release(x, y)
+		e.Frame()
+		e.Frame()
+		if !e.Focused(toggle) || e.Focused("term xx") {
+			t.Errorf("control %v, term xx %v", e.Focused(toggle), e.Focused("term xx"))
+		}
+	})
+	// The user chooses another stack's session as a rename of a third comes in: that
+	// is still theirs, and nothing shows the keyboard the way later.
+	t.Run("the user's own move in the frame", func(t *testing.T) {
+		e := stacksWindow(t, 1440, 900, columns())
+		if err := e.Click(e.tx.TitleToggleSidebar()); err != nil {
+			t.Fatal(err)
+		}
+		e.Frame()
+		e.m.ShowTab("cc")
+		e.serverRename("bb", "xx")
+		e.Frame()
+		e.Frame()
+		if !e.Focused("term cc") {
+			t.Error("the rename took the user's move with it")
+		}
+	})
+	// Pressed on another stack before a build told of the rename: the keyboard is
+	// where the press put it, which is no reason for the renamed one to take it.
+	for _, ended := range []bool{false, true} {
+		name := "a press on another stack's terminal"
+		if ended {
+			name = "a press on another stack's button"
+		}
+		t.Run(name, func(t *testing.T) {
+			e := stacksWindow(t, 1440, 900, columns(), func(m *Model) {
+				if ended {
+					m.Ended = map[string]bool{"cc": true}
+				}
+			})
+			target := "term cc"
+			if ended {
+				target = e.tx.TerminalReopen()
+			}
+			r := e.where(target)
+			x, y := r.X+r.W/2, r.Y+r.H/2
+			e.serverRename("aa", "xx")
+			e.Press(x, y)
+			e.Release(x, y)
+			e.Frame()
+			e.Frame()
+			if e.Focused("term xx") || !e.Focused(target) || e.m.Layout.Focus != "s2" {
+				t.Errorf("term xx %v, %s %v, focus %s", e.Focused("term xx"), target, e.Focused(target), e.m.Layout.Focus)
+			}
+		})
+	}
+	// The left column builds before the center: letting go of a row in the build
+	// that tells of a rename is still the user's choosing a session.
+	t.Run("a row let go as another session is renamed", func(t *testing.T) {
+		e := stacksWindow(t, 1440, 900, columns(), func(m *Model) {
+			m.Groups = []Group{{Project: "p", Sessions: []widget.Session{{Name: "bb", Title: "row bb", Icon: icons.SquareTerminal}}}}
+		})
+		r := e.where("row bb")
+		x, y := r.X+r.W/2, r.Y+r.H/2
+		e.Press(x, y)
+		e.Frame()
+		e.serverRename("cc", "xx")
+		e.Release(x, y)
+		e.Frame()
+		e.Frame()
+		if e.m.Shown != "bb" || !e.Focused("term bb") {
+			t.Errorf("shown %q, term bb %v", e.m.Shown, e.Focused("term bb"))
+		}
+	})
+	// A terminal renamed with no PTY yet appears later: it stays without the keyboard,
+	// unless the user has sent it to the slot waiting for it since.
+	t.Run("opening, the keyboard elsewhere", func(t *testing.T) {
+		e := stacksWindow(t, 1440, 900, columns())
+		toggle := e.tx.TitleToggleSidebar()
+		if err := e.Click(toggle); err != nil {
+			t.Fatal(err)
+		}
+		e.Frame()
+		e.opening = map[string]bool{"xx": true}
+		e.serverRename("aa", "xx")
+		e.Frame()
+		e.Frame()
+		e.opening = nil
+		e.Frame()
+		e.Frame()
+		e.Frame()
+		if !e.Focused(toggle) || e.own["xx"] {
+			t.Errorf("control %v, term xx %v", e.Focused(toggle), e.own["xx"])
+		}
+	})
+	t.Run("opening, the user comes back to it", func(t *testing.T) {
+		e := stacksWindow(t, 1440, 900, columns())
+		if err := e.Click(e.tx.TitleToggleSidebar()); err != nil {
+			t.Fatal(err)
+		}
+		e.Frame()
+		e.opening = map[string]bool{"xx": true}
+		e.serverRename("aa", "xx")
+		e.Frame()
+		e.Frame()
+		e.m.FocusNextStack(1)
+		e.Frame()
+		e.Frame()
+		e.m.FocusNextStack(-1)
+		e.Frame()
+		e.Frame()
+		e.opening = nil
+		e.Frame()
+		e.Frame()
+		e.Frame()
+		if !e.own["xx"] {
+			t.Error("the keyboard stayed on the slot, where typing goes nowhere")
+		}
+	})
+	// The user's own rename, from the dialog: not the server's, and a focus stack going
+	// with the tab takes the keyboard to the next as closing it would.
+	t.Run("the user's own", func(t *testing.T) {
+		p := sideBySide("aa", "bb", "cc")
+		p.SetFocus(p.StackOf("bb").ID)
+		e := stacksWindow(t, 2560, 1392, p, func(m *Model) { m.Ended = map[string]bool{"bb": true} })
+		e.m.RenameTab("aa", "bb")
+		delete(e.m.Ended, "bb")
+		e.Frame()
+		e.Frame()
+		if e.m.Shown == "" || !e.Focused("term "+e.m.Shown) {
+			t.Errorf("shown %q has no keyboard", e.m.Shown)
+		}
+	})
+	// It holds for what the rename changed: what the user does next moves the
+	// keyboard as ever, and so does leaving the settings, where nothing was built.
+	t.Run("then the user moves it", func(t *testing.T) {
+		e := stacksWindow(t, 1440, 900, columns())
+		if err := e.Click(e.tx.TitleToggleSidebar()); err != nil {
+			t.Fatal(err)
+		}
+		e.Frame()
+		e.serverRename("aa", "xx")
+		e.Frame()
+		e.Frame()
+		e.m.FocusNextStack(1)
+		e.Frame()
+		e.Frame()
+		if !e.Focused("term cc") {
+			t.Error("the user's key did not bring the keyboard")
+		}
+	})
+	t.Run("in the settings", func(t *testing.T) {
+		e := stacksWindow(t, 1440, 900, columns())
+		e.m.Page = PageSettings
+		e.Frame()
+		e.Frame()
+		e.serverRename("aa", "xx")
+		e.Frame()
+		e.Frame()
+		e.m.Page = PageMain
+		e.Frame()
+		e.Frame()
+		if !e.Focused("term xx") {
+			t.Error("leaving the settings did not bring the keyboard")
+		}
+	})
+}

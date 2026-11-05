@@ -168,10 +168,14 @@ func TestPaneQueuedTerminalAttachesTheNewName(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		reconnect bool
+		to        string
 		want      string
 	}{
-		{"first connection", false, " new-session -A -s " + shellQuote("new")},
-		{"reconnection", true, " attach-session -t " + shellQuote("=new")},
+		{"first connection", false, "new", " new-session -A -s " + shellQuote("new")},
+		{"reconnection", true, "new", " attach-session -t " + shellQuote("=new")},
+		// Between the two passes of a snapshot: the name it had, not the stop.
+		{"first connection, on the way", false, renameStop + "old", " new-session -A -s " + shellQuote("old")},
+		{"reconnection, on the way", true, renameStop + "old", " attach-session -t " + shellQuote("=old")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			peer := newReconnectSSH(t)
@@ -180,7 +184,7 @@ func TestPaneQueuedTerminalAttachesTheNewName(t *testing.T) {
 			h.a.Start()
 			h.ready(t, nil, "one")
 			job := h.a.prepareTerminal(h.a.current, "old", "t_old", tc.reconnect)
-			h.a.renameView("old", "new")
+			h.a.renameView("old", tc.to)
 			job()
 			commands := peer.sent()
 			last := commands[len(commands)-1]
@@ -188,6 +192,29 @@ func TestPaneQueuedTerminalAttachesTheNewName(t *testing.T) {
 				t.Fatalf("ran %q, want %q in it", last, tc.want)
 			}
 		})
+	}
+}
+
+// A rename that comes in a snapshot is nobody's doing here: the keyboard stays for
+// the frame it shows in. The user's own, from the dialog, is theirs.
+func TestPaneSnapshotRenameKeepsTheKeyboard(t *testing.T) {
+	h := newHarness(t)
+	one := tmuxSession("one", "/p", 1)
+	h.a.tmux = &proto.TmuxSnapshot{Sessions: []proto.TmuxSession{one}}
+	h.a.applyTmux(proto.TmuxSnapshot{Sessions: []proto.TmuxSession{one}})
+	if h.a.m.KeepKeyboard {
+		t.Fatal("a snapshot with no rename held the keyboard")
+	}
+	two := one
+	two.Name = "two"
+	h.a.applyTmux(proto.TmuxSnapshot{Sessions: []proto.TmuxSession{two}})
+	if !h.a.m.KeepKeyboard {
+		t.Fatal("a rename in a snapshot may move the keyboard")
+	}
+	h.a.m.KeepKeyboard = false
+	h.a.renamed("two", "three")
+	if h.a.m.KeepKeyboard {
+		t.Fatal("the user's own rename held the keyboard")
 	}
 }
 
