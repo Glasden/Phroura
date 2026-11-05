@@ -1,0 +1,411 @@
+// Package panes models terminal stacks and their split tree without UI dependencies.
+package panes
+
+import (
+	"math"
+	"math/big"
+	"slices"
+	"strings"
+)
+
+const (
+	MinCols = 48
+	MinRows = 16
+)
+
+type Dir string
+
+const (
+	Row Dir = "row"
+	Col Dir = "col"
+)
+
+type Side int
+
+const (
+	Left Side = iota
+	Right
+	Top
+	Bottom
+)
+
+type Stack struct {
+	ID      string   `json:"id"`
+	Members []string `json:"members"`
+	Active  string   `json:"active"`
+}
+
+type Node struct {
+	Dir   Dir     `json:"dir,omitempty"`
+	Ratio float32 `json:"ratio,omitempty"`
+	A     *Node   `json:"a,omitempty"`
+	B     *Node   `json:"b,omitempty"`
+	Stack *Stack  `json:"stack,omitempty"`
+}
+
+type Layout struct {
+	Root  *Node  `json:"root"`
+	Focus string `json:"focus"`
+}
+
+func New(members []string, active string) *Layout {
+	s := &Stack{ID: "s1", Members: slices.Clone(members), Active: active}
+	if !slices.Contains(members, active) {
+		s.Active = ""
+		if len(members) > 0 {
+			s.Active = members[0]
+		}
+	}
+	return &Layout{Root: &Node{Stack: s}, Focus: s.ID}
+}
+
+func (l *Layout) Clone() *Layout {
+	if l == nil {
+		return nil
+	}
+	return &Layout{Root: cloneNode(l.Root), Focus: l.Focus}
+}
+
+func cloneNode(n *Node) *Node {
+	if n == nil {
+		return nil
+	}
+	out := *n
+	out.A, out.B = cloneNode(n.A), cloneNode(n.B)
+	if n.Stack != nil {
+		s := *n.Stack
+		s.Members = slices.Clone(s.Members)
+		out.Stack = &s
+	}
+	return &out
+}
+
+func Equal(a, b *Layout) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Focus == b.Focus && equalNodes(a.Root, b.Root)
+}
+
+func equalNodes(a, b *Node) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if a.Dir != b.Dir || a.Ratio != b.Ratio {
+		return false
+	}
+	if a.Stack == nil || b.Stack == nil {
+		if a.Stack != b.Stack {
+			return false
+		}
+	} else if a.Stack.ID != b.Stack.ID || a.Stack.Active != b.Stack.Active || !slices.Equal(a.Stack.Members, b.Stack.Members) {
+		return false
+	}
+	return equalNodes(a.A, b.A) && equalNodes(a.B, b.B)
+}
+
+func (l *Layout) Stacks() []*Stack {
+	if l == nil {
+		return nil
+	}
+	var out []*Stack
+	walk(l.Root, func(n *Node) { out = append(out, n.Stack) })
+	return out
+}
+
+func walk(n *Node, f func(*Node)) {
+	if n == nil {
+		return
+	}
+	if n.Stack != nil {
+		f(n)
+		return
+	}
+	walk(n.A, f)
+	walk(n.B, f)
+}
+
+func (l *Layout) Stack(id string) *Stack {
+	for _, s := range l.Stacks() {
+		if s.ID == id {
+			return s
+		}
+	}
+	return nil
+}
+
+func (l *Layout) StackOf(member string) *Stack {
+	for _, s := range l.Stacks() {
+		if slices.Contains(s.Members, member) {
+			return s
+		}
+	}
+	return nil
+}
+
+func (l *Layout) FocusStack() *Stack {
+	if l == nil {
+		return nil
+	}
+	return l.Stack(l.Focus)
+}
+
+func (l *Layout) Members() []string {
+	var out []string
+	for _, s := range l.Stacks() {
+		out = append(out, s.Members...)
+	}
+	return out
+}
+
+func (l *Layout) Visible() []string {
+	var out []string
+	for _, s := range l.Stacks() {
+		out = append(out, s.Active)
+	}
+	return out
+}
+
+func (l *Layout) Single() bool { return l != nil && l.Root != nil && l.Root.Stack != nil }
+
+func (l *Layout) Open(name string) {
+	if l == nil {
+		return
+	}
+	if s := l.StackOf(name); s != nil {
+		l.Activate(s.ID, name)
+		return
+	}
+	s := l.FocusStack()
+	if s == nil {
+		stacks := l.Stacks()
+		if len(stacks) == 0 {
+			*l = *New([]string{name}, name)
+			return
+		}
+		s = stacks[0]
+	}
+	s.Members = append(s.Members, name)
+	s.Active, l.Focus = name, s.ID
+}
+
+func (l *Layout) Activate(stackID, name string) bool {
+	s := l.Stack(stackID)
+	if s == nil || !slices.Contains(s.Members, name) {
+		return false
+	}
+	s.Active, l.Focus = name, s.ID
+	return true
+}
+
+func (l *Layout) SetFocus(stackID string) bool {
+	if l.Stack(stackID) == nil {
+		return false
+	}
+	l.Focus = stackID
+	return true
+}
+
+func (l *Layout) Close(name string) bool {
+	s := l.StackOf(name)
+	if s == nil {
+		return false
+	}
+	i := slices.Index(s.Members, name)
+	s.Members = slices.Delete(s.Members, i, i+1)
+	if len(s.Members) == 0 {
+		var nearest string
+		l.Root, nearest = removeLeaf(l.Root, s.ID)
+		if l.Focus == s.ID {
+			l.Focus = nearest
+		}
+	} else if s.Active == name {
+		s.Active = s.Members[min(i, len(s.Members)-1)]
+	}
+	return true
+}
+
+// removeLeaf returns the surviving subtree and the nearest stack to the removed leaf.
+func removeLeaf(n *Node, id string) (*Node, string) {
+	if n == nil {
+		return nil, ""
+	}
+	if n.Stack != nil {
+		if n.Stack.ID == id {
+			return nil, ""
+		}
+		return n, ""
+	}
+	a, nearest := removeLeaf(n.A, id)
+	if a == nil {
+		return n.B, edgeStack(n.B, false)
+	}
+	n.A = a
+	b, other := removeLeaf(n.B, id)
+	if b == nil {
+		return n.A, edgeStack(n.A, true)
+	}
+	n.B = b
+	if nearest == "" {
+		nearest = other
+	}
+	return n, nearest
+}
+
+func edgeStack(n *Node, last bool) string {
+	if n == nil {
+		return ""
+	}
+	if n.Stack != nil {
+		return n.Stack.ID
+	}
+	if last {
+		return edgeStack(n.B, last)
+	}
+	return edgeStack(n.A, last)
+}
+
+func (l *Layout) Reorder(stackID string, from, to int) {
+	s := l.Stack(stackID)
+	if s == nil || from < 0 || from >= len(s.Members) || to < 0 || to > len(s.Members) || to == from || to == from+1 {
+		return
+	}
+	name := s.Members[from]
+	s.Members = slices.Delete(s.Members, from, from+1)
+	if to > from {
+		to--
+	}
+	s.Members = slices.Insert(s.Members, to, name)
+}
+
+func (l *Layout) Move(name, stackID string, at int) bool {
+	source, target := l.StackOf(name), l.Stack(stackID)
+	if source == nil || target == nil {
+		return false
+	}
+	at = max(0, min(at, len(target.Members)))
+	if source == target {
+		l.Reorder(stackID, slices.Index(source.Members, name), at)
+	} else {
+		l.Close(name)
+		target.Members = slices.Insert(target.Members, at, name)
+	}
+	target.Active, l.Focus = name, stackID
+	return true
+}
+
+func (l *Layout) Split(name, stackID string, side Side) (string, bool) {
+	source, target := l.StackOf(name), l.Stack(stackID)
+	if source == nil || target == nil || side < Left || side > Bottom || source == target && len(source.Members) == 1 {
+		return "", false
+	}
+	id := l.nextID().next()
+	l.Close(name)
+	fresh := &Node{Stack: &Stack{ID: id, Members: []string{name}, Active: name}}
+	walk(l.Root, func(n *Node) {
+		if n.Stack != target {
+			return
+		}
+		old := *n
+		a, b := &old, fresh
+		if side == Left || side == Top {
+			a, b = b, a
+		}
+		dir := Row
+		if side == Top || side == Bottom {
+			dir = Col
+		}
+		*n = Node{Dir: dir, Ratio: .5, A: a, B: b}
+	})
+	l.Focus = id
+	return id, true
+}
+
+// Decimal IDs cannot wrap or reuse a live ID, even when restored from a file.
+type idSequence struct{ value big.Int }
+
+func (l *Layout) nextID() *idSequence {
+	seq := &idSequence{}
+	for _, s := range l.Stacks() {
+		digits, ok := strings.CutPrefix(s.ID, "s")
+		if !ok || digits == "" || strings.ContainsFunc(digits, func(r rune) bool { return r < '0' || r > '9' }) {
+			continue
+		}
+		var n big.Int
+		if _, ok := n.SetString(digits, 10); ok && n.Cmp(&seq.value) > 0 {
+			seq.value.Set(&n)
+		}
+	}
+	return seq
+}
+
+func (s *idSequence) next() string {
+	s.value.Add(&s.value, big.NewInt(1))
+	return "s" + s.value.String()
+}
+
+func (l *Layout) Rename(old, name string) {
+	for _, s := range l.Stacks() {
+		for i, member := range s.Members {
+			if member == old {
+				s.Members[i] = name
+			}
+		}
+		if s.Active == old {
+			s.Active = name
+		}
+	}
+}
+
+func (l *Layout) Tile(stackID string) bool {
+	s := l.Stack(stackID)
+	if s == nil || len(s.Members) < 2 {
+		return false
+	}
+	seq := l.nextID()
+	cols := int(math.Ceil(math.Sqrt(float64(len(s.Members)))))
+	var rows []*Node
+	for start := 0; start < len(s.Members); start += cols {
+		var cells []*Node
+		for i := start; i < min(start+cols, len(s.Members)); i++ {
+			id := s.ID
+			if i > 0 {
+				id = seq.next()
+			}
+			name := s.Members[i]
+			cells = append(cells, &Node{Stack: &Stack{ID: id, Members: []string{name}, Active: name}})
+			if name == s.Active {
+				l.Focus = id
+			}
+		}
+		rows = append(rows, divide(Row, cells))
+	}
+	fresh := divide(Col, rows)
+	walk(l.Root, func(n *Node) {
+		if n.Stack == s {
+			*n = *fresh
+		}
+	})
+	return true
+}
+
+func divide(dir Dir, nodes []*Node) *Node {
+	if len(nodes) == 1 {
+		return nodes[0]
+	}
+	return &Node{Dir: dir, Ratio: 1 / float32(len(nodes)), A: nodes[0], B: divide(dir, nodes[1:])}
+}
+
+func (l *Layout) NextFocus(delta int) string {
+	stacks := l.Stacks()
+	if len(stacks) == 0 {
+		return ""
+	}
+	i := slices.IndexFunc(stacks, func(s *Stack) bool { return s.ID == l.Focus })
+	if i < 0 {
+		i = 0
+	}
+	i = (i + delta%len(stacks) + len(stacks)) % len(stacks)
+	l.Focus = stacks[i].ID
+	return l.Focus
+}

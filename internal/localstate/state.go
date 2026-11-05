@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"phroura/internal/panes"
 )
 
 // Host is a host the terminal connected to. Targets that differ only in
@@ -45,9 +47,19 @@ type Layout struct {
 
 // Tabs are a host's terminal tabs as the window last had them (DESIGN
 // §9.14): its tmux sessions in the tab bar's order and the one shown.
+// Panes optionally groups them; Shown remains the focused stack's active member
+// so older versions can restore that member without understanding the tree.
 type Tabs struct {
-	Sessions []string `json:"sessions"`
-	Shown    string   `json:"shown,omitempty"`
+	Sessions []string      `json:"sessions"`
+	Shown    string        `json:"shown,omitempty"`
+	Panes    *panes.Layout `json:"panes,omitempty"`
+}
+
+// Keep pane decoding separate so a malformed tree cannot discard terminal tabs.
+type diskTabs struct {
+	Sessions []string        `json:"sessions"`
+	Shown    string          `json:"shown,omitempty"`
+	Panes    json.RawMessage `json:"panes,omitempty"`
 }
 
 // MaxRecent bounds the list.
@@ -195,11 +207,15 @@ func (s *State) decode(data []byte) error {
 		}
 	}
 	if raw, ok := fields["hostTabs"]; ok {
-		var entries map[string]Tabs
+		var entries map[string]json.RawMessage
 		if json.Unmarshal(raw, &entries) == nil {
 			keys := slices.Sorted(maps.Keys(entries))
 			for _, key := range keys {
-				t, ok := cleanTabs(entries[key])
+				var entry diskTabs
+				if json.Unmarshal(entries[key], &entry) != nil {
+					continue
+				}
+				t, ok := cleanTabs(Tabs{Sessions: entry.Sessions, Shown: entry.Shown, Panes: panes.Decode(entry.Panes)})
 				if !validTarget(key) || !ok {
 					continue
 				}
@@ -344,6 +360,7 @@ func (s *State) Tabs(target string) Tabs {
 	defer s.mu.Unlock()
 	t := s.tabs[setupKey(target)]
 	t.Sessions = slices.Clone(t.Sessions)
+	t.Panes = t.Panes.Clone()
 	return t
 }
 
@@ -358,7 +375,7 @@ func (s *State) SetTabs(target string, t Tabs) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := setupKey(target)
-	if old, ok := s.tabs[key]; ok && slices.Equal(old.Sessions, t.Sessions) && old.Shown == t.Shown {
+	if old, ok := s.tabs[key]; ok && slices.Equal(old.Sessions, t.Sessions) && old.Shown == t.Shown && panes.Equal(old.Panes, t.Panes) {
 		return
 	}
 	tabs := maps.Clone(s.tabs)
@@ -393,16 +410,26 @@ func cleanTabs(t Tabs) (Tabs, bool) {
 	ok := true
 	var out Tabs
 	for _, name := range t.Sessions {
-		if !validSession(name) || slices.Contains(out.Sessions, name) || len(out.Sessions) == MaxTabs {
+		if !validSession(name) || slices.Contains(out.Sessions, name) {
 			ok = false
+			continue
+		}
+		if len(out.Sessions) == MaxTabs {
 			continue
 		}
 		out.Sessions = append(out.Sessions, name)
 	}
 	if slices.Contains(out.Sessions, t.Shown) {
 		out.Shown = t.Shown
-	} else if t.Shown != "" {
+	} else if t.Shown != "" && !slices.Contains(t.Sessions, t.Shown) {
 		ok = false
+	}
+	out.Panes = t.Panes.Clean(func(name string) bool { return slices.Contains(out.Sessions, name) })
+	if out.Panes != nil {
+		out.Shown = out.Panes.FocusStack().Active
+	}
+	if out.Panes.Single() {
+		out.Panes = nil
 	}
 	return out, ok
 }
