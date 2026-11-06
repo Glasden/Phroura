@@ -1,1 +1,9 @@
-{"main": "./cmd/phroura", "i18n": {"dir": "internal/ui/locales", "source": "en"}}
+{
+  "name": "phroura",
+  "identifier": "io.github.glasden.phroura",
+  "version": "0.1.0",
+  "icon": "internal/ui/appicon/icon.png",
+  "main": "./cmd/phroura",
+  "i18n": {"dir": "internal/ui/locales", "source": "en"},
+  "windows": {"displayName": "Phroura"}
+}

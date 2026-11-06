@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"os"
 	"testing"
 	"unicode/utf16"
 )
@@ -112,6 +113,18 @@ func TestIconResource(t *testing.T) {
 			t.Errorf("no error for the group %v", short)
 		}
 	}
+	// The installer's icon, the "icon" of mygo.json, is the exe's at rest.
+	installer, err := os.ReadFile("../../internal/ui/appicon/icon.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	largest, err := groupIconID(resource(rtGroupIcon, 1), 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(installer, resource(rtIcon, uint32(largest))) {
+		t.Error("internal/ui/appicon/icon.png is not the idle icon at 256 px: run scripts/appicon/build.py")
+	}
 	// Between the two only the flame, in the right half, changes, from
 	// gray to the kiln's red: group 1 is what the window shows at rest.
 	for i, size := range sizes {
@@ -144,7 +157,7 @@ func TestIconResource(t *testing.T) {
 	}
 
 	// The name Windows shows as the source of notifications, and no sign of
-	// a `mygo build` app, which is the identifier.
+	// a `mygo build` app, which is the identifier: go build links this too.
 	version := resource(rtVersion, 1)
 	if int(le.Uint16(version)) != len(version) {
 		t.Errorf("version info of %d bytes says %d", len(version), le.Uint16(version))

@@ -34,6 +34,7 @@ import (
 	"phroura/internal/ui/theme"
 	"phroura/internal/ui/view"
 	"phroura/internal/ui/widget"
+	"phroura/internal/version"
 )
 
 // teardownTimeout bounds the cleanup after the window closes: channel A's
@@ -68,6 +69,7 @@ func main() {
 		// and MultiWriter stops at the first writer that fails.
 		log.SetOutput(io.MultiWriter(f, os.Stderr))
 	}
+	log.Printf("phroura %s", version.Version)
 	if *dataDir != "" {
 		if err := useDataDir(*dataDir); err != nil {
 			log.Fatal(err)

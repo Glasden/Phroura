@@ -3,6 +3,7 @@
 // invariant 2), so one value serves both.
 package version
 
-// Version is the software version. Release builds set it with
-// -ldflags "-X phroura/internal/version.Version=…".
-var Version = "0.1.0-dev"
+// Version is the software version. Release builds set it to the version in
+// mygo.json with -ldflags "-X phroura/internal/version.Version=…"
+// (scripts/build-release.sh).
+var Version = "dev"

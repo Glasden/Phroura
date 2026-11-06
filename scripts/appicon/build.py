@@ -13,11 +13,15 @@ taskbar button then is group 3 (cmd/phroura/icon_windows.go).
 
 The object also holds version information, for the name Windows shows as the
 source of the app's notifications. Its version is 0.0.0.0: the object is
-checked in, and the real one comes with each build (scripts/build-windows.sh).
-The strings still say it, as .NET's FileVersionInfo reads no string of a table
-without FileVersion. It leaves out mygo's identifier too, and the manifest
-`mygo build` would add: the exe is built with go build, and mygo takes the
-identifier as the sign of a `mygo build` app.
+checked in, and the real one comes with each build (scripts/build-windows.sh,
+scripts/build-release.sh). The strings still say it, as .NET's FileVersionInfo
+reads no string of a table without FileVersion. It leaves out mygo's identifier
+too, and the manifest `mygo build` would add: go build links the object as well,
+and mygo takes the identifier as the sign of a `mygo build` app, which release
+builds tell it with their linker flags instead (ADR-0022).
+
+The idle icon at 256 px also goes into internal/ui/appicon/icon.png, the icon
+of the installer (the "icon" of mygo.json).
 
 Needs CairoSVG at the version below, and the cairo library:
 
@@ -38,7 +42,8 @@ CAIROSVG_VERSION = "2.9.1"
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "internal/ui/appicon"
 OUT = ROOT / "cmd/phroura/rsrc_windows_amd64.syso"
-SIZES = (16, 24, 32, 48, 64, 128, 256)
+INSTALLER_ICON = SRC / "icon.png"
+SIZES =(16, 24, 32, 48, 64, 128, 256)
 # A badge is a small icon at any scale: 16 at 100%, 32 at 200%.
 ICON_GROUPS = {1: ("idle", SIZES), 2: ("lit", SIZES), 3: ("badge", (16, 20, 24, 32))}
 VERSION_STRINGS = {
@@ -212,8 +217,11 @@ def main():
         res[RT_GROUP_ICON][group] = icon_group(images, first_id)
         res[RT_ICON].update({first_id + i: png for i, (_, png) in enumerate(images)})
         print(f"group {group}, {stem}: " + ", ".join(f"{s}px {len(p)} B" for s, p in images))
+        if stem == "idle":
+            INSTALLER_ICON.write_bytes(dict(images)[256])
     OUT.write_bytes(resource_object(res))
     print(f"wrote {OUT.relative_to(ROOT)}: {OUT.stat().st_size} B")
+    print(f"wrote {INSTALLER_ICON.relative_to(ROOT)}: {INSTALLER_ICON.stat().st_size} B")
 
 
 if __name__ == "__main__":
