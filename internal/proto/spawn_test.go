@@ -22,7 +22,7 @@ func TestSpawnVectors(t *testing.T) {
 		{`{"presets":[{"name":"default","kind":"codex","mode":"tui","level":"confirm","description":""},{"name":"impl","kind":"codex","mode":"exec","level":"auto","description":"实现任务"}]}`, &AgentPresetsResult{}},
 		{`{"cwd":"/home/u/wt/auth/../auth","parentCwd":"/home/u/proj"}`, &AgentCheckCwdParams{}},
 		{`{"cwd":"/home/u/wt/auth","sameRepo":true,"worktree":"/home/u/wt/auth","sessions":["ph-proj-2"]}`, &AgentCheckCwdResult{}},
-		{`{"id":"sp_1a2b","session":"ph-auth-1","cwd":"/home/u/wt/auth","kind":"codex","preset":"impl","mode":"exec","input":"codex exec --skip-git-repo-check -o \"$PHROURA_RESULT_FILE\" - < \"$PHROURA_PROMPT_FILE\"","prompt":"实现登录接口…","system":"只改列出的文件。","parent":"$3","parentCreated":"2026-11-04T09:00:00Z","parentName":"ph-web-1","parentSocket":"/tmp/tmux-1000/default","resume":"8f3c2a","name":"auth","cols":120,"rows":40}`, &AgentLaunchParams{}},
+		{`{"id":"sp_1a2b","session":"ph-auth-1","cwd":"/home/u/wt/auth","kind":"codex","preset":"impl","mode":"exec","input":"codex exec --skip-git-repo-check -o \"$PHROURA_RESULT_FILE\" - < \"$PHROURA_PROMPT_FILE\"","prompt":"实现登录接口…","system":"只改列出的文件。","parent":"$3","parentName":"ph-web-1","parentSocket":"/tmp/tmux-1000/default","resume":"8f3c2a","name":"auth","cols":120,"rows":40}`, &AgentLaunchParams{}},
 		{`{"id":"sp_1a2b","session":"ph-auth-1","tmuxId":"$7","created":"2026-11-04T10:00:00Z"}`, &AgentLaunchResult{}},
 		{`{"id":"sp_1a2b","parent":"$3","name":"auth","preset":"impl","state":"starting","reason":"no_signal"}`, &TmuxSpawn{}},
 		{`{"e":"1a2b3c","at":"2026-11-04T10:00:03Z","via":"hook","event":"Stop","state":"idle","turnEnd":true,"sessionId":"01a1","turnId":"01a1","transcript":"/home/u/.codex/sessions/x.jsonl","reply":true}`, &SpawnEvent{}},
@@ -149,7 +149,7 @@ func TestAgentSpawnValidate(t *testing.T) {
 func TestAgentLaunchValidate(t *testing.T) {
 	good := func() *AgentLaunchParams {
 		return &AgentLaunchParams{ID: "sp_0123456789abcdef", Session: "ph-auth-1", CWD: "/home/u/wt", Kind: AgentCodex, Preset: "impl", Mode: SpawnModeExec,
-			Input: "codex exec -", Prompt: "p", Parent: "$3", ParentCreated: "2026-11-04T09:00:00Z", ParentName: "ph-web-1", ParentSocket: "/tmp/tmux-1000/default", Name: "auth"}
+			Input: "codex exec -", Prompt: "p", Parent: "$3", ParentName: "ph-web-1", ParentSocket: "/tmp/tmux-1000/default", Name: "auth"}
 	}
 	if e := good().Validate(); e != nil {
 		t.Fatal(e)
@@ -168,7 +168,6 @@ func TestAgentLaunchValidate(t *testing.T) {
 		"no input":      func(p *AgentLaunchParams) { p.Input = "" },
 		"two lines":     func(p *AgentLaunchParams) { p.Input = "a\nb" },
 		"parent":        func(p *AgentLaunchParams) { p.Parent = "3" },
-		"created":       func(p *AgentLaunchParams) { p.ParentCreated = "" },
 		"parent name":   func(p *AgentLaunchParams) { p.ParentName = "" },
 		"socket":        func(p *AgentLaunchParams) { p.ParentSocket = "tmux" },
 		"resume":        func(p *AgentLaunchParams) { p.Resume = "$(x)" },

@@ -263,7 +263,7 @@ func (s *serveState) launchSpawn(ctx context.Context, p proto.AgentLaunchParams)
 		return nil, proto.Errorf(proto.CodeInternalError, "spawn identity is invalid")
 	}
 	created := time.Unix(seconds, 0).UTC().Format(time.RFC3339)
-	meta := proto.SpawnMeta{ID: p.ID, Kind: p.Kind, Preset: p.Preset, Mode: p.Mode, Parent: p.Parent, ParentCreated: p.ParentCreated, ParentSocket: p.ParentSocket, Resume: p.Resume, Name: p.Name, Session: p.Session, TmuxID: tmuxID, Socket: first[3], Created: created, CWD: p.CWD, ServerPid: serverPid, ServerStart: spawnServerStart(s.cli.env, serverPid)}
+	meta := proto.SpawnMeta{ID: p.ID, Kind: p.Kind, Preset: p.Preset, Mode: p.Mode, Parent: p.Parent, ParentSocket: p.ParentSocket, Resume: p.Resume, Name: p.Name, Session: p.Session, TmuxID: tmuxID, Socket: first[3], Created: created, CWD: p.CWD, ServerPid: serverPid, ServerStart: spawnServerStart(s.cli.env, serverPid)}
 	if e = spawnWriteJSON(dir, proto.SpawnMetaFile, meta); e != nil {
 		return nil, proto.Errorf(proto.CodeInternalError, "spawn metadata could not be written")
 	}

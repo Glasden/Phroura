@@ -297,23 +297,22 @@ type AgentCheckCwdResult struct {
 // AgentLaunchParams are the params of agent.launch (§6.12). Input comes from
 // the terminal's own settings, never from an agent.
 type AgentLaunchParams struct {
-	ID            string `json:"id"`
-	Session       string `json:"session"`
-	CWD           string `json:"cwd"`
-	Kind          string `json:"kind"`
-	Preset        string `json:"preset"`
-	Mode          string `json:"mode"`
-	Input         string `json:"input"`
-	Prompt        string `json:"prompt"`
-	System        string `json:"system,omitempty"`
-	Parent        string `json:"parent"`
-	ParentCreated string `json:"parentCreated"`
-	ParentName    string `json:"parentName"`
-	ParentSocket  string `json:"parentSocket"`
-	Resume        string `json:"resume,omitempty"`
-	Name          string `json:"name"`
-	Cols          int    `json:"cols,omitempty"`
-	Rows          int    `json:"rows,omitempty"`
+	ID           string `json:"id"`
+	Session      string `json:"session"`
+	CWD          string `json:"cwd"`
+	Kind         string `json:"kind"`
+	Preset       string `json:"preset"`
+	Mode         string `json:"mode"`
+	Input        string `json:"input"`
+	Prompt       string `json:"prompt"`
+	System       string `json:"system,omitempty"`
+	Parent       string `json:"parent"`
+	ParentName   string `json:"parentName"`
+	ParentSocket string `json:"parentSocket"`
+	Resume       string `json:"resume,omitempty"`
+	Name         string `json:"name"`
+	Cols         int    `json:"cols,omitempty"`
+	Rows         int    `json:"rows,omitempty"`
 }
 
 // Validate checks the params as serve must. It does not look at the server:
@@ -341,8 +340,6 @@ func (p *AgentLaunchParams) Validate() *Error {
 		return Errorf(CodeInvalidParams, "system must be UTF-8 without NUL")
 	case !ValidTmuxSessionID(p.Parent):
 		return Errorf(CodeInvalidParams, "parent is not a tmux session's ID")
-	case p.ParentCreated == "":
-		return Errorf(CodeInvalidParams, "parentCreated is required")
 	case !validTarget(p.ParentName):
 		return Errorf(CodeInvalidParams, "parentName must be a tmux session's name")
 	case p.ParentSocket != "" && !validAbsolutePath(p.ParentSocket):
@@ -384,20 +381,19 @@ func SpawnRunning(state string) bool {
 
 // SpawnMeta is meta.json (§6.12), written once by serve.
 type SpawnMeta struct {
-	ID            string `json:"id"`
-	Kind          string `json:"kind"`
-	Preset        string `json:"preset"`
-	Mode          string `json:"mode"`
-	Parent        string `json:"parent"`
-	ParentCreated string `json:"parentCreated"`
-	ParentSocket  string `json:"parentSocket"`
-	Resume        string `json:"resume,omitempty"`
-	Name          string `json:"name"`
-	Session       string `json:"session"`
-	TmuxID        string `json:"tmuxId"`
-	Socket        string `json:"socket"`
-	Created       string `json:"created"`
-	CWD           string `json:"cwd"`
+	ID           string `json:"id"`
+	Kind         string `json:"kind"`
+	Preset       string `json:"preset"`
+	Mode         string `json:"mode"`
+	Parent       string `json:"parent"`
+	ParentSocket string `json:"parentSocket"`
+	Resume       string `json:"resume,omitempty"`
+	Name         string `json:"name"`
+	Session      string `json:"session"`
+	TmuxID       string `json:"tmuxId"`
+	Socket       string `json:"socket"`
+	Created      string `json:"created"`
+	CWD          string `json:"cwd"`
 	// ServerPid and ServerStart identify the tmux server the parent and the
 	// child share (§6.12). Directories from before them have neither; ServerStart
 	// is also empty when serve could not read it.

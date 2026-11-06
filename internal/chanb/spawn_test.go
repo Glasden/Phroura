@@ -52,7 +52,7 @@ func TestSpawnRPCs(t *testing.T) {
 	if err != nil || !result.SameRepo || result.Worktree != p.ParentCWD || !reflect.DeepEqual(receive(t, checks), p) {
 		t.Fatal("checkCwd changed params or result")
 	}
-	launch := proto.AgentLaunchParams{ID: "sp_0123456789abcdef", Session: "ph-work-1", Prompt: "SPAWN_PROMPT_SENTINEL", Input: "LOCAL_COMMAND_SENTINEL", CWD: p.CWD, Parent: "$3", ParentCreated: "2026-11-04T09:00:00Z", ParentSocket: "/tmp/tmux/default"}
+	launch := proto.AgentLaunchParams{ID: "sp_0123456789abcdef", Session: "ph-work-1", Prompt: "SPAWN_PROMPT_SENTINEL", Input: "LOCAL_COMMAND_SENTINEL", CWD: p.CWD, Parent: "$3", ParentSocket: "/tmp/tmux/default"}
 	launched, err := c.AgentLaunch(ctx, launch)
 	if err != nil || launched.ID != launch.ID || launched.TmuxID != "$7" || !reflect.DeepEqual(receive(t, launches), launch) {
 		t.Fatal("launch changed params or result")

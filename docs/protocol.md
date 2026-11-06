@@ -1153,7 +1153,6 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
   "prompt": "实现登录接口…",
   "system": "只改列出的文件。",         // 可选，≤ 64 KiB，写进 system.md（ADR-0018）；已按这个 agent 要求的形式编码
   "parent": "$3",                      // 父会话的 tmux session ID
-  "parentCreated": "2026-11-04T09:00:00Z",  // 取自快照，只作记录；认父会话不用它，见下面的"父会话"
   "parentName": "ph-web-1",
   "parentSocket": "/tmp/tmux-1000/default",
   "resume": "8f3c2a…",                 // 可选，续接的 agent 会话；agentSessionId 的初值
@@ -1179,7 +1178,7 @@ serve 依次做：
 
 ```
 ~/.phroura/spawn/<id>/
-  meta.json       serve 写，之后不变：id、kind、preset、mode、parent、parentCreated、parentSocket、resume、name、session、tmuxId、socket、created、cwd、serverPid、serverStart
+  meta.json       serve 写，之后不变：id、kind、preset、mode、parent、parentSocket、resume、name、session、tmuxId、socket、created、cwd、serverPid、serverStart
   prompt.md       serve 写；__spawn exited 时删除
   system.md       serve 写，只在 agent.launch 带 system 时有；__spawn exited 时删除
   events.ndjson   __spawn 和 hook 追加，每行小于 4 KiB，O_APPEND；见下

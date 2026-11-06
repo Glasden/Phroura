@@ -216,7 +216,7 @@ func TestSpawnBatchPrivateAndLocalCommands(t *testing.T) {
 		t.Fatal("spawn granted always allow")
 	}
 	launches := f.launches()
-	if len(launches) != 2 || launches[0].Session == launches[1].Session || launches[0].Input != "local-command" || launches[0].Parent != "$3" || launches[0].ParentSocket != "/tmp/tmux-1000/default" || launches[0].ParentCreated == "" {
+	if len(launches) != 2 || launches[0].Session == launches[1].Session || launches[0].Input != "local-command" || launches[0].Parent != "$3" || launches[0].ParentSocket != "/tmp/tmux-1000/default" {
 		t.Fatal("launch did not use local command and verified identity")
 	}
 	b, _ := json.Marshal(result)

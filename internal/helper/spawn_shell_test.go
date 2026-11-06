@@ -39,7 +39,7 @@ func spawnTestLaunch(t *testing.T, e Env, runner tmuxRunner, home, input string)
 		t.Fatal("missing parent")
 	}
 	s := spawnTestState(e, runner)
-	p := proto.AgentLaunchParams{ID: testSpawnID, Session: "ph-child", CWD: home, Kind: proto.AgentCodex, Preset: "exec", Mode: "exec", Input: input, Prompt: "private-prompt-sentinel", Parent: parent.ID, ParentCreated: parent.Created, ParentName: parent.Name, ParentSocket: runner.socket, Name: "auth", Cols: 80, Rows: 24}
+	p := proto.AgentLaunchParams{ID: testSpawnID, Session: "ph-child", CWD: home, Kind: proto.AgentCodex, Preset: "exec", Mode: "exec", Input: input, Prompt: "private-prompt-sentinel", Parent: parent.ID, ParentName: parent.Name, ParentSocket: runner.socket, Name: "auth", Cols: 80, Rows: 24}
 	if err := p.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -461,7 +461,7 @@ func TestSpawnLaunchRefusesAMovedDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := spawnTestState(e, runner)
-	p := proto.AgentLaunchParams{ID: testSpawnID, Session: "ph-child", CWD: checked, Kind: proto.AgentCodex, Preset: "exec", Mode: "exec", Input: "true", Prompt: "task", Parent: parent.ID, ParentCreated: parent.Created, ParentName: parent.Name, ParentSocket: runner.socket, Name: "auth"}
+	p := proto.AgentLaunchParams{ID: testSpawnID, Session: "ph-child", CWD: checked, Kind: proto.AgentCodex, Preset: "exec", Mode: "exec", Input: "true", Prompt: "task", Parent: parent.ID, ParentName: parent.Name, ParentSocket: runner.socket, Name: "auth"}
 	if err := p.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -521,7 +521,7 @@ func TestSpawnRealTUIJoinSurvivesClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := spawnTestState(e, runner)
-	p := proto.AgentLaunchParams{ID: testSpawnID, Session: "ph-fake-child", Kind: "fakeagent", Preset: "default", Mode: proto.SpawnModeTUI, Input: shellQuote(helper) + " fake-tui", CWD: home, Prompt: "fake TUI task", Parent: parent.ID, ParentCreated: parent.Created, ParentName: parent.Name, ParentSocket: runner.socket, Name: "fake"}
+	p := proto.AgentLaunchParams{ID: testSpawnID, Session: "ph-fake-child", Kind: "fakeagent", Preset: "default", Mode: proto.SpawnModeTUI, Input: shellQuote(helper) + " fake-tui", CWD: home, Prompt: "fake TUI task", Parent: parent.ID, ParentName: parent.Name, ParentSocket: runner.socket, Name: "fake"}
 	if err := p.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -659,7 +659,7 @@ func TestSpawnLaunchSystemFileAndOptions(t *testing.T) {
 				return lookup(name)
 			}
 			runner.env = e
-			p := proto.AgentLaunchParams{ID: testSpawnID, Session: "ph-child", CWD: home, Kind: proto.AgentCodex, Preset: "impl", Mode: proto.SpawnModeExec, Input: "true", Prompt: "task", System: system, Parent: "$0", ParentName: "ph-parent", ParentCreated: "2026-11-04T09:00:00Z", Name: "auth"}
+			p := proto.AgentLaunchParams{ID: testSpawnID, Session: "ph-child", CWD: home, Kind: proto.AgentCodex, Preset: "impl", Mode: proto.SpawnModeExec, Input: "true", Prompt: "task", System: system, Parent: "$0", ParentName: "ph-parent", Name: "auth"}
 			if _, err := spawnTestState(e, runner).launchSpawn(context.Background(), p); err != nil {
 				t.Fatal(err)
 			}

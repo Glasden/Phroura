@@ -312,7 +312,7 @@ func (s *SpawnState) reserve(parent spawnParent, owner *proto.SessionInfo, rows 
 		taken[session] = true
 
 		params[i] = proto.AgentLaunchParams{ID: ids[i], Session: session, CWD: row.CWD, Kind: row.Kind, Preset: row.Preset,
-			Mode: row.Mode, Input: row.Command, Prompt: row.Prompt, System: row.SystemPayload, Parent: parent.ID, ParentCreated: parent.Created, ParentSocket: parent.Socket,
+			Mode: row.Mode, Input: row.Command, Prompt: row.Prompt, System: row.SystemPayload, Parent: parent.ID, ParentSocket: parent.Socket,
 			ParentName: current.Name, Resume: row.Resume, Name: row.Name}
 		if err := params[i].Validate(); err != nil {
 			return nil, err
