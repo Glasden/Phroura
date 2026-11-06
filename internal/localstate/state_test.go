@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -136,6 +137,9 @@ func TestRoundTrip(t *testing.T) {
 	wantHosts(t, diskHosts(t, path), want)
 	wantHosts(t, openState(t, path).Recent(), want)
 	wantFiles(t, dir, "state.json")
+	if runtime.GOOS == "windows" {
+		return // no permission bits there
+	}
 	for _, entry := range []struct {
 		path string
 		mode os.FileMode

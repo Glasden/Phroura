@@ -239,8 +239,13 @@ func TestIntegration(t *testing.T) {
 	// the private tmux server lists the session, and a project's one-click
 	// button makes a session in the project's directory, typing the
 	// agent's launch command, and shows it (DESIGN §9.13, ADR-0006).
-	until(t, step, func() bool { return a.tmux != nil && a.hasRow(a.o.Session) })
-	project, projectDir := a.groupOf(a.o.Session)
+	// The reopened session has a row at once, in a group with no directory until
+	// the snapshot lists it.
+	var project, projectDir string
+	until(t, step, func() bool {
+		project, projectDir = a.groupOf(a.o.Session)
+		return a.tmux != nil && projectDir != ""
+	})
 	mark := filepath.Join(dir, "launched")
 	a.m.Settings.Agents[0].Command = "echo launched > " + shellQuote(mark)
 	a.do(view.Action{Kind: view.DoNewSession, Project: project, Dir: projectDir, Agent: a.m.Settings.Agents[0].Kind})
@@ -249,6 +254,11 @@ func TestIntegration(t *testing.T) {
 		return a.m.Shown != a.o.Session && strings.HasPrefix(a.m.Shown, proto.SessionPrefix) && tab != nil && tab.term != nil
 	})
 	created := a.m.Shown
+	defer func() {
+		if t.Failed() {
+			t.Logf("made %s in %q; last snapshot %+v", created, projectDir, a.tmux)
+		}
+	}()
 	until(t, step, func() bool { _, err := os.Stat(mark); return err == nil })
 	until(t, step, func() bool {
 		for _, s := range a.tmux.Sessions {

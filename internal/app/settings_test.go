@@ -151,7 +151,7 @@ func TestShellSettingsDiskContainsOnlyOverridesAndTeardownCapturesLastEdit(t *te
 	// No frame after this final edit: teardown must still collect it.
 	s.Model().Settings.Language = 1
 	s.Shutdown()
-	s.Teardown(time.Second)
+	s.Teardown(8 * time.Second) // as the app gives it: a write can take a while
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
