@@ -75,6 +75,7 @@ func (a claudeAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStat
 		CWD              string          `json:"cwd"`
 		Message          string          `json:"message"`
 		NotificationType json.RawMessage `json:"notification_type"`
+		Reply            json.RawMessage `json:"last_assistant_message"`
 	}
 	if err := json.Unmarshal(input, &event); err != nil {
 		return nil, err
@@ -107,6 +108,9 @@ func (a claudeAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStat
 				}
 			}
 			p.Message = event.Message
+		}
+		if hook.TurnEnd {
+			p.Message = hookReply(event.Reply)
 		}
 		return p, nil
 	}

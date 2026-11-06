@@ -70,15 +70,15 @@ func TestCodexTurnSamples(t *testing.T) {
 }
 func TestClaudeTurnReports(t *testing.T) {
 	for _, tc := range []struct {
-		fields                string
-		phase, reply, errText string
-		bg, continues, failed bool
+		fields                         string
+		phase, reply, errText, message string
+		bg, continues, failed          bool
 	}{
 		{fields: `"hook_event_name":"UserPromptSubmit","prompt_id":"p","prompt":"task"`, phase: "start"},
 		{fields: `"hook_event_name":"UserPromptSubmit","prompt_id":"p","prompt":"<task-notification>done"`, phase: "start", continues: true},
-		{fields: `"hook_event_name":"Stop","prompt_id":"p","last_assistant_message":"answer","background_tasks":[],"session_crons":[{}]`, reply: "answer"},
-		{fields: `"hook_event_name":"Stop","prompt_id":"p","last_assistant_message":"interim","background_tasks":[{"id":"bg","type":"shell"}]`, reply: "interim", bg: true},
-		{fields: `"hook_event_name":"StopFailure","prompt_id":"p","last_assistant_message":"API detail","error":"server_error"`, errText: "API detail", failed: true},
+		{fields: `"hook_event_name":"Stop","prompt_id":"p","last_assistant_message":"answer","background_tasks":[],"session_crons":[{}]`, reply: "answer", message: "answer"},
+		{fields: `"hook_event_name":"Stop","prompt_id":"p","last_assistant_message":"interim","background_tasks":[{"id":"bg","type":"shell"}]`, reply: "interim", message: "interim", bg: true},
+		{fields: `"hook_event_name":"StopFailure","prompt_id":"p","last_assistant_message":"API detail","error":"server_error"`, errText: "API detail", message: "API detail", failed: true},
 		{fields: `"hook_event_name":"StopFailure","prompt_id":"p","error":"server_error"`, errText: "server_error", failed: true},
 		{fields: `"hook_event_name":"SessionStart","prompt_id":"p"`},
 	} {
@@ -89,7 +89,7 @@ func TestClaudeTurnReports(t *testing.T) {
 			t.Fatalf("%s: %+v %v", tc.fields, r, err)
 		}
 		p, err := a.ParseHook(hookStdin, b)
-		if err != nil || p == nil || p.Message != "" || tc.failed && (p.State != "idle" || !p.TurnEnd) {
+		if err != nil || p == nil || p.Message != tc.message || tc.failed && (p.State != "idle" || !p.TurnEnd) {
 			t.Fatal(p, err)
 		}
 		if r, err := a.ParseTurn(hookLastArg, b); err != nil || r != nil {

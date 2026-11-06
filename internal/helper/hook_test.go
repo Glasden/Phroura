@@ -73,6 +73,7 @@ func TestHookClaudeEvents(t *testing.T) {
 		{event: "UserPromptSubmit", state: proto.StateRunning},
 		{event: "PostToolUse", state: proto.StateRunning},
 		{event: "Stop", state: proto.StateIdle, turnEnd: true},
+		{event: "StopFailure", state: proto.StateIdle, turnEnd: true},
 		{event: "SessionEnd", state: proto.StateEnded},
 		{event: "Notification", typed: true, notification: "idle_prompt", message: "Idle now", state: proto.StateIdle},
 		{event: "Notification", typed: true, notification: "permission_prompt", message: "Permission", state: proto.StateWaiting},
@@ -94,7 +95,7 @@ func TestHookClaudeEvents(t *testing.T) {
 		t.Run(tc.event+"/"+tc.notification+"/"+tc.message, func(t *testing.T) {
 			event := map[string]any{
 				"hook_event_name": tc.event, "session_id": "test-session", "transcript_path": "/home/u/transcript.jsonl", "cwd": "/home/u/proj",
-				"source": "resume", "reason": "logout", "agent_id": "subagent", "agent_type": "Explore",
+				"source": "resume", "reason": "logout", "agent_id": "subagent", "agent_type": "Explore", "last_assistant_message": "the reply",
 			}
 			if tc.event == "Notification" {
 				event["message"] = tc.message
@@ -128,6 +129,9 @@ func TestHookClaudeEvents(t *testing.T) {
 			}}
 			if tc.event == "Notification" {
 				want.Message = tc.message
+			}
+			if tc.turnEnd {
+				want.Message = "the reply"
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("got %+v agent %+v, want %+v agent %+v", got, got.Agent, want, want.Agent)
@@ -181,7 +185,7 @@ func TestHookCodex(t *testing.T) {
 		if hookCallCount(f) != before+1 || json.Unmarshal(f.lastCall(t).params, &p) != nil {
 			t.Fatal("missing Codex status")
 		}
-		want := proto.SessionStatusParams{State: proto.StateIdle, TurnEnd: true, Agent: &proto.StatusAgent{Kind: proto.AgentCodex, SessionID: "0199-test", CWD: "/home/u/proj"}}
+		want := proto.SessionStatusParams{State: proto.StateIdle, TurnEnd: true, Message: "ignore", Agent: &proto.StatusAgent{Kind: proto.AgentCodex, SessionID: "0199-test", CWD: "/home/u/proj"}}
 		if !reflect.DeepEqual(p, want) || f.lastHello(t).Origin.Via != proto.ViaHook {
 			t.Errorf("Codex params = %+v agent %+v", p, p.Agent)
 		}
@@ -269,6 +273,9 @@ func TestHookStopWithLongReply(t *testing.T) {
 			}
 			if p.State != proto.StateIdle || !p.TurnEnd {
 				t.Errorf("status = %+v, want idle at the end of a turn", p)
+			}
+			if got := len([]rune(p.Message)); got != proto.MaxStatusMessageLen {
+				t.Errorf("message of %d runes, want the reply cut at %d", got, proto.MaxStatusMessageLen)
 			}
 		})
 	}
@@ -474,6 +481,35 @@ func TestHookLogUnsafeFiles(t *testing.T) {
 			b, err := os.ReadFile(target)
 			if err != nil || string(b) != "untouched" {
 				t.Fatal("unsafe logging changed the symlink target")
+			}
+		})
+	}
+}
+
+// TestHookStopWithOddReply: the reply field's shape is the agent's. Another one
+// costs the notification its words, not the turn's end.
+func TestHookStopWithOddReply(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		in   string
+	}{
+		{"claude number", []string{proto.AgentClaude}, `{"hook_event_name":"Stop","session_id":"s","last_assistant_message":42}`},
+		{"claude null", []string{proto.AgentClaude}, `{"hook_event_name":"Stop","session_id":"s","last_assistant_message":null}`},
+		{"codex object", []string{proto.AgentCodex}, `{"hook_event_name":"Stop","session_id":"s","last_assistant_message":{"text":"x"}}`},
+		{"codex notify null", []string{proto.AgentCodex, `{"type":"agent-turn-complete","thread-id":"s","last-assistant-message":null}`}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newHookTerminal(t, fakeOpts{})
+			e := hookEnv(f)
+			e.Stdin = strings.NewReader(tc.in)
+			runHook(t, e, tc.args...)
+			var p proto.SessionStatusParams
+			if hookCallCount(f) != 1 || json.Unmarshal(f.lastCall(t).params, &p) != nil {
+				t.Fatal("no status")
+			}
+			if p.State != proto.StateIdle || !p.TurnEnd || p.Message != "" {
+				t.Errorf("status = %+v, want idle at the end of a turn, without words", p)
 			}
 		})
 	}

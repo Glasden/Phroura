@@ -22,24 +22,25 @@ func TestHookCodexSamples(t *testing.T) {
 	for _, tc := range []struct {
 		file, state string
 		turnEnd     bool
+		message     string
 	}{
-		{"session-start.startup.json", proto.StateIdle, false},
-		{"session-start.resume.json", proto.StateIdle, false},
-		{"session-start.clear.json", proto.StateIdle, false},
-		{"session-start.compact.json", proto.StateIdle, false},
-		{"session-start.exec.json", proto.StateIdle, false},
-		{"user-prompt-submit.json", proto.StateRunning, false},
-		{"user-prompt-submit.subagent.json", "", false},
-		{"permission-request.json", proto.StateWaiting, false},
-		{"pre-tool-use.request-user-input.json", proto.StateWaiting, false},
-		{"post-tool-use.bash.json", proto.StateRunning, false},
-		{"post-tool-use.spawn-agent.json", proto.StateRunning, false},
-		{"stop.json", proto.StateIdle, true},
-		{"interrupt.json", proto.StateIdle, false},
-		{"interrupt.after-deny.json", proto.StateIdle, false},
-		{"session-end.json", proto.StateEnded, false},
-		{"notify.agent-turn-complete.json", proto.StateIdle, true},
-		{"notify.title-thread.json", proto.StateIdle, true},
+		{"session-start.startup.json", proto.StateIdle, false, ""},
+		{"session-start.resume.json", proto.StateIdle, false, ""},
+		{"session-start.clear.json", proto.StateIdle, false, ""},
+		{"session-start.compact.json", proto.StateIdle, false, ""},
+		{"session-start.exec.json", proto.StateIdle, false, ""},
+		{"user-prompt-submit.json", proto.StateRunning, false, ""},
+		{"user-prompt-submit.subagent.json", "", false, ""},
+		{"permission-request.json", proto.StateWaiting, false, ""},
+		{"pre-tool-use.request-user-input.json", proto.StateWaiting, false, ""},
+		{"post-tool-use.bash.json", proto.StateRunning, false, ""},
+		{"post-tool-use.spawn-agent.json", proto.StateRunning, false, ""},
+		{"stop.json", proto.StateIdle, true, "tool finished"},
+		{"interrupt.json", proto.StateIdle, false, ""},
+		{"interrupt.after-deny.json", proto.StateIdle, false, ""},
+		{"session-end.json", proto.StateEnded, false, ""},
+		{"notify.agent-turn-complete.json", proto.StateIdle, true, "pong"},
+		{"notify.title-thread.json", proto.StateIdle, true, "pong"},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			used[tc.file] = true
@@ -79,7 +80,7 @@ func TestHookCodexSamples(t *testing.T) {
 			if err := json.Unmarshal(f.lastCall(t).params, &got); err != nil {
 				t.Fatal(err)
 			}
-			want := proto.SessionStatusParams{State: tc.state, TurnEnd: tc.turnEnd, Agent: &proto.StatusAgent{Kind: proto.AgentCodex, SessionID: payload.SessionID, TranscriptPath: payload.TranscriptPath, CWD: payload.CWD}}
+			want := proto.SessionStatusParams{State: tc.state, TurnEnd: tc.turnEnd, Message: tc.message, Agent: &proto.StatusAgent{Kind: proto.AgentCodex, SessionID: payload.SessionID, TranscriptPath: payload.TranscriptPath, CWD: payload.CWD}}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("got %+v agent %+v; want %+v agent %+v", got, got.Agent, want, want.Agent)
 			}

@@ -172,7 +172,11 @@ func (a *App) applyStatus(s chana.Status) {
 		notifyTurnEnd = newTurnEnd && row.Child == ""
 	})
 	if notifyTurnEnd && a.m.Settings.NotifyTurnEnd && a.outOfSight(name) {
-		a.notifySession(name, locales.In(i18n.Locale()).NotifyTurnEndBody())
+		body := replyOpening(p.Message)
+		if body == "" {
+			body = locales.In(i18n.Locale()).NotifyTurnEndBody()
+		}
+		a.notifySession(name, body)
 	}
 	if st.id != "" && (p.State == proto.StateIdle || a.conversationTitle(st) == "") {
 		a.historySoon()

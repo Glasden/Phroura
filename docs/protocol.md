@@ -663,7 +663,7 @@ agent 识别规则（实现可扩展，至少包含）：
 {}
 ```
 
-- `turnEnd`：可选布尔，只能和 `"idle"` 同用（否则 `invalid_params`），表示 agent 刚跑完一轮（附录 B 里 Claude Code 的 `Stop`、Codex 的 `agent-turn-complete`）。例：`{"state": "idle", "turnEnd": true}`。
+- `turnEnd`：可选布尔，只能和 `"idle"` 同用（否则 `invalid_params`），表示 agent 刚跑完一轮（附录 B 里 Claude Code 的 `Stop`、Codex 的 `agent-turn-complete`）。例：`{"state": "idle", "turnEnd": true}`。这时 `message` 是这一轮回复的开头（hook 截到 200 字符），终端只拿它写系统通知的正文，取前几句（DESIGN §9.6），不显示在会话行上。
 - 终端更新该会话的状态标记；`waiting` 时，如果用户没看着该会话（§5.2），额外发系统通知（可配置）。带 `turnEnd` 的 `idle` 同样发（单独可配置，子会话不发）；上一条 `turnEnd` 之后一直是 `idle`、又在 5 秒内来的算同一回合，不再发。会话不在前台时，带 `turnEnd` 的 `idle`、或者从 `running` 变成的 `idle`，标出"有更新"（DESIGN §9.2）；终端不按 `agent.kind` 区别对待。终端为每个会话记下报过 `agent.transcriptPath` 的 agent 进程（hello 的 `origin.agent` 的 kind 和 pid）；这些进程之后发来的 `idle`，不带 `transcriptPath`、`agent.sessionId` 又和记下的不同的，整条忽略：hook 都带记录路径，这种状态只会来自 agent 的内部线程（Codex 生成标题的线程也触发 notify，附录 B）。只忽略 `idle`，`running`、`waiting`、`ended` 都照常处理；别的进程、没有 `origin.agent` 的状态也照常处理，所以 agent 没报 `ended` 就退出、同一会话里又起了别的 agent，或者会话的另一个窗格里有别的 agent 时，它们的状态不受影响。
 - 记录 `agent.sessionId` 与 tmux 会话的对应关系，供左栏会话行的标题和"恢复"使用；`ended` 时清除。用来恢复之前按 §6.7 的规则校验。
 - origin 解析不到会话时静默忽略，仍返回成功。
@@ -1696,8 +1696,8 @@ agent 运行 `phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
 | `UserPromptSubmit` | `running` | |
 | `PostToolUse` | `running` | 用户批准权限后，没有其它事件能把状态切回 running，靠它纠正 |
 | `Notification` | `waiting` | `message` 取 hook 输入里的 `message`。按 `notification_type`：`idle_prompt`（回复完约 60 秒没有输入）为 `idle`；`permission_prompt`、`elicitation_dialog`、`elicitation_url_dialog`、`agent_needs_input` 为 `waiting`；其余取值（`auth_success`、`agent_completed`、`quota_*` 等）不发。没有这个字段的旧版本一律 `waiting`，只有 `message` 恰好是 `Claude is waiting for your input` 时为 `idle`。提问框（AskUserQuestion）在 bypass 模式下也有，事件是 `permission_prompt`，弹出约 6 秒后才发（2.1.319 实测） |
-| `Stop` | `idle` | 带 `turnEnd: true` |
-| `StopFailure` | `idle` | 带 `turnEnd: true`。回合因 API 错误结束时只有它，没有 `Stop`；`error` 是错误类别，`last_assistant_message` 是错误文字 |
+| `Stop` | `idle` | 带 `turnEnd: true`，`message` 取 `last_assistant_message`（原始 Markdown） |
+| `StopFailure` | `idle` | 带 `turnEnd: true`，`message` 同上。回合因 API 错误结束时只有它，没有 `Stop`；`error` 是错误类别，`last_assistant_message` 是错误文字 |
 | `SessionEnd` | `ended` | |
 
 用了 `CLAUDE_CONFIG_DIR` 或者有多个配置目录（账号切换工具的各个槽位）时，Claude Code 读的是 `<配置目录>/settings.json`，所以每个目录各写一份（ADR-0006）。
@@ -1732,7 +1732,7 @@ agent 运行 `phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
 | `PermissionRequest` | `waiting` | 不带 `message`：hook 输入里只有命令原文和模型写的理由 |
 | `PreToolUse`（`matcher` 只选 `request_user_input`） | `waiting` | 提问框没有 `PermissionRequest`，只有它（ADR-0017，实测见 `spikes/07-spawn`）。不带 `message`。别的工具不发：实测 `matcher` 挡住了，手写的宽 `matcher` 由 `tool_name` 再挡一次。答完 `PostToolUse` 回到 running，按 Esc 是 `Interrupt`。`codex exec` 里工具立刻报错，约 30 毫秒后就是 `PostToolUse` |
 | `PostToolUse` | `running` | 批准后靠它回到 running |
-| `Stop` | `idle` | 带 `turnEnd: true` |
+| `Stop` | `idle` | 带 `turnEnd: true`，`message` 取 `last_assistant_message` |
 | `Interrupt` | `idle` | 按 Esc 或拒绝批准时只有它，没有 `Stop`。回合因 API 错误结束时它和 `Stop` 都没有，只有会话记录里的 `task_complete` 带 `error` |
 | `SessionEnd` | `ended` | |
 
@@ -1744,7 +1744,7 @@ agent 运行 `phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
 notify = ["/home/u/.phroura/bin/phroura", "hook", "codex"]
 ```
 
-事件 JSON 里 `type` 为 `agent-turn-complete` 的映射为带 `turnEnd: true` 的 `idle`，`agent` 取 `{"kind": "codex", "sessionId": <thread-id>, "cwd": <cwd>}`（字段名是连字符的 `thread-id`）；其他 `type` 不发。hooks 批准后两者都会报回合结束（`Stop` 先到），终端按幂等处理。Codex 存下会话标题之前的每个回合（通常只有第一回合），还有一条生成标题的内部线程的 notify，`thread-id` 不同、没有记录文件，可能在主回合等批准时就到。hooks 批准后它被终端忽略（§5.5 `session.status`，它和 hook 来自同一个 Codex 进程）；只靠 notify 时，终端记下的会话 id 可能短暂变成它，下一条 notify 恢复（ADR-0009）。
+事件 JSON 里 `type` 为 `agent-turn-complete` 的映射为带 `turnEnd: true` 的 `idle`，`message` 取 `last-assistant-message`，`agent` 取 `{"kind": "codex", "sessionId": <thread-id>, "cwd": <cwd>}`（字段名是连字符的 `thread-id`）；其他 `type` 不发。hooks 批准后两者都会报回合结束（`Stop` 先到），终端按幂等处理。Codex 存下会话标题之前的每个回合（通常只有第一回合），还有一条生成标题的内部线程的 notify，`thread-id` 不同、没有记录文件，可能在主回合等批准时就到。hooks 批准后它被终端忽略（§5.5 `session.status`，它和 hook 来自同一个 Codex 进程）；只靠 notify 时，终端记下的会话 id 可能短暂变成它，下一条 notify 恢复（ADR-0009）。
 
 ### pi
 

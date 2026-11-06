@@ -2,6 +2,7 @@ package helper
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"slices"
@@ -190,6 +191,17 @@ func parseHook(kind string, input []byte) (*proto.SessionStatusParams, error) {
 		return nil, nil
 	}
 	return parseAgentHook(parser, parser.HookSource(nil), input)
+}
+
+// hookReply is the text of an event's reply field, the opening of which a
+// turn's end carries for the notification (protocol §5.5). The field's shape is
+// the agent's: another one costs the notification its words, not the turn's end.
+func hookReply(raw json.RawMessage) string {
+	var reply string
+	if json.Unmarshal(raw, &reply) != nil {
+		return ""
+	}
+	return reply
 }
 
 // parseAgentHook applies core-owned fields and limits to an adapter's result.

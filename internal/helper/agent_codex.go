@@ -101,12 +101,13 @@ func (codexAgent) HookEvents(src hookSource) []hookEvent {
 func (a codexAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStatusParams, error) {
 	if src == hookStdin {
 		var event struct {
-			Event          string `json:"hook_event_name"`
-			SessionID      string `json:"session_id"`
-			TranscriptPath string `json:"transcript_path"`
-			CWD            string `json:"cwd"`
-			AgentID        string `json:"agent_id"`
-			ToolName       string `json:"tool_name"`
+			Event          string          `json:"hook_event_name"`
+			SessionID      string          `json:"session_id"`
+			TranscriptPath string          `json:"transcript_path"`
+			CWD            string          `json:"cwd"`
+			AgentID        string          `json:"agent_id"`
+			ToolName       string          `json:"tool_name"`
+			Reply          json.RawMessage `json:"last_assistant_message"`
 		}
 		if err := json.Unmarshal(input, &event); err != nil {
 			return nil, err
@@ -122,9 +123,13 @@ func (a codexAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStatu
 		}
 		for _, hook := range a.HookEvents(src) {
 			if hook.Name == event.Event {
-				return &proto.SessionStatusParams{State: hook.State, TurnEnd: hook.TurnEnd, Agent: &proto.StatusAgent{
+				p := &proto.SessionStatusParams{State: hook.State, TurnEnd: hook.TurnEnd, Agent: &proto.StatusAgent{
 					SessionID: event.SessionID, TranscriptPath: event.TranscriptPath, CWD: event.CWD,
-				}}, nil
+				}}
+				if hook.TurnEnd {
+					p.Message = hookReply(event.Reply)
+				}
+				return p, nil
 			}
 		}
 		return nil, nil
@@ -133,16 +138,17 @@ func (a codexAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStatu
 		return nil, nil
 	}
 	var event struct {
-		Type     string `json:"type"`
-		ThreadID string `json:"thread-id"`
-		CWD      string `json:"cwd"`
+		Type     string          `json:"type"`
+		ThreadID string          `json:"thread-id"`
+		CWD      string          `json:"cwd"`
+		Reply    json.RawMessage `json:"last-assistant-message"`
 	}
 	if err := json.Unmarshal(input, &event); err != nil {
 		return nil, err
 	}
 	for _, hook := range a.HookEvents(src) {
 		if hook.Name == event.Type {
-			return &proto.SessionStatusParams{State: hook.State, TurnEnd: hook.TurnEnd, Agent: &proto.StatusAgent{
+			return &proto.SessionStatusParams{State: hook.State, TurnEnd: hook.TurnEnd, Message: hookReply(event.Reply), Agent: &proto.StatusAgent{
 				SessionID: event.ThreadID, CWD: event.CWD,
 			}}, nil
 		}

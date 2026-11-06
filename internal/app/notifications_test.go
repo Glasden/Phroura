@@ -332,3 +332,63 @@ func TestNotificationTitleAndReplacedSession(t *testing.T) {
 		t.Fatal("click did not open the same session")
 	}
 }
+
+func TestReplyOpening(t *testing.T) {
+	long := strings.Repeat("长", 300)
+	for _, tc := range []struct{ name, reply, want string }{
+		{"empty", "", ""},
+		{"one", "修好了。", "修好了。"},
+		{"three of four", "第一句。第二句！第三句？第四句。", "第一句。第二句！第三句？"},
+		{"english", "Fixed it. All tests pass! One issue remains? A fourth.", "Fixed it. All tests pass! One issue remains?"},
+		{"names keep their dots", "See main.go and v1.2 for it. Done.", "See main.go and v1.2 for it. Done."},
+		{"markdown", "## Result\n\n**Fixed it**: the check in `main.go` was reversed.", "Fixed it: the check in main.go was reversed."},
+		// As Claude Code 2.1.319 sent it in a Stop hook.
+		{"a real reply", "## Result\n\n**Fixed it**: the check in `main.go` was reversed. All tests pass! One small issue remains open.", "Fixed it: the check in main.go was reversed. All tests pass! One small issue remains open."},
+		{"list and quote", "- first item\n1. second item\n> third item", "first item second item third item"},
+		{"lines are sentences", "修好了\n测试也过了", "修好了 测试也过了"},
+		{"code is skipped", "```go\nx := 1.\n```\n改好了。", "改好了。"},
+		{"tables and rules", "| a | b |\n|---|---|\n---\n表格之后。", "表格之后。"},
+		{"only code", "```\nx\n```", ""},
+		{"only a heading", "# Title", ""},
+		{"link", "See [the doc](https://example.com/a) now.", "See the doc now."},
+		{"closers", "他说“好了。”然后走了。", "他说“好了。”然后走了。"},
+		{"stops together", "真的吗？！是的。", "真的吗？！是的。"},
+		{"a long first sentence is cut", long, strings.Repeat("长", openingMax-1) + "…"},
+		{"stops before overflowing", strings.Repeat("短", 100) + "。" + strings.Repeat("长", 40) + "。", strings.Repeat("短", 100) + "。"},
+		{"cleaned", "a‮b\x00c。", "abc。"},
+		{"a cut reply loses its partial sentence", "第一句。" + strings.Repeat("长", proto.MaxStatusMessageLen-4), "第一句。"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := replyOpening(tc.reply); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTurnEndNotificationBody(t *testing.T) {
+	h := newHarness(t)
+	a, p := h.a, h.p
+	const name = "ph-app-1"
+	a.addSession(name)
+	p.focused = false
+	s := turnEnd(name)
+	s.Params.Message = "**修好了**。测试都过了。"
+	a.applyStatus(s)
+	if len(p.notifications) != 1 || p.notifications[0].Body != "修好了。测试都过了。" {
+		t.Fatalf("notifications %+v", p.notifications)
+	}
+	a.applyStatus(status(name, proto.StateRunning, "", ""))
+	a.applyStatus(turnEnd(name))
+	if len(p.notifications) != 2 || p.notifications[1].Body == "" {
+		t.Fatalf("notifications %+v", p.notifications)
+	}
+	// The reply is for the notification: the row still names the agent (DESIGN §9.2).
+	s = status(name, proto.StateIdle, proto.AgentClaude, "")
+	s.Params.TurnEnd, s.Params.Message = true, "the reply"
+	a.applyStatus(status(name, proto.StateRunning, "", ""))
+	a.applyStatus(s)
+	if r := a.row(t, name); r.Status != view.AgentInfoOf(proto.AgentClaude).Name {
+		t.Fatalf("row status %q", r.Status)
+	}
+}
