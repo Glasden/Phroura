@@ -6,8 +6,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The tables of docs/DESIGN.md, value for value. When a value changes,
-// change DESIGN.md first, then here, then raw.go.
+// The tokens' values, one by one: docs/DESIGN.md gives their roles and leaves
+// the values to this file. When a value changes, change here, then raw.go.
 
 func tokensOf(dark bool) *Tokens {
 	return Resolve(dark, ui.Preferences{TextScale: 1}, Settings{})

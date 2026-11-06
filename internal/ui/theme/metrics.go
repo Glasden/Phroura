@@ -82,8 +82,7 @@ const (
 )
 
 // typeScale builds the type scale for an interface font size already
-// multiplied by the desktop's text scale. Sizes are rounded to half DIPs,
-// which gives the table of §6.3 at 13.
+// multiplied by the desktop's text scale. Sizes are rounded to half DIPs.
 func typeScale(base float32) Type {
 	size := func(k float64) float32 {
 		return float32(math.Round(float64(base)*k*2) / 2)

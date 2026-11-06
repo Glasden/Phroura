@@ -19,7 +19,7 @@ var lineSuffix = regexp.MustCompile(`:(\d{1,9})(?::\d{1,9})?$`)
 // the link Ctrl is held over in the terminal (DESIGN §9.12), into slot,
 // the terminal's. mygo finds links only while Ctrl is held, and gives no
 // pointer cell without it, so the tip waits for Ctrl until mygo says more
-// (DESIGN §14). Links the app discards get no tip.
+// (DESIGN §13). Links the app discards get no tip.
 func linkTip(c *ui.Context, slot ui.Element, term *terminal.Terminal) {
 	link, isPath, at := term.HoveredLink()
 	if link == "" {
