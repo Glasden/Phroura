@@ -59,6 +59,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `internal/helper/` | helper 的 CLI 与 serve |
 | `spikes/<编号>-<名字>/` | 技术验证，结论写进该目录的 README 和对应 ADR。不按产品标准维护，移植进正式代码时要重新审视 |
 | `scripts/` | 开发和构建脚本 |
+| `.github/workflows/` | `ci.yml` 是每次推送的检查，`release.yml` 由 tag 触发、建 draft Release；推到 `ci-*` 分支走一遍发版流程但不建 Release（ADR-0022） |
 
 ## 命令
 
@@ -74,6 +75,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `python3 scripts/appicon/build.py` | 改了 `internal/ui/appicon/` 的 SVG 后重新生成应用图标（要先装固定版本的 CairoSVG，见脚本开头） |
 | `PHROURA_SHOTS=docs/screens go test ./internal/ui/view -run 'TestReferenceScreens/.*/(dark\|light)-zh-Hans'` | 界面有意改动后刷新 `docs/screens/` 的参考截图，看过再提交（DESIGN §12） |
 | `bash scripts/build-windows.sh [-e2e]` | 终端的 Windows 产物（`phroura.exe`、`ghostty-vt.dll`）到 `dist/phroura/`；`-e2e` 带上 automation 插件、`drive.exe` 和场景 `e2e.exe`，本机数据放在 `Phroura E2E` 名下、不碰已安装的终端，`-data <目录>` 再换到指定目录。场景在桌面会话里、那个目录下跑：`e2e.exe -test.v -config <ssh_config> -host <别名>` |
+| `bash scripts/build-release.sh` | 发布的产物（安装包、zip、`SHA256SUMS`）到 `dist/release/`，用 `mygo build`，版本取自 `mygo.json`；要先装 NSIS |
 | `bash scripts/build-view-e2e.sh` | 参考界面的 Windows 窗口（`view-e2e.exe -e2e.screen <画面> [-e2e.term]`）和它的场景 `e2e.exe` 到 `dist/view-e2e/`。在桌面会话里、那个目录下跑 `e2e.exe -test.v`，做 DESIGN §12 第 4 级的检查；跑的时候别碰窗口 |
 
 ## 验证阶梯
@@ -107,6 +109,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 - **读取 agent 的内部数据**（会话记录、hook 输入）：按 agent 写适配器，某一条解析失败只跳过这一条。格式随 agent 版本变化，测试夹具用真实文件的脱敏片段。
 - **界面改动**：先读 `docs/DESIGN.md`，颜色和尺寸只取自主题 token，界面文字只取自 `internal/ui/locales`。改完导出截图看效果。
 - **新的设计决定**：写 ADR（提议 → 已采纳）；结论依赖实测的，先做 spike，ADR 状态写"待验证"。
+- **发版**（ADR-0022）：改 `mygo.json` 的 `version` → `CHANGELOG.md` 加同名一节 → 提交 → 推送 `v<版本>` tag → 看过 draft Release 后发布。
 - **平台相关代码**：放进 `_windows.go` / `_unix.go` 文件，不在业务逻辑里写 `runtime.GOOS` 判断；快捷键经"主修饰键"抽象。
 
 ## 协作

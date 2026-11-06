@@ -1,0 +1,84 @@
+# A tag v<version> makes a draft release, which a person looks at and publishes
+# (docs/adr/0022-release.md). A push to a branch ci-* rehearses all of it but the
+# draft: the packages stay among the artifacts of the run.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+    branches: ["ci-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check-tag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The tag is the version in mygo.json
+        if: github.ref_type == 'tag'
+        run: |
+          version="$(jq -r .version mygo.json)"
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME, but mygo.json says version $version"
+            exit 1
+          fi
+
+  ci:
+    needs: check-tag
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+
+  smoke:
+    needs: ci
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist/release
+      - name: Install, run and uninstall
+        shell: powershell
+        run: scripts/smoke-windows.ps1 -Out smoke
+      - name: Keep what it saw
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke
+          path: |
+            smoke/app.log
+            smoke/screen.png
+          retention-days: 7
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - name: Create the draft, or replace its files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          prerelease=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            prerelease=(--prerelease)
+          fi
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+            gh release upload "$GITHUB_REF_NAME" assets/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" assets/* --draft --verify-tag \
+              "${prerelease[@]}" --title "Phroura $GITHUB_REF_NAME" --notes-file notes.md
+          fi

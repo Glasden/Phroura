@@ -1,0 +1,119 @@
+# What every change has to pass (docs/adr/0022-release.md). One job on Linux,
+# the checks of AGENTS.md against a real sshd and tmux, then the release build,
+# so that a change that breaks packaging fails here and not at the tag. Release
+# calls this workflow, which then also tests on Windows and keeps the packages.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - AGENTS.md
+      - CLAUDE.md
+      - docs/DESIGN.md
+      - docs/PROGRESS.md
+      - docs/adr/**
+      - docs/screens/**
+      - docs/skills/**
+  pull_request:
+    paths-ignore:
+      - AGENTS.md
+      - CLAUDE.md
+      - docs/DESIGN.md
+      - docs/PROGRESS.md
+      - docs/adr/**
+      - docs/screens/**
+      - docs/skills/**
+  workflow_call:
+    inputs:
+      release:
+        description: Test on Windows too, and keep the packages as the artifact "release".
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A release, or its rehearsal, runs to its end.
+  cancel-in-progress: ${{ github.event_name != 'push' || github.ref == 'refs/heads/main' }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Install tmux, sshd and NSIS
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tmux openssh-server nsis
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [[ -n "$unformatted" ]]; then
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: go vet
+        run: |
+          go vet ./...
+          GOOS=windows go vet ./...
+          GOOS=windows go vet -tags e2e ./cmd/phroura/...
+      - name: Let the integration tests log in to this machine
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/phroura_test_ed25519
+          cat ~/.ssh/phroura_test_ed25519.pub >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          sudo systemctl start ssh
+          ssh-keyscan 127.0.0.1 >> ~/.ssh/known_hosts
+          ssh -o BatchMode=yes -i ~/.ssh/phroura_test_ed25519 127.0.0.1 true
+      # The Go cache comes back with the test results of the last run, which a
+      # push may reuse for what it did not change. A release runs all of them.
+      - name: go test
+        env:
+          PHROURA_IT_SSH: "1"
+        run: go test ${{ inputs.release && '-count=1' || '' }} ./...
+      - name: Build the release
+        run: bash scripts/build-release.sh
+      - name: Keep the packages
+        if: inputs.release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            dist/release/assets
+            dist/release/notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  # Minutes on Windows cost double, so this runs for releases only.
+  windows:
+    if: inputs.release
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Keep the files as they are in the repository
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      # Left out, as they only hold on Linux: the helper, which runs on the server;
+      # deploy and fsx, and the skipped tests, which fake the server with local
+      # files and POSIX paths or listen on a Unix socket; and the spikes.
+      - name: go test
+        shell: bash
+        env:
+          # The runner's other disk: its system disk is slow enough to time tests out.
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+        run: |
+          go test -count=1 -skip '^Test(Paste|Pick|Screenshot|ClaimRunDir|ReleaseRunDir|ReleaseRacesNewerClaim|Agent|UnsetIdentityAgent)' \
+            $(go list ./... | grep -vE '/internal/(deploy|fsx|helper)$|/spikes/')
