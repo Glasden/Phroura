@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -61,6 +62,181 @@ func TestRightTabCloseAndSessionLifecycle(t *testing.T) {
 	a.dropSession("renamed")
 	if keep.released != 1 || len(a.rightTabs) != 0 || len(a.m.Right.Tabs) != 0 {
 		t.Fatal("closing the shown session kept a file tab")
+	}
+}
+
+// chosenRightTab is the ID of the tab chosen in the shown session's pane.
+func chosenRightTab(a *App) string {
+	if a.m.Right.Chosen < 0 || a.m.Right.Chosen >= len(a.m.Right.Tabs) {
+		return ""
+	}
+	return a.m.Right.Tabs[a.m.Right.Chosen].ID
+}
+
+// TestClosingGoesBackToOpener follows the actions a user takes: a tab opened
+// from another goes back to it as it closes, wherever it lies; one opened
+// from elsewhere, or whose opener is gone, goes by its place (DESIGN §9.11.1).
+func TestClosingGoesBackToOpener(t *testing.T) {
+	// A folder and a file beside it, the file chosen.
+	fixture := func(t *testing.T) (*App, *fakePlatform, string, string) {
+		t.Helper()
+		f := &browseServer{dirs: map[string]fileTestList{"/project": {fileTestInfo{name: "b"}, fileTestInfo{name: "c"}, fileTestInfo{name: "d"}}},
+			fileServer: fileServer{data: map[string][]byte{"/project/b": []byte("b"), "/project/c": []byte("c"), "/project/d": []byte("d")}}}
+		a, p, _ := browseApp(t, f)
+		a.openBrowse("one", "/project", "")
+		folder := a.browseFor("one")
+		until(t, p.drain, func() bool { return folder.browse.State == view.BrowseLoaded })
+		a.openFile("one", "/project/b", 0, true)
+		return a, p, folder.id, chosenRightTab(a)
+	}
+	// openInFolder goes to the folder, as a click on its tab does when it is
+	// not there yet, opens name as a click on its row does, and is its tab.
+	openInFolder := func(t *testing.T, a *App, p *fakePlatform, folder, name string) string {
+		t.Helper()
+		if chosenRightTab(a) != folder {
+			a.m.Right.ForgetOpeners()
+			a.m.Right.Chosen = slices.IndexFunc(a.m.Right.Tabs, func(tb view.RightTab) bool { return tb.ID == folder })
+		}
+		a.do(view.Action{Kind: view.DoBrowseOpen, Tab: folder, Path: "/project/" + name})
+		until(t, p.drain, func() bool { return chosenRightTab(a) != folder })
+		return chosenRightTab(a)
+	}
+	closeTab := func(a *App, id string) { a.do(view.Action{Kind: view.DoCloseTab, Tab: id}) }
+
+	t.Run("opened in the folder", func(t *testing.T) {
+		a, p, folder, _ := fixture(t)
+		c := openInFolder(t, a, p, folder, "c")
+		closeTab(a, c)
+		if got := chosenRightTab(a); got != folder {
+			t.Fatalf("%q chosen, want the folder %q", got, folder)
+		}
+	})
+	t.Run("opened elsewhere", func(t *testing.T) {
+		a, _, _, b := fixture(t)
+		a.openFile("one", "/project/c", 0, true)
+		closeTab(a, chosenRightTab(a))
+		if got := chosenRightTab(a); got != b {
+			t.Fatalf("%q chosen, want the tab before it %q", got, b)
+		}
+	})
+	t.Run("shown again from the folder", func(t *testing.T) {
+		a, p, folder, _ := fixture(t)
+		a.openFile("one", "/project/c", 0, true)
+		c := chosenRightTab(a)
+		if got := openInFolder(t, a, p, folder, "c"); got != c {
+			t.Fatalf("%q chosen, want the tab already open %q", got, c)
+		}
+		closeTab(a, c)
+		if got := chosenRightTab(a); got != folder {
+			t.Fatalf("%q chosen, want the folder %q", got, folder)
+		}
+	})
+	t.Run("opener closed", func(t *testing.T) {
+		a, p, folder, _ := fixture(t)
+		a.openFile("one", "/project/d", 0, true)
+		d := chosenRightTab(a)
+		c := openInFolder(t, a, p, folder, "c")
+		closeTab(a, folder)
+		if got := chosenRightTab(a); got != c {
+			t.Fatalf("closing the opener chose %q, want %q to stay", got, c)
+		}
+		closeTab(a, c)
+		if got := chosenRightTab(a); got != d {
+			t.Fatalf("%q chosen, want the tab before it %q", got, d)
+		}
+	})
+	t.Run("another tab closed", func(t *testing.T) {
+		a, p, folder, b := fixture(t)
+		c := openInFolder(t, a, p, folder, "c")
+		closeTab(a, b)
+		if got := chosenRightTab(a); got != c {
+			t.Fatalf("%q chosen, want %q to stay", got, c)
+		}
+	})
+	t.Run("folder shown from a file", func(t *testing.T) {
+		a, _, folder, b := fixture(t)
+		a.openFile("one", "/project/c", 0, true)
+		c := chosenRightTab(a)
+		a.do(view.Action{Kind: view.DoFileReveal, Tab: c})
+		if got := chosenRightTab(a); got != folder {
+			t.Fatalf("revealing chose %q, want the folder %q", got, folder)
+		}
+		closeTab(a, folder)
+		if got := chosenRightTab(a); got != c {
+			t.Fatalf("%q chosen, want the file %q, not its neighbour %q", got, c, b)
+		}
+	})
+}
+
+// TestOpenersForgotten: the user's choosing a tab themselves, by anything but
+// opening it from a tab, forgets where all the tabs go back to, so that closing
+// one goes by its place; what is not their doing leaves that be (DESIGN
+// §9.11.1). The tab strip and the activity's "Show" are the view's, and
+// internal/ui/view checks them.
+func TestOpenersForgotten(t *testing.T) {
+	for _, tc := range []struct {
+		what   string
+		act    func(t *testing.T, a *App, c string)
+		forget bool
+	}{
+		{"a link to another file", func(_ *testing.T, a *App, _ string) { a.openFile("one", "/project/d", 0, true) }, true},
+		{"a link to the same file", func(_ *testing.T, a *App, _ string) { a.openFile("one", "/project/c", 0, true) }, true},
+		{"the browser from outside the tabs", func(_ *testing.T, a *App, _ string) { a.openBrowse("one", "/project", "") }, true},
+		{"a preview", func(t *testing.T, a *App, _ string) {
+			if !a.openUserPreview(previewForPort(30399)) {
+				t.Fatal("no preview")
+			}
+		}, true},
+		{"an unassigned tab", func(t *testing.T, a *App, _ string) {
+			a.do(view.Action{Kind: view.DoOpenUnowned, Tab: addFileTab(t, a, unownedOwner, "u", true).id})
+		}, true},
+		{"close others", func(_ *testing.T, a *App, c string) {
+			a.m.Right.Tabs[0].Pinned = true // the folder stays
+			a.do(view.Action{Kind: view.DoCloseOtherTabs, Tab: c})
+		}, true},
+		{"an agent's file", func(_ *testing.T, a *App, _ string) { a.openFile("one", "/project/d", 0, false) }, false},
+		{"pinning", func(_ *testing.T, a *App, c string) { a.do(view.Action{Kind: view.DoPinTab, Tab: c}) }, false},
+		{"closing another tab", func(_ *testing.T, a *App, _ string) {
+			a.do(view.Action{Kind: view.DoCloseTab, Tab: a.m.Right.Tabs[1].ID})
+		}, false},
+		{"switching sessions and back", func(_ *testing.T, a *App, _ string) {
+			a.m.Shown = "two"
+			a.AfterFrame()
+			a.m.Shown = "one"
+			a.AfterFrame()
+		}, false},
+	} {
+		t.Run(tc.what, func(t *testing.T) {
+			f := &browseServer{dirs: map[string]fileTestList{"/project": {fileTestInfo{name: "b"}, fileTestInfo{name: "c"}, fileTestInfo{name: "d"}}},
+				fileServer: fileServer{data: map[string][]byte{"/project/b": []byte("b"), "/project/c": []byte("c"), "/project/d": []byte("d")}}}
+			a, p, _ := browseApp(t, f)
+			a.openBrowse("one", "/project", "")
+			folder := a.browseFor("one")
+			until(t, p.drain, func() bool { return folder.browse.State == view.BrowseLoaded })
+			a.openFile("one", "/project/b", 0, true)
+			a.m.Right.Chosen = 0
+			a.do(view.Action{Kind: view.DoBrowseOpen, Tab: folder.id, Path: "/project/c"})
+			until(t, p.drain, func() bool { return chosenRightTab(a) != folder.id })
+			c := chosenRightTab(a)
+			opener := func() string {
+				i := slices.IndexFunc(a.m.Right.Tabs, func(tb view.RightTab) bool { return tb.ID == c })
+				if i < 0 {
+					t.Fatal("the file's tab is gone")
+				}
+				return a.m.Right.Tabs[i].Opener
+			}
+			if got := opener(); got != folder.id {
+				t.Fatalf("opener %q before, want the folder %q", got, folder.id)
+			}
+			tc.act(t, a, c)
+			want := folder.id
+			if tc.forget {
+				want = ""
+			}
+			if got := opener(); got != want {
+				t.Fatalf("opener %q after, want %q", got, want)
+			}
+		})
 	}
 }
 

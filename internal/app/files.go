@@ -46,9 +46,12 @@ func (tab *fileTab) release(_ *App) {
 	}
 }
 
-// openFile receives server paths, never local paths. All tab ownership is UI-only.
+// openFile receives server paths, never local paths. All tab ownership is
+// UI-only. The user's opening it here is from outside the tabs (openedFrom).
 func (a *App) openFile(owner, p string, line int, user bool) {
-	_, _ = a.openFileTab(owner, p, line, user)
+	if _, err := a.openFileTab(owner, p, line, user); err == nil && user {
+		a.rightPane(owner).ForgetOpeners()
+	}
 }
 
 func (a *App) openFileTab(owner, p string, line int, user bool) (*fileTab, error) {
@@ -131,9 +134,11 @@ func (a *App) fileAction(act view.Action) {
 		tab.file.Target = !tab.tail && tab.file.Line > 0
 		a.readFile(tab, true)
 	case view.DoFileReveal:
-		a.openBrowse(tab.owner, path.Dir(tab.file.Path), path.Base(tab.file.Path))
+		if browse, err := a.openBrowseTab(tab.owner, path.Dir(tab.file.Path), path.Base(tab.file.Path), true); err == nil {
+			a.openedFrom(browse, tab)
+		}
 	case view.DoFileDiff:
-		a.openDiff(tab.owner, path.Dir(tab.file.Path), tab.file.Path)
+		a.openDiffFrom(tab, path.Dir(tab.file.Path), tab.file.Path)
 	case view.DoFileDownload:
 		a.downloadFile(tab.file.Path)
 	case view.DoImageCopy:

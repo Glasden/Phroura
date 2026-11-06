@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"time"
 
 	"phroura/internal/proto"
@@ -103,21 +104,23 @@ func (a *App) destroyRightTab(id string) {
 	defer a.syncPortPreviews()
 	tab.release(a)
 	right := a.rightPane(tab.tabState().owner)
-	for i, t := range right.Tabs {
-		if t.ID != id {
-			continue
-		}
-		right.Tabs = append(right.Tabs[:i:i], right.Tabs[i+1:]...)
-		switch {
-		case i < right.Chosen:
-			right.Chosen--
-		case i == right.Chosen:
-			right.Chosen = min(i, len(right.Tabs)-1)
-		}
-		break
+	// The view has already taken away a tab the user closed.
+	if i := slices.IndexFunc(right.Tabs, func(t view.RightTab) bool { return t.ID == id }); i >= 0 {
+		right.Close(i)
 	}
 	if tab.tabState().owner == unownedOwner {
 		a.syncUnowned()
+	}
+}
+
+// openedFrom notes that the user just opened or showed tab from the tab from,
+// for closing it to go back there (DESIGN §9.11.1). Showing it again from
+// another tab replaces the note. The user's opening anything from outside the
+// tabs forgets them all: openFile, openBrowse, openDiff, openUserPreview.
+func (a *App) openedFrom(tab, from rightTab) {
+	right := a.rightPane(tab.tabState().owner)
+	if i := slices.IndexFunc(right.Tabs, func(t view.RightTab) bool { return t.ID == tab.tabState().id }); i >= 0 {
+		right.Tabs[i].Opener = from.tabState().id
 	}
 }
 

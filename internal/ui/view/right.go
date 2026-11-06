@@ -52,6 +52,7 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 				r.Bar.Grow(1).Shrink(1).MinWidth(0)
 				closed, menuTab, item := r.Closed, r.MenuTab, r.MenuItem
 				if chosen != before {
+					rp.ForgetOpeners()
 					rp.Inbox = inbox && chosen == len(rp.Tabs)
 					if !rp.Inbox {
 						rp.Chosen = chosen
@@ -68,7 +69,7 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 				}
 				if closed >= 0 && closed < len(rp.Tabs) {
 					id := rp.Tabs[closed].ID
-					rp.close(closed)
+					rp.Close(closed)
 					m.do(Action{Kind: DoCloseTab, Tab: id})
 				}
 				if m.Shown != "" {
@@ -211,10 +212,12 @@ func (rp *RightPane) move(from, to int) {
 	}
 }
 
-// close takes tab i away. The chosen tab stays chosen; closing it chooses
-// the one after it, or before it at the end, and closing the last leaves
+// Close takes tab i away (§9.11.1). The chosen tab stays chosen; closing it
+// goes back to the tab it was opened from, while that is open, or else
+// chooses the one after it, or before it at the end. Closing the last leaves
 // none chosen.
-func (rp *RightPane) close(i int) {
+func (rp *RightPane) Close(i int) {
+	opener := rp.Tabs[i].Opener
 	rp.Tabs = append(rp.Tabs[:i:i], rp.Tabs[i+1:]...)
 	switch {
 	case len(rp.Tabs) == 0:
@@ -223,6 +226,18 @@ func (rp *RightPane) close(i int) {
 		rp.Chosen--
 	case i == rp.Chosen:
 		rp.Chosen = min(rp.Chosen, len(rp.Tabs)-1)
+		if back := slices.IndexFunc(rp.Tabs, func(tb RightTab) bool { return tb.ID == opener }); opener != "" && back >= 0 {
+			rp.Chosen = back
+		}
+	}
+}
+
+// ForgetOpeners drops where all the tabs go back to: the user chose a tab
+// themselves, so closing one goes by its place from now on (§9.11.1). Opening
+// a tab from another, and going back as one closes, leave them be.
+func (rp *RightPane) ForgetOpeners() {
+	for i := range rp.Tabs {
+		rp.Tabs[i].Opener = ""
 	}
 }
 

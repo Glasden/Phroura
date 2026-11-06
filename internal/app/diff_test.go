@@ -259,6 +259,93 @@ func TestDiffOpenReuseAndMerge(t *testing.T) {
 	}
 }
 
+// TestDiffGoesBackToOpener: a diff shown from a file or a folder goes back
+// there as it closes (DESIGN §9.11.1), also when its provisional tab, made
+// before the repository's root was known, merged into the repository's.
+func TestDiffGoesBackToOpener(t *testing.T) {
+	result := proto.GitChangesResult{Root: "/project", Files: []proto.GitChange{change("a", false, 1), change("sub/b", false, 1)}}
+	t.Run("from a file", func(t *testing.T) {
+		a, p, _ := diffFixture(t, &diffServe{result: result})
+		a.openFile("one", "/project/sub/b", 0, true)
+		file := chosenRightTab(a)
+		a.openFile("one", "/project/a", 0, true)
+		a.m.Right.Chosen = 0
+		a.do(view.Action{Kind: view.DoFileDiff, Tab: file})
+		tab := awaitDiff(t, a, p, "one")
+		if got := chosenRightTab(a); got != tab.id {
+			t.Fatalf("%q chosen, want the diff %q", got, tab.id)
+		}
+		a.do(view.Action{Kind: view.DoCloseTab, Tab: tab.id})
+		if got := chosenRightTab(a); got != file {
+			t.Fatalf("%q chosen, want the file %q", got, file)
+		}
+	})
+	t.Run("merged", func(t *testing.T) {
+		a, p, _ := diffFixture(t, &diffServe{result: result})
+		folder := &browseTab{rightTabState: rightTabState{id: "browser", owner: "one"}, browse: &view.Browse{Dir: "/project"}}
+		if err := a.registerRightTab(folder, view.RightTab{ID: folder.id, Kind: view.TabBrowse, Browse: folder.browse}); err != nil {
+			t.Fatal(err)
+		}
+		a.openFile("one", "/project/a", 0, true)
+		a.openDiff("one", "/project", "")
+		tab := awaitDiff(t, a, p, "one")
+		a.do(view.Action{Kind: view.DoBrowseChanges, Tab: folder.id, Path: "/project/sub/b"})
+		if len(a.m.Right.Tabs) != 4 {
+			t.Fatalf("%d tabs, want a provisional fourth", len(a.m.Right.Tabs))
+		}
+		until(t, p.drain, func() bool { return len(a.m.Right.Tabs) == 3 && chosenRightTab(a) == tab.id })
+		a.do(view.Action{Kind: view.DoCloseTab, Tab: tab.id})
+		if got := chosenRightTab(a); got != folder.id {
+			t.Fatalf("%q chosen, want the folder %q", got, folder.id)
+		}
+	})
+	// Opening along the way and going back as tabs close forget nothing: the
+	// folder opened the file, the file the changes.
+	t.Run("along the way", func(t *testing.T) {
+		a, p, _ := diffFixtureFiles(t, &diffServe{result: result}, &fileServer{data: map[string][]byte{"/project/a": []byte("a"), "/project/o": []byte("o")}})
+		folder := &browseTab{rightTabState: rightTabState{id: "browser", owner: "one"}, browse: &view.Browse{Dir: "/project"}}
+		if err := a.registerRightTab(folder, view.RightTab{ID: folder.id, Kind: view.TabBrowse, Browse: folder.browse}); err != nil {
+			t.Fatal(err)
+		}
+		a.openFile("one", "/project/o", 0, true)
+		other := chosenRightTab(a)
+		a.m.Right.Chosen = 0
+		a.do(view.Action{Kind: view.DoBrowseOpen, Tab: folder.id, Path: "/project/a"})
+		until(t, p.drain, func() bool { return len(a.m.Right.Tabs) == 3 && chosenRightTab(a) != folder.id })
+		file := chosenRightTab(a)
+		a.do(view.Action{Kind: view.DoFileDiff, Tab: file})
+		tab := awaitDiff(t, a, p, "one")
+		a.do(view.Action{Kind: view.DoCloseTab, Tab: tab.id})
+		if got := chosenRightTab(a); got != file {
+			t.Fatalf("closing the changes chose %q, want the file %q", got, file)
+		}
+		a.do(view.Action{Kind: view.DoCloseTab, Tab: file})
+		if got := chosenRightTab(a); got != folder.id {
+			t.Fatalf("closing the file chose %q, want the folder %q, not its neighbour %q", got, folder.id, other)
+		}
+	})
+	t.Run("changes from outside the tabs", func(t *testing.T) {
+		a, p, _ := diffFixture(t, &diffServe{result: result})
+		folder := &browseTab{rightTabState: rightTabState{id: "browser", owner: "one"}, browse: &view.Browse{Dir: "/project"}}
+		if err := a.registerRightTab(folder, view.RightTab{ID: folder.id, Kind: view.TabBrowse, Browse: folder.browse}); err != nil {
+			t.Fatal(err)
+		}
+		a.openFile("one", "/project/a", 0, true)
+		a.do(view.Action{Kind: view.DoBrowseChanges, Tab: folder.id})
+		tab := awaitDiff(t, a, p, "one")
+		opener := func() string {
+			return a.m.Right.Tabs[slices.IndexFunc(a.m.Right.Tabs, func(tb view.RightTab) bool { return tb.ID == tab.id })].Opener
+		}
+		if got := opener(); got != folder.id {
+			t.Fatalf("opener %q, want the folder %q", got, folder.id)
+		}
+		a.do(view.Action{Kind: view.DoOpenChanges})
+		if got := opener(); got != "" {
+			t.Fatalf("opener %q after the \"+\" menu's changes, want none", got)
+		}
+	})
+}
+
 func TestDiffFileAndBrowserActions(t *testing.T) {
 	f := &diffServe{result: proto.GitChangesResult{Root: "/project", Files: []proto.GitChange{change("a", false, 1), change("sub/b", false, 1)}}}
 	a, p, _ := diffFixture(t, f)

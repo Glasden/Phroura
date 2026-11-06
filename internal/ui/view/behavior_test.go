@@ -297,12 +297,149 @@ func TestCloseTab(t *testing.T) {
 		{3, -1, 1, -1},
 	} {
 		rp := RightPane{Tabs: tabs(tc.n), Chosen: tc.chosen}
-		rp.close(tc.close)
+		rp.Close(tc.close)
 		if rp.Chosen != tc.want || len(rp.Tabs) != tc.n-1 {
 			t.Errorf("%d tabs, %d chosen, closing %d: %d chosen of %d, want %d of %d",
 				tc.n, tc.chosen, tc.close, rp.Chosen, len(rp.Tabs), tc.want, tc.n-1)
 		}
 	}
+}
+
+// TestCloseTabGoesBack: closing the chosen tab goes back to the tab it was
+// opened from while that is open, and by its place otherwise (§9.11.1).
+func TestCloseTabGoesBack(t *testing.T) {
+	for _, tc := range []struct {
+		what          string
+		chosen, close int
+		want          string
+	}{
+		{"opener open", 2, 2, "a"},
+		{"opener closed", 3, 3, "e"},
+		{"no opener", 1, 1, "c"},
+		{"its own opener, at the end", 4, 4, "d"},
+		{"another tab: the chosen one stays", 1, 2, "b"},
+		{"the opener itself: the chosen one stays", 2, 0, "c"},
+	} {
+		rp := RightPane{Chosen: tc.chosen, Tabs: []RightTab{
+			{ID: "a"}, {ID: "b"}, {ID: "c", Opener: "a"}, {ID: "d", Opener: "gone"}, {ID: "e", Opener: "e"},
+		}}
+		rp.Close(tc.close)
+		if got := rp.Tabs[rp.Chosen].ID; got != tc.want {
+			t.Errorf("%s: %q chosen, want %q", tc.what, got, tc.want)
+		}
+	}
+}
+
+// TestCloseTabClick checks the × itself: the view chooses where to land
+// before the app hears of it, in the same frame. Landing on an image is not
+// the user's picking it: it does not zoom (§9.11.1, §9.11.4).
+func TestCloseTabClick(t *testing.T) {
+	var got []Action
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		m.Settings.AutoZoomImage = true
+		m.Right = RightPane{Chosen: 2, Tabs: []RightTab{
+			{ID: "a", Kind: TabImage, Title: "a.png", Image: &Image{Path: "/project/a.png"}},
+			{ID: "b", Kind: TabFile, Title: "b.go"},
+			{ID: "c", Kind: TabFile, Title: "c.go", Opener: "a"},
+		}}
+		m.Do = func(a Action) { got = append(got, a) }
+		return m
+	})
+	tt.Frame()
+	r, ok := tt.Find("c.go")
+	if !ok {
+		t.Fatal("no tab")
+	}
+	x, y := r.X+r.W+theme.Space(1.5)+9, r.Y+r.H/2
+	tt.Move(x, y)
+	tt.ClickAt(x, y)
+	if len(m.Right.Tabs) != 2 || m.Right.Chosen != 0 {
+		t.Fatalf("%d tabs, %d chosen; want the opener chosen of 2", len(m.Right.Tabs), m.Right.Chosen)
+	}
+	if !slices.ContainsFunc(got, func(a Action) bool { return a.Kind == DoCloseTab && a.Tab == "c" }) {
+		t.Fatalf("the app did not hear of it: %v", got)
+	}
+	if tt.Frame(); m.zoom.open {
+		t.Fatal("landing on an image zoomed it")
+	}
+}
+
+// TestChoosingForgetsOpeners: choosing another tab, on the strip or by the
+// activity's "Show", forgets where all the tabs go back to, and closing one
+// then goes by its place; pressing the tab already chosen is no choice
+// (§9.11.1).
+func TestChoosingForgetsOpeners(t *testing.T) {
+	tx := locales.In("en")
+	files := func(chosen int) RightPane {
+		return RightPane{Chosen: chosen, Tabs: []RightTab{
+			{ID: "a", Kind: TabFile, Title: "a.go"},
+			{ID: "b", Kind: TabFile, Title: "b.go", Opener: "a"},
+			{ID: "c", Kind: TabFile, Title: "c.go", Opener: "a"},
+		}}
+	}
+	remembers := func(m *Model) bool {
+		return slices.ContainsFunc(m.Right.Tabs, func(tb RightTab) bool { return tb.Opener != "" })
+	}
+	t.Run("strip", func(t *testing.T) {
+		tt, m, _ := run(t, func(now time.Time) *Model {
+			m := mainModel(t, "en", now, false)
+			m.Right = files(2)
+			return m
+		})
+		tt.Frame()
+		if err := tt.Click("c.go"); err != nil {
+			t.Fatal(err)
+		}
+		if m.Right.Chosen != 2 || m.Right.Tabs[2].Opener != "a" {
+			t.Fatalf("pressing the chosen tab: chosen %d, opener %q", m.Right.Chosen, m.Right.Tabs[2].Opener)
+		}
+		if err := tt.Click("b.go"); err != nil {
+			t.Fatal(err)
+		}
+		if m.Right.Chosen != 1 || remembers(m) {
+			t.Fatalf("choosing another tab: chosen %d, %+v", m.Right.Chosen, m.Right.Tabs)
+		}
+		if err := tt.Click("c.go"); err != nil {
+			t.Fatal(err)
+		}
+		m.Right.Close(2)
+		if got := m.Right.Tabs[m.Right.Chosen].ID; got != "b" {
+			t.Fatalf("%q chosen as the tab closed, want the one before it", got)
+		}
+	})
+	t.Run("unassigned", func(t *testing.T) {
+		tt, m, _ := run(t, func(now time.Time) *Model {
+			m := mainModel(t, "en", now, false)
+			m.Right = files(2)
+			m.Unowned = []Unowned{{ID: "u", Kind: TabFile, Title: "u.go", Time: now}}
+			return m
+		})
+		tt.Frame()
+		if err := tt.Click(tx.TabUnowned(1)); err != nil {
+			t.Fatal(err)
+		}
+		if !m.Right.Inbox || remembers(m) {
+			t.Fatalf("choosing the Unassigned tab: inbox %v, %+v", m.Right.Inbox, m.Right.Tabs)
+		}
+	})
+	t.Run("activity", func(t *testing.T) {
+		tt, m, _ := run(t, func(now time.Time) *Model {
+			m := mainModel(t, "en", now, false)
+			m.Right = RightPane{Chosen: -1, Tabs: []RightTab{
+				{ID: "diff-atlas", Kind: TabDiff, Title: "atlas-web", Diff: searchDiff(), Opener: "a"},
+				{ID: "a", Kind: TabFile, Title: "a.go"},
+			}}
+			return m
+		})
+		tt.Frame()
+		if err := tt.Click(tx.ActivityShow()); err != nil {
+			t.Fatalf("%v in %q", err, tt.Texts())
+		}
+		if m.Right.Chosen != 0 || remembers(m) {
+			t.Fatalf("the activity's Show: chosen %d, %+v", m.Right.Chosen, m.Right.Tabs)
+		}
+	})
 }
 
 // TestHiddenWithoutTab checks that the island, built while hidden, shows

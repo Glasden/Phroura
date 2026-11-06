@@ -31,6 +31,7 @@ func (a *App) tabMenu(action view.Action) {
 				a.destroyRightTab(tab.ID)
 			}
 		}
+		right.ForgetOpeners()
 		right.Chosen = slices.IndexFunc(right.Tabs, func(t view.RightTab) bool { return t.ID == action.Tab })
 		right.Inbox = false
 	}

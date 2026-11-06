@@ -179,6 +179,7 @@ func (m *Model) barOffer() int {
 // gone in the next frame, so the focus goes back to where they work (§8
 // rule 6).
 func (m *Model) showTab(c *ui.Context, i int) {
+	m.Right.ForgetOpeners()
 	m.Right.Chosen, m.Right.Inbox, m.Panes.RightHidden = i, false, false
 	m.PickedTab(m.Right.Tabs[i])
 	m.collapseDrawer(c)

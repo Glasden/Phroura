@@ -86,9 +86,22 @@ func (a *App) chooseDiffTab(tab *diffTab) {
 	a.m.Panes.RightHidden = false
 }
 
-// openDiff accepts server directories; target may be a file or directory.
-func (a *App) openDiff(owner, dir, target string) {
-	_, _ = a.openDiffTab(owner, dir, target, "HEAD", false, false)
+// openDiff is the user's showing changes from outside the tabs (openedFrom).
+// It accepts server directories; target may be a file or directory.
+func (a *App) openDiff(owner, dir, target string) (*diffTab, error) {
+	tab, err := a.openDiffTab(owner, dir, target, "HEAD", false, false)
+	if err == nil {
+		a.rightPane(owner).ForgetOpeners()
+	}
+	return tab, err
+}
+
+// openDiffFrom is the user's showing changes from the tab from, which closing
+// them goes back to.
+func (a *App) openDiffFrom(from rightTab, dir, target string) {
+	if tab, err := a.openDiffTab(from.tabState().owner, dir, target, "HEAD", false, false); err == nil {
+		a.openedFrom(tab, from)
+	}
 }
 
 func (a *App) openDiffTab(owner, dir, target, base string, staged, agent bool) (*diffTab, error) {
@@ -166,7 +179,7 @@ func (a *App) changesAction(act view.Action) {
 		}
 		_, group := a.groupOf(a.m.Shown)
 		dir := a.sessionWorkDir(a.m.Shown)
-		tab, err := a.openDiffTab(a.m.Shown, dir, "", "HEAD", false, false)
+		tab, err := a.openDiff(a.m.Shown, dir, "")
 		if err == nil && !tab.listed {
 			tab.fallback, tab.plain = group, true
 		}
@@ -193,7 +206,7 @@ func (a *App) changesAction(act view.Action) {
 				}
 			}
 		}
-		a.openDiff(tab.owner, dir, act.Path)
+		a.openDiffFrom(tab, dir, act.Path)
 	case view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffWorktree, view.DoDiffAll:
 		tab, _ := a.rightTabs[act.Tab].(*diffTab)
 		if tab == nil {
@@ -446,13 +459,17 @@ func (a *App) startDiff(tab *diffTab) {
 
 // Resolve an initially unknown repository root without creating duplicate tabs.
 func (a *App) mergeDiff(tab *diffTab, root string) bool {
-	for _, model := range a.rightPane(tab.owner).Tabs {
+	for i, model := range a.rightPane(tab.owner).Tabs {
 		existing, ok := a.rightTabs[model.ID].(*diffTab)
 		if !ok || existing == tab || existing.diff.Repo != root {
 			continue
 		}
 		pane := a.rightPane(tab.owner)
 		selected := pane.Chosen >= 0 && pane.Chosen < len(pane.Tabs) && pane.Tabs[pane.Chosen].ID == tab.id
+		// The tab the user opened this one from stays theirs to go back to.
+		if merged := slices.IndexFunc(pane.Tabs, func(t view.RightTab) bool { return t.ID == tab.id }); merged >= 0 && pane.Tabs[merged].Opener != "" {
+			pane.Tabs[i].Opener = pane.Tabs[merged].Opener
+		}
 		existing.auto = existing.auto && tab.auto
 		if tab.targetPending && !tab.plain && tab.openSeq > existing.chosenSeq {
 			existing.chosenSeq = tab.openSeq

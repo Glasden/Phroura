@@ -618,6 +618,10 @@ type RightTab struct {
 	Title  string
 	Agent  bool // an agent opened it (§8 rule 7)
 	Pinned bool
+	// Opener is the ID of the tab the user last opened this one from, ""
+	// when they did not or have chosen a tab themselves since: closing this
+	// one goes back there (§9.11.1). That tab may be gone by then.
+	Opener string
 
 	Preview *Preview // for TabPreview
 	Diff    *Diff    // for TabDiff

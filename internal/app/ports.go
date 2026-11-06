@@ -203,6 +203,7 @@ func (a *App) openUserPreview(p chana.Preview) bool {
 	}
 	// An agent's tab stays marked as the agent's (§8 rule 7): selected, it
 	// is safe from eviction anyway.
+	right.ForgetOpeners()
 	right.Chosen, right.Inbox, a.m.Panes.RightHidden = i, false, false
 	return true
 }

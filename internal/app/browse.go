@@ -62,8 +62,12 @@ func (a *App) browseFor(owner string) *browseTab {
 	return nil
 }
 
+// openBrowse is the user's opening the browser from outside the tabs
+// (openedFrom).
 func (a *App) openBrowse(owner, dir, selectName string) {
-	_, _ = a.openBrowseTab(owner, dir, selectName, true)
+	if _, err := a.openBrowseTab(owner, dir, selectName, true); err == nil {
+		a.rightPane(owner).ForgetOpeners()
+	}
 }
 
 func (a *App) openBrowseTab(owner, dir, selectName string, user bool) (*browseTab, error) {
@@ -354,8 +358,8 @@ func (a *App) statBrowsePath(tab *browseTab, p string) {
 			} else if directory(info) {
 				tab.user = true
 				a.browseGo(tab, p)
-			} else {
-				a.openFile(tab.owner, p, 0, true)
+			} else if file, err := a.openFileTab(tab.owner, p, 0, true); err == nil {
+				a.openedFrom(file, tab)
 			}
 		})
 	})
