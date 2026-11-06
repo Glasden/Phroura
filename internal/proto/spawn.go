@@ -398,6 +398,11 @@ type SpawnMeta struct {
 	Socket        string `json:"socket"`
 	Created       string `json:"created"`
 	CWD           string `json:"cwd"`
+	// ServerPid and ServerStart identify the tmux server the parent and the
+	// child share (§6.12). Directories from before them have neither; ServerStart
+	// is also empty when serve could not read it.
+	ServerPid   int    `json:"serverPid,omitempty"`
+	ServerStart string `json:"serverStart,omitempty"`
 }
 
 // Values of SpawnEvent.Phase, Via and the Event of spawn/serve lines.

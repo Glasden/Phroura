@@ -84,7 +84,7 @@ phroura __spawn sp_x started; <预设命令>; phroura __spawn sp_x exited $?
 - 回复按事件写单独的文件，截到 256 KiB 并标记。hook 的读入上限是 1 MiB，否则长回复的 `Stop` 整条丢掉。hook 先写目录再连终端，两者的失败互不影响。
 - 内置的 `tui` 预设用 `codex --no-daemon`：daemon 模式的 app-server 是几个会话共用的，它的环境不属于这个窗格（protocol §5.2），hook 看到 `SharedProcess` 就忽略 `PHROURA_SPAWN`。
 
-**身份一律用（socket、tmux session ID、创建时间），不用名字。** 名字用户能改，`$N` 在 tmux server 重启后从头编号。`close` 按 `-t <tmuxId>` 关，三者对不上返回 `not_found`；显示名取自快照。调用方的会话从 `$TMUX` 的第三段和 socket 得到，不调 tmux：沙箱里连不上 tmux 的 socket（ADR-0011），`join`、`children` 又要能在沙箱里跑。`close` 要动 tmux，沙箱里退出码 3 并说明。
+**身份一律用（socket、tmux session ID、创建时间），不用名字。** 名字用户能改，`$N` 在 tmux server 重启后从头编号。`close` 按 `-t <tmuxId>` 关，三者对不上返回 `not_found`；显示名取自快照。调用方的会话从 `$TMUX` 的三段（socket、server 的 pid、session 的数字）得到，server 那段再比启动时间（protocol §6.12），不调 tmux：沙箱里连不上 tmux 的 socket（ADR-0011），`join`、`children` 又要能在沙箱里跑。`close` 要动 tmux，沙箱里退出码 3 并说明。
 
 **权限。**
 

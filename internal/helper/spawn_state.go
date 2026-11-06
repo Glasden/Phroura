@@ -41,8 +41,8 @@ type spawnOutcome struct {
 	ProcState                   bool
 }
 type spawnProcess struct {
-	State, Start string
-	Parent       int
+	Comm, State, Start string
+	Parent             int
 }
 
 func spawnStat(e Env, pid int) (spawnProcess, error) {
@@ -63,8 +63,8 @@ func spawnStat(e Env, pid int) (spawnProcess, error) {
 		}
 		return spawnProcess{}, err
 	}
-	end := strings.LastIndexByte(string(b), ')')
-	if end < 0 {
+	begin, end := strings.IndexByte(string(b), '('), strings.LastIndexByte(string(b), ')')
+	if begin < 0 || end < begin {
 		return spawnProcess{}, os.ErrInvalid
 	}
 	fields := strings.Fields(string(b[end+1:]))
@@ -75,7 +75,18 @@ func spawnStat(e Env, pid int) (spawnProcess, error) {
 	if err != nil {
 		return spawnProcess{}, os.ErrInvalid
 	}
-	return spawnProcess{State: fields[0], Start: fields[19], Parent: ppid}, nil
+	return spawnProcess{Comm: string(b[begin+1 : end]), State: fields[0], Start: fields[19], Parent: ppid}, nil
+}
+
+// spawnServerStart is the start time of the tmux server at pid, or "" when this
+// process cannot see it: the pid comes from tmux, and a sandbox's PID namespace
+// may show nothing or an unrelated process there.
+func spawnServerStart(e Env, pid int) string {
+	p, err := spawnStat(e, pid)
+	if err != nil || !strings.HasPrefix(p.Comm, "tmux") {
+		return ""
+	}
+	return p.Start
 }
 func spawnShell(e Env, start *proto.SpawnEvent) (alive, trusted bool) {
 	if start == nil {

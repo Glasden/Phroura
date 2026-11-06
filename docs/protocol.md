@@ -1153,7 +1153,7 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
   "prompt": "实现登录接口…",
   "system": "只改列出的文件。",         // 可选，≤ 64 KiB，写进 system.md（ADR-0018）；已按这个 agent 要求的形式编码
   "parent": "$3",                      // 父会话的 tmux session ID
-  "parentCreated": "2026-11-04T09:00:00Z",  // 取自快照，和 parent 一起认父会话，$N 在 tmux server 重启后从头编号
+  "parentCreated": "2026-11-04T09:00:00Z",  // 取自快照，只作记录；认父会话不用它，见下面的"父会话"
   "parentName": "ph-web-1",
   "parentSocket": "/tmp/tmux-1000/default",
   "resume": "8f3c2a…",                 // 可选，续接的 agent 会话；agentSessionId 的初值
@@ -1168,7 +1168,7 @@ serve 依次做：
 
 1. 校验参数（`cwd` 现在解析出来的必须还是它自己：批准之后目录被换成了别的，就返回 `not_found`，不启动），拼好整行：`<helper> __spawn <id> started; <命令>; <helper> __spawn <id> exited <退出码变量>`。`<helper>`、`<id>` 经过 shell 转义。整行超过 4095 字节返回 `invalid_params`，不建会话：shell 没就绪时 tty 的规范模式会截断它，截断的前缀照样执行（`spikes/08-preset-flags`）。`<命令>` 去掉结尾的空白和 `;`；结尾是 `&`、`|`、`\` 或开头是 `exec ` 时返回 `invalid_params`（`&` 在 zsh、fish 下不是语法错误，尾部会立刻跑；`\` 把尾部变成命令的参数；`exec` 让 shell 自己变成作业）。`tui` 模式再追加适配器的参数（如 `-- "$(cat "$PHROURA_PROMPT_FILE")"`）。退出码变量按 `tmux show -gv default-shell`（`default-command` 非空时取它的第一个词）选：`sh`、`bash`、`dash`、`zsh`、`ksh` 用 `$?`，`fish` 用 `$status`，其它返回 `unsupported`；fish 低于 3.4 时 `tui` 模式返回 `unsupported`（它不认 `$(...)`，下面的检查也查不出）。整行要通过 `tmux.newSession` 的 `input` 校验，再让同一个 shell 只解析不执行：`<shell> -n -c '<整行>'`（zsh 加 `-f`，fish 加 `--no-config`，超时 2 秒）。退出码非 0 返回 `invalid_params`（message 是固定文字，不转发 shell 的诊断），否则未闭合的引号会让会话停在续行状态、吞掉之后的输入。shell 不在或超时就跳过这项检查（不变量 7）。两种写法查不出来，是已知的限制：以注释结尾的预设尾部不跑，命令结束后读出来是 `interrupted`；`exec` 写在别的位置（`cd x && exec …`），shell 变成作业，结束后读出来是 `closed`。
 2. 建 `~/.phroura/spawn/<id>/`（0700，`O_EXCL`、`O_NOFOLLOW` 加 rename，写法同 §6.10），写 `prompt.md`（0600），有 `system` 时写 `system.md`（0600，内容原样，不加来源行）。`prompt.md` 开头固定一行来源说明：`[phroura] This task was sent by the agent in session <parentName>, not typed by the user here.`。
-3. 一次 tmux 调用建好会话并写选项，分开调用时轮询会看到没有选项的新会话：tmux 客户端在 `<cwd>` 里运行（§6.5）：`new-session -d -s <session> -x -y -e … -P -F '#{session_id} #{session_created} #{socket_path}' ; set-option -t =<session>: status off ; set-option … @phroura-spawn <id> ; set-option … @phroura-parent <parent> ; set-option … @phroura-name <name> ; set-option … @phroura-preset <preset>`。环境变量：`PHROURA_SPAWN`、`PHROURA_PROMPT_FILE`、`PHROURA_RESULT_FILE`，有 `system` 时还有 `PHROURA_SYSTEM_FILE`。这里的 `;` 是单独的参数，用来分隔 tmux 命令，不按 §6.5 转义；值仍然按 §6.5 转义。
+3. 一次 tmux 调用建好会话并写选项，分开调用时轮询会看到没有选项的新会话：tmux 客户端在 `<cwd>` 里运行（§6.5）：`new-session -d -s <session> -x -y -e … -P -F '#{session_id} #{session_created} #{pid} #{socket_path}' ; set-option -t =<session>: status off ; set-option … @phroura-spawn <id> ; set-option … @phroura-parent <parent> ; set-option … @phroura-name <name> ; set-option … @phroura-preset <preset>`。环境变量：`PHROURA_SPAWN`、`PHROURA_PROMPT_FILE`、`PHROURA_RESULT_FILE`，有 `system` 时还有 `PHROURA_SYSTEM_FILE`。这里的 `;` 是单独的参数，用来分隔 tmux 命令，不按 §6.5 转义；值仍然按 §6.5 转义。
 4. 原子写 `meta.json`（tmp 加 rename）。
 5. 叫轮询 goroutine 立刻查一次（§6.5）。子会话的第一个 hook 不会因为终端的快照还没更新而丢。
 6. 把整行当作用户输入发进会话的登录 shell（同 `tmux.newSession` 的 `input`），返回。
@@ -1179,7 +1179,7 @@ serve 依次做：
 
 ```
 ~/.phroura/spawn/<id>/
-  meta.json       serve 写，之后不变：id、kind、preset、mode、parent、parentCreated、parentSocket、resume、name、session、tmuxId、socket、created、cwd
+  meta.json       serve 写，之后不变：id、kind、preset、mode、parent、parentCreated、parentSocket、resume、name、session、tmuxId、socket、created、cwd、serverPid、serverStart
   prompt.md       serve 写；__spawn exited 时删除
   system.md       serve 写，只在 agent.launch 带 system 时有；__spawn exited 时删除
   events.ndjson   __spawn 和 hook 追加，每行小于 4 KiB，O_APPEND；见下
@@ -1192,6 +1192,7 @@ serve 依次做：
 
 - `<id>` 处处校验 `^sp_[0-9a-f]{16,64}$`，文档里的示例是缩短的。没有 `meta.json` 的目录是还没建完的，`join`、`children` 跳过。
 - **身份**：子会话是（`socket`、`tmuxId`、`created`），不看名字。`close` 和存活判断都按这三个；`tmux` 的 `$N` 在 server 重启后从头编号，只比 ID 不够。
+- **父会话**：`children`、`join --name` 只读文件，从 `$TMUX`（`socket,server 的 pid,session 的数字`）认调用方，三段都要和 `parentSocket`、`serverPid`、`parent` 一致。`serverPid` 取自建子会话时的 `#{pid}`，父子在同一个 server 上；没有这个字段的目录是加字段之前建的，只比另外两段。pid 也会复用（机器重启之后），所以再比 `/proc/<pid>/stat` 的启动时间：`serverStart` 是 serve 建子会话时读到的。两边都只在这个 pid 上的进程名以 `tmux` 开头时才算读到；沙箱的 PID 命名空间里它可能是别的进程或者不存在，这时不比，只看 pid，不会把自己的子 agent 藏起来。
 
 **事件。** 每行：
 
@@ -1592,7 +1593,7 @@ Codex 的三个目标，`hooks.json` 已是最新但还没在 Codex 里批准。
 - 退出码 1、4 时 stderr 写一行 `phroura: <reason>: <说明>`，`--json` 之外这是知道原因的唯一地方（stdout 只留给回复）。
 - `reply` 和 stdout 最多 256 KiB，从解读之后的回复上截（§6.12），超出时 `replyTruncated` 为 `true`，stderr 注明。截断的记号存在事件行里，不靠比较文件大小。
 
-`children` 列出调用方会话派发的子 agent，每行 `id 显示名 会话 状态`，用来在丢了 id 之后恢复。父会话已经没了或者换了会话时要 `--all`；服务器重启后 tmux 的 `$N` 从头编号，不带 `--all` 也可能列出同编号的旧目录。
+`children` 列出调用方会话派发的子 agent，每行 `id 显示名 会话 状态`，用来在丢了 id 之后恢复。父会话已经没了、换了会话或者 tmux server 重启过时要 `--all`（§6.12 的"父会话"）。
 
 `close <id>` 关掉子 agent 的会话：`tmux kill-session -t <tmuxId>`，核对 `meta.json` 的 `socket`、`tmuxId`、`created` 和当前的都一致才关，对不上返回 `not_found`；结果目录留到清理。`close` 要动 tmux，沙箱里连不上时退出码 3 并说明。这几个命令都不连终端，`join`、`children` 只读文件，沙箱里也能跑。
 

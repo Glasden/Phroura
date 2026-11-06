@@ -122,7 +122,7 @@ func (s *serveState) cleanupSpawn(ctx context.Context, base *os.Root) {
 	identities, known := s.spawnCleanupSessions(ctx)
 	socket := s.tmux.socket
 	if socket == "" {
-		socket, _ = spawnCaller(s.cli.env)
+		socket = spawnCaller(s.cli.env).socket
 	}
 	if len(identities) > 0 {
 		socket = identities[0].Socket

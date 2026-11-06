@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -303,6 +304,66 @@ func TestCloseRefusesReusedIdentity(t *testing.T) {
 	}
 	if yes, _ := runner.exists(context.Background(), "ph-parent"); !yes {
 		t.Fatal("closed reused identity")
+	}
+}
+
+// A new server numbers its sessions from $0 again on the same socket: the first
+// session after a restart has the parent's $N and must not inherit its children.
+func TestChildrenAfterTmuxServerRestart(t *testing.T) {
+	e, runner, home := privateTmux(t, "/bin/sh")
+	e.ProcRoot = "/proc"
+	runner.env = e
+	t.Setenv(spawnTestHelperEnv, "1")
+	// $TMUX as a real pane sees it, not assembled by the test.
+	paneTMUX := func(session, file string) Env {
+		t.Helper()
+		out := path.Join(home, file)
+		mustTmux(t, runner, "new-session", "-d", "-s", session, "-c", home, tmuxArg(`printf %s "$TMUX" > `+shellQuote(out)+`.tmp; mv `+shellQuote(out)+`.tmp `+shellQuote(out)+`; exec sleep 60`))
+		value := waitFile(t, out)
+		caller := e
+		caller.Getenv = func(key string) string {
+			if key == "TMUX" {
+				return value
+			}
+			return e.Getenv(key)
+		}
+		return caller
+	}
+	first := paneTMUX("ph-parent", "first")
+	_, meta := spawnTestLaunch(t, e, runner, home, "true")
+	pid, err := strconv.Atoi(mustTmux(t, runner, "display-message", "-p", "#{pid}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.ServerPid != pid || meta.ServerStart == "" || meta.ServerStart != spawnServerStart(e, pid) {
+		t.Fatalf("meta names server %d start %q; tmux says pid %d", meta.ServerPid, meta.ServerStart, pid)
+	}
+	if got := spawnListedChildren(t, first); got != 1 {
+		t.Fatalf("parent lists %d children", got)
+	}
+
+	mustTmux(t, runner, "kill-server")
+	// A new-session right after kill-server can reach the server on its way out.
+	for deadline := time.Now().Add(6 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(path.Join("/proc", strconv.Itoa(pid))); os.IsNotExist(err) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the old server did not exit")
+		}
+	}
+	next := paneTMUX("ph-next", "next")
+	if id := findSession(mustSnapshot(t, runner), "ph-next").ID; id != meta.Parent {
+		t.Fatalf("new session is %s, the parent was %s: the test needs them equal", id, meta.Parent)
+	}
+	if got := spawnListedChildren(t, next); got != 0 {
+		t.Fatalf("new session after the restart lists %d children", got)
+	}
+	if code, _, _ := runCLI(t, next, "join", "--name", "auth", "--timeout", "0"); code != 6 {
+		t.Fatalf("join --name exits %d", code)
+	}
+	if got := spawnListedChildren(t, next, "--all"); got != 1 {
+		t.Fatalf("children --all lists %d", got)
 	}
 }
 

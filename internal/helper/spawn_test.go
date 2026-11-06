@@ -44,6 +44,10 @@ func spawnFixture(t *testing.T) (Env, *os.Root, proto.SpawnMeta, *time.Time) {
 }
 func spawnFakeStat(t *testing.T, e Env, pid, parent int, state, start string) {
 	t.Helper()
+	spawnFakeNamedStat(t, e, pid, "shell (odd)", parent, state, start)
+}
+func spawnFakeNamedStat(t *testing.T, e Env, pid int, comm string, parent int, state, start string) {
+	t.Helper()
 	fields := []string{state, strconv.Itoa(parent)}
 	for len(fields) < 19 {
 		fields = append(fields, "0")
@@ -53,7 +57,7 @@ func spawnFakeStat(t *testing.T, e Env, pid, parent int, state, start string) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path.Join(dir, "stat"), []byte(fmt.Sprintf("%d (shell (odd)) %s\n", pid, strings.Join(fields, " "))), 0600); err != nil {
+	if err := os.WriteFile(path.Join(dir, "stat"), []byte(fmt.Sprintf("%d (%s) %s\n", pid, comm, strings.Join(fields, " "))), 0600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -256,6 +260,86 @@ func TestJoinStdoutAndOfflineCommands(t *testing.T) {
 	if code != 6 || out != "" {
 		t.Fatal(code, out)
 	}
+}
+
+// The caller's $TMUX is "/tmp/private,10,3" in the fixture. $N and pids both
+// start over, so each part has to agree; a sandbox that cannot show the server
+// must not hide the caller's own children.
+func TestChildrenRecogniseTheirParent(t *testing.T) {
+	const server, same, later = 10, "500", "900"
+	for _, tc := range []struct {
+		name string
+		tmux string
+		meta func(*proto.SpawnMeta)
+		proc func(*testing.T, Env)
+		mine bool
+	}{
+		{name: "same server", mine: true,
+			meta: func(m *proto.SpawnMeta) { m.ServerPid, m.ServerStart = server, same },
+			proc: func(t *testing.T, e Env) { spawnFakeNamedStat(t, e, server, "tmux: server", 1, "S", same) }},
+		{name: "directory from before the field", mine: true},
+		{name: "earlier server",
+			meta: func(m *proto.SpawnMeta) { m.ServerPid, m.ServerStart = server+1, same },
+			proc: func(t *testing.T, e Env) { spawnFakeNamedStat(t, e, server, "tmux: server", 1, "S", same) }},
+		{name: "earlier server with the same pid",
+			meta: func(m *proto.SpawnMeta) { m.ServerPid, m.ServerStart = server, same },
+			proc: func(t *testing.T, e Env) { spawnFakeNamedStat(t, e, server, "tmux: server", 1, "S", later) }},
+		{name: "sandbox shows no such pid", mine: true,
+			meta: func(m *proto.SpawnMeta) { m.ServerPid, m.ServerStart = server, same }},
+		{name: "sandbox shows another process at the pid", mine: true,
+			meta: func(m *proto.SpawnMeta) { m.ServerPid, m.ServerStart = server, same },
+			proc: func(t *testing.T, e Env) { spawnFakeNamedStat(t, e, server, "bwrap", 1, "S", later) }},
+		{name: "serve could not read the start", mine: true,
+			meta: func(m *proto.SpawnMeta) { m.ServerPid = server },
+			proc: func(t *testing.T, e Env) { spawnFakeNamedStat(t, e, server, "tmux: server", 1, "S", later) }},
+		{name: "$TMUX without a server", tmux: "/tmp/private,,3"},
+		{name: "other session", meta: func(m *proto.SpawnMeta) { m.Parent, m.ServerPid = "$9", server }},
+		{name: "other socket", meta: func(m *proto.SpawnMeta) { m.ParentSocket, m.ServerPid = "/tmp/other", server }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, d, meta, _ := spawnFixture(t)
+			if tc.meta != nil {
+				tc.meta(&meta)
+			}
+			if tc.proc != nil {
+				tc.proc(t, e)
+			}
+			if tc.tmux != "" {
+				home := e.getenv("HOME")
+				e.Getenv = mapEnv(map[string]string{"HOME": home, "TMUX": tc.tmux})
+			}
+			if err := spawnWriteJSON(d, proto.SpawnMetaFile, meta); err != nil {
+				t.Fatal(err)
+			}
+			spawnAtomic(d, proto.SpawnResultFile, []byte("reply\n"))
+			spawnWriteJSON(d, proto.SpawnExitFile, proto.SpawnExit{Code: 0})
+			wantChildren, wantJoin := 0, 6
+			if tc.mine {
+				wantChildren, wantJoin = 1, 0
+			}
+			if got := spawnListedChildren(t, e); got != wantChildren {
+				t.Fatalf("children lists %d, want %d", got, wantChildren)
+			}
+			if code, _, _ := runCLI(t, e, "join", "--name", "auth"); code != wantJoin {
+				t.Fatalf("join --name exits %d, want %d", code, wantJoin)
+			}
+			if got := spawnListedChildren(t, e, "--all"); got != 1 {
+				t.Fatalf("children --all lists %d", got)
+			}
+			if code, _, _ := runCLI(t, e, "join", testSpawnID); code != 0 {
+				t.Fatalf("join by id exits %d", code)
+			}
+		})
+	}
+}
+func spawnListedChildren(t *testing.T, e Env, args ...string) int {
+	t.Helper()
+	code, out, stderr := runCLI(t, e, append([]string{"children", "--json"}, args...)...)
+	var r proto.SpawnChildrenResult
+	if code != 0 || json.Unmarshal([]byte(out), &r) != nil {
+		t.Fatalf("children: %d %q %q", code, out, stderr)
+	}
+	return len(r.Children)
 }
 func TestJoinRunningPrefix(t *testing.T) {
 	e, _, _, _ := spawnFixture(t)

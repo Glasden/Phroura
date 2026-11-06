@@ -225,7 +225,7 @@ func (s *serveState) launchSpawn(ctx context.Context, p proto.AgentLaunchParams)
 	if e != nil {
 		return nil, proto.Errorf(proto.CodeInternalError, "spawn directory is unavailable")
 	}
-	args := []string{"new-session", "-d", "-s", proto.TmuxLiteral(p.Session), "-P", "-F", "#{session_id} #{session_created} #{socket_path}"}
+	args := []string{"new-session", "-d", "-s", proto.TmuxLiteral(p.Session), "-P", "-F", "#{session_id} #{session_created} #{pid} #{socket_path}"}
 	if p.Cols > 0 {
 		args = append(args, "-x", strconv.Itoa(p.Cols))
 	}
@@ -247,19 +247,23 @@ func (s *serveState) launchSpawn(ctx context.Context, p proto.AgentLaunchParams)
 	}
 	out, e := s.tmux.runEscapedIn(ctx, p.CWD, args...)
 	// new-session may have succeeded before a later set-option failed.
-	first := strings.SplitN(strings.TrimSuffix(string(out), "\n"), " ", 3)
+	first := strings.SplitN(strings.TrimSuffix(string(out), "\n"), " ", 4)
 	if len(first) > 0 && proto.ValidTmuxSessionID(first[0]) {
 		tmuxID = first[0]
 	}
-	if e != nil || len(first) != 3 || tmuxID == "" {
+	if e != nil || len(first) != 4 || tmuxID == "" {
 		return nil, proto.Errorf(proto.CodeInternalError, "spawn session could not be created")
 	}
 	seconds, e := strconv.ParseInt(first[1], 10, 64)
 	if e != nil {
 		return nil, proto.Errorf(proto.CodeInternalError, "spawn identity is invalid")
 	}
+	serverPid, e := strconv.Atoi(first[2])
+	if e != nil || serverPid <= 0 {
+		return nil, proto.Errorf(proto.CodeInternalError, "spawn identity is invalid")
+	}
 	created := time.Unix(seconds, 0).UTC().Format(time.RFC3339)
-	meta := proto.SpawnMeta{ID: p.ID, Kind: p.Kind, Preset: p.Preset, Mode: p.Mode, Parent: p.Parent, ParentCreated: p.ParentCreated, ParentSocket: p.ParentSocket, Resume: p.Resume, Name: p.Name, Session: p.Session, TmuxID: tmuxID, Socket: first[2], Created: created, CWD: p.CWD}
+	meta := proto.SpawnMeta{ID: p.ID, Kind: p.Kind, Preset: p.Preset, Mode: p.Mode, Parent: p.Parent, ParentCreated: p.ParentCreated, ParentSocket: p.ParentSocket, Resume: p.Resume, Name: p.Name, Session: p.Session, TmuxID: tmuxID, Socket: first[3], Created: created, CWD: p.CWD, ServerPid: serverPid, ServerStart: spawnServerStart(s.cli.env, serverPid)}
 	if e = spawnWriteJSON(dir, proto.SpawnMetaFile, meta); e != nil {
 		return nil, proto.Errorf(proto.CodeInternalError, "spawn metadata could not be written")
 	}

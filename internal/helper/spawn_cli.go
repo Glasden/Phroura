@@ -307,16 +307,46 @@ func spawnTimeout(f *parsedArgs) (*time.Duration, error) {
 	d := time.Duration(n) * time.Second
 	return &d, nil
 }
-func spawnCaller(e Env) (socket, parent string) {
+
+// spawnCallerSession is the session a command runs in. It comes from $TMUX, not
+// from asking tmux: join and children must work in a sandbox that cannot reach
+// tmux's socket (ADR-0016).
+type spawnCallerSession struct {
+	socket, id string
+	server     int
+}
+
+func spawnCaller(e Env) spawnCallerSession {
 	parts := strings.Split(e.getenv("TMUX"), ",")
 	if len(parts) != 3 {
-		return "", ""
+		return spawnCallerSession{}
+	}
+	server, err := strconv.Atoi(parts[1])
+	if err != nil || server <= 0 {
+		return spawnCallerSession{}
 	}
 	n, err := strconv.Atoi(parts[2])
 	if err != nil || n < 0 {
-		return "", ""
+		return spawnCallerSession{}
 	}
-	return parts[0], "$" + strconv.Itoa(n)
+	return spawnCallerSession{socket: parts[0], id: "$" + strconv.Itoa(n), server: server}
+}
+
+// isParentOf reports whether the caller is the session that spawned meta (§6.12).
+// A restarted tmux server numbers its sessions from $0 again on the same socket,
+// so the server has to agree as well.
+func (c spawnCallerSession) isParentOf(e Env, meta proto.SpawnMeta) bool {
+	if c.socket == "" || meta.ParentSocket != c.socket || meta.Parent != c.id {
+		return false
+	}
+	if meta.ServerPid == 0 { // written before serverPid existed
+		return true
+	}
+	if meta.ServerPid != c.server {
+		return false
+	}
+	start := spawnServerStart(e, c.server)
+	return meta.ServerStart == "" || start == "" || start == meta.ServerStart
 }
 func (c *cli) join(args []string) int {
 	f, err := parseArgs(args, flagSpec{"name": true, "timeout": true, "turn": true, "json": false})
@@ -343,10 +373,10 @@ func (c *cli) join(args []string) int {
 		if len(f.args) != 0 || !proto.ValidSpawnName(name) {
 			return c.usageError("choose id or --name", usageJoin)
 		}
-		socket, parent := spawnCaller(c.env)
+		caller := spawnCaller(c.env)
 		var matches []proto.SpawnMeta
 		for _, meta := range spawnMetas(c.env) {
-			if socket != "" && meta.ParentSocket == socket && meta.Parent == parent && meta.Name == name {
+			if meta.Name == name && caller.isParentOf(c.env, meta) {
 				matches = append(matches, meta)
 			}
 		}
@@ -496,7 +526,7 @@ func (c *cli) children(args []string) int {
 	if len(f.args) != 0 {
 		return c.usageError("children takes no arguments", usage)
 	}
-	socket, parent := spawnCaller(c.env)
+	caller := spawnCaller(c.env)
 	r := proto.SpawnChildrenResult{Children: []proto.SpawnChildInfo{}}
 	type observation struct {
 		meta   proto.SpawnMeta
@@ -505,7 +535,7 @@ func (c *cli) children(args []string) int {
 	var observations []observation
 	needsSecondRead := false
 	for _, meta := range spawnMetas(c.env) {
-		if !f.bools["all"] && (socket == "" || meta.ParentSocket != socket || meta.Parent != parent) {
+		if !f.bools["all"] && !caller.isParentOf(c.env, meta) {
 			continue
 		}
 		dir, err := spawnDirectory(c.env, meta.ID)
