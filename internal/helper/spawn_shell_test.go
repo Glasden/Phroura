@@ -753,3 +753,25 @@ func TestSpawnTUISnapshotStoresOnlyProcessState(t *testing.T) {
 		t.Fatal("each turn appended process state", count)
 	}
 }
+
+// TestSpawnSocketWithDollar: what a spawn records is compared with the snapshot's
+// socket, and the caller's comes from $TMUX as it is.
+func TestSpawnSocketWithDollar(t *testing.T) {
+	e, runner, home := privateTmux(t, "/bin/sh")
+	e.ProcRoot = "/proc"
+	socketDir := path.Join(home, "$s")
+	if err := os.Mkdir(socketDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner.env, runner.socket = e, path.Join(socketDir, "t.sock")
+	t.Cleanup(func() { runner.run(context.Background(), "kill-server") })
+	t.Setenv(spawnTestHelperEnv, "1")
+	mustTmux(t, runner, "new-session", "-d", "-s", "ph-parent", "-c", home, "-x", "80", "-y", "24")
+	_, meta := spawnTestLaunch(t, e, runner, home, "sleep 60")
+	if meta.Socket != runner.socket {
+		t.Errorf("meta's socket %q, want %q", meta.Socket, runner.socket)
+	}
+	if got := mustSnapshot(t, runner).Socket; got != meta.Socket {
+		t.Errorf("snapshot's socket %q, meta's %q", got, meta.Socket)
+	}
+}

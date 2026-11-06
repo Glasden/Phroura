@@ -106,3 +106,45 @@ func TestTmuxLiteral(t *testing.T) {
 		}
 	}
 }
+
+// TestTmuxPrinted's pairs are what the real tmux 3.4 prints for a path and that
+// path. Other versions print every one of them as it is.
+func TestTmuxPrinted(t *testing.T) {
+	sep := NewTmuxSep()
+	escaped := strings.ReplaceAll(sep, "$", `\$`)
+	if escaped == sep || sep == NewTmuxSep() {
+		t.Fatalf("separator %q", sep)
+	}
+	for _, tc := range []struct{ printed, path string }{
+		{`\$x`, `$x`},
+		{`\$_x`, `$_x`},
+		{`\${x}`, `${x}`},
+		{`a\$b`, `a$b`},
+		{`\\$x`, `\$x`},
+		{`\\\$x`, `\\$x`},
+		{`$\$x`, `$$x`},
+		{`\$\\$x`, `\$\$x`},
+		{`$1`, `$1`},
+		{`$$`, `$$`},
+		{`a$`, `a$`},
+		{`a$ b`, `a$ b`},
+		{`$中`, `$中`},
+		{`$\x`, `$\x`},
+		{`\$1`, `\$1`},
+		{`a\$`, `a\$`},
+		{`\x`, `\x`},
+		{`\033`, `\033`},
+	} {
+		if got := TmuxPrinted(tc.printed+escaped+"\n", sep); got != tc.path+sep+"\n" {
+			t.Errorf("3.4 printed %q: %q, want %q", tc.printed, got, tc.path+sep+"\n")
+		}
+		if got := TmuxPrinted(tc.printed+sep+"\n", sep); got != tc.printed+sep+"\n" {
+			t.Errorf("a version that escapes nothing printed %q: %q", tc.printed, got)
+		}
+	}
+	// A path can look like another separator came back escaped, not like this one.
+	other := strings.ReplaceAll(NewTmuxSep(), "$", `\$`)
+	if got := TmuxPrinted(`\$x`+other+sep, sep); got != `\$x`+other+sep {
+		t.Errorf("a path decided it: %q", got)
+	}
+}

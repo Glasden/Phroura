@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"phroura/internal/proto"
 )
 
 const maxServeLogSize = 5 * 1024 * 1024
@@ -23,11 +25,12 @@ func (s *serveState) cleanup(ctx context.Context) {
 	// Authentication/permission errors are not evidence that sessions vanished.
 	// The regular tmux snapshot also treats generic connection errors as empty,
 	// which is too permissive for destructive cleanup.
-	out, err := s.tmux.run(ctx, "list-sessions", "-F", "#{session_name}")
+	sep := proto.NewTmuxSep()
+	out, err := s.tmux.run(ctx, "list-sessions", "-F", "#{session_name}"+sep)
 	if err == nil {
 		sessions = map[string]bool{}
-		for _, name := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
-			if name != "" {
+		for _, line := range strings.Split(proto.TmuxPrinted(string(out), sep), "\n") {
+			if name := strings.TrimSuffix(line, sep); name != "" {
 				sessions[name] = true
 			}
 		}

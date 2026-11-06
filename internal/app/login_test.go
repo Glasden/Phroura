@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -495,7 +496,7 @@ func TestListSessionsBounded(t *testing.T) {
 	}
 	c := &connection{client: ssh.NewClient(cc, channels, requests), ctx: context.Background()}
 	start := time.Now()
-	if names := listSessions(c, "tmux list-sessions"); names != nil || time.Since(start) > 2*time.Second {
+	if names := listSessions(c, "tmux list-sessions", proto.NewTmuxSep()); names != nil || time.Since(start) > 2*time.Second {
 		t.Fatalf("listed %v after %v", names, time.Since(start))
 	}
 }
@@ -532,5 +533,21 @@ func TestTabMemoryFollowsTabs(t *testing.T) {
 	a.syncTabMemory()
 	if len(told) != len(want) {
 		t.Fatal("login shells were remembered")
+	}
+}
+
+// TestParseSessionList reads the names a tab reopens by the way the snapshot gives
+// them, whichever way this tmux prints a "$" (proto.TmuxPrinted).
+func TestParseSessionList(t *testing.T) {
+	sep := proto.NewTmuxSep()
+	escaped := strings.ReplaceAll(sep, "$", `\$`)
+	want := map[string]bool{"ph-a-1": true, `\$x`: true}
+	for _, output := range []string{
+		"ph-a-1" + escaped + "\n" + `\\$x` + escaped + "\n",
+		"ph-a-1" + sep + "\n" + `\$x` + sep + "\n",
+	} {
+		if got := parseSessionList(output, sep); !maps.Equal(got, want) {
+			t.Errorf("%q: %v, want %v", output, got, want)
+		}
 	}
 }

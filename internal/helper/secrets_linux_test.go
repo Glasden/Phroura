@@ -282,3 +282,23 @@ func TestCleanupKeepsScopesWhenTmuxInaccessible(t *testing.T) {
 		t.Fatal("inaccessible tmux deleted a live scope")
 	}
 }
+
+// TestCleanupKeepsDollarSessionScope: the name a secret is scoped to comes from the
+// snapshot, and cleanup reads the names on its own.
+func TestCleanupKeepsDollarSessionScope(t *testing.T) {
+	e, runner, home := privateTmux(t, "/bin/sh")
+	mustTmux(t, runner, "new-session", "-d", "-s", "ph-$n-1", "-c", home)
+	snap, err := runner.snapshot(context.Background())
+	if err != nil || len(snap.Sessions) != 1 {
+		t.Fatalf("snapshot %+v, %v", snap, err)
+	}
+	s := serveState{cli: &cli{env: e, stderr: &syncWriter{w: &lockedBuffer{}}}, tmux: runner}
+	r, err := s.storeSecret(proto.SecretStoreParams{Scope: snap.Sessions[0].Name, Name: "KEY", Value: "sentinel"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.cleanup(context.Background())
+	if _, err := os.Lstat(r.(proto.SecretStoreResult).Path); err != nil {
+		t.Fatalf("session %q is live, its secret is gone", snap.Sessions[0].Name)
+	}
+}

@@ -1,6 +1,8 @@
 package proto
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -155,6 +157,43 @@ func SessionTitle(s string) string {
 		n++
 	}
 	return b.String()
+}
+
+// NewTmuxSep returns what separates the fields of a format tmux prints, new each
+// time. No fixed string does: tmux passes tabs and newlines in paths through as
+// they are, and escapes a control character in the format itself (3.4 writes a
+// unit separator as "\037"). A path cannot hold a token made after it. The "$p" is
+// for TmuxPrinted; the rest is printable and nothing a format reads specially.
+func NewTmuxSep() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return "|" + hex.EncodeToString(b[:]) + "$p|"
+}
+
+// TmuxPrinted returns output, what tmux printed for a format holding sep, with its
+// "$"s as they were. tmux 3.4 alone writes a "$" before a letter, "_" or "{" as
+// `\$` and leaves backslashes alone, so such a `\$` is always its doing: a directory
+// called `\$x` prints as `\\$x`. Every other version prints that directory as `\$x`,
+// so what decides is how sep came back, not a version number: the server does the
+// printing, and it can be older than the tmux on PATH. The control characters 3.4
+// and later print as `\033` and so on stay that way: a directory called `\033`
+// prints the same.
+func TmuxPrinted(output, sep string) string {
+	if !strings.Contains(output, strings.ReplaceAll(sep, "$", `\$`)) {
+		return output
+	}
+	var b strings.Builder
+	for i := 0; i < len(output); i++ {
+		if output[i] == '\\' && i+2 < len(output) && output[i+1] == '$' && tmuxEscapesDollarBefore(output[i+2]) {
+			continue
+		}
+		b.WriteByte(output[i])
+	}
+	return b.String()
+}
+
+func tmuxEscapesDollarBefore(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c == '{'
 }
 
 // TmuxLiteral keeps s from being read as a format. tmux expands new-session's -s

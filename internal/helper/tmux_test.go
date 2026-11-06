@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +25,7 @@ func paneRecord(fields ...string) string { return strings.Join(fields, testSep) 
 // snapshotCommand is sh writing the snapshot file holds as a fake tmux
 // would: testSep in it replaced with the separator its -F asks for.
 func snapshotCommand(file string) string {
-	return "sep=$(printf '%s\\n' \"$@\" | grep -o '|[0-9a-f]\\{32\\}|' | head -n 1)\n" +
+	return "sep=$(printf '%s\\n' \"$@\" | grep -o '|[0-9a-f]\\{32\\}\\$p|' | head -n 1)\n" +
 		"sed \"s/" + testSep + "/$sep/g\" " + shellQuote(file) + "\n"
 }
 
@@ -617,5 +618,83 @@ func TestServePollingRecovery(t *testing.T) {
 	case change := <-p.changes:
 		t.Fatalf("unchanged snapshot emitted %+v", change)
 	case <-time.After(650 * time.Millisecond):
+	}
+}
+
+// TestDollarsThroughTmux reads back what holds a "$" from the tmux that is here,
+// whichever way this version prints one (proto.TmuxPrinted): paths, the socket,
+// which the terminal compares with $TMUX's (protocol §6.5), and a name.
+func TestDollarsThroughTmux(t *testing.T) {
+	e, runner, home := privateTmux(t, "/bin/sh")
+	socketDir := path.Join(home, "$s")
+	if err := os.Mkdir(socketDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner.socket = path.Join(socketDir, "t.sock")
+	t.Cleanup(func() { runner.run(context.Background(), "kill-server") })
+	ctx := context.Background()
+	dirs := map[string]string{}
+	for i, name := range []string{"$x", `\$x`, `\\$x`, `a$b`, "a$", "$1", "${y}", "$_z"} {
+		dir := path.Join(home, name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		session := "ph-" + strconv.Itoa(i)
+		dirs[session] = dir
+		writeTestFile(t, path.Join(dir, "file"), "x")
+		if out, err := runner.runIn(ctx, dir, "new-session", "-d", "-s", session, "-x", "80", "-y", "24"); err != nil {
+			t.Fatalf("%s: %v (%s)", name, err, out)
+		}
+	}
+	mustTmux(t, runner, "new-session", "-d", "-s", "ph-$n-1", "-c", home, "-x", "80", "-y", "24")
+	deadline := time.Now().Add(5 * time.Second)
+	var snap proto.TmuxSnapshot
+	for {
+		var err error
+		if snap, err = runner.snapshot(ctx); err != nil {
+			t.Fatal(err)
+		}
+		settled := len(snap.Sessions) == len(dirs)+1
+		for _, session := range snap.Sessions {
+			if dir, ok := dirs[session.Name]; ok && (session.Path != dir || session.Windows[0].Panes[0].CWD != dir) {
+				settled = false
+			}
+		}
+		if settled {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("snapshot = %+v", snap.Sessions)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if snap.Socket != runner.socket {
+		t.Errorf("snapshot's socket %q, want %q", snap.Socket, runner.socket)
+	}
+	s := serveState{cli: &cli{env: e}, tmux: runner}
+	for _, session := range snap.Sessions {
+		dir, ok := dirs[session.Name]
+		if !ok {
+			// What tmux stores for "ph-$n-1" depends on its version, but the name
+			// the snapshot gives has to find the session.
+			if found, err := runner.exists(ctx, session.Name); err != nil || !found {
+				t.Errorf("session %q: found %v, %v", session.Name, found, err)
+			}
+			continue
+		}
+		pane := session.Windows[0].Panes[0].ID
+		r := s.resolvePath(ctx, proto.PathResolveParams{Text: "file", Pane: &pane})
+		if r.Path == nil || *r.Path != path.Join(dir, "file") {
+			t.Errorf("resolved in %q: %+v", dir, r)
+		}
+	}
+	identities, known := s.spawnCleanupSessions(ctx)
+	if !known || len(identities) != len(dirs)+1 {
+		t.Fatalf("identities %+v, %v", identities, known)
+	}
+	for _, identity := range identities {
+		if identity.Socket != runner.socket {
+			t.Errorf("identity's socket %q, want %q", identity.Socket, runner.socket)
+		}
 	}
 }

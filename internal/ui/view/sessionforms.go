@@ -539,11 +539,12 @@ func validDir(dir string) bool {
 // SessionName returns ph-<project>-<n> (ADR-0002, protocol §6.5) for a
 // session in project, n the smallest from 1 that taken does not report.
 // The project's characters that may not stand in a session's name become
-// "_", and it is cut so that the name fits.
+// "_", and it is cut so that the name fits: tmux stores a backslash twice and,
+// before 3.5, a "$" as `\$`, and then nothing finds the name it was asked for.
 func SessionName(project string, taken func(name string) bool) string {
 	var b strings.Builder
 	for _, r := range project {
-		if r == '.' || r == ':' || r == '~' || r == '/' || r == '#' || unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+		if r == '.' || r == ':' || r == '~' || r == '/' || r == '#' || r == '$' || r == '\\' || unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			r = '_'
 		}
 		b.WriteRune(r)

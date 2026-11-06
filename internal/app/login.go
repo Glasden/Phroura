@@ -2,16 +2,17 @@ package app
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/ssh"
 
 	"phroura/internal/localstate"
 	"phroura/internal/panes"
+	"phroura/internal/proto"
 	"phroura/internal/sshx"
 	"phroura/internal/ui/view"
 )
@@ -188,9 +189,10 @@ func (a *App) openInitial(c *connection) {
 			a.tabsReady = true
 			return
 		}
-		command := a.tmuxCommand() + " list-sessions -F '#{session_name}'"
+		sep := proto.NewTmuxSep()
+		command := a.tmuxCommand() + " list-sessions -F " + shellQuote("#{session_name}"+sep)
 		a.worker(func() {
-			running := listSessions(c, command)
+			running := listSessions(c, command, sep)
 			a.o.Platform.Post(func() {
 				if a.live(c) && !a.tabsReady {
 					a.reopenTabs(c, tabs, running)
@@ -205,14 +207,14 @@ func (a *App) openInitial(c *connection) {
 // server: the command exits non-zero), and nil when it could not tell:
 // the connection failed, or the server did not answer in time, the
 // channel's opening included.
-func listSessions(c *connection, command string) map[string]bool {
+func listSessions(c *connection, command, sep string) map[string]bool {
 	ctx, cancel := context.WithTimeout(c.ctx, listTimeout)
 	defer cancel()
 	result := make(chan map[string]bool, 1)
 	// x/crypto cannot cancel a channel's opening: a server that never
 	// answers it keeps runList waiting until the connection closes. Its
 	// session closes as soon as it opens, ctx being done by then.
-	go func() { result <- runList(ctx, c, command) }()
+	go func() { result <- runList(ctx, c, command, sep) }()
 	select {
 	case names := <-result:
 		return names
@@ -222,7 +224,7 @@ func listSessions(c *connection, command string) map[string]bool {
 }
 
 // runList runs listSessions' command, its session closed once ctx ends.
-func runList(ctx context.Context, c *connection, command string) map[string]bool {
+func runList(ctx context.Context, c *connection, command, sep string) map[string]bool {
 	s, err := c.client.NewSession()
 	if err != nil {
 		return nil
@@ -238,10 +240,15 @@ func runList(ctx context.Context, c *connection, command string) map[string]bool
 	if err != nil {
 		return nil
 	}
+	return parseSessionList(string(out), sep)
+}
+
+// parseSessionList reads listSessions' command's output, one name a line.
+func parseSessionList(output, sep string) map[string]bool {
 	names := map[string]bool{}
-	lines := bufio.NewScanner(bytes.NewReader(out))
+	lines := bufio.NewScanner(strings.NewReader(proto.TmuxPrinted(output, sep)))
 	for lines.Scan() {
-		if name := lines.Text(); validSession(name) {
+		if name := strings.TrimSuffix(lines.Text(), sep); validSession(name) {
 			names[name] = true
 		}
 	}

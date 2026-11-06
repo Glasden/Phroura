@@ -16,7 +16,7 @@ type spawnCleanupIdentity struct{ ID, Created, Socket string }
 
 // Do not use noTmuxServer: permission failures must never authorize deletion.
 func (s *serveState) spawnCleanupSessions(ctx context.Context) ([]spawnCleanupIdentity, bool) {
-	sep := paneSeparator(paneToken())
+	sep := proto.NewTmuxSep()
 	out, err := s.tmux.run(ctx, "list-sessions", "-F", "#{session_id}"+sep+"#{session_created}"+sep+"#{socket_path}"+sep)
 	if err != nil {
 		text := string(out)
@@ -24,7 +24,7 @@ func (s *serveState) spawnCleanupSessions(ctx context.Context) ([]spawnCleanupId
 		return nil, ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) && gone
 	}
 	var result []spawnCleanupIdentity
-	for _, line := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
+	for _, line := range strings.Split(strings.TrimSuffix(proto.TmuxPrinted(string(out), sep), "\n"), "\n") {
 		f := strings.Split(line, sep)
 		if len(f) != 4 || !proto.ValidTmuxSessionID(f[0]) {
 			return nil, false

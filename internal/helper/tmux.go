@@ -3,8 +3,6 @@ package helper
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"os"
 	"os/exec"
@@ -106,21 +104,6 @@ var paneFields = []string{
 	"#{@phroura-spawn}", "#{@phroura-parent}", "#{@phroura-name}", "#{@phroura-preset}",
 }
 
-// paneToken returns what separates a snapshot's fields, new for each
-// snapshot. No fixed character does: tmux escapes names, but passes tabs
-// and newlines in paths through as they are, and escapes a control
-// character in the format itself (3.4 writes a unit separator as "\037").
-// A path cannot hold a token made after it.
-var paneToken = func() string {
-	var b [16]byte
-	_, _ = rand.Read(b[:])
-	return hex.EncodeToString(b[:])
-}
-
-// paneSeparator is the separator of token: printable, nothing a format
-// reads specially.
-func paneSeparator(token string) string { return "|" + token + "|" }
-
 // paneFormat ends each pane's record with sep too: tmux ends it with a
 // newline, which a path may hold.
 func paneFormat(sep string) string { return strings.Join(paneFields, sep) + sep }
@@ -131,7 +114,7 @@ func noTmuxServer(output []byte) bool {
 }
 
 func (t tmuxRunner) snapshot(ctx context.Context) (proto.TmuxSnapshot, error) {
-	sep := paneSeparator(paneToken())
+	sep := proto.NewTmuxSep()
 	out, err := t.run(ctx, "list-panes", "-a", "-F", paneFormat(sep))
 	if err != nil {
 		if e, ok := proto.AsError(err); ok {
@@ -144,7 +127,7 @@ func (t tmuxRunner) snapshot(ctx context.Context) (proto.TmuxSnapshot, error) {
 		}
 		return proto.TmuxSnapshot{}, proto.Errorf(proto.CodeInternalError, "tmux snapshot failed")
 	}
-	snapshot := parsePanes(string(out), sep)
+	snapshot := parsePanes(proto.TmuxPrinted(string(out), sep), sep)
 	procs := scanProcesses(t.env.ProcRoot)
 	for si := range snapshot.Sessions {
 		for wi := range snapshot.Sessions[si].Windows {

@@ -44,9 +44,10 @@ func (s *serveState) resolvePath(ctx context.Context, p proto.PathResolveParams)
 	} else {
 		if p.Pane != nil {
 			// Query just the selected pane; no other pane's cwd can become a fallback.
-			out, err := s.tmux.run(ctx, "display-message", "-p", "-t", *p.Pane, "#{pane_current_path}\t#{pane_pid}")
+			sep := proto.NewTmuxSep()
+			out, err := s.tmux.run(ctx, "display-message", "-p", "-t", *p.Pane, "#{pane_current_path}"+sep+"#{pane_pid}")
 			if err == nil {
-				fields := strings.Split(strings.TrimSuffix(string(out), "\n"), "\t")
+				fields := strings.Split(strings.TrimSuffix(proto.TmuxPrinted(string(out), sep), "\n"), sep)
 				if len(fields) == 2 && path.IsAbs(fields[0]) {
 					bases = append(bases, fields[0])
 					pid, _ := strconv.Atoi(fields[1])

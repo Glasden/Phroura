@@ -197,6 +197,9 @@ func TestSessionName(t *testing.T) {
 		"":                      "ph-home-1",
 		"..":                    "ph-home-1",
 		"a#(id)":                "ph-a_(id)-1",
+		"a$b":                   "ph-a_b-1",
+		"$HOME":                 "ph-HOME-1",
+		`a\b`:                   "ph-a_b-1",
 		strings.Repeat("a", 80): "ph-" + strings.Repeat("a", 59) + "-1",
 	} {
 		got := SessionName(project, has)

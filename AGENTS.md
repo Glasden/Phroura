@@ -123,6 +123,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 - 最后一个窗口关闭后 `App.Run` 立刻返回、进程退出。要等网络的清理放在 `App.Run` 返回之后做，不要从 `OnClosed` 起 goroutine。
 - WebView2 把 HTTP 4xx 当作导航失败（触发 `OnDidFailLoad`），页面却照样显示。判定加载失败前，先确认服务器有没有响应。
 - tmux 把 `new-session` 的 `-s`、`-c` 和 `rename-session` 的新名字当格式展开，`#(cmd)` 会执行。名字经 `proto.TmuxLiteral`，目录用 `runIn`，不要直接传。
+- tmux 3.4 打印时把后面跟字母、`_`、`{` 的 `$` 写成 `\$`，别的版本不写，运行中的 server 也可能和 PATH 上的 tmux 不是一个版本，不能看版本号。读 `-F`、`display-message -p` 里可能带路径或名字的输出，分隔符用 `proto.NewTmuxSep`，读回先过 `proto.TmuxPrinted`。
 - attach tmux 用 `tmux -u`：sshd 给 exec 的环境未必有 UTF-8 locale，没有时中文和 agent 的符号会显示成下划线。
 - SSH 首次连接只对 `*sshx.HandshakeError`（认证开始前就失败）重试；断线重连另外还重试 TCP 连不上和超时（ADR-0005）。认证失败、主机密钥失败永不自动重试：重试只会被服务器的 fail2ban 之类封掉。
 - 直接 `go build ./cmd/phroura` 时，内嵌的是 `internal/deploy/helperbin/bin/` 里现有的 helper，可能是旧提交构建的，连上服务器就会把它部署过去。要拿去用的 exe 一律经 `scripts/build-windows.sh` 构建。

@@ -295,7 +295,7 @@ func TestResolvePaneSearchOrder(t *testing.T) {
 	writeTestFile(t, path.Join(root, ".git/HEAD"), "ref: refs/heads/main")
 	e.ProcRoot = writeProcTree(t, fakeProc{pid: 100, ppid: 1, comm: "sh"}, fakeProc{pid: 200, ppid: 100, comm: "codex", cwd: agentDir})
 	tool := path.Join(t.TempDir(), "tmux")
-	writeTestFile(t, tool, "#!/bin/sh\nprintf '%s\\t100\\n' "+shellQuote(paneDir)+"\n")
+	writeTestFile(t, tool, "#!/bin/sh\nsep=$(printf '%s\\n' \"$@\" | grep -o '|[0-9a-f]\\{32\\}\\$p|' | head -n 1)\nprintf '%s%s100\\n' "+shellQuote(paneDir)+" \"$sep\"\n")
 	os.Chmod(tool, 0700)
 	e.LookPath = func(name string) (string, error) {
 		if name == "tmux" {

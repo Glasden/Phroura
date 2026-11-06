@@ -225,7 +225,8 @@ func (s *serveState) launchSpawn(ctx context.Context, p proto.AgentLaunchParams)
 	if e != nil {
 		return nil, proto.Errorf(proto.CodeInternalError, "spawn directory is unavailable")
 	}
-	args := []string{"new-session", "-d", "-s", proto.TmuxLiteral(p.Session), "-P", "-F", "#{session_id} #{session_created} #{pid} #{socket_path}"}
+	sep := proto.NewTmuxSep()
+	args := []string{"new-session", "-d", "-s", proto.TmuxLiteral(p.Session), "-P", "-F", strings.Join([]string{"#{session_id}", "#{session_created}", "#{pid}", "#{socket_path}"}, sep)}
 	if p.Cols > 0 {
 		args = append(args, "-x", strconv.Itoa(p.Cols))
 	}
@@ -247,7 +248,7 @@ func (s *serveState) launchSpawn(ctx context.Context, p proto.AgentLaunchParams)
 	}
 	out, e := s.tmux.runEscapedIn(ctx, p.CWD, args...)
 	// new-session may have succeeded before a later set-option failed.
-	first := strings.SplitN(strings.TrimSuffix(string(out), "\n"), " ", 4)
+	first := strings.SplitN(strings.TrimSuffix(proto.TmuxPrinted(string(out), sep), "\n"), sep, 4)
 	if len(first) > 0 && proto.ValidTmuxSessionID(first[0]) {
 		tmuxID = first[0]
 	}
