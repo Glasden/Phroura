@@ -502,6 +502,34 @@ func TestTmuxCommandFailures(t *testing.T) {
 		_, err = runner.snapshot(context.Background())
 		requireCode(t, err, proto.CodeInternalError)
 	}
+	// A client that reached a server on its way out asks again and hears the rest.
+	exiting := func() {
+		t.Helper()
+		asked := path.Join(dir, "asked")
+		if err := os.RemoveAll(asked); err != nil {
+			t.Fatal(err)
+		}
+		write("if [ ! -e '" + asked + "' ]; then : > '" + asked + "'; echo 'server exited unexpectedly' >&2; exit 1; fi; echo 'no server running on private-test-socket' >&2; exit 1")
+	}
+	exiting()
+	snapshot, err = runner.snapshot(context.Background())
+	if err != nil || !reflect.DeepEqual(snapshot, proto.TmuxSnapshot{Sessions: []proto.TmuxSession{}}) {
+		t.Fatalf("exiting server = %+v, %v", snapshot, err)
+	}
+	exiting()
+	if found, err := runner.exists(context.Background(), "x"); found || err != nil {
+		t.Fatalf("exiting server has session = %v, %v", found, err)
+	}
+	write("echo 'no current target' >&2; exit 1")
+	if found, err := runner.exists(context.Background(), "x"); found || err != nil {
+		t.Fatalf("server without sessions has session = %v, %v", found, err)
+	}
+	// One that goes on saying so has told nothing: an empty list would end its sessions.
+	write("echo 'server exited unexpectedly' >&2; exit 1")
+	_, err = runner.snapshot(context.Background())
+	requireCode(t, err, proto.CodeInternalError)
+	_, err = runner.exists(context.Background(), "x")
+	requireCode(t, err, proto.CodeInternalError)
 	write("echo 'tmux failed' >&2; exit 1")
 	_, err = runner.snapshot(context.Background())
 	requireCode(t, err, proto.CodeInternalError)

@@ -113,9 +113,30 @@ func noTmuxServer(output []byte) bool {
 	return strings.Contains(text, "no server running") || strings.Contains(text, "error connecting to") || strings.Contains(text, "No such file or directory")
 }
 
+// query runs a command that only reads. A server whose last session has closed
+// goes on accepting clients for a moment while it exits. One that connects then
+// finds nothing to target ("no current target") or is cut off ("server exited
+// unexpectedly"), and the server may be gone a moment later: asked again, tmux can
+// tell. A server that goes on being cut off stays an error, never taken for one
+// that is not there.
+func (t tmuxRunner) query(ctx context.Context, args ...string) ([]byte, error) {
+	for wait := 5 * time.Millisecond; ; wait *= 2 {
+		out, err := t.run(ctx, args...)
+		text := string(out)
+		if err == nil || wait > 100*time.Millisecond || !strings.Contains(text, "server exited unexpectedly") && !strings.Contains(text, "no current target") {
+			return out, err
+		}
+		select {
+		case <-ctx.Done():
+			return out, err
+		case <-time.After(wait):
+		}
+	}
+}
+
 func (t tmuxRunner) snapshot(ctx context.Context) (proto.TmuxSnapshot, error) {
 	sep := proto.NewTmuxSep()
-	out, err := t.run(ctx, "list-panes", "-a", "-F", paneFormat(sep))
+	out, err := t.query(ctx, "list-panes", "-a", "-F", paneFormat(sep))
 	if err != nil {
 		if e, ok := proto.AsError(err); ok {
 			return proto.TmuxSnapshot{}, e
@@ -195,7 +216,7 @@ func parsePanes(output, sep string) proto.TmuxSnapshot {
 
 // exists distinguishes a missing session from a command or transport failure.
 func (t tmuxRunner) exists(ctx context.Context, name string) (bool, error) {
-	out, err := t.run(ctx, "has-session", "-t", "="+name)
+	out, err := t.query(ctx, "has-session", "-t", "="+name)
 	if err == nil {
 		return true, nil
 	}
@@ -203,7 +224,8 @@ func (t tmuxRunner) exists(ctx context.Context, name string) (bool, error) {
 		return false, e
 	}
 	var exit *exec.ExitError
-	if errors.As(err, &exit) && (noTmuxServer(out) || strings.Contains(string(out), "can't find session:")) {
+	// "no current target": a server with no sessions, as with exit-empty off.
+	if errors.As(err, &exit) && (noTmuxServer(out) || strings.Contains(string(out), "can't find session:") || strings.Contains(string(out), "no current target")) {
 		return false, nil
 	}
 	return false, proto.Errorf(proto.CodeInternalError, "tmux session lookup failed")

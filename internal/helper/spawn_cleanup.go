@@ -17,14 +17,20 @@ type spawnCleanupIdentity struct{ ID, Created, Socket string }
 // Do not use noTmuxServer: permission failures must never authorize deletion.
 func (s *serveState) spawnCleanupSessions(ctx context.Context) ([]spawnCleanupIdentity, bool) {
 	sep := proto.NewTmuxSep()
-	out, err := s.tmux.run(ctx, "list-sessions", "-F", "#{session_id}"+sep+"#{session_created}"+sep+"#{socket_path}"+sep)
+	out, err := s.tmux.query(ctx, "list-sessions", "-F", "#{session_id}"+sep+"#{session_created}"+sep+"#{socket_path}"+sep)
 	if err != nil {
 		text := string(out)
 		gone := strings.Contains(text, "no server running") || strings.Contains(text, "error connecting to") && (strings.Contains(text, "(No such file or directory)") || strings.Contains(text, "(Connection refused)"))
 		return nil, ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) && gone
 	}
+	printed := strings.TrimSuffix(proto.TmuxPrinted(string(out), sep), "\n")
+	// A server with no sessions answers with nothing: one on its way out, or one
+	// told to stay (exit-empty off).
+	if printed == "" {
+		return nil, true
+	}
 	var result []spawnCleanupIdentity
-	for _, line := range strings.Split(strings.TrimSuffix(proto.TmuxPrinted(string(out), sep), "\n"), "\n") {
+	for _, line := range strings.Split(printed, "\n") {
 		f := strings.Split(line, sep)
 		if len(f) != 4 || !proto.ValidTmuxSessionID(f[0]) {
 			return nil, false

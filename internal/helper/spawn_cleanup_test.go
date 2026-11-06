@@ -201,3 +201,33 @@ func TestSpawnCleanupPreservesIdleTUIAndCountsReplies(t *testing.T) {
 		t.Fatal("quota did not prune replies of absent TUI", err)
 	}
 }
+
+// The moment after a server's last session closes. Cleanup deletes on what it
+// hears here, so only a server that has told what is there counts as known.
+func TestSpawnCleanupSessionsAsServerExits(t *testing.T) {
+	dir := t.TempDir()
+	executable := path.Join(dir, "tmux")
+	asked := path.Join(dir, "asked")
+	s := &serveState{tmux: tmuxRunner{env: Env{LookPath: func(string) (string, error) { return executable, nil }}}}
+	once := "if [ ! -e '" + asked + "' ]; then : > '" + asked + "'; echo 'server exited unexpectedly' >&2; exit 1; fi; "
+	for _, c := range []struct {
+		name, body string
+		known      bool
+	}{
+		{"no sessions", "exit 0", true},
+		{"then no server", once + "echo 'no server running on private-test-socket' >&2; exit 1", true},
+		{"then no sessions", once + "exit 0", true},
+		{"goes on exiting", "echo 'server exited unexpectedly' >&2; exit 1", false},
+		{"then out of reach", once + "echo 'error connecting to private-test-socket (Permission denied)' >&2; exit 1", false},
+	} {
+		if err := os.RemoveAll(asked); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(executable, []byte("#!/bin/sh\n"+c.body+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if identities, known := s.spawnCleanupSessions(context.Background()); known != c.known || len(identities) != 0 {
+			t.Errorf("%s: %+v, known %v", c.name, identities, known)
+		}
+	}
+}

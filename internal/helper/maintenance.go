@@ -26,7 +26,7 @@ func (s *serveState) cleanup(ctx context.Context) {
 	// The regular tmux snapshot also treats generic connection errors as empty,
 	// which is too permissive for destructive cleanup.
 	sep := proto.NewTmuxSep()
-	out, err := s.tmux.run(ctx, "list-sessions", "-F", "#{session_name}"+sep)
+	out, err := s.tmux.query(ctx, "list-sessions", "-F", "#{session_name}"+sep)
 	if err == nil {
 		sessions = map[string]bool{}
 		for _, line := range strings.Split(proto.TmuxPrinted(string(out), sep), "\n") {
