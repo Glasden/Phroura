@@ -239,6 +239,10 @@ func (a *App) WaitLog(since int, substr string, timeout time.Duration) (string, 
 // Exited closes after the process exits and its final output is collected.
 func (a *App) Exited() <-chan struct{} { return a.exited }
 
+// RequestClose asks the process's showing windows to close, as their close
+// button does, and does not wait: they may ask the user first, or refuse.
+func (a *App) RequestClose() error { return closeProcess(a.cmd.Process) }
+
 // Close requests a graceful shutdown, then kills the process if timeout
 // elapses. Any exit code counts as a normal exit. Repeated calls return the
 // original result; the client and private socket directory are cleaned up.

@@ -41,7 +41,7 @@ var (
 // Window.SetIcon would scale a single PNG instead, and its nil for the idle one
 // sends a null handle, for which the taskbar button keeps showing the lit icon.
 // None of this activates the window.
-func (p *platform) SetIconLit(lit bool) {
+func (p *platform) setWindowIconLit(lit bool) {
 	module, err := exeModule()
 	if err != nil {
 		log.Printf("app icon failed (%T)", err)
@@ -61,6 +61,39 @@ func (p *platform) SetIconLit(lit bool) {
 	const wmSetIcon, iconSmall, iconBig = 0x0080, 0, 1
 	procSendMessageW.Call(hwnd, wmSetIcon, iconSmall, icon)
 	procSendMessageW.Call(hwnd, wmSetIcon, iconBig, icon)
+}
+
+// trayIcon returns the PNG the tray's icon shows, of the same groups as the
+// window's, at the size of the taskbar's small icons. mygo takes an icon only
+// as a PNG, and the groups hold PNGs (scripts/appicon/build.py).
+func trayIcon(lit bool) ([]byte, error) {
+	module, err := exeModule()
+	if err != nil {
+		return nil, err
+	}
+	m := windows.Handle(module)
+	group := windows.ResourceID(idleIconGroup)
+	if lit {
+		group = litIconGroup
+	}
+	info, err := windows.FindResource(m, group, windows.RT_GROUP_ICON)
+	if err != nil {
+		return nil, err
+	}
+	dir, err := windows.LoadResourceData(m, info)
+	if err != nil {
+		return nil, err
+	}
+	const smCxSmIcon = 49
+	size, _, _ := procGetSystemMetrics.Call(smCxSmIcon)
+	id, err := groupIconID(dir, int(size))
+	if err != nil {
+		return nil, err
+	}
+	if info, err = windows.FindResource(m, windows.ResourceID(id), windows.RT_ICON); err != nil {
+		return nil, err
+	}
+	return windows.LoadResourceData(m, info)
 }
 
 func exeModule() (uintptr, error) {

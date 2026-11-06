@@ -26,6 +26,8 @@ type sessionForms struct {
 	renameOpen bool
 	renaming   string
 	rename     string // the name being typed
+	// closeRemember is the close dialog's "don't ask again" (closeDialog).
+	closeRemember bool
 	// newOpen is the new-session popover, by the button it opened from,
 	// and newWas whether it showed in the last frame.
 	newOpen, newWas [newFroms]bool

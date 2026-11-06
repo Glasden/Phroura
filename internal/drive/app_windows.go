@@ -1,7 +1,10 @@
 package drive
 
 import (
+	"errors"
+	"hash/fnv"
 	"os"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -13,6 +16,8 @@ var (
 	classLong   = user32.NewProc("GetClassLongPtrW")
 	postMessage = user32.NewProc("PostMessageW")
 	sendMessage = user32.NewProc("SendMessageW")
+
+	notifyIconRect = windows.NewLazySystemDLL("shell32.dll").NewProc("Shell_NotifyIconGetRect")
 	// Windows callbacks cannot be freed. Reuse one callback and pass the PID
 	// through LPARAM rather than allocating a callback for every App.Close.
 	closeWindowCallback = windows.NewCallback(func(hwnd, pid uintptr) uintptr {
@@ -33,6 +38,85 @@ func closeProcess(process *os.Process) error {
 		return err
 	}
 	return nil
+}
+
+// windowOfClass finds the process's first window of a class of mygo's (mygo
+// internal/windows/app.go), showing or not.
+func (a *App) windowOfClass(name string) (uintptr, error) {
+	class, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return 0, err
+	}
+	var hwnd uintptr
+	for {
+		hwnd, _, _ = findWindow.Call(0, hwnd, uintptr(unsafe.Pointer(class)), 0)
+		if hwnd == 0 {
+			return 0, errors.New("the app has no window of class " + name)
+		}
+		var owner uint32
+		if _, err := windows.GetWindowThreadProcessId(windows.HWND(hwnd), &owner); err == nil && owner == uint32(a.cmd.Process.Pid) {
+			return hwnd, nil
+		}
+	}
+}
+
+// appWindow finds mygo's hidden window of the process, which owns its tray icons.
+func (a *App) appWindow() (uintptr, error) { return a.windowOfClass("MyGoApp") }
+
+// CloseHidden asks the app's window to close though it is hidden, as another
+// program may: RequestClose asks only the windows that show.
+func (a *App) CloseHidden() error {
+	hwnd, err := a.windowOfClass("MyGoWindow")
+	if err != nil {
+		return err
+	}
+	if ok, _, err := postMessage.Call(hwnd, 0x0010 /* WM_CLOSE */, 0, 0); ok == 0 {
+		return err
+	}
+	return nil
+}
+
+// trayNumber is the number mygo gives the tray icon of an ID (mygo
+// internal/windows/tray.go).
+func trayNumber(id string) uint32 {
+	h := fnv.New32a()
+	h.Write([]byte(id))
+	return h.Sum32() | 1<<31
+}
+
+// ClickTrayIcon tells the app that the user clicked its tray icon of id, by the
+// message the notification area sends then (mygo internal/windows/tray.go):
+// clicking the icon itself would mean clicking on the user's desktop. Unlike the
+// user's click, this gives the app no right to the foreground.
+func (a *App) ClickTrayIcon(id string) error {
+	hwnd, err := a.appWindow()
+	if err != nil {
+		return err
+	}
+	const wmAppTray, wmLButtonUp = 0x8000 + 3, 0x0202
+	if ok, _, err := postMessage.Call(hwnd, wmAppTray, uintptr(trayNumber(id)), wmLButtonUp); ok == 0 {
+		return err
+	}
+	return nil
+}
+
+// TrayIconShown reports whether the notification area holds the app's tray
+// icon of id, whether on the taskbar or in its overflow.
+func (a *App) TrayIconShown(id string) bool {
+	hwnd, err := a.appWindow()
+	if err != nil {
+		return false
+	}
+	ident := struct { // NOTIFYICONIDENTIFIER
+		Size uint32
+		Wnd  uintptr
+		ID   uint32
+		GUID windows.GUID
+	}{Wnd: hwnd, ID: trayNumber(id)}
+	ident.Size = uint32(unsafe.Sizeof(ident))
+	var r windows.Rect
+	hr, _, _ := notifyIconRect.Call(uintptr(unsafe.Pointer(&ident)), uintptr(unsafe.Pointer(&r)))
+	return int32(hr) >= 0
 }
 
 // WindowHasOwnIcon reports whether a window of the app was given an icon other

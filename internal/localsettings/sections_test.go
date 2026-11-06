@@ -9,7 +9,7 @@ import (
 
 const sectionsJSON = `{
 	"version":1,
-	"general":{"connectLastHost":true,"confirmClose":false,"autoCollapseRight":true,"autoSplit":"grid","reconnect":{"auto":true,"maxIntervalSeconds":30,"giveUp":"30m"}},
+	"general":{"connectLastHost":true,"closeAction":"tray","autoCollapseRight":true,"autoSplit":"grid","reconnect":{"auto":true,"maxIntervalSeconds":30,"giveUp":"30m"}},
 	"permissions":{"preview.open":"confirm","future.method":"disabled"},
 	"notifications":{"sessionWaiting":true,"pendingRequests":false,"merge":true},
 	"ports":{"prompt":false,"ignored":[3000,80],"muted":[5173]},
@@ -21,7 +21,7 @@ const sectionsJSON = `{
 func sectionOverrides() Snapshot {
 	return Snapshot{
 		Subagents:     Subagents{Enabled: Of(false), Visibility: map[string][]string{"claude": {}, "codex": {"claude/default"}}, HideFooter: map[string]bool{"codex": true}, SystemPrompt: Of("common"), MaxRunning: Of(4), AutoClose: Of("15m")},
-		General:       General{ConnectLastHost: Of(true), ConfirmClose: Of(false), AutoCollapseRight: Of(true), AutoSplit: Of("grid"), AutoReconnect: Of(true), MaxIntervalSeconds: Of(30), GiveUp: Of("30m")},
+		General:       General{ConnectLastHost: Of(true), CloseAction: Of("tray"), AutoCollapseRight: Of(true), AutoSplit: Of("grid"), AutoReconnect: Of(true), MaxIntervalSeconds: Of(30), GiveUp: Of("30m")},
 		Permissions:   map[string]Value[string]{"preview.open": Of("confirm"), "future.method": Of("disabled")},
 		Notifications: Notifications{SessionWaiting: Of(true), PendingRequests: Of(false), Merge: Of(true)},
 		Ports:         Ports{Prompt: Of(false), Ignored: []int{3000, 80}, Muted: []int{5173}},
@@ -69,8 +69,8 @@ func TestSectionsReadWriteAndOwnership(t *testing.T) {
 func TestInvalidSectionValuesAreAbsent(t *testing.T) {
 	for _, data := range []string{
 		`{"general":null,"permissions":[],"notifications":42,"ports":false,"shortcuts":"bad"}`,
-		`{"general":{"connectLastHost":"true","confirmClose":1,"autoCollapseRight":"true","autoSplit":"left","reconnect":{"auto":null,"maxIntervalSeconds":4,"giveUp":"1h"}},"notifications":{"sessionWaiting":0,"pendingRequests":[],"merge":"true"},"ports":{"prompt":null,"ignored":null,"muted":42}}`,
-		`{"general":{"connectLastHost":null,"confirmClose":[],"reconnect":{"auto":1,"maxIntervalSeconds":301,"giveUp":30}},"notifications":{"sessionWaiting":null,"pendingRequests":"false","merge":{}},"ports":{"prompt":0,"ignored":{},"muted":"5173"}}`,
+		`{"general":{"connectLastHost":"true","closeAction":"minimize","autoCollapseRight":"true","autoSplit":"left","reconnect":{"auto":null,"maxIntervalSeconds":4,"giveUp":"1h"}},"notifications":{"sessionWaiting":0,"pendingRequests":[],"merge":"true"},"ports":{"prompt":null,"ignored":null,"muted":42}}`,
+		`{"general":{"connectLastHost":null,"closeAction":[],"reconnect":{"auto":1,"maxIntervalSeconds":301,"giveUp":30}},"notifications":{"sessionWaiting":null,"pendingRequests":"false","merge":{}},"ports":{"prompt":0,"ignored":{},"muted":"5173"}}`,
 		`{"general":{"reconnect":{"maxIntervalSeconds":30.5,"giveUp":null}}}`,
 		`{"general":{"reconnect":[]}}`,
 		`{"permissions":{"preview.open":"input","tunnel.open":null,"notify":true},"shortcuts":{"toggleLeft":"","toggleRight":42,"toggleOther":null}}`,
@@ -186,7 +186,7 @@ func TestEqualCoversNewSectionFields(t *testing.T) {
 		"subagentClose":      func(v *Snapshot) { v.Subagents.AutoClose = Of("5m") },
 		"subagentEndedTabs":  func(v *Snapshot) { v.Subagents.CloseEndedTabs = Of(false) },
 		"connectLastHost":    func(v *Snapshot) { v.General.ConnectLastHost = Of(false) },
-		"confirmClose":       func(v *Snapshot) { v.General.ConfirmClose = Of(false) },
+		"closeAction":        func(v *Snapshot) { v.General.CloseAction = Of("quit") },
 		"autoCollapse":       func(v *Snapshot) { v.General.AutoCollapseRight = Of(true) },
 		"autoSplit":          func(v *Snapshot) { v.General.AutoSplit = Of("overview") },
 		"autoReconnect":      func(v *Snapshot) { v.General.AutoReconnect = Of(false) },

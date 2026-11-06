@@ -63,11 +63,44 @@ func Window(c *ui.Context, m *Model) {
 	commandPalette(c, t, m)
 	imageZoom(c, t, m)
 	windowShortcuts(c, m)
+	closeDialog(c, m)
+}
+
+// closeDialog asks what closing the window does while m.Closing is set
+// (§9.19): it closes, or goes to the tray, the main action, which keeps the
+// connection. "Don't ask again" makes the choice the setting; Cancel, Escape
+// and a click on the backdrop leave everything as it was.
+func closeDialog(c *ui.Context, m *Model) {
 	tx := locales.In(c.Locale())
-	if widget.ConfirmDialog(c, &m.Closing, widget.Confirm{
-		Title: tx.CloseWindowTitle(), Body: tx.CloseWindowBody(), Action: tx.CloseWindowAction(),
-	}) {
-		m.do(Action{Kind: DoCloseWindow})
+	f := &m.forms
+	widget.Dialog(c, &m.Closing, tx.CloseWindowTitle(), func() ui.Element {
+		widget.DialogText(c, tx.CloseWindowBody())
+		ui.Checkbox(c, &f.closeRemember, tx.CloseWindowRemember())
+		var cancel, quit, tray ui.Element
+		widget.DialogActions(c, func() {
+			cancel = widget.Button(c, widget.Secondary, tx.DialogCancel())
+			quit = widget.Button(c, widget.Secondary, tx.CloseWindowQuit())
+			tray = widget.Button(c, widget.Primary, tx.CloseWindowTray())
+		})
+		choose := func(action int, kind ActionKind) {
+			if f.closeRemember {
+				m.Settings.CloseAction = action
+			}
+			m.Closing = false
+			m.do(Action{Kind: kind})
+		}
+		switch {
+		case cancel.Clicked():
+			m.Closing = false
+		case quit.Clicked():
+			choose(CloseQuit, DoCloseWindow)
+		case tray.Clicked():
+			choose(CloseToTray, DoHideToTray)
+		}
+		return tray
+	})
+	if !m.Closing {
+		f.closeRemember = false
 	}
 }
 

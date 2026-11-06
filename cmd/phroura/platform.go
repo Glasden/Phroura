@@ -28,6 +28,13 @@ import (
 type platform struct {
 	win               *mygo.Window
 	notificationShown <-chan struct{} // UI thread; preserves replacement order.
+
+	// What the tray's icon shows, UI thread: the icon itself, there while the
+	// window is in the tray (tray.go), what SetTitle was last told, and
+	// whether requests wait.
+	tray  *mygo.Tray
+	title string
+	lit   bool
 }
 
 func (p *platform) Post(fn func()) { p.win.Update(fn) }
@@ -46,7 +53,13 @@ func (p *platform) SetLocale(locale string) {
 }
 
 // SetTitle shows only the brand when no host has been selected.
-func (p *platform) SetTitle(title string) { p.win.SetTitle(windowTitle(title)) }
+func (p *platform) SetTitle(title string) {
+	p.title = title
+	p.win.SetTitle(windowTitle(title))
+	if p.tray != nil {
+		p.tray.SetToolTip(trayTip(windowTitle(title), p.lit))
+	}
+}
 
 // OpenExternal opens url in the system's browser. The app gives only http
 // and https URLs it parsed (docs/DESIGN.md §3.2 rule 7).
@@ -275,16 +288,21 @@ func (p *platform) Notify(n app.Notification) {
 }
 
 // Focused reports whether the user can see the window and works in it: it
-// is the foreground window and not minimized. A window minimized without
-// activating another (SW_SHOWMINNOACTIVE) stays the foreground window, and
-// mygo's IsFocused only asks that; what shows in it then reaches no one.
-func (p *platform) Focused() bool { return p.win.IsFocused() && !p.win.IsMinimized() }
+// is the foreground window, showing and not minimized. A window minimized
+// without activating another (SW_SHOWMINNOACTIVE) stays the foreground window,
+// and mygo's IsFocused only asks that; what shows in it then reaches no one.
+// A window gone to the tray may stay it as well, with nothing to take over.
+func (p *platform) Focused() bool {
+	return p.win.IsVisible() && p.win.IsFocused() && !p.win.IsMinimized()
+}
+
 func (p *platform) Activate() {
 	if p.win.IsMinimized() {
 		p.win.Restore()
 	}
 	p.win.Show()
 	p.win.Focus()
+	p.leaveTray()
 }
 func (p *platform) Close() { p.win.Close() }
 

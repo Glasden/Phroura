@@ -36,8 +36,14 @@ type Notification struct {
 type Platform interface {
 	Notify(Notification)
 	Focused() bool
+	// Activate shows the window, from the tray too, and gives it the
+	// keyboard. Only for what the user did (AGENTS.md invariant 4).
 	Activate()
 	Close()
+	// HideToTray hides the window behind a tray icon that brings it back,
+	// connected (DESIGN §9.19), or minimizes it where there can be no icon:
+	// a window hidden without one could never come back.
+	HideToTray()
 	Post(fn func())
 	NewPage() (Page, error)
 	// SetTitle shows the title the shown session's terminal gave itself

@@ -93,6 +93,25 @@ func TestIconResource(t *testing.T) {
 	}
 	sizes := []int{16, 24, 32, 48, 64, 128, 256}
 	idle, lit := images(1, sizes), images(2, sizes)
+	// The tray takes from the same groups the image for a small icon's size,
+	// at each scale of the display: 100%, 125%, 150%, 200%, 250%, and past all.
+	for _, group := range []uint32{1, 2} {
+		for _, tc := range []struct{ size, want int }{{16, 16}, {20, 24}, {24, 24}, {32, 32}, {40, 48}, {512, 256}} {
+			id, err := groupIconID(resource(rtGroupIcon, group), tc.size)
+			if err != nil {
+				t.Fatalf("group %d at %d: %v", group, tc.size, err)
+			}
+			img, err := png.Decode(bytes.NewReader(resource(rtIcon, uint32(id))))
+			if err != nil || img.Bounds().Dx() != tc.want {
+				t.Errorf("group %d at %d: image %d (%v), want %d px", group, tc.size, id, err, tc.want)
+			}
+		}
+	}
+	for _, short := range [][]byte{nil, {0, 0, 1, 0}, {0, 0, 1, 0, 0, 0}, {0, 0, 1, 0, 2, 0, 16}} {
+		if _, err := groupIconID(short, 16); err == nil {
+			t.Errorf("no error for the group %v", short)
+		}
+	}
 	// Between the two only the flame, in the right half, changes, from
 	// gray to the kiln's red: group 1 is what the window shows at rest.
 	for i, size := range sizes {

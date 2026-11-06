@@ -31,7 +31,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | 路径 | 内容 |
 |---|---|
 | `cmd/phroura/` | 终端应用入口，目标平台 windows/amd64。`rsrc_windows_amd64.syso` 是应用图标和版本信息，由 `scripts/appicon/build.py` 生成，不要手改 |
-| `cmd/phroura/e2e/` | 正式终端在 Windows 上的场景：连接、部署、恢复标签、左栏列表、预览、权限卡片、隐私值、断线重连、命令面板、终端搜索、右栏自动显示和 worktree、派发子 agent、窗格组和它的显示模式、子 agent 自动分屏和结束时关标签、子代理设置（总开关、预设的展开收起、可见性、自动关闭）。连专用的服务器账号，账号里没有 `~/.phroura-e2e` 就拒绝运行；怎么准备、怎么跑见它的 `doc.go` |
+| `cmd/phroura/e2e/` | 正式终端在 Windows 上的场景：连接、部署、恢复标签、左栏列表、预览、权限卡片、隐私值、断线重连、命令面板、终端搜索、右栏自动显示和 worktree、派发子 agent、窗格组和它的显示模式、子 agent 自动分屏和结束时关标签、子代理设置（总开关、预设的展开收起、可见性、自动关闭）、关闭窗口和托盘。连专用的服务器账号，账号里没有 `~/.phroura-e2e` 就拒绝运行；怎么准备、怎么跑见它的 `doc.go` |
 | `cmd/phroura-helper/` | helper 入口，目标平台 linux/amd64、linux/arm64，`CGO_ENABLED=0`；部署到服务器后叫 `phroura` |
 | `cmd/drive/` | mygo automation socket 的命令行客户端（元素树、等文字、点击、输入、截图），手动驱动 `-e2e` 构建和参考界面窗口；和被驱动的程序在同一台 Windows 上运行 |
 | `internal/drive/` | automation 的客户端库：元素树、选择器、输入、截图，以及起被测程序（独立的 socket、收集日志、关窗）。`cmd/drive` 和 e2e 场景都用它 |

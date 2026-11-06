@@ -59,12 +59,14 @@ type fakePlatform struct {
 	notifications       []Notification
 	focused             bool
 	activations, closes int
+	hides               int
 }
 
 func (p *fakePlatform) Notify(n Notification) { p.notifications = append(p.notifications, n) }
 func (p *fakePlatform) Focused() bool         { return p.focused }
 func (p *fakePlatform) Activate()             { p.activations++; p.focused = true }
 func (p *fakePlatform) Close()                { p.closes++ }
+func (p *fakePlatform) HideToTray()           { p.hides++; p.focused = false }
 
 func (p *fakePlatform) Post(fn func())          { p.mu.Lock(); p.queue = append(p.queue, fn); p.mu.Unlock() }
 func (p *fakePlatform) SetColorMode(mode int)   { p.colorModes = append(p.colorModes, mode) }

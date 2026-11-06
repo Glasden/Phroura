@@ -3,6 +3,7 @@ package e2e
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"flag"
 	"os"
 	"path/filepath"
@@ -130,6 +131,7 @@ type terminal struct {
 // config, and in the language tx speaks.
 func (r *rig) start(args ...string) *terminal {
 	r.t.Helper()
+	r.closesOnRequest()
 	r.starts++
 	name := strings.NewReplacer("/", "-", "\\", "-").Replace(r.t.Name()) + "-" + strconv.Itoa(r.starts)
 	w := drivetest.Open(r.t, r.exe, drive.Options{
@@ -147,6 +149,48 @@ func (r *rig) start(args ...string) *terminal {
 		}
 	}
 	return &terminal{Window: w, r: r}
+}
+
+// closesOnRequest makes closing the terminal end it, which is how a scenario's
+// cleanup ends it (internal/drive), unless the settings the scenario wrote say
+// what closing does: by default it would ask, and be killed.
+func (r *rig) closesOnRequest() {
+	r.t.Helper()
+	file := filepath.Join(r.data, "settings.json")
+	settings := map[string]any{"version": 1}
+	switch raw, err := os.ReadFile(file); {
+	case err == nil:
+		if err := json.Unmarshal(raw, &settings); err != nil {
+			r.t.Fatal(err)
+		}
+	case !os.IsNotExist(err):
+		r.t.Fatal(err)
+	}
+	general, _ := settings["general"].(map[string]any)
+	if _, said := general["closeAction"]; said {
+		return
+	}
+	if general == nil {
+		general = map[string]any{}
+	}
+	general["closeAction"] = "quit"
+	settings["general"] = general
+	r.writeSettings(settings)
+}
+
+// writeSettings replaces the terminal's settings file.
+func (r *rig) writeSettings(settings map[string]any) {
+	r.t.Helper()
+	raw, err := json.Marshal(settings)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if err := os.MkdirAll(r.data, 0o755); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.data, "settings.json"), raw, 0o644); err != nil {
+		r.t.Fatal(err)
+	}
 }
 
 // connect starts the terminal on the test host showing session, and waits

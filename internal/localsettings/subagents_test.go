@@ -10,6 +10,31 @@ import (
 	"phroura/internal/proto"
 )
 
+// closeAction reads only its three values, and saving drops the confirmClose
+// it replaced, keeping what this build does not know (ADR-0020).
+func TestCloseAction(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "settings.json")
+	file(t, name, `{"general":{"confirmClose":true,"closeAction":"minimize","future":1}}`)
+	s := openStore(t, name)
+	v := s.Snapshot()
+	if v.General.CloseAction.Present {
+		t.Fatalf("an unknown value decoded as %+v", v.General.CloseAction)
+	}
+	v.General.CloseAction = Of("tray")
+	s.Set(v)
+	closeStore(t, s)
+	g := obj(disk(t, name)["general"])
+	if _, old := g["confirmClose"]; old {
+		t.Errorf("confirmClose survived a save: %s", raw(g))
+	}
+	if _, kept := g["future"]; !kept {
+		t.Errorf("an unknown key was lost: %s", raw(g))
+	}
+	if got := openStore(t, name).Snapshot().General.CloseAction; got != Of("tray") {
+		t.Errorf("read back %+v", got)
+	}
+}
+
 func TestSubagentsRoundTripAndOwnership(t *testing.T) {
 	name := filepath.Join(t.TempDir(), "settings.json")
 	original := `{"subagents":{"future":{"keep":true},"enabled":false,"visibility":{"claude":[],"codex":["claude/default"],"Bad":[],"future":42},"hideFooter":{"codex":true},"systemPrompt":"多行\ncommon","maxRunning":4,"autoClose":"15m"}}`

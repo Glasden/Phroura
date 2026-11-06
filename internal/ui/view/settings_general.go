@@ -78,8 +78,10 @@ func generalSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 				settingsItem(c, t, true, tx.SettingsConnectLast(), tx.SettingsConnectLastNote(), func() {
 					widget.Switch(c, &s.ConnectLast, "").Label(tx.SettingsConnectLast())
 				})
-				settingsItem(c, t, false, tx.SettingsConfirmClose(), tx.SettingsConfirmCloseNote(), func() {
-					widget.Switch(c, &s.ConfirmClose, "").Label(tx.SettingsConfirmClose())
+				settingsItem(c, t, false, tx.SettingsCloseAction(), tx.SettingsCloseActionNote(), func() {
+					widget.Segmented(c, &s.CloseAction, []string{
+						CloseAsk: tx.SettingsCloseAsk(), CloseQuit: tx.CloseWindowQuit(), CloseToTray: tx.CloseWindowTray(),
+					}).Label(tx.SettingsCloseAction())
 				})
 			})
 		})

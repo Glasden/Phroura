@@ -947,6 +947,18 @@ origin 解析不到会话的内容（protocol §5.6 第 1 条）放进"未归属
 - **尺寸**：16、24、32 各画一张，笔画落在整像素上，火焰只留一层；48 到 256 由 256 格的主图缩放。
 - **文件**：源文件是 `internal/ui/appicon/` 里的 `idle*.svg` 和 `lit*.svg`。`scripts/appicon/build.py` 把两套的各个尺寸画成 PNG，写进 `cmd/phroura/rsrc_windows_amd64.syso`：待机是图标组 1，点亮是图标组 2，圆点 `badge.svg` 是图标组 3。mygo 用 `LoadIconW(实例, 1)` 取窗口类的图标，所以组 1 同时是 exe、窗口和任务栏的图标。点亮时终端用 `LoadIconW(实例, 2)` 取图标，经 `WM_SETICON` 设给窗口，换回时同样设组 1 的句柄。两组按同样的规则选尺寸，切换时只有火焰变；`Window.SetIcon` 只收一张 PNG 再缩放，做不到这一点，它的 `SetIcon(nil)` 发空句柄，任务栏按钮还留在点亮版（真机验证过）。改了 SVG 要重新生成，和产物一起提交；`cmd/phroura` 的 `TestIconResource` 检查三个图标组的结构和颜色。
 - **版本信息**：同一个 syso 里有版本资源，`FileDescription` 是 Windows 显示的系统通知来源。版本号固定写 `0.0.0.0`，因为 syso 进仓库，每次构建的真实版本在程序里。不写 mygo 的 `MyGoIdentifier`：mygo 以它判断 exe 是不是 `mygo build` 的产物。
+- **托盘**：托盘图标取同样的图标组 1 和 2，按系统小图标的尺寸选不小于它的最小一张（§9.19）。
+
+### 9.19 关闭窗口和托盘
+
+决定见 ADR-0020。
+
+- **设置**：通用分组"启动和关闭"一节的"关闭窗口时"，分段控件：每次询问（默认）、直接关闭、最小化到托盘。系统的关闭按钮、Alt+F4、任务栏的"关闭窗口"都走这个设置；最小化按钮不走。
+- **对话框**（`DialogBase`，用户自己触发，可以拿焦点，§8 第 6 条）：标题"关闭 Phroura？"，正文说清两种结果的差别（连接是否保持）和共同点（会话都在 tmux 里继续）。下面一个复选框"不再询问（可以在设置里改回来）"，默认不勾，每次打开都清空。按钮从左到右：取消（`Secondary`）、直接关闭（`Secondary`）、最小化到托盘（`Primary`，有初始焦点）。两种结果都不破坏东西，所以不用危险样式。Esc 和点遮罩等于取消。
+- **托盘图标**：只在窗口隐藏时存在，回来就移除。tooltip 是窗口标题；有请求等待时图标点亮（§9.18），tooltip 第一行写"有请求等你处理"。左键恢复窗口；右键是系统菜单（托盘只能用它，§9.16 的自绘菜单在窗口里），两项：显示 Phroura、退出 Phroura。
+- **隐藏期间**：连接、会话、隧道、通道 A 照常，和窗口显示时一样；动效停掉（§7.3）；窗口算不在前台，所以系统通知照发（§9.6），点通知恢复窗口。agent 的请求只点亮图标和发通知，不把窗口带回来（§8 第 1 条）。
+- **恢复**：回到隐藏前的位置、大小和最大化状态，焦点回到原来的元素；请求还在等待时任务栏按钮的徽标补上。
+- **退出**：托盘菜单的退出不询问。隐藏时被别的程序关闭也不询问，直接结束。建不出托盘图标时退回最小化到任务栏，窗口不会找不回来。
 
 ## 10. i18n
 
@@ -989,7 +1001,7 @@ origin 解析不到会话的内容（protocol §5.6 第 1 条）放进"未归属
 - **分组**：通用、外观与字体、终端、agent、子代理、agent 权限、通知、端口与隧道、隐私值、快捷键、关于。
 - **存储**：修改立即生效。设置存成 `App.Path(mygo.PathUserData)` 下的 `settings.json`（也就是 `%AppData%\Phroura\settings.json`）。这个目录名取自 `App.Name()`，默认是 exe 的文件名，所以启动时显式 `SetName("Phroura")`，以免改了 exe 名就换了目录。
   - JSON 格式 v1（`version: 1`），`appearance` 存外观、语言和字体，`agents` 按 kind 存 `command`、`resume` 和 `roots`（目录数组），`quick` 存快捷区的有序 kind 列表，普通 shell 是 `"shell"`；
-  - `terminal` 存 `cursor`、`hoverHints`；`preview` 存 `autoBrowse`、`autoChanges`、`wrap`、`autoZoomImage`；`general` 存 `connectLastHost`、`confirmClose`、`autoCollapseRight` 和 `reconnect`（`auto`、`maxIntervalSeconds`、`giveUp`：`"5m"`、`"30m"`、`"2h"` 或 `"never"`）；`permissions` 按方法存 `"auto"`、`"confirm"` 或 `"disabled"`；`notifications` 存 `sessionWaiting`、`pendingRequests`、`merge`；`ports` 存 `prompt` 和 `ignored`、`muted` 两个端口数组；`shortcuts` 见 §9.17；`presets` 是启动预设的数组（ADR-0016、ADR-0018），每条有 `name`、`kind`、`mode`（`exec` 或 `tui`）、`description`、`level`、`disabled`、`split`，手写命令用 `command`、`resume`，结构化的用 `base`、`model`、`effort`、`tier`、`permission`、`system`、`args`，按（`kind`、`name`）对应内置的，不合法的条目不生效，写回时原样保留；`subagents` 存 `enabled`、`visibility`、`hideFooter`、`systemPrompt`、`maxRunning`、`autoClose`（§11.5）。`permissions` 和 `shortcuts` 按键合并，读回时低于下限的级别（比如 `file.download` 的 `auto`）当缺省；
+  - `terminal` 存 `cursor`、`hoverHints`；`preview` 存 `autoBrowse`、`autoChanges`、`wrap`、`autoZoomImage`；`general` 存 `connectLastHost`、`closeAction`（`"ask"`、`"quit"` 或 `"tray"`）、`autoCollapseRight` 和 `reconnect`（`auto`、`maxIntervalSeconds`、`giveUp`：`"5m"`、`"30m"`、`"2h"` 或 `"never"`）；`permissions` 按方法存 `"auto"`、`"confirm"` 或 `"disabled"`；`notifications` 存 `sessionWaiting`、`pendingRequests`、`merge`；`ports` 存 `prompt` 和 `ignored`、`muted` 两个端口数组；`shortcuts` 见 §9.17；`presets` 是启动预设的数组（ADR-0016、ADR-0018），每条有 `name`、`kind`、`mode`（`exec` 或 `tui`）、`description`、`level`、`disabled`、`split`，手写命令用 `command`、`resume`，结构化的用 `base`、`model`、`effort`、`tier`、`permission`、`system`、`args`，按（`kind`、`name`）对应内置的，不合法的条目不生效，写回时原样保留；`subagents` 存 `enabled`、`visibility`、`hideFooter`、`systemPrompt`、`maxRunning`、`autoClose`（§11.5）。`permissions` 和 `shortcuts` 按键合并，读回时低于下限的级别（比如 `file.download` 的 `auto`）当缺省；
   - 缺省即默认，只存用户改过的项；全默认的 agent 和 `appearance` 对象不写出（有未知字段时仍保留）。默认值由应用和 agent 注册表提供，新默认值和新 agent 自动生效；`quick` 缺省用默认快捷区，`[]` 表示用户明确清空；
   - 未知字段原样保留，包括顶层、`appearance`、agent 对象内和不认识的 kind 整条。单项值不合法就当缺省，不让整个文件失效；
   - 原子写入：同目录临时文件，写入、Sync、Close，再 Rename；失败删除临时文件；
@@ -1026,7 +1038,7 @@ origin 解析不到会话的内容（protocol §5.6 第 1 条）放进"未归属
 
 | 分组 | 内容 |
 |---|---|
-| 通用 | 启动时连接上次的主机（默认开）；关闭窗口前确认（默认关，开着时关窗口先弹确认框，说明会话在 tmux 里继续运行）；文件与变更：打开项目时显示项目文件夹、产生变更时显示变更预览（都默认开，§9.11.8）、长行自动换行（默认关，§9.11.3）、打开图片时自动放大预览（默认关，§9.11.4）；布局：分屏时自动收起右栏（默认关，§2.3）；断线重连：自动重连（默认开）、最长重试间隔（默认 30 秒，下拉 5–300 秒，`settings.json` 里的其他合法值也列出来）、多久后放弃（默认 30 分钟，可选 5 分钟 / 30 分钟 / 2 小时 / 一直重试），见 ADR-0005。下面一条时间线按当前设置画出每次重试前的等待和何时放弃，关掉自动重连时改写"断线后不会自动重连，要在状态条上点'立即重试'"。改动立刻交给 `conn.Manager`，正在等的重试按新设置重算 |
+| 通用 | 启动时连接上次的主机（默认开）；关闭窗口时：每次询问（默认）、直接关闭、最小化到托盘（§9.19）；文件与变更：打开项目时显示项目文件夹、产生变更时显示变更预览（都默认开，§9.11.8）、长行自动换行（默认关，§9.11.3）、打开图片时自动放大预览（默认关，§9.11.4）；布局：分屏时自动收起右栏（默认关，§2.3）；断线重连：自动重连（默认开）、最长重试间隔（默认 30 秒，下拉 5–300 秒，`settings.json` 里的其他合法值也列出来）、多久后放弃（默认 30 分钟，可选 5 分钟 / 30 分钟 / 2 小时 / 一直重试），见 ADR-0005。下面一条时间线按当前设置画出每次重试前的等待和何时放弃，关掉自动重连时改写"断线后不会自动重连，要在状态条上点'立即重试'"。改动立刻交给 `conn.Manager`，正在等的重试按新设置重算 |
 | 终端 | 见 §11.3：这台服务器的 PATH 和 tmux（精确的变更、写入和撤销），本机的光标样式 |
 | agent | 见 §11.4：项目行的快捷按钮（调色板），每个 agent 一个标签：为它启用 Phroura（这台服务器）、启动和恢复（本机） |
 | 子代理 | 见 §11.5：总开关、预设、谁能看到哪些预设、派发时的行为（本机） |

@@ -72,7 +72,7 @@ var settingsScreens = []screen{
 	{name: "settings-general", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model { return settingsGroupModel(t, l, now, setGeneral) },
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsConnectLast(), tx.SettingsConfirmClose(), tx.SettingsPreviewTitle(), tx.SettingsAutoBrowse(),
+			return []string{tx.SettingsConnectLast(), tx.SettingsCloseAction(), tx.SettingsCloseAsk(), tx.CloseWindowTray(), tx.SettingsPreviewTitle(), tx.SettingsAutoBrowse(),
 				tx.SettingsAutoChanges(), tx.PreviewWrap(), tx.SettingsAutoZoomImage(), tx.SettingsLayoutTitle(), tx.SettingsAutoCollapseRight(),
 				tx.SettingsAutoReconnect(), tx.SettingsSeconds(30), tx.SettingsGiveUpNever(), "16s", tx.SettingsRetryGiveUp(tx.SettingsGiveUpMinutes(30))}
 		}},
@@ -131,7 +131,7 @@ var settingsScreens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.CloseWindowTitle(), tx.CloseWindowBody(), tx.CloseWindowAction()}
+			return []string{tx.CloseWindowTitle(), tx.CloseWindowBody(), tx.CloseWindowRemember(), tx.DialogCancel(), tx.CloseWindowQuit(), tx.CloseWindowTray()}
 		}},
 }
 
@@ -519,7 +519,7 @@ func TestSettingsButtons(t *testing.T) {
 	m.Closing = true
 	tt.Frame()
 	tt.Frame()
-	if err := tt.Click(tx.CloseWindowAction()); err != nil {
+	if err := tt.Click(tx.CloseWindowQuit()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

@@ -257,9 +257,9 @@ type Model struct {
 
 	Settings Settings
 
-	// Closing asks whether to close the window (§11.2, "Ask before
-	// closing"): the app sets it as the window is about to close, and
-	// DoCloseWindow closes it.
+	// Closing asks what closing the window does (§9.19): the app sets it as
+	// the window is about to close and Settings.CloseAction says to ask.
+	// DoCloseWindow closes it, and DoHideToTray puts it in the tray.
 	Closing bool
 
 	// Do carries out what the user chose; nil drops it.
@@ -1097,10 +1097,13 @@ type Settings struct {
 	HoverHints bool
 
 	// The General group (§11.2). ConnectLast connects the host connected
-	// last as the window opens; ConfirmClose asks before it closes.
-	// AutoCollapseRight hides the right island where it leaves panes too
-	// narrow, as the user changes them (§2.3, ADR-0015).
-	ConnectLast, ConfirmClose, AutoCollapseRight bool
+	// last as the window opens. AutoCollapseRight hides the right island
+	// where it leaves panes too narrow, as the user changes them (§2.3,
+	// ADR-0015).
+	ConnectLast, AutoCollapseRight bool
+	// CloseAction is what closing the window does: CloseAsk, CloseQuit or
+	// CloseToTray (§9.19).
+	CloseAction int
 	// AutoSplit opens a stack beside a session for the children its agent spawns,
 	// showing them this way (ADR-0017).
 	AutoSplit AutoSplit
@@ -1504,8 +1507,11 @@ const (
 	// DoTestNotification shows a system notification as Notifications'
 	// settings would (§9.6).
 	DoTestNotification
-	// DoCloseWindow closes the window, as the user confirmed.
+	// DoCloseWindow closes the window, as the user chose in the close dialog.
 	DoCloseWindow
+	// DoHideToTray hides the window behind a tray icon, as the user chose
+	// there (§9.19).
+	DoHideToTray
 	// DoPassphrase unlocks the key Host.Passphrase asks for with its
 	// Value; DoPassphraseCancel gives none, which stops the connection.
 	DoPassphrase

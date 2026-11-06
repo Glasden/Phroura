@@ -270,7 +270,7 @@ func TestNewTerminalUsesSelectedCursor(t *testing.T) {
 
 func TestSettingsNewGroupsRoundTrip(t *testing.T) {
 	def := defaultSettings()
-	if !def.ConnectLast || def.ConfirmClose || def.AutoCollapseRight || def.AutoSplit != view.AutoSplitOff || !def.AutoReconnect || def.MaxRetry != 30 || def.GiveUp != 1 ||
+	if !def.ConnectLast || def.CloseAction != view.CloseAsk || def.AutoCollapseRight || def.AutoSplit != view.AutoSplitOff || !def.AutoReconnect || def.MaxRetry != 30 || def.GiveUp != 1 ||
 		!def.NotifyWaiting || !def.NotifyRequests || !def.NotifyMerge || !def.PromptPorts || def.Version == "" || def.Protocol != proto.Version {
 		t.Fatal("new defaults differ")
 	}
@@ -296,7 +296,8 @@ func TestSettingsNewGroupsRoundTrip(t *testing.T) {
 	for _, giveUp := range []int{0, 1, 2, 3} {
 		for _, retry := range []int{5, 30, 300} {
 			s := defaultSettings()
-			s.ConnectLast, s.ConfirmClose, s.AutoCollapseRight, s.AutoReconnect = false, true, true, false
+			s.ConnectLast, s.AutoCollapseRight, s.AutoReconnect = false, true, false
+			s.CloseAction = view.CloseToTray
 			s.AutoSplit = view.AutoSplitOverview
 			s.MaxRetry, s.GiveUp = retry, giveUp
 			s.NotifyWaiting, s.NotifyRequests, s.NotifyMerge, s.PromptPorts = false, false, false, false

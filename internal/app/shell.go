@@ -65,8 +65,8 @@ type Shell struct {
 
 	appliedColorMode, appliedLanguage int
 	fontsLoading                      bool
-	// minimized is set while the window is minimized: ambient
-	// animations ask for no frames then (DESIGN §7.3). UI thread.
+	// minimized is set while the window is minimized or in the tray:
+	// ambient animations ask for no frames then (DESIGN §7.3). UI thread.
 	minimized    bool
 	fontFamilies []ui.FontFamily
 	fontsLocale  string
@@ -420,6 +420,9 @@ func (s *Shell) do(action view.Action) {
 		// frame is being built in.
 		s.closeConfirmed = true
 		s.o.App.Platform.Post(s.o.App.Platform.Close)
+	case view.DoHideToTray:
+		// Only this close: the window comes back, and closing it asks again.
+		s.o.App.Platform.Post(s.o.App.Platform.HideToTray)
 	case view.DoTestNotification:
 		testNotification(s.o.App.Platform, func() {
 			if !s.shutdown {
@@ -538,11 +541,25 @@ func (s *Shell) logf(format string, args ...any) {
 	}
 }
 
-// BeforeClose lets the view ask once before the native window closes.
+// BeforeClose reports whether the native window may close, as the setting
+// says (DESIGN §9.19): at once, not until the user chose in the dialog this
+// asks with, or not at all, the window going to the tray instead.
 func (s *Shell) BeforeClose() bool {
-	if !s.Model().Settings.ConfirmClose || s.closeConfirmed {
+	if s.closeConfirmed {
 		return true
 	}
-	s.Model().Closing = true
+	switch s.Model().Settings.CloseAction {
+	case view.CloseQuit:
+		return true
+	case view.CloseToTray:
+		s.o.App.Platform.Post(s.o.App.Platform.HideToTray)
+	default:
+		s.Model().Closing = true
+	}
 	return false
 }
+
+// AllowClose lets the window close from now on, whatever the setting says:
+// the app is quitting, by the tray's menu or a signal, and a window kept open
+// would cancel that.
+func (s *Shell) AllowClose() { s.closeConfirmed = true }

@@ -127,18 +127,28 @@ func main() {
 			}),
 		})
 		p.win.OnClose(func(e *mygo.CloseEvent) {
-			if !a.BeforeClose() {
+			// Hidden in the tray, it has no close button: another program is
+			// closing it, and nothing shows to ask in, or to hide (§9.19).
+			if p.win.IsVisible() && !a.BeforeClose() {
 				e.PreventDefault()
 				p.win.Update(func() {})
 			}
 		})
+		// Quitting, as from the tray's menu, closes the window whatever the
+		// setting says.
+		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.AllowClose() })
 		p.win.OnFocus(a.WindowFocused)
-		// The spinners and rings stop asking for frames while minimized:
-		// Windows keeps painting the window (DESIGN §7.3). Update builds
-		// the frame anew, its Draw callbacks with it.
+		// The spinners and rings stop asking for frames while minimized or
+		// in the tray: Windows keeps painting a minimized window (DESIGN
+		// §7.3). Update builds the frame anew, its Draw callbacks with it.
 		p.win.OnMinimize(func() { p.win.Update(func() { a.WindowMinimized(true) }) })
 		p.win.OnRestore(func() { p.win.Update(func() { a.WindowMinimized(false) }) })
-		p.win.OnClosed(a.Shutdown)
+		p.win.OnHide(func() { p.win.Update(func() { a.WindowMinimized(true) }) })
+		p.win.OnShow(func() { p.win.Update(func() { a.WindowMinimized(false) }) })
+		p.win.OnClosed(func() {
+			p.removeTray()
+			a.Shutdown()
+		})
 		a.Start()
 	})
 	err := mygo.App.Run()

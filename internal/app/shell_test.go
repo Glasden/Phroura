@@ -595,11 +595,7 @@ func TestShellConnectLastDisabledAndExplicitHost(t *testing.T) {
 
 func TestShellBeforeClose(t *testing.T) {
 	s, p := testShell(t, shellOptions(t))
-	if !s.BeforeClose() || s.Model().Closing {
-		t.Fatal("default close was intercepted")
-	}
-	s.Model().Settings.ConfirmClose = true
-	if s.BeforeClose() || !s.Model().Closing || p.closes != 0 {
+	if s.BeforeClose() || !s.Model().Closing || p.closes != 0 || p.hides != 0 {
 		t.Fatal("close did not wait for user")
 	}
 	s.Model().Do(view.Action{Kind: view.DoCloseWindow})
@@ -609,5 +605,68 @@ func TestShellBeforeClose(t *testing.T) {
 	p.drain()
 	if p.closes != 1 || !s.BeforeClose() {
 		t.Fatal("confirmed close did not close or was intercepted again")
+	}
+}
+
+// The tray is a choice for this close only: the window comes back, and closing
+// it then asks again.
+func TestShellHideToTrayAsksAgain(t *testing.T) {
+	s, p := testShell(t, shellOptions(t))
+	if s.BeforeClose() {
+		t.Fatal("close did not wait for user")
+	}
+	s.Model().Closing = false
+	s.Model().Do(view.Action{Kind: view.DoHideToTray})
+	if p.hides != 0 {
+		t.Fatal("hid inside the frame that asked")
+	}
+	p.drain()
+	if p.hides != 1 || p.closes != 0 {
+		t.Fatalf("hides %d, closes %d", p.hides, p.closes)
+	}
+	if s.BeforeClose() || !s.Model().Closing {
+		t.Fatal("closing the window that came back did not ask")
+	}
+}
+
+func TestShellCloseActions(t *testing.T) {
+	t.Run("quit", func(t *testing.T) {
+		s, p := testShell(t, shellOptions(t))
+		s.Model().Settings.CloseAction = view.CloseQuit
+		if !s.BeforeClose() || s.Model().Closing {
+			t.Fatal("close was intercepted")
+		}
+		p.drain()
+		if p.hides != 0 {
+			t.Fatal("hid a window closing")
+		}
+	})
+	t.Run("tray", func(t *testing.T) {
+		s, p := testShell(t, shellOptions(t))
+		s.Model().Settings.CloseAction = view.CloseToTray
+		if s.BeforeClose() || s.Model().Closing {
+			t.Fatal("close went on, or asked")
+		}
+		p.drain()
+		if p.hides != 1 || p.closes != 0 {
+			t.Fatalf("hides %d, closes %d", p.hides, p.closes)
+		}
+	})
+}
+
+// A quit, as from the tray's menu, closes the window whatever the setting says:
+// keeping it open would cancel the quit.
+func TestShellAllowClose(t *testing.T) {
+	for _, action := range []int{view.CloseAsk, view.CloseQuit, view.CloseToTray} {
+		s, p := testShell(t, shellOptions(t))
+		s.Model().Settings.CloseAction = action
+		s.AllowClose()
+		if !s.BeforeClose() || s.Model().Closing {
+			t.Fatalf("action %d: the quit was refused", action)
+		}
+		p.drain()
+		if p.hides != 0 {
+			t.Fatalf("action %d: hid the window as the app quits", action)
+		}
 	}
 }

@@ -17,6 +17,8 @@ import (
 
 var settingsGiveUps = []string{"5m", "30m", "2h", "never"}
 
+var settingsCloseActions = []string{view.CloseAsk: "ask", view.CloseQuit: "quit", view.CloseToTray: "tray"}
+
 var settingsCursors = [...]string{"block", "bar", "underline"}
 
 var settingsLineHeights = [...]float64{1, 1.2, 1.4}
@@ -76,7 +78,7 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 		saved localsettings.Value[bool]
 		dst   *bool
 	}{
-		{v.General.ConnectLastHost, &s.ConnectLast}, {v.General.ConfirmClose, &s.ConfirmClose},
+		{v.General.ConnectLastHost, &s.ConnectLast},
 		{v.General.AutoCollapseRight, &s.AutoCollapseRight},
 		{v.General.AutoReconnect, &s.AutoReconnect}, {v.Notifications.SessionWaiting, &s.NotifyWaiting},
 		{v.Notifications.PendingRequests, &s.NotifyRequests}, {v.Notifications.Merge, &s.NotifyMerge},
@@ -93,6 +95,11 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 	}
 	if x := v.General.AutoSplit; x.Present {
 		s.AutoSplit = view.AutoSplit(x.V)
+	}
+	if x := v.General.CloseAction; x.Present {
+		if i := slices.Index(settingsCloseActions, x.V); i >= 0 {
+			s.CloseAction = i
+		}
 	}
 	if x := v.General.GiveUp; x.Present {
 		if i := slices.Index(settingsGiveUps, x.V); i >= 0 {
@@ -278,10 +285,13 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 		v.Quick = quick
 	}
 	v.General = localsettings.General{
-		ConnectLastHost: override(s.ConnectLast, true), ConfirmClose: override(s.ConfirmClose, false),
+		ConnectLastHost:   override(s.ConnectLast, true),
 		AutoCollapseRight: override(s.AutoCollapseRight, false),
 		AutoSplit:         override(string(s.AutoSplit), string(view.AutoSplitOff)),
 		AutoReconnect:     override(s.AutoReconnect, true), MaxIntervalSeconds: override(s.MaxRetry, view.DefaultMaxRetry),
+	}
+	if s.CloseAction >= 0 && s.CloseAction < len(settingsCloseActions) {
+		v.General.CloseAction = override(settingsCloseActions[s.CloseAction], settingsCloseActions[view.CloseAsk])
 	}
 	if s.GiveUp >= 0 && s.GiveUp < len(settingsGiveUps) {
 		v.General.GiveUp = override(settingsGiveUps[s.GiveUp], settingsGiveUps[view.DefaultGiveUp])

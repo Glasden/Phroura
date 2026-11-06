@@ -20,6 +20,16 @@ const (
 	MaxMaxRetry     = 300
 )
 
+// What closing the window does, Settings.CloseAction (§9.19).
+const (
+	// CloseAsk shows the close dialog each time.
+	CloseAsk = iota
+	// CloseQuit closes the window, and the connection with it.
+	CloseQuit
+	// CloseToTray hides the window behind a tray icon, connected.
+	CloseToTray
+)
+
 // DefaultIgnoredPorts are always ignored (§9.11.6): infrastructure
 // services, rarely a development preview.
 var DefaultIgnoredPorts = []int{22, 25, 53, 111, 631, 3306, 5432, 6379, 9200, 11211, 27017}

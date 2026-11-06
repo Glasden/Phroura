@@ -43,9 +43,9 @@ type Terminal struct {
 type Preview struct{ AutoBrowse, AutoChanges, Wrap, AutoZoomImage Value[bool] }
 
 type General struct {
-	ConnectLastHost, ConfirmClose, AutoCollapseRight, AutoReconnect Value[bool]
-	MaxIntervalSeconds                                              Value[int]
-	GiveUp, AutoSplit                                               Value[string]
+	ConnectLastHost, AutoCollapseRight, AutoReconnect Value[bool]
+	MaxIntervalSeconds                                Value[int]
+	GiveUp, AutoSplit, CloseAction                    Value[string]
 }
 
 type Notifications struct{ SessionWaiting, PendingRequests, Merge Value[bool] }
@@ -254,7 +254,8 @@ func (s *Store) decode() {
 	g := obj(s.original["general"])
 	r := obj(g["reconnect"])
 	s.current.General = General{
-		ConnectLastHost: read[bool](g, "connectLastHost", nil), ConfirmClose: read[bool](g, "confirmClose", nil),
+		ConnectLastHost:   read[bool](g, "connectLastHost", nil),
+		CloseAction:       read(g, "closeAction", oneOf("ask", "quit", "tray")),
 		AutoCollapseRight: read[bool](g, "autoCollapseRight", nil),
 		AutoSplit:         read(g, "autoSplit", oneOf("off", "tabs", "overview", "grid")),
 		AutoReconnect:     read[bool](r, "auto", nil), MaxIntervalSeconds: read(r, "maxIntervalSeconds", func(v int) bool { return v >= 5 && v <= 300 }),
@@ -456,7 +457,10 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	putArray(fields, "quick", v.Quick)
 	g := obj(fields["general"])
 	put(g, "connectLastHost", v.General.ConnectLastHost)
-	put(g, "confirmClose", v.General.ConfirmClose)
+	put(g, "closeAction", v.General.CloseAction)
+	// closeAction took its place, and asking, all it could say, is the default
+	// (ADR-0020): no build reads it any more.
+	delete(g, "confirmClose")
 	put(g, "autoCollapseRight", v.General.AutoCollapseRight)
 	put(g, "autoSplit", v.General.AutoSplit)
 	r := obj(g["reconnect"])

@@ -10669,45 +10669,105 @@ func (msgs Messages) AboutLicenseHide() string {
 // CloseWindowTitle says "Close Phroura?"
 // in the language the app shows.
 //
-// Dialog asking before the window closes, when Settings, General asks for
-// it.
+// Dialog asking what closing the window does, when Settings, General says
+// to ask.
 func CloseWindowTitle() string { return In(i18n.Locale()).CloseWindowTitle() }
 
 // CloseWindowTitle says "Close Phroura?"
 // in the language of msgs.
 //
-// Dialog asking before the window closes, when Settings, General asks for
-// it.
+// Dialog asking what closing the window does, when Settings, General says
+// to ask.
 func (msgs Messages) CloseWindowTitle() string {
 	return Catalog.Format(msgs.locale, "closeWindowTitle", nil)
 }
 
-// CloseWindowBody says "Your sessions keep running in tmux on the server; closing the window only disconnects."
+// CloseWindowBody says "In the tray, Phroura stays connected and agents' requests and notifications keep coming. Closing it disconnects. Eith…"
 // in the language the app shows.
 //
-// Body of the dialog asking before the window closes.
+// Body of the dialog asking what closing the window does.
 func CloseWindowBody() string { return In(i18n.Locale()).CloseWindowBody() }
 
-// CloseWindowBody says "Your sessions keep running in tmux on the server; closing the window only disconnects."
+// CloseWindowBody says "In the tray, Phroura stays connected and agents' requests and notifications keep coming. Closing it disconnects. Eith…"
 // in the language of msgs.
 //
-// Body of the dialog asking before the window closes.
+// Body of the dialog asking what closing the window does.
 func (msgs Messages) CloseWindowBody() string {
 	return Catalog.Format(msgs.locale, "closeWindowBody", nil)
 }
 
-// CloseWindowAction says "Close"
+// CloseWindowQuit says "Close"
 // in the language the app shows.
 //
-// Button of the dialog asking before the window closes: close it.
-func CloseWindowAction() string { return In(i18n.Locale()).CloseWindowAction() }
+// Close dialog's button and a choice in Settings, General: close the
+// window, which disconnects.
+func CloseWindowQuit() string { return In(i18n.Locale()).CloseWindowQuit() }
 
-// CloseWindowAction says "Close"
+// CloseWindowQuit says "Close"
 // in the language of msgs.
 //
-// Button of the dialog asking before the window closes: close it.
-func (msgs Messages) CloseWindowAction() string {
-	return Catalog.Format(msgs.locale, "closeWindowAction", nil)
+// Close dialog's button and a choice in Settings, General: close the
+// window, which disconnects.
+func (msgs Messages) CloseWindowQuit() string {
+	return Catalog.Format(msgs.locale, "closeWindowQuit", nil)
+}
+
+// CloseWindowTray says "Minimize to tray"
+// in the language the app shows.
+//
+// Close dialog's button and a choice in Settings, General: hide the window
+// behind an icon in the notification area, connected.
+func CloseWindowTray() string { return In(i18n.Locale()).CloseWindowTray() }
+
+// CloseWindowTray says "Minimize to tray"
+// in the language of msgs.
+//
+// Close dialog's button and a choice in Settings, General: hide the window
+// behind an icon in the notification area, connected.
+func (msgs Messages) CloseWindowTray() string {
+	return Catalog.Format(msgs.locale, "closeWindowTray", nil)
+}
+
+// CloseWindowRemember says "Don't ask again (you can change this in Settings)"
+// in the language the app shows.
+//
+// Close dialog's check box: keep the button clicked as the setting.
+func CloseWindowRemember() string { return In(i18n.Locale()).CloseWindowRemember() }
+
+// CloseWindowRemember says "Don't ask again (you can change this in Settings)"
+// in the language of msgs.
+//
+// Close dialog's check box: keep the button clicked as the setting.
+func (msgs Messages) CloseWindowRemember() string {
+	return Catalog.Format(msgs.locale, "closeWindowRemember", nil)
+}
+
+// TrayShow says "Show Phroura"
+// in the language the app shows.
+//
+// Menu of the tray icon: bring the window back.
+func TrayShow() string { return In(i18n.Locale()).TrayShow() }
+
+// TrayShow says "Show Phroura"
+// in the language of msgs.
+//
+// Menu of the tray icon: bring the window back.
+func (msgs Messages) TrayShow() string {
+	return Catalog.Format(msgs.locale, "trayShow", nil)
+}
+
+// TrayQuit says "Quit Phroura"
+// in the language the app shows.
+//
+// Menu of the tray icon: close the window and end the app.
+func TrayQuit() string { return In(i18n.Locale()).TrayQuit() }
+
+// TrayQuit says "Quit Phroura"
+// in the language of msgs.
+//
+// Menu of the tray icon: close the window and end the app.
+func (msgs Messages) TrayQuit() string {
+	return Catalog.Format(msgs.locale, "trayQuit", nil)
 }
 
 // NotifyAgentTitle says "{session}'s agent"
@@ -10848,32 +10908,50 @@ func (msgs Messages) SettingsConnectLastNote() string {
 	return Catalog.Format(msgs.locale, "settingsConnectLastNote", nil)
 }
 
-// SettingsConfirmClose says "Ask before closing the window"
+// SettingsCloseAction says "When you close the window"
 // in the language the app shows.
 //
-// Settings, General: switch.
-func SettingsConfirmClose() string { return In(i18n.Locale()).SettingsConfirmClose() }
+// Settings, General: what closing the window does, a segmented control of
+// Ask every time and the close dialog's two buttons.
+func SettingsCloseAction() string { return In(i18n.Locale()).SettingsCloseAction() }
 
-// SettingsConfirmClose says "Ask before closing the window"
+// SettingsCloseAction says "When you close the window"
 // in the language of msgs.
 //
-// Settings, General: switch.
-func (msgs Messages) SettingsConfirmClose() string {
-	return Catalog.Format(msgs.locale, "settingsConfirmClose", nil)
+// Settings, General: what closing the window does, a segmented control of
+// Ask every time and the close dialog's two buttons.
+func (msgs Messages) SettingsCloseAction() string {
+	return Catalog.Format(msgs.locale, "settingsCloseAction", nil)
 }
 
-// SettingsConfirmCloseNote says "Sessions keep running in tmux on the server either way."
+// SettingsCloseActionNote says "In the tray, Phroura stays connected and agents' requests and notifications keep coming. Closing it disconnects. Eith…"
 // in the language the app shows.
 //
-// Settings, General: note under Ask before closing.
-func SettingsConfirmCloseNote() string { return In(i18n.Locale()).SettingsConfirmCloseNote() }
+// Settings, General: note under When you close the window.
+func SettingsCloseActionNote() string { return In(i18n.Locale()).SettingsCloseActionNote() }
 
-// SettingsConfirmCloseNote says "Sessions keep running in tmux on the server either way."
+// SettingsCloseActionNote says "In the tray, Phroura stays connected and agents' requests and notifications keep coming. Closing it disconnects. Eith…"
 // in the language of msgs.
 //
-// Settings, General: note under Ask before closing.
-func (msgs Messages) SettingsConfirmCloseNote() string {
-	return Catalog.Format(msgs.locale, "settingsConfirmCloseNote", nil)
+// Settings, General: note under When you close the window.
+func (msgs Messages) SettingsCloseActionNote() string {
+	return Catalog.Format(msgs.locale, "settingsCloseActionNote", nil)
+}
+
+// SettingsCloseAsk says "Ask every time"
+// in the language the app shows.
+//
+// Settings, General: a choice of When you close the window: show the close
+// dialog.
+func SettingsCloseAsk() string { return In(i18n.Locale()).SettingsCloseAsk() }
+
+// SettingsCloseAsk says "Ask every time"
+// in the language of msgs.
+//
+// Settings, General: a choice of When you close the window: show the close
+// dialog.
+func (msgs Messages) SettingsCloseAsk() string {
+	return Catalog.Format(msgs.locale, "settingsCloseAsk", nil)
 }
 
 // SettingsPreviewTitle says "Files and changes"
