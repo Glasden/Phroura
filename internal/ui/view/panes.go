@@ -453,7 +453,9 @@ func (m *Model) overTerminal() bool {
 // it has room, which builds the terminal that had its tabs anew: that moves no
 // keyboard. One member shows in its tabs whatever the view, and a user in there keeps
 // the terminal: cards in its place would be the agent's doing. That can leave the
-// window with no tree, for the next batch while a card waits (OpenBeside).
+// window with no tree, for the next batch while a card waits (OpenBeside). A dialog
+// up over a grid's one member keeps them out for now: it goes back to that terminal
+// as it closes, which their cells would have built anew.
 func (m *Model) JoinStack(stackID string, names []string) bool {
 	if m.Layout == nil {
 		if stackID != "" {
@@ -467,8 +469,12 @@ func (m *Model) JoinStack(stackID string, names []string) bool {
 		return true
 	}
 	s := m.Layout.Stack(stackID)
-	keep := s != nil && stackID == m.Layout.Focus && s.View == panes.ViewOverview && s.Shows() == panes.ViewTabs
+	alone := s != nil && stackID == m.Layout.Focus && s.Shows() == panes.ViewTabs
+	keep := alone && s.View == panes.ViewOverview
 	if keep && m.Layout.Single() && m.overTerminal() {
+		return false
+	}
+	if alone && s.View == panes.ViewGrid && m.dialogOpen() {
 		return false
 	}
 	if !m.Layout.Join(names, stackID) {

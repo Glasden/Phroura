@@ -394,6 +394,9 @@ func TestAutoSplitLeavesTheSecretField(t *testing.T) {
 			if !h.tt.Focused(secretField) {
 				t.Errorf("secret field lost focus; terminal %q focused=%v", target, h.tt.Focused("term "+target))
 			}
+			if joining && !slices.Contains(h.a.m.Mounted, "ph-work-2") {
+				t.Errorf("a card kept the child out: %v", h.a.m.Mounted)
+			}
 		})
 	}
 }
@@ -569,6 +572,9 @@ func TestAutoSplitJoinRebuildsTheSearchBar(t *testing.T) {
 			if !inBar && !h.tt.Focused(secretField) {
 				t.Errorf("the field lost the keyboard; bar %v", h.tt.Focused(bar))
 			}
+			if !slices.Contains(h.a.m.Mounted, "ph-work-2") {
+				t.Errorf("the bar kept the child out: %v", h.a.m.Mounted)
+			}
 		})
 	}
 }
@@ -692,6 +698,76 @@ func TestAutoSplitLeavesWhatADialogGoesBackTo(t *testing.T) {
 	if h.a.m.Layout != nil {
 		t.Errorf("layout %+v", h.a.m.Layout)
 	}
+}
+
+// The same for a grid's one member, which a second builds anew in a cell: the batch
+// waits in the left column, and the next finds the way clear. With cells already there
+// nothing is built anew, and it joins.
+func TestAutoSplitJoinLeavesWhatADialogGoesBackTo(t *testing.T) {
+	palette := locales.In("en").PalettePlaceholder()
+	open := func(t *testing.T, h *harness) {
+		t.Helper()
+		h.a.m.ActivateTab(h.a.m.StackIDOf("ph-work-1"), "ph-work-1")
+		h.settle()
+		if !h.tt.Focused("term ph-work-1") {
+			t.Fatal("the cell did not take the keyboard")
+		}
+		h.tt.Key(ui.Ctrl|ui.Shift, ui.KeyP)
+		h.settle()
+		if !h.tt.Focused(palette) {
+			t.Fatal("no palette")
+		}
+	}
+	shut := func(t *testing.T, h *harness) {
+		t.Helper()
+		h.tt.Key(0, ui.KeyEscape)
+		h.settle()
+		if !h.tt.Focused("term ph-work-1") {
+			t.Errorf("the keyboard did not come back; mounted %v", h.a.m.Mounted)
+		}
+	}
+	t.Run("one member", func(t *testing.T) {
+		h := autoSplitHarness(t, nil)
+		h.tt.SetSize(2560, 1392)
+		h.settle()
+		h.a.spawnEvent(h.a.current, spawned("ph-work-1"))
+		h.settle()
+		open(t, h)
+		h.a.spawnEvent(h.a.current, spawned("ph-work-2"))
+		h.settle()
+		if !h.tt.Focused(palette) {
+			t.Error("the palette lost the keyboard")
+		}
+		if slices.Contains(h.a.m.Mounted, "ph-work-2") {
+			t.Errorf("mounted %v", h.a.m.Mounted)
+		}
+		shut(t, h)
+		h.a.spawnEvent(h.a.current, spawned("ph-work-3"))
+		h.settle()
+		if !slices.Contains(h.a.m.Mounted, "ph-work-3") {
+			t.Errorf("the next batch stayed out: %v", h.a.m.Mounted)
+		}
+		if !h.tt.Focused("term ph-work-1") {
+			t.Error("the next batch took the keyboard")
+		}
+	})
+	t.Run("cells already", func(t *testing.T) {
+		h := autoSplitHarness(t, nil)
+		h.tt.SetSize(2560, 1392)
+		h.settle()
+		h.a.spawnEvent(h.a.current, spawned("ph-work-1", "ph-work-2"))
+		h.settle()
+		open(t, h)
+		h.a.spawnEvent(h.a.current, spawned("ph-work-3"))
+		h.settle()
+		if !slices.Contains(h.a.m.Mounted, "ph-work-3") {
+			t.Errorf("mounted %v", h.a.m.Mounted)
+		}
+		if !h.tt.Focused(palette) {
+			t.Error("the palette lost the keyboard")
+		}
+		shut(t, h)
+	})
 }
 
 // Nothing changing sends no snapshot: the next batch finds the round of children no
