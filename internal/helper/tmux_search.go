@@ -86,8 +86,8 @@ func (s *serveState) tmuxSearch(ctx context.Context, p proto.TmuxSearchParams) (
 	if cache.pane != "" {
 		target = cache.pane
 	}
-	move := func(name string) error {
-		return command("send-keys", "-t", target, "-X", name)
+	move := func(name string, args ...string) error {
+		return command(append([]string{"send-keys", "-t", target, "-X", name}, args...)...)
 	}
 	var active string
 	if p.Action != proto.TmuxSearchEnd {
@@ -123,10 +123,19 @@ func (s *serveState) tmuxSearch(ctx context.Context, p proto.TmuxSearchParams) (
 			return zero, tmuxSearchError(err)
 		}
 		cache = tmuxSearchCache{pane: active, matches: tmuxSearchMatches(string(out), p.Text), direction: proto.TmuxSearchNext}
-		if err := command("send-keys", "-t", target, "-X", "search-backward-text", p.Text); err != nil {
-			return zero, tmuxSearchError(err)
+		search := func(args ...string) (tmuxSearchPosition, error) {
+			if err := move("search-backward-text", args...); err != nil {
+				return tmuxSearchPosition{}, err
+			}
+			return s.tmux.searchPosition(ctx, target)
 		}
-		position, err = s.tmux.searchPosition(ctx, target)
+		position, err = search(p.Text)
+		// tmux 3.6 and later read a text starting with "-" as flags, and earlier
+		// ones "--" as a second argument. The wrong one quietly does nothing, so
+		// this needs no version, which would be the client's and not the server's.
+		if err == nil && position.active && !position.found && strings.HasPrefix(p.Text, "-") {
+			position, err = search("--", p.Text)
+		}
 		if err != nil {
 			return zero, tmuxSearchError(err)
 		}

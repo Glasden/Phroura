@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -81,7 +82,7 @@ func TestTmuxSearchReal(t *testing.T) {
 	env, runner, _ := privateTmux(t, "/bin/sh")
 	const session = "ph-search-1"
 	const target = "=" + session + ":"
-	content := "old needle\n" + strings.Repeat("filler\n", 40) + "middle needle\n中文 needle needle\nsingle -dash semi; 中文搜索 Foo\nsearch-ready\n"
+	content := "old needle\n" + strings.Repeat("filler\n", 40) + "middle needle\n中文 needle needle\nsingle -dash --long semi; 中文搜索 Foo\nsearch-ready\n"
 	// Printed outright: a shell's echo and prompt would add matches.
 	mustTmux(t, runner, "-f", "/dev/null", "new-session", "-d", "-s", session, "-x", "80", "-y", "8",
 		"printf '%s' "+shellQuote(content)+"; exec /bin/cat")
@@ -121,13 +122,13 @@ func TestTmuxSearchReal(t *testing.T) {
 	search(proto.TmuxSearchPrevious, "", hit(4, 1))
 	search(proto.TmuxSearchPrevious, "", hit(4, 4))
 	search(proto.TmuxSearchNext, "", hit(4, 1))
-	for _, text := range []string{"single", "-dash", "semi;", "中文搜索", "foo"} {
+	for _, text := range []string{"single", "-dash", "--long", "--", "semi;", "中文搜索", "foo"} {
 		search(proto.TmuxSearchFind, text, hit(1, 1))
 		search(proto.TmuxSearchNext, "", hit(1, 1))
 		search(proto.TmuxSearchPrevious, "", hit(1, 1))
 		search(proto.TmuxSearchNext, "", hit(1, 1))
 	}
-	for _, text := range []string{"FOO", "absent-search-text"} {
+	for _, text := range []string{"FOO", "absent-search-text", "-absent-search-text"} {
 		search(proto.TmuxSearchFind, text, proto.TmuxSearchResult{Active: true})
 	}
 	search(proto.TmuxSearchEnd, "", proto.TmuxSearchResult{})
@@ -259,6 +260,51 @@ func searchFakeRunner(t *testing.T, script string) tmuxRunner {
 		t.Fatal(err)
 	}
 	return tmuxRunner{env: Env{LookPath: func(string) (string, error) { return executable, nil }}, socket: path.Join(dir, "tmux.sock")}
+}
+
+// TestTmuxSearchLeadingDash holds both ways tmux reads a text starting with "-",
+// only one of which the tmux that runs TestTmuxSearchReal can show. Each ignores
+// the form it does not read.
+func TestTmuxSearchLeadingDash(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, reads string // reads is the form that finds it
+		want              []string
+		found             bool
+	}{
+		{"before 3.6", "-dash", "plain", []string{"-dash"}, true},
+		{"before 3.6, absent", "-gone", "", []string{"-gone", "-- -gone"}, false},
+		{"3.6 and later", "-dash", "dashes", []string{"-dash", "-- -dash"}, true},
+		{"3.6 and later, absent", "-gone", "", []string{"-gone", "-- -gone"}, false},
+		{"no dash", "dash", "plain", []string{"dash"}, true},
+		{"no dash, absent", "gone", "", []string{"gone"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			calls, found := path.Join(dir, "calls"), path.Join(dir, "found")
+			hit := "[ -n \"\" ]"
+			switch tc.reads {
+			case "plain":
+				hit = "[ \"$1\" != -- ]"
+			case "dashes":
+				hit = "[ \"$1\" = -- ]"
+			}
+			script := "case \"$4\" in\n-V) echo 'tmux 3.8';;\nhas-session|copy-mode) exit 0;;\ncapture-pane) echo '-dash dash';;\n" +
+				"display-message) case \"$*\" in\n*pane_id*) echo '%1';;\n*) [ -e " + shellQuote(found) + " ] && echo '1|copy-mode|1|0|8|7|0' || echo '1|copy-mode|0|0|8|7|0';;\nesac;;\n" +
+				"send-keys) if [ \"$8\" = search-backward-text ]; then shift 8; printf '%s\\n' \"$*\" >> " + shellQuote(calls) + "; if " + hit + "; then : > " + shellQuote(found) + "; fi; fi;;\nesac\n"
+			s := &serveState{tmux: searchFakeRunner(t, script)}
+			got, err := s.tmuxSearch(context.Background(), proto.TmuxSearchParams{Session: "ph-test-1", Action: proto.TmuxSearchFind, Text: tc.text})
+			if err != nil || !got.Active || got.Found != tc.found {
+				t.Fatalf("result=%+v error=%v, want found=%v", got, err, tc.found)
+			}
+			b, err := os.ReadFile(calls)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if lines := strings.Split(strings.TrimSpace(string(b)), "\n"); !slices.Equal(lines, tc.want) {
+				t.Fatalf("searched %q, want %q", lines, tc.want)
+			}
+		})
+	}
 }
 
 func TestTmuxSearchVersions(t *testing.T) {
