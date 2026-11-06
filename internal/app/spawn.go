@@ -1,8 +1,8 @@
 package app
 
 import (
-	"cmp"
 	"context"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -21,11 +21,18 @@ type connectionSpawner struct {
 	c   *connection
 }
 
-func (s connectionSpawner) Presets() []chana.SpawnPreset {
+func (s connectionSpawner) Settings() chana.SpawnSettings {
 	s.app.spawnMu.Lock()
 	defer s.app.spawnMu.Unlock()
-	return slices.Clone(s.app.spawnPresets)
+	settings := s.app.spawnSettings
+	settings.Presets = slices.Clone(settings.Presets)
+	settings.Visible = maps.Clone(settings.Visible)
+	for kind, visible := range settings.Visible {
+		settings.Visible[kind] = slices.Clone(visible)
+	}
+	return settings
 }
+
 func (s connectionSpawner) SessionName(cwd string, taken func(string) bool) string {
 	return view.SessionName(path.Base(cwd), taken)
 }
@@ -50,52 +57,63 @@ func (s connectionSpawner) Launch(ctx context.Context, p proto.AgentLaunchParams
 	return serve.AgentLaunch(ctx, p)
 }
 
-// syncSpawnSettings publishes local commands on the UI thread, so workers do
-// not touch Model. No editor exists yet: persistent presets come from Store.
-// It runs every frame: it only does anything once the agents' settings change.
+// syncSpawnSettings publishes a whole immutable setting on the UI thread.
+// Unchanged frames compare the settings without rebuilding commands.
 func (a *App) syncSpawnSettings() {
-	if a.spawnPresets != nil && slices.Equal(a.appliedSpawnAgents, a.m.Settings.Agents) {
+	settings := a.m.Settings
+	if a.spawnSettingsReady && slices.Equal(a.appliedSpawnAgents, settings.Agents) && a.appliedSubagents.Equal(settings.Subagents) {
 		return
 	}
-	a.appliedSpawnAgents = slices.Clone(a.m.Settings.Agents)
-	presets := []chana.SpawnPreset{}
-	for _, spec := range proto.Agents {
-		info := view.AgentInfoOf(spec.Kind)
-		defaults := view.Agent{Kind: spec.Kind}
-		command, resume := defaults.LaunchCommand(), defaults.ResumeCommand()
-		if ag := a.agent(spec.Kind); ag != nil {
-			command, resume = ag.LaunchCommand(), ag.ResumeCommand()
+	a.spawnSettingsReady = true
+	a.appliedSpawnAgents = slices.Clone(settings.Agents)
+	a.appliedSubagents = settings.Subagents.Clone()
+	published := chana.SpawnSettings{Off: settings.Subagents.Off, Visible: a.appliedSubagents.Visibility, MaxRunning: settings.Subagents.MaxRunning}
+	for _, p := range view.ResolvePresets(settings.Agents, settings.Subagents) {
+		if !p.Usable() || p.Disabled {
+			continue
 		}
-		// tui mode needs the helper's adapter (ADR-0016): a kind without it is not
-		// offered one, and its own tui presets are refused before any card.
-		if command != "" && spec.Spawn {
-			presets = append(presets, chana.SpawnPreset{Name: proto.DefaultSpawnPreset, Kind: spec.Kind, Mode: proto.SpawnModeTUI, Command: command, Resume: resume})
-		}
-		if info.ExecCommand != "" {
-			presets = append(presets, chana.SpawnPreset{Name: proto.SpawnExecPreset, Kind: spec.Kind, Mode: proto.SpawnModeExec, Command: info.ExecCommand, Resume: info.ExecResume})
-		}
+		published.Presets = append(published.Presets, chana.SpawnPreset{
+			Name: p.Name, Kind: p.Kind, Mode: p.Mode, Command: p.Command, Resume: p.Resume,
+			Description: p.Description, Level: chana.Level(p.Level), System: p.System,
+			SystemPayload: p.SystemPayload, NoSplit: p.NoSplit,
+		})
 	}
-	for _, p := range a.o.SpawnPresets {
-		entry := chana.SpawnPreset{Name: p.Name, Kind: p.Kind, Mode: p.Mode, Command: p.Command, Resume: p.Resume, Description: p.Description, Level: chana.Level(p.Level)}
-		index := slices.IndexFunc(presets, func(old chana.SpawnPreset) bool { return old.Kind == p.Kind && old.Name == p.Name })
-		if index >= 0 {
-			presets[index] = entry
-		} else {
-			presets = append(presets, entry)
-		}
-	}
-	slices.SortFunc(presets, func(a, b chana.SpawnPreset) int {
-		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name))
+	a.permissions.Publish(func() {
+		a.spawnMu.Lock()
+		a.spawnSettings = published
+		a.spawnMu.Unlock()
 	})
-	a.spawnMu.Lock()
-	a.spawnPresets = presets
-	a.spawnMu.Unlock()
+	a.endSpawnCards(published)
+}
+
+func spawnCardEnd(r chana.PendingRequest, settings chana.SpawnSettings) chana.EndReason {
+	if r.Method != proto.MethodAgentSpawn {
+		return ""
+	}
+	if settings.Off {
+		return chana.EndSpawnOff
+	}
+	for _, row := range r.Spawn {
+		if !settings.Sees(r.SpawnCaller, row.Kind, row.Preset) ||
+			!slices.ContainsFunc(settings.Presets, func(p chana.SpawnPreset) bool { return p.Kind == row.Kind && p.Name == row.Preset }) {
+			return chana.EndPresetGone
+		}
+	}
+	return ""
+}
+
+func (a *App) endSpawnCards(settings chana.SpawnSettings) {
+	for id, card := range a.permissionCards {
+		if reason := spawnCardEnd(card.request, settings); reason != "" {
+			a.resolveCard(id, card.connection, card.request.End(reason), false)
+		}
+	}
 }
 
 func spawnSubject(r chana.PendingRequest) view.Request {
 	rows := make([]view.SpawnRow, len(r.Spawn))
 	for i, p := range r.Spawn {
-		rows[i] = view.SpawnRow{Name: p.Name, Kind: p.Kind, Preset: p.Preset, Mode: p.Mode, Command: p.Command, CWD: p.CWD, Worktree: p.Worktree, Others: slices.Clone(p.Others), Resume: p.Resume, Prompt: p.Prompt}
+		rows[i] = view.SpawnRow{Name: p.Name, Kind: p.Kind, Preset: p.Preset, Mode: p.Mode, Command: p.Command, CWD: p.CWD, Worktree: p.Worktree, Others: slices.Clone(p.Others), Resume: p.Resume, Prompt: p.Prompt, System: p.System}
 	}
 	return view.Request{Kind: view.ReqConfirm, Confirm: &view.Confirm{Method: view.ConfirmSpawn, Target: r.Target, Spawn: rows}}
 }
@@ -110,6 +128,7 @@ func redactSpawnConfirm(q *view.Confirm) *view.Confirm {
 	archived.Spawn = slices.Clone(q.Spawn)
 	for i := range archived.Spawn {
 		archived.Spawn[i].Prompt = ""
+		archived.Spawn[i].System = ""
 		archived.Spawn[i].Command = ""
 	}
 	return &archived
@@ -164,7 +183,7 @@ type spawnRound struct {
 // agent says comes into it.
 func (a *App) autoSplit(s *chana.SpawnEvent) {
 	v, on := a.m.Settings.AutoSplit.View()
-	if !on || s == nil || s.Parent == "" {
+	if a.m.Settings.Subagents.Off || !on || s == nil || s.Parent == "" {
 		return
 	}
 	names, batch, seen := a.spawnedNow(s.Children)

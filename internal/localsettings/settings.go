@@ -67,6 +67,7 @@ type Snapshot struct {
 	Terminal      Terminal
 	Preview       Preview
 	Presets       []SpawnPreset
+	Subagents     Subagents
 	Agents        map[string]Agent
 	Quick         []string // nil is the default quick area; [] explicitly clears it.
 	General       General
@@ -78,6 +79,7 @@ type Snapshot struct {
 
 func (v Snapshot) clone() Snapshot {
 	v.Presets = slices.Clone(v.Presets)
+	v.Subagents = v.Subagents.clone()
 	v.Quick = slices.Clone(v.Quick)
 	v.Agents = maps.Clone(v.Agents)
 	v.Permissions = maps.Clone(v.Permissions)
@@ -94,6 +96,9 @@ func (v Snapshot) clone() Snapshot {
 // Equal compares persistent values, including absent versus empty arrays.
 func (v Snapshot) Equal(b Snapshot) bool {
 	if (v.Presets == nil) != (b.Presets == nil) || !slices.Equal(v.Presets, b.Presets) {
+		return false
+	}
+	if !v.Subagents.Equal(b.Subagents) {
 		return false
 	}
 	if v.Appearance != b.Appearance || v.Terminal != b.Terminal || v.Preview != b.Preview || (v.Quick == nil) != (b.Quick == nil) || !slices.Equal(v.Quick, b.Quick) || len(v.Agents) != len(b.Agents) {
@@ -244,6 +249,7 @@ func (s *Store) decode() {
 		s.current.Agents[k] = Agent{read[string](a, "command", nil), read[string](a, "resume", nil), array(a, "roots")}
 	}
 	s.current.Presets = decodePresets(s.original["presets"])
+	s.current.Subagents = decodeSubagents(s.original["subagents"])
 	s.current.Quick = array(s.original, "quick")
 	g := obj(s.original["general"])
 	r := obj(g["reconnect"])
@@ -446,6 +452,7 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	}
 	putObject(fields, "agents", agents)
 	mergePresets(fields, v.Presets)
+	putSubagents(fields, v.Subagents)
 	putArray(fields, "quick", v.Quick)
 	g := obj(fields["general"])
 	put(g, "connectLastHost", v.General.ConnectLastHost)

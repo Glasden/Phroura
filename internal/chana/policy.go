@@ -32,6 +32,7 @@ type Situation struct {
 	Spawn           []SpawnRow
 	SpawnRouteValid bool
 	SpawnParentCWD  string
+	SpawnCaller     string
 }
 
 type methodPolicy struct {
@@ -182,6 +183,15 @@ func (p *Policy) SetLevels(levels map[string]Level) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.levels = maps.Clone(levels)
+}
+
+// Publish runs f, which publishes settings a spawn depends on, under the lock
+// the last check before a spawn holds: settings take effect before that check
+// or after its reservation, never between them (ADR-0018).
+func (p *Policy) Publish(f func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	f()
 }
 
 // Grants returns a sorted copy of the process-local authorization memory.

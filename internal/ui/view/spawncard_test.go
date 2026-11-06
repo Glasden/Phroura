@@ -52,6 +52,8 @@ func spawnRequests(now time.Time) []Request {
 	open.Prompt, open.Open = spawnTaskLong(), true
 	resumed := exec("claude-1", "claude", `claude -p --resume 01a1a7c5-1379-7112-b97c-4f6100a42c7b --output-format json < "$PHROURA_PROMPT_FILE" > "$PHROURA_RESULT_FILE"`)
 	resumed.Resume = "01a1a7c5-1379-7112-b97c-4f6100a42c7b"
+	system := exec("review", "codex", spawnExecCodex)
+	system.Preset, system.System = "review", spawnTaskLong()
 	hidden := exec("codex-4", "codex", spawnExecCodex)
 	hidden.Prompt = "Clean up the build folder.‮/ ~ ‬#\n"
 	return []Request{
@@ -61,6 +63,7 @@ func spawnRequests(now time.Time) []Request {
 		origin("spawn-open", open),
 		origin("spawn-hidden", hidden),
 		origin("spawn-others", sub),
+		origin("spawn-system", system),
 	}
 }
 
@@ -78,15 +81,15 @@ func spawnRequest(t testing.TB, now time.Time, id string) Request {
 func spawnSessions(m *Model) {
 	g := &m.Groups[0]
 	children := []widget.Session{
-		{Name: "ph-atlas-5", Child: "review", Parent: g.Sessions[0].Name, Icon: icons.OpenAI, State: widget.SessionRunning},
-		{Name: "ph-atlas-6", Child: "codex-2", Parent: g.Sessions[0].Name, Icon: icons.OpenAI, State: widget.SessionRunning},
-		{Name: "ph-atlas-7", Child: "claude-1", Parent: g.Sessions[0].Name, Icon: icons.Claude, State: widget.SessionIdle, Updated: true},
+		{Name: "ph-atlas-5", Child: "review", Preset: "review", Parent: g.Sessions[0].Name, Icon: icons.OpenAI, State: widget.SessionRunning},
+		{Name: "ph-atlas-6", Child: "codex-2", Preset: "impl", Parent: g.Sessions[0].Name, Icon: icons.OpenAI, State: widget.SessionRunning},
+		{Name: "ph-atlas-7", Child: "claude-1", Preset: "default", Parent: g.Sessions[0].Name, Icon: icons.Claude, State: widget.SessionIdle, Updated: true},
 	}
 	g.Sessions = slices.Insert(g.Sessions, 1, children...)
 }
 
 var spawnScreens = []screen{
-	{name: "spawn-cards", w: 1176, h: 1500,
+	{name: "spawn-cards", w: 1176, h: 2000,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, false)
 			m.Pending = spawnRequests(now)
@@ -107,19 +110,13 @@ var spawnScreens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{tx.ConfirmSpawn(), tx.CardSpawnCount(3), tx.CardAllow(), tx.CardDeny()}
 		}},
-	// Tall enough for the agents' group, past the reference screen's end.
-	{name: "settings-permissions-spawn", w: 1440, h: 1400,
-		model: func(t testing.TB, l lang, now time.Time) *Model { return settingsGroupModel(t, l, now, setPermissions) },
-		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsPermAgents(), "agent.spawn", tx.SettingsPermSpawn(), tx.SettingsPermSpawnNote(), "agent.presets", tx.SettingsPermPresets()}
-		}},
 	{name: "sidebar-children", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, false)
 			spawnSessions(m)
 			return m
 		},
-		want: func(tx locales.Messages) []string { return []string{"review", "codex-2", "claude-1"} }},
+		want: func(tx locales.Messages) []string { return []string{"review", "codex-2", "claude-1", "· impl"} }},
 }
 
 func TestSpawnScreens(t *testing.T) { runScreens(t, spawnScreens) }
@@ -196,6 +193,38 @@ func TestSpawnCardShowsWhatRuns(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(tt.Texts(), "\n"), tail) {
 		t.Fatal("the opened task does not show its end")
+	}
+}
+
+// TestSpawnCardOpensTheWholeSystem opens a system prompt past the limit a task
+// stops at, on the card: it is what runs, so its end shows.
+func TestSpawnCardOpensTheWholeSystem(t *testing.T) {
+	tx := locales.In("en")
+	const tail = "the last rule of the system prompt"
+	long := strings.Repeat("a rule of the system prompt\n", CopyPreviewRunes/20) + tail
+	tt, m, tok := run(t, func(now time.Time) *Model {
+		m := mainModel(t, "en", now, false)
+		r := spawnRequest(t, now, "spawn-others")
+		r.Arrived = now
+		r.Confirm.Spawn[0].System = long
+		m.Pending = []Request{r}
+		return m
+	})
+	tt.Frame()
+	tt.Advance(tok.Card.ArmDelay)
+	tt.Frame()
+	if strings.Contains(strings.Join(tt.Texts(), "\n"), tail) {
+		t.Fatal("a long system prompt shows whole, unopened")
+	}
+	if err := tt.Click(tx.CardWhyMore()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !m.Pending[0].Confirm.Spawn[0].SystemOpen {
+		t.Fatal("the first toggle is not the system prompt's")
+	}
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), tail) {
+		t.Fatal("the opened system prompt does not show its end")
 	}
 }
 

@@ -158,3 +158,10 @@ func TestSpawnHasNoSplit(t *testing.T) {
 		t.Fatalf("code %d, out %q, stderr %q", code, out, stderr)
 	}
 }
+
+func TestSpawnHelpExplainsOff(t *testing.T) {
+	code, out, stderr := runCLI(t, testEnv(nil), "spawn", "--help")
+	if code != 0 || stderr != "" || !strings.Contains(out, "sub-agents are turned off") || !strings.Contains(out, "Tell the user once; do not retry") {
+		t.Fatal(code, out, stderr)
+	}
+}

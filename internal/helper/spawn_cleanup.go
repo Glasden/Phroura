@@ -38,6 +38,38 @@ func (s *serveState) spawnCleanupSessions(ctx context.Context) ([]spawnCleanupId
 	return result, true
 }
 
+// killSessionIdentity closes the session with this ID and creation time, or
+// says it is not there. A session ID is unique while tmux's server runs, and the
+// time tells a server that started again from the one the caller saw.
+func (s *serveState) killSessionIdentity(ctx context.Context, id, created string) error {
+	sessions, known := s.spawnCleanupSessions(ctx)
+	if !known {
+		return proto.Errorf(proto.CodeInternalError, "tmux session lookup failed")
+	}
+	for _, session := range sessions {
+		if session.ID == id && session.Created == created {
+			at, err := time.Parse(time.RFC3339, created)
+			if err != nil {
+				return proto.Errorf(proto.CodeInternalError, "tmux session lookup failed")
+			}
+			return s.killIfCreated(ctx, id, at)
+		}
+	}
+	return proto.Errorf(proto.CodeNotFound, "session does not exist")
+}
+
+// killIfCreated compares and closes in one step inside tmux, so that a server
+// started since the list above does not lose a session that has the same ID. Its
+// target must be valid; another time, or no such session, does nothing and is no
+// error: the next snapshot tells what is there.
+func (s *serveState) killIfCreated(ctx context.Context, id string, at time.Time) error {
+	created := "#{==:#{session_created}," + strconv.FormatInt(at.Unix(), 10) + "}"
+	if _, err := s.tmux.run(ctx, "if-shell", "-F", "-t", id, created, "kill-session -t '"+id+"'"); err != nil {
+		return proto.Errorf(proto.CodeInternalError, "tmux session termination failed")
+	}
+	return nil
+}
+
 // Walk pinned roots only. Symlinks and special files are neither opened nor
 // followed. File mtimes, rather than the directory mtime, cover append writers.
 func spawnUsage(ctx context.Context, root *os.Root, depth int) (bytes int64, latest time.Time, ok bool) {

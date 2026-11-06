@@ -41,14 +41,42 @@ func (a *App) notifySession(session, body string) {
 		delete(a.notifications, session)
 	}
 	title := "Phroura"
-	if session != "" {
-		// Session names come from tmux on the server: untrusted text.
-		title = locales.In(i18n.Locale()).NotifyAgentTitle(textsafe.Line(session, 64))
+	if name, ok := a.notificationName(session); ok {
+		title = locales.In(i18n.Locale()).NotifyAgentTitle(textsafe.Line(name, 64))
 	}
 	identity, known := a.sessionIdentity(session)
 	a.o.Platform.Notify(Notification{ID: group.id, Title: title, Body: body, OnClick: func() {
 		a.notificationClick(session, identity, known)
 	}})
+}
+
+// notificationName is what a notification may call session. The name comes from
+// tmux on the server: untrusted text, and the server has channel A's token before
+// the channel exists to clean it out. So a connection without a channel shows none.
+func (a *App) notificationName(session string) (string, bool) {
+	if session == "" {
+		return "", false
+	}
+	name := session
+	if a.tmux != nil {
+		for _, ts := range a.tmux.Sessions {
+			if ts.Name == session && ts.Spawn != nil {
+				name = ts.Spawn.Name
+				break
+			}
+		}
+	}
+	c := a.current
+	if c == nil {
+		return name, true
+	}
+	c.mu.Lock()
+	channel := c.channel
+	c.mu.Unlock()
+	if channel == nil {
+		return "", false
+	}
+	return channel.SafeText(name), true
 }
 
 // notificationClick brings the window up and opens session, only while it

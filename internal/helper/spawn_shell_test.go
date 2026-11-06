@@ -533,6 +533,115 @@ func TestSpawnTUIWordsAndFishVersion(t *testing.T) {
 	if _, err = runner.spawnLine(context.Background(), p); err != nil {
 		t.Fatal("exec affected by old fish", err)
 	}
+	p.System = "append these instructions"
+	_, err = runner.spawnLine(context.Background(), p)
+	requireCode(t, err, proto.CodeUnsupported)
+}
+
+func TestSpawnLineByteLimit(t *testing.T) {
+	e, runner, home := privateTmux(t, "/bin/sh")
+	mustTmux(t, runner, "new-session", "-d", "-s", "ph-parent", "-c", home)
+	mustTmux(t, runner, "set-option", "-g", "default-shell", "/bin/sh")
+	p := proto.AgentLaunchParams{ID: testSpawnID, Session: "ph-child", CWD: home, Mode: proto.SpawnModeExec, Input: "true"}
+	base, err := runner.spawnLine(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, extra := range []int{0, 1} {
+		t.Run(fmt.Sprint(extra), func(t *testing.T) {
+			params := p
+			params.Input += " #" + strings.Repeat("字", (proto.MaxSpawnLineBytes-len(base)-2)/3)
+			params.Input += strings.Repeat("x", proto.MaxSpawnLineBytes-len(base)-(len(params.Input)-len(p.Input))+extra)
+			line, err := runner.spawnLine(context.Background(), params)
+			if extra == 0 {
+				if err != nil || len(line) != proto.MaxSpawnLineBytes {
+					t.Fatalf("length %d: %v", len(line), err)
+				}
+				return
+			}
+			rpc := requireCode(t, err, proto.CodeInvalidParams)
+			if rpc.Message != "launch line is too long" {
+				t.Fatal(rpc)
+			}
+			_, err = spawnTestState(e, runner).launchSpawn(context.Background(), params)
+			requireCode(t, err, proto.CodeInvalidParams)
+			if exists, err := runner.exists(context.Background(), params.Session); err != nil || exists {
+				t.Fatal("long line created a session", err)
+			}
+			if dir, err := spawnDirectory(e, params.ID); err == nil {
+				dir.Close()
+				t.Fatal("long line created files")
+			}
+		})
+	}
+}
+
+func TestSpawnLaunchSystemFileAndOptions(t *testing.T) {
+	for _, system := range []string{"", "First line.\n第二行。\n"} {
+		t.Run(fmt.Sprint(system != ""), func(t *testing.T) {
+			e, runner, home := privateTmux(t, "/bin/sh")
+			mustTmux(t, runner, "new-session", "-d", "-s", "ph-parent", "-c", home)
+			executable, err := exec.LookPath("tmux")
+			if err != nil {
+				t.Fatal(err)
+			}
+			argsFile, wrapper := path.Join(home, "tmux-args"), path.Join(home, "tmux-wrapper")
+			script := "#!/bin/sh\nprintf '%s\\n' \"$@\" >> " + shellQuote(argsFile) + "\nfor arg do\n if [ \"$arg\" = send-keys ]; then exit 0; fi\ndone\nexec " + shellQuote(executable) + " \"$@\"\n"
+			if err := os.WriteFile(wrapper, []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			lookup := e.LookPath
+			e.LookPath = func(name string) (string, error) {
+				if name == "tmux" {
+					return wrapper, nil
+				}
+				return lookup(name)
+			}
+			runner.env = e
+			p := proto.AgentLaunchParams{ID: testSpawnID, Session: "ph-child", CWD: home, Kind: proto.AgentCodex, Preset: "impl", Mode: proto.SpawnModeExec, Input: "true", Prompt: "task", System: system, Parent: "$0", ParentName: "ph-parent", ParentCreated: "2026-11-04T09:00:00Z", Name: "auth"}
+			if _, err := spawnTestState(e, runner).launchSpawn(context.Background(), p); err != nil {
+				t.Fatal(err)
+			}
+			dir, err := spawnDirectory(e, p.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dir.Close()
+			content, readErr := dir.ReadFile(proto.SpawnSystemFile)
+			if system == "" {
+				if !os.IsNotExist(readErr) {
+					t.Fatal("empty system created a file", readErr)
+				}
+			} else {
+				if readErr != nil || string(content) != system {
+					t.Fatal("system file changed", readErr)
+				}
+				info, err := dir.Stat(proto.SpawnSystemFile)
+				if err != nil || info.Mode().Perm() != 0600 {
+					t.Fatal("system permissions", err)
+				}
+			}
+			args, err := os.ReadFile(argsFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			location, err := spawnPath(e, p.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			env := "\n-e\n" + proto.SpawnEnvSystemFile + "=" + path.Join(location, proto.SpawnSystemFile) + "\n"
+			if strings.Contains(string(args), proto.SpawnEnvSystemFile) != (system != "") || system != "" && !strings.Contains(string(args), env) {
+				t.Fatal("system environment does not match file")
+			}
+			if !strings.Contains(string(args), "\n;\nset-option\n-t\n=ph-child:\n"+proto.SpawnOptionPreset+"\nimpl\n") {
+				t.Fatal("preset missing from atomic tmux call")
+			}
+			child := findSession(mustSnapshot(t, runner), p.Session)
+			if child == nil || child.Spawn == nil || child.Spawn.Preset != p.Preset {
+				t.Fatal("snapshot lost preset")
+			}
+		})
+	}
 }
 
 func TestSpawnTUISnapshotStoresOnlyProcessState(t *testing.T) {

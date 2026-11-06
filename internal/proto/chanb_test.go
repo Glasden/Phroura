@@ -167,6 +167,22 @@ func TestTmuxKillSessionValidate(t *testing.T) {
 			t.Errorf("%q: %v, want ok %v", name, e, ok)
 		}
 	}
+	// A session named by its identity needs both parts, in tmux's form.
+	for _, tc := range []struct {
+		id, created string
+		ok          bool
+	}{
+		{"$5", "2026-11-06T01:00:00Z", true},
+		{"$5", "", false},
+		{"", "2026-11-06T01:00:00Z", false},
+		{"5", "2026-11-06T01:00:00Z", false},
+		{"$5;kill-server", "2026-11-06T01:00:00Z", false},
+	} {
+		p := TmuxKillSessionParams{Name: "ph-web-2", ID: tc.id, Created: tc.created}
+		if e := p.Validate(); (e == nil) != tc.ok {
+			t.Errorf("%q %q: %v, want ok %v", tc.id, tc.created, e, tc.ok)
+		}
+	}
 }
 
 func TestTmuxSearchValidate(t *testing.T) {

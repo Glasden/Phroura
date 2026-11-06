@@ -202,7 +202,7 @@ var screens = []screen{
 			})
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{"ph-atlas-1", "ph-atlas-2", "ph-api-1"}
+			return []string{"ph-atlas-2", tx.PaneViewGrid()}
 		}},
 	// Four of them, right island hidden, the bottom left one with the focus.
 	{name: "panes-grid", w: 1440, h: 900,
@@ -217,7 +217,7 @@ var screens = []screen{
 			})
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{"ph-atlas-1", "ph-api-1", "ph-api-3", "ph-infra-1"}
+			return []string{"atlas-api"}
 		}},
 	// Too many tabs for their titles: icons and status dots, the titles for
 	// tooltips and labels (§2.3).
@@ -232,7 +232,7 @@ var screens = []screen{
 			m.Pending = []Request{tunnelRequest(l, now)}
 			return m
 		},
-		want: func(tx locales.Messages) []string { return []string{"ph-atlas-2", "ph-api-3"} }},
+		want: func(tx locales.Messages) []string { return []string{"ph-atlas-2", tx.PaneViewGrid()} }},
 	// A stack's grid beside a stack in its tabs (ADR-0017): a title line for each
 	// cell, the selected one's standing out, and the last row sharing its width.
 	{name: "panes-side-by-side", w: 1920, h: 1080,
@@ -246,7 +246,7 @@ var screens = []screen{
 				return p
 			})
 		},
-		want: func(tx locales.Messages) []string { return []string{"ph-atlas-2", "ph-api-3"} }},
+		want: func(tx locales.Messages) []string { return []string{"ph-atlas-2", tx.PaneViewGrid()} }},
 	// A stack's overview beside a stack in its tabs (ADR-0017): every state a
 	// card can say, the selected member's outline, and the tabs as icons.
 	{name: "panes-overview", w: 1600, h: 900,
@@ -290,11 +290,9 @@ var screens = []screen{
 			})
 		},
 		act: func(tt *ui.Tester) {
-			from, ok := tt.Find("ph-atlas-1")
-			if !ok {
-				return
-			}
-			x, y := from.X+from.W/2, from.Y+from.H/2
+			// The first stack's first tab; its title is on a row of the left
+			// column too, which comes first.
+			x, y := float32(330), float32(62)
 			tt.Move(x, y)
 			tt.Press(x, y)
 			tt.Move(x+10, y)
@@ -666,7 +664,7 @@ func TestReferenceScreens(t *testing.T) {
 // referenceScreens are the screens of docs/screens: those TestReferenceScreens
 // draws, and the window of e2e_test.go shows and lists.
 func referenceScreens() []screen {
-	return append(slices.Clone(screens), settingsScreens...)
+	return slices.Concat(screens, settingsScreens, subagentScreens)
 }
 
 // runScreens renders screens in every environment, checks the text each

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -54,9 +55,11 @@ func TestSpawnLevels(t *testing.T) {
 }
 
 type fakeSpawner struct {
-	mu      sync.Mutex
-	presets []SpawnPreset
-	calls   int
+	mu         sync.Mutex
+	presets    []SpawnPreset
+	settings   SpawnSettings
+	onSettings func(int, *SpawnSettings)
+	calls      int
 	// onPresets sees each call's presets, numbered from 1, and may change them.
 	onPresets func(call int, presets []SpawnPreset)
 	launched  []proto.AgentLaunchParams
@@ -64,7 +67,7 @@ type fakeSpawner struct {
 	launch    func(context.Context, proto.AgentLaunchParams) error
 }
 
-func (f *fakeSpawner) Presets() []SpawnPreset {
+func (f *fakeSpawner) Settings() SpawnSettings {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
@@ -72,7 +75,12 @@ func (f *fakeSpawner) Presets() []SpawnPreset {
 	if f.onPresets != nil {
 		f.onPresets(f.calls, presets)
 	}
-	return presets
+	settings := f.settings
+	settings.Presets = presets
+	if f.onSettings != nil {
+		f.onSettings(f.calls, &settings)
+	}
+	return settings
 }
 func (f *fakeSpawner) SessionName(cwd string, taken func(string) bool) string {
 	for n := 1; ; n++ {
@@ -380,6 +388,10 @@ func TestSpawnLimitsAndSnapshotReservations(t *testing.T) {
 			if e.Data["limit"] != limit || limit == proto.SpawnLimitRate && e.Data["retryAfter"] == nil {
 				t.Fatal("wrong limit data")
 			}
+			max := map[string]int{proto.SpawnLimitAlive: proto.MaxSpawnAlive, proto.SpawnLimitRunning: proto.MaxSpawnRunning, proto.SpawnLimitRate: proto.MaxSpawnRate}[limit]
+			if e.Data["max"] != float64(max) || !strings.Contains(e.Message, fmt.Sprintf("at most %d", max)) {
+				t.Fatal("limit omitted its effective maximum", e)
+			}
 			if len(cards) != 0 {
 				t.Fatal("limit showed card")
 			}
@@ -411,11 +423,11 @@ func TestSpawnReservationsSurviveReconnect(t *testing.T) {
 	parent, _ := state.parent(owner, "")
 	rows := []SpawnRow{{Name: "one", Kind: proto.AgentCodex, Preset: "exec", Mode: proto.SpawnModeExec, Command: "local-command", CWD: "/srv/work", Prompt: "private"}}
 	f := &fakeSpawner{}
-	params, err := state.reserve(parent, owner, rows, f, []string{"sp_0123456789abcdef"}, false)
+	params, err := state.reserve(parent, owner, rows, f, []string{"sp_0123456789abcdef"}, false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := state.reserve(parent, owner, rows, f, []string{"sp_0123456789abcdef"}, false); err == nil {
+	if _, err := state.reserve(parent, owner, rows, f, []string{"sp_0123456789abcdef"}, false, 0); err == nil {
 		t.Fatal("reserved display name reused")
 	}
 	state.started(params[0].ID)
@@ -489,22 +501,22 @@ func TestSpawnAtomicReservationsAndRateWindow(t *testing.T) {
 	}
 	// Both requests pass their first check against the same snapshot.
 	other := []SpawnRow{{Name: "other", Kind: proto.AgentCodex, Preset: "exec", Mode: proto.SpawnModeExec, Command: "local", CWD: "/srv/work", Prompt: "private"}}
-	if err := state.prepareNames(parent, rows); err != nil {
+	if err := state.prepareNames(parent, rows, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := state.prepareNames(parent, other); err != nil {
+	if err := state.prepareNames(parent, other, 0); err != nil {
 		t.Fatal(err)
 	}
 	ids, err := newSpawnIDs(len(rows))
 	if err != nil {
 		t.Fatal(err)
 	}
-	params, err := state.reserve(parent, owner, rows, &fakeSpawner{}, ids, false)
+	params, err := state.reserve(parent, owner, rows, &fakeSpawner{}, ids, false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	otherIDs, _ := newSpawnIDs(1)
-	_, err = state.reserve(parent, owner, other, &fakeSpawner{}, otherIDs, false)
+	_, err = state.reserve(parent, owner, other, &fakeSpawner{}, otherIDs, false, 0)
 	if e := wantCode(t, err, proto.CodeLimitReached); e.Data["limit"] != proto.SpawnLimitRunning {
 		t.Fatal("concurrent batch bypassed reservation")
 	}
@@ -517,7 +529,7 @@ func TestSpawnAtomicReservationsAndRateWindow(t *testing.T) {
 	// Eight exited rows leave four alive slots. Old reservations must not be
 	// counted a second time once the snapshot has caught up.
 	state.mu.Lock()
-	if err := state.limitLocked(4, time.Now()); err != nil {
+	if err := state.limitLocked(4, time.Now(), 0); err != nil {
 		t.Fatal("snapshot double-counted successful reservations")
 	}
 	if len(state.starts) != 8 {
@@ -529,16 +541,16 @@ func TestSpawnAtomicReservationsAndRateWindow(t *testing.T) {
 	for n := range proto.MaxSpawnRate {
 		state.starts[fmt.Sprintf("rate-%d", n)] = now
 	}
-	e := wantCode(t, state.limitLocked(1, now), proto.CodeLimitReached)
+	e := wantCode(t, state.limitLocked(1, now, 0), proto.CodeLimitReached)
 	if e.Data["limit"] != proto.SpawnLimitRate {
 		t.Fatal("wrong rate limit")
 	}
-	if err := state.limitLocked(1, now.Add(time.Minute+time.Second)); err != nil {
+	if err := state.limitLocked(1, now.Add(time.Minute+time.Second), 0); err != nil {
 		t.Fatal("expired rate window did not clear")
 	}
 	// An in-flight launch is still reserved even if its RPC takes a minute.
 	state.starts["pending"] = time.Time{}
-	if err := state.limitLocked(1, now.Add(2*time.Minute)); err != nil || len(state.starts) != 1 {
+	if err := state.limitLocked(1, now.Add(2*time.Minute), 0); err != nil || len(state.starts) != 1 {
 		t.Fatal("in-flight rate reservation expired")
 	}
 	state.mu.Unlock()
@@ -621,10 +633,10 @@ func TestSpawnReservationsExpireOnceStarted(t *testing.T) {
 		t.Fatalf("reservations after a snapshot: %+v", s.reserved)
 	}
 	s.reserved["lost"] = spawnReservation{Started: time.Now().Add(-spawnReserveTTL - time.Second)}
-	if err := s.limitLocked(proto.MaxSpawnRunning-2, time.Now()); err != nil {
+	if err := s.limitLocked(proto.MaxSpawnRunning-2, time.Now(), 0); err != nil {
 		t.Fatalf("an expired reservation still counts: %v", err)
 	}
-	if err := s.limitLocked(proto.MaxSpawnRunning-1, time.Now()); err == nil {
+	if err := s.limitLocked(proto.MaxSpawnRunning-1, time.Now(), 0); err == nil {
 		t.Fatal("a running launch does not count")
 	}
 }
@@ -741,24 +753,26 @@ func TestSpawnAutoNeedsThePaneWhereItWasChecked(t *testing.T) {
 	moved := spawnSnapshot()
 	moved.Sessions[0].Windows[0].Panes[0].CWD = "/srv/elsewhere"
 	state.Update(moved)
-	_, err = state.reserve(parent, owner, rows(), &fakeSpawner{}, []string{"sp_0123456789abcdef"}, true)
+	_, err = state.reserve(parent, owner, rows(), &fakeSpawner{}, []string{"sp_0123456789abcdef"}, true, 0)
 	wantCode(t, err, proto.CodePolicyDenied)
-	if _, err := state.reserve(parent, owner, rows(), &fakeSpawner{}, []string{"sp_0123456789abcdef"}, false); err != nil {
+	if _, err := state.reserve(parent, owner, rows(), &fakeSpawner{}, []string{"sp_0123456789abcdef"}, false, 0); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // What no card approved must still be allowed without one when it starts, and
-// nothing runs that has been switched off since: the second call to Presets is the
+// nothing runs that has been switched off since: the second call to Settings is the
 // run reading them again, after the level was computed.
 func TestSpawnReadsTheLevelsAgainBeforeStarting(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(*Channel, []SpawnPreset)
 		starts bool
 	}{
-		"nothing changed":   {func(*Channel, []SpawnPreset) {}, true},
-		"method to confirm": {func(a *Channel, _ []SpawnPreset) { a.opts.Policy.SetLevel(proto.MethodAgentSpawn, Confirm) }, false},
-		"method disabled":   {func(a *Channel, _ []SpawnPreset) { a.opts.Policy.SetLevel(proto.MethodAgentSpawn, Disabled) }, false},
+		"nothing changed": {func(*Channel, []SpawnPreset) {}, true},
+		// The hook runs inside the last check, which holds the policy's lock: it
+		// writes what SetLevel would have, just before the check reads it.
+		"method to confirm": {func(a *Channel, _ []SpawnPreset) { a.opts.Policy.levels[proto.MethodAgentSpawn] = Confirm }, false},
+		"method disabled":   {func(a *Channel, _ []SpawnPreset) { a.opts.Policy.levels[proto.MethodAgentSpawn] = Disabled }, false},
 		"preset to confirm": {func(_ *Channel, p []SpawnPreset) { p[0].Level = Confirm }, false},
 		"preset disabled":   {func(_ *Channel, p []SpawnPreset) { p[0].Level = Disabled }, false},
 		"preset gone":       {func(_ *Channel, p []SpawnPreset) { p[0].Name = "other" }, false},
@@ -811,5 +825,484 @@ func TestSpawnPresetDisabledWhileCardWaits(t *testing.T) {
 	wantCode(t, call(t, c, proto.MethodRequestWait, waitParams(r.ID, 2), nil), proto.CodePolicyDenied)
 	if len(f.launches()) != 0 {
 		t.Fatal("a child started")
+	}
+}
+
+func TestSpawnOffPrecedesOtherErrors(t *testing.T) {
+	for _, method := range []string{proto.MethodAgentSpawn, proto.MethodAgentPresets} {
+		for _, scenario := range []string{"recursion", "unresolved", "not_found", "invalid_params"} {
+			t.Run(method+"/"+scenario, func(t *testing.T) {
+				h, cards, f := spawnHarness(t, func(a *Channel, f *fakeSpawner) {
+					f.settings.Off = true
+					if scenario == "recursion" {
+						snap := spawnSnapshot()
+						snap.Sessions[0].Spawn = &proto.TmuxSpawn{ID: "sp_0123456789abcdef"}
+						a.opts.SpawnState.Update(snap)
+					}
+					if scenario == "unresolved" {
+						a.opts.Session = func(proto.Origin) *proto.SessionInfo { return nil }
+					}
+				})
+				var params any = spawnParams(1)
+				if scenario == "not_found" {
+					p := spawnParams(1)
+					p.Children[0].Preset = "missing"
+					params = p
+				}
+				if scenario == "invalid_params" {
+					params = []string{"not an object"}
+				}
+				e := wantCode(t, call(t, h.helloed(t), method, params, nil), proto.CodePolicyDenied)
+				if e.Data["cause"] != proto.SpawnCauseOff || !strings.Contains(e.Message, proto.SpawnOffMessage) {
+					t.Fatal(e)
+				}
+				if len(cards) != 0 || len(f.launches()) != 0 {
+					t.Fatal("disabled spawning reached a card or launch")
+				}
+			})
+		}
+	}
+}
+
+func TestSpawnSettingsEndPending(t *testing.T) {
+	for _, reason := range []EndReason{EndSpawnOff, EndMethodDisabled, EndPresetGone} {
+		t.Run(string(reason), func(t *testing.T) {
+			h, cards, f := spawnHarness(t, nil)
+			c := h.helloed(t)
+			answer := make(chan error, 1)
+			go func() {
+				p := spawnParams(1)
+				p.Wait = 2
+				answer <- call(t, c, proto.MethodAgentSpawn, p, nil)
+			}()
+			r := receiveCard(t, cards)
+			if got := r.End(reason); got.Reason != string(reason) {
+				t.Fatal(got)
+			}
+			select {
+			case err := <-answer:
+				e := wantCode(t, err, proto.CodePolicyDenied)
+				if reason == EndSpawnOff && (e.Data["cause"] != proto.SpawnCauseOff || !strings.Contains(e.Message, proto.SpawnOffMessage)) {
+					t.Fatal(e)
+				}
+				if reason != EndSpawnOff && e.Message != "this method or preset is disabled" {
+					t.Fatal(e)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("original call did not end immediately")
+			}
+			select {
+			case <-r.Closed:
+			default:
+				t.Fatal("card stayed open")
+			}
+			if r.Decide(Allow) || len(f.launches()) != 0 {
+				t.Fatal("ended request launched")
+			}
+		})
+	}
+}
+
+func TestSpawnSettingsVisibility(t *testing.T) {
+	all := []SpawnPreset{{Kind: "codex", Name: "exec"}, {Kind: "codex", Name: "default"}, {Kind: "claude", Name: "exec"}}
+	for _, tc := range []struct {
+		name, caller string
+		visible      map[string][]string
+		want         []SpawnPreset
+	}{
+		{"unset", "claude", nil, all},
+		{"unconfigured", "gemini", map[string][]string{"claude": {}}, all},
+		{"no agent", "", map[string][]string{"": {}}, all},
+		{"none", "claude", map[string][]string{"claude": {}}, []SpawnPreset{}},
+		{"selected", "claude", map[string][]string{"claude": {"codex/exec", "missing/key"}}, all[:1]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := SpawnSettings{Presets: all, Visible: tc.visible}
+			if got := s.ForCaller(tc.caller); !slices.Equal(got, tc.want) {
+				t.Fatal(got)
+			}
+			for _, p := range all {
+				if got := s.Sees(tc.caller, p.Kind, p.Name); got != slices.Contains(tc.want, p) {
+					t.Fatalf("Sees(%s/%s) = %v", p.Kind, p.Name, got)
+				}
+			}
+		})
+	}
+}
+
+func TestSpawnCallerKindLookup(t *testing.T) {
+	for _, tc := range []struct {
+		name, owner, pane, want string
+		child                   bool
+	}{
+		{"requesting pane", "ph-test-1", "%3", "claude", false},
+		{"active pane", "ph-test-1", "", "codex", false},
+		{"child session", "ph-test-1", "%3", "claude", true},
+		{"missing pane", "ph-test-1", "%404", "", false},
+		{"missing owner", "gone", "%3", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := spawnSnapshot()
+			panes := &snap.Sessions[0].Windows[0].Panes
+			(*panes)[0].Active = false
+			(*panes)[0].Agent = &proto.PaneAgent{Kind: proto.AgentClaude}
+			*panes = append(*panes, proto.TmuxPane{ID: "%4", Active: true, Agent: &proto.PaneAgent{Kind: proto.AgentCodex}})
+			if tc.child {
+				snap.Sessions[0].Spawn = &proto.TmuxSpawn{ID: "sp_0123456789abcdef"}
+			}
+			s := &SpawnState{}
+			s.Update(snap)
+			if got := s.callerKind(&proto.SessionInfo{Name: tc.owner}, tc.pane); got != tc.want {
+				t.Fatalf("kind = %q, want %q", got, tc.want)
+			}
+			if got := s.callerKind(nil, tc.pane); got != "" {
+				t.Fatal("unknown owner had a kind")
+			}
+		})
+	}
+}
+
+func TestSpawnSettingsRecheckedBeforeLaunch(t *testing.T) {
+	for _, method := range []string{proto.MethodAgentSpawn, proto.MethodAgentPresets} {
+		t.Run(method, func(t *testing.T) {
+			h, cards, f := spawnHarness(t, func(a *Channel, f *fakeSpawner) {
+				a.opts.Policy.SetLevel(method, Confirm)
+				f.onSettings = func(n int, s *SpawnSettings) {
+					if n == 2 {
+						s.Off = true
+					}
+				}
+			})
+			c := h.helloed(t)
+			var pending proto.PendingResult
+			var params any = spawnParams(1)
+			if method == proto.MethodAgentPresets {
+				params = struct{}{}
+			}
+			if err := call(t, c, method, params, &pending); err != nil {
+				t.Fatal(err)
+			}
+			r := receiveCard(t, cards)
+			if !r.Decide(Allow) {
+				t.Fatal("decision rejected")
+			}
+			e := wantCode(t, call(t, c, proto.MethodRequestWait, waitParams(r.ID, 2), nil), proto.CodePolicyDenied)
+			if e.Data["cause"] != proto.SpawnCauseOff || len(f.launches()) != 0 {
+				t.Fatal(e)
+			}
+			events, _ := h.rec.snapshot()
+			found := false
+			for _, event := range events {
+				if event.Method == method && event.Err != nil {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatal("settings recheck failure lost its activity event")
+			}
+		})
+	}
+}
+
+func TestSpawnVisibilityUsesVerifiedPane(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind string
+		visible    map[string][]string
+		count      int
+	}{
+		{"verified claude", proto.AgentClaude, map[string][]string{"claude": {"codex/default"}, "codex": {"codex/exec"}}, 1},
+		{"unconfigured kind", proto.AgentGemini, map[string][]string{"claude": {}}, 2},
+		{"empty selection", proto.AgentClaude, map[string][]string{"claude": {}}, 0},
+		{"no agent", "", map[string][]string{"codex": {}}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, cards, f := spawnHarness(t, func(a *Channel, f *fakeSpawner) {
+				f.settings.Visible = tc.visible
+				snap := spawnSnapshot()
+				if tc.kind != "" {
+					snap.Sessions[0].Windows[0].Panes[0].Agent = &proto.PaneAgent{Kind: tc.kind}
+				}
+				a.opts.SpawnState.Update(snap)
+			})
+			c := dialRequestOrigin(t, h, proto.Origin{Tmux: &proto.TmuxOrigin{Pane: "%3", Socket: "/tmp/tmux-1000/default"}, Agent: &proto.AgentOrigin{Kind: proto.AgentCodex}})
+			var listed proto.AgentPresetsResult
+			if err := call(t, c, proto.MethodAgentPresets, struct{}{}, &listed); err != nil {
+				t.Fatal(err)
+			}
+			if len(listed.Presets) != tc.count {
+				t.Fatal(listed)
+			}
+			if tc.count == 1 && listed.Presets[0].Name != "default" {
+				t.Fatal("hello kind overrode snapshot kind")
+			}
+			p := spawnParams(1)
+			if tc.count < 2 {
+				hidden := wantCode(t, call(t, c, proto.MethodAgentSpawn, p, nil), proto.CodeNotFound)
+				p.Children[0].Preset, p.Children[0].Resume = "missing", "01234567-abcd"
+				missing := wantCode(t, call(t, c, proto.MethodAgentSpawn, p, nil), proto.CodeNotFound)
+				if hidden.Message != missing.Message || hidden.Message != "spawn preset not found; run phroura presets" {
+					t.Fatal(hidden, missing)
+				}
+				if len(cards) != 0 || len(f.launches()) != 0 {
+					t.Fatal("hidden preset reached confirmation")
+				}
+				return
+			}
+			var pending proto.PendingResult
+			if err := call(t, c, proto.MethodAgentSpawn, p, &pending); err != nil {
+				t.Fatal(err)
+			}
+			r := receiveCard(t, cards)
+			if r.SpawnCaller != tc.kind {
+				t.Fatalf("caller = %q", r.SpawnCaller)
+			}
+			r.Decide(Deny)
+		})
+	}
+}
+
+func TestSpawnVisibilityRecheckKeepsRequestCaller(t *testing.T) {
+	h, cards, f := spawnHarness(t, func(a *Channel, _ *fakeSpawner) {
+		snap := spawnSnapshot()
+		snap.Sessions[0].Windows[0].Panes[0].Agent = &proto.PaneAgent{Kind: proto.AgentClaude}
+		a.opts.SpawnState.Update(snap)
+	})
+	c := h.helloed(t)
+	if err := call(t, c, proto.MethodAgentSpawn, spawnParams(1), nil); err != nil {
+		t.Fatal(err)
+	}
+	r := receiveCard(t, cards)
+	if r.SpawnCaller != proto.AgentClaude {
+		t.Fatal("card lost caller kind")
+	}
+	f.mu.Lock()
+	f.settings.Visible = map[string][]string{"claude": {}}
+	f.mu.Unlock()
+	snap := spawnSnapshot()
+	snap.Sessions[0].Windows[0].Panes[0].Agent = &proto.PaneAgent{Kind: proto.AgentCodex}
+	h.a.opts.SpawnState.Update(snap)
+	if !r.Decide(Allow) {
+		t.Fatal("decision rejected")
+	}
+	wantCode(t, call(t, c, proto.MethodRequestWait, waitParams(r.ID, 2), nil), proto.CodePolicyDenied)
+	if len(f.launches()) != 0 {
+		t.Fatal("changed caller kind bypassed visibility recheck")
+	}
+}
+
+func TestSpawnConfiguredRunningLimit(t *testing.T) {
+	for _, max := range []int{4, 0, proto.MaxSpawnRunning + 1} {
+		t.Run(fmt.Sprint(max), func(t *testing.T) {
+			h, cards, f := spawnHarness(t, func(a *Channel, f *fakeSpawner) {
+				f.settings.MaxRunning = max
+				if max != 4 {
+					snap := spawnSnapshot()
+					for i := range proto.MaxSpawnRunning - 4 {
+						snap.Sessions = append(snap.Sessions, proto.TmuxSession{Spawn: &proto.TmuxSpawn{ID: fmt.Sprint(i), State: proto.SpawnStateRunning}})
+					}
+					a.opts.SpawnState.Update(snap)
+				}
+			})
+			wantMax := max
+			if wantMax != 4 {
+				wantMax = proto.MaxSpawnRunning
+			}
+			c := h.helloed(t)
+			e := wantCode(t, call(t, c, proto.MethodAgentSpawn, spawnParams(5), nil), proto.CodeLimitReached)
+			if e.Data["limit"] != proto.SpawnLimitRunning || e.Data["max"] != float64(wantMax) || e.Message != fmt.Sprintf("child agent limit reached (running): at most %d can run at once", wantMax) {
+				t.Fatal(e)
+			}
+			if len(cards) != 0 || len(f.launches()) != 0 {
+				t.Fatal("over-limit batch reached confirmation or launch")
+			}
+			if err := call(t, c, proto.MethodAgentSpawn, spawnParams(4), nil); err != nil {
+				t.Fatal(err)
+			}
+			r := receiveCard(t, cards)
+			if !r.Decide(Allow) {
+				t.Fatal("decision rejected")
+			}
+			waitSpawn(t, c, r.ID)
+			if len(f.launches()) != 4 {
+				t.Fatal("batch at the running limit did not launch")
+			}
+		})
+	}
+}
+
+func TestSpawnRunningLimitRecheckedAfterApproval(t *testing.T) {
+	h, cards, f := spawnHarness(t, nil)
+	c := h.helloed(t)
+	if err := call(t, c, proto.MethodAgentSpawn, spawnParams(2), nil); err != nil {
+		t.Fatal(err)
+	}
+	r := receiveCard(t, cards)
+	f.mu.Lock()
+	f.settings.MaxRunning = 1
+	f.mu.Unlock()
+	if !r.Decide(Allow) {
+		t.Fatal("decision rejected")
+	}
+	e := wantCode(t, call(t, c, proto.MethodRequestWait, waitParams(r.ID, 2), nil), proto.CodeLimitReached)
+	if e.Data["limit"] != proto.SpawnLimitRunning || e.Data["max"] != float64(1) || len(f.launches()) != 0 {
+		t.Fatal(e)
+	}
+}
+
+func TestSpawnSettingsEndLeavesRunningBatch(t *testing.T) {
+	for _, reason := range []EndReason{EndSpawnOff, EndMethodDisabled, EndPresetGone} {
+		t.Run(string(reason), func(t *testing.T) {
+			started, release := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			unblock := func() { once.Do(func() { close(release) }) }
+			defer unblock()
+			h, cards, f := spawnHarness(t, func(_ *Channel, f *fakeSpawner) {
+				f.launch = func(ctx context.Context, p proto.AgentLaunchParams) error {
+					if p.Name == "codex-1" {
+						f.mu.Lock()
+						f.settings.Off = true
+						f.mu.Unlock()
+						close(started)
+						select {
+						case <-release:
+						case <-ctx.Done():
+							return ctx.Err()
+						}
+					}
+					return nil
+				}
+			})
+			c := h.helloed(t)
+			if err := call(t, c, proto.MethodAgentSpawn, spawnParams(2), nil); err != nil {
+				t.Fatal(err)
+			}
+			r := receiveCard(t, cards)
+			if !r.Decide(Allow) {
+				t.Fatal("decision rejected")
+			}
+			select {
+			case <-started:
+			case <-time.After(time.Second):
+				t.Fatal("launch did not begin")
+			}
+			if got := r.End(reason); got.Decision != Allow || got.Reason != "" {
+				t.Fatal(got)
+			}
+			unblock()
+			result := waitSpawn(t, c, r.ID)
+			if len(f.launches()) != 2 || len(result.Children) != 2 || result.Children[1].Error != nil {
+				t.Fatal("started batch was interrupted")
+			}
+		})
+	}
+}
+
+func TestSpawnSystemAndNoSplit(t *testing.T) {
+	const system = "PRIVATE_SYSTEM_SENTINEL_8e13\nsecond line"
+	const payload = "ENCODED_SYSTEM_SENTINEL_c9a2"
+	h, cards, f := spawnHarness(t, func(_ *Channel, f *fakeSpawner) {
+		f.presets[0].System, f.presets[0].SystemPayload, f.presets[0].NoSplit = system, payload, true
+	})
+	c := h.helloed(t)
+	p := spawnParams(2)
+	p.Children[1].Preset = proto.DefaultSpawnPreset
+	if err := call(t, c, proto.MethodAgentSpawn, p, nil); err != nil {
+		t.Fatal(err)
+	}
+	r := receiveCard(t, cards)
+	for i, row := range r.Spawn {
+		if i == 0 && !strings.Contains(row.System, system) || row.SystemPayload != "" || row.NoSplit {
+			t.Fatal("card lost system or retained launch-only fields")
+		}
+	}
+	if !r.Decide(Allow) {
+		t.Fatal("decision rejected")
+	}
+	result := waitSpawn(t, c, r.ID)
+	if len(result.Children) != 2 || len(f.launches()) != 2 {
+		t.Fatal("children did not launch")
+	}
+	for i, launch := range f.launches() {
+		want := ""
+		if i == 0 {
+			want = payload
+		}
+		if launch.System != want {
+			t.Fatal("encoded system did not reach launch")
+		}
+	}
+	events, _ := h.rec.snapshot()
+	found := false
+	for _, event := range events {
+		if event.Spawn != nil {
+			found = true
+			if len(event.Spawn.Started) != 2 || len(event.Spawn.Children) != 1 || event.Spawn.Children[0].Name != result.Children[1].Name {
+				t.Fatal(event.Spawn)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("missing spawn event")
+	}
+	checkNoSecrets(t, h.rec, system, payload, testToken)
+}
+
+// The card redacts the token, so a preset holding it would run something other than
+// what the card showed. Such a preset is refused whole, before any card.
+func TestSpawnPresetHoldingTokenRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*SpawnPreset)
+	}{
+		{"command", func(p *SpawnPreset) { p.Command = "run protected" }},
+		{"resume", func(p *SpawnPreset) { p.Resume = "resume protected {id}" }},
+		{"system", func(p *SpawnPreset) { p.System = "keep protected" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, cards, f := spawnHarness(t, func(a *Channel, f *fakeSpawner) {
+				a.token = "protected"
+				tc.change(&f.presets[0])
+			})
+			c := h.dial(t)
+			if _, err := hello(t, c, "protected", proto.Version); err != nil {
+				t.Fatal(err)
+			}
+			wantCode(t, call(t, c, proto.MethodAgentSpawn, spawnParams(1), nil), proto.CodeInvalidParams)
+			if len(cards) != 0 || len(f.launches()) != 0 {
+				t.Fatal("a preset holding the token got a card or ran")
+			}
+		})
+	}
+}
+
+// The settings the last check reads and the slots it takes are one step: a change of
+// settings published in between must wait, so the lock is held when they are read.
+func TestSpawnSettingsReadUnderPolicyLock(t *testing.T) {
+	var a *Channel
+	held := atomic.Int32{}
+	h, cards, _ := spawnHarness(t, func(channel *Channel, f *fakeSpawner) {
+		a = channel
+		a.opts.Policy.SetLevel(proto.MethodAgentSpawn, Confirm)
+		f.onSettings = func(n int, _ *SpawnSettings) {
+			if n >= 2 && a.opts.Policy.mu.TryLock() {
+				a.opts.Policy.mu.Unlock()
+				held.Store(-1)
+			} else if n >= 2 && held.Load() == 0 {
+				held.Store(1)
+			}
+		}
+	})
+	c := h.helloed(t)
+	var pending proto.PendingResult
+	if err := call(t, c, proto.MethodAgentSpawn, spawnParams(1), &pending); err != nil {
+		t.Fatal(err)
+	}
+	r := receiveCard(t, cards)
+	if !r.Decide(Allow) {
+		t.Fatal("decision rejected")
+	}
+	waitSpawn(t, c, r.ID)
+	if held.Load() != 1 {
+		t.Fatalf("settings read outside the lock (%d)", held.Load())
 	}
 }

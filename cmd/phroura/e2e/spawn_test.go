@@ -176,9 +176,9 @@ func TestSpawn(t *testing.T) {
 		w.Shown("the child's row", sessionRow(c.name))
 	}
 
-	// None of them took a tab, which goes by the session's name and not the child's.
+	// None of them took a tab, which goes by the child's name, as its row does.
 	for _, c := range spawnedIn(t, r.srv.inPane(session, helper+" children").expect(0), 4) {
-		w.Gone("a tab for the child", tabOf(c.session))
+		w.Gone("a tab for the child", tabOf(c.name))
 	}
 	w.undisturbed(session, shown)
 

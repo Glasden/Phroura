@@ -612,6 +612,8 @@ func outcomeTitle(tx locales.Messages, o RequestOutcome, action string) string {
 		return tx.ActivitySessionClosed(action)
 	case OutcomeUserCancelled:
 		return tx.ActivityCancelled(action)
+	case OutcomeSettingsOff:
+		return tx.ActivitySettingsOff(action)
 	case OutcomeExpired:
 		return tx.ActivityExpired(action)
 	case OutcomeDisconnected:

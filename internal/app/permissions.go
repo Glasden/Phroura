@@ -75,6 +75,19 @@ func (a *App) presentRequest(c *connection, r chana.PendingRequest) {
 			return
 		default:
 		}
+		// Presentation may have been queued before settings invalidated the
+		// request. Finish it here too, even if settings have not changed again.
+		reason := chana.EndReason("")
+		if a.spawnSettingsReady {
+			reason = spawnCardEnd(r, a.spawnSettings)
+		}
+		if reason == "" && a.permissions.Level(r.Method, chana.Situation{}) == chana.Disabled {
+			reason = chana.EndMethodDisabled
+		}
+		if reason != "" {
+			a.resolveCard(r.ID, c, r.End(reason), false)
+			return
+		}
 		if a.m.Settings.NotifyRequests && a.outOfSight(model.Session) {
 			target := r.Method
 			if model.Confirm != nil && model.Confirm.Target != "" {
@@ -241,6 +254,8 @@ func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user boo
 		outcome = view.OutcomeExpired
 	case "connection_lost":
 		outcome = view.OutcomeDisconnected
+	case "spawn_off", "preset_gone", "method_disabled":
+		outcome = view.OutcomeSettingsOff
 	}
 	// Archive a copy: the pending card may contain a query, fragment or userinfo.
 	if model.Confirm != nil && (model.Confirm.Method == view.ConfirmPreview || model.Confirm.Method == view.ConfirmScreenshot) {

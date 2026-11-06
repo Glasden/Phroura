@@ -210,16 +210,17 @@ func TestAutoSplit(t *testing.T) {
 	// A later child joins the stack, moving no key.
 	single := srv.inPane(session, tuiCmd("tui", "third", ""))
 	w.answerSpawn(1, tx.CardAllow())
-	third := spawnedIn(t, single.expect(0), 1)[0].session
-	w.Shown("its tab", iconTab(third))
+	joined := spawnedIn(t, single.expect(0), 1)[0]
+	third := joined.session
+	w.Shown("its tab", iconTab(joined.name))
 	w.FocusOn("the parent's terminal", isTerm(session))
 	w.typedIn(session, first, second, third)
 	w.snap("autosplit-2-joined")
 
 	// The user closes the stack: the sessions go on, and no other opens this round.
 	// The last one alone has its title back.
-	for _, s := range []string{first, second, third} {
-		w.closeTab(drive.ByLabelPrefix(s).Role("tab"))
+	for _, name := range []string{children[0].name, children[1].name, joined.name} {
+		w.closeTab(drive.ByLabelPrefix(name).Role("tab"))
 	}
 	w.showsNone(first, second, third)
 	w.FocusOn("the parent's terminal", isTerm(session))
@@ -227,7 +228,7 @@ func TestAutoSplit(t *testing.T) {
 	w.answerSpawn(1, tx.CardAllow())
 	fourth := spawnedIn(t, again.expect(0), 1)[0]
 	w.Shown("its row", sessionRow(fourth.name))
-	w.Gone("a tab for it", iconTab(fourth.session))
-	w.Gone("a tab for it", tabOf(fourth.session))
+	w.Gone("a tab for it", iconTab(fourth.name))
+	w.Gone("a tab for it", tabOf(fourth.name))
 	w.FocusOn("the parent's terminal", isTerm(session))
 }

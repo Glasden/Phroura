@@ -38,6 +38,8 @@ Exit codes: 0 reply/success, 1 child error/no reply/launch failure, 2 usage,
 3 not connected, 4 denied/interrupted/closed, 5 pending or still running,
 6 child or turn not found. On 5, pending rq_... means run phroura wait rq_...;
 running sp_... means run phroura join sp_.... Do not spawn a duplicate.
+On 4, "sub-agents are turned off" means the user disabled this feature, not
+refused this request. Tell the user once; do not retry.
 If killed, the child keeps running: recover its id with phroura children,
 then run phroura join <id> again. join/children read local files and work offline.
 join --name N selects the newest matching child of this tmux session.

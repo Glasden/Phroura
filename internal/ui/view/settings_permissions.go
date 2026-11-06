@@ -20,7 +20,6 @@ var permissionGroups = []struct {
 	{locales.Messages.SettingsPermTunnels, []string{"tunnel.open", "tunnel.list", "tunnel.close"}},
 	{locales.Messages.SettingsPermTransfer, []string{"secret.request", "file.pick", "file.download", "clipboard.write"}},
 	{locales.Messages.SettingsPermStatus, []string{"notify", "session.status"}},
-	{locales.Messages.SettingsPermAgents, []string{"agent.spawn", "agent.presets"}},
 }
 
 // permissionSettings is the Agent permissions group (§11.2): a level for
@@ -137,10 +136,6 @@ func methodPurpose(tx locales.Messages, method string) string {
 		return tx.SettingsPermNotify()
 	case "session.status":
 		return tx.SettingsPermStatusReport()
-	case "agent.spawn":
-		return tx.SettingsPermSpawn()
-	case "agent.presets":
-		return tx.SettingsPermPresets()
 	}
 	return ""
 }
@@ -155,8 +150,6 @@ func methodCaveat(tx locales.Messages, p *Permission) string {
 		return tx.SettingsPermAlwaysConfirm()
 	case p.Method == "preview.screenshot":
 		return tx.SettingsPermScreenshotNote()
-	case p.Method == "agent.spawn":
-		return tx.SettingsPermSpawnNote()
 	case p.ConfirmCase:
 		return tx.SettingsPermLoopbackNote()
 	case p.Method == "tunnel.close":

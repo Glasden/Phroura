@@ -62,7 +62,7 @@ func TestResumableSessions(t *testing.T) {
 	if _, ok := a.statuses["ph-web-1"]; ok {
 		t.Fatal("the gone session's status stayed")
 	}
-	if a.closing["ph-api-1"] {
+	if a.closing["ph-api-1"] > 0 {
 		t.Fatal("the closed session's mark stayed")
 	}
 

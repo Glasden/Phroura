@@ -19,22 +19,54 @@ import (
 type SpawnPreset struct {
 	Name, Kind, Mode, Command, Resume, Description string
 	Level                                          Level
+	System, SystemPayload                          string
+	NoSplit                                        bool
 }
 
-// SpawnRow contains resolved, immutable card data. Only Prompt is private;
-// it must not be copied into activity records.
+// SpawnSettings is what the user set for sub-agents (ADR-0018), published whole.
+type SpawnSettings struct {
+	Off        bool
+	Presets    []SpawnPreset       // only those enabled
+	Visible    map[string][]string // caller's kind -> "kind/name" it may see; a kind absent sees all
+	MaxRunning int                 // 0 is proto.MaxSpawnRunning; never above it
+}
+
+// ForCaller returns the enabled presets visible to the verified caller's kind.
+func (s SpawnSettings) ForCaller(kind string) []SpawnPreset {
+	out := make([]SpawnPreset, 0, len(s.Presets))
+	for _, p := range s.Presets {
+		if s.Sees(kind, p.Kind, p.Name) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// Sees reports whether the caller's visibility rule includes a preset.
+func (s SpawnSettings) Sees(caller, kind, name string) bool {
+	visible, configured := s.Visible[caller]
+	return caller == "" || !configured || slices.Contains(visible, kind+"/"+name)
+}
+
+// SpawnRow contains resolved, immutable card data. Prompt and System are private;
+// they must not be copied into activity records.
 type SpawnRow struct {
 	Name, Kind, Preset, Mode, Command, CWD, Worktree, Resume, Prompt string
+	System                                                           string
+	SystemPayload                                                    string `json:"-"`
+	NoSplit                                                          bool   `json:"-"`
 	Others                                                           []string
 	Level                                                            Level
 	SameRepo                                                         bool
 }
 
-// Spawner bridges local settings and channel B. Presets and SessionName are
-// memory-only; SessionName runs under SpawnState's lock and must not call back.
+// Spawner bridges local settings and channel B. Settings and SessionName are
+// memory-only; Settings runs outside SpawnState's lock, and may run under
+// Policy's, whose lock its publisher takes first (Policy.Publish). SessionName
+// runs under SpawnState's lock and must not call back.
 // CheckCwd and Launch run on channel workers, never on the UI thread.
 type Spawner interface {
-	Presets() []SpawnPreset
+	Settings() SpawnSettings
 	SessionName(cwd string, taken func(string) bool) string
 	CheckCwd(context.Context, proto.AgentCheckCwdParams) (proto.AgentCheckCwdResult, error)
 	Launch(context.Context, proto.AgentLaunchParams) (proto.AgentLaunchResult, error)
@@ -46,7 +78,7 @@ type Spawner interface {
 // limits until the terminal exits.
 const spawnReserveTTL = 30 * time.Second
 
-type spawnParent struct{ ID, Created, Socket, Name, CWD, Pane string }
+type spawnParent struct{ ID, Created, Socket, Name, CWD, Pane, AgentKind string }
 type spawnReservation struct {
 	Parent        spawnParent
 	Name, Session string
@@ -98,6 +130,10 @@ func newSpawnIDs(n int) ([]string, error) {
 	return ids, nil
 }
 
+func spawnOff() *proto.Error {
+	return proto.Errorf(proto.CodePolicyDenied, "%s", proto.SpawnOffMessage).With("cause", proto.SpawnCauseOff)
+}
+
 func spawnDenied(cause string) *proto.Error {
 	return proto.Errorf(proto.CodePolicyDenied, "caller cannot spawn children (%s)", cause).With("cause", cause)
 }
@@ -110,19 +146,22 @@ func (s *SpawnState) parentLocked(owner *proto.SessionInfo, pane string) (spawnP
 			if !proto.ValidTmuxSessionID(ts.ID) || ts.Created == "" {
 				break
 			}
-			cwd, found := "", pane == ""
+			cwd, kind, found := "", "", pane == ""
 			for _, w := range ts.Windows {
 				for _, p := range w.Panes {
 					if pane != "" && p.ID == pane || pane == "" && w.Active && p.Active {
 						found = true
 						cwd = p.CWD
+						if p.Agent != nil {
+							kind = p.Agent.Kind
+						}
 					}
 				}
 			}
 			if !found {
 				break
 			}
-			parent := spawnParent{ts.ID, ts.Created, s.snapshot.Socket, ts.Name, cwd, pane}
+			parent := spawnParent{ID: ts.ID, Created: ts.Created, Socket: s.snapshot.Socket, Name: ts.Name, CWD: cwd, Pane: pane, AgentKind: kind}
 			if ts.Spawn != nil {
 				return parent, spawnDenied(proto.SpawnCauseRecursion)
 			}
@@ -136,11 +175,23 @@ func (s *SpawnState) parent(owner *proto.SessionInfo, pane string) (spawnParent,
 	defer s.mu.Unlock()
 	return s.parentLocked(owner, pane)
 }
+
+// callerKind also works for child sessions; listing presets need not permit spawning.
+func (s *SpawnState) callerKind(owner *proto.SessionInfo, pane string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	parent, _ := s.parentLocked(owner, pane)
+	return parent.AgentKind
+}
+
 func sameSpawnParent(a, b spawnParent) bool {
 	return a.ID == b.ID && a.Created == b.Created && a.Socket == b.Socket
 }
 
-func (s *SpawnState) limitLocked(n int, now time.Time) error {
+func (s *SpawnState) limitLocked(n int, now time.Time, maxRunning int) error {
+	if maxRunning <= 0 || maxRunning > proto.MaxSpawnRunning {
+		maxRunning = proto.MaxSpawnRunning
+	}
 	s.pruneLocked(now)
 	alive, running := len(s.reserved), len(s.reserved)
 	for _, ts := range s.snapshot.Sessions {
@@ -156,19 +207,19 @@ func (s *SpawnState) limitLocked(n int, now time.Time) error {
 			delete(s.starts, id)
 		}
 	}
-	limit := ""
+	limit, max, message := "", 0, ""
 	switch {
 	case alive+n > proto.MaxSpawnAlive:
-		limit = proto.SpawnLimitAlive
-	case running+n > proto.MaxSpawnRunning:
-		limit = proto.SpawnLimitRunning
+		limit, max, message = proto.SpawnLimitAlive, proto.MaxSpawnAlive, "at most %d child sessions can stay alive"
+	case running+n > maxRunning:
+		limit, max, message = proto.SpawnLimitRunning, maxRunning, "at most %d can run at once"
 	case len(s.starts)+n > proto.MaxSpawnRate:
-		limit = proto.SpawnLimitRate
+		limit, max, message = proto.SpawnLimitRate, proto.MaxSpawnRate, "at most %d can start per minute"
 	}
 	if limit == "" {
 		return nil
 	}
-	e := proto.Errorf(proto.CodeLimitReached, "child agent limit reached (%s)", limit).With("limit", limit)
+	e := proto.Errorf(proto.CodeLimitReached, "child agent limit reached (%s): %s", limit, fmt.Sprintf(message, max)).With("limit", limit).With("max", max)
 	if limit == proto.SpawnLimitRate {
 		times := make([]time.Time, 0, len(s.starts))
 		for _, at := range s.starts {
@@ -198,7 +249,7 @@ func (s *SpawnState) namesLocked(parent spawnParent) map[string]bool {
 	}
 	return names
 }
-func (s *SpawnState) prepareNames(parent spawnParent, rows []SpawnRow) error {
+func (s *SpawnState) prepareNames(parent spawnParent, rows []SpawnRow, maxRunning int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	names := s.namesLocked(parent)
@@ -225,12 +276,12 @@ func (s *SpawnState) prepareNames(parent spawnParent, rows []SpawnRow) error {
 			}
 		}
 	}
-	return s.limitLocked(len(rows), time.Now())
+	return s.limitLocked(len(rows), time.Now(), maxRunning)
 }
 
 // reserve claims the rows' places. sameDir is for a run no card approved, whose
 // level rests on sameRepo: the caller's pane must still be where it was checked.
-func (s *SpawnState) reserve(parent spawnParent, owner *proto.SessionInfo, rows []SpawnRow, spawner Spawner, ids []string, sameDir bool) ([]proto.AgentLaunchParams, error) {
+func (s *SpawnState) reserve(parent spawnParent, owner *proto.SessionInfo, rows []SpawnRow, spawner Spawner, ids []string, sameDir bool, maxRunning int) ([]proto.AgentLaunchParams, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	current, err := s.parentLocked(owner, parent.Pane)
@@ -240,7 +291,7 @@ func (s *SpawnState) reserve(parent spawnParent, owner *proto.SessionInfo, rows 
 	if err != nil {
 		return nil, err
 	}
-	if err := s.limitLocked(len(rows), time.Now()); err != nil {
+	if err := s.limitLocked(len(rows), time.Now(), maxRunning); err != nil {
 		return nil, err
 	}
 	names := s.namesLocked(parent)
@@ -261,7 +312,7 @@ func (s *SpawnState) reserve(parent spawnParent, owner *proto.SessionInfo, rows 
 		taken[session] = true
 
 		params[i] = proto.AgentLaunchParams{ID: ids[i], Session: session, CWD: row.CWD, Kind: row.Kind, Preset: row.Preset,
-			Mode: row.Mode, Input: row.Command, Prompt: row.Prompt, Parent: parent.ID, ParentCreated: parent.Created, ParentSocket: parent.Socket,
+			Mode: row.Mode, Input: row.Command, Prompt: row.Prompt, System: row.SystemPayload, Parent: parent.ID, ParentCreated: parent.Created, ParentSocket: parent.Socket,
 			ParentName: current.Name, Resume: row.Resume, Name: row.Name}
 		if err := params[i].Validate(); err != nil {
 			return nil, err
@@ -335,6 +386,10 @@ func spawnError(err error) *proto.Error {
 }
 func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, string, error) {
 	summary := "agent spawn"
+	settings := s.a.opts.Spawner.Settings()
+	if settings.Off {
+		return nil, summary, spawnOff()
+	}
 	var p proto.AgentSpawnParams
 	if err := req.Decode(&p); err != nil {
 		return nil, summary, proto.Errorf(proto.CodeInvalidParams, "invalid spawn parameters")
@@ -357,7 +412,7 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 	if err != nil {
 		return nil, summary, err
 	}
-	presets := a.opts.Spawner.Presets()
+	presets := settings.ForCaller(parent.AgentKind)
 	rows := make([]SpawnRow, len(p.Children))
 	for i, c := range p.Children {
 		var preset *SpawnPreset
@@ -368,7 +423,12 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 			}
 		}
 		if preset == nil {
-			return nil, summary, proto.Errorf(proto.CodeNotFound, "spawn preset not found")
+			return nil, summary, proto.Errorf(proto.CodeNotFound, "spawn preset not found; run phroura presets")
+		}
+		// The card redacts what it shows, and what runs is not redacted: refused, so
+		// that the two stay the same.
+		if a.containsToken(preset.Command) || a.containsToken(preset.Resume) || a.containsToken(preset.System) {
+			return nil, summary, proto.Errorf(proto.CodeInvalidParams, "spawn preset contains protected channel data")
 		}
 		// tui mode tells turns through the agent's hooks; exec needs none (ADR-0016).
 		if preset.Mode != proto.SpawnModeExec {
@@ -386,7 +446,7 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 		if command == "" || !proto.ValidInputLine(command) {
 			return nil, summary, proto.Errorf(proto.CodeInvalidParams, "preset has no usable command")
 		}
-		rows[i] = SpawnRow{Name: c.Name, Kind: c.Kind, Preset: c.PresetName(), Mode: preset.Mode, Command: command, Resume: c.Resume, Prompt: c.Prompt, Level: preset.Level}
+		rows[i] = SpawnRow{Name: c.Name, Kind: c.Kind, Preset: c.PresetName(), Mode: preset.Mode, Command: command, Resume: c.Resume, Prompt: c.Prompt, Level: preset.Level, System: preset.System, SystemPayload: preset.SystemPayload, NoSplit: preset.NoSplit}
 	}
 	for i, c := range p.Children {
 		checked, err := a.opts.Spawner.CheckCwd(ctx, proto.AgentCheckCwdParams{CWD: c.CWD, ParentCWD: parent.CWD})
@@ -404,7 +464,7 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 		}
 		rows[i].CWD, rows[i].SameRepo, rows[i].Worktree, rows[i].Others = checked.CWD, checked.SameRepo, checked.Worktree, slices.Clone(checked.Sessions)
 	}
-	if err := a.opts.SpawnState.prepareNames(parent, rows); err != nil {
+	if err := a.opts.SpawnState.prepareNames(parent, rows, settings.MaxRunning); err != nil {
 		return nil, summary, err
 	}
 	for _, row := range rows {
@@ -418,7 +478,7 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 	}
 	situationOf := func(owner *proto.SessionInfo) Situation {
 		current, err := a.opts.SpawnState.parent(owner, parent.Pane)
-		return Situation{Spawn: cardRows, SpawnParentCWD: a.safeText(parent.CWD), SpawnRouteValid: err == nil && sameSpawnParent(parent, current) && revision == a.opts.Policy.revision}
+		return Situation{Spawn: cardRows, SpawnParentCWD: a.safeText(parent.CWD), SpawnCaller: parent.AgentKind, SpawnRouteValid: err == nil && sameSpawnParent(parent, current) && revision == a.opts.Policy.revision}
 	}
 	origin := s.origin
 	result, err := s.authorizeWith(ctx, req, situationOf, p.Wait, summary, "", func(ctx context.Context, approved *proto.SessionInfo, _ any) (result any, runErr error) {
@@ -433,7 +493,6 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 		}
 		// Resolve again after a possibly long confirmation; no callback under locks.
 		currentOwner, currentRevision := a.resolvePermissionSession(s.identity)
-		levelsNow := spawnLevelsNow(rows, a.opts.Spawner.Presets())
 		// The session's name goes into the prompt file's first line (§6.12).
 		if currentOwner != nil && a.containsToken(currentOwner.Name) {
 			return nil, proto.Errorf(proto.CodeInvalidParams, "spawn parameters contain protected channel data")
@@ -442,7 +501,14 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 		a.opts.Policy.mu.Lock()
 		// The settings as they are now, not as the level was computed from them:
 		// disabling wins over a card already waiting, and what no card approved
-		// must still be allowed without one (§5.3).
+		// must still be allowed without one (§5.3). Read under the lock settings are
+		// published under, so that none take effect between this and the reservation.
+		settingsNow := a.opts.Spawner.Settings()
+		if settingsNow.Off {
+			a.opts.Policy.mu.Unlock()
+			return nil, spawnOff()
+		}
+		levelsNow := spawnLevelsNow(rows, settingsNow.ForCaller(parent.AgentKind))
 		switch level := EffectiveLevel(proto.MethodAgentSpawn, Situation{Spawn: levelsNow, SpawnRouteValid: true}, a.opts.Policy.levels[proto.MethodAgentSpawn]); {
 		case level == Disabled:
 			a.opts.Policy.mu.Unlock()
@@ -455,13 +521,13 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 			a.opts.Policy.mu.Unlock()
 			return nil, spawnDenied(proto.SpawnCauseUnresolved)
 		}
-		params, err := a.opts.SpawnState.reserve(parent, currentOwner, rows, a.opts.Spawner, ids, auto)
+		params, err := a.opts.SpawnState.reserve(parent, currentOwner, rows, a.opts.Spawner, ids, auto, settingsNow.MaxRunning)
 		a.opts.Policy.mu.Unlock()
 		if err != nil {
 			return nil, err
 		}
 		out := proto.AgentSpawnResult{Children: make([]proto.SpawnedChild, 0, len(params))}
-		for _, p := range params {
+		for i, p := range params {
 			outcome.Parent, outcome.ParentName = p.Parent, p.ParentName
 			_, err := a.opts.Spawner.Launch(ctx, p)
 			child := proto.SpawnedChild{Name: p.Name}
@@ -477,7 +543,9 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 				a.opts.SpawnState.started(p.ID)
 				child.ID, child.Session, child.Mode = p.ID, p.Session, p.Mode
 				outcome.Started = append(outcome.Started, p.Name)
-				outcome.Children = append(outcome.Children, child)
+				if !rows[i].NoSplit {
+					outcome.Children = append(outcome.Children, child)
+				}
 			}
 			out.Children = append(out.Children, child)
 		}
@@ -487,17 +555,31 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 }
 
 func (s *session) agentPresets(ctx context.Context, req *proto.Request) (any, string, error) {
+	if s.a.opts.Spawner.Settings().Off {
+		return nil, "agent presets", spawnOff()
+	}
 	var p struct{}
 	if err := req.Decode(&p); err != nil {
 		return nil, "agent presets", proto.Errorf(proto.CodeInvalidParams, "invalid presets parameters")
 	}
-	result, err := s.authorize(ctx, req, Situation{}, 0, "presets", "", func(_ context.Context, owner *proto.SessionInfo, _ any) (any, error) {
+	result, err := s.authorize(ctx, req, Situation{}, 0, "presets", "", func(_ context.Context, owner *proto.SessionInfo, _ any) (result any, runErr error) {
+		defer func() {
+			s.a.emit(Event{Time: time.Now(), Method: proto.MethodAgentPresets, Origin: s.origin, Session: owner, Summary: "agent presets", Err: runErr})
+		}()
+		settings := s.a.opts.Spawner.Settings()
+		if settings.Off {
+			return nil, spawnOff()
+		}
+		pane := ""
+		if s.identity.Tmux != nil {
+			pane = s.identity.Tmux.Pane
+		}
+		caller := s.a.opts.SpawnState.callerKind(owner, pane)
 		out := proto.AgentPresetsResult{Presets: []proto.AgentPreset{}}
-		for _, p := range s.a.opts.Spawner.Presets() {
+		for _, p := range settings.ForCaller(caller) {
 			level := s.a.opts.Policy.Level(proto.MethodAgentSpawn, Situation{Spawn: []SpawnRow{{Level: p.Level, SameRepo: true}}, SpawnRouteValid: true})
 			out.Presets = append(out.Presets, proto.AgentPreset{Name: p.Name, Kind: p.Kind, Mode: p.Mode, Description: s.a.safeText(p.Description), Level: string(level)})
 		}
-		s.a.emit(Event{Time: time.Now(), Method: proto.MethodAgentPresets, Origin: s.origin, Session: owner, Summary: "agent presets"})
 		return out, nil
 	})
 	return result, "agent presets", err

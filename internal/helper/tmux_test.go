@@ -106,6 +106,30 @@ func TestParsePanes(t *testing.T) {
 	}
 }
 
+func TestParsePanesSpawnPreset(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		options []string
+		preset  string
+	}{
+		{"preset", []string{testSpawnID, "$3", "auth", "impl"}, "impl"},
+		{"empty option", []string{testSpawnID, "$3", "auth", ""}, ""},
+		{"old format", []string{testSpawnID, "$3", "auth"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fields := []string{"ph-auth-1", "$4", "/srv/work", "1793448000", "0", "@0", "sh", "1", "%4", "101", "/srv/work", "sh", "1", "/tmp/private"}
+			snap := parsePanes(paneRecord(append(fields, tc.options...)...), testSep)
+			if len(snap.Sessions) != 1 || snap.Sessions[0].Spawn == nil {
+				t.Fatal(snap)
+			}
+			spawn := snap.Sessions[0].Spawn
+			if spawn.ID != testSpawnID || spawn.Parent != "$3" || spawn.Name != "auth" || spawn.Preset != tc.preset {
+				t.Fatal(spawn)
+			}
+		})
+	}
+}
+
 func TestTmuxArg(t *testing.T) {
 	for in, want := range map[string]string{
 		"":            "",
@@ -324,6 +348,40 @@ func TestServeRealTmux(t *testing.T) {
 	}
 	requireCode(t, p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "ph-a-1"}, nil), proto.CodeNotFound)
 	mustTmux(t, runner, "has-session", "-t", "=ph-a-10")
+	// By its identity, a session goes only if it is still the one that was seen: a
+	// new one under the old name stays, and the identity works without the name.
+	newSession(proto.TmuxNewSessionParams{Name: "ph-same-1", CWD: home})
+	seen := findSession(waitChange(t, p, "ph-same-1", true), "ph-same-1")
+	kill := func(name, id, created string) error {
+		return p.call(proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: name, ID: id, Created: created}, nil)
+	}
+	requireCode(t, kill("ph-same-1", "$999", seen.Created), proto.CodeNotFound)
+	requireCode(t, kill("ph-same-1", seen.ID, "2000-01-01T00:00:00Z"), proto.CodeNotFound)
+	mustTmux(t, runner, "has-session", "-t", "=ph-same-1")
+	// The step that closes compares for itself: what a server started after the
+	// list would meet.
+	at, err := time.Parse(time.RFC3339, seen.Created)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := (&serveState{tmux: runner}).killIfCreated(context.Background(), seen.ID, at.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	mustTmux(t, runner, "has-session", "-t", "=ph-same-1")
+	if err := kill("ph-same-1", seen.ID, seen.Created); err != nil {
+		t.Fatal(err)
+	}
+	waitChange(t, p, "ph-same-1", false)
+	newSession(proto.TmuxNewSessionParams{Name: "ph-same-1", CWD: home})
+	replaced := findSession(waitChange(t, p, "ph-same-1", true), "ph-same-1")
+	if replaced.ID == seen.ID {
+		t.Fatal("tmux reused the ID within a server's life")
+	}
+	requireCode(t, kill("ph-same-1", seen.ID, seen.Created), proto.CodeNotFound)
+	mustTmux(t, runner, "has-session", "-t", "=ph-same-1")
+	if err := kill("ph-same-1", "", ""); err != nil {
+		t.Fatal(err)
+	}
 	// Renames: a name starting with "-" and ending in ";" arrives whole.
 	rename := func(name, newName string) error {
 		return p.call(proto.MethodTmuxRename, proto.TmuxRenameParams{Name: name, NewName: newName}, nil)

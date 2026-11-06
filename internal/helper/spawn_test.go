@@ -287,6 +287,40 @@ func TestSpawnSignalsSilentAndSuspended(t *testing.T) {
 		t.Fatal(code, out, stderr, exit)
 	}
 }
+
+func TestSpawnExitedRemovesSystem(t *testing.T) {
+	for _, present := range []bool{true, false} {
+		t.Run(strconv.FormatBool(present), func(t *testing.T) {
+			e, dir, _, _ := spawnFixture(t)
+			spawnStarted(t, e, dir)
+			if err := spawnAtomic(dir, proto.SpawnPromptFile, []byte("task")); err != nil {
+				t.Fatal(err)
+			}
+			if present {
+				if err := spawnAtomic(dir, proto.SpawnSystemFile, []byte("system")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			code, out, stderr := runCLI(t, e, "__spawn", testSpawnID, "exited", "0")
+			if code != 0 || out != "" || stderr != "" {
+				t.Fatal(code, out, stderr)
+			}
+			for _, file := range []string{proto.SpawnPromptFile, proto.SpawnSystemFile} {
+				if _, err := dir.Stat(file); !os.IsNotExist(err) {
+					t.Fatal(file, err)
+				}
+			}
+			var exit proto.SpawnExit
+			if !spawnJSON(dir, proto.SpawnExitFile, &exit) || exit.Code != 0 {
+				t.Fatal("missing exit")
+			}
+			events := spawnEvents(dir)
+			if len(events) != 2 || events[1].Event != proto.SpawnEventExited {
+				t.Fatal("missing exited event")
+			}
+		})
+	}
+}
 func TestSpawnBoundedReadsAndSymlinks(t *testing.T) {
 	e, d, m, _ := spawnFixture(t)
 	b := bytes.Repeat([]byte{'x'}, proto.MaxSpawnReplyBytes+100)

@@ -230,6 +230,9 @@ func (p *TmuxKillSessionParams) Validate() *Error {
 	if !validTarget(p.Name) {
 		return Errorf(CodeInvalidParams, "name must be a tmux session's name")
 	}
+	if (p.ID == "") != (p.Created == "") || p.ID != "" && !ValidTmuxSessionID(p.ID) {
+		return Errorf(CodeInvalidParams, "id and created must name a session together")
+	}
 	return nil
 }
 
@@ -323,6 +326,10 @@ type TmuxNewSessionResult struct {
 // TmuxKillSessionParams are the params of tmux.killSession.
 type TmuxKillSessionParams struct {
 	Name string `json:"name"`
+	// ID and Created, from a snapshot, close that session whatever holds the
+	// name now. They come together.
+	ID      string `json:"id,omitempty"`
+	Created string `json:"created,omitempty"`
 }
 
 // ValidSessionName reports whether name may name a session Phroura makes

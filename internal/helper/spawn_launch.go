@@ -123,12 +123,12 @@ func (t tmuxRunner) spawnLine(ctx context.Context, p proto.AgentLaunchParams) (s
 	case "sh", "bash", "dash", "zsh", "ksh":
 	case "fish":
 		status = "$status"
-		if launcher != nil {
+		if launcher != nil || p.System != "" {
 			check, cancel := context.WithTimeout(ctx, 2*time.Second)
 			version, err := exec.CommandContext(check, shell, "--version").Output()
 			cancel()
 			if err == nil && spawnOldFish(string(version)) {
-				return "", proto.Errorf(proto.CodeUnsupported, "tui spawn requires fish 3.4 or later")
+				return "", proto.Errorf(proto.CodeUnsupported, "spawn with prompt files requires fish 3.4 or later")
 			}
 		}
 	default:
@@ -140,6 +140,9 @@ func (t tmuxRunner) spawnLine(ctx context.Context, p proto.AgentLaunchParams) (s
 	}
 	prefix := shellQuote(helper) + " __spawn " + shellQuote(p.ID)
 	line := prefix + " started; " + input + "; " + prefix + " exited " + status
+	if len(line) > proto.MaxSpawnLineBytes {
+		return "", proto.Errorf(proto.CodeInvalidParams, "launch line is too long")
+	}
 	if !proto.ValidInputLine(line) {
 		return "", proto.Errorf(proto.CodeInvalidParams, "launch line is invalid")
 	}
@@ -213,6 +216,11 @@ func (s *serveState) launchSpawn(ctx context.Context, p proto.AgentLaunchParams)
 	if e = spawnAtomic(dir, proto.SpawnPromptFile, []byte(fmt.Sprintf(proto.SpawnPromptSource, p.ParentName)+"\n"+p.Prompt)); e != nil {
 		return nil, proto.Errorf(proto.CodeInternalError, "prompt could not be written")
 	}
+	if p.System != "" {
+		if e = spawnAtomic(dir, proto.SpawnSystemFile, []byte(p.System)); e != nil {
+			return nil, proto.Errorf(proto.CodeInternalError, "system prompt could not be written")
+		}
+	}
 	location, e := spawnPath(s.cli.env, p.ID)
 	if e != nil {
 		return nil, proto.Errorf(proto.CodeInternalError, "spawn directory is unavailable")
@@ -227,11 +235,14 @@ func (s *serveState) launchSpawn(ctx context.Context, p proto.AgentLaunchParams)
 	for _, v := range []string{proto.SpawnEnvID + "=" + p.ID, proto.SpawnEnvPromptFile + "=" + path.Join(location, proto.SpawnPromptFile), proto.SpawnEnvResultFile + "=" + path.Join(location, proto.SpawnResultFile)} {
 		args = append(args, "-e", v)
 	}
+	if p.System != "" {
+		args = append(args, "-e", proto.SpawnEnvSystemFile+"="+path.Join(location, proto.SpawnSystemFile))
+	}
 	// Escape all values before adding the literal command separators.
 	for i := range args {
 		args[i] = tmuxArg(args[i])
 	}
-	for _, option := range [][2]string{{"status", "off"}, {proto.SpawnOptionID, p.ID}, {proto.SpawnOptionParent, p.Parent}, {proto.SpawnOptionName, p.Name}} {
+	for _, option := range [][2]string{{"status", "off"}, {proto.SpawnOptionID, p.ID}, {proto.SpawnOptionParent, p.Parent}, {proto.SpawnOptionName, p.Name}, {proto.SpawnOptionPreset, p.Preset}} {
 		args = append(args, ";", "set-option", "-t", tmuxArg("="+p.Session+":"), option[0], tmuxArg(option[1]))
 	}
 	out, e := s.tmux.runEscapedIn(ctx, p.CWD, args...)

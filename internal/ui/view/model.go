@@ -949,8 +949,11 @@ type SpawnRow struct {
 	// Prompt is the whole prompt, as clipboard.write's card has its text;
 	// the card shows its first lines and invisible characters as code points.
 	Prompt string
-	// Open is whether the card shows the whole prompt.
-	Open bool
+	// System is the preset's system prompt as typed, from this computer's settings.
+	System string
+	// Open and SystemOpen are whether the card shows the whole prompt, and the
+	// whole system prompt.
+	Open, SystemOpen bool
 }
 
 // Secret is a request for private values (§9.4).
@@ -1071,6 +1074,11 @@ type Settings struct {
 	Quick []string
 	// Agents are the agents sessions can be started of (§11.2).
 	Agents []Agent
+
+	// Subagents are the Sub-agents group's settings (§11.5), SubagentsPage its
+	// tabs and the preset being edited, not saved.
+	Subagents     Subagents
+	SubagentsPage subagentsPage
 	// AgentTab is the Agents group's tab shown, an index of Agents (§11.4);
 	// the page's state, not saved.
 	AgentTab int
@@ -1541,6 +1549,7 @@ const (
 	OutcomeDisconnected  // the SSH connection dropped
 	OutcomeSessionClosed // the session that asked was closed or replaced
 	OutcomeUserCancelled // the user cancelled an input card (§9.4, §9.5)
+	OutcomeSettingsOff
 )
 
 // AutoSplit is the choice of what a stack opened for spawned agents shows.

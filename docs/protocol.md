@@ -154,10 +154,10 @@ Windows 本机：Phroura 终端                          服务器
 | 2001 | `denied` | 用户拒绝 | 4 |
 | 2002 | `cancelled` | 用户或 `request.cancel` 取消了待处理请求 | 4 |
 | 2003 | `expired` | 待处理请求超过有效期仍无人处理 | 5 |
-| 2004 | `policy_denied` | 设置中禁用了该方法；`agent.spawn` 的调用方不允许派发时也用它，`data.cause` 为 `recursion` 或 `unresolved`（§5.3） | 4 |
+| 2004 | `policy_denied` | 设置中禁用了该方法；`agent.spawn` 的调用方不允许派发时也用它，`data.cause` 为 `recursion` 或 `unresolved`；总开关关闭时 `agent.spawn`、`agent.presets` 都返回它，`data.cause` 为 `off`（§5.3） | 4 |
 | 2005 | `rate_limited` | 超出限流；`data.retryAfter` 为建议等待秒数 | 1 |
 | 2006 | `busy` | 同一会话已有待处理的用户操作；`data.requestId` 为它的 ID | 1 |
-| 2007 | `limit_reached` | 子 agent 数量到了硬上限（§5.3）；`data.limit` 为 `alive`、`running` 或 `rate`，`rate` 时 `data.retryAfter` 是建议等待的秒数 | 1 |
+| 2007 | `limit_reached` | 子 agent 数量到了硬上限（§5.3）；`data.limit` 为 `alive`、`running` 或 `rate`，`data.max` 是生效的上限，`rate` 时 `data.retryAfter` 是建议等待的秒数 | 1 |
 | 3001 | `not_found` | 文件、请求、隧道、仓库等不存在 | 6 |
 | 3002 | `port_not_listening` | 远端端口在等待时限内仍未监听 | 6 |
 | 3003 | `tunnel_failed` | 建立隧道失败（本地端口不可用、direct-tcpip 被拒） | 1 |
@@ -274,11 +274,13 @@ agent 识别规则（实现可扩展，至少包含）：
 
 - **授权记忆**：选"本会话总是允许"时记录 `(会话名, 方法, grantKey)`，会话重命名时随之改名，会话被关闭或从 tmux 快照消失时清除，终端进程退出时全部丢弃。不持久化。会话身份按 tmux socket、session ID 和快照中的创建时间核对；同一身份改名时迁移授权和待处理请求，同名而身份不同视为新会话。重连后的第一份快照也要核对，无法确认身份时清除旧授权，旧待处理卡片按会话已关闭结束。解析不到已验证会话时不提供、也不使用授权记忆。`grantKey` 由方法定义（如 `preview.open` 为目标 host）。关闭、改名 RPC 成功后，只有当前快照里同名会话的 socket、session ID、创建时间与发起时不同（已是另一个会话），才忽略这次响应；快照里已经没有这个名字、或发起时还没收到它的快照，照常处理。失败的响应总是提示用户。
 - **限流**：每个会话（解析不到会话时按 origin key）：展示类 `auto` 方法每分钟最多 30 次（滚动 60 秒窗口）；`hello`、`ping`、`session.status`、`request.wait`、`request.cancel` 豁免。需要用户操作的请求同时最多 1 个，第二个返回 `busy`，`data.requestId` 指向已有请求。权限路由的快照、标签挂载、卸载、重新 attach 或连接切换发生变化时，递增路由版本并复核锁外取得的解析结果；纯显示状态变化不递增。
+- **总开关**（ADR-0018）：设置里关掉子代理时，`agent.spawn`、`agent.presets` 一律返回 `policy_denied`，`data.cause` 为 `off`，message 含 `sub-agents are turned off in the terminal's settings`，先于别的任何判断。待处理的 `agent.spawn` 卡片立刻结束，原调用同样返回它；批准后的复核也查。已经开始启动的一批跑完。它不是方法级的 `disabled`，不改用户存的级别。`join`、`children`、`close`、`hook` 不连终端，不受影响。
+- **`agent.spawn` 的可见性**（ADR-0018）：用户可以按调用方的 kind 规定它能看到哪些预设。kind 取已验证窗格在快照里的 `agent.kind`（§6.5），不用 origin 自报的；没配规则的调用方（没有 agent 的窗格、解析不到）看全部。被藏的预设 `agent.presets` 不列，`agent.spawn` 返回和不存在相同的 `not_found`。预设也可以整条停用，效果相同。批准后的复核按请求时的调用方再算。这是给合作的 agent 的引导，不是权限边界，不因调用方的 kind 放宽任何级别。
 - **`agent.spawn` 的级别**（ADR-0016）：方法级设成 `disabled` 时一律 `disabled`；否则每条取预设的 `level`，预设没设就取方法的级别。一批里有一条要确认，整批就要确认。这一条的级别是 `auto` 而 `agent.checkCwd`（§6.12）说 `cwd` 不在父会话的仓库或它的 worktree 内时，抬到 `confirm`。除此之外没有下限。卡片的按钮是**允许** / **拒绝**，没有"本会话总是允许"，免确认用预设的 `auto`。
 - **`agent.spawn` 的复核**：批准之后、启动之前再看一次，级别按此刻的设置算。方法或任何一条的预设这时是 `disabled`、或者预设已经没了，就返回 `policy_denied`，待处理的卡片也一样。卡片批准的沿用用户看到的内容，等待期间路由变了不影响，只要调用方还是同一个会话。免确认的没有人看过：此刻的级别不再是 `auto` 就返回 `policy_denied`，不补弹卡片；它的级别还靠检查时的路由和 `sameRepo`，从判定到启动之间路由版本变了，或者调用方窗格的目录变了，也返回 `policy_denied`（`data.cause` 为 `unresolved`），不启动。
 - **`agent.spawn` 的硬上限**：与级别无关，按整条终端连接计（origin 是自报的，按 origin 计可以绕过），范围是这条连接的通道 B 看到的 tmux server。超出返回 `limit_reached`，整批不启动。
   - `alive` ≤ 12：快照里带 `spawn` 的会话，包括进程已退出、窗格还留着等用户回看的。
-  - `running` ≤ 8：其中 `spawn.state` 是 `starting`、`running` 或 `waiting` 的（§6.12）。回合结束后 TUI 还开着的 `idle` 不算。
+  - `running` ≤ 8：其中 `spawn.state` 是 `starting`、`running` 或 `waiting` 的（§6.12）。回合结束后 TUI 还开着的 `idle` 不算。用户可以在设置里调小（1 到 8，ADR-0018），此时上限是设置的值，一批超过它也是 `limit_reached`，message 写明上限。
   - `rate`：滚动 60 秒内启动 ≤ 16 条，按条计，一批最多 8 条（§5.5）所以不会自相矛盾。
   - `alive`、`running` 从最新的快照算，终端重启不清零。`rate` 的窗口只在终端进程内。收到请求时先判一次，超了就不弹卡片；批准之后在同一把锁里再判一次并预留，启动失败的立刻释放，启动成功的保留到快照里出现这些会话为止，否则快照追上之前的第二批会多算出名额；启动后 30 秒还没出现的（马上被关掉、连接断了）不再计入，否则要占到终端退出。启动用通道 B 的 ctx，不用 CLI 的，CLI 被杀不留下启动到一半的一批。
 - **`agent.spawn` 的调用方**：第一版不许递归。调用方的会话已是子会话（快照里带 `spawn`）时返回 `policy_denied`，`data.cause` 为 `recursion`；解析不到已验证的会话时 `data.cause` 为 `unresolved`。这是尽力而为：登记来自 tmux 选项，没有沙箱的子 agent 能改掉它，真正的底线是硬上限。
@@ -691,8 +693,8 @@ agent 识别规则（实现可扩展，至少包含）：
 
 - `children` 1 到 8 条，总大小 ≤ 512 KiB（单条消息上限见 §4.1），超出返回 `invalid_params`。一张卡片列出全部，一次批准。逐条启动；某一条启动失败时，结果里这一条换成 `{"name": "auth", "error": {"reason": "…", "message": "…"}}`，其余照常，方法本身成功。
 - `prompt` 的 UTF-8 编码 ≤ 120 KiB（`tui` 模式的 prompt 进 argv，系统对单个参数的上限是 131071 字节），超出返回 `invalid_params`（§4.3）。含通道 A 的 token 时返回 `invalid_params`，规则同 `clipboard.write`。
-- `kind` 未登记、`cwd` 不是绝对路径（CLI 负责解析）、`name` 不合规则或和同一父会话的存活子 agent 重复、带 `resume` 而预设没有续接命令，都返回 `invalid_params`；这个 `kind` 下没有这个预设、`cwd` 不存在返回 `not_found`；`tui` 模式下这个 agent 没有声明支持（`proto.AgentSpec.Spawn`）返回 `unsupported`；通道 B 断开返回 `not_ready`。
-- 级别、硬上限见 §5.3。确认卡片显示：会话名（终端验证过的，不用 origin 自报的 cwd）、预设名、kind、模式、最终的命令行、`cwd` 所在的 worktree 和是否已有别的会话在用、prompt 的前几行（隐形字符显示码位、可展开，规则同 `clipboard.write`）。
+- `kind` 未登记、`cwd` 不是绝对路径（CLI 负责解析）、`name` 不合规则或和同一父会话的存活子 agent 重复、带 `resume` 而预设没有续接命令，都返回 `invalid_params`；这个 `kind` 下没有这个预设（包括停用的、对这个调用方藏起来的，消息都是 `spawn preset not found; run phroura presets`）、`cwd` 不存在返回 `not_found`；`tui` 模式下这个 agent 没有声明支持（`proto.AgentSpec.Spawn`）返回 `unsupported`；通道 B 断开返回 `not_ready`。
+- 级别、硬上限见 §5.3。确认卡片显示：会话名（终端验证过的，不用 origin 自报的 cwd）、预设名、kind、模式、完整的最终命令行、预设带的系统提示词（字数和前几行，可展开）、`cwd` 所在的 worktree 和是否已有别的会话在用、prompt 的前几行（隐形字符显示码位、可展开，规则同 `clipboard.write`）。
 - 活动日志只记预设名、kind、`cwd`、prompt 的长度和哈希前缀，不记正文。
 - 会话名由终端生成：`ph-<cwd 末段>-<n>`，一批之内也不重复。左栏里父会话活着就归在它下面，父会话没了按 `cwd` 归组。
 - agent 不参与布局：子会话进左栏并归在父会话下面。只有用户打开了"子 agent 自动分屏"（默认关，DESIGN §2.3，ADR-0017）时，终端才在父会话旁边开一个组，不移动键盘焦点和任何组选中的成员。
@@ -701,7 +703,7 @@ agent 识别规则（实现可扩展，至少包含）：
 
 #### `agent.presets`
 
-列出本机设置里的启动预设，不含命令。`level` 是生效的级别：预设没设时是方法的级别。预设按（`kind`、`name`）区分，同 key 的用户预设覆盖内置的。
+列出本机设置里、这个调用方看得到的启动预设（§5.3），不含命令。`level` 是生效的级别：预设没设时是方法的级别。预设按（`kind`、`name`）区分，同 key 的用户预设覆盖内置的。`description` 是用户写给 agent 看的调用说明，单行，最多 200 字。总开关关闭时返回 `policy_denied`（`data.cause` 为 `off`）。
 
 ```jsonc
 // params
@@ -844,7 +846,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 }
 ```
 
-- `spawn`：可选，这个会话是 `agent.launch` 建的子会话时才有：`{"id": "sp_1a2b", "parent": "$3", "name": "auth", "state": "starting", "reason": "no_signal"}`。前三个取自它的 tmux 用户选项，`state`、`reason`（可选）是 serve 按 §6.12 算的。`parent` 是父会话的 tmux session ID，父会话改名不受影响。终端用它把子会话归到父会话下面、计算硬上限（§5.3）、标记需要处理的会话，以及显示 `exec` 模式的左栏状态（§6.12）。
+- `spawn`：可选，这个会话是 `agent.launch` 建的子会话时才有：`{"id": "sp_1a2b", "parent": "$3", "name": "auth", "preset": "impl", "state": "starting", "reason": "no_signal"}`。`preset` 可选，取自 `@phroura-preset`，只作显示。前三个取自它的 tmux 用户选项，`state`、`reason`（可选）是 serve 按 §6.12 算的。`parent` 是父会话的 tmux session ID，父会话改名不受影响。终端用它把子会话归到父会话下面、计算硬上限（§5.3）、标记需要处理的会话，以及显示 `exec` 模式的左栏状态（§6.12）。
 - 窗格的 `agent`：serve 从 `pane_pid` 沿子进程往下找，按 §5.2 的识别规则取离窗格最近的一个 agent 进程（按层广度优先，同一层取 pid 小的）。不用 `pane_current_command` 判断：前台进程是包装器（账号切换工具、shim）时，它不是 agent 的名字（ADR-0006）。
 - 快照里的会话按名字排序，窗口、窗格按 tmux 的顺序。tmux server 没在运行（还没有任何会话）时快照为空，不算错误。
 - 名字、命令这些字段来自 tmux 和进程，终端按不可信文本显示（DESIGN §3.2 第 7 条）。
@@ -865,6 +867,9 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 
 // tmux.killSession params
 {"name": "ph-web-2"}
+// 可选的 id、created 取自快照，给了就只关这个身份的会话，不看名字；身份对不上时返回 not_found。
+// 终端自动关闭子会话时用（ADR-0018）：快照之后这个名字可能已经是另一个会话
+{"name": "ph-web-2", "id": "$5", "created": "2026-11-06T01:00:00Z"}
 // tmux.killSession result
 {}
 
@@ -1146,6 +1151,7 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
   "mode": "exec",                      // "exec" | "tui"
   "input": "codex exec --skip-git-repo-check -o \"$PHROURA_RESULT_FILE\" - < \"$PHROURA_PROMPT_FILE\"",  // 预设命令，续接时是替换了 {id} 的 resume；含义同 tmux.newSession 的 input
   "prompt": "实现登录接口…",
+  "system": "只改列出的文件。",         // 可选，≤ 64 KiB，写进 system.md（ADR-0018）；已按这个 agent 要求的形式编码
   "parent": "$3",                      // 父会话的 tmux session ID
   "parentCreated": "2026-11-04T09:00:00Z",  // 取自快照，和 parent 一起认父会话，$N 在 tmux server 重启后从头编号
   "parentName": "ph-web-1",
@@ -1160,9 +1166,9 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 
 serve 依次做：
 
-1. 校验参数（`cwd` 现在解析出来的必须还是它自己：批准之后目录被换成了别的，就返回 `not_found`，不启动），拼好整行：`<helper> __spawn <id> started; <命令>; <helper> __spawn <id> exited <退出码变量>`。`<helper>`、`<id>` 经过 shell 转义。`<命令>` 去掉结尾的空白和 `;`；结尾是 `&`、`|`、`\` 或开头是 `exec ` 时返回 `invalid_params`（`&` 在 zsh、fish 下不是语法错误，尾部会立刻跑；`\` 把尾部变成命令的参数；`exec` 让 shell 自己变成作业）。`tui` 模式再追加适配器的参数（如 `-- "$(cat "$PHROURA_PROMPT_FILE")"`）。退出码变量按 `tmux show -gv default-shell`（`default-command` 非空时取它的第一个词）选：`sh`、`bash`、`dash`、`zsh`、`ksh` 用 `$?`，`fish` 用 `$status`，其它返回 `unsupported`；fish 低于 3.4 时 `tui` 模式返回 `unsupported`（它不认 `$(...)`，下面的检查也查不出）。整行要通过 `tmux.newSession` 的 `input` 校验，再让同一个 shell 只解析不执行：`<shell> -n -c '<整行>'`（zsh 加 `-f`，fish 加 `--no-config`，超时 2 秒）。退出码非 0 返回 `invalid_params`（message 是固定文字，不转发 shell 的诊断），否则未闭合的引号会让会话停在续行状态、吞掉之后的输入。shell 不在或超时就跳过这项检查（不变量 7）。两种写法查不出来，是已知的限制：以注释结尾的预设尾部不跑，命令结束后读出来是 `interrupted`；`exec` 写在别的位置（`cd x && exec …`），shell 变成作业，结束后读出来是 `closed`。
-2. 建 `~/.phroura/spawn/<id>/`（0700，`O_EXCL`、`O_NOFOLLOW` 加 rename，写法同 §6.10），写 `prompt.md`（0600）。`prompt.md` 开头固定一行来源说明：`[phroura] This task was sent by the agent in session <parentName>, not typed by the user here.`。
-3. 一次 tmux 调用建好会话并写选项，分开调用时轮询会看到没有选项的新会话：tmux 客户端在 `<cwd>` 里运行（§6.5）：`new-session -d -s <session> -x -y -e … -P -F '#{session_id} #{session_created} #{socket_path}' ; set-option -t =<session>: status off ; set-option … @phroura-spawn <id> ; set-option … @phroura-parent <parent> ; set-option … @phroura-name <name>`。环境变量：`PHROURA_SPAWN`、`PHROURA_PROMPT_FILE`、`PHROURA_RESULT_FILE`。这里的 `;` 是单独的参数，用来分隔 tmux 命令，不按 §6.5 转义；值仍然按 §6.5 转义。
+1. 校验参数（`cwd` 现在解析出来的必须还是它自己：批准之后目录被换成了别的，就返回 `not_found`，不启动），拼好整行：`<helper> __spawn <id> started; <命令>; <helper> __spawn <id> exited <退出码变量>`。`<helper>`、`<id>` 经过 shell 转义。整行超过 4095 字节返回 `invalid_params`，不建会话：shell 没就绪时 tty 的规范模式会截断它，截断的前缀照样执行（`spikes/08-preset-flags`）。`<命令>` 去掉结尾的空白和 `;`；结尾是 `&`、`|`、`\` 或开头是 `exec ` 时返回 `invalid_params`（`&` 在 zsh、fish 下不是语法错误，尾部会立刻跑；`\` 把尾部变成命令的参数；`exec` 让 shell 自己变成作业）。`tui` 模式再追加适配器的参数（如 `-- "$(cat "$PHROURA_PROMPT_FILE")"`）。退出码变量按 `tmux show -gv default-shell`（`default-command` 非空时取它的第一个词）选：`sh`、`bash`、`dash`、`zsh`、`ksh` 用 `$?`，`fish` 用 `$status`，其它返回 `unsupported`；fish 低于 3.4 时 `tui` 模式返回 `unsupported`（它不认 `$(...)`，下面的检查也查不出）。整行要通过 `tmux.newSession` 的 `input` 校验，再让同一个 shell 只解析不执行：`<shell> -n -c '<整行>'`（zsh 加 `-f`，fish 加 `--no-config`，超时 2 秒）。退出码非 0 返回 `invalid_params`（message 是固定文字，不转发 shell 的诊断），否则未闭合的引号会让会话停在续行状态、吞掉之后的输入。shell 不在或超时就跳过这项检查（不变量 7）。两种写法查不出来，是已知的限制：以注释结尾的预设尾部不跑，命令结束后读出来是 `interrupted`；`exec` 写在别的位置（`cd x && exec …`），shell 变成作业，结束后读出来是 `closed`。
+2. 建 `~/.phroura/spawn/<id>/`（0700，`O_EXCL`、`O_NOFOLLOW` 加 rename，写法同 §6.10），写 `prompt.md`（0600），有 `system` 时写 `system.md`（0600，内容原样，不加来源行）。`prompt.md` 开头固定一行来源说明：`[phroura] This task was sent by the agent in session <parentName>, not typed by the user here.`。
+3. 一次 tmux 调用建好会话并写选项，分开调用时轮询会看到没有选项的新会话：tmux 客户端在 `<cwd>` 里运行（§6.5）：`new-session -d -s <session> -x -y -e … -P -F '#{session_id} #{session_created} #{socket_path}' ; set-option -t =<session>: status off ; set-option … @phroura-spawn <id> ; set-option … @phroura-parent <parent> ; set-option … @phroura-name <name> ; set-option … @phroura-preset <preset>`。环境变量：`PHROURA_SPAWN`、`PHROURA_PROMPT_FILE`、`PHROURA_RESULT_FILE`，有 `system` 时还有 `PHROURA_SYSTEM_FILE`。这里的 `;` 是单独的参数，用来分隔 tmux 命令，不按 §6.5 转义；值仍然按 §6.5 转义。
 4. 原子写 `meta.json`（tmp 加 rename）。
 5. 叫轮询 goroutine 立刻查一次（§6.5）。子会话的第一个 hook 不会因为终端的快照还没更新而丢。
 6. 把整行当作用户输入发进会话的登录 shell（同 `tmux.newSession` 的 `input`），返回。
@@ -1175,6 +1181,7 @@ serve 依次做：
 ~/.phroura/spawn/<id>/
   meta.json       serve 写，之后不变：id、kind、preset、mode、parent、parentCreated、parentSocket、resume、name、session、tmuxId、socket、created、cwd
   prompt.md       serve 写；__spawn exited 时删除
+  system.md       serve 写，只在 agent.launch 带 system 时有；__spawn exited 时删除
   events.ndjson   __spawn 和 hook 追加，每行小于 4 KiB，O_APPEND；见下
   replies/<e>.md  tui 模式的回复，hook 写，tmp 加 rename；<e> 是事件 id；超过 256 KiB 截断，事件行标 truncated
   result.md       exec 模式的结果，由预设命令写到 $PHROURA_RESULT_FILE；怎么读见下面的"result.md 的解读"
@@ -1538,7 +1545,7 @@ Codex 的三个目标，`hooks.json` 已是最新但还没在 Codex 里批准。
 
 （ADR-0016）父 agent 派发子 agent。用法和 `codex exec` 一样：给 prompt，拿最终回复；子 agent 在用户看得见的 tmux 会话里工作。何时派发、派给谁由用户的 skill 决定。
 
-- `spawn` 只启动：等卡片（`--wait S`，含义和全 CLI 一样，是等用户多少秒，默认 60），批准后打印 `sp_1a2b auth ph-auth-1 exec`（id、显示名、会话、模式）并退出。
+- `spawn` 只启动：等卡片（`--wait S`，含义和全 CLI 一样，是等用户多少秒，默认 60），批准后打印 `sp_1a2b auth ph-auth-1 exec`（id、显示名、会话、模式）并退出。用户在设置里关掉了子代理时，`spawn` 和 `presets` 退出码 4，stderr 含 `sub-agents are turned off in the terminal's settings`（§5.3）：这不是拒绝了这一次，告诉用户一次、不要重试。
 - `--join` 表示启动后接着等回复，等于紧跟一次 `join`，`--timeout` 传给它。
 - prompt 三选一：`--prompt T`、`--prompt-file F`、`-`（读 stdin 直到 EOF）。不给或多给是用法错误。优先用 `-` 和文件。
 - `--cwd` 的相对路径按工作目录解析，不给就是工作目录。布局由用户的设置决定（§5.5）。

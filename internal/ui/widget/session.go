@@ -76,6 +76,8 @@ type Session struct {
 	// row goes under its row. A child without a Parent stays in the list by
 	// its directory. Created (RFC 3339) orders a parent's children.
 	Child, Parent, Created string
+	// Preset is the preset a child runs, shown after its title (ADR-0018).
+	Preset string
 	// Note is what Phroura knows of a child that its marker cannot say. The
 	// tooltip says it in place of Status.
 	Note SessionNote
@@ -171,9 +173,17 @@ func SessionRow(c *ui.Context, s Session, selected bool, menu []MenuItem) Sessio
 	}
 	row.Children(func() {
 		icons.Icon(c, s.Icon, t.Icon.Medium).Shrink(0).TextColor(mark).Opacity(content)
-		// The title keeps some room beside a long Resume button.
-		ui.Text(c, title).SingleLine().Grow(1).Shrink(1).MinWidth(theme.Space(12)).Opacity(content).
-			FontSize(t.Type.Body.Size).FontWeight(weight).TextColor(tr.Title)
+		// The title keeps some room beside a long Resume button. A child's
+		// preset stays where they do not both fit: with its footer hidden, it
+		// tells the child by what it runs (ADR-0018).
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(theme.Space(12)).AlignItems(ui.Baseline).Gap(theme.Space(1)).Opacity(content).Children(func() {
+			ui.Text(c, title).SingleLine().Shrink(1).MinWidth(0).
+				FontSize(t.Type.Body.Size).FontWeight(weight).TextColor(tr.Title)
+			if s.Preset != "" && s.Preset != title {
+				ui.Text(c, "· "+textsafe.Line(s.Preset, 32)).SingleLine().Shrink(0).
+					FontSize(t.Type.Caption.Size).FontWeight(t.Type.Caption.Weight).TextColor(t.Color.TextMuted)
+			}
+		})
 		m := sessionMarker(s)
 		if s.State == SessionResumable {
 			res.Resume = Button(c, Secondary, msgs.SessionResume(), Compact()).Shrink(0).Clicked()

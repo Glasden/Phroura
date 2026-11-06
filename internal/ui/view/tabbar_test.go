@@ -3,14 +3,39 @@ package view
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"phroura/internal/textsafe"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/theme"
+	"phroura/internal/ui/widget"
 )
+
+// TestTabTitle: a tab reads as its row does (§9.12), shorter, and keeps the
+// tmux name as what it is for.
+func TestTabTitle(t *testing.T) {
+	m := &Model{Groups: []Group{{Sessions: []widget.Session{
+		{Name: "ph-a-1"},
+		{Name: "ph-a-2", Child: "review"},
+		{Name: "ph-a-3", Child: "review", Title: strings.Repeat("x", 80)},
+		{Name: "ph-a-4", Title: "a\u202Eb"},
+	}}}}
+	for name, want := range map[string]string{
+		"ph-a-1":  "ph-a-1",
+		"ph-a-2":  "review",
+		"ph-a-3":  textsafe.Line(strings.Repeat("x", 80), 24),
+		"ph-a-4":  textsafe.Line("a\u202Eb", 24),
+		"ph-gone": "ph-gone",
+	} {
+		if got := m.tabTitle(name); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}
 
 // dragTo presses the middle of from and drags it, in steps, to x, y,
 // where it lets go.
@@ -32,15 +57,14 @@ func dragTo(tt *ui.Tester, from ui.Rect, x, y float32) {
 func TestTabsMove(t *testing.T) {
 	tt, m, _ := run(t, func(now time.Time) *Model { return mainModel(t, "en", now, false) })
 	tt.Frame()
-	// The first tab's title; the sidebar has a row of the second's name
-	// before its tab, which lies a title as wide past the first's: past
-	// the first's ×, its padding and the gap, the second's first padding.
-	from, ok := tt.Find("ph-atlas-1")
+	// The first tab's title, cut short, which its row in the sidebar is not.
+	// Dragged further than the second tab is wide (a session's name), it goes
+	// past it.
+	from, ok := tt.Find(m.tabTitle("ph-atlas-1"))
 	if !ok || from.X < float32(m.Panes.Left) {
 		t.Fatalf("no terminal tab at %v in %v", from, tt.Texts())
 	}
-	second := from.X + from.W + 40 + from.W*.9
-	dragTo(tt, from, second, from.Y+from.H/2)
+	dragTo(tt, from, from.X+from.W/2+140, from.Y+from.H/2)
 	if !slices.Equal(m.Mounted, []string{"ph-atlas-2", "ph-atlas-1"}) || m.Shown != "ph-atlas-1" {
 		t.Fatalf("terminal tabs %v, shown %q", m.Mounted, m.Shown)
 	}

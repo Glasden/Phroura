@@ -14,11 +14,13 @@ const sectionsJSON = `{
 	"notifications":{"sessionWaiting":true,"pendingRequests":false,"merge":true},
 	"ports":{"prompt":false,"ignored":[3000,80],"muted":[5173]},
 	"shortcuts":{"toggleLeft":"Ctrl+Shift+B","Future2":"Alt+F"},
-	"preview":{"autoBrowse":false,"autoChanges":false,"wrap":true,"autoZoomImage":true}
+	"preview":{"autoBrowse":false,"autoChanges":false,"wrap":true,"autoZoomImage":true},
+ "subagents":{"enabled":false,"visibility":{"claude":[],"codex":["claude/default"]},"hideFooter":{"codex":true},"systemPrompt":"common","maxRunning":4,"autoClose":"15m"}
 }`
 
 func sectionOverrides() Snapshot {
 	return Snapshot{
+		Subagents:     Subagents{Enabled: Of(false), Visibility: map[string][]string{"claude": {}, "codex": {"claude/default"}}, HideFooter: map[string]bool{"codex": true}, SystemPrompt: Of("common"), MaxRunning: Of(4), AutoClose: Of("15m")},
 		General:       General{ConnectLastHost: Of(true), ConfirmClose: Of(false), AutoCollapseRight: Of(true), AutoSplit: Of("grid"), AutoReconnect: Of(true), MaxIntervalSeconds: Of(30), GiveUp: Of("30m")},
 		Permissions:   map[string]Value[string]{"preview.open": Of("confirm"), "future.method": Of("disabled")},
 		Notifications: Notifications{SessionWaiting: Of(true), PendingRequests: Of(false), Merge: Of(true)},
@@ -176,27 +178,33 @@ func TestDefaultSectionsAreOmitted(t *testing.T) {
 
 func TestEqualCoversNewSectionFields(t *testing.T) {
 	for name, change := range map[string]func(*Snapshot){
-		"connectLastHost": func(v *Snapshot) { v.General.ConnectLastHost = Of(false) },
-		"confirmClose":    func(v *Snapshot) { v.General.ConfirmClose = Of(false) },
-		"autoCollapse":    func(v *Snapshot) { v.General.AutoCollapseRight = Of(true) },
-		"autoSplit":       func(v *Snapshot) { v.General.AutoSplit = Of("overview") },
-		"autoReconnect":   func(v *Snapshot) { v.General.AutoReconnect = Of(false) },
-		"maxInterval":     func(v *Snapshot) { v.General.MaxIntervalSeconds = Of(30) },
-		"giveUp":          func(v *Snapshot) { v.General.GiveUp = Of("never") },
-		"permissions":     func(v *Snapshot) { v.Permissions = map[string]Value[string]{"notify": Of("auto")} },
-		"sessionWaiting":  func(v *Snapshot) { v.Notifications.SessionWaiting = Of(false) },
-		"pendingRequests": func(v *Snapshot) { v.Notifications.PendingRequests = Of(false) },
-		"merge":           func(v *Snapshot) { v.Notifications.Merge = Of(false) },
-		"prompt":          func(v *Snapshot) { v.Ports.Prompt = Of(false) },
-		"ignoredEmpty":    func(v *Snapshot) { v.Ports.Ignored = []int{} },
-		"ignored":         func(v *Snapshot) { v.Ports.Ignored = []int{3000} },
-		"mutedEmpty":      func(v *Snapshot) { v.Ports.Muted = []int{} },
-		"muted":           func(v *Snapshot) { v.Ports.Muted = []int{5173} },
-		"shortcuts":       func(v *Snapshot) { v.Shortcuts = map[string]Value[string]{"toggleLeft": Of("Ctrl+B")} },
-		"autoBrowse":      func(v *Snapshot) { v.Preview.AutoBrowse = Of(false) },
-		"autoChanges":     func(v *Snapshot) { v.Preview.AutoChanges = Of(false) },
-		"wrap":            func(v *Snapshot) { v.Preview.Wrap = Of(true) },
-		"autoZoomImage":   func(v *Snapshot) { v.Preview.AutoZoomImage = Of(true) },
+		"subagentEnabled":    func(v *Snapshot) { v.Subagents.Enabled = Of(false) },
+		"subagentVisibility": func(v *Snapshot) { v.Subagents.Visibility = map[string][]string{"claude": {}} },
+		"subagentFooter":     func(v *Snapshot) { v.Subagents.HideFooter = map[string]bool{"codex": true} },
+		"subagentSystem":     func(v *Snapshot) { v.Subagents.SystemPrompt = Of("common") },
+		"subagentLimit":      func(v *Snapshot) { v.Subagents.MaxRunning = Of(4) },
+		"subagentClose":      func(v *Snapshot) { v.Subagents.AutoClose = Of("5m") },
+		"connectLastHost":    func(v *Snapshot) { v.General.ConnectLastHost = Of(false) },
+		"confirmClose":       func(v *Snapshot) { v.General.ConfirmClose = Of(false) },
+		"autoCollapse":       func(v *Snapshot) { v.General.AutoCollapseRight = Of(true) },
+		"autoSplit":          func(v *Snapshot) { v.General.AutoSplit = Of("overview") },
+		"autoReconnect":      func(v *Snapshot) { v.General.AutoReconnect = Of(false) },
+		"maxInterval":        func(v *Snapshot) { v.General.MaxIntervalSeconds = Of(30) },
+		"giveUp":             func(v *Snapshot) { v.General.GiveUp = Of("never") },
+		"permissions":        func(v *Snapshot) { v.Permissions = map[string]Value[string]{"notify": Of("auto")} },
+		"sessionWaiting":     func(v *Snapshot) { v.Notifications.SessionWaiting = Of(false) },
+		"pendingRequests":    func(v *Snapshot) { v.Notifications.PendingRequests = Of(false) },
+		"merge":              func(v *Snapshot) { v.Notifications.Merge = Of(false) },
+		"prompt":             func(v *Snapshot) { v.Ports.Prompt = Of(false) },
+		"ignoredEmpty":       func(v *Snapshot) { v.Ports.Ignored = []int{} },
+		"ignored":            func(v *Snapshot) { v.Ports.Ignored = []int{3000} },
+		"mutedEmpty":         func(v *Snapshot) { v.Ports.Muted = []int{} },
+		"muted":              func(v *Snapshot) { v.Ports.Muted = []int{5173} },
+		"shortcuts":          func(v *Snapshot) { v.Shortcuts = map[string]Value[string]{"toggleLeft": Of("Ctrl+B")} },
+		"autoBrowse":         func(v *Snapshot) { v.Preview.AutoBrowse = Of(false) },
+		"autoChanges":        func(v *Snapshot) { v.Preview.AutoChanges = Of(false) },
+		"wrap":               func(v *Snapshot) { v.Preview.Wrap = Of(true) },
+		"autoZoomImage":      func(v *Snapshot) { v.Preview.AutoZoomImage = Of(true) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			var zero, changed Snapshot

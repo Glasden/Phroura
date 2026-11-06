@@ -19,6 +19,7 @@ const (
 	setAppearance
 	setTerminal
 	setAgents
+	setSubagents
 	setPermissions
 	setNotifications
 	setPorts
@@ -37,7 +38,7 @@ func (m *Model) AppearanceSettingsOpen() bool {
 func settingsGroupNames(tx locales.Messages) []string {
 	return []string{
 		setGeneral: tx.SettingsGeneral(), setAppearance: tx.SettingsAppearance(), setTerminal: tx.SettingsTerminal(),
-		setAgents: tx.SettingsAgents(), setPermissions: tx.SettingsPermissions(), setNotifications: tx.SettingsNotifications(),
+		setAgents: tx.SettingsAgents(), setSubagents: tx.SettingsSubagents(), setPermissions: tx.SettingsPermissions(), setNotifications: tx.SettingsNotifications(),
 		setPorts: tx.SettingsPorts(), setSecrets: tx.SettingsSecrets(), setShortcuts: tx.SettingsShortcuts(), setAbout: tx.SettingsAbout(),
 	}
 }
@@ -107,6 +108,8 @@ func settingsPage(c *ui.Context, t *theme.Tokens, m *Model) {
 					generalSettings(c, t, &m.Settings)
 				case setAgents:
 					agentSettings(c, t, m)
+				case setSubagents:
+					subagentSettings(c, t, m)
 				case setTerminal:
 					terminalSettings(c, t, m)
 				case setPermissions:
@@ -278,13 +281,13 @@ func agentSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 	a := &s.Agents[s.AgentTab]
 	agentEnable(c.Key(a.Kind+"/enable"), t, m, a)
 	ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
-	agentLaunch(c.Key(a.Kind), t, a)
+	agentLaunch(c.Key(a.Kind), t, m, a)
 }
 
 // agentLaunch is an agent's launch and resume settings, kept on this
 // computer for every server: its commands beside its conversations'
 // folders.
-func agentLaunch(c *ui.Context, t *theme.Tokens, a *Agent) {
+func agentLaunch(c *ui.Context, t *theme.Tokens, m *Model, a *Agent) {
 	tx := locales.In(c.Locale())
 	// The fields left empty show what is used in their place.
 	launch := Agent{Kind: a.Kind}.LaunchCommand()
@@ -296,6 +299,12 @@ func agentLaunch(c *ui.Context, t *theme.Tokens, a *Agent) {
 				text(c, tx.SettingsAgentLaunchScope(), t.Type.Caption, t.Color.TextMuted)
 			})
 			para(c, tx.SettingsAgentsNote(), t.Type.Small, t.Color.TextMuted)
+			ui.Row(c).Gap(theme.Space(1)).AlignItems(ui.Center).Wrap().Children(func() {
+				text(c, tx.SettingsAgentsBaseNote(), t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
+				if widget.Button(c, widget.Ghost, tx.SettingsSubagents(), widget.Compact()).Shrink(0).Clicked() {
+					m.openGroup(setSubagents)
+				}
+			})
 		})
 		ui.Row(c).Gap(theme.Space(10)).AlignItems(ui.Start).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(5)).Children(func() {

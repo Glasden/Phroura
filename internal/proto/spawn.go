@@ -26,6 +26,14 @@ const (
 	MaxSpawnRate        = 16 // starts in a rolling minute
 )
 
+// MaxSpawnSystemBytes bounds agent.launch's system, as encoded for the agent
+// (§6.12, ADR-0018). It goes into argv like tui mode's prompt.
+const MaxSpawnSystemBytes = 64 << 10
+
+// MaxSpawnLineBytes bounds the whole line typed into a child's shell (§6.12): a
+// tty in canonical mode cuts a longer one, and the prefix still runs.
+const MaxSpawnLineBytes = 4095
+
 // MaxSpawnReplyBytes bounds a reply, on stdout and in join --json (§7.7).
 const MaxSpawnReplyBytes = 256 << 10
 
@@ -79,16 +87,23 @@ const (
 const (
 	SpawnCauseRecursion  = "recursion"
 	SpawnCauseUnresolved = "unresolved"
+	SpawnCauseOff        = "off"
 	SpawnLimitAlive      = "alive"
 	SpawnLimitRunning    = "running"
 	SpawnLimitRate       = "rate"
 )
+
+// SpawnOffMessage is the message of cause off (§5.3). The reference skill and
+// agents read it: it says the user turned the feature off, not that they
+// refused this request.
+const SpawnOffMessage = "sub-agents are turned off in the terminal's settings"
 
 // The result directory ~/.phroura/spawn/<id>/ (§6.12), relative to the home.
 const (
 	SpawnDir        = ".phroura/spawn"
 	SpawnMetaFile   = "meta.json"
 	SpawnPromptFile = "prompt.md"
+	SpawnSystemFile = "system.md"
 	SpawnEventsFile = "events.ndjson"
 	SpawnRepliesDir = "replies"
 	SpawnResultFile = "result.md"
@@ -100,6 +115,7 @@ const (
 	SpawnEnvID         = "PHROURA_SPAWN"
 	SpawnEnvPromptFile = "PHROURA_PROMPT_FILE"
 	SpawnEnvResultFile = "PHROURA_RESULT_FILE"
+	SpawnEnvSystemFile = "PHROURA_SYSTEM_FILE"
 )
 
 // The tmux user options of a child's session (§6.5, §6.12).
@@ -107,6 +123,7 @@ const (
 	SpawnOptionID     = "@phroura-spawn"
 	SpawnOptionParent = "@phroura-parent"
 	SpawnOptionName   = "@phroura-name"
+	SpawnOptionPreset = "@phroura-preset"
 )
 
 // SpawnCommand is the helper's hidden command of the line typed into a
@@ -288,6 +305,7 @@ type AgentLaunchParams struct {
 	Mode          string `json:"mode"`
 	Input         string `json:"input"`
 	Prompt        string `json:"prompt"`
+	System        string `json:"system,omitempty"`
 	Parent        string `json:"parent"`
 	ParentCreated string `json:"parentCreated"`
 	ParentName    string `json:"parentName"`
@@ -317,6 +335,10 @@ func (p *AgentLaunchParams) Validate() *Error {
 		return Errorf(CodeInvalidParams, "mode must be exec or tui")
 	case p.Input == "" || !ValidInputLine(p.Input):
 		return Errorf(CodeInvalidParams, "input must be one line without control characters")
+	case len(p.System) > MaxSpawnSystemBytes:
+		return Errorf(CodeInvalidParams, "system must be at most %d bytes", MaxSpawnSystemBytes)
+	case !utf8.ValidString(p.System), strings.ContainsRune(p.System, 0):
+		return Errorf(CodeInvalidParams, "system must be UTF-8 without NUL")
 	case !ValidTmuxSessionID(p.Parent):
 		return Errorf(CodeInvalidParams, "parent is not a tmux session's ID")
 	case p.ParentCreated == "":
@@ -350,6 +372,7 @@ type TmuxSpawn struct {
 	ID     string `json:"id"`
 	Parent string `json:"parent"`
 	Name   string `json:"name"`
+	Preset string `json:"preset,omitempty"`
 	State  string `json:"state"`
 	Reason string `json:"reason,omitempty"`
 }

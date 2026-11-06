@@ -9,40 +9,84 @@ import (
 
 // AgentInfo is the terminal's presentation and command defaults for one kind.
 type AgentInfo struct {
+	Spawn      *SpawnTemplate
 	Kind       string
 	Name       string // brand name, not translated
 	Icon       icons.Name
 	Command    string
 	ResumeArgs string // appended to the launch command, with {id}
-	// ExecCommand is the built-in "exec" preset's headless command, and
-	// ExecResume the one that continues a conversation, with {id}; "" for a
-	// kind without a headless mode (ADR-0016). They read $PHROURA_PROMPT_FILE
-	// and write $PHROURA_RESULT_FILE, and never go through the settings' command.
-	ExecCommand string
-	ExecResume  string
-	Roots       string // default conversation folders, one per line
-	Listed      bool   // a Settings group by default
-	Quick       bool   // a project-row button by default
+	Roots      string // default conversation folders, one per line
+	Listed     bool   // a Settings group by default
+	Quick      bool   // a project-row button by default
 }
+
+// SpawnTemplate is how a kind's structured presets become a command line
+// (ADR-0018). Everything specific to a harness is data here, so that
+// compilePreset has no branch on a kind. spikes/08-preset-flags measured it.
+type SpawnTemplate struct {
+	ExecProgram            string // exec program when Base is empty
+	ExecArgs               string // right after the program, before flags
+	ExecResume             string // after flags, with {id}
+	ExecTail               string // redirections at the end of the line
+	ExecNoSplit            bool   // exec leaves its pane empty
+	Settings               string // flag taking one JSON of settings
+	Model                  string
+	Models                 []string // suggestions; free text is allowed
+	Effort                 string
+	Efforts                []string
+	Permission             string
+	Permissions            []string // never removes the sandbox or approvals
+	TierFast, TierStandard SpawnPiece
+	HideFooter             SpawnPiece
+	HideFooterBlank        bool     // HideFooter empties the line and leaves a blank row
+	System                 string   // whole flag reading $PHROURA_SYSTEM_FILE
+	SystemTOML             bool     // the file holds a TOML string, not bare text
+	SystemKeepsFirst       bool     // resuming keeps the first run's system prompt
+	FastModels             []string // fast only applies to models containing one of these
+	UpgradeModels          []string // prefixes that open a dialog before the first TUI prompt
+	HookBreakers           []string // tokens that leave a TUI child without hook signals
+	Dangerous              []string // tokens that remove the sandbox or approvals
+	RequiredBase           string   // token a TUI Base should keep
+}
+
+// SpawnPiece is one setting: a flag, or a key of the Settings JSON.
+type SpawnPiece struct{ Flag, Setting string }
 
 var agentInfos = []AgentInfo{
 	// ~/.claude-profiles/*: an account switcher's slots (ADR-0006). A folder
 	// hooks would tell of only once an agent there reports its state, and
 	// each slot's projects would be missing from the left column till then.
-	{Kind: proto.AgentClaude, Name: "Claude Code", Icon: icons.Claude, Command: "claude",
-		// JSON tells an interrupted run from a good one (protocol §6.12); a
-		// Ctrl+C makes `claude -p` exit 0.
-		ExecCommand: `claude -p --output-format json < "$PHROURA_PROMPT_FILE" > "$PHROURA_RESULT_FILE"`,
-		ExecResume:  `claude -p --output-format json --resume {id} < "$PHROURA_PROMPT_FILE" > "$PHROURA_RESULT_FILE"`,
-		ResumeArgs:  "--resume {id}", Roots: "~/.claude\n~/.claude-profiles/*", Listed: true, Quick: true},
+	{Spawn: &SpawnTemplate{
+		ExecProgram: "claude", ExecArgs: "-p --output-format json", ExecResume: "--resume {id}",
+		ExecTail: `< "$PHROURA_PROMPT_FILE" > "$PHROURA_RESULT_FILE"`, ExecNoSplit: true,
+		Settings: "--settings", Model: "--model %s",
+		Models: []string{"opus", "sonnet", "haiku", "fable", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1"},
+		Effort: "--effort %s", Efforts: []string{"low", "medium", "high", "xhigh", "max"},
+		Permission: "--permission-mode %s", Permissions: []string{"manual", "acceptEdits", "auto", "dontAsk", "plan"},
+		TierFast: SpawnPiece{Setting: `"fastMode":true`}, TierStandard: SpawnPiece{Setting: `"fastMode":false`},
+		HideFooter: SpawnPiece{Setting: `"statusLine":{"type":"command","command":"true"}`}, HideFooterBlank: true,
+		System: `--append-system-prompt "$(cat "$PHROURA_SYSTEM_FILE")"`, SystemKeepsFirst: true,
+		FastModels:   []string{"opus"},
+		HookBreakers: []string{"--bare", "--safe-mode", "--setting-sources", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_SIMPLE", "disableAllHooks"},
+		Dangerous:    []string{"--dangerously-skip-permissions", "bypassPermissions"},
+	}, Kind: proto.AgentClaude, Name: "Claude Code", Icon: icons.Claude, Command: "claude",
+		ResumeArgs: "--resume {id}", Roots: "~/.claude\n~/.claude-profiles/*", Listed: true, Quick: true},
 	// --no-daemon: Codex's shared daemon gives hooks and the agent's commands
 	// the first TUI's pane (spikes/04-codex-hooks), so Phroura starts it alone.
-	{Kind: proto.AgentCodex, Name: "Codex", Icon: icons.OpenAI, Command: "codex --no-daemon",
-		// --skip-git-repo-check: without it exec fails outside a repository,
-		// trusted or not (spikes/07-spawn).
-		ExecCommand: `codex exec --skip-git-repo-check -o "$PHROURA_RESULT_FILE" - < "$PHROURA_PROMPT_FILE"`,
-		ExecResume:  `codex exec --skip-git-repo-check resume {id} -o "$PHROURA_RESULT_FILE" - < "$PHROURA_PROMPT_FILE"`,
-		ResumeArgs:  "resume {id}", Roots: "~/.codex", Listed: true, Quick: true},
+	{Spawn: &SpawnTemplate{
+		ExecProgram: "codex", ExecArgs: "exec --skip-git-repo-check", ExecResume: "resume {id}",
+		ExecTail: `-o "$PHROURA_RESULT_FILE" - < "$PHROURA_PROMPT_FILE"`,
+		Model:    "-m %s", Models: []string{"gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol"},
+		Effort: `-c 'model_reasoning_effort="%s"'`, Efforts: []string{"low", "medium", "high", "xhigh", "max"},
+		Permission: "--sandbox %s", Permissions: []string{"read-only", "workspace-write"},
+		TierFast: SpawnPiece{Flag: `-c 'service_tier="priority"'`}, TierStandard: SpawnPiece{Flag: `-c 'service_tier="default"'`},
+		HideFooter: SpawnPiece{Flag: `-c 'tui.status_line=[]'`},
+		System:     `-c developer_instructions="$(cat "$PHROURA_SYSTEM_FILE")"`, SystemTOML: true,
+		UpgradeModels: []string{"gpt-5.5", "gpt-5.6-"},
+		HookBreakers:  []string{"--disable", "notify=", "--ignore-user-config", "--ignore-rules", "--ephemeral", "CODEX_HOME"},
+		Dangerous:     []string{"--yolo", "--dangerously-bypass-approvals-and-sandbox", "danger-full-access"}, RequiredBase: "--no-daemon",
+	}, Kind: proto.AgentCodex, Name: "Codex", Icon: icons.OpenAI, Command: "codex --no-daemon",
+		ResumeArgs: "resume {id}", Roots: "~/.codex", Listed: true, Quick: true},
 	{Kind: proto.AgentGemini, Name: "Gemini CLI", Icon: icons.Bot},
 	{Kind: proto.AgentPi, Name: "pi", Icon: icons.PiAgent, Command: "pi", ResumeArgs: "--session {id}", Roots: "~/.pi/agent", Listed: true},
 }

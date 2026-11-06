@@ -103,8 +103,9 @@ type Event struct {
 // failed, never a prompt or a command.
 type SpawnEvent struct {
 	Started []string
-	// Children are those of Started; Parent is the tmux id of the session that asked
-	// and ParentName its name, for the terminal's layout (ADR-0017).
+	// Children are the successfully started children eligible for automatic splits
+	// (NoSplit is false). Started includes all successes. Parent is the caller's
+	// tmux id and ParentName its name, for the terminal's layout (ADR-0017).
 	Children           []proto.SpawnedChild
 	Parent, ParentName string
 	Failed             int

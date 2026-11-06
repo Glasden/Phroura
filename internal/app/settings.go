@@ -1,6 +1,7 @@
 package app
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -44,6 +45,32 @@ func defaultSettings() view.Settings {
 
 func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 	s := defaultSettings()
+	sub := v.Subagents
+	s.Subagents = view.Subagents{
+		Off: sub.Enabled.Present && !sub.Enabled.V, Visibility: maps.Clone(sub.Visibility),
+		HideFooter: maps.Clone(sub.HideFooter), SystemPrompt: sub.SystemPrompt.V,
+	}
+	for kind, visible := range s.Subagents.Visibility {
+		s.Subagents.Visibility[kind] = slices.Clone(visible)
+	}
+	if sub.MaxRunning.Present && sub.MaxRunning.V >= 1 && sub.MaxRunning.V <= 8 {
+		s.Subagents.MaxRunning = sub.MaxRunning.V
+	}
+	switch sub.AutoClose.V {
+	case "5m":
+		s.Subagents.AutoClose = 5 * time.Minute
+	case "15m":
+		s.Subagents.AutoClose = 15 * time.Minute
+	case "60m":
+		s.Subagents.AutoClose = time.Hour
+	}
+	for _, p := range v.Presets {
+		s.Subagents.Presets = append(s.Subagents.Presets, view.Preset{
+			Name: p.Name, Kind: p.Kind, Mode: p.Mode, Command: p.Command, Resume: p.Resume,
+			Description: p.Description, Level: p.Level, Base: p.Base, Model: p.Model, Effort: p.Effort,
+			Tier: p.Tier, Permission: p.Permission, System: p.System, Args: p.Args, Disabled: p.Disabled, Split: p.Split, Origin: p.Origin,
+		})
+	}
 	for _, b := range []struct {
 		saved localsettings.Value[bool]
 		dst   *bool
@@ -185,6 +212,44 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 		p.LineHeight = override(settingsLineHeights[s.LineHeight], settingsLineHeights[view.DefaultLineHeight])
 	}
 	v := localsettings.Snapshot{Appearance: p, Agents: map[string]localsettings.Agent{}}
+	v.Presets = []localsettings.SpawnPreset{}
+	sub := s.Subagents
+	for _, p := range sub.Presets {
+		v.Presets = append(v.Presets, localsettings.SpawnPreset{
+			Name: p.Name, Kind: p.Kind, Mode: p.Mode, Command: p.Command, Resume: p.Resume,
+			Description: p.Description, Level: p.Level, Base: p.Base, Model: p.Model, Effort: p.Effort,
+			Tier: p.Tier, Permission: p.Permission, System: p.System, Args: p.Args, Disabled: p.Disabled, Split: p.Split, Origin: p.Origin,
+		})
+	}
+	if sub.Off {
+		v.Subagents.Enabled = localsettings.Of(false)
+	}
+	v.Subagents.SystemPrompt = override(sub.SystemPrompt, "")
+	if sub.MaxRunning != 0 && sub.MaxRunning != 8 {
+		v.Subagents.MaxRunning = localsettings.Of(sub.MaxRunning)
+	}
+	switch sub.AutoClose {
+	case 5 * time.Minute:
+		v.Subagents.AutoClose = localsettings.Of("5m")
+	case 15 * time.Minute:
+		v.Subagents.AutoClose = localsettings.Of("15m")
+	case time.Hour:
+		v.Subagents.AutoClose = localsettings.Of("60m")
+	}
+	if len(sub.Visibility) > 0 {
+		v.Subagents.Visibility = maps.Clone(sub.Visibility)
+		for kind, visible := range v.Subagents.Visibility {
+			v.Subagents.Visibility[kind] = slices.Clone(visible)
+		}
+	}
+	for kind, hidden := range sub.HideFooter {
+		if hidden {
+			if v.Subagents.HideFooter == nil {
+				v.Subagents.HideFooter = map[string]bool{}
+			}
+			v.Subagents.HideFooter[kind] = true
+		}
+	}
 	v.Terminal = localsettings.Terminal{HoverHints: override(s.HoverHints, true)}
 	v.Preview = localsettings.Preview{AutoBrowse: override(s.AutoBrowse, true), AutoChanges: override(s.AutoChanges, true), Wrap: override(s.PreviewWrap, false), AutoZoomImage: override(s.AutoZoomImage, false)}
 	if s.Cursor >= 0 && s.Cursor < len(settingsCursors) {
@@ -305,11 +370,17 @@ func (a *App) syncSettings() {
 			}
 		}
 		a.permissions.SetLevels(levels)
+		for id, card := range a.permissionCards {
+			if a.permissions.Level(card.request.Method, chana.Situation{}) == chana.Disabled {
+				a.resolveCard(id, card.connection, card.request.End(chana.EndMethodDisabled), false)
+			}
+		}
 		a.appliedPermissions = slices.Clone(a.m.Settings.Permissions)
 	}
 	a.syncGrants()
 	a.syncPortSettings()
 	a.syncTunnelSettings()
+	a.syncSpawnExpiry()
 }
 
 func (a *App) syncGrants() {

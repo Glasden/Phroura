@@ -1,6 +1,8 @@
 package view
 
 import (
+	"cmp"
+
 	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/panes"
@@ -352,7 +354,7 @@ func stackStrip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 		for i, name := range s.members {
 			st, _ := m.session(name)
 			tabs[i] = widget.Tab{
-				Title:    textsafe.Line(name, 64),
+				Title:    m.tabTitle(name),
 				Pending:  st.State == widget.SessionPending || st.State == widget.SessionWaiting,
 				Closable: true,
 				Movable:  true,
@@ -569,6 +571,12 @@ func (m *Model) textWidth(t *theme.Tokens, text string, style theme.TextStyle) f
 	return w
 }
 
+// tabTitle is a session's tab's title (§9.12): what its row shows, shorter.
+func (m *Model) tabTitle(name string) string {
+	st, _ := m.session(name)
+	return textsafe.Line(cmp.Or(st.Title, st.Child, name), 24)
+}
+
 // tabsFit says whether a stack's tabs show as icons (§2.3), as their titles do
 // not fit its bar or it shows its members in the body, and how much of the bar
 // they leave. It asks of each tab what it could take at most, with a status dot
@@ -586,7 +594,7 @@ func (m *Model) tabsFit(t *theme.Tokens, s stackPane) (compact bool, left float3
 	tabGap, closeButton := theme.Space(1.5), t.Height.Control-2*theme.Space(1.25)
 	want := list
 	for _, name := range s.members {
-		want += theme.Space(2.5) + dot + tabGap + m.textWidth(t, textsafe.Line(name, 64), t.Type.Label) + tabGap + closeButton + theme.Space(1)
+		want += theme.Space(2.5) + dot + tabGap + m.textWidth(t, m.tabTitle(name), t.Type.Label) + tabGap + closeButton + theme.Space(1)
 	}
 	if want <= room && s.view == panes.ViewTabs {
 		return false, room - want

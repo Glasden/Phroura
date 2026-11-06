@@ -237,6 +237,8 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 		delete(a.creating, ts.Name)
 	}
 	a.regroup()
+	a.notifySpawnNoSignal()
+	a.syncSpawnExpiry()
 	a.AfterFrame()
 }
 
@@ -397,6 +399,24 @@ func (a *App) replacedSession(name string, sent tmuxIdentity, known bool) bool {
 	return known && ok && current != sent
 }
 
+// markClosing and closed count the closes on their way, as the reply of one from
+// an earlier connection must not take the mark of one the user has made since.
+// UI thread.
+func (a *App) markClosing(name string) {
+	if a.closing == nil {
+		a.closing = map[string]int{}
+	}
+	a.closing[name]++
+}
+
+func (a *App) closed(name string) {
+	if a.closing[name] > 1 {
+		a.closing[name]--
+	} else {
+		delete(a.closing, name)
+	}
+}
+
 // closeSession ends the session named name, which the user confirmed
 // (DESIGN §9.13), and takes it out of the window once it is gone. UI
 // thread.
@@ -411,10 +431,7 @@ func (a *App) closeSession(name string) {
 	serve := c.serveClient()
 	// The snapshot without it may come before the reply: closed on
 	// purpose, it is not resumable (DESIGN §9.2).
-	if a.closing == nil {
-		a.closing = map[string]bool{}
-	}
-	a.closing[name] = true
+	a.markClosing(name)
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, sessionCallTimeout)
 		defer cancel()
@@ -429,7 +446,7 @@ func (a *App) closeSession(name string) {
 		a.o.Platform.Post(func() {
 			// Either way the snapshot no longer needs telling: a session
 			// gone is out of a.tmux after dropSession.
-			delete(a.closing, name)
+			a.closed(name)
 			switch {
 			case !a.live(c):
 			case !gone:

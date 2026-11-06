@@ -439,6 +439,16 @@ func (c *Client) KillSession(ctx context.Context, name string) error {
 	return call(ctx, conn, proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: name}, nil)
 }
 
+// KillSessionIdentity ends the session with this ID and creation time, from a
+// snapshot, whatever holds its name now.
+func (c *Client) KillSessionIdentity(ctx context.Context, name, id, created string) error {
+	conn, err := c.current()
+	if err != nil {
+		return err
+	}
+	return call(ctx, conn, proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: name, ID: id, Created: created}, nil)
+}
+
 // RenameSession renames a session. Its error semantics match NewSession.
 func (c *Client) RenameSession(ctx context.Context, name, newName string) error {
 	conn, err := c.current()

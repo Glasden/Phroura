@@ -11818,20 +11818,6 @@ func (msgs Messages) SettingsPermStatus() string {
 	return Catalog.Format(msgs.locale, "settingsPermStatus", nil)
 }
 
-// SettingsPermAgents says "Sub-agents"
-// in the language the app shows.
-//
-// Settings, Agent permissions: group of methods.
-func SettingsPermAgents() string { return In(i18n.Locale()).SettingsPermAgents() }
-
-// SettingsPermAgents says "Sub-agents"
-// in the language of msgs.
-//
-// Settings, Agent permissions: group of methods.
-func (msgs Messages) SettingsPermAgents() string {
-	return Catalog.Format(msgs.locale, "settingsPermAgents", nil)
-}
-
 // SettingsPermPreviewOpen says "Open a web page in the right island"
 // in the language the app shows.
 //
@@ -11844,34 +11830,6 @@ func SettingsPermPreviewOpen() string { return In(i18n.Locale()).SettingsPermPre
 // Settings, Agent permissions: what preview.open does.
 func (msgs Messages) SettingsPermPreviewOpen() string {
 	return Catalog.Format(msgs.locale, "settingsPermPreviewOpen", nil)
-}
-
-// SettingsPermSpawn says "Start a sub-agent in a session on the server"
-// in the language the app shows.
-//
-// Settings, Agent permissions: what agent.spawn does.
-func SettingsPermSpawn() string { return In(i18n.Locale()).SettingsPermSpawn() }
-
-// SettingsPermSpawn says "Start a sub-agent in a session on the server"
-// in the language of msgs.
-//
-// Settings, Agent permissions: what agent.spawn does.
-func (msgs Messages) SettingsPermSpawn() string {
-	return Catalog.Format(msgs.locale, "settingsPermSpawn", nil)
-}
-
-// SettingsPermPresets says "List the start presets, without their commands"
-// in the language the app shows.
-//
-// Settings, Agent permissions: what agent.presets does.
-func SettingsPermPresets() string { return In(i18n.Locale()).SettingsPermPresets() }
-
-// SettingsPermPresets says "List the start presets, without their commands"
-// in the language of msgs.
-//
-// Settings, Agent permissions: what agent.presets does.
-func (msgs Messages) SettingsPermPresets() string {
-	return Catalog.Format(msgs.locale, "settingsPermPresets", nil)
 }
 
 // SettingsPermScreenshot says "Take a screenshot of a preview"
@@ -13450,4 +13408,1650 @@ func NoticeImageCopyFailed() string { return In(i18n.Locale()).NoticeImageCopyFa
 // Toast: copying an image to the clipboard failed.
 func (msgs Messages) NoticeImageCopyFailed() string {
 	return Catalog.Format(msgs.locale, "noticeImageCopyFailed", nil)
+}
+
+// SettingsSubagents says "Sub-agents"
+// in the language the app shows.
+//
+// Settings group.
+func SettingsSubagents() string { return In(i18n.Locale()).SettingsSubagents() }
+
+// SettingsSubagents says "Sub-agents"
+// in the language of msgs.
+//
+// Settings group.
+func (msgs Messages) SettingsSubagents() string {
+	return Catalog.Format(msgs.locale, "settingsSubagents", nil)
+}
+
+// SettingsSubMaster says "Let agents spawn sub-agents"
+// in the language the app shows.
+//
+// Settings, Sub-agents: the main switch's title.
+func SettingsSubMaster() string { return In(i18n.Locale()).SettingsSubMaster() }
+
+// SettingsSubMaster says "Let agents spawn sub-agents"
+// in the language of msgs.
+//
+// Settings, Sub-agents: the main switch's title.
+func (msgs Messages) SettingsSubMaster() string {
+	return Catalog.Format(msgs.locale, "settingsSubMaster", nil)
+}
+
+// SettingsSubMasterNote says "An agent in a session can start other agents with the presets below, each in a session you can watch and step into."
+// in the language the app shows.
+//
+// Settings, Sub-agents: under the main switch's title.
+func SettingsSubMasterNote() string { return In(i18n.Locale()).SettingsSubMasterNote() }
+
+// SettingsSubMasterNote says "An agent in a session can start other agents with the presets below, each in a session you can watch and step into."
+// in the language of msgs.
+//
+// Settings, Sub-agents: under the main switch's title.
+func (msgs Messages) SettingsSubMasterNote() string {
+	return Catalog.Format(msgs.locale, "settingsSubMasterNote", nil)
+}
+
+// SettingsSubOffNote1 says "Agents can no longer spawn. Sub-agents already running carry on, and join and close still work."
+// in the language the app shows.
+//
+// Settings, Sub-agents: main switch off. join and close are commands, not
+// translated.
+func SettingsSubOffNote1() string { return In(i18n.Locale()).SettingsSubOffNote1() }
+
+// SettingsSubOffNote1 says "Agents can no longer spawn. Sub-agents already running carry on, and join and close still work."
+// in the language of msgs.
+//
+// Settings, Sub-agents: main switch off. join and close are commands, not
+// translated.
+func (msgs Messages) SettingsSubOffNote1() string {
+	return Catalog.Format(msgs.locale, "settingsSubOffNote1", nil)
+}
+
+// SettingsSubOffNote2 says "A delegate skill stays in the agent's context: it stops at its first step when it sees this is off, and costs only it…"
+// in the language the app shows.
+//
+// Settings, Sub-agents: main switch off.
+func SettingsSubOffNote2() string { return In(i18n.Locale()).SettingsSubOffNote2() }
+
+// SettingsSubOffNote2 says "A delegate skill stays in the agent's context: it stops at its first step when it sees this is off, and costs only it…"
+// in the language of msgs.
+//
+// Settings, Sub-agents: main switch off.
+func (msgs Messages) SettingsSubOffNote2() string {
+	return Catalog.Format(msgs.locale, "settingsSubOffNote2", nil)
+}
+
+// SettingsSubOffBadge says "Main switch off, not in effect now"
+// in the language the app shows.
+//
+// Settings, Sub-agents: at the end of a section's heading while the main
+// switch is off.
+func SettingsSubOffBadge() string { return In(i18n.Locale()).SettingsSubOffBadge() }
+
+// SettingsSubOffBadge says "Main switch off, not in effect now"
+// in the language of msgs.
+//
+// Settings, Sub-agents: at the end of a section's heading while the main
+// switch is off.
+func (msgs Messages) SettingsSubOffBadge() string {
+	return Catalog.Format(msgs.locale, "settingsSubOffBadge", nil)
+}
+
+// SettingsSubStatCount says "{n} of {total}"
+// in the language the app shows.
+//
+// Settings, Sub-agents: presets in use, of all there are.
+func SettingsSubStatCount(n int, total int) string {
+	return In(i18n.Locale()).SettingsSubStatCount(n, total)
+}
+
+// SettingsSubStatCount says "{n} of {total}"
+// in the language of msgs.
+//
+// Settings, Sub-agents: presets in use, of all there are.
+func (msgs Messages) SettingsSubStatCount(n int, total int) string {
+	return Catalog.Format(msgs.locale, "settingsSubStatCount", map[string]any{"n": n, "total": total})
+}
+
+// SettingsSubStatPresets says "Presets available"
+// in the language the app shows.
+//
+// Settings, Sub-agents: under the number of presets in use.
+func SettingsSubStatPresets() string { return In(i18n.Locale()).SettingsSubStatPresets() }
+
+// SettingsSubStatPresets says "Presets available"
+// in the language of msgs.
+//
+// Settings, Sub-agents: under the number of presets in use.
+func (msgs Messages) SettingsSubStatPresets() string {
+	return Catalog.Format(msgs.locale, "settingsSubStatPresets", nil)
+}
+
+// SettingsSubStatRunning says "Running at once, at most"
+// in the language the app shows.
+//
+// Settings, Sub-agents: under the limit of children running.
+func SettingsSubStatRunning() string { return In(i18n.Locale()).SettingsSubStatRunning() }
+
+// SettingsSubStatRunning says "Running at once, at most"
+// in the language of msgs.
+//
+// Settings, Sub-agents: under the limit of children running.
+func (msgs Messages) SettingsSubStatRunning() string {
+	return Catalog.Format(msgs.locale, "settingsSubStatRunning", nil)
+}
+
+// SettingsSubStatLevel says "Confirmation to spawn"
+// in the language the app shows.
+//
+// Settings, Sub-agents: under agent.spawn's level.
+func SettingsSubStatLevel() string { return In(i18n.Locale()).SettingsSubStatLevel() }
+
+// SettingsSubStatLevel says "Confirmation to spawn"
+// in the language of msgs.
+//
+// Settings, Sub-agents: under agent.spawn's level.
+func (msgs Messages) SettingsSubStatLevel() string {
+	return Catalog.Format(msgs.locale, "settingsSubStatLevel", nil)
+}
+
+// SettingsSubPresets says "Presets"
+// in the language the app shows.
+//
+// Settings, Sub-agents: section heading.
+func SettingsSubPresets() string { return In(i18n.Locale()).SettingsSubPresets() }
+
+// SettingsSubPresets says "Presets"
+// in the language of msgs.
+//
+// Settings, Sub-agents: section heading.
+func (msgs Messages) SettingsSubPresets() string {
+	return Catalog.Format(msgs.locale, "settingsSubPresets", nil)
+}
+
+// SettingsSubPresetsNote says "Agents can only choose among these, and the commands come from this computer."
+// in the language the app shows.
+//
+// Settings, Sub-agents: under Presets.
+func SettingsSubPresetsNote() string { return In(i18n.Locale()).SettingsSubPresetsNote() }
+
+// SettingsSubPresetsNote says "Agents can only choose among these, and the commands come from this computer."
+// in the language of msgs.
+//
+// Settings, Sub-agents: under Presets.
+func (msgs Messages) SettingsSubPresetsNote() string {
+	return Catalog.Format(msgs.locale, "settingsSubPresetsNote", nil)
+}
+
+// SettingsSubModeTUI says "Interface"
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's mode, running the agent's own interface.
+func SettingsSubModeTUI() string { return In(i18n.Locale()).SettingsSubModeTUI() }
+
+// SettingsSubModeTUI says "Interface"
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's mode, running the agent's own interface.
+func (msgs Messages) SettingsSubModeTUI() string {
+	return Catalog.Format(msgs.locale, "settingsSubModeTUI", nil)
+}
+
+// SettingsSubModeExec says "Headless"
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's mode, running the agent headless.
+func SettingsSubModeExec() string { return In(i18n.Locale()).SettingsSubModeExec() }
+
+// SettingsSubModeExec says "Headless"
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's mode, running the agent headless.
+func (msgs Messages) SettingsSubModeExec() string {
+	return Catalog.Format(msgs.locale, "settingsSubModeExec", nil)
+}
+
+// SettingsSubBuiltin says "Built-in"
+// in the language the app shows.
+//
+// Settings, Sub-agents: tag of a preset Phroura comes with.
+func SettingsSubBuiltin() string { return In(i18n.Locale()).SettingsSubBuiltin() }
+
+// SettingsSubBuiltin says "Built-in"
+// in the language of msgs.
+//
+// Settings, Sub-agents: tag of a preset Phroura comes with.
+func (msgs Messages) SettingsSubBuiltin() string {
+	return Catalog.Format(msgs.locale, "settingsSubBuiltin", nil)
+}
+
+// SettingsSubRaw says "Custom command"
+// in the language the app shows.
+//
+// Settings, Sub-agents: tag of a preset with a hand-written command.
+func SettingsSubRaw() string { return In(i18n.Locale()).SettingsSubRaw() }
+
+// SettingsSubRaw says "Custom command"
+// in the language of msgs.
+//
+// Settings, Sub-agents: tag of a preset with a hand-written command.
+func (msgs Messages) SettingsSubRaw() string {
+	return Catalog.Format(msgs.locale, "settingsSubRaw", nil)
+}
+
+// SettingsSubModified says "Modified"
+// in the language the app shows.
+//
+// Settings, Sub-agents: tag of a built-in preset the user changed.
+func SettingsSubModified() string { return In(i18n.Locale()).SettingsSubModified() }
+
+// SettingsSubModified says "Modified"
+// in the language of msgs.
+//
+// Settings, Sub-agents: tag of a built-in preset the user changed.
+func (msgs Messages) SettingsSubModified() string {
+	return Catalog.Format(msgs.locale, "settingsSubModified", nil)
+}
+
+// SettingsSubNoDescription says "No description: agents see only its name"
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's second line while it has no description.
+func SettingsSubNoDescription() string { return In(i18n.Locale()).SettingsSubNoDescription() }
+
+// SettingsSubNoDescription says "No description: agents see only its name"
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's second line while it has no description.
+func (msgs Messages) SettingsSubNoDescription() string {
+	return Catalog.Format(msgs.locale, "settingsSubNoDescription", nil)
+}
+
+// SettingsSubFollowConfig says "Follows the configuration on the server"
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's summary, and the model field's
+// placeholder, while nothing is set.
+func SettingsSubFollowConfig() string { return In(i18n.Locale()).SettingsSubFollowConfig() }
+
+// SettingsSubFollowConfig says "Follows the configuration on the server"
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's summary, and the model field's
+// placeholder, while nothing is set.
+func (msgs Messages) SettingsSubFollowConfig() string {
+	return Catalog.Format(msgs.locale, "settingsSubFollowConfig", nil)
+}
+
+// SettingsSubEditFor says "Edit {name}"
+// in the language the app shows.
+//
+// Settings, Sub-agents: names the button opening a preset.
+func SettingsSubEditFor(name string) string { return In(i18n.Locale()).SettingsSubEditFor(name) }
+
+// SettingsSubEditFor says "Edit {name}"
+// in the language of msgs.
+//
+// Settings, Sub-agents: names the button opening a preset.
+func (msgs Messages) SettingsSubEditFor(name string) string {
+	return Catalog.Format(msgs.locale, "settingsSubEditFor", map[string]any{"name": name})
+}
+
+// SettingsSubEnableFor says "Enable {name}"
+// in the language the app shows.
+//
+// Settings, Sub-agents: names a preset's switch.
+func SettingsSubEnableFor(name string) string { return In(i18n.Locale()).SettingsSubEnableFor(name) }
+
+// SettingsSubEnableFor says "Enable {name}"
+// in the language of msgs.
+//
+// Settings, Sub-agents: names a preset's switch.
+func (msgs Messages) SettingsSubEnableFor(name string) string {
+	return Catalog.Format(msgs.locale, "settingsSubEnableFor", map[string]any{"name": name})
+}
+
+// SettingsSubNew says "New preset"
+// in the language the app shows.
+//
+// Settings, Sub-agents: button under the list.
+func SettingsSubNew() string { return In(i18n.Locale()).SettingsSubNew() }
+
+// SettingsSubNew says "New preset"
+// in the language of msgs.
+//
+// Settings, Sub-agents: button under the list.
+func (msgs Messages) SettingsSubNew() string {
+	return Catalog.Format(msgs.locale, "settingsSubNew", nil)
+}
+
+// SettingsSubName says "Name"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: field.
+func SettingsSubName() string { return In(i18n.Locale()).SettingsSubName() }
+
+// SettingsSubName says "Name"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: field.
+func (msgs Messages) SettingsSubName() string {
+	return Catalog.Format(msgs.locale, "settingsSubName", nil)
+}
+
+// SettingsSubMode says "Mode"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: field.
+func SettingsSubMode() string { return In(i18n.Locale()).SettingsSubMode() }
+
+// SettingsSubMode says "Mode"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: field.
+func (msgs Messages) SettingsSubMode() string {
+	return Catalog.Format(msgs.locale, "settingsSubMode", nil)
+}
+
+// SettingsSubDescription says "When to use it"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: field.
+func SettingsSubDescription() string { return In(i18n.Locale()).SettingsSubDescription() }
+
+// SettingsSubDescription says "When to use it"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: field.
+func (msgs Messages) SettingsSubDescription() string {
+	return Catalog.Format(msgs.locale, "settingsSubDescription", nil)
+}
+
+// SettingsSubDescriptionNote says "Agents read this to decide when to pick this preset. Up to 200 characters."
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: under When to use it.
+func SettingsSubDescriptionNote() string { return In(i18n.Locale()).SettingsSubDescriptionNote() }
+
+// SettingsSubDescriptionNote says "Agents read this to decide when to pick this preset. Up to 200 characters."
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: under When to use it.
+func (msgs Messages) SettingsSubDescriptionNote() string {
+	return Catalog.Format(msgs.locale, "settingsSubDescriptionNote", nil)
+}
+
+// SettingsSubModel says "Model"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: field.
+func SettingsSubModel() string { return In(i18n.Locale()).SettingsSubModel() }
+
+// SettingsSubModel says "Model"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: field.
+func (msgs Messages) SettingsSubModel() string {
+	return Catalog.Format(msgs.locale, "settingsSubModel", nil)
+}
+
+// SettingsSubModelSuggest says "Common models"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: names the button listing models.
+func SettingsSubModelSuggest() string { return In(i18n.Locale()).SettingsSubModelSuggest() }
+
+// SettingsSubModelSuggest says "Common models"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: names the button listing models.
+func (msgs Messages) SettingsSubModelSuggest() string {
+	return Catalog.Format(msgs.locale, "settingsSubModelSuggest", nil)
+}
+
+// SettingsSubEffort says "Thinking effort"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: field.
+func SettingsSubEffort() string { return In(i18n.Locale()).SettingsSubEffort() }
+
+// SettingsSubEffort says "Thinking effort"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: field.
+func (msgs Messages) SettingsSubEffort() string {
+	return Catalog.Format(msgs.locale, "settingsSubEffort", nil)
+}
+
+// SettingsSubFollow says "Follow the configuration"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: first choice of a dropdown.
+func SettingsSubFollow() string { return In(i18n.Locale()).SettingsSubFollow() }
+
+// SettingsSubFollow says "Follow the configuration"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: first choice of a dropdown.
+func (msgs Messages) SettingsSubFollow() string {
+	return Catalog.Format(msgs.locale, "settingsSubFollow", nil)
+}
+
+// SettingsSubTier says "Service tier"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: field.
+func SettingsSubTier() string { return In(i18n.Locale()).SettingsSubTier() }
+
+// SettingsSubTier says "Service tier"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: field.
+func (msgs Messages) SettingsSubTier() string {
+	return Catalog.Format(msgs.locale, "settingsSubTier", nil)
+}
+
+// SettingsSubTierFollow says "Follow"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: a service tier.
+func SettingsSubTierFollow() string { return In(i18n.Locale()).SettingsSubTierFollow() }
+
+// SettingsSubTierFollow says "Follow"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: a service tier.
+func (msgs Messages) SettingsSubTierFollow() string {
+	return Catalog.Format(msgs.locale, "settingsSubTierFollow", nil)
+}
+
+// SettingsSubTierStandard says "Standard"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: a service tier.
+func SettingsSubTierStandard() string { return In(i18n.Locale()).SettingsSubTierStandard() }
+
+// SettingsSubTierStandard says "Standard"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: a service tier.
+func (msgs Messages) SettingsSubTierStandard() string {
+	return Catalog.Format(msgs.locale, "settingsSubTierStandard", nil)
+}
+
+// SettingsSubTierFast says "Fast"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: a service tier.
+func SettingsSubTierFast() string { return In(i18n.Locale()).SettingsSubTierFast() }
+
+// SettingsSubTierFast says "Fast"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: a service tier.
+func (msgs Messages) SettingsSubTierFast() string {
+	return Catalog.Format(msgs.locale, "settingsSubTierFast", nil)
+}
+
+// SettingsSubTierNote says "Fast adds {piece} to the command."
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: under Service tier. piece is part
+// of a command line.
+func SettingsSubTierNote(piece string) string { return In(i18n.Locale()).SettingsSubTierNote(piece) }
+
+// SettingsSubTierNote says "Fast adds {piece} to the command."
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: under Service tier. piece is part
+// of a command line.
+func (msgs Messages) SettingsSubTierNote(piece string) string {
+	return Catalog.Format(msgs.locale, "settingsSubTierNote", map[string]any{"piece": piece})
+}
+
+// SettingsSubTierModels says "Fast adds {piece} to the command, and only takes effect on models with {models} in their names."
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: under Service tier, for an agent
+// whose fast mode is limited to some models. piece is part of a command
+// line.
+func SettingsSubTierModels(piece string, models string) string {
+	return In(i18n.Locale()).SettingsSubTierModels(piece, models)
+}
+
+// SettingsSubTierModels says "Fast adds {piece} to the command, and only takes effect on models with {models} in their names."
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: under Service tier, for an agent
+// whose fast mode is limited to some models. piece is part of a command
+// line.
+func (msgs Messages) SettingsSubTierModels(piece string, models string) string {
+	return Catalog.Format(msgs.locale, "settingsSubTierModels", map[string]any{"piece": piece, "models": models})
+}
+
+// SettingsSubPermission says "Permissions"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: field.
+func SettingsSubPermission() string { return In(i18n.Locale()).SettingsSubPermission() }
+
+// SettingsSubPermission says "Permissions"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: field.
+func (msgs Messages) SettingsSubPermission() string {
+	return Catalog.Format(msgs.locale, "settingsSubPermission", nil)
+}
+
+// SettingsSubPermissionNote says "The child's own permissions, which have nothing to do with whether a card shows."
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: under Permissions.
+func SettingsSubPermissionNote() string { return In(i18n.Locale()).SettingsSubPermissionNote() }
+
+// SettingsSubPermissionNote says "The child's own permissions, which have nothing to do with whether a card shows."
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: under Permissions.
+func (msgs Messages) SettingsSubPermissionNote() string {
+	return Catalog.Format(msgs.locale, "settingsSubPermissionNote", nil)
+}
+
+// SettingsSubConfirm says "Confirmation"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: field.
+func SettingsSubConfirm() string { return In(i18n.Locale()).SettingsSubConfirm() }
+
+// SettingsSubConfirm says "Confirmation"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: field.
+func (msgs Messages) SettingsSubConfirm() string {
+	return Catalog.Format(msgs.locale, "settingsSubConfirm", nil)
+}
+
+// SettingsSubConfirmFollow says "Follow the method"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: a level, agent.spawn's.
+func SettingsSubConfirmFollow() string { return In(i18n.Locale()).SettingsSubConfirmFollow() }
+
+// SettingsSubConfirmFollow says "Follow the method"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: a level, agent.spawn's.
+func (msgs Messages) SettingsSubConfirmFollow() string {
+	return Catalog.Format(msgs.locale, "settingsSubConfirmFollow", nil)
+}
+
+// SettingsSubConfirmNote says "Always asks when the folder is outside the calling session's repository."
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: under Confirmation.
+func SettingsSubConfirmNote() string { return In(i18n.Locale()).SettingsSubConfirmNote() }
+
+// SettingsSubConfirmNote says "Always asks when the folder is outside the calling session's repository."
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: under Confirmation.
+func (msgs Messages) SettingsSubConfirmNote() string {
+	return Catalog.Format(msgs.locale, "settingsSubConfirmNote", nil)
+}
+
+// SettingsSubSplit says "Auto split"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: field.
+func SettingsSubSplit() string { return In(i18n.Locale()).SettingsSubSplit() }
+
+// SettingsSubSplit says "Auto split"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: field.
+func (msgs Messages) SettingsSubSplit() string {
+	return Catalog.Format(msgs.locale, "settingsSubSplit", nil)
+}
+
+// SettingsSubSplitFollow says "Follow the preset"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: a choice of Auto split, what the
+// preset's mode does by default.
+func SettingsSubSplitFollow() string { return In(i18n.Locale()).SettingsSubSplitFollow() }
+
+// SettingsSubSplitFollow says "Follow the preset"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: a choice of Auto split, what the
+// preset's mode does by default.
+func (msgs Messages) SettingsSubSplitFollow() string {
+	return Catalog.Format(msgs.locale, "settingsSubSplitFollow", nil)
+}
+
+// SettingsSubSplitSkip says "Stay out"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: a choice of Auto split.
+func SettingsSubSplitSkip() string { return In(i18n.Locale()).SettingsSubSplitSkip() }
+
+// SettingsSubSplitSkip says "Stay out"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: a choice of Auto split.
+func (msgs Messages) SettingsSubSplitSkip() string {
+	return Catalog.Format(msgs.locale, "settingsSubSplitSkip", nil)
+}
+
+// SettingsSubSplitJoin says "Take part"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: a choice of Auto split.
+func SettingsSubSplitJoin() string { return In(i18n.Locale()).SettingsSubSplitJoin() }
+
+// SettingsSubSplitJoin says "Take part"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: a choice of Auto split.
+func (msgs Messages) SettingsSubSplitJoin() string {
+	return Catalog.Format(msgs.locale, "settingsSubSplitJoin", nil)
+}
+
+// SettingsSubSystem says "System prompt"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: field.
+func SettingsSubSystem() string { return In(i18n.Locale()).SettingsSubSystem() }
+
+// SettingsSubSystem says "System prompt"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: field.
+func (msgs Messages) SettingsSubSystem() string {
+	return Catalog.Format(msgs.locale, "settingsSubSystem", nil)
+}
+
+// SettingsSubSystemKeeps says "Added after the agent's default system prompt, and resuming a conversation keeps the first run's. Keep secrets out: i…"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: under System prompt, for an agent
+// that keeps it.
+func SettingsSubSystemKeeps() string { return In(i18n.Locale()).SettingsSubSystemKeeps() }
+
+// SettingsSubSystemKeeps says "Added after the agent's default system prompt, and resuming a conversation keeps the first run's. Keep secrets out: i…"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: under System prompt, for an agent
+// that keeps it.
+func (msgs Messages) SettingsSubSystemKeeps() string {
+	return Catalog.Format(msgs.locale, "settingsSubSystemKeeps", nil)
+}
+
+// SettingsSubSystemBoth says "Added after the agent's default system prompt, and resuming a conversation, the old and the new both apply. Keep secr…"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: under System prompt, for an agent
+// that adds it.
+func SettingsSubSystemBoth() string { return In(i18n.Locale()).SettingsSubSystemBoth() }
+
+// SettingsSubSystemBoth says "Added after the agent's default system prompt, and resuming a conversation, the old and the new both apply. Keep secr…"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: under System prompt, for an agent
+// that adds it.
+func (msgs Messages) SettingsSubSystemBoth() string {
+	return Catalog.Format(msgs.locale, "settingsSubSystemBoth", nil)
+}
+
+// SettingsSubBase says "Base command"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: field.
+func SettingsSubBase() string { return In(i18n.Locale()).SettingsSubBase() }
+
+// SettingsSubBase says "Base command"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: field.
+func (msgs Messages) SettingsSubBase() string {
+	return Catalog.Format(msgs.locale, "settingsSubBase", nil)
+}
+
+// SettingsSubBaseTUI says "Empty follows the start command on the Agents page."
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: under Base command, in interface
+// mode.
+func SettingsSubBaseTUI() string { return In(i18n.Locale()).SettingsSubBaseTUI() }
+
+// SettingsSubBaseTUI says "Empty follows the start command on the Agents page."
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: under Base command, in interface
+// mode.
+func (msgs Messages) SettingsSubBaseTUI() string {
+	return Catalog.Format(msgs.locale, "settingsSubBaseTUI", nil)
+}
+
+// SettingsSubBaseExec says "Empty uses the agent's own program."
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: under Base command, in headless
+// mode.
+func SettingsSubBaseExec() string { return In(i18n.Locale()).SettingsSubBaseExec() }
+
+// SettingsSubBaseExec says "Empty uses the agent's own program."
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: under Base command, in headless
+// mode.
+func (msgs Messages) SettingsSubBaseExec() string {
+	return Catalog.Format(msgs.locale, "settingsSubBaseExec", nil)
+}
+
+// SettingsSubArgs says "Extra arguments"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: field.
+func SettingsSubArgs() string { return In(i18n.Locale()).SettingsSubArgs() }
+
+// SettingsSubArgs says "Extra arguments"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: field.
+func (msgs Messages) SettingsSubArgs() string {
+	return Catalog.Format(msgs.locale, "settingsSubArgs", nil)
+}
+
+// SettingsSubArgsNote says "These go after the fields above, so they take precedence."
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: under Extra arguments.
+func SettingsSubArgsNote() string { return In(i18n.Locale()).SettingsSubArgsNote() }
+
+// SettingsSubArgsNote says "These go after the fields above, so they take precedence."
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: under Extra arguments.
+func (msgs Messages) SettingsSubArgsNote() string {
+	return Catalog.Format(msgs.locale, "settingsSubArgsNote", nil)
+}
+
+// SettingsSubCommand says "Command"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a hand-written preset: field.
+func SettingsSubCommand() string { return In(i18n.Locale()).SettingsSubCommand() }
+
+// SettingsSubCommand says "Command"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a hand-written preset: field.
+func (msgs Messages) SettingsSubCommand() string {
+	return Catalog.Format(msgs.locale, "settingsSubCommand", nil)
+}
+
+// SettingsSubResume says "Resume command"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a hand-written preset: field.
+func SettingsSubResume() string { return In(i18n.Locale()).SettingsSubResume() }
+
+// SettingsSubResume says "Resume command"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a hand-written preset: field.
+func (msgs Messages) SettingsSubResume() string {
+	return Catalog.Format(msgs.locale, "settingsSubResume", nil)
+}
+
+// SettingsSubRawNote says "A hand-written command runs as it is. The structured fields do not apply."
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a hand-written preset.
+func SettingsSubRawNote() string { return In(i18n.Locale()).SettingsSubRawNote() }
+
+// SettingsSubRawNote says "A hand-written command runs as it is. The structured fields do not apply."
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a hand-written preset.
+func (msgs Messages) SettingsSubRawNote() string {
+	return Catalog.Format(msgs.locale, "settingsSubRawNote", nil)
+}
+
+// SettingsSubMakeStructured says "Make structured"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a hand-written preset: button.
+func SettingsSubMakeStructured() string { return In(i18n.Locale()).SettingsSubMakeStructured() }
+
+// SettingsSubMakeStructured says "Make structured"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a hand-written preset: button.
+func (msgs Messages) SettingsSubMakeStructured() string {
+	return Catalog.Format(msgs.locale, "settingsSubMakeStructured", nil)
+}
+
+// SettingsSubMakeStructuredBody says "This clears the hand-written command. It is not kept anywhere else."
+// in the language the app shows.
+//
+// Settings, Sub-agents: the confirmation of Make structured.
+func SettingsSubMakeStructuredBody() string { return In(i18n.Locale()).SettingsSubMakeStructuredBody() }
+
+// SettingsSubMakeStructuredBody says "This clears the hand-written command. It is not kept anywhere else."
+// in the language of msgs.
+//
+// Settings, Sub-agents: the confirmation of Make structured.
+func (msgs Messages) SettingsSubMakeStructuredBody() string {
+	return Catalog.Format(msgs.locale, "settingsSubMakeStructuredBody", nil)
+}
+
+// SettingsSubFinal says "Final command"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: what the fields come to.
+func SettingsSubFinal() string { return In(i18n.Locale()).SettingsSubFinal() }
+
+// SettingsSubFinal says "Final command"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: what the fields come to.
+func (msgs Messages) SettingsSubFinal() string {
+	return Catalog.Format(msgs.locale, "settingsSubFinal", nil)
+}
+
+// SettingsSubFinalResume says "When resuming"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: the command when resuming.
+func SettingsSubFinalResume() string { return In(i18n.Locale()).SettingsSubFinalResume() }
+
+// SettingsSubFinalResume says "When resuming"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: the command when resuming.
+func (msgs Messages) SettingsSubFinalResume() string {
+	return Catalog.Format(msgs.locale, "settingsSubFinalResume", nil)
+}
+
+// SettingsSubBytes says "{n} of {limit} bytes"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: the command's length.
+func SettingsSubBytes(n int, limit int) string { return In(i18n.Locale()).SettingsSubBytes(n, limit) }
+
+// SettingsSubBytes says "{n} of {limit} bytes"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: the command's length.
+func (msgs Messages) SettingsSubBytes(n int, limit int) string {
+	return Catalog.Format(msgs.locale, "settingsSubBytes", map[string]any{"n": n, "limit": limit})
+}
+
+// SettingsSubRenameNote says "Skills that name this preset need the same change."
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: above the buttons while it has a
+// new name.
+func SettingsSubRenameNote() string { return In(i18n.Locale()).SettingsSubRenameNote() }
+
+// SettingsSubRenameNote says "Skills that name this preset need the same change."
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: above the buttons while it has a
+// new name.
+func (msgs Messages) SettingsSubRenameNote() string {
+	return Catalog.Format(msgs.locale, "settingsSubRenameNote", nil)
+}
+
+// SettingsSubSave says "Save"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: button.
+func SettingsSubSave() string { return In(i18n.Locale()).SettingsSubSave() }
+
+// SettingsSubSave says "Save"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: button.
+func (msgs Messages) SettingsSubSave() string {
+	return Catalog.Format(msgs.locale, "settingsSubSave", nil)
+}
+
+// SettingsSubCopy says "Copy as new preset"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: button.
+func SettingsSubCopy() string { return In(i18n.Locale()).SettingsSubCopy() }
+
+// SettingsSubCopy says "Copy as new preset"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: button.
+func (msgs Messages) SettingsSubCopy() string {
+	return Catalog.Format(msgs.locale, "settingsSubCopy", nil)
+}
+
+// SettingsSubRestore says "Restore default"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a built-in preset: button.
+func SettingsSubRestore() string { return In(i18n.Locale()).SettingsSubRestore() }
+
+// SettingsSubRestore says "Restore default"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a built-in preset: button.
+func (msgs Messages) SettingsSubRestore() string {
+	return Catalog.Format(msgs.locale, "settingsSubRestore", nil)
+}
+
+// SettingsSubDelete says "Delete"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: button, and the action of its
+// confirmation.
+func SettingsSubDelete() string { return In(i18n.Locale()).SettingsSubDelete() }
+
+// SettingsSubDelete says "Delete"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: button, and the action of its
+// confirmation.
+func (msgs Messages) SettingsSubDelete() string {
+	return Catalog.Format(msgs.locale, "settingsSubDelete", nil)
+}
+
+// SettingsSubDeleteTitle says "Delete {name}?"
+// in the language the app shows.
+//
+// Settings, Sub-agents: title of the confirmation.
+func SettingsSubDeleteTitle(name string) string {
+	return In(i18n.Locale()).SettingsSubDeleteTitle(name)
+}
+
+// SettingsSubDeleteTitle says "Delete {name}?"
+// in the language of msgs.
+//
+// Settings, Sub-agents: title of the confirmation.
+func (msgs Messages) SettingsSubDeleteTitle(name string) string {
+	return Catalog.Format(msgs.locale, "settingsSubDeleteTitle", map[string]any{"name": name})
+}
+
+// SettingsSubDeleteBody says "Skills that name it will get a preset not found error."
+// in the language the app shows.
+//
+// Settings, Sub-agents: the confirmation of Delete.
+func SettingsSubDeleteBody() string { return In(i18n.Locale()).SettingsSubDeleteBody() }
+
+// SettingsSubDeleteBody says "Skills that name it will get a preset not found error."
+// in the language of msgs.
+//
+// Settings, Sub-agents: the confirmation of Delete.
+func (msgs Messages) SettingsSubDeleteBody() string {
+	return Catalog.Format(msgs.locale, "settingsSubDeleteBody", nil)
+}
+
+// SettingsSubProblemName says "A name is 1 to 32 letters, digits and . _ -."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's error.
+func SettingsSubProblemName() string { return In(i18n.Locale()).SettingsSubProblemName() }
+
+// SettingsSubProblemName says "A name is 1 to 32 letters, digits and . _ -."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's error.
+func (msgs Messages) SettingsSubProblemName() string {
+	return Catalog.Format(msgs.locale, "settingsSubProblemName", nil)
+}
+
+// SettingsSubProblemNameTaken says "This agent already has a preset with this name."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's error.
+func SettingsSubProblemNameTaken() string { return In(i18n.Locale()).SettingsSubProblemNameTaken() }
+
+// SettingsSubProblemNameTaken says "This agent already has a preset with this name."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's error.
+func (msgs Messages) SettingsSubProblemNameTaken() string {
+	return Catalog.Format(msgs.locale, "settingsSubProblemNameTaken", nil)
+}
+
+// SettingsSubProblemKind says "Phroura can't build a command for this agent from fields. Write the whole command in settings.json."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's error.
+func SettingsSubProblemKind() string { return In(i18n.Locale()).SettingsSubProblemKind() }
+
+// SettingsSubProblemKind says "Phroura can't build a command for this agent from fields. Write the whole command in settings.json."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's error.
+func (msgs Messages) SettingsSubProblemKind() string {
+	return Catalog.Format(msgs.locale, "settingsSubProblemKind", nil)
+}
+
+// SettingsSubProblemMode says "This agent can't run in this mode."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's error.
+func SettingsSubProblemMode() string { return In(i18n.Locale()).SettingsSubProblemMode() }
+
+// SettingsSubProblemMode says "This agent can't run in this mode."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's error.
+func (msgs Messages) SettingsSubProblemMode() string {
+	return Catalog.Format(msgs.locale, "settingsSubProblemMode", nil)
+}
+
+// SettingsSubProblemLine says "A field holds a line break or a control character, and the command must stay one line."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's error.
+func SettingsSubProblemLine() string { return In(i18n.Locale()).SettingsSubProblemLine() }
+
+// SettingsSubProblemLine says "A field holds a line break or a control character, and the command must stay one line."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's error.
+func (msgs Messages) SettingsSubProblemLine() string {
+	return Catalog.Format(msgs.locale, "settingsSubProblemLine", nil)
+}
+
+// SettingsSubProblemID says "{token} goes in a resume command only."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's error.
+func SettingsSubProblemID(token string) string { return In(i18n.Locale()).SettingsSubProblemID(token) }
+
+// SettingsSubProblemID says "{token} goes in a resume command only."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's error.
+func (msgs Messages) SettingsSubProblemID(token string) string {
+	return Catalog.Format(msgs.locale, "settingsSubProblemID", map[string]any{"token": token})
+}
+
+// SettingsSubProblemSettings says "The arguments already pass the settings flag, and these fields need it too: only one would apply. Put them together i…"
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's error.
+func SettingsSubProblemSettings() string { return In(i18n.Locale()).SettingsSubProblemSettings() }
+
+// SettingsSubProblemSettings says "The arguments already pass the settings flag, and these fields need it too: only one would apply. Put them together i…"
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's error.
+func (msgs Messages) SettingsSubProblemSettings() string {
+	return Catalog.Format(msgs.locale, "settingsSubProblemSettings", nil)
+}
+
+// SettingsSubProblemModel says "This model's name has characters a model name can't have."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's error.
+func SettingsSubProblemModel() string { return In(i18n.Locale()).SettingsSubProblemModel() }
+
+// SettingsSubProblemModel says "This model's name has characters a model name can't have."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's error.
+func (msgs Messages) SettingsSubProblemModel() string {
+	return Catalog.Format(msgs.locale, "settingsSubProblemModel", nil)
+}
+
+// SettingsSubProblemEffort says "This agent has no such thinking effort."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's error.
+func SettingsSubProblemEffort() string { return In(i18n.Locale()).SettingsSubProblemEffort() }
+
+// SettingsSubProblemEffort says "This agent has no such thinking effort."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's error.
+func (msgs Messages) SettingsSubProblemEffort() string {
+	return Catalog.Format(msgs.locale, "settingsSubProblemEffort", nil)
+}
+
+// SettingsSubProblemPermission says "This agent has no such permission setting here."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's error.
+func SettingsSubProblemPermission() string { return In(i18n.Locale()).SettingsSubProblemPermission() }
+
+// SettingsSubProblemPermission says "This agent has no such permission setting here."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's error.
+func (msgs Messages) SettingsSubProblemPermission() string {
+	return Catalog.Format(msgs.locale, "settingsSubProblemPermission", nil)
+}
+
+// SettingsSubProblemTier says "This agent has no such service tier."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's error.
+func SettingsSubProblemTier() string { return In(i18n.Locale()).SettingsSubProblemTier() }
+
+// SettingsSubProblemTier says "This agent has no such service tier."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's error.
+func (msgs Messages) SettingsSubProblemTier() string {
+	return Catalog.Format(msgs.locale, "settingsSubProblemTier", nil)
+}
+
+// SettingsSubProblemLong says "The command is over the limit, which leaves room for the card to show it whole."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's error.
+func SettingsSubProblemLong() string { return In(i18n.Locale()).SettingsSubProblemLong() }
+
+// SettingsSubProblemLong says "The command is over the limit, which leaves room for the card to show it whole."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's error.
+func (msgs Messages) SettingsSubProblemLong() string {
+	return Catalog.Format(msgs.locale, "settingsSubProblemLong", nil)
+}
+
+// SettingsSubProblemSystemLong says "The system prompt is over 64 KiB."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's error.
+func SettingsSubProblemSystemLong() string { return In(i18n.Locale()).SettingsSubProblemSystemLong() }
+
+// SettingsSubProblemSystemLong says "The system prompt is over 64 KiB."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's error.
+func (msgs Messages) SettingsSubProblemSystemLong() string {
+	return Catalog.Format(msgs.locale, "settingsSubProblemSystemLong", nil)
+}
+
+// SettingsSubWarnHook says "{token} leaves the child without Phroura's hooks, so join gets no reply from it."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's warning. token is a flag or a setting.
+func SettingsSubWarnHook(token string) string { return In(i18n.Locale()).SettingsSubWarnHook(token) }
+
+// SettingsSubWarnHook says "{token} leaves the child without Phroura's hooks, so join gets no reply from it."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's warning. token is a flag or a setting.
+func (msgs Messages) SettingsSubWarnHook(token string) string {
+	return Catalog.Format(msgs.locale, "settingsSubWarnHook", map[string]any{"token": token})
+}
+
+// SettingsSubWarnDangerous says "{token} removes the sandbox or the approvals."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's warning. token is a flag or a setting.
+func SettingsSubWarnDangerous(token string) string {
+	return In(i18n.Locale()).SettingsSubWarnDangerous(token)
+}
+
+// SettingsSubWarnDangerous says "{token} removes the sandbox or the approvals."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's warning. token is a flag or a setting.
+func (msgs Messages) SettingsSubWarnDangerous(token string) string {
+	return Catalog.Format(msgs.locale, "settingsSubWarnDangerous", map[string]any{"token": token})
+}
+
+// SettingsSubWarnBase says "The base command has no {token}. Without it the agent's hooks may report to another pane."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's warning. token is a flag.
+func SettingsSubWarnBase(token string) string { return In(i18n.Locale()).SettingsSubWarnBase(token) }
+
+// SettingsSubWarnBase says "The base command has no {token}. Without it the agent's hooks may report to another pane."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's warning. token is a flag.
+func (msgs Messages) SettingsSubWarnBase(token string) string {
+	return Catalog.Format(msgs.locale, "settingsSubWarnBase", map[string]any{"token": token})
+}
+
+// SettingsSubWarnUpgrade says "Models starting with {token} open an upgrade dialog before the first prompt, and the child waits there."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's warning. token is the start of a model's
+// name.
+func SettingsSubWarnUpgrade(token string) string {
+	return In(i18n.Locale()).SettingsSubWarnUpgrade(token)
+}
+
+// SettingsSubWarnUpgrade says "Models starting with {token} open an upgrade dialog before the first prompt, and the child waits there."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's warning. token is the start of a model's
+// name.
+func (msgs Messages) SettingsSubWarnUpgrade(token string) string {
+	return Catalog.Format(msgs.locale, "settingsSubWarnUpgrade", map[string]any{"token": token})
+}
+
+// SettingsSubWarnFast says "Fast does nothing on this model."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's warning.
+func SettingsSubWarnFast() string { return In(i18n.Locale()).SettingsSubWarnFast() }
+
+// SettingsSubWarnFast says "Fast does nothing on this model."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's warning.
+func (msgs Messages) SettingsSubWarnFast() string {
+	return Catalog.Format(msgs.locale, "settingsSubWarnFast", nil)
+}
+
+// SettingsSubWarnBuiltin says "This is a built-in preset's name: this one will replace it."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's warning.
+func SettingsSubWarnBuiltin() string { return In(i18n.Locale()).SettingsSubWarnBuiltin() }
+
+// SettingsSubWarnBuiltin says "This is a built-in preset's name: this one will replace it."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's warning.
+func (msgs Messages) SettingsSubWarnBuiltin() string {
+	return Catalog.Format(msgs.locale, "settingsSubWarnBuiltin", nil)
+}
+
+// SettingsSubWarnRaw says "A hand-written command is not checked, and it ignores the fields also set on it."
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset's warning.
+func SettingsSubWarnRaw() string { return In(i18n.Locale()).SettingsSubWarnRaw() }
+
+// SettingsSubWarnRaw says "A hand-written command is not checked, and it ignores the fields also set on it."
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset's warning.
+func (msgs Messages) SettingsSubWarnRaw() string {
+	return Catalog.Format(msgs.locale, "settingsSubWarnRaw", nil)
+}
+
+// SettingsSubVisibility says "Who sees which presets"
+// in the language the app shows.
+//
+// Settings, Sub-agents: section heading.
+func SettingsSubVisibility() string { return In(i18n.Locale()).SettingsSubVisibility() }
+
+// SettingsSubVisibility says "Who sees which presets"
+// in the language of msgs.
+//
+// Settings, Sub-agents: section heading.
+func (msgs Messages) SettingsSubVisibility() string {
+	return Catalog.Format(msgs.locale, "settingsSubVisibility", nil)
+}
+
+// SettingsSubVisibilityNote says "This only decides what an agent sees and is no permission boundary: another program on the same server can pass as a …"
+// in the language the app shows.
+//
+// Settings, Sub-agents: under Who sees which presets.
+func SettingsSubVisibilityNote() string { return In(i18n.Locale()).SettingsSubVisibilityNote() }
+
+// SettingsSubVisibilityNote says "This only decides what an agent sees and is no permission boundary: another program on the same server can pass as a …"
+// in the language of msgs.
+//
+// Settings, Sub-agents: under Who sees which presets.
+func (msgs Messages) SettingsSubVisibilityNote() string {
+	return Catalog.Format(msgs.locale, "settingsSubVisibilityNote", nil)
+}
+
+// SettingsSubVisAll says "All presets"
+// in the language the app shows.
+//
+// Settings, Sub-agents: what a calling agent sees.
+func SettingsSubVisAll() string { return In(i18n.Locale()).SettingsSubVisAll() }
+
+// SettingsSubVisAll says "All presets"
+// in the language of msgs.
+//
+// Settings, Sub-agents: what a calling agent sees.
+func (msgs Messages) SettingsSubVisAll() string {
+	return Catalog.Format(msgs.locale, "settingsSubVisAll", nil)
+}
+
+// SettingsSubVisSome says "Only those chosen"
+// in the language the app shows.
+//
+// Settings, Sub-agents: what a calling agent sees.
+func SettingsSubVisSome() string { return In(i18n.Locale()).SettingsSubVisSome() }
+
+// SettingsSubVisSome says "Only those chosen"
+// in the language of msgs.
+//
+// Settings, Sub-agents: what a calling agent sees.
+func (msgs Messages) SettingsSubVisSome() string {
+	return Catalog.Format(msgs.locale, "settingsSubVisSome", nil)
+}
+
+// SettingsSubVisFor says "What {agent} sees"
+// in the language the app shows.
+//
+// Settings, Sub-agents: names the control choosing what an agent sees.
+func SettingsSubVisFor(agent string) string { return In(i18n.Locale()).SettingsSubVisFor(agent) }
+
+// SettingsSubVisFor says "What {agent} sees"
+// in the language of msgs.
+//
+// Settings, Sub-agents: names the control choosing what an agent sees.
+func (msgs Messages) SettingsSubVisFor(agent string) string {
+	return Catalog.Format(msgs.locale, "settingsSubVisFor", map[string]any{"agent": agent})
+}
+
+// SettingsSubVisNone says "With none chosen it sees no preset, and new presets stay out until you choose them."
+// in the language the app shows.
+//
+// Settings, Sub-agents: under the list of what an agent sees.
+func SettingsSubVisNone() string { return In(i18n.Locale()).SettingsSubVisNone() }
+
+// SettingsSubVisNone says "With none chosen it sees no preset, and new presets stay out until you choose them."
+// in the language of msgs.
+//
+// Settings, Sub-agents: under the list of what an agent sees.
+func (msgs Messages) SettingsSubVisNone() string {
+	return Catalog.Format(msgs.locale, "settingsSubVisNone", nil)
+}
+
+// SettingsSubVisStale says "{n, plural, one {# more no longer exists} other {# more no longer exist}}"
+// in the language the app shows.
+//
+// Settings, Sub-agents: entries naming presets that are gone.
+func SettingsSubVisStale(n int) string { return In(i18n.Locale()).SettingsSubVisStale(n) }
+
+// SettingsSubVisStale says "{n, plural, one {# more no longer exists} other {# more no longer exist}}"
+// in the language of msgs.
+//
+// Settings, Sub-agents: entries naming presets that are gone.
+func (msgs Messages) SettingsSubVisStale(n int) string {
+	return Catalog.Format(msgs.locale, "settingsSubVisStale", map[string]any{"n": n})
+}
+
+// SettingsSubVisClean says "Clean up"
+// in the language the app shows.
+//
+// Settings, Sub-agents: button removing the entries that are gone.
+func SettingsSubVisClean() string { return In(i18n.Locale()).SettingsSubVisClean() }
+
+// SettingsSubVisClean says "Clean up"
+// in the language of msgs.
+//
+// Settings, Sub-agents: button removing the entries that are gone.
+func (msgs Messages) SettingsSubVisClean() string {
+	return Catalog.Format(msgs.locale, "settingsSubVisClean", nil)
+}
+
+// SettingsSubVisOff says "{name} (switched off)"
+// in the language the app shows.
+//
+// Settings, Sub-agents: a preset in the list of what an agent sees,
+// switched off.
+func SettingsSubVisOff(name string) string { return In(i18n.Locale()).SettingsSubVisOff(name) }
+
+// SettingsSubVisOff says "{name} (switched off)"
+// in the language of msgs.
+//
+// Settings, Sub-agents: a preset in the list of what an agent sees,
+// switched off.
+func (msgs Messages) SettingsSubVisOff(name string) string {
+	return Catalog.Format(msgs.locale, "settingsSubVisOff", map[string]any{"name": name})
+}
+
+// SettingsSubDispatch says "When spawning"
+// in the language the app shows.
+//
+// Settings, Sub-agents: section heading.
+func SettingsSubDispatch() string { return In(i18n.Locale()).SettingsSubDispatch() }
+
+// SettingsSubDispatch says "When spawning"
+// in the language of msgs.
+//
+// Settings, Sub-agents: section heading.
+func (msgs Messages) SettingsSubDispatch() string {
+	return Catalog.Format(msgs.locale, "settingsSubDispatch", nil)
+}
+
+// SettingsSubLevel says "Confirmation to spawn"
+// in the language the app shows.
+//
+// Settings, Sub-agents: agent.spawn's level.
+func SettingsSubLevel() string { return In(i18n.Locale()).SettingsSubLevel() }
+
+// SettingsSubLevel says "Confirmation to spawn"
+// in the language of msgs.
+//
+// Settings, Sub-agents: agent.spawn's level.
+func (msgs Messages) SettingsSubLevel() string {
+	return Catalog.Format(msgs.locale, "settingsSubLevel", nil)
+}
+
+// SettingsSubHideFooter says "Hide {agent}'s status line"
+// in the language the app shows.
+//
+// Settings, Sub-agents: switch.
+func SettingsSubHideFooter(agent string) string {
+	return In(i18n.Locale()).SettingsSubHideFooter(agent)
+}
+
+// SettingsSubHideFooter says "Hide {agent}'s status line"
+// in the language of msgs.
+//
+// Settings, Sub-agents: switch.
+func (msgs Messages) SettingsSubHideFooter(agent string) string {
+	return Catalog.Format(msgs.locale, "settingsSubHideFooter", map[string]any{"agent": agent})
+}
+
+// SettingsSubHideFooterRemoved says "Only in interface presets; sessions you open yourself stay as they are. Removes the status line, which saves 1 row."
+// in the language the app shows.
+//
+// Settings, Sub-agents: under Hide status line, for an agent that can
+// remove it.
+func SettingsSubHideFooterRemoved() string { return In(i18n.Locale()).SettingsSubHideFooterRemoved() }
+
+// SettingsSubHideFooterRemoved says "Only in interface presets; sessions you open yourself stay as they are. Removes the status line, which saves 1 row."
+// in the language of msgs.
+//
+// Settings, Sub-agents: under Hide status line, for an agent that can
+// remove it.
+func (msgs Messages) SettingsSubHideFooterRemoved() string {
+	return Catalog.Format(msgs.locale, "settingsSubHideFooterRemoved", nil)
+}
+
+// SettingsSubHideFooterBlank says "Only in interface presets; sessions you open yourself stay as they are. Empties the status line and leaves a blank ro…"
+// in the language the app shows.
+//
+// Settings, Sub-agents: under Hide status line, for an agent that can only
+// empty it.
+func SettingsSubHideFooterBlank() string { return In(i18n.Locale()).SettingsSubHideFooterBlank() }
+
+// SettingsSubHideFooterBlank says "Only in interface presets; sessions you open yourself stay as they are. Empties the status line and leaves a blank ro…"
+// in the language of msgs.
+//
+// Settings, Sub-agents: under Hide status line, for an agent that can only
+// empty it.
+func (msgs Messages) SettingsSubHideFooterBlank() string {
+	return Catalog.Format(msgs.locale, "settingsSubHideFooterBlank", nil)
+}
+
+// SettingsSubMaxRunning says "Running at once, at most"
+// in the language the app shows.
+//
+// Settings, Sub-agents: dropdown.
+func SettingsSubMaxRunning() string { return In(i18n.Locale()).SettingsSubMaxRunning() }
+
+// SettingsSubMaxRunning says "Running at once, at most"
+// in the language of msgs.
+//
+// Settings, Sub-agents: dropdown.
+func (msgs Messages) SettingsSubMaxRunning() string {
+	return Catalog.Format(msgs.locale, "settingsSubMaxRunning", nil)
+}
+
+// SettingsSubMaxRunningNote says "This can only lower the limit. A batch larger than this gets a limit error."
+// in the language the app shows.
+//
+// Settings, Sub-agents: under Running at once.
+func SettingsSubMaxRunningNote() string { return In(i18n.Locale()).SettingsSubMaxRunningNote() }
+
+// SettingsSubMaxRunningNote says "This can only lower the limit. A batch larger than this gets a limit error."
+// in the language of msgs.
+//
+// Settings, Sub-agents: under Running at once.
+func (msgs Messages) SettingsSubMaxRunningNote() string {
+	return Catalog.Format(msgs.locale, "settingsSubMaxRunningNote", nil)
+}
+
+// SettingsSubAutoClose says "Finished child sessions"
+// in the language the app shows.
+//
+// Settings, Sub-agents: dropdown.
+func SettingsSubAutoClose() string { return In(i18n.Locale()).SettingsSubAutoClose() }
+
+// SettingsSubAutoClose says "Finished child sessions"
+// in the language of msgs.
+//
+// Settings, Sub-agents: dropdown.
+func (msgs Messages) SettingsSubAutoClose() string {
+	return Catalog.Format(msgs.locale, "settingsSubAutoClose", nil)
+}
+
+// SettingsSubAutoCloseNote says "Replies are already saved, so closing doesn't affect reading them. Sessions with an open tab stay."
+// in the language the app shows.
+//
+// Settings, Sub-agents: under Finished child sessions.
+func SettingsSubAutoCloseNote() string { return In(i18n.Locale()).SettingsSubAutoCloseNote() }
+
+// SettingsSubAutoCloseNote says "Replies are already saved, so closing doesn't affect reading them. Sessions with an open tab stay."
+// in the language of msgs.
+//
+// Settings, Sub-agents: under Finished child sessions.
+func (msgs Messages) SettingsSubAutoCloseNote() string {
+	return Catalog.Format(msgs.locale, "settingsSubAutoCloseNote", nil)
+}
+
+// SettingsSubAutoCloseOff says "Keep them"
+// in the language the app shows.
+//
+// Settings, Sub-agents: a choice of Finished child sessions.
+func SettingsSubAutoCloseOff() string { return In(i18n.Locale()).SettingsSubAutoCloseOff() }
+
+// SettingsSubAutoCloseOff says "Keep them"
+// in the language of msgs.
+//
+// Settings, Sub-agents: a choice of Finished child sessions.
+func (msgs Messages) SettingsSubAutoCloseOff() string {
+	return Catalog.Format(msgs.locale, "settingsSubAutoCloseOff", nil)
+}
+
+// SettingsSubCommonSystem says "Common system prompt"
+// in the language the app shows.
+//
+// Settings, Sub-agents: field.
+func SettingsSubCommonSystem() string { return In(i18n.Locale()).SettingsSubCommonSystem() }
+
+// SettingsSubCommonSystem says "Common system prompt"
+// in the language of msgs.
+//
+// Settings, Sub-agents: field.
+func (msgs Messages) SettingsSubCommonSystem() string {
+	return Catalog.Format(msgs.locale, "settingsSubCommonSystem", nil)
+}
+
+// SettingsSubCommonSystemNote says "Goes before every preset's system prompt, except presets with a hand-written command. Keep secrets out."
+// in the language the app shows.
+//
+// Settings, Sub-agents: under Common system prompt.
+func SettingsSubCommonSystemNote() string { return In(i18n.Locale()).SettingsSubCommonSystemNote() }
+
+// SettingsSubCommonSystemNote says "Goes before every preset's system prompt, except presets with a hand-written command. Keep secrets out."
+// in the language of msgs.
+//
+// Settings, Sub-agents: under Common system prompt.
+func (msgs Messages) SettingsSubCommonSystemNote() string {
+	return Catalog.Format(msgs.locale, "settingsSubCommonSystemNote", nil)
+}
+
+// SettingsAgentsBaseNote says "This is also the base of the sub-agents' default preset."
+// in the language the app shows.
+//
+// Settings, Agents: under the start commands' note; a button to the
+// Sub-agents group follows it.
+func SettingsAgentsBaseNote() string { return In(i18n.Locale()).SettingsAgentsBaseNote() }
+
+// SettingsAgentsBaseNote says "This is also the base of the sub-agents' default preset."
+// in the language of msgs.
+//
+// Settings, Agents: under the start commands' note; a button to the
+// Sub-agents group follows it.
+func (msgs Messages) SettingsAgentsBaseNote() string {
+	return Catalog.Format(msgs.locale, "settingsAgentsBaseNote", nil)
+}
+
+// CardSpawnSystem says "System"
+// in the language the app shows.
+//
+// Sub-agent card: the row of a child's system prompt.
+func CardSpawnSystem() string { return In(i18n.Locale()).CardSpawnSystem() }
+
+// CardSpawnSystem says "System"
+// in the language of msgs.
+//
+// Sub-agent card: the row of a child's system prompt.
+func (msgs Messages) CardSpawnSystem() string {
+	return Catalog.Format(msgs.locale, "cardSpawnSystem", nil)
+}
+
+// CardSpawnSystemFrom says "From the preset, {n, plural, one {# character} other {# characters}}"
+// in the language the app shows.
+//
+// Sub-agent card: where the system prompt comes from, and how long it is.
+func CardSpawnSystemFrom(n int) string { return In(i18n.Locale()).CardSpawnSystemFrom(n) }
+
+// CardSpawnSystemFrom says "From the preset, {n, plural, one {# character} other {# characters}}"
+// in the language of msgs.
+//
+// Sub-agent card: where the system prompt comes from, and how long it is.
+func (msgs Messages) CardSpawnSystemFrom(n int) string {
+	return Catalog.Format(msgs.locale, "cardSpawnSystemFrom", map[string]any{"n": n})
+}
+
+// ActivitySettingsOff says "{action}: no longer applies after a settings change"
+// in the language the app shows.
+//
+// Activity: a request ended because the user changed the settings while its
+// card waited.
+func ActivitySettingsOff(action string) string { return In(i18n.Locale()).ActivitySettingsOff(action) }
+
+// ActivitySettingsOff says "{action}: no longer applies after a settings change"
+// in the language of msgs.
+//
+// Activity: a request ended because the user changed the settings while its
+// card waited.
+func (msgs Messages) ActivitySettingsOff(action string) string {
+	return Catalog.Format(msgs.locale, "activitySettingsOff", map[string]any{"action": action})
+}
+
+// SettingsSubMasterLabel says "Sub-agents main switch"
+// in the language the app shows.
+//
+// Settings, Sub-agents: names the main switch for assistive technology.
+func SettingsSubMasterLabel() string { return In(i18n.Locale()).SettingsSubMasterLabel() }
+
+// SettingsSubMasterLabel says "Sub-agents main switch"
+// in the language of msgs.
+//
+// Settings, Sub-agents: names the main switch for assistive technology.
+func (msgs Messages) SettingsSubMasterLabel() string {
+	return Catalog.Format(msgs.locale, "settingsSubMasterLabel", nil)
 }

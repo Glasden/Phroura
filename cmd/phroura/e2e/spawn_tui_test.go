@@ -74,7 +74,7 @@ func TestSpawnTUI(t *testing.T) {
 	w.undisturbed(session, shown)
 
 	child := spawnedIn(t, r.srv.inPane(session, helper+" children").expect(0), 1)[0]
-	w.Gone("a tab for the child", tabOf(child.session))
+	w.Gone("a tab for the child", tabOf(child.name))
 	if !r.srv.hasSession(child.session) {
 		t.Fatalf("the interface closed with its reply")
 	}
@@ -110,7 +110,7 @@ func TestSpawnTUI(t *testing.T) {
 	r.srv.must(helper + " close " + child.id)
 	w.Shown("the session's end", drive.ByLabel(tx.TerminalSessionEnded()))
 	w.Shown("the closed child's row", sessionRow(child.name))
-	tab := w.One(tabOf(child.session)).Bounds
+	tab := w.One(tabOf(child.name)).Bounds
 	w.ClickAt(tab.X+tab.Width-tab.Height/2, tab.Y+tab.Height/2)
 	w.Gone("the closed child's row", sessionRow(child.name))
 	if out := r.srv.inPane(session, helper+" join "+child.id+" 2>/dev/null").expect(0); out != tuiReply {

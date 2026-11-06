@@ -469,6 +469,51 @@ func TestSentinelDiffBranchRedaction(t *testing.T) {
 	}
 }
 
+// A child's name, like a session's, comes from the server and goes to the system's
+// notification, where the channel's token must not.
+func TestSentinelSpawnNotificationTitle(t *testing.T) {
+	server, tokens, _ := sentinelSSH(t)
+	h := newReconnectApp(t, server.dial)
+	logs := recordAppSentinels(t, h.a, h.p)
+	h.a.Start()
+	h.ready(t, nil, "one")
+	until(t, h.p.drain, func() bool { return h.a.m.ChannelA != view.ChanAPending })
+	if h.a.m.ChannelA != view.ChanAReady {
+		t.Fatal("fixture channel A was not ready")
+	}
+	var token string
+	select {
+	case token = <-tokens:
+	case <-time.After(time.Second):
+		t.Fatal("fixture token unavailable")
+	}
+	h.a.m.Settings.NotifyWaiting, h.p.focused = true, false
+	for _, tc := range []struct{ session, child string }{
+		{"ph-child-1", "child " + token},
+		{"ph-" + token, ""},
+	} {
+		h.p.notifications = nil
+		h.a.m.Pending = nil
+		s := proto.TmuxSnapshot{Socket: "/tmux", Sessions: []proto.TmuxSession{{Name: tc.session, ID: "$7", Created: "2026-11-06T00:00:00Z"}}}
+		if tc.child != "" {
+			s.Sessions[0].Spawn = &proto.TmuxSpawn{ID: "sp_0123456789abcdef", Name: tc.child, State: proto.SpawnStateRunning}
+		}
+		h.a.tmux = &s
+		h.a.notifySession(tc.session, "body")
+		if len(h.p.notifications) != 1 {
+			t.Fatalf("%s: %d notifications", tc.session, len(h.p.notifications))
+		}
+		if strings.Contains(h.p.notifications[0].Title, token) || strings.Contains(h.p.notifications[0].Body, token) {
+			t.Errorf("%s: the notification carries the token", tc.session)
+		}
+		// With a channel to clean it, the name still shows.
+		if !strings.Contains(h.p.notifications[0].Title, "[redacted]") {
+			t.Errorf("%s: title %q", tc.session, h.p.notifications[0].Title)
+		}
+	}
+	checkAppSentinels(t, h.a, logs, token)
+}
+
 // File and diff requests the settings ask to confirm show their own verb
 // and the path, not a preview's; preview.open stays a preview.
 func TestConfirmSubjectsOfFileMethods(t *testing.T) {

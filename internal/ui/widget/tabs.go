@@ -108,6 +108,10 @@ type TabStripOptions struct {
 	// Inactive is for a bar of a pane the keyboard focus is not in: the
 	// chosen tab lies on StateHover in the secondary text color (§2.3).
 	Inactive bool
+	// InPage is for a bar in a page that scrolls and with room for its tabs: the
+	// chosen tab does not scroll into view, which would move the page too, down
+	// to a bar further down as the page opens.
+	InPage bool
 }
 
 // TabStrip is TabBar with the tabs' context menus and their moves
@@ -273,7 +277,9 @@ func TabStripWith(c *ui.Context, selected *int, tabs []Tab, o TabStripOptions) T
 							first = i
 						}
 						if i == *selected && width > 0 && *shown != (tabShown{i, width}) {
-							tab.ScrollIntoView()
+							if !o.InPage {
+								tab.ScrollIntoView()
+							}
 							*shown = tabShown{i, width}
 						}
 						switch {

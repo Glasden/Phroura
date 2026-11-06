@@ -44,7 +44,7 @@ func (a *App) noteVanished(next proto.TmuxSnapshot, changes map[string]string) {
 		if destination, ok := changes[name]; !ok || destination != "" || present(name) {
 			continue
 		}
-		if a.closing[name] {
+		if a.closing[name] > 0 {
 			delete(a.closing, name)
 			continue
 		}

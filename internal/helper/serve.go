@@ -162,6 +162,9 @@ func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error
 		if err := p.Validate(); err != nil {
 			return nil, err
 		}
+		if p.ID != "" {
+			return nil, s.killSessionIdentity(ctx, p.ID, p.Created)
+		}
 		return nil, s.tmux.killSession(ctx, p.Name)
 	case proto.MethodTmuxRename:
 		var p proto.TmuxRenameParams

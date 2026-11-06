@@ -19,7 +19,6 @@ import (
 	"phroura/internal/chana"
 	"phroura/internal/conn"
 	"phroura/internal/deploy"
-	"phroura/internal/localsettings"
 	"phroura/internal/localstate"
 	"phroura/internal/panes"
 	"phroura/internal/proto"
@@ -112,8 +111,6 @@ type Page interface {
 }
 
 type Options struct {
-	// SpawnPresets are local settings supplied by Shell; workers use a published copy.
-	SpawnPresets []localsettings.SpawnPreset
 	// Connected runs on the UI thread after the first successful connection.
 	Connected func()
 	// Deploy overrides helper setup. Nil uses embedded builds and BinDir.
@@ -158,7 +155,11 @@ type App struct {
 	setupMemoryReady             bool
 	spawnState                   chana.SpawnState
 	spawnMu                      sync.Mutex
-	spawnPresets                 []chana.SpawnPreset
+	spawnSettings                chana.SpawnSettings
+	appliedSubagents             view.Subagents
+	spawnSettingsReady           bool
+	spawnExpiries                map[string]*spawnExpiry
+	spawnNoSignal                map[string]bool
 	appliedSpawnAgents           []view.Agent
 	permissions                  chana.Policy
 	permissionCards              map[string]*permissionCard
@@ -204,7 +205,7 @@ type App struct {
 	now                          func() time.Time            // injected by unit tests
 	statuses                     map[string]agentStatus      // UI thread: session.status by session
 	resumable                    map[string]resumableSession // UI thread: gone sessions whose conversations rows resume, by name
-	closing                      map[string]bool             // UI thread: sessions the user is closing, not to be resumable
+	closing                      map[string]int              // UI thread: closes on their way, by session; those are not to be resumable
 	hookRoots                    map[string][]string         // UI thread: sessions.list roots hooks told of, by agent
 	historyTimer                 func()                      // UI thread: cancels a sessions.list to come
 	listHoldTimer                func()                      // UI thread: cancels the limit of Model.ListHeld
@@ -512,6 +513,7 @@ func (a *App) Shutdown() {
 	a.stopSearch(true)
 	a.dropPastes(nil, nil, false)
 	a.shutdown = true
+	a.clearSpawnExpiry()
 	a.syncIconLit()
 	a.dropPassphrase()
 	if c := a.current; c != nil {

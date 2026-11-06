@@ -26,11 +26,15 @@ type EndReason string
 const (
 	EndConnectionLost EndReason = "connection_lost"
 	EndSessionClosed  EndReason = "session_closed"
+	EndSpawnOff       EndReason = "spawn_off"
+	EndPresetGone     EndReason = "preset_gone"
+	EndMethodDisabled EndReason = "method_disabled"
 )
 
 // Resolution describes why a card closed. Reason is a protocol reason, or
 // connection_lost when its SSH connection ended, or session_closed when its
-// verified tmux session disappeared.
+// verified tmux session disappeared. Spawn requests can also end when settings
+// turn spawning off, disable the method or remove a visible preset.
 type Resolution struct {
 	Decision Decision
 	Reason   string
@@ -54,6 +58,7 @@ type PendingRequest struct {
 	// Spawn is the resolved batch; SpawnParentCWD is the verified caller pane.
 	Spawn          []SpawnRow
 	SpawnParentCWD string
+	SpawnCaller    string
 	// Tunnel is the tunnel tunnel.close would close, for its card.
 	Tunnel  *proto.TunnelEntry
 	Params  json.RawMessage
@@ -194,7 +199,7 @@ func (s *session) authorizeWith(ctx context.Context, req *proto.Request, situati
 		ttl = a.inputTTL
 	}
 	info := PendingRequest{ID: id, Kind: kind, Method: req.Method,
-		Size: situation.Size, Tunnel: situation.Tunnel, Spawn: situation.Spawn, SpawnParentCWD: situation.SpawnParentCWD, Target: a.safeText(target), GrantKey: grantKey, Params: append(json.RawMessage(nil), req.Params...), Origin: s.origin, Session: s.session, Arrived: now, Expires: now.Add(ttl), Closed: r.cardClosed, Completed: r.done}
+		Size: situation.Size, Tunnel: situation.Tunnel, Spawn: situation.Spawn, SpawnParentCWD: situation.SpawnParentCWD, SpawnCaller: situation.SpawnCaller, Target: a.safeText(target), GrantKey: grantKey, Params: append(json.RawMessage(nil), req.Params...), Origin: s.origin, Session: s.session, Arrived: now, Expires: now.Add(ttl), Closed: r.cardClosed, Completed: r.done}
 	info.Decide = func(d Decision) bool {
 		if kind == proto.RequestInput && (d == Allow || d == AllowAlways) {
 			return false
@@ -361,6 +366,12 @@ func deferSecretEndLocked(r *pendingRequest, resolution Resolution) bool {
 	return true
 }
 func resolutionError(r Resolution) error {
+	switch EndReason(r.Reason) {
+	case EndSpawnOff:
+		return spawnOff()
+	case EndMethodDisabled, EndPresetGone:
+		return proto.Errorf(proto.CodePolicyDenied, "this method or preset is disabled")
+	}
 	if r.Reason == "connection_lost" {
 		return proto.ErrClosed
 	}

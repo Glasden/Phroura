@@ -90,6 +90,9 @@ func (c *connection) close() {
 }
 
 func (a *App) retire(c *connection) {
+	if a.current == c {
+		a.clearSpawnExpiry()
+	}
 	a.dropPastes(nil, c, true)
 	if a.search.tab != nil && a.search.tab.connection == c {
 		a.leaveSearch()

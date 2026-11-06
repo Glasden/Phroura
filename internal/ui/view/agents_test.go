@@ -70,3 +70,47 @@ func TestDefaultQuick(t *testing.T) {
 		t.Fatal("DefaultQuick returned shared storage")
 	}
 }
+
+func expectedExec(kind string) (string, string) {
+	switch kind {
+	case proto.AgentClaude:
+		return `claude -p --output-format json < "$PHROURA_PROMPT_FILE" > "$PHROURA_RESULT_FILE"`, `claude -p --output-format json --resume {id} < "$PHROURA_PROMPT_FILE" > "$PHROURA_RESULT_FILE"`
+	case proto.AgentCodex:
+		return `codex exec --skip-git-repo-check -o "$PHROURA_RESULT_FILE" - < "$PHROURA_PROMPT_FILE"`, `codex exec --skip-git-repo-check resume {id} -o "$PHROURA_RESULT_FILE" - < "$PHROURA_PROMPT_FILE"`
+	}
+	return "", ""
+}
+
+func TestAgentSpawnTemplates(t *testing.T) {
+	for _, info := range agentInfos {
+		tmpl := info.Spawn
+		wantCommand, wantResume := expectedExec(info.Kind)
+		if tmpl == nil {
+			if wantCommand != "" || wantResume != "" {
+				t.Errorf("%s has exec commands without a template", info.Kind)
+			}
+			continue
+		}
+		if command := presetLine(tmpl.ExecProgram, tmpl.ExecArgs, tmpl.ExecTail); command != wantCommand {
+			t.Errorf("%s exec template = %q, want %q", info.Kind, command, wantCommand)
+		}
+		if resume := presetLine(tmpl.ExecProgram, tmpl.ExecArgs, tmpl.ExecResume, tmpl.ExecTail); resume != wantResume {
+			t.Errorf("%s resume template = %q, want %q", info.Kind, resume, wantResume)
+		}
+		if !reflect.DeepEqual(tmpl.Efforts, []string{"low", "medium", "high", "xhigh", "max"}) {
+			t.Errorf("%s effort suggestions differ: %v", info.Kind, tmpl.Efforts)
+		}
+		for _, permission := range tmpl.Permissions {
+			for _, dangerous := range tmpl.Dangerous {
+				if permission == dangerous {
+					t.Errorf("%s offers dangerous permission %q", info.Kind, permission)
+				}
+			}
+		}
+	}
+	for _, kind := range []string{proto.AgentPi, proto.AgentGemini} {
+		if AgentInfoOf(kind).Spawn != nil {
+			t.Errorf("%s must only support raw presets", kind)
+		}
+	}
+}

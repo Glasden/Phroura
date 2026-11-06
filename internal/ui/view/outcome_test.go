@@ -29,6 +29,7 @@ func TestRequestOutcomes(t *testing.T) {
 		{"session closed", OutcomeSessionClosed, false, "session_closed", tx.ActivitySessionClosed(action), false},
 		{"expired", OutcomeExpired, false, "expired", tx.ActivityExpired(action), false},
 		{"connection lost", OutcomeDisconnected, false, "connection_lost", tx.ActivityDisconnected(action), false},
+		{"settings changed", OutcomeSettingsOff, false, "spawn_off", tx.ActivitySettingsOff(action), false},
 		{"legacy allowed", OutcomeUnspecified, true, "", tx.ActivityAllowed(action), true},
 		{"legacy denied", OutcomeUnspecified, false, "", tx.ActivityDenied(action), true},
 	} {

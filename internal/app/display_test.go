@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/i18n"
 
+	"phroura/internal/chana"
 	"phroura/internal/proto"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/uitest"
@@ -54,6 +55,8 @@ func TestAgentNotifyGoesWhereTheSessionShows(t *testing.T) {
 	h := newHarness(t)
 	a, p := h.a, h.p
 	c := permissionConnection(t, h)
+	// What notifies comes over channel A, so the connection has one.
+	c.channel = &chana.Channel{}
 	now := time.Unix(1000, 0)
 	a.now = func() time.Time { return now }
 	p.focused = true

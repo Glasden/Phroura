@@ -69,6 +69,7 @@ func (c *cli) writeSpawnSignal(args []string) {
 				return
 			}
 			dir.Remove(proto.SpawnPromptFile)
+			dir.Remove(proto.SpawnSystemFile)
 		}
 	default:
 		return

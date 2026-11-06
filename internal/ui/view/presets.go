@@ -1,0 +1,412 @@
+package view
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"phroura/internal/proto"
+	"phroura/internal/textsafe"
+)
+
+// Preset is one entry of the settings' presets (ADR-0018): the user's new preset,
+// their overlay of a built-in one, or (Command set) a raw command.
+type Preset struct {
+	Name, Kind, Mode                                    string
+	Command, Resume                                     string
+	Base, Model, Effort, Tier, Permission, System, Args string
+	Description, Level, Split                           string
+	Disabled                                            bool
+	Origin                                              string // the key it was read under; a rename keeps it
+}
+
+// Subagents is the sub-agents group's settings (§11).
+type Subagents struct {
+	Off          bool
+	Presets      []Preset
+	Visibility   map[string][]string // caller's kind -> kind/name; absent sees all
+	HideFooter   map[string]bool
+	SystemPrompt string
+	MaxRunning   int           // 1-8; 0 is the default, 8
+	AutoClose    time.Duration // 0 is off
+}
+
+func (s Subagents) Equal(o Subagents) bool {
+	return s.Off == o.Off && s.SystemPrompt == o.SystemPrompt && s.MaxRunning == o.MaxRunning &&
+		s.AutoClose == o.AutoClose && slices.Equal(s.Presets, o.Presets) &&
+		maps.Equal(s.HideFooter, o.HideFooter) && maps.EqualFunc(s.Visibility, o.Visibility, func(a, b []string) bool {
+		return (a == nil) == (b == nil) && slices.Equal(a, b)
+	})
+}
+
+func (s Subagents) Clone() Subagents {
+	s.Presets = slices.Clone(s.Presets)
+	s.Visibility = maps.Clone(s.Visibility)
+	for k, v := range s.Visibility {
+		s.Visibility[k] = slices.Clone(v)
+	}
+	s.HideFooter = maps.Clone(s.HideFooter)
+	return s
+}
+
+const MaxPresetCommandBytes = 3072
+const MaxPresetDescriptionRunes = 200
+
+type PresetProblemCode int
+
+const (
+	ProblemName PresetProblemCode = iota
+	ProblemNameTaken
+	ProblemKindUnsupported
+	ProblemMode
+	ProblemLine
+	ProblemIDInArgs
+	ProblemSecondSettings
+	ProblemModel
+	ProblemEffort
+	ProblemPermission
+	ProblemTier
+	ProblemTooLong
+	ProblemSystemTooLong
+	WarnHookBreaker
+	WarnDangerous
+	WarnNoRequiredBase
+	WarnUpgradeModel
+	WarnFastIgnored
+	WarnOverridesBuiltin
+	WarnRawUnchecked
+)
+
+func (c PresetProblemCode) Warning() bool { return c >= WarnHookBreaker && c <= WarnRawUnchecked }
+
+type PresetProblem struct {
+	Code PresetProblemCode
+	Arg  string
+}
+
+// ResolvedPreset is a preset as the terminal offers it.
+type ResolvedPreset struct {
+	Name, Kind, Mode string
+	Builtin          bool
+	Overlaid         bool
+	Raw              bool
+	Entry            Preset
+	Command, Resume  string
+	Description      string
+	Level            string
+	System           string // as typed, for the card
+	SystemPayload    string // for agent.launch
+	NoSplit          bool
+	Disabled         bool
+	Problems         []PresetProblem
+}
+
+func (p ResolvedPreset) Usable() bool {
+	return !slices.ContainsFunc(p.Problems, func(p PresetProblem) bool { return !p.Code.Warning() })
+}
+
+func presetKey(p Preset) string { return p.Kind + "/" + p.Name }
+
+func presetAgent(agents []Agent, kind string) Agent {
+	for _, a := range agents {
+		if a.Kind == kind {
+			return a
+		}
+	}
+	return Agent{Kind: kind}
+}
+
+func builtinPresets(agents []Agent) []Preset {
+	var out []Preset
+	for _, spec := range proto.Agents {
+		a := presetAgent(agents, spec.Kind)
+		if spec.Spawn && a.LaunchCommand() != "" {
+			out = append(out, Preset{Name: proto.DefaultSpawnPreset, Kind: spec.Kind, Mode: proto.SpawnModeTUI})
+		}
+		if tmpl := AgentInfoOf(spec.Kind).Spawn; tmpl != nil && tmpl.ExecProgram != "" {
+			out = append(out, Preset{Name: proto.SpawnExecPreset, Kind: spec.Kind, Mode: proto.SpawnModeExec})
+		}
+	}
+	return out
+}
+
+// ResolvePresets is every preset, including overlays, sorted by kind and name.
+func ResolvePresets(agents []Agent, s Subagents) []ResolvedPreset {
+	entries := map[string]Preset{}
+	builtins := map[string]Preset{}
+	overlaid := map[string]bool{}
+	for _, p := range builtinPresets(agents) {
+		entries[presetKey(p)], builtins[presetKey(p)] = p, p
+	}
+	for _, p := range s.Presets {
+		key := presetKey(p)
+		entries[key] = p
+		_, overlaid[key] = builtins[key]
+	}
+	out := make([]ResolvedPreset, 0, len(entries))
+	for key, entry := range entries {
+		p := entry
+		builtin, ok := builtins[key]
+		if ok && p.Command == "" {
+			p.Mode = builtin.Mode
+		}
+		resolved := compilePreset(presetAgent(agents, p.Kind), s, p)
+		resolved.Entry, resolved.Builtin, resolved.Overlaid = entry, ok, overlaid[key]
+		if !proto.ValidSpawnName(p.Name) {
+			resolved.add(ProblemName, "")
+		}
+		out = append(out, resolved)
+	}
+	slices.SortFunc(out, func(a, b ResolvedPreset) int {
+		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name))
+	})
+	return out
+}
+
+// CheckPreset compiles an edited entry and checks its name against the list.
+// original is its kind/name before editing, or empty for a new entry.
+func CheckPreset(agents []Agent, s Subagents, entry Preset, original string) ResolvedPreset {
+	p := entry
+	key := presetKey(p)
+	builtin := false
+	for _, b := range builtinPresets(agents) {
+		if presetKey(b) == key {
+			builtin = true
+			if p.Command == "" {
+				p.Mode = b.Mode
+			}
+			break
+		}
+	}
+	out := compilePreset(presetAgent(agents, p.Kind), s, p)
+	out.Entry, out.Builtin, out.Overlaid = entry, builtin, builtin
+	if !proto.ValidSpawnName(p.Name) {
+		out.add(ProblemName, "")
+	}
+	for _, other := range s.Presets {
+		if presetKey(other) == key && presetKey(other) != original {
+			out.add(ProblemNameTaken, "")
+			break
+		}
+	}
+	if builtin && original != key {
+		out.add(WarnOverridesBuiltin, "")
+	}
+	return out
+}
+
+func (p *ResolvedPreset) add(code PresetProblemCode, arg string) {
+	p.Problems = append(p.Problems, PresetProblem{Code: code, Arg: arg})
+}
+
+var presetModel = regexp.MustCompile(`^[A-Za-z0-9._:/@\[\]-]{1,128}$`)
+var presetBare = regexp.MustCompile(`^[A-Za-z0-9._:/=@%+,-]+$`)
+var presetEffort = regexp.MustCompile(`^[a-z]{1,16}$`)
+var presetPermission = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
+
+func quotePreset(s string) string {
+	if presetBare.MatchString(s) {
+		return s
+	}
+	return "'" + s + "'"
+}
+
+func presetLine(parts ...string) string {
+	return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), " ")
+}
+
+// presetToken checks both standalone options and assignments, including an
+// option nested in a quoted -c value. It does not interpret shell syntax.
+func presetToken(line, token string) bool {
+	if token == "" {
+		return false
+	}
+	for _, word := range strings.Fields(line) {
+		word = strings.Trim(word, "'\"")
+		if word == token || strings.HasPrefix(word, token+"=") || strings.Contains(word, "="+token) ||
+			!strings.HasPrefix(token, "--") && strings.Contains(word, token) {
+			return true
+		}
+	}
+	return false
+}
+
+func compilePreset(agent Agent, s Subagents, entry Preset) ResolvedPreset {
+	p := ResolvedPreset{Name: entry.Name, Kind: entry.Kind, Mode: entry.Mode, Entry: entry,
+		Description: textsafe.Line(entry.Description, MaxPresetDescriptionRunes), Level: entry.Level,
+		Disabled: entry.Disabled, NoSplit: entry.Split == "skip"}
+	info := AgentInfoOf(entry.Kind)
+	tmpl := info.Spawn
+	spec, known := proto.LookupAgent(entry.Kind)
+	p.Raw = entry.Command != ""
+	if !known || entry.Mode != proto.SpawnModeTUI && entry.Mode != proto.SpawnModeExec ||
+		entry.Mode == proto.SpawnModeTUI && !spec.Spawn ||
+		!p.Raw && entry.Mode == proto.SpawnModeExec && (tmpl == nil || tmpl.ExecProgram == "") {
+		p.add(ProblemMode, "")
+	}
+	if p.Raw {
+		p.Command, p.Resume = entry.Command, entry.Resume
+		if entry.Base != "" || entry.Model != "" || entry.Effort != "" || entry.Tier != "" ||
+			entry.Permission != "" || entry.System != "" || entry.Args != "" {
+			p.add(WarnRawUnchecked, "")
+		}
+	} else if tmpl == nil {
+		p.add(ProblemKindUnsupported, "")
+	} else {
+		for _, line := range []string{entry.Base, entry.Args} {
+			if !proto.ValidInputLine(line) {
+				p.add(ProblemLine, "")
+			}
+			if strings.Contains(line, "{id}") {
+				p.add(ProblemIDInArgs, "")
+			}
+		}
+		var flags, settings []string
+		addPiece := func(piece SpawnPiece) {
+			if piece.Flag != "" {
+				flags = append(flags, piece.Flag)
+			}
+			if piece.Setting != "" {
+				settings = append(settings, piece.Setting)
+			}
+		}
+		if entry.Model != "" {
+			if !presetModel.MatchString(entry.Model) || tmpl.Model == "" {
+				p.add(ProblemModel, "")
+			} else {
+				flags = append(flags, fmt.Sprintf(tmpl.Model, quotePreset(entry.Model)))
+			}
+		}
+		if entry.Effort != "" {
+			if !presetEffort.MatchString(entry.Effort) || !slices.Contains(tmpl.Efforts, entry.Effort) || tmpl.Effort == "" {
+				p.add(ProblemEffort, "")
+			} else {
+				flags = append(flags, fmt.Sprintf(tmpl.Effort, entry.Effort))
+			}
+		}
+		if entry.Permission != "" {
+			if !presetPermission.MatchString(entry.Permission) || !slices.Contains(tmpl.Permissions, entry.Permission) || tmpl.Permission == "" {
+				p.add(ProblemPermission, "")
+			} else {
+				flags = append(flags, fmt.Sprintf(tmpl.Permission, entry.Permission))
+			}
+		}
+		switch entry.Tier {
+		case "":
+		case "fast":
+			if tmpl.TierFast == (SpawnPiece{}) {
+				p.add(ProblemTier, "")
+			} else {
+				addPiece(tmpl.TierFast)
+			}
+		case "standard":
+			if tmpl.TierStandard == (SpawnPiece{}) {
+				p.add(ProblemTier, "")
+			} else {
+				addPiece(tmpl.TierStandard)
+			}
+		default:
+			p.add(ProblemTier, "")
+		}
+		if s.HideFooter[entry.Kind] && entry.Mode == proto.SpawnModeTUI {
+			addPiece(tmpl.HideFooter)
+		}
+		if len(settings) > 0 {
+			if presetToken(entry.Base+" "+entry.Args, tmpl.Settings) {
+				p.add(ProblemSecondSettings, "")
+			}
+			flags = append(flags, tmpl.Settings+" '{"+strings.Join(settings, ",")+"}'")
+		}
+		system := entry.System
+		if s.SystemPrompt != "" {
+			system = s.SystemPrompt
+			if entry.System != "" {
+				system += "\n\n" + entry.System
+			}
+		}
+		p.System = strings.TrimSpace(system)
+		p.SystemPayload = p.System
+		if p.System != "" {
+			if !utf8.ValidString(p.System) || strings.ContainsRune(p.System, 0) {
+				p.add(ProblemLine, "system")
+			}
+			if tmpl.SystemTOML {
+				var buf bytes.Buffer
+				enc := json.NewEncoder(&buf)
+				enc.SetEscapeHTML(false)
+				_ = enc.Encode(p.System)
+				p.SystemPayload = strings.TrimSuffix(buf.String(), "\n")
+			}
+			flags = append(flags, tmpl.System)
+		}
+		if len(p.SystemPayload) > proto.MaxSpawnSystemBytes {
+			p.add(ProblemSystemTooLong, "")
+		}
+		options := presetLine(flags...)
+		if entry.Mode == proto.SpawnModeExec {
+			program := entry.Base
+			if program == "" {
+				program = tmpl.ExecProgram
+			}
+			p.Command = presetLine(program, tmpl.ExecArgs, options, entry.Args, tmpl.ExecTail)
+			p.Resume = presetLine(program, tmpl.ExecArgs, options, entry.Args, tmpl.ExecResume, tmpl.ExecTail)
+			if entry.Split == "" {
+				p.NoSplit = tmpl.ExecNoSplit
+			}
+		} else {
+			launch, resume := agent.LaunchCommand(), agent.ResumeCommand()
+			if entry.Base != "" {
+				launch, resume = entry.Base, presetLine(entry.Base, info.ResumeArgs)
+			}
+			p.Command = presetLine(launch, options, entry.Args)
+			if resume != "" {
+				if head, ok := strings.CutSuffix(resume, " "+info.ResumeArgs); info.ResumeArgs != "" && ok {
+					p.Resume = presetLine(head, options, entry.Args, info.ResumeArgs)
+				} else {
+					p.Resume = presetLine(resume, options, entry.Args)
+				}
+			}
+		}
+		line := entry.Base + " " + entry.Args
+		for _, token := range tmpl.HookBreakers {
+			if entry.Mode == proto.SpawnModeTUI && presetToken(line, token) {
+				p.add(WarnHookBreaker, token)
+			}
+		}
+		for _, token := range tmpl.Dangerous {
+			if presetToken(line, token) {
+				p.add(WarnDangerous, token)
+			}
+		}
+		if entry.Mode == proto.SpawnModeTUI && entry.Base != "" && tmpl.RequiredBase != "" && !presetToken(entry.Base, tmpl.RequiredBase) {
+			p.add(WarnNoRequiredBase, tmpl.RequiredBase)
+		}
+		for _, prefix := range tmpl.UpgradeModels {
+			if entry.Mode == proto.SpawnModeTUI && strings.HasPrefix(entry.Model, prefix) {
+				p.add(WarnUpgradeModel, prefix)
+				break
+			}
+		}
+		if entry.Tier == "fast" && entry.Model != "" && len(tmpl.FastModels) > 0 &&
+			!slices.ContainsFunc(tmpl.FastModels, func(model string) bool { return strings.Contains(entry.Model, model) }) {
+			p.add(WarnFastIgnored, "")
+		}
+	}
+	for _, line := range []string{p.Command, p.Resume} {
+		if !proto.ValidInputLine(line) {
+			p.add(ProblemLine, "")
+		}
+		if len(line) > MaxPresetCommandBytes {
+			p.add(ProblemTooLong, "")
+			break
+		}
+	}
+	return p
+}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"phroura/internal/proto"
 	"phroura/internal/textsafe"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
@@ -14,6 +15,8 @@ import (
 )
 
 type spawnPromptKey struct{}
+
+type spawnSystemKey struct{}
 
 // spawnPrompt is a task as its card shows it, like a copy card's text (§9.5),
 // worked out once: it may be 120 KiB and it does not change.
@@ -38,6 +41,15 @@ func spawnPromptOf(prompt string) spawnPrompt {
 	if p.rest > 0 {
 		p.open += "…"
 	}
+	return p
+}
+
+// spawnSystemOf is a system prompt as its card shows it. It comes from this
+// computer's settings and it is what runs, so that open it is whole; its size is
+// bounded where it is compiled (ADR-0018).
+func spawnSystemOf(system string) spawnPrompt {
+	p := spawnPrompt{count: utf8.RuneCountInString(system), open: copyPreview(system)}
+	p.collapsed, p.cut = copyCollapse(p.open)
 	return p
 }
 
@@ -79,8 +91,13 @@ func spawnChild(c *ui.Context, t *theme.Tokens, row *SpawnRow, a arm) {
 			text(c, detail, t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
 		})
 		spawnParam(c, t, tx.CardSpawnCommand(), func() {
-			monoBlock(c, t, textsafe.Block(row.Command, 2000), t.Color.Text)
+			// Whole: what the user agrees to. A preset's is bounded where it is
+			// compiled (ADR-0018).
+			monoBlock(c, t, textsafe.Block(row.Command, proto.MaxSpawnLineBytes), t.Color.Text)
 		})
+		if row.System != "" {
+			spawnParam(c, t, tx.CardSpawnSystem(), func() { spawnSystem(c, t, row, a) })
+		}
 		spawnParam(c, t, tx.CardSpawnDir(), func() {
 			mono(c, t, textsafe.MiddlePath(row.CWD, 48), t.Type.Small, t.Color.TextSecondary).MinWidth(0)
 		})
@@ -101,6 +118,35 @@ func spawnChild(c *ui.Context, t *theme.Tokens, row *SpawnRow, a arm) {
 		if prompt.hidden > 0 {
 			notice(c, t, icons.TriangleAlert, t.Color.Warning, tx.CardCopyHidden(prompt.hidden))
 		}
+	})
+}
+
+// spawnSystem shows a preset's system prompt, which comes from this computer's
+// settings and not from the agent: where it is from and how long, then its first
+// lines, the whole of it on request.
+func spawnSystem(c *ui.Context, t *theme.Tokens, row *SpawnRow, a arm) {
+	tx := locales.In(c.Locale())
+	box := ui.Column(c).Gap(theme.Space(.5)).AlignItems(ui.Start)
+	p := ui.Local(box, spawnSystemKey{}, func() spawnPrompt { return spawnSystemOf(row.System) })
+	box.Children(func() {
+		shown := p.collapsed
+		if row.SystemOpen {
+			shown = p.open
+		}
+		monoBlock(c, t, shown, t.Color.TextSecondary)
+		ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+			text(c, tx.CardSpawnSystemFrom(p.count), t.Type.Caption, t.Color.TextMuted).MinWidth(0)
+			if !p.cut {
+				return
+			}
+			label := tx.CardWhyMore()
+			if row.SystemOpen {
+				label = tx.CardWhyLess()
+			}
+			if widget.Button(c, widget.Ghost, label, widget.Compact(), a.opt()).Clicked() {
+				row.SystemOpen = !row.SystemOpen
+			}
+		})
 	})
 }
 

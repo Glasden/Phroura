@@ -106,14 +106,6 @@ func generalSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 				settingsItem(c, t, true, tx.SettingsAutoCollapseRight(), tx.SettingsAutoCollapseRightNote(autoCollapseCols), func() {
 					widget.Switch(c, &s.AutoCollapseRight, "").Label(tx.SettingsAutoCollapseRight())
 				})
-				settingsItem(c, t, false, tx.SettingsAutoSplit(), tx.SettingsAutoSplitNote(), func() {
-					widget.Select(c, &s.AutoSplit, []widget.Option[AutoSplit]{
-						{Value: AutoSplitOff, Label: tx.SettingsAutoSplitOff()},
-						{Value: AutoSplitTabs, Label: tx.PaneViewTabs()},
-						{Value: AutoSplitOverview, Label: tx.PaneViewOverview()},
-						{Value: AutoSplitGrid, Label: tx.PaneViewGrid()},
-					}).Width(120).Label(tx.SettingsAutoSplit())
-				})
 			})
 		})
 		ui.Column(c).Gap(theme.Space(3)).Children(func() {

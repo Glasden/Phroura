@@ -13,7 +13,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/chana"
-	"phroura/internal/localsettings"
 	"phroura/internal/panes"
 	"phroura/internal/proto"
 	"phroura/internal/ui/view"
@@ -26,11 +25,11 @@ func appSpawnSnapshot() proto.TmuxSnapshot {
 
 func TestSpawnPresetSettingsAndSessionNames(t *testing.T) {
 	h := newHarness(t)
-	h.a.o.SpawnPresets = []localsettings.SpawnPreset{{Name: "exec", Kind: proto.AgentCodex, Mode: proto.SpawnModeExec, Command: "my-local-codex", Resume: "my-local-resume {id}", Level: "auto"}, {Name: "custom", Kind: proto.AgentPi, Mode: proto.SpawnModeExec, Command: "local-pi"}}
+	h.a.m.Settings.Subagents.Presets = []view.Preset{{Name: "exec", Kind: proto.AgentCodex, Mode: proto.SpawnModeExec, Command: "my-local-codex", Resume: "my-local-resume {id}", Level: "auto"}, {Name: "custom", Kind: proto.AgentPi, Mode: proto.SpawnModeExec, Command: "local-pi"}}
 	h.a.agent(proto.AgentCodex).Command = "custom interactive"
 	h.a.syncSettings()
 	spawner := connectionSpawner{app: h.a}
-	presets := spawner.Presets()
+	presets := spawner.Settings().Presets
 	find := func(kind, name string) *chana.SpawnPreset {
 		t.Helper()
 		for i := range presets {
@@ -46,7 +45,7 @@ func TestSpawnPresetSettingsAndSessionNames(t *testing.T) {
 	if p := find(proto.AgentCodex, "default"); p == nil || p.Mode != proto.SpawnModeTUI || p.Command != "custom interactive" {
 		t.Fatal("default stopped being interactive")
 	}
-	if p := find(proto.AgentClaude, "exec"); p == nil || p.Command != view.AgentInfoOf(proto.AgentClaude).ExecCommand || p.Resume != view.AgentInfoOf(proto.AgentClaude).ExecResume {
+	if p := find(proto.AgentClaude, "exec"); p == nil || p.Command != `claude -p --output-format json < "$PHROURA_PROMPT_FILE" > "$PHROURA_RESULT_FILE"` || p.Resume != `claude -p --output-format json --resume {id} < "$PHROURA_PROMPT_FILE" > "$PHROURA_RESULT_FILE"` {
 		t.Fatal("exec did not come from AgentInfo")
 	}
 	if find(proto.AgentPi, "exec") != nil || find(proto.AgentPi, "custom") == nil {
@@ -59,7 +58,7 @@ func TestSpawnPresetSettingsAndSessionNames(t *testing.T) {
 		}
 	}
 	presets[0].Command = "mutated"
-	if spawner.Presets()[0].Command == "mutated" {
+	if spawner.Settings().Presets[0].Command == "mutated" {
 		t.Fatal("presets alias published configuration")
 	}
 	taken := map[string]bool{"ph-a_b-1": true}
@@ -242,7 +241,7 @@ func TestSpawnNeverChangesLayoutByDefault(t *testing.T) {
 }
 
 func TestSentinelSpawnArchivedCards(t *testing.T) {
-	for _, outcome := range []string{"allow", "deny", "expired", "connection_lost"} {
+	for _, outcome := range []string{"allow", "deny", "expired", "connection_lost", "spawn_off", "preset_gone", "method_disabled"} {
 		t.Run(outcome, func(t *testing.T) {
 			h := newHarness(t)
 			c := permissionConnection(t, h)
@@ -251,7 +250,7 @@ func TestSentinelSpawnArchivedCards(t *testing.T) {
 			r.Method = proto.MethodAgentSpawn
 			r.GrantKey = ""
 			prompt := "PRIVATE_SPAWN_PROMPT_SENTINEL_72a9"
-			r.Spawn = []chana.SpawnRow{{Name: "auth", Kind: proto.AgentCodex, Preset: "exec", Mode: proto.SpawnModeExec, Command: "local-command", CWD: "/srv/work", Prompt: prompt}}
+			r.Spawn = []chana.SpawnRow{{Name: "auth", Kind: proto.AgentCodex, Preset: "exec", Mode: proto.SpawnModeExec, Command: "local-command", CWD: "/srv/work", Prompt: prompt, System: "PRIVATE_SPAWN_SYSTEM_SENTINEL_83b0"}}
 			h.a.presentRequest(c, r)
 			h.p.drain()
 			if len(h.a.m.Pending) != 1 || h.a.m.Pending[0].Confirm.Spawn[0].Prompt != prompt {
@@ -268,11 +267,11 @@ func TestSentinelSpawnArchivedCards(t *testing.T) {
 			}
 			h.a.onEvent(chana.Event{Method: proto.MethodAgentSpawn, Summary: "agent spawn [preset=exec kind=codex cwd=/srv/work prompt_bytes=42 sha256=abc]"})
 			h.p.drain()
-			checkAppSentinels(t, h.a, logs, prompt)
+			checkAppSentinels(t, h.a, logs, prompt, "PRIVATE_SPAWN_SYSTEM_SENTINEL_83b0")
 			for _, act := range h.a.m.Activity {
 				if act.Request != nil {
 					for _, row := range act.Request.Spawn {
-						if row.Prompt != "" || strings.Contains(row.Command, prompt) {
+						if row.Prompt != "" || row.System != "" || strings.Contains(row.Command, prompt) {
 							t.Fatal("archive retained prompt")
 						}
 					}
@@ -351,17 +350,17 @@ func TestSpawnFinishedInFrontIsNoNews(t *testing.T) {
 func TestSpawnPresetsRebuildOnlyOnChange(t *testing.T) {
 	h := newHarness(t)
 	h.a.syncSettings()
-	first := &h.a.spawnPresets[0]
+	first := &h.a.spawnSettings.Presets[0]
 	h.a.syncSettings()
-	if &h.a.spawnPresets[0] != first {
+	if &h.a.spawnSettings.Presets[0] != first {
 		t.Fatal("rebuilt with nothing changed")
 	}
 	h.a.agent(proto.AgentCodex).Command = "changed"
 	h.a.syncSettings()
-	if i := slices.IndexFunc(h.a.spawnPresets, func(p chana.SpawnPreset) bool {
+	if i := slices.IndexFunc(h.a.spawnSettings.Presets, func(p chana.SpawnPreset) bool {
 		return p.Kind == proto.AgentCodex && p.Name == proto.DefaultSpawnPreset && p.Command == "changed"
 	}); i < 0 {
-		t.Fatalf("did not follow the setting: %+v", h.a.spawnPresets)
+		t.Fatalf("did not follow the setting: %+v", h.a.spawnSettings.Presets)
 	}
 }
 

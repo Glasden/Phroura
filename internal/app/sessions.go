@@ -112,7 +112,7 @@ func sessionRow(ts proto.TmuxSession) widget.Session {
 		s.Icon, s.State, s.Status = agentIcon(agent.Kind), widget.SessionIdle, agentName(agent.Kind)
 	}
 	if ts.Spawn != nil {
-		s.Child, s.Created = ts.Spawn.Name, ts.Created
+		s.Child, s.Preset, s.Created = ts.Spawn.Name, ts.Spawn.Preset, ts.Created
 		switch ts.Spawn.State {
 		case proto.SpawnStateStarting, proto.SpawnStateRunning:
 			s.State = widget.SessionRunning
