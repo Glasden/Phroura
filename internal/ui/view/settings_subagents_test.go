@@ -256,6 +256,59 @@ func TestPresetEditing(t *testing.T) {
 	}
 }
 
+// TestPresetCollapse closes an open preset by what opened it, its row or its
+// chevron: the click comes in the middle of the row's frame, and what was open
+// when the frame began is not open any more.
+func TestPresetCollapse(t *testing.T) {
+	tx := locales.In("en")
+	row := func(tt *ui.Tester, name string) {
+		t.Helper()
+		if err := tt.Click(tx.SettingsSubEditFor(name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The chevron has the row's label and comes after its switch.
+	chevron := func(tt *ui.Tester, name string) {
+		t.Helper()
+		r, ok := tt.Find(tx.SettingsSubEnableFor(name))
+		if !ok {
+			t.Fatalf("no switch for %s: %q", name, tt.Texts())
+		}
+		tt.ClickAt(r.X+r.W+theme.Space(3)+8, r.Y+r.H/2)
+	}
+	for how, click := range map[string]func(*ui.Tester, string){"row": row, "chevron": chevron} {
+		// A built-in preset, one of the user's, one written by hand.
+		for _, name := range []string{proto.DefaultSpawnPreset, "impl", "nightly"} {
+			t.Run(how+"/"+name, func(t *testing.T) {
+				tt, m := runTall(t, func(now time.Time) *Model { return subagentsModel(t, "en", now) })
+				tt.Frame()
+				click(tt, name)
+				tt.Frame()
+				e := m.Settings.SubagentsPage.Edit
+				if e == nil || e.Original != "codex/"+name {
+					t.Fatalf("after opening: %+v", e)
+				}
+				if !tt.HasText(tx.SettingsSubSave()) {
+					t.Fatalf("no editor: %q", tt.Texts())
+				}
+				click(tt, name)
+				tt.Frame()
+				if m.Settings.SubagentsPage.Edit != nil {
+					t.Errorf("still open: %+v", m.Settings.SubagentsPage.Edit)
+				}
+				if tt.HasText(tx.SettingsSubSave()) {
+					t.Errorf("the editor stayed: %q", tt.Texts())
+				}
+				click(tt, name)
+				tt.Frame()
+				if e := m.Settings.SubagentsPage.Edit; e == nil || e.Original != "codex/"+name {
+					t.Errorf("does not open again: %+v", e)
+				}
+			})
+		}
+	}
+}
+
 // TestPresetDraftWrong keeps Save from a draft with an error, and says why.
 func TestPresetDraftWrong(t *testing.T) {
 	tx := locales.In("en")

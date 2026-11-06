@@ -83,6 +83,45 @@ func TestSubagentSwitch(t *testing.T) {
 	}
 }
 
+// TestPresetCollapse opens a preset and closes it again, by its row and by its
+// chevron, a built-in one and one written by hand: closing comes in the middle of
+// the row's frame, and the window has to outlive it. Row and chevron share a label,
+// in that order.
+func TestPresetCollapse(t *testing.T) {
+	r := newRig(t)
+	r.spawnPresets()
+	w := r.connect(session)
+	w.Click(drive.ByLabel(tx.SidebarSettings()).Role("button"))
+	w.Click(drive.ByLabel(tx.SettingsSubagents()).Role("button"))
+
+	save := drive.ByLabel(tx.SettingsSubSave())
+	for _, name := range []string{"default", "tui"} {
+		edit := drive.ByLabel(tx.SettingsSubEditFor(name)).Role("button")
+		for which := range 2 {
+			click := func() {
+				t.Helper()
+				tree, err := w.C.Tree()
+				if err != nil {
+					t.Fatal(err)
+				}
+				found := tree.Find(edit)
+				if len(found) != 2 {
+					t.Fatalf("%s found %d elements", edit, len(found))
+				}
+				x, y, ok := found[which].Center()
+				if !ok || found[which].Has("offscreen") {
+					t.Fatalf("%s %d is not on the screen: %+v", edit, which, found[which])
+				}
+				w.ClickAt(x, y)
+			}
+			click()
+			w.Shown("the editor of "+name, save)
+			click()
+			w.Gone("the editor of "+name, save)
+		}
+	}
+}
+
 // TestPresetVisibility runs ADR-0018's rule for one kind of caller against the
 // real snapshot: a shell sees everything; the same pane with a process of an agent's
 // name in it sees what the rule lists, and asking for anything else reads exactly as

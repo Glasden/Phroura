@@ -332,9 +332,10 @@ func presetRow(c *ui.Context, t *theme.Tokens, m *Model, r *ResolvedPreset, firs
 			toggle()
 		}
 	})
-	if open {
+	// A click above may have just closed it, in this same frame.
+	if e := page.Edit; open && e != nil {
 		ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
-		presetEditor(c.Key("edit"), t, m, page.Edit)
+		presetEditor(c.Key("edit"), t, m, e)
 	}
 }
 
