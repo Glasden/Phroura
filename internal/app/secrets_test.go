@@ -2,9 +2,7 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -20,9 +18,8 @@ func TestSecretsAutomaticListAndDelete(t *testing.T) {
 		{Scope: "a", Name: "B", CreatedAt: "invalid", ExpiresAt: expires},
 		{Scope: "a", Name: "A", CreatedAt: created, ExpiresAt: "invalid"},
 	}}
-	a, p := serveApp(t, f)
-	var logs strings.Builder
-	a.o.Logf = func(format string, args ...any) { fmt.Fprintf(&logs, format, args...) }
+	logs := &sentinelLog{}
+	a, p := serveAppLogged(t, f, logs.logf)
 	until(t, p.drain, func() bool { return a.m.Settings.Secrets.State == view.SecretsReady })
 	list := a.m.Settings.Secrets.List
 	if len(list) != 3 || list[0].Name != "A" || list[1].Name != "B" || list[2].Scope != "z" || list[2].Why != "private-why" || list[2].Created.Format(time.RFC3339) != created || list[2].Expires.Format(time.RFC3339) != expires || !list[0].Expires.IsZero() || !list[1].Created.IsZero() {
@@ -59,7 +56,7 @@ func TestSecretsAutomaticListAndDelete(t *testing.T) {
 	f.mu.Unlock()
 	a.do(view.Action{Kind: view.DoSecretsLoad})
 	until(t, p.drain, func() bool { return a.m.Settings.Secrets.State == view.SecretsFailed })
-	if strings.Contains(logs.String(), "METADATA_NAME") || strings.Contains(logs.String(), "private-why") || len(p.notifications) != 0 {
+	if logs.contains("METADATA_NAME") || logs.contains("private-why") || len(p.notifications) != 0 {
 		t.Fatal("metadata or error text leaked into logs or notifications")
 	}
 	a.disconnect()

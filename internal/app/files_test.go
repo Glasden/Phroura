@@ -49,6 +49,9 @@ func (f fileTestList) ListAt(dst []fs.FileInfo, off int64) (int, error) {
 }
 
 type fileServer struct {
+	// mu guards data and gate, which a test may change while the server runs,
+	// by setFile and setGate. The rest stays as the fixture wrote it.
+	mu         sync.RWMutex
 	data       map[string][]byte
 	modes      map[string]fs.FileMode
 	sizes      map[string]int64
@@ -60,6 +63,26 @@ type fileServer struct {
 	sizeDelta  atomic.Int64
 	target     atomic.Pointer[string]
 	directory  atomic.Bool
+}
+
+func (f *fileServer) file(name string) []byte {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.data[name]
+}
+
+// setFile changes a file on the server while it runs.
+func (f *fileServer) setFile(name string, data []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.data[name] = data
+}
+
+// setGate holds the reads that start from now on until gate closes.
+func (f *fileServer) setGate(gate <-chan struct{}) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gate = gate
 }
 
 func (f *fileServer) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
@@ -79,7 +102,7 @@ func (f *fileServer) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 	if r.Filepath == "/link" && r.Method == "Stat" {
 		mode = 0
 	}
-	size := int64(len(f.data[r.Filepath]))
+	size := int64(len(f.file(r.Filepath)))
 	if n, ok := f.sizes[r.Filepath]; ok {
 		size = n
 	}
@@ -100,10 +123,13 @@ func (f *fileServer) Fileread(r *sftp.Request) (io.ReaderAt, error) {
 		default:
 		}
 	}
-	if f.gate != nil {
-		<-f.gate
+	f.mu.RLock()
+	gate := f.gate
+	f.mu.RUnlock()
+	if gate != nil {
+		<-gate
 	}
-	return bytes.NewReader(f.data[r.Filepath]), nil
+	return bytes.NewReader(f.file(r.Filepath)), nil
 }
 func fileClient(t *testing.T, f *fileServer) *fsx.Client {
 	t.Helper()

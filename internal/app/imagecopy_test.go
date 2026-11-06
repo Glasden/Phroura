@@ -176,7 +176,7 @@ func TestCopyImage(t *testing.T) {
 	id := a.rightPane("one").Tabs[0].ID
 	tab := a.rightTabs[id].(*fileTab)
 	until(t, p.drain, func() bool { return tab.image.State == view.FileLoaded })
-	f.data["/secret-name.png"] = encodePNG(t, image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	f.setFile("/secret-name.png", encodePNG(t, image.NewRGBA(image.Rect(0, 0, 1, 1))))
 
 	a.do(view.Action{Kind: view.DoImageCopy, Tab: id})
 	until(t, p.drain, func() bool { return !a.copyingImage })
@@ -250,9 +250,9 @@ func TestAutoZoomOnOpen(t *testing.T) {
 		t.Fatalf("not enlarged: %q", id)
 	}
 	// New: at once, before it read.
-	f.data["/b.png"] = f.data["/a.png"]
+	f.setFile("/b.png", f.file("/a.png"))
 	gate := make(chan struct{})
-	f.gate = gate
+	f.setGate(gate)
 	defer close(gate)
 	a.openFile("one", "/b.png", 0, true)
 	id = a.m.ZoomedImage()

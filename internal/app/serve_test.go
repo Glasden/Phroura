@@ -206,9 +206,17 @@ func TestServeSessions(t *testing.T) {
 // with its first snapshot shown.
 func serveApp(t *testing.T, f *fakeServe) (*App, *fakePlatform) {
 	t.Helper()
+	return serveAppLogged(t, f, nil)
+}
+
+// serveAppLogged is serveApp logging to logf from the start: its workers log
+// as soon as they run, so that a test cannot set logf after it returns.
+func serveAppLogged(t *testing.T, f *fakeServe, logf func(string, ...any)) (*App, *fakePlatform) {
+	t.Helper()
 	a, p, c := deployApp(t, func(context.Context, *ssh.Client, func(deploy.Progress)) (deploy.Result, error) {
 		return deploy.Result{Version: "v", Path: "/home/u/.phroura/bin/phroura"}, nil
 	})
+	a.o.Logf = logf
 	a.o.ServeDial = f.dial
 	a.m.Host.State = view.ConnConnected
 	a.deployHelper(c)
