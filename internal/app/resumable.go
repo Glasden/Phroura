@@ -36,19 +36,16 @@ func (a *App) noteVanished(next proto.TmuxSnapshot, changes map[string]string) {
 			delete(a.resumable, name)
 		}
 	}
-	if a.tmux == nil {
-		return
-	}
-	for _, old := range a.tmux.Sessions {
+	for _, old := range a.vanished(next, changes) {
 		name := old.Name
-		if destination, ok := changes[name]; !ok || destination != "" || present(name) {
-			continue
-		}
+		// Nothing reports on a session gone from tmux, so its last state would stand for
+		// good on the row its tab keeps.
+		st, ok := a.statuses[name]
+		delete(a.statuses, name)
 		if a.closing[name] > 0 {
 			delete(a.closing, name)
 			continue
 		}
-		st, ok := a.statuses[name]
 		if !ok || st.id == "" || !proto.ValidAgentSessionID(st.id) || old.Spawn != nil {
 			continue
 		}
@@ -68,9 +65,24 @@ func (a *App) noteVanished(next proto.TmuxSnapshot, changes map[string]string) {
 			a.resumable = map[string]resumableSession{}
 		}
 		a.resumable[name] = r
-		// The row shows the conversation now, not the agent's last state.
-		delete(a.statuses, name)
 	}
+}
+
+// vanished is the sessions of the last snapshot that next lacks, by name: not renamed
+// (changes, as applyTmux finds them), and with no new session under the name.
+func (a *App) vanished(next proto.TmuxSnapshot, changes map[string]string) []proto.TmuxSession {
+	if a.tmux == nil {
+		return nil
+	}
+	var gone []proto.TmuxSession
+	for _, old := range a.tmux.Sessions {
+		destination, ok := changes[old.Name]
+		if !ok || destination != "" || slices.ContainsFunc(next.Sessions, func(s proto.TmuxSession) bool { return s.Name == old.Name }) {
+			continue
+		}
+		gone = append(gone, old)
+	}
+	return gone
 }
 
 // withResumable puts the resumable sessions into groups: a row of its

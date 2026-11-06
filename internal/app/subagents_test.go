@@ -21,6 +21,7 @@ func TestSubagentsSettingsRoundTrip(t *testing.T) {
 	s.Subagents = view.Subagents{
 		Off: true, Visibility: map[string][]string{"claude": {}, "codex": {"claude/default"}},
 		HideFooter: map[string]bool{"claude": true, "codex": true}, SystemPrompt: "shared\nsystem", MaxRunning: 3, AutoClose: 15 * time.Minute,
+		KeepEndedTabs: true,
 		Presets: []view.Preset{{Name: "custom", Kind: proto.AgentCodex, Mode: proto.SpawnModeTUI,
 			Command: "raw", Resume: "raw resume {id}", Description: "description", Level: "confirm", Base: "wrapper",
 			Model: "model", Effort: "high", Tier: "fast", Permission: "read-only", System: "private\nsystem", Args: "--arg", Disabled: true, Split: "skip"}},
@@ -35,6 +36,9 @@ func TestSubagentsSettingsRoundTrip(t *testing.T) {
 	v := settingsProjection(defaultSettings())
 	if !v.Subagents.Equal(localsettings.Subagents{}) || v.Presets == nil || len(v.Presets) != 0 {
 		t.Fatalf("default overrides: %+v", v)
+	}
+	if settingsFromDisk(localsettings.Snapshot{}).Subagents.KeepEndedTabs {
+		t.Fatal("a child's tab stays by default")
 	}
 	for _, maxRunning := range []int{0, 8} {
 		s := defaultSettings()

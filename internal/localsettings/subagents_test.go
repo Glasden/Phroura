@@ -88,12 +88,35 @@ func TestSubagentsVisibilityPresenceAndValidation(t *testing.T) {
 }
 
 func TestSubagentsDefaultsOmitted(t *testing.T) {
-	for _, v := range []Subagents{{}, {Enabled: Of(true), SystemPrompt: Of(""), MaxRunning: Of(8), AutoClose: Of("off"), HideFooter: map[string]bool{"codex": false}}} {
+	for _, v := range []Subagents{{}, {Enabled: Of(true), SystemPrompt: Of(""), MaxRunning: Of(8), AutoClose: Of("off"), CloseEndedTabs: Of(true), HideFooter: map[string]bool{"codex": false}}} {
 		fields := object{}
 		putSubagents(fields, v)
 		if len(fields) != 0 {
 			t.Fatalf("defaults written: %s", raw(fields))
 		}
+	}
+}
+
+// Closing a child's tab as it ends is on when nothing says otherwise, so only off is
+// written (ADR-0019), and anything but a boolean counts as nothing.
+func TestSubagentsCloseEndedTabs(t *testing.T) {
+	if got := decodeSubagents(raw(map[string]any{})).CloseEndedTabs; got.Present {
+		t.Fatalf("absent decoded as %+v", got)
+	}
+	if got := decodeSubagents(raw(map[string]any{"closeEndedTabs": "no"})).CloseEndedTabs; got.Present {
+		t.Fatalf("a string decoded as %+v", got)
+	}
+	got := decodeSubagents(raw(map[string]any{"closeEndedTabs": false})).CloseEndedTabs
+	if !got.Present || got.V {
+		t.Fatalf("off decoded as %+v", got)
+	}
+	fields := object{}
+	putSubagents(fields, Subagents{CloseEndedTabs: Of(false)})
+	if back := decodeSubagents(fields["subagents"]).CloseEndedTabs; !back.Present || back.V {
+		t.Fatalf("off written as %s", raw(fields))
+	}
+	if (Subagents{CloseEndedTabs: Of(false)}).Equal(Subagents{}) {
+		t.Fatal("Equal missed the field")
 	}
 }
 

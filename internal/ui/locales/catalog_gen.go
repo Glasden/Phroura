@@ -14954,6 +14954,34 @@ func (msgs Messages) SettingsSubAutoCloseOff() string {
 	return Catalog.Format(msgs.locale, "settingsSubAutoCloseOff", nil)
 }
 
+// SettingsSubCloseEndedTabs says "Tabs of finished child sessions"
+// in the language the app shows.
+//
+// Settings, Sub-agents: switch, on by default.
+func SettingsSubCloseEndedTabs() string { return In(i18n.Locale()).SettingsSubCloseEndedTabs() }
+
+// SettingsSubCloseEndedTabs says "Tabs of finished child sessions"
+// in the language of msgs.
+//
+// Settings, Sub-agents: switch, on by default.
+func (msgs Messages) SettingsSubCloseEndedTabs() string {
+	return Catalog.Format(msgs.locale, "settingsSubCloseEndedTabs", nil)
+}
+
+// SettingsSubCloseEndedTabsNote says "Closes the tab once the session is gone. A tab with the keyboard in it stays for you to close."
+// in the language the app shows.
+//
+// Settings, Sub-agents: under Tabs of finished child sessions.
+func SettingsSubCloseEndedTabsNote() string { return In(i18n.Locale()).SettingsSubCloseEndedTabsNote() }
+
+// SettingsSubCloseEndedTabsNote says "Closes the tab once the session is gone. A tab with the keyboard in it stays for you to close."
+// in the language of msgs.
+//
+// Settings, Sub-agents: under Tabs of finished child sessions.
+func (msgs Messages) SettingsSubCloseEndedTabsNote() string {
+	return Catalog.Format(msgs.locale, "settingsSubCloseEndedTabsNote", nil)
+}
+
 // SettingsSubCommonSystem says "Common system prompt"
 // in the language the app shows.
 //

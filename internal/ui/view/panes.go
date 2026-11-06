@@ -208,6 +208,38 @@ func (m *Model) CloseTab(name string) {
 	}
 }
 
+// CloseEnded closes the tab of a child whose session ended, which nobody here asked
+// for and an agent can bring about (ADR-0019, invariant 4), and says whether it did.
+// The keyboard stays as it is, so what it could not stay through stays open for the
+// user: the member the focus stack shows, as the keyboard would come down in another
+// session; a stack's last member under a card, the search bar or a dialog, as a stack
+// going builds them anew (overTerminal); and the last but one of the focus stack,
+// where its one member goes back to its tabs: from an overview the card with the
+// keyboard would turn into a terminal, and from a grid the cell's terminal is built
+// anew, with what is over it to go back to it.
+func (m *Model) CloseEnded(name string) bool {
+	if name == m.Shown {
+		return false
+	}
+	if m.Layout != nil {
+		s := m.Layout.StackOf(name)
+		if s != nil && len(s.Members) == 1 && m.overTerminal() {
+			return false
+		}
+		if s != nil && s.ID == m.Layout.Focus && len(s.Members) == 2 &&
+			(s.View == panes.ViewOverview || s.View == panes.ViewGrid && m.overTerminal()) {
+			return false
+		}
+	}
+	was := m.FocusStackID()
+	m.KeepKeyboard = true
+	m.CloseTab(name)
+	if m.focus.stack == was {
+		m.focus.stack = m.FocusStackID()
+	}
+	return true
+}
+
 func (m *Model) ReorderTab(stackID string, from, to int) {
 	if m.Layout != nil {
 		m.Layout.Reorder(stackID, from, to)

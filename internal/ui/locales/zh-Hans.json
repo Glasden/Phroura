@@ -1015,6 +1015,8 @@
   "settingsSubAutoClose": "已结束的子会话",
   "settingsSubAutoCloseNote": "回复已经存下，关掉不影响读取。打开着标签的不关。",
   "settingsSubAutoCloseOff": "不自动关",
+  "settingsSubCloseEndedTabs": "已结束子会话的标签",
+  "settingsSubCloseEndedTabsNote": "会话没了就关掉标签。键盘正在这个标签里时留着，要你自己关。",
   "settingsSubCommonSystem": "公共系统提示词",
   "settingsSubCommonSystemNote": "加在每个预设的系统提示词前面，手写命令的预设除外。不要放密钥。",
   "settingsAgentsBaseNote": "这也是子代理 default 预设的基底。",

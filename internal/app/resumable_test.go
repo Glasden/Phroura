@@ -131,6 +131,67 @@ func TestRowOfAnEndedSessionGoesWithItsTab(t *testing.T) {
 	}
 }
 
+// Only a snapshot could end what a row last said of its session, and none will mention
+// a session gone from tmux again. The row its tab keeps must not go on claiming work: a
+// child closed before the snapshot saw its turn end showed running for good.
+func TestRowOfAnEndedSessionClaimsNoWork(t *testing.T) {
+	child := func(name, state, reason string) proto.TmuxSession {
+		ts := tmuxSession(name, "/home/u/web", 0, window(true, pane("%"+name, "codex", "codex", true)))
+		ts.Spawn = &proto.TmuxSpawn{ID: "sp_" + name, Name: name, State: state, Reason: reason}
+		return ts
+	}
+	running := child("ph-web-1", proto.SpawnStateRunning, "")
+	stuck := child("ph-web-2", proto.SpawnStateRunning, proto.SpawnReasonNoSignal)
+	failed := child("ph-web-3", proto.SpawnStateFailed, "")
+	plain := tmuxSession("ph-web-4", "/home/u/web", 0, window(true, pane("%4", "claude", "claude", true)))
+	alive := child("ph-web-5", proto.SpawnStateRunning, "")
+	snapshot := func(sessions ...proto.TmuxSession) proto.TmuxSnapshot {
+		return proto.TmuxSnapshot{Socket: "/tmux", Sessions: sessions}
+	}
+	a, p := serveApp(t, &fakeServe{snapshot: snapshot(running, stuck, failed, plain, alive)})
+	until(t, p.drain, func() bool { return a.hasRow("ph-web-5") })
+	a.applyStatus(status("ph-web-4", proto.StateRunning, "claude", ""))
+	for _, name := range []string{"ph-web-1", "ph-web-2", "ph-web-3", "ph-web-4", "ph-web-5"} {
+		a.terminals[name] = &terminalTab{}
+	}
+	if a.row(t, "ph-web-1").State != widget.SessionRunning || a.row(t, "ph-web-2").State != widget.SessionWaiting ||
+		a.row(t, "ph-web-4").State != widget.SessionRunning {
+		t.Fatalf("before they end: %+v", a.m.Groups)
+	}
+	check := func(when string) {
+		t.Helper()
+		for _, name := range []string{"ph-web-1", "ph-web-2", "ph-web-4"} {
+			if r := a.row(t, name); r.State != widget.SessionIdle || r.Note != widget.SessionNoteNone {
+				t.Fatalf("%s: %s claims work: %+v", when, name, r)
+			}
+		}
+		if r := a.row(t, "ph-web-3"); r.State != widget.SessionError {
+			t.Fatalf("%s: the failure was forgotten: %+v", when, r)
+		}
+		if r := a.row(t, "ph-web-5"); r.State != widget.SessionRunning {
+			t.Fatalf("%s: a live child stopped: %+v", when, r)
+		}
+	}
+	a.applyTmux(snapshot(alive))
+	check("gone")
+	a.applyTmux(snapshot(alive))
+	check("the next snapshot")
+
+	// A hook still on its way when the session went does not bring the claim back.
+	now := time.Now()
+	a.now = func() time.Time { return now }
+	a.applyStatus(status("ph-web-4", proto.StateRunning, "claude", ""))
+	now = now.Add(statusGrace + time.Second)
+	a.applyTmux(snapshot(alive))
+	check("a late status")
+
+	// The name's next session is a session like any other.
+	a.applyTmux(snapshot(alive, running))
+	if r := a.row(t, "ph-web-1"); r.State != widget.SessionRunning {
+		t.Fatalf("a reused name: %+v", r)
+	}
+}
+
 // TestIdleSince checks that an idle row's tooltip counts from the first of
 // its idle statuses (DESIGN §9.2), and that other states do not.
 func TestIdleSince(t *testing.T) {

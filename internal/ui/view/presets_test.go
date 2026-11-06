@@ -434,6 +434,7 @@ func TestSubagentEqualClone(t *testing.T) {
 		func(s *Subagents) { s.Visibility["codex"] = nil }, func(s *Subagents) { delete(s.Visibility, "codex") },
 		func(s *Subagents) { s.HideFooter["codex"] = false }, func(s *Subagents) { s.SystemPrompt = "other" },
 		func(s *Subagents) { s.MaxRunning = 1 }, func(s *Subagents) { s.AutoClose = 0 },
+		func(s *Subagents) { s.KeepEndedTabs = !s.KeepEndedTabs },
 	} {
 		changed := original.Clone()
 		change(&changed)

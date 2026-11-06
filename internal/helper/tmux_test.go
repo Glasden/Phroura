@@ -488,6 +488,19 @@ func TestTmuxCommandFailures(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(snapshot, proto.TmuxSnapshot{Sessions: []proto.TmuxSession{}}) {
 		t.Fatalf("no server = %+v, %v", snapshot, err)
 	}
+	for _, absent := range []string{"No such file or directory", "Connection refused"} {
+		write("echo 'error connecting to private-test-socket (" + absent + ")' >&2; exit 1")
+		snapshot, err = runner.snapshot(context.Background())
+		if err != nil || !reflect.DeepEqual(snapshot, proto.TmuxSnapshot{Sessions: []proto.TmuxSession{}}) {
+			t.Fatalf("%s = %+v, %v", absent, snapshot, err)
+		}
+	}
+	// A server out of reach still has its sessions: an empty list would end them.
+	for _, unreachable := range []string{"Permission denied", "Operation not permitted"} {
+		write("echo 'error connecting to private-test-socket (" + unreachable + ")' >&2; exit 1")
+		_, err = runner.snapshot(context.Background())
+		requireCode(t, err, proto.CodeInternalError)
+	}
 	write("echo 'tmux failed' >&2; exit 1")
 	_, err = runner.snapshot(context.Background())
 	requireCode(t, err, proto.CodeInternalError)

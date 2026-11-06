@@ -137,7 +137,9 @@ func (t tmuxRunner) snapshot(ctx context.Context) (proto.TmuxSnapshot, error) {
 		if e, ok := proto.AsError(err); ok {
 			return proto.TmuxSnapshot{}, e
 		}
-		if ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) && noTmuxServer(out) {
+		// Only a server that is not there has no sessions. One out of reach still has
+		// them, and the terminal takes an empty list for their having ended (ADR-0019).
+		if ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) && tmuxSetupNoServer(out) {
 			return proto.TmuxSnapshot{Sessions: []proto.TmuxSession{}}, nil
 		}
 		return proto.TmuxSnapshot{}, proto.Errorf(proto.CodeInternalError, "tmux snapshot failed")

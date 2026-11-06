@@ -232,3 +232,115 @@ func TestAutoSplit(t *testing.T) {
 	w.Gone("a tab for it", tabOf(fourth.name))
 	w.FocusOn("the parent's terminal", isTerm(session))
 }
+
+// TestEndedChildTabs runs ADR-0019 through a real helper and tmux: a child's tab goes
+// as its session ends, the stack with the last of them, moving no key; the one with
+// the keyboard stays for the user to close; and with the setting off they all stay.
+func TestEndedChildTabs(t *testing.T) {
+	batchOf3 := func(srv *server) {
+		srv.must(`mkdir -p "$HOME/e2e" && printf '%s' ` + shellQuote(`[
+			{"kind":"claude","preset":"tui","cwd":".","name":"first","prompt":"task"},
+			{"kind":"claude","preset":"tui","cwd":".","name":"second","prompt":"task"},
+			{"kind":"claude","preset":"tui","cwd":".","name":"third","prompt":"task"}]`) + ` > "$HOME/e2e/batch.json"`)
+	}
+	start := func(t *testing.T, r *rig, srv *server) (*terminal, []spawned) {
+		t.Helper()
+		w := r.connect(session)
+		w.Shown("the left column", sessionRow(session))
+		if box, ok := w.termBox(session); !ok || box.Width < 1000 {
+			w.Key("Ctrl+Shift+J")
+			w.WaitFor("room for two columns", func(t *drive.Tree) bool {
+				box, ok := boxOf(t, session)
+				return ok && box.Width >= 1000
+			})
+		}
+		w.FocusOn("the terminal", isTerm(session))
+		batchOf3(srv)
+		batch := srv.inPane(session, helper+` spawn --batch "$HOME/e2e/batch.json"`)
+		w.answerSpawn(3, tx.CardAllow())
+		children := spawnedIn(t, batch.expect(0), 3)
+		// Half a window has two cells: the third is on the tab strip until one goes.
+		w.showsAll(session, children[0].session, children[1].session)
+		w.Shown("the third child's tab", iconTab(children[2].name))
+		w.FocusOn("the parent's terminal", isTerm(session))
+		return w, children
+	}
+	kill := func(srv *server, c spawned) {
+		srv.must("tmux kill-session -t " + shellQuote("="+c.session))
+	}
+
+	t.Run("on", func(t *testing.T) {
+		r := newRig(t)
+		r.spawnPresets("grid")
+		r.srv.installTUIs()
+		srv := r.srv
+		w, c := start(t, r, srv)
+
+		// With the keyboard elsewhere, the tab and the row go, and it stays there.
+		kill(srv, c[0])
+		w.showsNone(c[0].session)
+		w.Gone("the first child's tab", iconTab(c[0].name))
+		w.Gone("the first child's row", sessionRow(c[0].name))
+		w.showsAll(session, c[1].session, c[2].session)
+		w.FocusOn("the parent's terminal", isTerm(session))
+		w.typedIn(session, c[1].session, c[2].session)
+		w.snap("ended-1-one-gone")
+
+		// In a cell of the stack: another cell goes round it.
+		w.Click(drive.ByKey(termKey(c[1].session)))
+		w.FocusOn("the second child's terminal", isTerm(c[1].session))
+		kill(srv, c[2])
+		w.showsNone(c[2].session)
+		// What runs in a child is no shell to answer a line twice: once on its screen is
+		// the keys having got there.
+		mark := "e2e-typed-" + unique()
+		w.typeLine(c[1].session, mark)
+		srv.until("the line typed in the child", func() bool { return strings.Contains(srv.screen(c[1].session), mark) })
+		if strings.Contains(srv.screen(session), mark) {
+			t.Error("what was typed for the child reached the parent")
+		}
+
+		// In the tab whose session ends: it stays, and the user closes it, taking the
+		// stack along and giving the keyboard back to the parent.
+		kill(srv, c[1])
+		w.Shown("the session's end", drive.ByLabel(tx.TerminalSessionEnded()))
+		w.Shown("the tab left for the user", drive.ByLabelPrefix(c[1].name).Role("tab"))
+		w.snap("ended-2-keyboard-there")
+		w.closeTab(drive.ByLabelPrefix(c[1].name).Role("tab"))
+		w.showsNone(c[1].session)
+		w.showsAll(session)
+		w.FocusOn("the parent's terminal", isTerm(session))
+		w.typedIn(session)
+
+		// A round over: the next batch opens a stack of its own, and the whole of it
+		// ending takes it away, the parent's keys going on.
+		batchOf3(srv)
+		next := srv.inPane(session, helper+` spawn --batch "$HOME/e2e/batch.json"`)
+		w.answerSpawn(3, tx.CardAllow())
+		d := spawnedIn(t, next.expect(0), 3)
+		w.showsAll(session, d[0].session, d[1].session)
+		w.FocusOn("the parent's terminal", isTerm(session))
+		srv.must("tmux kill-session -t " + shellQuote("="+d[0].session) + " ';' kill-session -t " + shellQuote("="+d[1].session) + " ';' kill-session -t " + shellQuote("="+d[2].session))
+		w.showsNone(d[0].session, d[1].session, d[2].session)
+		w.Gone("the last child's row", sessionRow(d[2].name))
+		w.FocusOn("the parent's terminal", isTerm(session))
+		w.typedIn(session)
+		w.snap("ended-3-stack-gone")
+	})
+
+	t.Run("off", func(t *testing.T) {
+		r := newRig(t)
+		r.spawnPresets("grid")
+		r.subagentSettings(map[string]any{"closeEndedTabs": false})
+		r.srv.installTUIs()
+		srv := r.srv
+		w, c := start(t, r, srv)
+		kill(srv, c[0])
+		w.Shown("the session's end", drive.ByLabel(tx.TerminalSessionEnded()))
+		w.Shown("the tab", iconTab(c[0].name))
+		w.Shown("the row", sessionRow(c[0].name))
+		w.FocusOn("the parent's terminal", isTerm(session))
+		w.typedIn(session)
+		w.snap("ended-4-setting-off")
+	})
+}

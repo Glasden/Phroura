@@ -179,6 +179,32 @@ func TestSubagentMaster(t *testing.T) {
 	}
 }
 
+// On by default, the switch says so, and off is what it stores (ADR-0019).
+func TestSubagentCloseEndedTabs(t *testing.T) {
+	tx := locales.In("en")
+	tt, m := runTall(t, func(now time.Time) *Model { return subagentsModel(t, "en", now) })
+	tt.Frame()
+	if !tt.HasText(tx.SettingsSubCloseEndedTabsNote()) || m.Settings.Subagents.KeepEndedTabs {
+		t.Fatalf("keep %v, %q", m.Settings.Subagents.KeepEndedTabs, tt.Texts())
+	}
+	// The row's title has the switch's name too, and comes first.
+	for i := 0; !tt.Focused(tx.SettingsSubCloseEndedTabs()); i++ {
+		if i > 200 {
+			t.Fatal("the switch cannot be reached")
+		}
+		tt.Key(0, ui.KeyTab)
+		tt.Frame()
+	}
+	for _, keep := range []bool{true, false} {
+		tt.Key(0, ui.KeySpace)
+		tt.Frame()
+		tt.Frame()
+		if m.Settings.Subagents.KeepEndedTabs != keep {
+			t.Errorf("after the switch: keep %v, want %v", m.Settings.Subagents.KeepEndedTabs, keep)
+		}
+	}
+}
+
 // TestPresetSwitch keeps a built-in preset's switch in an entry only while it
 // needs one, and saves a built-in draft that changes nothing as no entry.
 func TestPresetSwitch(t *testing.T) {

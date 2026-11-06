@@ -172,6 +172,28 @@ func (a *App) closeSpawn(name, id string, e *spawnExpiry) {
 	})
 }
 
+// closeEndedChildren closes the tabs of the children among the sessions a snapshot
+// found gone, unless the setting keeps them or the tab cannot go now (ADR-0019). A
+// stack going this way is nobody's closing it: its round ends, and the next batch
+// opens another, where watchSpawnRounds would take it for the user's. UI thread.
+func (a *App) closeEndedChildren(vanished []proto.TmuxSession) {
+	if a.m.Settings.Subagents.Off || a.m.Settings.Subagents.KeepEndedTabs {
+		return
+	}
+	a.watchSpawnRounds()
+	for _, old := range vanished {
+		if old.Spawn == nil || !slices.Contains(a.m.Mounted, old.Name) || !a.m.CloseEnded(old.Name) {
+			continue
+		}
+		for parent, r := range a.spawnRounds {
+			if _, stands := a.m.StackNow(r.stack); !stands && !r.closed {
+				delete(a.spawnRounds, parent)
+			}
+		}
+		a.dropSession(old.Name)
+	}
+}
+
 func (a *App) notifySpawnNoSignal() {
 	for _, ts := range a.tmux.Sessions {
 		if ts.Spawn == nil || ts.Spawn.ID == "" || ts.Spawn.Reason != proto.SpawnReasonNoSignal || a.spawnNoSignal[ts.Spawn.ID] {

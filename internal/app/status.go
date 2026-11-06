@@ -159,9 +159,28 @@ func (a *App) applyStatus(s chana.Status) {
 	if st.id != "" && (p.State == proto.StateIdle || a.conversationTitle(st) == "") {
 		a.historySoon()
 	}
+	if a.tmux != nil && !slices.ContainsFunc(a.tmux.Sessions, func(s proto.TmuxSession) bool { return s.Name == name }) {
+		a.regroupAfterGrace()
+	}
 	a.requestAutoCheck(name)
 	a.refreshShownBrowse()
 	a.AfterFrame()
+}
+
+// regroupAfterGrace builds the left column again once a status of a session the
+// snapshot lacks is past statusGrace (showStatuses). A snapshot would do it, but
+// nothing changing in tmux sends none. UI thread.
+func (a *App) regroupAfterGrace() {
+	if a.statusTimer != nil {
+		a.statusTimer()
+	}
+	a.statusTimer = a.after(statusGrace+time.Second, func() {
+		a.statusTimer = nil
+		if !a.shutdown && a.tmux != nil {
+			a.regroup()
+			a.AfterFrame()
+		}
+	})
 }
 
 // showStatus puts st into row, a pending request of Phroura's own staying
@@ -215,21 +234,22 @@ func (a *App) conversationTitle(st agentStatus) string {
 
 // showStatuses puts the statuses into the rows after the left column was
 // built again, from a snapshot or a list: a status of a session the
-// snapshot shows no agent in goes once it is older than statusGrace, as
-// its agent ended without saying so. UI thread.
+// snapshot shows no agent in, or does not show at all, goes once it is older
+// than statusGrace, as its agent ended without saying so. UI thread.
 func (a *App) showStatuses() {
 	now := a.now()
 	for name, st := range a.statuses {
 		found := false
+		gone := a.tmux != nil && !slices.ContainsFunc(a.tmux.Sessions, func(s proto.TmuxSession) bool { return s.Name == name })
 		a.editSession(name, func(row *widget.Session) {
 			found = true
-			if row.State == widget.SessionShell && now.Sub(st.at) > statusGrace {
+			if (row.State == widget.SessionShell || gone) && now.Sub(st.at) > statusGrace {
 				delete(a.statuses, name)
 				return
 			}
 			a.showStatus(row, st)
 		})
-		if !found && a.tmux != nil && !slices.ContainsFunc(a.tmux.Sessions, func(s proto.TmuxSession) bool { return s.Name == name }) {
+		if !found && gone {
 			delete(a.statuses, name)
 		}
 	}

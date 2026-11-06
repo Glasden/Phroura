@@ -81,6 +81,11 @@ func groupSessions(snap proto.TmuxSnapshot, home string, prev []view.Group, offl
 	for name, s := range before {
 		if !seen[name] && keep != nil && keep(name) {
 			s.Offline = offline
+			// Only a snapshot could end what the row last said of its session, and none
+			// will mention it again: what stays is its tab's, not work going on.
+			if s.State == widget.SessionRunning || s.State == widget.SessionWaiting {
+				s.State, s.Note, s.Status = widget.SessionIdle, widget.SessionNoteNone, ""
+			}
 			add(groupOf[name], s)
 		}
 	}

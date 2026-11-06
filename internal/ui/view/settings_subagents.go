@@ -1012,6 +1012,13 @@ func dispatchSection(c *ui.Context, t *theme.Tokens, s *Settings) {
 				{Value: time.Hour, Label: tx.SettingsAfterMinutes(60)},
 			}).Width(140).Label(tx.SettingsSubAutoClose())
 		})
+		closeEnded := page.flag("closeEndedTabs")
+		if closeEnded.sync(!sub.KeepEndedTabs) {
+			sub.KeepEndedTabs = !closeEnded.v
+		}
+		settingsItem(c, t, false, tx.SettingsSubCloseEndedTabs(), tx.SettingsSubCloseEndedTabsNote(), func() {
+			widget.Switch(c, &closeEnded.v, "").Label(tx.SettingsSubCloseEndedTabs())
+		})
 		ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
 		ui.Column(c).Padding(theme.Space(3.5), theme.Space(4)).Children(func() {
 			field(c, t, tx.SettingsSubCommonSystem(), tx.SettingsSubCommonSystemNote(), nil, func() {

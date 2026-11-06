@@ -15,6 +15,8 @@ type Subagents struct {
 	SystemPrompt Value[string]
 	MaxRunning   Value[int]    // 1-8
 	AutoClose    Value[string] // off, 5m, 15m, 60m
+	// CloseEndedTabs is closing a child's tab as its session ends; absent is on.
+	CloseEndedTabs Value[bool]
 }
 
 func (s Subagents) clone() Subagents {
@@ -28,7 +30,7 @@ func (s Subagents) clone() Subagents {
 
 func (s Subagents) Equal(o Subagents) bool {
 	return s.Enabled == o.Enabled && s.SystemPrompt == o.SystemPrompt &&
-		s.MaxRunning == o.MaxRunning && s.AutoClose == o.AutoClose &&
+		s.MaxRunning == o.MaxRunning && s.AutoClose == o.AutoClose && s.CloseEndedTabs == o.CloseEndedTabs &&
 		maps.Equal(s.HideFooter, o.HideFooter) && maps.EqualFunc(s.Visibility, o.Visibility, func(a, b []string) bool {
 		return (a == nil) == (b == nil) && slices.Equal(a, b)
 	})
@@ -39,10 +41,11 @@ var subagentKind = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 func decodeSubagents(data json.RawMessage) Subagents {
 	m := obj(data)
 	s := Subagents{
-		Enabled:      read[bool](m, "enabled", nil),
-		SystemPrompt: read(m, "systemPrompt", validSystem),
-		MaxRunning:   read(m, "maxRunning", func(v int) bool { return v >= 1 && v <= 8 }),
-		AutoClose:    read(m, "autoClose", oneOf("off", "5m", "15m", "60m")),
+		Enabled:        read[bool](m, "enabled", nil),
+		SystemPrompt:   read(m, "systemPrompt", validSystem),
+		MaxRunning:     read(m, "maxRunning", func(v int) bool { return v >= 1 && v <= 8 }),
+		AutoClose:      read(m, "autoClose", oneOf("off", "5m", "15m", "60m")),
+		CloseEndedTabs: read[bool](m, "closeEndedTabs", nil),
 	}
 	visibility := obj(m["visibility"])
 	for k := range visibility {
@@ -71,6 +74,10 @@ func putSubagents(fields object, s Subagents) {
 	if enabled.V {
 		enabled = Value[bool]{}
 	}
+	closeEnded := s.CloseEndedTabs
+	if closeEnded.V {
+		closeEnded = Value[bool]{}
+	}
 	if system.V == "" || !validSystem(system.V) {
 		system = Value[string]{}
 	}
@@ -84,6 +91,7 @@ func putSubagents(fields object, s Subagents) {
 	put(m, "systemPrompt", system)
 	put(m, "maxRunning", maxRunning)
 	put(m, "autoClose", autoClose)
+	put(m, "closeEndedTabs", closeEnded)
 	visibility := obj(m["visibility"])
 	for k := range visibility {
 		if subagentKind.MatchString(k) && array(visibility, k) != nil {

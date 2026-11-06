@@ -205,8 +205,9 @@ func tmuxSetupUserOptions(before, after []byte, hasBlock bool) (provided, confli
 	return provided, conflicts, nil
 }
 
-// Setup must distinguish an absent default server from an inaccessible one.
-// Other tmux operations retain their existing noTmuxServer behavior.
+// Setup must distinguish an absent default server from an inaccessible one, as a
+// snapshot must (tmuxRunner.snapshot). Other tmux operations retain their existing
+// noTmuxServer behavior.
 func tmuxSetupNoServer(out []byte) bool {
 	text := string(out)
 	return strings.Contains(text, "no server running") || strings.Contains(text, "error connecting to") &&

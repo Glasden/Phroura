@@ -212,6 +212,7 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 			}
 		}
 	}
+	vanished := a.vanished(s, changes)
 	a.noteVanished(s, changes)
 	a.reconcilePermissions(changes)
 	// Rename view ownership in two passes, so swaps and reused names cannot
@@ -237,6 +238,7 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 		delete(a.creating, ts.Name)
 	}
 	a.regroup()
+	a.closeEndedChildren(vanished)
 	a.notifySpawnNoSignal()
 	a.syncSpawnExpiry()
 	a.AfterFrame()
@@ -472,6 +474,7 @@ func (a *App) dropSession(name string) {
 		a.tmux = &snapshot
 	}
 	if tab := a.terminals[name]; tab != nil {
+		a.dropPastes(tab, nil, false)
 		delete(a.terminals, name)
 		if tab.close != nil {
 			go tab.close()

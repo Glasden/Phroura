@@ -184,6 +184,7 @@ func TestEqualCoversNewSectionFields(t *testing.T) {
 		"subagentSystem":     func(v *Snapshot) { v.Subagents.SystemPrompt = Of("common") },
 		"subagentLimit":      func(v *Snapshot) { v.Subagents.MaxRunning = Of(4) },
 		"subagentClose":      func(v *Snapshot) { v.Subagents.AutoClose = Of("5m") },
+		"subagentEndedTabs":  func(v *Snapshot) { v.Subagents.CloseEndedTabs = Of(false) },
 		"connectLastHost":    func(v *Snapshot) { v.General.ConnectLastHost = Of(false) },
 		"confirmClose":       func(v *Snapshot) { v.General.ConfirmClose = Of(false) },
 		"autoCollapse":       func(v *Snapshot) { v.General.AutoCollapseRight = Of(true) },

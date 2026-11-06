@@ -36,11 +36,14 @@ type Subagents struct {
 	SystemPrompt string
 	MaxRunning   int           // 1-8; 0 is the default, 8
 	AutoClose    time.Duration // 0 is off
+	// KeepEndedTabs keeps a child's tab as its session ends (ADR-0019); the zero value
+	// closes it.
+	KeepEndedTabs bool
 }
 
 func (s Subagents) Equal(o Subagents) bool {
 	return s.Off == o.Off && s.SystemPrompt == o.SystemPrompt && s.MaxRunning == o.MaxRunning &&
-		s.AutoClose == o.AutoClose && slices.Equal(s.Presets, o.Presets) &&
+		s.AutoClose == o.AutoClose && s.KeepEndedTabs == o.KeepEndedTabs && slices.Equal(s.Presets, o.Presets) &&
 		maps.Equal(s.HideFooter, o.HideFooter) && maps.EqualFunc(s.Visibility, o.Visibility, func(a, b []string) bool {
 		return (a == nil) == (b == nil) && slices.Equal(a, b)
 	})
