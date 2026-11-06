@@ -21,3 +21,6 @@ func (a *App) CloseHidden() error { return errors.New("no hidden window here") }
 
 // TrayIconShown is for the scenarios on Windows.
 func (a *App) TrayIconShown(string) bool { return false }
+
+// HoldFile is for the scenarios on Windows.
+func HoldFile(string) (func(), error) { return nil, errors.New("no exclusive files here") }

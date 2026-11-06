@@ -4,6 +4,7 @@ import (
 	"errors"
 	"hash/fnv"
 	"os"
+	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -117,6 +118,20 @@ func (a *App) TrayIconShown(id string) bool {
 	var r windows.Rect
 	hr, _, _ := notifyIconRect.Call(uintptr(unsafe.Pointer(&ident)), uintptr(unsafe.Pointer(&r)))
 	return int32(hr) >= 0
+}
+
+// HoldFile opens path for this process alone until release, which may be called
+// more than once. It fails while another process has the file.
+func HoldFile(path string) (release func(), err error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(name, windows.GENERIC_WRITE, 0, nil, windows.OPEN_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if h == windows.InvalidHandle {
+		return nil, err
+	}
+	return sync.OnceFunc(func() { windows.CloseHandle(h) }), nil
 }
 
 // WindowHasOwnIcon reports whether a window of the app was given an icon other

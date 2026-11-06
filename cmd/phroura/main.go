@@ -5,6 +5,9 @@
 //
 //	phroura [-host <target>] [-session ph-home-1] [-config file] [-log file] [-data dir]
 //
+// One instance runs on a data directory: started again, it brings the
+// running one's window back and ends (ADR-0021).
+//
 // Built with -tags e2e, mygo's automation plugin lets another process
 // drive it through the socket MYGO_AUTOMATION names (AGENTS.md
 // verification level 4), and the app keeps its data under another name
@@ -70,12 +73,15 @@ func main() {
 			log.Fatal(err)
 		}
 	}
-	if err := fonts.Register(); err != nil {
-		log.Fatal(err)
-	}
 	// The settings and the locale mygo keeps live under the app's name,
 	// which is the executable's unless set (docs/DESIGN.md §11).
 	mygo.App.SetName(appName)
+	if !startInstance() {
+		return
+	}
+	if err := fonts.Register(); err != nil {
+		log.Fatal(err)
+	}
 
 	p := &platform{}
 	o.Platform = p
@@ -145,7 +151,12 @@ func main() {
 		p.win.OnRestore(func() { p.win.Update(func() { a.WindowMinimized(false) }) })
 		p.win.OnHide(func() { p.win.Update(func() { a.WindowMinimized(true) }) })
 		p.win.OnShow(func() { p.win.Update(func() { a.WindowMinimized(false) }) })
+		// The user started it again: what that start asked for, as another
+		// host, stays unasked (ADR-0021). Before the window, a start only ends:
+		// the window is about to show.
+		offSecondStart := mygo.App.OnSecondInstance(func([]string, string) { p.Activate() })
 		p.win.OnClosed(func() {
+			offSecondStart()
 			p.removeTray()
 			a.Shutdown()
 		})
