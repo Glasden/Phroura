@@ -45,7 +45,7 @@ func settingsGroupModel(t testing.TB, l lang, now time.Time, group int) *Model {
 	s.Group = group
 	s.ConnectLast, s.AutoReconnect, s.MaxRetry, s.GiveUp = true, true, DefaultMaxRetry, DefaultGiveUp
 	s.AutoBrowse, s.AutoChanges = true, true
-	s.NotifyWaiting, s.NotifyRequests, s.NotifyMerge = true, true, true
+	s.NotifyWaiting, s.NotifyTurnEnd, s.NotifyRequests, s.NotifyMerge = true, true, true, true
 	s.PromptPorts, s.IgnoredPorts, s.MutedPorts = true, []int{4000, 9229}, []int{5173, 8787}
 	s.AgentTunnelCloseAfter = DefaultAgentTunnelCloseAfter
 	s.Permissions = fixPermissions()
@@ -87,7 +87,7 @@ var settingsScreens = []screen{
 			return settingsGroupModel(t, l, now, setNotifications)
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsNotifyWaiting(), tx.SettingsNotifyMerge(), tx.NotifyAgentTitle("ph-atlas-1"),
+			return []string{tx.SettingsNotifyWaiting(), tx.SettingsNotifyTurnEnd(), tx.SettingsNotifyMerge(), tx.NotifyAgentTitle("ph-atlas-1"),
 				tx.NotifyMore(2), tx.SettingsNotifyTest()}
 		}},
 	{name: "settings-ports", w: 1440, h: 900,

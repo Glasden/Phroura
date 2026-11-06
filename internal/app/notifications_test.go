@@ -12,6 +12,7 @@ import (
 	"phroura/internal/textsafe"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
 )
 
 func TestWaitingNotificationsVisibilityAndTransition(t *testing.T) {
@@ -58,6 +59,119 @@ func TestWaitingNotificationsVisibilityAndTransition(t *testing.T) {
 				t.Fatal("waiting switch ignored")
 			}
 		})
+	}
+}
+
+func turnEnd(name string) chana.Status {
+	s := status(name, proto.StateIdle, "", "")
+	s.Params.TurnEnd = true
+	return s
+}
+
+func TestTurnEndNotificationsVisibility(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		focused bool
+		page    view.Page
+		shown   string
+		want    int
+	}{
+		{"visible", true, view.PageMain, "ph-app-1", 0},
+		{"unfocused", false, view.PageMain, "ph-app-1", 1},
+		{"settings", true, view.PageSettings, "ph-app-1", 1},
+		{"other session", true, view.PageMain, "other", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			a, p := h.a, h.p
+			a.addSession("ph-app-1")
+			p.focused = tc.focused
+			a.m.Page, a.m.Shown = tc.page, tc.shown
+			a.AfterFrame()
+			panes, right := a.m.Panes, a.m.Right.Chosen
+			a.applyStatus(turnEnd("ph-app-1"))
+			if len(p.notifications) != tc.want || p.activations != 0 || a.m.Page != tc.page || a.m.Shown != tc.shown || a.m.Panes != panes || a.m.Right.Chosen != right {
+				t.Fatalf("%d notifications, or the end of a turn took over", len(p.notifications))
+			}
+			if tc.want == 1 && p.notifications[0].Body != locales.In(i18n.Locale()).NotifyTurnEndBody() {
+				t.Fatalf("body %q", p.notifications[0].Body)
+			}
+		})
+	}
+}
+
+// TestTurnEndNotifiedOnce: a turn's end counts once however many report it, and
+// a new turn's end counts whichever way it comes (protocol appendix B).
+func TestTurnEndNotifiedOnce(t *testing.T) {
+	h := newHarness(t)
+	a, p := h.a, h.p
+	const name = "ph-app-1"
+	a.addSession(name)
+	p.focused = false
+	now := time.Unix(1000, 0)
+	a.now = func() time.Time { return now }
+	step := func(desc string, by time.Duration, s chana.Status, want int) {
+		t.Helper()
+		now = now.Add(by)
+		a.applyStatus(s)
+		if len(p.notifications) != want {
+			t.Fatalf("%s: %d notifications, want %d", desc, len(p.notifications), want)
+		}
+	}
+	running := status(name, proto.StateRunning, "", "")
+	idle := status(name, proto.StateIdle, "", "")
+	step("session start", 0, idle, 0)
+	step("turn runs", time.Second, running, 0)
+	step("Stop", time.Second, turnEnd(name), 1)
+	step("notify after Stop", 300*time.Millisecond, turnEnd(name), 1)
+	step("another Stop, counted from the last", 4900*time.Millisecond, turnEnd(name), 1)
+	step("idle prompt", 60*time.Second, idle, 1)
+	step("a quick turn", time.Second, running, 1)
+	step("its end", time.Second, turnEnd(name), 2)
+	step("only notify, the next turn", time.Minute, turnEnd(name), 3)
+	step("interrupted, no turnEnd", time.Second, running, 3)
+	step("back to idle without a turn's end", time.Second, idle, 3)
+}
+
+func TestTurnEndNotificationSwitches(t *testing.T) {
+	h := newHarness(t)
+	a, p := h.a, h.p
+	const name = "ph-app-1"
+	a.addSession(name)
+	p.focused = false
+	running, waiting := status(name, proto.StateRunning, "", ""), status(name, proto.StateWaiting, "", "")
+
+	a.m.Settings.NotifyTurnEnd = false
+	a.applyStatus(turnEnd(name))
+	if len(p.notifications) != 0 {
+		t.Fatal("the turn end switch was ignored")
+	}
+	if a.applyStatus(waiting); len(p.notifications) != 1 {
+		t.Fatal("the turn end switch silenced waiting")
+	}
+
+	a.m.Settings.NotifyTurnEnd, a.m.Settings.NotifyWaiting = true, false
+	a.applyStatus(running)
+	if a.applyStatus(waiting); len(p.notifications) != 1 {
+		t.Fatal("the waiting switch was ignored")
+	}
+	a.applyStatus(running)
+	if a.applyStatus(turnEnd(name)); len(p.notifications) != 2 {
+		t.Fatal("the waiting switch silenced the turn end")
+	}
+}
+
+// TestTurnEndNotificationSkipsChildren: a child's reply goes to its parent.
+func TestTurnEndNotificationSkipsChildren(t *testing.T) {
+	h := newHarness(t)
+	a, p := h.a, h.p
+	const name = "ph-app-child"
+	a.addSession(name)
+	a.editSession(name, func(row *widget.Session) { row.Child = "ph-app-1" })
+	p.focused = false
+	a.applyStatus(status(name, proto.StateRunning, "", ""))
+	if a.applyStatus(turnEnd(name)); len(p.notifications) != 0 {
+		t.Fatal("a child's turn end notified")
 	}
 }
 

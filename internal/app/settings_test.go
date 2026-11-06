@@ -271,7 +271,7 @@ func TestNewTerminalUsesSelectedCursor(t *testing.T) {
 func TestSettingsNewGroupsRoundTrip(t *testing.T) {
 	def := defaultSettings()
 	if !def.ConnectLast || def.CloseAction != view.CloseAsk || def.AutoCollapseRight || def.AutoSplit != view.AutoSplitOff || !def.AutoReconnect || def.MaxRetry != 30 || def.GiveUp != 1 ||
-		!def.NotifyWaiting || !def.NotifyRequests || !def.NotifyMerge || !def.PromptPorts || def.Version == "" || def.Protocol != proto.Version {
+		!def.NotifyWaiting || !def.NotifyTurnEnd || !def.NotifyRequests || !def.NotifyMerge || !def.PromptPorts || def.Version == "" || def.Protocol != proto.Version {
 		t.Fatal("new defaults differ")
 	}
 	p := settingsProjection(def)
@@ -300,7 +300,7 @@ func TestSettingsNewGroupsRoundTrip(t *testing.T) {
 			s.CloseAction = view.CloseToTray
 			s.AutoSplit = view.AutoSplitOverview
 			s.MaxRetry, s.GiveUp = retry, giveUp
-			s.NotifyWaiting, s.NotifyRequests, s.NotifyMerge, s.PromptPorts = false, false, false, false
+			s.NotifyWaiting, s.NotifyTurnEnd, s.NotifyRequests, s.NotifyMerge, s.PromptPorts = false, false, false, false, false
 			s.AutoBrowse, s.AutoChanges, s.PreviewWrap, s.AutoZoomImage = false, false, true, true
 			s.IgnoredPorts, s.MutedPorts = []int{22, 3000, 65535}, []int{8080}
 			for i := range s.Permissions {

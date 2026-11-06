@@ -48,7 +48,7 @@ type General struct {
 	GiveUp, AutoSplit, CloseAction                    Value[string]
 }
 
-type Notifications struct{ SessionWaiting, PendingRequests, Merge Value[bool] }
+type Notifications struct{ SessionWaiting, TurnEnd, PendingRequests, Merge Value[bool] }
 
 type Ports struct {
 	AgentTunnelCloseSeconds Value[int] // zero means never
@@ -263,7 +263,7 @@ func (s *Store) decode() {
 	}
 	s.current.Permissions = stringMap(obj(s.original["permissions"]), permissionKey.MatchString, oneOf("auto", "confirm", "disabled"))
 	n := obj(s.original["notifications"])
-	s.current.Notifications = Notifications{read[bool](n, "sessionWaiting", nil), read[bool](n, "pendingRequests", nil), read[bool](n, "merge", nil)}
+	s.current.Notifications = Notifications{read[bool](n, "sessionWaiting", nil), read[bool](n, "turnEnd", nil), read[bool](n, "pendingRequests", nil), read[bool](n, "merge", nil)}
 	ports := obj(s.original["ports"])
 	s.current.Ports = Ports{Prompt: read[bool](ports, "prompt", nil), Ignored: portArray(ports, "ignored"), Muted: portArray(ports, "muted"), AgentTunnelCloseSeconds: read(ports, "agentTunnelCloseSeconds", func(v int) bool { return v >= 0 && int64(v) <= int64((1<<63-1)/time.Second) })}
 	s.current.Shortcuts = stringMap(obj(s.original["shortcuts"]), shortcutKey.MatchString, func(v string) bool { n := utf8.RuneCountInString(v); return n >= 1 && n <= 64 })
@@ -472,6 +472,7 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	putStringMap(fields, "permissions", v.Permissions, permissionKey.MatchString)
 	n := obj(fields["notifications"])
 	put(n, "sessionWaiting", v.Notifications.SessionWaiting)
+	put(n, "turnEnd", v.Notifications.TurnEnd)
 	put(n, "pendingRequests", v.Notifications.PendingRequests)
 	put(n, "merge", v.Notifications.Merge)
 	putObject(fields, "notifications", n)

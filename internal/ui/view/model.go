@@ -1124,8 +1124,9 @@ type Settings struct {
 	// Grants are this run's "Always allow in this session" (§5.3).
 	Grants []Grant
 	// The Notifications group (§9.6): system notifications as a session
-	// waits and as a request comes, and merging a session's notifications.
-	NotifyWaiting, NotifyRequests, NotifyMerge bool
+	// waits, as its agent ends a turn and as a request comes, and merging a
+	// session's notifications.
+	NotifyWaiting, NotifyTurnEnd, NotifyRequests, NotifyMerge bool
 	// The Ports group (§9.11.6): PromptPorts offers a new port's preview;
 	// IgnoredPorts are neither shown nor forwarded, MutedPorts not
 	// offered. Both sorted.

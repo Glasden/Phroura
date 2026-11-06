@@ -37,6 +37,8 @@ type agentStatus struct {
 	// cwd is the directory the agent's hook last said it works in, cleaned,
 	// "" when none did: the worktree the session follows (ADR-0014).
 	cwd string
+	// turnEndAt is when a status last said a turn ended.
+	turnEndAt time.Time
 }
 
 // agentProcess is an agent process by its origin (protocol §5.2).
@@ -57,6 +59,11 @@ const (
 	maxHookRoots = 8
 	// maxHooked bounds the agent processes a session's status remembers.
 	maxHooked = 8
+	// turnEndRepeat is how soon another end of a turn, with the agent idle
+	// since the last, is that same turn's: Codex's Stop and notify both report
+	// it about 0.3 s apart, and a Stop can come twice (protocol appendix B). A
+	// time and not "idle to idle": with only notify, every turn comes that way.
+	turnEndRepeat = 5 * time.Second
 )
 
 // autoName matches the names Phroura gives sessions (view.SessionName): a
@@ -107,7 +114,12 @@ func (a *App) applyStatus(s chana.Status) {
 		a.AfterFrame()
 		return
 	}
-	st := agentStatus{state: p.State, message: p.Message, id: prev.id, kind: prev.kind, at: a.now(), hooked: prev.hooked, cwd: prev.cwd}
+	st := agentStatus{state: p.State, message: p.Message, id: prev.id, kind: prev.kind, at: a.now(), hooked: prev.hooked, cwd: prev.cwd, turnEndAt: prev.turnEndAt}
+	newTurnEnd := false
+	if p.State == proto.StateIdle && p.TurnEnd {
+		newTurnEnd = prev.state != proto.StateIdle || prev.turnEndAt.IsZero() || st.at.Sub(prev.turnEndAt) >= turnEndRepeat
+		st.turnEndAt = st.at
+	}
 	if p.State == proto.StateIdle {
 		st.idleSince = st.at
 		if had && prev.state == proto.StateIdle && !prev.idleSince.IsZero() {
@@ -150,12 +162,18 @@ func (a *App) applyStatus(s chana.Status) {
 	// A turn ends where the hook says so (turnEnd, protocol §5.5) or where
 	// running turns idle; no agent kind is special here.
 	finished := p.State == proto.StateIdle && (p.TurnEnd || had && prev.state == proto.StateRunning)
+	notifyTurnEnd := false
 	a.editSession(name, func(row *widget.Session) {
 		a.showStatus(row, st)
 		if finished && row.Child == "" && name != a.m.Watched() {
 			row.Updated = true
 		}
+		// A child's reply goes to its parent, which is what the user waits on.
+		notifyTurnEnd = newTurnEnd && row.Child == ""
 	})
+	if notifyTurnEnd && a.m.Settings.NotifyTurnEnd && a.outOfSight(name) {
+		a.notifySession(name, locales.In(i18n.Locale()).NotifyTurnEndBody())
+	}
 	if st.id != "" && (p.State == proto.StateIdle || a.conversationTitle(st) == "") {
 		a.historySoon()
 	}

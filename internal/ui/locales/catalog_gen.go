@@ -10818,6 +10818,22 @@ func (msgs Messages) NotifyWaitingBody() string {
 	return Catalog.Format(msgs.locale, "notifyWaitingBody", nil)
 }
 
+// NotifyTurnEndBody says "Replied"
+// in the language the app shows.
+//
+// Body of the system notification sent as a session's agent ends a turn out
+// of sight.
+func NotifyTurnEndBody() string { return In(i18n.Locale()).NotifyTurnEndBody() }
+
+// NotifyTurnEndBody says "Replied"
+// in the language of msgs.
+//
+// Body of the system notification sent as a session's agent ends a turn out
+// of sight.
+func (msgs Messages) NotifyTurnEndBody() string {
+	return Catalog.Format(msgs.locale, "notifyTurnEndBody", nil)
+}
+
 // NotifyRequestBody says "Wants your answer: {what}"
 // in the language the app shows.
 //
@@ -11408,18 +11424,46 @@ func (msgs Messages) SettingsNotifyWaiting() string {
 	return Catalog.Format(msgs.locale, "settingsNotifyWaiting", nil)
 }
 
-// SettingsNotifyWaitingNote says "An agent stopped for your input in a session out of sight."
+// SettingsNotifyWaitingNote says "An agent asks a question or for permission in a session out of sight."
 // in the language the app shows.
 //
 // Settings, Notifications: note under When a session waits.
 func SettingsNotifyWaitingNote() string { return In(i18n.Locale()).SettingsNotifyWaitingNote() }
 
-// SettingsNotifyWaitingNote says "An agent stopped for your input in a session out of sight."
+// SettingsNotifyWaitingNote says "An agent asks a question or for permission in a session out of sight."
 // in the language of msgs.
 //
 // Settings, Notifications: note under When a session waits.
 func (msgs Messages) SettingsNotifyWaitingNote() string {
 	return Catalog.Format(msgs.locale, "settingsNotifyWaitingNote", nil)
+}
+
+// SettingsNotifyTurnEnd says "When a turn ends"
+// in the language the app shows.
+//
+// Settings, Notifications: switch.
+func SettingsNotifyTurnEnd() string { return In(i18n.Locale()).SettingsNotifyTurnEnd() }
+
+// SettingsNotifyTurnEnd says "When a turn ends"
+// in the language of msgs.
+//
+// Settings, Notifications: switch.
+func (msgs Messages) SettingsNotifyTurnEnd() string {
+	return Catalog.Format(msgs.locale, "settingsNotifyTurnEnd", nil)
+}
+
+// SettingsNotifyTurnEndNote says "An agent finished replying in a session out of sight."
+// in the language the app shows.
+//
+// Settings, Notifications: note under When a turn ends.
+func SettingsNotifyTurnEndNote() string { return In(i18n.Locale()).SettingsNotifyTurnEndNote() }
+
+// SettingsNotifyTurnEndNote says "An agent finished replying in a session out of sight."
+// in the language of msgs.
+//
+// Settings, Notifications: note under When a turn ends.
+func (msgs Messages) SettingsNotifyTurnEndNote() string {
+	return Catalog.Format(msgs.locale, "settingsNotifyTurnEndNote", nil)
 }
 
 // SettingsNotifyRequests says "When a request needs you"
