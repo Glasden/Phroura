@@ -1,0 +1,574 @@
+package view
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"phroura/internal/panes"
+	"phroura/internal/proto"
+	"phroura/internal/textsafe"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+)
+
+func chatTexts(p *ChatPane) []string {
+	var out []string
+	for _, it := range p.Items() {
+		out = append(out, it.Text)
+	}
+	return out
+}
+
+// TestChatPaneTools: a result goes with its call wherever the two come from: a page of
+// history can bring the result first (protocol §6.13).
+func TestChatPaneTools(t *testing.T) {
+	call := proto.ChatRow{Offset: 100, Kind: proto.ChatKindToolUse, ToolID: "a", Tool: "Bash", Text: "ls"}
+	result := proto.ChatRow{Offset: 200, Kind: proto.ChatKindToolResult, ToolID: "a", Text: "file"}
+	var p ChatPane
+	p.Reset([]proto.ChatRow{result})
+	if len(p.Items()) != 1 || p.Items()[0].Kind != proto.ChatKindToolResult {
+		t.Fatalf("a result alone: %+v", p.Items())
+	}
+	p.Prepend([]proto.ChatRow{call})
+	if len(p.Items()) != 1 || p.Items()[0].Kind != proto.ChatKindToolUse || p.Items()[0].Result == nil || p.Items()[0].Result.Text != "file" {
+		t.Fatalf("after its call came: %+v", p.Items())
+	}
+	p.Append([]proto.ChatRow{{Offset: 300, Kind: proto.ChatKindToolUse, ToolID: "b", Tool: "Read"}})
+	if p.Items()[1].Result != nil {
+		t.Fatal("a call with no result yet has one")
+	}
+	p.Append([]proto.ChatRow{{Offset: 400, Kind: proto.ChatKindToolResult, ToolID: "b", Text: "done", Error: true}})
+	if len(p.Items()) != 2 || p.Items()[1].Result == nil || !p.Items()[1].Result.Error {
+		t.Fatalf("a result after its call: %+v", p.Items())
+	}
+	// With no ID nothing pairs, and an ID used twice pairs once.
+	p.Reset([]proto.ChatRow{
+		{Offset: 1, Kind: proto.ChatKindToolUse, Tool: "x"},
+		{Offset: 2, Kind: proto.ChatKindToolResult, Text: "alone"},
+		{Offset: 3, Kind: proto.ChatKindToolUse, ToolID: "c", Tool: "y"},
+		{Offset: 4, Kind: proto.ChatKindToolResult, ToolID: "c", Text: "first"},
+		{Offset: 5, Kind: proto.ChatKindToolResult, ToolID: "c", Text: "second"},
+	})
+	if len(p.Items()) != 4 {
+		t.Fatalf("items: %+v", p.Items())
+	}
+}
+
+func TestChatPaneSkipsWhatItDoesNotKnow(t *testing.T) {
+	var p ChatPane
+	p.Reset([]proto.ChatRow{
+		{Offset: 1, Kind: "fromTheFuture", Text: "x"},
+		{Offset: 2, Kind: proto.ChatKindNotice, Notice: "fromTheFuture", Text: "x"},
+		{Offset: 3, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd},
+		{Offset: 4, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeInfo},
+		{Offset: 5, Kind: proto.ChatKindUser, Text: "shown"},
+	})
+	if got := chatTexts(&p); !slices.Equal(got, []string{"shown"}) {
+		t.Fatalf("items %q", got)
+	}
+	if len(p.Rows()) != 5 {
+		t.Fatalf("rows %d", len(p.Rows()))
+	}
+}
+
+// TestChatPaneCleansText: everything in a record is what an agent or a program wrote, and
+// reaches the screen without what would change how it reads (§3.2 rule 7).
+func TestChatPaneCleansText(t *testing.T) {
+	var p ChatPane
+	p.Reset([]proto.ChatRow{{Offset: 1, Kind: proto.ChatKindToolUse, ToolID: "a", Tool: "Ba\x1b[31msh‮", Summary: "a‮b\nc",
+		Text: "safe‮ text\x1b]0;title\x07 here\r\n\tnext"}})
+	it := p.Items()[0]
+	for _, s := range []string{it.Tool, it.Summary, it.Text} {
+		if strings.ContainsAny(s, "\x1b‮\r\x07") {
+			t.Fatalf("still there: %q", s)
+		}
+	}
+	if !strings.Contains(it.Text, "here\n\tnext") {
+		t.Fatalf("lost its lines: %q", it.Text)
+	}
+}
+
+// chatRun is a window showing a Chat, recording what it asks of the app.
+func chatRun(t *testing.T, edit func(m *Model)) (*ui.Tester, *Model, *[]Action) {
+	t.Helper()
+	actions := &[]Action{}
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := labelTerminal(chatModel(t, "en", now))
+		m.Do = func(a Action) { *actions = append(*actions, a) }
+		if edit != nil {
+			edit(m)
+		}
+		return m
+	})
+	tt.Frame()
+	tt.Frame()
+	return tt, m, actions
+}
+
+func chatActed(actions *[]Action, kind ActionKind) []Action {
+	var out []Action
+	for _, a := range *actions {
+		if a.Kind == kind {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// TestChatEntry: only for tmux and an agent with a record; the terminal stays one step
+// away while it shows, as much as the Chat while it doesn't.
+func TestChatEntry(t *testing.T) {
+	tx := locales.In("en")
+	for _, tc := range []struct {
+		name string
+		edit func(m *Model)
+		want bool
+	}{
+		{"on", nil, true},
+		{"on offer", func(m *Model) { m.Chats[m.Shown].On = false }, true},
+		{"no agent told", func(m *Model) { m.Chats = nil }, false},
+		{"another session's", func(m *Model) { m.Chats["ph-atlas-2"] = m.Chats[m.Shown]; delete(m.Chats, m.Shown) }, false},
+		{"no tmux", func(m *Model) { m.NoTmux = true }, false},
+		{"ended", func(m *Model) { m.Ended = map[string]bool{m.Shown: true} }, false},
+		{"no slot", func(m *Model) { m.NoSlot = map[string]bool{m.Shown: true} }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tt, _, _ := chatRun(t, tc.edit)
+			if _, got := tt.Find(tx.ChatView()); got != tc.want {
+				t.Fatalf("the switch shows: %v", got)
+			}
+		})
+	}
+}
+
+func TestChatSwitchChooses(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions := chatRun(t, func(m *Model) { m.Chats[m.Shown].On = false })
+	if tt.HasText(tx.ChatBackToTerminal()) {
+		t.Fatal("Chat shows, with the terminal chosen")
+	}
+	if err := tt.Click(tx.ChatViewChat()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	got := chatActed(actions, DoChatShow)
+	if len(got) != 1 || got[0].Session != m.Shown || !got[0].On {
+		t.Fatalf("asked %+v", got)
+	}
+	m.Chats[m.Shown].On = true
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText(tx.ChatBackToTerminal()) {
+		t.Fatal("no Chat")
+	}
+	if err := tt.Click(tx.ChatBackToTerminal()); err != nil {
+		t.Fatal(err)
+	}
+	got = chatActed(actions, DoChatShow)
+	if len(got) != 2 || got[1].On {
+		t.Fatalf("back: %+v", got)
+	}
+}
+
+// TestChatRowsDoNotTakeOverTheKeyboard: rows arriving and states changing leave the
+// keyboard and the list's place alone (AGENTS.md invariant 4), and take nothing from a
+// terminal next to it.
+func TestChatRowsDoNotTakeOverTheKeyboard(t *testing.T) {
+	tt, m, _ := chatRun(t, func(m *Model) { m.Chats[m.Shown].On = false })
+	tt.Frame()
+	if !tt.Focused(termLabel) {
+		t.Fatal("the terminal has no keyboard to begin with")
+	}
+	// What the app does with each hook and event.
+	p := m.Chats[m.Shown]
+	p.Append([]proto.ChatRow{{Offset: 5000, Kind: proto.ChatKindText, Text: "new"}})
+	p.Activity = tt.Now()
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused(termLabel) || p.On {
+		t.Fatalf("taken: focused %v, on %v", tt.Focused(termLabel), p.On)
+	}
+}
+
+// TestChatTakesTheKeyboardWhenChosen: as the terminal in its place would (§8 rule 6): to
+// scroll, as there is nothing to type in yet.
+func TestChatTakesTheKeyboardWhenChosen(t *testing.T) {
+	tx := locales.In("en")
+	tt, _, _ := chatRun(t, nil)
+	if !tt.Focused(tx.ChatList()) {
+		t.Fatal("the Chat's list has no keyboard")
+	}
+}
+
+func TestChatNoSearchOfATerminalThatIsNotThere(t *testing.T) {
+	tt, m, actions := chatRun(t, nil)
+	if canSearchIn(m, m.Shown) {
+		t.Fatal("search offered over a Chat")
+	}
+	m.Chats[m.Shown].On = false
+	if !canSearchIn(m, m.Shown) {
+		t.Fatal("no search of the terminal")
+	}
+	m.Search.Open, m.Search.Session = true, m.Shown
+	tt.Frame()
+	if !m.Search.Open {
+		t.Fatal("no search to begin with")
+	}
+	m.Chats[m.Shown].On = true
+	tt.Frame()
+	if m.Search.Open || len(chatActed(actions, DoSearchEnd)) != 1 {
+		t.Fatalf("the search stays open: %v", m.Search)
+	}
+}
+
+func TestChatFoldOpens(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := chatRun(t, nil)
+	if tt.HasText("expected 2 results, got 7") {
+		t.Fatal("open to begin with")
+	}
+	if err := tt.Click("Bash pnpm test search"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText(tx.ChatOutput()) || !strings.Contains(strings.Join(tt.Texts(), "\n"), "expected 2 results, got 7") {
+		t.Fatalf("not open: %q", tt.Texts())
+	}
+	if len(m.Chats[m.Shown].open) != 1 {
+		t.Fatalf("open: %v", m.Chats[m.Shown].open)
+	}
+	if err := tt.Click("Bash pnpm test search"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(m.Chats[m.Shown].open) != 0 {
+		t.Fatal("still open")
+	}
+}
+
+// TestChatCopy: each message has a button, on the pointer coming, and what it copies is
+// its source: nothing a selection of the rendered text would leave out.
+func TestChatCopy(t *testing.T) {
+	tx := locales.In("en")
+	const source = "**plain** `reply`"
+	tt, m, actions := chatRun(t, func(m *Model) {
+		m.Chats[m.Shown].Reset([]proto.ChatRow{{Offset: 1, Kind: proto.ChatKindText, Text: source}})
+	})
+	if _, ok := tt.Find(tx.ChatCopy()); ok {
+		t.Fatal("a button with no pointer there")
+	}
+	r, ok := tt.Find(tx.ChatList())
+	if !ok {
+		t.Fatalf("no list in %q", tt.Texts())
+	}
+	// The list keeps its one row at the end.
+	tt.Move(r.X+r.W/2, r.Y+r.H-theme.Space(3)-4)
+	tt.Frame()
+	if err := tt.Click(tx.ChatCopy()); err != nil {
+		t.Fatal(err)
+	}
+	got := chatActed(actions, DoChatCopy)
+	if len(got) != 1 || got[0].Name != source {
+		t.Fatalf("copied %+v", got)
+	}
+	tt.Frame()
+	p := m.Chats[m.Shown]
+	if p.copied != p.Items()[0].Key() || p.copiedAt.IsZero() {
+		t.Fatalf("says copied of %v", p.copied)
+	}
+}
+
+// TestChatAsksForHistory: as the list comes near the first row held, and not before it
+// has laid any out, or past the start of the record.
+func TestChatAsksForHistory(t *testing.T) {
+	tt, m, actions := chatRun(t, func(m *Model) { m.Chats[m.Shown].More = true })
+	if got := chatActed(actions, DoChatHistory); len(got) == 0 || got[0].Session != m.Shown {
+		t.Fatalf("asked %+v", got)
+	}
+	*actions = nil
+	m.Chats[m.Shown].More = false
+	tt.Frame()
+	tt.Frame()
+	if got := chatActed(actions, DoChatHistory); len(got) != 0 {
+		t.Fatalf("asked past the start: %+v", got)
+	}
+	m.Chats[m.Shown].More, m.Chats[m.Shown].Paging = true, true
+	tt.Frame()
+	if got := chatActed(actions, DoChatHistory); len(got) != 0 {
+		t.Fatalf("asked with a page on the way: %+v", got)
+	}
+	// All rows of a page can be of what doesn't show, leaving nothing to scroll by.
+	m.Chats[m.Shown].Reset(nil)
+	m.Chats[m.Shown].Paging = false
+	tt.Frame()
+	if got := chatActed(actions, DoChatHistory); len(got) == 0 {
+		t.Fatal("an empty list didn't ask")
+	}
+}
+
+func TestChatLongReplyIsPlainText(t *testing.T) {
+	long := "# title\n" + strings.Repeat("word ", chatMarkdownMost/5+1)
+	tt, m, _ := chatRun(t, func(m *Model) {
+		m.Chats[m.Shown].Reset([]proto.ChatRow{{Offset: 1, Kind: proto.ChatKindText, Text: long}})
+	})
+	if len(m.Chats[m.Shown].Items()) != 1 || !strings.Contains(strings.Join(tt.Texts(), ""), "# title") {
+		t.Fatalf("not shown as written: %.60q", tt.Texts())
+	}
+}
+
+// TestChatLinkAsks: a link's text is anything its writer wants, so a click goes straight
+// through only where the text shows where it leads.
+func TestChatLinkAsks(t *testing.T) {
+	const good = "https://good.example/page"
+	for _, tc := range []struct {
+		name, text, url string
+		asks            bool
+		host            string
+	}{
+		{"its own address", "see [https://good.example/page](https://good.example/page)", good, false, "good.example"},
+		{"bare address", "see https://good.example/page today", good, false, "good.example"},
+		{"angle brackets", "see <https://good.example/page>", good, false, "good.example"},
+		{"host alone", "see [good.example](https://good.example/page)", good, false, "good.example"},
+		{"case of the host", "see [GOOD.example](https://good.example/page)", good, false, "good.example"},
+		{"in a list", "- see [good.example](https://good.example/page)", good, false, "good.example"},
+		{"words", "see [the docs](https://good.example/page)", good, true, "good.example"},
+		{"another address", "see [https://good.example](https://evil.example/)", "https://evil.example/", true, "evil.example"},
+		{"a host ending like it", "see [good.example.evil.example](https://evil.example/)", "https://evil.example/", true, "evil.example"},
+		{"a host starting like it", "see [good.example](https://good.example.evil.example/)", "https://good.example.evil.example/", true, "good.example.evil.example"},
+		{"the host in the path", "see [https://evil.example/good.example](https://good.example/page)", good, true, "good.example"},
+		{"another port", "see [good.example](https://good.example:8443/)", "https://good.example:8443/", true, "good.example:8443"},
+		{"one honest, one not", "[good.example](https://good.example/page) and [the docs](https://good.example/page)", good, true, "good.example"},
+		{"not found", "nothing like it", good, true, "good.example"},
+		{"a path", "see [main.go](src/main.go)", "src/main.go", false, ""},
+		// What the parser decodes: the address the click gives is not in the source.
+		{"a reference in the address", "[good.example](https://evil&#46;example/)", "https://evil.example/", true, "evil.example"},
+		{"an escape in the address", `[good.example](https://evil\.example/)`, "https://evil.example/", true, "evil.example"},
+		{"a definition elsewhere", "[good.example][r]\n\n[r]: https://evil&#46;example/", "https://evil.example/", true, "evil.example"},
+		{"a reference in the text", "[good&#46;example](https://good.example/page)", good, false, "good.example"},
+		// What reads otherwise than it compares.
+		{"letters of another script", "[\u0430pple.com](https://xn--pple-43d.com/)", "https://xn--pple-43d.com/", true, "xn--pple-43d.com"},
+		{"its own letters of another script", "[\u0430pple.com](https://\u0430pple.com/)", "https://\u0430pple.com/", true, "xn--pple-43d.com"},
+		{"a line break in the text", "[good.example\n.evil.example](https://good.example.evil.example/)", "https://good.example.evil.example/", true, "good.example.evil.example"},
+		{"a space in the text", "[good.example .evil.example](https://good.example.evil.example/)", "https://good.example.evil.example/", true, "good.example.evil.example"},
+		{"a style in the text", "[**good.example**](https://good.example/page)", good, true, "good.example"},
+		{"code in the text", "[`good.example`](https://good.example/page)", good, true, "good.example"},
+		{"no text", "[](https://good.example/page)", good, true, "good.example"},
+		{"in a table", "| a |\n|---|\n| [good.example](https://evil.example/) |", "https://evil.example/", true, "evil.example"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host, asks := chatLinkAsks(tc.text, tc.url)
+			if asks != tc.asks || (asks && host != tc.host) {
+				t.Fatalf("asks %v of %q, want %v of %q", asks, host, tc.asks, tc.host)
+			}
+		})
+	}
+}
+
+// TestChatLinkClick goes through the dialog: nothing opens before the answer, and the
+// host it names is the one the link goes to.
+func TestChatLinkClick(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions := chatRun(t, func(m *Model) {
+		m.Chats[m.Shown].Reset([]proto.ChatRow{{Offset: 1, Kind: proto.ChatKindText, Text: "[the docs](https://evil.example/x)"}})
+	})
+	p := m.Chats[m.Shown]
+	p.replies[ChatKey{Offset: 1}].md.OnLink("https://evil.example/x")
+	tt.Frame()
+	tt.Frame()
+	if len(chatActed(actions, DoChatLink)) != 0 || !p.linkOpen {
+		t.Fatalf("no asking: %+v", *actions)
+	}
+	if !tt.HasText(tx.ChatLinkBody("evil.example")) {
+		t.Fatalf("doesn't tell where: %q", tt.Texts())
+	}
+	if !m.dialogOpen() {
+		t.Fatal("the window doesn't know of a dialog")
+	}
+	if err := tt.Click(tx.ChatLinkOpen()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	got := chatActed(actions, DoChatLink)
+	if len(got) != 1 || got[0].Path != "https://evil.example/x" || got[0].Session != m.Shown {
+		t.Fatalf("opened %+v", got)
+	}
+}
+
+// TestChatLinkAnswersForItsOwnReply: an honest link elsewhere to the same address says
+// nothing of the one clicked, in either order.
+func TestChatLinkAnswersForItsOwnReply(t *testing.T) {
+	const url = "https://evil.example/"
+	honest := "[evil.example](https://evil.example/)"
+	for _, misleading := range []string{
+		"[good.example](https://evil.example/)",
+		"[good.example](https://evil&#46;example/)",
+		`[good.example](https://evil\.example/)`,
+		"[good.example][r]\n\n[r]: https://evil&#46;example/",
+	} {
+		t.Run(misleading, func(t *testing.T) {
+			tt, m, actions := chatRun(t, func(m *Model) {
+				m.Chats[m.Shown].Reset([]proto.ChatRow{
+					{Offset: 1, Kind: proto.ChatKindText, Text: honest},
+					{Offset: 2, Kind: proto.ChatKindText, Text: misleading},
+				})
+			})
+			p := m.Chats[m.Shown]
+			p.replies[ChatKey{Offset: 1}].md.OnLink(url)
+			tt.Frame()
+			if p.linkOpen || len(chatActed(actions, DoChatLink)) != 1 {
+				t.Fatalf("the honest one: asking %v, %+v", p.linkOpen, *actions)
+			}
+			p.replies[ChatKey{Offset: 2}].md.OnLink(url)
+			tt.Frame()
+			if !p.linkOpen || len(chatActed(actions, DoChatLink)) != 1 {
+				t.Fatalf("the misleading one: asking %v, %+v", p.linkOpen, *actions)
+			}
+		})
+	}
+}
+
+// TestChatHiddenByReferences: a character reference is text until Markdown reads it, after
+// textsafe.Reading looked. Whatever it would hide, the reply shows as it was written.
+func TestChatHiddenByReferences(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		hides      bool
+	}{
+		{"bidi", "safe &#x202E;gpj.exe&#x202C;", true},
+		{"named bidi", "safe &rlm;gpj.exe", true},
+		{"escape", "safe &#x1B;[31m", true},
+		{"zero width", "go&#x200B;od", true},
+		{"C1", "safe &#x80;x", true},
+		{"nul", "safe &#0;x", false}, // U+FFFD, which shows
+		{"in a heading", "# safe &#x202E;x", true},
+		{"in a table", "| a |\n|---|\n| &#x202E;x |", true},
+		{"in a list", "- &#x202E;x", true},
+		{"in a link's title", `[x](https://a.example "safe &#x202E;x")`, true},
+		{"in a link's address", "[x](https://a.example/&#x202E;x)", true},
+		{"in a code block's language", "~~~ &#x202E;go\nx\n~~~", true},
+		{"what shows", "a &amp; b &lt;c&gt; &copy; &#x4E2D;", false},
+		{"no reference", "a && b; x&y", false},
+		{"as code", "`&#x202E;` is not read in code", false},
+		{"in a code block", "```\n&#x202E;\n```", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := chatHidesInMarkdown(tc.text); got != tc.hides {
+				t.Fatalf("hides %v", got)
+			}
+			tt, _, _ := chatRun(t, func(m *Model) {
+				m.Chats[m.Shown].Reset([]proto.ChatRow{{Offset: 1, Kind: proto.ChatKindText, Text: tc.text}})
+			})
+			if !tc.hides {
+				return
+			}
+			for _, s := range tt.Texts() {
+				if textsafe.Reading(s) != s {
+					t.Fatalf("shows %q", s)
+				}
+			}
+			if !tt.HasText(tc.text) {
+				t.Fatalf("not as written: %q", tt.Texts())
+			}
+		})
+	}
+}
+
+// TestChatInAGridCell: each member of a stack chooses for itself (ADR-0023), and in a
+// grid the selected cell alone has the keyboard, Chat or not.
+func TestChatInAGridCell(t *testing.T) {
+	tx := locales.In("en")
+	p := panes.New([]string{"aa", "bb", "cc"}, "bb")
+	p.SetView("s1", panes.ViewGrid)
+	chat := func(m *Model) {
+		pane := &ChatPane{Available: true, On: true, Phase: ChatLive}
+		pane.Reset([]proto.ChatRow{{Offset: 1, Kind: proto.ChatKindUser, Text: "a question"}})
+		m.Chats = map[string]*ChatPane{"aa": pane}
+	}
+	e := wide(t, p, chat)
+	if _, ok := e.Find("term aa"); ok {
+		t.Fatal("a terminal where its Chat is")
+	}
+	if !e.HasText("a question") || !e.Focused("term bb") || e.Focused(tx.ChatList()) {
+		t.Fatalf("texts %q, terminal focused %v, list focused %v", e.Texts(), e.Focused("term bb"), e.Focused(tx.ChatList()))
+	}
+	if got := e.m.VisibleSessions(); !slices.Contains(got, "aa") {
+		t.Fatalf("visible %v", got)
+	}
+	selected := panes.New([]string{"aa", "bb", "cc"}, "aa")
+	selected.SetView("s1", panes.ViewGrid)
+	e = wide(t, selected, chat)
+	if !e.Focused(tx.ChatList()) || e.Focused("term bb") {
+		t.Fatalf("list focused %v, terminal focused %v", e.Focused(tx.ChatList()), e.Focused("term bb"))
+	}
+}
+
+// TestChatOverviewShowsNoChoice: the stack's cards show no terminal nor Chat to choose
+// between, and subscribing is the app's: visible sessions are what says.
+func TestChatOverviewShowsNoChoice(t *testing.T) {
+	tx := locales.In("en")
+	p := panes.New([]string{"aa", "bb"}, "aa")
+	p.SetView("s1", panes.ViewOverview)
+	e := wide(t, p, func(m *Model) {
+		m.Chats = map[string]*ChatPane{"aa": {Available: true, On: true, Phase: ChatLive}}
+	})
+	if _, ok := e.Find(tx.ChatView()); ok {
+		t.Fatal("a switch over cards")
+	}
+	if got := e.m.VisibleSessions(); slices.Contains(got, "aa") {
+		t.Fatalf("visible %v", got)
+	}
+}
+
+// TestChatCopyButtonMovesNothing: it is taller than a line, and comes and goes with the
+// pointer: the rows must stay where they are for the user reading them.
+func TestChatCopyButtonMovesNothing(t *testing.T) {
+	tx := locales.In("en")
+	tt, _, _ := chatRun(t, func(m *Model) {
+		m.Chats[m.Shown].Reset([]proto.ChatRow{
+			{Offset: 1, Kind: proto.ChatKindUser, Text: "above"},
+			{Offset: 2, Kind: proto.ChatKindText, Text: "one line"},
+			{Offset: 3, Kind: proto.ChatKindUser, Text: "below"},
+		})
+	})
+	before, ok := tt.Find("above")
+	reply, okReply := tt.Find("one line")
+	if !ok || !okReply {
+		t.Fatalf("no rows in %q", tt.Texts())
+	}
+	tt.Move(reply.X+reply.W/2, reply.Y+reply.H/2)
+	tt.Frame()
+	if _, ok := tt.Find(tx.ChatCopy()); !ok {
+		t.Fatal("no button")
+	}
+	if after, _ := tt.Find("above"); after != before {
+		t.Fatalf("moved from %+v to %+v", before, after)
+	}
+}
+
+// TestChatClickTakesTheKeyboardBack: with the keyboard elsewhere the keys scroll nothing,
+// and a click anywhere in the list is how a reader gets them back.
+func TestChatClickTakesTheKeyboardBack(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := chatRun(t, nil)
+	if err := tt.Click(tx.ChatBackToTerminal()); err != nil {
+		t.Fatal(err)
+	}
+	m.Chats[m.Shown].On = true // the app would have shown the terminal
+	tt.Frame()
+	r, ok := tt.Find(tx.ChatList())
+	if !ok {
+		t.Fatalf("no list in %q", tt.Texts())
+	}
+	if tt.Focused(tx.ChatList()) {
+		t.Fatal("the button's click left the keyboard on the list")
+	}
+	tt.ClickAt(r.X+4, r.Y+r.H/2)
+	tt.Frame()
+	if !tt.Focused(tx.ChatList()) {
+		t.Fatal("a click in the list didn't give it the keyboard")
+	}
+}

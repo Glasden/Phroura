@@ -100,6 +100,7 @@ func (a *App) applyStatus(s chana.Status) {
 	}
 	if p.State == proto.StateEnded {
 		delete(a.statuses, name)
+		a.chatAgentGone(name)
 		a.editSession(name, func(row *widget.Session) {
 			if row.Child != "" {
 				return
@@ -138,6 +139,7 @@ func (a *App) applyStatus(s chana.Status) {
 			}
 		}
 		a.addHookRoot(st.kind, p.Agent.TranscriptPath)
+		a.chatNote(name, st.kind, p.Agent.TranscriptPath)
 		if dir := cleanServerPath(p.Agent.CWD); dir != "" {
 			st.cwd = dir
 		}

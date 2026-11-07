@@ -57,6 +57,8 @@ const (
 type State struct {
 	Kind StateKind
 	Err  error
+	// Chat, on Ready, makes Chat's calls on the serve that is ready.
+	Chat *ChatCalls
 }
 
 // CallTimeout is the minimum deadline callers should allow for an RPC.
@@ -321,7 +323,7 @@ func (c *Client) serve() (err error, stable bool) {
 	if err := c.readyWithWatches(fs); err != nil {
 		return err, false
 	}
-	c.state(Ready, nil)
+	c.report(State{Kind: Ready, Chat: &ChatCalls{conn: conn}})
 	err = c.waitServe(fs, readDone)
 	if err == nil {
 		err = runErr // readDone has closed, publishing runErr.
@@ -514,11 +516,14 @@ func (c *Client) Close() error {
 func (c *Client) Done() <-chan struct{} { return c.done }
 
 func (c *Client) state(kind StateKind, err error) {
-	err = scrub(err)
+	c.report(State{Kind: kind, Err: scrub(err)})
+}
+
+func (c *Client) report(s State) {
 	c.callbacks.Lock()
 	defer c.callbacks.Unlock()
 	if c.opts.OnState != nil {
-		c.opts.OnState(State{Kind: kind, Err: err})
+		c.opts.OnState(s)
 	}
 }
 

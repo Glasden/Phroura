@@ -5,7 +5,7 @@
 ## 待验证（spike，结论写进 `spikes/<名字>/README.md` 和对应 ADR）
 
 - **S3 的 E-3**（ADR-0003，protocol 附录 E-3；沙箱的结论见 `spikes/03-agent-sandbox`）：Codex 命令的默认超时、被杀时是否保留部分输出，要等确认流程的 `wait` 有了再测。
-- **Chat 视图的余项**（ADR-0023，结论见 `spikes/09-chat-render`、`spikes/10-prompt-embed`）：hook 到窗口的延迟和回合中发送的竞态、`PermissionRequest` 的误报、跨屏复制的补齐、分类规则和 TUI 逐条对比、Chat 下改窗口和断线、真实模型和 Codex 的窗口内嵌。ADR 的表全部有结论后改状态。helper 的解析和订阅已落地（protocol §6.13，只有 Claude），终端还没接；接下来是只读的桌面 Chat、等待信号和提示框内嵌、发送、Codex。`/rewind` 产生的分支第一版不处理，两支都显示。
+- **Chat 视图的余项**（ADR-0023，结论见 `spikes/09-chat-render`、`spikes/10-prompt-embed`）：hook 到窗口的延迟和回合中发送的竞态、`PermissionRequest` 的误报、跨屏复制的补齐、分类规则和 TUI 逐条对比、Chat 下改窗口和断线、真实模型和 Codex 的窗口内嵌。ADR 的表全部有结论后改状态。helper 的解析和订阅、只读的桌面 Chat（DESIGN §9.20）已落地，只有 Claude；接下来是等待信号和提示框内嵌、发送、Codex。第一版的取舍：`/rewind` 产生的分支两支都显示；不跨条选择，每条有复制按钮；重启后没开着 Chat 的会话，要等下一个 hook 才有入口（只有开着的才记在 `state.json`）。已知限制：别的程序占着剪贴板时，复制会让窗口卡住最多 1 秒，mygo 在主线程上重试（见 `cmd/phroura/platform.go` 的 `WriteClipboard`），Chat 的代码块复制和"复制为 Markdown"走的也是这条路，要改 mygo。
 
 ## 骨架
 

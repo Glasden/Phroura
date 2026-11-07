@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -282,6 +283,8 @@ func (a *App) reopenTabs(c *connection, tabs localstate.Tabs, running map[string
 	} else if !slices.Contains(keep, shown) {
 		shown = keep[0]
 	}
+	// Before anything saves the tabs again, leaving these out.
+	a.chatRestore(tabs.Chat, keep)
 	mounted := slices.Clone(keep)
 	for _, name := range a.m.Mounted {
 		if !slices.Contains(mounted, name) {
@@ -325,10 +328,11 @@ func (a *App) syncTabMemory() {
 	if layout.Plain() {
 		layout = nil
 	}
-	if a.tabsSaved && slices.Equal(tabs, a.savedTabs) && shown == a.savedShown && panes.Equal(layout, a.savedPanes) {
+	chats := a.chatRefs(tabs)
+	if a.tabsSaved && slices.Equal(tabs, a.savedTabs) && shown == a.savedShown && panes.Equal(layout, a.savedPanes) && maps.Equal(chats, a.savedChats) {
 		return
 	}
-	a.tabsSaved, a.savedTabs, a.savedShown = true, tabs, shown
+	a.tabsSaved, a.savedTabs, a.savedShown, a.savedChats = true, tabs, shown, chats
 	a.savedPanes = layout.Clone()
-	a.o.TabsChanged(localstate.Tabs{Sessions: slices.Clone(tabs), Shown: shown, Panes: layout})
+	a.o.TabsChanged(localstate.Tabs{Sessions: slices.Clone(tabs), Shown: shown, Panes: layout, Chat: maps.Clone(chats)})
 }

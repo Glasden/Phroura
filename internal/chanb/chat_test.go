@@ -9,9 +9,11 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"phroura/internal/helper"
 	"phroura/internal/proto"
@@ -48,11 +50,11 @@ func TestChatWithServe(t *testing.T) {
 				}()
 				return pipeStream{outR, inW, func() { inW.Close(); outR.Close() }}, nil
 			}
-			ready := make(chan struct{}, 1)
+			ready := make(chan *ChatCalls, 1)
 			events := make(chan proto.ChatRowsParams, 8)
 			o := Options{Dial: dial, OnState: func(s State) {
 				if s.Kind == Ready {
-					ready <- struct{}{}
+					ready <- s.Chat
 				}
 			}}
 			if callback {
@@ -60,9 +62,9 @@ func TestChatWithServe(t *testing.T) {
 			}
 			c := Start(testContext(t), nil, o)
 			defer func() { c.Close(); serves.Wait() }()
-			receive(t, ready)
+			chat := receive(t, ready)
 			ctx := testContext(t)
-			if err := c.ChatSubscribe(ctx, proto.ChatSubscribeParams{SubscriptionID: "cs_1", Agent: "claude", Path: name, MaxRows: 1}); err != nil {
+			if err := chat.Subscribe(ctx, proto.ChatSubscribeParams{SubscriptionID: "cs_1", Agent: "claude", Path: name, MaxRows: 1}); err != nil {
 				t.Fatal(err)
 			}
 			if callback {
@@ -71,14 +73,14 @@ func TestChatWithServe(t *testing.T) {
 					t.Fatal(e)
 				}
 			}
-			history, err := c.ChatHistory(ctx, proto.ChatHistoryParams{SubscriptionID: "cs_1", Before: int64(len(content)), MaxRows: 2})
+			history, err := chat.History(ctx, proto.ChatHistoryParams{SubscriptionID: "cs_1", Before: int64(len(content)), MaxRows: 2})
 			if err != nil || len(history.Rows) != 2 || history.Rows[0].Text != "two" {
 				t.Fatal(history, err)
 			}
-			if err := c.ChatUnsubscribe(ctx, "cs_1"); err != nil {
+			if err := chat.Unsubscribe(ctx, "cs_1"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := c.ChatHistory(ctx, proto.ChatHistoryParams{SubscriptionID: "cs_1"}); err == nil {
+			if _, err := chat.History(ctx, proto.ChatHistoryParams{SubscriptionID: "cs_1"}); err == nil {
 				t.Fatal("unsubscribed history succeeded")
 			}
 		})
@@ -115,17 +117,65 @@ func TestChatBadNotificationDoesNotLeak(t *testing.T) {
 	}
 	receive(t, events)
 }
-func TestChatNilCallbackAndUnavailable(t *testing.T) {
+func TestChatNilCallback(t *testing.T) {
 	c := &Client{}
 	c.chatRows([]byte(`{"subscriptionId":"cs_1","start":0,"end":0,"rows":[]}`))
-	c.ctx = context.Background()
-	if err := c.ChatSubscribe(context.Background(), proto.ChatSubscribeParams{}); err == nil {
-		t.Fatal("unready subscribe succeeded")
+}
+
+// TestChatCallsStayWithTheirServe: the Client goes on to another serve, and a call for
+// the first must not follow it there, where no one would end what it started.
+func TestChatCallsStayWithTheirServe(t *testing.T) {
+	var mu sync.Mutex
+	var reached []string
+	f := newFake(func(ctx context.Context, req *proto.Request) (any, error) {
+		if req.Method == proto.MethodHello {
+			return helloResult(false), nil
+		}
+		if req.Method == proto.MethodChatSubscribe {
+			var p proto.ChatSubscribeParams
+			if err := req.Decode(&p); err != nil {
+				return nil, err
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			reached = append(reached, p.SubscriptionID)
+		}
+		return struct{}{}, nil
+	})
+	ready := make(chan *ChatCalls, 2)
+	c := Start(testContext(t), nil, Options{Dial: f.dial, Backoff: func(int) time.Duration { return 0 }, OnState: func(s State) {
+		if s.Kind == Ready {
+			ready <- s.Chat
+		}
+	}})
+	defer func() { c.Close(); f.stopped(t) }()
+	server := receive(t, f.servers)
+	first := receive(t, ready)
+	ctx := testContext(t)
+	subscribe := func(chat *ChatCalls, id string) error {
+		return chat.Subscribe(ctx, proto.ChatSubscribeParams{SubscriptionID: id, Agent: "claude", Path: "/home/u/.claude/projects/p/a.jsonl"})
 	}
-	if err := c.ChatUnsubscribe(context.Background(), "cs_1"); err == nil {
-		t.Fatal("unready unsubscribe succeeded")
+	if err := subscribe(first, "cs_1"); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := c.ChatHistory(context.Background(), proto.ChatHistoryParams{}); err == nil {
-		t.Fatal("unready history succeeded")
+	server.Close()
+	second := receive(t, ready)
+	receive(t, f.servers)
+	if err := subscribe(first, "cs_2"); err == nil {
+		t.Fatal("a serve that has gone took a call")
+	}
+	if err := first.Unsubscribe(ctx, "cs_1"); err == nil {
+		t.Fatal("a serve that has gone took a call")
+	}
+	if _, err := first.History(ctx, proto.ChatHistoryParams{SubscriptionID: "cs_1"}); err == nil {
+		t.Fatal("a serve that has gone took a call")
+	}
+	if err := subscribe(second, "cs_3"); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(reached, []string{"cs_1", "cs_3"}) {
+		t.Fatalf("reached %q", reached)
 	}
 }

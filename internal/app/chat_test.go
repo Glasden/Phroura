@@ -1,0 +1,952 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"phroura/internal/chana"
+	"phroura/internal/localstate"
+	"phroura/internal/proto"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
+	"phroura/internal/ui/view"
+)
+
+const (
+	chatRecord = "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl"
+	chatOther  = "/home/u/.claude/projects/-home-u-proj/9d4e1b.jsonl"
+)
+
+// chatServe answers Chat's methods over real channel B framing, and records them.
+type chatServe struct {
+	mu     sync.Mutex
+	server *proto.Conn
+	subs   []proto.ChatSubscribeParams
+	unsubs []string
+	pages  []proto.ChatHistoryParams
+	subErr error
+	page   func(proto.ChatHistoryParams) (proto.ChatHistoryResult, error)
+	// pageHit and subHold hold their calls up until something closes them, and the
+	// server with them, as it answers in order.
+	pageHit chan struct{}
+	subHold chan struct{}
+	// active is the subscriptions of the last serve, as a helper keeps them, and calls
+	// is what reached it, in order. strays are unsubscribes that found nothing.
+	active map[string]bool
+	calls  []string
+	strays []string
+}
+
+func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
+	cc, peer := net.Pipe()
+	active := map[string]bool{}
+	srv := proto.NewConn(peer, proto.ConnOptions{First: proto.MethodHello, Handler: func(_ context.Context, r *proto.Request) (any, error) {
+		switch r.Method {
+		case proto.MethodHello:
+			return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u", Tmux: proto.Tool{Available: true}, Git: proto.Tool{Available: true}}, nil
+		case proto.MethodTmuxSubscribe:
+			return proto.TmuxSnapshot{Sessions: []proto.TmuxSession{}}, nil
+		case proto.MethodPortsSubscribe:
+			return proto.PortsSnapshot{Ports: []proto.Port{}}, nil
+		case proto.MethodSessionsList:
+			return proto.SessionsListResult{Sessions: []proto.AgentSession{}}, nil
+		case proto.MethodChatSubscribe:
+			var p proto.ChatSubscribeParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.subs = append(f.subs, p)
+			hold := f.subHold
+			f.mu.Unlock()
+			if hold != nil {
+				<-hold
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if f.subErr != nil {
+				return nil, f.subErr
+			}
+			if active[p.SubscriptionID] {
+				return nil, proto.Errorf(proto.CodeInvalidParams, "already active")
+			}
+			active[p.SubscriptionID] = true
+			f.calls = append(f.calls, "sub "+p.SubscriptionID)
+			return struct{}{}, nil
+		case proto.MethodChatUnsubscribe:
+			var p proto.ChatUnsubscribeParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.unsubs = append(f.unsubs, p.SubscriptionID)
+			if !active[p.SubscriptionID] {
+				f.strays = append(f.strays, p.SubscriptionID)
+				return nil, proto.Errorf(proto.CodeNotFound, "no such subscription")
+			}
+			delete(active, p.SubscriptionID)
+			f.calls = append(f.calls, "unsub "+p.SubscriptionID)
+			return struct{}{}, nil
+		case proto.MethodChatHistory:
+			var p proto.ChatHistoryParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.pages = append(f.pages, p)
+			page := f.page
+			f.mu.Unlock()
+			if f.pageHit != nil {
+				<-f.pageHit
+			}
+			return page(p)
+		}
+		return nil, proto.Errorf(proto.CodeMethodNotFound, "unsupported")
+	}})
+	f.mu.Lock()
+	f.server, f.active = srv, active
+	f.mu.Unlock()
+	go srv.Run()
+	return cc, nil
+}
+
+func (f *chatServe) rows(t *testing.T, e proto.ChatRowsParams) {
+	t.Helper()
+	if e.Rows == nil {
+		e.Rows = []proto.ChatRow{}
+	}
+	f.mu.Lock()
+	s := f.server
+	if e.Ended {
+		delete(f.active, e.SubscriptionID)
+	}
+	f.mu.Unlock()
+	if err := s.Notify(proto.NotifyChatRows, e); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *chatServe) subscribes() []proto.ChatSubscribeParams {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.subs)
+}
+
+func (f *chatServe) unsubscribes() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.unsubs)
+}
+
+// subscribedNow is what the last serve holds, in no order.
+func (f *chatServe) subscribedNow() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for id := range f.active {
+		out = append(out, id)
+	}
+	return out
+}
+
+func (f *chatServe) strayCalls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.strays)
+}
+
+func (f *chatServe) history() []proto.ChatHistoryParams {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.pages)
+}
+
+type chatHarness struct {
+	a      *App
+	p      *fakePlatform
+	c      *connection
+	f      *chatServe
+	timers *[]*fakeTimer
+}
+
+// chatApp is an app on a ready channel B, showing the session "one" of "one" and "two".
+func chatApp(t *testing.T) *chatHarness {
+	t.Helper()
+	a, p, c := fileApp(t, &fileServer{})
+	f := &chatServe{}
+	timers := &[]*fakeTimer{}
+	a.after = func(d time.Duration, fn func()) func() {
+		timer := &fakeTimer{d: d, fn: fn}
+		*timers = append(*timers, timer)
+		return func() { timer.stopped = true }
+	}
+	a.m.Mounted, a.m.Shown = []string{"one", "two"}, "one"
+	a.o.ServeDial = f.dial
+	a.startServe(c, "/helper")
+	until(t, p.drain, func() bool { return c.chatQueue != nil })
+	return &chatHarness{a: a, p: p, c: c, f: f, timers: timers}
+}
+
+func chatHook(name, state, file string) chana.Status {
+	return chana.Status{Session: proto.SessionInfo{Name: name}, Params: proto.SessionStatusParams{State: state,
+		Agent: &proto.StatusAgent{Kind: proto.AgentClaude, SessionID: "8f3c2a", TranscriptPath: file}}}
+}
+
+// shown puts "one" on Chat, and gives its first event: rows at 100 and 200.
+func (h *chatHarness) shown(t *testing.T) *view.ChatPane {
+	t.Helper()
+	h.a.applyStatus(chatHook("one", proto.StateRunning, chatRecord))
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	id := h.f.subscribes()[0].SubscriptionID
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Reset: true, File: "1:2", Start: 100, End: 300, Rows: []proto.ChatRow{
+		{Offset: 100, Kind: proto.ChatKindUser, Text: "hello"}, {Offset: 200, Kind: proto.ChatKindText, Text: "hi"}}})
+	pane := h.a.m.Chats["one"]
+	until(t, h.p.drain, func() bool { return pane.Phase == view.ChatLive })
+	return pane
+}
+
+// retries are the timers on the way that aren't some other part of the app's.
+func (h *chatHarness) retries() int {
+	n := 0
+	for _, timer := range *h.timers {
+		if !timer.stopped && timer.d != historySoonDelay && timer.d != statusGrace+time.Second {
+			n++
+		}
+	}
+	return n
+}
+
+func (h *chatHarness) fireTimers() {
+	for _, timer := range *h.timers {
+		if !timer.stopped {
+			timer.stopped = true
+			timer.fn()
+		}
+	}
+}
+
+func chatTexts(p *view.ChatPane) []string {
+	var out []string
+	for _, it := range p.Items() {
+		out = append(out, it.Text)
+	}
+	return out
+}
+
+// TestChatHooksDoNotTakeOver: what an agent reports offers its Chat, and goes no further
+// (AGENTS.md invariant 4): nothing shows, moves or subscribes until the user chooses.
+func TestChatHooksDoNotTakeOver(t *testing.T) {
+	h := chatApp(t)
+	h.a.applyStatus(chatHook("two", proto.StateRunning, chatRecord))
+	h.a.applyStatus(chatHook("one", proto.StateWaiting, chatRecord))
+	for _, name := range []string{"one", "two"} {
+		p := h.a.m.Chats[name]
+		if p == nil || !p.Available || p.On {
+			t.Fatalf("%s: %+v", name, p)
+		}
+	}
+	h.p.drain()
+	if h.a.m.Shown != "one" || len(h.f.subscribes()) != 0 {
+		t.Fatalf("shown %q, subscribed %v", h.a.m.Shown, h.f.subscribes())
+	}
+	// And one that shows stays as the user left it, whatever comes after.
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: false})
+	h.a.applyStatus(chatHook("one", proto.StateRunning, chatOther))
+	if h.a.m.Chats["one"].On {
+		t.Fatal("a hook showed the Chat the user had left")
+	}
+}
+
+func TestChatNeedsAKnownAgentAndAValidRecord(t *testing.T) {
+	h := chatApp(t)
+	st := chatHook("one", proto.StateRunning, "relative/8f3c2a.jsonl")
+	h.a.applyStatus(st)
+	st = chatHook("one", proto.StateRunning, chatRecord)
+	st.Params.Agent.Kind = proto.AgentCodex
+	h.a.applyStatus(st)
+	h.a.applyStatus(chatHook("one", proto.StateRunning, ""))
+	if len(h.a.m.Chats) != 0 {
+		t.Fatalf("offered: %v", h.a.m.Chats)
+	}
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+}
+
+func TestChatSubscribesOnlyWhileItShows(t *testing.T) {
+	h := chatApp(t)
+	pane := h.shown(t)
+	first := h.f.subscribes()[0]
+	if first.After != nil || first.File != "" || first.Path != chatRecord || first.Agent != proto.AgentClaude {
+		t.Fatalf("first subscription: %+v", first)
+	}
+	if got := chatTexts(pane); !slices.Equal(got, []string{"hello", "hi"}) || pane.More != true {
+		t.Fatalf("rows %q, more %v", got, pane.More)
+	}
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: first.SubscriptionID, Start: 300, End: 400,
+		Rows: []proto.ChatRow{{Offset: 300, Kind: proto.ChatKindText, Text: "more"}}})
+	until(t, h.p.drain, func() bool { return len(pane.Items()) == 3 })
+	if pane.Activity.IsZero() {
+		t.Fatal("new rows left no activity")
+	}
+
+	// Another session shown: nothing of this one's goes over the wire any more.
+	h.a.m.Shown = "two"
+	h.a.AfterFrame()
+	until(t, h.p.drain, func() bool { return slices.Equal(h.f.unsubscribes(), []string{first.SubscriptionID}) })
+	// Late, from before the server took that in.
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: first.SubscriptionID, Start: 400, End: 500,
+		Rows: []proto.ChatRow{{Offset: 400, Kind: proto.ChatKindText, Text: "late"}}})
+	h.p.drain()
+
+	// Back: it goes on from where it was, on a new ID, keeping the rows.
+	h.a.m.Shown = "one"
+	h.a.AfterFrame()
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 2 })
+	second := h.f.subscribes()[1]
+	if second.After == nil || *second.After != 400 || second.File != "1:2" || second.SubscriptionID == first.SubscriptionID {
+		t.Fatalf("second subscription: %+v", second)
+	}
+	if got := chatTexts(pane); !slices.Equal(got, []string{"hello", "hi", "more"}) {
+		t.Fatalf("rows %q", got)
+	}
+
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: false})
+	until(t, h.p.drain, func() bool { return len(h.f.unsubscribes()) == 2 })
+}
+
+func TestChatResumesWhenChannelBComesBack(t *testing.T) {
+	h := chatApp(t)
+	pane := h.shown(t)
+	h.f.mu.Lock()
+	old := h.f.server
+	h.f.mu.Unlock()
+	_ = old.Close()
+	until(t, h.p.drain, func() bool {
+		subs := h.f.subscribes()
+		return len(subs) == 2 && subs[1].After != nil
+	})
+	sub := h.f.subscribes()[1]
+	if *sub.After != 300 || sub.File != "1:2" {
+		t.Fatalf("resumed with %+v", sub)
+	}
+	if len(pane.Items()) != 2 || pane.Phase != view.ChatLive {
+		t.Fatalf("lost what it held: %d rows, phase %d", len(pane.Items()), pane.Phase)
+	}
+	// The channel is new, and the old stream's end of it won't come: a new one works.
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: sub.SubscriptionID, Start: 300, End: 400,
+		Rows: []proto.ChatRow{{Offset: 300, Kind: proto.ChatKindText, Text: "more"}}})
+	until(t, h.p.drain, func() bool { return len(pane.Items()) == 3 })
+}
+
+// TestChatEndedStartsOver: an ended event's position says nothing (protocol §6.13, 0 and
+// 0 if it couldn't be read), and what comes next replaces what shows.
+func TestChatEndedStartsOver(t *testing.T) {
+	h := chatApp(t)
+	pane := h.shown(t)
+	id := h.f.subscribes()[0].SubscriptionID
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Ended: true})
+	until(t, h.p.drain, func() bool { return h.a.chats["one"].id == "" })
+	h.a.AfterFrame()
+	h.p.drain()
+	if len(h.f.subscribes()) != 1 || len(pane.Items()) != 2 {
+		t.Fatalf("before the retry's time: %d subscriptions, %d rows", len(h.f.subscribes()), len(pane.Items()))
+	}
+	h.fireTimers()
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 2 })
+	sub := h.f.subscribes()[1]
+	if sub.After != nil || sub.File != "" {
+		t.Fatalf("resumed what ended: %+v", sub)
+	}
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: sub.SubscriptionID, Reset: true, File: "1:3", Start: 0, End: 50,
+		Rows: []proto.ChatRow{{Offset: 0, Kind: proto.ChatKindUser, Text: "new"}}})
+	until(t, h.p.drain, func() bool { return len(pane.Items()) == 1 })
+	if pane.Items()[0].Text != "new" || pane.More || h.a.chats["one"].wait != 0 {
+		t.Fatalf("after the reset: %q, more %v, wait %v", chatTexts(pane), pane.More, h.a.chats["one"].wait)
+	}
+}
+
+// TestChatGapStartsOver: rows after a gap would leave some out with nothing to say so.
+func TestChatGapStartsOver(t *testing.T) {
+	h := chatApp(t)
+	pane := h.shown(t)
+	first := h.f.subscribes()[0].SubscriptionID
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: first, Start: 999, End: 1000,
+		Rows: []proto.ChatRow{{Offset: 999, Kind: proto.ChatKindText, Text: "after a gap"}}})
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 2 && len(h.f.unsubscribes()) == 1 })
+	if sub := h.f.subscribes()[1]; sub.After != nil || len(pane.Items()) != 2 {
+		t.Fatalf("subscription %+v, %q", sub, chatTexts(pane))
+	}
+}
+
+func TestChatHistory(t *testing.T) {
+	h := chatApp(t)
+	h.f.page = func(p proto.ChatHistoryParams) (proto.ChatHistoryResult, error) {
+		switch p.Before {
+		case 100:
+			// Nothing to show here, and it isn't the end.
+			return proto.ChatHistoryResult{Start: 60, Rows: []proto.ChatRow{}}, nil
+		case 60:
+			return proto.ChatHistoryResult{Start: 0, Rows: []proto.ChatRow{{Offset: 0, Kind: proto.ChatKindText, Text: "first"}}}, nil
+		}
+		return proto.ChatHistoryResult{}, proto.Errorf(proto.CodeInvalidParams, "unexpected")
+	}
+	gate := make(chan struct{})
+	h.f.pageHit = gate
+	pane := h.shown(t)
+	id := h.f.subscribes()[0].SubscriptionID
+	page := view.Action{Kind: view.DoChatHistory, Session: "one"}
+	h.a.do(page)
+	// Built twice in a frame, a view asks twice: one call goes out.
+	h.a.do(page)
+	until(t, h.p.drain, func() bool { return len(h.f.history()) == 1 })
+	gate <- struct{}{}
+	until(t, h.p.drain, func() bool { return !pane.Paging })
+	if !pane.More || h.a.chats["one"].start != 60 || len(pane.Items()) != 2 {
+		t.Fatalf("after an empty page: more %v, start %d, rows %q", pane.More, h.a.chats["one"].start, chatTexts(pane))
+	}
+	h.a.do(page)
+	until(t, h.p.drain, func() bool { return len(h.f.history()) == 2 })
+	gate <- struct{}{}
+	until(t, h.p.drain, func() bool { return !pane.Paging })
+	if pane.More || !slices.Equal(chatTexts(pane), []string{"first", "hello", "hi"}) {
+		t.Fatalf("after the last page: more %v, rows %q", pane.More, chatTexts(pane))
+	}
+	got := h.f.history()
+	if got[0].SubscriptionID != id || got[0].Before != 100 || got[1].Before != 60 {
+		t.Fatalf("asked %+v", got)
+	}
+	h.a.do(page)
+	h.p.drain()
+	if len(h.f.history()) != 2 {
+		t.Fatal("asked past the start of the record")
+	}
+}
+
+// TestChatHistoryLateAfterReset: rows of the file that was must not land in the new one's.
+func TestChatHistoryLateAfterReset(t *testing.T) {
+	h := chatApp(t)
+	h.f.page = func(proto.ChatHistoryParams) (proto.ChatHistoryResult, error) {
+		return proto.ChatHistoryResult{Start: 0, Rows: []proto.ChatRow{{Offset: 0, Kind: proto.ChatKindText, Text: "old file"}}}, nil
+	}
+	gate := make(chan struct{})
+	h.f.pageHit = gate
+	pane := h.shown(t)
+	id := h.f.subscribes()[0].SubscriptionID
+	h.a.do(view.Action{Kind: view.DoChatHistory, Session: "one"})
+	until(t, h.p.drain, func() bool { return len(h.f.history()) == 1 })
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Reset: true, File: "9:9", Start: 0, End: 10,
+		Rows: []proto.ChatRow{{Offset: 0, Kind: proto.ChatKindText, Text: "new file"}}})
+	until(t, h.p.drain, func() bool { return pane.Items()[0].Text == "new file" })
+	close(gate)
+	// Its result is on the way, and nothing says when it lands: a call after it marks that.
+	if err := h.c.chatQueue.serve.Unsubscribe(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	h.p.drain()
+	if got := chatTexts(pane); !slices.Equal(got, []string{"new file"}) {
+		t.Fatalf("rows %q", got)
+	}
+}
+
+func TestChatHistoryFailureWaits(t *testing.T) {
+	h := chatApp(t)
+	h.f.page = func(proto.ChatHistoryParams) (proto.ChatHistoryResult, error) {
+		return proto.ChatHistoryResult{}, proto.Errorf(proto.CodeInternalError, "fail")
+	}
+	pane := h.shown(t)
+	h.a.do(view.Action{Kind: view.DoChatHistory, Session: "one"})
+	until(t, h.p.drain, func() bool { return h.retries() > 0 })
+	if !pane.Paging {
+		t.Fatal("the view would ask again at once")
+	}
+	h.fireTimers()
+	if pane.Paging || !pane.More {
+		t.Fatalf("after the wait: paging %v, more %v", pane.Paging, pane.More)
+	}
+}
+
+func TestChatGoneAndComingBack(t *testing.T) {
+	h := chatApp(t)
+	h.f.subErr = proto.Errorf(proto.CodeNotFound, "no")
+	h.a.applyStatus(chatHook("one", proto.StateRunning, chatRecord))
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	pane := h.a.m.Chats["one"]
+	until(t, h.p.drain, func() bool { return pane.Phase == view.ChatGone })
+	h.a.AfterFrame()
+	h.p.drain()
+	if len(h.f.subscribes()) != 1 || h.retries() != 0 {
+		t.Fatalf("retried what can't be: %d subscriptions, %d timers", len(h.f.subscribes()), h.retries())
+	}
+	// A hook says it may be there now.
+	h.f.mu.Lock()
+	h.f.subErr = nil
+	h.f.mu.Unlock()
+	h.a.applyStatus(chatHook("one", proto.StateRunning, chatRecord))
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 2 })
+	if pane.Phase != view.ChatLoading || !pane.On {
+		t.Fatalf("phase %d, on %v", pane.Phase, pane.On)
+	}
+}
+
+func TestChatOtherFailuresRetryLater(t *testing.T) {
+	h := chatApp(t)
+	h.f.subErr = proto.Errorf(proto.CodeTooLarge, "limit")
+	h.a.applyStatus(chatHook("one", proto.StateRunning, chatRecord))
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	var waits []time.Duration
+	for n := 1; n <= 7; n++ {
+		cs := h.a.chats["one"]
+		until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == n && cs.waiting })
+		waits = append(waits, cs.wait)
+		h.fireTimers()
+	}
+	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 30 * time.Second, 30 * time.Second}
+	if !slices.Equal(waits, want) {
+		t.Fatalf("waits %v", waits)
+	}
+	if h.a.m.Chats["one"].Phase == view.ChatGone {
+		t.Fatal("a limit for now says the record is gone")
+	}
+}
+
+func TestChatRenameMovesIt(t *testing.T) {
+	h := chatApp(t)
+	pane := h.shown(t)
+	// The name it takes was a deleted session's, whose Chat isn't this one.
+	h.a.chatNote("two", proto.AgentClaude, chatOther)
+	h.a.renameView("one", "three")
+	if h.a.m.Chats["three"] != pane || h.a.m.Chats["one"] != nil || h.a.chats["three"] == nil {
+		t.Fatalf("chats %v", h.a.m.Chats)
+	}
+	h.a.m.Shown = "three"
+	id := h.f.subscribes()[0].SubscriptionID
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Start: 300, End: 400,
+		Rows: []proto.ChatRow{{Offset: 300, Kind: proto.ChatKindText, Text: "more"}}})
+	until(t, h.p.drain, func() bool { return len(pane.Items()) == 3 })
+	h.a.renameView("three", "two")
+	if h.a.m.Chats["two"] != pane || h.a.chats["two"].path != chatRecord {
+		t.Fatal("the name's old Chat stayed")
+	}
+}
+
+func TestChatAnotherRecordStartsOver(t *testing.T) {
+	h := chatApp(t)
+	pane := h.shown(t)
+	h.a.applyStatus(chatHook("one", proto.StateRunning, chatOther))
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 2 && len(h.f.unsubscribes()) == 1 })
+	sub := h.f.subscribes()[1]
+	if sub.Path != chatOther || sub.After != nil || len(pane.Items()) != 0 || pane.Phase != view.ChatLoading || !pane.On {
+		t.Fatalf("subscription %+v, %d rows, phase %d, on %v", sub, len(pane.Items()), pane.Phase, pane.On)
+	}
+	// The first ended before the second began: the server's limit counts them.
+	first := h.f.subscribes()[0].SubscriptionID
+	want := []string{"sub " + first, "unsub " + first, "sub " + sub.SubscriptionID}
+	h.f.mu.Lock()
+	calls := slices.Clone(h.f.calls)
+	h.f.mu.Unlock()
+	if !slices.Equal(calls, want) {
+		t.Fatalf("calls %q, want %q", calls, want)
+	}
+}
+
+// TestChatCallsRunInOrder: one at a time, each after those asked before it, and the
+// queue starts again after it ran out.
+func TestChatCallsRunInOrder(t *testing.T) {
+	var q chatQueue
+	var mu sync.Mutex
+	var ran []int
+	record := func(n int) {
+		mu.Lock()
+		defer mu.Unlock()
+		ran = append(ran, n)
+	}
+	got := func() []int {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(ran)
+	}
+	starts := 0
+	start := func(fn func()) { starts++; go fn() }
+	release, done := make(chan struct{}), make(chan struct{})
+	q.add(start, func() { <-release; record(1) })
+	q.add(start, func() { record(2) })
+	q.add(start, func() { record(3); close(done) })
+	time.Sleep(20 * time.Millisecond)
+	if len(got()) != 0 || starts != 1 {
+		t.Fatalf("ran %v past a call still running, started %d", got(), starts)
+	}
+	close(release)
+	<-done
+	if !slices.Equal(got(), []int{1, 2, 3}) {
+		t.Fatalf("ran %v", got())
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		q.mu.Lock()
+		idle := !q.running
+		q.mu.Unlock()
+		if idle {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the queue never went idle")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	again := make(chan struct{})
+	q.add(start, func() { record(4); close(again) })
+	<-again
+	if !slices.Equal(got(), []int{1, 2, 3, 4}) || starts != 2 {
+		t.Fatalf("ran %v, started %d", got(), starts)
+	}
+}
+
+// TestChatLeavingWaitsForTheSubscribe: an unsubscribe that overtook its subscribe would
+// find nothing, and the subscription would stay on the server for good.
+func TestChatLeavingWaitsForTheSubscribe(t *testing.T) {
+	h := chatApp(t)
+	hold := make(chan struct{})
+	h.f.subHold = hold
+	h.a.applyStatus(chatHook("one", proto.StateRunning, chatRecord))
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: false})
+	h.a.AfterFrame()
+	h.p.drain()
+	if got := h.f.unsubscribes(); len(got) != 0 {
+		t.Fatalf("unsubscribed %q with the subscribe unanswered", got)
+	}
+	h.f.mu.Lock()
+	h.f.subHold = nil
+	h.f.mu.Unlock()
+	close(hold)
+	until(t, h.p.drain, func() bool { return len(h.f.unsubscribes()) == 1 })
+	if got, strays := h.f.subscribedNow(), h.f.strayCalls(); len(got) != 0 || len(strays) != 0 {
+		t.Fatalf("left %q, strays %q", got, strays)
+	}
+}
+
+// TestChatChoosingToAndFroLeavesNothing goes back and forth, as fast as it comes: the
+// server ends up with no subscription, and no call of them found nothing to end.
+func TestChatChoosingToAndFroLeavesNothing(t *testing.T) {
+	h := chatApp(t)
+	h.a.applyStatus(chatHook("one", proto.StateRunning, chatRecord))
+	for range 100 {
+		for _, on := range []bool{true, false} {
+			h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: on})
+			h.a.AfterFrame()
+		}
+	}
+	until(t, h.p.drain, func() bool { return len(h.f.unsubscribes()) == 100 })
+	if got, strays := h.f.subscribedNow(), h.f.strayCalls(); len(got) != 0 || len(strays) != 0 {
+		t.Fatalf("left %q, strays %q", got, strays)
+	}
+}
+
+// TestChatChannelBackLeavesTheOldCallsBehind: calls still waiting as the serve goes get
+// their turn with another ready, and reach nothing there: nobody would end what they
+// started. serve doesn't come into it, as the queue is what holds them up here.
+func TestChatChannelBackLeavesTheOldCallsBehind(t *testing.T) {
+	h := chatApp(t)
+	h.a.applyStatus(chatHook("one", proto.StateRunning, chatRecord))
+	old := h.c.chatQueue
+	gate, done := make(chan struct{}), make(chan struct{})
+	old.add(h.a.worker, func() { <-gate })
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	h.a.AfterFrame()
+	cs := h.a.chats["one"]
+	first := cs.id
+	if first == "" {
+		t.Fatal("no subscription asked for")
+	}
+	h.a.do(view.Action{Kind: view.DoChatHistory, Session: "one"})
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: false})
+	h.a.AfterFrame()
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	h.a.AfterFrame()
+	if second := cs.id; second == "" || second == first {
+		t.Fatalf("%q then %q", first, second)
+	}
+	old.add(h.a.worker, func() { close(done) })
+
+	h.f.mu.Lock()
+	server := h.f.server
+	h.f.mu.Unlock()
+	_ = server.Close()
+	until(t, h.p.drain, func() bool { return h.c.chatQueue != nil && h.c.chatQueue != old && len(h.f.subscribedNow()) == 1 })
+	now := h.f.subscribedNow()[0]
+	close(gate)
+	<-done
+	h.p.drain()
+	if got, strays := h.f.subscribedNow(), h.f.strayCalls(); !slices.Equal(got, []string{now}) || now != cs.id || len(strays) != 0 {
+		t.Fatalf("holds %q, its own %q, strays %q", got, cs.id, strays)
+	}
+	h.f.mu.Lock()
+	defer h.f.mu.Unlock()
+	if !slices.Equal(h.f.calls, []string{"sub " + now}) {
+		t.Fatalf("calls %q", h.f.calls)
+	}
+}
+
+func TestChatAgentEnding(t *testing.T) {
+	h := chatApp(t)
+	pane := h.shown(t)
+	h.a.applyStatus(chana.Status{Session: proto.SessionInfo{Name: "one"}, Params: proto.SessionStatusParams{State: proto.StateEnded}})
+	// On screen, it stays to read. Left, nothing offers it.
+	if h.a.m.Chats["one"] != pane || !pane.On || pane.Available {
+		t.Fatalf("while shown: %+v", pane)
+	}
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: false})
+	if h.a.m.Chats["one"] != nil {
+		t.Fatal("still offered with no agent")
+	}
+	h.a.applyStatus(chatHook("two", proto.StateRunning, chatRecord))
+	h.a.applyStatus(chana.Status{Session: proto.SessionInfo{Name: "two"}, Params: proto.SessionStatusParams{State: proto.StateEnded}})
+	if h.a.m.Chats["two"] != nil {
+		t.Fatal("offered after its agent ended")
+	}
+}
+
+func TestChatClosedTabHoldsNothing(t *testing.T) {
+	h := chatApp(t)
+	pane := h.shown(t)
+	h.a.do(view.Action{Kind: view.DoDetach, Session: "one"})
+	until(t, h.p.drain, func() bool { return len(h.f.unsubscribes()) == 1 })
+	if pane.On || len(pane.Items()) != 0 || !pane.Available {
+		t.Fatalf("after closing: %+v", pane)
+	}
+}
+
+func TestChatVanishedSessionForgetsIt(t *testing.T) {
+	h := chatApp(t)
+	h.shown(t)
+	h.a.dropSession("one")
+	until(t, h.p.drain, func() bool { return len(h.f.unsubscribes()) == 1 })
+	if h.a.m.Chats["one"] != nil || h.a.chats["one"] != nil {
+		t.Fatal("kept what a later session of this name would show")
+	}
+}
+
+// TestChatSessionGoneFromTheSnapshot: nothing but the next snapshot tells of a session
+// that ended, and a session made again under the name between two snapshots looks like
+// it never left, by its name.
+func TestChatSessionGoneFromTheSnapshot(t *testing.T) {
+	const created, later = "2026-11-07T10:00:00Z", "2026-11-07T10:00:05Z"
+	two := proto.TmuxSession{Name: "two", ID: "$2", Created: created}
+	for _, tc := range []struct {
+		name string
+		next []proto.TmuxSession
+	}{
+		{"gone", []proto.TmuxSession{two}},
+		{"made again", []proto.TmuxSession{{Name: "one", ID: "$3", Created: later}, two}},
+		{"made again the same second", []proto.TmuxSession{{Name: "one", ID: "$3", Created: created}, two}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := chatApp(t)
+			h.a.applyTmux(proto.TmuxSnapshot{Socket: "/s", Sessions: []proto.TmuxSession{{Name: "one", ID: "$1", Created: created}, two}})
+			h.shown(t)
+			h.a.applyTmux(proto.TmuxSnapshot{Socket: "/s", Sessions: tc.next})
+			until(t, h.p.drain, func() bool { return len(h.f.unsubscribes()) == 1 })
+			if h.a.m.Chats["one"] != nil || h.a.chats["one"] != nil {
+				t.Fatal("kept what the session before it wrote")
+			}
+		})
+	}
+}
+
+// TestChatStaysWithTheSameSession: another snapshot of the same session is nothing to it,
+// nor is its name changing.
+func TestChatStaysWithTheSameSession(t *testing.T) {
+	h := chatApp(t)
+	s := proto.TmuxSession{Name: "one", ID: "$1", Created: "2026-11-07T10:00:00Z"}
+	h.a.applyTmux(proto.TmuxSnapshot{Socket: "/s", Sessions: []proto.TmuxSession{s}})
+	pane := h.shown(t)
+	h.a.applyTmux(proto.TmuxSnapshot{Socket: "/s", Sessions: []proto.TmuxSession{s}})
+	if h.a.m.Chats["one"] != pane {
+		t.Fatal("a snapshot took it away")
+	}
+	s.Name = "three"
+	h.a.applyTmux(proto.TmuxSnapshot{Socket: "/s", Sessions: []proto.TmuxSession{s}})
+	if h.a.m.Chats["three"] != pane || h.a.m.Chats["one"] != nil {
+		t.Fatalf("after the rename: %v", h.a.m.Chats)
+	}
+	h.p.drain()
+	if got := h.f.unsubscribes(); len(got) != 0 {
+		t.Fatalf("unsubscribed %q", got)
+	}
+}
+
+func TestChatTabMemory(t *testing.T) {
+	h := chatApp(t)
+	var saved []localstate.Tabs
+	h.a.o.TabsChanged = func(tabs localstate.Tabs) { saved = append(saved, tabs) }
+	h.a.tabsReady = true
+	h.shown(t)
+	last := saved[len(saved)-1]
+	if ref := last.Chat["one"]; ref.Path != chatRecord || ref.Agent != proto.AgentClaude || len(last.Chat) != 1 {
+		t.Fatalf("saved %+v", last.Chat)
+	}
+	n := len(saved)
+	h.a.AfterFrame()
+	if len(saved) != n {
+		t.Fatal("saved with nothing changed")
+	}
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: false})
+	if last := saved[len(saved)-1]; len(last.Chat) != 0 || len(saved) != n+1 {
+		t.Fatalf("after leaving it: %+v", last.Chat)
+	}
+}
+
+// TestChatRestored: a record known from the last run shows at once, with no hook yet, and
+// a reference that doesn't hold goes no further than this.
+func TestChatRestored(t *testing.T) {
+	h := chatApp(t)
+	h.a.chatRestore(map[string]localstate.ChatRef{
+		"one":   {Agent: proto.AgentClaude, Path: chatRecord},
+		"bad":   {Agent: proto.AgentClaude, Path: "rel/x.jsonl"},
+		"codex": {Agent: proto.AgentCodex, Path: chatRecord},
+		"gone":  {Agent: proto.AgentClaude, Path: chatRecord},
+	}, []string{"one", "two", "bad", "codex"})
+	if p := h.a.m.Chats["one"]; p == nil || !p.On || !p.Available || p.Phase != view.ChatLoading {
+		t.Fatalf("one: %+v", p)
+	}
+	for _, name := range []string{"two", "bad", "codex", "gone"} {
+		if h.a.m.Chats[name] != nil {
+			t.Fatalf("%s came back as Chat", name)
+		}
+	}
+	h.a.AfterFrame()
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	if sub := h.f.subscribes()[0]; sub.Path != chatRecord || sub.After != nil {
+		t.Fatalf("subscription %+v", sub)
+	}
+	// A hook first knows better which record it is.
+	h.a.chatNote("two", proto.AgentClaude, chatOther)
+	h.a.chatRestore(map[string]localstate.ChatRef{"two": {Agent: proto.AgentClaude, Path: chatRecord}}, []string{"two"})
+	if cs := h.a.chats["two"]; cs.path != chatOther || !cs.pane.On {
+		t.Fatalf("two: %s, on %v", cs.path, cs.pane.On)
+	}
+}
+
+// TestChatRestoredWithItsTabs goes through a real start: nothing that saves the tabs on
+// the way may leave out the Chat, or the next run would show the terminal.
+func TestChatRestoredWithItsTabs(t *testing.T) {
+	server := newReconnectSSH(t)
+	server.running = []string{"one"}
+	h := newReconnectApp(t, server.dial)
+	var saved []localstate.Tabs
+	h.a.o.TabsChanged = func(tabs localstate.Tabs) { saved = append(saved, tabs) }
+	h.a.o.LoadTabs = func(done func(localstate.Tabs)) {
+		done(localstate.Tabs{Sessions: []string{"one"}, Shown: "one", Chat: map[string]localstate.ChatRef{"one": {Agent: proto.AgentClaude, Path: chatRecord}}})
+	}
+	h.a.Start()
+	h.ready(t, nil, "one")
+	until(t, h.p.drain, func() bool { return len(saved) > 0 })
+	if p := h.a.m.Chats["one"]; p == nil || !p.On {
+		t.Fatalf("one: %+v", p)
+	}
+	for _, tabs := range saved {
+		if tabs.Chat["one"].Path != chatRecord {
+			t.Fatalf("saved without it: %+v", tabs)
+		}
+	}
+}
+
+func TestChatLinksOpenAsParsed(t *testing.T) {
+	h := chatApp(t)
+	h.shown(t)
+	h.a.do(view.Action{Kind: view.DoChatLink, Session: "one", Path: "https://EXAMPLE.com/a"})
+	h.a.do(view.Action{Kind: view.DoChatLink, Session: "one", Path: "javascript:alert(1)"})
+	h.a.do(view.Action{Kind: view.DoChatLink, Session: "one", Path: "file:///etc/passwd"})
+	if h.p.externalCalls != 1 || h.p.external != "https://example.com/a" {
+		t.Fatalf("opened %d: %q", h.p.externalCalls, h.p.external)
+	}
+	// No tab to preview or to resolve from: neither takes one for granted.
+	h.a.do(view.Action{Kind: view.DoChatLink, Session: "one", Path: "http://localhost:3000/"})
+	h.a.do(view.Action{Kind: view.DoChatLink, Session: "one", Path: "src/main.go"})
+	if h.p.externalCalls != 1 {
+		t.Fatalf("opened outside: %q", h.p.external)
+	}
+}
+
+func TestChatCopyWritesTheClipboard(t *testing.T) {
+	h := chatApp(t)
+	h.a.do(view.Action{Kind: view.DoChatCopy, Name: "text\n"})
+	until(t, h.p.drain, func() bool {
+		h.p.mu.Lock()
+		defer h.p.mu.Unlock()
+		return len(h.p.clipboard) == 1 && h.p.clipboard[0] == "text\n"
+	})
+}
+
+// TestChatContentStaysOutOfTheLog: records hold what agents read, secrets among them
+// (AGENTS.md invariant 3), and nothing failing may carry it to the log.
+func TestChatContentStaysOutOfTheLog(t *testing.T) {
+	const secret = "sentinel-3f9a-do-not-log"
+	h := chatApp(t)
+	var mu sync.Mutex
+	var logged []string
+	h.a.o.Logf = func(format string, args ...any) {
+		data, _ := json.Marshal(args)
+		mu.Lock()
+		logged = append(logged, format+string(data))
+		mu.Unlock()
+	}
+	h.f.subErr = proto.Errorf(proto.CodeInternalError, "%s", secret)
+	h.a.chatNote("one", proto.AgentClaude, "/home/u/.claude/projects/"+secret+"/x.jsonl")
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 && h.retries() == 1 })
+	h.a.chatRows(proto.ChatRowsParams{SubscriptionID: "cs_nobody", Rows: []proto.ChatRow{{Text: secret}}})
+	h.p.clipboardErr = os.ErrPermission
+	h.a.do(view.Action{Kind: view.DoChatCopy, Name: secret})
+	h.a.do(view.Action{Kind: view.DoChatLink, Session: "one", Path: "not a link " + secret})
+	h.a.Shutdown()
+	h.a.Teardown(time.Second)
+	mu.Lock()
+	defer mu.Unlock()
+	for _, line := range logged {
+		if strings.Contains(line, secret) {
+			t.Fatalf("logged: %s", line)
+		}
+	}
+}
+
+// TestChatKeepsThePTYAtItsPaneSize: an agent lays out for the size its PTY has, and with
+// no terminal view built nothing else says when the window changes (ADR-0023).
+func TestChatKeepsThePTYAtItsPaneSize(t *testing.T) {
+	server := newReconnectSSH(t)
+	h := newReconnectApp(t, server.dial)
+	tt := uitest.New(t, uitest.Env{Dark: true, Locale: "en"}, 1440, 880, func(c *ui.Context, _ *theme.Tokens) {
+		view.Window(c, h.a.Model())
+		h.a.AfterFrame()
+	})
+	h.a.Start()
+	h.ready(t, nil, "one")
+	h.a.m.Start = false
+	h.a.applyStatus(chatHook("one", proto.StateRunning, chatRecord))
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	h.p.drain()
+	tt.Frame()
+	cols, rows, ok := h.a.m.GridOf("one")
+	if !ok {
+		t.Fatal("no pane size")
+	}
+	term := h.a.terminals["one"].term
+	term.Resize(cols+3, rows+3)
+	h.a.AfterFrame()
+	if c0, r0 := term.Size(); c0 != cols || r0 != rows {
+		t.Fatalf("PTY at %dx%d, want %dx%d", c0, r0, cols, rows)
+	}
+}

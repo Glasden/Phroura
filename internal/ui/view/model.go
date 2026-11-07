@@ -184,10 +184,16 @@ type Model struct {
 	// as it appears, and back when the user collapses the drawer
 	// (docs/DESIGN.md §8). Nil leaves the island empty.
 	Terminal func(c *ui.Context, slot ui.Element, session string) ui.Element
+	// ShowLinkToasts shows what opening a link came to, from where no terminal is
+	// built to do that: a Chat. Nil shows none.
+	ShowLinkToasts func(c *ui.Context)
 	// TermSize is the terminal's size in cells, for the status bar.
 	TermSize struct{ Cols, Rows int }
 	// Search is the terminal's search bar (§9.12).
 	Search TermSearch
+	// Chats are the sessions whose agents told their records, by name (ADR-0023). The
+	// app owns the map and what comes from the server.
+	Chats map[string]*ChatPane
 	// Upload is the card of the paste upload going to a session a stack shows
 	// (§9.12), nil when it has none or it is too young to show.
 	Upload *UploadCard
@@ -1376,6 +1382,8 @@ type Action struct {
 	// Files are local paths, for DoUploadFiles; by a pointer, as Action stays
 	// comparable.
 	Files *[]string
+	// On is what DoChatShow shows: the Chat, or the terminal.
+	On bool
 }
 
 // ActionKind is the kind of an Action.
@@ -1545,6 +1553,14 @@ const (
 	DoUploadClipboardImage
 	// DoUploadCancel cancels the upload Model.Upload shows.
 	DoUploadCancel
+	// DoChatShow shows Session's Chat, or its terminal (On), as the user chose.
+	DoChatShow
+	// DoChatHistory asks for the rows before those Session's Chat holds.
+	DoChatHistory
+	// DoChatCopy puts Name on the clipboard: a message of a Chat.
+	DoChatCopy
+	// DoChatLink opens Path, a link in a reply in Session's Chat, once it is parsed.
+	DoChatLink
 )
 
 // do sends a to m.Do.

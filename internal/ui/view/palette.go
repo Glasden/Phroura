@@ -85,6 +85,14 @@ func paletteItems(c *ui.Context, t *theme.Tokens, m *Model) []paletteItem {
 	if live {
 		add(icons.Search, tx.ShortcutSearch(), en.ShortcutSearch(), ShortcutSearch, func() { openSearch(c, m) })
 	}
+	if m.chatEntry(m.Watched()) {
+		name := m.Shown
+		if m.chatOn(name) {
+			add(icons.SquareTerminal, tx.PaletteShowTerminal(), en.PaletteShowTerminal(), "", func() { m.setChat(name, false) })
+		} else {
+			add(icons.MessageSquareText, tx.PaletteShowChat(), en.PaletteShowChat(), "", func() { m.setChat(name, true) })
+		}
+	}
 	if g, ok := m.groupOf(m.Shown); ok && g.Dir != "" {
 		add(icons.FolderSearch, tx.ShortcutBrowse(), en.ShortcutBrowse(), ShortcutBrowse, func() { browseShownProject(m) })
 		add(icons.GitCompare, tx.PaletteChanges(), en.PaletteChanges(), "", func() {

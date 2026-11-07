@@ -247,8 +247,14 @@ type App struct {
 	// thread.
 	tabsReady, tabsSaved bool
 	savedTabs            []string
-	savedShown           string
-	savedPanes           *panes.Layout
+	savedChats           map[string]localstate.ChatRef
+	// chats are the sessions' Chats by name, and chatIDs by subscription (ADR-0023);
+	// chatSerial numbers the subscriptions.
+	chats      map[string]*chatState
+	chatIDs    map[string]*chatState
+	chatSerial uint64
+	savedShown string
+	savedPanes *panes.Layout
 
 	pastes                                []*pasteBatch
 	pasteRunning                          *pasteBatch
@@ -321,6 +327,7 @@ func New(o Options) *App {
 	a.resetSetup(nil)
 	a.m.Host = view.Host{Alias: o.Host, State: view.ConnConnecting}
 	a.m.Do, a.m.Terminal = a.do, a.buildTerminal
+	a.m.ShowLinkToasts = a.showLinkToasts
 	if o.Session != "" {
 		a.addSession(o.Session)
 	}
@@ -404,6 +411,9 @@ func (a *App) AfterFrame() {
 	a.mu.Unlock()
 	a.syncTitle()
 	a.syncPortPreviews()
+	if !a.shutdown {
+		a.syncChats()
+	}
 	a.syncTabMemory()
 	a.syncAutoShow()
 	a.syncBrowseShown()
@@ -775,6 +785,7 @@ func (a *App) do(action view.Action) {
 				go tab.close()
 			}
 		}
+		a.chatClosed(action.Session)
 		a.m.CloseTab(action.Session)
 		delete(a.m.Ended, action.Session)
 		delete(a.m.NoSlot, action.Session)
@@ -783,6 +794,14 @@ func (a *App) do(action view.Action) {
 		if a.tmux != nil && !slices.ContainsFunc(a.tmux.Sessions, func(s proto.TmuxSession) bool { return s.Name == action.Session }) {
 			a.regroup()
 		}
+	case view.DoChatShow:
+		a.chatShow(action.Session, action.On)
+	case view.DoChatHistory:
+		a.chatHistory(action.Session)
+	case view.DoChatCopy:
+		a.chatCopy(action.Name)
+	case view.DoChatLink:
+		a.chatLink(action.Session, action.Path)
 	case view.DoCloseTab:
 		a.noteDiffClosed(action.Tab)
 		a.destroyRightTab(action.Tab)

@@ -1,0 +1,499 @@
+package app
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"phroura/internal/chanb"
+	"phroura/internal/localstate"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
+)
+
+const (
+	// chatRetryFirst and chatRetryMost space the subscriptions after one that ended or
+	// failed: a record being replaced comes back at once, and one that keeps ending
+	// must not take channel B's time.
+	chatRetryFirst = time.Second
+	chatRetryMost  = 30 * time.Second
+	// chatCallTimeout bounds a call: one that takes longer closes channel B (chanb), and
+	// its subscriptions with it, so that a subscribe timing out leaves nothing behind.
+	chatCallTimeout = 30 * time.Second
+)
+
+// chatState is the app's side of one session's Chat (ADR-0023). Its rows live in
+// pane, in memory only: nothing here goes to the disk or the log (invariant 3).
+type chatState struct {
+	pane        *view.ChatPane
+	agent, path string
+	// id is the subscription, "" while there is none. Ended subscriptions and those
+	// of a channel gone are never named again.
+	id string
+	// file, start and end are what the rows held cover: known says that they can
+	// resume, and after a change of record, or a gap, they can't.
+	file       string
+	start, end int64
+	known      bool
+	// generation goes up as the rows are replaced, for what a call brings back late.
+	generation int
+	// waiting says that a retry is on its timer, and retry cancels it.
+	waiting bool
+	retry   func()
+	wait    time.Duration
+}
+
+// chatIDPrefix is the start of a subscription's ID (protocol §6.13).
+const chatIDPrefix = "cs_"
+
+// chatQueue makes one serve's Chat calls one at a time, in the order the UI thread asked.
+// Goroutines of their own could reach it in any order, and an unsubscribe that overtakes
+// its subscribe ends nothing: the subscription stays, with no one to end it, and takes
+// one of the few the server allows (protocol §6.13).
+type chatQueue struct {
+	// serve is the one serve these calls can reach: what is left here as another
+	// takes its place fails, and leaves nothing on that one.
+	serve   *chanb.ChatCalls
+	mu      sync.Mutex
+	queue   []func()
+	running bool
+}
+
+// add queues a call, and has start run the queue unless something does already.
+func (q *chatQueue) add(start func(func()), call func()) {
+	q.mu.Lock()
+	q.queue = append(q.queue, call)
+	idle := !q.running
+	q.running = true
+	q.mu.Unlock()
+	if idle {
+		start(q.run)
+	}
+}
+
+func (q *chatQueue) run() {
+	for {
+		q.mu.Lock()
+		if len(q.queue) == 0 {
+			q.running = false
+			q.mu.Unlock()
+			return
+		}
+		call := q.queue[0]
+		q.queue = q.queue[1:]
+		q.mu.Unlock()
+		call()
+	}
+}
+
+// chatNote takes the record a hook names for a session: the only thing that offers a
+// Chat. A status never shows one, nor takes one away (AGENTS.md invariant 4). UI thread.
+func (a *App) chatNote(name, kind, file string) {
+	if file == "" || !agentHasChat(kind) || !validChatRef(kind, file) {
+		return
+	}
+	cs := a.chats[name]
+	if cs == nil {
+		cs = a.newChat(name, kind, file)
+	}
+	cs.pane.Available = true
+	cs.pane.Activity = a.now()
+	if cs.path != file || cs.agent != kind {
+		a.chatEndSubscription(cs)
+		cs.agent, cs.path = kind, file
+		a.chatForget(cs)
+	}
+	if cs.pane.Phase == view.ChatGone {
+		// A record that wasn't there may be now, and this says so.
+		a.chatForget(cs)
+	}
+}
+
+// chatAgentGone takes the end of the agent in a session: its Chat stays on screen for
+// the user to read, as long as they have it there, and nothing offers it after. UI thread.
+func (a *App) chatAgentGone(name string) {
+	cs := a.chats[name]
+	if cs == nil {
+		return
+	}
+	cs.pane.Available = false
+	if !cs.pane.On {
+		a.chatDrop(name)
+	}
+}
+
+func agentHasChat(kind string) bool {
+	spec, ok := proto.LookupAgent(kind)
+	return ok && spec.Chat
+}
+
+func validChatRef(kind, file string) bool {
+	p := proto.ChatSubscribeParams{SubscriptionID: chatIDPrefix + "x", Agent: kind, Path: file}
+	return p.Validate() == nil
+}
+
+func (a *App) newChat(name, kind, file string) *chatState {
+	cs := &chatState{pane: &view.ChatPane{}, agent: kind, path: file}
+	if a.chats == nil {
+		a.chats, a.chatIDs = map[string]*chatState{}, map[string]*chatState{}
+	}
+	if a.m.Chats == nil {
+		a.m.Chats = map[string]*view.ChatPane{}
+	}
+	a.chats[name], a.m.Chats[name] = cs, cs.pane
+	return cs
+}
+
+// chatForget drops the rows and what they cover: the next subscription starts over.
+func (a *App) chatForget(cs *chatState) {
+	cs.generation++
+	cs.known, cs.file, cs.start, cs.end = false, "", 0, 0
+	cs.wait = 0
+	a.chatStopRetry(cs)
+	cs.pane.Clear()
+	cs.pane.Phase, cs.pane.More, cs.pane.Paging = view.ChatLoading, false, false
+}
+
+func (a *App) chatStopRetry(cs *chatState) {
+	if cs.retry != nil {
+		cs.retry()
+		cs.retry = nil
+	}
+	cs.waiting = false
+}
+
+// chatDrop forgets a session's Chat altogether. UI thread.
+func (a *App) chatDrop(name string) {
+	cs := a.chats[name]
+	if cs == nil {
+		return
+	}
+	a.chatEndSubscription(cs)
+	a.chatStopRetry(cs)
+	cs.generation++
+	delete(a.chats, name)
+	delete(a.m.Chats, name)
+}
+
+// chatClosed takes a tab being closed: what it held goes, and opening it again shows
+// the terminal as any tab does. The session goes on, and its Chat stays on offer.
+func (a *App) chatClosed(name string) {
+	cs := a.chats[name]
+	if cs == nil {
+		return
+	}
+	a.chatEndSubscription(cs)
+	a.chatForget(cs)
+	cs.pane.On = false
+	if !cs.pane.Available {
+		a.chatDrop(name)
+	}
+}
+
+// chatRename moves a Chat with its session. The name it goes to may be a deleted
+// session's reused between snapshots, whose Chat is not this one's.
+func (a *App) chatRename(old, name string) {
+	a.chatDrop(name)
+	cs := a.chats[old]
+	if cs == nil {
+		return
+	}
+	delete(a.chats, old)
+	delete(a.m.Chats, old)
+	a.chats[name], a.m.Chats[name] = cs, cs.pane
+}
+
+// chatShow takes the user's choice between a session's Chat and its terminal.
+func (a *App) chatShow(name string, on bool) {
+	cs := a.chats[name]
+	if cs == nil {
+		return
+	}
+	cs.pane.On = on
+	switch {
+	case on && cs.pane.Phase == view.ChatGone:
+		a.chatForget(cs)
+	case !on && !cs.pane.Available:
+		a.chatDrop(name)
+	}
+}
+
+// chatsNotReady takes channel B going away: its subscriptions went with it, and calls
+// still queued for it find it closed. UI thread.
+func (a *App) chatsNotReady(c *connection) {
+	c.chatQueue = nil
+	for _, cs := range a.chats {
+		a.chatLost(cs)
+	}
+}
+
+// chatsReady takes channel B being ready, on a new connection too: what any before
+// it subscribed is gone. syncChats subscribes again, resuming from where each left off.
+func (a *App) chatsReady(c *connection, serve *chanb.ChatCalls) {
+	a.chatsNotReady(c)
+	c.chatQueue = &chatQueue{serve: serve}
+	for _, cs := range a.chats {
+		a.chatStopRetry(cs)
+		cs.wait = 0
+	}
+}
+
+// chatLost says that a subscription is gone with no word to the server.
+func (a *App) chatLost(cs *chatState) {
+	if cs.id != "" {
+		delete(a.chatIDs, cs.id)
+		cs.id = ""
+	}
+	cs.pane.Paging = false
+	cs.generation++
+}
+
+// chatEndSubscription ends a subscription still on the server, as the Chat stopped
+// showing or is to read another record. The unsubscribe needs no answer, and an event on
+// the way is dropped with the ID.
+func (a *App) chatEndSubscription(cs *chatState) {
+	id := cs.id
+	if id == "" {
+		return
+	}
+	a.chatLost(cs)
+	c := a.current
+	if c == nil || !a.live(c) || c.chatQueue == nil {
+		return
+	}
+	q := c.chatQueue
+	q.add(a.worker, func() {
+		ctx, cancel := context.WithTimeout(c.ctx, chatCallTimeout)
+		defer cancel()
+		if err := q.serve.Unsubscribe(ctx, id); err != nil {
+			a.logf("chat unsubscribe failed (%s)", codeReason(err))
+		}
+	})
+}
+
+// syncChats keeps a subscription for each Chat that shows and none for the rest
+// (ADR-0023: only what is on screen costs anything), and the PTY behind each at the
+// size of its pane: nothing else tells it, with no terminal view built. UI thread.
+func (a *App) syncChats() {
+	if len(a.chats) == 0 {
+		return
+	}
+	c := a.current
+	ready := c != nil && a.live(c) && c.chatQueue != nil
+	visible := a.m.VisibleSessions()
+	for name, cs := range a.chats {
+		shows := cs.pane.On && !a.m.NoTmux && slices.Contains(visible, name) && !a.m.Ended[name] && !a.m.NoSlot[name]
+		switch {
+		case !ready:
+			if cs.id != "" {
+				a.chatLost(cs)
+			}
+		case shows && cs.id == "" && !cs.waiting && cs.pane.Phase != view.ChatGone:
+			a.chatSubscribe(c, name, cs)
+		case !shows && cs.id != "":
+			a.chatEndSubscription(cs)
+		}
+		if shows {
+			a.chatResize(name)
+		}
+	}
+}
+
+// chatResize tells the PTY behind a Chat the size of its pane: the agent lays out for
+// it, and it is what the terminal comes back to (ADR-0023).
+func (a *App) chatResize(name string) {
+	tab := a.terminals[name]
+	if tab == nil || tab.term == nil {
+		return
+	}
+	cols, rows, ok := a.m.GridOf(name)
+	if !ok {
+		return
+	}
+	if c0, r0 := tab.term.Size(); c0 != cols || r0 != rows {
+		tab.term.Resize(cols, rows)
+	}
+}
+
+// chatSubscribe registers an ID before the call, as the first event can come before
+// its result (protocol §6.13).
+func (a *App) chatSubscribe(c *connection, name string, cs *chatState) {
+	a.chatSerial++
+	id := chatIDPrefix + strconv.FormatUint(a.chatSerial, 10)
+	cs.id = id
+	a.chatIDs[id] = cs
+	if cs.pane.Phase != view.ChatLive {
+		cs.pane.Phase = view.ChatLoading
+	}
+	p := proto.ChatSubscribeParams{SubscriptionID: id, Agent: cs.agent, Path: cs.path}
+	if cs.known {
+		after := cs.end
+		p.After, p.File = &after, cs.file
+	}
+	q := c.chatQueue
+	q.add(a.worker, func() {
+		ctx, cancel := context.WithTimeout(c.ctx, chatCallTimeout)
+		defer cancel()
+		err := q.serve.Subscribe(ctx, p)
+		if err == nil {
+			return
+		}
+		a.logf("chat subscribe failed (%s)", codeReason(err))
+		a.o.Platform.Post(func() {
+			if a.shutdown || cs.id != id {
+				return
+			}
+			a.chatLost(cs)
+			if e, ok := proto.AsError(err); ok && chatFailureFinal(e.Code) {
+				cs.pane.Phase = view.ChatGone
+				a.AfterFrame()
+				return
+			}
+			a.chatRetryLater(cs)
+		})
+	})
+}
+
+// chatFailureFinal says that subscribing again would get the same answer until something
+// changes: a hook naming a record, or the user asking again.
+func chatFailureFinal(code int) bool {
+	return code == proto.CodeNotFound || code == proto.CodeInvalidParams || code == proto.CodeUnsupported
+}
+
+// chatRetryLater subscribes again in a while, from the start.
+func (a *App) chatRetryLater(cs *chatState) {
+	cs.wait = min(max(cs.wait*2, chatRetryFirst), chatRetryMost)
+	a.chatStopRetry(cs)
+	cs.waiting = true
+	cs.retry = a.after(cs.wait, func() {
+		cs.retry, cs.waiting = nil, false
+		if !a.shutdown {
+			a.AfterFrame()
+		}
+	})
+}
+
+// chatRows takes an event of channel B. UI thread.
+func (a *App) chatRows(p proto.ChatRowsParams) {
+	cs := a.chatIDs[p.SubscriptionID]
+	if cs == nil || cs.id != p.SubscriptionID {
+		return
+	}
+	switch {
+	case p.Ended:
+		// Not looked into any further: a record that couldn't be read as it began has no
+		// position to tell (0 and 0). The next subscription replaces what shows.
+		a.chatLost(cs)
+		cs.known = false
+		a.chatRetryLater(cs)
+	case p.Reset:
+		cs.generation++
+		cs.known, cs.file, cs.start, cs.end, cs.wait = true, p.File, p.Start, p.End, 0
+		cs.pane.Reset(p.Rows)
+		cs.pane.Phase, cs.pane.More, cs.pane.Paging = view.ChatLive, p.Start > 0, false
+	case !cs.known || p.Start != cs.end:
+		// Rows lost between these would never show, and nothing would say so.
+		a.logf("chat rows out of order")
+		a.chatEndSubscription(cs)
+		cs.known = false
+	default:
+		cs.end, cs.wait = p.End, 0
+		cs.pane.Phase = view.ChatLive
+		cs.pane.Append(p.Rows)
+		if len(p.Rows) > 0 {
+			cs.pane.Activity = a.now()
+		}
+	}
+	a.AfterFrame()
+}
+
+// chatHistory asks for the rows before those a Chat holds. A page can be empty and not
+// the last (protocol §6.13): the view asks for the next as it sees that it still has
+// room. UI thread.
+func (a *App) chatHistory(name string) {
+	cs := a.chats[name]
+	c := a.current
+	if cs == nil || cs.id == "" || !cs.known || cs.pane.Paging || !cs.pane.More || c == nil || !a.live(c) || c.chatQueue == nil {
+		return
+	}
+	cs.pane.Paging = true
+	id, before, generation := cs.id, cs.start, cs.generation
+	q := c.chatQueue
+	q.add(a.worker, func() {
+		ctx, cancel := context.WithTimeout(c.ctx, chatCallTimeout)
+		defer cancel()
+		res, err := q.serve.History(ctx, proto.ChatHistoryParams{SubscriptionID: id, Before: before})
+		a.o.Platform.Post(func() {
+			if a.shutdown || cs.generation != generation {
+				return
+			}
+			if err != nil {
+				a.logf("chat history failed (%s)", codeReason(err))
+				// Paging stays on for this long, so that the view doesn't ask at once.
+				a.after(chatRetryFirst, func() {
+					if cs.generation == generation {
+						cs.pane.Paging = false
+					}
+				})
+				return
+			}
+			cs.start = res.Start
+			cs.pane.Prepend(res.Rows)
+			cs.pane.More, cs.pane.Paging = res.Start > 0, false
+			a.AfterFrame()
+		})
+	})
+}
+
+// chatLink opens a link of a reply as the terminal's are, for a session whose tab may
+// not be up: only what needs nothing of a tab opens then.
+func (a *App) chatLink(name, link string) {
+	tab := a.terminals[name]
+	if kind, _ := classifyLink(link); tab == nil && kind != linkExternal {
+		return
+	}
+	a.openTerminalLink(tab, link)
+}
+
+// chatCopy writes to the clipboard, which may block.
+func (a *App) chatCopy(s string) {
+	a.worker(func() {
+		if err := a.o.Platform.WriteClipboard(s); err != nil {
+			a.logf("chat copy failed (%T)", err)
+		}
+	})
+}
+
+// chatRefs are the Chats to show again in the next run (DESIGN §9.14), of the tabs given.
+func (a *App) chatRefs(tabs []string) map[string]localstate.ChatRef {
+	var refs map[string]localstate.ChatRef
+	for _, name := range tabs {
+		if cs := a.chats[name]; cs != nil && cs.pane.On {
+			if refs == nil {
+				refs = map[string]localstate.ChatRef{}
+			}
+			refs[name] = localstate.ChatRef{Agent: cs.agent, Path: cs.path}
+		}
+	}
+	return refs
+}
+
+// chatRestore shows again the Chats of the tabs reopened. No hook has told of them yet,
+// so what the last run knew is all there is; it goes through the same checks, and
+// shows as gone if the record is. UI thread.
+func (a *App) chatRestore(refs map[string]localstate.ChatRef, tabs []string) {
+	for _, name := range tabs {
+		ref, ok := refs[name]
+		if !ok || !agentHasChat(ref.Agent) || !validChatRef(ref.Agent, ref.Path) {
+			continue
+		}
+		// A hook that came first knows better which record it is.
+		cs := a.chats[name]
+		if cs == nil {
+			cs = a.newChat(name, ref.Agent, ref.Path)
+		}
+		cs.pane.Available, cs.pane.On = true, true
+	}
+}

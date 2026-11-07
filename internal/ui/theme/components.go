@@ -373,4 +373,5 @@ func components(t *Tokens) {
 		Offline:  colorx.WithAlpha(c.Scrim, .30),
 		DropFill: colorx.WithAlpha(c.Inverse, .10), DropBorder: c.Border,
 	}
+	t.Chat = chat(t)
 }

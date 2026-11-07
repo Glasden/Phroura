@@ -98,6 +98,13 @@ func (a *App) startServe(c *connection, helper string) {
 				}
 			})
 		},
+		OnChatRows: func(p proto.ChatRowsParams) {
+			a.o.Platform.Post(func() {
+				if live() {
+					a.chatRows(p)
+				}
+			})
+		},
 		OnPorts: func(s proto.PortsSnapshot) {
 			a.o.Platform.Post(func() {
 				if live() {
@@ -120,6 +127,7 @@ func (a *App) startServe(c *connection, helper string) {
 					return
 				}
 				if s.Kind != chanb.Ready {
+					a.chatsNotReady(c)
 					a.tunnelsUnavailable(c)
 					c.routesReady.Store(false)
 					a.invalidatePermissionRoutes()
@@ -134,6 +142,8 @@ func (a *App) startServe(c *connection, helper string) {
 				a.loadSecrets()
 				a.watchesReady(c)
 				a.endLeftSearch(c)
+				a.chatsReady(c, s.Chat)
+				a.AfterFrame()
 			})
 		},
 	})
@@ -215,6 +225,13 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 	vanished := a.vanished(s, changes)
 	a.noteVanished(s, changes)
 	a.reconcilePermissions(changes)
+	// Not vanished alone: a session deleted and made again under its name, between two
+	// snapshots, is another conversation altogether.
+	for old, name := range changes {
+		if name == "" {
+			a.chatDrop(old)
+		}
+	}
 	// Rename view ownership in two passes, so swaps and reused names cannot
 	// overwrite another surviving session's state. These names are never drawn.
 	for old, name := range changes {
@@ -469,6 +486,7 @@ func (a *App) dropSession(name string) {
 			go tab.close()
 		}
 	}
+	a.chatDrop(name)
 	a.m.CloseTab(name)
 	a.clearSessionRightTabs(name)
 	delete(a.m.Ended, name)
@@ -568,6 +586,7 @@ func (a *App) renameView(old, name string) {
 	// snapshots. Save the source pane before releasing the old destination.
 	right := *a.rightPane(old)
 	a.clearSessionRightTabs(name)
+	a.chatRename(old, name)
 	if st, ok := a.statuses[old]; ok {
 		delete(a.statuses, old)
 		a.statuses[name] = st

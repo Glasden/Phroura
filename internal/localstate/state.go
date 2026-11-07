@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"phroura/internal/panes"
+	"phroura/internal/proto"
 )
 
 // Host is a host the terminal connected to. Targets that differ only in
@@ -53,13 +54,23 @@ type Tabs struct {
 	Sessions []string      `json:"sessions"`
 	Shown    string        `json:"shown,omitempty"`
 	Panes    *panes.Layout `json:"panes,omitempty"`
+	// Chat holds the sessions showing Chat rather than their terminals, with the
+	// record each reads (ADR-0023): a path on the server, never what it holds.
+	Chat map[string]ChatRef `json:"chat,omitempty"`
+}
+
+// ChatRef is the agent record a session's Chat reads.
+type ChatRef struct {
+	Agent string `json:"agent"`
+	Path  string `json:"path"`
 }
 
 // Keep pane decoding separate so a malformed tree cannot discard terminal tabs.
 type diskTabs struct {
-	Sessions []string        `json:"sessions"`
-	Shown    string          `json:"shown,omitempty"`
-	Panes    json.RawMessage `json:"panes,omitempty"`
+	Sessions []string           `json:"sessions"`
+	Shown    string             `json:"shown,omitempty"`
+	Panes    json.RawMessage    `json:"panes,omitempty"`
+	Chat     map[string]ChatRef `json:"chat,omitempty"`
 }
 
 // MaxRecent bounds the list.
@@ -215,7 +226,7 @@ func (s *State) decode(data []byte) error {
 				if json.Unmarshal(entries[key], &entry) != nil {
 					continue
 				}
-				t, ok := cleanTabs(Tabs{Sessions: entry.Sessions, Shown: entry.Shown, Panes: panes.Decode(entry.Panes)})
+				t, ok := cleanTabs(Tabs{Sessions: entry.Sessions, Shown: entry.Shown, Panes: panes.Decode(entry.Panes), Chat: entry.Chat})
 				if !validTarget(key) || !ok {
 					continue
 				}
@@ -361,6 +372,7 @@ func (s *State) Tabs(target string) Tabs {
 	t := s.tabs[setupKey(target)]
 	t.Sessions = slices.Clone(t.Sessions)
 	t.Panes = t.Panes.Clone()
+	t.Chat = maps.Clone(t.Chat)
 	return t
 }
 
@@ -375,7 +387,7 @@ func (s *State) SetTabs(target string, t Tabs) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := setupKey(target)
-	if old, ok := s.tabs[key]; ok && slices.Equal(old.Sessions, t.Sessions) && old.Shown == t.Shown && panes.Equal(old.Panes, t.Panes) {
+	if old, ok := s.tabs[key]; ok && slices.Equal(old.Sessions, t.Sessions) && old.Shown == t.Shown && maps.Equal(old.Chat, t.Chat) && panes.Equal(old.Panes, t.Panes) {
 		return
 	}
 	tabs := maps.Clone(s.tabs)
@@ -431,6 +443,16 @@ func cleanTabs(t Tabs) (Tabs, bool) {
 	// One stack in its tabs is what no tree says; in another view, only a tree holds it.
 	if out.Panes.Plain() {
 		out.Panes = nil
+	}
+	// A record of no use only goes: the tabs stay, showing their terminals.
+	for name, ref := range t.Chat {
+		p := proto.ChatSubscribeParams{SubscriptionID: "cs_state", Agent: ref.Agent, Path: ref.Path}
+		if slices.Contains(out.Sessions, name) && p.Validate() == nil {
+			if out.Chat == nil {
+				out.Chat = map[string]ChatRef{}
+			}
+			out.Chat[name] = ref
+		}
 	}
 	return out, ok
 }

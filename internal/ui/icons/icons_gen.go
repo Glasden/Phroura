@@ -28,6 +28,7 @@ const (
 	Trash2
 	Check
 	X
+	MessageSquareText
 	LayoutGrid
 	PanelTop
 	Columns2
@@ -119,6 +120,7 @@ var iconNames = [...]string{
 	"trash-2",
 	"check",
 	"x",
+	"message-square-text",
 	"layout-grid",
 	"panel-top",
 	"columns-2",
@@ -204,6 +206,7 @@ var svgSHA256 = [...]string{
 	"6b174991667563c24a8ac26c76ef1b8428319b6010ca3edacdd6214199924abc",
 	"a2008e4d15d478da745edb2f45a9d4753d5cad824ff82fb563402009ec0f2962",
 	"ab35d4780f28dc8527a31066e7c19732b4e5ceb7dab6d6bf0e43d1ffc08914e5",
+	"4ca5abfb96634cbd638e1ca1b7a230657488912b9c724fca97266c16987130c3",
 	"c79e0c5f1ef1286f593737561cd4d799ee39b0803615a58d8b29169a094cc0e5",
 	"f09cd0d54b46a1af2cf59102844c00f24c45ea653a7542b5b9deb6600c1dee17",
 	"a55ac7a3671727cf6d4d7b2c133847b286d1f384e408346b5c032c422393b9d1",

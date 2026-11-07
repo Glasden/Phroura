@@ -66,9 +66,10 @@ type connection struct {
 	serveAttempt     chan struct{} // initialized on the UI thread; closed by serve callbacks
 	serveAttemptDone sync.Once
 
-	helperRedeployed bool   // UI thread; one automatic redeployment per SSH connection
-	serveClosing     bool   // UI thread
-	serveGeneration  uint64 // UI thread; invalidates callbacks from a replaced serve
+	helperRedeployed bool       // UI thread; one automatic redeployment per SSH connection
+	serveClosing     bool       // UI thread
+	serveGeneration  uint64     // UI thread; invalidates callbacks from a replaced serve
+	chatQueue        *chatQueue // UI thread; Chat's calls, on the serve that is ready
 }
 
 // restoreFallback is how long tabs wait for the helper's check before they

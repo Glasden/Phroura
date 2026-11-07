@@ -66,6 +66,7 @@ type Tokens struct {
 	Kbd            Kbd
 	CommandPalette CommandPalette
 	TerminalIsland TerminalIsland
+	Chat           Chat
 
 	// UI is the theme mygo's built-in controls draw with (§4.2). Its
 	// address is what Apply sets and what Of looks up.

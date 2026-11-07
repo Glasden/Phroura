@@ -81,3 +81,58 @@ func invisible(r rune) bool {
 	}
 	return false
 }
+
+// Reading 清洗要在 Chat 里阅读的文本（ADR-0023）。和 Code 一样保留缩进、空白和每一行，
+// 但看不见的字符直接去掉，不留占位：这里是读内容，不是查代码。终端的 CSI 和 OSC 序列
+// 整段去掉，工具输出里常有，只去掉 ESC 会留下一串 "[31m"。非法 UTF-8 字节换成 U+FFFD。
+// 和本包其他函数一样，返回值只用于显示和复制，不能用于安全判断。
+func Reading(src string) string {
+	var b strings.Builder
+	b.Grow(len(src))
+	for i := 0; i < len(src); {
+		if src[i] == 0x1b {
+			i += escapeLen(src[i:])
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(src[i:])
+		switch {
+		case r == utf8.RuneError && size == 1:
+			b.WriteRune(utf8.RuneError)
+		case r == '\r' && i+1 < len(src) && src[i+1] == '\n':
+		case !invisible(r):
+			b.WriteString(src[i : i+size])
+		}
+		i += size
+	}
+	return b.String()
+}
+
+// escapeLen is how many bytes of s, which starts at an ESC, make its sequence: the
+// ESC alone when no sequence follows, and all of s when one never ends.
+func escapeLen(s string) int {
+	if len(s) < 2 {
+		return 1
+	}
+	switch s[1] {
+	case '[': // CSI: parameters, intermediates, a final byte
+		for i := 2; i < len(s); i++ {
+			if c := s[i]; c >= 0x40 && c <= 0x7e {
+				return i + 1
+			} else if c < 0x20 || c > 0x3f {
+				return i // not a sequence after all: what breaks it stays
+			}
+		}
+		return len(s)
+	case ']': // OSC: ends at BEL or ST
+		for i := 2; i < len(s); i++ {
+			switch {
+			case s[i] == 0x07:
+				return i + 1
+			case s[i] == 0x1b && i+1 < len(s) && s[i+1] == '\\':
+				return i + 2
+			}
+		}
+		return len(s)
+	}
+	return 1
+}

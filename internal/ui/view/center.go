@@ -219,7 +219,7 @@ func (m *Model) followFocus(c *ui.Context) {
 // notification can come behind.
 func (m *Model) dialogOpen() bool {
 	return m.Closing || m.forms.closeOpen || m.forms.renameOpen || m.forms.pick.open || m.conn.details || m.conn.pass ||
-		m.palette.open || m.zoom.open
+		m.palette.open || m.zoom.open || m.chatLinkAsking()
 }
 
 // standIn lets the button in the place of a stack's terminal take the keyboard as
@@ -282,6 +282,12 @@ func memberView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name stri
 				m.do(Action{Kind: DoOpenSession, Session: name})
 			}))
 		})
+	case name != "" && m.chatOn(name):
+		chatView(c, t, m, s, name, own)
+		// A grid's lies over all its cells (stackGrid).
+		if s.view != panes.ViewGrid && m.isOffline() {
+			offline(c, t)
+		}
 	case m.Terminal != nil && name != "":
 		slot := ui.Box(c.Key("terminal-" + name)).Grow(1).Shrink(1).MinHeight(0)
 		term := m.Terminal(c, slot, name)
@@ -447,6 +453,9 @@ func stackStrip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 				})
 			}
 		}
+		if s.view != panes.ViewOverview && m.chatEntry(s.active) {
+			chatSwitch(c, t, m, s, row)
+		}
 		if m.canSwitchView(len(s.members)) {
 			viewSwitch(c, t, m, s, row)
 		}
@@ -587,6 +596,9 @@ func (m *Model) tabsFit(t *theme.Tokens, s stackPane) (compact bool, left float3
 	room := s.rect.W - 2*m.paneMetrics.Frame - theme.Space(2) - t.Button.Height
 	if m.canSwitchView(len(s.members)) {
 		room -= widget.IconSegmentedWidth(t, len(viewChoices)) + theme.Space(1.5)
+	}
+	if s.view != panes.ViewOverview && m.chatEntry(s.active) {
+		room -= widget.IconSegmentedWidth(t, 2) + theme.Space(1.5)
 	}
 	n := float32(len(s.members))
 	list := 2*theme.Space(1.5) + theme.Space(.5)*max(n-1, 0)

@@ -28,7 +28,7 @@ func canSearch(m *Model) bool { return canSearchIn(m, m.Shown) }
 // canSearchIn reports whether some stack shows session, in a terminal to
 // search: the focus moving to another stack takes nothing from it (§9.12).
 func canSearchIn(m *Model, session string) bool {
-	return session != "" && m.Terminal != nil && !m.Ended[session] && !m.NoSlot[session] &&
+	return session != "" && m.Terminal != nil && !m.chatOn(session) && !m.Ended[session] && !m.NoSlot[session] &&
 		slices.Contains(m.VisibleSessions(), session)
 }
 

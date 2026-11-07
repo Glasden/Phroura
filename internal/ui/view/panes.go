@@ -626,7 +626,7 @@ func (m *Model) holdKeyboard(c *ui.Context) {
 	}
 	m.KeepKeyboard = false
 	m.focus.session, m.focus.handle = "", m.termFocus()
-	if !m.noTerminal(m.Shown) && !m.focusOverview() {
+	if (!m.noTerminal(m.Shown) || m.chatOn(m.Shown)) && !m.focusOverview() {
 		m.focus.session = m.Shown
 	}
 }
@@ -640,7 +640,9 @@ func (m *Model) activeOf(stackID string) string {
 }
 
 // noTerminal reports whether a tab shows what stands for its terminal instead.
-func (m *Model) noTerminal(session string) bool { return m.Ended[session] || m.NoSlot[session] }
+func (m *Model) noTerminal(session string) bool {
+	return m.chatOn(session) || m.Ended[session] || m.NoSlot[session]
+}
 
 // VisibleSessions are the sessions whose terminals show (ADR-0017): a stack's cards
 // show none, and its grid every cell.

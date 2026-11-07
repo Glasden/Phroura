@@ -65,6 +65,7 @@ type Type struct {
 	Title      TextStyle // card titles
 	Heading    TextStyle // settings group headings
 	Display    TextStyle // settings page title, empty states
+	Reading    TextStyle // what Chat's replies read in (ADR-0023): long text, a little larger
 
 	// LineHeight is the line height of running text, a multiple of the size.
 	// Rows, tabs and buttons have fixed heights and center their text.
@@ -96,6 +97,7 @@ func typeScale(base float32) Type {
 		Title:      TextStyle{size(1.08), Semibold},
 		Heading:    TextStyle{size(1.23), Semibold},
 		Display:    TextStyle{size(1.54), Semibold},
+		Reading:    TextStyle{size(1.08), Regular},
 		LineHeight: 1.45,
 		Tabular:    []string{"tnum"},
 	}

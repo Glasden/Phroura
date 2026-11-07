@@ -1,6 +1,7 @@
 package localstate
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -130,5 +131,43 @@ func TestTabHostsAreBounded(t *testing.T) {
 	s.SetTabs("many", Tabs{Sessions: sessions, Shown: sessions[MaxTabs+1]})
 	if got := s.Tabs("many"); len(got.Sessions) != MaxTabs || got.Shown != "" {
 		t.Fatalf("%d tabs kept, shown %q", len(got.Sessions), got.Shown)
+	}
+}
+
+// TestTabsKeepTheirChats: the Chat a tab shows comes back with it (ADR-0023), a reference
+// that couldn't be subscribed to goes, and with it nothing else of the tabs.
+func TestTabsKeepTheirChats(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "state.json")
+	s := openState(t, name)
+	const record = "/home/u/.claude/projects/-home-u-p/8f3c2a.jsonl"
+	s.SetTabs("dev", Tabs{Sessions: []string{"one", "two", "three", "four"}, Shown: "one", Chat: map[string]ChatRef{
+		"one":   {Agent: "claude", Path: record},
+		"two":   {Agent: "claude", Path: "relative/8f3c2a.jsonl"},
+		"three": {Agent: "not an agent!", Path: record},
+		"five":  {Agent: "claude", Path: record},
+	}})
+	check := func(s *State) {
+		t.Helper()
+		got := s.Tabs("dev")
+		if len(got.Sessions) != 4 || got.Shown != "one" {
+			t.Fatalf("tabs %+v", got)
+		}
+		if len(got.Chat) != 1 || got.Chat["one"].Path != record || got.Chat["one"].Agent != "claude" {
+			t.Fatalf("chats %+v", got.Chat)
+		}
+	}
+	check(s)
+	// The caller's copy is its own.
+	s.Tabs("dev").Chat["one"] = ChatRef{Agent: "claude", Path: "/changed"}
+	check(s)
+	if err := s.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s = openState(t, name)
+	check(s)
+	// A change of nothing but the Chat counts.
+	s.SetTabs("dev", Tabs{Sessions: []string{"one", "two", "three", "four"}, Shown: "one"})
+	if got := s.Tabs("dev"); len(got.Chat) != 0 {
+		t.Fatalf("chats %+v", got.Chat)
 	}
 }

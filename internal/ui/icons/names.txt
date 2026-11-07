@@ -25,6 +25,7 @@ check
 x
 
 # 终端
+message-square-text
 layout-grid
 panel-top
 columns-2

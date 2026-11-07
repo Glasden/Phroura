@@ -15313,3 +15313,473 @@ func SettingsSubMasterLabel() string { return In(i18n.Locale()).SettingsSubMaste
 func (msgs Messages) SettingsSubMasterLabel() string {
 	return Catalog.Format(msgs.locale, "settingsSubMasterLabel", nil)
 }
+
+// ChatList says "Conversation"
+// in the language the app shows.
+//
+// Name for screen readers of the list of messages of a conversation with an
+// agent.
+func ChatList() string { return In(i18n.Locale()).ChatList() }
+
+// ChatList says "Conversation"
+// in the language of msgs.
+//
+// Name for screen readers of the list of messages of a conversation with an
+// agent.
+func (msgs Messages) ChatList() string {
+	return Catalog.Format(msgs.locale, "chatList", nil)
+}
+
+// ChatView says "Terminal or Chat"
+// in the language the app shows.
+//
+// Label of the control at the end of a tab bar choosing how a session
+// shows, for assistive technology.
+func ChatView() string { return In(i18n.Locale()).ChatView() }
+
+// ChatView says "Terminal or Chat"
+// in the language of msgs.
+//
+// Label of the control at the end of a tab bar choosing how a session
+// shows, for assistive technology.
+func (msgs Messages) ChatView() string {
+	return Catalog.Format(msgs.locale, "chatView", nil)
+}
+
+// ChatViewTerminal says "Terminal"
+// in the language the app shows.
+//
+// Tooltip of the terminal segment of the Terminal or Chat control.
+func ChatViewTerminal() string { return In(i18n.Locale()).ChatViewTerminal() }
+
+// ChatViewTerminal says "Terminal"
+// in the language of msgs.
+//
+// Tooltip of the terminal segment of the Terminal or Chat control.
+func (msgs Messages) ChatViewTerminal() string {
+	return Catalog.Format(msgs.locale, "chatViewTerminal", nil)
+}
+
+// ChatViewChat says "Chat"
+// in the language the app shows.
+//
+// Tooltip of the Chat segment of the Terminal or Chat control. Chat is the
+// view reading an agent's conversation as messages.
+func ChatViewChat() string { return In(i18n.Locale()).ChatViewChat() }
+
+// ChatViewChat says "Chat"
+// in the language of msgs.
+//
+// Tooltip of the Chat segment of the Terminal or Chat control. Chat is the
+// view reading an agent's conversation as messages.
+func (msgs Messages) ChatViewChat() string {
+	return Catalog.Format(msgs.locale, "chatViewChat", nil)
+}
+
+// PaletteShowChat says "Show Chat"
+// in the language the app shows.
+//
+// Command palette: show the session's agent conversation as messages.
+func PaletteShowChat() string { return In(i18n.Locale()).PaletteShowChat() }
+
+// PaletteShowChat says "Show Chat"
+// in the language of msgs.
+//
+// Command palette: show the session's agent conversation as messages.
+func (msgs Messages) PaletteShowChat() string {
+	return Catalog.Format(msgs.locale, "paletteShowChat", nil)
+}
+
+// PaletteShowTerminal says "Show terminal"
+// in the language the app shows.
+//
+// Command palette: show the session's terminal rather than its Chat.
+func PaletteShowTerminal() string { return In(i18n.Locale()).PaletteShowTerminal() }
+
+// PaletteShowTerminal says "Show terminal"
+// in the language of msgs.
+//
+// Command palette: show the session's terminal rather than its Chat.
+func (msgs Messages) PaletteShowTerminal() string {
+	return Catalog.Format(msgs.locale, "paletteShowTerminal", nil)
+}
+
+// ChatLoading says "Reading the conversation…"
+// in the language the app shows.
+//
+// Chat, while the first of the conversation hasn't come from the server.
+func ChatLoading() string { return In(i18n.Locale()).ChatLoading() }
+
+// ChatLoading says "Reading the conversation…"
+// in the language of msgs.
+//
+// Chat, while the first of the conversation hasn't come from the server.
+func (msgs Messages) ChatLoading() string {
+	return Catalog.Format(msgs.locale, "chatLoading", nil)
+}
+
+// ChatEmpty says "Nothing to show yet"
+// in the language the app shows.
+//
+// Chat, when the conversation has nothing to show.
+func ChatEmpty() string { return In(i18n.Locale()).ChatEmpty() }
+
+// ChatEmpty says "Nothing to show yet"
+// in the language of msgs.
+//
+// Chat, when the conversation has nothing to show.
+func (msgs Messages) ChatEmpty() string {
+	return Catalog.Format(msgs.locale, "chatEmpty", nil)
+}
+
+// ChatGoneTitle says "This conversation can't be read"
+// in the language the app shows.
+//
+// Chat's empty state when the agent's record can't be opened.
+func ChatGoneTitle() string { return In(i18n.Locale()).ChatGoneTitle() }
+
+// ChatGoneTitle says "This conversation can't be read"
+// in the language of msgs.
+//
+// Chat's empty state when the agent's record can't be opened.
+func (msgs Messages) ChatGoneTitle() string {
+	return Catalog.Format(msgs.locale, "chatGoneTitle", nil)
+}
+
+// ChatGoneDesc says "Its record is gone or can't be opened. The terminal isn't affected."
+// in the language the app shows.
+//
+// Chat's empty state when the agent's record can't be opened: description.
+func ChatGoneDesc() string { return In(i18n.Locale()).ChatGoneDesc() }
+
+// ChatGoneDesc says "Its record is gone or can't be opened. The terminal isn't affected."
+// in the language of msgs.
+//
+// Chat's empty state when the agent's record can't be opened: description.
+func (msgs Messages) ChatGoneDesc() string {
+	return Catalog.Format(msgs.locale, "chatGoneDesc", nil)
+}
+
+// ChatBackToTerminal says "Back to terminal"
+// in the language the app shows.
+//
+// Button in Chat going back to the session's terminal.
+func ChatBackToTerminal() string { return In(i18n.Locale()).ChatBackToTerminal() }
+
+// ChatBackToTerminal says "Back to terminal"
+// in the language of msgs.
+//
+// Button in Chat going back to the session's terminal.
+func (msgs Messages) ChatBackToTerminal() string {
+	return Catalog.Format(msgs.locale, "chatBackToTerminal", nil)
+}
+
+// ChatThinking says "Thinking"
+// in the language the app shows.
+//
+// Chat: title of a folded row holding the agent's reasoning, its time not
+// known.
+func ChatThinking() string { return In(i18n.Locale()).ChatThinking() }
+
+// ChatThinking says "Thinking"
+// in the language of msgs.
+//
+// Chat: title of a folded row holding the agent's reasoning, its time not
+// known.
+func (msgs Messages) ChatThinking() string {
+	return Catalog.Format(msgs.locale, "chatThinking", nil)
+}
+
+// ChatThoughtFor says "Thought for {duration}"
+// in the language the app shows.
+//
+// Chat: title of a folded row holding the agent's reasoning. duration is as
+// chatSeconds or chatMinutes give it.
+func ChatThoughtFor(duration string) string { return In(i18n.Locale()).ChatThoughtFor(duration) }
+
+// ChatThoughtFor says "Thought for {duration}"
+// in the language of msgs.
+//
+// Chat: title of a folded row holding the agent's reasoning. duration is as
+// chatSeconds or chatMinutes give it.
+func (msgs Messages) ChatThoughtFor(duration string) string {
+	return Catalog.Format(msgs.locale, "chatThoughtFor", map[string]any{"duration": duration})
+}
+
+// ChatCopy says "Copy"
+// in the language the app shows.
+//
+// Tooltip of the button copying one message of Chat.
+func ChatCopy() string { return In(i18n.Locale()).ChatCopy() }
+
+// ChatCopy says "Copy"
+// in the language of msgs.
+//
+// Tooltip of the button copying one message of Chat.
+func (msgs Messages) ChatCopy() string {
+	return Catalog.Format(msgs.locale, "chatCopy", nil)
+}
+
+// ChatToLatest says "Latest"
+// in the language the app shows.
+//
+// Button in Chat scrolling back to the end of the conversation.
+func ChatToLatest() string { return In(i18n.Locale()).ChatToLatest() }
+
+// ChatToLatest says "Latest"
+// in the language of msgs.
+//
+// Button in Chat scrolling back to the end of the conversation.
+func (msgs Messages) ChatToLatest() string {
+	return Catalog.Format(msgs.locale, "chatToLatest", nil)
+}
+
+// ChatInterrupted says "Interrupted"
+// in the language the app shows.
+//
+// Chat: the user interrupted the agent here.
+func ChatInterrupted() string { return In(i18n.Locale()).ChatInterrupted() }
+
+// ChatInterrupted says "Interrupted"
+// in the language of msgs.
+//
+// Chat: the user interrupted the agent here.
+func (msgs Messages) ChatInterrupted() string {
+	return Catalog.Format(msgs.locale, "chatInterrupted", nil)
+}
+
+// ChatCompacted says "Context compacted"
+// in the language the app shows.
+//
+// Chat: a divider where the agent compacted its context.
+func ChatCompacted() string { return In(i18n.Locale()).ChatCompacted() }
+
+// ChatCompacted says "Context compacted"
+// in the language of msgs.
+//
+// Chat: a divider where the agent compacted its context.
+func (msgs Messages) ChatCompacted() string {
+	return Catalog.Format(msgs.locale, "chatCompacted", nil)
+}
+
+// ChatSkipped says "Too large to show here. The terminal has it."
+// in the language the app shows.
+//
+// Chat: in place of a record of the conversation too large to read.
+func ChatSkipped() string { return In(i18n.Locale()).ChatSkipped() }
+
+// ChatSkipped says "Too large to show here. The terminal has it."
+// in the language of msgs.
+//
+// Chat: in place of a record of the conversation too large to read.
+func (msgs Messages) ChatSkipped() string {
+	return Catalog.Format(msgs.locale, "chatSkipped", nil)
+}
+
+// ChatTruncated says "Cut off here. The terminal has the rest."
+// in the language the app shows.
+//
+// Chat: under text that was cut off for its size.
+func ChatTruncated() string { return In(i18n.Locale()).ChatTruncated() }
+
+// ChatTruncated says "Cut off here. The terminal has the rest."
+// in the language of msgs.
+//
+// Chat: under text that was cut off for its size.
+func (msgs Messages) ChatTruncated() string {
+	return Catalog.Format(msgs.locale, "chatTruncated", nil)
+}
+
+// ChatTook says "Took {duration}"
+// in the language the app shows.
+//
+// Chat: how long the agent's turn took, at its end. duration is as
+// chatSeconds or chatMinutes give it.
+func ChatTook(duration string) string { return In(i18n.Locale()).ChatTook(duration) }
+
+// ChatTook says "Took {duration}"
+// in the language of msgs.
+//
+// Chat: how long the agent's turn took, at its end. duration is as
+// chatSeconds or chatMinutes give it.
+func (msgs Messages) ChatTook(duration string) string {
+	return Catalog.Format(msgs.locale, "chatTook", map[string]any{"duration": duration})
+}
+
+// ChatImages says "{count, plural, one {# image} other {# images}}"
+// in the language the app shows.
+//
+// Chat: under a user's message with images, which Chat doesn't show.
+func ChatImages(count int) string { return In(i18n.Locale()).ChatImages(count) }
+
+// ChatImages says "{count, plural, one {# image} other {# images}}"
+// in the language of msgs.
+//
+// Chat: under a user's message with images, which Chat doesn't show.
+func (msgs Messages) ChatImages(count int) string {
+	return Catalog.Format(msgs.locale, "chatImages", map[string]any{"count": count})
+}
+
+// ChatInput says "Input"
+// in the language the app shows.
+//
+// Chat: caption above what a tool call was given.
+func ChatInput() string { return In(i18n.Locale()).ChatInput() }
+
+// ChatInput says "Input"
+// in the language of msgs.
+//
+// Chat: caption above what a tool call was given.
+func (msgs Messages) ChatInput() string {
+	return Catalog.Format(msgs.locale, "chatInput", nil)
+}
+
+// ChatOutput says "Output"
+// in the language the app shows.
+//
+// Chat: caption above what a tool call returned.
+func ChatOutput() string { return In(i18n.Locale()).ChatOutput() }
+
+// ChatOutput says "Output"
+// in the language of msgs.
+//
+// Chat: caption above what a tool call returned.
+func (msgs Messages) ChatOutput() string {
+	return Catalog.Format(msgs.locale, "chatOutput", nil)
+}
+
+// ChatRunning says "Running · last activity {ago} ago"
+// in the language the app shows.
+//
+// Chat's status line while the agent works. ago is as chatSeconds or
+// chatMinutes give it.
+func ChatRunning(ago string) string { return In(i18n.Locale()).ChatRunning(ago) }
+
+// ChatRunning says "Running · last activity {ago} ago"
+// in the language of msgs.
+//
+// Chat's status line while the agent works. ago is as chatSeconds or
+// chatMinutes give it.
+func (msgs Messages) ChatRunning(ago string) string {
+	return Catalog.Format(msgs.locale, "chatRunning", map[string]any{"ago": ago})
+}
+
+// ChatWaiting says "Waiting for you in the terminal"
+// in the language the app shows.
+//
+// Chat's status line while the agent waits for the user, which Chat can't
+// answer yet.
+func ChatWaiting() string { return In(i18n.Locale()).ChatWaiting() }
+
+// ChatWaiting says "Waiting for you in the terminal"
+// in the language of msgs.
+//
+// Chat's status line while the agent waits for the user, which Chat can't
+// answer yet.
+func (msgs Messages) ChatWaiting() string {
+	return Catalog.Format(msgs.locale, "chatWaiting", nil)
+}
+
+// ChatReadOnly says "Read only: reply in the terminal"
+// in the language the app shows.
+//
+// Chat's status line otherwise: nothing can be typed in Chat yet.
+func ChatReadOnly() string { return In(i18n.Locale()).ChatReadOnly() }
+
+// ChatReadOnly says "Read only: reply in the terminal"
+// in the language of msgs.
+//
+// Chat's status line otherwise: nothing can be typed in Chat yet.
+func (msgs Messages) ChatReadOnly() string {
+	return Catalog.Format(msgs.locale, "chatReadOnly", nil)
+}
+
+// ChatSeconds says "{seconds} s"
+// in the language the app shows.
+//
+// Chat: a time of less than a minute.
+func ChatSeconds(seconds string) string { return In(i18n.Locale()).ChatSeconds(seconds) }
+
+// ChatSeconds says "{seconds} s"
+// in the language of msgs.
+//
+// Chat: a time of less than a minute.
+func (msgs Messages) ChatSeconds(seconds string) string {
+	return Catalog.Format(msgs.locale, "chatSeconds", map[string]any{"seconds": seconds})
+}
+
+// ChatMinutes says "{minutes} min {seconds} s"
+// in the language the app shows.
+//
+// Chat: a time of less than an hour.
+func ChatMinutes(minutes string, seconds string) string {
+	return In(i18n.Locale()).ChatMinutes(minutes, seconds)
+}
+
+// ChatMinutes says "{minutes} min {seconds} s"
+// in the language of msgs.
+//
+// Chat: a time of less than an hour.
+func (msgs Messages) ChatMinutes(minutes string, seconds string) string {
+	return Catalog.Format(msgs.locale, "chatMinutes", map[string]any{"minutes": minutes, "seconds": seconds})
+}
+
+// ChatHours says "{hours} h {minutes} min"
+// in the language the app shows.
+//
+// Chat: a time of an hour or more.
+func ChatHours(hours string, minutes string) string {
+	return In(i18n.Locale()).ChatHours(hours, minutes)
+}
+
+// ChatHours says "{hours} h {minutes} min"
+// in the language of msgs.
+//
+// Chat: a time of an hour or more.
+func (msgs Messages) ChatHours(hours string, minutes string) string {
+	return Catalog.Format(msgs.locale, "chatHours", map[string]any{"hours": hours, "minutes": minutes})
+}
+
+// ChatLinkTitle says "Open this link?"
+// in the language the app shows.
+//
+// Title of the dialog asking before a link in an agent's reply whose text
+// doesn't show where it goes.
+func ChatLinkTitle() string { return In(i18n.Locale()).ChatLinkTitle() }
+
+// ChatLinkTitle says "Open this link?"
+// in the language of msgs.
+//
+// Title of the dialog asking before a link in an agent's reply whose text
+// doesn't show where it goes.
+func (msgs Messages) ChatLinkTitle() string {
+	return Catalog.Format(msgs.locale, "chatLinkTitle", nil)
+}
+
+// ChatLinkBody says "The link's text doesn't show where it goes. It opens {host}."
+// in the language the app shows.
+//
+// Body of that dialog. host is the address the link really goes to.
+func ChatLinkBody(host string) string { return In(i18n.Locale()).ChatLinkBody(host) }
+
+// ChatLinkBody says "The link's text doesn't show where it goes. It opens {host}."
+// in the language of msgs.
+//
+// Body of that dialog. host is the address the link really goes to.
+func (msgs Messages) ChatLinkBody(host string) string {
+	return Catalog.Format(msgs.locale, "chatLinkBody", map[string]any{"host": host})
+}
+
+// ChatLinkOpen says "Open"
+// in the language the app shows.
+//
+// That dialog's button opening the link.
+func ChatLinkOpen() string { return In(i18n.Locale()).ChatLinkOpen() }
+
+// ChatLinkOpen says "Open"
+// in the language of msgs.
+//
+// That dialog's button opening the link.
+func (msgs Messages) ChatLinkOpen() string {
+	return Catalog.Format(msgs.locale, "chatLinkOpen", nil)
+}
