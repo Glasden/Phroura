@@ -2349,15 +2349,13 @@ func (msgs Messages) SessionRenameAction() string {
 // SessionNameLabel says "Name"
 // in the language the app shows.
 //
-// Label of the field holding a tmux session's name, in the rename dialog
-// and the new-session popover.
+// Label of the field holding a tmux session's name, in the rename dialog.
 func SessionNameLabel() string { return In(i18n.Locale()).SessionNameLabel() }
 
 // SessionNameLabel says "Name"
 // in the language of msgs.
 //
-// Label of the field holding a tmux session's name, in the rename dialog
-// and the new-session popover.
+// Label of the field holding a tmux session's name, in the rename dialog.
 func (msgs Messages) SessionNameLabel() string {
 	return Catalog.Format(msgs.locale, "sessionNameLabel", nil)
 }
@@ -2413,17 +2411,15 @@ func (msgs Messages) NewSessionDir() string {
 // NewSessionOtherDir says "Other folder…"
 // in the language the app shows.
 //
-// New-session popover: the last choice of the folder dropdown; opens the
-// folder picker in the form's place, and then a field with the chosen or
-// typed path on the server.
+// New-session popover: the button by the folder field's name, opening the
+// folder picker.
 func NewSessionOtherDir() string { return In(i18n.Locale()).NewSessionOtherDir() }
 
 // NewSessionOtherDir says "Other folder…"
 // in the language of msgs.
 //
-// New-session popover: the last choice of the folder dropdown; opens the
-// folder picker in the form's place, and then a field with the chosen or
-// typed path on the server.
+// New-session popover: the button by the folder field's name, opening the
+// folder picker.
 func (msgs Messages) NewSessionOtherDir() string {
 	return Catalog.Format(msgs.locale, "newSessionOtherDir", nil)
 }
@@ -2431,15 +2427,15 @@ func (msgs Messages) NewSessionOtherDir() string {
 // NewSessionDirInvalid says "A path from / or ~/."
 // in the language the app shows.
 //
-// New-session popover: under the typed folder when it is neither an
-// absolute path nor one starting with ~/.
+// Folder picker: under the path field when the path is neither absolute nor
+// one starting with ~/.
 func NewSessionDirInvalid() string { return In(i18n.Locale()).NewSessionDirInvalid() }
 
 // NewSessionDirInvalid says "A path from / or ~/."
 // in the language of msgs.
 //
-// New-session popover: under the typed folder when it is neither an
-// absolute path nor one starting with ~/.
+// Folder picker: under the path field when the path is neither absolute nor
+// one starting with ~/.
 func (msgs Messages) NewSessionDirInvalid() string {
 	return Catalog.Format(msgs.locale, "newSessionDirInvalid", nil)
 }
@@ -2447,15 +2443,17 @@ func (msgs Messages) NewSessionDirInvalid() string {
 // NewSessionRun says "Run"
 // in the language the app shows.
 //
-// New-session popover: the choice of what runs in the new session, an agent
-// or only the shell.
+// New-session popover: the name of the cards of what can run in the new
+// session, an agent or only the shell; a click on a card creates the
+// session.
 func NewSessionRun() string { return In(i18n.Locale()).NewSessionRun() }
 
 // NewSessionRun says "Run"
 // in the language of msgs.
 //
-// New-session popover: the choice of what runs in the new session, an agent
-// or only the shell.
+// New-session popover: the name of the cards of what can run in the new
+// session, an agent or only the shell; a click on a card creates the
+// session.
 func (msgs Messages) NewSessionRun() string {
 	return Catalog.Format(msgs.locale, "newSessionRun", nil)
 }
@@ -2463,29 +2461,15 @@ func (msgs Messages) NewSessionRun() string {
 // NewSessionShell says "Shell"
 // in the language the app shows.
 //
-// New-session popover: the choice running only the login shell, no agent.
+// New-session popover: the card running only the login shell, no agent.
 func NewSessionShell() string { return In(i18n.Locale()).NewSessionShell() }
 
 // NewSessionShell says "Shell"
 // in the language of msgs.
 //
-// New-session popover: the choice running only the login shell, no agent.
+// New-session popover: the card running only the login shell, no agent.
 func (msgs Messages) NewSessionShell() string {
 	return Catalog.Format(msgs.locale, "newSessionShell", nil)
-}
-
-// NewSessionCreate says "Create"
-// in the language the app shows.
-//
-// New-session popover: the main button, creating the tmux session.
-func NewSessionCreate() string { return In(i18n.Locale()).NewSessionCreate() }
-
-// NewSessionCreate says "Create"
-// in the language of msgs.
-//
-// New-session popover: the main button, creating the tmux session.
-func (msgs Messages) NewSessionCreate() string {
-	return Catalog.Format(msgs.locale, "newSessionCreate", nil)
 }
 
 // SidebarNoTmux says "The server has no tmux: sessions end when the connection drops."
@@ -7284,22 +7268,6 @@ func (msgs Messages) NoticeNewUnavailable() string {
 	return Catalog.Format(msgs.locale, "noticeNewUnavailable", nil)
 }
 
-// NoticeNewName says "Couldn't create the session: the name is invalid or taken"
-// in the language the app shows.
-//
-// Toast after the user asked for a new session whose name tmux can't use,
-// or which another session already has.
-func NoticeNewName() string { return In(i18n.Locale()).NoticeNewName() }
-
-// NoticeNewName says "Couldn't create the session: the name is invalid or taken"
-// in the language of msgs.
-//
-// Toast after the user asked for a new session whose name tmux can't use,
-// or which another session already has.
-func (msgs Messages) NoticeNewName() string {
-	return Catalog.Format(msgs.locale, "noticeNewName", nil)
-}
-
 // NoticeNewFailed says "The server couldn't create the session"
 // in the language the app shows.
 //
@@ -9055,59 +9023,15 @@ func (msgs Messages) MenuDownload() string {
 // PickerTitle says "Choose folder"
 // in the language the app shows.
 //
-// Title of the folder picker of the new session popover.
+// Title of the folder picker's dialog, which the new session popover opens.
 func PickerTitle() string { return In(i18n.Locale()).PickerTitle() }
 
 // PickerTitle says "Choose folder"
 // in the language of msgs.
 //
-// Title of the folder picker of the new session popover.
+// Title of the folder picker's dialog, which the new session popover opens.
 func (msgs Messages) PickerTitle() string {
 	return Catalog.Format(msgs.locale, "pickerTitle", nil)
-}
-
-// PickerBack says "Back"
-// in the language the app shows.
-//
-// Button of the folder picker: back to the new session form.
-func PickerBack() string { return In(i18n.Locale()).PickerBack() }
-
-// PickerBack says "Back"
-// in the language of msgs.
-//
-// Button of the folder picker: back to the new session form.
-func (msgs Messages) PickerBack() string {
-	return Catalog.Format(msgs.locale, "pickerBack", nil)
-}
-
-// PickerRecent says "Recent"
-// in the language the app shows.
-//
-// Folder picker section: the projects' folders with agent conversations.
-func PickerRecent() string { return In(i18n.Locale()).PickerRecent() }
-
-// PickerRecent says "Recent"
-// in the language of msgs.
-//
-// Folder picker section: the projects' folders with agent conversations.
-func (msgs Messages) PickerRecent() string {
-	return Catalog.Format(msgs.locale, "pickerRecent", nil)
-}
-
-// PickerSessions says "{count, plural, one {# conversation} other {# conversations}}"
-// in the language the app shows.
-//
-// Folder picker, after a recent folder: how many agent conversations it
-// has.
-func PickerSessions(count int) string { return In(i18n.Locale()).PickerSessions(count) }
-
-// PickerSessions says "{count, plural, one {# conversation} other {# conversations}}"
-// in the language of msgs.
-//
-// Folder picker, after a recent folder: how many agent conversations it
-// has.
-func (msgs Messages) PickerSessions(count int) string {
-	return Catalog.Format(msgs.locale, "pickerSessions", map[string]any{"count": count})
 }
 
 // PickerHere says "Use this folder"
@@ -9136,6 +9060,38 @@ func PickerNoFolders() string { return In(i18n.Locale()).PickerNoFolders() }
 // Folder picker on a folder without subfolders.
 func (msgs Messages) PickerNoFolders() string {
 	return Catalog.Format(msgs.locale, "pickerNoFolders", nil)
+}
+
+// PickerPath says "Path"
+// in the language the app shows.
+//
+// Folder picker: the name of the field with the folder's path on the
+// server, which can be edited; Enter goes there.
+func PickerPath() string { return In(i18n.Locale()).PickerPath() }
+
+// PickerPath says "Path"
+// in the language of msgs.
+//
+// Folder picker: the name of the field with the folder's path on the
+// server, which can be edited; Enter goes there.
+func (msgs Messages) PickerPath() string {
+	return Catalog.Format(msgs.locale, "pickerPath", nil)
+}
+
+// PickerNoSFTP says "The server doesn't allow SFTP, so folders can't be listed. You can type a path below."
+// in the language the app shows.
+//
+// Folder picker when the server has no SFTP subsystem: the path field under
+// the list still takes a path.
+func PickerNoSFTP() string { return In(i18n.Locale()).PickerNoSFTP() }
+
+// PickerNoSFTP says "The server doesn't allow SFTP, so folders can't be listed. You can type a path below."
+// in the language of msgs.
+//
+// Folder picker when the server has no SFTP subsystem: the path field under
+// the list still takes a path.
+func (msgs Messages) PickerNoSFTP() string {
+	return Catalog.Format(msgs.locale, "pickerNoSFTP", nil)
 }
 
 // LinkResolving says "Looking for the path…"

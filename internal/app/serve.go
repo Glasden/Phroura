@@ -292,7 +292,6 @@ func (a *App) resume(act view.Action) {
 		a.notify(view.NoticeError, view.NoticeResumeCommand)
 		return
 	}
-	act.Name = ""
 	a.makeSession(act, input)
 }
 
@@ -323,17 +322,7 @@ func (a *App) makeSession(act view.Action, input string) {
 	if dir == "" {
 		project, dir = "~", "~"
 	}
-	name := act.Name
-	switch {
-	case name == "":
-		name = view.SessionName(project, a.sessionTaken)
-	case !proto.ValidSessionName(name) || a.sessionTaken(name):
-		// The view checked it against the rows it showed: the server may
-		// have changed since.
-		a.logf("new session: the name is invalid or taken")
-		a.notify(view.NoticeError, view.NoticeNewName)
-		return
-	}
+	name := view.SessionName(project, a.sessionTaken)
 	a.creating[name] = true
 	p := proto.TmuxNewSessionParams{Name: name, CWD: dir, Input: input, Options: map[string]string{"status": "off"}}
 	// Open at the size it will have, or the first attach resizes tmux's 80x24

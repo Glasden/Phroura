@@ -1,35 +1,26 @@
 package app
 
 import (
-	"fmt"
 	"io/fs"
 	"reflect"
 	"testing"
 	"time"
 
-	"phroura/internal/proto"
 	"phroura/internal/ui/view"
 )
 
-func TestPickerDirectoriesAndRecent(t *testing.T) {
+func TestPickerDirectories(t *testing.T) {
 	f := &browseServer{dirs: map[string]fileTestList{"/home/u": {
 		fileTestInfo{name: "z", mode: fs.ModeDir}, fileTestInfo{name: "a", mode: fs.ModeDir},
 		fileTestInfo{name: ".hidden", mode: fs.ModeDir}, fileTestInfo{name: "file"},
 		fileTestInfo{name: "B", mode: fs.ModeSymlink},
 	}}, targetDirs: map[string]bool{"/home/u/B": true}}
 	a, p, _ := browseApp(t, f)
-	a.history = []proto.AgentSession{{CWD: "/z"}, {CWD: "/a"}, {CWD: "/z"}, {CWD: "relative"}, {CWD: ""}}
-	for i := range 10 {
-		a.history = append(a.history, proto.AgentSession{CWD: fmt.Sprintf("/b%d", i)})
-	}
 	a.do(view.Action{Kind: view.DoPickerGo})
 	picker := a.m.Picker
 	until(t, p.drain, func() bool { return picker.State != view.BrowseLoading })
 	if picker.State != view.BrowseLoaded || picker.Dir != "/home/u" || picker.Home != "/home/u" || !reflect.DeepEqual(picker.Dirs, []string{"a", "B", "z"}) {
 		t.Fatalf("picker=%+v", picker)
-	}
-	if len(picker.Recent) != 8 || picker.Recent[0] != (view.RecentDir{Dir: "/z", Sessions: 2}) || picker.Recent[1].Dir != "/a" {
-		t.Fatalf("recent=%+v", picker.Recent)
 	}
 }
 

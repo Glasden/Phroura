@@ -155,6 +155,7 @@ type Layout struct {
 	MenuMin        float32 // least width of a menu (§9)
 	FontPicker     float32 // width of the font picker's popover, at least its trigger's (§9)
 	NewSession     float32 // width of the new-session popover (§9.13)
+	DirPicker      float32 // width of the folder picker's dialog (§9.13)
 	StartPage      float32 // most width of the start page's column (§9.14)
 	HostSwitcher   float32 // width of the title bar's host list popover (§9.14)
 	PortPrompt     float32 // least width of the new port prompt (§9.11.6)
@@ -216,6 +217,7 @@ func layout() Layout {
 		MenuMin:              180,
 		FontPicker:           300,
 		NewSession:           320,
+		DirPicker:            520,
 		StartPage:            520,
 		HostSwitcher:         400,
 		PortPrompt:           340,

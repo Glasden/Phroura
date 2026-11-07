@@ -387,8 +387,8 @@ var screens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.PreviewSlow()} }},
-	// The left column's + open (§9.13): the shown session's project, the
-	// first agent on the projects' rows, a free ph- name.
+	// The left column's + open (§9.13): the shown session's project, its path,
+	// and the cards.
 	{name: "sessions-new", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, false)
@@ -396,8 +396,8 @@ var screens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.NewSessionDir(), tx.NewSessionRun(), tx.NewSessionShell(), tx.SessionNameLabel(),
-				tx.NewSessionCreate(), "atlas-web"}
+			return []string{tx.NewSessionDir(), tx.NewSessionOtherDir(), tx.NewSessionRun(), tx.NewSessionShell(),
+				"atlas-web", "/home/dev/atlas-web", "Claude Code", "Codex"}
 		}},
 	// Closing a session asks first (§9.13).
 	{name: "sessions-close", w: 1440, h: 900,

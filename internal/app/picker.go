@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -23,7 +22,6 @@ func (a *App) pickerGo(dir string) {
 	generation := a.pickerGeneration
 	picker.Dir, picker.Home = dir, a.serverHome
 	picker.State, picker.Skeleton, picker.Dirs = view.BrowseLoading, false, nil
-	picker.Recent = a.pickerRecent()
 	current := func() bool {
 		return !a.shutdown && a.m.Picker == picker && picker.Dir == dir && a.pickerGeneration == generation
 	}
@@ -60,27 +58,7 @@ func (a *App) pickerGo(dir string) {
 				return
 			}
 			picker.Dirs, picker.State = dirs, view.BrowseLoaded
-			picker.Home, picker.Recent = a.serverHome, a.pickerRecent()
+			picker.Home = a.serverHome
 		})
 	})
-}
-
-func (a *App) pickerRecent() []view.RecentDir {
-	counts := make(map[string]int)
-	for _, session := range a.history {
-		if serverPath(session.CWD) {
-			counts[path.Clean(session.CWD)]++
-		}
-	}
-	recent := make([]view.RecentDir, 0, len(counts))
-	for dir, n := range counts {
-		recent = append(recent, view.RecentDir{Dir: dir, Sessions: n})
-	}
-	slices.SortFunc(recent, func(a, b view.RecentDir) int {
-		if a.Sessions != b.Sessions {
-			return b.Sessions - a.Sessions
-		}
-		return strings.Compare(a.Dir, b.Dir)
-	})
-	return recent[:min(8, len(recent))]
 }

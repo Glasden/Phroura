@@ -111,33 +111,34 @@ func TestRenameSession(t *testing.T) {
 	}
 }
 
-// TestNewSessionPopover checks the left column's +: the popover starts in
-// the shown session's project with the first agent on the project rows
-// and a free ph- name, Enter makes it so, and the shell is a choice.
+// TestNewSessionPopover checks the new-session popover (§9.13): the first
+// card on the projects' rows takes the focus, and Enter or a click on a card
+// makes the session, with a name the app makes up.
 func TestNewSessionPopover(t *testing.T) {
 	tx := locales.In("en")
 	var got []Action
 	tt, m := formsModel(t, &got)
+	claude := tx.SidebarNewAgentSession("Claude Code")
 	newSession := func() {
 		t.Helper()
 		toggleNew(m, newFromSidebar)
 		tt.Frame()
 		tt.Frame()
-		if !tt.HasText(tx.NewSessionCreate()) || !tt.Focused(tx.SessionNameLabel()) {
-			t.Fatalf("popover %v, focused %v", tt.HasText(tx.NewSessionCreate()), tt.Focused(tx.SessionNameLabel()))
+		if !tt.HasText(tx.NewSessionRun()) || !tt.Focused(claude) {
+			t.Fatalf("popover %v, focused %v", tt.HasText(tx.NewSessionRun()), tt.Focused(claude))
 		}
 	}
 	newSession()
-	if m.forms.form.name != "ph-atlas-web-1" {
-		t.Errorf("name %q, want ph-atlas-web-1", m.forms.form.name)
+	if !tt.HasText("/home/dev/atlas-web") {
+		t.Errorf("the directory's path does not show: %q", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	want := Action{Kind: DoNewSession, Project: "atlas-web", Dir: "/home/dev/atlas-web", Agent: AgentClaude, Name: "ph-atlas-web-1"}
+	want := Action{Kind: DoNewSession, Project: "atlas-web", Dir: "/home/dev/atlas-web", Agent: AgentClaude}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("actions %v, want %v", got, want)
 	}
-	if tt.HasText(tx.NewSessionCreate()) {
+	if tt.HasText(tx.NewSessionRun()) {
 		t.Error("the popover stayed")
 	}
 
@@ -147,40 +148,129 @@ func TestNewSessionPopover(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click(tx.NewSessionCreate()); err != nil {
+	want.Agent = ""
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("actions %v, want %v", got, want)
+	}
+	if tt.HasText(tx.NewSessionRun()) {
+		t.Error("the popover stayed")
+	}
+
+	// The dropdown's choice is where the session starts.
+	got = nil
+	newSession()
+	m.forms.form.dir = "/home/dev/atlas-api"
+	tt.Frame()
+	if err := tt.Click("Codex"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if len(got) != 1 || got[0].Agent != "" || got[0].Kind != DoNewSession {
-		t.Errorf("actions %v, want a shell", got)
+	want = Action{Kind: DoNewSession, Project: "atlas-api", Dir: "/home/dev/atlas-api", Agent: AgentCodex}
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("actions %v, want %v", got, want)
 	}
 }
 
-// TestNewSessionForm checks what the popover makes of its fields without
-// drawing it: a directory typed, the name following the directory until
-// the user types one.
+// TestNewSessionCardKeys checks the arrows among the cards: Left and Right
+// along them, Up and Down from row to row, to the last card of a shorter row.
+func TestNewSessionCardKeys(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	tt, m := formsModel(t, &got)
+	toggleNew(m, newFromSidebar)
+	tt.Frame()
+	tt.Frame()
+	card := func(name string) string { return tx.SidebarNewAgentSession(name) }
+	claude, codex, pi, shell := card("Claude Code"), card("Codex"), card("pi"), tx.SidebarNewShellSession()
+	for i, step := range []struct {
+		key  ui.Key
+		want string
+	}{
+		{ui.KeyRight, codex},
+		{ui.KeyDown, shell},
+		{ui.KeyDown, shell},
+		{ui.KeyUp, claude},
+		{ui.KeyUp, claude},
+		{ui.KeyLeft, shell},
+		{ui.KeyLeft, pi},
+		{ui.KeyDown, shell},
+	} {
+		tt.Key(0, step.key)
+		tt.Frame()
+		tt.Frame()
+		if !tt.Focused(step.want) {
+			t.Fatalf("step %d: %q does not have the focus", i, step.want)
+		}
+	}
+	if len(got) != 0 {
+		t.Errorf("the arrows made %v", got)
+	}
+}
+
+// TestNewSessionForm checks what the popover makes of its directory without
+// drawing it: the project's name, the dropdown's choices.
 func TestNewSessionForm(t *testing.T) {
 	m := mainModel(t, "en", time.Now(), false)
-	f := newForm{dir: "/home/dev/atlas-api"}
-	if p := f.project(m); p != "atlas-api" {
-		t.Errorf("project %q", p)
-	}
-	f.dir, f.typed = otherDir, "~/src/new app/"
-	if p := f.project(m); p != "new app" || SessionName(p, m.taken) != "ph-new_app-1" {
-		t.Errorf("typed: project %q", p)
+	for _, tc := range []struct{ dir, project, name string }{
+		{"/home/dev/atlas-api", "atlas-api", "ph-atlas-api-1"},
+		{"~/src/new app", "new app", "ph-new_app-1"},
+		{"~", "~", "ph-home-1"},
+		// Not "~", the home directory's, as a trailing "/" trimmed made it.
+		{"/", "/", "ph-root-1"},
+	} {
+		f := newForm{dir: tc.dir}
+		p := f.project(m)
+		if p != tc.project {
+			t.Errorf("%s: project %q, want %q", tc.dir, p, tc.project)
+		}
+		if n := SessionName(p, m.taken); n != tc.name {
+			t.Errorf("%s: name %q, want %q", tc.dir, n, tc.name)
+		}
 	}
 	for dir, ok := range map[string]bool{"~": true, "~/x": true, "/srv/x": true, "x": false, "": false, "/a\nb": false} {
 		if validDir(dir) != ok {
 			t.Errorf("validDir(%q) = %v", dir, !ok)
 		}
 	}
-	opts := m.dirOptions(locales.In("en"))
-	values := make([]string, len(opts))
-	for i, o := range opts {
-		values[i] = o.Value
+	for dir, want := range map[string]string{
+		" /srv/x/ ": "/srv/x", "/": "/", "//srv//x/../y": "/srv/y", "~": "~", "~/": "~", "~/x/": "~/x", "~/x/..": "~", "x/": "x/", "": "",
+	} {
+		if got := cleanDir(dir); got != want {
+			t.Errorf("cleanDir(%q) = %q, want %q", dir, got, want)
+		}
 	}
-	if !slices.Equal(values, []string{"/home/dev/atlas-web", "/home/dev/atlas-api", "/home/dev/infra", "~", otherDir}) {
-		t.Errorf("directories %q", values)
+	for _, tc := range []struct{ dir, home, want string }{
+		{"~", "/home/dev", "/home/dev"},
+		{"~/x", "/home/dev", "/home/dev/x"},
+		{"~/x", "", "~/x"},
+		{"/srv", "/home/dev", "/srv"},
+	} {
+		if got := fromHome(tc.dir, tc.home); got != tc.want {
+			t.Errorf("fromHome(%q, %q) = %q, want %q", tc.dir, tc.home, got, tc.want)
+		}
+	}
+	opts := func(f *newForm) (values, labels []string) {
+		for _, o := range m.dirOptions(f) {
+			values, labels = append(values, o.Value), append(labels, o.Label)
+		}
+		return values, labels
+	}
+	projects := []string{"/home/dev/atlas-web", "/home/dev/atlas-api", "/home/dev/infra", "~"}
+	if v, _ := opts(&newForm{dir: "~"}); !slices.Equal(v, projects) {
+		t.Errorf("directories %q", v)
+	}
+	// One picked goes last, by its path where a project has its name; choosing
+	// another leaves it, and one chosen twice is one choice.
+	v, l := opts(&newForm{dir: "~", picked: "/srv/infra"})
+	if !slices.Equal(v, append(slices.Clone(projects), "/srv/infra")) || l[2] != "/home/dev/infra" || l[4] != "/srv/infra" {
+		t.Errorf("picked: %q, %q", v, l)
+	}
+	if v, _ := opts(&newForm{dir: "/home/dev/infra", picked: "/home/dev/infra"}); !slices.Equal(v, projects) {
+		t.Errorf("picked again: %q", v)
+	}
+	// A directory whose project went while the popover showed stays a choice.
+	if v, _ := opts(&newForm{dir: "/srv/gone"}); !slices.Equal(v, append(slices.Clone(projects), "/srv/gone")) {
+		t.Errorf("gone: %q", v)
 	}
 }
 
@@ -226,7 +316,7 @@ func TestNoTmux(t *testing.T) {
 	if err := tt.Click(tx.SidebarNoTmuxDisabled()); err == nil {
 		tt.Frame()
 	}
-	if tt.HasText(tx.NewSessionCreate()) || len(got) != 0 {
+	if tt.HasText(tx.NewSessionRun()) || len(got) != 0 {
 		t.Errorf("a disabled + opened the popover: %v", got)
 	}
 	if err := tt.RightClick("Paginate /orders"); err != nil {

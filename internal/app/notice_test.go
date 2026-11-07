@@ -57,7 +57,7 @@ func TestOperationFailureNotices(t *testing.T) {
 		action view.Action
 		want   view.NoticeText
 	}{
-		{"new", view.Action{Kind: view.DoNewSession, Name: "ph-test-3"}, view.NoticeNewFailed},
+		{"new", view.Action{Kind: view.DoNewSession, Project: "test", Dir: "/test"}, view.NoticeNewFailed},
 		{"close", view.Action{Kind: view.DoCloseSession, Session: "ph-test-1"}, view.NoticeCloseFailed},
 		{"rename", view.Action{Kind: view.DoRenameSession, Session: "ph-test-1", Name: "ph-test-2"}, view.NoticeRenameFailed},
 	} {
@@ -78,7 +78,6 @@ func TestOperationFailureNotices(t *testing.T) {
 		action view.Action
 		want   view.NoticeText
 	}{
-		{view.Action{Kind: view.DoNewSession, Name: "invalid.name"}, view.NoticeNewName},
 		{view.Action{Kind: view.DoRenameSession, Session: "old", Name: "invalid.name"}, view.NoticeRenameName},
 	} {
 		a.m.Notices = nil

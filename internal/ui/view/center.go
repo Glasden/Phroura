@@ -218,7 +218,7 @@ func (m *Model) followFocus(c *ui.Context) {
 // dialogOpen says that one of the window's dialogs is up, which a click on a
 // notification can come behind.
 func (m *Model) dialogOpen() bool {
-	return m.Closing || m.forms.closeOpen || m.forms.renameOpen || m.conn.details || m.conn.pass ||
+	return m.Closing || m.forms.closeOpen || m.forms.renameOpen || m.forms.pick.open || m.conn.details || m.conn.pass ||
 		m.palette.open || m.zoom.open
 }
 

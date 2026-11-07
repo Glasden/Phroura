@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"phroura/internal/proto"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/theme"
 	"phroura/internal/ui/uitest"
@@ -48,21 +49,31 @@ func TestQuickButtonsShellOrderAndUnknown(t *testing.T) {
 	}
 }
 
-func TestQuickSetsNewFormDefault(t *testing.T) {
+// TestQuickOrdersNewCards checks the new-session popover's cards: the projects'
+// rows in their order, then the rest, and the first on the rows offered first.
+func TestQuickOrdersNewCards(t *testing.T) {
+	tx := locales.In("en")
 	for _, tc := range []struct {
 		quick []string
-		want  int
+		kinds []string
+		first string
 	}{
-		{[]string{AgentCodex, AgentClaude}, 1},
-		{[]string{QuickShell, AgentClaude}, 3},
-		{[]string{"future", AgentClaude}, 0},
-		{[]string{"future"}, 3},
-		{[]string{}, 3},
+		{[]string{AgentCodex, AgentClaude}, []string{AgentCodex, AgentClaude, proto.AgentPi, QuickShell}, AgentCodex},
+		{[]string{QuickShell, AgentClaude}, []string{QuickShell, AgentClaude, AgentCodex, proto.AgentPi}, QuickShell},
+		{[]string{"future", AgentClaude}, []string{AgentClaude, AgentCodex, proto.AgentPi, QuickShell}, AgentClaude},
+		{[]string{"future"}, []string{AgentClaude, AgentCodex, proto.AgentPi, QuickShell}, QuickShell},
+		{[]string{}, []string{AgentClaude, AgentCodex, proto.AgentPi, QuickShell}, QuickShell},
 	} {
-		m := Model{Settings: Settings{Agents: DefaultAgents(), Quick: tc.quick}}
-		toggleNew(&m, newFromSidebar)
-		if m.forms.form.agent != tc.want {
-			t.Fatalf("quick %v selected agent index %d, want %d", tc.quick, m.forms.form.agent, tc.want)
+		s := Settings{Agents: DefaultAgents(), Quick: tc.quick}
+		var kinds []string
+		for _, e := range quickAll(&s, tx) {
+			kinds = append(kinds, e.Kind)
+		}
+		if !slices.Equal(kinds, tc.kinds) {
+			t.Errorf("quick %v: cards %v, want %v", tc.quick, kinds, tc.kinds)
+		}
+		if first := quickFirst(&s); first != tc.first {
+			t.Errorf("quick %v: first %q, want %q", tc.quick, first, tc.first)
 		}
 	}
 }

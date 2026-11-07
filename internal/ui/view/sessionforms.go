@@ -2,7 +2,6 @@ package view
 
 import (
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -18,8 +17,9 @@ import (
 )
 
 // sessionForms are what the user opens about sessions (§9.13): the
-// dialogs confirming a close and taking a new name, and the popover
-// choosing what a new session runs. They are the view's own state.
+// dialogs confirming a close and taking a new name, the popover making a
+// new session, and the folder picker it opens. They are the view's own
+// state.
 type sessionForms struct {
 	closeOpen  bool
 	closing    string
@@ -32,6 +32,7 @@ type sessionForms struct {
 	// and newWas whether it showed in the last frame.
 	newOpen, newWas [newFroms]bool
 	form            newForm
+	pick            dirPick
 }
 
 // newFrom is a button that opens the new-session popover.
@@ -46,46 +47,33 @@ const (
 
 // newForm is what the new-session popover holds while it shows.
 type newForm struct {
-	dir   string // a directory offered, or otherDir
-	typed string // the directory typed for otherDir
-	// agent is an index into Settings.Agents: len(Agents) runs the login
-	// shell alone.
-	agent int
-	name  string
-	// edited is set once the user typed the name: choosing another
-	// directory then keeps it. nameFor is the project name made it.
-	edited  bool
-	nameFor string
-	// was is dir in the last frame: choosing otherDir opens the picker.
-	was string
-	// picking shows the folder picker in the form's place (§9.13), in
-	// the folder Model.Picker is in.
-	picking bool
-	crumbs  crumbFold
-	// focus is what takes the focus in the next frame, as the picker
-	// opens or closes.
-	focus formFocus
+	dir string // where the session starts
+	// picked is the folder last chosen in the folder picker, which the
+	// dropdown offers beside the projects' until the popover closes.
+	picked string
 }
 
-// formFocus is an element of the new-session popover to give the focus.
-type formFocus int
+// dirPick is the folder picker (§9.13) from frame to frame: a dialog the
+// popover gives way to, and comes back from as it closes.
+type dirPick struct {
+	open   bool
+	from   newFrom // the button the popover opened from
+	crumbs crumbFold
+	// path is the path field, and pathFor the folder it last followed: the
+	// field shows where the picker is until the user types.
+	path, pathFor string
+	// follow gives the focus to the new folder's rows as they come, when the
+	// keys took the user there: the row that had it is gone. focusPath gives it
+	// to the path field: a click leaves no focus to see, for Enter to go on
+	// from unseen.
+	follow, focusPath bool
+}
 
+// newCardColumns is how many cards the new-session popover has in a row,
+// and pickRows how many subfolders the folder picker shows at once.
 const (
-	focusNone  formFocus = iota
-	focusName            // the session's name
-	focusTyped           // the directory typed
-	focusBack            // the picker's Back
-)
-
-// otherDir is the new-session popover's choice of another directory:
-// chosen in the folder picker, or typed.
-const otherDir = "\x00other"
-
-// pickRows is how many subfolders the folder picker shows at once, and
-// maxRecent how many recent projects' folders.
-const (
-	pickRows  = 6
-	maxRecent = 3
+	newCardColumns = 3
+	pickRows       = 9
 )
 
 func askClose(m *Model, name string) {
@@ -97,31 +85,17 @@ func askRename(m *Model, name string) {
 }
 
 // toggleNew opens the new-session popover from from, or closes it: in the
-// shown session's project, running the first agent shown on the projects'
-// rows.
+// shown session's project.
 func toggleNew(m *Model, from newFrom) {
 	if m.forms.newOpen[from] {
 		m.forms.newOpen[from] = false
-		m.forms.form.picking, m.Picker = false, nil
 		return
 	}
-	m.Picker = nil
-	f := newForm{dir: "~", agent: len(m.Settings.Agents)}
+	f := newForm{dir: "~"}
 	if g, ok := m.groupOf(m.Shown); ok && g.Dir != "" {
 		f.dir = g.Dir
 	} else if len(m.Groups) > 0 && m.Groups[0].Dir != "" {
 		f.dir = m.Groups[0].Dir
-	}
-	f.was = f.dir
-	for _, kind := range m.Settings.Quick {
-		if kind == QuickShell {
-			break
-		}
-		i := slices.IndexFunc(m.Settings.Agents, func(a Agent) bool { return a.Kind == kind })
-		if i >= 0 {
-			f.agent = i
-			break
-		}
 	}
 	m.forms.form = f
 	m.forms.newOpen = [newFroms]bool{}
@@ -187,232 +161,279 @@ func sessionDialogs(c *ui.Context, t *theme.Tokens, m *Model) {
 		}
 		return in
 	})
+	dirPickerDialog(c, t, m)
 }
 
 // newSessionPopover builds the new-session popover (§9.13) below anchor
-// while it shows from from: the project's directory, what to run, and the
-// name, made up until the user types one. Choose folder… puts the folder
-// picker in the form's place.
+// while it shows from from: the directory, and a card for each thing a
+// session can run, a click on which makes it. The user opened it (§8 rule
+// 6): the first card on the projects' rows takes the focus, so that Enter
+// makes the session as it stands.
 func newSessionPopover(c *ui.Context, t *theme.Tokens, m *Model, anchor ui.Element, from newFrom) {
-	f := &m.forms.form
 	open := &m.forms.newOpen[from]
 	opening := *open && !m.forms.newWas[from]
-	var nameIn, typedIn, back ui.Element
+	var first ui.Element
 	widget.Popover(c, anchor, open, func(panel ui.Element) {
-		panel.Width(t.Layout.NewSession)
-		if f.picking {
-			panel.Padding(theme.Space(2)).Children(func() {
-				back = dirPicker(c, t, m, f)
-			})
-			return
-		}
-		panel.Padding(theme.Space(4)).Children(func() {
-			ui.Column(c.Key("form")).Gap(theme.Space(3)).Children(func() {
-				nameIn, typedIn = newSessionForm(c, t, m, f, open)
+		panel.Width(t.Layout.NewSession).Padding(theme.Space(4)).Children(func() {
+			ui.Column(c).Gap(theme.Space(3)).Children(func() {
+				first = newSessionForm(c, t, m, from)
 			})
 		})
 	})
-	switch {
-	case !*open:
-		if f.picking && m.forms.newWas[from] {
-			// Closed while picking: the picker goes with it.
-			f.picking, m.Picker = false, nil
-		}
-	case opening || f.focus == focusName:
-		// The user opened it (§8 rule 6): Enter makes the session as it
-		// stands.
-		focusOn(f, nameIn)
-	case f.focus == focusTyped:
-		focusOn(f, typedIn)
-	case f.focus == focusBack:
-		focusOn(f, back)
+	if opening && *open && first.Valid() {
+		first.Focus()
 	}
 	m.forms.newWas[from] = *open
 }
 
-// newSessionForm builds the new-session popover's form, and returns the
-// name's input and the typed directory's, if it shows.
-func newSessionForm(c *ui.Context, t *theme.Tokens, m *Model, f *newForm, open *bool) (nameIn, typedIn ui.Element) {
+// newSessionForm builds the new-session popover's content, and returns the
+// card to give the focus to.
+func newSessionForm(c *ui.Context, t *theme.Tokens, m *Model, from newFrom) ui.Element {
 	tx := locales.In(c.Locale())
+	f := &m.forms.form
 	text(c, tx.SidebarNewSession(), t.Type.Body, t.Color.Text).FontWeight(theme.Semibold)
-	dirOK := true
-	formField(c, t, tx.NewSessionDir(), func() {
-		widget.Select(c, &f.dir, m.dirOptions(tx)).Label(tx.NewSessionDir())
-		if f.dir == otherDir && f.was != otherDir {
-			startPick(m, f, false)
-			c.Invalidate()
-		}
-		f.was = f.dir
-		if f.dir != otherDir {
-			return
-		}
-		// The folder chosen, or typed where the picker cannot list one,
-		// as on a server without SFTP.
-		ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				typedIn = textField(c, t, &f.typed, tx.NewSessionDir(), "~/project", true)
-			})
-			if widget.IconButton(c, icons.FolderOpen, tx.PickerTitle()).Shrink(0).Clicked() {
-				startPick(m, f, true)
+	ui.Column(c).Gap(theme.Space(1.5)).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Children(func() {
+			fieldName(c, t, tx.NewSessionDir())
+			grow(c)
+			if widget.Button(c, widget.Ghost, tx.NewSessionOtherDir(), widget.Compact(), widget.Icon(icons.FolderOpen)).
+				Shrink(0).Clicked() {
+				startPick(m, from)
 				c.Invalidate()
 			}
 		})
-		dirOK = validDir(f.typed)
-		if f.typed != "" && !dirOK {
-			hint(c, t, tx.NewSessionDirInvalid())
+		widget.Select(c, &f.dir, m.dirOptions(f)).Label(tx.NewSessionDir())
+		// A click on a card makes the session, with nothing to confirm after
+		// it: the path says where, which a project's name may not.
+		where := textsafe.MiddlePath(f.dir, 40)
+		line := mono(c, t, where, t.Type.Caption, t.Color.TextMuted)
+		if where != f.dir {
+			line.Tooltip(textsafe.Line(f.dir, 0))
 		}
 	})
+	var first ui.Element
 	formField(c, t, tx.NewSessionRun(), func() {
-		labels := make([]string, 0, len(m.Settings.Agents)+1)
-		for _, a := range m.Settings.Agents {
-			labels = append(labels, a.Name)
-		}
-		widget.Segmented(c, &f.agent, append(labels, tx.NewSessionShell())).Label(tx.NewSessionRun())
+		first = newCards(c, t, m, from)
 	})
-	project := f.project(m)
-	if !f.edited && f.nameFor != project {
-		f.name, f.nameFor = SessionName(project, m.taken), project
-	}
-	problem := ""
-	switch {
-	case !proto.ValidSessionName(f.name):
-		problem = tx.SessionNameInvalid(proto.MaxSessionNameLen)
-	case m.taken(f.name):
-		problem = tx.SessionNameTaken()
-	}
-	formField(c, t, tx.SessionNameLabel(), func() {
-		nameIn = textField(c, t, &f.name, tx.SessionNameLabel(), "", true)
-		if nameIn.Changed() {
-			f.edited = true
-		}
-		hint(c, t, problem)
-	})
-	ready := problem == "" && dirOK && (f.dir != otherDir || f.typed != "")
-	var cancel, create ui.Element
-	widget.DialogActions(c, func() {
-		cancel = widget.Button(c, widget.Secondary, tx.DialogCancel())
-		create = widget.Button(c, widget.Primary, tx.NewSessionCreate(), widget.Disabled(!ready))
-	})
-	if cancel.Clicked() {
-		*open = false
-	}
-	if ready && (create.Clicked() || nameIn.Submitted()) {
-		*open = false
-		dir := f.dir
-		if dir == otherDir {
-			dir = strings.TrimSpace(f.typed)
-		}
-		agent := ""
-		if f.agent < len(m.Settings.Agents) {
-			agent = m.Settings.Agents[f.agent].Kind
-		}
-		m.do(Action{Kind: DoNewSession, Project: project, Dir: dir, Agent: agent, Name: f.name})
-	}
-	return nameIn, typedIn
+	return first
 }
 
-// focusOn gives e the focus the form asked for, once it is built: the
-// frame that asks may still show the other side of the popover.
-func focusOn(f *newForm, e ui.Element) {
-	if e.Valid() {
-		e.Focus()
-		f.focus = focusNone
-	}
-}
-
-// startPick puts the folder picker in the form's place, in the home
-// directory; at, the typed directory, when it is an absolute path.
-func startPick(m *Model, f *newForm, at bool) {
-	f.picking, f.focus, f.crumbs = true, focusBack, crumbFold{}
-	m.Picker = nil
-	dir := ""
-	if typed := strings.TrimSpace(f.typed); at && path.IsAbs(typed) && proto.ValidInputLine(typed) {
-		dir = path.Clean(typed)
-	}
-	m.do(Action{Kind: DoPickerGo, Path: dir})
-}
-
-// stopPick puts the form back in the picker's place, giving focus the
-// focus.
-func stopPick(m *Model, f *newForm, focus formFocus) {
-	f.picking, f.focus = false, focus
-	m.Picker = nil
-}
-
-// dirPicker builds the folder picker (§9.13): Back and the folder's path
-// from "~", the recent projects' folders, the folder's subfolders, and
-// Create here, which puts the folder in the form. A click on a folder
-// goes into it. It returns Back.
-func dirPicker(c *ui.Context, t *theme.Tokens, m *Model, f *newForm) ui.Element {
+// newCards builds the cards of what a session can run, in the order of the
+// projects' rows, and returns the first card on them. They are one stop of
+// Tab: Left and Right go along them, Up and Down from row to row.
+func newCards(c *ui.Context, t *theme.Tokens, m *Model, from newFrom) ui.Element {
 	tx := locales.In(c.Locale())
+	f := &m.forms.form
+	entries := quickAll(&m.Settings, tx)
+	first := quickFirst(&m.Settings)
+	grid := ui.Grid(c).Columns(newCardColumns).Gap(theme.Space(2)).FocusGroup(ui.Horizontal).Label(tx.NewSessionRun())
+	down, up := grid.Shortcut(0, ui.KeyDown), grid.Shortcut(0, ui.KeyUp)
+	cards := make([]ui.Element, len(entries))
+	var chosen ui.Element
+	at := -1
+	grid.Children(func() {
+		for i, e := range entries {
+			cards[i] = newCard(c.Key("card-"+e.Kind), t, e, tx)
+			if cards[i].Focused() {
+				at = i
+			}
+			if e.Kind == first {
+				chosen = cards[i]
+			}
+			if cards[i].Clicked() {
+				m.forms.newOpen[from] = false
+				m.do(Action{Kind: DoNewSession, Project: f.project(m), Dir: f.dir, Agent: e.agent()})
+			}
+		}
+	})
+	switch {
+	case at < 0:
+	case down && at/newCardColumns < (len(cards)-1)/newCardColumns:
+		cards[min(at+newCardColumns, len(cards)-1)].Focus()
+	case up && at >= newCardColumns:
+		cards[at-newCardColumns].Focus()
+	}
+	return chosen
+}
+
+// newCard builds a card of the new-session popover: e's mark and name, on a
+// tint of its own instead of an outline (§9.13), deeper under the pointer or
+// the keyboard's focus.
+func newCard(c *ui.Context, t *theme.Tokens, e quickEntry, tx locales.Messages) ui.Element {
+	card := ui.ButtonBase(c).Column().Height(theme.Space(16)).MinWidth(0).Padding(0, theme.Space(1)).Gap(theme.Space(2)).
+		Radius(t.Radius.Md).AlignItems(ui.Center).Justify(ui.Center).
+		Label(e.newSessionLabel(tx)).Transition(t.Motion.Colors())
+	pressed := card.Pressed()
+	bg, scale := t.Color.StateHover, float32(1)
+	if pressed || card.Hovered() || card.FocusVisible() {
+		bg = t.Color.StateActive
+	}
+	if pressed {
+		scale = t.Motion.PressScale
+	}
+	card.Background(bg).AnimatePose(ui.Pose{Scale: scale}, ui.Animation{Duration: t.Motion.Fast.Duration, Ease: t.Motion.Fast.Ease})
+	return card.Children(func() {
+		icon(c, e.Icon, t.Icon.Large, t.Color.Text)
+		text(c, e.Name, t.Type.Small, t.Color.Text).Shrink(1).MinWidth(0)
+	})
+}
+
+// startPick closes the popover for the folder picker, which opens beside
+// the form's directory.
+func startPick(m *Model, from newFrom) {
+	m.forms.newOpen[from] = false
+	m.forms.pick = dirPick{open: true, from: from}
+	m.Picker = nil
+	m.do(Action{Kind: DoPickerGo, Path: pickStart(m, m.forms.form.dir)})
+}
+
+// pickStart is where the folder picker opens for a form in dir: its parent,
+// where a new project most often is beside it; the home directory, "" to the
+// app, for dir itself being it or not a path from "/".
+func pickStart(m *Model, dir string) string {
+	if !path.IsAbs(dir) {
+		return ""
+	}
+	for _, g := range m.Groups {
+		if g.Dir == dir && g.Project == "~" {
+			return ""
+		}
+	}
+	return path.Dir(dir)
+}
+
+// dirPickerDialog builds the folder picker (§9.13) while it shows: the
+// folder's path from "/", its subfolders, a click on one going into it, and
+// the path field, which takes a folder the list cannot show or list at all,
+// as on a server without SFTP. Enter there goes to the path typed, and chooses
+// it once the picker is there. The popover comes back as the dialog closes, in
+// whatever way, with the folder chosen if one was.
+func dirPickerDialog(c *ui.Context, t *theme.Tokens, m *Model) {
+	s := &m.forms.pick
+	was := s.open
 	p := m.Picker
-	goTo := func(dir string) { m.do(Action{Kind: DoPickerGo, Path: dir}) }
-	var back, here ui.Element
-	ui.Column(c.Key("picker")).Gap(theme.Space(1.5)).Children(func() {
-		ui.Row(c).Gap(theme.Space(.5)).Padding(0, theme.Space(.5)).AlignItems(ui.Center).Children(func() {
-			back = widget.IconButton(c, icons.ArrowLeft, tx.PickerBack(), widget.Compact()).Shrink(0)
+	var in, first ui.Element
+	panel := widget.Dialog(c, &s.open, locales.In(c.Locale()).PickerTitle(), func() ui.Element {
+		in, first = dirPickerContent(c, t, m, s, p)
+		return in
+	})
+	if panel.Valid() {
+		panel.Width(t.Layout.DirPicker)
+	}
+	switch {
+	case !in.Valid():
+	case s.focusPath:
+		s.follow, s.focusPath = false, false
+		in.Focus()
+	case in.Focused():
+		// The user went on to type: the rows do not take the focus from them.
+		s.follow = false
+	case s.follow && p != nil && p.State != BrowseLoading:
+		s.follow = false
+		if first.Valid() {
+			first.Focus()
+		} else {
+			in.Focus()
+		}
+	}
+	if was && !s.open {
+		m.Picker = nil
+		m.forms.newOpen[s.from] = true
+		c.Invalidate()
+	}
+}
+
+// dirPickerContent builds the folder picker's content, and returns its path
+// field and its first subfolder's row.
+func dirPickerContent(c *ui.Context, t *theme.Tokens, m *Model, s *dirPick, p *DirPicker) (in, first ui.Element) {
+	tx := locales.In(c.Locale())
+	goTo := func(dir string, keys bool) {
+		s.follow, s.focusPath = keys, !keys
+		m.do(Action{Kind: DoPickerGo, Path: dir})
+	}
+	if p != nil && s.pathFor != p.Dir {
+		s.pathFor, s.path = p.Dir, p.Dir
+	}
+	ui.Column(c).Shrink(1).MinHeight(0).Radius(t.Radius.Md).Background(t.Color.Raised).Border(1, t.Color.Border).Clip().Children(func() {
+		ui.Row(c).Height(theme.Space(9)).Shrink(0).Padding(0, theme.Space(1)).AlignItems(ui.Center).
+			BorderWidth(0, 0, 1, 0).BorderColor(t.Color.Hairline).Children(func() {
 			if p != nil && p.Dir != "" {
-				crumbBar(c, t, pathCrumbs(p.Home, p.Dir), &f.crumbs, goTo)
-			} else {
-				ui.Box(c).Height(t.Height.Compact + 2*t.Focus.Room()).Grow(1)
+				crumbBar(c, t, appendCrumbs([]crumb{{label: "/", path: "/"}}, "/", p.Dir), &s.crumbs, func(dir string) {
+					goTo(dir, false)
+				})
 			}
 		})
-		if p != nil && len(p.Recent) > 0 {
-			text(c, tx.PickerRecent(), t.Type.Caption, t.Color.TextMuted).Padding(theme.Space(1), theme.Space(2), 0)
-			ui.Column(c).Gap(theme.Space(.25)).Children(func() {
-				for _, r := range p.Recent[:min(len(p.Recent), maxRecent)] {
-					if pickRow(c.Key("r-"+r.Dir), t, icons.History, textsafe.MiddlePath(tilde(p.Home, r.Dir), 48), true,
-						r.Sessions, false).Clicked() {
-						goTo(r.Dir)
-					}
-				}
-			})
-			ui.Box(c).Height(1).Shrink(0).Margin(theme.Space(1), theme.Space(1.5)).Background(t.Color.Hairline)
-		}
 		key := ""
 		if p != nil {
 			key = p.Dir
 		}
 		// A scroll of its own for each folder, which starts at the top.
-		ui.Scroll(c.Key("dirs-" + key)).Height(pickRows * pickRowHeight).Shrink(0).Children(func() {
-			ui.Column(c).Gap(theme.Space(.25)).Children(func() {
-				pickDirs(c, t, p, goTo)
+		ui.Scroll(c.Key("dirs-" + key)).Height(pickRows*pickRowHeight + 2*theme.Space(1)).Shrink(1).MinHeight(0).Children(func() {
+			rows := ui.Column(c).Padding(theme.Space(1)).Gap(theme.Space(.25)).FocusGroup(ui.Vertical)
+			if rows.Shortcut(0, ui.KeyBackspace) && p != nil && p.Dir != "/" && p.Dir != "" {
+				goTo(path.Dir(p.Dir), true)
+			}
+			rows.Children(func() {
+				first = pickDirs(c, t, p, goTo)
 			})
 		})
-		ui.Row(c).Margin(theme.Space(.5), 0, 0, 0).Padding(theme.Space(2), theme.Space(1), 0, theme.Space(1)).
-			Gap(theme.Space(2)).AlignItems(ui.Center).BorderWidth(1, 0, 0, 0).BorderColor(t.Color.Hairline).Children(func() {
-			where := ""
-			if p != nil {
-				where = textsafe.MiddlePath(tilde(p.Home, p.Dir), 48)
-			}
-			mono(c, t, where, t.Type.Caption, t.Color.TextMuted).Grow(1).Shrink(1).MinWidth(0)
-			ok := p != nil && p.State == BrowseLoaded && validDir(p.Dir)
-			here = widget.Button(c, widget.Primary, tx.PickerHere(), widget.Disabled(!ok)).Shrink(0)
-			if ok && here.Clicked() {
-				f.dir, f.was, f.typed = otherDir, otherDir, p.Dir
-				stopPick(m, f, focusName)
-				c.Invalidate()
-			}
-		})
 	})
-	if back.Clicked() {
-		stopPick(m, f, focusTyped)
-		c.Invalidate()
+	dir := cleanDir(s.path)
+	home := ""
+	if p != nil {
+		home = p.Home
+		dir = fromHome(dir, home)
 	}
-	return back
+	valid := validDir(dir)
+	// The folder the picker is in only once it listed it, or never can: what
+	// it could not list for another reason is not to be started in. One typed
+	// is the user's word for it, as tmux.newSession checks it.
+	ready := valid && (p == nil || dir != p.Dir || p.State == BrowseLoaded || p.State == BrowseNoSFTP)
+	var cancel, choose ui.Element
+	ui.Row(c).Shrink(0).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+			in = textField(c, t, &s.path, tx.PickerPath(), "/", true)
+		})
+		cancel = widget.Button(c, widget.Secondary, tx.DialogCancel()).Shrink(0)
+		choose = widget.Button(c, widget.Primary, tx.PickerHere(), widget.Disabled(!ready)).Shrink(0)
+	})
+	if s.path != "" && !valid {
+		hint(c, t, tx.NewSessionDirInvalid())
+	}
+	pick := func() {
+		f := &m.forms.form
+		f.dir, f.picked = dir, dir
+		s.open = false
+	}
+	switch {
+	case cancel.Clicked():
+		s.open = false
+	case choose.Clicked() && ready:
+		pick()
+	case in.Submitted() && ready:
+		if p != nil && dir != p.Dir && path.IsAbs(dir) {
+			s.follow = false
+			m.do(Action{Kind: DoPickerGo, Path: dir})
+		} else {
+			pick()
+		}
+	}
+	return in, first
 }
 
 // pickRowHeight is a row's height in the folder picker.
 var pickRowHeight = theme.Space(7.5)
 
 // pickDirs builds the picker's subfolders, or why it lists none: nothing
-// while they load, for the first 300 ms, then a skeleton.
-func pickDirs(c *ui.Context, t *theme.Tokens, p *DirPicker, goTo func(string)) {
+// while they load, for the first 300 ms, then a skeleton. It returns the first
+// subfolder's row.
+func pickDirs(c *ui.Context, t *theme.Tokens, p *DirPicker, goTo func(dir string, keys bool)) ui.Element {
 	tx := locales.In(c.Locale())
 	if p == nil {
 		// The app makes the picker as it starts.
-		return
+		return ui.Element{}
 	}
+	var first ui.Element
 	switch p.State {
 	case BrowseLoading:
 		if p.Skeleton {
@@ -429,9 +450,13 @@ func pickDirs(c *ui.Context, t *theme.Tokens, p *DirPicker, goTo func(string)) {
 		if len(p.Dirs) == 0 {
 			pickNote(c, t, icons.Folder, tx.PickerNoFolders(), "", nil)
 		}
-		for _, name := range p.Dirs {
-			if pickRow(c.Key("d-"+name), t, icons.Folder, textsafe.Line(name, 120), false, 0, true).Clicked() {
-				goTo(path.Join(p.Dir, name))
+		for i, name := range p.Dirs {
+			row := pickRow(c.Key("d-"+name), t, textsafe.Line(name, 120))
+			if i == 0 {
+				first = row
+			}
+			if row.Clicked() {
+				goTo(path.Join(p.Dir, name), row.FocusVisible())
 			}
 		}
 	case BrowseNoPermission:
@@ -439,34 +464,26 @@ func pickDirs(c *ui.Context, t *theme.Tokens, p *DirPicker, goTo func(string)) {
 	case BrowseNotFound:
 		pickNote(c, t, icons.FolderSearch, tx.BrowseNotFound(), "", nil)
 	case BrowseNoSFTP:
-		pickNote(c, t, icons.Info, tx.FileNoSFTP(), "", nil)
+		pickNote(c, t, icons.Info, tx.PickerNoSFTP(), "", nil)
 	default:
-		pickNote(c, t, icons.TriangleAlert, tx.BrowseFailed(), tx.FileRetry(), func() { goTo(p.Dir) })
+		pickNote(c, t, icons.TriangleAlert, tx.BrowseFailed(), tx.FileRetry(), func() { goTo(p.Dir, false) })
 	}
+	return first
 }
 
-// pickRow builds a row of the folder picker: an icon, the folder's name,
-// or its path in the monospace font (monoLabel); a recent one's sessions,
-// and an arrow while the pointer or the focus is on a subfolder's.
-func pickRow(c *ui.Context, t *theme.Tokens, n icons.Name, label string, monoLabel bool, sessions int, arrow bool) ui.Element {
-	tx := locales.In(c.Locale())
+// pickRow builds a subfolder's row in the folder picker: an icon, its name,
+// and an arrow while the pointer or the focus is on it.
+func pickRow(c *ui.Context, t *theme.Tokens, name string) ui.Element {
 	row := ui.ButtonBase(c).Height(pickRowHeight).Shrink(0).Padding(0, theme.Space(2.5)).Gap(theme.Space(2.5)).
-		Radius(t.Radius.Md).AlignItems(ui.Center).Label(label).Transition(t.Motion.Colors())
+		Radius(t.Radius.Md).AlignItems(ui.Center).Label(name).Transition(t.Motion.Colors())
 	on := row.Hovered() || row.FocusVisible()
 	if on {
 		row.Background(t.Color.StateHover)
 	}
 	row.Children(func() {
-		icon(c, n, t.Icon.Small, t.Color.TextMuted)
-		if monoLabel {
-			mono(c, t, label, t.Type.Small, t.Color.Text).Grow(1).Shrink(1).MinWidth(0)
-		} else {
-			text(c, label, t.Type.Body, t.Color.Text).Grow(1).Shrink(1).MinWidth(0)
-		}
-		if sessions > 0 {
-			text(c, tx.PickerSessions(sessions), t.Type.Caption, t.Color.TextMuted).Shrink(0)
-		}
-		if arrow && on {
+		icon(c, icons.Folder, t.Icon.Small, t.Color.TextMuted)
+		text(c, name, t.Type.Body, t.Color.Text).Grow(1).Shrink(1).MinWidth(0)
+		if on {
 			icon(c, icons.ChevronRight, t.Icon.Small, t.Color.TextMuted)
 		}
 	})
@@ -486,49 +503,86 @@ func pickNote(c *ui.Context, t *theme.Tokens, n icons.Name, s, action string, do
 	})
 }
 
-// dirOptions are the directories a new session can start in: the
-// projects', then the home directory, then one chosen in the folder picker
-// or typed.
-func (m *Model) dirOptions(tx locales.Messages) []widget.Option[string] {
+// dirOptions are the directories a new session can start in: the projects',
+// then the home directory, then the one chosen in the folder picker.
+func (m *Model) dirOptions(f *newForm) []widget.Option[string] {
+	type place struct{ dir, project string }
+	var places []place
 	names := map[string]int{}
-	for _, g := range m.Groups {
-		names[g.Project]++
+	seen := map[string]bool{}
+	add := func(dir, project string) {
+		if dir != "" && !seen[dir] {
+			seen[dir] = true
+			names[project]++
+			places = append(places, place{dir, project})
+		}
 	}
-	var opts []widget.Option[string]
 	home := false
 	for _, g := range m.Groups {
-		if g.Dir == "" {
-			continue
-		}
-		label := textsafe.Line(g.Project, 64)
-		if names[g.Project] > 1 {
-			// Two projects of one name: their directories tell them apart.
-			label = textsafe.Line(g.Dir, 80)
-		}
-		home = home || g.Project == "~"
-		opts = append(opts, widget.Option[string]{Value: g.Dir, Label: label})
+		add(g.Dir, g.Project)
+		home = home || g.Dir != "" && g.Project == "~"
 	}
 	if !home {
-		opts = append(opts, widget.Option[string]{Value: "~", Label: "~"})
+		add("~", "~")
 	}
-	return append(opts, widget.Option[string]{Value: otherDir, Label: tx.NewSessionOtherDir()})
+	add(f.picked, dirProject(f.picked))
+	// Its project may have gone while the popover showed.
+	add(f.dir, dirProject(f.dir))
+	opts := make([]widget.Option[string], len(places))
+	for i, pl := range places {
+		label := textsafe.Line(pl.project, 64)
+		if names[pl.project] > 1 {
+			// Two projects of one name: their directories tell them apart.
+			label = textsafe.Line(pl.dir, 80)
+		}
+		opts[i] = widget.Option[string]{Value: pl.dir, Label: label}
+	}
+	return opts
 }
 
 // project is the name of the project the form's directory is.
 func (f *newForm) project(m *Model) string {
-	dir := f.dir
-	if dir == otherDir {
-		dir = strings.TrimRight(strings.TrimSpace(f.typed), "/")
-	}
 	for _, g := range m.Groups {
-		if g.Dir == dir {
+		if g.Dir == f.dir {
 			return g.Project
 		}
 	}
+	return dirProject(f.dir)
+}
+
+// dirProject is the name of the project in dir, which no group has.
+func dirProject(dir string) string {
 	if dir == "" || dir == "~" {
 		return "~"
 	}
 	return path.Base(dir)
+}
+
+// cleanDir tidies a directory as typed: no spaces around it, no trailing "/"
+// or "..", with or without "~" in front.
+func cleanDir(dir string) string {
+	dir = strings.TrimSpace(dir)
+	switch {
+	case dir == "":
+		return ""
+	case dir == "~" || strings.HasPrefix(dir, "~/"):
+		if rest := path.Clean(dir[1:] + "/"); rest != "/" {
+			return "~" + rest
+		}
+		return "~"
+	case path.IsAbs(dir):
+		return path.Clean(dir)
+	}
+	return dir
+}
+
+// fromHome writes dir, cleaned, from "/" where it starts from "~" and home is
+// known.
+func fromHome(dir, home string) string {
+	if home != "" && (dir == "~" || strings.HasPrefix(dir, "~/")) {
+		return path.Join(home, dir[1:])
+	}
+	return dir
 }
 
 // validDir reports whether dir may be where a new session starts, as
@@ -552,7 +606,11 @@ func SessionName(project string, taken func(name string) bool) string {
 		b.WriteRune(r)
 	}
 	p := strings.Trim(b.String(), "_")
-	if p == "" {
+	switch {
+	case p != "":
+	case project == "/":
+		p = "root"
+	default:
 		p = "home"
 	}
 	for n := 1; ; n++ {
@@ -570,9 +628,14 @@ func SessionName(project string, taken func(name string) bool) string {
 // formField lays out a popover's field: its name above it.
 func formField(c *ui.Context, t *theme.Tokens, name string, control func()) {
 	ui.Column(c).Gap(theme.Space(1.5)).Children(func() {
-		text(c, name, t.Type.Caption, t.Color.TextMuted).FontWeight(theme.Medium)
+		fieldName(c, t, name)
 		control()
 	})
+}
+
+// fieldName is the name of a popover's field.
+func fieldName(c *ui.Context, t *theme.Tokens, name string) ui.Element {
+	return text(c, name, t.Type.Caption, t.Color.TextMuted).FontWeight(theme.Medium)
 }
 
 // textField is a one-line field Height.Field high, in the monospace font

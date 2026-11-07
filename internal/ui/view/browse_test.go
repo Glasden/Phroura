@@ -117,16 +117,13 @@ func sheetModel(t testing.TB, l lang, now time.Time, bs ...*Browse) *Model {
 	return m
 }
 
-// pickerModel is the main window with the new-session popover choosing a
-// folder in ~/work.
+// pickerModel is the main window with the folder picker in ~/work.
 func pickerModel(t testing.TB, l lang, now time.Time) *Model {
 	m := mainModel(t, l, now, false)
-	m.forms.newOpen[newFromSidebar] = true
-	m.forms.newWas[newFromSidebar] = true
-	m.forms.form = newForm{dir: otherDir, was: otherDir, picking: true}
+	m.forms.form = newForm{dir: "/home/dev/atlas-web"}
+	m.forms.pick = dirPick{open: true, from: newFromSidebar}
 	m.Picker = &DirPicker{Home: "/home/dev", Dir: "/home/dev/work", State: BrowseLoaded,
-		Dirs:   []string{"billing-svc", "landing-2026", "scratch"},
-		Recent: []RecentDir{{Dir: "/home/dev/atlas-web", Sessions: 3}, {Dir: "/home/dev/infra"}}}
+		Dirs: []string{"billing-svc", "landing-2026", "scratch"}}
 	return m
 }
 
@@ -208,18 +205,17 @@ var browseScreens = []screen{
 	{name: "browse-picker", w: 1440, h: 900,
 		model: pickerModel,
 		want: func(tx locales.Messages) []string {
-			return []string{tx.PickerRecent(), tx.PickerSessions(3), "billing-svc", "~/work", tx.PickerHere(), tx.PickerBack()}
+			return []string{tx.PickerTitle(), "home", "dev", "work", "billing-svc", tx.PickerHere(), tx.DialogCancel()}
 		}},
 	{name: "browse-picked", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
-			m := pickerModel(t, l, now)
-			m.Picker = nil
-			m.forms.form.picking, m.forms.form.typed = false, "/home/dev/work/landing-2026"
+			m := mainModel(t, l, now, false)
+			m.forms.newOpen[newFromSidebar] = true
+			m.forms.form = newForm{dir: "/home/dev/work/landing-2026", picked: "/home/dev/work/landing-2026"}
 			return m
 		},
 		want: func(tx locales.Messages) []string {
-			// The fields' values are no labels: the picture shows them.
-			return []string{tx.NewSessionOtherDir(), tx.PickerTitle(), tx.NewSessionCreate()}
+			return []string{tx.NewSessionOtherDir(), "landing-2026", "/home/dev/work/landing-2026"}
 		}},
 }
 
@@ -1029,120 +1025,341 @@ func TestBrowseProjectButton(t *testing.T) {
 	}
 }
 
-// TestDirPicker checks Choose folder… in the new-session popover (§9.13):
-// the picker asks for the home directory, goes into folders and recent
-// projects, and Create here and Back return to the form.
+// pickerApp makes m.Do start listing a folder as the app does, there and then:
+// the view then knows the old rows are going in the frame it asks.
+func pickerApp(m *Model, got *[]Action) {
+	m.Do = func(a Action) {
+		*got = append(*got, a)
+		if a.Kind == DoPickerGo && m.Picker != nil {
+			m.Picker.Dir, m.Picker.State, m.Picker.Dirs = a.Path, BrowseLoading, nil
+		}
+	}
+}
+
+// listPicker finishes listing dir in the picker, as the app does.
+func listPicker(tt *ui.Tester, m *Model, dir string, dirs ...string) {
+	m.Picker.Dir, m.Picker.State, m.Picker.Dirs = dir, BrowseLoaded, dirs
+	tt.Frame()
+	tt.Frame()
+	tt.Frame()
+}
+
+// openPicker opens the folder picker from the new-session popover of a form
+// in the window's first project, and returns what it asks the app for.
+func openPicker(t *testing.T, tt *ui.Tester, m *Model, got *[]Action) Action {
+	t.Helper()
+	tx := locales.In("en")
+	pickerApp(m, got)
+	// Without the preview, whose texts the picker's would be taken for.
+	m.Right.Tabs = nil
+	toggleNew(m, newFromSidebar)
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click(tx.NewSessionOtherDir()); err != nil {
+		t.Fatalf("%v in %q", err, tt.Texts())
+	}
+	tt.Frame()
+	tt.Frame()
+	return lastAction(t, *got)
+}
+
+// TestDirPicker checks the folder picker (§9.13): the popover gives way to it,
+// it opens beside the form's directory with the path from "/", goes into
+// folders and up the path, and the popover comes back as it closes, with the
+// folder chosen.
 func TestDirPicker(t *testing.T) {
 	tx := locales.In("en")
 	var got []Action
 	tt, m := formsModel(t, &got)
-	// Without the preview, whose Back the picker's would be taken for.
-	m.Right.Tabs = nil
-	has := func(s string) bool {
-		_, ok := tt.Find(s)
-		return ok
-	}
-	toggleNew(m, newFromSidebar)
-	tt.Frame()
-	tt.Frame()
-	opts := m.dirOptions(tx)
-	if o := opts[len(opts)-1]; o.Value != otherDir || o.Label != tx.NewSessionOtherDir() {
-		t.Errorf("last option %+v", o)
-	}
-	// As the select chooses it.
-	m.forms.form.dir = otherDir
-	tt.Frame()
-	if a := lastAction(t, got); a != (Action{Kind: DoPickerGo}) {
+	if a := openPicker(t, tt, m, &got); a != (Action{Kind: DoPickerGo, Path: "/home/dev"}) {
 		t.Fatalf("opening: %+v", a)
 	}
-	if !has(tx.PickerHere()) || has(tx.NewSessionCreate()) {
-		t.Fatalf("no picker: %q", tt.Texts())
+	if !tt.HasText(tx.PickerHere()) || tt.HasText(tx.NewSessionRun()) {
+		t.Fatalf("no picker, or the popover stayed: %q", tt.Texts())
 	}
-	tt.Frame()
-	if !tt.Focused(tx.PickerBack()) {
-		t.Error("Back did not take the focus")
+	if !tt.Focused(tx.PickerPath()) {
+		t.Error("the path did not take the focus")
 	}
-	// The app makes the picker and lists the home directory.
-	m.Picker = &DirPicker{Home: "/home/dev", Dir: "/home/dev", State: BrowseLoaded, Dirs: []string{"atlas-web", "work"},
-		Recent: []RecentDir{{Dir: "/home/dev/atlas-api", Sessions: 3}}}
-	tt.Frame()
-	for _, tc := range []struct{ click, want string }{
-		{"work", "/home/dev/work"},
-		{"~/atlas-api", "/home/dev/atlas-api"},
-	} {
-		got = nil
-		if err := tt.Click(tc.click); err != nil {
-			t.Fatalf("%v in %q", err, tt.Texts())
-		}
-		tt.Frame()
-		if a := lastAction(t, got); a != (Action{Kind: DoPickerGo, Path: tc.want}) {
-			t.Errorf("%s: %+v", tc.click, a)
+	if !m.dialogOpen() {
+		t.Error("the window does not know a dialog is up")
+	}
+	// The app makes the picker and lists the folder.
+	m.Picker = &DirPicker{Home: "/home/dev"}
+	listPicker(tt, m, "/home/dev", "atlas-web", "work")
+	if m.forms.pick.path != "/home/dev" {
+		t.Errorf("path %q", m.forms.pick.path)
+	}
+	for _, s := range []string{"/", "home", "dev", "work"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in %q", s, tt.Texts())
 		}
 	}
-	m.Picker.Dir, m.Picker.Dirs = "/home/dev/work", []string{"landing-2026"}
-	tt.Frame()
 	got = nil
-	if err := tt.Click(tx.BrowseHome()); err != nil {
+	if err := tt.Click("work"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a := lastAction(t, got); a != (Action{Kind: DoPickerGo, Path: "/home/dev"}) {
-		t.Errorf("~: %+v", a)
+	if a := lastAction(t, got); a != (Action{Kind: DoPickerGo, Path: "/home/dev/work"}) {
+		t.Errorf("work: %+v", a)
 	}
-	// Loading, Create here waits.
+	listPicker(tt, m, "/home/dev/work", "landing-2026")
+	if m.forms.pick.path != "/home/dev/work" {
+		t.Errorf("path %q", m.forms.pick.path)
+	}
+	// A click leaves the focus in the path: Enter then chooses the folder shown
+	// and goes into no row the user cannot see the focus on.
+	if !tt.Focused(tx.PickerPath()) {
+		t.Error("a click took the focus from the path")
+	}
+	// Up the path, as far as "/", which home's "~" did not let the user.
+	got = nil
+	if err := tt.Click("/"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a := lastAction(t, got); a != (Action{Kind: DoPickerGo, Path: "/"}) {
+		t.Errorf("/: %+v", a)
+	}
+	listPicker(tt, m, "/", "home", "workspace")
+	// The keys: Shift+Tab from the path into the rows; Backspace does nothing
+	// in "/"; Down and Enter go into a folder, whose rows take the focus.
+	tt.Key(ui.Shift, ui.KeyTab)
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused("home") {
+		t.Fatal("the rows did not take the focus")
+	}
+	got = nil
+	tt.Key(0, ui.KeyBackspace)
+	tt.Frame()
+	if len(got) != 0 {
+		t.Errorf("Backspace in /: %v", got)
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused("workspace") {
+		t.Fatal("Down did not move the focus")
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if a := lastAction(t, got); a != (Action{Kind: DoPickerGo, Path: "/workspace"}) {
+		t.Errorf("Enter: %+v", a)
+	}
+	listPicker(tt, m, "/workspace", "phroura")
+	if !tt.Focused("phroura") {
+		t.Fatal("the new rows did not take the focus")
+	}
+	got = nil
+	tt.Key(0, ui.KeyBackspace)
+	tt.Frame()
+	if a := lastAction(t, got); a != (Action{Kind: DoPickerGo, Path: "/"}) {
+		t.Errorf("Backspace: %+v", a)
+	}
+	// With no rows to go to, the focus goes to the path.
+	listPicker(tt, m, "/")
+	if !tt.Focused(tx.PickerPath()) {
+		t.Error("the path did not take the focus from the rows gone")
+	}
+	listPicker(tt, m, "/home/dev/work", "landing-2026")
+	// Loading, the folder cannot be chosen yet.
 	m.Picker.State = BrowseLoading
 	tt.Frame()
-	got = nil
 	_ = tt.Click(tx.PickerHere())
 	tt.Frame()
-	if len(got) != 0 || m.Picker == nil {
-		t.Errorf("Create here while loading: %v", got)
+	if !m.forms.pick.open {
+		t.Error("chosen while loading")
 	}
 	m.Picker.State = BrowseLoaded
+	tt.Frame()
+	got = nil
+	if err := tt.Click(tx.PickerHere()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	tt.Frame()
+	f := &m.forms.form
+	if m.Picker != nil || m.forms.pick.open || f.dir != "/home/dev/work" || f.picked != "/home/dev/work" || len(got) != 0 {
+		t.Fatalf("chosen: picker %v, form %+v, actions %v", m.Picker, *f, got)
+	}
+	// The popover is back, to make the session there.
+	if !m.forms.newOpen[newFromSidebar] || !tt.HasText("/home/dev/work") {
+		t.Fatalf("no popover: %q", tt.Texts())
+	}
+	if !tt.Focused(tx.SidebarNewAgentSession("Claude Code")) {
+		t.Error("the first card did not take the focus")
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	want := Action{Kind: DoNewSession, Project: "work", Dir: "/home/dev/work", Agent: AgentClaude}
+	if a := lastAction(t, got); a != want {
+		t.Errorf("session: %+v, want %+v", a, want)
+	}
+}
+
+// TestDirPickerCancel checks that Cancel and Escape put the popover back as it
+// was, and that the second picker starts over.
+func TestDirPickerCancel(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	tt, m := formsModel(t, &got)
+	closers := map[string]func(){
+		"Cancel": func() {
+			if err := tt.Click(tx.DialogCancel()); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"Escape": func() { tt.Key(0, ui.KeyEscape) },
+	}
+	for name, closeIt := range closers {
+		openPicker(t, tt, m, &got)
+		m.Picker = &DirPicker{Home: "/home/dev", Dir: "/home/dev", State: BrowseLoaded, Dirs: []string{"work"}}
+		tt.Frame()
+		tt.Frame()
+		closeIt()
+		tt.Frame()
+		tt.Frame()
+		tt.Frame()
+		f := m.forms.form
+		if m.Picker != nil || m.forms.pick.open || !m.forms.newOpen[newFromSidebar] || f.dir != "/home/dev/atlas-web" || f.picked != "" {
+			t.Errorf("%s: picker %v, form %+v", name, m.Picker, f)
+		}
+		if !tt.HasText(tx.NewSessionRun()) {
+			t.Errorf("%s: no popover: %q", name, tt.Texts())
+		}
+		toggleNew(m, newFromSidebar)
+		tt.Frame()
+		tt.Frame()
+	}
+}
+
+// TestDirPickerStart checks where the picker opens: beside a directory, in the
+// home directory for itself, "" to the app, and for "~".
+func TestDirPickerStart(t *testing.T) {
+	m := &Model{Groups: []Group{{Project: "~", Dir: "/home/dev"}, {Project: "web", Dir: "/srv/web"}}}
+	for dir, want := range map[string]string{
+		"/srv/web": "/srv", "/srv": "/", "/": "/", "/home/dev": "", "~": "", "~/x": "",
+	} {
+		if got := pickStart(m, dir); got != want {
+			t.Errorf("pickStart(%q) = %q, want %q", dir, got, want)
+		}
+	}
+}
+
+// TestDirPickerPath checks the path field: Enter goes to the path typed and
+// chooses it once there, "~" stands for home, the button takes what is typed,
+// and on a server without SFTP it is the only way there is.
+func TestDirPickerPath(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	tt, m := formsModel(t, &got)
+	openPicker(t, tt, m, &got)
+	m.Picker = &DirPicker{Home: "/home/dev"}
+	listPicker(tt, m, "/home/dev", "work")
+	s := &m.forms.pick
+	s.path = "/srv/app/"
+	tt.Frame()
+	got = nil
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if a := lastAction(t, got); a != (Action{Kind: DoPickerGo, Path: "/srv/app"}) {
+		t.Fatalf("Enter: %+v", a)
+	}
+	listPicker(tt, m, "/srv/app")
+	if !tt.Focused(tx.PickerPath()) || !tt.HasText(tx.PickerNoFolders()) {
+		t.Errorf("focused %v in %q", tt.Focused(tx.PickerPath()), tt.Texts())
+	}
+	// "~" from home.
+	s.path = "~/work"
+	tt.Frame()
+	got = nil
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if a := lastAction(t, got); a != (Action{Kind: DoPickerGo, Path: "/home/dev/work"}) {
+		t.Errorf("~: %+v", a)
+	}
+	listPicker(tt, m, "/home/dev/work")
+	// Not a path: nothing but a hint.
+	s.path = "work"
+	tt.Frame()
+	if !tt.HasText(tx.NewSessionDirInvalid()) {
+		t.Errorf("no hint in %q", tt.Texts())
+	}
+	got = nil
+	tt.Key(0, ui.KeyEnter)
+	_ = tt.Click(tx.PickerHere())
+	tt.Frame()
+	if len(got) != 0 || !s.open {
+		t.Errorf("invalid: %v, open %v", got, s.open)
+	}
+	// The button takes the path typed without going there.
+	s.path = "/opt/x/"
 	tt.Frame()
 	if err := tt.Click(tx.PickerHere()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	f := &m.forms.form
-	if m.Picker != nil || f.picking || f.dir != otherDir || f.typed != "/home/dev/work" || len(got) != 0 {
-		t.Fatalf("Create here: picker %v, form %+v, actions %v", m.Picker, *f, got)
-	}
 	tt.Frame()
-	if !has(tx.NewSessionCreate()) || !tt.Focused(tx.SessionNameLabel()) || f.name != "ph-work-1" {
-		t.Errorf("form: name %q, focused %v", f.name, tt.Focused(tx.SessionNameLabel()))
+	if f := m.forms.form; f.dir != "/opt/x" || f.picked != "/opt/x" || s.open || len(got) != 0 {
+		t.Errorf("typed: form %+v, open %v, actions %v", f, s.open, got)
 	}
-	// The field's button opens the picker again, where the field is.
-	if err := tt.Click(tx.PickerTitle()); err != nil {
+	toggleNew(m, newFromSidebar)
+	tt.Frame()
+	tt.Frame()
+
+	// Without SFTP: it says so, Enter goes to the path, and once there Enter
+	// chooses it all the same.
+	openPicker(t, tt, m, &got)
+	m.Picker = &DirPicker{Home: "/home/dev", Dir: "/home/dev", State: BrowseNoSFTP}
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText(tx.PickerNoSFTP()) {
+		t.Errorf("no note in %q", tt.Texts())
+	}
+	s.path = "/srv/x"
+	tt.Frame()
+	got = nil
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if a := lastAction(t, got); a != (Action{Kind: DoPickerGo, Path: "/srv/x"}) {
+		t.Errorf("no SFTP, Enter: %+v", a)
+	}
+	m.Picker.State = BrowseNoSFTP
+	tt.Frame()
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	if f := m.forms.form; f.dir != "/srv/x" || s.open {
+		t.Errorf("no SFTP: form %+v, open %v", f, s.open)
+	}
+	toggleNew(m, newFromSidebar)
+	tt.Frame()
+	tt.Frame()
+
+	// A folder it could not list is not chosen as it stands.
+	openPicker(t, tt, m, &got)
+	m.Picker = &DirPicker{Home: "/home/dev", Dir: "/root", State: BrowseNoPermission}
+	tt.Frame()
+	tt.Frame()
+	_ = tt.Click(tx.PickerHere())
+	tt.Frame()
+	if !s.open {
+		t.Error("chose a folder it could not list")
+	}
+	// "~" chosen with no home known stays as typed, for the server to resolve.
+	m.Picker = &DirPicker{Dir: "/srv", State: BrowseLoaded}
+	tt.Frame()
+	tt.Frame()
+	s.path = "~/x"
+	tt.Frame()
+	if err := tt.Click(tx.PickerHere()); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if a := lastAction(t, got); a != (Action{Kind: DoPickerGo, Path: "/home/dev/work"}) {
-		t.Errorf("again: %+v", a)
-	}
-	m.Picker = &DirPicker{Home: "/home/dev", Dir: "/home/dev/work", State: BrowseLoaded}
 	tt.Frame()
-	if !tt.HasText(tx.PickerNoFolders()) {
-		t.Errorf("no folders: %q", tt.Texts())
-	}
-	if err := tt.Click(tx.PickerBack()); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	tt.Frame()
-	if m.Picker != nil || m.forms.form.picking || !tt.Focused(tx.NewSessionDir()) {
-		t.Errorf("Back: picker %v, focused %v", m.Picker, tt.Focused(tx.NewSessionDir()))
-	}
-	// Closing the popover while picking takes the picker with it.
-	if err := tt.Click(tx.PickerTitle()); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	m.Picker = &DirPicker{Home: "/home/dev", Dir: "/home/dev/work", State: BrowseLoaded}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	tt.Frame()
-	if m.Picker != nil || m.forms.form.picking || has(tx.PickerHere()) {
-		t.Errorf("closed: picker %v, picking %v", m.Picker, m.forms.form.picking)
+	if f := m.forms.form; f.dir != "~/x" || s.open {
+		t.Errorf("~ without home: form %+v, open %v", f, s.open)
 	}
 }

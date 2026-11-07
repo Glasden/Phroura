@@ -977,7 +977,7 @@ func TestGridSegment(t *testing.T) {
 }
 
 // The + of another stack moves the focus there first: one popover, under the
-// focus stack's, and typing goes to its name.
+// focus stack's, and the keyboard goes to its first card.
 func TestPlusOfAnotherStack(t *testing.T) {
 	e := stacksWindow(t, 1440, 900, columns())
 	cc := e.where("cc")
@@ -990,11 +990,11 @@ func TestPlusOfAnotherStack(t *testing.T) {
 	if e.m.Layout.Focus != "s2" {
 		t.Fatalf("focus %s", e.m.Layout.Focus)
 	}
-	if got := e.count(e.tx.NewSessionCreate()); got != 1 {
+	if got := e.count(e.tx.NewSessionOtherDir()); got != 1 {
 		t.Fatalf("%d popovers", got)
 	}
-	if !e.Focused(e.tx.SessionNameLabel()) {
-		t.Fatal("the popover's name has not the keyboard")
+	if !e.Focused(e.tx.SidebarNewShellSession()) {
+		t.Fatal("the popover's first card has not the keyboard")
 	}
 }
 

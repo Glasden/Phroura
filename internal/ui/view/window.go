@@ -524,8 +524,6 @@ func noticeText(tx locales.Messages, notice Notice) string {
 		return tx.NoticeNewCommand()
 	case NoticeNewUnavailable:
 		return tx.NoticeNewUnavailable()
-	case NoticeNewName:
-		return tx.NoticeNewName()
 	case NoticeNewFailed:
 		return tx.NoticeNewFailed()
 	case NoticeResumeInvalid:

@@ -1,8 +1,6 @@
 package view
 
 import (
-	"slices"
-
 	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/textsafe"
@@ -150,11 +148,7 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, menu [
 			}
 			ui.Row(c).Gap(theme.Space(1)).AlignItems(ui.Center).Children(func() {
 				newSession := func(e quickEntry) {
-					kind := e.Kind
-					if kind == QuickShell {
-						kind = ""
-					}
-					m.do(Action{Kind: DoNewSession, Project: g.Project, Dir: g.Dir, Agent: kind})
+					m.do(Action{Kind: DoNewSession, Project: g.Project, Dir: g.Dir, Agent: e.agent()})
 				}
 				quiet := func(b ui.Element) {
 					focused = focused || b.FocusVisible()
@@ -164,7 +158,7 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, menu [
 					}
 				}
 				for _, kind := range m.Settings.Quick {
-					if kind != QuickShell && !slices.ContainsFunc(m.Settings.Agents, func(a Agent) bool { return a.Kind == kind }) {
+					if !quickOnRow(&m.Settings, kind) {
 						continue
 					}
 					e := quickEntryOf(&m.Settings, tx, kind)

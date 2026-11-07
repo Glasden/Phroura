@@ -302,7 +302,7 @@ func TestSessionFailureNoticesBeforeFirstSnapshot(t *testing.T) {
 					case proto.MethodPortsSubscribe:
 						return proto.PortsSnapshot{}, nil
 					case proto.MethodTmuxNewSession:
-						return proto.TmuxNewSessionResult{Name: "A"}, nil
+						return proto.TmuxNewSessionResult{Name: "ph-web-1"}, nil
 					}
 					return nil, proto.Errorf(proto.CodeInternalError, "operation failed")
 				}})
@@ -312,19 +312,19 @@ func TestSessionFailureNoticesBeforeFirstSnapshot(t *testing.T) {
 			h.a.startServe(c, "/helper")
 			t.Cleanup(func() { c.closeServe() })
 			until(t, h.p.drain, func() bool { return c.routesReady.Load() })
-			h.a.newSession(view.Action{Name: "A", Project: "web", Dir: "/srv"})
-			until(t, h.p.drain, func() bool { return h.a.hasRow("A") })
-			if _, known := h.a.sessionIdentity("A"); known {
+			h.a.newSession(view.Action{Project: "web", Dir: "/srv"})
+			until(t, h.p.drain, func() bool { return h.a.hasRow("ph-web-1") })
+			if _, known := h.a.sessionIdentity("ph-web-1"); known {
 				t.Fatal("the new session's snapshot came already")
 			}
 			h.p.drain()
 			h.a.m.Notices = nil
 			want := view.NoticeCloseFailed
 			if action == "close" {
-				h.a.closeSession("A")
+				h.a.closeSession("ph-web-1")
 			} else {
 				want = view.NoticeRenameFailed
-				h.a.renameSession("A", "B")
+				h.a.renameSession("ph-web-1", "B")
 			}
 			until(t, func() {}, func() bool { h.p.mu.Lock(); defer h.p.mu.Unlock(); return len(h.p.queue) > 0 })
 			h.p.drain()

@@ -265,19 +265,17 @@ func TestServeRenameAndClose(t *testing.T) {
 	}
 }
 
-// TestServeNamedSession checks the new-session popover's choices: the
-// name the user typed, and the shell alone.
-func TestServeNamedSession(t *testing.T) {
+// TestServeShellSession checks the new-session popover's shell alone, in a
+// directory of no project.
+func TestServeShellSession(t *testing.T) {
 	f := &fakeServe{snapshot: proto.TmuxSnapshot{Sessions: []proto.TmuxSession{
 		tmuxSession("ph-web-1", "/home/u/web", 0, window(true, pane("%1", "zsh", "", true))),
 	}}}
 	a, p := serveApp(t, f)
 	until(t, p.drain, func() bool { return a.hasRow("ph-web-1") && a.tmuxAvailable })
-	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "/home/u/web", Name: "ph-web-1"})
-	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "/home/u/web", Name: "bad name"})
-	a.do(view.Action{Kind: view.DoNewSession, Project: "web", Dir: "~/scratch", Name: "scratch"})
-	until(t, p.drain, func() bool { return a.hasRow("scratch") })
-	want := []proto.TmuxNewSessionParams{{Name: "scratch", CWD: "~/scratch", Options: map[string]string{"status": "off"}}}
+	a.do(view.Action{Kind: view.DoNewSession, Project: "scratch", Dir: "~/scratch"})
+	until(t, p.drain, func() bool { return a.hasRow("ph-scratch-1") })
+	want := []proto.TmuxNewSessionParams{{Name: "ph-scratch-1", CWD: "~/scratch", Options: map[string]string{"status": "off"}}}
 	if got := f.sent(); !reflect.DeepEqual(got, want) {
 		t.Errorf("sent %+v, want %+v", got, want)
 	}

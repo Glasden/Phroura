@@ -230,16 +230,13 @@ type BrowseGit struct {
 	Modified, Added, Deleted, Renamed, Untracked int
 }
 
-// DirPicker is the "Choose folder…" browser of the new session popover
-// (§9.13): directories only, from home.
+// DirPicker is the folder picker the new session popover opens (§9.13):
+// directories only.
 type DirPicker struct {
 	Home, Dir string
 	State     BrowseState
 	Skeleton  bool
 	Dirs      []string // Dir's subdirectories' names, sorted
-	// Recent are the projects' directories sessions.list knows, with how
-	// many conversations each has.
-	Recent []RecentDir
 }
 
 // PathCompletion is the listing of the layer of the path typed in the "+"
@@ -250,10 +247,4 @@ type PathCompletion struct {
 	Dir     string
 	State   BrowseState
 	Entries []Entry
-}
-
-// RecentDir is a project's directory the picker offers.
-type RecentDir struct {
-	Dir      string
-	Sessions int
 }

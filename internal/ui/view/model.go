@@ -57,7 +57,6 @@ type NoticeText int
 const (
 	NoticeNewCommand        NoticeText = iota + 1 // the agent's launch command is not usable
 	NoticeNewUnavailable                          // no helper (channel B) or no tmux to create a session with
-	NoticeNewName                                 // the new session's name is invalid or taken
 	NoticeNewFailed                               // the server failed to create the session
 	NoticeResumeInvalid                           // no such agent, or the conversation's ID is invalid
 	NoticeResumeCommand                           // the agent's resume command is not usable
@@ -195,8 +194,8 @@ type Model struct {
 
 	// Right is the right island's tabs of the shown session (§9.11).
 	Right RightPane
-	// Picker is the new session popover's folder picker (§9.13) while it
-	// shows, nil otherwise: the view asks for a folder with DoPickerGo,
+	// Picker is the folder picker the new session popover opens (§9.13) while
+	// it shows, nil otherwise: the view asks for a folder with DoPickerGo,
 	// the app fills it in, and the view sets it back to nil as it closes.
 	Picker *DirPicker
 	// Complete is the "+" menu's completion of the path typed (§9.11.1)
@@ -1394,8 +1393,7 @@ const (
 	DoDetach      // close Session's terminal tab: its tmux client detaches, the session runs on
 	// DoNewSession makes a session in Project at Dir, or in the shown
 	// one's, running Agent's launch command (§9.13, ADR-0006), or only
-	// the login shell for no Agent. Name names it, else it is
-	// ph-<project>-<n>.
+	// the login shell for no Agent. Its name is ph-<project>-<n>.
 	DoNewSession
 	DoRenameSession // rename Session to Name, as the user typed it
 	DoCloseSession  // end Session, as the user confirmed (§9.13)
@@ -1485,8 +1483,8 @@ const (
 	DoOpenChanges
 	DoOpenComplete
 	DoOpenPreview
-	// DoPickerGo shows directory Path in the new session popover's folder
-	// picker (§9.13).
+	// DoPickerGo shows directory Path in the folder picker, the home directory
+	// for none (§9.13).
 	DoPickerGo
 	// The diff tab (§9.8), for Tab: the user switched Staged or chose
 	// another file (Chosen), or asked to list the changes again after

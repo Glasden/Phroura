@@ -49,6 +49,43 @@ func quickRest(s *Settings, tx locales.Messages) []quickEntry {
 	return rest
 }
 
+// quickOnRow reports whether the projects' rows show kind: the shell, or an
+// agent the settings know.
+func quickOnRow(s *Settings, kind string) bool {
+	return kind == QuickShell || slices.ContainsFunc(s.Agents, func(a Agent) bool { return a.Kind == kind })
+}
+
+// quickAll is everything that can start a session: the projects' rows in
+// their order, then the rest.
+func quickAll(s *Settings, tx locales.Messages) []quickEntry {
+	var all []quickEntry
+	for _, kind := range s.Quick {
+		if quickOnRow(s, kind) {
+			all = append(all, quickEntryOf(s, tx, kind))
+		}
+	}
+	return append(all, quickRest(s, tx)...)
+}
+
+// quickFirst is the kind first on the projects' rows, the shell with nothing
+// on them.
+func quickFirst(s *Settings) string {
+	for _, kind := range s.Quick {
+		if quickOnRow(s, kind) {
+			return kind
+		}
+	}
+	return QuickShell
+}
+
+// agent is the agent a session of e runs, "" for the shell alone.
+func (e quickEntry) agent() string {
+	if e.Kind == QuickShell {
+		return ""
+	}
+	return e.Kind
+}
+
 // newSessionLabel is the tooltip or menu item that makes a session of e.
 func (e quickEntry) newSessionLabel(tx locales.Messages) string {
 	if e.Kind == QuickShell {
