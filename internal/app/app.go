@@ -227,6 +227,7 @@ type App struct {
 	notifications                map[string]notificationGroup
 	autos                        map[string]*sessionAuto // UI thread: automatic showing, by session (ADR-0014)
 	autoSeen                     string                  // UI thread: the session last looked at for being shown
+	browseTreeSeen               bool                    // UI thread: the tree setting applied to browsers
 	browseSeen                   *browseTab              // UI thread: the file browser the window last showed
 	// inAppNotices are the merge groups of agents' notifications shown in
 	// the window, by session.
@@ -690,7 +691,7 @@ func (a *App) do(action view.Action) {
 		testNotification(a.o.Platform, func() { a.notificationClick("", tmuxIdentity{}, false) })
 	case view.DoBrowseProject:
 		a.browseProject(action.Dir)
-	case view.DoBrowseGo, view.DoBrowseOpen, view.DoBrowseTermDir, view.DoBrowseRefresh:
+	case view.DoBrowseGo, view.DoBrowseOpen, view.DoBrowseTermDir, view.DoBrowseRefresh, view.DoBrowseExpand, view.DoBrowseCollapse, view.DoBrowseCollapseAll:
 		a.browseAction(action)
 	case view.DoBrowseChanges, view.DoDownload, view.DoOpenChanges, view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffWorktree, view.DoDiffAll:
 		a.changesAction(action)

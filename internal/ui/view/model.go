@@ -694,6 +694,9 @@ type Diff struct {
 	Body DiffBody
 
 	listShown string // the chosen file the list last scrolled into view
+	// treeClosed holds the folders of the changed files' tree (§9.8) the
+	// user closed, by their paths: the view's own, all open at first.
+	treeClosed map[string]bool
 }
 
 // DiffWorktree is one of a repository's worktrees (§9.8), the server's:
@@ -1111,8 +1114,10 @@ type Settings struct {
 	// island as it first shows, AutoChanges the Changes tab as files
 	// change (§9.11.8, ADR-0014). PreviewWrap wraps long lines in the file
 	// viewer and the changes (§9.11.3). AutoZoomImage shows an image the
-	// user opens in the full-window view at once (§9.11.4).
-	AutoBrowse, AutoChanges, PreviewWrap, AutoZoomImage bool
+	// user opens in the full-window view at once (§9.11.4). BrowseTree shows
+	// the file browser as a tree (§9.11.5), DiffTree the changed files
+	// (§9.8); off, one folder at a time and a flat list.
+	AutoBrowse, AutoChanges, PreviewWrap, AutoZoomImage, BrowseTree, DiffTree bool
 	// AutoReconnect, MaxRetry (the longest wait between retries, in
 	// seconds, 5–300) and GiveUp (an index of GiveUps) are ADR-0005's.
 	AutoReconnect bool
@@ -1460,7 +1465,10 @@ const (
 	DoBrowseTermDir // show the directory of the shown session's pane
 	DoBrowseRefresh // list the directory again
 	DoBrowseChanges // show the working tree's changes in a diff tab, or Path's when set
-	DoDownload      // save a copy of Path on this machine, where the user chooses
+	DoBrowseExpand  // open directory Path in the tree (Browse.Expanded)
+	DoBrowseCollapse
+	DoBrowseCollapseAll
+	DoDownload // save a copy of Path on this machine, where the user chooses
 	// DoInsertPath types Path into the shown session's input line, quoted
 	// for the shell, without Enter (§9.16).
 	DoInsertPath

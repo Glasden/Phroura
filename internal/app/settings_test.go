@@ -278,7 +278,7 @@ func TestSettingsNewGroupsRoundTrip(t *testing.T) {
 	if p.General != (localsettings.General{}) || p.Notifications != (localsettings.Notifications{}) || p.Ports.Prompt.Present || p.Ports.Ignored != nil || p.Ports.Muted != nil {
 		t.Fatal("new defaults became overrides")
 	}
-	if !def.AutoBrowse || !def.AutoChanges || def.PreviewWrap || def.AutoZoomImage || p.Preview != (localsettings.Preview{}) {
+	if !def.AutoBrowse || !def.AutoChanges || !def.BrowseTree || !def.DiffTree || def.PreviewWrap || def.AutoZoomImage || p.Preview != (localsettings.Preview{}) {
 		t.Fatal("preview defaults differ or became overrides")
 	}
 	// Methods and actions at their defaults are given as absent, which
@@ -302,6 +302,7 @@ func TestSettingsNewGroupsRoundTrip(t *testing.T) {
 			s.MaxRetry, s.GiveUp = retry, giveUp
 			s.NotifyWaiting, s.NotifyTurnEnd, s.NotifyRequests, s.NotifyMerge, s.PromptPorts = false, false, false, false, false
 			s.AutoBrowse, s.AutoChanges, s.PreviewWrap, s.AutoZoomImage = false, false, true, true
+			s.BrowseTree, s.DiffTree = false, false
 			s.IgnoredPorts, s.MutedPorts = []int{22, 3000, 65535}, []int{8080}
 			for i := range s.Permissions {
 				if s.Permissions[i].Input {

@@ -170,6 +170,36 @@ type Browse struct {
 	// Select names the entry the app wants chosen, as Reveal in file
 	// browser does (§9.11.3); the view moves Cursor to it and clears it.
 	Select string
+
+	// The tree (Settings.BrowseTree, §9.11.5), rooted at Dir, whose entries
+	// are Entries.
+	//
+	// Expanded holds the directories shown open, by absolute path, whether
+	// or not they are in view: closing a parent or going elsewhere keeps
+	// them, for coming back. The app changes it (DoBrowseExpand,
+	// DoBrowseCollapse, DoBrowseCollapseAll) and may be nil.
+	Expanded map[string]bool
+	// Subdirs are the listings of the open directories in view under Dir, by
+	// absolute path, the app's: while the tree shows, an open directory
+	// without one is about to have one. May be nil.
+	Subdirs map[string]*BrowseDir
+	// TreeCursor is the path of the row the keys move, the view's own.
+	TreeCursor string
+	// TreeSelect is the absolute path the app wants chosen, as Reveal in
+	// file browser does (§9.11.3): the view moves TreeCursor to it once its
+	// row is listed, and clears it. It stands until then, the directories on
+	// the way loading.
+	TreeSelect string
+}
+
+// BrowseDir is an open directory's listing in the file browser's tree
+// (§9.11.5), with the meanings of Browse's fields of these names.
+type BrowseDir struct {
+	State BrowseState
+	// Skeleton: loading for more than 300 ms.
+	Skeleton bool
+	Entries  []Entry
+	Total    int
 }
 
 // Entry is one of a directory's entries.

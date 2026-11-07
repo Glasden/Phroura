@@ -27,6 +27,10 @@ type browseTab struct {
 	gitBusy, gitPending        bool
 	gitNext                    time.Time
 	gitChanges                 map[string]proto.GitChange
+	tree                       map[string]*browseTreeDir
+	treeOpened                 map[string]uint64
+	treeSequence               uint64
+	treeNext                   time.Time
 }
 
 func (tab *browseTab) stopGitTimer() {
@@ -39,6 +43,7 @@ func (tab *browseTab) stopGitTimer() {
 
 func (tab *browseTab) release(_ *App) {
 	tab.generation++
+	tab.releaseBrowseTree()
 	for _, stop := range []func(){tab.stop, tab.slow} {
 		if stop != nil {
 			stop()
@@ -77,6 +82,7 @@ func (a *App) openBrowseTab(owner, dir, selectName string, user bool) (*browseTa
 	a.AfterFrame()
 	right := a.rightPane(owner)
 	tab := a.browseFor(owner)
+	existing := tab != nil
 	if tab == nil {
 		_, root := a.groupOf(owner)
 		tab = &browseTab{rightTabState: rightTabState{id: a.nextTab("b", &a.nextBrowse), owner: owner}, browse: &view.Browse{Root: root, Home: a.serverHome}}
@@ -97,8 +103,14 @@ func (a *App) openBrowseTab(owner, dir, selectName string, user bool) (*browseTa
 	}
 	if selectName != "" {
 		tab.browse.Select = selectName
+		tab.browse.TreeSelect = path.Join(path.Clean(dir), selectName)
 	}
 	tab.user = user
+	// Reveal in file browser keeps the tree where it is; anything else asks
+	// for the directory itself, as its root.
+	if user && existing && selectName != "" && a.revealBrowseTree(tab, dir) {
+		return tab, nil
+	}
 	a.browseGo(tab, dir)
 	return tab, nil
 }
@@ -119,6 +131,8 @@ func (a *App) browseGo(tab *browseTab, dir string) {
 		return
 	}
 	tab.release(a)
+	tab.tree, tab.browse.Subdirs = nil, nil
+	tab.treeNext = time.Time{}
 	b := tab.browse
 	b.Dir, b.Home = path.Clean(dir), a.serverHome
 	b.State, b.Failure, b.Skeleton = view.BrowseLoading, "", false
@@ -237,6 +251,7 @@ func (a *App) readBrowse(tab *browseTab, initial bool) {
 			b.Skeleton = false
 			if file {
 				b.State, b.Failure = view.BrowseNotFound, ""
+				a.syncBrowseTree(tab)
 				return
 			}
 			if err != nil {
@@ -244,12 +259,14 @@ func (a *App) readBrowse(tab *browseTab, initial bool) {
 					b.State, b.Failure = browseError(err), ""
 				}
 				a.requestBrowseGit(tab)
+				a.syncBrowseTree(tab)
 				return
 			}
 			b.Entries, b.Total, b.State, b.Failure = entries, total, view.BrowseLoaded, ""
 			a.subscribeBrowse(tab, c)
 			applyBrowseGit(b, tab.gitChanges)
 			a.markBrowseIgnored(tab, c)
+			a.syncBrowseTree(tab)
 			a.requestBrowseGit(tab)
 		})
 	})
@@ -292,7 +309,7 @@ func (a *App) subscribeBrowse(tab *browseTab, c *connection) {
 
 func (a *App) browsesDisconnected(c *connection) {
 	for _, registered := range a.rightTabs {
-		if tab, ok := registered.(*browseTab); ok && tab.connection == c {
+		if tab, ok := registered.(*browseTab); ok && (tab.connection == c || a.current == c) {
 			tab.release(a)
 		}
 	}
@@ -305,7 +322,10 @@ func (a *App) browsesReady(c *connection) {
 			tab.browse.Home = a.serverHome
 			a.subscribeBrowse(tab, c)
 			if replaced {
+				tab.releaseBrowseTree()
 				a.readBrowse(tab, false)
+				a.refreshBrowseTree(tab, false)
+				a.syncBrowseTree(tab)
 			} else if tab.browse.State == view.BrowseLoaded {
 				a.requestBrowseGit(tab)
 			}
@@ -327,6 +347,7 @@ func (a *App) browseAction(act view.Action) {
 			return
 		}
 		tab.user = true
+		tab.browse.TreeSelect = ""
 		a.browseGo(tab, act.Path)
 	case view.DoBrowseOpen:
 		a.statBrowsePath(tab, act.Path)
@@ -334,6 +355,18 @@ func (a *App) browseAction(act view.Action) {
 		tab.gitNext = time.Time{}
 		tab.stopGitTimer()
 		a.readBrowse(tab, false)
+		a.refreshBrowseTree(tab, false)
+	case view.DoBrowseExpand:
+		if serverPath(act.Path) && browseTreeWithin(tab.browse.Dir, act.Path) && path.Clean(act.Path) != tab.browse.Dir {
+			a.expandBrowseTree(tab, path.Clean(act.Path))
+			a.syncBrowseTree(tab)
+		}
+	case view.DoBrowseCollapse:
+		delete(tab.browse.Expanded, path.Clean(act.Path))
+		a.syncBrowseTree(tab)
+	case view.DoBrowseCollapseAll:
+		clear(tab.browse.Expanded)
+		a.syncBrowseTree(tab)
 	case view.DoBrowseTermDir:
 		a.browseTermDir(tab)
 	}
@@ -401,6 +434,12 @@ func (a *App) browseTermDir(tab *browseTab) {
 				return
 			}
 			tab.user = true
+			if a.revealBrowseTree(tab, *result.Path) {
+				if dir := path.Clean(*result.Path); dir != tab.browse.Dir {
+					tab.browse.TreeSelect = dir
+				}
+				return
+			}
 			a.browseGo(tab, *result.Path)
 		})
 	})
@@ -565,14 +604,35 @@ func (a *App) shownBrowse() *browseTab {
 func (a *App) refreshShownBrowse() {
 	if tab := a.shownBrowse(); tab != nil && tab.browse.State == view.BrowseLoaded {
 		a.requestBrowseGit(tab)
+		if !a.now().Before(tab.treeNext) {
+			tab.treeNext = a.now().Add(browseGitInterval)
+			a.refreshBrowseTree(tab, true)
+		}
 	}
 }
 
 // syncBrowseShown looks again as a browser comes to show, after what it did
 // not hear of while behind. Runs at the end of every frame. UI thread.
 func (a *App) syncBrowseShown() {
+	if a.browseTreeSeen != a.m.Settings.BrowseTree {
+		a.browseTreeSeen = a.m.Settings.BrowseTree
+		for _, registered := range a.rightTabs {
+			if tab, ok := registered.(*browseTab); ok {
+				a.syncBrowseTree(tab)
+			}
+		}
+	}
 	if tab := a.shownBrowse(); tab != a.browseSeen {
+		old := a.browseSeen
 		a.browseSeen = tab
+		if old != nil {
+			a.syncBrowseTree(old)
+		}
+		if tab != nil {
+			a.syncBrowseTree(tab)
+			a.refreshBrowseTree(tab, false)
+			tab.treeNext = a.now().Add(browseGitInterval)
+		}
 		a.refreshShownBrowse()
 	}
 }
@@ -610,8 +670,15 @@ func browseGitChanges(result proto.GitChangesResult) (map[string]proto.GitChange
 }
 
 func applyBrowseGit(b *view.Browse, changes map[string]proto.GitChange) {
+	applyBrowseEntriesGit(b.Dir, b.Entries, changes)
+	for dir, listing := range b.Subdirs {
+		applyBrowseEntriesGit(dir, listing.Entries, changes)
+	}
+}
+
+func applyBrowseEntriesGit(dir string, entries []view.Entry, changes map[string]proto.GitChange) {
 	changedDirs := make(map[string]bool)
-	prefix := strings.TrimSuffix(b.Dir, "/") + "/"
+	prefix := strings.TrimSuffix(dir, "/") + "/"
 	for changed := range changes {
 		if rel, ok := strings.CutPrefix(changed, prefix); ok {
 			if name, _, nested := strings.Cut(rel, "/"); nested {
@@ -619,10 +686,10 @@ func applyBrowseGit(b *view.Browse, changes map[string]proto.GitChange) {
 			}
 		}
 	}
-	for i := range b.Entries {
-		e := &b.Entries[i]
+	for i := range entries {
+		e := &entries[i]
 		e.Git, e.Changed = 0, e.Dir && changedDirs[e.Name]
-		if f, ok := changes[path.Join(b.Dir, e.Name)]; ok {
+		if f, ok := changes[path.Join(dir, e.Name)]; ok {
 			e.Git = f.Status[0]
 		}
 	}
@@ -664,23 +731,30 @@ func browseGitLast(ctx context.Context, client *fsx.Client, dir string, entries 
 	return last
 }
 
-// 查询只属于这次目录读取；离开、刷新或重连后旧标记都不能写回。
+// markBrowseIgnored ties ignored flags to this root listing. UI thread.
 func (a *App) markBrowseIgnored(tab *browseTab, c *connection) {
+	generation, readGeneration := tab.generation, tab.readGeneration
+	a.markBrowseEntriesIgnored(tab, c, tab.browse.Dir, tab.browse.Entries, func() bool {
+		return tab.generation == generation && tab.readGeneration == readGeneration
+	})
+}
+
+// markBrowseEntriesIgnored only updates the listing that was queried. UI thread.
+func (a *App) markBrowseEntriesIgnored(tab *browseTab, c *connection, dir string, entries []view.Entry, current func() bool) {
 	serve := c.serveClient()
-	if serve == nil || len(tab.browse.Entries) == 0 {
+	if serve == nil || len(entries) == 0 {
 		return
 	}
 	hello, ready := serve.Hello()
 	if !ready || !hello.Git.Available {
 		return
 	}
-	generation, readGeneration, dir := tab.generation, tab.readGeneration, tab.browse.Dir
-	names := make([]string, 0, len(tab.browse.Entries))
-	for _, entry := range tab.browse.Entries {
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
 		names = append(names, entry.Name)
 	}
 	a.worker(func() {
-		// 界面导航只丢弃结果，不取消共用的通道 B。
+		// Navigation abandons the result, never the shared channel B call.
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 		defer cancel()
 		result, err := serve.GitIgnored(ctx, proto.GitIgnoredParams{Dir: dir, Names: names})
@@ -694,12 +768,11 @@ func (a *App) markBrowseIgnored(tab *browseTab, c *connection) {
 			}
 		}
 		a.o.Platform.Post(func() {
-			if !a.live(c) || a.rightTabs[tab.id] != tab || tab.generation != generation || tab.readGeneration != readGeneration {
+			if !a.live(c) || a.rightTabs[tab.id] != tab || !current() {
 				return
 			}
-			for i := range tab.browse.Entries {
-				entry := &tab.browse.Entries[i]
-				entry.Ignored = ignored[entry.Name]
+			for i := range entries {
+				entries[i].Ignored = ignored[entries[i].Name]
 			}
 		})
 	})

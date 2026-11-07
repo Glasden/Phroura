@@ -49,6 +49,8 @@ wrap-text
 folder-search
 link
 list-filter
+list-tree
+chevrons-down-up
 text-cursor-input
 pin
 pin-off

@@ -50,6 +50,8 @@ const (
 	FolderSearch
 	Link
 	ListFilter
+	ListTree
+	ChevronsDownUp
 	TextCursorInput
 	Pin
 	PinOff
@@ -139,6 +141,8 @@ var iconNames = [...]string{
 	"folder-search",
 	"link",
 	"list-filter",
+	"list-tree",
+	"chevrons-down-up",
 	"text-cursor-input",
 	"pin",
 	"pin-off",
@@ -222,6 +226,8 @@ var svgSHA256 = [...]string{
 	"532f966df619be60cd024cb11ba976aacf03fe4bde85e9044c4fe0a8e9c61b0e",
 	"d567945d6fa680d04babe6fd86b69dd9fcc0bacbade905d22384f4bde704ec36",
 	"df3a60c053098443e17de4453a2ea02203bc096729b70f7a6d22cfe5aa4f80d1",
+	"b2afbd18b6ed75088028ce2edc8b4a0769aa5bca9e5372ee115f1cfbe55c2399",
+	"1a53b4795753cc3399852a2de4b292cb9ff25ac71a7b6a05a2b852d247bcdad6",
 	"70d49f1b51a3369725649f3cc683fb078170bd84905dddaa8721a8cbe43b2ecf",
 	"2b31ea84035a2caa9d11d391b2f2847009f273e95059ec7d9a716a1c771339a7",
 	"ba1ba85f7db9b1a3da5b86e13abc0ba93ed6ee30d539e640894e288f09b94fde",

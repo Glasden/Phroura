@@ -148,6 +148,23 @@ var browseScreens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{"package.json", ".gitignore", tx.BrowseFooter(12, 5), tx.BrowseColName()}
 		}},
+	{name: "browse-tree", w: 560, h: 760,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			return treeSheet(t, l, now, treeBrowse(now))
+		},
+		draw: browseSheet,
+		want: func(tx locales.Messages) []string {
+			return []string{"+layout.svelte", "search.test.ts", tx.BrowseEmpty(), tx.BrowseNoPermission(), tx.BrowseTreeMore(2408)}
+		}},
+	{name: "browse-tree-window", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := browseModel(t, l, now, treeBrowse(now))
+			m.Settings.BrowseTree = true
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{"atlas-web", "+page.svelte", tx.BrowseGit(5)}
+		}},
 	{name: "browse-worktree", w: 1120, h: 480,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			clean, changed := rootBrowse(now), rootBrowse(now)
@@ -260,6 +277,40 @@ func TestBrowseScreens(t *testing.T) {
 			uitest.Save(t, tt, "browse-sidebar-"+env.String())
 		})
 	}
+}
+
+// treeBrowse is atlas-web as a tree: src open, with routes open under it and
+// lib loading; tests open and empty; static open and unreadable; and a folder
+// of more entries than listed.
+func treeBrowse(now time.Time) *Browse {
+	root := "/home/dev/atlas-web"
+	b := rootBrowse(now)
+	b.Expanded = map[string]bool{root + "/src": true, root + "/src/routes": true, root + "/src/lib": true,
+		root + "/src/routes/search": true, root + "/tests": true, root + "/static": true}
+	b.Subdirs = map[string]*BrowseDir{
+		root + "/src": {State: BrowseLoaded, Total: 4, Entries: []Entry{
+			{Name: "lib", Dir: true, Changed: true, Time: now.Add(-time.Minute)},
+			{Name: "routes", Dir: true, Changed: true, Time: now.Add(-time.Minute)},
+			{Name: "app.css", Size: 812, Time: now.AddDate(0, 0, -3)},
+			{Name: "app.html", Size: 368, Time: now.AddDate(0, 0, -3)},
+		}},
+		root + "/src/lib": {State: BrowseLoading, Skeleton: true},
+		root + "/src/routes": {State: BrowseLoaded, Total: 2, Entries: []Entry{
+			{Name: "search", Dir: true, Changed: true, Time: now.Add(-time.Minute)},
+			{Name: "+layout.svelte", Size: 620, Time: now.AddDate(0, 0, -1)},
+		}},
+		root + "/src/routes/search": {State: BrowseLoaded, Total: 2412, Entries: searchBrowse(now).Entries},
+		root + "/tests":             {State: BrowseLoaded},
+		root + "/static":            {State: BrowseNoPermission},
+	}
+	return b
+}
+
+// treeSheet is a model drawing bs as trees, for browseSheet.
+func treeSheet(t testing.TB, l lang, now time.Time, bs ...*Browse) *Model {
+	m := sheetModel(t, l, now, bs...)
+	m.Settings.BrowseTree = true
+	return m
 }
 
 // browseRun draws b alone in an island, in English, sending the actions

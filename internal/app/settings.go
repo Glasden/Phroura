@@ -28,7 +28,7 @@ func defaultSettings() view.Settings {
 		UIFont: theme.SansFamily, UIFontSize: theme.DefaultUIFontSize,
 		MonoFont: theme.MonoFamily, MonoFontSize: view.DefaultMonoFontSize, LineHeight: view.DefaultLineHeight,
 		Agents: view.DefaultAgents(), Quick: view.DefaultQuick(), HoverHints: true,
-		ConnectLast: true, AutoSplit: view.AutoSplitOff, AutoBrowse: true, AutoChanges: true,
+		ConnectLast: true, AutoSplit: view.AutoSplitOff, AutoBrowse: true, AutoChanges: true, BrowseTree: true, DiffTree: true,
 		AutoReconnect: true, MaxRetry: view.DefaultMaxRetry, GiveUp: view.DefaultGiveUp,
 		NotifyWaiting: true, NotifyTurnEnd: true, NotifyRequests: true, NotifyMerge: true, PromptPorts: true,
 		AgentTunnelCloseAfter: view.DefaultAgentTunnelCloseAfter,
@@ -86,6 +86,7 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 		{v.Ports.Prompt, &s.PromptPorts}, {v.Preview.AutoBrowse, &s.AutoBrowse},
 		{v.Preview.AutoChanges, &s.AutoChanges}, {v.Preview.Wrap, &s.PreviewWrap},
 		{v.Preview.AutoZoomImage, &s.AutoZoomImage},
+		{v.Preview.BrowseTree, &s.BrowseTree}, {v.Preview.DiffTree, &s.DiffTree},
 	} {
 		if b.saved.Present {
 			*b.dst = b.saved.V
@@ -263,7 +264,7 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 		}
 	}
 	v.Terminal = localsettings.Terminal{HoverHints: override(s.HoverHints, true)}
-	v.Preview = localsettings.Preview{AutoBrowse: override(s.AutoBrowse, true), AutoChanges: override(s.AutoChanges, true), Wrap: override(s.PreviewWrap, false), AutoZoomImage: override(s.AutoZoomImage, false)}
+	v.Preview = localsettings.Preview{AutoBrowse: override(s.AutoBrowse, true), AutoChanges: override(s.AutoChanges, true), Wrap: override(s.PreviewWrap, false), AutoZoomImage: override(s.AutoZoomImage, false), BrowseTree: override(s.BrowseTree, true), DiffTree: override(s.DiffTree, true)}
 	if s.Cursor >= 0 && s.Cursor < len(settingsCursors) {
 		v.Terminal.Cursor = override(settingsCursors[s.Cursor], settingsCursors[0])
 	}

@@ -100,6 +100,12 @@ func generalSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
 				settingsItem(c, t, false, tx.SettingsAutoZoomImage(), tx.SettingsAutoZoomImageNote(), func() {
 					widget.Switch(c, &s.AutoZoomImage, "").Label(tx.SettingsAutoZoomImage())
 				})
+				settingsItem(c, t, false, tx.SettingsBrowseTree(), tx.SettingsBrowseTreeNote(), func() {
+					widget.Switch(c, &s.BrowseTree, "").Label(tx.SettingsBrowseTree())
+				})
+				settingsItem(c, t, false, tx.SettingsDiffTree(), tx.SettingsDiffTreeNote(), func() {
+					widget.Switch(c, &s.DiffTree, "").Label(tx.SettingsDiffTree())
+				})
 			})
 		})
 		ui.Column(c).Gap(theme.Space(3)).Children(func() {

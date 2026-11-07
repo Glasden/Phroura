@@ -65,7 +65,7 @@ func browseView(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse) 
 	if st.seen && st.dir != b.Dir {
 		// Another directory: the cursor and the filter start over, and the
 		// focus the rows had goes to the new ones.
-		b.Cursor, b.Filter = 0, ""
+		b.Cursor, b.Filter, b.TreeCursor = 0, "", ""
 		st.active, st.details = false, false
 		st.follow = st.follow || st.focusIn
 		st.crumbs.menu = false
@@ -81,7 +81,11 @@ func browseView(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse) 
 				browseSkeleton(c, t)
 			}
 		case BrowseLoaded:
-			browseList(c, t, m, id, b, st)
+			if m.Settings.BrowseTree {
+				browseTree(c, t, m, id, b, st)
+			} else {
+				browseList(c, t, m, id, b, st)
+			}
 		default:
 			browseProblem(c, t, m, id, b, st)
 		}
@@ -104,6 +108,7 @@ func browseHeader(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse
 		if widget.IconButton(c, icons.RotateCw, tx.BrowseRefresh(), widget.Compact()).Shrink(0).Clicked() {
 			m.do(Action{Kind: DoBrowseRefresh, Tab: id})
 		}
+		treeToggle(c, t, &m.Settings.BrowseTree)
 		more := widget.IconButton(c, icons.Ellipsis, tx.BrowseMore(), widget.Compact()).Shrink(0)
 		if st.more {
 			more.Background(t.Color.StateActive).TextColor(t.Color.Text)
@@ -119,11 +124,17 @@ func browseHeader(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse
 		if b.HideIgnored {
 			ignored = widget.MenuItem{Icon: icons.Eye, Label: tx.BrowseShowIgnored()}
 		}
-		switch widget.Menu(c, more, &st.more, []widget.MenuItem{hidden, ignored}) {
+		items := []widget.MenuItem{hidden, ignored}
+		if m.Settings.BrowseTree && len(b.Expanded) > 0 {
+			items = append(items, widget.MenuItem{Icon: icons.ChevronsDownUp, Label: tx.BrowseCollapseAll()})
+		}
+		switch widget.Menu(c, more, &st.more, items) {
 		case 0:
 			b.HideHidden = !b.HideHidden
 		case 1:
 			b.HideIgnored = !b.HideIgnored
+		case 2:
+			m.do(Action{Kind: DoBrowseCollapseAll, Tab: id})
 		}
 	})
 }
@@ -434,7 +445,6 @@ func browseShown(b *Browse) []int {
 // Backspace goes up a level; a click opens an entry, a secondary click its
 // menu (§9.16).
 func browseList(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, st *browseState) {
-	tx := locales.In(c.Locale())
 	if b.Cursor < 0 || b.Cursor >= len(b.Entries) {
 		b.Cursor = 0
 	}
@@ -458,21 +468,9 @@ func browseList(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, 
 			b.Cursor, st.active, reveal = k, true, true
 			break
 		}
-		b.Select = ""
+		b.Select, b.TreeSelect = "", ""
 	}
-	// A clean tree has nothing to tell: Git still says it is a repository.
-	// The banners come and go as the server tells, the keys keeping the filter
-	// and its focus in place.
-	if b.Git != nil && b.Git.Changes > 0 {
-		gitBanner(c.Key("git-banner"), t, m, id, b.Git)
-	}
-	if b.OtherWorktree != nil {
-		otherWorktreeBanner(c.Key("worktree-banner"), t, m, id, b)
-	}
-	var filter ui.Element
-	if b.Total > len(b.Entries) {
-		filter = tooManyBanner(c.Key("too-many-banner"), t, b)
-	}
+	filter := browseBanners(c, t, m, id, b)
 	shown := browseShown(b)
 	cur := indexOf(shown, b.Cursor)
 	if reveal && cur >= 0 {
@@ -511,21 +509,7 @@ func browseList(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, 
 		}
 	}
 	if len(shown) == 0 {
-		ui.Column(c.Key("empty")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
-			switch {
-			case b.Filter != "":
-				empty(c, t, icons.SearchX, tx.BrowseNoMatch(), "", "", nil)
-			case len(b.Entries) > 0:
-				// All hidden: not empty, and one click shows them.
-				show := tx.BrowseShowHidden()
-				if !b.HideHidden {
-					show = tx.BrowseShowIgnored()
-				}
-				empty(c, t, icons.EyeOff, "", "", show, func() { b.HideHidden, b.HideIgnored = false, false })
-			default:
-				empty(c, t, icons.Folder, tx.BrowseEmpty(), "", "", nil)
-			}
-		})
+		browseEmpty(c, t, b)
 		return
 	}
 	columnNames(c, t)
@@ -569,14 +553,65 @@ func browseList(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, 
 				// The menu acts on the row it opened on, which shows chosen.
 				b.Cursor, st.active = k, true
 			}
-			items, act := entryMenu(c, m, id, b, e)
+			items, act := entryMenu(c, m, id, b, b.Dir, e, nil)
 			if j := widget.ContextMenu(c, row, items); j >= 0 {
 				act(j)
 			}
 		}).Grow(1).Shrink(1).MinHeight(0).Padding(t.Focus.Room(), listPad).Label(textsafe.Line(path.Base(b.Dir), 64))
 	})
 	st.focusIn = body.FocusWithin()
-	browseFooter(c, t, b, shown)
+	dirs, changed := 0, 0
+	for _, k := range shown {
+		e := b.Entries[k]
+		if e.Dir {
+			dirs++
+		}
+		if gitLetter(e.Git) != 0 || e.Changed {
+			changed++
+		}
+	}
+	browseFooter(c, t, b, len(shown), dirs, changed)
+}
+
+// browseBanners builds what lies over a directory's entries, as a list or a
+// tree (§9.11.5): the working tree's banner, the banner of another worktree's
+// changes, and the banner of a directory with more entries than listed, whose
+// filter it returns. A clean tree has nothing to tell: Git still says it is a
+// repository. The banners come and go as the server tells, the keys keeping
+// the filter and its focus in place.
+func browseBanners(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse) ui.Element {
+	if b.Git != nil && b.Git.Changes > 0 {
+		gitBanner(c.Key("git-banner"), t, m, id, b.Git)
+	}
+	if b.OtherWorktree != nil {
+		otherWorktreeBanner(c.Key("worktree-banner"), t, m, id, b)
+	}
+	var filter ui.Element
+	if b.Total > len(b.Entries) {
+		filter = tooManyBanner(c.Key("too-many-banner"), t, b)
+	}
+	return filter
+}
+
+// browseEmpty is what a directory shows without a row to list: nothing
+// matches the filter, all is hidden, or it is empty.
+func browseEmpty(c *ui.Context, t *theme.Tokens, b *Browse) {
+	tx := locales.In(c.Locale())
+	ui.Column(c.Key("empty")).Grow(1).Shrink(1).MinHeight(0).Children(func() {
+		switch {
+		case b.Filter != "":
+			empty(c, t, icons.SearchX, tx.BrowseNoMatch(), "", "", nil)
+		case len(b.Entries) > 0:
+			// All hidden: not empty, and one click shows them.
+			show := tx.BrowseShowHidden()
+			if !b.HideHidden {
+				show = tx.BrowseShowIgnored()
+			}
+			empty(c, t, icons.EyeOff, "", "", show, func() { b.HideHidden, b.HideIgnored = false, false })
+		default:
+			empty(c, t, icons.Folder, tx.BrowseEmpty(), "", "", nil)
+		}
+	})
 }
 
 // entryRow builds an entry's row: its icon, its name, muted for a hidden
@@ -613,18 +648,7 @@ func entryRow(c *ui.Context, t *theme.Tokens, b *Browse, e Entry, stop, chosen b
 			icon(c, entryIcon(e), t.Icon.Medium, iconCol)
 		})
 		text(c, name, t.Type.Body, nameCol).Grow(1).Shrink(1).MinWidth(0)
-		g := ui.Box(c).Width(colGit).Shrink(0).Center()
-		g.Children(func() {
-			// Status colors alone, never the accent: an agent changing a
-			// file is nothing the user must see to (§5.3).
-			switch letter := gitLetter(e.Git); {
-			case letter != 0:
-				mono(c, t, string(rune(letter)), t.Type.Caption, statusColor(t, letter)).FontWeight(theme.Medium)
-			case e.Changed:
-				g.Tooltip(tx.BrowseChangedInside())
-				dot(c, theme.Space(1.25), t.Color.Warning)
-			}
-		})
+		entryGit(c, t, e)
 		sz := ""
 		if !e.Dir {
 			sz = size(c.Locale(), e.Size)
@@ -636,6 +660,22 @@ func entryRow(c *ui.Context, t *theme.Tokens, b *Browse, e Entry, stop, chosen b
 			Width(colTime).Shrink(0).TextAlign(ui.End)
 	})
 	return row
+}
+
+// entryGit is an entry's cell of its git status: its letter, or a dot for a
+// folder with changes inside. Status colors alone, never the accent: an agent
+// changing a file is nothing the user must see to (§5.3).
+func entryGit(c *ui.Context, t *theme.Tokens, e Entry) {
+	g := ui.Box(c).Width(colGit).Shrink(0).Center()
+	g.Children(func() {
+		switch letter := gitLetter(e.Git); {
+		case letter != 0:
+			mono(c, t, string(rune(letter)), t.Type.Caption, statusColor(t, letter)).FontWeight(theme.Medium)
+		case e.Changed:
+			g.Tooltip(locales.In(c.Locale()).BrowseChangedInside())
+			dot(c, theme.Space(1.25), t.Color.Warning)
+		}
+	})
 }
 
 // gitLetter is s when it is a status letter git.changes reports, else 0.
@@ -674,13 +714,14 @@ func entryIcon(e Entry) icons.Name {
 	return icons.File
 }
 
-// entryMenu is an entry's menu (§9.16) and what its items do: Open;
-// Insert path in terminal, unless its path holds a line break or another
-// control character, which would run what follows; Show changes, for a
-// changed file; the paths to copy; Download, for a file.
-func entryMenu(c *ui.Context, m *Model, id string, b *Browse, e Entry) ([]widget.MenuItem, func(int)) {
+// entryMenu is the menu (§9.16) of an entry of dir and what its items do:
+// Open, or for a folder in the tree, whether it shows open being *open, Expand
+// or Collapse and Open alone; Insert path in terminal, unless its path holds a
+// line break or another control character, which would run what follows; Show
+// changes, for a changed file; the paths to copy; Download, for a file.
+func entryMenu(c *ui.Context, m *Model, id string, b *Browse, dir string, e Entry, open *bool) ([]widget.MenuItem, func(int)) {
 	tx := locales.In(c.Locale())
-	full := path.Join(b.Dir, e.Name)
+	full := path.Join(dir, e.Name)
 	var items []widget.MenuItem
 	var acts []func()
 	add := func(it widget.MenuItem, f func()) {
@@ -694,7 +735,16 @@ func entryMenu(c *ui.Context, m *Model, id string, b *Browse, e Entry) ([]widget
 	if e.Dir {
 		openIcon = icons.FolderOpen
 	}
-	add(widget.MenuItem{Icon: openIcon, Label: tx.MenuOpen(), Shortcut: "Enter"}, send(DoBrowseOpen))
+	switch {
+	case open != nil && e.Dir && *open:
+		add(widget.MenuItem{Icon: icons.ChevronRight, Label: tx.MenuCollapse(), Shortcut: "Enter"}, send(DoBrowseCollapse))
+		add(widget.MenuItem{Icon: openIcon, Label: tx.MenuOpenAsRoot()}, send(DoBrowseGo))
+	case open != nil && e.Dir:
+		add(widget.MenuItem{Icon: icons.ChevronDown, Label: tx.MenuExpand(), Shortcut: "Enter"}, send(DoBrowseExpand))
+		add(widget.MenuItem{Icon: openIcon, Label: tx.MenuOpenAsRoot()}, send(DoBrowseGo))
+	default:
+		add(widget.MenuItem{Icon: openIcon, Label: tx.MenuOpen(), Shortcut: "Enter"}, send(DoBrowseOpen))
+	}
 	if proto.ValidInputLine(full) {
 		add(widget.MenuItem{Icon: icons.TextCursorInput, Label: tx.MenuInsertPath()}, send(DoInsertPath))
 	}
@@ -844,19 +894,9 @@ func columnNames(c *ui.Context, t *theme.Tokens) {
 
 // browseFooter is the line under the list (§9.11.5): how many entries it
 // lists, how many are folders and have changes, and how they are sorted.
-func browseFooter(c *ui.Context, t *theme.Tokens, b *Browse, shown []int) {
+func browseFooter(c *ui.Context, t *theme.Tokens, b *Browse, shown, dirs, changed int) {
 	tx := locales.In(c.Locale())
-	dirs, changed := 0, 0
-	for _, k := range shown {
-		e := b.Entries[k]
-		if e.Dir {
-			dirs++
-		}
-		if gitLetter(e.Git) != 0 || e.Changed {
-			changed++
-		}
-	}
-	s := tx.BrowseFooter(len(shown), dirs)
+	s := tx.BrowseFooter(shown, dirs)
 	if b.Git != nil && changed > 0 {
 		s += " · " + tx.BrowseFooterChanged(changed)
 	}

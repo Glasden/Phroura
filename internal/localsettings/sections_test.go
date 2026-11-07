@@ -14,7 +14,7 @@ const sectionsJSON = `{
 	"notifications":{"sessionWaiting":true,"turnEnd":false,"pendingRequests":false,"merge":true},
 	"ports":{"prompt":false,"ignored":[3000,80],"muted":[5173]},
 	"shortcuts":{"toggleLeft":"Ctrl+Shift+B","Future2":"Alt+F"},
-	"preview":{"autoBrowse":false,"autoChanges":false,"wrap":true,"autoZoomImage":true},
+	"preview":{"autoBrowse":false,"autoChanges":false,"wrap":true,"autoZoomImage":true,"browseTree":false,"diffTree":false},
  "subagents":{"enabled":false,"visibility":{"claude":[],"codex":["claude/default"]},"hideFooter":{"codex":true},"systemPrompt":"common","maxRunning":4,"autoClose":"15m"}
 }`
 
@@ -26,7 +26,7 @@ func sectionOverrides() Snapshot {
 		Notifications: Notifications{SessionWaiting: Of(true), TurnEnd: Of(false), PendingRequests: Of(false), Merge: Of(true)},
 		Ports:         Ports{Prompt: Of(false), Ignored: []int{3000, 80}, Muted: []int{5173}},
 		Shortcuts:     map[string]Value[string]{"toggleLeft": Of("Ctrl+Shift+B"), "Future2": Of("Alt+F")},
-		Preview:       Preview{AutoBrowse: Of(false), AutoChanges: Of(false), Wrap: Of(true), AutoZoomImage: Of(true)},
+		Preview:       Preview{AutoBrowse: Of(false), AutoChanges: Of(false), Wrap: Of(true), AutoZoomImage: Of(true), BrowseTree: Of(false), DiffTree: Of(false)},
 	}
 }
 
@@ -207,6 +207,8 @@ func TestEqualCoversNewSectionFields(t *testing.T) {
 		"autoChanges":        func(v *Snapshot) { v.Preview.AutoChanges = Of(false) },
 		"wrap":               func(v *Snapshot) { v.Preview.Wrap = Of(true) },
 		"autoZoomImage":      func(v *Snapshot) { v.Preview.AutoZoomImage = Of(true) },
+		"browseTree":         func(v *Snapshot) { v.Preview.BrowseTree = Of(false) },
+		"diffTree":           func(v *Snapshot) { v.Preview.DiffTree = Of(false) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			var zero, changed Snapshot

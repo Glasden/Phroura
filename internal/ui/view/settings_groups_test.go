@@ -44,7 +44,7 @@ func settingsGroupModel(t testing.TB, l lang, now time.Time, group int) *Model {
 	s := &m.Settings
 	s.Group = group
 	s.ConnectLast, s.AutoReconnect, s.MaxRetry, s.GiveUp = true, true, DefaultMaxRetry, DefaultGiveUp
-	s.AutoBrowse, s.AutoChanges = true, true
+	s.AutoBrowse, s.AutoChanges, s.BrowseTree, s.DiffTree = true, true, true, true
 	s.NotifyWaiting, s.NotifyTurnEnd, s.NotifyRequests, s.NotifyMerge = true, true, true, true
 	s.PromptPorts, s.IgnoredPorts, s.MutedPorts = true, []int{4000, 9229}, []int{5173, 8787}
 	s.AgentTunnelCloseAfter = DefaultAgentTunnelCloseAfter
@@ -73,7 +73,7 @@ var settingsScreens = []screen{
 		model: func(t testing.TB, l lang, now time.Time) *Model { return settingsGroupModel(t, l, now, setGeneral) },
 		want: func(tx locales.Messages) []string {
 			return []string{tx.SettingsConnectLast(), tx.SettingsCloseAction(), tx.SettingsCloseAsk(), tx.CloseWindowTray(), tx.SettingsPreviewTitle(), tx.SettingsAutoBrowse(),
-				tx.SettingsAutoChanges(), tx.PreviewWrap(), tx.SettingsAutoZoomImage(), tx.SettingsLayoutTitle(), tx.SettingsAutoCollapseRight(),
+				tx.SettingsAutoChanges(), tx.PreviewWrap(), tx.SettingsAutoZoomImage(), tx.SettingsBrowseTree(), tx.SettingsDiffTree(), tx.SettingsLayoutTitle(), tx.SettingsAutoCollapseRight(),
 				tx.SettingsAutoReconnect(), tx.SettingsSeconds(30), tx.SettingsGiveUpNever(), "16s", tx.SettingsRetryGiveUp(tx.SettingsGiveUpMinutes(30))}
 		}},
 	{name: "settings-permissions", w: 1440, h: 900,

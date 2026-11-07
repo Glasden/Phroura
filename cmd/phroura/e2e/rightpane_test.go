@@ -176,6 +176,77 @@ func TestRightPaneShowsTheWork(t *testing.T) {
 	w.chosen("the main worktree's tab", changes)
 }
 
+// TestBrowseTree runs the folder and the changes as trees against a real
+// server (DESIGN §9.8, §9.11.5): folders read and watched as they open, a file
+// revealed from its tab without moving the root, and the headers' buttons.
+func TestBrowseTree(t *testing.T) {
+	r := newRig(t)
+	r.srv.project()
+	r.srv.must("cd " + projDir + "; mkdir -p src/lib; echo a > src/lib/a.txt; git add -A; " +
+		"git -c user.name=e2e -c user.email=e2e@example.invalid commit -q -m tree")
+	w := r.connect(projSession)
+	folder := tabOf("proj")
+	w.chosen("the project's folder", folder)
+	w.Click(folder)
+	w.chosen("the folder, clicked", folder)
+
+	// Folders open in place, the root staying.
+	src, lib, file := drive.ByKey("src"), drive.ByKey("src/lib"), drive.ByKey("src/lib/a.txt")
+	w.Shown("the folder", src)
+	w.Click(src)
+	w.Shown("the folder in it", lib)
+	w.Click(lib)
+	w.Shown("the file in it", file)
+	w.chosen("the folder, as it was", folder)
+
+	// An open folder is watched: what comes into it shows, unasked.
+	r.srv.must("echo b > " + projDir + "/src/lib/b.txt")
+	w.Shown("the new file", drive.ByKey("src/lib/b.txt"))
+	r.srv.must("rm " + projDir + "/src/lib/b.txt")
+	w.Gone("the file removed", drive.ByKey("src/lib/b.txt"))
+
+	// Closing a folder takes its rows and keeps its own open folders for
+	// coming back.
+	w.Click(src)
+	w.Gone("the folder in the closed one", lib)
+	w.Click(src)
+	w.Shown("the file, the folder in it still open", file)
+
+	// A file opens in its tab, and Reveal comes back to its row, the tree as
+	// it was.
+	w.Click(file)
+	w.chosen("the file's tab", tabOf("a.txt"))
+	w.Click(drive.ByLabel(tx.FileReveal()).Role("button"))
+	w.chosen("the folder again", folder)
+	w.Shown("the file revealed", file)
+	w.Shown("the top of the tree", drive.ByKey("README.md"))
+
+	// The header's button shows one folder at a time, with its columns.
+	toggle := drive.ByLabel(tx.PreviewTree()).Role("button")
+	w.Click(toggle)
+	w.Gone("the file in a folder", file)
+	w.Shown("the list's columns", drive.ByLabel(tx.BrowseColSize()))
+	w.Click(toggle)
+	w.Shown("the file, the tree back", file)
+
+	// The changes group the same way: a folder holding a folder is one row.
+	r.srv.must("echo c >> " + projDir + "/src/lib/a.txt")
+	w.palette(tx.PaletteChanges())
+	changes := tabOf(tx.TabDiffTitle("proj"))
+	w.chosen("the changes", changes)
+	row := drive.ByLabel("src/lib/a.txt").Role("button")
+	group := drive.ByLabel("src/lib").Role("button")
+	w.Shown("the file changed", row)
+	w.Shown("its folder", group)
+	w.Click(group)
+	w.Gone("the file, its folder closed", row)
+	w.Click(group)
+	w.Shown("the file, its folder open", row)
+	w.Click(drive.ByLabel(tx.PreviewTree()).Role("button"))
+	w.Gone("the folder, the list flat", group)
+	w.Shown("the file in the flat list", row)
+}
+
 // TestBrowseOtherWorktree runs the folder's banner of another worktree's
 // changes (DESIGN §9.11.5): an agent's report brings it, the keys staying in
 // the terminal, and it goes to the worktree made first.

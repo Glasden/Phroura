@@ -67,7 +67,34 @@ func longLines(d *Diff) {
 	d.Body = DiffBody{State: FileLoaded, Code: diffState("search.ts", "// search\n"+long, "// search page\n"+strings.Replace(long, "limit", "size", 1))}
 }
 
+// treeFiles is a change spread over folders, with a rename and a folder holding
+// only a folder, to be shown as a tree.
+func treeFiles(d *Diff) {
+	d.Files = []DiffFile{
+		{Status: 'M', Path: "package.json", Added: 2, Removed: 1},
+		{Status: 'M', Path: "src/routes/search/+page.svelte", Added: 42, Removed: 7},
+		{Status: 'A', Path: "src/lib/search/TagFilter.svelte", Added: 88},
+		{Status: 'M', Path: "src/lib/search/index.ts", Added: 3, Removed: 1},
+		{Status: 'R', Old: "src/lib/oldSearch.ts", Path: "src/lib/search/query.ts", Added: 2, Removed: 2},
+		{Status: 'D', Path: "src/lib/legacy.ts", Removed: 31},
+		{Status: '?', Path: "packages/ui/src/components/form/Field.svelte", Added: 54},
+		{Status: '?', Path: "tests/search.test.ts", Added: 21},
+	}
+	d.Chosen = 2
+}
+
+// treeDiff is diffModel showing treeFiles as a tree.
+func treeDiff(t testing.TB, l lang, now time.Time) *Model {
+	m := diffEdit(treeFiles)(t, l, now)
+	m.Settings.DiffTree = true
+	return m
+}
+
 var diffScreens = []screen{
+	{name: "diff-tree", w: 1440, h: 900, model: treeDiff,
+		want: func(tx locales.Messages) []string {
+			return []string{"packages/ui/src/components/form", "TagFilter.svelte", "package.json", tx.DiffStaged()}
+		}},
 	{name: "diff", w: 1440, h: 900, model: diffModel,
 		want: func(tx locales.Messages) []string {
 			return []string{tx.DiffStaged(), "+page.svelte", "TagFilter.svelte"}

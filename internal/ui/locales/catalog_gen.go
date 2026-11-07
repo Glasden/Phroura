@@ -11106,6 +11106,158 @@ func (msgs Messages) SettingsPreviewWrapNote() string {
 	return Catalog.Format(msgs.locale, "settingsPreviewWrapNote", nil)
 }
 
+// PreviewTree says "Tree view"
+// in the language the app shows.
+//
+// Tooltip of the button in the file browser's and the changes' headers
+// showing folders as a tree.
+func PreviewTree() string { return In(i18n.Locale()).PreviewTree() }
+
+// PreviewTree says "Tree view"
+// in the language of msgs.
+//
+// Tooltip of the button in the file browser's and the changes' headers
+// showing folders as a tree.
+func (msgs Messages) PreviewTree() string {
+	return Catalog.Format(msgs.locale, "previewTree", nil)
+}
+
+// SettingsBrowseTree says "Show the file browser as a tree"
+// in the language the app shows.
+//
+// Settings, General: switch. Folders in the file browser open in place, as
+// in an editor's explorer.
+func SettingsBrowseTree() string { return In(i18n.Locale()).SettingsBrowseTree() }
+
+// SettingsBrowseTree says "Show the file browser as a tree"
+// in the language of msgs.
+//
+// Settings, General: switch. Folders in the file browser open in place, as
+// in an editor's explorer.
+func (msgs Messages) SettingsBrowseTree() string {
+	return Catalog.Format(msgs.locale, "settingsBrowseTree", nil)
+}
+
+// SettingsBrowseTreeNote says "Folders open in place. Off, it shows one folder at a time, with sizes and times."
+// in the language the app shows.
+//
+// Settings, General: note under the switch showing the file browser as a
+// tree.
+func SettingsBrowseTreeNote() string { return In(i18n.Locale()).SettingsBrowseTreeNote() }
+
+// SettingsBrowseTreeNote says "Folders open in place. Off, it shows one folder at a time, with sizes and times."
+// in the language of msgs.
+//
+// Settings, General: note under the switch showing the file browser as a
+// tree.
+func (msgs Messages) SettingsBrowseTreeNote() string {
+	return Catalog.Format(msgs.locale, "settingsBrowseTreeNote", nil)
+}
+
+// SettingsDiffTree says "Show changed files as a tree"
+// in the language the app shows.
+//
+// Settings, General: switch. The changes' list of files groups them by
+// folder.
+func SettingsDiffTree() string { return In(i18n.Locale()).SettingsDiffTree() }
+
+// SettingsDiffTree says "Show changed files as a tree"
+// in the language of msgs.
+//
+// Settings, General: switch. The changes' list of files groups them by
+// folder.
+func (msgs Messages) SettingsDiffTree() string {
+	return Catalog.Format(msgs.locale, "settingsDiffTree", nil)
+}
+
+// SettingsDiffTreeNote says "Groups them by folder. Off, a flat list of paths."
+// in the language the app shows.
+//
+// Settings, General: note under the switch showing changed files as a tree.
+func SettingsDiffTreeNote() string { return In(i18n.Locale()).SettingsDiffTreeNote() }
+
+// SettingsDiffTreeNote says "Groups them by folder. Off, a flat list of paths."
+// in the language of msgs.
+//
+// Settings, General: note under the switch showing changed files as a tree.
+func (msgs Messages) SettingsDiffTreeNote() string {
+	return Catalog.Format(msgs.locale, "settingsDiffTreeNote", nil)
+}
+
+// BrowseCollapseAll says "Collapse all folders"
+// in the language the app shows.
+//
+// File browser's More menu, in the tree: close every folder.
+func BrowseCollapseAll() string { return In(i18n.Locale()).BrowseCollapseAll() }
+
+// BrowseCollapseAll says "Collapse all folders"
+// in the language of msgs.
+//
+// File browser's More menu, in the tree: close every folder.
+func (msgs Messages) BrowseCollapseAll() string {
+	return Catalog.Format(msgs.locale, "browseCollapseAll", nil)
+}
+
+// BrowseTreeMore says "{count} more not listed. Open this folder"
+// in the language the app shows.
+//
+// Row at the end of a folder in the file browser's tree with more entries
+// than listed: a click shows the folder alone, where they can be filtered.
+func BrowseTreeMore(count int) string { return In(i18n.Locale()).BrowseTreeMore(count) }
+
+// BrowseTreeMore says "{count} more not listed. Open this folder"
+// in the language of msgs.
+//
+// Row at the end of a folder in the file browser's tree with more entries
+// than listed: a click shows the folder alone, where they can be filtered.
+func (msgs Messages) BrowseTreeMore(count int) string {
+	return Catalog.Format(msgs.locale, "browseTreeMore", map[string]any{"count": count})
+}
+
+// MenuExpand says "Expand"
+// in the language the app shows.
+//
+// Context menu of a closed folder in the file browser's tree.
+func MenuExpand() string { return In(i18n.Locale()).MenuExpand() }
+
+// MenuExpand says "Expand"
+// in the language of msgs.
+//
+// Context menu of a closed folder in the file browser's tree.
+func (msgs Messages) MenuExpand() string {
+	return Catalog.Format(msgs.locale, "menuExpand", nil)
+}
+
+// MenuCollapse says "Collapse"
+// in the language the app shows.
+//
+// Context menu of an open folder in the file browser's tree.
+func MenuCollapse() string { return In(i18n.Locale()).MenuCollapse() }
+
+// MenuCollapse says "Collapse"
+// in the language of msgs.
+//
+// Context menu of an open folder in the file browser's tree.
+func (msgs Messages) MenuCollapse() string {
+	return Catalog.Format(msgs.locale, "menuCollapse", nil)
+}
+
+// MenuOpenAsRoot says "Open this folder alone"
+// in the language the app shows.
+//
+// Context menu of a folder in the file browser's tree: the tree starts from
+// it.
+func MenuOpenAsRoot() string { return In(i18n.Locale()).MenuOpenAsRoot() }
+
+// MenuOpenAsRoot says "Open this folder alone"
+// in the language of msgs.
+//
+// Context menu of a folder in the file browser's tree: the tree starts from
+// it.
+func (msgs Messages) MenuOpenAsRoot() string {
+	return Catalog.Format(msgs.locale, "menuOpenAsRoot", nil)
+}
+
 // SettingsLayoutTitle says "Layout"
 // in the language the app shows.
 //

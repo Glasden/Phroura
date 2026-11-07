@@ -114,6 +114,7 @@ func diffHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Action
 		}
 		grow(c)
 		counts(c, t, added, removed)
+		treeToggle(c, t, &m.Settings.DiffTree)
 		wrapToggle(c, t, m)
 		staged := d.Staged
 		widget.Switch(c, &d.Staged, tx.DiffStaged()).Shrink(0)
@@ -362,10 +363,17 @@ func diffFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Actio
 	tx := locales.In(c.Locale())
 	row, gap := t.Height.Control, theme.Space(.5)
 	pad := theme.Space(.5)
+	listed, listRows := len(d.Files), float32(diffListRows)
+	var tree []diffRow
+	if m.Settings.DiffTree {
+		d.openToChosen()
+		tree = diffTree(d.Files, d.treeClosed)
+		row, gap, listed, listRows = t.Height.Compact, 0, len(tree), diffTreeListRows
+	}
 	high := func(rows float32) float32 { return rows*row + (rows-1)*gap + 2*pad }
-	rows := high(float32(len(d.Files)))
+	rows := high(float32(listed))
 	least := min(rows, high(diffListMinRows))
-	most := high(diffListRows + .5)
+	most := high(listRows + .5)
 	if m.Panes.DiffList > 0 {
 		most = m.Panes.DiffList
 	}
@@ -390,6 +398,10 @@ func diffFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Actio
 		Margin(0, theme.Space(2))
 	list.Children(func() {
 		ui.Column(c).Padding(pad, 0).Gap(gap).Children(func() {
+			if m.Settings.DiffTree {
+				diffTreeFiles(c, t, d, tree, row, act)
+				return
+			}
 			for i, f := range d.Files {
 				key := f.Path
 				if f.Staged {
