@@ -29,6 +29,9 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 		if _, sessions := a.(sessionReader); sessions != spec.Sessions {
 			t.Errorf("%s session capability = %v, specification = %v", kind, sessions, spec.Sessions)
 		}
+		if _, chat := a.(chatReader); chat != spec.Chat {
+			t.Errorf("%s chat capability = %v, specification = %v", kind, chat, spec.Chat)
+		}
 		_, launches := a.(spawnLauncher)
 		_, reports := a.(turnReporter)
 		if launches != spec.Spawn || reports != spec.Spawn {

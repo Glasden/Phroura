@@ -1,0 +1,127 @@
+package proto
+
+import (
+	"path"
+	"regexp"
+)
+
+// Chat limits and row classifications are shared by both ends (§6.13).
+const (
+	ChatKindUser          = "user"
+	ChatKindText          = "text"
+	ChatKindThinking      = "thinking"
+	ChatKindToolUse       = "toolUse"
+	ChatKindToolResult    = "toolResult"
+	ChatKindNotice        = "notice"
+	ChatNoticeInterrupted = "interrupted"
+	ChatNoticeAPIError    = "apiError"
+	ChatNoticeCompacted   = "compacted"
+	ChatNoticeCommand     = "command"
+	ChatNoticeTask        = "task"
+	ChatNoticeTurnEnd     = "turnEnd"
+	ChatNoticeInfo        = "info"
+	ChatNoticeSkipped     = "skipped"
+	DefaultChatRows       = 200
+	MaxChatRows           = 1000
+	MaxChatTextBytes      = 256 << 10
+	MaxChatRowBytes       = 384 << 10
+	MaxChatRowsBytes      = 768 << 10
+	MaxChatLineBytes      = 16 << 20
+	MaxChatLineBlocks     = 1024
+	MaxChatScanBytes      = 8 << 20
+	MaxChatSubscriptions  = 16
+	MaxChatToolBytes      = 128
+	MaxChatSummaryChars   = 200
+)
+
+var chatID = regexp.MustCompile(`^cs_[0-9A-Za-z_-]{1,64}$`)
+
+type ChatSubscribeParams struct {
+	SubscriptionID string `json:"subscriptionId"`
+	Agent          string `json:"agent"`
+	Path           string `json:"path"`
+	After          *int64 `json:"after,omitempty"`
+	File           string `json:"file,omitempty"`
+	MaxRows        int    `json:"maxRows,omitempty"`
+}
+
+func (p *ChatSubscribeParams) Validate() *Error {
+	if !chatID.MatchString(p.SubscriptionID) || !ValidAgentKind(p.Agent) || !validAbsolutePath(p.Path) || path.Clean(p.Path) != p.Path || (p.After == nil) != (p.File == "") || p.After != nil && *p.After < 0 || !validChatRows(p.MaxRows) {
+		return Errorf(CodeInvalidParams, "invalid chat subscription parameters")
+	}
+	return nil
+}
+func (p ChatSubscribeParams) Limit() int {
+	if p.MaxRows == 0 {
+		return DefaultChatRows
+	}
+	return p.MaxRows
+}
+
+type ChatUnsubscribeParams struct {
+	SubscriptionID string `json:"subscriptionId"`
+}
+
+func (p *ChatUnsubscribeParams) Validate() *Error {
+	if !chatID.MatchString(p.SubscriptionID) {
+		return Errorf(CodeInvalidParams, "invalid chat subscription ID")
+	}
+	return nil
+}
+
+type ChatHistoryParams struct {
+	SubscriptionID string `json:"subscriptionId"`
+	Before         int64  `json:"before"`
+	MaxRows        int    `json:"maxRows,omitempty"`
+}
+
+func (p *ChatHistoryParams) Validate() *Error {
+	if !chatID.MatchString(p.SubscriptionID) || p.Before < 0 || !validChatRows(p.MaxRows) {
+		return Errorf(CodeInvalidParams, "invalid chat history parameters")
+	}
+	return nil
+}
+func (p ChatHistoryParams) Limit() int {
+	if p.MaxRows == 0 {
+		return DefaultChatRows
+	}
+	return p.MaxRows
+}
+func validChatRows(n int) bool { return n >= 0 && n <= MaxChatRows }
+
+type ChatHistoryResult struct {
+	Start int64     `json:"start"`
+	Rows  []ChatRow `json:"rows"`
+}
+type ChatRowsParams struct {
+	SubscriptionID string    `json:"subscriptionId"`
+	Reset          bool      `json:"reset,omitempty"`
+	File           string    `json:"file,omitempty"`
+	Start          int64     `json:"start"`
+	End            int64     `json:"end"`
+	Rows           []ChatRow `json:"rows"`
+	Ended          bool      `json:"ended,omitempty"`
+}
+type ChatRow struct {
+	Offset       int64    `json:"offset"`
+	Index        int      `json:"index,omitempty"`
+	At           string   `json:"at,omitempty"`
+	Kind         string   `json:"kind"`
+	Text         string   `json:"text,omitempty"`
+	Images       int      `json:"images,omitempty"`
+	FromThinking bool     `json:"fromThinking,omitempty"`
+	DurationMs   *float64 `json:"durationMs,omitempty"`
+	ToolID       string   `json:"toolId,omitempty"`
+	Tool         string   `json:"tool,omitempty"`
+	Summary      string   `json:"summary,omitempty"`
+	Error        bool     `json:"error,omitempty"`
+	Notice       string   `json:"notice,omitempty"`
+	Truncated    bool     `json:"truncated,omitempty"`
+}
+
+func (p *ChatRowsParams) Validate() *Error {
+	if !chatID.MatchString(p.SubscriptionID) || p.Rows == nil || p.Start < 0 || p.End < p.Start || p.Reset && p.File == "" {
+		return Errorf(CodeInvalidParams, "invalid chat rows parameters")
+	}
+	return nil
+}

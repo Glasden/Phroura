@@ -1,0 +1,619 @@
+package helper
+
+import (
+	"bytes"
+	"encoding/json"
+	"path"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"phroura/internal/proto"
+)
+
+func (claudeAgent) ChatPath(name string) bool {
+	if !path.IsAbs(name) || path.Clean(name) != name || strings.ContainsRune(name, 0) {
+		return false
+	}
+	spec, _ := proto.LookupAgent(proto.AgentClaude)
+	file, dir := path.Base(name), path.Dir(name)
+	if !strings.HasSuffix(file, ".jsonl") || file == ".jsonl" || path.Base(dir) == "/" {
+		return false
+	}
+	parent := path.Dir(dir)
+	return path.Base(parent) == spec.TranscriptDir && path.Dir(parent) != "/" && path.Base(dir) != "."
+}
+
+func claudeTag(text, tag string) (string, bool) {
+	_, rest, ok := strings.Cut(text, "<"+tag+">")
+	if !ok {
+		return "", false
+	}
+	body, _, ok := strings.Cut(rest, "</"+tag+">")
+	return body, ok
+}
+func claudeChatUser(text string) []proto.ChatRow { return claudeChatUserSource(text, "") }
+func claudeChatUserSource(text, origin string) []proto.ChatRow {
+	original := text
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil
+	}
+	user := func(t string) []proto.ChatRow { return []proto.ChatRow{{Kind: proto.ChatKindUser, Text: t}} }
+	notice := func(k, t string) []proto.ChatRow {
+		return []proto.ChatRow{{Kind: proto.ChatKindNotice, Notice: k, Text: t}}
+	}
+	if body, ok := unwrapClaudePastedContent(text); ok {
+		return user(body)
+	}
+	if strings.HasPrefix(text, "<bash-input>") && strings.HasSuffix(text, "</bash-input>") {
+		body := text[len("<bash-input>") : len(text)-len("</bash-input>")]
+		if !strings.Contains(body, "<bash-input>") && !strings.Contains(body, "</bash-input>") {
+			return user("!" + body)
+		}
+	}
+	if origin == "human" {
+		return user(original)
+	}
+	if strings.HasPrefix(text, "<command-name>") || strings.HasPrefix(text, "<command-message>") {
+		if cmd, ok := claudeTag(text, "command-name"); ok && strings.TrimSpace(cmd) != "" {
+			cmd = strings.TrimSpace(cmd)
+			args, _ := claudeTag(text, "command-args")
+			if args = strings.TrimSpace(args); args != "" {
+				cmd += " " + args
+			}
+			return user(cmd)
+		}
+	}
+	tags := []string{"local-command-stdout", "local-command-stderr", "bash-stdout", "bash-stderr"}
+	output := false
+	for _, tag := range tags {
+		output = output || strings.HasPrefix(text, "<"+tag+">")
+	}
+	if output {
+		var parts []string
+		for len(text) > 0 {
+			earliest := -1
+			found := ""
+			for _, tag := range tags {
+				if i := strings.Index(text, "<"+tag+">"); i >= 0 && (earliest < 0 || i < earliest) {
+					earliest = i
+					found = tag
+				}
+			}
+			if earliest < 0 {
+				break
+			}
+			rest := text[earliest+len(found)+2:]
+			body, tail, ok := strings.Cut(rest, "</"+found+">")
+			if !ok {
+				break
+			}
+			parts = append(parts, body)
+			text = tail
+		}
+		t := strings.TrimSpace(strings.Join(parts, "\n"))
+		if t != "" {
+			return notice(proto.ChatNoticeCommand, t)
+		}
+		return nil
+	}
+	if claudeChatTaskPrefix(text) {
+		summary, ok := claudeTag(text, "summary")
+		if !ok {
+			return nil
+		}
+		return notice(proto.ChatNoticeTask, summary)
+	}
+	if claudeChatInterrupted(text) {
+		return notice(proto.ChatNoticeInterrupted, "")
+	}
+	if knownClaudeHarness(text) {
+		return nil
+	}
+	if origin != "" {
+		if origin == "task-notification" {
+			return notice(proto.ChatNoticeTask, text)
+		}
+		return notice(proto.ChatNoticeInfo, text)
+	}
+	return user(text)
+}
+
+func chatCut(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
+// Only the tool-use branch decodes these fields; unrelated block fields must
+// never discard text or tool completion records.
+type claudeChatBlock struct {
+	ID    string          `json:"id"`
+	Name  string          `json:"name"`
+	Input json.RawMessage `json:"input"`
+}
+type claudeChatBudget struct {
+	blocks    int
+	truncated bool
+}
+
+// One budget covers all arrays in a transcript record, including tool results.
+// Reuse the RawMessage storage rather than materializing an unbounded slice.
+func (b *claudeChatBudget) walk(raw json.RawMessage, visit func(string, json.RawMessage)) bool {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		return true
+	}
+	if raw[0] != '[' {
+		return false
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if _, err := dec.Token(); err != nil {
+		return false
+	}
+	var block json.RawMessage
+	for dec.More() {
+		if b.blocks >= proto.MaxChatLineBlocks {
+			b.truncated = true
+			return true
+		}
+		b.blocks++
+		if dec.Decode(&block) != nil {
+			return false
+		}
+		var header struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(block, &header) != nil {
+			continue
+		}
+		visit(header.Type, block)
+	}
+	_, err := dec.Token()
+	return err == nil
+}
+func claudeChatString(raw json.RawMessage) (string, bool) {
+	if len(raw) == 0 {
+		return "", true
+	}
+	var text string
+	err := json.Unmarshal(raw, &text)
+	return text, err == nil
+}
+func claudeChatMessage(raw json.RawMessage) (json.RawMessage, bool) {
+	var message struct {
+		Content json.RawMessage `json:"content"`
+	}
+	if len(raw) > 0 && json.Unmarshal(raw, &message) != nil {
+		return nil, false
+	}
+	return message.Content, true
+}
+func claudeChatOrigin(raw json.RawMessage) string {
+	var origin struct {
+		Kind string `json:"kind"`
+	}
+	if json.Unmarshal(raw, &origin) != nil {
+		return ""
+	}
+	return origin.Kind
+}
+func claudeChatAt(raw json.RawMessage) string {
+	text, ok := claudeChatString(raw)
+	if !ok {
+		return ""
+	}
+	at, err := time.Parse(time.RFC3339Nano, text)
+	if err != nil {
+		return ""
+	}
+	if len(text) > 128 {
+		return at.Format(time.RFC3339Nano)
+	}
+	return text
+}
+
+// Mapping is based on both role and origin (ADR-0023). Each branch decodes
+// only its own fields; a malformed block never discards neighboring blocks.
+func (claudeAgent) ChatRows(line []byte) []proto.ChatRow {
+	var header struct {
+		Type        string `json:"type"`
+		IsSidechain bool   `json:"isSidechain"`
+	}
+	if json.Unmarshal(line, &header) != nil || header.IsSidechain {
+		return nil
+	}
+	var rows []proto.ChatRow
+	var timestamp json.RawMessage
+	budget := &claudeChatBudget{}
+	notice := func(kind, text string) {
+		rows = append(rows, proto.ChatRow{Kind: proto.ChatKindNotice, Notice: kind, Text: text})
+	}
+	switch header.Type {
+	case "assistant":
+		var l struct {
+			Timestamp          json.RawMessage `json:"timestamp"`
+			Message            json.RawMessage `json:"message"`
+			IsAPIErrorMessage  bool            `json:"isApiErrorMessage"`
+			ThinkingDurationMs *float64        `json:"thinkingDurationMs"`
+		}
+		if json.Unmarshal(line, &l) != nil {
+			return nil
+		}
+		timestamp = l.Timestamp
+		content, ok := claudeChatMessage(l.Message)
+		if !ok {
+			return nil
+		}
+		var apiText strings.Builder
+		if !budget.walk(content, func(kind string, raw json.RawMessage) {
+			switch kind {
+			case "text":
+				var b struct {
+					Text string `json:"text"`
+				}
+				if json.Unmarshal(raw, &b) != nil {
+					return
+				}
+				if l.IsAPIErrorMessage {
+					apiText.WriteString(b.Text)
+					return
+				}
+				if t := strings.TrimSpace(b.Text); t != "" && t != "(no content)" {
+					rows = append(rows, proto.ChatRow{Kind: proto.ChatKindText, Text: b.Text})
+				}
+			case "thinking":
+				if l.IsAPIErrorMessage {
+					return
+				}
+				var b struct {
+					Thinking string `json:"thinking"`
+				}
+				if json.Unmarshal(raw, &b) != nil || strings.TrimSpace(b.Thinking) == "" {
+					return
+				}
+				r := proto.ChatRow{Kind: proto.ChatKindThinking, Text: b.Thinking, DurationMs: l.ThinkingDurationMs}
+				if l.ThinkingDurationMs != nil && *l.ThinkingDurationMs < 200 && utf8.RuneCountInString(b.Thinking) < 400 {
+					r.Kind = proto.ChatKindText
+					r.FromThinking = true
+					r.DurationMs = nil
+				}
+				rows = append(rows, r)
+			case "tool_use":
+				if l.IsAPIErrorMessage {
+					return
+				}
+				var b claudeChatBlock
+				if json.Unmarshal(raw, &b) == nil {
+					rows = append(rows, claudeChatTool(b))
+				}
+			}
+		}) {
+			return nil
+		}
+		if l.IsAPIErrorMessage {
+			notice(proto.ChatNoticeAPIError, apiText.String())
+		}
+	case "user":
+		var l struct {
+			Timestamp                 json.RawMessage `json:"timestamp"`
+			Message                   json.RawMessage `json:"message"`
+			Origin                    json.RawMessage `json:"origin"`
+			InterruptedMessageID      string          `json:"interruptedMessageId"`
+			IsMeta                    bool            `json:"isMeta"`
+			IsCompactSummary          bool            `json:"isCompactSummary"`
+			IsVisibleInTranscriptOnly bool            `json:"isVisibleInTranscriptOnly"`
+		}
+		if json.Unmarshal(line, &l) != nil {
+			return nil
+		}
+		timestamp = l.Timestamp
+		if l.InterruptedMessageID != "" {
+			notice(proto.ChatNoticeInterrupted, "")
+			break
+		}
+		content, ok := claudeChatMessage(l.Message)
+		if !ok {
+			return nil
+		}
+		text, images, ok := claudeChatUserContent(content, budget, func(r proto.ChatRow) { rows = append(rows, r) })
+		if !ok {
+			return nil
+		}
+		if !l.IsMeta && !l.IsCompactSummary && !l.IsVisibleInTranscriptOnly {
+			rows = append(rows, claudeChatUserImages(text, images, claudeChatOrigin(l.Origin))...)
+		}
+	case "attachment":
+		var l struct {
+			Timestamp  json.RawMessage `json:"timestamp"`
+			Attachment json.RawMessage `json:"attachment"`
+		}
+		if json.Unmarshal(line, &l) != nil {
+			return nil
+		}
+		timestamp = l.Timestamp
+		var aHeader struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(l.Attachment, &aHeader) != nil || aHeader.Type != "queued_command" {
+			return nil
+		}
+		var a struct {
+			CommandMode string          `json:"commandMode"`
+			Origin      json.RawMessage `json:"origin"`
+			Prompt      json.RawMessage `json:"prompt"`
+		}
+		if json.Unmarshal(l.Attachment, &a) != nil || a.CommandMode != "prompt" && a.CommandMode != "task-notification" {
+			return nil
+		}
+		origin := claudeChatOrigin(a.Origin)
+		if origin == "" && a.CommandMode == "task-notification" {
+			origin = "task-notification"
+		}
+		text, images, ok := claudeChatUserContent(a.Prompt, budget, nil)
+		if !ok {
+			return nil
+		}
+		rows = claudeChatUserImages(text, images, origin)
+	case "system":
+		var l struct {
+			Timestamp  json.RawMessage `json:"timestamp"`
+			Subtype    string          `json:"subtype"`
+			Content    json.RawMessage `json:"content"`
+			DurationMs json.RawMessage `json:"durationMs"`
+		}
+		if json.Unmarshal(line, &l) != nil {
+			return nil
+		}
+		timestamp = l.Timestamp
+		switch l.Subtype {
+		case "compact_boundary":
+			notice(proto.ChatNoticeCompacted, "")
+		case "turn_duration":
+			var duration *float64
+			if len(l.DurationMs) > 0 && json.Unmarshal(l.DurationMs, &duration) != nil {
+				return nil
+			}
+			notice(proto.ChatNoticeTurnEnd, "")
+			rows[0].DurationMs = duration
+		case "local_command", "informational":
+			text, ok := claudeChatString(l.Content)
+			if !ok {
+				return nil
+			}
+			if l.Subtype == "local_command" {
+				rows = claudeChatUser(text)
+			} else {
+				notice(proto.ChatNoticeInfo, text)
+			}
+		}
+	default:
+		return nil
+	}
+	at := claudeChatAt(timestamp)
+	for i := range rows {
+		rows[i].At = at
+	}
+	if budget.truncated && len(rows) > 0 {
+		rows[len(rows)-1].Truncated = true
+	}
+	return rows
+}
+func claudeChatUserContent(raw json.RawMessage, budget *claudeChatBudget, toolResult func(proto.ChatRow)) (string, int, bool) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || raw[0] != '[' {
+		text, ok := claudeChatString(raw)
+		return text, 0, ok
+	}
+	var text strings.Builder
+	images := 0
+	ok := budget.walk(raw, func(kind string, block json.RawMessage) {
+		switch kind {
+		case "text":
+			var b struct {
+				Text string `json:"text"`
+			}
+			if json.Unmarshal(block, &b) == nil {
+				text.WriteString(b.Text)
+			}
+		case "image":
+			images++
+		case "tool_result":
+			if toolResult == nil {
+				return
+			}
+			var b struct {
+				ToolUseID string          `json:"tool_use_id"`
+				IsError   bool            `json:"is_error"`
+				Content   json.RawMessage `json:"content"`
+			}
+			if json.Unmarshal(block, &b) != nil {
+				return
+			}
+			result, ok := claudeChatResult(b.Content, budget)
+			if ok {
+				toolResult(proto.ChatRow{Kind: proto.ChatKindToolResult, ToolID: chatCut(b.ToolUseID, proto.MaxChatToolBytes), Error: b.IsError, Text: result})
+			}
+		}
+	})
+	return text.String(), images, ok
+}
+func claudeChatResult(raw json.RawMessage, budget *claudeChatBudget) (string, bool) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || raw[0] != '[' {
+		return claudeChatString(raw)
+	}
+	var text strings.Builder
+	parts := 0
+	ok := budget.walk(raw, func(kind string, block json.RawMessage) {
+		value := ""
+		switch kind {
+		case "text":
+			var b struct {
+				Text string `json:"text"`
+			}
+			if json.Unmarshal(block, &b) != nil {
+				return
+			}
+			value = b.Text
+		case "image":
+			value = "[image]"
+		default:
+			return
+		}
+		if parts > 0 {
+			text.WriteByte('\n')
+		}
+		parts++
+		text.WriteString(value)
+	})
+	return text.String(), ok
+}
+func claudeChatUserImages(text string, images int, origin string) []proto.ChatRow {
+	rows := claudeChatUserSource(text, origin)
+	if len(rows) == 0 && strings.TrimSpace(text) == "" && images > 0 {
+		if origin == "" || origin == "human" {
+			rows = []proto.ChatRow{{Kind: proto.ChatKindUser}}
+		}
+	}
+	if len(rows) > 0 && rows[0].Kind == proto.ChatKindUser {
+		rows[0].Images = images
+	}
+	return rows
+}
+func claudeChatSummaryKey(tool string) string {
+	switch tool {
+	case "Bash":
+		return "command"
+	case "Read", "Write", "Edit":
+		return "file_path"
+	case "NotebookEdit":
+		return "notebook_path"
+	case "Grep", "Glob":
+		return "pattern"
+	case "WebFetch":
+		return "url"
+	case "WebSearch", "ToolSearch":
+		return "query"
+	case "Agent", "Task":
+		return "description"
+	case "Skill":
+		return "skill"
+	}
+	return ""
+}
+func claudeChatSummary(value string) string {
+	for len(value) > 0 {
+		line, tail, more := strings.Cut(value, "\n")
+		line = strings.TrimSpace(line)
+		if line != "" {
+			var out strings.Builder
+			count := 0
+			space := false
+			for _, r := range line {
+				if unicode.IsSpace(r) {
+					space = out.Len() > 0
+					continue
+				}
+				if space {
+					if count >= proto.MaxChatSummaryChars {
+						break
+					}
+					out.WriteByte(' ')
+					count++
+					space = false
+				}
+				if count >= proto.MaxChatSummaryChars {
+					break
+				}
+				out.WriteRune(r)
+				count++
+			}
+			return out.String()
+		}
+		if !more {
+			break
+		}
+		value = tail
+	}
+	return ""
+}
+func claudeChatTool(b claudeChatBlock) proto.ChatRow {
+	r := proto.ChatRow{Kind: proto.ChatKindToolUse, ToolID: chatCut(b.ID, proto.MaxChatToolBytes), Tool: chatCut(b.Name, proto.MaxChatToolBytes)}
+	raw := bytes.TrimSpace(b.Input)
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		return r
+	}
+	var text strings.Builder
+	write := func(s string) {
+		available := proto.MaxChatTextBytes - text.Len()
+		if len(s) > available {
+			s = chatCut(s, available)
+			r.Truncated = true
+		}
+		text.WriteString(s)
+	}
+	compact := func(v []byte) string {
+		var out bytes.Buffer
+		if json.Compact(&out, v) == nil {
+			return out.String()
+		}
+		return ""
+	}
+	if raw[0] != '{' {
+		write(compact(raw))
+		r.Text = text.String()
+		return r
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if _, err := dec.Token(); err != nil {
+		return r
+	}
+	summaryKey := claudeChatSummaryKey(b.Name)
+	var value json.RawMessage
+	fields := 0
+	for dec.More() {
+		token, err := dec.Token()
+		if err != nil {
+			break
+		}
+		key, ok := token.(string)
+		if !ok || dec.Decode(&value) != nil {
+			break
+		}
+		stringValue := ""
+		isString := len(value) > 0 && value[0] == '"' && json.Unmarshal(value, &stringValue) == nil
+		if key == summaryKey && summaryKey != "" && isString {
+			r.Summary = claudeChatSummary(stringValue)
+			if b.Name == "Bash" {
+				text.Reset()
+				write(stringValue)
+				r.Text = text.String()
+				return r
+			}
+		}
+		if fields > 0 {
+			write("\n")
+		}
+		fields++
+		write(key)
+		write(": ")
+		if isString {
+			write(stringValue)
+		} else {
+			write(compact(value))
+		}
+		if r.Truncated || text.Len() >= proto.MaxChatTextBytes {
+			r.Truncated = r.Truncated || dec.More()
+			break
+		}
+	}
+	r.Text = text.String()
+	return r
+}

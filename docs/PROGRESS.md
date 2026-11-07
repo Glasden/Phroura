@@ -5,7 +5,7 @@
 ## 待验证（spike，结论写进 `spikes/<名字>/README.md` 和对应 ADR）
 
 - **S3 的 E-3**（ADR-0003，protocol 附录 E-3；沙箱的结论见 `spikes/03-agent-sandbox`）：Codex 命令的默认超时、被杀时是否保留部分输出，要等确认流程的 `wait` 有了再测。
-- **Chat 视图的余项**（ADR-0023，结论见 `spikes/09-chat-render`、`spikes/10-prompt-embed`）：hook 到窗口的延迟和回合中发送的竞态、`PermissionRequest` 的误报、跨屏复制的补齐、分类规则和 TUI 逐条对比、Chat 下改窗口和断线、真实模型和 Codex 的窗口内嵌。ADR 的表全部有结论后改状态。还没开工。
+- **Chat 视图的余项**（ADR-0023，结论见 `spikes/09-chat-render`、`spikes/10-prompt-embed`）：hook 到窗口的延迟和回合中发送的竞态、`PermissionRequest` 的误报、跨屏复制的补齐、分类规则和 TUI 逐条对比、Chat 下改窗口和断线、真实模型和 Codex 的窗口内嵌。ADR 的表全部有结论后改状态。helper 的解析和订阅已落地（protocol §6.13，只有 Claude），终端还没接；接下来是只读的桌面 Chat、等待信号和提示框内嵌、发送、Codex。`/rewind` 产生的分支第一版不处理，两支都显示。
 
 ## 骨架
 
@@ -22,7 +22,7 @@
 - **更多 agent**（ADR-0009）：Claude Code、Codex、pi 已接上。按顺序再加 omp（复用 pi 的扩展模板）、opencode（先有 phroura 自己的会话索引，helper 读不了 SQLite）、agy（先写 ADR 放宽不变量 6）、dsh（一个进程多个对话）；Gemini 只识别，agy 落地时决定去留。
 - **首次启动的窗口可能超出屏幕**：默认 1440×900 不看工作区，在 1024×768 上实测标题栏被裁到屏幕外，小屏或高缩放下应该也一样（没测）。按工作区收窄默认尺寸算完。
 - **应用内自动更新**（ADR-0022）：换成 `mygo build -upload` 和 mygo 的更新器，要签名密钥、公开仓库或自备服务器、更新界面和新的 ADR。
-- **公开发布前**（ADR-0022）：补 README、LICENSE、第三方许可证（mygo、ghostty、字体、图标）；决定要不要代码签名，没有签名时 SmartScreen 会警告。
+- **公开发布前**（ADR-0022）：补 README、LICENSE、第三方许可证（mygo、ghostty、字体、图标、移植自 Orca 的 Chat 噪声规则）；决定要不要代码签名，没有签名时 SmartScreen 会警告。
 
 ## 维护这份文件
 

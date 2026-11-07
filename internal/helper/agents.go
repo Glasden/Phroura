@@ -106,3 +106,12 @@ func capable[T agentAdapter]() []T {
 	}
 	return adapters
 }
+
+// chatReader turns an agent's transcript into chat rows (ADR-0023, protocol §6.13).
+type chatReader interface {
+	agentAdapter
+	// ChatPath checks the agent's transcript layout, without I/O.
+	ChatPath(name string) bool
+	// ChatRows parses one complete line. Core assigns positions and applies limits.
+	ChatRows(line []byte) []proto.ChatRow
+}

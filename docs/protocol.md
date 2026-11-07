@@ -134,7 +134,7 @@ Windows 本机：Phroura 终端                          服务器
 - **行列号**：从 1 开始。
 - **时间**：RFC 3339 UTC 字符串，如 `2026-10-31T12:00:00Z`。
 - **时长**：参数名不带单位时为**秒**；毫秒参数名以 `Ms` 结尾。
-- **ID**：终端生成的 ID 是带前缀的字符串：`rq_`（请求）、`pv_`（预览）、`tn_`（隧道）、`w_`（文件监听）、`sp_`（子 agent，`crypto/rand` 至少 64 位，匹配 `^sp_[0-9a-f]{16,64}$`；文档里的示例都是缩短的）。
+- **ID**：终端生成的 ID 是带前缀的字符串：`rq_`（请求）、`pv_`（预览）、`tn_`（隧道）、`w_`（文件监听）、`cs_`（Chat 订阅，§6.13）、`sp_`（子 agent，`crypto/rand` 至少 64 位，匹配 `^sp_[0-9a-f]{16,64}$`；文档里的示例都是缩短的）。
 - **文本长度**：按 Unicode 字符计。超出上限返回 `invalid_params`，不静默截断。`agent.spawn` 的 `prompt` 例外，按 UTF-8 字节计，因为上限来自 argv（§5.5）。
 
 ### 4.4 错误码
@@ -774,6 +774,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `git.ignored` | 判断当前目录下被 git 忽略的条目 | — |
 | `fs.watch` / `fs.unwatch` | 监听目录变化 | `fs.changed` |
 | `secret.store` / `secret.delete` / `secret.list` | 管理 secret | — |
+| `chat.subscribe` / `chat.unsubscribe` / `chat.history` | 把 agent 的会话记录解析成 Chat 视图的行（§6.13，ADR-0023） | `chat.rows` |
 
 ### 6.4 `ports.subscribe`
 
@@ -1267,6 +1268,92 @@ serve 依次做：
 | `tui` 的进程退出了，回合没有结局 | `exited` | `child_exited` | 否 | 1，`child_exited` |
 | 打断（第 1 条的例外、第 3 条、折叠的结果） | `interrupted` | `interrupted` | 否 | 4，`interrupted` |
 | 会话没了 | `closed` | `session_closed` | 否 | 4，`session_closed` |
+
+### 6.13 `chat.subscribe` / `chat.unsubscribe` / `chat.history`
+
+把 agent 的会话记录解析成 Chat 视图的行（ADR-0023）。解析放在 serve，不显示的内容不传过 SSH。输出和传输无关。终端只给显示着的 Chat 订阅。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// chat.subscribe params：第一次打开
+{"subscriptionId": "cs_1", "agent": "claude", "path": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl", "maxRows": 200}
+// 断线或 serve 重启之后，从上次的位置续
+{"subscriptionId": "cs_2", "agent": "claude", "path": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl", "after": 48213, "file": "2049:1837"}
+// chat.subscribe result
+{}
+// 事件。reset 表示丢掉已有的行，从这里重新开始
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "reset": true, "file": "2049:1837", "start": 31024, "end": 48213, "rows": []}}
+// 之后的 start 等于上一条的 end
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 48213, "end": 49007, "rows": []}}
+// 记录文件没了、被换掉或变短，订阅随之结束
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 49007, "end": 49007, "rows": [], "ended": true}}
+
+// chat.unsubscribe params
+{"subscriptionId": "cs_1"}
+// chat.unsubscribe result
+{}
+
+// chat.history params：要 before 之前的行，before 通常是最靠前的 start
+{"subscriptionId": "cs_1", "before": 31024, "maxRows": 200}
+// chat.history result：start 为 0 表示到文件开头了
+{"start": 20455, "rows": []}
+```
+
+```jsonc
+// ChatRow（上面的 rows 里每一项）
+{"offset": 31024, "at": "2026-11-07T10:33:25.373Z", "kind": "user", "text": "跑一下测试", "images": 1}
+{"offset": 31890, "at": "2026-11-07T10:33:47.170Z", "kind": "thinking", "text": "…", "durationMs": 21797}
+{"offset": 33012, "at": "2026-11-07T10:33:47.186Z", "kind": "text", "text": "先看失败的用例。", "fromThinking": true}
+{"offset": 33500, "at": "2026-11-07T10:33:48.002Z", "kind": "toolUse", "toolId": "toolu_01", "tool": "Bash", "summary": "go test ./...", "text": "go test ./..."}
+{"offset": 41200, "at": "2026-11-07T10:33:59.410Z", "kind": "toolResult", "toolId": "toolu_01", "text": "FAIL …", "error": true, "truncated": true}
+{"offset": 47800, "index": 1, "kind": "notice", "notice": "interrupted"}
+```
+
+| `kind` | 含义 | 字段 |
+|---|---|---|
+| `user` | 用户消息 | `text`；`images`：图片的个数，图片本身不传 |
+| `text` | agent 的正文，可以渲染 Markdown | `text`；`fromThinking`：记录里是思考块，适配器判断它是正文（ADR-0023）。内容是改写过的，界面不声称是模型的原话 |
+| `thinking` | 思考 | `text`；`durationMs` |
+| `toolUse` | 工具调用 | `toolId`、`tool`；`summary`：一行摘要，可以空；`text`：输入，纯文本 |
+| `toolResult` | 工具结果，按 `toolId` 和调用配对 | `toolId`；`text`：输出，可以空；`error` |
+| `notice` | 提示 | `notice`：`interrupted`（用户中断）、`apiError`、`compacted`（上下文被压缩）、`command`（本地命令的输出）、`task`（后台任务的通知）、`turnEnd`（回合结束，带 `durationMs`）、`info`、`skipped`（这一行太大，没有解析）；`text` 可选 |
+
+共有字段：`offset` 是产生这一条的记录行在文件里的字节位置；`index` 是同一行产生多条时的序号，从 0 开始，为 0 时省略，`offset` 和 `index` 合起来是这一条的身份；`at` 取自记录行，可选；`truncated` 表示 `text` 被截断，或者这一记录行后面的条目被丢掉了。新增 `kind`、`notice` 和字段不升版本，终端跳过不认识的。所有文字都来自 agent 和它读到的内容，是不可信文本。
+
+**配对。** 调用和结果可能隔很远，往前翻历史时还可能先拿到结果。serve 逐行解析、不做配对，由终端按 `toolId` 合并。
+
+**参数。**
+
+- `subscriptionId` 由终端生成，匹配 `^cs_[0-9A-Za-z_-]{1,64}$`。这个 serve 上已有同名的活订阅时回 `invalid_params`。
+- `agent` 必须支持 Chat（`proto.Agents` 的 `Chat`），否则回 `unsupported`。
+- `path` 通常来自 hook，按不可信处理。不是干净的绝对路径回 `invalid_params`。还要符合这个 agent 的记录目录布局（Claude 是 `<配置目录>/projects/<目录>/<文件>.jsonl`）；打开时不跟随最后一段的符号链接、不在 FIFO 上阻塞，必须是当前用户拥有的常规文件。不满足时回 `not_found`，错误信息不带路径。配置目录本身也可能是 hook 报来的，这条检查能拦住的是 `~/.ssh/id_rsa` 这类不是记录的文件；解析结果只给终端，不回到 agent。
+- `after` 和 `file` 要么都给要么都不给。`after` ≥ 0。`maxRows` 省略或为 0 时取默认值 200，其它值要在 1–1000 之间，只限制 `reset` 那一条和 `chat.history`。
+
+**`chat.rows`。**
+
+- 没有给 `after`：先发一条带 `reset` 和 `file` 的事件，带文件末尾的行，空文件也发。
+- 给了 `after`：文件还是 `file` 那一个、`after` 不超过文件大小且正好是行首时，直接从 `after` 续，不发 `reset`，有新内容才发事件。否则当作没给，发 `reset`。
+- `file` 是文件的身份（设备号和 inode），对终端不透明，只用来原样传回。
+- 只处理以 `\n` 结尾的完整行。没写完的行留到下次，`end` 不越过它。不产生行的记录也计入位置，只是不单独为它们发事件，所以重连时可能重新扫描一小段。
+- `end` 之前的内容已经发完。重连时用收到的最后一个 `end` 作为 `after`。
+- `path` 指向了别的文件、文件被删、变短或读出错时，发一条 `ended: true` 的事件，订阅结束，ID 失效。终端可以不带 `after` 重新订阅，可以用同一个 ID。
+- result 回 `{}`，所有内容都走事件，同一个订阅的事件严格按序。终端在调用之前就登记 ID，不存在事件抢在 result 之前到达的问题。
+
+**`chat.history`。**
+
+- 只能在活订阅上调用，读的是订阅打开的那个文件；ID 不存在回 `not_found`。
+- `before` 必须是行首，且不超过文件大小，否则回 `invalid_params`。为 0 时回 `{"start": 0, "rows": []}`。
+- `rows` 按文件顺序。可能为空而 `start` 大于 0，表示这一段没有要显示的内容，接着从 `start` 要就行。
+
+**上限。**
+
+- 单条的 `text` 最多 256 KiB，单条编码后最多 384 KiB，超出就从尾部截断并设 `truncated`。保留开头，看全文回终端。
+- 一条事件或 `chat.history` 结果里的 `rows` 编码后最多 768 KiB，所以不会超过 §4.1 的 1 MiB。同一记录行的多条不拆开，放不下时留前面的，并给最后一条设 `truncated`。
+- 同一记录行最多处理 1024 个块，多的丢弃，给最后一条设 `truncated`。
+- 超过 16 MiB 的记录行不解析，产生一条 `notice: "skipped"`，位置照常前进。
+- 一次事件或 `chat.history` 扫描的原始内容到 8 MiB 就不再开始新的一行，这也是 `reset` 那一条能往回看的范围。
+- 每个 serve 最多 16 个订阅，超出回 `too_large`。`chat.unsubscribe` 不存在的 ID 回 `not_found`。
+
+**实现。** serve 每 250 ms 看一次文件大小，只依赖 `/proc` 和标准库（不变量 7）。记录内容不进日志、不写磁盘、不进错误信息（不变量 3）。某一行解析失败只跳过这一行。
 
 ---
 

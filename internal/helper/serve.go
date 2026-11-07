@@ -88,6 +88,7 @@ type serveState struct {
 	secretMu       sync.Mutex
 	logMu          sync.Mutex
 	maintenance    bool
+	chats          map[string]*chatSubscription
 	watches        map[string]*fileWatch
 	nextWatch      int
 	sessions       *sessionCache

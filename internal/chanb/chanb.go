@@ -31,10 +31,11 @@ type Options struct {
 	OnHello         func(proto.ServeHelloResult)
 	OnTmux          func(proto.TmuxSnapshot)
 	// OnPorts enables ports.subscribe and receives complete snapshots.
-	OnPorts func(proto.PortsSnapshot)
-	OnFS    func(FSEvent)
-	OnState func(State)
-	Logf    func(format string, args ...any)
+	OnPorts    func(proto.PortsSnapshot)
+	OnChatRows func(proto.ChatRowsParams)
+	OnFS       func(FSEvent)
+	OnState    func(State)
+	Logf       func(format string, args ...any)
 	// Dial replaces SSH exec in tests. It must honor ctx; closing its returned
 	// stream must unblock reads and writes. It owns no shared SSH connection.
 	Dial    func(ctx context.Context) (io.ReadWriteCloser, error)
@@ -178,6 +179,10 @@ func (c *Client) serve() (err error, stable bool) {
 		c.callbacks.Lock()
 		defer c.callbacks.Unlock()
 		if retired || c.ctx.Err() != nil {
+			return
+		}
+		if method == proto.NotifyChatRows {
+			c.chatRows(params)
 			return
 		}
 		if method == proto.NotifyFSChanged {

@@ -1,0 +1,473 @@
+package helper
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"phroura/internal/proto"
+)
+
+type chatSubscription struct {
+	cancel context.CancelFunc
+	closed chan struct{} // file closed; requests return not_found
+	done   chan struct{} // worker exited; no further events
+	file   *os.File
+	reader chatReader
+}
+
+func chatNotFound() *proto.Error {
+	return proto.Errorf(proto.CodeNotFound, "chat transcript does not exist")
+}
+
+// Only handlers access the map; a worker publishes its exit by closing done.
+func (s *serveState) pruneChats() {
+	for id, c := range s.chats {
+		select {
+		case <-c.done:
+			delete(s.chats, id)
+		default:
+		}
+	}
+}
+func (s *serveState) chatSubscribe(ctx context.Context, req *proto.Request, p proto.ChatSubscribeParams) (any, error) {
+	s.pruneChats()
+	if old := s.chats[p.SubscriptionID]; old != nil {
+		select {
+		case <-old.closed:
+			<-old.done
+			delete(s.chats, p.SubscriptionID)
+		default:
+			return nil, proto.Errorf(proto.CodeInvalidParams, "chat subscription already exists")
+		}
+	}
+	spec, ok := proto.LookupAgent(p.Agent)
+	a, supported := lookupAdapter(p.Agent).(chatReader)
+	if !ok || !spec.Chat || !supported {
+		return nil, proto.Errorf(proto.CodeUnsupported, "agent does not support chat")
+	}
+	if !a.ChatPath(p.Path) {
+		return nil, chatNotFound()
+	}
+	if len(s.chats) >= proto.MaxChatSubscriptions {
+		return nil, proto.Errorf(proto.CodeTooLarge, "too many chat subscriptions")
+	}
+	f, info, identity, err := openChatFile(p.Path, s.cli.env)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	c := &chatSubscription{cancel: cancel, closed: make(chan struct{}), done: make(chan struct{}), file: f, reader: a}
+	if s.chats == nil {
+		s.chats = map[string]*chatSubscription{}
+	}
+	s.chats[p.SubscriptionID] = c
+	ready := make(chan struct{})
+	req.AfterReply(func() { close(ready) })
+	if !s.worker(ctx, func() {
+		var once sync.Once
+		finish := func() { once.Do(func() { f.Close(); close(c.closed) }) }
+		defer close(c.done)
+		defer cancel()
+		defer finish()
+		select {
+		case <-ctx.Done():
+			return
+		case <-ready:
+		}
+		s.chatLoop(ctx, req, p, c, info, identity, finish)
+	}) {
+		cancel()
+		f.Close()
+		close(c.closed)
+		close(c.done)
+		delete(s.chats, p.SubscriptionID)
+		return nil, proto.ErrClosed
+	}
+	return struct{}{}, nil
+}
+func (s *serveState) chatUnsubscribe(id string) (any, error) {
+	s.pruneChats()
+	c := s.chats[id]
+	if c == nil {
+		return nil, chatNotFound()
+	}
+	select {
+	case <-c.closed:
+		<-c.done
+		delete(s.chats, id)
+		return nil, chatNotFound()
+	default:
+	}
+	c.cancel()
+	<-c.done
+	delete(s.chats, id)
+	return struct{}{}, nil
+}
+func (s *serveState) chatHistory(ctx context.Context, p proto.ChatHistoryParams) (any, error) {
+	s.pruneChats()
+	c := s.chats[p.SubscriptionID]
+	if c == nil {
+		return nil, chatNotFound()
+	}
+	select {
+	case <-c.closed:
+		return nil, chatNotFound()
+	default:
+	}
+	info, err := c.file.Stat()
+	if err != nil {
+		return nil, chatNotFound()
+	}
+	boundary, err := chatBoundary(c.file, p.Before, info.Size())
+	if err != nil {
+		return nil, chatNotFound()
+	}
+	if !boundary {
+		return nil, proto.Errorf(proto.CodeInvalidParams, "invalid chat history position")
+	}
+	result, err := chatBackward(ctx, c.file, c.reader, p.Before, p.Limit())
+	if err != nil {
+		return nil, chatNotFound()
+	}
+	return result, nil
+}
+func chatBoundary(f *os.File, pos, size int64) (bool, error) {
+	if pos < 0 || pos > size {
+		return false, nil
+	}
+	if pos == 0 {
+		return true, nil
+	}
+	var b [1]byte
+	if _, err := f.ReadAt(b[:], pos-1); err != nil {
+		return false, err
+	}
+	return b[0] == '\n', nil
+}
+
+const chatWindow = 256 << 10
+
+// Keep routine live updates small. A single complete record may exceed this
+// target and still uses the protocol's full MaxChatRowsBytes allowance.
+const chatBatchTargetBytes = 64 << 10
+
+// Reverse reads use a fixed ReadAt window, retaining complete line boundaries
+// even when a line crosses the scan budget or the window size.
+type chatReverse struct {
+	f    *os.File
+	buf  []byte
+	base int64
+}
+
+func (r *chatReverse) previous(ctx context.Context, end int64) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	pos := end - 1 // the terminating newline belongs to this record
+	for pos > 0 {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		target := pos - 1
+		if r.buf == nil || target < r.base || target >= r.base+int64(len(r.buf)) {
+			r.base = max(int64(0), pos-chatWindow)
+			if cap(r.buf) < chatWindow {
+				r.buf = make([]byte, chatWindow)
+			}
+			r.buf = r.buf[:pos-r.base]
+			if _, err := r.f.ReadAt(r.buf, r.base); err != nil {
+				return 0, err
+			}
+		}
+		upto := int(pos - r.base)
+		if i := bytes.LastIndexByte(r.buf[:upto], '\n'); i >= 0 {
+			return r.base + int64(i) + 1, nil
+		}
+		pos = r.base
+	}
+	return 0, nil
+}
+func chatLastComplete(ctx context.Context, f *os.File, size int64) (int64, error) {
+	if size == 0 {
+		return 0, nil
+	}
+	r := chatReverse{f: f}
+	// previous searches before end-1; size+1 includes the last byte.
+	start, err := r.previous(ctx, size+1)
+	return start, err
+}
+func chatRecord(f *os.File, a chatReader, start, end int64) ([]proto.ChatRow, error) {
+	rows, _, err := chatRecordSized(f, a, start, end)
+	return rows, err
+}
+
+// Carry the sizes already measured while enforcing per-row limits into batch
+// assembly. Re-marshaling every row here and again at each batch is costly.
+func chatRecordSized(f *os.File, a chatReader, start, end int64) ([]proto.ChatRow, int, error) {
+	if end-start-1 > proto.MaxChatLineBytes {
+		rows := []proto.ChatRow{{Offset: start, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeSkipped}}
+		return rows, chatRowsSize(rows), nil
+	}
+	b := make([]byte, end-start-1)
+	if len(b) > 0 {
+		if _, err := f.ReadAt(b, start); err != nil {
+			return nil, 0, err
+		}
+	}
+	rows := a.ChatRows(b)
+	limited := make([]proto.ChatRow, 0, min(len(rows), proto.MaxChatLineBlocks))
+	size := 2
+	lastSize := 0
+	for i, row := range rows {
+		row.Offset = start
+		row.Index = i
+		row, n := limitChatRowSized(row)
+		extra := n
+		if len(limited) > 0 {
+			extra++
+		}
+		if size+extra > proto.MaxChatRowsBytes-64 {
+			if len(limited) > 0 {
+				last := limited[len(limited)-1]
+				last.Truncated = true
+				last, n = limitChatRowSized(last)
+				limited[len(limited)-1] = last
+				size += n - lastSize
+			}
+			break
+		}
+		limited = append(limited, row)
+		size += extra
+		lastSize = n
+	}
+	return limited, size, nil
+}
+func limitChatRow(row proto.ChatRow) proto.ChatRow {
+	row, _ = limitChatRowSized(row)
+	return row
+}
+func limitChatRowSized(row proto.ChatRow) (proto.ChatRow, int) {
+	row.Text = strings.ToValidUTF8(row.Text, "�")
+	if len(row.Text) > proto.MaxChatTextBytes {
+		row.Text = chatCut(row.Text, proto.MaxChatTextBytes)
+		row.Truncated = true
+	}
+	for {
+		encoded, _ := json.Marshal(row)
+		if len(encoded) <= proto.MaxChatRowBytes {
+			return row, len(encoded)
+		}
+		row.Truncated = true
+		row.Text = chatCut(row.Text, max(0, len(row.Text)*(proto.MaxChatRowBytes-1024)/len(encoded)))
+	}
+}
+
+func chatRowsSize(rows []proto.ChatRow) int { b, _ := json.Marshal(rows); return len(b) }
+func chatBackward(ctx context.Context, f *os.File, a chatReader, before int64, limit int) (proto.ChatHistoryResult, error) {
+	result := proto.ChatHistoryResult{Start: before, Rows: []proto.ChatRow{}}
+	cursor := before
+	scanned := int64(0)
+	count, size := 0, 2
+	var groups [][]proto.ChatRow
+	reverse := chatReverse{f: f}
+	for cursor > 0 && scanned < proto.MaxChatScanBytes {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
+		start, err := reverse.previous(ctx, cursor)
+		if err != nil {
+			return result, err
+		}
+		rows, encodedSize, err := chatRecordSized(f, a, start, cursor)
+		if err != nil {
+			return result, err
+		}
+		n := 0
+		if len(rows) > 0 {
+			n = encodedSize - 1
+		}
+		if count > 0 && (count+len(rows) > limit || size+n > proto.MaxChatRowsBytes) {
+			break
+		}
+		if len(rows) > 0 {
+			groups = append(groups, rows)
+		}
+		count += len(rows)
+		size += n
+		scanned += cursor - start
+		cursor = start
+		result.Start = start
+		if count >= limit {
+			break
+		}
+	}
+	for i := len(groups) - 1; i >= 0; i-- {
+		result.Rows = append(result.Rows, groups[i]...)
+	}
+	return result, nil
+}
+
+// Find the next newline without retaining an oversized record. ReadAt keeps
+// history requests independent of the worker's cursor.
+type chatForward struct {
+	f       *os.File
+	buf     []byte
+	base    int64
+	pending bool
+	start   int64 // start of the incomplete record
+	scanned int64 // all bytes before this have been checked for a newline
+}
+
+func (r *chatForward) next(ctx context.Context, start, size int64) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return start, err
+	}
+	pos := start
+	if r.pending && r.start == start && r.scanned <= size {
+		pos = r.scanned
+	}
+	r.pending = false
+	for pos < size {
+		if err := ctx.Err(); err != nil {
+			return start, err
+		}
+		if r.buf == nil || pos < r.base || pos >= r.base+int64(len(r.buf)) {
+			r.base = pos
+			if cap(r.buf) < chatWindow {
+				r.buf = make([]byte, chatWindow)
+			} else {
+				r.buf = r.buf[:chatWindow]
+			}
+			n, err := r.f.ReadAt(r.buf[:min(int64(len(r.buf)), size-pos)], pos)
+			r.buf = r.buf[:n]
+			if err != nil && err != io.EOF {
+				return start, err
+			}
+			if n == 0 {
+				break
+			}
+		}
+		end := min(int64(len(r.buf)), size-r.base)
+		if i := bytes.IndexByte(r.buf[pos-r.base:end], '\n'); i >= 0 {
+			return pos + int64(i) + 1, nil
+		}
+		pos = r.base + end
+	}
+	r.pending = true
+	r.start = start
+	r.scanned = pos
+	return start, nil
+}
+
+func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.ChatSubscribeParams, c *chatSubscription, initial os.FileInfo, identity string, finish func()) {
+	cursor, emitted := int64(0), int64(0)
+	// Any non-cancellation exit ends the subscription, including an I/O error
+	// while preparing reset or reading a later batch. Invalidate the ID first.
+	defer func() {
+		finish()
+		if ctx.Err() == nil {
+			req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: emitted, Rows: []proto.ChatRow{}, Ended: true})
+		}
+	}()
+	boundary := false
+	if p.After != nil {
+		boundary, _ = chatBoundary(c.file, *p.After, initial.Size())
+	}
+	reset := p.After == nil || p.File != identity || !boundary
+	if reset {
+		end, err := chatLastComplete(ctx, c.file, initial.Size())
+		if err != nil {
+			return
+		}
+		result, err := chatBackward(ctx, c.file, c.reader, end, p.Limit())
+		if err != nil {
+			return
+		}
+		if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Reset: true, File: identity, Start: result.Start, End: end, Rows: result.Rows}) != nil {
+			return
+		}
+		cursor, emitted = end, end
+	} else {
+		cursor = *p.After
+		emitted = cursor
+	}
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	previousSize := initial.Size()
+	forward := chatForward{f: c.file}
+	type pendingRecord struct {
+		end  int64
+		rows []proto.ChatRow
+		size int
+	}
+	var pending *pendingRecord
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+		info, err := c.file.Stat()
+		current, lerr := os.Lstat(p.Path)
+		if err != nil || lerr != nil || !os.SameFile(initial, current) || info.Size() < previousSize {
+			return
+		}
+		previousSize = info.Size()
+		rows := []proto.ChatRow{}
+		batchBytes := 2
+		scanned := int64(0)
+		for cursor < info.Size() && scanned < proto.MaxChatScanBytes {
+			var record pendingRecord
+			if pending != nil {
+				record = *pending
+				pending = nil
+			} else {
+				next, err := forward.next(ctx, cursor, info.Size())
+				if err != nil {
+					return
+				}
+				if next == cursor {
+					break
+				}
+				group, encodedSize, err := chatRecordSized(c.file, c.reader, cursor, next)
+				if err != nil {
+					return
+				}
+				record = pendingRecord{end: next, rows: group, size: encodedSize}
+			}
+			next, group := record.end, record.rows
+			n := 0
+			if len(group) > 0 {
+				n = record.size - 1
+			}
+			if len(rows) > 0 && batchBytes+n > chatBatchTargetBytes {
+				pending = &record
+				break
+			}
+			rows = append(rows, group...)
+			batchBytes += n
+			scanned += next - cursor
+			cursor = next
+		}
+		if len(rows) > 0 {
+			if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: cursor, Rows: rows}) != nil {
+				return
+			}
+			emitted = cursor
+		}
+		if scanned >= proto.MaxChatScanBytes || len(rows) > 0 && cursor < info.Size() {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}

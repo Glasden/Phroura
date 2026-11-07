@@ -11,6 +11,10 @@ import (
 // Methods and notifications of channel B (§6.3). Channel B's first message
 // is MethodHello too.
 const (
+	MethodChatSubscribe   = "chat.subscribe"
+	MethodChatUnsubscribe = "chat.unsubscribe"
+	MethodChatHistory     = "chat.history"
+	NotifyChatRows        = "chat.rows"
 	MethodPortsSubscribe  = "ports.subscribe"
 	MethodTmuxSubscribe   = "tmux.subscribe"
 	MethodTmuxNewSession  = "tmux.newSession"
@@ -39,6 +43,7 @@ var ChannelBMethods = []string{
 	MethodTmuxRename, MethodTmuxSearch, MethodPathResolve, MethodSessionsList, MethodGitChanges, MethodGitFileVersions, MethodGitWorktrees, MethodGitIgnored,
 	MethodFSWatch, MethodFSUnwatch, MethodSecretStore, MethodSecretDelete, MethodSecretList,
 	MethodAgentCheckCwd, MethodAgentLaunch,
+	MethodChatSubscribe, MethodChatUnsubscribe, MethodChatHistory,
 }
 
 // The serve command line (§6.1, §7.1): ServeCommand ServeStdio, and

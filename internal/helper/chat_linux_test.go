@@ -1,0 +1,561 @@
+package helper
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"reflect"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"phroura/internal/proto"
+)
+
+func chatTestFile(t *testing.T, content string) string {
+	t.Helper()
+	name := path.Join(t.TempDir(), "projects", "project", "chat.jsonl")
+	writeTestFile(t, name, content)
+	return name
+}
+func chatUserLine(text string) string {
+	b, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"content": text}})
+	return string(b) + "\n"
+}
+func chatEvent(t *testing.T, p *servePeer) proto.ChatRowsParams {
+	t.Helper()
+	var event proto.ChatRowsParams
+	waitMethodNotification(t, p, proto.NotifyChatRows, &event)
+	return event
+}
+func chatSubscribeTest(t *testing.T, p *servePeer, name string, n int) proto.ChatRowsParams {
+	t.Helper()
+	if err := p.call(proto.MethodChatSubscribe, proto.ChatSubscribeParams{SubscriptionID: "cs_test", Agent: "claude", Path: name, MaxRows: n}, nil); err != nil {
+		t.Fatal(err)
+	}
+	return chatEvent(t, p)
+}
+func chatAppend(t *testing.T, name, content string) {
+	t.Helper()
+	f, err := os.OpenFile(name, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err = f.WriteString(content); err != nil {
+		t.Fatal(err)
+	}
+}
+func chatNoEvent(t *testing.T, p *servePeer) {
+	t.Helper()
+	select {
+	case e := <-p.notifications:
+		if e.method == proto.NotifyChatRows {
+			t.Fatalf("unexpected chat event: %s", e.raw)
+		}
+	case <-time.After(350 * time.Millisecond):
+	}
+}
+func TestChatSubscribeAppendAndResume(t *testing.T) {
+	name := chatTestFile(t, chatUserLine("one")+chatUserLine("two")+chatUserLine("three"))
+	p := newServePeer(t, testMethodEnv(t))
+	p.hello(t)
+	first := chatSubscribeTest(t, p, name, 2)
+	if !first.Reset || first.File == "" || len(first.Rows) != 2 || first.Rows[0].Text != "two" || first.Rows[1].Text != "three" {
+		t.Fatalf("reset=%+v", first)
+	}
+	chatAppend(t, name, chatUserLine("four"))
+	next := chatEvent(t, p)
+	if next.Reset || next.Start != first.End || len(next.Rows) != 1 || next.Rows[0].Text != "four" {
+		t.Fatalf("append=%+v", next)
+	}
+	half := chatUserLine("half complete")
+	chatAppend(t, name, half[:len(half)-1])
+	chatNoEvent(t, p)
+	chatAppend(t, name, "\n")
+	full := chatEvent(t, p)
+	if full.Start != next.End || full.Rows[0].Text != "half complete" {
+		t.Fatal(full)
+	}
+	chatAppend(t, name, "{bad}\n"+`{"type":"mode"}`+"\n")
+	chatNoEvent(t, p)
+	chatAppend(t, name, chatUserLine("after invisible"))
+	visible := chatEvent(t, p)
+	if visible.Start != full.End || visible.Rows[0].Text != "after invisible" {
+		t.Fatal(visible)
+	}
+	if err := p.call(proto.MethodChatUnsubscribe, proto.ChatUnsubscribeParams{SubscriptionID: "cs_test"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	resume := proto.ChatSubscribeParams{SubscriptionID: "cs_test", Agent: "claude", Path: name, After: &visible.End, File: visible.File}
+	resume.File = first.File
+	if err := p.call(proto.MethodChatSubscribe, resume, nil); err != nil {
+		t.Fatal(err)
+	}
+	chatNoEvent(t, p)
+	chatAppend(t, name, chatUserLine("resumed"))
+	resumed := chatEvent(t, p)
+	if resumed.Reset || resumed.Start != visible.End || resumed.Rows[0].Text != "resumed" {
+		t.Fatal(resumed)
+	}
+	if err := p.call(proto.MethodChatUnsubscribe, proto.ChatUnsubscribeParams{SubscriptionID: "cs_test"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		file  string
+		after int64
+	}{{"wrong", resumed.End}, {first.File, resumed.End + 1}, {first.File, 1}} {
+		resume.File = tc.file
+		resume.After = &tc.after
+		if err := p.call(proto.MethodChatSubscribe, resume, nil); err != nil {
+			t.Fatal(err)
+		}
+		if event := chatEvent(t, p); !event.Reset {
+			t.Fatal("expected reset")
+		}
+		if err := p.call(proto.MethodChatUnsubscribe, proto.ChatUnsubscribeParams{SubscriptionID: "cs_test"}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+func TestChatEmptyAndReplyOrder(t *testing.T) {
+	name := chatTestFile(t, "")
+	env := testMethodEnv(t)
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	env.Stdin = inR
+	exited := make(chan int, 1)
+	go func() { exited <- Run(env, []string{"serve", "--stdio"}, outW, io.Discard); outW.Close() }()
+	defer func() {
+		inW.Close()
+		outR.Close()
+		select {
+		case <-exited:
+		case <-time.After(time.Second):
+			t.Error("serve did not stop")
+		}
+	}()
+	scanner := bufio.NewScanner(outR)
+	write := func(v any) { b, _ := json.Marshal(v); go func() { inW.Write(append(b, '\n')) }() }
+	write(map[string]any{"jsonrpc": "2.0", "id": 0, "method": "hello", "params": proto.ServeHelloParams{Protocol: proto.Version}})
+	if !scanner.Scan() {
+		t.Fatal("hello missing")
+	}
+	write(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "chat.subscribe", "params": proto.ChatSubscribeParams{SubscriptionID: "cs_1", Agent: "claude", Path: name}})
+	if !scanner.Scan() || !strings.Contains(scanner.Text(), `"result":{}`) || !strings.Contains(scanner.Text(), `"id":1`) {
+		t.Fatalf("result must be first: %s", scanner.Text())
+	}
+	if !scanner.Scan() {
+		t.Fatal("event missing")
+	}
+	var event struct {
+		Params proto.ChatRowsParams `json:"params"`
+	}
+	if json.Unmarshal(scanner.Bytes(), &event) != nil || !event.Params.Reset || event.Params.File == "" || event.Params.Rows == nil || len(event.Params.Rows) != 0 || event.Params.Start != 0 || event.Params.End != 0 {
+		t.Fatalf("empty: %s", scanner.Text())
+	}
+}
+func TestChatHistoryPagination(t *testing.T) {
+	var content strings.Builder
+	for i := 0; i < 15; i++ {
+		content.WriteString(chatUserLine(fmt.Sprint(i)))
+		content.WriteString(`{"type":"mode"}` + "\n")
+	}
+	name := chatTestFile(t, content.String())
+	p := newServePeer(t, testMethodEnv(t))
+	p.hello(t)
+	tail := chatSubscribeTest(t, p, name, 1000)
+	var joined []proto.ChatRow
+	before := tail.End
+	for before > 0 {
+		var page proto.ChatHistoryResult
+		if err := p.call(proto.MethodChatHistory, proto.ChatHistoryParams{SubscriptionID: "cs_test", Before: before, MaxRows: 2}, &page); err != nil {
+			t.Fatal(err)
+		}
+		if page.Start >= before {
+			t.Fatal("did not progress")
+		}
+		joined = append(page.Rows, joined...)
+		before = page.Start
+	}
+	if !reflect.DeepEqual(joined, tail.Rows) {
+		t.Fatalf("pagination: %+v != %+v", joined, tail.Rows)
+	}
+	for _, offset := range []int64{1, tail.End + 1} {
+		requireCode(t, p.call(proto.MethodChatHistory, proto.ChatHistoryParams{SubscriptionID: "cs_test", Before: offset}, nil), proto.CodeInvalidParams)
+	}
+	var empty proto.ChatHistoryResult
+	if err := p.call(proto.MethodChatHistory, proto.ChatHistoryParams{SubscriptionID: "cs_test", Before: 0}, &empty); err != nil || empty.Start != 0 || empty.Rows == nil || len(empty.Rows) > 0 {
+		t.Fatal(empty, err)
+	}
+}
+func TestChatInvisibleHistoryBudget(t *testing.T) {
+	invisible := `{"type":"mode","padding":"` + strings.Repeat("x", 1<<20) + `"}` + "\n"
+	name := chatTestFile(t, chatUserLine("start")+strings.Repeat(invisible, 10))
+	p := newServePeer(t, testMethodEnv(t))
+	p.hello(t)
+	first := chatSubscribeTest(t, p, name, 1000)
+	if len(first.Rows) != 0 || first.Start == 0 {
+		t.Fatal("reset did not enforce scan budget")
+	}
+	var page proto.ChatHistoryResult
+	if err := p.call(proto.MethodChatHistory, proto.ChatHistoryParams{SubscriptionID: "cs_test", Before: first.End}, &page); err != nil || len(page.Rows) != 0 || page.Start <= 0 || page.Start >= first.End {
+		t.Fatal(page, err)
+	}
+	if err := p.call(proto.MethodChatHistory, proto.ChatHistoryParams{SubscriptionID: "cs_test", Before: page.Start}, &page); err != nil || page.Start != 0 || len(page.Rows) != 1 || page.Rows[0].Text != "start" {
+		t.Fatal(page, err)
+	}
+}
+func TestChatEnded(t *testing.T) {
+	for _, kind := range []string{"deleted", "replaced", "shortened"} {
+		t.Run(kind, func(t *testing.T) {
+			name := chatTestFile(t, chatUserLine("hi"))
+			p := newServePeer(t, testMethodEnv(t))
+			p.hello(t)
+			first := chatSubscribeTest(t, p, name, 0)
+			switch kind {
+			case "deleted":
+				if err := os.Remove(name); err != nil {
+					t.Fatal(err)
+				}
+			case "replaced":
+				writeTestFile(t, name+".new", chatUserLine("replacement"))
+				if err := os.Rename(name+".new", name); err != nil {
+					t.Fatal(err)
+				}
+			case "shortened":
+				if err := os.Truncate(name, 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ended := chatEvent(t, p)
+			if !ended.Ended || ended.Start != first.End || ended.End != first.End || ended.Rows == nil {
+				t.Fatal(ended)
+			}
+			requireCode(t, p.call(proto.MethodChatHistory, proto.ChatHistoryParams{SubscriptionID: "cs_test", Before: 0}, nil), proto.CodeNotFound)
+			requireCode(t, p.call(proto.MethodChatUnsubscribe, proto.ChatUnsubscribeParams{SubscriptionID: "cs_test"}, nil), proto.CodeNotFound)
+		})
+	}
+}
+func TestChatLimits(t *testing.T) {
+	name := chatTestFile(t, chatUserLine(strings.Repeat("<", 2<<20)))
+	p := newServePeer(t, testMethodEnv(t))
+	p.hello(t)
+	first := chatSubscribeTest(t, p, name, 1000)
+	checkChatEventSize(t, first)
+	if len(first.Rows) != 1 || !first.Rows[0].Truncated {
+		t.Fatal("large text was not truncated")
+	}
+	// More than 16 MiB is never parsed, but the next record still arrives.
+	chatAppend(t, name, chatUserLine(strings.Repeat("x", proto.MaxChatLineBytes+1))+chatUserLine("after giant"))
+	var got []proto.ChatRow
+	for len(got) < 2 {
+		e := chatEvent(t, p)
+		checkChatEventSize(t, e)
+		got = append(got, e.Rows...)
+	}
+	if len(got) != 2 || got[0].Notice != proto.ChatNoticeSkipped || got[1].Text != "after giant" {
+		t.Fatalf("giant row results: %d", len(got))
+	}
+	// One transcript record owns all of its rows and is capped as a unit.
+	block := `{"type":"text","text":"` + strings.Repeat("界", 50000) + `"}`
+	line := `{"type":"assistant","message":{"content":[` + strings.TrimSuffix(strings.Repeat(block+",", 12), ",") + `]}}` + "\n"
+	chatAppend(t, name, line)
+	e := chatEvent(t, p)
+	checkChatEventSize(t, e)
+	if len(e.Rows) < 2 || !e.Rows[len(e.Rows)-1].Truncated {
+		t.Fatal("record was not capped")
+	}
+	for _, r := range e.Rows {
+		if r.Offset != e.Rows[0].Offset {
+			t.Fatal("record was split")
+		}
+	}
+	chatNoEvent(t, p)
+	// Backlog is drained into several bounded events without waiting per batch.
+	big := chatUserLine(strings.Repeat("x", 50<<10))
+	started := time.Now()
+	chatAppend(t, name, strings.Repeat(big, 40))
+	count, events := 0, 0
+	previous := e.End
+	var backlog []proto.ChatRowsParams
+	for count < 40 {
+		e := chatEvent(t, p)
+		backlog = append(backlog, e)
+		if e.Start != previous {
+			t.Fatal("discontinuous backlog")
+		}
+		previous = e.End
+		count += len(e.Rows)
+		events++
+	}
+	elapsed := time.Since(started)
+	if elapsed >= 2500*time.Millisecond {
+		t.Fatalf("backlog drained in %s", elapsed)
+	}
+	for _, e := range backlog {
+		checkChatEventSize(t, e)
+	}
+	t.Logf("drained %d events in %s", events, elapsed)
+	if events < 20 {
+		t.Fatal("backlog not split")
+	}
+}
+func checkChatEventSize(t *testing.T, e proto.ChatRowsParams) {
+	t.Helper()
+	b, _ := json.Marshal(e.Rows)
+	if len(b) > proto.MaxChatRowsBytes {
+		t.Fatalf("rows size %d", len(b))
+	}
+	envelope, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "chat.rows", "params": e})
+	if len(envelope) > proto.MaxMessageSize {
+		t.Fatal("message too large")
+	}
+	for _, r := range e.Rows {
+		b, _ := json.Marshal(r)
+		if len(b) > proto.MaxChatRowBytes || len(r.Text) > proto.MaxChatTextBytes {
+			t.Fatal("row too large")
+		}
+	}
+}
+func TestChatPathLimitsAndSentinel(t *testing.T) {
+	env := testMethodEnv(t)
+	logs := path.Join(env.Getenv("HOME"), ".phroura", "logs")
+	writeTestFile(t, path.Join(logs, "serve.log"), "chat sentinel test\n")
+	p := newServePeer(t, env)
+	p.hello(t)
+	sentinel := "CHAT_CONTENT_SENTINEL_817926"
+	name := chatTestFile(t, chatUserLine(sentinel)+"{\""+sentinel+"\":bad}\n")
+	subscribe := func(id, agent, file string) error {
+		return p.call(proto.MethodChatSubscribe, proto.ChatSubscribeParams{SubscriptionID: id, Agent: agent, Path: file}, nil)
+	}
+	link := name + "-link.jsonl"
+	if err := os.Symlink(name, link); err != nil {
+		t.Fatal(err)
+	}
+	fifo := name + "-fifo.jsonl"
+	if err := syscall.Mkfifo(fifo, 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := name + "-dir.jsonl"
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{name + "missing.jsonl", path.Join(t.TempDir(), "wrong.jsonl"), link, fifo, dir} {
+		start := time.Now()
+		e := requireCode(t, subscribe("cs_bad", "claude", file), proto.CodeNotFound)
+		if strings.Contains(e.Message, file) || time.Since(start) > time.Second {
+			t.Fatal("unsafe path error or blocking open")
+		}
+	}
+	requireCode(t, subscribe("cs_bad", "codex", name), proto.CodeUnsupported)
+	for i := 0; i < proto.MaxChatSubscriptions; i++ {
+		id := fmt.Sprintf("cs_%d", i)
+		if err := subscribe(id, "claude", name); err != nil {
+			t.Fatal(err)
+		}
+		event := chatEvent(t, p)
+		if event.Rows[0].Text != sentinel {
+			t.Fatal("missing content")
+		}
+	}
+	requireCode(t, subscribe("cs_0", "claude", name), proto.CodeInvalidParams)
+	requireCode(t, subscribe("cs_17", "claude", name), proto.CodeTooLarge)
+	// After workers have finished parsing, inspect stderr and every serve log.
+	if strings.Contains(p.logs.String(), sentinel) {
+		t.Fatal("content leaked to stderr")
+	}
+	entries, err := os.ReadDir(logs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		b, err := os.ReadFile(path.Join(logs, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), sentinel) {
+			t.Fatal("content leaked to log")
+		}
+	}
+}
+func TestChatFileOwnership(t *testing.T) {
+	env := testMethodEnv(t)
+	env.Getuid = func() int { return os.Getuid() + 1 }
+	p := newServePeer(t, env)
+	p.hello(t)
+	name := chatTestFile(t, chatUserLine("hi"))
+	requireCode(t, p.call(proto.MethodChatSubscribe, proto.ChatSubscribeParams{SubscriptionID: "cs_1", Agent: "claude", Path: name}, nil), proto.CodeNotFound)
+	// Without an identity provider ownership cannot be established.
+	env.Getuid = nil
+	f, _, _, err := openChatFile(name, env)
+	if f != nil {
+		f.Close()
+		t.Fatal("nil Getuid opened a transcript")
+	}
+	requireCode(t, err, proto.CodeNotFound)
+}
+
+func TestChatResetHistoryAppendResumeEquivalent(t *testing.T) {
+	for _, limit := range []int{1, 3, 200} {
+		t.Run(fmt.Sprint(limit), func(t *testing.T) {
+			multi := `{"type":"assistant","message":{"content":[{"type":"text","text":"a"},{"type":"text","text":"b"}]}}` + "\n"
+			hidden := `{"type":"mode","unused":true}` + "\n"
+			initial := hidden + chatUserLine("first") + multi + chatUserLine(strings.Repeat("L", chatWindow+500)) + hidden + chatUserLine("last") + hidden
+			name := chatTestFile(t, initial)
+			env := testMethodEnv(t)
+			p := newServePeer(t, env)
+			p.hello(t)
+			reset := chatSubscribeTest(t, p, name, limit)
+			all := append([]proto.ChatRow{}, reset.Rows...)
+			for before := reset.Start; before > 0; {
+				var page proto.ChatHistoryResult
+				if err := p.call(proto.MethodChatHistory, proto.ChatHistoryParams{SubscriptionID: "cs_test", Before: before, MaxRows: limit}, &page); err != nil {
+					t.Fatal(err)
+				}
+				if page.Start >= before {
+					t.Fatal("history made no progress")
+				}
+				all = append(page.Rows, all...)
+				before = page.Start
+			}
+			end := reset.End
+			collect := func(want int) {
+				t.Helper()
+				count := 0
+				for count < want {
+					e := chatEvent(t, p)
+					if e.Reset || e.Ended || e.Start != end {
+						t.Fatal(e)
+					}
+					all = append(all, e.Rows...)
+					count += len(e.Rows)
+					end = e.End
+				}
+				if count != want {
+					t.Fatal("unexpected extra rows")
+				}
+			}
+			chatAppend(t, name, multi+hidden+chatUserLine("appended"))
+			collect(3)
+			// Tear down channel B and start a fresh serve, rather than merely
+			// replacing a subscription in the same state table.
+			p.conn.Close()
+			chatAppend(t, name, hidden+chatUserLine("disconnected")+multi)
+			p = newServePeer(t, env)
+			p.hello(t)
+			if err := p.call(proto.MethodChatSubscribe, proto.ChatSubscribeParams{SubscriptionID: "cs_test", Agent: "claude", Path: name, After: &end, File: reset.File, MaxRows: limit}, nil); err != nil {
+				t.Fatal(err)
+			}
+			collect(3)
+			f, err := os.Open(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			info, err := f.Stat()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var sequential []proto.ChatRow
+			forward := chatForward{f: f}
+			for cursor := int64(0); cursor < info.Size(); {
+				next, err := forward.next(p.ctx, cursor, info.Size())
+				if err != nil || next <= cursor {
+					t.Fatal("sequential cursor", err)
+				}
+				rows, err := chatRecord(f, claudeAgent{}, cursor, next)
+				if err != nil {
+					t.Fatal(err)
+				}
+				sequential = append(sequential, rows...)
+				cursor = next
+			}
+			if !reflect.DeepEqual(all, sequential) {
+				t.Fatalf("three-path stream differs from sequential read: %d vs %d", len(all), len(sequential))
+			}
+		})
+	}
+}
+func TestChatEndedBeforeReusedIDReset(t *testing.T) {
+	name := chatTestFile(t, chatUserLine("first"))
+	p := newServePeer(t, testMethodEnv(t))
+	p.hello(t)
+	chatSubscribeTest(t, p, name, 1)
+	for i := 0; i < 3; i++ {
+		if err := os.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, name, chatUserLine(fmt.Sprint(i)))
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			err := p.call(proto.MethodChatSubscribe, proto.ChatSubscribeParams{SubscriptionID: "cs_test", Agent: "claude", Path: name}, nil)
+			if err == nil {
+				break
+			}
+			requireCode(t, err, proto.CodeInvalidParams)
+			if time.Now().After(deadline) {
+				t.Fatal("ID was not released")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		ended := chatEvent(t, p)
+		reset := chatEvent(t, p)
+		if !ended.Ended || reset.Ended || !reset.Reset || len(reset.Rows) != 1 || reset.Rows[0].Text != fmt.Sprint(i) {
+			t.Fatal("old ended must precede new reset", ended, reset)
+		}
+	}
+	chatNoEvent(t, p)
+}
+func TestChatClosedIDWaitsForWorker(t *testing.T) {
+	for _, action := range []string{"subscribe", "unsubscribe"} {
+		t.Run(action, func(t *testing.T) {
+			closed, done := make(chan struct{}), make(chan struct{})
+			close(closed)
+			s := &serveState{cli: &cli{env: testMethodEnv(t)}, chats: map[string]*chatSubscription{"cs_test": {closed: closed, done: done}}}
+			_, err := s.chatHistory(context.Background(), proto.ChatHistoryParams{SubscriptionID: "cs_test"})
+			requireCode(t, err, proto.CodeNotFound)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			name := chatTestFile(t, "")
+			returned := make(chan error, 1)
+			go func() {
+				if action == "subscribe" {
+					_, err := s.chatSubscribe(ctx, &proto.Request{}, proto.ChatSubscribeParams{SubscriptionID: "cs_test", Agent: "claude", Path: name})
+					returned <- err
+				} else {
+					_, err := s.chatUnsubscribe("cs_test")
+					returned <- err
+				}
+			}()
+			select {
+			case err := <-returned:
+				t.Fatalf("ID released before worker exited: %v", err)
+			case <-time.After(50 * time.Millisecond):
+			}
+			close(done)
+			select {
+			case err := <-returned:
+				if action == "subscribe" {
+					if err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					requireCode(t, err, proto.CodeNotFound)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("closed ID did not finish")
+			}
+			cancel()
+			s.workers.Wait()
+		})
+	}
+}

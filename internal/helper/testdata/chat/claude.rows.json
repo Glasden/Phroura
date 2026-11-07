@@ -1,0 +1,424 @@
+[
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T11:09:35.728Z",
+      "kind": "user",
+      "text": "[Image #1] lorem ipsum dolor sit amet conse",
+      "images": 1
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T11:05:07.036Z",
+      "kind": "user",
+      "text": "lorem ipsum dolor sit amet consectetur adipiscing elit sed"
+    }
+  ],
+  [],
+  [],
+  [
+    {
+      "offset": 0,
+      "at": "2026-10-21T18:18:39.430Z",
+      "kind": "notice",
+      "notice": "interrupted"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T13:13:39.746Z",
+      "kind": "user",
+      "text": "lorem ipsum "
+    }
+  ],
+  [],
+  [],
+  [],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T13:12:14.509Z",
+      "kind": "user",
+      "text": "/skills lorem"
+    }
+  ],
+  [],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T11:30:08.190Z",
+      "kind": "notice",
+      "text": "lorem ipsum",
+      "notice": "command"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T03:39:04.201Z",
+      "kind": "user",
+      "text": "lorem ipsum"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T03:42:41.040Z",
+      "kind": "notice",
+      "text": "Background command \"lorem\" completed (exit code 0)",
+      "notice": "task"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T10:56:52.792Z",
+      "kind": "toolResult",
+      "text": "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiu\nmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing eli",
+      "toolId": "toolu_fake0052",
+      "error": true
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T11:49:04.686Z",
+      "kind": "toolResult",
+      "text": "[image]",
+      "toolId": "toolu_fake0056"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T12:11:42.523Z",
+      "kind": "toolResult",
+      "text": "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing e",
+      "toolId": "toolu_fake0059"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T09:11:42.147Z",
+      "kind": "toolResult",
+      "toolId": "toolu_fake0063"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T13:13:43.830Z",
+      "kind": "toolResult",
+      "text": "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiu\nmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing eli",
+      "toolId": "toolu_fake0067"
+    }
+  ],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [
+    {
+      "offset": 0,
+      "at": "2026-10-17T22:50:11.406Z",
+      "kind": "notice",
+      "text": "lorem ipsum dolor sit amet consectetur adipiscing e",
+      "notice": "apiError"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T13:13:42.746Z",
+      "kind": "text",
+      "text": "lorem ipsum dolor sit amet consectetur adipisci"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-10-14T11:44:39.084Z",
+      "kind": "thinking",
+      "text": "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipisc\nng elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolo",
+      "durationMs": 3
+    }
+  ],
+  [],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T13:19:06.251Z",
+      "kind": "text",
+      "text": "lorem ipsum dolor sit amet consectetur adipiscing eli\n sed do eiusmod tempor lorem ipsum dolor sit amet co",
+      "fromThinking": true
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T13:13:54.749Z",
+      "kind": "thinking",
+      "text": "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consec\netur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusm",
+      "durationMs": 5481
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T13:13:42.725Z",
+      "kind": "thinking",
+      "text": "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor l\nrem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lor",
+      "durationMs": 1499
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-10-18T12:50:04.201Z",
+      "kind": "toolUse",
+      "text": "action: lore\nurl: https://example.com/lorem",
+      "toolId": "toolu_fake0104",
+      "tool": "Artifact"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T10:25:27.587Z",
+      "kind": "toolUse",
+      "text": "questions: [{\"question\":\"lorem ipsu\",\"header\":\"lo\",\"multiSelect\":false,\"options\":[{\"label\":\"l\",\"description\":\"run the tests\"},{\"label\":\"l\",\"description\":\"run the tests\"}]}]",
+      "toolId": "toolu_fake0110",
+      "tool": "AskUserQuestion"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T13:13:43.705Z",
+      "kind": "toolUse",
+      "text": "go test ./...",
+      "toolId": "toolu_fake0067",
+      "tool": "Bash",
+      "summary": "go test ./..."
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T09:37:21.527Z",
+      "kind": "toolUse",
+      "text": "replace_all: false\nfile_path: /home/u/proj/file.go\nold_string: lorem ipsum dolor sit amet consectetur adipiscing elit sed do\neiusmod tempor lorem ipsum dolor sit amet consectetur adipis\nnew_string: lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipis\ning elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum do",
+      "toolId": "toolu_fake0117",
+      "tool": "Edit",
+      "summary": "/home/u/proj/file.go"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-10-17T21:05:31.809Z",
+      "kind": "toolUse",
+      "toolId": "toolu_fake0123",
+      "tool": "ListAgents"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-10-15T18:36:01.487Z",
+      "kind": "toolUse",
+      "text": "description: run the tests\ntimeout_ms: 200000\ncommand: go test ./...",
+      "toolId": "toolu_fake0129",
+      "tool": "Monitor"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T13:13:44.206Z",
+      "kind": "toolUse",
+      "text": "file_path: /home/u/proj/file.go",
+      "toolId": "toolu_fake0136",
+      "tool": "Read",
+      "summary": "/home/u/proj/file.go"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T12:34:26.286Z",
+      "kind": "toolUse",
+      "text": "type: bug\ntitle: lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit\ndetails: lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiu\nmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing eli\narea: lorem ipsum dolor\ntask_category: lorem",
+      "toolId": "toolu_fake0140",
+      "tool": "SendFeedback"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T13:14:46.330Z",
+      "kind": "toolUse",
+      "text": "skill: lorem ip",
+      "toolId": "id-0010",
+      "tool": "Skill",
+      "summary": "lorem ip"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T10:36:49.384Z",
+      "kind": "toolUse",
+      "text": "task_id: lorem ips",
+      "toolId": "toolu_fake0151",
+      "tool": "TaskStop"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T09:11:42.074Z",
+      "kind": "toolUse",
+      "text": "query: lorem ipsum\nmax_results: 2",
+      "toolId": "toolu_fake0063",
+      "tool": "ToolSearch",
+      "summary": "lorem ipsum"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T09:12:00.708Z",
+      "kind": "toolUse",
+      "text": "url: https://example.com/lorem\nprompt: lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eius",
+      "toolId": "toolu_fake0161",
+      "tool": "WebFetch",
+      "summary": "https://example.com/lorem"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T09:11:43.751Z",
+      "kind": "toolUse",
+      "text": "query: lorem ipsum\nmode: extended",
+      "toolId": "toolu_fake0167",
+      "tool": "WebSearch",
+      "summary": "lorem ipsum"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T13:15:17.734Z",
+      "kind": "toolUse",
+      "text": "file_path: /home/u/proj/file.go\ncontent: lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiu\nmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing eli",
+      "toolId": "toolu_fake0173",
+      "tool": "Write",
+      "summary": "/home/u/proj/file.go"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T12:11:42.429Z",
+      "kind": "toolUse",
+      "text": "query: lorem ipsum\nprojectPath: lorem ipsum dolor \nmaxFiles: 3",
+      "toolId": "toolu_fake0059",
+      "tool": "mcp__fake__tool"
+    }
+  ],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T10:33:25.199Z",
+      "kind": "user",
+      "text": "lorem ipsum dolor sit amet consectetur adipiscing elit sed do ei"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T11:37:44.799Z",
+      "kind": "notice",
+      "text": "Background command \"lorem\" completed (exit code 0)",
+      "notice": "task"
+    }
+  ],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T10:55:57.923Z",
+      "kind": "notice",
+      "notice": "compacted"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T05:46:22.104Z",
+      "kind": "notice",
+      "text": "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consec",
+      "notice": "info"
+    }
+  ],
+  [],
+  [],
+  [
+    {
+      "offset": 0,
+      "at": "2026-11-07T09:15:06.423Z",
+      "kind": "notice",
+      "durationMs": 208893,
+      "notice": "turnEnd"
+    }
+  ],
+  []
+]
