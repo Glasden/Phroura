@@ -5,6 +5,7 @@
 ## 待验证（spike，结论写进 `spikes/<名字>/README.md` 和对应 ADR）
 
 - **S3 的 E-3**（ADR-0003，protocol 附录 E-3；沙箱的结论见 `spikes/03-agent-sandbox`）：Codex 命令的默认超时、被杀时是否保留部分输出，要等确认流程的 `wait` 有了再测。
+- **Chat 视图的余项**（ADR-0023，结论见 `spikes/09-chat-render`、`spikes/10-prompt-embed`）：hook 到窗口的延迟和回合中发送的竞态、`PermissionRequest` 的误报、跨屏复制的补齐、分类规则和 TUI 逐条对比、Chat 下改窗口和断线、真实模型和 Codex 的窗口内嵌。ADR 的表全部有结论后改状态。还没开工。
 
 ## 骨架
 
