@@ -35,8 +35,11 @@ type SetupFile struct {
 
 // AgentSpec is what both ends know about one agent kind (ADR-0009).
 type AgentSpec struct {
-	Kind          string
-	Chat          bool        // chat transcript reader (§6.13)
+	Kind string
+	Chat bool // chat transcript reader (§6.13)
+	// ChatModel says that its chat.rows tell the model settings, and that the Chat's
+	// model picker sends it /model and /effort (§6.13, ADR-0024). Only with Chat.
+	ChatModel     bool
 	Hooks         bool        // phroura hook reports session.status (§7.5)
 	Sessions      bool        // sessions.list reads it (§6.7)
 	DefaultRoots  []string    // roots when the request gives none
@@ -53,7 +56,7 @@ type AgentSpec struct {
 // Agents lists registered kinds in detection and setup order.
 var Agents = []AgentSpec{
 	{
-		Kind: AgentClaude, Chat: true, Hooks: true, Sessions: true, Spawn: true,
+		Kind: AgentClaude, Chat: true, ChatModel: true, Hooks: true, Sessions: true, Spawn: true,
 		DefaultRoots: []string{"~/.claude"}, TranscriptDir: "projects",
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "settings.json", JSONPointers: true},

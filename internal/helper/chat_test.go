@@ -45,7 +45,7 @@ func TestChatRecordLimitsAndPositions(t *testing.T) {
 	if _, err := f.WriteString(line); err != nil {
 		t.Fatal(err)
 	}
-	page, _, err := chatBackward(context.Background(), f, claudeAgent{}, int64(len(line)), 1)
+	page, _, _, err := chatBackward(context.Background(), f, claudeAgent{}, int64(len(line)), 1)
 	if err != nil || page.Start != 0 || len(page.Rows) != 3 {
 		t.Fatal(page, err)
 	}
@@ -98,10 +98,10 @@ type chatCloseReader struct {
 	file *os.File
 }
 
-func (r *chatCloseReader) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta) {
-	rows, meta := r.claudeAgent.ChatRecord(line)
+func (r *chatCloseReader) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel) {
+	rows, meta, model := r.claudeAgent.ChatRecord(line)
 	r.file.Close()
-	return rows, meta
+	return rows, meta, model
 }
 func TestChatLoopReadErrorsEndSubscription(t *testing.T) {
 	for _, tc := range []struct {

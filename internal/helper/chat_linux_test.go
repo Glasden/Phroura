@@ -766,3 +766,109 @@ func TestChatPendingRecordMeta(t *testing.T) {
 		previous = event.End
 	}
 }
+
+func TestChatSubscriptionModel(t *testing.T) {
+	const old = `{"type":"api-request","querySource":"repl_main_thread","params":{"model":"old","output_config":{"effort":"low"}}}` + "\n"
+	const request = `{"type":"api-request","querySource":"repl_main_thread","params":{"model":"claude-opus-5-5","output_config":{"effort":"xhigh"}}}` + "\n"
+	const identity = `{"type":"attachment","attachment":{"type":"model","identity":{"marketingName":"Opus 5.5"}}}` + "\n"
+	const enter = `{"type":"attachment","attachment":{"type":"ultra_effort_enter"}}` + "\n"
+	const exit = `{"type":"attachment","attachment":{"type":"ultra_effort_exit"}}` + "\n"
+	name := chatTestFile(t, chatUserLine("last")+old+identity+enter+request)
+	p := newServePeer(t, testMethodEnv(t))
+	p.hello(t)
+	first := chatSubscribeTest(t, p, name, 1)
+	on, off := true, false
+	want := &proto.ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: proto.ChatEffortXHigh, Ultracode: &on}
+	if !first.Reset || first.Start != 0 || len(first.Rows) != 1 || first.Rows[0].Text != "last" || !reflect.DeepEqual(first.Model, want) {
+		t.Fatal("reset must merge the newest value of each field", first)
+	}
+	previous := first.End
+	check := func(rows int, model *proto.ChatModel) {
+		t.Helper()
+		event := chatEvent(t, p)
+		if event.Reset || event.Ended || event.Start != previous || event.End <= event.Start || len(event.Rows) != rows || !reflect.DeepEqual(event.Model, model) {
+			t.Fatal("unexpected incremental model or cursor", event)
+		}
+		previous = event.End
+	}
+	// A freshly decoded *bool holding the same value does not count as a change.
+	chatAppend(t, name, request+identity+enter)
+	chatNoEvent(t, p)
+	chatAppend(t, name, chatUserLine("same settings"))
+	check(1, nil)
+	// A model-only record still produces an event and carries the full snapshot.
+	chatAppend(t, name, exit)
+	want = &proto.ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: proto.ChatEffortXHigh, Ultracode: &off}
+	check(0, want)
+	chatAppend(t, name, exit)
+	chatNoEvent(t, p)
+	// Partial command output preserves the known ID and name.
+	chatAppend(t, name, chatUserLine("<local-command-stdout>Set effort level to high</local-command-stdout>"))
+	want = &proto.ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: proto.ChatEffortHigh, Ultracode: &off}
+	check(1, want)
+	chatAppend(t, name, chatUserLine("<local-command-stdout>Set model to `Sonnet 5.5`</local-command-stdout>"))
+	want = &proto.ChatModel{ID: "claude-opus-5-5", Name: "Sonnet 5.5", Effort: proto.ChatEffortHigh, Ultracode: &off}
+	check(1, want)
+	// Records in one batch are applied in their original order.
+	chatAppend(t, name, old+request+enter)
+	want = &proto.ChatModel{ID: "claude-opus-5-5", Name: "Sonnet 5.5", Effort: proto.ChatEffortXHigh, Ultracode: &on}
+	check(0, want)
+	var history map[string]json.RawMessage
+	if err := p.call(proto.MethodChatHistory, proto.ChatHistoryParams{SubscriptionID: "cs_test", Before: previous}, &history); err != nil {
+		t.Fatal(err)
+	}
+	if history["model"] != nil {
+		t.Fatal("history leaked model")
+	}
+	if err := os.Remove(name); err != nil {
+		t.Fatal(err)
+	}
+	ended := chatEvent(t, p)
+	if !ended.Ended || ended.Model != nil || ended.Start != previous || ended.End != previous {
+		t.Fatal("ended carried model", ended)
+	}
+}
+
+func TestChatResetModelScanRange(t *testing.T) {
+	const model = `{"type":"api-request","querySource":"repl_main_thread","params":{"model":"valid","output_config":{"effort":"high"}}}` + "\n"
+	for _, tc := range []struct {
+		name, content string
+		want          *proto.ChatModel
+	}{
+		{"empty", "", nil},
+		{"outside scan range", model + chatUserLine("last"), nil},
+		{"model without rows", model, &proto.ChatModel{ID: "valid", Effort: proto.ChatEffortHigh}},
+		{"skip invalid fields", model + `{"type":"attachment","attachment":{"type":"model","identity":{"modelId":false,"marketingName":"display"}}}` + "\n", &proto.ChatModel{ID: "valid", Name: "display", Effort: proto.ChatEffortHigh}},
+		{"skip sidechain", model + `{"type":"api-request","isSidechain":true,"querySource":"repl_main_thread","params":{"model":"ignored","output_config":{"effort":"low"}}}` + "\n", &proto.ChatModel{ID: "valid", Effort: proto.ChatEffortHigh}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			name := chatTestFile(t, tc.content)
+			p := newServePeer(t, testMethodEnv(t))
+			p.hello(t)
+			first := chatSubscribeTest(t, p, name, 1)
+			if !first.Reset || first.File == "" || !reflect.DeepEqual(first.Model, tc.want) {
+				t.Fatal("reset model exceeded scan range", first)
+			}
+		})
+	}
+}
+
+func TestChatPendingRecordModel(t *testing.T) {
+	name := chatTestFile(t, "")
+	p := newServePeer(t, testMethodEnv(t))
+	p.hello(t)
+	first := chatSubscribeTest(t, p, name, 1)
+	previous := first.End
+	large := strings.Repeat("x", chatBatchTargetBytes)
+	command := func(display string) string {
+		return chatUserLine("<local-command-stdout>Set model to `" + display + "` " + large + "</local-command-stdout>")
+	}
+	chatAppend(t, name, command("First")+command("Second")+command("Second"))
+	for _, want := range []*proto.ChatModel{{Name: "First"}, {Name: "Second"}, nil} {
+		event := chatEvent(t, p)
+		if event.Start != previous || event.End <= event.Start || len(event.Rows) != 1 || !reflect.DeepEqual(event.Model, want) {
+			t.Fatal("pending record model assigned to wrong batch", event)
+		}
+		previous = event.End
+	}
+}

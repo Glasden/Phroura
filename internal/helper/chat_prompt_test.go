@@ -191,3 +191,33 @@ func TestChatPromptServeInvalidParams(t *testing.T) {
 		requireCode(t, peer.call(proto.MethodChatPrompt, params, nil), proto.CodeInvalidParams)
 	}
 }
+
+// Claude Code 2.1.319, 120 columns; reduced screen captures from spike S12.
+func TestClaudeModelPromptScreens(t *testing.T) {
+	modelLine := strings.Repeat("▔", 98) + " ◐ medium · /effort ▔"
+	effortLine := strings.Repeat("▔", 120)
+	selectorLine := strings.Repeat("▔", 18) + " tmux focus-events off · add 'set -g focus-events on' to ~/.tmux.conf and reattach for focus tracking ▔"
+	for _, tc := range []struct {
+		name, screen string
+		first        int
+		open         bool
+	}{
+		{"switch model", "✻ Baked for 0s · done 4:37 AM\n" + modelLine + "\n   Switch model?\n   Your next response will be slower and use more tokens\n   This conversation is cached for the current model. Switching to Opus 5.5 means the full history gets re-read.\n   ❯ 1. Yes, switch to Opus 5.5\n     2. No, go back", 1, true},
+		{"change effort", "previous conversation\n" + effortLine + "\n   Change effort level?\n   Your next response will be slower and use more tokens\n   This conversation is cached for the current effort level. Switching to low means the full history gets re-read.\n   ❯ 1. Yes, switch to low\n     2. No, go back", 1, true},
+		{"selector", "previous conversation\n" + selectorLine + " \t\n Select model\n Esc to cancel", 1, true},
+		{"line without marker", "previous conversation\n" + modelLine + "\nidle input", 1, false},
+		{"seven overscores", "previous conversation\n" + strings.Repeat("▔", 7) + " label ▔\nSwitch model?", 0, true},
+		{"missing final overscore", "previous conversation\n" + strings.Repeat("▔", 8) + " label\nChange effort level?", 0, true},
+		{"leading space", "previous conversation\n " + effortLine + "\nSwitch model?", 0, true},
+		{"marker above overscore", "Switch model?\n" + effortLine + "\nidle input", 1, false},
+		{"horizontal then overscore", "previous conversation\n" + strings.Repeat("─", 120) + "\n" + effortLine + "\nSwitch model?", 1, true},
+		{"overscore then horizontal", "previous conversation\n" + effortLine + "\n" + strings.Repeat("─", 120) + "\nChange effort level?", 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			first, open := (claudeAgent{}).LocatePrompt(strings.Split(tc.screen, "\n"), 120)
+			if first != tc.first || open != tc.open {
+				t.Fatalf("got first=%d open=%v, want %d %v", first, open, tc.first, tc.open)
+			}
+		})
+	}
+}

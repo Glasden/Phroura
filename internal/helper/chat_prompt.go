@@ -87,13 +87,14 @@ func (claudeAgent) LocatePrompt(lines []string, cols int) (int, bool) {
 	first := 0
 	for i, line := range lines {
 		line = strings.TrimRightFunc(line, unicode.IsSpace)
-		if line != "" && utf8.RuneCountInString(line) >= cols-1 && strings.Trim(line, "─") == "" {
+		if line != "" && utf8.RuneCountInString(line) >= cols-1 && strings.Trim(line, "─") == "" ||
+			strings.HasPrefix(line, strings.Repeat("▔", 8)) && strings.HasSuffix(line, "▔") {
 			first = i
 			break
 		}
 	}
 	for _, line := range lines[first:] {
-		for _, marker := range []string{"Do you want", "Would you like", "Enter to select", "Esc to cancel", "Exit plan mode?"} {
+		for _, marker := range []string{"Do you want", "Would you like", "Enter to select", "Esc to cancel", "Exit plan mode?", "Switch model?", "Change effort level?"} {
 			if strings.Contains(line, marker) {
 				return first, true
 			}

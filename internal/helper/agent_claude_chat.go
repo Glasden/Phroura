@@ -221,21 +221,22 @@ func claudeChatAt(raw json.RawMessage) string {
 
 // ChatRows preserves the row-only adapter entry point for callers.
 func (a claudeAgent) ChatRows(line []byte) []proto.ChatRow {
-	rows, _ := a.ChatRecord(line)
+	rows, _, _ := a.ChatRecord(line)
 	return rows
 }
 
 // Mapping is based on both role and origin (ADR-0023). Each branch decodes
 // only its own fields; a malformed block never discards neighboring blocks.
-func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta) {
+func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel) {
 	var header struct {
 		Type        string          `json:"type"`
 		IsSidechain bool            `json:"isSidechain"`
 		CWD         json.RawMessage `json:"cwd"`
 		GitBranch   json.RawMessage `json:"gitBranch"`
+		QuerySource json.RawMessage `json:"querySource"`
 	}
 	if json.Unmarshal(line, &header) != nil || header.IsSidechain {
-		return nil, nil
+		return nil, nil, nil
 	}
 	// Decode only these small fields; invalid metadata must not discard rows.
 	var meta *proto.ChatMeta
@@ -246,6 +247,7 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta) {
 			meta = &value
 		}
 	}
+	var model *proto.ChatModel
 	var rows []proto.ChatRow
 	var timestamp json.RawMessage
 	budget := &claudeChatBudget{}
@@ -253,6 +255,15 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta) {
 		rows = append(rows, proto.ChatRow{Kind: proto.ChatKindNotice, Notice: kind, Text: text})
 	}
 	switch header.Type {
+	case "api-request":
+		if claudeModelText(header.QuerySource) == "repl_main_thread" {
+			var request struct {
+				Params json.RawMessage `json:"params"`
+			}
+			if json.Unmarshal(line, &request) == nil {
+				model = claudeRequestModel(request.Params)
+			}
+		}
 	case "assistant":
 		var l struct {
 			Timestamp          json.RawMessage `json:"timestamp"`
@@ -261,12 +272,12 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta) {
 			ThinkingDurationMs *float64        `json:"thinkingDurationMs"`
 		}
 		if json.Unmarshal(line, &l) != nil {
-			return nil, meta
+			return nil, meta, model
 		}
 		timestamp = l.Timestamp
 		content, ok := claudeChatMessage(l.Message)
 		if !ok {
-			return nil, meta
+			return nil, meta, model
 		}
 		var apiText strings.Builder
 		if !budget.walk(content, func(kind string, raw json.RawMessage) {
@@ -312,7 +323,7 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta) {
 				}
 			}
 		}) {
-			return nil, meta
+			return nil, meta, model
 		}
 		if l.IsAPIErrorMessage {
 			notice(proto.ChatNoticeAPIError, apiText.String())
@@ -328,7 +339,7 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta) {
 			IsVisibleInTranscriptOnly bool            `json:"isVisibleInTranscriptOnly"`
 		}
 		if json.Unmarshal(line, &l) != nil {
-			return nil, meta
+			return nil, meta, model
 		}
 		timestamp = l.Timestamp
 		if l.InterruptedMessageID != "" {
@@ -337,11 +348,14 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta) {
 		}
 		content, ok := claudeChatMessage(l.Message)
 		if !ok {
-			return nil, meta
+			return nil, meta, model
 		}
 		text, images, ok := claudeChatUserContent(content, budget, func(r proto.ChatRow) { rows = append(rows, r) })
 		if !ok {
-			return nil, meta
+			return nil, meta, model
+		}
+		if utf8.Valid(content) {
+			model = claudeCommandModel(text)
 		}
 		if !l.IsMeta && !l.IsCompactSummary && !l.IsVisibleInTranscriptOnly {
 			rows = append(rows, claudeChatUserImages(text, images, claudeChatOrigin(l.Origin))...)
@@ -352,14 +366,18 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta) {
 			Attachment json.RawMessage `json:"attachment"`
 		}
 		if json.Unmarshal(line, &l) != nil {
-			return nil, meta
+			return nil, meta, model
 		}
 		timestamp = l.Timestamp
 		var aHeader struct {
 			Type string `json:"type"`
 		}
-		if json.Unmarshal(l.Attachment, &aHeader) != nil || aHeader.Type != "queued_command" {
-			return nil, meta
+		if json.Unmarshal(l.Attachment, &aHeader) != nil {
+			return nil, meta, model
+		}
+		model = claudeAttachmentModel(aHeader.Type, l.Attachment)
+		if aHeader.Type != "queued_command" {
+			return nil, meta, model
 		}
 		var a struct {
 			CommandMode string          `json:"commandMode"`
@@ -367,7 +385,7 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta) {
 			Prompt      json.RawMessage `json:"prompt"`
 		}
 		if json.Unmarshal(l.Attachment, &a) != nil || a.CommandMode != "prompt" && a.CommandMode != "task-notification" {
-			return nil, meta
+			return nil, meta, model
 		}
 		origin := claudeChatOrigin(a.Origin)
 		if origin == "" && a.CommandMode == "task-notification" {
@@ -375,7 +393,7 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta) {
 		}
 		text, images, ok := claudeChatUserContent(a.Prompt, budget, nil)
 		if !ok {
-			return nil, meta
+			return nil, meta, model
 		}
 		rows = claudeChatUserImages(text, images, origin)
 	case "system":
@@ -386,7 +404,7 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta) {
 			DurationMs json.RawMessage `json:"durationMs"`
 		}
 		if json.Unmarshal(line, &l) != nil {
-			return nil, meta
+			return nil, meta, model
 		}
 		timestamp = l.Timestamp
 		switch l.Subtype {
@@ -395,23 +413,26 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta) {
 		case "turn_duration":
 			var duration *float64
 			if len(l.DurationMs) > 0 && json.Unmarshal(l.DurationMs, &duration) != nil {
-				return nil, meta
+				return nil, meta, model
 			}
 			notice(proto.ChatNoticeTurnEnd, "")
 			rows[0].DurationMs = duration
 		case "local_command", "informational":
 			text, ok := claudeChatString(l.Content)
 			if !ok {
-				return nil, meta
+				return nil, meta, model
 			}
 			if l.Subtype == "local_command" {
+				if utf8.Valid(l.Content) {
+					model = claudeCommandModel(text)
+				}
 				rows = claudeChatUser(text)
 			} else {
 				notice(proto.ChatNoticeInfo, text)
 			}
 		}
 	default:
-		return nil, meta
+		return nil, meta, model
 	}
 	at := claudeChatAt(timestamp)
 	for i := range rows {
@@ -420,7 +441,7 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta) {
 	if budget.truncated && len(rows) > 0 {
 		rows[len(rows)-1].Truncated = true
 	}
-	return rows, meta
+	return rows, meta, model
 }
 func claudeChatUserContent(raw json.RawMessage, budget *claudeChatBudget, toolResult func(proto.ChatRow)) (string, int, bool) {
 	raw = bytes.TrimSpace(raw)

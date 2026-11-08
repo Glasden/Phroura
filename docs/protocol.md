@@ -1288,8 +1288,10 @@ serve 依次做：
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 48213, "end": 49007, "rows": []}}
 // 只改变会话信息、没有显示行时也发事件
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 49007, "end": 49500, "rows": [], "meta": {"cwd": "/home/u/proj", "branch": "main"}}}
+// 只改变模型设置、没有显示行时也发事件
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 49500, "end": 49800, "rows": [], "model": {"id": "claude-opus-5-5", "name": "Opus 5.5", "effort": "high", "ultracode": false}}}
 // 记录文件没了、被换掉或变短，订阅随之结束
-{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 49500, "end": 49500, "rows": [], "ended": true}}
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 49800, "end": 49800, "rows": [], "ended": true}}
 // 记录文件还不存在（新会话在第一条消息之前）：不带 file 的 reset，文件出现后再发一条带 file 的
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_3", "reset": true, "start": 0, "end": 0, "rows": []}}
 
@@ -1340,11 +1342,29 @@ serve 依次做：
 - 文件还不存在：给没给 `after` 都先发一条不带 `file` 的 `reset`，`start`、`end` 为 0，`rows` 为空（不带 `file` 的 `reset` 只能是这样）。之后每 250 ms 看一次，文件出现后按 `path` 的规则打开，发一条带 `file` 的 `reset`，从这里往下照常；打开时不满足规则就发 `ended`。一直不出现就一直等，直到 `chat.unsubscribe`。终端不从不带 `file` 的 `reset` 续：下次订阅不给 `after`。
 - 给了 `after`：文件还是 `file` 那一个、`after` 不超过文件大小且正好是行首时，直接从 `after` 续，不发 `reset`，有新内容才发事件。否则当作没给，发 `reset`。
 - `file` 是文件的身份（设备号和 inode），对终端不透明，只用来原样传回。
-- 只处理以 `\n` 结尾的完整行。没写完的行留到下次，`end` 不越过它。不产生行的记录也计入位置；没有改变 `meta` 时不单独发事件，所以重连时可能重新扫描一小段。
+- 只处理以 `\n` 结尾的完整行。没写完的行留到下次，`end` 不越过它。不产生行的记录也计入位置；没有改变 `meta` 或 `model` 时不单独发事件，所以重连时可能重新扫描一小段。
 - 可选的 `meta` 是到 `end` 为止最后一条带会话信息的记录给出的值：跳过 `isSidechain` 为真的记录，顶层 `cwd` 必须是干净的绝对路径（`path.IsAbs(p)` 且 `path.Clean(p) == p`）、合法 UTF-8，不含 NUL 和控制字符，最长 4096 字节；不合法的记录当作不带会话信息。
 - `meta.branch` 原样取该记录的 `gitBranch`，分离头指针时为 `HEAD`；没有该字段或为空字符串时省略，表示不在 git 仓库里。含控制字符、不是合法 UTF-8 或超过 256 字节时，整条记录当作不带会话信息。`cwd` 和 `branch` 总是来自同一条记录。
 - 带 `file` 的 `reset` 取本次向后扫描范围里最新的 `meta`，范围里没有则省略，表示不知道。之后只在和这个订阅上一次发出的值不同时带 `meta`，省略表示没变；只改变 `meta` 的记录也可以发 `rows` 为空、`start < end` 的事件，`start` 仍等于上一条事件的 `end`。
 - 不带 `file` 的 `reset`、`ended` 事件和 `chat.history` 结果不带 `meta`。会话信息和其他字段一样是不可信文本，终端显示前要清洗；这是新增可选字段，不升协议版本。
+- 可选的 `model` 是记录到 `end` 为止说的 agent 的模型设置。四个字段各自取到 `end` 为止最后一条给出它的记录，没有记录给出的字段省略；跳过 `isSidechain` 为真的记录：
+  - `id`：模型 id；`name`：显示名。
+  - `effort`：思考强度，`low`、`medium`、`high`、`xhigh`、`max`、`auto` 之一。
+  - `ultracode`：布尔，开着为 `true`；`false` 是明确关着，省略是不知道。
+- **Claude 的模型设置来源**（2.1.319，spike S12 实测）：
+  - `type` 为 `api-request` 且 `querySource` 为 `repl_main_thread`：`params.model` 给出 `id`，`params.output_config.effort` 给出 `effort`。这是这次请求实际用的强度，`auto` 时是它当时解析成的级别；其它 `querySource` 不用。
+  - `type` 为 `attachment`、`attachment.type` 为 `model`：`attachment.identity.modelId` 给出 `id`，`attachment.identity.marketingName` 给出 `name`。
+  - `type` 为 `attachment`、`attachment.type` 为 `ultra_effort_enter` 时给出 `ultracode: true`，为 `ultra_effort_exit` 时给出 `false`。
+  - 本地命令输出：非 sidechain 的 `user` 记录里 `<local-command-stdout>…</local-command-stdout>` 的内容，或 `subtype` 为 `local_command` 的 `system` 记录里同样的内容，即适配器变成 `notice: "command"` 行的那些。取标签里的正文，去掉首尾空白后按开头匹配：
+    - `Set model to ` 后紧跟反引号：第一对反引号之间的文字给出 `name`，不给 `id`。
+    - `Set effort level to <级别>`：取到下一个空格、`(` 或 `:` 为止的词，是六个合法值之一时给出 `effort`；正文含 ` · Ultracode off`（中间是 U+00B7）时同时给出 `ultracode: false`，含 ` · Ultracode on` 时给出 `true`。
+    - `Effort level set to auto` 或 `Effort set to auto` 开头：给出 `effort: "auto"`。
+    - `Kept effort level as <级别>`：同上取级别。
+    - `Ultracode on (this session only)` 开头：给出 `ultracode: true`；`Ultracode off.` 开头：给出 `false`。
+    - 其它输出（包括 `Kept model as …`、报错）不给出任何字段。
+  - 这些是记录和命令输出的长相，没有文档，Claude Code 升级后要回归。认错的后果只是终端显示得不对，下一次请求后纠正。
+- **模型设置的格式**：`id`、`name` 是合法 UTF-8，不含 NUL 和控制字符，`id` 1–128 字节，`name` 1–64 字节；`effort` 是上述六个值之一。不合格式的值当作那条记录没有给出这个字段，同一条记录给出的其它字段照常。
+- **模型设置的发送**：和 `meta` 同一套规则，带 `file` 的 `reset` 带本次向后扫描范围里合并出的值，每个字段取范围里最新的那条，一个字段都没有时省略。之后只在和这个订阅上一次发出的值不同时带 `model`，带的是完整的当前值，省略表示没变；只改变 `model` 的记录也可以发 `rows` 为空、`start < end` 的事件。不带 `file` 的 `reset`、`ended` 事件和 `chat.history` 结果不带 `model`。给了 `after` 续订时 serve 不知道之前的值，之后带的只是续订以来给出的字段，所以终端对不带 `reset` 的事件按字段合并：带了的字段覆盖，省略的保留已有的值；`reset` 才整个替换。和其他字段一样是不可信文本；这是新增可选字段，不升协议版本。
 - `end` 之前的内容已经发完。重连时用收到的最后一个 `end` 作为 `after`。
 - `path` 指向了别的文件、文件被删、变短或读出错时，发一条 `ended: true` 的事件，订阅结束，ID 失效。终端可以不带 `after` 重新订阅，可以用同一个 ID。
 - result 回 `{}`，所有内容都走事件，同一个订阅的事件严格按序。终端在调用之前就登记 ID，不存在事件抢在 result 之前到达的问题。
@@ -1368,7 +1388,7 @@ serve 依次做：
 
 ### 6.14 `chat.prompt`
 
-Chat 视图要显示 agent 的提示框时，用它定位提示框在屏幕上的哪几行（ADR-0023）。serve 读会话窗格当前的屏幕，按 agent 的适配器判断。屏幕的文字不出 serve，只回行号：桌面端显示的是自己终端视图里的那几行，不渲染读到的内容。终端只在 Chat 显示着、会话状态是 `waiting` 时调用，每 200–500 ms 一次；认出过的提示框没了而状态还是 `waiting` 时（如 Esc 之后）放慢到每秒一次，等下一个不经 hook 的提示框。同一个 Chat 同一时间只有一个调用，Chat 收起、状态离开 `waiting` 或会话改名时，还没发出的调用不再发。没有对应的 CLI，agent 调不到。
+Chat 视图要显示 agent 的提示框时，用它定位提示框在屏幕上的哪几行（ADR-0023）。serve 读会话窗格当前的屏幕，按 agent 的适配器判断。屏幕的文字不出 serve，只回行号：桌面端显示的是自己终端视图里的那几行，不渲染读到的内容。终端只在 Chat 显示着，并且会话状态是 `waiting`、或者 Chat 发出的模型切换命令还没有看到结果时（ADR-0024）调用，每 200–500 ms 一次；认出过的提示框没了而状态还是 `waiting` 时（如 Esc 之后）放慢到每秒一次，等下一个不经 hook 的提示框。同一个 Chat 同一时间只有一个调用，Chat 收起、状态离开 `waiting` 或会话改名时，还没发出的调用不再发。没有对应的 CLI，agent 调不到。
 
 ```jsonc
 // chat.prompt params
@@ -1389,10 +1409,10 @@ Chat 视图要显示 agent 的提示框时，用它定位提示框在屏幕上�
 - `last`：最后一个有文字的行（去掉空白后不为空），没有时为 `-1`。不论 `open` 都给。
 - `open`、`first`：看到了提示框，它从 `first` 到 `last`。`first` 只在 `open` 时给。
 - `inMode`：窗格在 tmux 的某个模式里（`pane_in_mode`），屏幕上显示的不是程序画的内容。这时 `open` 为 `false`，终端按整屏显示。为 `false` 时省略。
-- **Claude 的定位**（2.1.319，S10 实测）：
-  - 开始：最上面一条占满整行的 `─`：这一行去掉行尾空白后全是 `─`，个数不少于 `cols - 1`。不取最近的一条，`AskUserQuestion` 的选项之间还有一条。找不到时 `first` 为 0，即整屏：提示框超过屏高时顶上的线已经滚出去了。
+- **Claude 的定位**（2.1.319，S10、S12 实测）：
+  - 开始：最上面一条顶线，两种之一：（a）去掉行尾空白后全是 `─`，个数不少于 `cols - 1`；（b）去掉行尾空白后以至少 8 个连续的 `▔` 开头，并以 `▔` 结尾（确认框和 TUI 自带选择器用的，右端可能嵌字，S12 实测）。不论哪种都取最上面的一条，不取最近的一条，`AskUserQuestion` 的选项之间还有一条。找不到时 `first` 为 0，即整屏：提示框超过屏高时顶上的线已经滚出去了。
   - 结束：`last`，提示框下面可能全是空行。
-  - 从 `first` 到 `last` 之间有 `Do you want`、`Would you like`、`Enter to select`、`Esc to cancel`、`Exit plan mode?` 之一，才算 `open`。空闲时的输入框也夹在两条 `─` 之间，但没有这些字样；它上面的对话里出现这些字也不算。
+  - 从 `first` 到 `last` 之间有 `Do you want`、`Would you like`、`Enter to select`、`Esc to cancel`、`Exit plan mode?`、`Switch model?`、`Change effort level?` 之一，才算 `open`。空闲时的输入框也夹在两条 `─` 之间，但没有这些字样；它上面的对话里出现这些字也不算。
   - 这些都是屏幕的长相，没有文档，Claude Code 升级后要回归。认错的后果是终端显示得多一些、或者晚一点收起，不会替用户按键。
 - 服务器没有 tmux 时回 `unsupported`，别的 tmux 失败回 `internal_error`，错误信息是固定的英文短句。读回的屏幕超过 1 MiB 回 `internal_error`。
 - 屏幕的内容只在 serve 进程里用来定位，不进日志、错误信息和结果（不变量 3）。

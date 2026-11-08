@@ -179,7 +179,7 @@ func (s *serveState) chatHistory(ctx context.Context, p proto.ChatHistoryParams)
 	if !boundary {
 		return nil, proto.Errorf(proto.CodeInvalidParams, "invalid chat history position")
 	}
-	result, _, err := chatBackward(ctx, f, c.reader, p.Before, p.Limit())
+	result, _, _, err := chatBackward(ctx, f, c.reader, p.Before, p.Limit())
 	if err != nil {
 		return nil, chatNotFound()
 	}
@@ -281,24 +281,24 @@ func chatLastComplete(ctx context.Context, f *os.File, size int64) (int64, error
 	return start, err
 }
 func chatRecord(f *os.File, a chatReader, start, end int64) ([]proto.ChatRow, error) {
-	rows, _, _, err := chatRecordSized(f, a, start, end)
+	rows, _, _, _, err := chatRecordSized(f, a, start, end)
 	return rows, err
 }
 
 // Carry the sizes already measured while enforcing per-row limits into batch
 // assembly. Re-marshaling every row here and again at each batch is costly.
-func chatRecordSized(f *os.File, a chatReader, start, end int64) ([]proto.ChatRow, *proto.ChatMeta, int, error) {
+func chatRecordSized(f *os.File, a chatReader, start, end int64) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel, int, error) {
 	if end-start-1 > proto.MaxChatLineBytes {
 		rows := []proto.ChatRow{{Offset: start, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeSkipped}}
-		return rows, nil, chatRowsSize(rows), nil
+		return rows, nil, nil, chatRowsSize(rows), nil
 	}
 	b := make([]byte, end-start-1)
 	if len(b) > 0 {
 		if _, err := f.ReadAt(b, start); err != nil {
-			return nil, nil, 0, err
+			return nil, nil, nil, 0, err
 		}
 	}
-	rows, meta := a.ChatRecord(b)
+	rows, meta, model := a.ChatRecord(b)
 	limited := make([]proto.ChatRow, 0, min(len(rows), proto.MaxChatLineBlocks))
 	size := 2
 	lastSize := 0
@@ -324,7 +324,7 @@ func chatRecordSized(f *os.File, a chatReader, start, end int64) ([]proto.ChatRo
 		size += extra
 		lastSize = n
 	}
-	return limited, meta, size, nil
+	return limited, meta, model, size, nil
 }
 func limitChatRow(row proto.ChatRow) proto.ChatRow {
 	row, _ = limitChatRowSized(row)
@@ -347,9 +347,10 @@ func limitChatRowSized(row proto.ChatRow) (proto.ChatRow, int) {
 }
 
 func chatRowsSize(rows []proto.ChatRow) int { b, _ := json.Marshal(rows); return len(b) }
-func chatBackward(ctx context.Context, f *os.File, a chatReader, before int64, limit int) (proto.ChatHistoryResult, *proto.ChatMeta, error) {
+func chatBackward(ctx context.Context, f *os.File, a chatReader, before int64, limit int) (proto.ChatHistoryResult, *proto.ChatMeta, *proto.ChatModel, error) {
 	result := proto.ChatHistoryResult{Start: before, Rows: []proto.ChatRow{}}
 	var meta *proto.ChatMeta
+	var model *proto.ChatModel
 	cursor := before
 	scanned := int64(0)
 	count, size := 0, 2
@@ -357,15 +358,15 @@ func chatBackward(ctx context.Context, f *os.File, a chatReader, before int64, l
 	reverse := chatReverse{f: f}
 	for cursor > 0 && scanned < proto.MaxChatScanBytes {
 		if err := ctx.Err(); err != nil {
-			return result, meta, err
+			return result, meta, model, err
 		}
 		start, err := reverse.previous(ctx, cursor)
 		if err != nil {
-			return result, meta, err
+			return result, meta, model, err
 		}
-		rows, recordMeta, encodedSize, err := chatRecordSized(f, a, start, cursor)
+		rows, recordMeta, recordModel, encodedSize, err := chatRecordSized(f, a, start, cursor)
 		if err != nil {
-			return result, meta, err
+			return result, meta, model, err
 		}
 		n := 0
 		if len(rows) > 0 {
@@ -374,6 +375,8 @@ func chatBackward(ctx context.Context, f *os.File, a chatReader, before int64, l
 		if count > 0 && (count+len(rows) > limit || size+n > proto.MaxChatRowsBytes) {
 			break
 		}
+		// Already found fields are newer than this record.
+		model = chatModelMerge(recordModel, model)
 		if meta == nil {
 			meta = recordMeta
 		}
@@ -392,7 +395,7 @@ func chatBackward(ctx context.Context, f *os.File, a chatReader, before int64, l
 	for i := len(groups) - 1; i >= 0; i-- {
 		result.Rows = append(result.Rows, groups[i]...)
 	}
-	return result, meta, nil
+	return result, meta, model, nil
 }
 
 // Find the next newline without retaining an oversized record. ReadAt keeps
@@ -451,6 +454,7 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 	f := c.record()
 	cursor, emitted := int64(0), int64(0)
 	var meta, emittedMeta *proto.ChatMeta
+	var model, emittedModel *proto.ChatModel
 	// Any non-cancellation exit ends the subscription, including an I/O error
 	// while preparing reset or reading a later batch. Invalidate the ID first.
 	defer func() {
@@ -469,15 +473,16 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		if err != nil {
 			return
 		}
-		result, resetMeta, err := chatBackward(ctx, f, c.reader, end, p.Limit())
+		result, resetMeta, resetModel, err := chatBackward(ctx, f, c.reader, end, p.Limit())
 		if err != nil {
 			return
 		}
-		if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Reset: true, File: identity, Start: result.Start, End: end, Rows: result.Rows, Meta: resetMeta}) != nil {
+		if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Reset: true, File: identity, Start: result.Start, End: end, Rows: result.Rows, Meta: resetMeta, Model: resetModel}) != nil {
 			return
 		}
 		cursor, emitted = end, end
 		meta, emittedMeta = resetMeta, resetMeta
+		model, emittedModel = resetModel, resetModel
 	} else {
 		cursor = *p.After
 		emitted = cursor
@@ -487,10 +492,11 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 	previousSize := initial.Size()
 	forward := chatForward{f: f}
 	type pendingRecord struct {
-		end  int64
-		rows []proto.ChatRow
-		meta *proto.ChatMeta
-		size int
+		end   int64
+		rows  []proto.ChatRow
+		meta  *proto.ChatMeta
+		model *proto.ChatModel
+		size  int
 	}
 	var pending *pendingRecord
 	for {
@@ -521,11 +527,11 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 				if next == cursor {
 					break
 				}
-				group, recordMeta, encodedSize, err := chatRecordSized(f, c.reader, cursor, next)
+				group, recordMeta, recordModel, encodedSize, err := chatRecordSized(f, c.reader, cursor, next)
 				if err != nil {
 					return
 				}
-				record = pendingRecord{end: next, rows: group, meta: recordMeta, size: encodedSize}
+				record = pendingRecord{end: next, rows: group, meta: recordMeta, model: recordModel, size: encodedSize}
 			}
 			next, group := record.end, record.rows
 			n := 0
@@ -536,6 +542,7 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 				pending = &record
 				break
 			}
+			model = chatModelMerge(model, record.model)
 			if record.meta != nil {
 				meta = record.meta
 			}
@@ -550,12 +557,17 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		if meta != nil && (emittedMeta == nil || *meta != *emittedMeta) {
 			changedMeta = meta
 		}
-		if len(rows) > 0 || changedMeta != nil {
-			if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: cursor, Rows: rows, Meta: changedMeta}) != nil {
+		var changedModel *proto.ChatModel
+		if !chatModelEqual(model, emittedModel) {
+			changedModel = model
+		}
+		if len(rows) > 0 || changedMeta != nil || changedModel != nil {
+			if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: cursor, Rows: rows, Meta: changedMeta, Model: changedModel}) != nil {
 				return
 			}
 			emitted = cursor
 			emittedMeta = meta
+			emittedModel = model
 		}
 		if scanned >= proto.MaxChatScanBytes || len(rows) > 0 && cursor < info.Size() {
 			continue
@@ -566,4 +578,37 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		case <-ticker.C:
 		}
 	}
+}
+
+// Updates are partial. Return a new value so the last emitted snapshot and a
+// pending record cannot be changed while later records are merged.
+func chatModelMerge(current, update *proto.ChatModel) *proto.ChatModel {
+	if update == nil {
+		return current
+	}
+	var merged proto.ChatModel
+	if current != nil {
+		merged = *current
+	}
+	if update.ID != "" {
+		merged.ID = update.ID
+	}
+	if update.Name != "" {
+		merged.Name = update.Name
+	}
+	if update.Effort != "" {
+		merged.Effort = update.Effort
+	}
+	if update.Ultracode != nil {
+		merged.Ultracode = update.Ultracode
+	}
+	return &merged
+}
+
+func chatModelEqual(a, b *proto.ChatModel) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.ID == b.ID && a.Name == b.Name && a.Effort == b.Effort &&
+		(a.Ultracode == nil && b.Ultracode == nil || a.Ultracode != nil && b.Ultracode != nil && *a.Ultracode == *b.Ultracode)
 }

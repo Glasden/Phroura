@@ -468,7 +468,7 @@ func TestClaudeChatRecordMeta(t *testing.T) {
 		if record.CWD == "" {
 			continue
 		}
-		_, meta := (claudeAgent{}).ChatRecord(scan.Bytes())
+		_, meta, _ := (claudeAgent{}).ChatRecord(scan.Bytes())
 		if meta == nil || *meta != (proto.ChatMeta{CWD: "/home/u/proj", Branch: "main"}) {
 			t.Fatalf("missing fixture metadata for %s", record.Type)
 		}
@@ -506,7 +506,7 @@ func TestClaudeChatRecordMeta(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			line := `{"type":"user","message":{"content":"hello"},` + tc.fields + `}`
-			rows, meta := (claudeAgent{}).ChatRecord([]byte(line))
+			rows, meta, _ := (claudeAgent{}).ChatRecord([]byte(line))
 			if tc.sidechain && len(rows) != 0 || !tc.sidechain && len(rows) != 1 {
 				t.Fatal("metadata changed row parsing")
 			}

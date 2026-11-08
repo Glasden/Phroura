@@ -74,7 +74,7 @@ func TestChatProtocolVectors(t *testing.T) {
 		}
 		count++
 	}
-	if count != 18 {
+	if count != 19 {
 		t.Fatalf("got %d vectors, review section coverage", count)
 	}
 }
@@ -329,6 +329,62 @@ func TestChatMetaOfAndValidation(t *testing.T) {
 		p := ChatRowsParams{SubscriptionID: "cs_meta", Reset: tc.reset, Ended: tc.ended, File: tc.file, Rows: []ChatRow{}, Meta: &ChatMeta{CWD: "/home/u"}}
 		if err := p.Validate(); tc.valid && err != nil || !tc.valid && (err == nil || err.Code != CodeInvalidParams) {
 			t.Fatal("unexpected reset/ended metadata validation", err)
+		}
+	}
+}
+
+func TestChatModelValidation(t *testing.T) {
+	off, on := false, true
+	for _, model := range []ChatModel{
+		{ID: "claude-opus-5-5"}, {Name: "Opus 5.5"}, {Name: "模型"}, {Ultracode: &off}, {Ultracode: &on},
+		{ID: strings.Repeat("i", MaxChatModelIDBytes), Name: strings.Repeat("n", MaxChatModelNameBytes), Effort: ChatEffortHigh, Ultracode: &off},
+	} {
+		if !model.Valid() {
+			t.Fatal("valid model rejected", model)
+		}
+		for _, tc := range []struct {
+			reset, ended bool
+			file         string
+			valid        bool
+		}{
+			{false, false, "", true}, {true, false, "1:2", true},
+			{true, false, "", false}, {false, true, "", false}, {true, true, "1:2", false},
+		} {
+			p := ChatRowsParams{SubscriptionID: "cs_model", Rows: []ChatRow{}, Reset: tc.reset, Ended: tc.ended, File: tc.file, Model: &model}
+			err := p.Validate()
+			if tc.valid && err != nil || !tc.valid && (err == nil || err.Code != CodeInvalidParams) {
+				t.Fatal("model event validation", err)
+			}
+		}
+	}
+	for _, effort := range []string{ChatEffortLow, ChatEffortMedium, ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortAuto} {
+		if !ValidChatEffort(effort) || !(ChatModel{Effort: effort}).Valid() {
+			t.Fatal("valid effort rejected", effort)
+		}
+	}
+	for _, effort := range []string{"", "HIGH", "maximum", "high ", "high\x00"} {
+		if ValidChatEffort(effort) {
+			t.Fatal("invalid effort accepted")
+		}
+	}
+	invalid := []ChatModel{{}, {Effort: "unknown"}, {ID: strings.Repeat("i", MaxChatModelIDBytes+1)}, {Name: strings.Repeat("n", MaxChatModelNameBytes+1)}}
+	for _, text := range []string{"bad\x00text", "bad\ntext", "bad\u0085text", "bad\u007ftext", string([]byte{0xff})} {
+		invalid = append(invalid, ChatModel{ID: text, Effort: ChatEffortHigh}, ChatModel{Name: text, Ultracode: &off})
+	}
+	for _, model := range invalid {
+		p := ChatRowsParams{SubscriptionID: "cs_model", Rows: []ChatRow{}, Model: &model}
+		if model.Valid() || p.Validate() == nil {
+			t.Fatal("invalid model accepted")
+		}
+	}
+	b, err := json.Marshal(ChatModel{Ultracode: &off})
+	if err != nil || string(b) != `{"ultracode":false}` {
+		t.Fatal("explicit off lost", err)
+	}
+	for _, raw := range []string{`{"id":1}`, `{"name":[]}`, `{"effort":false}`, `{"ultracode":"false"}`} {
+		var model ChatModel
+		if json.Unmarshal([]byte(raw), &model) == nil {
+			t.Fatal("wrong model field type accepted")
 		}
 	}
 }

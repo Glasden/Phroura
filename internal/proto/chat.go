@@ -36,6 +36,14 @@ const (
 	MaxChatSummaryChars    = 200
 	MaxChatMetaCWDBytes    = 4096
 	MaxChatMetaBranchBytes = 256
+	MaxChatModelIDBytes    = 128
+	MaxChatModelNameBytes  = 64
+	ChatEffortLow          = "low"
+	ChatEffortMedium       = "medium"
+	ChatEffortHigh         = "high"
+	ChatEffortXHigh        = "xhigh"
+	ChatEffortMax          = "max"
+	ChatEffortAuto         = "auto"
 )
 
 var chatID = regexp.MustCompile(`^cs_[0-9A-Za-z_-]{1,64}$`)
@@ -104,34 +112,60 @@ type ChatMeta struct {
 	Branch string `json:"branch,omitempty"`
 }
 
-// ChatMetaOf validates session metadata without changing its text (§6.13).
-func ChatMetaOf(cwd, branch string) (ChatMeta, bool) {
-	validText := func(s string, limit int) bool {
-		if len(s) > limit || !utf8.ValidString(s) {
+func validChatText(s string, limit int) bool {
+	if len(s) > limit || !utf8.ValidString(s) {
+		return false
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
 			return false
 		}
-		for _, r := range s {
-			if unicode.IsControl(r) {
-				return false
-			}
-		}
-		return true
 	}
-	if !path.IsAbs(cwd) || path.Clean(cwd) != cwd || !validText(cwd, MaxChatMetaCWDBytes) || !validText(branch, MaxChatMetaBranchBytes) {
+	return true
+}
+
+// ChatMetaOf validates session metadata without changing its text (§6.13).
+func ChatMetaOf(cwd, branch string) (ChatMeta, bool) {
+	if !path.IsAbs(cwd) || path.Clean(cwd) != cwd || !validChatText(cwd, MaxChatMetaCWDBytes) || !validChatText(branch, MaxChatMetaBranchBytes) {
 		return ChatMeta{}, false
 	}
 	return ChatMeta{CWD: cwd, Branch: branch}, true
 }
 
+// ChatModel is what the record last said of the agent's model settings (§6.13).
+type ChatModel struct {
+	ID        string `json:"id,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Effort    string `json:"effort,omitempty"`
+	Ultracode *bool  `json:"ultracode,omitempty"`
+}
+
+// ValidChatEffort reports whether effort is a protocol-defined level.
+func ValidChatEffort(effort string) bool {
+	switch effort {
+	case ChatEffortLow, ChatEffortMedium, ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortAuto:
+		return true
+	}
+	return false
+}
+
+// Valid checks the optional fields and requires at least one known setting.
+func (m ChatModel) Valid() bool {
+	return (m.ID != "" || m.Name != "" || m.Effort != "" || m.Ultracode != nil) &&
+		validChatText(m.ID, MaxChatModelIDBytes) && validChatText(m.Name, MaxChatModelNameBytes) &&
+		(m.Effort == "" || ValidChatEffort(m.Effort))
+}
+
 type ChatRowsParams struct {
-	SubscriptionID string    `json:"subscriptionId"`
-	Reset          bool      `json:"reset,omitempty"`
-	File           string    `json:"file,omitempty"`
-	Start          int64     `json:"start"`
-	End            int64     `json:"end"`
-	Rows           []ChatRow `json:"rows"`
-	Ended          bool      `json:"ended,omitempty"`
-	Meta           *ChatMeta `json:"meta,omitempty"`
+	SubscriptionID string     `json:"subscriptionId"`
+	Reset          bool       `json:"reset,omitempty"`
+	File           string     `json:"file,omitempty"`
+	Start          int64      `json:"start"`
+	End            int64      `json:"end"`
+	Rows           []ChatRow  `json:"rows"`
+	Ended          bool       `json:"ended,omitempty"`
+	Meta           *ChatMeta  `json:"meta,omitempty"`
+	Model          *ChatModel `json:"model,omitempty"`
 }
 type ChatRow struct {
 	Offset       int64    `json:"offset"`
@@ -153,6 +187,9 @@ type ChatRow struct {
 // Validate: a reset without a file says that the record isn't there yet, and holds
 // nothing (§6.13).
 func (p *ChatRowsParams) Validate() *Error {
+	if p.Model != nil && (!p.Model.Valid() || p.Reset && p.File == "" || p.Ended) {
+		return Errorf(CodeInvalidParams, "invalid chat rows model settings")
+	}
 	if p.Meta != nil {
 		if _, ok := ChatMetaOf(p.Meta.CWD, p.Meta.Branch); !ok || p.Reset && p.File == "" || p.Ended {
 			return Errorf(CodeInvalidParams, "invalid chat rows metadata")

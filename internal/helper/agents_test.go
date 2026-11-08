@@ -32,6 +32,9 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 		if _, chat := a.(chatReader); chat != spec.Chat {
 			t.Errorf("%s chat capability = %v, specification = %v", kind, chat, spec.Chat)
 		}
+		if spec.ChatModel && !spec.Chat {
+			t.Errorf("%s tells model settings with no chat reader", kind)
+		}
 		_, launches := a.(spawnLauncher)
 		_, reports := a.(turnReporter)
 		if launches != spec.Spawn || reports != spec.Spawn {
