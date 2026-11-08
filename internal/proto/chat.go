@@ -119,8 +119,11 @@ type ChatRow struct {
 	Truncated    bool     `json:"truncated,omitempty"`
 }
 
+// Validate: a reset without a file says that the record isn't there yet, and holds
+// nothing (§6.13).
 func (p *ChatRowsParams) Validate() *Error {
-	if !chatID.MatchString(p.SubscriptionID) || p.Rows == nil || p.Start < 0 || p.End < p.Start || p.Reset && p.File == "" {
+	if !chatID.MatchString(p.SubscriptionID) || p.Rows == nil || p.Start < 0 || p.End < p.Start ||
+		p.Reset && p.File == "" && (p.Start != 0 || p.End != 0 || len(p.Rows) != 0) {
 		return Errorf(CodeInvalidParams, "invalid chat rows parameters")
 	}
 	return nil

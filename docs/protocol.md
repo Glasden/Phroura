@@ -1288,6 +1288,8 @@ serve 依次做：
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 48213, "end": 49007, "rows": []}}
 // 记录文件没了、被换掉或变短，订阅随之结束
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 49007, "end": 49007, "rows": [], "ended": true}}
+// 记录文件还不存在（新会话在第一条消息之前）：不带 file 的 reset，文件出现后再发一条带 file 的
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_3", "reset": true, "start": 0, "end": 0, "rows": []}}
 
 // chat.unsubscribe params
 {"subscriptionId": "cs_1"}
@@ -1327,12 +1329,13 @@ serve 依次做：
 
 - `subscriptionId` 由终端生成，匹配 `^cs_[0-9A-Za-z_-]{1,64}$`。这个 serve 上已有同名的活订阅时回 `invalid_params`。
 - `agent` 必须支持 Chat（`proto.Agents` 的 `Chat`），否则回 `unsupported`。
-- `path` 通常来自 hook，按不可信处理。不是干净的绝对路径回 `invalid_params`。还要符合这个 agent 的记录目录布局（Claude 是 `<配置目录>/projects/<目录>/<文件>.jsonl`）；打开时不跟随最后一段的符号链接、不在 FIFO 上阻塞，必须是当前用户拥有的常规文件。不满足时回 `not_found`，错误信息不带路径。配置目录本身也可能是 hook 报来的，这条检查能拦住的是 `~/.ssh/id_rsa` 这类不是记录的文件；解析结果只给终端，不回到 agent。
+- `path` 通常来自 hook，按不可信处理。不是干净的绝对路径回 `invalid_params`。还要符合这个 agent 的记录目录布局（Claude 是 `<配置目录>/projects/<目录>/<文件>.jsonl`）；打开时不跟随最后一段的符号链接、不在 FIFO 上阻塞，必须是当前用户拥有的常规文件。不满足时回 `not_found`，错误信息不带路径。文件还不存在（它或它上面的目录没有）不算不满足：Claude 第一条消息之后才建记录文件，`SessionStart` 的 hook 在那之前就报了路径。这时订阅照样成功，见下面的 `chat.rows`。配置目录本身也可能是 hook 报来的，这条检查能拦住的是 `~/.ssh/id_rsa` 这类不是记录的文件；解析结果只给终端，不回到 agent。
 - `after` 和 `file` 要么都给要么都不给。`after` ≥ 0。`maxRows` 省略或为 0 时取默认值 200，其它值要在 1–1000 之间，只限制 `reset` 那一条和 `chat.history`。
 
 **`chat.rows`。**
 
 - 没有给 `after`：先发一条带 `reset` 和 `file` 的事件，带文件末尾的行，空文件也发。
+- 文件还不存在：给没给 `after` 都先发一条不带 `file` 的 `reset`，`start`、`end` 为 0，`rows` 为空（不带 `file` 的 `reset` 只能是这样）。之后每 250 ms 看一次，文件出现后按 `path` 的规则打开，发一条带 `file` 的 `reset`，从这里往下照常；打开时不满足规则就发 `ended`。一直不出现就一直等，直到 `chat.unsubscribe`。终端不从不带 `file` 的 `reset` 续：下次订阅不给 `after`。
 - 给了 `after`：文件还是 `file` 那一个、`after` 不超过文件大小且正好是行首时，直接从 `after` 续，不发 `reset`，有新内容才发事件。否则当作没给，发 `reset`。
 - `file` 是文件的身份（设备号和 inode），对终端不透明，只用来原样传回。
 - 只处理以 `\n` 结尾的完整行。没写完的行留到下次，`end` 不越过它。不产生行的记录也计入位置，只是不单独为它们发事件，所以重连时可能重新扫描一小段。
@@ -1342,7 +1345,7 @@ serve 依次做：
 
 **`chat.history`。**
 
-- 只能在活订阅上调用，读的是订阅打开的那个文件；ID 不存在回 `not_found`。
+- 只能在活订阅上调用，读的是订阅打开的那个文件；ID 不存在回 `not_found`。文件还没出现时按空文件算。
 - `before` 必须是行首，且不超过文件大小，否则回 `invalid_params`。为 0 时回 `{"start": 0, "rows": []}`。
 - `rows` 按文件顺序。可能为空而 `start` 大于 0，表示这一段没有要显示的内容，接着从 `start` 要就行。
 

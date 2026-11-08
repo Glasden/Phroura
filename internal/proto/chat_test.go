@@ -74,7 +74,7 @@ func TestChatProtocolVectors(t *testing.T) {
 		}
 		count++
 	}
-	if count != 16 {
+	if count != 17 {
 		t.Fatalf("got %d vectors, review section coverage", count)
 	}
 }
@@ -134,6 +134,23 @@ func TestChatValidation(t *testing.T) {
 	}
 	if (&ChatUnsubscribeParams{SubscriptionID: "bad"}).Validate() == nil {
 		t.Fatal("invalid ID")
+	}
+	// A reset without a file: the record isn't there yet, and nothing comes with it.
+	rows := func(edit func(*ChatRowsParams)) *ChatRowsParams {
+		p := &ChatRowsParams{SubscriptionID: "cs_1", Reset: true, Rows: []ChatRow{}}
+		edit(p)
+		return p
+	}
+	if rows(func(*ChatRowsParams) {}).Validate() != nil || rows(func(p *ChatRowsParams) { p.File, p.Start, p.End = "1:2", 3, 9 }).Validate() != nil {
+		t.Fatal("valid rows rejected")
+	}
+	for _, edit := range []func(*ChatRowsParams){
+		func(p *ChatRowsParams) { p.End = 9 }, func(p *ChatRowsParams) { p.Start, p.End = 3, 3 },
+		func(p *ChatRowsParams) { p.Rows = []ChatRow{{Kind: ChatKindUser, Text: "x"}} },
+	} {
+		if p := rows(edit); p.Validate() == nil {
+			t.Errorf("accepted %+v", p)
+		}
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -17,13 +18,42 @@ type chatSubscription struct {
 	cancel context.CancelFunc
 	closed chan struct{} // file closed; requests return not_found
 	done   chan struct{} // worker exited; no further events
-	file   *os.File
 	reader chatReader
+
+	mu   sync.Mutex
+	file *os.File // nil till a record not there yet comes (§6.13)
+}
+
+func (c *chatSubscription) record() *os.File {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.file
+}
+
+func (c *chatSubscription) setRecord(f *os.File) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.file = f
+}
+
+func (c *chatSubscription) closeRecord() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.file != nil {
+		c.file.Close()
+	}
 }
 
 func chatNotFound() *proto.Error {
 	return proto.Errorf(proto.CodeNotFound, "chat transcript does not exist")
 }
+
+// errChatMissing: the record isn't there, nor maybe its directory, as a new session's
+// before its first message. A subscription waits for it (§6.13).
+var errChatMissing = errors.New("chat transcript not there yet")
+
+// chatPoll is how often a subscription looks at its record.
+const chatPoll = 250 * time.Millisecond
 
 // Only handlers access the map; a worker publishes its exit by closing done.
 func (s *serveState) pruneChats() {
@@ -58,7 +88,8 @@ func (s *serveState) chatSubscribe(ctx context.Context, req *proto.Request, p pr
 		return nil, proto.Errorf(proto.CodeTooLarge, "too many chat subscriptions")
 	}
 	f, info, identity, err := openChatFile(p.Path, s.cli.env)
-	if err != nil {
+	missing := errors.Is(err, errChatMissing)
+	if err != nil && !missing {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -71,7 +102,7 @@ func (s *serveState) chatSubscribe(ctx context.Context, req *proto.Request, p pr
 	req.AfterReply(func() { close(ready) })
 	if !s.worker(ctx, func() {
 		var once sync.Once
-		finish := func() { once.Do(func() { f.Close(); close(c.closed) }) }
+		finish := func() { once.Do(func() { c.closeRecord(); close(c.closed) }) }
 		defer close(c.done)
 		defer cancel()
 		defer finish()
@@ -80,10 +111,19 @@ func (s *serveState) chatSubscribe(ctx context.Context, req *proto.Request, p pr
 			return
 		case <-ready:
 		}
+		p, info, identity := p, info, identity
+		if missing {
+			var ok bool
+			if info, identity, ok = s.chatWait(ctx, req, p, c, finish); !ok {
+				return
+			}
+			// The empty reset dropped what the terminal had: from the start.
+			p.After, p.File = nil, ""
+		}
 		s.chatLoop(ctx, req, p, c, info, identity, finish)
 	}) {
 		cancel()
-		f.Close()
+		c.closeRecord()
 		close(c.closed)
 		close(c.done)
 		delete(s.chats, p.SubscriptionID)
@@ -120,22 +160,60 @@ func (s *serveState) chatHistory(ctx context.Context, p proto.ChatHistoryParams)
 		return nil, chatNotFound()
 	default:
 	}
-	info, err := c.file.Stat()
+	f := c.record()
+	if f == nil {
+		// Not there yet: an empty file.
+		if p.Before != 0 {
+			return nil, proto.Errorf(proto.CodeInvalidParams, "invalid chat history position")
+		}
+		return proto.ChatHistoryResult{Start: 0, Rows: []proto.ChatRow{}}, nil
+	}
+	info, err := f.Stat()
 	if err != nil {
 		return nil, chatNotFound()
 	}
-	boundary, err := chatBoundary(c.file, p.Before, info.Size())
+	boundary, err := chatBoundary(f, p.Before, info.Size())
 	if err != nil {
 		return nil, chatNotFound()
 	}
 	if !boundary {
 		return nil, proto.Errorf(proto.CodeInvalidParams, "invalid chat history position")
 	}
-	result, err := chatBackward(ctx, c.file, c.reader, p.Before, p.Limit())
+	result, err := chatBackward(ctx, f, c.reader, p.Before, p.Limit())
 	if err != nil {
 		return nil, chatNotFound()
 	}
 	return result, nil
+}
+
+// chatWait waits for a record that isn't there yet (§6.13): an empty reset says so, and
+// the record is opened, by the rules of any, as it comes. False: the subscription ended,
+// what it came to not a record or the terminal gone.
+func (s *serveState) chatWait(ctx context.Context, req *proto.Request, p proto.ChatSubscribeParams, c *chatSubscription, finish func()) (os.FileInfo, string, bool) {
+	if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Reset: true, Rows: []proto.ChatRow{}}) != nil {
+		return nil, "", false
+	}
+	ticker := time.NewTicker(chatPoll)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, "", false
+		case <-ticker.C:
+		}
+		f, info, identity, err := openChatFile(p.Path, s.cli.env)
+		switch {
+		case errors.Is(err, errChatMissing):
+			continue
+		case err != nil:
+			// The ID goes first, as chatLoop's: a call after the event finds it gone.
+			finish()
+			req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Rows: []proto.ChatRow{}, Ended: true})
+			return nil, "", false
+		}
+		c.setRecord(f)
+		return info, identity, true
+	}
 }
 func chatBoundary(f *os.File, pos, size int64) (bool, error) {
 	if pos < 0 || pos > size {
@@ -366,6 +444,7 @@ func (r *chatForward) next(ctx context.Context, start, size int64) (int64, error
 }
 
 func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.ChatSubscribeParams, c *chatSubscription, initial os.FileInfo, identity string, finish func()) {
+	f := c.record()
 	cursor, emitted := int64(0), int64(0)
 	// Any non-cancellation exit ends the subscription, including an I/O error
 	// while preparing reset or reading a later batch. Invalidate the ID first.
@@ -377,15 +456,15 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 	}()
 	boundary := false
 	if p.After != nil {
-		boundary, _ = chatBoundary(c.file, *p.After, initial.Size())
+		boundary, _ = chatBoundary(f, *p.After, initial.Size())
 	}
 	reset := p.After == nil || p.File != identity || !boundary
 	if reset {
-		end, err := chatLastComplete(ctx, c.file, initial.Size())
+		end, err := chatLastComplete(ctx, f, initial.Size())
 		if err != nil {
 			return
 		}
-		result, err := chatBackward(ctx, c.file, c.reader, end, p.Limit())
+		result, err := chatBackward(ctx, f, c.reader, end, p.Limit())
 		if err != nil {
 			return
 		}
@@ -397,10 +476,10 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		cursor = *p.After
 		emitted = cursor
 	}
-	ticker := time.NewTicker(250 * time.Millisecond)
+	ticker := time.NewTicker(chatPoll)
 	defer ticker.Stop()
 	previousSize := initial.Size()
-	forward := chatForward{f: c.file}
+	forward := chatForward{f: f}
 	type pendingRecord struct {
 		end  int64
 		rows []proto.ChatRow
@@ -413,7 +492,7 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 			return
 		default:
 		}
-		info, err := c.file.Stat()
+		info, err := f.Stat()
 		current, lerr := os.Lstat(p.Path)
 		if err != nil || lerr != nil || !os.SameFile(initial, current) || info.Size() < previousSize {
 			return
@@ -435,7 +514,7 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 				if next == cursor {
 					break
 				}
-				group, encodedSize, err := chatRecordSized(c.file, c.reader, cursor, next)
+				group, encodedSize, err := chatRecordSized(f, c.reader, cursor, next)
 				if err != nil {
 					return
 				}

@@ -403,9 +403,16 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		a.chatLost(cs)
 		cs.known = false
 		a.chatRetryLater(cs)
+	case p.Reset && p.File == "" && cs.file != "":
+		// The record it read is gone. The server waits for one at its path, as a new
+		// session's isn't there before its first message, but this one's isn't coming back.
+		a.chatEndSubscription(cs)
+		cs.pane.Phase = view.ChatGone
 	case p.Reset:
 		cs.generation++
-		cs.known, cs.file, cs.start, cs.end, cs.wait = true, p.File, p.Start, p.End, 0
+		// Without a file the record isn't there yet, and there is nothing to go on from:
+		// the next subscription starts over.
+		cs.known, cs.file, cs.start, cs.end, cs.wait = p.File != "", p.File, p.Start, p.End, 0
 		cs.pane.Reset(p.Rows)
 		cs.pane.Phase, cs.pane.More, cs.pane.Paging = view.ChatLive, p.Start > 0, false
 	case !cs.known || p.Start != cs.end:

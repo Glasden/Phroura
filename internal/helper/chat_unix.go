@@ -3,7 +3,9 @@
 package helper
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"syscall"
 
@@ -15,6 +17,9 @@ func openChatFile(name string, env Env) (*os.File, os.FileInfo, string, error) {
 		return nil, nil, "", chatNotFound()
 	}
 	f, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, "", errChatMissing
+	}
 	if err != nil {
 		return nil, nil, "", chatNotFound()
 	}

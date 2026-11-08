@@ -555,6 +555,59 @@ func TestChatGoneAndComingBack(t *testing.T) {
 	}
 }
 
+// TestChatWaitsForANewRecord: a new session's record isn't there before its first
+// message: the Chat shows, empty, and the user can send from it; what comes reads from
+// its start, and a subscription again before it came goes on from nothing.
+func TestChatWaitsForANewRecord(t *testing.T) {
+	h := chatApp(t)
+	h.setupReport(proto.SetupOK)
+	h.term(t, "one")
+	h.a.applyStatus(chatHook("one", proto.StateIdle, chatRecord))
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	id := h.f.subscribes()[0].SubscriptionID
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Reset: true, Rows: []proto.ChatRow{}})
+	pane := h.a.m.Chats["one"]
+	until(t, h.p.drain, func() bool { return pane.Phase == view.ChatLive })
+	h.status(proto.StateIdle)
+	if pane.Send != view.ChatSendReady || len(pane.Rows()) != 0 || pane.More {
+		t.Fatalf("send %v, %d rows, more %v", pane.Send, len(pane.Rows()), pane.More)
+	}
+
+	// Channel B again before the record came: from the start, not from the empty one.
+	h.a.chatsReady(h.c, h.c.chatQueue.serve)
+	h.a.AfterFrame()
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 2 })
+	again := h.f.subscribes()[1]
+	if again.After != nil || again.File != "" {
+		t.Fatalf("resumed from nothing: %+v", again)
+	}
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: again.SubscriptionID, Reset: true, Rows: []proto.ChatRow{}})
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: again.SubscriptionID, Reset: true, File: "1:2", Start: 0, End: 80, Rows: []proto.ChatRow{
+		{Offset: 0, Kind: proto.ChatKindUser, Text: "first message"}}})
+	until(t, h.p.drain, func() bool { return len(pane.Rows()) == 1 })
+	if pane.Phase != view.ChatLive {
+		t.Fatalf("phase %d", pane.Phase)
+	}
+}
+
+// TestChatRecordGoneIsNotNew: a record it read, gone, and the server waiting at its path as
+// for a new one's: it says that it can't be read, not that nothing was said.
+func TestChatRecordGoneIsNotNew(t *testing.T) {
+	h := chatApp(t)
+	pane := h.shown(t)
+	first := h.f.subscribes()[0].SubscriptionID
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: first, Start: 300, End: 300, Rows: []proto.ChatRow{}, Ended: true})
+	until(t, h.p.drain, func() bool { return h.retries() == 1 })
+	h.fireTimers()
+	h.a.AfterFrame()
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 2 })
+	id := h.f.subscribes()[1].SubscriptionID
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Reset: true, Rows: []proto.ChatRow{}})
+	until(t, h.p.drain, func() bool { return pane.Phase == view.ChatGone })
+	until(t, h.p.drain, func() bool { return slices.Contains(h.f.unsubscribes(), id) })
+}
+
 func TestChatOtherFailuresRetryLater(t *testing.T) {
 	h := chatApp(t)
 	h.f.subErr = proto.Errorf(proto.CodeTooLarge, "limit")

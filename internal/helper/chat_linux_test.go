@@ -346,7 +346,7 @@ func TestChatPathLimitsAndSentinel(t *testing.T) {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{name + "missing.jsonl", path.Join(t.TempDir(), "wrong.jsonl"), link, fifo, dir} {
+	for _, file := range []string{path.Join(t.TempDir(), "wrong.jsonl"), link, fifo, dir} {
 		start := time.Now()
 		e := requireCode(t, subscribe("cs_bad", "claude", file), proto.CodeNotFound)
 		if strings.Contains(e.Message, file) || time.Since(start) > time.Second {
@@ -387,6 +387,112 @@ func TestChatPathLimitsAndSentinel(t *testing.T) {
 		}
 	}
 }
+
+// TestChatWaitsForTheRecord: a new session's record isn't there before its first message,
+// nor maybe its directory: the subscription says so with a reset without a file, and reads
+// it as it comes, from its start, resumed or not; what comes there that is no record ends
+// it, and it can end as it waits.
+func TestChatWaitsForTheRecord(t *testing.T) {
+	p := newServePeer(t, testMethodEnv(t))
+	p.hello(t)
+	dir := path.Join(t.TempDir(), "projects", "new")
+	name := path.Join(dir, "chat.jsonl")
+	empty := func(t *testing.T) {
+		t.Helper()
+		e := chatEvent(t, p)
+		if !e.Reset || e.File != "" || e.Start != 0 || e.End != 0 || len(e.Rows) != 0 || e.Ended {
+			t.Fatalf("waiting: %+v", e)
+		}
+		if e.Validate() != nil {
+			t.Fatal("an invalid event")
+		}
+	}
+	// The record came: a reset with its file, the text in it or, opened as it was being
+	// written, in the event after.
+	came := func(t *testing.T, text string) (reset proto.ChatRowsParams, end int64) {
+		t.Helper()
+		reset = chatEvent(t, p)
+		if !reset.Reset || reset.File == "" || reset.Start != 0 {
+			t.Fatalf("came: %+v", reset)
+		}
+		rows, end := reset.Rows, reset.End
+		if len(rows) == 0 {
+			next := chatEvent(t, p)
+			if next.Reset || next.Start != reset.End {
+				t.Fatalf("after: %+v", next)
+			}
+			rows, end = next.Rows, next.End
+		}
+		if len(rows) != 1 || rows[0].Text != text {
+			t.Fatalf("rows %+v", rows)
+		}
+		return reset, end
+	}
+	unsubscribe := func(t *testing.T, id string) {
+		t.Helper()
+		if err := p.call(proto.MethodChatUnsubscribe, proto.ChatUnsubscribeParams{SubscriptionID: id}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	first := chatSubscribeTest(t, p, name, 0)
+	if !first.Reset || first.File != "" || len(first.Rows) != 0 {
+		t.Fatalf("waiting: %+v", first)
+	}
+	var history proto.ChatHistoryResult
+	if err := p.call(proto.MethodChatHistory, proto.ChatHistoryParams{SubscriptionID: "cs_test", Before: 0}, &history); err != nil || history.Start != 0 || len(history.Rows) != 0 {
+		t.Fatalf("history %+v, %v", history, err)
+	}
+	requireCode(t, p.call(proto.MethodChatHistory, proto.ChatHistoryParams{SubscriptionID: "cs_test", Before: 5}, nil), proto.CodeInvalidParams)
+	chatNoEvent(t, p)
+	writeTestFile(t, name, chatUserLine("first message"))
+	reset, end := came(t, "first message")
+	chatAppend(t, name, chatUserLine("second"))
+	next := chatEvent(t, p)
+	if next.Reset || next.Start != end || next.Rows[0].Text != "second" {
+		t.Fatalf("next: %+v", next)
+	}
+	unsubscribe(t, "cs_test")
+
+	// Resumed at a record gone: it waits as for a new one, and reads the next from its
+	// start.
+	if err := os.Remove(name); err != nil {
+		t.Fatal(err)
+	}
+	after := next.End
+	if err := p.call(proto.MethodChatSubscribe, proto.ChatSubscribeParams{SubscriptionID: "cs_test", Agent: "claude", Path: name, After: &after, File: reset.File}, nil); err != nil {
+		t.Fatal(err)
+	}
+	empty(t)
+	writeTestFile(t, name, chatUserLine("again"))
+	came(t, "again")
+	unsubscribe(t, "cs_test")
+
+	// What comes there is no record: it ends.
+	other := path.Join(dir, "other.jsonl")
+	if err := p.call(proto.MethodChatSubscribe, proto.ChatSubscribeParams{SubscriptionID: "cs_other", Agent: "claude", Path: other}, nil); err != nil {
+		t.Fatal(err)
+	}
+	empty(t)
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if ended := chatEvent(t, p); !ended.Ended || ended.Reset || len(ended.Rows) != 0 {
+		t.Fatalf("ended: %+v", ended)
+	}
+	requireCode(t, p.call(proto.MethodChatUnsubscribe, proto.ChatUnsubscribeParams{SubscriptionID: "cs_other"}, nil), proto.CodeNotFound)
+
+	// Ended as it waits: nothing more comes.
+	late := path.Join(dir, "late.jsonl")
+	if err := p.call(proto.MethodChatSubscribe, proto.ChatSubscribeParams{SubscriptionID: "cs_late", Agent: "claude", Path: late}, nil); err != nil {
+		t.Fatal(err)
+	}
+	empty(t)
+	unsubscribe(t, "cs_late")
+	writeTestFile(t, late, chatUserLine("too late"))
+	chatNoEvent(t, p)
+}
+
 func TestChatFileOwnership(t *testing.T) {
 	env := testMethodEnv(t)
 	env.Getuid = func() int { return os.Getuid() + 1 }
