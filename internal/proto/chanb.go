@@ -189,8 +189,8 @@ var envKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // with CodeInvalidParams. It does not look at the server: a cwd that does
 // not exist is serve's not_found.
 func (p *TmuxNewSessionParams) Validate() *Error {
-	if !ValidSessionName(p.Name) {
-		return Errorf(CodeInvalidParams, "name must be 1-%d characters without '.', ':', spaces or control characters", MaxSessionNameLen)
+	if !ValidNewSessionName(p.Name) {
+		return Errorf(CodeInvalidParams, "name must be 1-%d characters without '.', ':', '$', '\\', spaces or control characters", MaxSessionNameLen)
 	}
 	if !path.IsAbs(p.CWD) && !strings.HasPrefix(p.CWD, "~/") && p.CWD != "~" {
 		return Errorf(CodeInvalidParams, "cwd must be an absolute path or start with ~/")
@@ -262,8 +262,8 @@ func (p *TmuxRenameParams) Validate() *Error {
 	if !validTarget(p.Name) {
 		return Errorf(CodeInvalidParams, "name must be a tmux session's name")
 	}
-	if !ValidSessionName(p.NewName) {
-		return Errorf(CodeInvalidParams, "newName must be 1-%d characters without '.', ':', spaces or control characters", MaxSessionNameLen)
+	if !ValidNewSessionName(p.NewName) {
+		return Errorf(CodeInvalidParams, "newName must be 1-%d characters without '.', ':', '$', '\\', spaces or control characters", MaxSessionNameLen)
 	}
 	return nil
 }
@@ -352,6 +352,15 @@ func ValidSessionName(name string) bool {
 		}
 	}
 	return true
+}
+
+// ValidNewSessionName checks names tmux is about to store (tmux.newSession,
+// tmux.renameSession in §6.5 and agent.launch in §6.12), while
+// ValidSessionName also accepts existing names containing '$' or '\'.
+// All tmux versions store '\' doubled, and versions before 3.5 store '$'
+// as '\$', so using either in a new name would break later lookups.
+func ValidNewSessionName(name string) bool {
+	return ValidSessionName(name) && !strings.ContainsAny(name, "$\\")
 }
 
 // ValidInputLine reports whether s may be tmux.newSession's input: valid

@@ -148,7 +148,7 @@
   "sessionRenameTitle": "重命名会话",
   "sessionRenameAction": "重命名",
   "sessionNameLabel": "名称",
-  "sessionNameInvalid": "最多 {max} 个字符，不能有空格、“.” 和 “:”。",
+  "sessionNameInvalid": "最多 {max} 个字符，不能有空格、“.”、“:”、“$” 和 “\\”。",
   "sessionNameTaken": "已有同名的会话。",
   "newSessionDir": "目录",
   "newSessionOtherDir": "其他目录…",

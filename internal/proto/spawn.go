@@ -357,8 +357,8 @@ func (p *AgentLaunchParams) Validate() *Error {
 	switch {
 	case !ValidSpawnID(p.ID):
 		return Errorf(CodeInvalidParams, "id is not a child's ID")
-	case !ValidSessionName(p.Session):
-		return Errorf(CodeInvalidParams, "session must be 1-%d characters without '.', ':', spaces or control characters", MaxSessionNameLen)
+	case !ValidNewSessionName(p.Session):
+		return Errorf(CodeInvalidParams, "session must be 1-%d characters without '.', ':', '$', '\\', spaces or control characters", MaxSessionNameLen)
 	case !validAbsolutePath(p.CWD):
 		return Errorf(CodeInvalidParams, "cwd must be an absolute path without NUL")
 	case !KnownAgent(p.Kind):

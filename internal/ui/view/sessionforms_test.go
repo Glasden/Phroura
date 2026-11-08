@@ -85,6 +85,8 @@ func TestRenameSession(t *testing.T) {
 	}
 	for name, problem := range map[string]string{
 		"bad name": tx.SessionNameInvalid(64),
+		"a$b":      tx.SessionNameInvalid(64),
+		`a\b`:      tx.SessionNameInvalid(64),
 		"ph-api-1": tx.SessionNameTaken(),
 	} {
 		tt.Key(ui.Ctrl, ui.KeyA)
@@ -296,7 +298,7 @@ func TestSessionName(t *testing.T) {
 		if got != want {
 			t.Errorf("%q: %q, want %q", project, got, want)
 		}
-		if !proto.ValidSessionName(got) {
+		if !proto.ValidNewSessionName(got) {
 			t.Errorf("%q: %q is not a valid session name", project, got)
 		}
 	}

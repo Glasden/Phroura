@@ -161,6 +161,8 @@ func TestAgentLaunchValidate(t *testing.T) {
 		"short id":      func(p *AgentLaunchParams) { p.ID = "sp_1a2b" },
 		"traversal":     func(p *AgentLaunchParams) { p.ID = "../../x" },
 		"session":       func(p *AgentLaunchParams) { p.Session = "a.b" },
+		"dollar":        func(p *AgentLaunchParams) { p.Session = "a$b" },
+		"backslash":     func(p *AgentLaunchParams) { p.Session = `a\b` },
 		"cwd":           func(p *AgentLaunchParams) { p.CWD = "x" },
 		"kind":          func(p *AgentLaunchParams) { p.Kind = "nope" },
 		"preset":        func(p *AgentLaunchParams) { p.Preset = "" },

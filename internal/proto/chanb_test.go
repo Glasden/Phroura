@@ -124,6 +124,8 @@ func TestTmuxNewSessionValidate(t *testing.T) {
 		{"empty name", func(p *TmuxNewSessionParams) { p.Name = "" }, false},
 		{"dot", func(p *TmuxNewSessionParams) { p.Name = "ph-a.b-1" }, false},
 		{"colon", func(p *TmuxNewSessionParams) { p.Name = "ph-a:1" }, false},
+		{"dollar", func(p *TmuxNewSessionParams) { p.Name = "a$b" }, false},
+		{"backslash", func(p *TmuxNewSessionParams) { p.Name = `a\b` }, false},
 		{"space", func(p *TmuxNewSessionParams) { p.Name = "ph a" }, false},
 		{"bidi", func(p *TmuxNewSessionParams) { p.Name = "ph-\u202ea" }, false},
 		{"long", func(p *TmuxNewSessionParams) { p.Name = strings.Repeat("a", 65) }, false},
@@ -147,6 +149,17 @@ func TestTmuxNewSessionValidate(t *testing.T) {
 		tc.edit(&p)
 		if e := p.Validate(); (e == nil) != tc.ok || e != nil && e.Code != CodeInvalidParams {
 			t.Errorf("%s: %v, want ok %v", tc.name, e, tc.ok)
+		}
+	}
+}
+
+func TestValidNewSessionName(t *testing.T) {
+	for _, name := range []string{"a$b", `a\b`, "ph-web-1"} {
+		if !ValidSessionName(name) {
+			t.Errorf("existing name %q rejected", name)
+		}
+		if got, want := ValidNewSessionName(name), name == "ph-web-1"; got != want {
+			t.Errorf("ValidNewSessionName(%q) = %v, want %v", name, got, want)
 		}
 	}
 }
@@ -251,11 +264,15 @@ func TestTmuxRenameValidate(t *testing.T) {
 		ok            bool
 	}{
 		{"my session", "ph-web-3", true}, // an external name may be renamed
+		{"a$b", "ph-web-3", true},
+		{`a\b`, "ph-web-3", true},
 		{"ph-web-1", "ph-web-1", true},
 		{"ph-a-1:", "x", false},
 		{"", "x", false},
 		{"ph-web-1", "web login", false},
 		{"ph-web-1", "web.1", false},
+		{"ph-web-1", "a$b", false},
+		{"ph-web-1", `a\b`, false},
 		{"ph-web-1", "web;", true}, // escaped for tmux (§6.5)
 		{"ph-web-1", "", false},
 		{"ph-web-1", strings.Repeat("a", MaxSessionNameLen+1), false},

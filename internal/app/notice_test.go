@@ -79,6 +79,8 @@ func TestOperationFailureNotices(t *testing.T) {
 		want   view.NoticeText
 	}{
 		{view.Action{Kind: view.DoRenameSession, Session: "old", Name: "invalid.name"}, view.NoticeRenameName},
+		{view.Action{Kind: view.DoRenameSession, Session: "old", Name: "a$b"}, view.NoticeRenameName},
+		{view.Action{Kind: view.DoRenameSession, Session: "old", Name: `a\b`}, view.NoticeRenameName},
 	} {
 		a.m.Notices = nil
 		a.do(tc.action)

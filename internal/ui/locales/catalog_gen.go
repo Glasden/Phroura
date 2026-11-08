@@ -2388,18 +2388,18 @@ func (msgs Messages) SessionNameLabel() string {
 	return Catalog.Format(msgs.locale, "sessionNameLabel", nil)
 }
 
-// SessionNameInvalid says "Up to {max} characters, without spaces, “.” or “:”."
+// SessionNameInvalid says "Up to {max} characters, without spaces, “.”, “:”, “$” or “\\”."
 // in the language the app shows.
 //
 // Under a session name field when the name typed is empty, too long or
-// holds a character tmux does not allow.
+// holds a character Phroura does not allow in new session names.
 func SessionNameInvalid(max int) string { return In(i18n.Locale()).SessionNameInvalid(max) }
 
-// SessionNameInvalid says "Up to {max} characters, without spaces, “.” or “:”."
+// SessionNameInvalid says "Up to {max} characters, without spaces, “.”, “:”, “$” or “\\”."
 // in the language of msgs.
 //
 // Under a session name field when the name typed is empty, too long or
-// holds a character tmux does not allow.
+// holds a character Phroura does not allow in new session names.
 func (msgs Messages) SessionNameInvalid(max int) string {
 	return Catalog.Format(msgs.locale, "sessionNameInvalid", map[string]any{"max": max})
 }

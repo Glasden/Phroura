@@ -136,7 +136,7 @@ func sessionDialogs(c *ui.Context, t *theme.Tokens, m *Model) {
 		problem := ""
 		switch {
 		case f.rename == f.renaming:
-		case !proto.ValidSessionName(f.rename):
+		case !proto.ValidNewSessionName(f.rename):
 			problem = tx.SessionNameInvalid(proto.MaxSessionNameLen)
 		case m.taken(f.rename):
 			problem = tx.SessionNameTaken()

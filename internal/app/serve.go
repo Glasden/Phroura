@@ -511,7 +511,7 @@ func (a *App) renameSession(name, newName string) {
 		a.notify(view.NoticeError, view.NoticeRenameUnavailable)
 		return
 	}
-	if name == newName || !proto.ValidSessionName(newName) || a.sessionTaken(newName) {
+	if name == newName || !proto.ValidNewSessionName(newName) || a.sessionTaken(newName) {
 		a.logf("rename session: the name is invalid or taken")
 		a.notify(view.NoticeError, view.NoticeRenameName)
 		return
