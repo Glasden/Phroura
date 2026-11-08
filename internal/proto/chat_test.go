@@ -146,7 +146,7 @@ func TestChatPromptProtocolVectors(t *testing.T) {
 	if !ok {
 		t.Fatal("missing section")
 	}
-	section, _, _ = strings.Cut(section, "## 7.")
+	section, _, _ = strings.Cut(section, "### 6.15 ")
 	count := 0
 	for _, line := range strings.Split(section, "\n") {
 		line = strings.TrimSpace(line)
@@ -203,5 +203,65 @@ func TestChatPromptValidation(t *testing.T) {
 	b, err := json.Marshal(ChatPromptResult{Open: true, First: &first, Last: 0, Cols: 80, Rows: 24})
 	if err != nil || !strings.Contains(string(b), `"first":0`) || !strings.Contains(string(b), `"last":0`) {
 		t.Fatalf("zero row omitted: %s (%v)", b, err)
+	}
+}
+
+func TestChatReadyProtocolVectors(t *testing.T) {
+	doc, err := os.ReadFile("../../docs/protocol.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(doc), "### 6.15 ")
+	if !ok {
+		t.Fatal("missing section")
+	}
+	section, _, _ = strings.Cut(section, "## 7.")
+	count := 0
+	for _, line := range strings.Split(section, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "{") {
+			continue
+		}
+		var v any = &ChatReadyResult{}
+		if strings.Contains(line, `"session"`) {
+			v = &ChatReadyParams{}
+		}
+		if err := json.Unmarshal([]byte(line), v); err != nil {
+			t.Fatal(err)
+		}
+		if p, ok := v.(*ChatReadyParams); ok && p.Validate() != nil {
+			t.Fatal("invalid readiness vector")
+		}
+		out, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var a, b any
+		if err := json.Unmarshal([]byte(line), &a); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(out, &b); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(a, b) {
+			t.Errorf("roundtrip %s => %s", line, out)
+		}
+		count++
+	}
+	if count != 5 {
+		t.Fatalf("got %d vectors, review section coverage", count)
+	}
+}
+
+func TestChatReadyValidation(t *testing.T) {
+	for _, session := range []string{"ph-web-1", "external session", "x;", "-dash", strings.Repeat("字", 256)} {
+		if e := (&ChatReadyParams{Session: session, Agent: "future"}).Validate(); e != nil {
+			t.Fatal(e)
+		}
+	}
+	for _, session := range []string{"", "bad:name", "bad.name", "bad\nname", "bad\x00name", strings.Repeat("字", 257)} {
+		if e := (&ChatReadyParams{Session: session, Agent: AgentClaude}).Validate(); e == nil || e.Code != CodeInvalidParams {
+			t.Fatalf("accepted %q", session)
+		}
 	}
 }

@@ -38,6 +38,13 @@ func (s *ChatCalls) Prompt(ctx context.Context, p proto.ChatPromptParams) (proto
 	return result, err
 }
 
+// Ready checks whether the current tmux pane can deliver input to the agent.
+func (s *ChatCalls) Ready(ctx context.Context, p proto.ChatReadyParams) (proto.ChatReadyResult, error) {
+	var result proto.ChatReadyResult
+	err := call(ctx, s.conn, proto.MethodChatReady, p, &result)
+	return result, err
+}
+
 func (c *Client) chatRows(raw json.RawMessage) {
 	var p proto.ChatRowsParams
 	err := json.Unmarshal(raw, &p)

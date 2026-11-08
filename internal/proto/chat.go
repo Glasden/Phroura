@@ -147,3 +147,27 @@ type ChatPromptResult struct {
 	Rows   int  `json:"rows"`
 	InMode bool `json:"inMode,omitempty"`
 }
+
+// ChatReadyParams checks whether input can reach the agent (§6.15).
+type ChatReadyParams struct {
+	Session string `json:"session"`
+	Agent   string `json:"agent"`
+}
+
+func (p *ChatReadyParams) Validate() *Error {
+	if !validTarget(p.Session) {
+		return Errorf(CodeInvalidParams, "session must be a tmux session's name")
+	}
+	return nil
+}
+
+const (
+	ChatReadyNoAgent    = "noAgent"
+	ChatReadyBackground = "background"
+	ChatReadyInMode     = "inMode"
+)
+
+type ChatReadyResult struct {
+	Ready  bool   `json:"ready"`
+	Reason string `json:"reason,omitempty"`
+}

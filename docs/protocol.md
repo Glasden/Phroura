@@ -776,6 +776,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `secret.store` / `secret.delete` / `secret.list` | 管理 secret | — |
 | `chat.subscribe` / `chat.unsubscribe` / `chat.history` | 把 agent 的会话记录解析成 Chat 视图的行（§6.13，ADR-0023） | `chat.rows` |
 | `chat.prompt` | 读会话的屏幕，定位 agent 的提示框（§6.14，ADR-0023） | — |
+| `chat.ready` | Chat 发送和中断前确认窗格的前台是这个 agent、不在模式里（§6.15，ADR-0023） | — |
 
 ### 6.4 `ports.subscribe`
 
@@ -1386,6 +1387,30 @@ Chat 视图要显示 agent 的提示框时，用它定位提示框在屏幕上�
   - 这些都是屏幕的长相，没有文档，Claude Code 升级后要回归。认错的后果是终端显示得多一些、或者晚一点收起，不会替用户按键。
 - 服务器没有 tmux 时回 `unsupported`，别的 tmux 失败回 `internal_error`，错误信息是固定的英文短句。读回的屏幕超过 1 MiB 回 `internal_error`。
 - 屏幕的内容只在 serve 进程里用来定位，不进日志、错误信息和结果（不变量 3）。
+
+### 6.15 `chat.ready`
+
+Chat 视图发送和中断之前，确认会话窗格这时能把文字交给 agent（ADR-0023 发送的条件 2）。终端发送靠往自己的 PTY 粘贴再按回车，文字落到哪里由窗格决定：agent 退出后落进 shell 会被执行；窗格在 copy-mode 里时，tmux 把文字当按键执行，`q` 退出模式后剩下的字又落进 agent。tmux 快照两秒一次，而且只说明进程树里有 agent，所以每次发送前现查。终端只在用户按发送、中断时调用，不轮询。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// chat.ready params
+{"session": "ph-web-1", "agent": "claude"}
+// chat.ready result：可以发
+{"ready": true}
+// 窗格的进程树里没有这个 agent，或窗格已经退出
+{"ready": false, "reason": "noAgent"}
+// agent 在，但前台是别的进程组（被 Ctrl+Z 挂起，或 shell 在前台跑别的命令）
+{"ready": false, "reason": "background"}
+// 窗格在 tmux 的某个模式里（pane_in_mode），比如 copy-mode
+{"ready": false, "reason": "inMode"}
+```
+
+- `session`：按 `chat.prompt` 的规则，读的也是 `=<session>:`，即这个会话当前窗口的当前窗格：attach 着的客户端粘贴进的就是它。不合规则回 `invalid_params`，不存在回 `not_found`。
+- `agent`：要支持 Chat（`proto.Agents` 的 `Chat`），否则回 `unsupported`。
+- `reason`：只在 `ready` 为 `false` 时给。几种情况同时成立时按 `inMode`、`noAgent`、`background` 的顺序报第一个。终端不认识的值按不能发处理，`ready` 为 `true` 又带了 `reason` 也一样。
+- **判断**：一次 tmux 调用读 `#{pane_pid} #{pane_in_mode} #{pane_dead}`。在模式里报 `inMode`；窗格已退出报 `noAgent`。然后从 `pane_pid` 往下按 §6.5 找最近的 agent（和快照的 `agent` 同一套规则，只扫这个窗格），找不到或种类不是 `agent` 报 `noAgent`。扫描中消失的进程跳过；它前面的进程读不到命令行时，后面找到的 agent 不能确定是最近的，回 `internal_error`。最后比较 `/proc/<pane_pid>/stat` 的 `tpgid`（窗格终端的前台进程组）和 agent 的 `pgrp`，相等才 `ready`，否则报 `background`。agent 经包装器启动时，包装器和 agent 通常在同一个进程组，包装器自己调 `tcsetpgrp` 把 agent 放到前台时也相等。
+- 查完到文字到达之间 agent 仍可能退出，这个窗口只有一次往返，是残余风险。
+- 服务器没有 tmux 时回 `unsupported`；别的 tmux 失败、读不了 `/proc` 回 `internal_error`，错误信息是固定的英文短句。
 
 ---
 

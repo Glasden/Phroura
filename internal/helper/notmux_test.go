@@ -43,6 +43,7 @@ func TestNoTmuxServe(t *testing.T) {
 		{proto.MethodTmuxNewSession, proto.TmuxNewSessionParams{Name: "ph-test-1", CWD: "/"}},
 		{proto.MethodTmuxKillSession, proto.TmuxKillSessionParams{Name: "ph-test-1"}},
 		{proto.MethodTmuxRename, proto.TmuxRenameParams{Name: "ph-test-1", NewName: "ph-test-2"}},
+		{proto.MethodChatReady, proto.ChatReadyParams{Session: "ph-test-1", Agent: proto.AgentClaude}},
 	} {
 		t.Run(tc.method, func(t *testing.T) {
 			requireCode(t, call(t, tc.method, tc.params, nil), proto.CodeUnsupported)

@@ -69,6 +69,11 @@ func TestChatWithServe(t *testing.T) {
 			} else if e, ok := proto.AsError(err); !ok || e.Code != proto.CodeUnsupported {
 				t.Fatal(err)
 			}
+			if _, err := chat.Ready(ctx, proto.ChatReadyParams{Session: "ph-missing-1", Agent: proto.AgentClaude}); err == nil {
+				t.Fatal("readiness succeeded without tmux")
+			} else if e, ok := proto.AsError(err); !ok || e.Code != proto.CodeUnsupported {
+				t.Fatal(err)
+			}
 			if err := chat.Subscribe(ctx, proto.ChatSubscribeParams{SubscriptionID: "cs_1", Agent: "claude", Path: name, MaxRows: 1}); err != nil {
 				t.Fatal(err)
 			}
@@ -127,6 +132,50 @@ func TestChatNilCallback(t *testing.T) {
 	c.chatRows([]byte(`{"subscriptionId":"cs_1","start":0,"end":0,"rows":[]}`))
 }
 
+func TestChatReadyCall(t *testing.T) {
+	params := proto.ChatReadyParams{Session: "external session;", Agent: proto.AgentClaude}
+	for _, result := range []proto.ChatReadyResult{
+		{Ready: true},
+		{Reason: proto.ChatReadyInMode},
+		{Reason: proto.ChatReadyNoAgent},
+		{Reason: proto.ChatReadyBackground},
+		{Reason: "future"},
+	} {
+		t.Run(fmt.Sprintf("%v-%s", result.Ready, result.Reason), func(t *testing.T) {
+			called := make(chan proto.ChatReadyParams, 1)
+			f := newFake(func(ctx context.Context, req *proto.Request) (any, error) {
+				if req.Method == proto.MethodHello {
+					return helloResult(false), nil
+				}
+				if req.Method != proto.MethodChatReady {
+					return nil, proto.Errorf(proto.CodeMethodNotFound, "unexpected method")
+				}
+				var got proto.ChatReadyParams
+				if err := req.Decode(&got); err != nil {
+					return nil, err
+				}
+				called <- got
+				return result, nil
+			})
+			ready := make(chan *ChatCalls, 1)
+			c := Start(testContext(t), nil, Options{Dial: f.dial, OnState: func(s State) {
+				if s.Kind == Ready {
+					ready <- s.Chat
+				}
+			}})
+			defer func() { c.Close(); f.stopped(t) }()
+			chat := receive(t, ready)
+			got, err := chat.Ready(testContext(t), params)
+			if err != nil || got != result {
+				t.Fatalf("got %+v error=%v, want %+v", got, err, result)
+			}
+			if got := receive(t, called); got != params {
+				t.Fatalf("got params %+v, want %+v", got, params)
+			}
+		})
+	}
+}
+
 // TestChatCallsStayWithTheirServe: the Client goes on to another serve, and a call for
 // the first must not follow it there, where no one would end what it started.
 func TestChatCallsStayWithTheirServe(t *testing.T) {
@@ -141,6 +190,12 @@ func TestChatCallsStayWithTheirServe(t *testing.T) {
 			reached = append(reached, "prompt")
 			mu.Unlock()
 			return proto.ChatPromptResult{Last: -1, Cols: 80, Rows: 24}, nil
+		}
+		if req.Method == proto.MethodChatReady {
+			mu.Lock()
+			reached = append(reached, "ready")
+			mu.Unlock()
+			return proto.ChatReadyResult{Ready: true}, nil
 		}
 		if req.Method == proto.MethodChatSubscribe {
 			var p proto.ChatSubscribeParams
@@ -187,12 +242,18 @@ func TestChatCallsStayWithTheirServe(t *testing.T) {
 	if got, err := second.Prompt(ctx, proto.ChatPromptParams{Session: "ph-test-1", Agent: proto.AgentClaude}); err != nil || got.Last != -1 || got.Cols != 80 || got.Rows != 24 {
 		t.Fatal(got, err)
 	}
+	if _, err := first.Ready(ctx, proto.ChatReadyParams{Session: "ph-test-1", Agent: proto.AgentClaude}); err == nil {
+		t.Fatal("a serve that has gone took a readiness call")
+	}
+	if got, err := second.Ready(ctx, proto.ChatReadyParams{Session: "ph-test-1", Agent: proto.AgentClaude}); err != nil || !got.Ready {
+		t.Fatal(got, err)
+	}
 	if err := subscribe(second, "cs_3"); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if !slices.Equal(reached, []string{"cs_1", "prompt", "cs_3"}) {
+	if !slices.Equal(reached, []string{"cs_1", "prompt", "ready", "cs_3"}) {
 		t.Fatalf("reached %q", reached)
 	}
 }
