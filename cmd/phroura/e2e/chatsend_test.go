@@ -96,7 +96,7 @@ func TestChatSend(t *testing.T) {
 	w.FocusOn("the box", box)
 
 	// At the prompt Enter sends nothing, and the text stays.
-	w.Shown("the agent waiting", drive.ByLabel(tx.ChatPromptClick()))
+	w.Shown("the agent waiting", drive.ByLabel(tx.ChatPromptEnter()))
 	if err := w.C.Type("hello from the chat"); err != nil {
 		t.Fatal(err)
 	}

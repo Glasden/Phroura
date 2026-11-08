@@ -44,7 +44,9 @@ const (
 // returns how tall all of it is: what stands in the way of sending above the box, and
 // where the agent works under it. Enter sends what the box holds, Shift+Enter breaks the
 // line; the text goes the way typing in the terminal does (ADR-0023), and only when
-// nothing stands in the way. Otherwise it stays, and the line above says why.
+// nothing stands in the way. Otherwise it stays: as the agent runs, the round button is
+// the interrupt; at its prompt the box says how to go in, or the line above does with
+// text in the box; for the rest the line above says what stands in the way.
 //
 // It takes the keyboard where the terminal would, as the user shows the Chat (§8 rule
 // 6), and never as the agent does anything: keyboard says that this build may.
@@ -74,7 +76,7 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 					}
 					in := ui.TextAreaBase(c, &p.Draft).Lines(least, chatComposerLinesMost).Margin(0, theme.Space(1.5), 0, 0).
 						FontSize(t.Type.Reading.Size).LineHeight(t.Chat.Markdown.LineHeight).FocusRing(false).
-						Placeholder(tx.ChatComposerPlaceholder(AgentInfoOf(p.Agent).Name)).Label(tx.ChatComposer()).
+						Placeholder(chatPlaceholder(tx, m, p, name)).Label(tx.ChatComposer()).
 						ReadOnly(p.Sending)
 					in.OnTextKey(func(k ui.TextKey) bool { return chatComposerKey(m, p, name, k) })
 					in.OnPaste(func(text string) bool {
@@ -210,24 +212,56 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 	})
 }
 
-// chatStatus builds the line above the box, while there is something to say: what
-// stands in the way of sending comes first, as it is what the user needs to know as they
-// write, then what the agent is doing. Text comes a block at a time, blocks can be a
-// minute apart (ADR-0023), so it says how long since the last. With the agent idle and
-// nothing in the way there is no line.
+// chatWaits says that the agent waits for the user. A switch the agent asks to confirm
+// waits for the user too, with no hook to say so: the prompt the screen showed is all
+// there is (ADR-0024).
+func chatWaits(m *Model, p *ChatPane, name string) bool {
+	st, _ := m.session(name)
+	return st.State == widget.SessionWaiting || st.State == widget.SessionPending || p.Send == ChatSendWaiting ||
+		p.Send == ChatSendSwitching && p.Prompt.Open
+}
+
+// chatAnswer says that the agent waits at the prompt the Chat shows: the prompt takes the
+// answer, not the box, where Enter only ever sends (§9.20).
+func chatAnswer(m *Model, p *ChatPane, name string) bool {
+	return p.Prompt.Open && chatWaits(m, p, name)
+}
+
+// chatGoIn says that the box says how to go into the agent's prompt: it waits there, and
+// the user hasn't gone in.
+func chatGoIn(m *Model, p *ChatPane, name string) bool {
+	return chatAnswer(m, p, name) && !p.promptIn
+}
+
+// chatPlaceholder is what the empty box says: whom it writes to, or, at the agent's
+// prompt, how to go in.
+func chatPlaceholder(tx locales.Messages, m *Model, p *ChatPane, name string) string {
+	if chatGoIn(m, p, name) {
+		return tx.ChatPromptClick()
+	}
+	return tx.ChatComposerPlaceholder(AgentInfoOf(p.Agent).Name)
+}
+
+// chatStatus builds the line above the box, only for what nothing else in the Chat says:
+// what stands in the way of sending, and the agent waiting where the Chat shows no
+// prompt or, with text in the box, how to go into the one it shows. A running turn shows
+// in the list, its line turning (ADR-0026); the agent's prompt says that it waits and
+// takes the answer, the empty box saying how to go in. With nothing to say there is no
+// line.
 func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string) {
 	tx := locales.In(c.Locale())
-	st, _ := m.session(name)
-	// A switch the agent asks to confirm waits for the user too, with no hook to say so:
-	// the prompt the screen showed is all there is (ADR-0024).
-	waiting := st.State == widget.SessionWaiting || st.State == widget.SessionPending || p.Send == ChatSendWaiting ||
-		p.Send == ChatSendSwitching && p.Prompt.Open
-	// What the app says stands in the way comes first; an attachment that failed to
-	// upload stands in it too, till the user takes it out (ADR-0025).
-	refused := p.Send != ChatSendReady && p.Send != ChatSendRunning
-	blocked := refused || chatAttachFailed(p)
-	running := st.State == widget.SessionRunning
-	if !waiting && !blocked && !running {
+	waiting := chatWaits(m, p, name)
+	answer := chatAnswer(m, p, name)
+	// What the app says stands in the way comes first, but for the wait the prompt shows;
+	// an attachment that failed to upload stands in it too, till the user takes it out
+	// (ADR-0025).
+	refused := p.Send != ChatSendReady && p.Send != ChatSendRunning &&
+		!(answer && (p.Send == ChatSendWaiting || p.Send == ChatSendSwitching))
+	failed := chatAttachFailed(p)
+	// Anything in the box, a space too, hides its placeholder, which says how to go
+	// into the prompt.
+	hint := chatGoIn(m, p, name) && p.Draft != ""
+	if !(waiting && !answer) && !refused && !failed && !hint {
 		return
 	}
 	say := func(s string) {
@@ -236,39 +270,19 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 	ui.Row(c.Key("chat-status")).Height(t.Height.Compact).AlignItems(ui.Center).Gap(theme.Space(2)).
 		Padding(0, theme.Space(1), 0, theme.Space(3.5)).Children(func() {
 		switch {
-		case waiting:
+		case waiting && !answer:
 			dot(c, 6, t.Color.AccentDot)
-			word := tx.ChatWaiting()
-			switch {
-			case p.Prompt.Open && p.promptFocus:
-				word = tx.ChatPromptIn()
-			case p.Prompt.Open && p.list.Focused(c):
-				word = tx.ChatPromptHint()
-			case p.Prompt.Open:
-				word = tx.ChatPromptClick()
-			}
-			say(word)
-		case blocked && !refused:
-			icon(c, icons.CircleX, t.Icon.Small, t.Color.Danger)
-			say(tx.ChatAttachBlocked())
-		case blocked:
+			say(tx.ChatWaiting())
+		case refused:
 			if p.Send == ChatSendSwitching {
 				widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)
 			}
 			say(chatSendWord(tx, p.Send))
+		case failed:
+			icon(c, icons.CircleX, t.Icon.Small, t.Color.Danger)
+			say(tx.ChatAttachBlocked())
 		default:
-			widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)
-			word := tx.ChatThinking()
-			switch {
-			case p.Send == ChatSendRunning && strings.TrimSpace(p.Draft) != "":
-				// Only once there is something to send: why it doesn't go yet.
-				word = tx.ChatSendRunning()
-			case !p.Activity.IsZero():
-				since := c.Now().Sub(p.Activity)
-				word = tx.ChatRunning(chatSpan(tx, since))
-				c.After(time.Second - since%time.Second)
-			}
-			say(word)
+			say(tx.ChatPromptClick())
 		}
 		if p.Send == ChatSendSetup && widget.Button(c, widget.Ghost, tx.ChatSetupOpen(), widget.Compact()).Shrink(0).Clicked() {
 			agent := p.Agent
@@ -328,8 +342,6 @@ func chatSendWord(tx locales.Messages, s ChatSend) string {
 		return tx.ChatSendFailed()
 	case ChatSendHeld:
 		return tx.ChatSendHeld()
-	case ChatSendRunning:
-		return tx.ChatSendRunning()
 	case ChatSendSwitching:
 		return tx.ChatSendSwitching()
 	case ChatSendSwitchLost:

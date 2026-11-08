@@ -352,14 +352,14 @@ func TestChatSubscribesOnlyWhileItShows(t *testing.T) {
 	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: first.SubscriptionID, Start: 300, End: 400,
 		Rows: []proto.ChatRow{{Offset: 300, Kind: proto.ChatKindText, Text: "more"}}})
 	until(t, h.p.drain, func() bool { return len(pane.Items()) == 3 })
-	if pane.Activity.IsZero() {
-		t.Fatal("new rows left no activity")
-	}
 
 	// Another session shown: nothing of this one's goes over the wire any more.
 	h.a.m.Shown = "two"
 	h.a.AfterFrame()
 	until(t, h.p.drain, func() bool { return slices.Equal(h.f.unsubscribes(), []string{first.SubscriptionID}) })
+	if pane.Phase != view.ChatLive {
+		t.Fatalf("hidden, phase %d: it goes on from where it was", pane.Phase)
+	}
 	// Late, from before the server took that in.
 	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: first.SubscriptionID, Start: 400, End: 500,
 		Rows: []proto.ChatRow{{Offset: 400, Kind: proto.ChatKindText, Text: "late"}}})
@@ -379,6 +379,38 @@ func TestChatSubscribesOnlyWhileItShows(t *testing.T) {
 
 	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: false})
 	until(t, h.p.drain, func() bool { return len(h.f.unsubscribes()) == 2 })
+}
+
+// TestChatNotThereYetLoadsAsItShowsAgain: a record not there yet, as a new session's
+// before its first message, is read from the start as the Chat shows again, what it held
+// coming by a reset: the view puts the box where that leaves it at once (DESIGN §9.20).
+// Meanwhile the Chat shows what it showed.
+func TestChatNotThereYetLoadsAsItShowsAgain(t *testing.T) {
+	h := chatApp(t)
+	h.a.applyStatus(chatHook("one", proto.StateIdle, chatRecord))
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: h.f.subscribes()[0].SubscriptionID, Reset: true})
+	pane := h.a.m.Chats["one"]
+	until(t, h.p.drain, func() bool { return pane.Phase == view.ChatLive })
+
+	h.a.m.Shown = "two"
+	h.a.AfterFrame()
+	until(t, h.p.drain, func() bool { return len(h.f.unsubscribes()) == 1 })
+
+	h.a.m.Shown = "one"
+	h.a.AfterFrame()
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 2 })
+	second := h.f.subscribes()[1]
+	if second.After != nil || pane.Phase != view.ChatLive {
+		t.Fatalf("second subscription %+v, phase %d", second, pane.Phase)
+	}
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: second.SubscriptionID, Reset: true, File: "1:2", Start: 0, End: 100,
+		Rows: []proto.ChatRow{{Offset: 0, Kind: proto.ChatKindUser, Text: "hello"}}})
+	until(t, h.p.drain, func() bool { return len(pane.Items()) == 1 })
+	if got := chatTexts(pane); !slices.Equal(got, []string{"hello"}) || pane.Phase != view.ChatLive {
+		t.Fatalf("rows %q, phase %d", got, pane.Phase)
+	}
 }
 
 func TestChatResumesWhenChannelBComesBack(t *testing.T) {

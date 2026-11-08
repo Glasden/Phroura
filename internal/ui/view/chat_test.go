@@ -217,7 +217,6 @@ func TestChatRowsDoNotTakeOverTheKeyboard(t *testing.T) {
 	// What the app does with each hook and event.
 	p := m.Chats[m.Shown]
 	p.Append([]proto.ChatRow{{Offset: 5000, Kind: proto.ChatKindText, Text: "new"}})
-	p.Activity = tt.Now()
 	tt.Frame()
 	tt.Frame()
 	if !tt.Focused(termLabel) || p.On {
@@ -271,8 +270,8 @@ func TestChatCopy(t *testing.T) {
 	if !ok {
 		t.Fatalf("no list in %q", tt.Texts())
 	}
-	// The list keeps its one row at the end.
-	tt.Move(r.X+r.W/2, r.Y+r.H-theme.Space(3)-4)
+	// The list holds its one row at the top.
+	tt.Move(r.X+r.W/2, r.Y+theme.Space(3)+4)
 	tt.Frame()
 	if err := tt.Click(tx.ChatCopy()); err != nil {
 		t.Fatal(err)
@@ -603,9 +602,25 @@ func TestChatPromptDoesNotTakeTheKeyboard(t *testing.T) {
 	if !tt.Focused(tx.ChatComposer()) || tt.Focused(termLabel) {
 		t.Fatal("the prompt took the keyboard")
 	}
-	if !tt.HasText(tx.ChatPromptClick()) {
-		t.Fatalf("no hint: %q", tt.Texts())
+	// The prompt says that the agent waits; how to go in, the line over the box says
+	// while the box holds text, which hides its placeholder, and the box once it is empty.
+	if !tt.HasText(tx.ChatPromptEnter()) || tt.HasText(tx.ChatWaiting()) || !tt.HasText(tx.ChatPromptClick()) {
+		t.Fatalf("guard %v, the line over the box: %q", tt.HasText(tx.ChatPromptEnter()), tt.Texts())
 	}
+	draft := p.Draft
+	p.Draft = ""
+	tt.Frame()
+	if tt.HasText(tx.ChatPromptClick()) {
+		t.Fatalf("an empty box, and a line over it: %q", tt.Texts())
+	}
+	// A space hides the placeholder as text does.
+	p.Draft = " "
+	tt.Frame()
+	if !tt.HasText(tx.ChatPromptClick()) {
+		t.Fatalf("a space in the box, and no line over it: %q", tt.Texts())
+	}
+	p.Draft = draft
+	tt.Frame()
 	tt.Advance(chatPromptArm)
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
@@ -625,8 +640,8 @@ func TestChatPromptDoesNotTakeTheKeyboard(t *testing.T) {
 	p.Prompt = ChatPrompt{Open: true, First: 2, Last: 8, Since: tt.Now()}
 	tt.Frame()
 	tt.Frame()
-	if !tt.Focused(tx.ChatList()) || !tt.HasText(tx.ChatPromptHint()) {
-		t.Fatalf("list focused %v: %q", tt.Focused(tx.ChatList()), tt.Texts())
+	if !tt.Focused(tx.ChatList()) {
+		t.Fatalf("the list lost the keyboard: %q", tt.Texts())
 	}
 	// Too soon: Enter does nothing.
 	tt.Key(0, ui.KeyEnter)
@@ -640,8 +655,12 @@ func TestChatPromptDoesNotTakeTheKeyboard(t *testing.T) {
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	tt.Frame()
-	if !tt.Focused(termLabel) || !tt.HasText(tx.ChatPromptIn()) {
+	if !tt.Focused(termLabel) {
 		t.Fatalf("Enter didn't go in: %q", tt.Texts())
+	}
+	// In: nothing says how to go in any more, the box still holding its text.
+	if p.Draft == "" || tt.HasText(tx.ChatPromptClick()) || chatPlaceholder(tx, m, p, m.Shown) == tx.ChatPromptClick() {
+		t.Fatalf("in the prompt, the box %q says how to go in: %q", p.Draft, tt.Texts())
 	}
 
 	// Answered: the keyboard comes back to the list.
@@ -732,7 +751,7 @@ func TestChatPromptNextTakesNotTheKeyboard(t *testing.T) {
 	if tt.Focused(termLabel) || !tt.Focused(tx.ChatList()) {
 		t.Fatal("the next prompt has the keyboard the first had")
 	}
-	if !tt.HasText(tx.ChatPromptEnter()) || !tt.HasText(tx.ChatPromptHint()) {
+	if !tt.HasText(tx.ChatPromptEnter()) {
 		t.Fatalf("no guard over the next prompt: %q", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEnter)
@@ -830,9 +849,10 @@ func TestChatBoxSends(t *testing.T) {
 	tt, m, actions := chatRun(t, chatIdle)
 	p := m.Chats[m.Shown]
 	// Idle with nothing in the way: no line above the box, and the button sends.
-	if _, ok := tt.Find(tx.ChatSend()); !ok || tt.HasText(tx.ChatThinking()) {
+	if _, ok := tt.Find(tx.ChatSend()); !ok {
 		t.Fatalf("texts %q", tt.Texts())
 	}
+	chatNoStatus(t, tt)
 	tt.Type("first")
 	tt.Key(ui.Shift, ui.KeyEnter)
 	tt.Type("second")
@@ -889,6 +909,59 @@ func TestChatBoxSends(t *testing.T) {
 	}
 }
 
+// chatNoStatus fails the test if any line over the box shows: what stands in the way of
+// sending, the agent waiting, an attachment that failed, how to go into the prompt.
+func chatNoStatus(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	tx := locales.In("en")
+	says := []string{tx.ChatWaiting(), tx.ChatAttachBlocked(), tx.ChatPromptClick()}
+	for s := ChatSendOffline; s <= ChatSendRunning; s++ {
+		if s != ChatSendRunning {
+			says = append(says, chatSendWord(tx, s))
+		}
+	}
+	for _, s := range says {
+		if tt.HasText(s) {
+			t.Fatalf("a line over the box says %q", s)
+		}
+	}
+}
+
+// TestChatPlaceholder: the empty box says whom it writes to, and at the agent's prompt
+// how to go in, as the prompt takes the answer; a prompt still on the screen of an agent
+// that runs again takes nothing, and the box writes to the agent.
+func TestChatPlaceholder(t *testing.T) {
+	tx := locales.In("en")
+	to := tx.ChatComposerPlaceholder(AgentInfoOf(proto.AgentClaude).Name)
+	for _, tc := range []struct {
+		name   string
+		state  widget.SessionState
+		send   ChatSend
+		prompt bool
+		want   string
+	}{
+		{"idle", widget.SessionIdle, ChatSendReady, false, to},
+		{"running", widget.SessionRunning, ChatSendRunning, false, to},
+		{"waiting with no prompt", widget.SessionWaiting, ChatSendWaiting, false, to},
+		{"at the prompt", widget.SessionWaiting, ChatSendWaiting, true, tx.ChatPromptClick()},
+		{"at the prompt by the hook alone", widget.SessionWaiting, ChatSendReady, true, tx.ChatPromptClick()},
+		{"at the prompt by the app alone", widget.SessionIdle, ChatSendWaiting, true, tx.ChatPromptClick()},
+		{"pending at the prompt", widget.SessionPending, ChatSendReady, true, tx.ChatPromptClick()},
+		{"a switch to confirm", widget.SessionIdle, ChatSendSwitching, true, tx.ChatPromptClick()},
+		{"running past the prompt", widget.SessionRunning, ChatSendRunning, true, to},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := chatModel(t, "en", time.Now())
+			m.Groups = groups("en", tc.state)
+			p := m.Chats[m.Shown]
+			p.Agent, p.Send, p.Prompt.Open = proto.AgentClaude, tc.send, tc.prompt
+			if got := chatPlaceholder(tx, m, p, m.Shown); got != tc.want {
+				t.Fatalf("%q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestChatBoxSendsOnce: a send landed between frames, the box still holds its text till
 // the next: Enter then sends nothing again.
 func TestChatBoxSendsOnce(t *testing.T) {
@@ -909,14 +982,10 @@ func TestChatBoxSendsOnce(t *testing.T) {
 }
 
 // TestChatBoxWaitsForTheTurnsEnd: as the agent runs, what the user writes stays in the
-// box, Enter sends nothing, the round button is the interrupt, and the line above the
-// box says when it can go, once there is something to send; idle, it goes.
+// box, Enter sends nothing and the round button is the interrupt; idle, it goes.
 func TestChatBoxWaitsForTheTurnsEnd(t *testing.T) {
 	tx := locales.In("en")
 	tt, m, actions := chatRun(t, nil)
-	if tt.HasText(tx.ChatSendRunning()) || !tt.HasText(tx.ChatRunning(tx.ChatSeconds("12"))) {
-		t.Fatalf("an empty box: %q", tt.Texts())
-	}
 	tt.Type("next")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
@@ -924,9 +993,11 @@ func TestChatBoxWaitsForTheTurnsEnd(t *testing.T) {
 	if got := chatActed(actions, DoChatSend); len(got) != 0 || p.Draft != "next" {
 		t.Fatalf("sent %v, draft %q", got, p.Draft)
 	}
-	if _, send := tt.Find(tx.ChatSend()); !tt.HasText(tx.ChatSendRunning()) || !tt.HasText(tx.ChatInterrupt()) || send {
+	if _, send := tt.Find(tx.ChatSend()); !tt.HasText(tx.ChatInterrupt()) || send {
 		t.Fatalf("running with text: %q", tt.Texts())
 	}
+	// The turn shows in the list: no line over the box says it runs.
+	chatNoStatus(t, tt)
 	chatIdle(m)
 	tt.Frame()
 	tt.Advance(chatPromptArm)

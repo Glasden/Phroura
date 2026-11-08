@@ -10,6 +10,7 @@ import (
 
 // A Chat's list shows a turn as up to three kinds of rows (ADR-0026): what started it,
 // the work between that and its reply, folded, and the reply with what came after it.
+// A turn just started, nothing of it come yet, shows its line in place of its work.
 // What is worked out here is pure, from the items: the view builds it, tests read it.
 
 // chatEntryKind is what a row of a Chat's list holds.
@@ -21,6 +22,10 @@ const (
 	chatEntryItem chatEntryKind = iota
 	// chatEntryWork is the work of a turn, its items from to tail.
 	chatEntryWork
+	// chatEntryStarted is a turn that runs with nothing of it in the record yet but
+	// what started it, as the user's message just sent: its line, till its work or its
+	// reply comes.
+	chatEntryStarted
 )
 
 // chatEntry is a row of a Chat's list.
@@ -33,9 +38,10 @@ type chatEntry struct {
 }
 
 // chatEntryKey is a row's identity in the list: its item's key, or for a turn's
-// work the key of the work's first item, told apart from that item's own row.
+// work the key of the work's first item, told apart from that item's own row, and for
+// a turn just started the key of what started it, told apart likewise.
 type chatEntryKey struct {
-	Work bool
+	Work, Started bool
 	ChatKey
 }
 
@@ -187,6 +193,9 @@ func (p *ChatPane) addTurn(start, from, end int, followed bool) {
 	if t.hasWork() {
 		p.entries = append(p.entries, chatEntry{kind: chatEntryWork, turn: turn})
 	}
+	if t.state == chatTurnRunning && start >= 0 && from == end {
+		p.entries = append(p.entries, chatEntry{kind: chatEntryStarted, turn: turn})
+	}
 	for k := tail; k < end; k++ {
 		if !chatMarks(&items[k]) {
 			p.entries = append(p.entries, chatEntry{kind: chatEntryItem, item: k, turn: turn})
@@ -206,8 +215,11 @@ func chatAt(it *ChatItem) time.Time {
 // entryKey is the key of row i of the list.
 func (p *ChatPane) entryKey(i int) chatEntryKey {
 	e := &p.entries[i]
-	if e.kind == chatEntryWork {
+	switch e.kind {
+	case chatEntryWork:
 		return chatEntryKey{Work: true, ChatKey: p.turns[e.turn].key(p.items)}
+	case chatEntryStarted:
+		return chatEntryKey{Started: true, ChatKey: p.items[p.turns[e.turn].start].Key()}
 	}
 	return chatEntryKey{ChatKey: p.items[e.item].Key()}
 }

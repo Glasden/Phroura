@@ -31,6 +31,12 @@ type Chat struct {
 	Added, Removed, AddedText, RemovedText ui.Color
 	// DiffLines is the most lines of a change's difference that its item shows.
 	DiffLines int
+	// Mark is how big the agent's mark is over the box of a Chat with nothing in it
+	// yet, MarkGap the room under it, and MarkColor its silhouette's color. The
+	// agent's name stands to its right in MarkName, MarkNameColor, MarkNameGap from it.
+	Mark, MarkGap, MarkNameGap float32
+	MarkName                   TextStyle
+	MarkColor, MarkNameColor   ui.Color
 }
 
 // chat comes after the code's theme, whose colors the code blocks use, and the
@@ -47,6 +53,11 @@ func chat(t *Tokens) Chat {
 		Added: colorx.WithAlpha(t.Terminal.Colors.Green, .14), Removed: colorx.WithAlpha(t.Terminal.Colors.Red, .14),
 		AddedText: t.Terminal.Colors.Green, RemovedText: t.Terminal.Colors.Red,
 		DiffLines: 200,
+		// Muted as the room around it: it says whose Chat it is, nothing waits on it.
+		// Shape and name in one color read as one mark; the name half as tall as it.
+		Mark: Space(16), MarkGap: Space(6), MarkNameGap: Space(4),
+		MarkName:  TextStyle{Size: t.Type.Body.Size * 2, Weight: Semibold},
+		MarkColor: c.TextMuted, MarkNameColor: c.TextMuted,
 		Markdown: &markdown.Theme{
 			FontSize: t.Type.Reading.Size, Font: t.Font.UI, CodeFont: t.Font.Mono,
 			LineHeight: 1.4, CodeLineHeight: 1.35,

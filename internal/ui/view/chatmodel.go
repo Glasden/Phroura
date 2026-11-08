@@ -168,8 +168,6 @@ type ChatPane struct {
 	// More says that older rows lie before what is loaded, and Paging that they
 	// are on their way.
 	More, Paging bool
-	// Activity is when something last came from the agent, for the status line.
-	Activity time.Time
 	// Dir is where the agent works, a clean absolute path on the server, and Branch
 	// the git branch there, "" outside a repository or while not known: what its
 	// record says last (protocol §6.13), else the session's directory with no branch.
@@ -208,6 +206,18 @@ type ChatPane struct {
 	sentSeen int
 	// pickerOpen says that the model picker shows (ADR-0024).
 	pickerOpen bool
+	// begun says that the conversation of this record has begun as the Chat showed it:
+	// something in it, a send that reached the agent (Sent past sentFrom), or the
+	// agent's prompt. Till then the box waits in the middle under the agent's mark; once
+	// it goes down, it stays there till another record takes this one's place. lifted
+	// says that the box showed in the middle, so that its way down plays; liftKey starts
+	// its animation anew, at where it is going, so that a Chat coming back empty is in
+	// the middle at once. reset says that rows came by Reset since the Chat was last
+	// built: they were in the record before it showed them, as it opened, showed again
+	// or came back after the connection, and the box is where they put it at once.
+	begun, lifted, reset bool
+	sentFrom             int
+	liftKey              int
 
 	items []ChatItem
 	// rows is all that was loaded, as the record has it, and tools where the items
@@ -317,7 +327,7 @@ func (p *ChatPane) Reset(rows []proto.ChatRow) {
 	for i, r := range rows {
 		p.rows[i] = chatRowClean(r)
 	}
-	p.items, p.replies = nil, nil
+	p.items, p.replies, p.reset = nil, nil, true
 	p.rebuild()
 }
 
@@ -327,6 +337,14 @@ func (p *ChatPane) Clear() {
 	p.Reset(nil)
 	p.open, p.copied, p.copiedPart, p.copiedAt = nil, ChatKey{}, 0, time.Time{}
 	p.work, p.segs, p.touched, p.live, p.liveOn = nil, nil, nil, ChatKey{}, false
+	p.unlift()
+}
+
+// unlift puts a Chat's box back to how one with nothing in it starts, with nothing to
+// play: no conversation begun, nor any way down from the middle.
+func (p *ChatPane) unlift() {
+	p.begun, p.lifted, p.sentFrom = false, false, p.Sent
+	p.liftKey++
 }
 
 // Entries are the rows of the list, for tests: worked out from the items as they

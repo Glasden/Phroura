@@ -188,6 +188,26 @@ func chatWork(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string
 	})
 }
 
+// chatStarted builds the line of a turn that runs with nothing in the record yet but
+// what started it, as the user's message just sent: it turns while the agent is at it,
+// as the line of its work does, which takes its place as the work comes, rule and all.
+// An agent gone with the turn not ended leaves nothing to say.
+func chatStarted(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, ti int) {
+	if !m.chatRuns(name) {
+		return
+	}
+	tx := locales.In(c.Locale())
+	line := chatTurnLine(c, tx, p, &p.turns[ti], true)
+	ui.Column(c).Shrink(0).Children(func() {
+		ui.Row(c).Height(t.Chat.Line).Shrink(0).Margin(0, 0, 0, -theme.Space(1.5)).Padding(0, theme.Space(1.5)).
+			Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
+			widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)
+			text(c, line, t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0).FontFeatures(t.Type.Tabular...)
+		})
+		ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
+	})
+}
+
 // chatTurnLine is what the line of a turn's work says: how it went and how long it
 // took, counting while the agent is at it.
 func chatTurnLine(c *ui.Context, tx locales.Messages, p *ChatPane, tr *chatTurn, moving bool) string {

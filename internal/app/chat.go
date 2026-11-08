@@ -107,7 +107,6 @@ func (a *App) chatNote(name, kind, file string) {
 		cs = a.newChat(name, kind, file)
 	}
 	cs.pane.Available = true
-	cs.pane.Activity = a.now()
 	if cs.path != file || cs.agent != kind {
 		a.chatEndSubscription(cs)
 		cs.agent, cs.path, cs.pane.Agent = kind, file, kind
@@ -452,9 +451,6 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		a.chatSwitchResult(cs, p.Rows)
 		cs.pane.Phase = view.ChatLive
 		cs.pane.Append(p.Rows)
-		if len(p.Rows) > 0 {
-			cs.pane.Activity = a.now()
-		}
 	}
 	a.AfterFrame()
 }

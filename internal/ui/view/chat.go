@@ -116,19 +116,33 @@ func chatView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name string
 		}
 		p.laidOut()
 		p.settle()
+		loading := p.Phase == ChatLoading || p.More || p.Paging
+		// A Chat with nothing in it yet, as a new session's, holds the agent's mark and the
+		// box in the middle; the first send takes the box down to its place, the mark fading
+		// as it goes, over Motion.Slow (§9.20). A send that didn't reach the agent leaves it
+		// there. What the record held as it loaded puts the box where it goes at once.
+		was := p.begun
+		p.begun = p.begun || len(p.items) > 0 || p.Sent != p.sentFrom || p.Prompt.Open
+		if p.begun && !was && p.reset && p.Sent == p.sentFrom && !p.Prompt.Open {
+			p.lifted = false
+		}
+		p.reset = false
+		middle := p.Phase == ChatLive && !loading && !p.begun
+		lift := float32(0)
+		if middle || p.lifted {
+			p.lifted = true
+			lift = root.AnimateTo(chatLift(p.liftKey), chatB2F(middle), ui.Animation{Duration: t.Motion.Slow.Duration, Ease: t.Motion.Slow.Ease})
+		}
 		p.list.Key = func(i int) any { return p.entryKey(i) }
 		// Not while a fold the user opened or closed moves, its line under the pointer:
 		// following, the list would push it up as the fold grows (S14).
 		p.list.FollowEnd = !c.Now().Before(p.followAt)
+		// From the top: the first message stands at the top of the Chat, not over the box.
 		list := ui.List(c, &p.list, len(p.entries), func(i int) { chatRow(c, t, m, p, name, i) }).
-			Grow(1).Shrink(1).MinHeight(0).Padding(theme.Space(3), 0).Justify(ui.End).Focusable().FocusRing(false).Label(tx.ChatList())
+			Grow(1).Shrink(1).MinHeight(0).Padding(theme.Space(3), 0).Focusable().FocusRing(false).Label(tx.ChatList())
 		list.Children(func() {
-			if len(p.items) == 0 {
-				word := tx.ChatEmpty()
-				if p.Phase == ChatLoading || p.More || p.Paging {
-					word = tx.ChatLoading()
-				}
-				ui.Column(c).Fill().Center().Children(func() { text(c, word, t.Type.Small, t.Color.TextMuted) })
+			if len(p.items) == 0 && loading {
+				ui.Column(c).Fill().Center().Children(func() { text(c, tx.ChatLoading(), t.Type.Small, t.Color.TextMuted) })
 			}
 		})
 		chatKeys(list, p)
@@ -137,6 +151,9 @@ func chatView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name string
 		first, last := p.list.Visible()
 		if p.More && !p.Paging && (len(p.items) == 0 || last >= 0 && first <= chatHistoryRoom) {
 			m.do(Action{Kind: DoChatHistory, Session: name})
+		}
+		if lift > 0 {
+			chatMark(c, t, p, lift)
 		}
 		height := float32(0)
 		if p.Prompt.Open && m.Terminal != nil {
@@ -161,6 +178,13 @@ func chatView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name string
 		}
 		p.promptEnter = false
 		height += chatComposer(c, t, m, s, p, name, own, keyboard)
+		if lift > 0 {
+			// The room under the box, growing as the list does: in the middle the two share
+			// what the mark and the box leave, and the room under the box goes as lift does
+			// (lift/2 of it, as g/(1+g) = lift/2). Its padding is the list's, which flex
+			// leaves out of what the two share, so the box stands right in the middle.
+			ui.Box(c.Key("chat-lift")).Grow(lift/(2-lift)).Shrink(1).MinHeight(0).Padding(theme.Space(3)*lift, 0)
+		}
 		if len(p.entries) > 0 && last >= 0 && !p.list.AtEnd() {
 			chatToLatest(c, t, p, height)
 		}
@@ -168,6 +192,30 @@ func chatView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name string
 	})
 	if p.linkOpen {
 		chatLinkDialog(c, m, p, name)
+	}
+}
+
+// chatLift tells apart the animations of a Chat's box going down from the middle, one
+// for each time it started empty (ChatPane.liftKey).
+type chatLift int
+
+// chatMark builds the agent's mark over the box of a Chat with nothing in it yet: the
+// agent's own shape, Claude Code's or Codex's, in silhouette, and its name to the
+// right. As the first send takes the box down, lift goes to 0 and the mark fades and
+// gives up its room with it.
+func chatMark(c *ui.Context, t *theme.Tokens, p *ChatPane, lift float32) {
+	clip := ui.Column(c.Key("chat-mark")).Shrink(0).AlignItems(ui.Center).Justify(ui.End).Opacity(lift)
+	var inner ui.Element
+	clip.Children(func() {
+		info := AgentInfoOf(p.Agent)
+		inner = ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(t.Chat.MarkNameGap).Padding(0, 0, t.Chat.MarkGap, 0).Children(func() {
+			icons.Icon(c, info.Icon, t.Chat.Mark).TextColor(t.Chat.MarkColor)
+			text(c, info.Name, t.Chat.MarkName, t.Chat.MarkNameColor)
+		})
+	})
+	if lift < 1 {
+		// The height it had in the last frame, as the folds do (S14).
+		clip.ClipY().Height(lift * inner.LayoutBounds().H)
 	}
 }
 
@@ -196,7 +244,7 @@ func chatKeys(list ui.Element, p *ChatPane) {
 const chatPromptArm = 500 * time.Millisecond
 
 // chatPrompt shows the rows of the screen the agent's prompt takes, between the list and
-// the status line (ADR-0023). They are the terminal's own view, at its pane's size, moved
+// the box (ADR-0023). They are the terminal's own view, at its pane's size, moved
 // up and clipped: the agent sees no resize, and colors and keys are the terminal's. A
 // prompt taller than there is room for shows its end, where the choices are.
 //
@@ -259,7 +307,7 @@ func chatPrompt(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 			ui.Box(c).Absolute().Fill().PassThrough().BorderWidth(t.Focus.Width).BorderColor(t.Color.FocusRing)
 		}
 		if !p.promptIn {
-			guard := ui.Box(c.Key("chat-prompt-guard")).Absolute().Fill().Label(tx.ChatPromptEnter())
+			guard := ui.Box(c.Key("chat-prompt-guard")).Absolute().Fill().Label(tx.ChatPromptEnter()).Tooltip(tx.ChatPromptEnter())
 			enter = enter || guard.Clicked() && armed
 		}
 		if enter {
@@ -315,8 +363,12 @@ func chatRow(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string,
 	hover := row.Hovered()
 	row.Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).MaxWidth(chatWidth(c, t)).Children(func() {
-			if e.kind == chatEntryWork {
+			switch e.kind {
+			case chatEntryWork:
 				chatWork(c, t, m, p, name, e.turn)
+				return
+			case chatEntryStarted:
+				chatStarted(c, t, m, p, name, e.turn)
 				return
 			}
 			it := &p.items[e.item]

@@ -84,7 +84,7 @@ func TestChatPrompt(t *testing.T) {
 	// It comes, and takes nothing.
 	answer := srv.chatPrompt(session, file)
 	w.Shown("the prompt", drive.ByLabel(tx.ChatPrompt()))
-	w.Shown("the way in", drive.ByLabel(tx.ChatPromptHint()))
+	w.Shown("the way in", drive.ByLabel(tx.ChatPromptEnter()))
 	w.FocusOn("the list as the prompt came", list)
 	w.snap("chat-prompt-1-came")
 
@@ -101,7 +101,6 @@ func TestChatPrompt(t *testing.T) {
 	time.Sleep(chatPromptArmed)
 	w.Key("Enter")
 	w.FocusOn("the prompt's terminal", isTerm(session))
-	w.Shown("in the prompt", drive.ByLabel(tx.ChatPromptIn()))
 	w.snap("chat-prompt-2-in")
 	if err := w.C.Type("1"); err != nil {
 		t.Fatal(err)

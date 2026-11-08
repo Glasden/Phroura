@@ -15490,20 +15490,6 @@ func (msgs Messages) ChatLoading() string {
 	return Catalog.Format(msgs.locale, "chatLoading", nil)
 }
 
-// ChatEmpty says "Nothing to show yet"
-// in the language the app shows.
-//
-// Chat, when the conversation has nothing to show.
-func ChatEmpty() string { return In(i18n.Locale()).ChatEmpty() }
-
-// ChatEmpty says "Nothing to show yet"
-// in the language of msgs.
-//
-// Chat, when the conversation has nothing to show.
-func (msgs Messages) ChatEmpty() string {
-	return Catalog.Format(msgs.locale, "chatEmpty", nil)
-}
-
 // ChatGoneTitle says "This conversation can't be read"
 // in the language the app shows.
 //
@@ -15734,22 +15720,6 @@ func (msgs Messages) ChatChangeMore(count int) string {
 	return Catalog.Format(msgs.locale, "chatChangeMore", map[string]any{"count": count})
 }
 
-// ChatRunning says "Running · last activity {ago} ago"
-// in the language the app shows.
-//
-// Chat's status line while the agent works. ago is as chatSeconds or
-// chatMinutes give it.
-func ChatRunning(ago string) string { return In(i18n.Locale()).ChatRunning(ago) }
-
-// ChatRunning says "Running · last activity {ago} ago"
-// in the language of msgs.
-//
-// Chat's status line while the agent works. ago is as chatSeconds or
-// chatMinutes give it.
-func (msgs Messages) ChatRunning(ago string) string {
-	return Catalog.Format(msgs.locale, "chatRunning", map[string]any{"ago": ago})
-}
-
 // ChatWaiting says "Waiting for you in the terminal"
 // in the language the app shows.
 //
@@ -15785,65 +15755,33 @@ func (msgs Messages) ChatPrompt() string {
 // ChatPromptEnter says "Answer in the prompt"
 // in the language the app shows.
 //
-// Accessible name of what a click goes into the prompt by: it takes no keys
-// before that.
+// Accessible name and tooltip of what a click goes into the prompt by: it
+// takes no keys before that.
 func ChatPromptEnter() string { return In(i18n.Locale()).ChatPromptEnter() }
 
 // ChatPromptEnter says "Answer in the prompt"
 // in the language of msgs.
 //
-// Accessible name of what a click goes into the prompt by: it takes no keys
-// before that.
+// Accessible name and tooltip of what a click goes into the prompt by: it
+// takes no keys before that.
 func (msgs Messages) ChatPromptEnter() string {
 	return Catalog.Format(msgs.locale, "chatPromptEnter", nil)
-}
-
-// ChatPromptHint says "Waiting for your answer: click the prompt or press Enter"
-// in the language the app shows.
-//
-// Chat's status line while the agent's prompt shows and the keyboard is in
-// the conversation, where Enter goes into the prompt.
-func ChatPromptHint() string { return In(i18n.Locale()).ChatPromptHint() }
-
-// ChatPromptHint says "Waiting for your answer: click the prompt or press Enter"
-// in the language of msgs.
-//
-// Chat's status line while the agent's prompt shows and the keyboard is in
-// the conversation, where Enter goes into the prompt.
-func (msgs Messages) ChatPromptHint() string {
-	return Catalog.Format(msgs.locale, "chatPromptHint", nil)
-}
-
-// ChatPromptIn says "In the prompt: keys go to the agent"
-// in the language the app shows.
-//
-// Chat's status line while the keyboard is in the agent's prompt, whose
-// keys go straight to the terminal.
-func ChatPromptIn() string { return In(i18n.Locale()).ChatPromptIn() }
-
-// ChatPromptIn says "In the prompt: keys go to the agent"
-// in the language of msgs.
-//
-// Chat's status line while the keyboard is in the agent's prompt, whose
-// keys go straight to the terminal.
-func (msgs Messages) ChatPromptIn() string {
-	return Catalog.Format(msgs.locale, "chatPromptIn", nil)
 }
 
 // ChatPromptClick says "Waiting for your answer: click the prompt"
 // in the language the app shows.
 //
-// Chat's status line while the agent's prompt shows and the keyboard is
-// elsewhere than the conversation, as in the message box: Enter there sends
-// nothing into the prompt.
+// Placeholder of Chat's message box while the agent's prompt shows above
+// it, and the line over the box once the box holds text: Enter in the box
+// sends nothing into the prompt.
 func ChatPromptClick() string { return In(i18n.Locale()).ChatPromptClick() }
 
 // ChatPromptClick says "Waiting for your answer: click the prompt"
 // in the language of msgs.
 //
-// Chat's status line while the agent's prompt shows and the keyboard is
-// elsewhere than the conversation, as in the message box: Enter there sends
-// nothing into the prompt.
+// Placeholder of Chat's message box while the agent's prompt shows above
+// it, and the line over the box once the box holds text: Enter in the box
+// sends nothing into the prompt.
 func (msgs Messages) ChatPromptClick() string {
 	return Catalog.Format(msgs.locale, "chatPromptClick", nil)
 }
@@ -16486,24 +16424,6 @@ func ChatSendHeld() string { return In(i18n.Locale()).ChatSendHeld() }
 // input line, or gone.
 func (msgs Messages) ChatSendHeld() string {
 	return Catalog.Format(msgs.locale, "chatSendHeld", nil)
-}
-
-// ChatSendRunning says "Running · send when this turn ends"
-// in the language the app shows.
-//
-// Chat's status line while the agent works and the box holds text: sending
-// waits for the turn's end, as a prompt can take keys before the terminal
-// knows it is there.
-func ChatSendRunning() string { return In(i18n.Locale()).ChatSendRunning() }
-
-// ChatSendRunning says "Running · send when this turn ends"
-// in the language of msgs.
-//
-// Chat's status line while the agent works and the box holds text: sending
-// waits for the turn's end, as a prompt can take keys before the terminal
-// knows it is there.
-func (msgs Messages) ChatSendRunning() string {
-	return Catalog.Format(msgs.locale, "chatSendRunning", nil)
 }
 
 // ChatSeconds says "{seconds} s"

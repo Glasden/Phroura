@@ -12,6 +12,7 @@ import (
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/theme"
 	"phroura/internal/ui/uitest"
+	"phroura/internal/ui/widget"
 )
 
 // chatPaneOf is a pane holding rows, laid out.
@@ -22,15 +23,19 @@ func chatPaneOf(rows ...proto.ChatRow) *ChatPane {
 	return p
 }
 
-// chatEntryOffsets writes a pane's rows as the list shows them: an item's offset, or
-// "work" and the offset of the work's first item.
+// chatEntryOffsets writes a pane's rows as the list shows them: an item's offset,
+// "work" and the offset of the work's first item, or "started" and the offset of what
+// started a turn with nothing else yet.
 func chatEntryOffsets(p *ChatPane) []string {
 	var out []string
 	for i := range p.entries {
 		k := p.entryKey(i)
 		s := offsetText(k.Offset)
-		if k.Work {
+		switch {
+		case k.Work:
 			s = "work " + s
+		case k.Started:
+			s = "started " + s
 		}
 		out = append(out, s)
 	}
@@ -91,7 +96,10 @@ func TestChatTurnStates(t *testing.T) {
 		shown string
 	}{
 		{"running", []proto.ChatRow{user(1, t0), call(2, t1)}, chatTurnRunning, -1, "1,work 2"},
-		{"ended by the next message", []proto.ChatRow{user(1, t0), call(2, t1), user(3, "")}, chatTurnDone, 41500 * time.Millisecond, "1,work 2,3"},
+		{"just started", []proto.ChatRow{user(1, t0)}, chatTurnRunning, -1, "1,started 1"},
+		{"ended with nothing, by the next message", []proto.ChatRow{user(1, ""), user(2, "")}, chatTurnDone, -1, "1,2,started 2"},
+		{"ended by the next message", []proto.ChatRow{user(1, t0), call(2, t1), user(3, "")}, chatTurnDone, 41500 * time.Millisecond, "1,work 2,3,started 3"},
+		{"a reply with nothing before it", []proto.ChatRow{user(1, ""), reply}, chatTurnRunning, -1, "1,9"},
 		{"interrupted", []proto.ChatRow{user(1, t0), call(2, t1), notice(3, proto.ChatNoticeInterrupted)}, chatTurnInterrupted, 41500 * time.Millisecond, "1,work 2"},
 		{"failed", []proto.ChatRow{user(1, t0), call(2, t1), notice(3, proto.ChatNoticeAPIError)}, chatTurnFailed, 41500 * time.Millisecond, "1,work 2,3"},
 		{"failed, then ended", []proto.ChatRow{user(1, ""), call(2, ""), notice(3, proto.ChatNoticeAPIError), {Offset: 4, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd, DurationMs: chatFloat(2000)}}, chatTurnFailed, 2 * time.Second, "1,work 2,3"},
@@ -113,6 +121,48 @@ func TestChatTurnStates(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestChatStartedTurnShowsItsLine: a message just sent, nothing of its turn in the
+// record yet, has the turn's line under it while the agent is at it, which the work's
+// line takes the place of as the work comes; with the agent not at work, nothing.
+func TestChatStartedTurnShowsItsLine(t *testing.T) {
+	tx := locales.In("en")
+	for _, tc := range []struct {
+		name  string
+		state widget.SessionState
+		shows bool
+	}{
+		{"running", widget.SessionRunning, true},
+		{"idle", widget.SessionIdle, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tt, m, _ := chatRunWith(t, func(m *Model) {
+				m.Groups = groups("en", tc.state)
+				m.Chats[m.Shown].Reset([]proto.ChatRow{{Offset: 1, Kind: proto.ChatKindUser, Text: "hello"}})
+			})
+			if n := chatCount(tt, tx.ChatTurnWorking()); n != chatB2I(tc.shows) {
+				t.Fatalf("%d of %q in %q", n, tx.ChatTurnWorking(), tt.Texts())
+			}
+			if !tc.shows {
+				return
+			}
+			m.Chats[m.Shown].Append([]proto.ChatRow{{Offset: 2, Kind: proto.ChatKindToolUse, ToolID: "t2", Tool: "Bash", Text: "ls"}})
+			tt.Frame()
+			tt.Frame()
+			p := m.Chats[m.Shown]
+			if got := strings.Join(chatEntryOffsets(p), ","); got != "1,work 2" || !tt.HasText(tx.ChatTurnWorking()) {
+				t.Fatalf("with the work: rows %s, texts %q", got, tt.Texts())
+			}
+		})
+	}
+}
+
+func chatB2I(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // TestChatSegmentLine: a segment's line counts its calls by kind in the order they

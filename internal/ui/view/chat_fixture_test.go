@@ -89,7 +89,7 @@ func chatFixtureRows(l lang, now time.Time) []proto.ChatRow {
 func chatModel(t testing.TB, l lang, now time.Time) *Model {
 	m := mainModel(t, l, now, false)
 	// Running, as mainModel's session is, and nothing else in the way: what the app says.
-	p := &ChatPane{Available: true, On: true, Agent: proto.AgentClaude, Phase: ChatLive, Activity: now.Add(-12 * time.Second), Send: ChatSendRunning,
+	p := &ChatPane{Available: true, On: true, Agent: proto.AgentClaude, Phase: ChatLive, Send: ChatSendRunning,
 		Dir: "/home/u/atlas/web", Branch: "feat/search", Home: "/home/u",
 		AgentModel: ChatModelState{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: "high"}}
 	p.Reset(chatFixtureRows(l, now))
@@ -144,9 +144,18 @@ func chatFixtureAttachments(t testing.TB) []ChatAttachment {
 
 var chatScreens = []screen{
 	{name: "main-chat", w: 1440, h: 900, model: chatModel,
-		want: func(tx locales.Messages) []string {
-			return []string{tx.ChatRunning(tx.ChatSeconds("12")), "~/atlas/web", "feat/search"}
-		}},
+		want: func(tx locales.Messages) []string { return []string{"~/atlas/web", "feat/search"} }},
+	// A new session's Chat, nothing in it yet: the agent's mark and the box in the middle.
+	{name: "main-chat-new", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := chatModel(t, l, now)
+			m.Groups = groups(l, widget.SessionIdle)
+			p := m.Chats[m.Shown]
+			p.Send, p.Branch = ChatSendReady, ""
+			p.Reset(nil)
+			return m
+		},
+		want: func(tx locales.Messages) []string { return []string{tx.ChatComposer(), "~/atlas/web"} }},
 	// ADR-0026's two levels open: the ended turn's work, its second segment, and in it
 	// a new file's change and a failed command's output, in Danger.
 	{name: "main-chat-open", w: 1440, h: 900,
@@ -219,17 +228,15 @@ var chatScreens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.ChatGoneTitle(), tx.ChatBackToTerminal()} }},
-	// Written as the agent runs: it goes as the turn ends, which the line above the box
-	// says, and the round button interrupts.
+	// Written as the agent runs: it goes as the turn ends, and the round button
+	// interrupts. The turn's own line says that it runs, so no line over the box does.
 	{name: "main-chat-running", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := chatModel(t, l, now)
 			m.Chats[m.Shown].Draft = l.s("改完跑一遍 e2e", "Run the e2e once it's done")
 			return m
 		},
-		want: func(tx locales.Messages) []string {
-			return []string{tx.ChatSendRunning(), tx.ChatInterrupt()}
-		}},
+		want: func(tx locales.Messages) []string { return []string{tx.ChatInterrupt()} }},
 	// An older setup on the server: read only, the way to update beside it.
 	{name: "main-chat-setup", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
@@ -297,9 +304,9 @@ var chatScreens = []screen{
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.ChatSendSwitching()} }},
 	// A permission prompt, the rows of the real terminal it takes between the list and
-	// the status line, before the user goes into it.
+	// the box, before the user goes into it: the box says how.
 	{name: "main-chat-prompt", w: 1440, h: 900, model: chatPromptModel,
-		want: func(tx locales.Messages) []string { return []string{tx.ChatPromptClick()} }},
+		want: func(tx locales.Messages) []string { return []string{tx.ChatPromptEnter()} }},
 	// Gone into, by a click: the keys go to the terminal, and a ring says so.
 	{name: "main-chat-prompt-in", w: 1440, h: 900, model: chatPromptModel,
 		act: func(tt *ui.Tester) {
@@ -313,7 +320,7 @@ var chatScreens = []screen{
 			tt.Frame()
 			tt.Frame()
 		},
-		want: func(tx locales.Messages) []string { return []string{tx.ChatPromptIn()} }},
+		want: func(tx locales.Messages) []string { return []string{tx.ChatPrompt()} }},
 }
 
 // chatPromptTop is the row the fixture's prompt starts on: what the agent printed
