@@ -64,7 +64,8 @@ func chatFixtureRows(l lang) []proto.ChatRow {
 func chatModel(t testing.TB, l lang, now time.Time) *Model {
 	m := mainModel(t, l, now, false)
 	// Running, as mainModel's session is, and nothing else in the way: what the app says.
-	p := &ChatPane{Available: true, On: true, Agent: proto.AgentClaude, Phase: ChatLive, Activity: now.Add(-12 * time.Second), Send: ChatSendRunning}
+	p := &ChatPane{Available: true, On: true, Agent: proto.AgentClaude, Phase: ChatLive, Activity: now.Add(-12 * time.Second), Send: ChatSendRunning,
+		Dir: "/home/u/atlas/web", Branch: "feat/search", Home: "/home/u"}
 	p.Reset(chatFixtureRows(l))
 	m.Chats = map[string]*ChatPane{m.Shown: p}
 	return m
@@ -73,7 +74,7 @@ func chatModel(t testing.TB, l lang, now time.Time) *Model {
 var chatScreens = []screen{
 	{name: "main-chat", w: 1440, h: 900, model: chatModel,
 		want: func(tx locales.Messages) []string {
-			return []string{tx.ChatBackToTerminal(), tx.ChatRunning(tx.ChatSeconds("12"))}
+			return []string{tx.ChatRunning(tx.ChatSeconds("12")), "~/atlas/web", "feat/search"}
 		}},
 	// A tool's call and result open under its line, the failed one's in Danger.
 	{name: "main-chat-open", w: 1440, h: 900,
@@ -125,7 +126,7 @@ var chatScreens = []screen{
 		}},
 	// Past its width the text stays in a column in the middle; the window is wide for it.
 	{name: "main-chat-wide", w: 2200, h: 900, model: chatModel,
-		want: func(tx locales.Messages) []string { return []string{tx.ChatBackToTerminal()} }},
+		want: func(tx locales.Messages) []string { return []string{"~/atlas/web"} }},
 	{name: "main-chat-gone", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := chatModel(t, l, now)
@@ -133,8 +134,8 @@ var chatScreens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.ChatGoneTitle(), tx.ChatBackToTerminal()} }},
-	// Written as the agent runs: it goes as the turn ends, which the bar says, and the
-	// interrupt is there.
+	// Written as the agent runs: it goes as the turn ends, which the line above the box
+	// says, and the round button interrupts.
 	{name: "main-chat-running", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := chatModel(t, l, now)
@@ -142,7 +143,7 @@ var chatScreens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.ChatSendRunning(), tx.ChatSend(), tx.ChatInterrupt()}
+			return []string{tx.ChatSendRunning(), tx.ChatInterrupt()}
 		}},
 	// An older setup on the server: read only, the way to update beside it.
 	{name: "main-chat-setup", w: 1440, h: 900,

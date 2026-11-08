@@ -72,6 +72,19 @@ func dressIconButton(c *ui.Context, b ui.Element, icon icons.Name, label string,
 	return b.Children(func() { icons.Icon(c, icon, glyph) })
 }
 
+// RoundIconButton builds a round button of kind showing only icon, a Field
+// across, and returns it: the one action of a box to write in, as the Chat's
+// send. label names it for assistive technology and is its tooltip (§7.1). It
+// reads the option Disabled.
+func RoundIconButton(c *ui.Context, kind ButtonKind, icon icons.Name, label string, o ...Opt) ui.Element {
+	t := theme.Of(c)
+	cfg := collect(o)
+	b := cfg.faded(ui.ButtonBase(c).Disabled(cfg.disabled)).Size(t.Height.Field, t.Height.Field).
+		Radius(t.Radius.Pill).Label(label).Tooltip(label)
+	paintButton(b, t, buttonStyle(t, kind), kind != Ghost && kind != Danger)
+	return b.Children(func() { icons.Icon(c, icon, t.Icon.Medium) })
+}
+
 func buttonStyle(t *theme.Tokens, kind ButtonKind) theme.ButtonStyle {
 	switch kind {
 	case Secondary:

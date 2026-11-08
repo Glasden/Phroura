@@ -15796,20 +15796,38 @@ func (msgs Messages) ChatComposerPlaceholder(agent string) string {
 	return Catalog.Format(msgs.locale, "chatComposerPlaceholder", map[string]any{"agent": agent})
 }
 
-// ChatComposerHint says "Enter to send · Shift+Enter for a new line"
+// ChatDir says "Working directory"
 // in the language the app shows.
 //
-// Chat's status line while the agent is idle and nothing stands in the way
-// of sending.
-func ChatComposerHint() string { return In(i18n.Locale()).ChatComposerHint() }
+// Accessible name and tooltip title of the line under Chat's message box
+// showing the directory the agent works in, as its record says.
+func ChatDir() string { return In(i18n.Locale()).ChatDir() }
 
-// ChatComposerHint says "Enter to send · Shift+Enter for a new line"
+// ChatDir says "Working directory"
 // in the language of msgs.
 //
-// Chat's status line while the agent is idle and nothing stands in the way
-// of sending.
-func (msgs Messages) ChatComposerHint() string {
-	return Catalog.Format(msgs.locale, "chatComposerHint", nil)
+// Accessible name and tooltip title of the line under Chat's message box
+// showing the directory the agent works in, as its record says.
+func (msgs Messages) ChatDir() string {
+	return Catalog.Format(msgs.locale, "chatDir", nil)
+}
+
+// ChatBranch says "Git branch"
+// in the language the app shows.
+//
+// Accessible name and tooltip title of the git branch shown under Chat's
+// message box, as the agent's record says. HEAD there means a detached
+// HEAD.
+func ChatBranch() string { return In(i18n.Locale()).ChatBranch() }
+
+// ChatBranch says "Git branch"
+// in the language of msgs.
+//
+// Accessible name and tooltip title of the git branch shown under Chat's
+// message box, as the agent's record says. HEAD there means a detached
+// HEAD.
+func (msgs Messages) ChatBranch() string {
+	return Catalog.Format(msgs.locale, "chatBranch", nil)
 }
 
 // ChatSend says "Send"

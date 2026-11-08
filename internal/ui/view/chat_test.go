@@ -170,7 +170,7 @@ func TestChatEntry(t *testing.T) {
 func TestChatSwitchChooses(t *testing.T) {
 	tx := locales.In("en")
 	tt, m, actions := chatRun(t, func(m *Model) { m.Chats[m.Shown].On = false })
-	if tt.HasText(tx.ChatBackToTerminal()) {
+	if _, ok := tt.Find(tx.ChatComposer()); ok {
 		t.Fatal("Chat shows, with the terminal chosen")
 	}
 	if err := tt.Click(tx.ChatViewChat()); err != nil {
@@ -184,12 +184,14 @@ func TestChatSwitchChooses(t *testing.T) {
 	m.Chats[m.Shown].On = true
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText(tx.ChatBackToTerminal()) {
+	if _, ok := tt.Find(tx.ChatComposer()); !ok {
 		t.Fatal("no Chat")
 	}
-	if err := tt.Click(tx.ChatBackToTerminal()); err != nil {
+	// The way back is the same switch, a step away.
+	if err := tt.Click(tx.ChatViewTerminal()); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
 	got = chatActed(actions, DoChatShow)
 	if len(got) != 2 || got[1].On {
 		t.Fatalf("back: %+v", got)
@@ -576,7 +578,7 @@ func TestChatCopyButtonMovesNothing(t *testing.T) {
 func TestChatClickTakesTheKeyboardBack(t *testing.T) {
 	tx := locales.In("en")
 	tt, m, _ := chatRun(t, nil)
-	if err := tt.Click(tx.ChatBackToTerminal()); err != nil {
+	if err := tt.Click(tx.ChatViewTerminal()); err != nil {
 		t.Fatal(err)
 	}
 	m.Chats[m.Shown].On = true // the app would have shown the terminal
@@ -586,7 +588,7 @@ func TestChatClickTakesTheKeyboardBack(t *testing.T) {
 		t.Fatalf("no list in %q", tt.Texts())
 	}
 	if tt.Focused(tx.ChatList()) {
-		t.Fatal("the button's click left the keyboard on the list")
+		t.Fatal("the switch's click left the keyboard on the list")
 	}
 	tt.ClickAt(r.X+4, r.Y+r.H/2)
 	tt.Frame()
@@ -845,7 +847,8 @@ func TestChatBoxSends(t *testing.T) {
 	tx := locales.In("en")
 	tt, m, actions := chatRun(t, chatIdle)
 	p := m.Chats[m.Shown]
-	if !tt.HasText(tx.ChatComposerHint()) {
+	// Idle with nothing in the way: no line above the box, and the button sends.
+	if _, ok := tt.Find(tx.ChatSend()); !ok || tt.HasText(tx.ChatThinking()) {
 		t.Fatalf("texts %q", tt.Texts())
 	}
 	tt.Type("first")
@@ -924,8 +927,8 @@ func TestChatBoxSendsOnce(t *testing.T) {
 }
 
 // TestChatBoxWaitsForTheTurnsEnd: as the agent runs, what the user writes stays in the
-// box, Enter and the button send nothing, and the bar says when it can go, once there is
-// something to send; idle, it goes.
+// box, Enter sends nothing, the round button is the interrupt, and the line above the
+// box says when it can go, once there is something to send; idle, it goes.
 func TestChatBoxWaitsForTheTurnsEnd(t *testing.T) {
 	tx := locales.In("en")
 	tt, m, actions := chatRun(t, nil)
@@ -935,18 +938,16 @@ func TestChatBoxWaitsForTheTurnsEnd(t *testing.T) {
 	tt.Type("next")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if err := tt.Click(tx.ChatSend()); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
 	p := m.Chats[m.Shown]
 	if got := chatActed(actions, DoChatSend); len(got) != 0 || p.Draft != "next" {
 		t.Fatalf("sent %v, draft %q", got, p.Draft)
 	}
-	if !tt.HasText(tx.ChatSendRunning()) || !tt.HasText(tx.ChatInterrupt()) {
+	if _, send := tt.Find(tx.ChatSend()); !tt.HasText(tx.ChatSendRunning()) || !tt.HasText(tx.ChatInterrupt()) || send {
 		t.Fatalf("running with text: %q", tt.Texts())
 	}
 	chatIdle(m)
+	tt.Frame()
+	tt.Advance(chatPromptArm)
 	tt.Frame()
 	if err := tt.Click(tx.ChatSend()); err != nil {
 		t.Fatal(err)
@@ -954,6 +955,45 @@ func TestChatBoxWaitsForTheTurnsEnd(t *testing.T) {
 	tt.Frame()
 	if got := chatActed(actions, DoChatSend); len(got) != 1 || got[0].Name != "next" {
 		t.Fatalf("idle: sent %v", got)
+	}
+}
+
+// TestChatBoxButtonTurnsArmed: the round button turning under the pointer, from send to
+// interrupt as a turn begins or back as it ends, takes no click till it has been there
+// a while (§3.2 rule 8): a click meant for send, a moment late, would stop the turn it
+// began. As the Chat comes the button is no turn, and takes one at once.
+func TestChatBoxButtonTurnsArmed(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions := chatRun(t, chatIdle)
+	tt.Type("go")
+	tt.Frame()
+	if err := tt.Click(tx.ChatSend()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := chatActed(actions, DoChatSend); len(got) != 1 {
+		t.Fatalf("sent at once: %v", got)
+	}
+	// The turn it began: the same place is the interrupt now, and a second click there
+	// does nothing yet.
+	m.Groups = groups("en", widget.SessionRunning)
+	m.Chats[m.Shown].Send = ChatSendRunning
+	tt.Frame()
+	if err := tt.Click(tx.ChatInterrupt()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := chatActed(actions, DoChatInterrupt); len(got) != 0 {
+		t.Fatalf("interrupted as it turned: %v", got)
+	}
+	tt.Advance(chatPromptArm)
+	tt.Frame()
+	if err := tt.Click(tx.ChatInterrupt()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := chatActed(actions, DoChatInterrupt); len(got) != 1 {
+		t.Fatalf("armed: interrupts %v", got)
 	}
 }
 

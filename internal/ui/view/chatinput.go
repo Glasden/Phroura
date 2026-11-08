@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"phroura/internal/textsafe"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/theme"
@@ -24,56 +25,79 @@ func chatCanSend(p *ChatPane, text string) bool {
 	return !p.Sending && chatSendRetry(p.Send) && strings.TrimSpace(text) != ""
 }
 
-// chatComposer builds the box under the list where the user writes to the agent, with
-// what the agent is doing under the text, and returns its height. Enter sends what the
-// box holds, Shift+Enter breaks the line; the text goes the way typing in the terminal
-// does (ADR-0023), and only when nothing stands in the way. Otherwise it stays, and the
-// line under it says why.
+const (
+	// chatComposerLines are the lines the box shows at least, for room to write more
+	// than a line in, and chatComposerLinesPrompt while the agent's prompt shows above
+	// it, which needs the room more. It grows to chatComposerLinesMost as the text does.
+	chatComposerLines       = 2
+	chatComposerLinesPrompt = 1
+	chatComposerLinesMost   = 8
+	// chatDirMost and chatBranchMost are the most runes the line under the box shows of
+	// the directory, whose middle gives way, and of the branch.
+	chatDirMost    = 64
+	chatBranchMost = 48
+)
+
+// chatComposer builds the box under the list where the user writes to the agent, and
+// returns how tall all of it is: what stands in the way of sending above the box, and
+// where the agent works under it. Enter sends what the box holds, Shift+Enter breaks the
+// line; the text goes the way typing in the terminal does (ADR-0023), and only when
+// nothing stands in the way. Otherwise it stays, and the line above says why.
 //
 // It takes the keyboard where the terminal would, as the user shows the Chat (§8 rule
 // 6), and never as the agent does anything: keyboard says that this build may.
 func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane, name string, own, keyboard bool) float32 {
 	tx := locales.In(c.Locale())
 	dock := ui.Row(c.Key("chat-dock")).Shrink(0).Justify(ui.Center).
-		Padding(theme.Space(2), t.Chat.Inset, theme.Space(3), t.Chat.Inset)
+		Padding(theme.Space(1), t.Chat.Inset, theme.Space(2.5), t.Chat.Inset)
 	p.dockH = dock.Bounds().H
 	dock.Children(func() {
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).MaxWidth(t.Chat.Width).Gap(theme.Space(1)).Children(func() {
-			box := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Background(t.Color.Raised).Radius(t.Radius.Lg).
-				Padding(theme.Space(2.5), theme.Space(2), theme.Space(1.5), theme.Space(3)).Gap(theme.Space(1.5))
-			border := t.Color.Border
-			if box.FocusWithin() {
-				border = t.Color.FocusRing
-			}
-			box.Border(1, border)
-			box.Children(func() {
-				in := ui.TextAreaBase(c, &p.Draft).Lines(1, 8).Margin(0, theme.Space(1), 0, 0).
-					FontSize(t.Type.Reading.Size).LineHeight(t.Chat.Markdown.LineHeight).FocusRing(false).
-					Placeholder(tx.ChatComposerPlaceholder(AgentInfoOf(p.Agent).Name)).Label(tx.ChatComposer()).
-					ReadOnly(p.Sending)
-				in.OnTextKey(func(k ui.TextKey) bool { return chatComposerKey(m, p, name, k) })
-				p.sentSeen = p.Sent
-				if own {
-					in.Bind(m.termHandle(s.id))
-					if keyboard {
-						in.AutoFocus()
-					}
+			// Keyed, as the lines above and under the box come and go: the box keeps what
+			// it holds and the keyboard in it.
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(1.5)).Children(func() {
+				chatStatus(c, t, m, p, name)
+				box := ui.Column(c.Key("chat-box")).Background(t.Color.Raised).Radius(t.Radius.Xl).
+					Padding(theme.Space(3), theme.Space(2), theme.Space(2), theme.Space(3.5)).Gap(theme.Space(1))
+				border := t.Color.Border
+				if box.FocusWithin() {
+					border = t.Color.FocusRing
 				}
-				chatToolbar(c, t, m, p, name, func() {
-					// The button clicked can go as it acts, as the interrupt does as the
-					// agent stops: the keyboard would be nowhere (§8 rule 6).
-					if own {
-						m.termHandle(s.id).Focus(c)
+				box.Border(1, border)
+				box.Children(func() {
+					least := chatComposerLines
+					if p.Prompt.Open {
+						least = chatComposerLinesPrompt
 					}
+					in := ui.TextAreaBase(c, &p.Draft).Lines(least, chatComposerLinesMost).Margin(0, theme.Space(1.5), 0, 0).
+						FontSize(t.Type.Reading.Size).LineHeight(t.Chat.Markdown.LineHeight).FocusRing(false).
+						Placeholder(tx.ChatComposerPlaceholder(AgentInfoOf(p.Agent).Name)).Label(tx.ChatComposer()).
+						ReadOnly(p.Sending)
+					in.OnTextKey(func(k ui.TextKey) bool { return chatComposerKey(m, p, name, k) })
+					p.sentSeen = p.Sent
+					if own {
+						in.Bind(m.termHandle(s.id))
+						if keyboard {
+							in.AutoFocus()
+						}
+					}
+					chatToolbar(c, t, m, p, name, func() {
+						// The button clicked can go as it acts, as the interrupt does as the
+						// agent stops: the keyboard would be nowhere (§8 rule 6).
+						if own {
+							m.termHandle(s.id).Focus(c)
+						}
+					})
 				})
+				chatWhere(c, t, p)
 			})
 			// The copy buttons' column, for the box to end where the messages do.
 			ui.Box(c).Width(t.Button.Height).Shrink(0)
 		})
 	})
 	if p.dockH <= 0 {
-		// Before its first frame: about one line and the bar under it.
-		p.dockH = t.Height.TabBar + theme.Space(13)
+		// Before its first frame: two lines, the bar under them and the line under the box.
+		p.dockH = t.Height.TabBar + theme.Space(26)
 	}
 	return p.dockH
 }
@@ -114,35 +138,39 @@ func chatComposerKey(m *Model, p *ChatPane, name string, k ui.TextKey) bool {
 	return false
 }
 
-// chatToolbar builds the line under the box's text: on the left what the agent is doing,
-// or what stands in the way of sending; on the right the way back to the terminal, the
-// interrupt while the agent runs, and send. back puts the keyboard in the box.
+// chatToolbar builds the line under the box's text: on the right the one round button,
+// which sends, and interrupts while the agent runs. back puts the keyboard in the box.
 func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, back func()) {
 	tx := locales.In(c.Locale())
 	st, _ := m.session(name)
-	running := st.State == widget.SessionRunning
-	ui.Row(c).Height(t.Height.Compact).AlignItems(ui.Center).Gap(theme.Space(1.5)).Children(func() {
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-			chatState(c, t, m, p, name, st)
-		})
-		if p.Send == ChatSendSetup && widget.Button(c, widget.Ghost, tx.ChatSetupOpen(), widget.Compact()).Shrink(0).Clicked() {
-			agent := p.Agent
-			m.later(func() {
-				m.Page = PageSettings
-				m.openAgentTab(agent)
-			})
-		}
-		if widget.Button(c, widget.Ghost, tx.ChatBackToTerminal(), widget.Compact()).Shrink(0).Clicked() {
-			m.setChat(name, false)
-		}
-		if running && p.Send == ChatSendRunning {
-			if widget.Button(c, widget.Secondary, tx.ChatInterrupt(), widget.Icon(icons.Square), widget.Compact()).Shrink(0).Clicked() {
+	stop := st.State == widget.SessionRunning && p.Send == ChatSendRunning
+	bar := ui.Row(c).Height(t.Height.Field).AlignItems(ui.Center).Gap(theme.Space(1.5))
+	// The button turns under the pointer as a turn begins or ends: a click meant for
+	// send, a moment late or doubled, would interrupt the turn it began. Each takes the
+	// pointer once it has been there as long as a prompt waits (§3.2 rule 8); Enter only
+	// ever sends. What it was as the Chat came is no turn under the pointer.
+	was := ui.Local(bar, "stop", func() bool { return stop })
+	at := ui.Local(bar, "stopAt", func() time.Time { return time.Time{} })
+	now := c.Now()
+	if stop != *was {
+		*was, *at = stop, now
+	}
+	since := now.Sub(*at)
+	armed := at.IsZero() || since >= chatPromptArm
+	if !armed {
+		c.After(chatPromptArm - since)
+	}
+	bar.Children(func() {
+		grow(c)
+		if stop {
+			if widget.RoundIconButton(c, widget.Primary, icons.Square, tx.ChatInterrupt()).Shrink(0).Clicked() && armed {
 				m.do(Action{Kind: DoChatInterrupt, Session: name})
 				back()
 			}
+			return
 		}
-		if widget.Button(c, widget.Primary, tx.ChatSend(), widget.Icon(icons.ArrowUp), widget.Compact(),
-			widget.Disabled(!chatCanSend(p, p.Draft))).Shrink(0).Clicked() {
+		if widget.RoundIconButton(c, widget.Primary, icons.ArrowUp, tx.ChatSend(),
+			widget.Disabled(!chatCanSend(p, p.Draft))).Shrink(0).Clicked() && armed {
 			text := p.Draft
 			p.lastSent = text
 			m.do(Action{Kind: DoChatSend, Session: name, Name: text})
@@ -151,46 +179,89 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 	})
 }
 
-// chatState builds what the agent is doing, as the left of the bar says it: text comes a
-// block at a time, blocks can be a minute apart (ADR-0023), so it says how long since
-// the last. What stands in the way of sending comes first, as it is what the user needs
-// to know as they write.
-func chatState(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, st widget.Session) {
+// chatStatus builds the line above the box, while there is something to say: what
+// stands in the way of sending comes first, as it is what the user needs to know as they
+// write, then what the agent is doing. Text comes a block at a time, blocks can be a
+// minute apart (ADR-0023), so it says how long since the last. With the agent idle and
+// nothing in the way there is no line.
+func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string) {
 	tx := locales.In(c.Locale())
-	say := func(s string, col ui.Color) {
-		text(c, s, t.Type.Small, col).FontFeatures(t.Type.Tabular...).Shrink(1).MinWidth(0)
+	st, _ := m.session(name)
+	waiting := st.State == widget.SessionWaiting || st.State == widget.SessionPending || p.Send == ChatSendWaiting
+	blocked := p.Send != ChatSendReady && p.Send != ChatSendRunning
+	running := st.State == widget.SessionRunning
+	if !waiting && !blocked && !running {
+		return
 	}
-	switch {
-	case st.State == widget.SessionWaiting || st.State == widget.SessionPending || p.Send == ChatSendWaiting:
-		dot(c, 6, t.Color.AccentDot)
-		word := tx.ChatWaiting()
-		switch {
-		case p.Prompt.Open && p.promptFocus:
-			word = tx.ChatPromptIn()
-		case p.Prompt.Open && p.list.Focused(c):
-			word = tx.ChatPromptHint()
-		case p.Prompt.Open:
-			word = tx.ChatPromptClick()
-		}
-		say(word, t.Color.TextSecondary)
-	case p.Send != ChatSendReady && p.Send != ChatSendRunning:
-		say(chatSendWord(tx, p.Send), t.Color.TextSecondary)
-	case st.State == widget.SessionRunning:
-		widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)
-		word := tx.ChatThinking()
-		switch {
-		case p.Send == ChatSendRunning && strings.TrimSpace(p.Draft) != "":
-			// Only once there is something to send: why it doesn't go yet.
-			word = tx.ChatSendRunning()
-		case !p.Activity.IsZero():
-			since := c.Now().Sub(p.Activity)
-			word = tx.ChatRunning(chatSpan(tx, since))
-			c.After(time.Second - since%time.Second)
-		}
-		say(word, t.Color.TextSecondary)
-	default:
-		say(tx.ChatComposerHint(), t.Color.TextMuted)
+	say := func(s string) {
+		text(c, s, t.Type.Small, t.Color.TextSecondary).FontFeatures(t.Type.Tabular...).Shrink(1).MinWidth(0)
 	}
+	ui.Row(c.Key("chat-status")).Height(t.Height.Compact).AlignItems(ui.Center).Gap(theme.Space(2)).
+		Padding(0, theme.Space(1), 0, theme.Space(3.5)).Children(func() {
+		switch {
+		case waiting:
+			dot(c, 6, t.Color.AccentDot)
+			word := tx.ChatWaiting()
+			switch {
+			case p.Prompt.Open && p.promptFocus:
+				word = tx.ChatPromptIn()
+			case p.Prompt.Open && p.list.Focused(c):
+				word = tx.ChatPromptHint()
+			case p.Prompt.Open:
+				word = tx.ChatPromptClick()
+			}
+			say(word)
+		case blocked:
+			say(chatSendWord(tx, p.Send))
+		default:
+			widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)
+			word := tx.ChatThinking()
+			switch {
+			case p.Send == ChatSendRunning && strings.TrimSpace(p.Draft) != "":
+				// Only once there is something to send: why it doesn't go yet.
+				word = tx.ChatSendRunning()
+			case !p.Activity.IsZero():
+				since := c.Now().Sub(p.Activity)
+				word = tx.ChatRunning(chatSpan(tx, since))
+				c.After(time.Second - since%time.Second)
+			}
+			say(word)
+		}
+		if p.Send == ChatSendSetup && widget.Button(c, widget.Ghost, tx.ChatSetupOpen(), widget.Compact()).Shrink(0).Clicked() {
+			agent := p.Agent
+			m.later(func() {
+				m.Page = PageSettings
+				m.openAgentTab(agent)
+			})
+		}
+	})
+}
+
+// chatWhere builds the line under the box: where the agent works and the git branch
+// there, as its record says last. Both come from the agent, so they show made safe,
+// the directory's middle giving way to keep its end.
+func chatWhere(c *ui.Context, t *theme.Tokens, p *ChatPane) {
+	if p.Dir == "" && p.Branch == "" {
+		return
+	}
+	tx := locales.In(c.Locale())
+	ui.Row(c.Key("chat-where")).Height(t.Height.Compact).AlignItems(ui.Center).Gap(theme.Space(4)).
+		Padding(0, theme.Space(1), 0, theme.Space(3.5)).Children(func() {
+		if p.Dir != "" {
+			dir := tilde(p.Home, p.Dir)
+			ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Shrink(1).MinWidth(0).
+				Label(tx.ChatDir()).Tooltip(textsafe.MiddlePath(dir, 96)).Children(func() {
+				icon(c, icons.Folder, t.Icon.Small, t.Color.TextMuted).Shrink(0)
+				text(c, textsafe.MiddlePath(dir, chatDirMost), t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
+			})
+		}
+		if p.Branch != "" {
+			ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Shrink(0).Label(tx.ChatBranch()).Children(func() {
+				icon(c, icons.GitBranch, t.Icon.Small, t.Color.TextMuted)
+				text(c, textsafe.Line(p.Branch, chatBranchMost), t.Type.Small, t.Color.TextMuted)
+			})
+		}
+	})
 }
 
 // chatSendWord says what stands in the way of sending.
