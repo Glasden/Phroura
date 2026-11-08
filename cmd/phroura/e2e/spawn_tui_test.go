@@ -107,7 +107,7 @@ func TestSpawnTUI(t *testing.T) {
 	}
 
 	// Closed under its open tab, the tab stays and says so, its row with it.
-	r.srv.must(helper + " close " + child.id)
+	r.srv.inPane(session, helper+" close "+child.id).expect(0)
 	w.Shown("the session's end", drive.ByLabel(tx.TerminalSessionEnded()))
 	w.Shown("the closed child's row", sessionRow(child.name))
 	tab := w.One(tabOf(child.name)).Bounds

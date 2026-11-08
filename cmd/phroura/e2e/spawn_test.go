@@ -195,7 +195,7 @@ func TestSpawn(t *testing.T) {
 	hanging := spawnedIn(t, started.expect(0), 1)[0]
 	w.Shown("the child's row", sessionRow(hanging.name))
 	joining := r.srv.inPane(session, helper+" join "+hanging.id)
-	r.srv.must(helper + " close " + hanging.id)
+	r.srv.asSession(session, helper+" close "+hanging.id)
 	if out := joining.expect(4); !strings.Contains(out, "closed") {
 		t.Errorf("join of a closed child said %q", out)
 	}

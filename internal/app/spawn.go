@@ -43,7 +43,7 @@ func (s connectionSpawner) LastInput(session string) time.Time {
 
 // noteInput records that the user typed into a session's terminal or sent from
 // its Chat: a delegation's next round closes that session, so it then needs a
-// card (§5.3). UI thread.
+// card (§5.3). Any goroutine: the terminal's writer calls it too (typedConn).
 func (a *App) noteInput(session string) {
 	if session == "" {
 		return

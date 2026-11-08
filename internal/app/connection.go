@@ -668,7 +668,7 @@ func (a *App) prepareTerminal(c *connection, name, id string, reconnect bool) fu
 		// Its resizeConn serializes Resize calls on a goroutine (terminal.go),
 		// so a view resizing this PTY never performs SSH I/O itself.
 		term, err := a.o.NewTerminal(terminal.Options{
-			Conn: p, Font: font.font(), Cursor: cursor,
+			Conn: typedConn{PTY: p, typed: func() { a.noteInput(*tab.session.Load()) }}, Font: font.font(), Cursor: cursor,
 			Theme: light.Terminal.Theme, DarkTheme: dark.Terminal.Theme, Padding: light.Terminal.Padding,
 			OpenLink: func(link string) bool { return a.openTerminalLink(tab, link) },
 			OnTitle:  func(title string) { a.terminalTitle(tab, title) },
@@ -726,6 +726,26 @@ func (a *App) prepareTerminal(c *connection, name, id string, reconnect bool) fu
 
 // terminalOpenTimeout bounds a queue entry even if SSH never answers it.
 const terminalOpenTimeout = 15 * time.Second
+
+// typedConn is a terminal's PTY that notes the user's typing OnKey does not
+// see: the text an input method commits comes without a key, and so does every
+// key's text on Linux (mygo's terminal.Options.OnKey). What the terminal writes
+// by itself, answers to a program's queries, focus and pointer reports, begins
+// with ESC, as keys other than text do, which OnKey sees.
+type typedConn struct {
+	*pty.PTY
+	typed func()
+}
+
+func (c typedConn) Write(b []byte) (int, error) {
+	if typedInput(b) {
+		c.typed()
+	}
+	return c.PTY.Write(b)
+}
+
+// typedInput reports whether the terminal wrote b as text typed (typedConn).
+func typedInput(b []byte) bool { return len(b) > 0 && b[0] != 0x1b }
 
 // openPTY cannot cancel x/crypto's channel opening or PTY requests. Abandon
 // the wait without closing the shared client; a late PTY is closed by its

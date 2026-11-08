@@ -120,6 +120,15 @@ func (s *server) must(cmd string) string {
 	return out
 }
 
+// asSession runs a command that has to succeed as a second shell in the
+// session would, while its pane is busy: outside the pane, with the TMUX value
+// the session's panes have, by which the helper knows its caller (only a
+// child's parent may close it, ADR-0027).
+func (s *server) asSession(session, cmd string) string {
+	s.t.Helper()
+	return s.must(`t=$(tmux display-message -p -t ` + paneTarget(session) + ` '#{socket_path},#{pid},#{session_id}') && TMUX="${t%,*},${t##*\$}" ` + cmd)
+}
+
 // until waits for desc: cond of the server's state, polled.
 func (s *server) until(desc string, cond func() bool) {
 	s.t.Helper()
