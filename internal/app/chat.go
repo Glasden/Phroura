@@ -158,6 +158,7 @@ func (a *App) chatForget(cs *chatState) {
 	cs.generation++
 	cs.known, cs.file, cs.start, cs.end = false, "", 0, 0
 	cs.wait, cs.meta = 0, nil
+	cs.pane.AgentModel = view.ChatModelState{}
 	a.chatStopRetry(cs)
 	// What was sent to the record before is not this one's to wait for.
 	a.chatSendForget(cs)
@@ -431,6 +432,8 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		cs.known, cs.file, cs.start, cs.end, cs.wait = p.File != "", p.File, p.Start, p.End, 0
 		// What the rows before said of the session goes with them: none here is not known.
 		cs.meta = p.Meta
+		a.chatModelTake(cs, p.Model, true)
+		a.chatSwitchResult(cs, p.Rows)
 		cs.pane.Reset(p.Rows)
 		cs.pane.Phase, cs.pane.More, cs.pane.Paging = view.ChatLive, p.Start > 0, false
 	case !cs.known || p.Start != cs.end:
@@ -443,6 +446,8 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		if p.Meta != nil {
 			cs.meta = p.Meta
 		}
+		a.chatModelTake(cs, p.Model, false)
+		a.chatSwitchResult(cs, p.Rows)
 		cs.pane.Phase = view.ChatLive
 		cs.pane.Append(p.Rows)
 		if len(p.Rows) > 0 {

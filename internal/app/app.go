@@ -802,6 +802,8 @@ func (a *App) do(action view.Action) {
 		a.chatSend(action.Session, action.Name)
 	case view.DoChatInterrupt:
 		a.chatInterrupt(action.Session)
+	case view.DoChatCommand:
+		a.chatCommand(action.Session, action.Name)
 	case view.DoChatCopy:
 		a.chatCopy(action.Name)
 	case view.DoChatLink:

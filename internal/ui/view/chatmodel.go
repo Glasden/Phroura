@@ -85,11 +85,32 @@ const (
 	// moment between, and could be at a prompt, where Enter would answer and the paste is
 	// dropped.
 	ChatSendHeld
+	// ChatSendSwitching: a command of the model picker went, and its result has not come
+	// in the record: the agent may be asking the user to confirm it, with no hook to say
+	// so, where a paste is dropped and Enter answers (ADR-0024).
+	ChatSendSwitching
+	// ChatSendSwitchLost: no result of the picker's command came, and no prompt showed,
+	// for as long as the app waits: sending goes again, and the user can look in the
+	// terminal.
+	ChatSendSwitchLost
 	// ChatSendRunning: nothing else in the way, and the agent runs: a send waits for the
 	// turn's end, as a prompt can take keys before its hook says it is there; the
 	// interrupt can go.
 	ChatSendRunning
 )
+
+// ChatModelState is the agent's model settings as its record last said them (protocol
+// §6.13's model), for the Chat's picker (ADR-0024). Each field comes from the last record
+// that told it, "" while none did; all of it comes from the agent, untrusted.
+type ChatModelState struct {
+	// ID is the model's id, Name the name the agent shows it by.
+	ID, Name string
+	// Effort is the level of thinking: the one the last request went with, or the one the
+	// user set since, auto among them.
+	Effort string
+	// Ultracode says that the agent runs dynamic workflows on every task.
+	Ultracode bool
+}
 
 // ChatPane is a session's Chat (ADR-0023). The app fills it from the server on the UI
 // thread, and the view keeps its place and what is open in it. Nothing of it reaches
@@ -112,6 +133,8 @@ type ChatPane struct {
 	// Both come from the agent, untrusted. Home is the server's home, for Dir to show
 	// from "~".
 	Dir, Branch, Home string
+	// AgentModel is the agent's model settings, as its record says last.
+	AgentModel ChatModelState
 	// Prompt is the agent's prompt on the screen, while the session waits.
 	Prompt ChatPrompt
 	// Draft is what the user is writing to the agent. The view edits it; the app
@@ -137,6 +160,8 @@ type ChatPane struct {
 	lastSent string
 	// sentSeen is Sent as the box was last built: the box took Draft as the app left it.
 	sentSeen int
+	// pickerOpen says that the model picker shows (ADR-0024).
+	pickerOpen bool
 
 	items []ChatItem
 	// rows is all that was loaded, as the record has it, and tools where the items

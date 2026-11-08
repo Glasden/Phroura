@@ -65,7 +65,8 @@ func chatModel(t testing.TB, l lang, now time.Time) *Model {
 	m := mainModel(t, l, now, false)
 	// Running, as mainModel's session is, and nothing else in the way: what the app says.
 	p := &ChatPane{Available: true, On: true, Agent: proto.AgentClaude, Phase: ChatLive, Activity: now.Add(-12 * time.Second), Send: ChatSendRunning,
-		Dir: "/home/u/atlas/web", Branch: "feat/search", Home: "/home/u"}
+		Dir: "/home/u/atlas/web", Branch: "feat/search", Home: "/home/u",
+		AgentModel: ChatModelState{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: "high"}}
 	p.Reset(chatFixtureRows(l))
 	m.Chats = map[string]*ChatPane{m.Shown: p}
 	return m
@@ -154,6 +155,38 @@ var chatScreens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.ChatSendSetup(), tx.ChatSetupOpen()} }},
+	// The model picker open, idle: the model and the level the record says marked, and
+	// what a choice does to the next sessions (ADR-0024).
+	{name: "main-chat-picker", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := chatModel(t, l, now)
+			m.Groups = groups(l, widget.SessionIdle)
+			p := m.Chats[m.Shown]
+			p.Send, p.AgentModel.Ultracode = ChatSendReady, true
+			return m
+		},
+		act: func(tt *ui.Tester) {
+			for _, l := range []string{"en", "zh-Hans", "en-XA"} {
+				if tt.Click(locales.In(l).ChatModelPicker()) == nil {
+					break
+				}
+			}
+			tt.Frame()
+			tt.Advance(time.Second)
+			tt.Frame()
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.ChatModelDefault(), tx.ChatEffortHigh(), tx.ChatModelSaved()}
+		}},
+	// The picker's command went, and its result hasn't come: sending waits.
+	{name: "main-chat-switching", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := chatModel(t, l, now)
+			m.Groups = groups(l, widget.SessionIdle)
+			m.Chats[m.Shown].Send = ChatSendSwitching
+			return m
+		},
+		want: func(tx locales.Messages) []string { return []string{tx.ChatSendSwitching()} }},
 	// A permission prompt, the rows of the real terminal it takes between the list and
 	// the status line, before the user goes into it.
 	{name: "main-chat-prompt", w: 1440, h: 900, model: chatPromptModel,

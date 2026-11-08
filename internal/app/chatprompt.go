@@ -48,10 +48,12 @@ type chatPromptState struct {
 	failed  bool
 }
 
-// chatPromptSync reads the screen of a Chat that shows while its session waits, and
-// stops as either ends. UI thread.
+// chatPromptSync reads the screen of a Chat that shows while its session waits, or a
+// command of the model picker waits for its result (ADR-0024), and stops as either ends.
+// UI thread.
 func (a *App) chatPromptSync(c *connection, name string, cs *chatState, shows bool) {
-	if !shows || c == nil || !a.live(c) || c.chatQueue == nil || a.statuses[name].state != proto.StateWaiting {
+	waits := a.statuses[name].state == proto.StateWaiting || cs.send.switching != ""
+	if !shows || c == nil || !a.live(c) || c.chatQueue == nil || !waits {
 		a.chatPromptStop(cs)
 		return
 	}
@@ -126,7 +128,10 @@ func (a *App) chatPromptFound(c *connection, cs *chatState, gen int, res proto.C
 	if tab := a.terminals[name]; tab != nil && tab.term != nil {
 		cols, rows = tab.term.Size()
 	}
-	unknown := !ps.seen && a.now().Sub(ps.since) >= chatPromptGrace
+	// Only a hook says that a prompt is there: after the picker's command there may be
+	// none, and the screen shows only one the adapter tells (ADR-0024).
+	waiting := a.statuses[name].state == proto.StateWaiting
+	unknown := waiting && !ps.seen && a.now().Sub(ps.since) >= chatPromptGrace
 	switch {
 	case err != nil:
 		if !ps.failed {
@@ -136,7 +141,7 @@ func (a *App) chatPromptFound(c *connection, cs *chatState, gen int, res proto.C
 		if unknown && !cs.pane.Prompt.Open {
 			a.chatPromptShow(cs, 0, rows-1)
 		}
-	case res.InMode || res.Cols != cols || res.Rows != rows:
+	case (res.InMode || res.Cols != cols || res.Rows != rows) && (waiting || res.Open):
 		// What shows is not what the agent drew, or not at these rows: all of it.
 		a.chatPromptShow(cs, 0, rows-1)
 	case res.Open && res.First != nil:

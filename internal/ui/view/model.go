@@ -1566,6 +1566,9 @@ const (
 	DoChatSend
 	// DoChatInterrupt presses Esc in Session's terminal, as its agent runs.
 	DoChatInterrupt
+	// DoChatCommand sends Name, a command of the Chat's model picker (ChatCommandValid),
+	// to Session's agent as DoChatSend would, and waits for its result (ADR-0024).
+	DoChatCommand
 )
 
 // do sends a to m.Do.

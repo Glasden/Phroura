@@ -1,0 +1,228 @@
+package view
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"phroura/internal/proto"
+	"phroura/internal/ui/locales"
+)
+
+// TestChatCommandValid: the app sends for the picker only what the picker offers.
+func TestChatCommandValid(t *testing.T) {
+	for _, alias := range chatModels {
+		if !ChatCommandValid("/model " + alias) {
+			t.Errorf("/model %s refused", alias)
+		}
+	}
+	for _, level := range chatEfforts {
+		if !ChatCommandValid("/effort " + level) {
+			t.Errorf("/effort %s refused", level)
+		}
+	}
+	for _, s := range []string{chatUltracodeOn, chatUltracodeOff} {
+		if !ChatCommandValid(s) {
+			t.Errorf("%q refused", s)
+		}
+	}
+	for _, s := range []string{"", "/model", "/model claude-opus-5-5", "/model opus ", " /model opus", "/model opus\r", "/effort ultracode",
+		"/effort huge", "/clear", "hello"} {
+		if ChatCommandValid(s) {
+			t.Errorf("%q taken", s)
+		}
+	}
+}
+
+// TestChatPickerCommand: what the box holds opens the picker when it is one of the agent's
+// commands for the model or the level, bare or not, and only then.
+func TestChatPickerCommand(t *testing.T) {
+	for _, s := range []string{"/model", "/effort", "  /model sonnet", "/effort high\n", "/model\tclaude-opus-4-1", "\n/effort ultracode on"} {
+		if !chatPickerCommand(s) {
+			t.Errorf("%q not the picker's", s)
+		}
+	}
+	for _, s := range []string{"", "/models", "/effortless", "use /model opus", "model", "/clear", "/mode l"} {
+		if chatPickerCommand(s) {
+			t.Errorf("%q taken for the picker's", s)
+		}
+	}
+}
+
+// TestChatModelName: the agent's name for its model first, else one made of the id as
+// the agent writes them; an id it can't read shows as it is.
+func TestChatModelName(t *testing.T) {
+	for _, tc := range []struct {
+		m    ChatModelState
+		want string
+	}{
+		{ChatModelState{ID: "claude-opus-5-5", Name: "Opus 5.5"}, "Opus 5.5"},
+		{ChatModelState{ID: "claude-opus-5-5"}, "Opus 5.5"},
+		{ChatModelState{ID: "claude-sonnet-4-5-20250929"}, "Sonnet 4.5"},
+		{ChatModelState{ID: "claude-3-5-sonnet-20241022"}, "Sonnet 3.5"},
+		{ChatModelState{ID: "claude-opus-4-1@20250805"}, "Opus 4.1"},
+		{ChatModelState{ID: "us.anthropic.claude-haiku-4-5-20251001-v1:0"}, "Haiku 4.5"},
+		{ChatModelState{ID: "claude-opus-5-5[1m]"}, "Opus 5.5 [1m]"},
+		{ChatModelState{ID: "mock-model"}, "mock-model"},
+		{ChatModelState{ID: "claude-"}, "claude-"},
+		{ChatModelState{Name: "Opus\u202e 5.5"}, "Opus 5.5"},
+		{ChatModelState{}, ""},
+	} {
+		if got := chatModelName(tc.m); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.m, got, tc.want)
+		}
+	}
+	m := ChatModelState{ID: "claude-opus-5-5", Name: "Sonnet 5.5"}
+	if !chatModelIs(m, "sonnet") || chatModelIs(m, "opus") || chatModelIs(m, "default") {
+		t.Error("the name goes before the id, and nothing is the default")
+	}
+}
+
+// chatPickerOpen opens the picker by its button.
+func chatPickerOpen(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if err := tt.Click(locales.In("en").ChatModelPicker()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+}
+
+// TestChatBoxOpensThePicker: the agent's commands for the model and the level open the
+// Chat's picker and go nowhere, as the agent's own picker or its confirmation would take
+// the terminal's keys with nothing to say so (ADR-0024); even while nothing could go.
+// Other text goes as it would.
+func TestChatBoxOpensThePicker(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions := chatRun(t, chatIdle)
+	p := m.Chats[m.Shown]
+	if tt.HasText(tx.ChatModelSaved()) {
+		t.Fatal("the picker shows before it was asked for")
+	}
+	tt.Type("/model sonnet")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	if len(chatActed(actions, DoChatSend)) != 0 || p.Draft != "" || !tt.HasText(tx.ChatModelSaved()) {
+		t.Fatalf("sent %v, draft %q, texts %q", chatActed(actions, DoChatSend), p.Draft, tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	if p.pickerOpen {
+		t.Fatal("Escape left the picker open")
+	}
+
+	p.Send = ChatSendRunning
+	tt.Frame()
+	tt.Type("/effort")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !p.pickerOpen || p.Draft != "" {
+		t.Fatalf("running: picker %v, draft %q", p.pickerOpen, p.Draft)
+	}
+	p.pickerOpen = false
+	p.Send = ChatSendReady
+	tt.Frame()
+	tt.Type("/models are fun")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if got := chatActed(actions, DoChatSend); len(got) != 1 || got[0].Name != "/models are fun" || p.pickerOpen {
+		t.Fatalf("sent %v, picker %v", got, p.pickerOpen)
+	}
+}
+
+// TestChatPickerSends: a choice closes the picker and sends its command, the model's
+// alias, the level or ultracode, the box keeping what it holds.
+func TestChatPickerSends(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions := chatRun(t, chatIdle)
+	p := m.Chats[m.Shown]
+	p.Draft = "keep this"
+	tt.Frame()
+	for _, tc := range []struct {
+		click, want string
+	}{
+		{"Sonnet", "/model sonnet"},
+		{tx.ChatModelDefault(), "/model default"},
+		{tx.ChatEffortMax(), "/effort max"},
+		{tx.ChatUltracode(), "/effort ultracode on"},
+	} {
+		chatPickerOpen(t, tt)
+		if err := tt.Click(tc.click); err != nil {
+			t.Fatalf("%s: %v in %q", tc.click, err, tt.Texts())
+		}
+		tt.Frame()
+		got := chatActed(actions, DoChatCommand)
+		if len(got) == 0 || got[len(got)-1].Name != tc.want || got[len(got)-1].Session != m.Shown || p.pickerOpen {
+			t.Fatalf("%s: commands %+v, open %v", tc.click, got, p.pickerOpen)
+		}
+		tt.Frame()
+	}
+	if p.Draft != "keep this" || len(chatActed(actions, DoChatSend)) != 0 {
+		t.Fatalf("draft %q, sent %v", p.Draft, chatActed(actions, DoChatSend))
+	}
+	// Ultracode on, its switch turns it off.
+	p.AgentModel.Ultracode = true
+	tt.Frame()
+	chatPickerOpen(t, tt)
+	if err := tt.Click(tx.ChatUltracode()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := chatActed(actions, DoChatCommand); got[len(got)-1].Name != chatUltracodeOff {
+		t.Fatalf("commands %+v", got)
+	}
+}
+
+// TestChatPickerWaits: while a command can't go, as the agent runs or a switch waits for
+// its result, the picker says why and sends nothing; its button still shows what the
+// record says.
+func TestChatPickerWaits(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions := chatRun(t, nil)
+	p := m.Chats[m.Shown]
+	if !tt.HasText("Opus 5.5 · " + tx.ChatEffortHigh()) {
+		t.Fatalf("button: %q", tt.Texts())
+	}
+	for _, tc := range []struct {
+		send ChatSend
+		why  string
+	}{
+		{ChatSendRunning, tx.ChatModelBusy()},
+		{ChatSendSwitching, tx.ChatSendSwitching()},
+	} {
+		p.Send = tc.send
+		tt.Frame()
+		chatPickerOpen(t, tt)
+		if !tt.HasText(tc.why) {
+			t.Fatalf("%v: texts %q", tc.send, tt.Texts())
+		}
+		_ = tt.Click("Haiku")
+		_ = tt.Click(tx.ChatEffortLow())
+		tt.Frame()
+		if got := chatActed(actions, DoChatCommand); len(got) != 0 {
+			t.Fatalf("%v: commands %+v", tc.send, got)
+		}
+		p.pickerOpen = false
+		tt.Frame()
+	}
+}
+
+// TestChatPickerOnlyClaudes: the picker's commands and what the record says of them are
+// Claude's: no other agent's Chat has it.
+func TestChatPickerOnlyClaudes(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions := chatRun(t, func(m *Model) {
+		chatIdle(m)
+		m.Chats[m.Shown].Agent = proto.AgentCodex
+	})
+	if _, ok := tt.Find(tx.ChatModelPicker()); ok {
+		t.Fatal("a picker for Codex")
+	}
+	tt.Type("/model")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if got := chatActed(actions, DoChatSend); len(got) != 1 || m.Chats[m.Shown].pickerOpen {
+		t.Fatalf("sent %v", got)
+	}
+}

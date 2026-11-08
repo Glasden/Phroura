@@ -16,7 +16,7 @@ import (
 // chatSendRetry says that a send the server refused can be tried again as it is: what
 // stood in the way is in the terminal, for the user to clear there.
 func chatSendRetry(s ChatSend) bool {
-	return s == ChatSendReady || s == ChatSendAway || s == ChatSendMode || s == ChatSendFailed
+	return s == ChatSendReady || s == ChatSendAway || s == ChatSendMode || s == ChatSendFailed || s == ChatSendSwitchLost
 }
 
 // chatCanSend says that the box's text can go now, as far as the view knows: the app
@@ -115,6 +115,13 @@ func chatComposerKey(m *Model, p *ChatPane, name string, k ui.TextKey) bool {
 			return true
 		}
 		text := k.Text()
+		if chatHasPicker(p.Agent) && chatPickerCommand(text) {
+			// The agent's picker, or its confirmation, would take the terminal's keys with
+			// nothing to say so: the Chat's opens instead (ADR-0024).
+			k.SetText("")
+			p.pickerOpen = true
+			return true
+		}
 		if chatCanSend(p, text) {
 			// The bound value takes the text now, for the app to empty it as the text
 			// goes: the editor writes what it holds over a value set from here.
@@ -138,8 +145,9 @@ func chatComposerKey(m *Model, p *ChatPane, name string, k ui.TextKey) bool {
 	return false
 }
 
-// chatToolbar builds the line under the box's text: on the right the one round button,
-// which sends, and interrupts while the agent runs. back puts the keyboard in the box.
+// chatToolbar builds the line under the box's text: on the right the model picker and the
+// one round button, which sends, and interrupts while the agent runs. back puts the
+// keyboard in the box.
 func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, back func()) {
 	tx := locales.In(c.Locale())
 	st, _ := m.session(name)
@@ -162,6 +170,9 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 	}
 	bar.Children(func() {
 		grow(c)
+		if chatHasPicker(p.Agent) {
+			chatPicker(c, t, m, p, name)
+		}
 		if stop {
 			if widget.RoundIconButton(c, widget.Primary, icons.Square, tx.ChatInterrupt()).Shrink(0).Clicked() && armed {
 				m.do(Action{Kind: DoChatInterrupt, Session: name})
@@ -172,6 +183,10 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 		if widget.RoundIconButton(c, widget.Primary, icons.ArrowUp, tx.ChatSend(),
 			widget.Disabled(!chatCanSend(p, p.Draft))).Shrink(0).Clicked() && armed {
 			text := p.Draft
+			if chatHasPicker(p.Agent) && chatPickerCommand(text) {
+				p.Draft, p.pickerOpen = "", true
+				return
+			}
 			p.lastSent = text
 			m.do(Action{Kind: DoChatSend, Session: name, Name: text})
 			back()
@@ -187,7 +202,10 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string) {
 	tx := locales.In(c.Locale())
 	st, _ := m.session(name)
-	waiting := st.State == widget.SessionWaiting || st.State == widget.SessionPending || p.Send == ChatSendWaiting
+	// A switch the agent asks to confirm waits for the user too, with no hook to say so:
+	// the prompt the screen showed is all there is (ADR-0024).
+	waiting := st.State == widget.SessionWaiting || st.State == widget.SessionPending || p.Send == ChatSendWaiting ||
+		p.Send == ChatSendSwitching && p.Prompt.Open
 	blocked := p.Send != ChatSendReady && p.Send != ChatSendRunning
 	running := st.State == widget.SessionRunning
 	if !waiting && !blocked && !running {
@@ -212,6 +230,9 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 			}
 			say(word)
 		case blocked:
+			if p.Send == ChatSendSwitching {
+				widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)
+			}
 			say(chatSendWord(tx, p.Send))
 		default:
 			widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)
@@ -287,6 +308,10 @@ func chatSendWord(tx locales.Messages, s ChatSend) string {
 		return tx.ChatSendHeld()
 	case ChatSendRunning:
 		return tx.ChatSendRunning()
+	case ChatSendSwitching:
+		return tx.ChatSendSwitching()
+	case ChatSendSwitchLost:
+		return tx.ChatSendSwitchLost()
 	}
 	return tx.ChatWaiting()
 }

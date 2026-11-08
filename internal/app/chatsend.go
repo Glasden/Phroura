@@ -38,6 +38,12 @@ type chatSendState struct {
 	// refused is what kept the last send back, while it shows; clear cancels it.
 	refused view.ChatSend
 	clear   func()
+	// switching is the model picker's command that went, "" while none waits for its
+	// result (chatswitch.go); switchFrom is where the record ended as it went, and
+	// switchTimer cancels the wait's end.
+	switching   string
+	switchFrom  int64
+	switchTimer func()
 }
 
 // chatSendBlock is what stands in the way of sending from a session's Chat, as the app
@@ -68,6 +74,9 @@ func (a *App) chatSendBlock(name string, cs *chatState) view.ChatSend {
 	}
 	if tab := a.terminals[name]; tab == nil || tab.term == nil {
 		return view.ChatSendOffline
+	}
+	if cs.send.switching != "" {
+		return view.ChatSendSwitching
 	}
 	if st.state == proto.StateRunning {
 		return view.ChatSendRunning
@@ -165,6 +174,7 @@ func (a *App) chatSendClear(cs *chatState) {
 // or reads another record. UI thread.
 func (a *App) chatSendForget(cs *chatState) {
 	a.chatSendClear(cs)
+	a.chatSwitchEnd(cs)
 	cs.send.busy = false
 	cs.send.gen++
 }
@@ -172,18 +182,41 @@ func (a *App) chatSendForget(cs *chatState) {
 // chatSend takes the user's send of text from a session's Chat. What stands in the way
 // keeps it in the box; otherwise the server checks the pane first. UI thread.
 func (a *App) chatSend(name, text string) {
-	cs := a.chats[name]
 	// Newlines as the box writes them: a carriage return copied in from elsewhere would
 	// press Enter, were the paste ever not bracketed.
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	text = strings.TrimRightFunc(text, unicode.IsSpace)
+	a.chatPaste(name, text, false)
+}
+
+// chatCommand takes a command of the Chat's model picker: it goes as a send does, the
+// box keeping what the user writes, and the Chat waits for its result (ADR-0024). Only
+// the picker's own commands go, and only to an agent that has it. UI thread.
+func (a *App) chatCommand(name, command string) {
+	cs := a.chats[name]
+	if cs == nil || !view.ChatCommandValid(command) {
+		return
+	}
+	if spec, ok := proto.LookupAgent(cs.agent); !ok || !spec.ChatModel {
+		return
+	}
+	a.chatPaste(name, command, true)
+}
+
+// chatPaste pastes text into the session's terminal and presses Enter, once the server
+// found the agent there: what the user wrote, which leaves the box, or the picker's
+// command, which then waits for its result. UI thread.
+func (a *App) chatPaste(name, text string, command bool) {
+	cs := a.chats[name]
 	if cs == nil || cs.send.busy || strings.TrimSpace(text) == "" {
 		return
 	}
 	a.chatChecked(name, cs, view.ChatSendReady, func(term *terminal.Terminal) {
 		term.Paste(text)
-		cs.pane.Draft = ""
-		cs.pane.Sent++
+		if !command {
+			cs.pane.Draft = ""
+			cs.pane.Sent++
+		}
 		// Busy till Enter goes: a send in the moment between would paste into this one.
 		cs.send.busy = true
 		gen := cs.send.gen
@@ -210,6 +243,9 @@ func (a *App) chatSend(name, text string) {
 				return
 			}
 			term.Send([]byte{'\r'})
+			if command {
+				a.chatSwitchBegin(cs, text)
+			}
 		})
 	})
 }

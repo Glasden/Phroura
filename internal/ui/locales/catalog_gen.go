@@ -15830,6 +15830,268 @@ func (msgs Messages) ChatBranch() string {
 	return Catalog.Format(msgs.locale, "chatBranch", nil)
 }
 
+// ChatModel says "Model"
+// in the language the app shows.
+//
+// Heading of the models in Chat's model picker, and its button's text while
+// the agent's record hasn't said which model it is on.
+func ChatModel() string { return In(i18n.Locale()).ChatModel() }
+
+// ChatModel says "Model"
+// in the language of msgs.
+//
+// Heading of the models in Chat's model picker, and its button's text while
+// the agent's record hasn't said which model it is on.
+func (msgs Messages) ChatModel() string {
+	return Catalog.Format(msgs.locale, "chatModel", nil)
+}
+
+// ChatModelPicker says "Model and effort"
+// in the language the app shows.
+//
+// Accessible name and tooltip of the button at the bottom right of Chat's
+// message box that opens the model picker: the model and the level of
+// thinking the agent uses.
+func ChatModelPicker() string { return In(i18n.Locale()).ChatModelPicker() }
+
+// ChatModelPicker says "Model and effort"
+// in the language of msgs.
+//
+// Accessible name and tooltip of the button at the bottom right of Chat's
+// message box that opens the model picker: the model and the level of
+// thinking the agent uses.
+func (msgs Messages) ChatModelPicker() string {
+	return Catalog.Format(msgs.locale, "chatModelPicker", nil)
+}
+
+// ChatModelDefault says "Default"
+// in the language the app shows.
+//
+// Choice in Chat's model picker: the model Claude Code recommends,
+// whichever that is now (/model default).
+func ChatModelDefault() string { return In(i18n.Locale()).ChatModelDefault() }
+
+// ChatModelDefault says "Default"
+// in the language of msgs.
+//
+// Choice in Chat's model picker: the model Claude Code recommends,
+// whichever that is now (/model default).
+func (msgs Messages) ChatModelDefault() string {
+	return Catalog.Format(msgs.locale, "chatModelDefault", nil)
+}
+
+// ChatModelDefaultNote says "Recommended"
+// in the language the app shows.
+//
+// Small text after the Default choice in Chat's model picker.
+func ChatModelDefaultNote() string { return In(i18n.Locale()).ChatModelDefaultNote() }
+
+// ChatModelDefaultNote says "Recommended"
+// in the language of msgs.
+//
+// Small text after the Default choice in Chat's model picker.
+func (msgs Messages) ChatModelDefaultNote() string {
+	return Catalog.Format(msgs.locale, "chatModelDefaultNote", nil)
+}
+
+// ChatModelBusy says "Switch once the agent is idle"
+// in the language the app shows.
+//
+// Top of Chat's model picker while the agent works: the commands go only
+// between turns.
+func ChatModelBusy() string { return In(i18n.Locale()).ChatModelBusy() }
+
+// ChatModelBusy says "Switch once the agent is idle"
+// in the language of msgs.
+//
+// Top of Chat's model picker while the agent works: the commands go only
+// between turns.
+func (msgs Messages) ChatModelBusy() string {
+	return Catalog.Format(msgs.locale, "chatModelBusy", nil)
+}
+
+// ChatModelSaved says "Claude Code saves the model and effort as the default for new sessions; Max and Ultracode last for this session only."
+// in the language the app shows.
+//
+// Footnote of Chat's model picker: choosing runs Claude Code's /model or
+// /effort, which saves the choice in its settings.
+func ChatModelSaved() string { return In(i18n.Locale()).ChatModelSaved() }
+
+// ChatModelSaved says "Claude Code saves the model and effort as the default for new sessions; Max and Ultracode last for this session only."
+// in the language of msgs.
+//
+// Footnote of Chat's model picker: choosing runs Claude Code's /model or
+// /effort, which saves the choice in its settings.
+func (msgs Messages) ChatModelSaved() string {
+	return Catalog.Format(msgs.locale, "chatModelSaved", nil)
+}
+
+// ChatEffort says "Effort"
+// in the language the app shows.
+//
+// Heading of the levels of thinking in Chat's model picker (Claude Code's
+// /effort).
+func ChatEffort() string { return In(i18n.Locale()).ChatEffort() }
+
+// ChatEffort says "Effort"
+// in the language of msgs.
+//
+// Heading of the levels of thinking in Chat's model picker (Claude Code's
+// /effort).
+func (msgs Messages) ChatEffort() string {
+	return Catalog.Format(msgs.locale, "chatEffort", nil)
+}
+
+// ChatEffortAuto says "Auto"
+// in the language the app shows.
+//
+// Level of thinking: the model's own default. Short, one of six segments.
+func ChatEffortAuto() string { return In(i18n.Locale()).ChatEffortAuto() }
+
+// ChatEffortAuto says "Auto"
+// in the language of msgs.
+//
+// Level of thinking: the model's own default. Short, one of six segments.
+func (msgs Messages) ChatEffortAuto() string {
+	return Catalog.Format(msgs.locale, "chatEffortAuto", nil)
+}
+
+// ChatEffortLow says "Low"
+// in the language the app shows.
+//
+// Level of thinking. Short, one of six segments.
+func ChatEffortLow() string { return In(i18n.Locale()).ChatEffortLow() }
+
+// ChatEffortLow says "Low"
+// in the language of msgs.
+//
+// Level of thinking. Short, one of six segments.
+func (msgs Messages) ChatEffortLow() string {
+	return Catalog.Format(msgs.locale, "chatEffortLow", nil)
+}
+
+// ChatEffortMedium says "Medium"
+// in the language the app shows.
+//
+// Level of thinking. Short, one of six segments.
+func ChatEffortMedium() string { return In(i18n.Locale()).ChatEffortMedium() }
+
+// ChatEffortMedium says "Medium"
+// in the language of msgs.
+//
+// Level of thinking. Short, one of six segments.
+func (msgs Messages) ChatEffortMedium() string {
+	return Catalog.Format(msgs.locale, "chatEffortMedium", nil)
+}
+
+// ChatEffortHigh says "High"
+// in the language the app shows.
+//
+// Level of thinking. Short, one of six segments.
+func ChatEffortHigh() string { return In(i18n.Locale()).ChatEffortHigh() }
+
+// ChatEffortHigh says "High"
+// in the language of msgs.
+//
+// Level of thinking. Short, one of six segments.
+func (msgs Messages) ChatEffortHigh() string {
+	return Catalog.Format(msgs.locale, "chatEffortHigh", nil)
+}
+
+// ChatEffortXHigh says "XHigh"
+// in the language the app shows.
+//
+// Level of thinking above high (Claude Code's xhigh). Short, one of six
+// segments.
+func ChatEffortXHigh() string { return In(i18n.Locale()).ChatEffortXHigh() }
+
+// ChatEffortXHigh says "XHigh"
+// in the language of msgs.
+//
+// Level of thinking above high (Claude Code's xhigh). Short, one of six
+// segments.
+func (msgs Messages) ChatEffortXHigh() string {
+	return Catalog.Format(msgs.locale, "chatEffortXHigh", nil)
+}
+
+// ChatEffortMax says "Max"
+// in the language the app shows.
+//
+// Highest level of thinking. Short, one of six segments.
+func ChatEffortMax() string { return In(i18n.Locale()).ChatEffortMax() }
+
+// ChatEffortMax says "Max"
+// in the language of msgs.
+//
+// Highest level of thinking. Short, one of six segments.
+func (msgs Messages) ChatEffortMax() string {
+	return Catalog.Format(msgs.locale, "chatEffortMax", nil)
+}
+
+// ChatUltracode says "Ultracode"
+// in the language the app shows.
+//
+// Claude Code's mode that runs dynamic workflows on every task; a name,
+// usually left as it is.
+func ChatUltracode() string { return In(i18n.Locale()).ChatUltracode() }
+
+// ChatUltracode says "Ultracode"
+// in the language of msgs.
+//
+// Claude Code's mode that runs dynamic workflows on every task; a name,
+// usually left as it is.
+func (msgs Messages) ChatUltracode() string {
+	return Catalog.Format(msgs.locale, "chatUltracode", nil)
+}
+
+// ChatUltracodeNote says "Dynamic workflows on every task, for this session only"
+// in the language the app shows.
+//
+// Small text under the Ultracode switch in Chat's model picker.
+func ChatUltracodeNote() string { return In(i18n.Locale()).ChatUltracodeNote() }
+
+// ChatUltracodeNote says "Dynamic workflows on every task, for this session only"
+// in the language of msgs.
+//
+// Small text under the Ultracode switch in Chat's model picker.
+func (msgs Messages) ChatUltracodeNote() string {
+	return Catalog.Format(msgs.locale, "chatUltracodeNote", nil)
+}
+
+// ChatSendSwitching says "Switching…"
+// in the language the app shows.
+//
+// Chat's status line after the model picker sent its command, till the
+// agent's record shows the result: sending waits, as the agent may ask to
+// confirm.
+func ChatSendSwitching() string { return In(i18n.Locale()).ChatSendSwitching() }
+
+// ChatSendSwitching says "Switching…"
+// in the language of msgs.
+//
+// Chat's status line after the model picker sent its command, till the
+// agent's record shows the result: sending waits, as the agent may ask to
+// confirm.
+func (msgs Messages) ChatSendSwitching() string {
+	return Catalog.Format(msgs.locale, "chatSendSwitching", nil)
+}
+
+// ChatSendSwitchLost says "No result of the switch came. Check the terminal"
+// in the language the app shows.
+//
+// Chat's status line when the model picker's command brought no result and
+// no prompt for a while: sending goes again.
+func ChatSendSwitchLost() string { return In(i18n.Locale()).ChatSendSwitchLost() }
+
+// ChatSendSwitchLost says "No result of the switch came. Check the terminal"
+// in the language of msgs.
+//
+// Chat's status line when the model picker's command brought no result and
+// no prompt for a while: sending goes again.
+func (msgs Messages) ChatSendSwitchLost() string {
+	return Catalog.Format(msgs.locale, "chatSendSwitchLost", nil)
+}
+
 // ChatSend says "Send"
 // in the language the app shows.
 //
