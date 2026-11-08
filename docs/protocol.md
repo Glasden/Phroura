@@ -1318,7 +1318,7 @@ serve 依次做：
 
 | `kind` | 含义 | 字段 |
 |---|---|---|
-| `user` | 用户消息 | `text`；`images`：图片的个数，图片本身不传 |
+| `user` | 用户消息 | `text`；`images`：图片的个数，图片本身不传。Claude 的文字去掉开头那串图片占位 `[Image #N]`，只去 `imagePasteIds` 里的 |
 | `text` | agent 的正文，可以渲染 Markdown | `text`；`fromThinking`：记录里是思考块，适配器判断它是正文（ADR-0023）。内容是改写过的，界面不声称是模型的原话 |
 | `thinking` | 思考 | `text`；`durationMs` |
 | `toolUse` | 工具调用 | `toolId`、`tool`；`summary`：一行摘要，可以空；`text`：输入，纯文本 |

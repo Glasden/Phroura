@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"path"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -333,6 +335,7 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *p
 			Timestamp                 json.RawMessage `json:"timestamp"`
 			Message                   json.RawMessage `json:"message"`
 			Origin                    json.RawMessage `json:"origin"`
+			ImagePasteIDs             json.RawMessage `json:"imagePasteIds"`
 			InterruptedMessageID      string          `json:"interruptedMessageId"`
 			IsMeta                    bool            `json:"isMeta"`
 			IsCompactSummary          bool            `json:"isCompactSummary"`
@@ -353,6 +356,12 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *p
 		text, images, ok := claudeChatUserContent(content, budget, func(r proto.ChatRow) { rows = append(rows, r) })
 		if !ok {
 			return nil, meta, model
+		}
+		if images > 0 {
+			var ids []int
+			if json.Unmarshal(l.ImagePasteIDs, &ids) == nil {
+				text = claudeChatImagePrefix(text, ids)
+			}
 		}
 		if utf8.Valid(content) {
 			model = claudeCommandModel(text)
@@ -654,4 +663,21 @@ func claudeChatTool(b claudeChatBlock) proto.ChatRow {
 	}
 	r.Text = text.String()
 	return r
+}
+
+// Only the leading chips named by this record are image placeholders. A user
+// can write the same text elsewhere without asking us to remove it.
+func claudeChatImagePrefix(text string, ids []int) string {
+	for strings.HasPrefix(text, "[Image #") {
+		number, tail, ok := strings.Cut(text[len("[Image #"):], "]")
+		if !ok || number == "" || strings.ContainsFunc(number, func(r rune) bool { return r < '0' || r > '9' }) {
+			break
+		}
+		id, err := strconv.Atoi(number)
+		if err != nil || !slices.Contains(ids, id) {
+			break
+		}
+		text = strings.TrimPrefix(tail, " ")
+	}
+	return text
 }
