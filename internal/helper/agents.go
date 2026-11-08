@@ -112,8 +112,8 @@ type chatReader interface {
 	agentAdapter
 	// ChatPath checks the agent's transcript layout, without I/O.
 	ChatPath(name string) bool
-	// ChatRows parses one complete line. Core assigns positions and applies limits.
-	ChatRows(line []byte) []proto.ChatRow
+	// ChatRecord parses one complete line. Core assigns positions and applies limits.
+	ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta)
 }
 
 // promptLocator recognizes an agent's prompt from plain screen rows (§6.14).

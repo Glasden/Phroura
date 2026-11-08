@@ -74,7 +74,7 @@ func TestChatProtocolVectors(t *testing.T) {
 		}
 		count++
 	}
-	if count != 17 {
+	if count != 18 {
 		t.Fatalf("got %d vectors, review section coverage", count)
 	}
 }
@@ -279,6 +279,56 @@ func TestChatReadyValidation(t *testing.T) {
 	for _, session := range []string{"", "bad:name", "bad.name", "bad\nname", "bad\x00name", strings.Repeat("字", 257)} {
 		if e := (&ChatReadyParams{Session: session, Agent: AgentClaude}).Validate(); e == nil || e.Code != CodeInvalidParams {
 			t.Fatalf("accepted %q", session)
+		}
+	}
+}
+
+func TestChatMetaOfAndValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name, cwd, branch string
+		valid             bool
+	}{
+		{"normal", "/home/u/proj", "main", true},
+		{"detached", "/", "HEAD", true},
+		{"no repository", "/home/u/项目", "", true},
+		{"limits", "/" + strings.Repeat("x", MaxChatMetaCWDBytes-1), strings.Repeat("b", MaxChatMetaBranchBytes), true},
+		{"empty cwd", "", "main", false},
+		{"relative cwd", "home/u/proj", "main", false},
+		{"unclean cwd", "/home/u/../proj", "main", false},
+		{"trailing slash", "/home/u/", "main", false},
+		{"cwd NUL", "/home/\x00proj", "main", false},
+		{"cwd control", "/home/\nproj", "main", false},
+		{"cwd unicode control", "/home/\u0085proj", "main", false},
+		{"cwd utf8", "/home/" + string([]byte{0xff}), "main", false},
+		{"cwd too long", "/" + strings.Repeat("x", MaxChatMetaCWDBytes), "main", false},
+		{"branch control", "/home/u", "bad\tbranch", false},
+		{"branch NUL", "/home/u", "bad\x00branch", false},
+		{"branch unicode control", "/home/u", "bad\u007fbranch", false},
+		{"branch utf8", "/home/u", string([]byte{0xff}), false},
+		{"branch too long", "/home/u", strings.Repeat("b", MaxChatMetaBranchBytes+1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			meta, ok := ChatMetaOf(tc.cwd, tc.branch)
+			if ok != tc.valid || ok && meta != (ChatMeta{CWD: tc.cwd, Branch: tc.branch}) || !ok && meta != (ChatMeta{}) {
+				t.Fatal("unexpected metadata validation result")
+			}
+			p := ChatRowsParams{SubscriptionID: "cs_meta", Rows: []ChatRow{}, Meta: &ChatMeta{CWD: tc.cwd, Branch: tc.branch}}
+			if err := p.Validate(); tc.valid && err != nil || !tc.valid && (err == nil || err.Code != CodeInvalidParams) {
+				t.Fatal("unexpected event validation result", err)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		reset, ended bool
+		file         string
+		valid        bool
+	}{
+		{false, false, "", true}, {true, false, "1:2", true},
+		{true, false, "", false}, {false, true, "", false}, {true, true, "1:2", false},
+	} {
+		p := ChatRowsParams{SubscriptionID: "cs_meta", Reset: tc.reset, Ended: tc.ended, File: tc.file, Rows: []ChatRow{}, Meta: &ChatMeta{CWD: "/home/u"}}
+		if err := p.Validate(); tc.valid && err != nil || !tc.valid && (err == nil || err.Code != CodeInvalidParams) {
+			t.Fatal("unexpected reset/ended metadata validation", err)
 		}
 	}
 }

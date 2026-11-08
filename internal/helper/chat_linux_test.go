@@ -665,3 +665,104 @@ func TestChatClosedIDWaitsForWorker(t *testing.T) {
 		})
 	}
 }
+
+func chatMetaTestLine(kind, text, cwd, branch string) string {
+	record := map[string]any{"type": kind, "cwd": cwd, "message": map[string]any{"content": text}}
+	if branch != "" {
+		record["gitBranch"] = branch
+	}
+	if kind == "attachment" {
+		record["attachment"] = map[string]any{"type": "other"}
+	}
+	b, _ := json.Marshal(record)
+	return string(b) + "\n"
+}
+
+func TestChatSubscriptionMeta(t *testing.T) {
+	line := chatMetaTestLine
+	sidechain := `{"type":"user","isSidechain":true,"cwd":"/other","gitBranch":"ignored","message":{"content":"hidden"}}` + "\n"
+	name := chatTestFile(t, line("user", "old", "/old", "old")+line("user", "last", "/home/u/proj", "main")+line("attachment", "", "/home/u/proj", "latest")+sidechain)
+	p := newServePeer(t, testMethodEnv(t))
+	p.hello(t)
+	first := chatSubscribeTest(t, p, name, 1)
+	if !first.Reset || len(first.Rows) != 1 || first.Rows[0].Text != "last" || first.Meta == nil || *first.Meta != (proto.ChatMeta{CWD: "/home/u/proj", Branch: "latest"}) {
+		t.Fatal("reset must use the latest scanned metadata", first)
+	}
+	previous := first.End
+	check := func(rows int, want *proto.ChatMeta) proto.ChatRowsParams {
+		t.Helper()
+		event := chatEvent(t, p)
+		if event.Reset || event.Ended || event.Start != previous || event.End <= event.Start || len(event.Rows) != rows || !reflect.DeepEqual(event.Meta, want) {
+			t.Fatal("unexpected incremental metadata or cursor", event)
+		}
+		previous = event.End
+		return event
+	}
+	chatAppend(t, name, line("user", "same metadata", "/home/u/proj", "latest"))
+	check(1, nil)
+	chatAppend(t, name, line("attachment", "", "/home/u/proj", "latest")+line("attachment", "", "relative", "bad")+sidechain)
+	chatNoEvent(t, p)
+	chatAppend(t, name, line("user", "changed branch", "/home/u/proj", "HEAD"))
+	check(1, &proto.ChatMeta{CWD: "/home/u/proj", Branch: "HEAD"})
+	chatAppend(t, name, line("attachment", "", "/home/u/outside", ""))
+	check(0, &proto.ChatMeta{CWD: "/home/u/outside"})
+	chatAppend(t, name, line("attachment", "", "/home/u/outside", ""))
+	chatNoEvent(t, p)
+	chatAppend(t, name, chatUserLine("no metadata"))
+	check(1, nil)
+
+	// History uses the same backward reader, but its wire result has no metadata.
+	var history map[string]json.RawMessage
+	if err := p.call(proto.MethodChatHistory, proto.ChatHistoryParams{SubscriptionID: "cs_test", Before: previous}, &history); err != nil {
+		t.Fatal(err)
+	}
+	if history["meta"] != nil {
+		t.Fatal("history leaked metadata")
+	}
+	if err := os.Remove(name); err != nil {
+		t.Fatal(err)
+	}
+	ended := chatEvent(t, p)
+	if !ended.Ended || ended.Meta != nil || ended.Start != previous || ended.End != previous {
+		t.Fatal("ended must not carry metadata", ended)
+	}
+}
+
+func TestChatResetMetaScanRange(t *testing.T) {
+	for _, tc := range []struct {
+		name, content string
+		meta          *proto.ChatMeta
+	}{
+		{"empty", "", nil},
+		{"no metadata in range", chatMetaTestLine("user", "outside range", "/old", "old") + chatUserLine("last"), nil},
+		{"skip invalid metadata", chatMetaTestLine("user", "last", "/home/u/proj", "main") + chatMetaTestLine("attachment", "", "relative", "bad"), &proto.ChatMeta{CWD: "/home/u/proj", Branch: "main"}},
+		{"metadata without rows", chatMetaTestLine("attachment", "", "/home/u/proj", "HEAD"), &proto.ChatMeta{CWD: "/home/u/proj", Branch: "HEAD"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			name := chatTestFile(t, tc.content)
+			p := newServePeer(t, testMethodEnv(t))
+			p.hello(t)
+			event := chatSubscribeTest(t, p, name, 1)
+			if !event.Reset || event.File == "" || !reflect.DeepEqual(event.Meta, tc.meta) {
+				t.Fatal("reset metadata exceeded its scan range", event)
+			}
+		})
+	}
+}
+
+func TestChatPendingRecordMeta(t *testing.T) {
+	name := chatTestFile(t, "")
+	p := newServePeer(t, testMethodEnv(t))
+	p.hello(t)
+	first := chatSubscribeTest(t, p, name, 1)
+	previous := first.End
+	large := strings.Repeat("x", chatBatchTargetBytes)
+	chatAppend(t, name, chatMetaTestLine("user", large, "/home/u/proj", "main")+chatMetaTestLine("user", large, "/home/u/worktree", "feature")+chatMetaTestLine("user", large, "/home/u/worktree", "feature"))
+	for _, want := range []*proto.ChatMeta{{CWD: "/home/u/proj", Branch: "main"}, {CWD: "/home/u/worktree", Branch: "feature"}, nil} {
+		event := chatEvent(t, p)
+		if event.Start != previous || event.End <= previous || len(event.Rows) != 1 || !reflect.DeepEqual(event.Meta, want) {
+			t.Fatal("pending record metadata assigned to the wrong batch", event)
+		}
+		previous = event.End
+	}
+}

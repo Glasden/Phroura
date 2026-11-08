@@ -1286,8 +1286,10 @@ serve 依次做：
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "reset": true, "file": "2049:1837", "start": 31024, "end": 48213, "rows": []}}
 // 之后的 start 等于上一条的 end
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 48213, "end": 49007, "rows": []}}
+// 只改变会话信息、没有显示行时也发事件
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 49007, "end": 49500, "rows": [], "meta": {"cwd": "/home/u/proj", "branch": "main"}}}
 // 记录文件没了、被换掉或变短，订阅随之结束
-{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 49007, "end": 49007, "rows": [], "ended": true}}
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 49500, "end": 49500, "rows": [], "ended": true}}
 // 记录文件还不存在（新会话在第一条消息之前）：不带 file 的 reset，文件出现后再发一条带 file 的
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_3", "reset": true, "start": 0, "end": 0, "rows": []}}
 
@@ -1338,7 +1340,11 @@ serve 依次做：
 - 文件还不存在：给没给 `after` 都先发一条不带 `file` 的 `reset`，`start`、`end` 为 0，`rows` 为空（不带 `file` 的 `reset` 只能是这样）。之后每 250 ms 看一次，文件出现后按 `path` 的规则打开，发一条带 `file` 的 `reset`，从这里往下照常；打开时不满足规则就发 `ended`。一直不出现就一直等，直到 `chat.unsubscribe`。终端不从不带 `file` 的 `reset` 续：下次订阅不给 `after`。
 - 给了 `after`：文件还是 `file` 那一个、`after` 不超过文件大小且正好是行首时，直接从 `after` 续，不发 `reset`，有新内容才发事件。否则当作没给，发 `reset`。
 - `file` 是文件的身份（设备号和 inode），对终端不透明，只用来原样传回。
-- 只处理以 `\n` 结尾的完整行。没写完的行留到下次，`end` 不越过它。不产生行的记录也计入位置，只是不单独为它们发事件，所以重连时可能重新扫描一小段。
+- 只处理以 `\n` 结尾的完整行。没写完的行留到下次，`end` 不越过它。不产生行的记录也计入位置；没有改变 `meta` 时不单独发事件，所以重连时可能重新扫描一小段。
+- 可选的 `meta` 是到 `end` 为止最后一条带会话信息的记录给出的值：跳过 `isSidechain` 为真的记录，顶层 `cwd` 必须是干净的绝对路径（`path.IsAbs(p)` 且 `path.Clean(p) == p`）、合法 UTF-8，不含 NUL 和控制字符，最长 4096 字节；不合法的记录当作不带会话信息。
+- `meta.branch` 原样取该记录的 `gitBranch`，分离头指针时为 `HEAD`；没有该字段或为空字符串时省略，表示不在 git 仓库里。含控制字符、不是合法 UTF-8 或超过 256 字节时，整条记录当作不带会话信息。`cwd` 和 `branch` 总是来自同一条记录。
+- 带 `file` 的 `reset` 取本次向后扫描范围里最新的 `meta`，范围里没有则省略，表示不知道。之后只在和这个订阅上一次发出的值不同时带 `meta`，省略表示没变；只改变 `meta` 的记录也可以发 `rows` 为空、`start < end` 的事件，`start` 仍等于上一条事件的 `end`。
+- 不带 `file` 的 `reset`、`ended` 事件和 `chat.history` 结果不带 `meta`。会话信息和其他字段一样是不可信文本，终端显示前要清洗；这是新增可选字段，不升协议版本。
 - `end` 之前的内容已经发完。重连时用收到的最后一个 `end` 作为 `after`。
 - `path` 指向了别的文件、文件被删、变短或读出错时，发一条 `ended: true` 的事件，订阅结束，ID 失效。终端可以不带 `after` 重新订阅，可以用同一个 ID。
 - result 回 `{}`，所有内容都走事件，同一个订阅的事件严格按序。终端在调用之前就登记 ID，不存在事件抢在 result 之前到达的问题。

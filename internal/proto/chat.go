@@ -3,35 +3,39 @@ package proto
 import (
 	"path"
 	"regexp"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Chat limits and row classifications are shared by both ends (§6.13).
 const (
-	ChatKindUser          = "user"
-	ChatKindText          = "text"
-	ChatKindThinking      = "thinking"
-	ChatKindToolUse       = "toolUse"
-	ChatKindToolResult    = "toolResult"
-	ChatKindNotice        = "notice"
-	ChatNoticeInterrupted = "interrupted"
-	ChatNoticeAPIError    = "apiError"
-	ChatNoticeCompacted   = "compacted"
-	ChatNoticeCommand     = "command"
-	ChatNoticeTask        = "task"
-	ChatNoticeTurnEnd     = "turnEnd"
-	ChatNoticeInfo        = "info"
-	ChatNoticeSkipped     = "skipped"
-	DefaultChatRows       = 200
-	MaxChatRows           = 1000
-	MaxChatTextBytes      = 256 << 10
-	MaxChatRowBytes       = 384 << 10
-	MaxChatRowsBytes      = 768 << 10
-	MaxChatLineBytes      = 16 << 20
-	MaxChatLineBlocks     = 1024
-	MaxChatScanBytes      = 8 << 20
-	MaxChatSubscriptions  = 16
-	MaxChatToolBytes      = 128
-	MaxChatSummaryChars   = 200
+	ChatKindUser           = "user"
+	ChatKindText           = "text"
+	ChatKindThinking       = "thinking"
+	ChatKindToolUse        = "toolUse"
+	ChatKindToolResult     = "toolResult"
+	ChatKindNotice         = "notice"
+	ChatNoticeInterrupted  = "interrupted"
+	ChatNoticeAPIError     = "apiError"
+	ChatNoticeCompacted    = "compacted"
+	ChatNoticeCommand      = "command"
+	ChatNoticeTask         = "task"
+	ChatNoticeTurnEnd      = "turnEnd"
+	ChatNoticeInfo         = "info"
+	ChatNoticeSkipped      = "skipped"
+	DefaultChatRows        = 200
+	MaxChatRows            = 1000
+	MaxChatTextBytes       = 256 << 10
+	MaxChatRowBytes        = 384 << 10
+	MaxChatRowsBytes       = 768 << 10
+	MaxChatLineBytes       = 16 << 20
+	MaxChatLineBlocks      = 1024
+	MaxChatScanBytes       = 8 << 20
+	MaxChatSubscriptions   = 16
+	MaxChatToolBytes       = 128
+	MaxChatSummaryChars    = 200
+	MaxChatMetaCWDBytes    = 4096
+	MaxChatMetaBranchBytes = 256
 )
 
 var chatID = regexp.MustCompile(`^cs_[0-9A-Za-z_-]{1,64}$`)
@@ -93,6 +97,32 @@ type ChatHistoryResult struct {
 	Start int64     `json:"start"`
 	Rows  []ChatRow `json:"rows"`
 }
+
+// ChatMeta is what the last record up to an event's end says of the session (§6.13).
+type ChatMeta struct {
+	CWD    string `json:"cwd"`
+	Branch string `json:"branch,omitempty"`
+}
+
+// ChatMetaOf validates session metadata without changing its text (§6.13).
+func ChatMetaOf(cwd, branch string) (ChatMeta, bool) {
+	validText := func(s string, limit int) bool {
+		if len(s) > limit || !utf8.ValidString(s) {
+			return false
+		}
+		for _, r := range s {
+			if unicode.IsControl(r) {
+				return false
+			}
+		}
+		return true
+	}
+	if !path.IsAbs(cwd) || path.Clean(cwd) != cwd || !validText(cwd, MaxChatMetaCWDBytes) || !validText(branch, MaxChatMetaBranchBytes) {
+		return ChatMeta{}, false
+	}
+	return ChatMeta{CWD: cwd, Branch: branch}, true
+}
+
 type ChatRowsParams struct {
 	SubscriptionID string    `json:"subscriptionId"`
 	Reset          bool      `json:"reset,omitempty"`
@@ -101,6 +131,7 @@ type ChatRowsParams struct {
 	End            int64     `json:"end"`
 	Rows           []ChatRow `json:"rows"`
 	Ended          bool      `json:"ended,omitempty"`
+	Meta           *ChatMeta `json:"meta,omitempty"`
 }
 type ChatRow struct {
 	Offset       int64    `json:"offset"`
@@ -122,6 +153,11 @@ type ChatRow struct {
 // Validate: a reset without a file says that the record isn't there yet, and holds
 // nothing (§6.13).
 func (p *ChatRowsParams) Validate() *Error {
+	if p.Meta != nil {
+		if _, ok := ChatMetaOf(p.Meta.CWD, p.Meta.Branch); !ok || p.Reset && p.File == "" || p.Ended {
+			return Errorf(CodeInvalidParams, "invalid chat rows metadata")
+		}
+	}
 	if !chatID.MatchString(p.SubscriptionID) || p.Rows == nil || p.Start < 0 || p.End < p.Start ||
 		p.Reset && p.File == "" && (p.Start != 0 || p.End != 0 || len(p.Rows) != 0) {
 		return Errorf(CodeInvalidParams, "invalid chat rows parameters")

@@ -106,6 +106,12 @@ type ChatPane struct {
 	More, Paging bool
 	// Activity is when something last came from the agent, for the status line.
 	Activity time.Time
+	// Dir is where the agent works, a clean absolute path on the server, and Branch
+	// the git branch there, "" outside a repository or while not known: what its
+	// record says last (protocol §6.13), else the session's directory with no branch.
+	// Both come from the agent, untrusted. Home is the server's home, for Dir to show
+	// from "~".
+	Dir, Branch, Home string
 	// Prompt is the agent's prompt on the screen, while the session waits.
 	Prompt ChatPrompt
 	// Draft is what the user is writing to the agent. The view edits it; the app

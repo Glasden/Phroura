@@ -432,6 +432,52 @@ func TestChatEndedStartsOver(t *testing.T) {
 	}
 }
 
+// TestChatSaysWhereTheAgentWorks: the line under the box shows what the record says last
+// of the session (protocol §6.13), an event with no meta leaving it as it was, and till
+// the record says anything, the session's directory with no branch.
+func TestChatSaysWhereTheAgentWorks(t *testing.T) {
+	h := chatApp(t)
+	pane := h.shown(t)
+	cs := h.a.chats["one"]
+	// What the hooks said of the session, as the harness's snapshot has no row to keep it.
+	hooked := func() {
+		h.a.statuses["one"] = agentStatus{state: proto.StateRunning, cwd: "/home/u/hook"}
+		h.a.chatWhere("one", cs)
+	}
+	hooked()
+	if pane.Dir != "/home/u/hook" || pane.Branch != "" {
+		t.Fatalf("before the record says: %q on %q", pane.Dir, pane.Branch)
+	}
+	id := h.f.subscribes()[0].SubscriptionID
+	// Only the session's facts changed: no rows, and they still count.
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Start: 300, End: 350, Rows: []proto.ChatRow{},
+		Meta: &proto.ChatMeta{CWD: "/home/u/proj", Branch: "main"}})
+	until(t, h.p.drain, func() bool { return pane.Branch == "main" })
+	if pane.Dir != "/home/u/proj" || len(pane.Items()) != 2 {
+		t.Fatalf("after meta: %q, %q", pane.Dir, chatTexts(pane))
+	}
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Start: 350, End: 400,
+		Rows: []proto.ChatRow{{Offset: 350, Kind: proto.ChatKindText, Text: "more"}}})
+	until(t, h.p.drain, func() bool { return len(pane.Items()) == 3 })
+	if pane.Dir != "/home/u/proj" || pane.Branch != "main" {
+		t.Fatalf("no meta changed it: %q on %q", pane.Dir, pane.Branch)
+	}
+	// Out of the repository.
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Start: 400, End: 450, Rows: []proto.ChatRow{},
+		Meta: &proto.ChatMeta{CWD: "/tmp"}})
+	until(t, h.p.drain, func() bool { return pane.Dir == "/tmp" })
+	if pane.Branch != "" {
+		t.Fatalf("a branch outside a repository: %q", pane.Branch)
+	}
+	// A reset that says nothing: not known, back to the session's directory.
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Reset: true, File: "1:2", Start: 0, End: 450, Rows: []proto.ChatRow{}})
+	until(t, h.p.drain, func() bool { return cs.meta == nil })
+	hooked()
+	if pane.Dir != "/home/u/hook" || pane.Branch != "" || pane.Home != h.a.serverHome {
+		t.Fatalf("after the reset: %q on %q, home %q", pane.Dir, pane.Branch, pane.Home)
+	}
+}
+
 // TestChatGapStartsOver: rows after a gap would leave some out with nothing to say so.
 func TestChatGapStartsOver(t *testing.T) {
 	h := chatApp(t)

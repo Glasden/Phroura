@@ -47,6 +47,9 @@ type chatState struct {
 	prompt chatPromptState
 	// send is the user's sending from the Chat (chatsend.go).
 	send chatSendState
+	// meta is what the record last said of the session, nil while not known
+	// (protocol §6.13): where the agent works and the git branch there.
+	meta *proto.ChatMeta
 }
 
 // chatIDPrefix is the start of a subscription's ID (protocol §6.13).
@@ -154,7 +157,7 @@ func (a *App) newChat(name, kind, file string) *chatState {
 func (a *App) chatForget(cs *chatState) {
 	cs.generation++
 	cs.known, cs.file, cs.start, cs.end = false, "", 0, 0
-	cs.wait = 0
+	cs.wait, cs.meta = 0, nil
 	a.chatStopRetry(cs)
 	// What was sent to the record before is not this one's to wait for.
 	a.chatSendForget(cs)
@@ -311,9 +314,22 @@ func (a *App) syncChats() {
 		if shows {
 			a.chatResize(name)
 		}
+		a.chatWhere(name, cs)
 		a.chatPromptSync(c, name, cs, shows && ready)
 		a.chatSendSync(name, cs)
 	}
+}
+
+// chatWhere says under a Chat's box where its agent works: as the record says last,
+// with the git branch there, else the session's directory with no branch, which goes
+// by the same hooks the record would and is all a record not there yet leaves.
+func (a *App) chatWhere(name string, cs *chatState) {
+	cs.pane.Home = a.serverHome
+	if cs.meta != nil {
+		cs.pane.Dir, cs.pane.Branch = cs.meta.CWD, cs.meta.Branch
+		return
+	}
+	cs.pane.Dir, cs.pane.Branch = a.sessionWorkDir(name), ""
 }
 
 // chatResize tells the PTY behind a Chat the size of its pane: the agent lays out for
@@ -413,6 +429,8 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		// Without a file the record isn't there yet, and there is nothing to go on from:
 		// the next subscription starts over.
 		cs.known, cs.file, cs.start, cs.end, cs.wait = p.File != "", p.File, p.Start, p.End, 0
+		// What the rows before said of the session goes with them: none here is not known.
+		cs.meta = p.Meta
 		cs.pane.Reset(p.Rows)
 		cs.pane.Phase, cs.pane.More, cs.pane.Paging = view.ChatLive, p.Start > 0, false
 	case !cs.known || p.Start != cs.end:
@@ -422,6 +440,9 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		cs.known = false
 	default:
 		cs.end, cs.wait = p.End, 0
+		if p.Meta != nil {
+			cs.meta = p.Meta
+		}
 		cs.pane.Phase = view.ChatLive
 		cs.pane.Append(p.Rows)
 		if len(p.Rows) > 0 {

@@ -450,3 +450,69 @@ func TestClaudeChatBoundedToolInput(t *testing.T) {
 		t.Fatalf("tool input allocated %d", after.TotalAlloc-before.TotalAlloc)
 	}
 }
+
+func TestClaudeChatRecordMeta(t *testing.T) {
+	f, err := os.Open("testdata/chat/claude.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	seen := map[string]bool{}
+	scan := bufio.NewScanner(f)
+	scan.Buffer(make([]byte, 4096), proto.MaxChatLineBytes)
+	for scan.Scan() {
+		var record struct{ Type, CWD string }
+		if err := json.Unmarshal(scan.Bytes(), &record); err != nil {
+			t.Fatal(err)
+		}
+		if record.CWD == "" {
+			continue
+		}
+		_, meta := (claudeAgent{}).ChatRecord(scan.Bytes())
+		if meta == nil || *meta != (proto.ChatMeta{CWD: "/home/u/proj", Branch: "main"}) {
+			t.Fatalf("missing fixture metadata for %s", record.Type)
+		}
+		seen[record.Type] = true
+	}
+	if err := scan.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"user", "assistant", "attachment"} {
+		if !seen[kind] {
+			t.Fatalf("missing %s fixture coverage", kind)
+		}
+	}
+
+	for _, tc := range []struct {
+		name, fields, branch string
+		valid, sidechain     bool
+	}{
+		{"normal", `"cwd":"/home/u/proj","gitBranch":"main"`, "main", true, false},
+		{"detached", `"cwd":"/home/u/proj","gitBranch":"HEAD"`, "HEAD", true, false},
+		{"no branch", `"cwd":"/home/u/proj"`, "", true, false},
+		{"empty branch", `"cwd":"/home/u/proj","gitBranch":""`, "", true, false},
+		{"sidechain", `"cwd":"/home/u/proj","gitBranch":"main","isSidechain":true`, "", false, true},
+		{"no cwd", `"gitBranch":"main"`, "", false, false},
+		{"relative cwd", `"cwd":"relative","gitBranch":"main"`, "", false, false},
+		{"unclean cwd", `"cwd":"/home/../proj","gitBranch":"main"`, "", false, false},
+		{"cwd control", `"cwd":"/home/u/\nproj","gitBranch":"main"`, "", false, false},
+		{"cwd utf8", `"cwd":"/home/u/` + string([]byte{0xff}) + `","gitBranch":"main"`, "", false, false},
+		{"cwd wrong type", `"cwd":42,"gitBranch":"main"`, "", false, false},
+		{"branch control", `"cwd":"/home/u/proj","gitBranch":"bad\nbranch"`, "", false, false},
+		{"branch too long", `"cwd":"/home/u/proj","gitBranch":"` + strings.Repeat("x", proto.MaxChatMetaBranchBytes+1) + `"`, "", false, false},
+		{"branch utf8", `"cwd":"/home/u/proj","gitBranch":"` + string([]byte{0xff}) + `"`, "", false, false},
+		{"branch wrong type", `"cwd":"/home/u/proj","gitBranch":42`, "", false, false},
+		{"branch null", `"cwd":"/home/u/proj","gitBranch":null`, "", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			line := `{"type":"user","message":{"content":"hello"},` + tc.fields + `}`
+			rows, meta := (claudeAgent{}).ChatRecord([]byte(line))
+			if tc.sidechain && len(rows) != 0 || !tc.sidechain && len(rows) != 1 {
+				t.Fatal("metadata changed row parsing")
+			}
+			if (meta != nil) != tc.valid || meta != nil && *meta != (proto.ChatMeta{CWD: "/home/u/proj", Branch: tc.branch}) {
+				t.Fatal("unexpected metadata")
+			}
+		})
+	}
+}
