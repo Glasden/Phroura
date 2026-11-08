@@ -26,6 +26,7 @@ const (
 	DefaultChatRows        = 200
 	MaxChatRows            = 1000
 	MaxChatTextBytes       = 256 << 10
+	MaxChatPatchBytes      = 64 << 10
 	MaxChatRowBytes        = 384 << 10
 	MaxChatRowsBytes       = 768 << 10
 	MaxChatLineBytes       = 16 << 20
@@ -179,6 +180,11 @@ type ChatRow struct {
 	ToolID       string   `json:"toolId,omitempty"`
 	Tool         string   `json:"tool,omitempty"`
 	Summary      string   `json:"summary,omitempty"`
+	Title        string   `json:"title,omitempty"`
+	Bytes        *int     `json:"bytes,omitempty"`
+	Added        *int     `json:"added,omitempty"`
+	Removed      *int     `json:"removed,omitempty"`
+	Patch        string   `json:"patch,omitempty"`
 	Error        bool     `json:"error,omitempty"`
 	Notice       string   `json:"notice,omitempty"`
 	Truncated    bool     `json:"truncated,omitempty"`

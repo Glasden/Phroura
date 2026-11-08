@@ -1311,8 +1311,10 @@ serve 依次做：
 {"offset": 31024, "at": "2026-11-07T10:33:25.373Z", "kind": "user", "text": "跑一下测试", "images": 1}
 {"offset": 31890, "at": "2026-11-07T10:33:47.170Z", "kind": "thinking", "text": "…", "durationMs": 21797}
 {"offset": 33012, "at": "2026-11-07T10:33:47.186Z", "kind": "text", "text": "先看失败的用例。", "fromThinking": true}
-{"offset": 33500, "at": "2026-11-07T10:33:48.002Z", "kind": "toolUse", "toolId": "toolu_01", "tool": "Bash", "summary": "go test ./...", "text": "go test ./..."}
+{"offset": 33500, "at": "2026-11-07T10:33:48.002Z", "kind": "toolUse", "toolId": "toolu_01", "tool": "Bash", "title": "Run the test suite", "summary": "go test ./...", "text": "go test ./..."}
 {"offset": 41200, "at": "2026-11-07T10:33:59.410Z", "kind": "toolResult", "toolId": "toolu_01", "text": "FAIL …", "error": true, "truncated": true}
+{"offset": 42000, "kind": "toolUse", "toolId": "toolu_02", "tool": "Write", "summary": "src/app.go", "text": "file_path: src/app.go\ncontent: package app\n", "bytes": 12}
+{"offset": 43000, "kind": "toolResult", "toolId": "toolu_02", "text": "File created", "added": 1, "removed": 0, "patch": "@@ -0,0 +1,1 @@\n+package app"}
 {"offset": 47800, "index": 1, "kind": "notice", "notice": "interrupted"}
 ```
 
@@ -1321,11 +1323,13 @@ serve 依次做：
 | `user` | 用户消息 | `text`；`images`：图片的个数，图片本身不传。Claude 的文字去掉开头那串图片占位 `[Image #N]`，只去 `imagePasteIds` 里的 |
 | `text` | agent 的正文，可以渲染 Markdown | `text`；`fromThinking`：记录里是思考块，适配器判断它是正文（ADR-0023）。内容是改写过的，界面不声称是模型的原话 |
 | `thinking` | 思考 | `text`；`durationMs` |
-| `toolUse` | 工具调用 | `toolId`、`tool`；`summary`：一行摘要，可以空；`text`：输入，纯文本 |
-| `toolResult` | 工具结果，按 `toolId` 和调用配对 | `toolId`；`text`：输出，可以空；`error` |
+| `toolUse` | 工具调用 | `toolId`、`tool`；`summary`：一行摘要，可以空；`text`：输入，纯文本，Bash 只放命令；可选的 `title` 取任意工具 `input.description` 的非空字符串，和 `summary` 一样取第一个非空行、折叠空白，最多 200 个 rune，空或不是字符串时省略；可选的 `bytes` 只给 Write，是 `input.content` 字符串截断前的字节数，空内容为 0，没有字符串内容时省略 |
+| `toolResult` | 工具结果，按 `toolId` 和调用配对 | `toolId`；`text`：输出，可以空；`error`；可选的 `added`、`removed` 和 `patch` 只在用户记录恰好一个 `tool_result` 块时取顶层 `toolUseResult`，多个或无法确认数量时都省略；没有对象或没有数组 `structuredPatch` 时都省略。`added`、`removed` 总是一起给，统计所有 hunk 的 `lines` 字符串里以 `+`、`-` 开头的行；空数组且 `type` 为 `create` 时，按字符串 `content` 的 `\n` 分行（结尾换行不多算，空内容为 0），`added` 为行数、`removed` 为 0，没有字符串内容时都省略。`patch` 是统一差异正文，无 `---`/`+++` 文件头：每个 hunk 为 `@@ -oldStart,oldLines +newStart,newLines @@`，后接原样的 `lines`，用 `\n` 连接；新建文件是 `@@ -0,0 +1,N @@`，每行内容前加 `+`。hunk 字段缺失或类型不对时省略 `patch`，行数按能数的数；正文超过 64 KiB 时省略 `patch`，只保留行数；`patch` 总是完整的，和 `truncated` 无关 |
 | `notice` | 提示 | `notice`：`interrupted`（用户中断）、`apiError`、`compacted`（上下文被压缩）、`command`（本地命令的输出）、`task`（后台任务的通知）、`turnEnd`（回合结束，带 `durationMs`）、`info`、`skipped`（这一行太大，没有解析）；`text` 可选 |
 
 共有字段：`offset` 是产生这一条的记录行在文件里的字节位置；`index` 是同一行产生多条时的序号，从 0 开始，为 0 时省略，`offset` 和 `index` 合起来是这一条的身份；`at` 取自记录行，可选；`truncated` 表示 `text` 被截断，或者这一记录行后面的条目被丢掉了。新增 `kind`、`notice` 和字段不升版本，终端跳过不认识的。所有文字都来自 agent 和它读到的内容，是不可信文本。
+
+**Claude 的工具字段来源**（2.1.319）：`title`、`bytes` 来自 assistant 的 `tool_use.input`；增删行数和差异来自 user 记录顶层的 `toolUseResult`。Edit 的结果带 `structuredPatch`，Write 的结果带 `type`（`create` 或 `update`）、`structuredPatch` 和 `content`；Bash 等任意工具的 `input` 可以带 `description`。这些是没有文档的记录格式，Claude Code 升级后要回归；只解码用到的字段，不读取 `originalFile`，只在新建文件时解码结果的 `content`。
 
 **配对。** 调用和结果可能隔很远，往前翻历史时还可能先拿到结果。serve 逐行解析、不做配对，由终端按 `toolId` 合并。
 
@@ -1377,7 +1381,7 @@ serve 依次做：
 
 **上限。**
 
-- 单条的 `text` 最多 256 KiB，单条编码后最多 384 KiB，超出就从尾部截断并设 `truncated`。保留开头，看全文回终端。
+- 单条的 `text` 最多 256 KiB，单条编码后最多 384 KiB，所有新字段都计入；带 `patch` 时若编码超限先丢掉整个 `patch`（保留行数），仍超限则从 `text` 尾部截断并设 `truncated`。保留开头，看全文回终端。
 - 一条事件或 `chat.history` 结果里的 `rows` 编码后最多 768 KiB，所以不会超过 §4.1 的 1 MiB。同一记录行的多条不拆开，放不下时留前面的，并给最后一条设 `truncated`。
 - 同一记录行最多处理 1024 个块，多的丢弃，给最后一条设 `truncated`。
 - 超过 16 MiB 的记录行不解析，产生一条 `notice: "skipped"`，位置照常前进。

@@ -193,6 +193,231 @@ func TestClaudeChatTools(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeChatToolTitles(t *testing.T) {
+	for _, tool := range []string{"Bash", "Monitor", "Write", "Other"} {
+		for _, tc := range []struct {
+			name, description, want string
+		}{
+			{"multiline", `"\n \t\n  Create\t repository  structure \nignored"`, "Create repository structure"},
+			{"long", `"` + strings.Repeat("中", proto.MaxChatSummaryChars+1) + `"`, strings.Repeat("中", proto.MaxChatSummaryChars)},
+			{"non string", `42`, ""},
+			{"object", `{"text":"ignored"}`, ""},
+			{"null", `null`, ""},
+			{"empty", `""`, ""},
+			{"blank", `" \t\n "`, ""},
+		} {
+			t.Run(tool+"/"+tc.name, func(t *testing.T) {
+				// Keep description after command to cover the old Bash early return.
+				raw := `{"command":"mkdir -p src","description":` + tc.description + `}`
+				row := claudeChatTool(claudeChatBlock{Name: tool, Input: json.RawMessage(raw)})
+				if row.Title != tc.want || tool == "Bash" && row.Text != "mkdir -p src" {
+					t.Fatalf("title=%q, text=%q", row.Title, row.Text)
+				}
+			})
+		}
+	}
+	row := claudeChatTool(claudeChatBlock{Name: "Bash", Input: json.RawMessage(`{"description":"Run tests","command":"go test"}`)})
+	if row.Title != "Run tests" || row.Text != "go test" {
+		t.Fatal(row)
+	}
+}
+
+func TestClaudeChatWriteBytes(t *testing.T) {
+	for _, tc := range []struct {
+		name, content string
+		want          *int
+	}{
+		{"empty", `""`, new(0)},
+		{"utf8", `"你好\n"`, new(7)},
+		{"missing", ``, nil},
+		{"null", `null`, nil},
+		{"wrong type", `[]`, nil},
+		{"large", `"` + strings.Repeat("x", proto.MaxChatTextBytes+1) + `"`, new(proto.MaxChatTextBytes + 1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := `{"file_path":"src/app.go"`
+			if tc.content != "" {
+				raw += `,"content":` + tc.content
+			}
+			raw += `,"description":"Write a file"}`
+			for _, tool := range []string{"Write", "Edit"} {
+				row := claudeChatTool(claudeChatBlock{Name: tool, Input: json.RawMessage(raw)})
+				want := tc.want
+				if tool != "Write" {
+					want = nil
+				}
+				if !reflect.DeepEqual(row.Bytes, want) || row.Title != "Write a file" {
+					t.Fatalf("tool=%s bytes=%v title=%q", tool, row.Bytes, row.Title)
+				}
+				if tc.name == "large" && (!row.Truncated || len(row.Text) > proto.MaxChatTextBytes) {
+					t.Fatal("large tool input was not bounded")
+				}
+			}
+		})
+	}
+}
+
+func TestClaudeChatResultPatches(t *testing.T) {
+	const hunk = `{"oldStart":2,"oldLines":2,"newStart":2,"newLines":3,"lines":[" context","-before","+after","+extra"]}`
+	const body = "@@ -2,2 +2,3 @@\n context\n-before\n+after\n+extra"
+	large := `{"structuredPatch":[{"oldStart":1,"oldLines":0,"newStart":1,"newLines":1,"lines":["+` + strings.Repeat("x", proto.MaxChatPatchBytes) + `"]}]}`
+	for _, tc := range []struct {
+		name, result, patch string
+		added, removed      int
+		present             bool
+	}{
+		{"hunk", `{"structuredPatch":[` + hunk + `]}`, body, 2, 1, true},
+		{"multiple hunks", `{"structuredPatch":[` + hunk + `,` + hunk + `]}`, body + "\n" + body, 4, 2, true},
+		{"create", `{"type":"create","content":"one\ntwo","structuredPatch":[]}`, "@@ -0,0 +1,2 @@\n+one\n+two", 2, 0, true},
+		{"create final newline", `{"type":"create","content":"one\ntwo\n","structuredPatch":[]}`, "@@ -0,0 +1,2 @@\n+one\n+two", 2, 0, true},
+		{"create empty", `{"type":"create","content":"","structuredPatch":[]}`, "@@ -0,0 +1,0 @@", 0, 0, true},
+		{"create blank line", `{"type":"create","content":"\n","structuredPatch":[]}`, "@@ -0,0 +1,1 @@\n+", 1, 0, true},
+		{"create trailing blank", `{"type":"create","content":"one\n\n","structuredPatch":[]}`, "@@ -0,0 +1,2 @@\n+one\n+", 2, 0, true},
+		{"create missing content", `{"type":"create","structuredPatch":[]}`, "", 0, 0, false},
+		{"create wrong content", `{"type":"create","content":42,"structuredPatch":[]}`, "", 0, 0, false},
+		{"create null content", `{"type":"create","content":null,"structuredPatch":[]}`, "", 0, 0, false},
+		{"update ignores content", `{"type":"update","content":42,"originalFile":{"ignored":true},"structuredPatch":[` + hunk + `]}`, body, 2, 1, true},
+		{"empty update", `{"type":"update","structuredPatch":[]}`, "", 0, 0, true},
+		{"missing result", ``, "", 0, 0, false},
+		{"null result", `null`, "", 0, 0, false},
+		{"array result", `[]`, "", 0, 0, false},
+		{"scalar result", `42`, "", 0, 0, false},
+		{"missing patch", `{"type":"create","content":"ignored"}`, "", 0, 0, false},
+		{"object patch", `{"structuredPatch":{}}`, "", 0, 0, false},
+		{"string patch", `{"structuredPatch":"[]"}`, "", 0, 0, false},
+		{"null patch", `{"structuredPatch":null}`, "", 0, 0, false},
+		{"missing coordinates", `{"structuredPatch":[{"lines":["+one","-two"]}]}`, "", 1, 1, true},
+		{"wrong coordinates", `{"structuredPatch":[{"oldStart":"2","oldLines":2,"newStart":2,"newLines":2,"lines":["+one","-two"]}]}`, "", 1, 1, true},
+		{"null coordinates", `{"structuredPatch":[{"oldStart":null,"oldLines":2,"newStart":2,"newLines":2,"lines":["+one","-two"]}]}`, "", 1, 1, true},
+		{"fractional coordinates", `{"structuredPatch":[{"oldStart":1.5,"oldLines":2,"newStart":2,"newLines":2,"lines":["+one","-two"]}]}`, "", 1, 1, true},
+		{"missing lines", `{"structuredPatch":[{"oldStart":1,"oldLines":0,"newStart":1,"newLines":0}]}`, "", 0, 0, true},
+		{"wrong lines", `{"structuredPatch":[{"lines":"+one"}]}`, "", 0, 0, true},
+		{"mixed lines", `{"structuredPatch":[{"oldStart":1,"oldLines":1,"newStart":1,"newLines":1,"lines":[42,"+one",null,"-two"]}]}`, "", 1, 1, true},
+		{"bad neighboring hunk", `{"structuredPatch":[42,` + hunk + `]}`, "", 2, 1, true},
+		{"too large", large, "", 1, 0, true},
+		{"count after overflow", strings.TrimSuffix(large, "]}") + "," + hunk + "]}", "", 3, 1, true},
+		{"create too large", `{"type":"create","content":"` + strings.Repeat("x", proto.MaxChatPatchBytes) + `","structuredPatch":[]}`, "", 1, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var row proto.ChatRow
+			claudeChatResultPatch(json.RawMessage(tc.result), &row)
+			if (row.Added != nil) != tc.present || (row.Removed != nil) != tc.present || tc.present && (*row.Added != tc.added || *row.Removed != tc.removed) || row.Patch != tc.patch || row.Truncated {
+				t.Fatalf("added=%v removed=%v patch bytes=%d truncated=%v", row.Added, row.Removed, len(row.Patch), row.Truncated)
+			}
+		})
+	}
+}
+
+func TestClaudeChatResultPatchAssociation(t *testing.T) {
+	const result = `{"type":"create","content":"hello\n","structuredPatch":[]}`
+	const block = `{"type":"tool_result","tool_use_id":"t","content":"done"}`
+	for _, tc := range []struct {
+		name, content string
+		present       bool
+	}{
+		{"one result", block, true},
+		{"text and result", `{"type":"text","text":"note"},` + block, true},
+		{"two results", block + "," + block, false},
+		{"malformed second result", block + `,{"type":"tool_result","content":{}}`, false},
+		{"capped record", block + strings.Repeat(",{}", proto.MaxChatLineBlocks), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := `{"type":"user","toolUseResult":` + result + `,"message":{"content":[` + tc.content + `]}}`
+			rows := (claudeAgent{}).ChatRows([]byte(raw))
+			if len(rows) == 0 {
+				t.Fatal("no result")
+			}
+			for _, row := range rows {
+				if row.Kind != proto.ChatKindToolResult {
+					continue
+				}
+				if (row.Added != nil) != tc.present || (row.Removed != nil) != tc.present || (row.Patch != "") != tc.present {
+					t.Fatal("patch metadata was attributed to the wrong result")
+				}
+			}
+		})
+	}
+}
+
+func TestClaudeChatPatchLimits(t *testing.T) {
+	// The exact raw patch limit is allowed, including multibyte text.
+	const header = "@@ -0,0 +1,1 @@\n+"
+	for _, extra := range []int{0, 1} {
+		content := "中" + strings.Repeat("x", proto.MaxChatPatchBytes-len(header)-len("中")+extra)
+		result, _ := json.Marshal(map[string]any{"type": "create", "content": content, "structuredPatch": []any{}})
+		var row proto.ChatRow
+		claudeChatResultPatch(result, &row)
+		if row.Added == nil || *row.Added != 1 || row.Removed == nil || *row.Removed != 0 || (row.Patch != "") != (extra == 0) {
+			t.Fatal("raw patch size boundary")
+		}
+	}
+	// JSON escaping can expand a valid patch to nearly the whole row limit.
+	// Drop the patch before the shared limiter; retain the full output if it fits.
+	for _, content := range []string{strings.Repeat("x", 30000), strings.Repeat("\x00", proto.MaxChatPatchBytes-len(header))} {
+		for _, output := range []string{"", strings.Repeat("x", proto.MaxChatTextBytes), strings.Repeat("\x00", proto.MaxChatTextBytes)} {
+			line, _ := json.Marshal(map[string]any{
+				"type":          "user",
+				"toolUseResult": map[string]any{"type": "create", "content": content, "structuredPatch": []any{}},
+				"message":       map[string]any{"content": []any{map[string]any{"type": "tool_result", "tool_use_id": "t", "content": output}}},
+			})
+			rows := (claudeAgent{}).ChatRows(line)
+			if len(rows) != 1 || rows[0].Added == nil || *rows[0].Added != 1 {
+				t.Fatal("missing result counts")
+			}
+			before, _ := json.Marshal(rows[0])
+			if rows[0].Patch != "" && len(before)+64 > proto.MaxChatRowBytes {
+				t.Fatal("oversized encoded patch was retained")
+			}
+			row, size := limitChatRowSized(rows[0])
+			encoded, _ := json.Marshal(row)
+			if size != len(encoded) || size > proto.MaxChatRowBytes || row.Patch != rows[0].Patch || !reflect.DeepEqual(row.Added, rows[0].Added) || !reflect.DeepEqual(row.Removed, rows[0].Removed) {
+				t.Fatal("new fields escaped the shared row limit")
+			}
+			if !strings.ContainsRune(output, '\x00') && row.Text != output {
+				t.Fatal("output was shortened despite fitting without the patch")
+			}
+		}
+	}
+}
+
+func TestClaudeChatToolFieldsBatchLimit(t *testing.T) {
+	var blocks []any
+	for range 4 {
+		blocks = append(blocks, map[string]any{
+			"type": "tool_use", "id": "t", "name": "Write",
+			"input": map[string]any{
+				"file_path": "src/app.go", "content": strings.Repeat("\x00", proto.MaxChatTextBytes),
+				"description": "Write a file",
+			},
+		})
+	}
+	line, err := json.Marshal(map[string]any{"type": "assistant", "message": map[string]any{"content": blocks}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.CreateTemp(t.TempDir(), "chat-tool-fields")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.Write(append(line, '\n')); err != nil {
+		t.Fatal(err)
+	}
+	rows, _, _, size, err := chatRecordSized(f, claudeAgent{}, 0, int64(len(line)+1))
+	if err != nil || len(rows) == 0 || len(rows) >= len(blocks) || !rows[len(rows)-1].Truncated {
+		t.Fatalf("batch limit: rows=%d err=%v", len(rows), err)
+	}
+	if size != chatRowsSize(rows) || size > proto.MaxChatRowsBytes {
+		t.Fatal("new fields escaped the batch size accounting")
+	}
+	for _, row := range rows {
+		if row.Bytes == nil || *row.Bytes != proto.MaxChatTextBytes || row.Title != "Write a file" {
+			t.Fatal("batch limiting lost tool metadata")
+		}
+	}
+}
+
 func TestClaudeChatBadLines(t *testing.T) {
 	good := []byte(`{"type":"user","message":{"content":"good"}}`)
 	want := (claudeAgent{}).ChatRows(good)

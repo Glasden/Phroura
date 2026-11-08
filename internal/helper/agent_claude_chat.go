@@ -336,6 +336,7 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *p
 			Message                   json.RawMessage `json:"message"`
 			Origin                    json.RawMessage `json:"origin"`
 			ImagePasteIDs             json.RawMessage `json:"imagePasteIds"`
+			ToolUseResult             json.RawMessage `json:"toolUseResult"`
 			InterruptedMessageID      string          `json:"interruptedMessageId"`
 			IsMeta                    bool            `json:"isMeta"`
 			IsCompactSummary          bool            `json:"isCompactSummary"`
@@ -353,9 +354,16 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *p
 		if !ok {
 			return nil, meta, model
 		}
-		text, images, ok := claudeChatUserContent(content, budget, func(r proto.ChatRow) { rows = append(rows, r) })
+		text, images, results, ok := claudeChatUserContent(content, budget, func(r proto.ChatRow) { rows = append(rows, r) })
 		if !ok {
 			return nil, meta, model
+		}
+		if results == 1 && !budget.truncated {
+			for i := range rows {
+				if rows[i].Kind == proto.ChatKindToolResult {
+					claudeChatResultPatch(l.ToolUseResult, &rows[i])
+				}
+			}
 		}
 		if images > 0 {
 			var ids []int
@@ -400,7 +408,7 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *p
 		if origin == "" && a.CommandMode == "task-notification" {
 			origin = "task-notification"
 		}
-		text, images, ok := claudeChatUserContent(a.Prompt, budget, nil)
+		text, images, _, ok := claudeChatUserContent(a.Prompt, budget, nil)
 		if !ok {
 			return nil, meta, model
 		}
@@ -446,20 +454,28 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *p
 	at := claudeChatAt(timestamp)
 	for i := range rows {
 		rows[i].At = at
+		if rows[i].Patch != "" {
+			// Reserve space for the offset/index assigned by chatRecordSized. Drop
+			// the whole patch before its shared limiter has to shorten text.
+			encoded, _ := json.Marshal(rows[i])
+			if len(encoded)+64 > proto.MaxChatRowBytes {
+				rows[i].Patch = ""
+			}
+		}
 	}
 	if budget.truncated && len(rows) > 0 {
 		rows[len(rows)-1].Truncated = true
 	}
 	return rows, meta, model
 }
-func claudeChatUserContent(raw json.RawMessage, budget *claudeChatBudget, toolResult func(proto.ChatRow)) (string, int, bool) {
+func claudeChatUserContent(raw json.RawMessage, budget *claudeChatBudget, toolResult func(proto.ChatRow)) (string, int, int, bool) {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || raw[0] != '[' {
 		text, ok := claudeChatString(raw)
-		return text, 0, ok
+		return text, 0, 0, ok
 	}
 	var text strings.Builder
-	images := 0
+	images, results := 0, 0
 	ok := budget.walk(raw, func(kind string, block json.RawMessage) {
 		switch kind {
 		case "text":
@@ -472,6 +488,7 @@ func claudeChatUserContent(raw json.RawMessage, budget *claudeChatBudget, toolRe
 		case "image":
 			images++
 		case "tool_result":
+			results++
 			if toolResult == nil {
 				return
 			}
@@ -489,7 +506,7 @@ func claudeChatUserContent(raw json.RawMessage, budget *claudeChatBudget, toolRe
 			}
 		}
 	})
-	return text.String(), images, ok
+	return text.String(), images, results, ok
 }
 func claudeChatResult(raw json.RawMessage, budget *claudeChatBudget) (string, bool) {
 	raw = bytes.TrimSpace(raw)
@@ -522,6 +539,151 @@ func claudeChatResult(raw json.RawMessage, budget *claudeChatBudget) (string, bo
 	})
 	return text.String(), ok
 }
+
+// Patch text is all-or-nothing. Keep counting after the builder fills up.
+type claudeChatPatch struct {
+	text    strings.Builder
+	invalid bool
+}
+
+func (p *claudeChatPatch) write(text string) {
+	if p.invalid {
+		return
+	}
+	if len(text) > proto.MaxChatPatchBytes-p.text.Len() {
+		p.invalid = true
+		p.text.Reset()
+		return
+	}
+	p.text.WriteString(text)
+}
+
+func (p *claudeChatPatch) header(oldStart, oldLines, newStart, newLines int) {
+	if p.text.Len() > 0 {
+		p.write("\n")
+	}
+	p.write("@@ -" + strconv.Itoa(oldStart) + "," + strconv.Itoa(oldLines) + " +" + strconv.Itoa(newStart) + "," + strconv.Itoa(newLines) + " @@")
+}
+
+func claudeChatPatchInt(raw json.RawMessage) (int, bool) {
+	var value *int
+	if json.Unmarshal(raw, &value) != nil || value == nil || *value < 0 {
+		return 0, false
+	}
+	return *value, true
+}
+
+// The result object has large unrelated fields (notably originalFile). Decode
+// only the patch, and decode content separately only for file creation.
+func claudeChatResultPatch(raw json.RawMessage, row *proto.ChatRow) {
+	var result struct {
+		Type            json.RawMessage `json:"type"`
+		StructuredPatch json.RawMessage `json:"structuredPatch"`
+	}
+	if json.Unmarshal(raw, &result) != nil {
+		return
+	}
+	patch := bytes.TrimSpace(result.StructuredPatch)
+	if len(patch) == 0 || patch[0] != '[' {
+		return
+	}
+	dec := json.NewDecoder(bytes.NewReader(patch))
+	if _, err := dec.Token(); err != nil {
+		return
+	}
+	added, removed := 0, 0
+	var out claudeChatPatch
+	if !dec.More() {
+		if kind, _ := claudeChatString(result.Type); kind == "create" {
+			var create struct {
+				Content *string `json:"content"`
+			}
+			if json.Unmarshal(raw, &create) != nil || create.Content == nil {
+				return
+			}
+			content := *create.Content
+			if content != "" {
+				added = strings.Count(content, "\n")
+				if !strings.HasSuffix(content, "\n") {
+					added++
+				}
+			}
+			out.header(0, 0, 1, added)
+			for content != "" {
+				line, tail, _ := strings.Cut(content, "\n")
+				out.write("\n+")
+				out.write(line)
+				content = tail
+			}
+		}
+	}
+	var hunkRaw json.RawMessage
+	for dec.More() {
+		if dec.Decode(&hunkRaw) != nil {
+			return
+		}
+		var hunk struct {
+			OldStart json.RawMessage `json:"oldStart"`
+			OldLines json.RawMessage `json:"oldLines"`
+			NewStart json.RawMessage `json:"newStart"`
+			NewLines json.RawMessage `json:"newLines"`
+			Lines    json.RawMessage `json:"lines"`
+		}
+		if json.Unmarshal(hunkRaw, &hunk) != nil {
+			out.invalid = true
+			continue
+		}
+		oldStart, oldStartOK := claudeChatPatchInt(hunk.OldStart)
+		oldLines, oldLinesOK := claudeChatPatchInt(hunk.OldLines)
+		newStart, newStartOK := claudeChatPatchInt(hunk.NewStart)
+		newLines, newLinesOK := claudeChatPatchInt(hunk.NewLines)
+		if !oldStartOK || !oldLinesOK || !newStartOK || !newLinesOK {
+			out.invalid = true
+		}
+		out.header(oldStart, oldLines, newStart, newLines)
+		lines := bytes.TrimSpace(hunk.Lines)
+		if len(lines) == 0 || lines[0] != '[' {
+			out.invalid = true
+			continue
+		}
+		lineDec := json.NewDecoder(bytes.NewReader(lines))
+		if _, err := lineDec.Token(); err != nil {
+			out.invalid = true
+			continue
+		}
+		var lineRaw json.RawMessage
+		for lineDec.More() {
+			if lineDec.Decode(&lineRaw) != nil {
+				out.invalid = true
+				break
+			}
+			if len(lineRaw) == 0 || lineRaw[0] != '"' {
+				out.invalid = true
+				continue
+			}
+			line, ok := claudeChatString(lineRaw)
+			if !ok {
+				out.invalid = true
+				continue
+			}
+			if strings.HasPrefix(line, "+") {
+				added++
+			} else if strings.HasPrefix(line, "-") {
+				removed++
+			}
+			out.write("\n")
+			out.write(line)
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return
+	}
+	row.Added, row.Removed = &added, &removed
+	if !out.invalid {
+		row.Patch = out.text.String()
+	}
+}
+
 func claudeChatUserImages(text string, images int, origin string) []proto.ChatRow {
 	rows := claudeChatUserSource(text, origin)
 	if len(rows) == 0 && strings.TrimSpace(text) == "" && images > 0 {
@@ -597,6 +759,38 @@ func claudeChatTool(b claudeChatBlock) proto.ChatRow {
 	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
 		return r
 	}
+	// Decode metadata independently so it survives input text truncation and
+	// appears regardless of the order of the tool's input fields.
+	var title struct {
+		Description string `json:"description"`
+	}
+	if json.Unmarshal(raw, &title) == nil {
+		r.Title = claudeChatSummary(title.Description)
+	}
+	if b.Name == "Bash" {
+		var input struct {
+			Command json.RawMessage `json:"command"`
+		}
+		if json.Unmarshal(raw, &input) == nil {
+			if command, ok := claudeChatString(input.Command); ok {
+				r.Summary = claudeChatSummary(command)
+				r.Text = chatCut(command, proto.MaxChatTextBytes)
+				r.Truncated = len(r.Text) < len(command)
+			}
+		}
+		return r
+	}
+	if b.Name == "Write" {
+		var input struct {
+			Content json.RawMessage `json:"content"`
+		}
+		if json.Unmarshal(raw, &input) == nil && len(input.Content) > 0 && input.Content[0] == '"' {
+			if content, ok := claudeChatString(input.Content); ok {
+				n := len(content)
+				r.Bytes = &n
+			}
+		}
+	}
 	var text strings.Builder
 	write := func(s string) {
 		available := proto.MaxChatTextBytes - text.Len()
@@ -638,12 +832,6 @@ func claudeChatTool(b claudeChatBlock) proto.ChatRow {
 		isString := len(value) > 0 && value[0] == '"' && json.Unmarshal(value, &stringValue) == nil
 		if key == summaryKey && summaryKey != "" && isString {
 			r.Summary = claudeChatSummary(stringValue)
-			if b.Name == "Bash" {
-				text.Reset()
-				write(stringValue)
-				r.Text = text.String()
-				return r
-			}
 		}
 		if fields > 0 {
 			write("\n")

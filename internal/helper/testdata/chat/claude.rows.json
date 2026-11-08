@@ -206,7 +206,8 @@
       "text": "go test ./...",
       "toolId": "toolu_fake0067",
       "tool": "Bash",
-      "summary": "go test ./..."
+      "summary": "go test ./...",
+      "title": "run the tests"
     }
   ],
   [
@@ -236,7 +237,8 @@
       "kind": "toolUse",
       "text": "description: run the tests\ntimeout_ms: 200000\ncommand: go test ./...",
       "toolId": "toolu_fake0129",
-      "tool": "Monitor"
+      "tool": "Monitor",
+      "title": "run the tests"
     }
   ],
   [
@@ -322,7 +324,8 @@
       "text": "file_path: /home/u/proj/file.go\ncontent: lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiu\nmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor lorem ipsum dolor sit amet consectetur adipiscing eli",
       "toolId": "toolu_fake0173",
       "tool": "Write",
-      "summary": "/home/u/proj/file.go"
+      "summary": "/home/u/proj/file.go",
+      "bytes": 900
     }
   ],
   [
@@ -420,5 +423,95 @@
       "notice": "turnEnd"
     }
   ],
-  []
+  [],
+  [
+    {
+      "offset": 0,
+      "kind": "toolUse",
+      "text": "mkdir -p src tests",
+      "toolId": "synthetic-bash",
+      "tool": "Bash",
+      "summary": "mkdir -p src tests",
+      "title": "Create repository directory structure"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "kind": "toolUse",
+      "text": "file_path: src/app.go\nold_string: return 1\nnew_string: return 2",
+      "toolId": "synthetic-edit",
+      "tool": "Edit",
+      "summary": "src/app.go"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "kind": "toolResult",
+      "text": "Done",
+      "toolId": "synthetic-edit",
+      "added": 1,
+      "removed": 1,
+      "patch": "@@ -1,2 +1,2 @@\n package app\n-return 1\n+return 2"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "kind": "toolUse",
+      "text": "file_path: src/hello.txt\ncontent: Hello\nworld\n",
+      "toolId": "synthetic-create",
+      "tool": "Write",
+      "summary": "src/hello.txt",
+      "bytes": 12
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "kind": "toolResult",
+      "text": "Done",
+      "toolId": "synthetic-create",
+      "added": 2,
+      "removed": 0,
+      "patch": "@@ -0,0 +1,2 @@\n+Hello\n+world"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "kind": "toolUse",
+      "text": "file_path: src/hello.txt\ncontent: Hello\nfriend\n",
+      "toolId": "synthetic-update",
+      "tool": "Write",
+      "summary": "src/hello.txt",
+      "bytes": 13
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "kind": "toolResult",
+      "text": "Done",
+      "toolId": "synthetic-update",
+      "added": 1,
+      "removed": 1,
+      "patch": "@@ -1,2 +1,2 @@\n Hello\n-world\n+friend"
+    }
+  ],
+  [
+    {
+      "offset": 0,
+      "kind": "toolResult",
+      "text": "First result",
+      "toolId": "synthetic-first"
+    },
+    {
+      "offset": 0,
+      "kind": "toolResult",
+      "text": "Second result",
+      "toolId": "synthetic-second"
+    }
+  ]
 ]

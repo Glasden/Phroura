@@ -74,10 +74,29 @@ func TestChatProtocolVectors(t *testing.T) {
 		}
 		count++
 	}
-	if count != 19 {
+	if count != 21 {
 		t.Fatalf("got %d vectors, review section coverage", count)
 	}
 }
+
+func TestChatToolOptionalFields(t *testing.T) {
+	for _, raw := range []string{
+		`{"offset":0,"kind":"toolUse"}`,
+		`{"offset":0,"kind":"toolUse","title":"Create a file","bytes":0}`,
+		`{"offset":0,"kind":"toolResult","added":0,"removed":0}`,
+		`{"offset":0,"kind":"toolResult","added":1,"removed":0,"patch":"@@ -0,0 +1,1 @@\n+hello"}`,
+	} {
+		var row ChatRow
+		if err := json.Unmarshal([]byte(raw), &row); err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := json.Marshal(row)
+		if err != nil || string(encoded) != raw {
+			t.Fatalf("roundtrip %s => %s (%v)", raw, encoded, err)
+		}
+	}
+}
+
 func TestChatValidation(t *testing.T) {
 	valid := func() ChatSubscribeParams {
 		return ChatSubscribeParams{SubscriptionID: "cs_1", Agent: AgentClaude, Path: "/root/projects/p/t.jsonl"}
