@@ -13,7 +13,7 @@ const spinnerArc = .28
 
 // Spinner builds a spinner (docs/DESIGN.md §9, §7.3 level 1): a faint ring
 // size across in color with an arc going round it once a Motion.Spin,
-// from since. It is drawn in a Draw callback at Motion.AmbientFPS, so that
+// from since, or from any moment when since is zero. It is drawn in a Draw callback at Motion.AmbientFPS, so that
 // only its area repaints; it stands still where motion is reduced (§7.4)
 // and when still is set, as for a session of a connection being restored.
 // While the window is minimized it asks for no frames (Motion.Paused).

@@ -377,8 +377,13 @@ func idleFor(msgs locales.Messages, agent string, d time.Duration) string {
 }
 
 // cycle returns how far into its period, from 0 to 1, a cycle started at
-// since is at now.
+// since is at now; one with no start counts from the Unix epoch. Not from
+// the zero time: Sub saturates beyond 292 years, and the phase would stand
+// still.
 func cycle(now, since time.Time, period time.Duration) float32 {
+	if since.IsZero() {
+		since = time.Unix(0, 0)
+	}
 	d := now.Sub(since) % period
 	if d < 0 {
 		d += period
