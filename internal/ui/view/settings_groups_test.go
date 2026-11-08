@@ -228,6 +228,8 @@ func TestShortcutRecording(t *testing.T) {
 		{KeyCombo{ui.Ctrl, ui.KeyL}, tx.SettingsShortcutUnusable()},
 		{KeyCombo{ui.Ctrl | ui.Shift, ui.KeyEnter}, tx.SettingsShortcutUnusable()},
 		{KeyCombo{ui.Ctrl | ui.Shift, ui.KeyT}, tx.SettingsShortcutTaken(tx.ShortcutNewSession())},
+		// Ctrl++ on most layouts: the window's, and it doesn't zoom while recording.
+		{KeyCombo{ui.Ctrl | ui.Shift, ui.KeyEqual}, tx.SettingsShortcutZoom()},
 	} {
 		tt.Key(tc.k.Mods, tc.k.Key)
 		tt.Frame()
@@ -236,6 +238,9 @@ func TestShortcutRecording(t *testing.T) {
 		}
 		if m.Settings.ShortcutFor(ShortcutToggleLeft) != DefaultShortcuts()[ShortcutToggleLeft] {
 			t.Fatalf("%v taken", tc.k)
+		}
+		if ZoomOf(m.Settings.Zoom) != DefaultZoom {
+			t.Fatalf("%v zoomed while recording", tc.k)
 		}
 	}
 	tt.Key(ui.Ctrl|ui.Alt, ui.KeyL)

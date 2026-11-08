@@ -129,6 +129,11 @@ func TestContrast(t *testing.T) {
 			[]ui.Color{colorx.Over(c.Selection, c.Raised), colorx.Over(c.Selection, c.Stage)}, MinTextContrast)
 		requireContrast(t, v, "terminal foreground on Selection", tc.Foreground,
 			[]ui.Color{colorx.Over(tc.Selection, tc.Background)}, MinTextContrast)
+
+		// A change's lines in the Chat, tinted on Raised (ADR-0026).
+		ch := v.tok.Chat
+		requireContrast(t, v, "Chat AddedText", ch.AddedText, []ui.Color{colorx.Over(ch.Added, c.Raised)}, MinTextContrast)
+		requireContrast(t, v, "Chat RemovedText", ch.RemovedText, []ui.Color{colorx.Over(ch.Removed, c.Raised)}, MinTextContrast)
 	}
 }
 

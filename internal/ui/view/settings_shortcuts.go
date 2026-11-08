@@ -17,6 +17,12 @@ func windowShortcuts(c *ui.Context, m *Model) {
 	if m.Settings.recording != "" {
 		return
 	}
+	// Zoom works on every page, as a browser's does (ADR-0026).
+	for _, z := range zoomKeys {
+		if c.Shortcut(z.key.Mods, z.key.Key) {
+			m.ZoomWindow(z.steps, z.steps == 0)
+		}
+	}
 	for _, action := range ShortcutActions {
 		if m.Page != PageMain && action != ShortcutPalette {
 			continue
@@ -255,6 +261,10 @@ func record(s *Settings, action string, k KeyCombo) {
 		s.recordNote = shortcutNote{reason: noteUnusable}
 		return
 	}
+	if k.zooms() {
+		s.recordNote = shortcutNote{reason: noteZoom}
+		return
+	}
 	if r := k.reserved(); r != reservedNone {
 		s.recordNote = shortcutNote{reason: noteReserved, use: r}
 		return
@@ -286,6 +296,8 @@ func shortcutNoteLine(c *ui.Context, t *theme.Tokens, n shortcutNote) {
 		msg = tx.SettingsShortcutReserved(use)
 	case noteTaken:
 		msg = tx.SettingsShortcutTaken(shortcutName(tx, n.other))
+	case noteZoom:
+		msg = tx.SettingsShortcutZoom()
 	}
 	ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
 		dot(c, 6, t.Color.Warning)

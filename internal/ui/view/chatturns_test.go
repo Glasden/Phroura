@@ -1,0 +1,427 @@
+package view
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"phroura/internal/proto"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
+)
+
+// chatPaneOf is a pane holding rows, laid out.
+func chatPaneOf(rows ...proto.ChatRow) *ChatPane {
+	p := &ChatPane{}
+	p.Reset(rows)
+	p.laidOut()
+	return p
+}
+
+// chatEntryOffsets writes a pane's rows as the list shows them: an item's offset, or
+// "work" and the offset of the work's first item.
+func chatEntryOffsets(p *ChatPane) []string {
+	var out []string
+	for i := range p.entries {
+		k := p.entryKey(i)
+		s := offsetText(k.Offset)
+		if k.Work {
+			s = "work " + s
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func offsetText[T int | int64](n T) string { return strconv.FormatInt(int64(n), 10) }
+
+// TestChatTurns: the fixture's two turns, as ADR-0026 lays them out: the message, the
+// work and the reply of the ended one, the turnEnd shown nowhere, and the message and
+// work of the one that runs.
+func TestChatTurns(t *testing.T) {
+	p := chatPaneOf(chatFixtureRows("en", time.Now())...)
+	if got, want := strings.Join(chatEntryOffsets(p), ","), "100,work 200,900,1000,work 1050"; got != want {
+		t.Fatalf("rows %s, want %s", got, want)
+	}
+	if len(p.turns) != 2 {
+		t.Fatalf("%d turns", len(p.turns))
+	}
+	done, running := p.turns[0], p.turns[1]
+	if done.state != chatTurnDone || !done.tookKnown || done.took != 94*time.Second {
+		t.Errorf("first turn %+v", done)
+	}
+	if running.state != chatTurnRunning || running.tookKnown {
+		t.Errorf("second turn %+v", running)
+	}
+	var parts []string
+	for _, part := range p.workParts(&p.turns[0]) {
+		s := offsetText(p.items[part.from].Offset)
+		if part.segment {
+			s = "seg " + s + "-" + offsetText(p.items[part.to-1].Offset)
+		}
+		parts = append(parts, s)
+	}
+	if got, want := strings.Join(parts, ","), "seg 200-400,500,seg 600-800"; got != want {
+		t.Errorf("parts %s, want %s", got, want)
+	}
+}
+
+// TestChatTurnStates: how the record says a turn went, and how long it took.
+func TestChatTurnStates(t *testing.T) {
+	user := func(o int64, at string) proto.ChatRow {
+		return proto.ChatRow{Offset: o, At: at, Kind: proto.ChatKindUser, Text: "do it"}
+	}
+	call := func(o int64, at string) proto.ChatRow {
+		return proto.ChatRow{Offset: o, At: at, Kind: proto.ChatKindToolUse, ToolID: "t" + offsetText(o), Tool: "Bash", Text: "ls"}
+	}
+	notice := func(o int64, n string) proto.ChatRow {
+		return proto.ChatRow{Offset: o, Kind: proto.ChatKindNotice, Notice: n, Text: "x"}
+	}
+	reply := proto.ChatRow{Offset: 9, Kind: proto.ChatKindText, Text: "done"}
+	const t0, t1 = "2026-11-07T10:00:00Z", "2026-11-07T10:00:41.5Z"
+	for _, tc := range []struct {
+		name  string
+		rows  []proto.ChatRow
+		state chatTurnState
+		took  time.Duration // -1 for unknown
+		shown string
+	}{
+		{"running", []proto.ChatRow{user(1, t0), call(2, t1)}, chatTurnRunning, -1, "1,work 2"},
+		{"ended by the next message", []proto.ChatRow{user(1, t0), call(2, t1), user(3, "")}, chatTurnDone, 41500 * time.Millisecond, "1,work 2,3"},
+		{"interrupted", []proto.ChatRow{user(1, t0), call(2, t1), notice(3, proto.ChatNoticeInterrupted)}, chatTurnInterrupted, 41500 * time.Millisecond, "1,work 2"},
+		{"failed", []proto.ChatRow{user(1, t0), call(2, t1), notice(3, proto.ChatNoticeAPIError)}, chatTurnFailed, 41500 * time.Millisecond, "1,work 2,3"},
+		{"failed, then ended", []proto.ChatRow{user(1, ""), call(2, ""), notice(3, proto.ChatNoticeAPIError), {Offset: 4, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd, DurationMs: chatFloat(2000)}}, chatTurnFailed, 2 * time.Second, "1,work 2,3"},
+		{"an answer with no work", []proto.ChatRow{user(1, ""), reply, {Offset: 10, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd}}, chatTurnDone, -1, "1,9"},
+		{"begun before what is loaded", []proto.ChatRow{call(2, ""), reply}, chatTurnRunning, -1, "work 2,9"},
+		{"a task's notice starts one", []proto.ChatRow{notice(1, proto.ChatNoticeTask), call(2, "")}, chatTurnRunning, -1, "1,work 2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := chatPaneOf(tc.rows...)
+			if got := strings.Join(chatEntryOffsets(p), ","); got != tc.shown {
+				t.Errorf("rows %s, want %s", got, tc.shown)
+			}
+			tr := p.turns[0]
+			if tr.state != tc.state {
+				t.Errorf("state %d, want %d", tr.state, tc.state)
+			}
+			if tc.took < 0 && tr.tookKnown || tc.took >= 0 && (!tr.tookKnown || tr.took != tc.took) {
+				t.Errorf("took %v (%v), want %v", tr.took, tr.tookKnown, tc.took)
+			}
+		})
+	}
+}
+
+// TestChatSegmentLine: a segment's line counts its calls by kind in the order they
+// came, files once each, the fourth kind on as a count, and its failures apart.
+func TestChatSegmentLine(t *testing.T) {
+	tx := locales.In("en")
+	n := 0
+	call := func(tool, summary string, failed bool) []proto.ChatRow {
+		n++
+		id := "t" + offsetText(n)
+		return []proto.ChatRow{
+			{Offset: int64(n * 10), Kind: proto.ChatKindToolUse, ToolID: id, Tool: tool, Summary: summary, Text: summary},
+			{Offset: int64(n*10 + 1), Kind: proto.ChatKindToolResult, ToolID: id, Error: failed, Text: "ok"},
+		}
+	}
+	rows := []proto.ChatRow{{Offset: 1, Kind: proto.ChatKindThinking, Text: "hm", DurationMs: chatFloat(2000)}}
+	for _, c := range [][]proto.ChatRow{
+		call("Read", "a.go", false), call("Read", "a.go", false), call("Read", "b.go", false),
+		call("Edit", "a.go", false), call("Bash", "go test", true), call("Bash", "go vet", false),
+		call("Grep", "foo", false), call("mcp__github__create_issue", "x", false),
+	} {
+		rows = append(rows, c...)
+	}
+	p := chatPaneOf(rows...)
+	s := p.segmentSum(0, len(p.items))
+	if got, want := chatSegmentLine(tx, s), "Read 2 files · Edited 1 file · Ran 2 commands · 2 more"; got != want {
+		t.Errorf("line %q, want %q", got, want)
+	}
+	if s.failed != 1 || !s.thinking || !s.thoughtKnown || s.thought != 2*time.Second {
+		t.Errorf("sum %+v", s)
+	}
+	think := chatPaneOf(rows[0])
+	if got, want := chatSegmentLine(tx, think.segmentSum(0, 1)), tx.ChatThoughtFor(chatSpan(tx, 2*time.Second)); got != want {
+		t.Errorf("thinking alone %q, want %q", got, want)
+	}
+	if server, name := chatMCPName("mcp__github__create_issue"); server != "github" || name != "create_issue" {
+		t.Errorf("mcp name %q %q", server, name)
+	}
+}
+
+func TestChatShortPath(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"/home/u/atlas/web/src/a.ts", "src/a.ts"},
+		{"/home/u/atlas/api/main.go", "~/atlas/api/main.go"},
+		{"/home/u", "~"},
+		{"/etc/hosts", "/etc/hosts"},
+		{"src/a.ts", "src/a.ts"},
+		{"/home/u/atlas/web2/a.ts", "~/atlas/web2/a.ts"},
+	} {
+		if got := chatShortPath(tc.in, "/home/u/atlas/web", "/home/u"); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+// chatRunWith is chatRun with options for the tester: animations, for one.
+func chatRunWith(t *testing.T, edit func(m *Model), opts ...uitest.Option) (*ui.Tester, *Model, *theme.Tokens) {
+	t.Helper()
+	var m *Model
+	var tok *theme.Tokens
+	tt := uitest.New(t, en, 1440, 900, func(c *ui.Context, tk *theme.Tokens) {
+		if m == nil {
+			m = labelTerminal(chatModel(t, "en", c.Now()))
+			m.Do = func(Action) {}
+			if edit != nil {
+				edit(m)
+			}
+		}
+		tok = tk
+		Window(c, m)
+	}, opts...)
+	tt.Frame()
+	tt.Frame()
+	return tt, m, tok
+}
+
+// chatScrollTo scrolls the list up until it shows the text s whole, for a click on it
+// to land on it.
+func chatScrollTo(t *testing.T, tt *ui.Tester, s string) {
+	t.Helper()
+	list, ok := tt.Find(locales.In("en").ChatList())
+	if !ok {
+		t.Fatal("no list")
+	}
+	for range 30 {
+		// What the list clips shows as no height.
+		if r, ok := tt.Find(s); ok && r.H > 0 && r.Y >= list.Y && r.Y+r.H <= list.Y+list.H {
+			return
+		}
+		tt.Scroll(list.X+list.W/2, list.Y+list.H/2, 0, -100)
+		chatSettle(tt)
+	}
+	t.Fatalf("the list doesn't come to %q", s)
+}
+
+// chatSettle lets what moves come to rest.
+func chatSettle(tt *ui.Tester) {
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+}
+
+// TestChatWorkOpens: the ended turn's line opens on its segments, a segment's on its
+// calls, a call's on what it holds, and each closes again.
+func TestChatWorkOpens(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := chatRunWith(t, nil)
+	p := m.Chats[m.Shown]
+	turn := tx.ChatTurnDoneIn(chatSpan(tx, 94*time.Second))
+	seg := "Edited 1 file · Wrote 1 file · Ran 2 commands"
+	call := tx.ChatItemRun() + " · Run the search tests"
+	if tt.HasText(seg) || tt.HasText(call) {
+		t.Fatal("the ended turn open to begin with")
+	}
+	if err := tt.Click(turn); err != nil {
+		t.Fatal(err)
+	}
+	chatSettle(tt)
+	if !p.work[ChatKey{Offset: 200}] || !tt.HasText(seg) || tt.HasText(call) {
+		t.Fatalf("the turn didn't open on its segments: %v %q", p.work, tt.Texts())
+	}
+	if err := tt.Click(seg); err != nil {
+		t.Fatal(err)
+	}
+	chatSettle(tt)
+	if !p.segs[ChatKey{Offset: 600}] || !tt.HasText(call) {
+		t.Fatalf("the segment didn't open: %v", p.segs)
+	}
+	if err := tt.Click(call); err != nil {
+		t.Fatal(err)
+	}
+	chatSettle(tt)
+	if !p.open[ChatKey{Offset: 700}] || !strings.Contains(strings.Join(tt.Texts(), "\n"), "expected 2 results, got 7") {
+		t.Fatalf("the call didn't open: %v", p.open)
+	}
+	if err := tt.Click(call); err != nil {
+		t.Fatal(err)
+	}
+	chatSettle(tt)
+	chatScrollTo(t, tt, turn)
+	if err := tt.Click(turn); err != nil {
+		t.Fatal(err)
+	}
+	chatSettle(tt)
+	if len(p.open) != 0 || p.work[ChatKey{Offset: 200}] || tt.HasText(seg) {
+		t.Fatalf("still open: %v %v", p.open, p.work)
+	}
+	// The segment stays as it was left, for the turn's next opening.
+	if !p.segs[ChatKey{Offset: 600}] {
+		t.Fatal("the segment forgot it was open")
+	}
+}
+
+// chatEnd is the fixture's running turn ending, as the record would append it.
+func chatEnd(p *ChatPane) {
+	p.Append([]proto.ChatRow{
+		{Offset: 1200, Kind: proto.ChatKindText, Text: "Synced."},
+		{Offset: 1300, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd, DurationMs: chatFloat(15000)},
+	})
+}
+
+// TestChatTurnFoldsAsItEnds: the work of the turn that ran folds as it ends, its line
+// saying how long it took, the reply under it.
+func TestChatTurnFoldsAsItEnds(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := chatRunWith(t, nil)
+	p := m.Chats[m.Shown]
+	live := tx.ChatDoingRead()
+	if !tt.HasText(live) {
+		t.Fatalf("the running turn isn't open: %q", tt.Texts())
+	}
+	chatEnd(p)
+	chatSettle(tt)
+	if tt.HasText(live) || !tt.HasText(tx.ChatTurnDoneIn(chatSpan(tx, 15*time.Second))) || !tt.HasText("Synced.") {
+		t.Fatalf("didn't fold: %q", tt.Texts())
+	}
+	if _, ok := p.work[ChatKey{Offset: 1050}]; ok {
+		t.Fatalf("the fold kept as a choice: %v", p.work)
+	}
+}
+
+// TestChatTurnStaysOpenWhenTouched: a turn the user opened or closed anything of stays
+// as it is as it ends (ADR-0026).
+func TestChatTurnStaysOpenWhenTouched(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := chatRunWith(t, nil)
+	p := m.Chats[m.Shown]
+	if err := tt.Click(tx.ChatDoingRead() + " · src/search/SearchPage.tsx"); err != nil {
+		t.Fatal(err)
+	}
+	chatSettle(tt)
+	chatEnd(p)
+	chatSettle(tt)
+	if !p.work[ChatKey{Offset: 1050}] || !tt.HasText(tx.ChatItemRead()) {
+		t.Fatalf("folded: %v %q", p.work, tt.Texts())
+	}
+}
+
+// TestChatTurnStaysOpenWhenReadingElsewhere: one ending while the list shows something
+// else stays open, for what the user reads not to go from under them (S14 case E).
+func TestChatTurnStaysOpenWhenReadingElsewhere(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := chatRunWith(t, func(m *Model) {
+		// Open enough that the list scrolls.
+		p := m.Chats[m.Shown]
+		p.work = map[ChatKey]bool{{Offset: 200}: true}
+		p.segs = map[ChatKey]bool{{Offset: 200}: true, {Offset: 600}: true}
+		p.open = map[ChatKey]bool{{Offset: 650}: true, {Offset: 700}: true, {Offset: 200}: true}
+	})
+	p := m.Chats[m.Shown]
+	r, ok := tt.Find(tx.ChatList())
+	if !ok {
+		t.Fatal("no list")
+	}
+	tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, -300)
+	chatSettle(tt)
+	if p.list.AtEnd() {
+		t.Fatal("still at the end")
+	}
+	chatEnd(p)
+	chatSettle(tt)
+	if !p.work[ChatKey{Offset: 1050}] {
+		t.Fatalf("folded while read elsewhere: %v", p.work)
+	}
+}
+
+// TestChatFoldDoesNotTakeOverTheKeyboard: a fold that folds with the keyboard in it,
+// as a turn's work folds as it ends, leaves the keyboard on its line, not on the box
+// or nowhere: the agent ending a turn moves nothing of the user's (invariant 4).
+func TestChatFoldDoesNotTakeOverTheKeyboard(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := chatRunWith(t, nil)
+	p := m.Chats[m.Shown]
+	label := tx.ChatDoingRead() + " · src/search/SearchPage.tsx"
+	chatFocusList(t, tt)
+	for range 40 {
+		if tt.Focused(label) {
+			break
+		}
+		tt.Key(0, ui.KeyTab)
+		tt.Frame()
+	}
+	if !tt.Focused(label) {
+		t.Fatal("Tab didn't come to the live segment's line")
+	}
+	chatEnd(p)
+	chatSettle(tt)
+	if done := tx.ChatTurnDoneIn(chatSpan(tx, 15*time.Second)); !tt.Focused(done) {
+		t.Fatalf("the keyboard isn't on the turn's line; the box has it: %v", tt.Focused(tx.ChatComposer()))
+	}
+}
+
+// chatSpanOf is how far down the first text with bottom in it is from the text top,
+// a fold's line and what comes under it: it grows with what opens between them.
+func chatSpanOf(t *testing.T, tt *ui.Tester, top, bottom string) float32 {
+	t.Helper()
+	a, ok := tt.Find(top)
+	if !ok {
+		t.Fatalf("no %q in %q", top, tt.Texts())
+	}
+	for _, s := range tt.Texts() {
+		if strings.Contains(s, bottom) {
+			if b, ok := tt.Find(s); ok {
+				return b.Y - a.Y
+			}
+		}
+	}
+	t.Fatalf("no %q in %q", bottom, tt.Texts())
+	return 0
+}
+
+// TestChatFoldMoves: a fold grows into view over Motion.Base, and at once where motion
+// is reduced, by the desktop or the setting (DESIGN §7.4).
+func TestChatFoldMoves(t *testing.T) {
+	tx := locales.In("en")
+	turn := tx.ChatTurnDoneIn(chatSpan(tx, 94*time.Second))
+	const reply = "Fixed: all 14 search tests pass."
+	for _, tc := range []struct {
+		name    string
+		opts    []uitest.Option
+		desktop bool
+		moves   bool
+	}{
+		{"animated", []uitest.Option{uitest.Animated()}, false, true},
+		{"setting", nil, false, false},
+		{"desktop", []uitest.Option{uitest.Animated()}, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tt, _, tok := chatRunWith(t, nil, tc.opts...)
+			if tc.desktop {
+				tt.SetPreferences(ui.Preferences{TextScale: 1, ReduceMotion: true})
+				chatSettle(tt)
+			}
+			closed := chatSpanOf(t, tt, turn, reply)
+			if err := tt.Click(turn); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			tt.Advance(tok.Motion.Base.Duration / 2)
+			tt.Frame()
+			mid := chatSpanOf(t, tt, turn, reply)
+			chatSettle(tt)
+			open := chatSpanOf(t, tt, turn, reply)
+			if open <= closed {
+				t.Fatalf("didn't open: %v then %v", closed, open)
+			}
+			if moving := mid > closed && mid < open; moving != tc.moves {
+				t.Fatalf("halfway %v between %v and %v; moves %v, want %v", mid, closed, open, moving, tc.moves)
+			}
+		})
+	}
+}

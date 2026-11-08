@@ -672,7 +672,7 @@ func (a *App) prepareTerminal(c *connection, name, id string, reconnect bool) fu
 			Theme: light.Terminal.Theme, DarkTheme: dark.Terminal.Theme, Padding: light.Terminal.Padding,
 			OpenLink: func(link string) bool { return a.openTerminalLink(tab, link) },
 			OnTitle:  func(title string) { a.terminalTitle(tab, title) },
-			OnZoom:   a.zoomFont,
+			OnZoom:   a.zoomWindow,
 			OnPaste:  func(d transfer.Data) bool { return a.terminalPaste(tab, d) },
 			OnSearch: func(s terminal.SearchStatus) { a.terminalSearchStatus(tab, s) },
 			OnKey:    func(mods ui.Modifiers, key ui.Key) bool { return a.terminalSearchKey(tab, mods, key) },

@@ -26,7 +26,7 @@ var settingsLineHeights = [...]float64{1, 1.2, 1.4}
 func defaultSettings() view.Settings {
 	s := view.Settings{
 		UIFont: theme.SansFamily, UIFontSize: theme.DefaultUIFontSize,
-		MonoFont: theme.MonoFamily, MonoFontSize: view.DefaultMonoFontSize, LineHeight: view.DefaultLineHeight,
+		MonoFont: theme.MonoFamily, MonoFontSize: view.DefaultMonoFontSize, LineHeight: view.DefaultLineHeight, Zoom: view.DefaultZoom,
 		Agents: view.DefaultAgents(), Quick: view.DefaultQuick(), HoverHints: true,
 		ConnectLast: true, AutoSplit: view.AutoSplitOff, AutoBrowse: true, AutoChanges: true, BrowseTree: true, DiffTree: true,
 		AutoReconnect: true, MaxRetry: view.DefaultMaxRetry, GiveUp: view.DefaultGiveUp,
@@ -160,6 +160,7 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 	if p.LineHeight.Present {
 		s.LineHeight = slices.Index(settingsLineHeights[:], p.LineHeight.V)
 	}
+	s.Zoom = view.ZoomOf(p.Zoom.V)
 	s.SystemAccent, s.Ligatures, s.AllMonoFonts = p.SystemAccent.V, p.Ligatures.V, p.AllMonoFonts.V
 	for i := range s.Agents {
 		a := &s.Agents[i]
@@ -211,6 +212,7 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 		Language:     enumOverride(s.Language, []string{"", "zh-Hans", "en"}),
 		SystemAccent: override(s.SystemAccent, false), Ligatures: override(s.Ligatures, false), AllMonoFonts: override(s.AllMonoFonts, false),
 		UIFontSize: override(s.UIFontSize, theme.DefaultUIFontSize), MonoFontSize: override(s.MonoFontSize, view.DefaultMonoFontSize),
+		Zoom: override(view.ZoomOf(s.Zoom), view.DefaultZoom),
 	}
 	if s.UIFont != "" {
 		p.UIFont = override(s.UIFont, theme.SansFamily)

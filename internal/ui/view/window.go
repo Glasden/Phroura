@@ -18,8 +18,15 @@ import (
 // Window builds the window's content (§2.1): the title bar, the page and
 // the status bar, on Base. Call it inside widget.Frame.
 func Window(c *ui.Context, m *Model) {
-	showNotices(c, m)
 	t := theme.Of(c)
+	// The whole window, as a browser zooms a page (ADR-0026), as far as it holds
+	// its content at its least size: a frame zooming anew builds again at the new
+	// size before it shows.
+	w, h := c.Size()
+	w, h = w*c.Zoom(), h*c.Zoom()
+	m.zoomMost = max(1, min(w/t.Layout.MinWindow.W, h/t.Layout.MinWindow.H))
+	c.SetZoom(float32(m.zoomShown()) / 100)
+	showNotices(c, m)
 	m.syncPaneGeometry(c, t)
 	// A tab chosen past the last is none: kept as -1, lest the first tab an
 	// agent opens make it a tab, changing the layout (§3.2 rule 4).
@@ -443,6 +450,9 @@ func showNotices(c *ui.Context, m *Model) {
 			ts.Timeout = 8 * time.Second
 			ts.Action = tx.NoticeShowInFolder()
 			ts.OnAction = func() { m.do(Action{Kind: DoRevealDownload, Path: local}) }
+		case NoticeZoom:
+			// A glance as it changes: each press takes the place of the last.
+			ts.Timeout = 1500 * time.Millisecond
 		}
 		if ts.Title != "" {
 			c.AddToast(ts)
@@ -504,6 +514,8 @@ func noticeText(tx locales.Messages, notice Notice) string {
 		return tx.TunnelFailed()
 	case NoticePickDest:
 		return tx.PickErrorDest()
+	case NoticeZoom:
+		return tx.NoticeZoom(notice.Count)
 	case NoticeUploadFailed:
 		return tx.NoticeUploadFailed(textsafe.Line(notice.Arg, 64))
 	case NoticeUploadFolder:

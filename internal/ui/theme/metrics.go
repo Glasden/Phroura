@@ -167,6 +167,9 @@ type Layout struct {
 	// TerminalPadding is the padding inside the terminal (terminal.Options.Padding),
 	// a build-time constant: the plugin has no setter for it.
 	TerminalPadding struct{ X, Y float32 }
+	// MinWindow is the least size the window lays out in: its own, and the most
+	// a zoom shrinks its content to (ADR-0026).
+	MinWindow struct{ W, H float32 }
 }
 
 // Icons are the sizes and stroke of the Lucide icons (§7.1).
@@ -229,5 +232,6 @@ func layout() Layout {
 	}
 	l.CommandEntry.Width, l.CommandEntry.Height = 400, 30
 	l.TerminalPadding.X, l.TerminalPadding.Y = 16, 12
+	l.MinWindow.W, l.MinWindow.H = 960, 600
 	return l
 }

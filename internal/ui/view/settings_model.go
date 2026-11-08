@@ -30,6 +30,75 @@ const (
 	CloseToTray
 )
 
+// ZoomSteps are the zooms of the whole window, in percent, as Ctrl+= and Ctrl+-
+// step through them and the Appearance group offers them (ADR-0026).
+var ZoomSteps = []int{67, 75, 80, 90, 100, 110, 125, 150, 175, 200}
+
+// DefaultZoom is the window at its size.
+const DefaultZoom = 100
+
+// ZoomOf is z as one of ZoomSteps: the nearest, DefaultZoom for none.
+func ZoomOf(z int) int {
+	if z <= 0 {
+		return DefaultZoom
+	}
+	best := ZoomSteps[0]
+	for _, s := range ZoomSteps {
+		if max(s-z, z-s) < max(best-z, z-best) {
+			best = s
+		}
+	}
+	return best
+}
+
+// ZoomBy is the zoom steps steps of ZoomSteps from z, larger positive, stopping
+// at either end.
+func ZoomBy(z, steps int) int {
+	i := slices.Index(ZoomSteps, ZoomOf(z)) + steps
+	return ZoomSteps[max(0, min(i, len(ZoomSteps)-1))]
+}
+
+// zoomShown is the zoom the window shows, in percent: the one set, as far as the
+// window holds its content at Layout.MinWindow, for the layout not to break. A
+// window grown again shows more of it.
+func (m *Model) zoomShown() int {
+	z := ZoomOf(m.Settings.Zoom)
+	for z > DefaultZoom && m.zoomMost > 0 && float32(z)/100 > m.zoomMost+1e-3 {
+		z = ZoomBy(z, -1)
+	}
+	return z
+}
+
+// ZoomWindow zooms the whole window steps of ZoomSteps from what it shows, or back
+// to its size, as a key asks, and says to what in a toast: no further in than the
+// window holds. The terminal's zoom gestures come here too (ADR-0026): its font
+// size is a setting. UI thread.
+func (m *Model) ZoomWindow(steps int, reset bool) {
+	m.Settings.Zoom = ZoomBy(m.zoomShown(), steps)
+	if reset {
+		m.Settings.Zoom = DefaultZoom
+	}
+	m.Settings.Zoom = m.zoomShown()
+	m.Notices = append(m.Notices, Notice{Text: NoticeZoom, Count: m.Settings.Zoom})
+}
+
+// windowZoomKey is a fixed zoom key of the window's (§9.17): steps steps, 0 to its size.
+type windowZoomKey struct {
+	key   KeyCombo
+	steps int
+}
+
+// zoomKeys are the window's zoom keys: Ctrl++ is Ctrl+Shift+= on most layouts.
+var zoomKeys = []windowZoomKey{
+	{KeyCombo{ui.Ctrl, ui.KeyEqual}, 1}, {KeyCombo{ui.Ctrl | ui.Shift, ui.KeyEqual}, 1},
+	{KeyCombo{ui.Ctrl, ui.KeyMinus}, -1}, {KeyCombo{ui.Ctrl, ui.Key0}, 0},
+}
+
+// zooms says that k is one of the window's zoom keys, which no action can take.
+func (k KeyCombo) zooms() bool {
+	return slices.ContainsFunc(zoomKeys, func(z windowZoomKey) bool { return z.key == k })
+}
+
 // DefaultIgnoredPorts are always ignored (§9.11.6): infrastructure
 // services, rarely a development preview.
 var DefaultIgnoredPorts = []int{22, 25, 53, 111, 631, 3306, 5432, 6379, 9200, 11211, 27017}
@@ -251,7 +320,7 @@ const (
 
 // shortcutNote is what the Shortcuts group says of the key just pressed.
 type shortcutNote struct {
-	reason int    // noteNone, noteUnusable, noteReserved or noteTaken
+	reason int    // noteNone, noteUnusable, noteReserved, noteTaken or noteZoom
 	other  string // the action that has it, for noteTaken
 	use    int    // what the terminal does with it, for noteReserved
 }
@@ -261,6 +330,8 @@ const (
 	noteUnusable
 	noteReserved
 	noteTaken
+	// noteZoom: the window zooms with it.
+	noteZoom
 )
 
 // NormalizeShortcuts is m with a key for each of ShortcutActions: m's

@@ -970,6 +970,34 @@ func (msgs Messages) SettingsLanguageWebNote() string {
 	return Catalog.Format(msgs.locale, "settingsLanguageWebNote", nil)
 }
 
+// SettingsZoom says "Zoom"
+// in the language the app shows.
+//
+// Settings, Appearance: the whole window's zoom, a choice of percents.
+func SettingsZoom() string { return In(i18n.Locale()).SettingsZoom() }
+
+// SettingsZoom says "Zoom"
+// in the language of msgs.
+//
+// Settings, Appearance: the whole window's zoom, a choice of percents.
+func (msgs Messages) SettingsZoom() string {
+	return Catalog.Format(msgs.locale, "settingsZoom", nil)
+}
+
+// SettingsZoomNote says "The whole window grows and shrinks together, and Ctrl+= and Ctrl+- change it anywhere. A window too small for it show…"
+// in the language the app shows.
+//
+// Settings, Appearance: under Zoom.
+func SettingsZoomNote() string { return In(i18n.Locale()).SettingsZoomNote() }
+
+// SettingsZoomNote says "The whole window grows and shrinks together, and Ctrl+= and Ctrl+- change it anywhere. A window too small for it show…"
+// in the language of msgs.
+//
+// Settings, Appearance: under Zoom.
+func (msgs Messages) SettingsZoomNote() string {
+	return Catalog.Format(msgs.locale, "settingsZoomNote", nil)
+}
+
 // TabClose says "Close tab"
 // in the language the app shows.
 //
@@ -12874,6 +12902,20 @@ func (msgs Messages) SettingsShortcutTaken(action string) string {
 	return Catalog.Format(msgs.locale, "settingsShortcutTaken", map[string]any{"action": action})
 }
 
+// SettingsShortcutZoom says "The window zooms with it."
+// in the language the app shows.
+//
+// Settings, Shortcuts: the key pressed is one of the fixed zoom keys.
+func SettingsShortcutZoom() string { return In(i18n.Locale()).SettingsShortcutZoom() }
+
+// SettingsShortcutZoom says "The window zooms with it."
+// in the language of msgs.
+//
+// Settings, Shortcuts: the key pressed is one of the fixed zoom keys.
+func (msgs Messages) SettingsShortcutZoom() string {
+	return Catalog.Format(msgs.locale, "settingsShortcutZoom", nil)
+}
+
 // ShortcutToggleLeft says "Show or hide the left column"
 // in the language the app shows.
 //
@@ -12930,13 +12972,13 @@ func (msgs Messages) ShortcutBrowse() string {
 	return Catalog.Format(msgs.locale, "shortcutBrowse", nil)
 }
 
-// ShortcutZoom says "Terminal font size: larger, smaller, as set"
+// ShortcutZoom says "Zoom the window: in, out, back to its size"
 // in the language the app shows.
 //
 // Settings, Shortcuts: fixed keys.
 func ShortcutZoom() string { return In(i18n.Locale()).ShortcutZoom() }
 
-// ShortcutZoom says "Terminal font size: larger, smaller, as set"
+// ShortcutZoom says "Zoom the window: in, out, back to its size"
 // in the language of msgs.
 //
 // Settings, Shortcuts: fixed keys.
@@ -13654,6 +13696,20 @@ func NoticeChatAttachMost(count int) string { return In(i18n.Locale()).NoticeCha
 // takes; those past it were left out.
 func (msgs Messages) NoticeChatAttachMost(count int) string {
 	return Catalog.Format(msgs.locale, "noticeChatAttachMost", map[string]any{"count": count})
+}
+
+// NoticeZoom says "{percent, plural, one {Zoom #%} other {Zoom #%}}"
+// in the language the app shows.
+//
+// Toast, briefly: the whole window zoomed to percent by Ctrl+= or Ctrl+-.
+func NoticeZoom(percent int) string { return In(i18n.Locale()).NoticeZoom(percent) }
+
+// NoticeZoom says "{percent, plural, one {Zoom #%} other {Zoom #%}}"
+// in the language of msgs.
+//
+// Toast, briefly: the whole window zoomed to percent by Ctrl+= or Ctrl+-.
+func (msgs Messages) NoticeZoom(percent int) string {
+	return Catalog.Format(msgs.locale, "noticeZoom", map[string]any{"percent": percent})
 }
 
 // SettingsSubagents says "Sub-agents"
@@ -15606,22 +15662,6 @@ func (msgs Messages) ChatTruncated() string {
 	return Catalog.Format(msgs.locale, "chatTruncated", nil)
 }
 
-// ChatTook says "Took {duration}"
-// in the language the app shows.
-//
-// Chat: how long the agent's turn took, at its end. duration is as
-// chatSeconds or chatMinutes give it.
-func ChatTook(duration string) string { return In(i18n.Locale()).ChatTook(duration) }
-
-// ChatTook says "Took {duration}"
-// in the language of msgs.
-//
-// Chat: how long the agent's turn took, at its end. duration is as
-// chatSeconds or chatMinutes give it.
-func (msgs Messages) ChatTook(duration string) string {
-	return Catalog.Format(msgs.locale, "chatTook", map[string]any{"duration": duration})
-}
-
 // ChatImages says "{count, plural, one {# image} other {# images}}"
 // in the language the app shows.
 //
@@ -15662,6 +15702,36 @@ func ChatOutput() string { return In(i18n.Locale()).ChatOutput() }
 // Chat: caption above what a tool call returned.
 func (msgs Messages) ChatOutput() string {
 	return Catalog.Format(msgs.locale, "chatOutput", nil)
+}
+
+// ChatChange says "Change"
+// in the language the app shows.
+//
+// Chat: caption above the difference a file's edit or write made
+// (ADR-0026).
+func ChatChange() string { return In(i18n.Locale()).ChatChange() }
+
+// ChatChange says "Change"
+// in the language of msgs.
+//
+// Chat: caption above the difference a file's edit or write made
+// (ADR-0026).
+func (msgs Messages) ChatChange() string {
+	return Catalog.Format(msgs.locale, "chatChange", nil)
+}
+
+// ChatChangeMore says "{count, plural, one {# more line} other {# more lines}}"
+// in the language the app shows.
+//
+// Chat: under the lines of a difference shown, how many more it has.
+func ChatChangeMore(count int) string { return In(i18n.Locale()).ChatChangeMore(count) }
+
+// ChatChangeMore says "{count, plural, one {# more line} other {# more lines}}"
+// in the language of msgs.
+//
+// Chat: under the lines of a difference shown, how many more it has.
+func (msgs Messages) ChatChangeMore(count int) string {
+	return Catalog.Format(msgs.locale, "chatChangeMore", map[string]any{"count": count})
 }
 
 // ChatRunning says "Running · last activity {ago} ago"
@@ -16480,6 +16550,654 @@ func ChatHours(hours string, minutes string) string {
 // Chat: a time of an hour or more.
 func (msgs Messages) ChatHours(hours string, minutes string) string {
 	return Catalog.Format(msgs.locale, "chatHours", map[string]any{"hours": hours, "minutes": minutes})
+}
+
+// ChatTurnWorking says "Working"
+// in the language the app shows.
+//
+// Chat: the line over a turn's work while the agent is at it, its time not
+// known (ADR-0026).
+func ChatTurnWorking() string { return In(i18n.Locale()).ChatTurnWorking() }
+
+// ChatTurnWorking says "Working"
+// in the language of msgs.
+//
+// Chat: the line over a turn's work while the agent is at it, its time not
+// known (ADR-0026).
+func (msgs Messages) ChatTurnWorking() string {
+	return Catalog.Format(msgs.locale, "chatTurnWorking", nil)
+}
+
+// ChatTurnWorkingFor says "Working · {duration}"
+// in the language the app shows.
+//
+// Chat: the line over a turn's work while the agent is at it. duration is
+// as chatSeconds or chatMinutes give it, counting up.
+func ChatTurnWorkingFor(duration string) string {
+	return In(i18n.Locale()).ChatTurnWorkingFor(duration)
+}
+
+// ChatTurnWorkingFor says "Working · {duration}"
+// in the language of msgs.
+//
+// Chat: the line over a turn's work while the agent is at it. duration is
+// as chatSeconds or chatMinutes give it, counting up.
+func (msgs Messages) ChatTurnWorkingFor(duration string) string {
+	return Catalog.Format(msgs.locale, "chatTurnWorkingFor", map[string]any{"duration": duration})
+}
+
+// ChatTurnDone says "Done"
+// in the language the app shows.
+//
+// Chat: the line a finished turn's work folds into, its time not known.
+func ChatTurnDone() string { return In(i18n.Locale()).ChatTurnDone() }
+
+// ChatTurnDone says "Done"
+// in the language of msgs.
+//
+// Chat: the line a finished turn's work folds into, its time not known.
+func (msgs Messages) ChatTurnDone() string {
+	return Catalog.Format(msgs.locale, "chatTurnDone", nil)
+}
+
+// ChatTurnDoneIn says "Done in {duration}"
+// in the language the app shows.
+//
+// Chat: the line a finished turn's work folds into. duration is as
+// chatSeconds or chatMinutes give it.
+func ChatTurnDoneIn(duration string) string { return In(i18n.Locale()).ChatTurnDoneIn(duration) }
+
+// ChatTurnDoneIn says "Done in {duration}"
+// in the language of msgs.
+//
+// Chat: the line a finished turn's work folds into. duration is as
+// chatSeconds or chatMinutes give it.
+func (msgs Messages) ChatTurnDoneIn(duration string) string {
+	return Catalog.Format(msgs.locale, "chatTurnDoneIn", map[string]any{"duration": duration})
+}
+
+// ChatTurnInterrupted says "Interrupted"
+// in the language the app shows.
+//
+// Chat: the line of a turn's work that the user stopped, its time not
+// known.
+func ChatTurnInterrupted() string { return In(i18n.Locale()).ChatTurnInterrupted() }
+
+// ChatTurnInterrupted says "Interrupted"
+// in the language of msgs.
+//
+// Chat: the line of a turn's work that the user stopped, its time not
+// known.
+func (msgs Messages) ChatTurnInterrupted() string {
+	return Catalog.Format(msgs.locale, "chatTurnInterrupted", nil)
+}
+
+// ChatTurnInterruptedAfter says "Interrupted after {duration}"
+// in the language the app shows.
+//
+// Chat: the line of a turn's work that the user stopped. duration is as
+// chatSeconds or chatMinutes give it.
+func ChatTurnInterruptedAfter(duration string) string {
+	return In(i18n.Locale()).ChatTurnInterruptedAfter(duration)
+}
+
+// ChatTurnInterruptedAfter says "Interrupted after {duration}"
+// in the language of msgs.
+//
+// Chat: the line of a turn's work that the user stopped. duration is as
+// chatSeconds or chatMinutes give it.
+func (msgs Messages) ChatTurnInterruptedAfter(duration string) string {
+	return Catalog.Format(msgs.locale, "chatTurnInterruptedAfter", map[string]any{"duration": duration})
+}
+
+// ChatTurnFailed says "Stopped on an error"
+// in the language the app shows.
+//
+// Chat: the line of a turn's work that ended on an API error, its time not
+// known.
+func ChatTurnFailed() string { return In(i18n.Locale()).ChatTurnFailed() }
+
+// ChatTurnFailed says "Stopped on an error"
+// in the language of msgs.
+//
+// Chat: the line of a turn's work that ended on an API error, its time not
+// known.
+func (msgs Messages) ChatTurnFailed() string {
+	return Catalog.Format(msgs.locale, "chatTurnFailed", nil)
+}
+
+// ChatTurnFailedAfter says "Stopped on an error after {duration}"
+// in the language the app shows.
+//
+// Chat: the line of a turn's work that ended on an API error. duration is
+// as chatSeconds or chatMinutes give it.
+func ChatTurnFailedAfter(duration string) string {
+	return In(i18n.Locale()).ChatTurnFailedAfter(duration)
+}
+
+// ChatTurnFailedAfter says "Stopped on an error after {duration}"
+// in the language of msgs.
+//
+// Chat: the line of a turn's work that ended on an API error. duration is
+// as chatSeconds or chatMinutes give it.
+func (msgs Messages) ChatTurnFailedAfter(duration string) string {
+	return Catalog.Format(msgs.locale, "chatTurnFailedAfter", map[string]any{"duration": duration})
+}
+
+// ChatThought says "Thought"
+// in the language the app shows.
+//
+// Chat: the line of a segment of the work that only thought, its time not
+// known.
+func ChatThought() string { return In(i18n.Locale()).ChatThought() }
+
+// ChatThought says "Thought"
+// in the language of msgs.
+//
+// Chat: the line of a segment of the work that only thought, its time not
+// known.
+func (msgs Messages) ChatThought() string {
+	return Catalog.Format(msgs.locale, "chatThought", nil)
+}
+
+// ChatDidRun says "{count, plural, one {Ran # command} other {Ran # commands}}"
+// in the language the app shows.
+//
+// Chat: one part of a segment's line, which joins parts with ' · ': the
+// commands the agent ran.
+func ChatDidRun(count int) string { return In(i18n.Locale()).ChatDidRun(count) }
+
+// ChatDidRun says "{count, plural, one {Ran # command} other {Ran # commands}}"
+// in the language of msgs.
+//
+// Chat: one part of a segment's line, which joins parts with ' · ': the
+// commands the agent ran.
+func (msgs Messages) ChatDidRun(count int) string {
+	return Catalog.Format(msgs.locale, "chatDidRun", map[string]any{"count": count})
+}
+
+// ChatDidRead says "{count, plural, one {Read # file} other {Read # files}}"
+// in the language the app shows.
+//
+// Chat: one part of a segment's line: the files the agent read, each once.
+func ChatDidRead(count int) string { return In(i18n.Locale()).ChatDidRead(count) }
+
+// ChatDidRead says "{count, plural, one {Read # file} other {Read # files}}"
+// in the language of msgs.
+//
+// Chat: one part of a segment's line: the files the agent read, each once.
+func (msgs Messages) ChatDidRead(count int) string {
+	return Catalog.Format(msgs.locale, "chatDidRead", map[string]any{"count": count})
+}
+
+// ChatDidWrite says "{count, plural, one {Wrote # file} other {Wrote # files}}"
+// in the language the app shows.
+//
+// Chat: one part of a segment's line: the files the agent wrote, each once.
+func ChatDidWrite(count int) string { return In(i18n.Locale()).ChatDidWrite(count) }
+
+// ChatDidWrite says "{count, plural, one {Wrote # file} other {Wrote # files}}"
+// in the language of msgs.
+//
+// Chat: one part of a segment's line: the files the agent wrote, each once.
+func (msgs Messages) ChatDidWrite(count int) string {
+	return Catalog.Format(msgs.locale, "chatDidWrite", map[string]any{"count": count})
+}
+
+// ChatDidEdit says "{count, plural, one {Edited # file} other {Edited # files}}"
+// in the language the app shows.
+//
+// Chat: one part of a segment's line: the files the agent edited, each
+// once.
+func ChatDidEdit(count int) string { return In(i18n.Locale()).ChatDidEdit(count) }
+
+// ChatDidEdit says "{count, plural, one {Edited # file} other {Edited # files}}"
+// in the language of msgs.
+//
+// Chat: one part of a segment's line: the files the agent edited, each
+// once.
+func (msgs Messages) ChatDidEdit(count int) string {
+	return Catalog.Format(msgs.locale, "chatDidEdit", map[string]any{"count": count})
+}
+
+// ChatDidSearch says "{count, plural, one {Searched once} other {Searched # times}}"
+// in the language the app shows.
+//
+// Chat: one part of a segment's line: searches of files and of the web.
+func ChatDidSearch(count int) string { return In(i18n.Locale()).ChatDidSearch(count) }
+
+// ChatDidSearch says "{count, plural, one {Searched once} other {Searched # times}}"
+// in the language of msgs.
+//
+// Chat: one part of a segment's line: searches of files and of the web.
+func (msgs Messages) ChatDidSearch(count int) string {
+	return Catalog.Format(msgs.locale, "chatDidSearch", map[string]any{"count": count})
+}
+
+// ChatDidWeb says "{count, plural, one {Fetched # page} other {Fetched # pages}}"
+// in the language the app shows.
+//
+// Chat: one part of a segment's line: web pages the agent fetched.
+func ChatDidWeb(count int) string { return In(i18n.Locale()).ChatDidWeb(count) }
+
+// ChatDidWeb says "{count, plural, one {Fetched # page} other {Fetched # pages}}"
+// in the language of msgs.
+//
+// Chat: one part of a segment's line: web pages the agent fetched.
+func (msgs Messages) ChatDidWeb(count int) string {
+	return Catalog.Format(msgs.locale, "chatDidWeb", map[string]any{"count": count})
+}
+
+// ChatDidAgent says "{count, plural, one {Ran # subagent} other {Ran # subagents}}"
+// in the language the app shows.
+//
+// Chat: one part of a segment's line: subagents the agent started.
+func ChatDidAgent(count int) string { return In(i18n.Locale()).ChatDidAgent(count) }
+
+// ChatDidAgent says "{count, plural, one {Ran # subagent} other {Ran # subagents}}"
+// in the language of msgs.
+//
+// Chat: one part of a segment's line: subagents the agent started.
+func (msgs Messages) ChatDidAgent(count int) string {
+	return Catalog.Format(msgs.locale, "chatDidAgent", map[string]any{"count": count})
+}
+
+// ChatDidTodo says "Updated the to-dos"
+// in the language the app shows.
+//
+// Chat: one part of a segment's line: the agent changed its to-do list.
+func ChatDidTodo() string { return In(i18n.Locale()).ChatDidTodo() }
+
+// ChatDidTodo says "Updated the to-dos"
+// in the language of msgs.
+//
+// Chat: one part of a segment's line: the agent changed its to-do list.
+func (msgs Messages) ChatDidTodo() string {
+	return Catalog.Format(msgs.locale, "chatDidTodo", nil)
+}
+
+// ChatDidSkill says "{count, plural, one {Used # skill} other {Used # skills}}"
+// in the language the app shows.
+//
+// Chat: one part of a segment's line: skills the agent loaded.
+func ChatDidSkill(count int) string { return In(i18n.Locale()).ChatDidSkill(count) }
+
+// ChatDidSkill says "{count, plural, one {Used # skill} other {Used # skills}}"
+// in the language of msgs.
+//
+// Chat: one part of a segment's line: skills the agent loaded.
+func (msgs Messages) ChatDidSkill(count int) string {
+	return Catalog.Format(msgs.locale, "chatDidSkill", map[string]any{"count": count})
+}
+
+// ChatDidMCP says "{count, plural, one {Called # MCP tool} other {Called # MCP tools}}"
+// in the language the app shows.
+//
+// Chat: one part of a segment's line: calls of tools of MCP servers.
+func ChatDidMCP(count int) string { return In(i18n.Locale()).ChatDidMCP(count) }
+
+// ChatDidMCP says "{count, plural, one {Called # MCP tool} other {Called # MCP tools}}"
+// in the language of msgs.
+//
+// Chat: one part of a segment's line: calls of tools of MCP servers.
+func (msgs Messages) ChatDidMCP(count int) string {
+	return Catalog.Format(msgs.locale, "chatDidMCP", map[string]any{"count": count})
+}
+
+// ChatDidOther says "{count, plural, one {Used # other tool} other {Used # other tools}}"
+// in the language the app shows.
+//
+// Chat: one part of a segment's line: calls of tools Phroura has no word
+// for.
+func ChatDidOther(count int) string { return In(i18n.Locale()).ChatDidOther(count) }
+
+// ChatDidOther says "{count, plural, one {Used # other tool} other {Used # other tools}}"
+// in the language of msgs.
+//
+// Chat: one part of a segment's line: calls of tools Phroura has no word
+// for.
+func (msgs Messages) ChatDidOther(count int) string {
+	return Catalog.Format(msgs.locale, "chatDidOther", map[string]any{"count": count})
+}
+
+// ChatDidMore says "{count, plural, one {# more} other {# more}}"
+// in the language the app shows.
+//
+// Chat: the last part of a segment's line past three kinds of calls: the
+// calls of the kinds left out.
+func ChatDidMore(count int) string { return In(i18n.Locale()).ChatDidMore(count) }
+
+// ChatDidMore says "{count, plural, one {# more} other {# more}}"
+// in the language of msgs.
+//
+// Chat: the last part of a segment's line past three kinds of calls: the
+// calls of the kinds left out.
+func (msgs Messages) ChatDidMore(count int) string {
+	return Catalog.Format(msgs.locale, "chatDidMore", map[string]any{"count": count})
+}
+
+// ChatSegmentFailed says "{count, plural, one {# failed} other {# failed}}"
+// in the language the app shows.
+//
+// Chat: at the end of a segment's line, after a cross: how many of its
+// calls failed.
+func ChatSegmentFailed(count int) string { return In(i18n.Locale()).ChatSegmentFailed(count) }
+
+// ChatSegmentFailed says "{count, plural, one {# failed} other {# failed}}"
+// in the language of msgs.
+//
+// Chat: at the end of a segment's line, after a cross: how many of its
+// calls failed.
+func (msgs Messages) ChatSegmentFailed(count int) string {
+	return Catalog.Format(msgs.locale, "chatSegmentFailed", map[string]any{"count": count})
+}
+
+// ChatItemThinking says "Thinking"
+// in the language the app shows.
+//
+// Chat: the word before the first line of a thought, in a line of a
+// segment.
+func ChatItemThinking() string { return In(i18n.Locale()).ChatItemThinking() }
+
+// ChatItemThinking says "Thinking"
+// in the language of msgs.
+//
+// Chat: the word before the first line of a thought, in a line of a
+// segment.
+func (msgs Messages) ChatItemThinking() string {
+	return Catalog.Format(msgs.locale, "chatItemThinking", nil)
+}
+
+// ChatItemRun says "Run"
+// in the language the app shows.
+//
+// Chat: the word before a command's description, in a line of a segment.
+func ChatItemRun() string { return In(i18n.Locale()).ChatItemRun() }
+
+// ChatItemRun says "Run"
+// in the language of msgs.
+//
+// Chat: the word before a command's description, in a line of a segment.
+func (msgs Messages) ChatItemRun() string {
+	return Catalog.Format(msgs.locale, "chatItemRun", nil)
+}
+
+// ChatItemRead says "Read"
+// in the language the app shows.
+//
+// Chat: the word before a file read, in a line of a segment.
+func ChatItemRead() string { return In(i18n.Locale()).ChatItemRead() }
+
+// ChatItemRead says "Read"
+// in the language of msgs.
+//
+// Chat: the word before a file read, in a line of a segment.
+func (msgs Messages) ChatItemRead() string {
+	return Catalog.Format(msgs.locale, "chatItemRead", nil)
+}
+
+// ChatItemWrite says "Write"
+// in the language the app shows.
+//
+// Chat: the word before a file written, in a line of a segment.
+func ChatItemWrite() string { return In(i18n.Locale()).ChatItemWrite() }
+
+// ChatItemWrite says "Write"
+// in the language of msgs.
+//
+// Chat: the word before a file written, in a line of a segment.
+func (msgs Messages) ChatItemWrite() string {
+	return Catalog.Format(msgs.locale, "chatItemWrite", nil)
+}
+
+// ChatItemEdit says "Edit"
+// in the language the app shows.
+//
+// Chat: the word before a file edited, in a line of a segment.
+func ChatItemEdit() string { return In(i18n.Locale()).ChatItemEdit() }
+
+// ChatItemEdit says "Edit"
+// in the language of msgs.
+//
+// Chat: the word before a file edited, in a line of a segment.
+func (msgs Messages) ChatItemEdit() string {
+	return Catalog.Format(msgs.locale, "chatItemEdit", nil)
+}
+
+// ChatItemSearch says "Search"
+// in the language the app shows.
+//
+// Chat: the word before what was searched for, in a line of a segment.
+func ChatItemSearch() string { return In(i18n.Locale()).ChatItemSearch() }
+
+// ChatItemSearch says "Search"
+// in the language of msgs.
+//
+// Chat: the word before what was searched for, in a line of a segment.
+func (msgs Messages) ChatItemSearch() string {
+	return Catalog.Format(msgs.locale, "chatItemSearch", nil)
+}
+
+// ChatItemWeb says "Fetch"
+// in the language the app shows.
+//
+// Chat: the word before a web address fetched, in a line of a segment.
+func ChatItemWeb() string { return In(i18n.Locale()).ChatItemWeb() }
+
+// ChatItemWeb says "Fetch"
+// in the language of msgs.
+//
+// Chat: the word before a web address fetched, in a line of a segment.
+func (msgs Messages) ChatItemWeb() string {
+	return Catalog.Format(msgs.locale, "chatItemWeb", nil)
+}
+
+// ChatItemAgent says "Subagent"
+// in the language the app shows.
+//
+// Chat: the word before what a subagent was asked to do, in a line of a
+// segment.
+func ChatItemAgent() string { return In(i18n.Locale()).ChatItemAgent() }
+
+// ChatItemAgent says "Subagent"
+// in the language of msgs.
+//
+// Chat: the word before what a subagent was asked to do, in a line of a
+// segment.
+func (msgs Messages) ChatItemAgent() string {
+	return Catalog.Format(msgs.locale, "chatItemAgent", nil)
+}
+
+// ChatItemTodo says "To-dos"
+// in the language the app shows.
+//
+// Chat: the word of a change of the agent's to-do list, in a line of a
+// segment.
+func ChatItemTodo() string { return In(i18n.Locale()).ChatItemTodo() }
+
+// ChatItemTodo says "To-dos"
+// in the language of msgs.
+//
+// Chat: the word of a change of the agent's to-do list, in a line of a
+// segment.
+func (msgs Messages) ChatItemTodo() string {
+	return Catalog.Format(msgs.locale, "chatItemTodo", nil)
+}
+
+// ChatItemSkill says "Skill"
+// in the language the app shows.
+//
+// Chat: the word before a skill's name, in a line of a segment.
+func ChatItemSkill() string { return In(i18n.Locale()).ChatItemSkill() }
+
+// ChatItemSkill says "Skill"
+// in the language of msgs.
+//
+// Chat: the word before a skill's name, in a line of a segment.
+func (msgs Messages) ChatItemSkill() string {
+	return Catalog.Format(msgs.locale, "chatItemSkill", nil)
+}
+
+// ChatDoingThinking says "Thinking"
+// in the language the app shows.
+//
+// Chat: the line of the segment the agent is in, as it thinks.
+func ChatDoingThinking() string { return In(i18n.Locale()).ChatDoingThinking() }
+
+// ChatDoingThinking says "Thinking"
+// in the language of msgs.
+//
+// Chat: the line of the segment the agent is in, as it thinks.
+func (msgs Messages) ChatDoingThinking() string {
+	return Catalog.Format(msgs.locale, "chatDoingThinking", nil)
+}
+
+// ChatDoingRun says "Running a command"
+// in the language the app shows.
+//
+// Chat: the line of the segment the agent is in, as a command runs; its
+// description follows after ' · '.
+func ChatDoingRun() string { return In(i18n.Locale()).ChatDoingRun() }
+
+// ChatDoingRun says "Running a command"
+// in the language of msgs.
+//
+// Chat: the line of the segment the agent is in, as a command runs; its
+// description follows after ' · '.
+func (msgs Messages) ChatDoingRun() string {
+	return Catalog.Format(msgs.locale, "chatDoingRun", nil)
+}
+
+// ChatDoingRead says "Reading"
+// in the language the app shows.
+//
+// Chat: the line of the segment the agent is in, as it reads a file named
+// after ' · '.
+func ChatDoingRead() string { return In(i18n.Locale()).ChatDoingRead() }
+
+// ChatDoingRead says "Reading"
+// in the language of msgs.
+//
+// Chat: the line of the segment the agent is in, as it reads a file named
+// after ' · '.
+func (msgs Messages) ChatDoingRead() string {
+	return Catalog.Format(msgs.locale, "chatDoingRead", nil)
+}
+
+// ChatDoingWrite says "Writing"
+// in the language the app shows.
+//
+// Chat: the line of the segment the agent is in, as it writes a file.
+func ChatDoingWrite() string { return In(i18n.Locale()).ChatDoingWrite() }
+
+// ChatDoingWrite says "Writing"
+// in the language of msgs.
+//
+// Chat: the line of the segment the agent is in, as it writes a file.
+func (msgs Messages) ChatDoingWrite() string {
+	return Catalog.Format(msgs.locale, "chatDoingWrite", nil)
+}
+
+// ChatDoingEdit says "Editing"
+// in the language the app shows.
+//
+// Chat: the line of the segment the agent is in, as it edits a file.
+func ChatDoingEdit() string { return In(i18n.Locale()).ChatDoingEdit() }
+
+// ChatDoingEdit says "Editing"
+// in the language of msgs.
+//
+// Chat: the line of the segment the agent is in, as it edits a file.
+func (msgs Messages) ChatDoingEdit() string {
+	return Catalog.Format(msgs.locale, "chatDoingEdit", nil)
+}
+
+// ChatDoingSearch says "Searching"
+// in the language the app shows.
+//
+// Chat: the line of the segment the agent is in, as it searches.
+func ChatDoingSearch() string { return In(i18n.Locale()).ChatDoingSearch() }
+
+// ChatDoingSearch says "Searching"
+// in the language of msgs.
+//
+// Chat: the line of the segment the agent is in, as it searches.
+func (msgs Messages) ChatDoingSearch() string {
+	return Catalog.Format(msgs.locale, "chatDoingSearch", nil)
+}
+
+// ChatDoingWeb says "Fetching a page"
+// in the language the app shows.
+//
+// Chat: the line of the segment the agent is in, as it fetches a web page.
+func ChatDoingWeb() string { return In(i18n.Locale()).ChatDoingWeb() }
+
+// ChatDoingWeb says "Fetching a page"
+// in the language of msgs.
+//
+// Chat: the line of the segment the agent is in, as it fetches a web page.
+func (msgs Messages) ChatDoingWeb() string {
+	return Catalog.Format(msgs.locale, "chatDoingWeb", nil)
+}
+
+// ChatDoingAgent says "Running a subagent"
+// in the language the app shows.
+//
+// Chat: the line of the segment the agent is in, as a subagent works.
+func ChatDoingAgent() string { return In(i18n.Locale()).ChatDoingAgent() }
+
+// ChatDoingAgent says "Running a subagent"
+// in the language of msgs.
+//
+// Chat: the line of the segment the agent is in, as a subagent works.
+func (msgs Messages) ChatDoingAgent() string {
+	return Catalog.Format(msgs.locale, "chatDoingAgent", nil)
+}
+
+// ChatDoingTodo says "Updating the to-dos"
+// in the language the app shows.
+//
+// Chat: the line of the segment the agent is in, as it changes its to-do
+// list.
+func ChatDoingTodo() string { return In(i18n.Locale()).ChatDoingTodo() }
+
+// ChatDoingTodo says "Updating the to-dos"
+// in the language of msgs.
+//
+// Chat: the line of the segment the agent is in, as it changes its to-do
+// list.
+func (msgs Messages) ChatDoingTodo() string {
+	return Catalog.Format(msgs.locale, "chatDoingTodo", nil)
+}
+
+// ChatDoingSkill says "Using a skill"
+// in the language the app shows.
+//
+// Chat: the line of the segment the agent is in, as it loads a skill.
+func ChatDoingSkill() string { return In(i18n.Locale()).ChatDoingSkill() }
+
+// ChatDoingSkill says "Using a skill"
+// in the language of msgs.
+//
+// Chat: the line of the segment the agent is in, as it loads a skill.
+func (msgs Messages) ChatDoingSkill() string {
+	return Catalog.Format(msgs.locale, "chatDoingSkill", nil)
+}
+
+// ChatDoingTool says "Using {tool}"
+// in the language the app shows.
+//
+// Chat: the line of the segment the agent is in, as it calls a tool Phroura
+// has no word for. tool is the tool's name, from the agent.
+func ChatDoingTool(tool string) string { return In(i18n.Locale()).ChatDoingTool(tool) }
+
+// ChatDoingTool says "Using {tool}"
+// in the language of msgs.
+//
+// Chat: the line of the segment the agent is in, as it calls a tool Phroura
+// has no word for. tool is the tool's name, from the agent.
+func (msgs Messages) ChatDoingTool(tool string) string {
+	return Catalog.Format(msgs.locale, "chatDoingTool", map[string]any{"tool": tool})
 }
 
 // ChatLinkTitle says "Open this link?"

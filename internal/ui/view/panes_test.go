@@ -188,7 +188,7 @@ func TestStackGridMatchesTerminalView(t *testing.T) {
 				return el
 			}
 			tt := uitest.New(t, uitest.Env{Locale: "en"}, tc.w, tc.h, func(c *ui.Context, _ *theme.Tokens) { Window(c, m) })
-			tt.SetZoom(tc.zoom)
+			m.Settings.Zoom = int(tc.zoom*100 + .5) // the window's zoom is the model's (ADR-0026)
 			tt.SetScale(tc.scale)
 			tt.Image()
 			tt.Frame()
@@ -244,7 +244,7 @@ func TestPaneGridMatchesTerminalView(t *testing.T) {
 				return el
 			}
 			tt := uitest.New(t, uitest.Env{Locale: "en"}, tc.w, tc.h, func(c *ui.Context, _ *theme.Tokens) { Window(c, m) })
-			tt.SetZoom(tc.zoom)
+			m.Settings.Zoom = int(tc.zoom*100 + .5) // the window's zoom is the model's (ADR-0026)
 			tt.SetScale(tc.scale)
 			tt.Image()
 			tt.Frame()

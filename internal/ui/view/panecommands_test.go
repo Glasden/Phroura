@@ -537,9 +537,8 @@ func rightOpen(t *testing.T, w int, zoom float32, on bool, tabs []string, l *pan
 		m.Settings.AutoCollapseRight = on
 		m.TermFont = TerminalFont{Family: theme.MonoFamily, Size: 13, LineHeight: 1.2}
 	})
-	if zoom != 1 {
-		e.SetZoom(zoom)
-	}
+	// The window's zoom is the model's (ADR-0026).
+	e.m.Settings.Zoom = int(zoom*100 + .5)
 	// The device scale comes from the painter, a paint later.
 	e.Image()
 	e.Frame()

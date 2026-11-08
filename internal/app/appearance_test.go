@@ -156,28 +156,31 @@ func TestTerminalFontsAndGlobalZoom(t *testing.T) {
 			t.Fatalf("existing terminal fonts = %+v", got)
 		}
 	}
+	// A terminal's zoom gestures zoom the whole window (ADR-0026), from either
+	// terminal; its font stays as set.
+	clear(calls)
 	for i, tc := range []struct {
 		zoom terminal.Zoom
 		want int
 	}{
-		{terminal.Zoom{Steps: 1}, 20},
-		{terminal.Zoom{Steps: -1}, 19},
-		{terminal.Zoom{Steps: -50}, 10},
-		{terminal.Zoom{Steps: -1}, 10},
-		{terminal.Zoom{Reset: true}, 13},
-		{terminal.Zoom{Steps: 50}, 20},
+		{terminal.Zoom{Steps: 1}, 110},
+		{terminal.Zoom{Steps: -1}, 100},
+		{terminal.Zoom{Steps: -50}, 67},
+		{terminal.Zoom{Steps: -1}, 67},
+		{terminal.Zoom{Reset: true}, 100},
+		{terminal.Zoom{Steps: 50}, 200},
 	} {
 		onZoom := one.OnZoom
 		if i%2 != 0 {
 			onZoom = two.OnZoom
 		}
-		if !onZoom(tc.zoom) || s.MonoFontSize != tc.want {
-			t.Fatalf("zoom %+v: global size = %d, want %d", tc.zoom, s.MonoFontSize, tc.want)
+		if !onZoom(tc.zoom) || s.Zoom != tc.want || s.MonoFontSize != 20 {
+			t.Fatalf("zoom %+v: window %d%%, font %d; want %d%%, 20", tc.zoom, s.Zoom, s.MonoFontSize, tc.want)
 		}
+		h.a.AfterFrame()
 		for _, tab := range h.a.terminals {
-			got := calls[tab.term]
-			if got[len(got)-1].Size != float32(tc.want) {
-				t.Fatal("zoom did not reach every terminal")
+			if len(calls[tab.term]) != 0 {
+				t.Fatal("a zoom set a terminal's font")
 			}
 		}
 	}
@@ -230,14 +233,20 @@ func TestShellZoomSavedAndCarriedToNextHost(t *testing.T) {
 	o.Settings = store
 	s, _ := testShell(t, o)
 	s.Connect("first")
-	s.app.zoomFont(terminal.Zoom{Steps: 2})
+	s.app.zoomWindow(terminal.Zoom{Steps: 2})
 	s.AfterFrame()
-	if store.value.Appearance.MonoFontSize != localsettings.Of(15) {
-		t.Fatal("global zoom was not saved")
+	if store.value.Appearance.Zoom != localsettings.Of(125) {
+		t.Fatalf("the zoom was not saved: %+v", store.value.Appearance.Zoom)
 	}
 	s.Connect("second")
-	if font := terminalSettings(s.app.m.Settings).font(); font.Size != 15 {
-		t.Fatal("switching hosts lost global zoom")
+	if s.app.m.Settings.Zoom != 125 {
+		t.Fatal("switching hosts lost the zoom")
+	}
+	// Back at its size it is no override.
+	s.app.zoomWindow(terminal.Zoom{Reset: true})
+	s.AfterFrame()
+	if store.value.Appearance.Zoom.Present {
+		t.Fatal("the window's size saved as a zoom")
 	}
 }
 

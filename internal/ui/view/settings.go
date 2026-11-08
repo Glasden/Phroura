@@ -216,6 +216,18 @@ func appearance(c *ui.Context, t *theme.Tokens, s *Settings) {
 				widget.Segmented(c, &s.Language, []string{tx.SettingsLanguageSystem(), i18n.Autonym("zh-Hans"), i18n.Autonym("en")}).
 					AlignSelf(ui.Start)
 			})
+			var resetZoom func()
+			if ZoomOf(s.Zoom) != DefaultZoom {
+				resetZoom = func() { s.Zoom = DefaultZoom }
+			}
+			field(c, t, tx.SettingsZoom(), tx.SettingsZoomNote(), resetZoom, func() {
+				zooms := make([]widget.Option[int], len(ZoomSteps))
+				for i, z := range ZoomSteps {
+					zooms[i] = widget.Option[int]{Value: z, Label: strconv.Itoa(z) + "%"}
+				}
+				s.Zoom = ZoomOf(s.Zoom)
+				widget.Select(c, &s.Zoom, zooms).Width(104).AlignSelf(ui.Start).Label(tx.SettingsZoom())
+			})
 		})
 		ui.Column(c).Grow(1.12).Shrink(1).MinWidth(0).Gap(theme.Space(6)).Children(func() {
 			var resetUI, resetMono func()

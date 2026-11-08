@@ -1,6 +1,7 @@
 package theme
 
 import (
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
 	"phroura/internal/ui/theme/colorx"
@@ -13,13 +14,23 @@ type Chat struct {
 	// falls back to mygo's (AGENTS.md invariant 9). A view tells a changed theme by
 	// its pointer, which stays the same while the tokens do (Resolve caches them).
 	Markdown *markdown.Theme
-	// Width is the most the column of text takes, and Inset the room around it.
+	// Width is the most the column of text takes on the screen, divided by the
+	// window's zoom (ADR-0026), and Inset the room around it.
 	Width, Inset float32
 	// UserWidth is the most a user's message takes of the column, in percent.
 	UserWidth float32
 	// Attach is how tall an attachment's card in the box is, and how wide an image's
 	// (ADR-0025); AttachName is the most a file's name takes of its card.
 	Attach, AttachName float32
+	// Line is how tall a line of a turn's work is (ADR-0026), its turn's, a
+	// segment's or an item's, and Indent how far what a line opens on lies in from
+	// it: past its chevron, under its text.
+	Line, Indent float32
+	// Added and Removed fill the lines of a change's difference that it adds and
+	// takes away; AddedText and RemovedText are their marks and text.
+	Added, Removed, AddedText, RemovedText ui.Color
+	// DiffLines is the most lines of a change's difference that its item shows.
+	DiffLines int
 }
 
 // chat comes after the code's theme, whose colors the code blocks use, and the
@@ -30,7 +41,12 @@ func chat(t *Tokens) Chat {
 		return markdown.HeadingStyle{Size: size, Weight: Semibold, Color: c.Text, Top: top, Bottom: bottom}
 	}
 	return Chat{
-		Width: 760, Inset: Space(4), UserWidth: 85, Attach: Space(13), AttachName: Space(40),
+		Width: 840, Inset: Space(4), UserWidth: 85, Attach: Space(13), AttachName: Space(40),
+		Line: t.Height.Compact + Space(1), Indent: t.Icon.Small + Space(2),
+		// The terminal's green and red, as the diff view's (§5.4), tinted on Raised.
+		Added: colorx.WithAlpha(t.Terminal.Colors.Green, .14), Removed: colorx.WithAlpha(t.Terminal.Colors.Red, .14),
+		AddedText: t.Terminal.Colors.Green, RemovedText: t.Terminal.Colors.Red,
+		DiffLines: 200,
 		Markdown: &markdown.Theme{
 			FontSize: t.Type.Reading.Size, Font: t.Font.UI, CodeFont: t.Font.Mono,
 			LineHeight: 1.4, CodeLineHeight: 1.35,

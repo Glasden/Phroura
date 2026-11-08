@@ -114,9 +114,13 @@ func chatView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name string
 			}))
 			return
 		}
-		p.list.Key = func(i int) any { return p.items[i].Key() }
-		p.list.FollowEnd = true
-		list := ui.List(c, &p.list, len(p.items), func(i int) { chatRow(c, t, m, p, name, i) }).
+		p.laidOut()
+		p.settle()
+		p.list.Key = func(i int) any { return p.entryKey(i) }
+		// Not while a fold the user opened or closed moves, its line under the pointer:
+		// following, the list would push it up as the fold grows (S14).
+		p.list.FollowEnd = !c.Now().Before(p.followAt)
+		list := ui.List(c, &p.list, len(p.entries), func(i int) { chatRow(c, t, m, p, name, i) }).
 			Grow(1).Shrink(1).MinHeight(0).Padding(theme.Space(3), 0).Justify(ui.End).Focusable().FocusRing(false).Label(tx.ChatList())
 		list.Children(func() {
 			if len(p.items) == 0 {
@@ -157,7 +161,7 @@ func chatView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name string
 		}
 		p.promptEnter = false
 		height += chatComposer(c, t, m, s, p, name, own, keyboard)
-		if len(p.items) > 0 && last >= 0 && !p.list.AtEnd() {
+		if len(p.entries) > 0 && last >= 0 && !p.list.AtEnd() {
 			chatToLatest(c, t, p, height)
 		}
 		chatAttachDropLayer(c, t, m, root, name)
@@ -273,75 +277,76 @@ func chatPrompt(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 	return 1 + shown + 2*pad
 }
 
-// chatGap is the room above a row: messages stand apart, and tool calls and thinking
-// run on, so that a long turn reads as a list of what happened between what was said.
-func chatGap(prev, cur *ChatItem) float32 {
-	if prev == nil {
-		return 0
-	}
-	fold := func(i *ChatItem) bool {
-		return i.Kind == proto.ChatKindToolUse || i.Kind == proto.ChatKindThinking || i.Kind == proto.ChatKindToolResult
-	}
+// chatWidth is the most the column of text takes, as wide on the screen at any zoom
+// of the window (ADR-0026): zoomed in, a line holds fewer words.
+func chatWidth(c *ui.Context, t *theme.Tokens) float32 {
+	return t.Chat.Width / max(c.Zoom(), .25)
+}
+
+// starts says that row e is what started its turn: the user's message, or a task's.
+func (p *ChatPane) starts(e *chatEntry) bool {
+	return e.kind == chatEntryItem && e.turn >= 0 && p.turns[e.turn].start == e.item
+}
+
+// chatGap is the room above a row: turns stand apart, and what one holds runs on
+// under its message, which has its own room under it for its copy button.
+func chatGap(p *ChatPane, prev, cur *chatEntry) float32 {
 	switch {
-	case cur.Kind == proto.ChatKindUser:
-		return theme.Space(6)
-	case fold(prev) && fold(cur):
-		return theme.Space(.5)
-	case prev.Kind == proto.ChatKindUser:
-		return theme.Space(4)
+	case prev == nil:
+		return 0
+	case p.starts(cur):
+		return theme.Space(5)
+	case p.starts(prev):
+		return theme.Space(1)
+	case cur.kind == chatEntryItem && prev.kind == chatEntryWork:
+		return theme.Space(3)
 	}
 	return theme.Space(2.5)
 }
 
 // chatRow builds row i of the list, in the column of text in the middle of it.
 func chatRow(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, i int) {
-	it := &p.items[i]
-	var prev *ChatItem
+	e := &p.entries[i]
+	var prev *chatEntry
 	if i > 0 {
-		prev = &p.items[i-1]
+		prev = &p.entries[i-1]
 	}
-	row := ui.Row(c).Justify(ui.Center).Padding(chatGap(prev, it), t.Chat.Inset, 0, t.Chat.Inset)
+	row := ui.Row(c).Justify(ui.Center).Padding(chatGap(p, prev, e), t.Chat.Inset, 0, t.Chat.Inset)
 	hover := row.Hovered()
 	row.Children(func() {
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).MaxWidth(t.Chat.Width).Gap(theme.Space(1)).AlignItems(ui.Start).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				switch it.Kind {
-				case proto.ChatKindUser:
-					chatUser(c, t, it)
-				case proto.ChatKindText:
-					chatReply(c, t, m, p, name, it)
-				case proto.ChatKindThinking:
-					chatThinking(c, t, p, it)
-				case proto.ChatKindToolUse, proto.ChatKindToolResult:
-					chatTool(c, t, m, p, it)
-				case proto.ChatKindNotice:
-					chatNotice(c, t, m, p, it)
-				}
-			})
-			// A column of its own beside the text, for all rows to end at one edge:
-			// the button lies over no text, and nothing moves as the pointer comes.
-			ui.Box(c).Width(t.Button.Height).Shrink(0).Children(func() {
-				if hover && chatRowCopies(p, it) {
-					// Taller than a line of text: it takes no room from the row.
-					ui.Box(c).Absolute().Top(0).Left(0).Children(func() {
-						chatCopy(c, t, m, p, it.Key(), 0, it.Text)
-					})
-				}
-			})
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).MaxWidth(chatWidth(c, t)).Children(func() {
+			if e.kind == chatEntryWork {
+				chatWork(c, t, m, p, name, e.turn)
+				return
+			}
+			it := &p.items[e.item]
+			switch it.Kind {
+			case proto.ChatKindUser:
+				chatUser(c, t, it)
+				chatActions(c, t, m, p, it, hover, ui.End)
+			case proto.ChatKindText:
+				chatReply(c, t, m, p, name, it)
+				chatActions(c, t, m, p, it, hover, ui.Start)
+			case proto.ChatKindThinking:
+				chatThinking(c, t, p, it)
+			case proto.ChatKindToolUse, proto.ChatKindToolResult:
+				chatTool(c, t, m, p, it)
+			case proto.ChatKindNotice:
+				chatNotice(c, t, m, p, it)
+			}
 		})
 	})
 }
 
-// chatRowCopies says that a row's text is what shows of it, for the button beside it:
-// a tool's are in the blocks of its fold, each with one of its own.
-func chatRowCopies(p *ChatPane, it *ChatItem) bool {
-	switch it.Kind {
-	case proto.ChatKindUser, proto.ChatKindText:
-		return it.Text != ""
-	case proto.ChatKindThinking:
-		return it.Text != "" && p.open[it.Key()]
-	}
-	return false
+// chatActions is the row under a message for its copy button, at the message's side:
+// there whether or not it shows, which it does while the pointer is on the message,
+// so that nothing moves as the pointer comes (ADR-0026).
+func chatActions(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, it *ChatItem, hover bool, side ui.Align) {
+	ui.Row(c).Height(t.Height.Compact).Shrink(0).Justify(side).AlignItems(ui.Center).Margin(theme.Space(.5), 0, 0, 0).Children(func() {
+		if hover && it.Text != "" {
+			chatCopy(c, t, m, p, it.Key(), 0, it.Text, widget.Compact())
+		}
+	})
 }
 
 // chatPlain builds text that reads as it was written: all of what the user and tools
@@ -441,14 +446,14 @@ func chatCut(c *ui.Context, t *theme.Tokens, cut bool) {
 
 // chatCopy builds a copy button: it goes through the app, as the clipboard can block
 // (AGENTS.md invariant 8), and says for a moment that it did.
-func chatCopy(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key ChatKey, part int, s string) {
+func chatCopy(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key ChatKey, part int, s string, o ...widget.Opt) {
 	tx := locales.In(c.Locale())
 	glyph := icons.Copy
 	if left := chatCopiedFor - c.Now().Sub(p.copiedAt); p.copied == key && p.copiedPart == part && left > 0 {
 		glyph = icons.Check
 		c.After(left)
 	}
-	if widget.IconButton(c, glyph, tx.ChatCopy()).Clicked() {
+	if widget.IconButton(c, glyph, tx.ChatCopy(), o...).Clicked() {
 		p.copied, p.copiedPart, p.copiedAt = key, part, c.Now()
 		m.do(Action{Kind: DoChatCopy, Name: s})
 	}
@@ -587,8 +592,6 @@ func chatNotice(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, it *ChatI
 		chatBlock(c, t, m, p, it.Key(), 0, tx.ChatOutput(), it.Text, t.Color.TextSecondary, it.Truncated)
 	case proto.ChatNoticeTask:
 		line(icons.Activity, t.Color.TextSecondary, it.Text)
-	case proto.ChatNoticeTurnEnd:
-		text(c, tx.ChatTook(chatSpan(tx, time.Duration(*it.DurationMs)*time.Millisecond)), t.Type.Caption, t.Color.TextMuted)
 	case proto.ChatNoticeInfo:
 		line(icons.Info, t.Color.TextMuted, it.Text)
 	case proto.ChatNoticeSkipped:

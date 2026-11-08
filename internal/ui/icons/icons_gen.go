@@ -87,6 +87,13 @@ const (
 	Palette
 	MousePointerClick
 	SearchX
+	Brain
+	FilePen
+	FilePlus
+	Wrench
+	ListTodo
+	Plug
+	Sparkles
 	Claude
 	OpenAI
 	PiAgent
@@ -181,6 +188,13 @@ var iconNames = [...]string{
 	"palette",
 	"mouse-pointer-click",
 	"search-x",
+	"brain",
+	"file-pen",
+	"file-plus",
+	"wrench",
+	"list-todo",
+	"plug",
+	"sparkles",
 	"claude",
 	"openai",
 	"pi",
@@ -269,6 +283,13 @@ var svgSHA256 = [...]string{
 	"cfe6639c58a583ecfc3284550875425e0230cfcad000837f14c2ab80aa7f82a0",
 	"05fd952e7e56ce3b994b2350250817af9d544b5ce0cd45fb9b5ff3f73d34f1c6",
 	"a1ceaf624b8deba5a8a1d0442344b0819b5d5002714e8bbc0d1844180b6f34cd",
+	"70eaecfaa273e39b3e4b5976037e43b8686aa2ca9c986adda05d05d41664a310",
+	"a8ed077b8a64cdef0ec0030cc1b4a9d957e13b7517b764b9c7d6a3ce149368a0",
+	"cbb9d6b29b6218088f9de0fe5e1ba71af5b6439754e8585e02eb28ac68f4e2a1",
+	"b533348966e44415121b4180893eb43b2d7aa714bd6d1362e44a406838742a90",
+	"273771082d12f4bb9e1d4875ef3e4a8b66746907b8efe63ab6c30df392b5e1dc",
+	"d528ba516530b8743d4eac398c5239ca6115fe8ea8494fa086ab37e5ee73c96e",
+	"2d8733e6e390931b364a8cc1ecf2cea2ac33c68078f89a40592e7b110cc67d78",
 	"0df6406e25065ccab1eaab2f2783872f6717390fcfb73a17d51b5725d8d130c3",
 	"357d6a754b4337e3708b602ac6235756b840b1377cfbf3228efa6bfe13af8b72",
 	"405b181cb67fef002b378b6bcd9e68ac50f8e4ee2c1c4f8e1c80a1dcad8c97e1",

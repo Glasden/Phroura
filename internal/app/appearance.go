@@ -82,14 +82,11 @@ func (a *App) syncTerminalFonts() {
 	}
 }
 
-func (a *App) zoomFont(z terminal.Zoom) bool {
-	if !a.shutdown {
-		size := a.m.Settings.MonoFontSize + z.Steps
-		if z.Reset {
-			size = view.DefaultMonoFontSize
-		}
-		a.m.Settings.MonoFontSize = max(view.MinMonoFontSize, min(size, view.MaxMonoFontSize))
-		a.syncTerminalFonts()
+// zoomWindow takes the terminal's zoom gestures, Ctrl and the wheel, for the whole
+// window's zoom, as the keys are (ADR-0026): the terminal's font size is a setting.
+func (a *App) zoomWindow(z terminal.Zoom) bool {
+	if !a.shutdown && (z.Steps != 0 || z.Reset) {
+		a.m.ZoomWindow(z.Steps, z.Reset)
 	}
 	return true
 }

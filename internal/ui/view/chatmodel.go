@@ -215,10 +215,30 @@ type ChatPane struct {
 	rows  []proto.ChatRow
 	tools map[string]int
 
+	// turns and entries are the turns of the items and the rows of the list
+	// (ADR-0026), worked out again once the items change (laid false).
+	turns   []chatTurn
+	entries []chatEntry
+	laid    bool
+
 	list ui.ListState
 	// replies: what the list keeps of the replies it has shown.
 	replies map[ChatKey]*chatReplyView
-	open    map[ChatKey]bool
+	// open holds the items of the work the user opened, by their keys.
+	open map[ChatKey]bool
+	// work holds what the user chose of a turn's work, open or not, by its key: a
+	// turn not in it is open while it runs and folded once it ends. segs holds the
+	// segments the user opened, by their first item's key. touched holds the turns
+	// the user opened or closed anything of: they don't fold by themselves as they
+	// end (ADR-0026).
+	work, segs, touched map[ChatKey]bool
+	// live is the key of the work of the turn that ran as the list was last built,
+	// liveOn whether one did: as it ends it folds, or stays as the user left it.
+	live   ChatKey
+	liveOn bool
+	// followAt is when the list follows its end again after the user opened or
+	// closed something, which stays under the pointer meanwhile (S14).
+	followAt time.Time
 	// copied and copiedPart: the copy button that last copied, as of copiedAt.
 	copied     ChatKey
 	copiedPart int
@@ -240,6 +260,8 @@ func chatRowClean(r proto.ChatRow) proto.ChatRow {
 	r.Text = textsafe.Reading(r.Text)
 	r.Tool = textsafe.Line(r.Tool, proto.MaxChatToolBytes)
 	r.Summary = textsafe.Line(r.Summary, proto.MaxChatSummaryChars)
+	r.Title = textsafe.Line(r.Title, proto.MaxChatSummaryChars)
+	r.Patch = textsafe.Reading(r.Patch)
 	return r
 }
 
@@ -251,9 +273,7 @@ func chatRowShows(r *proto.ChatRow) bool {
 		return true
 	case proto.ChatKindNotice:
 		switch r.Notice {
-		case proto.ChatNoticeTurnEnd:
-			return r.DurationMs != nil
-		case proto.ChatNoticeInterrupted, proto.ChatNoticeCompacted, proto.ChatNoticeSkipped:
+		case proto.ChatNoticeTurnEnd, proto.ChatNoticeInterrupted, proto.ChatNoticeCompacted, proto.ChatNoticeSkipped:
 			return true
 		case proto.ChatNoticeAPIError, proto.ChatNoticeCommand, proto.ChatNoticeTask, proto.ChatNoticeInfo:
 			return r.Text != ""
@@ -267,6 +287,7 @@ func (p *ChatPane) add(r *proto.ChatRow) {
 	if !chatRowShows(r) {
 		return
 	}
+	p.laid = false
 	if r.Kind == proto.ChatKindToolResult {
 		if i, ok := p.tools[r.ToolID]; ok && r.ToolID != "" && p.items[i].Result == nil {
 			p.items[i].Result = r
@@ -284,7 +305,7 @@ func (p *ChatPane) add(r *proto.ChatRow) {
 
 // rebuild works the items out anew from the rows.
 func (p *ChatPane) rebuild() {
-	p.items, p.tools = p.items[:0], nil
+	p.items, p.tools, p.laid = p.items[:0], nil, false
 	for i := range p.rows {
 		p.add(&p.rows[i])
 	}
@@ -305,6 +326,16 @@ func (p *ChatPane) Reset(rows []proto.ChatRow) {
 func (p *ChatPane) Clear() {
 	p.Reset(nil)
 	p.open, p.copied, p.copiedPart, p.copiedAt = nil, ChatKey{}, 0, time.Time{}
+	p.work, p.segs, p.touched, p.live, p.liveOn = nil, nil, nil, ChatKey{}, false
+}
+
+// Entries are the rows of the list, for tests: worked out from the items as they
+// last changed.
+func (p *ChatPane) laidOut() []chatEntry {
+	if !p.laid {
+		p.layout()
+	}
+	return p.entries
 }
 
 // Append adds rows that came after all there is.

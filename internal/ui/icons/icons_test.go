@@ -325,6 +325,9 @@ func TestRender(t *testing.T) {
 
 func renderIcons(t *testing.T, dark bool) {
 	t.Helper()
+	// Cells of 24 and gaps of 8 in a padding of 8: as many rows as the icons take.
+	const width, perRow = 368, (368 - 16 + 8) / 32
+	height := 16 + (len(Names())+perRow-1)/perRow*32 - 8
 	tt := ui.NewTester(func(c *ui.Context) {
 		c.SetTheme(ui.LightTheme())
 		if dark {
@@ -338,7 +341,7 @@ func renderIcons(t *testing.T, dark bool) {
 				})
 			}
 		})
-	}, 368, 256)
+	}, width, height)
 	img := tt.Image()
 	if img == nil {
 		t.Fatal("no rendered image")

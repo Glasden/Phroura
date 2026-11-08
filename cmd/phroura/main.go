@@ -114,8 +114,8 @@ func main() {
 			Title:     windowTitle(""),
 			Width:     1440,
 			Height:    900,
-			MinWidth:  960,
-			MinHeight: 600,
+			MinWidth:  int(layout.MinWindow.W),
+			MinHeight: int(layout.MinWindow.H),
 			// mygo keeps where the user left the window, its size and
 			// whether it was maximized, in window-state.json (§2.2).
 			StateKey: "main",

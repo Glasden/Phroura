@@ -33,6 +33,8 @@ type Appearance struct {
 	SystemAccent, Ligatures, AllMonoFonts         Value[bool]
 	UIFontSize, MonoFontSize                      Value[int]
 	LineHeight                                    Value[float64]
+	// Zoom is the whole window's, in percent.
+	Zoom Value[int]
 }
 type Terminal struct {
 	Cursor     Value[string]
@@ -238,6 +240,7 @@ func (s *Store) decode() {
 		SystemAccent: read[bool](a, "systemAccent", nil), Ligatures: read[bool](a, "ligatures", nil), AllMonoFonts: read[bool](a, "allMonoFonts", nil),
 		UIFontSize: read(a, "uiFontSize", func(v int) bool { return v >= 12 && v <= 18 }), MonoFontSize: read(a, "monoFontSize", func(v int) bool { return v >= 10 && v <= 20 }),
 		LineHeight: read(a, "lineHeight", func(v float64) bool { return v == 1 || v == 1.2 || v == 1.4 }),
+		Zoom:       read(a, "zoom", func(v int) bool { return v >= 25 && v <= 500 }),
 	}
 	terminal := obj(s.original["terminal"])
 	s.current.Terminal = Terminal{Cursor: read(terminal, "cursor", oneOf("block", "bar", "underline")), HoverHints: read[bool](terminal, "hoverHints", nil)}
@@ -429,6 +432,7 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	put(a, "uiFontSize", p.UIFontSize)
 	put(a, "monoFontSize", p.MonoFontSize)
 	put(a, "lineHeight", p.LineHeight)
+	put(a, "zoom", p.Zoom)
 	put(a, "systemAccent", p.SystemAccent)
 	put(a, "ligatures", p.Ligatures)
 	put(a, "allMonoFonts", p.AllMonoFonts)

@@ -105,6 +105,8 @@ const (
 	// Files attached to a Chat went past ChatAttachMost (Count): those past it
 	// were left out (ADR-0025).
 	NoticeChatAttachMost
+	// The window zoomed to Count percent, by a key (ADR-0026).
+	NoticeZoom
 )
 
 // Notice is a toast the app asks the view to show (§9.6).
@@ -130,6 +132,9 @@ type Model struct {
 	// Notices are the toasts to show: the app appends them on the UI
 	// thread, and Window shows and clears them in its next frame.
 	Notices []Notice
+	// zoomMost is the most the window zooms as of its last frame, holding its
+	// content at Layout.MinWindow; 0 before one (ADR-0026).
+	zoomMost float32
 
 	Page  Page
 	Host  Host
@@ -1083,6 +1088,9 @@ type Settings struct {
 	// AllMonoFonts offers every font for the terminal, not only the
 	// monospace ones (§11.1).
 	AllMonoFonts bool
+	// Zoom is the whole window's, in percent, one of ZoomSteps (ADR-0026);
+	// 0 is DefaultZoom.
+	Zoom int
 	// UIFonts and MonoFonts are the fonts the pickers offer.
 	UIFonts, MonoFonts []widget.FontChoice
 	// Quick is the ordered project-row shortcut area (§9.13), at most MaxQuick entries.

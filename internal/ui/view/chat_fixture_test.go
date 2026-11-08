@@ -21,9 +21,25 @@ import (
 
 func chatFloat(f float64) *float64 { return &f }
 
+func chatInt(n int) *int { return &n }
+
+// chatFixturePatch is the change of the test the fixture's turn writes: a new file's
+// hunk, as the helper makes one of Write's result.
+const chatFixturePatch = "@@ -0,0 +1,9 @@\n" +
+	"+import { renderHook, act } from '@testing-library/react'\n" +
+	"+import { useTagFilter } from './useTagFilter'\n" +
+	"+\n" +
+	"+test('a second tag fetches again', () => {\n" +
+	"+  const { result } = renderHook(() => useTagFilter())\n" +
+	"+  act(() => result.current.toggle('a'))\n" +
+	"+  act(() => result.current.toggle('b'))\n" +
+	"+  expect(result.current.fetches).toBe(3)\n" +
+	"+})"
+
 // chatFixtureRows is an afternoon's turn in a record: what the record says of one,
-// in the order it does.
-func chatFixtureRows(l lang) []proto.ChatRow {
+// in the order it does. The turn that runs started 12 seconds before now.
+func chatFixtureRows(l lang, now time.Time) []proto.ChatRow {
+	at := func(d time.Duration) string { return now.Add(d).UTC().Format(time.RFC3339Nano) }
 	return []proto.ChatRow{
 		{Offset: 100, Kind: proto.ChatKindUser, Text: l.s(
 			"搜索结果页的标签筛选有时候不生效：选中两个标签后，列表还是显示全部结果，刷新一下才对。帮我看看。",
@@ -47,17 +63,25 @@ func chatFixtureRows(l lang) []proto.ChatRow {
 				"1. Make a new `Set` on every update.\n2. Add a test of it, as in the [React docs](https://react.dev/learn/updating-objects-in-state).\n\n"+
 				"> The old code happened to work with one tag, as changing it mounted the component anew.")},
 		{Offset: 600, Kind: proto.ChatKindToolUse, ToolID: "t3", Tool: "Edit", Summary: "src/search/useTagFilter.ts", Text: "- tags.add(id)\n+ setTags(new Set(tags).add(id))"},
-		{Offset: 610, Kind: proto.ChatKindToolResult, ToolID: "t3", Text: "The file src/search/useTagFilter.ts has been updated."},
-		{Offset: 700, Kind: proto.ChatKindToolUse, ToolID: "t4", Tool: "Bash", Summary: "pnpm test search", Text: "pnpm test search"},
+		{Offset: 610, Kind: proto.ChatKindToolResult, ToolID: "t3", Text: "The file src/search/useTagFilter.ts has been updated.",
+			Added: chatInt(1), Removed: chatInt(1), Patch: "@@ -18,3 +18,3 @@\n   const toggle = (id: string) => {\n-    tags.add(id)\n+    setTags(new Set(tags).add(id))\n   }"},
+		{Offset: 650, Kind: proto.ChatKindToolUse, ToolID: "t7", Tool: "Write", Summary: "src/search/useTagFilter.test.ts", Bytes: chatInt(386),
+			Text: "file_path: src/search/useTagFilter.test.ts"},
+		{Offset: 660, Kind: proto.ChatKindToolResult, ToolID: "t7", Text: "File created successfully at: src/search/useTagFilter.test.ts",
+			Added: chatInt(9), Removed: chatInt(0), Patch: chatFixturePatch},
+		{Offset: 700, Kind: proto.ChatKindToolUse, ToolID: "t4", Tool: "Bash", Title: l.s("运行搜索相关的测试", "Run the search tests"), Summary: "pnpm test search", Text: "pnpm test search"},
 		{Offset: 710, Kind: proto.ChatKindToolResult, ToolID: "t4", Error: true, Text: "FAIL src/search/SearchPage.test.tsx\n  expected 2 results, got 7"},
-		{Offset: 800, Kind: proto.ChatKindToolUse, ToolID: "t5", Tool: "Bash", Summary: "pnpm test search -u", Text: "pnpm test search -u"},
+		{Offset: 800, Kind: proto.ChatKindToolUse, ToolID: "t5", Tool: "Bash", Title: l.s("更新快照后重跑", "Run them again with new snapshots"), Summary: "pnpm test search -u", Text: "pnpm test search -u"},
 		{Offset: 810, Kind: proto.ChatKindToolResult, ToolID: "t5", Text: "Tests  14 passed (14)"},
 		{Offset: 900, Kind: proto.ChatKindText, Text: l.s(
 			"修好了，搜索相关的 14 个测试都通过。**没有动**请求层，只改了 `useTagFilter.ts`。",
 			"Fixed: all 14 search tests pass. The fetching code is **untouched**, only `useTagFilter.ts` changed.")},
 		{Offset: 950, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd, DurationMs: chatFloat(94000)},
-		{Offset: 1000, Kind: proto.ChatKindUser, Text: l.s("再把筛选条件同步到 URL，截图里是我想要的样子。", "Now keep the filter in the URL too, as in the screenshot."), Images: 1},
-		{Offset: 1100, Kind: proto.ChatKindToolUse, ToolID: "t6", Tool: "Read", Summary: "src/search/SearchPage.tsx", Text: "src/search/SearchPage.tsx"},
+		{Offset: 1000, At: at(-12 * time.Second), Kind: proto.ChatKindUser, Text: l.s("再把筛选条件同步到 URL，截图里是我想要的样子。", "Now keep the filter in the URL too, as in the screenshot."), Images: 1},
+		{Offset: 1050, At: at(-9 * time.Second), Kind: proto.ChatKindThinking, Text: l.s(
+			"URL 是唯一的来源：标签从 searchParams 读，切换时写回。",
+			"The URL is the one source: tags read from searchParams and written back on a toggle."), DurationMs: chatFloat(3000)},
+		{Offset: 1100, At: at(-4 * time.Second), Kind: proto.ChatKindToolUse, ToolID: "t6", Tool: "Read", Summary: "src/search/SearchPage.tsx", Text: "src/search/SearchPage.tsx"},
 	}
 }
 
@@ -68,7 +92,7 @@ func chatModel(t testing.TB, l lang, now time.Time) *Model {
 	p := &ChatPane{Available: true, On: true, Agent: proto.AgentClaude, Phase: ChatLive, Activity: now.Add(-12 * time.Second), Send: ChatSendRunning,
 		Dir: "/home/u/atlas/web", Branch: "feat/search", Home: "/home/u",
 		AgentModel: ChatModelState{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: "high"}}
-	p.Reset(chatFixtureRows(l))
+	p.Reset(chatFixtureRows(l, now))
 	m.Chats = map[string]*ChatPane{m.Shown: p}
 	return m
 }
@@ -123,12 +147,15 @@ var chatScreens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{tx.ChatRunning(tx.ChatSeconds("12")), "~/atlas/web", "feat/search"}
 		}},
-	// A tool's call and result open under its line, the failed one's in Danger.
+	// ADR-0026's two levels open: the ended turn's work, its second segment, and in it
+	// a new file's change and a failed command's output, in Danger.
 	{name: "main-chat-open", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := chatModel(t, l, now)
 			p := m.Chats[m.Shown]
-			p.open = map[ChatKey]bool{{Offset: 700}: true, {Offset: 200}: true}
+			p.work = map[ChatKey]bool{{Offset: 200}: true}
+			p.segs = map[ChatKey]bool{{Offset: 600}: true}
+			p.open = map[ChatKey]bool{{Offset: 650}: true, {Offset: 700}: true}
 			return m
 		},
 		// The pointer over the last reply, whose copy button comes.
@@ -141,7 +168,7 @@ var chatScreens = []screen{
 			}
 			tt.Frame()
 		},
-		want: func(tx locales.Messages) []string { return []string{tx.ChatInput(), tx.ChatOutput()} }},
+		want: func(tx locales.Messages) []string { return []string{tx.ChatChange(), tx.ChatOutput()} }},
 	// All that happens around a conversation, and what doesn't fit: a tool's long line
 	// ends in an ellipsis, a token too long for its bubble wraps, and cut text says so.
 	{name: "main-chat-notices", w: 1100, h: 900,
@@ -165,6 +192,8 @@ var chatScreens = []screen{
 				{Offset: 11, Kind: proto.ChatKindText, Text: l.s("回复也可能被截断。", "A reply can be cut too."), Truncated: true},
 				{Offset: 12, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd, DurationMs: chatFloat(4100000)},
 			})
+			p.work = map[ChatKey]bool{{Offset: 3}: true}
+			p.segs = map[ChatKey]bool{{Offset: 3}: true}
 			p.open = map[ChatKey]bool{{Offset: 3}: true}
 			return m
 		},
@@ -173,6 +202,15 @@ var chatScreens = []screen{
 		}},
 	// Past its width the text stays in a column in the middle; the window is wide for it.
 	{name: "main-chat-wide", w: 2200, h: 900, model: chatModel,
+		want: func(tx locales.Messages) []string { return []string{"~/atlas/web"} }},
+	// The whole window zoomed to 150% (ADR-0026): all of it larger, the column of
+	// text as wide on the screen as in main-chat-wide.
+	{name: "main-chat-zoomed", w: 2200, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := chatModel(t, l, now)
+			m.Settings.Zoom = 150
+			return m
+		},
 		want: func(tx locales.Messages) []string { return []string{"~/atlas/web"} }},
 	{name: "main-chat-gone", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {

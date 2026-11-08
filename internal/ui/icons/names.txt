@@ -96,3 +96,12 @@ keyboard
 palette
 mouse-pointer-click
 search-x
+
+# Chat 的工作过程
+brain
+file-pen
+file-plus
+wrench
+list-todo
+plug
+sparkles

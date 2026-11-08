@@ -54,7 +54,7 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 		Padding(theme.Space(1), t.Chat.Inset, theme.Space(2.5), t.Chat.Inset)
 	p.dockH = dock.Bounds().H
 	dock.Children(func() {
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).MaxWidth(t.Chat.Width).Gap(theme.Space(1)).Children(func() {
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).MaxWidth(chatWidth(c, t)).Children(func() {
 			// Keyed, as the lines above and under the box come and go: the box keeps what
 			// it holds and the keyboard in it.
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(1.5)).Children(func() {
@@ -104,8 +104,6 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 				})
 				chatWhere(c, t, p)
 			})
-			// The copy buttons' column, for the box to end where the messages do.
-			ui.Box(c).Width(t.Button.Height).Shrink(0)
 		})
 	})
 	if p.dockH <= 0 {

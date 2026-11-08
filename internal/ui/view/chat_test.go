@@ -59,17 +59,24 @@ func TestChatPaneTools(t *testing.T) {
 	}
 }
 
+// TestChatPaneSkipsWhatItDoesNotKnow: rows of a kind it doesn't know, and notices with
+// nothing to say, are left out; a turnEnd stays, with or without its time, as it says
+// that the turn ended (ADR-0026).
 func TestChatPaneSkipsWhatItDoesNotKnow(t *testing.T) {
 	var p ChatPane
 	p.Reset([]proto.ChatRow{
 		{Offset: 1, Kind: "fromTheFuture", Text: "x"},
 		{Offset: 2, Kind: proto.ChatKindNotice, Notice: "fromTheFuture", Text: "x"},
-		{Offset: 3, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd},
-		{Offset: 4, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeInfo},
-		{Offset: 5, Kind: proto.ChatKindUser, Text: "shown"},
+		{Offset: 3, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeInfo},
+		{Offset: 4, Kind: proto.ChatKindUser, Text: "shown"},
+		{Offset: 5, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd},
 	})
-	if got := chatTexts(&p); !slices.Equal(got, []string{"shown"}) {
-		t.Fatalf("items %q", got)
+	var got []int64
+	for _, it := range p.Items() {
+		got = append(got, it.Offset)
+	}
+	if !slices.Equal(got, []int64{4, 5}) {
+		t.Fatalf("items %v", got)
 	}
 	if len(p.Rows()) != 5 {
 		t.Fatalf("rows %d", len(p.Rows()))
@@ -246,31 +253,6 @@ func TestChatNoSearchOfATerminalThatIsNotThere(t *testing.T) {
 	tt.Frame()
 	if m.Search.Open || len(chatActed(actions, DoSearchEnd)) != 1 {
 		t.Fatalf("the search stays open: %v", m.Search)
-	}
-}
-
-func TestChatFoldOpens(t *testing.T) {
-	tx := locales.In("en")
-	tt, m, _ := chatRun(t, nil)
-	if tt.HasText("expected 2 results, got 7") {
-		t.Fatal("open to begin with")
-	}
-	if err := tt.Click("Bash pnpm test search"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !tt.HasText(tx.ChatOutput()) || !strings.Contains(strings.Join(tt.Texts(), "\n"), "expected 2 results, got 7") {
-		t.Fatalf("not open: %q", tt.Texts())
-	}
-	if len(m.Chats[m.Shown].open) != 1 {
-		t.Fatalf("open: %v", m.Chats[m.Shown].open)
-	}
-	if err := tt.Click("Bash pnpm test search"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if len(m.Chats[m.Shown].open) != 0 {
-		t.Fatal("still open")
 	}
 }
 

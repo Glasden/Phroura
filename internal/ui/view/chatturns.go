@@ -1,0 +1,398 @@
+package view
+
+import (
+	"path"
+	"strings"
+	"time"
+
+	"phroura/internal/proto"
+)
+
+// A Chat's list shows a turn as up to three kinds of rows (ADR-0026): what started it,
+// the work between that and its reply, folded, and the reply with what came after it.
+// What is worked out here is pure, from the items: the view builds it, tests read it.
+
+// chatEntryKind is what a row of a Chat's list holds.
+type chatEntryKind int
+
+const (
+	// chatEntryItem is one item: a message of the user's, a reply, a notice outside a
+	// turn's work.
+	chatEntryItem chatEntryKind = iota
+	// chatEntryWork is the work of a turn, its items from to tail.
+	chatEntryWork
+)
+
+// chatEntry is a row of a Chat's list.
+type chatEntry struct {
+	kind chatEntryKind
+	// item is the item a chatEntryItem shows.
+	item int
+	// turn is the turn the row is part of, -1 for none.
+	turn int
+}
+
+// chatEntryKey is a row's identity in the list: its item's key, or for a turn's
+// work the key of the work's first item, told apart from that item's own row.
+type chatEntryKey struct {
+	Work bool
+	ChatKey
+}
+
+// chatTurnState is how a turn stands, as the record tells it.
+type chatTurnState int
+
+const (
+	// chatTurnRunning: nothing in the record says it ended.
+	chatTurnRunning chatTurnState = iota
+	// chatTurnDone: it ended, by its turnEnd or by another turn starting.
+	chatTurnDone
+	// chatTurnInterrupted: the user stopped it.
+	chatTurnInterrupted
+	// chatTurnFailed: its last word is an API error.
+	chatTurnFailed
+)
+
+// chatTurn is a turn of the conversation, as items: start, then its work from from
+// to tail, then its reply and the notices after it from tail to end.
+type chatTurn struct {
+	// start is the item that started it, the user's message or a task's notice, -1
+	// where it started before what is loaded.
+	start           int
+	from, tail, end int
+	state           chatTurnState
+	// took is how long it went on, known if tookKnown: from its turnEnd, else from the
+	// times of its first and last rows.
+	took      time.Duration
+	tookKnown bool
+}
+
+// key is the key of the turn's work, its first item's.
+func (t *chatTurn) key(items []ChatItem) ChatKey { return items[t.from].Key() }
+
+// hasWork says that the turn did something between its start and its reply.
+func (t *chatTurn) hasWork() bool { return t.from < t.tail }
+
+// chatStartsTurn says that an item starts a turn: a message of the user's, or a
+// background task's notice, which the agent takes as one (protocol §6.13).
+func chatStartsTurn(it *ChatItem) bool {
+	return it.Kind == proto.ChatKindUser || it.Kind == proto.ChatKindNotice && it.Notice == proto.ChatNoticeTask
+}
+
+// chatMarks says that an item only tells how its turn ended, which the work's line
+// says: it shows nowhere on its own.
+func chatMarks(it *ChatItem) bool {
+	return it.Kind == proto.ChatKindNotice && (it.Notice == proto.ChatNoticeTurnEnd || it.Notice == proto.ChatNoticeInterrupted)
+}
+
+// chatTails says that an item, at the end of a turn, shows after its work rather
+// than in it: the reply, and what needs to be seen, as an API error.
+func chatTails(it *ChatItem) bool {
+	switch it.Kind {
+	case proto.ChatKindText:
+		return true
+	case proto.ChatKindNotice:
+		switch it.Notice {
+		case proto.ChatNoticeAPIError, proto.ChatNoticeCompacted, proto.ChatNoticeCommand, proto.ChatNoticeInfo, proto.ChatNoticeSkipped:
+			return true
+		}
+	}
+	return false
+}
+
+// chatSegments says that an item is part of a segment: a run of thinking and tool
+// calls between what the agent said.
+func chatSegments(it *ChatItem) bool {
+	switch it.Kind {
+	case proto.ChatKindThinking, proto.ChatKindToolUse, proto.ChatKindToolResult:
+		return true
+	}
+	return false
+}
+
+// layout works out the turns and the rows of the list from the items.
+func (p *ChatPane) layout() {
+	p.turns, p.entries = p.turns[:0], p.entries[:0]
+	n := len(p.items)
+	for i := 0; i < n; {
+		start := -1
+		if chatStartsTurn(&p.items[i]) {
+			start = i
+			i++
+		}
+		j := i
+		for j < n && !chatStartsTurn(&p.items[j]) {
+			j++
+		}
+		p.addTurn(start, i, j, j < n)
+		i = j
+	}
+	p.laid = true
+}
+
+// addTurn adds the turn of start (-1 for none) with the items from to end, the rows
+// that show it, and says whether another turn follows it.
+func (p *ChatPane) addTurn(start, from, end int, followed bool) {
+	items := p.items
+	tail := end
+	for tail > from && (chatTails(&items[tail-1]) || chatMarks(&items[tail-1])) {
+		tail--
+	}
+	t := chatTurn{start: start, from: from, tail: tail, end: end}
+	var took *float64
+	// last is the last item that isn't a turnEnd, which says whether it failed;
+	// lastAt the last that says when it was written.
+	last, lastAt := -1, time.Time{}
+	for k := from; k < end; k++ {
+		it := &items[k]
+		if at := chatAt(it); !at.IsZero() {
+			lastAt = at
+		}
+		switch {
+		case it.Kind == proto.ChatKindNotice && it.Notice == proto.ChatNoticeTurnEnd:
+			if t.state == chatTurnRunning || t.state == chatTurnFailed {
+				t.state = chatTurnDone
+			}
+			took = it.DurationMs
+		case it.Kind == proto.ChatKindNotice && it.Notice == proto.ChatNoticeInterrupted:
+			t.state = chatTurnInterrupted
+			last = k
+		default:
+			last = k
+		}
+	}
+	if last >= 0 && items[last].Kind == proto.ChatKindNotice && items[last].Notice == proto.ChatNoticeAPIError && t.state != chatTurnInterrupted {
+		t.state = chatTurnFailed
+	}
+	if t.state == chatTurnRunning && followed {
+		t.state = chatTurnDone
+	}
+	switch {
+	case took != nil && *took >= 0:
+		t.took, t.tookKnown = time.Duration(*took*float64(time.Millisecond)), true
+	case t.state != chatTurnRunning && from < end:
+		first := start
+		if first < 0 {
+			first = from
+		}
+		if a := chatAt(&items[first]); !a.IsZero() && !lastAt.IsZero() && !lastAt.Before(a) {
+			t.took, t.tookKnown = lastAt.Sub(a), true
+		}
+	}
+	turn := len(p.turns)
+	p.turns = append(p.turns, t)
+	if start >= 0 {
+		p.entries = append(p.entries, chatEntry{kind: chatEntryItem, item: start, turn: turn})
+	}
+	if t.hasWork() {
+		p.entries = append(p.entries, chatEntry{kind: chatEntryWork, turn: turn})
+	}
+	for k := tail; k < end; k++ {
+		if !chatMarks(&items[k]) {
+			p.entries = append(p.entries, chatEntry{kind: chatEntryItem, item: k, turn: turn})
+		}
+	}
+}
+
+// chatAt is when an item's row was written, zero when the record didn't say.
+func chatAt(it *ChatItem) time.Time {
+	t, err := time.Parse(time.RFC3339Nano, it.At)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// entryKey is the key of row i of the list.
+func (p *ChatPane) entryKey(i int) chatEntryKey {
+	e := &p.entries[i]
+	if e.kind == chatEntryWork {
+		return chatEntryKey{Work: true, ChatKey: p.turns[e.turn].key(p.items)}
+	}
+	return chatEntryKey{ChatKey: p.items[e.item].Key()}
+}
+
+// chatWorkPart is a part of a turn's work as its line opens: something the agent
+// said, a notice, or a segment of thinking and tool calls, the items from to to.
+type chatWorkPart struct {
+	segment  bool
+	from, to int
+}
+
+// workParts are the parts of a turn's work, in order.
+func (p *ChatPane) workParts(t *chatTurn) []chatWorkPart {
+	var parts []chatWorkPart
+	for k := t.from; k < t.tail; {
+		it := &p.items[k]
+		switch {
+		case chatMarks(it):
+			k++
+		case chatSegments(it):
+			j := k
+			for j < t.tail && (chatSegments(&p.items[j]) || chatMarks(&p.items[j])) {
+				j++
+			}
+			parts = append(parts, chatWorkPart{segment: true, from: k, to: j})
+			k = j
+		default:
+			parts = append(parts, chatWorkPart{from: k, to: k + 1})
+			k++
+		}
+	}
+	return parts
+}
+
+// chatToolKind is what a tool call does, by the tool's name, for the line of its
+// segment and its own (ADR-0026). The record names Claude's tools as Claude does;
+// one this doesn't know is chatToolOther, shown by its name.
+type chatToolKind int
+
+const (
+	chatToolOther chatToolKind = iota
+	chatToolRun
+	chatToolRead
+	chatToolWrite
+	chatToolEdit
+	chatToolSearch
+	chatToolWeb
+	chatToolAgent
+	chatToolTodo
+	chatToolSkill
+	chatToolMCP
+	chatToolKinds
+)
+
+// chatToolKindOf is the kind of a tool by its name.
+func chatToolKindOf(tool string) chatToolKind {
+	switch tool {
+	case "Bash", "BashOutput", "KillShell", "KillBash", "PowerShell", "Monitor":
+		return chatToolRun
+	case "Read", "NotebookRead":
+		return chatToolRead
+	case "Write":
+		return chatToolWrite
+	case "Edit", "MultiEdit", "NotebookEdit":
+		return chatToolEdit
+	case "Grep", "Glob", "LS", "WebSearch", "ToolSearch":
+		return chatToolSearch
+	case "WebFetch":
+		return chatToolWeb
+	case "Agent", "Task":
+		return chatToolAgent
+	case "TodoWrite", "TodoRead":
+		return chatToolTodo
+	case "Skill":
+		return chatToolSkill
+	}
+	if strings.HasPrefix(tool, "mcp__") {
+		return chatToolMCP
+	}
+	return chatToolOther
+}
+
+// files says that a kind of tool works on files, which its count counts once each.
+func (k chatToolKind) files() bool {
+	return k == chatToolRead || k == chatToolWrite || k == chatToolEdit
+}
+
+// chatMCPName splits an MCP tool's name, mcp__server__tool, into its server and tool.
+func chatMCPName(tool string) (server, name string) {
+	rest := strings.TrimPrefix(tool, "mcp__")
+	if i := strings.Index(rest, "__"); i > 0 {
+		return rest[:i], rest[i+2:]
+	}
+	return rest, ""
+}
+
+// chatSegmentCount is how many of a kind of tool call a segment holds.
+type chatSegmentCount struct {
+	kind chatToolKind
+	n    int
+}
+
+// chatSegmentSum is what a segment's line says of it.
+type chatSegmentSum struct {
+	// counts are its tool calls by kind, in the order each kind first came; files
+	// count once each.
+	counts []chatSegmentCount
+	// thought is how long its thinking took, known if thoughtKnown; thinking says
+	// that it has any.
+	thought      time.Duration
+	thoughtKnown bool
+	thinking     bool
+	// failed counts the calls whose result is an error.
+	failed int
+}
+
+// segmentSum works out what the line of the segment from to to says.
+func (p *ChatPane) segmentSum(from, to int) chatSegmentSum {
+	var s chatSegmentSum
+	seen := map[chatToolKind]map[string]bool{}
+	at := map[chatToolKind]int{}
+	for k := from; k < to; k++ {
+		it := &p.items[k]
+		switch it.Kind {
+		case proto.ChatKindThinking:
+			s.thinking = true
+			if it.DurationMs != nil && *it.DurationMs >= 0 {
+				s.thought += time.Duration(*it.DurationMs * float64(time.Millisecond))
+				s.thoughtKnown = true
+			}
+		case proto.ChatKindToolUse:
+			if it.Result != nil && it.Result.Error {
+				s.failed++
+			}
+			kind := chatToolKindOf(it.Tool)
+			if kind.files() {
+				if seen[kind] == nil {
+					seen[kind] = map[string]bool{}
+				}
+				if f := it.Summary; f != "" && seen[kind][f] {
+					continue
+				} else {
+					seen[kind][f] = true
+				}
+			}
+			i, ok := at[kind]
+			if !ok {
+				i = len(s.counts)
+				at[kind] = i
+				s.counts = append(s.counts, chatSegmentCount{kind: kind})
+			}
+			s.counts[i].n++
+		case proto.ChatKindToolResult:
+			if it.Error {
+				s.failed++
+			}
+		}
+	}
+	return s
+}
+
+// chatShortPath writes a path of the server's from the agent's directory, or from
+// "~", as a line of the work reads best: what the agent works on is mostly under
+// where it works.
+func chatShortPath(p, dir, home string) string {
+	if !path.IsAbs(p) {
+		return p
+	}
+	clean := path.Clean(p)
+	if dir != "" && dir != "/" && strings.HasPrefix(clean, dir+"/") {
+		return clean[len(dir)+1:]
+	}
+	if home != "" && home != "/" && (clean == home || strings.HasPrefix(clean, home+"/")) {
+		return "~" + clean[len(home):]
+	}
+	return p
+}
+
+// chatFirstLine is the first line of s with text in it, for a line of the work that
+// tells of thinking: the record's thinking has no title of its own (ADR-0026).
+func chatFirstLine(s string) string {
+	for line := range strings.SplitSeq(s, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			return line
+		}
+	}
+	return ""
+}
