@@ -45,6 +45,8 @@ type chatState struct {
 	wait    time.Duration
 	// prompt reads the screen for the agent's prompt while the Chat waits.
 	prompt chatPromptState
+	// send is the user's sending from the Chat (chatsend.go).
+	send chatSendState
 }
 
 // chatIDPrefix is the start of a subscription's ID (protocol §6.13).
@@ -104,7 +106,7 @@ func (a *App) chatNote(name, kind, file string) {
 	cs.pane.Activity = a.now()
 	if cs.path != file || cs.agent != kind {
 		a.chatEndSubscription(cs)
-		cs.agent, cs.path = kind, file
+		cs.agent, cs.path, cs.pane.Agent = kind, file, kind
 		a.chatForget(cs)
 	}
 	if cs.pane.Phase == view.ChatGone {
@@ -137,7 +139,7 @@ func validChatRef(kind, file string) bool {
 }
 
 func (a *App) newChat(name, kind, file string) *chatState {
-	cs := &chatState{pane: &view.ChatPane{}, agent: kind, path: file}
+	cs := &chatState{pane: &view.ChatPane{Agent: kind}, agent: kind, path: file}
 	if a.chats == nil {
 		a.chats, a.chatIDs = map[string]*chatState{}, map[string]*chatState{}
 	}
@@ -154,6 +156,8 @@ func (a *App) chatForget(cs *chatState) {
 	cs.known, cs.file, cs.start, cs.end = false, "", 0, 0
 	cs.wait = 0
 	a.chatStopRetry(cs)
+	// What was sent to the record before is not this one's to wait for.
+	a.chatSendForget(cs)
 	cs.pane.Clear()
 	cs.pane.Phase, cs.pane.More, cs.pane.Paging = view.ChatLoading, false, false
 }
@@ -175,6 +179,7 @@ func (a *App) chatDrop(name string) {
 	a.chatEndSubscription(cs)
 	a.chatStopRetry(cs)
 	a.chatPromptStop(cs)
+	a.chatSendForget(cs)
 	cs.generation++
 	delete(a.chats, name)
 	delete(a.m.Chats, name)
@@ -307,6 +312,7 @@ func (a *App) syncChats() {
 			a.chatResize(name)
 		}
 		a.chatPromptSync(c, name, cs, shows && ready)
+		a.chatSendSync(name, cs)
 	}
 }
 
@@ -402,6 +408,9 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		cs.known, cs.file, cs.start, cs.end, cs.wait = true, p.File, p.Start, p.End, 0
 		cs.pane.Reset(p.Rows)
 		cs.pane.Phase, cs.pane.More, cs.pane.Paging = view.ChatLive, p.Start > 0, false
+		// Which of these rows the agent wrote of what was sent nothing tells: the count
+		// starts again rather than say queued what the record already shows.
+		cs.pane.Queued = nil
 	case !cs.known || p.Start != cs.end:
 		// Rows lost between these would never show, and nothing would say so.
 		a.logf("chat rows out of order")
@@ -413,6 +422,14 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		cs.pane.Append(p.Rows)
 		if len(p.Rows) > 0 {
 			cs.pane.Activity = a.now()
+		}
+		// A message of the user's that the record now holds is one the agent read:
+		// the oldest of those it had still to, as it reads them in order. Not by the
+		// text, which the agent can write otherwise (a command, a paste).
+		for _, r := range p.Rows {
+			if r.Kind == proto.ChatKindUser && len(cs.pane.Queued) > 0 {
+				cs.pane.Queued = slices.Clone(cs.pane.Queued[1:])
+			}
 		}
 	}
 	a.AfterFrame()

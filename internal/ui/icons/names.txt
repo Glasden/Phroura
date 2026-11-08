@@ -26,6 +26,8 @@ x
 
 # 终端
 message-square-text
+arrow-up
+square
 layout-grid
 panel-top
 columns-2

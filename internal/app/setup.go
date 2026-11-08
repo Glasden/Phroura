@@ -34,6 +34,9 @@ type setupConnection struct {
 	timerGeneration uint64
 	recheck         bool
 	report          *proto.SetupReport
+	// seen is the last report, kept while a check runs again: the Chat's sending
+	// goes by it then, rather than stop at every check (chatSetup).
+	seen *proto.SetupReport
 }
 
 // setupDirs resolves the union without relying on the exec shell's environment.
@@ -355,7 +358,7 @@ func (a *App) runSetup(s *setupConnection, o deploy.SetupOptions, action view.Ac
 			a.m.Setup.Run = view.SetupRun{}
 			a.m.Setup.Stale = stale
 			if checkErr == nil {
-				s.report = &report
+				s.report, s.seen = &report, &report
 			}
 			added, written := a.m.Setup.Path.Added, a.m.Setup.Tmux.Written
 			a.m.Setup.Path = setupPathReportModel(report, checkErr, home)

@@ -39,6 +39,9 @@ type agentStatus struct {
 	cwd string
 	// turnEndAt is when a status last said a turn ended.
 	turnEndAt time.Time
+	// hook says that the state came from the agent's own hook, not from the CLI that
+	// anything in the session can run: Chat sends only on a hook's word (ADR-0023).
+	hook bool
 }
 
 // agentProcess is an agent process by its origin (protocol §5.2).
@@ -130,6 +133,7 @@ func (a *App) applyStatus(s chana.Status) {
 	if s.Origin.Agent != nil {
 		st.kind = proto.ShownAgentKind(s.Origin.Agent.Kind)
 	}
+	st.hook = s.Origin.Via == proto.ViaHook && p.Agent != nil
 	if p.Agent != nil {
 		st.kind = proto.ShownAgentKind(p.Agent.Kind)
 		if p.Agent.SessionID != st.id {

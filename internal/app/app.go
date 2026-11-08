@@ -798,6 +798,10 @@ func (a *App) do(action view.Action) {
 		a.chatShow(action.Session, action.On)
 	case view.DoChatHistory:
 		a.chatHistory(action.Session)
+	case view.DoChatSend:
+		a.chatSend(action.Session, action.Name)
+	case view.DoChatInterrupt:
+		a.chatInterrupt(action.Session)
 	case view.DoChatCopy:
 		a.chatCopy(action.Name)
 	case view.DoChatLink:

@@ -15715,15 +15715,15 @@ func (msgs Messages) ChatPromptEnter() string {
 // ChatPromptHint says "Waiting for your answer: click the prompt or press Enter"
 // in the language the app shows.
 //
-// Chat's status line while the agent's prompt shows and the keyboard isn't
-// in it. Enter works in the conversation.
+// Chat's status line while the agent's prompt shows and the keyboard is in
+// the conversation, where Enter goes into the prompt.
 func ChatPromptHint() string { return In(i18n.Locale()).ChatPromptHint() }
 
 // ChatPromptHint says "Waiting for your answer: click the prompt or press Enter"
 // in the language of msgs.
 //
-// Chat's status line while the agent's prompt shows and the keyboard isn't
-// in it. Enter works in the conversation.
+// Chat's status line while the agent's prompt shows and the keyboard is in
+// the conversation, where Enter goes into the prompt.
 func (msgs Messages) ChatPromptHint() string {
 	return Catalog.Format(msgs.locale, "chatPromptHint", nil)
 }
@@ -15744,18 +15744,288 @@ func (msgs Messages) ChatPromptIn() string {
 	return Catalog.Format(msgs.locale, "chatPromptIn", nil)
 }
 
-// ChatReadOnly says "Read only: reply in the terminal"
+// ChatPromptClick says "Waiting for your answer: click the prompt"
 // in the language the app shows.
 //
-// Chat's status line otherwise: nothing can be typed in Chat yet.
-func ChatReadOnly() string { return In(i18n.Locale()).ChatReadOnly() }
+// Chat's status line while the agent's prompt shows and the keyboard is
+// elsewhere than the conversation, as in the message box: Enter there sends
+// nothing into the prompt.
+func ChatPromptClick() string { return In(i18n.Locale()).ChatPromptClick() }
 
-// ChatReadOnly says "Read only: reply in the terminal"
+// ChatPromptClick says "Waiting for your answer: click the prompt"
 // in the language of msgs.
 //
-// Chat's status line otherwise: nothing can be typed in Chat yet.
-func (msgs Messages) ChatReadOnly() string {
-	return Catalog.Format(msgs.locale, "chatReadOnly", nil)
+// Chat's status line while the agent's prompt shows and the keyboard is
+// elsewhere than the conversation, as in the message box: Enter there sends
+// nothing into the prompt.
+func (msgs Messages) ChatPromptClick() string {
+	return Catalog.Format(msgs.locale, "chatPromptClick", nil)
+}
+
+// ChatComposer says "Message to the agent"
+// in the language the app shows.
+//
+// Accessible name of the box under a Chat where the user writes to the
+// agent.
+func ChatComposer() string { return In(i18n.Locale()).ChatComposer() }
+
+// ChatComposer says "Message to the agent"
+// in the language of msgs.
+//
+// Accessible name of the box under a Chat where the user writes to the
+// agent.
+func (msgs Messages) ChatComposer() string {
+	return Catalog.Format(msgs.locale, "chatComposer", nil)
+}
+
+// ChatComposerPlaceholder says "Message {agent}"
+// in the language the app shows.
+//
+// Placeholder of Chat's message box. agent is the agent's name, as Claude
+// Code.
+func ChatComposerPlaceholder(agent string) string {
+	return In(i18n.Locale()).ChatComposerPlaceholder(agent)
+}
+
+// ChatComposerPlaceholder says "Message {agent}"
+// in the language of msgs.
+//
+// Placeholder of Chat's message box. agent is the agent's name, as Claude
+// Code.
+func (msgs Messages) ChatComposerPlaceholder(agent string) string {
+	return Catalog.Format(msgs.locale, "chatComposerPlaceholder", map[string]any{"agent": agent})
+}
+
+// ChatComposerHint says "Enter to send · Shift+Enter for a new line"
+// in the language the app shows.
+//
+// Chat's status line while the agent is idle and nothing stands in the way
+// of sending.
+func ChatComposerHint() string { return In(i18n.Locale()).ChatComposerHint() }
+
+// ChatComposerHint says "Enter to send · Shift+Enter for a new line"
+// in the language of msgs.
+//
+// Chat's status line while the agent is idle and nothing stands in the way
+// of sending.
+func (msgs Messages) ChatComposerHint() string {
+	return Catalog.Format(msgs.locale, "chatComposerHint", nil)
+}
+
+// ChatSend says "Send"
+// in the language the app shows.
+//
+// Button sending what Chat's message box holds to the agent, as typing it
+// in the terminal and pressing Enter would.
+func ChatSend() string { return In(i18n.Locale()).ChatSend() }
+
+// ChatSend says "Send"
+// in the language of msgs.
+//
+// Button sending what Chat's message box holds to the agent, as typing it
+// in the terminal and pressing Enter would.
+func (msgs Messages) ChatSend() string {
+	return Catalog.Format(msgs.locale, "chatSend", nil)
+}
+
+// ChatInterrupt says "Interrupt"
+// in the language the app shows.
+//
+// Button pressing Esc in the terminal while the agent works, which stops
+// it.
+func ChatInterrupt() string { return In(i18n.Locale()).ChatInterrupt() }
+
+// ChatInterrupt says "Interrupt"
+// in the language of msgs.
+//
+// Button pressing Esc in the terminal while the agent works, which stops
+// it.
+func (msgs Messages) ChatInterrupt() string {
+	return Catalog.Format(msgs.locale, "chatInterrupt", nil)
+}
+
+// ChatQueued says "{count, plural, one {# message queued} other {# messages queued}}: {first}"
+// in the language the app shows.
+//
+// Chat's status line while messages sent as the agent worked wait for it to
+// read them. first is the start of the oldest, on one line.
+func ChatQueued(count int, first string) string { return In(i18n.Locale()).ChatQueued(count, first) }
+
+// ChatQueued says "{count, plural, one {# message queued} other {# messages queued}}: {first}"
+// in the language of msgs.
+//
+// Chat's status line while messages sent as the agent worked wait for it to
+// read them. first is the start of the oldest, on one line.
+func (msgs Messages) ChatQueued(count int, first string) string {
+	return Catalog.Format(msgs.locale, "chatQueued", map[string]any{"count": count, "first": first})
+}
+
+// ChatSendOffline says "Not connected: can't send from here"
+// in the language the app shows.
+//
+// Chat's status line when there is no connection to the server to send
+// through.
+func ChatSendOffline() string { return In(i18n.Locale()).ChatSendOffline() }
+
+// ChatSendOffline says "Not connected: can't send from here"
+// in the language of msgs.
+//
+// Chat's status line when there is no connection to the server to send
+// through.
+func (msgs Messages) ChatSendOffline() string {
+	return Catalog.Format(msgs.locale, "chatSendOffline", nil)
+}
+
+// ChatSendUnknown says "No word from the agent yet: reply in the terminal for now"
+// in the language the app shows.
+//
+// Chat's status line before any hook told what the agent is doing, as after
+// restarting Phroura: whether it waits for an answer is unknown, so Chat
+// doesn't send.
+func ChatSendUnknown() string { return In(i18n.Locale()).ChatSendUnknown() }
+
+// ChatSendUnknown says "No word from the agent yet: reply in the terminal for now"
+// in the language of msgs.
+//
+// Chat's status line before any hook told what the agent is doing, as after
+// restarting Phroura: whether it waits for an answer is unknown, so Chat
+// doesn't send.
+func (msgs Messages) ChatSendUnknown() string {
+	return Catalog.Format(msgs.locale, "chatSendUnknown", nil)
+}
+
+// ChatSendEnded says "The agent isn't running: read only"
+// in the language the app shows.
+//
+// Chat's status line after the agent ended or failed.
+func ChatSendEnded() string { return In(i18n.Locale()).ChatSendEnded() }
+
+// ChatSendEnded says "The agent isn't running: read only"
+// in the language of msgs.
+//
+// Chat's status line after the agent ended or failed.
+func (msgs Messages) ChatSendEnded() string {
+	return Catalog.Format(msgs.locale, "chatSendEnded", nil)
+}
+
+// ChatSendChecking says "Checking the server's setup…"
+// in the language the app shows.
+//
+// Chat's status line until the server's setup has been checked: an older
+// setup can't tell Chat that the agent waits.
+func ChatSendChecking() string { return In(i18n.Locale()).ChatSendChecking() }
+
+// ChatSendChecking says "Checking the server's setup…"
+// in the language of msgs.
+//
+// Chat's status line until the server's setup has been checked: an older
+// setup can't tell Chat that the agent waits.
+func (msgs Messages) ChatSendChecking() string {
+	return Catalog.Format(msgs.locale, "chatSendChecking", nil)
+}
+
+// ChatSendSetup says "Update Phroura's setup to send from here"
+// in the language the app shows.
+//
+// Chat's status line when the agent's hooks on the server are older than
+// this version: without the newer hook Chat can't tell that the agent
+// waits, so it is read only.
+func ChatSendSetup() string { return In(i18n.Locale()).ChatSendSetup() }
+
+// ChatSendSetup says "Update Phroura's setup to send from here"
+// in the language of msgs.
+//
+// Chat's status line when the agent's hooks on the server are older than
+// this version: without the newer hook Chat can't tell that the agent
+// waits, so it is read only.
+func (msgs Messages) ChatSendSetup() string {
+	return Catalog.Format(msgs.locale, "chatSendSetup", nil)
+}
+
+// ChatSetupOpen says "Update"
+// in the language the app shows.
+//
+// Button beside chatSendSetup, opening the agent's settings where the setup
+// is updated.
+func ChatSetupOpen() string { return In(i18n.Locale()).ChatSetupOpen() }
+
+// ChatSetupOpen says "Update"
+// in the language of msgs.
+//
+// Button beside chatSendSetup, opening the agent's settings where the setup
+// is updated.
+func (msgs Messages) ChatSetupOpen() string {
+	return Catalog.Format(msgs.locale, "chatSetupOpen", nil)
+}
+
+// ChatSendAway says "Not sent: the agent isn't in the terminal's foreground"
+// in the language the app shows.
+//
+// Chat's status line after a send the server refused: the agent ended, was
+// suspended, or another program runs in front of it. The text stays in the
+// box.
+func ChatSendAway() string { return In(i18n.Locale()).ChatSendAway() }
+
+// ChatSendAway says "Not sent: the agent isn't in the terminal's foreground"
+// in the language of msgs.
+//
+// Chat's status line after a send the server refused: the agent ended, was
+// suspended, or another program runs in front of it. The text stays in the
+// box.
+func (msgs Messages) ChatSendAway() string {
+	return Catalog.Format(msgs.locale, "chatSendAway", nil)
+}
+
+// ChatSendMode says "Not sent: the terminal is in copy mode. Press q there to leave it"
+// in the language the app shows.
+//
+// Chat's status line after a send the server refused because the terminal
+// is in tmux's copy mode, where text would be taken as keys. The text stays
+// in the box.
+func ChatSendMode() string { return In(i18n.Locale()).ChatSendMode() }
+
+// ChatSendMode says "Not sent: the terminal is in copy mode. Press q there to leave it"
+// in the language of msgs.
+//
+// Chat's status line after a send the server refused because the terminal
+// is in tmux's copy mode, where text would be taken as keys. The text stays
+// in the box.
+func (msgs Messages) ChatSendMode() string {
+	return Catalog.Format(msgs.locale, "chatSendMode", nil)
+}
+
+// ChatSendFailed says "Not sent: couldn't check the terminal"
+// in the language the app shows.
+//
+// Chat's status line after a send that could not be checked with the
+// server. The text stays in the box.
+func ChatSendFailed() string { return In(i18n.Locale()).ChatSendFailed() }
+
+// ChatSendFailed says "Not sent: couldn't check the terminal"
+// in the language of msgs.
+//
+// Chat's status line after a send that could not be checked with the
+// server. The text stays in the box.
+func (msgs Messages) ChatSendFailed() string {
+	return Catalog.Format(msgs.locale, "chatSendFailed", nil)
+}
+
+// ChatSendHeld says "Pasted, not sent: the agent began to wait for you. The text is in the terminal"
+// in the language the app shows.
+//
+// Chat's status line when the text reached the terminal but Enter was held
+// back, as the agent began to wait for the user in between: Enter would
+// have answered its prompt.
+func ChatSendHeld() string { return In(i18n.Locale()).ChatSendHeld() }
+
+// ChatSendHeld says "Pasted, not sent: the agent began to wait for you. The text is in the terminal"
+// in the language of msgs.
+//
+// Chat's status line when the text reached the terminal but Enter was held
+// back, as the agent began to wait for the user in between: Enter would
+// have answered its prompt.
+func (msgs Messages) ChatSendHeld() string {
+	return Catalog.Format(msgs.locale, "chatSendHeld", nil)
 }
 
 // ChatSeconds says "{seconds} s"

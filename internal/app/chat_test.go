@@ -49,6 +49,9 @@ type chatServe struct {
 	// reads asked for.
 	prompt  func(proto.ChatPromptParams) (proto.ChatPromptResult, error)
 	prompts []proto.ChatPromptParams
+	// ready answers chat.ready, ready without it; readies are the checks asked for.
+	ready   func(proto.ChatReadyParams) (proto.ChatReadyResult, error)
+	readies []proto.ChatReadyParams
 }
 
 func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
@@ -126,6 +129,19 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 			f.mu.Unlock()
 			if answer == nil {
 				return proto.ChatPromptResult{Last: -1, Cols: 120, Rows: 40}, nil
+			}
+			return answer(p)
+		case proto.MethodChatReady:
+			var p proto.ChatReadyParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.readies = append(f.readies, p)
+			answer := f.ready
+			f.mu.Unlock()
+			if answer == nil {
+				return proto.ChatReadyResult{Ready: true}, nil
 			}
 			return answer(p)
 		}
@@ -237,8 +253,9 @@ func chatApp(t *testing.T) *chatHarness {
 }
 
 func chatHook(name, state, file string) chana.Status {
-	return chana.Status{Session: proto.SessionInfo{Name: name}, Params: proto.SessionStatusParams{State: state,
-		Agent: &proto.StatusAgent{Kind: proto.AgentClaude, SessionID: "8f3c2a", TranscriptPath: file}}}
+	return chana.Status{Session: proto.SessionInfo{Name: name}, Origin: proto.Origin{Via: proto.ViaHook},
+		Params: proto.SessionStatusParams{State: state,
+			Agent: &proto.StatusAgent{Kind: proto.AgentClaude, SessionID: "8f3c2a", TranscriptPath: file}}}
 }
 
 // shown puts "one" on Chat, and gives its first event: rows at 100 and 200.

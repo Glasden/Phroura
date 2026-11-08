@@ -69,6 +69,11 @@ func TestChatPrompt(t *testing.T) {
 	srv.must("tmux set-option -t " + paneTarget(session) + " mouse on")
 	w.Click(drive.ByLabel(tx.ChatViewChat()))
 	w.chatShows("answer 2")
+	// The keyboard goes to the box with the choice; the list is where Enter goes in.
+	w.FocusOn("the box", func(n drive.Node) bool { return n.Label == tx.ChatComposer() })
+	if err := w.C.Focus(drive.ByLabel(tx.ChatList())); err != nil {
+		t.Fatal(err)
+	}
 	list := func(n drive.Node) bool { return n.Label == tx.ChatList() }
 	w.FocusOn("the list", list)
 	cols, rows := srv.grid(session)

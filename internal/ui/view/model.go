@@ -1561,6 +1561,11 @@ const (
 	DoChatCopy
 	// DoChatLink opens Path, a link in a reply in Session's Chat, once it is parsed.
 	DoChatLink
+	// DoChatSend sends Name, what the user wrote in Session's Chat, to its agent, if
+	// nothing stands in the way (ADR-0023); otherwise it stays in the box.
+	DoChatSend
+	// DoChatInterrupt presses Esc in Session's terminal, as its agent runs.
+	DoChatInterrupt
 )
 
 // do sends a to m.Do.

@@ -110,6 +110,21 @@ func chatRun(t *testing.T, edit func(m *Model)) (*ui.Tester, *Model, *[]Action) 
 	return tt, m, actions
 }
 
+// chatFocusList gives the list the keyboard by a click, as a reader would.
+func chatFocusList(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	tx := locales.In("en")
+	r, ok := tt.Find(tx.ChatList())
+	if !ok {
+		t.Fatalf("no list in %q", tt.Texts())
+	}
+	tt.ClickAt(r.X+4, r.Y+r.H/4)
+	tt.Frame()
+	if !tt.Focused(tx.ChatList()) {
+		t.Fatal("a click didn't give the list the keyboard")
+	}
+}
+
 func chatActed(actions *[]Action, kind ActionKind) []Action {
 	var out []Action
 	for _, a := range *actions {
@@ -195,13 +210,13 @@ func TestChatRowsDoNotTakeOverTheKeyboard(t *testing.T) {
 	}
 }
 
-// TestChatTakesTheKeyboardWhenChosen: as the terminal in its place would (§8 rule 6): to
-// scroll, as there is nothing to type in yet.
+// TestChatTakesTheKeyboardWhenChosen: the box to write in takes it, as the terminal in
+// its place would (§8 rule 6).
 func TestChatTakesTheKeyboardWhenChosen(t *testing.T) {
 	tx := locales.In("en")
 	tt, _, _ := chatRun(t, nil)
-	if !tt.Focused(tx.ChatList()) {
-		t.Fatal("the Chat's list has no keyboard")
+	if !tt.Focused(tx.ChatComposer()) {
+		t.Fatal("the Chat's box has no keyboard")
 	}
 }
 
@@ -493,8 +508,8 @@ func TestChatInAGridCell(t *testing.T) {
 	if _, ok := e.Find("term aa"); ok {
 		t.Fatal("a terminal where its Chat is")
 	}
-	if !e.HasText("a question") || !e.Focused("term bb") || e.Focused(tx.ChatList()) {
-		t.Fatalf("texts %q, terminal focused %v, list focused %v", e.Texts(), e.Focused("term bb"), e.Focused(tx.ChatList()))
+	if !e.HasText("a question") || !e.Focused("term bb") || e.Focused(tx.ChatComposer()) {
+		t.Fatalf("texts %q, terminal focused %v, box focused %v", e.Texts(), e.Focused("term bb"), e.Focused(tx.ChatComposer()))
 	}
 	if got := e.m.VisibleSessions(); !slices.Contains(got, "aa") {
 		t.Fatalf("visible %v", got)
@@ -502,8 +517,8 @@ func TestChatInAGridCell(t *testing.T) {
 	selected := panes.New([]string{"aa", "bb", "cc"}, "aa")
 	selected.SetView("s1", panes.ViewGrid)
 	e = wide(t, selected, chat)
-	if !e.Focused(tx.ChatList()) || e.Focused("term bb") {
-		t.Fatalf("list focused %v, terminal focused %v", e.Focused(tx.ChatList()), e.Focused("term bb"))
+	if !e.Focused(tx.ChatComposer()) || e.Focused("term bb") {
+		t.Fatalf("box focused %v, terminal focused %v", e.Focused(tx.ChatComposer()), e.Focused("term bb"))
 	}
 }
 
@@ -576,23 +591,52 @@ func TestChatClickTakesTheKeyboardBack(t *testing.T) {
 
 // TestChatPromptDoesNotTakeTheKeyboard: a prompt comes into the Chat with the keyboard
 // where it was (§8 rule 1, AGENTS.md invariant 4). Enter in the list or a click on it,
-// once 500 ms have gone (§3.2 rule 8), takes the user in; and as it goes, the keyboard
-// comes back to the list, never to the terminal behind it.
+// once 500 ms have gone (§3.2 rule 8), takes the user in; Enter in the box to write in
+// never does, as what the user goes on typing would answer the prompt. As it goes, the
+// keyboard comes back to the list, never to the terminal behind it, nor to the box,
+// where an Enter meant for the prompt would send what the box holds.
 func TestChatPromptDoesNotTakeTheKeyboard(t *testing.T) {
 	tx := locales.In("en")
-	tt, m, _ := chatRun(t, func(m *Model) { m.Groups = groups("en", widget.SessionWaiting) })
+	tt, m, actions := chatRun(t, func(m *Model) {
+		m.Groups = groups("en", widget.SessionWaiting)
+		m.Chats[m.Shown].Send = ChatSendWaiting
+	})
 	p := m.Chats[m.Shown]
-	if !tt.Focused(tx.ChatList()) {
-		t.Fatal("the list doesn't have the keyboard")
+	if !tt.Focused(tx.ChatComposer()) {
+		t.Fatal("the box doesn't have the keyboard")
 	}
+	tt.Type("half a thought")
+	tt.Frame()
 	p.Prompt = ChatPrompt{Open: true, First: 2, Last: 8, Since: tt.Now()}
 	tt.Frame()
 	tt.Frame()
-	if !tt.Focused(tx.ChatList()) || tt.Focused(termLabel) {
+	if !tt.Focused(tx.ChatComposer()) || tt.Focused(termLabel) {
 		t.Fatal("the prompt took the keyboard")
 	}
-	if !tt.HasText(tx.ChatPromptHint()) {
+	if !tt.HasText(tx.ChatPromptClick()) {
 		t.Fatalf("no hint: %q", tt.Texts())
+	}
+	tt.Advance(chatPromptArm)
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	if tt.Focused(termLabel) || len(chatActed(actions, DoChatSend)) != 0 || p.Draft != "half a thought" {
+		t.Fatalf("Enter in the box: in the prompt %v, sent %v, box %q", tt.Focused(termLabel), chatActed(actions, DoChatSend), p.Draft)
+	}
+
+	// In the list, as a reader would be.
+	r, ok := tt.Find(tx.ChatList())
+	if !ok {
+		t.Fatalf("no list in %q", tt.Texts())
+	}
+	tt.ClickAt(r.X+4, r.Y+r.H/4)
+	tt.Frame()
+	p.Prompt = ChatPrompt{Open: true, First: 2, Last: 8, Since: tt.Now()}
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused(tx.ChatList()) || !tt.HasText(tx.ChatPromptHint()) {
+		t.Fatalf("list focused %v: %q", tt.Focused(tx.ChatList()), tt.Texts())
 	}
 	// Too soon: Enter does nothing.
 	tt.Key(0, ui.KeyEnter)
@@ -614,7 +658,7 @@ func TestChatPromptDoesNotTakeTheKeyboard(t *testing.T) {
 	p.Prompt = ChatPrompt{}
 	tt.Frame()
 	tt.Frame()
-	if !tt.Focused(tx.ChatList()) || tt.Focused(termLabel) {
+	if !tt.Focused(tx.ChatList()) || tt.Focused(termLabel) || tt.Focused(tx.ChatComposer()) {
 		t.Fatal("the keyboard didn't come back to the list")
 	}
 
@@ -680,6 +724,7 @@ func TestChatPromptNextTakesNotTheKeyboard(t *testing.T) {
 	tx := locales.In("en")
 	tt, m, _ := chatRun(t, func(m *Model) { m.Groups = groups("en", widget.SessionWaiting) })
 	p := m.Chats[m.Shown]
+	chatFocusList(t, tt)
 	p.Prompt = ChatPrompt{Open: true, First: 2, Last: 8, Since: tt.Now()}
 	tt.Frame()
 	tt.Advance(chatPromptArm)
@@ -720,5 +765,178 @@ func TestChatPromptNextTakesNotTheKeyboard(t *testing.T) {
 	tt.Frame()
 	if !tt.Focused(termLabel) {
 		t.Fatal("a read of the same prompt took the user out")
+	}
+}
+
+// TestChatBoxDoesNotTakeTheKeyboard: a Chat whose record couldn't be read comes to life
+// as a hook names one, and its box with it: the box takes the keyboard only from the
+// Chat, never from wherever the user is (AGENTS.md invariant 4), as what they go on
+// typing and Enter would go to the agent.
+func TestChatBoxDoesNotTakeTheKeyboard(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions := chatRun(t, func(m *Model) { m.Chats[m.Shown].Phase = ChatGone })
+	if err := tt.Click("History (3)"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.Focused("History (3)") {
+		t.Fatalf("the row didn't take the keyboard: %q", tt.Texts())
+	}
+	p := m.Chats[m.Shown]
+	p.Phase = ChatLive
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find(tx.ChatComposer()); !ok {
+		t.Fatalf("no box: %q", tt.Texts())
+	}
+	if tt.Focused(tx.ChatComposer()) || !tt.Focused("History (3)") {
+		t.Fatal("the box took the keyboard as the record came")
+	}
+	tt.Type("x")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if p.Draft != "" || len(chatActed(actions, DoChatSend)) != 0 {
+		t.Fatalf("typing reached the box: %q, %v", p.Draft, chatActed(actions, DoChatSend))
+	}
+}
+
+// TestChatBoxDoesNotTakeTheKeyboardFromTheWayBack: with the keyboard on the Chat's own
+// way back to the terminal, a record that can be read takes that away, by a hook: the box
+// that comes then takes nothing either.
+func TestChatBoxDoesNotTakeTheKeyboardFromTheWayBack(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions := chatRun(t, func(m *Model) { m.Chats[m.Shown].Phase = ChatGone })
+	for i := 0; i < 40 && !tt.Focused(tx.ChatBackToTerminal()); i++ {
+		tt.Key(0, ui.KeyTab)
+		tt.Frame()
+	}
+	if !tt.Focused(tx.ChatBackToTerminal()) {
+		t.Fatalf("Tab never came to the way back: %q", tt.Texts())
+	}
+	p := m.Chats[m.Shown]
+	p.Phase = ChatLive
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find(tx.ChatComposer()); !ok {
+		t.Fatalf("no box: %q", tt.Texts())
+	}
+	if tt.Focused(tx.ChatComposer()) {
+		t.Fatal("the box took the keyboard as the record came")
+	}
+	tt.Type("x")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if p.Draft != "" || len(chatActed(actions, DoChatSend)) != 0 {
+		t.Fatalf("typing reached the box: %q, %v", p.Draft, chatActed(actions, DoChatSend))
+	}
+}
+
+// TestChatBoxSends: Enter sends what the box holds and Shift+Enter breaks the line; with
+// something in the way Enter does neither, and the text stays. The box keeps the text
+// till the app empties it, as it does once the text is in the terminal, and takes no
+// typing while a send is on its way.
+func TestChatBoxSends(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions := chatRun(t, func(m *Model) { m.Groups = groups("en", widget.SessionIdle) })
+	p := m.Chats[m.Shown]
+	if !tt.HasText(tx.ChatComposerHint()) {
+		t.Fatalf("texts %q", tt.Texts())
+	}
+	tt.Type("first")
+	tt.Key(ui.Shift, ui.KeyEnter)
+	tt.Type("second")
+	tt.Frame()
+	if p.Draft != "first\nsecond" || len(chatActed(actions, DoChatSend)) != 0 {
+		t.Fatalf("draft %q, sent %v", p.Draft, chatActed(actions, DoChatSend))
+	}
+	for _, why := range []ChatSend{ChatSendWaiting, ChatSendSetup, ChatSendUnknown, ChatSendEnded, ChatSendOffline, ChatSendChecking, ChatSendHeld} {
+		p.Send = why
+		tt.Frame()
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		if p.Draft != "first\nsecond" || len(chatActed(actions, DoChatSend)) != 0 {
+			t.Fatalf("%v: draft %q, sent %v", why, p.Draft, chatActed(actions, DoChatSend))
+		}
+	}
+	p.Send = ChatSendReady
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	sent := chatActed(actions, DoChatSend)
+	if len(sent) != 1 || sent[0].Session != m.Shown || sent[0].Name != "first\nsecond" {
+		t.Fatalf("sent %+v", sent)
+	}
+	// On its way: the box holds still, and a second Enter sends nothing.
+	p.Sending = true
+	tt.Frame()
+	tt.Type("more")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if p.Draft != "first\nsecond" || len(chatActed(actions, DoChatSend)) != 1 {
+		t.Fatalf("while sending: draft %q, sent %d", p.Draft, len(chatActed(actions, DoChatSend)))
+	}
+	// In the terminal: the app empties it, and Up brings it back.
+	p.Sending, p.Draft = false, ""
+	tt.Frame()
+	if tt.HasText("first\nsecond") {
+		t.Fatalf("the box still shows it: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyUp)
+	tt.Frame()
+	if p.Draft != "first\nsecond" {
+		t.Fatalf("Up gave %q", p.Draft)
+	}
+	// By the button: the keyboard comes back to the box.
+	if err := tt.Click(tx.ChatSend()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Type("!")
+	tt.Frame()
+	if len(chatActed(actions, DoChatSend)) != 2 || !strings.Contains(p.Draft, "!") {
+		t.Fatalf("after the button: draft %q, sent %d", p.Draft, len(chatActed(actions, DoChatSend)))
+	}
+}
+
+// TestChatBoxSendsOnce: a send landed between frames, the box still holds its text till
+// the next: Enter then sends nothing again.
+func TestChatBoxSendsOnce(t *testing.T) {
+	tt, m, actions := chatRun(t, func(m *Model) { m.Groups = groups("en", widget.SessionIdle) })
+	p := m.Chats[m.Shown]
+	tt.Type("hello")
+	tt.Key(0, ui.KeyEnter)
+	if len(chatActed(actions, DoChatSend)) != 1 {
+		t.Fatalf("sent %v", chatActed(actions, DoChatSend))
+	}
+	// The app pastes it and empties the box, as it does on the UI thread between frames.
+	p.Draft, p.Sent = "", p.Sent+1
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if got := chatActed(actions, DoChatSend); len(got) != 1 || p.Draft != "" {
+		t.Fatalf("sent %v, draft %q", got, p.Draft)
+	}
+}
+
+// TestChatBoxInterrupt: the interrupt shows while the agent runs, and only then.
+func TestChatBoxInterrupt(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions := chatRun(t, nil)
+	if err := tt.Click(tx.ChatInterrupt()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := chatActed(actions, DoChatInterrupt); len(got) != 1 || got[0].Session != m.Shown {
+		t.Fatalf("interrupts %+v", got)
+	}
+	m.Groups = groups("en", widget.SessionIdle)
+	tt.Frame()
+	if tt.HasText(tx.ChatInterrupt()) {
+		t.Fatal("an interrupt while idle")
+	}
+	// The button went as the agent stopped, and the keyboard is in the box, not nowhere.
+	tt.Type("next")
+	tt.Frame()
+	if p := m.Chats[m.Shown]; p.Draft != "next" {
+		t.Fatalf("typing after the interrupt gave %q", p.Draft)
 	}
 }

@@ -52,6 +52,40 @@ type ChatPrompt struct {
 	Since time.Time
 }
 
+// ChatSend is what stands in the way of sending from a Chat, as the app last found it
+// (ADR-0023): the text goes only when nothing does, and stays in the box otherwise.
+type ChatSend int
+
+const (
+	// ChatSendReady: nothing the app knows of. The server still checks the pane as the
+	// user sends (protocol §6.15).
+	ChatSendReady ChatSend = iota
+	// ChatSendOffline: no connection to the server to check the pane through.
+	ChatSendOffline
+	// ChatSendUnknown: no hook has told what the agent is doing, as after a restart.
+	ChatSendUnknown
+	// ChatSendWaiting: the agent waits for the user in its terminal, where Enter
+	// would answer.
+	ChatSendWaiting
+	// ChatSendEnded: the agent ended or failed.
+	ChatSendEnded
+	// ChatSendChecking: the server's setup has not been checked yet.
+	ChatSendChecking
+	// ChatSendSetup: the agent's hooks are older than PermissionRequest, without which
+	// nothing tells the Chat that a prompt is coming. The Chat is read only.
+	ChatSendSetup
+	// ChatSendAway: the server found the agent not in the pane's foreground, or not
+	// there at all, as the user sent.
+	ChatSendAway
+	// ChatSendMode: the server found the pane in copy-mode or another of tmux's modes.
+	ChatSendMode
+	// ChatSendFailed: the server could not be asked.
+	ChatSendFailed
+	// ChatSendHeld: the text went to the terminal, and Enter didn't: the agent began to
+	// wait for the user in the moment between, where Enter would have answered.
+	ChatSendHeld
+)
+
 // ChatPane is a session's Chat (ADR-0023). The app fills it from the server on the UI
 // thread, and the view keeps its place and what is open in it. Nothing of it reaches
 // the disk (AGENTS.md invariant 3).
@@ -59,7 +93,9 @@ type ChatPane struct {
 	// Available: the agent told its record (a hook), so Chat can show. On: it shows
 	// in place of the terminal, as the user chose.
 	Available, On bool
-	Phase         ChatPhase
+	// Agent is the kind of agent whose record it is.
+	Agent string
+	Phase ChatPhase
 	// More says that older rows lie before what is loaded, and Paging that they
 	// are on their way.
 	More, Paging bool
@@ -67,6 +103,19 @@ type ChatPane struct {
 	Activity time.Time
 	// Prompt is the agent's prompt on the screen, while the session waits.
 	Prompt ChatPrompt
+	// Draft is what the user is writing to the agent. The view edits it; the app
+	// empties it as the text goes to the terminal, and only then.
+	Draft string
+	// Send is what stands in the way of sending, and Sending says that a send is on
+	// its way: the box takes no other till it lands.
+	Send    ChatSend
+	Sending bool
+	// Queued are the messages sent while the agent ran, oldest first: the agent reads
+	// them as its turn goes on, and only then does its record hold them.
+	Queued []string
+	// Sent counts the sends that reached the terminal: the app adds one as it empties
+	// Draft. A box built before the last still holds what went (sentSeen).
+	Sent int
 	// promptFocus says that the keyboard was in the prompt as it last showed, to
 	// come back to the list as it goes; promptEnter that the list took Enter, which
 	// goes into the prompt. promptIn says that the user went in, by Enter or a click,
@@ -74,6 +123,12 @@ type ChatPane struct {
 	// input at all, Tab passing it by.
 	promptFocus, promptEnter, promptIn bool
 	promptAt                           time.Time
+	// dockH is how tall the box under the list was in the last frame. lastSent is
+	// what the user last sent, which Up brings back into an empty box.
+	dockH    float32
+	lastSent string
+	// sentSeen is Sent as the box was last built: the box took Draft as the app left it.
+	sentSeen int
 
 	items []ChatItem
 	// rows is all that was loaded, as the record has it, and tools where the items

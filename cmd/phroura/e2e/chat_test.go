@@ -92,11 +92,11 @@ func TestChat(t *testing.T) {
 	w.showsAll(session)
 	w.FocusOn("the terminal after the hook", isTerm(session))
 
-	// The user's choice: the record's end, the keyboard with it, the client still there.
+	// The user's choice: the record's end, the keyboard in its box, the client still there.
 	w.Click(drive.ByLabel(tx.ChatViewChat()))
 	w.showsNone(session)
 	w.chatShows("answer 299")
-	w.FocusOn("the list", func(n drive.Node) bool { return n.Label == tx.ChatList() })
+	w.FocusOn("the box", func(n drive.Node) bool { return n.Label == tx.ChatComposer() })
 	if n := srv.clients(session); n != 1 {
 		t.Errorf("%d clients behind the Chat", n)
 	}

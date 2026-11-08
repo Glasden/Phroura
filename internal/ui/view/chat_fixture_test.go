@@ -63,7 +63,7 @@ func chatFixtureRows(l lang) []proto.ChatRow {
 // chatModel is the main window with its first session showing its Chat.
 func chatModel(t testing.TB, l lang, now time.Time) *Model {
 	m := mainModel(t, l, now, false)
-	p := &ChatPane{Available: true, On: true, Phase: ChatLive, Activity: now.Add(-12 * time.Second)}
+	p := &ChatPane{Available: true, On: true, Agent: proto.AgentClaude, Phase: ChatLive, Activity: now.Add(-12 * time.Second)}
 	p.Reset(chatFixtureRows(l))
 	m.Chats = map[string]*ChatPane{m.Shown: p}
 	return m
@@ -132,14 +132,40 @@ var chatScreens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.ChatGoneTitle(), tx.ChatBackToTerminal()} }},
+	// Two messages sent as the agent ran, the oldest of which the bar shows: the agent
+	// reads them as its turn goes on, and only then does the record hold them.
+	{name: "main-chat-queued", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := chatModel(t, l, now)
+			m.Chats[m.Shown].Queued = []string{l.s("顺便把\n空的筛选条件也处理一下", "And handle\nthe empty filter too"), "?"}
+			m.Chats[m.Shown].Draft = l.s("改完跑一遍 e2e", "Run the e2e once it's done")
+			return m
+		},
+		want: func(tx locales.Messages) []string { return []string{tx.ChatSend(), tx.ChatInterrupt()} }},
+	// An older setup on the server: read only, the way to update beside it.
+	{name: "main-chat-setup", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := chatModel(t, l, now)
+			m.Groups = groups(l, widget.SessionIdle)
+			m.Chats[m.Shown].Send = ChatSendSetup
+			return m
+		},
+		want: func(tx locales.Messages) []string { return []string{tx.ChatSendSetup(), tx.ChatSetupOpen()} }},
 	// A permission prompt, the rows of the real terminal it takes between the list and
 	// the status line, before the user goes into it.
 	{name: "main-chat-prompt", w: 1440, h: 900, model: chatPromptModel,
-		want: func(tx locales.Messages) []string { return []string{tx.ChatPromptHint()} }},
-	// Gone into, by Enter in the list: the keys go to the terminal, and a ring says so.
+		want: func(tx locales.Messages) []string { return []string{tx.ChatPromptClick()} }},
+	// Gone into, by a click: the keys go to the terminal, and a ring says so.
 	{name: "main-chat-prompt-in", w: 1440, h: 900, model: chatPromptModel,
 		act: func(tt *ui.Tester) {
-			tt.Key(0, ui.KeyEnter)
+			// The screen's language is not told here: the guard is under one of them.
+			for _, l := range []string{"en", "zh-Hans", "en-XA"} {
+				if r, ok := tt.Find(locales.In(l).ChatPromptEnter()); ok {
+					tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+					break
+				}
+			}
+			tt.Frame()
 			tt.Frame()
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.ChatPromptIn()} }},

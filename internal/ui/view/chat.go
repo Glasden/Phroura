@@ -87,8 +87,8 @@ func chatSwitch(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, row ui.El
 }
 
 // chatView builds a session's Chat where its terminal would be. The terminal stays
-// attached and is not built, as a hidden member's is not. The list takes the keyboard
-// as the terminal would (§8 rule 6), to scroll with the keys; it has nothing to type in.
+// attached and is not built, as a hidden member's is not. The box under the list takes
+// the keyboard as the terminal would (§8 rule 6): what the user types goes there.
 func chatView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name string, own bool) {
 	tx := locales.In(c.Locale())
 	p := m.Chats[name]
@@ -97,6 +97,16 @@ func chatView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name string
 	}
 	root := ui.Column(c.Key("chat-" + name)).Grow(1).Shrink(1).MinHeight(0)
 	quiet := *ui.Local(root, "quiet", func() bool { return name == m.focus.quiet })
+	// box says that the box to write in has been there since the user showed the Chat,
+	// as AutoFocus gives it the keyboard only in the frame it comes. It can come later
+	// in a Chat already there, as a hook names a record that couldn't be read: that is
+	// the agent's doing, and the box takes nothing then (AGENTS.md invariant 4), not even
+	// from the Chat's own way back to the terminal, which goes with the keyboard in it.
+	box := ui.Local(root, "box", func() bool { return p.Phase != ChatGone })
+	if p.Phase == ChatGone {
+		*box = false
+	}
+	keyboard := own && s.focus && !quiet && *box
 	root.Children(func() {
 		if p.Phase == ChatGone {
 			m.standIn(s, own, empty(c, t, icons.MessageSquareText, tx.ChatGoneTitle(), tx.ChatGoneDesc(), tx.ChatBackToTerminal(), func() {
@@ -118,12 +128,6 @@ func chatView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name string
 			}
 		})
 		chatKeys(list, p)
-		if own {
-			list.Bind(m.termHandle(s.id))
-			if s.focus && (!quiet || root.FocusWithin()) {
-				list.AutoFocus()
-			}
-		}
 		// Nothing laid out says nothing of where it is; nothing to lay out asks anyway, as
 		// a page can have held nothing to show.
 		first, last := p.list.Visible()
@@ -152,7 +156,7 @@ func chatView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name string
 			p.promptFocus, p.promptIn = false, false
 		}
 		p.promptEnter = false
-		height += chatStatus(c, t, m, p, name)
+		height += chatComposer(c, t, m, s, p, name, own, keyboard)
 		if len(p.items) > 0 && last >= 0 && !p.list.AtEnd() {
 			chatToLatest(c, t, p, height)
 		}
@@ -208,9 +212,14 @@ func chatPrompt(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 	}
 	cell := float32(pm.CellH) / pm.Scale
 	pad := float32(pm.PadY) / pm.Scale
-	// The terminal's rows less those the status line and the rule above take: the
-	// pane is that tall, give or take less than a row.
-	most := max(rows-int(math.Ceil(float64((t.Height.TabBar+1)/cell))), 1)
+	// The terminal's rows less those the box under it and the rule above take: the
+	// pane is that tall, give or take less than a row. The box is as tall as it was
+	// in the last frame, which is all there is to go by before it is built.
+	below := p.dockH
+	if below <= 0 {
+		below = t.Height.TabBar
+	}
+	most := max(rows-int(math.Ceil(float64((below+1)/cell))), 1)
 	first = max(first, last-most+1)
 	shown := float32(last-first+1) * cell
 	since := c.Now().Sub(p.Prompt.Since)
@@ -596,46 +605,6 @@ func chatSpan(tx locales.Messages, d time.Duration) string {
 		return tx.ChatMinutes(strconv.Itoa(s/60), strconv.Itoa(s%60))
 	}
 	return tx.ChatHours(strconv.Itoa(s/3600), strconv.Itoa(s/60%60))
-}
-
-// chatStatus builds the line under the list, and returns its height: what the agent is
-// up to, as text only comes a block at a time and blocks can be a minute apart
-// (ADR-0023), and the way back to the terminal, where everything else is.
-func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string) float32 {
-	tx := locales.In(c.Locale())
-	st, _ := m.session(name)
-	height := t.Height.TabBar
-	ui.Row(c).Height(height).Shrink(0).AlignItems(ui.Center).Gap(theme.Space(2)).Padding(0, theme.Space(2), 0, t.Chat.Inset).
-		BorderWidth(1, 0, 0, 0).BorderColor(t.Color.Hairline).Children(func() {
-		switch st.State {
-		case widget.SessionRunning:
-			widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)
-			word := tx.ChatThinking()
-			if !p.Activity.IsZero() {
-				since := c.Now().Sub(p.Activity)
-				word = tx.ChatRunning(chatSpan(tx, since))
-				c.After(time.Second - since%time.Second)
-			}
-			text(c, word, t.Type.Small, t.Color.TextSecondary).FontFeatures(t.Type.Tabular...).Shrink(1).MinWidth(0)
-		case widget.SessionWaiting, widget.SessionPending:
-			dot(c, 6, t.Color.AccentDot)
-			word := tx.ChatWaiting()
-			switch {
-			case p.Prompt.Open && p.promptFocus:
-				word = tx.ChatPromptIn()
-			case p.Prompt.Open:
-				word = tx.ChatPromptHint()
-			}
-			text(c, word, t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
-		default:
-			text(c, tx.ChatReadOnly(), t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
-		}
-		grow(c)
-		if widget.Button(c, widget.Secondary, tx.ChatBackToTerminal()).Shrink(0).Clicked() {
-			m.setChat(name, false)
-		}
-	})
-	return height
 }
 
 // chatToLatest is the button back to the end of the conversation, over the list while
