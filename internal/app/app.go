@@ -76,9 +76,10 @@ type Platform interface {
 	// user chose, in order: none when cancelled. It blocks; call it in a
 	// worker.
 	ChooseFiles(multiple bool, accept []string) ([]LocalFile, error)
-	// LocalFiles and ClipboardImage may block; call them only in a worker.
+	// LocalFiles, ClipboardFiles and ClipboardImage may block; call them only in a worker.
 	LocalFiles(paths []string) ([]LocalFile, error)
 	ClipboardImage() ([]byte, error)
+	ClipboardFiles() ([]string, error)
 	// ConfirmUpload asks once more before uploading total bytes, past
 	// proto.PickConfirmBytes (DESIGN §9.5). It blocks; call it in a worker.
 	ConfirmUpload(total int64) bool
@@ -798,6 +799,10 @@ func (a *App) do(action view.Action) {
 		a.chatShow(action.Session, action.On)
 	case view.DoChatHistory:
 		a.chatHistory(action.Session)
+	case view.DoChatAttach, view.DoChatAttachFiles, view.DoChatAttachPaste:
+		a.chatAttach(action)
+	case view.DoChatAttachRemove:
+		a.chatAttachRemove(action.Session, action.Item)
 	case view.DoChatSend:
 		a.chatSend(action.Session, action.Name)
 	case view.DoChatInterrupt:

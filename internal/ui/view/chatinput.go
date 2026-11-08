@@ -20,9 +20,11 @@ func chatSendRetry(s ChatSend) bool {
 }
 
 // chatCanSend says that the box's text can go now, as far as the view knows: the app
-// checks again, and the server checks the pane (ADR-0023).
+// checks again, and the server checks the pane (ADR-0023). Attachments can go with no
+// text, once all of them are on the server (ADR-0025).
 func chatCanSend(p *ChatPane, text string) bool {
-	return !p.Sending && chatSendRetry(p.Send) && strings.TrimSpace(text) != ""
+	return !p.Sending && chatSendRetry(p.Send) && (strings.TrimSpace(text) != "" || len(p.Attachments) > 0) &&
+		ChatAttachReadyAll(p.Attachments)
 }
 
 const (
@@ -65,6 +67,7 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 				}
 				box.Border(1, border)
 				box.Children(func() {
+					chatAttachments(c, t, m, p, name)
 					least := chatComposerLines
 					if p.Prompt.Open {
 						least = chatComposerLinesPrompt
@@ -74,6 +77,16 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 						Placeholder(tx.ChatComposerPlaceholder(AgentInfoOf(p.Agent).Name)).Label(tx.ChatComposer()).
 						ReadOnly(p.Sending)
 					in.OnTextKey(func(k ui.TextKey) bool { return chatComposerKey(m, p, name, k) })
+					in.OnPaste(func(text string) bool {
+						// No text on the clipboard: files copied in Explorer, or a picture, which
+						// the app reads from the clipboard and attaches (ADR-0025). Text goes in
+						// as text, even a path.
+						if text != "" {
+							return false
+						}
+						m.do(Action{Kind: DoChatAttachPaste, Session: name})
+						return true
+					})
 					p.sentSeen = p.Sent
 					if own {
 						in.Bind(m.termHandle(s.id))
@@ -145,9 +158,9 @@ func chatComposerKey(m *Model, p *ChatPane, name string, k ui.TextKey) bool {
 	return false
 }
 
-// chatToolbar builds the line under the box's text: on the right the model picker and the
-// one round button, which sends, and interrupts while the agent runs. back puts the
-// keyboard in the box.
+// chatToolbar builds the line under the box's text: on the left the button that attaches
+// files, on the right the model picker and the one round button, which sends, and
+// interrupts while the agent runs. back puts the keyboard in the box.
 func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, back func()) {
 	tx := locales.In(c.Locale())
 	st, _ := m.session(name)
@@ -169,6 +182,11 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 		c.After(chatPromptArm - since)
 	}
 	bar.Children(func() {
+		if widget.IconButton(c, icons.Paperclip, tx.ChatAttach(),
+			widget.Disabled(len(p.Attachments) >= ChatAttachMost)).Shrink(0).Clicked() {
+			m.do(Action{Kind: DoChatAttach, Session: name})
+			back()
+		}
 		grow(c)
 		if chatHasPicker(p.Agent) {
 			chatPicker(c, t, m, p, name)
@@ -206,7 +224,10 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 	// the prompt the screen showed is all there is (ADR-0024).
 	waiting := st.State == widget.SessionWaiting || st.State == widget.SessionPending || p.Send == ChatSendWaiting ||
 		p.Send == ChatSendSwitching && p.Prompt.Open
-	blocked := p.Send != ChatSendReady && p.Send != ChatSendRunning
+	// What the app says stands in the way comes first; an attachment that failed to
+	// upload stands in it too, till the user takes it out (ADR-0025).
+	refused := p.Send != ChatSendReady && p.Send != ChatSendRunning
+	blocked := refused || chatAttachFailed(p)
 	running := st.State == widget.SessionRunning
 	if !waiting && !blocked && !running {
 		return
@@ -229,6 +250,9 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 				word = tx.ChatPromptClick()
 			}
 			say(word)
+		case blocked && !refused:
+			icon(c, icons.CircleX, t.Icon.Small, t.Color.Danger)
+			say(tx.ChatAttachBlocked())
 		case blocked:
 			if p.Send == ChatSendSwitching {
 				widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)

@@ -112,6 +112,49 @@ type ChatModelState struct {
 	Ultracode bool
 }
 
+// ChatAttachMost is the most files one message carries (ADR-0025).
+const ChatAttachMost = 20
+
+// ChatAttachState is where an attachment's upload is.
+type ChatAttachState int
+
+const (
+	// ChatAttachUploading: on its way to the server, Done of Size bytes there.
+	ChatAttachUploading ChatAttachState = iota
+	// ChatAttachReady: on the server, to go with the next send.
+	ChatAttachReady
+	// ChatAttachFailed: the upload failed or was cut off; nothing goes while it is in
+	// the box, and the user removes it.
+	ChatAttachFailed
+)
+
+// ChatAttachment is a file the user added to a Chat's box, to go with the next send
+// (ADR-0025). The app adds, uploads and removes them; the view shows them as cards.
+type ChatAttachment struct {
+	// ID is the app's, unique within the pane, for DoChatAttachRemove.
+	ID int
+	// Name is the local file's base name, Size its length and Done how much of it
+	// reached the server.
+	Name       string
+	Size, Done int64
+	State      ChatAttachState
+	// Image says that the agent takes it as an image (by its name), and Thumb is the
+	// image decoded on this machine for the card, nil while not, or if it can't be.
+	Image bool
+	Thumb *ui.Bitmap
+}
+
+// ChatAttachReadyAll says that the attachments can go with a send: none on its way,
+// none failed.
+func ChatAttachReadyAll(as []ChatAttachment) bool {
+	for _, a := range as {
+		if a.State != ChatAttachReady {
+			return false
+		}
+	}
+	return true
+}
+
 // ChatPane is a session's Chat (ADR-0023). The app fills it from the server on the UI
 // thread, and the view keeps its place and what is open in it. Nothing of it reaches
 // the disk (AGENTS.md invariant 3).
@@ -140,6 +183,9 @@ type ChatPane struct {
 	// Draft is what the user is writing to the agent. The view edits it; the app
 	// empties it as the text goes to the terminal, and only then.
 	Draft string
+	// Attachments are the files that go with the next send, in the order added
+	// (ADR-0025). The app keeps them, and empties them as Draft goes.
+	Attachments []ChatAttachment
 	// Send is what stands in the way of sending, and Sending says that a send is on
 	// its way: the box takes no other till it lands.
 	Send    ChatSend

@@ -201,13 +201,20 @@ func (a *App) removeUploads(c *connection, files []proto.PickedFile) {
 	for i, f := range files {
 		paths[i] = f.Path
 	}
-	a.worker(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := c.files.Remove(ctx, paths...); err != nil {
-			a.logf("file request: removing uploads failed (%T)", err)
-		}
-	})
+	a.worker(func() { a.removeUploadPaths(c, paths) })
+}
+
+// removeUploadPaths also lets a Chat serialize deletion with its transfers:
+// canceling an upload retires its SFTP session and would interrupt a deletion.
+func (a *App) removeUploadPaths(c *connection, paths []string) {
+	if c.files == nil || len(paths) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := c.files.Remove(ctx, paths...); err != nil {
+		a.logf("file request: removing uploads failed (%T)", err)
+	}
 }
 
 // pickActivity is a closed file request's entry: the files uploaded, by

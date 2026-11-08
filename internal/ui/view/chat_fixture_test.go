@@ -1,6 +1,7 @@
 package view
 
 import (
+	"image"
 	"net"
 	"strconv"
 	"strings"
@@ -70,6 +71,51 @@ func chatModel(t testing.TB, l lang, now time.Time) *Model {
 	p.Reset(chatFixtureRows(l))
 	m.Chats = map[string]*ChatPane{m.Shown: p}
 	return m
+}
+
+// chatFixtureShot is a picture for an attachment's card: a window's screenshot as a
+// thumbnail shows one, a bar on top, a sidebar and lines of content, tinted by hue
+// (0, 1 or 2) so that two tell apart. Its pixels are worked out, not a color of the UI's.
+func chatFixtureShot(t testing.TB, hue int) *ui.Bitmap {
+	const w, h = 160, 120
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			v := 236
+			switch {
+			case y < 14:
+				v = 60
+			case x < 40:
+				v = 214
+			case y%16 > 10 && x > 50 && x < 150-(y*7)%60:
+				v = 150
+			}
+			i := img.PixOffset(x, y)
+			for c := 0; c < 3; c++ {
+				px := v
+				if c == hue && v < 200 {
+					px = min(v+70, 255)
+				}
+				img.Pix[i+c] = byte(px)
+			}
+			img.Pix[i+3] = 255
+		}
+	}
+	b := ui.NewBitmap(img)
+	if b == nil {
+		t.Fatal("no bitmap")
+	}
+	return b
+}
+
+// chatFixtureAttachments are files attached to the box (ADR-0025): a screenshot on
+// the server, another on its way, and a file shown by its name.
+func chatFixtureAttachments(t testing.TB) []ChatAttachment {
+	return []ChatAttachment{
+		{ID: 1, Name: "paste-101532.png", Size: 248 << 10, Done: 248 << 10, State: ChatAttachReady, Image: true, Thumb: chatFixtureShot(t, 2)},
+		{ID: 2, Name: "empty-state.png", Size: 1 << 20, Done: 410 << 10, State: ChatAttachUploading, Image: true, Thumb: chatFixtureShot(t, 1)},
+		{ID: 3, Name: "notes.md", Size: 12 << 10, Done: 12 << 10, State: ChatAttachReady},
+	}
 }
 
 var chatScreens = []screen{
@@ -178,6 +224,31 @@ var chatScreens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{tx.ChatModelDefault(), tx.ChatEffortHigh(), tx.ChatModelSaved()}
 		}},
+	// Files attached to the box, one still on its way (ADR-0025).
+	{name: "main-chat-attach", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := chatModel(t, l, now)
+			m.Groups = groups(l, widget.SessionIdle)
+			p := m.Chats[m.Shown]
+			p.Send = ChatSendReady
+			p.Draft = l.s("空状态照截图改，文案在 notes.md 里。", "Make the empty state look like the screenshot; the words are in notes.md.")
+			p.Attachments = chatFixtureAttachments(t)
+			return m
+		},
+		want: func(tx locales.Messages) []string { return []string{"empty-state.png", "notes.md", tx.ChatAttach()} }},
+	// One that failed to upload: it says so, and nothing goes till it is out.
+	{name: "main-chat-attach-failed", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := chatModel(t, l, now)
+			m.Groups = groups(l, widget.SessionIdle)
+			p := m.Chats[m.Shown]
+			p.Send = ChatSendReady
+			p.Attachments = append(chatFixtureAttachments(t)[:1],
+				ChatAttachment{ID: 4, Name: "trace.log", Size: 3 << 20, Done: 1 << 20, State: ChatAttachFailed},
+				ChatAttachment{ID: 5, Name: "before.png", Size: 96 << 10, State: ChatAttachFailed, Image: true, Thumb: chatFixtureShot(t, 0)})
+			return m
+		},
+		want: func(tx locales.Messages) []string { return []string{tx.ChatAttachBlocked(), tx.ChatAttachFailed()} }},
 	// The picker's command went, and its result hasn't come: sending waits.
 	{name: "main-chat-switching", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {

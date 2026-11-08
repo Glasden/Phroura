@@ -239,6 +239,10 @@ func (p *platform) LocalFiles(paths []string) ([]app.LocalFile, error) {
 	return files, nil
 }
 
+func (p *platform) ClipboardFiles() ([]string, error) {
+	return mygo.Clipboard.ReadFiles()
+}
+
 func (p *platform) ClipboardImage() ([]byte, error) {
 	return mygo.Clipboard.ReadFormat(transfer.PNG)
 }

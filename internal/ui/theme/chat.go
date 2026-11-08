@@ -17,6 +17,9 @@ type Chat struct {
 	Width, Inset float32
 	// UserWidth is the most a user's message takes of the column, in percent.
 	UserWidth float32
+	// Attach is how tall an attachment's card in the box is, and how wide an image's
+	// (ADR-0025); AttachName is the most a file's name takes of its card.
+	Attach, AttachName float32
 }
 
 // chat comes after the code's theme, whose colors the code blocks use, and the
@@ -27,7 +30,7 @@ func chat(t *Tokens) Chat {
 		return markdown.HeadingStyle{Size: size, Weight: Semibold, Color: c.Text, Top: top, Bottom: bottom}
 	}
 	return Chat{
-		Width: 760, Inset: Space(4), UserWidth: 85,
+		Width: 760, Inset: Space(4), UserWidth: 85, Attach: Space(13), AttachName: Space(40),
 		Markdown: &markdown.Theme{
 			FontSize: t.Type.Reading.Size, Font: t.Font.UI, CodeFont: t.Font.Mono,
 			LineHeight: 1.4, CodeLineHeight: 1.35,

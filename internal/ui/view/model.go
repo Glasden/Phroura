@@ -102,6 +102,9 @@ const (
 	// The user copied an image (§9.11.4), or that failed.
 	NoticeImageCopied
 	NoticeImageCopyFailed
+	// Files attached to a Chat went past ChatAttachMost (Count): those past it
+	// were left out (ADR-0025).
+	NoticeChatAttachMost
 )
 
 // Notice is a toast the app asks the view to show (§9.6).
@@ -1384,6 +1387,8 @@ type Action struct {
 	Files *[]string
 	// On is what DoChatShow shows: the Chat, or the terminal.
 	On bool
+	// Item is an attachment's ID in Session's Chat, for DoChatAttachRemove.
+	Item int
 }
 
 // ActionKind is the kind of an Action.
@@ -1569,6 +1574,16 @@ const (
 	// DoChatCommand sends Name, a command of the Chat's model picker (ChatCommandValid),
 	// to Session's agent as DoChatSend would, and waits for its result (ADR-0024).
 	DoChatCommand
+	// DoChatAttach opens the system's file dialog, for files to attach to Session's
+	// Chat (ADR-0025).
+	DoChatAttach
+	// DoChatAttachFiles attaches Files, local paths dropped on Session's Chat.
+	DoChatAttachFiles
+	// DoChatAttachPaste attaches what the clipboard holds, files or an image, to
+	// Session's Chat: a paste into its box with no text on the clipboard.
+	DoChatAttachPaste
+	// DoChatAttachRemove takes the attachment Item out of Session's Chat.
+	DoChatAttachRemove
 )
 
 // do sends a to m.Do.

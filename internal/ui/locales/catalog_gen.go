@@ -13640,6 +13640,22 @@ func (msgs Messages) NoticeImageCopyFailed() string {
 	return Catalog.Format(msgs.locale, "noticeImageCopyFailed", nil)
 }
 
+// NoticeChatAttachMost says "{count, plural, one {A message takes at most # attachment; the rest weren't added} other {A message takes at most # a…"
+// in the language the app shows.
+//
+// Toast: files attached to the Chat's box went past the most one message
+// takes; those past it were left out.
+func NoticeChatAttachMost(count int) string { return In(i18n.Locale()).NoticeChatAttachMost(count) }
+
+// NoticeChatAttachMost says "{count, plural, one {A message takes at most # attachment; the rest weren't added} other {A message takes at most # a…"
+// in the language of msgs.
+//
+// Toast: files attached to the Chat's box went past the most one message
+// takes; those past it were left out.
+func (msgs Messages) NoticeChatAttachMost(count int) string {
+	return Catalog.Format(msgs.locale, "noticeChatAttachMost", map[string]any{"count": count})
+}
+
 // SettingsSubagents says "Sub-agents"
 // in the language the app shows.
 //
@@ -15794,6 +15810,114 @@ func ChatComposerPlaceholder(agent string) string {
 // Code.
 func (msgs Messages) ChatComposerPlaceholder(agent string) string {
 	return Catalog.Format(msgs.locale, "chatComposerPlaceholder", map[string]any{"agent": agent})
+}
+
+// ChatAttach says "Attach files"
+// in the language the app shows.
+//
+// Button at the bottom left of Chat's message box: choose files on this
+// computer to send with the message.
+func ChatAttach() string { return In(i18n.Locale()).ChatAttach() }
+
+// ChatAttach says "Attach files"
+// in the language of msgs.
+//
+// Button at the bottom left of Chat's message box: choose files on this
+// computer to send with the message.
+func (msgs Messages) ChatAttach() string {
+	return Catalog.Format(msgs.locale, "chatAttach", nil)
+}
+
+// ChatAttachments says "Attachments"
+// in the language the app shows.
+//
+// Accessible name of the row of files attached to Chat's message box.
+func ChatAttachments() string { return In(i18n.Locale()).ChatAttachments() }
+
+// ChatAttachments says "Attachments"
+// in the language of msgs.
+//
+// Accessible name of the row of files attached to Chat's message box.
+func (msgs Messages) ChatAttachments() string {
+	return Catalog.Format(msgs.locale, "chatAttachments", nil)
+}
+
+// ChatAttachRemove says "Remove"
+// in the language the app shows.
+//
+// Button on an attachment's card in Chat's message box: take it out; an
+// uploaded file is deleted from the server.
+func ChatAttachRemove() string { return In(i18n.Locale()).ChatAttachRemove() }
+
+// ChatAttachRemove says "Remove"
+// in the language of msgs.
+//
+// Button on an attachment's card in Chat's message box: take it out; an
+// uploaded file is deleted from the server.
+func (msgs Messages) ChatAttachRemove() string {
+	return Catalog.Format(msgs.locale, "chatAttachRemove", nil)
+}
+
+// ChatAttachUploading says "Uploading {percent}%"
+// in the language the app shows.
+//
+// Second line of an attachment's card while it uploads.
+func ChatAttachUploading(percent int) string { return In(i18n.Locale()).ChatAttachUploading(percent) }
+
+// ChatAttachUploading says "Uploading {percent}%"
+// in the language of msgs.
+//
+// Second line of an attachment's card while it uploads.
+func (msgs Messages) ChatAttachUploading(percent int) string {
+	return Catalog.Format(msgs.locale, "chatAttachUploading", map[string]any{"percent": percent})
+}
+
+// ChatAttachFailed says "Upload failed"
+// in the language the app shows.
+//
+// Second line, or tooltip, of an attachment's card whose upload failed or
+// was cut off by the connection.
+func ChatAttachFailed() string { return In(i18n.Locale()).ChatAttachFailed() }
+
+// ChatAttachFailed says "Upload failed"
+// in the language of msgs.
+//
+// Second line, or tooltip, of an attachment's card whose upload failed or
+// was cut off by the connection.
+func (msgs Messages) ChatAttachFailed() string {
+	return Catalog.Format(msgs.locale, "chatAttachFailed", nil)
+}
+
+// ChatAttachBlocked says "An attachment didn't upload. Remove it to send"
+// in the language the app shows.
+//
+// Chat's status line while an attachment that failed to upload is in the
+// box: nothing is sent till it is removed.
+func ChatAttachBlocked() string { return In(i18n.Locale()).ChatAttachBlocked() }
+
+// ChatAttachBlocked says "An attachment didn't upload. Remove it to send"
+// in the language of msgs.
+//
+// Chat's status line while an attachment that failed to upload is in the
+// box: nothing is sent till it is removed.
+func (msgs Messages) ChatAttachBlocked() string {
+	return Catalog.Format(msgs.locale, "chatAttachBlocked", nil)
+}
+
+// ChatAttachDrop says "Drop to attach"
+// in the language the app shows.
+//
+// Over a Chat while files are dragged over it: dropping them attaches them
+// to the message.
+func ChatAttachDrop() string { return In(i18n.Locale()).ChatAttachDrop() }
+
+// ChatAttachDrop says "Drop to attach"
+// in the language of msgs.
+//
+// Over a Chat while files are dragged over it: dropping them attaches them
+// to the message.
+func (msgs Messages) ChatAttachDrop() string {
+	return Catalog.Format(msgs.locale, "chatAttachDrop", nil)
 }
 
 // ChatDir says "Working directory"

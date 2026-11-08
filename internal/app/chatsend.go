@@ -208,45 +208,81 @@ func (a *App) chatCommand(name, command string) {
 // command, which then waits for its result. UI thread.
 func (a *App) chatPaste(name, text string, command bool) {
 	cs := a.chats[name]
-	if cs == nil || cs.send.busy || strings.TrimSpace(text) == "" {
+	if cs == nil || cs.send.busy {
 		return
 	}
+	var inputs []string
+	if !command {
+		var ok bool
+		inputs, ok = a.chatAttachInputs(cs)
+		if !ok {
+			return
+		}
+	}
+	if strings.TrimSpace(text) != "" {
+		inputs = append(inputs, text)
+	}
+	if len(inputs) == 0 {
+		return
+	}
+	revision := cs.attach.revision
 	a.chatChecked(name, cs, view.ChatSendReady, func(term *terminal.Terminal) {
-		term.Paste(text)
+		if !command {
+			if cs.attach.revision != revision {
+				return
+			}
+			if _, ok := a.chatAttachInputs(cs); !ok {
+				return
+			}
+		}
+		term.Paste(inputs[0])
 		if !command {
 			cs.pane.Draft = ""
 			cs.pane.Sent++
+			// Sent paths remain on the server for the agent and its record.
+			cs.pane.Attachments = nil
+			cs.attach.files = nil
+			cs.attach.revision++
 		}
-		// Busy till Enter goes: a send in the moment between would paste into this one.
 		cs.send.busy = true
-		gen := cs.send.gen
-		a.after(chatEnterAfter, func() {
-			if a.shutdown || cs.send.gen != gen {
+		gen, c := cs.send.gen, a.current
+		step := 1
+		var next func()
+		next = func() {
+			if cs.send.gen != gen {
 				return
 			}
 			cs.send.busy = false
+			if a.shutdown {
+				return
+			}
 			defer a.AfterFrame()
 			name, ok := a.chatName(cs)
-			if !ok {
+			if !ok || a.current != c || !a.live(c) {
 				return
 			}
 			if tab := a.terminals[name]; tab == nil || tab.term != term {
 				return
 			}
-			// A turn that began in these few milliseconds, from the terminal or of the
-			// agent's own, can be at a prompt already, which would take Enter as its
-			// answer and drop the paste; or the text is in the agent's box, for the user
-			// to send there.
+			// Every step can reach a prompt that appeared since the previous paste.
 			if st, ok := a.statuses[name]; !ok || st.state != proto.StateIdle {
 				a.logf("chat send: Enter held back")
 				a.chatSendRefused(cs, view.ChatSendHeld)
+				return
+			}
+			if step < len(inputs) {
+				term.Paste(inputs[step])
+				step++
+				cs.send.busy = true
+				a.after(chatEnterAfter, next)
 				return
 			}
 			term.Send([]byte{'\r'})
 			if command {
 				a.chatSwitchBegin(cs, text)
 			}
-		})
+		}
+		a.after(chatEnterAfter, next)
 	})
 }
 

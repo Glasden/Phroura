@@ -160,6 +160,7 @@ func chatView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name string
 		if len(p.items) > 0 && last >= 0 && !p.list.AtEnd() {
 			chatToLatest(c, t, p, height)
 		}
+		chatAttachDropLayer(c, t, m, root, name)
 	})
 	if p.linkOpen {
 		chatLinkDialog(c, m, p, name)

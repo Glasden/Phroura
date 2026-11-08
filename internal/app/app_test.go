@@ -51,6 +51,7 @@ type fakePlatform struct {
 	chooseFiles    func(multiple bool, accept []string) ([]LocalFile, error)
 	chooseAsked    [][]string
 	localFiles     func([]string) ([]LocalFile, error)
+	clipboardFiles func() ([]string, error)
 	clipboardImage func() ([]byte, error)
 	confirmUpload  bool
 	confirmAsked   []int64
@@ -912,6 +913,16 @@ func (p *fakePlatform) LocalFiles(paths []string) ([]LocalFile, error) {
 func (p *fakePlatform) ClipboardImage() ([]byte, error) {
 	p.mu.Lock()
 	fn := p.clipboardImage
+	p.mu.Unlock()
+	if fn == nil {
+		return nil, nil
+	}
+	return fn()
+}
+
+func (p *fakePlatform) ClipboardFiles() ([]string, error) {
+	p.mu.Lock()
+	fn := p.clipboardFiles
 	p.mu.Unlock()
 	if fn == nil {
 		return nil, nil

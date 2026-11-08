@@ -46,7 +46,8 @@ type chatState struct {
 	// prompt reads the screen for the agent's prompt while the Chat waits.
 	prompt chatPromptState
 	// send is the user's sending from the Chat (chatsend.go).
-	send chatSendState
+	send   chatSendState
+	attach chatAttachState
 	// meta is what the record last said of the session, nil while not known
 	// (protocol §6.13): where the agent works and the git branch there.
 	meta *proto.ChatMeta
@@ -180,6 +181,7 @@ func (a *App) chatDrop(name string) {
 	if cs == nil {
 		return
 	}
+	a.chatAttachDrop(cs)
 	a.chatEndSubscription(cs)
 	a.chatStopRetry(cs)
 	a.chatPromptStop(cs)
