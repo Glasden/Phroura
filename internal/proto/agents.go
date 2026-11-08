@@ -51,6 +51,55 @@ type AgentSpec struct {
 	// Spawn declares tui mode of agent.spawn (ADR-0016): its helper adapter
 	// has the capabilities, and hooks tell its turns. exec mode needs none.
 	Spawn bool
+	// Delegation capabilities (ADR-0027). TestAgentDelegationCapabilities wants
+	// every kind to state them, "none" included: an undeclared one falls to the
+	// safest value, and a forgotten one should not pass as a choice.
+	//
+	// CoordinatorWait is how it waits for a result as a coordinator (§5.5's
+	// wait): WaitBackground only after its wake-up was measured (spike W1),
+	// else WaitPoll.
+	CoordinatorWait string
+	// Interrupt is how stop interrupts a round of it (phase 3).
+	Interrupt AgentInterrupt
+}
+
+// AgentInterrupt says how stop interrupts a kind's round (ADR-0027). Each
+// field is a value or InterruptNone.
+type AgentInterrupt struct {
+	// TUIKey is the one tmux key sent to a running TUI. Only a key a spike
+	// proved approves none of this harness's dialogs (S-stop) goes here.
+	TUIKey string
+	// TUIConfirm is how the interrupt shows: InterruptByHook (an event with
+	// phase interrupt) or InterruptByTranscript (§6.12's transcript reading).
+	TUIConfirm string
+	// ExecSignal is sent to an exec round's foreground process group.
+	ExecSignal string
+	// ExecResult is how an interrupted exec round reads: InterruptReadsAborted
+	// when its result tells an interrupt apart, InterruptReadsFailure when it
+	// reads as a failure (crashed).
+	ExecResult string
+}
+
+// Values of AgentInterrupt and CoordinatorWait's companions.
+const (
+	InterruptNone         = "none"
+	InterruptByHook       = "hook"
+	InterruptByTranscript = "transcript"
+	InterruptReadsAborted = "aborted"
+	InterruptReadsFailure = "failure"
+)
+
+// NoInterrupt is a kind that cannot be interrupted by stop.
+var NoInterrupt = AgentInterrupt{TUIKey: InterruptNone, TUIConfirm: InterruptNone, ExecSignal: InterruptNone, ExecResult: InterruptNone}
+
+// CoordinatorWaitOf is kind's way of waiting as a coordinator; WaitPoll for an
+// unknown kind or one that declares none: at worst it costs turns, it never
+// blocks.
+func CoordinatorWaitOf(kind string) string {
+	if spec, ok := LookupAgent(kind); ok && spec.CoordinatorWait == WaitBackground {
+		return WaitBackground
+	}
+	return WaitPoll
 }
 
 // Agents lists registered kinds in detection and setup order.
@@ -63,6 +112,10 @@ var Agents = []AgentSpec{
 			{Kind: SetupDocs, Name: "skills/phroura/SKILL.md", Owned: true},
 		},
 		SetupMaxDirs: MaxSessionRoots, SetupEnv: "CLAUDE_CONFIG_DIR", SetupDefault: ".claude",
+		// Background Bash wakes an idle session without touching a draft (W1).
+		// Esc waits for S-stop: on the folder-trust dialog it exits.
+		CoordinatorWait: WaitBackground,
+		Interrupt:       AgentInterrupt{TUIKey: InterruptNone, TUIConfirm: InterruptByTranscript, ExecSignal: "INT", ExecResult: InterruptReadsAborted},
 	},
 	{
 		Kind: AgentCodex, Hooks: true, Sessions: true, Spawn: true,
@@ -74,8 +127,11 @@ var Agents = []AgentSpec{
 			{Kind: SetupDocs, Name: "AGENTS.md"},
 		},
 		SetupMaxDirs: 1, SetupEnv: "CODEX_HOME", SetupDefault: ".codex",
+		// No measured push; codex exec exits 1 on Ctrl+C, like a failure.
+		CoordinatorWait: WaitPoll,
+		Interrupt:       AgentInterrupt{TUIKey: InterruptNone, TUIConfirm: InterruptByHook, ExecSignal: "INT", ExecResult: InterruptReadsFailure},
 	},
-	{Kind: AgentGemini},
+	{Kind: AgentGemini, CoordinatorWait: WaitPoll, Interrupt: NoInterrupt},
 	{
 		Kind: AgentPi, Hooks: true, Sessions: true,
 		DefaultRoots: []string{"~/.pi/agent"}, TranscriptDir: "sessions",
@@ -84,6 +140,7 @@ var Agents = []AgentSpec{
 			{Kind: SetupDocs, Name: "skills/phroura/SKILL.md", Owned: true},
 		},
 		SetupMaxDirs: 1, SetupEnv: "PI_CODING_AGENT_DIR", SetupDefault: ".pi/agent",
+		CoordinatorWait: WaitPoll, Interrupt: NoInterrupt,
 	},
 }
 

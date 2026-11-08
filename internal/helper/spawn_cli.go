@@ -75,6 +75,9 @@ func (c *cli) spawn(args []string) int {
 	if err != nil {
 		return c.usageError("invalid spawn arguments", usageSpawn)
 	}
+	if f.bools["join"] {
+		defer c.captureSensitiveOutput()()
+	}
 	if f.help {
 		fmt.Fprint(c.stdout, spawnHelp)
 		return 0
@@ -213,7 +216,7 @@ func (c *cli) spawn(args []string) int {
 	if !proto.ValidSpawnID(child.ID) {
 		return c.fail(errBadAnswer)
 	}
-	c.stderr.printf("phroura: spawned %s (session %s); if this command is killed, run: phroura join %s\n", child.ID, child.Session, child.ID)
+	c.delegateProgress("phroura: spawned %s (session %s); if this command is killed, run: phroura join %s\n", child.ID, child.Session, child.ID)
 	s.close()
 	return c.joinSpawn(child.ID, 1, timeout, f.bools["json"])
 }
@@ -349,6 +352,7 @@ func (c spawnCallerSession) isParentOf(e Env, meta proto.SpawnMeta) bool {
 	return meta.ServerStart == "" || start == "" || start == meta.ServerStart
 }
 func (c *cli) join(args []string) int {
+	defer c.captureSensitiveOutput()()
 	f, err := parseArgs(args, flagSpec{"name": true, "timeout": true, "turn": true, "json": false})
 	if err != nil {
 		return c.usageError(err.Error(), usageJoin)
@@ -442,6 +446,7 @@ var spawnReasonText = map[string]string{
 }
 
 func (c *cli) joinSpawn(id string, turn int, timeout *time.Duration, asJSON bool) int {
+	defer c.captureSensitiveOutput()()
 	if !proto.ValidSpawnID(id) {
 		return c.fail(proto.Errorf(proto.CodeInvalidParams, "invalid spawn id"))
 	}
@@ -470,11 +475,11 @@ func (c *cli) joinSpawn(id string, turn int, timeout *time.Duration, asJSON bool
 		r.Turn = turn
 		code := spawnJoinCode(&r)
 		if r.Restricted && !warned {
-			c.stderr.printf("phroura: cannot inspect the child process here; serve state may be unavailable while offline; use --timeout\n")
+			c.delegateProgress("phroura: cannot inspect the child process here; serve state may be unavailable while offline; use --timeout\n")
 			warned = true
 		}
 		if (r.Reason == proto.SpawnReasonApproval || r.Reason == proto.SpawnReasonNoSignal) && r.Reason != lastReason {
-			c.stderr.printf("phroura: %s; ask the user to check the child pane\n", r.Reason)
+			c.delegateProgress("phroura: %s; ask the user to check the child pane\n", r.Reason)
 		}
 		lastReason = r.Reason
 		if code != 5 || timeout != nil && c.env.now().Sub(start) >= *timeout {
@@ -575,7 +580,7 @@ func (c *cli) children(args []string) int {
 	return 0
 }
 func (c *cli) closeSpawn(args []string) int {
-	const usage = "usage: phroura close <id>"
+	const usage = "usage: phroura close <name|id>..."
 	f, err := parseArgs(args, flagSpec{})
 	if err != nil {
 		return c.usageError(err.Error(), usage)
@@ -584,31 +589,99 @@ func (c *cli) closeSpawn(args []string) int {
 		fmt.Fprintln(c.stdout, usage)
 		return 0
 	}
-	if len(f.args) != 1 || !proto.ValidSpawnID(f.args[0]) {
-		return c.usageError("provide a valid child id", usage)
+	if len(f.args) == 0 {
+		return c.usageError("provide child names or ids", usage)
 	}
-	dir, err := spawnDirectory(c.env, f.args[0])
-	if err != nil {
-		return c.fail(proto.Errorf(proto.CodeNotFound, "child not found"))
-	}
-	defer dir.Close()
-	var meta proto.SpawnMeta
-	if !spawnJSON(dir, proto.SpawnMetaFile, &meta) || meta.ID != f.args[0] || !proto.ValidTmuxSessionID(meta.TmuxID) || meta.Socket == "" {
-		return c.fail(proto.Errorf(proto.CodeNotFound, "child not found"))
-	}
-	runner := tmuxRunner{env: c.env, socket: meta.Socket}
-	ctx := context.Background()
-	identities, known := (&serveState{tmux: runner}).spawnCleanupSessions(ctx)
-	if !known {
-		return c.fail(&exitError{"tmux is unavailable or blocked by a sandbox; run phroura close outside the sandbox", 3})
-	}
-	for _, session := range identities {
-		if session.Socket == meta.Socket && session.ID == meta.TmuxID && session.Created == meta.Created {
-			if _, err := runner.run(ctx, "kill-session", "-t", meta.TmuxID); err != nil {
-				return c.fail(&exitError{"cannot close tmux session; run phroura close outside the sandbox", 3})
-			}
-			return 0
+	for _, target := range f.args {
+		if !proto.ValidSpawnID(target) && !proto.ValidDelegationName(target) {
+			return c.usageError("provide valid child names or ids", usage)
 		}
 	}
-	return c.fail(proto.Errorf(proto.CodeNotFound, "child session identity no longer matches"))
+	caller := spawnCaller(c.env)
+	current := delegationCurrent(c.env)
+	code := 0
+	for _, target := range f.args {
+		isID := proto.ValidSpawnID(target)
+		id := target
+		if !isID {
+			if m, ok := current[target]; ok {
+				id = m.ID
+			} else {
+				id = ""
+			}
+		}
+		missing := func() int {
+			if isID {
+				return c.fail(proto.Errorf(proto.CodeNotFound, "child not found"))
+			}
+			return c.delegationFailure("delegation not found: " + target)
+		}
+		dir, err := spawnDirectory(c.env, id)
+		if err != nil {
+			if n := missing(); code == 0 {
+				code = n
+			}
+			continue
+		}
+		var meta proto.SpawnMeta
+		valid := spawnJSON(dir, proto.SpawnMetaFile, &meta) && meta.ID == id && proto.ValidTmuxSessionID(meta.TmuxID) && meta.Socket != "" && caller.isParentOf(c.env, meta)
+		dir.Close()
+		if !valid {
+			if n := missing(); code == 0 {
+				code = n
+			}
+			continue
+		}
+		runner := tmuxRunner{env: c.env, socket: meta.Socket}
+		ctx := context.Background()
+		identities, known := (&serveState{tmux: runner}).spawnCleanupSessions(ctx)
+		if !known {
+			n := c.fail(&exitError{"tmux is unavailable or blocked by a sandbox; run phroura close outside the sandbox", 3})
+			if code == 0 {
+				code = n
+			}
+			continue
+		}
+		matched := false
+		for _, session := range identities {
+			if session.Socket == meta.Socket && session.ID == meta.TmuxID && session.Created == meta.Created {
+				matched = true
+				at, parseErr := time.Parse(time.RFC3339Nano, meta.Created)
+				if parseErr != nil {
+					if n := missing(); code == 0 {
+						code = n
+					}
+					break
+				}
+				if err := (&serveState{tmux: runner}).killIfCreated(ctx, meta.TmuxID, at); err != nil {
+					// A target which disappeared after lookup is a missing child, not a
+					// sandbox failure. Unknown lookup results cannot prove disappearance.
+					current, known := (&serveState{tmux: runner}).spawnCleanupSessions(ctx)
+					present := !known
+					for _, session := range current {
+						if session.Socket == meta.Socket && session.ID == meta.TmuxID && session.Created == meta.Created {
+							present = true
+							break
+						}
+					}
+					var n int
+					if present {
+						n = c.fail(&exitError{"cannot close tmux session; run phroura close outside the sandbox", 3})
+					} else {
+						n = missing()
+					}
+					if code == 0 {
+						code = n
+					}
+				}
+				break
+			}
+		}
+		if !matched {
+			if n := missing(); code == 0 {
+				code = n
+			}
+		}
+	}
+	return code
 }

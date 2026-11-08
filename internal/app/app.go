@@ -163,6 +163,7 @@ type App struct {
 	spawnState                   chana.SpawnState
 	spawnMu                      sync.Mutex
 	spawnSettings                chana.SpawnSettings
+	inputAt                      map[string]time.Time // under spawnMu: the user's last input by session (§5.3)
 	appliedSubagents             view.Subagents
 	spawnSettingsReady           bool
 	spawnExpiries                map[string]*spawnExpiry

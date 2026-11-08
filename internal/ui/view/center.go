@@ -351,16 +351,17 @@ func stackStrip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 		BorderWidth(0, 0, 1, 0).BorderColor(t.Color.Hairline)
 	row.Children(func() {
 		compact, left := false, float32(0)
+		tx := locales.In(c.Locale())
 		if s.many || s.view != panes.ViewTabs {
-			compact, left = m.tabsFit(t, s)
+			compact, left = m.tabsFit(t, tx, s)
 		}
 		tabs := make([]widget.Tab, len(s.members))
-		menu := m.centerTabMenu(locales.In(c.Locale()), s)
+		menu := m.centerTabMenu(tx, s)
 		chosen := -1
 		for i, name := range s.members {
 			st, _ := m.session(name)
 			tabs[i] = widget.Tab{
-				Title:    m.tabTitle(name),
+				Title:    m.tabTitle(tx, name),
 				Pending:  st.State == widget.SessionPending || st.State == widget.SessionWaiting,
 				Closable: true,
 				Movable:  true,
@@ -580,9 +581,14 @@ func (m *Model) textWidth(t *theme.Tokens, text string, style theme.TextStyle) f
 	return w
 }
 
-// tabTitle is a session's tab's title (§9.12): what its row shows, shorter.
-func (m *Model) tabTitle(name string) string {
+// tabTitle is a session's tab's title (§9.12): what its row shows, shorter. A
+// delegation past its first round says which it is in (ADR-0027): a new round
+// is a new session, and its tab would otherwise read as the last one's.
+func (m *Model) tabTitle(tx locales.Messages, name string) string {
 	st, _ := m.session(name)
+	if st.Round > 1 {
+		return textsafe.Line(cmp.Or(st.Title, st.Child, name), 16) + " · " + tx.DelegationRound(st.Round)
+	}
 	return textsafe.Line(cmp.Or(st.Title, st.Child, name), 24)
 }
 
@@ -591,7 +597,7 @@ func (m *Model) tabTitle(name string) string {
 // they leave. It asks of each tab what it could take at most, with a status dot
 // and in the chosen tab's weight: an agent starting to wait or the user choosing
 // another tab must not turn the bar to icons and back.
-func (m *Model) tabsFit(t *theme.Tokens, s stackPane) (compact bool, left float32) {
+func (m *Model) tabsFit(t *theme.Tokens, tx locales.Messages, s stackPane) (compact bool, left float32) {
 	// The bar's padding on the right, the + and the view switch.
 	room := s.rect.W - 2*m.paneMetrics.Frame - theme.Space(2) - t.Button.Height
 	if m.canSwitchView(len(s.members)) {
@@ -606,7 +612,7 @@ func (m *Model) tabsFit(t *theme.Tokens, s stackPane) (compact bool, left float3
 	tabGap, closeButton := theme.Space(1.5), t.Height.Control-2*theme.Space(1.25)
 	want := list
 	for _, name := range s.members {
-		want += theme.Space(2.5) + dot + tabGap + m.textWidth(t, m.tabTitle(name), t.Type.Label) + tabGap + closeButton + theme.Space(1)
+		want += theme.Space(2.5) + dot + tabGap + m.textWidth(t, m.tabTitle(tx, name), t.Type.Label) + tabGap + closeButton + theme.Space(1)
 	}
 	if want <= room && s.view == panes.ViewTabs {
 		return false, room - want

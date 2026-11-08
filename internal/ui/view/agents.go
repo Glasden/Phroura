@@ -47,6 +47,12 @@ type SpawnTemplate struct {
 	HookBreakers           []string // tokens that leave a TUI child without hook signals
 	Dangerous              []string // tokens that remove the sandbox or approvals
 	RequiredBase           string   // token a TUI Base should keep
+
+	// DisableAsk is the flag that turns off the harness's question dialog in
+	// a delegation: nobody who can answer it watches, and the child asks by
+	// ending its turn instead (ADR-0027). Empty where the harness has no way;
+	// the prompt's tail still says so.
+	DisableAsk string
 }
 
 // SpawnPiece is one setting: a flag, or a key of the Settings JSON.
@@ -65,7 +71,8 @@ var agentInfos = []AgentInfo{
 		Permission: "--permission-mode %s", Permissions: []string{"manual", "acceptEdits", "auto", "dontAsk", "plan"},
 		TierFast: SpawnPiece{Setting: `"fastMode":true`}, TierStandard: SpawnPiece{Setting: `"fastMode":false`},
 		HideFooter: SpawnPiece{Setting: `"statusLine":{"type":"command","command":"true"}`}, HideFooterBlank: true,
-		System: `--append-system-prompt "$(cat "$PHROURA_SYSTEM_FILE")"`, SystemKeepsFirst: true,
+		DisableAsk: "--disallowedTools AskUserQuestion",
+		System:     `--append-system-prompt "$(cat "$PHROURA_SYSTEM_FILE")"`, SystemKeepsFirst: true,
 		FastModels:   []string{"opus"},
 		HookBreakers: []string{"--bare", "--safe-mode", "--setting-sources", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_SIMPLE", "disableAllHooks"},
 		Dangerous:    []string{"--dangerously-skip-permissions", "bypassPermissions"},

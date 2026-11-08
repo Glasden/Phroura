@@ -48,9 +48,14 @@ func groupSessions(snap proto.TmuxSnapshot, home string, prev []view.Group, offl
 		g.Sessions = append(g.Sessions, s)
 	}
 	byID := map[string]proto.TmuxSession{}
+	// Delegations whose result nobody picked up, by their parent (ADR-0027).
+	unclaimed := map[string]int{}
 	for _, ts := range snap.Sessions {
 		if ts.ID != "" {
 			byID[ts.ID] = ts
+		}
+		if ts.Spawn != nil && ts.Spawn.Round > 0 && ts.Spawn.Unread && ts.Spawn.Parent != ts.ID {
+			unclaimed[ts.Spawn.Parent]++
 		}
 	}
 	seen := map[string]bool{}
@@ -60,6 +65,9 @@ func groupSessions(snap proto.TmuxSnapshot, home string, prev []view.Group, offl
 		}
 		seen[ts.Name] = true
 		s := sessionRow(ts)
+		if ts.ID != "" {
+			s.Unclaimed = unclaimed[ts.ID]
+		}
 		if old, ok := before[ts.Name]; ok {
 			s.Title, s.Unread = old.Title, old.Unread
 			if ts.Spawn == nil || old.Child != "" && old.State == s.State {
@@ -143,8 +151,29 @@ func sessionRow(ts proto.TmuxSession) widget.Session {
 		case proto.SpawnReasonNoSignal:
 			s.State, s.Note = widget.SessionWaiting, widget.SessionNoteNoSignal
 		}
+		if ts.Spawn.Round > 0 {
+			s.Round, s.Verdict = ts.Spawn.Round, sessionVerdicts[ts.Spawn.Verdict]
+		}
 	}
 	return s
+}
+
+// sessionVerdicts are protocol §7.8's verdicts as rows say them; one this build
+// does not know shows none.
+var sessionVerdicts = map[string]widget.SessionVerdict{
+	proto.VerdictWorking:     widget.SessionVerdictWorking,
+	proto.VerdictNeedsUser:   widget.SessionVerdictNeedsUser,
+	proto.VerdictDone:        widget.SessionVerdictDone,
+	proto.VerdictClaimed:     widget.SessionVerdictClaimed,
+	proto.VerdictUnmet:       widget.SessionVerdictUnmet,
+	proto.VerdictPartial:     widget.SessionVerdictPartial,
+	proto.VerdictQuestion:    widget.SessionVerdictQuestion,
+	proto.VerdictFailed:      widget.SessionVerdictFailed,
+	proto.VerdictNoReport:    widget.SessionVerdictNoReport,
+	proto.VerdictNoReply:     widget.SessionVerdictNoReply,
+	proto.VerdictInterrupted: widget.SessionVerdictInterrupted,
+	proto.VerdictCrashed:     widget.SessionVerdictCrashed,
+	proto.VerdictClosed:      widget.SessionVerdictClosed,
 }
 
 // sessionPanes returns the active pane of the active window, and the

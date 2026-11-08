@@ -213,7 +213,11 @@ commands:
   presets [--json]    list agent launch presets
   join <id>           wait for a child reply; see spawn --help
   children [--all]    list children of this tmux session
-  close <id>          close a child tmux session
+  delegate <brief>... delegate named work; see delegate --help
+  send <name> <brief> continue a delegation in the same conversation
+  await [name...]    collect delegation results (works offline)
+  show [name]        inspect delegation results without running checks
+  close <name|id>... close child tmux sessions
   setup [options]     install agent hooks and docs locally; see setup --help
   help                print this help
 
@@ -267,6 +271,14 @@ func (c *cli) run(args []string) int {
 		return c.hook(rest)
 	case "spawn":
 		return c.spawn(rest)
+	case "delegate":
+		return c.delegate(rest)
+	case "send":
+		return c.sendDelegation(rest)
+	case "await":
+		return c.awaitDelegations(rest)
+	case "show":
+		return c.showDelegation(rest)
 	case "presets":
 		return c.presets(rest)
 	case "join":

@@ -84,12 +84,22 @@ func spawnChild(c *ui.Context, t *theme.Tokens, row *SpawnRow, a arm) {
 		ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Padding(0, 0, theme.Space(.5), 0).Children(func() {
 			icon(c, info.Icon, t.Icon.Small, t.Color.TextSecondary)
 			mono(c, t, textsafe.Line(row.Name, 32), t.Type.Small, t.Color.Text).FontWeight(theme.Semibold).Shrink(0)
+			if row.Round > 1 {
+				text(c, tx.DelegationRound(row.Round), t.Type.Caption, t.Color.TextSecondary).FontWeight(theme.Medium).Shrink(0)
+			}
 			detail := info.Name + " · " + textsafe.Line(row.Preset, 32)
 			if row.Mode != row.Preset {
 				detail += " · " + textsafe.Line(row.Mode, 8)
 			}
 			text(c, detail, t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
 		})
+		// A continuation closes its last round's session first (ADR-0027): the
+		// user agrees to that too.
+		if row.Replaces != "" {
+			spawnParam(c, t, tx.CardSpawnReplaces(), func() {
+				mono(c, t, textsafe.Line(row.Replaces, 64), t.Type.Small, t.Color.TextSecondary).MinWidth(0)
+			})
+		}
 		spawnParam(c, t, tx.CardSpawnCommand(), func() {
 			// Whole: what the user agrees to. A preset's is bounded where it is
 			// compiled (ADR-0018).
@@ -112,6 +122,9 @@ func spawnChild(c *ui.Context, t *theme.Tokens, row *SpawnRow, a arm) {
 			})
 		}
 		spawnParam(c, t, tx.CardSpawnPrompt(), func() { spawnTask(c, t, row, prompt, a) })
+		if row.RecentInput && row.Replaces != "" {
+			notice(c, t, icons.TriangleAlert, t.Color.Warning, tx.CardSpawnRecentInput(textsafe.Line(row.Replaces, 64)))
+		}
 		if len(row.Others) > 0 {
 			notice(c, t, icons.TriangleAlert, t.Color.Warning, tx.CardSpawnOthers(textsafe.Line(strings.Join(row.Others, ", "), 120)))
 		}

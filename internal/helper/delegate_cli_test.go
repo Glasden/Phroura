@@ -1,0 +1,531 @@
+package helper
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"phroura/internal/delegation"
+	"phroura/internal/proto"
+)
+
+func delegateCLIFast(t *testing.T) {
+	t.Helper()
+	poll, batch := delegatePollInterval, delegateBatchWindow
+	delegatePollInterval, delegateBatchWindow = 5*time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() { delegatePollInterval, delegateBatchWindow = poll, batch })
+}
+func delegateCLIEnv(t *testing.T) Env {
+	t.Helper()
+	e, _, _, _ := spawnFixture(t)
+	work := t.TempDir()
+	e.Getwd = func() (string, error) { return work, nil }
+	return e
+}
+func delegateCLITerminalEnv(e Env, f *fakeTerminal) Env {
+	old := e.Getenv
+	e.Getenv = func(key string) string {
+		if key == proto.SocketEnv {
+			return f.sock
+		}
+		return old(key)
+	}
+	return e
+}
+func delegateCLIMeta(e Env, n int, name string) proto.SpawnMeta {
+	caller := spawnCaller(e)
+	return proto.SpawnMeta{ID: fmt.Sprintf("sp_%016x", n), Name: name, Round: 1, Kind: proto.AgentCodex, Preset: "impl", Mode: proto.SpawnModeExec, CWD: e.getwd(), Created: e.now().UTC().Format(time.RFC3339Nano), Parent: caller.id, ParentSocket: caller.socket, ServerPid: caller.server, Socket: caller.socket, TmuxID: fmt.Sprintf("$%d", n+5), Session: "ph-" + name, Resume: "agent-session", PresetFp: "1111111111111111", Model: "old-model", Effort: "low"}
+}
+func delegateCLIWriteMeta(t *testing.T, e Env, m proto.SpawnMeta, reply string) {
+	t.Helper()
+	base, err := spawnBase(e, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := base.Mkdir(m.ID, 0700); err != nil && !os.IsExist(err) {
+		t.Fatal(err)
+	}
+	base.Close()
+	root, err := spawnDirectory(e, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := spawnWriteJSON(root, proto.SpawnMetaFile, m); err != nil {
+		t.Fatal(err)
+	}
+	if reply != "" {
+		if err := spawnAtomic(root, proto.SpawnResultFile, []byte(reply)); err != nil {
+			t.Fatal(err)
+		}
+		if err := spawnWriteJSON(root, proto.SpawnExitFile, proto.SpawnExit{Code: 0, At: e.now().Format(time.RFC3339Nano)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+func delegateCLIBrief(t *testing.T, e Env, name, text string) string {
+	t.Helper()
+	home, _ := e.homeDir()
+	file := path.Join(home, name)
+	if err := os.WriteFile(file, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+func delegateCLIPresets() proto.AgentPresetsResult {
+	return proto.AgentPresetsResult{Presets: []proto.AgentPreset{{Kind: proto.AgentCodex, Name: "impl", Mode: proto.SpawnModeExec, Level: "confirm"}}}
+}
+func delegateCLIResult(t *testing.T, out string) proto.DelegationResults {
+	t.Helper()
+	var r proto.DelegationResults
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatalf("result JSON: %v %q", err, out)
+	}
+	return r
+}
+
+func TestDelegateCLIHeadersFlagsAndWait(t *testing.T) {
+	delegateCLIFast(t)
+	for _, waitMode := range []string{proto.WaitBackground, proto.WaitPoll} {
+		t.Run(waitMode, func(t *testing.T) {
+			e := delegateCLIEnv(t)
+			var calls atomic.Int32
+			terminal := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
+				if req.Method == proto.MethodAgentPresets {
+					return delegateCLIPresets(), nil
+				}
+				if req.Method != proto.MethodAgentSpawn {
+					t.Errorf("method=%s", req.Method)
+				}
+				var p proto.AgentSpawnParams
+				if req.Decode(&p) != nil {
+					t.Error("bad params")
+				}
+				calls.Add(1)
+				if p.Wait != 600 || len(p.Children) != 1 {
+					t.Errorf("params=%+v", p)
+				}
+				child := p.Children[0]
+				if child.Name != "chosen" || child.Round != 1 || child.Preset != "impl" || child.Kind != proto.AgentCodex || child.CWD != e.getwd() || len(child.Writes) != 1 || child.Writes[0] != "src/**" || len(child.Checks) != 2 || child.Checks[0] != "true" || child.Checks[1] != "printf ok" || !strings.Contains(child.Prompt, "Delegation \"chosen\", round 1") || strings.Contains(child.Prompt, "preset:") {
+					t.Errorf("child=%+v", child)
+				}
+				m := delegateCLIMeta(e, 101, child.Name)
+				m.Model = ""
+				m.Effort = ""
+				m.Checks = child.Checks
+				m.Writes = child.Writes
+				reply := ""
+				if waitMode == proto.WaitBackground {
+					reply = "STATUS: done\nFinished.\n\nFull report."
+				}
+				delegateCLIWriteMeta(t, e, m, reply)
+				return proto.AgentSpawnResult{Wait: waitMode, Children: []proto.SpawnedChild{{ID: m.ID, Name: m.Name, Session: m.Session, Mode: m.Mode}}}, nil
+			}})
+			file := delegateCLIBrief(t, e, "brief.md", "preset: wrong\nname: wrong\nwrites: docs/\ncheck: false\ncwd: /wrong\n---\n# Body\nTask.")
+			e = delegateCLITerminalEnv(e, terminal)
+			code, out, stderr := runCLI(t, e, "delegate", file, "--preset", "impl", "--name", "chosen", "--cwd", e.getwd(), "--writes", "src/**", "--check", "true", "--check=printf ok", "--json")
+			if code != 0 || calls.Load() != 1 || !strings.Contains(stderr, "waiting for the user's approval (codex/impl)") || !strings.Contains(stderr, "chosen started in ph-chosen; if this command is killed: phroura await chosen") {
+				t.Fatalf("%d %s %s", code, out, stderr)
+			}
+			r := delegateCLIResult(t, out)
+			if len(r.Results) != 1 || r.Results[0].Claim.Reply != "" {
+				t.Fatal(r)
+			}
+			if waitMode == proto.WaitBackground {
+				if r.Results[0].Verdict != proto.VerdictDone {
+					t.Fatal(r)
+				}
+			} else if r.Results[0].Verdict != proto.VerdictWorking || !strings.Contains(strings.Join(r.Next, " "), "each wait costs a model turn") {
+				t.Fatal(r)
+			}
+		})
+	}
+}
+
+func TestDelegateCLIBatchPartialFailure(t *testing.T) {
+	delegateCLIFast(t)
+	for _, allFail := range []bool{false, true} {
+		t.Run(fmt.Sprint(allFail), func(t *testing.T) {
+			e := delegateCLIEnv(t)
+			term := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
+				if req.Method == proto.MethodAgentPresets {
+					return delegateCLIPresets(), nil
+				}
+				var p proto.AgentSpawnParams
+				_ = req.Decode(&p)
+				if len(p.Children) != 2 || p.Children[0].Name != "first" || p.Children[1].Name != "second" {
+					t.Errorf("batch=%+v", p)
+				}
+				children := []proto.SpawnedChild{{Name: "first", Error: &proto.SpawnChildError{Reason: "failed"}}, {Name: "second", Error: &proto.SpawnChildError{Reason: "failed"}}}
+				if !allFail {
+					m := delegateCLIMeta(e, 102, "first")
+					delegateCLIWriteMeta(t, e, m, "STATUS: done\nReady.")
+					children[0] = proto.SpawnedChild{ID: m.ID, Name: m.Name, Session: m.Session, Mode: m.Mode}
+				}
+				return proto.AgentSpawnResult{Wait: proto.WaitBackground, Children: children}, nil
+			}})
+			a := delegateCLIBrief(t, e, "a.md", "preset: impl\n---\n# first\nTask.")
+			b := delegateCLIBrief(t, e, "b.md", "preset: impl\n---\n# second\nTask.")
+			e = delegateCLITerminalEnv(e, term)
+			code, out, stderr := runCLI(t, e, "delegate", a, b, "--json")
+			want := 0
+			if allFail {
+				want = 1
+			}
+			r := delegateCLIResult(t, out)
+			if code != want || len(r.Results) != 2 || !strings.Contains(stderr, "second: child failed to launch") {
+				t.Fatalf("%d %s %s", code, out, stderr)
+			}
+			if !allFail {
+				statuses := map[string]string{}
+				for _, row := range r.Results {
+					statuses[row.Name] = row.Verdict
+				}
+				if statuses["first"] != proto.VerdictClaimed || statuses["second"] != proto.VerdictCrashed {
+					t.Fatal(r)
+				}
+			}
+		})
+	}
+}
+
+func TestDelegateCLINameConflicts(t *testing.T) {
+	delegateCLIFast(t)
+	for _, closed := range []bool{false, true} {
+		t.Run(fmt.Sprint(closed), func(t *testing.T) {
+			e := delegateCLIEnv(t)
+			m := delegateCLIMeta(e, 103, "task")
+			m.Round = 4
+			reply := ""
+			if closed {
+				reply = "STATUS: done\nOld."
+			}
+			delegateCLIWriteMeta(t, e, m, reply)
+			var calls atomic.Int32
+			term := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
+				if req.Method == proto.MethodAgentPresets {
+					return delegateCLIPresets(), nil
+				}
+				calls.Add(1)
+				var p proto.AgentSpawnParams
+				_ = req.Decode(&p)
+				if p.Children[0].Round != 1 {
+					t.Error("round did not restart")
+				}
+				return proto.AgentSpawnResult{Wait: proto.WaitPoll, Children: []proto.SpawnedChild{{ID: "sp_0000000000000068", Name: "task", Session: "ph-new", Mode: "exec"}}}, nil
+			}})
+			file := delegateCLIBrief(t, e, "task.md", "preset: impl\n---\n# task\nNew.")
+			e = delegateCLITerminalEnv(e, term)
+			code, out, stderr := runCLI(t, e, "delegate", file)
+			if !closed {
+				if code != 1 || calls.Load() != 0 || !strings.Contains(out, "next: phroura send task <brief>") {
+					t.Fatalf("%d %s %s", code, out, stderr)
+				}
+			} else if code != 0 || calls.Load() != 1 || !strings.Contains(stderr, "replacing closed delegation task") {
+				t.Fatalf("%d %s %s", code, out, stderr)
+			}
+		})
+	}
+}
+
+func TestDelegateCLIUsageAndExitCodes(t *testing.T) {
+	delegateCLIFast(t)
+	for _, args := range [][]string{{"delegate"}, {"delegate", "--help"}, {"send", "--help"}, {"await", "--help"}, {"show", "--help"}, {"delegate", "a", "b", "--name", "x"}, {"await", "--timeout", "-1"}, {"send", "sp_bad", "-"}, {"show", "--turn", "2"}, {"close"}} {
+		code, out, _ := runCLI(t, testEnv(nil), args...)
+		want := 2
+		if len(args) == 2 && args[1] == "--help" {
+			want = 0
+			if !strings.Contains(out, "Exit codes: 0 result") {
+				t.Error("missing exit table")
+			}
+		}
+		if code != want {
+			t.Errorf("%v code=%d want=%d", args, code, want)
+		}
+	}
+	for _, tt := range []struct {
+		name    string
+		err     error
+		pending bool
+		want    int
+	}{{"denied", proto.Errorf(proto.CodeDenied, "denied"), false, 4}, {"off", proto.Errorf(proto.CodePolicyDenied, "off").With("cause", "off"), false, 4}, {"expired", proto.Errorf(proto.CodeExpired, "expired"), false, 4}, {"missing preset", proto.Errorf(proto.CodeNotFound, "not found"), false, 1}, {"name race", proto.Errorf(proto.CodeInvalidParams, "duplicate name"), false, 1}, {"pending", nil, true, 5}} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := delegateCLIEnv(t)
+			term := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
+				if req.Method == proto.MethodAgentPresets {
+					return delegateCLIPresets(), nil
+				}
+				if tt.pending {
+					return proto.PendingResult{Pending: true, RequestID: "rq_test"}, nil
+				}
+				return nil, tt.err
+			}})
+			file := delegateCLIBrief(t, e, "task.md", "preset: impl\n---\n# task")
+			e = delegateCLITerminalEnv(e, term)
+			code, out, stderr := runCLI(t, e, "delegate", file)
+			if code != tt.want {
+				t.Fatalf("%d %s %s", code, out, stderr)
+			}
+			if tt.pending && !strings.Contains(out, "next: phroura wait rq_test") {
+				t.Fatal(out)
+			}
+		})
+	}
+	e := delegateCLIEnv(t)
+	file := delegateCLIBrief(t, e, "offline.md", "preset: impl\n---\n# offline")
+	if code, _, _ := runCLI(t, e, "delegate", file); code != 3 {
+		t.Fatalf("offline=%d", code)
+	}
+	bad := delegateCLIBrief(t, e, "bad.md", "preset: impl\nchek: false\n---\nTask")
+	if code, _, stderr := runCLI(t, e, "delegate", bad); code != 2 || !strings.Contains(stderr, "brief line 2") {
+		t.Fatalf("bad brief: %d %s", code, stderr)
+	}
+}
+
+func TestDelegateCLIPresetResolutionAndBusy(t *testing.T) {
+	delegateCLIFast(t)
+	for _, scenario := range []string{"ambiguous", "missing", "busy", "busy-again"} {
+		t.Run(scenario, func(t *testing.T) {
+			e := delegateCLIEnv(t)
+			var attempts atomic.Int32
+			term := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
+				if req.Method == proto.MethodAgentPresets {
+					p := delegateCLIPresets()
+					if scenario == "ambiguous" {
+						p.Presets = append(p.Presets, proto.AgentPreset{Kind: proto.AgentClaude, Name: "impl"})
+					}
+					if scenario == "missing" {
+						p.Presets = nil
+					}
+					return p, nil
+				}
+				if req.Method == proto.MethodRequestWait {
+					return map[string]bool{"done": true}, nil
+				}
+				n := attempts.Add(1)
+				if n == 1 || scenario == "busy-again" {
+					return nil, proto.Errorf(proto.CodeBusy, "busy").With("requestId", "rq_busy")
+				}
+				return proto.AgentSpawnResult{Wait: proto.WaitPoll, Children: []proto.SpawnedChild{{ID: testSpawnID, Name: "task", Session: "ph-task", Mode: "exec"}}}, nil
+			}})
+			file := delegateCLIBrief(t, e, "task.md", "preset: impl\n---\n# task")
+			e = delegateCLITerminalEnv(e, term)
+			code, out, stderr := runCLI(t, e, "delegate", file)
+			switch scenario {
+			case "ambiguous":
+				if code != 2 {
+					t.Fatalf("%d %s", code, stderr)
+				}
+			case "missing":
+				if code != 1 || !strings.Contains(out, "next: phroura presets") {
+					t.Fatalf("%d %s", code, out)
+				}
+			case "busy":
+				if code != 0 || attempts.Load() != 2 {
+					t.Fatalf("%d %s %s", code, out, stderr)
+				}
+			case "busy-again":
+				if code != 1 || attempts.Load() != 2 || !strings.Contains(stderr, "do not fall back") {
+					t.Fatalf("%d %s %s", code, out, stderr)
+				}
+			}
+		})
+	}
+}
+
+func TestDelegateCLISendPreconditionsAndChanges(t *testing.T) {
+	delegateCLIFast(t)
+	for _, scenario := range []string{"missing", "running", "no-session", "missing-end", "changes", "preset-change", "retry"} {
+		t.Run(scenario, func(t *testing.T) {
+			e := delegateCLIEnv(t)
+			m := delegateCLIMeta(e, 105, "task")
+			if scenario == "no-session" {
+				m.Resume = ""
+			}
+			if scenario != "missing" {
+				reply := "STATUS: done\nPrevious."
+				if scenario == "running" {
+					reply = ""
+				}
+				delegateCLIWriteMeta(t, e, m, reply)
+			}
+			var calls atomic.Int32
+			term := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
+				calls.Add(1)
+				if req.Method != proto.MethodAgentSpawn {
+					t.Errorf("method=%s", req.Method)
+				}
+				var p proto.AgentSpawnParams
+				_ = req.Decode(&p)
+				child := p.Children[0]
+				if child.Round != 2 || child.Prev != m.ID || child.Resume != "agent-session" || child.Name != "task" || child.CWD != m.CWD || child.MsgKey == "" {
+					t.Errorf("send=%+v", child)
+				}
+				if scenario == "changes" && !strings.Contains(child.Prompt, "A new.txt") {
+					t.Errorf("changes prompt=%s", child.Prompt)
+				}
+				next := m
+				next.ID = "sp_000000000000006a"
+				next.Prev = m.ID
+				next.Round = 2
+				next.Created = e.now().Add(time.Second).Format(time.RFC3339Nano)
+				next.Model = "new-model"
+				next.Effort = "high"
+				next.PresetFp = "2222222222222222"
+				next.Session = "ph-next"
+				delegateCLIWriteMeta(t, e, next, "")
+				return proto.AgentSpawnResult{Wait: proto.WaitPoll, Children: []proto.SpawnedChild{{ID: next.ID, Name: next.Name, Session: next.Session, Mode: next.Mode, PresetFp: next.PresetFp, Model: next.Model, Effort: next.Effort}}}, nil
+			}})
+			file := delegateCLIBrief(t, e, "send.md", "Continue.")
+			e = delegateCLITerminalEnv(e, term)
+			if scenario == "changes" {
+				e.LookPath = exec.LookPath
+				delegationTestRepo(t, e.getwd())
+				root, _ := spawnDirectory(e, m.ID)
+				end := delegationGit(e).Snapshot(context.Background(), m.CWD, e.now())
+				spawnWriteJSON(root, proto.SpawnEndFile, end)
+				root.Close()
+				if err := os.WriteFile(path.Join(m.CWD, "new.txt"), []byte("new\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if scenario == "retry" {
+				caller := spawnCaller(e)
+				next := m
+				next.ID = "sp_000000000000006b"
+				next.Round = 2
+				next.Prev = m.ID
+				next.Created = e.now().Add(time.Second).Format(time.RFC3339Nano)
+				next.MsgKey = delegation.MsgKey(caller.socket, caller.server, caller.id, m.Name, 1, "Continue.")
+				delegateCLIWriteMeta(t, e, next, "STATUS: done\nAlready sent.")
+			}
+			args := []string{"send", "task", file, "--json"}
+			if scenario == "changes" || scenario == "missing-end" {
+				args = append(args, "--changes")
+			}
+			code, out, stderr := runCLI(t, e, args...)
+			switch scenario {
+			case "missing", "no-session", "missing-end":
+				if code != 1 || calls.Load() != 0 {
+					t.Fatalf("%d %s %s calls=%d", code, out, stderr, calls.Load())
+				}
+			case "running":
+				if code != 5 || calls.Load() != 0 || !strings.Contains(out, "phroura await task") {
+					t.Fatalf("%d %s %s", code, out, stderr)
+				}
+			case "retry":
+				if code != 0 || calls.Load() != 0 || !strings.Contains(stderr, "task started") {
+					t.Fatalf("retry %d %s %s", code, out, stderr)
+				}
+			default:
+				r := delegateCLIResult(t, out)
+				if code != 0 || calls.Load() != 1 || len(r.Results) != 1 || len(r.Results[0].Delegate.PresetChanged) != 2 || !strings.Contains(stderr, "model old-model -> new-model") {
+					t.Fatalf("%d %s %s", code, out, stderr)
+				}
+			}
+		})
+	}
+}
+
+func TestDelegateCLISendRetryAcknowledgement(t *testing.T) {
+	delegateCLIFast(t)
+	for _, scenario := range []string{"running-poll", "running-background", "ended-poll", "ended-background", "claimed-new-round"} {
+		t.Run(scenario, func(t *testing.T) {
+			e := delegateCLIEnv(t)
+			previous := delegateCLIMeta(e, 301, "task")
+			delegateCLIWriteMeta(t, e, previous, "STATUS: done\nFirst.")
+			current := previous
+			current.ID = "sp_000000000000012e"
+			current.Round = 2
+			current.Prev = previous.ID
+			current.Created = e.now().Add(time.Second).Format(time.RFC3339Nano)
+			current.Session = "ph-second"
+			caller := spawnCaller(e)
+			current.MsgKey = delegation.MsgKey(caller.socket, caller.server, caller.id, current.Name, 1, "continue")
+			reply := "STATUS: done\nSecond."
+			if strings.HasPrefix(scenario, "running-") {
+				reply = ""
+			}
+			delegateCLIWriteMeta(t, e, current, reply)
+			cli := &cli{env: e, stderr: &syncWriter{w: io.Discard}}
+			wait := proto.WaitPoll
+			if strings.HasSuffix(scenario, "-background") {
+				wait = proto.WaitBackground
+			}
+			cli.saveDelegateReceipt(current, wait)
+			dir, _ := spawnPath(e, current.ID)
+			if scenario == "claimed-new-round" {
+				if ok, err := delegation.Claim(dir); err != nil || !ok {
+					t.Fatal(ok, err)
+				}
+			}
+			var calls atomic.Int32
+			term := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
+				calls.Add(1)
+				if req.Method != proto.MethodAgentSpawn {
+					t.Errorf("method=%s", req.Method)
+				}
+				var p proto.AgentSpawnParams
+				_ = req.Decode(&p)
+				if len(p.Children) != 1 || p.Children[0].Round != 3 || p.Children[0].Prev != current.ID || p.Children[0].MsgKey != delegation.MsgKey(caller.socket, caller.server, caller.id, current.Name, 2, "continue") {
+					t.Errorf("new message=%+v", p)
+				}
+				return proto.AgentSpawnResult{Wait: proto.WaitPoll, Children: []proto.SpawnedChild{{ID: "sp_000000000000012f", Name: "task", Session: "ph-third", Mode: "exec"}}}, nil
+			}})
+			if scenario == "running-background" {
+				done := make(chan struct{})
+				go func(env Env) {
+					defer close(done)
+					time.Sleep(30 * time.Millisecond)
+					root, err := spawnDirectory(env, current.ID)
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					defer root.Close()
+					if err := spawnAtomic(root, proto.SpawnResultFile, []byte("STATUS: done\nSecond.")); err != nil {
+						t.Error(err)
+					}
+					if err := spawnWriteJSON(root, proto.SpawnExitFile, proto.SpawnExit{Code: 0}); err != nil {
+						t.Error(err)
+					}
+				}(e)
+				defer func() { <-done }()
+			}
+			file := delegateCLIBrief(t, e, "same.md", "continue")
+			e = delegateCLITerminalEnv(e, term)
+			code, out, stderr := runCLI(t, e, "send", "task", file, "--json")
+			if code != 0 {
+				t.Fatalf("%d %s %s", code, out, stderr)
+			}
+			results := delegateCLIResult(t, out)
+			if len(results.Results) != 1 {
+				t.Fatalf("results=%+v", results)
+			}
+			if scenario == "claimed-new-round" {
+				if calls.Load() != 1 || results.Results[0].Round != 3 {
+					t.Fatalf("new round: calls=%d %s", calls.Load(), out)
+				}
+			} else {
+				if calls.Load() != 0 || results.Results[0].Round != 2 || !strings.Contains(stderr, "task started in ph-second") {
+					t.Fatalf("retry: calls=%d %s %s", calls.Load(), out, stderr)
+				}
+				if strings.HasSuffix(scenario, "-background") {
+					if results.Results[0].Verdict != proto.VerdictClaimed || !delegation.Claimed(dir) {
+						t.Fatalf("background retry did not report/claim: %s", out)
+					}
+				} else if results.Results[0].Verdict != proto.VerdictWorking || delegation.Claimed(dir) {
+					t.Fatalf("poll retry was not a receipt: %s", out)
+				}
+			}
+		})
+	}
+}

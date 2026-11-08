@@ -231,7 +231,9 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 			t.Errorf("agentKind(%q, %q) = %q, want %q", tc.comm, tc.argv, got, tc.want)
 		}
 	}
-	if spec, _ := proto.LookupAgent(proto.AgentGemini); !reflect.DeepEqual(spec, proto.AgentSpec{Kind: proto.AgentGemini}) {
+	// Recognition only: the delegation capabilities it states are the ones a
+	// kind without hooks has, polling and no interrupt (ADR-0027).
+	if spec, _ := proto.LookupAgent(proto.AgentGemini); !reflect.DeepEqual(spec, proto.AgentSpec{Kind: proto.AgentGemini, CoordinatorWait: proto.WaitPoll, Interrupt: proto.NoInterrupt}) {
 		t.Error("Gemini must remain recognition-only")
 	}
 }

@@ -50,7 +50,8 @@ prefix_rule(
 			t.Fatalf("allowed command %s is not implemented: %d %q %q", command, code, out, stderr)
 		}
 	}
-	for _, command := range []string{"secret", "serve", "setup", "hook", "spawn", "close", "__spawn"} {
+	// delegate, send and await run the brief's checks where they run (§7.8).
+	for _, command := range []string{"secret", "serve", "setup", "hook", "spawn", "close", "__spawn", "delegate", "send", "await"} {
 		if slices.Contains(codexAllowedCommands, command) {
 			t.Errorf("unsafe allowed command %q", command)
 		}

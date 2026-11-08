@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"maps"
 	"path"
 	"slices"
@@ -31,6 +33,49 @@ func (s connectionSpawner) Settings() chana.SpawnSettings {
 		settings.Visible[kind] = slices.Clone(visible)
 	}
 	return settings
+}
+
+func (s connectionSpawner) LastInput(session string) time.Time {
+	s.app.spawnMu.Lock()
+	defer s.app.spawnMu.Unlock()
+	return s.app.inputAt[session]
+}
+
+// noteInput records that the user typed into a session's terminal or sent from
+// its Chat: a delegation's next round closes that session, so it then needs a
+// card (§5.3). UI thread.
+func (a *App) noteInput(session string) {
+	if session == "" {
+		return
+	}
+	a.spawnMu.Lock()
+	defer a.spawnMu.Unlock()
+	if a.inputAt == nil {
+		a.inputAt = map[string]time.Time{}
+	}
+	now := time.Now()
+	a.inputAt[session] = now
+	// Bounded: entries past the floor say nothing any more.
+	for name, at := range a.inputAt {
+		if now.Sub(at) > 10*time.Minute {
+			delete(a.inputAt, name)
+		}
+	}
+}
+
+// presetFingerprint is §5.5's presetFp: what a preset compiles to, so that a
+// change of any setting, the agent's own defaults included, shows.
+func presetFingerprint(p view.ResolvedPreset) string {
+	sum := sha256.Sum256([]byte(strings.Join([]string{p.Kind, p.Mode, p.DelegateCommand, p.DelegateResume, p.SystemPayload}, "\x00")))
+	return hex.EncodeToString(sum[:8])
+}
+
+// validOr is s when valid says so, else "": a raw preset's model is not checked.
+func validOr(s string, valid func(string) bool) string {
+	if s != "" && valid(s) {
+		return s
+	}
+	return ""
 }
 
 func (s connectionSpawner) SessionName(cwd string, taken func(string) bool) string {
@@ -76,6 +121,8 @@ func (a *App) syncSpawnSettings() {
 			Name: p.Name, Kind: p.Kind, Mode: p.Mode, Command: p.Command, Resume: p.Resume,
 			Description: p.Description, Level: chana.Level(p.Level), System: p.System,
 			SystemPayload: p.SystemPayload, NoSplit: p.NoSplit,
+			Fp: presetFingerprint(p), Model: validOr(p.Entry.Model, proto.ValidPresetModel), Effort: validOr(p.Entry.Effort, proto.ValidPresetEffort),
+			DelegateCommand: p.DelegateCommand, DelegateResume: p.DelegateResume,
 		})
 	}
 	a.permissions.Publish(func() {
@@ -113,7 +160,8 @@ func (a *App) endSpawnCards(settings chana.SpawnSettings) {
 func spawnSubject(r chana.PendingRequest) view.Request {
 	rows := make([]view.SpawnRow, len(r.Spawn))
 	for i, p := range r.Spawn {
-		rows[i] = view.SpawnRow{Name: p.Name, Kind: p.Kind, Preset: p.Preset, Mode: p.Mode, Command: p.Command, CWD: p.CWD, Worktree: p.Worktree, Others: slices.Clone(p.Others), Resume: p.Resume, Prompt: p.Prompt, System: p.System}
+		rows[i] = view.SpawnRow{Name: p.Name, Kind: p.Kind, Preset: p.Preset, Mode: p.Mode, Command: p.Command, CWD: p.CWD, Worktree: p.Worktree, Others: slices.Clone(p.Others), Resume: p.Resume, Prompt: p.Prompt, System: p.System,
+			Round: p.Round, Replaces: p.PrevSession, RecentInput: p.RecentInput}
 	}
 	return view.Request{Kind: view.ReqConfirm, Confirm: &view.Confirm{Method: view.ConfirmSpawn, Target: r.Target, Spawn: rows}}
 }

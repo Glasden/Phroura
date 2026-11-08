@@ -55,6 +55,7 @@ func uploadInput(paths []string) ([]string, bool) {
 }
 
 func (a *App) terminalPaste(tab *terminalTab, d transfer.Data) bool {
+	a.noteInput(a.tabName(tab))
 	if files, _ := d.Files(); len(files) > 0 {
 		a.pasteFiles(tab, files)
 		return true

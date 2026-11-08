@@ -115,3 +115,36 @@ func TestSetupFileShapes(t *testing.T) {
 		}
 	}
 }
+
+// Every kind states its delegation capabilities (ADR-0027), "none" included,
+// and only with values core knows: a forgotten one must not pass as a choice.
+func TestAgentDelegationCapabilities(t *testing.T) {
+	for _, spec := range Agents {
+		if spec.CoordinatorWait != WaitBackground && spec.CoordinatorWait != WaitPoll {
+			t.Errorf("%s: CoordinatorWait %q, want %q or %q", spec.Kind, spec.CoordinatorWait, WaitBackground, WaitPoll)
+		}
+		i := spec.Interrupt
+		for name, value := range map[string]string{"TUIKey": i.TUIKey, "TUIConfirm": i.TUIConfirm, "ExecSignal": i.ExecSignal, "ExecResult": i.ExecResult} {
+			if value == "" {
+				t.Errorf("%s: Interrupt.%s is not stated; write InterruptNone", spec.Kind, name)
+			}
+		}
+		if i.TUIConfirm != InterruptNone && i.TUIConfirm != InterruptByHook && i.TUIConfirm != InterruptByTranscript {
+			t.Errorf("%s: TUIConfirm %q", spec.Kind, i.TUIConfirm)
+		}
+		if i.ExecResult != InterruptNone && i.ExecResult != InterruptReadsAborted && i.ExecResult != InterruptReadsFailure {
+			t.Errorf("%s: ExecResult %q", spec.Kind, i.ExecResult)
+		}
+		if i.TUIKey != InterruptNone && (!spec.Spawn || i.TUIConfirm == InterruptNone) {
+			t.Errorf("%s: a TUI key needs tui mode and a way to confirm it", spec.Kind)
+		}
+		// S-stop has not passed for any harness: Esc exits Claude on its trust
+		// dialog and cancels Codex's approval with the whole turn.
+		if i.TUIKey != InterruptNone {
+			t.Errorf("%s: TUIKey %q before spike S-stop passed (ADR-0027)", spec.Kind, i.TUIKey)
+		}
+	}
+	if CoordinatorWaitOf("no-such-kind") != WaitPoll || CoordinatorWaitOf("") != WaitPoll {
+		t.Error("an unknown kind must poll")
+	}
+}

@@ -33,8 +33,6 @@ type SpawnPreset struct {
 	Origin string `json:"-"`
 }
 
-var presetModel = regexp.MustCompile(`^[A-Za-z0-9._:/@\[\]-]{1,128}$`)
-var presetEffort = regexp.MustCompile(`^[a-z]{1,16}$`)
 var presetPermission = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
 
 func validSystem(s string) bool {
@@ -52,8 +50,8 @@ func (p SpawnPreset) valid() bool {
 			return false
 		}
 	}
-	return (p.Model == "" || presetModel.MatchString(p.Model)) &&
-		(p.Effort == "" || presetEffort.MatchString(p.Effort)) &&
+	return (p.Model == "" || proto.ValidPresetModel(p.Model)) &&
+		(p.Effort == "" || proto.ValidPresetEffort(p.Effort)) &&
 		(p.Permission == "" || presetPermission.MatchString(p.Permission)) &&
 		slices.Contains([]string{"", "standard", "fast"}, p.Tier) &&
 		slices.Contains([]string{"", "skip", "join"}, p.Split) && validSystem(p.System)

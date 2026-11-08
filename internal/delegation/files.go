@@ -1,0 +1,136 @@
+package delegation
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"time"
+)
+
+// WriteOnce publishes a complete 0600 file exclusively using a hard link.
+func WriteOnce(dir, name string, data []byte) (bool, error) {
+	f, err := os.CreateTemp(dir, ".delegation-*")
+	if err != nil {
+		return false, err
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.Write(data); err != nil {
+		f.Close()
+		return false, err
+	}
+	if err = f.Close(); err != nil {
+		return false, err
+	}
+	err = os.Link(f.Name(), path.Join(dir, name))
+	if os.IsExist(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// Claim claims a round for reporting exactly once.
+func Claim(dir string) (bool, error) { return WriteOnce(dir, "announced", nil) }
+
+// Claimed reports whether a round has been announced.
+func Claimed(dir string) bool { _, err := os.Stat(path.Join(dir, "announced")); return err == nil }
+
+// Lease holds an exclusive nonblocking flock on a round's read-only metadata.
+type Lease struct{ file *os.File }
+
+// TryLease obtains a lease without waiting.
+func TryLease(metaPath string) (*Lease, bool) {
+	f, err := os.Open(metaPath)
+	if err != nil {
+		return nil, false
+	}
+	if err = lockFile(f, true); err != nil {
+		f.Close()
+		return nil, false
+	}
+	return &Lease{file: f}, true
+}
+
+// Release closes the lease; repeated releases are harmless.
+func (l *Lease) Release() {
+	if l != nil && l.file != nil {
+		l.file.Close()
+		l.file = nil
+	}
+}
+
+// LeaseHeld reports whether an exclusive lease blocks a shared lock.
+func LeaseHeld(metaPath string) bool {
+	f, err := os.Open(metaPath)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	return exclusiveLeaseHeld(f)
+}
+
+// NeedsUserMark returns the last reported block's timestamp.
+func NeedsUserMark(dir string) string {
+	data, err := os.ReadFile(path.Join(dir, "needs_user"))
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+// ClaimNeedsUser reports a block once across concurrent observers. It returns
+// true with an error if publication fails, allowing at-least-once reporting.
+// Timestamps are monotonic: a delayed observer cannot replace a newer block.
+func ClaimNeedsUser(dir, at string) (bool, error) {
+	incoming, err := time.Parse(time.RFC3339Nano, at)
+	if err != nil {
+		return false, errors.New("invalid needs_user timestamp")
+	}
+	lock, err := os.Open(dir)
+	if err != nil {
+		return false, err
+	}
+	defer lock.Close()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		err = lockFile(lock, true)
+		if err == nil {
+			break
+		}
+		if !lockBusy(err) {
+			return false, err
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return false, fmt.Errorf("needs_user lock: timed out: %w", err)
+		}
+		time.Sleep(min(20*time.Millisecond, remaining))
+	}
+	data, err := os.ReadFile(path.Join(dir, "needs_user"))
+	if err == nil {
+		stored, parseErr := time.Parse(time.RFC3339Nano, string(data))
+		if parseErr == nil && !incoming.After(stored) {
+			return false, nil
+		}
+	}
+	if err := markNeedsUser(dir, at); err != nil {
+		return true, err
+	}
+	return true, nil
+}
+
+func markNeedsUser(dir, at string) error {
+	f, err := os.CreateTemp(dir, ".needs-user-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.WriteString(at); err != nil {
+		f.Close()
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path.Join(dir, "needs_user"))
+}

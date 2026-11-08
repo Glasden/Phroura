@@ -1,0 +1,140 @@
+package delegation
+
+import (
+	"errors"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+
+	"phroura/internal/proto"
+)
+
+func TestParseBrief(t *testing.T) {
+	for _, tt := range []struct {
+		name, input, body string
+		header            bool
+		line              int
+		msg               string
+	}{
+		{name: "prose", input: "Hello\n---\nbody", body: "Hello\n---\nbody"},
+		{name: "horizontal rule", input: "---\n# Title\n", body: "---\n# Title\n"},
+		{name: "colon prose", input: "Note: x\nmore prose", body: "Note: x\nmore prose"},
+		{name: "no separator", input: "name: x\n", body: "name: x\n"},
+		{name: "broken header is body", input: "name: x\nprose\n---\n", body: "name: x\nprose\n---\n"},
+		{name: "valid", input: "preset: worker/impl\nname: task\nwrites: src/**, docs/\ncheck: echo a\ncheck: echo b\ncwd: sub\n---\n\n# Body\n\n", body: "# Body\n\n", header: true},
+		{name: "CRLF", input: "name: task\r\n\r\n---\r\n\r\n\r\nBody\r\n", body: "\r\nBody\r\n", header: true},
+		{name: "unknown", input: "preset: impl\nchek: test\n---\n", header: true, line: 2, msg: `unknown key "chek"`},
+		{name: "duplicate", input: "name: one\n\nname: two\n---\n", header: true, line: 3, msg: `duplicate key "name"`},
+		{name: "empty", input: "writes: \n---\n", header: true, line: 1, msg: `empty value for "writes"`},
+		{name: "invalid writes", input: "name: task\nwrites: ../x\n---\n", header: true, line: 2, msg: `invalid writes pattern "../x"`},
+		{name: "invalid name", input: "name: sp_task\n---\n", header: true, line: 1, msg: "invalid name"},
+		{name: "invalid preset", input: "preset: a/b/c\n---\n", header: true, line: 1, msg: "invalid preset"},
+		{name: "empty preset part", input: "preset: /b\n---\n", header: true, line: 1, msg: "invalid preset"},
+		{name: "invalid check", input: "check: echo\tx\n---\n", header: true, line: 1, msg: "invalid check command"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			b, err := ParseBrief([]byte(tt.input))
+			if tt.line > 0 {
+				var be *BriefError
+				if !errors.As(err, &be) || be.Line != tt.line || be.Msg != tt.msg {
+					t.Fatalf("error = %#v, want line %d %s", err, tt.line, tt.msg)
+				}
+				if be.Error() != fmt.Sprintf("brief line %d: %s", tt.line, tt.msg) {
+					t.Fatal(be.Error())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if b.Body != tt.body || b.HasHeader != tt.header {
+				t.Fatalf("brief = %#v", b)
+			}
+			if tt.name == "valid" {
+				if b.Preset != "worker/impl" || b.Name != "task" || !b.WritesSet || !reflect.DeepEqual(b.Writes, []string{"src/**", "docs/"}) || !reflect.DeepEqual(b.Checks, []string{"echo a", "echo b"}) || b.CWD != "sub" {
+					t.Fatalf("fields = %#v", b)
+				}
+			}
+		})
+	}
+	_, err := ParseBrief([]byte(strings.Repeat("check: true\n", proto.MaxDelegationChecks+1) + "---\n"))
+	if err == nil {
+		t.Fatal("excess checks accepted")
+	}
+}
+
+func TestParseWrites(t *testing.T) {
+	for _, tt := range []struct {
+		input string
+		valid bool
+	}{
+		{"src/**, docs/", true}, {"*", true}, {"a/**/b?.[ch]", true}, {"", false}, {"a,", false}, {",a", false}, {"a,,b", false}, {"/root", false}, {"../x", false}, {"a/./b", false}, {"a//b", false}, {"[", false}, {strings.Repeat("a", 257), false}, {strings.Repeat("a,", 32) + "b", false},
+	} {
+		t.Run(tt.input, func(t *testing.T) {
+			_, err := ParseWrites(tt.input)
+			if (err == nil) != tt.valid {
+				t.Fatalf("valid=%v err=%v", tt.valid, err)
+			}
+			if err != nil {
+				var be *BriefError
+				if !errors.As(err, &be) || be.Line != 0 || !strings.HasPrefix(be.Error(), "brief: ") {
+					t.Fatalf("error %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestNames(t *testing.T) {
+	for _, tt := range []struct{ in, out string }{{"Hello, World!", "hello-world"}, {"中文", ""}, {" A___B.-C ", "a___b.-c"}, {"a / ! b", "a-b"}, {strings.Repeat("a", 31) + "---z", strings.Repeat("a", 31)}} {
+		if got := Slug(tt.in); got != tt.out {
+			t.Errorf("Slug(%q)=%q want %q", tt.in, got, tt.out)
+		}
+	}
+	for _, tt := range []struct{ body, file, out string }{{"# A Task\n# Later", "x.md", "a-task"}, {"prose", "/tmp/Fix.Go.md", "fix.go"}, {"", "-", ""}, {"", "", ""}, {"# 中文", "fallback.md", ""}, {"# sp_task", "x.md", ""}, {"## nested\n# Real", "x.md", "real"}} {
+		if got := DefaultName(tt.body, tt.file); got != tt.out {
+			t.Errorf("DefaultName=%q want %q", got, tt.out)
+		}
+	}
+}
+
+const readonlyTail = `[phroura] When you stop, begin your final message with exactly one line:
+  STATUS: done | STATUS: partial | STATUS: question | STATUS: failed
+then a summary of at most three sentences, a blank line, and your full report.
+If you need an answer or a file outside your scope, end your turn with STATUS: question.
+Do not open a question dialog: nobody who can answer it is watching.
+Scope: read-only; do not change any file. Changes are reported to the sender.`
+
+func TestPromptGolden(t *testing.T) {
+	if got := Tail(nil); got != readonlyTail {
+		t.Fatalf("Tail:\n%s", got)
+	}
+	writeTail := strings.TrimSuffix(readonlyTail, "Scope: read-only; do not change any file. Changes are reported to the sender.") + "Scope: change only src/**, docs/. Changes elsewhere are reported to the sender."
+	if got := Tail([]string{"src/**", "docs/"}); got != writeTail {
+		t.Fatalf("Tail=%q", got)
+	}
+	want := "[phroura] Delegation \"task\", round 2. The sender sees only your final message.\n\n# Work\n\nchanged paths\n\n" + readonlyTail
+	if got := Prompt("task", 2, "# Work\n\n", "changed paths", nil); got != want {
+		t.Fatalf("Prompt=%q want %q", got, want)
+	}
+	want = "[phroura] Delegation \"task\", round 1. The sender sees only your final message.\n\nBody\n\n" + writeTail
+	if got := Prompt("task", 1, "Body", "", []string{"src/**", "docs/"}); got != want {
+		t.Fatalf("Prompt=%q", got)
+	}
+}
+
+func TestChanges(t *testing.T) {
+	if Changes(1, nil) != "" {
+		t.Fatal("nonempty changes")
+	}
+	changes := make([]proto.DelegationChange, 63)
+	for i := range changes {
+		changes[i] = proto.DelegationChange{Status: "M", Path: fmt.Sprintf("file-%02d", i)}
+	}
+	got := Changes(4, changes)
+	lines := strings.Split(got, "\n")
+	if len(lines) != 62 || lines[0] != "[phroura] Computed by Phroura, not written by the sender: since round 4 these paths changed:" || lines[1] != "M file-00" || lines[60] != "M file-59" || lines[61] != "... and 3 more" {
+		t.Fatalf("Changes=%s", got)
+	}
+}

@@ -17163,3 +17163,259 @@ func ChatLinkOpen() string { return In(i18n.Locale()).ChatLinkOpen() }
 func (msgs Messages) ChatLinkOpen() string {
 	return Catalog.Format(msgs.locale, "chatLinkOpen", nil)
 }
+
+// ConfirmSpawnSend says "Continue a sub-agent"
+// in the language the app shows.
+//
+// Request card: a parent agent asks to continue a delegation it named, in
+// the same conversation (ADR-0027); the card shows it below.
+func ConfirmSpawnSend() string { return In(i18n.Locale()).ConfirmSpawnSend() }
+
+// ConfirmSpawnSend says "Continue a sub-agent"
+// in the language of msgs.
+//
+// Request card: a parent agent asks to continue a delegation it named, in
+// the same conversation (ADR-0027); the card shows it below.
+func (msgs Messages) ConfirmSpawnSend() string {
+	return Catalog.Format(msgs.locale, "confirmSpawnSend", nil)
+}
+
+// CardSpawnReplaces says "Closes first"
+// in the language the app shows.
+//
+// Sub-agent card: the session of the delegation's previous round, which
+// closes before the next round starts in a new one.
+func CardSpawnReplaces() string { return In(i18n.Locale()).CardSpawnReplaces() }
+
+// CardSpawnReplaces says "Closes first"
+// in the language of msgs.
+//
+// Sub-agent card: the session of the delegation's previous round, which
+// closes before the next round starts in a new one.
+func (msgs Messages) CardSpawnReplaces() string {
+	return Catalog.Format(msgs.locale, "cardSpawnReplaces", nil)
+}
+
+// CardSpawnRecentInput says "You typed in {session} in the last two minutes. Continuing closes it first, and anything you have not sent there is l…"
+// in the language the app shows.
+//
+// Sub-agent card: warning that the user seems to be working in the session
+// a continuation would close. session is its name.
+func CardSpawnRecentInput(session string) string {
+	return In(i18n.Locale()).CardSpawnRecentInput(session)
+}
+
+// CardSpawnRecentInput says "You typed in {session} in the last two minutes. Continuing closes it first, and anything you have not sent there is l…"
+// in the language of msgs.
+//
+// Sub-agent card: warning that the user seems to be working in the session
+// a continuation would close. session is its name.
+func (msgs Messages) CardSpawnRecentInput(session string) string {
+	return Catalog.Format(msgs.locale, "cardSpawnRecentInput", map[string]any{"session": session})
+}
+
+// DelegationRound says "Round {round}"
+// in the language the app shows.
+//
+// Which round of a delegation (ADR-0027) a sub-agent is in, the first being
+// 1: on its request card, tab, overview card and tooltip.
+func DelegationRound(round int) string { return In(i18n.Locale()).DelegationRound(round) }
+
+// DelegationRound says "Round {round}"
+// in the language of msgs.
+//
+// Which round of a delegation (ADR-0027) a sub-agent is in, the first being
+// 1: on its request card, tab, overview card and tooltip.
+func (msgs Messages) DelegationRound(round int) string {
+	return Catalog.Format(msgs.locale, "delegationRound", map[string]any{"round": round})
+}
+
+// SessionDelegation says "Round {round}: {verdict}"
+// in the language the app shows.
+//
+// Tooltip of a delegated sub-agent's row: its round and its verdict, one of
+// the sessionVerdict words.
+func SessionDelegation(round int, verdict string) string {
+	return In(i18n.Locale()).SessionDelegation(round, verdict)
+}
+
+// SessionDelegation says "Round {round}: {verdict}"
+// in the language of msgs.
+//
+// Tooltip of a delegated sub-agent's row: its round and its verdict, one of
+// the sessionVerdict words.
+func (msgs Messages) SessionDelegation(round int, verdict string) string {
+	return Catalog.Format(msgs.locale, "sessionDelegation", map[string]any{"round": round, "verdict": verdict})
+}
+
+// SessionUnclaimed says "{count, plural, one {A delegation's result has not been picked up} other {# delegations' results have not been picked…"
+// in the language the app shows.
+//
+// Tooltip of a parent agent's row: rounds that ended a minute ago or more,
+// which the parent agent has not read and nothing waits for. Its wake-up
+// may have been lost.
+func SessionUnclaimed(count int) string { return In(i18n.Locale()).SessionUnclaimed(count) }
+
+// SessionUnclaimed says "{count, plural, one {A delegation's result has not been picked up} other {# delegations' results have not been picked…"
+// in the language of msgs.
+//
+// Tooltip of a parent agent's row: rounds that ended a minute ago or more,
+// which the parent agent has not read and nothing waits for. Its wake-up
+// may have been lost.
+func (msgs Messages) SessionUnclaimed(count int) string {
+	return Catalog.Format(msgs.locale, "sessionUnclaimed", map[string]any{"count": count})
+}
+
+// SessionVerdictDone says "Checks pass"
+// in the language the app shows.
+//
+// A delegation's verdict, in a word: the sub-agent said it is done and
+// every check the parent set passed.
+func SessionVerdictDone() string { return In(i18n.Locale()).SessionVerdictDone() }
+
+// SessionVerdictDone says "Checks pass"
+// in the language of msgs.
+//
+// A delegation's verdict, in a word: the sub-agent said it is done and
+// every check the parent set passed.
+func (msgs Messages) SessionVerdictDone() string {
+	return Catalog.Format(msgs.locale, "sessionVerdictDone", nil)
+}
+
+// SessionVerdictClaimed says "Says done"
+// in the language the app shows.
+//
+// A delegation's verdict: the sub-agent said it is done, with no check to
+// tell. Its own claim, not a fact.
+func SessionVerdictClaimed() string { return In(i18n.Locale()).SessionVerdictClaimed() }
+
+// SessionVerdictClaimed says "Says done"
+// in the language of msgs.
+//
+// A delegation's verdict: the sub-agent said it is done, with no check to
+// tell. Its own claim, not a fact.
+func (msgs Messages) SessionVerdictClaimed() string {
+	return Catalog.Format(msgs.locale, "sessionVerdictClaimed", nil)
+}
+
+// SessionVerdictUnmet says "Checks fail"
+// in the language the app shows.
+//
+// A delegation's verdict: the sub-agent said it is done, but a check
+// failed.
+func SessionVerdictUnmet() string { return In(i18n.Locale()).SessionVerdictUnmet() }
+
+// SessionVerdictUnmet says "Checks fail"
+// in the language of msgs.
+//
+// A delegation's verdict: the sub-agent said it is done, but a check
+// failed.
+func (msgs Messages) SessionVerdictUnmet() string {
+	return Catalog.Format(msgs.locale, "sessionVerdictUnmet", nil)
+}
+
+// SessionVerdictPartial says "Says partly done"
+// in the language the app shows.
+//
+// A delegation's verdict: the sub-agent said it did part of the task. Its
+// own claim.
+func SessionVerdictPartial() string { return In(i18n.Locale()).SessionVerdictPartial() }
+
+// SessionVerdictPartial says "Says partly done"
+// in the language of msgs.
+//
+// A delegation's verdict: the sub-agent said it did part of the task. Its
+// own claim.
+func (msgs Messages) SessionVerdictPartial() string {
+	return Catalog.Format(msgs.locale, "sessionVerdictPartial", nil)
+}
+
+// SessionVerdictQuestion says "Asks a question"
+// in the language the app shows.
+//
+// A delegation's verdict: the sub-agent ended its reply with a question for
+// the parent agent.
+func SessionVerdictQuestion() string { return In(i18n.Locale()).SessionVerdictQuestion() }
+
+// SessionVerdictQuestion says "Asks a question"
+// in the language of msgs.
+//
+// A delegation's verdict: the sub-agent ended its reply with a question for
+// the parent agent.
+func (msgs Messages) SessionVerdictQuestion() string {
+	return Catalog.Format(msgs.locale, "sessionVerdictQuestion", nil)
+}
+
+// SessionVerdictFailed says "Says it failed"
+// in the language the app shows.
+//
+// A delegation's verdict: the sub-agent said it could not do the task. Its
+// own claim.
+func SessionVerdictFailed() string { return In(i18n.Locale()).SessionVerdictFailed() }
+
+// SessionVerdictFailed says "Says it failed"
+// in the language of msgs.
+//
+// A delegation's verdict: the sub-agent said it could not do the task. Its
+// own claim.
+func (msgs Messages) SessionVerdictFailed() string {
+	return Catalog.Format(msgs.locale, "sessionVerdictFailed", nil)
+}
+
+// SessionVerdictNoReport says "No status"
+// in the language the app shows.
+//
+// A delegation's verdict: the sub-agent replied without the status line it
+// was asked for.
+func SessionVerdictNoReport() string { return In(i18n.Locale()).SessionVerdictNoReport() }
+
+// SessionVerdictNoReport says "No status"
+// in the language of msgs.
+//
+// A delegation's verdict: the sub-agent replied without the status line it
+// was asked for.
+func (msgs Messages) SessionVerdictNoReport() string {
+	return Catalog.Format(msgs.locale, "sessionVerdictNoReport", nil)
+}
+
+// SessionVerdictNoReply says "No reply"
+// in the language the app shows.
+//
+// A delegation's verdict: the sub-agent's turn ended without a reply.
+func SessionVerdictNoReply() string { return In(i18n.Locale()).SessionVerdictNoReply() }
+
+// SessionVerdictNoReply says "No reply"
+// in the language of msgs.
+//
+// A delegation's verdict: the sub-agent's turn ended without a reply.
+func (msgs Messages) SessionVerdictNoReply() string {
+	return Catalog.Format(msgs.locale, "sessionVerdictNoReply", nil)
+}
+
+// SessionVerdictInterrupted says "Interrupted"
+// in the language the app shows.
+//
+// A delegation's verdict: its turn was interrupted.
+func SessionVerdictInterrupted() string { return In(i18n.Locale()).SessionVerdictInterrupted() }
+
+// SessionVerdictInterrupted says "Interrupted"
+// in the language of msgs.
+//
+// A delegation's verdict: its turn was interrupted.
+func (msgs Messages) SessionVerdictInterrupted() string {
+	return Catalog.Format(msgs.locale, "sessionVerdictInterrupted", nil)
+}
+
+// SessionVerdictClosed says "Closed"
+// in the language the app shows.
+//
+// A delegation's verdict: its session was closed before it replied.
+func SessionVerdictClosed() string { return In(i18n.Locale()).SessionVerdictClosed() }
+
+// SessionVerdictClosed says "Closed"
+// in the language of msgs.
+//
+// A delegation's verdict: its session was closed before it replied.
+func (msgs Messages) SessionVerdictClosed() string {
+	return Catalog.Format(msgs.locale, "sessionVerdictClosed", nil)
+}

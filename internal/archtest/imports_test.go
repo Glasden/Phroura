@@ -25,6 +25,7 @@ var serverPathDirs = []string{
 	"internal/proto",
 	"internal/chana",
 	"internal/chanb",
+	"internal/delegation",
 	"internal/deploy",
 	"internal/fsx",
 	"internal/app",
@@ -35,10 +36,12 @@ var serverPathDirs = []string{
 
 // Before expanding this whitelist, confirm that invariant 7 still holds.
 var helperPackages = map[string]bool{
-	"phroura/cmd/phroura-helper": true,
-	"phroura/internal/helper":    true,
-	"phroura/internal/proto":     true,
-	"phroura/internal/version":   true,
+	"phroura/cmd/phroura-helper":  true,
+	"phroura/internal/delegation": true,
+	"phroura/internal/helper":     true,
+	"phroura/internal/proto":      true,
+	"phroura/internal/textsafe":   true,
+	"phroura/internal/version":    true,
 }
 
 func moduleRoot(t *testing.T) string {

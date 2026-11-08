@@ -1,0 +1,214 @@
+//go:build unix
+
+package delegation
+
+import (
+	"os"
+	"path"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestWriteOnceAndClaim(t *testing.T) {
+	dir := t.TempDir()
+	var winners atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ok, err := WriteOnce(dir, "result", []byte("complete"))
+			if err != nil {
+				t.Error(err)
+			}
+			if ok {
+				winners.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if winners.Load() != 1 {
+		t.Fatalf("winners=%d", winners.Load())
+	}
+	data, err := os.ReadFile(path.Join(dir, "result"))
+	if err != nil || string(data) != "complete" {
+		t.Fatalf("result=%q err=%v", data, err)
+	}
+	info, err := os.Stat(path.Join(dir, "result"))
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("permissions: %v %v", info, err)
+	}
+	if Claimed(dir) {
+		t.Fatal("already claimed")
+	}
+	ok, err := Claim(dir)
+	if err != nil || !ok || !Claimed(dir) {
+		t.Fatalf("claim=%v %v", ok, err)
+	}
+	ok, err = Claim(dir)
+	if err != nil || ok {
+		t.Fatalf("second claim=%v %v", ok, err)
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 2 {
+		t.Fatalf("temp files remain: %v %v", files, err)
+	}
+}
+func TestLease(t *testing.T) {
+	p := path.Join(t.TempDir(), "meta.json")
+	if err := os.WriteFile(p, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if LeaseHeld(p) {
+		t.Fatal("held without lease")
+	}
+	a, ok := TryLease(p)
+	if !ok {
+		t.Fatal("cannot lease")
+	}
+	defer a.Release()
+	if !LeaseHeld(p) {
+		t.Fatal("exclusive lock not observed")
+	}
+	b, ok := TryLease(p)
+	if ok {
+		b.Release()
+		t.Fatal("two opens acquired lease")
+	}
+	a.Release()
+	a.Release()
+	if LeaseHeld(p) {
+		t.Fatal("lease survived release")
+	}
+	b, ok = TryLease(p)
+	if !ok {
+		t.Fatal("cannot reacquire")
+	}
+	b.Release()
+	if LeaseHeld(p + "missing") {
+		t.Fatal("missing file held")
+	}
+	if _, ok = TryLease(p + "missing"); ok {
+		t.Fatal("missing lease succeeded")
+	}
+}
+func TestNeedsUserMark(t *testing.T) {
+	dir := t.TempDir()
+	if NeedsUserMark(dir) != "" {
+		t.Fatal("unexpected mark")
+	}
+	for _, at := range []string{"2026-11-08T10:00:00Z", "2026-11-08T10:01:00Z"} {
+		if ok, err := ClaimNeedsUser(dir, at); err != nil || !ok {
+			t.Fatalf("claim: %v %v", ok, err)
+		}
+		if NeedsUserMark(dir) != at {
+			t.Fatal("wrong mark")
+		}
+	}
+	info, err := os.Stat(path.Join(dir, "needs_user"))
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("mark permissions: %v", err)
+	}
+}
+
+func TestClaimNeedsUserConcurrent(t *testing.T) {
+	dir := t.TempDir()
+	for _, at := range []string{"2026-11-08T10:00:00Z", "2026-11-08T10:01:00Z"} {
+		var winners atomic.Int32
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for i := 0; i < 20; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				ok, err := ClaimNeedsUser(dir, at)
+				if err != nil {
+					t.Error(err)
+				}
+				if ok {
+					winners.Add(1)
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+		if winners.Load() != 1 || NeedsUserMark(dir) != at {
+			t.Fatalf("at=%s winners=%d mark=%q", at, winners.Load(), NeedsUserMark(dir))
+		}
+		if ok, err := ClaimNeedsUser(dir, at); err != nil || ok {
+			t.Fatalf("repeated block=%v %v", ok, err)
+		}
+	}
+}
+
+func TestClaimNeedsUserWriteFailure(t *testing.T) {
+	dir := t.TempDir()
+	// A directory at the marker path makes marking fail even as root.
+	if err := os.Mkdir(path.Join(dir, "needs_user"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := ClaimNeedsUser(dir, "2026-11-08T10:00:00Z")
+	if !ok || err == nil {
+		t.Fatalf("write fallback=%v %v", ok, err)
+	}
+}
+
+func TestClaimNeedsUserLockTimeout(t *testing.T) {
+	dir := t.TempDir()
+	lock, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := lockFile(lock, true); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	ok, err := ClaimNeedsUser(dir, "2026-11-08T10:00:00Z")
+	if ok || err == nil || time.Since(start) < 2*time.Second || time.Since(start) > 3*time.Second {
+		t.Fatalf("lock timeout=%v %v after %v", ok, err, time.Since(start))
+	}
+	if NeedsUserMark(dir) != "" {
+		t.Fatal("wrote while locked")
+	}
+}
+
+func TestClaimNeedsUserMonotonic(t *testing.T) {
+	dir := t.TempDir()
+	first, second := "2026-11-08T10:00:00Z", "2026-11-08T10:01:00Z"
+	for _, tt := range []struct {
+		at   string
+		want bool
+	}{{first, true}, {second, true}, {first, false}, {second, false}, {"2026-11-08T11:01:00+01:00", false}, {"2026-11-08T10:00:59.999999999Z", false}} {
+		got, err := ClaimNeedsUser(dir, tt.at)
+		if err != nil || got != tt.want {
+			t.Fatalf("ClaimNeedsUser(%s)=%v,%v want %v", tt.at, got, err, tt.want)
+		}
+	}
+	if got := NeedsUserMark(dir); got != second {
+		t.Fatalf("marker regressed: %s", got)
+	}
+	if ok, err := ClaimNeedsUser(dir, "invalid"); ok || err == nil {
+		t.Fatalf("invalid time=%v %v", ok, err)
+	}
+	if got := NeedsUserMark(dir); got != second {
+		t.Fatal("invalid input changed marker")
+	}
+}
+
+func TestClaimNeedsUserInvalidStoredTimestamp(t *testing.T) {
+	dir := t.TempDir()
+	at := "2026-11-08T10:00:00Z"
+	if err := os.WriteFile(path.Join(dir, "needs_user"), []byte("not a timestamp"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := ClaimNeedsUser(dir, at); !ok || err != nil {
+		t.Fatalf("corrupt marker=%v %v", ok, err)
+	}
+	if NeedsUserMark(dir) != at {
+		t.Fatal("corrupt marker not replaced")
+	}
+}

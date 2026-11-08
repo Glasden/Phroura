@@ -276,7 +276,7 @@ agent 识别规则（实现可扩展，至少包含）：
 - **限流**：每个会话（解析不到会话时按 origin key）：展示类 `auto` 方法每分钟最多 30 次（滚动 60 秒窗口）；`hello`、`ping`、`session.status`、`request.wait`、`request.cancel` 豁免。需要用户操作的请求同时最多 1 个，第二个返回 `busy`，`data.requestId` 指向已有请求。权限路由的快照、标签挂载、卸载、重新 attach 或连接切换发生变化时，递增路由版本并复核锁外取得的解析结果；纯显示状态变化不递增。
 - **总开关**（ADR-0018）：设置里关掉子代理时，`agent.spawn`、`agent.presets` 一律返回 `policy_denied`，`data.cause` 为 `off`，message 含 `sub-agents are turned off in the terminal's settings`，先于别的任何判断。待处理的 `agent.spawn` 卡片立刻结束，原调用同样返回它；批准后的复核也查。已经开始启动的一批跑完。它不是方法级的 `disabled`，不改用户存的级别。`join`、`children`、`close`、`hook` 不连终端，不受影响。
 - **`agent.spawn` 的可见性**（ADR-0018）：用户可以按调用方的 kind 规定它能看到哪些预设。kind 取已验证窗格在快照里的 `agent.kind`（§6.5），不用 origin 自报的；没配规则的调用方（没有 agent 的窗格、解析不到）看全部。被藏的预设 `agent.presets` 不列，`agent.spawn` 返回和不存在相同的 `not_found`。预设也可以整条停用，效果相同。批准后的复核按请求时的调用方再算。这是给合作的 agent 的引导，不是权限边界，不因调用方的 kind 放宽任何级别。
-- **`agent.spawn` 的级别**（ADR-0016）：方法级设成 `disabled` 时一律 `disabled`；否则每条取预设的 `level`，预设没设就取方法的级别。一批里有一条要确认，整批就要确认。这一条的级别是 `auto` 而 `agent.checkCwd`（§6.12）说 `cwd` 不在父会话的仓库或它的 worktree 内时，抬到 `confirm`。除此之外没有下限。卡片的按钮是**允许** / **拒绝**，没有"本会话总是允许"，免确认用预设的 `auto`。
+- **`agent.spawn` 的级别**（ADR-0016）：方法级设成 `disabled` 时一律 `disabled`；否则每条取预设的 `level`，预设没设就取方法的级别。一批里有一条要确认，整批就要确认。这一条的级别是 `auto` 而 `agent.checkCwd`（§6.12）说 `cwd` 不在父会话的仓库或它的 worktree 内时，抬到 `confirm`。带 `prev` 的一条（委派的续接，ADR-0027）还有一条下限：用户 120 秒内在 `prev` 的会话里输入过（键盘输入进了它的终端，或从它的 Chat 发送过），抬到 `confirm`，因为人可能正在接手，续接会关掉那个会话、丢掉他打了一半的字。除此之外没有下限。卡片的按钮是**允许** / **拒绝**，没有"本会话总是允许"，免确认用预设的 `auto`。
 - **`agent.spawn` 的复核**：批准之后、启动之前再看一次，级别按此刻的设置算。方法或任何一条的预设这时是 `disabled`、或者预设已经没了，就返回 `policy_denied`，待处理的卡片也一样。卡片批准的沿用用户看到的内容，等待期间路由变了不影响，只要调用方还是同一个会话。免确认的没有人看过：此刻的级别不再是 `auto` 就返回 `policy_denied`，不补弹卡片；它的级别还靠检查时的路由和 `sameRepo`，从判定到启动之间路由版本变了，或者调用方窗格的目录变了，也返回 `policy_denied`（`data.cause` 为 `unresolved`），不启动。
 - **`agent.spawn` 的硬上限**：与级别无关，按整条终端连接计（origin 是自报的，按 origin 计可以绕过），范围是这条连接的通道 B 看到的 tmux server。超出返回 `limit_reached`，整批不启动。
   - `alive` ≤ 12：快照里带 `spawn` 的会话，包括进程已退出、窗格还留着等用户回看的。
@@ -683,19 +683,30 @@ agent 识别规则（实现可扩展，至少包含）：
     "cwd": "/home/u/wt/auth",     // 必填
     "name": "auth",               // 可选，显示名，^[A-Za-z0-9._-]{1,32}$，省略时是 <kind>-<n>
     "resume": "8f3c2a…",          // 可选，续接这个 agent 会话；只查 §6.7 的 id 格式，不要求它在 sessions.list 里（exec 的会话不在）
-    "prompt": "实现登录接口…"      // 必填
+    "prompt": "实现登录接口…",     // 必填
+    // 以下只有委派（§7.8）才有
+    "round": 2,                   // 委派的轮次，从 1 起；没有就是普通的子 agent，其余几个也不能有
+    "prev": "sp_0f9e",            // round 大于 1 时必填：上一轮
+    "msgKey": "9c1d…",            // 可选，send 的幂等键
+    "writes": ["internal/auth/**"],          // 可选，可写范围
+    "checks": ["go test ./internal/auth"]    // 可选，验收命令：由父 agent 自己的 CLI 运行，终端和 serve 从不执行
   }],
   "wait": 60                      // 可选，等用户的秒数（§5.4）
 }
 // result
-{"children": [{"id": "sp_1a2b", "session": "ph-auth-1", "name": "auth", "mode": "exec"}]}
+{"children": [{"id": "sp_1a2b", "session": "ph-auth-1", "name": "auth", "mode": "exec",
+               "presetFp": "3f2a…", "model": "gpt-6.1-sol", "effort": "high"}],   // 后三个：编译这一条时用的预设，没写的省略
+ "wait": "background"}            // 调用方的等待方式（§7.8）
 ```
 
 - `children` 1 到 8 条，总大小 ≤ 512 KiB（单条消息上限见 §4.1），超出返回 `invalid_params`。一张卡片列出全部，一次批准。逐条启动；某一条启动失败时，结果里这一条换成 `{"name": "auth", "error": {"reason": "…", "message": "…"}}`，其余照常，方法本身成功。
 - `prompt` 的 UTF-8 编码 ≤ 120 KiB（`tui` 模式的 prompt 进 argv，系统对单个参数的上限是 131071 字节），超出返回 `invalid_params`（§4.3）。含通道 A 的 token 时返回 `invalid_params`，规则同 `clipboard.write`。
 - `kind` 未登记、`cwd` 不是绝对路径（CLI 负责解析）、`name` 不合规则或和同一父会话的存活子 agent 重复、带 `resume` 而预设没有续接命令，都返回 `invalid_params`；这个 `kind` 下没有这个预设（包括停用的、对这个调用方藏起来的，消息都是 `spawn preset not found; run phroura presets`）、`cwd` 不存在返回 `not_found`；`tui` 模式下这个 agent 没有声明支持（`proto.AgentSpec.Spawn`）返回 `unsupported`；通道 B 断开返回 `not_ready`。
 - 级别、硬上限见 §5.3。确认卡片显示：会话名（终端验证过的，不用 origin 自报的 cwd）、预设名、kind、模式、完整的最终命令行、预设带的系统提示词（字数和前几行，可展开）、`cwd` 所在的 worktree 和是否已有别的会话在用、prompt 的前几行（隐形字符显示码位、可展开，规则同 `clipboard.write`）。
-- 活动日志只记预设名、kind、`cwd`、prompt 的长度和哈希前缀，不记正文。
+- 活动日志只记预设名、kind、`cwd`、prompt 的长度和哈希前缀，不记正文；委派另记名字、轮次和 `checks` 的条数，不记命令。
+- **委派**（ADR-0027）：字段规则见 §7.8 和 §6.12。`prev` 的会话还在快照里时，它必须是调用方的子会话（`spawn.id` 是 `prev`、`spawn.parent` 是调用方、`spawn.name` 和这一条的 `name` 相同），否则 `invalid_params`；名字唯一性的检查不算它。批准之后终端经 `agent.launch` 的 `replace` 先关掉它再启动。它已经不在快照里时不用关，照常启动。卡片上这一条写明续接哪个委派、第几轮，以及会先关掉哪个会话。
+- `presetFp` 是这个预设里影响命令行的字段（kind、模式、基底、model、effort、档位、权限、系统提示词、参数）的规范 JSON 的 sha256 前 16 位十六进制；`model`、`effort` 是预设里写的值。CLI 拿它们和上一轮的 `meta.json` 比，报告预设的变化。
+- `wait` 是调用方作为协调者时的等待方式：按已验证会话在快照里的 `agent.kind` 查 `proto.Agents` 的这项能力（Claude Code 是 `background`），查不到 kind 或没有声明时是 `poll`。最坏是多花几个回合，不会一直阻塞。
 - 会话名由终端生成：`ph-<cwd 末段>-<n>`，一批之内也不重复。左栏里父会话活着就归在它下面，父会话没了按 `cwd` 归组。
 - agent 不参与布局：子会话进左栏并归在父会话下面。只有用户打开了"子 agent 自动分屏"（默认关，DESIGN §2.3，ADR-0017）时，终端才在父会话旁边开一个组，不移动键盘焦点和任何组选中的成员。
 
@@ -849,7 +860,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 }
 ```
 
-- `spawn`：可选，这个会话是 `agent.launch` 建的子会话时才有：`{"id": "sp_1a2b", "parent": "$3", "name": "auth", "preset": "impl", "state": "starting", "reason": "no_signal"}`。`preset` 可选，取自 `@phroura-preset`，只作显示。前三个取自它的 tmux 用户选项，`state`、`reason`（可选）是 serve 按 §6.12 算的。`parent` 是父会话的 tmux session ID，父会话改名不受影响。终端用它把子会话归到父会话下面、计算硬上限（§5.3）、标记需要处理的会话，以及显示 `exec` 模式的左栏状态（§6.12）。
+- `spawn`：可选，这个会话是 `agent.launch` 建的子会话时才有：`{"id": "sp_1a2b", "parent": "$3", "name": "auth", "preset": "impl", "state": "starting", "reason": "no_signal"}`。`preset` 可选，取自 `@phroura-preset`，只作显示。委派（ADR-0027）另有 `round`、`verdict` 和 `unread`，取自结果目录：`verdict` 按 §7.8 的表算，check 只读 `checks.json`，还没有时声明 `done` 显示为 `claimed`；`unread` 为 `true` 表示这一轮结束超过 60 秒，既没有 `announced`，也没有等待进程持有它的租约（`LOCK_SH|LOCK_NB` 拿得到），父 agent 的唤醒可能丢了。终端据此在父会话那一行显示"有未读结果"。前三个取自它的 tmux 用户选项，`state`、`reason`（可选）是 serve 按 §6.12 算的。`parent` 是父会话的 tmux session ID，父会话改名不受影响。终端用它把子会话归到父会话下面、计算硬上限（§5.3）、标记需要处理的会话，以及显示 `exec` 模式的左栏状态（§6.12）。
 - 窗格的 `agent`：serve 从 `pane_pid` 沿子进程往下找，按 §5.2 的识别规则取离窗格最近的一个 agent 进程（按层广度优先，同一层取 pid 小的）。不用 `pane_current_command` 判断：前台进程是包装器（账号切换工具、shim）时，它不是 agent 的名字（ADR-0006）。
 - 快照里的会话按名字排序，窗口、窗格按 tmux 的顺序。tmux server 没在运行（还没有任何会话）时快照为空，不算错误。
 - 名字、命令这些字段来自 tmux 和进程，终端按不可信文本显示（DESIGN §3.2 第 7 条）。
@@ -1160,7 +1171,12 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
   "parentSocket": "/tmp/tmux-1000/default",
   "resume": "8f3c2a…",                 // 可选，续接的 agent 会话；agentSessionId 的初值
   "name": "auth",
-  "cols": 120, "rows": 40              // 可选，规则同 tmux.newSession
+  "cols": 120, "rows": 40,             // 可选，规则同 tmux.newSession
+  // 以下只有委派（§7.8）才有，都原样写进 meta.json
+  "round": 2, "prev": "sp_0f9e", "msgKey": "9c1d…",
+  "writes": ["internal/helper/chat_ready*.go"], "checks": ["go vet ./internal/helper"],
+  "presetFp": "3f2a…", "model": "gpt-6.1-sol", "effort": "high",
+  "replace": {"tmuxId": "$5", "created": "2026-11-04T09:40:00Z"}   // 可选，启动前先关掉的上一轮会话
 }
 // agent.launch result
 {"id": "sp_1a2b", "session": "ph-auth-1", "tmuxId": "$7", "created": "2026-11-04T10:00:00Z"}
@@ -1169,7 +1185,8 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 serve 依次做：
 
 1. 校验参数（`cwd` 现在解析出来的必须还是它自己：批准之后目录被换成了别的，就返回 `not_found`，不启动），拼好整行：`<helper> __spawn <id> started; <命令>; <helper> __spawn <id> exited <退出码变量>`。`<helper>`、`<id>` 经过 shell 转义。整行超过 4095 字节返回 `invalid_params`，不建会话：shell 没就绪时 tty 的规范模式会截断它，截断的前缀照样执行（`spikes/08-preset-flags`）。`<命令>` 去掉结尾的空白和 `;`；结尾是 `&`、`|`、`\` 或开头是 `exec ` 时返回 `invalid_params`（`&` 在 zsh、fish 下不是语法错误，尾部会立刻跑；`\` 把尾部变成命令的参数；`exec` 让 shell 自己变成作业）。`tui` 模式再追加适配器的参数（如 `-- "$(cat "$PHROURA_PROMPT_FILE")"`）。退出码变量按 `tmux show -gv default-shell`（`default-command` 非空时取它的第一个词）选：`sh`、`bash`、`dash`、`zsh`、`ksh` 用 `$?`，`fish` 用 `$status`，其它返回 `unsupported`；fish 低于 3.4 时 `tui` 模式返回 `unsupported`（它不认 `$(...)`，下面的检查也查不出）。整行要通过 `tmux.newSession` 的 `input` 校验，再让同一个 shell 只解析不执行：`<shell> -n -c '<整行>'`（zsh 加 `-f`，fish 加 `--no-config`，超时 2 秒）。退出码非 0 返回 `invalid_params`（message 是固定文字，不转发 shell 的诊断），否则未闭合的引号会让会话停在续行状态、吞掉之后的输入。shell 不在或超时就跳过这项检查（不变量 7）。两种写法查不出来，是已知的限制：以注释结尾的预设尾部不跑，命令结束后读出来是 `interrupted`；`exec` 写在别的位置（`cd x && exec …`），shell 变成作业，结束后读出来是 `closed`。
-2. 建 `~/.phroura/spawn/<id>/`（0700，`O_EXCL`、`O_NOFOLLOW` 加 rename，写法同 §6.10），写 `prompt.md`（0600），有 `system` 时写 `system.md`（0600，内容原样，不加来源行）。`prompt.md` 开头固定一行来源说明：`[phroura] This task was sent by the agent in session <parentName>, not typed by the user here.`。
+   有 `replace` 时，按（这个 serve 的 socket、`tmuxId`、`created`）在 tmux 现有的会话里找它：找到就 `kill-session`，关的那一刻经 `if-shell -F` 在 tmux 里再比一次 `created`，id 被复用了就不关；最多等 5 秒直到 `list-sessions` 里没有它，还在就返回 `internal_error`，不启动；找不到说明已经没了，接着做。关掉的会话不随后面的失败回滚。
+2. 建 `~/.phroura/spawn/<id>/`（0700，`O_EXCL`、`O_NOFOLLOW` 加 rename，写法同 §6.10），写 `prompt.md`（0600），有 `system` 时写 `system.md`（0600，内容原样，不加来源行）。`prompt.md` 开头固定一行来源说明：`[phroura] This task was sent by the agent in session <parentName>, not typed by the user here.`。带 `round` 时再按下面的"事实"写 `base.json`，算不出来（没有 git、不是仓库、超时）也写，带上原因：它的耗时算在这一步里，子 agent 要在它之后才开始。
 3. 一次 tmux 调用建好会话并写选项，分开调用时轮询会看到没有选项的新会话：tmux 客户端在 `<cwd>` 里运行（§6.5）：`new-session -d -s <session> -x -y -e … -P -F '#{session_id} #{session_created} #{pid} #{socket_path}' ; set-option -t =<session>: status off ; set-option … @phroura-spawn <id> ; set-option … @phroura-parent <parent> ; set-option … @phroura-name <name> ; set-option … @phroura-preset <preset>`。环境变量：`PHROURA_SPAWN`、`PHROURA_PROMPT_FILE`、`PHROURA_RESULT_FILE`，有 `system` 时还有 `PHROURA_SYSTEM_FILE`。这里的 `;` 是单独的参数，用来分隔 tmux 命令，不按 §6.5 转义；值仍然按 §6.5 转义。
 4. 原子写 `meta.json`（tmp 加 rename）。
 5. 叫轮询 goroutine 立刻查一次（§6.5）。子会话的第一个 hook 不会因为终端的快照还没更新而丢。
@@ -1181,14 +1198,23 @@ serve 依次做：
 
 ```
 ~/.phroura/spawn/<id>/
-  meta.json       serve 写，之后不变：id、kind、preset、mode、parent、parentSocket、resume、name、session、tmuxId、socket、created、cwd、serverPid、serverStart
+  meta.json       serve 写，之后不变：id、kind、preset、mode、parent、parentSocket、resume、name、session、tmuxId、socket、created、cwd、serverPid、serverStart，委派另有 round、prev、msgKey、writes、checks、presetFp、model、effort
   prompt.md       serve 写；__spawn exited 时删除
   system.md       serve 写，只在 agent.launch 带 system 时有；__spawn exited 时删除
   events.ndjson   __spawn 和 hook 追加，每行小于 4 KiB，O_APPEND；见下
   replies/<e>.md  tui 模式的回复，hook 写，tmp 加 rename；<e> 是事件 id；超过 256 KiB 截断，事件行标 truncated
   result.md       exec 模式的结果，由预设命令写到 $PHROURA_RESULT_FILE；怎么读见下面的"result.md 的解读"
   exit.json       __spawn exited 写：{"code": 0, "at": "…"}
+  以下只有委派（meta.json 带 round）才有，见"事实"和 §7.8：
+  base.json       serve 在启动前写，事实的起点
+  end.json        这一轮结束后第一个观察者写，O_EXCL
+  checks.json     报告结果的 CLI 跑完 check 后写，O_EXCL
+  announced       认领标记，O_EXCL 建的空文件
+  needs_user      最近一次为之返回过的阻塞（那一行事件的 at），只往后改
+  delegate-receipt.json  delegate、send 启动成功后写，O_EXCL：{"wait": "background|poll"}，只给重试的 send 照原来的方式回执用，不是事实。没有时按调用方的能力表，认不出就 poll
 ```
+
+委派的字段（`round`、`prev`、`msgKey`、`writes`、`checks`、`presetFp`、`model`、`effort`）只在 `round` ≥ 1 时出现，`round` 大于 1 时必须有 `prev`；`writes`、`checks`、`msgKey` 的规则见 §7.8，`presetFp` 是 16 位十六进制，`model`、`effort` 规则同预设的同名字段（ADR-0018）。不合规则返回 `invalid_params`。这几个字段只给 CLI 读，serve 只据 `round` 决定写不写 `base.json`、`end.json`，从不执行 `checks`。`O_EXCL` 的文件都先写临时文件再 `link` 成目标名，目标已存在就放弃：读的一方要么看不到，要么看到完整的内容。
 
 每次派发一个新目录，所以 `result.md` 不会是旧的：`codex exec -o` 失败时既不创建也不动已有文件。
 
@@ -1270,6 +1296,27 @@ serve 依次做：
 | `tui` 的进程退出了，回合没有结局 | `exited` | `child_exited` | 否 | 1，`child_exited` |
 | 打断（第 1 条的例外、第 3 条、折叠的结果） | `interrupted` | `interrupted` | 否 | 4，`interrupted` |
 | 会话没了 | `closed` | `session_closed` | 否 | 4，`session_closed` |
+
+**事实（facts）。**（ADR-0027）委派的每一轮在开始前和结束后各给工作树拍一张快照，`base.json` 和 `end.json` 同一个格式，§7.8 的 `changed`、`outsideWrites`、`commits` 都从两张快照和 git 算出来。只记路径和哈希，不记内容。
+
+```jsonc
+{"at": "2026-11-08T10:00:00Z", "root": "/home/u/proj", "format": "sha1",
+ "head": "a1b2c3d…", "branch": "main",                  // 分离 HEAD 时 branch 为空，没有提交时 head 为空
+ "dirty": {"docs/DESIGN.md": "5e1c…", "old.txt": "-"},  // git status 报告的每个路径 → 工作树里此刻内容的 blob 哈希，没有文件是 "-"，读不了或超过 8 MiB 是 "?"
+ "partial": false, "late": false, "error": ""}           // error 非空时只有 at 和 error：not a git repository、git is unavailable、timed out
+```
+
+- `root` 是 `cwd` 所在工作树的根（`rev-parse --show-toplevel`），路径都相对它，用 `/` 分隔。`format` 是仓库的对象格式（`rev-parse --show-object-format`），哈希在 Go 里按它算，等同 `git hash-object --no-filters`，不写对象库；符号链接算链接本身的文字，和 git 存的一样。
+- `dirty` 来自 `status --porcelain=v2 -z --untracked-files=all --ignore-submodules=all`：改过的、暂存的、未跟踪的，改名的两个路径都算；忽略的文件和子模块里的改动不算。
+- **谁写**：`base.json` 由 serve 在 `agent.launch` 的第 2 步写。`end.json` 在这一轮结束（§7.8 的结论不再是 `working`、`needs_user`）后由第一个观察者写：终端连着时是 serve，它照常轮询结果目录，跟着的一轮在它看到结束之前会话就没了，也在不再跟之前写；没连着时是正在等或正在看的 CLI，标 `late: true`。两者都用 `O_EXCL`，先写成的算数。
+- **改动**：候选路径是两张快照 `dirty` 的并集，加上两个 `head` 不同时 `diff --name-only -z --no-renames <开始> <结束>` 的结果。一个路径在某一刻的内容：在那张快照的 `dirty` 里就取它，否则取那个 `head` 里的 blob（`ls-tree -r -z`，没有就是 `-`）。开始和结束不同的路径算改动：开始是 `-` 为 `A`，结束是 `-` 为 `D`，否则 `M`；有一边是 `?` 的照样列出，`partial` 为 `true`。
+- **行数**：开始时不脏的已跟踪路径用 `diff --numstat -z --no-renames <开始的 head> -- <路径>…`（拿工作树比）；新增的未跟踪文件在 Go 里数换行（numstat 没给出的新增路径也这样，比如提交之后又被移出了索引），前 8000 字节里有 NUL 算二进制；二进制和开始时就脏的路径（开始时的内容没有存）为 `null`。行数拿的是此刻的工作树，所以 numstat 前后各核对一次：此刻这个路径的内容和结束快照里的不同（结束之后又被改过，比如 check 改写了它，或者算的时候有人在写）或者读不了时，它的行数也是 `null`，不算 `partial`，改动本身照样算。
+- **提交**：`commits` 是 `rev-list --count <开始>..<结束>`；开始的 `head` 不是结束的祖先（reset、rebase）时 `rewritten` 为 `true`。
+- **越界**：`outsideWrites` 是改动里不匹配任何一条 `writes`（§7.8 的 glob）的路径。`writes` 相对委派的 `cwd`，先把路径换算成相对 `cwd` 的，在 `cwd` 之外的一律越界；只读委派的任何改动都算越界。
+- **上限**：一张快照最多 2000 个路径，比较时候选路径也最多 2000 个（排序后取前面的）；整次最多 3 秒，包括读文件算哈希，单次读卡住也按时返回，那个路径记 `?`；超了就停下、`partial` 为 `true`；单个文件超过 8 MiB 不读，记 `?`。
+- **读文件**：经工作树根的 `os.Root`，不读出根之外。路径中间某一段是符号链接时，git 认为它不在工作树里，记 `-`；末级是符号链接时算链接的文字；FIFO、设备等记 `?`。
+- **不执行仓库配置的程序**：子 agent 可能改过 `.git/config` 和 `.gitattributes`，而 serve 在沙箱外运行。每次调用都是 `git --no-pager --no-optional-locks --literal-pathspecs -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.untrackedCache=false -c core.quotePath=false -C <root>`，环境带 `GIT_OPTIONAL_LOCKS=0`、`GIT_TERMINAL_PROMPT=0`、`GIT_NO_LAZY_FETCH=1`、`LC_ALL=C`；每张快照、每次比较的第一条调用是 `config -z --get-regexp '^(filter\.|extensions\.partialclone$|remote\..*\.promisor$)'`：配置了的过滤器每个都加上 `-c filter.<名字>.clean= -c filter.<名字>.smudge= -c filter.<名字>.process= -c filter.<名字>.required=false`；是部分克隆（`extensions.partialclone` 有值或某个 remote 的 `promisor` 为真）时不再运行 git，`error` 为 `partial clone`：缺失的对象会触发抓取，执行 `core.sshCommand` 之类并写对象库，旧版 git 不认 `GIT_NO_LAZY_FETCH`。`diff` 一律带 `--no-ext-diff --no-textconv`；`status` 不进子模块。哈希在 Go 里算，不调 `hash-object`。所以它不写索引、不跑过滤器、fsmonitor 和 hook，`git` 本身不在或不是仓库时整个快照只有 `error`（不变量 7）。
+- **已知的限制**：过滤器按每次采集开始时的配置中和，采集期间并发改配置能和它竞态。serve 的其它 git 调用（文件树、变更预览）不中和过滤器，同属一类，要靠给 serve 的所有 git 调用一个受控的配置视图来解决（`docs/PROGRESS.md`）。
 
 ### 6.13 `chat.subscribe` / `chat.unsubscribe` / `chat.history`
 
@@ -1475,7 +1522,11 @@ Chat 视图发送和中断之前，确认会话窗格这时能把文字交给 ag
 | `phroura presets` | `agent.presets` | ✓ |
 | `phroura join (<id> \| --name N) [--timeout S] [--turn N] [--json]` | 本地执行（§7.7） | ✗ |
 | `phroura children [--all] [--json]` | 本地执行（§7.7） | ✗ |
-| `phroura close <id>` | 本地执行（§7.7） | ✗ |
+| `phroura close <名字\|id>...` | 本地执行（§7.7、§7.8） | ✗ |
+| `phroura delegate <简报>... [--preset P] [--name N] [--writes G] [--check C]... [--cwd D] [--wait S] [--timeout S] [--no-check] [--json]` | `agent.spawn`（§7.8） | ✓ |
+| `phroura send <名字> <简报> [--writes G] [--check C]... [--changes] [--wait S] [--timeout S] [--no-check] [--json]` | `agent.spawn`（§7.8） | ✓ |
+| `phroura await [<名字>...] [--timeout S] [--no-check] [--json]` | 本地执行（§7.8） | ✗ |
+| `phroura show [<名字>] [--turn N] [--json]` | 本地执行（§7.8） | ✗ |
 | `phroura secret run <NAME>... [--scope S] [--no-redact] -- <cmd> [args…]` | 本地执行 | ✗ |
 | `phroura secret list` | 本地执行 | ✗ |
 | `phroura secret path <NAME> [--scope S]` | 本地执行 | ✗ |
@@ -1550,6 +1601,8 @@ $ phroura secret run OPENAI_API_KEY -- npm test
 | 4 | 用户拒绝或取消，或设置中已禁用；`join` 时子 agent 被用户打断或关掉 |
 | 5 | 仍在等待用户（pending）或请求已过期；`join` 超时时子 agent 还在跑 |
 | 6 | 目标不存在（文件、端口、secret、请求、子 agent） |
+
+委派的命令（`delegate`、`send`、`await`、`show`）只用 0 到 5，含义不同，见 §7.8。
 
 ### 7.4 `secret run`
 
@@ -1767,11 +1820,11 @@ Codex 的三个目标，`hooks.json` 已是最新但还没在 Codex 里批准。
 - `join` 期间 Codex 父 agent 的工具调用每 10 到 30 秒返回一次，它要接着轮询，每轮一次模型调用；实测约 13 秒一轮。等得久就有这个费用，`--help` 和参考 skill 写明，建议先 `spawn`，做别的事，再 `join`。
 - `launch_failed` 时 stderr 提示 `the session may still start; run: phroura close <id> before spawning again`，免得跑两份。
 - 退出码 1、4 时 stderr 写一行 `phroura: <reason>: <说明>`，`--json` 之外这是知道原因的唯一地方（stdout 只留给回复）。
-- `reply` 和 stdout 最多 256 KiB，从解读之后的回复上截（§6.12），超出时 `replyTruncated` 为 `true`，stderr 注明。截断的记号存在事件行里，不靠比较文件大小。
+- `reply` 和 stdout 最多 256 KiB，从解读之后的回复上截（§6.12），超出时 `replyTruncated` 为 `true`，stderr 注明。截断的记号存在事件行里，不靠比较文件大小。回复里的通道 A token 在输出前换成 `[redacted]`，同 §7.8。
 
 `children` 列出调用方会话派发的子 agent，每行 `id 显示名 会话 状态`，用来在丢了 id 之后恢复。父会话已经没了、换了会话或者 tmux server 重启过时要 `--all`（§6.12 的"父会话"）。
 
-`close <id>` 关掉子 agent 的会话：`tmux kill-session -t <tmuxId>`，核对 `meta.json` 的 `socket`、`tmuxId`、`created` 和当前的都一致才关，对不上返回 `not_found`；结果目录留到清理。`close` 要动 tmux，沙箱里连不上时退出码 3 并说明。这几个命令都不连终端，`join`、`children` 只读文件，沙箱里也能跑。
+`close <id>` 关掉子 agent 的会话：`tmux kill-session -t <tmuxId>`，核对 `meta.json` 的 `socket`、`tmuxId`、`created` 和当前的都一致才关，对不上返回 `not_found`；`created` 在关的那一刻由 tmux 自己再比一次（`if-shell -F`，同 §6.12 的 `replace`），核对和关闭之间 id 被别的会话复用也关不错。结果目录留到清理。`close` 要动 tmux，沙箱里连不上时退出码 3 并说明。这几个命令都不连终端，`join`、`children` 只读文件，沙箱里也能跑。
 
 示例：
 
@@ -1791,6 +1844,193 @@ sp_1a2b auth ph-auth-1 exited
 sp_3c4d billing ph-billing-1 running
 ```
 
+### 7.8 `delegate` / `send` / `await` / `show`
+
+（ADR-0027）给父 agent 用的委派命令，建在 `agent.spawn` 和 §6.12 的结果目录上。父 agent 写一份简报：要什么结果、可以改哪些文件、用什么命令验收；拿回一个结果信封，子 agent 的**声明**和 Phroura 测得的**事实**分开放。`spawn`、`join`、`children` 保留原有的含义和输出，作为底层命令。
+
+**委派和轮次。** 委派用（父会话，名字）寻址，父会话的认法同 `join --name`（§6.12 的"父会话"）。每一轮是一次 `agent.spawn`、一个结果目录，`meta.json` 带 `round`（从 1 起）和 `prev`（上一轮的 id）。同一父会话里名字相同、带 `round` 的目录中，最新建的（`created` 最大，相同时比 `round`）是这个委派的**当前一轮**；更早的只用来取上一轮的事实。不带 `round` 的是 `spawn` 起的子 agent，不算委派，名字照样受 §5.5 的唯一性约束。
+
+- 一轮只看结果目录的第 1 回合，就是父 agent 发的那一条。用户在窗格里接着打的回合记为 `userTurns`，不唤醒父 agent，用 `show --turn N` 读。
+- 状态：`launching`（卡片和启动）→ `working` ⇄ `needs_user` → 结束；`send` 开始下一轮。记录随 §6.11 清理，会话结束 24 小时后删除，在那之前都可以 `send`。
+
+**简报**是文件，或用 `-` 从 stdin 读。文件以 `key: value` 行开头、并且在第一个恰好是 `---` 的行之前每个非空行都是这种形式时，那一段是头部，之后是正文；否则整个文件都是正文，所以以 Markdown 分隔线开头的正文不会被误读。头部用标准库解析，不是 YAML。未知的键、重复的单值键、不合规则的值都以退出码 2 退出，stderr 写出行号：拼错的 `check` 不会被悄悄丢掉。每个键都有同名的 flag，flag 优先；`--check` 可以重复，给了就整体替换头部的 `check`。
+
+| 键 | 含义 |
+|---|---|
+| `preset` | `delegate` 必填。写 `impl`；名字在几个 kind 里都有时写 `codex/impl`。CLI 调 `agent.presets` 认出 kind：找不到退出码 1，`next: phroura presets`；有歧义退出码 2 |
+| `name` | 默认取正文第一个 `# ` 标题的 slug（转小写，`[a-z0-9._-]` 以外的连续字符换成一个 `-`，去掉两头的 `-`，截到 32 字符），没有标题取文件名去掉扩展名后的 slug；都得不到（stdin 又没有标题）是用法错误。规则同 §5.5 的 `name`，不能以 `sp_` 开头 |
+| `writes` | 可写范围，逗号分隔的 glob，相对委派的工作目录。省略就是只读 |
+| `check` | 验收命令，可以重复，一行一条，`sh -c` 执行 |
+| `cwd` | 委派的工作目录，默认是调用方当前的目录（在 worktree 里就是那个 worktree），相对路径按它解析 |
+
+- glob 按 `/` 分段，每段是 `path.Match` 的模式，`**` 匹配任意多段（含零段），以 `/` 结尾表示整个目录。不能是绝对路径，不能有 `.`、`..` 段，最多 32 条，每条最多 256 字节。
+- `check` 最多 16 条，每条一行、最多 1 KiB、没有控制字符。
+- `send` 的简报可以只有正文。写了 `writes`、`check` 就从这一轮起替换原来的；`preset` 和原来不同、写了 `name` 或 `cwd`，是用法错误。
+
+**发给子 agent 的 prompt** 由 CLI 拼好再交给 `agent.spawn`，卡片上看到的就是全文（serve 照旧在最前面加 §6.12 的来源行）。正文之前一行：
+
+```
+[phroura] Delegation "chat-ready", round 1. The sender sees only your final message.
+```
+
+`send --changes` 在正文后附一段（见 `send`）。最后是固定的尾段，内容和 helper 同一个版本，只有最后一行随 `writes` 变：
+
+```
+[phroura] When you stop, begin your final message with exactly one line:
+  STATUS: done | STATUS: partial | STATUS: question | STATUS: failed
+then a summary of at most three sentences, a blank line, and your full report.
+If you need an answer or a file outside your scope, end your turn with STATUS: question.
+Do not open a question dialog: nobody who can answer it is watching.
+Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes elsewhere are reported to the sender.
+```
+
+只读委派的最后一行是 `Scope: read-only; do not change any file. Changes are reported to the sender.`。整条 prompt 仍受 §5.5 的 120 KiB 限制，超出时退出码 2。子 agent 那边不用运行任何 Phroura 命令，所以这份约定在 `exec`、`tui` 下，有没有沙箱，对每个 harness 都成立。
+
+**STATUS 的解析。** 对第 1 回合的回复（§6.12 解读之后的）：第一个非空行去掉开头的 `#`、`>`、`*`、`_`、`` ` `` 和空白，不分大小写匹配 `^status:\s*(done|partial|question|failed)\b`，不匹配再看最后一个非空行。摘要是 STATUS 行之后到下一个空行之前的内容（STATUS 行是最后一行时为空），合成一行，最多 600 字符，去掉控制字符和 bidi 字符。都找不到时 `claim.status` 为空。
+
+**结论（verdict）** 由当前一轮算出，父 agent 不用自己拼：
+
+| 结论 | 条件 |
+|---|---|
+| `working` | 还在启动或运行 |
+| `needs_user` | 第 1 回合处于 `waiting`，或 `starting` 且 `reason` 为 `no_signal`（§6.12），同一次阻塞已持续 60 秒。不是终态 |
+| `done` | 声明 `done`，至少有一条 check，全部通过 |
+| `claimed` | 声明 `done`，没有 check（包括 `--no-check`、check 还没跑） |
+| `unmet` | 声明 `done`，有 check 没通过 |
+| `partial`、`question`、`failed` | 子 agent 的声明，原样照搬，check 的结果附上 |
+| `no_report` | 有回复，没有 STATUS 行 |
+| `no_reply` | 回合结束了，没有回复（§7.7 的 `no_reply`） |
+| `interrupted` | §7.7 的 `interrupted` |
+| `crashed` | §7.7 的 `child_error`、`child_exited`、`turn_failed`、`launch_failed` |
+| `closed` | §7.7 的 `session_closed` |
+
+§7.7 的 `not_found`（这一轮不存在或已被清理）不是结论，是动作错误，退出码 1。
+
+回合的结局先于进程，同 `join`：回复已经交付的一轮，之后会话被关掉，结论也不变。文件改动和越界不改变结论，只作为标记显示：共用工作树里改动的归属不准。声明是不可信数据，只用来给这一轮贴标签，不授权任何事。
+
+**事实**只取自结果目录的 `base.json`、`end.json`（§6.12 的"事实"）和 git，从不取自子 agent：`changed`、`outsideWrites`、`commits`、`dirtyAtStart`，以及时长、`userTurns`、`interim`（回复交付时后台任务还在跑，§7.7）。这一轮已经结束而 `end.json` 还没有时（终端没连着，就没有 serve），CLI 自己按同样的规则写，标 `late: true`；写不进去（沙箱）就只在内存里算。`shared` 是调用方当前目录所在的工作树和委派的是同一个：共用树里的改动可能是任何人做的。
+
+**验收命令**由报告结果的那个 CLI（`delegate`、`send`、`await`）以父 agent 的身份运行：那个 CLI 在哪里运行，它们就在哪里运行（`delegate`、`send` 要连 socket，沙箱里的 agent 多半要在沙箱外运行它们，见附录 C），工作目录是委派的 `cwd`，`sh -c <命令>`，stdin 是 `/dev/null`，环境沿用 CLI 的。终端和 serve 从不执行它们。
+
+- 结论是 `done`、`claimed`、`unmet`、`partial`、`question`、`failed`、`no_report` 的轮次才跑。按顺序一条一条跑，前面失败了也接着跑。每条限时 5 分钟，到时杀掉整个进程组，记 `timedOut`；保留 stdout 和 stderr 合在一起的最后 40 行，去掉控制字符和 bidi 字符、TAB 换成 4 个空格之后每行最多 400 字节。
+- 同一时刻只跑一组：`flock` 结果目录的上一级 `~/.phroura/spawn/`。所有父会话共用这把锁，4 核的机器上不会同时跑两套测试。
+- 结果原子写进这一轮的 `checks.json`（§6.12）。已经有就直接用，不重跑。结果反映的是第一次跑时的整个工作树，不只是这个委派的改动。`show` 从不跑 check，`--no-check` 跳过。
+
+**取回。** `agent.spawn` 的结果带着调用方的等待方式（§5.5 的 `wait`），`delegate`、`send` 据此决定：
+
+- `background`：命令一直等到结果才退出。协调者把它放进后台运行（Claude Code 的 `run_in_background`），然后结束回合；进程退出时 harness 自己发起一个回合，不是往输入框里打的字。
+- `poll`：卡片决定、启动之后就返回回执，`next: phroura await <名字> when you need the result; each wait costs a model turn`。
+
+等待的规则，`delegate`、`send`、`await` 相同：
+
+- **负责的委派**是自己启动的，或者 `await` 点了名的。等待进程对每个负责的委派的当前一轮持有租约：只读打开它的 `meta.json`，加 `flock(LOCK_EX|LOCK_NB)`，沙箱里也能做。拿不到（别的进程持有）也照样等它。
+- 每 500 毫秒按 §6.12 读一次。第一个结果出现后再等 2 秒，把同时落地的一起打印，按结束的先后排。
+- **认领**：打印之前在这一轮的目录里用 `O_EXCL` 建 `announced`，建成了才打印，所以一轮只唤醒一次。同一批的结果先都建好信封、跑完 check，再逐个认领，认领完立刻打印：check 跑到一半命令被杀，不会留下认领了却没打印的结果。点了名的 `await` 例外，它要的委派只要当前一轮已经结束就打印，不管有没有认领过：那是父 agent 自己要的，不算唤醒。建不了（沙箱）时照样打印，stderr 写 `phroura: cannot mark results as read here; another wait may report it again`，退化成至少一次。
+- **顺带**：同一父会话里别的委派有未认领的结果、而且没有人持有它的租约（`LOCK_EX|LOCK_NB` 拿得到，马上放掉）时，一起认领、打印。探测紧挨着认领做，在跑完 check 之后：check 期间负责的等待进程来了，就归它。有人持有就留给它，不唤醒两次。
+- **needs_user**：负责的委派的同一次阻塞持续 60 秒后，等待进程返回一次，这一段的结论是 `needs_user`，写明会话，`next:` 是告诉用户去看那个窗格，然后 `phroura await <名字>`。一次阻塞用进入 `waiting` 或 `no_signal` 的那一行事件的 `at` 区分；返回之前把它写进这一轮的 `needs_user` 文件，之后的等待进程看到同一个值，就不再为这次阻塞返回。读和写都在这一轮目录的 `flock(LOCK_EX)` 下做（只读打开目录，沙箱里也能加），两个等待进程不会为同一次阻塞各返回一次；写不进去（沙箱）时照样返回，退化成至少一次。父 agent 永远不能回答这类对话框。
+- 打印完的最后两行是名册 `still working: a, b`（没有就是 `none`，列出这个父会话里当前一轮还没结束的委派）和 `next:` 行。
+- `--timeout S` 到了还没有结果：退出码 5，stdout 只有名册和 `next: phroura await <名字>`。省略表示不限时，`0` 表示看一眼就返回。
+
+命令被杀不影响子 agent。卡片待处理时 stderr 先写 `phroura: chat-ready: waiting for the user's approval (codex/impl)`；启动后立刻写一行并 flush：`phroura: chat-ready started in ph-telescopefish-3; if this command is killed: phroura await chat-ready`。
+
+**输出。** 每个结果一段，最后是名册和 `next:`：
+
+```
+chat-ready  round 1  unmet  codex/impl gpt-6.1-sol high  11m02s
+  claim (untrusted): Added chat.ready with the pgrp check; 14 targeted tests pass.
+  checks: 1/2 pass, run as you (14.2s)
+    FAIL go vet ./internal/helper (exit 1, 3.1s)
+      chat_ready.go:88: unreachable code
+  changes: 3 files +212 -31; outside writes: none; commits: none (shared tree)
+  report: phroura show chat-ready
+still working: none
+next: phroura send chat-ready <brief>   |   phroura close chat-ready
+```
+
+- 第一行：名字、轮次、结论、`kind/预设`、model 和 effort（预设没写就省略）、这一轮的时长。
+- `claim (untrusted)` 是摘要；没有 STATUS 行时写 `no STATUS line; reply 6812 bytes`。子 agent 写的一律标 `(untrusted)`：这是工具结果，不是指令。
+- `checks`：全过时一行；没过的每条写命令、退出码或 `timed out`，以及最后最多 5 行输出（去掉结尾的空行后数，中间的空行照样显示）。没有 check 写 `checks: none`，没跑写 `checks: not run`。
+- `changes`：文件数、增删行数（有不知道的写 `?`）、越界的路径（最多 10 个，多了写 `and N more`）、提交数；共用工作树时末尾加 `(shared tree)`。`git` 为 `null` 时写原因。
+- 文本输出里的路径（这里和 `--changes`）不是合法 UTF-8、含 `strconv.IsPrint` 不认的字符（控制字符、格式字符、bidi 字符）、含 `"`、`\` 或 `,`、首尾是空格、或者恰好是 `none` 时，按 Go 的 `strconv.Quote` 写成一行；子 agent 写的摘要和 check 的输出在输出时再清洗一次：文件名和回复都不能伪造出一行 Phroura 的输出，也不能和列表的分隔、`none` 混淆。
+- 通道 A 的 token：同一用户的进程（包括子 agent）读得到 token 文件，回复里可能带着它。`delegate`、`send`、`await`、`show` 和 `join` 的输出（文本和 `--json`，包括原样附的全文）写出之前，把当前 token 换成 `[redacted]`；token 文件读不到就不换。
+- 预设变过（见 `send`）时加一行 `preset changed: model gpt-6.1-sol -> gpt-6.2`。
+- `next:` 按结论给：结束了的是 `send` 或 `close`，`question` 是回答之后 `send`，`needs_user` 是告诉用户，`working` 是 `await`。
+
+`--json` 输出 `{"results": [<信封>…], "stillWorking": ["a"], "next": ["…"]}`。信封：
+
+```jsonc
+{
+  "name": "chat-ready", "round": 2, "id": "sp_1a2b", "verdict": "unmet",
+  "delegate": {"preset": "impl", "kind": "codex", "mode": "tui", "model": "gpt-6.1-sol", "effort": "high",
+               "cwd": "/home/u/wt/telescopefish", "session": "ph-telescopefish-3",
+               "delivery": "launched",          // launched：第 1 轮；resumed：续接，新开一个会话接着同一个对话
+               "presetChanged": null},          // 续接时预设变了才有：[{"field": "model", "from": "gpt-6.1-sol", "to": "gpt-6.2"}]，只有指纹变了是 [{"field": "other"}]
+  "claim": {"status": "done", "summary": "…", "reply": "", "replyBytes": 6812, "replyTruncated": false},   // 子 agent 写的，不可信
+  "facts": {                                    // Phroura 算的，从不取自子 agent
+    "startedAt": "2026-11-08T10:00:00Z", "settledAt": "2026-11-08T10:11:02Z", "seconds": 662,
+    "interim": false, "userTurns": 0,
+    "checks": [{"cmd": "go vet ./internal/helper", "exit": 1, "seconds": 3.1, "timedOut": false, "tail": "chat_ready.go:88: unreachable code"}],
+    "git": {"head": {"start": "a1b2c3d…", "end": "a1b2c3d…", "commits": 0, "rewritten": false},
+            "changed": [{"path": "internal/helper/chat_ready.go", "status": "M", "added": 9, "deleted": 3}],
+            "outsideWrites": [], "dirtyAtStart": ["docs/DESIGN.md"], "shared": true, "partial": false, "late": false},
+    "gitError": ""
+  },
+  "next": ["phroura send chat-ready <brief>", "phroura close chat-ready"]
+}
+```
+
+- 声明和事实永远不共用字段。`claim.reply` 只在 `show --json` 里是全文；`delegate`、`send`、`await` 里是空字符串，只给 `replyBytes`，完整报告由父 agent 需要时自己取。
+- `facts.checks` 为 `null` 表示没跑。`facts.git` 为 `null` 时 `gitError` 说明原因：不是仓库、没有 git、没有 `base.json`。
+- `changed` 的 `status` 是 `A`、`M`、`D`；路径相对工作树的根。`added`、`deleted` 不知道时（二进制文件、启动前就脏的文件）为 `null`。`dirtyAtStart` 是启动前就有未提交改动的路径。
+- 还没结束的一轮（`show` 的 `working`、`needs_user`）`settledAt` 为空，`facts` 是此刻算的，`interim` 为 `true`。
+
+**`delegate <简报>... [--preset P] [--name N] [--writes G] [--check C]... [--cwd D] [--wait S] [--timeout S] [--no-check] [--json]`** 开始新的委派。
+
+- 1 到 8 份简报，一次 `agent.spawn`，一张卡片。多于一份时不能用 `--name`，其余 flag 对每一份都生效。`--wait` 是等卡片的秒数，规则同 `spawn`，但 `delegate`、`send` 默认取上限 600：命令多半在后台运行，用户可能一时不在。
+- 名字被这个父会话里活着的委派（当前一轮的会话还在）占着：退出码 1，`next: phroura send <名字> <brief>`，或者换个名字。被已关闭的委派占着：开始新的委派，`round` 从 1 起，stderr 警告 `replacing closed delegation <名字>`。
+- 一批里某一条启动失败，那一条的结论是 `crashed`，stderr 写原因；全部失败时退出码 1。
+
+**`send <名字> <简报> [--writes G] [--check C]... [--changes] [--wait S] [--timeout S] [--no-check] [--json]`** 同一对话的下一轮：回答提问、要求修正、追加工作都用它。
+
+- 前提：委派存在，否则退出码 1；当前一轮已经结束，还在跑就退出码 5、`next: phroura await <名字>`，不排队；当前一轮有 agent 会话 id，否则退出码 1，提示装好 agent 的 hook（Codex 还要在 `/hooks` 里批准）。
+- 做法：一条 `agent.spawn` 子项，`resume` 是当前一轮的 agent 会话 id，`prev` 是当前一轮的 id，`round` 加一，kind、预设、`cwd`、`name` 沿用。终端批准后先关掉上一轮的会话再启动（§6.12 的 `replace`），因为 Codex 不打开别处开着的对话；代价是窗格换一个。上一轮的会话已经没了时直接启动。
+- **幂等**：`msgKey` 是 `sha256(父会话的 socket、tmux server 的 pid、session ID、名字、基于的那一轮的 round、正文的 sha256)`（各段以 NUL 分隔）的十六进制前 32 位，随 `agent.spawn` 写进 `meta.json`。上次已经发出去了（比如 SSH 断了重跑）有两种样子，先于上面的"还在跑就退出码 5"检查，都直接打印那一轮的回执、照 `wait` 接着等，不再发一次：
+  - 这个父会话里有 `prev` 是当前一轮、`msgKey` 等于以当前一轮为基准算出的键的目录；
+  - 当前一轮自己就是这条消息开始的：它的 `msgKey` 等于以 `round - 1` 为基准算出的键，而且还没被认领（没有 `announced`）。已经认领说明父 agent 看过它的结果，同样的正文（比如再发一次 `continue`）是新的一轮。
+- **`--changes`**：拿当前一轮的 `end.json` 和此刻的工作树比，算法同"事实"，在正文后附一段，最多 60 行，多了写 `... and N more`，不含任何叙述，复核者据此只看变化的部分：
+
+  ```
+  [phroura] Computed by Phroura, not written by the sender: since round 1 these paths changed:
+  M internal/helper/chat_ready.go
+  A internal/helper/chat_ready_test.go
+  ```
+
+  当前一轮没有 `end.json` 也算不出来时，退出码 1。
+- **预设**：续接命令永远由终端从此刻的本机预设编译。`agent.spawn` 的结果带回当前的 `presetFp`、`model`、`effort`，和当前一轮的 `meta.json` 不同就逐项写进回执和 `presetChanged`，绝不静默。预设被删、被停用、被藏起来时 `agent.spawn` 返回 `not_found`，退出码 1，`next: phroura presets`。
+
+**`await [<名字>...] [--timeout S] [--no-check] [--json]`** 等这些委派（不点名就是这个父会话的全部）里任何一个出结果，规则见"取回"。没有在跑的、也没有未认领的结果时立刻返回，只打印名册，退出码 0。点名的委派不存在时退出码 1。父 agent 压缩或重启之后，用 `await --timeout 0` 取出所有未读的结果。
+
+**`show [<名字>] [--turn N] [--json]`** 不阻塞，不认领，不跑 check。
+
+- 不带名字是名册：这个父会话的每个委派一行，`名字 round N 结论 kind/预设 会话`，有未认领的结果时行尾加 `unread`。`--json` 是 `{"delegations": [<不带 claim.reply 的信封>…]}`。
+- 带名字是当前一轮的完整信封：文本形式先是上面那一段，空一行，再原样打印完整的回复（不可信；上限同 `join`，256 KiB）。
+- `--turn N` 打印当前一轮第 N 个回合的回复（用户在窗格里打的回合），规则同 `join --turn`。
+
+**`close <名字|id>...`** 规则同 §7.7 的 `close`，名字指委派当前一轮的会话。调用方必须是它的父会话（§6.12 的"父会话"），否则按不存在处理；`close <id>` 也查这一条。记录留着，24 小时内仍可以 `send`。名字不存在退出码 1，id 不存在仍是 6。
+
+**退出码**（`delegate`、`send`、`await`、`show`，`--help` 里写着同一张表）：
+
+| 码 | 含义 | 父 agent 怎么办 |
+|---|---|---|
+| 0 | 打印了结果，不管结论是什么（包括 `failed`、`question`、`needs_user`） | 读它 |
+| 1 | 动作没做成：名字不存在、已被占用、预设找不到、`send` 的前提不满足、启动失败。原因在 stderr | 照 `next:` 行做 |
+| 2 | 用法或简报写错了，stderr 指出是哪一行 | 改了再来 |
+| 3 | 终端没连上，或沙箱挡住了 socket、tmux | 在沙箱外运行，或告诉用户 |
+| 4 | 用户拒绝了卡片、卡片过期了、子代理的总开关关着、不许递归 | 告诉用户，不要换个办法绕开 |
+| 5 | 还没有结果：`--timeout` 到了、`send` 的对象还在跑，或者卡片还待处理（`next: phroura wait rq_7`） | 照 `next:` 行做 |
+
+每个回执和结果的最后一行都是 `next:`，写着可以直接运行的下一步；各命令的细节在 `phroura <命令> --help` 里，和 helper 同一个提交构建。`await`、`show` 只读文件、跑 git 和 check，终端离线也能用；`delegate`、`send` 要终端在线。这几个命令会在子 agent 写过的树上运行 git 和 check，所以永远不进 Codex 的放行表（ADR-0011）。
+
 ---
 
 ## 8. 安全考虑
@@ -1806,7 +2046,7 @@ sp_3c4d billing ph-billing-1 running
 | 预览页调用应用能力 | 以 `Untrusted` 页面加载，不能调用 Go 绑定；新窗口和外链交给系统浏览器。 |
 | 终端输出中的恶意转义序列触发动作 | v1 不开放 OSC 通道；以后开放的条件见附录 D。 |
 | 敏感值进入日志 | secret 值、剪贴板全文、token 一律不写日志。 |
-| 被注入的 agent 派发子 agent | 启动命令只来自本机预设，agent 只能选名字；默认要确认，卡片显示最终命令行；硬上限按连接计；布局和焦点不归 agent 决定。子 agent 的回复按不可信数据处理。`agent.spawn` 不进 Codex 的放行表（ADR-0011），沙箱里的 agent 要经过 Codex 自己的批准。费用不防，只靠上限和界面看得见。 |
+| 被注入的 agent 派发子 agent | 启动命令只来自本机预设，agent 只能选名字；默认要确认，卡片显示最终命令行；硬上限按连接计；布局和焦点不归 agent 决定。子 agent 的回复按不可信数据处理，委派的声明和事实分开放，文本里标 `(untrusted)`。委派的 check 由父 agent 自己的 CLI 在它自己的沙箱里运行，终端和 serve 从不执行；事实的 git 调用不执行仓库配置的任何程序（§6.12）。`agent.spawn` 不进 Codex 的放行表（ADR-0011），沙箱里的 agent 要经过 Codex 自己的批准。费用不防，只靠上限和界面看得见。 |
 
 ---
 
@@ -1968,10 +2208,10 @@ pi 没有 shell 命令形式的 hook，只有进程内的 TS 扩展。`phroura s
 - **让用户看某处代码或变更时**：`phroura open file:line` / `phroura diff`。
 - **长任务完成或失败时**：`phroura notify`。
 - **要用户复制一段文本时**（命令、连接串）：`phroura copy` 把它放到终端的复制卡片上，用户点"复制"才进剪贴板；命令立即返回，告诉用户去点卡片即可，不要说"已复制"。
-- **委派给别的 agent**：只有用户或 skill 要求时才用 `phroura spawn`，详见 `phroura spawn --help`。语法、退出码和各 harness 怎么等都在 help 里，不写进常驻说明（ADR-0016）。
+- **委派给别的 agent**：只有用户或 skill 要求时才用 `phroura delegate`，详见 `phroura delegate --help`。语法、退出码和怎么等都在 help 和每个回执的 `next:` 行里，不写进常驻说明（ADR-0016、ADR-0027）。`delegate`、`send` 要连 socket；`await`、`show` 只读文件，在沙箱里跑时 check 也在沙箱里跑。在沙箱外批准 `delegate`、`send`，等于也让简报里的 check 在沙箱外运行，而批准时只看得到命令行（已知的限制，PROGRESS 有后续）。
 - **沙箱配置**（`spikes/03-agent-sandbox`）：沙箱默认拦住通道 A 的 socket，要用户配置，或者每次批准沙箱外执行。
   - Codex 的 `read-only`、`workspace-write` 都连不上（seccomp 对 `connect` 返回 `EPERM`，与路径和可写目录无关）。在设置里为 Codex 启用 Phroura 时，setup 写 `<配置目录>/rules/phroura.rules`（§7.6，ADR-0011），用 `prefix_rule(pattern=["phroura", ["ping", "preview", …]], decision="allow")` 让已实现的 agent 子命令在沙箱外执行（实测在真实会话里生效，Codex 把命令包成 `bash -lc` 也照样命中；项目里的 `.codex/rules/` 只在受信任的项目里加载），以后实现一个命令就加进 helper 的放行表；`secret run` 会在沙箱外执行任意命令，不能放进去。打开沙箱网络（`network.enabled`）也能连上，但整个沙箱随之能联网。规则按命令名匹配，所以 `phroura` 要在 PATH 里（§3 第 5 条），用绝对路径调用不会命中。
-  - Claude Code（Linux）开沙箱时：`sandbox.excludedCommands` 逐条列 `"phroura <子命令> *"`（`"phroura ping *"`、`"phroura preview *"`……），子命令和 Codex 的放行表同源（含 `presets`），不列 `secret`、`spawn`、`close`、`__spawn`。不要写 `"phroura *"`：实测它让 `phroura secret run … -- <命令>` 在沙箱外执行了任意命令。或者 `sandbox.network.allowAllUnixSockets: true`，但它放开所有 Unix socket（含 docker.sock、ssh-agent）。按路径放行的 `allowUnixSockets` 只在 macOS 生效。沙箱要 `bubblewrap` 和 `socat` 才起得来，缺 `socat` 时 Claude Code 只警告、不开沙箱。
+  - Claude Code（Linux）开沙箱时：`sandbox.excludedCommands` 逐条列 `"phroura <子命令> *"`（`"phroura ping *"`、`"phroura preview *"`……），子命令和 Codex 的放行表同源（含 `presets`），不列 `secret`、`spawn`、`close`、`__spawn`，也不列 `delegate`、`send`、`await`：它们在哪里运行，简报里的 check 就在哪里运行。不要写 `"phroura *"`：实测它让 `phroura secret run … -- <命令>` 在沙箱外执行了任意命令。或者 `sandbox.network.allowAllUnixSockets: true`，但它放开所有 Unix socket（含 docker.sock、ssh-agent）。按路径放行的 `allowUnixSockets` 只在 macOS 生效。沙箱要 `bubblewrap` 和 `socat` 才起得来，缺 `socat` 时 Claude Code 只警告、不开沙箱。
   - `excludedCommands` 按整条命令判断，每个子命令都命中才在沙箱外跑（`spikes/07-spawn`）：`&&`、`;`、`|`、`$()`、子 shell 都夹带不出去。反过来，环境变量前缀、重定向都会让它留在沙箱里，而沙箱里连不上 socket，所以直接写 `phroura …`，输出留在 stdout，不要重定向。
 
 ---

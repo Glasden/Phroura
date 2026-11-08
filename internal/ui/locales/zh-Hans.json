@@ -1159,5 +1159,21 @@
   "chatDoingTool": "正在使用 {tool}",
   "chatLinkTitle": "打开这个链接？",
   "chatLinkBody": "链接的文字没有写它通往哪里，实际打开的是 {host}。",
-  "chatLinkOpen": "打开"
+  "chatLinkOpen": "打开",
+  "confirmSpawnSend": "续接子 agent",
+  "cardSpawnReplaces": "先关闭",
+  "cardSpawnRecentInput": "你两分钟内在 {session} 里输入过。续接会先关掉它，那里还没发出去的内容会丢。",
+  "delegationRound": "第 {round} 轮",
+  "sessionDelegation": "第 {round} 轮：{verdict}",
+  "sessionUnclaimed": "{count, plural, other {# 个委派的结果还没有被取走}}",
+  "sessionVerdictDone": "检查通过",
+  "sessionVerdictClaimed": "自称完成",
+  "sessionVerdictUnmet": "检查没过",
+  "sessionVerdictPartial": "自称部分完成",
+  "sessionVerdictQuestion": "有问题要问",
+  "sessionVerdictFailed": "自称失败",
+  "sessionVerdictNoReport": "没写结论",
+  "sessionVerdictNoReply": "没有回复",
+  "sessionVerdictInterrupted": "已打断",
+  "sessionVerdictClosed": "已关闭"
 }

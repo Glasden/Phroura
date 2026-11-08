@@ -23,15 +23,22 @@ func TestTabTitle(t *testing.T) {
 		{Name: "ph-a-2", Child: "review"},
 		{Name: "ph-a-3", Child: "review", Title: strings.Repeat("x", 80)},
 		{Name: "ph-a-4", Title: "a\u202Eb"},
+		// A delegation names its round from the second on (ADR-0027).
+		{Name: "ph-a-5", Child: "auth", Round: 1},
+		{Name: "ph-a-6", Child: "auth", Round: 3},
+		{Name: "ph-a-7", Child: strings.Repeat("y", 32), Round: 2},
 	}}}}
 	for name, want := range map[string]string{
 		"ph-a-1":  "ph-a-1",
 		"ph-a-2":  "review",
 		"ph-a-3":  textsafe.Line(strings.Repeat("x", 80), 24),
 		"ph-a-4":  textsafe.Line("a\u202Eb", 24),
+		"ph-a-5":  "auth",
+		"ph-a-6":  "auth · Round 3",
+		"ph-a-7":  textsafe.Line(strings.Repeat("y", 32), 16) + " · Round 2",
 		"ph-gone": "ph-gone",
 	} {
-		if got := m.tabTitle(name); got != want {
+		if got := m.tabTitle(locales.In("en"), name); got != want {
 			t.Errorf("%s: %q, want %q", name, got, want)
 		}
 	}
@@ -60,7 +67,7 @@ func TestTabsMove(t *testing.T) {
 	// The first tab's title, cut short, which its row in the sidebar is not.
 	// Dragged further than the second tab is wide (a session's name), it goes
 	// past it.
-	from, ok := tt.Find(m.tabTitle("ph-atlas-1"))
+	from, ok := tt.Find(m.tabTitle(locales.In("en"), "ph-atlas-1"))
 	if !ok || from.X < float32(m.Panes.Left) {
 		t.Fatalf("no terminal tab at %v in %v", from, tt.Texts())
 	}

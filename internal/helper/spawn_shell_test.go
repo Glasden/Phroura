@@ -180,6 +180,25 @@ func TestSpawnRealShells(t *testing.T) {
 		})
 	}
 }
+
+// asTmuxCaller is e as a command run in session id of runner's server: what
+// a child's parent is to the CLI (§6.12).
+func asTmuxCaller(t *testing.T, e Env, runner tmuxRunner, id string) Env {
+	t.Helper()
+	pid := mustTmux(t, runner, "display-message", "-p", "#{pid}")
+	old := e.Getenv
+	e.Getenv = func(key string) string {
+		if key == "TMUX" {
+			return runner.socket + "," + pid + "," + strings.TrimPrefix(id, "$")
+		}
+		if old == nil {
+			return ""
+		}
+		return old(key)
+	}
+	return e
+}
+
 func TestSpawnTmuxSeparatorsAndShellValidation(t *testing.T) {
 	e, runner, home := privateTmux(t, "/bin/sh")
 	e.ProcRoot = "/proc"
@@ -232,7 +251,11 @@ func TestSpawnTmuxSeparatorsAndShellValidation(t *testing.T) {
 	if child == nil || child.Spawn == nil || child.Spawn.ID != testSpawnID || child.Spawn.Parent != meta.Parent || child.Spawn.Name != "auth" {
 		t.Fatal(child)
 	}
-	code, out, stderr := runCLI(t, e, "close", meta.ID)
+	// Only its parent closes a child, by id too (§7.8).
+	if code, _, _ := runCLI(t, e, "close", meta.ID); code != 6 {
+		t.Fatalf("close from outside the parent = %d, want 6", code)
+	}
+	code, out, stderr := runCLI(t, asTmuxCaller(t, e, runner, meta.Parent), "close", meta.ID)
 	if code != 0 || out != "" || stderr != "" {
 		t.Fatal(code, out, stderr)
 	}
@@ -550,7 +573,7 @@ func TestSpawnRealTUIJoinSurvivesClose(t *testing.T) {
 	e.Now = func() time.Time { return now }
 	for _, closed := range []bool{false, true} {
 		if closed {
-			code, out, stderr := runCLI(t, e, "close", p.ID)
+			code, out, stderr := runCLI(t, asTmuxCaller(t, e, runner, parent.ID), "close", p.ID)
 			if code != 0 || out != "" || stderr != "" {
 				t.Fatal(code, out, stderr)
 			}

@@ -102,13 +102,17 @@ type ResolvedPreset struct {
 	Raw              bool
 	Entry            Preset
 	Command, Resume  string
-	Description      string
-	Level            string
-	System           string // as typed, for the card
-	SystemPayload    string // for agent.launch
-	NoSplit          bool
-	Disabled         bool
-	Problems         []PresetProblem
+	// DelegateCommand and DelegateResume are what a delegation runs (ADR-0027):
+	// the same lines with the harness's question dialog turned off where it can
+	// be, since nobody who could answer it watches.
+	DelegateCommand, DelegateResume string
+	Description                     string
+	Level                           string
+	System                          string // as typed, for the card
+	SystemPayload                   string // for agent.launch
+	NoSplit                         bool
+	Disabled                        bool
+	Problems                        []PresetProblem
 }
 
 func (p ResolvedPreset) Usable() bool {
@@ -209,9 +213,7 @@ func (p *ResolvedPreset) add(code PresetProblemCode, arg string) {
 	p.Problems = append(p.Problems, PresetProblem{Code: code, Arg: arg})
 }
 
-var presetModel = regexp.MustCompile(`^[A-Za-z0-9._:/@\[\]-]{1,128}$`)
 var presetBare = regexp.MustCompile(`^[A-Za-z0-9._:/=@%+,-]+$`)
-var presetEffort = regexp.MustCompile(`^[a-z]{1,16}$`)
 var presetPermission = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
 
 func quotePreset(s string) string {
@@ -256,6 +258,7 @@ func compilePreset(agent Agent, s Subagents, entry Preset) ResolvedPreset {
 	}
 	if p.Raw {
 		p.Command, p.Resume = entry.Command, entry.Resume
+		p.DelegateCommand, p.DelegateResume = entry.Command, entry.Resume
 		if entry.Base != "" || entry.Model != "" || entry.Effort != "" || entry.Tier != "" ||
 			entry.Permission != "" || entry.System != "" || entry.Args != "" {
 			p.add(WarnRawUnchecked, "")
@@ -281,14 +284,14 @@ func compilePreset(agent Agent, s Subagents, entry Preset) ResolvedPreset {
 			}
 		}
 		if entry.Model != "" {
-			if !presetModel.MatchString(entry.Model) || tmpl.Model == "" {
+			if !proto.ValidPresetModel(entry.Model) || tmpl.Model == "" {
 				p.add(ProblemModel, "")
 			} else {
 				flags = append(flags, fmt.Sprintf(tmpl.Model, quotePreset(entry.Model)))
 			}
 		}
 		if entry.Effort != "" {
-			if !presetEffort.MatchString(entry.Effort) || !slices.Contains(tmpl.Efforts, entry.Effort) || tmpl.Effort == "" {
+			if !proto.ValidPresetEffort(entry.Effort) || !slices.Contains(tmpl.Efforts, entry.Effort) || tmpl.Effort == "" {
 				p.add(ProblemEffort, "")
 			} else {
 				flags = append(flags, fmt.Sprintf(tmpl.Effort, entry.Effort))
@@ -352,30 +355,36 @@ func compilePreset(agent Agent, s Subagents, entry Preset) ResolvedPreset {
 		if len(p.SystemPayload) > proto.MaxSpawnSystemBytes {
 			p.add(ProblemSystemTooLong, "")
 		}
-		options := presetLine(flags...)
-		if entry.Mode == proto.SpawnModeExec {
-			program := entry.Base
-			if program == "" {
-				program = tmpl.ExecProgram
+		lines := func(options string) (command, resume string) {
+			if entry.Mode == proto.SpawnModeExec {
+				program := entry.Base
+				if program == "" {
+					program = tmpl.ExecProgram
+				}
+				return presetLine(program, tmpl.ExecArgs, options, entry.Args, tmpl.ExecTail),
+					presetLine(program, tmpl.ExecArgs, options, entry.Args, tmpl.ExecResume, tmpl.ExecTail)
 			}
-			p.Command = presetLine(program, tmpl.ExecArgs, options, entry.Args, tmpl.ExecTail)
-			p.Resume = presetLine(program, tmpl.ExecArgs, options, entry.Args, tmpl.ExecResume, tmpl.ExecTail)
-			if entry.Split == "" {
-				p.NoSplit = tmpl.ExecNoSplit
-			}
-		} else {
-			launch, resume := agent.LaunchCommand(), agent.ResumeCommand()
+			launch, resumed := agent.LaunchCommand(), agent.ResumeCommand()
 			if entry.Base != "" {
-				launch, resume = entry.Base, presetLine(entry.Base, info.ResumeArgs)
+				launch, resumed = entry.Base, presetLine(entry.Base, info.ResumeArgs)
 			}
-			p.Command = presetLine(launch, options, entry.Args)
-			if resume != "" {
-				if head, ok := strings.CutSuffix(resume, " "+info.ResumeArgs); info.ResumeArgs != "" && ok {
-					p.Resume = presetLine(head, options, entry.Args, info.ResumeArgs)
+			command = presetLine(launch, options, entry.Args)
+			if resumed != "" {
+				if head, ok := strings.CutSuffix(resumed, " "+info.ResumeArgs); info.ResumeArgs != "" && ok {
+					resume = presetLine(head, options, entry.Args, info.ResumeArgs)
 				} else {
-					p.Resume = presetLine(resume, options, entry.Args)
+					resume = presetLine(resumed, options, entry.Args)
 				}
 			}
+			return command, resume
+		}
+		p.Command, p.Resume = lines(presetLine(flags...))
+		// The question flag goes last, so that what follows it is the preset's
+		// args, the resume or the tail: a flag taking several values must not
+		// swallow another flag's value.
+		p.DelegateCommand, p.DelegateResume = lines(presetLine(append(flags, tmpl.DisableAsk)...))
+		if entry.Mode == proto.SpawnModeExec && entry.Split == "" {
+			p.NoSplit = tmpl.ExecNoSplit
 		}
 		line := entry.Base + " " + entry.Args
 		for _, token := range tmpl.HookBreakers {
@@ -402,7 +411,7 @@ func compilePreset(agent Agent, s Subagents, entry Preset) ResolvedPreset {
 			p.add(WarnFastIgnored, "")
 		}
 	}
-	for _, line := range []string{p.Command, p.Resume} {
+	for _, line := range []string{p.Command, p.Resume, p.DelegateCommand, p.DelegateResume} {
 		if !proto.ValidInputLine(line) {
 			p.add(ProblemLine, "")
 		}

@@ -65,6 +65,7 @@ type fakeSpawner struct {
 	launched  []proto.AgentLaunchParams
 	check     func(proto.AgentCheckCwdParams) (proto.AgentCheckCwdResult, error)
 	launch    func(context.Context, proto.AgentLaunchParams) error
+	inputs    map[string]time.Time // LastInput by session
 }
 
 func (f *fakeSpawner) Settings() SpawnSettings {
@@ -106,6 +107,11 @@ func (f *fakeSpawner) Launch(ctx context.Context, p proto.AgentLaunchParams) (pr
 		}
 	}
 	return proto.AgentLaunchResult{ID: p.ID, Session: p.Session, TmuxID: "$7", Created: "2026-11-04T10:00:00Z"}, nil
+}
+func (f *fakeSpawner) LastInput(session string) time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.inputs[session]
 }
 func (f *fakeSpawner) launches() []proto.AgentLaunchParams {
 	f.mu.Lock()
@@ -529,7 +535,7 @@ func TestSpawnAtomicReservationsAndRateWindow(t *testing.T) {
 	// Eight exited rows leave four alive slots. Old reservations must not be
 	// counted a second time once the snapshot has caught up.
 	state.mu.Lock()
-	if err := state.limitLocked(4, time.Now(), 0); err != nil {
+	if err := state.limitLocked(4, time.Now(), 0, nil); err != nil {
 		t.Fatal("snapshot double-counted successful reservations")
 	}
 	if len(state.starts) != 8 {
@@ -541,16 +547,16 @@ func TestSpawnAtomicReservationsAndRateWindow(t *testing.T) {
 	for n := range proto.MaxSpawnRate {
 		state.starts[fmt.Sprintf("rate-%d", n)] = now
 	}
-	e := wantCode(t, state.limitLocked(1, now, 0), proto.CodeLimitReached)
+	e := wantCode(t, state.limitLocked(1, now, 0, nil), proto.CodeLimitReached)
 	if e.Data["limit"] != proto.SpawnLimitRate {
 		t.Fatal("wrong rate limit")
 	}
-	if err := state.limitLocked(1, now.Add(time.Minute+time.Second), 0); err != nil {
+	if err := state.limitLocked(1, now.Add(time.Minute+time.Second), 0, nil); err != nil {
 		t.Fatal("expired rate window did not clear")
 	}
 	// An in-flight launch is still reserved even if its RPC takes a minute.
 	state.starts["pending"] = time.Time{}
-	if err := state.limitLocked(1, now.Add(2*time.Minute), 0); err != nil || len(state.starts) != 1 {
+	if err := state.limitLocked(1, now.Add(2*time.Minute), 0, nil); err != nil || len(state.starts) != 1 {
 		t.Fatal("in-flight rate reservation expired")
 	}
 	state.mu.Unlock()
@@ -633,10 +639,10 @@ func TestSpawnReservationsExpireOnceStarted(t *testing.T) {
 		t.Fatalf("reservations after a snapshot: %+v", s.reserved)
 	}
 	s.reserved["lost"] = spawnReservation{Started: time.Now().Add(-spawnReserveTTL - time.Second)}
-	if err := s.limitLocked(proto.MaxSpawnRunning-2, time.Now(), 0); err != nil {
+	if err := s.limitLocked(proto.MaxSpawnRunning-2, time.Now(), 0, nil); err != nil {
 		t.Fatalf("an expired reservation still counts: %v", err)
 	}
-	if err := s.limitLocked(proto.MaxSpawnRunning-1, time.Now(), 0); err == nil {
+	if err := s.limitLocked(proto.MaxSpawnRunning-1, time.Now(), 0, nil); err == nil {
 		t.Fatal("a running launch does not count")
 	}
 }

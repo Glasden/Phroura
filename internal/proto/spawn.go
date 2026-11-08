@@ -2,6 +2,7 @@ package proto
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -172,6 +173,13 @@ type AgentSpawnChild struct {
 	Name   string `json:"name,omitempty"`
 	Resume string `json:"resume,omitempty"`
 	Prompt string `json:"prompt"`
+	// A delegation's round (§7.8); zero for a plain child, which has none of
+	// the rest.
+	Round  int      `json:"round,omitempty"`
+	Prev   string   `json:"prev,omitempty"`
+	MsgKey string   `json:"msgKey,omitempty"`
+	Writes []string `json:"writes,omitempty"`
+	Checks []string `json:"checks,omitempty"`
 }
 
 // PresetName returns Preset, DefaultSpawnPreset when unset.
@@ -213,6 +221,13 @@ func (p *AgentSpawnParams) Validate() *Error {
 			return Errorf(CodeInvalidParams, "name must match ^[A-Za-z0-9._-]{1,32}$")
 		case c.Resume != "" && !ValidAgentSessionID(c.Resume):
 			return Errorf(CodeInvalidParams, "resume is not an agent session's ID")
+		case c.Round > 0 && !ValidDelegationName(c.Name):
+			return Errorf(CodeInvalidParams, "a delegation needs a name that does not start with sp_")
+		case c.Round > 1 && c.Resume == "":
+			return Errorf(CodeInvalidParams, "a later round resumes the conversation")
+		}
+		if err := validDelegation(c.Round, c.Prev, c.MsgKey, c.Writes, c.Checks); err != nil {
+			return err
 		}
 		if err := validSpawnPrompt(c.Prompt); err != nil {
 			return err
@@ -223,7 +238,10 @@ func (p *AgentSpawnParams) Validate() *Error {
 			}
 			names[c.Name] = true
 		}
-		total += len(c.Kind) + len(c.Preset) + len(c.CWD) + len(c.Name) + len(c.Resume) + len(c.Prompt)
+		total += len(c.Kind) + len(c.Preset) + len(c.CWD) + len(c.Name) + len(c.Resume) + len(c.Prompt) + len(c.Prev) + len(c.MsgKey)
+		for _, s := range append(slices.Clone(c.Writes), c.Checks...) {
+			total += len(s)
+		}
 	}
 	if total > MaxSpawnParamsBytes {
 		return Errorf(CodeInvalidParams, "children must be at most %d bytes", MaxSpawnParamsBytes)
@@ -245,11 +263,18 @@ type SpawnedChild struct {
 	Name    string           `json:"name"`
 	Mode    string           `json:"mode,omitempty"`
 	Error   *SpawnChildError `json:"error,omitempty"`
+	// The preset it was compiled from (§5.5): send compares them with the
+	// previous round's meta.json.
+	PresetFp string `json:"presetFp,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Effort   string `json:"effort,omitempty"`
 }
 
-// AgentSpawnResult is the result of agent.spawn.
+// AgentSpawnResult is the result of agent.spawn. Wait is the caller's way of
+// waiting as a coordinator (§5.5): WaitBackground or WaitPoll.
 type AgentSpawnResult struct {
 	Children []SpawnedChild `json:"children"`
+	Wait     string         `json:"wait,omitempty"`
 }
 
 // AgentPreset is a preset as agent.presets shows it: never its command.
@@ -313,6 +338,16 @@ type AgentLaunchParams struct {
 	Name         string `json:"name"`
 	Cols         int    `json:"cols,omitempty"`
 	Rows         int    `json:"rows,omitempty"`
+	// A delegation's round (§6.12, §7.8), written into meta.json as is.
+	Round    int           `json:"round,omitempty"`
+	Prev     string        `json:"prev,omitempty"`
+	MsgKey   string        `json:"msgKey,omitempty"`
+	Writes   []string      `json:"writes,omitempty"`
+	Checks   []string      `json:"checks,omitempty"`
+	PresetFp string        `json:"presetFp,omitempty"`
+	Model    string        `json:"model,omitempty"`
+	Effort   string        `json:"effort,omitempty"`
+	Replace  *SpawnReplace `json:"replace,omitempty"`
 }
 
 // Validate checks the params as serve must. It does not look at the server:
@@ -350,6 +385,21 @@ func (p *AgentLaunchParams) Validate() *Error {
 		return Errorf(CodeInvalidParams, "name must match ^[A-Za-z0-9._-]{1,32}$")
 	case p.Cols < 0 || p.Cols > MaxTmuxWindowSize || p.Rows < 0 || p.Rows > MaxTmuxWindowSize:
 		return Errorf(CodeInvalidParams, "cols and rows must be 1-%d", MaxTmuxWindowSize)
+	case p.Round == 0 && (p.PresetFp != "" || p.Model != "" || p.Effort != "" || p.Replace != nil):
+		return Errorf(CodeInvalidParams, "delegation fields need round")
+	case p.Round > 0 && !ValidDelegationName(p.Name):
+		return Errorf(CodeInvalidParams, "a delegation needs a name that does not start with sp_")
+	case p.PresetFp != "" && !ValidPresetFp(p.PresetFp):
+		return Errorf(CodeInvalidParams, "presetFp must be 16 hex digits")
+	case p.Model != "" && !ValidPresetModel(p.Model):
+		return Errorf(CodeInvalidParams, "model is not a preset's model")
+	case p.Effort != "" && !ValidPresetEffort(p.Effort):
+		return Errorf(CodeInvalidParams, "effort is not a preset's effort")
+	case p.Replace != nil && (!ValidTmuxSessionID(p.Replace.TmuxID) || !validRFC3339(p.Replace.Created) || p.Prev == ""):
+		return Errorf(CodeInvalidParams, "replace needs a tmux session's ID and created time, and prev")
+	}
+	if err := validDelegation(p.Round, p.Prev, p.MsgKey, p.Writes, p.Checks); err != nil {
+		return err
 	}
 	return validSpawnPrompt(p.Prompt)
 }
@@ -372,6 +422,11 @@ type TmuxSpawn struct {
 	Preset string `json:"preset,omitempty"`
 	State  string `json:"state"`
 	Reason string `json:"reason,omitempty"`
+	// A delegation's round, its verdict (§7.8) and whether its result may have
+	// gone unread: no announced, no lease, 60 seconds after it ended.
+	Round   int    `json:"round,omitempty"`
+	Verdict string `json:"verdict,omitempty"`
+	Unread  bool   `json:"unread,omitempty"`
 }
 
 // SpawnRunning reports whether state counts toward MaxSpawnRunning (§5.3).
@@ -399,6 +454,15 @@ type SpawnMeta struct {
 	// is also empty when serve could not read it.
 	ServerPid   int    `json:"serverPid,omitempty"`
 	ServerStart string `json:"serverStart,omitempty"`
+	// A delegation's round (§6.12, §7.8); absent for a plain child.
+	Round    int      `json:"round,omitempty"`
+	Prev     string   `json:"prev,omitempty"`
+	MsgKey   string   `json:"msgKey,omitempty"`
+	Writes   []string `json:"writes,omitempty"`
+	Checks   []string `json:"checks,omitempty"`
+	PresetFp string   `json:"presetFp,omitempty"`
+	Model    string   `json:"model,omitempty"`
+	Effort   string   `json:"effort,omitempty"`
 }
 
 // Values of SpawnEvent.Phase, Via and the Event of spawn/serve lines.

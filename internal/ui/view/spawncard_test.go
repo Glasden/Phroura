@@ -56,6 +56,12 @@ func spawnRequests(now time.Time) []Request {
 	system.Preset, system.System = "review", spawnTaskLong()
 	hidden := exec("codex-4", "codex", spawnExecCodex)
 	hidden.Prompt = "Clean up the build folder.‮/ ~ ‬#\n"
+	// A delegation's third round (ADR-0027): it closes the second's session
+	// first, which the user typed in a minute ago.
+	send := exec("auth", "claude", `claude --resume 01a1a7c5-1379-7112-b97c-4f6100a42c7b --disallowedTools AskUserQuestion`)
+	send.Preset, send.Mode, send.Resume = "impl", "tui", "01a1a7c5-1379-7112-b97c-4f6100a42c7b"
+	send.Round, send.Replaces, send.RecentInput = 3, "ph-atlas-6", true
+	send.Prompt = "Two checks failed: the offset past the last page still returns the first page.\nFix it and keep the test you added.\n"
 	return []Request{
 		origin("spawn-one", exec("codex-1", "codex", spawnExecCodex)),
 		origin("spawn-batch", exec("codex-1", "codex", spawnExecCodex), exec("codex-2", "codex", spawnExecCodex), sub),
@@ -64,6 +70,7 @@ func spawnRequests(now time.Time) []Request {
 		origin("spawn-hidden", hidden),
 		origin("spawn-others", sub),
 		origin("spawn-system", system),
+		origin("spawn-send", send),
 	}
 }
 
@@ -109,6 +116,25 @@ var spawnScreens = []screen{
 		},
 		want: func(tx locales.Messages) []string {
 			return []string{tx.ConfirmSpawn(), tx.CardSpawnCount(3), tx.CardAllow(), tx.CardDeny()}
+		}},
+	{name: "peek-spawn-send", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.Pending = []Request{spawnRequest(t, now, "spawn-send")}
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.ConfirmSpawnSend(), tx.DelegationRound(3), tx.CardSpawnReplaces(), "ph-atlas-6",
+				tx.CardSpawnRecentInput("ph-atlas-6")}
+		}},
+	// Delegations in each verdict (ADR-0027), as overview cards, and the rows of
+	// a parent whose results nobody picked up.
+	{name: "delegation-verdicts", w: 1200, h: 760, model: delegationModel, draw: delegationSheet,
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SessionVerdictDone(), tx.SessionVerdictClaimed(), tx.SessionVerdictUnmet(), tx.SessionWordNeedsYou(),
+				tx.SessionVerdictPartial(), tx.SessionVerdictQuestion(), tx.SessionVerdictFailed(), tx.SessionVerdictNoReport(),
+				tx.SessionVerdictNoReply(), tx.SessionVerdictInterrupted(), tx.SessionWordError(), tx.SessionVerdictClosed(),
+				tx.DelegationRound(3) + " · Claude Code", "auth"}
 		}},
 	{name: "sidebar-children", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {

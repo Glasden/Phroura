@@ -211,6 +211,7 @@ func (a *App) chatPaste(name, text string, command bool) {
 	if cs == nil || cs.send.busy {
 		return
 	}
+	a.noteInput(name)
 	var inputs []string
 	if !command {
 		var ok bool

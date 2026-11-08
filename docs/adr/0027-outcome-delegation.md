@@ -1,6 +1,6 @@
 # ADR-0027：以结果为中心的委派：命名委派、结果信封、同一对话续接、只发 Esc 的打断
 
-状态：待验证（2026-11-08 用户按推荐定下全部待决事项，见"用户的决定"；阶段 1 依赖 W1、W2、F1、G1，阶段 2 依赖 R1、R2，阶段 3 依赖 S-stop，见"分阶段"）
+状态：待验证（2026-11-08 用户按推荐定下全部待决事项，见"用户的决定"；阶段 1 依赖 W1、W2、F1、G1，阶段 2 依赖 R1、R2，阶段 3 依赖 S-stop，见"分阶段"；W1、G1 已通过，F1 按用户决定并入第 5 级，结论见 `spikes/15-delegation/README.md`）
 
 ## 背景
 
@@ -64,7 +64,7 @@ ADR-0016、0017、0018、0019 建好了委派的底座：`phroura spawn` 经通�
 | `phroura delegate <简报>... ` | 新委派，1–8 份简报共用一张卡片。等到第一批结果再返回 |
 | `phroura send <名字> <简报>` | 同一对话的下一轮：回答提问、要求修正、追加工作。等到结果再返回 |
 | `phroura await [<名字>...]` | 等任何未读的结果。没有在跑的就立刻返回 |
-| `phroura status [<名字>]` | 不带名字是名册，带名字是那个委派的完整信封。不阻塞，不标已读，不跑验收 |
+| `phroura show [<名字>]` | 不带名字是名册，带名字是那个委派的完整信封。不阻塞，不标已读，不跑验收（落地时改的名字，原来写的是 `status`：`phroura status <state>` 已是 `session.status` 的命令，名字和状态值会混） |
 | `phroura stop <名字>` | 打断当前一轮，对话保留（阶段 3） |
 | `phroura close <名字>...` | 结束会话。对话 24 小时内仍可以 `send` |
 
@@ -105,7 +105,7 @@ chat-ready  round 1  claimed  codex/impl gpt-6.1-sol high  11m02s
   claim (untrusted): Added chat.ready with the pgrp check; 14 targeted tests pass.
   checks: 2/2 pass, run as you (14.2s)
   changes: 3 files +212 -31; outside writes: none; commits: none
-  report: phroura status chat-ready
+  report: phroura show chat-ready
 still working: none
 next: phroura send chat-ready <brief>   |   phroura close chat-ready
 [exit 0]
@@ -172,7 +172,7 @@ Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes els
 | `no_reply` | 回合结束了，没有回复 |
 | `needs_user` | 人工对话框挡着（不是终态，见"取回"） |
 | `interrupted` | 被 `stop` 或用户打断 |
-| `crashed` | 子进程退出、启动失败（§6.12 的 `child_error`、`child_exited`、`launch_failed`） |
+| `crashed` | 子进程退出、启动失败（§6.12 的 `child_error`、`child_exited`、`launch_failed`），以及回合因 API 错误结束（`turn_failed`，落地时加的） |
 | `closed` | 会话被关掉了 |
 
 文件改动和越界不会改变结论：共用工作树里归属不准（见"隔离"），越界只作为一个标记显示。
@@ -211,9 +211,10 @@ Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes els
 
 **验收命令。** check 由报告结果的那个 CLI（`delegate`、`send`、`await`）以父 agent 的身份运行，处在父 agent 自己的沙箱里，工作目录是委派的目录，从不在 serve 里运行，所以不带来新的权限。
 
-- 同一个父会话内串行执行（flock），结果缓存在轮次目录的 `checks.json` 里。每条默认限时 5 分钟，保留输出的最后 40 行。`status` 不跑 check，`--no-check` 可以跳过。
+- 串行执行（flock），结果缓存在轮次目录的 `checks.json` 里。每条默认限时 5 分钟，保留输出的最后 40 行。`show` 不跑 check，`--no-check` 可以跳过。（落地时改的：原来写的是同一个父会话内串行，现在所有父会话共用 `~/.phroura/spawn/` 这一把锁：按父会话分锁要在沙箱里建锁文件，而 4 核机器上两个协调者同时跑测试本来也不好。）
+- check 的命令随 `agent.spawn` 写进 `meta.json`（落地时加的），之后起的 `await` 才知道要跑什么。check 仍只由父 agent 的 CLI 运行，终端和 serve 从不执行。
 - check 的结果反映的是整个工作树，不只是这个委派的改动。
-- `await`、`status` 会在子 agent 写过的树上跑 git 和 check，所以永远不进 Codex 的放行表（ADR-0011）。
+- `await`、`show` 会在子 agent 写过的树上跑 git 和 check，所以永远不进 Codex 的放行表（ADR-0011）。
 
 ### 取回：唤醒、合并、去重
 
@@ -258,7 +259,7 @@ Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes els
 
   会话已经没了就新建，`delivery: resumed`。新增通道 A 的 `agent.send`，通道 B 的 `agent.relaunch`，先改 protocol.md。
 - **生命周期**：会话跨轮保持，ADR-0019 的关标签只在会话结束时触发。`close` 结束会话，记录还在，24 小时内仍可以 `send`。续接已经不会换模型，所以 ADR-0018 的自动关闭（例如 60 分钟，开着的标签除外）可以放心推荐。
-- **压缩之后**：摘要里留下名字就够了。`status` 列出名字、轮次、结论，`await --timeout 0` 取出所有未读结果。
+- **压缩之后**：摘要里留下名字就够了。`show` 列出名字、轮次、结论，`await --timeout 0` 取出所有未读结果。
 
 ### 中途打断
 
@@ -318,9 +319,9 @@ Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes els
 1. 新的 facts、relaunch 代码用 `path`，相关包加进 `TestServerPathImports`。
 2. 顺序是 protocol.md → proto → 两端。新增：
    - 方法：§5.5 `agent.send`、§6.12 `agent.relaunch`；
-   - 文件：`base.json`、`end.json`、`checks.json`、`announced`；
-   - meta 字段：`name`、`round`、`prev`、`presetFp`、`model`、`effort`、`writes`、`msgKey`；
-   - `agent.spawn` 的子项加可选的 `writes`，它和 `agent.send` 的结果加调用方的等待方式；
+   - 文件：`base.json`、`end.json`、`checks.json`、`announced`、`needs_user`（落地时加的，记下已经为哪次阻塞返回过）；租约 flock 的是这一轮的 `meta.json`，只读打开就行，沙箱里也能做；
+   - meta 字段：`name`、`round`、`prev`、`presetFp`、`model`、`effort`、`writes`、`checks`、`msgKey`；
+   - `agent.spawn` 的子项加可选的 `round`、`prev`、`msgKey`、`writes`、`checks`，结果加调用方的等待方式和每条的 `presetFp`、`model`、`effort`；`agent.launch` 加同样的字段和 `replace`（阶段 1 的续接先关掉上一轮的会话）；以后 `agent.send` 的结果也带等待方式；
    - `proto.Agents` 加打断、等待方式两项能力，`view.AgentInfo` 加禁用提问工具一项；
    - §7.7 的 CLI。
 
@@ -339,14 +340,14 @@ Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes els
 - ADR-0017：总览的状态改按结论显示。
 - ADR-0018：预设的指纹，模板加禁用提问工具一项。
 - ADR-0009：三张表各加本 ADR 的能力项，"新的 agent"的顺序里多填这几格。
-- ADR-0011：放行表的收录标准补一句"会在子 agent 写过的树上执行命令的子命令永不进表"，`await`、`status`、`delegate`、`send`、`stop`、`close` 都不进。
+- ADR-0011：放行表的收录标准补一句"会在子 agent 写过的树上执行命令的子命令永不进表"，`await`、`show`、`delegate`、`send`、`stop`、`close` 都不进。
 
 ### 分阶段
 
 | 阶段 | 内容 | 前提 | 验证到第几级 |
 |---|---|---|---|
 | 0 | 不写代码：用现有功能重写 reference skill（约 40 行）；长期规则搬进 `impl`、`audit` 预设的 `system`；Claude 预设的 `args` 加 `--disallowedTools AskUserQuestion`；开自动关闭 | 无 | 用户的真实循环跑一遍 |
-| 1 | 不认 kind 的核心包和 archtest 规则；三项能力进表；`delegate`、`send`（关掉再 `--resume`）、`await`、`status`；简报头部；STATUS 尾段；facts；check；认领和租约；新的退出码；`--help`；`close`、`send` 的父会话检查 | W1、W2 定稿 skill 之前过；F1、G1 定下默认值之前过 | 1–3 级，再用用户的 `impl`、`audit` 跑一次第 5 级 |
+| 1 | 不认 kind 的核心包和 archtest 规则；三项能力进表；`delegate`、`send`（关掉再 `--resume`）、`await`、`show`；简报头部；STATUS 尾段；facts；check；认领和租约；新的退出码；`--help`；`close`、`send` 的父会话检查 | W1、W2 定稿 skill 之前过；F1、G1 定下默认值之前过 | 1–3 级，再用用户的 `impl`、`audit` 跑一次第 5 级 |
 | 2 | 原地重启：`agent.send`、`agent.relaunch` | R1、R2 | 再加第 4 级，验卡片、布局不动、不抢焦点 |
 | 3 | `stop` | S-stop；用户开始在实际中打断 | 3–5 级 |
 | 以后 | 各自要 spike 和新 ADR：helper 建 worktree；别的 harness 当协调者时的推送；R2 显示 Claude 缓存损失大时的空闲投递；自动催报告；给运行中的委派排队；回合中途的 steer；hook 通道；有沙箱、强制范围的 worker 预设 | 有实际需求 | — |
@@ -355,7 +356,7 @@ Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes els
 
 - **W1**：后台任务的唤醒和输入框里的草稿。Claude 2.1.319 以上、bypass 模式、在 Phroura 的 tmux 窗格里；假委派 30 秒后结束；结束回合后打半句话不按回车。通过：5/5 草稿没被提交也没被改，通知作为单独的回合处理。不通过：改用前台 `await --timeout 540` 循环。
 - **W2**：后台等待进程能活多久。等 60 分钟，中途手动 `/compact` 一次、自动压缩一次。通过：3/3 唤醒到达、内容完整。不通过：skill 写明压缩后重新 `await`，父会话行的标记兜底。
-- **F1**：真实预设能不能守 STATUS 约定。20 次派发：8 次 `impl`、7 次 `audit`、5 次 Claude。通过：至少 19/20 解析出 STATUS 和摘要；脚本化地需要范围外文件的情况下，5/5 以 `STATUS: question` 结束、不开对话框。
+- **F1**：真实预设能不能守 STATUS 约定。20 次派发：8 次 `impl`、7 次 `audit`、5 次 Claude。通过：至少 19/20 解析出 STATUS 和摘要；脚本化地需要范围外文件的情况下，5/5 以 `STATUS: question` 结束、不开对话框。2026-11-08 用户决定不单独做：两个模型都够强，第 5 级的真实循环里 `impl`、`audit` 各一轮顺带核对 STATUS 和摘要。
 - **G1**：facts 在本仓库、4 核机器上准不准、贵不贵。30 个脚本化场景：修改、新增、删除、改名、启动前已脏、协调者同时改、子 agent 提交、忽略的文件、2000 路径上限。通过：30/30 和 `git status`、`rev-list` 一致；50 个脏文件时 base 加 end 的 p95 ≤ 1.5 秒。不通过：facts 改成 `status <名字>` 时再算，标 `late`。
 - **R1**：原地重启。空闲的 Codex（直接跑和经用户的包装脚本）和空闲的 Claude TUI，对前台进程组发 SIGTERM。每种 10/10 才算通过：
   - agent 2 秒内退出，5 秒后旧进程（包装脚本、MCP 服务器）都不在了；

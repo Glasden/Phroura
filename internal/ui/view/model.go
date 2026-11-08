@@ -966,6 +966,13 @@ type SpawnRow struct {
 	Others        []string
 	// Resume is the conversation it continues, "" for a new one.
 	Resume string
+	// Round is a delegation's round (ADR-0027), 0 for a child that is none;
+	// Replaces the session of its previous round, which closes first, "" when
+	// there is none left; RecentInput that the user typed in that session
+	// lately, and so may lose a draft (§5.3).
+	Round       int
+	Replaces    string
+	RecentInput bool
 	// Prompt is the whole prompt, as clipboard.write's card has its text;
 	// the card shows its first lines and invisible characters as code points.
 	Prompt string

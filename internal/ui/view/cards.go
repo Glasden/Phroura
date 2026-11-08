@@ -1,6 +1,7 @@
 package view
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -226,6 +227,15 @@ func origin(r *Request) string {
 	return strings.Join(parts, " · ")
 }
 
+// confirmTitle is confirmAction for q: agent.spawn that only continues
+// delegations (ADR-0027) says so, as what it starts is no new sub-agent.
+func confirmTitle(tx locales.Messages, q *Confirm) string {
+	if q.Method == ConfirmSpawn && len(q.Spawn) > 0 && !slices.ContainsFunc(q.Spawn, func(r SpawnRow) bool { return r.Round < 2 }) {
+		return tx.ConfirmSpawnSend()
+	}
+	return confirmAction(tx, q.Method)
+}
+
 // confirmAction is the verb of a confirmation, which its target follows.
 func confirmAction(tx locales.Messages, m ConfirmMethod) string {
 	switch m {
@@ -326,7 +336,7 @@ func confirmBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 		return
 	}
 	ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Baseline).Wrap().Children(func() {
-		text(c, confirmAction(tx, q.Method), t.Type.Title, t.Color.Text)
+		text(c, confirmTitle(tx, q), t.Type.Title, t.Color.Text)
 		if q.Method == ConfirmSpawn {
 			// The list below says what starts; this is only how many.
 			target(c, t, q, t.Type.Small, t.Color.TextMuted)
@@ -499,7 +509,7 @@ func expiredBody(c *ui.Context, t *theme.Tokens, r *Request) {
 	}
 	switch {
 	case r.Confirm != nil:
-		subject(confirmAction(tx, r.Confirm.Method), func() { target(c, t, r.Confirm, t.Type.Body, t.Color.TextSecondary) })
+		subject(confirmTitle(tx, r.Confirm), func() { target(c, t, r.Confirm, t.Type.Body, t.Color.TextSecondary) })
 	case r.Secret != nil:
 		names := make([]string, len(r.Secret.Names))
 		for i, n := range r.Secret.Names {

@@ -186,6 +186,42 @@ func TestPresetCustomResumeInsertion(t *testing.T) {
 	}
 }
 
+// TestPresetDelegateDisablesAsk: a delegation runs the preset's lines with
+// the question dialog turned off where the harness has a flag for it, placed
+// after every other flag so that it swallows no value; spawn's lines and a
+// raw command stay as they are (ADR-0027).
+func TestPresetDelegateDisablesAsk(t *testing.T) {
+	const ask = "--disallowedTools AskUserQuestion"
+	for _, mode := range []string{proto.SpawnModeTUI, proto.SpawnModeExec} {
+		entry := Preset{Name: "worker", Kind: proto.AgentClaude, Mode: mode, Model: "opus", System: "rules", Args: "--extra value"}
+		p := CheckPreset(nil, Subagents{}, entry, "")
+		if strings.Contains(p.Command, ask) || strings.Contains(p.Resume, ask) {
+			t.Fatalf("%s: spawn's lines changed: %+v", mode, p)
+		}
+		system := `--append-system-prompt "$(cat "$PHROURA_SYSTEM_FILE")"`
+		if p.DelegateCommand != strings.Replace(p.Command, system, system+" "+ask, 1) ||
+			p.DelegateResume != strings.Replace(p.Resume, system, system+" "+ask, 1) ||
+			!strings.Contains(p.DelegateResume, ask+" --extra value") {
+			t.Fatalf("%s: delegate lines %q / %q", mode, p.DelegateCommand, p.DelegateResume)
+		}
+		checkPresetLines(t, ResolvedPreset{Command: p.DelegateCommand, Resume: p.DelegateResume})
+	}
+	def := CheckPreset(nil, Subagents{}, Preset{Name: "default", Kind: proto.AgentClaude, Mode: proto.SpawnModeTUI}, "")
+	if def.Command != "claude" || def.DelegateCommand != "claude "+ask || def.DelegateResume != "claude "+ask+" --resume {id}" {
+		t.Fatalf("default: %+v", def)
+	}
+	for _, mode := range []string{proto.SpawnModeTUI, proto.SpawnModeExec} {
+		p := CheckPreset(nil, Subagents{}, Preset{Name: "worker", Kind: proto.AgentCodex, Mode: mode, Model: "gpt-x"}, "")
+		if p.DelegateCommand != p.Command || p.DelegateResume != p.Resume {
+			t.Fatalf("codex has no flag, yet its lines differ: %+v", p)
+		}
+	}
+	raw := CheckPreset(nil, Subagents{}, Preset{Name: "raw", Kind: proto.AgentClaude, Mode: proto.SpawnModeExec, Command: "wrapper > out", Resume: "wrapper {id}"}, "")
+	if raw.DelegateCommand != raw.Command || raw.DelegateResume != raw.Resume {
+		t.Fatalf("raw command changed: %+v", raw)
+	}
+}
+
 func TestPresetSystemPayload(t *testing.T) {
 	for _, kind := range []string{proto.AgentClaude, proto.AgentCodex} {
 		for _, mode := range []string{proto.SpawnModeTUI, proto.SpawnModeExec} {

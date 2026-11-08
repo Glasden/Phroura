@@ -7,7 +7,12 @@
 - **S3 的 E-3**（ADR-0003，protocol 附录 E-3；沙箱的结论见 `spikes/03-agent-sandbox`）：Codex 命令的默认超时、被杀时是否保留部分输出，要等确认流程的 `wait` 有了再测。
 - **Chat 视图的余项**（ADR-0023，结论见 `spikes/09-chat-render`、`10-prompt-embed`、`11-chat-send`）：跨屏复制的补齐、分类规则和 TUI 逐条对比、Chat 下改窗口和断线、真实模型和 Codex 的窗口内嵌。ADR 的表全部有结论后改状态。helper 的解析和订阅、只读的桌面 Chat、等待信号和提示框内嵌、发送（DESIGN §9.20，protocol §6.14、§6.15）已落地，只有 Claude；接下来是 Codex。发送只在 `idle` 时（S11：运行中发的回车会被刚出现的权限框接走）。提示框的定位只照 Claude 2.1.319 的屏幕写，agent 升级后要拿真实屏幕回归（夹具在 `internal/helper/testdata/chat/prompt/`）；模型选择（ADR-0024）认的确认框和命令输出也是，升级后重跑 S12；附件（ADR-0025）的路径单独粘贴才成图片也是，升级后重跑 S13。附件只在 Linux 上测过，Windows 上的剪贴板文件、拖放和缩略图还没上真机。第一版的取舍：`/rewind` 产生的分支两支都显示；不跨条选择，每条有复制按钮；重启后没开着 Chat 的会话，要等下一个 hook 才有入口（只有开着的才记在 `state.json`）。已知限制：别的程序占着剪贴板时，复制会让窗口卡住最多 1 秒，mygo 在主线程上重试（见 `cmd/phroura/platform.go` 的 `WriteClipboard`），Chat 的代码块复制和"复制为 Markdown"走的也是这条路，要改 mygo。
 - **Chat 的回合折叠和整窗缩放的余项**（ADR-0026）：Windows 真机上验收了折叠和缩放的手感，没专门测的：缩放下的网页预览（WebView 拿到的是缩放后的盒子，网页自己缩不缩放）、Chat 里嵌入的提示框的位置、50 段的长回合的帧耗时。Ctrl+滚轮只在终端上缩放（插件的 `OnZoom`），别处还不行。测过、或 Ctrl+滚轮在整窗生效后删。
-- **以结果为中心的委派**（ADR-0027）：全部没开始。阶段 0（重写 reference skill、长期规则搬进预设）不写代码；阶段 1 的 skill 定稿前要过 W1（后台唤醒和输入框草稿）、W2（后台等待进程跨压缩能活多久），默认值定下前要过 F1（真实预设守不守 STATUS 约定）、G1（facts 的准确和耗时）；阶段 2 的原地重启要过 R1、R2；阶段 3 的 `stop` 要过 S-stop，并且等用户真的开始打断。各 spike 的通过标准写在 ADR 里，结论写进 `spikes/15-delegation/README.md`。
+- **以结果为中心的委派**（ADR-0027）：阶段 1 已落地（核心包、`delegate`/`send`/`await`/`show`、`close <名字>`、facts、check、认领和租约、续接卡片、左栏和总览的结论、父会话的"没取走"标记、reference skill），只在 Linux 上跑到第 3 级（单元、无窗口界面、本机 tmux）。剩下：
+  - **spike**：W2（后台等待进程跨压缩能活多久；不通过就在 skill 写明压缩后重新 `await`）；W1、G1 已通过，F1 按用户决定不单独做；阶段 2 的原地重启要过 R1、R2，阶段 3 的 `stop` 要过 S-stop，并且等用户真的开始打断。通过标准在 ADR，结论写进 `spikes/15-delegation/README.md`。
+  - **真机**：Windows 上的续接卡片、总览卡片和父会话标记没上第 4 级；用户的 `impl`、`audit` 各跑一轮真实循环（第 5 级），顺带核对回复守不守 STATUS 约定（代替 F1）；阶段 0 的正式预设（`system`、自动关闭）还没改。
+  - **serve 的 git 配置视图**：facts 只中和采集开始时已配置的过滤器，采集途中改配置会和枚举竞争（protocol §6.12 的已知限制）。和 serve 其余的 git 调用一起，换成受控的配置视图（只读系统、全局、仓库三层里白名单的键）算完。
+  - **沙箱里的 check**：沙箱里的 agent 要在沙箱外运行 `delegate`、`send`，批准时看不到简报里的 check，它们也就在沙箱外运行（protocol 附录 C）。改成只在沙箱里跑得了的 `await` 里跑 check，或者把 check 写进批准能看到的地方，算完。
+  - **没取走的标记随会话消失**：父会话那一行的标记来自子会话的快照，自动关闭（ADR-0018）关掉子会话后就没了，只剩 `show` 的名册和下一次回执里的名册。要 serve 另列已关闭的委派才算完。
 
 ## 骨架
 

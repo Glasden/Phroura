@@ -170,6 +170,11 @@ func sessionCardWord(t *theme.Tokens, msgs locales.Messages, s Session, o Sessio
 	case o.NoSlot:
 		return msgs.SessionWordNoSlot(), t.Color.TextMuted
 	}
+	// A delegation says how its round came out (ADR-0027), unless a request of
+	// Phroura's own waits on it.
+	if word := sessionVerdictWord(msgs, s.Verdict); word != "" && s.State != SessionPending {
+		return word, sessionVerdictTone(t, s.Verdict)
+	}
 	switch s.State {
 	case SessionRunning:
 		return msgs.SessionWordRunning(), t.Color.TextSecondary
@@ -198,6 +203,20 @@ func sessionCardDetail(msgs locales.Messages, s Session, o SessionCardOptions) s
 	if o.Ended || o.NoSlot {
 		return ""
 	}
+	detail := sessionCardState(msgs, s)
+	// A delegation's round comes first: which of its rounds the word is about.
+	if s.Round > 0 {
+		round := msgs.DelegationRound(s.Round)
+		if detail == "" {
+			return round
+		}
+		return round + " · " + detail
+	}
+	return detail
+}
+
+// sessionCardState is the state's text after the word, as on the row's tooltip.
+func sessionCardState(msgs locales.Messages, s Session) string {
 	if note := sessionNote(msgs, s.Note); note != "" {
 		return note
 	}

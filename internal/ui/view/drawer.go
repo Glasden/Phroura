@@ -680,7 +680,7 @@ func activityTitle(tx locales.Messages, a Activity) string {
 	case ActDecided:
 		action := ""
 		if a.Request != nil {
-			action = confirmAction(tx, a.Request.Method)
+			action = confirmTitle(tx, a.Request)
 		}
 		return outcomeTitle(tx, decidedOutcome(a), action)
 	}
@@ -797,7 +797,7 @@ func requestLine(tx locales.Messages, r *Request) (head, summary string) {
 		}
 		return tx.CardCopyTitle(), tx.CardCopyChars(r.Copy.Count)
 	case r.Confirm != nil:
-		return tx.CardConfirmTitle(), confirmAction(tx, r.Confirm.Method) + " " + targetText(tx, r.Confirm)
+		return tx.CardConfirmTitle(), confirmTitle(tx, r.Confirm) + " " + targetText(tx, r.Confirm)
 	}
 	return tx.CardConfirmTitle(), ""
 }

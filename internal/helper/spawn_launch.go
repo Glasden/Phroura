@@ -188,14 +188,21 @@ func (s *serveState) launchSpawn(ctx context.Context, p proto.AgentLaunchParams)
 	if e != nil {
 		return nil, e
 	}
+	if !proto.ValidSpawnID(p.ID) {
+		return nil, proto.Errorf(proto.CodeInvalidParams, "invalid spawn id")
+	}
+	// A delegation's next round: what it replaces is closed first and not
+	// brought back by a later failure (§6.12 step 1).
+	if p.Replace != nil {
+		if e = s.replaceSpawn(ctx, *p.Replace); e != nil {
+			return nil, e
+		}
+	}
 	base, e := spawnBase(s.cli.env, true)
 	if e != nil {
 		return nil, proto.Errorf(proto.CodeInternalError, "spawn directory could not be created")
 	}
 	defer base.Close()
-	if !proto.ValidSpawnID(p.ID) {
-		return nil, proto.Errorf(proto.CodeInvalidParams, "invalid spawn id")
-	}
 	if e = base.Mkdir(p.ID, 0700); e != nil {
 		return nil, proto.Errorf(proto.CodeInternalError, "spawn directory could not be created")
 	}
@@ -219,6 +226,14 @@ func (s *serveState) launchSpawn(ctx context.Context, p proto.AgentLaunchParams)
 	if p.System != "" {
 		if e = spawnAtomic(dir, proto.SpawnSystemFile, []byte(p.System)); e != nil {
 			return nil, proto.Errorf(proto.CodeInternalError, "system prompt could not be written")
+		}
+	}
+	// The facts' starting point, before the child can change anything; written
+	// with its reason when git cannot tell (§6.12).
+	if p.Round > 0 {
+		snapshot := delegationGit(s.cli.env).Snapshot(ctx, p.CWD, s.cli.env.now())
+		if e = spawnWriteJSON(dir, proto.SpawnBaseFile, snapshot); e != nil {
+			return nil, proto.Errorf(proto.CodeInternalError, "facts could not be written")
 		}
 	}
 	location, e := spawnPath(s.cli.env, p.ID)
@@ -264,7 +279,8 @@ func (s *serveState) launchSpawn(ctx context.Context, p proto.AgentLaunchParams)
 		return nil, proto.Errorf(proto.CodeInternalError, "spawn identity is invalid")
 	}
 	created := time.Unix(seconds, 0).UTC().Format(time.RFC3339)
-	meta := proto.SpawnMeta{ID: p.ID, Kind: p.Kind, Preset: p.Preset, Mode: p.Mode, Parent: p.Parent, ParentSocket: p.ParentSocket, Resume: p.Resume, Name: p.Name, Session: p.Session, TmuxID: tmuxID, Socket: first[3], Created: created, CWD: p.CWD, ServerPid: serverPid, ServerStart: spawnServerStart(s.cli.env, serverPid)}
+	meta := proto.SpawnMeta{ID: p.ID, Kind: p.Kind, Preset: p.Preset, Mode: p.Mode, Parent: p.Parent, ParentSocket: p.ParentSocket, Resume: p.Resume, Name: p.Name, Session: p.Session, TmuxID: tmuxID, Socket: first[3], Created: created, CWD: p.CWD, ServerPid: serverPid, ServerStart: spawnServerStart(s.cli.env, serverPid),
+		Round: p.Round, Prev: p.Prev, MsgKey: p.MsgKey, Writes: p.Writes, Checks: p.Checks, PresetFp: p.PresetFp, Model: p.Model, Effort: p.Effort}
 	if e = spawnWriteJSON(dir, proto.SpawnMetaFile, meta); e != nil {
 		return nil, proto.Errorf(proto.CodeInternalError, "spawn metadata could not be written")
 	}

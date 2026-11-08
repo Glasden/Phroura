@@ -247,6 +247,7 @@ func (s *serveState) spawnSnapshot(ctx context.Context) (proto.TmuxSnapshot, err
 		if err != nil {
 			delete(s.spawnKnown, meta.ID)
 			delete(s.spawnProbes, meta.ID)
+			s.forgetDelegation(meta.ID)
 			continue
 		}
 		r := spawnEvaluate(s.cli.env, dir, meta, s.spawnProbes[meta.ID])
@@ -268,19 +269,29 @@ func (s *serveState) spawnSnapshot(ctx context.Context) (proto.TmuxSnapshot, err
 				_ = spawnAppend(dir, proto.SpawnEvent{At: s.cli.env.now().UTC().Format(time.RFC3339Nano), Via: proto.SpawnViaServe, Event: proto.SpawnEventState, State: processState, Reason: processReason})
 			}
 		}
-		dir.Close()
 		open := false
 		for i := range snap.Sessions {
 			session := &snap.Sessions[i]
 			if session.Spawn != nil && session.Spawn.ID == meta.ID && session.ID == meta.TmuxID && session.Created == meta.Created && snap.Socket == meta.Socket {
 				session.Spawn.State = r.State
 				session.Spawn.Reason = r.Reason
+				if meta.Round > 0 {
+					s.annotateDelegation(dir, meta, session.Spawn)
+				}
 				open = true
 			}
 		}
+		if !open && !proto.SpawnRunning(r.State) && meta.Round > 0 {
+			// The session is gone before a poll saw the round settle: take
+			// the end snapshot now, or only a late CLI would (§6.12).
+			var gone proto.TmuxSpawn
+			s.annotateDelegation(dir, meta, &gone)
+		}
+		dir.Close()
 		if !open && !proto.SpawnRunning(r.State) {
 			delete(s.spawnKnown, meta.ID)
 			delete(s.spawnProbes, meta.ID)
+			s.forgetDelegation(meta.ID)
 		}
 	}
 	return snap, nil

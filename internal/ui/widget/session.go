@@ -81,6 +81,91 @@ type Session struct {
 	// Note is what Phroura knows of a child that its marker cannot say. The
 	// tooltip says it in place of Status.
 	Note SessionNote
+	// Round is a delegated child's round (ADR-0027), 0 for any other session,
+	// and Verdict its round's outcome. The tooltip says both, an overview card
+	// the verdict in place of the state's word; the marker stays the state's.
+	Round   int
+	Verdict SessionVerdict
+	// Unclaimed counts the delegations under a parent's session whose result
+	// ended a minute ago or more with neither the parent agent reading it nor
+	// anything waiting for it: its wake-up may be lost. A dot shows it, as it
+	// does Updated, until the parent agent picks the results up.
+	Unclaimed int
+}
+
+// SessionVerdict is a delegation's verdict (protocol §7.8), as Phroura says it.
+// The sub-agent's claims show as its own: what checks found is said apart.
+type SessionVerdict uint8
+
+const (
+	SessionVerdictNone SessionVerdict = iota
+	SessionVerdictWorking
+	SessionVerdictNeedsUser
+	SessionVerdictDone
+	SessionVerdictClaimed
+	SessionVerdictUnmet
+	SessionVerdictPartial
+	SessionVerdictQuestion
+	SessionVerdictFailed
+	SessionVerdictNoReport
+	SessionVerdictNoReply
+	SessionVerdictInterrupted
+	SessionVerdictCrashed
+	SessionVerdictClosed
+)
+
+// sessionVerdictWord is v in a word, "" for none.
+func sessionVerdictWord(msgs locales.Messages, v SessionVerdict) string {
+	switch v {
+	case SessionVerdictWorking:
+		return msgs.SessionWordRunning()
+	case SessionVerdictNeedsUser:
+		return msgs.SessionWordNeedsYou()
+	case SessionVerdictDone:
+		return msgs.SessionVerdictDone()
+	case SessionVerdictClaimed:
+		return msgs.SessionVerdictClaimed()
+	case SessionVerdictUnmet:
+		return msgs.SessionVerdictUnmet()
+	case SessionVerdictPartial:
+		return msgs.SessionVerdictPartial()
+	case SessionVerdictQuestion:
+		return msgs.SessionVerdictQuestion()
+	case SessionVerdictFailed:
+		return msgs.SessionVerdictFailed()
+	case SessionVerdictNoReport:
+		return msgs.SessionVerdictNoReport()
+	case SessionVerdictNoReply:
+		return msgs.SessionVerdictNoReply()
+	case SessionVerdictInterrupted:
+		return msgs.SessionVerdictInterrupted()
+	case SessionVerdictCrashed:
+		return msgs.SessionWordError()
+	case SessionVerdictClosed:
+		return msgs.SessionVerdictClosed()
+	}
+	return ""
+}
+
+// sessionVerdictTone is the color of v's word. Only needing the user has the
+// accent (DESIGN §5.3); passing checks are a success, a failed one warns, a
+// crash is an error, and what the sub-agent claims reads as plain text.
+func sessionVerdictTone(t *theme.Tokens, v SessionVerdict) ui.Color {
+	switch v {
+	case SessionVerdictNeedsUser:
+		return t.Color.AccentInk
+	case SessionVerdictDone:
+		return t.Color.Success
+	case SessionVerdictUnmet:
+		return t.Color.Warning
+	case SessionVerdictCrashed:
+		return t.Color.Danger
+	case SessionVerdictClaimed, SessionVerdictPartial, SessionVerdictQuestion, SessionVerdictFailed, SessionVerdictNoReport:
+		return t.Color.Text
+	case SessionVerdictClosed:
+		return t.Color.TextMuted
+	}
+	return t.Color.TextSecondary
 }
 
 // SessionNote is a Session's Note.
@@ -259,7 +344,7 @@ func sessionMarker(s Session) marker {
 	case SessionResumable:
 		return markNone
 	}
-	if s.Updated || s.Unread > 0 {
+	if s.Updated || s.Unread > 0 || s.Unclaimed > 0 {
 		return markUpdated
 	}
 	return markNone
@@ -335,8 +420,18 @@ func sessionTip(msgs locales.Messages, s Session, now time.Time) string {
 		}
 		lines = append(lines, status)
 	}
+	if s.Round > 0 {
+		round := msgs.DelegationRound(s.Round)
+		if word := sessionVerdictWord(msgs, s.Verdict); word != "" {
+			round = msgs.SessionDelegation(s.Round, word)
+		}
+		lines = append(lines, round)
+	}
 	if s.Unread > 0 {
 		lines = append(lines, msgs.SessionUnread(s.Unread))
+	}
+	if s.Unclaimed > 0 {
+		lines = append(lines, msgs.SessionUnclaimed(s.Unclaimed))
 	}
 	if s.External {
 		lines = append(lines, msgs.SessionExternal())

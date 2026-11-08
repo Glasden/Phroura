@@ -21,6 +21,12 @@ type SpawnPreset struct {
 	Level                                          Level
 	System, SystemPayload                          string
 	NoSplit                                        bool
+	// Fp fingerprints what the preset compiles to; Model and Effort are what
+	// it says (§5.5). A delegation's next round reports their changes.
+	Fp, Model, Effort string
+	// DelegateCommand and DelegateResume are what a delegation runs instead,
+	// with the question dialog turned off (ADR-0027); empty means the same.
+	DelegateCommand, DelegateResume string
 }
 
 // SpawnSettings is what the user set for sub-agents (ADR-0018), published whole.
@@ -58,6 +64,17 @@ type SpawnRow struct {
 	Others                                                           []string
 	Level                                                            Level
 	SameRepo                                                         bool
+	// A delegation's round (ADR-0027). PrevSession is the session the card says
+	// closes first; RecentInput that the user typed in it lately, which raises
+	// the level (§5.3).
+	Round          int
+	PrevSession    string
+	RecentInput    bool
+	Writes, Checks []string
+	Prev, MsgKey   string              `json:"-"`
+	Replace        *proto.SpawnReplace `json:"-"`
+	Fp, Model      string              `json:"-"`
+	Effort         string              `json:"-"`
 }
 
 // Spawner bridges local settings and channel B. Settings and SessionName are
@@ -70,7 +87,14 @@ type Spawner interface {
 	SessionName(cwd string, taken func(string) bool) string
 	CheckCwd(context.Context, proto.AgentCheckCwdParams) (proto.AgentCheckCwdResult, error)
 	Launch(context.Context, proto.AgentLaunchParams) (proto.AgentLaunchResult, error)
+	// LastInput is when the user last typed into the session's terminal or sent
+	// from its Chat; zero when never. Memory-only, like Settings.
+	LastInput(session string) time.Time
 }
+
+// spawnInputFloor is how recent the user's input in a delegation's previous
+// session makes its next round need a card (§5.3): someone may be taking over.
+const spawnInputFloor = 120 * time.Second
 
 // spawnReserveTTL is how long a started child may take to show in a snapshot.
 // Past it the child is taken as gone: closed before any snapshot saw it, or
@@ -188,14 +212,14 @@ func sameSpawnParent(a, b spawnParent) bool {
 	return a.ID == b.ID && a.Created == b.Created && a.Socket == b.Socket
 }
 
-func (s *SpawnState) limitLocked(n int, now time.Time, maxRunning int) error {
+func (s *SpawnState) limitLocked(n int, now time.Time, maxRunning int, replacing map[string]bool) error {
 	if maxRunning <= 0 || maxRunning > proto.MaxSpawnRunning {
 		maxRunning = proto.MaxSpawnRunning
 	}
 	s.pruneLocked(now)
 	alive, running := len(s.reserved), len(s.reserved)
 	for _, ts := range s.snapshot.Sessions {
-		if ts.Spawn != nil {
+		if ts.Spawn != nil && !replacing[ts.Spawn.ID] {
 			alive++
 			if proto.SpawnRunning(ts.Spawn.State) {
 				running++
@@ -235,10 +259,10 @@ func (s *SpawnState) limitLocked(n int, now time.Time, maxRunning int) error {
 	}
 	return e
 }
-func (s *SpawnState) namesLocked(parent spawnParent) map[string]bool {
+func (s *SpawnState) namesLocked(parent spawnParent, replacing map[string]bool) map[string]bool {
 	names := map[string]bool{}
 	for _, ts := range s.snapshot.Sessions {
-		if ts.Spawn != nil && ts.Spawn.Parent == parent.ID {
+		if ts.Spawn != nil && ts.Spawn.Parent == parent.ID && !replacing[ts.Spawn.ID] {
 			names[ts.Spawn.Name] = true
 		}
 	}
@@ -249,10 +273,42 @@ func (s *SpawnState) namesLocked(parent spawnParent) map[string]bool {
 	}
 	return names
 }
+
+// spawnReplacing is the previous rounds a batch continues (§5.5): their
+// sessions close first, so neither their names nor their places count.
+func spawnReplacing(rows []SpawnRow) map[string]bool {
+	replacing := map[string]bool{}
+	for _, row := range rows {
+		if row.Prev != "" {
+			replacing[row.Prev] = true
+		}
+	}
+	return replacing
+}
+
+// previous finds a delegation's previous round in the snapshot (§5.5): nil when
+// it is gone, an error when it is not the caller's child of that name.
+func (s *SpawnState) previous(parent spawnParent, prev, name string) (*proto.TmuxSession, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.snapshot.Sessions {
+		ts := &s.snapshot.Sessions[i]
+		if ts.Spawn == nil || ts.Spawn.ID != prev {
+			continue
+		}
+		if ts.Spawn.Parent != parent.ID || ts.Spawn.Name != name || !proto.ValidTmuxSessionID(ts.ID) || ts.Created == "" {
+			return nil, proto.Errorf(proto.CodeInvalidParams, "prev is not this caller's delegation of that name")
+		}
+		session := *ts
+		return &session, nil
+	}
+	return nil, nil
+}
 func (s *SpawnState) prepareNames(parent spawnParent, rows []SpawnRow, maxRunning int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	names := s.namesLocked(parent)
+	replacing := spawnReplacing(rows)
+	names := s.namesLocked(parent, replacing)
 	// Reserve explicit names within the batch before choosing defaults.
 	for _, row := range rows {
 		if row.Name == "" {
@@ -276,7 +332,7 @@ func (s *SpawnState) prepareNames(parent spawnParent, rows []SpawnRow, maxRunnin
 			}
 		}
 	}
-	return s.limitLocked(len(rows), time.Now(), maxRunning)
+	return s.limitLocked(len(rows), time.Now(), maxRunning, replacing)
 }
 
 // reserve claims the rows' places. sameDir is for a run no card approved, whose
@@ -291,10 +347,11 @@ func (s *SpawnState) reserve(parent spawnParent, owner *proto.SessionInfo, rows 
 	if err != nil {
 		return nil, err
 	}
-	if err := s.limitLocked(len(rows), time.Now(), maxRunning); err != nil {
+	replacing := spawnReplacing(rows)
+	if err := s.limitLocked(len(rows), time.Now(), maxRunning, replacing); err != nil {
 		return nil, err
 	}
-	names := s.namesLocked(parent)
+	names := s.namesLocked(parent, replacing)
 	taken := map[string]bool{}
 	for _, ts := range s.snapshot.Sessions {
 		taken[ts.Name] = true
@@ -313,7 +370,11 @@ func (s *SpawnState) reserve(parent spawnParent, owner *proto.SessionInfo, rows 
 
 		params[i] = proto.AgentLaunchParams{ID: ids[i], Session: session, CWD: row.CWD, Kind: row.Kind, Preset: row.Preset,
 			Mode: row.Mode, Input: row.Command, Prompt: row.Prompt, System: row.SystemPayload, Parent: parent.ID, ParentSocket: parent.Socket,
-			ParentName: current.Name, Resume: row.Resume, Name: row.Name}
+			ParentName: current.Name, Resume: row.Resume, Name: row.Name,
+			Round: row.Round, Prev: row.Prev, MsgKey: row.MsgKey, Writes: row.Writes, Checks: row.Checks}
+		if row.Round > 0 {
+			params[i].PresetFp, params[i].Model, params[i].Effort, params[i].Replace = row.Fp, row.Model, row.Effort, row.Replace
+		}
 		if err := params[i].Validate(); err != nil {
 			return nil, err
 		}
@@ -362,9 +423,10 @@ func spawnRouteHolds(auto bool, approved, current *proto.SessionInfo, checked, r
 
 // spawnLevelsNow is rows with the levels their presets have now; one whose preset
 // is gone can no longer run.
-func spawnLevelsNow(rows []SpawnRow, presets []SpawnPreset) []SpawnRow {
+func spawnLevelsNow(rows []SpawnRow, presets []SpawnPreset, lastInput func(string) time.Time) []SpawnRow {
 	now := slices.Clone(rows)
 	for i := range now {
+		now[i].RecentInput = spawnRecentInput(now[i].PrevSession, lastInput)
 		now[i].Level = Disabled
 		for _, preset := range presets {
 			if preset.Kind == now[i].Kind && preset.Name == now[i].Preset {
@@ -374,6 +436,16 @@ func spawnLevelsNow(rows []SpawnRow, presets []SpawnPreset) []SpawnRow {
 		}
 	}
 	return now
+}
+
+// spawnRecentInput reports whether the user typed into session within
+// spawnInputFloor (§5.3).
+func spawnRecentInput(session string, lastInput func(string) time.Time) bool {
+	if session == "" {
+		return false
+	}
+	at := lastInput(session)
+	return !at.IsZero() && time.Since(at) < spawnInputFloor
 }
 
 // spawnError retains stable codes but never the server's arbitrary error text:
@@ -399,7 +471,8 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 	}
 	a := s.a
 	for _, c := range p.Children {
-		if a.containsToken(c.Prompt) || a.containsToken(c.CWD) || a.containsToken(c.Name) || a.containsToken(c.Resume) {
+		if a.containsToken(c.Prompt) || a.containsToken(c.CWD) || a.containsToken(c.Name) || a.containsToken(c.Resume) ||
+			slices.ContainsFunc(c.Writes, a.containsToken) || slices.ContainsFunc(c.Checks, a.containsToken) {
 			return nil, summary, proto.Errorf(proto.CodeInvalidParams, "spawn parameters contain protected channel data")
 		}
 	}
@@ -427,7 +500,8 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 		}
 		// The card redacts what it shows, and what runs is not redacted: refused, so
 		// that the two stay the same.
-		if a.containsToken(preset.Command) || a.containsToken(preset.Resume) || a.containsToken(preset.System) {
+		if a.containsToken(preset.Command) || a.containsToken(preset.Resume) || a.containsToken(preset.System) ||
+			a.containsToken(preset.DelegateCommand) || a.containsToken(preset.DelegateResume) {
 			return nil, summary, proto.Errorf(proto.CodeInvalidParams, "spawn preset contains protected channel data")
 		}
 		// tui mode tells turns through the agent's hooks; exec needs none (ADR-0016).
@@ -436,17 +510,32 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 				return nil, summary, proto.Errorf(proto.CodeUnsupported, "this agent cannot run in tui mode; use a preset with mode exec")
 			}
 		}
-		command := preset.Command
+		command, resume := preset.Command, preset.Resume
+		if c.Round > 0 && preset.DelegateCommand != "" {
+			command, resume = preset.DelegateCommand, preset.DelegateResume
+		}
 		if c.Resume != "" {
-			if preset.Resume == "" || !proto.ValidAgentSessionID(c.Resume) {
+			if resume == "" || !proto.ValidAgentSessionID(c.Resume) {
 				return nil, summary, proto.Errorf(proto.CodeInvalidParams, "preset cannot resume this conversation")
 			}
-			command = strings.ReplaceAll(preset.Resume, "{id}", c.Resume)
+			command = strings.ReplaceAll(resume, "{id}", c.Resume)
 		}
 		if command == "" || !proto.ValidInputLine(command) {
 			return nil, summary, proto.Errorf(proto.CodeInvalidParams, "preset has no usable command")
 		}
-		rows[i] = SpawnRow{Name: c.Name, Kind: c.Kind, Preset: c.PresetName(), Mode: preset.Mode, Command: command, Resume: c.Resume, Prompt: c.Prompt, Level: preset.Level, System: preset.System, SystemPayload: preset.SystemPayload, NoSplit: preset.NoSplit}
+		rows[i] = SpawnRow{Name: c.Name, Kind: c.Kind, Preset: c.PresetName(), Mode: preset.Mode, Command: command, Resume: c.Resume, Prompt: c.Prompt, Level: preset.Level, System: preset.System, SystemPayload: preset.SystemPayload, NoSplit: preset.NoSplit,
+			Round: c.Round, Prev: c.Prev, MsgKey: c.MsgKey, Writes: slices.Clone(c.Writes), Checks: slices.Clone(c.Checks), Fp: preset.Fp, Model: preset.Model, Effort: preset.Effort}
+		if c.Prev != "" {
+			previous, err := a.opts.SpawnState.previous(parent, c.Prev, c.Name)
+			if err != nil {
+				return nil, summary, err
+			}
+			if previous != nil {
+				rows[i].Replace = &proto.SpawnReplace{TmuxID: previous.ID, Created: previous.Created}
+				rows[i].PrevSession = previous.Name
+				rows[i].RecentInput = spawnRecentInput(previous.Name, a.opts.Spawner.LastInput)
+			}
+		}
 	}
 	for i, c := range p.Children {
 		checked, err := a.opts.Spawner.CheckCwd(ctx, proto.AgentCheckCwdParams{CWD: c.CWD, ParentCWD: parent.CWD})
@@ -469,7 +558,11 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 	}
 	for _, row := range rows {
 		hash := sha256.Sum256([]byte(row.Prompt))
-		summary += fmt.Sprintf(" [preset=%s kind=%s cwd=%q prompt_bytes=%d sha256=%x]", row.Preset, row.Kind, row.CWD, len(row.Prompt), hash[:6])
+		summary += fmt.Sprintf(" [preset=%s kind=%s cwd=%q prompt_bytes=%d sha256=%x", row.Preset, row.Kind, row.CWD, len(row.Prompt), hash[:6])
+		if row.Round > 0 {
+			summary += fmt.Sprintf(" delegation=%s round=%d checks=%d", row.Name, row.Round, len(row.Checks))
+		}
+		summary += "]"
 	}
 	cardJSON, _ := json.Marshal(rows)
 	var cardRows []SpawnRow
@@ -508,7 +601,7 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 			a.opts.Policy.mu.Unlock()
 			return nil, spawnOff()
 		}
-		levelsNow := spawnLevelsNow(rows, settingsNow.ForCaller(parent.AgentKind))
+		levelsNow := spawnLevelsNow(rows, settingsNow.ForCaller(parent.AgentKind), a.opts.Spawner.LastInput)
 		switch level := EffectiveLevel(proto.MethodAgentSpawn, Situation{Spawn: levelsNow, SpawnRouteValid: true}, a.opts.Policy.levels[proto.MethodAgentSpawn]); {
 		case level == Disabled:
 			a.opts.Policy.mu.Unlock()
@@ -526,7 +619,7 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 		if err != nil {
 			return nil, err
 		}
-		out := proto.AgentSpawnResult{Children: make([]proto.SpawnedChild, 0, len(params))}
+		out := proto.AgentSpawnResult{Children: make([]proto.SpawnedChild, 0, len(params)), Wait: proto.CoordinatorWaitOf(parent.AgentKind)}
 		for i, p := range params {
 			outcome.Parent, outcome.ParentName = p.Parent, p.ParentName
 			_, err := a.opts.Spawner.Launch(ctx, p)
@@ -542,6 +635,7 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 			} else {
 				a.opts.SpawnState.started(p.ID)
 				child.ID, child.Session, child.Mode = p.ID, p.Session, p.Mode
+				child.PresetFp, child.Model, child.Effort = rows[i].Fp, rows[i].Model, rows[i].Effort
 				outcome.Started = append(outcome.Started, p.Name)
 				if !rows[i].NoSplit {
 					outcome.Children = append(outcome.Children, child)

@@ -96,8 +96,12 @@ type serveState struct {
 	spawnProbes    map[string]spawnProbe
 	spawnKnown     map[string]proto.SpawnMeta
 	spawnLoaded    bool
-	searchMu       sync.Mutex
-	searches       map[string]tmuxSearchCache
+	// Rounds of delegations once settled, and those whose end.json is being
+	// written (ADR-0027); under spawnMu.
+	delegations      map[string]delegationRound
+	delegationEnding map[string]bool
+	searchMu         sync.Mutex
+	searches         map[string]tmuxSearchCache
 }
 
 func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error) {

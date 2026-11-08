@@ -675,7 +675,10 @@ func (a *App) prepareTerminal(c *connection, name, id string, reconnect bool) fu
 			OnZoom:   a.zoomWindow,
 			OnPaste:  func(d transfer.Data) bool { return a.terminalPaste(tab, d) },
 			OnSearch: func(s terminal.SearchStatus) { a.terminalSearchStatus(tab, s) },
-			OnKey:    func(mods ui.Modifiers, key ui.Key) bool { return a.terminalSearchKey(tab, mods, key) },
+			OnKey: func(mods ui.Modifiers, key ui.Key) bool {
+				a.noteInput(a.tabName(tab))
+				return a.terminalSearchKey(tab, mods, key)
+			},
 			OnExit: func(_ int) {
 				a.terminalExited(c, tab)
 			},
