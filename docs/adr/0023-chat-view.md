@@ -52,7 +52,7 @@ ADR-0016 列了按键注入的两个风险，Chat 的发送都要面对：批准
 
 **显示用 `ui.List` 加 `ui/markdown`，不用 WebView。**
 
-- 工具调用和思考默认折叠成一行。工具输出用 `ui.Text`，不走 Markdown。
+- 工具调用和思考默认折叠成一行。工具输出用 `ui.Text`，不走 Markdown。（折叠的方式由 ADR-0026 取代：按回合和段两层折叠。）
 - 大回复按顶层块拆成多行。第一版可以不做，超过多少要拆没有测。
 - 过滤噪声（`<local-command-stdout>` 这类包装），只影响显示。可以移植 Orca 的 `native-chat-noise.ts` 和 `src/shared/native-chat/transcript/`（MIT，快照 v1.4.251 a162e08），保留许可声明。React 渲染层不搬。
 
