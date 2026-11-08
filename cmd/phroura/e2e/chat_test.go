@@ -106,8 +106,15 @@ func TestChat(t *testing.T) {
 	srv.chatAppend(file, chatLines(t, 300, 1))
 	w.chatShows("answer 300")
 
-	// A tool's line opens to its output, which came in a row of its own.
-	w.Click(drive.ByLabel("Bash echo 300").Role("button"))
+	// A tool's line opens to its output, which came in a row of its own. It is in the
+	// line of the segment the agent is at, which says so, in the running turn's work,
+	// open (ADR-0026).
+	segment := drive.ByLabel(tx.ChatDoingRun() + " · echo 300").Role("disclosure")
+	w.Shown("the segment's line", segment)
+	w.Click(segment)
+	call := drive.ByLabel(tx.ChatItemRun() + " · echo 300").Role("disclosure")
+	w.Shown("the tool's line", call)
+	w.Click(call)
 	w.chatShows("output 300")
 	w.snap("chat-2-open")
 

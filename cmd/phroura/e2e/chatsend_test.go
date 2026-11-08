@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"phroura/internal/drive"
 )
@@ -72,7 +73,8 @@ func TestChatSend(t *testing.T) {
 	srv.chatSetup()
 	w.Close()
 	w = r.start("-host", *testHost)
-	w.connected()
+	// Channel A too: a hook before it listens reaches no one, and goes quietly.
+	w.ready(0, session)
 
 	file := srv.chatRecord()
 	srv.must("rm -rf " + shellQuote(file[:strings.LastIndex(file, "/")]))
@@ -136,7 +138,9 @@ func TestChatSend(t *testing.T) {
 	})
 	w.FocusOn("the box after sending", box)
 
-	// Running: the interrupt is Esc.
+	// Running: the interrupt is Esc. The button turned under the pointer as the turn
+	// began, and takes a click once it has been there as long as a prompt waits.
+	time.Sleep(chatPromptArmed)
 	w.Click(drive.ByLabel(tx.ChatInterrupt()).Role("button"))
 	srv.until("Esc at the agent", func() bool { return srv.chatRead(dir+"/key") == "\x1b" })
 	w.Gone("the interrupt", drive.ByLabel(tx.ChatInterrupt()).Role("button"))

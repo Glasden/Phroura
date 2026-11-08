@@ -116,7 +116,8 @@ func TestChatPrompt(t *testing.T) {
 	answer = srv.chatPrompt(session, file)
 	w.Shown("the second prompt", drive.ByLabel(tx.ChatPromptEnter()))
 	time.Sleep(chatPromptArmed)
-	w.Click(drive.ByLabel(tx.ChatPromptEnter()))
+	// The rows, not their tooltip: the pointer left on them by the wheel shows it.
+	w.Click(drive.ByLabel(tx.ChatPromptEnter()).Role("group"))
 	w.FocusOn("the prompt's terminal by a click", isTerm(session))
 	w.Key("Escape")
 	srv.until("Esc at the agent", func() bool {
