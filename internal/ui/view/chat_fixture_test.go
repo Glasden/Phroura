@@ -63,7 +63,8 @@ func chatFixtureRows(l lang) []proto.ChatRow {
 // chatModel is the main window with its first session showing its Chat.
 func chatModel(t testing.TB, l lang, now time.Time) *Model {
 	m := mainModel(t, l, now, false)
-	p := &ChatPane{Available: true, On: true, Agent: proto.AgentClaude, Phase: ChatLive, Activity: now.Add(-12 * time.Second)}
+	// Running, as mainModel's session is, and nothing else in the way: what the app says.
+	p := &ChatPane{Available: true, On: true, Agent: proto.AgentClaude, Phase: ChatLive, Activity: now.Add(-12 * time.Second), Send: ChatSendRunning}
 	p.Reset(chatFixtureRows(l))
 	m.Chats = map[string]*ChatPane{m.Shown: p}
 	return m
@@ -132,16 +133,17 @@ var chatScreens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.ChatGoneTitle(), tx.ChatBackToTerminal()} }},
-	// Two messages sent as the agent ran, the oldest of which the bar shows: the agent
-	// reads them as its turn goes on, and only then does the record hold them.
-	{name: "main-chat-queued", w: 1440, h: 900,
+	// Written as the agent runs: it goes as the turn ends, which the bar says, and the
+	// interrupt is there.
+	{name: "main-chat-running", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := chatModel(t, l, now)
-			m.Chats[m.Shown].Queued = []string{l.s("顺便把\n空的筛选条件也处理一下", "And handle\nthe empty filter too"), "?"}
 			m.Chats[m.Shown].Draft = l.s("改完跑一遍 e2e", "Run the e2e once it's done")
 			return m
 		},
-		want: func(tx locales.Messages) []string { return []string{tx.ChatSend(), tx.ChatInterrupt()} }},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.ChatSendRunning(), tx.ChatSend(), tx.ChatInterrupt()}
+		}},
 	// An older setup on the server: read only, the way to update beside it.
 	{name: "main-chat-setup", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {

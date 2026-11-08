@@ -144,8 +144,8 @@ func TestChatSendPastesThenEnter(t *testing.T) {
 	}
 	paste := "\x1b[200~run the tests\nand tell me\x1b[201~"
 	until(t, h.p.drain, func() bool { return len(ct.input()) >= len(paste) })
-	if ct.input() != paste || pane.Draft != "" || len(pane.Queued) != 0 {
-		t.Fatalf("input %q, draft %q, queued %q", ct.input(), pane.Draft, pane.Queued)
+	if ct.input() != paste || pane.Draft != "" {
+		t.Fatalf("input %q, draft %q", ct.input(), pane.Draft)
 	}
 	// Till Enter goes, another send waits: it would paste into this one.
 	if !pane.Sending {
@@ -193,6 +193,9 @@ func TestChatSendKeptBack(t *testing.T) {
 		asks bool
 	}{
 		{"waiting", func(h *chatHarness) { h.status(proto.StateWaiting) }, view.ChatSendWaiting, false},
+		// A prompt can take keys before its hook reaches the terminal: an Enter sent as the
+		// agent runs can answer one (spikes/11-chat-send).
+		{"running", func(h *chatHarness) { h.status(proto.StateRunning) }, view.ChatSendRunning, false},
 		{"older hooks", func(h *chatHarness) { h.setupReport(proto.SetupOutdated) }, view.ChatSendSetup, false},
 		{"no hooks", func(h *chatHarness) { h.setupReport(proto.SetupMissing) }, view.ChatSendSetup, false},
 		{"not checked", func(h *chatHarness) { h.a.setup = &setupConnection{c: h.c, busy: true} }, view.ChatSendChecking, false},
@@ -271,10 +274,8 @@ func TestChatSendRefusalPasses(t *testing.T) {
 	until(t, h.p.drain, func() bool { return ct.input() != "" })
 }
 
-// TestChatSendChecksAgainAfterTheServer: a hook that came while the server checked keeps
-// the text back: the agent waits, and Enter would answer it.
-func TestChatSendChecksAgainAfterTheServer(t *testing.T) {
-	h, pane, ct := chatSending(t)
+// holdReady has the server's check wait for the returned func.
+func (h *chatHarness) holdReady() (release func()) {
 	hold := make(chan struct{})
 	h.f.mu.Lock()
 	h.f.ready = func(proto.ChatReadyParams) (proto.ChatReadyResult, error) {
@@ -282,75 +283,71 @@ func TestChatSendChecksAgainAfterTheServer(t *testing.T) {
 		return proto.ChatReadyResult{Ready: true}, nil
 	}
 	h.f.mu.Unlock()
-	pane.Draft = "hello"
-	h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: "hello"})
+	return func() { close(hold) }
+}
+
+// TestChatSendChecksAgainAfterTheServer: a hook that came while the server checked keeps
+// the text back: the agent waits, and Enter would answer it, or runs, and can come to a
+// prompt before the terminal knows.
+func TestChatSendChecksAgainAfterTheServer(t *testing.T) {
+	for _, tc := range []struct {
+		state string
+		want  view.ChatSend
+	}{{proto.StateWaiting, view.ChatSendWaiting}, {proto.StateRunning, view.ChatSendRunning}} {
+		t.Run(tc.state, func(t *testing.T) {
+			h, pane, ct := chatSending(t)
+			release := h.holdReady()
+			pane.Draft = "hello"
+			h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: "hello"})
+			until(t, h.p.drain, func() bool { return len(h.f.readyChecks()) == 1 })
+			h.a.AfterFrame()
+			if !pane.Sending {
+				t.Fatal("not on its way")
+			}
+			h.status(tc.state)
+			release()
+			until(t, h.p.drain, func() bool { return !h.a.chats["one"].send.busy })
+			h.a.AfterFrame()
+			if ct.input() != "" || pane.Draft != "hello" || pane.Send != tc.want {
+				t.Fatalf("input %q, draft %q, send %v", ct.input(), pane.Draft, pane.Send)
+			}
+		})
+	}
+}
+
+// TestChatSendHoldsEnterAsATurnBegins: a turn began between the paste and Enter, and can be
+// at a prompt already: Enter stays back, and the Chat says so, as the agent runs too.
+func TestChatSendHoldsEnterAsATurnBegins(t *testing.T) {
+	for _, state := range []string{proto.StateWaiting, proto.StateRunning} {
+		t.Run(state, func(t *testing.T) {
+			h, pane, ct := chatSending(t)
+			h.send(t, pane, "hello")
+			paste := "\x1b[200~hello\x1b[201~"
+			until(t, h.p.drain, func() bool { return ct.input() == paste })
+			h.status(state)
+			h.enter(t)
+			h.status(proto.StateRunning)
+			if ct.input() != paste || pane.Send != view.ChatSendHeld {
+				t.Fatalf("input %q, send %v", ct.input(), pane.Send)
+			}
+		})
+	}
+}
+
+// TestChatInterruptChecksAgainAfterTheServer: the turn ended while the server checked:
+// Esc would reach the agent's box, or a prompt, and doesn't go.
+func TestChatInterruptChecksAgainAfterTheServer(t *testing.T) {
+	h, _, ct := chatSending(t)
+	h.status(proto.StateRunning)
+	release := h.holdReady()
+	h.a.do(view.Action{Kind: view.DoChatInterrupt, Session: "one"})
 	until(t, h.p.drain, func() bool { return len(h.f.readyChecks()) == 1 })
-	h.a.AfterFrame()
-	if !pane.Sending {
-		t.Fatal("not on its way")
-	}
-	h.status(proto.StateWaiting)
-	close(hold)
-	until(t, h.p.drain, func() bool { return !h.a.chats["one"].send.busy })
-	h.a.AfterFrame()
-	if ct.input() != "" || pane.Draft != "hello" || pane.Send != view.ChatSendWaiting {
-		t.Fatalf("input %q, draft %q, send %v", ct.input(), pane.Draft, pane.Send)
-	}
-}
-
-// TestChatSendHoldsEnterAtAPrompt: the agent began to wait between the paste and Enter:
-// Enter stays back, and the Chat says where the text is.
-func TestChatSendHoldsEnterAtAPrompt(t *testing.T) {
-	h, pane, ct := chatSending(t)
-	h.send(t, pane, "hello")
-	paste := "\x1b[200~hello\x1b[201~"
-	until(t, h.p.drain, func() bool { return ct.input() == paste })
-	h.status(proto.StateWaiting)
-	enters := h.enterTimers()
-	if len(enters) != 1 {
-		t.Fatalf("%d Enters", len(enters))
-	}
-	enters[0].stopped = true
-	enters[0].fn()
-	h.p.drain()
-	h.status(proto.StateRunning)
-	if ct.input() != paste || pane.Send != view.ChatSendHeld {
-		t.Fatalf("input %q, send %v", ct.input(), pane.Send)
-	}
-}
-
-// TestChatSendQueued: sent as the agent runs, a message waits for the agent to read it,
-// which its record says as it holds a message of the user's; idle, nothing waits.
-func TestChatSendQueued(t *testing.T) {
-	h, pane, _ := chatSending(t)
-	h.status(proto.StateRunning)
-	h.send(t, pane, "first")
-	h.enter(t)
-	h.send(t, pane, "second")
-	h.enter(t)
-	if !slices.Equal(pane.Queued, []string{"first", "second"}) {
-		t.Fatalf("queued %q", pane.Queued)
-	}
-	id := h.f.subscribes()[0].SubscriptionID
-	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Start: 300, End: 400, Rows: []proto.ChatRow{
-		{Offset: 300, Kind: proto.ChatKindText, Text: "working"}, {Offset: 350, Kind: proto.ChatKindUser, Text: "first, as the agent wrote it"}}})
-	until(t, h.p.drain, func() bool { return len(pane.Queued) == 1 })
-	if pane.Queued[0] != "second" {
-		t.Fatalf("queued %q", pane.Queued)
-	}
 	h.status(proto.StateIdle)
-	if len(pane.Queued) != 0 {
-		t.Fatalf("queued %q while idle", pane.Queued)
+	release()
+	until(t, h.p.drain, func() bool { return !h.a.chats["one"].send.busy })
+	if ct.input() != "" {
+		t.Fatalf("input %q", ct.input())
 	}
-
-	// The record read anew: which of its rows were sent nothing tells, and the count
-	// starts again.
-	h.status(proto.StateRunning)
-	h.send(t, pane, "third")
-	h.enter(t)
-	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Reset: true, File: "1:2", Start: 100, End: 500, Rows: []proto.ChatRow{
-		{Offset: 100, Kind: proto.ChatKindUser, Text: "hello"}, {Offset: 450, Kind: proto.ChatKindUser, Text: "third"}}})
-	until(t, h.p.drain, func() bool { return len(pane.Queued) == 0 })
 }
 
 // TestChatInterrupt: Esc goes to the terminal while the agent runs and only then, as Esc

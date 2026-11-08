@@ -135,7 +135,7 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 		if widget.Button(c, widget.Ghost, tx.ChatBackToTerminal(), widget.Compact()).Shrink(0).Clicked() {
 			m.setChat(name, false)
 		}
-		if running && p.Send == ChatSendReady {
+		if running && p.Send == ChatSendRunning {
 			if widget.Button(c, widget.Secondary, tx.ChatInterrupt(), widget.Icon(icons.Square), widget.Compact()).Shrink(0).Clicked() {
 				m.do(Action{Kind: DoChatInterrupt, Session: name})
 				back()
@@ -173,14 +173,15 @@ func chatState(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name strin
 			word = tx.ChatPromptClick()
 		}
 		say(word, t.Color.TextSecondary)
-	case p.Send != ChatSendReady:
+	case p.Send != ChatSendReady && p.Send != ChatSendRunning:
 		say(chatSendWord(tx, p.Send), t.Color.TextSecondary)
 	case st.State == widget.SessionRunning:
 		widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)
 		word := tx.ChatThinking()
 		switch {
-		case len(p.Queued) > 0:
-			word = tx.ChatQueued(len(p.Queued), chatQueuedLine(p.Queued[0]))
+		case p.Send == ChatSendRunning && strings.TrimSpace(p.Draft) != "":
+			// Only once there is something to send: why it doesn't go yet.
+			word = tx.ChatSendRunning()
 		case !p.Activity.IsZero():
 			since := c.Now().Sub(p.Activity)
 			word = tx.ChatRunning(chatSpan(tx, since))
@@ -190,15 +191,6 @@ func chatState(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name strin
 	default:
 		say(tx.ChatComposerHint(), t.Color.TextMuted)
 	}
-}
-
-// chatQueuedLine is the start of a queued message, on one line.
-func chatQueuedLine(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > 60 {
-		s = string(r[:60]) + "…"
-	}
-	return s
 }
 
 // chatSendWord says what stands in the way of sending.
@@ -222,6 +214,8 @@ func chatSendWord(tx locales.Messages, s ChatSend) string {
 		return tx.ChatSendFailed()
 	case ChatSendHeld:
 		return tx.ChatSendHeld()
+	case ChatSendRunning:
+		return tx.ChatSendRunning()
 	}
 	return tx.ChatWaiting()
 }

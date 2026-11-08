@@ -110,6 +110,12 @@ func chatRun(t *testing.T, edit func(m *Model)) (*ui.Tester, *Model, *[]Action) 
 	return tt, m, actions
 }
 
+// chatIdle has the agent idle, nothing in the way of sending, as the app would say.
+func chatIdle(m *Model) {
+	m.Groups = groups("en", widget.SessionIdle)
+	m.Chats[m.Shown].Send = ChatSendReady
+}
+
 // chatFocusList gives the list the keyboard by a click, as a reader would.
 func chatFocusList(t *testing.T, tt *ui.Tester) {
 	t.Helper()
@@ -837,7 +843,7 @@ func TestChatBoxDoesNotTakeTheKeyboardFromTheWayBack(t *testing.T) {
 // typing while a send is on its way.
 func TestChatBoxSends(t *testing.T) {
 	tx := locales.In("en")
-	tt, m, actions := chatRun(t, func(m *Model) { m.Groups = groups("en", widget.SessionIdle) })
+	tt, m, actions := chatRun(t, chatIdle)
 	p := m.Chats[m.Shown]
 	if !tt.HasText(tx.ChatComposerHint()) {
 		t.Fatalf("texts %q", tt.Texts())
@@ -849,7 +855,7 @@ func TestChatBoxSends(t *testing.T) {
 	if p.Draft != "first\nsecond" || len(chatActed(actions, DoChatSend)) != 0 {
 		t.Fatalf("draft %q, sent %v", p.Draft, chatActed(actions, DoChatSend))
 	}
-	for _, why := range []ChatSend{ChatSendWaiting, ChatSendSetup, ChatSendUnknown, ChatSendEnded, ChatSendOffline, ChatSendChecking, ChatSendHeld} {
+	for _, why := range []ChatSend{ChatSendWaiting, ChatSendSetup, ChatSendUnknown, ChatSendEnded, ChatSendOffline, ChatSendChecking, ChatSendHeld, ChatSendRunning} {
 		p.Send = why
 		tt.Frame()
 		tt.Key(0, ui.KeyEnter)
@@ -901,7 +907,7 @@ func TestChatBoxSends(t *testing.T) {
 // TestChatBoxSendsOnce: a send landed between frames, the box still holds its text till
 // the next: Enter then sends nothing again.
 func TestChatBoxSendsOnce(t *testing.T) {
-	tt, m, actions := chatRun(t, func(m *Model) { m.Groups = groups("en", widget.SessionIdle) })
+	tt, m, actions := chatRun(t, chatIdle)
 	p := m.Chats[m.Shown]
 	tt.Type("hello")
 	tt.Key(0, ui.KeyEnter)
@@ -914,6 +920,40 @@ func TestChatBoxSendsOnce(t *testing.T) {
 	tt.Frame()
 	if got := chatActed(actions, DoChatSend); len(got) != 1 || p.Draft != "" {
 		t.Fatalf("sent %v, draft %q", got, p.Draft)
+	}
+}
+
+// TestChatBoxWaitsForTheTurnsEnd: as the agent runs, what the user writes stays in the
+// box, Enter and the button send nothing, and the bar says when it can go, once there is
+// something to send; idle, it goes.
+func TestChatBoxWaitsForTheTurnsEnd(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions := chatRun(t, nil)
+	if tt.HasText(tx.ChatSendRunning()) || !tt.HasText(tx.ChatRunning(tx.ChatSeconds("12"))) {
+		t.Fatalf("an empty box: %q", tt.Texts())
+	}
+	tt.Type("next")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if err := tt.Click(tx.ChatSend()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	p := m.Chats[m.Shown]
+	if got := chatActed(actions, DoChatSend); len(got) != 0 || p.Draft != "next" {
+		t.Fatalf("sent %v, draft %q", got, p.Draft)
+	}
+	if !tt.HasText(tx.ChatSendRunning()) || !tt.HasText(tx.ChatInterrupt()) {
+		t.Fatalf("running with text: %q", tt.Texts())
+	}
+	chatIdle(m)
+	tt.Frame()
+	if err := tt.Click(tx.ChatSend()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := chatActed(actions, DoChatSend); len(got) != 1 || got[0].Name != "next" {
+		t.Fatalf("idle: sent %v", got)
 	}
 }
 

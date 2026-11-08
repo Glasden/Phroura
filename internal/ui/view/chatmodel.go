@@ -81,9 +81,14 @@ const (
 	ChatSendMode
 	// ChatSendFailed: the server could not be asked.
 	ChatSendFailed
-	// ChatSendHeld: the text went to the terminal, and Enter didn't: the agent began to
-	// wait for the user in the moment between, where Enter would have answered.
+	// ChatSendHeld: the text went to the terminal, and Enter didn't: a turn began in the
+	// moment between, and could be at a prompt, where Enter would answer and the paste is
+	// dropped.
 	ChatSendHeld
+	// ChatSendRunning: nothing else in the way, and the agent runs: a send waits for the
+	// turn's end, as a prompt can take keys before its hook says it is there; the
+	// interrupt can go.
+	ChatSendRunning
 )
 
 // ChatPane is a session's Chat (ADR-0023). The app fills it from the server on the UI
@@ -110,9 +115,6 @@ type ChatPane struct {
 	// its way: the box takes no other till it lands.
 	Send    ChatSend
 	Sending bool
-	// Queued are the messages sent while the agent ran, oldest first: the agent reads
-	// them as its turn goes on, and only then does its record hold them.
-	Queued []string
 	// Sent counts the sends that reached the terminal: the app adds one as it empties
 	// Draft. A box built before the last still holds what went (sentSeen).
 	Sent int

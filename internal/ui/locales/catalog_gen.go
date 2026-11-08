@@ -15844,22 +15844,6 @@ func (msgs Messages) ChatInterrupt() string {
 	return Catalog.Format(msgs.locale, "chatInterrupt", nil)
 }
 
-// ChatQueued says "{count, plural, one {# message queued} other {# messages queued}}: {first}"
-// in the language the app shows.
-//
-// Chat's status line while messages sent as the agent worked wait for it to
-// read them. first is the start of the oldest, on one line.
-func ChatQueued(count int, first string) string { return In(i18n.Locale()).ChatQueued(count, first) }
-
-// ChatQueued says "{count, plural, one {# message queued} other {# messages queued}}: {first}"
-// in the language of msgs.
-//
-// Chat's status line while messages sent as the agent worked wait for it to
-// read them. first is the start of the oldest, on one line.
-func (msgs Messages) ChatQueued(count int, first string) string {
-	return Catalog.Format(msgs.locale, "chatQueued", map[string]any{"count": count, "first": first})
-}
-
 // ChatSendOffline says "Not connected: can't send from here"
 // in the language the app shows.
 //
@@ -16010,22 +15994,42 @@ func (msgs Messages) ChatSendFailed() string {
 	return Catalog.Format(msgs.locale, "chatSendFailed", nil)
 }
 
-// ChatSendHeld says "Pasted, not sent: the agent began to wait for you. The text is in the terminal"
+// ChatSendHeld says "Not sent: the agent started a turn, so Enter was held back. Check the terminal's input line"
 // in the language the app shows.
 //
-// Chat's status line when the text reached the terminal but Enter was held
-// back, as the agent began to wait for the user in between: Enter would
-// have answered its prompt.
+// Chat's status line when the text was pasted into the terminal but Enter
+// was held back, as a turn began in between: it could be at a prompt, which
+// Enter would answer and which drops a paste. The text is in the agent's
+// input line, or gone.
 func ChatSendHeld() string { return In(i18n.Locale()).ChatSendHeld() }
 
-// ChatSendHeld says "Pasted, not sent: the agent began to wait for you. The text is in the terminal"
+// ChatSendHeld says "Not sent: the agent started a turn, so Enter was held back. Check the terminal's input line"
 // in the language of msgs.
 //
-// Chat's status line when the text reached the terminal but Enter was held
-// back, as the agent began to wait for the user in between: Enter would
-// have answered its prompt.
+// Chat's status line when the text was pasted into the terminal but Enter
+// was held back, as a turn began in between: it could be at a prompt, which
+// Enter would answer and which drops a paste. The text is in the agent's
+// input line, or gone.
 func (msgs Messages) ChatSendHeld() string {
 	return Catalog.Format(msgs.locale, "chatSendHeld", nil)
+}
+
+// ChatSendRunning says "Running · send when this turn ends"
+// in the language the app shows.
+//
+// Chat's status line while the agent works and the box holds text: sending
+// waits for the turn's end, as a prompt can take keys before the terminal
+// knows it is there.
+func ChatSendRunning() string { return In(i18n.Locale()).ChatSendRunning() }
+
+// ChatSendRunning says "Running · send when this turn ends"
+// in the language of msgs.
+//
+// Chat's status line while the agent works and the box holds text: sending
+// waits for the turn's end, as a prompt can take keys before the terminal
+// knows it is there.
+func (msgs Messages) ChatSendRunning() string {
+	return Catalog.Format(msgs.locale, "chatSendRunning", nil)
 }
 
 // ChatSeconds says "{seconds} s"

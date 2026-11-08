@@ -17,8 +17,10 @@ import (
 // Sending from a Chat goes the way typing does (ADR-0023): the text is pasted into the
 // session's terminal, and Enter follows. Enter at a prompt answers it, and text that
 // reaches a shell runs there, so it goes only when nothing stands in the way: the agent
-// idle or running as its hooks last said, the hooks new enough to say that it waits,
-// and the server finding the agent in the pane's foreground (protocol §6.15).
+// idle as its hooks last said, the hooks new enough to say that it waits, and the server
+// finding the agent in the pane's foreground (protocol §6.15). Not as it runs: a prompt
+// can take keys before its hook reaches the terminal (spikes/11-chat-send), and an Enter
+// sent in that moment answered it.
 const (
 	// chatEnterAfter is how long after the paste Enter goes: an Enter that comes with
 	// the end of the paste can be taken as part of it.
@@ -39,7 +41,8 @@ type chatSendState struct {
 }
 
 // chatSendBlock is what stands in the way of sending from a session's Chat, as the app
-// knows it: the server checks the pane besides. UI thread.
+// knows it: the server checks the pane besides. ChatSendRunning, only with nothing else
+// in the way, is where the interrupt can go. UI thread.
 func (a *App) chatSendBlock(name string, cs *chatState) view.ChatSend {
 	c := a.current
 	if c == nil || !a.live(c) || c.chatQueue == nil {
@@ -65,6 +68,9 @@ func (a *App) chatSendBlock(name string, cs *chatState) view.ChatSend {
 	}
 	if tab := a.terminals[name]; tab == nil || tab.term == nil {
 		return view.ChatSendOffline
+	}
+	if st.state == proto.StateRunning {
+		return view.ChatSendRunning
 	}
 	return view.ChatSendReady
 }
@@ -122,23 +128,16 @@ func chatConfigRoot(spec proto.AgentSpec, record string) string {
 	return ""
 }
 
-// chatSendSync shows what stands in the way of sending, and what the agent has still to
-// read of what was sent. It runs after every frame, and asks for one more only if what
-// shows changed. UI thread.
+// chatSendSync shows what stands in the way of sending. It runs after every frame, and
+// asks for one more only if what shows changed. UI thread.
 func (a *App) chatSendSync(name string, cs *chatState) {
 	p := cs.pane
 	send := a.chatSendBlock(name, cs)
-	if send == view.ChatSendReady && cs.send.refused != view.ChatSendReady {
+	if (send == view.ChatSendReady || send == view.ChatSendRunning) && cs.send.refused != view.ChatSendReady {
 		send = cs.send.refused
 	}
-	queued := p.Queued
-	if st := a.statuses[name].state; st != proto.StateRunning && st != proto.StateWaiting {
-		// Idle, the agent has taken in what it queued: a turn's end reads the rest as
-		// the next turn's prompt, which its record then holds. Ended, nothing will.
-		queued = nil
-	}
-	if p.Send != send || p.Sending != cs.send.busy || len(p.Queued) != len(queued) {
-		p.Send, p.Sending, p.Queued = send, cs.send.busy, queued
+	if p.Send != send || p.Sending != cs.send.busy {
+		p.Send, p.Sending = send, cs.send.busy
 		a.o.Platform.Post(func() {})
 	}
 }
@@ -168,7 +167,6 @@ func (a *App) chatSendForget(cs *chatState) {
 	a.chatSendClear(cs)
 	cs.send.busy = false
 	cs.send.gen++
-	cs.pane.Queued = nil
 }
 
 // chatSend takes the user's send of text from a session's Chat. What stands in the way
@@ -182,14 +180,10 @@ func (a *App) chatSend(name, text string) {
 	if cs == nil || cs.send.busy || strings.TrimSpace(text) == "" {
 		return
 	}
-	a.chatChecked(name, cs, func(term *terminal.Terminal) {
-		running := a.statuses[name].state == proto.StateRunning
+	a.chatChecked(name, cs, view.ChatSendReady, func(term *terminal.Terminal) {
 		term.Paste(text)
 		cs.pane.Draft = ""
 		cs.pane.Sent++
-		if running {
-			cs.pane.Queued = append(slices.Clone(cs.pane.Queued), text)
-		}
 		// Busy till Enter goes: a send in the moment between would paste into this one.
 		cs.send.busy = true
 		gen := cs.send.gen
@@ -206,9 +200,11 @@ func (a *App) chatSend(name, text string) {
 			if tab := a.terminals[name]; tab == nil || tab.term != term {
 				return
 			}
-			// A prompt that came in these few milliseconds would take Enter as its
-			// answer: the text stays in the agent's box, for the user to send there.
-			if st := a.statuses[name].state; st != proto.StateIdle && st != proto.StateRunning {
+			// A turn that began in these few milliseconds, from the terminal or of the
+			// agent's own, can be at a prompt already, which would take Enter as its
+			// answer and drop the paste; or the text is in the agent's box, for the user
+			// to send there.
+			if st, ok := a.statuses[name]; !ok || st.state != proto.StateIdle {
 				a.logf("chat send: Enter held back")
 				a.chatSendRefused(cs, view.ChatSendHeld)
 				return
@@ -226,19 +222,19 @@ func (a *App) chatInterrupt(name string) {
 	if cs == nil || cs.send.busy || a.statuses[name].state != proto.StateRunning {
 		return
 	}
-	a.chatChecked(name, cs, func(term *terminal.Terminal) {
-		if a.statuses[name].state == proto.StateRunning {
-			term.Send([]byte{0x1b})
-		}
+	a.chatChecked(name, cs, view.ChatSendRunning, func(term *terminal.Terminal) {
+		term.Send([]byte{0x1b})
 	})
 }
 
 // chatChecked has the server check the session's pane (protocol §6.15), and then, if it
 // found the agent there and nothing changed meanwhile, does act with the session's
-// terminal, on the UI thread. What kept it back shows for a while. UI thread.
-func (a *App) chatChecked(name string, cs *chatState, act func(term *terminal.Terminal)) {
+// terminal, on the UI thread. want is what chatSendBlock is to say, before and after:
+// ready for a send, running for the interrupt. What kept it back shows for a while.
+// UI thread.
+func (a *App) chatChecked(name string, cs *chatState, want view.ChatSend, act func(term *terminal.Terminal)) {
 	a.chatSendClear(cs)
-	if why := a.chatSendBlock(name, cs); why != view.ChatSendReady {
+	if a.chatSendBlock(name, cs) != want {
 		a.chatSendSync(name, cs)
 		return
 	}
@@ -284,7 +280,7 @@ func (a *App) chatChecked(name string, cs *chatState, act func(term *terminal.Te
 				return
 			}
 			// Again, as a hook can have come in the time the server took.
-			if a.chatSendBlock(name, cs) != view.ChatSendReady {
+			if a.chatSendBlock(name, cs) != want {
 				return
 			}
 			act(a.terminals[name].term)

@@ -408,9 +408,6 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		cs.known, cs.file, cs.start, cs.end, cs.wait = true, p.File, p.Start, p.End, 0
 		cs.pane.Reset(p.Rows)
 		cs.pane.Phase, cs.pane.More, cs.pane.Paging = view.ChatLive, p.Start > 0, false
-		// Which of these rows the agent wrote of what was sent nothing tells: the count
-		// starts again rather than say queued what the record already shows.
-		cs.pane.Queued = nil
 	case !cs.known || p.Start != cs.end:
 		// Rows lost between these would never show, and nothing would say so.
 		a.logf("chat rows out of order")
@@ -422,14 +419,6 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		cs.pane.Append(p.Rows)
 		if len(p.Rows) > 0 {
 			cs.pane.Activity = a.now()
-		}
-		// A message of the user's that the record now holds is one the agent read:
-		// the oldest of those it had still to, as it reads them in order. Not by the
-		// text, which the agent can write otherwise (a command, a paste).
-		for _, r := range p.Rows {
-			if r.Kind == proto.ChatKindUser && len(cs.pane.Queued) > 0 {
-				cs.pane.Queued = slices.Clone(cs.pane.Queued[1:])
-			}
 		}
 	}
 	a.AfterFrame()
