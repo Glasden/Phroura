@@ -37,3 +37,4 @@
 | [0022](0022-release.md) | CI 和发版：产物由 `mygo build` 构建（安装包加 zip），版本号只在 `mygo.json`，tag 触发、建 draft Release，人工发布；暂不做代码签名和应用内更新 | 已采纳 |
 | [0023](0023-chat-view.md) | Chat 视图：同一个 TUI 进程原地换显示，不用 Agent SDK；serve 解析 transcript、按位置推送；提示框裁剪真实的终端视图内嵌；Claude 加 `PermissionRequest`；不只按 `type` 分类；回复可渲染 Markdown 但不加载图片；跨屏复制不许静默丢内容 | 待验证（S9、S10 已通过，余项见 ADR 的表） |
 | [0024](0024-chat-model-picker.md) | Chat 的模型和思考强度选择：选择器在 Chat 里，命令照常发给 TUI（只发固定的别名和级别）；输入框里的 `/model`、`/effort` 改为打开选择器；发出后等记录里的结果，期间读屏、认出无 hook 的确认框就嵌入；当前值由 serve 从记录解析 | 已采纳 |
+| [0025](0025-chat-attachments.md) | Chat 的附件：按钮、粘贴、拖放加入，加入就传到 `~/.phroura/uploads`；发送时每个路径单独粘贴、排在正文前面，相邻两步隔 50 ms；已发消息去掉开头的 `[Image #N]` | 已采纳 |
