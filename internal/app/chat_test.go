@@ -45,6 +45,10 @@ type chatServe struct {
 	active map[string]bool
 	calls  []string
 	strays []string
+	// prompt answers chat.prompt, nothing on the screen without it; prompts are the
+	// reads asked for.
+	prompt  func(proto.ChatPromptParams) (proto.ChatPromptResult, error)
+	prompts []proto.ChatPromptParams
 }
 
 func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
@@ -111,6 +115,19 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 				<-f.pageHit
 			}
 			return page(p)
+		case proto.MethodChatPrompt:
+			var p proto.ChatPromptParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.prompts = append(f.prompts, p)
+			answer := f.prompt
+			f.mu.Unlock()
+			if answer == nil {
+				return proto.ChatPromptResult{Last: -1, Cols: 120, Rows: 40}, nil
+			}
+			return answer(p)
 		}
 		return nil, proto.Errorf(proto.CodeMethodNotFound, "unsupported")
 	}})
@@ -164,6 +181,27 @@ func (f *chatServe) strayCalls() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.strays)
+}
+
+func (f *chatServe) promptReads() []proto.ChatPromptParams {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.prompts)
+}
+
+// answerPrompt has chat.prompt find what screen says, read for read: the last stays.
+func (f *chatServe) answerPrompt(screens ...proto.ChatPromptResult) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.prompt = func(proto.ChatPromptParams) (proto.ChatPromptResult, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		r := screens[0]
+		if len(screens) > 1 {
+			screens = screens[1:]
+		}
+		return r, nil
+	}
 }
 
 func (f *chatServe) history() []proto.ChatHistoryParams {

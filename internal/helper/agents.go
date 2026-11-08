@@ -115,3 +115,9 @@ type chatReader interface {
 	// ChatRows parses one complete line. Core assigns positions and applies limits.
 	ChatRows(line []byte) []proto.ChatRow
 }
+
+// promptLocator recognizes an agent's prompt from plain screen rows (§6.14).
+type promptLocator interface {
+	agentAdapter
+	LocatePrompt(lines []string, cols int) (first int, open bool)
+}

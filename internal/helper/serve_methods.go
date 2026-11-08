@@ -32,6 +32,11 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		if err = decodeMethod(req, &p); err == nil {
 			result, err = s.chatUnsubscribe(p.SubscriptionID)
 		}
+	case proto.MethodChatPrompt:
+		var p proto.ChatPromptParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.chatPrompt(ctx, p)
+		}
 	case proto.MethodChatHistory:
 		var p proto.ChatHistoryParams
 		if err = decodeMethod(req, &p); err == nil {

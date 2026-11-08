@@ -1,14 +1,20 @@
 package view
 
 import (
+	"net"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/proto"
 	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/uitest"
 	"phroura/internal/ui/widget"
 )
 
@@ -126,4 +132,156 @@ var chatScreens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.ChatGoneTitle(), tx.ChatBackToTerminal()} }},
+	// A permission prompt, the rows of the real terminal it takes between the list and
+	// the status line, before the user goes into it.
+	{name: "main-chat-prompt", w: 1440, h: 900, model: chatPromptModel,
+		want: func(tx locales.Messages) []string { return []string{tx.ChatPromptHint()} }},
+	// Gone into, by Enter in the list: the keys go to the terminal, and a ring says so.
+	{name: "main-chat-prompt-in", w: 1440, h: 900, model: chatPromptModel,
+		act: func(tt *ui.Tester) {
+			tt.Key(0, ui.KeyEnter)
+			tt.Frame()
+		},
+		want: func(tx locales.Messages) []string { return []string{tx.ChatPromptIn()} }},
+}
+
+// chatPromptTop is the row the fixture's prompt starts on: what the agent printed
+// before it fills the rows above.
+const chatPromptTop = 9
+
+// chatPromptModel is chatModel waiting on a permission prompt, which shows in the rows
+// of a real terminal as Claude Code draws one (S10), there since a second ago.
+func chatPromptModel(t testing.TB, l lang, now time.Time) *Model {
+	m := chatModel(t, l, now)
+	m.Groups = groups(l, widget.SessionWaiting)
+	m.TermFont = TerminalFont{Family: theme.MonoFamily, Size: 13, LineHeight: 1.2}
+	p := m.Chats[m.Shown]
+	p.Append([]proto.ChatRow{{Offset: 2000, Kind: proto.ChatKindToolUse, ToolID: "t9", Tool: "Bash",
+		Summary: "go test ./internal/search/...", Text: "go test ./internal/search/..."}})
+	p.Prompt = ChatPrompt{Open: true, First: chatPromptTop, Last: chatPromptTop + 11, Since: now.Add(-time.Second)}
+	light := theme.Resolve(false, ui.Preferences{TextScale: 1}, theme.Settings{})
+	dark := theme.Resolve(true, ui.Preferences{TextScale: 1}, theme.Settings{})
+	client, server := net.Pipe()
+	f := m.TermFont
+	term, err := terminal.New(terminal.Options{Conn: client,
+		Font:  terminal.Font{Family: f.Family, Size: f.Size, LineHeight: f.LineHeight},
+		Theme: light.Terminal.Theme, DarkTheme: dark.Terminal.Theme, Padding: light.Terminal.Padding})
+	if err != nil {
+		t.Skipf("libghostty-vt unavailable: %v", err)
+	}
+	t.Cleanup(func() {
+		term.Close()
+		server.Close()
+	})
+	draw, shown := m.Terminal, m.Shown
+	var once sync.Once
+	m.Terminal = func(c *ui.Context, slot ui.Element, session string) ui.Element {
+		if session != shown {
+			return draw(c, slot, session)
+		}
+		// Filled at the size it shows at, as the PTY would be by then.
+		once.Do(func() {
+			cols, rows, ok := m.GridOf(session)
+			if !ok {
+				cols, rows = 120, 36
+			}
+			term.Resize(cols, rows)
+			term.Feed([]byte(chatPromptScreen(cols)))
+		})
+		var v ui.Element
+		slot.Children(func() { v = terminal.View(c.Key("term"), term).Fill() })
+		return v
+	}
+	return m
+}
+
+// chatPromptScreen is a Claude Code screen with a permission prompt on it, cols wide:
+// its start at chatPromptTop, a rule across the width.
+func chatPromptScreen(cols int) string {
+	const (
+		bold, dim, blue, cyan, reset = "\x1b[1m", "\x1b[2m", "\x1b[34m", "\x1b[36m", "\x1b[0m"
+	)
+	rows := map[int]string{
+		0:  dim + "> " + reset + "The tag filter on the search page sometimes does nothing.",
+		2:  "● Found it: the effect compares the Set by reference.",
+		4:  bold + "● Update" + reset + "(src/search/useTagFilter.ts)",
+		5:  dim + "  ⎿  Updated src/search/useTagFilter.ts with 3 additions and 1 removal" + reset,
+		7:  bold + "● Bash" + reset + "(go test ./internal/search/...)",
+		9:  blue + strings.Repeat("─", cols) + reset,
+		10: " " + bold + blue + "Bash command" + reset,
+		12: "   go test ./internal/search/...",
+		13: dim + "   Run the search package's tests" + reset,
+		15: " Do you want to proceed?",
+		16: cyan + " ❯ 1. Yes" + reset,
+		17: "   2. Yes, and don't ask again for " + bold + "go test" + reset + " commands in " + bold + "/home/u/atlas" + reset,
+		18: "   3. No, and tell Claude what to do differently " + dim + "(esc)" + reset,
+		20: dim + " Esc to cancel · Tab to amend" + reset,
+	}
+	var b strings.Builder
+	// Claude Code hides the cursor while a prompt is up.
+	b.WriteString("\x1b[?25l\x1b[2J")
+	for i := 0; i <= 20; i++ {
+		if s, ok := rows[i]; ok {
+			b.WriteString("\x1b[" + strconv.Itoa(i+1) + ";1H" + s)
+		}
+	}
+	return b.String()
+}
+
+// TestChatPromptShowsItsRows: the band starts at the prompt's first row, not a row off.
+// It lays the rows out as the plugin lays out its grid, PadY down and CellH a row, which
+// a newer mygo could change with nothing else failing. The rule is the one row that
+// reaches the right end: at the top of the band, and not in the row under it.
+func TestChatPromptShowsItsRows(t *testing.T) {
+	for _, env := range []uitest.Env{{Locale: "en"}, {Locale: "en", Dark: true}} {
+		t.Run(env.String(), func(t *testing.T) {
+			var m *Model
+			tt := uitest.New(t, env, 1440, 900, func(c *ui.Context, _ *theme.Tokens) {
+				if m == nil {
+					m = chatPromptModel(t, lang(env.Locale), c.Now())
+				}
+				Window(c, m)
+			})
+			tt.Frame()
+			tt.Frame()
+			band, ok := tt.Find(locales.In(env.Locale).ChatPrompt())
+			if !ok {
+				t.Fatalf("no prompt in %q", tt.Texts())
+			}
+			pm := m.PaneMetrics()
+			cols, _, _ := m.GridOf(m.Shown)
+			img := tt.Image()
+			px := func(dip float32) int { return int(dip * pm.Scale) }
+			x0, y0 := px(band.X), px(band.Y)
+			bg := img.RGBAAt(x0+1, y0+1)
+			// ink counts what differs from the band in the last columns of a row of it.
+			ink := func(row int) int {
+				n := 0
+				top := y0 + pm.PadY + row*pm.CellH
+				for y := top; y < top+pm.CellH; y++ {
+					for x := x0 + pm.PadX + (cols-12)*pm.CellW; x < x0+pm.PadX+(cols-1)*pm.CellW; x++ {
+						c := img.RGBAAt(x, y)
+						d := absDiff(c.R, bg.R) + absDiff(c.G, bg.G) + absDiff(c.B, bg.B)
+						if d > 60 {
+							n++
+						}
+					}
+				}
+				return n
+			}
+			if got := ink(0); got == 0 {
+				t.Errorf("no rule at the top of the band (cols %d, metrics %+v, band %+v)", cols, pm, band)
+			}
+			if got := ink(1); got != 0 {
+				t.Errorf("%d pixels at the end of the row under the rule", got)
+			}
+		})
+	}
+}
+
+func absDiff(a, b uint8) int {
+	if a > b {
+		return int(a - b)
+	}
+	return int(b - a)
 }

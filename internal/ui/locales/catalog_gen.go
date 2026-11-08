@@ -15667,17 +15667,81 @@ func (msgs Messages) ChatRunning(ago string) string {
 // ChatWaiting says "Waiting for you in the terminal"
 // in the language the app shows.
 //
-// Chat's status line while the agent waits for the user, which Chat can't
-// answer yet.
+// Chat's status line while the agent waits for the user and none of its
+// prompts shows in Chat: what it waits for is typed in the terminal.
 func ChatWaiting() string { return In(i18n.Locale()).ChatWaiting() }
 
 // ChatWaiting says "Waiting for you in the terminal"
 // in the language of msgs.
 //
-// Chat's status line while the agent waits for the user, which Chat can't
-// answer yet.
+// Chat's status line while the agent waits for the user and none of its
+// prompts shows in Chat: what it waits for is typed in the terminal.
 func (msgs Messages) ChatWaiting() string {
 	return Catalog.Format(msgs.locale, "chatWaiting", nil)
+}
+
+// ChatPrompt says "The agent's prompt"
+// in the language the app shows.
+//
+// Accessible name of the rows of the terminal Chat shows while the agent
+// asks something: a permission, a question.
+func ChatPrompt() string { return In(i18n.Locale()).ChatPrompt() }
+
+// ChatPrompt says "The agent's prompt"
+// in the language of msgs.
+//
+// Accessible name of the rows of the terminal Chat shows while the agent
+// asks something: a permission, a question.
+func (msgs Messages) ChatPrompt() string {
+	return Catalog.Format(msgs.locale, "chatPrompt", nil)
+}
+
+// ChatPromptEnter says "Answer in the prompt"
+// in the language the app shows.
+//
+// Accessible name of what a click goes into the prompt by: it takes no keys
+// before that.
+func ChatPromptEnter() string { return In(i18n.Locale()).ChatPromptEnter() }
+
+// ChatPromptEnter says "Answer in the prompt"
+// in the language of msgs.
+//
+// Accessible name of what a click goes into the prompt by: it takes no keys
+// before that.
+func (msgs Messages) ChatPromptEnter() string {
+	return Catalog.Format(msgs.locale, "chatPromptEnter", nil)
+}
+
+// ChatPromptHint says "Waiting for your answer: click the prompt or press Enter"
+// in the language the app shows.
+//
+// Chat's status line while the agent's prompt shows and the keyboard isn't
+// in it. Enter works in the conversation.
+func ChatPromptHint() string { return In(i18n.Locale()).ChatPromptHint() }
+
+// ChatPromptHint says "Waiting for your answer: click the prompt or press Enter"
+// in the language of msgs.
+//
+// Chat's status line while the agent's prompt shows and the keyboard isn't
+// in it. Enter works in the conversation.
+func (msgs Messages) ChatPromptHint() string {
+	return Catalog.Format(msgs.locale, "chatPromptHint", nil)
+}
+
+// ChatPromptIn says "In the prompt: keys go to the agent"
+// in the language the app shows.
+//
+// Chat's status line while the keyboard is in the agent's prompt, whose
+// keys go straight to the terminal.
+func ChatPromptIn() string { return In(i18n.Locale()).ChatPromptIn() }
+
+// ChatPromptIn says "In the prompt: keys go to the agent"
+// in the language of msgs.
+//
+// Chat's status line while the keyboard is in the agent's prompt, whose
+// keys go straight to the terminal.
+func (msgs Messages) ChatPromptIn() string {
+	return Catalog.Format(msgs.locale, "chatPromptIn", nil)
 }
 
 // ChatReadOnly says "Read only: reply in the terminal"

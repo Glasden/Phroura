@@ -103,7 +103,7 @@ func TestSetupClaudeCreateAndIdempotence(t *testing.T) {
 		t.Fatalf("%s: %v", first, err)
 	}
 	hooks, err := setupReadObject(obj[0].value)
-	if err != nil || len(hooks) != 7 {
+	if err != nil || len(hooks) != 8 {
 		t.Fatalf("%s: %v", first, err)
 	}
 	for i, event := range (claudeAgent{}).HookEvents(hookStdin) {
@@ -147,7 +147,7 @@ func TestSetupClaudeMergeOrderAndPartial(t *testing.T) {
 	for _, h := range hooks {
 		keys = append(keys, h.key)
 	}
-	if !reflect.DeepEqual(keys, []string{"Stop", "SessionStart", "Custom", "UserPromptSubmit", "PostToolUse", "Notification", "StopFailure", "SessionEnd"}) {
+	if !reflect.DeepEqual(keys, []string{"Stop", "SessionStart", "Custom", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Notification", "StopFailure", "SessionEnd"}) {
 		t.Fatalf("hook order %v", keys)
 	}
 	var stop, start []json.RawMessage
@@ -634,5 +634,51 @@ func TestSetupEmbeddedCommandsImplemented(t *testing.T) {
 	}
 	if !bytes.HasPrefix(setupSkill, []byte("---\nname: phroura\ndescription:")) {
 		t.Fatal("missing skill frontmatter")
+	}
+}
+
+func TestSetupClaudeSevenHooksNeedPermissionRequest(t *testing.T) {
+	home := setupTestHome(t)
+	dir := path.Join(home, ".claude")
+	name := path.Join(dir, "settings.json")
+	group := `[{"hooks":[{"type":"command","command":"$HOME/.phroura/bin/phroura hook claude"}]}]`
+	events := []string{"SessionStart", "UserPromptSubmit", "PostToolUse", "Notification", "Stop", "StopFailure", "SessionEnd"}
+	var entries []string
+	for _, event := range events {
+		entries = append(entries, `"`+event+`":`+group)
+	}
+	old := `{"keep":true,"hooks":{` + strings.Join(entries, ",") + `}}`
+	setupTestWrite(t, name, old)
+	report := setupTestOK(t, "--check", "--no-docs")
+	if report.Targets[0].Status != "outdated" || report.Targets[0].Changed {
+		t.Fatal("seven hooks were considered current", report)
+	}
+	if setupTestRead(t, name) != old {
+		t.Fatal("check rewrote settings")
+	}
+	setupTestOK(t, "--no-docs")
+	next := setupTestRead(t, name)
+	root, err := setupReadObject([]byte(next))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hooks, err := setupReadObject(root.get("hooks"))
+	if err != nil || len(hooks) != 8 {
+		t.Fatal("missing eighth hook", err)
+	}
+	for i, event := range events {
+		if hooks[i].key != event || string(hooks[i].value) != group {
+			t.Fatal("existing hooks changed")
+		}
+	}
+	if hooks[7].key != "PermissionRequest" {
+		t.Fatal("missing event was not appended")
+	}
+	if !strings.HasPrefix(next, strings.TrimSuffix(old, "}}")) {
+		t.Fatal("existing bytes were reordered")
+	}
+	setupTestOK(t, "--remove", "--no-docs")
+	if setupTestRead(t, name) != `{"keep":true}` {
+		t.Fatal("remove did not remove all eight owned hooks")
 	}
 }

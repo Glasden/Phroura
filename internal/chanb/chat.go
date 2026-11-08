@@ -31,6 +31,13 @@ func (s *ChatCalls) History(ctx context.Context, p proto.ChatHistoryParams) (pro
 	return result, err
 }
 
+// Prompt locates the agent's prompt in the current tmux pane.
+func (s *ChatCalls) Prompt(ctx context.Context, p proto.ChatPromptParams) (proto.ChatPromptResult, error) {
+	var result proto.ChatPromptResult
+	err := call(ctx, s.conn, proto.MethodChatPrompt, p, &result)
+	return result, err
+}
+
 func (c *Client) chatRows(raw json.RawMessage) {
 	var p proto.ChatRowsParams
 	err := json.Unmarshal(raw, &p)

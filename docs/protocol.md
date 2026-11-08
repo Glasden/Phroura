@@ -775,6 +775,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `fs.watch` / `fs.unwatch` | 监听目录变化 | `fs.changed` |
 | `secret.store` / `secret.delete` / `secret.list` | 管理 secret | — |
 | `chat.subscribe` / `chat.unsubscribe` / `chat.history` | 把 agent 的会话记录解析成 Chat 视图的行（§6.13，ADR-0023） | `chat.rows` |
+| `chat.prompt` | 读会话的屏幕，定位 agent 的提示框（§6.14，ADR-0023） | — |
 
 ### 6.4 `ports.subscribe`
 
@@ -1355,6 +1356,37 @@ serve 依次做：
 
 **实现。** serve 每 250 ms 看一次文件大小，只依赖 `/proc` 和标准库（不变量 7）。记录内容不进日志、不写磁盘、不进错误信息（不变量 3）。某一行解析失败只跳过这一行。
 
+### 6.14 `chat.prompt`
+
+Chat 视图要显示 agent 的提示框时，用它定位提示框在屏幕上的哪几行（ADR-0023）。serve 读会话窗格当前的屏幕，按 agent 的适配器判断。屏幕的文字不出 serve，只回行号：桌面端显示的是自己终端视图里的那几行，不渲染读到的内容。终端只在 Chat 显示着、会话状态是 `waiting` 时调用，每 200–500 ms 一次；认出过的提示框没了而状态还是 `waiting` 时（如 Esc 之后）放慢到每秒一次，等下一个不经 hook 的提示框。同一个 Chat 同一时间只有一个调用，Chat 收起、状态离开 `waiting` 或会话改名时，还没发出的调用不再发。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// chat.prompt params
+{"session": "ph-web-1", "agent": "claude"}
+// chat.prompt result：提示框占第 11 到 22 行（从 0 起）
+{"open": true, "first": 11, "last": 22, "cols": 120, "rows": 40}
+// 没有提示框
+{"open": false, "last": 30, "cols": 120, "rows": 40}
+// 屏幕上没有字
+{"open": false, "last": -1, "cols": 120, "rows": 40}
+// 窗格在 copy-mode 这类模式里，屏幕上不是程序画的内容
+{"open": false, "last": 39, "cols": 120, "rows": 40, "inMode": true}
+```
+
+- `session`：按 killSession 的 `name` 规则，不合规则回 `invalid_params`，不存在回 `not_found`。读的是 `=<session>:`，即这个会话当前窗口的当前窗格。
+- `agent`：要有提示框的适配器（目前只有 `claude`），否则回 `unsupported`。
+- `cols`、`rows`：窗格的尺寸，和读屏取自同一次 tmux 调用。终端拿它和自己的终端尺寸比，不一样时（尺寸正在变，或者有别的客户端）行号对不上，按整屏显示。
+- `last`：最后一个有文字的行（去掉空白后不为空），没有时为 `-1`。不论 `open` 都给。
+- `open`、`first`：看到了提示框，它从 `first` 到 `last`。`first` 只在 `open` 时给。
+- `inMode`：窗格在 tmux 的某个模式里（`pane_in_mode`），屏幕上显示的不是程序画的内容。这时 `open` 为 `false`，终端按整屏显示。为 `false` 时省略。
+- **Claude 的定位**（2.1.319，S10 实测）：
+  - 开始：最上面一条占满整行的 `─`：这一行去掉行尾空白后全是 `─`，个数不少于 `cols - 1`。不取最近的一条，`AskUserQuestion` 的选项之间还有一条。找不到时 `first` 为 0，即整屏：提示框超过屏高时顶上的线已经滚出去了。
+  - 结束：`last`，提示框下面可能全是空行。
+  - 从 `first` 到 `last` 之间有 `Do you want`、`Would you like`、`Enter to select`、`Esc to cancel`、`Exit plan mode?` 之一，才算 `open`。空闲时的输入框也夹在两条 `─` 之间，但没有这些字样；它上面的对话里出现这些字也不算。
+  - 这些都是屏幕的长相，没有文档，Claude Code 升级后要回归。认错的后果是终端显示得多一些、或者晚一点收起，不会替用户按键。
+- 服务器没有 tmux 时回 `unsupported`，别的 tmux 失败回 `internal_error`，错误信息是固定的英文短句。读回的屏幕超过 1 MiB 回 `internal_error`。
+- 屏幕的内容只在 serve 进程里用来定位，不进日志、错误信息和结果（不变量 3）。
+
 ---
 
 ## 7. CLI 规范
@@ -1500,7 +1532,7 @@ phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--age
 终端经一次性 exec 调用 agent 目标时，总是为选中的每个 agent 显式传入绝对路径的 `--agent-dir`，不依赖交互 shell 的环境变量；先用 `--check` 检查（一次 exec 带上 `--path`、`--tmux` 和全部 agent），用户在设置页看过变更、点了按钮才执行写入或撤销，每次只处理一项：PATH、tmux，或者一个 agent（ADR-0010）。执行时为展示过的每个文件目标传 `--expect`：展示和执行之间文件变了，就不执行，重新检查后再给用户看。
 
 - **目标目录**：每个 agent 使用给它的全部目录；未给时使用非空的配置目录环境变量（Claude Code 为 `$CLAUDE_CONFIG_DIR`，Codex 为 `$CODEX_HOME`，pi 为 `$PI_CODING_AGENT_DIR`），否则默认目录（`~/.claude`、`~/.codex`、`~/.pi/agent`）。报告按 agent 的固定顺序（Claude Code、Codex、pi）排列，同一 agent 内按参数顺序，最后是 tmux。home 由 `os.UserHomeDir()` 取得。不存在的配置目录报告 `skipped`，不创建；不是目录或无法访问则 `error`。仅在已有配置目录内创建说明所需的子目录。
-- **Claude hook**（除非 `--no-hooks`）：将附录 B 的六个事件合并进 `settings.json`，命令为 `$HOME/.phroura/bin/phroura hook claude`。每个事件的命令中已有 `phroura hook claude` 子串时不追加，否则在事件数组末尾追加一个 hook；已有事件、其他 hook 和顶层键的值保留。缺少的事件按附录 B 的顺序追加在 `hooks` 对象末尾，缺少 `hooks` 时追加在顶层对象末尾。已有文件**只插入、不重排**（ADR-0010）：插入的值以外的字节逐字节保留，格式按下面的规则，只从原文复制空白（空格、制表符、`\r`、`\n`），不复制别的字节：
+- **Claude hook**（除非 `--no-hooks`）：将附录 B 的八个事件合并进 `settings.json`，命令为 `$HOME/.phroura/bin/phroura hook claude`。每个事件的命令中已有 `phroura hook claude` 子串时不追加，否则在事件数组末尾追加一个 hook；已有事件、其他 hook 和顶层键的值保留。缺少的事件按附录 B 的顺序追加在 `hooks` 对象末尾，缺少 `hooks` 时追加在顶层对象末尾。已有文件**只插入、不重排**（ADR-0010）：插入的值以外的字节逐字节保留，格式按下面的规则，只从原文复制空白（空格、制表符、`\r`、`\n`），不复制别的字节：
   - 容器的开括号和第一个成员之间、或任意两个成员之间有换行，算多行；空容器的两个括号之间有换行算多行，没有也按多行写（`{}` 展开成多行）。其余算单行。
   - 多行容器：新值另起一行。缩进取前一个兄弟所在行行首连续的空格和制表符；没有兄弟时取开括号所在行的行首空白再加一级。一级是制表符（缩进里有制表符时）或两个空格。值本身按同样的一级逐层展开，换行风格同文件里第一个换行（`\r\n` 或 `\n`）。空容器展开时，闭括号另起一行，缩进同开括号所在行。
   - 单行容器：在最后一个成员后面写 `, ` 再写新值；值本身也写成单行：对象 `{"k": v, "k2": v2}`、数组 `[v, v2]`。
@@ -1545,7 +1577,7 @@ set -g mouse on
 **撤销**（`--remove`，ADR-0010）：只删 Phroura 写的内容，不还原备份，不写新内容；上面写入的规则（临时文件再 rename、rename 前的比较、权限位、符号链接、1 MiB 上限、各文件独立执行、`--expect`）照旧。"是不是 Phroura 写的"只靠比对固定内容判断，服务器上不另存记录。撤销的结果只由下面的规则决定，写入方向的前置条件不挡它：Codex 关掉了 hooks、`hooks.json` 顶层有别的键、tmux 块外有冲突或读不懂的语句、tmux 没装或版本太旧，都照样撤销。
 
 - **标记块**（PATH、tmux、Codex 的 `AGENTS.md`）：删掉从开始标记所在行到结束标记所在行的整行。tmux 和 `AGENTS.md` 追加时与原文空了一行，块紧前面是一个空行（只含空白）、而且块不在文件开头时，连这个空行一起删；PATH 追加时不加空行，只删块的行。块里的内容改没改过都整块删：标记表明块是 Phroura 的，更新时也是整块替换。标记的要求同写入（各占一行、成对、唯一、顺序正确），不满足为 `error`、不写。文件删完只剩空白也不删文件（可能是用户自己建的空文件）。
-- **Claude 的 `settings.json`**：六个事件里，和我们写的处理器 `{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}` 按 JSON 值相同的处理器都删掉；组的 `hooks` 因此为空时删整个组，事件数组因此为空时删这个事件，`hooks` 因此为空时删 `hooks` 键。只是命令里含 `phroura hook claude` 子串的处理器是用户的，不动。文件不删。
+- **Claude 的 `settings.json`**：八个事件里，和我们写的处理器 `{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}` 按 JSON 值相同的处理器都删掉；组的 `hooks` 因此为空时删整个组，事件数组因此为空时删这个事件，`hooks` 因此为空时删 `hooks` 键。只是命令里含 `phroura hook claude` 子串的处理器是用户的，不动。文件不删。
 - **Codex 的 `hooks.json`**：十个事件各自判断。事件数组末尾连续的、按 JSON 值恰好是 `{"hooks": [我们的处理器]}`（处理器含 `"timeout": 3`；`PreToolUse` 还带写入时的 `matcher`）的组，从末尾删掉：删数组的末尾不改变任何别的组和处理器的下标（ADR-0009 的信任键）。恰好是我们的组、但后面还有别的组的，不删，报一项 `keep`，reason `position`；我们的处理器和别的处理器在同一组里的，不删，报 `keep`，reason `shared`。只是命令里含 `phroura hook codex` 子串的处理器是用户的，不动、不报。事件数组因此为空时删这个事件；`hooks` 因此为空时留下空的 `"hooks": {}`（Codex 对没有 `hooks` 键的文件的行为没验证过）。撤销不改 `config.toml` 里的信任记录（helper 永不写信任状态）：以后在同一位置写回相同的处理器，Codex 可能直接认这条旧记录，也可能要重新批准；用户在 `/hooks` 里关掉过的（`enabled = false`）也留在那个位置的键上。
 - **Codex 的 `config.toml`**：删掉和我们写的数组相同的顶层 `notify` 语句的整行（"相同"同写入，允许空白和单引号）。语句的行上或多行数组中间有注释的，不删，报 `keep`，reason `modified`：整行删会带走用户的注释。不是我们的 notify 不动、不报。
 - **说明文件、pi 扩展和 Codex 规则**：删 `skills/phroura/SKILL.md`（不看内容，`skills/phroura/` 是 Phroura 的目录）；删 `extensions/phroura.ts`、`rules/phroura.rules`，只在它们第一行是 Phroura 的标记时。只删普通文件（按 Lstat，不跟随链接）：路径本身是符号链接的不删，报 `keep`，reason `symlink`。删完后，`skills/phroura/`、`skills/`、`extensions/`、`rules/` 是真目录（Lstat）且因此变空的，逐个删掉（rmdir，不递归，不删符号链接，不删配置目录本身）。
@@ -1594,7 +1626,7 @@ set -g mouse on
 {"mode":"check","targets":[{"agent":"","kind":"path","path":"/home/u/.bashrc","status":"missing","action":"update","changed":false,"message":"configuration missing","add":[{"op":"insert","line":213,"text":"# >>> phroura >>>\nexport PATH=\"$HOME/.phroura/bin:$PATH\"\n# <<< phroura <<<\n"}],"remove":[]},{"agent":"","kind":"path","path":"/home/u/.zshrc","status":"skipped","action":"none","changed":false,"message":"file missing","add":[],"remove":[]}]}
 ```
 
-已经启用过的 Claude 目录，撤销会删掉六个事件里的处理器（这里只列两项）、说明文件和因此变空的目录：
+已经启用过的 Claude 目录，撤销会删掉八个事件里的处理器（这里只列两项）、说明文件和因此变空的目录：
 
 ```json
 {"mode":"check","targets":[{"agent":"claude","kind":"hooks","path":"/home/u/.claude/settings.json","status":"ok","action":"none","changed":false,"message":"already configured","add":[],"remove":[{"op":"delete","line":14,"lines":10,"pointer":"/hooks/SessionStart","text":"[\n  {\n    \"hooks\": [\n      {\n        \"type\": \"command\",\n        \"command\": \"$HOME/.phroura/bin/phroura hook claude\"\n      }\n    ]\n  }\n]"},{"op":"delete","line":31,"lines":8,"pointer":"/hooks/Stop/1","text":"{\n  \"hooks\": [\n    {\n      \"type\": \"command\",\n      \"command\": \"$HOME/.phroura/bin/phroura hook claude\"\n    }\n  ]\n}"}]},{"agent":"claude","kind":"docs","path":"/home/u/.claude/skills/phroura/SKILL.md","status":"ok","action":"none","changed":false,"message":"already configured","add":[],"remove":[{"op":"remove","lines":21,"text":"…SKILL.md 的全文…"},{"op":"rmdir","path":"/home/u/.claude/skills/phroura"},{"op":"rmdir","path":"/home/u/.claude/skills"}]}]}
@@ -1764,13 +1796,14 @@ agent 运行 `phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
 ```json
 {
   "hooks": {
-    "SessionStart":     [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
-    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
-    "PostToolUse":      [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
-    "Notification":     [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
-    "Stop":             [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
-    "StopFailure":      [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
-    "SessionEnd":       [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}]
+    "SessionStart":      [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
+    "UserPromptSubmit":  [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
+    "PermissionRequest": [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
+    "PostToolUse":       [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
+    "Notification":      [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
+    "Stop":              [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
+    "StopFailure":       [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}],
+    "SessionEnd":        [{"hooks": [{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}]}]
   }
 }
 ```
@@ -1781,6 +1814,7 @@ agent 运行 `phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
 |---|---|---|
 | `SessionStart` | `idle` | 附带 `agent.sessionId`、`transcriptPath`、`cwd`，用于建立 tmux 会话与 Claude 会话的对应关系 |
 | `UserPromptSubmit` | `running` | |
+| `PermissionRequest` | `waiting` | 提示框上屏前 310–410 ms 发（S10），`Notification` 要晚约 6 秒，Chat 靠它在框出现之前停发（ADR-0023）。不带 `message`。这个 hook 的 stdout 能替用户批准或拒绝：helper 什么都不输出，等于不做决定，框照常出现（不变量 6）。bypass 模式下提问框也发；子代理的也发，框开在同一个 TUI 里 |
 | `PostToolUse` | `running` | 用户批准权限后，没有其它事件能把状态切回 running，靠它纠正 |
 | `Notification` | `waiting` | `message` 取 hook 输入里的 `message`。按 `notification_type`：`idle_prompt`（回复完约 60 秒没有输入）为 `idle`；`permission_prompt`、`elicitation_dialog`、`elicitation_url_dialog`、`agent_needs_input` 为 `waiting`；其余取值（`auth_success`、`agent_completed`、`quota_*` 等）不发。没有这个字段的旧版本一律 `waiting`，只有 `message` 恰好是 `Claude is waiting for your input` 时为 `idle`。提问框（AskUserQuestion）在 bypass 模式下也有，事件是 `permission_prompt`，弹出约 6 秒后才发（2.1.319 实测） |
 | `Stop` | `idle` | 带 `turnEnd: true`，`message` 取 `last_assistant_message`（原始 Markdown） |

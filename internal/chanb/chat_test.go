@@ -64,6 +64,11 @@ func TestChatWithServe(t *testing.T) {
 			defer func() { c.Close(); serves.Wait() }()
 			chat := receive(t, ready)
 			ctx := testContext(t)
+			if _, err := chat.Prompt(ctx, proto.ChatPromptParams{Session: "ph-missing-1", Agent: proto.AgentClaude}); err == nil {
+				t.Fatal("prompt succeeded without tmux")
+			} else if e, ok := proto.AsError(err); !ok || e.Code != proto.CodeUnsupported {
+				t.Fatal(err)
+			}
 			if err := chat.Subscribe(ctx, proto.ChatSubscribeParams{SubscriptionID: "cs_1", Agent: "claude", Path: name, MaxRows: 1}); err != nil {
 				t.Fatal(err)
 			}
@@ -131,6 +136,12 @@ func TestChatCallsStayWithTheirServe(t *testing.T) {
 		if req.Method == proto.MethodHello {
 			return helloResult(false), nil
 		}
+		if req.Method == proto.MethodChatPrompt {
+			mu.Lock()
+			reached = append(reached, "prompt")
+			mu.Unlock()
+			return proto.ChatPromptResult{Last: -1, Cols: 80, Rows: 24}, nil
+		}
 		if req.Method == proto.MethodChatSubscribe {
 			var p proto.ChatSubscribeParams
 			if err := req.Decode(&p); err != nil {
@@ -170,12 +181,18 @@ func TestChatCallsStayWithTheirServe(t *testing.T) {
 	if _, err := first.History(ctx, proto.ChatHistoryParams{SubscriptionID: "cs_1"}); err == nil {
 		t.Fatal("a serve that has gone took a call")
 	}
+	if _, err := first.Prompt(ctx, proto.ChatPromptParams{Session: "ph-test-1", Agent: proto.AgentClaude}); err == nil {
+		t.Fatal("a serve that has gone took a prompt call")
+	}
+	if got, err := second.Prompt(ctx, proto.ChatPromptParams{Session: "ph-test-1", Agent: proto.AgentClaude}); err != nil || got.Last != -1 || got.Cols != 80 || got.Rows != 24 {
+		t.Fatal(got, err)
+	}
 	if err := subscribe(second, "cs_3"); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if !slices.Equal(reached, []string{"cs_1", "cs_3"}) {
+	if !slices.Equal(reached, []string{"cs_1", "prompt", "cs_3"}) {
 		t.Fatalf("reached %q", reached)
 	}
 }

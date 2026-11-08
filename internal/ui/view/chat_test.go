@@ -13,6 +13,7 @@ import (
 	"phroura/internal/textsafe"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/theme"
+	"phroura/internal/ui/widget"
 )
 
 func chatTexts(p *ChatPane) []string {
@@ -570,5 +571,154 @@ func TestChatClickTakesTheKeyboardBack(t *testing.T) {
 	tt.Frame()
 	if !tt.Focused(tx.ChatList()) {
 		t.Fatal("a click in the list didn't give it the keyboard")
+	}
+}
+
+// TestChatPromptDoesNotTakeTheKeyboard: a prompt comes into the Chat with the keyboard
+// where it was (§8 rule 1, AGENTS.md invariant 4). Enter in the list or a click on it,
+// once 500 ms have gone (§3.2 rule 8), takes the user in; and as it goes, the keyboard
+// comes back to the list, never to the terminal behind it.
+func TestChatPromptDoesNotTakeTheKeyboard(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := chatRun(t, func(m *Model) { m.Groups = groups("en", widget.SessionWaiting) })
+	p := m.Chats[m.Shown]
+	if !tt.Focused(tx.ChatList()) {
+		t.Fatal("the list doesn't have the keyboard")
+	}
+	p.Prompt = ChatPrompt{Open: true, First: 2, Last: 8, Since: tt.Now()}
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused(tx.ChatList()) || tt.Focused(termLabel) {
+		t.Fatal("the prompt took the keyboard")
+	}
+	if !tt.HasText(tx.ChatPromptHint()) {
+		t.Fatalf("no hint: %q", tt.Texts())
+	}
+	// Too soon: Enter does nothing.
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	if tt.Focused(termLabel) {
+		t.Fatal("Enter went in as the prompt came")
+	}
+	tt.Advance(chatPromptArm)
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused(termLabel) || !tt.HasText(tx.ChatPromptIn()) {
+		t.Fatalf("Enter didn't go in: %q", tt.Texts())
+	}
+
+	// Answered: the keyboard comes back to the list.
+	p.Prompt = ChatPrompt{}
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused(tx.ChatList()) || tt.Focused(termLabel) {
+		t.Fatal("the keyboard didn't come back to the list")
+	}
+
+	// Another, under the pointer: a click as it comes goes nowhere, and one after goes in.
+	p.Prompt = ChatPrompt{Open: true, First: 2, Last: 8, Since: tt.Now()}
+	tt.Frame()
+	if err := tt.Click(tx.ChatPromptEnter()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.Focused(termLabel) {
+		t.Fatal("a click went in as the prompt came")
+	}
+	tt.Advance(chatPromptArm)
+	tt.Frame()
+	if err := tt.Click(tx.ChatPromptEnter()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused(termLabel) {
+		t.Fatal("a click didn't go in")
+	}
+	// In, nothing lies over it: clicks and the wheel reach the terminal.
+	if tt.HasText(tx.ChatPromptEnter()) {
+		t.Fatal("the guard stays over the prompt the user is in")
+	}
+}
+
+// TestChatPromptTabKeepsTheKeyboardOut: Tab, round the whole window either way, never
+// stops in the prompt's terminal, armed or not: the user goes in by a click or Enter in
+// the list alone (§3.2 rule 8), where a Tab as the prompt came and then Enter would
+// answer it.
+func TestChatPromptTabKeepsTheKeyboardOut(t *testing.T) {
+	tt, m, _ := chatRun(t, func(m *Model) { m.Groups = groups("en", widget.SessionWaiting) })
+	p := m.Chats[m.Shown]
+	p.Prompt = ChatPrompt{Open: true, First: 2, Last: 8, Since: tt.Now()}
+	tt.Frame()
+	tt.Frame()
+	round := func(when string) {
+		t.Helper()
+		for _, mods := range []ui.Modifiers{0, ui.Shift} {
+			for i := 0; i < 120; i++ {
+				tt.Key(mods, ui.KeyTab)
+				tt.Frame()
+				if tt.Focused(termLabel) {
+					t.Fatalf("%s: Tab %d (mods %v) went into the prompt", when, i, mods)
+				}
+			}
+		}
+	}
+	round("as it came")
+	tt.Advance(chatPromptArm)
+	tt.Frame()
+	round("armed")
+}
+
+// TestChatPromptNextTakesNotTheKeyboard: a prompt in place of the one the user went into,
+// with no frame showing none between them (as while the window is hidden), comes as any
+// prompt does: the keyboard back in the list, the guard over it, and Enter going in only
+// once it is armed (§3.2 rule 8).
+func TestChatPromptNextTakesNotTheKeyboard(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := chatRun(t, func(m *Model) { m.Groups = groups("en", widget.SessionWaiting) })
+	p := m.Chats[m.Shown]
+	p.Prompt = ChatPrompt{Open: true, First: 2, Last: 8, Since: tt.Now()}
+	tt.Frame()
+	tt.Advance(chatPromptArm)
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused(termLabel) {
+		t.Fatal("Enter didn't go into the first prompt")
+	}
+	// Answered, and the next up, before a frame shows the first gone.
+	p.Prompt = ChatPrompt{Open: true, First: 3, Last: 9, Since: tt.Now()}
+	tt.Frame()
+	tt.Frame()
+	if tt.Focused(termLabel) || !tt.Focused(tx.ChatList()) {
+		t.Fatal("the next prompt has the keyboard the first had")
+	}
+	if !tt.HasText(tx.ChatPromptEnter()) || !tt.HasText(tx.ChatPromptHint()) {
+		t.Fatalf("no guard over the next prompt: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	if tt.Focused(termLabel) {
+		t.Fatal("Enter went into the next prompt as it came")
+	}
+	tt.Advance(chatPromptArm)
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused(termLabel) {
+		t.Fatal("Enter didn't go into the next prompt once armed")
+	}
+	// The same prompt read again keeps the user in it.
+	p.Prompt.Last = 10
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused(termLabel) {
+		t.Fatal("a read of the same prompt took the user out")
 	}
 }

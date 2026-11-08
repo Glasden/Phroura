@@ -125,3 +125,25 @@ func (p *ChatRowsParams) Validate() *Error {
 	}
 	return nil
 }
+
+// ChatPromptParams locates a prompt without returning screen content (§6.14).
+type ChatPromptParams struct {
+	Session string `json:"session"`
+	Agent   string `json:"agent"`
+}
+
+func (p *ChatPromptParams) Validate() *Error {
+	if !validTarget(p.Session) {
+		return Errorf(CodeInvalidParams, "session must be a tmux session's name")
+	}
+	return nil
+}
+
+type ChatPromptResult struct {
+	Open   bool `json:"open"`
+	First  *int `json:"first,omitempty"`
+	Last   int  `json:"last"`
+	Cols   int  `json:"cols"`
+	Rows   int  `json:"rows"`
+	InMode bool `json:"inMode,omitempty"`
+}

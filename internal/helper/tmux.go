@@ -1,9 +1,11 @@
 package helper
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -32,15 +34,44 @@ func runCommand(ctx context.Context, executable string, args ...string) ([]byte,
 
 // runCommandIn is runCommand in the directory dir, "" for the current one.
 func runCommandIn(ctx context.Context, dir, executable string, args ...string) ([]byte, error) {
+	return runCommandInLimit(ctx, dir, executable, 0, args...)
+}
+
+// A positive limit bounds retained output while still draining the child's pipes.
+func runCommandInLimit(ctx context.Context, dir, executable string, limit int, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, executable, args...)
 	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
+	var output commandOutput
+	output.limit = limit
+	cmd.Stdout, cmd.Stderr = &output, &output
+	err := cmd.Run()
+	out := output.buffer.Bytes()
+	if output.overflow {
+		return nil, io.ErrShortBuffer
+	}
 	if ctx.Err() != nil {
 		return out, ctx.Err()
 	}
 	return out, err
+}
+
+// commandOutput is shared by stdout and stderr; os/exec serializes their writes.
+type commandOutput struct {
+	buffer   bytes.Buffer
+	limit    int
+	overflow bool
+}
+
+func (o *commandOutput) Write(p []byte) (int, error) {
+	n := len(p)
+	if o.limit > 0 && len(p) > o.limit-o.buffer.Len() {
+		p = p[:o.limit-o.buffer.Len()]
+		o.overflow = true
+	}
+	_, _ = o.buffer.Write(p)
+	return n, nil
 }
 
 type tmuxRunner struct {
@@ -69,6 +100,10 @@ func (t tmuxRunner) runEscaped(ctx context.Context, args ...string) ([]byte, err
 }
 
 func (t tmuxRunner) runEscapedIn(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return t.runEscapedInLimit(ctx, dir, 0, args...)
+}
+
+func (t tmuxRunner) runEscapedInLimit(ctx context.Context, dir string, limit int, args ...string) ([]byte, error) {
 	executable, err := findExecutable(t.env, "tmux")
 	if err != nil {
 		return nil, proto.Errorf(proto.CodeUnsupported, "tmux is unavailable")
@@ -80,7 +115,7 @@ func (t tmuxRunner) runEscapedIn(ctx context.Context, dir string, args ...string
 	for _, a := range args {
 		flags = append(flags, a)
 	}
-	return runCommandIn(ctx, dir, executable, flags...)
+	return runCommandInLimit(ctx, dir, executable, limit, flags...)
 }
 
 // tmuxArg keeps a an argument of the command it is given to: tmux ends a

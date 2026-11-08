@@ -38,6 +38,20 @@ const (
 	ChatGone
 )
 
+// ChatPrompt is where the agent's prompt is on its screen, as the app last found it
+// (ADR-0023): the Chat shows those rows of the terminal itself, for the user to answer
+// in. Rows count from the top of the screen, from 0.
+type ChatPrompt struct {
+	// Open says that the rows First to Last show. A prompt the app can't tell is
+	// open too, with all of the screen.
+	Open        bool
+	First, Last int
+	// Since is when it came: the pointer does nothing on it before Since and
+	// chatPromptArm (DESIGN §3.2 rule 8), as a click there answers. Another Since is
+	// another prompt, which the user has not gone into.
+	Since time.Time
+}
+
 // ChatPane is a session's Chat (ADR-0023). The app fills it from the server on the UI
 // thread, and the view keeps its place and what is open in it. Nothing of it reaches
 // the disk (AGENTS.md invariant 3).
@@ -51,6 +65,15 @@ type ChatPane struct {
 	More, Paging bool
 	// Activity is when something last came from the agent, for the status line.
 	Activity time.Time
+	// Prompt is the agent's prompt on the screen, while the session waits.
+	Prompt ChatPrompt
+	// promptFocus says that the keyboard was in the prompt as it last showed, to
+	// come back to the list as it goes; promptEnter that the list took Enter, which
+	// goes into the prompt. promptIn says that the user went in, by Enter or a click,
+	// to the prompt that came at promptAt: till then the prompt's terminal takes no
+	// input at all, Tab passing it by.
+	promptFocus, promptEnter, promptIn bool
+	promptAt                           time.Time
 
 	items []ChatItem
 	// rows is all that was loaded, as the record has it, and tools where the items

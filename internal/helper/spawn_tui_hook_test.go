@@ -230,3 +230,53 @@ func TestSpawnAllEventsBoundedAndCompleteLines(t *testing.T) {
 		t.Fatal(len(got))
 	}
 }
+
+func TestSpawnClaudePermissionRequestReportsApproval(t *testing.T) {
+	for _, agentID := range []string{"", "nested-agent"} {
+		t.Run("agent="+agentID, func(t *testing.T) {
+			c, dir, meta, _ := tuiHookFixture(t)
+			meta.Kind = proto.AgentClaude
+			if err := spawnWriteJSON(dir, proto.SpawnMetaFile, meta); err != nil {
+				t.Fatal(err)
+			}
+			record := func(event string) {
+				t.Helper()
+				input, err := json.Marshal(map[string]string{"hook_event_name": event, "session_id": "child", "prompt_id": "p1", "agent_id": agentID, "transcript_path": "/not-read/transcript"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				status, err := parseAgentHook(claudeAgent{}, hookStdin, input)
+				if err != nil {
+					t.Fatal(err)
+				}
+				c.recordSpawnHook(claudeAgent{}, hookStdin, input, status)
+			}
+			// The parent turn is already running before an inner tool asks permission.
+			appendTurnEvents(t, dir, turnEvent(proto.SpawnPhaseStart, "p1"))
+			if agentID != "" {
+				count := len(spawnAllEvents(dir))
+				record("UserPromptSubmit")
+				record("PostToolUse")
+				if len(spawnAllEvents(dir)) != count {
+					t.Fatal("nested chatter was recorded as parent work")
+				}
+			}
+			record("PermissionRequest")
+			events := spawnAllEvents(dir)
+			if len(events) != 3 {
+				t.Fatalf("got %d events", len(events))
+			}
+			last := events[len(events)-1]
+			if last.Event != "PermissionRequest" || last.State != proto.StateWaiting || last.AgentID != agentID || last.Phase != "" || last.TurnEnd || last.Reply {
+				t.Fatal("permission event changed the turn or lost waiting", last)
+			}
+			result := spawnEvaluateTurn(c.env, dir, meta, spawnProbe{}, 1)
+			if result.State != proto.SpawnStateWaiting {
+				t.Fatal("permission did not reach spawn state", result)
+			}
+			if code := spawnJoinCode(&result); code != 5 || result.Reason != proto.SpawnReasonApproval {
+				t.Fatal("permission did not reach join approval", result)
+			}
+		})
+	}
+}

@@ -1,0 +1,24 @@
+  41 line 41 of a new file
+  42 line 42 of a new file
+  43 line 43 of a new file
+  44 line 44 of a new file
+  45 line 45 of a new file
+  46 line 46 of a new file
+  47 line 47 of a new file
+  48 line 48 of a new file
+  49 line 49 of a new file
+  50 line 50 of a new file
+  51 line 51 of a new file
+  52 line 52 of a new file
+  53 line 53 of a new file
+  54 line 54 of a new file
+  55 line 55 of a new file
+  56 line 56 of a new file
+  57 line 57 of a new file
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to create write.txt?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits (auto-approve file edits) (shift+tab)
+   3. No
+
+ Esc to cancel · Tab to amend

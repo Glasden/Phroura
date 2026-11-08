@@ -43,6 +43,8 @@ type chatState struct {
 	waiting bool
 	retry   func()
 	wait    time.Duration
+	// prompt reads the screen for the agent's prompt while the Chat waits.
+	prompt chatPromptState
 }
 
 // chatIDPrefix is the start of a subscription's ID (protocol §6.13).
@@ -172,6 +174,7 @@ func (a *App) chatDrop(name string) {
 	}
 	a.chatEndSubscription(cs)
 	a.chatStopRetry(cs)
+	a.chatPromptStop(cs)
 	cs.generation++
 	delete(a.chats, name)
 	delete(a.m.Chats, name)
@@ -200,6 +203,10 @@ func (a *App) chatRename(old, name string) {
 	if cs == nil {
 		return
 	}
+	// The screen was read by the old name, which another session can take: what
+	// comes back of it is not this one's (protocol §6.14). The next frame reads by
+	// the new name, if it is to.
+	a.chatPromptStop(cs)
 	delete(a.chats, old)
 	delete(a.m.Chats, old)
 	a.chats[name], a.m.Chats[name] = cs, cs.pane
@@ -226,6 +233,7 @@ func (a *App) chatsNotReady(c *connection) {
 	c.chatQueue = nil
 	for _, cs := range a.chats {
 		a.chatLost(cs)
+		a.chatPromptStop(cs)
 	}
 }
 
@@ -298,6 +306,7 @@ func (a *App) syncChats() {
 		if shows {
 			a.chatResize(name)
 		}
+		a.chatPromptSync(c, name, cs, shows && ready)
 	}
 }
 

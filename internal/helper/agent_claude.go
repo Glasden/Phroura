@@ -50,6 +50,7 @@ func (claudeAgent) HookSource(_ []string) hookSource { return hookStdin }
 var claudeHookEvents = []hookEvent{
 	{Name: "SessionStart", State: proto.StateIdle},
 	{Name: "UserPromptSubmit", State: proto.StateRunning},
+	{Name: "PermissionRequest", State: proto.StateWaiting},
 	{Name: "PostToolUse", State: proto.StateRunning},
 	{Name: "Notification"},
 	{Name: "Stop", State: proto.StateIdle, TurnEnd: true},

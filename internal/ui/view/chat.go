@@ -1,6 +1,7 @@
 package view
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -129,7 +130,29 @@ func chatView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name string
 		if p.More && !p.Paging && (len(p.items) == 0 || last >= 0 && first <= chatHistoryRoom) {
 			m.do(Action{Kind: DoChatHistory, Session: name})
 		}
-		height := chatStatus(c, t, m, p, name)
+		height := float32(0)
+		if p.Prompt.Open && m.Terminal != nil {
+			if p.promptIn && !p.promptAt.Equal(p.Prompt.Since) {
+				// Another prompt in place of the one the user went into, with no frame
+				// between them, as while the window is hidden: this one is gone into as
+				// any, by the user, and not before it is armed (§3.2 rule 8).
+				p.promptIn = false
+				if p.promptFocus && own {
+					list.Focus()
+				}
+			}
+			height = chatPrompt(c, t, m, p, name)
+		} else {
+			if p.promptFocus && own {
+				// The prompt went with the keyboard in it, answered or taken back:
+				// the list has it, where typing goes nowhere (ADR-0023), never the
+				// terminal it came from (§8 rule 6).
+				list.Focus()
+			}
+			p.promptFocus, p.promptIn = false, false
+		}
+		p.promptEnter = false
+		height += chatStatus(c, t, m, p, name)
 		if len(p.items) > 0 && last >= 0 && !p.list.AtEnd() {
 			chatToLatest(c, t, p, height)
 		}
@@ -152,7 +175,92 @@ func chatKeys(list ui.Element, p *ChatPane) {
 		p.list.ScrollTo(0, ui.Start)
 	case list.Shortcut(0, ui.KeyEnd):
 		p.list.ScrollToEnd()
+	case list.Shortcut(0, ui.KeyEnter):
+		// Nothing else in the list takes it, as a row's fold handles its own.
+		p.promptEnter = p.Prompt.Open
 	}
+}
+
+// chatPromptArm is how long a prompt takes no click and no Enter as it comes: one
+// coming under the pointer would take a double click as its answer (S10; DESIGN §3.2
+// rule 8).
+const chatPromptArm = 500 * time.Millisecond
+
+// chatPrompt shows the rows of the screen the agent's prompt takes, between the list and
+// the status line (ADR-0023). They are the terminal's own view, at its pane's size, moved
+// up and clipped: the agent sees no resize, and colors and keys are the terminal's. A
+// prompt taller than there is room for shows its end, where the choices are.
+//
+// It takes nothing until the user goes into it, by a click or by Enter in the list, once
+// it is armed. Till then a guard lies over it: the pointer neither answers it nor scrolls
+// tmux into copy-mode, which would move what shows from under the rows. It returns the
+// height it takes.
+func chatPrompt(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string) float32 {
+	tx := locales.In(c.Locale())
+	pm := m.paneMetrics
+	cols, rows, ok := m.GridOf(name)
+	if !ok || pm.Scale <= 0 || pm.CellH <= 0 {
+		return 0
+	}
+	first, last := max(p.Prompt.First, 0), min(p.Prompt.Last, rows-1)
+	if last < first {
+		return 0
+	}
+	cell := float32(pm.CellH) / pm.Scale
+	pad := float32(pm.PadY) / pm.Scale
+	// The terminal's rows less those the status line and the rule above take: the
+	// pane is that tall, give or take less than a row.
+	most := max(rows-int(math.Ceil(float64((t.Height.TabBar+1)/cell))), 1)
+	first = max(first, last-most+1)
+	shown := float32(last-first+1) * cell
+	since := c.Now().Sub(p.Prompt.Since)
+	armed := since >= chatPromptArm
+	if !armed {
+		c.After(chatPromptArm - since)
+	}
+	ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
+	band := ui.Box(c.Key("chat-prompt-" + name)).Height(shown + 2*pad).Shrink(0).Clip().
+		Background(t.Terminal.Theme.Background).Label(tx.ChatPrompt())
+	in := band.FocusWithin()
+	if p.promptIn && p.promptFocus && !in {
+		// The user went out of it, to the list or anywhere: it takes nothing again.
+		p.promptIn = false
+	}
+	p.promptFocus = in
+	band.Children(func() {
+		var term ui.Element
+		screen := ui.Box(c).Absolute().Left(0).Right(0).Top(pad).Height(shown).Clip()
+		screen.Children(func() {
+			// Sized from the cells as the terminal sizes itself (GridOf), so it lays
+			// out the grid it has: a pane's size from layout would differ by a part
+			// of a cell, and the agent would see that as a resize.
+			slot := ui.Box(c.Key("chat-prompt-term")).Absolute().Left(0).
+				Top(-float32(pm.PadY+first*pm.CellH) / pm.Scale).
+				Width(float32(cols*pm.CellW+2*pm.PadX) / pm.Scale).
+				Height(float32(rows*pm.CellH+2*pm.PadY) / pm.Scale)
+			term = m.Terminal(c, slot, name)
+		})
+		enter := p.promptEnter && armed
+		if in {
+			ui.Box(c).Absolute().Fill().PassThrough().BorderWidth(t.Focus.Width).BorderColor(t.Color.FocusRing)
+		}
+		if !p.promptIn {
+			guard := ui.Box(c.Key("chat-prompt-guard")).Absolute().Fill().Label(tx.ChatPromptEnter())
+			enter = enter || guard.Clicked() && armed
+		}
+		if enter {
+			p.promptIn, p.promptAt = true, p.Prompt.Since
+		}
+		// Till the user goes in, the terminal takes no input: Tab passes it by, and
+		// nothing that asks it to take the focus gives it, as the guard keeps the pointer
+		// from it (§3.2 rule 8, AGENTS.md invariant 4). Set once the guard is built, as
+		// a click on it goes in: mygo works out what takes input after the build.
+		screen.IgnoreInput(!p.promptIn)
+		if enter {
+			term.Focus()
+		}
+	})
+	return 1 + shown + 2*pad
 }
 
 // chatGap is the room above a row: messages stand apart, and tool calls and thinking
@@ -511,7 +619,14 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 			text(c, word, t.Type.Small, t.Color.TextSecondary).FontFeatures(t.Type.Tabular...).Shrink(1).MinWidth(0)
 		case widget.SessionWaiting, widget.SessionPending:
 			dot(c, 6, t.Color.AccentDot)
-			text(c, tx.ChatWaiting(), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+			word := tx.ChatWaiting()
+			switch {
+			case p.Prompt.Open && p.promptFocus:
+				word = tx.ChatPromptIn()
+			case p.Prompt.Open:
+				word = tx.ChatPromptHint()
+			}
+			text(c, word, t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
 		default:
 			text(c, tx.ChatReadOnly(), t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
 		}

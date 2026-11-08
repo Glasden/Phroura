@@ -71,6 +71,7 @@ func TestHookClaudeEvents(t *testing.T) {
 	}{
 		{event: "SessionStart", state: proto.StateIdle},
 		{event: "UserPromptSubmit", state: proto.StateRunning},
+		{event: "PermissionRequest", state: proto.StateWaiting},
 		{event: "PostToolUse", state: proto.StateRunning},
 		{event: "Stop", state: proto.StateIdle, turnEnd: true},
 		{event: "StopFailure", state: proto.StateIdle, turnEnd: true},
@@ -96,6 +97,11 @@ func TestHookClaudeEvents(t *testing.T) {
 			event := map[string]any{
 				"hook_event_name": tc.event, "session_id": "test-session", "transcript_path": "/home/u/transcript.jsonl", "cwd": "/home/u/proj",
 				"source": "resume", "reason": "logout", "agent_id": "subagent", "agent_type": "Explore", "last_assistant_message": "the reply",
+			}
+			if tc.event == "PermissionRequest" {
+				event["tool_name"] = "Bash"
+				event["tool_input"] = map[string]string{"command": "echo synthetic-hook-test"}
+				event["permission_suggestions"] = []any{map[string]string{"type": "addRules", "behavior": "allow"}}
 			}
 			if tc.event == "Notification" {
 				event["message"] = tc.message
