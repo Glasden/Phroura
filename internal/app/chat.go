@@ -111,8 +111,11 @@ func (a *App) chatNote(name, kind, file string) {
 	if cs.path != file || agentChanged {
 		a.chatEndSubscription(cs)
 		cs.agent, cs.path, cs.pane.Agent = kind, file, kind
-		if agentChanged && cs.pane.ReadOnly() {
-			a.chatAttachDrop(cs)
+		if agentChanged {
+			spec, _ := proto.LookupAgent(kind)
+			if !spec.ChatAttachments {
+				a.chatAttachDrop(cs)
+			}
 			a.chatPromptStop(cs)
 		}
 		a.chatForget(cs)
@@ -234,6 +237,11 @@ func (a *App) chatShow(name string, on bool) {
 		return
 	}
 	cs.pane.On = on
+	if !on && cs.send.busy {
+		// The user may type into the terminal as soon as it shows. Leave any
+		// text already pasted there for the user to review.
+		a.chatSendForget(cs)
+	}
 	switch {
 	case on && cs.pane.Phase == view.ChatGone:
 		a.chatForget(cs)

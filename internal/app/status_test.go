@@ -257,12 +257,14 @@ func TestAddHookRoot(t *testing.T) {
 		a.addHookRoot(proto.AgentClaude, tp)
 	}
 	a.addHookRoot(proto.AgentCodex, "/home/u/.codex/projects/x/c.jsonl")
+	a.addHookRoot(proto.AgentCodex, "/home/u/codex-alt/sessions/2026/11/09/rollout-c.jsonl")
 	a.addHookRoot(proto.AgentGemini, "/home/u/.gemini/projects/x/c.jsonl")
 	a.addHookRoot("unregistered", "/home/u/unknown/projects/x/c.jsonl")
-	if !slices.Equal(a.hookRoots[proto.AgentClaude], []string{"/home/u/.claude"}) || len(a.hookRoots[proto.AgentCodex]) != 0 {
+	if !slices.Equal(a.hookRoots[proto.AgentClaude], []string{"/home/u/.claude"}) ||
+		!slices.Equal(a.hookRoots[proto.AgentCodex], []string{"/home/u/codex-alt"}) {
 		t.Errorf("roots %v", a.hookRoots)
 	}
-	if len(a.hookRoots) != 1 {
+	if len(a.hookRoots) != 2 {
 		t.Fatal("a kind without a transcript layout added roots", a.hookRoots)
 	}
 }

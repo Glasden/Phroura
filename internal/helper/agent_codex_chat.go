@@ -3,8 +3,6 @@ package helper
 import (
 	"bytes"
 	"encoding/json"
-	"path"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -12,10 +10,9 @@ import (
 	"phroura/internal/proto"
 )
 
-var codexChatPath = regexp.MustCompile(`^/.+/sessions/[0-9]{4}/[0-9]{2}/[0-9]{2}/rollout-[^/]+\.jsonl$`)
-
 func (codexAgent) ChatPath(name string) bool {
-	return path.Clean(name) == name && !strings.ContainsRune(name, 0) && codexChatPath.MatchString(name)
+	spec, _ := proto.LookupAgent(proto.AgentCodex)
+	return spec.TranscriptRoot(name) != ""
 }
 
 // Both history modes have raw model messages, including injected context. Only

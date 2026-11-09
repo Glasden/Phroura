@@ -47,8 +47,14 @@ type chatAttachFile struct {
 
 func (a *App) chatAttach(action view.Action) {
 	cs, c := a.chats[action.Session], a.current
-	if a.shutdown || cs != nil && cs.pane.ReadOnly() {
+	if a.shutdown {
 		return
+	}
+	if cs != nil {
+		spec, _ := proto.LookupAgent(cs.agent)
+		if !spec.ChatAttachments {
+			return
+		}
 	}
 	if cs == nil || !cs.pane.On || c == nil || !a.live(c) || c.files == nil {
 		a.notify(view.NoticeError, view.NoticeUploadOffline)
@@ -111,7 +117,8 @@ func (a *App) chatAttachPrepare(cs *chatState) {
 		}
 		a.o.Platform.Post(func() {
 			cs.attach.preparing = false
-			if a.shutdown || cs.pane.ReadOnly() {
+			spec, _ := proto.LookupAgent(cs.agent)
+			if a.shutdown || !spec.ChatAttachments {
 				return
 			}
 			if _, ok := a.chatName(cs); !ok {

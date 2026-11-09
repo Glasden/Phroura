@@ -96,8 +96,8 @@ const (
 	// terminal.
 	ChatSendSwitchLost
 	// ChatSendRunning: nothing else in the way, and the agent runs: a send waits for the
-	// turn's end, as a prompt can take keys before its hook says it is there; the
-	// interrupt can go.
+	// turn's end, as a prompt can take keys before its hook says it is there. An agent
+	// with ChatInterrupt can be interrupted.
 	ChatSendRunning
 )
 
@@ -272,10 +272,18 @@ func (p *ChatPane) Items() []ChatItem { return p.items }
 // Rows are what is loaded, as the record has it.
 func (p *ChatPane) Rows() []proto.ChatRow { return p.rows }
 
-// ReadOnly reports whether the agent's Chat only reads its transcript.
+func (p *ChatPane) chatSpec() proto.AgentSpec {
+	spec, _ := proto.LookupAgent(p.Agent)
+	return spec
+}
+
+// ReadOnly reports whether the agent's Chat has no composer.
 func (p *ChatPane) ReadOnly() bool {
-	spec, ok := proto.LookupAgent(p.Agent)
-	return ok && spec.Chat && !spec.ChatInput
+	return !p.chatSpec().ChatSend
+}
+
+func (p *ChatPane) promptOpen() bool {
+	return p.Prompt.Open && p.chatSpec().ChatPrompt
 }
 
 // chatRowClean makes a row of an agent's record safe to show (§3.2 rule 7): all of

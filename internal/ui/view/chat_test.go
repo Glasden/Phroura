@@ -553,7 +553,7 @@ func TestChatInAGridCell(t *testing.T) {
 	p := panes.New([]string{"aa", "bb", "cc"}, "bb")
 	p.SetView("s1", panes.ViewGrid)
 	chat := func(m *Model) {
-		pane := &ChatPane{Available: true, On: true, Phase: ChatLive}
+		pane := &ChatPane{Available: true, On: true, Agent: proto.AgentClaude, Phase: ChatLive}
 		pane.Reset([]proto.ChatRow{{Offset: 1, Kind: proto.ChatKindUser, Text: "a question"}})
 		m.Chats = map[string]*ChatPane{"aa": pane}
 	}

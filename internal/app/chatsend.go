@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"path"
-	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -50,7 +49,8 @@ type chatSendState struct {
 // knows it: the server checks the pane besides. ChatSendRunning, only with nothing else
 // in the way, is where the interrupt can go. UI thread.
 func (a *App) chatSendBlock(name string, cs *chatState) view.ChatSend {
-	if cs.pane.ReadOnly() {
+	spec, _ := proto.LookupAgent(cs.agent)
+	if !spec.ChatSend && !spec.ChatInterrupt {
 		return view.ChatSendReadOnly
 	}
 	c := a.current
@@ -101,7 +101,7 @@ func (a *App) chatSetup(cs *chatState) view.ChatSend {
 	}
 	spec, ok := proto.LookupAgent(cs.agent)
 	file, hooks := spec.SetupFileOf(proto.SetupHooks)
-	root := chatConfigRoot(spec, cs.path)
+	root := spec.TranscriptRoot(cs.path)
 	if !ok || !hooks || root == "" {
 		return view.ChatSendSetup
 	}
@@ -117,27 +117,11 @@ func (a *App) chatSetup(cs *chatState) view.ChatSend {
 			return view.ChatSendSetup
 		}
 	}
-	if s.busy || !slices.Contains(s.opts.Dirs[cs.agent], root) {
-		// The directory joins the next check, as its hook told of it (addHookRoot).
+	if s.busy || s.timer != nil {
+		// The hook may just have added the directory to the next check (addHookRoot).
 		return view.ChatSendChecking
 	}
 	return view.ChatSendSetup
-}
-
-// chatConfigRoot is the configuration directory a record lies in, by the agent's layout
-// of them (protocol §6.7), "" when it doesn't fit it. addHookRoot reads it the same way.
-func chatConfigRoot(spec proto.AgentSpec, record string) string {
-	if spec.TranscriptDir == "" || !strings.HasPrefix(record, "/") {
-		return ""
-	}
-	record = path.Clean(record)
-	if path.Base(path.Dir(path.Dir(record))) != spec.TranscriptDir {
-		return ""
-	}
-	if root := path.Dir(path.Dir(path.Dir(record))); root != "/" && proto.ValidSessionRoot(root) {
-		return root
-	}
-	return ""
 }
 
 // chatSendSync shows what stands in the way of sending. It runs after every frame, and
@@ -185,38 +169,21 @@ func (a *App) chatSendForget(cs *chatState) {
 // chatSend takes the user's send of text from a session's Chat. What stands in the way
 // keeps it in the box; otherwise the server checks the pane first. UI thread.
 func (a *App) chatSend(name, text string) {
+	cs := a.chats[name]
+	if cs == nil || cs.send.busy {
+		return
+	}
+	spec, _ := proto.LookupAgent(cs.agent)
+	if !spec.ChatSend {
+		return
+	}
+	a.noteInput(name)
 	// Newlines as the box writes them: a carriage return copied in from elsewhere would
 	// press Enter, were the paste ever not bracketed.
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	text = strings.TrimRightFunc(text, unicode.IsSpace)
-	a.chatPaste(name, text, false)
-}
-
-// chatCommand takes a command of the Chat's model picker: it goes as a send does, the
-// box keeping what the user writes, and the Chat waits for its result (ADR-0024). Only
-// the picker's own commands go, and only to an agent that has it. UI thread.
-func (a *App) chatCommand(name, command string) {
-	cs := a.chats[name]
-	if cs == nil || !view.ChatCommandValid(command) {
-		return
-	}
-	if spec, ok := proto.LookupAgent(cs.agent); !ok || !spec.ChatModel {
-		return
-	}
-	a.chatPaste(name, command, true)
-}
-
-// chatPaste pastes text into the session's terminal and presses Enter, once the server
-// found the agent there: what the user wrote, which leaves the box, or the picker's
-// command, which then waits for its result. UI thread.
-func (a *App) chatPaste(name, text string, command bool) {
-	cs := a.chats[name]
-	if cs == nil || cs.pane.ReadOnly() || cs.send.busy {
-		return
-	}
-	a.noteInput(name)
 	var inputs []string
-	if !command {
+	if spec.ChatAttachments {
 		var ok bool
 		inputs, ok = a.chatAttachInputs(cs)
 		if !ok {
@@ -231,7 +198,7 @@ func (a *App) chatPaste(name, text string, command bool) {
 	}
 	revision := cs.attach.revision
 	a.chatChecked(name, cs, view.ChatSendReady, func(term *terminal.Terminal) {
-		if !command {
+		if spec.ChatAttachments {
 			if cs.attach.revision != revision {
 				return
 			}
@@ -239,55 +206,79 @@ func (a *App) chatPaste(name, text string, command bool) {
 				return
 			}
 		}
-		term.Paste(inputs[0])
-		if !command {
-			cs.pane.Draft = ""
-			cs.pane.Sent++
+		a.chatPaste(cs, term, inputs, nil)
+		cs.pane.Draft = ""
+		cs.pane.Sent++
+		if spec.ChatAttachments {
 			// Sent paths remain on the server for the agent and its record.
 			cs.pane.Attachments = nil
 			cs.attach.files = nil
 			cs.attach.revision++
 		}
-		cs.send.busy = true
-		gen, c := cs.send.gen, a.current
-		step := 1
-		var next func()
-		next = func() {
-			if cs.send.gen != gen {
-				return
-			}
-			cs.send.busy = false
-			if a.shutdown {
-				return
-			}
-			defer a.AfterFrame()
-			name, ok := a.chatName(cs)
-			if !ok || a.current != c || !a.live(c) {
-				return
-			}
-			if tab := a.terminals[name]; tab == nil || tab.term != term {
-				return
-			}
-			// Every step can reach a prompt that appeared since the previous paste.
-			if st, ok := a.statuses[name]; !ok || st.state != proto.StateIdle {
-				a.logf("chat send: Enter held back")
-				a.chatSendRefused(cs, view.ChatSendHeld)
-				return
-			}
-			if step < len(inputs) {
-				term.Paste(inputs[step])
-				step++
-				cs.send.busy = true
-				a.after(chatEnterAfter, next)
-				return
-			}
-			term.Send([]byte{'\r'})
-			if command {
-				a.chatSwitchBegin(cs, text)
-			}
-		}
-		a.after(chatEnterAfter, next)
 	})
+}
+
+// chatCommand takes a command of the Chat's model picker: it goes as a send does, the
+// box keeping what the user writes, and the Chat waits for its result (ADR-0024). Only
+// the picker's own commands go, and only to an agent that has it. UI thread.
+func (a *App) chatCommand(name, command string) {
+	cs := a.chats[name]
+	if cs == nil || cs.send.busy || !view.ChatCommandValid(command) {
+		return
+	}
+	if spec, ok := proto.LookupAgent(cs.agent); !ok || !spec.ChatModel || !spec.ChatSend {
+		return
+	}
+	a.noteInput(name)
+	a.chatChecked(name, cs, view.ChatSendReady, func(term *terminal.Terminal) {
+		a.chatPaste(cs, term, []string{command}, func() { a.chatSwitchBegin(cs, command) })
+	})
+}
+
+// chatPaste delivers one or more prepared inputs to a checked terminal, with Enter
+// after the final paste. The caller owns the draft, attachments, and command state.
+// UI thread.
+func (a *App) chatPaste(cs *chatState, term *terminal.Terminal, inputs []string, submitted func()) {
+	term.Paste(inputs[0])
+	cs.send.busy = true
+	gen, c := cs.send.gen, a.current
+	step := 1
+	var next func()
+	next = func() {
+		if cs.send.gen != gen {
+			return
+		}
+		cs.send.busy = false
+		if a.shutdown {
+			return
+		}
+		defer a.AfterFrame()
+		name, ok := a.chatName(cs)
+		if !ok || a.current != c || !a.live(c) {
+			return
+		}
+		if tab := a.terminals[name]; tab == nil || tab.term != term {
+			return
+		}
+		// Every step can reach a prompt that appeared since the previous paste.
+		if st := a.statuses[name]; !st.hook || st.kind != cs.agent || st.state != proto.StateIdle {
+			a.logf("chat send: Enter held back")
+			a.chatSendRefused(cs, view.ChatSendHeld)
+			return
+		}
+		if step < len(inputs) {
+			term.Paste(inputs[step])
+			step++
+			cs.send.busy = true
+			a.after(chatEnterAfter, next)
+			return
+		}
+		term.Send([]byte{'\r'})
+		if submitted != nil {
+			submitted()
+		}
+	}
+	a.after(chatEnterAfter, next)
 }
 
 // chatInterrupt presses Esc in a session's terminal while its agent runs: what the
@@ -295,7 +286,11 @@ func (a *App) chatPaste(name, text string, command bool) {
 // only with the agent in the pane's foreground, as a send. UI thread.
 func (a *App) chatInterrupt(name string) {
 	cs := a.chats[name]
-	if cs == nil || cs.send.busy || a.statuses[name].state != proto.StateRunning {
+	if cs == nil || a.statuses[name].state != proto.StateRunning {
+		return
+	}
+	spec, _ := proto.LookupAgent(cs.agent)
+	if !spec.ChatInterrupt {
 		return
 	}
 	a.chatChecked(name, cs, view.ChatSendRunning, func(term *terminal.Terminal) {
@@ -309,6 +304,9 @@ func (a *App) chatInterrupt(name string) {
 // ready for a send, running for the interrupt. What kept it back shows for a while.
 // UI thread.
 func (a *App) chatChecked(name string, cs *chatState, want view.ChatSend, act func(term *terminal.Terminal)) {
+	if cs.send.busy || !cs.pane.On {
+		return
+	}
 	a.chatSendClear(cs)
 	if a.chatSendBlock(name, cs) != want {
 		a.chatSendSync(name, cs)
@@ -319,7 +317,7 @@ func (a *App) chatChecked(name string, cs *chatState, want view.ChatSend, act fu
 	cs.send.busy = true
 	cs.send.gen++
 	gen := cs.send.gen
-	p := proto.ChatReadyParams{Session: name, Agent: cs.agent}
+	p := proto.ChatReadyParams{Session: name, Agent: cs.agent, Interrupt: want == view.ChatSendRunning}
 	a.chatSendSync(name, cs)
 	// Not through the Chat's queue: nothing hangs on its order, and a page of history
 	// before it would keep the user waiting.

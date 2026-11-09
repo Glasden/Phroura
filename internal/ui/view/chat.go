@@ -131,8 +131,8 @@ func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name strin
 		// as it goes, over Motion.Slow (§9.20). A send that didn't reach the agent leaves it
 		// there. What the record held as it loaded puts the box where it goes at once.
 		was := p.begun
-		p.begun = p.begun || len(p.items) > 0 || p.Sent != p.sentFrom || p.Prompt.Open
-		if p.begun && !was && p.reset && p.Sent == p.sentFrom && !p.Prompt.Open {
+		p.begun = p.begun || len(p.items) > 0 || p.Sent != p.sentFrom || p.promptOpen()
+		if p.begun && !was && p.reset && p.Sent == p.sentFrom && !p.promptOpen() {
 			p.lifted = false
 		}
 		p.reset = false
@@ -172,7 +172,7 @@ func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name strin
 			chatMark(c, t, p, lift)
 		}
 		height := float32(0)
-		if !readOnly && p.Prompt.Open && m.Terminal != nil {
+		if p.promptOpen() && m.Terminal != nil {
 			if p.promptIn && !p.promptAt.Equal(p.Prompt.Since) {
 				// Another prompt in place of the one the user went into, with no frame
 				// between them, as while the window is hidden: this one is gone into as
@@ -204,7 +204,7 @@ func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name strin
 		if len(p.entries) > 0 && last >= 0 && !p.list.AtEnd() {
 			chatToLatest(c, t, p, height)
 		}
-		if !readOnly {
+		if p.chatSpec().ChatAttachments {
 			chatAttachDropLayer(c, t, m, root, name)
 		}
 	})
@@ -252,7 +252,7 @@ func chatKeys(list ui.Element, p *ChatPane) {
 		p.list.ScrollToEnd()
 	case list.Shortcut(0, ui.KeyEnter):
 		// Nothing else in the list takes it, as a row's fold handles its own.
-		p.promptEnter = p.Prompt.Open
+		p.promptEnter = p.promptOpen()
 	}
 }
 

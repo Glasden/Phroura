@@ -1483,6 +1483,8 @@ Chat 视图发送和中断之前，确认会话窗格这时能把文字交给 ag
 ```jsonc
 // chat.ready params
 {"session": "ph-web-1", "agent": "claude"}
+// 中断时带 interrupt
+{"session": "ph-web-1", "agent": "claude", "interrupt": true}
 // chat.ready result：可以发
 {"ready": true}
 // 窗格的进程树里没有这个 agent，或窗格已经退出
@@ -1494,7 +1496,7 @@ Chat 视图发送和中断之前，确认会话窗格这时能把文字交给 ag
 ```
 
 - `session`：按 `chat.prompt` 的规则，读的也是 `=<session>:`，即这个会话当前窗口的当前窗格：attach 着的客户端粘贴进的就是它。不合规则回 `invalid_params`，不存在回 `not_found`。
-- `agent`：要支持从 Chat 操作终端（`proto.Agents` 的 `ChatInput`，目前只有 `claude`），否则回 `unsupported`。
+- `interrupt` 省略或为 `false` 时检查发送，为 `true` 时检查中断。`agent` 必须支持对应能力（`proto.Agents` 的 `ChatSend` 或 `ChatInterrupt`），否则回 `unsupported`。目前 Claude 支持两者。
 - `reason`：只在 `ready` 为 `false` 时给。几种情况同时成立时按 `inMode`、`noAgent`、`background` 的顺序报第一个。终端不认识的值按不能发处理，`ready` 为 `true` 又带了 `reason` 也一样。
 - **判断**：一次 tmux 调用读 `#{pane_pid} #{pane_in_mode} #{pane_dead}`。在模式里报 `inMode`；窗格已退出报 `noAgent`。然后从 `pane_pid` 往下按 §6.5 找最近的 agent（和快照的 `agent` 同一套规则，只扫这个窗格），找不到或种类不是 `agent` 报 `noAgent`。扫描中消失的进程跳过；它前面的进程读不到命令行时，后面找到的 agent 不能确定是最近的，回 `internal_error`。最后比较 `/proc/<pane_pid>/stat` 的 `tpgid`（窗格终端的前台进程组）和 agent 的 `pgrp`，相等才 `ready`，否则报 `background`。agent 经包装器启动时，包装器和 agent 通常在同一个进程组，包装器自己调 `tcsetpgrp` 把 agent 放到前台时也相等。
 - 查完到文字到达之间 agent 仍可能退出，这个窗口只有一次往返，是残余风险。

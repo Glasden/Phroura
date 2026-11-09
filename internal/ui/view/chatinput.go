@@ -23,8 +23,14 @@ func chatSendRetry(s ChatSend) bool {
 // checks again, and the server checks the pane (ADR-0023). Attachments can go with no
 // text, once all of them are on the server (ADR-0025).
 func chatCanSend(p *ChatPane, text string) bool {
-	return !p.Sending && chatSendRetry(p.Send) && (strings.TrimSpace(text) != "" || len(p.Attachments) > 0) &&
-		ChatAttachReadyAll(p.Attachments)
+	if p.Sending || !chatSendRetry(p.Send) {
+		return false
+	}
+	hasText := strings.TrimSpace(text) != ""
+	if !p.chatSpec().ChatAttachments {
+		return hasText
+	}
+	return (hasText || len(p.Attachments) > 0) && ChatAttachReadyAll(p.Attachments)
 }
 
 const (
@@ -43,15 +49,16 @@ const (
 // chatDock builds the box under the list where the user writes to the agent, or the
 // read-only footer, and returns its height. Enter sends what the box holds, Shift+Enter breaks the
 // line; the text goes the way typing in the terminal does (ADR-0023), and only when
-// nothing stands in the way. Otherwise it stays: as the agent runs, the round button is
-// the interrupt; at its prompt the box says how to go in, or the line above does with
-// text in the box; for the rest the line above says what stands in the way.
+// nothing stands in the way. Otherwise it stays: when supported, the round button can
+// interrupt a running agent. At an embedded prompt the box says how to go in, or the
+// line above does with text in the box. The line also says what else stands in the way.
 //
 // It takes the keyboard where the terminal would, as the user shows the Chat (§8 rule
 // 6), and never as the agent does anything: keyboard says that this build may.
 func chatDock(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane, name string, own, keyboard bool) float32 {
 	tx := locales.In(c.Locale())
 	readOnly := p.ReadOnly()
+	attachments := p.chatSpec().ChatAttachments
 	dock := ui.Row(c.Key("chat-dock")).Shrink(0).Justify(ui.Center).
 		Padding(t.Space(1), t.Chat.Inset, t.Space(2.5), t.Chat.Inset)
 	p.dockH = dock.Bounds().H
@@ -74,9 +81,11 @@ func chatDock(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane
 				}
 				box.Border(1, border)
 				box.Children(func() {
-					chatAttachments(c, t, m, p, name)
+					if attachments {
+						chatAttachments(c, t, m, p, name)
+					}
 					least := chatComposerLines
-					if p.Prompt.Open {
+					if p.promptOpen() {
 						least = chatComposerLinesPrompt
 					}
 					in := ui.TextAreaBase(c, &p.Draft).Lines(least, chatComposerLinesMost).Margin(0, t.Space(1.5), 0, 0).
@@ -84,16 +93,17 @@ func chatDock(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane
 						Placeholder(chatPlaceholder(tx, m, p, name)).Label(tx.ChatComposer()).
 						ReadOnly(p.Sending)
 					in.OnTextKey(func(k ui.TextKey) bool { return chatComposerKey(m, p, name, k) })
-					in.OnPaste(func(text string) bool {
-						// No text on the clipboard: files copied in Explorer, or a picture, which
-						// the app reads from the clipboard and attaches (ADR-0025). Text goes in
-						// as text, even a path.
-						if text != "" {
-							return false
-						}
-						m.do(Action{Kind: DoChatAttachPaste, Session: name})
-						return true
-					})
+					if attachments {
+						in.OnPaste(func(text string) bool {
+							// The app handles files and pictures when the clipboard holds no
+							// text (ADR-0025). Any text goes into the box, even a path.
+							if text != "" {
+								return false
+							}
+							m.do(Action{Kind: DoChatAttachPaste, Session: name})
+							return true
+						})
+					}
 					p.sentSeen = p.Sent
 					if own {
 						in.Bind(m.termHandle(s.id))
@@ -166,13 +176,14 @@ func chatComposerKey(m *Model, p *ChatPane, name string, k ui.TextKey) bool {
 	return false
 }
 
-// chatToolbar builds the line under the box's text: on the left the button that attaches
-// files, on the right the model picker and the one round button, which sends, and
-// interrupts while the agent runs. back puts the keyboard in the box.
+// chatToolbar builds the line under the box's text, with the send button and the
+// available controls for attachments, models and interrupting. back puts the keyboard
+// in the box.
 func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, back func()) {
 	tx := locales.In(c.Locale())
 	st, _ := m.session(name)
-	stop := st.State == widget.SessionRunning && p.Send == ChatSendRunning
+	spec := p.chatSpec()
+	stop := spec.ChatInterrupt && st.State == widget.SessionRunning && p.Send == ChatSendRunning
 	bar := ui.Row(c).Height(t.Height.Field).AlignItems(ui.Center).Gap(t.Space(1.5))
 	// The button turns under the pointer as a turn begins or ends: a click meant for
 	// send, a moment late or doubled, would interrupt the turn it began. Each takes the
@@ -190,7 +201,7 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 		c.After(chatPromptArm - since)
 	}
 	bar.Children(func() {
-		if widget.IconButton(c, icons.Paperclip, tx.ChatAttach(),
+		if spec.ChatAttachments && widget.IconButton(c, icons.Paperclip, tx.ChatAttach(),
 			widget.Disabled(len(p.Attachments) >= ChatAttachMost)).Shrink(0).Clicked() {
 			m.do(Action{Kind: DoChatAttach, Session: name})
 			back()
@@ -226,13 +237,13 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 func chatWaits(m *Model, p *ChatPane, name string) bool {
 	st, _ := m.session(name)
 	return st.State == widget.SessionWaiting || st.State == widget.SessionPending || p.Send == ChatSendWaiting ||
-		p.Send == ChatSendSwitching && p.Prompt.Open
+		p.Send == ChatSendSwitching && p.promptOpen()
 }
 
 // chatAnswer says that the agent waits at the prompt the Chat shows: the prompt takes the
 // answer, not the box, where Enter only ever sends (§9.20).
 func chatAnswer(m *Model, p *ChatPane, name string) bool {
-	return p.Prompt.Open && chatWaits(m, p, name)
+	return p.promptOpen() && m.Terminal != nil && chatWaits(m, p, name)
 }
 
 // chatGoIn says that the box says how to go into the agent's prompt: it waits there, and
@@ -265,7 +276,7 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 	// (ADR-0025).
 	refused := p.Send != ChatSendReady && p.Send != ChatSendRunning &&
 		!(answer && (p.Send == ChatSendWaiting || p.Send == ChatSendSwitching))
-	failed := chatAttachFailed(p)
+	failed := p.chatSpec().ChatAttachments && chatAttachFailed(p)
 	// Anything in the box, a space too, hides its placeholder, which says how to go
 	// into the prompt.
 	hint := chatGoIn(m, p, name) && p.Draft != ""

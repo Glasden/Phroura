@@ -17,7 +17,7 @@ import (
 func (s *serveState) chatReady(ctx context.Context, p proto.ChatReadyParams) (proto.ChatReadyResult, error) {
 	var zero proto.ChatReadyResult
 	spec, ok := proto.LookupAgent(p.Agent)
-	if !ok || !spec.ChatInput {
+	if !ok || p.Interrupt && !spec.ChatInterrupt || !p.Interrupt && !spec.ChatSend {
 		return zero, proto.Errorf(proto.CodeUnsupported, "agent chat is unavailable")
 	}
 	exists, err := s.tmux.exists(ctx, p.Session)

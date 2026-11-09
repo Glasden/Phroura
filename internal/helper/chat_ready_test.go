@@ -44,7 +44,7 @@ func TestChatReadyServe(t *testing.T) {
 	inMode := proto.ChatReadyResult{Reason: proto.ChatReadyInMode}
 	for _, tc := range []struct {
 		name, output, failure, agent string
-		missing, noTmux              bool
+		missing, noTmux, interrupt   bool
 		procs                        []chatReadyProc
 		files                        map[string]string
 		remove                       string
@@ -52,6 +52,7 @@ func TestChatReadyServe(t *testing.T) {
 		want                         proto.ChatReadyResult
 	}{
 		{name: "ready", want: ready},
+		{name: "claude interrupt", interrupt: true, want: ready},
 		{name: "in mode", output: "100 1 0\n", want: inMode},
 		{name: "dead", output: "100 0 1\n", want: noAgent},
 		{name: "no agent", procs: []chatReadyProc{{100, 1, 100, 100, "bash", nil}}, want: noAgent},
@@ -169,7 +170,7 @@ func TestChatReadyServe(t *testing.T) {
 				agent = proto.AgentClaude
 			}
 			var got proto.ChatReadyResult
-			err := peer.call(proto.MethodChatReady, proto.ChatReadyParams{Session: "ph-web-1", Agent: agent}, &got)
+			err := peer.call(proto.MethodChatReady, proto.ChatReadyParams{Session: "ph-web-1", Agent: agent, Interrupt: tc.interrupt}, &got)
 			if tc.code != 0 {
 				e := requireCode(t, err, tc.code)
 				if got.Ready || strings.Contains(e.Message, sentinel) || tc.code == proto.CodeInternalError && e.Message != "chat readiness check failed" {

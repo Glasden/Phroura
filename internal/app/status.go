@@ -1,10 +1,8 @@
 package app
 
 import (
-	"path"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/i18n"
@@ -299,11 +297,8 @@ func (a *App) historySoon() {
 // registered transcript directory layout (protocol §6.7). UI thread.
 func (a *App) addHookRoot(kind, transcript string) {
 	spec, ok := proto.LookupAgent(kind)
-	if !ok || spec.TranscriptDir == "" || !strings.HasPrefix(transcript, "/") || !strings.HasSuffix(transcript, ".jsonl") {
-		return
-	}
-	root := path.Dir(path.Dir(path.Dir(path.Clean(transcript))))
-	if path.Base(path.Dir(path.Dir(path.Clean(transcript)))) != spec.TranscriptDir || root == "/" || !proto.ValidSessionRoot(root) {
+	root := spec.TranscriptRoot(transcript)
+	if !ok || root == "" {
 		return
 	}
 	if a.hookRoots == nil {

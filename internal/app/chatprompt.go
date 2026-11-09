@@ -52,8 +52,9 @@ type chatPromptState struct {
 // command of the model picker waits for its result (ADR-0024), and stops as either ends.
 // UI thread.
 func (a *App) chatPromptSync(c *connection, name string, cs *chatState, shows bool) {
+	spec, _ := proto.LookupAgent(cs.agent)
 	waits := a.statuses[name].state == proto.StateWaiting || cs.send.switching != ""
-	if !shows || cs.pane.ReadOnly() || c == nil || !a.live(c) || c.chatQueue == nil || !waits {
+	if !shows || !spec.ChatPrompt || c == nil || !a.live(c) || c.chatQueue == nil || !waits {
 		a.chatPromptStop(cs)
 		return
 	}

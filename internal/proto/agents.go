@@ -1,5 +1,10 @@
 package proto
 
+import (
+	"path"
+	"regexp"
+)
+
 // Values of AgentOrigin.Kind and StatusAgent.Kind.
 const (
 	AgentClaude = "claude"
@@ -35,22 +40,23 @@ type SetupFile struct {
 
 // AgentSpec is what both ends know about one agent kind (ADR-0009).
 type AgentSpec struct {
-	Kind string
-	Chat bool // chat transcript reader (§6.13)
-	// ChatInput says Chat supports sending, interrupting and handling terminal prompts
-	// (§6.14–6.15). A transcript reader alone only offers a read-only view.
-	ChatInput bool
+	Kind            string
+	Chat            bool // chat transcript reader (§6.13)
+	ChatSend        bool // send text to the TUI (§6.15)
+	ChatPrompt      bool // locate and embed a terminal prompt (§6.14)
+	ChatInterrupt   bool // send the TUI's interrupt key (§6.15)
+	ChatAttachments bool // paste attachment paths to the TUI (ADR-0025)
 	// ChatModel says that its chat.rows tell the model settings, and that the Chat's
-	// model picker sends it /model and /effort (§6.13, ADR-0024). Only with Chat.
-	ChatModel     bool
-	Hooks         bool        // phroura hook reports session.status (§7.5)
-	Sessions      bool        // sessions.list reads it (§6.7)
-	DefaultRoots  []string    // roots when the request gives none
-	TranscriptDir string      // transcriptPath <root>/<TranscriptDir>/<dir>/<file>.jsonl yields root; empty = never
-	SetupFiles    []SetupFile // report order within one directory; nil = no setup
-	SetupMaxDirs  int         // maximum configuration directories for setup
-	SetupEnv      string      // default directory's environment variable, for manual setup only
-	SetupDefault  string      // default directory relative to home
+	// model picker sends it /model and /effort (§6.13, ADR-0024).
+	ChatModel      bool
+	Hooks          bool           // phroura hook reports session.status (§7.5)
+	Sessions       bool           // sessions.list reads it (§6.7)
+	DefaultRoots   []string       // roots when the request gives none
+	transcriptPath *regexp.Regexp // first capture is the configuration root (§6.7)
+	SetupFiles     []SetupFile    // report order within one directory; nil = no setup
+	SetupMaxDirs   int            // maximum configuration directories for setup
+	SetupEnv       string         // default directory's environment variable, for manual setup only
+	SetupDefault   string         // default directory relative to home
 	// Spawn declares tui mode of agent.spawn (ADR-0016): its helper adapter
 	// has the capabilities, and hooks tell its turns. exec mode needs none.
 	Spawn bool
@@ -108,8 +114,18 @@ func CoordinatorWaitOf(kind string) string {
 // Agents lists registered kinds in detection and setup order.
 var Agents = []AgentSpec{
 	{
-		Kind: AgentClaude, Chat: true, ChatInput: true, ChatModel: true, Hooks: true, Sessions: true, Spawn: true,
-		DefaultRoots: []string{"~/.claude"}, TranscriptDir: "projects",
+		Kind:            AgentClaude,
+		Chat:            true,
+		ChatSend:        true,
+		ChatPrompt:      true,
+		ChatInterrupt:   true,
+		ChatAttachments: true,
+		ChatModel:       true,
+		Hooks:           true,
+		Sessions:        true,
+		Spawn:           true,
+		DefaultRoots:    []string{"~/.claude"},
+		transcriptPath:  regexp.MustCompile(`^(/.+)/projects/[^/]+/[^/]+\.jsonl$`),
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "settings.json", JSONPointers: true},
 			{Kind: SetupDocs, Name: "skills/phroura/SKILL.md", Owned: true},
@@ -121,8 +137,13 @@ var Agents = []AgentSpec{
 		Interrupt:       AgentInterrupt{TUIKey: InterruptNone, TUIConfirm: InterruptByTranscript, ExecSignal: "INT", ExecResult: InterruptReadsAborted},
 	},
 	{
-		Kind: AgentCodex, Chat: true, Hooks: true, Sessions: true, Spawn: true,
-		DefaultRoots: []string{"~/.codex"},
+		Kind:           AgentCodex,
+		Chat:           true,
+		Hooks:          true,
+		Sessions:       true,
+		Spawn:          true,
+		DefaultRoots:   []string{"~/.codex"},
+		transcriptPath: regexp.MustCompile(`^(/.+)/sessions/[0-9]{4}/[0-9]{2}/[0-9]{2}/rollout-[^/]+\.jsonl$`),
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "hooks.json", JSONPointers: true},
 			{Kind: SetupNotify, Name: "config.toml"},
@@ -136,8 +157,11 @@ var Agents = []AgentSpec{
 	},
 	{Kind: AgentGemini, CoordinatorWait: WaitPoll, Interrupt: NoInterrupt},
 	{
-		Kind: AgentPi, Hooks: true, Sessions: true,
-		DefaultRoots: []string{"~/.pi/agent"}, TranscriptDir: "sessions",
+		Kind:           AgentPi,
+		Hooks:          true,
+		Sessions:       true,
+		DefaultRoots:   []string{"~/.pi/agent"},
+		transcriptPath: regexp.MustCompile(`^(/.+)/sessions/[^/]+/[^/]+\.jsonl$`),
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "extensions/phroura.ts", Owned: true},
 			{Kind: SetupDocs, Name: "skills/phroura/SKILL.md", Owned: true},
@@ -155,6 +179,19 @@ func LookupAgent(kind string) (AgentSpec, bool) {
 		}
 	}
 	return AgentSpec{}, false
+}
+
+// TranscriptRoot finds the configuration directory of a canonical transcript path.
+// It returns an empty string if the path does not match this agent's layout.
+func (s AgentSpec) TranscriptRoot(record string) string {
+	if s.transcriptPath == nil || !validAbsolutePath(record) || path.Clean(record) != record {
+		return ""
+	}
+	match := s.transcriptPath.FindStringSubmatch(record)
+	if match == nil || !ValidSessionRoot(match[1]) {
+		return ""
+	}
+	return match[1]
 }
 
 // LookupSetupFile returns the declared file, or the zero value if not registered.

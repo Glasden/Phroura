@@ -99,6 +99,29 @@ func TestAgentSpecs(t *testing.T) {
 	}
 }
 
+func TestAgentTranscriptRoot(t *testing.T) {
+	for _, tc := range []struct {
+		agent, record, root string
+	}{
+		{AgentClaude, "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl", "/home/u/.claude"},
+		{AgentClaude, "/home/u/.claude/projects/-home-u-proj/subagents/8f3c2a.jsonl", ""},
+		{AgentCodex, "/home/u/.codex/sessions/2026/11/09/rollout-id.jsonl", "/home/u/.codex"},
+		{AgentCodex, "/custom root/sessions/profile/sessions/2026/11/09/rollout-id.jsonl", "/custom root/sessions/profile"},
+		{AgentCodex, "/custom/sessions/2026/11/9/rollout-id.jsonl", ""},
+		{AgentCodex, "/custom/archived_sessions/rollout-id.jsonl", ""},
+		{AgentCodex, "/custom/../elsewhere/sessions/2026/11/09/rollout-id.jsonl", ""},
+		{AgentCodex, "/sessions/2026/11/09/rollout-id.jsonl", ""},
+		{AgentPi, "/home/u/.pi/agent/sessions/project/8f3c2a.jsonl", "/home/u/.pi/agent"},
+		{AgentPi, "/home/u/.pi/agent/sessions/project/.jsonl", ""},
+		{AgentGemini, "/home/u/.codex/sessions/2026/11/09/rollout-id.jsonl", ""},
+	} {
+		spec, _ := LookupAgent(tc.agent)
+		if got := spec.TranscriptRoot(tc.record); got != tc.root {
+			t.Errorf("%s TranscriptRoot(%q) = %q, want %q", tc.agent, tc.record, got, tc.root)
+		}
+	}
+}
+
 func TestSetupFileShapes(t *testing.T) {
 	for _, agent := range []string{AgentClaude, AgentCodex, AgentGemini, AgentPi, AgentOther, "unknown", ""} {
 		for _, kind := range []string{SetupHooks, SetupDocs, SetupNotify, SetupRules, SetupDirectory, SetupPath, SetupTmux, "unknown", ""} {

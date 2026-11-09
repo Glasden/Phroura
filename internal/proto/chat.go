@@ -232,8 +232,9 @@ type ChatPromptResult struct {
 
 // ChatReadyParams checks whether input can reach the agent (§6.15).
 type ChatReadyParams struct {
-	Session string `json:"session"`
-	Agent   string `json:"agent"`
+	Session   string `json:"session"`
+	Agent     string `json:"agent"`
+	Interrupt bool   `json:"interrupt,omitempty"`
 }
 
 func (p *ChatReadyParams) Validate() *Error {

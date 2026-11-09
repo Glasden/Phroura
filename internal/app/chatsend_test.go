@@ -334,6 +334,18 @@ func TestChatSendHoldsEnterAsATurnBegins(t *testing.T) {
 	}
 }
 
+func TestChatSendHoldsEnterWhenSwitchingToTerminal(t *testing.T) {
+	h, pane, ct := chatSending(t)
+	h.send(t, pane, "hello")
+	paste := "\x1b[200~hello\x1b[201~"
+	until(t, h.p.drain, func() bool { return ct.input() == paste })
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: false})
+	h.enter(t)
+	if ct.input() != paste || h.a.chats["one"].send.busy {
+		t.Fatalf("terminal input %q, send still pending %v", ct.input(), h.a.chats["one"].send.busy)
+	}
+}
+
 // TestChatInterruptChecksAgainAfterTheServer: the turn ended while the server checked:
 // Esc would reach the agent's box, or a prompt, and doesn't go.
 func TestChatInterruptChecksAgainAfterTheServer(t *testing.T) {
@@ -375,6 +387,9 @@ func TestChatInterrupt(t *testing.T) {
 	h.f.answerReady(proto.ChatReadyResult{Ready: true}, nil)
 	h.a.do(view.Action{Kind: view.DoChatInterrupt, Session: "one"})
 	until(t, h.p.drain, func() bool { return ct.input() == "\x1b" })
+	if got := h.f.readyChecks(); len(got) != 2 || !got[0].Interrupt || !got[1].Interrupt {
+		t.Fatalf("checks %+v", got)
+	}
 }
 
 // TestChatSendAfterARename: what the server found by the session's old name is not of the

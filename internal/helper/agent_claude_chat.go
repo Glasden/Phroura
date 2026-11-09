@@ -3,7 +3,6 @@ package helper
 import (
 	"bytes"
 	"encoding/json"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,16 +14,8 @@ import (
 )
 
 func (claudeAgent) ChatPath(name string) bool {
-	if !path.IsAbs(name) || path.Clean(name) != name || strings.ContainsRune(name, 0) {
-		return false
-	}
 	spec, _ := proto.LookupAgent(proto.AgentClaude)
-	file, dir := path.Base(name), path.Dir(name)
-	if !strings.HasSuffix(file, ".jsonl") || file == ".jsonl" || path.Base(dir) == "/" {
-		return false
-	}
-	parent := path.Dir(dir)
-	return path.Base(parent) == spec.TranscriptDir && path.Dir(parent) != "/" && path.Base(dir) != "."
+	return spec.TranscriptRoot(name) != ""
 }
 
 func claudeTag(text, tag string) (string, bool) {
