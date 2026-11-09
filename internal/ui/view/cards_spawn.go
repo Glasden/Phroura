@@ -202,7 +202,7 @@ func spawnTask(c *ui.Context, t *theme.Tokens, row *SpawnRow, p *spawnPrompt, a 
 }
 
 // monoBlock is wrapped text in the monospace font: a command or a task, whose
-// end must not hide past the line's.
+// end must not hide past the line's. It keeps its cells as mono does.
 func monoBlock(c *ui.Context, t *theme.Tokens, s string, col ui.Color) ui.Element {
-	return para(c, s, t.Type.Small, col).Font(t.Font.Mono).FontFeatures(monoFeatures(t)...)
+	return para(c, s, t.Type.Small, col).Font(t.Font.Mono).FontFeatures(monoFeatures(t)...).LetterSpacing(0)
 }

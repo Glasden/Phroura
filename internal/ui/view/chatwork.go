@@ -36,16 +36,25 @@ type chatDisclosure struct {
 
 // chatDisclose builds a fold: a line that opens and closes it on a click or Enter,
 // and under it what it holds, growing into view and back over Motion.Base, at once
-// where motion is reduced (S14). It returns whether the user opened or closed it,
-// the caller keeping that: the fold holds no state of its own, as list rows come
-// and go.
+// where motion is reduced (S14). What the user opens comes into view as it grows,
+// the list scrolling as little as shows it, its line at the top where it is taller
+// than the list (ADR-0028). It returns whether the user opened or closed it, the
+// caller keeping that: the fold holds no state of its own, as list rows come and go.
 func chatDisclose(c *ui.Context, t *theme.Tokens, d chatDisclosure) (toggled bool) {
 	open := d.open
-	ui.Column(c).Shrink(0).Children(func() {
+	fold := ui.Column(c).Shrink(0)
+	fold.Children(func() {
 		h := ui.Row(c).Height(t.Chat.Line).Shrink(0).Margin(0, 0, 0, -theme.Space(1.5)).Padding(0, theme.Space(1.5)).
 			Gap(theme.Space(1.5)).AlignItems(ui.Center).Radius(t.Radius.Sm).Focusable().Label(d.label).Role(ui.RoleDisclosure)
 		if h.Clicked() || h.Shortcut(0, ui.KeyEnter) {
 			toggled, open = true, !open
+		}
+		// reveal: the user opened it, and it is still growing. Only then: in every
+		// frame, the user couldn't scroll it away; and what opens by itself, as the
+		// turn that runs, moves nothing.
+		reveal := ui.Local(h, "reveal", func() bool { return false })
+		if toggled {
+			*reveal = open
 		}
 		h.Expanded(open)
 		near := h.Hovered() || h.Focused()
@@ -69,6 +78,12 @@ func chatDisclose(c *ui.Context, t *theme.Tokens, d chatDisclosure) (toggled boo
 		if p < 1 {
 			// The height it had in the last frame, which is 0 as it starts to open.
 			clip.ClipY().Height(p * inner.LayoutBounds().H)
+		}
+		if *reveal {
+			// The whole fold, its line with it, as it is in this frame: the last
+			// frame of its growing shows it whole.
+			fold.ScrollIntoView()
+			*reveal = p < 1
 		}
 		if !open && inner.FocusWithin() {
 			// It folds away with the keyboard in it, as a turn's work folds as the
@@ -100,12 +115,20 @@ func chatChevron(c *ui.Context, t *theme.Tokens, progress float32, after bool) {
 
 // chatToggle keeps that the user opened or closed a fold of turn ti's work: the turn
 // won't fold by itself as it ends, and the list stays where it is while the fold
-// moves, its line under the pointer (S14).
+// moves, its line under the pointer (S14), but for what it scrolls to show of it
+// (chatDisclose). At the end of the list, with the turn's work its last row, the list
+// keeps following instead (ADR-0028): what opens there grows up into view all the
+// same, and the list, still at its end, follows what comes next. Shown only as far
+// as its fold, it would stop short of the end by its padding, under the button back
+// to the latest.
 func (p *ChatPane) chatToggle(c *ui.Context, t *theme.Tokens, ti int) {
 	if p.touched == nil {
 		p.touched = map[ChatKey]bool{}
 	}
 	p.touched[p.turns[ti].key(p.items)] = true
+	if n := len(p.entries); n > 0 && p.entries[n-1].kind == chatEntryWork && p.entries[n-1].turn == ti && p.list.AtEnd() {
+		return
+	}
 	p.followAt = c.Now().Add(t.Motion.Base.Duration)
 	c.After(t.Motion.Base.Duration)
 }
@@ -320,14 +343,33 @@ func chatSegment(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, ti int, 
 			}
 		},
 		body: func() {
-			ui.Column(c).Gap(0).Children(func() {
-				for k := part.from; k < part.to; k++ {
-					it := &p.items[k]
-					if chatMarks(it) {
-						continue
+			// A window as tall as its lines up to a part of the list, scrolling past it
+			// (ADR-0028); the wheel goes on to the list at its ends. It reaches as far
+			// left as its lines' hover does, past where they start.
+			st := p.segmentScroll(key)
+			ui.Column(c).Shrink(0).Margin(0, 0, 0, -theme.Space(1.5)).Children(func() {
+				win := ui.Scroll(c).Shrink(0).Padding(0, 0, 0, theme.Space(1.5)).TrackScroll(st)
+				if most := p.segmentMost(t); most > 0 {
+					win.MaxHeight(most)
+				}
+				win.Children(func() {
+					for k := part.from; k < part.to; k++ {
+						it := &p.items[k]
+						if chatMarks(it) {
+							continue
+						}
+						c.Key(it.Key())
+						chatWorkItem(c, t, m, p, ti, it, live)
 					}
-					c.Key(it.Key())
-					chatWorkItem(c, t, m, p, ti, it, live)
+				})
+				// What lies past an edge fades into it, as the window last scrolled.
+				if st.Y > .5 {
+					ui.Box(c.Key("fade-top")).Absolute().Left(0).Right(0).Top(0).Height(t.Chat.FadeHeight).
+						Gradient(t.Chat.FadeClear, t.Chat.Fade, 0).PassThrough()
+				}
+				if st.Y < st.MaxY-.5 {
+					ui.Box(c.Key("fade-bottom")).Absolute().Left(0).Right(0).Bottom(0).Height(t.Chat.FadeHeight).
+						Gradient(t.Chat.FadeClear, t.Chat.Fade, 180).PassThrough()
 				}
 			})
 		},
@@ -338,6 +380,31 @@ func chatSegment(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, ti int, 
 		p.segs[key] = !p.segs[key]
 		p.chatToggle(c, t, ti)
 	}
+}
+
+// segmentMost is the most an open segment's lines take before they scroll: a part of
+// the list as tall as it was in the last frame, so that the segment's line and its
+// window come into view together (ADR-0028), but never so little that a few lines
+// don't show. 0 before the list was laid out: nothing caps it then.
+func (p *ChatPane) segmentMost(t *theme.Tokens) float32 {
+	if p.view <= 0 {
+		return 0
+	}
+	return max(p.view*t.Chat.SegmentMost, 4*t.Chat.Line)
+}
+
+// segmentScroll is where the window of the segment of key is scrolled, kept as its
+// row goes out of the list and comes back.
+func (p *ChatPane) segmentScroll(key ChatKey) *ui.ScrollState {
+	st := p.segScroll[key]
+	if st == nil {
+		st = &ui.ScrollState{}
+		if p.segScroll == nil {
+			p.segScroll = map[ChatKey]*ui.ScrollState{}
+		}
+		p.segScroll[key] = st
+	}
+	return st
 }
 
 // chatSegmentLine is what a segment's line says of what it did: its calls by kind,

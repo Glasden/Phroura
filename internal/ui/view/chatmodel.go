@@ -242,6 +242,9 @@ type ChatPane struct {
 	// the user opened or closed anything of: they don't fold by themselves as they
 	// end (ADR-0026).
 	work, segs, touched map[ChatKey]bool
+	// segScroll keeps where the windows of open segments are scrolled, by their
+	// segments' keys (ADR-0028).
+	segScroll map[ChatKey]*ui.ScrollState
 	// live is the key of the work of the turn that ran as the list was last built,
 	// liveOn whether one did: as it ends it folds, or stays as the user left it.
 	live   ChatKey
@@ -249,6 +252,9 @@ type ChatPane struct {
 	// followAt is when the list follows its end again after the user opened or
 	// closed something, which stays under the pointer meanwhile (S14).
 	followAt time.Time
+	// view is how tall the list was in the last frame, which an open segment takes a
+	// part of at most (ADR-0028).
+	view float32
 	// copied and copiedPart: the copy button that last copied, as of copiedAt.
 	copied     ChatKey
 	copiedPart int
@@ -336,7 +342,7 @@ func (p *ChatPane) Reset(rows []proto.ChatRow) {
 func (p *ChatPane) Clear() {
 	p.Reset(nil)
 	p.open, p.copied, p.copiedPart, p.copiedAt = nil, ChatKey{}, 0, time.Time{}
-	p.work, p.segs, p.touched, p.live, p.liveOn = nil, nil, nil, ChatKey{}, false
+	p.work, p.segs, p.touched, p.segScroll, p.live, p.liveOn = nil, nil, nil, nil, ChatKey{}, false
 	p.unlift()
 }
 

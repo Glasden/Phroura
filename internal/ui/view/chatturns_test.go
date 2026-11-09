@@ -475,3 +475,167 @@ func TestChatFoldMoves(t *testing.T) {
 		})
 	}
 }
+
+// chatManyTurns is a record of twelve ended turns, each of one command, the nth
+// taking n seconds: more than the list shows.
+func chatManyTurns(m *Model) {
+	p := m.Chats[m.Shown]
+	var rows []proto.ChatRow
+	for i := range 12 {
+		n, off, id := strconv.Itoa(i+1), int64(1000*(i+1)), "c"+strconv.Itoa(i)
+		rows = append(rows,
+			proto.ChatRow{Offset: off, Kind: proto.ChatKindUser, Text: "Question " + n},
+			proto.ChatRow{Offset: off + 100, Kind: proto.ChatKindToolUse, ToolID: id, Tool: "Bash", Title: "Check " + n, Summary: "make check", Text: "make check"},
+			proto.ChatRow{Offset: off + 200, Kind: proto.ChatKindToolResult, ToolID: id, Text: "ok"},
+			proto.ChatRow{Offset: off + 300, Kind: proto.ChatKindText, Text: "Answer " + n + "."},
+			proto.ChatRow{Offset: off + 400, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd, DurationMs: chatFloat(float64(1000 * (i + 1)))})
+	}
+	p.Reset(rows)
+}
+
+// TestChatFoldComesIntoView: a fold the user opens at the bottom of the list grows
+// into view, the list scrolling up with it as little as shows it, its line still
+// showing (ADR-0028); where motion is reduced, at once.
+func TestChatFoldComesIntoView(t *testing.T) {
+	tx := locales.In("en")
+	line := tx.ChatTurnDoneIn(chatSpan(tx, 6*time.Second))
+	seg := tx.ChatDidRun(1)
+	for _, tc := range []struct {
+		name string
+		opts []uitest.Option
+	}{
+		{"animated", []uitest.Option{uitest.Animated()}},
+		{"reduced", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tt, _, tok := chatRunWith(t, chatManyTurns, tc.opts...)
+			list, ok := tt.Find(tx.ChatList())
+			if !ok {
+				t.Fatal("no list")
+			}
+			chatScrollTo(t, tt, line)
+			// The turn's line at the bottom of the list.
+			at, _ := tt.Find(line)
+			tt.Scroll(list.X+list.W/2, list.Y+list.H/2, 0, at.Y+at.H-(list.Y+list.H-tok.Chat.Line/2))
+			chatSettle(tt)
+			at, ok = tt.Find(line)
+			if !ok || at.Y+at.H > list.Y+list.H || at.Y+at.H < list.Y+list.H-tok.Chat.Line {
+				t.Fatalf("the turn's line isn't at the bottom of the list: %v in %v", at, list)
+			}
+			// At its start: the button back to the latest lies over the middle.
+			tt.ClickAt(at.X+tok.Chat.Line, at.Y+at.H/2)
+			chatSettle(tt)
+			r, ok := tt.Find(seg)
+			if !ok || r.H == 0 || r.Y+r.H > list.Y+list.H {
+				t.Fatalf("what opened is under the list's bottom: %v in %v", r, list)
+			}
+			now, ok := tt.Find(line)
+			if !ok || now.Y < list.Y || now.Y >= at.Y || now.Y < at.Y-3*tok.Chat.Line {
+				t.Fatalf("the turn's line went from %v to %v, in %v", at, now, list)
+			}
+		})
+	}
+}
+
+// TestChatLastFoldKeepsFollowing: what the user opens in the last row of a list at
+// its end grows up into view with the list still at its end, following what comes,
+// and no button back to the latest over it (ADR-0028).
+func TestChatLastFoldKeepsFollowing(t *testing.T) {
+	tx := locales.In("en")
+	line := tx.ChatDoingRead() + " · src/search/SearchPage.tsx"
+	read := tx.ChatItemRead() + " · src/search/SearchPage.tsx"
+	tt, m, tok := chatRunWith(t, chatOpenEnded, uitest.Animated())
+	p := m.Chats[m.Shown]
+	list, _ := tt.Find(tx.ChatList())
+	at, ok := tt.Find(line)
+	if !ok || !p.list.AtEnd() || at.Y+at.H < list.Y+list.H-2*tok.Chat.Line {
+		t.Fatalf("the live segment isn't at the bottom of the list: %v in %v", at, list)
+	}
+	if err := tt.Click(line); err != nil {
+		t.Fatal(err)
+	}
+	chatSettle(tt)
+	if r, ok := tt.Find(read); !ok || r.H == 0 || r.Y+r.H > list.Y+list.H {
+		t.Fatalf("what opened is under the list's bottom: %v in %v", r, list)
+	}
+	if !p.list.AtEnd() || tt.HasText(tx.ChatToLatest()) {
+		t.Fatalf("the list stopped short of its end: at the end %v, %q", p.list.AtEnd(), tt.Texts())
+	}
+	p.Append([]proto.ChatRow{{Offset: 1150, Kind: proto.ChatKindToolUse, ToolID: "t8", Tool: "Grep", Summary: "searchParams src/", Text: "searchParams src/"}})
+	chatSettle(tt)
+	if !p.list.AtEnd() {
+		t.Fatal("the list didn't follow what came")
+	}
+}
+
+// chatOpenEnded opens the fixture's ended turn, all of it, for the list to hold more
+// than it shows: following its end, the running turn is at its bottom.
+func chatOpenEnded(m *Model) {
+	p := m.Chats[m.Shown]
+	p.work = map[ChatKey]bool{{Offset: 200}: true}
+	p.segs = map[ChatKey]bool{{Offset: 200}: true, {Offset: 600}: true}
+	p.open = map[ChatKey]bool{{Offset: 650}: true, {Offset: 700}: true, {Offset: 200}: true}
+}
+
+// chatLongSegment is a record of one turn whose one segment ran 40 commands, open.
+func chatLongSegment(m *Model) {
+	p := m.Chats[m.Shown]
+	rows := []proto.ChatRow{{Offset: 100, Kind: proto.ChatKindUser, Text: "Run every step."}}
+	for i := range 40 {
+		id, off := "s"+strconv.Itoa(i), int64(200+10*i)
+		rows = append(rows,
+			proto.ChatRow{Offset: off, Kind: proto.ChatKindToolUse, ToolID: id, Tool: "Bash", Title: "Step " + strconv.Itoa(i+1), Summary: "make step", Text: "make step"},
+			proto.ChatRow{Offset: off + 5, Kind: proto.ChatKindToolResult, ToolID: id, Text: "ok"})
+	}
+	rows = append(rows,
+		proto.ChatRow{Offset: 1000, Kind: proto.ChatKindText, Text: "All 40 steps ran."},
+		proto.ChatRow{Offset: 1100, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd, DurationMs: chatFloat(60000)})
+	p.Reset(rows)
+	p.work = map[ChatKey]bool{{Offset: 200}: true}
+	p.segs = map[ChatKey]bool{{Offset: 200}: true}
+}
+
+// TestChatSegmentScrollsInPlace: an open segment takes a part of the list at most,
+// its lines scrolling in their window, which the wheel scrolls and which keeps its
+// place (ADR-0028).
+func TestChatSegmentScrollsInPlace(t *testing.T) {
+	tx := locales.In("en")
+	seg := tx.ChatDidRun(40)
+	const reply = "All 40 steps ran."
+	tt, m, tok := chatRunWith(t, chatLongSegment)
+	chatSettle(tt)
+	p := m.Chats[m.Shown]
+	if p.view <= 0 {
+		t.Fatal("the list's height isn't known")
+	}
+	most := p.view * tok.Chat.SegmentMost
+	if span := chatSpanOf(t, tt, seg, reply); span > most+3*tok.Chat.Line || span < 4*tok.Chat.Line {
+		t.Fatalf("the segment takes %v, most %v of a list %v tall", span, most, p.view)
+	}
+	last := tx.ChatItemRun() + " · Step 40"
+	first := tx.ChatItemRun() + " · Step 1"
+	if r, ok := tt.Find(last); ok && r.H > 0 {
+		t.Fatalf("the last step shows before the window scrolled: %v", r)
+	}
+	head, _ := tt.Find(seg)
+	at, ok := tt.Find(first)
+	if !ok {
+		t.Fatal("no first step")
+	}
+	for range 20 {
+		tt.Scroll(at.X+at.W/2, at.Y+at.H/2, 0, 200)
+		chatSettle(tt)
+		if r, ok := tt.Find(last); ok && r.H > 0 {
+			break
+		}
+	}
+	if r, ok := tt.Find(last); !ok || r.H == 0 {
+		t.Fatal("the window didn't scroll to its last step")
+	}
+	if now, _ := tt.Find(seg); now != head {
+		t.Fatalf("the list moved with the window: the segment's line from %v to %v", head, now)
+	}
+	if st := p.segScroll[ChatKey{Offset: 200}]; st == nil || st.Y <= 0 || st.Y < st.MaxY-1 {
+		t.Fatalf("the window keeps no place: %+v", st)
+	}
+}

@@ -13,6 +13,8 @@ import (
 	"phroura/internal/textsafe"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/theme"
+	"phroura/internal/ui/theme/colorx"
+	"phroura/internal/ui/uitest"
 	"phroura/internal/ui/widget"
 )
 
@@ -1071,5 +1073,88 @@ func TestChatBoxInterrupt(t *testing.T) {
 	tt.Frame()
 	if p := m.Chats[m.Shown]; p.Draft != "next" {
 		t.Fatalf("typing after the interrupt gave %q", p.Draft)
+	}
+}
+
+// TestChatGapUnderACopyButton: the next turn stands nearer under a reply, whose copy
+// button's row holds most of the room between them, than under a notice.
+func TestChatGapUnderACopyButton(t *testing.T) {
+	p := chatPaneOf(
+		proto.ChatRow{Offset: 100, Kind: proto.ChatKindUser, Text: "a"},
+		proto.ChatRow{Offset: 200, Kind: proto.ChatKindText, Text: "b"},
+		proto.ChatRow{Offset: 300, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd},
+		proto.ChatRow{Offset: 400, Kind: proto.ChatKindUser, Text: "c"},
+		proto.ChatRow{Offset: 500, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeInfo, Text: "d"},
+		proto.ChatRow{Offset: 600, Kind: proto.ChatKindUser, Text: "e"},
+	)
+	if got := chatEntryOffsets(p); strings.Join(got, ",") != "100,200,400,500,600,started 600" {
+		t.Fatalf("rows %v", got)
+	}
+	e := p.entries
+	if g := chatGap(p, &e[1], &e[2]); g != theme.Space(2) {
+		t.Errorf("under a reply: %v", g)
+	}
+	if g := chatGap(p, &e[3], &e[4]); g != theme.Space(5) {
+		t.Errorf("under a notice: %v", g)
+	}
+}
+
+// TestChatToLatestStaysOpaque: the button back to the latest keeps its surface under
+// the pointer, the hover's tint over it: in its place, the text under the button
+// would show through.
+func TestChatToLatestStaysOpaque(t *testing.T) {
+	tx := locales.In("en")
+	tt, _, tok := chatRunWith(t, chatOpenEnded)
+	list, ok := tt.Find(tx.ChatList())
+	if !ok {
+		t.Fatal("no list")
+	}
+	tt.Scroll(list.X+list.W/2, list.Y+list.H/2, 0, -300)
+	chatSettle(tt)
+	r, ok := tt.Find(tx.ChatToLatest())
+	if !ok {
+		t.Fatalf("no way back to the latest: %q", tt.Texts())
+	}
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.Frame()
+	want, through := colorx.Over(tok.Color.StateHover, tok.Color.Overlay), colorx.Over(tok.Color.StateHover, tok.TerminalIsland.Background)
+	if want == through {
+		t.Fatal("Overlay and the Chat's ground are alike: the test tells nothing")
+	}
+	// In the padding at its start, its middle: nothing drawn but its surface.
+	got := tt.Image().RGBAAt(int(r.X)+5, int(r.Y+r.H/2))
+	near := func(a, b uint8) bool { return a+3 >= b && b+3 >= a }
+	if !near(got.R, want.R) || !near(got.G, want.G) || !near(got.B, want.B) {
+		t.Fatalf("hovered, the button is %v, want %v (the ground through it: %v)", got, want, through)
+	}
+}
+
+// TestChatMonoKeepsItsCells: monospace text in the Chat's tracked text keeps its
+// width, as code reads in cells; the rest takes the tracking.
+func TestChatMonoKeepsItsCells(t *testing.T) {
+	const s = "src/search/useTagFilter.ts"
+	tt := uitest.New(t, en, 600, 200, func(c *ui.Context, tk *theme.Tokens) {
+		ui.Column(c).AlignItems(ui.Start).Children(func() {
+			mono(c, tk, s, tk.Type.Small, tk.Color.Text).Label("mono")
+			text(c, s, tk.Type.Small, tk.Color.Text).Label("text")
+			ui.Column(c).AlignItems(ui.Start).LetterSpacing(tk.Chat.Tracking).Children(func() {
+				mono(c, tk, s, tk.Type.Small, tk.Color.Text).Label("tracked mono")
+				text(c, s, tk.Type.Small, tk.Color.Text).Label("tracked text")
+			})
+		})
+	})
+	tt.Frame()
+	width := func(label string) float32 {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("no %q", label)
+		}
+		return r.W
+	}
+	if a, b := width("mono"), width("tracked mono"); a != b {
+		t.Errorf("mono is %v wide, tracked %v", a, b)
+	}
+	if a, b := width("text"), width("tracked text"); b <= a {
+		t.Errorf("text is %v wide, tracked %v", a, b)
 	}
 }

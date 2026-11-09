@@ -146,6 +146,7 @@ func chatView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name string
 			}
 		})
 		chatKeys(list, p)
+		p.view = list.LayoutBounds().H
 		// Nothing laid out says nothing of where it is; nothing to lay out asks anyway, as
 		// a page can have held nothing to show.
 		first, last := p.list.Visible()
@@ -336,12 +337,26 @@ func (p *ChatPane) starts(e *chatEntry) bool {
 	return e.kind == chatEntryItem && e.turn >= 0 && p.turns[e.turn].start == e.item
 }
 
+// copies says that row e has the row for a copy button under it: a message of the
+// user's, or a reply.
+func (p *ChatPane) copies(e *chatEntry) bool {
+	if e.kind != chatEntryItem {
+		return false
+	}
+	k := p.items[e.item].Kind
+	return k == proto.ChatKindUser || k == proto.ChatKindText
+}
+
 // chatGap is the room above a row: turns stand apart, and what one holds runs on
-// under its message, which has its own room under it for its copy button.
+// under its message, which has its own room under it for its copy button. That room,
+// mostly empty around the button, stands for most of the room between turns: the
+// button keeps nearer to its message than to the next turn.
 func chatGap(p *ChatPane, prev, cur *chatEntry) float32 {
 	switch {
 	case prev == nil:
 		return 0
+	case p.starts(cur) && p.copies(prev):
+		return theme.Space(2)
 	case p.starts(cur):
 		return theme.Space(5)
 	case p.starts(prev):
@@ -362,7 +377,7 @@ func chatRow(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string,
 	row := ui.Row(c).Justify(ui.Center).Padding(chatGap(p, prev, e), t.Chat.Inset, 0, t.Chat.Inset)
 	hover := row.Hovered()
 	row.Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).MaxWidth(chatWidth(c, t)).Children(func() {
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).MaxWidth(chatWidth(c, t)).LetterSpacing(t.Chat.Tracking).Children(func() {
 			switch e.kind {
 			case chatEntryWork:
 				chatWork(c, t, m, p, name, e.turn)
@@ -671,10 +686,14 @@ func chatToLatest(c *ui.Context, t *theme.Tokens, p *ChatPane, above float32) {
 		b := ui.Row(c).Height(t.Height.Control).Padding(0, theme.Space(3)).Gap(theme.Space(1.5)).AlignItems(ui.Center).
 			Radius(t.Radius.Pill).Background(t.Color.Overlay).Focusable().Label(tx.ChatToLatest())
 		t.Elevation.Pop.Apply(b)
+		// StateHover is a tint, which in place of Overlay would let the text under the
+		// button show through it: it lies over Overlay instead.
+		hover := ui.Transparent
 		if b.Hovered() || b.Focused() {
-			b.Background(t.Color.StateHover)
+			hover = t.Color.StateHover
 		}
 		b.Children(func() {
+			ui.Box(c).Absolute().Fill().Radius(t.Radius.Pill).Background(hover).PassThrough()
 			icon(c, icons.ChevronDown, t.Icon.Small, t.Color.TextSecondary)
 			text(c, tx.ChatToLatest(), t.Type.Small, t.Color.TextSecondary)
 		})

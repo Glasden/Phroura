@@ -24,8 +24,9 @@ func para(c *ui.Context, s string, style theme.TextStyle, col ui.Color) ui.Eleme
 // mono builds a line of text in the monospace font, in style and col,
 // with tabular figures and without ligatures: code, paths and addresses
 // read as they were typed, as the terminal shows them by default (§4).
+// It keeps its cells where the text around it is tracked, as the Chat's is.
 func mono(c *ui.Context, t *theme.Tokens, s string, style theme.TextStyle, col ui.Color) ui.Element {
-	return text(c, s, style, col).Font(t.Font.Mono).FontFeatures(monoFeatures(t)...)
+	return text(c, s, style, col).Font(t.Font.Mono).FontFeatures(monoFeatures(t)...).LetterSpacing(0)
 }
 
 // noLigatures turns ligatures off in an element's FontFeatures, which

@@ -26,6 +26,17 @@ type Chat struct {
 	// segment's or an item's, and Indent how far what a line opens on lies in from
 	// it: past its chevron, under its text.
 	Line, Indent float32
+	// SegmentMost is the most of the list's height that an open segment's lines
+	// take, a fraction, past which they scroll in place (ADR-0028): a segment of a
+	// hundred calls, some open, would otherwise run on for screens. Past the edges
+	// of its window what it holds fades into the Chat's ground, Fade, from FadeClear,
+	// FadeHeight tall: cut off, the window would read as the segment's end.
+	SegmentMost, FadeHeight float32
+	Fade, FadeClear         ui.Color
+	// Tracking is the room after every character of the Chat's text, in DIPs: Chinese
+	// set solid reads crowded over a long reply (ADR-0028). Monospace text keeps its
+	// cells, but Markdown's code inherits it.
+	Tracking float32
 	// Added and Removed fill the lines of a change's difference that it adds and
 	// takes away; AddedText and RemovedText are their marks and text.
 	Added, Removed, AddedText, RemovedText ui.Color
@@ -49,6 +60,9 @@ func chat(t *Tokens) Chat {
 	return Chat{
 		Width: 840, Inset: Space(4), UserWidth: 85, Attach: Space(13), AttachName: Space(40),
 		Line: t.Height.Compact + Space(1), Indent: t.Icon.Small + Space(2),
+		SegmentMost: .5, FadeHeight: Space(8), Tracking: t.Type.Reading.Size * .05,
+		// The terminal island's, which the Chat lies on.
+		Fade: t.TerminalIsland.Background, FadeClear: colorx.WithAlpha(t.TerminalIsland.Background, 0),
 		// The terminal's green and red, as the diff view's (§5.4), tinted on Raised.
 		Added: colorx.WithAlpha(t.Terminal.Colors.Green, .14), Removed: colorx.WithAlpha(t.Terminal.Colors.Red, .14),
 		AddedText: t.Terminal.Colors.Green, RemovedText: t.Terminal.Colors.Red,

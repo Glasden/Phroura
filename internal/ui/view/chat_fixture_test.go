@@ -157,7 +157,8 @@ var chatScreens = []screen{
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.ChatComposer(), "~/atlas/web"} }},
 	// ADR-0026's two levels open: the ended turn's work, its second segment, and in it
-	// a new file's change and a failed command's output, in Danger.
+	// a new file's change and a failed command's output, in Danger. The segment's
+	// window (ADR-0028) is scrolled to its end, what lies above fading into its top.
 	{name: "main-chat-open", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := chatModel(t, l, now)
@@ -167,8 +168,13 @@ var chatScreens = []screen{
 			p.open = map[ChatKey]bool{{Offset: 650}: true, {Offset: 700}: true}
 			return m
 		},
-		// The pointer over the last reply, whose copy button comes.
+		// The window scrolled to its end by the wheel over the change, the same in every
+		// language; then the pointer over the last reply, whose copy button comes.
 		act: func(tt *ui.Tester) {
+			if r, ok := tt.Find("@@ -0,0 +1,9 @@"); ok {
+				tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, 2000)
+				tt.Frame()
+			}
 			for _, s := range tt.Texts() {
 				if r, ok := tt.Find(s); ok && strings.Contains(s, "14") {
 					tt.Move(r.X+r.W/2, r.Y+r.H/2)
