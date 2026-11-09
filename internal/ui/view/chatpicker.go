@@ -51,20 +51,19 @@ func ChatCommandValid(text string) bool {
 	return false
 }
 
-// chatHasPicker says whether a Chat of agent has the model picker: the commands and what
-// the record says of them are the agent's (ADR-0024), Claude's for now.
-func chatHasPicker(agent string) bool {
-	spec, ok := proto.LookupAgent(agent)
-	return ok && spec.ChatModel
-}
-
 // chatPickerCommand says whether what the box holds is one of the agent's commands the
 // picker stands for. It opens the picker and goes nowhere: in the terminal it would bring
 // up the agent's own picker, or a confirmation, with nothing to tell the Chat that keys
 // now answer it (ADR-0024).
-func chatPickerCommand(text string) bool {
+func chatPickerCommand(spec proto.AgentSpec, text string) bool {
+	if !spec.ChatModel {
+		return false
+	}
 	t := strings.TrimLeftFunc(text, unicode.IsSpace)
 	for _, cmd := range []string{chatModelCmd, chatEffortCmd} {
+		if cmd == chatEffortCmd && spec.ChatModelCatalog {
+			continue
+		}
 		if rest, ok := strings.CutPrefix(t, cmd); ok {
 			if r, _ := utf8.DecodeRuneInString(rest); rest == "" || unicode.IsSpace(r) {
 				return true
@@ -72,6 +71,13 @@ func chatPickerCommand(text string) bool {
 		}
 	}
 	return false
+}
+
+func chatOpenPicker(m *Model, p *ChatPane, name string) {
+	if !p.pickerOpen && p.chatSpec().ChatModelCatalog {
+		m.do(Action{Kind: DoChatModels, Session: name})
+	}
+	p.pickerOpen = true
 }
 
 // chatCanSwitch says that the picker's commands can go now, as far as the view knows:
@@ -161,6 +167,14 @@ func chatEffortWord(tx locales.Messages, level string) string {
 		return tx.ChatEffortXHigh()
 	case "max":
 		return tx.ChatEffortMax()
+	case "none":
+		return tx.ChatEffortNone()
+	case "minimal":
+		return tx.ChatEffortMinimal()
+	case "ultra":
+		return tx.ChatEffortUltra()
+	case "persistent":
+		return tx.ChatEffortPersistent()
 	}
 	return ""
 }
@@ -170,6 +184,12 @@ func chatEffortWord(tx locales.Messages, level string) string {
 func chatPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string) {
 	tx := locales.In(c.Locale())
 	am := p.AgentModel
+	catalog := p.chatSpec().ChatModelCatalog
+	if catalog {
+		if i := slices.IndexFunc(p.ModelOptions, func(o proto.ChatModelOption) bool { return o.ID == am.ID }); i >= 0 {
+			am.Name = p.ModelOptions[i].Name
+		}
+	}
 	label := chatModelName(am)
 	if label == "" {
 		label = tx.ChatModel()
@@ -177,12 +197,12 @@ func chatPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 	if w := chatEffortWord(tx, am.Effort); w != "" {
 		label += " · " + w
 	}
-	if am.Ultracode {
+	if !catalog && am.Ultracode {
 		label += " · " + tx.ChatUltracode()
 	}
 	b := ui.ButtonBase(c).Height(t.Height.Control).Shrink(1).MinWidth(0).Padding(0, t.Space(1.5), 0, t.Space(2.5)).
 		Gap(t.Space(1)).Radius(t.Radius.Md).AlignItems(ui.Center).Label(tx.ChatModelPicker()).
-		Tooltip(tx.ChatModelPicker()).Transition(t.Motion.Colors())
+		Description(label).Tooltip(tx.ChatModelPicker()).Transition(t.Motion.Colors())
 	fg := t.Color.TextSecondary
 	if b.Hovered() || p.pickerOpen {
 		b.Background(t.Color.StateHover)
@@ -193,7 +213,11 @@ func chatPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 		icon(c, icons.ChevronDown, t.Icon.Small, t.Color.TextMuted)
 	})
 	if b.Clicked() {
-		p.pickerOpen = !p.pickerOpen
+		if p.pickerOpen {
+			p.pickerOpen = false
+		} else {
+			chatOpenPicker(m, p, name)
+		}
 	}
 	widget.Popover(c, b, &p.pickerOpen, func(panel ui.Element) { chatPickerPanel(c, t, m, p, name, panel) })
 }
@@ -227,27 +251,16 @@ func chatPickerPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 			line()
 		}
 		heading(tx.ChatModel())
+		if p.chatSpec().ChatModelCatalog {
+			chatCodexPicker(c, t, m, p, name, can, inset, heading, line)
+			return
+		}
 		for _, alias := range chatModels {
-			row := ui.ButtonBase(c.Key("chat-model-"+alias)).Disabled(!can).Height(t.Height.MenuRow).Shrink(0).
-				Padding(0, inset).Gap(t.Space(2.5)).Radius(t.Radius.Md).AlignItems(ui.Center).
-				Label(chatModelLabel(tx, alias))
-			if !can {
-				row.Opacity(t.Opacity.Disabled)
-			} else if row.Hovered() {
-				row.Background(t.Color.StateHover)
+			note := ""
+			if alias == chatModels[0] {
+				note = tx.ChatModelDefaultNote()
 			}
-			row.Children(func() {
-				text(c, chatModelLabel(tx, alias), t.Type.Body, t.Color.Text)
-				if alias == chatModels[0] {
-					text(c, tx.ChatModelDefaultNote(), t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
-				}
-				grow(c)
-				check := ui.Box(c).Size(t.Icon.Medium, t.Icon.Medium).Shrink(0).TextColor(t.Color.TextSecondary)
-				if chatModelIs(am, alias) {
-					check.Children(func() { icons.Icon(c, icons.Check, t.Icon.Medium) })
-				}
-			})
-			if row.Clicked() && can {
+			if chatPickerRow(c, t, alias, chatModelLabel(tx, alias), note, can, chatModelIs(am, alias), inset) {
 				send(chatModelCmd + " " + alias)
 			}
 		}
@@ -283,4 +296,87 @@ func chatPickerPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 		line()
 		para(c, tx.ChatModelSaved(), t.Type.Small, t.Color.TextMuted).Margin(t.Space(1.5), inset, t.Space(2), inset)
 	})
+}
+
+func chatPickerRow(c *ui.Context, t *theme.Tokens, id, label, note string, can, selected bool, inset float32) bool {
+	row := ui.ButtonBase(c.Key("chat-model-"+id)).Disabled(!can).Height(t.Height.MenuRow).Shrink(0).
+		Padding(0, inset).Gap(t.Space(2.5)).Radius(t.Radius.Md).AlignItems(ui.Center).Label(label)
+	if !can {
+		row.Opacity(t.Opacity.Disabled)
+	} else if row.Hovered() {
+		row.Background(t.Color.StateHover)
+	}
+	row.Children(func() {
+		text(c, label, t.Type.Body, t.Color.Text).Shrink(1).MinWidth(0)
+		if note != "" {
+			text(c, note, t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
+		}
+		grow(c)
+		check := ui.Box(c).Size(t.Icon.Medium, t.Icon.Medium).Shrink(0).TextColor(t.Color.TextSecondary)
+		if selected {
+			check.Children(func() { icons.Icon(c, icons.Check, t.Icon.Medium) })
+		}
+	})
+	return row.Clicked() && can
+}
+
+func chatCodexPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, can bool, inset float32, heading func(string), line func()) {
+	tx := locales.In(c.Locale())
+	am := p.AgentModel
+	if p.ModelsLoading || len(p.ModelOptions) == 0 {
+		status := tx.ChatCodexModelsUnavailable()
+		if p.ModelsLoading {
+			status = tx.ChatCodexModelsLoading()
+		}
+		para(c, status, t.Type.Small, t.Color.TextMuted).Margin(t.Space(1), inset, t.Space(2), inset)
+		return
+	}
+	choose := func(id, effort string) {
+		p.pickerOpen = false
+		m.do(Action{Kind: DoChatModelChoose, Session: name, ID: id, Name: effort})
+	}
+	var efforts []string
+	ui.Scroll(c.Key("codex-models")).MaxHeight(5 * t.Height.MenuRow).Children(func() {
+		for _, option := range p.ModelOptions {
+			current := am.ID == option.ID
+			if current {
+				efforts = option.Efforts
+			}
+			label := chatModelName(ChatModelState{ID: option.ID, Name: option.Name})
+			if chatPickerRow(c, t, option.ID, label, "", can, current, inset) && !current {
+				effort := option.DefaultEffort
+				if effort == "" {
+					effort = option.Efforts[0]
+				}
+				choose(option.ID, effort)
+			}
+		}
+	})
+	if len(efforts) != 0 {
+		line()
+		heading(tx.ChatEffort())
+		ui.Row(c).Wrap().Gap(t.Space(1)).Margin(0, inset, t.Space(1.5), inset).Children(func() {
+			for _, effort := range efforts {
+				label := chatEffortWord(tx, effort)
+				b := ui.ButtonBase(c.Key(effort)).Height(t.Segmented.ItemHeight).Radius(t.Radius.Md).
+					Padding(0, t.Space(2.5)).AlignItems(ui.Center).Label(label).Disabled(!can)
+				fg := t.Color.TextSecondary
+				if effort == am.Effort {
+					b.Background(t.Color.StateActive)
+					fg = t.Segmented.SelectedText
+				} else if b.Hovered() {
+					b.Background(t.Color.StateHover)
+				}
+				if !can {
+					b.Opacity(t.Opacity.Disabled)
+				}
+				b.Children(func() { text(c, label, t.Type.Label, fg) })
+				if b.Clicked() && can && effort != am.Effort {
+					choose(am.ID, effort)
+				}
+			}
+		})
+	}
+	line()
+	para(c, tx.ChatCodexModelSession(), t.Type.Small, t.Color.TextMuted).Margin(t.Space(1.5), inset, t.Space(2), inset)
 }

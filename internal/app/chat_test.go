@@ -53,6 +53,7 @@ type chatServe struct {
 	// ready answers chat.ready, ready without it; readies are the checks asked for.
 	ready   func(proto.ChatReadyParams) (proto.ChatReadyResult, error)
 	readies []proto.ChatReadyParams
+	models  func(proto.ChatModelsParams) (proto.ChatModelsResult, error)
 }
 
 func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
@@ -145,6 +146,17 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 				return proto.ChatReadyResult{Ready: true}, nil
 			}
 			return answer(p)
+		case proto.MethodChatModels:
+			var p proto.ChatModelsParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			answer := f.models
+			f.mu.Unlock()
+			if answer != nil {
+				return answer(p)
+			}
 		}
 		return nil, proto.Errorf(proto.CodeMethodNotFound, "unsupported")
 	}})

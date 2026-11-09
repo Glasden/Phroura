@@ -19,6 +19,7 @@ type chatSubscription struct {
 	closed chan struct{} // file closed; requests return not_found
 	done   chan struct{} // worker exited; no further events
 	reader chatReader
+	path   string
 
 	mu   sync.Mutex
 	file *os.File // nil till a record not there yet comes (§6.13)
@@ -93,7 +94,7 @@ func (s *serveState) chatSubscribe(ctx context.Context, req *proto.Request, p pr
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	c := &chatSubscription{cancel: cancel, closed: make(chan struct{}), done: make(chan struct{}), file: f, reader: a}
+	c := &chatSubscription{cancel: cancel, closed: make(chan struct{}), done: make(chan struct{}), file: f, reader: a, path: p.Path}
 	if s.chats == nil {
 		s.chats = map[string]*chatSubscription{}
 	}

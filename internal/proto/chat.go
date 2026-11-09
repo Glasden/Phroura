@@ -39,12 +39,16 @@ const (
 	MaxChatMetaBranchBytes = 256
 	MaxChatModelIDBytes    = 128
 	MaxChatModelNameBytes  = 64
+	ChatEffortNone         = "none"
+	ChatEffortMinimal      = "minimal"
 	ChatEffortLow          = "low"
 	ChatEffortMedium       = "medium"
 	ChatEffortHigh         = "high"
 	ChatEffortXHigh        = "xhigh"
 	ChatEffortMax          = "max"
 	ChatEffortAuto         = "auto"
+	ChatEffortUltra        = "ultra"
+	ChatEffortPersistent   = "persistent"
 )
 
 var chatID = regexp.MustCompile(`^cs_[0-9A-Za-z_-]{1,64}$`)
@@ -143,8 +147,14 @@ type ChatModel struct {
 
 // ValidChatEffort reports whether effort is a protocol-defined level.
 func ValidChatEffort(effort string) bool {
+	return effort == ChatEffortAuto || ValidCodexChatEffort(effort)
+}
+
+// ValidCodexChatEffort reports whether effort is a known Codex level.
+func ValidCodexChatEffort(effort string) bool {
 	switch effort {
-	case ChatEffortLow, ChatEffortMedium, ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortAuto:
+	case ChatEffortNone, ChatEffortMinimal, ChatEffortLow, ChatEffortMedium,
+		ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortUltra, ChatEffortPersistent:
 		return true
 	}
 	return false

@@ -33,34 +33,42 @@ func (s *serveState) chatReady(ctx context.Context, p proto.ChatReadyParams) (pr
 	if err != nil {
 		return zero, err
 	}
-	if pane.inMode {
-		return proto.ChatReadyResult{Reason: proto.ChatReadyInMode}, nil
-	}
-	if pane.dead {
-		return proto.ChatReadyResult{Reason: proto.ChatReadyNoAgent}, nil
-	}
-	tree, stats, err := chatReadyProcesses(s.cli.env.ProcRoot, pane.pid)
-	if err != nil {
-		return zero, err
-	}
-	paneStat, ok := stats[pane.pid]
-	if !ok {
-		return zero, chatReadyError(nil)
-	}
-	agent, err := chatReadyAgent(tree, pane.pid)
-	if err != nil {
-		return zero, err
-	}
-	if agent == nil || agent.Kind != p.Agent {
-		return proto.ChatReadyResult{Reason: proto.ChatReadyNoAgent}, nil
-	}
-	if group := stats[agent.PID].pgrp; group <= 0 || paneStat.tpgid <= 0 || group != paneStat.tpgid {
-		return proto.ChatReadyResult{Reason: proto.ChatReadyBackground}, nil
+	_, reason, err := chatReadyForeground(s.cli.env.ProcRoot, pane, p.Agent)
+	if err != nil || reason != "" {
+		return proto.ChatReadyResult{Reason: reason}, err
 	}
 	if checkComposer && (pane.cursorRow == "" || !composer.EmptyChatComposer(pane.cursorRow, pane.cols, pane.cursorX)) {
 		return proto.ChatReadyResult{Reason: proto.ChatReadyComposer}, nil
 	}
 	return proto.ChatReadyResult{Ready: true}, nil
+}
+
+func chatReadyForeground(root string, pane chatReadyPane, kind string) (int, string, error) {
+	if pane.inMode {
+		return 0, proto.ChatReadyInMode, nil
+	}
+	if pane.dead {
+		return 0, proto.ChatReadyNoAgent, nil
+	}
+	tree, stats, err := chatReadyProcesses(root, pane.pid)
+	if err != nil {
+		return 0, "", err
+	}
+	paneStat, ok := stats[pane.pid]
+	if !ok {
+		return 0, "", chatReadyError(nil)
+	}
+	agent, err := chatReadyAgent(tree, pane.pid)
+	if err != nil {
+		return 0, "", err
+	}
+	if agent == nil || agent.Kind != kind {
+		return 0, proto.ChatReadyNoAgent, nil
+	}
+	if group := stats[agent.PID].pgrp; group <= 0 || paneStat.tpgid <= 0 || group != paneStat.tpgid {
+		return 0, proto.ChatReadyBackground, nil
+	}
+	return agent.PID, "", nil
 }
 
 const (

@@ -37,13 +37,14 @@ func TestChatCommandValid(t *testing.T) {
 // TestChatPickerCommand: what the box holds opens the picker when it is one of the agent's
 // commands for the model or the level, bare or not, and only then.
 func TestChatPickerCommand(t *testing.T) {
+	spec, _ := proto.LookupAgent(proto.AgentClaude)
 	for _, s := range []string{"/model", "/effort", "  /model sonnet", "/effort high\n", "/model\tclaude-opus-4-1", "\n/effort ultracode on"} {
-		if !chatPickerCommand(s) {
+		if !chatPickerCommand(spec, s) {
 			t.Errorf("%q not the picker's", s)
 		}
 	}
 	for _, s := range []string{"", "/models", "/effortless", "use /model opus", "model", "/clear", "/mode l"} {
-		if chatPickerCommand(s) {
+		if chatPickerCommand(spec, s) {
 			t.Errorf("%q taken for the picker's", s)
 		}
 	}
@@ -208,22 +209,49 @@ func TestChatPickerWaits(t *testing.T) {
 	}
 }
 
-// TestChatPickerOnlyClaudes: the picker's commands and what the record says of them are
-// Claude's: no other agent's Chat has it.
-func TestChatPickerOnlyClaudes(t *testing.T) {
+func TestCodexChatPicker(t *testing.T) {
 	tx := locales.In("en")
 	tt, m, actions := chatRun(t, func(m *Model) {
 		chatIdle(m)
-		m.Chats[m.Shown].Agent = proto.AgentCodex
+		p := m.Chats[m.Shown]
+		p.Agent = proto.AgentCodex
+		p.AgentModel = ChatModelState{ID: "gpt-6-astra", Effort: proto.ChatEffortHigh}
+		p.ModelOptions = []proto.ChatModelOption{
+			{ID: "gpt-6-astra", Name: "GPT-6-Astra", DefaultEffort: proto.ChatEffortHigh, Efforts: []string{proto.ChatEffortHigh, proto.ChatEffortUltra}},
+			{ID: "gpt-6-luna", Name: "GPT-6-Luna", DefaultEffort: proto.ChatEffortMedium, Efforts: []string{proto.ChatEffortMedium}},
+		}
 	})
-	if _, ok := tt.Find(tx.ChatModelPicker()); ok {
-		t.Fatal("a picker for Codex")
-	}
 	tt.Type("/model")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	// The app decides what text Codex can send. The view does not handle its command.
-	if got := chatActed(actions, DoChatSend); len(got) != 1 || got[0].Name != "/model" || m.Chats[m.Shown].pickerOpen {
-		t.Fatalf("actions %v, picker open %v", *actions, m.Chats[m.Shown].pickerOpen)
+	p := m.Chats[m.Shown]
+	if len(chatActed(actions, DoChatSend)) != 0 || len(chatActed(actions, DoChatModels)) != 1 || !p.pickerOpen || p.Draft != "" {
+		t.Fatalf("actions %v, picker %v, draft %q", *actions, p.pickerOpen, p.Draft)
+	}
+	if !tt.HasText(tx.ChatEffortUltra()) || tt.HasText(tx.ChatUltracode()) || tt.HasText(tx.ChatEffortAuto()) {
+		t.Fatalf("options %q", tt.Texts())
+	}
+	p.Draft = "keep this"
+	tt.Frame()
+	if err := tt.Click(tx.ChatEffortUltra()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := chatActed(actions, DoChatModelChoose); len(got) != 1 || got[0].ID != "gpt-6-astra" || got[0].Name != proto.ChatEffortUltra || p.Draft != "keep this" {
+		t.Fatalf("actions %v, draft %q", got, p.Draft)
+	}
+	chatPickerOpen(t, tt)
+	if err := tt.Click("GPT-6-Luna"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := chatActed(actions, DoChatModelChoose); len(got) != 2 || got[1].ID != "gpt-6-luna" || got[1].Name != proto.ChatEffortMedium {
+		t.Fatalf("actions %v", got)
+	}
+	p.AgentModel = ChatModelState{ID: "gpt-6-luna", Effort: proto.ChatEffortMedium}
+	tt.Frame()
+	chatPickerOpen(t, tt)
+	if tt.HasText(tx.ChatEffortUltra()) || !tt.HasText(tx.ChatEffortMedium()) {
+		t.Fatalf("options %q", tt.Texts())
 	}
 }

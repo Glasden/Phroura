@@ -44,6 +44,7 @@ type chatSendState struct {
 	switching   string
 	switchFrom  int64
 	switchTimer func()
+	switchModel proto.ChatModel
 }
 
 // chatSendBlock is what stands in the way of sending from a session's Chat, as the app
@@ -258,7 +259,7 @@ func (a *App) chatCommand(name, command string) {
 	if cs == nil || cs.send.busy || !view.ChatCommandValid(command) {
 		return
 	}
-	if spec, ok := proto.LookupAgent(cs.agent); !ok || !spec.ChatModel || !spec.ChatSend {
+	if spec, _ := proto.LookupAgent(cs.agent); !spec.ChatModel || spec.ChatModelCatalog || !spec.ChatSend {
 		return
 	}
 	a.noteInput(name)

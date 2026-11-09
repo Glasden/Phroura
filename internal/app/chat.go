@@ -167,6 +167,7 @@ func (a *App) chatForget(cs *chatState) {
 	cs.known, cs.file, cs.start, cs.end = false, "", 0, 0
 	cs.wait, cs.meta = 0, nil
 	cs.pane.AgentModel = view.ChatModelState{}
+	cs.pane.ModelOptions, cs.pane.ModelsLoading = nil, false
 	a.chatStopRetry(cs)
 	// What was sent to the record before is not this one's to wait for.
 	a.chatSendForget(cs)
@@ -225,6 +226,7 @@ func (a *App) chatRename(old, name string) {
 	// comes back of it is not this one's (protocol §6.14). The next frame reads by
 	// the new name, if it is to.
 	a.chatPromptStop(cs)
+	cs.pane.ModelOptions, cs.pane.ModelsLoading = nil, false
 	delete(a.chats, old)
 	delete(a.m.Chats, old)
 	a.chats[name], a.m.Chats[name] = cs, cs.pane
@@ -278,6 +280,7 @@ func (a *App) chatLost(cs *chatState) {
 		cs.id = ""
 	}
 	cs.pane.Paging = false
+	cs.pane.ModelOptions, cs.pane.ModelsLoading = nil, false
 	cs.generation++
 }
 
@@ -447,7 +450,7 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		// What the rows before said of the session goes with them: none here is not known.
 		cs.meta = p.Meta
 		a.chatModelTake(cs, p.Model, true)
-		a.chatSwitchResult(cs, p.Rows)
+		a.chatSwitchResult(cs, p)
 		cs.pane.Reset(p.Rows)
 		cs.pane.Phase, cs.pane.More, cs.pane.Paging = view.ChatLive, p.Start > 0, false
 	case !cs.known || p.Start != cs.end:
@@ -461,7 +464,7 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 			cs.meta = p.Meta
 		}
 		a.chatModelTake(cs, p.Model, false)
-		a.chatSwitchResult(cs, p.Rows)
+		a.chatSwitchResult(cs, p)
 		cs.pane.Phase = view.ChatLive
 		cs.pane.Append(p.Rows)
 	}

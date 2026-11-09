@@ -789,6 +789,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `chat.subscribe` / `chat.unsubscribe` / `chat.history` | 把 agent 的会话记录解析成 Chat 视图的行（§6.13，ADR-0023） | `chat.rows` |
 | `chat.prompt` | 读会话的屏幕，定位 agent 的提示框（§6.14，ADR-0023） | — |
 | `chat.ready` | Chat 发送和中断前确认窗格的前台是这个 agent、不在模式里（§6.15，ADR-0023） | — |
+| `chat.models` | 读取当前 Codex 配置目录的可选模型和思考等级（§6.16） | — |
 
 ### 6.4 `ports.subscribe`
 
@@ -1338,6 +1339,8 @@ serve 依次做：
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 49007, "end": 49500, "rows": [], "meta": {"cwd": "/home/u/proj", "branch": "main"}}}
 // 只改变模型设置、没有显示行时也发事件
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 49500, "end": 49800, "rows": [], "model": {"id": "claude-opus-5-5", "name": "Opus 5.5", "effort": "high", "ultracode": false}}}
+// Codex 的 ultra 是思考强度
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_4", "start": 1200, "end": 1600, "rows": [], "model": {"id": "gpt-6-astra", "effort": "ultra"}}}
 // 记录文件没了、被换掉或变短，订阅随之结束
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 49800, "end": 49800, "rows": [], "ended": true}}
 // 记录文件还不存在（新会话在第一条消息之前）：不带 file 的 reset，文件出现后再发一条带 file 的
@@ -1384,7 +1387,7 @@ serve 依次做：
 - `event_msg` 中的 `item_completed.item`：`UserMessage` 给用户输入（文字及图片个数），`AgentMessage` 给正文（含中途说明），`Reasoning` 给可显示的 `summary_text`。`UserMessage.content` 的 `local_image` 和 `image` 各算一张图。文字中的 `[Image #N]` 只有在 `text_elements` 的字节范围、占位内容和实际文字都对应时才去掉，最多去掉图片个数个。占位后的一个空格在开头或已有分隔空白时也去掉。旧会话分别用 `user_message`、`agent_message`、`agent_reasoning`。`response_item` 的消息和思考不传，避免重复显示，也避开注入给模型的上下文。
 - 工具取 `response_item` 的 `function_call`、`custom_tool_call` 和对应的 `*_output`，用 `call_id` 配对。`exec_command` 的输入和摘要取 `cmd`，其他调用取 `arguments` 或 `input`。同一工具的 `item_completed` 不再产生一组调用和结果。工具输出只取文字部分，命令退出码保留在原输出中。
 - `task_complete`（也接受 `turn_complete`）给 `turnEnd`，带 `error` 时给 `apiError`，可用的 `duration_ms` 随提示传出。`turn_aborted` 给 `interrupted`。结束事件里的 `last_agent_message` 不重复显示。`compacted` 给 `compacted`，不重放其中的历史。
-- `at` 取自外层 `timestamp`。`meta` 来自 `session_meta.payload` 的 `cwd` 和 `git.branch`，使用下文的格式校验。Codex 的 `chat.rows` 省略 `model`。
+- `at` 取自外层 `timestamp`。`meta` 来自 `session_meta.payload` 的 `cwd` 和 `git.branch`，使用下文的格式校验。`model` 取自 `turn_context` 和 `thread_settings_applied`，见下文。
 
 **配对。** 调用和结果可能隔很远，往前翻历史时还可能先拿到结果。serve 逐行解析、不做配对，由终端按 `toolId` 合并。
 
@@ -1409,8 +1412,8 @@ serve 依次做：
 - 不带 `file` 的 `reset`、`ended` 事件和 `chat.history` 结果不带 `meta`。会话信息和其他字段一样是不可信文本，终端显示前要清洗；这是新增可选字段，不升协议版本。
 - 可选的 `model` 是记录到 `end` 为止说的 agent 的模型设置。四个字段各自取到 `end` 为止最后一条给出它的记录，没有记录给出的字段省略；跳过 `isSidechain` 为真的记录：
   - `id`：模型 id；`name`：显示名。
-  - `effort`：思考强度，`low`、`medium`、`high`、`xhigh`、`max`、`auto` 之一。
-  - `ultracode`：布尔，开着为 `true`；`false` 是明确关着，省略是不知道。
+  - `effort`：思考强度。Claude 支持 `low`、`medium`、`high`、`xhigh`、`max`、`auto`；Codex 支持 `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`、`ultra`、`persistent`。
+  - `ultracode`：Claude 的布尔开关，开着为 `true`；`false` 是明确关着，省略是不知道。Codex 省略这个字段。
 - **Claude 的模型设置来源**（2.1.319，spike S12 实测）：
   - `type` 为 `api-request` 且 `querySource` 为 `repl_main_thread`：`params.model` 给出 `id`，`params.output_config.effort` 给出 `effort`。这是这次请求实际用的强度，`auto` 时是它当时解析成的级别；其它 `querySource` 不用。
   - `type` 为 `attachment`、`attachment.type` 为 `model`：`attachment.identity.modelId` 给出 `id`，`attachment.identity.marketingName` 给出 `name`。
@@ -1423,7 +1426,8 @@ serve 依次做：
     - `Ultracode on (this session only)` 开头：给出 `ultracode: true`；`Ultracode off.` 开头：给出 `false`。
     - 其它输出（包括 `Kept model as …`、报错）不给出任何字段。
   - 这些是记录和命令输出的长相，没有文档，Claude Code 升级后要回归。认错的后果只是终端显示得不对，下一次请求后纠正。
-- **模型设置的格式**：`id`、`name` 是合法 UTF-8，不含 NUL 和控制字符，`id` 1–128 字节，`name` 1–64 字节；`effort` 是上述六个值之一。不合格式的值当作那条记录没有给出这个字段，同一条记录给出的其它字段照常。
+- **Codex 的模型设置来源**（0.167.0）：`type` 为 `turn_context` 时，`payload.model` 给出 `id`，`payload.effort` 给出 `effort`。`event_msg` 中的 `thread_settings_applied` 从 `payload.thread_settings` 的 `model` 和 `reasoning_effort` 取值，切换成功后无需等下一回合。两种记录都省略 `name`。
+- **模型设置的格式**：`id`、`name` 是合法 UTF-8，不含 NUL 和控制字符，`id` 1–128 字节，`name` 1–64 字节；`effort` 是对应 agent 上面列出的值之一。不合格式的值当作那条记录没有给出这个字段，同一条记录给出的其它字段照常。
 - **模型设置的发送**：和 `meta` 同一套规则，带 `file` 的 `reset` 带本次向后扫描范围里合并出的值，每个字段取范围里最新的那条，一个字段都没有时省略。之后只在和这个订阅上一次发出的值不同时带 `model`，带的是完整的当前值，省略表示没变；只改变 `model` 的记录也可以发 `rows` 为空、`start < end` 的事件。不带 `file` 的 `reset`、`ended` 事件和 `chat.history` 结果不带 `model`。给了 `after` 续订时 serve 不知道之前的值，之后带的只是续订以来给出的字段，所以终端对不带 `reset` 的事件按字段合并：带了的字段覆盖，省略的保留已有的值；`reset` 才整个替换。和其他字段一样是不可信文本；这是新增可选字段，不升协议版本。
 - `end` 之前的内容已经发完。重连时用收到的最后一个 `end` 作为 `after`。
 - `path` 指向了别的文件、文件被删、变短或读出错时，发一条 `ended: true` 的事件，订阅结束，ID 失效。终端可以不带 `after` 重新订阅，可以用同一个 ID。
@@ -1505,6 +1509,22 @@ Chat 视图发送和中断之前，确认会话窗格这时能把文字交给 ag
 - **Codex 的输入框**（0.167.0 实测）：发送时，同一次 tmux 调用取窗格尺寸、光标位置和可见性，以及带样式的当前屏幕。适配器必须认出光标行的加粗输入标记和灰显占位文字才放行。看不到光标、存在草稿、开着菜单或认不出样式都回 `composer`。屏幕不进日志、错误信息和结果。
 - 查完到文字到达之间 agent 仍可能退出、切换窗格或改变输入目标。终端在粘贴后、按回车前再次检查 hook 状态。
 - 服务器没有 tmux 时回 `unsupported`；别的 tmux 失败、读不了 `/proc` 回 `internal_error`，错误信息是固定的英文短句。
+
+### 6.16 `chat.models`
+
+Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI。
+
+```jsonc
+// chat.models params
+{"subscriptionId": "cs_1", "session": "ph-web-1"}
+// chat.models result
+{"models": [{"id": "gpt-6.1-sol", "name": "GPT-6.1-Sol", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low"}]}
+```
+
+- `subscriptionId` 必须是存在的 Codex Chat 订阅。不存在或已结束回 `not_found`，其它 agent 回 `unsupported`。`session` 按 `chat.ready` 的格式校验，serve 只查这个 tmux 会话当前窗格，按 §6.15 确认前台是 Codex。没有可用的前台 Codex 时返回空 `models`。
+- 首选订阅记录对应的 Codex 配置目录下的 `models_cache.json`。它必须是当前用户拥有的常规文件，末段不得是符号链接。缓存不可用时，如果服务器 PATH 中的 `codex` 或 `$HOME/.local/bin/codex` 与前台进程的可执行文件是同一个文件，就在隔离目录里运行 `debug models --bundled`，限时 2 秒。该调用只取内置目录。找不到目录时返回空 `models`。使用自定义目录 `model_catalog_json` 的会话由前台 Codex 判断选择是否可用。
+- 目录最多读取 4 MiB。只返回 `visibility` 为 `list` 的项目，按 `priority` 从小到大排序，相同优先级保留目录顺序，最多 64 项。`id` 为 1–128 字节的 ASCII 字母、数字及 `._:/-`，首字节必须是字母或数字，作为 `/model` 的单个参数使用。`name` 是最多 64 字节的不可信显示文字，可省略。`efforts` 按目录顺序返回受支持的等级，去重且至少有一项；`defaultEffort` 只有在 `efforts` 里时才返回。`ultra` 在列表里和其它等级并列。
+- 不把目录的其它字段、外部命令输出或路径写进日志和错误。终端显示前清洗 `name`，按协议验证模型 ID 和等级后再生成 `/model` 命令。
 
 ---
 

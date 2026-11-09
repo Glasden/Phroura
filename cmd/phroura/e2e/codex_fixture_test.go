@@ -64,6 +64,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         text, images = prompt(body) if body.get("tools") else ("", [])
+        # Ultra's initial request can omit tools. A title request also omits
+        # tools, so match only this scenario's newest user message and settings.
+        if not body.get("tools") and body.get("model") == "gpt-6-astra" and (body.get("reasoning") or {}).get("effort") == "xhigh":
+            latest = next((item for item in reversed(body.get("input", []))
+                           if item.get("type") == "message" and item.get("role") == "user"), {})
+            candidate, candidate_images = prompt({"input": [latest]})
+            if candidate == "S7:echo codex-e2e-ultra" and not candidate_images:
+                text = candidate
         answer = "Fixture conversation"
         if text.startswith("S7:echo "):
             answer = "reply " + text[len("S7:echo "):]

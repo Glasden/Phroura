@@ -184,6 +184,9 @@ type ChatPane struct {
 	Dir, Branch, Home string
 	// AgentModel is the agent's model settings, as its record says last.
 	AgentModel ChatModelState
+	// ModelOptions is the catalog for the live Codex pane. nil means it is unavailable.
+	ModelOptions  []proto.ChatModelOption
+	ModelsLoading bool
 	// Prompt is the agent's prompt on the screen, while the session waits.
 	Prompt ChatPrompt
 	// Draft is what the user is writing to the agent. The view edits it; the app

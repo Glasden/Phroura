@@ -149,11 +149,11 @@ func chatComposerKey(m *Model, p *ChatPane, name string, k ui.TextKey) bool {
 			return true
 		}
 		text := k.Text()
-		if chatHasPicker(p.Agent) && chatPickerCommand(text) {
+		if chatPickerCommand(p.chatSpec(), text) {
 			// The agent's picker, or its confirmation, would take the terminal's keys with
 			// nothing to say so: the Chat's opens instead (ADR-0024).
 			k.SetText("")
-			p.pickerOpen = true
+			chatOpenPicker(m, p, name)
 			return true
 		}
 		if chatCanSend(p, text) {
@@ -210,7 +210,7 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 			back()
 		}
 		grow(c)
-		if chatHasPicker(p.Agent) {
+		if spec.ChatModel {
 			chatPicker(c, t, m, p, name)
 		}
 		if stop {
@@ -223,8 +223,9 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 		if widget.RoundIconButton(c, widget.Primary, icons.ArrowUp, tx.ChatSend(),
 			widget.Disabled(!chatCanSend(p, p.Draft))).Shrink(0).Clicked() && armed {
 			text := p.Draft
-			if chatHasPicker(p.Agent) && chatPickerCommand(text) {
-				p.Draft, p.pickerOpen = "", true
+			if chatPickerCommand(spec, text) {
+				p.Draft = ""
+				chatOpenPicker(m, p, name)
 				return
 			}
 			p.lastSent = text

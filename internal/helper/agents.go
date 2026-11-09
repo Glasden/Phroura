@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"context"
 	"time"
 
 	"phroura/internal/proto"
@@ -115,6 +116,12 @@ type chatReader interface {
 	// ChatRecord parses rows, session metadata, and partial model settings from one
 	// complete line. Core assigns positions, applies limits, and merges settings.
 	ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel)
+}
+
+// chatModelCatalog lists the model settings the agent can switch to (§6.16).
+type chatModelCatalog interface {
+	agentAdapter
+	ChatModelOptions(ctx context.Context, env Env, pid int, root string) []proto.ChatModelOption
 }
 
 // promptLocator recognizes an agent's prompt from plain screen rows (§6.14).

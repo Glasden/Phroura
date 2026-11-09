@@ -20,6 +20,35 @@ func codexChatFixture(t *testing.T, mode string) []byte {
 	return b
 }
 
+// Reduced from Codex 0.167.0's isolated TUI rollout on ora1.
+const codexChatTurnContextFixture = `{"type":"turn_context","payload":{"model":"gpt-6-sol","effort":"medium","collaboration_mode":{"mode":"default","settings":{"model":"gpt-6-sol","reasoning_effort":"medium"}}}}`
+const codexChatSettingsAppliedFixture = `{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_id":"id","thread_settings":{"model":"gpt-6-astra","reasoning_effort":"ultra","model_provider_id":"fixture","collaboration_mode":{"mode":"default","settings":{"model":"gpt-6-astra","reasoning_effort":"ultra"}}}}}`
+
+func TestCodexChatModel(t *testing.T) {
+	for _, tc := range []struct {
+		name, line string
+		want       *proto.ChatModel
+	}{
+		{"turn context", codexChatTurnContextFixture, &proto.ChatModel{ID: "gpt-6-sol", Effort: proto.ChatEffortMedium}},
+		{"settings applied", codexChatSettingsAppliedFixture, &proto.ChatModel{ID: "gpt-6-astra", Effort: proto.ChatEffortUltra}},
+		{"older model-only record", `{"type":"turn_context","payload":{"model":"gpt-6-sol"}}`, &proto.ChatModel{ID: "gpt-6-sol"}},
+		{"bad model", `{"type":"turn_context","payload":{"model":6,"effort":"none"}}`, &proto.ChatModel{Effort: proto.ChatEffortNone}},
+		{"bad model text", `{"type":"turn_context","payload":{"model":"bad\ntext","effort":"ultra"}}`, &proto.ChatModel{Effort: proto.ChatEffortUltra}},
+		{"bad UTF-8 model", "{\"type\":\"turn_context\",\"payload\":{\"model\":\"\xff\",\"effort\":\"ultra\"}}", &proto.ChatModel{Effort: proto.ChatEffortUltra}},
+		{"bad effort", `{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"gpt-6-astra","reasoning_effort":[]}}}`, &proto.ChatModel{ID: "gpt-6-astra"}},
+		{"Claude-only effort", `{"type":"turn_context","payload":{"effort":"auto"}}`, nil},
+		{"malformed settings", `{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":[]}}`, nil},
+		{"unrelated event", `{"type":"event_msg","payload":{"type":"unknown","thread_settings":{"model":"gpt-6-astra","reasoning_effort":"ultra"}}}`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, meta, model := (codexAgent{}).ChatRecord([]byte(tc.line))
+			if len(rows) != 0 || meta != nil || !reflect.DeepEqual(model, tc.want) {
+				t.Fatalf("rows=%+v, meta=%+v, model=%+v, want model=%+v", rows, meta, model, tc.want)
+			}
+		})
+	}
+}
+
 func TestCodexChatFixtures(t *testing.T) {
 	type visible struct{ kind, text, notice string }
 	wantTurn := []visible{

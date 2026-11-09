@@ -267,7 +267,7 @@ func TestCodexChatSendsTextAndAttachments(t *testing.T) {
 			t.Errorf("no %q in %q", want, tt.Texts())
 		}
 	}
-	for _, control := range []string{tx.ChatInterrupt(), tx.ChatPrompt(), tx.ChatModelPicker()} {
+	for _, control := range []string{tx.ChatInterrupt(), tx.ChatPrompt()} {
 		if _, ok := tt.Find(control); ok {
 			t.Errorf("Codex Chat shows %q", control)
 		}

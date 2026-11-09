@@ -52,16 +52,19 @@ type AgentSpec struct {
 	ChatTerminalPrefixes   string
 	ChatCompletionPrefixes string
 	// ChatModel says that its chat.rows tell the model settings, and that the Chat's
-	// model picker sends it /model and /effort (§6.13, ADR-0024).
-	ChatModel      bool
-	Hooks          bool           // phroura hook reports session.status (§7.5)
-	Sessions       bool           // sessions.list reads it (§6.7)
-	DefaultRoots   []string       // roots when the request gives none
-	transcriptPath *regexp.Regexp // first capture is the configuration root (§6.7)
-	SetupFiles     []SetupFile    // report order within one directory; nil = no setup
-	SetupMaxDirs   int            // maximum configuration directories for setup
-	SetupEnv       string         // default directory's environment variable, for manual setup only
-	SetupDefault   string         // default directory relative to home
+	// model picker can change them in the TUI (§6.13).
+	ChatModel bool
+	// ChatModelCatalog uses chat.models choices and acknowledges a switch through
+	// a model update, instead of fixed aliases and a command row (§6.16).
+	ChatModelCatalog bool
+	Hooks            bool           // phroura hook reports session.status (§7.5)
+	Sessions         bool           // sessions.list reads it (§6.7)
+	DefaultRoots     []string       // roots when the request gives none
+	transcriptPath   *regexp.Regexp // first capture is the configuration root (§6.7)
+	SetupFiles       []SetupFile    // report order within one directory; nil = no setup
+	SetupMaxDirs     int            // maximum configuration directories for setup
+	SetupEnv         string         // default directory's environment variable, for manual setup only
+	SetupDefault     string         // default directory relative to home
 	// Spawn declares tui mode of agent.spawn (ADR-0016): its helper adapter
 	// has the capabilities, and hooks tell its turns. exec mode needs none.
 	Spawn bool
@@ -146,6 +149,8 @@ var Agents = []AgentSpec{
 		Chat:                   true,
 		ChatSend:               true,
 		ChatAttachments:        true,
+		ChatModel:              true,
+		ChatModelCatalog:       true,
 		ChatTerminalPrefixes:   "/!",
 		ChatCompletionPrefixes: "@$",
 		Hooks:                  true,

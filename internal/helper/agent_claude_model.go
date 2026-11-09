@@ -16,7 +16,10 @@ func claudeChatModel(m proto.ChatModel) *proto.ChatModel {
 	if !(proto.ChatModel{Name: m.Name}).Valid() {
 		m.Name = ""
 	}
-	if !proto.ValidChatEffort(m.Effort) {
+	switch m.Effort {
+	case proto.ChatEffortLow, proto.ChatEffortMedium, proto.ChatEffortHigh,
+		proto.ChatEffortXHigh, proto.ChatEffortMax, proto.ChatEffortAuto:
+	default:
 		m.Effort = ""
 	}
 	if !m.Valid() {

@@ -810,6 +810,10 @@ func (a *App) do(action view.Action) {
 		a.chatInterrupt(action.Session)
 	case view.DoChatCommand:
 		a.chatCommand(action.Session, action.Name)
+	case view.DoChatModels:
+		a.chatModels(action.Session)
+	case view.DoChatModelChoose:
+		a.chatModelChoose(action.Session, action.ID, action.Name)
 	case view.DoChatCopy:
 		a.chatCopy(action.Name)
 	case view.DoChatLink:

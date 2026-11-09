@@ -29,21 +29,31 @@ func (codexAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *pr
 		return nil, nil, nil
 	}
 	var row proto.ChatRow
+	var model *proto.ChatModel
 	switch record.Type {
 	case "session_meta":
 		return nil, codexChatMeta(record.Payload), nil
+	case "turn_context":
+		var context struct {
+			Model  json.RawMessage `json:"model"`
+			Effort json.RawMessage `json:"effort"`
+		}
+		if json.Unmarshal(record.Payload, &context) != nil {
+			return nil, nil, nil
+		}
+		return nil, nil, codexChatModel(context.Model, context.Effort)
 	case "event_msg":
-		row = codexChatEvent(record.Payload)
+		row, model = codexChatEvent(record.Payload)
 	case "response_item":
 		row = codexChatTool(record.Payload)
 	case "compacted":
 		row = proto.ChatRow{Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeCompacted}
 	}
 	if row.Kind == "" {
-		return nil, nil, nil
+		return nil, nil, model
 	}
 	row.At = chatRecordAt(record.Timestamp)
-	return []proto.ChatRow{row}, nil, nil
+	return []proto.ChatRow{row}, nil, model
 }
 
 func codexChatMeta(payload json.RawMessage) *proto.ChatMeta {
@@ -66,7 +76,25 @@ func codexChatMeta(payload json.RawMessage) *proto.ChatMeta {
 	return nil
 }
 
-func codexChatEvent(payload json.RawMessage) proto.ChatRow {
+func codexChatModel(id, effort json.RawMessage) *proto.ChatModel {
+	var model proto.ChatModel
+	if utf8.Valid(id) {
+		_ = json.Unmarshal(id, &model.ID)
+		if !(proto.ChatModel{ID: model.ID}).Valid() {
+			model.ID = ""
+		}
+	}
+	_ = json.Unmarshal(effort, &model.Effort)
+	if !proto.ValidCodexChatEffort(model.Effort) {
+		model.Effort = ""
+	}
+	if !model.Valid() {
+		return nil
+	}
+	return &model
+}
+
+func codexChatEvent(payload json.RawMessage) (proto.ChatRow, *proto.ChatModel) {
 	var event struct {
 		Type        string          `json:"type"`
 		Message     string          `json:"message"`
@@ -76,13 +104,23 @@ func codexChatEvent(payload json.RawMessage) proto.ChatRow {
 		Item        json.RawMessage `json:"item"`
 		Duration    json.RawMessage `json:"duration_ms"`
 		Error       json.RawMessage `json:"error"`
+		Settings    json.RawMessage `json:"thread_settings"`
 	}
 	if json.Unmarshal(payload, &event) != nil {
-		return proto.ChatRow{}
+		return proto.ChatRow{}, nil
 	}
 	switch event.Type {
+	case "thread_settings_applied":
+		var settings struct {
+			Model  json.RawMessage `json:"model"`
+			Effort json.RawMessage `json:"reasoning_effort"`
+		}
+		if json.Unmarshal(event.Settings, &settings) != nil {
+			return proto.ChatRow{}, nil
+		}
+		return proto.ChatRow{}, codexChatModel(settings.Model, settings.Effort)
 	case "item_completed":
-		return codexChatCompletedItem(event.Item)
+		return codexChatCompletedItem(event.Item), nil
 	case "user_message":
 		row := proto.ChatRow{Kind: proto.ChatKindUser, Text: event.Message}
 		budget := proto.MaxChatLineBlocks
@@ -94,11 +132,11 @@ func codexChatEvent(payload json.RawMessage) proto.ChatRow {
 		remoteCut := codexChatArray(event.Images, &budget, countImage)
 		localCut := codexChatArray(event.LocalImages, &budget, countImage)
 		row.Truncated = remoteCut || localCut
-		return codexChatVisibleText(row)
+		return codexChatVisibleText(row), nil
 	case "agent_message":
-		return codexChatVisibleText(proto.ChatRow{Kind: proto.ChatKindText, Text: event.Message})
+		return codexChatVisibleText(proto.ChatRow{Kind: proto.ChatKindText, Text: event.Message}), nil
 	case "agent_reasoning":
-		return codexChatVisibleText(proto.ChatRow{Kind: proto.ChatKindThinking, Text: event.Text})
+		return codexChatVisibleText(proto.ChatRow{Kind: proto.ChatKindThinking, Text: event.Text}), nil
 	case "task_complete", "turn_complete":
 		row := proto.ChatRow{Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd, DurationMs: codexChatDuration(event.Duration)}
 		if len(event.Error) > 0 && event.Error[0] == '{' {
@@ -108,11 +146,11 @@ func codexChatEvent(payload json.RawMessage) proto.ChatRow {
 			_ = json.Unmarshal(event.Error, &failure)
 			row.Notice, row.Text = proto.ChatNoticeAPIError, failure.Message
 		}
-		return row
+		return row, nil
 	case "turn_aborted":
-		return proto.ChatRow{Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeInterrupted, DurationMs: codexChatDuration(event.Duration)}
+		return proto.ChatRow{Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeInterrupted, DurationMs: codexChatDuration(event.Duration)}, nil
 	}
-	return proto.ChatRow{}
+	return proto.ChatRow{}, nil
 }
 
 func codexChatDuration(raw json.RawMessage) *float64 {

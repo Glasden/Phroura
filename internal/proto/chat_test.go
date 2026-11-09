@@ -74,7 +74,7 @@ func TestChatProtocolVectors(t *testing.T) {
 		}
 		count++
 	}
-	if count != 21 {
+	if count != 22 {
 		t.Fatalf("got %d vectors, review section coverage", count)
 	}
 }
@@ -251,7 +251,7 @@ func TestChatReadyProtocolVectors(t *testing.T) {
 	if !ok {
 		t.Fatal("missing section")
 	}
-	section, _, _ = strings.Cut(section, "## 7.")
+	section, _, _ = strings.Cut(section, "### 6.16 ")
 	count := 0
 	for _, line := range strings.Split(section, "\n") {
 		line = strings.TrimSpace(line)
@@ -376,10 +376,14 @@ func TestChatModelValidation(t *testing.T) {
 			}
 		}
 	}
-	for _, effort := range []string{ChatEffortLow, ChatEffortMedium, ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortAuto} {
-		if !ValidChatEffort(effort) || !(ChatModel{Effort: effort}).Valid() {
+	for _, effort := range []string{ChatEffortNone, ChatEffortMinimal, ChatEffortLow, ChatEffortMedium,
+		ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortUltra, ChatEffortPersistent} {
+		if !ValidCodexChatEffort(effort) || !(ChatModel{Effort: effort}).Valid() {
 			t.Fatal("valid effort rejected", effort)
 		}
+	}
+	if ValidCodexChatEffort(ChatEffortAuto) || !(ChatModel{Effort: ChatEffortAuto}).Valid() {
+		t.Fatal("auto is only valid for Claude")
 	}
 	for _, effort := range []string{"", "HIGH", "maximum", "high ", "high\x00"} {
 		if ValidChatEffort(effort) {

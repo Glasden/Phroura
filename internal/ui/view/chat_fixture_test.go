@@ -275,6 +275,37 @@ var chatScreens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{tx.ChatModelDefault(), tx.ChatEffortHigh(), tx.ChatModelSaved()}
 		}},
+	{name: "main-chat-codex-picker", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := chatModel(t, l, now)
+			m.Groups = groups(l, widget.SessionIdle)
+			m.Groups[0].Sessions[0].Icon = AgentInfoOf(proto.AgentCodex).Icon
+			p := m.Chats[m.Shown]
+			p.Agent, p.Send, p.pickerOpen = proto.AgentCodex, ChatSendReady, true
+			rows := chatFixtureRows(l, now)
+			for i, row := range rows {
+				if row.Notice == proto.ChatNoticeTurnEnd {
+					p.Reset(rows[:i+1])
+					break
+				}
+			}
+			p.AgentModel = ChatModelState{ID: "gpt-6-astra", Effort: proto.ChatEffortUltra}
+			astra := []string{proto.ChatEffortLow, proto.ChatEffortMedium, proto.ChatEffortHigh, proto.ChatEffortXHigh, proto.ChatEffortMax, proto.ChatEffortUltra}
+			p.ModelOptions = []proto.ChatModelOption{
+				{ID: "gpt-6.1-sol", Name: "GPT-6.1-Sol", Efforts: astra, DefaultEffort: proto.ChatEffortLow},
+				{ID: "gpt-6-astra", Name: "GPT-6-Astra", Efforts: astra, DefaultEffort: proto.ChatEffortMedium},
+				{ID: "gpt-6.1-terra", Name: "GPT-6.1-Terra", Efforts: astra, DefaultEffort: proto.ChatEffortMedium},
+				{ID: "gpt-6-luna", Name: "GPT-6-Luna", Efforts: astra[:5], DefaultEffort: proto.ChatEffortMedium},
+			}
+			return m
+		},
+		act: func(tt *ui.Tester) {
+			tt.Advance(time.Second)
+			tt.Frame()
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{"GPT-6-Astra", tx.ChatEffortUltra(), tx.ChatCodexModelSession()}
+		}},
 	// Files attached to the box, one still on its way (ADR-0025).
 	{name: "main-chat-attach", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {

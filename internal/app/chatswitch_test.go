@@ -184,3 +184,65 @@ func TestChatModelMerges(t *testing.T) {
 		t.Fatalf("model %+v of another record", pane.AgentModel)
 	}
 }
+
+func TestCodexChatModelSwitch(t *testing.T) {
+	h := chatApp(t)
+	st := chatHook("one", proto.StateIdle, codexChatRecord)
+	st.Params.Agent.Kind = proto.AgentCodex
+	st.Origin.Agent = &proto.AgentOrigin{Kind: proto.AgentCodex, PID: 100}
+	h.a.applyStatus(st)
+	pane := h.a.m.Chats["one"]
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	id := h.subID()
+	const model = "gpt-6-astra"
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Reset: true, File: "1:2", Start: 100, End: 300,
+		Model: &proto.ChatModel{ID: model, Effort: proto.ChatEffortHigh}})
+	until(t, h.p.drain, func() bool { return pane.AgentModel.ID == model })
+	term := h.term(t, "one")
+	h.a.setup = &setupConnection{c: h.c, report: &proto.SetupReport{Targets: []proto.SetupTarget{
+		{Agent: proto.AgentCodex, Kind: proto.SetupHooks, Path: "/home/u/.codex/hooks.json", Status: proto.SetupOK},
+	}}}
+	h.a.applyStatus(st)
+	h.a.AfterFrame()
+	if pane.Send != view.ChatSendReady {
+		t.Fatalf("send state: %v", pane.Send)
+	}
+
+	h.f.mu.Lock()
+	h.f.models = func(p proto.ChatModelsParams) (proto.ChatModelsResult, error) {
+		if p.Session != "one" || p.SubscriptionID != id {
+			return proto.ChatModelsResult{}, proto.Errorf(proto.CodeInvalidParams, "unexpected picker request")
+		}
+		return proto.ChatModelsResult{Models: []proto.ChatModelOption{{ID: model, Name: "GPT-6-Astra",
+			DefaultEffort: proto.ChatEffortHigh, Efforts: []string{proto.ChatEffortHigh, proto.ChatEffortUltra}}}}, nil
+	}
+	h.f.mu.Unlock()
+	h.a.do(view.Action{Kind: view.DoChatModels, Session: "one"})
+	until(t, h.p.drain, func() bool { return !pane.ModelsLoading && len(pane.ModelOptions) == 1 })
+
+	choose := view.Action{Kind: view.DoChatModelChoose, Session: "one", ID: model}
+	for _, level := range []string{proto.ChatEffortNone, proto.ChatEffortHigh, "high\r/exit"} {
+		choose.Name = level
+		h.a.do(choose)
+	}
+	if len(h.f.readyChecks()) != 0 || h.a.chats["one"].send.busy {
+		t.Fatal("submitted an unsupported level or a no-op")
+	}
+	pane.Draft = "keep this"
+	choose.Name = proto.ChatEffortUltra
+	h.a.do(choose)
+	until(t, h.p.drain, func() bool { return len(h.enterTimers()) == 1 })
+	h.enter(t)
+	want := bracketed("/model gpt-6-astra --reasoning=ultra") + "\r"
+	until(t, h.p.drain, func() bool { return term.input() == want })
+	if pane.Send != view.ChatSendSwitching || pane.Draft != "keep this" || len(h.f.promptReads()) != 0 {
+		t.Fatalf("send %v, draft %q, prompt reads %v", pane.Send, pane.Draft, h.f.promptReads())
+	}
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Start: 300, End: 400,
+		Model: &proto.ChatModel{ID: model, Effort: proto.ChatEffortUltra}})
+	until(t, h.p.drain, func() bool { return pane.AgentModel.Effort == proto.ChatEffortUltra && pane.Send == view.ChatSendReady })
+	if len(h.switchTimers()) != 0 || len(h.f.readyChecks()) != 1 {
+		t.Fatalf("waits %d, checks %v", len(h.switchTimers()), h.f.readyChecks())
+	}
+}

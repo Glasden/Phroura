@@ -1,21 +1,31 @@
 package helper
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 // Codex uses the terminal's reported background. tmux can restore that color
-// after resetting the marker or placeholder style. Keep all other attributes.
+// after resetting the marker or placeholder style. Ultra's animation can also
+// draw background-only cells after the placeholder. Keep other attributes.
 var codexChatBackground = regexp.MustCompile(`\x1b\[(?:4[0-9]|10[0-7]|48;5;[0-9]{1,3}|48;2;[0-9]{1,3};[0-9]{1,3};[0-9]{1,3})m`)
 
-// Codex 0.167.0 shows this dim placeholder only while its normal composer is
-// empty. A draft can have its cursor at column 2 and spell the same text, but
-// is not dim. The prompt marker takes one cell plus one space. tmux clips the
-// placeholder to the remaining columns and renders its attributes with -e.
+// Ultra's marker changes indexed foreground color during its animation.
+var codexChatUltraMarker = regexp.MustCompile(`^\x1b\[1m\x1b\[38;5;[0-9]{1,3}m»$`)
+
+// Codex 0.167.0 shows this dim placeholder only while its composer is empty.
+// A draft can have its cursor at column 2 and spell the same text, but is not
+// dim. Both markers take one cell plus one space. Codex reserves the rightmost
+// column and tmux capture-pane -e trims trailing spaces from the row.
 func (codexAgent) EmptyChatComposer(row string, cols, cursorX int) bool {
 	const placeholder = "Ask Codex to do anything"
-	if cursorX != 2 || cols <= cursorX {
+	width := cols - cursorX - 1
+	if cursorX != 2 || width <= 0 {
 		return false
 	}
-	visible := placeholder[:min(cols-cursorX, len(placeholder))]
-	row = codexChatBackground.ReplaceAllString(row, "")
-	return row == "\x1b[1m›\x1b[0m \x1b[2m"+visible+"\x1b[0m"
+	visible := strings.TrimRight(placeholder[:min(width, len(placeholder))], " ")
+	row = strings.TrimRight(codexChatBackground.ReplaceAllString(row, ""), " ")
+	hint := "\x1b[0m \x1b[2m" + visible + "\x1b[0m"
+	marker, ok := strings.CutSuffix(row, hint)
+	return ok && (marker == "\x1b[1m›" || codexChatUltraMarker.MatchString(marker))
 }

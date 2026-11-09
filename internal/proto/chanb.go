@@ -16,6 +16,7 @@ const (
 	MethodChatHistory     = "chat.history"
 	MethodChatPrompt      = "chat.prompt"
 	MethodChatReady       = "chat.ready"
+	MethodChatModels      = "chat.models"
 	NotifyChatRows        = "chat.rows"
 	MethodPortsSubscribe  = "ports.subscribe"
 	MethodTmuxSubscribe   = "tmux.subscribe"
@@ -45,7 +46,7 @@ var ChannelBMethods = []string{
 	MethodTmuxRename, MethodTmuxSearch, MethodPathResolve, MethodSessionsList, MethodGitChanges, MethodGitFileVersions, MethodGitWorktrees, MethodGitIgnored,
 	MethodFSWatch, MethodFSUnwatch, MethodSecretStore, MethodSecretDelete, MethodSecretList,
 	MethodAgentCheckCwd, MethodAgentLaunch,
-	MethodChatSubscribe, MethodChatUnsubscribe, MethodChatHistory, MethodChatPrompt, MethodChatReady,
+	MethodChatSubscribe, MethodChatUnsubscribe, MethodChatHistory, MethodChatPrompt, MethodChatReady, MethodChatModels,
 }
 
 // The serve command line (§6.1, §7.1): ServeCommand ServeStdio, and

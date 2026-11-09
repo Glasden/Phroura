@@ -1,16 +1,19 @@
 package app
 
 import (
+	"context"
+	"slices"
 	"time"
+
+	"github.com/egoist/mygo/plugins/terminal"
 
 	"phroura/internal/proto"
 	"phroura/internal/ui/view"
 )
 
-// A command of the model picker can bring up the agent's confirmation, which no hook
-// tells of: a paste then is dropped and Enter answers it (S12). Till the record shows the
-// command, sending waits, and the screen is read as while the session waits, for the
-// confirmation to show in the Chat (ADR-0024).
+// A model change holds sending until its result appears in the record. Claude may
+// show a confirmation without a hook, so its screen is also read during the wait
+// (ADR-0024). Codex reports the new settings directly (ADR-0030).
 const (
 	// chatSwitchWait is how long the Chat waits for the command's result with no prompt
 	// on the screen: past it, the command or its result went astray, and sending goes
@@ -25,16 +28,19 @@ func (a *App) chatSwitchBegin(cs *chatState, command string) {
 	a.chatSwitchArm(cs)
 }
 
-// chatSwitchArm ends the wait in a while, unless the agent's prompt shows then, which
-// the user is to answer however long they take, or nothing reads the screen, as with the
-// Chat not showing: nothing has looked, and the rows come as it shows again.
+// chatSwitchArm ends the wait after a timeout. A visible confirmation and a Chat
+// that is not being watched both defer the timeout.
 func (a *App) chatSwitchArm(cs *chatState) {
 	cs.send.switchTimer = a.after(chatSwitchWait, func() {
 		cs.send.switchTimer = nil
 		if a.shutdown || cs.send.switching == "" {
 			return
 		}
-		if cs.pane.Prompt.Open || !cs.prompt.on {
+		watching := cs.prompt.on
+		if cs.send.switchModel.ID != "" {
+			watching = cs.id != ""
+		}
+		if cs.pane.Prompt.Open || !watching {
 			a.chatSwitchArm(cs)
 			return
 		}
@@ -51,21 +57,87 @@ func (a *App) chatSwitchEnd(cs *chatState) {
 		cs.send.switchTimer()
 	}
 	cs.send.switching, cs.send.switchTimer = "", nil
+	cs.send.switchModel = proto.ChatModel{}
 }
 
-// chatSwitchResult ends the wait as the record shows the command: confirmed, cancelled
-// or taken at once, Claude writes it as a line of the user's, the command as it went,
-// after where the record ended then. UI thread.
-func (a *App) chatSwitchResult(cs *chatState, rows []proto.ChatRow) {
+// chatSwitchResult accepts the requested settings from Codex or the command row
+// from Claude, after the position where the command went. UI thread.
+func (a *App) chatSwitchResult(cs *chatState, p proto.ChatRowsParams) {
 	if cs.send.switching == "" {
 		return
 	}
-	for _, r := range rows {
+	if want := cs.send.switchModel; want.ID != "" {
+		if p.End > cs.send.switchFrom && p.Model != nil && p.Model.ID == want.ID && p.Model.Effort == want.Effort {
+			a.chatSwitchEnd(cs)
+		}
+		return
+	}
+	for _, r := range p.Rows {
 		if r.Kind == proto.ChatKindUser && r.Offset >= cs.send.switchFrom && r.Text == cs.send.switching {
 			a.chatSwitchEnd(cs)
 			return
 		}
 	}
+}
+
+// chatModels refreshes the choices when the picker opens. A stale response belongs
+// to its old subscription, never to the session that took its place.
+func (a *App) chatModels(name string) {
+	cs, c := a.chats[name], a.current
+	if cs == nil || !cs.pane.On || cs.pane.ModelsLoading {
+		return
+	}
+	if spec, _ := proto.LookupAgent(cs.agent); !spec.ChatModelCatalog {
+		return
+	}
+	if c == nil || !a.live(c) || c.chatQueue == nil || cs.id == "" {
+		return
+	}
+	id, q := cs.id, c.chatQueue
+	cs.pane.ModelsLoading = true
+	q.add(a.worker, func() {
+		ctx, cancel := context.WithTimeout(c.ctx, chatCallTimeout)
+		defer cancel()
+		res, err := q.serve.Models(ctx, proto.ChatModelsParams{SubscriptionID: id, Session: name})
+		a.o.Platform.Post(func() {
+			if a.shutdown || !a.live(c) || cs.id != id || a.chats[name] != cs {
+				return
+			}
+			cs.pane.ModelOptions, cs.pane.ModelsLoading = nil, false
+			if err == nil && res.Valid() {
+				cs.pane.ModelOptions = res.Models
+			}
+			a.AfterFrame()
+		})
+	})
+}
+
+// chatModelChoose submits only a model and effort advertised to this Chat. Keep
+// its draft and attachments in place, and wait for Codex's thread settings event.
+func (a *App) chatModelChoose(name, id, effort string) {
+	cs := a.chats[name]
+	if cs == nil || cs.id == "" || cs.pane.ModelsLoading {
+		return
+	}
+	if spec, _ := proto.LookupAgent(cs.agent); !spec.ChatModelCatalog || !spec.ChatSend {
+		return
+	}
+	if current := cs.pane.AgentModel; current.ID == id && current.Effort == effort {
+		return
+	}
+	if !slices.ContainsFunc(cs.pane.ModelOptions, func(option proto.ChatModelOption) bool {
+		return option.ID == id && option.Valid() && slices.Contains(option.Efforts, effort)
+	}) {
+		return
+	}
+	command := "/model " + id + " --reasoning=" + effort
+	a.noteInput(name)
+	a.chatChecked(name, cs, view.ChatSendReady, func(term *terminal.Terminal) {
+		a.chatPaste(cs, term, []string{command}, func() {
+			a.chatSwitchBegin(cs, command)
+			cs.send.switchModel = proto.ChatModel{ID: id, Effort: effort}
+		})
+	})
 }
 
 // chatModelTake takes what an event says of the agent's model settings (protocol §6.13):

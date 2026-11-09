@@ -45,6 +45,13 @@ func (s *ChatCalls) Ready(ctx context.Context, p proto.ChatReadyParams) (proto.C
 	return result, err
 }
 
+// Models reads the model choices for the Chat's current Codex pane.
+func (s *ChatCalls) Models(ctx context.Context, p proto.ChatModelsParams) (proto.ChatModelsResult, error) {
+	var result proto.ChatModelsResult
+	err := call(ctx, s.conn, proto.MethodChatModels, p, &result)
+	return result, err
+}
+
 func (c *Client) chatRows(raw json.RawMessage) {
 	var p proto.ChatRowsParams
 	err := json.Unmarshal(raw, &p)

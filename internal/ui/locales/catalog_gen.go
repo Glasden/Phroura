@@ -16254,6 +16254,48 @@ func (msgs Messages) ChatModelSaved() string {
 	return Catalog.Format(msgs.locale, "chatModelSaved", nil)
 }
 
+// ChatCodexModelSession says "Changes apply to this Codex session."
+// in the language the app shows.
+//
+// Footnote of the Codex model and effort picker.
+func ChatCodexModelSession() string { return In(i18n.Locale()).ChatCodexModelSession() }
+
+// ChatCodexModelSession says "Changes apply to this Codex session."
+// in the language of msgs.
+//
+// Footnote of the Codex model and effort picker.
+func (msgs Messages) ChatCodexModelSession() string {
+	return Catalog.Format(msgs.locale, "chatCodexModelSession", nil)
+}
+
+// ChatCodexModelsLoading says "Loading Codex models…"
+// in the language the app shows.
+//
+// Shown in the picker while fetching the available models.
+func ChatCodexModelsLoading() string { return In(i18n.Locale()).ChatCodexModelsLoading() }
+
+// ChatCodexModelsLoading says "Loading Codex models…"
+// in the language of msgs.
+//
+// Shown in the picker while fetching the available models.
+func (msgs Messages) ChatCodexModelsLoading() string {
+	return Catalog.Format(msgs.locale, "chatCodexModelsLoading", nil)
+}
+
+// ChatCodexModelsUnavailable says "Model options unavailable. Use /model in the terminal."
+// in the language the app shows.
+//
+// Shown when the Codex model catalog could not be loaded.
+func ChatCodexModelsUnavailable() string { return In(i18n.Locale()).ChatCodexModelsUnavailable() }
+
+// ChatCodexModelsUnavailable says "Model options unavailable. Use /model in the terminal."
+// in the language of msgs.
+//
+// Shown when the Codex model catalog could not be loaded.
+func (msgs Messages) ChatCodexModelsUnavailable() string {
+	return Catalog.Format(msgs.locale, "chatCodexModelsUnavailable", nil)
+}
+
 // ChatEffort says "Effort"
 // in the language the app shows.
 //
@@ -16354,6 +16396,62 @@ func ChatEffortMax() string { return In(i18n.Locale()).ChatEffortMax() }
 // Highest level of thinking. Short, one of six segments.
 func (msgs Messages) ChatEffortMax() string {
 	return Catalog.Format(msgs.locale, "chatEffortMax", nil)
+}
+
+// ChatEffortNone says "None"
+// in the language the app shows.
+//
+// Codex reasoning effort with reasoning disabled.
+func ChatEffortNone() string { return In(i18n.Locale()).ChatEffortNone() }
+
+// ChatEffortNone says "None"
+// in the language of msgs.
+//
+// Codex reasoning effort with reasoning disabled.
+func (msgs Messages) ChatEffortNone() string {
+	return Catalog.Format(msgs.locale, "chatEffortNone", nil)
+}
+
+// ChatEffortMinimal says "Minimal"
+// in the language the app shows.
+//
+// Codex reasoning effort below Low.
+func ChatEffortMinimal() string { return In(i18n.Locale()).ChatEffortMinimal() }
+
+// ChatEffortMinimal says "Minimal"
+// in the language of msgs.
+//
+// Codex reasoning effort below Low.
+func (msgs Messages) ChatEffortMinimal() string {
+	return Catalog.Format(msgs.locale, "chatEffortMinimal", nil)
+}
+
+// ChatEffortUltra says "Ultra"
+// in the language the app shows.
+//
+// Codex Ultra reasoning effort. A level shown alongside High and Max.
+func ChatEffortUltra() string { return In(i18n.Locale()).ChatEffortUltra() }
+
+// ChatEffortUltra says "Ultra"
+// in the language of msgs.
+//
+// Codex Ultra reasoning effort. A level shown alongside High and Max.
+func (msgs Messages) ChatEffortUltra() string {
+	return Catalog.Format(msgs.locale, "chatEffortUltra", nil)
+}
+
+// ChatEffortPersistent says "Persistent"
+// in the language the app shows.
+//
+// Codex Persistent reasoning effort.
+func ChatEffortPersistent() string { return In(i18n.Locale()).ChatEffortPersistent() }
+
+// ChatEffortPersistent says "Persistent"
+// in the language of msgs.
+//
+// Codex Persistent reasoning effort.
+func (msgs Messages) ChatEffortPersistent() string {
+	return Catalog.Format(msgs.locale, "chatEffortPersistent", nil)
 }
 
 // ChatUltracode says "Ultracode"

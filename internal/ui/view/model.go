@@ -1401,7 +1401,7 @@ type Action struct {
 	Agent   string // an agent's kind, of Settings.Agents
 	Tab     string // a right island tab's ID
 	Name    string // a session's name the user typed; the host, for DoConnect and DoForgetHost; the revision, for DoDiffBase
-	ID      string // conversation ID for DoResume; tunnel ID for DoTunnelClose
+	ID      string // conversation ID for DoResume; tunnel ID for DoTunnelClose; model ID for DoChatModelChoose
 	Method  string // a channel A method, for DoRevokeGrant
 	Host    string // remote host for DoTunnelCreate
 	Port    int    // the remote port, for DoPort*; zero dismisses the current prompt
@@ -1600,6 +1600,10 @@ const (
 	// DoChatCommand sends Name, a command of the Chat's model picker (ChatCommandValid),
 	// to Session's agent as DoChatSend would, and waits for its result (ADR-0024).
 	DoChatCommand
+	// DoChatModels loads the available Codex model choices for Session's picker.
+	DoChatModels
+	// DoChatModelChoose applies the model ID and reasoning effort in Name to Codex.
+	DoChatModelChoose
 	// DoChatAttach opens the system's file dialog, for files to attach to Session's
 	// Chat (ADR-0025).
 	DoChatAttach
