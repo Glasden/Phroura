@@ -222,7 +222,8 @@ func TestChatPickerOnlyClaudes(t *testing.T) {
 	tt.Type("/model")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if got := chatActed(actions, DoChatSend); len(got) != 0 || m.Chats[m.Shown].pickerOpen {
-		t.Fatalf("sent %v", got)
+	// The app decides what text Codex can send. The view does not handle its command.
+	if got := chatActed(actions, DoChatSend); len(got) != 1 || got[0].Name != "/model" || m.Chats[m.Shown].pickerOpen {
+		t.Fatalf("actions %v, picker open %v", *actions, m.Chats[m.Shown].pickerOpen)
 	}
 }

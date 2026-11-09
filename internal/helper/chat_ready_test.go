@@ -38,10 +38,13 @@ func writeChatReadyProcs(t *testing.T, root string, processes []chatReadyProc) {
 
 func TestChatReadyServe(t *testing.T) {
 	const sentinel = "CHAT_READY_PRIVATE_SENTINEL_48372"
+	const codexComposer = "\n\n\n\n\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m\n\n\n\n"
 	ready := proto.ChatReadyResult{Ready: true}
 	noAgent := proto.ChatReadyResult{Reason: proto.ChatReadyNoAgent}
 	background := proto.ChatReadyResult{Reason: proto.ChatReadyBackground}
 	inMode := proto.ChatReadyResult{Reason: proto.ChatReadyInMode}
+	composer := proto.ChatReadyResult{Reason: proto.ChatReadyComposer}
+	codex := []chatReadyProc{{100, 1, 100, 200, "bash", nil}, {200, 100, 200, 200, "codex", nil}}
 	for _, tc := range []struct {
 		name, output, failure, agent string
 		missing, noTmux, interrupt   bool
@@ -53,6 +56,15 @@ func TestChatReadyServe(t *testing.T) {
 	}{
 		{name: "ready", want: ready},
 		{name: "claude interrupt", interrupt: true, want: ready},
+		{name: "codex ready", agent: proto.AgentCodex, procs: codex, output: "100 0 0 80 8 2 4 1\n" + codexComposer, want: ready},
+		{name: "codex interrupt unsupported", agent: proto.AgentCodex, interrupt: true, code: proto.CodeUnsupported},
+		{name: "codex draft", agent: proto.AgentCodex, procs: codex, output: "100 0 0 80 8 2 4 1\n" + strings.Replace(codexComposer, "\x1b[2mAsk Codex to do anything\x1b[0m", sentinel, 1), want: composer},
+		{name: "codex hidden cursor", agent: proto.AgentCodex, procs: codex, output: "100 0 0 80 8 2 4 0\n" + codexComposer, want: composer},
+		{name: "codex cursor out of bounds", agent: proto.AgentCodex, procs: codex, output: "100 0 0 80 8 80 4 1\n" + codexComposer, want: composer},
+		{name: "codex cursor on a different row", agent: proto.AgentCodex, procs: codex, output: "100 0 0 80 8 2 3 1\n" + codexComposer, want: composer},
+		{name: "codex capture shorter than pane", agent: proto.AgentCodex, procs: codex, output: "100 0 0 80 9 2 4 1\n" + codexComposer, want: composer},
+		{name: "codex mode before composer", agent: proto.AgentCodex, procs: codex, output: "100 1 0 80 8 2 4 0\n" + codexComposer, want: inMode},
+		{name: "codex background before composer", agent: proto.AgentCodex, procs: codex, files: map[string]string{"100/stat": "100 (bash) S 1 100 100 34817 100\n"}, output: "100 0 0 80 8 2 4 0\n" + codexComposer, want: background},
 		{name: "in mode", output: "100 1 0\n", want: inMode},
 		{name: "dead", output: "100 0 1\n", want: noAgent},
 		{name: "no agent", procs: []chatReadyProc{{100, 1, 100, 100, "bash", nil}}, want: noAgent},
@@ -71,7 +83,7 @@ func TestChatReadyServe(t *testing.T) {
 		{name: "lower pid breaks tie", procs: []chatReadyProc{{100, 1, 100, 300, "bash", nil}, {200, 100, 200, 300, "codex", nil}, {300, 100, 300, 300, "claude", nil}}, want: noAgent},
 		{name: "missing session", missing: true, code: proto.CodeNotFound},
 		{name: "no tmux", noTmux: true, code: proto.CodeUnsupported},
-		{name: "unsupported agent", agent: proto.AgentCodex, code: proto.CodeUnsupported},
+		{name: "unsupported agent", agent: proto.AgentPi, code: proto.CodeUnsupported},
 		{name: "unknown agent", agent: "future", code: proto.CodeUnsupported},
 		{name: "lookup failure", failure: "has-session", code: proto.CodeInternalError},
 		{name: "display failure", failure: "display-message", code: proto.CodeInternalError},
@@ -184,7 +196,11 @@ func TestChatReadyServe(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				sequence := "-u\n-S\n" + runner.socket + "\ndisplay-message\n-p\n-t\n=ph-web-1:\n#{pane_pid} #{pane_in_mode} #{pane_dead}\n"
+				sequence := "-u\n-S\n" + runner.socket + "\ndisplay-message\n-p\n-t\n=ph-web-1:\n#{pane_pid} #{pane_in_mode} #{pane_dead}"
+				if tc.agent == proto.AgentCodex {
+					sequence += " #{pane_width} #{pane_height} #{cursor_x} #{cursor_y} #{cursor_flag}\n;\ncapture-pane\n-e\n-p\n-t\n=ph-web-1:"
+				}
+				sequence += "\n"
 				if strings.Count(string(invoked), "display-message\n") != 1 || !strings.Contains(string(invoked), sequence) {
 					t.Fatal("pane identity, mode and death were not read in one call on the selected socket")
 				}

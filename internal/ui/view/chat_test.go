@@ -237,7 +237,7 @@ func TestChatTakesTheKeyboardWhenChosen(t *testing.T) {
 	}
 }
 
-func TestCodexChatShowsReadOnly(t *testing.T) {
+func TestCodexChatSendsText(t *testing.T) {
 	tx := locales.In("en")
 	tt, m, actions := chatRun(t, func(m *Model) {
 		chatIdle(m)
@@ -258,7 +258,6 @@ func TestCodexChatShowsReadOnly(t *testing.T) {
 		})
 	})
 	for _, want := range []string{
-		tx.ChatReadOnly(),
 		"It builds the terminal and its SSH helper.",
 		tx.ChatTurnInterruptedAfter(chatSpan(tx, 2*time.Second)),
 		tx.ChatTurnFailedAfter(chatSpan(tx, 3*time.Second)),
@@ -268,26 +267,61 @@ func TestCodexChatShowsReadOnly(t *testing.T) {
 			t.Errorf("no %q in %q", want, tt.Texts())
 		}
 	}
-	for _, control := range []string{tx.ChatComposer(), tx.ChatSend(), tx.ChatInterrupt(), tx.ChatAttach(), tx.ChatPrompt()} {
+	for _, control := range []string{tx.ChatInterrupt(), tx.ChatAttach(), tx.ChatPrompt(), tx.ChatModelPicker()} {
 		if _, ok := tt.Find(control); ok {
-			t.Errorf("read-only Chat shows %q", control)
+			t.Errorf("Codex Chat shows %q", control)
 		}
 	}
-	if !tt.Focused(tx.ChatList()) {
-		t.Fatal("the list has no keyboard focus")
+	if !tt.Focused(tx.ChatComposer()) {
+		t.Fatal("the composer has no keyboard focus")
+	}
+	p := m.Chats[m.Shown]
+	tt.SetClipboard("check the build")
+	tt.Command("paste")
+	tt.Frame()
+	tt.SetClipboard("")
+	tt.Command("paste")
+	r, ok := tt.Find(tx.ChatList())
+	if !ok {
+		t.Fatal("no list")
+	}
+	tt.DropFiles(r.X+r.W/2, r.Y+r.H/2, `C:\test.txt`)
+	tt.Frame()
+	for _, kind := range []ActionKind{DoChatAttachPaste, DoChatAttachFiles, DoUploadFiles} {
+		if got := chatActed(actions, kind); len(got) != 0 {
+			t.Errorf("Codex Chat attached a file: %+v", got)
+		}
+	}
+	m.Groups[0].Sessions[0].State = widget.SessionRunning
+	p.Send = ChatSendRunning
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if got := chatActed(actions, DoChatSend); len(got) != 0 || p.Draft != "check the build" {
+		t.Fatalf("while running: draft %q, sends %v", p.Draft, got)
+	}
+	if _, ok := tt.Find(tx.ChatInterrupt()); ok {
+		t.Fatal("Codex Chat offers interrupt while running")
+	}
+	m.Groups[0].Sessions[0].State = widget.SessionWaiting
+	p.Send = ChatSendWaiting
+	// A stale screen location from another agent is not a Codex prompt.
+	p.Prompt = ChatPrompt{Open: true, First: 1, Last: 2}
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if got := chatActed(actions, DoChatSend); len(got) != 0 || p.Draft != "check the build" {
+		t.Fatalf("while waiting: draft %q, sends %v", p.Draft, got)
+	}
+	if _, prompt := tt.Find(tx.ChatPrompt()); prompt || !tt.HasText(tx.ChatWaiting()) {
+		t.Fatalf("while waiting: %q", tt.Texts())
 	}
 	if os.Getenv("PHROURA_SHOTS") != "" {
 		tt.SetLocale("zh-Hans")
 		tt.Frame()
-		uitest.Save(t, tt, "codex-chat-read-only")
+		uitest.Save(t, tt, "codex-chat-waiting")
 		tt.SetLocale("en")
 		tt.Frame()
-	}
-	tt.Type("not a draft")
-	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
-	if draft := m.Chats[m.Shown].Draft; draft != "" || len(chatActed(actions, DoChatSend)) != 0 {
-		t.Fatalf("draft %q, sends %v", draft, chatActed(actions, DoChatSend))
 	}
 	if err := tt.Click(tx.ChatViewTerminal()); err != nil {
 		t.Fatal(err)
@@ -295,6 +329,59 @@ func TestCodexChatShowsReadOnly(t *testing.T) {
 	tt.Frame()
 	if got := chatActed(actions, DoChatShow); len(got) != 1 || got[0].On {
 		t.Fatalf("back to terminal: %+v", got)
+	}
+	m.Groups[0].Sessions[0].State = widget.SessionIdle
+	p.Send = ChatSendReady
+	tt.Frame()
+	if os.Getenv("PHROURA_SHOTS") != "" {
+		tt.SetLocale("zh-Hans")
+		tt.Frame()
+		uitest.Save(t, tt, "codex-chat")
+		tt.SetLocale("en")
+		tt.Frame()
+	}
+	if err := tt.Click(tx.ChatSend()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := chatActed(actions, DoChatSend); len(got) != 1 || got[0].Name != "check the build" || got[0].Session != m.Shown {
+		t.Fatalf("idle: sends %+v", got)
+	}
+}
+
+func TestCodexChatSendRefusals(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions := chatRun(t, func(m *Model) {
+		chatIdle(m)
+		p := m.Chats[m.Shown]
+		p.Agent, p.Send = proto.AgentCodex, ChatSendUntrusted
+		p.Draft = "next message"
+	})
+	p := m.Chats[m.Shown]
+	if !tt.HasText(tx.ChatSendUntrusted()) {
+		t.Fatalf("no instruction to approve hooks in %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	if err := tt.Click(tx.SetupRecheck()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(chatActed(actions, DoChatSend)) != 0 || len(chatActed(actions, DoSetupRecheck)) != 1 {
+		t.Fatalf("actions with untrusted hooks: %+v", *actions)
+	}
+	for i, refusal := range []ChatSend{ChatSendComposer, ChatSendCommand} {
+		p.Send = refusal
+		tt.Frame()
+		if want := chatSendWord(tx, refusal); !tt.HasText(want) {
+			t.Fatalf("no %q in %q", want, tt.Texts())
+		}
+		if err := tt.Click(tx.ChatSend()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if got := chatActed(actions, DoChatSend); len(got) != i+1 || got[i].Name != "next message" {
+			t.Fatalf("retry with %v: %+v", refusal, got)
+		}
 	}
 }
 

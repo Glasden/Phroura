@@ -346,6 +346,14 @@ func TestChatSendHoldsEnterWhenSwitchingToTerminal(t *testing.T) {
 	}
 }
 
+func TestChatSendLosesHookBindingOnDisconnect(t *testing.T) {
+	h, _, _ := chatSending(t)
+	h.a.retire(h.c)
+	if st := h.a.statuses["one"]; st.state != proto.StateIdle || st.chatRecord != "" {
+		t.Fatalf("status after disconnect: %+v", st)
+	}
+}
+
 // TestChatInterruptChecksAgainAfterTheServer: the turn ended while the server checked:
 // Esc would reach the agent's box, or a prompt, and doesn't go.
 func TestChatInterruptChecksAgainAfterTheServer(t *testing.T) {

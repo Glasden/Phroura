@@ -666,6 +666,7 @@ agent 识别规则（实现可扩展，至少包含）：
 - `turnEnd`：可选布尔，只能和 `"idle"` 同用（否则 `invalid_params`），表示 agent 刚跑完一轮（附录 B 里 Claude Code 的 `Stop`、Codex 的 `agent-turn-complete`）。例：`{"state": "idle", "turnEnd": true}`。这时 `message` 是这一轮回复的开头（hook 截到 200 字符），终端只拿它写系统通知的正文，取前几句（DESIGN §9.6），不显示在会话行上。
 - 终端更新该会话的状态标记；`waiting` 时，如果用户没看着该会话（§5.2），额外发系统通知（可配置）。带 `turnEnd` 的 `idle` 同样发（单独可配置，子会话不发）；上一条 `turnEnd` 之后一直是 `idle`、又在 5 秒内来的算同一回合，不再发。会话不在前台时，带 `turnEnd` 的 `idle`、或者从 `running` 变成的 `idle`，标出"有更新"（DESIGN §9.2）；终端不按 `agent.kind` 区别对待。终端为每个会话记下报过 `agent.transcriptPath` 的 agent 进程（hello 的 `origin.agent` 的 kind 和 pid）；这些进程之后发来的 `idle`，不带 `transcriptPath`、`agent.sessionId` 又和记下的不同的，整条忽略：hook 都带记录路径，这种状态只会来自 agent 的内部线程（Codex 生成标题的线程也触发 notify，附录 B）。只忽略 `idle`，`running`、`waiting`、`ended` 都照常处理；别的进程、没有 `origin.agent` 的状态也照常处理，所以 agent 没报 `ended` 就退出、同一会话里又起了别的 agent，或者会话的另一个窗格里有别的 agent 时，它们的状态不受影响。
 - 记录 `agent.sessionId` 与 tmux 会话的对应关系，供左栏会话行的标题和"恢复"使用；`ended` 时清除。用来恢复之前按 §6.7 的规则校验。
+- Chat 只用当前 SSH 连接收到的、hook 为当前 `transcriptPath` 报出的状态授权发送和中断。无路径的 `idle` 只有在种类、进程和 `sessionId` 都与上一条已绑定记录的 `idle` 一致时才保留授权。恢复或重连 Chat 时，Codex 的标题线程通知可能先于主会话的 hook 到达，不能凭它开启发送。无路径的 `waiting` 仍会阻止发送。
 - origin 解析不到会话时静默忽略，仍返回成功。
 
 ---
@@ -1378,7 +1379,7 @@ serve 依次做：
 
 **Claude 的工具字段来源**（2.1.319）：`title`、`bytes` 来自 assistant 的 `tool_use.input`；增删行数和差异来自 user 记录顶层的 `toolUseResult`。Edit 的结果带 `structuredPatch`，Write 的结果带 `type`（`create` 或 `update`）、`structuredPatch` 和 `content`；Bash 等任意工具的 `input` 可以带 `description`。这些是没有文档的记录格式，Claude Code 升级后要回归；只解码用到的字段，不读取 `originalFile`，只在新建文件时解码结果的 `content`。
 
-**Codex TUI 的记录来源。** Codex 支持只读 Chat。每一行独立解析，历史分页、追加和重连采用相同的规则：
+**Codex TUI 的记录来源。** 每一行独立解析，历史分页、追加和重连采用相同的规则：
 
 - `event_msg` 中的 `item_completed.item`：`UserMessage` 给用户输入（文字及图片个数），`AgentMessage` 给正文（含中途说明），`Reasoning` 给可显示的 `summary_text`。旧会话分别用 `user_message`、`agent_message`、`agent_reasoning`。`response_item` 的消息和思考不传，避免重复显示，也避开注入给模型的上下文。
 - 工具取 `response_item` 的 `function_call`、`custom_tool_call` 和对应的 `*_output`，用 `call_id` 配对。`exec_command` 的输入和摘要取 `cmd`，其他调用取 `arguments` 或 `input`。同一工具的 `item_completed` 不再产生一组调用和结果。工具输出只取文字部分，命令退出码保留在原输出中。
@@ -1478,7 +1479,7 @@ Chat 视图要显示 agent 的提示框时，用它定位提示框在屏幕上�
 
 ### 6.15 `chat.ready`
 
-Chat 视图发送和中断之前，确认会话窗格这时能把文字交给 agent（ADR-0023 发送的条件 2）。终端发送靠往自己的 PTY 粘贴再按回车，文字落到哪里由窗格决定：agent 退出后落进 shell 会被执行；窗格在 copy-mode 里时，tmux 把文字当按键执行，`q` 退出模式后剩下的字又落进 agent。tmux 快照两秒一次，而且只说明进程树里有 agent，所以每次发送前现查。终端只在用户按发送、中断时调用，不轮询。没有对应的 CLI，agent 调不到。
+Chat 视图发送和中断之前，确认会话窗格这时能把文字交给 agent（ADR-0023 发送的条件 2）。终端发送靠往自己的 PTY 粘贴再按回车，文字落到哪里由窗格决定：agent 退出后落进 shell 会被执行；窗格在 copy-mode 里时，tmux 把文字当按键执行，`q` 退出模式后剩下的字又落进 agent。tmux 快照两秒一次，而且只说明进程树里有 agent，所以每次发送前现查。终端只在用户按发送、中断时调用，不轮询。没有对应的 CLI，agent 调不到。Codex 的菜单和终端草稿不改变 hook 的 `idle` 状态，所以发送还要确认当前是空的 Codex 输入框。
 
 ```jsonc
 // chat.ready params
@@ -1493,13 +1494,16 @@ Chat 视图发送和中断之前，确认会话窗格这时能把文字交给 ag
 {"ready": false, "reason": "background"}
 // 窗格在 tmux 的某个模式里（pane_in_mode），比如 copy-mode
 {"ready": false, "reason": "inMode"}
+// 无法确认是空的 Codex 输入框，例如终端还有草稿或菜单开着
+{"ready": false, "reason": "composer"}
 ```
 
 - `session`：按 `chat.prompt` 的规则，读的也是 `=<session>:`，即这个会话当前窗口的当前窗格：attach 着的客户端粘贴进的就是它。不合规则回 `invalid_params`，不存在回 `not_found`。
-- `interrupt` 省略或为 `false` 时检查发送，为 `true` 时检查中断。`agent` 必须支持对应能力（`proto.Agents` 的 `ChatSend` 或 `ChatInterrupt`），否则回 `unsupported`。目前 Claude 支持两者。
-- `reason`：只在 `ready` 为 `false` 时给。几种情况同时成立时按 `inMode`、`noAgent`、`background` 的顺序报第一个。终端不认识的值按不能发处理，`ready` 为 `true` 又带了 `reason` 也一样。
+- `interrupt` 省略或为 `false` 时检查发送，为 `true` 时检查中断。`agent` 必须支持对应能力（`proto.Agents` 的 `ChatSend` 或 `ChatInterrupt`），否则回 `unsupported`。Claude 支持两者，Codex 支持纯文本发送。
+- `reason`：只在 `ready` 为 `false` 时给。几种情况同时成立时按 `inMode`、`noAgent`、`background`、`composer` 的顺序报第一个。终端不认识的值按不能发处理，`ready` 为 `true` 又带了 `reason` 也一样。
 - **判断**：一次 tmux 调用读 `#{pane_pid} #{pane_in_mode} #{pane_dead}`。在模式里报 `inMode`；窗格已退出报 `noAgent`。然后从 `pane_pid` 往下按 §6.5 找最近的 agent（和快照的 `agent` 同一套规则，只扫这个窗格），找不到或种类不是 `agent` 报 `noAgent`。扫描中消失的进程跳过；它前面的进程读不到命令行时，后面找到的 agent 不能确定是最近的，回 `internal_error`。最后比较 `/proc/<pane_pid>/stat` 的 `tpgid`（窗格终端的前台进程组）和 agent 的 `pgrp`，相等才 `ready`，否则报 `background`。agent 经包装器启动时，包装器和 agent 通常在同一个进程组，包装器自己调 `tcsetpgrp` 把 agent 放到前台时也相等。
-- 查完到文字到达之间 agent 仍可能退出，这个窗口只有一次往返，是残余风险。
+- **Codex 的输入框**（0.167.0 实测）：发送时，同一次 tmux 调用取窗格尺寸、光标位置和可见性，以及带样式的当前屏幕。适配器必须认出光标行的加粗输入标记和灰显占位文字才放行。看不到光标、存在草稿、开着菜单或认不出样式都回 `composer`。屏幕不进日志、错误信息和结果。
+- 查完到文字到达之间 agent 仍可能退出、切换窗格或改变输入目标。终端在粘贴后、按回车前再次检查 hook 状态。
 - 服务器没有 tmux 时回 `unsupported`；别的 tmux 失败、读不了 `/proc` 回 `internal_error`，错误信息是固定的英文短句。
 
 ---

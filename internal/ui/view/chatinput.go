@@ -13,10 +13,13 @@ import (
 	"phroura/internal/ui/widget"
 )
 
-// chatSendRetry says that a send the server refused can be tried again as it is: what
-// stood in the way is in the terminal, for the user to clear there.
+// chatSendRetry says the composer can try a new send after a refusal.
 func chatSendRetry(s ChatSend) bool {
-	return s == ChatSendReady || s == ChatSendAway || s == ChatSendMode || s == ChatSendFailed || s == ChatSendSwitchLost
+	switch s {
+	case ChatSendReady, ChatSendAway, ChatSendMode, ChatSendComposer, ChatSendCommand, ChatSendFailed, ChatSendSwitchLost:
+		return true
+	}
+	return false
 }
 
 // chatCanSend says that the box's text can go now, as far as the view knows: the app
@@ -310,6 +313,10 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 				m.openAgentTab(agent)
 			})
 		}
+		if p.Send == ChatSendUntrusted && widget.Button(c, widget.Ghost, tx.SetupRecheck(), widget.Compact(),
+			widget.Disabled(m.Setup.Busy)).Shrink(0).Clicked() {
+			m.do(Action{Kind: DoSetupRecheck})
+		}
 	})
 }
 
@@ -353,10 +360,16 @@ func chatSendWord(tx locales.Messages, s ChatSend) string {
 		return tx.ChatSendChecking()
 	case ChatSendSetup:
 		return tx.ChatSendSetup()
+	case ChatSendUntrusted:
+		return tx.ChatSendUntrusted()
 	case ChatSendAway:
 		return tx.ChatSendAway()
 	case ChatSendMode:
 		return tx.ChatSendMode()
+	case ChatSendComposer:
+		return tx.ChatSendComposer()
+	case ChatSendCommand:
+		return tx.ChatSendCommand()
 	case ChatSendFailed:
 		return tx.ChatSendFailed()
 	case ChatSendHeld:

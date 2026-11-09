@@ -39,6 +39,9 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 		if _, prompts := a.(promptLocator); prompts != spec.ChatPrompt {
 			t.Errorf("%s prompt capability = %v, specification = %v", kind, prompts, spec.ChatPrompt)
 		}
+		if _, composer := a.(chatComposer); composer && !spec.ChatSend {
+			t.Errorf("%s checks its composer without chat sending", kind)
+		}
 		_, launches := a.(spawnLauncher)
 		_, reports := a.(turnReporter)
 		if launches != spec.Spawn || reports != spec.Spawn {

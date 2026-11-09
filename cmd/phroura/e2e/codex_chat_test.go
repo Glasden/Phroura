@@ -2,11 +2,16 @@ package e2e
 
 import (
 	"path"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"phroura/internal/drive"
 )
+
+// Codex can treat an immediate Enter as part of terminal typing (S7).
+const codexTypedGap = 500 * time.Millisecond
 
 func codexEchoPrompt(marker string) string { return "S7:echo " + marker }
 func codexEchoReply(marker string) string  { return "reply " + marker }
@@ -16,7 +21,8 @@ func codexEchoReply(marker string) string  { return "reply " + marker }
 func (s *server) codexReplyWritten(home, marker string) {
 	s.t.Helper()
 	dir := shellQuote(path.Join(home, "sessions"))
-	reply := shellQuote(codexEchoReply(marker))
+	// The record is JSONL, including for a reply with a line break.
+	reply := shellQuote(strconv.Quote(codexEchoReply(marker)))
 	s.until("Codex to write "+marker, func() bool {
 		_, code, err := s.run("grep -qrF --include='rollout-*.jsonl' -- " + reply + " " + dir + " 2>/dev/null")
 		if err != nil {
@@ -42,13 +48,11 @@ func TestCodexChatReconnect(t *testing.T) {
 		live    = "codex-e2e-live"
 		gap     = "codex-e2e-offline"
 		after   = "codex-e2e-reconnected"
-		// Codex can treat an immediate Enter as part of a paste (S7).
-		pasteGap = 500 * time.Millisecond
 	)
 	write := func(marker string) {
 		target := "tmux send-keys -t " + paneTarget(session)
 		srv.must(target + " -l " + shellQuote(codexEchoPrompt(marker)))
-		time.Sleep(pasteGap)
+		time.Sleep(codexTypedGap)
 		srv.must(target + " Enter")
 		srv.codexReplyWritten(home, marker)
 	}
@@ -73,7 +77,7 @@ func TestCodexChatReconnect(t *testing.T) {
 	if err := w.C.Type(codexEchoPrompt(history)); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(pasteGap)
+	time.Sleep(codexTypedGap)
 	w.Key("Enter")
 	srv.codexReplyWritten(home, history)
 	chat := drive.ByLabel(tx.ChatViewChat())
@@ -82,10 +86,8 @@ func TestCodexChatReconnect(t *testing.T) {
 	w.FocusOn("the terminal after the Codex hook", isTerm(session))
 	w.Click(chat)
 	w.showsNone(session)
-	w.chatShows(tx.ChatReadOnly())
 	w.chatShows(codexEchoReply(history))
-	w.FocusOn("the Chat list", func(n drive.Node) bool { return n.Label == tx.ChatList() })
-	w.Gone("the composer", drive.ByLabel(tx.ChatComposer()))
+	w.FocusOn("the Chat composer", func(n drive.Node) bool { return n.Label == tx.ChatComposer() })
 
 	write(live)
 	w.chatShows(codexEchoReply(live))
@@ -108,10 +110,153 @@ func TestCodexChatReconnect(t *testing.T) {
 	w.Gone("the Chat's offline banner", offline)
 	w.showsNone(session)
 	assertOnce(history, live, gap)
+	unknown := drive.ByLabel(tx.ChatSendUnknown())
+	w.Shown("sending waits for a new Codex hook after reconnect", unknown)
 
 	write(after)
 	w.chatShows(codexEchoReply(after))
+	w.Gone("the missing hook status once a fresh hook arrives", unknown)
 	assertOnce(history, live, gap, after)
 	srv.until("one client attached", func() bool { return srv.clients(session) == 1 })
 	w.snap("codex-chat-2-reconnected")
+}
+
+// TestCodexChatSend sends multi-line text into a real Codex composer. It also checks
+// that an idle model menu and a tool question in the same TUI take no keys from Chat.
+func TestCodexChatSend(t *testing.T) {
+	r := newRig(t)
+	r.quietRight()
+	w := r.connect(session)
+	srv := r.srv
+	home := srv.startCodexChatFixture(session)
+	w.Close()
+	r.writeSettings(map[string]any{
+		"version": 1,
+		"preview": map[string]any{"autoBrowse": false, "autoChanges": false},
+		"agents":  map[string]any{"codex": map[string]any{"roots": []string{home}}},
+	})
+	w = r.connect(session)
+
+	target := paneTarget(session)
+	screen := func() string { return srv.must("tmux capture-pane -p -J -t " + target) }
+	chat := drive.ByLabel(tx.ChatViewChat())
+	box := drive.ByLabel(tx.ChatComposer())
+	send := drive.ByLabel(tx.ChatSend()).Role("button")
+	writable := func() {
+		w.WaitFor("the send button enabled", func(tree *drive.Tree) bool {
+			nodes := tree.Find(send)
+			return len(nodes) == 1 && !nodes[0].Has("disabled")
+		})
+	}
+	submit := func() {
+		defer func() {
+			if !t.Failed() {
+				return
+			}
+			out, code, err := srv.run("tmux display-message -p -t " + target +
+				` '#{pane_width} #{pane_height} #{cursor_x} #{cursor_y} #{cursor_flag}' \; capture-pane -p -e -t ` + target)
+			if err != nil || code != 0 {
+				t.Logf("capturing the test composer's cursor failed (code %d, %v)", code, err)
+				return
+			}
+			header, screen, _ := strings.Cut(out, "\n")
+			fields := strings.Fields(header)
+			lines := strings.Split(strings.TrimSuffix(screen, "\n"), "\n")
+			if len(fields) != 5 {
+				t.Logf("unexpected test pane metadata: %q", header)
+				return
+			}
+			if y, err := strconv.Atoi(fields[3]); err == nil && y >= 0 && y < len(lines) {
+				t.Logf("test pane %s (%d rows); cursor row %q", header, len(lines), lines[y])
+			}
+		}()
+		writable()
+		w.Click(send)
+		var refused string
+		w.WaitFor("the draft cleared or a refusal shown", func(tree *drive.Tree) bool {
+			for _, label := range []string{tx.ChatSendComposer(), tx.ChatSendAway(), tx.ChatSendMode(), tx.ChatSendFailed(), tx.ChatSendHeld(), tx.ChatSendCommand()} {
+				if len(tree.Find(drive.ByLabel(label))) != 0 {
+					refused = label
+					return true
+				}
+			}
+			nodes := tree.Find(box)
+			return len(nodes) == 1 && nodes[0].Value == ""
+		})
+		if refused != "" {
+			t.Fatalf("Chat refused to send: %s", refused)
+		}
+	}
+	typeText := func(text string) {
+		if err := w.C.Type(text); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const seed = "codex-e2e-send-seed"
+	// Prime the new desktop connection with hooks from the already-running TUI.
+	srv.must("tmux send-keys -t " + target + " -l " + shellQuote(codexEchoPrompt(seed)))
+	time.Sleep(codexTypedGap)
+	srv.must("tmux send-keys -t " + target + " Enter")
+	srv.codexReplyWritten(home, seed)
+	w.Shown("the Codex Chat choice", chat)
+	w.Click(chat)
+	w.FocusOn("the composer", func(n drive.Node) bool { return n.Label == tx.ChatComposer() })
+
+	// The file exists so a bare final @README would open Codex's mention picker.
+	srv.must("touch " + shellQuote(path.Join(path.Dir(home), "work", "README.md")))
+	const first, second = "codex-e2e-multiline", "第二行 from Chat @README"
+	typeText(codexEchoPrompt(first))
+	w.Key("Shift+Enter")
+	typeText(second)
+	w.snap("codex-chat-send-before")
+	submit()
+	srv.codexReplyWritten(home, first+"\n"+second)
+
+	// A slash command opened in the TUI needs no hook and leaves Chat thinking the
+	// agent is idle. An unguarded Enter here selects a model.
+	srv.must("tmux send-keys -t " + target + " -l /model")
+	time.Sleep(codexTypedGap)
+	srv.must("tmux send-keys -t " + target + " Enter")
+	srv.until("the model chooser", func() bool { return strings.Contains(screen(), "Select Model and Effort") })
+	const afterMenu = "codex-e2e-after-menu"
+	typeText(codexEchoPrompt(afterMenu))
+	writable()
+	w.Click(send)
+	w.Shown("the Terminal composer refusal", drive.ByLabel(tx.ChatSendComposer()))
+	if got := w.One(box).Value; got != codexEchoPrompt(afterMenu) {
+		t.Fatalf("the composer holds %q after refusal", got)
+	}
+	if !strings.Contains(screen(), "Select Model and Effort") {
+		t.Fatal("Chat changed the model chooser")
+	}
+	srv.must("tmux send-keys -t " + target + " Escape")
+	srv.until("the empty Codex composer restored", func() bool { return strings.Contains(screen(), "Ask Codex to do anything") })
+	submit()
+	srv.codexReplyWritten(home, afterMenu)
+	w.chatShows(codexEchoReply(afterMenu))
+
+	typeText("S7:askq")
+	submit()
+	srv.until("Codex's question", func() bool { return strings.Contains(screen(), "Which database should I use?") })
+	w.Shown("waiting in the terminal", drive.ByLabel(tx.ChatWaiting()))
+	const afterQuestion = "codex-e2e-after-question"
+	typeText(codexEchoPrompt(afterQuestion))
+	w.Key("Enter")
+	if !w.One(send).Has("disabled") || w.One(box).Value != codexEchoPrompt(afterQuestion) {
+		t.Fatal("Chat did not keep the draft while Codex was waiting")
+	}
+	if !strings.Contains(screen(), "Which database should I use?") {
+		t.Fatal("Chat answered Codex's question")
+	}
+	w.Gone("the embedded prompt", drive.ByLabel(tx.ChatPrompt()))
+	w.Click(drive.ByLabel(tx.ChatViewTerminal()))
+	w.showsAll(session)
+	srv.must("tmux send-keys -t " + target + " Enter")
+	srv.codexReplyWritten(home, "question-answered")
+	w.Click(chat)
+	submit()
+	srv.codexReplyWritten(home, afterQuestion)
+	w.chatShows(codexEchoReply(afterQuestion))
+	w.snap("codex-chat-send-passed")
 }

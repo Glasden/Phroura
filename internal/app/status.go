@@ -40,6 +40,9 @@ type agentStatus struct {
 	// hook says that the state came from the agent's own hook, not from the CLI that
 	// anything in the session can run: Chat sends only on a hook's word (ADR-0023).
 	hook bool
+	// chatRecord binds the input state to the transcript the hook reported.
+	chatRecord  string
+	chatProcess agentProcess
 }
 
 // agentProcess is an agent process by its origin (protocol §5.2).
@@ -138,6 +141,17 @@ func (a *App) applyStatus(s chana.Status) {
 			st.id = ""
 			if proto.ValidAgentSessionID(p.Agent.SessionID) {
 				st.id = p.Agent.SessionID
+			}
+		}
+		if st.hook {
+			switch {
+			case p.Agent.TranscriptPath != "":
+				st.chatRecord, st.chatProcess = p.Agent.TranscriptPath, proc
+			case st.state == proto.StateIdle && prev.state == proto.StateIdle && st.kind == prev.kind &&
+				st.id != "" && st.id == prev.id && proc.pid != 0 && proc == prev.chatProcess:
+				// Codex also notifies after Stop. A duplicate can retain the
+				// binding, but a pathless idle cannot create one.
+				st.chatRecord, st.chatProcess = prev.chatRecord, prev.chatProcess
 			}
 		}
 		a.addHookRoot(st.kind, p.Agent.TranscriptPath)

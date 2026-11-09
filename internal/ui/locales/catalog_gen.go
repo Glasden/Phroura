@@ -16534,6 +16534,22 @@ func (msgs Messages) ChatSendSetup() string {
 	return Catalog.Format(msgs.locale, "chatSendSetup", nil)
 }
 
+// ChatSendUntrusted says "Approve Phroura's hooks with /hooks in Terminal, then check again"
+// in the language the app shows.
+//
+// Chat's status line when Codex has not approved Phroura's hooks. /hooks is
+// Codex's command.
+func ChatSendUntrusted() string { return In(i18n.Locale()).ChatSendUntrusted() }
+
+// ChatSendUntrusted says "Approve Phroura's hooks with /hooks in Terminal, then check again"
+// in the language of msgs.
+//
+// Chat's status line when Codex has not approved Phroura's hooks. /hooks is
+// Codex's command.
+func (msgs Messages) ChatSendUntrusted() string {
+	return Catalog.Format(msgs.locale, "chatSendUntrusted", nil)
+}
+
 // ChatSetupOpen says "Update"
 // in the language the app shows.
 //
@@ -16584,6 +16600,38 @@ func ChatSendMode() string { return In(i18n.Locale()).ChatSendMode() }
 // in the box.
 func (msgs Messages) ChatSendMode() string {
 	return Catalog.Format(msgs.locale, "chatSendMode", nil)
+}
+
+// ChatSendComposer says "Finish or clear the draft and close any open menu in Terminal, then try again"
+// in the language the app shows.
+//
+// Chat's status line when the terminal composer is busy or cannot be
+// verified as empty. The text stays in Chat.
+func ChatSendComposer() string { return In(i18n.Locale()).ChatSendComposer() }
+
+// ChatSendComposer says "Finish or clear the draft and close any open menu in Terminal, then try again"
+// in the language of msgs.
+//
+// Chat's status line when the terminal composer is busy or cannot be
+// verified as empty. The text stays in Chat.
+func (msgs Messages) ChatSendComposer() string {
+	return Catalog.Format(msgs.locale, "chatSendComposer", nil)
+}
+
+// ChatSendCommand says "Run slash and shell commands in Terminal"
+// in the language the app shows.
+//
+// Chat's status line when the user tries to send a slash command or a shell
+// command starting with !. The text stays in Chat.
+func ChatSendCommand() string { return In(i18n.Locale()).ChatSendCommand() }
+
+// ChatSendCommand says "Run slash and shell commands in Terminal"
+// in the language of msgs.
+//
+// Chat's status line when the user tries to send a slash command or a shell
+// command starting with !. The text stays in Chat.
+func (msgs Messages) ChatSendCommand() string {
+	return Catalog.Format(msgs.locale, "chatSendCommand", nil)
 }
 
 // ChatSendFailed says "Not sent: couldn't check the terminal"

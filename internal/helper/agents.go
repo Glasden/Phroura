@@ -122,3 +122,10 @@ type promptLocator interface {
 	agentAdapter
 	LocatePrompt(lines []string, cols int) (first int, open bool)
 }
+
+// chatComposer recognizes an empty composer at the visible TUI cursor (§6.15).
+// The row includes tmux's SGR attributes.
+type chatComposer interface {
+	agentAdapter
+	EmptyChatComposer(row string, cols, cursorX int) bool
+}

@@ -27,50 +27,123 @@ func (s *serveState) chatReady(ctx context.Context, p proto.ChatReadyParams) (pr
 	if !exists {
 		return zero, proto.Errorf(proto.CodeNotFound, "session does not exist")
 	}
-	out, err := s.tmux.runEscapedInLimit(ctx, "", 1024,
-		"display-message", "-p", "-t", tmuxArg("="+p.Session+":"), "#{pane_pid} #{pane_in_mode} #{pane_dead}")
-	if err != nil {
-		return zero, chatReadyError(err)
-	}
-	fields := strings.Split(strings.TrimSuffix(string(out), "\n"), " ")
-	if len(fields) != 3 {
-		return zero, chatReadyError(nil)
-	}
-	var numbers [3]int
-	for i, field := range fields {
-		numbers[i], ok = chatReadyDecimal(field)
-		if !ok {
-			return zero, chatReadyError(nil)
-		}
-	}
-	if numbers[0] <= 0 || numbers[1] > 1 || numbers[2] > 1 {
-		return zero, chatReadyError(nil)
-	}
-	if numbers[1] == 1 {
-		return proto.ChatReadyResult{Reason: proto.ChatReadyInMode}, nil
-	}
-	if numbers[2] == 1 {
-		return proto.ChatReadyResult{Reason: proto.ChatReadyNoAgent}, nil
-	}
-	tree, stats, err := chatReadyProcesses(s.cli.env.ProcRoot, numbers[0])
+	composer, checkComposer := lookupAdapter(p.Agent).(chatComposer)
+	checkComposer = checkComposer && !p.Interrupt
+	pane, err := s.captureChatReadyPane(ctx, p.Session, checkComposer)
 	if err != nil {
 		return zero, err
 	}
-	pane, ok := stats[numbers[0]]
+	if pane.inMode {
+		return proto.ChatReadyResult{Reason: proto.ChatReadyInMode}, nil
+	}
+	if pane.dead {
+		return proto.ChatReadyResult{Reason: proto.ChatReadyNoAgent}, nil
+	}
+	tree, stats, err := chatReadyProcesses(s.cli.env.ProcRoot, pane.pid)
+	if err != nil {
+		return zero, err
+	}
+	paneStat, ok := stats[pane.pid]
 	if !ok {
 		return zero, chatReadyError(nil)
 	}
-	agent, err := chatReadyAgent(tree, numbers[0])
+	agent, err := chatReadyAgent(tree, pane.pid)
 	if err != nil {
 		return zero, err
 	}
 	if agent == nil || agent.Kind != p.Agent {
 		return proto.ChatReadyResult{Reason: proto.ChatReadyNoAgent}, nil
 	}
-	if group := stats[agent.PID].pgrp; group <= 0 || pane.tpgid <= 0 || group != pane.tpgid {
+	if group := stats[agent.PID].pgrp; group <= 0 || paneStat.tpgid <= 0 || group != paneStat.tpgid {
 		return proto.ChatReadyResult{Reason: proto.ChatReadyBackground}, nil
 	}
+	if checkComposer && (pane.cursorRow == "" || !composer.EmptyChatComposer(pane.cursorRow, pane.cols, pane.cursorX)) {
+		return proto.ChatReadyResult{Reason: proto.ChatReadyComposer}, nil
+	}
 	return proto.ChatReadyResult{Ready: true}, nil
+}
+
+const (
+	chatReadyPaneFormat   = "#{pane_pid} #{pane_in_mode} #{pane_dead}"
+	chatReadyCursorFormat = " #{pane_width} #{pane_height} #{cursor_x} #{cursor_y} #{cursor_flag}"
+	maxChatComposerBytes  = 1 << 20
+)
+
+type chatReadyPane struct {
+	pid           int
+	inMode, dead  bool
+	cols, cursorX int
+	cursorRow     string
+}
+
+// Read pane metadata and, when the agent can recognize its composer, the styled
+// screen in the same tmux command. Only the row at the visible cursor is used.
+func (s *serveState) captureChatReadyPane(ctx context.Context, session string, capture bool) (chatReadyPane, error) {
+	var zero chatReadyPane
+	target := tmuxArg("=" + session + ":")
+	args := []string{"display-message", "-p", "-t", target, chatReadyPaneFormat}
+	limit, wantFields := 1024, 3
+	if capture {
+		args[4] += chatReadyCursorFormat
+		args = append(args, ";", "capture-pane", "-e", "-p", "-t", target)
+		limit, wantFields = maxChatComposerBytes, 8
+	}
+	out, err := s.tmux.runEscapedInLimit(ctx, "", limit, args...)
+	if err != nil {
+		return zero, chatReadyError(err)
+	}
+	var screen string
+	output := string(out)
+	header := strings.TrimSuffix(output, "\n")
+	if capture {
+		var ok bool
+		header, screen, ok = strings.Cut(output, "\n")
+		if !ok {
+			return zero, chatReadyError(nil)
+		}
+	}
+	fields := strings.Split(header, " ")
+	if len(fields) != wantFields {
+		return zero, chatReadyError(nil)
+	}
+	var numbers [8]int
+	for i, field := range fields {
+		value, ok := chatReadyDecimal(field)
+		if !ok {
+			return zero, chatReadyError(nil)
+		}
+		numbers[i] = value
+	}
+	if numbers[0] <= 0 || numbers[1] > 1 || numbers[2] > 1 {
+		return zero, chatReadyError(nil)
+	}
+	pane := chatReadyPane{pid: numbers[0], inMode: numbers[1] == 1, dead: numbers[2] == 1}
+	if capture {
+		cols, rows, x, y, cursor := numbers[3], numbers[4], numbers[5], numbers[6], numbers[7]
+		if cols <= 0 || rows <= 0 || cursor > 1 {
+			return zero, chatReadyError(nil)
+		}
+		if cursor == 1 && x < cols && y < rows {
+			pane.cols, pane.cursorX = cols, x
+			pane.cursorRow = chatReadyCursorRow(screen, rows, y)
+		}
+	}
+	return pane, nil
+}
+
+func chatReadyCursorRow(screen string, rows, cursorY int) string {
+	var row string
+	count := 0
+	for line := range strings.Lines(screen) {
+		if count == cursorY {
+			row = strings.TrimSuffix(line, "\n")
+		}
+		count++
+	}
+	if count != rows || !strings.HasSuffix(screen, "\n") {
+		return ""
+	}
+	return row
 }
 
 func chatReadyError(err error) error {

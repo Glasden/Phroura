@@ -248,6 +248,7 @@ const (
 	ChatReadyNoAgent    = "noAgent"
 	ChatReadyBackground = "background"
 	ChatReadyInMode     = "inMode"
+	ChatReadyComposer   = "composer"
 )
 
 type ChatReadyResult struct {

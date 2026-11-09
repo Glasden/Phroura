@@ -21,6 +21,7 @@ import json
 import sys
 
 requests = count(1)
+question_call = "call_fixture_question"
 
 def prompt(body):
     for item in reversed(body.get("input", [])):
@@ -30,8 +31,8 @@ def prompt(body):
         text = content if isinstance(content, str) else "".join(
             part.get("text", "") for part in content
         )
-        if text.startswith("S7:echo "):
-            return text[len("S7:echo "):].strip()
+        if text.startswith("S7:"):
+            return text.strip()
     return ""
 
 class Handler(BaseHTTPRequestHandler):
@@ -43,8 +44,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        tag = prompt(body) if body.get("tools") else ""
-        answer = "reply " + tag if tag else "Fixture conversation"
+        text = prompt(body) if body.get("tools") else ""
+        answer = "Fixture conversation"
+        if text.startswith("S7:echo "):
+            answer = "reply " + text[len("S7:echo "):]
+        answered = any(item.get("type") == "function_call_output" and
+                       item.get("call_id") == question_call for item in body.get("input", []))
         n = next(requests)
         response_id, item_id = f"resp_fixture_{n}", f"msg_fixture_{n}"
         message = {"type": "message", "role": "assistant", "phase": "final_answer",
@@ -59,11 +64,22 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         event("response.created", response={"id": response_id})
-        event("response.output_item.added", output_index=0, item=dict(message, content=[]))
-        event("response.output_text.delta", output_index=0, content_index=0,
-              item_id=item_id, delta=answer)
-        event("response.output_item.done", output_index=0,
-              item=dict(message, content=[{"type": "output_text", "text": answer}]))
+        if text == "S7:askq" and not answered:
+            question = {"id": "db", "header": "Database", "question": "Which database should I use?",
+                        "options": [{"label": "Postgres (Recommended)", "description": "relational"},
+                                    {"label": "SQLite", "description": "embedded"}]}
+            event("response.output_item.done", output_index=0, item={
+                "type": "function_call", "id": f"fc_fixture_{n}", "call_id": question_call,
+                "name": "request_user_input", "arguments": json.dumps({"questions": [question]}),
+            })
+        else:
+            if text == "S7:askq" and answered:
+                answer = "reply question-answered"
+            event("response.output_item.added", output_index=0, item=dict(message, content=[]))
+            event("response.output_text.delta", output_index=0, content_index=0,
+                  item_id=item_id, delta=answer)
+            event("response.output_item.done", output_index=0,
+                  item=dict(message, content=[{"type": "output_text", "text": answer}]))
         event("response.completed", response={
             "id": response_id,
             "usage": {"input_tokens": 10, "input_tokens_details": {"cached_tokens": 0},
@@ -144,6 +160,9 @@ enabled = false
 
 [feedback]
 enabled = false
+
+[features]
+default_mode_request_user_input = true
 `, port, cwd)
 	s.must("printf '%s' " + shellQuote(config) + " > " + shellQuote(configPath))
 	s.must(helper + " setup --agent " + proto.AgentCodex + " --agent-dir " + shellQuote("codex="+codexHome) + " --no-docs")

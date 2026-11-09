@@ -46,6 +46,11 @@ type AgentSpec struct {
 	ChatPrompt      bool // locate and embed a terminal prompt (§6.14)
 	ChatInterrupt   bool // send the TUI's interrupt key (§6.15)
 	ChatAttachments bool // paste attachment paths to the TUI (ADR-0025)
+	// ChatTerminalPrefixes are leading characters reserved for commands in the TUI.
+	// ChatCompletionPrefixes start tokens whose completion needs to be dismissed
+	// with a space before Enter. The TUI trims that space when submitting.
+	ChatTerminalPrefixes   string
+	ChatCompletionPrefixes string
 	// ChatModel says that its chat.rows tell the model settings, and that the Chat's
 	// model picker sends it /model and /effort (§6.13, ADR-0024).
 	ChatModel      bool
@@ -137,13 +142,16 @@ var Agents = []AgentSpec{
 		Interrupt:       AgentInterrupt{TUIKey: InterruptNone, TUIConfirm: InterruptByTranscript, ExecSignal: "INT", ExecResult: InterruptReadsAborted},
 	},
 	{
-		Kind:           AgentCodex,
-		Chat:           true,
-		Hooks:          true,
-		Sessions:       true,
-		Spawn:          true,
-		DefaultRoots:   []string{"~/.codex"},
-		transcriptPath: regexp.MustCompile(`^(/.+)/sessions/[0-9]{4}/[0-9]{2}/[0-9]{2}/rollout-[^/]+\.jsonl$`),
+		Kind:                   AgentCodex,
+		Chat:                   true,
+		ChatSend:               true,
+		ChatTerminalPrefixes:   "/!",
+		ChatCompletionPrefixes: "@$",
+		Hooks:                  true,
+		Sessions:               true,
+		Spawn:                  true,
+		DefaultRoots:           []string{"~/.codex"},
+		transcriptPath:         regexp.MustCompile(`^(/.+)/sessions/[0-9]{4}/[0-9]{2}/[0-9]{2}/rollout-[^/]+\.jsonl$`),
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "hooks.json", JSONPointers: true},
 			{Kind: SetupNotify, Name: "config.toml"},

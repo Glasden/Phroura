@@ -340,13 +340,14 @@ func TestChatNeedsAKnownAgentAndAValidRecord(t *testing.T) {
 	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
 }
 
-func TestCodexChatSubscribesReadOnly(t *testing.T) {
+func TestCodexChatSubscribesAndSendsOnlyText(t *testing.T) {
 	h := chatApp(t)
 	st := chatHook("one", proto.StateIdle, codexChatRecord)
 	st.Params.Agent.Kind = proto.AgentCodex
+	st.Origin.Agent = &proto.AgentOrigin{Kind: proto.AgentCodex, PID: 100}
 	h.a.applyStatus(st)
 	pane := h.a.m.Chats["one"]
-	if pane == nil || !pane.Available || pane.On || !pane.ReadOnly() || len(h.f.subscribes()) != 0 {
+	if pane == nil || !pane.Available || pane.On || pane.ReadOnly() || len(h.f.subscribes()) != 0 {
 		t.Fatalf("hook offered %+v, subscriptions %v", pane, h.f.subscribes())
 	}
 	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
@@ -363,7 +364,38 @@ func TestCodexChatSubscribesReadOnly(t *testing.T) {
 	}
 
 	term := h.term(t, "one")
-	for _, state := range []string{proto.StateIdle, proto.StateRunning, proto.StateWaiting} {
+	h.a.setup = &setupConnection{c: h.c, report: &proto.SetupReport{Targets: []proto.SetupTarget{
+		{Agent: proto.AgentCodex, Kind: proto.SetupHooks, Path: "/home/u/.codex/hooks.json", Status: proto.SetupUntrusted},
+	}}}
+	h.a.AfterFrame()
+	if pane.Send != view.ChatSendUntrusted {
+		t.Fatalf("before approval: send %v", pane.Send)
+	}
+	pane.Draft = "hello"
+	h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: pane.Draft})
+	if pane.Draft != "hello" || len(h.f.readyChecks()) != 0 {
+		t.Fatal("sent before the hooks were approved")
+	}
+	h.a.setup.report.Targets[0].Status = proto.SetupOK
+	// A restored Chat may first hear from the thread that generates the title.
+	delete(h.a.statuses, "one")
+	notify := chatHook("one", proto.StateIdle, "")
+	notify.Origin.Agent = st.Origin.Agent
+	notify.Params.Agent.Kind = proto.AgentCodex
+	notify.Params.Agent.SessionID = "title"
+	h.a.applyStatus(notify)
+	h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: pane.Draft})
+	if pane.Send != view.ChatSendUnknown || pane.Draft != "hello" || len(h.f.readyChecks()) != 0 {
+		t.Fatalf("title notified: send %v, draft %q, checks %v", pane.Send, pane.Draft, h.f.readyChecks())
+	}
+	st.Params.State = proto.StateRunning
+	h.a.applyStatus(st)
+	notify.Params.Agent.SessionID = st.Params.Agent.SessionID
+	h.a.applyStatus(notify)
+	if pane.Send != view.ChatSendUnknown {
+		t.Fatalf("pathless idle while running: send %v", pane.Send)
+	}
+	for _, state := range []string{proto.StateRunning, proto.StateWaiting} {
 		st.Params.State = state
 		h.a.applyStatus(st)
 		h.a.AfterFrame()
@@ -373,13 +405,39 @@ func TestCodexChatSubscribesReadOnly(t *testing.T) {
 			h.a.do(view.Action{Kind: action, Session: "one"})
 		}
 		cs := h.a.chats["one"]
-		if pane.Send != view.ChatSendReadOnly || cs.prompt.on || cs.send.busy || cs.attach.preparing || len(cs.attach.pending) != 0 {
+		if cs.prompt.on || cs.send.busy || cs.attach.preparing || len(cs.attach.pending) != 0 {
 			t.Fatalf("%s: enabled input (send %v, prompt %v, attachment %+v)", state, pane.Send, cs.prompt.on, cs.attach)
 		}
 	}
 	h.p.drain()
 	if got, prompts, checks := term.input(), h.f.promptReads(), h.f.readyChecks(); got != "" || len(prompts) != 0 || len(checks) != 0 {
 		t.Fatalf("terminal input %q, prompt reads %v, readiness checks %v", got, prompts, checks)
+	}
+	st.Params.State = proto.StateIdle
+	h.a.applyStatus(st)
+	// The main thread's redundant notify can preserve the preceding Stop hook.
+	h.a.applyStatus(notify)
+	if pane.Send != view.ChatSendReady {
+		t.Fatalf("main notified after Stop: send %v", pane.Send)
+	}
+	for _, command := range []string{"/model", "  !echo hi", "\x1b/exit"} {
+		pane.Draft = command
+		h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: command})
+		if pane.Send != view.ChatSendCommand || pane.Draft != command || len(h.f.readyChecks()) != 0 {
+			t.Fatalf("command %q: send %v, draft %q", command, pane.Send, pane.Draft)
+		}
+	}
+	h.f.answerReady(proto.ChatReadyResult{Reason: proto.ChatReadyComposer}, nil)
+	h.send(t, pane, "hello")
+	if pane.Send != view.ChatSendComposer || pane.Draft != "hello" || term.input() != "" {
+		t.Fatalf("busy composer: send %v, draft %q, input %q", pane.Send, pane.Draft, term.input())
+	}
+	h.f.answerReady(proto.ChatReadyResult{Ready: true}, nil)
+	h.send(t, pane, "hello\nworld")
+	h.enter(t)
+	until(t, h.p.drain, func() bool { return term.input() == "\x1b[200~hello\nworld\x1b[201~\r" })
+	if got := h.f.readyChecks(); len(got) != 2 || got[1] != (proto.ChatReadyParams{Session: "one", Agent: proto.AgentCodex}) {
+		t.Fatalf("checks %+v", got)
 	}
 }
 

@@ -93,6 +93,12 @@ func (c *connection) close() {
 func (a *App) retire(c *connection) {
 	if a.current == c {
 		a.clearSpawnExpiry()
+		// Hooks can be missed while SSH is down. Keep the sidebar's last
+		// status, but require a new hook before sending to its terminal.
+		for name, st := range a.statuses {
+			st.chatRecord, st.chatProcess = "", agentProcess{}
+			a.statuses[name] = st
+		}
 	}
 	a.dropPastes(nil, c, true)
 	if a.search.tab != nil && a.search.tab.connection == c {

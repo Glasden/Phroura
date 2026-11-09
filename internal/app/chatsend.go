@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/plugins/terminal"
 
@@ -66,11 +67,16 @@ func (a *App) chatSendBlock(name string, cs *chatState) view.ChatSend {
 		// No hook of this agent's told what it is doing: it may wait at a prompt, where
 		// Enter would answer, since before the app started. A status from the CLI tells
 		// nothing of that, as anything in the session can run it.
+		if a.chatSetup(cs) == view.ChatSendUntrusted {
+			return view.ChatSendUntrusted
+		}
 		return view.ChatSendUnknown
 	case st.state == proto.StateWaiting:
 		return view.ChatSendWaiting
 	case st.state != proto.StateIdle && st.state != proto.StateRunning:
 		return view.ChatSendEnded
+	case st.chatRecord != cs.path:
+		return view.ChatSendUnknown
 	}
 	if s := a.chatSetup(cs); s != view.ChatSendReady {
 		return s
@@ -111,10 +117,14 @@ func (a *App) chatSetup(cs *chatState) view.ChatSend {
 	want := path.Join(root, file)
 	for _, t := range report.Targets {
 		if t.Agent == cs.agent && t.Kind == proto.SetupHooks && t.Path == want {
-			if t.Status == proto.SetupOK {
+			switch t.Status {
+			case proto.SetupOK:
 				return view.ChatSendReady
+			case proto.SetupUntrusted:
+				return view.ChatSendUntrusted
+			default:
+				return view.ChatSendSetup
 			}
-			return view.ChatSendSetup
 		}
 	}
 	if s.busy || s.timer != nil {
@@ -182,6 +192,13 @@ func (a *App) chatSend(name, text string) {
 	// press Enter, were the paste ever not bracketed.
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	text = strings.TrimRightFunc(text, unicode.IsSpace)
+	// The terminal's paste encoder strips control characters. They must not hide a
+	// leading command prefix from the check.
+	first := chatFirstInputRune(text)
+	if strings.ContainsRune(spec.ChatTerminalPrefixes, first) {
+		a.chatSendRefused(cs, view.ChatSendCommand)
+		return
+	}
 	var inputs []string
 	if spec.ChatAttachments {
 		var ok bool
@@ -190,7 +207,13 @@ func (a *App) chatSend(name, text string) {
 			return
 		}
 	}
-	if strings.TrimSpace(text) != "" {
+	if first != 0 {
+		if spec.ChatCompletionPrefixes != "" {
+			words := strings.Fields(text)
+			if strings.ContainsRune(spec.ChatCompletionPrefixes, chatFirstInputRune(words[len(words)-1])) {
+				text += " "
+			}
+		}
 		inputs = append(inputs, text)
 	}
 	if len(inputs) == 0 {
@@ -216,6 +239,15 @@ func (a *App) chatSend(name, text string) {
 			cs.attach.revision++
 		}
 	})
+}
+
+func chatFirstInputRune(text string) rune {
+	leading := strings.TrimLeftFunc(text, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
+	if leading == "" {
+		return 0
+	}
+	first, _ := utf8.DecodeRuneInString(leading)
+	return first
 }
 
 // chatCommand takes a command of the Chat's model picker: it goes as a send does, the
@@ -261,7 +293,7 @@ func (a *App) chatPaste(cs *chatState, term *terminal.Terminal, inputs []string,
 			return
 		}
 		// Every step can reach a prompt that appeared since the previous paste.
-		if st := a.statuses[name]; !st.hook || st.kind != cs.agent || st.state != proto.StateIdle {
+		if st := a.statuses[name]; !st.hook || st.kind != cs.agent || st.state != proto.StateIdle || st.chatRecord != cs.path {
 			a.logf("chat send: Enter held back")
 			a.chatSendRefused(cs, view.ChatSendHeld)
 			return
@@ -347,6 +379,9 @@ func (a *App) chatChecked(name string, cs *chatState, want view.ChatSend, act fu
 			case res.Ready && res.Reason == "":
 			case res.Reason == proto.ChatReadyInMode:
 				a.chatSendRefused(cs, view.ChatSendMode)
+				return
+			case res.Reason == proto.ChatReadyComposer:
+				a.chatSendRefused(cs, view.ChatSendComposer)
 				return
 			default:
 				// Not ready, or ready with a reason, which no answer to a check says.

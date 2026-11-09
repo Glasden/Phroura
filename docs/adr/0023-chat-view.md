@@ -32,8 +32,7 @@ ADR-0016 列了按键注入的两个风险，Chat 的发送都要面对：批准
 
 - 每个窗格组成员各自切换，和 ADR-0017 的显示模式正交，随布局存盘。默认终端，终端永远一步可回。
 - 只在 tmux 模式下、agent 的适配器支持、hook 已经报来 `transcriptPath` 时有入口。别的情况照旧只有终端。
-- 第一个 agent 是 Claude Code，然后是 Codex。Codex 先接只读 Chat，采样见 [S16](../../spikes/16-codex-chat/README.md)，落盘格式见 protocol §6.13。审批框的裁剪和输入另行验证，Linux 的 S10 样本里审批框没有整行的分隔线。
-- 读取、发送、中断、附件、提示框定位和模型选择分别声明能力。发送和中断共用前台检查，输入框和模型选择器共用 PTY 投递。
+- 第一个 agent 是 Claude Code，然后是 Codex。读取、发送、中断、附件、提示框定位和模型选择分别声明能力。Codex 已接读取和纯文本发送，采样见 [S16](../../spikes/16-codex-chat/README.md)。审批和提问在终端操作，提示框裁剪另行验证。
 
 **serve 解析 transcript，按位置推送。** 新增通道 B 的订阅，字段落地时先写进 protocol §6。
 
@@ -81,17 +80,18 @@ ADR-0016 列了按键注入的两个风险，Chat 的发送都要面对：批准
 
 **发送和打字走同一条路：`Terminal.Paste`，50 ms 后 `Send("\r")`。** 斜杠命令由 TUI 自己处理。三个条件都满足才发，否则文字留在输入框里：
 
-1. 状态是 `idle`。`running`、`waiting`、`ended`、`error`、没有状态都不发（`running` 见下表的实测）。
+1. 当前记录的 hook 状态是 `idle`。无路径的 Codex notify 只能保留同一进程、同一对话已知的 `idle`。`running`、`waiting`、`ended`、`error`、没有状态都不发（`running` 见下表的实测）。
 2. 窗格的前台是这个 agent（ADR-0006 的进程树），窗格不在 copy-mode 之类的模式里。每次发送时经 serve 现查（protocol §6.15 `chat.ready`），不用快照：快照最多晚 2 秒，也不看模式。
-3. setup 是最新的，装了 `PermissionRequest`。旧的 setup 下 Chat 只读，提示去设置页更新。
+3. 当前会话的配置目录通过 setup 的 hooks 检查。Claude 需要 `PermissionRequest`，Codex 的 hooks 还需要用户批准。旧的 setup 下 Chat 可以阅读，状态行说明怎么更新或批准。
 
 serve 回来后再看一遍条件 1 和 3，发回车前再看一次条件 1。残余风险：空闲时别处开始了一轮（终端里打字、agent 自己接着跑），框可能在窗口知道之前就能收键；`chat.ready` 和粘贴到达之间前台也可能变。中断按钮发 Esc，只在 `running` 时有，发之前同样经 `chat.ready` 确认条件 2，回来后再确认还在 `running`。条件 1 的状态只认 agent 自己的 hook（`Origin.Via` 是 `hook`），`phroura status` 会话里谁都能跑，不算。
 
 落地时定的：
 - **运行中不发**（S11 实测后改的，原来运行中也发、显示"已排队"）：Claude 画权限框不等 `PermissionRequest` 的 hook，框常在 hook 开始后 25 ms 内就能收键，hook 到窗口却要 250–440 ms，真实窗口里复现了 Chat 的回车批准权限框。运行中字留在框里，状态行说这一轮结束后才能发。（后来去掉了这句：运行中发送按钮换成了中断，过程那一行在转圈，状态行不再重复，见 DESIGN §9.20。）
-- **状态只在内存里**，重启 Phroura 后到下一个 hook 之前算"没有状态"，Chat 发不了，状态行说明原因。
+- **状态只在内存里**。重启 Phroura 或 SSH 重连后，需要收到当前记录的新 hook 才能发送，状态行说明原因。
+- **粘贴依赖 agent 开着 bracketed paste**（Claude Code 和采样的 Codex TUI 都开着）。没开时终端按打字送，多行的字会一行一行提交。当前 mygo 没有对外提供终端模式读取接口。
+- **Codex 先确认空输入框**。草稿会与粘贴合并，`/model` 菜单在 hook 仍为 `idle` 时也会接走回车。`chat.ready` 用 Codex 的光标和灰显占位文字确认空输入框。以 `/` 或 `!` 开头的输入留给终端处理。末尾的 `@` 文件和 `$` 技能补全用一个尾随空格关闭，Codex 提交时会去掉这个空格。实测和边界见 S16。
 - 用户在发送途中切回终端时，取消后续粘贴和回车。已经粘贴的内容留在终端输入框。
-- **粘贴依赖 agent 开着 bracketed paste**（Claude Code 开着）。没开时终端按打字送，多行的字会一行一行提交；mygo 不给读终端模式，这一条没法在发之前查。
 
 **复制不许静默丢内容。** 同一个 `Selectable` 能横跨多行，一屏内正确；跨屏时用 `CopyData` 按两端从模型补齐中间的行（屏外的起点段落还在 `parts` 里）。每条消息有复制按钮作为保底。补不全时明确提示，不写一份少了内容的文本。
 

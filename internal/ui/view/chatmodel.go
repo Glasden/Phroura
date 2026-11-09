@@ -71,9 +71,10 @@ const (
 	ChatSendEnded
 	// ChatSendChecking: the server's setup has not been checked yet.
 	ChatSendChecking
-	// ChatSendSetup: the agent's hooks are older than PermissionRequest, without which
-	// nothing tells the Chat that a prompt is coming. The Chat is read only.
+	// ChatSendSetup: the agent's hooks are missing or outdated.
 	ChatSendSetup
+	// ChatSendUntrusted: the user needs to approve the installed Codex hooks.
+	ChatSendUntrusted
 	// ChatSendReadOnly: the agent supports reading its transcript from Chat.
 	ChatSendReadOnly
 	// ChatSendAway: the server found the agent not in the pane's foreground, or not
@@ -81,6 +82,11 @@ const (
 	ChatSendAway
 	// ChatSendMode: the server found the pane in copy-mode or another of tmux's modes.
 	ChatSendMode
+	// ChatSendComposer: the server could not confirm that the TUI composer is empty
+	// and ready to receive text.
+	ChatSendComposer
+	// ChatSendCommand: the text starts with a command that belongs in the terminal.
+	ChatSendCommand
 	// ChatSendFailed: the server could not be asked.
 	ChatSendFailed
 	// ChatSendHeld: the text went to the terminal, and Enter didn't: a turn began in the
