@@ -68,7 +68,7 @@ func TestMissingAndEmptyOverrides(t *testing.T) {
 func TestRoundTripAndOwnership(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	s := openStore(t, path)
-	v := Snapshot{Appearance: Appearance{Language: Of("en"), UIFontSize: Of(14), SystemAccent: Of(true)}, Agents: map[string]Agent{"claude": {Command: Of("custom"), Resume: Of("resume {id}"), Roots: []string{"one", "two"}}}, Quick: []string{"shell", "claude"}}
+	v := Snapshot{Appearance: Appearance{Language: Of("en"), UIFontSize: Of(14), SystemAccent: Of(true), ChatFont: Of("Noto Sans SC"), Zoom: Of(125), TerminalZoom: Of(90), ChatZoom: Of(150)}, Agents: map[string]Agent{"claude": {Command: Of("custom"), Resume: Of("resume {id}"), Roots: []string{"one", "two"}}}, Quick: []string{"shell", "claude"}}
 	s.Set(v)
 	v.Quick[0] = "mutated"
 	a := v.Agents["claude"]
@@ -131,9 +131,45 @@ func TestQuickAbsentVersusEmpty(t *testing.T) {
 		}
 	}
 }
+
+// TestZoomBeforeItCameApart: a file saved with only the window's zoom reads it as
+// the interface's, the terminal's and the Chat's, which it was, and is next saved
+// with the three on their own and no "zoom"; one saved since keeps its own, the
+// defaults absent (ADR-0029).
+func TestZoomBeforeItCameApart(t *testing.T) {
+	for _, tc := range []struct {
+		raw      string
+		ui, term Value[int]
+		chat     Value[int]
+		saved    string
+	}{
+		{`{"appearance":{"zoom":125}}`, Of(125), Of(125), Of(125), `{"uiZoom":125,"terminalZoom":125,"chatZoom":125}`},
+		{`{"appearance":{"zoom":125,"uiZoom":150}}`, Of(150), Value[int]{}, Value[int]{}, `{"uiZoom":150}`},
+		{`{"appearance":{"zoom":125,"chatZoom":110}}`, Value[int]{}, Value[int]{}, Of(110), `{"chatZoom":110}`},
+		{`{"appearance":{"zoom":9}}`, Value[int]{}, Value[int]{}, Value[int]{}, `{}`},
+	} {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		file(t, path, tc.raw)
+		s := openStore(t, path)
+		v := s.Snapshot()
+		a := v.Appearance
+		if a.Zoom != tc.ui || a.TerminalZoom != tc.term || a.ChatZoom != tc.chat {
+			t.Fatalf("%s read as %v, %v, %v", tc.raw, a.Zoom, a.TerminalZoom, a.ChatZoom)
+		}
+		v.Appearance.Language = Of("en") // a change, for the file to be saved
+		s.Set(v)
+		closeStore(t, s)
+		got := obj(disk(t, path)["appearance"])
+		delete(got, "language")
+		if !sameJSON(raw(got), json.RawMessage(tc.saved)) {
+			t.Fatalf("%s saved as %s, want %s", tc.raw, raw(got), tc.saved)
+		}
+	}
+}
+
 func TestBadValuesUseAbsence(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	file(t, path, `{"appearance":{"colorMode":"other","motion":42,"language":"other","uiFont":[],"monoFont":null,"uiFontSize":19,"monoFontSize":9,"lineHeight":1.1,"systemAccent":"true","ligatures":1,"allMonoFonts":null},"agents":{"claude":{"command":42,"resume":[],"roots":["one",2]}},"quick":42}`)
+	file(t, path, `{"appearance":{"colorMode":"other","motion":42,"language":"other","uiFont":[],"monoFont":null,"uiFontSize":19,"monoFontSize":9,"lineHeight":1.1,"systemAccent":"true","ligatures":1,"allMonoFonts":null,"chatFont":1,"uiZoom":10,"terminalZoom":600,"chatZoom":"150"},"agents":{"claude":{"command":42,"resume":[],"roots":["one",2]}},"quick":42}`)
 	s := openStore(t, path)
 	want := Snapshot{Agents: map[string]Agent{"claude": {}}}
 	if !s.Snapshot().Equal(want) {

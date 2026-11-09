@@ -51,18 +51,24 @@ func (s *Shell) applyAppearance() {
 
 // Comparable so unchanged frames need neither font allocations nor SetFont.
 type terminalFontSettings struct {
-	family           string
-	size, lineHeight int
-	ligatures        bool
+	family string
+	// size is the font size set times the terminals' zoom over the window's
+	// (ADR-0029), in the window's zoomed DIPs.
+	size       float32
+	lineHeight int
+	ligatures  bool
 }
 
-func terminalSettings(s view.Settings) terminalFontSettings {
-	return terminalFontSettings{s.MonoFont, s.MonoFontSize, s.LineHeight, s.Ligatures}
+// terminalSettings are the terminals' font as m sets it, at their own zoom: call it
+// after the frame's Window, which works out the window's.
+func terminalSettings(m *view.Model) terminalFontSettings {
+	s := m.Settings
+	return terminalFontSettings{s.MonoFont, float32(s.MonoFontSize) * m.TerminalScale(), s.LineHeight, s.Ligatures}
 }
 
 func (f terminalFontSettings) font() terminal.Font {
 	t := theme.Resolve(false, ui.Preferences{TextScale: 1}, theme.Settings{MonoFont: f.family})
-	font := terminal.Font{Family: t.Font.Mono, Size: float32(f.size),
+	font := terminal.Font{Family: t.Font.Mono, Size: f.size,
 		LineHeight: float32(settingsLineHeights[max(0, min(f.lineHeight, 2))])}
 	if !f.ligatures {
 		font.Features = []string{"liga=0", "calt=0", "dlig=0"}
@@ -71,7 +77,7 @@ func (f terminalFontSettings) font() terminal.Font {
 }
 
 func (a *App) syncTerminalFonts() {
-	f := terminalSettings(a.m.Settings)
+	f := terminalSettings(&a.m)
 	for _, tab := range a.terminals {
 		if tab.term != nil && tab.font != f {
 			// SetFont takes the plugin's mutex and requests a redraw; it
@@ -82,11 +88,12 @@ func (a *App) syncTerminalFonts() {
 	}
 }
 
-// zoomWindow takes the terminal's zoom gestures, Ctrl and the wheel, for the whole
-// window's zoom, as the keys are (ADR-0026): the terminal's font size is a setting.
-func (a *App) zoomWindow(z terminal.Zoom) bool {
+// zoomTerminal takes the terminal's zoom gestures, Ctrl and the wheel, a pinch and its
+// own font size keys, for the terminals' zoom, as the zoom keys in a terminal are
+// (ADR-0029): their font size is a setting.
+func (a *App) zoomTerminal(z terminal.Zoom) bool {
 	if !a.shutdown && (z.Steps != 0 || z.Reset) {
-		a.m.ZoomWindow(z.Steps, z.Reset)
+		a.m.Zoom(view.ZoomTerminal, z.Steps, z.Reset)
 	}
 	return true
 }

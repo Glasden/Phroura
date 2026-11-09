@@ -269,3 +269,40 @@ func TestApplyDisablesAnimations(t *testing.T) {
 		}
 	}
 }
+
+// TestDeriveScalesTheChat: the Chat's tokens are the window's in another font and
+// scale (ADR-0029): every length larger by it, colors, motion and the rest of the
+// settings the same, the column's width on the screen untouched; a scale of 1 and
+// no font are the window's own tokens.
+func TestDeriveScalesTheChat(t *testing.T) {
+	p := ui.Preferences{TextScale: 1.25}
+	w := Resolve(true, p, Settings{UIFont: "Segoe UI", UIFontSize: 14, SystemAccent: true, Paused: true})
+	if w.Derive("", 1) != w || w.Space(3) != Space(3) {
+		t.Fatal("deriving nothing changed the tokens")
+	}
+	c := w.Derive("Noto Sans SC", 1.5)
+	if c != w.Derive("Noto Sans SC", 1.5000001) {
+		t.Fatal("near scales resolved apart")
+	}
+	if !strings.HasPrefix(c.Font.UI, "Noto Sans SC, ") || c.Font.Mono != w.Font.Mono || c.Chat.Markdown.Font != c.Font.UI {
+		t.Fatalf("fonts %q, %q", c.Font.UI, c.Font.Mono)
+	}
+	near := func(a, b float32) bool { return a-b < 1e-3 && b-a < 1e-3 }
+	for name, pair := range map[string][2]float32{
+		"Reading": {w.Type.Reading.Size, c.Type.Reading.Size}, "Space": {w.Space(4), c.Space(4)},
+		"Compact": {w.Height.Compact, c.Height.Compact}, "Icon": {w.Icon.Small, c.Icon.Small},
+		"Radius": {w.Radius.Md, c.Radius.Md}, "Chat.Line": {w.Chat.Line, c.Chat.Line},
+		"Spinner": {w.Spinner.Small, c.Spinner.Small}, "MenuMin": {w.Layout.MenuMin, c.Layout.MenuMin},
+		"ui.Spacing": {w.UI.Spacing, c.UI.Spacing}, "ui.FontSize": {w.UI.FontSize, c.UI.FontSize},
+	} {
+		if !near(pair[1], pair[0]*1.5) {
+			t.Errorf("%s: %v scaled to %v", name, pair[0], pair[1])
+		}
+	}
+	if c.Chat.Width != w.Chat.Width || c.Layout.MinWindow != w.Layout.MinWindow || c.Radius.Pill != w.Radius.Pill || c.Icon.Stroke != w.Icon.Stroke {
+		t.Error("what the scale leaves changed")
+	}
+	if c.Color != w.Color || c.Dark != w.Dark || c.Motion.Paused != w.Motion.Paused || c.Motion.Base.Duration != w.Motion.Base.Duration {
+		t.Error("the mode, colors or motion changed")
+	}
+}

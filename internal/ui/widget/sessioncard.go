@@ -39,7 +39,7 @@ func SessionCard(c *ui.Context, s Session, o SessionCardOptions) ui.Element {
 		mark = icons.SquareTerminal
 	}
 	card := ui.ButtonBase(c).Column().Label(title + " · " + word).Tooltip(sessionTip(msgs, s, c.Now())).
-		Padding(sc.Padding).Gap(theme.Space(2)).Radius(sc.Radius).AlignItems(ui.Stretch).Justify(ui.SpaceBetween).
+		Padding(sc.Padding).Gap(t.Space(2)).Radius(sc.Radius).AlignItems(ui.Stretch).Justify(ui.SpaceBetween).
 		Transition(t.Motion.Colors())
 	st := ui.Local(card, sessionKey{}, func() sessionRowState { return sessionRowState{} })
 	if !st.seen || st.state != s.State {
@@ -61,16 +61,16 @@ func SessionCard(c *ui.Context, s Session, o SessionCardOptions) ui.Element {
 		content = t.Opacity.Dim
 	}
 	card.Children(func() {
-		ui.Row(c).Gap(theme.Space(2.5)).AlignItems(ui.Center).Shrink(0).Opacity(content).Children(func() {
+		ui.Row(c).Gap(t.Space(2.5)).AlignItems(ui.Center).Shrink(0).Opacity(content).Children(func() {
 			icons.Icon(c, mark, sc.Mark).Shrink(0).TextColor(t.Color.Text)
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(.5)).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(t.Space(.5)).Children(func() {
 				ui.Text(c, title).SingleLine().MinWidth(0).FontSize(t.Type.Body.Size).FontWeight(theme.Medium).TextColor(t.Color.Text)
 				if name != title {
 					ui.Text(c, name).SingleLine().MinWidth(0).Font(t.Font.Mono).FontSize(t.Type.Caption.Size).TextColor(t.Color.TextMuted)
 				}
 			})
 		})
-		ui.Row(c).Height(t.Icon.Medium).Gap(theme.Space(1.5)).AlignItems(ui.Center).Shrink(0).Opacity(content).Children(func() {
+		ui.Row(c).Height(t.Icon.Medium).Gap(t.Space(1.5)).AlignItems(ui.Center).Shrink(0).Opacity(content).Children(func() {
 			sessionCardMarker(c, t, s, o, st)
 			ui.Text(c, word).SingleLine().Shrink(0).FontSize(t.Type.Small.Size).FontWeight(theme.Medium).TextColor(tone)
 			if detail := sessionCardDetail(msgs, s, o); detail != "" {
@@ -103,7 +103,7 @@ func SessionCellBar(c *ui.Context, s Session, o SessionCellOptions) ui.Element {
 		mark = icons.SquareTerminal
 	}
 	bar := ui.ButtonBase(c).Label(title).Tooltip(sessionTip(msgs, s, c.Now())).Height(t.Height.Compact).Shrink(0).
-		Padding(0, theme.Space(2)).Gap(theme.Space(1.5)).AlignItems(ui.Center).
+		Padding(0, t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(t.Color.Hairline).Transition(t.Motion.Colors())
 	st := ui.Local(bar, sessionKey{}, func() sessionRowState { return sessionRowState{} })
 	if !st.seen || st.state != s.State {

@@ -235,7 +235,7 @@ func SessionRow(c *ui.Context, s Session, selected bool, menu []MenuItem) Sessio
 		indent = tr.ChildIndent
 	}
 	row := ui.ButtonBase(c).Label(title).Tooltip(sessionTip(msgs, s, c.Now())).Height(tr.Height).
-		Padding(0, theme.Space(2), 0, theme.Space(2)+indent).Gap(theme.Space(2.5)).Radius(tr.Radius).AlignItems(ui.Center).
+		Padding(0, t.Space(2), 0, t.Space(2)+indent).Gap(t.Space(2.5)).Radius(tr.Radius).AlignItems(ui.Center).
 		Transition(t.Motion.Colors())
 	res.Row = row
 	st := ui.Local(row, sessionKey{}, func() sessionRowState { return sessionRowState{} })
@@ -261,7 +261,7 @@ func SessionRow(c *ui.Context, s Session, selected bool, menu []MenuItem) Sessio
 		// The title keeps some room beside a long Resume button. A child's
 		// preset stays where they do not both fit: with its footer hidden, it
 		// tells the child by what it runs (ADR-0018).
-		ui.Row(c).Grow(1).Shrink(1).MinWidth(theme.Space(12)).AlignItems(ui.Baseline).Gap(theme.Space(1)).Opacity(content).Children(func() {
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(t.Space(12)).AlignItems(ui.Baseline).Gap(t.Space(1)).Opacity(content).Children(func() {
 			ui.Text(c, title).SingleLine().Shrink(1).MinWidth(0).
 				FontSize(t.Type.Body.Size).FontWeight(weight).TextColor(tr.Title)
 			if s.Preset != "" && s.Preset != title {

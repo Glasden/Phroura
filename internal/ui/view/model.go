@@ -115,6 +115,8 @@ type Notice struct {
 	Text  NoticeText
 	// Arg is what a download notice names, by its Text.
 	Arg string
+	// Area is what a NoticeZoom zoomed, to Count percent.
+	Area ZoomArea
 	// Key ties the notices of one download together: a notice replaces
 	// the toast of an earlier one with the same Key, as "saved" replaces
 	// "downloading". An agent's notification's Key is its session's
@@ -135,6 +137,12 @@ type Model struct {
 	// zoomMost is the most the window zooms as of its last frame, holding its
 	// content at Layout.MinWindow; 0 before one (ADR-0026).
 	zoomMost float32
+	// zoomFocus is the zoom the zoom keys change, of what has the keyboard as of the
+	// frame being built (ADR-0029); pinch is how far a pinch of pinchArea's, its last
+	// at pinchAt, has zoomed toward its next step.
+	zoomFocus, pinchArea ZoomArea
+	pinch                float32
+	pinchAt              time.Time
 
 	Page  Page
 	Host  Host
@@ -1095,9 +1103,12 @@ type Settings struct {
 	// AllMonoFonts offers every font for the terminal, not only the
 	// monospace ones (§11.1).
 	AllMonoFonts bool
-	// Zoom is the whole window's, in percent, one of ZoomSteps (ADR-0026);
-	// 0 is DefaultZoom.
-	Zoom int
+	// Zoom is the interface's, the whole window's, in percent, one of ZoomSteps
+	// (ADR-0026); TerminalZoom and ChatZoom are the terminal's and the Chat's, each
+	// on its own (ADR-0029). 0 is DefaultZoom.
+	Zoom, TerminalZoom, ChatZoom int
+	// ChatFont is the family the Chat reads in; "" is the interface's (ADR-0029).
+	ChatFont string
 	// UIFonts and MonoFonts are the fonts the pickers offer.
 	UIFonts, MonoFonts []widget.FontChoice
 	// Quick is the ordered project-row shortcut area (§9.13), at most MaxQuick entries.

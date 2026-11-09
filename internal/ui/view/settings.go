@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
@@ -125,7 +126,7 @@ func settingsPage(c *ui.Context, t *theme.Tokens, m *Model) {
 				case setAbout:
 					aboutSettings(c, t, m)
 				default:
-					appearance(c, t, &m.Settings)
+					appearance(c, t, m)
 				}
 			})
 		})
@@ -178,7 +179,8 @@ func field(c *ui.Context, t *theme.Tokens, heading, note string, reset func(), c
 }
 
 // appearance is the "Appearance and fonts" group (§11.1).
-func appearance(c *ui.Context, t *theme.Tokens, s *Settings) {
+func appearance(c *ui.Context, t *theme.Tokens, m *Model) {
+	s := &m.Settings
 	tx := locales.In(c.Locale())
 	ui.Column(c).Gap(theme.Space(1)).Children(func() {
 		text(c, tx.SettingsAppearance(), t.Type.Display, t.Color.Text)
@@ -216,18 +218,7 @@ func appearance(c *ui.Context, t *theme.Tokens, s *Settings) {
 				widget.Segmented(c, &s.Language, []string{tx.SettingsLanguageSystem(), i18n.Autonym("zh-Hans"), i18n.Autonym("en")}).
 					AlignSelf(ui.Start)
 			})
-			var resetZoom func()
-			if ZoomOf(s.Zoom) != DefaultZoom {
-				resetZoom = func() { s.Zoom = DefaultZoom }
-			}
-			field(c, t, tx.SettingsZoom(), tx.SettingsZoomNote(), resetZoom, func() {
-				zooms := make([]widget.Option[int], len(ZoomSteps))
-				for i, z := range ZoomSteps {
-					zooms[i] = widget.Option[int]{Value: z, Label: strconv.Itoa(z) + "%"}
-				}
-				s.Zoom = ZoomOf(s.Zoom)
-				widget.Select(c, &s.Zoom, zooms).Width(104).AlignSelf(ui.Start).Label(tx.SettingsZoom())
-			})
+			zoomSettings(c, t, s)
 		})
 		ui.Column(c).Grow(1.12).Shrink(1).MinWidth(0).Gap(theme.Space(6)).Children(func() {
 			var resetUI, resetMono func()
@@ -261,8 +252,72 @@ func appearance(c *ui.Context, t *theme.Tokens, s *Settings) {
 				})
 				monoSample(c, t, s)
 			})
+			var resetChat func()
+			if s.ChatFont != "" {
+				resetChat = func() { s.ChatFont = "" }
+			}
+			field(c, t, tx.SettingsChatFont(), tx.SettingsChatFontNote(), resetChat, func() {
+				widget.FontPicker(c, &s.ChatFont, s.chatChoices(tx), widget.InstalledFonts(s.UIFonts)).Label(tx.SettingsChatFont())
+				chatSample(c, t, m)
+			})
 		})
 	})
+}
+
+// zoomSettings is the Appearance group's zoom (§11.1): the interface's, the
+// terminal's and the Chat's, each on its own (ADR-0029).
+func zoomSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
+	tx := locales.In(c.Locale())
+	areas := []struct {
+		zoom        *int
+		label, name string
+	}{
+		{&s.Zoom, tx.SettingsZoomUI(), tx.SettingsUIZoom()},
+		{&s.TerminalZoom, tx.SettingsZoomTerminal(), tx.SettingsTerminalZoom()},
+		{&s.ChatZoom, tx.SettingsZoomChat(), tx.SettingsChatZoom()},
+	}
+	var reset func()
+	for _, a := range areas {
+		*a.zoom = ZoomOf(*a.zoom)
+		if *a.zoom != DefaultZoom {
+			reset = func() { s.Zoom, s.TerminalZoom, s.ChatZoom = DefaultZoom, DefaultZoom, DefaultZoom }
+		}
+	}
+	field(c, t, tx.SettingsZoom(), tx.SettingsZoomNote(), reset, func() {
+		zooms := make([]widget.Option[int], len(ZoomSteps))
+		for i, z := range ZoomSteps {
+			zooms[i] = widget.Option[int]{Value: z, Label: strconv.Itoa(z) + "%"}
+		}
+		ui.Row(c).GapX(theme.Space(5)).GapY(theme.Space(2)).AlignItems(ui.Center).Wrap().Children(func() {
+			for i, a := range areas {
+				ui.Row(c.Key(i)).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+					text(c, a.label, t.Type.Small, t.Color.TextSecondary)
+					widget.Select(c, a.zoom, zooms).Width(theme.Space(24)).Label(a.name)
+				})
+			}
+		})
+	})
+}
+
+// chatChoices are the fonts the Chat's font picker offers: the interface's first,
+// which it follows, then every font; nil while they load.
+func (s *Settings) chatChoices(tx locales.Messages) []widget.FontChoice {
+	if s.UIFonts == nil {
+		return nil
+	}
+	return append([]widget.FontChoice{{Family: "", Label: tx.FontSameAsUI()}}, s.UIFonts...)
+}
+
+// chatSample shows the Chat's font (§11.1): a reply mixing words, inline code and
+// emphasis, drawn with the Chat's tokens, as large as the Chat shows it.
+func chatSample(c *ui.Context, t *theme.Tokens, m *Model) {
+	tx := locales.In(c.Locale())
+	ct := m.chatTokens(t)
+	box := ui.Themed(c, &ct.UI).Radius(t.Radius.Lg).Background(ct.TerminalIsland.Background).Border(1, t.Color.Hairline).
+		Padding(theme.Space(3), theme.Space(3.5))
+	md := ui.Local(box, "md", func() *markdown.Options { return &markdown.Options{} })
+	(*md).Theme = ct.Chat.Markdown
+	box.Children(func() { markdown.View(c, tx.SettingsChatSample(), *md) })
 }
 
 // agentSettings is the "Agents" group (§11.4): the project row's shortcuts,

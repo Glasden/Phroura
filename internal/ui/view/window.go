@@ -19,13 +19,16 @@ import (
 // the status bar, on Base. Call it inside widget.Frame.
 func Window(c *ui.Context, m *Model) {
 	t := theme.Of(c)
-	// The whole window, as a browser zooms a page (ADR-0026), as far as it holds
-	// its content at its least size: a frame zooming anew builds again at the new
-	// size before it shows.
+	// The whole window, the interface's zoom, as a browser zooms a page (ADR-0026),
+	// as far as it holds its content at its least size: a frame zooming anew builds
+	// again at the new size before it shows. The terminals and the Chat take it back
+	// out of theirs (ADR-0029).
 	w, h := c.Size()
 	w, h = w*c.Zoom(), h*c.Zoom()
 	m.zoomMost = max(1, min(w/t.Layout.MinWindow.W, h/t.Layout.MinWindow.H))
 	c.SetZoom(float32(m.zoomShown()) / 100)
+	// What has the keyboard says so as it builds, for the zoom keys at the end.
+	m.zoomFocus = ZoomUI
 	showNotices(c, m)
 	m.syncPaneGeometry(c, t)
 	// A tab chosen past the last is none: kept as -1, lest the first tab an
@@ -37,7 +40,8 @@ func Window(c *ui.Context, m *Model) {
 	syncSearch(c, m)
 	m.holdKeyboard(c)
 	m.RightFocused, m.RightHovered = false, false // the right island sets them
-	ui.Column(c).Fill().Background(t.Color.Base).Children(func() {
+	// The wheel with Ctrl held where no terminal or Chat takes it (ADR-0029).
+	ui.Column(c).Fill().Background(t.Color.Base).HandleInput(m.zoomGesture(ZoomUI)).Children(func() {
 		titleBar(c, t, m)
 		captureMount(c, t, m)
 		// Opaque: a page mounted for a screenshot lies under it.
@@ -515,6 +519,12 @@ func noticeText(tx locales.Messages, notice Notice) string {
 	case NoticePickDest:
 		return tx.PickErrorDest()
 	case NoticeZoom:
+		switch notice.Area {
+		case ZoomTerminal:
+			return tx.NoticeZoomTerminal(notice.Count)
+		case ZoomChat:
+			return tx.NoticeZoomChat(notice.Count)
+		}
 		return tx.NoticeZoom(notice.Count)
 	case NoticeUploadFailed:
 		return tx.NoticeUploadFailed(textsafe.Line(notice.Arg, 64))

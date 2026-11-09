@@ -218,12 +218,12 @@ var chatScreens = []screen{
 	// Past its width the text stays in a column in the middle; the window is wide for it.
 	{name: "main-chat-wide", w: 2200, h: 900, model: chatModel,
 		want: func(tx locales.Messages) []string { return []string{"~/atlas/web"} }},
-	// The whole window zoomed to 150% (ADR-0026): all of it larger, the column of
-	// text as wide on the screen as in main-chat-wide.
+	// The Chat zoomed to 150% on its own (ADR-0029): its text larger, the column as
+	// wide on the screen as in main-chat-wide, the rest of the window as it was.
 	{name: "main-chat-zoomed", w: 2200, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := chatModel(t, l, now)
-			m.Settings.Zoom = 150
+			m.Settings.ChatZoom = 150
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{"~/atlas/web"} }},

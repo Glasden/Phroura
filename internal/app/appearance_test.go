@@ -156,9 +156,8 @@ func TestTerminalFontsAndGlobalZoom(t *testing.T) {
 			t.Fatalf("existing terminal fonts = %+v", got)
 		}
 	}
-	// A terminal's zoom gestures zoom the whole window (ADR-0026), from either
-	// terminal; its font stays as set.
-	clear(calls)
+	// A terminal's zoom gestures zoom the terminals (ADR-0029), from either terminal,
+	// every one's font with them; the window stays, and the font size set too.
 	for i, tc := range []struct {
 		zoom terminal.Zoom
 		want int
@@ -170,20 +169,29 @@ func TestTerminalFontsAndGlobalZoom(t *testing.T) {
 		{terminal.Zoom{Reset: true}, 100},
 		{terminal.Zoom{Steps: 50}, 200},
 	} {
+		clear(calls)
 		onZoom := one.OnZoom
 		if i%2 != 0 {
 			onZoom = two.OnZoom
 		}
-		if !onZoom(tc.zoom) || s.Zoom != tc.want || s.MonoFontSize != 20 {
-			t.Fatalf("zoom %+v: window %d%%, font %d; want %d%%, 20", tc.zoom, s.Zoom, s.MonoFontSize, tc.want)
+		if !onZoom(tc.zoom) || s.TerminalZoom != tc.want || s.Zoom != view.DefaultZoom || s.MonoFontSize != 20 {
+			t.Fatalf("zoom %+v: terminal %d%%, window %d%%, font %d; want %d%%, 100%%, 20", tc.zoom, s.TerminalZoom, s.Zoom, s.MonoFontSize, tc.want)
 		}
 		h.a.AfterFrame()
+		want := 20 * float32(tc.want) / 100
 		for _, tab := range h.a.terminals {
-			if len(calls[tab.term]) != 0 {
-				t.Fatal("a zoom set a terminal's font")
+			got := calls[tab.term]
+			if i == 3 { // 67% already: nothing changed
+				if len(got) != 0 {
+					t.Fatalf("zoom %+v at the end of the steps set fonts %+v", tc.zoom, got)
+				}
+			} else if len(got) != 1 || got[0].Size < want-1e-3 || got[0].Size > want+1e-3 {
+				t.Fatalf("zoom %+v: fonts set %+v, want one of %v", tc.zoom, got, want)
 			}
 		}
 	}
+	s.TerminalZoom = view.DefaultZoom
+	h.a.AfterFrame()
 	h.a.openSession("three")
 	h.ready(t, nil, "one", "two", "three")
 	three := <-h.terms
@@ -227,26 +235,47 @@ func TestTerminalFontChangesWhileOpening(t *testing.T) {
 	}
 }
 
+// TestShellZoomSavedAndCarriedToNextHost: the terminal's zoom gestures zoom the
+// terminals, on their own (ADR-0029), saved and kept across hosts.
 func TestShellZoomSavedAndCarriedToNextHost(t *testing.T) {
 	o := shellOptions(t)
 	store := &settingsRecorder{}
 	o.Settings = store
 	s, _ := testShell(t, o)
 	s.Connect("first")
-	s.app.zoomWindow(terminal.Zoom{Steps: 2})
+	s.app.zoomTerminal(terminal.Zoom{Steps: 2})
 	s.AfterFrame()
-	if store.value.Appearance.Zoom != localsettings.Of(125) {
-		t.Fatalf("the zoom was not saved: %+v", store.value.Appearance.Zoom)
+	if store.value.Appearance.TerminalZoom != localsettings.Of(125) || store.value.Appearance.Zoom.Present {
+		t.Fatalf("the terminal's zoom was not saved on its own: %+v, %+v", store.value.Appearance.TerminalZoom, store.value.Appearance.Zoom)
 	}
 	s.Connect("second")
-	if s.app.m.Settings.Zoom != 125 {
+	if s.app.m.Settings.TerminalZoom != 125 || s.app.m.Settings.Zoom != view.DefaultZoom {
 		t.Fatal("switching hosts lost the zoom")
 	}
 	// Back at its size it is no override.
-	s.app.zoomWindow(terminal.Zoom{Reset: true})
+	s.app.zoomTerminal(terminal.Zoom{Reset: true})
 	s.AfterFrame()
-	if store.value.Appearance.Zoom.Present {
-		t.Fatal("the window's size saved as a zoom")
+	if store.value.Appearance.TerminalZoom.Present {
+		t.Fatal("the terminal's size saved as a zoom")
+	}
+}
+
+// TestTerminalFontTakesItsZoom: the terminals' font size is the one set times their
+// zoom over the window's, which zooms them already: zoomed alone they grow, and the
+// window zoomed alone leaves them as large on the screen (ADR-0029).
+func TestTerminalFontTakesItsZoom(t *testing.T) {
+	m := defaultModel()
+	m.Settings.MonoFontSize = 16
+	for _, tc := range []struct {
+		ui, term int
+		want     float32
+	}{
+		{100, 100, 16}, {100, 125, 20}, {125, 100, 12.8}, {125, 125, 16}, {80, 100, 20},
+	} {
+		m.Settings.Zoom, m.Settings.TerminalZoom = tc.ui, tc.term
+		if got := terminalSettings(&m).font().Size; got < tc.want-1e-3 || got > tc.want+1e-3 {
+			t.Errorf("interface %d%%, terminal %d%%: font %v, want %v", tc.ui, tc.term, got, tc.want)
+		}
 	}
 }
 

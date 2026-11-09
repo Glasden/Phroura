@@ -294,6 +294,9 @@ func memberView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name stri
 		if own {
 			term.Bind(m.termHandle(s.id))
 		}
+		if slot.FocusWithin() {
+			m.zoomFocus = ZoomTerminal
+		}
 		// Local, as a click has mygo build twice in its frame, and AutoFocus goes by
 		// the frame: for the second build too this was born of what the first saw. A
 		// slot with the keyboard has it from the user, who chose it with no PTY yet,

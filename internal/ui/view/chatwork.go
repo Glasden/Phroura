@@ -44,8 +44,8 @@ func chatDisclose(c *ui.Context, t *theme.Tokens, d chatDisclosure) (toggled boo
 	open := d.open
 	fold := ui.Column(c).Shrink(0)
 	fold.Children(func() {
-		h := ui.Row(c).Height(t.Chat.Line).Shrink(0).Margin(0, 0, 0, -theme.Space(1.5)).Padding(0, theme.Space(1.5)).
-			Gap(theme.Space(1.5)).AlignItems(ui.Center).Radius(t.Radius.Sm).Focusable().Label(d.label).Role(ui.RoleDisclosure)
+		h := ui.Row(c).Height(t.Chat.Line).Shrink(0).Margin(0, 0, 0, -t.Space(1.5)).Padding(0, t.Space(1.5)).
+			Gap(t.Space(1.5)).AlignItems(ui.Center).Radius(t.Radius.Sm).Focusable().Label(d.label).Role(ui.RoleDisclosure)
 		if h.Clicked() || h.Shortcut(0, ui.KeyEnter) {
 			toggled, open = true, !open
 		}
@@ -72,7 +72,7 @@ func chatDisclose(c *ui.Context, t *theme.Tokens, d chatDisclosure) (toggled boo
 		clip := ui.Column(c).Shrink(0)
 		var inner ui.Element
 		clip.Children(func() {
-			inner = ui.Column(c).Shrink(0).Padding(theme.Space(.5), 0, theme.Space(1), d.indent)
+			inner = ui.Column(c).Shrink(0).Padding(t.Space(.5), 0, t.Space(1), d.indent)
 			inner.Children(d.body)
 		})
 		if p < 1 {
@@ -222,8 +222,8 @@ func chatStarted(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 	tx := locales.In(c.Locale())
 	line := chatTurnLine(c, tx, p, &p.turns[ti], true)
 	ui.Column(c).Shrink(0).Children(func() {
-		ui.Row(c).Height(t.Chat.Line).Shrink(0).Margin(0, 0, 0, -theme.Space(1.5)).Padding(0, theme.Space(1.5)).
-			Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Height(t.Chat.Line).Shrink(0).Margin(0, 0, 0, -t.Space(1.5)).Padding(0, t.Space(1.5)).
+			Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
 			widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)
 			text(c, line, t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0).FontFeatures(t.Type.Tabular...)
 		})
@@ -281,7 +281,7 @@ func chatTurnLine(c *ui.Context, tx locales.Messages, p *ChatPane, tr *chatTurn,
 func chatWorkParts(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, ti int, moving bool) {
 	tr := &p.turns[ti]
 	parts := p.workParts(tr)
-	ui.Column(c).Gap(theme.Space(1.5)).Padding(theme.Space(1), 0, 0, 0).Children(func() {
+	ui.Column(c).Gap(t.Space(1.5)).Padding(t.Space(1), 0, 0, 0).Children(func() {
 		for i, part := range parts {
 			it := &p.items[part.from]
 			c.Key(it.Key())
@@ -290,7 +290,7 @@ func chatWorkParts(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name s
 				live := moving && i == len(parts)-1
 				chatSegment(c, t, m, p, ti, part, live)
 			case it.Kind == proto.ChatKindText:
-				ui.Column(c).Padding(theme.Space(1), 0).Children(func() { chatReply(c, t, m, p, name, it) })
+				ui.Column(c).Padding(t.Space(1), 0).Children(func() { chatReply(c, t, m, p, name, it) })
 			default:
 				chatNotice(c, t, m, p, it)
 			}
@@ -336,7 +336,7 @@ func chatSegment(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, ti int, 
 			}
 			text(c, line, t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
 			if sum.failed > 0 {
-				ui.Row(c).Shrink(0).Gap(theme.Space(1)).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Shrink(0).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
 					icon(c, icons.CircleX, t.Icon.Small, t.Color.Danger)
 					text(c, tx.ChatSegmentFailed(sum.failed), t.Type.Small, t.Color.Danger)
 				})
@@ -347,8 +347,8 @@ func chatSegment(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, ti int, 
 			// (ADR-0028); the wheel goes on to the list at its ends. It reaches as far
 			// left as its lines' hover does, past where they start.
 			st := p.segmentScroll(key)
-			ui.Column(c).Shrink(0).Margin(0, 0, 0, -theme.Space(1.5)).Children(func() {
-				win := ui.Scroll(c).Shrink(0).Padding(0, 0, 0, theme.Space(1.5)).TrackScroll(st)
+			ui.Column(c).Shrink(0).Margin(0, 0, 0, -t.Space(1.5)).Children(func() {
+				win := ui.Scroll(c).Shrink(0).Padding(0, 0, 0, t.Space(1.5)).TrackScroll(st)
 				if most := p.segmentMost(t); most > 0 {
 					win.MaxHeight(most)
 				}
@@ -635,7 +635,7 @@ func chatItemTally(c *ui.Context, t *theme.Tokens, it *ChatItem, res *proto.Chat
 	if it.Bytes == nil && (res == nil || res.Added == nil || res.Removed == nil) {
 		return
 	}
-	ui.Row(c).Shrink(0).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Shrink(0).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
 		if it.Bytes != nil {
 			text(c, size(c.Locale(), int64(*it.Bytes)), t.Type.Caption, t.Color.TextMuted).FontFeatures(t.Type.Tabular...)
 		}
@@ -651,7 +651,7 @@ func chatItemTally(c *ui.Context, t *theme.Tokens, it *ChatItem, res *proto.Chat
 // returned.
 func chatItemBody(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, it *ChatItem, res *proto.ChatRow, failed bool) {
 	tx := locales.In(c.Locale())
-	ui.Column(c).Gap(theme.Space(2)).Padding(theme.Space(1), 0, theme.Space(1), 0).Children(func() {
+	ui.Column(c).Gap(t.Space(2)).Padding(t.Space(1), 0, t.Space(1), 0).Children(func() {
 		if it.Kind == proto.ChatKindThinking {
 			para(c, it.Text, t.Type.Small, t.Color.TextSecondary).LineHeight(t.Chat.Markdown.LineHeight).Selectable()
 			chatCut(c, t, it.Truncated)
@@ -684,7 +684,7 @@ func chatPatch(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key ChatKe
 	if len(shown) > t.Chat.DiffLines {
 		shown = shown[:t.Chat.DiffLines]
 	}
-	block := ui.Column(c).Gap(theme.Space(1))
+	block := ui.Column(c).Gap(t.Space(1))
 	hover := block.Hovered()
 	block.Children(func() {
 		ui.Row(c).Height(t.Button.Height).AlignItems(ui.Center).Children(func() {
@@ -694,7 +694,7 @@ func chatPatch(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key ChatKe
 				chatCopy(c, t, m, p, key, 0, patch)
 			}
 		})
-		ui.Column(c).Background(t.Color.Raised).Radius(t.Radius.Md).Padding(theme.Space(2), 0).Clip().Children(func() {
+		ui.Column(c).Background(t.Color.Raised).Radius(t.Radius.Md).Padding(t.Space(2), 0).Clip().Children(func() {
 			for _, line := range shown {
 				bg, col := ui.Transparent, t.Color.TextSecondary
 				switch {
@@ -705,12 +705,12 @@ func chatPatch(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key ChatKe
 				case strings.HasPrefix(line, "-"):
 					bg, col = t.Chat.Removed, t.Chat.RemovedText
 				}
-				ui.Row(c).Background(bg).Padding(0, theme.Space(2.5)).Children(func() {
+				ui.Row(c).Background(bg).Padding(0, t.Space(2.5)).Children(func() {
 					monoBlock(c, t, line, col).Shrink(1).MinWidth(0)
 				})
 			}
 			if more := len(lines) - len(shown); more > 0 {
-				ui.Row(c).Padding(theme.Space(1), theme.Space(2.5), 0, theme.Space(2.5)).Children(func() {
+				ui.Row(c).Padding(t.Space(1), t.Space(2.5), 0, t.Space(2.5)).Children(func() {
 					text(c, tx.ChatChangeMore(more), t.Type.Caption, t.Color.TextMuted)
 				})
 			}

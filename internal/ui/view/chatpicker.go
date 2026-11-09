@@ -180,8 +180,8 @@ func chatPicker(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 	if am.Ultracode {
 		label += " · " + tx.ChatUltracode()
 	}
-	b := ui.ButtonBase(c).Height(t.Height.Control).Shrink(1).MinWidth(0).Padding(0, theme.Space(1.5), 0, theme.Space(2.5)).
-		Gap(theme.Space(1)).Radius(t.Radius.Md).AlignItems(ui.Center).Label(tx.ChatModelPicker()).
+	b := ui.ButtonBase(c).Height(t.Height.Control).Shrink(1).MinWidth(0).Padding(0, t.Space(1.5), 0, t.Space(2.5)).
+		Gap(t.Space(1)).Radius(t.Radius.Md).AlignItems(ui.Center).Label(tx.ChatModelPicker()).
 		Tooltip(tx.ChatModelPicker()).Transition(t.Motion.Colors())
 	fg := t.Color.TextSecondary
 	if b.Hovered() || p.pickerOpen {
@@ -210,26 +210,26 @@ func chatPickerPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 		p.pickerOpen = false
 		m.do(Action{Kind: DoChatCommand, Session: name, Name: cmd})
 	}
-	inset := theme.Space(2.5)
+	inset := t.Space(2.5)
 	heading := func(s string) {
-		text(c, s, t.Type.Caption, t.Color.TextMuted).Margin(theme.Space(2), inset, theme.Space(1), inset)
+		text(c, s, t.Type.Caption, t.Color.TextMuted).Margin(t.Space(2), inset, t.Space(1), inset)
 	}
 	line := func() {
-		ui.Box(c).Height(1).Shrink(0).Margin(theme.Space(1), theme.Space(1)).Background(t.Color.Hairline)
+		ui.Box(c).Height(1).Shrink(0).Margin(t.Space(1), t.Space(1)).Background(t.Color.Hairline)
 	}
-	panel.Width(t.Layout.MenuMin + theme.Space(45)).Padding(theme.Space(1)).Children(func() {
+	panel.Width(t.Layout.MenuMin + t.Space(45)).Padding(t.Space(1)).Children(func() {
 		if !can {
 			why := chatSendWord(tx, p.Send)
 			if p.Send == ChatSendRunning {
 				why = tx.ChatModelBusy()
 			}
-			para(c, why, t.Type.Small, t.Color.TextSecondary).Margin(theme.Space(2), inset, theme.Space(1), inset)
+			para(c, why, t.Type.Small, t.Color.TextSecondary).Margin(t.Space(2), inset, t.Space(1), inset)
 			line()
 		}
 		heading(tx.ChatModel())
 		for _, alias := range chatModels {
 			row := ui.ButtonBase(c.Key("chat-model-"+alias)).Disabled(!can).Height(t.Height.MenuRow).Shrink(0).
-				Padding(0, inset).Gap(theme.Space(2.5)).Radius(t.Radius.Md).AlignItems(ui.Center).
+				Padding(0, inset).Gap(t.Space(2.5)).Radius(t.Radius.Md).AlignItems(ui.Center).
 				Label(chatModelLabel(tx, alias))
 			if !can {
 				row.Opacity(t.Opacity.Disabled)
@@ -261,7 +261,7 @@ func chatPickerPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 		// set from the record each frame: a choice shows as the agent takes it.
 		sel := ui.Local(panel, "chat-effort", func() int { return -1 })
 		*sel = slices.Index(chatEfforts, am.Effort)
-		ui.Row(c).Margin(0, inset, theme.Space(1.5), inset).Children(func() {
+		ui.Row(c).Margin(0, inset, t.Space(1.5), inset).Children(func() {
 			seg := widget.Segmented(c, sel, labels, widget.Disabled(!can)).Label(tx.ChatEffort())
 			if seg.Changed() && can && *sel >= 0 {
 				send(chatEffortCmd + " " + chatEfforts[*sel])
@@ -269,7 +269,7 @@ func chatPickerPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 		})
 		line()
 		on := am.Ultracode
-		ui.Column(c).Margin(theme.Space(1.5), inset, theme.Space(1.5), inset).Gap(theme.Space(.5)).Children(func() {
+		ui.Column(c).Margin(t.Space(1.5), inset, t.Space(1.5), inset).Gap(t.Space(.5)).Children(func() {
 			sw := widget.Switch(c, &on, tx.ChatUltracode(), widget.Disabled(!can))
 			if sw.Changed() && can {
 				if on {
@@ -281,6 +281,6 @@ func chatPickerPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 			para(c, tx.ChatUltracodeNote(), t.Type.Small, t.Color.TextMuted)
 		})
 		line()
-		para(c, tx.ChatModelSaved(), t.Type.Small, t.Color.TextMuted).Margin(theme.Space(1.5), inset, theme.Space(2), inset)
+		para(c, tx.ChatModelSaved(), t.Type.Small, t.Color.TextMuted).Margin(t.Space(1.5), inset, t.Space(2), inset)
 	})
 }

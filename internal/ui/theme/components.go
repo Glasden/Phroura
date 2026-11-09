@@ -285,6 +285,8 @@ func dangerButton(c Colors) ButtonStyle {
 
 func components(t *Tokens) {
 	c, r, h := t.Color, t.Radius, t.Height
+	// Lengths of their own scale with the tokens (Settings.Scale).
+	px := func(v float32) float32 { return v * t.Scale }
 	t.Button = buttons(c, r, h)
 	t.SessionRow = SessionRow{
 		Height: h.Field, Radius: r.Md,
@@ -292,12 +294,12 @@ func components(t *Tokens) {
 		Title: c.Text, Mark: c.TextSecondary, MarkActive: c.Text,
 		PendingDot: c.AccentDot, ErrorDot: c.Danger, UpdatedDot: c.Text,
 		Spinner: c.TextMuted,
-		Dot:     8, SpinnerSize: t.Icon.Small, MarkerSlot: t.Icon.Medium,
-		ChildIndent: t.Icon.Medium + Space(2.5),
+		Dot:     px(8), SpinnerSize: t.Icon.Small, MarkerSlot: t.Icon.Medium,
+		ChildIndent: t.Icon.Medium + t.Space(2.5),
 	}
 	t.SessionCard = SessionCard{
-		MinWidth: 216, MaxWidth: 320, Height: 112,
-		Radius: r.Lg, Padding: Space(3.5), Gap: Space(3), Inset: Space(4),
+		MinWidth: px(216), MaxWidth: px(320), Height: px(112),
+		Radius: r.Lg, Padding: t.Space(3.5), Gap: t.Space(3), Inset: t.Space(4),
 		Mark:       t.Icon.Large,
 		Background: c.Raised, Hover: c.Overlay,
 		Border: c.Hairline, Selected: c.TextMuted,
@@ -308,11 +310,11 @@ func components(t *Tokens) {
 		Border:     colorx.WithAlpha(c.Accent, .42),
 		Title:      c.AccentInk,
 		Params:     c.StateHover,
-		ListChrome: 190,
-		ListMin:    240,
+		ListChrome: px(190),
+		ListMin:    px(240),
 		Radius:     r.Lg,
-		Width:      360,
-		Inset:      14,
+		Width:      px(360),
+		Inset:      px(14),
 		Elevation:  t.Elevation.Pop,
 		ArmDelay:   500 * time.Millisecond,
 	}
@@ -322,7 +324,7 @@ func components(t *Tokens) {
 		Elevation:        t.Elevation.Drawer,
 		Scrim:            c.Scrim,
 		BarHeight:        h.Row,
-		PeekHeight:       236,
+		PeekHeight:       px(236),
 		ExpandedFraction: .72,
 		CompactHeight:    h.Compact,
 		Count:            c.AccentInk,
@@ -332,7 +334,7 @@ func components(t *Tokens) {
 	}
 	t.Notify = Notify{
 		Info: level(c.Info), Success: level(c.Success), Warning: level(c.Warning), Error: level(c.Danger),
-		ToastBackground: c.Overlay, ToastWidth: 360, ToastRadius: r.Lg, Elevation: t.Elevation.Pop,
+		ToastBackground: c.Overlay, ToastWidth: px(360), ToastRadius: r.Lg, Elevation: t.Elevation.Pop,
 	}
 	t.Chip = Chips{
 		Height:      h.Chip,
@@ -342,8 +344,8 @@ func components(t *Tokens) {
 		Port:        ChipStyle{Background: c.StateHover, Text: c.TextSecondary, Border: ui.Transparent},
 		NewPort:     ChipStyle{Background: c.AccentSoft, Text: c.Text, Border: ui.Transparent},
 	}
-	t.Progress = Progress{Height: 4, Radius: r.Pill, Track: c.Hairline, Fill: c.Inverse}
-	t.Spinner = Spinner{Small: 13, Medium: 16, Stroke: 1.5}
+	t.Progress = Progress{Height: px(4), Radius: r.Pill, Track: c.Hairline, Fill: c.Inverse}
+	t.Spinner = Spinner{Small: px(13), Medium: px(16), Stroke: px(1.5)}
 	t.Diff = Diff{
 		AddedCount:   c.Success,
 		RemovedCount: c.Danger,
@@ -354,13 +356,13 @@ func components(t *Tokens) {
 		Untracked:    c.TextMuted,
 	}
 	t.Segmented = Segmented{
-		Track: c.Base, Padding: 2, ItemHeight: h.Compact, ItemRadius: r.Sm,
+		Track: c.Base, Padding: px(2), ItemHeight: h.Compact, ItemRadius: r.Sm,
 		Selected: c.Overlay, SelectedText: c.Text, Text: c.TextSecondary,
 		SelectedShadow: Shadow{Y: 1, Blur: 2, Color: colorx.WithAlpha(raw.Black, .15)},
 	}
 	t.Switch = Switch{
-		Width: 34, Height: 20, OffBorder: c.TextMuted, On: c.Inverse,
-		Knob: 14, KnobOff: c.TextSecondary, KnobOn: c.OnInverse, KnobOffScale: 12.0 / 14,
+		Width: px(34), Height: px(20), OffBorder: c.TextMuted, On: c.Inverse,
+		Knob: px(14), KnobOff: c.TextSecondary, KnobOn: c.OnInverse, KnobOffScale: 12.0 / 14,
 	}
 	t.Kbd = Kbd{Radius: r.Xs, Border: c.Border, Text: c.TextSecondary}
 	t.CommandPalette = CommandPalette{

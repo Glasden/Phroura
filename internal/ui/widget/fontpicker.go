@@ -1,7 +1,6 @@
 package widget
 
 import (
-	"cmp"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -13,7 +12,9 @@ import (
 
 // FontChoice is one font a FontPicker offers.
 type FontChoice struct {
-	// Family is the family as Element.Font takes it; its row shows in it.
+	// Family is the family as Element.Font takes it; its row shows in it. ""
+	// follows another font, as the Chat's does the interface's (ADR-0029), and
+	// shows in the interface's.
 	Family string
 	// Label is the name shown: the family's for an installed font, with
 	// "(built-in)" for one Phroura embeds.
@@ -74,7 +75,7 @@ func FontPicker(c *ui.Context, selected *string, fonts []FontChoice, o ...Opt) u
 		}
 	}
 	fieldTrigger(t, trigger, st.open).Children(func() {
-		ui.Text(c, label).SingleLine().Grow(1).Font(*selected + ", " + t.Font.UI).
+		ui.Text(c, label).SingleLine().Grow(1).Font(fontIn(*selected, t)).
 			FontSize(t.Type.Body.Size).TextColor(t.Color.Text)
 		if (fonts != nil || cfg.installedFonts != nil) && !known {
 			ui.Text(c, msgs.FontNotInstalled()).SingleLine().FontSize(t.Type.Small.Size).TextColor(t.Color.TextSecondary)
@@ -92,13 +93,13 @@ func FontPicker(c *ui.Context, selected *string, fonts []FontChoice, o ...Opt) u
 			}
 		}
 	}
-	chosen := ""
+	chosen, picked := "", false
 	var field ui.Element
 	ui.PopoverBase(keyOverlay(c, st.open, st), trigger, &st.open, func(panel ui.Element) {
 		popoverPanel(t, panel)
-		panel.Width(max(trigger.LayoutBounds().W, t.Layout.FontPicker)).Padding(theme.Space(1)).Gap(theme.Space(1))
+		panel.Width(max(trigger.LayoutBounds().W, t.Layout.FontPicker)).Padding(t.Space(1)).Gap(t.Space(1))
 		panel.Children(func() {
-			ui.Row(c).Height(t.Height.Field).Padding(0, theme.Space(2)).Gap(theme.Space(2)).Radius(t.Radius.Md).
+			ui.Row(c).Height(t.Height.Field).Padding(0, t.Space(2)).Gap(t.Space(2)).Radius(t.Radius.Md).
 				Border(1, t.Color.Border).AlignItems(ui.Center).Children(func() {
 				ui.Box(c).TextColor(t.Color.TextSecondary).Children(func() { icons.Icon(c, icons.Search, t.Icon.Small) })
 				field = ui.TextInputBase(c, &st.query).Grow(1).Label(msgs.FontSearch()).Placeholder(msgs.FontSearch()).
@@ -112,11 +113,13 @@ func FontPicker(c *ui.Context, selected *string, fonts []FontChoice, o ...Opt) u
 			}
 			st.hi = min(st.hi, len(shown)-1)
 			if f := fontKeys(field, st, len(shown)); f >= 0 {
-				chosen = fonts[shown[f]].Family
+				chosen, picked = fonts[shown[f]].Family, true
 			}
-			chosen = cmp.Or(chosen, fontList(c, t, msgs, fonts, shown, *selected, st))
+			if f, ok := fontList(c, t, msgs, fonts, shown, *selected, st); ok && !picked {
+				chosen, picked = f, true
+			}
 			ui.Text(c, msgs.FontRestartNote()).FontSize(t.Type.Small.Size).TextColor(t.Color.TextSecondary).
-				Padding(theme.Space(1), theme.Space(2))
+				Padding(t.Space(1), t.Space(2))
 		})
 	})
 	if opening && st.open {
@@ -124,7 +127,7 @@ func FontPicker(c *ui.Context, selected *string, fonts []FontChoice, o ...Opt) u
 		// it back (§8 rule 6).
 		field.Focus()
 	}
-	if chosen != "" {
+	if picked {
 		st.open = false
 		if chosen != *selected {
 			*selected = chosen
@@ -161,27 +164,36 @@ func fontKeys(field ui.Element, st *fontPickerState, n int) int {
 	return -1
 }
 
-// fontList builds the list of the fonts shown and returns the family
-// clicked, or "".
-func fontList(c *ui.Context, t *theme.Tokens, msgs locales.Messages, fonts []FontChoice, shown []int, selected string, st *fontPickerState) string {
-	chosen := ""
+// fontIn is the font list a family shows in: its own, then the interface's; ""
+// the interface's alone.
+func fontIn(family string, t *theme.Tokens) string {
+	if family == "" {
+		return t.Font.UI
+	}
+	return family + ", " + t.Font.UI
+}
+
+// fontList builds the list of the fonts shown and returns the family clicked,
+// and whether one was.
+func fontList(c *ui.Context, t *theme.Tokens, msgs locales.Messages, fonts []FontChoice, shown []int, selected string, st *fontPickerState) (string, bool) {
+	chosen, picked := "", false
 	hover := -1
 	st.list.Key = func(i int) any { return fonts[shown[i]].Family }
 	list := ui.List(c, &st.list, len(shown), func(i int) {
 		f := fonts[shown[i]]
-		row := ui.Row(c).Label(f.Label).Height(t.Height.MenuRow).Padding(0, theme.Space(2.5)).Gap(theme.Space(2.5)).
+		row := ui.Row(c).Label(f.Label).Height(t.Height.MenuRow).Padding(0, t.Space(2.5)).Gap(t.Space(2.5)).
 			Radius(t.Radius.Md).AlignItems(ui.Center)
 		if row.Hovered() {
 			hover = i
 		}
 		if row.Clicked() {
-			chosen = f.Family
+			chosen, picked = f.Family, true
 		}
 		if i == st.hi {
 			row.Background(t.Color.StateHover)
 		}
 		row.Children(func() {
-			ui.Text(c, f.Label).SingleLine().Grow(1).Font(f.Family + ", " + t.Font.UI).
+			ui.Text(c, f.Label).SingleLine().Grow(1).Font(fontIn(f.Family, t)).
 				FontSize(t.Type.Body.Size).TextColor(t.Color.Text)
 			check := ui.Box(c).Size(t.Icon.Medium, t.Icon.Medium).TextColor(t.Color.TextSecondary)
 			if f.Family == selected {
@@ -197,7 +209,7 @@ func fontList(c *ui.Context, t *theme.Tokens, msgs locales.Messages, fonts []Fon
 		if fonts == nil {
 			empty = msgs.FontLoading()
 		}
-		ui.Text(c, empty).FontSize(t.Type.Body.Size).TextColor(t.Color.TextSecondary).Padding(theme.Space(2), theme.Space(2.5))
+		ui.Text(c, empty).FontSize(t.Type.Body.Size).TextColor(t.Color.TextSecondary).Padding(t.Space(2), t.Space(2.5))
 	})
 	// The pointer moves the highlight as it moves over a row, not as rows
 	// scroll under it, as the keys scroll them, nor as the list shows
@@ -210,7 +222,7 @@ func fontList(c *ui.Context, t *theme.Tokens, msgs locales.Messages, fonts []Fon
 		c.Invalidate()
 	}
 	st.ptr, st.over, st.seen = ptr, over, true
-	return chosen
+	return chosen, picked
 }
 
 // filterFonts returns the indices of the fonts whose label or family

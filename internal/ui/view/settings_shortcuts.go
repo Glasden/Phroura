@@ -17,10 +17,11 @@ func windowShortcuts(c *ui.Context, m *Model) {
 	if m.Settings.recording != "" {
 		return
 	}
-	// Zoom works on every page, as a browser's does (ADR-0026).
+	// Zoom works on every page, as a browser's does (ADR-0026), on what has the
+	// keyboard: a terminal's, the Chat's, else the interface's (ADR-0029).
 	for _, z := range zoomKeys {
 		if c.Shortcut(z.key.Mods, z.key.Key) {
-			m.ZoomWindow(z.steps, z.steps == 0)
+			m.Zoom(m.zoomFocus, z.steps, z.steps == 0)
 		}
 	}
 	for _, action := range ShortcutActions {

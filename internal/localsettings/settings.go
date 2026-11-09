@@ -30,11 +30,16 @@ func Of[T comparable](v T) Value[T] { return Value[T]{v, true} }
 // Appearance contains overrides only; defaults belong to the caller.
 type Appearance struct {
 	ColorMode, Motion, Language, UIFont, MonoFont Value[string]
-	SystemAccent, Ligatures, AllMonoFonts         Value[bool]
-	UIFontSize, MonoFontSize                      Value[int]
-	LineHeight                                    Value[float64]
-	// Zoom is the whole window's, in percent.
-	Zoom Value[int]
+	// ChatFont is the Chat's font; absent, the interface's (ADR-0029).
+	ChatFont                              Value[string]
+	SystemAccent, Ligatures, AllMonoFonts Value[bool]
+	UIFontSize, MonoFontSize              Value[int]
+	LineHeight                            Value[float64]
+	// Zoom is the interface's, the whole window's, in percent; TerminalZoom and
+	// ChatZoom are the terminal's and the Chat's, each on its own (ADR-0029). A
+	// file saved before they came apart has only "zoom", the window's, which was
+	// all three's: it reads as each of them, and goes as the file is next saved.
+	Zoom, TerminalZoom, ChatZoom Value[int]
 }
 type Terminal struct {
 	Cursor     Value[string]
@@ -229,6 +234,9 @@ func portArray(m object, key string) []int {
 	return values
 }
 
+// zoomValid says that v is a zoom mygo takes, in percent.
+func zoomValid(v int) bool { return v >= 25 && v <= 500 }
+
 func (s *Store) decode() {
 	// ParseFloat also identifies future versions too large for float64 (+Inf).
 	version, _ := strconv.ParseFloat(string(s.original["version"]), 64)
@@ -236,11 +244,21 @@ func (s *Store) decode() {
 	a := obj(s.original["appearance"])
 	s.current.Appearance = Appearance{
 		ColorMode: read(a, "colorMode", oneOf("light", "dark")), Motion: read(a, "motion", oneOf("full", "reduced")), Language: read(a, "language", oneOf("zh-Hans", "en")),
-		UIFont: read[string](a, "uiFont", nil), MonoFont: read[string](a, "monoFont", nil),
+		UIFont: read[string](a, "uiFont", nil), MonoFont: read[string](a, "monoFont", nil), ChatFont: read[string](a, "chatFont", nil),
 		SystemAccent: read[bool](a, "systemAccent", nil), Ligatures: read[bool](a, "ligatures", nil), AllMonoFonts: read[bool](a, "allMonoFonts", nil),
 		UIFontSize: read(a, "uiFontSize", func(v int) bool { return v >= 12 && v <= 18 }), MonoFontSize: read(a, "monoFontSize", func(v int) bool { return v >= 10 && v <= 20 }),
-		LineHeight: read(a, "lineHeight", func(v float64) bool { return v == 1 || v == 1.2 || v == 1.4 }),
-		Zoom:       read(a, "zoom", func(v int) bool { return v >= 25 && v <= 500 }),
+		LineHeight:   read(a, "lineHeight", func(v float64) bool { return v == 1 || v == 1.2 || v == 1.4 }),
+		Zoom:         read(a, "uiZoom", zoomValid),
+		TerminalZoom: read(a, "terminalZoom", zoomValid),
+		ChatZoom:     read(a, "chatZoom", zoomValid),
+	}
+	if _, apart := a["uiZoom"]; !apart {
+		if _, t := a["terminalZoom"]; !t {
+			if _, c := a["chatZoom"]; !c {
+				z := read(a, "zoom", zoomValid)
+				s.current.Appearance.Zoom, s.current.Appearance.TerminalZoom, s.current.Appearance.ChatZoom = z, z, z
+			}
+		}
 	}
 	terminal := obj(s.original["terminal"])
 	s.current.Terminal = Terminal{Cursor: read(terminal, "cursor", oneOf("block", "bar", "underline")), HoverHints: read[bool](terminal, "hoverHints", nil)}
@@ -429,10 +447,14 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	put(a, "language", p.Language)
 	put(a, "uiFont", p.UIFont)
 	put(a, "monoFont", p.MonoFont)
+	put(a, "chatFont", p.ChatFont)
 	put(a, "uiFontSize", p.UIFontSize)
 	put(a, "monoFontSize", p.MonoFontSize)
 	put(a, "lineHeight", p.LineHeight)
-	put(a, "zoom", p.Zoom)
+	delete(a, "zoom") // read as the three below (Appearance.Zoom)
+	put(a, "uiZoom", p.Zoom)
+	put(a, "terminalZoom", p.TerminalZoom)
+	put(a, "chatZoom", p.ChatZoom)
 	put(a, "systemAccent", p.SystemAccent)
 	put(a, "ligatures", p.Ligatures)
 	put(a, "allMonoFonts", p.AllMonoFonts)

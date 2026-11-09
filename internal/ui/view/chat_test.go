@@ -14,7 +14,6 @@ import (
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/theme"
 	"phroura/internal/ui/theme/colorx"
-	"phroura/internal/ui/uitest"
 	"phroura/internal/ui/widget"
 )
 
@@ -1091,10 +1090,11 @@ func TestChatGapUnderACopyButton(t *testing.T) {
 		t.Fatalf("rows %v", got)
 	}
 	e := p.entries
-	if g := chatGap(p, &e[1], &e[2]); g != theme.Space(2) {
+	tok := theme.Resolve(false, ui.Preferences{TextScale: 1}, theme.Settings{})
+	if g := chatGap(tok, p, &e[1], &e[2]); g != theme.Space(2) {
 		t.Errorf("under a reply: %v", g)
 	}
-	if g := chatGap(p, &e[3], &e[4]); g != theme.Space(5) {
+	if g := chatGap(tok, p, &e[3], &e[4]); g != theme.Space(5) {
 		t.Errorf("under a notice: %v", g)
 	}
 }
@@ -1126,35 +1126,5 @@ func TestChatToLatestStaysOpaque(t *testing.T) {
 	near := func(a, b uint8) bool { return a+3 >= b && b+3 >= a }
 	if !near(got.R, want.R) || !near(got.G, want.G) || !near(got.B, want.B) {
 		t.Fatalf("hovered, the button is %v, want %v (the ground through it: %v)", got, want, through)
-	}
-}
-
-// TestChatMonoKeepsItsCells: monospace text in the Chat's tracked text keeps its
-// width, as code reads in cells; the rest takes the tracking.
-func TestChatMonoKeepsItsCells(t *testing.T) {
-	const s = "src/search/useTagFilter.ts"
-	tt := uitest.New(t, en, 600, 200, func(c *ui.Context, tk *theme.Tokens) {
-		ui.Column(c).AlignItems(ui.Start).Children(func() {
-			mono(c, tk, s, tk.Type.Small, tk.Color.Text).Label("mono")
-			text(c, s, tk.Type.Small, tk.Color.Text).Label("text")
-			ui.Column(c).AlignItems(ui.Start).LetterSpacing(tk.Chat.Tracking).Children(func() {
-				mono(c, tk, s, tk.Type.Small, tk.Color.Text).Label("tracked mono")
-				text(c, s, tk.Type.Small, tk.Color.Text).Label("tracked text")
-			})
-		})
-	})
-	tt.Frame()
-	width := func(label string) float32 {
-		r, ok := tt.Find(label)
-		if !ok {
-			t.Fatalf("no %q", label)
-		}
-		return r.W
-	}
-	if a, b := width("mono"), width("tracked mono"); a != b {
-		t.Errorf("mono is %v wide, tracked %v", a, b)
-	}
-	if a, b := width("text"), width("tracked text"); b <= a {
-		t.Errorf("text is %v wide, tracked %v", a, b)
 	}
 }

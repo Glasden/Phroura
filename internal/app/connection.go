@@ -638,7 +638,7 @@ func (a *App) prepareTerminal(c *connection, name, id string, reconnect bool) fu
 	plain := a.plainShell
 	cols, rows := a.terminalGrid(name)
 	cursor := terminalCursor(a.m.Settings)
-	font := terminalSettings(a.m.Settings) // capture on the UI thread, before SSH work
+	font := terminalSettings(&a.m) // capture on the UI thread, before SSH work
 	return func() {
 		defer close(tab.opened)
 		if ctx.Err() != nil {
@@ -672,7 +672,7 @@ func (a *App) prepareTerminal(c *connection, name, id string, reconnect bool) fu
 			Theme: light.Terminal.Theme, DarkTheme: dark.Terminal.Theme, Padding: light.Terminal.Padding,
 			OpenLink: func(link string) bool { return a.openTerminalLink(tab, link) },
 			OnTitle:  func(title string) { a.terminalTitle(tab, title) },
-			OnZoom:   a.zoomWindow,
+			OnZoom:   a.zoomTerminal,
 			OnPaste:  func(d transfer.Data) bool { return a.terminalPaste(tab, d) },
 			OnSearch: func(s terminal.SearchStatus) { a.terminalSearchStatus(tab, s) },
 			OnKey: func(mods ui.Modifiers, key ui.Key) bool {

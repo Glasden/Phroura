@@ -15,7 +15,8 @@ type Chat struct {
 	// its pointer, which stays the same while the tokens do (Resolve caches them).
 	Markdown *markdown.Theme
 	// Width is the most the column of text takes on the screen, divided by the
-	// window's zoom (ADR-0026), and Inset the room around it.
+	// window's zoom (ADR-0026), whatever the Chat's own (ADR-0029), and Inset the
+	// room around it.
 	Width, Inset float32
 	// UserWidth is the most a user's message takes of the column, in percent.
 	UserWidth float32
@@ -33,10 +34,6 @@ type Chat struct {
 	// FadeHeight tall: cut off, the window would read as the segment's end.
 	SegmentMost, FadeHeight float32
 	Fade, FadeClear         ui.Color
-	// Tracking is the room after every character of the Chat's text, in DIPs: Chinese
-	// set solid reads crowded over a long reply (ADR-0028). Monospace text keeps its
-	// cells, but Markdown's code inherits it.
-	Tracking float32
 	// Added and Removed fill the lines of a change's difference that it adds and
 	// takes away; AddedText and RemovedText are their marks and text.
 	Added, Removed, AddedText, RemovedText ui.Color
@@ -58,9 +55,10 @@ func chat(t *Tokens) Chat {
 		return markdown.HeadingStyle{Size: size, Weight: Semibold, Color: c.Text, Top: top, Bottom: bottom}
 	}
 	return Chat{
-		Width: 840, Inset: Space(4), UserWidth: 85, Attach: Space(13), AttachName: Space(40),
-		Line: t.Height.Compact + Space(1), Indent: t.Icon.Small + Space(2),
-		SegmentMost: .5, FadeHeight: Space(8), Tracking: t.Type.Reading.Size * .05,
+		// Width is on the screen, at any zoom of the window's or the Chat's own.
+		Width: 840, Inset: t.Space(4), UserWidth: 85, Attach: t.Space(13), AttachName: t.Space(40),
+		Line: t.Height.Compact + t.Space(1), Indent: t.Icon.Small + t.Space(2),
+		SegmentMost: .5, FadeHeight: t.Space(8),
 		// The terminal island's, which the Chat lies on.
 		Fade: t.TerminalIsland.Background, FadeClear: colorx.WithAlpha(t.TerminalIsland.Background, 0),
 		// The terminal's green and red, as the diff view's (§5.4), tinted on Raised.
@@ -69,7 +67,7 @@ func chat(t *Tokens) Chat {
 		DiffLines: 200,
 		// Muted as the room around it: it says whose Chat it is, nothing waits on it.
 		// Shape and name in one color read as one mark; the name half as tall as it.
-		Mark: Space(16), MarkGap: Space(6), MarkNameGap: Space(4),
+		Mark: t.Space(16), MarkGap: t.Space(6), MarkNameGap: t.Space(4),
 		MarkName:  TextStyle{Size: t.Type.Body.Size * 2, Weight: Semibold},
 		MarkColor: c.TextMuted, MarkNameColor: c.TextMuted,
 		Markdown: &markdown.Theme{
@@ -85,7 +83,7 @@ func chat(t *Tokens) Chat {
 				heading(1.3, 1.1, .5), heading(1.18, 1, .45), heading(1.08, .9, .4),
 				heading(1, .8, .35), heading(1, .8, .35), heading(1, .8, .35),
 			},
-			QuoteBar: c.Border, QuoteText: c.TextSecondary, QuoteBarWidth: 2,
+			QuoteBar: c.Border, QuoteText: c.TextSecondary, QuoteBarWidth: 2 * t.Scale,
 			Rule:                c.Hairline,
 			CodeBlockBackground: c.Raised, CodeBlockBorder: c.Hairline, CodeBlockRadius: t.Radius.Md, CodeBlockPadding: .8,
 			CodeColors:  t.Code.Theme,

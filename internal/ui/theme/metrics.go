@@ -103,6 +103,18 @@ func typeScale(base float32) Type {
 	}
 }
 
+// scaled is the type scale s times as large (Settings.Scale), unrounded:
+// the Chat's sizes keep their proportions to the window's.
+func (t Type) scaled(s float32) Type {
+	if s == 1 {
+		return t
+	}
+	for _, st := range []*TextStyle{&t.Caption, &t.Small, &t.Label, &t.Body, &t.BodyStrong, &t.Title, &t.Heading, &t.Display, &t.Reading} {
+		st.Size *= s
+	}
+	return t
+}
+
 // Spacing is the unit of all spacing: 4, 8, 12, 16, 20, 24 (§7.1).
 const Spacing = 4
 
@@ -200,6 +212,33 @@ func (f Focus) Room() float32 { return f.Width + f.Offset }
 
 func radii() Radii {
 	return Radii{Xs: 4, Sm: 6, Md: 8, Lg: 12, Xl: 14, Pill: 999}
+}
+
+// scaled is the radii s times as large; Pill stays a pill.
+func (r Radii) scaled(s float32) Radii {
+	return Radii{Xs: r.Xs * s, Sm: r.Sm * s, Md: r.Md * s, Lg: r.Lg * s, Xl: r.Xl * s, Pill: r.Pill}
+}
+
+// scaled is the heights s times as large.
+func (h Heights) scaled(s float32) Heights {
+	return Heights{Chip: h.Chip * s, Compact: h.Compact * s, Control: h.Control * s, Field: h.Field * s,
+		Entry: h.Entry * s, MenuRow: h.MenuRow * s, TabBar: h.TabBar * s, Row: h.Row * s}
+}
+
+// scaled is the widths of what may show at a scale of its own s times as
+// large: popovers, menus, dialogs. The window's own structure (MinWindow,
+// TerminalPadding and the islands' ranges) belongs to the window's zoom and
+// stays.
+func (l Layout) scaled(s float32) Layout {
+	if s == 1 {
+		return l
+	}
+	for _, v := range []*float32{&l.CommandPalette, &l.TermSearch, &l.Dialog, &l.MenuMin, &l.FontPicker, &l.NewSession,
+		&l.DirPicker, &l.StartPage, &l.HostSwitcher, &l.PortPrompt, &l.TunnelPanel, &l.DiffBase, &l.DiffWorktree,
+		&l.CommandEntry.Width, &l.CommandEntry.Height} {
+		*v *= s
+	}
+	return l
 }
 
 func heights() Heights {

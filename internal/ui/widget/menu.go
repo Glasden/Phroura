@@ -45,7 +45,7 @@ func keyOverlay(c *ui.Context, open bool, id any) *ui.Context {
 }
 
 func popoverPanel(t *theme.Tokens, panel ui.Element) {
-	t.Elevation.Pop.Apply(panel.Margin(theme.Space(1), 0, 0, 0).Radius(t.Radius.Lg).Background(t.Color.Overlay)).
+	t.Elevation.Pop.Apply(panel.Margin(t.Space(1), 0, 0, 0).Radius(t.Radius.Lg).Background(t.Color.Overlay)).
 		Transition(t.Motion.Pop())
 }
 
@@ -107,7 +107,7 @@ func menu(c *ui.Context, anchor ui.Element, open *bool, items []MenuItem, st *me
 	chosen := -1
 	panel := ui.PopoverBase(keyOverlay(c, *open, st), anchor, open, func(panel ui.Element) {
 		popoverPanel(t, panel)
-		panel.Role(ui.RoleMenu).FocusRing(false).MinWidth(t.Layout.MenuMin).Padding(theme.Space(1))
+		panel.Role(ui.RoleMenu).FocusRing(false).MinWidth(t.Layout.MenuMin).Padding(t.Space(1))
 		menuKeys(panel, items, st, &chosen)
 		// A row without an icon keeps the icons' room while others have
 		// one, so the labels line up.
@@ -115,7 +115,7 @@ func menu(c *ui.Context, anchor ui.Element, open *bool, items []MenuItem, st *me
 		panel.Children(func() {
 			for i, it := range items {
 				if it.Separator {
-					ui.Box(c).Height(1).Shrink(0).Margin(theme.Space(1), theme.Space(1)).Background(t.Color.Hairline)
+					ui.Box(c).Height(1).Shrink(0).Margin(t.Space(1), t.Space(1)).Background(t.Color.Hairline)
 					continue
 				}
 				if menuRow(c, t, it, i, st, iconRoom) {
@@ -174,7 +174,7 @@ func menuKeys(panel ui.Element, items []MenuItem, st *menuState, chosen *int) {
 // even without one, and reports whether it was clicked.
 func menuRow(c *ui.Context, t *theme.Tokens, it MenuItem, i int, st *menuState, iconRoom bool) bool {
 	row := ui.Row(c).Role(ui.RoleMenuItem).Label(it.Label).Disabled(it.Disabled).
-		Height(t.Height.MenuRow).Shrink(0).Padding(0, theme.Space(2.5)).Gap(theme.Space(2.5)).
+		Height(t.Height.MenuRow).Shrink(0).Padding(0, t.Space(2.5)).Gap(t.Space(2.5)).
 		Radius(t.Radius.Md).AlignItems(ui.Center)
 	if row.Hovered() {
 		// The pointer moves the highlight as it comes over a row; the keys

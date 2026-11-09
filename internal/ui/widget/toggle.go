@@ -27,7 +27,7 @@ func Segmented(c *ui.Context, selected *int, labels []string, o ...Opt) ui.Eleme
 	slide := ui.ElementTransition{Match: segmentMatch{selected}, Duration: t.Motion.Base.Duration, Ease: t.Motion.Base.Ease}
 	track.Children(func() {
 		for i, label := range labels {
-			seg := p.Segment(i).Height(s.ItemHeight).Padding(0, theme.Space(3)).Radius(s.ItemRadius)
+			seg := p.Segment(i).Height(s.ItemHeight).Padding(0, t.Space(3)).Radius(s.ItemRadius)
 			tip, locked := cfg.locked[i]
 			if locked {
 				seg.Disabled(true).Tooltip(tip)
@@ -38,7 +38,7 @@ func Segmented(c *ui.Context, selected *int, labels []string, o ...Opt) ui.Eleme
 				fg = s.SelectedText
 			}
 			text := func() ui.Element {
-				return ui.Row(c).Gap(theme.Space(1)).AlignItems(ui.Center).Children(func() {
+				return ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
 					if locked {
 						icons.Icon(c, icons.Lock, t.Icon.Small)
 					}
@@ -133,7 +133,7 @@ func Switch(c *ui.Context, on *bool, label string, o ...Opt) ui.Element {
 	t := theme.Of(c)
 	s := t.Switch
 	cfg := collect(o)
-	row := cfg.faded(ui.SwitchBase(c, on).Disabled(cfg.disabled)).Gap(theme.Space(3)).AlignItems(ui.Center)
+	row := cfg.faded(ui.SwitchBase(c, on).Disabled(cfg.disabled)).Gap(t.Space(3)).AlignItems(ui.Center)
 	inset := (s.Height - s.Knob) / 2
 	fill, outline, knob, pose := ui.Transparent, s.OffBorder, s.KnobOff, ui.Pose{Scale: s.KnobOffScale}
 	if *on {

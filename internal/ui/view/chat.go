@@ -76,7 +76,7 @@ func chatSwitch(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, row ui.El
 		{Icon: icons.SquareTerminal, Label: tx.ChatViewTerminal()},
 		{Icon: icons.MessageSquareText, Label: tx.ChatViewChat()},
 	}
-	track := widget.IconSegmented(c, now, segs).Label(tx.ChatView()).Margin(0, 0, 0, theme.Space(1.5))
+	track := widget.IconSegmented(c, now, segs).Label(tx.ChatView()).Margin(0, 0, 0, t.Space(1.5))
 	if track.Changed() {
 		on := *now == 1
 		m.later(func() {
@@ -89,13 +89,21 @@ func chatSwitch(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, row ui.El
 // chatView builds a session's Chat where its terminal would be. The terminal stays
 // attached and is not built, as a hidden member's is not. The box under the list takes
 // the keyboard as the terminal would (§8 rule 6): what the user types goes there.
-func chatView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name string, own bool) {
+func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name string, own bool) {
 	tx := locales.In(c.Locale())
 	p := m.Chats[name]
 	if name == m.Shown && m.ShowLinkToasts != nil {
 		m.ShowLinkToasts(c)
 	}
-	root := ui.Column(c.Key("chat-" + name)).Grow(1).Shrink(1).MinHeight(0)
+	// The Chat draws with tokens of its own font and zoom, the window's zoom taken
+	// back out of them (ADR-0029): what it opens takes them too, but the dialog to
+	// open a link, which is the window's, built after it.
+	t := m.chatTokens(wt)
+	root := ui.Themed(c.Key("chat-"+name), &t.UI).Background(ui.Transparent).Grow(1).Shrink(1).MinHeight(0).
+		HandleInput(m.zoomGesture(ZoomChat))
+	if root.FocusWithin() {
+		m.zoomFocus = ZoomChat
+	}
 	quiet := *ui.Local(root, "quiet", func() bool { return name == m.focus.quiet })
 	// box says that the box to write in has been there since the user showed the Chat,
 	// as AutoFocus gives it the keyboard only in the frame it comes. It can come later
@@ -139,7 +147,7 @@ func chatView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name string
 		p.list.FollowEnd = !c.Now().Before(p.followAt)
 		// From the top: the first message stands at the top of the Chat, not over the box.
 		list := ui.List(c, &p.list, len(p.entries), func(i int) { chatRow(c, t, m, p, name, i) }).
-			Grow(1).Shrink(1).MinHeight(0).Padding(theme.Space(3), 0).Focusable().FocusRing(false).Label(tx.ChatList())
+			Grow(1).Shrink(1).MinHeight(0).Padding(t.Space(3), 0).Focusable().FocusRing(false).Label(tx.ChatList())
 		list.Children(func() {
 			if len(p.items) == 0 && loading {
 				ui.Column(c).Fill().Center().Children(func() { text(c, tx.ChatLoading(), t.Type.Small, t.Color.TextMuted) })
@@ -184,7 +192,7 @@ func chatView(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, name string
 			// what the mark and the box leave, and the room under the box goes as lift does
 			// (lift/2 of it, as g/(1+g) = lift/2). Its padding is the list's, which flex
 			// leaves out of what the two share, so the box stands right in the middle.
-			ui.Box(c.Key("chat-lift")).Grow(lift/(2-lift)).Shrink(1).MinHeight(0).Padding(theme.Space(3)*lift, 0)
+			ui.Box(c.Key("chat-lift")).Grow(lift/(2-lift)).Shrink(1).MinHeight(0).Padding(t.Space(3)*lift, 0)
 		}
 		if len(p.entries) > 0 && last >= 0 && !p.list.AtEnd() {
 			chatToLatest(c, t, p, height)
@@ -326,8 +334,15 @@ func chatPrompt(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 	return 1 + shown + 2*pad
 }
 
+// chatTokens are the tokens the Chat draws with (ADR-0029): the window's t in the
+// Chat's font, sized by the Chat's zoom over the window's, which zooms it already.
+func (m *Model) chatTokens(t *theme.Tokens) *theme.Tokens {
+	return t.Derive(m.Settings.ChatFont, m.zoomScale(ZoomChat))
+}
+
 // chatWidth is the most the column of text takes, as wide on the screen at any zoom
-// of the window (ADR-0026): zoomed in, a line holds fewer words.
+// of the window's or the Chat's (ADR-0026, ADR-0029): zoomed in, a line holds fewer
+// words.
 func chatWidth(c *ui.Context, t *theme.Tokens) float32 {
 	return t.Chat.Width / max(c.Zoom(), .25)
 }
@@ -351,20 +366,20 @@ func (p *ChatPane) copies(e *chatEntry) bool {
 // under its message, which has its own room under it for its copy button. That room,
 // mostly empty around the button, stands for most of the room between turns: the
 // button keeps nearer to its message than to the next turn.
-func chatGap(p *ChatPane, prev, cur *chatEntry) float32 {
+func chatGap(t *theme.Tokens, p *ChatPane, prev, cur *chatEntry) float32 {
 	switch {
 	case prev == nil:
 		return 0
 	case p.starts(cur) && p.copies(prev):
-		return theme.Space(2)
+		return t.Space(2)
 	case p.starts(cur):
-		return theme.Space(5)
+		return t.Space(5)
 	case p.starts(prev):
-		return theme.Space(1)
+		return t.Space(1)
 	case cur.kind == chatEntryItem && prev.kind == chatEntryWork:
-		return theme.Space(3)
+		return t.Space(3)
 	}
-	return theme.Space(2.5)
+	return t.Space(2.5)
 }
 
 // chatRow builds row i of the list, in the column of text in the middle of it.
@@ -374,10 +389,10 @@ func chatRow(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string,
 	if i > 0 {
 		prev = &p.entries[i-1]
 	}
-	row := ui.Row(c).Justify(ui.Center).Padding(chatGap(p, prev, e), t.Chat.Inset, 0, t.Chat.Inset)
+	row := ui.Row(c).Justify(ui.Center).Padding(chatGap(t, p, prev, e), t.Chat.Inset, 0, t.Chat.Inset)
 	hover := row.Hovered()
 	row.Children(func() {
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).MaxWidth(chatWidth(c, t)).LetterSpacing(t.Chat.Tracking).Children(func() {
+		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).MaxWidth(chatWidth(c, t)).Children(func() {
 			switch e.kind {
 			case chatEntryWork:
 				chatWork(c, t, m, p, name, e.turn)
@@ -409,7 +424,7 @@ func chatRow(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string,
 // there whether or not it shows, which it does while the pointer is on the message,
 // so that nothing moves as the pointer comes (ADR-0026).
 func chatActions(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, it *ChatItem, hover bool, side ui.Align) {
-	ui.Row(c).Height(t.Height.Compact).Shrink(0).Justify(side).AlignItems(ui.Center).Margin(theme.Space(.5), 0, 0, 0).Children(func() {
+	ui.Row(c).Height(t.Height.Compact).Shrink(0).Justify(side).AlignItems(ui.Center).Margin(t.Space(.5), 0, 0, 0).Children(func() {
 		if hover && it.Text != "" {
 			chatCopy(c, t, m, p, it.Key(), 0, it.Text, widget.Compact())
 		}
@@ -427,12 +442,12 @@ func chatUser(c *ui.Context, t *theme.Tokens, it *ChatItem) {
 	tx := locales.In(c.Locale())
 	ui.Row(c).Justify(ui.End).Children(func() {
 		ui.Column(c).Shrink(1).MinWidth(0).MaxWidthPercent(t.Chat.UserWidth).Background(t.Color.Raised).
-			Radius(t.Radius.Lg).Padding(theme.Space(2), theme.Space(3)).Gap(theme.Space(1)).Children(func() {
+			Radius(t.Radius.Lg).Padding(t.Space(2), t.Space(3)).Gap(t.Space(1)).Children(func() {
 			if it.Text != "" {
 				chatPlain(c, t, it.Text, t.Color.Text)
 			}
 			if it.Images > 0 {
-				ui.Row(c).Gap(theme.Space(1)).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
 					icon(c, icons.Image, t.Icon.Small, t.Color.TextMuted)
 					text(c, tx.ChatImages(it.Images), t.Type.Small, t.Color.TextMuted)
 				})
@@ -507,7 +522,7 @@ func chatHidesInMarkdown(s string) bool {
 // chatCut says that text ends here because it was cut.
 func chatCut(c *ui.Context, t *theme.Tokens, cut bool) {
 	if cut {
-		para(c, locales.In(c.Locale()).ChatTruncated(), t.Type.Small, t.Color.TextMuted).Margin(theme.Space(1), 0, 0, 0)
+		para(c, locales.In(c.Locale()).ChatTruncated(), t.Type.Small, t.Color.TextMuted).Margin(t.Space(1), 0, 0, 0)
 	}
 }
 
@@ -531,7 +546,7 @@ func chatCopy(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key ChatKey
 func chatFold(c *ui.Context, t *theme.Tokens, p *ChatPane, key ChatKey, label string, head, body func()) {
 	open := p.open[key]
 	ui.Column(c).Children(func() {
-		h := ui.Row(c).Height(t.Height.Control).Margin(0, 0, 0, -theme.Space(1.5)).Padding(0, theme.Space(1.5)).Gap(theme.Space(1.5)).AlignItems(ui.Center).
+		h := ui.Row(c).Height(t.Height.Control).Margin(0, 0, 0, -t.Space(1.5)).Padding(0, t.Space(1.5)).Gap(t.Space(1.5)).AlignItems(ui.Center).
 			Radius(t.Radius.Sm).Focusable().Label(label)
 		if h.Hovered() || h.Focused() {
 			h.Background(t.Color.StateHover)
@@ -555,7 +570,7 @@ func chatFold(c *ui.Context, t *theme.Tokens, p *ChatPane, key ChatKey, label st
 			}
 		}
 		if open {
-			ui.Column(c).Padding(theme.Space(1), 0, theme.Space(2), theme.Space(6)).Gap(theme.Space(2)).Children(body)
+			ui.Column(c).Padding(t.Space(1), 0, t.Space(2), t.Space(6)).Gap(t.Space(2)).Children(body)
 		}
 	})
 }
@@ -563,7 +578,7 @@ func chatFold(c *ui.Context, t *theme.Tokens, p *ChatPane, key ChatKey, label st
 // chatBlock builds a text a program wrote, as it is, on Raised, with a copy button on
 // its caption.
 func chatBlock(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key ChatKey, part int, caption, s string, col ui.Color, cut bool) {
-	block := ui.Column(c).Gap(theme.Space(1))
+	block := ui.Column(c).Gap(t.Space(1))
 	hover := block.Hovered()
 	block.Children(func() {
 		ui.Row(c).Height(t.Button.Height).AlignItems(ui.Center).Children(func() {
@@ -573,7 +588,7 @@ func chatBlock(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key ChatKe
 				chatCopy(c, t, m, p, key, part, s)
 			}
 		})
-		ui.Column(c).Background(t.Color.Raised).Radius(t.Radius.Md).Padding(theme.Space(2), theme.Space(2.5)).Children(func() {
+		ui.Column(c).Background(t.Color.Raised).Radius(t.Radius.Md).Padding(t.Space(2), t.Space(2.5)).Children(func() {
 			monoBlock(c, t, s, col).Selectable()
 			chatCut(c, t, cut)
 		})
@@ -639,8 +654,8 @@ func chatTool(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, it *ChatIte
 func chatNotice(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, it *ChatItem) {
 	tx := locales.In(c.Locale())
 	line := func(n icons.Name, col ui.Color, s string) {
-		ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Start).Children(func() {
-			icon(c, n, t.Icon.Small, col).Margin(theme.Space(.5), 0, 0, 0)
+		ui.Row(c).Gap(t.Space(1.5)).AlignItems(ui.Start).Children(func() {
+			icon(c, n, t.Icon.Small, col).Margin(t.Space(.5), 0, 0, 0)
 			para(c, s, t.Type.Small, col).Shrink(1).MinWidth(0).Selectable()
 		})
 	}
@@ -650,7 +665,7 @@ func chatNotice(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, it *ChatI
 	case proto.ChatNoticeAPIError:
 		line(icons.TriangleAlert, t.Color.Danger, it.Text)
 	case proto.ChatNoticeCompacted:
-		ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Height(1).Grow(1).Background(t.Color.Hairline)
 			text(c, tx.ChatCompacted(), t.Type.Caption, t.Color.TextMuted)
 			ui.Box(c).Height(1).Grow(1).Background(t.Color.Hairline)
@@ -682,8 +697,8 @@ func chatSpan(tx locales.Messages, d time.Duration) string {
 // it shows something else: following stops as the user scrolls away (ui.ListState).
 func chatToLatest(c *ui.Context, t *theme.Tokens, p *ChatPane, above float32) {
 	tx := locales.In(c.Locale())
-	ui.Row(c.Key("chat-latest")).Absolute().Left(0).Right(0).Bottom(above + theme.Space(3)).Justify(ui.Center).PassThrough().Children(func() {
-		b := ui.Row(c).Height(t.Height.Control).Padding(0, theme.Space(3)).Gap(theme.Space(1.5)).AlignItems(ui.Center).
+	ui.Row(c.Key("chat-latest")).Absolute().Left(0).Right(0).Bottom(above + t.Space(3)).Justify(ui.Center).PassThrough().Children(func() {
+		b := ui.Row(c).Height(t.Height.Control).Padding(0, t.Space(3)).Gap(t.Space(1.5)).AlignItems(ui.Center).
 			Radius(t.Radius.Pill).Background(t.Color.Overlay).Focusable().Label(tx.ChatToLatest())
 		t.Elevation.Pop.Apply(b)
 		// StateHover is a tint, which in place of Overlay would let the text under the

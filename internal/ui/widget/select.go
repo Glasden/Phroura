@@ -40,9 +40,9 @@ func Select[T comparable](c *ui.Context, selected *T, options []Option[T], o ...
 	keyOverlay(c, sel.Open(), selected)
 	sel.Popup(func(panel ui.Element) {
 		popoverPanel(t, panel)
-		panel.Padding(theme.Space(1))
+		panel.Padding(t.Space(1))
 		for _, op := range options {
-			item := sel.Item(op.Value).Height(t.Height.MenuRow).Padding(0, theme.Space(2.5)).Gap(theme.Space(2.5)).
+			item := sel.Item(op.Value).Height(t.Height.MenuRow).Padding(0, t.Space(2.5)).Gap(t.Space(2.5)).
 				Radius(t.Radius.Md).AlignItems(ui.Center)
 			if item.Highlighted() {
 				item.Background(t.Color.StateHover)
@@ -62,7 +62,7 @@ func Select[T comparable](c *ui.Context, selected *T, options []Option[T], o ...
 // fieldTrigger styles the trigger of a dropdown: Height.Field high,
 // outlined, on StateHover while hovered or open.
 func fieldTrigger(t *theme.Tokens, e ui.Element, open bool) ui.Element {
-	e = e.Height(t.Height.Field).Padding(0, theme.Space(2), 0, theme.Space(3)).Gap(theme.Space(2)).
+	e = e.Height(t.Height.Field).Padding(0, t.Space(2), 0, t.Space(3)).Gap(t.Space(2)).
 		Radius(t.Radius.Md).Border(1, t.Color.Border).AlignItems(ui.Center).Transition(t.Motion.Colors())
 	if !e.IsDisabled() && (e.Hovered() || open) {
 		e.Background(t.Color.StateHover)

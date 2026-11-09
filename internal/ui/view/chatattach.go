@@ -33,7 +33,7 @@ func chatAttachments(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 		return
 	}
 	tx := locales.In(c.Locale())
-	ui.Row(c.Key("chat-attach")).Wrap().Gap(theme.Space(2)).Margin(0, theme.Space(1.5), theme.Space(1), 0).
+	ui.Row(c.Key("chat-attach")).Wrap().Gap(t.Space(2)).Margin(0, t.Space(1.5), t.Space(1), 0).
 		Label(tx.ChatAttachments()).Children(func() {
 		for _, a := range p.Attachments {
 			if a.Image && a.Thumb != nil {
@@ -75,7 +75,7 @@ func chatAttachImage(c *ui.Context, t *theme.Tokens, m *Model, name string, a Ch
 	}
 	card.Children(func() {
 		ui.Image(c, a.Thumb).Size(side, side).Fit(ui.Cover)
-		inset := theme.Space(1.5)
+		inset := t.Space(1.5)
 		switch a.State {
 		case ChatAttachUploading:
 			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(t.Color.Scrim)
@@ -83,14 +83,14 @@ func chatAttachImage(c *ui.Context, t *theme.Tokens, m *Model, name string, a Ch
 				widget.Progress(c, side-2*inset, chatAttachDone(a))
 			})
 		case ChatAttachFailed:
-			ui.Box(c).Absolute().Left(theme.Space(1)).Bottom(theme.Space(1)).Size(t.Icon.Medium, t.Icon.Medium).
+			ui.Box(c).Absolute().Left(t.Space(1)).Bottom(t.Space(1)).Size(t.Icon.Medium, t.Icon.Medium).
 				Radius(t.Radius.Pill).Background(t.Color.Overlay).Center().Children(func() {
 				icon(c, icons.CircleX, t.Icon.Small, t.Color.Danger)
 			})
 		}
 		// The border over the picture, which would cover it at the corners otherwise.
 		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(t.Radius.Lg).Border(1, border)
-		ui.Box(c).Absolute().Top(theme.Space(1)).Right(theme.Space(1)).Opacity(shown).Children(func() {
+		ui.Box(c).Absolute().Top(t.Space(1)).Right(t.Space(1)).Opacity(shown).Children(func() {
 			chatAttachRemove(c, t, m, name, a, true)
 		})
 	})
@@ -112,13 +112,13 @@ func chatAttachFile(c *ui.Context, t *theme.Tokens, m *Model, name string, a Cha
 	}
 	shown := textsafe.Line(a.Name, chatAttachNameMost)
 	ui.Row(c).Height(t.Chat.Attach).Shrink(0).MaxWidth(t.Chat.AttachName+t.Chat.Attach).
-		Padding(0, theme.Space(1), 0, theme.Space(1.5)).Gap(theme.Space(2)).AlignItems(ui.Center).
+		Padding(0, t.Space(1), 0, t.Space(1.5)).Gap(t.Space(2)).AlignItems(ui.Center).
 		Radius(t.Radius.Lg).Background(t.Color.Base).Border(1, border).Label(shown).Tooltip(shown).Children(func() {
-		ui.Box(c).Size(theme.Space(9), theme.Space(9)).Shrink(0).Radius(t.Radius.Md).Background(t.Color.Raised).
+		ui.Box(c).Size(t.Space(9), t.Space(9)).Shrink(0).Radius(t.Radius.Md).Background(t.Color.Raised).
 			Center().Children(func() {
 			icon(c, glyph, t.Icon.Medium, t.Color.TextMuted)
 		})
-		ui.Column(c).Shrink(1).MinWidth(0).Gap(theme.Space(0.5)).Children(func() {
+		ui.Column(c).Shrink(1).MinWidth(0).Gap(t.Space(0.5)).Children(func() {
 			text(c, shown, t.Type.Small, t.Color.Text).Shrink(1).MinWidth(0)
 			switch a.State {
 			case ChatAttachUploading:
@@ -141,7 +141,7 @@ func chatAttachRemove(c *ui.Context, t *theme.Tokens, m *Model, name string, a C
 	tx := locales.In(c.Locale())
 	var b ui.Element
 	if over {
-		d := t.Icon.Medium + theme.Space(1)
+		d := t.Icon.Medium + t.Space(1)
 		b = ui.ButtonBase(c).Size(d, d).Radius(t.Radius.Pill).Background(t.Color.Overlay).Border(1, t.Color.Border).
 			Center().Label(tx.ChatAttachRemove()).Tooltip(tx.ChatAttachRemove())
 		b.Children(func() { icon(c, icons.X, t.Icon.Small, t.Color.TextSecondary) })
@@ -171,7 +171,7 @@ func chatAttachDropLayer(c *ui.Context, t *theme.Tokens, m *Model, root ui.Eleme
 	}
 	*dropping = over || layer.FileDragOver()
 	layer.Children(func() {
-		ui.Row(c).Height(t.Height.Control).Padding(0, theme.Space(3)).Gap(theme.Space(2)).AlignItems(ui.Center).
+		ui.Row(c).Height(t.Height.Control).Padding(0, t.Space(3)).Gap(t.Space(2)).AlignItems(ui.Center).
 			Radius(t.Radius.Pill).Background(t.Color.Raised).Border(1, t.Color.Hairline).Shrink(1).MinWidth(0).
 			Children(func() {
 				icon(c, icons.Paperclip, t.Icon.Small, t.Color.TextSecondary)

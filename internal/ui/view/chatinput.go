@@ -53,16 +53,16 @@ const (
 func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane, name string, own, keyboard bool) float32 {
 	tx := locales.In(c.Locale())
 	dock := ui.Row(c.Key("chat-dock")).Shrink(0).Justify(ui.Center).
-		Padding(theme.Space(1), t.Chat.Inset, theme.Space(2.5), t.Chat.Inset)
+		Padding(t.Space(1), t.Chat.Inset, t.Space(2.5), t.Chat.Inset)
 	p.dockH = dock.Bounds().H
 	dock.Children(func() {
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).MaxWidth(chatWidth(c, t)).Children(func() {
 			// Keyed, as the lines above and under the box come and go: the box keeps what
 			// it holds and the keyboard in it.
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(1.5)).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(t.Space(1.5)).Children(func() {
 				chatStatus(c, t, m, p, name)
 				box := ui.Column(c.Key("chat-box")).Background(t.Color.Raised).Radius(t.Radius.Xl).
-					Padding(theme.Space(3), theme.Space(2), theme.Space(2), theme.Space(3.5)).Gap(theme.Space(1))
+					Padding(t.Space(3), t.Space(2), t.Space(2), t.Space(3.5)).Gap(t.Space(1))
 				border := t.Color.Border
 				if box.FocusWithin() {
 					border = t.Color.FocusRing
@@ -74,7 +74,7 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 					if p.Prompt.Open {
 						least = chatComposerLinesPrompt
 					}
-					in := ui.TextAreaBase(c, &p.Draft).Lines(least, chatComposerLinesMost).Margin(0, theme.Space(1.5), 0, 0).
+					in := ui.TextAreaBase(c, &p.Draft).Lines(least, chatComposerLinesMost).Margin(0, t.Space(1.5), 0, 0).
 						FontSize(t.Type.Reading.Size).LineHeight(t.Chat.Markdown.LineHeight).FocusRing(false).
 						Placeholder(chatPlaceholder(tx, m, p, name)).Label(tx.ChatComposer()).
 						ReadOnly(p.Sending)
@@ -110,7 +110,7 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 	})
 	if p.dockH <= 0 {
 		// Before its first frame: two lines, the bar under them and the line under the box.
-		p.dockH = t.Height.TabBar + theme.Space(26)
+		p.dockH = t.Height.TabBar + t.Space(26)
 	}
 	return p.dockH
 }
@@ -165,7 +165,7 @@ func chatToolbar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 	tx := locales.In(c.Locale())
 	st, _ := m.session(name)
 	stop := st.State == widget.SessionRunning && p.Send == ChatSendRunning
-	bar := ui.Row(c).Height(t.Height.Field).AlignItems(ui.Center).Gap(theme.Space(1.5))
+	bar := ui.Row(c).Height(t.Height.Field).AlignItems(ui.Center).Gap(t.Space(1.5))
 	// The button turns under the pointer as a turn begins or ends: a click meant for
 	// send, a moment late or doubled, would interrupt the turn it began. Each takes the
 	// pointer once it has been there as long as a prompt waits (§3.2 rule 8); Enter only
@@ -267,8 +267,8 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 	say := func(s string) {
 		text(c, s, t.Type.Small, t.Color.TextSecondary).FontFeatures(t.Type.Tabular...).Shrink(1).MinWidth(0)
 	}
-	ui.Row(c.Key("chat-status")).Height(t.Height.Compact).AlignItems(ui.Center).Gap(theme.Space(2)).
-		Padding(0, theme.Space(1), 0, theme.Space(3.5)).Children(func() {
+	ui.Row(c.Key("chat-status")).Height(t.Height.Compact).AlignItems(ui.Center).Gap(t.Space(2)).
+		Padding(0, t.Space(1), 0, t.Space(3.5)).Children(func() {
 		switch {
 		case waiting && !answer:
 			dot(c, 6, t.Color.AccentDot)
@@ -302,18 +302,18 @@ func chatWhere(c *ui.Context, t *theme.Tokens, p *ChatPane) {
 		return
 	}
 	tx := locales.In(c.Locale())
-	ui.Row(c.Key("chat-where")).Height(t.Height.Compact).AlignItems(ui.Center).Gap(theme.Space(4)).
-		Padding(0, theme.Space(1), 0, theme.Space(3.5)).Children(func() {
+	ui.Row(c.Key("chat-where")).Height(t.Height.Compact).AlignItems(ui.Center).Gap(t.Space(4)).
+		Padding(0, t.Space(1), 0, t.Space(3.5)).Children(func() {
 		if p.Dir != "" {
 			dir := tilde(p.Home, p.Dir)
-			ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Shrink(1).MinWidth(0).
+			ui.Row(c).Gap(t.Space(1.5)).AlignItems(ui.Center).Shrink(1).MinWidth(0).
 				Label(tx.ChatDir()).Tooltip(textsafe.MiddlePath(dir, 96)).Children(func() {
 				icon(c, icons.Folder, t.Icon.Small, t.Color.TextMuted).Shrink(0)
 				text(c, textsafe.MiddlePath(dir, chatDirMost), t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
 			})
 		}
 		if p.Branch != "" {
-			ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Shrink(0).Label(tx.ChatBranch()).Children(func() {
+			ui.Row(c).Gap(t.Space(1.5)).AlignItems(ui.Center).Shrink(0).Label(tx.ChatBranch()).Children(func() {
 				icon(c, icons.GitBranch, t.Icon.Small, t.Color.TextMuted)
 				text(c, textsafe.Line(p.Branch, chatBranchMost), t.Type.Small, t.Color.TextMuted)
 			})

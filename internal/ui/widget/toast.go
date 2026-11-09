@@ -35,13 +35,13 @@ func toast(c *ui.Context, t *theme.Tokens, ts ui.Toast) {
 	if ts.Type == ToastSecurity {
 		root = root.Border(1, t.Color.Danger)
 	}
-	root.Row().Padding(theme.Space(3)).Gap(theme.Space(3)).AlignItems(ui.Start).
+	root.Row().Padding(t.Space(3)).Gap(t.Space(3)).AlignItems(ui.Start).
 		Transition(t.Motion.Pop()).Children(func() {
 		ui.Box(c).Size(t.Height.Control, t.Height.Control).Radius(t.Radius.Md).
 			Background(level.Background).Center().TextColor(level.Icon).Children(func() {
 			icons.Icon(c, glyph, t.Icon.Medium)
 		})
-		ui.Column(c).Grow(1).Gap(theme.Space(.5)).Padding(theme.Space(1), 0, 0, 0).Children(func() {
+		ui.Column(c).Grow(1).Gap(t.Space(.5)).Padding(t.Space(1), 0, 0, 0).Children(func() {
 			ui.Text(c, ts.Title).FontSize(t.Type.BodyStrong.Size).FontWeight(t.Type.BodyStrong.Weight).
 				TextColor(t.Color.Text)
 			if ts.Description != "" {
@@ -49,7 +49,7 @@ func toast(c *ui.Context, t *theme.Tokens, ts ui.Toast) {
 					TextColor(t.Color.TextSecondary)
 			}
 			if ts.Action != "" {
-				ui.Row(c).Margin(theme.Space(2), 0, 0, 0).Children(func() {
+				ui.Row(c).Margin(t.Space(2), 0, 0, 0).Children(func() {
 					dressButton(c, p.ActionButton(), Secondary, ts.Action, opts{compact: true})
 				})
 			}

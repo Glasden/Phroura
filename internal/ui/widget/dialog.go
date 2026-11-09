@@ -40,7 +40,7 @@ func Dialog(c *ui.Context, open *bool, title string, fn func() ui.Element) ui.El
 	panel := ui.DialogBase(keyOverlay(c, *open, dialogKey{open: open}), open, func(backdrop, panel ui.Element) {
 		backdrop.Background(t.Color.Scrim).Transition(t.Motion.Fade())
 		t.Elevation.Pop.Apply(panel.Width(t.Layout.Dialog).MaxWidthPercent(90).Radius(t.Radius.Xl).
-			Background(t.Color.Overlay)).Padding(theme.Space(5)).Gap(theme.Space(3))
+			Background(t.Color.Overlay)).Padding(t.Space(5)).Gap(t.Space(3))
 		panel.Children(func() {
 			ui.Text(c, title).FontSize(t.Type.Heading.Size).FontWeight(t.Type.Heading.Weight).TextColor(t.Color.Text)
 			focus = fn()
@@ -64,7 +64,8 @@ func DialogText(c *ui.Context, text string) ui.Element {
 // DialogActions lays out a dialog's buttons at its bottom right, as fn
 // builds them: Cancel first, the main action last.
 func DialogActions(c *ui.Context, fn func()) ui.Element {
-	return ui.Row(c).Justify(ui.End).Gap(theme.Space(2)).Margin(theme.Space(2), 0, 0, 0).Children(fn)
+	t := theme.Of(c)
+	return ui.Row(c).Justify(ui.End).Gap(t.Space(2)).Margin(t.Space(2), 0, 0, 0).Children(fn)
 }
 
 // Confirm is what a confirmation dialog asks.

@@ -495,7 +495,7 @@ func (a *App) invalidatePermissionRoutes() {
 
 // syncPaneFont shares the terminal settings with geometry before an attach.
 func (a *App) syncPaneFont() {
-	f := terminalSettings(a.m.Settings).font()
+	f := terminalSettings(&a.m).font()
 	a.m.TermFont = view.TerminalFont{Family: f.Family, Size: f.Size, Weight: f.Weight, LineHeight: f.LineHeight}
 }
 

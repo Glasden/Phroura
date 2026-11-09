@@ -1,6 +1,7 @@
 package theme
 
 import (
+	"math"
 	"sync"
 
 	"github.com/egoist/mygo/plugins/terminal"
@@ -18,6 +19,11 @@ type Settings struct {
 	MonoFont string
 	// UIFontSize is the interface font size, 12–18; 0 is 13.
 	UIFontSize float32
+	// Scale sizes every length the tokens measure by it: type, spacing
+	// (Tokens.Space), icons, heights, radii. The Chat draws with tokens
+	// of its own scale, its zoom over the window's, as mygo zooms only
+	// the whole window (ADR-0029). 0 is 1.
+	Scale float32
 	// SystemAccent uses the Windows accent color in place of kiln red,
 	// when the desktop has one.
 	SystemAccent bool
@@ -35,6 +41,10 @@ type Settings struct {
 type Tokens struct {
 	Dark         bool
 	HighContrast bool
+	// Scale is Settings.Scale, 1 for none: what Space multiplies by.
+	Scale float32
+	// key is what they were resolved from, for Derive.
+	key key
 
 	Color     Colors
 	Terminal  Terminal
@@ -81,6 +91,7 @@ type key struct {
 	accent                      ui.Color // Transparent for kiln red
 	uiFont, monoFont            string
 	uiFontSize                  float32
+	scale                       float32
 }
 
 func keyOf(dark bool, p ui.Preferences, s Settings) key {
@@ -93,7 +104,9 @@ func keyOf(dark bool, p ui.Preferences, s Settings) key {
 		uiFont:       s.UIFont,
 		monoFont:     s.MonoFont,
 		uiFontSize:   s.UIFontSize,
+		scale:        s.Scale,
 	}
+	k.scale = roundScale(k.scale)
 	if !(k.textScale > 0) {
 		k.textScale = 1
 	}
@@ -106,6 +119,15 @@ func keyOf(dark bool, p ui.Preferences, s Settings) key {
 		k.accent.A = 255
 	}
 	return k
+}
+
+// roundScale is s as the tokens take it: between .25 and 5, 1 for none, and rounded,
+// as it is a quotient of zooms and equal scales should share their tokens.
+func roundScale(s float32) float32 {
+	if !(s > 0) || math.IsInf(float64(s), 0) {
+		return 1
+	}
+	return float32(math.Round(float64(max(.25, min(s, 5)))*1000) / 1000)
 }
 
 // build resolves the tokens of a key.
@@ -121,19 +143,23 @@ func build(k key) *Tokens {
 	}
 	c = c.withAccent(k.dark, accent)
 
+	sc := k.scale
 	t := &Tokens{
 		Dark:         k.dark,
 		HighContrast: k.highContrast,
+		Scale:        sc,
+		key:          k,
 		Color:        c,
 		Font: Fonts{
 			UI:   fontList(k.uiFont, SansFamily, sansFallbacks),
 			Mono: fontList(k.monoFont, MonoFamily, monoFallbacks),
 		},
-		Type:      typeScale(k.uiFontSize * k.textScale),
-		Radius:    radii(),
-		Height:    heights(),
-		Layout:    layout(),
-		Icon:      Icons{Small: 13, Medium: 16, Large: 20, Stroke: 1.5},
+		Type:   typeScale(k.uiFontSize * k.textScale).scaled(sc),
+		Radius: radii().scaled(sc),
+		Height: heights().scaled(sc),
+		Layout: layout().scaled(sc),
+		// Stroke is in the icons' own 24-unit grid: it scales with them.
+		Icon:      Icons{Small: 13 * sc, Medium: 16 * sc, Large: 20 * sc, Stroke: 1.5},
 		Opacity:   Opacities{Disabled: .5, Dim: .6},
 		Focus:     Focus{Width: 2, Offset: 1},
 		Elevation: elevations(k.dark),
@@ -148,8 +174,18 @@ func build(k key) *Tokens {
 	}
 	t.Code = code(c, tc)
 	components(t)
-	t.UI = uiTheme(t, k.uiFontSize*k.textScale)
+	t.UI = uiTheme(t, k.uiFontSize*k.textScale*sc)
 	return t
+}
+
+// Space returns n units of Spacing at the tokens' scale: Space(n) for the
+// window's own, scaled for the Chat's (ADR-0029). What may draw in the Chat
+// spaces with this, never the package's Space.
+func (t *Tokens) Space(n float32) float32 {
+	if t.Scale > 0 {
+		return Space(n) * t.Scale
+	}
+	return Space(n)
 }
 
 // uiTheme maps the tokens onto mygo's flat theme, for the built-in
@@ -182,7 +218,7 @@ func uiTheme(t *Tokens, fontSize float32) ui.Theme {
 		Scrollbar:      c.Scrollbar,
 		ScrollbarWidth: 8,
 		Radius:         t.Radius.Md,
-		Spacing:        Spacing,
+		Spacing:        t.Space(1),
 		FontSize:       fontSize,
 		Font:           t.Font.UI,
 	}
@@ -208,7 +244,26 @@ var cache struct {
 // preview settings (the font preview of §11.1) are resolved here too and
 // set with ui.Themed(c, &tok.UI); Of then finds them inside it.
 func Resolve(dark bool, p ui.Preferences, s Settings) *Tokens {
-	k := keyOf(dark, p, s)
+	return resolve(keyOf(dark, p, s))
+}
+
+// Derive returns the tokens of t's mode, preferences and settings, but for the
+// interface font uiFont ("" keeps t's) and Settings.Scale scale: the Chat's, of its
+// own font and zoom (ADR-0029). Equal arguments return the same pointer.
+func (t *Tokens) Derive(uiFont string, scale float32) *Tokens {
+	k := t.key
+	if k == (key{}) {
+		k = keyOf(t.Dark, ui.Preferences{TextScale: 1}, Settings{})
+	}
+	if uiFont != "" {
+		k.uiFont = uiFont
+	}
+	k.scale = roundScale(scale)
+	return resolve(k)
+}
+
+// resolve returns the tokens of k, from the cache when they are there.
+func resolve(k key) *Tokens {
 	cache.Lock()
 	defer cache.Unlock()
 	if cache.entries == nil {

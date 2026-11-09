@@ -30,8 +30,9 @@ const (
 	CloseToTray
 )
 
-// ZoomSteps are the zooms of the whole window, in percent, as Ctrl+= and Ctrl+-
-// step through them and the Appearance group offers them (ADR-0026).
+// ZoomSteps are the zooms, in percent, as Ctrl+= and Ctrl+- step through them and the
+// Appearance group offers them (ADR-0026), the interface's, the terminal's and the
+// Chat's alike (ADR-0029).
 var ZoomSteps = []int{67, 75, 80, 90, 100, 110, 125, 150, 175, 200}
 
 // DefaultZoom is the window at its size.
@@ -58,7 +59,31 @@ func ZoomBy(z, steps int) int {
 	return ZoomSteps[max(0, min(i, len(ZoomSteps)-1))]
 }
 
-// zoomShown is the zoom the window shows, in percent: the one set, as far as the
+// ZoomArea is what a zoom key or gesture zooms, each on its own (ADR-0029).
+type ZoomArea int
+
+const (
+	// ZoomUI is the interface: the whole window, as a browser zooms a page.
+	ZoomUI ZoomArea = iota
+	// ZoomTerminal is the terminals' text: their font size, the window's zoom
+	// taken back out of it.
+	ZoomTerminal
+	// ZoomChat is the Chat, drawn with tokens of its own scale.
+	ZoomChat
+)
+
+// zoom is the setting of area a's zoom.
+func (s *Settings) zoom(a ZoomArea) *int {
+	switch a {
+	case ZoomTerminal:
+		return &s.TerminalZoom
+	case ZoomChat:
+		return &s.ChatZoom
+	}
+	return &s.Zoom
+}
+
+// zoomShown is the zoom the window shows, in percent: the interface's, as far as the
 // window holds its content at Layout.MinWindow, for the layout not to break. A
 // window grown again shows more of it.
 func (m *Model) zoomShown() int {
@@ -69,34 +94,97 @@ func (m *Model) zoomShown() int {
 	return z
 }
 
-// ZoomWindow zooms the whole window steps of ZoomSteps from what it shows, or back
-// to its size, as a key asks, and says to what in a toast: no further in than the
-// window holds. The terminal's zoom gestures come here too (ADR-0026): its font
-// size is a setting. UI thread.
-func (m *Model) ZoomWindow(steps int, reset bool) {
-	m.Settings.Zoom = ZoomBy(m.zoomShown(), steps)
-	if reset {
-		m.Settings.Zoom = DefaultZoom
+// zoomScale is how much larger area a shows than the window's zoom makes it: its
+// own zoom over the window's, which zooms everything (ADR-0029).
+func (m *Model) zoomScale(a ZoomArea) float32 {
+	if a == ZoomUI {
+		return 1
 	}
-	m.Settings.Zoom = m.zoomShown()
-	m.Notices = append(m.Notices, Notice{Text: NoticeZoom, Count: m.Settings.Zoom})
+	return float32(ZoomOf(*m.Settings.zoom(a))) / float32(m.zoomShown())
 }
 
-// windowZoomKey is a fixed zoom key of the window's (§9.17): steps steps, 0 to its size.
-type windowZoomKey struct {
+// TerminalScale is what the terminals' font size is multiplied by: their zoom over
+// the window's, so that they show as large as their own zoom says whatever the
+// window's (ADR-0029). UI thread, after the frame's Window.
+func (m *Model) TerminalScale() float32 { return m.zoomScale(ZoomTerminal) }
+
+// Zoom zooms area a steps of ZoomSteps from what it shows, or back to its size, as a
+// key or a gesture asks, and says to what in a toast: the interface no further in
+// than the window holds. UI thread.
+func (m *Model) Zoom(a ZoomArea, steps int, reset bool) {
+	v := m.Settings.zoom(a)
+	from := ZoomOf(*v)
+	if a == ZoomUI {
+		from = m.zoomShown()
+	}
+	*v = ZoomBy(from, steps)
+	if reset {
+		*v = DefaultZoom
+	}
+	if a == ZoomUI {
+		*v = m.zoomShown()
+	}
+	m.Notices = append(m.Notices, Notice{Text: NoticeZoom, Count: *v, Area: a})
+}
+
+// zoomPinch is how far a pinch zooms for a step of ZoomSteps, and zoomPinchGap the
+// pause that ends one.
+const (
+	zoomPinch    = 1.15
+	zoomPinchGap = 500 * time.Millisecond
+)
+
+// zoomGesture is the input handler of area a's zoom gestures (ADR-0029): the wheel's
+// notches with Ctrl held, a step each, and a pinch, which Windows sends for a
+// touchpad's scrolling with Ctrl held. What it leaves goes on as it would.
+func (m *Model) zoomGesture(a ZoomArea) func(ui.InputEvent) bool {
+	return func(ev ui.InputEvent) bool {
+		switch {
+		case ev.Kind == ui.InputScroll && ev.Mods&ui.Ctrl != 0 && !ev.Precise:
+			if ev.DY < 0 {
+				m.Zoom(a, 1, false)
+			} else if ev.DY > 0 {
+				m.Zoom(a, -1, false)
+			}
+			return true
+		case ev.Kind == ui.InputZoom && ev.Scale > 0:
+			// A pinch goes on from where the last left off, of the same area and
+			// a moment ago; another starts over.
+			if m.pinch <= 0 || m.pinchArea != a || ev.Time.Sub(m.pinchAt) > zoomPinchGap {
+				m.pinch = 1
+			}
+			m.pinchArea, m.pinchAt = a, ev.Time
+			m.pinch *= ev.Scale
+			for m.pinch >= zoomPinch {
+				m.pinch /= zoomPinch
+				m.Zoom(a, 1, false)
+			}
+			for m.pinch <= 1/zoomPinch {
+				m.pinch *= zoomPinch
+				m.Zoom(a, -1, false)
+			}
+			return true
+		}
+		return false
+	}
+}
+
+// fixedZoomKey is a fixed zoom key (§9.17): steps steps, 0 to its size.
+type fixedZoomKey struct {
 	key   KeyCombo
 	steps int
 }
 
-// zoomKeys are the window's zoom keys: Ctrl++ is Ctrl+Shift+= on most layouts.
-var zoomKeys = []windowZoomKey{
+// zoomKeys are the zoom keys, zooming where the keyboard is (ADR-0029): Ctrl++ is
+// Ctrl+Shift+= on most layouts.
+var zoomKeys = []fixedZoomKey{
 	{KeyCombo{ui.Ctrl, ui.KeyEqual}, 1}, {KeyCombo{ui.Ctrl | ui.Shift, ui.KeyEqual}, 1},
 	{KeyCombo{ui.Ctrl, ui.KeyMinus}, -1}, {KeyCombo{ui.Ctrl, ui.Key0}, 0},
 }
 
-// zooms says that k is one of the window's zoom keys, which no action can take.
+// zooms says that k is one of the zoom keys, which no action can take.
 func (k KeyCombo) zooms() bool {
-	return slices.ContainsFunc(zoomKeys, func(z windowZoomKey) bool { return z.key == k })
+	return slices.ContainsFunc(zoomKeys, func(z fixedZoomKey) bool { return z.key == k })
 }
 
 // DefaultIgnoredPorts are always ignored (§9.11.6): infrastructure

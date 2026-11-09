@@ -984,18 +984,104 @@ func (msgs Messages) SettingsZoom() string {
 	return Catalog.Format(msgs.locale, "settingsZoom", nil)
 }
 
-// SettingsZoomNote says "The whole window grows and shrinks together, and Ctrl+= and Ctrl+- change it anywhere. A window too small for it show…"
+// SettingsZoomNote says "The interface, the terminal and the Chat zoom each on its own. Ctrl+= and Ctrl+- zoom where the keyboard is, Ctrl and…"
 // in the language the app shows.
 //
-// Settings, Appearance: under Zoom.
+// Settings, Appearance: under Zoom, its three choices (ADR-0029).
 func SettingsZoomNote() string { return In(i18n.Locale()).SettingsZoomNote() }
 
-// SettingsZoomNote says "The whole window grows and shrinks together, and Ctrl+= and Ctrl+- change it anywhere. A window too small for it show…"
+// SettingsZoomNote says "The interface, the terminal and the Chat zoom each on its own. Ctrl+= and Ctrl+- zoom where the keyboard is, Ctrl and…"
 // in the language of msgs.
 //
-// Settings, Appearance: under Zoom.
+// Settings, Appearance: under Zoom, its three choices (ADR-0029).
 func (msgs Messages) SettingsZoomNote() string {
 	return Catalog.Format(msgs.locale, "settingsZoomNote", nil)
+}
+
+// SettingsZoomUI says "Interface"
+// in the language the app shows.
+//
+// Settings, Appearance, Zoom: label of the interface's zoom, the whole
+// window's.
+func SettingsZoomUI() string { return In(i18n.Locale()).SettingsZoomUI() }
+
+// SettingsZoomUI says "Interface"
+// in the language of msgs.
+//
+// Settings, Appearance, Zoom: label of the interface's zoom, the whole
+// window's.
+func (msgs Messages) SettingsZoomUI() string {
+	return Catalog.Format(msgs.locale, "settingsZoomUI", nil)
+}
+
+// SettingsZoomTerminal says "Terminal"
+// in the language the app shows.
+//
+// Settings, Appearance, Zoom: label of the terminal's zoom.
+func SettingsZoomTerminal() string { return In(i18n.Locale()).SettingsZoomTerminal() }
+
+// SettingsZoomTerminal says "Terminal"
+// in the language of msgs.
+//
+// Settings, Appearance, Zoom: label of the terminal's zoom.
+func (msgs Messages) SettingsZoomTerminal() string {
+	return Catalog.Format(msgs.locale, "settingsZoomTerminal", nil)
+}
+
+// SettingsZoomChat says "Chat"
+// in the language the app shows.
+//
+// Settings, Appearance, Zoom: label of the Chat view's zoom.
+func SettingsZoomChat() string { return In(i18n.Locale()).SettingsZoomChat() }
+
+// SettingsZoomChat says "Chat"
+// in the language of msgs.
+//
+// Settings, Appearance, Zoom: label of the Chat view's zoom.
+func (msgs Messages) SettingsZoomChat() string {
+	return Catalog.Format(msgs.locale, "settingsZoomChat", nil)
+}
+
+// SettingsUIZoom says "Interface zoom"
+// in the language the app shows.
+//
+// Settings, Appearance: accessible name of the interface's zoom.
+func SettingsUIZoom() string { return In(i18n.Locale()).SettingsUIZoom() }
+
+// SettingsUIZoom says "Interface zoom"
+// in the language of msgs.
+//
+// Settings, Appearance: accessible name of the interface's zoom.
+func (msgs Messages) SettingsUIZoom() string {
+	return Catalog.Format(msgs.locale, "settingsUIZoom", nil)
+}
+
+// SettingsTerminalZoom says "Terminal zoom"
+// in the language the app shows.
+//
+// Settings, Appearance: accessible name of the terminal's zoom.
+func SettingsTerminalZoom() string { return In(i18n.Locale()).SettingsTerminalZoom() }
+
+// SettingsTerminalZoom says "Terminal zoom"
+// in the language of msgs.
+//
+// Settings, Appearance: accessible name of the terminal's zoom.
+func (msgs Messages) SettingsTerminalZoom() string {
+	return Catalog.Format(msgs.locale, "settingsTerminalZoom", nil)
+}
+
+// SettingsChatZoom says "Chat zoom"
+// in the language the app shows.
+//
+// Settings, Appearance: accessible name of the Chat view's zoom.
+func SettingsChatZoom() string { return In(i18n.Locale()).SettingsChatZoom() }
+
+// SettingsChatZoom says "Chat zoom"
+// in the language of msgs.
+//
+// Settings, Appearance: accessible name of the Chat view's zoom.
+func (msgs Messages) SettingsChatZoom() string {
+	return Catalog.Format(msgs.locale, "settingsChatZoom", nil)
 }
 
 // TabClose says "Close tab"
@@ -6294,6 +6380,54 @@ func (msgs Messages) SettingsMonoFontSize() string {
 	return Catalog.Format(msgs.locale, "settingsMonoFontSize", nil)
 }
 
+// SettingsChatFont says "Chat font"
+// in the language the app shows.
+//
+// Settings › Appearance and fonts: heading of the Chat view's font
+// (ADR-0029).
+func SettingsChatFont() string { return In(i18n.Locale()).SettingsChatFont() }
+
+// SettingsChatFont says "Chat font"
+// in the language of msgs.
+//
+// Settings › Appearance and fonts: heading of the Chat view's font
+// (ADR-0029).
+func (msgs Messages) SettingsChatFont() string {
+	return Catalog.Format(msgs.locale, "settingsChatFont", nil)
+}
+
+// SettingsChatFontNote says "Replies, your messages and the box take it; code, paths and commands take the terminal font."
+// in the language the app shows.
+//
+// Settings: note under the Chat font's sample.
+func SettingsChatFontNote() string { return In(i18n.Locale()).SettingsChatFontNote() }
+
+// SettingsChatFontNote says "Replies, your messages and the box take it; code, paths and commands take the terminal font."
+// in the language of msgs.
+//
+// Settings: note under the Chat font's sample.
+func (msgs Messages) SettingsChatFontNote() string {
+	return Catalog.Format(msgs.locale, "settingsChatFontNote", nil)
+}
+
+// SettingsChatSample says "Without `GATEWAY_STATE_PATH` it falls back to `var/state.sqlite`, a **relative path**: from where `go test ./...` runs."
+// in the language the app shows.
+//
+// Settings: the Chat font's sample, Markdown as a reply shows it, mixing
+// words with inline code. Keep the backticks, the code inside them and the
+// asterisks.
+func SettingsChatSample() string { return In(i18n.Locale()).SettingsChatSample() }
+
+// SettingsChatSample says "Without `GATEWAY_STATE_PATH` it falls back to `var/state.sqlite`, a **relative path**: from where `go test ./...` runs."
+// in the language of msgs.
+//
+// Settings: the Chat font's sample, Markdown as a reply shows it, mixing
+// words with inline code. Keep the backticks, the code inside them and the
+// asterisks.
+func (msgs Messages) SettingsChatSample() string {
+	return Catalog.Format(msgs.locale, "settingsChatSample", nil)
+}
+
 // SettingsLineHeight says "Line height"
 // in the language the app shows.
 //
@@ -6996,6 +7130,22 @@ func FontBuiltIn(name string) string { return In(i18n.Locale()).FontBuiltIn(name
 // Font pickers: a font Phroura embeds. name is the font's name.
 func (msgs Messages) FontBuiltIn(name string) string {
 	return Catalog.Format(msgs.locale, "fontBuiltIn", map[string]any{"name": name})
+}
+
+// FontSameAsUI says "Same as the interface"
+// in the language the app shows.
+//
+// Font pickers: the Chat font's first choice, which follows the interface
+// font.
+func FontSameAsUI() string { return In(i18n.Locale()).FontSameAsUI() }
+
+// FontSameAsUI says "Same as the interface"
+// in the language of msgs.
+//
+// Font pickers: the Chat font's first choice, which follows the interface
+// font.
+func (msgs Messages) FontSameAsUI() string {
+	return Catalog.Format(msgs.locale, "fontSameAsUI", nil)
 }
 
 // ConnIdle says "Not connected"
@@ -13698,18 +13848,48 @@ func (msgs Messages) NoticeChatAttachMost(count int) string {
 	return Catalog.Format(msgs.locale, "noticeChatAttachMost", map[string]any{"count": count})
 }
 
-// NoticeZoom says "{percent, plural, one {Zoom #%} other {Zoom #%}}"
+// NoticeZoom says "{percent, plural, one {Interface zoom #%} other {Interface zoom #%}}"
 // in the language the app shows.
 //
-// Toast, briefly: the whole window zoomed to percent by Ctrl+= or Ctrl+-.
+// Toast, briefly: the interface, the whole window, zoomed to percent by
+// Ctrl+=, Ctrl+- or Ctrl and the wheel.
 func NoticeZoom(percent int) string { return In(i18n.Locale()).NoticeZoom(percent) }
 
-// NoticeZoom says "{percent, plural, one {Zoom #%} other {Zoom #%}}"
+// NoticeZoom says "{percent, plural, one {Interface zoom #%} other {Interface zoom #%}}"
 // in the language of msgs.
 //
-// Toast, briefly: the whole window zoomed to percent by Ctrl+= or Ctrl+-.
+// Toast, briefly: the interface, the whole window, zoomed to percent by
+// Ctrl+=, Ctrl+- or Ctrl and the wheel.
 func (msgs Messages) NoticeZoom(percent int) string {
 	return Catalog.Format(msgs.locale, "noticeZoom", map[string]any{"percent": percent})
+}
+
+// NoticeZoomTerminal says "{percent, plural, one {Terminal zoom #%} other {Terminal zoom #%}}"
+// in the language the app shows.
+//
+// Toast, briefly: the terminal zoomed to percent.
+func NoticeZoomTerminal(percent int) string { return In(i18n.Locale()).NoticeZoomTerminal(percent) }
+
+// NoticeZoomTerminal says "{percent, plural, one {Terminal zoom #%} other {Terminal zoom #%}}"
+// in the language of msgs.
+//
+// Toast, briefly: the terminal zoomed to percent.
+func (msgs Messages) NoticeZoomTerminal(percent int) string {
+	return Catalog.Format(msgs.locale, "noticeZoomTerminal", map[string]any{"percent": percent})
+}
+
+// NoticeZoomChat says "{percent, plural, one {Chat zoom #%} other {Chat zoom #%}}"
+// in the language the app shows.
+//
+// Toast, briefly: the Chat view zoomed to percent.
+func NoticeZoomChat(percent int) string { return In(i18n.Locale()).NoticeZoomChat(percent) }
+
+// NoticeZoomChat says "{percent, plural, one {Chat zoom #%} other {Chat zoom #%}}"
+// in the language of msgs.
+//
+// Toast, briefly: the Chat view zoomed to percent.
+func (msgs Messages) NoticeZoomChat(percent int) string {
+	return Catalog.Format(msgs.locale, "noticeZoomChat", map[string]any{"percent": percent})
 }
 
 // SettingsSubagents says "Sub-agents"
