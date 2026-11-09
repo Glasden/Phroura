@@ -10,11 +10,23 @@ set -euo pipefail
 out="${1:?usage: ghostty-dll.sh <dir>}"
 mkdir -p "$out"
 
+python=python3
+python_check='import sys; sys.exit(sys.version_info[0] != 3)'
+if ! "$python" -c "$python_check" >/dev/null 2>&1; then
+	python=python
+	if ! "$python" -c "$python_check" >/dev/null 2>&1; then
+		echo "ghostty-vt.dll: Python 3 is required (python3 or python)" >&2
+		exit 1
+	fi
+fi
+
 plugin="$(go list -m -f '{{.Dir}}' github.com/egoist/mygo)/plugins/terminal/mygo-plugin.json"
-read -r url sum < <(python3 -c '
+# Bash supplies the newline so native Windows Python cannot append CRLF.
+metadata=$("$python" -c '
 import json, sys
 f = json.load(open(sys.argv[1]))["libraries"][0]["files"]["windows-amd64"]
-print(f["url"], f["sha256"])' "$plugin")
+print(f["url"], f["sha256"], end="")' "$plugin")
+read -r url sum <<< "$metadata"
 dll="$out/ghostty-vt.dll"
 if ! echo "$sum  $dll" | sha256sum -c --status 2>/dev/null; then
 	curl -fsSL -o "$dll.tmp" "$url"
