@@ -237,7 +237,7 @@ func TestChatTakesTheKeyboardWhenChosen(t *testing.T) {
 	}
 }
 
-func TestCodexChatSendsText(t *testing.T) {
+func TestCodexChatSendsTextAndAttachments(t *testing.T) {
 	tx := locales.In("en")
 	tt, m, actions := chatRun(t, func(m *Model) {
 		chatIdle(m)
@@ -267,7 +267,7 @@ func TestCodexChatSendsText(t *testing.T) {
 			t.Errorf("no %q in %q", want, tt.Texts())
 		}
 	}
-	for _, control := range []string{tx.ChatInterrupt(), tx.ChatAttach(), tx.ChatPrompt(), tx.ChatModelPicker()} {
+	for _, control := range []string{tx.ChatInterrupt(), tx.ChatPrompt(), tx.ChatModelPicker()} {
 		if _, ok := tt.Find(control); ok {
 			t.Errorf("Codex Chat shows %q", control)
 		}
@@ -275,22 +275,41 @@ func TestCodexChatSendsText(t *testing.T) {
 	if !tt.Focused(tx.ChatComposer()) {
 		t.Fatal("the composer has no keyboard focus")
 	}
+	if err := tt.Click(tx.ChatAttach()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := chatActed(actions, DoChatAttach); len(got) != 1 || got[0].Session != m.Shown {
+		t.Fatalf("chooser: %+v", got)
+	}
 	p := m.Chats[m.Shown]
 	tt.SetClipboard("check the build")
 	tt.Command("paste")
 	tt.Frame()
+	if p.Draft != "check the build" || len(chatActed(actions, DoChatAttachPaste)) != 0 {
+		t.Fatalf("text paste: draft %q, actions %+v", p.Draft, *actions)
+	}
 	tt.SetClipboard("")
 	tt.Command("paste")
+	tt.Frame()
+	if got := chatActed(actions, DoChatAttachPaste); len(got) != 1 || got[0].Session != m.Shown {
+		t.Fatalf("attachment paste: %+v", got)
+	}
 	r, ok := tt.Find(tx.ChatList())
 	if !ok {
 		t.Fatal("no list")
 	}
-	tt.DropFiles(r.X+r.W/2, r.Y+r.H/2, `C:\test.txt`)
+	const dropped = `C:\test folder\notes.txt`
+	if !tt.DropFiles(r.X+r.W/2, r.Y+r.H/2, dropped) {
+		t.Fatal("nothing took the file")
+	}
 	tt.Frame()
-	for _, kind := range []ActionKind{DoChatAttachPaste, DoChatAttachFiles, DoUploadFiles} {
-		if got := chatActed(actions, kind); len(got) != 0 {
-			t.Errorf("Codex Chat attached a file: %+v", got)
-		}
+	if got := chatActed(actions, DoChatAttachFiles); len(got) != 1 || got[0].Session != m.Shown ||
+		got[0].Files == nil || !slices.Equal(*got[0].Files, []string{dropped}) {
+		t.Fatalf("attachment drop: %+v", got)
+	}
+	if len(chatActed(actions, DoUploadFiles)) != 0 {
+		t.Fatal("the terminal's upload took the drop too")
 	}
 	m.Groups[0].Sessions[0].State = widget.SessionRunning
 	p.Send = ChatSendRunning
@@ -346,6 +365,27 @@ func TestCodexChatSendsText(t *testing.T) {
 	tt.Frame()
 	if got := chatActed(actions, DoChatSend); len(got) != 1 || got[0].Name != "check the build" || got[0].Session != m.Shown {
 		t.Fatalf("idle: sends %+v", got)
+	}
+
+	p.Draft = ""
+	p.Attachments = []ChatAttachment{{ID: 1, Name: "shot.png", Size: 10, Done: 10, State: ChatAttachReady, Image: true, Thumb: chatFixtureShot(t, 2)}}
+	tt.Frame()
+	if _, ok := tt.Find("shot.png"); !ok {
+		t.Fatal("no image attachment card")
+	}
+	if os.Getenv("PHROURA_SHOTS") != "" {
+		tt.SetLocale("zh-Hans")
+		tt.Frame()
+		uitest.Save(t, tt, "codex-chat-attachment")
+		tt.SetLocale("en")
+		tt.Frame()
+	}
+	if err := tt.Click(tx.ChatSend()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := chatActed(actions, DoChatSend); len(got) != 2 || got[1].Name != "" || got[1].Session != m.Shown {
+		t.Fatalf("image-only: sends %+v", got)
 	}
 }
 

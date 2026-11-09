@@ -32,6 +32,32 @@ func (s *server) codexReplyWritten(home, marker string) {
 	})
 }
 
+// connectCodexChat opens the Chat of an already-running real Codex fixture.
+func (r *rig) connectCodexChat(seed string) (*terminal, string) {
+	r.t.Helper()
+	r.quietRight()
+	w := r.connect(session)
+	home := r.srv.startCodexChatFixture(session)
+	w.Close()
+	r.writeSettings(map[string]any{
+		"version": 1,
+		"preview": map[string]any{"autoBrowse": false, "autoChanges": false},
+		"agents":  map[string]any{"codex": map[string]any{"roots": []string{home}}},
+	})
+	w = r.connect(session)
+
+	// Prime the new desktop connection with hooks from the already-running TUI.
+	target := paneTarget(session)
+	r.srv.must("tmux send-keys -t " + target + " -l " + shellQuote(codexEchoPrompt(seed)))
+	time.Sleep(codexTypedGap)
+	r.srv.must("tmux send-keys -t " + target + " Enter")
+	r.srv.codexReplyWritten(home, seed)
+	chat := drive.ByLabel(tx.ChatViewChat())
+	w.Shown("the Codex Chat choice", chat)
+	w.Click(chat)
+	return w, home
+}
+
 // TestCodexChatReconnect exercises the Windows Chat and the same Codex TUI across a
 // dropped SSH connection. Codex speaks to an isolated loopback mock and writes its
 // own rollout, including the turns made while the Chat is showing or disconnected.
@@ -125,17 +151,8 @@ func TestCodexChatReconnect(t *testing.T) {
 // that an idle model menu and a tool question in the same TUI take no keys from Chat.
 func TestCodexChatSend(t *testing.T) {
 	r := newRig(t)
-	r.quietRight()
-	w := r.connect(session)
+	w, home := r.connectCodexChat("codex-e2e-send-seed")
 	srv := r.srv
-	home := srv.startCodexChatFixture(session)
-	w.Close()
-	r.writeSettings(map[string]any{
-		"version": 1,
-		"preview": map[string]any{"autoBrowse": false, "autoChanges": false},
-		"agents":  map[string]any{"codex": map[string]any{"roots": []string{home}}},
-	})
-	w = r.connect(session)
 
 	target := paneTarget(session)
 	screen := func() string { return srv.must("tmux capture-pane -p -J -t " + target) }
@@ -193,14 +210,6 @@ func TestCodexChatSend(t *testing.T) {
 		}
 	}
 
-	const seed = "codex-e2e-send-seed"
-	// Prime the new desktop connection with hooks from the already-running TUI.
-	srv.must("tmux send-keys -t " + target + " -l " + shellQuote(codexEchoPrompt(seed)))
-	time.Sleep(codexTypedGap)
-	srv.must("tmux send-keys -t " + target + " Enter")
-	srv.codexReplyWritten(home, seed)
-	w.Shown("the Codex Chat choice", chat)
-	w.Click(chat)
 	w.FocusOn("the composer", func(n drive.Node) bool { return n.Label == tx.ChatComposer() })
 
 	// The file exists so a bare final @README would open Codex's mention picker.

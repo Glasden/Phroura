@@ -145,6 +145,7 @@ var Agents = []AgentSpec{
 		Kind:                   AgentCodex,
 		Chat:                   true,
 		ChatSend:               true,
+		ChatAttachments:        true,
 		ChatTerminalPrefixes:   "/!",
 		ChatCompletionPrefixes: "@$",
 		Hooks:                  true,

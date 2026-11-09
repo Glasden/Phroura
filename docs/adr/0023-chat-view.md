@@ -32,7 +32,7 @@ ADR-0016 列了按键注入的两个风险，Chat 的发送都要面对：批准
 
 - 每个窗格组成员各自切换，和 ADR-0017 的显示模式正交，随布局存盘。默认终端，终端永远一步可回。
 - 只在 tmux 模式下、agent 的适配器支持、hook 已经报来 `transcriptPath` 时有入口。别的情况照旧只有终端。
-- 第一个 agent 是 Claude Code，然后是 Codex。读取、发送、中断、附件、提示框定位和模型选择分别声明能力。Codex 已接读取和纯文本发送，采样见 [S16](../../spikes/16-codex-chat/README.md)。审批和提问在终端操作，提示框裁剪另行验证。
+- 第一个 agent 是 Claude Code，然后是 Codex。读取、发送、中断、附件、提示框定位和模型选择分别声明能力。Codex 已接读取、文字和附件发送，采样见 [S16](../../spikes/16-codex-chat/README.md)。审批和提问在终端操作，提示框裁剪另行验证。
 
 **serve 解析 transcript，按位置推送。** 新增通道 B 的订阅，字段落地时先写进 protocol §6。
 

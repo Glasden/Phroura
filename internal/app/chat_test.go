@@ -340,7 +340,7 @@ func TestChatNeedsAKnownAgentAndAValidRecord(t *testing.T) {
 	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
 }
 
-func TestCodexChatSubscribesAndSendsOnlyText(t *testing.T) {
+func TestCodexChatSubscribesAndSends(t *testing.T) {
 	h := chatApp(t)
 	st := chatHook("one", proto.StateIdle, codexChatRecord)
 	st.Params.Agent.Kind = proto.AgentCodex
@@ -401,12 +401,9 @@ func TestCodexChatSubscribesAndSendsOnlyText(t *testing.T) {
 		h.a.AfterFrame()
 		h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: "hello"})
 		h.a.do(view.Action{Kind: view.DoChatInterrupt, Session: "one"})
-		for _, action := range []view.ActionKind{view.DoChatAttach, view.DoChatAttachFiles, view.DoChatAttachPaste} {
-			h.a.do(view.Action{Kind: action, Session: "one"})
-		}
 		cs := h.a.chats["one"]
-		if cs.prompt.on || cs.send.busy || cs.attach.preparing || len(cs.attach.pending) != 0 {
-			t.Fatalf("%s: enabled input (send %v, prompt %v, attachment %+v)", state, pane.Send, cs.prompt.on, cs.attach)
+		if cs.prompt.on || cs.send.busy {
+			t.Fatalf("%s: enabled input (send %v, prompt %v)", state, pane.Send, cs.prompt.on)
 		}
 	}
 	h.p.drain()
@@ -435,8 +432,20 @@ func TestCodexChatSubscribesAndSendsOnlyText(t *testing.T) {
 	h.f.answerReady(proto.ChatReadyResult{Ready: true}, nil)
 	h.send(t, pane, "hello\nworld")
 	h.enter(t)
-	until(t, h.p.drain, func() bool { return term.input() == "\x1b[200~hello\nworld\x1b[201~\r" })
-	if got := h.f.readyChecks(); len(got) != 2 || got[1] != (proto.ChatReadyParams{Session: "one", Agent: proto.AgentCodex}) {
+	sent := bracketed("hello\nworld") + "\r"
+	until(t, h.p.drain, func() bool { return term.input() == sent })
+
+	chatReadyAttachments(h, "/uploads/codex shot.png")
+	h.send(t, pane, "")
+	sent += bracketed("'/uploads/codex shot.png' ")
+	until(t, h.p.drain, func() bool { return term.input() == sent })
+	if !pane.Sending || pane.Sent != 2 || len(pane.Attachments) != 0 {
+		t.Fatalf("image-only send: sending %v, sent %d, attachments %+v", pane.Sending, pane.Sent, pane.Attachments)
+	}
+	h.enter(t)
+	until(t, h.p.drain, func() bool { return term.input() == sent+"\r" })
+	want := proto.ChatReadyParams{Session: "one", Agent: proto.AgentCodex}
+	if got := h.f.readyChecks(); !slices.Equal(got, []proto.ChatReadyParams{want, want, want}) {
 		t.Fatalf("checks %+v", got)
 	}
 }

@@ -1381,7 +1381,7 @@ serve 依次做：
 
 **Codex TUI 的记录来源。** 每一行独立解析，历史分页、追加和重连采用相同的规则：
 
-- `event_msg` 中的 `item_completed.item`：`UserMessage` 给用户输入（文字及图片个数），`AgentMessage` 给正文（含中途说明），`Reasoning` 给可显示的 `summary_text`。旧会话分别用 `user_message`、`agent_message`、`agent_reasoning`。`response_item` 的消息和思考不传，避免重复显示，也避开注入给模型的上下文。
+- `event_msg` 中的 `item_completed.item`：`UserMessage` 给用户输入（文字及图片个数），`AgentMessage` 给正文（含中途说明），`Reasoning` 给可显示的 `summary_text`。`UserMessage.content` 的 `local_image` 和 `image` 各算一张图。文字中的 `[Image #N]` 只有在 `text_elements` 的字节范围、占位内容和实际文字都对应时才去掉，最多去掉图片个数个。占位后的一个空格在开头或已有分隔空白时也去掉。旧会话分别用 `user_message`、`agent_message`、`agent_reasoning`。`response_item` 的消息和思考不传，避免重复显示，也避开注入给模型的上下文。
 - 工具取 `response_item` 的 `function_call`、`custom_tool_call` 和对应的 `*_output`，用 `call_id` 配对。`exec_command` 的输入和摘要取 `cmd`，其他调用取 `arguments` 或 `input`。同一工具的 `item_completed` 不再产生一组调用和结果。工具输出只取文字部分，命令退出码保留在原输出中。
 - `task_complete`（也接受 `turn_complete`）给 `turnEnd`，带 `error` 时给 `apiError`，可用的 `duration_ms` 随提示传出。`turn_aborted` 给 `interrupted`。结束事件里的 `last_agent_message` 不重复显示。`compacted` 给 `compacted`，不重放其中的历史。
 - `at` 取自外层 `timestamp`。`meta` 来自 `session_meta.payload` 的 `cwd` 和 `git.branch`，使用下文的格式校验。Codex 的 `chat.rows` 省略 `model`。

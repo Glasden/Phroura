@@ -17,23 +17,42 @@ var codexFixtureBinary = flag.String("codex-bin", "", "optional absolute path to
 const codexChatMock = `from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import count
 from pathlib import Path
+import base64
+import binascii
 import json
+import re
 import sys
 
 requests = count(1)
 question_call = "call_fixture_question"
+quoted_file_prefix = "'" + str(Path.home() / ".phroura" / "uploads") + "/"
+quoted_file_suffix = re.compile(r"/notes with spaces [0-9]+\.txt'$")
 
 def prompt(body):
     for item in reversed(body.get("input", [])):
         if item.get("type") != "message" or item.get("role") != "user":
             continue
         content = item.get("content", [])
-        text = content if isinstance(content, str) else "".join(
-            part.get("text", "") for part in content
-        )
-        if text.startswith("S7:"):
-            return text.strip()
-    return ""
+        images = []
+        if isinstance(content, str):
+            text = content
+        else:
+            images = [part.get("image_url", "") for part in content if part.get("type") == "input_image"]
+            text = "".join(part.get("text", "") for part in content
+                           if not part.get("text", "").startswith(("<image ", "</image>")))
+        text = text.strip()
+        if images or text.startswith("S7:") or quoted_file_suffix.search(text):
+            return re.sub(r"^(?:\[Image #\d+\]\s*)+", "", text), images
+    return "", []
+
+def one_png(images):
+    prefix = "data:image/png;base64,"
+    if len(images) != 1 or not images[0].startswith(prefix):
+        return False
+    try:
+        return base64.b64decode(images[0][len(prefix):], validate=True).startswith(b"\x89PNG\r\n\x1a\n")
+    except binascii.Error:
+        return False
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
@@ -44,10 +63,16 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        text = prompt(body) if body.get("tools") else ""
+        text, images = prompt(body) if body.get("tools") else ("", [])
         answer = "Fixture conversation"
         if text.startswith("S7:echo "):
             answer = "reply " + text[len("S7:echo "):]
+        if text.startswith("S7:image ") and one_png(images):
+            answer = "reply " + text[len("S7:image "):]
+        if not text and one_png(images):
+            answer = "reply codex-attachment-only"
+        if text.startswith(quoted_file_prefix) and quoted_file_suffix.search(text) and text.count("'") == 2 and not images:
+            answer = "reply codex-attachment-text-file"
         answered = any(item.get("type") == "function_call_output" and
                        item.get("call_id") == question_call for item in body.get("input", []))
         n = next(requests)

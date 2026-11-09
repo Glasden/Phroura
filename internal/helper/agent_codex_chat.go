@@ -3,8 +3,10 @@ package helper
 import (
 	"bytes"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"phroura/internal/proto"
@@ -163,17 +165,27 @@ func codexChatVisibleText(row proto.ChatRow) proto.ChatRow {
 func codexChatContent(raw json.RawMessage, kind, textType string) proto.ChatRow {
 	row := proto.ChatRow{Kind: kind}
 	var text strings.Builder
+	type userTextBlock struct {
+		text     string
+		elements json.RawMessage
+	}
+	var userText []userTextBlock
 	budget := proto.MaxChatLineBlocks
 	row.Truncated = codexChatArray(raw, &budget, func(part json.RawMessage) {
 		var block struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
+			Type     string          `json:"type"`
+			Text     string          `json:"text"`
+			Elements json.RawMessage `json:"text_elements"`
 		}
 		if json.Unmarshal(part, &block) != nil {
 			return
 		}
 		switch block.Type {
 		case textType:
+			if kind == proto.ChatKindUser {
+				userText = append(userText, userTextBlock{block.Text, block.Elements})
+				return
+			}
 			if kind == proto.ChatKindToolResult && text.Len() > 0 {
 				text.WriteByte('\n')
 			}
@@ -184,8 +196,52 @@ func codexChatContent(raw json.RawMessage, kind, textType string) proto.ChatRow 
 			}
 		}
 	})
+	imagesLeft := row.Images
+	for _, block := range userText {
+		text.WriteString(codexChatStripImageLabels(block.text, block.elements, &imagesLeft))
+	}
 	row.Text = text.String()
 	return row
+}
+
+var codexChatImageLabel = regexp.MustCompile(`^\[Image #[1-9][0-9]*\]$`)
+
+// Codex annotates generated image labels with byte ranges. Leave literal labels
+// and text from older records without those annotations intact.
+func codexChatStripImageLabels(text string, elements json.RawMessage, imagesLeft *int) string {
+	if *imagesLeft == 0 || len(elements) == 0 {
+		return text
+	}
+	var clean strings.Builder
+	from, budget := 0, proto.MaxChatLineBlocks
+	codexChatArray(elements, &budget, func(part json.RawMessage) {
+		if *imagesLeft == 0 {
+			return
+		}
+		var element struct {
+			Range struct{ Start, End int } `json:"byte_range"`
+			Label string                   `json:"placeholder"`
+		}
+		if json.Unmarshal(part, &element) != nil {
+			return
+		}
+		start, end := element.Range.Start, element.Range.End
+		if start < from || end <= start || end > len(text) || text[start:end] != element.Label || !codexChatImageLabel.MatchString(element.Label) {
+			return
+		}
+		clean.WriteString(text[from:start])
+		from = end
+		last, _ := utf8.DecodeLastRuneInString(clean.String())
+		if from < len(text) && text[from] == ' ' && (clean.Len() == 0 || unicode.IsSpace(last)) {
+			from++
+		}
+		*imagesLeft--
+	})
+	if from == 0 {
+		return text
+	}
+	clean.WriteString(text[from:])
+	return clean.String()
 }
 
 // Walk only the permitted number of blocks, without allocating a slice for a
