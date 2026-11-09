@@ -148,10 +148,11 @@ func Run(env Env, args []string, stdout, stderr io.Writer) int {
 
 // cli is one run of the CLI.
 type cli struct {
-	env          Env
-	stdout       io.Writer   // serve writes only through proto.Conn
-	stderr       *syncWriter // also written by the connection's reader goroutine
-	quietPending bool        // fixed before connect starts the notification reader
+	env             Env
+	stdout          io.Writer                // serve writes only through proto.Conn
+	stderr          *syncWriter              // also written by the connection's reader goroutine
+	quietPending    bool                     // fixed before connect starts the notification reader
+	delegatePending *delegatePendingProgress // also fixed before connect; contents synchronized
 }
 
 // Synopses of the commands, printed after a usage error.
@@ -402,11 +403,17 @@ func (c *cli) printRaw(raw json.RawMessage) {
 // onNotify hears the terminal's notifications, on the connection's
 // reader goroutine.
 func (c *cli) onNotify(method string, params json.RawMessage) {
-	if c.quietPending || method != proto.NotifyRequestPending {
+	if method != proto.NotifyRequestPending {
 		return
 	}
 	var p proto.RequestPendingParams
 	if json.Unmarshal(params, &p) != nil || p.RequestID == "" {
+		return
+	}
+	if c.quietPending {
+		if p.Method == proto.MethodAgentSpawn && c.delegatePending != nil {
+			c.delegatePending.print(c)
+		}
 		return
 	}
 	// Printed at once, so an agent whose command timeout kills the CLI

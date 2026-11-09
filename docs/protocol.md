@@ -1208,7 +1208,7 @@ serve 依次做：
   以下只有委派（meta.json 带 round）才有，见"事实"和 §7.8：
   base.json       serve 在启动前写，事实的起点
   end.json        这一轮结束后第一个观察者写，O_EXCL
-  checks.json     报告结果的 CLI 跑完 check 后写，O_EXCL
+  checks.json     报告结果的 CLI 跑完 check 后写，O_EXCL；await --recheck 用 tmp 加 rename 替换
   announced       认领标记，O_EXCL 建的空文件
   needs_user      最近一次为之返回过的阻塞（那一行事件的 at），只往后改
   delegate-receipt.json  delegate、send 启动成功后写，O_EXCL：{"wait": "background|poll"}，只给重试的 send 照原来的方式回执用，不是事实。没有时按调用方的能力表，认不出就 poll
@@ -1525,7 +1525,7 @@ Chat 视图发送和中断之前，确认会话窗格这时能把文字交给 ag
 | `phroura close <名字\|id>...` | 本地执行（§7.7、§7.8） | ✗ |
 | `phroura delegate <简报>... [--preset P] [--name N] [--writes G] [--check C]... [--cwd D] [--wait S] [--timeout S] [--no-check] [--json]` | `agent.spawn`（§7.8） | ✓ |
 | `phroura send <名字> <简报> [--writes G] [--check C]... [--changes] [--wait S] [--timeout S] [--no-check] [--json]` | `agent.spawn`（§7.8） | ✓ |
-| `phroura await [<名字>...] [--timeout S] [--no-check] [--json]` | 本地执行（§7.8） | ✗ |
+| `phroura await [<名字>...] [--timeout S] [--no-check] [--recheck] [--json]` | 本地执行（§7.8） | ✗ |
 | `phroura show [<名字>] [--turn N] [--json]` | 本地执行（§7.8） | ✗ |
 | `phroura secret run <NAME>... [--scope S] [--no-redact] -- <cmd> [args…]` | 本地执行 | ✗ |
 | `phroura secret list` | 本地执行 | ✗ |
@@ -1824,7 +1824,7 @@ Codex 的三个目标，`hooks.json` 已是最新但还没在 Codex 里批准。
 
 `children` 列出调用方会话派发的子 agent，每行 `id 显示名 会话 状态`，用来在丢了 id 之后恢复。父会话已经没了、换了会话或者 tmux server 重启过时要 `--all`（§6.12 的"父会话"）。
 
-`close <id>` 关掉子 agent 的会话：`tmux kill-session -t <tmuxId>`，核对 `meta.json` 的 `socket`、`tmuxId`、`created` 和当前的都一致才关，对不上返回 `not_found`；`created` 在关的那一刻由 tmux 自己再比一次（`if-shell -F`，同 §6.12 的 `replace`），核对和关闭之间 id 被别的会话复用也关不错。结果目录留到清理。`close` 要动 tmux，沙箱里连不上时退出码 3 并说明。这几个命令都不连终端，`join`、`children` 只读文件，沙箱里也能跑。
+`close <id>` 关掉子 agent 的会话：`tmux kill-session -t <tmuxId>`，核对 `meta.json` 的 `socket`、`tmuxId`、`created` 和当前的都一致才关，对不上返回 `not_found`；`created` 在关的那一刻由 tmux 自己再比一次（`if-shell -F`，同 §6.12 的 `replace`），核对和关闭之间 id 被别的会话复用也关不错。条件不成立时 tmux 什么都不做、照样成功，所以关完再列一次会话：原来那个（`socket`、`tmuxId`、`created` 都一致）还在就退出码 1，`tmux session is still running; it was not closed`，列不出来也按还在算。不在了（关掉了，或者在关的那一刻已经没了）才算关掉，stdout 写一行 `closed sp_1a2b (session ph-myapp-4)`（参数是名字时写名字）。结果目录留到清理。`close` 要动 tmux，沙箱里连不上时退出码 3 并说明。这几个命令都不连终端，`join`、`children` 只读文件，沙箱里也能跑。
 
 示例：
 
@@ -1914,12 +1914,12 @@ Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes els
 
 - 结论是 `done`、`claimed`、`unmet`、`partial`、`question`、`failed`、`no_report` 的轮次才跑。按顺序一条一条跑，前面失败了也接着跑。每条限时 5 分钟，到时杀掉整个进程组，记 `timedOut`；保留 stdout 和 stderr 合在一起的最后 40 行，去掉控制字符和 bidi 字符、TAB 换成 4 个空格之后每行最多 400 字节。
 - 同一时刻只跑一组：`flock` 结果目录的上一级 `~/.phroura/spawn/`。所有父会话共用这把锁，4 核的机器上不会同时跑两套测试。
-- 结果原子写进这一轮的 `checks.json`（§6.12）。已经有就直接用，不重跑。结果反映的是第一次跑时的整个工作树，不只是这个委派的改动。`show` 从不跑 check，`--no-check` 跳过。
+- 结果原子写进这一轮的 `checks.json`（§6.12）。已经有就直接用，不重跑，除非 `await --recheck`。结果反映的是跑的那一刻的整个工作树，不只是这个委派的改动。`show` 从不跑 check，`--no-check` 跳过。
 
 **取回。** `agent.spawn` 的结果带着调用方的等待方式（§5.5 的 `wait`），`delegate`、`send` 据此决定：
 
 - `background`：命令一直等到结果才退出。协调者把它放进后台运行（Claude Code 的 `run_in_background`），然后结束回合；进程退出时 harness 自己发起一个回合，不是往输入框里打的字。
-- `poll`：卡片决定、启动之后就返回回执，`next: phroura await <名字> when you need the result; each wait costs a model turn`。
+- `poll`：卡片决定、启动之后就返回回执，`next: phroura await <名字>`；名册前面一行提醒 `results: run the await below when you need them; each wait costs a model turn`（只在文本输出里）。
 
 等待的规则，`delegate`、`send`、`await` 相同：
 
@@ -1927,11 +1927,11 @@ Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes els
 - 每 500 毫秒按 §6.12 读一次。第一个结果出现后再等 2 秒，把同时落地的一起打印，按结束的先后排。
 - **认领**：打印之前在这一轮的目录里用 `O_EXCL` 建 `announced`，建成了才打印，所以一轮只唤醒一次。同一批的结果先都建好信封、跑完 check，再逐个认领，认领完立刻打印：check 跑到一半命令被杀，不会留下认领了却没打印的结果。点了名的 `await` 例外，它要的委派只要当前一轮已经结束就打印，不管有没有认领过：那是父 agent 自己要的，不算唤醒。建不了（沙箱）时照样打印，stderr 写 `phroura: cannot mark results as read here; another wait may report it again`，退化成至少一次。
 - **顺带**：同一父会话里别的委派有未认领的结果、而且没有人持有它的租约（`LOCK_EX|LOCK_NB` 拿得到，马上放掉）时，一起认领、打印。探测紧挨着认领做，在跑完 check 之后：check 期间负责的等待进程来了，就归它。有人持有就留给它，不唤醒两次。
-- **needs_user**：负责的委派的同一次阻塞持续 60 秒后，等待进程返回一次，这一段的结论是 `needs_user`，写明会话，`next:` 是告诉用户去看那个窗格，然后 `phroura await <名字>`。一次阻塞用进入 `waiting` 或 `no_signal` 的那一行事件的 `at` 区分；返回之前把它写进这一轮的 `needs_user` 文件，之后的等待进程看到同一个值，就不再为这次阻塞返回。读和写都在这一轮目录的 `flock(LOCK_EX)` 下做（只读打开目录，沙箱里也能加），两个等待进程不会为同一次阻塞各返回一次；写不进去（沙箱）时照样返回，退化成至少一次。父 agent 永远不能回答这类对话框。
-- 打印完的最后两行是名册 `still working: a, b`（没有就是 `none`，列出这个父会话里当前一轮还没结束的委派）和 `next:` 行。
+- **needs_user**：负责的委派的同一次阻塞持续 60 秒后，等待进程返回一次，这一段的结论是 `needs_user`，结果里写明会话、只有用户能回答、请父 agent 告诉用户去看那个窗格，`next:` 是 `phroura await <名字>`。一次阻塞用进入 `waiting` 或 `no_signal` 的那一行事件的 `at` 区分；返回之前把它写进这一轮的 `needs_user` 文件，之后的等待进程看到同一个值，就不再为这次阻塞返回。读和写都在这一轮目录的 `flock(LOCK_EX)` 下做（只读打开目录，沙箱里也能加），两个等待进程不会为同一次阻塞各返回一次；写不进去（沙箱）时照样返回，退化成至少一次。父 agent 永远不能回答这类对话框。
+- 打印完的最后是名册 `still working: a, b`（没有就是 `none`，列出这个父会话里当前一轮还没结束的委派）和 `next:` 行，每个可选的下一步一行。
 - `--timeout S` 到了还没有结果：退出码 5，stdout 只有名册和 `next: phroura await <名字>`。省略表示不限时，`0` 表示看一眼就返回。
 
-命令被杀不影响子 agent。卡片待处理时 stderr 先写 `phroura: chat-ready: waiting for the user's approval (codex/impl)`；启动后立刻写一行并 flush：`phroura: chat-ready started in ph-telescopefish-3; if this command is killed: phroura await chat-ready`。
+命令被杀不影响子 agent。收到这次 `agent.spawn` 的 `request.pending`（§5.4，也就是终端弹了卡片）时，stderr 为每条委派写一行 `phroura: chat-ready: waiting for the user's approval (codex/impl)`，代替 §7.2 那一行；`auto` 级不弹卡片，就没有这一行。启动后立刻写一行并 flush：`phroura: chat-ready started in ph-telescopefish-3; if this command is killed: phroura await chat-ready`。
 
 **输出。** 每个结果一段，最后是名册和 `next:`：
 
@@ -1944,7 +1944,9 @@ chat-ready  round 1  unmet  codex/impl gpt-6.1-sol high  11m02s
   changes: 3 files +212 -31; outside writes: none; commits: none (shared tree)
   report: phroura show chat-ready
 still working: none
-next: phroura send chat-ready <brief>   |   phroura close chat-ready
+next: phroura send chat-ready <brief>
+next: phroura await chat-ready --recheck
+next: phroura close chat-ready
 ```
 
 - 第一行：名字、轮次、结论、`kind/预设`、model 和 effort（预设没写就省略）、这一轮的时长。
@@ -1952,9 +1954,9 @@ next: phroura send chat-ready <brief>   |   phroura close chat-ready
 - `checks`：全过时一行；没过的每条写命令、退出码或 `timed out`，以及最后最多 5 行输出（去掉结尾的空行后数，中间的空行照样显示）。没有 check 写 `checks: none`，没跑写 `checks: not run`。
 - `changes`：文件数、增删行数（有不知道的写 `?`）、越界的路径（最多 10 个，多了写 `and N more`）、提交数；共用工作树时末尾加 `(shared tree)`。`git` 为 `null` 时写原因。
 - 文本输出里的路径（这里和 `--changes`）不是合法 UTF-8、含 `strconv.IsPrint` 不认的字符（控制字符、格式字符、bidi 字符）、含 `"`、`\` 或 `,`、首尾是空格、或者恰好是 `none` 时，按 Go 的 `strconv.Quote` 写成一行；子 agent 写的摘要和 check 的输出在输出时再清洗一次：文件名和回复都不能伪造出一行 Phroura 的输出，也不能和列表的分隔、`none` 混淆。
-- 通道 A 的 token：同一用户的进程（包括子 agent）读得到 token 文件，回复里可能带着它。`delegate`、`send`、`await`、`show` 和 `join` 的输出（文本和 `--json`，包括原样附的全文）写出之前，把当前 token 换成 `[redacted]`；token 文件读不到就不换。
+- 通道 A 的 token：同一用户的进程（包括子 agent）读得到 token 文件，回复里可能带着它。`delegate`、`send`、`await`、`show`、`join` 和 `close` 的输出（文本和 `--json`，包括原样附的全文）写出之前，把当前 token 换成 `[redacted]`；token 文件读不到就不换。
 - 预设变过（见 `send`）时加一行 `preset changed: model gpt-6.1-sol -> gpt-6.2`。
-- `next:` 按结论给：结束了的是 `send` 或 `close`，`question` 是回答之后 `send`，`needs_user` 是告诉用户，`working` 是 `await`。
+- `next:` 按结论给：结束了的是 `send` 或 `close`，`unmet` 中间多一条 `await <名字> --recheck`（check 可能是偶发失败），`question` 是回答之后 `send`，`needs_user`（告诉用户写在结果里）和 `working` 是 `await`。一个可选的下一步一行，只有命令，不用分隔符连在一起、不夹说明：整行粘进 shell 也只是一条命令。`<brief>`、`<answer-brief>` 是父 agent 要写的简报文件，其余照原样运行。一批里几个结果的 `next:` 依次列出，重复的只留一行。
 
 `--json` 输出 `{"results": [<信封>…], "stillWorking": ["a"], "next": ["…"]}`。信封：
 
@@ -1975,7 +1977,7 @@ next: phroura send chat-ready <brief>   |   phroura close chat-ready
             "outsideWrites": [], "dirtyAtStart": ["docs/DESIGN.md"], "shared": true, "partial": false, "late": false},
     "gitError": ""
   },
-  "next": ["phroura send chat-ready <brief>", "phroura close chat-ready"]
+  "next": ["phroura send chat-ready <brief>", "phroura await chat-ready --recheck", "phroura close chat-ready"]
 }
 ```
 
@@ -2008,7 +2010,9 @@ next: phroura send chat-ready <brief>   |   phroura close chat-ready
   当前一轮没有 `end.json` 也算不出来时，退出码 1。
 - **预设**：续接命令永远由终端从此刻的本机预设编译。`agent.spawn` 的结果带回当前的 `presetFp`、`model`、`effort`，和当前一轮的 `meta.json` 不同就逐项写进回执和 `presetChanged`，绝不静默。预设被删、被停用、被藏起来时 `agent.spawn` 返回 `not_found`，退出码 1，`next: phroura presets`。
 
-**`await [<名字>...] [--timeout S] [--no-check] [--json]`** 等这些委派（不点名就是这个父会话的全部）里任何一个出结果，规则见"取回"。没有在跑的、也没有未认领的结果时立刻返回，只打印名册，退出码 0。点名的委派不存在时退出码 1。父 agent 压缩或重启之后，用 `await --timeout 0` 取出所有未读的结果。
+**`await [<名字>...] [--timeout S] [--no-check] [--recheck] [--json]`** 等这些委派（不点名就是这个父会话的全部）里任何一个出结果，规则见"取回"。没有在跑的、也没有未认领的结果时立刻返回，只打印名册和 `next: phroura show`，退出码 0。点名的委派不存在时退出码 1。父 agent 压缩或重启之后，用 `await --timeout 0` 取出所有未读的结果。
+
+- `--recheck`：check 偶发失败时用。必须点名，和 `--no-check` 一起用是用法错误（退出码 2）。点了名的委派当前一轮结束、要跑 check（规则同"验收命令"）时，不管有没有 `checks.json` 都再跑一遍：在这一轮目录的锁下跑，用 tmp 加 rename 替换 `checks.json`，结论按新结果算。还没结束的照常等，结束后照常跑一次。一次 `await` 对每一轮只重跑一次；顺带取回的别的委派不重跑。
 
 **`show [<名字>] [--turn N] [--json]`** 不阻塞，不认领，不跑 check。
 
@@ -2016,7 +2020,7 @@ next: phroura send chat-ready <brief>   |   phroura close chat-ready
 - 带名字是当前一轮的完整信封：文本形式先是上面那一段，空一行，再原样打印完整的回复（不可信；上限同 `join`，256 KiB）。
 - `--turn N` 打印当前一轮第 N 个回合的回复（用户在窗格里打的回合），规则同 `join --turn`。
 
-**`close <名字|id>...`** 规则同 §7.7 的 `close`，名字指委派当前一轮的会话。调用方必须是它的父会话（§6.12 的"父会话"），否则按不存在处理；`close <id>` 也查这一条。记录留着，24 小时内仍可以 `send`。名字不存在退出码 1，id 不存在仍是 6。
+**`close <名字|id>...`** 规则同 §7.7 的 `close`，名字指委派当前一轮的会话。调用方必须是它的父会话（§6.12 的"父会话"），否则按不存在处理；`close <id>` 也查这一条。记录留着，24 小时内仍可以 `send`。名字不存在退出码 1，id 不存在仍是 6。关掉的里面有委派（按名字，或者 id 指的是委派）时，最后一行是 `next: phroura show`，和别的委派命令一样以 `next:` 结尾。
 
 **退出码**（`delegate`、`send`、`await`、`show`，`--help` 里写着同一张表）：
 
@@ -2029,7 +2033,7 @@ next: phroura send chat-ready <brief>   |   phroura close chat-ready
 | 4 | 用户拒绝了卡片、卡片过期了、子代理的总开关关着、不许递归 | 告诉用户，不要换个办法绕开 |
 | 5 | 还没有结果：`--timeout` 到了、`send` 的对象还在跑，或者卡片还待处理（`next: phroura wait rq_7`） | 照 `next:` 行做 |
 
-每个回执和结果的最后一行都是 `next:`，写着可以直接运行的下一步；各命令的细节在 `phroura <命令> --help` 里，和 helper 同一个提交构建。`await`、`show` 只读文件、跑 git 和 check，终端离线也能用；`delegate`、`send` 要终端在线。这几个命令会在子 agent 写过的树上运行 git 和 check，所以永远不进 Codex 的放行表（ADR-0011）。
+每个回执和结果的最后都是 `next:` 行，一个可选的下一步一行，除了要自己写的 `<brief>`，都可以直接运行；各命令的细节在 `phroura <命令> --help` 里（每个命令各一段，退出码表共用），和 helper 同一个提交构建。`await`、`show` 只读文件、跑 git 和 check，终端离线也能用；`delegate`、`send` 要终端在线。这几个命令会在子 agent 写过的树上运行 git 和 check，所以永远不进 Codex 的放行表（ADR-0011）。
 
 ---
 

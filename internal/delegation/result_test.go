@@ -120,7 +120,7 @@ func TestFormatResultGolden(t *testing.T) {
 			e.Claim = proto.DelegationClaim{}
 			e.Facts.Checks = nil
 		}, want: `task  round 1  needs_user  worker/impl model-a high  11m02s
-  waiting for the user in session ph-project-3
+  waiting for the user in session ph-project-3: only they can answer it; tell them to check that session
   checks: not run
   changes: 1 files +9 -3; outside writes: none; commits: none (shared tree)
   report: phroura show task
@@ -172,7 +172,7 @@ func TestFormatResultGolden(t *testing.T) {
 }
 
 func TestNextAndTail(t *testing.T) {
-	for _, tt := range []struct{ verdict, want string }{{"done", "phroura send task <brief>   |   phroura close task"}, {"question", "phroura send task <answer-brief>   |   phroura close task"}, {"needs_user", "tell the user to check session ph-1, then: phroura await task"}, {"working", "phroura await task"}} {
+	for _, tt := range []struct{ verdict, want string }{{"unmet", "phroura send task <brief>\nnext: phroura await task --recheck\nnext: phroura close task"}, {"done", "phroura send task <brief>\nnext: phroura close task"}, {"question", "phroura send task <answer-brief>\nnext: phroura close task"}, {"needs_user", "phroura await task"}, {"working", "phroura await task"}} {
 		e := proto.DelegationEnvelope{Name: "task", Verdict: tt.verdict, Delegate: proto.DelegationDelegate{Session: "ph-1"}}
 		if got := FormatTail(nil, Next(e)); got != "still working: none\nnext: "+tt.want+"\n" {
 			t.Fatalf("tail=%q", got)
@@ -232,7 +232,7 @@ func TestFormatResultRejectsForgedLines(t *testing.T) {
 		t.Fatalf("missing sanitization:\n%s", out)
 	}
 	e.Verdict = proto.VerdictNeedsUser
-	if out = FormatResult(e); !strings.Contains(out, "waiting for the user in session session session-injected\n") {
+	if out = FormatResult(e); !strings.Contains(out, "waiting for the user in session session session-injected: only they can answer it; tell them to check that session\n") {
 		t.Fatalf("session line:\n%s", out)
 	}
 }
@@ -274,5 +274,16 @@ func TestFormatResultPathListBoundaries(t *testing.T) {
 		if got := FormatResult(e); !strings.Contains(got, tt.want) {
 			t.Fatalf("paths %q: %s", tt.paths, got)
 		}
+	}
+}
+
+func TestNextTailDeduplicatesChoices(t *testing.T) {
+	got := FormatTail([]string{"a"}, []string{"phroura await a", "phroura close b", "phroura await a"})
+	want := "still working: a\nnext: phroura await a\nnext: phroura close b\n"
+	if got != want || strings.Contains(got, "|") {
+		t.Fatalf("tail=%q want=%q", got, want)
+	}
+	if got := FormatTail(nil, nil); got != "still working: none\n" {
+		t.Fatalf("empty tail=%q", got)
 	}
 }

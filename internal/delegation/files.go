@@ -1,6 +1,8 @@
 package delegation
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -27,6 +29,31 @@ func WriteOnce(dir, name string, data []byte) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// Replace atomically publishes a complete 0600 file, replacing an older result,
+// in the round directory root holds: a path swapped for another directory since
+// root was opened, the lock taken and the checks run, is not where it lands.
+// Callers serialize read/run/replace operations with the round directory lock.
+func Replace(root *os.Root, name string, data []byte) error {
+	var random [8]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return err
+	}
+	tmp := ".delegation-" + hex.EncodeToString(random[:])
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	defer root.Remove(tmp)
+	if _, err = f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	return root.Rename(tmp, name)
 }
 
 // Claim claims a round for reporting exactly once.

@@ -134,7 +134,8 @@ while [ "$#" -gt 0 ]; do
  case "$1" in
  list-sessions)
   shift; shift; fmt="$1"; sep=${fmt#*\}}; sep=${sep%%%%\#*}
-  printf '$410%%s%d%%s/tmp/private%%s\n' "$sep" "$sep" "$sep"
+  created=$(cat '%s' 2>/dev/null || printf %d)
+  printf '$410%%s%%s%%s/tmp/private%%s\n' "$sep" "$created" "$sep" "$sep"
   printf '%d' > '%s'
   exit 0;;
  if-shell)
@@ -151,14 +152,16 @@ while [ "$#" -gt 0 ]; do
  shift
 done
 exit 1
-`, epoch, epoch+1, state, epoch, called, state, epoch, killed, killed)
+`, state, epoch, epoch+1, state, epoch, called, state, epoch, killed, killed)
 	if err := os.WriteFile(tool, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
 	e.LookPath = func(string) (string, error) { return tool, nil }
-	code, _, _ := runCLI(t, e, "close", "task")
-	if code != 0 {
-		t.Fatalf("conditional close code=%d", code)
+	// The session listed first was replaced, under the same id, before the
+	// kill: it is gone, and the one now holding the id stays.
+	code, out, _ := runCLI(t, e, "close", "task")
+	if code != 0 || out != "closed task (session ph-task)\nnext: phroura show\n" {
+		t.Fatalf("conditional close: %d %q", code, out)
 	}
 	if _, err := os.Stat(called); err != nil {
 		t.Fatal("conditional identity check was not used")

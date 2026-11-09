@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"phroura/internal/proto"
+	"phroura/internal/textsafe"
 )
 
 const usageSpawn = "usage: phroura spawn <kind> [--preset P] [--cwd D] [--name N] [--resume ID] (--prompt T | --prompt-file F | -) [--wait S] [--join [--timeout S]] [--json]\n       phroura spawn --batch <file|-> [--wait S] [--json]"
@@ -580,6 +581,8 @@ func (c *cli) children(args []string) int {
 	return 0
 }
 func (c *cli) closeSpawn(args []string) int {
+	// The session name comes from a project directory an agent may have named.
+	defer c.captureSensitiveOutput()()
 	const usage = "usage: phroura close <name|id>..."
 	f, err := parseArgs(args, flagSpec{})
 	if err != nil {
@@ -600,6 +603,7 @@ func (c *cli) closeSpawn(args []string) int {
 	caller := spawnCaller(c.env)
 	current := delegationCurrent(c.env)
 	code := 0
+	delegations := false
 	for _, target := range f.args {
 		isID := proto.ValidSpawnID(target)
 		id := target
@@ -653,26 +657,39 @@ func (c *cli) closeSpawn(args []string) int {
 					}
 					break
 				}
-				if err := (&serveState{tmux: runner}).killIfCreated(ctx, meta.TmuxID, at); err != nil {
-					// A target which disappeared after lookup is a missing child, not a
-					// sandbox failure. Unknown lookup results cannot prove disappearance.
+				// Unknown lookup results cannot prove the session is gone.
+				present := func() bool {
 					current, known := (&serveState{tmux: runner}).spawnCleanupSessions(ctx)
-					present := !known
+					if !known {
+						return true
+					}
 					for _, session := range current {
 						if session.Socket == meta.Socket && session.ID == meta.TmuxID && session.Created == meta.Created {
-							present = true
-							break
+							return true
 						}
 					}
-					var n int
-					if present {
+					return false
+				}
+				var n int
+				if err := (&serveState{tmux: runner}).killIfCreated(ctx, meta.TmuxID, at); err != nil {
+					// A target which disappeared after lookup is a missing child, not a
+					// sandbox failure.
+					if present() {
 						n = c.fail(&exitError{"cannot close tmux session; run phroura close outside the sandbox", 3})
 					} else {
 						n = missing()
 					}
-					if code == 0 {
-						code = n
-					}
+				} else if present() {
+					// The conditional kill does nothing, successfully, when the
+					// creation time it compares does not match: say closed only once
+					// the session is seen gone.
+					n = c.fail(&exitError{"tmux session is still running; it was not closed", 1})
+				} else {
+					fmt.Fprintf(c.stdout, "closed %s (session %s)\n", target, textsafe.Line(meta.Session, 256))
+					delegations = delegations || meta.Round > 0
+				}
+				if n != 0 && code == 0 {
+					code = n
 				}
 				break
 			}
@@ -682,6 +699,10 @@ func (c *cli) closeSpawn(args []string) int {
 				code = n
 			}
 		}
+	}
+	// Like the other delegation commands', its output ends with what comes next.
+	if delegations {
+		fmt.Fprintln(c.stdout, "next: phroura show")
 	}
 	return code
 }

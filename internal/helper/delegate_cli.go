@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"phroura/internal/delegation"
@@ -15,31 +16,90 @@ import (
 )
 
 const (
-	usageDelegate      = "usage: phroura delegate <brief>... [--preset P] [--name N] [--writes G] [--check C]... [--cwd D] [--wait S] [--timeout S] [--no-check] [--json]"
-	usageSend          = "usage: phroura send <name> <brief> [--writes G] [--check C]... [--changes] [--wait S] [--timeout S] [--no-check] [--json]"
-	usageAwait         = "usage: phroura await [<name>...] [--timeout S] [--no-check] [--json]"
-	usageShow          = "usage: phroura show [<name>] [--turn N] [--json]"
-	delegationExitHelp = `
+	usageDelegate = "usage: phroura delegate <brief>... [--preset P] [--name N] [--writes G] [--check C]... [--cwd D] [--wait S] [--timeout S] [--no-check] [--json]"
+	usageSend     = "usage: phroura send <name> <brief> [--writes G] [--check C]... [--changes] [--wait S] [--timeout S] [--no-check] [--json]"
+	usageAwait    = "usage: phroura await [<name>...] [--timeout S] [--no-check] [--recheck] [--json]"
+	usageShow     = "usage: phroura show [<name>] [--turn N] [--json]"
+	delegateHelp  = `
 
-Write a brief with preset, optional name/writes/check/cwd headers, then --- and
-its body. Omit writes for read-only work. --check may repeat and replaces the
-brief's checks. Flags override headers. Approval waits up to 600 seconds by
-default; --timeout limits waiting for results (omitted: unlimited, 0: one look).
-The sender sees untrusted claims separately from measured facts. Checks run as
-you in the delegation directory; they may execute repository code. show never
-runs checks. --no-check leaves checks unrun. Full replies: phroura show <name>.
-If this command is killed, recover with phroura await <name>.
-With background waiting, run the command in the background and end your turn.
-With polling, follow next when you need the result; each wait costs a model turn.
-Only the user can answer approval dialogs: tell them which session to check.
+Start 1 to 8 briefs together; --name requires a single brief.
+Brief: preset, optional name/writes/check/cwd headers, then --- and its body.
+Flags override headers; omit writes for read-only work. --check may repeat
+and replaces all brief checks. --cwd sets the delegation directory.
+--wait waits for approval (default 600 seconds). --timeout limits result
+waiting (omitted: unlimited, 0: one look). --no-check skips acceptance checks.
+Checks run as you in cwd and may execute repository code. --json prints facts
+and untrusted claims as JSON. Full replies: phroura show <name>.
+Follow next for polling; for background waiting, launch this command in the
+background and end your turn. If killed, recover with phroura await <name>.
+`
+	sendHelp = `
+
+Start the next round in the same agent conversation after its current round
+ends; a running round returns exit 5. Name, cwd and preset stay the same.
+Provide a brief for an answer, correction or more work. --writes replaces
+allowed paths; repeated --check replaces checks. Otherwise both are inherited.
+--changes appends measured paths changed since the previous end.json snapshot.
+--wait waits for approval (default 600 seconds). --timeout limits result
+waiting (omitted: unlimited, 0: one look). --no-check skips acceptance checks.
+Checks run as you in cwd; --json prints facts and untrusted claims as JSON.
+Retrying an undelivered identical brief recovers its receipt without resending.
+If killed, recover with phroura await <name>.
+`
+	awaitHelp = `
+
+Wait for any named delegation, or all delegations in this parent session.
+Named finished results print even if already read; other unread results may
+come along. With no running or unread results, return immediately.
+--timeout limits waiting (omitted: unlimited, 0: one look).
+--no-check skips acceptance checks; otherwise cached check results are reused.
+--recheck requires names and cannot combine with --no-check: run checks again
+once per named finished round and atomically replace its cached results.
+Checks run as you in cwd. Incidental results are not rechecked.
+--json prints facts and untrusted claims as JSON. Works with terminal offline.
+`
+	showHelp = `
+
+Inspect without blocking, claiming results or running checks.
+Without a name, list current rounds in this parent session; unread marks
+finished results that have not been claimed. With a name, print the current
+round's facts and full untrusted reply (up to 256 KiB).
+--turn N requires a name and selects reply N within the current round,
+including turns entered by the user in its pane; exec mode has only turn 1.
+--json prints the roster or full result as JSON. Works with terminal offline.
+`
+	delegationExitHelp = `
 
 Exit codes: 0 result (including failed/question/needs_user), 1 action failed,
 2 usage or bad brief, 3 not connected or blocked by a sandbox, 4 denied,
 expired, sub-agents turned off or recursion forbidden, 5 no result yet or a
 pending approval. On 4 tell the user; do not retry another way. On 5 follow
 next (phroura await <name>, or phroura wait rq_... for a pending card).
+Only the user can answer a dialog in a delegation's pane (needs_user): tell
+them which session to check.
 `
 )
+
+// Installed before connect starts its reader. Preset resolution happens after
+// connect, so both publishing children and reading them must take the lock.
+type delegatePendingProgress struct {
+	mu       sync.Mutex
+	children []proto.AgentSpawnChild
+}
+
+func (p *delegatePendingProgress) set(children []proto.AgentSpawnChild) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.children = append([]proto.AgentSpawnChild(nil), children...)
+}
+
+func (p *delegatePendingProgress) print(c *cli) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, child := range p.children {
+		c.delegateProgress("phroura: %s: waiting for the user's approval (%s/%s)\n", child.Name, child.Kind, child.Preset)
+	}
+}
 
 type delegateFlags struct {
 	*parsedArgs
@@ -223,7 +283,7 @@ func (c *cli) delegate(args []string) int {
 		return c.usageError(err.Error(), usageDelegate)
 	}
 	if f.help {
-		fmt.Fprint(c.stdout, usageDelegate+delegationExitHelp)
+		fmt.Fprint(c.stdout, usageDelegate+delegateHelp+delegationExitHelp)
 		return 0
 	}
 	if len(f.args) < 1 || len(f.args) > proto.MaxSpawnChildren {
@@ -272,6 +332,7 @@ func (c *cli) delegate(args []string) int {
 		presetNames = append(presetNames, b.Preset)
 	}
 	c.quietPending = true
+	c.delegatePending = &delegatePendingProgress{}
 	s, err := c.connect()
 	if err != nil {
 		return c.fail(err)
@@ -321,9 +382,7 @@ func (c *cli) delegateCallError(err error, name string) int {
 }
 
 func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegateFlags) int {
-	for _, child := range p.Children {
-		c.delegateProgress("phroura: %s: waiting for the user's approval (%s/%s)\n", child.Name, child.Kind, child.Preset)
-	}
+	c.delegatePending.set(p.Children)
 	raw, err := s.call(proto.MethodAgentSpawn, p, f.wait+previewBaseTimeout)
 	if busy, ok := proto.AsError(err); ok && busy.Code == proto.CodeBusy {
 		if id, ok := busy.Data["requestId"].(string); ok && delegateRequestID(id) {
@@ -405,7 +464,7 @@ func (c *cli) sendDelegation(args []string) int {
 		return c.usageError(err.Error(), usageSend)
 	}
 	if f.help {
-		fmt.Fprint(c.stdout, usageSend+delegationExitHelp)
+		fmt.Fprint(c.stdout, usageSend+sendHelp+delegationExitHelp)
 		return 0
 	}
 	if len(f.args) != 2 || !proto.ValidDelegationName(f.args[0]) {
@@ -497,6 +556,7 @@ func (c *cli) sendDelegation(args []string) int {
 		return c.usageError(err.Message, usageSend)
 	}
 	c.quietPending = true
+	c.delegatePending = &delegatePendingProgress{}
 	s, err := c.connect()
 	if err != nil {
 		return c.fail(err)
@@ -507,20 +567,23 @@ func (c *cli) sendDelegation(args []string) int {
 
 func (c *cli) awaitDelegations(args []string) int {
 	defer c.captureSensitiveOutput()()
-	f, err := parseDelegateFlags(args, flagSpec{"timeout": true, "no-check": false, "json": false})
+	f, err := parseDelegateFlags(args, flagSpec{"timeout": true, "no-check": false, "recheck": false, "json": false})
 	if err != nil {
 		return c.usageError(err.Error(), usageAwait)
 	}
 	if f.help {
-		fmt.Fprint(c.stdout, usageAwait+delegationExitHelp)
+		fmt.Fprint(c.stdout, usageAwait+awaitHelp+delegationExitHelp)
 		return 0
+	}
+	if f.bools["recheck"] && (len(f.args) == 0 || f.bools["no-check"]) {
+		return c.usageError("--recheck requires names and cannot combine with --no-check", usageAwait)
 	}
 	for _, name := range f.args {
 		if !proto.ValidDelegationName(name) {
 			return c.usageError("invalid delegation name", usageAwait)
 		}
 	}
-	return c.waitDelegations(delegateWaitOptions{names: f.args, explicit: len(f.args) > 0, timeout: f.timeout, noCheck: f.bools["no-check"], asJSON: f.bools["json"]})
+	return c.waitDelegations(delegateWaitOptions{names: f.args, explicit: len(f.args) > 0, timeout: f.timeout, recheck: f.bools["recheck"], noCheck: f.bools["no-check"], asJSON: f.bools["json"]})
 }
 
 func delegatePresetText(changes []proto.PresetChange) string {
@@ -608,7 +671,7 @@ func (c *cli) pollDelegationReceipt(metas []proto.SpawnMeta, failures []proto.De
 		env.Verdict = proto.VerdictWorking
 		env.Facts.GitError = "not collected in launch receipt"
 		env.Delegate.PresetChanged = c.delegatePresetChanges(m)
-		env.Next = []string{"phroura await " + m.Name + " when you need the result; each wait costs a model turn"}
+		env.Next = []string{"phroura await " + m.Name}
 		envelopes = append(envelopes, env)
 	}
 	envelopes = append(envelopes, failures...)
@@ -629,6 +692,17 @@ func (c *cli) pollDelegationReceipt(metas []proto.SpawnMeta, failures []proto.De
 		working = append(working, name)
 	}
 	sort.Strings(working)
-	c.printDelegationResults(envelopes, working, nil, asJSON)
+	if asJSON {
+		c.printDelegationResults(envelopes, working, nil, true)
+		return 0
+	}
+	var next []string
+	for _, env := range envelopes {
+		fmt.Fprint(c.stdout, delegation.FormatResult(env))
+		next = append(next, env.Next...)
+	}
+	// A next line is a command to run as is, so the advice is a line of its own.
+	fmt.Fprintln(c.stdout, "results: run the await below when you need them; each wait costs a model turn")
+	fmt.Fprint(c.stdout, delegation.FormatTail(working, next))
 	return 0
 }

@@ -212,3 +212,76 @@ func TestClaimNeedsUserInvalidStoredTimestamp(t *testing.T) {
 		t.Fatal("corrupt marker not replaced")
 	}
 }
+
+func TestRecheckReplacesFileAtomically(t *testing.T) {
+	dir := t.TempDir()
+	if ok, err := WriteOnce(dir, "checks.json", []byte("old complete results")); err != nil || !ok {
+		t.Fatalf("initial: %v %v", ok, err)
+	}
+	old, err := os.Open(path.Join(dir, "checks.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := Replace(root, "checks.json", []byte("new results")); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(path.Join(dir, "checks.json")); err != nil || string(data) != "new results" {
+		t.Fatalf("replacement=%q %v", data, err)
+	}
+	data := make([]byte, 32)
+	n, err := old.Read(data)
+	if err != nil || string(data[:n]) != "old complete results" {
+		t.Fatalf("old inode changed: %q %v", data[:n], err)
+	}
+	info, err := os.Stat(path.Join(dir, "checks.json"))
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("permissions: %v %v", info, err)
+	}
+	if err := os.Mkdir(path.Join(dir, "blocked"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Replace(root, "blocked", []byte("result")); err == nil {
+		t.Fatal("expected rename failure")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("temporary files left after success/failure: %v %v", entries, err)
+	}
+}
+
+// The round directory held open is where the result lands, even after its path
+// names another directory.
+func TestReplaceLandsInTheDirectoryHeldOpen(t *testing.T) {
+	parent := t.TempDir()
+	dir := path.Join(parent, "round")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	moved := path.Join(parent, "moved")
+	if err := os.Rename(dir, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Replace(root, "checks.json", []byte("results")); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(path.Join(moved, "checks.json")); err != nil || string(data) != "results" {
+		t.Fatalf("held directory: %q %v", data, err)
+	}
+	if _, err := os.Stat(path.Join(dir, "checks.json")); !os.IsNotExist(err) {
+		t.Fatalf("landed in the replacement directory: %v", err)
+	}
+}

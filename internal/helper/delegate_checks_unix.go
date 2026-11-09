@@ -10,8 +10,10 @@ import (
 	"time"
 )
 
-func delegateCheckLock(ctx context.Context, dir string) (func(), error) {
-	f, err := os.Open(dir)
+// delegateCheckLock locks the round directory root holds, not whatever its path
+// names now, so the results it guards land in the directory that was locked.
+func delegateCheckLock(ctx context.Context, root *os.Root) (func(), error) {
+	f, err := root.Open(".")
 	if err != nil {
 		return nil, err
 	}

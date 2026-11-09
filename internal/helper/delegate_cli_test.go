@@ -132,7 +132,7 @@ func TestDelegateCLIHeadersFlagsAndWait(t *testing.T) {
 			file := delegateCLIBrief(t, e, "brief.md", "preset: wrong\nname: wrong\nwrites: docs/\ncheck: false\ncwd: /wrong\n---\n# Body\nTask.")
 			e = delegateCLITerminalEnv(e, terminal)
 			code, out, stderr := runCLI(t, e, "delegate", file, "--preset", "impl", "--name", "chosen", "--cwd", e.getwd(), "--writes", "src/**", "--check", "true", "--check=printf ok", "--json")
-			if code != 0 || calls.Load() != 1 || !strings.Contains(stderr, "waiting for the user's approval (codex/impl)") || !strings.Contains(stderr, "chosen started in ph-chosen; if this command is killed: phroura await chosen") {
+			if code != 0 || calls.Load() != 1 || strings.Contains(stderr, "waiting for the user's approval") || !strings.Contains(stderr, "chosen started in ph-chosen; if this command is killed: phroura await chosen") {
 				t.Fatalf("%d %s %s", code, out, stderr)
 			}
 			r := delegateCLIResult(t, out)
@@ -143,7 +143,7 @@ func TestDelegateCLIHeadersFlagsAndWait(t *testing.T) {
 				if r.Results[0].Verdict != proto.VerdictDone {
 					t.Fatal(r)
 				}
-			} else if r.Results[0].Verdict != proto.VerdictWorking || !strings.Contains(strings.Join(r.Next, " "), "each wait costs a model turn") {
+			} else if r.Results[0].Verdict != proto.VerdictWorking || strings.Join(r.Next, "\n") != "phroura await chosen" {
 				t.Fatal(r)
 			}
 		})

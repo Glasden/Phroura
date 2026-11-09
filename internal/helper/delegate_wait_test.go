@@ -106,7 +106,7 @@ func TestDelegateCLIAwaitTimeoutAndMissing(t *testing.T) {
 	}
 	empty := delegateCLIEnv(t)
 	code, out, stderr := runCLI(t, empty, "await")
-	if code != 0 || out != "still working: none\nnext: \n" {
+	if code != 0 || out != "still working: none\nnext: phroura show\n" {
 		t.Fatalf("empty: %d %s %s", code, out, stderr)
 	}
 }
@@ -136,7 +136,7 @@ func TestDelegateCLINeedsUserOncePerBlock(t *testing.T) {
 	waiting(e.now().Add(-90 * time.Second))
 	code, out, stderr := runCLI(t, e, "await", "blocked", "--timeout", "0", "--json")
 	r := delegateCLIResult(t, out)
-	if code != 0 || len(r.Results) != 1 || r.Results[0].Verdict != proto.VerdictNeedsUser || !strings.Contains(strings.Join(r.Next, " "), "check session ph-blocked") {
+	if code != 0 || len(r.Results) != 1 || r.Results[0].Verdict != proto.VerdictNeedsUser || r.Results[0].Delegate.Session != "ph-blocked" || strings.Join(r.Next, " ") != "phroura await blocked" {
 		t.Fatalf("%d %s %s", code, out, stderr)
 	}
 	code, out, stderr = runCLI(t, e, "await", "blocked", "--timeout", "0", "--json")
@@ -344,8 +344,13 @@ func TestDelegateCLICloseNamesAndParent(t *testing.T) {
 	script := `#!/bin/sh
 while [ "$#" -gt 0 ]; do
  case "$1" in
- list-sessions) shift; shift; fmt="$1"; sep=${fmt#*\}}; sep=${sep%%\#*}; printf '$217%s1772575200%s/tmp/private%s\n' "$sep" "$sep" "$sep"; printf '$218%s1772575200%s/tmp/private%s\n' "$sep" "$sep" "$sep"; exit 0;;
- if-shell) printf 'kill\n' >> '` + marker + `'; exit 0;;
+ list-sessions)
+  shift; shift; fmt="$1"; sep=${fmt#*\}}; sep=${sep%%\#*}
+  for id in 217 218; do
+   [ -e '` + toolDir + `'/closed-$id ] || printf '$%s%s1772575200%s/tmp/private%s\n' "$id" "$sep" "$sep" "$sep"
+  done
+  exit 0;;
+ if-shell) printf 'kill\n' >> '` + marker + `'; : > '` + toolDir + `'/closed-"${4#\$}"; exit 0;;
  esac
  shift
 done

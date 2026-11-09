@@ -26,6 +26,7 @@ type delegateWaitOptions struct {
 	explicit        bool
 	timeout         *time.Duration
 	noCheck, asJSON bool
+	recheck         bool
 	initial         []proto.DelegationEnvelope
 }
 type delegateObservation struct {
@@ -70,8 +71,8 @@ func delegateStoredChecks(root *os.Root) []proto.CheckResult {
 	}
 	return nil
 }
-func (c *cli) delegateRunChecks(root *os.Root, m proto.SpawnMeta) []proto.CheckResult {
-	if stored := delegateStoredChecks(root); stored != nil {
+func (c *cli) delegateRunChecks(root *os.Root, m proto.SpawnMeta, recheck bool) []proto.CheckResult {
+	if stored := delegateStoredChecks(root); stored != nil && !recheck {
 		return stored
 	}
 	dir, err := spawnPath(c.env, m.ID)
@@ -80,13 +81,13 @@ func (c *cli) delegateRunChecks(root *os.Root, m proto.SpawnMeta) []proto.CheckR
 	}
 	// The global RunChecks lock serializes commands; the round directory lock
 	// also covers the cache read and publication, so concurrent waiters run once.
-	unlock, err := delegateCheckLock(context.Background(), dir)
+	unlock, err := delegateCheckLock(context.Background(), root)
 	if err != nil {
 		c.stderr.printf("phroura: cannot lock checks here; checks were not run\n")
 		return nil
 	}
 	defer unlock()
-	if stored := delegateStoredChecks(root); stored != nil {
+	if stored := delegateStoredChecks(root); stored != nil && !recheck {
 		return stored
 	}
 	home, err := c.env.homeDir()
@@ -95,17 +96,23 @@ func (c *cli) delegateRunChecks(root *os.Root, m proto.SpawnMeta) []proto.CheckR
 	}
 	checks := delegation.RunChecks(context.Background(), m.CWD, m.Checks, delegation.CheckOptions{Timeout: 5 * time.Minute, LockPath: path.Join(home, proto.SpawnDir)})
 	data, _ := json.Marshal(proto.ChecksFile{At: c.env.now().UTC().Format(time.RFC3339Nano), Results: checks})
-	_, err = delegation.WriteOnce(dir, proto.SpawnChecksFile, data)
+	if recheck {
+		err = delegation.Replace(root, proto.SpawnChecksFile, data)
+	} else {
+		_, err = delegation.WriteOnce(dir, proto.SpawnChecksFile, data)
+	}
 	if err != nil {
 		c.stderr.printf("phroura: cannot save check results here; another wait may run them again\n")
 	}
-	if stored := delegateStoredChecks(root); stored != nil {
-		return stored
+	if !recheck {
+		if stored := delegateStoredChecks(root); stored != nil {
+			return stored
+		}
 	}
 	return checks
 }
 
-func (c *cli) delegateEnvelope(obs delegateObservation, runChecks, noCheck, full bool) (proto.DelegationEnvelope, string) {
+func (c *cli) delegateEnvelope(obs delegateObservation, runChecks, noCheck, full, recheck bool) (proto.DelegationEnvelope, string) {
 	m := obs.meta
 	env := delegateBasicEnvelope(m)
 	env.Delegate.PresetChanged = c.delegatePresetChanges(m)
@@ -181,7 +188,7 @@ func (c *cli) delegateEnvelope(obs delegateObservation, runChecks, noCheck, full
 		env.Facts.Seconds = max(0, int(stop.Sub(at).Seconds()))
 	}
 	if runChecks && !noCheck && delegation.NeedsChecks(obs.outcome) {
-		env.Facts.Checks = c.delegateRunChecks(root, m)
+		env.Facts.Checks = c.delegateRunChecks(root, m, recheck)
 		env.Verdict = delegation.Verdict(obs.outcome, env.Facts.Checks, c.env.now())
 	}
 	env.Next = delegation.Next(env)
@@ -200,9 +207,7 @@ func (c *cli) printDelegationResults(results []proto.DelegationEnvelope, working
 			next = append(next, env.Next...)
 		}
 	}
-	if next == nil {
-		next = []string{}
-	}
+	next = delegation.UniqueNext(next)
 	if asJSON {
 		b, _ := json.Marshal(proto.DelegationResults{Results: results, StillWorking: working, Next: next})
 		c.printRaw(b)
@@ -220,6 +225,7 @@ func (c *cli) waitDelegations(opts delegateWaitOptions) int {
 		owned[name] = true
 	}
 	probes := map[string]spawnProbe{}
+	rechecked := map[string]bool{}
 	leases := map[string]*delegation.Lease{}
 	defer func() {
 		for _, lease := range leases {
@@ -307,7 +313,11 @@ func (c *cli) waitDelegations(opts delegateWaitOptions) int {
 				if !owned[m.Name] && delegation.LeaseHeld(path.Join(dir, proto.SpawnMetaFile)) {
 					continue
 				}
-				env, _ := c.delegateEnvelope(obs, !needsUser, opts.noCheck, false)
+				recheck := opts.recheck && opts.explicit && owned[m.Name] && !rechecked[m.ID] && delegation.NeedsChecks(obs.outcome)
+				env, _ := c.delegateEnvelope(obs, !needsUser, opts.noCheck, false, recheck)
+				if recheck {
+					rechecked[m.ID] = true
+				}
 				prepared = append(prepared, preparedResult{env: env, observation: obs, dir: dir, needsUser: needsUser})
 			}
 			results := append([]proto.DelegationEnvelope{}, opts.initial...)
@@ -359,7 +369,8 @@ func (c *cli) waitDelegations(opts delegateWaitOptions) int {
 				return 0
 			}
 			if len(working) == 0 {
-				c.printDelegationResults(nil, working, []string{}, opts.asJSON)
+				// Nothing to wait for; like every other output, it ends with next.
+				c.printDelegationResults(nil, working, []string{"phroura show"}, opts.asJSON)
 				return 0
 			}
 			if expired {
@@ -392,7 +403,7 @@ func (c *cli) showDelegation(args []string) int {
 		return c.usageError(err.Error(), usage)
 	}
 	if f.help {
-		fmt.Fprint(c.stdout, usage+delegationExitHelp)
+		fmt.Fprint(c.stdout, usage+showHelp+delegationExitHelp)
 		return 0
 	}
 	if len(f.args) > 1 {
@@ -414,7 +425,7 @@ func (c *cli) showDelegation(args []string) int {
 			if !ok {
 				continue
 			}
-			env, _ := c.delegateEnvelope(obs, false, false, false)
+			env, _ := c.delegateEnvelope(obs, false, false, false, false)
 			roster.Delegations = append(roster.Delegations, env)
 			if !f.bools["json"] {
 				dir, _ := spawnPath(c.env, m.ID)
@@ -470,7 +481,7 @@ func (c *cli) showDelegation(args []string) int {
 		}
 		return 0
 	}
-	env, reply := c.delegateEnvelope(obs, false, false, f.bools["json"])
+	env, reply := c.delegateEnvelope(obs, false, false, f.bools["json"], false)
 	if f.bools["json"] {
 		b, _ := json.Marshal(env)
 		c.printRaw(b)

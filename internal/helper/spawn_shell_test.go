@@ -256,7 +256,8 @@ func TestSpawnTmuxSeparatorsAndShellValidation(t *testing.T) {
 		t.Fatalf("close from outside the parent = %d, want 6", code)
 	}
 	code, out, stderr := runCLI(t, asTmuxCaller(t, e, runner, meta.Parent), "close", meta.ID)
-	if code != 0 || out != "" || stderr != "" {
+	// A child that is no delegation: what was closed, and no next.
+	if code != 0 || out != "closed "+meta.ID+" (session "+meta.Session+")\n" || stderr != "" {
 		t.Fatal(code, out, stderr)
 	}
 	if ok, _ := runner.exists(context.Background(), "ph-parent"); !ok {
@@ -407,10 +408,15 @@ func TestSessionNamesAndDirectoriesAreNotFormats(t *testing.T) {
 		return full
 	}
 	mustTmux(t, runner, "new-session", "-d", "-s", "ph-parent", "-c", home)
-	// What this is about: tmux does run it, and this gives it the time to.
-	mustTmux(t, runner, "new-session", "-d", "-s", "control", "-c", path.Join(home, "#(cd;>control)"))
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	// What this is about: tmux does run it. It runs the job for the client that
+	// asked, and SIGTERMs it as that client goes, which tmux new-session does at
+	// once: on a loaded machine the shell can go before it has written anything.
+	// So the control asks again, a second apart, till the job has written.
+	deadline := time.Now().Add(15 * time.Second)
+	for i := 0; ; i++ {
+		if i%20 == 0 {
+			mustTmux(t, runner, "new-session", "-d", "-s", fmt.Sprintf("control-%d", i/20), "-c", path.Join(home, "#(cd;>control)"))
+		}
 		if _, err := os.Stat(path.Join(home, "control")); err == nil {
 			break
 		}
@@ -574,7 +580,7 @@ func TestSpawnRealTUIJoinSurvivesClose(t *testing.T) {
 	for _, closed := range []bool{false, true} {
 		if closed {
 			code, out, stderr := runCLI(t, asTmuxCaller(t, e, runner, parent.ID), "close", p.ID)
-			if code != 0 || out != "" || stderr != "" {
+			if code != 0 || !strings.HasPrefix(out, "closed "+p.ID+" ") || stderr != "" {
 				t.Fatal(code, out, stderr)
 			}
 		}

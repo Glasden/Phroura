@@ -134,12 +134,28 @@ func Next(env proto.DelegationEnvelope) []string {
 	case proto.VerdictWorking:
 		return []string{"phroura await " + n}
 	case proto.VerdictNeedsUser:
-		return []string{"tell the user to check session " + env.Delegate.Session + ", then: phroura await " + n}
+		// Telling the user is in the result: a next line is a command to run.
+		return []string{"phroura await " + n}
 	case proto.VerdictQuestion:
 		return []string{"phroura send " + n + " <answer-brief>", "phroura close " + n}
+	case proto.VerdictUnmet:
+		return []string{"phroura send " + n + " <brief>", "phroura await " + n + " --recheck", "phroura close " + n}
 	default:
 		return []string{"phroura send " + n + " <brief>", "phroura close " + n}
 	}
+}
+
+// UniqueNext removes duplicate choices while preserving their order.
+func UniqueNext(next []string) []string {
+	unique := []string{}
+	seen := map[string]bool{}
+	for _, command := range next {
+		if !seen[command] {
+			unique = append(unique, command)
+			seen[command] = true
+		}
+	}
+	return unique
 }
 
 // FormatTail renders the roster and next-command lines.
@@ -148,7 +164,12 @@ func FormatTail(stillWorking []string, next []string) string {
 	if len(stillWorking) > 0 {
 		working = strings.Join(stillWorking, ", ")
 	}
-	return "still working: " + working + "\nnext: " + strings.Join(next, "   |   ") + "\n"
+	var b strings.Builder
+	fmt.Fprintf(&b, "still working: %s\n", working)
+	for _, command := range UniqueNext(next) {
+		fmt.Fprintf(&b, "next: %s\n", command)
+	}
+	return b.String()
 }
 
 // FormatResult renders a result block, keeping claims distinct from facts.
@@ -164,7 +185,7 @@ func FormatResult(env proto.DelegationEnvelope) string {
 	}
 	fmt.Fprintf(&b, "%s  round %d  %s  %s  %s\n", textsafe.Line(env.Name, 32), env.Round, textsafe.Line(env.Verdict, 32), who, FormatDuration(f.Seconds))
 	if env.Verdict == proto.VerdictNeedsUser {
-		fmt.Fprintf(&b, "  waiting for the user in session %s\n", textsafe.Line(d.Session, 256))
+		fmt.Fprintf(&b, "  waiting for the user in session %s: only they can answer it; tell them to check that session\n", textsafe.Line(d.Session, 256))
 	}
 	if c.Status != "" {
 		fmt.Fprintf(&b, "  claim (untrusted): %s\n", textsafe.Line(c.Summary, proto.MaxDelegationSummaryChars))
