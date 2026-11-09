@@ -50,6 +50,9 @@ type chatSendState struct {
 // knows it: the server checks the pane besides. ChatSendRunning, only with nothing else
 // in the way, is where the interrupt can go. UI thread.
 func (a *App) chatSendBlock(name string, cs *chatState) view.ChatSend {
+	if cs.pane.ReadOnly() {
+		return view.ChatSendReadOnly
+	}
 	c := a.current
 	if c == nil || !a.live(c) || c.chatQueue == nil {
 		return view.ChatSendOffline
@@ -208,7 +211,7 @@ func (a *App) chatCommand(name, command string) {
 // command, which then waits for its result. UI thread.
 func (a *App) chatPaste(name, text string, command bool) {
 	cs := a.chats[name]
-	if cs == nil || cs.send.busy {
+	if cs == nil || cs.pane.ReadOnly() || cs.send.busy {
 		return
 	}
 	a.noteInput(name)

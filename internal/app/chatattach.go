@@ -47,7 +47,7 @@ type chatAttachFile struct {
 
 func (a *App) chatAttach(action view.Action) {
 	cs, c := a.chats[action.Session], a.current
-	if a.shutdown {
+	if a.shutdown || cs != nil && cs.pane.ReadOnly() {
 		return
 	}
 	if cs == nil || !cs.pane.On || c == nil || !a.live(c) || c.files == nil {
@@ -111,7 +111,7 @@ func (a *App) chatAttachPrepare(cs *chatState) {
 		}
 		a.o.Platform.Post(func() {
 			cs.attach.preparing = false
-			if a.shutdown {
+			if a.shutdown || cs.pane.ReadOnly() {
 				return
 			}
 			if _, ok := a.chatName(cs); !ok {

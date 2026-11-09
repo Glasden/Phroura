@@ -1080,6 +1080,7 @@
   "chatChange": "改动",
   "chatChangeMore": "{count, plural, other {还有 # 行}}",
   "chatWaiting": "在等你处理，要回到终端",
+  "chatReadOnly": "只读，回到终端继续操作",
   "chatPrompt": "agent 的提示框",
   "chatPromptEnter": "进入提示框作答",
   "chatPromptClick": "在等你回答：点提示框进入",

@@ -40,9 +40,8 @@ const (
 	chatBranchMost = 48
 )
 
-// chatComposer builds the box under the list where the user writes to the agent, and
-// returns how tall all of it is: what stands in the way of sending above the box, and
-// where the agent works under it. Enter sends what the box holds, Shift+Enter breaks the
+// chatDock builds the box under the list where the user writes to the agent, or the
+// read-only footer, and returns its height. Enter sends what the box holds, Shift+Enter breaks the
 // line; the text goes the way typing in the terminal does (ADR-0023), and only when
 // nothing stands in the way. Otherwise it stays: as the agent runs, the round button is
 // the interrupt; at its prompt the box says how to go in, or the line above does with
@@ -50,8 +49,9 @@ const (
 //
 // It takes the keyboard where the terminal would, as the user shows the Chat (§8 rule
 // 6), and never as the agent does anything: keyboard says that this build may.
-func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane, name string, own, keyboard bool) float32 {
+func chatDock(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane, name string, own, keyboard bool) float32 {
 	tx := locales.In(c.Locale())
+	readOnly := p.ReadOnly()
 	dock := ui.Row(c.Key("chat-dock")).Shrink(0).Justify(ui.Center).
 		Padding(t.Space(1), t.Chat.Inset, t.Space(2.5), t.Chat.Inset)
 	p.dockH = dock.Bounds().H
@@ -60,6 +60,11 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 			// Keyed, as the lines above and under the box come and go: the box keeps what
 			// it holds and the keyboard in it.
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(t.Space(1.5)).Children(func() {
+				if readOnly {
+					para(c, tx.ChatReadOnly(), t.Type.Small, t.Color.TextMuted).Padding(0, t.Space(3.5))
+					chatWhere(c, t, p)
+					return
+				}
 				chatStatus(c, t, m, p, name)
 				box := ui.Column(c.Key("chat-box")).Background(t.Color.Raised).Radius(t.Radius.Xl).
 					Padding(t.Space(3), t.Space(2), t.Space(2), t.Space(3.5)).Gap(t.Space(1))
@@ -109,6 +114,9 @@ func chatComposer(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *Chat
 		})
 	})
 	if p.dockH <= 0 {
+		if readOnly {
+			return t.Height.Compact + t.Space(6)
+		}
 		// Before its first frame: two lines, the bar under them and the line under the box.
 		p.dockH = t.Height.TabBar + t.Space(26)
 	}

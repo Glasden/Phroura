@@ -107,9 +107,14 @@ func (a *App) chatNote(name, kind, file string) {
 		cs = a.newChat(name, kind, file)
 	}
 	cs.pane.Available = true
-	if cs.path != file || cs.agent != kind {
+	agentChanged := cs.agent != kind
+	if cs.path != file || agentChanged {
 		a.chatEndSubscription(cs)
 		cs.agent, cs.path, cs.pane.Agent = kind, file, kind
+		if agentChanged && cs.pane.ReadOnly() {
+			a.chatAttachDrop(cs)
+			a.chatPromptStop(cs)
+		}
 		a.chatForget(cs)
 	}
 	if cs.pane.Phase == view.ChatGone {

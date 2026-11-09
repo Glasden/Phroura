@@ -67,8 +67,8 @@ type chatTurn struct {
 	start           int
 	from, tail, end int
 	state           chatTurnState
-	// took is how long it went on, known if tookKnown: from its turnEnd, else from the
-	// times of its first and last rows.
+	// took is how long it went on, known if tookKnown: from its ending record, else
+	// from the times of its first and last rows.
 	took      time.Duration
 	tookKnown bool
 }
@@ -159,9 +159,14 @@ func (p *ChatPane) addTurn(start, from, end int, followed bool) {
 			if t.state == chatTurnRunning || t.state == chatTurnFailed {
 				t.state = chatTurnDone
 			}
-			took = it.DurationMs
+			if t.state != chatTurnInterrupted || took == nil {
+				took = it.DurationMs
+			}
 		case it.Kind == proto.ChatKindNotice && it.Notice == proto.ChatNoticeInterrupted:
 			t.state = chatTurnInterrupted
+			if it.DurationMs != nil {
+				took = it.DurationMs
+			}
 			last = k
 		default:
 			last = k
@@ -169,6 +174,9 @@ func (p *ChatPane) addTurn(start, from, end int, followed bool) {
 	}
 	if last >= 0 && items[last].Kind == proto.ChatKindNotice && items[last].Notice == proto.ChatNoticeAPIError && t.state != chatTurnInterrupted {
 		t.state = chatTurnFailed
+		if items[last].DurationMs != nil {
+			took = items[last].DurationMs
+		}
 	}
 	if t.state == chatTurnRunning && followed {
 		t.state = chatTurnDone
@@ -190,7 +198,7 @@ func (p *ChatPane) addTurn(start, from, end int, followed bool) {
 	if start >= 0 {
 		p.entries = append(p.entries, chatEntry{kind: chatEntryItem, item: start, turn: turn})
 	}
-	if t.hasWork() {
+	if t.hasWork() || t.state == chatTurnInterrupted || t.state == chatTurnFailed && took != nil {
 		p.entries = append(p.entries, chatEntry{kind: chatEntryWork, turn: turn})
 	}
 	if t.state == chatTurnRunning && start >= 0 && from == end {
@@ -255,7 +263,7 @@ func (p *ChatPane) workParts(t *chatTurn) []chatWorkPart {
 }
 
 // chatToolKind is what a tool call does, by the tool's name, for the line of its
-// segment and its own (ADR-0026). The record names Claude's tools as Claude does;
+// segment and its own (ADR-0026). Each record keeps the agent's tool names;
 // one this doesn't know is chatToolOther, shown by its name.
 type chatToolKind int
 
@@ -277,7 +285,7 @@ const (
 // chatToolKindOf is the kind of a tool by its name.
 func chatToolKindOf(tool string) chatToolKind {
 	switch tool {
-	case "Bash", "BashOutput", "KillShell", "KillBash", "PowerShell", "Monitor":
+	case "Bash", "BashOutput", "KillShell", "KillBash", "PowerShell", "Monitor", "exec_command":
 		return chatToolRun
 	case "Read", "NotebookRead":
 		return chatToolRead

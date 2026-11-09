@@ -92,6 +92,7 @@ func chatSwitch(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, row ui.El
 func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name string, own bool) {
 	tx := locales.In(c.Locale())
 	p := m.Chats[name]
+	readOnly := p.ReadOnly()
 	if name == m.Shown && m.ShowLinkToasts != nil {
 		m.ShowLinkToasts(c)
 	}
@@ -148,6 +149,12 @@ func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name strin
 		// From the top: the first message stands at the top of the Chat, not over the box.
 		list := ui.List(c, &p.list, len(p.entries), func(i int) { chatRow(c, t, m, p, name, i) }).
 			Grow(1).Shrink(1).MinHeight(0).Padding(t.Space(3), 0).Focusable().FocusRing(false).Label(tx.ChatList())
+		if readOnly && own {
+			list.Bind(m.termHandle(s.id))
+			if keyboard {
+				list.AutoFocus()
+			}
+		}
 		list.Children(func() {
 			if len(p.items) == 0 && loading {
 				ui.Column(c).Fill().Center().Children(func() { text(c, tx.ChatLoading(), t.Type.Small, t.Color.TextMuted) })
@@ -165,7 +172,7 @@ func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name strin
 			chatMark(c, t, p, lift)
 		}
 		height := float32(0)
-		if p.Prompt.Open && m.Terminal != nil {
+		if !readOnly && p.Prompt.Open && m.Terminal != nil {
 			if p.promptIn && !p.promptAt.Equal(p.Prompt.Since) {
 				// Another prompt in place of the one the user went into, with no frame
 				// between them, as while the window is hidden: this one is gone into as
@@ -186,7 +193,7 @@ func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name strin
 			p.promptFocus, p.promptIn = false, false
 		}
 		p.promptEnter = false
-		height += chatComposer(c, t, m, s, p, name, own, keyboard)
+		height += chatDock(c, t, m, s, p, name, own, keyboard)
 		if lift > 0 {
 			// The room under the box, growing as the list does: in the middle the two share
 			// what the mark and the box leave, and the room under the box goes as lift does
@@ -197,7 +204,9 @@ func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name strin
 		if len(p.entries) > 0 && last >= 0 && !p.list.AtEnd() {
 			chatToLatest(c, t, p, height)
 		}
-		chatAttachDropLayer(c, t, m, root, name)
+		if !readOnly {
+			chatAttachDropLayer(c, t, m, root, name)
+		}
 	})
 	if p.linkOpen {
 		chatLinkDialog(c, m, p, name)

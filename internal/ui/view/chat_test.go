@@ -1,6 +1,7 @@
 package view
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/theme"
 	"phroura/internal/ui/theme/colorx"
+	"phroura/internal/ui/uitest"
 	"phroura/internal/ui/widget"
 )
 
@@ -232,6 +234,67 @@ func TestChatTakesTheKeyboardWhenChosen(t *testing.T) {
 	tt, _, _ := chatRun(t, nil)
 	if !tt.Focused(tx.ChatComposer()) {
 		t.Fatal("the Chat's box has no keyboard")
+	}
+}
+
+func TestCodexChatShowsReadOnly(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions := chatRun(t, func(m *Model) {
+		chatIdle(m)
+		session := &m.Groups[0].Sessions[0]
+		session.Icon = AgentInfoOf(proto.AgentCodex).Icon
+		session.Title = "Check the build and tests"
+		session.Status = "Codex"
+		p := m.Chats[m.Shown]
+		p.Agent = proto.AgentCodex
+		p.Reset([]proto.ChatRow{
+			{Offset: 10, Kind: proto.ChatKindUser, Text: "What does the project build?"},
+			{Offset: 20, Kind: proto.ChatKindText, Text: "It builds the terminal and its SSH helper."},
+			{Offset: 30, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd},
+			{Offset: 40, Kind: proto.ChatKindUser, Text: "Run the integration tests."},
+			{Offset: 50, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeInterrupted, DurationMs: chatFloat(2000)},
+			{Offset: 60, Kind: proto.ChatKindUser, Text: "Try the full test suite."},
+			{Offset: 70, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeAPIError, Text: "The model request timed out.", DurationMs: chatFloat(3000)},
+		})
+	})
+	for _, want := range []string{
+		tx.ChatReadOnly(),
+		"It builds the terminal and its SSH helper.",
+		tx.ChatTurnInterruptedAfter(chatSpan(tx, 2*time.Second)),
+		tx.ChatTurnFailedAfter(chatSpan(tx, 3*time.Second)),
+		"The model request timed out.",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("no %q in %q", want, tt.Texts())
+		}
+	}
+	for _, control := range []string{tx.ChatComposer(), tx.ChatSend(), tx.ChatInterrupt(), tx.ChatAttach(), tx.ChatPrompt()} {
+		if _, ok := tt.Find(control); ok {
+			t.Errorf("read-only Chat shows %q", control)
+		}
+	}
+	if !tt.Focused(tx.ChatList()) {
+		t.Fatal("the list has no keyboard focus")
+	}
+	if os.Getenv("PHROURA_SHOTS") != "" {
+		tt.SetLocale("zh-Hans")
+		tt.Frame()
+		uitest.Save(t, tt, "codex-chat-read-only")
+		tt.SetLocale("en")
+		tt.Frame()
+	}
+	tt.Type("not a draft")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if draft := m.Chats[m.Shown].Draft; draft != "" || len(chatActed(actions, DoChatSend)) != 0 {
+		t.Fatalf("draft %q, sends %v", draft, chatActed(actions, DoChatSend))
+	}
+	if err := tt.Click(tx.ChatViewTerminal()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := chatActed(actions, DoChatShow); len(got) != 1 || got[0].On {
+		t.Fatalf("back to terminal: %+v", got)
 	}
 }
 

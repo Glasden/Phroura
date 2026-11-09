@@ -37,6 +37,9 @@ type SetupFile struct {
 type AgentSpec struct {
 	Kind string
 	Chat bool // chat transcript reader (§6.13)
+	// ChatInput says Chat supports sending, interrupting and handling terminal prompts
+	// (§6.14–6.15). A transcript reader alone only offers a read-only view.
+	ChatInput bool
 	// ChatModel says that its chat.rows tell the model settings, and that the Chat's
 	// model picker sends it /model and /effort (§6.13, ADR-0024). Only with Chat.
 	ChatModel     bool
@@ -105,7 +108,7 @@ func CoordinatorWaitOf(kind string) string {
 // Agents lists registered kinds in detection and setup order.
 var Agents = []AgentSpec{
 	{
-		Kind: AgentClaude, Chat: true, ChatModel: true, Hooks: true, Sessions: true, Spawn: true,
+		Kind: AgentClaude, Chat: true, ChatInput: true, ChatModel: true, Hooks: true, Sessions: true, Spawn: true,
 		DefaultRoots: []string{"~/.claude"}, TranscriptDir: "projects",
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "settings.json", JSONPointers: true},
@@ -118,7 +121,7 @@ var Agents = []AgentSpec{
 		Interrupt:       AgentInterrupt{TUIKey: InterruptNone, TUIConfirm: InterruptByTranscript, ExecSignal: "INT", ExecResult: InterruptReadsAborted},
 	},
 	{
-		Kind: AgentCodex, Hooks: true, Sessions: true, Spawn: true,
+		Kind: AgentCodex, Chat: true, Hooks: true, Sessions: true, Spawn: true,
 		DefaultRoots: []string{"~/.codex"},
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "hooks.json", JSONPointers: true},

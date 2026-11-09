@@ -1378,6 +1378,13 @@ serve 依次做：
 
 **Claude 的工具字段来源**（2.1.319）：`title`、`bytes` 来自 assistant 的 `tool_use.input`；增删行数和差异来自 user 记录顶层的 `toolUseResult`。Edit 的结果带 `structuredPatch`，Write 的结果带 `type`（`create` 或 `update`）、`structuredPatch` 和 `content`；Bash 等任意工具的 `input` 可以带 `description`。这些是没有文档的记录格式，Claude Code 升级后要回归；只解码用到的字段，不读取 `originalFile`，只在新建文件时解码结果的 `content`。
 
+**Codex TUI 的记录来源。** Codex 支持只读 Chat。每一行独立解析，历史分页、追加和重连采用相同的规则：
+
+- `event_msg` 中的 `item_completed.item`：`UserMessage` 给用户输入（文字及图片个数），`AgentMessage` 给正文（含中途说明），`Reasoning` 给可显示的 `summary_text`。旧会话分别用 `user_message`、`agent_message`、`agent_reasoning`。`response_item` 的消息和思考不传，避免重复显示，也避开注入给模型的上下文。
+- 工具取 `response_item` 的 `function_call`、`custom_tool_call` 和对应的 `*_output`，用 `call_id` 配对。`exec_command` 的输入和摘要取 `cmd`，其他调用取 `arguments` 或 `input`。同一工具的 `item_completed` 不再产生一组调用和结果。工具输出只取文字部分，命令退出码保留在原输出中。
+- `task_complete`（也接受 `turn_complete`）给 `turnEnd`，带 `error` 时给 `apiError`，可用的 `duration_ms` 随提示传出。`turn_aborted` 给 `interrupted`。结束事件里的 `last_agent_message` 不重复显示。`compacted` 给 `compacted`，不重放其中的历史。
+- `at` 取自外层 `timestamp`。`meta` 来自 `session_meta.payload` 的 `cwd` 和 `git.branch`，使用下文的格式校验。Codex 的 `chat.rows` 省略 `model`。
+
 **配对。** 调用和结果可能隔很远，往前翻历史时还可能先拿到结果。serve 逐行解析、不做配对，由终端按 `toolId` 合并。
 
 **参数。**
@@ -1385,6 +1392,7 @@ serve 依次做：
 - `subscriptionId` 由终端生成，匹配 `^cs_[0-9A-Za-z_-]{1,64}$`。这个 serve 上已有同名的活订阅时回 `invalid_params`。
 - `agent` 必须支持 Chat（`proto.Agents` 的 `Chat`），否则回 `unsupported`。
 - `path` 通常来自 hook，按不可信处理。不是干净的绝对路径回 `invalid_params`。还要符合这个 agent 的记录目录布局（Claude 是 `<配置目录>/projects/<目录>/<文件>.jsonl`）；打开时不跟随最后一段的符号链接、不在 FIFO 上阻塞，必须是当前用户拥有的常规文件。不满足时回 `not_found`，错误信息不带路径。文件还不存在（它或它上面的目录没有）不算不满足：Claude 第一条消息之后才建记录文件，`SessionStart` 的 hook 在那之前就报了路径。这时订阅照样成功，见下面的 `chat.rows`。配置目录本身也可能是 hook 报来的，这条检查能拦住的是 `~/.ssh/id_rsa` 这类不是记录的文件；解析结果只给终端，不回到 agent。
+- Codex 的活跃记录目录布局是 `<配置目录>/sessions/YYYY/MM/DD/rollout-<记录名>.jsonl`，日期段是 4、2、2 位十进制数字。
 - `after` 和 `file` 要么都给要么都不给。`after` ≥ 0。`maxRows` 省略或为 0 时取默认值 200，其它值要在 1–1000 之间，只限制 `reset` 那一条和 `chat.history`。
 
 **`chat.rows`。**
@@ -1394,8 +1402,8 @@ serve 依次做：
 - 给了 `after`：文件还是 `file` 那一个、`after` 不超过文件大小且正好是行首时，直接从 `after` 续，不发 `reset`，有新内容才发事件。否则当作没给，发 `reset`。
 - `file` 是文件的身份（设备号和 inode），对终端不透明，只用来原样传回。
 - 只处理以 `\n` 结尾的完整行。没写完的行留到下次，`end` 不越过它。不产生行的记录也计入位置；没有改变 `meta` 或 `model` 时不单独发事件，所以重连时可能重新扫描一小段。
-- 可选的 `meta` 是到 `end` 为止最后一条带会话信息的记录给出的值：跳过 `isSidechain` 为真的记录，顶层 `cwd` 必须是干净的绝对路径（`path.IsAbs(p)` 且 `path.Clean(p) == p`）、合法 UTF-8，不含 NUL 和控制字符，最长 4096 字节；不合法的记录当作不带会话信息。
-- `meta.branch` 原样取该记录的 `gitBranch`，分离头指针时为 `HEAD`；没有该字段或为空字符串时省略，表示不在 git 仓库里。含控制字符、不是合法 UTF-8 或超过 256 字节时，整条记录当作不带会话信息。`cwd` 和 `branch` 总是来自同一条记录。
+- 可选的 `meta` 是到 `end` 为止最后一条带会话信息的记录给出的值。Claude 跳过 `isSidechain` 为真的记录，取顶层 `cwd` 和 `gitBranch`。`cwd` 必须是干净的绝对路径（`path.IsAbs(p)` 且 `path.Clean(p) == p`）、合法 UTF-8，不含 NUL 和控制字符，最长 4096 字节；不合法的记录当作不带会话信息。
+- `meta.branch` 原样取记录中的分支，Claude 在分离头指针时写 `HEAD`。没有该字段或为空字符串时省略。含控制字符、不是合法 UTF-8 或超过 256 字节时，整条记录当作不带会话信息。`cwd` 和 `branch` 总是来自同一条记录。
 - 带 `file` 的 `reset` 取本次向后扫描范围里最新的 `meta`，范围里没有则省略，表示不知道。之后只在和这个订阅上一次发出的值不同时带 `meta`，省略表示没变；只改变 `meta` 的记录也可以发 `rows` 为空、`start < end` 的事件，`start` 仍等于上一条事件的 `end`。
 - 不带 `file` 的 `reset`、`ended` 事件和 `chat.history` 结果不带 `meta`。会话信息和其他字段一样是不可信文本，终端显示前要清洗；这是新增可选字段，不升协议版本。
 - 可选的 `model` 是记录到 `end` 为止说的 agent 的模型设置。四个字段各自取到 `end` 为止最后一条给出它的记录，没有记录给出的字段省略；跳过 `isSidechain` 为真的记录：
@@ -1486,7 +1494,7 @@ Chat 视图发送和中断之前，确认会话窗格这时能把文字交给 ag
 ```
 
 - `session`：按 `chat.prompt` 的规则，读的也是 `=<session>:`，即这个会话当前窗口的当前窗格：attach 着的客户端粘贴进的就是它。不合规则回 `invalid_params`，不存在回 `not_found`。
-- `agent`：要支持 Chat（`proto.Agents` 的 `Chat`），否则回 `unsupported`。
+- `agent`：要支持从 Chat 操作终端（`proto.Agents` 的 `ChatInput`，目前只有 `claude`），否则回 `unsupported`。
 - `reason`：只在 `ready` 为 `false` 时给。几种情况同时成立时按 `inMode`、`noAgent`、`background` 的顺序报第一个。终端不认识的值按不能发处理，`ready` 为 `true` 又带了 `reason` 也一样。
 - **判断**：一次 tmux 调用读 `#{pane_pid} #{pane_in_mode} #{pane_dead}`。在模式里报 `inMode`；窗格已退出报 `noAgent`。然后从 `pane_pid` 往下按 §6.5 找最近的 agent（和快照的 `agent` 同一套规则，只扫这个窗格），找不到或种类不是 `agent` 报 `noAgent`。扫描中消失的进程跳过；它前面的进程读不到命令行时，后面找到的 agent 不能确定是最近的，回 `internal_error`。最后比较 `/proc/<pane_pid>/stat` 的 `tpgid`（窗格终端的前台进程组）和 agent 的 `pgrp`，相等才 `ready`，否则报 `background`。agent 经包装器启动时，包装器和 agent 通常在同一个进程组，包装器自己调 `tcsetpgrp` 把 agent 放到前台时也相等。
 - 查完到文字到达之间 agent 仍可能退出，这个窗口只有一次往返，是残余风险。
@@ -2159,7 +2167,7 @@ agent 运行 `phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
 | `Interrupt` | `idle` | 按 Esc 或拒绝批准时只有它，没有 `Stop`。回合因 API 错误结束时它和 `Stop` 都没有，只有会话记录里的 `task_complete` 带 `error` |
 | `SessionEnd` | `ended` | |
 
-带 `agent_id` 的是子代理的事件，`session_id` 是父会话的：除 `PermissionRequest`、`PreToolUse` 外都不发，否则父会话会在子代理跑完后停在 running。`SubagentStart`、`SubagentStop` 不发，只写进派发的结果目录（§6.12）。其他事件不发。加了这两个事件之后，已批准七个事件的用户要在 `/hooks` 里再批准一次，批准之前 setup 报 `untrusted`；已有的七个处理器位置不变，信任不受影响。`PreToolUse` 同样要再批准一次，原有九个的信任不变。
+带 `agent_id` 的是子代理的事件，`session_id` 是父会话的：除 `PermissionRequest`、`PreToolUse` 外都不发，否则父会话会在子代理跑完后停在 running。这两个等待事件省略 `agent.transcriptPath`，因为原路径指向子代理的记录，父会话的 Chat 应继续读取父会话的记录。`SubagentStart`、`SubagentStop` 不发，只写进派发的结果目录（§6.12）。其他事件不发。加了这两个事件之后，已批准七个事件的用户要在 `/hooks` 里再批准一次，批准之前 setup 报 `untrusted`；已有的七个处理器位置不变，信任不受影响。`PreToolUse` 同样要再批准一次，原有九个的信任不变。
 
 `config.toml` 里的 notify 保留，hooks 被批准之前回合结束只有它报：
 

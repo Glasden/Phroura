@@ -206,7 +206,7 @@ func claudeChatOrigin(raw json.RawMessage) string {
 	}
 	return origin.Kind
 }
-func claudeChatAt(raw json.RawMessage) string {
+func chatRecordAt(raw json.RawMessage) string {
 	text, ok := claudeChatString(raw)
 	if !ok {
 		return ""
@@ -451,7 +451,7 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *p
 	default:
 		return nil, meta, model
 	}
-	at := claudeChatAt(timestamp)
+	at := chatRecordAt(timestamp)
 	for i := range rows {
 		rows[i].At = at
 		if rows[i].Patch != "" {
@@ -717,7 +717,7 @@ func claudeChatSummaryKey(tool string) string {
 	}
 	return ""
 }
-func claudeChatSummary(value string) string {
+func chatSummary(value string) string {
 	for len(value) > 0 {
 		line, tail, more := strings.Cut(value, "\n")
 		line = strings.TrimSpace(line)
@@ -765,7 +765,7 @@ func claudeChatTool(b claudeChatBlock) proto.ChatRow {
 		Description string `json:"description"`
 	}
 	if json.Unmarshal(raw, &title) == nil {
-		r.Title = claudeChatSummary(title.Description)
+		r.Title = chatSummary(title.Description)
 	}
 	if b.Name == "Bash" {
 		var input struct {
@@ -773,7 +773,7 @@ func claudeChatTool(b claudeChatBlock) proto.ChatRow {
 		}
 		if json.Unmarshal(raw, &input) == nil {
 			if command, ok := claudeChatString(input.Command); ok {
-				r.Summary = claudeChatSummary(command)
+				r.Summary = chatSummary(command)
 				r.Text = chatCut(command, proto.MaxChatTextBytes)
 				r.Truncated = len(r.Text) < len(command)
 			}
@@ -831,7 +831,7 @@ func claudeChatTool(b claudeChatBlock) proto.ChatRow {
 		stringValue := ""
 		isString := len(value) > 0 && value[0] == '"' && json.Unmarshal(value, &stringValue) == nil
 		if key == summaryKey && summaryKey != "" && isString {
-			r.Summary = claudeChatSummary(stringValue)
+			r.Summary = chatSummary(stringValue)
 		}
 		if fields > 0 {
 			write("\n")

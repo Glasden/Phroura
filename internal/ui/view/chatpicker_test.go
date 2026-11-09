@@ -222,7 +222,7 @@ func TestChatPickerOnlyClaudes(t *testing.T) {
 	tt.Type("/model")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if got := chatActed(actions, DoChatSend); len(got) != 1 || m.Chats[m.Shown].pickerOpen {
+	if got := chatActed(actions, DoChatSend); len(got) != 0 || m.Chats[m.Shown].pickerOpen {
 		t.Fatalf("sent %v", got)
 	}
 }

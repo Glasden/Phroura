@@ -15916,6 +15916,22 @@ func (msgs Messages) ChatWaiting() string {
 	return Catalog.Format(msgs.locale, "chatWaiting", nil)
 }
 
+// ChatReadOnly says "Read-only. Switch to Terminal to interact."
+// in the language the app shows.
+//
+// Chat footer for an agent whose transcript can be read from Chat. The
+// Terminal segment opens its interactive view.
+func ChatReadOnly() string { return In(i18n.Locale()).ChatReadOnly() }
+
+// ChatReadOnly says "Read-only. Switch to Terminal to interact."
+// in the language of msgs.
+//
+// Chat footer for an agent whose transcript can be read from Chat. The
+// Terminal segment opens its interactive view.
+func (msgs Messages) ChatReadOnly() string {
+	return Catalog.Format(msgs.locale, "chatReadOnly", nil)
+}
+
 // ChatPrompt says "The agent's prompt"
 // in the language the app shows.
 //

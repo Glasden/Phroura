@@ -121,6 +121,10 @@ func (a codexAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStatu
 		if event.Event == "SubagentStart" || event.Event == "SubagentStop" || event.AgentID != "" && !waits {
 			return nil, nil
 		}
+		if event.AgentID != "" {
+			// A child can tell its parent to show waiting, but it owns a different rollout.
+			event.TranscriptPath = ""
+		}
 		for _, hook := range a.HookEvents(src) {
 			if hook.Name == event.Event {
 				p := &proto.SessionStatusParams{State: hook.State, TurnEnd: hook.TurnEnd, Agent: &proto.StatusAgent{

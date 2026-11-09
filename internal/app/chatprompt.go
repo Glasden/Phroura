@@ -53,7 +53,7 @@ type chatPromptState struct {
 // UI thread.
 func (a *App) chatPromptSync(c *connection, name string, cs *chatState, shows bool) {
 	waits := a.statuses[name].state == proto.StateWaiting || cs.send.switching != ""
-	if !shows || c == nil || !a.live(c) || c.chatQueue == nil || !waits {
+	if !shows || cs.pane.ReadOnly() || c == nil || !a.live(c) || c.chatQueue == nil || !waits {
 		a.chatPromptStop(cs)
 		return
 	}

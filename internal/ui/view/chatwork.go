@@ -178,8 +178,12 @@ func (m *Model) chatRuns(name string) bool {
 // chatWork builds the work of turn ti: its line, saying how it went, and under it,
 // open, what the agent said and did.
 func chatWork(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, ti int) {
-	tx := locales.In(c.Locale())
 	tr := &p.turns[ti]
+	if !tr.hasWork() {
+		chatWorkLine(c, t, p, tr, false)
+		return
+	}
+	tx := locales.In(c.Locale())
 	running := tr.state == chatTurnRunning
 	moving := running && m.chatRuns(name)
 	line := chatTurnLine(c, tx, p, tr, moving)
@@ -216,16 +220,26 @@ func chatWork(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string
 // as the line of its work does, which takes its place as the work comes, rule and all.
 // An agent gone with the turn not ended leaves nothing to say.
 func chatStarted(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, ti int) {
-	if !m.chatRuns(name) {
-		return
+	if m.chatRuns(name) {
+		chatWorkLine(c, t, p, &p.turns[ti], true)
 	}
+}
+
+// chatWorkLine shows the turn's status when it has nothing to expand.
+func chatWorkLine(c *ui.Context, t *theme.Tokens, p *ChatPane, tr *chatTurn, moving bool) {
 	tx := locales.In(c.Locale())
-	line := chatTurnLine(c, tx, p, &p.turns[ti], true)
+	line := chatTurnLine(c, tx, p, tr, moving)
+	col := t.Color.TextMuted
+	if tr.state == chatTurnFailed {
+		col = t.Color.Danger
+	}
 	ui.Column(c).Shrink(0).Children(func() {
 		ui.Row(c).Height(t.Chat.Line).Shrink(0).Margin(0, 0, 0, -t.Space(1.5)).Padding(0, t.Space(1.5)).
 			Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-			widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)
-			text(c, line, t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0).FontFeatures(t.Type.Tabular...)
+			if moving {
+				widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)
+			}
+			text(c, line, t.Type.Small, col).Shrink(1).MinWidth(0).FontFeatures(t.Type.Tabular...)
 		})
 		ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
 	})

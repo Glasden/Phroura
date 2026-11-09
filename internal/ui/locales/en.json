@@ -2116,6 +2116,8 @@
   "@chatChangeMore": {"description": "Chat: under the lines of a difference shown, how many more it has."},
   "chatWaiting": "Waiting for you in the terminal",
   "@chatWaiting": {"description": "Chat's status line while the agent waits for the user and none of its prompts shows in Chat: what it waits for is typed in the terminal."},
+  "chatReadOnly": "Read-only. Switch to Terminal to interact.",
+  "@chatReadOnly": {"description": "Chat footer for an agent whose transcript can be read from Chat. The Terminal segment opens its interactive view."},
   "chatPrompt": "The agent's prompt",
   "@chatPrompt": {"description": "Accessible name of the rows of the terminal Chat shows while the agent asks something: a permission, a question."},
   "chatPromptEnter": "Answer in the prompt",

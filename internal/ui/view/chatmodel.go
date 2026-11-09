@@ -74,6 +74,8 @@ const (
 	// ChatSendSetup: the agent's hooks are older than PermissionRequest, without which
 	// nothing tells the Chat that a prompt is coming. The Chat is read only.
 	ChatSendSetup
+	// ChatSendReadOnly: the agent supports reading its transcript from Chat.
+	ChatSendReadOnly
 	// ChatSendAway: the server found the agent not in the pane's foreground, or not
 	// there at all, as the user sent.
 	ChatSendAway
@@ -269,6 +271,12 @@ func (p *ChatPane) Items() []ChatItem { return p.items }
 
 // Rows are what is loaded, as the record has it.
 func (p *ChatPane) Rows() []proto.ChatRow { return p.rows }
+
+// ReadOnly reports whether the agent's Chat only reads its transcript.
+func (p *ChatPane) ReadOnly() bool {
+	spec, ok := proto.LookupAgent(p.Agent)
+	return ok && spec.Chat && !spec.ChatInput
+}
 
 // chatRowClean makes a row of an agent's record safe to show (§3.2 rule 7): all of
 // its text comes from the agent and what it read.

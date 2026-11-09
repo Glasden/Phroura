@@ -118,6 +118,13 @@ func TestHookCodexStdinParsing(t *testing.T) {
 			if p == nil || p.State != event.State || p.TurnEnd != event.TurnEnd || p.Message != "" || p.Agent.SessionID != "parent" {
 				t.Fatal(event.Name, p)
 			}
+			wantPath := "/transcript"
+			if subagent != "" {
+				wantPath = ""
+			}
+			if p.Agent.TranscriptPath != wantPath {
+				t.Fatalf("%s (%q) transcript = %q, want %q", event.Name, subagent, p.Agent.TranscriptPath, wantPath)
+			}
 		}
 	}
 	// A matcher someone widened by hand fires for every tool: none of those is a dialog.

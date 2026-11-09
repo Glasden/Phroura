@@ -23,8 +23,9 @@ import (
 )
 
 const (
-	chatRecord = "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl"
-	chatOther  = "/home/u/.claude/projects/-home-u-proj/9d4e1b.jsonl"
+	chatRecord      = "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl"
+	chatOther       = "/home/u/.claude/projects/-home-u-proj/9d4e1b.jsonl"
+	codexChatRecord = "/home/u/.codex/sessions/2026/11/09/rollout-2026-11-09T09-00-00-019a65de-02c0-7890-9012-345678901234.jsonl"
 )
 
 // chatServe answers Chat's methods over real channel B framing, and records them.
@@ -330,13 +331,56 @@ func TestChatNeedsAKnownAgentAndAValidRecord(t *testing.T) {
 	st := chatHook("one", proto.StateRunning, "relative/8f3c2a.jsonl")
 	h.a.applyStatus(st)
 	st = chatHook("one", proto.StateRunning, chatRecord)
-	st.Params.Agent.Kind = proto.AgentCodex
+	st.Params.Agent.Kind = proto.AgentPi
 	h.a.applyStatus(st)
 	h.a.applyStatus(chatHook("one", proto.StateRunning, ""))
 	if len(h.a.m.Chats) != 0 {
 		t.Fatalf("offered: %v", h.a.m.Chats)
 	}
 	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+}
+
+func TestCodexChatSubscribesReadOnly(t *testing.T) {
+	h := chatApp(t)
+	st := chatHook("one", proto.StateIdle, codexChatRecord)
+	st.Params.Agent.Kind = proto.AgentCodex
+	h.a.applyStatus(st)
+	pane := h.a.m.Chats["one"]
+	if pane == nil || !pane.Available || pane.On || !pane.ReadOnly() || len(h.f.subscribes()) != 0 {
+		t.Fatalf("hook offered %+v, subscriptions %v", pane, h.f.subscribes())
+	}
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	sub := h.f.subscribes()[0]
+	if sub.Agent != proto.AgentCodex || sub.Path != codexChatRecord {
+		t.Fatalf("subscribed %+v", sub)
+	}
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: sub.SubscriptionID, Reset: true, File: "1:2", Start: 100, End: 300, Rows: []proto.ChatRow{
+		{Offset: 100, Kind: proto.ChatKindUser, Text: "hello"}, {Offset: 200, Kind: proto.ChatKindText, Text: "hi"}}})
+	until(t, h.p.drain, func() bool { return pane.Phase == view.ChatLive })
+	if got := chatTexts(pane); !slices.Equal(got, []string{"hello", "hi"}) {
+		t.Fatalf("rows %q", got)
+	}
+
+	term := h.term(t, "one")
+	for _, state := range []string{proto.StateIdle, proto.StateRunning, proto.StateWaiting} {
+		st.Params.State = state
+		h.a.applyStatus(st)
+		h.a.AfterFrame()
+		h.a.do(view.Action{Kind: view.DoChatSend, Session: "one", Name: "hello"})
+		h.a.do(view.Action{Kind: view.DoChatInterrupt, Session: "one"})
+		for _, action := range []view.ActionKind{view.DoChatAttach, view.DoChatAttachFiles, view.DoChatAttachPaste} {
+			h.a.do(view.Action{Kind: action, Session: "one"})
+		}
+		cs := h.a.chats["one"]
+		if pane.Send != view.ChatSendReadOnly || cs.prompt.on || cs.send.busy || cs.attach.preparing || len(cs.attach.pending) != 0 {
+			t.Fatalf("%s: enabled input (send %v, prompt %v, attachment %+v)", state, pane.Send, cs.prompt.on, cs.attach)
+		}
+	}
+	h.p.drain()
+	if got, prompts, checks := term.input(), h.f.promptReads(), h.f.readyChecks(); got != "" || len(prompts) != 0 || len(checks) != 0 {
+		t.Fatalf("terminal input %q, prompt reads %v, readiness checks %v", got, prompts, checks)
+	}
 }
 
 func TestChatSubscribesOnlyWhileItShows(t *testing.T) {
@@ -1000,15 +1044,15 @@ func TestChatTabMemory(t *testing.T) {
 func TestChatRestored(t *testing.T) {
 	h := chatApp(t)
 	h.a.chatRestore(map[string]localstate.ChatRef{
-		"one":   {Agent: proto.AgentClaude, Path: chatRecord},
-		"bad":   {Agent: proto.AgentClaude, Path: "rel/x.jsonl"},
-		"codex": {Agent: proto.AgentCodex, Path: chatRecord},
-		"gone":  {Agent: proto.AgentClaude, Path: chatRecord},
-	}, []string{"one", "two", "bad", "codex"})
+		"one":  {Agent: proto.AgentClaude, Path: chatRecord},
+		"bad":  {Agent: proto.AgentClaude, Path: "rel/x.jsonl"},
+		"pi":   {Agent: proto.AgentPi, Path: chatRecord},
+		"gone": {Agent: proto.AgentClaude, Path: chatRecord},
+	}, []string{"one", "two", "bad", "pi"})
 	if p := h.a.m.Chats["one"]; p == nil || !p.On || !p.Available || p.Phase != view.ChatLoading {
 		t.Fatalf("one: %+v", p)
 	}
-	for _, name := range []string{"two", "bad", "codex", "gone"} {
+	for _, name := range []string{"two", "bad", "pi", "gone"} {
 		if h.a.m.Chats[name] != nil {
 			t.Fatalf("%s came back as Chat", name)
 		}
