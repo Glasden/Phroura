@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"reflect"
 	"strconv"
@@ -538,6 +539,81 @@ func TestGitJobCancellationEscalatesAndReapsSession(t *testing.T) {
 		t.Fatalf("job=%+v", j)
 	}
 	assertGitPIDGone(t, pid)
+}
+
+func TestGitWriteProcessCompletedCancellationCleanup(t *testing.T) {
+	old := gitCancelGrace
+	gitCancelGrace = 20 * time.Millisecond
+	defer func() { gitCancelGrace = old }()
+	for _, canceled := range []bool{false, true} {
+		t.Run(strconv.FormatBool(canceled), func(t *testing.T) {
+			marker := path.Join(t.TempDir(), "ready")
+			cmd := exec.Command("/bin/sh", "-c", "trap '' TERM\nsleep 30 &\necho ready > "+shellQuote(marker)+"\nexit 0")
+			gitSession(cmd)
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			sid := cmd.Process.Pid
+			t.Cleanup(func() { gitStopSession(sid, 0) })
+			if err := cmd.Wait(); err != nil {
+				t.Fatal(err)
+			}
+			gitWaitFile(t, marker)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if canceled {
+				cancel()
+			}
+			// The leader has already exited and been reaped. Exercise the step
+			// after Wait directly, independent of which ready channel won.
+			if err := gitStopCanceledSession(ctx, sid); err != ctx.Err() {
+				t.Fatalf("cleanup error=%v, want %v", err, ctx.Err())
+			}
+			pids := gitSessionPids(sid)
+			if canceled && len(pids) != 0 {
+				t.Fatalf("canceled session survived: %v", pids)
+			}
+			if !canceled && len(pids) == 0 {
+				t.Fatal("normal completion killed session children")
+			}
+		})
+	}
+}
+
+func TestGitJobCancellationReapsForkingGroups(t *testing.T) {
+	old := gitCancelGrace
+	gitCancelGrace = 80 * time.Millisecond
+	defer func() { gitCancelGrace = old }()
+	e, repo, _ := gitWriteFixture(t)
+	pidFile := path.Join(t.TempDir(), "forker")
+	// Job control puts the forker in a different process group. It ignores
+	// TERM and keeps making children until escalation kills it. Keep the fork
+	// rate bounded: this exercises rescanning without a fork bomb.
+	script := "trap '' TERM\nset -m\n(\ntrap '' TERM\nsleep 30 &\necho \"$BASHPID\" > " + shellQuote(pidFile) + "\nwhile :; do sleep 30 & sleep 0.005; done\n) &\nwait"
+	gitHook(t, repo, "exec /bin/bash -c "+shellQuote(script))
+	p := newServePeer(t, e)
+	p.hello(t)
+	id := gitPeerRun(t, p, proto.GitRunParams{Repo: repo, Op: "commit", Message: "cancel forker"})
+	gitWaitFile(t, pidFile)
+	pid, err := strconv.Atoi(strings.TrimSpace(gitReadFile(t, path.Dir(pidFile), path.Base(pidFile))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid, pgid, live := gitProcessSession(pid)
+	if !live || sid == pgid {
+		t.Fatalf("forker did not enter a separate process group: sid=%d pgid=%d live=%v", sid, pgid, live)
+	}
+	t.Cleanup(func() { gitStopSession(sid, 0) })
+	if err := p.call(proto.MethodGitCancel, proto.GitCancelParams{Job: id}, nil); err != nil {
+		t.Fatal(err)
+	}
+	j := gitPeerJob(t, p)
+	if j.State != proto.GitJobCanceled || j.Exit != nil {
+		t.Fatalf("job=%+v", j)
+	}
+	if pids := gitSessionPids(sid); len(pids) != 0 {
+		t.Fatalf("session still has live processes: %v", pids)
+	}
 }
 
 func TestGitRunLiteralPathsAndStageFailure(t *testing.T) {

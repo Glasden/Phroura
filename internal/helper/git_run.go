@@ -445,10 +445,10 @@ func gitWriteProcess(ctx context.Context, exe, repo string, env, argv []string, 
 		inputWriter.Close()
 		<-inputDone
 	}
-	if ctx.Err() != nil {
+	if canceled := gitStopCanceledSession(ctx, cmd.Process.Pid); canceled != nil {
 		r.Close()
 		<-drained
-		return -1, true, ctx.Err()
+		return -1, true, canceled
 	}
 	select {
 	case <-drained:
@@ -464,6 +464,17 @@ func gitWriteProcess(ctx context.Context, exe, repo string, env, argv []string, 
 	code := cmd.ProcessState.ExitCode()
 	// A spontaneous signal has no exit code either.
 	return code, true, err
+}
+
+// Completion and cancellation can both be ready at Wait, or cancellation can
+// arrive while stdin finishes. Always clean up a canceled session after Wait;
+// normal completion deliberately leaves background hook children alone.
+func gitStopCanceledSession(ctx context.Context, sid int) error {
+	if err := ctx.Err(); err != nil {
+		gitStopSession(sid, gitCancelGrace)
+		return err
+	}
+	return nil
 }
 
 type gitTail struct {

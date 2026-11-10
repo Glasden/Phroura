@@ -1072,7 +1072,7 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
   - `operation` 是没做完的操作，没有时省略。serve 只看这个 worktree 的 git 目录里的标记，不解析 `git status` 的文字，按这个顺序取第一个：`rebase`（有 `rebase-merge`，或有 `rebase-apply` 而没有 `rebase-apply/applying`）、`am`（有 `rebase-apply/applying`）、`merge`（`MERGE_HEAD`）、`cherry-pick`（`CHERRY_PICK_HEAD`）、`revert`（`REVERT_HEAD`）、`bisect`（`BISECT_LOG`）。
 - **`split: true`**（两个方法都有，ADR-0031 阶段 2）：按暂存区把改动分成两段，给 Git 标签的"已暂存""未暂存"两组和它们的按钮用。只能和省略的或为 `HEAD` 的 `base` 一起给，同时给 `head` 或 `mergeBase` 返回 `invalid_params`。这时 `staged: true` 的仍是暂存区相对 HEAD；`staged: false` 的已跟踪文件换成**工作区相对暂存区**，`status` 取工作区那一列（`M`、`D`），增删行数也按这一段算；未跟踪和冲突的照旧。`git.fileVersions` 给了 `split`、`staged: false` 时，`old` 是暂存区的版本（`:0:<path>`），暂存区里没有它（未跟踪、冲突）时为 null。仓库还没有提交时，HEAD 按空树算。给了 `split` 的 `git.changes` 先中和仓库配置的 clean、process 过滤器（`-c filter.<名字>.clean= -c filter.<名字>.process= -c filter.<名字>.required=false`），守 ADR-0031 的"读不执行仓库配置的程序"；代价是 stat 信息过期的过滤文件（比如被 touch 过的 LFS 文件）会显示成未暂存的改动，暂存它时真正的过滤器运行，git 发现没有变化，刷新后这一条消失。不给 `split` 的旧比较还保留过滤器，等 serve 的 git 配置视图一起改（`docs/PROGRESS.md`）。
 - **`oldId`、`newId`**（`git.fileVersions` 的结果）：两侧各自的版本号，是 serve 返回的那份字节的 SHA-256 十六进制，那一侧为 null 时省略。终端不解析，hunk 操作时原样交回 `git.run`，serve 据此确认这段时间里两侧都没变。
-- **`hunks: true`**（`git.fileVersions` 的结果）：可以对这个文件做 hunk 级的操作（`git.run`），否则省略，终端只给文件级的。条件全满足才给：给了 `split`；两侧都有文本（不为 null）；两侧都不含 `\r`；路径的 `filter`、`ident`、`working-tree-encoding` 属性都没设（`check-attr`，只读，不执行程序）。后两条不满足时，暂存区里存的字节可能不等于工作区的：换行转换、过滤器（含 LFS）、关键字展开、编码转换都会让由显示的文本拼出的补丁静默地写错（`spikes/17-git-write` G-hunk）；`text`、`eol` 和 `core.autocrlf` 只转换 CRLF，文本里没有 `\r` 时它们什么也不做，所以不看这几项。
+- **`hunks: true`**（`git.fileVersions` 的结果）：可以对这个文件做 hunk 级的操作（`git.run`），否则省略，终端只给文件级的。条件全满足才给：给了 `split`；两侧都有文本（不为 null）；两侧都不含 `\r`；路径的 `filter`、`ident`、`working-tree-encoding` 属性都没设（`check-attr`，只读，不执行程序）；`staged: false` 的那一段另外要求 git 写回工作区时不会把 LF 换成 CRLF。后几条不满足时，暂存区里存的字节可能不等于工作区的：换行转换、过滤器（含 LFS）、关键字展开、编码转换都会让由显示的文本拼出的补丁静默地写错（`spikes/17-git-write` G-hunk）。读进暂存区时 `text`、`eol` 和 `core.autocrlf` 只把 CRLF 换成 LF，文本里没有 `\r` 时什么也不做，所以按块暂存、取消暂存（`apply --cached`，不经过转换）不看它们；按块丢弃是 `apply` 写工作区，写出时会按它们把每一行的 LF 换成 CRLF，整个文件都变（`core.autocrlf=true` 实测）。所以未暂存那一段还按 git 的 `convert.c`（`convert_attrs`、`output_eol`）判断：`text`、`crlf`（旧写法）、`eol` 三个属性加配置 `core.autocrlf`、`core.eol`（`config -z --get-regexp '^core\.(autocrlf|eol)$'`），结论是 `text`/`auto` 遇上 CRLF 的换行规则时不给；`text=auto` 时 git 还会看内容，这里一律按会转换算。读不出属性或配置也不给。属性和配置按 serve 自己的环境读，作业在登录 shell 的环境里跑（下面的"环境"），两者的 `HOME`、`XDG_CONFIG_HOME`、`GIT_CONFIG_GLOBAL` 不同时结论可能不一致，和 `filter` 那几项一样是已知的限制。
 
 #### `git.worktrees`
 
@@ -1242,7 +1242,7 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 
 - 表和 helper 里的命令表由测试绑定，改一边另一边就失败（做法同 ADR-0011）。
 - **丢弃未跟踪的文件**：serve 先用只读的 `ls-files -z --others --exclude-standard` 确认每一项现在仍是未跟踪、没被忽略的普通文件或符号链接，有一项不是就整个不做（`reason: "changed"`）；然后在根目录里逐个删掉，不跟随符号链接。删空的目录留着。
-- **hunk**：serve 自己拼补丁，终端不传补丁文本。它先按 §6.8 的 `split` 比较读出这个文件现在的两侧，算出 SHA-256 和 `versions` 对比，有一侧不一样就不做（`reason: "changed"`），终端重读后再给用户看。对得上时由两侧和行范围算出被改的那一方应当变成的全文：
+- **hunk**：serve 自己拼补丁，终端不传补丁文本。`versions` 是终端**显示这一块时**正文的那一版，不是点下去那一刻最新读到的：丢弃先弹确认框，框开着时正文可能已经重读，这时给旧版本，serve 说 `changed`，而不是把旧的行号套到新的文本上。serve 先按 §6.8 的 `split` 比较读出这个文件现在的两侧，算出 SHA-256 和 `versions` 对比，有一侧不一样就不做（`reason: "changed"`），终端重读后再给用户看。对得上时由两侧和行范围算出被改的那一方应当变成的全文：
 
   | op | 比较 | 被改的一方 | 变成 |
   |---|---|---|---|
@@ -1257,7 +1257,7 @@ Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、�
 
 - `git.run` 校验参数、确认仓库存在后立即返回作业号，命令在 worker 里执行；通道 B 的请求是逐个处理的，hook 可能跑几分钟。作业号匹配 `^gj_[0-9]+$`，在一个 serve 里不重复。
 - 同一个仓库（按 `git rev-parse --git-common-dir`，所以同一仓库的几个 worktree 算一个）同时只跑一个作业，再来的返回 `busy`，`data.job` 是在跑的那个。一个 serve 同时最多 4 个作业，再多的也返回 `busy`。
-- 每个作业最多 10 分钟，到时杀掉，`reason: "timeout"`。`git.cancel` 杀掉作业，事件的 `state` 为 `canceled`；作业号不存在或已经结束 → `not_found`。杀的做法：向作业的会话里的进程发 SIGTERM，2 秒后还在的发 SIGKILL。
+- 每个作业最多 10 分钟，到时杀掉，`reason: "timeout"`。`git.cancel` 杀掉作业，事件的 `state` 为 `canceled`；作业号不存在或已经结束 → `not_found`。杀的做法：向作业的会话里的进程发 SIGTERM，2 秒后还在的发 SIGKILL；强杀之后继续扫、继续杀，直到会话里没有进程，最多 1 秒（hook 可能一直 fork）。发信号时先扫 `/proc` 找会话的成员，有成员才向会话首进程的进程组整组发（会话里还有进程时这个号不会被复用，整组发也盖住发信号途中 fork 出来的）；不在这个组里的成员（hook 里开了作业控制）逐个发，先拿 pidfd（Go 的 `os.FindProcess`）再复核它的会话号，PID 复用了就不会发错。git 恰好在取消的同时退出时也照样清理会话。
 - 作业在新会话里运行（setsid），没有控制终端，stdin 只有上表写的内容，没有时是 `/dev/null`：要终端的 hook、pinentry、ssh 的口令都因此直接失败，而不是挂住或者跑到别处（G-hook）。git 正常退出后不杀会话里剩下的进程（hook 自己放到后台的），再等 1 秒就不再读它们的输出。
 - serve 退出（断线）时杀掉正在跑的作业，不发事件。重连后终端按重新读到的状态显示，不续作业。被杀的 git 可能留下 `index.lock`，下一次操作会报出来，界面原样显示 git 的话。
 

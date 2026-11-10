@@ -660,6 +660,13 @@ func (a *App) retargetDiff(tab *diffTab, root string) {
 	d := tab.diff
 	d.Repo, d.Branch, d.Filter, d.Truncated = "", "", "", false
 	d.State, d.Files, d.Chosen, d.Body = view.DiffLoading, nil, -1, view.DiffBody{}
+	// The last job and the commit were the other worktree's; a job still
+	// running there shows until it ends, and its end is not shown here
+	// (gitJobEnded).
+	if d.Job != nil && d.Job.State != view.GitJobRunning {
+		d.Job = nil
+	}
+	d.Commit.Amend, d.Commit.Amendable, tab.write.amendHead = false, false, ""
 	right := a.rightPane(tab.owner)
 	for i := range right.Tabs {
 		if right.Tabs[i].ID == tab.id {
@@ -769,13 +776,13 @@ func (a *App) readDiff(tab *diffTab) {
 			body := &tab.diff.Body
 			body.State, body.Hidden = state, hidden
 			// A hunk op gives back the versions the hunk was shown from.
-			tab.write.oldID, tab.write.newID, body.Hunks = "", "", false
+			body.OldID, body.NewID, body.Hunks = "", "", false
 			if state != view.FileLoaded {
 				body.Code = nil
 				return
 			}
 			if split {
-				tab.write.oldID, tab.write.newID, body.Hunks = result.OldID, result.NewID, result.Hunks
+				body.OldID, body.NewID, body.Hunks = result.OldID, result.NewID, result.Hunks
 			}
 			if body.Code == nil || body.Code.Old.String() != old.String() || body.Code.New.String() != new.String() {
 				body.Code = &editor.DiffState{Old: old, New: new}

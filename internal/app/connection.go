@@ -44,6 +44,7 @@ type connection struct {
 	watches      map[string]*dirWatch     // UI thread
 	watchEarly   map[string]chanb.FSEvent // UI thread
 	watchEpoch   uint64                   // UI thread; Ready can overtake a Watch failure post
+	gitLost      uint64                   // UI thread; jobs given up as lost (gitJobsLost), an answer read after one is too
 	tunnelState  tunnelState
 	tunnels      *tunnel.Manager
 	ctx          context.Context

@@ -18,18 +18,19 @@ import (
 // gitWriteState is a diff tab's side of its writes.
 type gitWriteState struct {
 	// job is the running job's ID, "" for none; jobConn the connection it
-	// runs on.
+	// runs on; repo the worktree the last job was started in, which the
+	// tab may have turned from since (retargetDiff). cancel says Stop was
+	// pressed before git.run answered with the ID.
 	job     string
 	jobConn *connection
-	// amend says the running commit amends; message is its message, which
-	// "Run in terminal" commits again; stageAll that it staged all the
-	// listed files first, scope the path they were narrowed to ("" for
-	// none), which the terminal stages again too.
-	amend, stageAll bool
-	message, scope  string
-	// oldID and newID are the shown body's versions (protocol §6.8), which
-	// a hunk op gives back.
-	oldID, newID string
+	repo    string
+	cancel  bool
+	// amend says the last commit amends; message is its message, which
+	// "Run in terminal" commits again; paths are the files it staged
+	// first, nil for none, which the terminal stages again too.
+	amend   bool
+	message string
+	paths   []string
 	// amendHead is the commit Amendable was found for, "" for none yet;
 	// amendBusy says it is being found.
 	amendHead string
@@ -63,7 +64,8 @@ func (a *App) gitAction(act view.Action) {
 		a.amendMessage(tab)
 		return
 	}
-	if !d.Write || !d.Split || d.Compare != nil || d.Repo == "" || tab.gitRunning() {
+	// The click was in the worktree the tab still shows.
+	if !d.Write || !d.Split || d.Compare != nil || d.Repo == "" || act.Dir != d.Repo || tab.gitRunning() {
 		return
 	}
 	p := proto.GitRunParams{Repo: d.Repo}
@@ -95,14 +97,17 @@ func (a *App) gitAction(act view.Action) {
 	case view.DoGitHunk:
 		h := act.Hunk
 		f, ok := selectedDiff(d)
-		// The hunk is the shown body's: its file, its group, its versions.
+		// The hunk is the shown body's: its file, its group. Its lines are
+		// of the versions it was shown in, which it gives back: a dialog
+		// may have stayed open while the body was read again, and serve
+		// then says changed instead of writing other lines.
 		if h == nil || !ok || f.Path != act.Path || tab.bodyPath != f.Path || tab.bodyStaged != f.Staged || !d.Body.Hunks ||
-			tab.write.oldID == "" || tab.write.newID == "" || f.Staged != (h.Op == proto.GitRunUnstage) {
+			h.OldID == "" || h.NewID == "" || f.Staged != (h.Op == proto.GitRunUnstage) {
 			return
 		}
 		p.Op, p.Path = h.Op, f.Path
 		p.Hunk = &proto.GitHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd}
-		p.Versions = &proto.GitVersions{Old: tab.write.oldID, New: tab.write.newID}
+		p.Versions = &proto.GitVersions{Old: h.OldID, New: h.NewID}
 	case view.DoGitCommit:
 		box := &d.Commit
 		p.Op, p.Message, p.Amend = proto.GitRunCommit, strings.TrimRight(box.Message, " \t\n"), box.Amend && box.Amendable
@@ -115,8 +120,7 @@ func (a *App) gitAction(act view.Action) {
 				}
 			}
 		}
-		tab.write.amend, tab.write.message = p.Amend, p.Message
-		tab.write.stageAll, tab.write.scope = len(p.Paths) > 0, d.Filter
+		tab.write.amend, tab.write.message, tab.write.paths = p.Amend, p.Message, p.Paths
 	default:
 		return
 	}
@@ -152,6 +156,8 @@ func (a *App) runGit(tab *diffTab, p proto.GitRunParams) {
 	serve := c.serveClient()
 	job := &view.GitJob{Op: p.Op, State: view.GitJobRunning, Started: a.now(), Exit: -1}
 	tab.diff.Job = job
+	tab.write.repo, tab.write.cancel = p.Repo, false
+	lost := c.gitLost
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 		defer cancel()
@@ -168,6 +174,13 @@ func (a *App) runGit(tab *diffTab, p proto.GitRunParams) {
 				a.logf("git write failed to start (%s)", codeReason(err))
 				return
 			}
+			if c.gitLost != lost {
+				// Serve ended after answering, and its jobs were given up
+				// before this one was known: it went with them.
+				job.State = view.GitJobLost
+				tab.dirtyAll = true
+				return
+			}
 			tab.write.job, tab.write.jobConn = r.Job, c
 			if a.gitJobs == nil {
 				a.gitJobs = map[string]*diffTab{}
@@ -176,6 +189,10 @@ func (a *App) runGit(tab *diffTab, p proto.GitRunParams) {
 			if early, ok := a.gitEarly[r.Job]; ok {
 				delete(a.gitEarly, r.Job)
 				a.gitJobEnded(c, early)
+				return
+			}
+			if tab.write.cancel {
+				a.cancelGit(tab)
 			}
 		})
 	})
@@ -199,8 +216,16 @@ func (a *App) gitJobEnded(c *connection, j proto.GitJob) {
 		return
 	}
 	delete(a.gitJobs, j.Job)
-	tab.write.job, tab.write.jobConn = "", nil
+	tab.write.job, tab.write.jobConn, tab.write.cancel = "", nil, false
 	if a.rightTabs[tab.id] != tab {
+		return
+	}
+	if tab.write.repo != tab.diff.Repo {
+		// The tab turned to another worktree while it ran: how it went
+		// there is not this one's.
+		if tab.diff.Job != nil && tab.diff.Job.State == view.GitJobRunning {
+			tab.diff.Job = nil
+		}
 		return
 	}
 	job := tab.diff.Job
@@ -249,12 +274,13 @@ func (a *App) gitJobEnded(c *connection, j proto.GitJob) {
 // gitJobsLost ends the jobs on c, whose serve ended before they did: how
 // they went is not known. UI thread.
 func (a *App) gitJobsLost(c *connection) {
+	c.gitLost++
 	for id, tab := range a.gitJobs {
 		if tab.write.jobConn != c {
 			continue
 		}
 		delete(a.gitJobs, id)
-		tab.write.job, tab.write.jobConn = "", nil
+		tab.write.job, tab.write.jobConn, tab.write.cancel = "", nil, false
 		if j := tab.diff.Job; j != nil && j.State == view.GitJobRunning {
 			j.State = view.GitJobLost
 		}
@@ -263,9 +289,14 @@ func (a *App) gitJobsLost(c *connection) {
 	clear(a.gitEarly)
 }
 
-// cancelGit stops the tab's running job; it then ends as canceled.
+// cancelGit stops the tab's running job; it then ends as canceled. Before
+// git.run has answered with its ID, it is stopped as soon as it does.
 func (a *App) cancelGit(tab *diffTab) {
 	id, c := tab.write.job, tab.write.jobConn
+	if id == "" && tab.diff.Job != nil && tab.diff.Job.State == view.GitJobRunning {
+		tab.write.cancel = true
+		return
+	}
 	if id == "" || c == nil || !a.live(c) || c.serveClient() == nil {
 		return
 	}
@@ -281,27 +312,31 @@ func (a *App) cancelGit(tab *diffTab) {
 
 // gitTerminal runs the failed commit again in a new session in the
 // worktree, where the passphrase signing wants is asked for (ADR-0031):
-// its message is written to a file first, as a session's input is one
-// line. Phroura asks for no passphrase itself.
+// its message, and the files it staged first, are written to files first,
+// as a session's input is one line. Phroura asks for no passphrase itself.
 func (a *App) gitTerminal(tab *diffTab) {
 	d, c := tab.diff, a.current
-	if d.Job == nil || !d.Job.Terminal || d.Repo == "" || c == nil || !a.live(c) || c.files == nil || tab.write.message == "" {
+	if d.Job == nil || !d.Job.Terminal || d.Repo == "" || tab.write.repo != d.Repo || c == nil || !a.live(c) || c.files == nil ||
+		tab.write.message == "" {
 		return
 	}
-	root, message, amend := d.Repo, tab.write.message, tab.write.amend
-	stageAll, scope := tab.write.stageAll, tab.write.scope
+	root, message, amend, paths := d.Repo, tab.write.message, tab.write.amend, tab.write.paths
 	day := a.now().Format("20060102")
-	name := "commit-message-" + a.now().Format("150405.000000000") + ".txt"
+	stamp := a.now().Format("150405.000000000")
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, fileReadTimeout)
 		defer cancel()
-		file := ""
+		file, list := "", ""
 		home, err := c.files.Home(ctx)
 		if err == nil {
 			dir := path.Join(home, proto.UploadsDir, day)
 			if err = c.files.MkdirAll(ctx, dir); err == nil {
-				file = path.Join(dir, name)
+				file = path.Join(dir, "commit-message-"+stamp+".txt")
 				err = c.files.WriteFile(ctx, file, []byte(message+"\n"))
+			}
+			if err == nil && len(paths) > 0 {
+				list = path.Join(dir, "commit-paths-"+stamp+".txt")
+				err = c.files.WriteFile(ctx, list, []byte(strings.Join(paths, "\x00")+"\x00"))
 			}
 		}
 		a.o.Platform.Post(func() {
@@ -309,20 +344,7 @@ func (a *App) gitTerminal(tab *diffTab) {
 				a.logf("git terminal: writing the message failed (%s)", codeReason(err))
 				return
 			}
-			// The job staged the listed files before committing, and may
-			// have failed doing so: the terminal stages them again.
-			input := ""
-			if stageAll {
-				if scope == "" {
-					scope = "."
-				}
-				input = "git add -A -- " + shellQuote(scope) + " && "
-			}
-			input += "git commit "
-			if amend {
-				input += "--amend "
-			}
-			input += "-F " + shellQuote(file)
+			input := gitTerminalInput(file, list, amend)
 			if !proto.ValidInputLine(input) {
 				return
 			}
@@ -335,6 +357,23 @@ func (a *App) gitTerminal(tab *diffTab) {
 			a.makeSession(view.Action{Kind: view.DoNewSession, Project: project, Dir: root}, input)
 		})
 	})
+}
+
+// gitTerminalInput is the line "Run in terminal" types: the commit with
+// its message from file, amending or not. The job staged the listed files
+// before committing, and may have failed doing so: with list, the file of
+// those paths, the terminal stages the same ones again first, as serve
+// does (protocol §6.8): by the list, names literal.
+func gitTerminalInput(file, list string, amend bool) string {
+	input := ""
+	if list != "" {
+		input = "git --literal-pathspecs add -A --pathspec-from-file=" + shellQuote(list) + " --pathspec-file-nul && "
+	}
+	input += "git commit "
+	if amend {
+		input += "--amend "
+	}
+	return input + "-F " + shellQuote(file)
 }
 
 // amendMessage fills the commit box with the last commit's message as the

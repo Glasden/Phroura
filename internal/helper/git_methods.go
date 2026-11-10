@@ -583,7 +583,7 @@ func (s *serveState) gitFileVersions(ctx context.Context, p proto.GitFileVersion
 			result.New = convert(b, true)
 		}
 	}
-	gitVersionMetadata(ctx, g, name, p.Split, &result)
+	gitVersionMetadata(ctx, g, name, p.Split, p.Staged, &result)
 	encoded, _ := json.Marshal(result)
 	if len(encoded) > maxGitResultSize {
 		result.Old = nil
@@ -596,7 +596,7 @@ func (s *serveState) gitFileVersions(ctx context.Context, p proto.GitFileVersion
 
 // Hash only bytes actually returned to the terminal. Attribute queries never
 // execute filters, and an unreadable attribute is a conservative refusal.
-func gitVersionMetadata(ctx context.Context, g gitRunner, name string, split bool, r *proto.GitFileVersionsResult) {
+func gitVersionMetadata(ctx context.Context, g gitRunner, name string, split, staged bool, r *proto.GitFileVersionsResult) {
 	if r.Old != nil {
 		r.OldID = fmt.Sprintf("%x", sha256.Sum256([]byte(*r.Old)))
 	}
@@ -606,13 +606,26 @@ func gitVersionMetadata(ctx context.Context, g gitRunner, name string, split boo
 	if !split || r.Old == nil || r.New == nil || strings.ContainsAny(*r.Old+*r.New, "\r") {
 		return
 	}
-	out, err := g.run(ctx, "check-attr", "-z", "filter", "ident", "working-tree-encoding", "--", name)
+	out, err := g.run(ctx, "check-attr", "-z", "filter", "ident", "working-tree-encoding", "text", "eol", "crlf", "--", name)
 	fields := bytes.Split(out, []byte{0})
-	if err != nil || len(fields) != 10 {
+	if err != nil || len(fields) != 19 {
 		return
 	}
 	for i := 2; i < 9; i += 3 {
 		if string(fields[i]) != "unspecified" && string(fields[i]) != "unset" {
+			return
+		}
+	}
+	if !staged {
+		out, err := g.run(ctx, "config", "-z", "--get-regexp", `^core\.(autocrlf|eol)$`)
+		if err != nil {
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+				return
+			}
+		}
+		autocrlf, eol, ok := gitEOLConfig(out)
+		if !ok || gitWorktreeMayAddCR(string(fields[11]), string(fields[17]), string(fields[14]), autocrlf, eol) {
 			return
 		}
 	}

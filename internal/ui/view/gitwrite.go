@@ -64,18 +64,20 @@ func groupLabel(tx locales.Messages, g diffGroup) string {
 }
 
 // gitConfirm is the discard the dialog asks about: files, or a hunk of the
-// chosen file at path.
+// chosen file at path, in the worktree repo.
 type gitConfirm struct {
 	open  bool
 	files []DiffFile
 	hunk  *GitHunkRef
 	path  string
+	repo  string
 }
 
-// gitWrite sends kind on files, as they are at the click.
-func gitWrite(m *Model, id string, kind ActionKind, files []DiffFile) {
+// gitWrite sends kind on files of the worktree repo, as they are at the
+// click.
+func gitWrite(m *Model, id, repo string, kind ActionKind, files []DiffFile) {
 	list := slices.Clone(files)
-	m.do(Action{Kind: kind, Tab: id, Changes: &list})
+	m.do(Action{Kind: kind, Tab: id, Dir: repo, Changes: &list})
 }
 
 // gitBusy says a write runs in the tab: the buttons wait for it.
@@ -85,7 +87,7 @@ func (d *Diff) gitBusy() bool {
 
 // askDiscard opens the dialog for files, or for a hunk of the file at p.
 func (d *Diff) askDiscard(files []DiffFile, hunk *GitHunkRef, p string) {
-	d.confirm = gitConfirm{open: true, files: slices.Clone(files), hunk: hunk, path: p}
+	d.confirm = gitConfirm{open: true, files: slices.Clone(files), hunk: hunk, path: p, repo: d.Repo}
 }
 
 // gitButtons are the buttons of group g, for its heading or one of its
@@ -108,20 +110,20 @@ func gitButtons(c *ui.Context, m *Model, d *Diff, id string, g diffGroup, files 
 		if all {
 			label = tx.GitResolveAll()
 		}
-		button(icons.Check, label, func() { gitWrite(m, id, DoGitStage, files) })
+		button(icons.Check, label, func() { gitWrite(m, id, d.Repo, DoGitStage, files) })
 	case groupStaged:
 		label := tx.GitUnstage()
 		if all {
 			label = tx.GitUnstageAll()
 		}
-		button(icons.Minus, label, func() { gitWrite(m, id, DoGitUnstage, files) })
+		button(icons.Minus, label, func() { gitWrite(m, id, d.Repo, DoGitUnstage, files) })
 	default:
 		discard, stage := tx.GitDiscard(), tx.GitStage()
 		if all {
 			discard, stage = tx.GitDiscardAll(), tx.GitStageAll()
 		}
 		button(icons.Undo2, discard, func() { d.askDiscard(files, nil, "") })
-		button(icons.Plus, stage, func() { gitWrite(m, id, DoGitStage, files) })
+		button(icons.Plus, stage, func() { gitWrite(m, id, d.Repo, DoGitStage, files) })
 	}
 }
 
@@ -188,6 +190,11 @@ func rowEnd(c *ui.Context, t *theme.Tokens, room float32, show bool, counts, but
 func gitConfirmDialog(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string) {
 	tx := locales.In(c.Locale())
 	q := &d.confirm
+	if q.open && q.repo != d.Repo {
+		// The tab turned to another worktree: what it asked about is not
+		// there.
+		q.open = false
+	}
 	if !q.open {
 		return
 	}
@@ -241,9 +248,9 @@ func gitConfirmDialog(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id stri
 			q.open = false
 			if q.hunk != nil {
 				h := *q.hunk
-				m.do(Action{Kind: DoGitHunk, Tab: id, Hunk: &h, Path: q.path})
+				m.do(Action{Kind: DoGitHunk, Tab: id, Dir: q.repo, Hunk: &h, Path: q.path})
 			} else {
-				gitWrite(m, id, DoGitDiscard, q.files)
+				gitWrite(m, id, q.repo, DoGitDiscard, q.files)
 			}
 		}
 		// Enter must not destroy: Cancel has the focus.
@@ -258,14 +265,15 @@ func gitHunkBar(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string, f 
 	tx := locales.In(c.Locale())
 	h := a.Hunk
 	ref := func(op string) *GitHunkRef {
-		return &GitHunkRef{Op: op, OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd}
+		return &GitHunkRef{Op: op, OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd,
+			OldID: d.Body.OldID, NewID: d.Body.NewID}
 	}
 	busy := d.gitBusy()
 	bar.Gap(theme.Space(1)).Padding(theme.Space(.5)).Radius(t.Radius.Md).Background(t.Color.Overlay).Border(1, t.Color.Border).
 		Children(func() {
 			if f.Staged {
 				if widget.Button(c.Key("unstage"), widget.Ghost, tx.GitHunkUnstage(), widget.Compact(), widget.Icon(icons.Minus), widget.Disabled(busy)).Clicked() {
-					m.do(Action{Kind: DoGitHunk, Tab: id, Hunk: ref(proto.GitRunUnstage), Path: f.Path})
+					m.do(Action{Kind: DoGitHunk, Tab: id, Dir: d.Repo, Hunk: ref(proto.GitRunUnstage), Path: f.Path})
 				}
 				return
 			}
@@ -273,7 +281,7 @@ func gitHunkBar(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string, f 
 				d.askDiscard(nil, ref(proto.GitRunDiscard), f.Path)
 			}
 			if widget.Button(c.Key("stage"), widget.Secondary, tx.GitHunkStage(), widget.Compact(), widget.Icon(icons.Plus), widget.Disabled(busy)).Clicked() {
-				m.do(Action{Kind: DoGitHunk, Tab: id, Hunk: ref(proto.GitRunStage), Path: f.Path})
+				m.do(Action{Kind: DoGitHunk, Tab: id, Dir: d.Repo, Hunk: ref(proto.GitRunStage), Path: f.Path})
 			}
 		})
 }
@@ -314,7 +322,7 @@ func commitBox(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string) {
 	ready := !busy && conflicts == 0 && hasText(box.Message) && (box.Amend || staged+unstaged > 0)
 	commit := func() {
 		if ready {
-			m.do(Action{Kind: DoGitCommit, Tab: id})
+			m.do(Action{Kind: DoGitCommit, Tab: id, Dir: d.Repo})
 		}
 	}
 	ui.Column(c.Key("commit-box")).Shrink(0).Padding(theme.Space(2), theme.Space(2.5), theme.Space(2.5), theme.Space(2.5)).

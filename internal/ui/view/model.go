@@ -827,11 +827,15 @@ const (
 )
 
 // GitHunkRef is a hunk of the chosen file that DoGitHunk acts on with Op,
-// one of proto's GitRun ops: its lines as mygo's diff view numbers them.
+// one of proto's GitRun ops: its lines as mygo's diff view numbers them,
+// in the versions OldID and NewID of the body it was shown in
+// (DiffBody), which serve checks before it writes: a dialog asking about
+// it may stay open while the body is read again.
 type GitHunkRef struct {
 	Op               string
 	OldStart, OldEnd int
 	NewStart, NewEnd int
+	OldID, NewID     string
 }
 
 // DiffRefs are a repository's branches, the server's: untrusted.
@@ -989,8 +993,10 @@ type DiffBody struct {
 	// both versions (§9.11.3).
 	Hidden int
 	// Hunks says the change takes hunk operations (protocol §6.8): the
-	// view offers them on its hunks while the tab writes.
-	Hunks bool
+	// view offers them on its hunks while the tab writes. OldID and NewID
+	// are the versions the body was read at, which a hunk gives back.
+	Hunks        bool
+	OldID, NewID string
 }
 
 // Drawer is the activity drawer's state that is the user's (§3.1).
@@ -1641,7 +1647,9 @@ type Action struct {
 	On bool
 	// Changes are the files DoGitStage, DoGitUnstage and DoGitDiscard act
 	// on, as the list showed them at the click; Hunk is the hunk DoGitHunk
-	// acts on. By pointers, as Action stays comparable.
+	// acts on. By pointers, as Action stays comparable. Those writes and
+	// DoGitCommit give Diff.Repo at the click as Dir: the tab may have
+	// turned to another worktree since.
 	Changes *[]DiffFile
 	Hunk    *GitHunkRef
 	// Item is an attachment's ID in Session's Chat, for DoChatAttachRemove.

@@ -47,7 +47,7 @@ func entry(d *view.Diff, p string, staged bool) view.DiffFile {
 }
 
 func doGit(a *App, tab *diffTab, kind view.ActionKind, files ...view.DiffFile) {
-	a.do(view.Action{Kind: kind, Tab: tab.id, Changes: &files})
+	a.do(view.Action{Kind: kind, Tab: tab.id, Dir: tab.diff.Repo, Changes: &files})
 }
 
 func TestGitWriteRunsAndEnds(t *testing.T) {
@@ -109,7 +109,7 @@ func TestGitWriteParams(t *testing.T) {
 	}
 	// Something staged: the commit commits the index, trailing space cut.
 	d.Commit.Message = "Fix it\n\n"
-	a.do(view.Action{Kind: view.DoGitCommit, Tab: tab.id})
+	a.do(view.Action{Kind: view.DoGitCommit, Tab: tab.id, Dir: tab.diff.Repo})
 	if r := next(proto.GitRunCommit); r.Message != "Fix it" || len(r.Paths) != 0 || r.Amend {
 		t.Fatalf("commit %+v", r)
 	}
@@ -121,12 +121,12 @@ func TestGitWriteParams(t *testing.T) {
 	a.do(view.Action{Kind: view.DoDiffRetry, Tab: tab.id})
 	until(t, p.drain, func() bool { return len(d.Files) == 2 })
 	d.Commit.Message = "All"
-	a.do(view.Action{Kind: view.DoGitCommit, Tab: tab.id})
+	a.do(view.Action{Kind: view.DoGitCommit, Tab: tab.id, Dir: tab.diff.Repo})
 	if r := next(proto.GitRunCommit); !slices.Equal(r.Paths, []string{"b", "n"}) {
 		t.Fatalf("commit all %+v", r)
 	}
-	if !tab.write.stageAll {
-		t.Fatal("terminal would not stage again")
+	if !slices.Equal(tab.write.paths, []string{"b", "n"}) {
+		t.Fatalf("terminal would stage %q again", tab.write.paths)
 	}
 }
 
@@ -136,7 +136,7 @@ func TestGitWriteFailureAndTerminal(t *testing.T) {
 	a.tmuxAvailable = true
 	d := tab.diff
 	d.Commit.Message = "Signed"
-	a.do(view.Action{Kind: view.DoGitCommit, Tab: tab.id})
+	a.do(view.Action{Kind: view.DoGitCommit, Tab: tab.id, Dir: tab.diff.Repo})
 	until(t, p.drain, func() bool { return tab.write.job != "" })
 	exit := 128
 	f.jobs <- proto.GitJob{Job: "gj_1", Op: proto.GitRunCommit, State: proto.GitJobFailed, Reason: proto.GitJobSign, Exit: &exit,
@@ -198,11 +198,12 @@ func TestGitWriteHunk(t *testing.T) {
 	d.Chosen = slices.IndexFunc(d.Files, func(f view.DiffFile) bool { return f.Path == "b" })
 	a.do(view.Action{Kind: view.DoDiffChoose, Tab: tab.id})
 	tab = awaitDiff(t, a, p, "one")
-	if !d.Body.Hunks || tab.write.oldID != "o1" || tab.write.newID != "n1" {
-		t.Fatalf("hunks=%v ids=%q %q", d.Body.Hunks, tab.write.oldID, tab.write.newID)
+	if !d.Body.Hunks || d.Body.OldID != "o1" || d.Body.NewID != "n1" {
+		t.Fatalf("hunks=%v ids=%q %q", d.Body.Hunks, d.Body.OldID, d.Body.NewID)
 	}
 	hunk := func(op string) {
-		a.do(view.Action{Kind: view.DoGitHunk, Tab: tab.id, Path: "b", Hunk: &view.GitHunkRef{Op: op, OldStart: 0, OldEnd: 1, NewStart: 0, NewEnd: 1}})
+		a.do(view.Action{Kind: view.DoGitHunk, Tab: tab.id, Dir: d.Repo, Path: "b",
+			Hunk: &view.GitHunkRef{Op: op, OldStart: 0, OldEnd: 1, NewStart: 0, NewEnd: 1, OldID: "o1", NewID: "n1"}})
 	}
 	// Unstaging is the staged group's: not this entry's.
 	hunk(proto.GitRunUnstage)
@@ -262,5 +263,130 @@ func TestGitWriteAmendAndAgent(t *testing.T) {
 	a.gitAgentsChanged()
 	if d.AgentHere {
 		t.Fatal("agent elsewhere counted")
+	}
+}
+
+// A hunk gives back the versions it was shown in, not those of a body read
+// again since: a dialog may have stayed open meanwhile, and serve must say
+// changed rather than write the same lines of another text. A click in a
+// worktree the tab no longer shows writes nothing.
+func TestGitWriteHunkGivesItsVersions(t *testing.T) {
+	f := &diffServe{jobs: make(chan proto.GitJob, 4)}
+	a, p, _, tab := gitWriteFixture(t, f)
+	f.mu.Lock()
+	f.versions["b"] = proto.GitFileVersionsResult{Old: textPointer("x\n"), New: textPointer("y\n"), OldID: "o1", NewID: "n1", Hunks: true}
+	f.mu.Unlock()
+	d := tab.diff
+	d.Chosen = slices.IndexFunc(d.Files, func(f view.DiffFile) bool { return f.Path == "b" })
+	a.do(view.Action{Kind: view.DoDiffChoose, Tab: tab.id})
+	tab = awaitDiff(t, a, p, "one")
+	shown := view.GitHunkRef{Op: proto.GitRunDiscard, OldEnd: 1, NewEnd: 1, OldID: d.Body.OldID, NewID: d.Body.NewID}
+	f.mu.Lock()
+	f.versions["b"] = proto.GitFileVersionsResult{Old: textPointer("x\n"), New: textPointer("z\ny\n"), OldID: "o1", NewID: "n2", Hunks: true}
+	f.mu.Unlock()
+	tab.dirtyAll = true
+	a.do(view.Action{Kind: view.DoDiffRetry, Tab: tab.id})
+	until(t, p.drain, func() bool { return d.Body.NewID == "n2" && !tab.reading })
+	hunk := func(dir string, h view.GitHunkRef) {
+		a.do(view.Action{Kind: view.DoGitHunk, Tab: tab.id, Dir: dir, Path: "b", Hunk: &h})
+	}
+	hunk("/project", view.GitHunkRef{Op: proto.GitRunDiscard, OldEnd: 1, NewEnd: 1})
+	hunk("/elsewhere", shown)
+	doGit(a, tab, view.DoGitStage) // no files
+	if runs, _ := f.gitCalls(); len(runs) != 0 || d.Job != nil {
+		t.Fatalf("wrote without versions or elsewhere: %+v", runs)
+	}
+	hunk("/project", shown)
+	until(t, p.drain, func() bool { return tab.write.job != "" })
+	runs, _ := f.gitCalls()
+	if len(runs) != 1 || runs[0].Versions == nil || *runs[0].Versions != (proto.GitVersions{Old: "o1", New: "n1"}) {
+		t.Fatalf("hunk %+v", runs)
+	}
+}
+
+// A tab turned to another worktree forgets the last job and the amend
+// state, which were the other's; a job still running there shows until it
+// ends, and its end is not shown here.
+func TestGitWriteRetargetForgetsTheJob(t *testing.T) {
+	f := &diffServe{jobs: make(chan proto.GitJob, 4)}
+	head := "1111111111111111111111111111111111111111"
+	f.changesFor = func(repo string) (proto.GitChangesResult, error) {
+		return proto.GitChangesResult{Root: repo, Head: &head, Files: []proto.GitChange{change("b", false, 2)}}, nil
+	}
+	a, p, _, tab := gitWriteFixture(t, f)
+	a.tmuxAvailable = true
+	d := tab.diff
+	d.Commit.Message = "Signed"
+	a.do(view.Action{Kind: view.DoGitCommit, Tab: tab.id, Dir: d.Repo})
+	until(t, p.drain, func() bool { return tab.write.job != "" })
+	f.jobs <- proto.GitJob{Job: "gj_1", Op: proto.GitRunCommit, State: proto.GitJobFailed, Reason: proto.GitJobSign}
+	until(t, p.drain, func() bool { return d.Job != nil && d.Job.Terminal })
+	d.Commit.Amendable, d.Commit.Amend = true, true
+	a.retargetDiff(tab, "/wt")
+	if d.Job != nil || d.Commit.Amend || d.Commit.Amendable || tab.write.amendHead != "" {
+		t.Fatalf("kept the other worktree's job %+v or amend %+v", d.Job, d.Commit)
+	}
+	tab = awaitDiff(t, a, p, "one")
+	if d.Repo != "/wt" {
+		t.Fatalf("repo %q", d.Repo)
+	}
+	// Running while the tab turns: shown until it ends, its end not.
+	doGit(a, tab, view.DoGitStage, entry(d, "b", false))
+	until(t, p.drain, func() bool { return tab.write.job != "" })
+	a.retargetDiff(tab, "/project")
+	tab = awaitDiff(t, a, p, "one")
+	if d.Job == nil || d.Job.State != view.GitJobRunning || !tab.gitRunning() {
+		t.Fatalf("running job hidden: %+v", d.Job)
+	}
+	f.jobs <- proto.GitJob{Job: "gj_1", Op: proto.GitRunStage, State: proto.GitJobFailed, Reason: proto.GitJobSign}
+	until(t, p.drain, func() bool { return tab.write.job == "" })
+	if d.Job != nil {
+		t.Fatalf("the other worktree's end shown: %+v", d.Job)
+	}
+}
+
+// Serve may end after git.run answered and before the answer is read: the
+// job went with it. Stop pressed before the answer stops it once known.
+func TestGitWriteLostOrStoppedBeforeTheAnswer(t *testing.T) {
+	f := &diffServe{}
+	gate := make(chan struct{})
+	f.gitRun = func(proto.GitRunParams) (proto.GitRunResult, error) {
+		<-gate
+		return proto.GitRunResult{Job: "gj_9"}, nil
+	}
+	a, p, c, tab := gitWriteFixture(t, f)
+	d := tab.diff
+	doGit(a, tab, view.DoGitStage, entry(d, "b", false))
+	until(t, p.drain, func() bool { runs, _ := f.gitCalls(); return len(runs) == 1 })
+	a.gitJobsLost(c)
+	gate <- struct{}{}
+	until(t, p.drain, func() bool { return d.Job.State != view.GitJobRunning })
+	if d.Job.State != view.GitJobLost || tab.write.job != "" || len(a.gitJobs) != 0 {
+		t.Fatalf("lost before the answer: %+v job=%q jobs=%v", d.Job, tab.write.job, a.gitJobs)
+	}
+	a.do(view.Action{Kind: view.DoGitDismiss, Tab: tab.id})
+	doGit(a, tab, view.DoGitStage, entry(d, "b", false))
+	until(t, p.drain, func() bool { runs, _ := f.gitCalls(); return len(runs) == 2 })
+	a.do(view.Action{Kind: view.DoGitCancel, Tab: tab.id})
+	if _, cancels := f.gitCalls(); len(cancels) != 0 || !tab.write.cancel {
+		t.Fatalf("stop before the answer: cancels %v, pending %v", cancels, tab.write.cancel)
+	}
+	gate <- struct{}{}
+	until(t, p.drain, func() bool { _, cancels := f.gitCalls(); return slices.Equal(cancels, []string{"gj_9"}) })
+}
+
+func TestGitTerminalInput(t *testing.T) {
+	for _, c := range []struct {
+		file, list string
+		amend      bool
+		want       string
+	}{
+		{"/h/m.txt", "", false, `git commit -F '/h/m.txt'`},
+		{"/h/m.txt", "", true, `git commit --amend -F '/h/m.txt'`},
+		{"/h/it's.txt", "/h/p.txt", false, `git --literal-pathspecs add -A --pathspec-from-file='/h/p.txt' --pathspec-file-nul && git commit -F '/h/it'\''s.txt'`},
+	} {
+		if got := gitTerminalInput(c.file, c.list, c.amend); got != c.want {
+			t.Errorf("gitTerminalInput(%q, %q, %v) = %s, want %s", c.file, c.list, c.amend, got, c.want)
+		}
 	}
 }

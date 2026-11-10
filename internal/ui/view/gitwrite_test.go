@@ -181,7 +181,7 @@ func TestGitWriteButtons(t *testing.T) {
 	}
 	hover("+page.svelte")
 	click(tx.GitStage())
-	if len(got) != 1 || got[0].Kind != DoGitStage || !slices.Equal(files(got[0]), []string{"src/routes/search/+page.svelte"}) {
+	if len(got) != 1 || got[0].Kind != DoGitStage || !slices.Equal(files(got[0]), []string{"src/routes/search/+page.svelte"}) || got[0].Dir != d.Repo {
 		t.Fatalf("stage: %+v", got)
 	}
 	if !hoverUnstaged(tt) {
@@ -205,9 +205,23 @@ func TestGitWriteButtons(t *testing.T) {
 	tt.Advance(time.Second)
 	tt.Frame()
 	click(tx.GitDiscardAction())
-	if len(got) != 1 || got[0].Kind != DoGitDiscard || len(files(got[0])) != 3 {
-		t.Fatalf("discard: %+v", got)
+	if len(got) != 1 || got[0].Kind != DoGitDiscard || len(files(got[0])) != 3 || got[0].Dir == "" || got[0].Dir != d.Repo {
+		t.Fatalf("discard: %+v, tab on %q", got, d.Repo)
 	}
+	// The tab turns to another worktree while the dialog asks: the files it
+	// names are not there, and it goes without a word.
+	if !hoverUnstaged(tt) {
+		t.Fatalf("no rows in %q", tt.Texts())
+	}
+	click(tx.GitDiscardAll())
+	repo := d.Repo
+	d.Repo = "/elsewhere"
+	tt.Advance(time.Second)
+	tt.Frame()
+	if _, ok := tt.Find(tx.GitDiscardAction()); ok || d.confirm.open || len(got) != 0 {
+		t.Fatalf("dialog stayed for another worktree: open=%v %+v", d.confirm.open, got)
+	}
+	d.Repo = repo
 	// While a job runs the buttons wait.
 	d.Job = &GitJob{Op: proto.GitRunStage, State: GitJobRunning}
 	hover("+page.svelte")
@@ -303,5 +317,56 @@ func TestGitWriteKeyboard(t *testing.T) {
 	if len(got) != 1 || got[0].Kind != DoGitUnstage || got[0].Changes == nil || len(*got[0].Changes) != 1 ||
 		(*got[0].Changes)[0].Path != "src/lib/components/TagFilter.svelte" {
 		t.Fatalf("Enter on the button: %+v", got)
+	}
+}
+
+// A hunk's buttons give back the versions of the body they were shown on,
+// even when the dialog that asks first stayed open while it was read again,
+// and the worktree they were clicked in.
+func TestGitWriteHunkVersions(t *testing.T) {
+	var got []Action
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := diffEdit(writable)(t, "en", now)
+		m.Do = func(a Action) { got = append(got, a) }
+		return m
+	})
+	tx := locales.In("en")
+	d := m.Right.Tabs[1].Diff
+	d.Body.OldID, d.Body.NewID = "o1", "n1"
+	bar := func() {
+		t.Helper()
+		tt.Move(1150, 548)
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		if _, ok := tt.Find(tx.GitHunkDiscard()); !ok {
+			t.Fatalf("no hunk bar in %q", tt.Texts())
+		}
+	}
+	bar()
+	if err := tt.Click(tx.GitHunkDiscard()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	d.Body.OldID, d.Body.NewID = "o2", "n2"
+	if err := tt.Click(tx.GitDiscardAction()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(got) != 1 || got[0].Kind != DoGitHunk || got[0].Hunk == nil || got[0].Hunk.Op != proto.GitRunDiscard ||
+		got[0].Hunk.OldID != "o1" || got[0].Hunk.NewID != "n1" || got[0].Dir != d.Repo {
+		t.Fatalf("discard hunk: %+v %+v", got, got[0].Hunk)
+	}
+	got = nil
+	bar()
+	// The row's hidden button has the same name: the bar's is the one just
+	// right of its Discard.
+	r, _ := tt.Find(tx.GitHunkDiscard())
+	tt.ClickAt(r.X+r.W+20, r.Y+r.H/2)
+	tt.Frame()
+	if len(got) != 1 || got[0].Hunk == nil || got[0].Hunk.Op != proto.GitRunStage || got[0].Hunk.OldID != "o2" || got[0].Hunk.NewID != "n2" {
+		t.Fatalf("stage hunk: %+v", got)
 	}
 }
