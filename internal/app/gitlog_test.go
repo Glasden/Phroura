@@ -402,6 +402,27 @@ func TestAgentDiffCommitDoesNotTakeOver(t *testing.T) {
 	if err := open(proto.DiffOpenParams{Repo: "/project", Base: "main", Head: chainHash(1)}); err != nil {
 		t.Fatalf("a pinned tab refused what it compares already: %v", err)
 	}
+
+	// What the working tree is compared with is the user's, and a commit
+	// shown by an agent leaves all of it: the fork point too (found on
+	// Windows: "since it forked from main" came back as "against main").
+	a.rightPane("one").Tabs[0].Pinned = false
+	d.Base, d.Fork = "main", true
+	if err := open(proto.DiffOpenParams{Repo: "/project", Commit: chainHash(3)}); err != nil {
+		t.Fatal(err)
+	}
+	if d.Compare == nil || d.Compare.Head != chainHash(3) || d.Base != "main" || !d.Fork {
+		t.Fatalf("after a commit: %+v, base %q, fork %v", d.Compare, d.Base, d.Fork)
+	}
+	a.rightPane("one").Tabs[0].Pinned = true
+	if err := open(proto.DiffOpenParams{Repo: "/project", Commit: chainHash(3)}); err != nil || !d.Fork {
+		t.Fatalf("a pinned tab refused the commit it shows: %v, fork %v", err, d.Fork)
+	}
+	// A base of the agent's own still ends the fork point.
+	a.rightPane("one").Tabs[0].Pinned = false
+	if err := open(proto.DiffOpenParams{Repo: "/project", Base: "main"}); err != nil || d.Fork || d.Compare != nil {
+		t.Fatalf("a base asked as it is: %v, fork %v, compare %+v", err, d.Fork, d.Compare)
+	}
 }
 
 // The base's popover reads the repository's branches as it opens, and the

@@ -105,7 +105,7 @@ func (a *App) chooseDiffTab(tab *diffTab) {
 // openDiff is the user's showing changes from outside the tabs (openedFrom).
 // It accepts server directories; target may be a file or directory.
 func (a *App) openDiff(owner, dir, target string) (*diffTab, error) {
-	tab, err := a.openDiffTab(owner, dir, target, "HEAD", false, false)
+	tab, err := a.openDiffTab(owner, dir, target, "HEAD", false, false, false)
 	if err == nil {
 		a.rightPane(owner).ForgetOpeners()
 	}
@@ -115,12 +115,12 @@ func (a *App) openDiff(owner, dir, target string) (*diffTab, error) {
 // openDiffFrom is the user's showing changes from the tab from, which closing
 // them goes back to.
 func (a *App) openDiffFrom(from rightTab, dir, target string) {
-	if tab, err := a.openDiffTab(from.tabState().owner, dir, target, "HEAD", false, false); err == nil {
+	if tab, err := a.openDiffTab(from.tabState().owner, dir, target, "HEAD", false, false, false); err == nil {
 		a.openedFrom(tab, from)
 	}
 }
 
-func (a *App) openDiffTab(owner, dir, target, base string, staged, agent bool) (*diffTab, error) {
+func (a *App) openDiffTab(owner, dir, target, base string, staged, agent, keep bool) (*diffTab, error) {
 	if a.shutdown || !serverPath(dir) || target != "" && !serverPath(target) {
 		return nil, proto.Errorf(proto.CodeNotReady, "diff view is unavailable")
 	}
@@ -132,9 +132,10 @@ func (a *App) openDiffTab(owner, dir, target, base string, staged, agent bool) (
 				base, staged = tab.diff.Base, tab.diff.Staged
 				tab.auto = false
 			}
-			// An agent asks for the base as it is, never for a fork point.
-			fork := tab.diff.Fork && !agent
-			if agent && model.Pinned && (tab.diff.Base != base || tab.diff.Staged != staged || tab.diff.Fork) {
+			// An agent asks for the base as it is, never for a fork point;
+			// keep says it asks for commits, and base is the tab's own.
+			fork := tab.diff.Fork && (!agent || keep)
+			if agent && model.Pinned && (tab.diff.Base != base || tab.diff.Staged != staged || tab.diff.Fork != fork) {
 				return nil, proto.Errorf(proto.CodeNotReady, "the diff view is pinned")
 			}
 			if tab.diff.Base != base || tab.diff.Staged != staged || tab.diff.Fork != fork {

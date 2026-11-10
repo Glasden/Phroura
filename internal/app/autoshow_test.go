@@ -498,7 +498,7 @@ func TestAutoTabAsksNothingOfTheUsers(t *testing.T) {
 	f := &diffServe{result: proto.GitChangesResult{Root: "/project", Branch: "main", Files: []proto.GitChange{change("a.go", false, 1), change("src/z.go", false, 1)}}}
 	trees := listing("/project", worktree("/project", 0, "clean"))
 	a, p, _ := autoShow(t, f, &trees)
-	user, err := a.openDiffTab("one", "/project/src", "/project/src/z.go", "HEAD", false, false)
+	user, err := a.openDiffTab("one", "/project/src", "/project/src/z.go", "HEAD", false, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

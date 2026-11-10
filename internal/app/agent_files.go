@@ -188,7 +188,7 @@ func (f connectionFiles) ShowDiff(ctx context.Context, p proto.DiffOpenParams, o
 				}
 			}
 		}
-		tab, err := a.openDiffTab(agentOwner(owner), result.Root, target, base, staged, true)
+		tab, err := a.openDiffTab(agentOwner(owner), result.Root, target, base, staged, true, asked.Head != "")
 		if err != nil {
 			return err
 		}
