@@ -77,8 +77,9 @@ func (c *cli) filesCommand(command string, args []string) int {
 	switch command {
 	case "diff":
 		method = proto.MethodDiffOpen
-		usage = "usage: phroura diff [path] [--base REV] [--staged] [--json]"
+		usage = "usage: phroura diff [path] [--base REV] [--staged] [--commit REV] [--head REV] [--json]"
 		spec["base"], spec["staged"] = true, false
+		spec["commit"], spec["head"] = true, true
 	case "download":
 		method = proto.MethodFileDownload
 		usage = "usage: phroura download <path> [--open] [--wait S] [--json]"
@@ -130,14 +131,14 @@ func (c *cli) filesCommand(command string, args []string) int {
 		}
 		params = p
 	case "diff":
-		p := proto.DiffOpenParams{Base: flags.values["base"], Staged: flags.bools["staged"]}
+		p := proto.DiffOpenParams{Base: flags.values["base"], Staged: flags.bools["staged"], Commit: flags.values["commit"], Head: flags.values["head"]}
 		cwd := c.env.getwd()
 		if !path.IsAbs(cwd) {
 			return c.fail(proto.Errorf(proto.CodeInvalidParams, "working directory is unavailable"))
 		}
 		// Validate the revision even when git is missing.
-		check := proto.GitChangesParams{Repo: cwd, Base: p.Base}
-		if e := check.Validate(); e != nil {
+		p.Repo = cwd
+		if e := p.Validate(); e != nil {
 			return c.fail(e)
 		}
 		runner, err := newGitRunner(c.env, cwd)

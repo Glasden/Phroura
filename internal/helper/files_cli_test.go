@@ -78,6 +78,8 @@ func TestFileCLIParametersAndResults(t *testing.T) {
 	}{
 		{[]string{"open", "a:b.txt:42:7", "--json"}, proto.MethodFileOpen, proto.FileOpenParams{Path: filename, Line: intPointer(42), Column: intPointer(7)}, "{}\n"},
 		{[]string{"diff", "a:b.txt", "--base", "HEAD~1", "--staged", "--json"}, proto.MethodDiffOpen, proto.DiffOpenParams{Repo: dir, Path: "a:b.txt", Base: "HEAD~1", Staged: true}, "{\"files\":5}\n"},
+		{[]string{"diff", "--commit", "HEAD~1", "--json"}, proto.MethodDiffOpen, proto.DiffOpenParams{Repo: dir, Commit: "HEAD~1"}, "{\"files\":5}\n"},
+		{[]string{"diff", "--base", "main", "--head", "feat", "--json"}, proto.MethodDiffOpen, proto.DiffOpenParams{Repo: dir, Base: "main", Head: "feat"}, "{\"files\":5}\n"},
 		{[]string{"diff", "--json"}, proto.MethodDiffOpen, proto.DiffOpenParams{Repo: dir}, "{\"files\":5}\n"},
 		{[]string{"download", "a:b.txt", "--open", "--wait", "0", "--json"}, proto.MethodFileDownload, proto.FileDownloadParams{Path: filename, Open: true}, "{\"localPath\":\"C:\\\\Downloads\\\\a.txt\",\"size\":4}\n"},
 		{[]string{"download", "a:b.txt"}, proto.MethodFileDownload, proto.FileDownloadParams{Path: filename, Wait: 60}, "saved C:\\Downloads\\a.txt (4 bytes)\n"},
@@ -116,6 +118,13 @@ func TestFileCLILocalValidationNeverConnects(t *testing.T) {
 		{[]string{"open", "missing:0"}, 2, "invalid_params"},
 		{[]string{"diff"}, 1, "unsupported"},
 		{[]string{"diff", "--base=-bad"}, 2, "invalid_params"},
+		{[]string{"diff", "--commit=-bad"}, 2, "invalid_params"},
+		{[]string{"diff", "--head=-bad", "--base=main"}, 2, "invalid_params"},
+		{[]string{"diff", "--commit=HEAD", "--base=main"}, 2, "invalid_params"},
+		{[]string{"diff", "--commit=HEAD", "--staged"}, 2, "invalid_params"},
+		{[]string{"diff", "--commit=HEAD", "--head=main"}, 2, "invalid_params"},
+		{[]string{"diff", "--head=HEAD"}, 2, "invalid_params"},
+		{[]string{"diff", "--head=HEAD", "--base=main", "--staged"}, 2, "invalid_params"},
 		{[]string{"download", "file", "--wait=601"}, 2, "--wait"},
 		{[]string{"open"}, 2, "expected one path"},
 	} {

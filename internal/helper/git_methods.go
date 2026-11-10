@@ -63,7 +63,7 @@ func (g gitRunner) runCommandInput(ctx context.Context, input io.Reader, args ..
 	if home, err := g.env.homeDir(); err == nil {
 		cmd.Env = append(cmd.Env, "HOME="+home)
 	}
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "LC_ALL=C")
 	output := &limitedCommandOutput{limit: 16 << 20}
 	cmd.Stdout = output
 	cmd.Stderr = io.Discard
@@ -100,6 +100,9 @@ func (b *limitedCommandOutput) Write(p []byte) (int, error) {
 func (g gitRunner) root(ctx context.Context) (string, error) {
 	out, err := g.run(ctx, "rev-parse", "--show-toplevel")
 	if err != nil {
+		if ctx.Err() != nil {
+			return "", proto.Errorf(proto.CodeInternalError, "git repository lookup timed out")
+		}
 		return "", proto.Errorf(proto.CodeNotFound, "git repository does not exist")
 	}
 	root := strings.TrimSuffix(string(out), "\n")
@@ -111,6 +114,9 @@ func (g gitRunner) root(ctx context.Context) (string, error) {
 func (g gitRunner) revision(ctx context.Context, base string) (string, error) {
 	out, err := g.run(ctx, "rev-parse", "--verify", base+"^{commit}")
 	if err != nil {
+		if ctx.Err() != nil {
+			return "", proto.Errorf(proto.CodeInternalError, "git revision lookup timed out")
+		}
 		return "", proto.Errorf(proto.CodeNotFound, "git revision does not exist")
 	}
 	hash := strings.TrimSpace(string(out))
@@ -149,11 +155,8 @@ func (g gitRunner) baseRevision(ctx context.Context, base string) (string, *stri
 		revision, err := g.revision(ctx, base)
 		return revision, nil, err
 	}
-	out, err := g.run(ctx, "hash-object", "-t", "tree", "/dev/null")
-	if err != nil {
-		return "", nil, proto.Errorf(proto.CodeInternalError, "empty git tree lookup failed")
-	}
-	return strings.TrimSpace(string(out)), nil, nil
+	tree, err := g.emptyTree(ctx)
+	return tree, nil, err
 }
 func limitGitChanges(result *proto.GitChangesResult) {
 	if len(result.Files) > maxGitFiles {
@@ -206,13 +209,21 @@ func parseGitStatus(out []byte) []proto.GitChange {
 			file.OldPath = &old
 			file.Status = "R"
 		}
-		if file.Status == "T" || file.Status == "U" {
+		if file.Status == "T" {
 			file.Status = "M"
+		}
+		if gitUnmerged(x, y) {
+			file.Status, file.Staged = "U", false
 		}
 		files = append(files, file)
 	}
 	return files
 }
+
+func gitUnmerged(x, y byte) bool {
+	return x == 'U' || y == 'U' || x == 'A' && y == 'A' || x == 'D' && y == 'D'
+}
+
 func (g gitRunner) diff(ctx context.Context, base string, staged bool, kind string, paths ...string) ([]byte, error) {
 	args := []string{"diff", "--no-ext-diff", "--no-textconv", "--find-renames", kind, "-z"}
 	if staged {
@@ -243,7 +254,7 @@ func parseNameStatus(out []byte, staged bool) []proto.GitChange {
 			i++
 			file.Status = "R"
 		}
-		if file.Status == "T" || file.Status == "U" {
+		if file.Status == "T" {
 			file.Status = "M"
 		}
 		files = append(files, file)
@@ -287,12 +298,31 @@ func (s *serveState) gitChanges(ctx context.Context, p proto.GitChangesParams) (
 		return nil, err
 	}
 	g.repo = root
-	base, head, err := g.baseRevision(ctx, p.Revision())
+	base, head, compared, err := g.comparison(ctx, p)
 	if err != nil {
 		return nil, err
 	}
-	branch, _ := g.run(ctx, "symbolic-ref", "--short", "-q", "HEAD")
-	result := proto.GitChangesResult{Root: root, Branch: strings.TrimSuffix(string(branch), "\n"), Head: head, Files: []proto.GitChange{}}
+	branch, _ := g.run(ctx, "symbolic-ref", "-q", "HEAD")
+	result := proto.GitChangesResult{Root: root, Branch: strings.TrimPrefix(strings.TrimSuffix(string(branch), "\n"), "refs/heads/"), Head: head, Compared: compared, Files: []proto.GitChange{}}
+	if p.Head != "" {
+		names, e := g.commitDiff(ctx, base, *compared.Head, "--name-status")
+		if e != nil {
+			return nil, proto.Errorf(proto.CodeInternalError, "git diff failed")
+		}
+		counts, e := g.commitDiff(ctx, base, *compared.Head, "--numstat")
+		if e != nil {
+			return nil, proto.Errorf(proto.CodeInternalError, "git diff failed")
+		}
+		stats := parseNumstat(counts)
+		result.Files = parseNameStatus(names, false)
+		for i := range result.Files {
+			n := stats[result.Files[i].Path]
+			result.Files[i].Additions, result.Files[i].Deletions = n.additions, n.deletions
+		}
+		g.worktreeState(ctx, &result)
+		limitGitChanges(&result)
+		return result, nil
+	}
 	// Preserve staged and working changes separately when both affect one file.
 	// Both old sides are base, matching fileVersions' explicit staged switch.
 	status, err := g.run(ctx, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--")
@@ -300,12 +330,16 @@ func (s *serveState) gitChanges(ctx context.Context, p proto.GitChangesParams) (
 		return nil, proto.Errorf(proto.CodeInternalError, "git status failed")
 	}
 	working := map[string]bool{}
+	conflicts := map[string]bool{}
 	untracked := []proto.GitChange{}
 	records := bytes.Split(status, []byte{0})
 	for i := 0; i < len(records); i++ {
 		r := records[i]
 		if len(r) < 4 {
 			continue
+		}
+		if gitUnmerged(r[0], r[1]) {
+			conflicts[string(r[3:])] = true
 		}
 		if r[1] != ' ' && r[0] != '?' {
 			working[string(r[3:])] = true
@@ -339,7 +373,27 @@ func (s *serveState) gitChanges(ctx context.Context, p proto.GitChangesParams) (
 			return nil, proto.Errorf(proto.CodeInternalError, "git diff failed")
 		}
 		stats := parseNumstat(counts)
-		for _, file := range parseNameStatus(names, staged) {
+		seen := map[string]bool{}
+		files := parseNameStatus(names, staged)
+		if !staged {
+			for _, file := range files {
+				seen[file.Path] = true
+			}
+			for _, name := range paths {
+				if conflicts[name] && !seen[name] {
+					files = append(files, proto.GitChange{Path: name, Status: "U"})
+				}
+			}
+			clear(seen)
+		}
+		for _, file := range files {
+			if conflicts[file.Path] {
+				if staged || seen[file.Path] {
+					continue
+				}
+				file.Status, file.Staged = "U", false
+				seen[file.Path] = true
+			}
 			if !staged && !working[file.Path] {
 				continue
 			}
@@ -376,6 +430,7 @@ func (s *serveState) gitChanges(ctx context.Context, p proto.GitChangesParams) (
 			result.Truncated = true
 		}
 	}
+	g.worktreeState(ctx, &result)
 	limitGitChanges(&result)
 	return result, nil
 }
@@ -417,8 +472,7 @@ func (s *serveState) gitFileVersions(ctx context.Context, p proto.GitFileVersion
 		return nil, err
 	}
 	g.repo = root
-	base := proto.GitChangesParams{Base: p.Base}
-	hash, head, err := g.baseRevision(ctx, base.Revision())
+	hash, _, compared, err := g.comparison(ctx, p.Changes())
 	if err != nil {
 		return nil, err
 	}
@@ -439,14 +493,20 @@ func (s *serveState) gitFileVersions(ctx context.Context, p proto.GitFileVersion
 		value := string(b)
 		return &value
 	}
-	if head != nil || base.Revision() != "HEAD" {
+	{
 		old, exists, err := g.blob(ctx, hash+":"+name)
 		if err != nil {
 			return nil, err
 		}
 		result.Old = convert(old, exists)
 	}
-	if p.Staged {
+	if p.Head != "" {
+		b, exists, err := g.blob(ctx, *compared.Head+":"+name)
+		if err != nil {
+			return nil, err
+		}
+		result.New = convert(b, exists)
+	} else if p.Staged {
 		b, exists, err := g.blob(ctx, ":0:"+name)
 		if err != nil {
 			return nil, err
