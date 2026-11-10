@@ -161,8 +161,14 @@ type Model struct {
 	// switcher (§9.14).
 	Hosts HostList
 
-	// Groups are the sessions on the server by project (§9.13).
+	// Groups are the left column's groups (§9.13, ADR-0032): the projects,
+	// the pinned first in the user's order and the others by name, then
+	// Other while it has sessions.
 	Groups []Group
+	// ProjectCandidates are the folders the add-project popover offers
+	// (ADR-0032): those of Other's sessions, by name, then those of recent
+	// agent conversations in no project, newest first.
+	ProjectCandidates []ProjectCandidate
 	// Mounted is the tab order, flattened in preorder when Layout is present.
 	// Shown is the focused stack's active member, "" for none. Only the
 	// methods in panes.go write these projections (ADR-0015).
@@ -569,11 +575,32 @@ const (
 	HelperFailed
 )
 
-// Group is one project's sessions (§9.13).
+// Group is a group of the left column (§9.13, ADR-0032): a project, a
+// folder the user chose, with the sessions that started in it or below
+// it; or Other, the sessions in no project.
 type Group struct {
-	Project  string // the project's name, the last element of its directory
-	Dir      string // the project's directory on the server
-	Sessions []widget.Session
+	// Project is the name of the project's folder: the last element of
+	// Dir, "~" for the home directory. New sessions are named after it
+	// (ph-<project>-<n>), never after Label.
+	Project string
+	// Dir is the project's folder on the server, absolute; "" for Other.
+	Dir string
+	// Label is the name the user gave the project on this machine; ""
+	// shows Project.
+	Label string
+	// Other is the group of the sessions in no project: last, and only
+	// while it has sessions. It has no Dir, no history, no new buttons.
+	Other bool
+	// Pinned projects come first, in the user's order.
+	Pinned bool
+	// Collapsed hides the group's rows: its header shows the most urgent
+	// of their markers (ADR-0032). Other is collapsed until opened.
+	Collapsed bool
+	Sessions  []widget.Session
+	// Folders holds, for Other, the name of each session's folder by the
+	// session's name, as a project's would be: the title bar and the
+	// palette say it in place of a project's.
+	Folders map[string]string
 	// History is the project's agent conversations that can be resumed,
 	// newest first, listed under a collapsed "History" row (§9.13).
 	History []Conversation
@@ -581,6 +608,19 @@ type Group struct {
 	// sessions in widget.SessionResumable resumes: its tmux session is
 	// gone, the agent's conversation in it remembered (§9.2).
 	Resumes map[string]Conversation
+}
+
+// MaxProjects bounds a host's projects (ADR-0032): past it, adding one
+// does nothing, and the add-project popover says so.
+const MaxProjects = 64
+
+// ProjectCandidate is a folder the add-project popover offers (ADR-0032).
+type ProjectCandidate struct {
+	Dir     string // absolute
+	Project string // its folder's name, as Group.Project
+	// Sessions counts the sessions that started in it, all in Other; zero
+	// for a folder offered for its recent agent conversations alone.
+	Sessions int
 }
 
 // Conversation is an agent conversation the server keeps, which a new
@@ -1643,7 +1683,8 @@ type Action struct {
 	// Files are local paths, for DoUploadFiles; by a pointer, as Action stays
 	// comparable.
 	Files *[]string
-	// On is what DoChatShow shows: the Chat, or the terminal.
+	// On is what DoChatShow shows: the Chat, or the terminal; for
+	// DoPlaceProject, pinned; for DoCollapseProject, collapsed.
 	On bool
 	// Changes are the files DoGitStage, DoGitUnstage and DoGitDiscard act
 	// on, as the list showed them at the click; Hunk is the hunk DoGitHunk
@@ -1654,6 +1695,8 @@ type Action struct {
 	Hunk    *GitHunkRef
 	// Item is an attachment's ID in Session's Chat, for DoChatAttachRemove.
 	Item int
+	// Index is the place among the pinned projects, for DoPlaceProject.
+	Index int
 }
 
 // ActionKind is the kind of an Action.
@@ -1671,7 +1714,9 @@ const (
 	DoDetach      // close Session's terminal tab: its tmux client detaches, the session runs on
 	// DoNewSession makes a session in Project at Dir, or in the shown
 	// one's, running Agent's launch command (§9.13, ADR-0006), or only
-	// the login shell for no Agent. Its name is ph-<project>-<n>.
+	// the login shell for no Agent. Its name is ph-<project>-<n>. When no
+	// project holds Dir, Dir becomes a project too, lest the session land
+	// in Other (ADR-0032).
 	DoNewSession
 	DoRenameSession // rename Session to Name, as the user typed it
 	DoCloseSession  // end Session, as the user confirmed (§9.13)
@@ -1683,6 +1728,22 @@ const (
 	// DoForgetSession takes Session's resumable row out of the left
 	// column (§9.2): its conversation stays in the project's history.
 	DoForgetSession
+	// DoAddProject makes Dir, a folder on the server as the user chose it
+	// ("~", "~/…" or absolute), a project (ADR-0032), unpinned; nothing if
+	// it is one already.
+	DoAddProject
+	// DoRemoveProject takes the project at Dir out of the left column. Its
+	// sessions go to Other, untouched.
+	DoRemoveProject
+	// DoPlaceProject pins the project at Dir and puts it at Index among the
+	// pinned ones (clamped) when On; else unpins it, to its place by name.
+	DoPlaceProject
+	// DoRenameProject names the project at Dir Name on this machine; ""
+	// gives it back its folder's name.
+	DoRenameProject
+	// DoCollapseProject collapses the group at Dir when On, else opens it;
+	// Dir "" is Other's.
+	DoCollapseProject
 	// DoSwitchHost tells that the user opened the host list (§9.14): the
 	// app reads ~/.ssh/config again, so that edits show.
 	DoSwitchHost
