@@ -191,6 +191,8 @@ type ChatRow struct {
 	Tool         string   `json:"tool,omitempty"`
 	Summary      string   `json:"summary,omitempty"`
 	Title        string   `json:"title,omitempty"`
+	Command      bool     `json:"command,omitempty"`
+	Script       bool     `json:"script,omitempty"`
 	Bytes        *int     `json:"bytes,omitempty"`
 	Added        *int     `json:"added,omitempty"`
 	Removed      *int     `json:"removed,omitempty"`

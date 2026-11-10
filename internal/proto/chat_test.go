@@ -74,7 +74,7 @@ func TestChatProtocolVectors(t *testing.T) {
 		}
 		count++
 	}
-	if count != 22 {
+	if count != 24 {
 		t.Fatalf("got %d vectors, review section coverage", count)
 	}
 }
@@ -83,6 +83,7 @@ func TestChatToolOptionalFields(t *testing.T) {
 	for _, raw := range []string{
 		`{"offset":0,"kind":"toolUse"}`,
 		`{"offset":0,"kind":"toolUse","title":"Create a file","bytes":0}`,
+		`{"offset":0,"kind":"toolUse","script":true}`,
 		`{"offset":0,"kind":"toolResult","added":0,"removed":0}`,
 		`{"offset":0,"kind":"toolResult","added":1,"removed":0,"patch":"@@ -0,0 +1,1 @@\n+hello"}`,
 	} {

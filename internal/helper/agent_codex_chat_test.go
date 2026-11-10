@@ -116,6 +116,106 @@ func TestCodexChatFixtures(t *testing.T) {
 	}
 }
 
+func TestCodexChatPTCFixture(t *testing.T) {
+	type toolRow struct {
+		id, tool, summary, output string
+		command, script           bool
+	}
+	want := []toolRow{
+		{id: "call_one", tool: "exec_command", summary: "cat README.md", script: true},
+		{id: "exec-00000000-0000-4000-a000-000000000001", tool: "exec_command", summary: "cat README.md", command: true},
+		{id: "exec-00000000-0000-4000-a000-000000000001", output: "Demo project\n"},
+		{id: "call_one", output: "Demo project\n"},
+		{id: "call_mixed", tool: "exec", summary: "exec_command, web__run"},
+		{id: "exec-00000000-0000-4000-a000-000000000002", tool: "exec_command", summary: "rg --files", command: true},
+		{id: "exec-00000000-0000-4000-a000-000000000002", output: "README.md\nmain.go\n"},
+		{id: "exec-00000000-0000-4000-a000-000000000003", tool: "exec_command", summary: "git status --short", command: true},
+		{id: "exec-00000000-0000-4000-a000-000000000003"},
+		{id: "call_mixed", output: "Found Go testing documentation."},
+		{id: "call_clock", tool: "clock__curr_time"},
+		{id: "call_clock", output: `{"current_time":"2026-11-10 08:00:03 UTC"}`},
+		{id: "call_script", tool: "exec"},
+		{id: "call_script", output: "3"},
+		{id: "call_yield", tool: "exec_command", summary: "go test ./...", script: true},
+		{id: "call_yield", output: "Output:\n"},
+		{id: "exec-00000000-0000-4000-a000-000000000005", tool: "exec_command", summary: "go test ./...", command: true},
+		{id: "exec-00000000-0000-4000-a000-000000000005", output: "ok demo\n"},
+		{id: "call_wait", tool: "wait", script: true},
+		{id: "call_wait", output: `{"exit_code":0,"output":"ok demo\n"}`},
+	}
+	var got []toolRow
+	for line := range bytes.SplitSeq(codexChatFixture(t, "ptc"), []byte{'\n'}) {
+		rows, _, _ := (codexAgent{}).ChatRecord(line)
+		for _, row := range rows {
+			if row.Kind == proto.ChatKindToolUse {
+				if row.At == "" || row.Text == "" {
+					t.Fatalf("missing original tool input or timestamp: %+v", row)
+				}
+				got = append(got, toolRow{id: row.ToolID, tool: row.Tool, summary: row.Summary, command: row.Command, script: row.Script})
+			}
+			if row.Kind == proto.ChatKindToolResult {
+				index := len(got)
+				if index >= len(want) || row.Error || !strings.HasSuffix(row.Text, want[index].output) || want[index].output == "" && row.Text != "" {
+					t.Fatalf("unexpected tool output at %d: %+v", index, row)
+				}
+				got = append(got, toolRow{id: row.ToolID, output: want[index].output})
+			}
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("tool rows = %+v, want %+v", got, want)
+	}
+}
+
+func TestCodexChatCommandRows(t *testing.T) {
+	const id = "exec-00000000-0000-4000-a000-000000000001"
+	line := `{"timestamp":"2026-11-10T08:00:00Z","ordinal":1,"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","id":"` + id + `","command":["/bin/bash","-lc","cat <<'EOF'\nα β\nEOF\n"],"status":"completed","exit_code":7,"aggregated_output":"α β\n... command output truncated for persistence ...\nlast\n"}}}`
+	rows, _, _ := (codexAgent{}).ChatRecord([]byte(line))
+	if len(rows) != 2 || rows[0].Kind != proto.ChatKindToolUse || !rows[0].Command || rows[0].ToolID != id || rows[0].Text != "cat <<'EOF'\nα β\nEOF\n" || rows[0].Summary != "cat <<'EOF'" ||
+		rows[1].Kind != proto.ChatKindToolResult || rows[1].ToolID != id || !rows[1].Error || !rows[1].Truncated || !strings.HasSuffix(rows[1].Text, "last\n") || rows[0].At != rows[1].At {
+		t.Fatalf("unexpected command pair: %+v", rows)
+	}
+	for _, record := range []string{
+		strings.Replace(line, id, "call_direct", 1),
+		strings.Replace(line, `"status":"completed"`, `"status":"in_progress"`, 1),
+		strings.Replace(line, `"/bin/bash"`, `null`, 1),
+	} {
+		if rows, _, _ := (codexAgent{}).ChatRecord([]byte(record)); len(rows) != 0 {
+			t.Fatalf("unexpected command rows: %+v", rows)
+		}
+	}
+}
+
+func TestCodexPTCLabels(t *testing.T) {
+	for _, tc := range []struct {
+		name, script, tool, summary string
+		shellOnly                   bool
+	}{
+		{"literal shell command", `text(await tools.exec_command({cmd: 'git status'}));`, "exec_command", "git status", true},
+		{"computed command", `text(await tools.exec_command({cmd: "cat " + path}));`, "exec_command", "", true},
+		{"quoted strings and comments", "// tools.view_image({});\n/* tools.write_stdin({}); */\n" +
+			"const note = 'tools.exec_command({})'; const pattern = /tools.exec_command[(]/; " +
+			"text(await tools.mcp__server__search({q: `tools.apply_patch(...)`}));", "mcp__server__search", "", false},
+		{"unrelated member", `const other = $tools.exec_command({}); const value = object.tools.apply_patch(1);`, "exec", "", false},
+		{"dynamic name", `text(await tools[name]({}));`, "exec", "", false},
+		{"command and computed tool", `await tools.exec_command(a); await tools["web__run"](b);`, "exec_command", "", false},
+		{"command and tool alias", `const run = tools.web__run; await tools.exec_command(a); await run(b);`, "exec_command", "", false},
+		{"template interpolation", "text(`prefix ${render(`tools.fake()`)}`);", "exec", "", false},
+		{"repeated call", `await Promise.all([tools.exec_command(a), tools.exec_command(b)]);`, "exec_command", "", true},
+		{"large script", strings.Repeat(" ", proto.MaxChatTextBytes) + `tools.exec_command({});`, "exec", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := proto.ChatRow{Tool: "exec", ToolID: "call_cell", Text: tc.script}
+			if got := codexPTCLabel(&row); got != tc.shellOnly {
+				t.Errorf("shell only = %v, want %v", got, tc.shellOnly)
+			}
+			if row.Tool != tc.tool || row.Summary != tc.summary || row.ToolID != "call_cell" || row.Text != tc.script {
+				t.Fatalf("label = %q · %q, want %q · %q with unchanged input and ID", row.Tool, row.Summary, tc.tool, tc.summary)
+			}
+		})
+	}
+}
+
 func TestCodexChatRecordVariants(t *testing.T) {
 	for _, tc := range []struct {
 		name, line string
@@ -137,6 +237,8 @@ func TestCodexChatRecordVariants(t *testing.T) {
 			[]proto.ChatRow{{Kind: proto.ChatKindUser, Text: "look here", Images: 2}}},
 		{"custom call", `{"type":"response_item","payload":{"type":"custom_tool_call","call_id":"call_1","name":"apply_patch","input":"*** Begin Patch"}}`,
 			[]proto.ChatRow{{Kind: proto.ChatKindToolUse, ToolID: "call_1", Tool: "apply_patch", Text: "*** Begin Patch"}}},
+		{"namespaced exec", `{"type":"response_item","payload":{"type":"custom_tool_call","call_id":"call_1","name":"exec","namespace":"another_server","input":"tools.exec_command({})"}}`,
+			[]proto.ChatRow{{Kind: proto.ChatKindToolUse, ToolID: "call_1", Tool: "exec", Text: "tools.exec_command({})"}}},
 		{"content output", `{"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"call_1","output":[{"type":"input_text","text":"one"},{"type":"input_image","image_url":"private-payload"},{"type":"input_text","text":"two"}]}}`,
 			[]proto.ChatRow{{Kind: proto.ChatKindToolResult, ToolID: "call_1", Text: "one\ntwo"}}},
 		{"compaction", `{"type":"compacted","payload":{"replacement_history":[{"role":"user","text":"old"}]}}`,

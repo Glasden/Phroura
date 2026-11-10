@@ -293,13 +293,13 @@ func chatToolKindOf(tool string) chatToolKind {
 		return chatToolWrite
 	case "Edit", "MultiEdit", "NotebookEdit":
 		return chatToolEdit
-	case "Grep", "Glob", "LS", "WebSearch", "ToolSearch":
+	case "Grep", "Glob", "LS", "WebSearch", "ToolSearch", "tool_search":
 		return chatToolSearch
 	case "WebFetch":
 		return chatToolWeb
-	case "Agent", "Task":
+	case "Agent", "Task", "spawn_agent":
 		return chatToolAgent
-	case "TodoWrite", "TodoRead":
+	case "TodoWrite", "TodoRead", "update_plan":
 		return chatToolTodo
 	case "Skill":
 		return chatToolSkill
@@ -342,15 +342,35 @@ type chatSegmentSum struct {
 	thinking     bool
 	// failed counts the calls whose result is an error.
 	failed int
+	// hideScripts omits successful wrappers when the segment has recorded commands.
+	hideScripts bool
+}
+
+// completedScript identifies a successful wrapper that can be omitted.
+func (it *ChatItem) completedScript() bool {
+	if !it.Script || it.Result == nil || it.Result.Error {
+		return false
+	}
+	first, _, _ := strings.Cut(it.Result.Text, "\n")
+	return first == "Script completed"
 }
 
 // segmentSum works out what the line of the segment from to to says.
 func (p *ChatPane) segmentSum(from, to int) chatSegmentSum {
 	var s chatSegmentSum
+	for k := from; k < to; k++ {
+		if p.items[k].Command {
+			s.hideScripts = true
+			break
+		}
+	}
 	seen := map[chatToolKind]map[string]bool{}
 	at := map[chatToolKind]int{}
 	for k := from; k < to; k++ {
 		it := &p.items[k]
+		if s.hideScripts && it.completedScript() {
+			continue
+		}
 		switch it.Kind {
 		case proto.ChatKindThinking:
 			s.thinking = true

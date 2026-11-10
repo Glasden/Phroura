@@ -316,6 +316,153 @@ func TestChatWorkOpens(t *testing.T) {
 	}
 }
 
+func TestCodexChatToolLabels(t *testing.T) {
+	tx := locales.In("en")
+	const script = `await tools.exec_command({cmd: "go test ./..."}); await tools.apply_patch(patch)`
+	tt, _, _ := chatRunWith(t, func(m *Model) {
+		chatIdle(m)
+		session := &m.Groups[0].Sessions[0]
+		session.Icon = AgentInfoOf(proto.AgentCodex).Icon
+		session.Title = "Check the issue"
+		p := m.Chats[m.Shown]
+		p.Agent = proto.AgentCodex
+		p.AgentModel = ChatModelState{ID: "gpt-6-astra", Effort: proto.ChatEffortHigh}
+		p.Reset([]proto.ChatRow{
+			{Offset: 10, Kind: proto.ChatKindUser, Text: "Run the tests and check the issue."},
+			{Offset: 20, Kind: proto.ChatKindToolUse, Tool: "exec_command", Summary: "go test ./..."},
+			{Offset: 30, Kind: proto.ChatKindToolUse, Tool: "mcp__github__get_issue"},
+			{Offset: 40, Kind: proto.ChatKindToolUse, ToolID: "ptc", Tool: "exec", Summary: "exec_command, apply_patch", Text: script},
+			{Offset: 50, Kind: proto.ChatKindToolResult, ToolID: "ptc", Text: "Patch applied."},
+			{Offset: 60, Kind: proto.ChatKindText, Text: "Done."},
+			{Offset: 70, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd, DurationMs: chatFloat(2000)},
+		})
+	})
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%s: %v", label, err)
+		}
+		chatSettle(tt)
+	}
+	click(tx.ChatTurnDoneIn(chatSpan(tx, 2*time.Second)))
+	click(strings.Join([]string{tx.ChatDidRun(1), tx.ChatDidMCP(1), tx.ChatDidOther(1)}, " · "))
+	const mixed = "exec · exec_command, apply_patch"
+	for _, label := range []string{tx.ChatItemRun() + " · go test ./...", "github · get_issue", mixed} {
+		if !tt.HasText(label) {
+			t.Errorf("missing tool label %q", label)
+		}
+	}
+	click(mixed)
+	text := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(text, script) || !strings.Contains(text, "Patch applied.") {
+		t.Fatalf("wrapper input and output are missing: %q", text)
+	}
+	uitest.Save(t, tt, "codex-chat-tool-labels")
+}
+
+func TestCodexChatCommandsStayCompact(t *testing.T) {
+	tx := locales.In("zh-Hans")
+	const (
+		vet    = "go vet ./internal/helper"
+		diff   = "git diff --numstat -- internal/helper"
+		status = "git status --short"
+		format = "gofmt -l internal/helper"
+		output = "5\t4\tinternal/helper/files_cli.go\n9\t0\tinternal/helper/files_cli_test.go\n74\t16\tinternal/helper/git_methods.go\n2\t1\tinternal/helper/git_refs.go\n3\t0\tinternal/helper/git_refs_test.go\n"
+	)
+	var m *Model
+	tt := uitest.New(t, uitest.Env{Locale: "zh-Hans"}, 1180, 820, func(c *ui.Context, _ *theme.Tokens) {
+		if m == nil {
+			m = chatModel(t, "zh-Hans", c.Now())
+			m.Panes.RightHidden = true
+			m.Groups = groups("zh-Hans", widget.SessionIdle)
+			m.Do = func(Action) {}
+			session := &m.Groups[0].Sessions[0]
+			session.Icon = AgentInfoOf(proto.AgentCodex).Icon
+			session.Title = "检查 Git 日志改动"
+			p := m.Chats[m.Shown]
+			p.Agent, p.Send = proto.AgentCodex, ChatSendReady
+			p.AgentModel = ChatModelState{ID: "gpt-6-astra", Effort: proto.ChatEffortHigh}
+			p.Reset([]proto.ChatRow{
+				{Offset: 10, Kind: proto.ChatKindUser, Text: "看一下 Git 日志的改动，然后跑检查。"},
+				{Offset: 20, Kind: proto.ChatKindToolUse, ToolID: "raw", Tool: "exec", Script: true, Text: "await Promise.all(tasks)"},
+				{Offset: 30, Kind: proto.ChatKindToolUse, ToolID: "vet", Tool: "exec_command", Command: true, Summary: vet, Text: vet},
+				{Offset: 30, Index: 1, Kind: proto.ChatKindToolResult, ToolID: "vet"},
+				{Offset: 40, Kind: proto.ChatKindToolUse, ToolID: "diff", Tool: "exec_command", Command: true, Summary: diff, Text: diff + "\n" + status + "\n" + format},
+				{Offset: 40, Index: 1, Kind: proto.ChatKindToolResult, ToolID: "diff", Text: output},
+				{Offset: 50, Kind: proto.ChatKindToolResult, ToolID: "raw", Text: "Script completed\naggregate output"},
+				{Offset: 60, Kind: proto.ChatKindText, Text: "检查通过，改动集中在 Git 日志查询。"},
+				{Offset: 70, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd, DurationMs: chatFloat(2000)},
+			})
+		}
+		Window(c, m)
+	})
+	chatSettle(tt)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%s: %v", label, err)
+		}
+		chatSettle(tt)
+	}
+	click(tx.ChatTurnDoneIn(chatSpan(tx, 2*time.Second)))
+	click(tx.ChatDidRun(2))
+	label := tx.ChatItemRun() + " · " + diff
+	for _, want := range []string{tx.ChatItemRun() + " · " + vet, label} {
+		if !tt.HasText(want) {
+			t.Errorf("missing %q in %q", want, tt.Texts())
+		}
+	}
+	assertCollapsed := func() {
+		t.Helper()
+		visible := strings.Join(tt.Texts(), "\n")
+		for _, hidden := range []string{status, format, "internal/helper/files_cli.go", "原始脚本", "无输出", "aggregate output"} {
+			if strings.Contains(visible, hidden) {
+				t.Errorf("unexpected folded text %q in %q", hidden, visible)
+			}
+		}
+		if tt.HasText(tx.ChatInput()) || tt.HasText(tx.ChatOutput()) || tt.HasText("exec") {
+			t.Errorf("unexpected details or wrapper in %q", visible)
+		}
+	}
+	assertCollapsed()
+	uitest.Save(t, tt, "codex-chat-commands")
+	click(label)
+	details := strings.Join(tt.Texts(), "\n")
+	if !tt.HasText(tx.ChatInput()) || !tt.HasText(tx.ChatOutput()) || !strings.Contains(details, "git_refs_test.go") || !strings.Contains(details, format) {
+		t.Fatalf("missing expanded command or output: %q", tt.Texts())
+	}
+	click(label)
+	assertCollapsed()
+}
+
+func TestCodexChatScriptsNeedCommandAndCompletion(t *testing.T) {
+	p := chatPaneOf(
+		proto.ChatRow{Kind: proto.ChatKindToolUse, Tool: "exec", ToolID: "completed", Script: true},
+		proto.ChatRow{Kind: proto.ChatKindToolResult, ToolID: "completed", Text: "Script completed\nOutput:"},
+		proto.ChatRow{Kind: proto.ChatKindToolUse, Tool: "exec", ToolID: "yielded", Script: true},
+		proto.ChatRow{Kind: proto.ChatKindToolResult, ToolID: "yielded", Text: "Script running with cell ID 1"},
+		proto.ChatRow{Kind: proto.ChatKindToolUse, Tool: "exec", ToolID: "failed", Script: true},
+		proto.ChatRow{Kind: proto.ChatKindToolResult, ToolID: "failed", Text: "Script failed", Error: true},
+		proto.ChatRow{Kind: proto.ChatKindToolUse, Tool: "exec", ToolID: "pending", Script: true},
+	)
+	tx := locales.In("en")
+	if sum := p.segmentSum(0, len(p.items)); sum.hideScripts || chatSegmentLine(tx, sum) != tx.ChatDidOther(4) {
+		t.Fatalf("script-only segment changed: %+v", sum)
+	}
+	p.Append([]proto.ChatRow{{Kind: proto.ChatKindToolUse, Tool: "exec_command", Command: true, Summary: "git status"}})
+	sum := p.segmentSum(0, len(p.items))
+	if !sum.hideScripts || sum.failed != 1 || chatSegmentLine(tx, sum) != tx.ChatDidOther(3)+" · "+tx.ChatDidRun(1) {
+		t.Fatalf("unexpected recorded-command segment: %+v", sum)
+	}
+	p.Append([]proto.ChatRow{
+		{Kind: proto.ChatKindToolUse, Tool: "exec", ToolID: "late", Script: true},
+		{Kind: proto.ChatKindToolResult, ToolID: "late", Text: "Script completed\nOutput:"},
+	})
+	if doing, about := chatDoing(tx, p, chatWorkPart{to: len(p.items)}, sum.hideScripts); doing != tx.ChatDoingRun() || about != "git status" {
+		t.Fatalf("completed wrapper changed the live label: %q · %q", doing, about)
+	}
+}
+
 // chatEnd is the fixture's running turn ending, as the record would append it.
 func chatEnd(p *ChatPane) {
 	p.Append([]proto.ChatRow{

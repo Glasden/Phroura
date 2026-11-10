@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/proto"
+	"phroura/internal/textsafe"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/locales"
 	"phroura/internal/ui/theme"
@@ -320,7 +321,7 @@ func chatSegment(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, ti int, 
 	sum := p.segmentSum(part.from, part.to)
 	var doing, about string
 	if live {
-		doing, about = chatDoing(tx, p, part)
+		doing, about = chatDoing(tx, p, part, sum.hideScripts)
 	}
 	line := chatSegmentLine(tx, sum)
 	label := line
@@ -369,7 +370,7 @@ func chatSegment(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, ti int, 
 				win.Children(func() {
 					for k := part.from; k < part.to; k++ {
 						it := &p.items[k]
-						if chatMarks(it) {
+						if chatMarks(it) || sum.hideScripts && it.completedScript() {
 							continue
 						}
 						c.Key(it.Key())
@@ -476,9 +477,12 @@ func chatDid(tx locales.Messages, n chatSegmentCount) string {
 
 // chatDoing is what the line of the segment the agent is in says: what its last
 // thought or call does, and what about.
-func chatDoing(tx locales.Messages, p *ChatPane, part chatWorkPart) (doing, about string) {
+func chatDoing(tx locales.Messages, p *ChatPane, part chatWorkPart, hideScripts bool) (doing, about string) {
 	for k := part.to - 1; k >= part.from; k-- {
 		it := &p.items[k]
+		if hideScripts && it.completedScript() {
+			continue
+		}
 		switch it.Kind {
 		case proto.ChatKindThinking:
 			return tx.ChatDoingThinking(), ""
@@ -527,6 +531,12 @@ func chatToolName(tool string) string {
 // chatItemAbout is what a call's line says it was about: the agent's own words for
 // it, else its summary, a path written from where the agent works.
 func chatItemAbout(p *ChatPane, it *ChatItem, kind chatToolKind) string {
+	if it.Command {
+		if line := chatFirstLine(it.Text); line != "" {
+			return textsafe.Truncate(line, proto.MaxChatSummaryChars)
+		}
+		return it.Summary
+	}
 	if kind.files() || it.Title == "" {
 		return chatShortPath(it.Summary, p.Dir, p.Home)
 	}
@@ -540,7 +550,7 @@ func chatWorkItem(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, ti int,
 	key := it.Key()
 	var glyph icons.Name
 	var verb, about string
-	mono := false
+	useMono := false
 	kind := chatToolOther
 	res := it.Result
 	switch it.Kind {
@@ -553,7 +563,7 @@ func chatWorkItem(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, ti int,
 		kind = chatToolKindOf(it.Tool)
 		glyph, verb = chatItemGlyph(tx, it.Tool, kind)
 		about = chatItemAbout(p, it, kind)
-		mono = kind.files() || it.Title == "" && kind != chatToolAgent && kind != chatToolSkill
+		useMono = kind.files() || it.Title == "" && kind != chatToolAgent && kind != chatToolSkill
 	}
 	failed := res != nil && res.Error
 	waiting := it.Kind == proto.ChatKindToolUse && res == nil && p.turns[ti].state == chatTurnRunning
@@ -582,9 +592,12 @@ func chatWorkItem(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, ti int,
 			text(c, verb, t.Type.Small, col).Shrink(0).MaxWidthPercent(40)
 			if about != "" {
 				text(c, "·", t.Type.Small, t.Color.TextMuted).Shrink(0)
-				if mono {
+				switch {
+				case it.Command:
+					mono(c, t, about, t.Type.Small, t.Color.Text).Shrink(1).MinWidth(0)
+				case useMono:
 					chatMono(c, t, about).Shrink(1).MinWidth(0)
-				} else {
+				default:
 					text(c, about, t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
 				}
 			}

@@ -1460,6 +1460,8 @@ serve 依次做：
 {"offset": 41200, "at": "2026-11-07T10:33:59.410Z", "kind": "toolResult", "toolId": "toolu_01", "text": "FAIL …", "error": true, "truncated": true}
 {"offset": 42000, "kind": "toolUse", "toolId": "toolu_02", "tool": "Write", "summary": "src/app.go", "text": "file_path: src/app.go\ncontent: package app\n", "bytes": 12}
 {"offset": 43000, "kind": "toolResult", "toolId": "toolu_02", "text": "File created", "added": 1, "removed": 0, "patch": "@@ -0,0 +1,1 @@\n+package app"}
+{"offset": 44000, "kind": "toolUse", "toolId": "exec-00000000-0000-4000-a000-000000000001", "tool": "exec_command", "summary": "go test ./...", "text": "go test ./...", "command": true}
+{"offset": 44000, "index": 1, "kind": "toolResult", "toolId": "exec-00000000-0000-4000-a000-000000000001", "text": "ok demo\n"}
 {"offset": 47800, "index": 1, "kind": "notice", "notice": "interrupted"}
 ```
 
@@ -1472,6 +1474,8 @@ serve 依次做：
 | `toolResult` | 工具结果，按 `toolId` 和调用配对 | `toolId`；`text`：输出，可以空；`error`；可选的 `added`、`removed` 和 `patch` 只在用户记录恰好一个 `tool_result` 块时取顶层 `toolUseResult`，多个或无法确认数量时都省略；没有对象或没有数组 `structuredPatch` 时都省略。`added`、`removed` 总是一起给，统计所有 hunk 的 `lines` 字符串里以 `+`、`-` 开头的行；空数组且 `type` 为 `create` 时，按字符串 `content` 的 `\n` 分行（结尾换行不多算，空内容为 0），`added` 为行数、`removed` 为 0，没有字符串内容时都省略。`patch` 是统一差异正文，无 `---`/`+++` 文件头：每个 hunk 为 `@@ -oldStart,oldLines +newStart,newLines @@`，后接原样的 `lines`，用 `\n` 连接；新建文件是 `@@ -0,0 +1,N @@`，每行内容前加 `+`。hunk 字段缺失或类型不对时省略 `patch`，行数按能数的数；正文超过 64 KiB 时省略 `patch`，只保留行数；`patch` 总是完整的，和 `truncated` 无关 |
 | `notice` | 提示 | `notice`：`interrupted`（用户中断）、`apiError`、`compacted`（上下文被压缩）、`command`（本地命令的输出）、`task`（后台任务的通知）、`turnEnd`（回合结束，带 `durationMs`）、`info`、`skipped`（这一行太大，没有解析）；`text` 可选 |
 
+`toolUse` 的可选布尔字段 `command` 表示 Codex 实际执行的命令，`text` 是命令正文，配对结果的 `text` 是命令输出。可选布尔字段 `script` 标记分页记录中只引用命令或终端轮询的外层程序化工具脚本，以及等待这类运行时的 `wait`。
+
 共有字段：`offset` 是产生这一条的记录行在文件里的字节位置；`index` 是同一行产生多条时的序号，从 0 开始，为 0 时省略，`offset` 和 `index` 合起来是这一条的身份；`at` 取自记录行，可选；`truncated` 表示 `text` 被截断，或者这一记录行后面的条目被丢掉了。新增 `kind`、`notice` 和字段不升版本，终端跳过不认识的。所有文字都来自 agent 和它读到的内容，是不可信文本。
 
 **Claude 的工具字段来源**（2.1.319）：`title`、`bytes` 来自 assistant 的 `tool_use.input`；增删行数和差异来自 user 记录顶层的 `toolUseResult`。Edit 的结果带 `structuredPatch`，Write 的结果带 `type`（`create` 或 `update`）、`structuredPatch` 和 `content`；Bash 等任意工具的 `input` 可以带 `description`。这些是没有文档的记录格式，Claude Code 升级后要回归；只解码用到的字段，不读取 `originalFile`，只在新建文件时解码结果的 `content`。
@@ -1479,7 +1483,9 @@ serve 依次做：
 **Codex TUI 的记录来源。** 每一行独立解析，历史分页、追加和重连采用相同的规则：
 
 - `event_msg` 中的 `item_completed.item`：`UserMessage` 给用户输入（文字及图片个数），`AgentMessage` 给正文（含中途说明），`Reasoning` 给可显示的 `summary_text`。`UserMessage.content` 的 `local_image` 和 `image` 各算一张图。文字中的 `[Image #N]` 只有在 `text_elements` 的字节范围、占位内容和实际文字都对应时才去掉，最多去掉图片个数个。占位后的一个空格在开头或已有分隔空白时也去掉。旧会话分别用 `user_message`、`agent_message`、`agent_reasoning`。`response_item` 的消息和思考不传，避免重复显示，也避开注入给模型的上下文。
-- 工具取 `response_item` 的 `function_call`、`custom_tool_call` 和对应的 `*_output`，用 `call_id` 配对。`exec_command` 的输入和摘要取 `cmd`，其他调用取 `arguments` 或 `input`。同一工具的 `item_completed` 不再产生一组调用和结果。工具输出只取文字部分，命令退出码保留在原输出中。
+- 直接工具取 `response_item` 的 `function_call`、`custom_tool_call` 和对应的 `*_output`，用 `call_id` 配对。`exec_command` 的输入和摘要取 `cmd`，其他调用取 `arguments` 或 `input`。同一直接工具的 `item_completed` 不再产生一组调用和结果。工具输出只取文字部分，命令退出码保留在原输出中。
+- Codex 0.167.0 的程序化工具调用由 `custom_tool_call` 的 `exec` 承载。分页记录的 `item_completed.item` 中，`CommandExecution` 的 `id` 形如 `exec-<UUID v4>` 时，是脚本内实际执行的一条命令。按完成记录的位置生成一组同 ID 的 `toolUse` 和 `toolResult`。命令来自 `command` 参数数组，已知 shell 的命令参数取原文，输出来自 `aggregated_output`。未成功的状态或非零退出码标记为失败。外层脚本和 `wait` 的结果仍按各自的 `call_id` 配对，内层命令不用外层输出。
+- 外层 `exec` 脚本里可辨认的 `tools.<name>(...)` 用于生成显示名。只引用一种工具时显示该名称，单次命令有字面量 `cmd` 时也带摘要。引用多种工具时摘要列出工具名。带 `ordinal` 的分页记录中，仅引用 `exec_command` 或 `write_stdin` 的脚本，以及带程序化运行时 `cell_id` 的 `wait`，标记为 `script`。终端在同段有实际命令时，省略已成功完成且标记为 `script` 的包装调用。旧记录及没有实际命令的段仍可查看包装调用。
 - `task_complete`（也接受 `turn_complete`）给 `turnEnd`，带 `error` 时给 `apiError`，可用的 `duration_ms` 随提示传出。`turn_aborted` 给 `interrupted`。结束事件里的 `last_agent_message` 不重复显示。`compacted` 给 `compacted`，不重放其中的历史。
 - `at` 取自外层 `timestamp`。`meta` 来自 `session_meta.payload` 的 `cwd` 和 `git.branch`，使用下文的格式校验。`model` 取自 `turn_context` 和 `thread_settings_applied`，见下文。
 
