@@ -71,6 +71,7 @@ type Tokens struct {
 	Progress       Progress
 	Spinner        Spinner
 	Diff           Diff
+	Graph          Graph
 	Segmented      Segmented
 	Switch         Switch
 	Kbd            Kbd

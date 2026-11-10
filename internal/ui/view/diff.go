@@ -25,7 +25,7 @@ const (
 	diffListMinRows = 1.5
 	// diffBodyMin is the height dragging the list leaves the body.
 	diffBodyMin = 120
-	// diffHeadHeight is the header's height.
+	// diffHeadHeight is the height of each of the header's two rows.
 	diffHeadHeight = 36
 	// diffWorktreeRows is how many worktrees the popover shows before it
 	// scrolls.
@@ -66,45 +66,79 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 			empty(c, t, icons.TriangleAlert, tx.DiffFailed(), "", tx.FileRetry(), func() { act(DoDiffRetry) })
 			return
 		}
-		diffHead(c, t, m, d, act, setBase, setWorktree)
-		if len(d.Files) == 0 {
-			if d.Filter != "" {
-				// Not the tree: what the agent narrowed the list to.
-				empty(c, t, icons.GitCompare, tx.DiffCleanUnder(textsafe.Line(d.Filter, 80)), "", tx.DiffFilterAll(), func() { act(DoDiffAll) })
+		gitHead(c, t, d, act, setWorktree)
+		open := func(hash string) { m.do(Action{Kind: DoHistoryOpen, Tab: id, Name: hash}) }
+		// What lies over the list of files, which leaves the code its room.
+		above := float32(2 * diffHeadHeight)
+		switch {
+		case d.Compare != nil:
+			above += compareHead(c, t, m, d, act)
+			if len(d.Files) == 0 {
+				none := tx.CompareNoFiles()
+				if d.Compare.Commit != nil {
+					none = tx.CommitNoFiles()
+				}
+				empty(c, t, icons.GitCompare, none, "", "", nil)
 				return
 			}
-			clean := tx.DiffClean()
-			if d.Staged {
-				clean = tx.DiffCleanStaged()
-			}
-			empty(c, t, icons.GitCompare, clean, "", "", nil)
+		case d.Mode == DiffHistory:
+			historyHead(c, t, d, act)
+			commits(c, t, d, act, open)
 			return
+		default:
+			diffHead(c, t, m, d, act, setBase)
+			if len(d.Files) == 0 {
+				diffClean(c, t, d, act, open)
+				return
+			}
 		}
-		diffFiles(c, t, m, d, act, room)
+		diffFiles(c, t, m, d, act, room, above)
 		diffBody(c, t, m, d, act)
 	})
 }
 
-// diffHead is a diff tab's header (§9.8): the branch, or the worktree
-// chooser while the repository has several, what the changes are against,
-// how often it refreshes while the server polls, the lines added and
-// removed, whether long lines wrap, and the switch to the staged changes
-// alone.
-func diffHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind), setBase, setWorktree func(string)) {
+// diffClean stands for the changes while there are none (§9.8): what the
+// agent narrowed the list to has none, or the working tree is clean, and
+// then the latest commits show under the word, which is where the changes
+// went.
+func diffClean(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), open func(string)) {
+	tx := locales.In(c.Locale())
+	if d.Filter != "" {
+		// Not the tree: what the agent narrowed the list to.
+		empty(c, t, icons.GitCompare, tx.DiffCleanUnder(textsafe.Line(d.Filter, 80)), "", tx.DiffFilterAll(), func() { act(DoDiffAll) })
+		return
+	}
+	clean := tx.DiffClean()
+	if d.Staged {
+		clean = tx.DiffCleanStaged()
+	}
+	if len(d.History.Commits) == 0 {
+		empty(c, t, icons.GitCompare, clean, "", "", nil)
+		return
+	}
+	ui.Column(c).Shrink(0).Padding(theme.Space(5), theme.Space(4), theme.Space(4), theme.Space(4)).Gap(theme.Space(2)).
+		AlignItems(ui.Center).Children(func() {
+		icon(c, icons.GitCompare, t.Icon.Large, t.Color.TextMuted)
+		text(c, clean, t.Type.Heading, t.Color.Text)
+	})
+	ui.Row(c).Shrink(0).Padding(theme.Space(1), theme.Space(4)).Children(func() {
+		text(c, tx.HistoryRecent(), t.Type.Caption, t.Color.TextMuted).FontWeight(theme.Medium)
+	})
+	commits(c, t, d, act, open)
+}
+
+// diffHead is the header's second row over the changes (§9.8): what they
+// are against, how often the view refreshes while the server polls, the
+// lines added and removed, whether the files show as a tree and long lines
+// wrap, and the switch to the staged changes alone.
+func diffHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind), setBase func(string)) {
 	tx := locales.In(c.Locale())
 	added, removed := 0, 0
 	for _, f := range d.Files {
 		added += f.Added
 		removed += f.Removed
 	}
-	ui.Row(c).Height(diffHeadHeight).Shrink(0).Padding(0, theme.Space(2), 0, theme.Space(3.5)).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-		switch {
-		case len(d.Worktrees) > 1:
-			diffWorktree(c, t, d, setWorktree)
-		case d.Branch != "":
-			icon(c, icons.GitBranch, t.Icon.Small, t.Color.TextMuted)
-			mono(c, t, textsafe.Line(d.Branch, 48), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
-		}
+	ui.Row(c).Height(diffHeadHeight).Shrink(0).Padding(0, theme.Space(2), 0, theme.Space(2)).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
 		diffBase(c, t, d, setBase)
 		if d.Filter != "" {
 			diffFilter(c, t, d.Filter, func() { act(DoDiffAll) })
@@ -357,9 +391,9 @@ func diffBase(c *ui.Context, t *theme.Tokens, d *Diff, setBase func(string)) {
 // letter, the path, its directory muted, and the lines added and removed,
 // and the handle under it: diffListRows high until the user drags it,
 // never higher than its rows and never leaving the body less than
-// diffBodyMin of room, the diff tab's height. Choosing a file shows its
-// change.
-func diffFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind), room float32) {
+// diffBodyMin of room, the diff tab's height, under the above of the
+// header. Choosing a file shows its change.
+func diffFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind), room, above float32) {
 	tx := locales.In(c.Locale())
 	row, gap := t.Height.Control, theme.Space(.5)
 	pad := theme.Space(.5)
@@ -389,7 +423,7 @@ func diffFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Actio
 	// Room is the last frame's: there is none yet on the first.
 	fit := func(h float32) float32 {
 		if room > 0 {
-			h = min(h, room-diffHeadHeight-split-notes-diffBodyMin)
+			h = min(h, room-above-split-notes-diffBodyMin)
 		}
 		return max(least, h)
 	}
@@ -553,6 +587,8 @@ func statusColor(t *theme.Tokens, s byte) ui.Color {
 		return t.Diff.Deletion
 	case 'R':
 		return t.Diff.Renamed
+	case 'U':
+		return t.Diff.Conflict
 	}
 	return t.Diff.Untracked
 }

@@ -45,6 +45,17 @@ type diffTab struct {
 	// plain: opened by "Changes" or by itself, which ask nothing of a tab
 	// they merge into.
 	plain bool
+	// commits is the tab's History besides what the model holds.
+	commits commitsState
+}
+
+// question is what tab's listing asks git.changes: the working tree's
+// changes against the base, or the two commits it compares.
+func (tab *diffTab) question(repo string) proto.GitChangesParams {
+	if c := tab.diff.Compare; c != nil {
+		return proto.GitChangesParams{Repo: repo, Base: c.Base, Head: c.Head}
+	}
+	return proto.GitChangesParams{Repo: repo, Base: tab.diff.Base}
 }
 
 func (tab *diffTab) stopTimer() {
@@ -58,6 +69,9 @@ func (tab *diffTab) stopTimer() {
 func (tab *diffTab) release(_ *App) {
 	tab.generation++
 	tab.readGeneration++
+	tab.commits.generation++
+	tab.commits.busy, tab.commits.again = false, false
+	tab.diff.History.Paging = false
 	tab.reading = false
 	tab.gitResolving = false
 	tab.stopTimer()
@@ -207,6 +221,17 @@ func (a *App) changesAction(act view.Action) {
 			}
 		}
 		a.openDiffFrom(tab, dir, act.Path)
+	case view.DoDiffMode, view.DoHistoryScope, view.DoHistoryMore, view.DoHistoryRetry, view.DoHistoryOpen, view.DoCompareClose:
+		tab, _ := a.rightTabs[act.Tab].(*diffTab)
+		if tab == nil {
+			return
+		}
+		if act.Kind != view.DoHistoryMore && act.Kind != view.DoHistoryRetry {
+			a.diffSeq++
+			tab.chosenSeq = a.diffSeq
+			tab.auto = false
+		}
+		a.commitsAction(tab, act)
 	case view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffWorktree, view.DoDiffAll:
 		tab, _ := a.rightTabs[act.Tab].(*diffTab)
 		if tab == nil {
@@ -274,7 +299,7 @@ func diffFiles(result proto.GitChangesResult, staged bool) []view.DiffFile {
 	indexes := make(map[string]int)
 	for _, f := range result.Files {
 		params := proto.GitFileVersionsParams{Repo: result.Root, Path: f.Path}
-		if params.Validate() != nil || len(f.Status) != 1 || !strings.Contains("MADR?", f.Status) || staged && !f.Staged {
+		if params.Validate() != nil || len(f.Status) != 1 || !strings.Contains("MADRU?", f.Status) || staged && !f.Staged {
 			continue
 		}
 		old := ""
@@ -298,6 +323,17 @@ func diffFiles(result proto.GitChangesResult, staged bool) []view.DiffFile {
 	return out
 }
 
+// diffStatus fills in what a listing says of the working tree besides its
+// changes (protocol §6.8): the upstream, the commits ahead and behind, the
+// unfinished operation and the last fetch.
+func diffStatus(d *view.Diff, r proto.GitChangesResult) {
+	d.Upstream, d.Ahead, d.Behind, d.Operation = r.Upstream, -1, -1, r.Operation
+	if r.Ahead != nil && r.Behind != nil {
+		d.Ahead, d.Behind = max(0, *r.Ahead), max(0, *r.Behind)
+	}
+	d.FetchedAt, _ = time.Parse(time.RFC3339, r.FetchedAt)
+}
+
 func selectedDiff(d *view.Diff) (view.DiffFile, bool) {
 	if d.Chosen >= 0 && d.Chosen < len(d.Files) {
 		return d.Files[d.Chosen], true
@@ -308,7 +344,7 @@ func selectedDiff(d *view.Diff) (view.DiffFile, bool) {
 func (a *App) applyDiffFiles(tab *diffTab, dirty map[string]bool, all bool) {
 	d := tab.diff
 	previous, hadPrevious := selectedDiff(d)
-	d.Files = diffFiles(tab.last, d.Staged)
+	d.Files = diffFiles(tab.last, d.Staged && d.Compare == nil)
 	d.Filter = ""
 	if tab.filter != "" && tab.filter != "." {
 		d.Filter = tab.filter
@@ -384,16 +420,17 @@ func (a *App) startDiff(tab *diffTab) {
 	tab.stopTimer()
 	tab.connection = c
 	tab.busy, tab.pending, tab.next = true, false, a.now().Add(browseGitInterval)
-	generation, repo, base := tab.generation, tab.requestRepo, tab.diff.Base
+	generation, repo := tab.generation, tab.requestRepo
 	if tab.diff.Repo != "" {
 		repo = tab.diff.Repo
 	}
+	asked := tab.question(repo)
 	dirty, all := tab.dirty, tab.dirtyAll
 	tab.dirty, tab.dirtyAll = nil, false
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 		defer cancel()
-		result, err := serve.GitChanges(ctx, proto.GitChangesParams{Repo: repo, Base: base})
+		result, err := serve.GitChanges(ctx, asked)
 		if err == nil && !serverPath(result.Root) {
 			err = proto.Errorf(proto.CodeInternalError, "invalid repository root")
 		}
@@ -411,6 +448,28 @@ func (a *App) startDiff(tab *diffTab) {
 				return
 			}
 			tab.busy = false
+			if tab.question(repo) != asked {
+				// The answer to a question the tab no longer asks: a commit
+				// was opened or closed, the base changed. Ask the new one.
+				if tab.dirty == nil {
+					tab.dirty = make(map[string]bool)
+				}
+				for p := range dirty {
+					tab.dirty[p] = true
+				}
+				tab.dirtyAll = tab.dirtyAll || all
+				tab.pending, tab.next = true, time.Time{}
+				a.startDiff(tab)
+				return
+			}
+			if err != nil && tab.diff.Compare != nil && tab.listed {
+				// A commit that is not there: its files stay empty, the tab
+				// and its history stay.
+				tab.diff.Files, tab.diff.Chosen, tab.diff.Body = nil, -1, view.DiffBody{}
+				a.logf("commit listing failed (%s)", codeReason(err))
+				a.startDiff(tab)
+				return
+			}
 			if err != nil {
 				if isNotFound(err) && !tab.listed && tab.fallback != "" && tab.fallback != repo {
 					tab.requestRepo, tab.fallback = tab.fallback, ""
@@ -440,6 +499,7 @@ func (a *App) startDiff(tab *diffTab) {
 				}
 				tab.last, tab.listed = result, true
 				tab.diff.Repo, tab.diff.Branch, tab.diff.Truncated, tab.diff.State = result.Root, result.Branch, result.Truncated, view.DiffReady
+				diffStatus(tab.diff, result)
 				if worktrees != nil {
 					tab.diff.Worktrees = worktrees
 				}
@@ -450,6 +510,7 @@ func (a *App) startDiff(tab *diffTab) {
 					}
 				}
 				a.applyDiffFiles(tab, dirty, all)
+				a.commitsListed(tab, result.Head, all)
 				a.subscribeDiff(tab, c)
 			}
 			a.startDiff(tab)
@@ -617,12 +678,14 @@ func (a *App) readDiff(tab *diffTab) {
 		tab.diff.Body.State = view.FileFailed
 		return
 	}
-	generation, readGeneration, repo, base := tab.generation, tab.readGeneration, tab.diff.Repo, tab.diff.Base
+	generation, readGeneration := tab.generation, tab.readGeneration
+	asked := tab.question(tab.diff.Repo)
+	versions := proto.GitFileVersionsParams{Repo: asked.Repo, Path: f.Path, Base: asked.Base, Head: asked.Head, Staged: f.Staged && asked.Head == ""}
 	tab.reading = true
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
 		defer cancel()
-		result, err := serve.GitFileVersions(ctx, proto.GitFileVersionsParams{Repo: repo, Path: f.Path, Base: base, Staged: f.Staged})
+		result, err := serve.GitFileVersions(ctx, versions)
 		state := view.FileLoaded
 		var old, new *editor.Buffer
 		hidden := 0

@@ -140,7 +140,12 @@ func (f connectionFiles) ShowDiff(ctx context.Context, p proto.DiffOpenParams, o
 	if serve == nil {
 		return proto.DiffOpenResult{}, proto.Errorf(proto.CodeNotReady, "git service is unavailable")
 	}
-	result, err := serve.GitChanges(ctx, proto.GitChangesParams{Repo: p.Repo, Base: p.Revision()})
+	// A commit or two of them, or the working tree against the base.
+	asked := p.Changes()
+	if asked.Head == "" {
+		asked.Base = p.Revision()
+	}
+	result, err := serve.GitChanges(ctx, asked)
 	if err != nil {
 		return proto.DiffOpenResult{}, remoteFileError(err)
 	}
@@ -161,15 +166,52 @@ func (f connectionFiles) ShowDiff(ctx context.Context, p proto.DiffOpenParams, o
 				}
 			}
 		}
-		tab, err := a.openDiffTab(agentOwner(owner), result.Root, target, p.Revision(), p.Staged, true)
+		for _, model := range a.rightPane(agentOwner(owner)).Tabs {
+			// A pinned tab keeps what it compares as it keeps its base.
+			if d := model.Diff; d != nil && d.Repo == result.Root && model.Pinned {
+				var now proto.GitChangesParams
+				if d.Compare != nil {
+					now = proto.GitChangesParams{Base: d.Compare.Base, Head: d.Compare.Head}
+				}
+				if now.Head != asked.Head || asked.Head != "" && now.Base != asked.Base {
+					return proto.Errorf(proto.CodeNotReady, "the diff view is pinned")
+				}
+			}
+		}
+		base, staged := p.Revision(), p.Staged
+		if asked.Head != "" {
+			// What the working tree is compared with stays as it was.
+			base, staged = "HEAD", false
+			for _, model := range a.rightPane(agentOwner(owner)).Tabs {
+				if d := model.Diff; d != nil && d.Repo == result.Root {
+					base, staged = d.Base, d.Staged
+				}
+			}
+		}
+		tab, err := a.openDiffTab(agentOwner(owner), result.Root, target, base, staged, true)
 		if err != nil {
 			return err
+		}
+		tab.diff.Compare = nil
+		if asked.Head != "" {
+			tab.diff.Compare = &view.DiffCompare{Base: asked.Base, Head: asked.Head}
+			tab.diff.Body, tab.bodyPath = view.DiffBody{}, ""
+		}
+		if p.Commit != "" {
+			tab.diff.Mode = view.DiffHistory
+		} else {
+			tab.diff.Mode = view.DiffChanges
 		}
 		tab.filter = path.Clean(p.Path)
 		tab.last, tab.listed = result, true
 		tab.diff.Repo, tab.diff.Branch, tab.diff.Truncated, tab.diff.State = result.Root, result.Branch, result.Truncated, view.DiffReady
+		diffStatus(tab.diff, result)
 		tab.dirtyAll = true
 		a.applyDiffFiles(tab, nil, true)
+		a.commitsListed(tab, result.Head, false)
+		if p.Commit != "" {
+			a.readCommitMessage(tab)
+		}
 		count = len(tab.diff.Files)
 		a.subscribeDiff(tab, f.c)
 		a.agentFileSource(tab, origin)

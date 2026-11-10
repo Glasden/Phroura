@@ -41,6 +41,7 @@ globe
 image
 git-compare
 git-branch
+tag
 folder
 folder-open
 inbox
@@ -61,6 +62,7 @@ external-link
 arrow-left
 arrow-right
 arrow-up-right
+arrow-down
 maximize
 
 # 文件和传输

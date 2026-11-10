@@ -6902,6 +6902,452 @@ func (msgs Messages) DiffFailed() string {
 	return Catalog.Format(msgs.locale, "diffFailed", nil)
 }
 
+// GitMode says "View"
+// in the language the app shows.
+//
+// Git tab header: accessible name of the control switching between the
+// changes and the history.
+func GitMode() string { return In(i18n.Locale()).GitMode() }
+
+// GitMode says "View"
+// in the language of msgs.
+//
+// Git tab header: accessible name of the control switching between the
+// changes and the history.
+func (msgs Messages) GitMode() string {
+	return Catalog.Format(msgs.locale, "gitMode", nil)
+}
+
+// GitModeChanges says "Changes"
+// in the language the app shows.
+//
+// Git tab header, segmented control: the working tree's changed files.
+func GitModeChanges() string { return In(i18n.Locale()).GitModeChanges() }
+
+// GitModeChanges says "Changes"
+// in the language of msgs.
+//
+// Git tab header, segmented control: the working tree's changed files.
+func (msgs Messages) GitModeChanges() string {
+	return Catalog.Format(msgs.locale, "gitModeChanges", nil)
+}
+
+// GitModeHistory says "History"
+// in the language the app shows.
+//
+// Git tab header, segmented control: the list of commits with their graph.
+func GitModeHistory() string { return In(i18n.Locale()).GitModeHistory() }
+
+// GitModeHistory says "History"
+// in the language of msgs.
+//
+// Git tab header, segmented control: the list of commits with their graph.
+func (msgs Messages) GitModeHistory() string {
+	return Catalog.Format(msgs.locale, "gitModeHistory", nil)
+}
+
+// GitAhead says "{n, plural, one {# commit} other {# commits}} not in {upstream}"
+// in the language the app shows.
+//
+// Git tab header: tooltip of the up arrow and count beside the branch. The
+// branch has n commits its upstream branch lacks, as of the last fetch.
+func GitAhead(n int, upstream string) string { return In(i18n.Locale()).GitAhead(n, upstream) }
+
+// GitAhead says "{n, plural, one {# commit} other {# commits}} not in {upstream}"
+// in the language of msgs.
+//
+// Git tab header: tooltip of the up arrow and count beside the branch. The
+// branch has n commits its upstream branch lacks, as of the last fetch.
+func (msgs Messages) GitAhead(n int, upstream string) string {
+	return Catalog.Format(msgs.locale, "gitAhead", map[string]any{"n": n, "upstream": upstream})
+}
+
+// GitBehind says "{n, plural, one {# commit} other {# commits}} of {upstream} not here"
+// in the language the app shows.
+//
+// Git tab header: tooltip of the down arrow and count beside the branch.
+// The upstream branch has n commits the branch lacks, as of the last fetch.
+func GitBehind(n int, upstream string) string { return In(i18n.Locale()).GitBehind(n, upstream) }
+
+// GitBehind says "{n, plural, one {# commit} other {# commits}} of {upstream} not here"
+// in the language of msgs.
+//
+// Git tab header: tooltip of the down arrow and count beside the branch.
+// The upstream branch has n commits the branch lacks, as of the last fetch.
+func (msgs Messages) GitBehind(n int, upstream string) string {
+	return Catalog.Format(msgs.locale, "gitBehind", map[string]any{"n": n, "upstream": upstream})
+}
+
+// GitLevel says "Level with {upstream}"
+// in the language the app shows.
+//
+// Git tab header: tooltip of the check mark beside the branch when it has
+// the same commits as its upstream branch, as of the last fetch.
+func GitLevel(upstream string) string { return In(i18n.Locale()).GitLevel(upstream) }
+
+// GitLevel says "Level with {upstream}"
+// in the language of msgs.
+//
+// Git tab header: tooltip of the check mark beside the branch when it has
+// the same commits as its upstream branch, as of the last fetch.
+func (msgs Messages) GitLevel(upstream string) string {
+	return Catalog.Format(msgs.locale, "gitLevel", map[string]any{"upstream": upstream})
+}
+
+// GitOpRebase says "Rebase in progress"
+// in the language the app shows.
+//
+// Git tab header: chip while the working tree is in the middle of a git
+// rebase. Keep 'rebase'.
+func GitOpRebase() string { return In(i18n.Locale()).GitOpRebase() }
+
+// GitOpRebase says "Rebase in progress"
+// in the language of msgs.
+//
+// Git tab header: chip while the working tree is in the middle of a git
+// rebase. Keep 'rebase'.
+func (msgs Messages) GitOpRebase() string {
+	return Catalog.Format(msgs.locale, "gitOpRebase", nil)
+}
+
+// GitOpAm says "am in progress"
+// in the language the app shows.
+//
+// Git tab header: chip while the working tree is in the middle of 'git am',
+// applying mailed patches. Keep 'am'.
+func GitOpAm() string { return In(i18n.Locale()).GitOpAm() }
+
+// GitOpAm says "am in progress"
+// in the language of msgs.
+//
+// Git tab header: chip while the working tree is in the middle of 'git am',
+// applying mailed patches. Keep 'am'.
+func (msgs Messages) GitOpAm() string {
+	return Catalog.Format(msgs.locale, "gitOpAm", nil)
+}
+
+// GitOpMerge says "Merge in progress"
+// in the language the app shows.
+//
+// Git tab header: chip while the working tree is in the middle of a git
+// merge. Keep 'merge'.
+func GitOpMerge() string { return In(i18n.Locale()).GitOpMerge() }
+
+// GitOpMerge says "Merge in progress"
+// in the language of msgs.
+//
+// Git tab header: chip while the working tree is in the middle of a git
+// merge. Keep 'merge'.
+func (msgs Messages) GitOpMerge() string {
+	return Catalog.Format(msgs.locale, "gitOpMerge", nil)
+}
+
+// GitOpCherryPick says "Cherry-pick in progress"
+// in the language the app shows.
+//
+// Git tab header: chip while the working tree is in the middle of a git
+// cherry-pick. Keep 'cherry-pick'.
+func GitOpCherryPick() string { return In(i18n.Locale()).GitOpCherryPick() }
+
+// GitOpCherryPick says "Cherry-pick in progress"
+// in the language of msgs.
+//
+// Git tab header: chip while the working tree is in the middle of a git
+// cherry-pick. Keep 'cherry-pick'.
+func (msgs Messages) GitOpCherryPick() string {
+	return Catalog.Format(msgs.locale, "gitOpCherryPick", nil)
+}
+
+// GitOpRevert says "Revert in progress"
+// in the language the app shows.
+//
+// Git tab header: chip while the working tree is in the middle of a git
+// revert. Keep 'revert'.
+func GitOpRevert() string { return In(i18n.Locale()).GitOpRevert() }
+
+// GitOpRevert says "Revert in progress"
+// in the language of msgs.
+//
+// Git tab header: chip while the working tree is in the middle of a git
+// revert. Keep 'revert'.
+func (msgs Messages) GitOpRevert() string {
+	return Catalog.Format(msgs.locale, "gitOpRevert", nil)
+}
+
+// GitOpBisect says "Bisect in progress"
+// in the language the app shows.
+//
+// Git tab header: chip while the repository is in the middle of a git
+// bisect. Keep 'bisect'.
+func GitOpBisect() string { return In(i18n.Locale()).GitOpBisect() }
+
+// GitOpBisect says "Bisect in progress"
+// in the language of msgs.
+//
+// Git tab header: chip while the repository is in the middle of a git
+// bisect. Keep 'bisect'.
+func (msgs Messages) GitOpBisect() string {
+	return Catalog.Format(msgs.locale, "gitOpBisect", nil)
+}
+
+// GitOpTip says "Not finished yet. Continue or abort it in the terminal, or ask the agent to."
+// in the language the app shows.
+//
+// Git tab header: tooltip of the chip naming an unfinished git operation
+// (rebase, merge…). Phroura shows it and does not run these itself.
+func GitOpTip() string { return In(i18n.Locale()).GitOpTip() }
+
+// GitOpTip says "Not finished yet. Continue or abort it in the terminal, or ask the agent to."
+// in the language of msgs.
+//
+// Git tab header: tooltip of the chip naming an unfinished git operation
+// (rebase, merge…). Phroura shows it and does not run these itself.
+func (msgs Messages) GitOpTip() string {
+	return Catalog.Format(msgs.locale, "gitOpTip", nil)
+}
+
+// HistoryScope says "Commits listed"
+// in the language the app shows.
+//
+// History header: accessible name of the control choosing which commits the
+// list shows.
+func HistoryScope() string { return In(i18n.Locale()).HistoryScope() }
+
+// HistoryScope says "Commits listed"
+// in the language of msgs.
+//
+// History header: accessible name of the control choosing which commits the
+// list shows.
+func (msgs Messages) HistoryScope() string {
+	return Catalog.Format(msgs.locale, "historyScope", nil)
+}
+
+// HistoryScopeBranch says "This branch"
+// in the language the app shows.
+//
+// History header, segmented control: list the commits of the checked-out
+// branch only.
+func HistoryScopeBranch() string { return In(i18n.Locale()).HistoryScopeBranch() }
+
+// HistoryScopeBranch says "This branch"
+// in the language of msgs.
+//
+// History header, segmented control: list the commits of the checked-out
+// branch only.
+func (msgs Messages) HistoryScopeBranch() string {
+	return Catalog.Format(msgs.locale, "historyScopeBranch", nil)
+}
+
+// HistoryScopeAll says "All branches"
+// in the language the app shows.
+//
+// History header, segmented control: list the commits of every branch, as a
+// graph.
+func HistoryScopeAll() string { return In(i18n.Locale()).HistoryScopeAll() }
+
+// HistoryScopeAll says "All branches"
+// in the language of msgs.
+//
+// History header, segmented control: list the commits of every branch, as a
+// graph.
+func (msgs Messages) HistoryScopeAll() string {
+	return Catalog.Format(msgs.locale, "historyScopeAll", nil)
+}
+
+// HistoryMore says "Older commits"
+// in the language the app shows.
+//
+// History: button at the end of the list of commits, which reads the next
+// older ones.
+func HistoryMore() string { return In(i18n.Locale()).HistoryMore() }
+
+// HistoryMore says "Older commits"
+// in the language of msgs.
+//
+// History: button at the end of the list of commits, which reads the next
+// older ones.
+func (msgs Messages) HistoryMore() string {
+	return Catalog.Format(msgs.locale, "historyMore", nil)
+}
+
+// HistoryFailed says "Couldn't list the commits"
+// in the language the app shows.
+//
+// History: reading the repository's commits failed.
+func HistoryFailed() string { return In(i18n.Locale()).HistoryFailed() }
+
+// HistoryFailed says "Couldn't list the commits"
+// in the language of msgs.
+//
+// History: reading the repository's commits failed.
+func (msgs Messages) HistoryFailed() string {
+	return Catalog.Format(msgs.locale, "historyFailed", nil)
+}
+
+// HistoryEmpty says "No commits yet"
+// in the language the app shows.
+//
+// History: the repository has no commit.
+func HistoryEmpty() string { return In(i18n.Locale()).HistoryEmpty() }
+
+// HistoryEmpty says "No commits yet"
+// in the language of msgs.
+//
+// History: the repository has no commit.
+func (msgs Messages) HistoryEmpty() string {
+	return Catalog.Format(msgs.locale, "historyEmpty", nil)
+}
+
+// HistoryLocal says "Not pushed: no remote branch has it"
+// in the language the app shows.
+//
+// History: tooltip of the up arrow on a commit that exists only locally.
+func HistoryLocal() string { return In(i18n.Locale()).HistoryLocal() }
+
+// HistoryLocal says "Not pushed: no remote branch has it"
+// in the language of msgs.
+//
+// History: tooltip of the up arrow on a commit that exists only locally.
+func (msgs Messages) HistoryLocal() string {
+	return Catalog.Format(msgs.locale, "historyLocal", nil)
+}
+
+// CommitLocal says "Not pushed"
+// in the language the app shows.
+//
+// Commit view: chip beside the author and time of a commit that no remote
+// branch has yet.
+func CommitLocal() string { return In(i18n.Locale()).CommitLocal() }
+
+// CommitLocal says "Not pushed"
+// in the language of msgs.
+//
+// Commit view: chip beside the author and time of a commit that no remote
+// branch has yet.
+func (msgs Messages) CommitLocal() string {
+	return Catalog.Format(msgs.locale, "commitLocal", nil)
+}
+
+// HistoryWorktree says "{name} · checked out in another worktree"
+// in the language the app shows.
+//
+// History: tooltip of a branch name on a commit when another git worktree
+// has that branch checked out.
+func HistoryWorktree(name string) string { return In(i18n.Locale()).HistoryWorktree(name) }
+
+// HistoryWorktree says "{name} · checked out in another worktree"
+// in the language of msgs.
+//
+// History: tooltip of a branch name on a commit when another git worktree
+// has that branch checked out.
+func (msgs Messages) HistoryWorktree(name string) string {
+	return Catalog.Format(msgs.locale, "historyWorktree", map[string]any{"name": name})
+}
+
+// HistoryLanes says "{n, plural, one {# more line} other {# more lines}} drawn here"
+// in the language the app shows.
+//
+// History: tooltip of the count at the right of the commit graph when a row
+// has more parallel lines than the graph draws.
+func HistoryLanes(n int) string { return In(i18n.Locale()).HistoryLanes(n) }
+
+// HistoryLanes says "{n, plural, one {# more line} other {# more lines}} drawn here"
+// in the language of msgs.
+//
+// History: tooltip of the count at the right of the commit graph when a row
+// has more parallel lines than the graph draws.
+func (msgs Messages) HistoryLanes(n int) string {
+	return Catalog.Format(msgs.locale, "historyLanes", map[string]any{"n": n})
+}
+
+// HistoryRecent says "Recent commits"
+// in the language the app shows.
+//
+// Changes view when the working tree is clean: caption over the list of the
+// latest commits shown in place of changed files.
+func HistoryRecent() string { return In(i18n.Locale()).HistoryRecent() }
+
+// HistoryRecent says "Recent commits"
+// in the language of msgs.
+//
+// Changes view when the working tree is clean: caption over the list of the
+// latest commits shown in place of changed files.
+func (msgs Messages) HistoryRecent() string {
+	return Catalog.Format(msgs.locale, "historyRecent", nil)
+}
+
+// CompareBackHistory says "Back to history"
+// in the language the app shows.
+//
+// Commit view header: button going back to the list of commits.
+func CompareBackHistory() string { return In(i18n.Locale()).CompareBackHistory() }
+
+// CompareBackHistory says "Back to history"
+// in the language of msgs.
+//
+// Commit view header: button going back to the list of commits.
+func (msgs Messages) CompareBackHistory() string {
+	return Catalog.Format(msgs.locale, "compareBackHistory", nil)
+}
+
+// CompareBackChanges says "Back to changes"
+// in the language the app shows.
+//
+// Header of a comparison of two commits an agent opened: button going back
+// to the working tree's changes.
+func CompareBackChanges() string { return In(i18n.Locale()).CompareBackChanges() }
+
+// CompareBackChanges says "Back to changes"
+// in the language of msgs.
+//
+// Header of a comparison of two commits an agent opened: button going back
+// to the working tree's changes.
+func (msgs Messages) CompareBackChanges() string {
+	return Catalog.Format(msgs.locale, "compareBackChanges", nil)
+}
+
+// CommitMerge says "Merge commit: compared with its first parent"
+// in the language the app shows.
+//
+// Commit view: note under the header of a commit with several parents.
+func CommitMerge() string { return In(i18n.Locale()).CommitMerge() }
+
+// CommitMerge says "Merge commit: compared with its first parent"
+// in the language of msgs.
+//
+// Commit view: note under the header of a commit with several parents.
+func (msgs Messages) CommitMerge() string {
+	return Catalog.Format(msgs.locale, "commitMerge", nil)
+}
+
+// CommitNoFiles says "This commit changes no files"
+// in the language the app shows.
+//
+// Commit view: the commit has no changed files.
+func CommitNoFiles() string { return In(i18n.Locale()).CommitNoFiles() }
+
+// CommitNoFiles says "This commit changes no files"
+// in the language of msgs.
+//
+// Commit view: the commit has no changed files.
+func (msgs Messages) CommitNoFiles() string {
+	return Catalog.Format(msgs.locale, "commitNoFiles", nil)
+}
+
+// CompareNoFiles says "No differences between the two"
+// in the language the app shows.
+//
+// Comparison of two commits: they have the same files.
+func CompareNoFiles() string { return In(i18n.Locale()).CompareNoFiles() }
+
+// CompareNoFiles says "No differences between the two"
+// in the language of msgs.
+//
+// Comparison of two commits: they have the same files.
+func (msgs Messages) CompareNoFiles() string {
+	return Catalog.Format(msgs.locale, "compareNoFiles", nil)
+}
+
 // DiffTruncated says "Showing the first {count} changed files"
 // in the language the app shows.
 //

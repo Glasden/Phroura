@@ -21,6 +21,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"phroura/internal/gitgraph"
 	"phroura/internal/panes"
 	"phroura/internal/proto"
 	"phroura/internal/ui/icons"
@@ -714,11 +715,115 @@ type Diff struct {
 	// Body is the chosen file's change.
 	Body DiffBody
 
+	// Mode is which of the tab's two views shows (§9.8, ADR-0031): the
+	// view sets it and sends DoDiffMode.
+	Mode DiffMode
+	// Compare, while set, has Files and Body be two commits' changes in
+	// place of the working tree's: a commit opened from History, or what
+	// an agent's diff.open compared. Base, Staged and Filter wait behind it.
+	Compare *DiffCompare
+	// Upstream is the branch's upstream, as "origin/main", "" for none.
+	// Ahead and Behind count the commits only HEAD and only it have; both
+	// are negative while they are not known (the upstream's ref is gone).
+	Upstream      string
+	Ahead, Behind int
+	// Operation is what the working tree is in the middle of, one of
+	// proto's GitOp names, "" for nothing.
+	Operation string
+	// FetchedAt is when the repository last fetched, zero for never.
+	FetchedAt time.Time
+	// History is the commits History lists.
+	History History
+
 	listShown string // the chosen file the list last scrolled into view
+	// commitList is the place of the list of commits among its rows, and
+	// commitsAsked how many commits were listed when the list's end last
+	// asked for older ones by itself.
+	commitList   ui.ListState
+	commitsAsked int
 	// treeClosed holds the folders of the changed files' tree (§9.8) the
 	// user closed, by their paths: the view's own, all open at first.
 	treeClosed map[string]bool
 }
+
+// DiffMode is one of a Git tab's views.
+type DiffMode int
+
+const (
+	DiffChanges DiffMode = iota // the changed files and the chosen one's change
+	DiffHistory                 // the commits, with their graph
+)
+
+// DiffCompare is two commits compared: Head against Base, or against its
+// first parent while Base is "", which is commit Head's own change. Both
+// are full hashes or names, the server's or an agent's: untrusted.
+type DiffCompare struct {
+	Base, Head string
+	// Commit is Head as History lists it, once known; nil for a comparison
+	// of two commits. Message is the rest of its message after the subject.
+	Commit  *Commit
+	Message string
+}
+
+// History is a Git tab's list of commits (§9.8, ADR-0031): each before all
+// its parents, as far as they were read.
+type History struct {
+	State HistoryState
+	// All lists every branch's commits, not only the checked-out one's:
+	// the view sets it and sends DoHistoryScope.
+	All     bool
+	Commits []Commit
+	// Rows are the graph's rows, one a commit, and Lanes how many lanes
+	// the widest of them spans.
+	Rows  []gitgraph.Row
+	Lanes int
+	// More says older commits were not read yet; DoHistoryMore reads them,
+	// and Paging is set while it does.
+	More, Paging bool
+}
+
+// HistoryState is the state of the list of commits as a whole.
+type HistoryState int
+
+const (
+	HistoryUnread  HistoryState = iota // nothing asked yet
+	HistoryLoading                     // reading the first commits
+	HistoryReady                       // Commits are the commits, none before the first
+	HistoryFailed                      // reading failed; DoHistoryRetry tries again
+)
+
+// Commit is one commit of History. Its text is the repository's:
+// untrusted.
+type Commit struct {
+	Hash            string
+	Subject, Author string
+	Time            time.Time // the committer's
+	// Merge marks a commit of several parents.
+	Merge bool
+	// Local says no remote branch has the commit: it was not pushed.
+	Local bool
+	Refs  []CommitRef
+	// RefsMore says more refs point at it than Refs lists.
+	RefsMore bool
+}
+
+// CommitRef is a branch or a tag that points at a commit.
+type CommitRef struct {
+	Name string
+	Kind RefKind
+	// Head marks the branch checked out where the tab looks, Worktree one
+	// checked out in another worktree.
+	Head, Worktree bool
+}
+
+// RefKind is what a CommitRef is.
+type RefKind int
+
+const (
+	RefBranch RefKind = iota // a local branch
+	RefRemote                // a remote-tracking branch
+	RefTag                   // a tag
+)
 
 // DiffWorktree is one of a repository's worktrees (§9.8), the server's:
 // its text is untrusted.
@@ -1537,6 +1642,19 @@ const (
 	// DoDiffWorktree shows the changes of the worktree at Path in Tab, or
 	// in the tab that already shows them (§9.8).
 	DoDiffWorktree
+	// DoDiffMode shows Tab's other view, which its Diff.Mode already is.
+	DoDiffMode
+	// DoHistoryScope lists Tab's history anew, as its History.All says;
+	// DoHistoryMore reads the next older commits, DoHistoryRetry reads the
+	// first again after that failed.
+	DoHistoryScope
+	DoHistoryMore
+	DoHistoryRetry
+	// DoHistoryOpen shows the changes of the commit Name, a hash History
+	// lists, in Tab; DoCompareClose shows the working tree's again, or the
+	// history the commit was opened from.
+	DoHistoryOpen
+	DoCompareClose
 	// DoDiffAll lists all of Tab's changes, not only those under the
 	// path an agent narrowed them to (Diff.Filter).
 	DoDiffAll

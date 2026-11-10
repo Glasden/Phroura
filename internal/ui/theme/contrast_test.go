@@ -95,6 +95,18 @@ func TestContrast(t *testing.T) {
 			requireContrast(t, v, name+" dot", fg, dots, MinDotContrast)
 		}
 
+		// The commit graph's lanes: lines and dots, on a row of commits at
+		// rest, hovered and chosen. None is the accent.
+		for i, lane := range v.tok.Graph.Lanes {
+			requireContrast(t, v, fmt.Sprintf("graph lane %d", i), lane, dots, MinDotContrast)
+			if lane == c.Accent || lane == c.AccentDot || lane == c.AccentInk {
+				t.Errorf("%s: graph lane %d is the accent", v.name, i)
+			}
+		}
+		if n := len(v.tok.Graph.Lanes); n < 4 || v.tok.Graph.MaxLanes < 2 {
+			t.Errorf("%s: %d lane colors for %d lanes", v.name, n, v.tok.Graph.MaxLanes)
+		}
+
 		// Text on the inverse: primary buttons in every state, tooltips,
 		// badges, switches.
 		b := v.tok.Button.Primary

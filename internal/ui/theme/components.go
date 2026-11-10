@@ -143,6 +143,9 @@ type Chips struct {
 	Builtin     ChipStyle // "built-in" in the settings
 	Port        ChipStyle // a port the user has seen
 	NewPort     ChipStyle // a new port
+	// The names on a commit of History (§9.8): the branch checked out, a
+	// local branch, and a remote branch or a tag.
+	Head, Branch, Ref ChipStyle
 }
 
 // Progress is the progress bar.
@@ -164,7 +167,21 @@ type Diff struct {
 	AddedCount   ui.Color // the +n count
 	RemovedCount ui.Color // the -n count
 	// Git status letters.
-	Modified, Addition, Deletion, Renamed, Untracked ui.Color
+	Modified, Addition, Deletion, Renamed, Untracked, Conflict ui.Color
+}
+
+// Graph is the commit graph of a Git tab's History (§9.8, ADR-0031).
+type Graph struct {
+	// Lanes are the lanes' colors: lane n is drawn in Lanes[n%len(Lanes)].
+	// They tell the lanes apart and say nothing else (§5.5): no state is
+	// shown with them, and the kiln red is not among them.
+	Lanes []ui.Color
+	// MaxLanes is how many lanes a row draws: those further right are
+	// drawn in the last.
+	MaxLanes int
+	Lane     float32 // a lane's width
+	Stroke   float32 // a line's width
+	Dot      float32 // the radius of a commit's dot
 }
 
 // Segmented is the segmented control (§9).
@@ -283,6 +300,18 @@ func dangerButton(c Colors) ButtonStyle {
 	}
 }
 
+// graphLanes are the commit graph's lane colors: the terminal's, which the
+// changes under the graph are colored with too (§5.4), without its red,
+// which stands too close to the kiln red; each mixed toward the text until
+// it reads as a dot wherever a row of commits may lie.
+func graphLanes(c Colors, tc TerminalColors) []ui.Color {
+	lanes := []ui.Color{tc.Blue, tc.Green, tc.Magenta, tc.Yellow, tc.Cyan}
+	for i, l := range lanes {
+		lanes[i] = mixUntil(l, c.Text, 0, MinDotContrast, dotBackgrounds(c))
+	}
+	return lanes
+}
+
 func components(t *Tokens) {
 	c, r, h := t.Color, t.Radius, t.Height
 	// Lengths of their own scale with the tokens (Settings.Scale).
@@ -343,6 +372,9 @@ func components(t *Tokens) {
 		Builtin:     ChipStyle{Background: c.StateHover, Text: c.TextSecondary, Border: ui.Transparent},
 		Port:        ChipStyle{Background: c.StateHover, Text: c.TextSecondary, Border: ui.Transparent},
 		NewPort:     ChipStyle{Background: c.AccentSoft, Text: c.Text, Border: ui.Transparent},
+		Head:        ChipStyle{Background: c.StateActive, Text: c.Text, Border: c.Border},
+		Branch:      ChipStyle{Background: c.StateHover, Text: c.TextSecondary, Border: ui.Transparent},
+		Ref:         ChipStyle{Background: ui.Transparent, Text: c.TextSecondary, Border: c.Border},
 	}
 	t.Progress = Progress{Height: px(4), Radius: r.Pill, Track: c.Hairline, Fill: c.Inverse}
 	t.Spinner = Spinner{Small: px(13), Medium: px(16), Stroke: px(1.5)}
@@ -354,7 +386,9 @@ func components(t *Tokens) {
 		Deletion:     c.Danger,
 		Renamed:      c.Info,
 		Untracked:    c.TextMuted,
+		Conflict:     c.Danger,
 	}
+	t.Graph = Graph{Lanes: graphLanes(c, t.Terminal.Colors), MaxLanes: 6, Lane: px(14), Stroke: px(1.5), Dot: px(3.5)}
 	t.Segmented = Segmented{
 		Track: c.Base, Padding: px(2), ItemHeight: h.Compact, ItemRadius: r.Sm,
 		Selected: c.Overlay, SelectedText: c.Text, Text: c.TextSecondary,

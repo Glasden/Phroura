@@ -40,6 +40,16 @@ type diffServe struct {
 	looks     []string
 	// changesFor answers git.changes in place of result, by directory.
 	changesFor func(repo string) (proto.GitChangesResult, error)
+	// log answers git.log, nil for method_not_found. Runs on the server's
+	// goroutine, outside the lock.
+	log  func(p proto.GitLogParams) (proto.GitLogResult, error)
+	logs []proto.GitLogParams
+}
+
+func (f *diffServe) logCalls() []proto.GitLogParams {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.logs)
 }
 
 func (f *diffServe) setWorktrees(fn func(repo string) (proto.GitWorktreesResult, error)) {
@@ -99,6 +109,19 @@ func (f *diffServe) dial(context.Context) (io.ReadWriteCloser, error) {
 				return nil, proto.Errorf(proto.CodeMethodNotFound, "unsupported")
 			}
 			return fn(p.Repo)
+		case proto.MethodGitLog:
+			var p proto.GitLogParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.logs = append(f.logs, p)
+			fn := f.log
+			f.mu.Unlock()
+			if fn == nil {
+				return nil, proto.Errorf(proto.CodeMethodNotFound, "unsupported")
+			}
+			return fn(p)
 		case proto.MethodGitFileVersions:
 			var p proto.GitFileVersionsParams
 			if err := r.Decode(&p); err != nil {

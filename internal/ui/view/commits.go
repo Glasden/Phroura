@@ -1,0 +1,479 @@
+package view
+
+import (
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/ui"
+
+	"phroura/internal/gitgraph"
+	"phroura/internal/proto"
+	"phroura/internal/textsafe"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/widget"
+)
+
+const (
+	// commitRefs is how many of a commit's names its row shows; the rest
+	// are counted. commitRefWidth is the most a name takes of the row.
+	commitRefs     = 2
+	commitRefWidth = 132
+	// commitNarrow is the width under which a row shows one name, no wider
+	// than commitRefNarrow: the subject keeps half the row (ADR-0031).
+	commitNarrow    = 430
+	commitRefNarrow = 104
+	// commitWide is the width from which a row has room for the author and
+	// the commit's short hash beside its subject (§9.8).
+	commitWide = 620
+	// commitMessageLines is how many lines of a commit's message show
+	// before they scroll.
+	commitMessageLines = 5
+	// shortHash is how many digits of a hash are written.
+	shortHash = 7
+)
+
+// gitHead is the first row of a Git tab's header (§9.8): where it looks,
+// the branch, or the worktree chooser while the repository has several;
+// how the branch stands to its upstream; what the working tree is in the
+// middle of; and which of the tab's two views shows.
+func gitHead(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), setWorktree func(string)) {
+	tx := locales.In(c.Locale())
+	ui.Row(c).Height(diffHeadHeight).Shrink(0).Padding(theme.Space(1), theme.Space(2), 0, theme.Space(3.5)).Gap(theme.Space(2)).
+		AlignItems(ui.Center).Children(func() {
+		switch {
+		case len(d.Worktrees) > 1:
+			diffWorktree(c, t, d, setWorktree)
+		case d.Branch != "":
+			icon(c, icons.GitBranch, t.Icon.Small, t.Color.TextMuted)
+			mono(c, t, textsafe.Line(d.Branch, 48), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+		}
+		gitSync(c, t, d)
+		gitOperation(c, t, d.Operation)
+		grow(c)
+		mode := d.Mode
+		widget.Segmented(c, (*int)(&d.Mode), []string{tx.GitModeChanges(), tx.GitModeHistory()}).Label(tx.GitMode()).Shrink(0)
+		if d.Mode != mode {
+			act(DoDiffMode)
+		}
+	})
+}
+
+// gitSync says how the branch stands to its upstream as of the last fetch:
+// the commits only it has, those only the upstream has, or a check mark
+// while they are level. Nothing while there is no upstream or it is not
+// known.
+func gitSync(c *ui.Context, t *theme.Tokens, d *Diff) {
+	if d.Upstream == "" || d.Ahead < 0 || d.Behind < 0 {
+		return
+	}
+	tx := locales.In(c.Locale())
+	up := textsafe.Line(d.Upstream, 64)
+	if d.Ahead == 0 && d.Behind == 0 {
+		ui.Row(c).Shrink(0).Label(tx.GitLevel(up)).Tooltip(tx.GitLevel(up)).Children(func() {
+			icon(c, icons.Check, t.Icon.Small, t.Color.TextMuted)
+		})
+		return
+	}
+	count := func(n int, arrow icons.Name, tip string) {
+		if n == 0 {
+			return
+		}
+		ui.Row(c).Shrink(0).AlignItems(ui.Center).Label(tip).Tooltip(tip).Children(func() {
+			icon(c, arrow, t.Icon.Small, t.Color.TextSecondary)
+			mono(c, t, strconv.Itoa(n), t.Type.Caption, t.Color.TextSecondary)
+		})
+	}
+	count(d.Ahead, icons.ArrowUp, tx.GitAhead(d.Ahead, up))
+	count(d.Behind, icons.ArrowDown, tx.GitBehind(d.Behind, up))
+}
+
+// gitOperation is the chip of what the working tree is in the middle of:
+// a state to see, which the terminal or the agent ends (ADR-0031).
+func gitOperation(c *ui.Context, t *theme.Tokens, op string) {
+	tx := locales.In(c.Locale())
+	var name string
+	switch op {
+	case proto.GitOpRebase:
+		name = tx.GitOpRebase()
+	case proto.GitOpAm:
+		name = tx.GitOpAm()
+	case proto.GitOpMerge:
+		name = tx.GitOpMerge()
+	case proto.GitOpCherryPick:
+		name = tx.GitOpCherryPick()
+	case proto.GitOpRevert:
+		name = tx.GitOpRevert()
+	case proto.GitOpBisect:
+		name = tx.GitOpBisect()
+	default:
+		return
+	}
+	st := theme.ChipStyle{Background: colorTint(t, t.Color.Warning), Text: t.Color.Text}
+	chip(c, t, st, func() {
+		icon(c, icons.TriangleAlert, t.Icon.Small, t.Color.Warning)
+		text(c, name, t.Type.Caption, st.Text)
+	}).Tooltip(tx.GitOpTip())
+}
+
+// historyHead is the header's second row over the commits (§9.8): which
+// of them the list shows.
+func historyHead(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind)) {
+	tx := locales.In(c.Locale())
+	ui.Row(c).Height(diffHeadHeight).Shrink(0).Padding(0, theme.Space(2), 0, theme.Space(2)).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+		scope := 0
+		if d.History.All {
+			scope = 1
+		}
+		was := scope
+		widget.Segmented(c, &scope, []string{tx.HistoryScopeBranch(), tx.HistoryScopeAll()}).Label(tx.HistoryScope()).Shrink(0)
+		if scope != was {
+			d.History.All = scope == 1
+			act(DoHistoryScope)
+		}
+		grow(c)
+		if d.History.Paging || d.History.State == HistoryLoading && len(d.History.Commits) > 0 {
+			widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)
+		}
+	})
+}
+
+// compareHead is what a Git tab's header shows under its first row while
+// the tab compares commits (§9.8): the way back, the commit's short hash
+// and subject or the two commits, the lines added and removed and how the
+// files and the long lines show; then who committed and when, and the rest
+// of the message. It returns its height past the header's two rows, as of
+// the last frame.
+func compareHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind)) float32 {
+	tx := locales.In(c.Locale())
+	cmp := d.Compare
+	added, removed := 0, 0
+	for _, f := range d.Files {
+		added += f.Added
+		removed += f.Removed
+	}
+	back := tx.CompareBackChanges()
+	if d.Mode == DiffHistory {
+		back = tx.CompareBackHistory()
+	}
+	ui.Row(c).Height(diffHeadHeight).Shrink(0).Padding(0, theme.Space(2), 0, theme.Space(1.5)).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
+		if widget.IconButton(c, icons.ChevronLeft, back, widget.Compact()).Shrink(0).Clicked() {
+			act(DoCompareClose)
+		}
+		if cmp.Commit != nil {
+			mono(c, t, short(cmp.Commit.Hash), t.Type.Caption, t.Color.TextMuted).Shrink(0)
+			text(c, textsafe.Line(cmp.Commit.Subject, 200), t.Type.Small, t.Color.Text).FontWeight(theme.Medium).Shrink(1).MinWidth(0)
+		} else {
+			base := cmp.Base
+			if base == "" {
+				base = cmp.Head + "^"
+			}
+			mono(c, t, textsafe.Line(short(base), 40)+".."+textsafe.Line(short(cmp.Head), 40), t.Type.Small, t.Color.Text).Shrink(1).MinWidth(0)
+		}
+		grow(c)
+		counts(c, t, added, removed)
+		treeToggle(c, t, &m.Settings.DiffTree)
+		wrapToggle(c, t, m)
+	})
+	commit := cmp.Commit
+	if commit == nil {
+		return 0
+	}
+	about := ui.Column(c.Key("commit-about")).Shrink(0).Padding(0, theme.Space(4), theme.Space(2), theme.Space(4)).Gap(theme.Space(1.5))
+	about.Children(func() {
+		ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
+			who := textsafe.Line(commit.Author, 64)
+			if when := commitWhen(c, tx, commit.Time); when != "" && who != "" {
+				who += " · " + when
+			} else {
+				who += when
+			}
+			text(c, who, t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
+			if commit.Local {
+				st := t.Chip.Branch
+				chip(c, t, st, func() {
+					icon(c, icons.ArrowUp, t.Icon.Small, st.Text)
+					text(c, tx.CommitLocal(), t.Type.Caption, st.Text)
+				}).Padding(0, theme.Space(2), 0, theme.Space(1.5)).Tooltip(tx.HistoryLocal())
+			}
+		})
+		if commit.Merge {
+			text(c, tx.CommitMerge(), t.Type.Caption, t.Color.TextMuted)
+		}
+		if msg := textsafe.Block(cmp.Message, 8000); strings.TrimSpace(msg) != "" {
+			line := t.Type.Small.Size * t.Type.LineHeight
+			ui.Scroll(c.Key("commit-message")).MaxHeight(commitMessageLines * line).Children(func() {
+				para(c, msg, t.Type.Small, t.Color.TextSecondary)
+			})
+		}
+	})
+	return about.Bounds().H
+}
+
+// short writes a hash as its first digits; a name stays as it is.
+func short(rev string) string {
+	if len(rev) != 40 && len(rev) != 64 {
+		return rev
+	}
+	for _, r := range rev {
+		if !strings.ContainsRune("0123456789abcdef", r) {
+			return rev
+		}
+	}
+	return rev[:shortHash]
+}
+
+// commitWhen writes when a commit was made: as browseWhen within the day,
+// then the date, with the year when it is another.
+func commitWhen(c *ui.Context, tx locales.Messages, tm time.Time) string {
+	if !tm.IsZero() && tm.Year() != c.Now().Year() {
+		return i18n.FormatDate(c.Locale(), tm, i18n.DateOptions{Skeleton: "yMMMd"})
+	}
+	return browseWhen(c, tx, tm)
+}
+
+// commits is the list of a Git tab's commits (§9.8, ADR-0031), each a row
+// of its lanes of the graph, the names on it, its subject and when it was
+// made, and what stands for them while there are none. Choosing a commit
+// shows its changes; the list's end reads older commits as it comes into
+// view, once for a length, and by its button after that.
+func commits(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), open func(string)) {
+	tx := locales.In(c.Locale())
+	h := &d.History
+	if len(h.Commits) == 0 {
+		switch h.State {
+		case HistoryFailed:
+			empty(c, t, icons.TriangleAlert, tx.HistoryFailed(), "", tx.FileRetry(), func() { act(DoHistoryRetry) })
+		case HistoryReady:
+			empty(c, t, icons.History, tx.HistoryEmpty(), "", "", nil)
+		default:
+			ui.Column(c).Fill().Center().Children(func() {
+				text(c, tx.FileLoading(), t.Type.Small, t.Color.TextMuted)
+			})
+		}
+		return
+	}
+	g := t.Graph
+	lanes := min(max(h.Lanes, 1), g.MaxLanes)
+	n := len(h.Commits)
+	rows := n
+	if h.More {
+		rows++
+	}
+	box := ui.Column(c.Key("commits")).Grow(1).Shrink(1).MinHeight(0)
+	// The last frame's width: none yet on the first, which is not narrow.
+	width := box.Bounds().W
+	wide, narrow := width >= commitWide, width > 0 && width < commitNarrow
+	d.commitList.Key = func(i int) any {
+		if i >= n {
+			return "more"
+		}
+		return h.Commits[i].Hash
+	}
+	var chosen string
+	box.Children(func() {
+		ui.List(c, &d.commitList, rows, func(i int) {
+			if i >= n {
+				if !h.Paging && d.commitsAsked != n {
+					d.commitsAsked = n
+					act(DoHistoryMore)
+				}
+				commitsMore(c, t, h, act)
+				return
+			}
+			var row gitgraph.Row
+			if i < len(h.Rows) {
+				row = h.Rows[i]
+			}
+			if commitRow(c, t, h.Commits[i], row, lanes, h.Lanes > g.MaxLanes, wide, narrow) {
+				chosen = h.Commits[i].Hash
+			}
+		}).Grow(1).Shrink(1).MinHeight(0).Padding(theme.Space(.5), theme.Space(2), theme.Space(2), theme.Space(2)).Label(tx.GitModeHistory())
+	})
+	if chosen != "" {
+		// Once the rows are built: the app may change the list at once.
+		open(chosen)
+	}
+}
+
+// commitsMore is the end of a list that has older commits to read: the
+// button that reads them, or that they are being read.
+func commitsMore(c *ui.Context, t *theme.Tokens, h *History, act func(ActionKind)) {
+	ui.Row(c).Height(t.Height.Field).Center().Children(func() {
+		if h.Paging {
+			widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)
+			return
+		}
+		if widget.Button(c, widget.Ghost, locales.In(c.Locale()).HistoryMore(), widget.Compact()).Clicked() {
+			act(DoHistoryMore)
+		}
+	})
+}
+
+// commitRow is a commit's row, lanes of the graph wide at its left, and
+// reports a click. A commit no remote branch has is a ring in the graph,
+// the others dots: unpushed is a state to see, not one that waits for the
+// user (§5.3). A merge's subject is secondary: it tells less than the
+// commits it merges. over says some row has more lanes than are drawn,
+// which keeps a slot for their count; wide rows name the author and the
+// hash too, narrow ones fewer names.
+func commitRow(c *ui.Context, t *theme.Tokens, commit Commit, row gitgraph.Row, lanes int, over, wide, narrow bool) bool {
+	tx := locales.In(c.Locale())
+	g := t.Graph
+	subject := textsafe.Line(commit.Subject, 200)
+	b := ui.ButtonBase(c).Height(t.Height.Control).Shrink(0).Radius(t.Radius.Md).Padding(0, theme.Space(2), 0, theme.Space(1)).
+		Gap(theme.Space(1.5)).AlignItems(ui.Center).Label(subject)
+	if b.Hovered() {
+		b.Background(t.Color.StateHover)
+	}
+	b.Children(func() {
+		graph := ui.Box(c).Width(float32(lanes) * g.Lane).Height(t.Height.Control).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+			paintLanes(p, g, row, r, commit.Local)
+		})
+		if commit.Local {
+			graph.Tooltip(tx.HistoryLocal())
+		}
+		if over {
+			more := ui.Row(c).Width(theme.Space(4)).Shrink(0)
+			if extra := row.Width() - g.MaxLanes; extra > 0 {
+				more.Tooltip(tx.HistoryLanes(extra)).Children(func() {
+					mono(c, t, "+"+strconv.Itoa(extra), t.Type.Caption, t.Color.TextMuted)
+				})
+			}
+		}
+		commitNames(c, t, commit, narrow)
+		fg := t.Color.Text
+		if commit.Merge {
+			fg = t.Color.TextSecondary
+		}
+		text(c, subject, t.Type.Small, fg).Grow(1).Shrink(1).MinWidth(0)
+		if wide {
+			text(c, textsafe.Line(commit.Author, 32), t.Type.Caption, t.Color.TextMuted).Shrink(0).MaxWidth(140)
+			mono(c, t, short(commit.Hash), t.Type.Caption, t.Color.TextMuted).Shrink(0)
+		}
+		text(c, commitWhen(c, tx, commit.Time), t.Type.Caption, t.Color.TextMuted).Shrink(0)
+	})
+	return b.Clicked()
+}
+
+// commitNames are the branches and tags on a commit, the first commitRefs
+// of them as chips: the branch checked out here before the others, those
+// checked out in other worktrees marked as folders, tags as tags. The rest
+// are counted, and named in the count's tip. A narrow row shows one.
+func commitNames(c *ui.Context, t *theme.Tokens, commit Commit, narrow bool) {
+	if len(commit.Refs) == 0 {
+		return
+	}
+	tx := locales.In(c.Locale())
+	refs := make([]CommitRef, 0, len(commit.Refs))
+	for _, r := range commit.Refs {
+		if r.Head {
+			refs = append(refs, r)
+		}
+	}
+	for _, r := range commit.Refs {
+		if !r.Head {
+			refs = append(refs, r)
+		}
+	}
+	shown, widest := min(len(refs), commitRefs), float32(commitRefWidth)
+	if narrow {
+		shown, widest = 1, commitRefNarrow
+	}
+	ui.Row(c).Shrink(0).Gap(theme.Space(1)).AlignItems(ui.Center).Children(func() {
+		for _, r := range refs[:shown] {
+			name := textsafe.Line(r.Name, 96)
+			st, mark, tip := t.Chip.Branch, icons.Name(0), name
+			switch {
+			case r.Head:
+				st, mark = t.Chip.Head, icons.GitBranch
+			case r.Worktree:
+				mark, tip = icons.Folder, tx.HistoryWorktree(name)
+			case r.Kind == RefRemote:
+				st = t.Chip.Ref
+			case r.Kind == RefTag:
+				st, mark = t.Chip.Ref, icons.Tag
+			}
+			chip(c, t, st, func() {
+				if mark != 0 {
+					icon(c, mark, t.Icon.Small, st.Text).Shrink(0)
+				}
+				mono(c, t, name, t.Type.Caption, st.Text).Shrink(1).MinWidth(0)
+			}).Padding(0, theme.Space(1.5)).MaxWidth(widest).Shrink(1).Tooltip(tip)
+		}
+		if rest := refs[shown:]; len(rest) > 0 || commit.RefsMore {
+			names := make([]string, 0, len(rest))
+			for _, r := range rest {
+				names = append(names, textsafe.Line(r.Name, 96))
+			}
+			count := "+" + strconv.Itoa(len(rest))
+			if commit.RefsMore {
+				count += "…"
+				names = append(names, "…")
+			}
+			mono(c, t, count, t.Type.Caption, t.Color.TextMuted).Shrink(0).Tooltip(strings.Join(names, "\n"))
+		}
+	})
+}
+
+// paintLanes draws a row of the commit graph in r: the lines of the upper
+// half, those of the lower, and the commit's dot at the middle, a ring
+// while hollow. A line that stays in its lane is straight. One that ends
+// at the dot comes down its lane and turns into the dot, and one that
+// leaves the dot for a parent's lane turns down into it: the lines of the
+// next rows go on from them. The dot's own lines stop at its edge, so that
+// a ring stays empty. Lanes past the last drawn are drawn in it.
+func paintLanes(p *ui.Painter, g theme.Graph, row gitgraph.Row, r ui.Rect, hollow bool) {
+	if len(g.Lanes) == 0 {
+		return
+	}
+	x := func(lane int) float32 {
+		return r.X + (float32(min(lane, g.MaxLanes-1))+.5)*g.Lane
+	}
+	color := func(n int) ui.Color { return g.Lanes[n%len(g.Lanes)] }
+	// Half a pixel into the rows above and below, so that no seam shows
+	// between two rows' lines.
+	top, mid, bottom := r.Y-.5, r.Y+r.H/2, r.Y+r.H+.5
+	// edge is how far from the dot's middle its own lines stop.
+	edge := func(lane int) float32 {
+		if lane == row.Lane {
+			return g.Dot
+		}
+		return 0
+	}
+	side := func(from, to float32) float32 {
+		if to < from {
+			return -1
+		}
+		return 1
+	}
+	for _, e := range row.In {
+		x0, x1, stop := x(e.From), x(e.To), edge(e.To)
+		path := (&ui.Path{}).MoveTo(x0, top)
+		if x0 == x1 {
+			path.LineTo(x1, mid-stop)
+		} else {
+			x1 -= side(x0, x1) * stop
+			path.CubeTo(x0, mid-(mid-top)*.2, x0+(x1-x0)*.3, mid, x1, mid)
+		}
+		p.StrokePath(path, g.Stroke, color(e.Color))
+	}
+	for _, e := range row.Out {
+		x0, x1, stop := x(e.From), x(e.To), edge(e.From)
+		if x0 == x1 {
+			p.StrokePath((&ui.Path{}).MoveTo(x0, mid+stop).LineTo(x1, bottom), g.Stroke, color(e.Color))
+			continue
+		}
+		x0 += side(x0, x1) * stop
+		path := (&ui.Path{}).MoveTo(x0, mid).CubeTo(x1-(x1-x0)*.3, mid, x1, mid+(bottom-mid)*.2, x1, bottom)
+		p.StrokePath(path, g.Stroke, color(e.Color))
+	}
+	if hollow {
+		p.StrokePath((&ui.Path{}).Circle(x(row.Lane), mid, g.Dot-g.Stroke/2), g.Stroke, color(row.Color))
+		return
+	}
+	p.FillPath((&ui.Path{}).Circle(x(row.Lane), mid, g.Dot), color(row.Color))
+}

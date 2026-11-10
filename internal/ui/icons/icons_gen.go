@@ -42,6 +42,7 @@ const (
 	Image
 	GitCompare
 	GitBranch
+	Tag
 	Folder
 	FolderOpen
 	Inbox
@@ -62,6 +63,7 @@ const (
 	ArrowLeft
 	ArrowRight
 	ArrowUpRight
+	ArrowDown
 	Maximize
 	Download
 	Upload
@@ -143,6 +145,7 @@ var iconNames = [...]string{
 	"image",
 	"git-compare",
 	"git-branch",
+	"tag",
 	"folder",
 	"folder-open",
 	"inbox",
@@ -163,6 +166,7 @@ var iconNames = [...]string{
 	"arrow-left",
 	"arrow-right",
 	"arrow-up-right",
+	"arrow-down",
 	"maximize",
 	"download",
 	"upload",
@@ -238,6 +242,7 @@ var svgSHA256 = [...]string{
 	"324de223f942c0ba256e67f91daeaae7db89854cf16f70185fe377e6cc2f39ff",
 	"bc78527980315ced568b45e168ae10f29f3023cb179b502b49cd45d9811e7816",
 	"d3822fc4a0617004d567b0f6d4e9e9e8c04cb4535b5eb900ff3744c395c9902b",
+	"d71244e22bbbab7dab389cbfbb3eecde0afcba6e42f78bf5295b6ee3a1f4c314",
 	"dbdfbe259645cf3ca60afcd6c933fdbf6202ae417e537c0187505f3ff855f8d3",
 	"df33e389e37743df2cfa77a17068faf64bd570b0d4068676dc24613b0b4c9a44",
 	"1dc5f691a8b85e69bdc82b7669b09a6a7a17dfd6af7d8ea94910def42271779e",
@@ -258,6 +263,7 @@ var svgSHA256 = [...]string{
 	"1a2f1a16f2695e53667f634ab5474aa388eb8d74597305f1a88a87ef7a6b4efd",
 	"608f365dfb58e4e4895a2c77f24ffeace5b0545360d64b9ae565691c0974ec77",
 	"7a3e5f203d87c4fd518ecf1d7b740f6f47e73af115a09e434ccd51eabb27b856",
+	"d3065b4f8f0e3057fb10837db297eaef9acdba3e443f2506ad9985f8c8a88722",
 	"1659e8f9b2affe6422c69fab1e0dbd1f0d6c3c1794d0db04be325baadab2a6b8",
 	"ae6c2109fc9b99ba3a3a18ec87de9a6c9e426a8517ae93190d28655c4cfe2fd8",
 	"5ed167a871076a204280aa84ce7b5f309a44cd8d37b7d0749f4aa38d7e088811",
