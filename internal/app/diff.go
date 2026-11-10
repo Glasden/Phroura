@@ -49,6 +49,13 @@ type diffTab struct {
 	refsBusy bool
 	// commits is the tab's History besides what the model holds.
 	commits commitsState
+	// lastSplit says last was asked with split (protocol §6.8).
+	lastSplit bool
+	// stagedTarget has the next listing choose the target's entry in the
+	// staged group (diff.open's staged, ADR-0031), once.
+	stagedTarget bool
+	// write is the tab's side of its writes (ADR-0031 stage 2).
+	write gitWriteState
 }
 
 // question is what tab's listing asks git.changes: the working tree's
@@ -57,7 +64,16 @@ func (tab *diffTab) question(repo string) proto.GitChangesParams {
 	if c := tab.diff.Compare; c != nil {
 		return proto.GitChangesParams{Repo: repo, Base: c.Base, Head: c.Head}
 	}
-	return proto.GitChangesParams{Repo: repo, Base: tab.diff.Base, MergeBase: tab.diff.Fork && tab.diff.Base != ""}
+	q := proto.GitChangesParams{Repo: repo, Base: tab.diff.Base, MergeBase: tab.diff.Fork && tab.diff.Base != ""}
+	// Against HEAD the changes come by the index, for the groups.
+	q.Split = splitQuestion(q)
+	return q
+}
+
+// splitQuestion says the changes q asks for come grouped by the index:
+// the working tree's against HEAD (protocol §6.8 split).
+func splitQuestion(q proto.GitChangesParams) bool {
+	return q.Head == "" && !q.MergeBase && (q.Base == "" || q.Base == "HEAD")
 }
 
 func (tab *diffTab) stopTimer() {
@@ -129,16 +145,16 @@ func (a *App) openDiffTab(owner, dir, target, base string, staged, agent, keep b
 	for _, model := range a.rightPane(owner).Tabs {
 		if tab, ok := a.rightTabs[model.ID].(*diffTab); ok && (tab.diff.Repo == dir || tab.requestRepo == dir) {
 			if !agent {
-				base, staged = tab.diff.Base, tab.diff.Staged
+				base, staged = tab.diff.Base, false
 				tab.auto = false
 			}
 			// An agent asks for the base as it is, never for a fork point;
 			// keep says it asks for commits, and base is the tab's own.
 			fork := tab.diff.Fork && (!agent || keep)
-			if agent && model.Pinned && (tab.diff.Base != base || tab.diff.Staged != staged || tab.diff.Fork != fork) {
+			if agent && model.Pinned && (tab.diff.Base != base || tab.diff.Fork != fork) {
 				return nil, proto.Errorf(proto.CodeNotReady, "the diff view is pinned")
 			}
-			if tab.diff.Base != base || tab.diff.Staged != staged || tab.diff.Fork != fork {
+			if tab.diff.Base != base || tab.diff.Fork != fork {
 				tab.diff.Body = view.DiffBody{}
 				tab.bodyPath = ""
 			}
@@ -146,7 +162,7 @@ func (a *App) openDiffTab(owner, dir, target, base string, staged, agent, keep b
 				tab.release(a)
 			}
 			tab.diff.Fork = fork
-			tab.diff.Base, tab.diff.Staged, tab.filter = base, staged, ""
+			tab.diff.Base, tab.stagedTarget, tab.filter = base, staged, ""
 			a.diffSeq++
 			tab.chosenSeq = a.diffSeq
 			tab.target, tab.targetPending = target, true
@@ -183,8 +199,8 @@ func (a *App) openDiffTab(owner, dir, target, base string, staged, agent, keep b
 func (a *App) newDiffTab(owner, dir, target, base string, staged, agent bool) (*diffTab, error) {
 	a.diffSeq++
 	tab := &diffTab{rightTabState: rightTabState{id: a.nextTab("d", &a.nextDiff), owner: owner}, requestRepo: dir,
-		target: target, targetPending: true, diff: &view.Diff{State: view.DiffLoading, Base: base, Staged: staged, Chosen: -1},
-		openSeq: a.diffSeq, chosenSeq: a.diffSeq}
+		target: target, targetPending: true, diff: &view.Diff{State: view.DiffLoading, Base: base, Chosen: -1},
+		openSeq: a.diffSeq, chosenSeq: a.diffSeq, stagedTarget: staged}
 	if err := a.registerRightTab(tab, view.RightTab{ID: tab.id, Kind: view.TabDiff, Agent: agent, Title: path.Base(dir), Diff: tab.diff}); err != nil {
 		return nil, err
 	}
@@ -242,7 +258,7 @@ func (a *App) changesAction(act view.Action) {
 		if tab, _ := a.rightTabs[act.Tab].(*diffTab); tab != nil {
 			a.readRefs(tab)
 		}
-	case view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffFork, view.DoDiffWorktree, view.DoDiffAll:
+	case view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffFork, view.DoDiffWorktree, view.DoDiffAll:
 		tab, _ := a.rightTabs[act.Tab].(*diffTab)
 		if tab == nil {
 			return
@@ -268,11 +284,6 @@ func (a *App) changesAction(act view.Action) {
 		case view.DoDiffChoose:
 			tab.targetPending = false
 			a.readDiff(tab)
-		case view.DoDiffStaged:
-			if tab.listed {
-				a.applyDiffFiles(tab, nil, false)
-			}
-			a.requestDiff(tab)
 		case view.DoDiffBase:
 			// Another question, not a refresh: no waiting for the next.
 			tab.next = time.Time{}
@@ -305,12 +316,16 @@ func diffError(err error) view.DiffState {
 	return view.DiffFailed
 }
 
-func diffFiles(result proto.GitChangesResult, staged bool) []view.DiffFile {
+// diffFiles are the files of result. Split, a path can have an entry in
+// each group, which come in the groups' order (§9.8): conflicts, the
+// index's, the working tree's; else a path has one entry, the working
+// tree's where it has two.
+func diffFiles(result proto.GitChangesResult, split bool) []view.DiffFile {
 	var out []view.DiffFile
 	indexes := make(map[string]int)
 	for _, f := range result.Files {
 		params := proto.GitFileVersionsParams{Repo: result.Root, Path: f.Path}
-		if params.Validate() != nil || len(f.Status) != 1 || !strings.Contains("MADRU?", f.Status) || staged && !f.Staged {
+		if params.Validate() != nil || len(f.Status) != 1 || !strings.Contains("MADRU?", f.Status) {
 			continue
 		}
 		old := ""
@@ -321,15 +336,31 @@ func diffFiles(result proto.GitChangesResult, staged bool) []view.DiffFile {
 			}
 			old = path.Clean(*f.OldPath)
 		}
-		entry := view.DiffFile{Path: path.Clean(f.Path), Old: old, Status: f.Status[0], Staged: f.Staged, Added: max(0, f.Additions), Removed: max(0, f.Deletions)}
-		if i, ok := indexes[entry.Path]; ok {
+		entry := view.DiffFile{Path: path.Clean(f.Path), Old: old, Status: f.Status[0], Staged: f.Staged && f.Status != "U", Added: max(0, f.Additions), Removed: max(0, f.Deletions)}
+		key := entry.Path
+		if split && entry.Staged {
+			key = "\x00" + key
+		}
+		if i, ok := indexes[key]; ok {
 			if out[i].Staged && !entry.Staged {
 				out[i] = entry
 			}
 		} else {
-			indexes[entry.Path] = len(out)
+			indexes[key] = len(out)
 			out = append(out, entry)
 		}
+	}
+	if split {
+		group := func(f view.DiffFile) int {
+			switch {
+			case f.Status == 'U':
+				return 0
+			case f.Staged:
+				return 1
+			}
+			return 2
+		}
+		slices.SortStableFunc(out, func(x, y view.DiffFile) int { return group(x) - group(y) })
 	}
 	return out
 }
@@ -355,7 +386,8 @@ func selectedDiff(d *view.Diff) (view.DiffFile, bool) {
 func (a *App) applyDiffFiles(tab *diffTab, dirty map[string]bool, all bool) {
 	d := tab.diff
 	previous, hadPrevious := selectedDiff(d)
-	d.Files = diffFiles(tab.last, d.Staged && d.Compare == nil)
+	d.Split = tab.lastSplit && d.Compare == nil
+	d.Files = diffFiles(tab.last, d.Split)
 	d.Filter = ""
 	if tab.filter != "" && tab.filter != "." {
 		d.Filter = tab.filter
@@ -364,12 +396,26 @@ func (a *App) applyDiffFiles(tab *diffTab, dirty map[string]bool, all bool) {
 	d.Chosen = -1
 	if tab.targetPending {
 		target := path.Clean(tab.target)
-		d.Chosen = slices.IndexFunc(d.Files, func(f view.DiffFile) bool { return path.Join(d.Repo, f.Path) == target })
+		// The target's working tree entry, or with diff.open's staged its
+		// entry in the staged group, the group's first for no target; the
+		// other entry where it has only that.
+		staged := tab.stagedTarget && d.Split
+		find := func(match func(view.DiffFile) bool) int {
+			if i := slices.IndexFunc(d.Files, func(f view.DiffFile) bool { return f.Staged == staged && match(f) }); i >= 0 {
+				return i
+			}
+			return slices.IndexFunc(d.Files, match)
+		}
+		if tab.target == "" && staged {
+			d.Chosen = slices.IndexFunc(d.Files, func(f view.DiffFile) bool { return f.Staged })
+		} else {
+			d.Chosen = find(func(f view.DiffFile) bool { return path.Join(d.Repo, f.Path) == target })
+		}
 		if d.Chosen < 0 && tab.target != "" {
 			prefix := strings.TrimSuffix(target, "/") + "/"
-			d.Chosen = slices.IndexFunc(d.Files, func(f view.DiffFile) bool { return strings.HasPrefix(path.Join(d.Repo, f.Path), prefix) })
+			d.Chosen = find(func(f view.DiffFile) bool { return strings.HasPrefix(path.Join(d.Repo, f.Path), prefix) })
 		}
-		tab.targetPending = false
+		tab.targetPending, tab.stagedTarget = false, false
 	} else if hadPrevious {
 		d.Chosen = slices.IndexFunc(d.Files, func(f view.DiffFile) bool { return f.Path == previous.Path && f.Staged == previous.Staged })
 		if d.Chosen < 0 {
@@ -508,9 +554,10 @@ func (a *App) startDiff(tab *diffTab) {
 				if a.mergeDiff(tab, result.Root) {
 					return
 				}
-				tab.last, tab.listed = result, true
+				tab.last, tab.lastSplit, tab.listed = result, asked.Split, true
 				tab.diff.Repo, tab.diff.Branch, tab.diff.Truncated, tab.diff.State = result.Root, result.Branch, result.Truncated, view.DiffReady
 				diffStatus(tab.diff, result)
+				a.diffWritable(tab, serve, result.Head)
 				if worktrees != nil {
 					tab.diff.Worktrees = worktrees
 				}
@@ -546,7 +593,7 @@ func (a *App) mergeDiff(tab *diffTab, root string) bool {
 		if tab.targetPending && !tab.plain && tab.openSeq > existing.chosenSeq {
 			existing.chosenSeq = tab.openSeq
 			existing.target, existing.targetPending = tab.target, true
-			existing.diff.Base, existing.diff.Fork, existing.diff.Staged, existing.filter = tab.diff.Base, tab.diff.Fork, tab.diff.Staged, tab.filter
+			existing.diff.Base, existing.diff.Fork, existing.stagedTarget, existing.filter = tab.diff.Base, tab.diff.Fork, tab.stagedTarget, tab.filter
 			existing.dirtyAll = true
 			a.applyDiffFiles(existing, nil, false)
 			existing.targetPending = true
@@ -606,7 +653,7 @@ func (a *App) switchDiffWorktree(tab *diffTab, root string) {
 func (a *App) retargetDiff(tab *diffTab, root string) {
 	tab.release(a)
 	tab.requestRepo, tab.fallback, tab.plain = root, "", false
-	tab.listed, tab.last = false, proto.GitChangesResult{}
+	tab.listed, tab.last, tab.lastSplit = false, proto.GitChangesResult{}, false
 	tab.dirty, tab.dirtyAll = nil, false
 	tab.target, tab.targetPending, tab.filter = "", false, ""
 	tab.bodyPath, tab.bodyStaged = "", false
@@ -691,7 +738,11 @@ func (a *App) readDiff(tab *diffTab) {
 	}
 	generation, readGeneration := tab.generation, tab.readGeneration
 	asked := tab.question(tab.diff.Repo)
-	versions := proto.GitFileVersionsParams{Repo: asked.Repo, Path: f.Path, Base: asked.Base, Head: asked.Head, MergeBase: asked.MergeBase, Staged: f.Staged && asked.Head == ""}
+	// The groups' versions only while the list is grouped: the index's
+	// change against HEAD, the working tree's against the index.
+	// A conflict is not in the index's stage 0: it reads against HEAD.
+	split := asked.Split && tab.diff.Split && f.Status != 'U'
+	versions := proto.GitFileVersionsParams{Repo: asked.Repo, Path: f.Path, Base: asked.Base, Head: asked.Head, MergeBase: asked.MergeBase, Staged: f.Staged && asked.Head == "", Split: split}
 	tab.reading = true
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
@@ -717,9 +768,14 @@ func (a *App) readDiff(tab *diffTab) {
 			tab.reading = false
 			body := &tab.diff.Body
 			body.State, body.Hidden = state, hidden
+			// A hunk op gives back the versions the hunk was shown from.
+			tab.write.oldID, tab.write.newID, body.Hunks = "", "", false
 			if state != view.FileLoaded {
 				body.Code = nil
 				return
+			}
+			if split {
+				tab.write.oldID, tab.write.newID, body.Hunks = result.OldID, result.NewID, result.Hunks
 			}
 			if body.Code == nil || body.Code.Old.String() != old.String() || body.Code.New.String() != new.String() {
 				body.Code = &editor.DiffState{Old: old, New: new}
@@ -829,6 +885,7 @@ func gitDir(ctx context.Context, files *fsx.Client, root string) string {
 }
 
 func (a *App) diffsDisconnected(c *connection) {
+	a.gitJobsLost(c)
 	for _, registered := range a.rightTabs {
 		if tab, ok := registered.(*diffTab); ok && tab.connection == c {
 			tab.release(a)

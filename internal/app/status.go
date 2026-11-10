@@ -170,6 +170,7 @@ func (a *App) applyStatus(s chana.Status) {
 		a.statuses = map[string]agentStatus{}
 	}
 	a.statuses[name] = st
+	a.gitAgentsChanged()
 	if p.State == proto.StateWaiting && (!had || prev.state != proto.StateWaiting) && a.m.Settings.NotifyWaiting && a.outOfSight(name) {
 		body := textsafe.Line(p.Message, 200)
 		if body == "" {

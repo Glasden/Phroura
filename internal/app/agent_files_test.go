@@ -204,7 +204,7 @@ func TestAgentDiffBaseStagedAndFilter(t *testing.T) {
 			return err
 		})
 		tab := diffFor(a, "one")
-		if result.Files != tc.count || tab.diff.Base != tc.base || tab.diff.Staged != tc.staged || len(a.rightPane("one").Tabs) != 1 || a.rightPane("one").Chosen != -1 {
+		if result.Files != tc.count || tab.diff.Base != tc.base || len(a.rightPane("one").Tabs) != 1 || a.rightPane("one").Chosen != -1 {
 			t.Fatalf("diff %s: %+v %+v", tc.base, result, tab.diff)
 		}
 		until(t, p.drain, func() bool { return !tab.reading })

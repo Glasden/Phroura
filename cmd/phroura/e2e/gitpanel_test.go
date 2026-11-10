@@ -125,3 +125,85 @@ func TestGitPanel(t *testing.T) {
 	w.Shown("the merge under way", drive.ByLabel(tx.GitOpMerge()))
 	w.Shown("the file in conflict", drive.ByLabel("README.md").Role("button"))
 }
+
+// TestGitWrite runs the Git tab's second stage against a real repository
+// (ADR-0031, DESIGN §9.8): a group staged from its heading, whose buttons
+// show for the pointer; a commit a hook refuses, its line and its output;
+// the commit made, its line; a discard that asks first, kept on Enter.
+// Hunks are left to the view's tests and the helper's: their bar needs the
+// pointer on a change in the code, which has no element of its own.
+func TestGitWrite(t *testing.T) {
+	r := newRig(t)
+	r.srv.gitProject()
+	r.srv.must(`set -e; cd ` + projDir + `; echo staged > s.txt; git add s.txt; echo more >> two.txt; echo new > n.txt`)
+	r.writeSettings(map[string]any{"version": 1, "preview": map[string]any{"autoChanges": false}})
+	w := r.connect(projSession)
+	status := func() string {
+		return strings.TrimSpace(r.srv.must(`cd ` + projDir + ` && git status --porcelain`))
+	}
+
+	w.Click(drive.ByLabel(tx.BranchOpenGit("main")).Role("button"))
+	w.Shown("the staged group", drive.ByLabel(tx.GitGroupStaged()))
+	commitOne := drive.ByLabel(tx.GitCommitStaged(1)).Role("button")
+	w.Shown("the commit box, for the staged file", commitOne)
+
+	// The working tree's group, staged from its heading.
+	stageAll := drive.ByLabel(tx.GitStageAll()).Role("button")
+	if err := w.C.Hover(stageAll); err != nil {
+		t.Fatal(err)
+	}
+	w.Click(stageAll)
+	commitThree := drive.ByLabel(tx.GitCommitStaged(3)).Role("button")
+	w.Shown("all three staged", commitThree)
+	r.srv.until("the index has all three", func() bool { return status() == "A  n.txt\nA  s.txt\nM  two.txt" })
+
+	// A hook that refuses: the line says so, its output opens.
+	r.srv.must(`cd ` + projDir + ` && printf '#!/bin/sh\necho "lint: 2 problems" >&2\nexit 1\n' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit`)
+	w.Click(drive.ByLabel(tx.GitCommitMessage()))
+	if err := w.C.Type("e2e commit"); err != nil {
+		t.Fatal(err)
+	}
+	w.Click(commitThree)
+	w.Shown("the commit refused", drive.ByLabel(tx.GitJobCommitFailed()))
+	w.Shown("how git exited", drive.ByLabel(tx.GitJobExit(1)))
+	w.Click(drive.ByLabel(tx.GitJobOutput()).Role("button"))
+	w.Shown("the hook's output", drive.ByLabelPrefix("lint: 2 problems"))
+	if got := strings.TrimSpace(r.srv.must(`cd ` + projDir + ` && git log -1 --format=%s`)); got != "fourth" && got != "third" {
+		t.Fatalf("a commit was made past the hook: %q", got)
+	}
+
+	// The hook gone, the same message commits: the line names the commit.
+	r.srv.must(`rm ` + projDir + `/.git/hooks/pre-commit`)
+	w.Click(commitThree)
+	r.srv.until("the commit", func() bool {
+		return strings.TrimSpace(r.srv.must(`cd `+projDir+` && git log -1 --format=%s`)) == "e2e commit"
+	})
+	hash := strings.TrimSpace(r.srv.must(`cd ` + projDir + ` && git rev-parse --short=7 HEAD`))
+	w.Shown("the commit's line", drive.ByLabel(tx.GitJobCommitted(hash, 3)))
+	w.Shown("the clean tree", drive.ByLabel(tx.DiffClean()))
+
+	// A discard asks; Enter is Cancel's, the files stay.
+	r.srv.must(`cd ` + projDir + ` && echo junk >> README.md && echo x > junk.txt`)
+	w.Shown("the new changes", drive.ByLabel("junk.txt").Role("button"))
+	discardAll := drive.ByLabel(tx.GitDiscardAll()).Role("button")
+	question := drive.ByLabel(tx.GitDiscardTitle(2))
+	ask := func() {
+		t.Helper()
+		if err := w.C.Hover(discardAll); err != nil {
+			t.Fatal(err)
+		}
+		w.Click(discardAll)
+		w.Shown("the question", question)
+		w.Shown("the untracked file, deleted for good", drive.ByLabel(tx.GitDiscardUntracked(1)))
+	}
+	ask()
+	w.Key("Enter")
+	w.Gone("the question, Enter on Cancel", question)
+	if got := status(); got != "M README.md\n?? junk.txt" {
+		t.Fatalf("Enter discarded: %q", got)
+	}
+	ask()
+	w.Click(drive.ByLabel(tx.GitDiscardAction()).Role("button"))
+	r.srv.until("the changes discarded", func() bool { return status() == "" })
+	w.Shown("the clean tree again", drive.ByLabel(tx.DiffClean()))
+}

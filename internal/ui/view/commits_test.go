@@ -237,6 +237,12 @@ func gitReference() []screen {
 			out = append(out, sc)
 		}
 	}
+	for _, sc := range gitWriteScreens {
+		switch sc.name {
+		case "git-write", "git-write-failed", "git-write-discard", "git-write-hunk":
+			out = append(out, sc)
+		}
+	}
 	return out
 }
 

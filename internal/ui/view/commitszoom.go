@@ -181,8 +181,8 @@ func historyZoomBody(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, width fl
 				empty(c, t, icons.GitCompare, none, "", "", nil)
 				return
 			}
-			diffFiles(c, t, m, d, act, room, above)
-			diffBody(c, t, m, d, act)
+			diffFiles(c, t, m, d, act, id, room, above)
+			diffBody(c, t, m, d, act, id)
 		})
 	})
 	return closer

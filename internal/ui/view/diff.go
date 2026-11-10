@@ -2,6 +2,7 @@ package view
 
 import (
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -54,6 +55,9 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 		}
 	}()
 	col.Children(func() {
+		// The dialog is the tab's whatever shows: it asks about the files
+		// of the click, which may be gone from the list since.
+		gitConfirmDialog(c, t, m, d, id)
 		if m.graph.open && m.graph.tab == id {
 			// The full-window history shows the tab's commits and changes:
 			// one list, one body, in one place at a time.
@@ -108,14 +112,30 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 			diffHead(c, t, m, d, act, id)
 			if len(d.Files) == 0 {
 				diffClean(c, t, d, act, open)
+				if d.Split {
+					gitJobLine(c, t, m, d, id)
+				}
 				return
 			}
 			// The commits that come in place of the changes are the
 			// latest: from their top, wherever History was left.
 			d.commitsTop, d.commitsWalk = true, -1
 		}
-		diffFiles(c, t, m, d, act, room, above)
-		diffBody(c, t, m, d, act)
+		diffFiles(c, t, m, d, act, id, room, above)
+		diffBody(c, t, m, d, act, id)
+		if d.Compare == nil && d.Split {
+			// What lies under the body, which the list leaves room for.
+			under := ui.Column(c.Key("diff-under")).Shrink(0)
+			d.underH = under.Bounds().H
+			under.Children(func() {
+				if d.Write {
+					commitBox(c, t, m, d, id)
+				}
+				gitJobLine(c, t, m, d, id)
+			})
+		} else {
+			d.underH = 0
+		}
 	})
 }
 
@@ -131,9 +151,6 @@ func diffClean(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), op
 		return
 	}
 	clean := tx.DiffClean()
-	if d.Staged {
-		clean = tx.DiffCleanStaged()
-	}
 	if len(d.History.Commits) == 0 {
 		empty(c, t, icons.GitCompare, clean, "", "", nil)
 		return
@@ -151,8 +168,8 @@ func diffClean(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), op
 
 // diffHead is the header's second row over the changes (§9.8): what they
 // are against, how often the view refreshes while the server polls, the
-// lines added and removed, whether the files show as a tree and long lines
-// wrap, and the switch to the staged changes alone.
+// lines added and removed, and whether the files show as a tree and long
+// lines wrap.
 func diffHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind), id string) {
 	tx := locales.In(c.Locale())
 	added, removed := 0, 0
@@ -178,11 +195,6 @@ func diffHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Action
 		counts(c, t, added, removed)
 		treeToggle(c, t, &m.Settings.DiffTree)
 		wrapToggle(c, t, m)
-		staged := d.Staged
-		widget.Switch(c, &d.Staged, tx.DiffStaged()).Shrink(0)
-		if d.Staged != staged {
-			act(DoDiffStaged)
-		}
 	})
 }
 
@@ -496,17 +508,37 @@ func diffBaseBranches(c *ui.Context, t *theme.Tokens, d *Diff, typed string, cho
 // and the handle under it: diffListRows high until the user drags it,
 // never higher than its rows and never leaving the body less than
 // diffBodyMin of room, the diff tab's height, under the above of the
-// header. Choosing a file shows its change.
-func diffFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind), room, above float32) {
+// header. While Split, each group has a heading over its rows, and while
+// the tab writes, each row and heading its buttons (gitwrite.go). Choosing
+// a file shows its change.
+func diffFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind), id string, room, above float32) {
 	tx := locales.In(c.Locale())
 	row, gap := t.Height.Control, theme.Space(.5)
 	pad := theme.Space(.5)
+	// The groups that have files, in their order; one of all for no Split.
+	groups := []diffGroup{groupUnstaged}
+	if d.Split {
+		groups = groups[:0]
+		for _, g := range []diffGroup{groupConflicts, groupStaged, groupUnstaged} {
+			if slices.ContainsFunc(d.Files, func(f DiffFile) bool { return fileGroup(f) == g }) {
+				groups = append(groups, g)
+			}
+		}
+	}
 	listed, listRows := len(d.Files), float32(diffListRows)
-	var tree []diffRow
+	var tree [][]diffRow
 	if m.Settings.DiffTree {
 		d.openToChosen()
-		tree = diffTree(d.Files, d.treeClosed)
-		row, gap, listed, listRows = t.Height.Compact, 0, len(tree), diffTreeListRows
+		tree = make([][]diffRow, len(groups))
+		listed = 0
+		for i, g := range groups {
+			tree[i] = d.groupTree(g)
+			listed += len(tree[i])
+		}
+		row, gap, listRows = t.Height.Compact, 0, diffTreeListRows
+	}
+	if d.Split {
+		listed += len(groups)
 	}
 	high := func(rows float32) float32 { return rows*row + (rows-1)*gap + 2*pad }
 	rows := high(float32(listed))
@@ -516,8 +548,8 @@ func diffFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Actio
 		most = m.Panes.DiffList
 	}
 	split := theme.Space(2)
-	// What else lies between the head and the code.
-	var notes float32
+	// What else lies between the head and the code, and under the code.
+	notes := d.underH
 	if d.Truncated {
 		notes += theme.Space(1) + t.Type.Caption.Size*t.Type.LineHeight
 	}
@@ -536,38 +568,20 @@ func diffFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Actio
 		Margin(0, theme.Space(2))
 	list.Children(func() {
 		ui.Column(c).Padding(pad, 0).Gap(gap).Children(func() {
-			if m.Settings.DiffTree {
-				diffTreeFiles(c, t, d, tree, row, act)
-				return
-			}
-			for i, f := range d.Files {
-				key := f.Path
-				if f.Staged {
-					key += "\x00staged"
+			for gi, g := range groups {
+				if d.Split {
+					diffGroupHead(c, t, m, d, id, g, groupFiles(d.Files, g), row)
 				}
-				b := ui.ButtonBase(c.Key(key)).Height(row).Shrink(0).Radius(t.Radius.Md).Padding(0, theme.Space(2)).
-					Gap(theme.Space(2)).AlignItems(ui.Center).Label(textsafe.MiddlePath(f.Path, 96))
-				on := i == d.Chosen
-				switch {
-				case on:
-					b.Background(t.Color.StateActive)
-				case b.Hovered():
-					b.Background(t.Color.StateHover)
+				if m.Settings.DiffTree {
+					diffTreeFiles(c, t, m, d, id, tree[gi], row, act)
+					continue
 				}
-				if on && d.listShown != key {
-					d.listShown = key
-					b.ScrollIntoView()
+				for i, f := range d.Files {
+					if d.Split && fileGroup(f) != g {
+						continue
+					}
+					diffFileRow(c, t, m, d, id, i, row, act)
 				}
-				if b.Clicked() && !on {
-					d.Chosen = i
-					d.listShown = key
-					act(DoDiffChoose)
-				}
-				b.Children(func() {
-					mono(c, t, string(f.Status), t.Type.Caption, statusColor(t, f.Status)).Width(theme.Space(3)).Shrink(0)
-					diffPath(c, t, f, on)
-					counts(c, t, f.Added, f.Removed)
-				})
 			}
 		})
 	})
@@ -587,6 +601,47 @@ func diffFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Actio
 	if dragged {
 		m.do(Action{Kind: DoLayoutChanged})
 	}
+}
+
+// diffFileKey is the identity of a changed file's row.
+func diffFileKey(f DiffFile) string {
+	if f.Staged {
+		return f.Path + "\x00staged"
+	}
+	return f.Path
+}
+
+// diffFileRow is file i's row of the flat list, height high.
+func diffFileRow(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string, i int, height float32, act func(ActionKind)) {
+	f := d.Files[i]
+	key := diffFileKey(f)
+	b := ui.ButtonBase(c.Key(key)).Height(height).Shrink(0).Radius(t.Radius.Md).Padding(0, theme.Space(2)).
+		Gap(theme.Space(2)).AlignItems(ui.Center).Label(textsafe.MiddlePath(f.Path, 96))
+	on := i == d.Chosen
+	switch {
+	case on:
+		b.Background(t.Color.StateActive)
+	case b.Hovered():
+		b.Background(t.Color.StateHover)
+	}
+	if on && d.listShown != key {
+		d.listShown = key
+		b.ScrollIntoView()
+	}
+	if b.Clicked() && !on {
+		d.Chosen = i
+		d.listShown = key
+		act(DoDiffChoose)
+	}
+	b.Children(func() {
+		mono(c, t, string(f.Status), t.Type.Caption, statusColor(t, f.Status)).Width(theme.Space(3)).Shrink(0)
+		diffPath(c, t, f, on)
+		if d.Split && d.Write {
+			diffRowEnd(c, t, m, d, id, f, b)
+		} else {
+			counts(c, t, f.Added, f.Removed)
+		}
+	})
 }
 
 // diffPath is a changed file's path in the list: its directory muted and
@@ -612,7 +667,7 @@ func diffPath(c *ui.Context, t *theme.Tokens, f DiffFile, on bool) {
 // characters, then the versions in a box on Stage as the file viewer's
 // code (§9.11.3), one over the other, side by side from diffSplitWidth;
 // or what stands for them.
-func diffBody(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind)) {
+func diffBody(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind), id string) {
 	tx := locales.In(c.Locale())
 	if d.Chosen < 0 || d.Chosen >= len(d.Files) {
 		grow(c)
@@ -626,9 +681,12 @@ func diffBody(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Action
 		top = theme.Space(2)
 	}
 	f := d.Files[d.Chosen]
-	key := "diff-body-" + f.Path
-	if f.Staged {
-		key += "\x00staged"
+	key := "diff-body-" + diffFileKey(f)
+	// The hunks take their own buttons while the tab writes and the server
+	// says the file's bytes are the text shown (protocol §6.8).
+	var bar func(*ui.Context, ui.Element, *editor.DiffHunkActions)
+	if d.Split && d.Write && d.Compare == nil && b.Hunks && fileGroup(f) != groupConflicts {
+		bar = func(c *ui.Context, el ui.Element, a *editor.DiffHunkActions) { gitHunkBar(c, t, m, d, id, f, el, a) }
 	}
 	ui.Column(c.Key(key)).Grow(1).Shrink(1).MinHeight(0).Children(func() {
 		switch {
@@ -643,15 +701,16 @@ func diffBody(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Action
 		case b.State != FileLoaded || b.Code == nil:
 			empty(c, t, icons.TriangleAlert, tx.DiffFileFailed(), "", tx.FileRetry(), func() { act(DoDiffChoose) })
 		default:
-			diffCode(c, t, b.Code, f.Path, top, m.Settings.PreviewWrap)
+			diffCode(c, t, b.Code, f.Path, top, m.Settings.PreviewWrap, bar)
 		}
 	})
 }
 
 // diffCode lays out and themes the versions as the file viewer's code
 // (§9.11.3), read only, in a box on Stage inset in the island, top under
-// what is above it.
-func diffCode(c *ui.Context, t *theme.Tokens, dv *editor.DiffState, name string, top float32, wrap bool) {
+// what is above it; bar, unless nil, fills the bar of the hunk under the
+// pointer or the caret.
+func diffCode(c *ui.Context, t *theme.Tokens, dv *editor.DiffState, name string, top float32, wrap bool, bar func(*ui.Context, ui.Element, *editor.DiffHunkActions)) {
 	box := ui.Box(c).Grow(1).Shrink(1).MinHeight(0).Margin(top, theme.Space(2.5), theme.Space(2.5), theme.Space(2.5)).
 		Padding(theme.Space(1), 0).Radius(t.Radius.Lg).Background(t.Color.Stage).Border(1, t.Color.Hairline).Clip()
 	dv.Editable = false
@@ -659,6 +718,7 @@ func diffCode(c *ui.Context, t *theme.Tokens, dv *editor.DiffState, name string,
 	dv.Theme = t.Code.DiffTheme
 	dv.Font = ui.Font{Family: t.Font.Mono, Size: t.Type.Small.Size, Features: "calt=0, liga=0"}
 	dv.Indicators = editor.DiffClassic
+	dv.HunkActions, dv.RenderHunkActions = bar != nil, bar
 	dv.Layout = editor.DiffUnified
 	if box.Bounds().W >= diffSplitWidth {
 		dv.Layout = editor.DiffSplit

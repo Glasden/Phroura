@@ -64,7 +64,7 @@ var screens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.DiffBase("main"), tx.DiffStaged(), tx.ActivityAllowed(tx.ConfirmTunnel())}
+			return []string{tx.DiffBase("main"), tx.ActivityAllowed(tx.ConfirmTunnel())}
 		}},
 	// Six ports in the status bar, four as chips and "+2", the prompt for
 	// a new one above its chip (§9.11.6).

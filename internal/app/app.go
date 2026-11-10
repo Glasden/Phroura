@@ -193,7 +193,9 @@ type App struct {
 	nextFile                     int
 	nextBrowse                   int
 	nextDiff, nextDownload       int
-	diffSeq                      uint64 // orders diff tabs' openings and the user's choices in them
+	diffSeq                      uint64                  // orders diff tabs' openings and the user's choices in them
+	gitJobs                      map[string]*diffTab     // UI thread: the Git tabs' running writes by job ID (ADR-0031)
+	gitEarly                     map[string]proto.GitJob // UI thread: git.job events that came before git.run's answer
 	downloads                    map[string]bool
 	pickerGeneration             uint64
 	completeGeneration           uint64
@@ -706,7 +708,9 @@ func (a *App) do(action view.Action) {
 		a.browseProject(action.Dir)
 	case view.DoBrowseGo, view.DoBrowseOpen, view.DoBrowseTermDir, view.DoBrowseRefresh, view.DoBrowseExpand, view.DoBrowseCollapse, view.DoBrowseCollapseAll:
 		a.browseAction(action)
-	case view.DoBrowseChanges, view.DoDownload, view.DoOpenChanges, view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffWorktree, view.DoDiffAll, view.DoDiffFork, view.DoDiffRefs,
+	case view.DoGitStage, view.DoGitUnstage, view.DoGitDiscard, view.DoGitHunk, view.DoGitCommit, view.DoGitAmend, view.DoGitCancel, view.DoGitTerminal, view.DoGitDismiss:
+		a.gitAction(action)
+	case view.DoBrowseChanges, view.DoDownload, view.DoOpenChanges, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffWorktree, view.DoDiffAll, view.DoDiffFork, view.DoDiffRefs,
 		view.DoDiffMode, view.DoHistoryScope, view.DoHistoryMore, view.DoHistoryRetry, view.DoHistoryOpen, view.DoCompareClose:
 		a.changesAction(action)
 	case view.DoRevealDownload:

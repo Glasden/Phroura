@@ -144,6 +144,8 @@ func (f connectionFiles) ShowDiff(ctx context.Context, p proto.DiffOpenParams, o
 	asked := p.Changes()
 	if asked.Head == "" {
 		asked.Base = p.Revision()
+		// As the tab will ask: grouped by the index against HEAD.
+		asked.Split = splitQuestion(asked)
 	}
 	result, err := serve.GitChanges(ctx, asked)
 	if err != nil {
@@ -184,7 +186,7 @@ func (f connectionFiles) ShowDiff(ctx context.Context, p proto.DiffOpenParams, o
 			base, staged = "HEAD", false
 			for _, model := range a.rightPane(agentOwner(owner)).Tabs {
 				if d := model.Diff; d != nil && d.Repo == result.Root {
-					base, staged = d.Base, d.Staged
+					base = d.Base
 				}
 			}
 		}
@@ -203,16 +205,22 @@ func (f connectionFiles) ShowDiff(ctx context.Context, p proto.DiffOpenParams, o
 			tab.diff.Mode = view.DiffChanges
 		}
 		tab.filter = path.Clean(p.Path)
-		tab.last, tab.listed = result, true
+		tab.last, tab.lastSplit, tab.listed = result, asked.Split, true
 		tab.diff.Repo, tab.diff.Branch, tab.diff.Truncated, tab.diff.State = result.Root, result.Branch, result.Truncated, view.DiffReady
 		diffStatus(tab.diff, result)
+		a.diffWritable(tab, serve, result.Head)
 		tab.dirtyAll = true
 		a.applyDiffFiles(tab, nil, true)
 		a.commitsListed(tab, result.Head, false)
 		if p.Commit != "" {
 			a.readCommitMessage(tab)
 		}
-		count = len(tab.diff.Files)
+		// Files, not entries: grouped, a path can have two.
+		paths := map[string]bool{}
+		for _, f := range tab.diff.Files {
+			paths[f.Path] = true
+		}
+		count = len(paths)
 		a.subscribeDiff(tab, f.c)
 		a.agentFileSource(tab, origin)
 		return nil

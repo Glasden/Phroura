@@ -35,7 +35,7 @@ func TestDiffTree(t *testing.T) {
 		{Status: '?', Path: "packages/ui/src/form/Field.svelte", Added: 54},
 		{Status: '?', Path: "README.md", Added: 1},
 	}
-	rows := diffTree(files, nil)
+	rows := diffTree(files, nil, "")
 	want := []string{
 		"packages/ui/src/form/", " Field.svelte",
 		"src/", " lib/", "  search/", "   index.ts", "   TagFilter.svelte", "  legacy.ts",
@@ -63,14 +63,14 @@ func TestDiffTree(t *testing.T) {
 		}
 	}
 
-	closed := diffRowNames(diffTree(files, map[string]bool{"src/lib": true, "src/routes/search": true}))
+	closed := diffRowNames(diffTree(files, map[string]bool{"src/lib": true, "src/routes/search": true}, ""))
 	want = []string{"packages/ui/src/form/", " Field.svelte", "src/", " lib/", " routes/search/", "package.json", "README.md"}
 	if !slices.Equal(closed, want) {
 		t.Errorf("closed\n got %q\nwant %q", closed, want)
 	}
 
 	// A file replaced by a folder of its name is listed as both, apart.
-	both := diffTree([]DiffFile{{Status: 'D', Path: "a"}, {Status: 'A', Path: "a/b"}, {Status: 'M', Path: "c", Staged: true}}, nil)
+	both := diffTree([]DiffFile{{Status: 'D', Path: "a"}, {Status: 'A', Path: "a/b"}, {Status: 'M', Path: "c", Staged: true}}, nil, "")
 	keys := map[string]bool{}
 	for _, r := range both {
 		keys[r.key] = true

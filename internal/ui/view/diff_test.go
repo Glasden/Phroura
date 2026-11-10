@@ -93,21 +93,21 @@ func treeDiff(t testing.TB, l lang, now time.Time) *Model {
 var diffScreens = []screen{
 	{name: "diff-tree", w: 1440, h: 900, model: treeDiff,
 		want: func(tx locales.Messages) []string {
-			return []string{"packages/ui/src/components/form", "TagFilter.svelte", "package.json", tx.DiffStaged()}
+			return []string{"packages/ui/src/components/form", "TagFilter.svelte", "package.json"}
 		}},
 	{name: "diff", w: 1440, h: 900, model: diffModel,
 		want: func(tx locales.Messages) []string {
-			return []string{tx.DiffStaged(), "+page.svelte", "TagFilter.svelte"}
+			return []string{"+page.svelte", "TagFilter.svelte"}
 		}},
 	{name: "diff-worktree", w: 1440, h: 900, model: diffEdit(inWorktree),
-		want: func(tx locales.Messages) []string { return []string{"feat/search", tx.DiffStaged()} }},
+		want: func(tx locales.Messages) []string { return []string{"feat/search"} }},
 	{name: "diff-wrap", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := diffEdit(longLines)(t, l, now)
 			m.Settings.PreviewWrap = true
 			return m
 		},
-		want: func(tx locales.Messages) []string { return []string{tx.DiffStaged()} }},
+		want: func(tx locales.Messages) []string { return []string{"+page.svelte"} }},
 	{name: "diff-many", w: 1440, h: 900, model: diffEdit(manyFiles),
 		want: func(tx locales.Messages) []string {
 			return []string{"· " + tx.DiffPoll(3), tx.DiffTruncated(15), tx.FileHidden(2), "Field09.svelte"}
@@ -126,13 +126,13 @@ var diffScreens = []screen{
 			m.Panes.Right = 1000
 			return m
 		},
-		want: func(tx locales.Messages) []string { return []string{tx.DiffStaged()} }},
+		want: func(tx locales.Messages) []string { return []string{"+page.svelte"} }},
 }
 
 func TestDiffScreens(t *testing.T) { runScreens(t, diffScreens) }
 
-// The user's choices in a diff tab reach the app: another file, the
-// switch, and trying again after listing failed (§9.8).
+// The user's choices in a diff tab reach the app: another file, and
+// trying again after listing failed (§9.8).
 func TestDiffActions(t *testing.T) {
 	var got []Action
 	tt, m, _ := run(t, func(now time.Time) *Model {
@@ -148,16 +148,11 @@ func TestDiffActions(t *testing.T) {
 	if d.Chosen != 1 || len(got) != 1 || got[0] != (Action{Kind: DoDiffChoose, Tab: "diff-atlas"}) {
 		t.Fatalf("choose: chosen %d, %+v", d.Chosen, got)
 	}
-	tt.Click(tx.DiffStaged())
-	tt.Frame()
-	if !d.Staged || len(got) != 2 || got[1] != (Action{Kind: DoDiffStaged, Tab: "diff-atlas"}) {
-		t.Fatalf("staged: %v, %+v", d.Staged, got)
-	}
 	d.State = DiffFailed
 	tt.Frame()
 	tt.Click(tx.FileRetry())
 	tt.Frame()
-	if len(got) != 3 || got[2] != (Action{Kind: DoDiffRetry, Tab: "diff-atlas"}) {
+	if len(got) != 2 || got[1] != (Action{Kind: DoDiffRetry, Tab: "diff-atlas"}) {
 		t.Fatalf("retry: %+v", got)
 	}
 }
@@ -218,10 +213,10 @@ func TestDiffWorktrees(t *testing.T) {
 }
 
 // diffHandle finds the handle under the list of files: where the pointer
-// becomes the resizing one, going down from the header's Staged switch.
+// becomes the resizing one, going down from the header's wrap button.
 func diffHandle(t *testing.T, tt *ui.Tester) (x, y float32) {
 	t.Helper()
-	r, ok := tt.Find(locales.In("en").DiffStaged())
+	r, ok := tt.Find(locales.In("en").PreviewWrap())
 	if !ok {
 		t.Fatalf("no header in %q", tt.Texts())
 	}
@@ -304,7 +299,7 @@ func TestDiffListDrag(t *testing.T) {
 		t.Fatalf("dragged far down: %v", big)
 	}
 	// The body keeps its room however far it was dragged.
-	r, ok := tt.Find(locales.In("en").DiffStaged())
+	r, ok := tt.Find(locales.In("en").PreviewWrap())
 	if !ok {
 		t.Fatal("no header")
 	}
@@ -373,7 +368,7 @@ func TestRightPaneInUse(t *testing.T) {
 	if m.RightFocused || m.RightHovered {
 		t.Fatalf("in use before anything: focus %v, pointer %v", m.RightFocused, m.RightHovered)
 	}
-	r, ok := tt.Find(locales.In("en").DiffStaged())
+	r, ok := tt.Find(locales.In("en").PreviewWrap())
 	if !ok {
 		t.Fatal("no header")
 	}

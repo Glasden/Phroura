@@ -105,6 +105,13 @@ func (a *App) startServe(c *connection, helper string) {
 				}
 			})
 		},
+		OnGitJob: func(j proto.GitJob) {
+			a.o.Platform.Post(func() {
+				if live() {
+					a.gitJobEnded(c, j)
+				}
+			})
+		},
 		OnPorts: func(s proto.PortsSnapshot) {
 			a.o.Platform.Post(func() {
 				if live() {
@@ -127,6 +134,8 @@ func (a *App) startServe(c *connection, helper string) {
 					return
 				}
 				if s.Kind != chanb.Ready {
+					// A serve started again knows nothing of the old one's jobs.
+					a.gitJobsLost(c)
 					a.chatsNotReady(c)
 					a.tunnelsUnavailable(c)
 					c.routesReady.Store(false)

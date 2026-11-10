@@ -46,6 +46,21 @@ type diffServe struct {
 	logs []proto.GitLogParams
 	// refs answers git.refs, nil for method_not_found.
 	refs *proto.GitRefsResult
+	// gitVersion is the git hello reports, "" for an unknown version.
+	gitVersion string
+	// gitRun answers git.run, nil for method_not_found; jobs are the
+	// git.job events sent, one each, after its answers. Runs on the
+	// server's goroutine, outside the lock.
+	gitRun  func(p proto.GitRunParams) (proto.GitRunResult, error)
+	jobs    chan proto.GitJob
+	runs    []proto.GitRunParams
+	cancels []string
+}
+
+func (f *diffServe) gitCalls() ([]proto.GitRunParams, []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.runs), slices.Clone(f.cancels)
 }
 
 func (f *diffServe) logCalls() []proto.GitLogParams {
@@ -77,7 +92,39 @@ func (f *diffServe) dial(context.Context) (io.ReadWriteCloser, error) {
 	srv := proto.NewConn(peer, proto.ConnOptions{First: proto.MethodHello, Handler: func(_ context.Context, r *proto.Request) (any, error) {
 		switch r.Method {
 		case proto.MethodHello:
-			return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u", Git: proto.Tool{Available: !f.noGit}}, nil
+			return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u", Git: proto.Tool{Available: !f.noGit, Version: f.gitVersion}}, nil
+		case proto.MethodGitRun:
+			var p proto.GitRunParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.runs = append(f.runs, p)
+			fn, jobs := f.gitRun, f.jobs
+			f.mu.Unlock()
+			if fn == nil {
+				return nil, proto.Errorf(proto.CodeMethodNotFound, "unsupported")
+			}
+			result, err := fn(p)
+			if err == nil && jobs != nil {
+				r.AfterReply(func() {
+					go func() {
+						if j, ok := <-jobs; ok {
+							_ = r.Notify(proto.NotifyGitJob, j)
+						}
+					}()
+				})
+			}
+			return result, err
+		case proto.MethodGitCancel:
+			var p proto.GitCancelParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.cancels = append(f.cancels, p.Job)
+			f.mu.Unlock()
+			return proto.GitCancelResult{}, nil
 		case proto.MethodPortsSubscribe:
 			return proto.PortsSnapshot{Ports: []proto.Port{}}, nil
 		case proto.MethodSessionsList:
@@ -232,9 +279,15 @@ func TestDiffFilteringAndUntrustedPaths(t *testing.T) {
 	if len(got) != 4 || got[0].Path != "a" || got[0].Added != 3 || got[0].Staged || got[1].Path != "only-index" || !got[1].Staged || got[3].Old != "old" {
 		t.Fatalf("working tree: %+v", got)
 	}
+	// Grouped: each group's entry of a path, the index's group first.
 	got = diffFiles(result, true)
-	if len(got) != 2 || got[0].Added != 1 || !got[0].Staged || got[1].Path != "only-index" {
-		t.Fatalf("index: %+v", got)
+	if len(got) != 5 || got[0].Path != "a" || got[0].Added != 1 || !got[0].Staged || got[1].Path != "only-index" || !got[1].Staged ||
+		got[2].Path != "a" || got[2].Added != 3 || got[2].Staged || got[3].Path != "new" || got[4].Old != "old" {
+		t.Fatalf("grouped: %+v", got)
+	}
+	conflict := proto.GitChangesResult{Root: "/project", Files: []proto.GitChange{change("m", false, 1), {Path: "u", Status: "U", Staged: true}, change("s", true, 1)}}
+	if got := diffFiles(conflict, true); len(got) != 3 || got[0].Path != "u" || got[0].Staged || got[1].Path != "s" || got[2].Path != "m" {
+		t.Fatalf("conflicts first: %+v", got)
 	}
 	result.Root = "relative"
 	if len(diffFiles(result, false)) != 0 {
@@ -431,20 +484,25 @@ func TestDiffVersionsAndStagedActions(t *testing.T) {
 			t.Fatal("deleted file did not use empty new buffer")
 		}
 	}
-	d.Staged = true
-	a.do(view.Action{Kind: view.DoDiffStaged, Tab: tab.id})
-	if len(d.Files) != 1 || d.Files[0].Path != "added.go" || d.Chosen != 0 {
-		t.Fatal("staged toggle not applied immediately")
+	// Against HEAD the list and the versions are by the index's groups.
+	changes, reads, _ := f.calls()
+	if !d.Split || len(changes) == 0 || !changes[0].Split {
+		t.Fatalf("not grouped: split=%v %+v", d.Split, changes)
 	}
-	until(t, p.drain, func() bool { return d.Body.State == view.FileLoaded })
-	_, reads, _ := f.calls()
-	if len(reads) < 2 || !reads[0].Staged || !slices.ContainsFunc(reads, func(p proto.GitFileVersionsParams) bool { return p.Path == "deleted" && !p.Staged }) {
+	if len(reads) < 2 || !reads[0].Staged || !reads[0].Split || !slices.ContainsFunc(reads, func(p proto.GitFileVersionsParams) bool { return p.Path == "deleted" && !p.Staged && p.Split }) {
 		t.Fatalf("staged params: %+v", reads)
 	}
 	for _, read := range reads {
 		if read.Base != "HEAD" || read.Repo != "/project" {
 			t.Fatalf("params %+v", read)
 		}
+	}
+	// Another base has no groups: nothing split, nothing written.
+	a.do(view.Action{Kind: view.DoDiffBase, Tab: tab.id, Name: "main"})
+	tab = awaitDiff(t, a, p, "one")
+	changes, _, _ = f.calls()
+	if last := changes[len(changes)-1]; last.Split || last.Base != "main" || tab.diff.Split || tab.diff.Write {
+		t.Fatalf("base main: %+v split=%v write=%v", last, tab.diff.Split, tab.diff.Write)
 	}
 }
 
@@ -761,8 +819,9 @@ func TestDiffTargetAbsentFromCachedList(t *testing.T) {
 	}
 }
 
-// Switching Staged keeps the file chosen when the other list has it too.
-func TestDiffStagedKeepsFile(t *testing.T) {
+// A target is its working tree entry; diff.open's staged chooses its
+// entry in the staged group, once (ADR-0031).
+func TestDiffStagedTarget(t *testing.T) {
 	f := &diffServe{result: proto.GitChangesResult{Root: "/project", Files: []proto.GitChange{
 		change("a", true, 1), change("b", true, 1), change("b", false, 2), change("c", false, 1),
 	}}, versions: map[string]proto.GitFileVersionsResult{}}
@@ -773,10 +832,24 @@ func TestDiffStagedKeepsFile(t *testing.T) {
 	if f, ok := selectedDiff(tab.diff); !ok || f.Path != "b" || f.Staged {
 		t.Fatalf("chosen %+v", f)
 	}
-	tab.diff.Staged = true
-	a.do(view.Action{Kind: view.DoDiffStaged, Tab: tab.id})
+	// As ShowDiff does: the agent's open, then its listing.
+	if _, err := a.openDiffTab("one", "/project", "/project/b", "HEAD", true, true, false); err != nil {
+		t.Fatal(err)
+	}
+	a.applyDiffFiles(tab, nil, false)
 	if f, ok := selectedDiff(tab.diff); !ok || f.Path != "b" || !f.Staged {
-		t.Fatalf("after the switch, chosen %+v of %+v", f, tab.diff.Files)
+		t.Fatalf("staged target, chosen %+v of %+v", f, tab.diff.Files)
+	}
+	if tab.stagedTarget {
+		t.Fatal("staged target kept past its listing")
+	}
+	// No path: the staged group's first.
+	if _, err := a.openDiffTab("one", "/project", "", "HEAD", true, true, false); err != nil {
+		t.Fatal(err)
+	}
+	a.applyDiffFiles(tab, nil, false)
+	if f, ok := selectedDiff(tab.diff); !ok || f.Path != "a" || !f.Staged {
+		t.Fatalf("staged, no path: chosen %+v", f)
 	}
 	awaitDiff(t, a, p, "one")
 }

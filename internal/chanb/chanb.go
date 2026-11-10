@@ -34,8 +34,10 @@ type Options struct {
 	OnPorts    func(proto.PortsSnapshot)
 	OnChatRows func(proto.ChatRowsParams)
 	OnFS       func(FSEvent)
-	OnState    func(State)
-	Logf       func(format string, args ...any)
+	// OnGitJob receives git.job: a write's end (ADR-0031).
+	OnGitJob func(proto.GitJob)
+	OnState  func(State)
+	Logf     func(format string, args ...any)
 	// Dial replaces SSH exec in tests. It must honor ctx; closing its returned
 	// stream must unblock reads and writes. It owns no shared SSH connection.
 	Dial    func(ctx context.Context) (io.ReadWriteCloser, error)
@@ -189,6 +191,10 @@ func (c *Client) serve() (err error, stable bool) {
 		}
 		if method == proto.NotifyFSChanged {
 			c.fsChanged(fs, params)
+			return
+		}
+		if method == proto.NotifyGitJob {
+			c.gitJob(params)
 			return
 		}
 		if method == proto.NotifyPortsChanged && c.opts.OnPorts != nil {

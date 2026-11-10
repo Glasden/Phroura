@@ -2874,22 +2874,6 @@ func (msgs Messages) PreviewLoading() string {
 	return Catalog.Format(msgs.locale, "previewLoading", nil)
 }
 
-// DiffStaged says "Staged only"
-// in the language the app shows.
-//
-// Changes view header: after the branch, the view shows only the staged
-// changes.
-func DiffStaged() string { return In(i18n.Locale()).DiffStaged() }
-
-// DiffStaged says "Staged only"
-// in the language of msgs.
-//
-// Changes view header: after the branch, the view shows only the staged
-// changes.
-func (msgs Messages) DiffStaged() string {
-	return Catalog.Format(msgs.locale, "diffStaged", nil)
-}
-
 // DrawerExpand says "Show activity"
 // in the language the app shows.
 //
@@ -6846,20 +6830,6 @@ func DiffClean() string { return In(i18n.Locale()).DiffClean() }
 // Changes view: the repository's working tree has no changes.
 func (msgs Messages) DiffClean() string {
 	return Catalog.Format(msgs.locale, "diffClean", nil)
-}
-
-// DiffCleanStaged says "Nothing staged"
-// in the language the app shows.
-//
-// Changes view with 'Staged only' on: the index has no changes.
-func DiffCleanStaged() string { return In(i18n.Locale()).DiffCleanStaged() }
-
-// DiffCleanStaged says "Nothing staged"
-// in the language of msgs.
-//
-// Changes view with 'Staged only' on: the index has no changes.
-func (msgs Messages) DiffCleanStaged() string {
-	return Catalog.Format(msgs.locale, "diffCleanStaged", nil)
 }
 
 // DiffCleanUnder says "No changes in {path}"
@@ -18368,4 +18338,804 @@ func SessionVerdictClosed() string { return In(i18n.Locale()).SessionVerdictClos
 // A delegation's verdict: its session was closed before it replied.
 func (msgs Messages) SessionVerdictClosed() string {
 	return Catalog.Format(msgs.locale, "sessionVerdictClosed", nil)
+}
+
+// GitGroupConflicts says "Conflicts"
+// in the language the app shows.
+//
+// Git tab, changes: heading of the group of files with merge conflicts.
+func GitGroupConflicts() string { return In(i18n.Locale()).GitGroupConflicts() }
+
+// GitGroupConflicts says "Conflicts"
+// in the language of msgs.
+//
+// Git tab, changes: heading of the group of files with merge conflicts.
+func (msgs Messages) GitGroupConflicts() string {
+	return Catalog.Format(msgs.locale, "gitGroupConflicts", nil)
+}
+
+// GitGroupStaged says "Staged"
+// in the language the app shows.
+//
+// Git tab, changes: heading of the group of files whose changes are in the
+// index (staged).
+func GitGroupStaged() string { return In(i18n.Locale()).GitGroupStaged() }
+
+// GitGroupStaged says "Staged"
+// in the language of msgs.
+//
+// Git tab, changes: heading of the group of files whose changes are in the
+// index (staged).
+func (msgs Messages) GitGroupStaged() string {
+	return Catalog.Format(msgs.locale, "gitGroupStaged", nil)
+}
+
+// GitGroupUnstaged says "Changes"
+// in the language the app shows.
+//
+// Git tab, changes: heading of the group of files changed in the working
+// tree and not staged, untracked ones included.
+func GitGroupUnstaged() string { return In(i18n.Locale()).GitGroupUnstaged() }
+
+// GitGroupUnstaged says "Changes"
+// in the language of msgs.
+//
+// Git tab, changes: heading of the group of files changed in the working
+// tree and not staged, untracked ones included.
+func (msgs Messages) GitGroupUnstaged() string {
+	return Catalog.Format(msgs.locale, "gitGroupUnstaged", nil)
+}
+
+// GitStage says "Stage"
+// in the language the app shows.
+//
+// Git tab, a changed file's row: button (icon, this is its tooltip) that
+// stages the file.
+func GitStage() string { return In(i18n.Locale()).GitStage() }
+
+// GitStage says "Stage"
+// in the language of msgs.
+//
+// Git tab, a changed file's row: button (icon, this is its tooltip) that
+// stages the file.
+func (msgs Messages) GitStage() string {
+	return Catalog.Format(msgs.locale, "gitStage", nil)
+}
+
+// GitUnstage says "Unstage"
+// in the language the app shows.
+//
+// Git tab, a staged file's row: button (icon) that takes the file's changes
+// out of the index.
+func GitUnstage() string { return In(i18n.Locale()).GitUnstage() }
+
+// GitUnstage says "Unstage"
+// in the language of msgs.
+//
+// Git tab, a staged file's row: button (icon) that takes the file's changes
+// out of the index.
+func (msgs Messages) GitUnstage() string {
+	return Catalog.Format(msgs.locale, "gitUnstage", nil)
+}
+
+// GitDiscard says "Discard changes"
+// in the language the app shows.
+//
+// Git tab, a changed file's row: button (icon) that throws the file's
+// changes away, after a confirmation.
+func GitDiscard() string { return In(i18n.Locale()).GitDiscard() }
+
+// GitDiscard says "Discard changes"
+// in the language of msgs.
+//
+// Git tab, a changed file's row: button (icon) that throws the file's
+// changes away, after a confirmation.
+func (msgs Messages) GitDiscard() string {
+	return Catalog.Format(msgs.locale, "gitDiscard", nil)
+}
+
+// GitResolve says "Mark resolved"
+// in the language the app shows.
+//
+// Git tab, a conflicted file's row: button (icon) that stages the file,
+// marking its conflict resolved.
+func GitResolve() string { return In(i18n.Locale()).GitResolve() }
+
+// GitResolve says "Mark resolved"
+// in the language of msgs.
+//
+// Git tab, a conflicted file's row: button (icon) that stages the file,
+// marking its conflict resolved.
+func (msgs Messages) GitResolve() string {
+	return Catalog.Format(msgs.locale, "gitResolve", nil)
+}
+
+// GitStageAll says "Stage all"
+// in the language the app shows.
+//
+// Git tab, heading of the unstaged group: button (icon) that stages every
+// file of the group.
+func GitStageAll() string { return In(i18n.Locale()).GitStageAll() }
+
+// GitStageAll says "Stage all"
+// in the language of msgs.
+//
+// Git tab, heading of the unstaged group: button (icon) that stages every
+// file of the group.
+func (msgs Messages) GitStageAll() string {
+	return Catalog.Format(msgs.locale, "gitStageAll", nil)
+}
+
+// GitUnstageAll says "Unstage all"
+// in the language the app shows.
+//
+// Git tab, heading of the staged group: button (icon) that unstages every
+// file of the group.
+func GitUnstageAll() string { return In(i18n.Locale()).GitUnstageAll() }
+
+// GitUnstageAll says "Unstage all"
+// in the language of msgs.
+//
+// Git tab, heading of the staged group: button (icon) that unstages every
+// file of the group.
+func (msgs Messages) GitUnstageAll() string {
+	return Catalog.Format(msgs.locale, "gitUnstageAll", nil)
+}
+
+// GitDiscardAll says "Discard all"
+// in the language the app shows.
+//
+// Git tab, heading of the unstaged group: button (icon) that discards every
+// file's changes, after a confirmation.
+func GitDiscardAll() string { return In(i18n.Locale()).GitDiscardAll() }
+
+// GitDiscardAll says "Discard all"
+// in the language of msgs.
+//
+// Git tab, heading of the unstaged group: button (icon) that discards every
+// file's changes, after a confirmation.
+func (msgs Messages) GitDiscardAll() string {
+	return Catalog.Format(msgs.locale, "gitDiscardAll", nil)
+}
+
+// GitResolveAll says "Mark all resolved"
+// in the language the app shows.
+//
+// Git tab, heading of the conflicts group: button (icon) that stages every
+// conflicted file.
+func GitResolveAll() string { return In(i18n.Locale()).GitResolveAll() }
+
+// GitResolveAll says "Mark all resolved"
+// in the language of msgs.
+//
+// Git tab, heading of the conflicts group: button (icon) that stages every
+// conflicted file.
+func (msgs Messages) GitResolveAll() string {
+	return Catalog.Format(msgs.locale, "gitResolveAll", nil)
+}
+
+// GitHunkStage says "Stage"
+// in the language the app shows.
+//
+// Git tab, the diff of an unstaged file: button on the change under the
+// pointer that stages that change alone.
+func GitHunkStage() string { return In(i18n.Locale()).GitHunkStage() }
+
+// GitHunkStage says "Stage"
+// in the language of msgs.
+//
+// Git tab, the diff of an unstaged file: button on the change under the
+// pointer that stages that change alone.
+func (msgs Messages) GitHunkStage() string {
+	return Catalog.Format(msgs.locale, "gitHunkStage", nil)
+}
+
+// GitHunkUnstage says "Unstage"
+// in the language the app shows.
+//
+// Git tab, the diff of a staged file: button on the change under the
+// pointer that unstages that change alone.
+func GitHunkUnstage() string { return In(i18n.Locale()).GitHunkUnstage() }
+
+// GitHunkUnstage says "Unstage"
+// in the language of msgs.
+//
+// Git tab, the diff of a staged file: button on the change under the
+// pointer that unstages that change alone.
+func (msgs Messages) GitHunkUnstage() string {
+	return Catalog.Format(msgs.locale, "gitHunkUnstage", nil)
+}
+
+// GitHunkDiscard says "Discard"
+// in the language the app shows.
+//
+// Git tab, the diff of an unstaged file: button on the change under the
+// pointer that discards that change alone, after a confirmation.
+func GitHunkDiscard() string { return In(i18n.Locale()).GitHunkDiscard() }
+
+// GitHunkDiscard says "Discard"
+// in the language of msgs.
+//
+// Git tab, the diff of an unstaged file: button on the change under the
+// pointer that discards that change alone, after a confirmation.
+func (msgs Messages) GitHunkDiscard() string {
+	return Catalog.Format(msgs.locale, "gitHunkDiscard", nil)
+}
+
+// GitDiscardTitle says "{count, plural, one {Discard the changes to # file?} other {Discard the changes to # files?}}"
+// in the language the app shows.
+//
+// Git tab: title of the dialog confirming that the changes to the files
+// listed under it are thrown away.
+func GitDiscardTitle(count int) string { return In(i18n.Locale()).GitDiscardTitle(count) }
+
+// GitDiscardTitle says "{count, plural, one {Discard the changes to # file?} other {Discard the changes to # files?}}"
+// in the language of msgs.
+//
+// Git tab: title of the dialog confirming that the changes to the files
+// listed under it are thrown away.
+func (msgs Messages) GitDiscardTitle(count int) string {
+	return Catalog.Format(msgs.locale, "gitDiscardTitle", map[string]any{"count": count})
+}
+
+// GitDiscardMore says "and {count} more"
+// in the language the app shows.
+//
+// Git tab, discard dialog: after the first files listed, how many more
+// there are.
+func GitDiscardMore(count int) string { return In(i18n.Locale()).GitDiscardMore(count) }
+
+// GitDiscardMore says "and {count} more"
+// in the language of msgs.
+//
+// Git tab, discard dialog: after the first files listed, how many more
+// there are.
+func (msgs Messages) GitDiscardMore(count int) string {
+	return Catalog.Format(msgs.locale, "gitDiscardMore", map[string]any{"count": count})
+}
+
+// GitDiscardUntracked says "{count, plural, one {# untracked file is deleted for good.} other {# untracked files are deleted for good.}}"
+// in the language the app shows.
+//
+// Git tab, discard dialog: how many of the files git does not track yet,
+// which discarding deletes.
+func GitDiscardUntracked(count int) string { return In(i18n.Locale()).GitDiscardUntracked(count) }
+
+// GitDiscardUntracked says "{count, plural, one {# untracked file is deleted for good.} other {# untracked files are deleted for good.}}"
+// in the language of msgs.
+//
+// Git tab, discard dialog: how many of the files git does not track yet,
+// which discarding deletes.
+func (msgs Messages) GitDiscardUntracked(count int) string {
+	return Catalog.Format(msgs.locale, "gitDiscardUntracked", map[string]any{"count": count})
+}
+
+// GitDiscardForGood says "Discarded changes can't be recovered."
+// in the language the app shows.
+//
+// Git tab, discard dialog: the warning under the files.
+func GitDiscardForGood() string { return In(i18n.Locale()).GitDiscardForGood() }
+
+// GitDiscardForGood says "Discarded changes can't be recovered."
+// in the language of msgs.
+//
+// Git tab, discard dialog: the warning under the files.
+func (msgs Messages) GitDiscardForGood() string {
+	return Catalog.Format(msgs.locale, "gitDiscardForGood", nil)
+}
+
+// GitDiscardHunkTitle says "Discard this change?"
+// in the language the app shows.
+//
+// Git tab: title of the dialog confirming that one change (hunk) of a file
+// is thrown away.
+func GitDiscardHunkTitle() string { return In(i18n.Locale()).GitDiscardHunkTitle() }
+
+// GitDiscardHunkTitle says "Discard this change?"
+// in the language of msgs.
+//
+// Git tab: title of the dialog confirming that one change (hunk) of a file
+// is thrown away.
+func (msgs Messages) GitDiscardHunkTitle() string {
+	return Catalog.Format(msgs.locale, "gitDiscardHunkTitle", nil)
+}
+
+// GitDiscardHunkLines says "{path}, lines {first}–{last}"
+// in the language the app shows.
+//
+// Git tab, dialog discarding a hunk: which file and which of its lines (as
+// the working tree has them).
+func GitDiscardHunkLines(path string, first int, last int) string {
+	return In(i18n.Locale()).GitDiscardHunkLines(path, first, last)
+}
+
+// GitDiscardHunkLines says "{path}, lines {first}–{last}"
+// in the language of msgs.
+//
+// Git tab, dialog discarding a hunk: which file and which of its lines (as
+// the working tree has them).
+func (msgs Messages) GitDiscardHunkLines(path string, first int, last int) string {
+	return Catalog.Format(msgs.locale, "gitDiscardHunkLines", map[string]any{"path": path, "first": first, "last": last})
+}
+
+// GitDiscardHunkRemoved says "{path}, lines removed after line {line}"
+// in the language the app shows.
+//
+// Git tab, dialog discarding a hunk that only removed lines: which file and
+// where.
+func GitDiscardHunkRemoved(path string, line int) string {
+	return In(i18n.Locale()).GitDiscardHunkRemoved(path, line)
+}
+
+// GitDiscardHunkRemoved says "{path}, lines removed after line {line}"
+// in the language of msgs.
+//
+// Git tab, dialog discarding a hunk that only removed lines: which file and
+// where.
+func (msgs Messages) GitDiscardHunkRemoved(path string, line int) string {
+	return Catalog.Format(msgs.locale, "gitDiscardHunkRemoved", map[string]any{"path": path, "line": line})
+}
+
+// GitDiscardAction says "Discard"
+// in the language the app shows.
+//
+// Git tab, discard dialogs: the button that confirms.
+func GitDiscardAction() string { return In(i18n.Locale()).GitDiscardAction() }
+
+// GitDiscardAction says "Discard"
+// in the language of msgs.
+//
+// Git tab, discard dialogs: the button that confirms.
+func (msgs Messages) GitDiscardAction() string {
+	return Catalog.Format(msgs.locale, "gitDiscardAction", nil)
+}
+
+// GitCommitMessage says "Commit message"
+// in the language the app shows.
+//
+// Git tab: placeholder and accessible name of the box to write the commit
+// message in.
+func GitCommitMessage() string { return In(i18n.Locale()).GitCommitMessage() }
+
+// GitCommitMessage says "Commit message"
+// in the language of msgs.
+//
+// Git tab: placeholder and accessible name of the box to write the commit
+// message in.
+func (msgs Messages) GitCommitMessage() string {
+	return Catalog.Format(msgs.locale, "gitCommitMessage", nil)
+}
+
+// GitCommitStaged says "{count, plural, one {Commit # staged file} other {Commit # staged files}}"
+// in the language the app shows.
+//
+// Git tab: the commit button while some files are staged; it commits those.
+func GitCommitStaged(count int) string { return In(i18n.Locale()).GitCommitStaged(count) }
+
+// GitCommitStaged says "{count, plural, one {Commit # staged file} other {Commit # staged files}}"
+// in the language of msgs.
+//
+// Git tab: the commit button while some files are staged; it commits those.
+func (msgs Messages) GitCommitStaged(count int) string {
+	return Catalog.Format(msgs.locale, "gitCommitStaged", map[string]any{"count": count})
+}
+
+// GitCommitAll says "{count, plural, one {Commit # file} other {Commit all # files}}"
+// in the language the app shows.
+//
+// Git tab: the commit button while nothing is staged; it stages every
+// changed file listed, then commits.
+func GitCommitAll(count int) string { return In(i18n.Locale()).GitCommitAll(count) }
+
+// GitCommitAll says "{count, plural, one {Commit # file} other {Commit all # files}}"
+// in the language of msgs.
+//
+// Git tab: the commit button while nothing is staged; it stages every
+// changed file listed, then commits.
+func (msgs Messages) GitCommitAll(count int) string {
+	return Catalog.Format(msgs.locale, "gitCommitAll", map[string]any{"count": count})
+}
+
+// GitCommitAmend says "Amend last commit"
+// in the language the app shows.
+//
+// Git tab: the switch that has the commit replace the last one (only while
+// it was not pushed), and the commit button then, with nothing staged.
+func GitCommitAmend() string { return In(i18n.Locale()).GitCommitAmend() }
+
+// GitCommitAmend says "Amend last commit"
+// in the language of msgs.
+//
+// Git tab: the switch that has the commit replace the last one (only while
+// it was not pushed), and the commit button then, with nothing staged.
+func (msgs Messages) GitCommitAmend() string {
+	return Catalog.Format(msgs.locale, "gitCommitAmend", nil)
+}
+
+// GitCommitAmendWith says "{count, plural, one {Amend with # file} other {Amend with # files}}"
+// in the language the app shows.
+//
+// Git tab: the commit button with Amend on while files are staged: they go
+// into the last commit.
+func GitCommitAmendWith(count int) string { return In(i18n.Locale()).GitCommitAmendWith(count) }
+
+// GitCommitAmendWith says "{count, plural, one {Amend with # file} other {Amend with # files}}"
+// in the language of msgs.
+//
+// Git tab: the commit button with Amend on while files are staged: they go
+// into the last commit.
+func (msgs Messages) GitCommitAmendWith(count int) string {
+	return Catalog.Format(msgs.locale, "gitCommitAmendWith", map[string]any{"count": count})
+}
+
+// GitCommitConflicts says "{count, plural, one {Resolve # conflict first} other {Resolve # conflicts first}}"
+// in the language the app shows.
+//
+// Git tab: the commit button, disabled, while files still have conflicts.
+func GitCommitConflicts(count int) string { return In(i18n.Locale()).GitCommitConflicts(count) }
+
+// GitCommitConflicts says "{count, plural, one {Resolve # conflict first} other {Resolve # conflicts first}}"
+// in the language of msgs.
+//
+// Git tab: the commit button, disabled, while files still have conflicts.
+func (msgs Messages) GitCommitConflicts(count int) string {
+	return Catalog.Format(msgs.locale, "gitCommitConflicts", map[string]any{"count": count})
+}
+
+// GitCommitAgent says "An agent is working here: the commit takes the index as it is at your click"
+// in the language the app shows.
+//
+// Git tab, over the commit button while an agent session works in this
+// worktree.
+func GitCommitAgent() string { return In(i18n.Locale()).GitCommitAgent() }
+
+// GitCommitAgent says "An agent is working here: the commit takes the index as it is at your click"
+// in the language of msgs.
+//
+// Git tab, over the commit button while an agent session works in this
+// worktree.
+func (msgs Messages) GitCommitAgent() string {
+	return Catalog.Format(msgs.locale, "gitCommitAgent", nil)
+}
+
+// GitJobStage says "Staging…"
+// in the language the app shows.
+//
+// Git tab, bottom line: staging is running.
+func GitJobStage() string { return In(i18n.Locale()).GitJobStage() }
+
+// GitJobStage says "Staging…"
+// in the language of msgs.
+//
+// Git tab, bottom line: staging is running.
+func (msgs Messages) GitJobStage() string {
+	return Catalog.Format(msgs.locale, "gitJobStage", nil)
+}
+
+// GitJobUnstage says "Unstaging…"
+// in the language the app shows.
+//
+// Git tab, bottom line: unstaging is running.
+func GitJobUnstage() string { return In(i18n.Locale()).GitJobUnstage() }
+
+// GitJobUnstage says "Unstaging…"
+// in the language of msgs.
+//
+// Git tab, bottom line: unstaging is running.
+func (msgs Messages) GitJobUnstage() string {
+	return Catalog.Format(msgs.locale, "gitJobUnstage", nil)
+}
+
+// GitJobDiscard says "Discarding…"
+// in the language the app shows.
+//
+// Git tab, bottom line: discarding is running.
+func GitJobDiscard() string { return In(i18n.Locale()).GitJobDiscard() }
+
+// GitJobDiscard says "Discarding…"
+// in the language of msgs.
+//
+// Git tab, bottom line: discarding is running.
+func (msgs Messages) GitJobDiscard() string {
+	return Catalog.Format(msgs.locale, "gitJobDiscard", nil)
+}
+
+// GitJobCommit says "Committing…"
+// in the language the app shows.
+//
+// Git tab, bottom line: the commit (and its hooks) is running.
+func GitJobCommit() string { return In(i18n.Locale()).GitJobCommit() }
+
+// GitJobCommit says "Committing…"
+// in the language of msgs.
+//
+// Git tab, bottom line: the commit (and its hooks) is running.
+func (msgs Messages) GitJobCommit() string {
+	return Catalog.Format(msgs.locale, "gitJobCommit", nil)
+}
+
+// GitJobCancel says "Stop"
+// in the language the app shows.
+//
+// Git tab, bottom line: button stopping the running git command.
+func GitJobCancel() string { return In(i18n.Locale()).GitJobCancel() }
+
+// GitJobCancel says "Stop"
+// in the language of msgs.
+//
+// Git tab, bottom line: button stopping the running git command.
+func (msgs Messages) GitJobCancel() string {
+	return Catalog.Format(msgs.locale, "gitJobCancel", nil)
+}
+
+// GitJobCommitted says "Committed {hash} · {count, plural, one {# file} other {# files}}"
+// in the language the app shows.
+//
+// Git tab, bottom line: the commit made, by its short hash, and how many
+// files it changed.
+func GitJobCommitted(hash string, count int) string {
+	return In(i18n.Locale()).GitJobCommitted(hash, count)
+}
+
+// GitJobCommitted says "Committed {hash} · {count, plural, one {# file} other {# files}}"
+// in the language of msgs.
+//
+// Git tab, bottom line: the commit made, by its short hash, and how many
+// files it changed.
+func (msgs Messages) GitJobCommitted(hash string, count int) string {
+	return Catalog.Format(msgs.locale, "gitJobCommitted", map[string]any{"hash": hash, "count": count})
+}
+
+// GitJobStageFailed says "Staging failed"
+// in the language the app shows.
+//
+// Git tab, bottom line: staging failed.
+func GitJobStageFailed() string { return In(i18n.Locale()).GitJobStageFailed() }
+
+// GitJobStageFailed says "Staging failed"
+// in the language of msgs.
+//
+// Git tab, bottom line: staging failed.
+func (msgs Messages) GitJobStageFailed() string {
+	return Catalog.Format(msgs.locale, "gitJobStageFailed", nil)
+}
+
+// GitJobUnstageFailed says "Unstaging failed"
+// in the language the app shows.
+//
+// Git tab, bottom line: unstaging failed.
+func GitJobUnstageFailed() string { return In(i18n.Locale()).GitJobUnstageFailed() }
+
+// GitJobUnstageFailed says "Unstaging failed"
+// in the language of msgs.
+//
+// Git tab, bottom line: unstaging failed.
+func (msgs Messages) GitJobUnstageFailed() string {
+	return Catalog.Format(msgs.locale, "gitJobUnstageFailed", nil)
+}
+
+// GitJobDiscardFailed says "Discarding failed"
+// in the language the app shows.
+//
+// Git tab, bottom line: discarding failed.
+func GitJobDiscardFailed() string { return In(i18n.Locale()).GitJobDiscardFailed() }
+
+// GitJobDiscardFailed says "Discarding failed"
+// in the language of msgs.
+//
+// Git tab, bottom line: discarding failed.
+func (msgs Messages) GitJobDiscardFailed() string {
+	return Catalog.Format(msgs.locale, "gitJobDiscardFailed", nil)
+}
+
+// GitJobCommitFailed says "Commit failed"
+// in the language the app shows.
+//
+// Git tab, bottom line: the commit failed.
+func GitJobCommitFailed() string { return In(i18n.Locale()).GitJobCommitFailed() }
+
+// GitJobCommitFailed says "Commit failed"
+// in the language of msgs.
+//
+// Git tab, bottom line: the commit failed.
+func (msgs Messages) GitJobCommitFailed() string {
+	return Catalog.Format(msgs.locale, "gitJobCommitFailed", nil)
+}
+
+// GitJobExit says "exit code {code}"
+// in the language the app shows.
+//
+// Git tab, bottom line: after a failure, git's exit code.
+func GitJobExit(code int) string { return In(i18n.Locale()).GitJobExit(code) }
+
+// GitJobExit says "exit code {code}"
+// in the language of msgs.
+//
+// Git tab, bottom line: after a failure, git's exit code.
+func (msgs Messages) GitJobExit(code int) string {
+	return Catalog.Format(msgs.locale, "gitJobExit", map[string]any{"code": code})
+}
+
+// GitJobSign says "Signing needs a passphrase"
+// in the language the app shows.
+//
+// Git tab, bottom line: the commit failed as signing it needs a passphrase,
+// which only a terminal can ask for.
+func GitJobSign() string { return In(i18n.Locale()).GitJobSign() }
+
+// GitJobSign says "Signing needs a passphrase"
+// in the language of msgs.
+//
+// Git tab, bottom line: the commit failed as signing it needs a passphrase,
+// which only a terminal can ask for.
+func (msgs Messages) GitJobSign() string {
+	return Catalog.Format(msgs.locale, "gitJobSign", nil)
+}
+
+// GitJobServeEnv says "Hooks may not find their commands: no login environment"
+// in the language the app shows.
+//
+// Git tab, bottom line: the job ran without the login shell's environment
+// (PATH), which hooks may need.
+func GitJobServeEnv() string { return In(i18n.Locale()).GitJobServeEnv() }
+
+// GitJobServeEnv says "Hooks may not find their commands: no login environment"
+// in the language of msgs.
+//
+// Git tab, bottom line: the job ran without the login shell's environment
+// (PATH), which hooks may need.
+func (msgs Messages) GitJobServeEnv() string {
+	return Catalog.Format(msgs.locale, "gitJobServeEnv", nil)
+}
+
+// GitJobChanged says "The file changed meanwhile and was read again"
+// in the language the app shows.
+//
+// Git tab, bottom line: what was to be changed changed since it showed;
+// nothing was done.
+func GitJobChanged() string { return In(i18n.Locale()).GitJobChanged() }
+
+// GitJobChanged says "The file changed meanwhile and was read again"
+// in the language of msgs.
+//
+// Git tab, bottom line: what was to be changed changed since it showed;
+// nothing was done.
+func (msgs Messages) GitJobChanged() string {
+	return Catalog.Format(msgs.locale, "gitJobChanged", nil)
+}
+
+// GitJobPushed says "The last commit was pushed: it can't be amended"
+// in the language the app shows.
+//
+// Git tab, bottom line: amending was refused because a remote branch has
+// the commit.
+func GitJobPushed() string { return In(i18n.Locale()).GitJobPushed() }
+
+// GitJobPushed says "The last commit was pushed: it can't be amended"
+// in the language of msgs.
+//
+// Git tab, bottom line: amending was refused because a remote branch has
+// the commit.
+func (msgs Messages) GitJobPushed() string {
+	return Catalog.Format(msgs.locale, "gitJobPushed", nil)
+}
+
+// GitJobTimeout says "Stopped after 10 minutes"
+// in the language the app shows.
+//
+// Git tab, bottom line: the job ran too long and was stopped.
+func GitJobTimeout() string { return In(i18n.Locale()).GitJobTimeout() }
+
+// GitJobTimeout says "Stopped after 10 minutes"
+// in the language of msgs.
+//
+// Git tab, bottom line: the job ran too long and was stopped.
+func (msgs Messages) GitJobTimeout() string {
+	return Catalog.Format(msgs.locale, "gitJobTimeout", nil)
+}
+
+// GitJobCanceled says "Stopped"
+// in the language the app shows.
+//
+// Git tab, bottom line: the user stopped the job.
+func GitJobCanceled() string { return In(i18n.Locale()).GitJobCanceled() }
+
+// GitJobCanceled says "Stopped"
+// in the language of msgs.
+//
+// Git tab, bottom line: the user stopped the job.
+func (msgs Messages) GitJobCanceled() string {
+	return Catalog.Format(msgs.locale, "gitJobCanceled", nil)
+}
+
+// GitJobLost says "Disconnected: how it went is not known"
+// in the language the app shows.
+//
+// Git tab, bottom line: the connection to the server ended while the job
+// ran.
+func GitJobLost() string { return In(i18n.Locale()).GitJobLost() }
+
+// GitJobLost says "Disconnected: how it went is not known"
+// in the language of msgs.
+//
+// Git tab, bottom line: the connection to the server ended while the job
+// ran.
+func (msgs Messages) GitJobLost() string {
+	return Catalog.Format(msgs.locale, "gitJobLost", nil)
+}
+
+// GitJobBusy says "Another git command is running in this repository"
+// in the language the app shows.
+//
+// Git tab, bottom line: a write was refused as another one runs in the same
+// repository.
+func GitJobBusy() string { return In(i18n.Locale()).GitJobBusy() }
+
+// GitJobBusy says "Another git command is running in this repository"
+// in the language of msgs.
+//
+// Git tab, bottom line: a write was refused as another one runs in the same
+// repository.
+func (msgs Messages) GitJobBusy() string {
+	return Catalog.Format(msgs.locale, "gitJobBusy", nil)
+}
+
+// GitJobTerminal says "Run in terminal"
+// in the language the app shows.
+//
+// Git tab, bottom line: button that runs the failed command in a new shell
+// session, where a passphrase can be typed.
+func GitJobTerminal() string { return In(i18n.Locale()).GitJobTerminal() }
+
+// GitJobTerminal says "Run in terminal"
+// in the language of msgs.
+//
+// Git tab, bottom line: button that runs the failed command in a new shell
+// session, where a passphrase can be typed.
+func (msgs Messages) GitJobTerminal() string {
+	return Catalog.Format(msgs.locale, "gitJobTerminal", nil)
+}
+
+// GitJobOutput says "Output"
+// in the language the app shows.
+//
+// Git tab, bottom line: button showing or hiding what git and its hooks
+// wrote.
+func GitJobOutput() string { return In(i18n.Locale()).GitJobOutput() }
+
+// GitJobOutput says "Output"
+// in the language of msgs.
+//
+// Git tab, bottom line: button showing or hiding what git and its hooks
+// wrote.
+func (msgs Messages) GitJobOutput() string {
+	return Catalog.Format(msgs.locale, "gitJobOutput", nil)
+}
+
+// GitJobOutputCut says "Only the end of the output is kept"
+// in the language the app shows.
+//
+// Git tab, over a failed job's output when its start was dropped.
+func GitJobOutputCut() string { return In(i18n.Locale()).GitJobOutputCut() }
+
+// GitJobOutputCut says "Only the end of the output is kept"
+// in the language of msgs.
+//
+// Git tab, over a failed job's output when its start was dropped.
+func (msgs Messages) GitJobOutputCut() string {
+	return Catalog.Format(msgs.locale, "gitJobOutputCut", nil)
+}
+
+// GitJobDismiss says "Dismiss"
+// in the language the app shows.
+//
+// Git tab, bottom line: button hiding the line.
+func GitJobDismiss() string { return In(i18n.Locale()).GitJobDismiss() }
+
+// GitJobDismiss says "Dismiss"
+// in the language of msgs.
+//
+// Git tab, bottom line: button hiding the line.
+func (msgs Messages) GitJobDismiss() string {
+	return Catalog.Format(msgs.locale, "gitJobDismiss", nil)
 }

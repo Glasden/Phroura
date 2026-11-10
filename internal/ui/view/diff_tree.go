@@ -3,6 +3,7 @@ package view
 import (
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -26,7 +27,8 @@ const diffTreeListRows = 9
 type diffRow struct {
 	key   string // its identity among the rows
 	label string // a file's name; a folder's path from the folder above
-	path  string // a folder's path from the repository, "" for a file
+	path  string // a folder's path from the repository after its tree's prefix, "" for a file
+	dir   string // a folder's path from the repository
 	file  int    // the file's index in Diff.Files, -1 for a folder
 	depth int
 	open  bool // a folder showing what lies in it
@@ -43,8 +45,9 @@ type diffNode struct {
 }
 
 // diffTree lists the rows of files as a tree: folders first, then by name;
-// closed holds the folders not showing what lies in them.
-func diffTree(files []DiffFile, closed map[string]bool) []diffRow {
+// closed holds the folders not showing what lies in them, by their paths
+// after prefix, which tells the trees of the groups apart (groupTree).
+func diffTree(files []DiffFile, closed map[string]bool, prefix string) []diffRow {
 	root := &diffNode{file: -1, kids: map[string]*diffNode{}}
 	for i, f := range files {
 		parts := strings.Split(f.Path, "/")
@@ -86,11 +89,7 @@ func diffTree(files []DiffFile, closed map[string]bool) []diffRow {
 		for _, kid := range kids {
 			if kid.file >= 0 {
 				f := files[kid.file]
-				key := f.Path
-				if f.Staged {
-					key += "\x00staged"
-				}
-				rows = append(rows, diffRow{key: key, label: kid.name, file: kid.file, depth: depth, added: kid.added, removed: kid.removed})
+				rows = append(rows, diffRow{key: diffFileKey(f), label: kid.name, file: kid.file, depth: depth, added: kid.added, removed: kid.removed})
 				continue
 			}
 			label := kid.name
@@ -105,8 +104,8 @@ func diffTree(files []DiffFile, closed map[string]bool) []diffRow {
 				label += "/" + only.name
 				kid = only
 			}
-			open := !closed[kid.path]
-			rows = append(rows, diffRow{key: "\x00dir/" + kid.path, label: label, path: kid.path, file: -1, depth: depth, open: open, added: kid.added, removed: kid.removed})
+			open := !closed[prefix+kid.path]
+			rows = append(rows, diffRow{key: "\x00dir/" + prefix + kid.path, label: label, path: prefix + kid.path, dir: kid.path, file: -1, depth: depth, open: open, added: kid.added, removed: kid.removed})
 			if open {
 				walk(kid, depth+1)
 			}
@@ -124,27 +123,52 @@ func (d *Diff) openToChosen() {
 		return
 	}
 	f := d.Files[d.Chosen]
-	key := f.Path
-	if f.Staged {
-		key += "\x00staged"
-	}
-	if key == d.listShown {
+	if diffFileKey(f) == d.listShown {
 		return
 	}
+	prefix := d.treePrefix(fileGroup(f))
 	for p := path.Dir(f.Path); p != "." && p != "/"; p = path.Dir(p) {
-		delete(d.treeClosed, p)
+		delete(d.treeClosed, prefix+p)
 	}
+}
+
+// treePrefix tells the folders of group g's tree from the other groups':
+// a folder closed in one stays open in the others.
+func (d *Diff) treePrefix(g diffGroup) string {
+	if !d.Split {
+		return ""
+	}
+	return "\x00" + strconv.Itoa(int(g)) + "/"
+}
+
+// groupTree is the rows of the tree of group g's files, or of all the
+// files with no Split, their file indexes into d.Files.
+func (d *Diff) groupTree(g diffGroup) []diffRow {
+	var files []DiffFile
+	var index []int
+	for i, f := range d.Files {
+		if !d.Split || fileGroup(f) == g {
+			files, index = append(files, f), append(index, i)
+		}
+	}
+	rows := diffTree(files, d.treeClosed, d.treePrefix(g))
+	for i := range rows {
+		if rows[i].file >= 0 {
+			rows[i].file = index[rows[i].file]
+		}
+	}
+	return rows
 }
 
 // diffTreeFiles builds the rows of the tree in the list of changed files,
 // height high each. Choosing a file shows its change; a click on a folder
 // opens or closes it, as → and ← do.
-func diffTreeFiles(c *ui.Context, t *theme.Tokens, d *Diff, rows []diffRow, height float32, act func(ActionKind)) {
+func diffTreeFiles(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string, rows []diffRow, height float32, act func(ActionKind)) {
 	for _, r := range rows {
 		b := ui.ButtonBase(c.Key(r.key)).Height(height).Shrink(0).Radius(t.Radius.Sm).Padding(0, theme.Space(1.5)).
 			AlignItems(ui.Center)
 		if r.file < 0 {
-			diffTreeFolder(c, t, d, r, b, height)
+			diffTreeFolder(c, t, m, d, id, r, b, height)
 			continue
 		}
 		f := d.Files[r.file]
@@ -178,7 +202,11 @@ func diffTreeFiles(c *ui.Context, t *theme.Tokens, d *Diff, rows []diffRow, heig
 						text(c, "← "+textsafe.MiddlePath(f.Old, 40), t.Type.Caption, t.Color.TextMuted).Shrink(1000).MinWidth(0)
 					}
 				})
-				counts(c, t, f.Added, f.Removed)
+				if d.Split && d.Write {
+					diffRowEnd(c, t, m, d, id, f, b)
+				} else {
+					counts(c, t, f.Added, f.Removed)
+				}
 				ui.Box(c).Width(colGit).Shrink(0).Center().Children(func() {
 					mono(c, t, string(f.Status), t.Type.Caption, statusColor(t, f.Status)).FontWeight(theme.Medium)
 				})
@@ -190,7 +218,7 @@ func diffTreeFiles(c *ui.Context, t *theme.Tokens, d *Diff, rows []diffRow, heig
 // diffTreeFolder fills b, a folder's row, and opens or closes the folder as
 // asked. Its counts are of all that lies in it, which still tells of a folder
 // closed.
-func diffTreeFolder(c *ui.Context, t *theme.Tokens, d *Diff, r diffRow, b ui.Element, height float32) {
+func diffTreeFolder(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, id string, r diffRow, b ui.Element, height float32) {
 	label := textsafe.Line(r.label, 120)
 	b.Label(label).Expanded(r.open)
 	if b.Hovered() {
@@ -220,7 +248,12 @@ func diffTreeFolder(c *ui.Context, t *theme.Tokens, d *Diff, r diffRow, b ui.Ele
 			}
 			icon(c, ic, t.Icon.Small, t.Color.TextSecondary)
 			text(c, label, t.Type.Small, t.Color.TextSecondary).Grow(1).Shrink(1).MinWidth(0)
-			counts(c, t, r.added, r.removed)
+			if d.Split && d.Write {
+				// The folder's buttons act on its files in this group alone.
+				diffFolderEnd(c, t, m, d, id, r, b)
+			} else {
+				counts(c, t, r.added, r.removed)
+			}
 			ui.Box(c).Width(colGit).Shrink(0)
 		})
 	})

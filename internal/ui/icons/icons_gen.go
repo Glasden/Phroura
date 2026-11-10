@@ -43,6 +43,8 @@ const (
 	GitCompare
 	GitBranch
 	Tag
+	Minus
+	Undo2
 	Folder
 	FolderOpen
 	Inbox
@@ -146,6 +148,8 @@ var iconNames = [...]string{
 	"git-compare",
 	"git-branch",
 	"tag",
+	"minus",
+	"undo-2",
 	"folder",
 	"folder-open",
 	"inbox",
@@ -243,6 +247,8 @@ var svgSHA256 = [...]string{
 	"bc78527980315ced568b45e168ae10f29f3023cb179b502b49cd45d9811e7816",
 	"d3822fc4a0617004d567b0f6d4e9e9e8c04cb4535b5eb900ff3744c395c9902b",
 	"d71244e22bbbab7dab389cbfbb3eecde0afcba6e42f78bf5295b6ee3a1f4c314",
+	"df00c597bf626a049ba7a723a42183750db898acf11227bd51021aa384c2d9dd",
+	"583c63e14e6e9d0721f7aa76d956bfbaefc60ee6c469ecfe82446f409b36ccea",
 	"dbdfbe259645cf3ca60afcd6c933fdbf6202ae417e537c0187505f3ff855f8d3",
 	"df33e389e37743df2cfa77a17068faf64bd570b0d4068676dc24613b0b4c9a44",
 	"1dc5f691a8b85e69bdc82b7669b09a6a7a17dfd6af7d8ea94910def42271779e",

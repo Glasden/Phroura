@@ -688,9 +688,8 @@ const (
 )
 
 // Diff is a diff tab (§9.8): a repository's changes against Base, its
-// working tree's or, with Staged, its index's. The app fills it; the view
-// sets Staged and Chosen as the user changes them and sends DoDiffStaged
-// and DoDiffChoose.
+// working tree's and its index's. The app fills it; the view sets Chosen
+// as the user changes it and sends DoDiffChoose.
 type Diff struct {
 	State  DiffState
 	Repo   string // the repository's root on the server
@@ -699,14 +698,29 @@ type Diff struct {
 	// Worktrees are the repository's worktrees, the main one first, which
 	// the header offers while there is more than one (protocol §6.8).
 	Worktrees []DiffWorktree
-	// Staged lists only the changes in the index, the header's switch.
-	Staged bool
+	// Split groups Files (§9.8, ADR-0031): conflicts, then the index's
+	// changes against HEAD, then the working tree's against the index.
+	// The app sets it while the changes are against HEAD and nothing is
+	// compared; else each path has one entry, the working tree's.
+	Split bool
+	// Write offers the writes on the groups: stage, unstage, discard and
+	// commit, which the server's git can run (2.25 or later).
+	Write bool
+	// Commit is the commit box's state, which the view edits.
+	Commit CommitBox
+	// Job is the last write the user started in the tab and how it went,
+	// nil for none or once dismissed.
+	Job *GitJob
+	// AgentHere says an agent is at work in the worktree: the commit box
+	// says that it commits the index as it is at the click.
+	AgentHere bool
 	// Poll is how often the tab refreshes while the server polls for
 	// changes, which the header says; zero while it is told of them.
 	Poll time.Duration
 	// Files are the changed files, untracked ones last, as git.changes
-	// lists them: one entry a path, the index's while Staged, else the
-	// working tree's, or the index's for a file changed only there.
+	// lists them. While Split, by group: a path changed in both the index
+	// and the working tree has an entry in each. Else one entry a path,
+	// the working tree's, or the index's for a file changed only there.
 	Files []DiffFile
 	// Truncated says Files are the first of more (protocol §6.8).
 	Truncated bool
@@ -731,7 +745,7 @@ type Diff struct {
 	Mode DiffMode
 	// Compare, while set, has Files and Body be two commits' changes in
 	// place of the working tree's: a commit opened from History, or what
-	// an agent's diff.open compared. Base, Staged and Filter wait behind it.
+	// an agent's diff.open compared. Base and Filter wait behind it.
 	Compare *DiffCompare
 	// GitSync is how the branch stands to its upstream.
 	GitSync
@@ -760,6 +774,64 @@ type Diff struct {
 	// treeClosed holds the folders of the changed files' tree (§9.8) the
 	// user closed, by their paths: the view's own, all open at first.
 	treeClosed map[string]bool
+	// confirm is the discard the dialog asks about.
+	confirm gitConfirm
+	// underH is the height of what lay under the body in the last frame:
+	// the commit box and the job's line, which the list leaves room for.
+	underH float32
+}
+
+// CommitBox is a Git tab's commit box (§9.8, ADR-0031).
+type CommitBox struct {
+	Message string
+	// Amend has the commit replace the last one; Amendable says the last
+	// one can be replaced, as no remote branch has it (no force push).
+	Amend, Amendable bool
+}
+
+// GitJob is a write the user started (§9.8, ADR-0031) and how it went.
+type GitJob struct {
+	Op      string // proto's GitRun op
+	State   GitJobState
+	Started time.Time
+	// Reason is proto's GitJob reason, "" for none known.
+	Reason string
+	// Exit is git's exit code, negative when it did not run or was killed.
+	Exit int
+	// ServeEnv says the job ran in serve's own environment, the login
+	// shell's not resolved: a hook may not find its commands.
+	ServeEnv bool
+	// Output is the end of what git and its hooks wrote, Cut while its
+	// start was dropped: the server's, untrusted.
+	Output string
+	Cut    bool
+	// Hash and Files are the commit a commit job made.
+	Hash  string
+	Files int
+	// Terminal offers "Run in terminal", which runs the same command in a
+	// shell session where a passphrase can be typed.
+	Terminal bool
+	// open says the output shows: the view's.
+	open bool
+}
+
+// GitJobState is where a GitJob is.
+type GitJobState int
+
+const (
+	GitJobRunning  GitJobState = iota
+	GitJobDone                 // git ran and exited 0
+	GitJobFailed               // see Reason, Exit and Output
+	GitJobCanceled             // the user cancelled it
+	GitJobLost                 // serve ended before it did: how it went is not known
+)
+
+// GitHunkRef is a hunk of the chosen file that DoGitHunk acts on with Op,
+// one of proto's GitRun ops: its lines as mygo's diff view numbers them.
+type GitHunkRef struct {
+	Op               string
+	OldStart, OldEnd int
+	NewStart, NewEnd int
 }
 
 // DiffRefs are a repository's branches, the server's: untrusted.
@@ -899,7 +971,7 @@ type DiffFile struct {
 	Status         byte   // git's letter: M, A, D, R, ?
 	Path, Old      string // relative to Diff.Repo; Old is the path before a rename
 	Added, Removed int
-	// Staged marks the index's change, whose versions are the index's.
+	// Staged marks the index's change, whose new version is the index's.
 	Staged bool
 }
 
@@ -916,6 +988,9 @@ type DiffBody struct {
 	// Hidden counts the invisible characters drawn as placeholders, in
 	// both versions (§9.11.3).
 	Hidden int
+	// Hunks says the change takes hunk operations (protocol §6.8): the
+	// view offers them on its hunks while the tab writes.
+	Hunks bool
 }
 
 // Drawer is the activity drawer's state that is the user's (§3.1).
@@ -1564,6 +1639,11 @@ type Action struct {
 	Files *[]string
 	// On is what DoChatShow shows: the Chat, or the terminal.
 	On bool
+	// Changes are the files DoGitStage, DoGitUnstage and DoGitDiscard act
+	// on, as the list showed them at the click; Hunk is the hunk DoGitHunk
+	// acts on. By pointers, as Action stays comparable.
+	Changes *[]DiffFile
+	Hunk    *GitHunkRef
 	// Item is an attachment's ID in Session's Chat, for DoChatAttachRemove.
 	Item int
 }
@@ -1676,10 +1756,8 @@ const (
 	// DoPickerGo shows directory Path in the folder picker, the home directory
 	// for none (§9.13).
 	DoPickerGo
-	// The diff tab (§9.8), for Tab: the user switched Staged or chose
-	// another file (Chosen), or asked to list the changes again after
-	// they failed.
-	DoDiffStaged
+	// The diff tab (§9.8), for Tab: the user chose another file (Chosen),
+	// or asked to list the changes again after they failed.
 	DoDiffChoose
 	DoDiffRetry
 	// DoDiffBase compares Tab's changes with the revision Name instead,
@@ -1708,6 +1786,22 @@ const (
 	// DoDiffAll lists all of Tab's changes, not only those under the
 	// path an agent narrowed them to (Diff.Filter).
 	DoDiffAll
+	// The Git tab's writes (§9.8, ADR-0031), for Tab, only ever on the
+	// user's click: DoGitStage, DoGitUnstage and DoGitDiscard act on the
+	// files Changes, DoGitHunk on Hunk of the chosen file. DoGitCommit
+	// commits as Diff.Commit says; DoGitAmend asks for the last commit's
+	// message for the box, Amend just turned on. DoGitCancel stops the
+	// running job, DoGitTerminal runs the failed one's command in a new
+	// session, DoGitDismiss forgets it.
+	DoGitStage
+	DoGitUnstage
+	DoGitDiscard
+	DoGitHunk
+	DoGitCommit
+	DoGitAmend
+	DoGitCancel
+	DoGitTerminal
+	DoGitDismiss
 	// DoRevealDownload shows the downloaded copy at local Path in the
 	// system's file manager, from NoticeDownloaded's toast.
 	DoRevealDownload
