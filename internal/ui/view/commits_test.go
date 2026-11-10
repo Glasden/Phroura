@@ -378,6 +378,78 @@ func TestHistoryActions(t *testing.T) {
 	last("back", Action{Kind: DoCompareClose, Tab: "diff-atlas"})
 }
 
+// The app answers an action at once, in the middle of the frame that sent
+// it: the commit is gone when its way back returns, the list when the scope
+// changed, the files when a commit opens. The frame must get through that,
+// as it does not with a Do that only records (found on Windows: going back
+// from a commit took the window down).
+func TestGitActionsChangeTheModelAtOnce(t *testing.T) {
+	var d *Diff
+	var last ActionKind
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := inHistory(false)(t, "en", now)
+		d = m.Right.Tabs[1].Diff
+		m.Do = func(a Action) {
+			last = a.Kind
+			switch a.Kind {
+			case DoCompareClose:
+				d.Compare, d.Files, d.Chosen, d.Body = nil, nil, -1, DiffBody{}
+			case DoDiffMode:
+				d.Compare = nil
+			case DoHistoryOpen:
+				for i := range d.History.Commits {
+					if c := d.History.Commits[i]; c.Hash == a.Name {
+						d.Compare, d.Files, d.Chosen, d.Body = &DiffCompare{Head: c.Hash, Commit: &c}, nil, -1, DiffBody{}
+					}
+				}
+			case DoHistoryScope:
+				d.History.Commits, d.History.Rows, d.History.Lanes, d.History.More = nil, nil, 0, false
+				d.History.State = HistoryLoading
+				d.History.Walk++
+			}
+		}
+		return m
+	})
+	tx := locales.In("en")
+	step := func(what, click string, want ActionKind) {
+		t.Helper()
+		tt.Frame()
+		tt.Click(click)
+		tt.Frame()
+		tt.Frame()
+		if last != want {
+			t.Fatalf("%s: the last action is %v, want %v", what, last, want)
+		}
+	}
+	history := d.History
+	step("open", "修复登录页的跳转", DoHistoryOpen)
+	if d.Compare == nil || !tt.HasText(tx.CommitNoFiles()) {
+		t.Fatalf("the commit did not open: %q", tt.Texts())
+	}
+	step("back", tx.CompareBackHistory(), DoCompareClose)
+	if d.Compare != nil || !tt.HasText("修复登录页的跳转") {
+		t.Fatalf("the history did not come back: %q", tt.Texts())
+	}
+	step("open again", "修复登录页的跳转", DoHistoryOpen)
+	step("the other view", tx.GitModeChanges(), DoDiffMode)
+	if d.Compare != nil || d.Mode != DiffChanges {
+		t.Fatalf("mode %v, compare %v", d.Mode, d.Compare)
+	}
+	step("history", tx.GitModeHistory(), DoDiffMode)
+	step("scope", tx.HistoryScopeAll(), DoHistoryScope)
+	if !tt.HasText(tx.FileLoading()) {
+		t.Fatalf("the other scope's list is not being read: %q", tt.Texts())
+	}
+	// Over the window, where the list stays beside the commit.
+	d.History = history
+	tt.Frame()
+	tt.Click(tx.HistoryZoom())
+	step("open over the window", "修复登录页的跳转", DoHistoryOpen)
+	if d.Compare == nil || m.ZoomedHistory() == "" {
+		t.Fatalf("compare %v, zoomed %v", d.Compare, m.ZoomedHistory())
+	}
+}
+
 // The end of the list asks for older commits by itself once for a length
 // of the list: a read that fails must not be asked again frame after
 // frame. Its button asks again.

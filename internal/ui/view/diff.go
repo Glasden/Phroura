@@ -45,6 +45,14 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 	setWorktree := func(root string) { m.do(Action{Kind: DoDiffWorktree, Tab: id, Path: root}) }
 	col := ui.Column(c.Key("diff-state")).Grow(1).Shrink(1).MinHeight(0)
 	room := col.Bounds().H
+	// The way back out of a commit is sent once the tab is built: the app
+	// leaves the commit at once, and the rest of the frame is still its.
+	back := false
+	defer func() {
+		if back {
+			act(DoCompareClose)
+		}
+	}()
 	col.Children(func() {
 		if m.graph.open && m.graph.tab == id {
 			// The full-window history shows the tab's commits and changes:
@@ -76,7 +84,13 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 		above := float32(2 * diffHeadHeight)
 		switch {
 		case d.Compare != nil:
-			above += compareHead(c, t, m, d, act, true)
+			above += compareHead(c, t, m, d, func(k ActionKind) {
+				if k == DoCompareClose {
+					back = true
+					return
+				}
+				act(k)
+			}, true)
 			if len(d.Files) == 0 {
 				none := tx.CompareNoFiles()
 				if d.Compare.Commit != nil {
