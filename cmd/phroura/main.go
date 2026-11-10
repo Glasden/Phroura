@@ -22,6 +22,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -68,6 +69,11 @@ func main() {
 		// The file first: a GUI executable may have no standard error,
 		// and MultiWriter stops at the first writer that fails.
 		log.SetOutput(io.MultiWriter(f, os.Stderr))
+		// A crash's trace too, for the same reason: without it the
+		// window is gone and nothing says why.
+		if err := debug.SetCrashOutput(f, debug.CrashOptions{}); err != nil {
+			log.Printf("crash output: %v", err)
+		}
 	}
 	log.Printf("phroura %s", version.Version)
 	if *dataDir != "" {
