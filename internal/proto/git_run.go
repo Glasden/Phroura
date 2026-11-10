@@ -1,0 +1,248 @@
+package proto
+
+import (
+	"path"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+// Channel B's writes (§6.8 git.run, ADR-0031): run as jobs in the user's
+// own git environment, only ever on the user's click.
+const (
+	MethodGitRun    = "git.run"
+	MethodGitCancel = "git.cancel"
+	NotifyGitJob    = "git.job"
+)
+
+// The ops of git.run.
+const (
+	GitRunStage   = "stage"
+	GitRunUnstage = "unstage"
+	GitRunDiscard = "discard"
+	GitRunCommit  = "commit"
+)
+
+// gitRunLater are the ops of ADR-0031's later stages, answered with
+// unsupported by this version.
+var gitRunLater = []string{"switch", "branch.create", "branch.delete", "worktree.add", "worktree.remove", "fetch", "pull", "push"}
+
+// Limits of git.run (§6.8).
+const (
+	MaxGitRunPaths     = 2000     // paths and untracked together
+	MaxGitMessage      = 65536    // characters of a commit message
+	MaxGitVersionID    = 128      // characters of an oldId or newId
+	MaxGitJobOutput    = 64 << 10 // bytes of a job's output kept, its end
+	MaxGitJobs         = 4        // jobs one serve runs at once
+	GitJobTimeoutSecs  = 600
+	GitRunMinVersion   = "2.25"
+	gitRunMinMajor     = 2
+	gitRunMinMinor     = 25
+	gitJobIDPattern    = `^gj_[0-9]+$`
+	gitJobIDMaxLength  = 32
+	gitHunkMaxLine     = 1 << 24
+	gitMessageMaxBytes = 4 * MaxGitMessage
+)
+
+// The states of a finished job.
+const (
+	GitJobDone     = "done"
+	GitJobFailed   = "failed"
+	GitJobCanceled = "canceled"
+)
+
+// The reasons a job failed, when serve knows one.
+const (
+	GitJobChanged = "changed" // what was to change changed; nothing ran
+	GitJobPushed  = "pushed"  // the commit to amend is on a remote branch
+	GitJobTimeout = "timeout" // killed after GitJobTimeoutSecs
+	GitJobSign    = "sign"    // signing the commit needed a passphrase
+)
+
+// The environments a job ran in.
+const (
+	GitEnvLogin = "login" // the user's login shell's
+	GitEnvServe = "serve" // serve's own: resolving the login one failed
+)
+
+var gitJobID = regexp.MustCompile(gitJobIDPattern)
+
+// ValidGitJobID reports whether id is a job id serve could have made.
+func ValidGitJobID(id string) bool {
+	return len(id) <= gitJobIDMaxLength && gitJobID.MatchString(id)
+}
+
+// GitRunSupported reports whether git at version, as hello reports it, can
+// run git.run: 2.25 or later, which has --pathspec-from-file.
+func GitRunSupported(git Tool) bool {
+	if !git.Available {
+		return false
+	}
+	major, rest, ok := strings.Cut(git.Version, ".")
+	if !ok {
+		return false
+	}
+	minor := rest
+	if i := strings.IndexFunc(rest, func(r rune) bool { return r < '0' || r > '9' }); i >= 0 {
+		minor = rest[:i]
+	}
+	m, err1 := strconv.Atoi(major)
+	n, err2 := strconv.Atoi(minor)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	return m > gitRunMinMajor || m == gitRunMinMajor && n >= gitRunMinMinor
+}
+
+// GitHunk is a block of a split comparison's two texts (§6.8): lines of
+// Old and New split at "\n", from 0, end exclusive.
+type GitHunk struct {
+	OldStart int `json:"oldStart"`
+	OldEnd   int `json:"oldEnd"`
+	NewStart int `json:"newStart"`
+	NewEnd   int `json:"newEnd"`
+}
+
+// GitVersions are git.fileVersions's OldID and NewID as the terminal showed
+// the hunk against.
+type GitVersions struct {
+	Old string `json:"old"`
+	New string `json:"new"`
+}
+
+// GitRunParams ask for one write. File ops give Paths (and Untracked, for
+// discard); a hunk op gives Path, Hunk and Versions; commit gives Message,
+// and Paths to stage first while nothing is staged.
+type GitRunParams struct {
+	Repo      string       `json:"repo"`
+	Op        string       `json:"op"`
+	Paths     []string     `json:"paths,omitempty"`
+	Untracked []string     `json:"untracked,omitempty"`
+	Path      string       `json:"path,omitempty"`
+	Hunk      *GitHunk     `json:"hunk,omitempty"`
+	Versions  *GitVersions `json:"versions,omitempty"`
+	Message   string       `json:"message,omitempty"`
+	Amend     bool         `json:"amend,omitempty"`
+}
+
+// IsHunk reports whether p asks for a hunk op.
+func (p *GitRunParams) IsHunk() bool {
+	return p.Path != "" || p.Hunk != nil || p.Versions != nil
+}
+
+func (p *GitRunParams) Validate() *Error {
+	if !validAbsolutePath(p.Repo) {
+		return Errorf(CodeInvalidParams, "invalid repo")
+	}
+	switch p.Op {
+	case GitRunStage, GitRunUnstage, GitRunDiscard, GitRunCommit:
+	default:
+		for _, later := range gitRunLater {
+			if p.Op == later {
+				return Errorf(CodeUnsupported, "git op is not supported by this version")
+			}
+		}
+		return Errorf(CodeInvalidParams, "unknown git op")
+	}
+	if p.Op != GitRunCommit && (p.Message != "" || p.Amend) {
+		return Errorf(CodeInvalidParams, "message and amend belong to commit")
+	}
+	if p.IsHunk() {
+		if p.Op == GitRunCommit || len(p.Paths) != 0 || len(p.Untracked) != 0 {
+			return Errorf(CodeInvalidParams, "a hunk op takes path, hunk and versions alone")
+		}
+		if e := ValidGitPath(p.Path); e != nil {
+			return e
+		}
+		h, v := p.Hunk, p.Versions
+		if h == nil || v == nil {
+			return Errorf(CodeInvalidParams, "a hunk op needs path, hunk and versions")
+		}
+		if h.OldStart < 0 || h.OldStart > h.OldEnd || h.OldEnd > gitHunkMaxLine || h.NewStart < 0 || h.NewStart > h.NewEnd || h.NewEnd > gitHunkMaxLine {
+			return Errorf(CodeInvalidParams, "invalid hunk range")
+		}
+		for _, id := range []string{v.Old, v.New} {
+			if id == "" || len(id) > MaxGitVersionID || hasControl(id) {
+				return Errorf(CodeInvalidParams, "invalid versions")
+			}
+		}
+		return nil
+	}
+	if len(p.Untracked) != 0 && p.Op != GitRunDiscard {
+		return Errorf(CodeInvalidParams, "untracked belongs to discard")
+	}
+	n := len(p.Paths) + len(p.Untracked)
+	if n > MaxGitRunPaths || n == 0 && p.Op != GitRunCommit {
+		return Errorf(CodeInvalidParams, "paths must be 1-%d", MaxGitRunPaths)
+	}
+	for _, list := range [][]string{p.Paths, p.Untracked} {
+		for _, name := range list {
+			if e := ValidGitPath(name); e != nil {
+				return e
+			}
+		}
+	}
+	if p.Op == GitRunCommit {
+		if strings.TrimSpace(p.Message) == "" || len(p.Message) > gitMessageMaxBytes || utf8.RuneCountInString(p.Message) > MaxGitMessage || strings.ContainsRune(p.Message, 0) || !utf8.ValidString(p.Message) {
+			return Errorf(CodeInvalidParams, "commit needs a message of at most %d characters", MaxGitMessage)
+		}
+	}
+	return nil
+}
+
+// ValidGitPath checks a path relative to a worktree's root, as
+// git.fileVersions and git.run take them.
+func ValidGitPath(name string) *Error {
+	for _, segment := range strings.Split(name, "/") {
+		if segment == ".." {
+			return Errorf(CodeInvalidParams, "path must not contain parent segments")
+		}
+	}
+	clean := path.Clean(name)
+	if name == "" || path.IsAbs(name) || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.ContainsRune(name, 0) || !utf8.ValidString(name) {
+		return Errorf(CodeInvalidParams, "path must be repository relative")
+	}
+	return nil
+}
+
+// GitRunResult is the job that runs it.
+type GitRunResult struct {
+	Job string `json:"job"`
+}
+
+type GitCancelParams struct {
+	Job string `json:"job"`
+}
+
+func (p *GitCancelParams) Validate() *Error {
+	if !ValidGitJobID(p.Job) {
+		return Errorf(CodeInvalidParams, "invalid job")
+	}
+	return nil
+}
+
+type GitCancelResult struct{}
+
+// GitJob is git.job: a job's end. Output is untrusted and may hold
+// credentials: shown in the panel alone, never logged.
+type GitJob struct {
+	Job             string        `json:"job"`
+	Repo            string        `json:"repo"`
+	Op              string        `json:"op"`
+	State           string        `json:"state"`
+	Exit            *int          `json:"exit,omitempty"`
+	Reason          string        `json:"reason,omitempty"`
+	Env             string        `json:"env,omitempty"`
+	ElapsedMs       int64         `json:"elapsedMs"`
+	Output          string        `json:"output,omitempty"`
+	OutputTruncated bool          `json:"outputTruncated,omitempty"`
+	Commit          *GitJobCommit `json:"commit,omitempty"`
+}
+
+// GitJobCommit is the commit a commit job made: its hash, and how many
+// paths it changed against its first parent.
+type GitJobCommit struct {
+	Hash  string `json:"hash"`
+	Files int    `json:"files"`
+}

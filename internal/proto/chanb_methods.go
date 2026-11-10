@@ -114,6 +114,9 @@ type GitChangesParams struct {
 	Base      string `json:"base,omitempty"`
 	Head      string `json:"head,omitempty"`
 	MergeBase bool   `json:"mergeBase,omitempty"`
+	// Split has the working tree's changes against the index, not HEAD,
+	// next to the index's against HEAD (§6.8, ADR-0031).
+	Split bool `json:"split,omitempty"`
 }
 
 func (p *GitChangesParams) Validate() *Error {
@@ -125,6 +128,9 @@ func (p *GitChangesParams) Validate() *Error {
 	}
 	if p.MergeBase && p.Base == "" {
 		return Errorf(CodeInvalidParams, "mergeBase requires base")
+	}
+	if p.Split && (p.Base != "" && p.Base != "HEAD" || p.Head != "" || p.MergeBase) {
+		return Errorf(CodeInvalidParams, "split compares with HEAD alone")
 	}
 	return nil
 }
@@ -181,11 +187,12 @@ type GitFileVersionsParams struct {
 	Head      string `json:"head,omitempty"`
 	MergeBase bool   `json:"mergeBase,omitempty"`
 	Staged    bool   `json:"staged"`
+	Split     bool   `json:"split,omitempty"`
 }
 
 // Changes are the params of the git.changes that lists this file.
 func (p *GitFileVersionsParams) Changes() GitChangesParams {
-	return GitChangesParams{Repo: p.Repo, Base: p.Base, Head: p.Head, MergeBase: p.MergeBase}
+	return GitChangesParams{Repo: p.Repo, Base: p.Base, Head: p.Head, MergeBase: p.MergeBase, Split: p.Split}
 }
 
 func (p *GitFileVersionsParams) Validate() *Error {
@@ -196,23 +203,20 @@ func (p *GitFileVersionsParams) Validate() *Error {
 	if p.Head != "" && p.Staged {
 		return Errorf(CodeInvalidParams, "head and staged are mutually exclusive")
 	}
-	clean := path.Clean(p.Path)
-	for _, segment := range strings.Split(p.Path, "/") {
-		if segment == ".." {
-			return Errorf(CodeInvalidParams, "path must not contain parent segments")
-		}
-	}
-	if p.Path == "" || path.IsAbs(p.Path) || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.ContainsRune(p.Path, 0) || !utf8.ValidString(p.Path) {
-		return Errorf(CodeInvalidParams, "path must be repository relative")
-	}
-	return nil
+	return ValidGitPath(p.Path)
 }
 
+// GitFileVersionsResult is a file's two versions. OldID and NewID are each
+// returned side's SHA-256, which a hunk op gives back; Hunks says the file
+// takes hunk ops (§6.8).
 type GitFileVersionsResult struct {
 	Old       *string `json:"old"`
 	New       *string `json:"new"`
 	Binary    bool    `json:"binary"`
 	Truncated bool    `json:"truncated"`
+	OldID     string  `json:"oldId,omitempty"`
+	NewID     string  `json:"newId,omitempty"`
+	Hunks     bool    `json:"hunks,omitempty"`
 }
 
 type FSWatchParams struct {

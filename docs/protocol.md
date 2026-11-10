@@ -134,7 +134,7 @@ Windows 本机：Phroura 终端                          服务器
 - **行列号**：从 1 开始。
 - **时间**：RFC 3339 UTC 字符串，如 `2026-10-31T12:00:00Z`。
 - **时长**：参数名不带单位时为**秒**；毫秒参数名以 `Ms` 结尾。
-- **ID**：终端生成的 ID 是带前缀的字符串：`rq_`（请求）、`pv_`（预览）、`tn_`（隧道）、`w_`（文件监听）、`cs_`（Chat 订阅，§6.13）、`sp_`（子 agent，`crypto/rand` 至少 64 位，匹配 `^sp_[0-9a-f]{16,64}$`；文档里的示例都是缩短的）。
+- **ID**：终端生成的 ID 是带前缀的字符串：`rq_`（请求）、`pv_`（预览）、`tn_`（隧道）、`w_`（文件监听）、`cs_`（Chat 订阅，§6.13）、`sp_`（子 agent，`crypto/rand` 至少 64 位，匹配 `^sp_[0-9a-f]{16,64}$`；文档里的示例都是缩短的）。serve 生成的有 `gj_`（git 作业，§6.8 `git.run`）。
 - **文本长度**：按 Unicode 字符计。超出上限返回 `invalid_params`，不静默截断。`agent.spawn` 的 `prompt` 例外，按 UTF-8 字节计，因为上限来自 argv（§5.5）。
 
 ### 4.4 错误码
@@ -156,7 +156,7 @@ Windows 本机：Phroura 终端                          服务器
 | 2003 | `expired` | 待处理请求超过有效期仍无人处理 | 5 |
 | 2004 | `policy_denied` | 设置中禁用了该方法；`agent.spawn` 的调用方不允许派发时也用它，`data.cause` 为 `recursion` 或 `unresolved`；总开关关闭时 `agent.spawn`、`agent.presets` 都返回它，`data.cause` 为 `off`（§5.3） | 4 |
 | 2005 | `rate_limited` | 超出限流；`data.retryAfter` 为建议等待秒数 | 1 |
-| 2006 | `busy` | 同一会话已有待处理的用户操作；`data.requestId` 为它的 ID | 1 |
+| 2006 | `busy` | 同一会话已有待处理的用户操作，`data.requestId` 为它的 ID；通道 B 的 `git.run`：同一仓库已有作业在跑，`data.job` 为它的作业号（§6.8） | 1 |
 | 2007 | `limit_reached` | 子 agent 数量到了硬上限（§5.3）；`data.limit` 为 `alive`、`running` 或 `rate`，`data.max` 是生效的上限，`rate` 时 `data.retryAfter` 是建议等待的秒数 | 1 |
 | 3001 | `not_found` | 文件、请求、隧道、仓库等不存在 | 6 |
 | 3002 | `port_not_listening` | 远端端口在等待时限内仍未监听 | 6 |
@@ -452,7 +452,7 @@ agent 识别规则（实现可扩展，至少包含）：
   "repo": "/home/u/proj",   // 必填。helper 用 `git rev-parse --show-toplevel` 从 cwd 解析
   "path": "src/app.ts",     // 可选，相对 repo；省略 = 全部变更
   "base": "HEAD",           // 可选，默认 HEAD
-  "staged": false,          // 可选，true = 只看暂存区
+  "staged": false,          // 可选，true = 定位到已暂存的改动，见下
   "commit": "a1b2c3d",      // 可选，看这一个提交改了什么（相对它的第一个父提交）
   "head": "feat"            // 可选，比较 base 到 head 两个提交，不看工作区
 }
@@ -462,6 +462,7 @@ agent 识别规则（实现可扩展，至少包含）：
 
 - `commit`、`head` 的写法规则同 `base`（§6.8），不存在 → `not_found`（ADR-0031）。`commit` 和 `base`、`head`、`staged` 互斥；`head` 要同时给 `base`，和 `staged` 互斥；违反时 `invalid_params`。
 - 带 `commit` 或 `head` 时终端取数据用 `git.changes` 的 `head`，仍是只读的显示：级别不变，不切标签、不动焦点（§5.6）。
+- `staged: true` 让终端选中"已暂存"那一组里的文件（给了 `path` 时是它在那一组的那一条），不再是一个只看暂存区的视图（ADR-0031）：基准是 HEAD 时 Git 标签按暂存区分组（§6.8 的 `split`），用户在同一个列表里看得到未暂存的。基准不是 HEAD 时没有分组，`staged` 不起作用。
 
 ---
 
@@ -772,6 +773,7 @@ agent 识别规则（实现可扩展，至少包含）：
 - `protocol` 和自己的不一致时，serve 回 `protocol_mismatch`（`data.expected` 为自己的版本）并退出，终端应重新部署 helper（§3 第 6 条）。
 - `tmux`、`git` 的 `version` 取自 `tmux -V`、`git --version` 输出里的版本号；命令不存在或运行失败时 `available` 为 false，`version` 省略。
 - `shmDir` 是 §2 的 `/dev/shm/phroura-<uid>`，hello 时不创建。
+- git 的写操作（`git.run`）要 2.25 以上：`--pathspec-from-file` 从这一版起才有。终端据 `git.version` 决定显示不显示写的入口。
 
 hello 之后，serve 立即执行一次清理（§6.11）。
 
@@ -790,6 +792,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `git.worktrees` | 仓库的 worktree 列表，以及各自有没有改动 | — |
 | `git.log` / `git.refs` | 提交历史；分支列表（ADR-0031） | — |
 | `git.ignored` | 判断当前目录下被 git 忽略的条目 | — |
+| `git.run` / `git.cancel` | 暂存、取消暂存、丢弃、提交，作为后台作业执行；取消作业（ADR-0031） | `git.job` |
 | `fs.watch` / `fs.unwatch` | 监听目录变化 | `fs.changed` |
 | `secret.store` / `secret.delete` / `secret.list` | 管理 secret | — |
 | `chat.subscribe` / `chat.unsubscribe` / `chat.history` | 把 agent 的会话记录解析成 Chat 视图的行（§6.13，ADR-0023） | `chat.rows` |
@@ -1043,6 +1046,12 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 }
 // git.fileVersions params：一个提交里的一个文件，相对它的第一个父提交
 {"repo": "/home/u/proj", "path": "src/app.ts", "head": "c3d4e5f", "staged": false}
+// git.changes params：按暂存区分开（split），给"已暂存""未暂存"两组
+{"repo": "/home/u/proj", "split": true}
+// git.fileVersions params：未暂存那一组的一个文件，old 是暂存区的版本
+{"repo": "/home/u/proj", "path": "src/app.ts", "staged": false, "split": true}
+// git.fileVersions result：带两侧的版本号，可以做 hunk 级的操作
+{"old": "…", "new": "…", "binary": false, "truncated": false, "oldId": "9f86d081…", "newId": "2c26b46b…", "hunks": true}
 ```
 
 - 不是 git 仓库 → `not_found`；服务器没有 git → `unsupported`。
@@ -1061,6 +1070,9 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
   - `upstream` 是当前分支的上游的短名；没设上游或 HEAD 游离时省略。`ahead`、`behind` 是 HEAD 有而上游没有、上游有而 HEAD 没有的提交数；上游设了但那个引用已经不在时，`upstream` 照常给，这两个省略。只比本地已有的引用，serve 不联网。
   - `fetchedAt` 是上次 fetch 的时间：这个 worktree 的 git 目录和 common dir 里 `FETCH_HEAD` 较新的 mtime；没有这个文件时省略。
   - `operation` 是没做完的操作，没有时省略。serve 只看这个 worktree 的 git 目录里的标记，不解析 `git status` 的文字，按这个顺序取第一个：`rebase`（有 `rebase-merge`，或有 `rebase-apply` 而没有 `rebase-apply/applying`）、`am`（有 `rebase-apply/applying`）、`merge`（`MERGE_HEAD`）、`cherry-pick`（`CHERRY_PICK_HEAD`）、`revert`（`REVERT_HEAD`）、`bisect`（`BISECT_LOG`）。
+- **`split: true`**（两个方法都有，ADR-0031 阶段 2）：按暂存区把改动分成两段，给 Git 标签的"已暂存""未暂存"两组和它们的按钮用。只能和省略的或为 `HEAD` 的 `base` 一起给，同时给 `head` 或 `mergeBase` 返回 `invalid_params`。这时 `staged: true` 的仍是暂存区相对 HEAD；`staged: false` 的已跟踪文件换成**工作区相对暂存区**，`status` 取工作区那一列（`M`、`D`），增删行数也按这一段算；未跟踪和冲突的照旧。`git.fileVersions` 给了 `split`、`staged: false` 时，`old` 是暂存区的版本（`:0:<path>`），暂存区里没有它（未跟踪、冲突）时为 null。仓库还没有提交时，HEAD 按空树算。给了 `split` 的 `git.changes` 先中和仓库配置的 clean、process 过滤器（`-c filter.<名字>.clean= -c filter.<名字>.process= -c filter.<名字>.required=false`），守 ADR-0031 的"读不执行仓库配置的程序"；代价是 stat 信息过期的过滤文件（比如被 touch 过的 LFS 文件）会显示成未暂存的改动，暂存它时真正的过滤器运行，git 发现没有变化，刷新后这一条消失。不给 `split` 的旧比较还保留过滤器，等 serve 的 git 配置视图一起改（`docs/PROGRESS.md`）。
+- **`oldId`、`newId`**（`git.fileVersions` 的结果）：两侧各自的版本号，是 serve 返回的那份字节的 SHA-256 十六进制，那一侧为 null 时省略。终端不解析，hunk 操作时原样交回 `git.run`，serve 据此确认这段时间里两侧都没变。
+- **`hunks: true`**（`git.fileVersions` 的结果）：可以对这个文件做 hunk 级的操作（`git.run`），否则省略，终端只给文件级的。条件全满足才给：给了 `split`；两侧都有文本（不为 null）；两侧都不含 `\r`；路径的 `filter`、`ident`、`working-tree-encoding` 属性都没设（`check-attr`，只读，不执行程序）。后两条不满足时，暂存区里存的字节可能不等于工作区的：换行转换、过滤器（含 LFS）、关键字展开、编码转换都会让由显示的文本拼出的补丁静默地写错（`spikes/17-git-write` G-hunk）；`text`、`eol` 和 `core.autocrlf` 只转换 CRLF，文本里没有 `\r` 时它们什么也不做，所以不看这几项。
 
 #### `git.worktrees`
 
@@ -1165,6 +1177,111 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - `head: true` 标出 `repo` 所在 worktree 检出的分支。`worktree` 是检出了这个分支的 worktree 的根目录，没有哪个 worktree 检出它时省略。`upstream`、`ahead`、`behind` 的含义和省略规则同 `git.changes`。
 - `default` 是仓库的默认分支，给"和默认分支的分叉点"这个基准用：`origin` 的 `HEAD` 指向的远端跟踪分支，没有 `origin` 而只有一个远端时用那个远端的；取不到时依次取存在的本地分支 `main`、`master`；都没有就省略。
 - 错误、时限、环境隔离同 `git.log`。名字来自仓库，终端按不可信文本显示。
+
+#### `git.run` / `git.cancel`
+
+Git 标签里写的那一半（ADR-0031 阶段 2）：暂存、取消暂存、丢弃、提交。只由用户在面板里的点击或按键发出，自动的调用（轮询、刷新、自动显示、agent 的 `diff.open`）从不发它；不涉及通道 A，没有 agent CLI 映射。和上面的读方法不同，写按**用户自己的 git 环境**执行：hook、过滤器、签名照常运行，结果和用户在 shell 里敲同一条命令一样（§8）。
+
+```jsonc
+// git.run params：文件级
+{"repo": "/home/u/proj", "op": "stage", "paths": ["src/app.ts", "src/new.ts"]}
+{"repo": "/home/u/proj", "op": "unstage", "paths": ["src/app.ts"]}
+{"repo": "/home/u/proj", "op": "discard", "paths": ["src/app.ts"], "untracked": ["tmp/out.log"]}
+// 提交；没有暂存的改动时带上 paths：先暂存它们再提交
+{"repo": "/home/u/proj", "op": "commit", "message": "修复登录跳转\n\n正文"}
+{"repo": "/home/u/proj", "op": "commit", "message": "修复登录跳转", "amend": true}
+{"repo": "/home/u/proj", "op": "commit", "message": "整理", "paths": ["src/app.ts", "src/new.ts"]}
+// hunk 级：一个文件里的一块
+{"repo": "/home/u/proj", "op": "stage", "path": "src/app.ts",
+ "hunk": {"oldStart": 3, "oldEnd": 5, "newStart": 3, "newEnd": 7},
+ "versions": {"old": "9f86d081…", "new": "2c26b46b…"}}
+// git.run result：作业已经接下，在后台执行
+{"job": "gj_1"}
+
+// git.cancel params
+{"job": "gj_1"}
+// git.cancel result
+{}
+
+// 事件：作业结束时发一次
+{"jsonrpc":"2.0","method":"git.job","params":{
+  "job": "gj_1", "repo": "/home/u/proj", "op": "commit", "state": "done",
+  "exit": 0, "env": "login", "elapsedMs": 830,
+  "output": "[STARTED] Preparing lint-staged...\n…",
+  "commit": {"hash": "c3d4e5f…", "files": 3}
+}}
+{"jsonrpc":"2.0","method":"git.job","params":{
+  "job": "gj_2", "repo": "/home/u/proj", "op": "commit", "state": "failed",
+  "exit": 128, "reason": "sign", "env": "login", "elapsedMs": 1032,
+  "output": "error: gpg failed to sign the data:\n…\nfatal: failed to write commit object\n"
+}}
+```
+
+**参数**
+
+- `repo`：绝对路径，worktree 里的任何目录；不是 git 仓库 → `not_found`。命令在它所在 worktree 的根目录里执行，路径都相对这个根。
+- `op`：`stage`、`unstage`、`discard`、`commit` 之一，其它值返回 `invalid_params`；阶段 3、4 的 `op`（ADR-0031）这一版返回 `unsupported`。
+- `paths`、`untracked`：每项是一个文件的路径，规则同 `git.fileVersions` 的 `path`（相对、不含 `..` 段、不含 NUL），两个合起来 1–2000 项，按字面匹配，不是通配。终端传的是用户点击那一刻列出的文件，文件夹的按钮展开成它下面列出的文件，不传目录：丢弃的确认对话框列出的就是要动的全部。重命名要连旧路径一起给。
+- `path`、`hunk`、`versions`：hunk 级操作，和 `paths` 互斥，只有 `stage`、`unstage`、`discard` 有。`hunk` 是 `split` 比较（§6.8）里 `old`、`new` 两段文本的行范围：行按 `\n` 切开（所以以 `\n` 结尾的文本末尾多一个空行，空文本是 0 行），从 0 起、左闭右开，`0 ≤ start ≤ end ≤ 行数`。`versions` 是终端显示这块时 `git.fileVersions` 给的 `oldId`、`newId`，两个都要有。
+- `message`：提交信息，去掉首尾空白后不能为空，最多 65536 个字符，不含 NUL；只有 `commit` 有，`commit` 必须有。`amend`：可选，`true` 时修改上一次提交。`commit` 的 `paths` 可选，`untracked`、hunk 不能给。
+- 不合规则返回 `invalid_params`，不建作业。
+
+**命令表**。`op` 和参数决定 argv，终端传不了别的参数。每条都是 `git --no-pager --literal-pathspecs -c core.quotePath=false -C <根目录>` 加下表：
+
+| op | 情形 | 命令 | stdin |
+|---|---|---|---|
+| `stage` | `paths` | `add -A --pathspec-from-file=- --pathspec-file-nul` | 路径，NUL 分隔 |
+| `unstage` | `paths` | `reset -q --pathspec-from-file=- --pathspec-file-nul` | 路径 |
+| `discard` | `paths` | `restore --worktree --pathspec-from-file=- --pathspec-file-nul` | 路径 |
+| `discard` | `untracked` | 不跑 git，见下 | |
+| `commit` | | `commit -F -`；`amend` 时 `commit --amend -F -` | 提交信息 |
+| `commit` | `paths` | 先按 `stage` 那一行暂存，成功了再按上一行提交 | |
+| `stage` | hunk | `apply --cached --whitespace=nowarn -` | serve 拼的补丁 |
+| `unstage` | hunk | `apply --cached --whitespace=nowarn -` | 补丁 |
+| `discard` | hunk | `apply --whitespace=nowarn -` | 补丁 |
+
+- 表和 helper 里的命令表由测试绑定，改一边另一边就失败（做法同 ADR-0011）。
+- **丢弃未跟踪的文件**：serve 先用只读的 `ls-files -z --others --exclude-standard` 确认每一项现在仍是未跟踪、没被忽略的普通文件或符号链接，有一项不是就整个不做（`reason: "changed"`）；然后在根目录里逐个删掉，不跟随符号链接。删空的目录留着。
+- **hunk**：serve 自己拼补丁，终端不传补丁文本。它先按 §6.8 的 `split` 比较读出这个文件现在的两侧，算出 SHA-256 和 `versions` 对比，有一侧不一样就不做（`reason: "changed"`），终端重读后再给用户看。对得上时由两侧和行范围算出被改的那一方应当变成的全文：
+
+  | op | 比较 | 被改的一方 | 变成 |
+  |---|---|---|---|
+  | `stage` | 未暂存（`old` 暂存区，`new` 工作区） | 暂存区 | `old` 的这块换成 `new` 的这块 |
+  | `discard` | 未暂存 | 工作区 | `new` 的这块换成 `old` 的这块 |
+  | `unstage` | 已暂存（`old` HEAD，`new` 暂存区） | 暂存区 | `new` 的这块换成 `old` 的这块 |
+
+  补丁是被改的一方现在的内容到这份全文，前后各带最多 3 行上下文，不用 `--unidiff-zero`，最后一行没有换行时照 git 的写法标出，路径按 git 的 C 风格加引号。三种都正向应用，不用 `-R`。`hunks` 不为真的文件（§6.8）返回 `invalid_params`。两侧比对之后、`apply` 之前仍有一个小窗口，和 `git add -p` 一样；`apply` 自己会再核对上下文，对不上就失败、不动东西。
+- **修改上一次提交**：serve 先只读地查 HEAD 是否已在某个远端跟踪分支上，在就不做（`reason: "pushed"`），因为不做强制推送。
+
+**作业**
+
+- `git.run` 校验参数、确认仓库存在后立即返回作业号，命令在 worker 里执行；通道 B 的请求是逐个处理的，hook 可能跑几分钟。作业号匹配 `^gj_[0-9]+$`，在一个 serve 里不重复。
+- 同一个仓库（按 `git rev-parse --git-common-dir`，所以同一仓库的几个 worktree 算一个）同时只跑一个作业，再来的返回 `busy`，`data.job` 是在跑的那个。一个 serve 同时最多 4 个作业，再多的也返回 `busy`。
+- 每个作业最多 10 分钟，到时杀掉，`reason: "timeout"`。`git.cancel` 杀掉作业，事件的 `state` 为 `canceled`；作业号不存在或已经结束 → `not_found`。杀的做法：向作业的会话里的进程发 SIGTERM，2 秒后还在的发 SIGKILL。
+- 作业在新会话里运行（setsid），没有控制终端，stdin 只有上表写的内容，没有时是 `/dev/null`：要终端的 hook、pinentry、ssh 的口令都因此直接失败，而不是挂住或者跑到别处（G-hook）。git 正常退出后不杀会话里剩下的进程（hook 自己放到后台的），再等 1 秒就不再读它们的输出。
+- serve 退出（断线）时杀掉正在跑的作业，不发事件。重连后终端按重新读到的状态显示，不续作业。被杀的 git 可能留下 `index.lock`，下一次操作会报出来，界面原样显示 git 的话。
+
+**环境**
+
+- serve 在**第一次** `git.run` 执行之前取一次用户登录 shell 的环境变量，缓存到 serve 退出；同时到来的作业等同一次。不在连接时、不在自动的路径上取：这要以交互方式跑一次用户的 rc，可能拉起 gpg-agent、ssh-agent 这类守护进程。
+- 做法（G-env）：`$SHELL` 的文件名是 `bash`、`zsh` 或 `fish` 时，运行 `$SHELL -l -i -c '"$PHROURA_ENV_EXE" __env'`，在新会话里（setsid，没有控制终端），stdin 是 `/dev/null`，stderr 丢弃。起点是 serve 自己的环境，加上 `PHROURA_ENV_EXE`（helper 自己的绝对路径）、`PHROURA_ENV_MARK`（每次随机）和 `PHROURA_RESOLVING_ENVIRONMENT=1`，rc 可以据最后一个跳过某些段落。`phroura __env` 把环境写到 stdout：`BEGIN:<mark>\0`，每个变量一项、NUL 结尾，`END:<mark>\n`，标记挡住 rc 自己的输出。serve 读到结束标记就算拿到，不等 EOF（rc 放到后台的进程会一直占着输出），最多读 1 MiB；之后给 shell 1 秒，再向会话号等于 shell 的 pid 的进程（扫 `/proc`）发 SIGKILL。
+- 结果去掉 `PWD`、`OLDPWD`、`SHLVL`、`_` 和上面三个 `PHROURA_` 变量，其余原样保留。
+- **回落**：10 秒内没拿到、shell 没输出环境就退出了（rc 里 `exec` 了 tmux 或别的 shell、`exit`）、`$SHELL` 不是上面三个，都用 serve 自己的环境，同样清理会话。作业事件的 `env` 写 `serve`，界面据此提示"hook 找不到命令时，在终端里运行"；回落的原因只写进 serve 的日志。
+- 执行命令时，在这份环境上去掉会改变仓库定位和路径解释的变量（`GIT_DIR`、`GIT_WORK_TREE`、`GIT_INDEX_FILE`、`GIT_OBJECT_DIRECTORY`、`GIT_ALTERNATE_OBJECT_DIRECTORIES`、`GIT_COMMON_DIR`、`GIT_NAMESPACE`、`GIT_CEILING_DIRECTORIES`、`GIT_DISCOVERY_ACROSS_FILESYSTEM`、`GIT_PREFIX`、`GIT_LITERAL_PATHSPECS`、`GIT_GLOB_PATHSPECS`、`GIT_NOGLOB_PATHSPECS`、`GIT_ICASE_PATHSPECS`、`GIT_QUARANTINE_PATH`、`GIT_CONFIG_PARAMETERS`），加上 `GIT_TERMINAL_PROMPT=0`、`GIT_EDITOR=:`、`GIT_SEQUENCE_EDITOR=:`。其余的（包括用户自己设的 `GIT_SSH_COMMAND`、`GIT_AUTHOR_NAME`）照用户的来。
+- 服务器没有 git、或 git 的版本读不出来或低于 2.25 时，`git.run` 返回 `unsupported`；终端在 hello 报的版本低于 2.25 时就不显示写的入口（不变量 7）。
+
+**事件 `git.job`**
+
+- 每个作业结束时发一次，不发进行中的。`state`：`done`（git 以 0 退出）、`failed`、`canceled`。
+- `exit` 是 git 的退出码，没运行到 git（`changed`、`pushed`）或被杀时省略。`commit` 带 `paths` 时，暂存那一步失败就以它的退出码结束，不再提交。
+- `reason`：只在 `failed` 时可能有，终端据它给提示，没有就只显示输出。
+  - `changed`：校验时发现要动的东西变了，什么都没做。
+  - `pushed`：要修改的提交已经推送了。
+  - `timeout`：超过 10 分钟被杀。
+  - `sign`：提交时签名要口令而失败。serve 按输出判断：有 `[GNUPG:] FAILURE sign`、`gpg failed to sign the data` 或 `incorrect passphrase supplied to decrypt private key`（ssh 格式的签名）。前一个是 gpg 的状态行、后一个是 ssh-keygen 的话，都不随语言变。终端提示签名要输入口令，并给"在终端里运行"（ADR-0031 的退路）。
+- `env`：`login` 或 `serve`，这个作业用的环境（见上）；没运行到 git 时省略。`elapsedMs`：从开始执行（取环境之后）到结束。
+- `output`：stdout 和 stderr 按到达的顺序合在一起，只留末尾 64 KiB，在 UTF-8 字符边界截断，无效的字节换成 U+FFFD；截掉了前面的带 `"outputTruncated": true`。它来自 hook 和 git，是不可信文本，也可能带凭据：终端清洗后只显示在面板里，不进活动日志；serve 不把它写进日志，日志只记 `op`、`state`、退出码和耗时。没有输出时省略。
+- `commit`：提交成功时才有。`hash` 是新提交的完整哈希；`files` 是它相对第一个父提交改了几个路径（根提交相对空树）。提交的是执行那一刻的暂存区，agent 可能同时在动它，所以终端显示这两个数，不显示点击时算的。
 
 ### 6.9 `fs.watch` / `fs.unwatch`
 
@@ -2187,6 +2304,7 @@ next: phroura close chat-ready
 | 终端输出中的恶意转义序列触发动作 | v1 不开放 OSC 通道；以后开放的条件见附录 D。 |
 | 敏感值进入日志 | secret 值、剪贴板全文、token 一律不写日志。 |
 | 被注入的 agent 派发子 agent | 启动命令只来自本机预设，agent 只能选名字；默认要确认，卡片显示最终命令行；硬上限按连接计；布局和焦点不归 agent 决定。子 agent 的回复按不可信数据处理，委派的声明和事实分开放，文本里标 `(untrusted)`。委派的 check 由父 agent 自己的 CLI 在它自己的沙箱里运行，终端和 serve 从不执行；事实的 git 调用不执行仓库配置的任何程序（§6.12）。`agent.spawn` 不进 Codex 的放行表（ADR-0011），沙箱里的 agent 要经过 Codex 自己的批准。费用不防，只靠上限和界面看得见。 |
+| 被注入的 agent 在仓库里放 hook、过滤器，等用户点提交 | git 的读（§6.8、§6.12）不执行仓库配置的任何程序，凡是自动发生的调用只走读。写（`git.run`）只由用户在 Git 标签里的点击发出，按用户自己的环境执行，hook、过滤器、签名照常运行，和用户在自己的 shell 里敲同一条命令一样：面板没有多开一个口子，也没有防住。在意的用户应该让 agent 的沙箱不能写 `.git`。通道 A 没有 git 的写，agent 不能经终端代办（ADR-0031）。作业输出可能带凭据，只显示在面板里，不进日志。 |
 
 ---
 
