@@ -219,7 +219,7 @@ func (m *Model) followFocus(c *ui.Context) {
 // notification can come behind.
 func (m *Model) dialogOpen() bool {
 	return m.Closing || m.forms.closeOpen || m.forms.renameOpen || m.forms.pick.open || m.conn.details || m.conn.pass ||
-		m.palette.open || m.zoom.open || m.chatLinkAsking()
+		m.palette.open || m.zoom.open || m.graph.open || m.chatLinkAsking()
 }
 
 // standIn lets the button in the place of a stack's terminal take the keyboard as

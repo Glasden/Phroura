@@ -7264,6 +7264,50 @@ func (msgs Messages) HistoryEmpty() string {
 	return Catalog.Format(msgs.locale, "historyEmpty", nil)
 }
 
+// HistoryZoom says "Fill the window"
+// in the language the app shows.
+//
+// History header: button showing the history over the whole window, the
+// commits at the left and the chosen commit's changes at the right.
+func HistoryZoom() string { return In(i18n.Locale()).HistoryZoom() }
+
+// HistoryZoom says "Fill the window"
+// in the language of msgs.
+//
+// History header: button showing the history over the whole window, the
+// commits at the left and the chosen commit's changes at the right.
+func (msgs Messages) HistoryZoom() string {
+	return Catalog.Format(msgs.locale, "historyZoom", nil)
+}
+
+// HistoryZoomClose says "Close history"
+// in the language the app shows.
+//
+// Full-window history: its close button.
+func HistoryZoomClose() string { return In(i18n.Locale()).HistoryZoomClose() }
+
+// HistoryZoomClose says "Close history"
+// in the language of msgs.
+//
+// Full-window history: its close button.
+func (msgs Messages) HistoryZoomClose() string {
+	return Catalog.Format(msgs.locale, "historyZoomClose", nil)
+}
+
+// HistoryZoomPick says "Choose a commit to see what it changed"
+// in the language the app shows.
+//
+// Full-window history: at the right while no commit is chosen.
+func HistoryZoomPick() string { return In(i18n.Locale()).HistoryZoomPick() }
+
+// HistoryZoomPick says "Choose a commit to see what it changed"
+// in the language of msgs.
+//
+// Full-window history: at the right while no commit is chosen.
+func (msgs Messages) HistoryZoomPick() string {
+	return Catalog.Format(msgs.locale, "historyZoomPick", nil)
+}
+
 // HistoryLocal says "Not pushed: no remote branch has it"
 // in the language the app shows.
 //

@@ -26,9 +26,11 @@ const (
 	// than commitRefNarrow: the subject keeps half the row (ADR-0031).
 	commitNarrow    = 430
 	commitRefNarrow = 104
+	// commitRefWide is the most a name takes of a wide row.
+	commitRefWide = 220
 	// commitWide is the width from which a row has room for the author and
 	// the commit's short hash beside its subject (§9.8).
-	commitWide = 620
+	commitWide = 560
 	// commitMessageLines is how many lines of a commit's message show
 	// before they scroll.
 	commitMessageLines = 5
@@ -120,21 +122,38 @@ func gitOperation(c *ui.Context, t *theme.Tokens, op string) {
 }
 
 // historyHead is the header's second row over the commits (§9.8): which
-// of them the list shows.
-func historyHead(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind)) {
+// of them the list shows, and the button that shows the history over the
+// whole window, where the graph has its room. It reports that the button
+// did: the list is the full-window view's to build from this frame on.
+func historyHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind), id string) (zoomed bool) {
 	tx := locales.In(c.Locale())
 	ui.Row(c).Height(diffHeadHeight).Shrink(0).Padding(0, theme.Space(2), 0, theme.Space(2)).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-		scope := 0
-		if d.History.All {
-			scope = 1
-		}
-		was := scope
-		widget.Segmented(c, &scope, []string{tx.HistoryScopeBranch(), tx.HistoryScopeAll()}).Label(tx.HistoryScope()).Shrink(0)
-		if scope != was {
-			d.History.All = scope == 1
-			act(DoHistoryScope)
-		}
+		historyScope(c, t, d, act)
 		grow(c)
+		if widget.IconButton(c, icons.Maximize, tx.HistoryZoom(), widget.Compact()).Shrink(0).Clicked() {
+			m.ZoomHistory(id)
+			zoomed = true
+		}
+	})
+	return zoomed
+}
+
+// historyScope chooses which commits History lists, and shows that older
+// ones or the first are being read behind those listed.
+func historyScope(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind)) {
+	tx := locales.In(c.Locale())
+	d.commitScope = 0
+	if d.History.All {
+		d.commitScope = 1
+	}
+	was := d.commitScope
+	widget.Segmented(c, &d.commitScope, []string{tx.HistoryScopeBranch(), tx.HistoryScopeAll()}).Label(tx.HistoryScope()).Shrink(0)
+	if d.commitScope != was {
+		d.History.All = d.commitScope == 1
+		act(DoHistoryScope)
+	}
+	// Always there: what follows keeps its identity as it comes and goes.
+	ui.Row(c).Width(t.Icon.Small).Shrink(0).Children(func() {
 		if d.History.Paging || d.History.State == HistoryLoading && len(d.History.Commits) > 0 {
 			widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)
 		}
@@ -145,9 +164,10 @@ func historyHead(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind)) 
 // the tab compares commits (§9.8): the way back, the commit's short hash
 // and subject or the two commits, the lines added and removed and how the
 // files and the long lines show; then who committed and when, and the rest
-// of the message. It returns its height past the header's two rows, as of
-// the last frame.
-func compareHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind)) float32 {
+// of the message. Without back there is no way back in it: the list of
+// commits shows beside it. It returns its height past the header's two
+// rows, as of the last frame.
+func compareHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind), back bool) float32 {
 	tx := locales.In(c.Locale())
 	cmp := d.Compare
 	added, removed := 0, 0
@@ -155,12 +175,15 @@ func compareHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Act
 		added += f.Added
 		removed += f.Removed
 	}
-	back := tx.CompareBackChanges()
+	way, left := tx.CompareBackChanges(), theme.Space(1.5)
 	if d.Mode == DiffHistory {
-		back = tx.CompareBackHistory()
+		way = tx.CompareBackHistory()
 	}
-	ui.Row(c).Height(diffHeadHeight).Shrink(0).Padding(0, theme.Space(2), 0, theme.Space(1.5)).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
-		if widget.IconButton(c, icons.ChevronLeft, back, widget.Compact()).Shrink(0).Clicked() {
+	if !back {
+		left = theme.Space(4)
+	}
+	ui.Row(c).Height(diffHeadHeight).Shrink(0).Padding(0, theme.Space(2), 0, left).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
+		if back && widget.IconButton(c, icons.ChevronLeft, way, widget.Compact()).Shrink(0).Clicked() {
 			act(DoCompareClose)
 		}
 		if cmp.Commit != nil {
@@ -239,8 +262,9 @@ func commitWhen(c *ui.Context, tx locales.Messages, tm time.Time) string {
 // of its lanes of the graph, the names on it, its subject and when it was
 // made, and what stands for them while there are none. Choosing a commit
 // shows its changes; the list's end reads older commits as it comes into
-// view, once for a length, and by its button after that.
-func commits(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), open func(string)) {
+// view, once for a length, and by its button after that. chosen is the
+// hash of the commit whose changes show beside the list, "" for none.
+func commits(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), open func(string), chosen string) {
 	tx := locales.In(c.Locale())
 	h := &d.History
 	if len(h.Commits) == 0 {
@@ -273,7 +297,7 @@ func commits(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), open
 		}
 		return h.Commits[i].Hash
 	}
-	var chosen string
+	var clicked string
 	box.Children(func() {
 		ui.List(c, &d.commitList, rows, func(i int) {
 			if i >= n {
@@ -288,14 +312,15 @@ func commits(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), open
 			if i < len(h.Rows) {
 				row = h.Rows[i]
 			}
-			if commitRow(c, t, h.Commits[i], row, lanes, h.Lanes > g.MaxLanes, wide, narrow) {
-				chosen = h.Commits[i].Hash
+			commit := h.Commits[i]
+			if commitRow(c, t, commit, row, lanes, h.Lanes > g.MaxLanes, wide, narrow, commit.Hash == chosen) && commit.Hash != chosen {
+				clicked = commit.Hash
 			}
 		}).Grow(1).Shrink(1).MinHeight(0).Padding(theme.Space(.5), theme.Space(2), theme.Space(2), theme.Space(2)).Label(tx.GitModeHistory())
 	})
-	if chosen != "" {
+	if clicked != "" {
 		// Once the rows are built: the app may change the list at once.
-		open(chosen)
+		open(clicked)
 	}
 }
 
@@ -319,14 +344,20 @@ func commitsMore(c *ui.Context, t *theme.Tokens, h *History, act func(ActionKind
 // user (§5.3). A merge's subject is secondary: it tells less than the
 // commits it merges. over says some row has more lanes than are drawn,
 // which keeps a slot for their count; wide rows name the author and the
-// hash too, narrow ones fewer names.
-func commitRow(c *ui.Context, t *theme.Tokens, commit Commit, row gitgraph.Row, lanes int, over, wide, narrow bool) bool {
+// hash too, narrow ones fewer names. on marks the commit whose changes
+// show beside the list: what is muted elsewhere is secondary on it (§5.2).
+func commitRow(c *ui.Context, t *theme.Tokens, commit Commit, row gitgraph.Row, lanes int, over, wide, narrow, on bool) bool {
 	tx := locales.In(c.Locale())
 	g := t.Graph
 	subject := textsafe.Line(commit.Subject, 200)
 	b := ui.ButtonBase(c).Height(t.Height.Control).Shrink(0).Radius(t.Radius.Md).Padding(0, theme.Space(2), 0, theme.Space(1)).
 		Gap(theme.Space(1.5)).AlignItems(ui.Center).Label(subject)
-	if b.Hovered() {
+	muted := t.Color.TextMuted
+	switch {
+	case on:
+		b.Background(t.Color.StateActive)
+		muted = t.Color.TextSecondary
+	case b.Hovered():
 		b.Background(t.Color.StateHover)
 	}
 	b.Children(func() {
@@ -340,21 +371,28 @@ func commitRow(c *ui.Context, t *theme.Tokens, commit Commit, row gitgraph.Row, 
 			more := ui.Row(c).Width(theme.Space(4)).Shrink(0)
 			if extra := row.Width() - g.MaxLanes; extra > 0 {
 				more.Tooltip(tx.HistoryLanes(extra)).Children(func() {
-					mono(c, t, "+"+strconv.Itoa(extra), t.Type.Caption, t.Color.TextMuted)
+					mono(c, t, "+"+strconv.Itoa(extra), t.Type.Caption, muted)
 				})
 			}
 		}
-		commitNames(c, t, commit, narrow)
+		shown, widest := commitRefs, float32(commitRefWidth)
+		switch {
+		case narrow:
+			shown, widest = 1, commitRefNarrow
+		case wide:
+			widest = commitRefWide
+		}
+		commitNames(c, t, commit, shown, widest)
 		fg := t.Color.Text
 		if commit.Merge {
 			fg = t.Color.TextSecondary
 		}
 		text(c, subject, t.Type.Small, fg).Grow(1).Shrink(1).MinWidth(0)
 		if wide {
-			text(c, textsafe.Line(commit.Author, 32), t.Type.Caption, t.Color.TextMuted).Shrink(0).MaxWidth(140)
-			mono(c, t, short(commit.Hash), t.Type.Caption, t.Color.TextMuted).Shrink(0)
+			text(c, textsafe.Line(commit.Author, 32), t.Type.Caption, muted).Shrink(0).MaxWidth(140)
+			mono(c, t, short(commit.Hash), t.Type.Caption, muted).Shrink(0)
 		}
-		text(c, commitWhen(c, tx, commit.Time), t.Type.Caption, t.Color.TextMuted).Shrink(0)
+		text(c, commitWhen(c, tx, commit.Time), t.Type.Caption, muted).Shrink(0)
 	})
 	return b.Clicked()
 }
@@ -362,8 +400,9 @@ func commitRow(c *ui.Context, t *theme.Tokens, commit Commit, row gitgraph.Row, 
 // commitNames are the branches and tags on a commit, the first commitRefs
 // of them as chips: the branch checked out here before the others, those
 // checked out in other worktrees marked as folders, tags as tags. The rest
-// are counted, and named in the count's tip. A narrow row shows one.
-func commitNames(c *ui.Context, t *theme.Tokens, commit Commit, narrow bool) {
+// are counted, and named in the count's tip. At most most show, none
+// wider than widest.
+func commitNames(c *ui.Context, t *theme.Tokens, commit Commit, most int, widest float32) {
 	if len(commit.Refs) == 0 {
 		return
 	}
@@ -379,10 +418,7 @@ func commitNames(c *ui.Context, t *theme.Tokens, commit Commit, narrow bool) {
 			refs = append(refs, r)
 		}
 	}
-	shown, widest := min(len(refs), commitRefs), float32(commitRefWidth)
-	if narrow {
-		shown, widest = 1, commitRefNarrow
-	}
+	shown := min(len(refs), most)
 	ui.Row(c).Shrink(0).Gap(theme.Space(1)).AlignItems(ui.Center).Children(func() {
 		for _, r := range refs[:shown] {
 			name := textsafe.Line(r.Name, 96)
@@ -414,7 +450,7 @@ func commitNames(c *ui.Context, t *theme.Tokens, commit Commit, narrow bool) {
 				count += "…"
 				names = append(names, "…")
 			}
-			mono(c, t, count, t.Type.Caption, t.Color.TextMuted).Shrink(0).Tooltip(strings.Join(names, "\n"))
+			mono(c, t, count, t.Type.Caption, t.Color.TextSecondary).Shrink(0).Tooltip(strings.Join(names, "\n"))
 		}
 	})
 }

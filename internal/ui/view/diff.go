@@ -46,6 +46,11 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 	col := ui.Column(c.Key("diff-state")).Grow(1).Shrink(1).MinHeight(0)
 	room := col.Bounds().H
 	col.Children(func() {
+		if m.graph.open && m.graph.tab == id {
+			// The full-window history shows the tab's commits and changes:
+			// one list, one body, in one place at a time.
+			return
+		}
 		switch d.State {
 		case DiffLoading:
 			ui.Column(c).Fill().Center().Children(func() {
@@ -71,7 +76,7 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 		above := float32(2 * diffHeadHeight)
 		switch {
 		case d.Compare != nil:
-			above += compareHead(c, t, m, d, act)
+			above += compareHead(c, t, m, d, act, true)
 			if len(d.Files) == 0 {
 				none := tx.CompareNoFiles()
 				if d.Compare.Commit != nil {
@@ -81,8 +86,9 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 				return
 			}
 		case d.Mode == DiffHistory:
-			historyHead(c, t, d, act)
-			commits(c, t, d, act, open)
+			if !historyHead(c, t, m, d, act, id) {
+				commits(c, t, d, act, open, "")
+			}
 			return
 		default:
 			diffHead(c, t, m, d, act, id)
@@ -123,7 +129,7 @@ func diffClean(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), op
 	ui.Row(c).Shrink(0).Padding(theme.Space(1), theme.Space(4)).Children(func() {
 		text(c, tx.HistoryRecent(), t.Type.Caption, t.Color.TextMuted).FontWeight(theme.Medium)
 	})
-	commits(c, t, d, act, open)
+	commits(c, t, d, act, open, "")
 }
 
 // diffHead is the header's second row over the changes (§9.8): what they

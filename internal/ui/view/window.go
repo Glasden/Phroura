@@ -73,6 +73,7 @@ func Window(c *ui.Context, m *Model) {
 	connDialogsView(c, t, m)
 	commandPalette(c, t, m)
 	imageZoom(c, t, m)
+	historyZoom(c, t, m)
 	windowShortcuts(c, m)
 	closeDialog(c, m)
 }

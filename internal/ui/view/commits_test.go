@@ -175,6 +175,28 @@ var gitScreens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{tx.DiffClean(), tx.HistoryRecent(), "搜索页加上按标签过滤"}
 		}},
+	{name: "git-history-zoom", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := inCommit(t, l, now)
+			d := m.Right.Tabs[1].Diff
+			compare := d.Compare
+			d.History = fixtureHistory(now, true, atlasCommits)
+			d.Compare = compare
+			m.ZoomHistory("diff-atlas")
+			return m
+		},
+		// A second frame: the rows take the width the first laid out.
+		act: func(tt *ui.Tester) { tt.Frame() },
+		want: func(tx locales.Messages) []string {
+			return []string{tx.HistoryScopeAll(), "Mara Okafor", "给 /orders 加分页", "TagFilter.test.ts"}
+		}},
+	{name: "git-history-zoom-empty", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := inHistory(true)(t, l, now)
+			m.ZoomHistory("diff-atlas")
+			return m
+		},
+		want: func(tx locales.Messages) []string { return []string{tx.HistoryZoomPick(), "v0.3.0"} }},
 	{name: "git-base", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := diffModel(t, l, now)
@@ -376,5 +398,120 @@ func TestHistoryMoreAsksOnce(t *testing.T) {
 	}
 	if more != 3 {
 		t.Fatalf("asked %d times with a longer list, want 3", more)
+	}
+}
+
+// The history fills the window when the user asks for it, with the focus
+// on its close button, away from the terminal; a commit chosen there
+// reaches the app, and Esc closes it (§9.8, §8 rule 6).
+func TestHistoryZoom(t *testing.T) {
+	var got []Action
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := inHistory(true)(t, "en", now)
+		m.Do = func(a Action) { got = append(got, a) }
+		return m
+	})
+	tx := locales.In("en")
+	d := m.Right.Tabs[1].Diff
+	tt.Frame()
+	if m.ZoomedHistory() != "" || tt.HasText(tx.HistoryZoomPick()) {
+		t.Fatal("open before it was asked for")
+	}
+	if err := tt.Click(tx.HistoryZoom()); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if m.ZoomedHistory() != "diff-atlas" || !tt.HasText(tx.HistoryZoomPick()) || !tt.Focused(tx.HistoryZoomClose()) {
+		t.Fatalf("not open with the focus: %q, focused %v", m.ZoomedHistory(), tt.Focused(tx.HistoryZoomClose()))
+	}
+	// One list of the commits: the tab under the view does not build its own.
+	n := 0
+	for _, s := range tt.Texts() {
+		if s == "发布 0.3.0" {
+			n++
+		}
+	}
+	if n == 0 || n > 2 {
+		t.Fatalf("the commit shows %d times", n)
+	}
+	got = nil
+	if err := tt.Click("发布 0.3.0"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(got) != 1 || got[0] != (Action{Kind: DoHistoryOpen, Tab: "diff-atlas", Name: fixtureHash("c8")}) {
+		t.Fatalf("choosing a commit: %+v", got)
+	}
+	c := d.History.Commits[8]
+	d.Compare = &DiffCompare{Head: c.Hash, Commit: &c}
+	d.Files = []DiffFile{{Status: 'M', Path: "package.json", Added: 1, Removed: 1}}
+	d.Chosen = 0
+	tt.Frame()
+	tt.Frame()
+	if tt.HasText(tx.HistoryZoomPick()) || !tt.HasText("package.json") || tt.HasText(tx.CompareBackHistory()) || !tt.HasText("修复登录页的跳转") {
+		t.Fatalf("the commit beside the list: %q", tt.Texts())
+	}
+	// The commit chosen is not opened again.
+	got = nil
+	if err := tt.Click("发布 0.3.0"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(got) != 0 {
+		t.Fatalf("the chosen commit was opened again: %+v", got)
+	}
+
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	if m.ZoomedHistory() != "" {
+		t.Fatal("Esc did not close it")
+	}
+	// The tab shows what the view showed.
+	if !tt.HasText(tx.CompareBackHistory()) || !tt.HasText("package.json") {
+		t.Fatalf("the tab after closing: %q", tt.Texts())
+	}
+}
+
+// A request that comes while the history fills the window leaves it and
+// the focus where they are; the header counts it, and its chip closes the
+// view for the card to show (§8 rule 1, AGENTS.md invariant 4). The view
+// goes with its tab.
+func TestHistoryZoomRequestsDoNotTakeOver(t *testing.T) {
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := inHistory(true)(t, "en", now)
+		m.ZoomHistory("diff-atlas")
+		return m
+	})
+	tx := locales.In("en")
+	tt.Frame()
+	tt.Frame()
+	if tt.HasText(tx.DrawerPending(1)) || !tt.Focused(tx.HistoryZoomClose()) {
+		t.Fatalf("a chip without a request, or no focus: %v", tt.Focused(tx.HistoryZoomClose()))
+	}
+	m.Pending = []Request{tunnelRequest("en", time.Now())}
+	tt.Frame()
+	tt.Frame()
+	if m.ZoomedHistory() == "" || !tt.Focused(tx.HistoryZoomClose()) {
+		t.Fatal("the request took over")
+	}
+	if err := tt.Click(tx.DrawerPending(1)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if m.ZoomedHistory() != "" || !tt.HasText(tx.CardAllow()) {
+		t.Fatalf("no card after the chip: %q", m.ZoomedHistory())
+	}
+
+	m.Pending = nil
+	m.ZoomHistory("diff-atlas")
+	tt.Frame()
+	tt.Frame()
+	m.Right.Tabs[1].Diff.State = DiffFailed
+	tt.Frame()
+	if m.ZoomedHistory() != "" {
+		t.Fatal("open over a tab with nothing to show")
 	}
 }

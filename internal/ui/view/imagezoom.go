@@ -113,7 +113,7 @@ func imageZoomBody(c *ui.Context, t *theme.Tokens, m *Model, backdrop ui.Element
 		// buttons after it keep their identity, the focus with it, as a
 		// request comes or the image loads (AGENTS.md, elements without keys).
 		ui.Row(c).Shrink(0).Gap(theme.Space(1)).AlignItems(ui.Center).Children(func() {
-			imageZoomPending(c, t, m)
+			zoomPending(c, t, m, &st.open)
 			if shown {
 				if imageModes(c, tx, &st.actual) {
 					st.pan = ui.Point{}
@@ -167,10 +167,10 @@ func imageZoomBody(c *ui.Context, t *theme.Tokens, m *Model, backdrop ui.Element
 	return closer
 }
 
-// imageZoomPending says how many requests wait behind the view, which hides
-// their cards, and closes it for them to show. It takes nothing from the user
-// as one comes (§8 rule 1).
-func imageZoomPending(c *ui.Context, t *theme.Tokens, m *Model) {
+// zoomPending says how many requests wait behind a full-window view, which
+// hides their cards, and closes it, *open, for them to show. It takes
+// nothing from the user as one comes (§8 rule 1).
+func zoomPending(c *ui.Context, t *theme.Tokens, m *Model, open *bool) {
 	n := 0
 	for _, r := range m.Pending {
 		if !r.Expired {
@@ -185,7 +185,7 @@ func imageZoomPending(c *ui.Context, t *theme.Tokens, m *Model) {
 	b := ui.ButtonBase(c).Height(ch.Height).Shrink(0).Padding(0, theme.Space(2)).Margin(0, theme.Space(2)).
 		AlignItems(ui.Center).Radius(ch.Radius).Background(st.Background).TextColor(st.Text).Label(tx.DrawerPending(n))
 	if b.Clicked() {
-		m.zoom.open = false
+		*open = false
 	}
 	b.Children(func() { text(c, tx.DrawerPending(n), t.Type.Caption, st.Text) })
 }

@@ -249,6 +249,8 @@ type Model struct {
 	Drawer   Drawer
 	// zoom is the full-window image view (§9.11.4).
 	zoom imageZoomState
+	// graph is the full-window history (§9.8).
+	graph historyZoomState
 
 	Ports      []Port
 	Tunnels    []Tunnel
@@ -748,6 +750,9 @@ type Diff struct {
 	// asked for older ones by itself.
 	commitList   ui.ListState
 	commitsAsked int
+	// commitScope is History.All as the scope's control holds it, at an
+	// address that stays.
+	commitScope int
 	// treeClosed holds the folders of the changed files' tree (§9.8) the
 	// user closed, by their paths: the view's own, all open at first.
 	treeClosed map[string]bool
