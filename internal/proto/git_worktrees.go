@@ -21,6 +21,11 @@ type GitWorktree struct {
 	Main    bool    `json:"main"`
 	Changes *int    `json:"changes"`
 	State   *string `json:"state"`
+	// Upstream, Ahead and Behind are GitChangesResult's, read with Changes:
+	// omitted when that could not be, and while HEAD is detached.
+	Upstream string `json:"upstream,omitempty"`
+	Ahead    *int   `json:"ahead,omitempty"`
+	Behind   *int   `json:"behind,omitempty"`
 	// CreatedAt is RFC 3339, UTC; a linked worktree's, when it can be told.
 	CreatedAt string `json:"createdAt,omitempty"`
 }

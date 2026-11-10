@@ -65,13 +65,18 @@ statuses:
 			defer func() { <-sem }()
 			w := &result.Worktrees[i]
 			runner := gitRunner{executable: g.executable, repo: w.Path, env: g.env}
-			status, err := runner.run(ctx, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--")
+			// -b 的头一行顺带给出上游和领先落后，不多跑进程。
+			status, err := runner.run(ctx, "status", "--porcelain=v1", "-b", "-z", "--untracked-files=all", "--")
 			if err != nil || ctx.Err() != nil {
 				return
 			}
-			changes, state := gitWorktreeState(w.Path, status)
+			header, records := cutStatusBranch(status)
+			changes, state := gitWorktreeState(w.Path, records)
 			if ctx.Err() == nil {
 				w.Changes, w.State = &changes, &state
+				if w.Branch != "" {
+					w.Upstream, w.Ahead, w.Behind = parseStatusBranch(header)
+				}
 			}
 		}(i)
 	}
@@ -161,6 +166,53 @@ func worktreeCreatedAt(root string) string {
 		return ""
 	}
 	return info.ModTime().UTC().Format(time.RFC3339)
+}
+
+// cutStatusBranch 把 status -b -z 的头一行（"## " 开头）和其余的状态记录分开。
+// 状态记录的前两个字符是 XY，不会是 "##"。
+func cutStatusBranch(status []byte) (string, []byte) {
+	if !bytes.HasPrefix(status, []byte("## ")) {
+		return "", status
+	}
+	header, rest, _ := bytes.Cut(status, []byte{0})
+	return string(header[3:]), rest
+}
+
+// parseStatusBranch 读 status -b 的头一行，如 "main...origin/main [ahead 1, behind 2]"。
+// 分支名不能含 ".."，所以 "..." 只会是分隔符。上游的引用不在了是 "[gone]"，
+// 这时只给上游；读不懂的方括号同样不给数。没有上游时都为空。
+func parseStatusBranch(header string) (string, *int, *int) {
+	_, rest, ok := strings.Cut(header, "...")
+	if !ok {
+		return "", nil, nil
+	}
+	upstream, counts, bracket := strings.Cut(rest, " [")
+	if upstream == "" {
+		return "", nil, nil
+	}
+	ahead, behind := 0, 0
+	if bracket {
+		counts, ok = strings.CutSuffix(counts, "]")
+		if !ok {
+			return upstream, nil, nil
+		}
+		for _, part := range strings.Split(counts, ", ") {
+			word, number, _ := strings.Cut(part, " ")
+			n, err := strconv.Atoi(number)
+			if err != nil || n < 0 {
+				return upstream, nil, nil
+			}
+			switch word {
+			case "ahead":
+				ahead = n
+			case "behind":
+				behind = n
+			default:
+				return upstream, nil, nil
+			}
+		}
+	}
+	return upstream, &ahead, &behind
 }
 
 func gitWorktreeState(root string, status []byte) (int, string) {

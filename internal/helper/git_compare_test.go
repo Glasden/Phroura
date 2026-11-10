@@ -276,10 +276,34 @@ func TestGitTrackingDivergedAndDetached(t *testing.T) {
 	if refs.Branches[0].Name != "side" || refs.Branches[0].Ahead == nil || *refs.Branches[0].Ahead != 1 || refs.Branches[0].Behind == nil || *refs.Branches[0].Behind != 1 {
 		t.Fatalf("diverged refs=%+v", refs)
 	}
+	// git.worktrees says the same, read from git status's branch line.
+	worktree := func() proto.GitWorktree {
+		t.Helper()
+		value, err := s.gitWorktrees(context.Background(), proto.GitWorktreesParams{Repo: repo})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value.(proto.GitWorktreesResult).Worktrees[0]
+	}
+	if w := worktree(); w.Upstream != "origin/main" || w.Ahead == nil || *w.Ahead != 1 || w.Behind == nil || *w.Behind != 1 {
+		t.Fatalf("diverged worktree=%+v", w)
+	}
+	testGit(t, e, repo, "update-ref", "-d", "refs/remotes/origin/main")
+	if w := worktree(); w.Upstream != "origin/main" || w.Ahead != nil || w.Behind != nil {
+		t.Fatalf("worktree, the upstream gone=%+v", w)
+	}
+	testGit(t, e, repo, "update-ref", "refs/remotes/origin/main", local)
+	if w := worktree(); w.Upstream != "origin/main" || w.Ahead == nil || *w.Ahead != 0 || w.Behind == nil || *w.Behind != 0 {
+		t.Fatalf("level worktree=%+v", w)
+	}
+	testGit(t, e, repo, "update-ref", "refs/remotes/origin/main", remote)
 	testGit(t, e, repo, "checkout", "--detach", local)
 	got = historyChanges(t, &s, proto.GitChangesParams{Repo: repo})
 	if got.Branch != "" || got.Upstream != "" || got.Ahead != nil || got.Behind != nil || got.Operation != "" || got.FetchedAt != "" {
 		t.Fatalf("detached=%+v", got)
+	}
+	if w := worktree(); w.Upstream != "" || w.Ahead != nil || w.Behind != nil {
+		t.Fatalf("detached worktree=%+v", w)
 	}
 	refs = historyRefs(t, &s, repo)
 	for _, b := range refs.Branches {

@@ -1074,7 +1074,8 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
   "current": "/home/u/proj-feat",   // repo 所在 worktree 的根目录
   "worktrees": [
     {"path": "/home/u/proj", "branch": "main", "head": "a1b2c3d…", "main": true, "changes": 0, "state": "9f86d081…"},
-    {"path": "/home/u/proj-feat", "branch": "feat", "head": "c3d4e5f…", "main": false, "changes": 3, "state": "2c26b46b…", "createdAt": "2026-10-30T08:00:00Z"},
+    {"path": "/home/u/proj-feat", "branch": "feat", "head": "c3d4e5f…", "main": false, "changes": 3, "state": "2c26b46b…", "createdAt": "2026-10-30T08:00:00Z",
+     "upstream": "origin/feat", "ahead": 1, "behind": 0},
     {"path": "/home/u/proj-old", "branch": "", "head": "e5f6a7b…", "main": false, "changes": null, "state": null}
   ]
 }
@@ -1085,6 +1086,7 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - `branch` 是分支短名，HEAD 游离时为 `""`；`head` 是完整哈希，还没有提交时为 null。
 - `changes` 是这个工作区里改动的路径数（`git status --porcelain=v1 -z --untracked-files=all` 的条数，重命名算一条，不含上面 §6.8 说的嵌套 linked worktree）。`state` 是这些改动的不透明指纹：对每条状态记录加上该路径的 lstat 结果（大小和 mtime，最多 2000 条，取不到就只算记录）求 SHA-256 的十六进制。终端只比较它是否相等，不解析。同一文件被再次修改时 `state` 也会变，被 git 忽略的文件变化不影响它。没有改动时 `changes` 为 0，`state` 是空输入的指纹。
 - 某个 worktree 的状态在时限内读不出来时，那一条的 `changes` 和 `state` 都为 null，其余照常返回，不让整个调用失败。
+- `upstream`、`ahead`、`behind` 是这个 worktree 检出的分支相对上游的状态，含义和省略规则同 `git.changes`（ADR-0031）。它们取自同一次 `git status` 的分支行（`-b`），不多跑进程；状态读不出来时和 HEAD 游离时省略。
 - `createdAt` 是 linked worktree 的创建时间：它的 git 目录（工作区的 `.git` 文件指出）里 `commondir` 文件的 mtime。这个文件只有 `git worktree add` 写，`git worktree move`、`repair` 和平常的提交都不碰它。主 worktree 和取不到时省略。
 - 同时最多跑 4 个 `git status`；整个请求最多 5 秒。git 的环境隔离和输出上限同 `git.changes`。路径来自服务器，终端按不可信文本显示。
 

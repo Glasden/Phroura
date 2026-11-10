@@ -289,6 +289,40 @@ func TestParseGitWorktrees(t *testing.T) {
 	}
 }
 
+func TestParseStatusBranch(t *testing.T) {
+	n := func(v int) *int { return &v }
+	tests := []struct {
+		header, upstream string
+		ahead, behind    *int
+	}{
+		{"main", "", nil, nil},
+		{"HEAD (no branch)", "", nil, nil},
+		{"No commits yet on main", "", nil, nil},
+		{"main...origin/main", "origin/main", n(0), n(0)},
+		{"feat/x...origin/feat/x [ahead 2]", "origin/feat/x", n(2), n(0)},
+		{"main...origin/main [behind 3]", "origin/main", n(0), n(3)},
+		{"main...origin/main [ahead 1, behind 12]", "origin/main", n(1), n(12)},
+		{"main...origin/main [gone]", "origin/main", nil, nil},
+		{"main...origin/main [different]", "origin/main", nil, nil},
+		{"main...origin/main [ahead x]", "origin/main", nil, nil},
+		{"main...origin/main [ahead 1", "origin/main", nil, nil},
+		{"main...", "", nil, nil},
+	}
+	for _, tc := range tests {
+		up, ahead, behind := parseStatusBranch(tc.header)
+		if up != tc.upstream || !reflect.DeepEqual(ahead, tc.ahead) || !reflect.DeepEqual(behind, tc.behind) {
+			t.Errorf("%q: %q %v %v", tc.header, up, ahead, behind)
+		}
+	}
+	header, rest := cutStatusBranch([]byte("## main...origin/main [ahead 1]\x00?? f\x00"))
+	if header != "main...origin/main [ahead 1]" || string(rest) != "?? f\x00" {
+		t.Errorf("cut: %q %q", header, rest)
+	}
+	if header, rest := cutStatusBranch([]byte("?? f\x00")); header != "" || string(rest) != "?? f\x00" {
+		t.Errorf("cut without a branch line: %q %q", header, rest)
+	}
+}
+
 func TestGitWorktreeStateRecords(t *testing.T) {
 	root := t.TempDir()
 	// 旧路径即使看起来像另一条状态，也必须合并进重命名记录。
