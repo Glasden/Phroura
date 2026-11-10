@@ -54,6 +54,24 @@ func TestFileCalls(t *testing.T) {
 				}
 				return c.GitFileVersions(ctx, p)
 			}},
+		{proto.MethodGitLog, proto.GitLogParams{Repo: "/repo", All: true, Skip: 100},
+			proto.GitLogResult{Commits: []proto.GitCommit{{Hash: "c3d4", Parents: []string{"a1b2"}, Subject: "untrusted", Refs: []proto.GitRef{{Name: "main", Kind: proto.GitRefBranch, Head: true}}}}, More: true, State: "s"},
+			func(c *Client, ctx context.Context, invalid bool) (any, error) {
+				p := proto.GitLogParams{Repo: "/repo", All: true, Skip: 100}
+				if invalid {
+					p.Rev = "main"
+				}
+				return c.GitLog(ctx, p)
+			}},
+		{proto.MethodGitRefs, proto.GitRefsParams{Repo: "/repo"},
+			proto.GitRefsResult{Default: "origin/main", Branches: []proto.GitBranch{{Name: "main", Hash: "a1b2", Head: true}}, Remotes: []proto.GitBranch{}},
+			func(c *Client, ctx context.Context, invalid bool) (any, error) {
+				p := proto.GitRefsParams{Repo: "/repo"}
+				if invalid {
+					p.Repo = "repo"
+				}
+				return c.GitRefs(ctx, p)
+			}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.method, func(t *testing.T) {
