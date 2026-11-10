@@ -452,11 +452,16 @@ agent 识别规则（实现可扩展，至少包含）：
   "repo": "/home/u/proj",   // 必填。helper 用 `git rev-parse --show-toplevel` 从 cwd 解析
   "path": "src/app.ts",     // 可选，相对 repo；省略 = 全部变更
   "base": "HEAD",           // 可选，默认 HEAD
-  "staged": false           // 可选，true = 只看暂存区
+  "staged": false,          // 可选，true = 只看暂存区
+  "commit": "a1b2c3d",      // 可选，看这一个提交改了什么（相对它的第一个父提交）
+  "head": "feat"            // 可选，比较 base 到 head 两个提交，不看工作区
 }
 // result
 {"files": 5}                // 变更文件数
 ```
+
+- `commit`、`head` 的写法规则同 `base`（§6.8），不存在 → `not_found`（ADR-0031）。`commit` 和 `base`、`head`、`staged` 互斥；`head` 要同时给 `base`，和 `staged` 互斥；违反时 `invalid_params`。
+- 带 `commit` 或 `head` 时终端取数据用 `git.changes` 的 `head`，仍是只读的显示：级别不变，不切标签、不动焦点（§5.6）。
 
 ---
 
@@ -783,6 +788,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `sessions.list` | 读取 agent 的会话记录 | — |
 | `git.changes` / `git.fileVersions` | git 变更列表和单文件新旧内容 | — |
 | `git.worktrees` | 仓库的 worktree 列表，以及各自有没有改动 | — |
+| `git.log` / `git.refs` | 提交历史；分支列表（ADR-0031） | — |
 | `git.ignored` | 判断当前目录下被 git 忽略的条目 | — |
 | `fs.watch` / `fs.unwatch` | 监听目录变化 | `fs.changed` |
 | `secret.store` / `secret.delete` / `secret.list` | 管理 secret | — |
@@ -1019,6 +1025,26 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 {"old": "…", "new": "…", "binary": false, "truncated": false}
 ```
 
+可选的参数和字段（ADR-0031）：
+
+```jsonc
+// git.changes params：比较两个提交，不看工作区；这里是 feat 从 main 分叉之后的改动
+{"repo": "/home/u/proj", "base": "main", "head": "feat", "mergeBase": true}
+// git.changes result：这里是工作区相对分叉点（给了 base 和 mergeBase，没给 head），停在一次没做完的 rebase 上
+{
+  "root": "/home/u/proj", "branch": "feat", "head": "c3d4e5f…",
+  "upstream": "origin/feat", "ahead": 2, "behind": 0,
+  "operation": "rebase",
+  "fetchedAt": "2026-11-10T02:00:00Z",
+  "compared": {"base": "a1b2c3d…", "head": null},
+  "files": [
+    {"path": "src/app.ts", "status": "U", "oldPath": null, "staged": false, "additions": 9, "deletions": 2}
+  ]
+}
+// git.fileVersions params：一个提交里的一个文件，相对它的第一个父提交
+{"repo": "/home/u/proj", "path": "src/app.ts", "head": "c3d4e5f", "staged": false}
+```
+
 - 不是 git 仓库 → `not_found`；服务器没有 git → `unsupported`。
 - `base` 省略时为 `HEAD`。只接受提交名（分支、标签、哈希、`HEAD~1`、`@{u}` 这类），以 `-` 开头、含 `:` 或空白的返回 `invalid_params`；不存在 → `not_found`。仓库还没有提交、`base` 省略或为 `HEAD` 时以空树作 base：`head` 为 null，所有文件按新增算。
 - `files` 里 `(path, staged)` 唯一：同一文件既有暂存又有未暂存的改动时出现两条，`staged: true` 的是暂存区相对 base，另一条是工作区相对 base。未跟踪文件 `staged: false`。
@@ -1027,6 +1053,14 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - 每侧内容上限 384 KiB，超出时 `truncated: true`、该侧为 null；两侧编码后整条响应仍超过单条消息上限（§4.1）时，两侧都为 null、`truncated: true`。非 UTF-8 或含 NUL 的内容视为二进制：`binary: true`、内容为 null。工作区里的符号链接按链接文本比较（git 存的也是它），不跟随。
 - serve 跑 git 不经 shell，关掉 pager、外部 diff、textconv 和 fsmonitor，不加可选锁；整个请求最多 5 秒。
 - 嵌套在工作区里的 linked worktree（未跟踪的目录，它的 `.git` 是内容以 `gitdir:` 开头的文件）不算这个工作区的改动，不进 `files`：差异显示不了目录，它的改动属于它自己的工作区（`git.worktrees`）。
+- **`head`**（两个方法都有）：给了就比较提交 `base` 到提交 `head`，不看工作区和暂存区，`new` 取自 `head`。这时 `base` 省略表示 `head` 的第一个父提交，`head` 没有父提交时以空树为基准，这就是"这个提交改了什么"。写法规则同 `base`，不存在 → `not_found`。`files` 里都是 `staged: false`，没有 `?` 和 `U`；`git.fileVersions` 同时给 `staged: true` → `invalid_params`。
+- **`mergeBase: true`**（两个方法都有）：把基准换成 `base` 和另一侧的合并基（`git merge-base`，有几个时取第一个）；另一侧是 `head`，没给 `head` 时是 `HEAD`。要同时给 `base`，否则 `invalid_params`；没有共同祖先 → `not_found`。
+- **`compared`**：给了 `head` 或 `mergeBase` 时才有，是实际比较的两端的完整哈希。`base` 为 null 表示空树，`head` 为 null 表示工作区。
+- **冲突**：索引里有未合并条目的路径只出一条，`status` 为 `U`、`staged: false`，增删行数是工作区相对基准的。`git.fileVersions` 对它照常给基准和工作区两侧，工作区那一侧带着冲突标记。
+- **工作区的状态**，不管有没有 `head` 都带：
+  - `upstream` 是当前分支的上游的短名；没设上游或 HEAD 游离时省略。`ahead`、`behind` 是 HEAD 有而上游没有、上游有而 HEAD 没有的提交数；上游设了但那个引用已经不在时，`upstream` 照常给，这两个省略。只比本地已有的引用，serve 不联网。
+  - `fetchedAt` 是上次 fetch 的时间：这个 worktree 的 git 目录和 common dir 里 `FETCH_HEAD` 较新的 mtime；没有这个文件时省略。
+  - `operation` 是没做完的操作，没有时省略。serve 只看这个 worktree 的 git 目录里的标记，不解析 `git status` 的文字，按这个顺序取第一个：`rebase`（有 `rebase-merge`，或有 `rebase-apply` 而没有 `rebase-apply/applying`）、`am`（有 `rebase-apply/applying`）、`merge`（`MERGE_HEAD`）、`cherry-pick`（`CHERRY_PICK_HEAD`）、`revert`（`REVERT_HEAD`）、`bisect`（`BISECT_LOG`）。
 
 #### `git.worktrees`
 
@@ -1069,6 +1103,64 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 - `dir` 不在 git 工作区里 → `not_found`；服务器没有 git → `unsupported`；查询失败或超过整个请求 5 秒的时限 → `internal_error`；结果超过单条消息上限 → `too_large`。
 - 语义同 `git check-ignore`：已跟踪的文件不算忽略。serve 用 lstat 判断是否为目录，目录按带结尾 `/` 的路径查询，以支持只匹配目录的规则；符号链接按文件查询、不跟随。读取期间消失或无法 lstat 的条目跳过。`.git` 本身不报告。`ignored` 只包含输入的条目名，按输入顺序去重；没有匹配时为 `[]`。
 - 不经 shell，关掉 pager、fsmonitor、外部 diff 和 textconv，不加可选锁（`GIT_OPTIONAL_LOCKS=0`）。名字用 `check-ignore --stdin -z` 传入，不放进命令行参数；每个路径加 `./` 前缀，避免带冒号等名字被解释成特殊路径。沿用 `git.changes` 的环境隔离和输出上限。
+
+#### `git.log`
+
+只读的通道 B 查询，由终端的历史视图和提交图调用（ADR-0031），不涉及通道 A 的权限确认，也没有 agent CLI 映射。
+
+```jsonc
+// git.log params
+{"repo": "/home/u/proj", "all": true, "skip": 0, "limit": 100}
+// 一个提交的全文
+{"repo": "/home/u/proj", "rev": "c3d4e5f", "limit": 1, "body": true}
+// git.log result
+{
+  "commits": [
+    {"hash": "c3d4e5f…", "parents": ["a1b2c3d…"], "subject": "历史视图", "author": "U", "time": "2026-11-10T02:00:00Z",
+     "refs": [{"name": "feat", "kind": "branch", "head": true}], "local": true},
+    {"hash": "a1b2c3d…", "parents": [], "subject": "init", "author": "U", "time": "2026-11-09T08:00:00Z",
+     "refs": [{"name": "main", "kind": "branch"}, {"name": "origin/main", "kind": "remote"}, {"name": "v0.1.0", "kind": "tag"}]}
+  ],
+  "more": false,
+  "state": "5f2b9c1e…"
+}
+```
+
+- `rev` 是起点，省略时为 `HEAD`，写法规则同 `git.changes` 的 `base`，不存在 → `not_found`。`all: true` 时起点是全部本地分支、全部远端跟踪分支和每个 worktree 的 HEAD，这时不能给 `rev`（`invalid_params`）。
+- `limit` 1–200，默认 100；`skip` 0–10000，默认 0。`more` 说这一页之后还有没有。整条响应超过单条消息上限（§4.1）时从末尾去掉提交，`more` 为 true。
+- 顺序：一个提交总排在它所有的父提交之前，其余按提交者时间从新到旧（`--date-order`）。`parents` 按 git 的顺序，第一个是第一父提交。
+- 仓库还没有提交时 `commits` 为 `[]`、`more` 为 false。
+- `state` 是这次遍历的起点的不透明指纹（起点提交的哈希排序后求 SHA-256 的十六进制）。终端只比较它是否相等：翻页拿到的和第一页的不同，说明引用动过，要从头重读。
+- `subject` 是提交信息的第一行，最多 512 字节；`author` 是作者名（不套用 mailmap），最多 128 字节；超出的在字符边界截断。`time` 是提交者时间。`body: true` 时每条多一个 `body`：提交信息去掉第一行之后的部分，最多 16 KiB，截断时带 `"bodyTruncated": true`。输出按 UTF-8 取，无效的字节换成 U+FFFD。这些都来自仓库，终端按不可信文本显示。
+- `refs` 是指向这个提交的引用，没有时为 `[]`：`kind` 为 `branch`（本地分支的短名）、`remote`（远端跟踪分支，如 `origin/main`；`<远端>/HEAD` 不列）或 `tag`（带注释的 tag 算在它指向的提交上）。`head: true` 标出 `repo` 所在 worktree 检出的分支，其余省略。一个提交最多 16 个，多出的不列，带 `"refsTruncated": true`。哪个 worktree 停在哪个提交不在这里重复，终端用 `git.worktrees` 的 `head` 对出来。
+- `local: true` 表示没有任何远端跟踪分支包含这个提交，也就是还没推送；其余省略。仓库没有远端跟踪分支时一律省略。serve 最多数 2000 个这样的提交，超出时结果带 `"localTruncated": true`，数到的之外不标。
+- 不是 git 仓库 → `not_found`；服务器没有 git → `unsupported`；查询失败或超过整个请求 5 秒的时限 → `internal_error`。这个顺序在没有 commit-graph 的很大的仓库上要先走完整个历史，可能超时。
+- 不经 shell，沿用 `git.changes` 的环境隔离和输出上限。`log` 一律带 `--no-show-signature`：`log.showSignature` 会让它运行 gpg。不联网，不写对象库。
+
+#### `git.refs`
+
+只读的通道 B 查询，给终端的基准选择器和分支列表用（ADR-0031），不涉及通道 A 的权限确认，也没有 agent CLI 映射。
+
+```jsonc
+// git.refs params
+{"repo": "/home/u/proj-feat"}
+// git.refs result
+{
+  "default": "origin/main",
+  "branches": [
+    {"name": "feat", "hash": "c3d4e5f…", "time": "2026-11-10T02:00:00Z", "head": true, "upstream": "origin/feat", "ahead": 1, "behind": 0, "worktree": "/home/u/proj-feat"},
+    {"name": "main", "hash": "a1b2c3d…", "time": "2026-11-09T08:00:00Z", "worktree": "/home/u/proj"}
+  ],
+  "remotes": [
+    {"name": "origin/main", "hash": "a1b2c3d…", "time": "2026-11-09T08:00:00Z"}
+  ]
+}
+```
+
+- `branches` 是本地分支，`remotes` 是远端跟踪分支（`<远端>/HEAD` 不列），各自按最后一次提交的提交者时间从新到旧，各最多 500 条，超出时截断，结果带 `"truncated": true`（未截断时省略）。没有时为 `[]`。
+- `head: true` 标出 `repo` 所在 worktree 检出的分支。`worktree` 是检出了这个分支的 worktree 的根目录，没有哪个 worktree 检出它时省略。`upstream`、`ahead`、`behind` 的含义和省略规则同 `git.changes`。
+- `default` 是仓库的默认分支，给"和默认分支的分叉点"这个基准用：`origin` 的 `HEAD` 指向的远端跟踪分支，没有 `origin` 而只有一个远端时用那个远端的；取不到时依次取存在的本地分支 `main`、`master`；都没有就省略。
+- 错误、时限、环境隔离同 `git.log`。名字来自仓库，终端按不可信文本显示。
 
 ### 6.9 `fs.watch` / `fs.unwatch`
 
@@ -1538,7 +1630,7 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 | `phroura preview <端口\|URL> [--title T] [--port-wait S] [--wait S] [--no-reload]` | `preview.open` | ✓ |
 | `phroura screenshot [<端口\|URL\|previewId>] [--delay MS] [--out PATH] [--wait S]` | `preview.screenshot` | ✓ |
 | `phroura open <路径[:行[:列]]>` | `file.open` | ✓ |
-| `phroura diff [<路径>] [--base REV] [--staged]` | `diff.open` | ✓ |
+| `phroura diff [<路径>] [--base REV] [--staged] [--commit REV] [--head REV]` | `diff.open` | ✓ |
 | `phroura tunnel open <端口> [--local P] [--host H] [--wait S]` | `tunnel.open` | ✓ |
 | `phroura tunnel list` | `tunnel.list` | ✓ |
 | `phroura tunnel close <id\|端口> [--wait S]` | `tunnel.close` | ✓ |
