@@ -160,10 +160,13 @@ type Options struct {
 }
 
 type App struct {
-	projects                     localstate.Projects
-	projectsReady                bool
-	projectsRecorded             bool
-	projectWaiting               []view.Action
+	projects         localstate.Projects
+	projectsReady    bool
+	projectsRecorded bool
+	projectWaiting   []view.Action
+	// projectsStart are the sessions open at start that the list imported
+	// lacked: made with the window, they join the import as they come.
+	projectsStart                map[string]bool
 	sessionDirs                  map[string]string
 	setup                        *setupConnection
 	setupMemory                  view.SetupMemory

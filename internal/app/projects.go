@@ -287,7 +287,45 @@ func (a *App) migrateProjects() {
 	for _, dir := range keys[:min(len(keys), view.MaxProjects)] {
 		a.projects.List = append(a.projects.List, localstate.Project{Dir: dir})
 	}
+	// The sessions open at start are made as the window connects, the
+	// user's first one (-session, ph-home-1) too: whether the list had them
+	// was a race, which importStarted settles.
+	a.projectsStart = map[string]bool{}
+	for _, name := range a.m.Mounted {
+		if !slices.ContainsFunc(a.tmux.Sessions, func(ts proto.TmuxSession) bool { return ts.Name == name }) {
+			a.projectsStart[name] = true
+		}
+	}
 	a.saveProjects()
+}
+
+// importStarted adds to the import the folders of the sessions open at
+// start that came after it (ADR-0032), each as it first shows in a
+// snapshot, unless a project holds it by then; a tab closed first is
+// forgotten.
+func (a *App) importStarted() {
+	if len(a.projectsStart) == 0 || a.tmux == nil {
+		return
+	}
+	changed := false
+	for name := range a.projectsStart {
+		if !slices.Contains(a.m.Mounted, name) {
+			delete(a.projectsStart, name)
+			continue
+		}
+		if !slices.ContainsFunc(a.tmux.Sessions, func(ts proto.TmuxSession) bool { return ts.Name == name }) {
+			continue
+		}
+		delete(a.projectsStart, name)
+		dir := a.groupingDir(name)
+		if path.IsAbs(dir) && projectIndex(a.projects.List, dir) < 0 && len(a.projects.List) < view.MaxProjects {
+			a.projects.List = append(a.projects.List, localstate.Project{Dir: dir})
+			changed = true
+		}
+	}
+	if changed {
+		a.saveProjects()
+	}
 }
 
 func recentHistoryDirs(list []proto.AgentSession, now time.Time) map[string]time.Time {

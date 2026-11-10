@@ -195,6 +195,39 @@ func TestProjectsMigrationWaitsForRecordSnapshotAndListReleaseOnce(t *testing.T)
 	}
 }
 
+func TestProjectsMigrationTakesStartedSessionsMadeAfterIt(t *testing.T) {
+	var saves []localstate.Projects
+	a := New(Options{Platform: &fakePlatform{}, Session: "ph-home-1",
+		LoadProjects:    func(done func(localstate.Projects, bool)) { done(localstate.Projects{}, false) },
+		ProjectsChanged: func(p localstate.Projects) { saves = append(saves, p) }})
+	t.Cleanup(func() { a.Shutdown(); a.Teardown(time.Second) })
+	a.m.Mounted = []string{"ph-home-1", "gone", "inside"}
+	a.holdList()
+	// The list imported has none of the sessions open at start yet.
+	a.applyTmux(proto.TmuxSnapshot{Sessions: []proto.TmuxSession{tmuxSession("other", "/srv/app", 0)}})
+	a.releaseList()
+	if len(saves) != 1 || !slices.Equal(saves[0].List, []localstate.Project{{Dir: "/srv/app"}}) {
+		t.Fatalf("migration %+v", saves)
+	}
+	// One closed before it came is forgotten; one in a project stays there.
+	a.m.Mounted = []string{"ph-home-1", "inside"}
+	a.applyTmux(proto.TmuxSnapshot{Sessions: []proto.TmuxSession{tmuxSession("other", "/srv/app", 0),
+		tmuxSession("ph-home-1", "/home/u", 1), tmuxSession("inside", "/srv/app/web", 0), tmuxSession("gone", "/gone", 0)}})
+	if len(saves) != 2 || !slices.Equal(saves[1].List, []localstate.Project{{Dir: "/srv/app"}, {Dir: "/home/u"}}) {
+		t.Fatalf("started sessions %+v", saves)
+	}
+	if g := groupAt(t, a, "/home/u"); len(g.Sessions) != 1 || g.Sessions[0].Name != "ph-home-1" {
+		t.Fatalf("home %+v", g)
+	}
+	// Once only: removed, the folder stays out.
+	a.do(view.Action{Kind: view.DoRemoveProject, Dir: "/home/u"})
+	count := len(saves)
+	a.applyTmux(proto.TmuxSnapshot{Sessions: []proto.TmuxSession{tmuxSession("ph-home-1", "/home/u", 1)}})
+	if len(saves) != count || slices.ContainsFunc(a.projects.List, func(p localstate.Project) bool { return p.Dir == "/home/u" }) {
+		t.Fatalf("imported again %+v", a.projects.List)
+	}
+}
+
 func TestProjectsMigrationEmptyRecordedNoTmuxDeferred(t *testing.T) {
 	var saves int
 	a := New(Options{Platform: &fakePlatform{}, ProjectsChanged: func(localstate.Projects) { saves++ }})
