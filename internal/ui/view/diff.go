@@ -42,7 +42,6 @@ const diffSplitWidth = 880
 func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 	tx := locales.In(c.Locale())
 	act := func(k ActionKind) { m.do(Action{Kind: k, Tab: id}) }
-	setBase := func(base string) { m.do(Action{Kind: DoDiffBase, Tab: id, Name: base}) }
 	setWorktree := func(root string) { m.do(Action{Kind: DoDiffWorktree, Tab: id, Path: root}) }
 	col := ui.Column(c.Key("diff-state")).Grow(1).Shrink(1).MinHeight(0)
 	room := col.Bounds().H
@@ -86,7 +85,7 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 			commits(c, t, d, act, open)
 			return
 		default:
-			diffHead(c, t, m, d, act, setBase)
+			diffHead(c, t, m, d, act, id)
 			if len(d.Files) == 0 {
 				diffClean(c, t, d, act, open)
 				return
@@ -131,7 +130,7 @@ func diffClean(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), op
 // are against, how often the view refreshes while the server polls, the
 // lines added and removed, whether the files show as a tree and long lines
 // wrap, and the switch to the staged changes alone.
-func diffHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind), setBase func(string)) {
+func diffHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(ActionKind), id string) {
 	tx := locales.In(c.Locale())
 	added, removed := 0, 0
 	for _, f := range d.Files {
@@ -139,7 +138,13 @@ func diffHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Action
 		removed += f.Removed
 	}
 	ui.Row(c).Height(diffHeadHeight).Shrink(0).Padding(0, theme.Space(2), 0, theme.Space(2)).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
-		diffBase(c, t, d, setBase)
+		diffBase(c, t, d, func(base string, fork bool) {
+			kind := DoDiffBase
+			if fork {
+				kind = DoDiffFork
+			}
+			m.do(Action{Kind: kind, Tab: id, Name: base})
+		}, func() { act(DoDiffRefs) })
 		if d.Filter != "" {
 			diffFilter(c, t, d.Filter, func() { act(DoDiffAll) })
 		}
@@ -301,14 +306,26 @@ type diffBaseState struct {
 
 type diffBaseKey struct{}
 
+// diffBaseRows is how many branches the base's popover shows before they
+// scroll.
+const diffBaseRows = 6
+
 // diffBase is the header's "against HEAD", a button opening what to
-// compare with (§9.8): HEAD, or a branch, tag or commit typed, which must
-// be a revision protocol §6.8 lets go to git.
-func diffBase(c *ui.Context, t *theme.Tokens, d *Diff, setBase func(string)) {
+// compare with (§9.8): HEAD; the branch's upstream, which is what a push
+// would send; the commit where the branch forked from the repository's
+// main one, which is all the branch did; or a branch, tag or commit typed
+// or picked among the repository's branches, which what is typed narrows.
+// A revision must be one protocol §6.8 lets go to git. refs asks for the
+// branches as the popover opens.
+func diffBase(c *ui.Context, t *theme.Tokens, d *Diff, setBase func(base string, fork bool), refs func()) {
 	tx := locales.In(c.Locale())
 	base := d.Base
 	if base == "" {
 		base = "HEAD"
+	}
+	label := tx.DiffBase(textsafe.Line(base, 32))
+	if d.Fork {
+		label = tx.DiffBaseFork(textsafe.Line(base, 32))
 	}
 	b := ui.ButtonBase(c.Key("base")).Height(t.Chip.Height).Shrink(1).MinWidth(0).Padding(0, theme.Space(1.5)).
 		Gap(theme.Space(1)).AlignItems(ui.Center).Radius(t.Chip.Radius).Label(tx.DiffBaseChoose())
@@ -319,22 +336,42 @@ func diffBase(c *ui.Context, t *theme.Tokens, d *Diff, setBase func(string)) {
 	if b.Clicked() {
 		st.open = !st.open
 		st.typed, st.bad, st.focus = "", false, st.open
-		if base != "HEAD" {
-			st.typed = base
+		if st.open {
+			refs()
 		}
 	}
 	b.Children(func() {
-		text(c, tx.DiffBase(textsafe.Line(base, 32)), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
+		text(c, label, t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
 		icon(c, icons.ChevronDown, t.Icon.Small-2, t.Color.TextMuted)
 	})
-	choose := func(rev string) {
+	choose := func(rev string, fork bool) {
 		if !proto.ValidGitRevision(rev) {
 			st.bad = true
 			return
 		}
 		st.open = false
-		if rev != base {
-			setBase(rev)
+		if rev != base || fork != d.Fork {
+			setBase(rev, fork)
+		}
+	}
+	// option is a row of the popover that chooses rev, checked while it is
+	// what the changes are against.
+	option := func(key, name, rev string, fork bool) {
+		row := ui.ButtonBase(c.Key(key)).Height(t.Height.MenuRow).Padding(0, theme.Space(2.5)).Gap(theme.Space(2)).
+			AlignItems(ui.Center).Justify(ui.Start).Radius(t.Radius.Md).Label(name)
+		if row.Hovered() {
+			row.Background(t.Color.StateHover)
+		}
+		row.Children(func() {
+			check := t.Color.Text
+			if base != rev || fork != d.Fork {
+				check = ui.Transparent
+			}
+			icon(c, icons.Check, t.Icon.Small, check)
+			text(c, name, t.Type.Body, t.Color.Text).Shrink(1).MinWidth(0)
+		})
+		if row.Clicked() {
+			choose(rev, fork)
 		}
 	}
 	var in ui.Element
@@ -344,21 +381,12 @@ func diffBase(c *ui.Context, t *theme.Tokens, d *Diff, setBase func(string)) {
 			ui.Row(c).Padding(theme.Space(2), theme.Space(2.5)).Children(func() {
 				text(c, tx.DiffBaseTitle(), t.Type.BodyStrong, t.Color.Text)
 			})
-			head := ui.ButtonBase(c.Key("head")).Height(t.Height.MenuRow).Padding(0, theme.Space(2.5)).Gap(theme.Space(2)).
-				AlignItems(ui.Center).Justify(ui.Start).Radius(t.Radius.Md).Label(tx.DiffBaseHead())
-			if head.Hovered() {
-				head.Background(t.Color.StateHover)
+			option("head", tx.DiffBaseHead(), "HEAD", false)
+			if up := d.Upstream; up != "" && proto.ValidGitRevision(up) {
+				option("upstream", tx.DiffBaseUpstream(textsafe.Line(up, 48)), up, false)
 			}
-			head.Children(func() {
-				check := t.Color.Text
-				if base != "HEAD" {
-					check = ui.Transparent
-				}
-				icon(c, icons.Check, t.Icon.Small, check)
-				text(c, tx.DiffBaseHead(), t.Type.Body, t.Color.Text).Shrink(1).MinWidth(0)
-			})
-			if head.Clicked() {
-				choose("HEAD")
+			if main := d.Refs.Default; main != "" && main != d.Branch && proto.ValidGitRevision(main) {
+				option("fork", tx.DiffBaseForkOf(textsafe.Line(main, 48)), main, true)
 			}
 			ui.Box(c).Height(1).Shrink(0).Margin(theme.Space(1.5), 0).Background(t.Color.Hairline)
 			ui.Column(c).Padding(theme.Space(1), theme.Space(2.5), theme.Space(2.5), theme.Space(2.5)).Gap(theme.Space(2.5)).Children(func() {
@@ -375,16 +403,69 @@ func diffBase(c *ui.Context, t *theme.Tokens, d *Diff, setBase func(string)) {
 					grow(c)
 					apply := widget.Button(c, widget.Primary, tx.DiffBaseApply(), widget.Compact(), widget.Disabled(strings.TrimSpace(st.typed) == ""))
 					if strings.TrimSpace(st.typed) != "" && (apply.Clicked() || in.Submitted()) {
-						choose(strings.TrimSpace(st.typed))
+						choose(strings.TrimSpace(st.typed), false)
 					}
 				})
 			})
+			diffBaseBranches(c, t, d, strings.TrimSpace(st.typed), func(name string) { choose(name, false) })
 		})
 	})
 	if st.open && st.focus && in.Valid() {
 		in.Focus()
 		st.focus = false
 	}
+}
+
+// diffBaseBranches is the base popover's list of the repository's branches
+// but the one checked out, those with typed in their names while something
+// is typed, the newest first as the server lists them; nothing while there
+// are none. choose is given the one clicked.
+func diffBaseBranches(c *ui.Context, t *theme.Tokens, d *Diff, typed string, choose func(string)) {
+	tx := locales.In(c.Locale())
+	var shown []DiffBranch
+	for _, b := range d.Refs.Branches {
+		if b.Name == d.Branch && !b.Remote || !proto.ValidGitRevision(b.Name) {
+			continue
+		}
+		if typed == "" || strings.Contains(strings.ToLower(b.Name), strings.ToLower(typed)) {
+			shown = append(shown, b)
+		}
+	}
+	if len(shown) == 0 {
+		return
+	}
+	ui.Box(c).Height(1).Shrink(0).Margin(0, 0, theme.Space(1.5), 0).Background(t.Color.Hairline)
+	ui.Row(c).Padding(theme.Space(1), theme.Space(2.5)).Children(func() {
+		text(c, tx.DiffBaseBranches(), t.Type.Caption, t.Color.TextMuted).FontWeight(theme.Medium)
+	})
+	row := t.Height.Control
+	ui.Scroll(c.Key("branches")).MaxHeight((diffBaseRows + .5) * row).Children(func() {
+		ui.Column(c).Children(func() {
+			for _, b := range shown {
+				name := textsafe.Line(b.Name, 96)
+				key := "branch:" + b.Name
+				if b.Remote {
+					key = "remote:" + b.Name
+				}
+				r := ui.ButtonBase(c.Key(key)).Height(row).Shrink(0).Padding(0, theme.Space(2.5)).Gap(theme.Space(2)).
+					AlignItems(ui.Center).Radius(t.Radius.Md).Label(name)
+				if r.Hovered() {
+					r.Background(t.Color.StateHover)
+				}
+				r.Children(func() {
+					fg := t.Color.Text
+					if b.Remote {
+						fg = t.Color.TextSecondary
+					}
+					mono(c, t, name, t.Type.Small, fg).Grow(1).Shrink(1).MinWidth(0)
+					text(c, commitWhen(c, tx, b.Time), t.Type.Caption, t.Color.TextSecondary).Shrink(0)
+				})
+				if r.Clicked() {
+					choose(b.Name)
+				}
+			}
+		})
+	})
 }
 
 // diffFiles is the list of changed files (§9.8), each a row of git's

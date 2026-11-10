@@ -715,6 +715,13 @@ type Diff struct {
 	// Body is the chosen file's change.
 	Body DiffBody
 
+	// Fork has the changes be against the commit where Base and the
+	// working tree's commit forked, not against Base as it is now: all the
+	// branch did, whatever Base did since.
+	Fork bool
+	// Refs are the branches the base is chosen among, read when its
+	// popover opens (DoDiffRefs).
+	Refs DiffRefs
 	// Mode is which of the tab's two views shows (§9.8, ADR-0031): the
 	// view sets it and sends DoDiffMode.
 	Mode DiffMode
@@ -744,6 +751,22 @@ type Diff struct {
 	// treeClosed holds the folders of the changed files' tree (§9.8) the
 	// user closed, by their paths: the view's own, all open at first.
 	treeClosed map[string]bool
+}
+
+// DiffRefs are a repository's branches, the server's: untrusted.
+type DiffRefs struct {
+	// Default is the branch changes are usually compared with, as "main",
+	// "" while it is not known.
+	Default  string
+	Branches []DiffBranch
+}
+
+// DiffBranch is a branch of DiffRefs, Remote a remote-tracking one. Time
+// is its last commit's.
+type DiffBranch struct {
+	Name   string
+	Remote bool
+	Time   time.Time
 }
 
 // DiffMode is one of a Git tab's views.
@@ -1505,7 +1528,7 @@ type Action struct {
 	Dir     string // Project's directory on the server
 	Agent   string // an agent's kind, of Settings.Agents
 	Tab     string // a right island tab's ID
-	Name    string // a session's name the user typed; the host, for DoConnect and DoForgetHost; the revision, for DoDiffBase
+	Name    string // a session's name the user typed; the host, for DoConnect and DoForgetHost; the revision, for DoDiffBase and DoDiffFork
 	ID      string // conversation ID for DoResume; tunnel ID for DoTunnelClose; model ID for DoChatModelChoose
 	Method  string // a channel A method, for DoRevokeGrant
 	Host    string // remote host for DoTunnelCreate
@@ -1637,8 +1660,12 @@ const (
 	DoDiffChoose
 	DoDiffRetry
 	// DoDiffBase compares Tab's changes with the revision Name instead,
-	// as "main" or "HEAD".
+	// as "main" or "HEAD"; DoDiffFork with the commit where the branch
+	// Name and the working tree's commit forked. DoDiffRefs reads the
+	// branches the choice is among.
 	DoDiffBase
+	DoDiffFork
+	DoDiffRefs
 	// DoDiffWorktree shows the changes of the worktree at Path in Tab, or
 	// in the tab that already shows them (§9.8).
 	DoDiffWorktree

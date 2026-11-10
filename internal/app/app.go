@@ -705,7 +705,7 @@ func (a *App) do(action view.Action) {
 		a.browseProject(action.Dir)
 	case view.DoBrowseGo, view.DoBrowseOpen, view.DoBrowseTermDir, view.DoBrowseRefresh, view.DoBrowseExpand, view.DoBrowseCollapse, view.DoBrowseCollapseAll:
 		a.browseAction(action)
-	case view.DoBrowseChanges, view.DoDownload, view.DoOpenChanges, view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffWorktree, view.DoDiffAll,
+	case view.DoBrowseChanges, view.DoDownload, view.DoOpenChanges, view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffWorktree, view.DoDiffAll, view.DoDiffFork, view.DoDiffRefs,
 		view.DoDiffMode, view.DoHistoryScope, view.DoHistoryMore, view.DoHistoryRetry, view.DoHistoryOpen, view.DoCompareClose:
 		a.changesAction(action)
 	case view.DoRevealDownload:

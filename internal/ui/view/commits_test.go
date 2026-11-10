@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"phroura/internal/gitgraph"
 	"phroura/internal/proto"
 	"phroura/internal/ui/locales"
@@ -173,6 +175,22 @@ var gitScreens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{tx.DiffClean(), tx.HistoryRecent(), "搜索页加上按标签过滤"}
 		}},
+	{name: "git-base", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := diffModel(t, l, now)
+			withRefs(now, m.Right.Tabs[1].Diff)
+			return m
+		},
+		act: func(tt *ui.Tester) {
+			// The base's button, at the left of the header's second row: its
+			// name is in the screen's language.
+			tt.ClickAt(975, 138)
+			tt.Frame()
+			tt.Frame()
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.DiffBaseUpstream("origin/feat/search"), tx.DiffBaseForkOf("main"), tx.DiffBaseBranches(), "feat/orders-paging"}
+		}},
 	{name: "git-operation", w: 1440, h: 900,
 		model: diffEdit(func(d *Diff) {
 			d.Base, d.Upstream, d.Ahead, d.Behind, d.Operation = "HEAD", "origin/feat/search", 2, 3, proto.GitOpRebase
@@ -183,6 +201,102 @@ var gitScreens = []screen{
 }
 
 func TestGitScreens(t *testing.T) { runScreens(t, gitScreens) }
+
+// withRefs gives the tab an upstream and the repository's branches, as
+// the base's popover lists them.
+func withRefs(now time.Time, d *Diff) {
+	d.Base, d.Upstream, d.Ahead, d.Behind = "HEAD", "origin/feat/search", 2, 0
+	d.Refs = DiffRefs{Default: "main", Branches: []DiffBranch{
+		{Name: "feat/search", Time: now.Add(-12 * time.Minute)},
+		{Name: "feat/orders-paging", Time: now.Add(-2 * time.Hour)},
+		{Name: "main", Time: now.Add(-26 * time.Hour)},
+		{Name: "feat/seed-tags", Time: now.Add(-2 * day24)},
+		{Name: "origin/feat/search", Remote: true, Time: now.Add(-3 * time.Hour)},
+		{Name: "origin/main", Remote: true, Time: now.Add(-26 * time.Hour)},
+		{Name: "origin/release/0.3", Remote: true, Time: now.Add(-6 * day24)},
+		{Name: "-p", Remote: true},
+	}}
+}
+
+// The base's popover offers the upstream and the fork point from the main
+// branch beside HEAD, and the repository's branches, which it asks for as
+// it opens and what is typed narrows (§9.8). A name git would take for an
+// option is not offered.
+func TestDiffBasePresets(t *testing.T) {
+	var got []Action
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := diffModel(t, "en", now)
+		withRefs(now, m.Right.Tabs[1].Diff)
+		m.Do = func(a Action) { got = append(got, a) }
+		return m
+	})
+	tx := locales.In("en")
+	d := m.Right.Tabs[1].Diff
+	open := func() {
+		t.Helper()
+		got = nil
+		if err := tt.Click(tx.DiffBaseChoose()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Frame()
+		if len(got) != 1 || got[0] != (Action{Kind: DoDiffRefs, Tab: "diff-atlas"}) {
+			t.Fatalf("opening asked %+v", got)
+		}
+		got = nil
+	}
+	pick := func(label string, want Action) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%s: %v in %q", label, err, tt.Texts())
+		}
+		tt.Frame()
+		if len(got) != 1 || got[0] != want {
+			t.Fatalf("%s: %+v, want %+v", label, got, want)
+		}
+	}
+	tt.Frame()
+	count := func(s string) (n int) {
+		for _, text := range tt.Texts() {
+			if text == s {
+				n++
+			}
+		}
+		return n
+	}
+	own := count("feat/search")
+	open()
+	// Not what git would take for an option, nor the branch checked out.
+	if count("-p") != 0 || count("feat/search") != own || !tt.HasText("origin/feat/search") {
+		t.Fatalf("branches listed: -p %d, own %d of %d, upstream %v", count("-p"), count("feat/search"), own, tt.HasText("origin/feat/search"))
+	}
+	pick(tx.DiffBaseUpstream("origin/feat/search"), Action{Kind: DoDiffBase, Tab: "diff-atlas", Name: "origin/feat/search"})
+	open()
+	pick(tx.DiffBaseForkOf("main"), Action{Kind: DoDiffFork, Tab: "diff-atlas", Name: "main"})
+	d.Base, d.Fork = "main", true
+	tt.Frame()
+	if !tt.HasText(tx.DiffBaseFork("main")) {
+		t.Fatalf("the header does not say the fork point: %q", tt.Texts())
+	}
+	open()
+	// The branch itself is another base than its fork point.
+	pick("main", Action{Kind: DoDiffBase, Tab: "diff-atlas", Name: "main"})
+	open()
+	tt.Type("seed")
+	tt.Frame()
+	if tt.HasText("origin/main") || !tt.HasText("feat/seed-tags") {
+		t.Fatalf("typing did not narrow the branches: %q", tt.Texts())
+	}
+	pick("feat/seed-tags", Action{Kind: DoDiffBase, Tab: "diff-atlas", Name: "feat/seed-tags"})
+
+	// On the main branch there is no fork point from it to offer.
+	d.Branch, d.Base, d.Fork = "main", "HEAD", false
+	tt.Frame()
+	open()
+	if tt.HasText(tx.DiffBaseForkOf("main")) {
+		t.Fatal("the main branch was offered its own fork point")
+	}
+}
 
 // What the user does in a Git tab's history reaches the app (§9.8): the
 // other view, the other scope, a commit and the way back from it.

@@ -506,7 +506,12 @@ func TestDiffBase(t *testing.T) {
 	tt, m, _ := run(t, func(now time.Time) *Model {
 		m := diffModel(t, "en", now)
 		m.Right.Tabs[1].Diff.Base = "HEAD"
-		m.Do = func(a Action) { got = append(got, a) }
+		m.Do = func(a Action) {
+			// Opening the popover asks for the branches (TestDiffBasePresets).
+			if a.Kind != DoDiffRefs {
+				got = append(got, a)
+			}
+		}
 		return m
 	})
 	tx := locales.In("en")

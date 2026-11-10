@@ -44,6 +44,8 @@ type diffServe struct {
 	// goroutine, outside the lock.
 	log  func(p proto.GitLogParams) (proto.GitLogResult, error)
 	logs []proto.GitLogParams
+	// refs answers git.refs, nil for method_not_found.
+	refs *proto.GitRefsResult
 }
 
 func (f *diffServe) logCalls() []proto.GitLogParams {
@@ -122,6 +124,14 @@ func (f *diffServe) dial(context.Context) (io.ReadWriteCloser, error) {
 				return nil, proto.Errorf(proto.CodeMethodNotFound, "unsupported")
 			}
 			return fn(p)
+		case proto.MethodGitRefs:
+			f.mu.Lock()
+			refs := f.refs
+			f.mu.Unlock()
+			if refs == nil {
+				return nil, proto.Errorf(proto.CodeMethodNotFound, "unsupported")
+			}
+			return *refs, nil
 		case proto.MethodGitFileVersions:
 			var p proto.GitFileVersionsParams
 			if err := r.Decode(&p); err != nil {

@@ -45,6 +45,8 @@ type diffTab struct {
 	// plain: opened by "Changes" or by itself, which ask nothing of a tab
 	// they merge into.
 	plain bool
+	// refsBusy: the branches are being read.
+	refsBusy bool
 	// commits is the tab's History besides what the model holds.
 	commits commitsState
 }
@@ -55,7 +57,7 @@ func (tab *diffTab) question(repo string) proto.GitChangesParams {
 	if c := tab.diff.Compare; c != nil {
 		return proto.GitChangesParams{Repo: repo, Base: c.Base, Head: c.Head}
 	}
-	return proto.GitChangesParams{Repo: repo, Base: tab.diff.Base}
+	return proto.GitChangesParams{Repo: repo, Base: tab.diff.Base, MergeBase: tab.diff.Fork && tab.diff.Base != ""}
 }
 
 func (tab *diffTab) stopTimer() {
@@ -130,16 +132,19 @@ func (a *App) openDiffTab(owner, dir, target, base string, staged, agent bool) (
 				base, staged = tab.diff.Base, tab.diff.Staged
 				tab.auto = false
 			}
-			if agent && model.Pinned && (tab.diff.Base != base || tab.diff.Staged != staged) {
+			// An agent asks for the base as it is, never for a fork point.
+			fork := tab.diff.Fork && !agent
+			if agent && model.Pinned && (tab.diff.Base != base || tab.diff.Staged != staged || tab.diff.Fork) {
 				return nil, proto.Errorf(proto.CodeNotReady, "the diff view is pinned")
 			}
-			if tab.diff.Base != base || tab.diff.Staged != staged {
+			if tab.diff.Base != base || tab.diff.Staged != staged || tab.diff.Fork != fork {
 				tab.diff.Body = view.DiffBody{}
 				tab.bodyPath = ""
 			}
 			if agent {
 				tab.release(a)
 			}
+			tab.diff.Fork = fork
 			tab.diff.Base, tab.diff.Staged, tab.filter = base, staged, ""
 			a.diffSeq++
 			tab.chosenSeq = a.diffSeq
@@ -232,21 +237,26 @@ func (a *App) changesAction(act view.Action) {
 			tab.auto = false
 		}
 		a.commitsAction(tab, act)
-	case view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffWorktree, view.DoDiffAll:
+	case view.DoDiffRefs:
+		if tab, _ := a.rightTabs[act.Tab].(*diffTab); tab != nil {
+			a.readRefs(tab)
+		}
+	case view.DoDiffStaged, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffFork, view.DoDiffWorktree, view.DoDiffAll:
 		tab, _ := a.rightTabs[act.Tab].(*diffTab)
 		if tab == nil {
 			return
 		}
-		if act.Kind == view.DoDiffBase {
-			base := act.Name
+		if act.Kind == view.DoDiffBase || act.Kind == view.DoDiffFork {
+			base, fork := act.Name, act.Kind == view.DoDiffFork
 			if base == "" {
 				base = "HEAD"
 			}
-			if base == tab.diff.Base || !proto.ValidGitRevision(base) {
+			if base == tab.diff.Base && fork == tab.diff.Fork || !proto.ValidGitRevision(base) {
 				return
 			}
 			// As a new diff.open's base: the old body is of the old base.
-			tab.diff.Base, tab.diff.Body, tab.bodyPath = base, view.DiffBody{}, ""
+			tab.diff.Base, tab.diff.Fork, tab.diff.Body, tab.bodyPath = base, fork, view.DiffBody{}, ""
+			act.Kind = view.DoDiffBase
 		}
 		if act.Kind != view.DoDiffRetry {
 			a.diffSeq++
@@ -535,7 +545,7 @@ func (a *App) mergeDiff(tab *diffTab, root string) bool {
 		if tab.targetPending && !tab.plain && tab.openSeq > existing.chosenSeq {
 			existing.chosenSeq = tab.openSeq
 			existing.target, existing.targetPending = tab.target, true
-			existing.diff.Base, existing.diff.Staged, existing.filter = tab.diff.Base, tab.diff.Staged, tab.filter
+			existing.diff.Base, existing.diff.Fork, existing.diff.Staged, existing.filter = tab.diff.Base, tab.diff.Fork, tab.diff.Staged, tab.filter
 			existing.dirtyAll = true
 			a.applyDiffFiles(existing, nil, false)
 			existing.targetPending = true
@@ -680,7 +690,7 @@ func (a *App) readDiff(tab *diffTab) {
 	}
 	generation, readGeneration := tab.generation, tab.readGeneration
 	asked := tab.question(tab.diff.Repo)
-	versions := proto.GitFileVersionsParams{Repo: asked.Repo, Path: f.Path, Base: asked.Base, Head: asked.Head, Staged: f.Staged && asked.Head == ""}
+	versions := proto.GitFileVersionsParams{Repo: asked.Repo, Path: f.Path, Base: asked.Base, Head: asked.Head, MergeBase: asked.MergeBase, Staged: f.Staged && asked.Head == ""}
 	tab.reading = true
 	a.worker(func() {
 		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)

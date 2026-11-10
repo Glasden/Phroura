@@ -6722,6 +6722,72 @@ func (msgs Messages) DiffBaseHead() string {
 	return Catalog.Format(msgs.locale, "diffBaseHead", nil)
 }
 
+// DiffBaseFork says "since forking from {base}"
+// in the language the app shows.
+//
+// Changes view header: what the changes are compared with when it is the
+// commit where the branch forked from another branch. base is that branch.
+func DiffBaseFork(base string) string { return In(i18n.Locale()).DiffBaseFork(base) }
+
+// DiffBaseFork says "since forking from {base}"
+// in the language of msgs.
+//
+// Changes view header: what the changes are compared with when it is the
+// commit where the branch forked from another branch. base is that branch.
+func (msgs Messages) DiffBaseFork(base string) string {
+	return Catalog.Format(msgs.locale, "diffBaseFork", map[string]any{"base": base})
+}
+
+// DiffBaseUpstream says "Upstream ({name})"
+// in the language the app shows.
+//
+// Changes view, compare popover: choice comparing with the branch's
+// upstream branch, which is what a push would send.
+func DiffBaseUpstream(name string) string { return In(i18n.Locale()).DiffBaseUpstream(name) }
+
+// DiffBaseUpstream says "Upstream ({name})"
+// in the language of msgs.
+//
+// Changes view, compare popover: choice comparing with the branch's
+// upstream branch, which is what a push would send.
+func (msgs Messages) DiffBaseUpstream(name string) string {
+	return Catalog.Format(msgs.locale, "diffBaseUpstream", map[string]any{"name": name})
+}
+
+// DiffBaseForkOf says "Fork point from {name}"
+// in the language the app shows.
+//
+// Changes view, compare popover: choice comparing with the commit where the
+// branch forked from the repository's main branch, which is everything the
+// branch did.
+func DiffBaseForkOf(name string) string { return In(i18n.Locale()).DiffBaseForkOf(name) }
+
+// DiffBaseForkOf says "Fork point from {name}"
+// in the language of msgs.
+//
+// Changes view, compare popover: choice comparing with the commit where the
+// branch forked from the repository's main branch, which is everything the
+// branch did.
+func (msgs Messages) DiffBaseForkOf(name string) string {
+	return Catalog.Format(msgs.locale, "diffBaseForkOf", map[string]any{"name": name})
+}
+
+// DiffBaseBranches says "Branches"
+// in the language the app shows.
+//
+// Changes view, compare popover: caption over the list of branches to
+// compare with.
+func DiffBaseBranches() string { return In(i18n.Locale()).DiffBaseBranches() }
+
+// DiffBaseBranches says "Branches"
+// in the language of msgs.
+//
+// Changes view, compare popover: caption over the list of branches to
+// compare with.
+func (msgs Messages) DiffBaseBranches() string {
+	return Catalog.Format(msgs.locale, "diffBaseBranches", nil)
+}
+
 // DiffBaseRev says "Branch, tag or commit"
 // in the language the app shows.
 //

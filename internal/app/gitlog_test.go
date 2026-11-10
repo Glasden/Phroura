@@ -352,3 +352,89 @@ func TestAgentDiffCommitDoesNotTakeOver(t *testing.T) {
 		t.Fatalf("a pinned tab refused what it compares already: %v", err)
 	}
 }
+
+// The base's popover reads the repository's branches as it opens, and the
+// fork point from a branch is asked of the server as the base's merge base
+// (§9.8, protocol §6.8). An agent's diff.open asks for a base as it is: it
+// ends the fork point, and a pinned tab refuses it.
+func TestDiffForkPointAndBranches(t *testing.T) {
+	f := &diffServe{result: proto.GitChangesResult{Root: "/project", Branch: "topic", Files: []proto.GitChange{change("a", false, 1)}},
+		versions: map[string]proto.GitFileVersionsResult{"a": {Old: textPointer("old"), New: textPointer("new")}},
+		refs: &proto.GitRefsResult{Default: "main",
+			Branches: []proto.GitBranch{{Name: "topic", Head: true, Time: "2026-11-01T00:00:00Z"}, {Name: "main", Time: "2026-10-01T00:00:00Z"}},
+			Remotes:  []proto.GitBranch{{Name: "origin/main", Time: "bad"}}}}
+	a, p, c := diffFixture(t, f)
+	browseTimers(a)
+	a.openDiff("one", "/project", "/project/a")
+	tab := awaitDiff(t, a, p, "one")
+	d := tab.diff
+
+	a.do(view.Action{Kind: view.DoDiffRefs, Tab: tab.id})
+	a.do(view.Action{Kind: view.DoDiffRefs, Tab: tab.id})
+	until(t, p.drain, func() bool { return d.Refs.Default != "" })
+	if d.Refs.Default != "main" || len(d.Refs.Branches) != 3 || d.Refs.Branches[1] != (view.DiffBranch{Name: "main", Time: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}) ||
+		!d.Refs.Branches[2].Remote || !d.Refs.Branches[2].Time.IsZero() {
+		t.Fatalf("refs %+v", d.Refs)
+	}
+
+	asked := func(base string, mergeBase bool) {
+		t.Helper()
+		until(t, p.drain, func() bool {
+			lists, reads, _ := f.calls()
+			if len(lists) == 0 || len(reads) == 0 || tab.busy || tab.reading {
+				return false
+			}
+			l, r := lists[len(lists)-1], reads[len(reads)-1]
+			return l.Base == base && l.MergeBase == mergeBase && r.Base == base && r.MergeBase == mergeBase
+		})
+	}
+	a.do(view.Action{Kind: view.DoDiffFork, Tab: tab.id, Name: "main"})
+	if d.Base != "main" || !d.Fork {
+		t.Fatalf("fork: base %q, fork %v", d.Base, d.Fork)
+	}
+	asked("main", true)
+	// The branch as it is now is another base than where it forked.
+	a.do(view.Action{Kind: view.DoDiffBase, Tab: tab.id, Name: "main"})
+	if d.Base != "main" || d.Fork {
+		t.Fatalf("base: base %q, fork %v", d.Base, d.Fork)
+	}
+	asked("main", false)
+	a.do(view.Action{Kind: view.DoDiffFork, Tab: tab.id, Name: "-p"})
+	if d.Base != "main" || d.Fork {
+		t.Fatalf("an option was taken for a branch: base %q, fork %v", d.Base, d.Fork)
+	}
+
+	a.do(view.Action{Kind: view.DoDiffFork, Tab: tab.id, Name: "main"})
+	asked("main", true)
+	adapter := connectionFiles{a, c}
+	owner := &proto.SessionInfo{Name: "one"}
+	open := func() error {
+		done := make(chan error, 1)
+		go func() {
+			_, err := adapter.ShowDiff(t.Context(), proto.DiffOpenParams{Repo: "/project", Base: "main"}, proto.Origin{}, owner)
+			done <- err
+		}()
+		var err error
+		until(t, p.drain, func() bool {
+			select {
+			case err = <-done:
+				return true
+			default:
+				return false
+			}
+		})
+		return err
+	}
+	a.rightPane("one").Tabs[0].Pinned = true
+	if err := open(); err == nil || !d.Fork {
+		t.Fatalf("a pinned tab left its fork point: %v, fork %v", err, d.Fork)
+	}
+	a.rightPane("one").Tabs[0].Pinned = false
+	if err := open(); err != nil || d.Fork || d.Base != "main" {
+		t.Fatalf("the agent's base: %v, base %q, fork %v", err, d.Base, d.Fork)
+	}
+	lists, _, _ := f.calls()
+	if last := lists[len(lists)-1]; last.Base != "main" || last.MergeBase {
+		t.Fatalf("the agent's listing asked %+v", last)
+	}
+}

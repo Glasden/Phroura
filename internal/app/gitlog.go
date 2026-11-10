@@ -232,6 +232,45 @@ func (a *App) appendCommits(tab *diffTab, r proto.GitLogResult, worktrees map[st
 	d.History.More = r.More
 }
 
+// readRefs reads the branches tab's base is chosen among (§9.8), when its
+// popover opens: they are not kept up to date behind it. What was read
+// stays while a read fails.
+func (a *App) readRefs(tab *diffTab) {
+	c := a.current
+	if tab.diff.Repo == "" || tab.refsBusy || c == nil || !a.live(c) || c.serveClient() == nil {
+		return
+	}
+	serve, repo, generation := c.serveClient(), tab.diff.Repo, tab.generation
+	tab.refsBusy = true
+	a.worker(func() {
+		ctx, cancel := context.WithTimeout(c.ctx, chanb.CallTimeout)
+		defer cancel()
+		r, err := serve.GitRefs(ctx, proto.GitRefsParams{Repo: repo})
+		a.o.Platform.Post(func() {
+			if a.rightTabs[tab.id] != tab {
+				return
+			}
+			tab.refsBusy = false
+			if err != nil {
+				a.logf("branch listing failed (%s)", codeReason(err))
+				return
+			}
+			if tab.generation != generation || tab.diff.Repo != repo || !a.live(c) {
+				return
+			}
+			refs := view.DiffRefs{Default: r.Default}
+			for i, list := range [][]proto.GitBranch{r.Branches, r.Remotes} {
+				for _, b := range list {
+					branch := view.DiffBranch{Name: b.Name, Remote: i == 1}
+					branch.Time, _ = time.Parse(time.RFC3339, b.Time)
+					refs.Branches = append(refs.Branches, branch)
+				}
+			}
+			tab.diff.Refs = refs
+		})
+	})
+}
+
 // commitsShow says tab's list of commits shows (§9.8): in History, and
 // under a clean working tree, in place of the changes it has none of.
 func commitsShow(d *view.Diff) bool {
