@@ -36,6 +36,7 @@ func TestPathLinkOutcomesAndTimers(t *testing.T) {
 			a.tmux = &proto.TmuxSnapshot{Sessions: []proto.TmuxSession{tmuxSession("one", "/project", 0, window(true, pane("%4", "zsh", "", true)))}}
 			a.tmux.Sessions[0].Windows[0].Panes[0].CWD = "/actual"
 			a.m.Groups = []view.Group{{Project: "project", Dir: "/project", Sessions: []widget.Session{{Name: "one"}}}}
+			a.sessionDirs = map[string]string{"one": "/project"}
 			tab := &terminalTab{connection: c}
 			a.terminals["one"] = tab
 			var timers []*fakeTimer
@@ -102,6 +103,7 @@ func TestPathLinkOutcomesAndTimers(t *testing.T) {
 func TestPathLinkFallbackAndUnavailable(t *testing.T) {
 	a, p, c := fileApp(t, &fileServer{})
 	a.m.Groups = []view.Group{{Project: "project", Dir: "/project", Sessions: []widget.Session{{Name: "one"}}}}
+	a.sessionDirs = map[string]string{"one": "/project"}
 	tab := &terminalTab{connection: c}
 	a.terminals["one"] = tab
 	a.openPathLink(tab, "a.txt")
@@ -147,6 +149,7 @@ func TestPathLinkLateBeforeTimerPost(t *testing.T) {
 	tab := &terminalTab{connection: c}
 	a.terminals["one"] = tab
 	a.m.Groups = []view.Group{{Dir: "/project", Sessions: []widget.Session{{Name: "one"}}}}
+	a.sessionDirs = map[string]string{"one": "/project"}
 	now := time.Now()
 	a.now = func() time.Time { return now }
 	a.after = func(time.Duration, func()) func() { return func() {} }

@@ -180,7 +180,7 @@ func worktreeOf(worktrees []proto.GitWorktree, dir string) string {
 
 // sessionWorkDir is the directory the session named name is working in, as
 // far as the window can tell: what the agent's hook said, the active pane's,
-// the group's (ADR-0014). "" when none is known.
+// session_path (ADR-0014, ADR-0032). "" when none is known.
 func (a *App) sessionWorkDir(name string) string {
 	if st, ok := a.statuses[name]; ok && st.cwd != "" {
 		return st.cwd
@@ -198,7 +198,7 @@ func (a *App) sessionWorkDir(name string) string {
 			break
 		}
 	}
-	_, dir := a.groupOf(name)
+	dir := a.sessionDir(name)
 	return dir
 }
 
@@ -320,7 +320,7 @@ func (a *App) syncAutoBrowse(name string, s *sessionAuto) {
 	if s.browsed {
 		return
 	}
-	_, dir := a.groupOf(name)
+	_, dir := a.projectDirOf(name)
 	c := a.current
 	if !serverPath(dir) || c == nil || !a.live(c) || c.files == nil {
 		return
@@ -383,7 +383,7 @@ func (a *App) startAutoCheck(s *sessionAuto) {
 	}
 	s.stopTimer()
 	dir := a.sessionWorkDir(s.name)
-	_, group := a.groupOf(s.name)
+	group := a.sessionDir(s.name)
 	if !serverPath(dir) {
 		s.pending = false
 		return

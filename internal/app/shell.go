@@ -332,6 +332,24 @@ func (s *Shell) Connect(target string) {
 			state.SetTabs(target, tabs)
 		})
 	}
+	o.LoadProjects = func(done func(localstate.Projects, bool)) {
+		load := func() {
+			var p localstate.Projects
+			var exists bool
+			if s.state != nil {
+				p, exists = s.state.Projects(target)
+			}
+			done(p, exists)
+		}
+		if !s.stateLoaded {
+			s.tabsWaiting = append(s.tabsWaiting, load)
+			return
+		}
+		load()
+	}
+	o.ProjectsChanged = func(p localstate.Projects) {
+		s.changeState(func(state *localstate.State) { state.SetProjects(target, p) })
+	}
 	var a *App
 	o.Reconnect = func() {
 		if s.app == a {

@@ -243,7 +243,7 @@ func TestIntegration(t *testing.T) {
 	// the snapshot lists it.
 	var project, projectDir string
 	until(t, step, func() bool {
-		project, projectDir = a.groupOf(a.o.Session)
+		project, projectDir = a.projectDirOf(a.o.Session)
 		return a.tmux != nil && projectDir != ""
 	})
 	mark := filepath.Join(dir, "launched")
@@ -268,7 +268,7 @@ func TestIntegration(t *testing.T) {
 		}
 		return false
 	})
-	if _, d := a.groupOf(created); d != projectDir {
+	if d := a.sessionDir(created); d != projectDir {
 		t.Fatalf("%s shows in %q, want %q", created, d, projectDir)
 	}
 	a.Shutdown()

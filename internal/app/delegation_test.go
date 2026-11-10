@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"phroura/internal/localstate"
 	"phroura/internal/panes"
 	"phroura/internal/proto"
 	"phroura/internal/ui/view"
@@ -151,7 +152,7 @@ func TestDelegationRows(t *testing.T) {
 			Spawn: &proto.TmuxSpawn{ID: "sp_0123456789abcde" + string(rune('0'+i)), Parent: "$3", Name: tc.name, State: proto.SpawnStateIdle, Round: tc.round, Verdict: tc.verdict, Unread: tc.unread}})
 	}
 	rows := map[string]widget.Session{}
-	for _, g := range groupSessions(snap, "", nil, false, nil) {
+	for _, g := range groupSessions(snap, "", nil, false, nil, localstate.Projects{}, nil) {
 		for _, s := range g.Sessions {
 			rows[s.Child+s.Name] = s
 		}

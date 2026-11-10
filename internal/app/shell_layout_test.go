@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"phroura/internal/localstate"
+	"phroura/internal/proto"
 	"phroura/internal/ui/view"
 )
 
@@ -114,5 +115,38 @@ func TestShellLayoutMovedBeforeLoad(t *testing.T) {
 	s.AfterFrame()
 	if l, ok := s.state.Layout(); !ok || !l.LeftHidden || l.Left != defaults.Left {
 		t.Fatalf("kept %+v %v", l, ok)
+	}
+}
+
+// A connection quicker than state I/O must not import or overwrite projects.
+func TestShellProjectsWaitForStateAndSaveByHost(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "state.json")
+	writeShellFile(t, file, `{"version":1,"hostProjects":{"dev":{"list":[{"dir":"/saved","pinned":true}],"otherOpen":true}}}`)
+	o := shellOptions(t)
+	o.Host, o.StatePath = "dev", file
+	entered, release := make(chan struct{}), make(chan struct{})
+	o.openState = func(file string) (*localstate.State, error) { close(entered); <-release; return localstate.Open(file) }
+	s, p := testShell(t, o)
+	s.Start()
+	<-entered
+	if s.app.projectsReady || s.app.projectsRecorded {
+		t.Fatal("projects marked loaded before state I/O")
+	}
+	s.app.applyTmux(proto.TmuxSnapshot{Sessions: []proto.TmuxSession{tmuxSession("external", "/external", 0)}})
+	if s.app.projectsRecorded {
+		t.Fatal("pending read triggered migration")
+	}
+	close(release)
+	until(t, p.drain, func() bool { return s.app.projectsReady })
+	if len(s.app.projects.List) != 1 || s.app.projects.List[0].Dir != "/saved" || !s.app.projects.OtherOpen {
+		t.Fatalf("loaded %+v", s.app.projects)
+	}
+	s.app.do(view.Action{Kind: view.DoAddProject, Dir: "/new"})
+	saved, ok := s.state.Projects("DEV")
+	if !ok || len(saved.List) != 2 || saved.List[1].Dir != "/new" {
+		t.Fatalf("saved %+v %v", saved, ok)
+	}
+	if _, ok := s.state.Projects("other"); ok {
+		t.Fatal("project leaked to another host")
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/chana"
+	"phroura/internal/localstate"
 	"phroura/internal/panes"
 	"phroura/internal/proto"
 	"phroura/internal/ui/view"
@@ -75,7 +76,7 @@ func TestSpawnSessionRowsAndGrouping(t *testing.T) {
 	snapshot.Sessions[0].Name = "z-parent"
 	child := proto.TmuxSession{Name: "a-child", ID: "$7", Path: "/srv/worktree", Spawn: &proto.TmuxSpawn{ID: "sp_0123456789abcdef", Parent: "$3", Name: "auth", State: proto.SpawnStateStarting}}
 	snapshot.Sessions = append(snapshot.Sessions, child, proto.TmuxSession{Name: "another", ID: "$8", Path: "/srv/parent"})
-	groups := groupSessions(snapshot, "", nil, false, nil)
+	groups := groupSessions(snapshot, "", nil, false, nil, localstate.Projects{List: []localstate.Project{{Dir: "/srv/parent"}}}, nil)
 	if len(groups) != 1 || len(groups[0].Sessions) != 3 || groups[0].Sessions[1].Name != "z-parent" || groups[0].Sessions[2].Name != "a-child" || groups[0].Sessions[2].Parent != "z-parent" || groups[0].Sessions[2].Child != "auth" {
 		t.Fatalf("child did not follow parent: %+v", groups)
 	}
@@ -110,17 +111,17 @@ func TestSpawnSessionRowsAndGrouping(t *testing.T) {
 	before := []view.Group{{Sessions: []widget.Session{{Name: "a-child", Child: "auth", State: widget.SessionRunning}}}}
 	one := proto.TmuxSnapshot{Sessions: []proto.TmuxSession{child}}
 	one.Sessions[0].Spawn = &proto.TmuxSpawn{ID: child.Spawn.ID, Parent: "$3", Name: "auth", State: proto.SpawnStateIdle}
-	turned := groupSessions(one, "", before, false, nil)
+	turned := groupSessions(one, "", before, false, nil, localstate.Projects{}, nil)
 	if !turned[0].Sessions[0].Updated {
 		t.Fatal("a child's finished turn is not news")
 	}
 	turned[0].Sessions[0].Updated = false
-	if again := groupSessions(one, "", turned, false, nil); again[0].Sessions[0].Updated {
+	if again := groupSessions(one, "", turned, false, nil, localstate.Projects{}, nil); again[0].Sessions[0].Updated {
 		t.Fatal("the same idle again counted as news")
 	}
 	snapshot.Sessions = []proto.TmuxSession{child}
-	groups = groupSessions(snapshot, "", nil, false, nil)
-	if len(groups) != 1 || groups[0].Dir != "/srv/worktree" || groups[0].Sessions[0].Parent != "" {
+	groups = groupSessions(snapshot, "", nil, false, nil, localstate.Projects{}, nil)
+	if len(groups) != 1 || !groups[0].Other || groups[0].Folders[child.Name] != "worktree" || groups[0].Sessions[0].Parent != "" {
 		t.Fatal("orphan did not return to own directory")
 	}
 	// A stale exec SessionStart must not override the authoritative state.

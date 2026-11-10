@@ -213,7 +213,7 @@ func (a *App) changesAction(act view.Action) {
 		if a.m.Shown == "" {
 			return
 		}
-		_, group := a.groupOf(a.m.Shown)
+		group := a.sessionDir(a.m.Shown)
 		dir := a.sessionWorkDir(a.m.Shown)
 		tab, err := a.openDiff(a.m.Shown, dir, "")
 		if err == nil && !tab.listed {

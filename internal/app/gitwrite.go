@@ -354,7 +354,7 @@ func (a *App) gitTerminal(tab *diffTab) {
 					project = g.Project
 				}
 			}
-			a.makeSession(view.Action{Kind: view.DoNewSession, Project: project, Dir: root}, input)
+			a.makeSession(view.Action{Kind: view.DoNewSession, Project: project, Dir: root}, input, false)
 		})
 	})
 }

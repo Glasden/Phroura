@@ -151,12 +151,20 @@ type Options struct {
 	// run on the UI thread.
 	LoadTabs    func(done func(localstate.Tabs))
 	TabsChanged func(localstate.Tabs)
+	// Project callbacks run on the UI thread; loading waits for local state.
+	LoadProjects    func(done func(localstate.Projects, bool))
+	ProjectsChanged func(localstate.Projects)
 	// Reconnect connects to Host afresh, after the user trusted its host
 	// key on the first connection (ADR-0012). UI thread.
 	Reconnect func()
 }
 
 type App struct {
+	projects                     localstate.Projects
+	projectsReady                bool
+	projectsRecorded             bool
+	projectWaiting               []view.Action
+	sessionDirs                  map[string]string
 	setup                        *setupConnection
 	setupMemory                  view.SetupMemory
 	setupMemoryReady             bool
@@ -336,6 +344,7 @@ func New(o Options) *App {
 	if o.Session != "" {
 		a.addSession(o.Session)
 	}
+	a.loadProjects()
 	return a
 }
 
@@ -764,6 +773,8 @@ func (a *App) do(action view.Action) {
 		a.openSession(action.Session)
 		// The user asked to see it, as a notification clicked does too (ADR-0017).
 		a.m.ForUser(action.Session)
+	case view.DoAddProject, view.DoRemoveProject, view.DoPlaceProject, view.DoRenameProject, view.DoCollapseProject:
+		a.editProject(action)
 	case view.DoNewSession:
 		a.newSession(action)
 	case view.DoCloseSession:

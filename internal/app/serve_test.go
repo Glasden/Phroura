@@ -163,8 +163,9 @@ func TestServeSessions(t *testing.T) {
 	})
 	a.o.ServeDial = f.dial
 	a.m.Host.State = view.ConnConnected
+	a.holdList()
 	a.deployHelper(c)
-	until(t, p.drain, func() bool { return a.hasRow("ph-web-1") })
+	until(t, p.drain, func() bool { return a.hasRow("ph-web-1") && !a.m.ListHeld })
 	if g := a.m.Groups; len(g) != 1 || g[0].Project != "web" || g[0].Dir != "/home/u/web" ||
 		g[0].Sessions[0].Icon != icons.SquareTerminal || g[0].Sessions[0].Offline {
 		t.Fatalf("groups %+v", g)
@@ -176,7 +177,7 @@ func TestServeSessions(t *testing.T) {
 	if got := f.sent()[0]; !reflect.DeepEqual(got, want) {
 		t.Errorf("sent %+v, want %+v", got, want)
 	}
-	if _, dir := a.groupOf("ph-web-2"); dir != "/home/u/web" {
+	if dir := a.sessionDir("ph-web-2"); dir != "/home/u/web" {
 		t.Errorf("ph-web-2 shows in %q, not its project's group", dir)
 	}
 
@@ -219,6 +220,7 @@ func serveAppLogged(t *testing.T, f *fakeServe, logf func(string, ...any)) (*App
 	a.o.Logf = logf
 	a.o.ServeDial = f.dial
 	a.m.Host.State = view.ConnConnected
+	a.holdList()
 	a.deployHelper(c)
 	return a, p
 }
@@ -275,7 +277,7 @@ func TestServeShellSession(t *testing.T) {
 	until(t, p.drain, func() bool { return a.hasRow("ph-web-1") && a.tmuxAvailable })
 	a.do(view.Action{Kind: view.DoNewSession, Project: "scratch", Dir: "~/scratch"})
 	until(t, p.drain, func() bool { return a.hasRow("ph-scratch-1") })
-	want := []proto.TmuxNewSessionParams{{Name: "ph-scratch-1", CWD: "~/scratch", Options: map[string]string{"status": "off"}}}
+	want := []proto.TmuxNewSessionParams{{Name: "ph-scratch-1", CWD: "/home/u/scratch", Options: map[string]string{"status": "off"}}}
 	if got := f.sent(); !reflect.DeepEqual(got, want) {
 		t.Errorf("sent %+v, want %+v", got, want)
 	}

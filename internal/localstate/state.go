@@ -87,25 +87,27 @@ const (
 // snapshot is what the writer saves. Its parts are never mutated after
 // publication, so changes after Close stay off disk.
 type snapshot struct {
-	recent []Host
-	setup  map[string]json.RawMessage
-	tabs   map[string]Tabs
-	layout *Layout
+	recent   []Host
+	setup    map[string]json.RawMessage
+	tabs     map[string]Tabs
+	projects map[string]Projects
+	layout   *Layout
 }
 
 // State owns connection history and its background writer. Use Open to create it.
 type State struct {
-	mu      sync.Mutex
-	recent  []Host
-	setup   map[string]json.RawMessage
-	tabs    map[string]Tabs
-	layout  *Layout
-	pending snapshot
-	dirty   bool
-	closing bool
-	saveErr error
-	wake    chan struct{}
-	done    chan struct{}
+	mu       sync.Mutex
+	recent   []Host
+	setup    map[string]json.RawMessage
+	tabs     map[string]Tabs
+	projects map[string]Projects
+	layout   *Layout
+	pending  snapshot
+	dirty    bool
+	closing  bool
+	saveErr  error
+	wake     chan struct{}
+	done     chan struct{}
 
 	path     string
 	extra    map[string]json.RawMessage
@@ -136,7 +138,7 @@ func open(path string, write func(string, []byte) error) (*State, error) {
 	default:
 		err = s.decode(data)
 		if err != nil {
-			s.recent, s.extra, s.setup, s.tabs, s.layout = nil, nil, nil, nil, nil
+			s.recent, s.extra, s.setup, s.tabs, s.projects, s.layout = nil, nil, nil, nil, nil, nil
 			s.corrupt = true
 			err = fmt.Errorf("decode local state: %w", err)
 		}
@@ -239,7 +241,10 @@ func (s *State) decode(data []byte) error {
 			}
 		}
 	}
-	for _, k := range []string{"hostSetup", "layout", "hostTabs", "version", "recentHosts"} {
+	if raw, ok := fields["hostProjects"]; ok {
+		s.decodeProjects(raw)
+	}
+	for _, k := range []string{"hostProjects", "hostSetup", "layout", "hostTabs", "version", "recentHosts"} {
 		delete(fields, k)
 	}
 	s.extra = fields
@@ -468,7 +473,7 @@ func (s *State) schedule() {
 	if s.closing || !s.writable {
 		return
 	}
-	s.pending, s.dirty = snapshot{recent: s.recent, setup: s.setup, tabs: s.tabs, layout: s.layout}, true
+	s.pending, s.dirty = snapshot{recent: s.recent, setup: s.setup, tabs: s.tabs, projects: s.projects, layout: s.layout}, true
 	s.notify()
 }
 
@@ -544,6 +549,11 @@ func (s *State) save(snap snapshot, write func(string, []byte) error) error {
 	}
 	if len(snap.tabs) > 0 {
 		if fields["hostTabs"], err = json.Marshal(snap.tabs); err != nil {
+			return err
+		}
+	}
+	if len(snap.projects) > 0 {
+		if fields["hostProjects"], err = json.Marshal(snap.projects); err != nil {
 			return err
 		}
 	}

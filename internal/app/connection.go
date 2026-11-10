@@ -578,28 +578,9 @@ func (a *App) addSession(name string) {
 			}
 		}
 	}
-	project := name
-	if rest, ok := strings.CutPrefix(name, "ph-"); ok {
-		if i := strings.LastIndexByte(rest, '-'); i > 0 && i < len(rest)-1 {
-			numeric := true
-			for _, r := range rest[i+1:] {
-				if r < '0' || r > '9' {
-					numeric = false
-				}
-			}
-			if numeric {
-				project = rest[:i]
-			}
-		}
-	}
 	s := widget.Session{Name: name, Icon: icons.SquareTerminal, State: widget.SessionShell, Offline: a.m.Host.State != view.ConnConnected}
-	for i := range a.m.Groups {
-		if a.m.Groups[i].Project == project {
-			a.m.Groups[i].Sessions = append(a.m.Groups[i].Sessions, s)
-			return
-		}
-	}
-	a.m.Groups = append(a.m.Groups, view.Group{Project: project, Sessions: []widget.Session{s}})
+	a.m.Groups = append(a.m.Groups, view.Group{Other: true, Sessions: []widget.Session{s}})
+	a.m.Groups = a.reorderProjects(a.m.Groups)
 }
 
 func (a *App) openSession(name string) {

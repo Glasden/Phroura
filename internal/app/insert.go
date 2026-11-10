@@ -74,7 +74,7 @@ func (a *App) insertPath(abs string) {
 	if a.m.Shown == "" || a.m.Shown == unownedOwner || tab == nil || tab.term == nil {
 		return
 	}
-	_, base := a.groupOf(a.m.Shown)
+	base := a.sessionDir(a.m.Shown)
 	if a.tmux != nil {
 		for _, session := range a.tmux.Sessions {
 			if session.Name == a.m.Shown {

@@ -91,6 +91,7 @@ func browseApp(t *testing.T, f *browseServer) (*App, *fakePlatform, *connection)
 	a.serverHome = "/home/u"
 	a.m.Shown, a.rightSession = "one", "one"
 	a.m.Groups = []view.Group{{Project: "project", Dir: "/project", Sessions: []widget.Session{{Name: "one"}}}}
+	a.sessionDirs = map[string]string{"one": "/project"}
 	return a, p, c
 }
 

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"phroura/internal/localstate"
 	"phroura/internal/proto"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/view"
@@ -39,7 +40,7 @@ func TestGroupSessions(t *testing.T) {
 			window(true, pane("%4", "vim", "", true))),
 		tmuxSession("scratch", "/home/u", 0, window(true, pane("%5", "bash", "", false), pane("%6", "htop", proto.AgentGemini, true))),
 	}}
-	got := groupSessions(snap, "/home/u", nil, false, nil)
+	got := groupSessions(snap, "/home/u", nil, false, nil, localstate.Projects{List: []localstate.Project{{Dir: "/home/u"}, {Dir: "/home/u/api"}, {Dir: "/home/u/web"}}}, nil)
 	var shape []string
 	for _, g := range got {
 		names := []string{}
@@ -105,18 +106,18 @@ func TestGroupSessionsCarryOver(t *testing.T) {
 		tmuxSession("ph-web-1", "/home/u/web", 1, window(true, pane("%1", "claude", proto.AgentClaude, true))),
 	}}
 	kept := map[string]bool{"ph-atlas-1": true}
-	got := groupSessions(snap, "/home/u", prev, true, func(n string) bool { return kept[n] })
-	if len(got) != 2 || got[0].Project != "atlas" || got[0].Dir != "" || got[1].Project != "web" {
+	got := groupSessions(snap, "/home/u", prev, true, func(n string) bool { return kept[n] }, localstate.Projects{List: []localstate.Project{{Dir: "/home/u/web"}}}, nil)
+	if len(got) != 2 || got[0].Project != "web" || !got[1].Other || got[1].Dir != "" {
 		t.Fatalf("groups %+v", got)
 	}
-	if len(got[1].Sessions) != 1 {
-		t.Fatalf("ph-web-2, gone and without a tab, still shows: %+v", got[1].Sessions)
+	if len(got[0].Sessions) != 1 {
+		t.Fatalf("ph-web-2, gone and without a tab, still shows: %+v", got[0].Sessions)
 	}
-	s := got[1].Sessions[0]
+	s := got[0].Sessions[0]
 	if s.Title != "Fix the login redirect" || !s.Updated || s.Unread != 2 || !s.Offline || s.Icon != icons.Claude {
 		t.Errorf("carried over %+v", s)
 	}
-	if !got[0].Sessions[0].Offline {
+	if !got[1].Sessions[0].Offline {
 		t.Error("a kept session is not offline with the others")
 	}
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -80,6 +81,10 @@ func (a *App) startServe(c *connection, helper string) {
 						// are, sessions opened from now on attach.
 						a.plainShell = false
 					}
+					// Home can become known before the first snapshot. Update
+					// folder labels without migrating from an older snapshot.
+					a.m.Groups = a.reorderProjects(a.m.Groups)
+					a.projectCandidates()
 				}
 			})
 		},
@@ -255,6 +260,14 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 			a.renameView(renameStop+old, name)
 		}
 	}
+	if a.sessionDirs == nil {
+		a.sessionDirs = map[string]string{}
+	}
+	for _, ts := range s.Sessions {
+		if path.IsAbs(ts.Path) {
+			a.sessionDirs[ts.Name] = path.Clean(ts.Path)
+		}
+	}
 	a.tmux = &s
 	a.spawnState.Update(s)
 	a.mu.Lock()
@@ -272,10 +285,12 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 
 // regroup builds the left column from the last snapshot. UI thread.
 func (a *App) regroup() {
+	a.migrateProjects()
 	a.m.Groups = groupSessions(*a.tmux, a.serverHome, a.m.Groups, a.m.Host.State != view.ConnConnected,
-		func(name string) bool { return a.terminals[name] != nil || a.creating[name] })
+		func(name string) bool { return a.terminals[name] != nil || a.creating[name] }, a.projects, a.sessionDirs)
 	a.m.Groups = a.withResumable(a.m.Groups)
-	a.m.Groups = attachHistory(a.m.Groups, a.history, a.serverHome, a.now())
+	a.m.Groups = attachHistory(a.m.Groups, a.history)
+	a.projectCandidates()
 	// A child that finished in front of the user is no news (DESIGN §9.2).
 	a.editSession(a.m.Watched(), func(row *widget.Session) { row.Updated = false })
 	a.showStatuses()
@@ -297,7 +312,7 @@ func (a *App) newSession(act view.Action) {
 			return
 		}
 	}
-	a.makeSession(act, input)
+	a.makeSession(act, input, true)
 }
 
 // resume makes a session in act's project resuming its agent's
@@ -318,7 +333,7 @@ func (a *App) resume(act view.Action) {
 		a.notify(view.NoticeError, view.NoticeResumeCommand)
 		return
 	}
-	a.makeSession(act, input)
+	a.makeSession(act, input, false)
 }
 
 // agent returns the settings of the agent of kind, nil for none.
@@ -333,7 +348,7 @@ func (a *App) agent(kind string) *view.Agent {
 
 // makeSession makes the session act asks for, typing input into its shell
 // once it starts, and shows it once it is made. UI thread.
-func (a *App) makeSession(act view.Action, input string) {
+func (a *App) makeSession(act view.Action, input string, userProject bool) {
 	c := a.current
 	if c == nil || !a.live(c) || c.serveClient() == nil || !a.tmuxAvailable {
 		a.logf("new session: channel B or tmux is not available")
@@ -343,10 +358,14 @@ func (a *App) makeSession(act view.Action, input string) {
 	serve := c.serveClient()
 	project, dir := act.Project, act.Dir
 	if dir == "" {
-		project, dir = a.groupOf(a.m.Shown)
+		project, dir = a.projectDirOf(a.m.Shown)
 	}
 	if dir == "" {
 		project, dir = "~", "~"
+	}
+	if expanded := a.projectPath(dir); expanded != "" {
+		dir = expanded
+		project = projectName(dir, a.serverHome)
 	}
 	name := view.SessionName(project, a.sessionTaken)
 	a.creating[name] = true
@@ -380,6 +399,9 @@ func (a *App) makeSession(act view.Action, input string) {
 				return
 			}
 			if a.live(c) {
+				if userProject {
+					a.editProject(view.Action{Kind: view.DoNewSession, Dir: dir})
+				}
 				a.placeSession(project, dir, name, act.Agent)
 				a.openSession(name)
 				// The user made it to see it: cards of the stack it joined give way.
@@ -495,6 +517,7 @@ func (a *App) dropSession(name string) {
 			go tab.close()
 		}
 	}
+	delete(a.sessionDirs, name)
 	a.chatDrop(name)
 	a.m.CloseTab(name)
 	a.clearSessionRightTabs(name)
@@ -503,8 +526,10 @@ func (a *App) dropSession(name string) {
 	for i := range a.m.Groups {
 		a.m.Groups[i].Sessions = slices.DeleteFunc(a.m.Groups[i].Sessions, func(s widget.Session) bool { return s.Name == name })
 	}
-	// What the next snapshot will show: a project's history keeps its group.
-	a.m.Groups = attachHistory(a.m.Groups, a.history, a.serverHome, a.now())
+	// Maintained projects stay even after their last session closes.
+	a.m.Groups = a.reorderProjects(a.m.Groups)
+	a.m.Groups = attachHistory(a.m.Groups, a.history)
+	a.projectCandidates()
 	a.mu.Lock()
 	a.tmuxStale = false
 	a.mu.Unlock()
@@ -595,6 +620,10 @@ func (a *App) renameView(old, name string) {
 	// snapshots. Save the source pane before releasing the old destination.
 	right := *a.rightPane(old)
 	a.clearSessionRightTabs(name)
+	if dir, ok := a.sessionDirs[old]; ok {
+		delete(a.sessionDirs, old)
+		a.sessionDirs[name] = dir
+	}
 	a.chatRename(old, name)
 	if st, ok := a.statuses[old]; ok {
 		delete(a.statuses, old)
@@ -673,18 +702,6 @@ func (a *App) usePlainShell() {
 	a.AfterFrame()
 }
 
-// groupOf returns the project and the directory of the session named name.
-func (a *App) groupOf(name string) (project, dir string) {
-	for _, g := range a.m.Groups {
-		for _, s := range g.Sessions {
-			if s.Name == name {
-				return g.Project, g.Dir
-			}
-		}
-	}
-	return "", ""
-}
-
 // sessionTaken reports whether a session is named name, or being made.
 func (a *App) sessionTaken(name string) bool {
 	if a.creating[name] {
@@ -708,10 +725,17 @@ func (a *App) hasRow(name string) bool {
 	return found
 }
 
-// placeSession shows a session just made in its project's group, before
-// the snapshot that tells of it.
+// placeSession remembers a new session's directory and assigns its project
+// before the snapshot that tells of it.
 func (a *App) placeSession(project, dir, name, agent string) {
+	if dir = a.projectPath(dir); dir != "" {
+		if a.sessionDirs == nil {
+			a.sessionDirs = map[string]string{}
+		}
+		a.sessionDirs[name] = dir
+	}
 	if a.hasRow(name) {
+		a.refreshProjects()
 		return
 	}
 	s := widget.Session{Name: name, Icon: icons.SquareTerminal, State: widget.SessionShell,
@@ -719,11 +743,7 @@ func (a *App) placeSession(project, dir, name, agent string) {
 	if agent != "" {
 		s.Icon, s.State, s.Status = agentIcon(agent), widget.SessionIdle, agentName(agent)
 	}
-	for i := range a.m.Groups {
-		if a.m.Groups[i].Dir == dir {
-			a.m.Groups[i].Sessions = append(a.m.Groups[i].Sessions, s)
-			return
-		}
-	}
-	a.m.Groups = append(a.m.Groups, view.Group{Project: project, Dir: dir, Sessions: []widget.Session{s}})
+	a.m.Groups = append(a.m.Groups, view.Group{Other: true, Sessions: []widget.Session{s}})
+	a.m.Groups = a.reorderProjects(a.m.Groups)
+	a.projectCandidates()
 }

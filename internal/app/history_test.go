@@ -100,8 +100,7 @@ func conversation(agent, id, cwd, title string, updated time.Time) proto.AgentSe
 // TestHistory checks the projects' histories (DESIGN §9.13, protocol
 // §6.7): listed once channel B is ready and again when the user opens one,
 // from the roots in the settings; each conversation in the group of its
-// directory, newest first; a directory without sessions a group of its
-// own while its last conversation is recent; and Resume making a session
+// containing project, newest first; first-use migration imports recent folders; and Resume making a session
 // in the project that types the agent's resume command with the ID.
 func TestHistory(t *testing.T) {
 	now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
@@ -162,7 +161,7 @@ func TestHistory(t *testing.T) {
 	if got := f.sent(); !reflect.DeepEqual(got, wantSent) {
 		t.Errorf("sent %+v, want %+v", got, wantSent)
 	}
-	if _, dir := a.groupOf("ph-api-1"); dir != "/home/u/api" {
+	if dir := a.sessionDir("ph-api-1"); dir != "/home/u/api" {
 		t.Errorf("ph-api-1 shows in %q, not its project's group", dir)
 	}
 }
@@ -187,7 +186,7 @@ func TestHistoryFiltersUnsupportedAgents(t *testing.T) {
 		conversation("unregistered", "unknown-group", "/srv/unknown", "must not create a group", now),
 		conversation(proto.AgentGemini, "gemini", "/srv/gemini", "recognition only", now),
 	}
-	groups := attachHistory(nil, rows, "/home/u", now)
+	groups := attachHistory([]view.Group{{Project: "a", Dir: "/srv/a"}}, rows)
 	if len(groups) != 1 || groups[0].Dir != "/srv/a" || len(groups[0].History) != 1 || groups[0].History[0].ID != "valid" {
 		t.Fatalf("unsupported history survived: %+v", groups)
 	}
@@ -201,15 +200,15 @@ func TestHistoryFiltersUnsupportedAgents(t *testing.T) {
 	}
 }
 
-// TestAttachHistoryDropsEmpty checks that a group of history alone goes
-// once its conversations do.
-func TestAttachHistoryDropsEmpty(t *testing.T) {
+// TestAttachHistoryKeepsEmptyProjects checks that history disappearing never
+// removes a maintained project.
+func TestAttachHistoryKeepsEmptyProjects(t *testing.T) {
 	now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
-	g := attachHistory(nil, []proto.AgentSession{conversation("codex", "x-1", "/srv/a", "", now)}, "/home/u", now)
+	g := attachHistory([]view.Group{{Project: "a", Dir: "/srv/a"}}, []proto.AgentSession{conversation("codex", "x-1", "/srv/a", "", now)})
 	if len(g) != 1 || g[0].Project != "a" {
 		t.Fatalf("groups %+v", g)
 	}
-	if g = attachHistory(g, nil, "/home/u", now); len(g) != 0 {
+	if g = attachHistory(g, nil); len(g) != 1 || len(g[0].History) != 0 {
 		t.Errorf("groups %+v", g)
 	}
 }
@@ -217,8 +216,7 @@ func TestAttachHistoryDropsEmpty(t *testing.T) {
 // TestCloseKeepsHistoryGroups checks the left column as soon as closing a
 // session takes its row away (DESIGN §9.13): already what the next snapshot
 // shows, so a group of history alone neither goes nor comes back with it. A
-// group left with recent history stays; one left with nothing, or only with
-// history too old to give it a group, goes.
+// maintained project stays even with no sessions or only old history.
 func TestCloseKeepsHistoryGroups(t *testing.T) {
 	now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
 	shell := window(true, pane("%1", "zsh", "", true))
@@ -259,14 +257,14 @@ func TestCloseKeepsHistoryGroups(t *testing.T) {
 			t.Fatalf("the group of history alone changed: %+v", g)
 		}
 	}
-	closed("ph-web-1", api, old, run)
-	closed("ph-run-1", api, old, run)
+	closed("ph-web-1", api, old, run, web)
+	closed("ph-run-1", api, old, run, web)
 	if g := a.m.Groups[2]; len(g.Sessions) != 0 || len(g.History) != 1 {
 		t.Fatalf("the group of a closed session keeps its history: %+v", g)
 	}
-	closed("ph-old-1", api, run)
+	closed("ph-old-1", api, old, run, web)
 	a.applyTmux(proto.TmuxSnapshot{Socket: "/tmux"})
-	if got := dirs(); !slices.Equal(got, []string{api, run}) {
+	if got := dirs(); !slices.Equal(got, []string{api, old, run, web}) {
 		t.Fatalf("the next snapshot shows otherwise: %v", got)
 	}
 }

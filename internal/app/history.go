@@ -1,13 +1,13 @@
 package app
 
 import (
-	"cmp"
 	"context"
 	"path"
 	"slices"
 	"strings"
 	"time"
 
+	"phroura/internal/localstate"
 	"phroura/internal/proto"
 	"phroura/internal/ui/view"
 )
@@ -16,9 +16,7 @@ const (
 	// historyWindow is how far back sessions.list looks: a project's
 	// history lists the conversations updated since.
 	historyWindow = 30 * 24 * time.Hour
-	// historyRecent is how recent a conversation gives its directory a
-	// group of its own when no session runs there, so a project stays in
-	// the left column, its history resumable, after the server restarts.
+	// historyRecent bounds recent folder candidates and first-run migration.
 	historyRecent = 14 * 24 * time.Hour
 	historyLimit  = 500
 	// historyTimeout bounds sessions.list, which reads the agents' files.
@@ -42,6 +40,7 @@ func (a *App) releaseList() {
 		a.listHoldTimer()
 		a.listHoldTimer = nil
 	}
+	a.refreshProjects()
 }
 
 // loadHistory lists the agents' conversations on c's server (protocol
@@ -73,18 +72,18 @@ func (a *App) listHistory(c *connection, user bool) {
 		}
 		a.o.Platform.Post(func() {
 			a.historyBusy = false
-			a.releaseList()
 			if !a.live(c) {
 				return
 			}
 			if err != nil {
+				a.releaseList()
 				if user {
 					a.notify(view.NoticeError, view.NoticeHistoryFailed)
 				}
 				return
 			}
 			a.history = list
-			a.m.Groups = attachHistory(a.m.Groups, list, a.serverHome, a.now())
+			a.releaseList()
 			a.showStatuses()
 			a.AfterFrame()
 		})
@@ -116,53 +115,31 @@ func historyParams(agents []view.Agent, hooks map[string][]string, now time.Time
 	return p, len(p.Agents) > 0
 }
 
-// attachHistory gives each group of groups the conversations held in its
-// directory, newest first, and a group of its own to each directory with
-// none whose last conversation is newer than historyRecent. The server's
-// titles stay as they are: the view shows them as untrusted text.
-func attachHistory(groups []view.Group, list []proto.AgentSession, home string, now time.Time) []view.Group {
-	byDir := map[string][]view.Conversation{}
-	var dirs []string
+// attachHistory only attaches conversations to user-maintained projects. A
+// directory with history alone is offered as a candidate, never made a group.
+func attachHistory(groups []view.Group, list []proto.AgentSession) []view.Group {
+	projects := make([]localstate.Project, len(groups))
+	out := slices.Clone(groups)
+	for i, g := range out {
+		projects[i].Dir = g.Dir
+		out[i].History = nil
+	}
 	for _, s := range list {
-		if !proto.SessionAgent(s.Agent) || !strings.HasPrefix(s.CWD, "/") || !proto.ValidAgentSessionID(s.ID) {
+		if !proto.SessionAgent(s.Agent) || !path.IsAbs(s.CWD) || !proto.ValidAgentSessionID(s.ID) {
 			continue
 		}
 		updated, err := time.Parse(time.RFC3339, s.UpdatedAt)
 		if err != nil {
 			continue
 		}
-		dir := path.Clean(s.CWD)
-		if byDir[dir] == nil {
-			dirs = append(dirs, dir)
-		}
-		byDir[dir] = append(byDir[dir], view.Conversation{Agent: s.Agent, Mark: view.AgentInfoOf(s.Agent).Icon, ID: s.ID,
-			Title: s.Title, Updated: updated})
-	}
-	recent := func(h []view.Conversation) bool {
-		return slices.ContainsFunc(h, func(c view.Conversation) bool { return now.Sub(c.Updated) < historyRecent })
-	}
-	out := make([]view.Group, 0, len(groups)+len(dirs))
-	have := map[string]bool{}
-	for _, g := range groups {
-		if len(g.Sessions) == 0 && !recent(byDir[g.Dir]) {
-			// No session left, and no history that gives it a group.
+		i := projectIndex(projects, path.Clean(s.CWD))
+		if i < 0 || out[i].Other {
 			continue
 		}
-		g.History = byDir[g.Dir]
-		have[g.Dir] = true
-		out = append(out, g)
-	}
-	for _, dir := range dirs {
-		if have[dir] || !recent(byDir[dir]) {
-			continue
-		}
-		out = append(out, view.Group{Project: projectName(dir, home), Dir: dir, History: byDir[dir]})
+		out[i].History = append(out[i].History, view.Conversation{Agent: s.Agent, Mark: view.AgentInfoOf(s.Agent).Icon, ID: s.ID, Title: s.Title, Updated: updated})
 	}
 	for i := range out {
 		slices.SortStableFunc(out[i].History, func(a, b view.Conversation) int { return b.Updated.Compare(a.Updated) })
 	}
-	slices.SortFunc(out, func(a, b view.Group) int {
-		return cmp.Or(cmp.Compare(a.Project, b.Project), cmp.Compare(a.Dir, b.Dir))
-	})
 	return out
 }

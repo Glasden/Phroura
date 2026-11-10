@@ -243,6 +243,7 @@ func diffFixtureFiles(t *testing.T, f *diffServe, files *fileServer) (*App, *fak
 	readyFileServe(t, p, c)
 	a.m.Shown = "one"
 	a.m.Groups = []view.Group{{Project: "project", Dir: "/project", Sessions: []widget.Session{{Name: "one"}}}}
+	a.sessionDirs = map[string]string{"one": "/project"}
 	a.AfterFrame()
 	return a, p, c
 }

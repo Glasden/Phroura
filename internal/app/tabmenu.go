@@ -43,7 +43,7 @@ func (a *App) openTypedPath(text string) {
 	if a.m.Shown == "" || a.m.Shown == unownedOwner {
 		return
 	}
-	_, base := a.groupOf(a.m.Shown)
+	_, base := a.projectDirOf(a.m.Shown)
 	abs, err := resolveTypedPath(text, a.serverHome, base)
 	if err != nil {
 		a.logf("typed path is invalid or its base directory is unavailable")
@@ -65,7 +65,7 @@ func (a *App) completePath(layer string) {
 		pc.State = view.BrowseFailed
 		return
 	}
-	_, base := a.groupOf(a.m.Shown)
+	_, base := a.projectDirOf(a.m.Shown)
 	text := layer
 	if text == "" {
 		text = "."

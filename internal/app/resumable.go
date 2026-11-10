@@ -88,8 +88,8 @@ func (a *App) vanished(next proto.TmuxSnapshot, changes map[string]string) []pro
 // withResumable puts the resumable sessions into groups: a row of its
 // own in its project's group, made when it has none, dimmed and with
 // Resume (widget.SessionResumable), and the conversation in the group's
-// Resumes. A resumable row whose session is no longer remembered goes,
-// and with it a group left with neither sessions nor history. UI thread.
+// Resumes. A row no longer remembered goes; maintained projects remain.
+// UI thread.
 func (a *App) withResumable(groups []view.Group) []view.Group {
 	out := make([]view.Group, 0, len(groups)+len(a.resumable))
 	for _, g := range groups {
@@ -98,9 +98,6 @@ func (a *App) withResumable(groups []view.Group) []view.Group {
 			_, ok := a.resumable[s.Name]
 			return s.State == widget.SessionResumable && !ok
 		})
-		if len(g.Sessions) == 0 && len(g.History) == 0 {
-			continue
-		}
 		out = append(out, g)
 	}
 	names := make([]string, 0, len(a.resumable))
@@ -136,10 +133,7 @@ func (a *App) withResumable(groups []view.Group) []view.Group {
 		}
 		g.Resumes[name] = r.conversation
 	}
-	slices.SortFunc(out, func(a, b view.Group) int {
-		return cmp.Or(cmp.Compare(a.Project, b.Project), cmp.Compare(a.Dir, b.Dir))
-	})
-	return out
+	return a.reorderProjects(out)
 }
 
 // forgetResumable takes name's resumable row out of the left column: the
@@ -151,5 +145,6 @@ func (a *App) forgetResumable(name string) {
 	}
 	delete(a.resumable, name)
 	a.m.Groups = a.withResumable(a.m.Groups)
+	a.projectCandidates()
 	a.AfterFrame()
 }

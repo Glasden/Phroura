@@ -172,7 +172,7 @@ func (a *App) openPathLink(tab *terminalTab, text string) {
 			break
 		}
 	}
-	_, dir := a.groupOf(owner)
+	dir := a.sessionDir(owner)
 	params := proto.PathResolveParams{Text: text}
 	if a.tmux != nil {
 		for _, session := range a.tmux.Sessions {

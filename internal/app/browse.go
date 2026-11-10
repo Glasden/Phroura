@@ -84,7 +84,7 @@ func (a *App) openBrowseTab(owner, dir, selectName string, user bool) (*browseTa
 	tab := a.browseFor(owner)
 	existing := tab != nil
 	if tab == nil {
-		_, root := a.groupOf(owner)
+		_, root := a.projectDirOf(owner)
 		tab = &browseTab{rightTabState: rightTabState{id: a.nextTab("b", &a.nextBrowse), owner: owner}, browse: &view.Browse{Root: root, Home: a.serverHome}}
 		if err := a.registerRightTab(tab, view.RightTab{ID: tab.id, Kind: view.TabBrowse, Agent: !user, Browse: tab.browse}); err != nil {
 			return nil, err

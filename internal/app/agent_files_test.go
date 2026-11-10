@@ -54,6 +54,7 @@ func TestAgentFilesDoNotTakeOver(t *testing.T) {
 				h.a.m.Shown = "ph-app-1"
 				h.a.m.Mounted = []string{"ph-app-1"}
 				h.a.m.Groups = []view.Group{{Project: "project", Dir: "/project", Sessions: []widget.Session{{Name: "ph-app-1", Icon: icons.SquareTerminal}, {Name: "background", Icon: icons.SquareTerminal}}}}
+				h.a.sessionDirs = map[string]string{"ph-app-1": "/project", "background": "/project"}
 				h.a.m.Terminal = func(ctx *ui.Context, slot ui.Element, session string) ui.Element {
 					var terminal ui.Element
 					slot.Children(func() { terminal = ui.Box(ctx).Fill().Label("files terminal").Focusable() })

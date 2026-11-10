@@ -27,7 +27,7 @@ func TestResumableSessions(t *testing.T) {
 	}}}
 	a, p := serveApp(t, f)
 	a.now = func() time.Time { return now }
-	until(t, p.drain, func() bool { return a.hasRow("ph-api-2") })
+	until(t, p.drain, func() bool { return a.hasRow("ph-api-2") && !a.m.ListHeld })
 	a.applyStatus(status("ph-web-1", proto.StateIdle, "claude", "c-web"))
 	a.applyStatus(status("ph-web-2", proto.StateRunning, "claude", ""))
 	a.applyStatus(status("ph-api-1", proto.StateIdle, "claude", "c-api"))
@@ -49,10 +49,10 @@ func TestResumableSessions(t *testing.T) {
 	}); !slices.Equal(names, []string{"ph-web-1"}) {
 		t.Fatalf("resumable %v", names)
 	}
-	if len(a.m.Groups) != 1 || a.m.Groups[0].Dir != "/home/u/web" || len(a.m.Groups[0].Sessions) != 1 {
+	if len(a.m.Groups) != 2 || len(groupAt(t, a, "/home/u/web").Sessions) != 1 {
 		t.Fatalf("groups %+v", a.m.Groups)
 	}
-	g := a.m.Groups[0]
+	g := groupAt(t, a, "/home/u/web")
 	if r := g.Sessions[0]; r.Name != "ph-web-1" || r.State != widget.SessionResumable || r.Icon != icons.Claude {
 		t.Fatalf("row %+v", r)
 	}
@@ -68,7 +68,7 @@ func TestResumableSessions(t *testing.T) {
 
 	// Another snapshot keeps the row; a session taking the name back ends it.
 	a.applyTmux(gone)
-	if len(a.m.Groups) != 1 || a.m.Groups[0].Sessions[0].State != widget.SessionResumable {
+	if len(a.m.Groups) != 2 || groupAt(t, a, "/home/u/web").Sessions[0].State != widget.SessionResumable {
 		t.Fatalf("after a snapshot %+v", a.m.Groups)
 	}
 	a.applyTmux(proto.TmuxSnapshot{Socket: "/tmux", Sessions: []proto.TmuxSession{tmuxSession("ph-web-1", "/home/u/web", 0, claude)}})
@@ -76,11 +76,11 @@ func TestResumableSessions(t *testing.T) {
 		t.Fatalf("a live session kept the resumable row: %+v", a.m.Groups)
 	}
 
-	// Removed by the user: the group goes with it.
+	// Removing a resumable row leaves its user-maintained project.
 	a.applyStatus(status("ph-web-1", proto.StateIdle, "claude", "c-web"))
 	a.applyTmux(gone)
 	a.do(view.Action{Kind: view.DoForgetSession, Session: "ph-web-1"})
-	if len(a.resumable) != 0 || len(a.m.Groups) != 0 {
+	if len(a.resumable) != 0 || len(a.m.Groups) != 2 || len(groupAt(t, a, "/home/u/web").Sessions) != 0 {
 		t.Fatalf("after removing: %v %+v", a.resumable, a.m.Groups)
 	}
 
@@ -88,7 +88,7 @@ func TestResumableSessions(t *testing.T) {
 	a.applyTmux(proto.TmuxSnapshot{Socket: "/tmux", Sessions: []proto.TmuxSession{tmuxSession("ph-web-1", "/home/u/web", 0, claude)}})
 	a.applyStatus(status("ph-web-1", proto.StateIdle, "claude", "c-web"))
 	a.applyTmux(gone)
-	cv := a.m.Groups[0].Resumes["ph-web-1"]
+	cv := groupAt(t, a, "/home/u/web").Resumes["ph-web-1"]
 	a.do(view.Action{Kind: view.DoResume, Session: "ph-web-1", Project: "web", Dir: "/home/u/web", Agent: cv.Agent, ID: cv.ID})
 	until(t, p.drain, func() bool { return len(f.sent()) == 1 })
 	if len(a.resumable) != 0 {
@@ -221,11 +221,11 @@ func TestSpawnChildLeavesNoResumableRow(t *testing.T) {
 	child := tmuxSession("ph-work-1", "/home/u/work", 0, claude)
 	child.Spawn = &proto.TmuxSpawn{ID: "sp_0123456789abcdef", Parent: "$9", Name: "auth", State: proto.SpawnStateRunning}
 	a, p := serveApp(t, &fakeServe{snapshot: proto.TmuxSnapshot{Socket: "/tmux", Sessions: []proto.TmuxSession{child}}})
-	until(t, p.drain, func() bool { return a.hasRow("ph-work-1") })
+	until(t, p.drain, func() bool { return a.hasRow("ph-work-1") && !a.m.ListHeld })
 	a.applyStatus(status("ph-work-1", proto.StateIdle, "claude", "c-work"))
 	a.applyTmux(proto.TmuxSnapshot{Socket: "/tmux"})
 	p.drain()
-	if len(a.resumable) != 0 || len(a.m.Groups) != 0 {
+	if len(a.resumable) != 0 || len(a.m.Groups) != 1 || len(a.m.Groups[0].Sessions) != 0 {
 		t.Fatalf("resumable %v, groups %+v", a.resumable, a.m.Groups)
 	}
 }

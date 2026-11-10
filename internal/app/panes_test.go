@@ -439,7 +439,7 @@ func TestPaneNewSessionUsesFocusedGrid(t *testing.T) {
 	if !ok {
 		t.Fatal("no calculated focus grid")
 	}
-	h.a.makeSession(view.Action{Name: "new", Dir: "/p"}, "")
+	h.a.makeSession(view.Action{Name: "new", Dir: "/p"}, "", false)
 	until(t, h.p.drain, func() bool { return len(f.sent()) == 1 })
 	got := f.sent()[0]
 	if got.Cols != cols || got.Rows != rows {

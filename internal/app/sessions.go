@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"phroura/internal/localstate"
 	"phroura/internal/proto"
 	"phroura/internal/ui/icons"
 	"phroura/internal/ui/view"
@@ -15,37 +16,22 @@ import (
 )
 
 // groupSessions builds the left column from a tmux snapshot (DESIGN §9.2,
-// §9.13): the sessions by project, a project being the directory a
-// session started in. home names the server's home directory, "~" as a
-// project. What the snapshot does not say is carried over from prev, the
+// ADR-0032): sessions belong to the deepest containing project. home names
+// the server's home directory, "~" as a project. What the snapshot does not say is carried over from prev, the
 // groups shown so far: a row's title and what happened in it unseen. A
 // session the snapshot lacks stays where keep says so (a session with a
 // tab, whose terminal tells what became of it).
-func groupSessions(snap proto.TmuxSnapshot, home string, prev []view.Group, offline bool, keep func(name string) bool) []view.Group {
+func groupSessions(snap proto.TmuxSnapshot, home string, prev []view.Group, offline bool, keep func(name string) bool, projects localstate.Projects, dirs map[string]string) []view.Group {
 	before := map[string]widget.Session{}
-	groupOf := map[string]view.Group{}
 	for _, g := range prev {
 		for _, s := range g.Sessions {
 			before[s.Name] = s
-			groupOf[s.Name] = view.Group{Project: g.Project, Dir: g.Dir}
 		}
 	}
-	// Groups are keyed by their directory; one not known yet (a session
-	// added before any snapshot) by its name.
-	byKey := map[string]*view.Group{}
-	var groups []*view.Group
-	add := func(at view.Group, s widget.Session) {
-		key := "dir:" + at.Dir
-		if at.Dir == "" {
-			key = "project:" + at.Project
-		}
-		g := byKey[key]
-		if g == nil {
-			g = &at
-			byKey[key] = g
-			groups = append(groups, g)
-		}
-		g.Sessions = append(g.Sessions, s)
+	// Keep a temporary directory per row; projectGroups does the final grouping.
+	var groups []view.Group
+	add := func(dir string, row widget.Session) {
+		groups = append(groups, view.Group{Dir: dir, Sessions: []widget.Session{row}})
 	}
 	byID := map[string]proto.TmuxSession{}
 	// Delegations whose result nobody picked up, by their parent (ADR-0027).
@@ -77,14 +63,14 @@ func groupSessions(snap proto.TmuxSnapshot, home string, prev []view.Group, offl
 			}
 		}
 		s.Offline = offline
-		dir := path.Clean(cmp.Or(ts.Path, "/"))
+		dir := cleanServerPath(ts.Path)
 		if ts.Spawn != nil {
 			if parent, ok := byID[ts.Spawn.Parent]; ok && parent.ID != ts.ID {
 				s.Parent = parent.Name
-				dir = path.Clean(cmp.Or(parent.Path, "/"))
+				dir = cleanServerPath(parent.Path)
 			}
 		}
-		add(view.Group{Project: projectName(dir, home), Dir: dir}, s)
+		add(dir, s)
 	}
 	for name, s := range before {
 		if !seen[name] && keep != nil && keep(name) {
@@ -94,17 +80,22 @@ func groupSessions(snap proto.TmuxSnapshot, home string, prev []view.Group, offl
 			if s.State == widget.SessionRunning || s.State == widget.SessionWaiting {
 				s.State, s.Note, s.Status = widget.SessionIdle, widget.SessionNoteNone, ""
 			}
-			add(groupOf[name], s)
+			dir := dirs[name]
+			if s.Parent != "" {
+				dir = dirs[s.Parent]
+			}
+			add(dir, s)
 		}
 	}
-	slices.SortFunc(groups, func(a, b *view.Group) int {
-		return cmp.Or(cmp.Compare(a.Project, b.Project), cmp.Compare(a.Dir, b.Dir))
+	out := projectGroups(groups, projects, home, func(_ widget.Session, g view.Group) string { return g.Dir })
+	fillOtherFolders(out, home, func(name string) string {
+		for _, ts := range snap.Sessions {
+			if ts.Name == name {
+				return cleanServerPath(ts.Path)
+			}
+		}
+		return dirs[name]
 	})
-	out := make([]view.Group, len(groups))
-	for i, g := range groups {
-		slices.SortFunc(g.Sessions, compareSessionRows)
-		out[i] = *g
-	}
 	return out
 }
 

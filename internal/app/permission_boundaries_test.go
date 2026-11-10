@@ -312,7 +312,7 @@ func TestSessionFailureNoticesBeforeFirstSnapshot(t *testing.T) {
 			h.a.startServe(c, "/helper")
 			t.Cleanup(func() { c.closeServe() })
 			until(t, h.p.drain, func() bool { return c.routesReady.Load() })
-			h.a.newSession(view.Action{Project: "web", Dir: "/srv"})
+			h.a.newSession(view.Action{Project: "web", Dir: "/srv/web"})
 			until(t, h.p.drain, func() bool { return h.a.hasRow("ph-web-1") })
 			if _, known := h.a.sessionIdentity("ph-web-1"); known {
 				t.Fatal("the new session's snapshot came already")
