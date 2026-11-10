@@ -413,6 +413,15 @@ func TestHistoryMoreAsksOnce(t *testing.T) {
 	if more != 3 {
 		t.Fatalf("asked %d times with a longer list, want 3", more)
 	}
+	// Another list of the same length is not the one that asked: the other
+	// scope's, or the commits read anew once the refs moved.
+	d.History.Walk++
+	for range 3 {
+		tt.Frame()
+	}
+	if more != 4 {
+		t.Fatalf("asked %d times with another list as long, want 4", more)
+	}
 }
 
 // The history fills the window when the user asks for it, with the focus

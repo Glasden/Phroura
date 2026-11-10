@@ -301,8 +301,8 @@ func commits(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), open
 	box.Children(func() {
 		ui.List(c, &d.commitList, rows, func(i int) {
 			if i >= n {
-				if !h.Paging && d.commitsAsked != n {
-					d.commitsAsked = n
+				if asked := [2]int{h.Walk, n}; !h.Paging && d.commitsAsked != asked {
+					d.commitsAsked = asked
 					act(DoHistoryMore)
 				}
 				commitsMore(c, t, h, act)

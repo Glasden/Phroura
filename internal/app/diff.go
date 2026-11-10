@@ -72,7 +72,7 @@ func (tab *diffTab) release(_ *App) {
 	tab.generation++
 	tab.readGeneration++
 	tab.commits.generation++
-	tab.commits.busy, tab.commits.again = false, false
+	tab.commits.busy, tab.commits.again, tab.commits.more = false, false, false
 	tab.diff.History.Paging = false
 	tab.reading = false
 	tab.gitResolving = false

@@ -126,6 +126,57 @@ func TestHistoryPagesAndScope(t *testing.T) {
 	}
 }
 
+// The list's end may show while the first page is read anew: the view asks
+// for older commits once for a list, so the request waits for that read
+// instead of being dropped. A list that replaces another is another walk,
+// which is what lets the view ask again at its end.
+func TestHistoryMoreWaitsForTheFirstPage(t *testing.T) {
+	f := &diffServe{result: proto.GitChangesResult{Root: "/project", Branch: "main", Head: headPointer(0), Files: []proto.GitChange{change("a", false, 1)}}}
+	var state atomic.Value
+	state.Store("s1")
+	logServe(f, chain(250), chain(250), &state)
+	a, p, _ := diffFixture(t, f)
+	a.openDiff("one", "/project", "")
+	tab := awaitDiff(t, a, p, "one")
+	d, h := tab.diff, &tab.diff.History
+	d.Mode = view.DiffHistory
+	a.do(view.Action{Kind: view.DoDiffMode, Tab: tab.id})
+	until(t, p.drain, func() bool { return h.State == view.HistoryReady })
+	walk := h.Walk
+
+	// The same list read anew, and its end shows meanwhile.
+	a.readCommits(tab, true)
+	a.do(view.Action{Kind: view.DoHistoryMore, Tab: tab.id})
+	until(t, p.drain, func() bool { return !tab.commits.busy && !h.Paging })
+	if len(h.Commits) != 2*commitsPage || !h.More || h.Walk != walk {
+		t.Fatalf("%d commits, more %v, walk %d (was %d)", len(h.Commits), h.More, h.Walk, walk)
+	}
+	if calls := f.logCalls(); len(calls) != 3 || calls[1].Skip != 0 || calls[2].Skip != commitsPage {
+		t.Fatalf("reads %+v", calls)
+	}
+
+	// The refs moved: the first page replaces the list, as another walk,
+	// and the request that waited reads on from it.
+	state.Store("s2")
+	a.readCommits(tab, true)
+	a.do(view.Action{Kind: view.DoHistoryMore, Tab: tab.id})
+	until(t, p.drain, func() bool { return !tab.commits.busy && !h.Paging })
+	if len(h.Commits) != 2*commitsPage || h.Walk != walk+1 {
+		t.Fatalf("after the refs moved: %d commits, walk %d (was %d)", len(h.Commits), h.Walk, walk)
+	}
+
+	// The other scope's list is another walk too.
+	h.All = true
+	a.do(view.Action{Kind: view.DoHistoryScope, Tab: tab.id})
+	if h.Walk != walk+2 {
+		t.Fatalf("walk %d after the scope changed, want %d", h.Walk, walk+2)
+	}
+	until(t, p.drain, func() bool { return h.State == view.HistoryReady })
+	if len(h.Commits) != commitsPage || !h.More {
+		t.Fatalf("the other scope: %d commits, more %v", len(h.Commits), h.More)
+	}
+}
+
 // A commit opened from History has the tab list and read that commit's
 // changes, with the rest of its message; going back asks for the working
 // tree's again, and so does the other view. A hash History does not list

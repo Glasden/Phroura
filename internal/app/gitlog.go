@@ -26,8 +26,10 @@ type commitsState struct {
 	generation uint64
 	busy       bool
 	// again asks for the first page once more when the read under way
-	// ends: the refs moved meanwhile.
-	again bool
+	// ends: the refs moved meanwhile. more asks for the next page then:
+	// the list's end showed while the first page was read anew, and the
+	// view asks once for a list.
+	again, more bool
 	// head is the commit the working tree was on when the list was last
 	// checked.
 	head string
@@ -48,9 +50,10 @@ func (a *App) commitsAction(tab *diffTab, act view.Action) {
 	case view.DoHistoryScope:
 		// Another list: the one shown is of the other scope.
 		tab.commits.generation++
-		tab.commits.busy, tab.commits.again = false, false
+		tab.commits.busy, tab.commits.again, tab.commits.more = false, false, false
 		d.History.Commits, d.History.Rows, d.History.Lanes, d.History.More, d.History.Paging = nil, nil, 0, false, false
 		d.History.State = view.HistoryUnread
+		d.History.Walk++
 		a.readCommits(tab, true)
 	case view.DoHistoryRetry:
 		a.readCommits(tab, true)
@@ -141,7 +144,11 @@ func commitOf(c proto.GitCommit, worktrees map[string]bool) view.Commit {
 func (a *App) readCommits(tab *diffTab, first bool) {
 	d, h := tab.diff, &tab.commits
 	if h.busy {
-		h.again = h.again || first
+		if first {
+			h.again = true
+		} else if !d.History.Paging {
+			h.more = true
+		}
 		return
 	}
 	c := a.current
@@ -191,6 +198,7 @@ func (a *App) readCommits(tab *diffTab, first bool) {
 				if len(d.History.Commits) == 0 {
 					d.History.State = view.HistoryFailed
 				}
+				h.more = false
 				a.logf("history listing failed (%s)", codeReason(err))
 				return
 			case !first && r.State != h.state:
@@ -204,14 +212,22 @@ func (a *App) readCommits(tab *diffTab, first bool) {
 				if d.History.State != view.HistoryReady || r.State != h.state || top != h.top {
 					h.state, h.top, h.layout = r.State, top, gitgraph.Layout{}
 					d.History.Commits, d.History.Rows, d.History.Lanes = nil, nil, 0
+					d.History.Walk++
 					a.appendCommits(tab, r, worktrees)
 				}
 				d.History.State = view.HistoryReady
 			default:
 				a.appendCommits(tab, r, worktrees)
 			}
-			if again {
+			switch {
+			case again:
+				// more waits for this one's end.
 				a.readCommits(tab, true)
+			case h.more:
+				h.more = false
+				if d.History.More {
+					a.readCommits(tab, false)
+				}
 			}
 		})
 	})

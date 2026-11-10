@@ -746,10 +746,10 @@ type Diff struct {
 
 	listShown string // the chosen file the list last scrolled into view
 	// commitList is the place of the list of commits among its rows, and
-	// commitsAsked how many commits were listed when the list's end last
-	// asked for older ones by itself.
+	// commitsAsked the list whose end last asked for older ones by itself:
+	// which walk, and how many commits of it were listed.
 	commitList   ui.ListState
-	commitsAsked int
+	commitsAsked [2]int
 	// commitScope is History.All as the scope's control holds it, at an
 	// address that stays.
 	commitScope int
@@ -808,6 +808,10 @@ type History struct {
 	// More says older commits were not read yet; DoHistoryMore reads them,
 	// and Paging is set while it does.
 	More, Paging bool
+	// Walk counts the lists there were: it changes when Commits are another
+	// list, not the same one with more of it read. What the view remembers
+	// of a list does not carry over to the next.
+	Walk int
 }
 
 // HistoryState is the state of the list of commits as a whole.
