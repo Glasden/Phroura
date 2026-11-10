@@ -30,6 +30,7 @@
 | 终端 | Windows 上的 Phroura 应用，持有 SSH 连接。 |
 | helper | 服务器上的 `phroura` 单文件二进制，路径固定为 `~/.phroura/bin/phroura`。既是 agent 调用的 CLI，也是通道 B 的 `serve`。 |
 | 会话 | 一个 tmux session。左栏的"会话"与之一一对应，命名约定 `ph-<项目>-<n>`。 |
+| 项目 | 用户在终端里加的服务器文件夹，只存在终端本机（ADR-0032）。会话按起始目录归进最深的那个项目，协议里没有项目，agent 也改不了项目列表。 |
 | 标签页 | 终端中栏里挂载某个 tmux 会话的视图。 |
 | origin | 发起通道 A 请求的来源：调用 helper 的进程所在的 tmux 窗格、工作目录、所属 agent（§5.2）。 |
 | origin key | 用于限流和待处理请求归属的标识：能解析到会话时用会话名；否则依次用 tmux socket + pane、tab、agent 的 pid + cwd、origin 的 pid + cwd。各字段按元组区分，不能因分隔符碰撞合并来源。权限用途的会话名只能来自已验证的当前路由；缺少快照、快照已过期或 origin 匹配不到时，一律使用后续的未知来源标识，不借用当前显示的会话。tmux 来源必须同时提供非空 socket 和 pane，且 socket 与当前快照精确相等。 |
@@ -714,7 +715,7 @@ agent 识别规则（实现可扩展，至少包含）：
 - **委派**（ADR-0027）：字段规则见 §7.8 和 §6.12。`prev` 的会话还在快照里时，它必须是调用方的子会话（`spawn.id` 是 `prev`、`spawn.parent` 是调用方、`spawn.name` 和这一条的 `name` 相同），否则 `invalid_params`；名字唯一性的检查不算它。批准之后终端经 `agent.launch` 的 `replace` 先关掉它再启动。它已经不在快照里时不用关，照常启动。卡片上这一条写明续接哪个委派、第几轮，以及会先关掉哪个会话。
 - `presetFp` 是这个预设里影响命令行的字段（kind、模式、基底、model、effort、档位、权限、系统提示词、参数）的规范 JSON 的 sha256 前 16 位十六进制；`model`、`effort` 是预设里写的值。CLI 拿它们和上一轮的 `meta.json` 比，报告预设的变化。
 - `wait` 是调用方作为协调者时的等待方式：按已验证会话在快照里的 `agent.kind` 查 `proto.Agents` 的这项能力（Claude Code 是 `background`），查不到 kind 或没有声明时是 `poll`。最坏是多花几个回合，不会一直阻塞。
-- 会话名由终端生成：`ph-<cwd 末段>-<n>`，一批之内也不重复。左栏里父会话活着就归在它下面，父会话没了按 `cwd` 归组。
+- 会话名由终端生成：`ph-<cwd 末段>-<n>`，一批之内也不重复。左栏里父会话活着就归在它下面，父会话没了按自己的起始目录归进项目（ADR-0032）。
 - agent 不参与布局：子会话进左栏并归在父会话下面。只有用户打开了"子 agent 自动分屏"（默认关，DESIGN §2.3，ADR-0017）时，终端才在父会话旁边开一个组，不移动键盘焦点和任何组选中的成员。
 
 ---
@@ -1005,7 +1006,7 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
   - **pi**：`<root>/sessions/*/*.jsonl`，首行 `type: "session"` 里有 `id`、`cwd`、`timestamp`（作 `startedAt`），首行不是它或缺 `id`、`cwd` 的文件跳过。`updatedAt` 取结尾最后一条带 `timestamp` 的记录，没有就用 mtime。`title` 依次取：最后一条 `type: "session_info"` 的 `name`（先找结尾，再找开头）；开头里第一条 `type: "message"`、`message.role` 为 `user` 的消息的第一个 `text` 块。默认的恢复命令是 `pi --session <id>`。
 - 这些都是 agent 的**内部格式**，随版本变化。适配器只读记录文件开头和结尾各最多 64 KiB 和文件 mtime；某一行解析失败只跳过这一行，整个文件读不出需要的字段就跳过该文件，不让整个调用失败。
 - 按 `(路径, mtime, size)` 缓存解析结果。
-- "项目"由终端按 `cwd` 分组得到，serve 不返回项目列表。
+- "项目"是用户在终端里维护的文件夹列表（ADR-0032），serve 不返回项目列表；终端把对话按 `cwd` 归进最深的项目。
 
 ### 6.8 `git.changes` / `git.fileVersions`
 

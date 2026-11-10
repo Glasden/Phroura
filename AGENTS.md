@@ -2,7 +2,7 @@
 
 Windows 上的个人终端，专为"SSH 到云服务器、在上面用 Claude Code / Codex 做 vibe coding"优化。终端自己持有 SSH 连接；服务器上部署一个 helper，让 agent 能主动调用终端的能力：网页预览、截图、隐私输入、通知、会话状态。
 
-术语：**会话**指 tmux session，即左栏一行；**agent 会话**指 Claude Code / Codex 自己的对话记录，可以恢复，两者经 hook 关联。**终端**指 Windows 上的应用，**helper** 指服务器上的 `phroura` 二进制。
+术语：**会话**指 tmux session，即左栏一行；**项目**是用户加的服务器文件夹，会话按起始目录归进去，列表只存在本机（ADR-0032）；**agent 会话**指 Claude Code / Codex 自己的对话记录，可以恢复，两者经 hook 关联。**终端**指 Windows 上的应用，**helper** 指服务器上的 `phroura` 二进制。
 
 ## 文档
 

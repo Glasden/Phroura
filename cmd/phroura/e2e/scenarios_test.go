@@ -152,16 +152,21 @@ func TestSessionEnds(t *testing.T) {
 }
 
 // TestSessionList checks the left column at both ends of a session's life
-// (DESIGN §9.13). A window's first connection shows all of it at once,
-// including a project with no session whose only conversation is in an
-// account switcher's slot that no hook told of (ADR-0006). Closing a session
-// leaves the other projects in every frame, until and after the next
-// snapshot, and takes away only the project left with nothing.
+// (DESIGN §9.13). A window's first connection with no projects recorded
+// imports the folders of its first full list as projects, all at once
+// (ADR-0032), including a folder with no session whose only conversation is
+// in an account switcher's slot that no hook told of (ADR-0006). Closing a
+// session leaves every project in every frame, until and after the next
+// snapshot, the one left with nothing included.
 func TestSessionList(t *testing.T) {
 	r := newRig(t)
 	// The first connection here may upload the helper, for longer than the
-	// list waits: the one that counts comes after it.
+	// list waits: the one that counts comes after it, with no projects
+	// recorded, as the first one imported those of its own list.
 	r.connect(session).Close()
+	if err := os.Remove(filepath.Join(r.data, "state.json")); err != nil {
+		t.Fatal(err)
+	}
 
 	const closing = "ph-list-closing"
 	remove := `rm -rf "$HOME/.claude-profiles" "$HOME/e2e-list"`
@@ -174,10 +179,11 @@ func TestSessionList(t *testing.T) {
 		`tmux new-session -d -s ` + closing + ` -c "$HOME/e2e-list/closing"`)
 
 	projects := []string{"only-history", "running", "closing"}
+	header := func(name string) drive.Selector { return drive.ByLabel(tx.GroupCollapse(name)).Role("button") }
 	shown := func(tree *drive.Tree) []string {
 		var names []string
 		for _, name := range projects {
-			if len(tree.Find(drive.ByLabel(name))) > 0 {
+			if len(tree.Find(header(name))) > 0 {
 				names = append(names, name)
 			}
 		}
@@ -218,21 +224,22 @@ func TestSessionList(t *testing.T) {
 	w.Shown("the confirmation", drive.ByLabel(tx.SessionCloseBody()))
 	w.Click(drive.ByLabel(tx.SessionMenuClose()))
 	// Longer than two of tmux's snapshots: a project gone after the reply
-	// came back with the next one.
+	// came back with the next one. The project's are the user's: none goes
+	// with its sessions.
 	for start := time.Now(); time.Since(start) < 5*time.Second; {
 		tree, err := w.C.Tree()
 		if err != nil {
 			t.Fatal(err)
 		}
 		names := shown(tree)
-		for _, stays := range projects[:2] {
+		for _, stays := range projects {
 			if !slices.Contains(names, stays) {
 				t.Fatalf("closing a session took the project %s away %v after the click, showing %v", stays, time.Since(start), names)
 			}
 		}
 	}
 	w.Gone("the row of the closed session", sessionRow(closing))
-	w.Gone("the project left with nothing", drive.ByLabel("closing"))
+	w.Shown("the project left with nothing", header("closing"))
 	if r.srv.hasSession(closing) {
 		t.Errorf("%s is still on the server", closing)
 	}
