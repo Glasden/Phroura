@@ -43,7 +43,7 @@ const (
 // method_not_found.
 var ChannelBMethods = []string{
 	MethodPortsSubscribe, MethodTmuxSubscribe, MethodTmuxNewSession, MethodTmuxKillSession,
-	MethodTmuxRename, MethodTmuxSearch, MethodPathResolve, MethodSessionsList, MethodGitChanges, MethodGitFileVersions, MethodGitWorktrees, MethodGitIgnored,
+	MethodTmuxRename, MethodTmuxSearch, MethodPathResolve, MethodSessionsList, MethodGitChanges, MethodGitFileVersions, MethodGitWorktrees, MethodGitIgnored, MethodGitLog, MethodGitRefs,
 	MethodFSWatch, MethodFSUnwatch, MethodSecretStore, MethodSecretDelete, MethodSecretList,
 	MethodAgentCheckCwd, MethodAgentLaunch,
 	MethodChatSubscribe, MethodChatUnsubscribe, MethodChatHistory, MethodChatPrompt, MethodChatReady, MethodChatModels,

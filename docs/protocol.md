@@ -1110,7 +1110,9 @@ Ctrl+点击时，终端把 `OpenLink` 拿到的文本连同窗格一起发给 se
 
 ```jsonc
 // git.log params
-{"repo": "/home/u/proj", "all": true, "skip": 0, "limit": 100}
+{"repo": "/home/u/proj", "all": true, "limit": 100}
+// 下一页
+{"repo": "/home/u/proj", "all": true, "skip": 100, "limit": 100}
 // 一个提交的全文
 {"repo": "/home/u/proj", "rev": "c3d4e5f", "limit": 1, "body": true}
 // git.log result

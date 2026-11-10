@@ -31,17 +31,28 @@ func (p FileOpenParams) Validate() *Error {
 
 type FileOpenResult struct{}
 
+// DiffOpenParams open the changes of a repository: the working tree's
+// against Base, one Commit's against its first parent, or commit Head's
+// against commit Base (§5.5, ADR-0031).
 type DiffOpenParams struct {
 	Repo   string `json:"repo"`
 	Path   string `json:"path,omitempty"`
 	Base   string `json:"base,omitempty"`
 	Staged bool   `json:"staged"`
+	Commit string `json:"commit,omitempty"`
+	Head   string `json:"head,omitempty"`
 }
 
 func (p DiffOpenParams) Validate() *Error {
-	b := GitChangesParams{Repo: p.Repo, Base: p.Base}
+	b := p.Changes()
 	if err := b.Validate(); err != nil {
 		return err
+	}
+	if p.Commit != "" && (p.Base != "" || p.Head != "" || p.Staged) {
+		return Errorf(CodeInvalidParams, "commit excludes base, head and staged")
+	}
+	if p.Head != "" && (p.Base == "" || p.Staged) {
+		return Errorf(CodeInvalidParams, "head requires base and excludes staged")
 	}
 	if p.Path != "" && p.Path != "." {
 		f := GitFileVersionsParams{Repo: p.Repo, Path: p.Path}
@@ -51,6 +62,15 @@ func (p DiffOpenParams) Validate() *Error {
 }
 
 func (p DiffOpenParams) Revision() string { b := GitChangesParams{Base: p.Base}; return b.Revision() }
+
+// Changes are the params of the git.changes that lists what these open:
+// a Commit is its Head with no Base.
+func (p DiffOpenParams) Changes() GitChangesParams {
+	if p.Commit != "" {
+		return GitChangesParams{Repo: p.Repo, Base: p.Base, Head: p.Commit}
+	}
+	return GitChangesParams{Repo: p.Repo, Base: p.Base, Head: p.Head}
+}
 
 type DiffOpenResult struct {
 	Files int `json:"files"`

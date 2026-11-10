@@ -105,17 +105,32 @@ func ValidGitRevision(base string) bool {
 	return true
 }
 
+// GitChangesParams ask for the working tree's changes against Base. With
+// Head they ask for commit Head's against commit Base instead, where an
+// empty Base is Head's first parent; with MergeBase, Base is replaced by
+// its merge base with the other side (§6.8, ADR-0031).
 type GitChangesParams struct {
-	Repo string `json:"repo"`
-	Base string `json:"base,omitempty"`
+	Repo      string `json:"repo"`
+	Base      string `json:"base,omitempty"`
+	Head      string `json:"head,omitempty"`
+	MergeBase bool   `json:"mergeBase,omitempty"`
 }
 
 func (p *GitChangesParams) Validate() *Error {
 	if !validAbsolutePath(p.Repo) || p.Base != "" && !ValidGitRevision(p.Base) {
 		return Errorf(CodeInvalidParams, "invalid repo or base")
 	}
+	if p.Head != "" && !ValidGitRevision(p.Head) {
+		return Errorf(CodeInvalidParams, "invalid head")
+	}
+	if p.MergeBase && p.Base == "" {
+		return Errorf(CodeInvalidParams, "mergeBase requires base")
+	}
 	return nil
 }
+
+// Revision is Base, or HEAD: what the working tree is compared with. It
+// is not the base while Head is set and Base is empty.
 func (p *GitChangesParams) Revision() string {
 	if p.Base == "" {
 		return "HEAD"
@@ -131,24 +146,55 @@ type GitChange struct {
 	Additions int     `json:"additions"`
 	Deletions int     `json:"deletions"`
 }
+
+// GitChangesResult is the changes and, whatever was compared, the state
+// of the working tree: Upstream, Ahead, Behind, Operation and FetchedAt
+// are omitted when there is nothing to say (§6.8).
 type GitChangesResult struct {
-	Root      string      `json:"root"`
-	Branch    string      `json:"branch"`
-	Head      *string     `json:"head"`
-	Files     []GitChange `json:"files"`
-	Truncated bool        `json:"truncated,omitempty"`
+	Root      string  `json:"root"`
+	Branch    string  `json:"branch"`
+	Head      *string `json:"head"`
+	Upstream  string  `json:"upstream,omitempty"`
+	Ahead     *int    `json:"ahead,omitempty"`
+	Behind    *int    `json:"behind,omitempty"`
+	Operation string  `json:"operation,omitempty"`
+	FetchedAt string  `json:"fetchedAt,omitempty"` // RFC 3339, UTC
+	// Compared is set when Head or MergeBase was asked for.
+	Compared  *GitCompared `json:"compared,omitempty"`
+	Files     []GitChange  `json:"files"`
+	Truncated bool         `json:"truncated,omitempty"`
 }
+
+// GitCompared is the two ends that were compared, as full hashes: a nil
+// Base is the empty tree, a nil Head the working tree.
+type GitCompared struct {
+	Base *string `json:"base"`
+	Head *string `json:"head"`
+}
+
+// GitFileVersionsParams ask for one file's two versions; Head and
+// MergeBase are GitChangesParams's.
 type GitFileVersionsParams struct {
-	Repo   string `json:"repo"`
-	Path   string `json:"path"`
-	Base   string `json:"base,omitempty"`
-	Staged bool   `json:"staged"`
+	Repo      string `json:"repo"`
+	Path      string `json:"path"`
+	Base      string `json:"base,omitempty"`
+	Head      string `json:"head,omitempty"`
+	MergeBase bool   `json:"mergeBase,omitempty"`
+	Staged    bool   `json:"staged"`
+}
+
+// Changes are the params of the git.changes that lists this file.
+func (p *GitFileVersionsParams) Changes() GitChangesParams {
+	return GitChangesParams{Repo: p.Repo, Base: p.Base, Head: p.Head, MergeBase: p.MergeBase}
 }
 
 func (p *GitFileVersionsParams) Validate() *Error {
-	b := GitChangesParams{Repo: p.Repo, Base: p.Base}
+	b := p.Changes()
 	if e := b.Validate(); e != nil {
 		return e
+	}
+	if p.Head != "" && p.Staged {
+		return Errorf(CodeInvalidParams, "head and staged are mutually exclusive")
 	}
 	clean := path.Clean(p.Path)
 	for _, segment := range strings.Split(p.Path, "/") {
