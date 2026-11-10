@@ -14,7 +14,7 @@
   - **Phroura 会话里找不到 `phroura`**：第 5 级时父 Claude 的 Bash 在 PATH 里找不到 helper，原因未查。
   - **沙箱里的 check**：沙箱里的 agent 要在沙箱外运行 `delegate`、`send`，批准时看不到简报里的 check，它们也就在沙箱外运行（protocol 附录 C）。改成只在沙箱里跑得了的 `await` 里跑 check，或者把 check 写进批准能看到的地方，算完。
   - **没取走的标记随会话消失**：父会话那一行的标记来自子会话的快照，自动关闭（ADR-0018）关掉子会话后就没了，只剩 `show` 的名册和下一次回执里的名册。要 serve 另列已关闭的委派才算完。
-- **Git 面板**（ADR-0031）：四个阶段都还没做。阶段 1（只读）的规格已写进 protocol §5.5 的 `diff.open` 和 §6.8（`git.log`、`git.refs`，`git.changes`、`git.fileVersions` 的 `head`、`mergeBase` 和状态字段），代码没动，不依赖实测；它还包括历史视图、提交图和放大。阶段 2 先过 G-env、G-hook（hunk 级另加 G-hunk），阶段 3 先定 worktree 里的会话归哪个分组、默认建在哪，阶段 4 先过 G-auth，结论写进 `spikes/17-git-write/README.md`。读的这一半还缺 **serve 的 git 配置视图**：facts 只中和采集开始时已配置的过滤器，采集途中改配置会和枚举竞争（protocol §6.12 的已知限制）；和 serve 其余的 git 调用一起，换成受控的配置视图（只读系统、全局、仓库三层里白名单的键）算完。
+- **Git 面板**（ADR-0031）：阶段 1（只读）做完了代码，在 `git-panel` 分支上，只跑到无窗口界面测试，**Windows 真机和真实仓库还没验**（提交图在几千个提交、几十条分支的仓库里的观感和速度，`git.log` 的分页）。阶段 1 剩下：中栏分支名旁的领先落后（`Model.Branch` 现在没有数据来源，先接上它）；e2e 场景；铺满窗口时用方向键换提交。阶段 2 先过 G-env、G-hook（hunk 级另加 G-hunk），阶段 3 先定 worktree 里的会话归哪个分组、默认建在哪，阶段 4 先过 G-auth，结论写进 `spikes/17-git-write/README.md`。读的这一半还缺 **serve 的 git 配置视图**：facts 只中和采集开始时已配置的过滤器，采集途中改配置会和枚举竞争（protocol §6.12 的已知限制）；和 serve 其余的 git 调用一起，换成受控的配置视图（只读系统、全局、仓库三层里白名单的键）算完。已知的开销：`git.changes` 每次多 5 个 git 进程，`git.refs` 每个带上游的分支 2 个。
 
 ## 骨架
 

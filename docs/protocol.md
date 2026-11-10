@@ -2337,7 +2337,7 @@ pi 没有 shell 命令形式的 hook，只有进程内的 TS 扩展。`phroura s
 - **改完 UI 后**：`phroura screenshot`，再读取返回路径的图片自查效果。
 - **需要密钥时**：`phroura secret request NAME --why "…"`，用 `phroura secret run NAME -- <cmd>` 使用；**不要 cat、echo、打印 secret 文件**。
 - **命令被超时杀掉时**：从输出中找 requestId，运行 `phroura wait <id>`；找不到 ID 就直接运行 `phroura wait`。
-- **让用户看某处代码或变更时**：`phroura open file:line` / `phroura diff`。
+- **让用户看某处代码或变更时**：`phroura open file:line` / `phroura diff`；已经提交了就用 `phroura diff --commit HEAD`。
 - **长任务完成或失败时**：`phroura notify`。
 - **要用户复制一段文本时**（命令、连接串）：`phroura copy` 把它放到终端的复制卡片上，用户点"复制"才进剪贴板；命令立即返回，告诉用户去点卡片即可，不要说"已复制"。
 - **委派给别的 agent**：只有用户或 skill 要求时才用 `phroura delegate`，详见 `phroura delegate --help`。语法、退出码和怎么等都在 help 和每个回执的 `next:` 行里，不写进常驻说明（ADR-0016、ADR-0027）。`delegate`、`send` 要连 socket；`await`、`show` 只读文件，在沙箱里跑时 check 也在沙箱里跑。在沙箱外批准 `delegate`、`send`，等于也让简报里的 check 在沙箱外运行，而批准时只看得到命令行（已知的限制，PROGRESS 有后续）。

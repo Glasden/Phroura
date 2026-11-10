@@ -8,7 +8,7 @@ The user may work through the Phroura terminal, which can show web pages, server
 - `--json` prints the raw result. Errors go to stderr as `phroura: <reason>: <message>`. Exit codes: 0 done, 1 error, 2 bad arguments, 3 not connected, 4 denied or cancelled, 5 pending or expired, 6 not found.
 
 - Show a server file or directory with `phroura open <path[:line[:column]]>`; relative paths use the working directory.
-- Show repository changes with `phroura diff [path] [--base REV] [--staged]`; run inside the repository. A path limits the files shown.
+- Show repository changes with `phroura diff [path] [--base REV] [--staged]`; run inside the repository. A path limits the files shown. After committing, `phroura diff --commit HEAD` shows what that commit changed, and `--base A --head B` compares two commits.
 - Download a file to the user's Downloads folder with `phroura download <path> [--open] [--wait S]`. The terminal asks for confirmation; `--open` asks to open it with a local application. Executable files are only saved and always require confirmation. Waiting defaults to 60 seconds.
 - When a command needs a secret, request it with `phroura secret request NAME --why "reason"`, then use `phroura secret run NAME -- <command>`. Values stay out of the conversation. Never cat, echo, or print secret files. Local `secret run/list/path/rm` work without the terminal. `secret` must never be added to sandbox allow rules: `secret run` executes arbitrary commands.
 - After changing UI, run `phroura screenshot [port|URL|previewId]` and read the image at the returned path to check your work.

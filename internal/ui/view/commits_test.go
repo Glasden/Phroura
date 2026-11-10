@@ -224,6 +224,20 @@ var gitScreens = []screen{
 
 func TestGitScreens(t *testing.T) { runScreens(t, gitScreens) }
 
+// gitReference are the Git tab's screens docs/screens keeps: the history
+// with its graph, a commit, the history over the window, the clean working
+// tree and the base's popover.
+func gitReference() []screen {
+	var out []screen
+	for _, sc := range gitScreens {
+		switch sc.name {
+		case "git-history", "git-commit", "git-history-zoom", "git-clean", "git-base":
+			out = append(out, sc)
+		}
+	}
+	return out
+}
+
 // withRefs gives the tab an upstream and the repository's branches, as
 // the base's popover lists them.
 func withRefs(now time.Time, d *Diff) {

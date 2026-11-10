@@ -664,7 +664,7 @@ func TestReferenceScreens(t *testing.T) {
 // referenceScreens are the screens of docs/screens: those TestReferenceScreens
 // draws, and the window of e2e_test.go shows and lists.
 func referenceScreens() []screen {
-	return slices.Concat(screens, settingsScreens, subagentScreens, chatScreens)
+	return slices.Concat(screens, settingsScreens, subagentScreens, chatScreens, gitReference())
 }
 
 // runScreens renders screens in every environment, checks the text each
