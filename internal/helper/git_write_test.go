@@ -1,0 +1,598 @@
+//go:build linux
+
+package helper
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"reflect"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"phroura/internal/proto"
+)
+
+func gitWriteFixture(t *testing.T) (Env, string, *serveState) {
+	t.Helper()
+	e, repo := tempGit(t)
+	testGit(t, e, repo, "config", "user.name", "Test")
+	testGit(t, e, repo, "config", "user.email", "test@example.invalid")
+	testGit(t, e, repo, "config", "commit.gpgsign", "false")
+	t.Setenv("SHELL", "/unknown")
+	return e, repo, &serveState{cli: &cli{env: e, stderr: &syncWriter{w: io.Discard}}}
+}
+func runGitTestJob(t *testing.T, s *serveState, repo string, p proto.GitRunParams) proto.GitJob {
+	t.Helper()
+	p.Repo = repo
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	g, err := newGitRunner(s.cli.env, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	j := &gitJob{id: "gj_1", p: p, g: g, ctx: ctx, cancel: cancel}
+	return s.executeGitJob(j, gitWriteEnv(s.cli.env.Environ()), proto.GitEnvServe)
+}
+func gitJobDone(t *testing.T, j proto.GitJob) {
+	t.Helper()
+	if j.State != proto.GitJobDone {
+		t.Fatalf("job state=%s reason=%s exit=%v output=%q", j.State, j.Reason, j.Exit, j.Output)
+	}
+}
+func gitReadFile(t *testing.T, repo, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(path.Join(repo, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestGitSplitReadsAndVersions(t *testing.T) {
+	e, repo, s := gitWriteFixture(t)
+	writeTestFile(t, path.Join(repo, "file"), "a\nb\n")
+	testGit(t, e, repo, "add", "file")
+	// Unborn HEAD is a valid split base.
+	v := historyVersions(t, s, proto.GitFileVersionsParams{Repo: repo, Path: "file", Split: true})
+	if v.Old == nil || *v.Old != "a\nb\n" || !v.Hunks {
+		t.Fatalf("unborn: %+v", v)
+	}
+	gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: "commit", Message: "base"}))
+	writeTestFile(t, path.Join(repo, "file"), "A\nb\nadded\n")
+	testGit(t, e, repo, "add", "file")
+	writeTestFile(t, path.Join(repo, "file"), "A\nB\nadded\nmore\n")
+	changes := historyChanges(t, s, proto.GitChangesParams{Repo: repo, Split: true})
+	if len(changes.Files) != 2 {
+		t.Fatalf("files=%+v", changes.Files)
+	}
+	for _, f := range changes.Files {
+		if f.Status != "M" || f.Additions != 2 || f.Deletions != 1 {
+			t.Fatalf("file=%+v", f)
+		}
+	}
+	v = historyVersions(t, s, proto.GitFileVersionsParams{Repo: repo, Path: "file", Split: true})
+	if *v.Old != "A\nb\nadded\n" || !v.Hunks {
+		t.Fatalf("versions=%+v", v)
+	}
+	if v.OldID != fmt.Sprintf("%x", sha256.Sum256([]byte(*v.Old))) || v.NewID != fmt.Sprintf("%x", sha256.Sum256([]byte(*v.New))) {
+		t.Fatal("hashes do not describe returned bytes")
+	}
+	for _, tc := range []struct {
+		name, contents, attrs string
+		null                  bool
+	}{
+		{"cr", "A\r\nb\n", "", false}, {"lfs", "abc\n", "file filter=lfs\n", false},
+		{"ident", "abc\n", "file ident\n", false}, {"encoding", "abc\n", "file working-tree-encoding=UTF-8\n", false},
+		{"null", "abc\n", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeTestFile(t, path.Join(repo, "file"), tc.contents)
+			writeTestFile(t, path.Join(repo, ".gitattributes"), tc.attrs)
+			name := "file"
+			if tc.null {
+				name = "untracked"
+				writeTestFile(t, path.Join(repo, name), tc.contents)
+			}
+			got := historyVersions(t, s, proto.GitFileVersionsParams{Repo: repo, Path: name, Split: true})
+			if got.Hunks {
+				t.Fatalf("unsafe hunk: %s", tc.name)
+			}
+		})
+	}
+}
+func TestGitSplitDoesNotRunCleanFilter(t *testing.T) {
+	e, repo, s := gitWriteFixture(t)
+	writeTestFile(t, path.Join(repo, "file"), "base\n")
+	testGit(t, e, repo, "add", "file")
+	gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: "commit", Message: "base"}))
+	marker := path.Join(t.TempDir(), "called")
+	testGit(t, e, repo, "config", "filter.trap.clean", "touch "+shellQuote(marker)+"; cat")
+	testGit(t, e, repo, "config", "filter.trap.process", "touch "+shellQuote(marker)+"; exit 1")
+	testGit(t, e, repo, "config", "filter.trap.required", "true")
+	writeTestFile(t, path.Join(repo, ".gitattributes"), "file filter=trap\n")
+	writeTestFile(t, path.Join(repo, "file"), "changed\n")
+	historyChanges(t, s, proto.GitChangesParams{Repo: repo, Split: true})
+	historyVersions(t, s, proto.GitFileVersionsParams{Repo: repo, Path: "file", Split: true})
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("read executed clean/process filter")
+	}
+}
+func TestGitRunFileOperations(t *testing.T) {
+	e, repo, s := gitWriteFixture(t)
+	writeTestFile(t, path.Join(repo, "file"), "base\n")
+	gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: "commit", Paths: []string{"file"}, Message: "root"}))
+	writeTestFile(t, path.Join(repo, "file"), "staged\n")
+	gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: "stage", Paths: []string{"file"}}))
+	if testGit(t, e, repo, "show", ":0:file") != "staged\n" {
+		t.Fatal("stage")
+	}
+	gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: "unstage", Paths: []string{"file"}}))
+	if testGit(t, e, repo, "show", ":0:file") != "base\n" {
+		t.Fatal("unstage")
+	}
+	gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: "discard", Paths: []string{"file"}}))
+	if gitReadFile(t, repo, "file") != "base\n" {
+		t.Fatal("discard")
+	}
+	if err := os.Rename(path.Join(repo, "file"), path.Join(repo, "renamed")); err != nil {
+		t.Fatal(err)
+	}
+	gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: "stage", Paths: []string{"file", "renamed"}}))
+	gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: "unstage", Paths: []string{"file", "renamed"}}))
+	if testGit(t, e, repo, "show", ":0:file") != "base\n" {
+		t.Fatal("rename unstage")
+	}
+	writeTestFile(t, path.Join(repo, "loose"), "loose")
+	if err := os.Symlink("/outside", path.Join(repo, "link")); err != nil {
+		t.Fatal(err)
+	}
+	gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: "discard", Untracked: []string{"loose", "link", "loose"}}))
+	if _, err := os.Lstat(path.Join(repo, "link")); !os.IsNotExist(err) {
+		t.Fatal("link not removed")
+	}
+	writeTestFile(t, path.Join(repo, "file"), "changed\n")
+	writeTestFile(t, path.Join(repo, "keep"), "keep")
+	j := runGitTestJob(t, s, repo, proto.GitRunParams{Op: "discard", Paths: []string{"file"}, Untracked: []string{"keep", "file"}})
+	if j.Reason != proto.GitJobChanged || j.Exit != nil || gitReadFile(t, repo, "file") != "changed\n" || gitReadFile(t, repo, "keep") != "keep" {
+		t.Fatalf("validation must be atomic: %+v", j)
+	}
+}
+func TestGitRunCommitAmendAndPushed(t *testing.T) {
+	e, repo, s := gitWriteFixture(t)
+	writeTestFile(t, path.Join(repo, "a"), "a\n")
+	writeTestFile(t, path.Join(repo, "b"), "b\n")
+	j := runGitTestJob(t, s, repo, proto.GitRunParams{Op: "commit", Paths: []string{"a", "b"}, Message: "root\n\nbody"})
+	gitJobDone(t, j)
+	if j.Commit == nil || j.Commit.Files != 2 || j.Commit.Hash != strings.TrimSpace(testGit(t, e, repo, "rev-parse", "HEAD")) {
+		t.Fatalf("root commit=%+v", j.Commit)
+	}
+	writeTestFile(t, path.Join(repo, "a"), "A\n")
+	testGit(t, e, repo, "add", "a")
+	j = runGitTestJob(t, s, repo, proto.GitRunParams{Op: "commit", Message: "next"})
+	gitJobDone(t, j)
+	if j.Commit == nil || j.Commit.Files != 1 {
+		t.Fatalf("commit=%+v", j.Commit)
+	}
+	j = runGitTestJob(t, s, repo, proto.GitRunParams{Op: "commit", Message: "amended", Amend: true})
+	gitJobDone(t, j)
+	if j.Commit == nil || j.Commit.Files != 1 {
+		t.Fatal("amend files")
+	}
+	remote := t.TempDir()
+	testGit(t, e, remote, "init", "--bare")
+	testGit(t, e, repo, "remote", "add", "origin", remote)
+	testGit(t, e, repo, "push", "origin", "HEAD:main")
+	before := testGit(t, e, repo, "rev-parse", "HEAD")
+	j = runGitTestJob(t, s, repo, proto.GitRunParams{Op: "commit", Message: "rejected", Amend: true})
+	if j.Reason != proto.GitJobPushed || j.Exit != nil || testGit(t, e, repo, "rev-parse", "HEAD") != before {
+		t.Fatalf("pushed: %+v", j)
+	}
+}
+func TestGitRunHunksAndStale(t *testing.T) {
+	for _, op := range []string{"stage", "unstage", "discard"} {
+		t.Run(op, func(t *testing.T) {
+			e, repo, s := gitWriteFixture(t)
+			old, new := "a\nb\nc\n", "a\nB\nc\n"
+			writeTestFile(t, path.Join(repo, "file"), old)
+			gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: "commit", Paths: []string{"file"}, Message: "base"}))
+			writeTestFile(t, path.Join(repo, "file"), new)
+			if op == "unstage" {
+				testGit(t, e, repo, "add", "file")
+			}
+			v := historyVersions(t, s, proto.GitFileVersionsParams{Repo: repo, Path: "file", Split: true, Staged: op == "unstage"})
+			p := proto.GitRunParams{Op: op, Path: "file", Hunk: &proto.GitHunk{OldStart: 1, OldEnd: 2, NewStart: 1, NewEnd: 2}, Versions: &proto.GitVersions{Old: v.OldID, New: v.NewID}}
+			gitJobDone(t, runGitTestJob(t, s, repo, p))
+			want := old
+			if op == "stage" {
+				want = new
+			}
+			if testGit(t, e, repo, "show", ":0:file") != want {
+				t.Fatal("wrong index")
+			}
+			want = new
+			if op == "discard" {
+				want = old
+			}
+			if gitReadFile(t, repo, "file") != want {
+				t.Fatal("wrong worktree")
+			}
+			j := runGitTestJob(t, s, repo, p)
+			if j.Reason != "changed" || j.Exit != nil {
+				t.Fatalf("stale: %+v", j)
+			}
+		})
+	}
+	t.Run("repeated context", func(t *testing.T) {
+		e, repo, s := gitWriteFixture(t)
+		block := "x1\nx2\nx3\nx4\nx5\nx6\nx7\n"
+		old := block + "---\n" + block
+		new := block + "---\n" + strings.Replace(block, "x4", "X4", 1)
+		writeTestFile(t, path.Join(repo, "file"), old)
+		gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: "commit", Paths: []string{"file"}, Message: "base"}))
+		writeTestFile(t, path.Join(repo, "file"), new)
+		v := historyVersions(t, s, proto.GitFileVersionsParams{Repo: repo, Path: "file", Split: true})
+		writeTestFile(t, path.Join(repo, "file"), block+"---\n")
+		testGit(t, e, repo, "add", "file")
+		writeTestFile(t, path.Join(repo, "file"), new)
+		p := proto.GitRunParams{Op: "stage", Path: "file", Hunk: &proto.GitHunk{OldStart: 11, OldEnd: 12, NewStart: 11, NewEnd: 12}, Versions: &proto.GitVersions{Old: v.OldID, New: v.NewID}}
+		j := runGitTestJob(t, s, repo, p)
+		if j.Reason != "changed" || testGit(t, e, repo, "show", ":0:file") != block+"---\n" {
+			t.Fatalf("stale duplicate context: %+v", j)
+		}
+	})
+}
+func TestGitRunCommandProtocolTable(t *testing.T) {
+	doc, err := os.ReadFile("../../docs/protocol.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(doc), "**命令表**")
+	if !ok {
+		t.Fatal("missing command table")
+	}
+	section, _, _ = strings.Cut(section, "- 表和 helper")
+	var rows [][]string
+	for _, line := range strings.Split(section, "\n") {
+		if !strings.HasPrefix(line, "| `") {
+			continue
+		}
+		var cells []string
+		for _, cell := range strings.Split(line, "|")[1:5] {
+			cells = append(cells, strings.TrimSpace(strings.ReplaceAll(cell, "`", "")))
+		}
+		rows = append(rows, cells)
+	}
+	var want [][]string
+	for _, r := range gitRunCommands {
+		want = append(want, []string{r.op, r.form, r.command, r.stdin})
+		if r.argv != nil && r.op != "commit" && strings.Join(r.argv, " ") != r.command {
+			t.Fatalf("argv diverged: %s/%s", r.op, r.form)
+		}
+	}
+	if !reflect.DeepEqual(rows, want) {
+		t.Fatalf("protocol table=%v, implementation=%v", rows, want)
+	}
+	if strings.Join(gitRunArgv("commit", "", false), " ")+"；amend 时 "+strings.Join(gitRunArgv("commit", "", true), " ") != gitRunCommands[4].command {
+		t.Fatal("commit argv diverged")
+	}
+}
+func gitPeerRun(t *testing.T, p *servePeer, params proto.GitRunParams) string {
+	t.Helper()
+	var r proto.GitRunResult
+	if err := p.call(proto.MethodGitRun, params, &r); err != nil {
+		t.Fatal(err)
+	}
+	return r.Job
+}
+func gitPeerJob(t *testing.T, p *servePeer) proto.GitJob {
+	t.Helper()
+	for {
+		select {
+		case n := <-p.notifications:
+			if n.method == proto.NotifyGitJob {
+				var j proto.GitJob
+				if err := json.Unmarshal(n.raw, &j); err != nil {
+					t.Fatal(err)
+				}
+				return j
+			}
+		case <-p.ctx.Done():
+			t.Fatal("no job event")
+			return proto.GitJob{}
+		}
+	}
+}
+func gitWaitFile(t *testing.T, name string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(name); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("process did not reach hook")
+}
+func gitHook(t *testing.T, repo, script string) {
+	t.Helper()
+	file := path.Join(repo, ".git/hooks/pre-commit")
+	writeTestFile(t, file, "#!/bin/sh\n"+script+"\n")
+	if err := os.Chmod(file, 0700); err != nil {
+		t.Fatal(err)
+	}
+}
+func TestGitJobBusyWorktreesCancelAndShutdown(t *testing.T) {
+	e, repo, s := gitWriteFixture(t)
+	writeTestFile(t, path.Join(repo, "file"), "a")
+	gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: "commit", Paths: []string{"file"}, Message: "root"}))
+	other := path.Join(t.TempDir(), "worktree")
+	testGit(t, e, repo, "worktree", "add", "-b", "other", other)
+	pidFile := path.Join(t.TempDir(), "pid")
+	gitHook(t, repo, "echo $$ > "+shellQuote(pidFile)+"\nsleep 30")
+	p := newServePeer(t, e)
+	p.hello(t)
+	id := gitPeerRun(t, p, proto.GitRunParams{Repo: repo, Op: "commit", Message: "slow"})
+	gitWaitFile(t, pidFile)
+	for _, dir := range []string{repo, other} {
+		err := p.call(proto.MethodGitRun, proto.GitRunParams{Repo: dir, Op: "stage", Paths: []string{"file"}}, nil)
+		pe := requireCode(t, err, proto.CodeBusy)
+		if pe.Data["job"] != id {
+			t.Fatalf("busy job=%v", pe.Data)
+		}
+	}
+	if err := p.call(proto.MethodGitCancel, proto.GitCancelParams{Job: id}, nil); err != nil {
+		t.Fatal(err)
+	}
+	j := gitPeerJob(t, p)
+	if j.State != "canceled" || j.Exit != nil {
+		t.Fatalf("cancel: %+v", j)
+	}
+	requireCode(t, p.call(proto.MethodGitCancel, proto.GitCancelParams{Job: id}, nil), proto.CodeNotFound)
+	// A second live job is killed before serve returns on disconnection.
+	os.Remove(pidFile)
+	gitPeerRun(t, p, proto.GitRunParams{Repo: repo, Op: "commit", Message: "shutdown"})
+	gitWaitFile(t, pidFile)
+	p.conn.Close()
+	// Cleanup owns the receive on p.exited; wait for the hook to disappear.
+	pid := strings.TrimSpace(gitReadFile(t, path.Dir(pidFile), path.Base(pidFile)))
+	deadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		b, _ := os.ReadFile("/proc/" + pid + "/stat")
+		if len(b) == 0 || strings.Contains(string(b), ") Z ") {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("hook survived serve shutdown")
+}
+func TestGitJobTimeoutTailSigningAndBackground(t *testing.T) {
+	t.Run("timeout", func(t *testing.T) {
+		old := gitJobTimeout
+		gitJobTimeout = 80 * time.Millisecond
+		defer func() { gitJobTimeout = old }()
+		_, repo, s := gitWriteFixture(t)
+		gitHook(t, repo, "sleep 30")
+		j := runGitTestJob(t, s, repo, proto.GitRunParams{Op: "commit", Message: "slow"})
+		if j.Reason != "timeout" || j.State != "failed" || j.Exit != nil {
+			t.Fatalf("timeout: %+v", j)
+		}
+	})
+	t.Run("tail", func(t *testing.T) {
+		_, repo, s := gitWriteFixture(t)
+		gitHook(t, repo, "printf 'SECRET-FIRST\\n'; head -c 100000 /dev/zero | tr '\\000' x; printf 'TAIL-END\\n' >&2; exit 1")
+		j := runGitTestJob(t, s, repo, proto.GitRunParams{Op: "commit", Message: "output"})
+		if !j.OutputTruncated || len(j.Output) > proto.MaxGitJobOutput || strings.Contains(j.Output, "SECRET-FIRST") || !strings.HasSuffix(j.Output, "TAIL-END\n") {
+			t.Fatal("output tail bounds/order")
+		}
+	})
+	t.Run("sign", func(t *testing.T) {
+		e, repo, s := gitWriteFixture(t)
+		writeTestFile(t, path.Join(repo, "file"), "a")
+		testGit(t, e, repo, "add", "file")
+		program := path.Join(t.TempDir(), "gpg")
+		writeTestFile(t, program, "#!/bin/sh\necho '[GNUPG:] FAILURE sign' >&2\nexit 1\n")
+		os.Chmod(program, 0700)
+		testGit(t, e, repo, "config", "gpg.program", program)
+		testGit(t, e, repo, "config", "commit.gpgsign", "true")
+		testGit(t, e, repo, "config", "user.signingkey", "test")
+		j := runGitTestJob(t, s, repo, proto.GitRunParams{Op: "commit", Message: "sign"})
+		if j.Reason != "sign" {
+			t.Fatalf("sign=%+v", j)
+		}
+	})
+	t.Run("background", func(t *testing.T) {
+		_, repo, s := gitWriteFixture(t)
+		pid := path.Join(t.TempDir(), "pid")
+		gitHook(t, repo, "sleep 20 &\necho $! > "+shellQuote(pid)+"\nexit 1")
+		start := time.Now()
+		j := runGitTestJob(t, s, repo, proto.GitRunParams{Op: "commit", Message: strings.Repeat("message", 9000)})
+		if time.Since(start) > 3*time.Second || j.Exit == nil || *j.Exit != 1 {
+			t.Fatalf("background: %+v", j)
+		}
+		// Product deliberately leaves normally detached hook children running.
+		b := strings.TrimSpace(gitReadFile(t, path.Dir(pid), path.Base(pid)))
+		killTestPID(t, b)
+	})
+}
+
+func TestGitJobGlobalLimit(t *testing.T) {
+	e, repo, _ := gitWriteFixture(t)
+	repos := []string{repo}
+	for range 4 {
+		dir := t.TempDir()
+		testGit(t, e, dir, "init", "-b", "main")
+		testGit(t, e, dir, "config", "user.name", "Test")
+		testGit(t, e, dir, "config", "user.email", "test@example.invalid")
+		testGit(t, e, dir, "config", "commit.gpgsign", "false")
+		repos = append(repos, dir)
+	}
+	p := newServePeer(t, e)
+	p.hello(t)
+	var ids []string
+	for _, dir := range repos[:4] {
+		ready := path.Join(dir, "ready")
+		gitHook(t, dir, "touch "+shellQuote(ready)+"\nsleep 30")
+		ids = append(ids, gitPeerRun(t, p, proto.GitRunParams{Repo: dir, Op: "commit", Message: "waiting"}))
+		gitWaitFile(t, ready)
+	}
+	requireCode(t, p.call(proto.MethodGitRun, proto.GitRunParams{Repo: repos[4], Op: "commit", Message: "fifth"}, nil), proto.CodeBusy)
+	for _, id := range ids {
+		if err := p.call(proto.MethodGitCancel, proto.GitCancelParams{Job: id}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range ids {
+		if j := gitPeerJob(t, p); j.State != "canceled" {
+			t.Fatalf("job=%+v", j)
+		}
+	}
+}
+func TestGitRunHunkSynchronousErrorsAndChanged(t *testing.T) {
+	e, repo, s := gitWriteFixture(t)
+	writeTestFile(t, path.Join(repo, "file"), "a\nb\n")
+	gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: "commit", Paths: []string{"file"}, Message: "root"}))
+	writeTestFile(t, path.Join(repo, "file"), "a\nB\n")
+	v := historyVersions(t, s, proto.GitFileVersionsParams{Repo: repo, Path: "file", Split: true})
+	p := newServePeer(t, e)
+	p.hello(t)
+	params := proto.GitRunParams{Repo: repo, Op: "stage", Path: "file", Hunk: &proto.GitHunk{OldStart: 0, OldEnd: 20, NewStart: 0, NewEnd: 20}, Versions: &proto.GitVersions{Old: v.OldID, New: v.NewID}}
+	requireCode(t, p.call(proto.MethodGitRun, params, nil), proto.CodeInvalidParams)
+	// A mismatch takes precedence over now-out-of-range line numbers.
+	params.Versions.New = "stale"
+	gitPeerRun(t, p, params)
+	j := gitPeerJob(t, p)
+	if j.Reason != "changed" || j.Exit != nil {
+		t.Fatalf("stale=%+v", j)
+	}
+	if testGit(t, e, repo, "show", ":0:file") != "a\nb\n" {
+		t.Fatal("stale job changed index")
+	}
+	params.Hunk = &proto.GitHunk{OldStart: 1, OldEnd: 2, NewStart: 1, NewEnd: 2}
+	params.Versions.New = v.NewID
+	writeTestFile(t, path.Join(repo, ".gitattributes"), "file filter=lfs\n")
+	requireCode(t, p.call(proto.MethodGitRun, params, nil), proto.CodeInvalidParams)
+}
+func TestGitRunUnsupportedVersion(t *testing.T) {
+	e, repo, _ := gitWriteFixture(t)
+	executable := path.Join(t.TempDir(), "git")
+	writeTestFile(t, executable, "#!/bin/sh\necho 'git version 2.24.4'\n")
+	os.Chmod(executable, 0700)
+	e.LookPath = func(string) (string, error) { return executable, nil }
+	p := newServePeer(t, e)
+	p.hello(t)
+	requireCode(t, p.call(proto.MethodGitRun, proto.GitRunParams{Repo: repo, Op: "stage", Paths: []string{"file"}}, nil), proto.CodeUnsupported)
+}
+func TestGitJobLogsOmitOutputMessageAndEnvironment(t *testing.T) {
+	e, repo, _ := gitWriteFixture(t)
+	const sentinel = "GIT-PRIVATE-SENTINEL"
+	t.Setenv("PHROURA_TEST_PRIVATE", sentinel)
+	gitHook(t, repo, "echo '"+sentinel+"'; exit 1")
+	p := newServePeer(t, e)
+	p.hello(t)
+	gitPeerRun(t, p, proto.GitRunParams{Repo: repo, Op: "commit", Message: sentinel})
+	j := gitPeerJob(t, p)
+	if !strings.Contains(j.Output, sentinel) {
+		t.Fatal("job did not carry output")
+	}
+	if strings.Contains(p.logs.String(), sentinel) {
+		t.Fatal("serve stderr leaked private value")
+	}
+	home, _ := e.homeDir()
+	b, err := os.ReadFile(path.Join(home, ".phroura/logs/serve.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), sentinel) {
+		t.Fatal("serve file log leaked private value")
+	}
+}
+
+func TestGitJobCancellationEscalatesAndReapsSession(t *testing.T) {
+	old := gitCancelGrace
+	gitCancelGrace = 80 * time.Millisecond
+	defer func() { gitCancelGrace = old }()
+	e, repo, _ := gitWriteFixture(t)
+	pidFile := path.Join(t.TempDir(), "pid")
+	gitHook(t, repo, "trap '' TERM\necho $$ > "+shellQuote(pidFile)+"\nsleep 30")
+	p := newServePeer(t, e)
+	p.hello(t)
+	id := gitPeerRun(t, p, proto.GitRunParams{Repo: repo, Op: "commit", Message: "cancel"})
+	gitWaitFile(t, pidFile)
+	pid := strings.TrimSpace(gitReadFile(t, path.Dir(pidFile), path.Base(pidFile)))
+	if err := p.call(proto.MethodGitCancel, proto.GitCancelParams{Job: id}, nil); err != nil {
+		t.Fatal(err)
+	}
+	j := gitPeerJob(t, p)
+	if j.State != "canceled" || j.Exit != nil {
+		t.Fatalf("job=%+v", j)
+	}
+	assertGitPIDGone(t, pid)
+}
+
+func TestGitRunLiteralPathsAndStageFailure(t *testing.T) {
+	e, repo, s := gitWriteFixture(t)
+	for _, name := range []string{"*.txt", ":(glob)*", "-option", "line\nname", "tab\tname", "中文"} {
+		writeTestFile(t, path.Join(repo, name), name+"\n")
+		gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: "stage", Paths: []string{name}}))
+		if testGit(t, e, repo, "show", ":0:"+name) != name+"\n" {
+			t.Fatal("path was interpreted")
+		}
+	}
+	// Staging failure ends the two-process recipe before commit runs.
+	j := runGitTestJob(t, s, repo, proto.GitRunParams{Op: "commit", Paths: []string{"missing"}, Message: "must not commit"})
+	if j.State != "failed" || j.Exit == nil || *j.Exit == 0 || j.Commit != nil {
+		t.Fatalf("stage failure=%+v", j)
+	}
+	g, _ := newGitRunner(e, repo)
+	if _, err := g.revision(context.Background(), "HEAD"); err == nil {
+		t.Fatal("commit ran after stage failed")
+	}
+	// The first add can race with other index changes: commit records the actual
+	// index at execution, including files already staged before this request.
+	writeTestFile(t, path.Join(repo, "extra"), "extra")
+	j = runGitTestJob(t, s, repo, proto.GitRunParams{Op: "commit", Paths: []string{"extra"}, Message: "root"})
+	gitJobDone(t, j)
+	if j.Commit == nil || j.Commit.Files != 7 {
+		t.Fatal("did not count the executed index")
+	}
+}
+func TestGitRunUnstageUnbornAndUntrackedRefusals(t *testing.T) {
+	e, repo, s := gitWriteFixture(t)
+	writeTestFile(t, path.Join(repo, "file"), "new")
+	testGit(t, e, repo, "add", "file")
+	gitJobDone(t, runGitTestJob(t, s, repo, proto.GitRunParams{Op: "unstage", Paths: []string{"file"}}))
+	if got := testGit(t, e, repo, "ls-files", "-z"); got != "" {
+		t.Fatal("unborn unstage retained index")
+	}
+	writeTestFile(t, path.Join(repo, ".gitignore"), "ignored\n")
+	writeTestFile(t, path.Join(repo, "ignored"), "ignored")
+	if err := os.Mkdir(path.Join(repo, "dir"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"ignored", "dir", "missing"} {
+		j := runGitTestJob(t, s, repo, proto.GitRunParams{Op: "discard", Untracked: []string{"file", bad}})
+		if j.Reason != "changed" || gitReadFile(t, repo, "file") != "new" {
+			t.Fatalf("bad=%s job=%+v", bad, j)
+		}
+	}
+}
+
+func killTestPID(t *testing.T, pid string) {
+	t.Helper()
+	n, err := strconv.Atoi(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = syscall.Kill(n, syscall.SIGKILL)
+}

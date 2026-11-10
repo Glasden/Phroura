@@ -288,6 +288,8 @@ func (c *cli) run(args []string) int {
 		return c.children(rest)
 	case "close":
 		return c.closeSpawn(rest)
+	case gitEnvCommand:
+		return c.dumpGitEnv()
 	case proto.SpawnCommand:
 		return c.spawnSignal(rest)
 	case "setup":

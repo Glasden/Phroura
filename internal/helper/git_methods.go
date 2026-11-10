@@ -3,8 +3,10 @@ package helper
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -25,6 +27,7 @@ const maxGitResultSize = proto.MaxMessageSize - (4 << 10)
 type gitRunner struct {
 	executable, repo string
 	env              Env
+	readFlags        []string
 }
 
 func newGitRunner(e Env, repo string) (gitRunner, error) {
@@ -40,6 +43,7 @@ func (g gitRunner) run(ctx context.Context, args ...string) ([]byte, error) {
 func (g gitRunner) runInput(ctx context.Context, input io.Reader, args ...string) ([]byte, error) {
 	// Git owns its command environment; the tmux executor has no environment hook.
 	flags := []string{"--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-C", g.repo}
+	flags = append(flags, g.readFlags...)
 	return g.runCommandInput(ctx, input, append(flags, args...)...)
 }
 
@@ -229,7 +233,10 @@ func (g gitRunner) diff(ctx context.Context, base string, staged bool, kind stri
 	if staged {
 		args = append(args, "--cached")
 	}
-	args = append(args, base, "--")
+	if base != "" {
+		args = append(args, base)
+	}
+	args = append(args, "--")
 	args = append(args, paths...)
 	return g.run(ctx, args...)
 }
@@ -323,6 +330,12 @@ func (s *serveState) gitChanges(ctx context.Context, p proto.GitChangesParams) (
 		limitGitChanges(&result)
 		return result, nil
 	}
+	if p.Split {
+		g, err = g.withoutFilters(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
 	// Preserve staged and working changes separately when both affect one file.
 	// Both old sides are base, matching fileVersions' explicit staged switch.
 	status, err := g.run(ctx, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--")
@@ -364,15 +377,29 @@ func (s *serveState) gitChanges(ctx context.Context, p proto.GitChangesParams) (
 				continue
 			}
 		}
-		names, err := g.diff(ctx, base, staged, "--name-status", paths...)
+		diffBase := base
+		if p.Split && !staged {
+			diffBase = ""
+		}
+		names, err := g.diff(ctx, diffBase, staged, "--name-status", paths...)
 		if err != nil {
 			return nil, proto.Errorf(proto.CodeInternalError, "git diff failed")
 		}
-		counts, err := g.diff(ctx, base, staged, "--numstat", paths...)
+		counts, err := g.diff(ctx, diffBase, staged, "--numstat", paths...)
 		if err != nil {
 			return nil, proto.Errorf(proto.CodeInternalError, "git diff failed")
 		}
 		stats := parseNumstat(counts)
+		if p.Split && !staged && len(conflicts) != 0 {
+			b, e := g.diff(ctx, base, false, "--numstat", paths...)
+			if e != nil {
+				return nil, proto.Errorf(proto.CodeInternalError, "git diff failed")
+			}
+			c := parseNumstat(b)
+			for name := range conflicts {
+				stats[name] = c[name]
+			}
+		}
 		seen := map[string]bool{}
 		files := parseNameStatus(names, staged)
 		if !staged {
@@ -494,7 +521,11 @@ func (s *serveState) gitFileVersions(ctx context.Context, p proto.GitFileVersion
 		return &value
 	}
 	{
-		old, exists, err := g.blob(ctx, hash+":"+name)
+		spec := hash + ":" + name
+		if p.Split && !p.Staged {
+			spec = ":0:" + name
+		}
+		old, exists, err := g.blob(ctx, spec)
 		if err != nil {
 			return nil, err
 		}
@@ -552,11 +583,61 @@ func (s *serveState) gitFileVersions(ctx context.Context, p proto.GitFileVersion
 			result.New = convert(b, true)
 		}
 	}
+	gitVersionMetadata(ctx, g, name, p.Split, &result)
 	encoded, _ := json.Marshal(result)
 	if len(encoded) > maxGitResultSize {
 		result.Old = nil
 		result.New = nil
 		result.Truncated = true
+		result.OldID, result.NewID, result.Hunks = "", "", false
 	}
 	return result, nil
+}
+
+// Hash only bytes actually returned to the terminal. Attribute queries never
+// execute filters, and an unreadable attribute is a conservative refusal.
+func gitVersionMetadata(ctx context.Context, g gitRunner, name string, split bool, r *proto.GitFileVersionsResult) {
+	if r.Old != nil {
+		r.OldID = fmt.Sprintf("%x", sha256.Sum256([]byte(*r.Old)))
+	}
+	if r.New != nil {
+		r.NewID = fmt.Sprintf("%x", sha256.Sum256([]byte(*r.New)))
+	}
+	if !split || r.Old == nil || r.New == nil || strings.ContainsAny(*r.Old+*r.New, "\r") {
+		return
+	}
+	out, err := g.run(ctx, "check-attr", "-z", "filter", "ident", "working-tree-encoding", "--", name)
+	fields := bytes.Split(out, []byte{0})
+	if err != nil || len(fields) != 10 {
+		return
+	}
+	for i := 2; i < 9; i += 3 {
+		if string(fields[i]) != "unspecified" && string(fields[i]) != "unset" {
+			return
+		}
+	}
+	r.Hunks = true
+}
+
+// Legacy combined comparisons retain their existing filter semantics. Split
+// reads, which power the write panel, must never invoke a clean/process driver.
+func (g gitRunner) withoutFilters(ctx context.Context) (gitRunner, error) {
+	out, err := g.run(ctx, "config", "-z", "--name-only", "--get-regexp", `^filter\..*\.(clean|process|required)$`)
+	if err != nil {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+			return g, proto.Errorf(proto.CodeInternalError, "git filter lookup failed")
+		}
+	}
+	for _, key := range strings.Split(string(out), "\x00") {
+		if key == "" {
+			continue
+		}
+		value := ""
+		if strings.HasSuffix(key, ".required") {
+			value = "false"
+		}
+		g.readFlags = append(g.readFlags, "-c", key+"="+value)
+	}
+	return g, nil
 }

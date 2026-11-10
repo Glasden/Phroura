@@ -89,6 +89,16 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		if err = decodeMethod(req, &p); err == nil {
 			result = s.sessionsList(ctx, p)
 		}
+	case proto.MethodGitRun:
+		var p proto.GitRunParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.gitRun(ctx, req, p)
+		}
+	case proto.MethodGitCancel:
+		var p proto.GitCancelParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.gitCancel(p)
+		}
 	case proto.MethodGitChanges:
 		var p proto.GitChangesParams
 		if err = decodeMethod(req, &p); err == nil {

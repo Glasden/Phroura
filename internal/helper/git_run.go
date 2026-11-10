@@ -1,0 +1,522 @@
+package helper
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"phroura/internal/proto"
+)
+
+var gitJobTimeout = time.Duration(proto.GitJobTimeoutSecs) * time.Second
+var gitCancelGrace = 2 * time.Second
+var gitOutputGrace = time.Second
+
+// One table owns the protocol's command recipes and the argv we execute.
+// Alternatives and sequences refer to other rows rather than duplicating argv.
+type gitRunCommand struct {
+	op, form, command, stdin string
+	argv                     []string
+}
+
+var gitRunCommands = []gitRunCommand{
+	{"stage", "paths", "add -A --pathspec-from-file=- --pathspec-file-nul", "路径，NUL 分隔", []string{"add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"}},
+	{"unstage", "paths", "reset -q --pathspec-from-file=- --pathspec-file-nul", "路径", []string{"reset", "-q", "--pathspec-from-file=-", "--pathspec-file-nul"}},
+	{"discard", "paths", "restore --worktree --pathspec-from-file=- --pathspec-file-nul", "路径", []string{"restore", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul"}},
+	{"discard", "untracked", "不跑 git，见下", "", nil},
+	{"commit", "", "commit -F -；amend 时 commit --amend -F -", "提交信息", []string{"commit", "-F", "-"}},
+	{"commit", "paths", "先按 stage 那一行暂存，成功了再按上一行提交", "", nil},
+	{"stage", "hunk", "apply --cached --whitespace=nowarn -", "serve 拼的补丁", []string{"apply", "--cached", "--whitespace=nowarn", "-"}},
+	{"unstage", "hunk", "apply --cached --whitespace=nowarn -", "补丁", []string{"apply", "--cached", "--whitespace=nowarn", "-"}},
+	{"discard", "hunk", "apply --whitespace=nowarn -", "补丁", []string{"apply", "--whitespace=nowarn", "-"}},
+}
+
+func gitRunArgv(op, form string, amend bool) []string {
+	for _, r := range gitRunCommands {
+		if r.op == op && r.form == form {
+			args := append([]string{}, r.argv...)
+			if op == proto.GitRunCommit && amend {
+				args = append([]string{"commit", "--amend"}, args[1:]...)
+			}
+			return args
+		}
+	}
+	return nil
+}
+
+type gitJob struct {
+	id, key string
+	p       proto.GitRunParams
+	g       gitRunner
+	ctx     context.Context
+	cancel  context.CancelFunc
+}
+
+func (s *serveState) gitRun(ctx context.Context, req *proto.Request, p proto.GitRunParams) (any, error) {
+	if e := p.Validate(); e != nil {
+		return nil, e
+	}
+	// Testing the platform doesn't start a process.
+	if !gitSession(&exec.Cmd{}) {
+		return nil, proto.Errorf(proto.CodeUnsupported, "git jobs require Linux")
+	}
+	readCtx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
+	if !proto.GitRunSupported(toolVersion(readCtx, s.cli.env, "git", "--version", "git version ")) {
+		return nil, proto.Errorf(proto.CodeUnsupported, "git 2.25 or later is required")
+	}
+	g, err := newGitRunner(s.cli.env, p.Repo)
+	if err != nil {
+		return nil, err
+	}
+	root, err := g.root(readCtx)
+	if err != nil {
+		return nil, err
+	}
+	g.repo = root
+	common, err := g.run(readCtx, "rev-parse", "--git-common-dir")
+	if err != nil {
+		return nil, proto.Errorf(proto.CodeInternalError, "git common directory lookup failed")
+	}
+	key := strings.TrimSuffix(string(common), "\n")
+	if !path.IsAbs(key) {
+		key = path.Join(root, key)
+	}
+	key = path.Clean(key)
+	if p.IsHunk() {
+		v, err := s.gitHunkVersions(readCtx, g, p)
+		if err != nil {
+			return nil, err
+		}
+		// A stale version is always an asynchronous changed result, even when
+		// its old range no longer fits the new text.
+		if gitVersionsMatch(v, p) {
+			if err = validateGitHunk(v, p); err != nil {
+				return nil, err
+			}
+		}
+	}
+	s.gitMu.Lock()
+	defer s.gitMu.Unlock()
+	if s.gitJobs == nil {
+		s.gitJobs = map[string]*gitJob{}
+	}
+	for _, job := range s.gitJobs {
+		if job.key == key {
+			return nil, proto.Errorf(proto.CodeBusy, "git repository is busy").With("job", job.id)
+		}
+	}
+	if len(s.gitJobs) >= proto.MaxGitJobs {
+		return nil, proto.Errorf(proto.CodeBusy, "too many git jobs")
+	}
+	s.gitNext++
+	jobCtx, jobCancel := context.WithCancel(ctx)
+	j := &gitJob{id: fmt.Sprintf("gj_%d", s.gitNext), key: key, p: p, g: g, ctx: jobCtx, cancel: jobCancel}
+	s.gitJobs[j.id] = j
+	req.AfterReply(func() {
+		if !s.worker(ctx, func() {
+			defer j.cancel()
+			env, source, ok := s.gitEnvironment(ctx, j.ctx)
+			var event proto.GitJob
+			if ok {
+				event = s.executeGitJob(j, env, source)
+			} else {
+				event = proto.GitJob{Job: j.id, Repo: j.g.repo, Op: j.p.Op, State: proto.GitJobCanceled}
+			}
+			s.gitMu.Lock()
+			delete(s.gitJobs, j.id)
+			s.gitMu.Unlock()
+			// A disconnected client receives no completion; all processes have
+			// already been reaped before the worker can leave.
+			s.mu.Lock()
+			closed := s.closed
+			s.mu.Unlock()
+			if ctx.Err() == nil && !closed {
+				_ = req.Notify(proto.NotifyGitJob, event)
+			}
+		}) {
+			j.cancel()
+			s.gitMu.Lock()
+			delete(s.gitJobs, j.id)
+			s.gitMu.Unlock()
+		}
+	})
+	return proto.GitRunResult{Job: j.id}, nil
+}
+func (s *serveState) gitCancel(p proto.GitCancelParams) (any, error) {
+	s.gitMu.Lock()
+	defer s.gitMu.Unlock()
+	j := s.gitJobs[p.Job]
+	if j == nil {
+		return nil, proto.Errorf(proto.CodeNotFound, "git job does not exist")
+	}
+	j.cancel()
+	return proto.GitCancelResult{}, nil
+}
+func (s *serveState) stopGitJobs() {
+	s.gitMu.Lock()
+	defer s.gitMu.Unlock()
+	for _, j := range s.gitJobs {
+		j.cancel()
+	}
+}
+func (s *serveState) gitHunkVersions(ctx context.Context, g gitRunner, p proto.GitRunParams) (proto.GitFileVersionsResult, error) {
+	v, err := s.gitFileVersions(ctx, proto.GitFileVersionsParams{Repo: g.repo, Path: p.Path, Split: true, Staged: p.Op == proto.GitRunUnstage})
+	if err != nil {
+		return proto.GitFileVersionsResult{}, err
+	}
+	return v.(proto.GitFileVersionsResult), nil
+}
+func gitVersionsMatch(v proto.GitFileVersionsResult, p proto.GitRunParams) bool {
+	return v.OldID == p.Versions.Old && v.NewID == p.Versions.New
+}
+func validateGitHunk(v proto.GitFileVersionsResult, p proto.GitRunParams) error {
+	if !v.Hunks {
+		return proto.Errorf(proto.CodeInvalidParams, "file does not support hunks")
+	}
+	if p.Hunk.OldEnd > len(viewerLines(*v.Old)) || p.Hunk.NewEnd > len(viewerLines(*v.New)) {
+		return proto.Errorf(proto.CodeInvalidParams, "hunk range exceeds text")
+	}
+	return nil
+}
+func gitPathsInput(paths []string) string {
+	if len(paths) == 0 {
+		return ""
+	}
+	return strings.Join(paths, "\x00") + "\x00"
+}
+
+// All untracked names must pass before either restore or deletion. os.Root
+// contains parent symlink traversal; removing a final symlink removes the link.
+func gitUntracked(ctx context.Context, g gitRunner, names []string) (*os.Root, bool) {
+	out, err := g.run(ctx, "ls-files", "-z", "--others", "--exclude-standard")
+	if err != nil {
+		return nil, false
+	}
+	allowed := map[string]bool{}
+	for _, name := range strings.Split(string(out), "\x00") {
+		allowed[name] = true
+	}
+	root, err := os.OpenRoot(g.repo)
+	if err != nil {
+		return nil, false
+	}
+	for _, name := range names {
+		info, err := root.Lstat(name)
+		if !allowed[path.Clean(name)] || err != nil || (!info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0) {
+			root.Close()
+			return nil, false
+		}
+	}
+	return root, true
+}
+
+func (s *serveState) executeGitJob(j *gitJob, env []string, source string) (event proto.GitJob) {
+	start := time.Now()
+	event = proto.GitJob{Job: j.id, Repo: j.g.repo, Op: j.p.Op, State: proto.GitJobFailed}
+	ctx, cancel := context.WithTimeout(j.ctx, gitJobTimeout)
+	defer cancel()
+	output := &gitTail{}
+	defer func() {
+		event.ElapsedMs = time.Since(start).Milliseconds()
+		event.Output, event.OutputTruncated = output.result()
+		if ctx.Err() != nil {
+			event.Exit = nil
+			event.Commit = nil
+			event.Reason = ""
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				event.State = proto.GitJobFailed
+				event.Reason = proto.GitJobTimeout
+			} else {
+				event.State = proto.GitJobCanceled
+			}
+		} else if event.State == proto.GitJobFailed && j.p.Op == proto.GitRunCommit {
+			for _, marker := range []string{"[GNUPG:] FAILURE sign", "gpg failed to sign the data", "incorrect passphrase supplied to decrypt private key"} {
+				if strings.Contains(event.Output, marker) {
+					event.Reason = proto.GitJobSign
+				}
+			}
+		}
+		exit := "none"
+		if event.Exit != nil {
+			exit = fmt.Sprint(*event.Exit)
+		}
+		s.diagnostic(fmt.Sprintf("git job op=%s state=%s exit=%s elapsedMs=%d", j.p.Op, event.State, exit, event.ElapsedMs))
+	}()
+	p, g := j.p, j.g
+	if ctx.Err() != nil {
+		return
+	}
+	var patch string
+	if p.IsHunk() {
+		v, err := s.gitHunkVersions(ctx, g, p)
+		if err != nil {
+			return
+		}
+		if !gitVersionsMatch(v, p) {
+			event.Reason = proto.GitJobChanged
+			return
+		}
+		if validateGitHunk(v, p) != nil {
+			event.Reason = proto.GitJobChanged
+			return
+		}
+		from, to := *v.Old, *v.New
+		a, b := span{p.Hunk.OldStart, p.Hunk.OldEnd}, span{p.Hunk.NewStart, p.Hunk.NewEnd}
+		if p.Op != proto.GitRunStage {
+			from, to = to, from
+			a, b = b, a
+		}
+		patch, err = hunkPatch(p.Path, from, to, a, b, 3)
+		if err != nil {
+			return
+		}
+	}
+	var untracked *os.Root
+	if len(p.Untracked) > 0 {
+		var ok bool
+		untracked, ok = gitUntracked(ctx, g, p.Untracked)
+		if !ok {
+			event.Reason = proto.GitJobChanged
+			return
+		}
+		defer untracked.Close()
+	}
+	if p.Amend {
+		out, err := g.run(ctx, "for-each-ref", "--contains", "HEAD", "refs/remotes/")
+		if err != nil {
+			return
+		}
+		if len(out) > 0 {
+			event.Reason = proto.GitJobPushed
+			return
+		}
+	}
+
+	executable := gitWriteExecutable(env, g.executable)
+	run := func(argv []string, input string) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		code, ran, err := gitWriteProcess(ctx, executable, g.repo, env, argv, input, output)
+		if ran {
+			event.Env = source
+		}
+		if err == nil || code >= 0 {
+			event.Exit = &code
+		}
+		return err == nil && code == 0
+	}
+	switch {
+	case p.IsHunk():
+		if !run(gitRunArgv(p.Op, "hunk", false), patch) {
+			return
+		}
+	case p.Op == proto.GitRunCommit:
+		if len(p.Paths) > 0 && !run(gitRunArgv(proto.GitRunStage, "paths", false), gitPathsInput(p.Paths)) {
+			return
+		}
+		if !run(gitRunArgv(p.Op, "", p.Amend), p.Message) {
+			return
+		}
+		hash, err := g.revision(ctx, "HEAD")
+		if err == nil {
+			files, e := g.run(ctx, "diff-tree", "--no-ext-diff", "--no-textconv", "--root", "--no-commit-id", "--name-only", "-r", "-z", hash, "--")
+			// diff-tree omits merge commits unless their first parent is explicit.
+			parents, e2 := g.run(ctx, "rev-list", "--parents", "-n", "1", hash, "--")
+			fields := strings.Fields(string(parents))
+			if e2 == nil && len(fields) > 1 {
+				files, e = g.run(ctx, "diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", fields[1], hash, "--")
+			}
+			if e == nil {
+				event.Commit = &proto.GitJobCommit{Hash: hash, Files: strings.Count(string(files), "\x00")}
+			}
+		}
+	default:
+		if len(p.Paths) > 0 && !run(gitRunArgv(p.Op, "paths", false), gitPathsInput(p.Paths)) {
+			return
+		}
+		if untracked != nil {
+			seen := map[string]bool{}
+			for _, name := range p.Untracked {
+				name = path.Clean(name)
+				if seen[name] {
+					continue
+				}
+				seen[name] = true
+				if ctx.Err() != nil {
+					return
+				}
+				if err := untracked.Remove(name); err != nil {
+					return
+				}
+			}
+		}
+	}
+	event.State = proto.GitJobDone
+	return
+}
+func gitWriteExecutable(env []string, fallback string) string {
+	foundPath := false
+	var search string
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "PATH=") {
+			search = strings.TrimPrefix(kv, "PATH=")
+			foundPath = true
+		}
+	}
+	if !foundPath {
+		return fallback
+	}
+	// Relative and empty entries would resolve against the repository, which
+	// an agent can write; exec.LookPath refuses them for the same reason.
+	for _, dir := range strings.Split(search, ":") {
+		if !path.IsAbs(dir) {
+			continue
+		}
+		name := path.Join(dir, "git")
+		if i, err := os.Stat(name); err == nil && i.Mode().IsRegular() && i.Mode()&0111 != 0 {
+			return name
+		}
+	}
+	return fallback
+}
+
+// Explicit pipes keep cmd.Wait independent of background hook processes.
+// Both descriptors share one pipe, retaining the kernel's arrival order.
+func gitWriteProcess(ctx context.Context, exe, repo string, env, argv []string, input string, out io.Writer) (int, bool, error) {
+	args := append([]string{"--no-pager", "--literal-pathspecs", "-c", "core.quotePath=false", "-C", repo}, argv...)
+	cmd := exec.Command(exe, args...)
+	cmd.Dir = repo
+	cmd.Env = env
+	// Give stdin an explicit pipe too. exec.Cmd's automatic stdin copier can
+	// otherwise keep Wait blocked after git exits when a hook child retains
+	// the read descriptor and the message is larger than the pipe buffer.
+	var inputReader, inputWriter *os.File
+	if input != "" {
+		var err error
+		inputReader, inputWriter, err = os.Pipe()
+		if err != nil {
+			return -1, false, errors.New("pipe unavailable")
+		}
+		defer inputReader.Close()
+		defer inputWriter.Close()
+		cmd.Stdin = inputReader
+	}
+	if !gitSession(cmd) {
+		return -1, false, errors.New("unsupported platform")
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		return -1, false, errors.New("pipe unavailable")
+	}
+	defer r.Close()
+	cmd.Stdout, cmd.Stderr = w, w
+	if err = cmd.Start(); err != nil {
+		w.Close()
+		return -1, false, errors.New("git could not start")
+	}
+	w.Close()
+	var inputDone chan struct{}
+	if inputReader != nil {
+		inputReader.Close()
+		inputDone = make(chan struct{})
+		go func() { _, _ = io.WriteString(inputWriter, input); inputWriter.Close(); close(inputDone) }()
+	}
+	drained := make(chan struct{})
+	go func() { _, _ = io.Copy(out, r); close(drained) }()
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+		gitStopSession(cmd.Process.Pid, gitCancelGrace)
+		err = <-done
+	}
+	if inputDone != nil {
+		inputWriter.Close()
+		<-inputDone
+	}
+	if ctx.Err() != nil {
+		r.Close()
+		<-drained
+		return -1, true, ctx.Err()
+	}
+	select {
+	case <-drained:
+	case <-time.After(gitOutputGrace):
+		r.Close()
+		<-drained
+	case <-ctx.Done():
+		gitStopSession(cmd.Process.Pid, gitCancelGrace)
+		r.Close()
+		<-drained
+		return -1, true, ctx.Err()
+	}
+	code := cmd.ProcessState.ExitCode()
+	// A spontaneous signal has no exit code either.
+	return code, true, err
+}
+
+type gitTail struct {
+	mu        sync.Mutex
+	b         []byte
+	truncated bool
+}
+
+func (t *gitTail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	n := len(p)
+	const capacity = proto.MaxGitJobOutput + utf8.UTFMax
+	if len(t.b)+len(p) > proto.MaxGitJobOutput {
+		t.truncated = true
+	}
+	if len(p) >= capacity {
+		t.truncated = t.truncated || len(t.b)+len(p) > proto.MaxGitJobOutput
+		t.b = append(t.b[:0], p[len(p)-capacity:]...)
+		return n, nil
+	}
+	if len(t.b)+len(p) > capacity {
+		t.b = t.b[len(t.b)+len(p)-capacity:]
+	}
+	t.b = append(t.b, p...)
+	return n, nil
+}
+func (t *gitTail) result() (string, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	b := t.b
+	cut := max(0, len(b)-proto.MaxGitJobOutput)
+	if cut > 0 && !utf8.RuneStart(b[cut]) {
+		first := cut - 1
+		for first > 0 && cut-first < utf8.UTFMax && !utf8.RuneStart(b[first]) {
+			first--
+		}
+		_, n := utf8.DecodeRune(b[first:])
+		if n > 1 && first+n > cut {
+			cut = first + n
+		}
+	}
+	b = b[cut:]
+	out := strings.ToValidUTF8(string(b), "\ufffd")
+	// Replacement characters can expand invalid input; keep the encoded field
+	// within the same byte limit while preserving complete UTF-8 characters.
+	if len(out) > proto.MaxGitJobOutput {
+		t.truncated = true
+		b = []byte(out[len(out)-proto.MaxGitJobOutput:])
+		for len(b) > 0 && !utf8.RuneStart(b[0]) {
+			b = b[1:]
+		}
+		out = string(b)
+	}
+	return out, t.truncated
+}
