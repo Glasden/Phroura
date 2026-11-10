@@ -144,7 +144,7 @@ var screens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.PaletteGroupCommands(), tx.PaletteGroupSessions(), tx.PaletteHint(), tx.ShortcutSearch()}
+			return []string{tx.PaletteGroupCommands(), tx.SidebarAddProject(), tx.PaletteHint(), tx.ShortcutSearch()}
 		}},
 	{name: "main-palette-typed", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
@@ -387,16 +387,16 @@ var screens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.PreviewSlow()} }},
-	// The left column's + open (§9.13): the shown session's project, its path,
+	// The tab bar's + open (§9.13): the shown session's project, its path,
 	// and the cards.
 	{name: "sessions-new", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, false)
-			toggleNew(m, newFromSidebar)
+			toggleNew(m, newFromTabBar)
 			return m
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.NewSessionDir(), tx.NewSessionOtherDir(), tx.NewSessionRun(), tx.NewSessionShell(),
+			return []string{tx.NewSessionProject(), tx.NewSessionOtherDir(), tx.NewSessionRun(), tx.NewSessionShell(),
 				"atlas-web", "/home/dev/atlas-web", "Claude Code", "Codex"}
 		}},
 	// Closing a session asks first (§9.13).
@@ -420,15 +420,16 @@ var screens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{tx.SessionRenameTitle(), tx.SessionNameTaken(), tx.SessionRenameAction()}
 		}},
-	// No tmux on the server (§9.13): one plain shell, a line saying what
-	// that means, and no way to make another.
+	// No tmux on the server (§9.13, ADR-0032): one plain shell on top, a
+	// line saying what that means, and no way to make another; the projects
+	// below it.
 	{name: "main-notmux", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, false)
 			m.NoTmux = true
-			m.Groups = []Group{{Project: "~", Dir: "/home/dev", Sessions: []widget.Session{
+			m.Groups = []Group{{Other: true, Collapsed: true, Sessions: []widget.Session{
 				{Name: "shell", Icon: icons.SquareTerminal, State: widget.SessionShell, Status: "bash"},
-			}}}
+			}}, {Project: "atlas-web", Dir: "/home/dev/atlas-web", Pinned: true}, {Project: "atlas-api", Dir: "/home/dev/atlas-api"}}
 			m.Mounted, m.Shown = []string{"shell"}, "shell"
 			return m
 		},
@@ -448,6 +449,46 @@ var screens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{tx.SidebarHistory(3), tx.SidebarHistory(1), tx.SidebarHistoryUntitled(), tx.SessionResume(), "atlas-docs"}
 		}},
+	// The projects the user keeps (ADR-0032): one pinned, one collapsed over
+	// a session waiting, one with nothing in it yet, and Other collapsed.
+	{name: "sidebar-projects", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			projectsModel(l, m)
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SidebarProjects(), tx.GroupExpand("atlas-api"), tx.SidebarOtherCount(2), "atlas-docs"}
+		}},
+	// Other open: the sessions that started in no project's folder.
+	{name: "sidebar-other", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			projectsModel(l, m)
+			m.Groups[len(m.Groups)-1].Collapsed = false
+			return m
+		},
+		want: func(tx locales.Messages) []string { return []string{tx.SidebarOtherCount(2), "scratch"} }},
+	// The add-project popover (ADR-0032): the folders of Other's sessions,
+	// then those of recent agent conversations.
+	{name: "sidebar-add-project", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			projectsModel(l, m)
+			m.forms.project.addOpen[addFromSidebar] = true
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.ProjectsWithSessions(), tx.ProjectsRecent(), tx.ProjectsChooseFolder(), tx.ProjectsSessionCount(1)}
+		}},
+	// No project and no session yet: what the column is for.
+	{name: "sidebar-no-projects", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.Groups = nil
+			return m
+		},
+		want: func(tx locales.Messages) []string { return []string{tx.ProjectsEmptyTitle(), tx.SidebarAddProject()} }},
 	// What agents opened for no session the window could tell (§9.11.7).
 	{name: "right-unowned", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {

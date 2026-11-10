@@ -730,7 +730,7 @@ func TestListHeldKeepsRowsBack(t *testing.T) {
 	if tt.HasText("history-only") {
 		t.Fatal("a project shows while the list is held")
 	}
-	if !tt.HasText(tx.SidebarSessions()) {
+	if !tt.HasText(tx.SidebarProjects()) {
 		t.Fatalf("the column's header is gone: %q", tt.Texts())
 	}
 	m.ListHeld = false

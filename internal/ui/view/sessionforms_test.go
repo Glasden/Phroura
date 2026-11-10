@@ -10,6 +10,7 @@ import (
 
 	"phroura/internal/proto"
 	"phroura/internal/ui/locales"
+	"phroura/internal/ui/widget"
 )
 
 // formsModel is the main window, the actions it sends going to got.
@@ -123,7 +124,7 @@ func TestNewSessionPopover(t *testing.T) {
 	claude := tx.SidebarNewAgentSession("Claude Code")
 	newSession := func() {
 		t.Helper()
-		toggleNew(m, newFromSidebar)
+		toggleNew(m, newFromTabBar)
 		tt.Frame()
 		tt.Frame()
 		if !tt.HasText(tx.NewSessionRun()) || !tt.Focused(claude) {
@@ -179,7 +180,7 @@ func TestNewSessionCardKeys(t *testing.T) {
 	tx := locales.In("en")
 	var got []Action
 	tt, m := formsModel(t, &got)
-	toggleNew(m, newFromSidebar)
+	toggleNew(m, newFromTabBar)
 	tt.Frame()
 	tt.Frame()
 	card := func(name string) string { return tx.SidebarNewAgentSession(name) }
@@ -257,14 +258,15 @@ func TestNewSessionForm(t *testing.T) {
 		}
 		return values, labels
 	}
-	projects := []string{"/home/dev/atlas-web", "/home/dev/atlas-api", "/home/dev/infra", "~"}
-	if v, _ := opts(&newForm{dir: "~"}); !slices.Equal(v, projects) {
+	// The projects' folders; home only as the form's own (ADR-0032).
+	projects := []string{"/home/dev/atlas-web", "/home/dev/atlas-api", "/home/dev/infra"}
+	if v, _ := opts(&newForm{dir: "~"}); !slices.Equal(v, append(slices.Clone(projects), "~")) {
 		t.Errorf("directories %q", v)
 	}
-	// One picked goes last, by its path where a project has its name; choosing
-	// another leaves it, and one chosen twice is one choice.
+	// One picked goes after them, by its path where a project has its name;
+	// choosing another leaves it, and one chosen twice is one choice.
 	v, l := opts(&newForm{dir: "~", picked: "/srv/infra"})
-	if !slices.Equal(v, append(slices.Clone(projects), "/srv/infra")) || l[2] != "/home/dev/infra" || l[4] != "/srv/infra" {
+	if !slices.Equal(v, append(slices.Clone(projects), "/srv/infra", "~")) || l[2] != "/home/dev/infra" || l[3] != "/srv/infra" {
 		t.Errorf("picked: %q, %q", v, l)
 	}
 	if v, _ := opts(&newForm{dir: "/home/dev/infra", picked: "/home/dev/infra"}); !slices.Equal(v, projects) {
@@ -273,6 +275,17 @@ func TestNewSessionForm(t *testing.T) {
 	// A directory whose project went while the popover showed stays a choice.
 	if v, _ := opts(&newForm{dir: "/srv/gone"}); !slices.Equal(v, append(slices.Clone(projects), "/srv/gone")) {
 		t.Errorf("gone: %q", v)
+	}
+	// A project says the user's name for it; Other is no folder to start in;
+	// without a project, home is the one choice.
+	m.Groups[0].Label = "web"
+	m.Groups = append(m.Groups, Group{Other: true, Sessions: []widget.Session{{Name: "ext"}}})
+	if v, l := opts(&newForm{dir: "/home/dev/atlas-web"}); !slices.Equal(v, projects) || l[0] != "web" {
+		t.Errorf("labels: %q, %q", v, l)
+	}
+	m.Groups = m.Groups[len(m.Groups)-1:]
+	if v, _ := opts(&newForm{dir: "~"}); !slices.Equal(v, []string{"~"}) {
+		t.Errorf("no project: %q", v)
 	}
 }
 

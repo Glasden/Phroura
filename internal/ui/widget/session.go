@@ -350,6 +350,42 @@ func sessionMarker(s Session) marker {
 	return markNone
 }
 
+type groupMarkerKey struct{}
+
+// groupMarkerState is a group marker's state from frame to frame: the
+// marker it showed and since when, which the ring and the spinner start
+// from.
+type groupMarkerState struct {
+	seen  bool
+	mark  marker
+	since time.Time
+}
+
+// GroupMarker builds, for a collapsed group of the session list, the most
+// urgent of its sessions' markers (§9.2, ADR-0032), as their rows would,
+// in a box MarkerSlot wide; nothing when none has one. It reports whether
+// it built one. Build it alone in an element keyed by the group.
+func GroupMarker(c *ui.Context, ss []Session) bool {
+	best, offline := markNone, false
+	for _, s := range ss {
+		if m := sessionMarker(s); m != markNone && (best == markNone || m < best) {
+			best, offline = m, s.Offline
+		}
+	}
+	if best == markNone {
+		return false
+	}
+	t := theme.Of(c)
+	tr := t.SessionRow
+	box := ui.Box(c).Size(tr.MarkerSlot, tr.MarkerSlot).Shrink(0).Center()
+	st := ui.Local(box, groupMarkerKey{}, func() groupMarkerState { return groupMarkerState{} })
+	if !st.seen || st.mark != best {
+		st.seen, st.mark, st.since = true, best, c.Now()
+	}
+	box.Children(func() { sessionMarkerView(c, t, best, offline, st.since) })
+	return true
+}
+
 // sessionMarkerView draws marker m, from since: a dot, hollow while
 // offline, with a spreading ring for a pending request; a spinner, still
 // while offline; or the error's mark.

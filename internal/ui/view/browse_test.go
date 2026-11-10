@@ -121,7 +121,7 @@ func sheetModel(t testing.TB, l lang, now time.Time, bs ...*Browse) *Model {
 func pickerModel(t testing.TB, l lang, now time.Time) *Model {
 	m := mainModel(t, l, now, false)
 	m.forms.form = newForm{dir: "/home/dev/atlas-web"}
-	m.forms.pick = dirPick{open: true, from: newFromSidebar}
+	m.forms.pick = dirPick{open: true, from: newFromTabBar}
 	m.Picker = &DirPicker{Home: "/home/dev", Dir: "/home/dev/work", State: BrowseLoaded,
 		Dirs: []string{"billing-svc", "landing-2026", "scratch"}}
 	return m
@@ -210,7 +210,7 @@ var browseScreens = []screen{
 	{name: "browse-picked", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, false)
-			m.forms.newOpen[newFromSidebar] = true
+			m.forms.newOpen[newFromTabBar] = true
 			m.forms.form = newForm{dir: "/home/dev/work/landing-2026", picked: "/home/dev/work/landing-2026"}
 			return m
 		},
@@ -1074,7 +1074,7 @@ func openPicker(t *testing.T, tt *ui.Tester, m *Model, got *[]Action) Action {
 	pickerApp(m, got)
 	// Without the preview, whose texts the picker's would be taken for.
 	m.Right.Tabs = nil
-	toggleNew(m, newFromSidebar)
+	toggleNew(m, newFromTabBar)
 	tt.Frame()
 	tt.Frame()
 	if err := tt.Click(tx.NewSessionOtherDir()); err != nil {
@@ -1206,7 +1206,7 @@ func TestDirPicker(t *testing.T) {
 		t.Fatalf("chosen: picker %v, form %+v, actions %v", m.Picker, *f, got)
 	}
 	// The popover is back, to make the session there.
-	if !m.forms.newOpen[newFromSidebar] || !tt.HasText("/home/dev/work") {
+	if !m.forms.newOpen[newFromTabBar] || !tt.HasText("/home/dev/work") {
 		t.Fatalf("no popover: %q", tt.Texts())
 	}
 	if !tt.Focused(tx.SidebarNewAgentSession("Claude Code")) {
@@ -1244,13 +1244,13 @@ func TestDirPickerCancel(t *testing.T) {
 		tt.Frame()
 		tt.Frame()
 		f := m.forms.form
-		if m.Picker != nil || m.forms.pick.open || !m.forms.newOpen[newFromSidebar] || f.dir != "/home/dev/atlas-web" || f.picked != "" {
+		if m.Picker != nil || m.forms.pick.open || !m.forms.newOpen[newFromTabBar] || f.dir != "/home/dev/atlas-web" || f.picked != "" {
 			t.Errorf("%s: picker %v, form %+v", name, m.Picker, f)
 		}
 		if !tt.HasText(tx.NewSessionRun()) {
 			t.Errorf("%s: no popover: %q", name, tt.Texts())
 		}
-		toggleNew(m, newFromSidebar)
+		toggleNew(m, newFromTabBar)
 		tt.Frame()
 		tt.Frame()
 	}
@@ -1326,7 +1326,7 @@ func TestDirPickerPath(t *testing.T) {
 	if f := m.forms.form; f.dir != "/opt/x" || f.picked != "/opt/x" || s.open || len(got) != 0 {
 		t.Errorf("typed: form %+v, open %v, actions %v", f, s.open, got)
 	}
-	toggleNew(m, newFromSidebar)
+	toggleNew(m, newFromTabBar)
 	tt.Frame()
 	tt.Frame()
 
@@ -1356,7 +1356,7 @@ func TestDirPickerPath(t *testing.T) {
 	if f := m.forms.form; f.dir != "/srv/x" || s.open {
 		t.Errorf("no SFTP: form %+v, open %v", f, s.open)
 	}
-	toggleNew(m, newFromSidebar)
+	toggleNew(m, newFromTabBar)
 	tt.Frame()
 	tt.Frame()
 

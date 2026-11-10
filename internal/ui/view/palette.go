@@ -135,6 +135,13 @@ func paletteItems(c *ui.Context, t *theme.Tokens, m *Model) []paletteItem {
 		add(icons.ArrowRight, tx.ShortcutFocusNextPane(), en.ShortcutFocusNextPane(), ActionFocusNextPane, func() { m.FocusNextStack(1) })
 		add(icons.ArrowLeft, tx.ShortcutFocusPrevPane(), en.ShortcutFocusPrevPane(), ActionFocusPrevPane, func() { m.FocusNextStack(-1) })
 	}
+	if !m.Start {
+		// The popover hangs from the left column's +: the column shows for it.
+		add(icons.Plus, tx.SidebarAddProject(), en.SidebarAddProject(), "", func() {
+			m.Panes.LeftHidden = false
+			m.forms.project.addOpen = [addFroms]bool{addFromSidebar: true}
+		})
+	}
 	add(icons.PanelLeft, tx.ShortcutToggleLeft(), en.ShortcutToggleLeft(), ShortcutToggleLeft, func() { m.Panes.LeftHidden = !m.Panes.LeftHidden })
 	add(icons.PanelRight, tx.ShortcutToggleRight(), en.ShortcutToggleRight(), ShortcutToggleRight, func() { m.Panes.RightHidden = !m.Panes.RightHidden })
 	add(icons.Server, tx.PaletteSwitchHost(), en.PaletteSwitchHost(), "", func() { m.switcher.open = true })
@@ -156,7 +163,7 @@ func paletteItems(c *ui.Context, t *theme.Tokens, m *Model) []paletteItem {
 			items = append(items, paletteItem{
 				group: paletteSessions, id: "s" + s.Name, dot: sessionDot(t, s),
 				// Server text (§8): the project first, and clean.
-				name: textsafe.Line(g.Project, 32) + " · " + textsafe.Line(title, 48),
+				name: textsafe.Line(m.placeOf(s.Name), 32) + " · " + textsafe.Line(title, 48),
 				also: textsafe.Line(s.Name, 64),
 				run: func() {
 					m.Page = PageMain

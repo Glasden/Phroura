@@ -103,10 +103,7 @@ func openField(c *ui.Context, t *theme.Tokens, key string, n icons.Name, value *
 func openPathField(c *ui.Context, t *theme.Tokens, m *Model, st *openState) ui.Element {
 	tx := locales.In(c.Locale())
 	g := m.shownGroup()
-	project := ""
-	if g != nil {
-		project = g.Project
-	}
+	project := m.placeOf(m.Shown)
 	in := openField(c, t, "path", icons.Search, &st.path, tx.TabOpenMenu(), tx.OpenPathPlaceholder(project))
 	if st.toEnd {
 		// The input has the completed path from this build on, the build

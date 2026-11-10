@@ -160,14 +160,7 @@ func titleBar(c *ui.Context, t *theme.Tokens, m *Model) {
 // atlas-web": where the window is. It opens the host list (§2.1, §9.14).
 func hostButton(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
-	project := ""
-	for _, g := range m.Groups {
-		for _, s := range g.Sessions {
-			if s.Name == m.Shown {
-				project = g.Project
-			}
-		}
-	}
+	project := m.placeOf(m.Shown)
 	label := textsafe.Line(m.Host.Alias, 64)
 	if label == "" {
 		label = tx.ConnIdle()

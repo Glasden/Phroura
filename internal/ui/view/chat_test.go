@@ -1006,7 +1006,7 @@ func TestChatBoxDoesNotTakeTheKeyboard(t *testing.T) {
 func TestChatBoxDoesNotTakeTheKeyboardFromTheWayBack(t *testing.T) {
 	tx := locales.In("en")
 	tt, m, actions := chatRun(t, func(m *Model) { m.Chats[m.Shown].Phase = ChatGone })
-	for i := 0; i < 40 && !tt.Focused(tx.ChatBackToTerminal()); i++ {
+	for i := 0; i < 60 && !tt.Focused(tx.ChatBackToTerminal()); i++ {
 		tt.Key(0, ui.KeyTab)
 		tt.Frame()
 	}

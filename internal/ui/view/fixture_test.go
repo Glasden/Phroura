@@ -197,6 +197,29 @@ func groups(l lang, state widget.SessionState) []Group {
 	}
 }
 
+// projectsModel lays m's groups out as projects (ADR-0032): atlas-web
+// pinned, atlas-api collapsed over its waiting session, atlas-docs with
+// nothing in it yet, infra, then Other collapsed over a session with news;
+// and the folders the add-project popover offers.
+func projectsModel(l lang, m *Model) {
+	gs := m.Groups
+	gs[0].Pinned = true
+	gs[1].Collapsed = true
+	docs := Group{Project: "atlas-docs", Dir: "/home/dev/atlas-docs"}
+	other := Group{Other: true, Collapsed: true, Folders: map[string]string{"scratch": "scratch", "ph-tmp-1": "tmp"},
+		Sessions: []widget.Session{
+			{Name: "ph-tmp-1", Icon: icons.Claude, State: widget.SessionIdle, Updated: true,
+				Title: l.s("看一下磁盘占用", "Check the disk usage")},
+			{Name: "scratch", Icon: icons.SquareTerminal, State: widget.SessionShell, External: true, Status: "htop"},
+		}}
+	m.Groups = []Group{gs[0], gs[1], docs, gs[2], other}
+	m.ProjectCandidates = []ProjectCandidate{
+		{Dir: "/home/dev/scratch", Project: "scratch", Sessions: 1},
+		{Dir: "/tmp", Project: "tmp", Sessions: 1},
+		{Dir: "/home/dev/old-cli", Project: "old-cli"},
+	}
+}
+
 // searchDiff is the change Claude Code made to the search page.
 func searchDiff() *Diff {
 	return &Diff{

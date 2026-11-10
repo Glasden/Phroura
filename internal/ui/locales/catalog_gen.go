@@ -2228,22 +2228,6 @@ func (msgs Messages) TunnelLoopbackNote() string {
 	return Catalog.Format(msgs.locale, "tunnelLoopbackNote", nil)
 }
 
-// SidebarSessions says "Sessions"
-// in the language the app shows.
-//
-// Left column: heading above the sessions. A session is a tmux session on
-// the server.
-func SidebarSessions() string { return In(i18n.Locale()).SidebarSessions() }
-
-// SidebarSessions says "Sessions"
-// in the language of msgs.
-//
-// Left column: heading above the sessions. A session is a tmux session on
-// the server.
-func (msgs Messages) SidebarSessions() string {
-	return Catalog.Format(msgs.locale, "sidebarSessions", nil)
-}
-
 // SidebarNewSession says "New session"
 // in the language the app shows.
 //
@@ -2274,6 +2258,410 @@ func SidebarSettings() string { return In(i18n.Locale()).SidebarSettings() }
 // settings page.
 func (msgs Messages) SidebarSettings() string {
 	return Catalog.Format(msgs.locale, "sidebarSettings", nil)
+}
+
+// SidebarProjects says "Projects"
+// in the language the app shows.
+//
+// Left column: heading above the projects. A project is a folder on the
+// server the user added; the sessions that started in it are listed under
+// it.
+func SidebarProjects() string { return In(i18n.Locale()).SidebarProjects() }
+
+// SidebarProjects says "Projects"
+// in the language of msgs.
+//
+// Left column: heading above the projects. A project is a folder on the
+// server the user added; the sessions that started in it are listed under
+// it.
+func (msgs Messages) SidebarProjects() string {
+	return Catalog.Format(msgs.locale, "sidebarProjects", nil)
+}
+
+// SidebarAddProject says "Add project"
+// in the language the app shows.
+//
+// Left column: tooltip and accessible name of the + button, title of the
+// popover it opens, and the empty column's button. Adding a project adds a
+// folder on the server to the list; it makes no session.
+func SidebarAddProject() string { return In(i18n.Locale()).SidebarAddProject() }
+
+// SidebarAddProject says "Add project"
+// in the language of msgs.
+//
+// Left column: tooltip and accessible name of the + button, title of the
+// popover it opens, and the empty column's button. Adding a project adds a
+// folder on the server to the list; it makes no session.
+func (msgs Messages) SidebarAddProject() string {
+	return Catalog.Format(msgs.locale, "sidebarAddProject", nil)
+}
+
+// SidebarOther says "Other sessions"
+// in the language the app shows.
+//
+// Left column: the group, last, of the sessions that started in no
+// project's folder.
+func SidebarOther() string { return In(i18n.Locale()).SidebarOther() }
+
+// SidebarOther says "Other sessions"
+// in the language of msgs.
+//
+// Left column: the group, last, of the sessions that started in no
+// project's folder.
+func (msgs Messages) SidebarOther() string {
+	return Catalog.Format(msgs.locale, "sidebarOther", nil)
+}
+
+// SidebarOtherCount says "Other sessions ({count})"
+// in the language the app shows.
+//
+// Left column: the header of the group of the sessions in no project. count
+// is how many.
+func SidebarOtherCount(count int) string { return In(i18n.Locale()).SidebarOtherCount(count) }
+
+// SidebarOtherCount says "Other sessions ({count})"
+// in the language of msgs.
+//
+// Left column: the header of the group of the sessions in no project. count
+// is how many.
+func (msgs Messages) SidebarOtherCount(count int) string {
+	return Catalog.Format(msgs.locale, "sidebarOtherCount", map[string]any{"count": count})
+}
+
+// GroupCollapse says "Collapse {name}"
+// in the language the app shows.
+//
+// Left column: accessible name of a group header's name, which hides the
+// group's sessions. name is the project's, or Other sessions.
+func GroupCollapse(name string) string { return In(i18n.Locale()).GroupCollapse(name) }
+
+// GroupCollapse says "Collapse {name}"
+// in the language of msgs.
+//
+// Left column: accessible name of a group header's name, which hides the
+// group's sessions. name is the project's, or Other sessions.
+func (msgs Messages) GroupCollapse(name string) string {
+	return Catalog.Format(msgs.locale, "groupCollapse", map[string]any{"name": name})
+}
+
+// GroupExpand says "Expand {name}"
+// in the language the app shows.
+//
+// Left column: accessible name of a collapsed group header's name, which
+// shows the group's sessions again.
+func GroupExpand(name string) string { return In(i18n.Locale()).GroupExpand(name) }
+
+// GroupExpand says "Expand {name}"
+// in the language of msgs.
+//
+// Left column: accessible name of a collapsed group header's name, which
+// shows the group's sessions again.
+func (msgs Messages) GroupExpand(name string) string {
+	return Catalog.Format(msgs.locale, "groupExpand", map[string]any{"name": name})
+}
+
+// ProjectsEmptyTitle says "No projects yet"
+// in the language the app shows.
+//
+// Left column with no project and no session: the title.
+func ProjectsEmptyTitle() string { return In(i18n.Locale()).ProjectsEmptyTitle() }
+
+// ProjectsEmptyTitle says "No projects yet"
+// in the language of msgs.
+//
+// Left column with no project and no session: the title.
+func (msgs Messages) ProjectsEmptyTitle() string {
+	return Catalog.Format(msgs.locale, "projectsEmptyTitle", nil)
+}
+
+// ProjectsEmptyDesc says "Add a folder on the server. Sessions started in it go under it."
+// in the language the app shows.
+//
+// Left column with no project and no session: what projects are.
+func ProjectsEmptyDesc() string { return In(i18n.Locale()).ProjectsEmptyDesc() }
+
+// ProjectsEmptyDesc says "Add a folder on the server. Sessions started in it go under it."
+// in the language of msgs.
+//
+// Left column with no project and no session: what projects are.
+func (msgs Messages) ProjectsEmptyDesc() string {
+	return Catalog.Format(msgs.locale, "projectsEmptyDesc", nil)
+}
+
+// ProjectsAddMenu says "Add project…"
+// in the language the app shows.
+//
+// Left column's context menu, on its empty part: opens the add-project
+// popover.
+func ProjectsAddMenu() string { return In(i18n.Locale()).ProjectsAddMenu() }
+
+// ProjectsAddMenu says "Add project…"
+// in the language of msgs.
+//
+// Left column's context menu, on its empty part: opens the add-project
+// popover.
+func (msgs Messages) ProjectsAddMenu() string {
+	return Catalog.Format(msgs.locale, "projectsAddMenu", nil)
+}
+
+// ProjectsFull says "Up to {max} projects. Remove one to add another."
+// in the language the app shows.
+//
+// Add-project popover while the host has as many projects as it can.
+func ProjectsFull(max int) string { return In(i18n.Locale()).ProjectsFull(max) }
+
+// ProjectsFull says "Up to {max} projects. Remove one to add another."
+// in the language of msgs.
+//
+// Add-project popover while the host has as many projects as it can.
+func (msgs Messages) ProjectsFull(max int) string {
+	return Catalog.Format(msgs.locale, "projectsFull", map[string]any{"max": max})
+}
+
+// ProjectsWithSessions says "Folders with sessions"
+// in the language the app shows.
+//
+// Add-project popover: heading above the folders sessions started in, which
+// are in no project.
+func ProjectsWithSessions() string { return In(i18n.Locale()).ProjectsWithSessions() }
+
+// ProjectsWithSessions says "Folders with sessions"
+// in the language of msgs.
+//
+// Add-project popover: heading above the folders sessions started in, which
+// are in no project.
+func (msgs Messages) ProjectsWithSessions() string {
+	return Catalog.Format(msgs.locale, "projectsWithSessions", nil)
+}
+
+// ProjectsRecent says "Recent agent folders"
+// in the language the app shows.
+//
+// Add-project popover: heading above the folders with agent conversations
+// from the last two weeks, in no project.
+func ProjectsRecent() string { return In(i18n.Locale()).ProjectsRecent() }
+
+// ProjectsRecent says "Recent agent folders"
+// in the language of msgs.
+//
+// Add-project popover: heading above the folders with agent conversations
+// from the last two weeks, in no project.
+func (msgs Messages) ProjectsRecent() string {
+	return Catalog.Format(msgs.locale, "projectsRecent", nil)
+}
+
+// ProjectsNoCandidates says "No folders to suggest. Choose one on the server."
+// in the language the app shows.
+//
+// Add-project popover with no folder to offer.
+func ProjectsNoCandidates() string { return In(i18n.Locale()).ProjectsNoCandidates() }
+
+// ProjectsNoCandidates says "No folders to suggest. Choose one on the server."
+// in the language of msgs.
+//
+// Add-project popover with no folder to offer.
+func (msgs Messages) ProjectsNoCandidates() string {
+	return Catalog.Format(msgs.locale, "projectsNoCandidates", nil)
+}
+
+// ProjectsChooseFolder says "Choose folder…"
+// in the language the app shows.
+//
+// Add-project popover's button opening the folder picker; the folder chosen
+// becomes a project.
+func ProjectsChooseFolder() string { return In(i18n.Locale()).ProjectsChooseFolder() }
+
+// ProjectsChooseFolder says "Choose folder…"
+// in the language of msgs.
+//
+// Add-project popover's button opening the folder picker; the folder chosen
+// becomes a project.
+func (msgs Messages) ProjectsChooseFolder() string {
+	return Catalog.Format(msgs.locale, "projectsChooseFolder", nil)
+}
+
+// ProjectsAddFolder says "Add {name}"
+// in the language the app shows.
+//
+// Add-project popover: accessible name of a folder's row, a click on which
+// adds it as a project. name is the folder's.
+func ProjectsAddFolder(name string) string { return In(i18n.Locale()).ProjectsAddFolder(name) }
+
+// ProjectsAddFolder says "Add {name}"
+// in the language of msgs.
+//
+// Add-project popover: accessible name of a folder's row, a click on which
+// adds it as a project. name is the folder's.
+func (msgs Messages) ProjectsAddFolder(name string) string {
+	return Catalog.Format(msgs.locale, "projectsAddFolder", map[string]any{"name": name})
+}
+
+// ProjectsSessionCount says "{count, plural, one {# session} other {# sessions}}"
+// in the language the app shows.
+//
+// Add-project popover: how many sessions started in a folder.
+func ProjectsSessionCount(count int) string { return In(i18n.Locale()).ProjectsSessionCount(count) }
+
+// ProjectsSessionCount says "{count, plural, one {# session} other {# sessions}}"
+// in the language of msgs.
+//
+// Add-project popover: how many sessions started in a folder.
+func (msgs Messages) ProjectsSessionCount(count int) string {
+	return Catalog.Format(msgs.locale, "projectsSessionCount", map[string]any{"count": count})
+}
+
+// ProjectPin says "Pin"
+// in the language the app shows.
+//
+// Project's menu: puts the project among the pinned ones on top, which keep
+// the order the user gives them.
+func ProjectPin() string { return In(i18n.Locale()).ProjectPin() }
+
+// ProjectPin says "Pin"
+// in the language of msgs.
+//
+// Project's menu: puts the project among the pinned ones on top, which keep
+// the order the user gives them.
+func (msgs Messages) ProjectPin() string {
+	return Catalog.Format(msgs.locale, "projectPin", nil)
+}
+
+// ProjectUnpin says "Unpin"
+// in the language the app shows.
+//
+// Project's menu: takes the project out of the pinned ones; it goes to its
+// place by name.
+func ProjectUnpin() string { return In(i18n.Locale()).ProjectUnpin() }
+
+// ProjectUnpin says "Unpin"
+// in the language of msgs.
+//
+// Project's menu: takes the project out of the pinned ones; it goes to its
+// place by name.
+func (msgs Messages) ProjectUnpin() string {
+	return Catalog.Format(msgs.locale, "projectUnpin", nil)
+}
+
+// ProjectMoveUp says "Move up"
+// in the language the app shows.
+//
+// Project's menu: moves a pinned project up one place.
+func ProjectMoveUp() string { return In(i18n.Locale()).ProjectMoveUp() }
+
+// ProjectMoveUp says "Move up"
+// in the language of msgs.
+//
+// Project's menu: moves a pinned project up one place.
+func (msgs Messages) ProjectMoveUp() string {
+	return Catalog.Format(msgs.locale, "projectMoveUp", nil)
+}
+
+// ProjectMoveDown says "Move down"
+// in the language the app shows.
+//
+// Project's menu: moves a pinned project down one place.
+func ProjectMoveDown() string { return In(i18n.Locale()).ProjectMoveDown() }
+
+// ProjectMoveDown says "Move down"
+// in the language of msgs.
+//
+// Project's menu: moves a pinned project down one place.
+func (msgs Messages) ProjectMoveDown() string {
+	return Catalog.Format(msgs.locale, "projectMoveDown", nil)
+}
+
+// ProjectBrowse says "Browse files"
+// in the language the app shows.
+//
+// Project's menu: opens the project's folder in the right column's file
+// browser.
+func ProjectBrowse() string { return In(i18n.Locale()).ProjectBrowse() }
+
+// ProjectBrowse says "Browse files"
+// in the language of msgs.
+//
+// Project's menu: opens the project's folder in the right column's file
+// browser.
+func (msgs Messages) ProjectBrowse() string {
+	return Catalog.Format(msgs.locale, "projectBrowse", nil)
+}
+
+// ProjectCopyPath says "Copy path"
+// in the language the app shows.
+//
+// Project's menu: puts the project folder's path on the server on the
+// clipboard.
+func ProjectCopyPath() string { return In(i18n.Locale()).ProjectCopyPath() }
+
+// ProjectCopyPath says "Copy path"
+// in the language of msgs.
+//
+// Project's menu: puts the project folder's path on the server on the
+// clipboard.
+func (msgs Messages) ProjectCopyPath() string {
+	return Catalog.Format(msgs.locale, "projectCopyPath", nil)
+}
+
+// ProjectRemove says "Remove project"
+// in the language the app shows.
+//
+// Project's menu: takes the project out of the left column. Its sessions
+// and its folder stay as they are; the sessions go to Other sessions. Not a
+// deletion.
+func ProjectRemove() string { return In(i18n.Locale()).ProjectRemove() }
+
+// ProjectRemove says "Remove project"
+// in the language of msgs.
+//
+// Project's menu: takes the project out of the left column. Its sessions
+// and its folder stay as they are; the sessions go to Other sessions. Not a
+// deletion.
+func (msgs Messages) ProjectRemove() string {
+	return Catalog.Format(msgs.locale, "projectRemove", nil)
+}
+
+// ProjectRenameTitle says "Rename project"
+// in the language the app shows.
+//
+// Title of the dialog naming a project.
+func ProjectRenameTitle() string { return In(i18n.Locale()).ProjectRenameTitle() }
+
+// ProjectRenameTitle says "Rename project"
+// in the language of msgs.
+//
+// Title of the dialog naming a project.
+func (msgs Messages) ProjectRenameTitle() string {
+	return Catalog.Format(msgs.locale, "projectRenameTitle", nil)
+}
+
+// ProjectRenameNote says "Only the name shown on this computer changes; the folder on the server stays as it is. Leave it empty for the folder'…"
+// in the language the app shows.
+//
+// Project rename dialog: under the name field.
+func ProjectRenameNote() string { return In(i18n.Locale()).ProjectRenameNote() }
+
+// ProjectRenameNote says "Only the name shown on this computer changes; the folder on the server stays as it is. Leave it empty for the folder'…"
+// in the language of msgs.
+//
+// Project rename dialog: under the name field.
+func (msgs Messages) ProjectRenameNote() string {
+	return Catalog.Format(msgs.locale, "projectRenameNote", nil)
+}
+
+// NewSessionProject says "Project"
+// in the language the app shows.
+//
+// New-session popover: the field choosing the project the session starts
+// in, its folder on the server.
+func NewSessionProject() string { return In(i18n.Locale()).NewSessionProject() }
+
+// NewSessionProject says "Project"
+// in the language of msgs.
+//
+// New-session popover: the field choosing the project the session starts
+// in, its folder on the server.
+func (msgs Messages) NewSessionProject() string {
+	return Catalog.Format(msgs.locale, "newSessionProject", nil)
 }
 
 // SidebarHistory says "History ({count})"
@@ -2504,22 +2892,6 @@ func SessionNameTaken() string { return In(i18n.Locale()).SessionNameTaken() }
 // that name.
 func (msgs Messages) SessionNameTaken() string {
 	return Catalog.Format(msgs.locale, "sessionNameTaken", nil)
-}
-
-// NewSessionDir says "Folder"
-// in the language the app shows.
-//
-// New-session popover: the field choosing the project folder on the server
-// the session starts in.
-func NewSessionDir() string { return In(i18n.Locale()).NewSessionDir() }
-
-// NewSessionDir says "Folder"
-// in the language of msgs.
-//
-// New-session popover: the field choosing the project folder on the server
-// the session starts in.
-func (msgs Messages) NewSessionDir() string {
-	return Catalog.Format(msgs.locale, "newSessionDir", nil)
 }
 
 // NewSessionOtherDir says "Other folder…"
@@ -9779,13 +10151,15 @@ func (msgs Messages) MenuDownload() string {
 // PickerTitle says "Choose folder"
 // in the language the app shows.
 //
-// Title of the folder picker's dialog, which the new session popover opens.
+// Title of the folder picker's dialog, which the new-session and
+// add-project popovers open.
 func PickerTitle() string { return In(i18n.Locale()).PickerTitle() }
 
 // PickerTitle says "Choose folder"
 // in the language of msgs.
 //
-// Title of the folder picker's dialog, which the new session popover opens.
+// Title of the folder picker's dialog, which the new-session and
+// add-project popovers open.
 func (msgs Messages) PickerTitle() string {
 	return Catalog.Format(msgs.locale, "pickerTitle", nil)
 }

@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"path"
 	"strconv"
 	"strings"
@@ -230,8 +231,8 @@ func tilde(home, p string) string {
 // its directory's last element, made safe.
 func browseProject(m *Model, b *Browse) string {
 	for _, g := range m.Groups {
-		if g.Dir == b.Root && g.Project != "" {
-			return textsafe.Line(g.Project, 64)
+		if !g.Other && g.Dir == b.Root && g.Project != "" {
+			return textsafe.Line(cmp.Or(g.Label, g.Project), 64)
 		}
 	}
 	if b.Root == b.Home {

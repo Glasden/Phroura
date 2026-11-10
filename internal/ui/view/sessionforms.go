@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"path"
 	"strconv"
 	"strings"
@@ -33,15 +34,16 @@ type sessionForms struct {
 	newOpen, newWas [newFroms]bool
 	form            newForm
 	pick            dirPick
+	project         projectForms
 }
 
-// newFrom is a button that opens the new-session popover.
+// newFrom is a button that opens the new-session popover. The left
+// column's + adds a project (ADR-0032).
 type newFrom int
 
 const (
-	newFromSidebar newFrom = iota // the left column's +
-	newFromTabBar                 // the terminal tab bar's +
-	newFromEmpty                  // the empty island's button
+	newFromTabBar newFrom = iota // the terminal tab bar's +
+	newFromEmpty                 // the empty island's button
 	newFroms
 )
 
@@ -56,9 +58,15 @@ type newForm struct {
 // dirPick is the folder picker (§9.13) from frame to frame: a dialog the
 // popover gives way to, and comes back from as it closes.
 type dirPick struct {
-	open   bool
-	from   newFrom // the button the popover opened from
-	crumbs crumbFold
+	open bool
+	from newFrom // the button the popover opened from
+	// project: the picker chooses a folder to add as a project (ADR-0032),
+	// for the add-project popover opened from addFrom, not one to start a
+	// session in.
+	project bool
+	addFrom addFrom
+	added   bool // the folder chosen went to the projects
+	crumbs  crumbFold
 	// path is the path field, and pathFor the folder it last followed: the
 	// field shows where the picker is until the user types.
 	path, pathFor string
@@ -85,17 +93,17 @@ func askRename(m *Model, name string) {
 }
 
 // toggleNew opens the new-session popover from from, or closes it: in the
-// shown session's project.
+// shown session's project, else the first project, else at home.
 func toggleNew(m *Model, from newFrom) {
 	if m.forms.newOpen[from] {
 		m.forms.newOpen[from] = false
 		return
 	}
 	f := newForm{dir: "~"}
-	if g, ok := m.groupOf(m.Shown); ok && g.Dir != "" {
+	if g, ok := m.groupOf(m.Shown); ok && !g.Other && g.Dir != "" {
 		f.dir = g.Dir
-	} else if len(m.Groups) > 0 && m.Groups[0].Dir != "" {
-		f.dir = m.Groups[0].Dir
+	} else if ps := m.projects(); len(ps) > 0 && ps[0].Dir != "" {
+		f.dir = ps[0].Dir
 	}
 	m.forms.form = f
 	m.forms.newOpen = [newFroms]bool{}
@@ -161,6 +169,7 @@ func sessionDialogs(c *ui.Context, t *theme.Tokens, m *Model) {
 		}
 		return in
 	})
+	projectDialogs(c, t, m)
 	dirPickerDialog(c, t, m)
 }
 
@@ -194,7 +203,7 @@ func newSessionForm(c *ui.Context, t *theme.Tokens, m *Model, from newFrom) ui.E
 	text(c, tx.SidebarNewSession(), t.Type.Body, t.Color.Text).FontWeight(theme.Semibold)
 	ui.Column(c).Gap(theme.Space(1.5)).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			fieldName(c, t, tx.NewSessionDir())
+			fieldName(c, t, tx.NewSessionProject())
 			grow(c)
 			if widget.Button(c, widget.Ghost, tx.NewSessionOtherDir(), widget.Compact(), widget.Icon(icons.FolderOpen)).
 				Shrink(0).Clicked() {
@@ -202,7 +211,7 @@ func newSessionForm(c *ui.Context, t *theme.Tokens, m *Model, from newFrom) ui.E
 				c.Invalidate()
 			}
 		})
-		widget.Select(c, &f.dir, m.dirOptions(f)).Label(tx.NewSessionDir())
+		widget.Select(c, &f.dir, m.dirOptions(f)).Label(tx.NewSessionProject())
 		// A click on a card makes the session, with nothing to confirm after
 		// it: the path says where, which a project's name may not.
 		where := textsafe.MiddlePath(f.dir, 40)
@@ -338,7 +347,13 @@ func dirPickerDialog(c *ui.Context, t *theme.Tokens, m *Model) {
 	}
 	if was && !s.open {
 		m.Picker = nil
-		m.forms.newOpen[s.from] = true
+		switch {
+		case !s.project:
+			m.forms.newOpen[s.from] = true
+		case !s.added:
+			// Given up: back to the folders it was chosen among.
+			m.forms.project.addOpen[s.addFrom] = true
+		}
 		c.Invalidate()
 	}
 }
@@ -401,9 +416,15 @@ func dirPickerContent(c *ui.Context, t *theme.Tokens, m *Model, s *dirPick, p *D
 		hint(c, t, tx.NewSessionDirInvalid())
 	}
 	pick := func() {
+		s.open = false
+		if s.project {
+			s.added = true
+			m.forms.project.reveal = dir
+			m.do(Action{Kind: DoAddProject, Dir: dir})
+			return
+		}
 		f := &m.forms.form
 		f.dir, f.picked = dir, dir
-		s.open = false
 	}
 	switch {
 	case cancel.Clicked():
@@ -503,8 +524,9 @@ func pickNote(c *ui.Context, t *theme.Tokens, n icons.Name, s, action string, do
 	})
 }
 
-// dirOptions are the directories a new session can start in: the projects',
-// then the home directory, then the one chosen in the folder picker.
+// dirOptions are the folders a new session can start in (ADR-0032): the
+// projects', pinned first, or the home directory while there is none, then
+// the one chosen in the folder picker.
 func (m *Model) dirOptions(f *newForm) []widget.Option[string] {
 	type place struct{ dir, project string }
 	var places []place
@@ -517,12 +539,11 @@ func (m *Model) dirOptions(f *newForm) []widget.Option[string] {
 			places = append(places, place{dir, project})
 		}
 	}
-	home := false
-	for _, g := range m.Groups {
-		add(g.Dir, g.Project)
-		home = home || g.Dir != "" && g.Project == "~"
+	projects := m.projects()
+	for _, g := range projects {
+		add(g.Dir, cmp.Or(g.Label, g.Project))
 	}
-	if !home {
+	if len(projects) == 0 {
 		add("~", "~")
 	}
 	add(f.picked, dirProject(f.picked))
@@ -540,10 +561,11 @@ func (m *Model) dirOptions(f *newForm) []widget.Option[string] {
 	return opts
 }
 
-// project is the name of the project the form's directory is.
+// project is the name of the folder of the project the form's directory
+// is, which names the session.
 func (f *newForm) project(m *Model) string {
 	for _, g := range m.Groups {
-		if g.Dir == f.dir {
+		if !g.Other && g.Dir == f.dir {
 			return g.Project
 		}
 	}
