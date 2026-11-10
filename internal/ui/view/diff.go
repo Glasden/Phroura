@@ -110,6 +110,9 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 				diffClean(c, t, d, act, open)
 				return
 			}
+			// The commits that come in place of the changes are the
+			// latest: from their top, wherever History was left.
+			d.commitsTop, d.commitsWalk = true, -1
 		}
 		diffFiles(c, t, m, d, act, room, above)
 		diffBody(c, t, m, d, act)

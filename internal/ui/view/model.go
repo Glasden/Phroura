@@ -750,6 +750,11 @@ type Diff struct {
 	// which walk, and how many commits of it were listed.
 	commitList   ui.ListState
 	commitsAsked [2]int
+	// commitsWalk is the walk the list last showed, and commitsTop says
+	// the next one starts at its top whatever the list showed: the list
+	// was away meanwhile, for the other scope's or under the changes.
+	commitsWalk int
+	commitsTop  bool
 	// commitScope is History.All as the scope's control holds it, at an
 	// address that stays.
 	commitScope int

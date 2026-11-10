@@ -450,6 +450,80 @@ func TestGitActionsChangeTheModelAtOnce(t *testing.T) {
 	}
 }
 
+// A list read anew shows its first commit when the one before did: the
+// commits made since are above the one it kept its place by. Scrolled into
+// older commits it stays there, and the list under a clean working tree
+// starts at its top wherever History was left (§9.8; found on Windows: the
+// commit just made was out of view above "the latest commits").
+func TestHistoryReadAnewShowsTheNewCommits(t *testing.T) {
+	var d *Diff
+	tt, _, _ := run(t, func(now time.Time) *Model {
+		m := inHistory(false)(t, "en", now)
+		d = m.Right.Tabs[1].Diff
+		return m
+	})
+	// long is a line of commits: those named, newest first, over 80 older.
+	long := func(newest ...string) History {
+		var list []fixtureCommit
+		add := func(name string, ago time.Duration) {
+			if len(list) > 0 {
+				list[len(list)-1].parents = []string{name}
+			}
+			list = append(list, fixtureCommit{name: name, subject: name, ago: ago})
+		}
+		for i, name := range newest {
+			add(name, time.Duration(i+1)*time.Minute)
+		}
+		for i := range 80 {
+			add(fmt.Sprint("old", i), time.Duration(i+1)*time.Hour)
+		}
+		return fixtureHistory(tt.Now(), false, list)
+	}
+	frames := func() {
+		for range 3 {
+			tt.Frame()
+		}
+	}
+	walk := 0
+	show := func(newest ...string) {
+		walk++
+		d.History = long(newest...)
+		d.History.Walk = walk
+		frames()
+	}
+	show("first")
+	if !tt.HasText("first") {
+		t.Fatalf("the list does not start at its top: %q", tt.Texts())
+	}
+	// A commit is made: the list is read anew, one longer at its top.
+	show("made since", "first")
+	if !tt.HasText("made since") {
+		t.Fatalf("the commit made since is out of view: %q", tt.Texts())
+	}
+
+	// Among older commits the list stays where it is.
+	d.commitList.ScrollTo(60, ui.Start)
+	frames()
+	if tt.HasText("made since") || !tt.HasText("old60") {
+		t.Fatalf("the list did not scroll: %q", tt.Texts())
+	}
+	walk++
+	d.History.Walk = walk
+	frames()
+	if tt.HasText("made since") || !tt.HasText("old60") {
+		t.Fatalf("the list left its place: %q", tt.Texts())
+	}
+
+	// The changes show, then a clean tree: the latest commits.
+	d.Mode = DiffChanges
+	frames()
+	d.Files, d.Chosen = nil, -1
+	frames()
+	if !tt.HasText(locales.In("en").HistoryRecent()) || !tt.HasText("made since") {
+		t.Fatalf("a clean tree does not show the latest commits: %q", tt.Texts())
+	}
+}
+
 // The end of the list asks for older commits by itself once for a length
 // of the list: a read that fails must not be asked again frame after
 // frame. Its button asks again.

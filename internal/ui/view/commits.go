@@ -278,8 +278,22 @@ func commits(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), open
 				text(c, tx.FileLoading(), t.Type.Small, t.Color.TextMuted)
 			})
 		}
+		// The list that comes is another one.
+		d.commitsTop = true
 		return
 	}
+	// A list keeps its place by the commit at its top as its rows change,
+	// which is right while older commits are read under it and wrong when
+	// it is read anew: the commits made since come above that one, out of
+	// view, and they are the ones to see. A list that showed its first
+	// commit shows the first of the one that replaces it.
+	if first, last := d.commitList.Visible(); d.commitsWalk != h.Walk {
+		if d.commitsTop || first == 0 || last < first {
+			d.commitList.ScrollTo(0, ui.Start)
+		}
+		d.commitsWalk = h.Walk
+	}
+	d.commitsTop = false
 	g := t.Graph
 	lanes := min(max(h.Lanes, 1), g.MaxLanes)
 	n := len(h.Commits)
