@@ -998,19 +998,57 @@ func TestPlusOfAnotherStack(t *testing.T) {
 	}
 }
 
-// The branch belongs to the focus stack's session, and shows only there.
+// The branch belongs to the focus stack's session, and shows only there,
+// with how it stands to its upstream (ADR-0031).
 func TestBranchOnlyInTheFocusStack(t *testing.T) {
 	const branch = "feat/x"
-	e := stacksWindow(t, 1440, 900, columns(), func(m *Model) { m.Branch = branch })
-	if e.count(branch) != 1 || !e.holds("aa", branch) {
-		t.Fatalf("%d branches, in aa's %v", e.count(branch), e.holds("aa", branch))
+	e := stacksWindow(t, 1440, 900, columns(), func(m *Model) {
+		m.Branch, m.BranchSync = branch, GitSync{Upstream: "origin/feat/x", Ahead: 2, Behind: 1}
+	})
+	ahead, behind := e.tx.GitAhead(2, "origin/feat/x"), e.tx.GitBehind(1, "origin/feat/x")
+	for _, s := range []string{branch, ahead, behind} {
+		if e.count(s) != 1 || !e.holds("aa", s) {
+			t.Fatalf("%q: %d, in aa's %v", s, e.count(s), e.holds("aa", s))
+		}
 	}
 	if err := e.Click("term cc"); err != nil {
 		t.Fatal(err)
 	}
 	e.Frame()
-	if e.count(branch) != 1 || !e.holds("cc", branch) {
-		t.Fatalf("%d branches, in cc's %v", e.count(branch), e.holds("cc", branch))
+	for _, s := range []string{branch, ahead, behind} {
+		if e.count(s) != 1 || !e.holds("cc", s) {
+			t.Fatalf("%q: %d, in cc's %v", s, e.count(s), e.holds("cc", s))
+		}
+	}
+	// Inside a button the arrows' words are its description.
+	if r, ok := e.Find(e.tx.BranchOpenGit(branch)); !ok || r.W == 0 {
+		t.Fatal("no button of the branch")
+	}
+	if got := gitSyncWords(e.tx, e.m.BranchSync); got != ahead+" · "+behind {
+		t.Fatalf("words %q", got)
+	}
+	// It is the way to the session's Git tab.
+	var got []Action
+	e.m.Do = func(a Action) { got = append(got, a) }
+	if err := e.Click(e.tx.BranchOpenGit(branch)); err != nil {
+		t.Fatal(err)
+	}
+	e.Frame()
+	if len(got) != 1 || got[0].Kind != DoOpenChanges {
+		t.Fatalf("the branch's click: %+v", got)
+	}
+	// Level: a check; no upstream, or not known: nothing.
+	e.m.BranchSync = GitSync{Upstream: "origin/feat/x"}
+	e.Frame()
+	if e.count(e.tx.GitLevel("origin/feat/x")) != 1 || e.count(ahead) != 0 {
+		t.Fatal("level: no check")
+	}
+	for _, sync := range []GitSync{{}, {Upstream: "origin/feat/x", Ahead: -1, Behind: -1}} {
+		e.m.BranchSync = sync
+		e.Frame()
+		if e.count(e.tx.GitLevel("origin/feat/x")) != 0 || e.count(branch) != 1 {
+			t.Fatalf("%+v: shows more than the branch", sync)
+		}
 	}
 }
 

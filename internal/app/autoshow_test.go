@@ -621,6 +621,64 @@ func TestAutoChangesStatusLooks(t *testing.T) {
 	}
 }
 
+// TestTabBarBranch: the looks at the shown session's worktrees tell the tab
+// bar its branch and how that stands to its upstream (ADR-0031), also with
+// automatic showing off, which then shows and watches nothing; another
+// session shows its own, and a directory outside a repository none.
+func TestTabBarBranch(t *testing.T) {
+	f := &diffServe{result: proto.GitChangesResult{Root: "/project"}}
+	tracked := func(p, branch string, changes int, state string, ahead, behind *int) proto.GitWorktree {
+		w := worktree(p, changes, state)
+		w.Branch, w.Upstream, w.Ahead, w.Behind = branch, "origin/"+branch, ahead, behind
+		return w
+	}
+	n := func(v int) *int { return &v }
+	trees := listing("/project", tracked("/project", "main", 0, "clean", n(2), n(0)), worktree("/feat", 0, "clean"))
+	a, p, _ := autoShow(t, f, &trees)
+	if a.m.Branch != "main" || a.m.BranchSync != (view.GitSync{Upstream: "origin/main", Ahead: 2, Behind: 0}) {
+		t.Fatalf("first look: %q %+v", a.m.Branch, a.m.BranchSync)
+	}
+
+	a.m.Settings.AutoChanges = false
+	a.AfterFrame()
+	settle(t, a, p)
+	look(t, a, p, f, &trees, "one", listing("/project", tracked("/project", "main", 3, "dirty", nil, nil), worktree("/feat", 0, "clean")))
+	if a.m.Branch != "main" || a.m.BranchSync != (view.GitSync{Upstream: "origin/main", Ahead: -1, Behind: -1}) {
+		t.Fatalf("off, the upstream gone: %q %+v", a.m.Branch, a.m.BranchSync)
+	}
+	if len(a.m.Right.Tabs) != 0 || a.autos["one"].stop != nil || a.autos["one"].stopGit != nil {
+		t.Fatalf("off, a look showed or watched: %+v", a.m.Right.Tabs)
+	}
+
+	// Session two works in the other worktree; it has not looked yet.
+	a.statuses = map[string]agentStatus{"two": {state: proto.StateRunning, cwd: "/feat"}}
+	f.mu.Lock()
+	trees = listing("/feat", worktree("/project", 0, "clean"), worktree("/feat", 0, "clean"))
+	f.mu.Unlock()
+	a.m.Shown = "two"
+	a.AfterFrame()
+	if a.m.Branch != "" {
+		t.Fatalf("two before its look: %q", a.m.Branch)
+	}
+	settle(t, a, p)
+	if a.m.Branch != "b" || a.m.BranchSync != (view.GitSync{Ahead: -1, Behind: -1}) {
+		t.Fatalf("two: %q %+v", a.m.Branch, a.m.BranchSync)
+	}
+	a.m.Shown = "one"
+	a.AfterFrame()
+	if a.m.Branch != "main" {
+		t.Fatalf("back on one: %q", a.m.Branch)
+	}
+
+	f.setWorktrees(func(string) (proto.GitWorktreesResult, error) {
+		return proto.GitWorktreesResult{}, proto.Errorf(proto.CodeNotFound, "not a git repository")
+	})
+	look(t, a, p, f, &trees, "one", trees)
+	if a.m.Branch != "" || a.m.BranchSync != (view.GitSync{}) {
+		t.Fatalf("outside a repository: %q %+v", a.m.Branch, a.m.BranchSync)
+	}
+}
+
 func TestAutoChangesWatchesShownWorktree(t *testing.T) {
 	f := &diffServe{result: proto.GitChangesResult{Root: "/project"}}
 	trees := listing("/project", worktree("/project", 0, "clean"))

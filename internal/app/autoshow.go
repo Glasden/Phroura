@@ -28,6 +28,11 @@ type sessionAuto struct {
 	shown   map[string]bool   // worktree roots shown in the changes under way
 	current string            // the worktree the session works in, "" outside a repository
 	workDir string            // the directory the last look started from
+	// branch is the branch checked out in current, "" for none, and sync
+	// how it stands to its upstream: the tab bar's (ADR-0031). Looks go on
+	// for them with the setting off, nothing being shown then.
+	branch string
+	sync   view.GitSync
 
 	busy, pending               bool
 	next                        time.Time
@@ -234,7 +239,8 @@ func (a *App) renameAuto(old, name string) {
 
 // syncAutoShow runs at the end of every frame, once a.m.Right is the shown
 // session's. It may run again from within itself: openBrowseTab ends a frame
-// of its own. UI thread.
+// of its own. The looks it asks for also tell the tab bar the branch, so they
+// go on with the setting off. UI thread.
 func (a *App) syncAutoShow() {
 	name := a.m.Shown
 	for other, s := range a.autos {
@@ -245,24 +251,24 @@ func (a *App) syncAutoShow() {
 	if a.shutdown {
 		return
 	}
-	if !a.m.Settings.AutoChanges {
-		// Turned on again it starts from a new baseline, whatever shows now.
+	if on := a.m.Settings.AutoChanges; on != a.autoOn {
+		// Turned on again it starts from a new baseline, whatever shows now;
+		// turned off, nothing a look under way finds is to be shown.
 		for _, other := range a.autos {
 			other.halt()
 			other.forget()
 		}
-		a.autoSeen = ""
+		a.autoSeen, a.autoOn = "", on
 	}
 	if name == "" || name == unownedOwner {
 		a.autoSeen = ""
+		a.showBranch(nil)
 		return
 	}
 	s := a.autoFor(name)
+	a.showBranch(s)
 	a.noteChosen(s)
 	a.syncAutoBrowse(name, s)
-	if !a.m.Settings.AutoChanges {
-		return
-	}
 	dir := a.sessionWorkDir(name)
 	switch {
 	case a.autoSeen != name:
@@ -342,7 +348,7 @@ func (a *App) autoBrowse(name string, s *sessionAuto, dir string) {
 // requestAutoCheck asks for a look at the session's worktrees, at most one
 // every browseGitInterval. UI thread.
 func (a *App) requestAutoCheck(name string) {
-	if a.shutdown || !a.m.Settings.AutoChanges || name == "" || name == unownedOwner || !a.hasRow(name) {
+	if a.shutdown || name == "" || name == unownedOwner || !a.hasRow(name) {
 		return
 	}
 	s := a.autoFor(name)
@@ -400,7 +406,8 @@ func (a *App) startAutoCheck(s *sessionAuto) {
 			s.busy = false
 			if err != nil {
 				if isNotFound(err) {
-					s.current = ""
+					s.current, s.branch, s.sync = "", "", view.GitSync{}
+					a.showBranch(a.autos[a.m.Shown])
 					a.syncAutoWatch(s, c)
 				} else {
 					a.logf("worktree listing failed (%s)", codeReason(err))
@@ -420,12 +427,44 @@ func isNotFound(err error) bool {
 
 func (a *App) autoChecked(s *sessionAuto, c *connection, r proto.GitWorktreesResult) {
 	s.current = r.Current
-	for _, root := range s.take(r, a.otherWorktrees(s.name, r)) {
-		if a.m.Settings.AutoChanges {
+	s.branch, s.sync = "", view.GitSync{}
+	for _, w := range r.Worktrees {
+		if w.Path == r.Current {
+			s.branch, s.sync = w.Branch, worktreeSync(w)
+		}
+	}
+	a.showBranch(a.autos[a.m.Shown])
+	if a.m.Settings.AutoChanges {
+		for _, root := range s.take(r, a.otherWorktrees(s.name, r)) {
 			a.autoShowChanges(s, root)
 		}
 	}
 	a.syncAutoWatch(s, c)
+}
+
+// worktreeSync is how w's branch stands to its upstream, as the Git tab
+// takes it from git.changes.
+func worktreeSync(w proto.GitWorktree) view.GitSync {
+	sync := view.GitSync{Upstream: w.Upstream, Ahead: -1, Behind: -1}
+	if w.Ahead != nil && w.Behind != nil {
+		sync.Ahead, sync.Behind = max(0, *w.Ahead), max(0, *w.Behind)
+	}
+	return sync
+}
+
+// showBranch puts the branch s knows of in the tab bar, none for a nil s,
+// with one further frame when that changes it: it may come after the window
+// drew the frame. UI thread.
+func (a *App) showBranch(s *sessionAuto) {
+	branch, sync := "", view.GitSync{}
+	if s != nil {
+		branch, sync = s.branch, s.sync
+	}
+	if a.m.Branch == branch && a.m.BranchSync == sync {
+		return
+	}
+	a.m.Branch, a.m.BranchSync = branch, sync
+	a.o.Platform.Post(func() {})
 }
 
 // otherWorktrees are the worktrees of r that other sessions work in, which

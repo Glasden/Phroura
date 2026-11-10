@@ -285,6 +285,9 @@ type browseServe struct {
 	// worktrees is what git.worktrees answers, nil for a failure.
 	worktrees     atomic.Pointer[proto.GitWorktreesResult]
 	worktreeCalls atomic.Int32
+	// uncounted is a directory whose listings worktreeCalls leaves out: the
+	// session's own looks, which tell the tab bar its branch.
+	uncounted string
 }
 
 func (f *browseServe) dial(context.Context) (io.ReadWriteCloser, error) {
@@ -314,7 +317,13 @@ func (f *browseServe) dial(context.Context) (io.ReadWriteCloser, error) {
 			}
 			return f.result, f.err
 		case proto.MethodGitWorktrees:
-			f.worktreeCalls.Add(1)
+			var params proto.GitWorktreesParams
+			if err := r.Decode(&params); err != nil {
+				return nil, err
+			}
+			if f.uncounted == "" || params.Repo != f.uncounted {
+				f.worktreeCalls.Add(1)
+			}
 			if r := f.worktrees.Load(); r != nil {
 				return *r, nil
 			}
@@ -395,7 +404,7 @@ func TestBrowseOtherWorktreeFlow(t *testing.T) {
 			{Path: "/feat", Branch: "feat", Changes: count(feat), CreatedAt: "2026-10-01T00:00:00Z"},
 		}}
 	}
-	serve := &browseServe{result: proto.GitChangesResult{Root: "/repo"}}
+	serve := &browseServe{result: proto.GitChangesResult{Root: "/repo"}, uncounted: "/project"}
 	serve.worktrees.Store(worktrees("/repo", 0, 3, 1))
 	a.o.ServeDial = serve.dial
 	a.startServe(c, "/helper")

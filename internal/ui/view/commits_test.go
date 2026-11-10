@@ -95,6 +95,8 @@ func inHistory(all bool) func(t testing.TB, l lang, now time.Time) *Model {
 		m := diffModel(t, l, now)
 		d := m.Right.Tabs[1].Diff
 		d.Mode, d.Upstream, d.Ahead, d.Behind = DiffHistory, "origin/feat/search", 2, 0
+		// The tab bar tells the same of the session's branch.
+		m.BranchSync = d.GitSync
 		if all {
 			d.History = fixtureHistory(now, true, atlasCommits)
 		} else {
@@ -640,6 +642,97 @@ func TestHistoryZoom(t *testing.T) {
 	// The tab shows what the view showed.
 	if !tt.HasText(tx.CompareBackHistory()) || !tt.HasText("package.json") {
 		t.Fatalf("the tab after closing: %q", tt.Texts())
+	}
+}
+
+// In the full-window history the arrows go from commit to commit, the
+// focus on the close button or on a row, and the list follows; the
+// changes' list of files keeps its own (§9.8).
+func TestHistoryZoomArrows(t *testing.T) {
+	var got []Action
+	tt, m, _ := run(t, func(now time.Time) *Model {
+		m := inHistory(true)(t, "en", now)
+		m.ZoomHistory("diff-atlas")
+		return m
+	})
+	d := m.Right.Tabs[1].Diff
+	// The app opens what is asked for, as it would.
+	m.Do = func(a Action) {
+		got = append(got, a)
+		if a.Kind != DoHistoryOpen {
+			return
+		}
+		for i := range d.History.Commits {
+			if c := d.History.Commits[i]; c.Hash == a.Name {
+				d.Compare = &DiffCompare{Head: c.Hash, Commit: &c}
+				d.Files = []DiffFile{{Status: 'M', Path: "a.go", Added: 1}, {Status: 'M', Path: "b.go", Added: 1}}
+				d.Chosen = 0
+			}
+		}
+	}
+	tx := locales.In("en")
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused(tx.HistoryZoomClose()) {
+		t.Fatal("not open with the focus")
+	}
+	opened := func(want ...string) {
+		t.Helper()
+		var names []string
+		for _, a := range got {
+			names = append(names, a.Name)
+		}
+		if !slices.Equal(names, want) {
+			t.Fatalf("opened %v, want %v", names, want)
+		}
+		got = nil
+	}
+	key := func(k ui.Key) {
+		tt.Key(0, k)
+		tt.Frame()
+		tt.Frame()
+	}
+	// None chosen: Down takes the first; Up at the first stays.
+	key(ui.KeyDown)
+	opened(fixtureHash("c0"))
+	key(ui.KeyDown)
+	key(ui.KeyDown)
+	opened(fixtureHash("c1"), fixtureHash("c2"))
+	key(ui.KeyUp)
+	opened(fixtureHash("c1"))
+	key(ui.KeyUp)
+	key(ui.KeyUp)
+	opened(fixtureHash("c0"))
+
+	// From a row clicked, on to the last read, which comes into view.
+	last := len(d.History.Commits) - 1
+	if err := tt.Click(d.History.Commits[last-1].Subject); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	opened(d.History.Commits[last-1].Hash)
+	key(ui.KeyDown)
+	opened(d.History.Commits[last].Hash)
+	if !tt.HasText(d.History.Commits[last].Subject) {
+		t.Fatal("the last commit is not in view")
+	}
+	key(ui.KeyDown)
+	opened()
+	if m.ZoomedHistory() == "" {
+		t.Fatal("the view closed")
+	}
+
+	// In the list of files they are its own.
+	if err := tt.Click("a.go"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	got = nil
+	key(ui.KeyDown)
+	for _, a := range got {
+		if a.Kind == DoHistoryOpen {
+			t.Fatalf("Down in the files opened a commit: %+v", got)
+		}
 	}
 }
 

@@ -229,6 +229,7 @@ type App struct {
 	notifications                map[string]notificationGroup
 	autos                        map[string]*sessionAuto // UI thread: automatic showing, by session (ADR-0014)
 	autoSeen                     string                  // UI thread: the session last looked at for being shown
+	autoOn                       bool                    // UI thread: the setting for automatic showing as last seen
 	browseTreeSeen               bool                    // UI thread: the tree setting applied to browsers
 	browseSeen                   *browseTab              // UI thread: the file browser the window last showed
 	// inAppNotices are the merge groups of agents' notifications shown in

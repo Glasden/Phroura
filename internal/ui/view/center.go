@@ -448,13 +448,14 @@ func stackStrip(c *ui.Context, t *theme.Tokens, m *Model, s stackPane) {
 		grow(c)
 		if s.focus && m.Branch != "" {
 			branch := textsafe.Line(m.Branch, 48)
+			need := m.textWidth(t, branch, t.Type.Small) + t.Icon.Small + theme.Space(5)
+			if m.BranchSync.Known() {
+				need += theme.Space(1) + m.gitSyncWidth(t, m.BranchSync)
+			}
 			// Beside other stacks the tabs need the room first: what they
 			// show must not depend on where the focus is.
-			if !s.many || m.textWidth(t, branch, t.Type.Small)+t.Icon.Small+theme.Space(2) <= left {
-				ui.Row(c).Gap(theme.Space(1)).AlignItems(ui.Center).Shrink(0).Children(func() {
-					icon(c, icons.GitBranch, t.Icon.Small, t.Color.TextMuted)
-					text(c, branch, t.Type.Small, t.Color.TextMuted)
-				})
+			if !s.many || need <= left {
+				branchButton(c, t, m, branch)
 			}
 		}
 		if s.view != panes.ViewOverview && m.chatEntry(s.active) {
@@ -571,6 +572,38 @@ const maxTabWidths = 256
 
 // textWidth is how wide text is in the interface's font, kept: tabs are measured
 // in every frame, and shaping them is not free.
+// branchButton is the focus stack's branch at the tab bar's end, with how
+// it stands to its upstream: the way to the session's Git tab (§9.8), as the
+// palette's Show changes. Quiet as the text it was until the pointer comes.
+func branchButton(c *ui.Context, t *theme.Tokens, m *Model, branch string) {
+	tx := locales.In(c.Locale())
+	b := ui.ButtonBase(c.Key("branch")).Height(t.Chip.Height).Shrink(0).Padding(0, theme.Space(1.5)).Gap(theme.Space(1)).
+		AlignItems(ui.Center).Radius(t.Chip.Radius).Label(tx.BranchOpenGit(branch)).Tooltip(tx.BranchOpenGitTip())
+	// The arrows' words: a button's name is all assistive technology hears
+	// of what it holds.
+	if words := gitSyncWords(tx, m.BranchSync); words != "" {
+		b.Description(words)
+	}
+	fg := t.Color.TextMuted
+	if b.Hovered() {
+		b.Background(t.Color.StateHover)
+		fg = t.Color.TextSecondary
+	}
+	b.Children(func() {
+		icon(c, icons.GitBranch, t.Icon.Small, fg)
+		text(c, branch, t.Type.Small, fg)
+		// Its own row: the Git tab's spacing, the arrows apart.
+		if m.BranchSync.Known() {
+			ui.Row(c).Gap(theme.Space(1)).Margin(0, 0, 0, theme.Space(1)).AlignItems(ui.Center).Shrink(0).Children(func() {
+				gitSync(c, t, m.BranchSync)
+			})
+		}
+	})
+	if b.Clicked() {
+		m.do(Action{Kind: DoOpenChanges})
+	}
+}
+
 func (m *Model) textWidth(t *theme.Tokens, text string, style theme.TextStyle) float32 {
 	k := tabWidthKey{text, t.Font.UI, style.Size, style.Weight}
 	if w, ok := m.tabWidths[k]; ok {

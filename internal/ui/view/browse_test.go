@@ -743,6 +743,7 @@ func TestBrowseHeader(t *testing.T) {
 		{tx.BrowseTermDir(), Action{Kind: DoBrowseTermDir, Tab: browseTab}},
 		{tx.BrowseRefresh(), Action{Kind: DoBrowseRefresh, Tab: browseTab}},
 		{tx.BrowseShowChanges(), Action{Kind: DoBrowseChanges, Tab: browseTab}},
+		{tx.BrowseOpenGit(), Action{Kind: DoBrowseChanges, Tab: browseTab}},
 		{tx.BrowseHome(), Action{Kind: DoBrowseGo, Tab: browseTab, Path: "/home/dev"}},
 		{"atlas-web", Action{Kind: DoBrowseGo, Tab: browseTab, Path: "/home/dev/atlas-web"}},
 		{"routes", Action{Kind: DoBrowseGo, Tab: browseTab, Path: "/home/dev/atlas-web/src/routes"}},
@@ -762,6 +763,27 @@ func TestBrowseHeader(t *testing.T) {
 	tt.Frame()
 	if len(got) != 0 {
 		t.Errorf("the last crumb sent %v", got)
+	}
+}
+
+// The header's way to Git is there while the folder is in a repository,
+// whatever it changed, and not outside one.
+func TestBrowseHeaderGitOnlyInARepository(t *testing.T) {
+	tx := locales.In("en")
+	var got []Action
+	b := searchBrowse(time.Now())
+	b.Git = &BrowseGit{}
+	tt, _ := browseRun(t, b, &got)
+	if _, ok := tt.Find(tx.BrowseOpenGit()); !ok {
+		t.Fatal("no way to Git over a clean repository")
+	}
+	b.Git = nil
+	tt.Frame()
+	if _, ok := tt.Find(tx.BrowseOpenGit()); ok {
+		t.Fatal("a way to Git outside a repository")
+	}
+	if _, ok := tt.Find(tx.BrowseRefresh()); !ok {
+		t.Fatal("the header lost its other buttons")
 	}
 }
 

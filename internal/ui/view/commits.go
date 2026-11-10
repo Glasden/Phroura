@@ -53,7 +53,7 @@ func gitHead(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), setW
 			icon(c, icons.GitBranch, t.Icon.Small, t.Color.TextMuted)
 			mono(c, t, textsafe.Line(d.Branch, 48), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
 		}
-		gitSync(c, t, d)
+		gitSync(c, t, d.GitSync)
 		gitOperation(c, t, d.Operation)
 		grow(c)
 		mode := d.Mode
@@ -68,8 +68,8 @@ func gitHead(c *ui.Context, t *theme.Tokens, d *Diff, act func(ActionKind), setW
 // the commits only it has, those only the upstream has, or a check mark
 // while they are level. Nothing while there is no upstream or it is not
 // known.
-func gitSync(c *ui.Context, t *theme.Tokens, d *Diff) {
-	if d.Upstream == "" || d.Ahead < 0 || d.Behind < 0 {
+func gitSync(c *ui.Context, t *theme.Tokens, d GitSync) {
+	if !d.Known() {
 		return
 	}
 	tx := locales.In(c.Locale())
@@ -91,6 +91,49 @@ func gitSync(c *ui.Context, t *theme.Tokens, d *Diff) {
 	}
 	count(d.Ahead, icons.ArrowUp, tx.GitAhead(d.Ahead, up))
 	count(d.Behind, icons.ArrowDown, tx.GitBehind(d.Behind, up))
+}
+
+// gitSyncWords says in words what gitSync draws, "" for nothing.
+func gitSyncWords(tx locales.Messages, d GitSync) string {
+	if !d.Known() {
+		return ""
+	}
+	up := textsafe.Line(d.Upstream, 64)
+	if d.Ahead == 0 && d.Behind == 0 {
+		return tx.GitLevel(up)
+	}
+	var words []string
+	if d.Ahead > 0 {
+		words = append(words, tx.GitAhead(d.Ahead, up))
+	}
+	if d.Behind > 0 {
+		words = append(words, tx.GitBehind(d.Behind, up))
+	}
+	return strings.Join(words, " · ")
+}
+
+// gitSyncWidth is about how wide gitSync draws d in a row of gap
+// Space(1): it decides whether there is room, not where things go.
+func (m *Model) gitSyncWidth(t *theme.Tokens, d GitSync) float32 {
+	if d.Ahead == 0 && d.Behind == 0 {
+		return t.Icon.Small
+	}
+	w := float32(0)
+	for _, n := range []int{d.Ahead, d.Behind} {
+		if n > 0 {
+			if w > 0 {
+				w += theme.Space(1)
+			}
+			w += t.Icon.Small + m.textWidth(t, strconv.Itoa(n), t.Type.Caption)
+		}
+	}
+	return w
+}
+
+// Known reports whether there is an upstream and how the branch stands
+// to it is known: whether gitSync shows anything.
+func (d GitSync) Known() bool {
+	return d.Upstream != "" && d.Ahead >= 0 && d.Behind >= 0
 }
 
 // gitOperation is the chip of what the working tree is in the middle of:

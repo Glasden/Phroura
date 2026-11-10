@@ -108,6 +108,13 @@ func browseHeader(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse
 		if widget.IconButton(c, icons.RotateCw, tx.BrowseRefresh(), widget.Compact()).Shrink(0).Clicked() {
 			m.do(Action{Kind: DoBrowseRefresh, Tab: id})
 		}
+		// In a row of its own, always there: what follows keeps its identity
+		// as the folder comes in and out of a repository.
+		ui.Row(c).Shrink(0).Children(func() {
+			if b.Git != nil && widget.IconButton(c, icons.GitCompare, tx.BrowseOpenGit(), widget.Compact()).Shrink(0).Clicked() {
+				m.do(Action{Kind: DoBrowseChanges, Tab: id})
+			}
+		})
 		treeToggle(c, t, &m.Settings.BrowseTree)
 		more := widget.IconButton(c, icons.Ellipsis, tx.BrowseMore(), widget.Compact()).Shrink(0)
 		if st.more {

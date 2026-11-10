@@ -191,8 +191,10 @@ type Model struct {
 	autoCollapsed bool
 	keptShape     string
 	// Branch is the git branch of the shown session's directory, "" for
-	// none.
-	Branch string
+	// none, and BranchSync how it stands to its upstream: the focus stack's
+	// tab bar shows them (ADR-0031).
+	Branch     string
+	BranchSync GitSync
 	// Terminal builds session's terminal into slot, which is
 	// laid out, and returns the element that takes the keys: it is called
 	// once per stack, each with the member the stack shows. The terminal
@@ -731,11 +733,8 @@ type Diff struct {
 	// place of the working tree's: a commit opened from History, or what
 	// an agent's diff.open compared. Base, Staged and Filter wait behind it.
 	Compare *DiffCompare
-	// Upstream is the branch's upstream, as "origin/main", "" for none.
-	// Ahead and Behind count the commits only HEAD and only it have; both
-	// are negative while they are not known (the upstream's ref is gone).
-	Upstream      string
-	Ahead, Behind int
+	// GitSync is how the branch stands to its upstream.
+	GitSync
 	// Operation is what the working tree is in the middle of, one of
 	// proto's GitOp names, "" for nothing.
 	Operation string
@@ -769,6 +768,16 @@ type DiffRefs struct {
 	// "" while it is not known.
 	Default  string
 	Branches []DiffBranch
+}
+
+// GitSync is how a branch stands to its upstream as of the last fetch
+// (§9.8, ADR-0031). Upstream is the upstream, as "origin/main", "" for none.
+// Ahead and Behind count the commits only the branch and only the upstream
+// have; both are negative while they are not known (the upstream's ref is
+// gone).
+type GitSync struct {
+	Upstream      string
+	Ahead, Behind int
 }
 
 // DiffBranch is a branch of DiffRefs, Remote a remote-tracking one. Time

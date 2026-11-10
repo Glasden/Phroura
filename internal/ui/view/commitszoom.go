@@ -1,6 +1,8 @@
 package view
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/textsafe"
@@ -82,6 +84,14 @@ func historyZoom(c *ui.Context, t *theme.Tokens, m *Model) {
 			Label(locales.In(c.Locale()).GitModeHistory())
 		width := panel.Bounds().W
 		panel.Children(func() { closer = historyZoomBody(c, t, m, d, width) })
+		// What the focus leaves of them, wherever it is: the changes' text
+		// and their list of files keep theirs.
+		switch {
+		case backdrop.OverlayShortcut(0, ui.KeyDown):
+			historyStep(m, d, st.tab, 1)
+		case backdrop.OverlayShortcut(0, ui.KeyUp):
+			historyStep(m, d, st.tab, -1)
+		}
 	})
 	if opening && st.open && closer.Valid() {
 		// After DialogBase noted the focus it came with, to give it back
@@ -89,6 +99,27 @@ func historyZoom(c *ui.Context, t *theme.Tokens, m *Model) {
 		closer.Focus()
 	}
 	st.wasOpen = st.open
+}
+
+// historyStep opens the commit by rows after the one whose changes show
+// in the full-window history (§9.8), the first while none does, and brings
+// it into view. Past either end of the commits read it does nothing: the
+// list's end reads older ones as it comes into view.
+func historyStep(m *Model, d *Diff, id string, by int) {
+	commits := d.History.Commits
+	at := -1
+	if d.Compare != nil {
+		at = slices.IndexFunc(commits, func(c Commit) bool { return c.Hash == d.Compare.Head })
+	}
+	next := at + by
+	if at < 0 {
+		next = 0
+	}
+	if next < 0 || next >= len(commits) {
+		return
+	}
+	d.commitList.ScrollIntoView(next)
+	m.do(Action{Kind: DoHistoryOpen, Tab: id, Name: commits[next].Hash})
 }
 
 // historyZoomBody builds the full-window history's content in a panel
@@ -106,7 +137,7 @@ func historyZoomBody(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, width fl
 			icon(c, icons.GitBranch, t.Icon.Small, t.Color.TextMuted)
 			mono(c, t, textsafe.Line(d.Branch, 48), t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
 		}
-		gitSync(c, t, d)
+		gitSync(c, t, d.GitSync)
 		gitOperation(c, t, d.Operation)
 		ui.Box(c).Width(theme.Space(2)).Shrink(0)
 		historyScope(c, t, d, act)

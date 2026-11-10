@@ -2630,18 +2630,20 @@ func (msgs Messages) EmptyNoTabTitle() string {
 	return Catalog.Format(msgs.locale, "emptyNoTabTitle", nil)
 }
 
-// TabDiffTitle says "Changes · {repo}"
+// TabDiffTitle says "Git · {repo}"
 // in the language the app shows.
 //
-// Title of a right pane tab showing a repository's git changes. repo is the
-// repository's name.
+// Title of a right pane tab showing a worktree's git changes and history
+// (the Git tab). Git is the tool's name, not translated. repo is the
+// worktree's folder name.
 func TabDiffTitle(repo string) string { return In(i18n.Locale()).TabDiffTitle(repo) }
 
-// TabDiffTitle says "Changes · {repo}"
+// TabDiffTitle says "Git · {repo}"
 // in the language of msgs.
 //
-// Title of a right pane tab showing a repository's git changes. repo is the
-// repository's name.
+// Title of a right pane tab showing a worktree's git changes and history
+// (the Git tab). Git is the tool's name, not translated. repo is the
+// worktree's folder name.
 func (msgs Messages) TabDiffTitle(repo string) string {
 	return Catalog.Format(msgs.locale, "tabDiffTitle", map[string]any{"repo": repo})
 }
@@ -9212,6 +9214,56 @@ func BrowseHome() string { return In(i18n.Locale()).BrowseHome() }
 // Accessible name of the ~ crumb at the start of the file browser's path.
 func (msgs Messages) BrowseHome() string {
 	return Catalog.Format(msgs.locale, "browseHome", nil)
+}
+
+// BranchOpenGit says "Open Git · {branch}"
+// in the language the app shows.
+//
+// Center column's tab bar: name of the button showing the session's git
+// branch, which opens the session's Git tab. Git is the tool's name, not
+// translated.
+func BranchOpenGit(branch string) string { return In(i18n.Locale()).BranchOpenGit(branch) }
+
+// BranchOpenGit says "Open Git · {branch}"
+// in the language of msgs.
+//
+// Center column's tab bar: name of the button showing the session's git
+// branch, which opens the session's Git tab. Git is the tool's name, not
+// translated.
+func (msgs Messages) BranchOpenGit(branch string) string {
+	return Catalog.Format(msgs.locale, "branchOpenGit", map[string]any{"branch": branch})
+}
+
+// BranchOpenGitTip says "Open Git"
+// in the language the app shows.
+//
+// Center column's tab bar: tooltip of the button showing the session's git
+// branch.
+func BranchOpenGitTip() string { return In(i18n.Locale()).BranchOpenGitTip() }
+
+// BranchOpenGitTip says "Open Git"
+// in the language of msgs.
+//
+// Center column's tab bar: tooltip of the button showing the session's git
+// branch.
+func (msgs Messages) BranchOpenGitTip() string {
+	return Catalog.Format(msgs.locale, "branchOpenGitTip", nil)
+}
+
+// BrowseOpenGit says "Open Git"
+// in the language the app shows.
+//
+// File browser header: icon button opening the Git tab of the repository
+// the folder is in. Git is the tool's name, not translated.
+func BrowseOpenGit() string { return In(i18n.Locale()).BrowseOpenGit() }
+
+// BrowseOpenGit says "Open Git"
+// in the language of msgs.
+//
+// File browser header: icon button opening the Git tab of the repository
+// the folder is in. Git is the tool's name, not translated.
+func (msgs Messages) BrowseOpenGit() string {
+	return Catalog.Format(msgs.locale, "browseOpenGit", nil)
 }
 
 // BrowseTermDir says "Go to the terminal's folder"
