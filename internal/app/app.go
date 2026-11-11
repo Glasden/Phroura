@@ -146,6 +146,8 @@ type Options struct {
 	// BrowserPort is WebView2's DevTools port on loopback, 0 when it was
 	// started without one: browser control (ADR-0035) works only with it.
 	BrowserPort int
+	// Updates is the dev channel (ADR-0036); nil in builds without it.
+	Updates Updates
 	// Keys keeps the private keys unlocked with a passphrase, for the
 	// window's life: reconnecting and other hosts do not ask again.
 	Keys *sshx.KeyCache
@@ -225,6 +227,7 @@ type App struct {
 	nextRightTab                 uint64
 	title                        string                             // UI thread: the window's, as last set
 	after                        func(time.Duration, func()) func() // UI thread; injected by unit tests
+	update                       updateState                        // UI thread; the dev channel (ADR-0036)
 	probe                        func(context.Context, string) (int, bool)
 	tmux                         *proto.TmuxSnapshot         // UI thread: channel B's last, nil before any
 	serverHome                   string                      // UI thread: from channel B's hello
@@ -355,6 +358,9 @@ func New(o Options) *App {
 	a.setupMemoryReady = !o.SetupMemoryPending
 	a.resetSetup(nil)
 	a.m.Host = view.Host{Alias: o.Host, State: view.ConnConnecting}
+	if o.Updates != nil {
+		a.m.Update.State = view.UpdateUnknown
+	}
 	a.m.Do, a.m.Terminal = a.do, a.buildTerminal
 	a.m.ShowLinkToasts = a.showLinkToasts
 	if o.Session != "" {
@@ -787,6 +793,10 @@ func (a *App) do(action view.Action) {
 		if c := a.current; c != nil {
 			a.deployHelper(c)
 		}
+	case view.DoCheckUpdate:
+		a.checkUpdate()
+	case view.DoInstallUpdate:
+		a.installUpdate()
 	case view.DoOpenSession:
 		a.openSession(action.Session)
 		// The user asked to see it, as a notification clicked does too (ADR-0017).

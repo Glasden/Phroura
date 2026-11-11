@@ -85,6 +85,7 @@ func (a *App) deployHelper(c *connection) bool {
 				}
 				c.helperChecked = true
 				a.runRestore(c)
+				a.updateConnected(c)
 			}
 		})
 	})

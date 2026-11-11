@@ -145,9 +145,11 @@ type Model struct {
 	pinch                float32
 	pinchAt              time.Time
 
-	Page  Page
-	Host  Host
-	Panes widget.Panes
+	Page Page
+	Host Host
+	// Update is the dev channel's (ADR-0036); UpdateOff in other builds.
+	Update Update
+	Panes  widget.Panes
 
 	// Start shows the start page in the terminal island in place of the
 	// tabs (§9.14, §9.15): until the window's connection first comes up,
@@ -1800,6 +1802,11 @@ const (
 	// DoRedeployHelper checks the server's helper again and deploys this
 	// build's where it differs (protocol §3).
 	DoRedeployHelper
+	// DoCheckUpdate asks the server for a newer build of the dev channel
+	// (ADR-0036); DoInstallUpdate installs the one Update offers and
+	// starts it. Only the user's click sends the latter.
+	DoCheckUpdate
+	DoInstallUpdate
 	// The right island's tabs; the view has already taken a closed tab
 	// away.
 	DoCloseTab

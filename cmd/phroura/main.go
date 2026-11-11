@@ -94,6 +94,7 @@ func main() {
 	p := &platform{}
 	o.Platform = p
 	o.Logf = log.Printf
+	o.Updates = newDevUpdates()
 	statePath := ""
 	var settings app.SettingsStore
 	settingsFile := ""

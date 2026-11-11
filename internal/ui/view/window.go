@@ -275,6 +275,7 @@ func statusBar(c *ui.Context, t *theme.Tokens, m *Model) {
 			compactBar(c, t, m)
 		}
 		grow(c)
+		statusUpdate(c, t, m)
 		if m.Helper.State == HelperReady && m.Helper.Version != "" {
 			mono(c, t, "helper "+textsafe.Line(m.Helper.Version, 32), t.Type.Caption, t.Color.TextMuted).Shrink(0)
 		}

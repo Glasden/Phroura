@@ -126,6 +126,28 @@ var settingsScreens = []screen{
 			return []string{"Phroura", "0.1.0-dev", tx.AboutProtocol(), tx.AboutHelperReady(), "linux/arm64",
 				tx.AboutRedeploy(), tx.AboutLicenses()}
 		}},
+	// The dev channel (ADR-0036): a newer build on the server, its notes,
+	// and the button installing it.
+	{name: "settings-about-update", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := settingsGroupModel(t, l, now, setAbout)
+			m.Settings.Version = "0.1.0-main.498+fada49c"
+			m.Update = Update{State: UpdateAvailable, Version: "0.1.0-main.512",
+				Notes: "- 终端：开发通道的更新入口 (3c1d2e4)\n- helper：skill 里指明 agent-browser 命令参考的读法 (fada49c)\n- 文档：浏览器控制的真机试用 (ca2912f)"}
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.UpdateTitle(), tx.UpdateAvailable("0.1.0-main.512"), tx.UpdateInstall()}
+		}},
+	{name: "update-status", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.Update = Update{State: UpdateAvailable, Version: "0.1.0-main.512"}
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.UpdateStatusAvailable("0.1.0-main.512")}
+		}},
 	{name: "close-confirm", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, false)

@@ -43,6 +43,9 @@ func aboutSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 			settingsItem(c, t, true, tx.AboutTerminal(), tx.AboutTerminalNote(), func() {
 				mono(c, t, s.Version, t.Type.Label, t.Color.TextSecondary)
 			})
+			if m.Update.State != UpdateOff {
+				updateItem(c, t, m)
+			}
 			settingsItem(c, t, false, tx.AboutProtocol(), tx.AboutProtocolNote(), func() {
 				mono(c, t, strconv.Itoa(s.Protocol), t.Type.Label, t.Color.TextSecondary)
 			})

@@ -11518,6 +11518,238 @@ func (msgs Messages) AboutProtocolNote() string {
 	return Catalog.Format(msgs.locale, "aboutProtocolNote", nil)
 }
 
+// UpdateTitle says "Updates"
+// in the language the app shows.
+//
+// Settings, About: the dev channel's row (ADR-0036).
+func UpdateTitle() string { return In(i18n.Locale()).UpdateTitle() }
+
+// UpdateTitle says "Updates"
+// in the language of msgs.
+//
+// Settings, About: the dev channel's row (ADR-0036).
+func (msgs Messages) UpdateTitle() string {
+	return Catalog.Format(msgs.locale, "updateTitle", nil)
+}
+
+// UpdateUnknown says "Checked once connected."
+// in the language the app shows.
+//
+// Settings, About: the dev channel while offline.
+func UpdateUnknown() string { return In(i18n.Locale()).UpdateUnknown() }
+
+// UpdateUnknown says "Checked once connected."
+// in the language of msgs.
+//
+// Settings, About: the dev channel while offline.
+func (msgs Messages) UpdateUnknown() string {
+	return Catalog.Format(msgs.locale, "updateUnknown", nil)
+}
+
+// UpdateNotChecked says "Not checked yet."
+// in the language the app shows.
+//
+// Settings, About: connected, before the first check.
+func UpdateNotChecked() string { return In(i18n.Locale()).UpdateNotChecked() }
+
+// UpdateNotChecked says "Not checked yet."
+// in the language of msgs.
+//
+// Settings, About: connected, before the first check.
+func (msgs Messages) UpdateNotChecked() string {
+	return Catalog.Format(msgs.locale, "updateNotChecked", nil)
+}
+
+// UpdateChecking says "Checking the server…"
+// in the language the app shows.
+//
+// Settings, About: while checking for a newer build.
+func UpdateChecking() string { return In(i18n.Locale()).UpdateChecking() }
+
+// UpdateChecking says "Checking the server…"
+// in the language of msgs.
+//
+// Settings, About: while checking for a newer build.
+func (msgs Messages) UpdateChecking() string {
+	return Catalog.Format(msgs.locale, "updateChecking", nil)
+}
+
+// UpdateCurrent says "This is the newest build on the server."
+// in the language the app shows.
+//
+// Settings, About: no newer build.
+func UpdateCurrent() string { return In(i18n.Locale()).UpdateCurrent() }
+
+// UpdateCurrent says "This is the newest build on the server."
+// in the language of msgs.
+//
+// Settings, About: no newer build.
+func (msgs Messages) UpdateCurrent() string {
+	return Catalog.Format(msgs.locale, "updateCurrent", nil)
+}
+
+// UpdateUnpublished says "Nothing published on this server yet (scripts/publish-dev.sh)."
+// in the language the app shows.
+//
+// Settings, About: the server never had a build.
+func UpdateUnpublished() string { return In(i18n.Locale()).UpdateUnpublished() }
+
+// UpdateUnpublished says "Nothing published on this server yet (scripts/publish-dev.sh)."
+// in the language of msgs.
+//
+// Settings, About: the server never had a build.
+func (msgs Messages) UpdateUnpublished() string {
+	return Catalog.Format(msgs.locale, "updateUnpublished", nil)
+}
+
+// UpdateCheckFailed says "Couldn't check the server."
+// in the language the app shows.
+//
+// Settings, About: the check failed.
+func UpdateCheckFailed() string { return In(i18n.Locale()).UpdateCheckFailed() }
+
+// UpdateCheckFailed says "Couldn't check the server."
+// in the language of msgs.
+//
+// Settings, About: the check failed.
+func (msgs Messages) UpdateCheckFailed() string {
+	return Catalog.Format(msgs.locale, "updateCheckFailed", nil)
+}
+
+// UpdateAvailable says "{version} is ready to install. Sessions keep running on the server."
+// in the language the app shows.
+//
+// Settings, About: a newer build is offered.
+func UpdateAvailable(version string) string { return In(i18n.Locale()).UpdateAvailable(version) }
+
+// UpdateAvailable says "{version} is ready to install. Sessions keep running on the server."
+// in the language of msgs.
+//
+// Settings, About: a newer build is offered.
+func (msgs Messages) UpdateAvailable(version string) string {
+	return Catalog.Format(msgs.locale, "updateAvailable", map[string]any{"version": version})
+}
+
+// UpdateInstalling says "Downloading and verifying {version}, {percent}%"
+// in the language the app shows.
+//
+// Settings, About: while installing.
+func UpdateInstalling(version string, percent int) string {
+	return In(i18n.Locale()).UpdateInstalling(version, percent)
+}
+
+// UpdateInstalling says "Downloading and verifying {version}, {percent}%"
+// in the language of msgs.
+//
+// Settings, About: while installing.
+func (msgs Messages) UpdateInstalling(version string, percent int) string {
+	return Catalog.Format(msgs.locale, "updateInstalling", map[string]any{"version": version, "percent": percent})
+}
+
+// UpdateInstallFailed says "Couldn't install {version}. This build is unchanged."
+// in the language the app shows.
+//
+// Settings, About: installing failed.
+func UpdateInstallFailed(version string) string {
+	return In(i18n.Locale()).UpdateInstallFailed(version)
+}
+
+// UpdateInstallFailed says "Couldn't install {version}. This build is unchanged."
+// in the language of msgs.
+//
+// Settings, About: installing failed.
+func (msgs Messages) UpdateInstallFailed(version string) string {
+	return Catalog.Format(msgs.locale, "updateInstallFailed", map[string]any{"version": version})
+}
+
+// UpdateRestarting says "Installed. Restarting…"
+// in the language the app shows.
+//
+// Settings, About: installed, the app restarts.
+func UpdateRestarting() string { return In(i18n.Locale()).UpdateRestarting() }
+
+// UpdateRestarting says "Installed. Restarting…"
+// in the language of msgs.
+//
+// Settings, About: installed, the app restarts.
+func (msgs Messages) UpdateRestarting() string {
+	return Catalog.Format(msgs.locale, "updateRestarting", nil)
+}
+
+// UpdateInstall says "Install and restart"
+// in the language the app shows.
+//
+// Settings, About: button installing the offered build.
+func UpdateInstall() string { return In(i18n.Locale()).UpdateInstall() }
+
+// UpdateInstall says "Install and restart"
+// in the language of msgs.
+//
+// Settings, About: button installing the offered build.
+func (msgs Messages) UpdateInstall() string {
+	return Catalog.Format(msgs.locale, "updateInstall", nil)
+}
+
+// UpdateCheck says "Check now"
+// in the language the app shows.
+//
+// Settings, About: button checking for a newer build.
+func UpdateCheck() string { return In(i18n.Locale()).UpdateCheck() }
+
+// UpdateCheck says "Check now"
+// in the language of msgs.
+//
+// Settings, About: button checking for a newer build.
+func (msgs Messages) UpdateCheck() string {
+	return Catalog.Format(msgs.locale, "updateCheck", nil)
+}
+
+// UpdateStatusAvailable says "New build {version}"
+// in the language the app shows.
+//
+// Status bar: a newer build is offered; opens About.
+func UpdateStatusAvailable(version string) string {
+	return In(i18n.Locale()).UpdateStatusAvailable(version)
+}
+
+// UpdateStatusAvailable says "New build {version}"
+// in the language of msgs.
+//
+// Status bar: a newer build is offered; opens About.
+func (msgs Messages) UpdateStatusAvailable(version string) string {
+	return Catalog.Format(msgs.locale, "updateStatusAvailable", map[string]any{"version": version})
+}
+
+// UpdateStatusInstalling says "Installing {version}"
+// in the language the app shows.
+//
+// Status bar: while installing.
+func UpdateStatusInstalling(version string) string {
+	return In(i18n.Locale()).UpdateStatusInstalling(version)
+}
+
+// UpdateStatusInstalling says "Installing {version}"
+// in the language of msgs.
+//
+// Status bar: while installing.
+func (msgs Messages) UpdateStatusInstalling(version string) string {
+	return Catalog.Format(msgs.locale, "updateStatusInstalling", map[string]any{"version": version})
+}
+
+// UpdateStatusRestarting says "Restarting to update…"
+// in the language the app shows.
+//
+// Status bar: installed, the app restarts.
+func UpdateStatusRestarting() string { return In(i18n.Locale()).UpdateStatusRestarting() }
+
+// UpdateStatusRestarting says "Restarting to update…"
+// in the language of msgs.
+//
+// Status bar: installed, the app restarts.
+func (msgs Messages) UpdateStatusRestarting() string {
+	return Catalog.Format(msgs.locale, "updateStatusRestarting", nil)
+}
+
 // AboutHelper says "Helper"
 // in the language the app shows.
 //

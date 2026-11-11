@@ -282,6 +282,7 @@ func (a *App) disconnect() {
 	a.m.ChannelA = view.ChanAPending
 	a.m.Helper = view.Helper{}
 	a.resetSetup(nil)
+	a.updateDisconnected()
 	if c := a.current; c != nil {
 		a.retire(c)
 	}
