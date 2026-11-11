@@ -48,3 +48,4 @@
 | [0033](0033-projects-pin-from-menu.md) | 项目只从标题行的菜单置顶、取消置顶，置顶区内的顺序用菜单的上移、下移调；标题行不能拖动 | 已采纳 |
 | [0034](0034-agent-self-state.md) | agent 自己记的状态是第二个状态来源：serve 读 Claude 的 `sessions/<pid>.json`，随快照、`chat.prompt`、`chat.ready` 到终端，和 hook 按后到的为准合并，不发通知；发送认两种来源的 `idle`，服务器在粘贴前再读一次；提示框开没开由状态定，没有 hook 的对话框和 Submit 页都能嵌入；输入框里留着的字先用一次 Ctrl+C 清掉再发 | 已采纳 |
 | [0035](0035-browser-control.md) | 浏览器控制经终端里的 CDP 网关：agent-browser 原样跑在服务器上，经 SSH 反向转发连网关，agent 用包装命令 `phroura browser` 调它；网关只给它看自己的标签、逐条过滤方法；标签的控制权在 agent 和用户之间切换，用户驱动时命令报错、事件不外传；每个会话确认一次，局域网地址另行确认 | 待验证（S19 已通过；已实现，真机手动走过，余项见 PROGRESS） |
+| [0036](0036-dev-update-channel.md) | 开发通道：`scripts/publish-dev.sh` 在开发机上构建已提交的 `main`、用仓库外的密钥签名，放进服务器的 `~/.phroura/updates/`；只有它构建的终端带这个通道，经现有 SSH 连接的 SFTP 取回（`mygo.Updater.SetSource`），签名由 mygo 校验、不能降级；只自动检查，点了才安装并重启；发布版不带 | 待验证（Windows 上的安装和重启） |
