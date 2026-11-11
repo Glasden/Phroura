@@ -7,3 +7,7 @@ package version
 // mygo.json with -ldflags "-X phroura/internal/version.Version=…"
 // (scripts/build-release.sh).
 var Version = "dev"
+
+// Channel is "dev" in builds of scripts/publish-dev.sh, which update
+// themselves from the server they connect to (ADR-0036); empty otherwise.
+var Channel = ""
