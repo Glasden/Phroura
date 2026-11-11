@@ -707,13 +707,13 @@ agent 识别规则（实现可扩展，至少包含）：
     "sessionId": "8f3c2a",
     "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl"
   },
-  "model": {"id": "claude-opus-5-5", "name": "Opus 5.5", "effort": "high"}
+  "model": {"id": "claude-opus-5-5", "name": "Opus 5.5", "effort": "high", "window": 1000000}
 }
 // result
 {}
 ```
 
-- `agent.kind` 必须是已知的 agent kind（不能是 `other`），`transcriptPath` 必填、是绝对路径，`sessionId` 可选；三者的长度和字符同 `session.status` 的 `agent`。`model` 按 §6.13"模型设置的格式"，至少有一个字段；状态栏的输入里没有 ultracode，helper 不给 `ultracode`。不合格回 `invalid_params`。
+- `agent.kind` 必须是已知的 agent kind（不能是 `other`），`transcriptPath` 必填、是绝对路径，`sessionId` 可选；三者的长度和字符同 `session.status` 的 `agent`。`model` 按 §6.13"模型设置的格式"，至少有一个字段；状态栏的输入里没有 ultracode，helper 不给 `ultracode`。`window` 是状态栏的 `context_window.context_window_size`（ADR-0038）。不合格回 `invalid_params`。
 - 终端按 origin 解析会话（同 `session.status`，解析不到时静默忽略，仍返回成功），为每个会话记下最近一次的 `transcriptPath` 和 `model`，替换之前的。会话的 Chat 正在读这条记录（路径相同，或文件名相同、agent 相同，同 §5.5 自述状态的规则）时按字段合并进当前值；Chat 之后换到这条记录、或重建时也合并（§6.13"状态栏的模型设置"）。
 - 它只改 Chat 显示的模型设置：不改会话状态，不发通知，不标"有更新"，不提供 Chat 的入口，不授权发送。和其它字段一样是不可信文本。
 - hello 的 `origin.via` 为 `"hook"`。新增方法，不升协议版本。
@@ -1707,8 +1707,12 @@ serve 依次做：
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 49500, "end": 49800, "rows": [], "model": {"id": "claude-opus-5-5", "name": "Opus 5.5", "effort": "high", "ultracode": false}}}
 // Codex 的 ultra 是思考强度
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_4", "start": 1200, "end": 1600, "rows": [], "model": {"id": "gpt-6-astra", "effort": "ultra"}}}
+// Codex 的记录给出窗口大小
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_4", "start": 1600, "end": 2100, "rows": [], "model": {"id": "gpt-6-astra", "effort": "ultra", "window": 475000}, "context": {"used": 31583}}}
+// 只改变上下文用量、没有显示行时也发事件
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 49800, "end": 50100, "rows": [], "context": {"used": 72970}}}
 // 记录文件没了、被换掉或变短，订阅随之结束
-{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 49800, "end": 49800, "rows": [], "ended": true}}
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 50100, "end": 50100, "rows": [], "ended": true}}
 // 记录文件还不存在（新会话在第一条消息之前）：不带 file 的 reset，文件出现后再发一条带 file 的
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_3", "reset": true, "start": 0, "end": 0, "rows": []}}
 
@@ -1777,15 +1781,16 @@ serve 依次做：
 - 文件还不存在：给没给 `after` 都先发一条不带 `file` 的 `reset`，`start`、`end` 为 0，`rows` 为空（不带 `file` 的 `reset` 只能是这样）。之后每 250 ms 看一次，文件出现后按 `path` 的规则打开，发一条带 `file` 的 `reset`，从这里往下照常；打开时不满足规则就发 `ended`。一直不出现就一直等，直到 `chat.unsubscribe`。终端不从不带 `file` 的 `reset` 续：下次订阅不给 `after`。
 - 给了 `after`：文件还是 `file` 那一个、`after` 不超过文件大小且正好是行首时，直接从 `after` 续，不发 `reset`，有新内容才发事件。否则当作没给，发 `reset`。
 - `file` 是文件的身份（设备号和 inode），对终端不透明，只用来原样传回。
-- 只处理以 `\n` 结尾的完整行。没写完的行留到下次，`end` 不越过它。不产生行的记录也计入位置；没有改变 `meta` 或 `model` 时不单独发事件，所以重连时可能重新扫描一小段。
+- 只处理以 `\n` 结尾的完整行。没写完的行留到下次，`end` 不越过它。不产生行的记录也计入位置；没有改变 `meta`、`model` 或 `context` 时不单独发事件，所以重连时可能重新扫描一小段。
 - 可选的 `meta` 是到 `end` 为止最后一条带会话信息的记录给出的值。Claude 跳过 `isSidechain` 为真的记录，取顶层 `cwd` 和 `gitBranch`。`cwd` 必须是干净的绝对路径（`path.IsAbs(p)` 且 `path.Clean(p) == p`）、合法 UTF-8，不含 NUL 和控制字符，最长 4096 字节；不合法的记录当作不带会话信息。
 - `meta.branch` 原样取记录中的分支，Claude 在分离头指针时写 `HEAD`。没有该字段或为空字符串时省略。含控制字符、不是合法 UTF-8 或超过 256 字节时，整条记录当作不带会话信息。`cwd` 和 `branch` 总是来自同一条记录。
 - 带 `file` 的 `reset` 取本次向后扫描范围里最新的 `meta`，范围里没有则省略，表示不知道。之后只在和这个订阅上一次发出的值不同时带 `meta`，省略表示没变；只改变 `meta` 的记录也可以发 `rows` 为空、`start < end` 的事件，`start` 仍等于上一条事件的 `end`。
 - 不带 `file` 的 `reset`、`ended` 事件和 `chat.history` 结果不带 `meta`。会话信息和其他字段一样是不可信文本，终端显示前要清洗；这是新增可选字段，不升协议版本。
-- 可选的 `model` 是记录到 `end` 为止说的 agent 的模型设置。四个字段各自取到 `end` 为止最后一条给出它的记录，没有记录给出的字段省略；跳过 `isSidechain` 为真的记录：
+- 可选的 `model` 是记录到 `end` 为止说的 agent 的模型设置。五个字段各自取到 `end` 为止最后一条给出它的记录，没有记录给出的字段省略；跳过 `isSidechain` 为真的记录：
   - `id`：模型 id；`name`：显示名。
   - `effort`：思考强度。Claude 支持 `low`、`medium`、`high`、`xhigh`、`max`、`auto`；Codex 支持 `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`、`ultra`、`persistent`。
   - `ultracode`：Claude 的布尔开关，开着为 `true`；`false` 是明确关着，省略是不知道。Codex 省略这个字段。
+  - `window`：上下文窗口的大小，单位 token（ADR-0038）。Claude 的记录不给，只来自状态栏（§5.5 `agent.model`）；Codex 见下面的来源，是 Codex 自己的可用窗口（模型窗口的 95%）。
 - **Claude 的模型设置来源**（2.1.319，spike S12 实测）：
   - `type` 为 `api-request` 且 `querySource` 为 `repl_main_thread`：`params.model` 给出 `id`，`params.output_config.effort` 给出 `effort`。这是这次请求实际用的强度，`auto` 时是它当时解析成的级别；其它 `querySource` 不用。
   - `type` 为 `attachment`、`attachment.type` 为 `model`：`attachment.identity.modelId` 给出 `id`，`attachment.identity.marketingName` 给出 `name`。
@@ -1798,11 +1803,17 @@ serve 依次做：
     - `Ultracode on (this session only)` 开头：给出 `ultracode: true`；`Ultracode off.` 开头：给出 `false`。
     - 其它输出（包括 `Kept model as …`、报错）不给出任何字段。
   - 这些是记录和命令输出的长相，没有文档，Claude Code 升级后要回归。认错的后果只是终端显示得不对，下一次请求后纠正。
-- **Codex 的模型设置来源**（0.167.0）：`type` 为 `turn_context` 时，`payload.model` 给出 `id`，`payload.effort` 给出 `effort`。`event_msg` 中的 `thread_settings_applied` 从 `payload.thread_settings` 的 `model` 和 `reasoning_effort` 取值，切换成功后无需等下一回合。两种记录都省略 `name`。
-- **模型设置的格式**：`id`、`name` 是合法 UTF-8，不含 NUL 和控制字符，`id` 1–128 字节，`name` 1–64 字节；`effort` 是对应 agent 上面列出的值之一（`chat.rows` 之外，`agent.model` 也按这一条校验，不合格时整个调用 `invalid_params`）。不合格式的值当作那条记录没有给出这个字段，同一条记录给出的其它字段照常。
+- **Codex 的模型设置来源**（0.167.0）：`type` 为 `turn_context` 时，`payload.model` 给出 `id`，`payload.effort` 给出 `effort`。`event_msg` 中的 `thread_settings_applied` 从 `payload.thread_settings` 的 `model` 和 `reasoning_effort` 取值，切换成功后无需等下一回合。两种记录都省略 `name`。`event_msg` 中 `token_count` 的 `payload.info.model_context_window`、`task_started` 的 `payload.model_context_window` 给出 `window`；`info` 为 `null` 的 `token_count` 不给。
+- **模型设置的格式**：`id`、`name` 是合法 UTF-8，不含 NUL 和控制字符，`id` 1–128 字节，`name` 1–64 字节；`effort` 是对应 agent 上面列出的值之一；`window` 是 1–100000000 的整数（JSON 里写成整数，不带小数点和指数）。`chat.rows` 之外，`agent.model` 也按这一条校验，不合格时整个调用 `invalid_params`。不合格式的值当作那条记录没有给出这个字段，同一条记录给出的其它字段照常。
 - **模型设置的发送**：和 `meta` 同一套规则，带 `file` 的 `reset` 带本次向后扫描范围里合并出的值，每个字段取范围里最新的那条，一个字段都没有时省略。之后只在和这个订阅上一次发出的值不同时带 `model`，带的是完整的当前值，省略表示没变；只改变 `model` 的记录也可以发 `rows` 为空、`start < end` 的事件。不带 `file` 的 `reset`、`ended` 事件和 `chat.history` 结果不带 `model`。给了 `after` 续订时 serve 不知道之前的值，之后带的只是续订以来给出的字段，所以终端对不带 `reset` 的事件按字段合并：带了的字段覆盖，省略的保留已有的值；`reset` 才整个替换。和其他字段一样是不可信文本；这是新增可选字段，不升协议版本。
-- **新记录开头的模型设置**（终端）：新对话在第一条消息之前，记录里还没有模型设置（Claude 的 `model` 附件和 `api-request` 都随第一条消息写入）。终端给 Chat 换记录时，如果新旧记录由同一个 agent 进程报出（§5.5 记下的 `origin.agent` 的 kind 和 pid 相同，如 Claude 的 `/clear`、`/resume`），把旧记录的当前值带过来作为底子：模型和思考强度属于进程，换对话不变，ultracode 也一样（2.1.322 实测）。hook 报了 `agent.model` 的，底子的 `id` 取它，`id` 变了就丢掉带来的 `name`。`reset` 先恢复成底子再按字段合并本次的 `model`，记录自己给出的字段总是覆盖底子；底子跟着这条记录，换记录才重新决定。
+- **新记录开头的模型设置**（终端）：新对话在第一条消息之前，记录里还没有模型设置（Claude 的 `model` 附件和 `api-request` 都随第一条消息写入）。终端给 Chat 换记录时，如果新旧记录由同一个 agent 进程报出（§5.5 记下的 `origin.agent` 的 kind 和 pid 相同，如 Claude 的 `/clear`、`/resume`），把旧记录的当前值带过来作为底子：模型和思考强度属于进程，换对话不变，ultracode 也一样（2.1.322 实测）。hook 报了 `agent.model` 的，底子的 `id` 取它，`id` 变了就丢掉带来的 `name` 和 `window`。`reset` 先恢复成底子再按字段合并本次的 `model`，记录自己给出的字段总是覆盖底子；底子跟着这条记录，换记录才重新决定。
 - **状态栏的模型设置**（终端，ADR-0037）：用户启用了状态栏（§7.6）时，`agent.model`（§5.5）报 agent 此刻的设置。它和记录给出的值按到达先后逐字段合并，后到的覆盖：状态栏说的是此刻的设置，记录说的是请求和命令的结果，两者都会随设置变化而更新。`reset` 先恢复底子，合并本次的 `model`，再合并这条记录最近一次的状态栏值（重建发生时，状态栏的值不比记录旧）。状态栏没有 ultracode，ultracode 只来自记录和底子。
+- 可选的 `context` 是记录到 `end` 为止说的上下文用量（ADR-0038），目前只有一个字段 `used`：最近一次请求的上下文 token 数，0–100000000 的整数，格式不合的当作没给。它只取到 `end` 为止最后一个压缩点之后的记录；压缩点之后还没有用量记录时是"不知道"。跳过 `isSidechain` 为真的记录。
+  - **Claude 的来源**（2.1.322，Claude 给状态栏算 `total_input_tokens` 的同一套规则）：`type` 为 `assistant`、`message.model` 不是 `<synthetic>`（API 错误等合成的消息，用量全是 0）、`isUnmetered` 不为 `true`、`message.usage` 是对象的记录。`usage.iterations` 是数组时，从后往前找第一个 `type` 不是 `advisor_message`、`compaction` 的元素；它的 `type` 是 `message` 或 `fallback_message`，且 `input_tokens`、`output_tokens`、`cache_creation_input_tokens`、`cache_read_input_tokens` 都是非负整数时改用它。`used` 是选中的那份用量的 `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`；顶层用量缺的字段按 0，有却不是非负整数的整条不给。同一条消息按内容块分成几行写、每行带同样的用量，取哪行都一样。压缩点是 `compact_boundary`（产生 `notice: "compacted"` 的记录）。
+  - **Codex 的来源**（0.167.0）：`event_msg` 中 `token_count` 的 `payload.info.last_token_usage.total_tokens`（Codex 的 `tokens_in_context_window`）；`info` 为 `null` 的不给。压缩点是 `compacted`。
+  - **发送**：同 `model`，带 `file` 的 `reset` 带本次向后扫描范围里的值（范围里最后一个压缩点之后没有用量记录时省略，表示不知道）；之后只在和这个订阅上一次发出的值不同时带。经过压缩点时"上一次发出的值"变成不知道，所以压缩之后的第一个用量一定发出。不带 `file` 的 `reset`、`ended` 事件和 `chat.history` 结果不带 `context`。
+  - **终端的合并**：`reset` 整个替换，没带就是不知道。不带 `reset` 的事件先处理行、再处理 `context`：`chat.rows` 带来的 `notice: "compacted"` 行清掉已有的 `used`，`context` 带了的字段覆盖、省略的保留（续订时 serve 不知道之前的值）。`chat.history` 拿到的旧行不清。
+  - 和其它字段一样是不可信文本；新增可选字段，不升协议版本。
 - `end` 之前的内容已经发完。重连时用收到的最后一个 `end` 作为 `after`。
 - `path` 指向了别的文件、文件被删、变短或读出错时，发一条 `ended: true` 的事件，订阅结束，ID 失效。终端可以不带 `after` 重新订阅，可以用同一个 ID。
 - result 回 `{}`，所有内容都走事件，同一个订阅的事件严格按序。终端在调用之前就登记 ID，不存在事件抢在 result 之前到达的问题。
@@ -2068,7 +2079,7 @@ $ phroura secret run OPENAI_API_KEY -- npm test
 
 - **透传**：stdin 边读边原样写到 stdout，不改、不丢、不加任何字节，读到 EOF 后关闭 stdout。不限字节数，只把前 64 KiB 留作解析。stdout 写失败（下游先退出了）时继续读完 stdin 并丢弃。透传不设时限：它就是用户的状态栏管道。
 - **硬性要求**：无论成功失败都以退出码 0 退出（包装里的 `|| cat` 只为 helper 不存在或不能执行而设）；stderr 不输出任何内容；错误只写 `logs/hook.log`，规则同 hook。关闭 stdout 之后的部分（连接、hello、`agent.model`）最多 500 毫秒，超时放弃。
-- **解析**：留下的内容不是一个完整的 JSON 对象就什么都不报。取 `session_id`（`proto.ValidAgentSessionID`）、`transcript_path`（绝对路径）、`model.id`、`model.display_name`（作为 `name`）、`effort.level`（作为 `effort`）。字段各自独立，不合格的当作没给，格式和 Claude 的级别同 §6.13"模型设置的格式"、"Claude 的模型设置来源"。`session_id` 或 `transcript_path` 不合格、或者模型设置一个字段都没有，就不报。`kind` 固定为 `claude`。
+- **解析**：留下的内容不是一个完整的 JSON 对象就什么都不报。取 `session_id`（`proto.ValidAgentSessionID`）、`transcript_path`（绝对路径）、`model.id`、`model.display_name`（作为 `name`）、`effort.level`（作为 `effort`）、`context_window.context_window_size`（作为 `window`，ADR-0038）。字段各自独立，不合格的当作没给，格式和 Claude 的级别同 §6.13"模型设置的格式"、"Claude 的模型设置来源"。`session_id` 或 `transcript_path` 不合格、或者模型设置一个字段都没有，就不报。`kind` 固定为 `claude`。
 - **去重**：`~/.phroura/run/statusline/<session_id>` 记着上次成功报出的值，一行 JSON：`{"conn": "<token 文件的 inode>-<mtime 的纳秒数>", "transcriptPath": "…", "model": {…}}`。`conn`、`transcriptPath`、`model` 都和这次相同就不连接终端。token 文件每次连接重新生成，终端重连后因此会再报一次。token 文件不存在（终端不在线）时不连接、不写。只在 `agent.model` 成功返回后写，同目录临时文件再 rename，文件 0600；目录不存在时建成 0700，属主和权限不对、或是符号链接时不读不写。不记 token 的内容或由它算出的任何值（不变量 3）：`transcriptPath` 或模型设置的哪个字段含有 token（不分大小写）时照样报告（终端会清掉），但不写缓存。
 
 ### 7.6 `setup`
