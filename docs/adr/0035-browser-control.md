@@ -39,7 +39,7 @@
 
 - **目标**：客户端只看得到本端点建的标签。`Target.getTargets` 的结果和目标事件按它过滤；别的目标 ID 一律当不存在。
 - **建标签**：`Target.createTarget` 不转发。终端在右栏建一个带 agent 标记的标签，把它的目标 ID 回给客户端。不切换用户选中的标签（protocol §5.6）。
-- **方法**：按方法逐条放行，没列的拒绝。碰本机文件的（`DOM.setFileInputFiles`、`Page.setDownloadBehavior`、`Browser.setDownloadBehavior`）、碰别的标签或全局状态的（`Network.getAllCookies`、`Browser.close`、`Target.createBrowserContext`）、会抢前台的（`Target.activateTarget`、`Page.bringToFront`）不到浏览器：前两类报错，后一类和 `Browser.close` 回空结果，免得 agent-browser 的固定流程失败。
+- **方法**：按方法逐条放行，没列的拒绝。碰本机文件的（`DOM.setFileInputFiles`、`Page.setDownloadBehavior`、`Browser.setDownloadBehavior`）、碰别的标签或全局状态的（`Network.getAllCookies`、`Browser.close`、`Target.createBrowserContext`）、会抢前台的（`Target.activateTarget`、`Page.bringToFront`）不到浏览器：前两类报错，后一类和 `Browser.close`、`Browser.setDownloadBehavior` 回空结果，免得 agent-browser 的固定流程失败（它连上时就会发 `Browser.setDownloadBehavior`，S19 里也是回的空结果）。cookie 属于整个 profile，第一版一律不经网关读写。完整的规则在 protocol §5.7。
 - **地址**：命令里的 URL 只放行 http、https 和空白页。标签注册 `OnWillNavigate`，每一次导航不论谁发起都再过一遍：
   - 回环地址只放行本连接隧道的本地端口，规则同 `preview.open`（先建隧道）；别的回环端口是用户这台电脑上的服务，取消。
   - 私有网段和链路本地地址（用户的局域网）第一次到某个 host 时要确认，这是站点授权的第二层。

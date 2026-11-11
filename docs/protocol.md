@@ -17,6 +17,8 @@
 | **A** | agent → 终端 | SSH streamlocal 反向转发的 Unix socket | agent（或 hook）通过 `phroura` 命令请求终端做事：预览、截图、隐私输入、通知、状态上报…… |
 | **B** | 终端 → 服务器 | SSH exec 通道上常驻的 `phroura serve --stdio` | 终端向服务器查询和订阅：端口、tmux 会话、路径解析、agent 会话记录、git 变更、写入 secret…… |
 
+浏览器控制（ADR-0035）另有一个接口：终端经 SSH 反向转发开在服务器回环上的 CDP 端点（§5.7），由 agent-browser 连接，地址经通道 A 的 `browser.attach` 取得。它说的是 Chrome DevTools Protocol，不是本文的 JSON-RPC。
+
 ### 0.2 不在本协议内
 
 - 终端字节流（tmux attach 的 PTY 会话）。
@@ -151,11 +153,11 @@ Windows 本机：Phroura 终端                          服务器
 | -32603 | `internal_error` | 实现内部错误 | 1 |
 | 1001 | `unauthorized` | 未 hello 或 token 不对 | 3 |
 | 1002 | `protocol_mismatch` | 协议版本不兼容；`data.expected` 为对方版本 | 3 |
-| 1003 | `not_ready` | 终端在线，但该能力暂不可用（WebView 未就绪、通道 B 断开等） | 1 |
+| 1003 | `not_ready` | 终端在线，但该能力暂不可用（WebView 未就绪、通道 B 断开、浏览器控制打开后还没重启等） | 1 |
 | 2001 | `denied` | 用户拒绝 | 4 |
 | 2002 | `cancelled` | 用户或 `request.cancel` 取消了待处理请求 | 4 |
 | 2003 | `expired` | 待处理请求超过有效期仍无人处理 | 5 |
-| 2004 | `policy_denied` | 设置中禁用了该方法；`agent.spawn` 的调用方不允许派发时也用它，`data.cause` 为 `recursion` 或 `unresolved`；总开关关闭时 `agent.spawn`、`agent.presets` 都返回它，`data.cause` 为 `off`（§5.3） | 4 |
+| 2004 | `policy_denied` | 设置中禁用了该方法；`agent.spawn` 的调用方不允许派发时也用它，`data.cause` 为 `recursion` 或 `unresolved`；总开关关闭时 `agent.spawn`、`agent.presets` 都返回它，`data.cause` 为 `off`（§5.3）；浏览器控制的开关关着时 `browser.*` 也是，`data.cause` 同样为 `off` | 4 |
 | 2005 | `rate_limited` | 超出限流；`data.retryAfter` 为建议等待秒数 | 1 |
 | 2006 | `busy` | 同一会话已有待处理的用户操作，`data.requestId` 为它的 ID；通道 B 的 `git.run`：同一仓库已有作业在跑，`data.job` 为它的作业号（§6.8） | 1 |
 | 2007 | `limit_reached` | 子 agent 数量到了硬上限（§5.3）；`data.limit` 为 `alive`、`running` 或 `rate`，`data.max` 是生效的上限，`rate` 时 `data.retryAfter` 是建议等待的秒数 | 1 |
@@ -262,8 +264,10 @@ agent 识别规则（实现可扩展，至少包含）：
 - 下限为 `confirm` 的情形（这些动作会影响本机，或者把本机的内容交给服务器，AGENTS.md 不变量 4）：
   - `file.download` 的所有情形；
   - `preview.open`、`tunnel.open` 的目标不是回环地址时；
-  - `preview.screenshot` 截取的页面既不是本会话打开的、也不是经本连接的隧道加载的服务器页面时（两者的定义见该方法）。
-- `input` 级方法（`secret.request`、`file.pick`）的下限是 `input`。
+  - `preview.screenshot` 截取的页面既不是本会话打开的、也不是经本连接的隧道加载的服务器页面时（两者的定义见该方法）；
+  - `browser.attach` 的所有情形：agent 的标签和用户的预览共用登录状态（ADR-0035）；
+  - agent 的标签第一次到局域网里的某个 host 时（§5.7 的"地址"）。
+- `input` 级方法（`secret.request`、`file.pick`、`clipboard.write`、`browser.handoff`）的下限是 `input`。
 - 其余情形的下限是 `auto`，比如 `tunnel.close` 关闭别人的隧道：默认 `confirm`，用户可以改成 `auto`。
 
 | 级别 | 含义 |
@@ -274,8 +278,9 @@ agent 识别规则（实现可扩展，至少包含）：
 | `disabled` | 直接返回 `policy_denied`。 |
 
 - **授权记忆**：选"本会话总是允许"时记录 `(会话名, 方法, grantKey)`，会话重命名时随之改名，会话被关闭或从 tmux 快照消失时清除，终端进程退出时全部丢弃。不持久化。会话身份按 tmux socket、session ID 和快照中的创建时间核对；同一身份改名时迁移授权和待处理请求，同名而身份不同视为新会话。重连后的第一份快照也要核对，无法确认身份时清除旧授权，旧待处理卡片按会话已关闭结束。解析不到已验证会话时不提供、也不使用授权记忆。`grantKey` 由方法定义（如 `preview.open` 为目标 host）。关闭、改名 RPC 成功后，只有当前快照里同名会话的 socket、session ID、创建时间与发起时不同（已是另一个会话），才忽略这次响应；快照里已经没有这个名字、或发起时还没收到它的快照，照常处理。失败的响应总是提示用户。
-- **限流**：每个会话（解析不到会话时按 origin key）：展示类 `auto` 方法每分钟最多 30 次（滚动 60 秒窗口）；`hello`、`ping`、`session.status`、`request.wait`、`request.cancel` 豁免。需要用户操作的请求同时最多 1 个，第二个返回 `busy`，`data.requestId` 指向已有请求。权限路由的快照、标签挂载、卸载、重新 attach 或连接切换发生变化时，递增路由版本并复核锁外取得的解析结果；纯显示状态变化不递增。
+- **限流**：每个会话（解析不到会话时按 origin key）：展示类 `auto` 方法每分钟最多 30 次（滚动 60 秒窗口）；`hello`、`ping`、`session.status`、`request.wait`、`request.cancel`、`browser.attach` 豁免。需要用户操作的请求同时最多 1 个，第二个返回 `busy`，`data.requestId` 指向已有请求。权限路由的快照、标签挂载、卸载、重新 attach 或连接切换发生变化时，递增路由版本并复核锁外取得的解析结果；纯显示状态变化不递增。
 - **总开关**（ADR-0018）：设置里关掉子代理时，`agent.spawn`、`agent.presets` 一律返回 `policy_denied`，`data.cause` 为 `off`，message 含 `sub-agents are turned off in the terminal's settings`，先于别的任何判断。待处理的 `agent.spawn` 卡片立刻结束，原调用同样返回它；批准后的复核也查。已经开始启动的一批跑完。它不是方法级的 `disabled`，不改用户存的级别。`join`、`children`、`close`、`hook` 不连终端，不受影响。
+- **浏览器控制的开关**（ADR-0035）：默认关。关着时 `browser.attach`、`browser.handoff` 一律返回 `policy_denied`，`data.cause` 为 `off`，message 含 `browser control is turned off in the terminal's settings`，先于别的任何判断，WebView2 也不带调试端口启动。运行中关掉时，已有的端点立刻作废（§5.7），待处理的 `browser.*` 卡片结束、原调用同样返回它，agent 的标签都交给用户。调试端口只能在 WebView2 启动时决定，所以打开后要重启终端才生效：重启之前 `browser.attach` 返回 `not_ready`，message 含 `restart Phroura to turn browser control on`。它和子代理的总开关一样不改用户存的级别。
 - **`agent.spawn` 的可见性**（ADR-0018）：用户可以按调用方的 kind 规定它能看到哪些预设。kind 取已验证窗格在快照里的 `agent.kind`（§6.5），不用 origin 自报的；没配规则的调用方（没有 agent 的窗格、解析不到）看全部。被藏的预设 `agent.presets` 不列，`agent.spawn` 返回和不存在相同的 `not_found`。预设也可以整条停用，效果相同。批准后的复核按请求时的调用方再算。这是给合作的 agent 的引导，不是权限边界，不因调用方的 kind 放宽任何级别。
 - **`agent.spawn` 的级别**（ADR-0016）：方法级设成 `disabled` 时一律 `disabled`；否则每条取预设的 `level`，预设没设就取方法的级别。一批里有一条要确认，整批就要确认。这一条的级别是 `auto` 而 `agent.checkCwd`（§6.12）说 `cwd` 不在父会话的仓库或它的 worktree 内时，抬到 `confirm`。带 `prev` 的一条（委派的续接，ADR-0027）还有一条下限：用户 120 秒内在 `prev` 的会话里输入过（键盘输入进了它的终端，或从它的 Chat 发送过），抬到 `confirm`，因为人可能正在接手，续接会关掉那个会话、丢掉他打了一半的字。除此之外没有下限。卡片的按钮是**允许** / **拒绝**，没有"本会话总是允许"，免确认用预设的 `auto`。
 - **`agent.spawn` 的复核**：批准之后、启动之前再看一次，级别按此刻的设置算。方法或任何一条的预设这时是 `disabled`、或者预设已经没了，就返回 `policy_denied`，待处理的卡片也一样。卡片批准的沿用用户看到的内容，等待期间路由变了不影响，只要调用方还是同一个会话。免确认的没有人看过：此刻的级别不再是 `auto` 就返回 `policy_denied`，不补弹卡片；它的级别还靠检查时的路由和 `sameRepo`，从判定到启动之间路由版本变了，或者调用方窗格的目录变了，也返回 `policy_denied`（`data.cause` 为 `unresolved`），不启动。
@@ -331,6 +336,8 @@ agent 识别规则（实现可扩展，至少包含）：
 | `session.status` | `auto` | 上报会话状态 |
 | `agent.spawn` | `confirm`；预设可单设 `auto`（§5.3） | 在服务器上起子 agent 会话 |
 | `agent.presets` | `auto` | 列出启动预设 |
+| `browser.attach` | `confirm`（下限 `confirm`） | 为本会话建 CDP 端点，让 agent-browser 操作右栏里 agent 的标签（§5.7） |
+| `browser.handoff` | `input` | 请用户接管 agent 的标签（比如登录），用户交还后返回 |
 
 "回环地址"仅指字面 host 为 `localhost`（忽略 ASCII 大小写和一个尾点）、规范十进制 IPv4 的 `127.0.0.0/8` / `0.0.0.0`、IPv6 的 `::1` / `::`（后两者按 `127.0.0.1` / `::1` 连接）。不查询 DNS；`127.0.0.1.nip.io`、IPv4-mapped IPv6（如 `::ffff:127.0.0.1`）、十六进制/缩写 IPv4、带尾点的 IP 和无法确定的写法均按非回环处理，不能绕过确认。实际加载地址仍须通过浏览器兼容的 URL 校验；不支持的写法返回 `invalid_params`。
 
@@ -741,6 +748,52 @@ agent 识别规则（实现可扩展，至少包含）：
 ]}
 ```
 
+---
+
+#### `browser.attach`
+
+为调用方的会话准备浏览器控制的 CDP 端点（§5.7），返回 agent-browser 连接用的地址。`phroura browser` 每条命令都先调它（§7.9），agent 不直接用。
+
+```jsonc
+// params
+{"wait": 60}                                  // 可选，0–600。需要确认时等用户的秒数（§5.4）
+
+// result
+{
+  "cdpUrl": "ws://127.0.0.1:41873/devtools/browser/Zk3x9…", // 服务器回环上的端点，路径最后一段是 token
+  "session": "phroura-5f0c2a91d4e7b836",      // 给 agent-browser 的会话名（AGENT_BROWSER_SESSION）
+  "created": true                             // false：本会话已有端点，原样返回
+}
+```
+
+- **调用方**：要解析到已验证的会话（同 §5.3 的授权记忆），否则返回 `policy_denied`，`data.cause` 为 `unresolved`：标签、授权和接管卡片都挂在会话上。
+- **级别**：`confirm`，下限也是 `confirm`（§5.3），`grantKey` 为空：一个会话允许一次，不按网站逐个问（局域网的 host 另外确认，§5.7）。卡片写明"允许这个会话的 agent 操作浏览器标签"，并说明这些标签和用户的预览共用登录状态。
+- **幂等**：本连接上这个会话已有端点时直接返回它，`created` 为 false；不出卡片、不计入限流，级别也不再判（建端点时用户已经允许过）。端点在这些时候作废：SSH 连接结束；会话被关闭或从快照消失；浏览器控制的开关被关掉（§5.3）。作废之后的下一次调用重新判级别、建新的端点，地址和 token 都是新的。"本会话总是允许"按 §5.3 的授权记忆在重连后仍然有效。
+- **`session`**：`phroura-` 加 16 位小写十六进制，由会话身份（tmux socket、session ID、创建时间，§5.3）算出：会话改名、重连都不变，同一个 tmux 会话的几个窗格共用一个 agent-browser daemon 和同一组标签。重连后 daemon 还连着旧地址，带新地址的下一条命令让它改连（S19）。
+- **`cdpUrl`**：host 总是 `127.0.0.1`，端口是终端为这条 SSH 连接申请的反向转发端口（§5.7），本连接的所有端点共用，按 token 区分。token 是每个端点新生成的 32 字节随机量（base64url），和通道 A 的 token 无关。它瞒不住 agent（`agent-browser get cdp-url` 会打印），也不必瞒，它只对这个会话的端点有效；要守的是不进 helper 和终端的正常输出、错误信息、日志和活动记录（不变量 3）。经 `request.wait` 取回这个结果时，CLI 只打印 `browser control allowed for this session; run phroura browser again`；`--json` 时输出去掉 `cdpUrl` 的结果。
+- 服务器拒绝反向转发（`AllowTcpForwarding` 为 `no` 或 `local`）→ `unsupported`，message 为 `the server does not allow remote port forwarding (AllowTcpForwarding)`。
+- 开关打开了、终端还没重启（WebView2 没有调试端口）→ `not_ready`（§5.3）。
+
+---
+
+#### `browser.handoff`
+
+请用户接管 agent 的标签：登录、过验证码、做该由用户决定的事。用户交还后返回。
+
+```jsonc
+// params
+{"why": "登录 GitHub 后交还，我接着改仓库设置", "wait": 60}   // why 必填，1–500 字符；wait 0–600
+
+// result：用户交还了标签
+{"handedBack": true}
+```
+
+- `input` 级，走 §5.4。卡片显示 origin、`why`（纯文本，不渲染 markdown 和链接）和标签当前的 host，按钮 **接管** / **忽略**。点"接管"把标签交给用户（§5.7 的控制权），在右栏显示它，焦点进网页：这是用户自己点的，不算 §5.6 的抢焦点。之后卡片换成 **交还**；用户点它，或者点标签上的"交还"，标签回到 agent 驱动，请求返回 `{"handedBack": true}`。点"忽略"返回 `denied`，标签仍归 agent。
+- **哪个标签**：本会话的 agent 标签里最近一次收到客户端命令的那个。本会话没有 agent 标签时返回 `not_found`，message 为 `this session has no browser tab; open one with phroura browser open <url>`。
+- 标签已经在用户手里（用户自己接管的）时，卡片一开始就是"交还"。
+- 等待期间标签被关掉：返回 `cancelled`，`data.cause` 为 `tab_closed`。过期（`input` 30 分钟，§5.4）返回 `expired`，标签仍归用户，直到用户交还。端点作废时按 §5.4 第 3、6 条结束。
+- 交还之后，agent 拿到的是用户操作过的页面：登录状态和页面上的一切它都读得到。卡片上写明这一点。
+
 ### 5.6 终端行为约束
 
 1. **路由**：origin.tmux.pane → 通道 B tmux 快照中的会话 → 挂载该会话的标签页。没有 tmux 时用 origin.tab。会话存在但没有挂载在任何标签页时，内容挂到该会话名下，左栏的会话行标出"有更新"，用户切过去时再展示。完全解析不到会话时，放进右栏的"未归属"区。
@@ -748,6 +801,65 @@ agent 识别规则（实现可扩展，至少包含）：
 3. **不覆盖用户内容**：右栏按标签组织。agent 打开的内容带 agent 标记；用户"钉住"的标签不会被 agent 内容替换，agent 内容另开新标签。
 4. **留痕**：每个 agent 动作在活动日志中记录：时间、origin、方法、参数摘要、结果。secret 值和剪贴板全文不进日志。确认卡片的显示目标也经过 token 清洗；卡片关闭后进入活动流的 URL 只保留 scheme、host、path，不保留 query、fragment 或 userinfo。
 5. **请求排队**：多个会话同时有待处理的用户操作时，按到达顺序排队展示，每个会话最多 1 个（§5.3）。
+
+### 5.7 浏览器控制的 CDP 端点
+
+agent-browser（或别的 CDP 客户端）用 `browser.attach` 给的地址连到终端里的网关。网关对客户端装成一个只有本端点标签的浏览器，命令和事件逐条过滤后转给 WebView2 的调试端口（ADR-0035，S19）。调试端口本身不出本机。本节约束客户端能观察到的行为；放行的方法以网关的放行表为准，这里写规则和必须拒绝的。
+
+```
+服务器：agent-browser ──ws──► 127.0.0.1:<端口>/devtools/browser/<token>
+                                  ║ SSH tcpip-forward（终端申请，只绑 127.0.0.1）
+终端：                         网关 ──ws──► WebView2 的调试端口（本机回环）
+                                  └─ 标签：右栏里带 agent 标记的网页，由终端建
+```
+
+**传输**
+
+- 终端第一次需要时为这条 SSH 连接申请一次 `tcpip-forward`，只绑 `127.0.0.1`，端口由 sshd 分配；连接结束时随之消失，重连后重新申请。服务器回环端口这台机器上谁都能连，token 是唯一的门。
+- 每条转发来的连接，网关自己读 HTTP/1.1 的开场请求（最多 8 KiB、5 秒；SSH 通道没有 deadline，不用 net/http）。只接受 `GET /devtools/browser/<token>` 的 WebSocket 升级，token 按常量时间比较；别的路径、错的 token、不是升级的请求一律 `404`，响应不回显路径。
+- 消息是 WebSocket 文本帧里的 CDP JSON，单条最多 64 MiB（截图、PDF），超出时关闭连接。每个端点同时最多 8 条客户端连接，超出的返回 `503`。
+- 每条客户端连接，网关另开一条到调试端口的连接（不带 `Origin`）。CDP 的会话按连接算，会话 ID 原样透传，只有命令 ID 由网关重新编号。
+
+**目标**
+
+- 客户端只看得到本端点的标签：`Target.getTargets` 的结果和 `Target.targetCreated`、`targetInfoChanged`、`targetDestroyed`、`targetCrashed`、`attachedToTarget`、`detachedFromTarget` 都按它过滤。别的目标 ID 在 `Target.attachToTarget`、`closeTarget`、`getTargetInfo` 里得到 `No target with given id found`，和不存在一样。`Target.attachToTarget` 只接受 `flatten: true`。
+- `Target.createTarget` 不转发：终端在右栏建一个带 agent 标记的标签，归本端点的会话，把它的目标 ID 回给客户端，`url` 按下面"地址"的规则加载。不切换用户选中的标签、不展开右栏（§5.6）。每个端点最多 8 个标签，超出时报错。
+- `Target.closeTarget` 关掉对应的右栏标签；用户关掉标签时，客户端收到 `Target.targetDestroyed`。
+
+**方法**
+
+- 按方法逐条放行，没列的一律拒绝。拒绝是 CDP 的 error 对象，`code` 为 -32000，message 以 `Phroura: ` 开头并写明原因。
+- 必须拒绝的：碰本机文件的（`DOM.setFileInputFiles`、`Page.setDownloadBehavior`、`Page.setInterceptFileChooserDialog`、`Input.dispatchDragEvent`）；碰别的标签或整个 profile 的（`Network.getAllCookies`、`getCookies`、`setCookie`、`setCookies`、`deleteCookies`、`clearBrowserCookies`、`clearBrowserCache`、`loadNetworkResource`，`Storage.*`、`Browser.grantPermissions`、`Browser.getWindowForTarget`、`Target.createBrowserContext`、`SystemInfo.*`）；让标签留给用户时不好用的（`Security.setIgnoreCertificateErrors`、`Emulation.setScriptExecutionDisabled`、`Input.setIgnoreInputEvents`、`Page.crash`）。cookie 属于整个 profile，agent 的标签和预览共用它（ADR-0035），第一版不经网关读写；页面脚本读得到的照样读得到。
+- 回空结果、不到浏览器的，免得 agent-browser 的固定流程失败：`Browser.close`、`Browser.setDownloadBehavior`、`Browser.setContentsSize`（会改窗口大小）、`Target.activateTarget` 和 `Page.bringToFront`（会抢前台，§5.6）、不带会话的 `Target.setAutoAttach`（会附着到用户的标签）。带会话的 `Target.setAutoAttach` 照常转发，它只覆盖这个标签自己的 frame 和 worker。
+- 上传、下载第一版不做，以后经 SFTP 换成服务器上的路径。
+
+**地址**
+
+命令里的 URL（`Target.createTarget`、`Page.navigate` 的 `url`）先由网关判断；标签的每一次导航，不论谁发起（CDP、点链接、表单提交、重定向、页面脚本），在终端里再过一遍。
+
+- scheme 只放行 `http`、`https` 和 `about:blank`。别的（`file:`、`data:`、`javascript:`、`edge:`……）在命令里报错，在导航时取消。地址含通道 A 的 token 时同样处理（同 `preview.open`）。
+- **回环地址**（§5.5 的定义）：命令里的按 `preview.open` 处理，先为它的端口建立或复用隧道，再按 `localUrl` 加载，所以 agent 照常写服务器上的端口（`http://localhost:5173`）；本地端口和远端不同时，页面地址是本地端口（同 `preview.open` 的 warning，不传给客户端）。命令以外的导航只放行本连接隧道的本地端口：别的回环端口是用户这台电脑上的服务，取消。
+- **局域网**：私有网段（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`fc00::/7`）、链路本地（`169.254.0.0/16`、`fe80::/10`）、`100.64.0.0/10`，以及不带点的主机名和以 `.local`、`.lan`、`.internal`、`.home.arpa` 结尾的主机名。一个会话第一次到某个 host 要确认：`confirm`，下限 `confirm`，`grantKey` 为 host（规范同 `preview.open`），卡片写明 host 并说明这是用户的局域网。命令里的直接报错 `Phroura: <host> is on the user's local network; asked the user (rq_…): run phroura wait rq_… then open it again`，同时建一个待处理请求（§5.4，`method` 为 `browser.navigate`，用户允许后结果是 `{"host": "<host>"}`）；命令以外的导航取消，同样出卡片，同一会话已有待处理请求时不再出。按字面判断，不查 DNS：解析到局域网地址的域名不在此列（与 §5.5 相同的限制）。
+- **公网地址**：放行。
+
+**控制权**
+
+每个 agent 标签有两种状态：agent 驱动、用户驱动。新标签由 agent 驱动。
+
+| | agent 驱动 | 用户驱动 |
+|---|---|---|
+| 客户端发给这个标签（和它的 frame、worker）的命令 | 按上面的规则 | 报错 `Phroura: the user has control of this tab; wait for it to be handed back` |
+| 标签的事件 | 转发 | 不外传，交还后不补发 |
+| 客户端开着的 `Network`、`Fetch` | 照常 | 交给用户时网关替它关掉，交还时按原参数开回 |
+| 用户的指针和键盘 | 网页上盖一层挡住，留"接管"按钮 | 正常 |
+
+- 用户随时可以接管、随时交还；`browser.handoff` 只是请求。
+- 关掉 `Network` 是为了用户输入的密码不进 agent-browser 的请求日志：登录表单的请求体在 `Network.requestWillBeSent` 里。`Fetch` 必须关，否则客户端装的拦截会卡住用户的请求。接管期间的请求 agent-browser 看不到。
+- 用户驱动期间出现的、等调试器的子目标（新的 frame、worker），网关替客户端让它们继续运行。
+
+**焦点和后台**：agent 的点击、按键经 CDP 送进页面，不移动终端的键盘焦点，不切换标签（§5.6）。后台的 agent 标签照常排版、盖在显示中的内容下面，所以照样能点、能截图（同 `preview.screenshot`）。
+
+**端点作废**（`browser.attach`）：客户端连接断开；端点建的标签留在右栏、交给用户，由用户关。新的端点看不到它们。
 
 ---
 
@@ -1805,6 +1917,8 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 | `phroura spawn <kind> [--preset P] [--cwd D] [--name N] [--resume ID] (--prompt T \| --prompt-file F \| -) [--wait S] [--join [--timeout S]]` | `agent.spawn` | ✓ |
 | `phroura spawn --batch <文件\|-> [--wait S]` | `agent.spawn` | ✓ |
 | `phroura presets` | `agent.presets` | ✓ |
+| `phroura browser <agent-browser 的参数>...` | `browser.attach`，再执行 agent-browser（§7.9） | ✓ |
+| `phroura handoff --why "…" [--wait S]` | `browser.handoff` | ✓ |
 | `phroura join (<id> \| --name N) [--timeout S] [--turn N] [--json]` | 本地执行（§7.7） | ✗ |
 | `phroura children [--all] [--json]` | 本地执行（§7.7） | ✗ |
 | `phroura close <名字\|id>...` | 本地执行（§7.7、§7.8） | ✗ |
@@ -1827,7 +1941,8 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 - `tunnel close` 的参数：形如 `tn_<数字>` 的是 `id`，1–65535 的数字是 `remotePort`。
 - `pick --accept` 用逗号分隔，没写点的补上点（`png,jpg` 等于 `.png,.jpg`）；`--dest` 的相对路径按工作目录解析。
 - `copy` 不给文本时读 stdin 直到 EOF，原样发送，不去掉末尾的换行；超过 256 KiB 就不发，报参数错误。
-- 所有在线命令都支持 `--json`：stdout 原样输出 JSON-RPC 的 `result`。
+- 所有在线命令都支持 `--json`：stdout 原样输出 JSON-RPC 的 `result`。`browser` 例外：它的参数全部交给 agent-browser（agent-browser 自己有 `--json`），输出也是 agent-browser 的（§7.9）。
+- `handoff` 成功时输出 `the user handed the tab back; continue with phroura browser`。`wait` 取回 `browser.navigate` 的结果时输出 `allowed <host> for this session's browser tabs; open it again`。
 
 ### 7.2 输出
 
@@ -1866,6 +1981,13 @@ offered 13 characters on a copy card (rq_8); the user copies them with a click
 
 $ phroura notify "测试全部通过" --level success
 notified (system)
+
+$ phroura browser open http://localhost:5173/login
+（之后是 agent-browser 自己的输出）
+
+$ phroura handoff --why "请登录后交还，我接着填表"
+phroura: waiting for user (rq_9). If this command is killed by a timeout, run: phroura wait rq_9
+the user handed the tab back; continue with phroura browser
 
 $ phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
 phroura: waiting for user (rq_7). If this command is killed by a timeout, run: phroura wait rq_7
@@ -1939,8 +2061,8 @@ phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--age
 - **Codex 的批准**：文件已是最新（或本次刚写好）时，只读检查用户有没有在 Codex 里批准，永不写入 `config.toml` 的信任状态，也不计算 Codex 的哈希。十个事件各取第一个属于 phroura 的处理器，键为 `<配置目录的真实路径>/hooks.json:<蛇形事件名>:<组下标>:<处理器下标>`（下标从 0 起，蛇形事件名为 `session_start`、`user_prompt_submit`、`permission_request`、`post_tool_use`、`stop`、`interrupt`、`session_end`、`subagent_start`、`subagent_stop`、`pre_tool_use`）。`config.toml` 逐行读，跳过多行字符串和多行数组，键按 TOML 1.1 的写法归一（带引号、点分、表头里的空格、转义都算同一个键；`\xHH` 是字符 U+00HH），找 `hooks.state."<键>"` 下的 `trusted_hash` 和 `enabled`：每个键都有非空的 `trusted_hash` 且没有 `enabled = false`，并且处理器在写入前就在这个位置上，才算已批准，状态为 `ok`；否则为 `untrusted`，message 为 `approve in Codex /hooks`（`config.toml` 不存在也是这样；本次新加的处理器即使位置上留着别的处理器的信任也算这一种，下次检查时才可能是 `ok`），有 `enabled = false` 的为 `turned off in Codex /hooks`。键里含 `"`、`\`、`'` 或控制字符；`config.toml` 存在却读不了、超过 1 MiB、有读不懂的行；`features`、`hooks`、`hooks.state` 或某个键的信任写成了内联表或表数组；`trusted_hash` 不是单行字符串、`enabled` 或 `[features]` 的那两项不是布尔值（包括写成了表、下面还有键）时，无法判断，也报 `untrusted`，message 为 `cannot confirm approval in Codex config.toml`。`config.toml` 里的内联 hook（`[[hooks.Stop]]` 这类）不影响判断。check / dry-run 里文件还要改时报 `missing` / `outdated`，不检查批准。`config.toml` 的 `[features]` 表里有 `hooks = false` 或 `codex_hooks = false`（或顶层的 `features.hooks = false`、`features.codex_hooks = false`）时 hook 一律不执行，无论 `hooks.json` 是否最新都报告 `conflict`、不写，message 为 `hooks are turned off in Codex config.toml`。
 - **Codex notify**（除非 `--no-hooks`）：只处理 `config.toml` 的顶层 `notify` 行，报告的 kind 为 `notify`。hooks 被批准之前，回合结束只有它报。没有时在第一个表之前插入 `notify = ["<home>/.phroura/bin/phroura", "hook", "codex"]`；没有表就追加。helper 路径为绝对路径，不用 `$HOME`（Codex 不展开它）。已有相同数组（允许空白、单引号和行尾注释）时不动；已有其他 notify、重复 notify 或无法安全识别的 notify 值则 `conflict`，告知 Codex notify 只有一个槽，需用户自己合并。只做文本处理，保留其他字节；无法安全定位顶层行时报告 `error`，不猜测修改。
 - **pi 扩展**（除非 `--no-hooks`）：写自有文件 `extensions/phroura.ts`（附录 B），内容是内嵌的模板，订阅的事件由 helper 的事件表填入。文件第一行是标记 `// phroura:managed…`：不存在就创建；第一行是标记就整体替换为当前版本（相同则不写）；存在但第一行不是标记（包括空文件）则 `conflict`，不覆盖用户自己的同名文件。pi 在启动时加载扩展，已经在跑的 pi 要 `/reload` 或重启后才上报。
-- **Codex 规则**（除非 `--no-hooks`，ADR-0011）：写自有文件 `rules/phroura.rules`，kind 为 `rules`，让 `phroura` 的 agent 子命令在 Codex 的沙箱外执行（附录 C）。内容是内嵌的模板：第一行是标记 `# phroura:managed`（后面可以跟说明文字），然后是一条 `prefix_rule(pattern = ["phroura", [<子命令>…]], decision = "allow", justification = …)`，子命令取自 helper 的放行表：只放已实现、只经 socket 和终端对话、结果不会在沙箱外执行 agent 指定内容的子命令（目前是 `ping`、`preview`、`open`、`diff`、`download`、`screenshot`、`tunnel`、`pick`、`copy`、`notify`、`wait`、`cancel`、`status`、`presets`），`secret`、`serve`、`setup`、`hook`、`spawn`、`close`、`__spawn` 永不放行。不存在就创建，`rules/` 不存在时在已有的配置目录里新建；第一行是标记就整体替换为当前版本（相同则不写）；存在但第一行不是标记（包括空文件）则 `conflict`，不覆盖用户自己的同名文件。
-- **说明**（除非 `--no-docs`）：将内嵌 skill 写入 Claude Code 和 pi 配置目录的 `skills/phroura/SKILL.md`（两者用同一份）。`skills/phroura/` 是 Phroura 的目录：这个文件不论内容一律整体替换为当前版本（相同则不写），撤销时也一律删掉（ADR-0010）。在 Codex `AGENTS.md` 中追加或替换 `<!-- phroura:begin -->` … `<!-- phroura:end -->` 块。两个标记必须各占一行（去掉行首行尾的空白和行尾 `\r` 后等于标记），成对、唯一且顺序正确，否则 `error`，不写（ADR-0010 起收紧：以前不要求独占一行）。追加时与原文空一行，替换时块外字节完全保留，撤销按整行删（见下面的"撤销"）。说明列出 agent 用的命令（ping、preview、open、diff、download、secret、screenshot、tunnel、pick、copy、notify、wait、cancel）和 JSON 输出与退出码（附录 C）；`status` 由 hook 调用，不写进说明。
+- **Codex 规则**（除非 `--no-hooks`，ADR-0011）：写自有文件 `rules/phroura.rules`，kind 为 `rules`，让 `phroura` 的 agent 子命令在 Codex 的沙箱外执行（附录 C）。内容是内嵌的模板：第一行是标记 `# phroura:managed`（后面可以跟说明文字），然后是一条 `prefix_rule(pattern = ["phroura", [<子命令>…]], decision = "allow", justification = …)`，子命令取自 helper 的放行表：只放已实现、只经 socket 和终端对话、结果不会在沙箱外执行 agent 指定内容的子命令（目前是 `ping`、`preview`、`open`、`diff`、`download`、`screenshot`、`tunnel`、`pick`、`copy`、`notify`、`wait`、`cancel`、`status`、`presets`、`handoff`），`secret`、`serve`、`setup`、`hook`、`spawn`、`close`、`__spawn`、`browser` 永不放行。不存在就创建，`rules/` 不存在时在已有的配置目录里新建；第一行是标记就整体替换为当前版本（相同则不写）；存在但第一行不是标记（包括空文件）则 `conflict`，不覆盖用户自己的同名文件。
+- **说明**（除非 `--no-docs`）：将内嵌 skill 写入 Claude Code 和 pi 配置目录的 `skills/phroura/SKILL.md`（两者用同一份）。`skills/phroura/` 是 Phroura 的目录：这个文件不论内容一律整体替换为当前版本（相同则不写），撤销时也一律删掉（ADR-0010）。在 Codex `AGENTS.md` 中追加或替换 `<!-- phroura:begin -->` … `<!-- phroura:end -->` 块。两个标记必须各占一行（去掉行首行尾的空白和行尾 `\r` 后等于标记），成对、唯一且顺序正确，否则 `error`，不写（ADR-0010 起收紧：以前不要求独占一行）。追加时与原文空一行，替换时块外字节完全保留，撤销按整行删（见下面的"撤销"）。说明列出 agent 用的命令（ping、preview、open、diff、download、secret、screenshot、tunnel、pick、copy、notify、wait、cancel、browser、handoff）和 JSON 输出与退出码（附录 C）；`status` 由 hook 调用，不写进说明。
 - **PATH**（`--path`，§3 第 5 条）：目标依次是 `~/.bashrc`、`~/.zshrc`，agent 为空、kind 为 `path`。文件不存在报告 `skipped`（message `file missing`），不创建。标记块是 §3 第 5 条的三行，开始和结束标记各占一行（比较时去掉行尾 `\r`）、成对、唯一且顺序正确，否则 `error`、不写（以前的 `deploy/path.go` 只看开始标记，只有开始标记或有两个块时跳过；现在收紧为 `error`）；块内容完全一致为 `ok`，不同为 `outdated`（替换块，块外字节逐字节保留），没有块为 `missing`、action `update`、message `configuration missing`（追加在文件末尾，不加空行；文件不以换行结尾时先补一个换行）。读取和写入前生成的新内容上限 1 MiB。
 - **写入**：内容相同则完全不写；需要写时使用目标同目录的临时文件再 rename，保留原权限位，新文件权限为 `0600`。rename 之前再看一次目标，大小、修改时间或 inode 和读取时不同就放弃，报告 `error`，message `target changed while writing`。目标为符号链接时更新指向的文件，保留链接；悬空或循环链接报告 `error`。插入的行用文件里第一个换行的风格（`\r\n` 或 `\n`），新文件用 `\n`。旧说明文件/块不备份。各文件独立执行：某个文件失败仍检查和处理其余目标，不提供跨文件事务；除了上面的两道检查（`--expect` 和 rename 前的比较），不支持与其他配置写入者并发修改。
 - **诊断**：message 只用固定英文短句。各目标的转换和解析遇到的错误先归到固定的句子，归不进去的一律报 `invalid target file`，不把底层错误（比如 JSON 解析器给出的字符）写进 message 或 stderr（不变量 3）。
@@ -2320,6 +2442,18 @@ next: phroura close chat-ready
 
 每个回执和结果的最后都是 `next:` 行，一个可选的下一步一行，除了要自己写的 `<brief>`，都可以直接运行；各命令的细节在 `phroura <命令> --help` 里（每个命令各一段，退出码表共用），和 helper 同一个提交构建。`await`、`show` 只读文件、跑 git 和 check，终端离线也能用；`delegate`、`send` 要终端在线。这几个命令会在子 agent 写过的树上运行 git 和 check，所以永远不进 Codex 的放行表（ADR-0011）。
 
+### 7.9 `browser`
+
+`phroura browser <参数>...` 是 agent-browser 的包装（ADR-0035）：向终端要到本会话的 CDP 端点，再把参数原样交给 agent-browser。
+
+1. 在 PATH 里找 `agent-browser`。找不到时不连终端，退出码 1，stderr 为 `phroura: unsupported: agent-browser is not installed; install it with: npm install -g agent-browser`（它连终端里的浏览器，不需要 `agent-browser install` 下载的浏览器）。
+2. 唯一的参数是 `--help` 或 `-h` 时，先打印包装命令自己的说明（接管、安装、沙箱），装了 agent-browser 再执行 `agent-browser --help`，没装就以 0 退出：第 1 条不适用。没有参数，或者唯一的参数是 `--version`、`-V` 时，不连终端，直接执行 agent-browser。
+3. 参数里出现 `--cdp`、`--session`、`--provider`、`-p`、`--auto-connect`、`--engine`（含 `--flag=value` 的写法；`--` 之后的不看）时是用法错误，退出码 2，stderr 写明 `phroura browser sets the browser and the session itself; drop <参数名>`：它们会让 agent-browser 连到别的浏览器或别的 daemon。
+4. 调 `browser.attach`，`wait` 为 60（这个命令没有 `--wait`，参数都是 agent-browser 的）。收到 `request.pending`、待处理结果、错误时，按 §7.2、§7.3 输出和退出，与别的在线命令相同。
+5. 成功后设好环境变量 `AGENT_BROWSER_CDP`（`cdpUrl`）和 `AGENT_BROWSER_SESSION`（`session`），以 `exec` 替换自身执行 agent-browser：参数、stdin、stdout、stderr 和退出码都是 agent-browser 的，helper 自己不输出任何内容。环境里原有的这两个变量被覆盖。
+
+agent-browser 的 CLI 和 daemon 之间走 Unix socket，agent 的沙箱开着时它本身就跑不了，所以 `browser` 要在沙箱外执行；它在沙箱外执行 agent 给的内容（比如 `eval`），所以不进 Codex 的放行表（ADR-0011），由用户逐次批准或者自己加规则。`handoff` 只经 socket 和终端对话，进放行表。
+
 ---
 
 ## 8. 安全考虑
@@ -2335,6 +2469,7 @@ next: phroura close chat-ready
 | 预览页调用应用能力 | 以 `Untrusted` 页面加载，不能调用 Go 绑定；新窗口和外链交给系统浏览器。 |
 | 终端输出中的恶意转义序列触发动作 | v1 不开放 OSC 通道；以后开放的条件见附录 D。 |
 | 敏感值进入日志 | secret 值、剪贴板全文、token 一律不写日志。 |
+| 被注入的 agent 操作浏览器（ADR-0035） | 默认关；每个会话要用户允许一次。调试端口不出本机，agent 只经网关看到、操作自己建的标签；网关逐条放行方法，本机文件、cookie、别的标签、前台都碰不到。局域网的 host 逐个确认，本机的服务只放行隧道的端口。用户接管期间网关关掉请求日志，密码不进 agent 的输出。**不防**：允许之后，agent 能以用户的登录状态访问公网网站（标签和预览共用 profile）；用户交还标签后，页面上的一切它都读得到；调试端口开着时，本机任何进程都能连它（只在回环上）。 |
 | 被注入的 agent 派发子 agent | 启动命令只来自本机预设，agent 只能选名字；默认要确认，卡片显示最终命令行；硬上限按连接计；布局和焦点不归 agent 决定。子 agent 的回复按不可信数据处理，委派的声明和事实分开放，文本里标 `(untrusted)`。委派的 check 由父 agent 自己的 CLI 在它自己的沙箱里运行，终端和 serve 从不执行；事实的 git 调用不执行仓库配置的任何程序（§6.12）。`agent.spawn` 不进 Codex 的放行表（ADR-0011），沙箱里的 agent 要经过 Codex 自己的批准。费用不防，只靠上限和界面看得见。 |
 | 被注入的 agent 在仓库里放 hook、过滤器，等用户点提交 | git 的读（§6.8、§6.12）不执行仓库配置的任何程序，凡是自动发生的调用只走读。写（`git.run`）只由用户在 Git 标签里的点击发出，按用户自己的环境执行，hook、过滤器、签名照常运行，和用户在自己的 shell 里敲同一条命令一样：面板没有多开一个口子，也没有防住。在意的用户应该让 agent 的沙箱不能写 `.git`。通道 A 没有 git 的写，agent 不能经终端代办（ADR-0031）。作业输出可能带凭据，只显示在面板里，不进日志。 |
 
@@ -2497,11 +2632,12 @@ pi 没有 shell 命令形式的 hook，只有进程内的 TS 扩展。`phroura s
 - **命令被超时杀掉时**：从输出中找 requestId，运行 `phroura wait <id>`；找不到 ID 就直接运行 `phroura wait`。
 - **让用户看某处代码或变更时**：`phroura open file:line` / `phroura diff`；已经提交了就用 `phroura diff --commit HEAD`。
 - **长任务完成或失败时**：`phroura notify`。
+- **要操作网页时**（点、填、读页面结构、等结果）：`phroura browser <agent-browser 的命令>`，用法同 agent-browser（`phroura browser open <url>`、`snapshot -i`、`click @e2`……），要先装 agent-browser。标签开在用户的右栏里，和用户的预览共用登录状态；服务器上的端口照常写（`http://localhost:5173`）。遇到登录、验证码或该由用户决定的步骤，`phroura handoff --why "…"` 请用户接管，返回后接着做；命令报 `the user has control of this tab` 也是在等用户，不要绕开。`phroura browser` 要在沙箱外执行，不在放行表里，由用户批准（§7.9）。浏览器控制默认关，报 `turned off` 时告诉用户可以在终端的设置里打开。
 - **要用户复制一段文本时**（命令、连接串）：`phroura copy` 把它放到终端的复制卡片上，用户点"复制"才进剪贴板；命令立即返回，告诉用户去点卡片即可，不要说"已复制"。
 - **委派给别的 agent**：只有用户或 skill 要求时才用 `phroura delegate`，详见 `phroura delegate --help`。语法、退出码和怎么等都在 help 和每个回执的 `next:` 行里，不写进常驻说明（ADR-0016、ADR-0027）。`delegate`、`send` 要连 socket；`await`、`show` 只读文件，在沙箱里跑时 check 也在沙箱里跑。在沙箱外批准 `delegate`、`send`，等于也让简报里的 check 在沙箱外运行，而批准时只看得到命令行（已知的限制，PROGRESS 有后续）。
 - **沙箱配置**（`spikes/03-agent-sandbox`）：沙箱默认拦住通道 A 的 socket，要用户配置，或者每次批准沙箱外执行。
   - Codex 的 `read-only`、`workspace-write` 都连不上（seccomp 对 `connect` 返回 `EPERM`，与路径和可写目录无关）。在设置里为 Codex 启用 Phroura 时，setup 写 `<配置目录>/rules/phroura.rules`（§7.6，ADR-0011），用 `prefix_rule(pattern=["phroura", ["ping", "preview", …]], decision="allow")` 让已实现的 agent 子命令在沙箱外执行（实测在真实会话里生效，Codex 把命令包成 `bash -lc` 也照样命中；项目里的 `.codex/rules/` 只在受信任的项目里加载），以后实现一个命令就加进 helper 的放行表；`secret run` 会在沙箱外执行任意命令，不能放进去。打开沙箱网络（`network.enabled`）也能连上，但整个沙箱随之能联网。规则按命令名匹配，所以 `phroura` 要在 PATH 里（§3 第 5 条），用绝对路径调用不会命中。
-  - Claude Code（Linux）开沙箱时：`sandbox.excludedCommands` 逐条列 `"phroura <子命令> *"`（`"phroura ping *"`、`"phroura preview *"`……），子命令和 Codex 的放行表同源（含 `presets`），不列 `secret`、`spawn`、`close`、`__spawn`，也不列 `delegate`、`send`、`await`：它们在哪里运行，简报里的 check 就在哪里运行。不要写 `"phroura *"`：实测它让 `phroura secret run … -- <命令>` 在沙箱外执行了任意命令。或者 `sandbox.network.allowAllUnixSockets: true`，但它放开所有 Unix socket（含 docker.sock、ssh-agent）。按路径放行的 `allowUnixSockets` 只在 macOS 生效。沙箱要 `bubblewrap` 和 `socat` 才起得来，缺 `socat` 时 Claude Code 只警告、不开沙箱。
+  - Claude Code（Linux）开沙箱时：`sandbox.excludedCommands` 逐条列 `"phroura <子命令> *"`（`"phroura ping *"`、`"phroura preview *"`……），子命令和 Codex 的放行表同源（含 `presets`），不列 `secret`、`spawn`、`close`、`__spawn`、`browser`，也不列 `delegate`、`send`、`await`：它们在哪里运行，简报里的 check 就在哪里运行。不要写 `"phroura *"`：实测它让 `phroura secret run … -- <命令>` 在沙箱外执行了任意命令。或者 `sandbox.network.allowAllUnixSockets: true`，但它放开所有 Unix socket（含 docker.sock、ssh-agent）。按路径放行的 `allowUnixSockets` 只在 macOS 生效。沙箱要 `bubblewrap` 和 `socat` 才起得来，缺 `socat` 时 Claude Code 只警告、不开沙箱。
   - `excludedCommands` 按整条命令判断，每个子命令都命中才在沙箱外跑（`spikes/07-spawn`）：`&&`、`;`、`|`、`$()`、子 shell 都夹带不出去。反过来，环境变量前缀、重定向都会让它留在沙箱里，而沙箱里连不上 socket，所以直接写 `phroura …`，输出留在 stdout，不要重定向。
 
 ---
