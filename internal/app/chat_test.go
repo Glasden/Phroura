@@ -853,7 +853,7 @@ func TestChatRenameMovesIt(t *testing.T) {
 	h := chatApp(t)
 	pane := h.shown(t)
 	// The name it takes was a deleted session's, whose Chat isn't this one.
-	h.a.chatNote("two", proto.AgentClaude, chatOther)
+	h.a.chatNote("two", proto.AgentClaude, chatOther, false, "")
 	h.a.renameView("one", "three")
 	if h.a.m.Chats["three"] != pane || h.a.m.Chats["one"] != nil || h.a.chats["three"] == nil {
 		t.Fatalf("chats %v", h.a.m.Chats)
@@ -1161,7 +1161,7 @@ func TestChatRestored(t *testing.T) {
 		t.Fatalf("subscription %+v", sub)
 	}
 	// A hook first knows better which record it is.
-	h.a.chatNote("two", proto.AgentClaude, chatOther)
+	h.a.chatNote("two", proto.AgentClaude, chatOther, false, "")
 	h.a.chatRestore(map[string]localstate.ChatRef{"two": {Agent: proto.AgentClaude, Path: chatRecord}}, []string{"two"})
 	if cs := h.a.chats["two"]; cs.path != chatOther || !cs.pane.On {
 		t.Fatalf("two: %s, on %v", cs.path, cs.pane.On)

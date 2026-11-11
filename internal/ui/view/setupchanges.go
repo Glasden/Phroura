@@ -151,6 +151,10 @@ func setupWhere(tx locales.Messages, f SetupFile, fc fileChanges) string {
 	ch := parts[0].SetupChange
 	n := len(setupLines(ch.Text))
 	switch {
+	case ch.Op == proto.SetupOpWrap:
+		return tx.SetupWhereWrap(ch.Line)
+	case ch.Op == proto.SetupOpUnwrap:
+		return tx.SetupWhereUnwrap(ch.Line)
 	case ch.Op == proto.SetupOpInsert:
 		return tx.SetupWhereInsert(ch.Line, n)
 	case ch.Op == proto.SetupOpCreate:
@@ -267,6 +271,10 @@ func setupPartView(c *ui.Context, t *theme.Tokens, f SetupFile, p setupPart, add
 		if folds && !*open {
 			return
 		}
+		if p.Op == proto.SetupOpWrap || p.Op == proto.SetupOpUnwrap {
+			wrapBox(c, t, p.SetupChange, add)
+			return
+		}
 		changeBox(c, t, func() {
 			if p.Text == "" {
 				para(c, tx.SetupOldContent(), t.Type.Caption, t.Color.TextMuted)
@@ -294,6 +302,36 @@ func setupPartView(c *ui.Context, t *theme.Tokens, f SetupFile, p setupPart, add
 }
 
 type setupFoldKey struct{}
+
+// wrapBox is what goes around a value (wrap, unwrap): Phroura's text
+// before and after it, and in its place a line saying it stays. The value
+// is the user's own and never shown (ADR-0037). It is a string in the
+// file: only its first line has a number.
+func wrapBox(c *ui.Context, t *theme.Tokens, ch SetupChange, add bool) {
+	tx := locales.In(c.Locale())
+	mark, markCol := "", t.Color.TextMuted
+	if add {
+		mark, markCol = "+", t.Color.Success
+	}
+	changeBox(c, t, func() {
+		for i, line := range setupLines(ch.Text) {
+			num := ""
+			if i == 0 && ch.Line > 0 {
+				num = strconv.Itoa(ch.Line)
+			}
+			changeLine(c.Key(i), t, num, mark, markCol, line, t.Color.Text)
+		}
+		changeLine(c.Key(wrapValueKey{}), t, "", "", markCol, "    "+tx.SetupWrapOriginal(), t.Color.TextMuted)
+		for i, line := range setupLines(strings.TrimPrefix(ch.Suffix, "\n")) {
+			changeLine(c.Key(wrapAfterKey(i)), t, "", mark, markCol, line, t.Color.Text)
+		}
+	})
+}
+
+type (
+	wrapValueKey struct{}
+	wrapAfterKey int
+)
 
 // Keys of a file's parts and of what undoing keeps, apart in one column.
 type (
@@ -775,6 +813,61 @@ func agentEnable(c *ui.Context, t *theme.Tokens, m *Model, a *Agent) {
 		})
 	})
 	reveal(m, e, revealAgent)
+}
+
+// agentStatusline is the optional status line block under "Enable
+// Phroura for <agent>" (ADR-0037), for an agent that has one: like PATH's
+// block, its files in all the agent's directories, written and undone
+// together. Nothing when not connected, or when no directory has the file.
+func agentStatusline(c *ui.Context, t *theme.Tokens, m *Model, a *Agent) {
+	tx := locales.In(c.Locale())
+	s := &m.Setup
+	spec, _ := proto.LookupAgent(a.Kind)
+	if !slices.ContainsFunc(spec.SetupFiles, func(f proto.SetupFile) bool { return f.Optional }) ||
+		s.Path.State == SetupUnavailable && s.Agent.State == SetupUnavailable {
+		return
+	}
+	g := agentSetupOf(s.Statusline, a.Kind)
+	if len(g.files) == 0 {
+		return
+	}
+	state := g.State
+	busy := state == SetupChecking
+	if s.Run.Agent == a.Kind && (s.Run.Kind == DoSetupStatusline || s.Run.Kind == DoSetupStatuslineRemove) {
+		state, busy = SetupApplying, true
+	}
+	notes := []string{tx.SettingsStatuslineAbout()}
+	status := agentStateLabel(tx, g.State, g.Updates)
+	switch {
+	case busy:
+		status = setupWorking(tx, s, state)
+	case g.State == SetupConflict && slices.ContainsFunc(g.files, func(f SetupFile) bool { return f.Note == SetupNoteStatuslineConflict }):
+		notes = append(notes, tx.SetupStatuslineConflict())
+	case g.State == SetupConflict || g.State == SetupFailed:
+		notes = append(notes, setupFailure(tx, g.Failure))
+	}
+	b := setupButtons{item: tx.SettingsStatuslineTitle(), write: DoSetupStatusline, undo: DoSetupStatuslineRemove, agent: a.Kind, undoable: g.Removable}
+	if g.Pending || busy && state == SetupApplying {
+		b.writeLabel = tx.SetupAgentEnable()
+		if g.Updates {
+			b.writeLabel = tx.SetupUpdate()
+		}
+	}
+	ui.Column(c).MaxWidth(880).Children(func() {
+		setupBlock(c, t, state, func() {
+			text(c, tx.SettingsStatuslineTitle(), t.Type.Heading, t.Color.Text).Shrink(1).MinWidth(0)
+		}, status, notes, func() {
+			for i, f := range g.files {
+				setupFileView(c.Key(i), t, f)
+			}
+		}, func() {
+			if g.State == SetupFailed && !busy {
+				setupRecheck(c, m, s)
+				return
+			}
+			b.build(c, t, m)
+		})
+	})
 }
 
 // serverHeading is "This server · <alias>".

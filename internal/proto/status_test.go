@@ -35,6 +35,12 @@ func TestSessionStatusVector(t *testing.T) {
 	if err != nil || string(b) != `{"state":"idle"}` {
 		t.Errorf("minimal params %s %v", b, err)
 	}
+	// The agent.model example of protocol §5.5.
+	var started SessionStatusParams
+	if err := json.Unmarshal([]byte(`{"state": "idle", "agent": {"kind": "claude", "sessionId": "8f3c2a", "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl", "model": "claude-opus-5-5"}}`), &started); err != nil ||
+		started.Agent == nil || *started.Agent != (StatusAgent{Kind: AgentClaude, SessionID: "8f3c2a", TranscriptPath: "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl", Model: "claude-opus-5-5"}) || started.Validate() != nil {
+		t.Errorf("agent.model example decoded %+v, %v", started.Agent, err)
+	}
 	// The turnEnd example of protocol §5.5.
 	var turn SessionStatusParams
 	if err := json.Unmarshal([]byte(`{"state": "idle", "turnEnd": true}`), &turn); err != nil || turn != (SessionStatusParams{State: StateIdle, TurnEnd: true}) || turn.Validate() != nil {
@@ -51,6 +57,7 @@ func TestSessionStatusValidate(t *testing.T) {
 		{State: StateEnded, Agent: &StatusAgent{Kind: AgentCodex, SessionID: "not an id; rm"}},
 		{State: StateError, Message: strings.Repeat("长", MaxStatusMessageLen)},
 		{State: StateIdle, TurnEnd: true, Agent: &StatusAgent{Kind: AgentClaude}},
+		{State: StateIdle, Agent: &StatusAgent{Kind: AgentClaude, Model: strings.Repeat("m", MaxChatModelIDBytes)}},
 	}
 	for _, p := range ok {
 		if err := p.Validate(); err != nil {
@@ -65,9 +72,70 @@ func TestSessionStatusValidate(t *testing.T) {
 		{State: StateIdle, Agent: &StatusAgent{Kind: AgentClaude, CWD: "relative"}},
 		{State: StateIdle, Agent: &StatusAgent{Kind: AgentClaude, TranscriptPath: "/a\nb"}},
 		{State: StateIdle, Agent: &StatusAgent{Kind: AgentClaude, SessionID: "a\u202eb"}},
+		{State: StateIdle, Agent: &StatusAgent{Kind: AgentClaude, Model: strings.Repeat("m", MaxChatModelIDBytes+1)}},
+		{State: StateIdle, Agent: &StatusAgent{Kind: AgentClaude, Model: "opus\x1b[2J"}},
+		{State: StateIdle, Agent: &StatusAgent{Kind: AgentClaude, Model: "opus\u202e"}},
 		{State: StateRunning, TurnEnd: true},
 		{State: StateWaiting, TurnEnd: true},
 		{State: StateEnded, TurnEnd: true},
+	}
+	for _, p := range bad {
+		if err := p.Validate(); err == nil || err.Code != CodeInvalidParams {
+			t.Errorf("%+v: got %v, want invalid_params", p, err)
+		}
+	}
+}
+
+// TestAgentModelVector decodes agent.model's params as protocol §5.5 shows them.
+func TestAgentModelVector(t *testing.T) {
+	const params = `{
+  "agent": {
+    "kind": "claude",
+    "sessionId": "8f3c2a",
+    "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl"
+  },
+  "model": {"id": "claude-opus-5-5", "name": "Opus 5.5", "effort": "high"}
+}`
+	var p AgentModelParams
+	if err := json.Unmarshal([]byte(params), &p); err != nil {
+		t.Fatal(err)
+	}
+	want := AgentModelParams{
+		Agent: ModelAgent{Kind: AgentClaude, SessionID: "8f3c2a", TranscriptPath: "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl"},
+		Model: ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: ChatEffortHigh},
+	}
+	if p.Agent != want.Agent || p.Model.ID != want.Model.ID || p.Model.Name != want.Model.Name || p.Model.Effort != want.Model.Effort || p.Model.Ultracode != nil {
+		t.Fatalf("decoded %+v", p)
+	}
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAgentModelValidate(t *testing.T) {
+	const record = "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl"
+	on := true
+	ok := []AgentModelParams{
+		{Agent: ModelAgent{Kind: AgentClaude, TranscriptPath: record}, Model: ChatModel{Effort: ChatEffortMax}},
+		{Agent: ModelAgent{Kind: AgentCodex, SessionID: "x", TranscriptPath: "/r.jsonl"}, Model: ChatModel{ID: "gpt-6-astra"}},
+	}
+	for _, p := range ok {
+		if err := p.Validate(); err != nil {
+			t.Errorf("%+v: %v", p, err)
+		}
+	}
+	bad := []AgentModelParams{
+		{Agent: ModelAgent{Kind: AgentClaude, TranscriptPath: record}},
+		{Agent: ModelAgent{Kind: AgentOther, TranscriptPath: record}, Model: ChatModel{ID: "m"}},
+		{Agent: ModelAgent{Kind: AgentClaude}, Model: ChatModel{ID: "m"}},
+		{Agent: ModelAgent{Kind: AgentClaude, TranscriptPath: "relative.jsonl"}, Model: ChatModel{ID: "m"}},
+		{Agent: ModelAgent{Kind: AgentClaude, TranscriptPath: record, SessionID: "a\nb"}, Model: ChatModel{ID: "m"}},
+		{Agent: ModelAgent{Kind: AgentClaude, TranscriptPath: record}, Model: ChatModel{Effort: "turbo"}},
+		// Codex's levels are not Claude's, nor the other way (§6.13).
+		{Agent: ModelAgent{Kind: AgentClaude, TranscriptPath: record}, Model: ChatModel{Effort: ChatEffortPersistent}},
+		{Agent: ModelAgent{Kind: AgentCodex, TranscriptPath: record}, Model: ChatModel{Effort: ChatEffortAuto}},
+		{Agent: ModelAgent{Kind: AgentClaude, TranscriptPath: record}, Model: ChatModel{ID: "m", Ultracode: &on}},
+		{Agent: ModelAgent{Kind: AgentClaude, TranscriptPath: record}, Model: ChatModel{Name: "a\x1bb"}},
 	}
 	for _, p := range bad {
 		if err := p.Validate(); err == nil || err.Code != CodeInvalidParams {

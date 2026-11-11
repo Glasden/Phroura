@@ -13610,6 +13610,22 @@ func (msgs Messages) SettingsPermStatusReport() string {
 	return Catalog.Format(msgs.locale, "settingsPermStatusReport", nil)
 }
 
+// SettingsPermModelReport says "Report the model and effort"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what agent.model does (the status line tells
+// the Chat the agent's model and effort).
+func SettingsPermModelReport() string { return In(i18n.Locale()).SettingsPermModelReport() }
+
+// SettingsPermModelReport says "Report the model and effort"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what agent.model does (the status line tells
+// the Chat the agent's model and effort).
+func (msgs Messages) SettingsPermModelReport() string {
+	return Catalog.Format(msgs.locale, "settingsPermModelReport", nil)
+}
+
 // SettingsPermInputNote says "The card itself is the permission."
 // in the language the app shows.
 //
@@ -20194,4 +20210,100 @@ func SettingsPermBrowserAttachNote() string { return In(i18n.Locale()).SettingsP
 // Settings, Agent permissions: why browser.attach cannot be Automatic.
 func (msgs Messages) SettingsPermBrowserAttachNote() string {
 	return Catalog.Format(msgs.locale, "settingsPermBrowserAttachNote", nil)
+}
+
+// SettingsStatuslineTitle says "Model and effort from the status line"
+// in the language the app shows.
+//
+// Settings, Agents: title of the optional block that wraps Claude's status
+// line command (ADR-0037).
+func SettingsStatuslineTitle() string { return In(i18n.Locale()).SettingsStatuslineTitle() }
+
+// SettingsStatuslineTitle says "Model and effort from the status line"
+// in the language of msgs.
+//
+// Settings, Agents: title of the optional block that wraps Claude's status
+// line command (ADR-0037).
+func (msgs Messages) SettingsStatuslineTitle() string {
+	return Catalog.Format(msgs.locale, "settingsStatuslineTitle", nil)
+}
+
+// SettingsStatuslineAbout says "Until a new Claude conversation's first message, the Chat cannot show its model and effort. This puts phroura statusl…"
+// in the language the app shows.
+//
+// Settings, Agents: what the status line block does, under its title.
+// 'phroura statusline' is a command name, not translated.
+func SettingsStatuslineAbout() string { return In(i18n.Locale()).SettingsStatuslineAbout() }
+
+// SettingsStatuslineAbout says "Until a new Claude conversation's first message, the Chat cannot show its model and effort. This puts phroura statusl…"
+// in the language of msgs.
+//
+// Settings, Agents: what the status line block does, under its title.
+// 'phroura statusline' is a command name, not translated.
+func (msgs Messages) SettingsStatuslineAbout() string {
+	return Catalog.Format(msgs.locale, "settingsStatuslineAbout", nil)
+}
+
+// SetupStatuslineConflict says "statusLine in settings.json is not a command, so it was left as is."
+// in the language the app shows.
+//
+// Settings, Agents: the status line block when Claude's statusLine is set
+// to something other than a command.
+func SetupStatuslineConflict() string { return In(i18n.Locale()).SetupStatuslineConflict() }
+
+// SetupStatuslineConflict says "statusLine in settings.json is not a command, so it was left as is."
+// in the language of msgs.
+//
+// Settings, Agents: the status line block when Claude's statusLine is set
+// to something other than a command.
+func (msgs Messages) SetupStatuslineConflict() string {
+	return Catalog.Format(msgs.locale, "setupStatuslineConflict", nil)
+}
+
+// SetupWhereWrap says "Line {line} · Around your command"
+// in the language the app shows.
+//
+// Settings, first setup: writing puts Phroura's text at both ends of the
+// user's command string, on that line.
+func SetupWhereWrap(line int) string { return In(i18n.Locale()).SetupWhereWrap(line) }
+
+// SetupWhereWrap says "Line {line} · Around your command"
+// in the language of msgs.
+//
+// Settings, first setup: writing puts Phroura's text at both ends of the
+// user's command string, on that line.
+func (msgs Messages) SetupWhereWrap(line int) string {
+	return Catalog.Format(msgs.locale, "setupWhereWrap", map[string]any{"line": line})
+}
+
+// SetupWhereUnwrap says "Line {line} · Undo takes the wrapping off"
+// in the language the app shows.
+//
+// Settings, first setup: undoing takes Phroura's text off both ends of the
+// user's command string, on that line.
+func SetupWhereUnwrap(line int) string { return In(i18n.Locale()).SetupWhereUnwrap(line) }
+
+// SetupWhereUnwrap says "Line {line} · Undo takes the wrapping off"
+// in the language of msgs.
+//
+// Settings, first setup: undoing takes Phroura's text off both ends of the
+// user's command string, on that line.
+func (msgs Messages) SetupWhereUnwrap(line int) string {
+	return Catalog.Format(msgs.locale, "setupWhereUnwrap", map[string]any{"line": line})
+}
+
+// SetupWrapOriginal says "your command, as it is"
+// in the language the app shows.
+//
+// Settings, first setup: stands in a change box for the user's own command,
+// which is never shown, between what goes before and after it.
+func SetupWrapOriginal() string { return In(i18n.Locale()).SetupWrapOriginal() }
+
+// SetupWrapOriginal says "your command, as it is"
+// in the language of msgs.
+//
+// Settings, first setup: stands in a change box for the user's own command,
+// which is never shown, between what goes before and after it.
+func (msgs Messages) SetupWrapOriginal() string {
+	return Catalog.Format(msgs.locale, "setupWrapOriginal", nil)
 }

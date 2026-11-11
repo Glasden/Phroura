@@ -110,6 +110,7 @@ func (a *App) applyStatus(s chana.Status) {
 	}
 	if p.State == proto.StateEnded {
 		delete(a.statuses, name)
+		delete(a.liveModels, name)
 		a.chatAgentGone(name)
 		a.editSession(name, func(row *widget.Session) {
 			if row.Child != "" {
@@ -161,7 +162,7 @@ func (a *App) applyStatus(s chana.Status) {
 			}
 		}
 		a.addHookRoot(st.kind, p.Agent.TranscriptPath)
-		a.chatNote(name, st.kind, p.Agent.TranscriptPath)
+		a.chatNote(name, st.kind, p.Agent.TranscriptPath, had && proc.pid != 0 && proc == prev.chatProcess, p.Agent.Model)
 		if dir := cleanServerPath(p.Agent.CWD); dir != "" {
 			st.cwd = dir
 		}
@@ -260,6 +261,7 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 		st.id, changed = id, true
 	}
 	record := ag.TranscriptPath
+	same := false
 	if record != "" {
 		// The same conversation by another spelling of its path, as a hook's can be
 		// with a linked configuration directory, is the one already known: going
@@ -270,6 +272,7 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 			record = cs.path
 		}
 		proc := agentProcess{ag.Kind, ag.PID}
+		same = had && proc.pid != 0 && proc == prev.chatProcess
 		if st.chatRecord != record || st.chatProcess != proc {
 			st.chatRecord, st.chatProcess, changed = record, proc, true
 		}
@@ -282,7 +285,7 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 	}
 	a.statuses[name] = st
 	a.addHookRoot(kind, record)
-	a.chatNote(name, kind, record)
+	a.chatNote(name, kind, record, same, "")
 	if !changed {
 		return true
 	}

@@ -886,6 +886,7 @@
   "settingsPermClipboard": "给出供你复制的文本",
   "settingsPermNotify": "发通知",
   "settingsPermStatusReport": "报告会话的状态",
+  "settingsPermModelReport": "报告模型和思考强度",
   "settingsPermInputNote": "弹出的卡片本身就是授权。",
   "settingsPermAlwaysConfirm": "会把服务器上的文件放到本机，始终需要确认。",
   "settingsPermLoopbackNote": "目标不是回环地址时始终需要确认。",
@@ -1356,5 +1357,11 @@
   "settingsBrowserControlSwitch": "允许 agent 操作网页标签",
   "settingsBrowserControlNote": "服务器上装了 agent-browser 时，agent 经 phroura browser 在右栏打开、操作网页标签，每个会话先问你。这些标签和你的网页预览共用登录状态。",
   "settingsBrowserControlRestart": "重启 Phroura 后生效。",
-  "settingsPermBrowserAttachNote": "它的标签和你的网页预览共用登录状态，始终需要确认。"
+  "settingsPermBrowserAttachNote": "它的标签和你的网页预览共用登录状态，始终需要确认。",
+  "settingsStatuslineTitle": "从状态栏读模型和思考强度",
+  "settingsStatuslineAbout": "Claude 的新会话发出第一条消息之前，Chat 显示不了模型和思考强度。开启后，你的状态栏命令前面会接上 phroura statusline：它把 Claude 给的输入原样交给你的命令，只把模型和思考强度告诉这个终端。新开的 Claude 会话生效。",
+  "setupStatuslineConflict": "settings.json 里的 statusLine 不是一条命令，没有改它。",
+  "setupWhereWrap": "第 {line} 行 · 包在原命令两端",
+  "setupWhereUnwrap": "第 {line} 行 · 撤销会去掉两端的包装",
+  "setupWrapOriginal": "你原来的命令，不改"
 }

@@ -622,6 +622,17 @@ var screens = []screen{
 			return []string{tx.SettingsAgents(), tx.SettingsQuickTitle(), tx.SettingsQuickEmpty(), tx.SettingsAgentLaunch(),
 				tx.SettingsAgentEnable("Claude Code"), tx.SetupAgentEnable(), "Claude Code", "Codex", "pi"}
 		}},
+	// Claude Code enabled, its status line not wrapped yet (ADR-0037):
+	// Phroura's text around the user's command, which is never shown.
+	{name: "settings-agents-statusline", w: 1440, h: 1500,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := agentsModel(t, l, now)
+			m.Setup.Agent = doneSetup().Agent
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SettingsStatuslineTitle(), tx.SetupWhereWrap(88), tx.SetupWrapOriginal(), tx.SetupDirOff()}
+		}},
 	// Codex's tab: enabled, its hooks waiting for approval, one of them left
 	// alone by undoing (§11.4).
 	{name: "settings-agents-codex", w: 1440, h: 900,

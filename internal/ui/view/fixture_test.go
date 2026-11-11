@@ -678,6 +678,11 @@ func firstSetup() Setup {
 				}, nil)),
 			},
 		},
+		// Claude Code's own status line command, not wrapped yet (ADR-0037).
+		Statusline: SetupAgent{SetupItem: pending, NeedsAction: true, Targets: []SetupTarget{
+			fixTarget(claude, fixFile(AgentClaude, proto.SetupStatusline, claude+"/settings.json", SetupPending,
+				[]SetupChange{{Op: proto.SetupOpWrap, Line: 88, Pointer: "/statusLine/command", Text: proto.ClaudeStatuslinePrefix, Suffix: proto.ClaudeStatuslineSuffix}}, nil)),
+		}},
 	}
 }
 
@@ -695,6 +700,10 @@ func doneSetup() Setup {
 		fixFile("", "tmux", "~/.tmux.conf", SetupComplete, nil, []SetupChange{{Op: proto.SetupOpDelete, Line: 69, Lines: 8, Text: fixTmuxBlock}}),
 	}}
 	s.Agent.SetupItem, s.Agent.NeedsAction = done, false
+	s.Statusline.SetupItem, s.Statusline.NeedsAction = done, false
+	s.Statusline.Targets[0].SetupItem = done
+	s.Statusline.Targets[0].Add = nil
+	s.Statusline.Targets[0].Remove = []SetupChange{{Op: proto.SetupOpUnwrap, Line: 88, Pointer: "/statusLine/command", Text: proto.ClaudeStatuslinePrefix, Suffix: proto.ClaudeStatuslineSuffix}}
 	for i := range s.Agent.Targets {
 		tg := &s.Agent.Targets[i]
 		if tg.State == SetupSkipped {

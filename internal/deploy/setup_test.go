@@ -168,7 +168,7 @@ func TestSetupReportAgentValidation(t *testing.T) {
 	base := proto.SetupReport{Mode: proto.SetupCheck}
 	for _, spec := range proto.SetupAgents() {
 		for _, dir := range opts.Dirs[spec.Kind] {
-			for _, file := range spec.SetupFiles {
+			for _, file := range SetupFilesOf(spec, opts) {
 				base.Targets = append(base.Targets, proto.SetupTarget{Agent: spec.Kind, Kind: file.Kind, Path: path.Join(dir, file.Name), Status: proto.SetupMissing, Action: proto.SetupCreate, Add: []proto.SetupChange{}, Remove: []proto.SetupChange{}})
 			}
 		}

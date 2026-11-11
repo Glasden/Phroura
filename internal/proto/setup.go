@@ -34,28 +34,31 @@ type SetupTarget struct {
 }
 
 const (
-	SetupRemove    = "remove"
-	SetupPath      = "path"
-	SetupDelete    = "delete"
-	SetupApply     = "apply"
-	SetupCheck     = "check"
-	SetupDryRun    = "dry-run"
-	SetupTmux      = "tmux"
-	SetupHooks     = "hooks"
-	SetupNotify    = "notify" // Codex's notify line in config.toml
-	SetupRules     = "rules"  // Codex's owned rules/phroura.rules file
-	SetupDocs      = "docs"
-	SetupDirectory = "directory"
-	SetupOK        = "ok"
-	SetupMissing   = "missing"
-	SetupOutdated  = "outdated"
-	SetupUntrusted = "untrusted" // up to date, awaiting the user's approval in the agent
-	SetupConflict  = "conflict"
-	SetupSkipped   = "skipped"
-	SetupError     = "error"
-	SetupNone      = "none"
-	SetupCreate    = "create"
-	SetupUpdate    = "update"
+	SetupRemove = "remove"
+	SetupPath   = "path"
+	SetupDelete = "delete"
+	SetupApply  = "apply"
+	SetupCheck  = "check"
+	SetupDryRun = "dry-run"
+	SetupTmux   = "tmux"
+	SetupHooks  = "hooks"
+	// SetupStatusline is Claude's statusLine wrapped in phroura statusline (ADR-0037),
+	// reported only with --statusline.
+	SetupStatusline = "statusline"
+	SetupNotify     = "notify" // Codex's notify line in config.toml
+	SetupRules      = "rules"  // Codex's owned rules/phroura.rules file
+	SetupDocs       = "docs"
+	SetupDirectory  = "directory"
+	SetupOK         = "ok"
+	SetupMissing    = "missing"
+	SetupOutdated   = "outdated"
+	SetupUntrusted  = "untrusted" // up to date, awaiting the user's approval in the agent
+	SetupConflict   = "conflict"
+	SetupSkipped    = "skipped"
+	SetupError      = "error"
+	SetupNone       = "none"
+	SetupCreate     = "create"
+	SetupUpdate     = "update"
 )
 
 // The changes of a file target (protocol §7.6 "变更", ADR-0010): ops and
@@ -70,6 +73,10 @@ const (
 	SetupOpRmdir   = "rmdir"
 	SetupOpRun     = "run"
 	SetupOpKeep    = "keep"
+	// SetupOpWrap makes the string at Pointer Text + its value + Suffix, and
+	// SetupOpUnwrap takes them off again (ADR-0037).
+	SetupOpWrap   = "wrap"
+	SetupOpUnwrap = "unwrap"
 
 	SetupKeepPosition = "position" // Codex: other groups follow; deleting would shift their approval keys
 	SetupKeepShared   = "shared"   // Codex: the handler shares its group with others
@@ -86,7 +93,29 @@ type SetupChange struct {
 	Pointer string `json:"pointer,omitempty"`
 	Path    string `json:"path,omitempty"`
 	Text    string `json:"text,omitempty"`
+	Suffix  string `json:"suffix,omitempty"`
 	Reason  string `json:"reason,omitempty"`
+}
+
+// Claude's statusLine as phroura setup writes it (protocol §7.6, ADR-0037): the
+// user's command goes between the prefix and the suffix, on lines of its own, so
+// that phroura statusline copies Claude's input to it unchanged. The command stands
+// alone where there was no statusLine.
+const (
+	ClaudeStatuslinePrefix  = "{ $HOME/.phroura/bin/phroura statusline 2>/dev/null || cat; } | {\n"
+	ClaudeStatuslineSuffix  = "\n}"
+	ClaudeStatuslineCommand = "$HOME/.phroura/bin/phroura statusline >/dev/null 2>&1"
+)
+
+// ClaudeStatuslineWrapped reports whether command is one setup wrapped, and the
+// user's command in it.
+func ClaudeStatuslineWrapped(command string) (inner string, ok bool) {
+	inner, ok = strings.CutPrefix(command, ClaudeStatuslinePrefix)
+	if !ok {
+		return "", false
+	}
+	inner, ok = strings.CutSuffix(inner, ClaudeStatuslineSuffix)
+	return inner, ok && inner != ""
 }
 
 const SetupMaxChanges = 64
@@ -128,7 +157,7 @@ func (c *SetupChange) UnmarshalJSON(b []byte) error {
 	}
 	for name, raw := range fields {
 		switch strings.ToLower(name) {
-		case "line", "lines", "pointer", "path", "text", "reason":
+		case "line", "lines", "pointer", "path", "text", "suffix", "reason":
 			if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 				return fmt.Errorf("setup report: null change field")
 			}
@@ -295,6 +324,7 @@ const (
 	SetupMessageCodexNotify          = "Codex notify has only one slot; merge the existing notify command manually"
 	SetupMessageCodexRulesConflict   = "existing rules/phroura.rules was not written by phroura; rename or remove it"
 	SetupMessagePiConflict           = "existing extensions/phroura.ts was not written by phroura; rename or remove it"
+	SetupMessageStatuslineConflict   = "statusLine is not a command"
 	SetupMessageTmuxConflict         = "conflicting tmux options"
 	SetupMessageTmuxMissing          = "tmux not installed"
 	SetupMessageTmuxTooOld           = "tmux 3.3 or later required"

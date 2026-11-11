@@ -1591,21 +1591,22 @@ type SetupItem struct {
 type SetupNote int
 
 const (
-	SetupNoteNone              SetupNote = iota
-	SetupNoteFileMissing                 // skipped: the rc file or the agent's directory does not exist
-	SetupNoteChanged                     // conflict: the file changed between the check and the click (--expect)
-	SetupNoteApproveCodex                // untrusted: approve in Codex /hooks
-	SetupNoteTurnedOffCodex              // untrusted: turned off in Codex /hooks
-	SetupNoteUnconfirmedCodex            // untrusted: cannot confirm approval in Codex config.toml
-	SetupNoteCodexHooksOff               // conflict: hooks are turned off in Codex config.toml
-	SetupNoteCodexHooksUnknown           // conflict: hooks.json holds content Codex rejects
-	SetupNoteCodexNotify                 // conflict: another notify holds Codex's one slot
-	SetupNotePiExtension                 // conflict: a pi extension of the same name is not Phroura's
-	SetupNoteTmuxConflict                // conflict: the user's tmux configuration sets an option otherwise
-	SetupNoteTmuxMissing                 // skipped: tmux is not installed
-	SetupNoteTmuxOld                     // skipped: tmux is older than 3.3
-	SetupNoteTooMany                     // error: more changes than a report carries
-	SetupNoteCodexRules                  // conflict: a rules/phroura.rules of Codex's is not Phroura's (ADR-0011)
+	SetupNoteNone               SetupNote = iota
+	SetupNoteFileMissing                  // skipped: the rc file or the agent's directory does not exist
+	SetupNoteChanged                      // conflict: the file changed between the check and the click (--expect)
+	SetupNoteApproveCodex                 // untrusted: approve in Codex /hooks
+	SetupNoteTurnedOffCodex               // untrusted: turned off in Codex /hooks
+	SetupNoteUnconfirmedCodex             // untrusted: cannot confirm approval in Codex config.toml
+	SetupNoteCodexHooksOff                // conflict: hooks are turned off in Codex config.toml
+	SetupNoteCodexHooksUnknown            // conflict: hooks.json holds content Codex rejects
+	SetupNoteCodexNotify                  // conflict: another notify holds Codex's one slot
+	SetupNotePiExtension                  // conflict: a pi extension of the same name is not Phroura's
+	SetupNoteTmuxConflict                 // conflict: the user's tmux configuration sets an option otherwise
+	SetupNoteTmuxMissing                  // skipped: tmux is not installed
+	SetupNoteTmuxOld                      // skipped: tmux is older than 3.3
+	SetupNoteTooMany                      // error: more changes than a report carries
+	SetupNoteCodexRules                   // conflict: a rules/phroura.rules of Codex's is not Phroura's (ADR-0011)
+	SetupNoteStatuslineConflict           // conflict: Claude's statusLine is not a command (ADR-0037)
 )
 
 // SetupChange is one change of protocol §7.6, as the settings pages show
@@ -1617,6 +1618,7 @@ type SetupChange struct {
 	Pointer     string // a JSON Pointer into the file, "" for none
 	Path        string // for mkdir and rmdir: the directory, "~/..." under the server's home
 	Text        string
+	Suffix      string // for wrap and unwrap: what goes after the value, Text before it
 	Reason      string // for keep: proto.SetupKeep* values
 }
 
@@ -1690,15 +1692,18 @@ type SetupAgent struct {
 // SetupRun is the write or undo running, for its item's spinner.
 type SetupRun struct {
 	Kind  ActionKind // DoSetupPath, DoSetupPathRemove, ...; zero for none
-	Agent string     // for DoSetupAgent and DoSetupAgentRemove
+	Agent string     // for DoSetupAgent, DoSetupStatusline and their undos
 }
 
 // Setup is shared by the first-setup card and Settings' Terminal and
 // Agents groups. Busy serializes all checks, writes and undos; writes and
 // undos require an explicit user Action.
 type Setup struct {
-	Path          SetupPath
-	Agent         SetupAgent
+	Path  SetupPath
+	Agent SetupAgent
+	// Statusline is the optional targets of the agents (ADR-0037: Claude's
+	// status line), apart from Agent: the card never asks for them.
+	Statusline    SetupAgent
 	Tmux          SetupTmux
 	TmuxConfig    string
 	Memory        SetupMemory
@@ -1842,6 +1847,10 @@ const (
 	DoSetupDismiss      // Shell remembers "Do not show again" for the whole card
 	DoSetupRecheck      // read-only; also refreshes Settings when the card is dismissed
 	DoSetupRestore      // Shell forgets "Do not show again" for this host
+	// DoSetupStatusline wraps Agent's status line command in its directories
+	// shown (ADR-0037); DoSetupStatuslineRemove undoes it.
+	DoSetupStatusline
+	DoSetupStatuslineRemove
 	// The right island's tab menu (§9.11.1), for Tab.
 	DoPinTab
 	DoUnpinTab

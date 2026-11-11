@@ -280,6 +280,8 @@ func (c *cli) run(args []string) int {
 		return c.serve(rest)
 	case "hook":
 		return c.hook(rest)
+	case "statusline":
+		return c.statusline()
 	case "spawn":
 		return c.spawn(rest)
 	case "delegate":

@@ -452,3 +452,46 @@ func TestAgentEnable(t *testing.T) {
 		t.Errorf("View did not unfold the file: %q", tt.Texts())
 	}
 }
+
+// TestAgentStatusline: Claude Code's status line block (ADR-0037) writes
+// and undoes its own targets, apart from enabling the agent; the user's
+// command is never shown, and Codex's tab has no such block.
+func TestAgentStatusline(t *testing.T) {
+	tx := locales.In("en")
+	for _, tc := range []struct {
+		setup  func() Setup
+		button string
+		want   Action
+	}{
+		{firstSetup, tx.SetupAgentEnable(), Action{Kind: DoSetupStatusline, Agent: AgentClaude}},
+		{doneSetup, tx.SetupUndo(), Action{Kind: DoSetupStatuslineRemove, Agent: AgentClaude}},
+	} {
+		var got []Action
+		tt, _, _ := run(t, func(now time.Time) *Model {
+			m := agentsModel(t, "en", now)
+			m.Setup = tc.setup()
+			m.Setup.Visible = false
+			m.Do = func(a Action) { got = append(got, a) }
+			return m
+		})
+		tt.SetSize(1440, 2400)
+		tt.Frame()
+		if _, ok := tt.Find(tx.SettingsStatuslineTitle()); !ok {
+			t.Fatalf("no status line block: %q", tt.Texts())
+		}
+		if err := tt.Click(tx.SetupButtonFor(tc.button, tx.SettingsStatuslineTitle())); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !slices.Equal(got, []Action{tc.want}) {
+			t.Errorf("actions %v, want %v", got, tc.want)
+		}
+	}
+	tt, m, _ := run(t, func(now time.Time) *Model { return agentsModel(t, "en", now) })
+	m.Settings.AgentTab = 1
+	tt.SetSize(1440, 2400)
+	tt.Frame()
+	if _, ok := tt.Find(tx.SettingsStatuslineTitle()); ok {
+		t.Error("Codex shows the status line block")
+	}
+}

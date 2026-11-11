@@ -226,7 +226,7 @@ func TestSetupPreviewMatchesExecutionAndRoundTrips(t *testing.T) {
 	for _, agent := range []string{proto.AgentClaude, proto.AgentCodex} {
 		for _, target := range lookupAdapter(agent).(setupInstaller).SetupTargets(path.Join(home, agent), env) {
 			old := "user text\n"
-			isJSON := target.Kind == proto.SetupHooks
+			isJSON := target.Kind == proto.SetupHooks || target.Kind == proto.SetupStatusline
 			if isJSON {
 				old = `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo user"}]}]}}`
 				if agent == proto.AgentClaude {

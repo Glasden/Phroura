@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"path"
 	"slices"
 	"strings"
@@ -31,10 +32,14 @@ type SetupOptions struct {
 	Check                bool
 	Tmux, Path, NoAgents bool
 	Remove               bool
-	Agents               []string
-	Dirs                 map[string][]string
-	Expect               map[string]string
-	Home                 string
+	// Statusline adds Claude's status line targets to a check (ADR-0037). Writing
+	// or removing with it handles those targets only: they share settings.json with
+	// the hooks, and --expect goes by path.
+	Statusline bool
+	Agents     []string
+	Dirs       map[string][]string
+	Expect     map[string]string
+	Home       string
 }
 
 func RunSetup(ctx context.Context, client *ssh.Client, helperPath string, opts SetupOptions) (proto.SetupReport, error) {
@@ -51,6 +56,9 @@ func validSetupDirectories(o SetupOptions) bool {
 		return false
 	}
 	if o.NoAgents && (!(o.Tmux || o.Path) || len(o.Agents) > 0 || len(o.Dirs) > 0) {
+		return false
+	}
+	if o.Statusline && !validOptionalSetup(o) {
 		return false
 	}
 	for _, kind := range o.Agents {
@@ -116,6 +124,12 @@ func runSetup(parent context.Context, ex executor, helper string, o SetupOptions
 	if o.Path {
 		command += " --path"
 	}
+	if o.Statusline {
+		command += " --statusline"
+		if !o.Check {
+			command += " --no-hooks --no-docs"
+		}
+	}
 	if o.NoAgents {
 		command += " --no-agents"
 	} else {
@@ -170,7 +184,7 @@ func validSetupReport(r proto.SetupReport, o SetupOptions) bool {
 		if setupSelected(o, spec.Kind) {
 			for _, dir := range o.Dirs[spec.Kind] {
 				expected[directory{spec.Kind, path.Clean(dir)}] = spec
-				maxTargets += len(spec.SetupFiles)
+				maxTargets += len(SetupFilesOf(spec, o))
 			}
 		}
 	}
@@ -236,7 +250,7 @@ func validSetupReport(r proto.SetupReport, o SetupOptions) bool {
 				return false
 			}
 			name, file := spec.SetupFileOf(t.Kind)
-			if t.Kind != proto.SetupDirectory && !file {
+			if t.Kind != proto.SetupDirectory && (!file || !slices.ContainsFunc(SetupFilesOf(spec, o), func(f proto.SetupFile) bool { return f.Kind == t.Kind })) {
 				return false
 			}
 			var key directory
@@ -273,16 +287,50 @@ func validSetupReport(r proto.SetupReport, o SetupOptions) bool {
 		if len(items) == 1 && items[proto.SetupDirectory] {
 			continue
 		}
-		if len(items) != len(spec.SetupFiles) || items[proto.SetupDirectory] {
+		files := SetupFilesOf(spec, o)
+		if len(items) != len(files) || items[proto.SetupDirectory] {
 			return false
 		}
-		for _, file := range spec.SetupFiles {
+		for _, file := range files {
 			if !items[file.Kind] {
 				return false
 			}
 		}
 	}
 	return true
+}
+
+// validOptionalSetup: a check may add the optional targets of the agents selected;
+// writing or removing them is for one agent that has some, and nothing else.
+func validOptionalSetup(o SetupOptions) bool {
+	optional := func(kind string) bool {
+		spec, _ := proto.LookupAgent(kind)
+		return slices.ContainsFunc(spec.SetupFiles, func(f proto.SetupFile) bool { return f.Optional })
+	}
+	if o.NoAgents {
+		return false
+	}
+	if !o.Check {
+		return !o.Tmux && !o.Path && len(o.Agents) == 1 && optional(o.Agents[0])
+	}
+	for _, spec := range proto.SetupAgents() {
+		if setupSelected(o, spec.Kind) && optional(spec.Kind) {
+			return true
+		}
+	}
+	return false
+}
+
+// SetupFilesOf is what a directory of spec reports with o: the optional files only
+// when asked for, and nothing else when they are being written or removed.
+func SetupFilesOf(spec proto.AgentSpec, o SetupOptions) []proto.SetupFile {
+	var files []proto.SetupFile
+	for _, f := range spec.SetupFiles {
+		if f.Optional && o.Statusline || !f.Optional && (o.Check || !o.Statusline) {
+			files = append(files, f)
+		}
+	}
+	return files
 }
 
 func validSetupChanges(t proto.SetupTarget, configDir string) bool {
@@ -294,7 +342,7 @@ func validSetupChanges(t proto.SetupTarget, configDir string) bool {
 			return false
 		}
 		for _, c := range changes {
-			if c.Line < 0 || c.Lines < 0 || c.Pointer != "" && !jsonFile || c.Reason != "" && c.Op != proto.SetupOpKeep {
+			if c.Line < 0 || c.Lines < 0 || c.Pointer != "" && !jsonFile || c.Reason != "" && c.Op != proto.SetupOpKeep || c.Suffix != "" && c.Op != proto.SetupOpWrap && c.Op != proto.SetupOpUnwrap {
 				return false
 			}
 			switch c.Op {
@@ -318,6 +366,11 @@ func validSetupChanges(t proto.SetupTarget, configDir string) bool {
 				if direction != 0 || t.Kind != proto.SetupTmux || c.Line != 0 || c.Lines != 0 || c.Pointer != "" {
 					return false
 				}
+			case proto.SetupOpWrap, proto.SetupOpUnwrap:
+				// Only the status line's fixed ends; the user's command is never in a report.
+				if t.Kind != proto.SetupStatusline || c.Pointer == "" || c.Text != proto.ClaudeStatuslinePrefix || c.Suffix != proto.ClaudeStatuslineSuffix || c.Op == proto.SetupOpWrap && direction != 0 || c.Op == proto.SetupOpUnwrap && direction != 1 {
+					return false
+				}
 			case proto.SetupOpKeep:
 				if direction != 1 || c.Text != "" || !slices.Contains([]string{proto.SetupKeepPosition, proto.SetupKeepShared, proto.SetupKeepModified, proto.SetupKeepSymlink}, c.Reason) {
 					return false
@@ -328,7 +381,45 @@ func validSetupChanges(t proto.SetupTarget, configDir string) bool {
 			if c.Path != "" && c.Op != proto.SetupOpMkdir && c.Op != proto.SetupOpRmdir {
 				return false
 			}
+			if t.Kind == proto.SetupStatusline && !validStatuslineChange(c) {
+				return false
+			}
 		}
 	}
 	return true
+}
+
+// validStatuslineChange: a status line change carries only Phroura's own
+// text (ADR-0037): its fixed command, or the fixed ends around the user's
+// command, never the user's command itself.
+func validStatuslineChange(c proto.SetupChange) bool {
+	value := []json.Token{json.Delim('{'), "type", "command", "command", proto.ClaudeStatuslineCommand, json.Delim('}')}
+	switch c.Op {
+	case proto.SetupOpWrap, proto.SetupOpUnwrap:
+		return c.Pointer == "/statusLine/command"
+	case proto.SetupOpInsert:
+		return c.Pointer == "/statusLine" && jsonTokens(c.Text, value)
+	case proto.SetupOpCreate:
+		file := append([]json.Token{json.Delim('{'), "statusLine"}, value...)
+		return c.Pointer == "" && jsonTokens(c.Text, append(file, json.Delim('}')))
+	case proto.SetupOpDelete:
+		return c.Pointer == "/statusLine" && (c.Text == "" || jsonTokens(c.Text, value))
+	case proto.SetupOpKeep:
+		return c.Pointer == "/statusLine"
+	}
+	return false
+}
+
+// jsonTokens reports whether text is one JSON value made of exactly want:
+// no other key, no repeated one, nothing after it.
+func jsonTokens(text string, want []json.Token) bool {
+	d := json.NewDecoder(strings.NewReader(text))
+	for _, w := range want {
+		tok, err := d.Token()
+		if err != nil || tok != w {
+			return false
+		}
+	}
+	_, err := d.Token()
+	return err == io.EOF
 }

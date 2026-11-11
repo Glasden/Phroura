@@ -217,6 +217,10 @@ func (s *session) dispatch(ctx context.Context, req *proto.Request) (any, string
 		if s.a.opts.OnStatus != nil {
 			return s.sessionStatus(ctx, req)
 		}
+	case proto.MethodAgentModel:
+		if s.a.opts.OnModel != nil {
+			return s.agentModel(ctx, req)
+		}
 	case proto.MethodBrowserAttach, proto.MethodBrowserHandoff:
 		if s.a.opts.Browser == nil || s.a.opts.OnRequest == nil {
 			break
@@ -286,6 +290,9 @@ func (s *session) hello(req *proto.Request) (any, string, error) {
 	if s.a.opts.OnStatus != nil {
 		methods = append(methods, proto.MethodSessionStatus)
 	}
+	if s.a.opts.OnModel != nil {
+		methods = append(methods, proto.MethodAgentModel)
+	}
 	if s.a.opts.Session != nil {
 		s.session = s.a.opts.Session(p.Origin)
 	}
@@ -318,6 +325,34 @@ func (s *session) sessionStatus(ctx context.Context, req *proto.Request) (any, s
 			s.a.opts.OnStatus(Status{Origin: origin, Session: *owner, Params: p})
 		}
 		s.a.emit(Event{Time: time.Now(), Method: proto.MethodSessionStatus, Origin: origin, Session: owner})
+		return struct{}{}, nil
+	})
+	return result, "", err
+}
+
+// agentModel passes an agent.model on for the session the origin resolved to
+// (§5.5), as sessionStatus does a status. A status line refreshes every few
+// seconds and phroura statusline reports only changes: no summary to log.
+func (s *session) agentModel(ctx context.Context, req *proto.Request) (any, string, error) {
+	var p proto.AgentModelParams
+	if err := req.Decode(&p); err != nil {
+		return nil, "", err
+	}
+	if err := p.Validate(); err != nil {
+		return nil, "", err
+	}
+	// The Chat shows the name: a peer copying the token into it must not put it
+	// on screen (invariant 3). An ID that carries it is no model's.
+	if s.a.containsToken(p.Model.ID) {
+		p.Model.ID = ""
+	}
+	p.Model.Name = s.a.safeText(p.Model.Name)
+	origin := s.origin
+	result, err := s.authorize(ctx, req, Situation{}, 0, "", "", func(_ context.Context, owner *proto.SessionInfo, _ any) (any, error) {
+		if owner != nil && p.Model.Valid() {
+			s.a.opts.OnModel(Model{Origin: origin, Session: *owner, Params: p})
+		}
+		s.a.emit(Event{Time: time.Now(), Method: proto.MethodAgentModel, Origin: origin, Session: owner})
 		return struct{}{}, nil
 	})
 	return result, "", err

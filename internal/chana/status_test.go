@@ -77,3 +77,68 @@ func TestSessionStatusNotOffered(t *testing.T) {
 	c := h.helloed(t)
 	wantCode(t, call(t, c, proto.MethodSessionStatus, proto.SessionStatusParams{State: proto.StateIdle}, nil), proto.CodeMethodNotFound)
 }
+
+// TestAgentModel checks agent.model (§5.5, ADR-0037) as TestSessionStatus does
+// session.status: offered only with OnModel, passed on with the resolved session,
+// invalid params refused, and the token kept off what the Chat shows.
+func TestAgentModel(t *testing.T) {
+	var mu sync.Mutex
+	var got []Model
+	h := newHarness(t, nil, func(a *Channel) {
+		a.opts.OnModel = func(m Model) {
+			mu.Lock()
+			got = append(got, m)
+			mu.Unlock()
+		}
+	})
+	c := h.dial(t)
+	res, err := hello(t, c, testToken, proto.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(res.Methods, ",") != "ping,request.wait,request.cancel,agent.model" {
+		t.Errorf("methods %v", res.Methods)
+	}
+	const record = "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl"
+	agent := proto.ModelAgent{Kind: proto.AgentClaude, SessionID: "8f3c2a", TranscriptPath: record}
+	p := proto.AgentModelParams{Agent: agent, Model: proto.ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: proto.ChatEffortHigh}}
+	var r map[string]any
+	if err := call(t, c, proto.MethodAgentModel, p, &r); err != nil || len(r) != 0 {
+		t.Fatalf("agent.model: %v %v", r, err)
+	}
+	wantCode(t, call(t, c, proto.MethodAgentModel, proto.AgentModelParams{Agent: agent}, nil), proto.CodeInvalidParams)
+	leak := proto.AgentModelParams{Agent: agent, Model: proto.ChatModel{ID: "x" + testToken, Name: "is " + testToken, Effort: proto.ChatEffortLow}}
+	if err := call(t, c, proto.MethodAgentModel, leak, &r); err != nil {
+		t.Fatal(err)
+	}
+	// Nothing left of it once the token is out: not passed on.
+	if err := call(t, c, proto.MethodAgentModel, proto.AgentModelParams{Agent: agent, Model: proto.ChatModel{ID: testToken}}, &r); err != nil {
+		t.Fatal(err)
+	}
+
+	other := h.dial(t)
+	if err := call(t, other, proto.MethodHello, proto.HelloParams{Protocol: proto.Version, Token: testToken,
+		Origin: proto.Origin{PID: 1, CWD: "/", Via: proto.ViaHook}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := call(t, other, proto.MethodAgentModel, p, nil); err != nil {
+		t.Fatalf("agent.model without a session: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 2 || got[0].Session.Name != "ph-test-1" || got[0].Params != p || got[0].Origin.PID != 4242 {
+		t.Fatalf("passed on %+v", got)
+	}
+	if m := got[1].Params.Model; m.ID != "" || m.Name != "is [redacted]" || m.Effort != proto.ChatEffortLow {
+		t.Errorf("the token passed on in %+v", m)
+	}
+	events, _ := h.rec.snapshot()
+	for _, e := range events {
+		if e.Method == proto.MethodAgentModel && e.Summary != "" {
+			t.Errorf("an agent.model Event has the summary %q", e.Summary)
+		}
+	}
+	unoffered := newHarness(t, nil, nil).helloed(t)
+	wantCode(t, call(t, unoffered, proto.MethodAgentModel, p, nil), proto.CodeMethodNotFound)
+}

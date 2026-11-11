@@ -45,8 +45,8 @@ type methodPolicy struct {
 // Every channel A method must declare a policy, including exempt control methods.
 var methodPolicies = map[string]methodPolicy{
 	proto.MethodHello: {}, proto.MethodPing: {}, proto.MethodRequestWait: {}, proto.MethodRequestCancel: {},
-	proto.MethodSessionStatus: {Auto, false},
-	proto.MethodAgentSpawn:    {Confirm, false}, proto.MethodAgentPresets: {Auto, false},
+	proto.MethodSessionStatus: {Auto, false}, proto.MethodAgentModel: {Auto, false},
+	proto.MethodAgentSpawn: {Confirm, false}, proto.MethodAgentPresets: {Auto, false},
 	proto.MethodPreviewOpen: {Auto, true}, "preview.screenshot": {Auto, true},
 	"file.open": {Auto, true}, "diff.open": {Auto, true}, "tunnel.open": {Auto, true},
 	"tunnel.list": {Auto, false}, "tunnel.close": {Auto, false},
@@ -82,6 +82,7 @@ func Configurable() []MethodSetting {
 		{Method: "clipboard.write", Default: Input, Input: true},
 		{Method: "notify", Default: Auto},
 		{Method: "session.status", Default: Auto},
+		{Method: proto.MethodAgentModel, Default: Auto},
 		{Method: proto.MethodAgentSpawn, Default: Confirm, ConfirmCase: true},
 		{Method: proto.MethodAgentPresets, Default: Auto},
 		{Method: proto.MethodBrowserAttach, Default: Confirm, AlwaysConfirm: true},

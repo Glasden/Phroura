@@ -36,6 +36,9 @@ type SetupFile struct {
 	Name         string // relative, '/'-separated
 	JSONPointers bool   // changes may address parts of the file by JSON Pointer
 	Owned        bool   // the entire file belongs to Phroura
+	// Optional files are reported only when asked for (setup --statusline, ADR-0037),
+	// and are not part of what an agent's setup needs to be ready.
+	Optional bool
 }
 
 // AgentSpec is what both ends know about one agent kind (ADR-0009).
@@ -63,14 +66,16 @@ type AgentSpec struct {
 	// ChatModelCatalog uses chat.models choices and acknowledges a switch through
 	// a model update, instead of fixed aliases and a command row (§6.16).
 	ChatModelCatalog bool
-	Hooks            bool           // phroura hook reports session.status (§7.5)
-	Sessions         bool           // sessions.list reads it (§6.7)
-	DefaultRoots     []string       // roots when the request gives none
-	transcriptPath   *regexp.Regexp // first capture is the configuration root (§6.7)
-	SetupFiles       []SetupFile    // report order within one directory; nil = no setup
-	SetupMaxDirs     int            // maximum configuration directories for setup
-	SetupEnv         string         // default directory's environment variable, for manual setup only
-	SetupDefault     string         // default directory relative to home
+	// ChatEfforts are its effort levels (§6.13); nil takes any protocol level.
+	ChatEfforts    []string
+	Hooks          bool           // phroura hook reports session.status (§7.5)
+	Sessions       bool           // sessions.list reads it (§6.7)
+	DefaultRoots   []string       // roots when the request gives none
+	transcriptPath *regexp.Regexp // first capture is the configuration root (§6.7)
+	SetupFiles     []SetupFile    // report order within one directory; nil = no setup
+	SetupMaxDirs   int            // maximum configuration directories for setup
+	SetupEnv       string         // default directory's environment variable, for manual setup only
+	SetupDefault   string         // default directory relative to home
 	// Spawn declares tui mode of agent.spawn (ADR-0016): its helper adapter
 	// has the capabilities, and hooks tell its turns. exec mode needs none.
 	Spawn bool
@@ -128,6 +133,7 @@ func CoordinatorWaitOf(kind string) string {
 // Agents lists registered kinds in detection and setup order.
 var Agents = []AgentSpec{
 	{
+		ChatEfforts:     []string{ChatEffortLow, ChatEffortMedium, ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortAuto},
 		Kind:            AgentClaude,
 		Chat:            true,
 		ChatSend:        true,
@@ -144,6 +150,7 @@ var Agents = []AgentSpec{
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "settings.json", JSONPointers: true},
 			{Kind: SetupDocs, Name: "skills/phroura/SKILL.md", Owned: true},
+			{Kind: SetupStatusline, Name: "settings.json", JSONPointers: true, Optional: true},
 		},
 		SetupMaxDirs: MaxSessionRoots, SetupEnv: "CLAUDE_CONFIG_DIR", SetupDefault: ".claude",
 		// Background Bash wakes an idle session without touching a draft (W1).
@@ -152,6 +159,7 @@ var Agents = []AgentSpec{
 		Interrupt:       AgentInterrupt{TUIKey: InterruptNone, TUIConfirm: InterruptByTranscript, ExecSignal: "INT", ExecResult: InterruptReadsAborted},
 	},
 	{
+		ChatEfforts:            []string{ChatEffortNone, ChatEffortMinimal, ChatEffortLow, ChatEffortMedium, ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortUltra, ChatEffortPersistent},
 		Kind:                   AgentCodex,
 		Chat:                   true,
 		ChatSend:               true,

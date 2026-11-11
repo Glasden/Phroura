@@ -69,6 +69,7 @@ type setupTarget struct {
 	Plan         func(old []byte, remove bool) ([]byte, []proto.SetupChange, error)
 	DeleteFile   bool
 	ExistingOnly bool
+	Optional     bool                             // reported only when its optional setup flag is selected
 	Kind, Name   string                           // match proto.SetupFile; Name is relative
 	Missing      []byte                           // input when the file does not exist
 	Transform    func(old []byte) ([]byte, error) // errors contain only fixed messages

@@ -3,6 +3,7 @@ package proto
 import (
 	"path"
 	"regexp"
+	"slices"
 	"unicode"
 	"unicode/utf8"
 )
@@ -148,6 +149,15 @@ type ChatModel struct {
 // ValidChatEffort reports whether effort is a protocol-defined level.
 func ValidChatEffort(effort string) bool {
 	return effort == ChatEffortAuto || ValidCodexChatEffort(effort)
+}
+
+// ValidAgentChatEffort reports whether effort is one of kind's levels
+// (§6.13); an agent without its own list takes any protocol-defined level.
+func ValidAgentChatEffort(kind, effort string) bool {
+	if spec, ok := LookupAgent(kind); ok && spec.ChatEfforts != nil {
+		return slices.Contains(spec.ChatEfforts, effort)
+	}
+	return ValidChatEffort(effort)
 }
 
 // ValidCodexChatEffort reports whether effort is a known Codex level.

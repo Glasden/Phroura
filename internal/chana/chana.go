@@ -76,8 +76,11 @@ type Options struct {
 	// OnStatus takes a session.status whose origin resolved to a session
 	// (§5.5); without it the method is not offered.
 	OnStatus func(Status)
-	OnEvent  func(Event)
-	Logf     func(format string, args ...any)
+	// OnModel takes an agent.model whose origin resolved to a session, as
+	// OnStatus does a status (ADR-0037).
+	OnModel func(Model)
+	OnEvent func(Event)
+	Logf    func(format string, args ...any)
 }
 
 // Status is a session.status for Session, as a hook or the CLI reported it.
@@ -87,6 +90,13 @@ type Status struct {
 	Origin  proto.Origin
 	Session proto.SessionInfo
 	Params  proto.SessionStatusParams
+}
+
+// Model is an agent.model whose origin resolved to a session (§5.5).
+type Model struct {
+	Origin  proto.Origin
+	Session proto.SessionInfo
+	Params  proto.AgentModelParams
 }
 
 // Event is a request's activity entry. Summary is safe for log lines.

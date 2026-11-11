@@ -67,10 +67,44 @@ func (s *serveState) cleanup(ctx context.Context) {
 		cleanupOldRoot(ctx, dir, s.cli.env.now().Add(-7*24*time.Hour))
 		dir.Close()
 	}
+	s.cleanupStatusline(ctx, base)
 	s.cleanupSpawn(ctx, base)
 	s.logMu.Lock()
 	s.rotateServeLog()
 	s.logMu.Unlock()
+}
+
+// Statusline entries are flat; leave nested directories and all links alone.
+func (s *serveState) cleanupStatusline(ctx context.Context, base *os.Root) {
+	run, err := openCleanupRoot(base, "run")
+	if err != nil {
+		return
+	}
+	defer run.Close()
+	root, err := openCleanupRoot(run, "statusline")
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	dir, err := root.Open(".")
+	if err != nil {
+		return
+	}
+	entries, err := dir.ReadDir(-1)
+	dir.Close()
+	if err != nil {
+		return
+	}
+	before := s.cli.env.now().Add(-7 * 24 * time.Hour)
+	for _, entry := range entries {
+		if ctx.Err() != nil {
+			return
+		}
+		info, err := root.Lstat(entry.Name())
+		if err == nil && info.Mode().IsRegular() && info.ModTime().Before(before) {
+			root.Remove(entry.Name())
+		}
+	}
 }
 func openCleanupRoot(parent *os.Root, name string) (*os.Root, error) {
 	info, err := parent.Lstat(name)

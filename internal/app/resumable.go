@@ -42,6 +42,7 @@ func (a *App) noteVanished(next proto.TmuxSnapshot, changes map[string]string) {
 		// good on the row its tab keeps.
 		st, ok := a.statuses[name]
 		delete(a.statuses, name)
+		delete(a.liveModels, name)
 		if a.closing[name] > 0 {
 			delete(a.closing, name)
 			continue

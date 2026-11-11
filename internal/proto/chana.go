@@ -225,6 +225,14 @@ type StatusAgent struct {
 	SessionID      string `json:"sessionId,omitempty"`
 	TranscriptPath string `json:"transcriptPath,omitempty"`
 	CWD            string `json:"cwd,omitempty"`
+	// Model is the model the agent session started on, as the hook says it:
+	// only a Claude session's start tells it.
+	Model string `json:"model,omitempty"`
+}
+
+// ValidStatusModel reports whether s can be a status's agent.model (§5.5).
+func ValidStatusModel(s string) bool {
+	return s != "" && len(s) <= MaxChatModelIDBytes && !hasControl(s)
 }
 
 // Validate checks the params as the terminal must (§5.5). An agent
@@ -251,11 +259,54 @@ func (p *SessionStatusParams) Validate() *Error {
 				return Errorf(CodeInvalidParams, "agent fields must be short text without control characters")
 			}
 		}
+		if a.Model != "" && !ValidStatusModel(a.Model) {
+			return Errorf(CodeInvalidParams, "agent model must be a short model ID")
+		}
 		for _, s := range []string{a.TranscriptPath, a.CWD} {
 			if s != "" && !strings.HasPrefix(s, "/") {
 				return Errorf(CodeInvalidParams, "agent paths must be absolute")
 			}
 		}
+	}
+	return nil
+}
+
+// MethodAgentModel reports the model settings the agent is on now, as phroura
+// statusline reads them from Claude's status line input (§5.5, ADR-0037).
+const MethodAgentModel = "agent.model"
+
+// AgentModelParams are the params of agent.model (§5.5).
+type AgentModelParams struct {
+	Agent ModelAgent `json:"agent"`
+	Model ChatModel  `json:"model"`
+}
+
+// ModelAgent is the agent session whose model settings agent.model tells.
+type ModelAgent struct {
+	Kind           string `json:"kind"`
+	SessionID      string `json:"sessionId,omitempty"`
+	TranscriptPath string `json:"transcriptPath"`
+}
+
+// Validate checks the params as the terminal must (§5.5): a known agent, its
+// record's absolute path, and model settings of the chat.rows format (§6.13).
+func (p *AgentModelParams) Validate() *Error {
+	a := p.Agent
+	if !KnownAgent(a.Kind) {
+		return Errorf(CodeInvalidParams, "unknown agent kind")
+	}
+	if a.TranscriptPath == "" {
+		return Errorf(CodeInvalidParams, "agent needs its transcriptPath")
+	}
+	status := SessionStatusParams{State: StateIdle, Agent: &StatusAgent{Kind: a.Kind, SessionID: a.SessionID, TranscriptPath: a.TranscriptPath}}
+	if err := status.Validate(); err != nil {
+		return err
+	}
+	if !p.Model.Valid() || p.Model.Ultracode != nil {
+		return Errorf(CodeInvalidParams, "model must give an id, a name or an effort, and no ultracode")
+	}
+	if p.Model.Effort != "" && !ValidAgentChatEffort(a.Kind, p.Model.Effort) {
+		return Errorf(CodeInvalidParams, "effort is not one of the agent's levels")
 	}
 	return nil
 }

@@ -514,6 +514,13 @@ func (a *App) channelOptions(c *connection) chana.Options {
 				}
 			})
 		},
+		OnModel: func(m chana.Model) {
+			a.o.Platform.Post(func() {
+				if a.live(c) {
+					a.applyModel(m)
+				}
+			})
+		},
 		OnEvent: func(e chana.Event) { a.connectionEvent(c, e) },
 	}
 }

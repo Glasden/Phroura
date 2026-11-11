@@ -150,6 +150,41 @@ func TestHookClaudeEvents(t *testing.T) {
 	}
 }
 
+// TestHookClaudeConversationChange: /clear and /resume end a conversation, not the
+// agent, and only a start says the model (protocol appendix B, 2.1.322).
+func TestHookClaudeConversationChange(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		send  bool
+		model string
+	}{
+		{`{"hook_event_name":"SessionEnd","reason":"clear"}`, false, ""},
+		{`{"hook_event_name":"SessionEnd","reason":"resume"}`, false, ""},
+		{`{"hook_event_name":"SessionEnd","reason":"prompt_input_exit"}`, true, ""},
+		{`{"hook_event_name":"SessionEnd","reason":"logout"}`, true, ""},
+		{`{"hook_event_name":"SessionEnd","reason":7}`, true, ""},
+		{`{"hook_event_name":"SessionEnd"}`, true, ""},
+		{`{"hook_event_name":"SessionStart","source":"startup","model":"claude-opus-5-5"}`, true, "claude-opus-5-5"},
+		{`{"hook_event_name":"SessionStart","source":"clear"}`, true, ""},
+		{`{"hook_event_name":"SessionStart","model":{"id":"claude-opus-5-5"}}`, true, ""},
+		{`{"hook_event_name":"SessionStart","model":"opus\u202e"}`, true, ""},
+		{`{"hook_event_name":"SessionStart","model":"` + strings.Repeat("m", proto.MaxChatModelIDBytes+1) + `"}`, true, ""},
+		{`{"hook_event_name":"UserPromptSubmit","model":"claude-opus-5-5"}`, true, ""},
+	} {
+		p, err := parseHook(proto.AgentClaude, []byte(tc.input))
+		if err != nil || (p != nil) != tc.send {
+			t.Errorf("%s: got %+v, %v", tc.input, p, err)
+			continue
+		}
+		if p == nil {
+			continue
+		}
+		if p.Agent == nil || p.Agent.Model != tc.model || p.Validate() != nil {
+			t.Errorf("%s: agent %+v, %v", tc.input, p.Agent, p.Validate())
+		}
+	}
+}
+
 func TestHookClaudeMessage(t *testing.T) {
 	for _, message := range []string{strings.Repeat("x", 201), strings.Repeat("中🙂é", 100)} {
 		b, _ := json.Marshal(map[string]string{"hook_event_name": "Notification", "message": message})

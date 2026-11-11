@@ -39,7 +39,7 @@ func TestAgentSpecs(t *testing.T) {
 			if got := LookupSetupFile(s.Kind, f.Kind); got != f {
 				t.Errorf("LookupSetupFile(%q, %q) = %+v, want %+v", s.Kind, f.Kind, got, f)
 			}
-			if files[f.Kind] || (f.Kind != SetupHooks && f.Kind != SetupDocs && !(s.Kind == AgentCodex && (f.Kind == SetupNotify || f.Kind == SetupRules))) {
+			if files[f.Kind] || (f.Kind != SetupHooks && f.Kind != SetupDocs && !(s.Kind == AgentCodex && (f.Kind == SetupNotify || f.Kind == SetupRules)) && !(s.Kind == AgentClaude && f.Kind == SetupStatusline)) || f.Optional != (f.Kind == SetupStatusline) {
 				t.Errorf("%s has invalid or duplicate setup target kind %q", s.Kind, f.Kind)
 			}
 			files[f.Kind] = true
@@ -169,5 +169,23 @@ func TestAgentDelegationCapabilities(t *testing.T) {
 	}
 	if CoordinatorWaitOf("no-such-kind") != WaitPoll || CoordinatorWaitOf("") != WaitPoll {
 		t.Error("an unknown kind must poll")
+	}
+}
+
+// TestAgentChatEfforts: an agent's effort levels are protocol levels, and
+// Codex's are those its chat.models know (§6.13).
+func TestAgentChatEfforts(t *testing.T) {
+	for _, spec := range Agents {
+		for _, e := range spec.ChatEfforts {
+			if !ValidChatEffort(e) || !ValidAgentChatEffort(spec.Kind, e) {
+				t.Errorf("%s: %q", spec.Kind, e)
+			}
+		}
+	}
+	codex, _ := LookupAgent(AgentCodex)
+	for _, e := range []string{ChatEffortNone, ChatEffortMinimal, ChatEffortLow, ChatEffortMedium, ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortUltra, ChatEffortPersistent, ChatEffortAuto} {
+		if slices.Contains(codex.ChatEfforts, e) != ValidCodexChatEffort(e) {
+			t.Errorf("codex: %q", e)
+		}
 	}
 }

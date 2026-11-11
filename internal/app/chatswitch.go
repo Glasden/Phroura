@@ -145,16 +145,26 @@ func (a *App) chatModelChoose(name, id, effort string) {
 // knows nothing of what came before it. UI thread.
 func (a *App) chatModelTake(cs *chatState, m *proto.ChatModel, reset bool) {
 	if reset {
-		cs.pane.AgentModel = view.ChatModelState{}
+		// What the status line said last is not older than a record read again now.
+		cs.pane.AgentModel = cs.base
+		defer a.chatModelTake(cs, cs.live, false)
 	}
 	if m == nil {
 		return
 	}
 	am := &cs.pane.AgentModel
+	// The name and the ID are of one model: another model's ID takes away the name
+	// the one before had, and its name the ID.
 	if m.ID != "" {
+		if am.ID != "" && m.ID != am.ID && m.Name == "" {
+			am.Name = ""
+		}
 		am.ID = m.ID
 	}
 	if m.Name != "" {
+		if am.Name != "" && m.Name != am.Name && m.ID == "" {
+			am.ID = ""
+		}
 		am.Name = m.Name
 	}
 	if m.Effort != "" {

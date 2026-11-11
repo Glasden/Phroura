@@ -261,7 +261,7 @@ func setupWorking(tx locales.Messages, s *Setup, state SetupState) string {
 		return tx.SetupChecking()
 	}
 	switch s.Run.Kind {
-	case DoSetupPathRemove, DoSetupAgentRemove, DoSetupTmuxRemove:
+	case DoSetupPathRemove, DoSetupAgentRemove, DoSetupTmuxRemove, DoSetupStatuslineRemove:
 		return tx.SetupUndoing()
 	}
 	return tx.SetupWriting()

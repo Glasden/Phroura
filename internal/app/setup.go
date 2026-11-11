@@ -104,12 +104,12 @@ func setupDirs(home string, agents []view.Agent, hooks map[string][]string, hist
 		}
 		o.Dirs[spec.Kind] = dirs
 	}
-	o.Check, o.Path, o.Tmux, o.Home = true, true, true, home
+	o.Check, o.Path, o.Tmux, o.Statusline, o.Home = true, true, true, true, home
 	return o, true
 }
 
 func sameSetupDirs(a, b deploy.SetupOptions) bool {
-	if a.Tmux != b.Tmux || a.Path != b.Path || a.Home != b.Home || len(a.Dirs) != len(b.Dirs) {
+	if a.Tmux != b.Tmux || a.Path != b.Path || a.Statusline != b.Statusline || a.Home != b.Home || len(a.Dirs) != len(b.Dirs) {
 		return false
 	}
 	for kind, dirs := range a.Dirs {
@@ -136,9 +136,10 @@ func (a *App) resetSetup(c *connection) {
 	}
 	a.setup = nil
 	a.m.Setup = view.Setup{Memory: a.setupMemory, TmuxConfig: RecommendedTmuxConfig,
-		Path:  view.SetupPath{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
-		Agent: view.SetupAgent{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
-		Tmux:  view.SetupTmux{SetupItem: view.SetupItem{State: view.SetupUnavailable}}}
+		Path:       view.SetupPath{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
+		Agent:      view.SetupAgent{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
+		Statusline: view.SetupAgent{SetupItem: view.SetupItem{State: view.SetupUnavailable}},
+		Tmux:       view.SetupTmux{SetupItem: view.SetupItem{State: view.SetupUnavailable}}}
 	if c != nil {
 		a.setup = &setupConnection{c: c}
 	}
@@ -196,7 +197,7 @@ func (a *App) checkSetup(force bool) {
 		a.m.Setup.Stale = false
 		item := view.SetupItem{State: view.SetupFailed, Failure: view.SetupFailureDirectories}
 		a.m.Setup.Path.SetupItem, a.m.Setup.Agent.SetupItem = item, item
-		a.m.Setup.Tmux.SetupItem = item
+		a.m.Setup.Statusline.SetupItem, a.m.Setup.Tmux.SetupItem = item, item
 		s.report = nil
 		a.showSetup()
 		return
@@ -243,10 +244,19 @@ func (a *App) setupAction(action view.Action) {
 		}
 		apply.Agents = []string{action.Agent}
 		apply.Dirs = map[string][]string{action.Agent: slices.Clone(o.Dirs[action.Agent])}
+	case view.DoSetupStatusline, view.DoSetupStatuslineRemove:
+		spec, valid := proto.LookupAgent(action.Agent)
+		if !valid || !slices.ContainsFunc(spec.SetupFiles, func(f proto.SetupFile) bool { return f.Optional }) {
+			return
+		}
+		// The status line shares settings.json with the hooks, and --expect
+		// goes by path: writing it handles nothing else (protocol §7.6).
+		apply.Statusline, apply.Agents = true, []string{action.Agent}
+		apply.Dirs = map[string][]string{action.Agent: slices.Clone(o.Dirs[action.Agent])}
 	default:
 		return
 	}
-	apply.Remove = kind == view.DoSetupPathRemove || kind == view.DoSetupTmuxRemove || kind == view.DoSetupAgentRemove
+	apply.Remove = kind == view.DoSetupPathRemove || kind == view.DoSetupTmuxRemove || kind == view.DoSetupAgentRemove || kind == view.DoSetupStatuslineRemove
 	available := false
 	for _, target := range s.report.Targets {
 		// A tmux target without a file (tmux unusable, nothing found) has
@@ -276,9 +286,17 @@ func setupActionTarget(t proto.SetupTarget, action view.Action) bool {
 	case view.DoSetupTmux, view.DoSetupTmuxRemove:
 		return t.Kind == proto.SetupTmux
 	case view.DoSetupAgent, view.DoSetupAgentRemove:
-		return t.Agent == action.Agent
+		return t.Agent == action.Agent && !setupOptional(t)
+	case view.DoSetupStatusline, view.DoSetupStatuslineRemove:
+		return t.Agent == action.Agent && setupOptional(t)
 	}
 	return false
+}
+
+// setupOptional reports whether t is one of the targets a check reports
+// only when asked for (ADR-0037).
+func setupOptional(t proto.SetupTarget) bool {
+	return t.Kind != proto.SetupDirectory && proto.LookupSetupFile(t.Agent, t.Kind).Optional
 }
 
 // One worker holds the slot for both the optional mutation and its subsequent
@@ -302,17 +320,15 @@ func (a *App) runSetup(s *setupConnection, o deploy.SetupOptions, action view.Ac
 		case view.DoSetupTmux, view.DoSetupTmuxRemove:
 			a.m.Setup.Tmux.SetupItem = item
 		case view.DoSetupAgent, view.DoSetupAgentRemove:
-			a.m.Setup.Agent.SetupItem = item
-			for i := range a.m.Setup.Agent.Targets {
-				if a.m.Setup.Agent.Targets[i].Agent == action.Agent {
-					a.m.Setup.Agent.Targets[i].SetupItem = item
-				}
-			}
+			setupAgentItem(&a.m.Setup.Agent, action.Agent, item)
+		case view.DoSetupStatusline, view.DoSetupStatuslineRemove:
+			setupAgentItem(&a.m.Setup.Statusline, action.Agent, item)
 		}
 	} else {
 		a.m.Setup.Run = view.SetupRun{}
 		item := view.SetupItem{State: view.SetupChecking}
 		a.m.Setup.Path.SetupItem, a.m.Setup.Agent.SetupItem, a.m.Setup.Tmux.SetupItem = item, item, item
+		a.m.Setup.Statusline.SetupItem = item
 	}
 	a.m.Setup.Agent.Dirs = setupModelDirs(o, s.home)
 	c, home, helper := s.c, s.home, s.helper
@@ -363,6 +379,7 @@ func (a *App) runSetup(s *setupConnection, o deploy.SetupOptions, action view.Ac
 			added, written := a.m.Setup.Path.Added, a.m.Setup.Tmux.Written
 			a.m.Setup.Path = setupPathReportModel(report, checkErr, home)
 			a.m.Setup.Agent = setupAgentModel(report, checkErr, home)
+			a.m.Setup.Statusline = setupStatuslineModel(report, checkErr, home)
 			a.m.Setup.Tmux = setupTmuxModel(report, checkErr, home)
 			a.m.Setup.Agent.Dirs = setupModelDirs(o, home)
 			if writing && applyErr == nil {
@@ -390,12 +407,9 @@ func (a *App) runSetup(s *setupConnection, o deploy.SetupOptions, action view.Ac
 				case view.DoSetupTmux, view.DoSetupTmuxRemove:
 					a.m.Setup.Tmux.SetupItem = item
 				case view.DoSetupAgent, view.DoSetupAgentRemove:
-					a.m.Setup.Agent.SetupItem = item
-					for i := range a.m.Setup.Agent.Targets {
-						if a.m.Setup.Agent.Targets[i].Agent == action.Agent {
-							a.m.Setup.Agent.Targets[i].SetupItem = item
-						}
-					}
+					setupAgentItem(&a.m.Setup.Agent, action.Agent, item)
+				case view.DoSetupStatusline, view.DoSetupStatuslineRemove:
+					setupAgentItem(&a.m.Setup.Statusline, action.Agent, item)
 				}
 			}
 			a.showSetup()
@@ -405,6 +419,16 @@ func (a *App) runSetup(s *setupConnection, o deploy.SetupOptions, action view.Ac
 			a.syncSetup()
 		})
 	})
+}
+
+// setupAgentItem sets the state of an agent item and of kind's targets in it.
+func setupAgentItem(m *view.SetupAgent, kind string, item view.SetupItem) {
+	m.SetupItem = item
+	for i := range m.Targets {
+		if m.Targets[i].Agent == kind {
+			m.Targets[i].SetupItem = item
+		}
+	}
 }
 
 func setupFailure(err error) view.SetupFailure {
@@ -458,6 +482,7 @@ var setupNotes = map[string]view.SetupNote{
 	proto.SetupMessageTmuxMissing:        view.SetupNoteTmuxMissing,
 	proto.SetupMessageTmuxTooOld:         view.SetupNoteTmuxOld,
 	proto.SetupMessageTooManyChanges:     view.SetupNoteTooMany,
+	proto.SetupMessageStatuslineConflict: view.SetupNoteStatuslineConflict,
 }
 
 func setupTargetItem(t proto.SetupTarget) view.SetupItem {
@@ -493,7 +518,9 @@ func setupFileModel(t proto.SetupTarget, home string) view.SetupFile {
 					text = text[:len(text)-1]
 				}
 			}
-			out = append(out, view.SetupChange{Op: c.Op, Line: c.Line, Lines: c.Lines, Pointer: textsafe.Line(c.Pointer, setupDisplayLimit), Path: setupDisplayPath(home, c.Path), Text: text, Reason: c.Reason})
+			// A suffix is only ever Phroura's own (deploy checks it).
+			suffix, _ := textsafe.Code(c.Suffix)
+			out = append(out, view.SetupChange{Op: c.Op, Line: c.Line, Lines: c.Lines, Pointer: textsafe.Line(c.Pointer, setupDisplayLimit), Path: setupDisplayPath(home, c.Path), Text: text, Suffix: suffix, Reason: c.Reason})
 		}
 		return out
 	}
@@ -533,13 +560,26 @@ func setupPathReportModel(r proto.SetupReport, err error, home string) view.Setu
 }
 
 func setupAgentModel(r proto.SetupReport, err error, home string) view.SetupAgent {
+	return setupAgentTargets(r, err, home, false)
+}
+
+// setupStatuslineModel is the agents' optional targets. None is no failure:
+// an agent directory that does not exist reports only the directory.
+func setupStatuslineModel(r proto.SetupReport, err error, home string) view.SetupAgent {
+	if err == nil && !slices.ContainsFunc(r.Targets, setupOptional) {
+		return view.SetupAgent{SetupItem: view.SetupItem{State: view.SetupSkipped}}
+	}
+	return setupAgentTargets(r, err, home, true)
+}
+
+func setupAgentTargets(r proto.SetupReport, err error, home string, optional bool) view.SetupAgent {
 	if err != nil {
 		return view.SetupAgent{SetupItem: setupFailed(err)}
 	}
 	m := view.SetupAgent{SetupItem: view.SetupItem{State: view.SetupComplete}}
 	allSkipped := true
 	for _, t := range r.Targets {
-		if t.Kind == proto.SetupTmux || t.Kind == proto.SetupPath {
+		if t.Kind == proto.SetupTmux || t.Kind == proto.SetupPath || setupOptional(t) != optional {
 			continue
 		}
 		dir := t.Path

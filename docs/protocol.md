@@ -72,6 +72,7 @@ Windows 本机：Phroura 终端                          服务器
   run/                              0700
     phroura.sock                    0600  通道 A 的 socket，由 sshd 创建
     token                           0600  通道 A 的认证 token，每次连接重新生成
+    statusline/<sessionId>          0600  `phroura statusline` 上次报出的值（§7.5），7 天后清理
   uploads/<YYYYMMDD>/                     粘贴上传、file.pick 的默认落点，7 天后清理
   shots/                                  preview.screenshot 的默认落点，7 天后清理
   spawn/<id>/                       0700  子 agent 的结果目录（§6.12），结束 24 小时后清理
@@ -278,7 +279,7 @@ agent 识别规则（实现可扩展，至少包含）：
 | `disabled` | 直接返回 `policy_denied`。 |
 
 - **授权记忆**：选"本会话总是允许"时记录 `(会话名, 方法, grantKey)`，会话重命名时随之改名，会话被关闭或从 tmux 快照消失时清除，终端进程退出时全部丢弃。不持久化。会话身份按 tmux socket、session ID 和快照中的创建时间核对；同一身份改名时迁移授权和待处理请求，同名而身份不同视为新会话。重连后的第一份快照也要核对，无法确认身份时清除旧授权，旧待处理卡片按会话已关闭结束。解析不到已验证会话时不提供、也不使用授权记忆。`grantKey` 由方法定义（如 `preview.open` 为目标 host）。关闭、改名 RPC 成功后，只有当前快照里同名会话的 socket、session ID、创建时间与发起时不同（已是另一个会话），才忽略这次响应；快照里已经没有这个名字、或发起时还没收到它的快照，照常处理。失败的响应总是提示用户。
-- **限流**：每个会话（解析不到会话时按 origin key）：展示类 `auto` 方法每分钟最多 30 次（滚动 60 秒窗口）；`hello`、`ping`、`session.status`、`request.wait`、`request.cancel`、`browser.attach` 豁免。需要用户操作的请求同时最多 1 个，第二个返回 `busy`，`data.requestId` 指向已有请求。权限路由的快照、标签挂载、卸载、重新 attach 或连接切换发生变化时，递增路由版本并复核锁外取得的解析结果；纯显示状态变化不递增。
+- **限流**：每个会话（解析不到会话时按 origin key）：展示类 `auto` 方法每分钟最多 30 次（滚动 60 秒窗口）；`hello`、`ping`、`session.status`、`agent.model`、`request.wait`、`request.cancel`、`browser.attach` 豁免。需要用户操作的请求同时最多 1 个，第二个返回 `busy`，`data.requestId` 指向已有请求。权限路由的快照、标签挂载、卸载、重新 attach 或连接切换发生变化时，递增路由版本并复核锁外取得的解析结果；纯显示状态变化不递增。
 - **总开关**（ADR-0018）：设置里关掉子代理时，`agent.spawn`、`agent.presets` 一律返回 `policy_denied`，`data.cause` 为 `off`，message 含 `sub-agents are turned off in the terminal's settings`，先于别的任何判断。待处理的 `agent.spawn` 卡片立刻结束，原调用同样返回它；批准后的复核也查。已经开始启动的一批跑完。它不是方法级的 `disabled`，不改用户存的级别。`join`、`children`、`close`、`hook` 不连终端，不受影响。
 - **浏览器控制的开关**（ADR-0035）：默认关。关着时 `browser.attach`、`browser.handoff` 一律返回 `policy_denied`，`data.cause` 为 `off`，message 含 `browser control is turned off in the terminal's settings`，先于别的任何判断，WebView2 也不带调试端口启动。运行中关掉时，已有的端点立刻作废（§5.7），待处理的 `browser.*` 卡片结束、原调用同样返回它，agent 的标签都交给用户。调试端口只能在 WebView2 启动时决定，所以打开后要重启终端才生效：重启之前 `browser.attach` 返回 `not_ready`，message 含 `restart Phroura to turn browser control on`。它和子代理的总开关一样不改用户存的级别。
 - **`agent.spawn` 的可见性**（ADR-0018）：用户可以按调用方的 kind 规定它能看到哪些预设。kind 取已验证窗格在快照里的 `agent.kind`（§6.5），不用 origin 自报的；没配规则的调用方（没有 agent 的窗格、解析不到）看全部。被藏的预设 `agent.presets` 不列，`agent.spawn` 返回和不存在相同的 `not_found`。预设也可以整条停用，效果相同。批准后的复核按请求时的调用方再算。这是给合作的 agent 的引导，不是权限边界，不因调用方的 kind 放宽任何级别。
@@ -334,6 +335,7 @@ agent 识别规则（实现可扩展，至少包含）：
 | `clipboard.write` | `input` | 在复制卡片上给出文本，用户点"复制"才写入本机剪贴板 |
 | `notify` | `auto` | 通知 |
 | `session.status` | `auto` | 上报会话状态 |
+| `agent.model` | `auto` | 上报 agent 此刻的模型设置（ADR-0037） |
 | `agent.spawn` | `confirm`；预设可单设 `auto`（§5.3） | 在服务器上起子 agent 会话 |
 | `agent.presets` | `auto` | 列出启动预设 |
 | `browser.attach` | `confirm`（下限 `confirm`） | 为本会话建 CDP 端点，让 agent-browser 操作右栏里 agent 的标签（§5.7） |
@@ -680,6 +682,7 @@ agent 识别规则（实现可扩展，至少包含）：
 - `turnEnd`：可选布尔，只能和 `"idle"` 同用（否则 `invalid_params`），表示 agent 刚跑完一轮（附录 B 里 Claude Code 的 `Stop`、Codex 的 `agent-turn-complete`）。例：`{"state": "idle", "turnEnd": true}`。这时 `message` 是这一轮回复的开头（hook 截到 200 字符），终端只拿它写系统通知的正文，取前几句（DESIGN §9.6），不显示在会话行上。
 - 终端更新该会话的状态标记；`waiting` 时，如果用户没看着该会话（§5.2），额外发系统通知（可配置）。带 `turnEnd` 的 `idle` 同样发（单独可配置，子会话不发）；上一条 `turnEnd` 之后一直是 `idle`、又在 5 秒内来的算同一回合，不再发。会话不在前台时，带 `turnEnd` 的 `idle`、或者从 `running` 变成的 `idle`，标出"有更新"（DESIGN §9.2）；终端不按 `agent.kind` 区别对待。终端为每个会话记下报过 `agent.transcriptPath` 的 agent 进程（hello 的 `origin.agent` 的 kind 和 pid）；这些进程之后发来的 `idle`，不带 `transcriptPath`、`agent.sessionId` 又和记下的不同的，整条忽略：hook 都带记录路径，这种状态只会来自 agent 的内部线程（Codex 生成标题的线程也触发 notify，附录 B）。只忽略 `idle`，`running`、`waiting`、`ended` 都照常处理；别的进程、没有 `origin.agent` 的状态也照常处理，所以 agent 没报 `ended` 就退出、同一会话里又起了别的 agent，或者会话的另一个窗格里有别的 agent 时，它们的状态不受影响。
 - 记录 `agent.sessionId` 与 tmux 会话的对应关系，供左栏会话行的标题和"恢复"使用；`ended` 时清除。用来恢复之前按 §6.7 的规则校验。
+- `agent.model`：可选，agent 这段对话开始时用的模型 ID，目前只有 Claude 的 `SessionStart`（`source` 为 `startup`）给（附录 B）。1–128 字节，合法 UTF-8，不含控制字符，否则 `invalid_params`；hook 读到不合格的值就省略这个字段。例：`{"state": "idle", "agent": {"kind": "claude", "sessionId": "8f3c2a", "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl", "model": "claude-opus-5-5"}}`。终端只拿它给这条记录的 Chat 打底（§6.13 的"新记录开头的模型设置"），和其它字段一样是不可信文本。新增可选字段，不升协议版本。
 - **自述状态**（ADR-0034）：终端还经通道 B 拿到 agent 自己记的状态：快照里会话当前窗口当前窗格的 `agent`（§6.5），和 `chat.prompt` 结果里的 `agent`（§6.14）。它和 hook 报的状态合成一份，后到的为准：
   - 一次观察的时刻，`chat.prompt` 取终端发出请求的时刻，快照取事件到达的时刻。会话已有一条比这个时刻新的 hook 状态时，这次观察不用：hook 到终端要 250–440 ms（S11），观察可能是它之前读的。
   - 否则观察到的 `state` 成为会话的状态，种类、对话 ID、记录路径跟着更新。状态没变时保留原来的 `message`，变了就清掉。hook 报的 `error` 不被自述的 `idle` 改掉：出错之后 agent 本来就是空闲的。
@@ -691,6 +694,29 @@ agent 识别规则（实现可扩展，至少包含）：
 - origin 解析不到会话时静默忽略，仍返回成功。
 
 ---
+
+#### `agent.model`
+
+由 `phroura statusline` 调用（§7.5，ADR-0037），报告 agent 此刻的模型设置：Claude Code 交给状态栏命令的输入是它自己算好的值，新对话在第一条消息之前也有。
+
+```jsonc
+// params
+{
+  "agent": {
+    "kind": "claude",
+    "sessionId": "8f3c2a",
+    "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl"
+  },
+  "model": {"id": "claude-opus-5-5", "name": "Opus 5.5", "effort": "high"}
+}
+// result
+{}
+```
+
+- `agent.kind` 必须是已知的 agent kind（不能是 `other`），`transcriptPath` 必填、是绝对路径，`sessionId` 可选；三者的长度和字符同 `session.status` 的 `agent`。`model` 按 §6.13"模型设置的格式"，至少有一个字段；状态栏的输入里没有 ultracode，helper 不给 `ultracode`。不合格回 `invalid_params`。
+- 终端按 origin 解析会话（同 `session.status`，解析不到时静默忽略，仍返回成功），为每个会话记下最近一次的 `transcriptPath` 和 `model`，替换之前的。会话的 Chat 正在读这条记录（路径相同，或文件名相同、agent 相同，同 §5.5 自述状态的规则）时按字段合并进当前值；Chat 之后换到这条记录、或重建时也合并（§6.13"状态栏的模型设置"）。
+- 它只改 Chat 显示的模型设置：不改会话状态，不发通知，不标"有更新"，不提供 Chat 的入口，不授权发送。和其它字段一样是不可信文本。
+- hello 的 `origin.via` 为 `"hook"`。新增方法，不升协议版本。
 
 #### `agent.spawn`
 
@@ -1476,6 +1502,7 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 - 删除已过期的 secret；
 - 删除对应 tmux 会话已不存在的 scope（`global` 除外）。只在 tmux 列出了会话、或明确报告没有 tmux 服务器时删；tmux 不可用、超时、权限错误时一律保留；
 - 删除 `uploads/`、`shots/` 中 mtime 超过 7 天的普通文件，以及 mtime 超过 7 天的空目录；不跟随符号链接；
+- 删除 `run/statusline/` 中 mtime 超过 7 天的普通文件，不跟随符号链接，不删目录本身；
 - 滚动 `logs/serve.log`：每行是 `<RFC 3339 时间> <helper 自己的定长消息>`，不含参数、路径和服务器上其它程序的输出；超过 5 MiB 时改名为 `serve.log.1`，覆盖旧的；
 - 删除 `spawn/` 下已结束、会话也不在了（按 §6.12 的身份比较）超过 24 小时的目录。还开着的会话不删，用户可能留着窗格回看，它的 `join`、`close` 还要用。结束时间取 `exit.json` 的 `at`，没有就取目录里最新文件的 mtime：目录本身的 mtime 不随文件追加变化。tmux 不可用或 `socket` 不同时判断不了，按还开着算，有 `exit.json` 且超过 7 天才删。总量超过 64 MiB 时从最旧的已结束目录删起，先删会话不在了的。没有 `meta.json` 且超过 1 小时的目录是建到一半的，也删掉。
 
@@ -1772,8 +1799,10 @@ serve 依次做：
     - 其它输出（包括 `Kept model as …`、报错）不给出任何字段。
   - 这些是记录和命令输出的长相，没有文档，Claude Code 升级后要回归。认错的后果只是终端显示得不对，下一次请求后纠正。
 - **Codex 的模型设置来源**（0.167.0）：`type` 为 `turn_context` 时，`payload.model` 给出 `id`，`payload.effort` 给出 `effort`。`event_msg` 中的 `thread_settings_applied` 从 `payload.thread_settings` 的 `model` 和 `reasoning_effort` 取值，切换成功后无需等下一回合。两种记录都省略 `name`。
-- **模型设置的格式**：`id`、`name` 是合法 UTF-8，不含 NUL 和控制字符，`id` 1–128 字节，`name` 1–64 字节；`effort` 是对应 agent 上面列出的值之一。不合格式的值当作那条记录没有给出这个字段，同一条记录给出的其它字段照常。
+- **模型设置的格式**：`id`、`name` 是合法 UTF-8，不含 NUL 和控制字符，`id` 1–128 字节，`name` 1–64 字节；`effort` 是对应 agent 上面列出的值之一（`chat.rows` 之外，`agent.model` 也按这一条校验，不合格时整个调用 `invalid_params`）。不合格式的值当作那条记录没有给出这个字段，同一条记录给出的其它字段照常。
 - **模型设置的发送**：和 `meta` 同一套规则，带 `file` 的 `reset` 带本次向后扫描范围里合并出的值，每个字段取范围里最新的那条，一个字段都没有时省略。之后只在和这个订阅上一次发出的值不同时带 `model`，带的是完整的当前值，省略表示没变；只改变 `model` 的记录也可以发 `rows` 为空、`start < end` 的事件。不带 `file` 的 `reset`、`ended` 事件和 `chat.history` 结果不带 `model`。给了 `after` 续订时 serve 不知道之前的值，之后带的只是续订以来给出的字段，所以终端对不带 `reset` 的事件按字段合并：带了的字段覆盖，省略的保留已有的值；`reset` 才整个替换。和其他字段一样是不可信文本；这是新增可选字段，不升协议版本。
+- **新记录开头的模型设置**（终端）：新对话在第一条消息之前，记录里还没有模型设置（Claude 的 `model` 附件和 `api-request` 都随第一条消息写入）。终端给 Chat 换记录时，如果新旧记录由同一个 agent 进程报出（§5.5 记下的 `origin.agent` 的 kind 和 pid 相同，如 Claude 的 `/clear`、`/resume`），把旧记录的当前值带过来作为底子：模型和思考强度属于进程，换对话不变，ultracode 也一样（2.1.322 实测）。hook 报了 `agent.model` 的，底子的 `id` 取它，`id` 变了就丢掉带来的 `name`。`reset` 先恢复成底子再按字段合并本次的 `model`，记录自己给出的字段总是覆盖底子；底子跟着这条记录，换记录才重新决定。
+- **状态栏的模型设置**（终端，ADR-0037）：用户启用了状态栏（§7.6）时，`agent.model`（§5.5）报 agent 此刻的设置。它和记录给出的值按到达先后逐字段合并，后到的覆盖：状态栏说的是此刻的设置，记录说的是请求和命令的结果，两者都会随设置变化而更新。`reset` 先恢复底子，合并本次的 `model`，再合并这条记录最近一次的状态栏值（重建发生时，状态栏的值不比记录旧）。状态栏没有 ultracode，ultracode 只来自记录和底子。
 - `end` 之前的内容已经发完。重连时用收到的最后一个 `end` 作为 `after`。
 - `path` 指向了别的文件、文件被删、变短或读出错时，发一条 `ended: true` 的事件，订阅结束，ID 失效。终端可以不带 `after` 重新订阅，可以用同一个 ID。
 - result 回 `{}`，所有内容都走事件，同一个订阅的事件严格按序。终端在调用之前就登记 ID，不存在事件抢在 result 之前到达的问题。
@@ -1915,6 +1944,7 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 | `phroura notify <内容>... [--title T] [--level L]`（多个参数用空格连起来） | `notify` | ✓ |
 | `phroura status <state> [--message M]` | `session.status` | ✓ |
 | `phroura hook claude\|codex\|pi` | `session.status` | ✓（不在线也退出码 0） |
+| `phroura statusline` | `agent.model`（§7.5） | ✓（不在线也退出码 0） |
 | `phroura spawn <kind> [--preset P] [--cwd D] [--name N] [--resume ID] (--prompt T \| --prompt-file F \| -) [--wait S] [--join [--timeout S]]` | `agent.spawn` | ✓ |
 | `phroura spawn --batch <文件\|-> [--wait S]` | `agent.spawn` | ✓ |
 | `phroura presets` | `agent.presets` | ✓ |
@@ -2023,7 +2053,7 @@ $ phroura secret run OPENAI_API_KEY -- npm test
 4. **注入**：值作为环境变量注入子进程，转发信号，退出码透传子进程的。
 5. **脱敏**：stdout 或 stderr 不是 TTY 时默认开启（agent 的 Bash 工具就属于这种情况）。子进程输出经管道过滤，把长度不少于 6 的值替换为 `[REDACTED:<NAME>]`。`--no-redact` 关闭。脱敏挡不住编码、截断、拆分后的值，它只是减少意外泄露。
 
-### 7.5 `hook`
+### 7.5 `hook` 和 `statusline`
 
 - `phroura hook claude`：从 stdin 读取 Claude Code 的 hook JSON，按 `hook_event_name` 映射到 `session.status`（附录 B）。
 - `phroura hook codex`：有命令行参数时是 Codex 的 `notify`，事件 JSON 是**最后一个参数**；没有参数时是 `hooks.json` 里的命令 hook，从 stdin 读 hook JSON（附录 B）。
@@ -2034,15 +2064,24 @@ $ phroura secret run OPENAI_API_KEY -- npm test
 - 终端不在线（socket 不存在、连不上）是常态，不记日志；其他失败在 `hook.log` 写一行定长消息加错误码，不写 hook 输入的任何内容、token 和 `message`。`hook.log` 超过 1 MiB 时改名为 `hook.log.1` 再写，打开方式同 `serve.log`（§6.11）。
 - `message` 截到 200 字符。映射不出 state 的事件什么都不发。
 
+**`phroura statusline`**（ADR-0037）：经 setup 包装后，由 Claude Code 的 `statusLine` 命令调用（§7.6 的状态栏目标），在管道里把状态栏的输入原样交给后面的原命令，顺便把模型设置报给终端。和 hook 一样不写进给 agent 的说明。
+
+- **透传**：stdin 边读边原样写到 stdout，不改、不丢、不加任何字节，读到 EOF 后关闭 stdout。不限字节数，只把前 64 KiB 留作解析。stdout 写失败（下游先退出了）时继续读完 stdin 并丢弃。透传不设时限：它就是用户的状态栏管道。
+- **硬性要求**：无论成功失败都以退出码 0 退出（包装里的 `|| cat` 只为 helper 不存在或不能执行而设）；stderr 不输出任何内容；错误只写 `logs/hook.log`，规则同 hook。关闭 stdout 之后的部分（连接、hello、`agent.model`）最多 500 毫秒，超时放弃。
+- **解析**：留下的内容不是一个完整的 JSON 对象就什么都不报。取 `session_id`（`proto.ValidAgentSessionID`）、`transcript_path`（绝对路径）、`model.id`、`model.display_name`（作为 `name`）、`effort.level`（作为 `effort`）。字段各自独立，不合格的当作没给，格式和 Claude 的级别同 §6.13"模型设置的格式"、"Claude 的模型设置来源"。`session_id` 或 `transcript_path` 不合格、或者模型设置一个字段都没有，就不报。`kind` 固定为 `claude`。
+- **去重**：`~/.phroura/run/statusline/<session_id>` 记着上次成功报出的值，一行 JSON：`{"conn": "<token 文件的 inode>-<mtime 的纳秒数>", "transcriptPath": "…", "model": {…}}`。`conn`、`transcriptPath`、`model` 都和这次相同就不连接终端。token 文件每次连接重新生成，终端重连后因此会再报一次。token 文件不存在（终端不在线）时不连接、不写。只在 `agent.model` 成功返回后写，同目录临时文件再 rename，文件 0600；目录不存在时建成 0700，属主和权限不对、或是符号链接时不读不写。不记 token 的内容或由它算出的任何值（不变量 3）：`transcriptPath` 或模型设置的哪个字段含有 token（不分大小写）时照样报告（终端会清掉），但不写缓存。
+
 ### 7.6 `setup`
 
 ```sh
-phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--agent-dir KIND=DIR]... [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--tmux] [--path] [--no-agents] [--expect PATH=DIGEST]...
+phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--agent-dir KIND=DIR]... [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--statusline] [--tmux] [--path] [--no-agents] [--expect PATH=DIGEST]...
 ```
 
 本地安装 agent 的 hook 和说明，可选写入推荐的 tmux 配置和 PATH 的标记块，也能把它们撤销；不连接终端，沙箱配置只写 Codex 的规则文件（ADR-0011）。目录参数支持 `--flag=value`，相对路径以当前目录为基准，不展开 `~`。`--agent-dir KIND=DIR` 可重复，在第一个 `=` 处切开；KIND 必须是支持 setup 的 agent（目前为 `claude`、`codex`、`pi`），否则是用法错误。`--claude-dir DIR` 等同 `--agent-dir claude=DIR`，`--codex-dir DIR` 等同 `--agent-dir codex=DIR`，旧写法永久保留，新旧写法可以混用、合并计数。同一 agent 的重复路径只处理一次；Claude 最多 32 个目录（`MaxSessionRoots`），Codex、pi 各最多一个（超出时经 `--codex-dir` 报 `--codex-dir may only be given once`，其余报 `<kind> takes at most N directories`）。空目录参数、位置参数、未知参数和 `--check`、`--dry-run`、`--remove` 中任意两个同用是用法错误；用法错误的消息不回显参数值。
 
 `--agent KIND` 可重复，只处理这些 agent（KIND 规则同 `--agent-dir`）；不给时处理全部支持 setup 的 agent。给了 `--agent` 时，为没选中的 agent 传目录是用法错误。`--tmux` 增加 tmux 目标，`--path` 增加 PATH 目标；`--no-agents` 排除所有 agent 目标（包括 directory），必须带 `--tmux` 或 `--path`，且不能与 `--agent`、`--agent-dir`、`--claude-dir`、`--codex-dir`、`--no-hooks`、`--no-docs` 同用，否则退出 `2`。
+
+`--statusline` 为选中的每个 Claude 配置目录增加状态栏目标（ADR-0037），不给时不处理也不报告。没选中 Claude（给了 `--agent` 而没有 `claude`）或带 `--no-agents` 时是用法错误。写入或撤销时必须同时带 `--no-hooks`：状态栏和 hook 是同一个 `settings.json` 的两个目标，`--expect` 按路径对应，一次只能处理其中一个；不满足退出 `2`。`--check`、`--dry-run` 没有这个限制，报告里同一路径有两个目标，按 `kind` 区分。
 
 `--remove` 撤销所选目标里 Phroura 写的内容（见下面的"撤销"），不写入新内容。
 
@@ -2058,6 +2097,13 @@ phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--age
   - 缺文件则创建只含 hooks 的文件，两空格缩进、`\n` 换行、末尾换行。字符串一律不转义 `<`、`>`、`&`（Codex 的 `hooks.json` 也是）。
   - 写入前把结果用同一个解析器重新解析，结果不合法、或和"原值加上插入的值"不同，报告 `error`、不写。
   - 无效 JSON（包括注释）、重复的受编辑对象键或不符合 hook 对象/数组结构时报告 `error`，不写该文件，不输出配置内容。
+- **Claude 状态栏**（`--statusline`，ADR-0037）：kind 为 `statusline`，path 是 hook 的那个 `settings.json`，只看顶层的 `statusLine`。三段固定文本是 proto 的常量：前缀 P 为 `{ $HOME/.phroura/bin/phroura statusline 2>/dev/null || cat; } | {` 加一个换行，后缀 S 为一个换行加 `}`，单独命令 C 为 `$HOME/.phroura/bin/phroura statusline >/dev/null 2>&1`。
+  - 文件不存在：`missing`、action `create`，新建只含 `{"statusLine": {"type": "command", "command": C}}` 的文件，格式同 hook 的新文件。文件里没有 `statusLine`：`missing`、action `update`，在顶层对象末尾插入同样的值，插入规则同 hook。
+  - `statusLine` 是对象、`type` 是 `"command"`、`command` 是非空字符串时：命令以 P 开头、以 S 结尾且中间非空，或等于 C，或含 `phroura statusline` 子串（用户自己合并的），为 `ok`、action `none`；否则 `missing`、action `update`，变更是一项 `wrap`，命令变成 P + 原命令 + S。写入时原命令在 JSON 里的编码字节原样保留，只在字符串引号内的两端加上 P、S 的编码（不转义 `<`、`>`、`&`）。
+  - `statusLine` 不是对象、没有 `type` 或不是 `"command"`、`command` 不是字符串或为空：`conflict`，message `statusLine is not a command`，不写。
+  - 无效 JSON、重复的 `statusLine` 键等同 hook，报 `error`。
+  - 这个目标不影响 Chat 的发送条件：终端判断 hook 是否就绪时不看它。
+  - 终端只接受这几种变更，别的报告整份作废：`wrap`、`unwrap`（pointer 为 `/statusLine/command`，`text`、`suffix` 为 P、S）；`insert`、`delete`（pointer 为 `/statusLine`，值恰好是 `{"type": "command", "command": C}`，`delete` 也可以不给 `text`）；`create`（恰好是上面的新文件）；`keep`（pointer 为 `/statusLine`）。值按 JSON 记号逐个比较，多出的键、重复的键都不算。
 - **Codex hooks**（除非 `--no-hooks`）：将附录 B 的十个事件合并进 `hooks.json`，命令为 `<home>/.phroura/bin/phroura hook codex`，带 `"timeout": 3`。helper 路径为绝对路径（理由同 notify）；路径含 `[A-Za-z0-9_./+-]` 以外的字符时整体加 POSIX 单引号（Codex 用登录 shell 加 `-c` 执行它）。某个事件已有命令含 `phroura hook codex` 子串或恰好等于要写的命令时不追加，否则在该事件数组末尾追加一组 `{"hooks": [<处理器>]}`，`PreToolUse` 的组是 `{"matcher": "^request_user_input$", "hooks": [<处理器>]}`，它的处理器只有在 `matcher` 恰好相同的组里才算我们的：别的 `matcher` 不会按我们要的时候触发。**写入只追加，永不修改、删除或重排已有的组和处理器**：Codex 的信任键含组和处理器的下标，哈希覆盖处理器的内容，任何改动都会让用户的批准失效（ADR-0009）；撤销只删不影响别的下标的组，见下面的"撤销"。只插入不重排、缺文件时的处理同 Claude hook。顶层有 `description`、`hooks` 以外的键，或某个处理器的 `type` 不是 `command`、`mcp_tool`、`prompt`、`agent` 时，Codex 会丢弃整个文件，报告 `conflict`、不写；无效 JSON 或结构不符报告 `error`。
 - **Codex 的批准**：文件已是最新（或本次刚写好）时，只读检查用户有没有在 Codex 里批准，永不写入 `config.toml` 的信任状态，也不计算 Codex 的哈希。十个事件各取第一个属于 phroura 的处理器，键为 `<配置目录的真实路径>/hooks.json:<蛇形事件名>:<组下标>:<处理器下标>`（下标从 0 起，蛇形事件名为 `session_start`、`user_prompt_submit`、`permission_request`、`post_tool_use`、`stop`、`interrupt`、`session_end`、`subagent_start`、`subagent_stop`、`pre_tool_use`）。`config.toml` 逐行读，跳过多行字符串和多行数组，键按 TOML 1.1 的写法归一（带引号、点分、表头里的空格、转义都算同一个键；`\xHH` 是字符 U+00HH），找 `hooks.state."<键>"` 下的 `trusted_hash` 和 `enabled`：每个键都有非空的 `trusted_hash` 且没有 `enabled = false`，并且处理器在写入前就在这个位置上，才算已批准，状态为 `ok`；否则为 `untrusted`，message 为 `approve in Codex /hooks`（`config.toml` 不存在也是这样；本次新加的处理器即使位置上留着别的处理器的信任也算这一种，下次检查时才可能是 `ok`），有 `enabled = false` 的为 `turned off in Codex /hooks`。键里含 `"`、`\`、`'` 或控制字符；`config.toml` 存在却读不了、超过 1 MiB、有读不懂的行；`features`、`hooks`、`hooks.state` 或某个键的信任写成了内联表或表数组；`trusted_hash` 不是单行字符串、`enabled` 或 `[features]` 的那两项不是布尔值（包括写成了表、下面还有键）时，无法判断，也报 `untrusted`，message 为 `cannot confirm approval in Codex config.toml`。`config.toml` 里的内联 hook（`[[hooks.Stop]]` 这类）不影响判断。check / dry-run 里文件还要改时报 `missing` / `outdated`，不检查批准。`config.toml` 的 `[features]` 表里有 `hooks = false` 或 `codex_hooks = false`（或顶层的 `features.hooks = false`、`features.codex_hooks = false`）时 hook 一律不执行，无论 `hooks.json` 是否最新都报告 `conflict`、不写，message 为 `hooks are turned off in Codex config.toml`。
 - **Codex notify**（除非 `--no-hooks`）：只处理 `config.toml` 的顶层 `notify` 行，报告的 kind 为 `notify`。hooks 被批准之前，回合结束只有它报。没有时在第一个表之前插入 `notify = ["<home>/.phroura/bin/phroura", "hook", "codex"]`；没有表就追加。helper 路径为绝对路径，不用 `$HOME`（Codex 不展开它）。已有相同数组（允许空白、单引号和行尾注释）时不动；已有其他 notify、重复 notify 或无法安全识别的 notify 值则 `conflict`，告知 Codex notify 只有一个槽，需用户自己合并。只做文本处理，保留其他字节；无法安全定位顶层行时报告 `error`，不猜测修改。
@@ -2097,6 +2143,7 @@ set -g mouse on
 
 - **标记块**（PATH、tmux、Codex 的 `AGENTS.md`）：删掉从开始标记所在行到结束标记所在行的整行。tmux 和 `AGENTS.md` 追加时与原文空了一行，块紧前面是一个空行（只含空白）、而且块不在文件开头时，连这个空行一起删；PATH 追加时不加空行，只删块的行。块里的内容改没改过都整块删：标记表明块是 Phroura 的，更新时也是整块替换。标记的要求同写入（各占一行、成对、唯一、顺序正确），不满足为 `error`、不写。文件删完只剩空白也不删文件（可能是用户自己建的空文件）。
 - **Claude 的 `settings.json`**：八个事件里，和我们写的处理器 `{"type": "command", "command": "$HOME/.phroura/bin/phroura hook claude"}` 按 JSON 值相同的处理器都删掉；组的 `hooks` 因此为空时删整个组，事件数组因此为空时删这个事件，`hooks` 因此为空时删 `hooks` 键。只是命令里含 `phroura hook claude` 子串的处理器是用户的，不动。文件不删。
+- **Claude 的状态栏**（`--statusline`）：`statusLine` 是只有 `type`、`command` 两个键、值恰好是 `"command"` 和 C 的对象时，删掉 `statusLine`（`delete`，pointer `/statusLine`），删除规则同 hook；值是这样、但还有别的键时不删，报 `keep`，reason `modified`。命令以 P 开头、以 S 结尾且中间非空时，变更是一项 `unwrap`，去掉两端，中间的编码字节原样保留。只含 `phroura statusline` 子串、或 P、S 被改过的，是用户的，不动、不报。文件不删。
 - **Codex 的 `hooks.json`**：十个事件各自判断。事件数组末尾连续的、按 JSON 值恰好是 `{"hooks": [我们的处理器]}`（处理器含 `"timeout": 3`；`PreToolUse` 还带写入时的 `matcher`）的组，从末尾删掉：删数组的末尾不改变任何别的组和处理器的下标（ADR-0009 的信任键）。恰好是我们的组、但后面还有别的组的，不删，报一项 `keep`，reason `position`；我们的处理器和别的处理器在同一组里的，不删，报 `keep`，reason `shared`。只是命令里含 `phroura hook codex` 子串的处理器是用户的，不动、不报。事件数组因此为空时删这个事件；`hooks` 因此为空时留下空的 `"hooks": {}`（Codex 对没有 `hooks` 键的文件的行为没验证过）。撤销不改 `config.toml` 里的信任记录（helper 永不写信任状态）：以后在同一位置写回相同的处理器，Codex 可能直接认这条旧记录，也可能要重新批准；用户在 `/hooks` 里关掉过的（`enabled = false`）也留在那个位置的键上。
 - **Codex 的 `config.toml`**：删掉和我们写的数组相同的顶层 `notify` 语句的整行（"相同"同写入，允许空白和单引号）。语句的行上或多行数组中间有注释的，不删，报 `keep`，reason `modified`：整行删会带走用户的注释。不是我们的 notify 不动、不报。
 - **说明文件、pi 扩展和 Codex 规则**：删 `skills/phroura/SKILL.md`（不看内容，`skills/phroura/` 是 Phroura 的目录）；删 `extensions/phroura.ts`、`rules/phroura.rules`，只在它们第一行是 Phroura 的标记时。只删普通文件（按 Lstat，不跟随链接）：路径本身是符号链接的不删，报 `keep`，reason `symlink`。删完后，`skills/phroura/`、`skills/`、`extensions/`、`rules/` 是真目录（Lstat）且因此变空的，逐个删掉（rmdir，不递归，不删符号链接，不删配置目录本身）。
@@ -2105,7 +2152,7 @@ set -g mouse on
 
 撤销的报告：`mode` 为 `remove`，文件目标带 `remove`（实际执行的变更，含 `keep`）。删过内容为 `ok`、`changed` 为 true，action 为 `update`（改了文件）或 `delete`（删了文件）；没有可删的为 `ok`、action `none`；只剩 `keep` 的也是 `ok`，`keep` 不算失败。文件或配置目录不存在为 `skipped`；文件解析不了、标记不对、读写失败为 `error`；`--expect` 不符为 `conflict`。Codex 的 `hooks` 撤销后不再检查批准。
 
-**变更**（ADR-0010）：`--json` 时，文件目标（kind 为 `hooks`、`notify`、`rules`、`docs`、`path`、`tmux`）带变更数组，`directory` 目标不带：
+**变更**（ADR-0010）：`--json` 时，文件目标（kind 为 `hooks`、`statusline`、`notify`、`rules`、`docs`、`path`、`tmux`）带变更数组，`directory` 目标不带：
 
 - check 和 dry-run 必须同时带 `add` 和 `remove`，可以是空数组，不能缺（缺了终端按无效报告处理，不会出现没有预览的"启用"）。`add` 是现在执行写入会做的变更，`remove` 是现在执行 `--remove` 会做的变更，和执行用同一个函数算出。两者互相独立，都相对于同一份变更前的文件，不是先后两步。
 - apply 的报告带 `add`，remove 的报告带 `remove`，都是实际执行了的变更。
@@ -2122,15 +2169,19 @@ set -g mouse on
   - `mkdir`、`rmdir`：新建、删掉目录 `path`，只随说明文件和 pi 扩展的新建、删除出现。
   - `run`：对正在运行的 tmux 执行的命令，只出现在 `add` 里。
   - `keep`：Phroura 的内容，撤销时留着不动，原因在 `reason`，位置在 `line`、`lines`、`pointer`；只出现在 `remove` 里。
+  - `wrap`：把 `pointer` 处的字符串改成 `text` + 原值 + `suffix`，原值保留；只出现在 `add` 里（Claude 的状态栏）。
+  - `unwrap`：把 `pointer` 处以 `text` 开头、以 `suffix` 结尾的字符串还原成中间的原值；只出现在 `remove` 里。
 - `line`：从 1 起的行号，按变更前的文件数。JSON 的插入点和被删的值可能在一行中间，`line` 是它所在（开始）的那行；写成一行的 JSON 文件里所有变更都在第 1 行，靠 `pointer` 区分。
 - `lines`：原文件里被替换、删掉或保留的行数，按原文数，不必和 text 的行数相同。
 - `pointer`：只用于 JSON 文件，插入、删除或保留的值的位置（RFC 6901），比如 `/hooks/Stop/2`、`/hooks/Notification`；对象成员的键是 pointer 的最后一段。
 - `path`：只用于 `mkdir`、`rmdir`，绝对路径。
+- `suffix`：只用于 `wrap`、`unwrap`，Phroura 的后缀，总是给；在规范顺序里排在 `text` 后面。
 - `text`：**只放 Phroura 自己的文本**（不变量 3），换行一律为 `\n`：
   - `insert`、`create`、`replace`、`run`：要写入或执行的内容，总是给。标记块、notify 行这类按行的内容是完整的行，每行以 `\n` 结尾；JSON 是值本身（不含键），首行不缩进，内层两个空格一级；`run` 是一行 POSIX shell 写法的命令，以 `tmux ` 开头，需要的参数加单引号（helper 实际执行时不经 shell，并在 `tmux` 后加 `-L default`）。
   - `delete`、`remove`：被删的内容和 Phroura 现在写的相同时才给（按行的内容去掉行尾 `\r` 后逐字节相同；JSON 按值相同，text 按上面的写法），否则不给：改过的旧块、旧版的说明文件、用户的行都不进报告。
+  - `wrap`、`unwrap`：Phroura 的前缀，总是给；原值不给。
   - `keep`、`mkdir`、`rmdir` 不带 text。
-- `reason`：只用于 `keep`。`position`：Codex 的组后面还有别的组，删了会改变它们的下标、让它们失去批准；`shared`：Codex 的处理器和别的处理器同组；`modified`：Codex 的 notify 语句上有注释；`symlink`：要删的文件是符号链接。
+- `reason`：只用于 `keep`。`position`：Codex 的组后面还有别的组，删了会改变它们的下标、让它们失去批准；`shared`：Codex 的处理器和别的处理器同组；`modified`：Codex 的 notify 语句上有注释，或 Claude 的 `statusLine` 除了我们写的两个键还有别的；`symlink`：要删的文件是符号链接。
 
 位置和 Phroura 的文本是精确的；为插入或删除而增删的分隔逗号、缩进和换行，追加时补的结尾换行和隔开的空行，不单独列出。JSON 的删除按容器计算：同一个容器里要删的成员，中间没有留下的成员的连成一段；段前有留下的成员时，删掉从那个成员的末尾到段末尾的字节；段前没有、段后有时，删掉从段开头到下一个留下的成员开头的字节；成员全删了而容器留下（Codex 的 `hooks`）时，括号之间清空成 `{}`。删完同样用解析器重新验证，不合法或和预期的值不同就报 `error`、不写。
 
@@ -2536,14 +2587,14 @@ agent 运行 `phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
 
 | hook 事件 | state | 说明 |
 |---|---|---|
-| `SessionStart` | `idle` | 附带 `agent.sessionId`、`transcriptPath`、`cwd`，用于建立 tmux 会话与 Claude 会话的对应关系 |
+| `SessionStart` | `idle` | 附带 `agent.sessionId`、`transcriptPath`、`cwd`，用于建立 tmux 会话与 Claude 会话的对应关系。hook 输入的 `model` 是字符串时填进 `agent.model`：只有 `source` 为 `startup` 时才有，`clear`、`resume` 不带（2.1.322 实测），思考强度都不带 |
 | `UserPromptSubmit` | `running` | |
 | `PermissionRequest` | `waiting` | 提示框上屏前 310–410 ms 发（S10），`Notification` 要晚约 6 秒，Chat 靠它在框出现之前停发（ADR-0023）。不带 `message`。这个 hook 的 stdout 能替用户批准或拒绝：helper 什么都不输出，等于不做决定，框照常出现（不变量 6）。bypass 模式下提问框也发；子代理的也发，框开在同一个 TUI 里 |
 | `PostToolUse` | `running` | 用户批准权限后，没有其它事件能把状态切回 running，靠它纠正 |
 | `Notification` | `waiting` | `message` 取 hook 输入里的 `message`。按 `notification_type`：`idle_prompt`（回复完约 60 秒没有输入）为 `idle`；`permission_prompt`、`elicitation_dialog`、`elicitation_url_dialog`、`agent_needs_input` 为 `waiting`；其余取值（`auth_success`、`agent_completed`、`quota_*` 等）不发。没有这个字段的旧版本一律 `waiting`，只有 `message` 恰好是 `Claude is waiting for your input` 时为 `idle`。提问框（AskUserQuestion）在 bypass 模式下也有，事件是 `permission_prompt`，弹出约 6 秒后才发（2.1.319 实测） |
 | `Stop` | `idle` | 带 `turnEnd: true`，`message` 取 `last_assistant_message`（原始 Markdown） |
 | `StopFailure` | `idle` | 带 `turnEnd: true`，`message` 同上。回合因 API 错误结束时只有它，没有 `Stop`；`error` 是错误类别，`last_assistant_message` 是错误文字 |
-| `SessionEnd` | `ended` | |
+| `SessionEnd` | `ended` | `reason` 为 `clear`、`resume` 时不发：这是 `/clear`、`/resume` 在同一个进程里换对话，紧接着就有带新记录的 `SessionStart`，报 `ended` 会让终端以为 agent 退出了（2.1.322 实测） |
 
 用了 `CLAUDE_CONFIG_DIR` 或者有多个配置目录（账号切换工具的各个槽位）时，Claude Code 读的是 `<配置目录>/settings.json`，所以每个目录各写一份（ADR-0006）。
 

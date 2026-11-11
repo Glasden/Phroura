@@ -61,13 +61,13 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 			targets := installer.SetupTargets("/home/u/config", setupEnv{Home: "/home/u", Helper: "/home/u/.phroura/bin/phroura"})
 			var files []proto.SetupFile
 			for _, target := range targets {
-				files = append(files, proto.SetupFile{Kind: target.Kind, Name: target.Name})
+				files = append(files, proto.SetupFile{Kind: target.Kind, Name: target.Name, Optional: target.Optional})
 				if target.Transform == nil {
 					t.Errorf("%s setup target %s has no transform", kind, target.Kind)
 				}
 			}
 			if !slices.EqualFunc(files, spec.SetupFiles, func(a, b proto.SetupFile) bool {
-				return a.Kind == b.Kind && a.Name == b.Name
+				return a.Kind == b.Kind && a.Name == b.Name && a.Optional == b.Optional
 			}) {
 				t.Errorf("%s setup files = %v, want %v", kind, files, spec.SetupFiles)
 			}

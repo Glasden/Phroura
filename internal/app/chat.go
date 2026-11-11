@@ -2,11 +2,13 @@ package app
 
 import (
 	"context"
+	"path"
 	"slices"
 	"strconv"
 	"sync"
 	"time"
 
+	"phroura/internal/chana"
 	"phroura/internal/chanb"
 	"phroura/internal/localstate"
 	"phroura/internal/proto"
@@ -51,6 +53,55 @@ type chatState struct {
 	// meta is what the record last said of the session, nil while not known
 	// (protocol §6.13): where the agent works and the git branch there.
 	meta *proto.ChatMeta
+	// base is the agent's model settings as its record begins, before the record says
+	// any (protocol §6.13): those of the record before in the same agent process, or the
+	// model a hook named at its start. What the record says goes over it.
+	base view.ChatModelState
+	// live is what the agent's status line said last of this record's model settings
+	// (protocol §6.13, ADR-0037), nil while it said none.
+	live *proto.ChatModel
+}
+
+// liveModel is an agent.model as the app keeps it for a session: the record it is
+// of, and the settings.
+type liveModel struct {
+	kind, path string
+	model      proto.ChatModel
+}
+
+// chatSameRecord says whether two paths name one record: the same conversation by
+// another spelling of its path, as with a linked configuration directory.
+func chatSameRecord(a, b string) bool {
+	return a == b || path.Base(a) == path.Base(b)
+}
+
+// chatLiveFor takes for cs what the session's status line said of its record.
+func (a *App) chatLiveFor(name string, cs *chatState) {
+	cs.live = nil
+	if lm, ok := a.liveModels[name]; ok && lm.kind == cs.agent && chatSameRecord(lm.path, cs.path) {
+		m := lm.model
+		cs.live = &m
+	}
+}
+
+// applyModel takes an agent.model of channel A (protocol §5.5): kept for the
+// session, and merged into its Chat's model settings while that reads the record.
+// It tells nothing else. UI thread.
+func (a *App) applyModel(m chana.Model) {
+	name, p := m.Session.Name, m.Params
+	kind := proto.ShownAgentKind(p.Agent.Kind)
+	if a.liveModels == nil {
+		a.liveModels = map[string]liveModel{}
+	}
+	a.liveModels[name] = liveModel{kind: kind, path: p.Agent.TranscriptPath, model: p.Model}
+	cs := a.chats[name]
+	if cs == nil || cs.agent != kind || !chatSameRecord(cs.path, p.Agent.TranscriptPath) {
+		return
+	}
+	model := p.Model
+	cs.live = &model
+	a.chatModelTake(cs, &model, false)
+	a.AfterFrame()
 }
 
 // chatIDPrefix is the start of a subscription's ID (protocol §6.13).
@@ -97,20 +148,34 @@ func (q *chatQueue) run() {
 }
 
 // chatNote takes the record a hook names for a session: the only thing that offers a
-// Chat. A status never shows one, nor takes one away (AGENTS.md invariant 4). UI thread.
-func (a *App) chatNote(name, kind, file string) {
+// Chat. A status never shows one, nor takes one away (AGENTS.md invariant 4). same says
+// that the agent process which named the record before names this one: what it was on
+// goes on into a new record, as a new conversation keeps the process's model. model is
+// the one a hook said the conversation started on, "" when it didn't. UI thread.
+func (a *App) chatNote(name, kind, file string, same bool, model string) {
 	if file == "" || !agentHasChat(kind) || !validChatRef(kind, file) {
 		return
 	}
 	cs := a.chats[name]
 	if cs == nil {
 		cs = a.newChat(name, kind, file)
+		a.chatLiveFor(name, cs)
+		a.chatModelTake(cs, cs.live, false)
 	}
 	cs.pane.Available = true
 	agentChanged := cs.agent != kind
 	if cs.path != file || agentChanged {
+		var base view.ChatModelState
+		if same && !agentChanged {
+			base = cs.pane.AgentModel
+		}
+		if model != "" && model != base.ID {
+			base.ID, base.Name = model, ""
+		}
+		cs.base = base
 		a.chatEndSubscription(cs)
 		cs.agent, cs.path, cs.pane.Agent = kind, file, kind
+		a.chatLiveFor(name, cs)
 		if agentChanged {
 			spec, _ := proto.LookupAgent(kind)
 			if !spec.ChatAttachments {
@@ -119,6 +184,13 @@ func (a *App) chatNote(name, kind, file string) {
 			a.chatPromptStop(cs)
 		}
 		a.chatForget(cs)
+	} else if model != "" && cs.base.ID == "" {
+		// The start of the conversation whose record the Chat has, as when the hook
+		// that offers it is the start's.
+		cs.base.ID = model
+		if am := &cs.pane.AgentModel; am.ID == "" && am.Name == "" {
+			am.ID = model
+		}
 	}
 	if cs.pane.Phase == view.ChatGone {
 		// A record that wasn't there may be now, and this says so.
@@ -166,7 +238,8 @@ func (a *App) chatForget(cs *chatState) {
 	cs.generation++
 	cs.known, cs.file, cs.start, cs.end = false, "", 0, 0
 	cs.wait, cs.meta = 0, nil
-	cs.pane.AgentModel = view.ChatModelState{}
+	cs.pane.AgentModel = cs.base
+	a.chatModelTake(cs, cs.live, false)
 	cs.pane.ModelOptions, cs.pane.ModelsLoading = nil, false
 	a.chatStopRetry(cs)
 	// What was sent to the record before is not this one's to wait for.

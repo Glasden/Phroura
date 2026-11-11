@@ -42,6 +42,7 @@ func (claudeAgent) SetupTargets(_ string, _ setupEnv) []setupTarget {
 			return setupPlanHooks(old, setupClaudeHookFile(), remove)
 		}},
 		{Kind: proto.SetupDocs, DeleteFile: true, Name: "skills/phroura/SKILL.md", Transform: func([]byte) ([]byte, error) { return setupSkill, nil }},
+		{Kind: proto.SetupStatusline, Name: "settings.json", Optional: true, Missing: []byte("{}"), Transform: setupClaudeStatusline, Plan: setupStatuslinePlan},
 	}
 }
 
@@ -77,6 +78,8 @@ func (a claudeAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStat
 		Message          string          `json:"message"`
 		NotificationType json.RawMessage `json:"notification_type"`
 		Reply            json.RawMessage `json:"last_assistant_message"`
+		Model            json.RawMessage `json:"model"`
+		Reason           json.RawMessage `json:"reason"`
 	}
 	if err := json.Unmarshal(input, &event); err != nil {
 		return nil, err
@@ -85,9 +88,23 @@ func (a claudeAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStat
 		if hook.Name != event.Event {
 			continue
 		}
+		if event.Event == "SessionEnd" {
+			// /clear and /resume change the conversation in the same process, and its
+			// SessionStart follows with the new record: the agent did not end.
+			switch claudeModelText(event.Reason) {
+			case "clear", "resume":
+				return nil, nil
+			}
+		}
 		p := &proto.SessionStatusParams{State: hook.State, TurnEnd: hook.TurnEnd, Agent: &proto.StatusAgent{
 			SessionID: event.SessionID, TranscriptPath: event.TranscriptPath, CWD: event.CWD,
 		}}
+		if event.Event == "SessionStart" {
+			// Only a start tells the model, before the record does (protocol appendix B).
+			if model := claudeModelText(event.Model); proto.ValidStatusModel(model) {
+				p.Agent.Model = model
+			}
+		}
 		if event.Event == "Notification" {
 			p.State = proto.StateWaiting
 			if len(event.NotificationType) == 0 {

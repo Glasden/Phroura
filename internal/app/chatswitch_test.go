@@ -1,6 +1,7 @@
 package app
 
 import (
+	"phroura/internal/chana"
 	"testing"
 	"time"
 
@@ -179,9 +180,139 @@ func TestChatModelMerges(t *testing.T) {
 
 	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Start: 600, End: 700, Model: &proto.ChatModel{ID: "claude-sonnet-5-5"}})
 	until(t, h.p.drain, func() bool { return pane.AgentModel.ID == "claude-sonnet-5-5" })
-	h.a.chatNote("one", proto.AgentClaude, "/home/u/.claude/projects/-home-u-proj/other.jsonl")
+	h.a.chatNote("one", proto.AgentClaude, "/home/u/.claude/projects/-home-u-proj/other.jsonl", false, "")
 	if pane.AgentModel != (view.ChatModelState{}) {
 		t.Fatalf("model %+v of another record", pane.AgentModel)
+	}
+}
+
+// TestChatModelIntoNewRecord: a new conversation's record says nothing of the model
+// before its first message. The same agent process keeps what it was on (/clear,
+// /resume), a start says its model, and the record goes over both (protocol §6.13).
+func TestChatModelIntoNewRecord(t *testing.T) {
+	h := chatApp(t)
+	hook := func(state, file string, pid int, model string) {
+		st := chatHook("one", state, file)
+		st.Origin.Agent = &proto.AgentOrigin{Kind: proto.AgentClaude, PID: pid}
+		st.Params.Agent.Model = model
+		h.a.applyStatus(st)
+		h.p.drain()
+	}
+	const cleared = "/home/u/.claude/projects/-home-u-proj/cleared.jsonl"
+	const started = "/home/u/.claude/projects/-home-u-proj/started.jsonl"
+	hook(proto.StateIdle, chatRecord, 100, "claude-opus-5-5")
+	pane := h.a.m.Chats["one"]
+	if pane.AgentModel != (view.ChatModelState{ID: "claude-opus-5-5"}) {
+		t.Fatalf("model %+v from the start", pane.AgentModel)
+	}
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	id := h.subID()
+	// Before its first message the record has no model: the start's stays.
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Reset: true, File: "1:2", Start: 0, End: 100})
+	until(t, h.p.drain, func() bool { return pane.Phase == view.ChatLive })
+	if pane.AgentModel != (view.ChatModelState{ID: "claude-opus-5-5"}) {
+		t.Fatalf("model %+v after an empty reset", pane.AgentModel)
+	}
+	on := true
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Start: 100, End: 300,
+		Model: &proto.ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: "high", Ultracode: &on}})
+	want := view.ChatModelState{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: "high", Ultracode: true}
+	until(t, h.p.drain, func() bool { return pane.AgentModel == want })
+
+	// /clear: the same process names another record, and says no model.
+	hook(proto.StateIdle, cleared, 100, "")
+	if pane.AgentModel != want {
+		t.Fatalf("model %+v after /clear, want %+v", pane.AgentModel, want)
+	}
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 2 })
+	id = h.subID()
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Reset: true, File: "1:3", Start: 0, End: 100})
+	until(t, h.p.drain, func() bool { return pane.Phase == view.ChatLive })
+	if pane.AgentModel != want {
+		t.Fatalf("model %+v after the new record's reset, want %+v", pane.AgentModel, want)
+	}
+	// What the new record says goes over what came along.
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Start: 100, End: 200, Model: &proto.ChatModel{Effort: "low"}})
+	want.Effort = "low"
+	until(t, h.p.drain, func() bool { return pane.AgentModel == want })
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Reset: true, File: "1:3", Start: 0, End: 200, Model: &proto.ChatModel{Effort: "max"}})
+	want.Effort = "max"
+	until(t, h.p.drain, func() bool { return pane.AgentModel == want })
+
+	// Another process starts on another model: nothing of the one before comes along.
+	hook(proto.StateIdle, started, 200, "claude-sonnet-5-5")
+	if pane.AgentModel != (view.ChatModelState{ID: "claude-sonnet-5-5"}) {
+		t.Fatalf("model %+v of another process", pane.AgentModel)
+	}
+	// Nor without a model.
+	hook(proto.StateIdle, cleared, 300, "")
+	if pane.AgentModel != (view.ChatModelState{}) {
+		t.Fatalf("model %+v of a process that said none", pane.AgentModel)
+	}
+}
+
+// TestChatModelFromStatusLine: what the status line says (agent.model, ADR-0037)
+// and what the record says go in by arrival, field by field; a reset puts the status
+// line's last over the record read again; and it waits for its record (protocol §6.13).
+func TestChatModelFromStatusLine(t *testing.T) {
+	h := chatApp(t)
+	const cleared = "/home/u/.claude/projects/-home-u-proj/cleared.jsonl"
+	model := func(file string, m proto.ChatModel) {
+		h.a.applyModel(chana.Model{Session: proto.SessionInfo{Name: "one"}, Params: proto.AgentModelParams{
+			Agent: proto.ModelAgent{Kind: proto.AgentClaude, SessionID: "8f3c2a", TranscriptPath: file}, Model: m}})
+		h.p.drain()
+	}
+	hook := func(file string, pid int, m string) {
+		st := chatHook("one", proto.StateIdle, file)
+		st.Origin.Agent = &proto.AgentOrigin{Kind: proto.AgentClaude, PID: pid}
+		st.Params.Agent.Model = m
+		h.a.applyStatus(st)
+		h.p.drain()
+	}
+	// Before the hook offers a Chat: kept for when it does.
+	model(chatRecord, proto.ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: proto.ChatEffortHigh})
+	hook(chatRecord, 100, "claude-opus-5-5")
+	pane := h.a.m.Chats["one"]
+	want := view.ChatModelState{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: proto.ChatEffortHigh}
+	if pane.AgentModel != want {
+		t.Fatalf("model %+v, want %+v", pane.AgentModel, want)
+	}
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	id := h.subID()
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Reset: true, File: "1:2", Start: 0, End: 100})
+	until(t, h.p.drain, func() bool { return pane.Phase == view.ChatLive })
+	if pane.AgentModel != want {
+		t.Fatalf("model %+v after an empty reset, want %+v", pane.AgentModel, want)
+	}
+	// The record's later word stands, and then the status line's.
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Start: 100, End: 200, Model: &proto.ChatModel{Effort: proto.ChatEffortLow}})
+	want.Effort = proto.ChatEffortLow
+	until(t, h.p.drain, func() bool { return pane.AgentModel == want })
+	model(chatRecord, proto.ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: proto.ChatEffortMax})
+	want.Effort = proto.ChatEffortMax
+	if pane.AgentModel != want {
+		t.Fatalf("model %+v after the status line, want %+v", pane.AgentModel, want)
+	}
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: id, Reset: true, File: "1:2", Start: 0, End: 200, Model: &proto.ChatModel{Effort: proto.ChatEffortLow}})
+	until(t, h.p.drain, func() bool { return pane.Phase == view.ChatLive && pane.AgentModel == want })
+
+	// Another record's word waits for the Chat to read it.
+	model(cleared, proto.ChatModel{ID: "claude-sonnet-5-5", Effort: proto.ChatEffortMedium})
+	if pane.AgentModel != want {
+		t.Fatalf("model %+v of another record", pane.AgentModel)
+	}
+	hook(cleared, 100, "")
+	want = view.ChatModelState{ID: "claude-sonnet-5-5", Effort: proto.ChatEffortMedium}
+	if pane.AgentModel != want {
+		t.Fatalf("model %+v after /clear, want %+v", pane.AgentModel, want)
+	}
+	// The end of the agent takes it away.
+	h.a.applyStatus(chatHook("one", proto.StateEnded, ""))
+	h.p.drain()
+	if _, ok := h.a.liveModels["one"]; ok {
+		t.Fatal("status line model kept past the agent's end")
 	}
 }
 

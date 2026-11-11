@@ -21,6 +21,7 @@ func TestConfigurablePolicies(t *testing.T) {
 		{"clipboard.write", Input, true, false, false},
 		{"notify", Auto, false, false, false},
 		{"session.status", Auto, false, false, false},
+		{"agent.model", Auto, false, false, false},
 		{"agent.spawn", Confirm, false, false, true},
 		{"agent.presets", Auto, false, false, false},
 		{"browser.attach", Confirm, false, true, false},

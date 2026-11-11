@@ -27,7 +27,7 @@ func setupReportFixture(o SetupOptions) proto.SetupReport {
 	for _, spec := range proto.SetupAgents() {
 		if setupSelected(o, spec.Kind) {
 			for _, dir := range o.Dirs[spec.Kind] {
-				for _, f := range spec.SetupFiles {
+				for _, f := range SetupFilesOf(spec, o) {
 					add(proto.SetupTarget{Agent: spec.Kind, Kind: f.Kind, Path: path.Join(dir, f.Name), Status: proto.SetupOK, Action: proto.SetupNone})
 				}
 			}
@@ -315,5 +315,152 @@ func TestSetupChangeFileShapes(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestSetupStatusline: the status line (ADR-0037) is checked with the rest,
+// and written or undone alone for the one agent that has it; its changes
+// carry only Phroura's fixed text around the value.
+func TestSetupStatusline(t *testing.T) {
+	digest := proto.SetupDigest(nil)
+	claude := map[string][]string{proto.AgentClaude: {"/u/.claude"}}
+	for _, tc := range []struct {
+		name string
+		opts SetupOptions
+		want string
+	}{
+		{"check", SetupOptions{Check: true, Statusline: true, Agents: []string{proto.AgentClaude}, Dirs: claude}, " --check --statusline --agent 'claude' --agent-dir 'claude=/u/.claude'"},
+		{"write", SetupOptions{Statusline: true, Agents: []string{proto.AgentClaude}, Dirs: claude, Expect: map[string]string{"/u/.claude/settings.json": digest}},
+			" --statusline --no-hooks --no-docs --agent 'claude' --agent-dir 'claude=/u/.claude' --expect '/u/.claude/settings.json=" + digest + "'"},
+		{"undo", SetupOptions{Statusline: true, Remove: true, Agents: []string{proto.AgentClaude}, Dirs: claude}, " --remove --statusline --no-hooks --no-docs --agent 'claude' --agent-dir 'claude=/u/.claude'"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response := setupReportFixture(tc.opts)
+			kinds := []string{}
+			for _, target := range response.Targets {
+				kinds = append(kinds, target.Kind)
+			}
+			if tc.opts.Check && !slices.Equal(kinds, []string{proto.SetupHooks, proto.SetupDocs, proto.SetupStatusline}) ||
+				!tc.opts.Check && !slices.Equal(kinds, []string{proto.SetupStatusline}) {
+				t.Fatal("targets", kinds)
+			}
+			ex := setupExecFunc(func(_ context.Context, command string, _ int) ([]byte, error) {
+				if command != "'/helper' setup --json"+tc.want {
+					t.Fatalf("command=%q", command)
+				}
+				return json.Marshal(response)
+			})
+			if _, err := runSetup(context.Background(), ex, "/helper", tc.opts); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	all := map[string][]string{proto.AgentClaude: {"/u/.claude"}, proto.AgentCodex: {"/u/.codex"}, proto.AgentPi: {"/u/.pi/agent"}}
+	for _, o := range []SetupOptions{
+		{Statusline: true, Dirs: all}, // writing for every agent
+		{Statusline: true, Agents: []string{proto.AgentCodex}, Dirs: map[string][]string{proto.AgentCodex: {"/u/.codex"}}}, // an agent without one
+		{Statusline: true, Path: true, Home: "/u", Agents: []string{proto.AgentClaude}, Dirs: claude},
+		{Statusline: true, Tmux: true, Agents: []string{proto.AgentClaude}, Dirs: claude},
+		{Check: true, Statusline: true, Tmux: true, NoAgents: true},
+		{Check: true, Statusline: true, Agents: []string{proto.AgentCodex}, Dirs: map[string][]string{proto.AgentCodex: {"/u/.codex"}}},
+	} {
+		called := false
+		ex := setupExecFunc(func(context.Context, string, int) ([]byte, error) { called = true; return nil, nil })
+		if _, err := runSetup(context.Background(), ex, "/helper", o); !errors.Is(err, ErrSetupDirectories) || called {
+			t.Fatal(o, err, called)
+		}
+	}
+
+	wrap := proto.SetupChange{Op: proto.SetupOpWrap, Line: 9, Pointer: "/statusLine/command", Text: proto.ClaudeStatuslinePrefix, Suffix: proto.ClaudeStatuslineSuffix}
+	unwrap := wrap
+	unwrap.Op = proto.SetupOpUnwrap
+	check := SetupOptions{Check: true, Statusline: true, Agents: []string{proto.AgentClaude}, Dirs: claude}
+	base := setupReportFixture(check)
+	base.Targets[2].Status, base.Targets[2].Action = proto.SetupMissing, proto.SetupUpdate
+	base.Targets[2].Add = []proto.SetupChange{wrap}
+	if !validSetupReport(base, check) {
+		t.Fatal("wrap rejected")
+	}
+	done := setupReportFixture(check)
+	done.Targets[2].Remove = []proto.SetupChange{unwrap}
+	if !validSetupReport(done, check) {
+		t.Fatal("unwrap rejected")
+	}
+	// Phroura's own command: inserted, in a new file, or deleted.
+	for _, ch := range [][2][]proto.SetupChange{
+		{{{Op: proto.SetupOpInsert, Line: 2, Pointer: "/statusLine", Text: "{\n  \"type\": \"command\",\n  \"command\": \"" + proto.ClaudeStatuslineCommand + "\"\n}"}}, nil},
+		{{{Op: proto.SetupOpCreate, Text: `{"statusLine": ` + "{\n  \"type\": \"command\",\n  \"command\": \"" + proto.ClaudeStatuslineCommand + "\"\n}" + `}`}}, nil},
+		{nil, {{Op: proto.SetupOpDelete, Line: 2, Lines: 4, Pointer: "/statusLine", Text: "{\n  \"type\": \"command\",\n  \"command\": \"" + proto.ClaudeStatuslineCommand + "\"\n}"}}},
+		{nil, {{Op: proto.SetupOpDelete, Line: 2, Lines: 4, Pointer: "/statusLine"}}},
+		{nil, {{Op: proto.SetupOpKeep, Line: 2, Lines: 5, Pointer: "/statusLine", Reason: proto.SetupKeepModified}}},
+	} {
+		r := setupReportFixture(check)
+		r.Targets[2].Add, r.Targets[2].Remove = ch[0], ch[1]
+		if r.Targets[2].Add == nil {
+			r.Targets[2].Add = []proto.SetupChange{}
+		}
+		if r.Targets[2].Remove == nil {
+			r.Targets[2].Remove = []proto.SetupChange{}
+		}
+		if len(ch[0]) > 0 {
+			r.Targets[2].Status, r.Targets[2].Action = proto.SetupMissing, proto.SetupUpdate
+		}
+		if !validSetupReport(r, check) {
+			t.Fatal("rejected", ch)
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*proto.SetupReport)
+	}{
+		{"missing", func(r *proto.SetupReport) { r.Targets = r.Targets[:2] }},
+		{"unwrap to write", func(r *proto.SetupReport) { r.Targets[2].Add = []proto.SetupChange{unwrap} }},
+		{"wrap to undo", func(r *proto.SetupReport) { r.Targets[2].Remove = []proto.SetupChange{wrap} }},
+		{"other text", func(r *proto.SetupReport) { r.Targets[2].Add[0].Text = "private sentinel" }},
+		{"other suffix", func(r *proto.SetupReport) { r.Targets[2].Add[0].Suffix = "\n} # private sentinel" }},
+		{"no pointer", func(r *proto.SetupReport) { r.Targets[2].Add[0].Pointer = "" }},
+		{"wrap on hooks", func(r *proto.SetupReport) { r.Targets[0].Add = []proto.SetupChange{wrap} }},
+		{"other pointer", func(r *proto.SetupReport) { r.Targets[2].Add[0].Pointer = "/echo private sentinel" }},
+		{"insert of a command", func(r *proto.SetupReport) {
+			r.Targets[2].Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 2, Pointer: "/statusLine", Text: `{"type": "command", "command": "private sentinel"}`}}
+		}},
+		{"insert with another key", func(r *proto.SetupReport) {
+			r.Targets[2].Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 2, Pointer: "/statusLine", Text: `{"type": "command", "command": "` + proto.ClaudeStatuslineCommand + `", "padding": "private sentinel"}`}}
+		}},
+		{"insert with a repeated key", func(r *proto.SetupReport) {
+			r.Targets[2].Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 2, Pointer: "/statusLine", Text: `{"type": "private sentinel", "type": "command", "command": "` + proto.ClaudeStatuslineCommand + `"}`}}
+		}},
+		{"insert elsewhere", func(r *proto.SetupReport) {
+			r.Targets[2].Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 2, Pointer: "/hooks", Text: "{\n  \"type\": \"command\",\n  \"command\": \"" + proto.ClaudeStatuslineCommand + "\"\n}"}}
+		}},
+		{"create with another key", func(r *proto.SetupReport) {
+			r.Targets[2].Add = []proto.SetupChange{{Op: proto.SetupOpCreate, Text: `{"statusLine": ` + "{\n  \"type\": \"command\",\n  \"command\": \"" + proto.ClaudeStatuslineCommand + "\"\n}" + `, "x": "private sentinel"}`}}
+		}},
+		{"delete of a command", func(r *proto.SetupReport) {
+			r.Targets[2].Add = nil
+			r.Targets[2].Remove = []proto.SetupChange{{Op: proto.SetupOpDelete, Line: 2, Lines: 4, Pointer: "/statusLine", Text: `{"type": "command", "command": "private sentinel"}`}}
+		}},
+		{"replace", func(r *proto.SetupReport) {
+			r.Targets[2].Add = []proto.SetupChange{{Op: proto.SetupOpReplace, Line: 1, Lines: 1, Text: "private sentinel"}}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := base
+			r.Targets = slices.Clone(base.Targets)
+			for i := range r.Targets {
+				r.Targets[i].Add = slices.Clone(r.Targets[i].Add)
+				r.Targets[i].Remove = slices.Clone(r.Targets[i].Remove)
+			}
+			tc.change(&r)
+			if validSetupReport(r, check) {
+				t.Fatal("accepted")
+			}
+		})
+	}
+	// A check without --statusline reports no status line.
+	plain := check
+	plain.Statusline = false
+	if validSetupReport(base, plain) {
+		t.Fatal("status line accepted without --statusline")
 	}
 }
