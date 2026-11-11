@@ -1,0 +1,30 @@
+
+ ▐▛███▛█   Claude Code v2.1.322
+▝▜██████▀  Sonnet 4.5 · API Usage Billing
+ ▝▝   ▝▝   /…/00000000-0000-0000-0000-000000000000/scratchpad/s18/root/runs/slash18/work/proj
+
+
+❯ /model
+  ⎿  Kept model as Sonnet 4.5
+
+❯ /resume
+  ⎿  Resume cancelled
+
+
+
+
+
+
+
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+   Permissions  Recently blocked   Allow   Ask   Deny   Workspace
+
+   Claude Code won't ask before using allowed tools.
+   ╭───────────────────────────────────────────────╮
+   │ ⌕ Search…                                     │
+   ╰───────────────────────────────────────────────╯
+
+     1. Add a new rule…
+
+   ←/→ to switch · ↓ to select · Esc to cancel

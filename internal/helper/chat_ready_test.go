@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -21,6 +22,10 @@ type chatReadyProc struct {
 	comm                     string
 	argv                     []string
 }
+
+// A send to Claude reads the screen with the pane's three fields. This one shows no
+// input box.
+const claudeBlankScreen = " 80 4 0 0 0\n\n\n\n\n"
 
 func writeChatReadyProcs(t *testing.T, root string, processes []chatReadyProc) {
 	t.Helper()
@@ -44,6 +49,11 @@ func TestChatReadyServe(t *testing.T) {
 	background := proto.ChatReadyResult{Reason: proto.ChatReadyBackground}
 	inMode := proto.ChatReadyResult{Reason: proto.ChatReadyInMode}
 	composer := proto.ChatReadyResult{Reason: proto.ChatReadyComposer}
+	draft := proto.ChatReadyResult{Reason: proto.ChatReadyDraft}
+	claudePane := regexp.MustCompile(`^[0-9]+ [01] [01]\n$`)
+	claudeScreen := func(name, cursor string) string {
+		return "100 0 0 100 30 " + cursor + "\n" + claudeReadyScreen(t, name)
+	}
 	codex := []chatReadyProc{{100, 1, 100, 200, "bash", nil}, {200, 100, 200, 200, "codex", nil}}
 	for _, tc := range []struct {
 		name, output, failure, agent string
@@ -56,6 +66,14 @@ func TestChatReadyServe(t *testing.T) {
 	}{
 		{name: "ready", want: ready},
 		{name: "claude interrupt", interrupt: true, want: ready},
+		{name: "claude empty box", output: claudeScreen("empty", "2 27 0"), want: ready},
+		{name: "claude draft", output: claudeScreen("draft", "13 27 0"), want: draft},
+		{name: "claude restored prompt", output: claudeScreen("restored", "16 27 0"), want: draft},
+		{name: "claude draft is not looked for in another input mode", output: claudeScreen("bash-mode", "2 27 0"), want: ready},
+		{name: "claude capture shorter than pane", output: "100 0 0 100 31 13 27 0\n" + claudeReadyScreen(t, "draft"), want: ready},
+		{name: "claude cursor out of bounds", output: "100 0 0 100 30 13 30 0\n" + claudeReadyScreen(t, "draft"), want: ready},
+		{name: "claude mode before draft", output: "100 1 0 100 30 13 27 0\n" + claudeReadyScreen(t, "draft"), want: inMode},
+		{name: "claude interrupt reads no screen", interrupt: true, output: "100 0 0\n", want: ready},
 		{name: "codex ready", agent: proto.AgentCodex, procs: codex, output: "100 0 0 80 8 2 4 1\n" + codexComposer, want: ready},
 		{name: "codex interrupt unsupported", agent: proto.AgentCodex, interrupt: true, code: proto.CodeUnsupported},
 		{name: "codex draft", agent: proto.AgentCodex, procs: codex, output: "100 0 0 80 8 2 4 1\n" + strings.Replace(codexComposer, "\x1b[2mAsk Codex to do anything\x1b[0m", sentinel, 1), want: composer},
@@ -148,6 +166,10 @@ func TestChatReadyServe(t *testing.T) {
 			if output == "" {
 				output = "100 0 0\n"
 			}
+			claudeSend := (tc.agent == "" || tc.agent == proto.AgentClaude) && !tc.interrupt
+			if claudeSend && claudePane.MatchString(output) {
+				output = strings.TrimSuffix(output, "\n") + claudeBlankScreen
+			}
 			outputFile, calls := path.Join(t.TempDir(), "output"), path.Join(t.TempDir(), "calls")
 			writeTestFile(t, outputFile, output)
 			script := "printf '%s\\n' \"$@\" >> " + shellQuote(calls) + "\ncase \"$4\" in\n-V) echo 'tmux 3.4';;\nhas-session) "
@@ -197,7 +219,7 @@ func TestChatReadyServe(t *testing.T) {
 					t.Fatal(err)
 				}
 				sequence := "-u\n-S\n" + runner.socket + "\ndisplay-message\n-p\n-t\n=ph-web-1:\n#{pane_pid} #{pane_in_mode} #{pane_dead}"
-				if tc.agent == proto.AgentCodex {
+				if tc.agent == proto.AgentCodex || claudeSend {
 					sequence += " #{pane_width} #{pane_height} #{cursor_x} #{cursor_y} #{cursor_flag}\n;\ncapture-pane\n-e\n-p\n-t\n=ph-web-1:"
 				}
 				sequence += "\n"

@@ -130,9 +130,31 @@ type promptLocator interface {
 	LocatePrompt(lines []string, cols int) (first int, open bool)
 }
 
+// selfStateReader reads an agent's own live state (§6.5). Unavailable or
+// unrecognized data returns empty fields, without diagnostics.
+type selfStateReader interface {
+	agentAdapter
+	ReadSelfState(env Env, pid int, cache *agentStateCache) (state, sessionID, transcriptPath string)
+}
+
+// statePromptLocator uses self-reported state to distinguish dialogs from the
+// composer during the interval before a waiting dialog reaches the screen.
+type statePromptLocator interface {
+	promptLocator
+	LocateStatePrompt(lines []string, cols int, state string) (first int, open bool)
+}
+
 // chatComposer recognizes an empty composer at the visible TUI cursor (§6.15).
 // The row includes tmux's SGR attributes.
 type chatComposer interface {
 	agentAdapter
 	EmptyChatComposer(row string, cols, cursorX int) bool
+}
+
+// chatDraft recognizes text left in the TUI's input box (§6.15), where a paste would be
+// appended to it. Rows are the pane's screen with tmux's SGR attributes. A screen it
+// cannot read for certain is no draft.
+type chatDraft interface {
+	agentAdapter
+	ChatDraft(rows []string, cols, cursorY int) bool
 }

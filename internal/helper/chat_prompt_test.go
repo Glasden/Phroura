@@ -18,6 +18,7 @@ func TestClaudePromptFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	entries = filterLegacyPromptFixtures(entries)
 	if len(entries) != 7 {
 		t.Fatalf("got %d fixtures", len(entries))
 	}
@@ -95,10 +96,10 @@ func TestChatPromptServe(t *testing.T) {
 		code                         int
 		want                         proto.ChatPromptResult
 	}{
-		{name: "open", output: "80 24 0\n" + sentinel + "\n" + strings.Repeat("─", 80) + "\nDo you want\n\n", want: proto.ChatPromptResult{Open: true, First: &first, Last: 2, Cols: 80, Rows: 24}},
-		{name: "closed", output: "80 24 0\n" + sentinel + "\n\n", want: proto.ChatPromptResult{Last: 0, Cols: 80, Rows: 24}},
-		{name: "blank", output: "80 24 0\n \n\n", want: proto.ChatPromptResult{Last: -1, Cols: 80, Rows: 24}},
-		{name: "in mode", output: "80 24 1\nDo you want\n", want: proto.ChatPromptResult{Last: 0, Cols: 80, Rows: 24, InMode: true}},
+		{name: "open", output: "80 24 0 100\n" + sentinel + "\n" + strings.Repeat("─", 80) + "\nDo you want\n\n", want: proto.ChatPromptResult{Open: true, First: &first, Last: 2, Cols: 80, Rows: 24}},
+		{name: "closed", output: "80 24 0 100\n" + sentinel + "\n\n", want: proto.ChatPromptResult{Last: 0, Cols: 80, Rows: 24}},
+		{name: "blank", output: "80 24 0 100\n \n\n", want: proto.ChatPromptResult{Last: -1, Cols: 80, Rows: 24}},
+		{name: "in mode", output: "80 24 1 100\nDo you want\n", want: proto.ChatPromptResult{Last: 0, Cols: 80, Rows: 24, InMode: true}},
 		{name: "not found", missing: true, code: proto.CodeNotFound},
 		{name: "no tmux", noTmux: true, code: proto.CodeUnsupported},
 		{name: "codex unsupported", agent: proto.AgentCodex, code: proto.CodeUnsupported},
@@ -106,15 +107,18 @@ func TestChatPromptServe(t *testing.T) {
 		{name: "lookup failure", failure: "has-session", code: proto.CodeInternalError},
 		{name: "capture failure", failure: "display-message", code: proto.CodeInternalError},
 		{name: "missing header", output: sentinel, code: proto.CodeInternalError},
-		{name: "bad header", output: "80 nope 0\n" + sentinel, code: proto.CodeInternalError},
-		{name: "extra field", output: "80 24 0 1\n" + sentinel, code: proto.CodeInternalError},
-		{name: "negative size", output: "-80 24 0\n" + sentinel, code: proto.CodeInternalError},
-		{name: "zero size", output: "80 0 0\n" + sentinel, code: proto.CodeInternalError},
-		{name: "bad mode", output: "80 24 2\n" + sentinel, code: proto.CodeInternalError},
-		{name: "overflow size", output: strings.Repeat("9", 30) + " 24 0\n" + sentinel, code: proto.CodeInternalError},
-		{name: "extra rows", output: "80 1 0\none\ntwo\n", code: proto.CodeInternalError},
-		{name: "invalid utf8", output: "80 24 0\n\xff", code: proto.CodeInternalError},
-		{name: "oversize", output: "80 24 0\n" + strings.Repeat("x", maxChatPromptBytes), code: proto.CodeInternalError},
+		{name: "bad header", output: "80 nope 0 100\n" + sentinel, code: proto.CodeInternalError},
+		{name: "extra field", output: "80 24 0 100 1\n" + sentinel, code: proto.CodeInternalError},
+		{name: "negative size", output: "-80 24 0 100\n" + sentinel, code: proto.CodeInternalError},
+		{name: "zero size", output: "80 0 0 100\n" + sentinel, code: proto.CodeInternalError},
+		{name: "missing pid", output: "80 24 0\n" + sentinel, code: proto.CodeInternalError},
+		{name: "zero pid", output: "80 24 0 0\n" + sentinel, code: proto.CodeInternalError},
+		{name: "bad pid", output: "80 24 0 nope\n" + sentinel, code: proto.CodeInternalError},
+		{name: "bad mode", output: "80 24 2 100\n" + sentinel, code: proto.CodeInternalError},
+		{name: "overflow size", output: strings.Repeat("9", 30) + " 24 0 100\n" + sentinel, code: proto.CodeInternalError},
+		{name: "extra rows", output: "80 1 0 100\none\ntwo\n", code: proto.CodeInternalError},
+		{name: "invalid utf8", output: "80 24 0 100\n\xff", code: proto.CodeInternalError},
+		{name: "oversize", output: "80 24 0 100\n" + strings.Repeat("x", maxChatPromptBytes), code: proto.CodeInternalError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := testMethodEnv(t)
@@ -172,7 +176,7 @@ func TestChatPromptServe(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				sequence := "display-message\n-p\n-t\n=ph-missing-1:\n#{pane_width} #{pane_height} #{pane_in_mode}\n;\ncapture-pane\n-p\n-t\n=ph-missing-1:\n"
+				sequence := "display-message\n-p\n-t\n=ph-missing-1:\n#{pane_width} #{pane_height} #{pane_in_mode} #{pane_pid}\n;\ncapture-pane\n-p\n-t\n=ph-missing-1:\n"
 				if !strings.Contains(string(invoked), "-u\n-S\n"+runner.socket+"\n"+sequence) {
 					t.Fatal("capture did not atomically read dimensions and screen on the selected socket")
 				}
@@ -219,5 +223,91 @@ func TestClaudeModelPromptScreens(t *testing.T) {
 				t.Fatalf("got first=%d open=%v, want %d %v", first, open, tc.first, tc.open)
 			}
 		})
+	}
+}
+
+func filterLegacyPromptFixtures(entries []os.DirEntry) []os.DirEntry {
+	var fixtures []os.DirEntry
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.Contains(entry.Name(), "-80x24-") {
+			fixtures = append(fixtures, entry)
+		}
+	}
+	return fixtures
+}
+
+func TestClaudeSelfStatePromptFixtures(t *testing.T) {
+	const root = "testdata/chat/prompt/self-state"
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 13 {
+		t.Fatalf("got %d fixtures, want 13", len(entries))
+	}
+	for _, entry := range entries {
+		t.Run(entry.Name(), func(t *testing.T) {
+			_, expectation, ok := strings.Cut(strings.TrimSuffix(entry.Name(), ".txt"), "-100x30-")
+			state, expectation, stateOK := strings.Cut(expectation, "-")
+			if !ok || !stateOK {
+				t.Fatal("invalid fixture name")
+			}
+			wantFirst, wantLast := 0, -1
+			wantOpen := strings.HasPrefix(expectation, "open-")
+			if wantOpen {
+				if n, err := fmt.Sscanf(expectation, "open-%d-%d", &wantFirst, &wantLast); err != nil || n != 2 {
+					t.Fatal("invalid open fixture name")
+				}
+			} else if n, err := fmt.Sscanf(expectation, "closed-%d", &wantLast); err != nil || n != 1 {
+				t.Fatal("invalid closed fixture name")
+			}
+			data, err := os.ReadFile(path.Join(root, entry.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+			if len(lines) != 30 {
+				t.Fatalf("got %d rows, want 30", len(lines))
+			}
+			last := -1
+			for i, line := range lines {
+				if strings.TrimSpace(line) != "" {
+					last = i
+				}
+			}
+			first, open := (claudeAgent{}).LocateStatePrompt(lines, 100, state)
+			if last != wantLast || open != wantOpen || open && first != wantFirst {
+				t.Fatalf("got first=%d last=%d open=%v, want %d %d %v", first, last, open, wantFirst, wantLast, wantOpen)
+			}
+		})
+	}
+}
+
+func TestClaudeSelfStatePromptEdges(t *testing.T) {
+	rule := strings.Repeat("─", 80)
+	for _, tc := range []struct {
+		name, state string
+		lines       []string
+		first       int
+		open        bool
+	}{
+		{"waiting without marker", "waiting", []string{"history", rule, "Submit answers"}, 1, true},
+		{"running with marker", "running", []string{rule, "Do you want"}, 0, false},
+		{"idle with marker", "idle", []string{rule, "Do you want"}, 0, false},
+		{"shell composer", "waiting", []string{rule, "! command", rule}, 0, false},
+		{"composer after earlier rules", "waiting", []string{rule, "history", rule, "❯", rule}, 0, false},
+		{"only last pair counts", "waiting", []string{rule, "❯", rule, "question", rule}, 0, true},
+		{"partial overscore", "waiting", []string{"history", strings.Repeat("x", 78) + "▔", "Submit"}, 1, true},
+		{"no top line", "waiting", []string{"Submit"}, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			first, open := (claudeAgent{}).LocateStatePrompt(tc.lines, 80, tc.state)
+			if first != tc.first || open != tc.open {
+				t.Fatalf("got %d %v, want %d %v", first, open, tc.first, tc.open)
+			}
+		})
+	}
+	if _, open := (claudeAgent{}).LocatePrompt([]string{rule, "Ready to submit your answers?"}, 80); !open {
+		t.Fatal("legacy submit marker was not recognized")
 	}
 }

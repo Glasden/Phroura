@@ -1,0 +1,30 @@
+
+ ▐▛███▛█   Claude Code v2.1.322
+▝▜██████▀  Sonnet 4.5 · API Usage Billing
+ ▝▝   ▝▝   /…/scratchpad/s18/root/runs/s18-askq2-100x30/work/proj
+
+
+❯ SCRIPT askq2 go
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Database  ☒ Features  ✔ Submit  →
+
+Review your answers
+
+ ● Which database should I use?
+   → Postgres
+ ● Which features do you want?
+   → Auth
+
+Ready to submit your answers?
+
+❯ 1. Submit answers
+  2. Cancel
+
+
+
+
+
+
+
+

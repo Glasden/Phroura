@@ -1,0 +1,30 @@
+
+ ▐▛███▛█   Claude Code v2.1.322
+▝▜██████▀  Sonnet 4.5 · API Usage Billing
+ ▝▝   ▝▝   /…/00000000-0000-0000-0000-000000000000/scratchpad/s18/root/runs/slash18/work/proj
+
+
+❯ /model
+  ⎿  Kept model as Sonnet 4.5
+
+
+
+
+
+
+
+
+
+
+ tmux focus-events off · add 'set -g focus-events on' to ~/.tmux.conf and reattach for focus trac… ▔
+   Resume session
+   ╭────────────────────────────────────────────────────────────────────────────────────────────╮
+   │ ⌕ Search…                                                                                  │
+   ╰────────────────────────────────────────────────────────────────────────────────────────────╯
+     proj
+
+    No conversations found in this project.
+    Ctrl+A to show all projects
+
+     Ctrl+A to show all projects · Ctrl+B to only show current branch · Type to search · Esc to
+     cancel

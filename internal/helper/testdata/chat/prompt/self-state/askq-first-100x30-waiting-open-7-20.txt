@@ -1,0 +1,30 @@
+
+ ▐▛███▛█   Claude Code v2.1.322
+▝▜██████▀  Sonnet 4.5 · API Usage Billing
+ ▝▝   ▝▝   /…/scratchpad/s18/root/runs/s18-askq2-100x30/work/proj
+
+
+❯ SCRIPT askq2 go
+────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☐ Database  ☐ Features  ✔ Submit  →
+
+Which database should I use?
+
+❯ 1. Postgres
+     relational
+  2. SQLite
+     embedded
+  3. Type something.
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  4. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel
+
+
+
+
+
+
+
+
+

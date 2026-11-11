@@ -45,6 +45,8 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 		}
 		if _, composer := a.(chatComposer); composer && !spec.ChatSend {
 			t.Errorf("%s checks its composer without chat sending", kind)
+		} else if composer != spec.ChatComposer {
+			t.Errorf("%s composer capability = %v, specification = %v", kind, composer, spec.ChatComposer)
 		}
 		_, launches := a.(spawnLauncher)
 		_, reports := a.(turnReporter)

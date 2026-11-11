@@ -1,0 +1,30 @@
+
+❯ /resume
+  ⎿  Resume cancelled
+
+❯ /mcp
+  ⎿  No MCP servers configured. Run claude doctor if this is unexpected — it lists MCP config files
+     that failed validation. Otherwise, run claude mcp --help or visit
+     https://code.claude.com/docs/en/mcp to learn more.
+
+❯ /agents
+  ⎿  The /agents wizard has been removed.
+
+     Ask Claude to create or update subagents for you (e.g. "create a code-reviewer subagent that
+     ..."),
+     or edit the files directly:
+       • .claude/agents/       (this project)
+       • ~/.claude/agents/     (all projects)
+
+     Docs: https://code.claude.com/docs/en/sub-agents
+
+❯ /memory
+  ⎿  Cancelled memory editing
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+   Effort
+
+                             Faster                             Smarter
+                             ────────────────────▲─────────────────────
+                             low     medium     high     xhigh      max
+
+   ←/→ to adjust · Enter to confirm · s for this session only · Esc to cancel

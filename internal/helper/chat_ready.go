@@ -29,16 +29,35 @@ func (s *serveState) chatReady(ctx context.Context, p proto.ChatReadyParams) (pr
 	}
 	composer, checkComposer := lookupAdapter(p.Agent).(chatComposer)
 	checkComposer = checkComposer && !p.Interrupt
-	pane, err := s.captureChatReadyPane(ctx, p.Session, checkComposer)
+	drafts, checkDraft := lookupAdapter(p.Agent).(chatDraft)
+	checkDraft = checkDraft && !p.Interrupt
+	pane, err := s.captureChatReadyPane(ctx, p.Session, checkComposer || checkDraft)
 	if err != nil {
 		return zero, err
 	}
-	_, reason, err := chatReadyForeground(s.cli.env.ProcRoot, pane, p.Agent)
+	pid, reason, err := chatReadyForeground(s.cli.env.ProcRoot, pane, p.Agent)
 	if err != nil || reason != "" {
 		return proto.ChatReadyResult{Reason: reason}, err
 	}
+	agent := &proto.PaneAgent{Kind: p.Agent, PID: pid}
+	readAgentSelfState(s.cli.env, &s.selfStates, agent)
+	switch agent.State {
+	case proto.StateWaiting:
+		return proto.ChatReadyResult{Reason: proto.ChatReadyWaiting}, nil
+	case proto.StateRunning:
+		if !p.Interrupt {
+			return proto.ChatReadyResult{Reason: proto.ChatReadyRunning}, nil
+		}
+	case proto.StateIdle:
+		if p.Interrupt {
+			return proto.ChatReadyResult{Reason: proto.ChatReadyIdle}, nil
+		}
+	}
 	if checkComposer && (pane.cursorRow == "" || !composer.EmptyChatComposer(pane.cursorRow, pane.cols, pane.cursorX)) {
 		return proto.ChatReadyResult{Reason: proto.ChatReadyComposer}, nil
+	}
+	if checkDraft && pane.rows != nil && drafts.ChatDraft(pane.rows, pane.cols, pane.cursorY) {
+		return proto.ChatReadyResult{Reason: proto.ChatReadyDraft}, nil
 	}
 	return proto.ChatReadyResult{Ready: true}, nil
 }
@@ -81,11 +100,16 @@ type chatReadyPane struct {
 	pid           int
 	inMode, dead  bool
 	cols, cursorX int
-	cursorRow     string
+	// The row at the visible cursor, empty with the cursor hidden or out of the pane.
+	cursorRow string
+	// The whole screen and the cursor's row in it, whether or not the cursor shows: an
+	// agent can draw its own. Nil when the capture is not the pane's size.
+	rows    []string
+	cursorY int
 }
 
 // Read pane metadata and, when the agent can recognize its composer, the styled
-// screen in the same tmux command. Only the row at the visible cursor is used.
+// screen in the same tmux command.
 func (s *serveState) captureChatReadyPane(ctx context.Context, session string, capture bool) (chatReadyPane, error) {
 	var zero chatReadyPane
 	target := tmuxArg("=" + session + ":")
@@ -131,27 +155,34 @@ func (s *serveState) captureChatReadyPane(ctx context.Context, session string, c
 		if cols <= 0 || rows <= 0 || cursor > 1 {
 			return zero, chatReadyError(nil)
 		}
-		if cursor == 1 && x < cols && y < rows {
+		if lines := chatReadyRows(screen, rows); lines != nil && x < cols && y < rows {
 			pane.cols, pane.cursorX = cols, x
-			pane.cursorRow = chatReadyCursorRow(screen, rows, y)
+			pane.rows, pane.cursorY = lines, y
+			if cursor == 1 {
+				pane.cursorRow = lines[y]
+			}
 		}
 	}
 	return pane, nil
 }
 
-func chatReadyCursorRow(screen string, rows, cursorY int) string {
-	var row string
-	count := 0
+// chatReadyRows splits a captured screen into the pane's rows, or returns nil when it
+// is not exactly that many complete lines.
+func chatReadyRows(screen string, rows int) []string {
+	if !strings.HasSuffix(screen, "\n") {
+		return nil
+	}
+	lines := make([]string, 0, rows)
 	for line := range strings.Lines(screen) {
-		if count == cursorY {
-			row = strings.TrimSuffix(line, "\n")
+		if len(lines) == rows {
+			return nil
 		}
-		count++
+		lines = append(lines, strings.TrimSuffix(line, "\n"))
 	}
-	if count != rows || !strings.HasSuffix(screen, "\n") {
-		return ""
+	if len(lines) != rows {
+		return nil
 	}
-	return row
+	return lines
 }
 
 func chatReadyError(err error) error {

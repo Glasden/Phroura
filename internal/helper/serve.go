@@ -54,6 +54,7 @@ func (c *cli) serve(args []string) int {
 		input = strings.NewReader("")
 	}
 	s := &serveState{cli: c, tmux: tmuxRunner{env: c.env, socket: f.values["tmux-socket"]}, tmuxNudge: make(chan struct{}, 1)}
+	s.tmux.selfStates = &s.selfStates
 	conn := proto.NewConn(stdioStream{input, c.stdout}, proto.ConnOptions{Handler: s.handle, First: proto.MethodHello})
 	err = conn.Run()
 	// Mark closed under the same lock used to register workers. Conn also
@@ -74,6 +75,7 @@ func (c *cli) serve(args []string) int {
 
 // serveState owns the subscriptions and maintenance workers of one connection.
 type serveState struct {
+	selfStates     agentStateCache
 	cli            *cli
 	tmux           tmuxRunner
 	mu             sync.Mutex

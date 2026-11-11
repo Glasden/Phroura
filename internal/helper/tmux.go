@@ -75,8 +75,9 @@ func (o *commandOutput) Write(p []byte) (int, error) {
 }
 
 type tmuxRunner struct {
-	env    Env
-	socket string
+	env        Env
+	socket     string
+	selfStates *agentStateCache
 }
 
 func (t tmuxRunner) run(ctx context.Context, args ...string) ([]byte, error) {
@@ -190,6 +191,7 @@ func (t tmuxRunner) snapshot(ctx context.Context) (proto.TmuxSnapshot, error) {
 			for pi := range snapshot.Sessions[si].Windows[wi].Panes {
 				pane := &snapshot.Sessions[si].Windows[wi].Panes[pi]
 				pane.Agent = procs.agent(pane.PID)
+				readAgentSelfState(t.env, t.selfStates, pane.Agent)
 			}
 		}
 	}
