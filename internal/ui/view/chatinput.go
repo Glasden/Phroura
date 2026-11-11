@@ -113,7 +113,11 @@ func chatDock(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane
 						if keyboard {
 							in.AutoFocus()
 						}
+						if p.promptBack {
+							in.Focus()
+						}
 					}
+					p.promptBack = false
 					chatToolbar(c, t, m, p, name, func() {
 						// The button clicked can go as it acts, as the interrupt does as the
 						// agent stops: the keyboard would be nowhere (§8 rule 6).
@@ -149,6 +153,13 @@ func chatComposerKey(m *Model, p *ChatPane, name string, k ui.TextKey) bool {
 			return true
 		}
 		text := k.Text()
+		if strings.TrimSpace(text) == "" && len(p.Attachments) == 0 && chatGoIn(m, p, name) {
+			// Nothing here to send, and the agent waits at its prompt: Enter goes into
+			// it, as it does from the list, once the prompt is armed (chatPrompt). With
+			// anything in the box Enter only ever sends (§9.20).
+			p.promptEnter = true
+			return true
+		}
 		if chatPickerCommand(p.chatSpec(), text) {
 			// The agent's picker, or its confirmation, would take the terminal's keys with
 			// nothing to say so: the Chat's opens instead (ADR-0024).
@@ -260,7 +271,7 @@ func chatGoIn(m *Model, p *ChatPane, name string) bool {
 // prompt, how to go in.
 func chatPlaceholder(tx locales.Messages, m *Model, p *ChatPane, name string) string {
 	if chatGoIn(m, p, name) {
-		return tx.ChatPromptClick()
+		return tx.ChatPromptGoIn()
 	}
 	return tx.ChatComposerPlaceholder(AgentInfoOf(p.Agent).Name)
 }
@@ -375,6 +386,8 @@ func chatSendWord(tx locales.Messages, s ChatSend) string {
 		return tx.ChatSendFailed()
 	case ChatSendHeld:
 		return tx.ChatSendHeld()
+	case ChatSendChanged:
+		return tx.ChatSendChanged()
 	case ChatSendSwitching:
 		return tx.ChatSendSwitching()
 	case ChatSendSwitchLost:

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"path"
 	"regexp"
 	"slices"
 	"time"
@@ -43,6 +44,11 @@ type agentStatus struct {
 	// chatRecord binds the input state to the transcript the hook reported.
 	chatRecord  string
 	chatProcess agentProcess
+	// self says that the agent's own record told its state (ADR-0034, applySelf): what
+	// a Chat may send on as on a hook's word, with no hook for the prompts needed, as
+	// the record tells of them. selfSet says that the state shown came from it and not
+	// from a status: the status that follows is the first to say so, and notifies.
+	self, selfSet bool
 }
 
 // agentProcess is an agent process by its origin (protocol §5.2).
@@ -119,7 +125,7 @@ func (a *App) applyStatus(s chana.Status) {
 		a.AfterFrame()
 		return
 	}
-	st := agentStatus{state: p.State, message: p.Message, id: prev.id, kind: prev.kind, at: a.now(), hooked: prev.hooked, cwd: prev.cwd, turnEndAt: prev.turnEndAt}
+	st := agentStatus{state: p.State, message: p.Message, id: prev.id, kind: prev.kind, at: a.now(), hooked: prev.hooked, cwd: prev.cwd, turnEndAt: prev.turnEndAt, self: prev.self}
 	newTurnEnd := false
 	if p.State == proto.StateIdle && p.TurnEnd {
 		newTurnEnd = prev.state != proto.StateIdle || prev.turnEndAt.IsZero() || st.at.Sub(prev.turnEndAt) >= turnEndRepeat
@@ -166,12 +172,17 @@ func (a *App) applyStatus(s chana.Status) {
 			}
 		}
 	}
+	if st.kind != prev.kind {
+		// Another agent's record told that.
+		st.self = false
+	}
 	if a.statuses == nil {
 		a.statuses = map[string]agentStatus{}
 	}
 	a.statuses[name] = st
 	a.gitAgentsChanged()
-	if p.State == proto.StateWaiting && (!had || prev.state != proto.StateWaiting) && a.m.Settings.NotifyWaiting && a.outOfSight(name) {
+	// A wait the agent's own record told first was told to no one (applySelf).
+	if p.State == proto.StateWaiting && (!had || prev.state != proto.StateWaiting || prev.selfSet) && a.m.Settings.NotifyWaiting && a.outOfSight(name) {
 		body := textsafe.Line(p.Message, 200)
 		if body == "" {
 			body = locales.In(i18n.Locale()).NotifyWaitingBody()
@@ -206,6 +217,93 @@ func (a *App) applyStatus(s chana.Status) {
 	a.requestAutoCheck(name)
 	a.refreshShownBrowse()
 	a.AfterFrame()
+}
+
+// applySelf takes what an agent's own record says it is doing, as channel B read it at
+// the time at (protocol §5.5, ADR-0034): the state of the agent in name's pane, its
+// conversation and that one's record. Hooks are events, and some things send none: a
+// terminal that was not connected, Esc at a prompt, a turn interrupted, the TUI's own
+// dialogs. The newer of the two stands. It changes what shows and what a Chat may do,
+// and tells no one: notifications and "updated" stay the hooks'. It reports whether
+// anything changed. UI thread.
+func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
+	kind := proto.ShownAgentKind(ag.Kind)
+	switch ag.State {
+	case proto.StateIdle, proto.StateRunning, proto.StateWaiting:
+	default:
+		return false
+	}
+	prev, had := a.statuses[name]
+	if had && prev.at.After(at) {
+		// A status came since this was read.
+		return false
+	}
+	st := prev
+	if !had || prev.kind != kind {
+		st = agentStatus{at: at}
+	}
+	st.kind, st.self = kind, true
+	state := ag.State
+	if st.state == proto.StateError && state == proto.StateIdle {
+		// An agent that failed is idle after: its record doesn't take the failure back.
+		state = proto.StateError
+	}
+	changed := st.state != state
+	if changed {
+		st.state, st.message, st.at, st.hook, st.selfSet = state, "", at, false, true
+		st.idleSince = time.Time{}
+		if state == proto.StateIdle {
+			st.idleSince = at
+		}
+	}
+	if id := ag.SessionID; id != st.id && proto.ValidAgentSessionID(id) {
+		st.id, changed = id, true
+	}
+	record := ag.TranscriptPath
+	if record != "" {
+		// The same conversation by another spelling of its path, as a hook's can be
+		// with a linked configuration directory, is the one already known: going
+		// between the two would start the Chat over each time.
+		if path.Base(st.chatRecord) == path.Base(record) {
+			record = st.chatRecord
+		} else if cs := a.chats[name]; cs != nil && cs.agent == kind && path.Base(cs.path) == path.Base(record) {
+			record = cs.path
+		}
+		proc := agentProcess{ag.Kind, ag.PID}
+		if st.chatRecord != record || st.chatProcess != proc {
+			st.chatRecord, st.chatProcess, changed = record, proc, true
+		}
+	}
+	if !changed && prev.self {
+		return false
+	}
+	if a.statuses == nil {
+		a.statuses = map[string]agentStatus{}
+	}
+	a.statuses[name] = st
+	a.addHookRoot(kind, record)
+	a.chatNote(name, kind, record)
+	if !changed {
+		return true
+	}
+	a.gitAgentsChanged()
+	a.editSession(name, func(row *widget.Session) { a.showStatus(row, st) })
+	if st.id != "" && (state == proto.StateIdle || a.conversationTitle(st) == "") {
+		a.historySoon()
+	}
+	a.requestAutoCheck(name)
+	return true
+}
+
+// applySelfSnapshot takes the agents' own records of a tmux snapshot: of each session,
+// the agent in the pane a Chat would send to (protocol §6.5). UI thread.
+func (a *App) applySelfSnapshot(s proto.TmuxSnapshot) {
+	now := a.now()
+	for i := range s.Sessions {
+		if pane, _ := sessionPanes(s.Sessions[i]); pane != nil && pane.Agent != nil {
+			a.applySelf(s.Sessions[i].Name, *pane.Agent, now)
+		}
+	}
 }
 
 // regroupAfterGrace builds the left column again once a status of a session the
@@ -279,6 +377,7 @@ func (a *App) conversationTitle(st agentStatus) string {
 // than statusGrace, as its agent ended without saying so. UI thread.
 func (a *App) showStatuses() {
 	now := a.now()
+	var ended []string
 	for name, st := range a.statuses {
 		found := false
 		gone := a.tmux != nil && !slices.ContainsFunc(a.tmux.Sessions, func(s proto.TmuxSession) bool { return s.Name == name })
@@ -286,6 +385,7 @@ func (a *App) showStatuses() {
 			found = true
 			if (row.State == widget.SessionShell || gone) && now.Sub(st.at) > statusGrace {
 				delete(a.statuses, name)
+				ended = append(ended, name)
 				return
 			}
 			a.showStatus(row, st)
@@ -293,6 +393,11 @@ func (a *App) showStatuses() {
 		if !found && gone {
 			delete(a.statuses, name)
 		}
+	}
+	// As a status of its end would: the agent's own record can have told of it again
+	// after that one, read as the agent was going (applySelf).
+	for _, name := range ended {
+		a.chatAgentGone(name)
 	}
 }
 

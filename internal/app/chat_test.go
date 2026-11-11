@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -54,6 +55,20 @@ type chatServe struct {
 	ready   func(proto.ChatReadyParams) (proto.ChatReadyResult, error)
 	readies []proto.ChatReadyParams
 	models  func(proto.ChatModelsParams) (proto.ChatModelsResult, error)
+	// sessions is what tmux.subscribe answers with.
+	sessions []proto.TmuxSession
+}
+
+// chatSessions are "one" and "two" as tmux shows them with an agent of kind in each,
+// which tells nothing of itself: their statuses stand as those of sessions that are there.
+func chatSessions(kind string) []proto.TmuxSession {
+	var out []proto.TmuxSession
+	for i, name := range []string{"one", "two"} {
+		out = append(out, proto.TmuxSession{Name: name, ID: "$" + strconv.Itoa(i+1), Path: "/home/u/proj",
+			Windows: []proto.TmuxWindow{{ID: "@" + strconv.Itoa(i+1), Active: true, Panes: []proto.TmuxPane{
+				{ID: "%" + strconv.Itoa(i+1), PID: 4700 + i, Active: true, Agent: &proto.PaneAgent{Kind: kind, PID: 4712 + i}}}}}})
+	}
+	return out
 }
 
 func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
@@ -64,7 +79,9 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 		case proto.MethodHello:
 			return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u", Tmux: proto.Tool{Available: true}, Git: proto.Tool{Available: true}}, nil
 		case proto.MethodTmuxSubscribe:
-			return proto.TmuxSnapshot{Sessions: []proto.TmuxSession{}}, nil
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return proto.TmuxSnapshot{Sessions: slices.Clone(f.sessions)}, nil
 		case proto.MethodPortsSubscribe:
 			return proto.PortsSnapshot{Ports: []proto.Port{}}, nil
 		case proto.MethodSessionsList:
@@ -251,7 +268,7 @@ type chatHarness struct {
 func chatApp(t *testing.T) *chatHarness {
 	t.Helper()
 	a, p, c := fileApp(t, &fileServer{})
-	f := &chatServe{}
+	f := &chatServe{sessions: chatSessions(proto.AgentClaude)}
 	timers := &[]*fakeTimer{}
 	a.after = func(d time.Duration, fn func()) func() {
 		timer := &fakeTimer{d: d, fn: fn}
@@ -261,7 +278,7 @@ func chatApp(t *testing.T) *chatHarness {
 	a.m.Mounted, a.m.Shown = []string{"one", "two"}, "one"
 	a.o.ServeDial = f.dial
 	a.startServe(c, "/helper")
-	until(t, p.drain, func() bool { return c.chatQueue != nil })
+	until(t, p.drain, func() bool { return c.chatQueue != nil && a.tmux != nil && len(a.tmux.Sessions) == 2 })
 	return &chatHarness{a: a, p: p, c: c, f: f, timers: timers}
 }
 
@@ -289,7 +306,9 @@ func (h *chatHarness) shown(t *testing.T) *view.ChatPane {
 func (h *chatHarness) retries() int {
 	n := 0
 	for _, timer := range *h.timers {
-		if !timer.stopped && timer.d != historySoonDelay && timer.d != statusGrace+time.Second {
+		// A retry waits a whole number of seconds; what else the sessions being there
+		// sets going waits for what is left of something.
+		if !timer.stopped && timer.d != historySoonDelay && timer.d != statusGrace+time.Second && timer.d%chatRetryFirst == 0 {
 			n++
 		}
 	}
@@ -1214,7 +1233,8 @@ func TestChatContentStaysOutOfTheLog(t *testing.T) {
 		mu.Unlock()
 	}
 	h.f.subErr = proto.Errorf(proto.CodeInternalError, "%s", secret)
-	h.a.chatNote("one", proto.AgentClaude, "/home/u/.claude/projects/"+secret+"/x.jsonl")
+	// Told by its hook, as nothing is read off the screen of an agent that was.
+	h.a.applyStatus(chatHook("one", proto.StateRunning, "/home/u/.claude/projects/"+secret+"/x.jsonl"))
 	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
 	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 && h.retries() == 1 })
 	h.a.chatRows(proto.ChatRowsParams{SubscriptionID: "cs_nobody", Rows: []proto.ChatRow{{Text: secret}}})

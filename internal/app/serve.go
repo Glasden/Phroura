@@ -276,6 +276,7 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 	for _, ts := range s.Sessions {
 		delete(a.creating, ts.Name)
 	}
+	a.applySelfSnapshot(s)
 	a.regroup()
 	a.closeEndedChildren(vanished)
 	a.notifySpawnNoSignal()

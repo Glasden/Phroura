@@ -311,6 +311,9 @@ type terminalTab struct {
 	// session is the name a job waiting in the restore queue attaches: the UI
 	// thread keeps it as the session is renamed, for the worker to read.
 	session atomic.Pointer[string]
+	// chatCleared is when the Chat last pressed the agent's clearing key here
+	// (chatsend.go): of the terminal, as the key went into it. UI thread.
+	chatCleared time.Time
 }
 
 func New(o Options) *App {

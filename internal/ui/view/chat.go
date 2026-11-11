@@ -186,9 +186,16 @@ func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name strin
 		} else {
 			if p.promptFocus && own {
 				// The prompt went with the keyboard in it, answered or taken back:
-				// the list has it, where typing goes nowhere (ADR-0023), never the
-				// terminal it came from (§8 rule 6).
-				list.Focus()
+				// never to the terminal it came from (§8 rule 6). An empty box has
+				// it, to go on writing in: an Enter still on its way finds nothing
+				// to send there (ADR-0034). A box that holds a draft doesn't, as
+				// that Enter would send it (ADR-0023): the list has it, where
+				// typing goes nowhere.
+				if p.ReadOnly() || strings.TrimSpace(p.Draft) != "" || len(p.Attachments) != 0 {
+					list.Focus()
+				} else {
+					p.promptBack = true
+				}
 			}
 			p.promptFocus, p.promptIn = false, false
 		}
@@ -266,8 +273,8 @@ const chatPromptArm = 500 * time.Millisecond
 // up and clipped: the agent sees no resize, and colors and keys are the terminal's. A
 // prompt taller than there is room for shows its end, where the choices are.
 //
-// It takes nothing until the user goes into it, by a click or by Enter in the list, once
-// it is armed. Till then a guard lies over it: the pointer neither answers it nor scrolls
+// It takes nothing until the user goes into it, by a click or by Enter in the list or in
+// the empty box, once it is armed. Till then a guard lies over it: the pointer neither answers it nor scrolls
 // tmux into copy-mode, which would move what shows from under the rows. It returns the
 // height it takes.
 func chatPrompt(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string) float32 {

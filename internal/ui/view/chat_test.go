@@ -888,6 +888,53 @@ func TestChatPromptDoesNotTakeTheKeyboard(t *testing.T) {
 	}
 }
 
+// TestChatPromptFromTheEmptyBox: with nothing in the box to send, Enter there goes into
+// the prompt as it does from the list, once the prompt is armed (ADR-0034): the keyboard
+// is in the box most of the time, and the pointer was the only way in from it. As the
+// prompt goes, the empty box has the keyboard again, to go on writing in: an Enter still
+// on its way finds nothing to send, where a draft would go (ADR-0023).
+func TestChatPromptFromTheEmptyBox(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, actions := chatRun(t, func(m *Model) {
+		m.Groups = groups("en", widget.SessionWaiting)
+		m.Chats[m.Shown].Send = ChatSendWaiting
+	})
+	p := m.Chats[m.Shown]
+	if !tt.Focused(tx.ChatComposer()) {
+		t.Fatal("the box doesn't have the keyboard")
+	}
+	p.Prompt = ChatPrompt{Open: true, First: 2, Last: 8, Since: tt.Now()}
+	tt.Frame()
+	tt.Frame()
+	if got := chatPlaceholder(tx, m, p, m.Shown); got != tx.ChatPromptGoIn() || !tt.Focused(tx.ChatComposer()) {
+		t.Fatalf("placeholder %q, the box has the keyboard: %v", got, tt.Focused(tx.ChatComposer()))
+	}
+	// As it comes, Enter is for whatever the user was doing: nothing.
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	if tt.Focused(termLabel) {
+		t.Fatal("Enter went in as the prompt came")
+	}
+	tt.Advance(chatPromptArm)
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused(termLabel) || len(chatActed(actions, DoChatSend)) != 0 {
+		t.Fatalf("Enter in the empty box: in the prompt %v, sent %v", tt.Focused(termLabel), chatActed(actions, DoChatSend))
+	}
+	// Answered: back in the box, not the list, and never the terminal.
+	p.Prompt = ChatPrompt{}
+	m.Groups = groups("en", widget.SessionRunning)
+	p.Send = ChatSendRunning
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused(tx.ChatComposer()) || tt.Focused(termLabel) || tt.Focused(tx.ChatList()) {
+		t.Fatalf("the keyboard didn't come back to the box: list %v, terminal %v", tt.Focused(tx.ChatList()), tt.Focused(termLabel))
+	}
+}
+
 // TestChatPromptTabKeepsTheKeyboardOut: Tab, round the whole window either way, never
 // stops in the prompt's terminal, armed or not: the user goes in by a click or Enter in
 // the list alone (§3.2 rule 8), where a Tab as the prompt came and then Enter would
@@ -1134,11 +1181,11 @@ func TestChatPlaceholder(t *testing.T) {
 		{"idle", widget.SessionIdle, ChatSendReady, false, to},
 		{"running", widget.SessionRunning, ChatSendRunning, false, to},
 		{"waiting with no prompt", widget.SessionWaiting, ChatSendWaiting, false, to},
-		{"at the prompt", widget.SessionWaiting, ChatSendWaiting, true, tx.ChatPromptClick()},
-		{"at the prompt by the hook alone", widget.SessionWaiting, ChatSendReady, true, tx.ChatPromptClick()},
-		{"at the prompt by the app alone", widget.SessionIdle, ChatSendWaiting, true, tx.ChatPromptClick()},
-		{"pending at the prompt", widget.SessionPending, ChatSendReady, true, tx.ChatPromptClick()},
-		{"a switch to confirm", widget.SessionIdle, ChatSendSwitching, true, tx.ChatPromptClick()},
+		{"at the prompt", widget.SessionWaiting, ChatSendWaiting, true, tx.ChatPromptGoIn()},
+		{"at the prompt by the hook alone", widget.SessionWaiting, ChatSendReady, true, tx.ChatPromptGoIn()},
+		{"at the prompt by the app alone", widget.SessionIdle, ChatSendWaiting, true, tx.ChatPromptGoIn()},
+		{"pending at the prompt", widget.SessionPending, ChatSendReady, true, tx.ChatPromptGoIn()},
+		{"a switch to confirm", widget.SessionIdle, ChatSendSwitching, true, tx.ChatPromptGoIn()},
 		{"running past the prompt", widget.SessionRunning, ChatSendRunning, true, to},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

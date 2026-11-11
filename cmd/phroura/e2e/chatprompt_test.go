@@ -54,8 +54,8 @@ func (s *server) chatPrompt(session, record string) (answer string) {
 // SSH: the hook says the agent waits and the screen says where its prompt is; the rows
 // show under the list with the keyboard where it was, and the pointer reaches nothing
 // through them; Enter in the list or a click takes the user in, the keys reach the agent,
-// and the keyboard comes back to the list as the prompt goes, by the hook or, after Esc,
-// by the screen alone. The pane's size stays as it was all along.
+// and the keyboard comes back to the empty box as the prompt goes (ADR-0034), by the hook
+// or, after Esc, by the screen alone. The pane's size stays as it was all along.
 func TestChatPrompt(t *testing.T) {
 	r := newRig(t)
 	r.quietRight()
@@ -110,7 +110,8 @@ func TestChatPrompt(t *testing.T) {
 		return strings.TrimSpace(out) == "key 1"
 	})
 	w.Gone("the prompt answered", drive.ByLabel(tx.ChatPrompt()))
-	w.FocusOn("the list after the answer", list)
+	box := func(n drive.Node) bool { return n.Label == tx.ChatComposer() }
+	w.FocusOn("the empty box after the answer", box)
 
 	// Another, by a click; Esc takes it back with no hook, and the screen tells.
 	answer = srv.chatPrompt(session, file)
@@ -125,7 +126,7 @@ func TestChatPrompt(t *testing.T) {
 		return strings.TrimSpace(out) == "esc"
 	})
 	w.Gone("the prompt taken back", drive.ByLabel(tx.ChatPrompt()))
-	w.FocusOn("the list after Esc", list)
+	w.FocusOn("the empty box after Esc", box)
 	w.Shown("the agent waiting still", drive.ByLabel(tx.ChatWaiting()))
 	w.snap("chat-prompt-3-esc")
 

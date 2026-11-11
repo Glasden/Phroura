@@ -9,34 +9,46 @@ import (
 	"phroura/internal/ui/view"
 )
 
-// While a Chat shows and its session waits, the app reads the screen for the agent's
-// prompt (protocol §6.14), and the Chat shows those rows of the terminal (ADR-0023).
-// Only the hook says that the session waits; the screen says where the prompt is, and
-// that it went, which nothing else tells after Esc.
+// While a Chat shows, the app has the server read its session's screen and the agent's
+// own record (protocol §6.14). The record says what the agent is doing, sooner than the
+// tmux snapshot and where no hook does (ADR-0034, applySelf); the screen says where the
+// prompt is while the session waits, and the Chat shows those rows of the terminal
+// (ADR-0023). For an agent that keeps no record, only the hook says that the session
+// waits, and the screen that the prompt went, which nothing else tells after Esc.
 const (
 	// chatPromptEvery is how often the screen is read while a prompt is to come or
-	// shows: it comes 310–410 ms after its hook (S10).
+	// shows: it comes 310–410 ms after its hook (S10). As often while nothing told
+	// what the agent is doing, and for a while after the Chat sent something.
 	chatPromptEvery = 300 * time.Millisecond
 	// chatPromptIdle is how often once the prompt went and the session waits still,
-	// as after Esc: another can come with no hook between.
+	// as after Esc: another can come with no hook between. As often with nothing
+	// told of what the agent is doing, by an agent that may keep no record.
 	chatPromptIdle = time.Second
-	// chatPromptGrace is how long the hook is believed with no prompt found: past it the
-	// screen holds one the adapter can't tell, which shows, all of the screen, rather
-	// than none (ADR-0023).
+	// chatPromptGrace is how long the session is believed to wait with no prompt
+	// found: past it the screen holds one the adapter can't tell, which shows, all of
+	// the screen, rather than none (ADR-0023).
 	chatPromptGrace = 2 * time.Second
 	// chatPromptGone is how many reads in a row find no prompt before one that showed
 	// counts as gone.
 	chatPromptGone = 2
+	// chatProbeSoonFor is how long the reads stay frequent after the Chat sent
+	// something: what it did shows in the agent's record within tens of
+	// milliseconds, and a dialog it opened on the screen some 350 ms after (S18).
+	chatProbeSoonFor = 2 * time.Second
 )
 
 // chatPromptState is the reading of one Chat's screen.
 type chatPromptState struct {
-	// on says that the screen is read, since the wait began; seen that a prompt was
-	// found in it, and misses how many reads have not found one since.
+	// on says that the screen is read. waits says that a prompt is looked for, since
+	// the wait began; seen that one was found, and misses how many reads have not
+	// found one since.
 	on     bool
+	waits  bool
 	since  time.Time
 	seen   bool
 	misses int
+	// soon is until when the reads stay frequent (chatProbeSoonFor).
+	soon time.Time
 	// busy says that a read is on its way, and timer cancels the next. gen goes up as
 	// reading stops, for a read that comes back after; stopped is set with it, for a
 	// read still queued, which is then not sent. One already sent is left to answer:
@@ -48,21 +60,75 @@ type chatPromptState struct {
 	failed  bool
 }
 
-// chatPromptSync reads the screen of a Chat that shows while its session waits, or a
-// command of the model picker waits for its result (ADR-0024), and stops as either ends.
-// UI thread.
+// chatAwaits says whether a Chat looks for a prompt on its session's screen: the
+// session waits, or a command of the model picker waits for its result (ADR-0024).
+func (a *App) chatAwaits(name string, cs *chatState) bool {
+	return a.statuses[name].state == proto.StateWaiting || cs.send.switching != ""
+}
+
+// chatTold says whether a hook of the Chat's agent or its own record told what it is
+// doing (ADR-0034).
+func (a *App) chatTold(name string, cs *chatState) bool {
+	st, ok := a.statuses[name]
+	return ok && (st.hook || st.self) && st.kind == cs.agent
+}
+
+// chatProbes says whether a Chat's screen and its agent's record are read: while it
+// looks for a prompt, while nothing told what the agent is doing, and for a while
+// after the Chat did something there. The rest of the time the tmux snapshot brings the
+// record, every two seconds, and the hooks what they tell.
+func (a *App) chatProbes(name string, cs *chatState) bool {
+	return a.chatAwaits(name, cs) || !a.chatTold(name, cs) || a.now().Before(cs.prompt.soon)
+}
+
+// chatPromptSync reads the screen of a Chat that shows while there is something to read
+// it for (chatProbes), and stops as there no longer is. UI thread.
 func (a *App) chatPromptSync(c *connection, name string, cs *chatState, shows bool) {
 	spec, _ := proto.LookupAgent(cs.agent)
-	waits := a.statuses[name].state == proto.StateWaiting || cs.send.switching != ""
-	if !shows || !spec.ChatPrompt || c == nil || !a.live(c) || c.chatQueue == nil || !waits {
+	if !shows || !spec.ChatPrompt || c == nil || !a.live(c) || c.chatQueue == nil || !a.chatProbes(name, cs) {
 		a.chatPromptStop(cs)
 		return
 	}
-	if cs.prompt.on {
+	ps := &cs.prompt
+	if !ps.on {
+		*ps = chatPromptState{on: true, gen: ps.gen + 1, stopped: new(atomic.Bool), soon: ps.soon}
+	}
+	if waits := a.chatAwaits(name, cs); waits != ps.waits {
+		ps.waits, ps.since, ps.seen, ps.misses = waits, a.now(), false, 0
+		if !waits {
+			cs.pane.Prompt = view.ChatPrompt{}
+		}
+		// Word of a wait came, or of its end: not at the pace of nothing awaited.
+		a.chatProbeNow(c, cs)
 		return
 	}
-	cs.prompt = chatPromptState{on: true, since: a.now(), gen: cs.prompt.gen + 1, stopped: new(atomic.Bool)}
+	if !ps.busy && ps.timer == nil {
+		a.chatPromptRead(c, cs)
+	}
+}
+
+// chatProbeNow reads at once rather than when the timer would. UI thread.
+func (a *App) chatProbeNow(c *connection, cs *chatState) {
+	ps := &cs.prompt
+	if !ps.on || ps.busy {
+		return
+	}
+	if ps.timer != nil {
+		ps.timer()
+		ps.timer = nil
+	}
 	a.chatPromptRead(c, cs)
+}
+
+// chatProbeSoon has a Chat's reads come often for a while, the first at once: the Chat
+// did something that the agent's record is to show. UI thread.
+func (a *App) chatProbeSoon(cs *chatState) {
+	cs.prompt.soon = a.now().Add(chatProbeSoonFor)
+	if c := a.current; cs.prompt.on && c != nil && a.live(c) && c.chatQueue != nil {
+		a.chatProbeNow(c, cs)
+	}
+	// With no reading yet, the frame starts one.
+	a.AfterFrame()
 }
 
 // chatPromptStop ends the reading, and takes the prompt off the Chat. UI thread.
@@ -74,7 +140,7 @@ func (a *App) chatPromptStop(cs *chatState) {
 		cs.prompt.stopped.Store(true)
 	}
 	if cs.prompt.on || cs.prompt.busy {
-		cs.prompt = chatPromptState{gen: cs.prompt.gen + 1}
+		cs.prompt = chatPromptState{gen: cs.prompt.gen + 1, soon: cs.prompt.soon}
 	}
 	cs.pane.Prompt = view.ChatPrompt{}
 }
@@ -97,7 +163,7 @@ func (a *App) chatPromptRead(c *connection, cs *chatState) {
 		return
 	}
 	ps.busy = true
-	gen, q, stopped := ps.gen, c.chatQueue, ps.stopped
+	gen, q, stopped, asked := ps.gen, c.chatQueue, ps.stopped, a.now()
 	p := proto.ChatPromptParams{Session: name, Agent: cs.agent}
 	q.add(a.worker, func() {
 		if stopped.Load() {
@@ -109,12 +175,12 @@ func (a *App) chatPromptRead(c *connection, cs *chatState) {
 		ctx, cancel := context.WithTimeout(c.ctx, chatCallTimeout)
 		res, err := q.serve.Prompt(ctx, p)
 		cancel()
-		a.o.Platform.Post(func() { a.chatPromptFound(c, cs, gen, res, err) })
+		a.o.Platform.Post(func() { a.chatPromptFound(c, cs, gen, asked, res, err) })
 	})
 }
 
-// chatPromptFound takes what a read found. UI thread.
-func (a *App) chatPromptFound(c *connection, cs *chatState, gen int, res proto.ChatPromptResult, err error) {
+// chatPromptFound takes what a read found, asked for at the time asked. UI thread.
+func (a *App) chatPromptFound(c *connection, cs *chatState, gen int, asked time.Time, res proto.ChatPromptResult, err error) {
 	ps := &cs.prompt
 	if gen != ps.gen || !ps.on {
 		return
@@ -124,14 +190,57 @@ func (a *App) chatPromptFound(c *connection, cs *chatState, gen int, res proto.C
 	if !ok {
 		return
 	}
+	if err == nil && res.Agent != nil && proto.ShownAgentKind(res.Agent.Kind) == cs.agent {
+		a.applySelf(name, *res.Agent, asked)
+	}
+	waiting := a.statuses[name].state == proto.StateWaiting
+	if waits := a.chatAwaits(name, cs); waits != ps.waits {
+		// What the agent's record just said began a wait, or ended one.
+		ps.waits, ps.since, ps.seen, ps.misses = waits, a.now(), false, 0
+	}
+	if ps.waits {
+		a.chatPromptPlace(cs, name, waiting, res, err)
+	} else {
+		cs.pane.Prompt = view.ChatPrompt{}
+		if err != nil && !ps.failed {
+			a.logf("chat prompt failed (%s)", codeReason(err))
+			ps.failed = true
+		}
+	}
+	if !a.chatProbes(name, cs) {
+		// The record told what the agent is doing, and it is nothing to read for.
+		a.chatPromptStop(cs)
+		a.AfterFrame()
+		return
+	}
+	every := chatPromptIdle
+	switch {
+	case ps.waits && ps.seen && !cs.pane.Prompt.Open:
+	case ps.waits, a.now().Before(ps.soon):
+		every = chatPromptEvery
+	}
+	ps.timer = a.after(every, func() {
+		if gen == cs.prompt.gen {
+			cs.prompt.timer = nil
+			a.chatPromptRead(c, cs)
+		}
+	})
+	a.AfterFrame()
+}
+
+// chatPromptPlace shows the prompt a read found while the Chat looks for one, or takes
+// away one that went. waiting says that the session waits, and not only a command of
+// the picker for its result. UI thread.
+func (a *App) chatPromptPlace(cs *chatState, name string, waiting bool, res proto.ChatPromptResult, err error) {
+	ps := &cs.prompt
 	// With no terminal yet nothing shows, whatever it is said to be.
 	cols, rows := res.Cols, res.Rows
 	if tab := a.terminals[name]; tab != nil && tab.term != nil {
 		cols, rows = tab.term.Size()
 	}
-	// Only a hook says that a prompt is there: after the picker's command there may be
-	// none, and the screen shows only one the adapter tells (ADR-0024).
-	waiting := a.statuses[name].state == proto.StateWaiting
+	// Only a hook or the agent's record says that a prompt is there: after the
+	// picker's command there may be none, and the screen shows only one the adapter
+	// tells (ADR-0024).
 	unknown := waiting && !ps.seen && a.now().Sub(ps.since) >= chatPromptGrace
 	switch {
 	case err != nil:
@@ -159,16 +268,6 @@ func (a *App) chatPromptFound(c *connection, cs *chatState, gen int, res proto.C
 			a.chatPromptShow(cs, 0, rows-1)
 		}
 	}
-	every := chatPromptEvery
-	if ps.seen && !cs.pane.Prompt.Open {
-		every = chatPromptIdle
-	}
-	ps.timer = a.after(every, func() {
-		if gen == cs.prompt.gen {
-			a.chatPromptRead(c, cs)
-		}
-	})
-	a.AfterFrame()
 }
 
 // chatPromptShow shows the rows first to last, from now if none showed: a click on a

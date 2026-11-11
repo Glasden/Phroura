@@ -136,12 +136,12 @@ func TestCodexChatReconnect(t *testing.T) {
 	w.Gone("the Chat's offline banner", offline)
 	w.showsNone(session)
 	assertOnce(history, live, gap)
-	unknown := drive.ByLabel(tx.ChatSendUnknown())
-	w.Shown("sending waits for a new Codex hook after reconnect", unknown)
+	// No hook has come since the reconnect. Sending does not wait for one: the server's
+	// look at Codex's empty composer decides (ADR-0034).
+	w.Gone("a wait for a Codex hook after reconnect", drive.ByLabel(tx.ChatSendUnknown()))
 
 	write(after)
 	w.chatShows(codexEchoReply(after))
-	w.Gone("the missing hook status once a fresh hook arrives", unknown)
 	assertOnce(history, live, gap, after)
 	srv.until("one client attached", func() bool { return srv.clients(session) == 1 })
 	w.snap("codex-chat-2-reconnected")

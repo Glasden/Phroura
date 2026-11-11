@@ -17,16 +17,23 @@ import (
 // Sending from a Chat goes the way typing does (ADR-0023): the text is pasted into the
 // session's terminal, and Enter follows. Enter at a prompt answers it, and text that
 // reaches a shell runs there, so it goes only when nothing stands in the way: the agent
-// idle as its hooks last said, the hooks new enough to say that it waits, and the server
-// finding the agent in the pane's foreground (protocol §6.15). Not as it runs: a prompt
-// can take keys before its hook reaches the terminal (spikes/11-chat-send), and an Enter
-// sent in that moment answered it.
+// idle, as its hooks or its own record last said (ADR-0034), and the server finding the
+// agent in the pane's foreground and idle by its record right then (protocol §6.15).
+// Not as it runs: a prompt can take keys before word of it reaches the terminal
+// (spikes/11-chat-send), and an Enter sent in that moment answered it.
 const (
 	// chatEnterAfter is how long after the paste Enter goes: an Enter that comes with
 	// the end of the paste can be taken as part of it.
 	chatEnterAfter = 50 * time.Millisecond
 	// chatRefusedFor is how long what kept a send back stays on the Chat's bar.
 	chatRefusedFor = 8 * time.Second
+	// chatClearAfter is how long after the clearing key the server looks again, for the
+	// agent to have redrawn its box.
+	chatClearAfter = 200 * time.Millisecond
+	// chatClearEvery is the least time between two clearing keys in one terminal.
+	// Claude's is Ctrl+C, and a second one within about a second of the first exits it
+	// (S18: at 0.75 s it did, at 1.05 s not; typing in between does not disarm it).
+	chatClearEvery = 3 * time.Second
 )
 
 // chatSendState is the app's side of sending from one Chat.
@@ -63,15 +70,21 @@ func (a *App) chatSendBlock(name string, cs *chatState) view.ChatSend {
 		return view.ChatSendEnded
 	}
 	st, ok := a.statuses[name]
+	told := ok && (st.hook || st.self) && st.kind == cs.agent
 	switch {
-	case !ok || !st.hook || st.kind != cs.agent:
-		// No hook of this agent's told what it is doing: it may wait at a prompt, where
-		// Enter would answer, since before the app started. A status from the CLI tells
-		// nothing of that, as anything in the session can run it.
+	case !told:
+		// Neither a hook of this agent's nor its own record told what it is doing: it
+		// may wait at a prompt, where Enter would answer, since before the app started
+		// or while it was not connected. A status from the CLI tells nothing of that,
+		// as anything in the session can run it.
 		if a.chatSetup(cs) == view.ChatSendUntrusted {
 			return view.ChatSendUntrusted
 		}
-		return view.ChatSendUnknown
+		if !spec.ChatComposer || !spec.ChatSend {
+			return view.ChatSendUnknown
+		}
+		// The server lets a send of this agent's through only to its empty composer,
+		// which no prompt leaves on the screen: that is what the send goes by (ADR-0034).
 	case st.state == proto.StateWaiting:
 		return view.ChatSendWaiting
 	case st.state != proto.StateIdle && st.state != proto.StateRunning:
@@ -79,8 +92,11 @@ func (a *App) chatSendBlock(name string, cs *chatState) view.ChatSend {
 	case st.chatRecord != cs.path:
 		return view.ChatSendUnknown
 	}
-	if s := a.chatSetup(cs); s != view.ChatSendReady {
-		return s
+	// An agent whose record tells of its prompts needs no hook for them.
+	if !told || !st.self {
+		if s := a.chatSetup(cs); s != view.ChatSendReady {
+			return s
+		}
 	}
 	if tab := a.terminals[name]; tab == nil || tab.term == nil {
 		return view.ChatSendOffline
@@ -88,7 +104,7 @@ func (a *App) chatSendBlock(name string, cs *chatState) view.ChatSend {
 	if cs.send.switching != "" {
 		return view.ChatSendSwitching
 	}
-	if st.state == proto.StateRunning {
+	if told && st.state == proto.StateRunning {
 		return view.ChatSendRunning
 	}
 	return view.ChatSendReady
@@ -294,7 +310,7 @@ func (a *App) chatPaste(cs *chatState, term *terminal.Terminal, inputs []string,
 			return
 		}
 		// Every step can reach a prompt that appeared since the previous paste.
-		if st := a.statuses[name]; !st.hook || st.kind != cs.agent || st.state != proto.StateIdle || st.chatRecord != cs.path {
+		if a.chatSendBlock(name, cs) != view.ChatSendReady {
 			a.logf("chat send: Enter held back")
 			a.chatSendRefused(cs, view.ChatSendHeld)
 			return
@@ -307,6 +323,7 @@ func (a *App) chatPaste(cs *chatState, term *terminal.Terminal, inputs []string,
 			return
 		}
 		term.Send([]byte{'\r'})
+		a.chatProbeSoon(cs)
 		if submitted != nil {
 			submitted()
 		}
@@ -328,7 +345,48 @@ func (a *App) chatInterrupt(name string) {
 	}
 	a.chatChecked(name, cs, view.ChatSendRunning, func(term *terminal.Terminal) {
 		term.Send([]byte{0x1b})
+		// No hook tells of a turn stopped this way: the agent's record does.
+		a.chatProbeSoon(cs)
 	})
+}
+
+// chatClearDraft empties the agent's input box for a send that found text left in it,
+// and has the server look again: Claude puts a prompt back there when a turn is
+// interrupted before it wrote anything, and what the Chat sends would be appended to
+// it. One press of the agent's clearing key, and not again in this terminal for a
+// while, whoever asks: see chatClearEvery. False when it pressed nothing, and the send
+// is to be kept back as by any draft. The caller has seen that nothing else stands in
+// the send's way. UI thread.
+func (a *App) chatClearDraft(name string, cs *chatState, want view.ChatSend, act func(term *terminal.Terminal)) bool {
+	spec, _ := proto.LookupAgent(cs.agent)
+	tab := a.terminals[name]
+	if spec.ChatClear == "" || want != view.ChatSendReady || tab == nil || tab.term == nil {
+		return false
+	}
+	now := a.now()
+	if !tab.chatCleared.IsZero() && now.Sub(tab.chatCleared) < chatClearEvery {
+		return false
+	}
+	tab.chatCleared = now
+	tab.term.Send([]byte(spec.ChatClear))
+	a.logf("chat send: cleared the agent's input box")
+	cs.send.busy = true
+	gen, c := cs.send.gen, a.current
+	a.after(chatClearAfter, func() {
+		if cs.send.gen != gen {
+			return
+		}
+		cs.send.busy = false
+		if a.shutdown {
+			return
+		}
+		defer a.AfterFrame()
+		if now, ok := a.chatName(cs); !ok || now != name || a.current != c || !a.live(c) {
+			return
+		}
+		a.chatChecked(name, cs, want, act)
+	})
+	return true
 }
 
 // chatChecked has the server check the session's pane (protocol §6.15), and then, if it
@@ -383,6 +441,21 @@ func (a *App) chatChecked(name string, cs *chatState, want view.ChatSend, act fu
 				return
 			case res.Reason == proto.ChatReadyComposer:
 				a.chatSendRefused(cs, view.ChatSendComposer)
+				return
+			case res.Reason == proto.ChatReadyDraft:
+				// Again, as below: the clearing key is not for a prompt.
+				if a.chatSendBlock(name, cs) != want {
+					return
+				}
+				if !a.chatClearDraft(name, cs, want, act) {
+					a.chatSendRefused(cs, view.ChatSendComposer)
+				}
+				return
+			case res.Reason == proto.ChatReadyWaiting || res.Reason == proto.ChatReadyRunning || res.Reason == proto.ChatReadyIdle:
+				// The agent's own record says otherwise than the app knew: the next
+				// read of it shows what it is doing, and that says why nothing went.
+				a.chatSendRefused(cs, view.ChatSendChanged)
+				a.chatProbeSoon(cs)
 				return
 			default:
 				// Not ready, or ready with a reason, which no answer to a check says.

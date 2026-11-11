@@ -16919,19 +16919,37 @@ func (msgs Messages) ChatPromptEnter() string {
 // ChatPromptClick says "Waiting for your answer: click the prompt"
 // in the language the app shows.
 //
-// Placeholder of Chat's message box while the agent's prompt shows above
-// it, and the line over the box once the box holds text: Enter in the box
-// sends nothing into the prompt.
+// The line over Chat's message box while the agent's prompt shows above it
+// and the box holds text: Enter in the box then only sends, and sends
+// nothing into the prompt.
 func ChatPromptClick() string { return In(i18n.Locale()).ChatPromptClick() }
 
 // ChatPromptClick says "Waiting for your answer: click the prompt"
 // in the language of msgs.
 //
-// Placeholder of Chat's message box while the agent's prompt shows above
-// it, and the line over the box once the box holds text: Enter in the box
-// sends nothing into the prompt.
+// The line over Chat's message box while the agent's prompt shows above it
+// and the box holds text: Enter in the box then only sends, and sends
+// nothing into the prompt.
 func (msgs Messages) ChatPromptClick() string {
 	return Catalog.Format(msgs.locale, "chatPromptClick", nil)
+}
+
+// ChatPromptGoIn says "Waiting for your answer: press Enter or click the prompt"
+// in the language the app shows.
+//
+// Placeholder of Chat's empty message box while the agent's prompt shows
+// above it: Enter in the empty box, or a click on the prompt, puts the
+// keyboard in the prompt.
+func ChatPromptGoIn() string { return In(i18n.Locale()).ChatPromptGoIn() }
+
+// ChatPromptGoIn says "Waiting for your answer: press Enter or click the prompt"
+// in the language of msgs.
+//
+// Placeholder of Chat's empty message box while the agent's prompt shows
+// above it: Enter in the empty box, or a click on the prompt, puts the
+// keyboard in the prompt.
+func (msgs Messages) ChatPromptGoIn() string {
+	return Catalog.Format(msgs.locale, "chatPromptGoIn", nil)
 }
 
 // ChatComposer says "Message to the agent"
@@ -17521,16 +17539,18 @@ func (msgs Messages) ChatSendOffline() string {
 // ChatSendUnknown says "No word from the agent yet: reply in the terminal for now"
 // in the language the app shows.
 //
-// Chat's status line before any hook told what the agent is doing, as after
-// restarting Phroura: whether it waits for an answer is unknown, so Chat
+// Chat's status line while neither a hook nor the agent's own record told
+// what the agent is doing, as after restarting Phroura with an agent that
+// keeps no record: whether it waits for an answer is unknown, so Chat
 // doesn't send.
 func ChatSendUnknown() string { return In(i18n.Locale()).ChatSendUnknown() }
 
 // ChatSendUnknown says "No word from the agent yet: reply in the terminal for now"
 // in the language of msgs.
 //
-// Chat's status line before any hook told what the agent is doing, as after
-// restarting Phroura: whether it waits for an answer is unknown, so Chat
+// Chat's status line while neither a hook nor the agent's own record told
+// what the agent is doing, as after restarting Phroura with an agent that
+// keeps no record: whether it waits for an answer is unknown, so Chat
 // doesn't send.
 func (msgs Messages) ChatSendUnknown() string {
 	return Catalog.Format(msgs.locale, "chatSendUnknown", nil)
@@ -17718,6 +17738,28 @@ func ChatSendHeld() string { return In(i18n.Locale()).ChatSendHeld() }
 // input line, or gone.
 func (msgs Messages) ChatSendHeld() string {
 	return Catalog.Format(msgs.locale, "chatSendHeld", nil)
+}
+
+// ChatSendChanged says "Not sent: the agent isn't taking input right now"
+// in the language the app shows.
+//
+// Chat's status line after a send or an interrupt that the server kept
+// back, as the agent's own record said it was doing something else than the
+// app knew: waiting at a prompt, running, or idle. Nothing reached the
+// terminal; the text stays in the box, and the Chat shows the agent's state
+// within a second.
+func ChatSendChanged() string { return In(i18n.Locale()).ChatSendChanged() }
+
+// ChatSendChanged says "Not sent: the agent isn't taking input right now"
+// in the language of msgs.
+//
+// Chat's status line after a send or an interrupt that the server kept
+// back, as the agent's own record said it was doing something else than the
+// app knew: waiting at a prompt, running, or idle. Nothing reached the
+// terminal; the text stays in the box, and the Chat shows the agent's state
+// within a second.
+func (msgs Messages) ChatSendChanged() string {
+	return Catalog.Format(msgs.locale, "chatSendChanged", nil)
 }
 
 // ChatSeconds says "{seconds} s"

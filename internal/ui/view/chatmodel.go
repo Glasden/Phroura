@@ -93,6 +93,10 @@ const (
 	// moment between, and could be at a prompt, where Enter would answer and the paste is
 	// dropped.
 	ChatSendHeld
+	// ChatSendChanged: the server kept a send or an interrupt back, as the agent's own
+	// record said it was doing something else than the app knew (ADR-0034). Nothing
+	// reached the terminal.
+	ChatSendChanged
 	// ChatSendSwitching: a command of the model picker went, and its result has not come
 	// in the record: the agent may be asking the user to confirm it, with no hook to say
 	// so, where a paste is dropped and Enter answers (ADR-0024).
@@ -209,6 +213,9 @@ type ChatPane struct {
 	// input at all, Tab passing it by.
 	promptFocus, promptEnter, promptIn bool
 	promptAt                           time.Time
+	// promptBack says that the prompt went with the keyboard in it and the box empty:
+	// the box takes the keyboard as it is built.
+	promptBack bool
 	// dockH is how tall the box under the list was in the last frame. lastSent is
 	// what the user last sent, which Up brings back into an empty box.
 	dockH    float32

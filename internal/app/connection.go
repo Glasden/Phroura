@@ -95,9 +95,11 @@ func (a *App) retire(c *connection) {
 	if a.current == c {
 		a.clearSpawnExpiry()
 		// Hooks can be missed while SSH is down. Keep the sidebar's last
-		// status, but require a new hook before sending to its terminal.
+		// status, but require a new hook, or the agent's own record read over
+		// the next connection (applySelf), before sending to its terminal.
 		for name, st := range a.statuses {
 			st.chatRecord, st.chatProcess = "", agentProcess{}
+			st.hook, st.self, st.selfSet = false, false, false
 			a.statuses[name] = st
 		}
 	}

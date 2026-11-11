@@ -1,0 +1,274 @@
+package app
+
+import (
+	"testing"
+	"time"
+
+	"phroura/internal/localstate"
+	"phroura/internal/proto"
+	"phroura/internal/ui/view"
+	"phroura/internal/ui/widget"
+)
+
+// selfAgent is "one"'s agent as channel B reads its own record (protocol §6.5).
+func selfAgent(state, file string) proto.PaneAgent {
+	return proto.PaneAgent{Kind: proto.AgentClaude, PID: 4712, State: state, SessionID: "8f3c2a", TranscriptPath: file}
+}
+
+// selfSnapshot is the tmux snapshot of "one" and "two" with what "one"'s agent says.
+func selfSnapshot(ag proto.PaneAgent) proto.TmuxSnapshot {
+	sessions := chatSessions(proto.AgentClaude)
+	sessions[0].Windows[0].Panes[0].Agent = &ag
+	return proto.TmuxSnapshot{Sessions: sessions}
+}
+
+func rowState(a *App, name string) (state widget.SessionState) {
+	a.editSession(name, func(row *widget.Session) { state = row.State })
+	return state
+}
+
+// TestSelfStateOffersAChatWithNoHook: after a restart no hook has told of the sessions
+// that sit idle, and the agents' own records do, in the first snapshot (ADR-0034): the
+// row shows what the agent is doing, its Chat is on offer, and it can send, with no hook
+// set up at all, as the record tells of the prompts.
+func TestSelfStateOffersAChatWithNoHook(t *testing.T) {
+	h := chatApp(t)
+	h.term(t, "one")
+	h.p.focused = false
+	h.a.applyTmux(selfSnapshot(selfAgent(proto.StateWaiting, chatRecord)))
+	pane := h.a.m.Chats["one"]
+	if pane == nil || !pane.Available || pane.On {
+		t.Fatalf("offered %+v", pane)
+	}
+	if got := rowState(h.a, "one"); got != widget.SessionWaiting {
+		t.Fatalf("row %v", got)
+	}
+	// Told to no one: a hook that follows is the first to say so.
+	if len(h.p.notifications) != 0 {
+		t.Fatalf("the record notified: %v", h.p.notifications)
+	}
+	h.a.applyStatus(chatHook("one", proto.StateWaiting, chatRecord))
+	if len(h.p.notifications) != 1 {
+		t.Fatalf("%d notifications of the wait its hook told", len(h.p.notifications))
+	}
+	h.a.applyStatus(chatHook("one", proto.StateWaiting, chatRecord))
+	if len(h.p.notifications) != 1 {
+		t.Fatal("told twice")
+	}
+
+	h.a.applyTmux(selfSnapshot(selfAgent(proto.StateIdle, chatRecord)))
+	if got := rowState(h.a, "one"); got != widget.SessionIdle {
+		t.Fatalf("row after the wait %v", got)
+	}
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	h.a.AfterFrame()
+	h.p.drain()
+	if h.a.setup != nil && h.a.setup.report != nil {
+		t.Fatal("the test means no setup report")
+	}
+	if pane.Send != view.ChatSendReady {
+		t.Fatalf("send %v", pane.Send)
+	}
+}
+
+// TestSelfStateTellsWhatNoHookDoes: Esc at a prompt, a turn interrupted and a tool running
+// after its approval send no hook, and left the session waiting or running for good. The
+// agent's record tells them.
+func TestSelfStateTellsWhatNoHookDoes(t *testing.T) {
+	h, pane, _ := chatSending(t)
+	now := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+	h.a.now = func() time.Time { return now }
+	step := func(what string, apply func(), want view.ChatSend) {
+		t.Helper()
+		now = now.Add(time.Second)
+		apply()
+		h.a.AfterFrame()
+		h.p.drain()
+		if pane.Send != want {
+			t.Fatalf("%s: send %v, want %v", what, pane.Send, want)
+		}
+	}
+	self := func(state string) func() {
+		return func() { h.a.applySelf("one", selfAgent(state, chatRecord), now) }
+	}
+	hook := func(state string) func() {
+		return func() { h.a.applyStatus(chatHook("one", state, chatRecord)) }
+	}
+	step("PermissionRequest", hook(proto.StateWaiting), view.ChatSendWaiting)
+	step("approved, the tool runs", self(proto.StateRunning), view.ChatSendRunning)
+	step("another prompt", hook(proto.StateWaiting), view.ChatSendWaiting)
+	step("Esc", self(proto.StateIdle), view.ChatSendReady)
+	step("a turn", hook(proto.StateRunning), view.ChatSendRunning)
+	step("interrupted", self(proto.StateIdle), view.ChatSendReady)
+	step("the TUI's own dialog", self(proto.StateWaiting), view.ChatSendWaiting)
+	step("closed", self(proto.StateIdle), view.ChatSendReady)
+	// The two waits their hooks told, and nothing of what the record did.
+	if len(h.p.notifications) != 2 {
+		t.Fatalf("%d notifications", len(h.p.notifications))
+	}
+}
+
+// TestSelfStateOlderThanAHookIsNotTaken: a hook takes some 300 ms to reach the terminal,
+// and a read asked for before it came can tell of the time before it.
+func TestSelfStateOlderThanAHookIsNotTaken(t *testing.T) {
+	h, pane, _ := chatSending(t)
+	now := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+	h.a.now = func() time.Time { return now }
+	asked := now.Add(-100 * time.Millisecond)
+	h.a.applyStatus(chatHook("one", proto.StateWaiting, chatRecord))
+	if h.a.applySelf("one", selfAgent(proto.StateRunning, chatRecord), asked) {
+		t.Fatal("took what was read before the hook came")
+	}
+	h.a.AfterFrame()
+	if pane.Send != view.ChatSendWaiting {
+		t.Fatalf("send %v", pane.Send)
+	}
+	// What failed is idle after, and stays failed.
+	failed := chatHook("one", proto.StateError, chatRecord)
+	h.a.applyStatus(failed)
+	now = now.Add(time.Second)
+	h.a.applySelf("one", selfAgent(proto.StateIdle, chatRecord), now)
+	if st := h.a.statuses["one"]; st.state != proto.StateError || !st.self {
+		t.Fatalf("status %+v", st)
+	}
+}
+
+// TestSelfStateKeepsTheRecordItHas: the same conversation by another spelling of its
+// path, as with a configuration directory behind a link, is not another record: going
+// between the two would start the Chat over at every read.
+func TestSelfStateKeepsTheRecordItHas(t *testing.T) {
+	h := chatApp(t)
+	h.shown(t)
+	subs := len(h.f.subscribes())
+	linked := "/data/claude/projects/-home-u-proj/8f3c2a.jsonl"
+	h.a.applySelf("one", selfAgent(proto.StateIdle, linked), time.Now())
+	h.a.AfterFrame()
+	h.p.drain()
+	cs := h.a.chats["one"]
+	if cs.path != chatRecord || len(h.f.subscribes()) != subs || h.a.statuses["one"].chatRecord != chatRecord {
+		t.Fatalf("path %q, %d subscriptions, record %q", cs.path, len(h.f.subscribes()), h.a.statuses["one"].chatRecord)
+	}
+	// Another conversation is another record, as after /clear.
+	other := selfAgent(proto.StateIdle, chatOther)
+	other.SessionID = "9d4e1b"
+	h.a.applySelf("one", other, time.Now())
+	if cs.path != chatOther {
+		t.Fatalf("path %q after /clear", cs.path)
+	}
+}
+
+// TestSelfStateGoneWithItsAgent: a record read as its agent was going can tell of it
+// again after the hook said that it ended. The snapshot without the agent takes it back,
+// and the Chat with it.
+func TestSelfStateGoneWithItsAgent(t *testing.T) {
+	h := chatApp(t)
+	now := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+	h.a.now = func() time.Time { return now }
+	h.a.applyTmux(selfSnapshot(selfAgent(proto.StateIdle, chatRecord)))
+	h.a.applyStatus(chatHook("one", proto.StateEnded, chatRecord))
+	if h.a.m.Chats["one"] != nil {
+		t.Fatal("the Chat outlived its agent")
+	}
+	h.a.applyTmux(selfSnapshot(selfAgent(proto.StateIdle, chatRecord)))
+	if h.a.m.Chats["one"] == nil {
+		t.Fatal("the test means the record to tell of the agent again")
+	}
+	gone := chatSessions(proto.AgentClaude)
+	gone[0].Windows[0].Panes[0].Agent = nil
+	now = now.Add(statusGrace + time.Second)
+	h.a.applyTmux(proto.TmuxSnapshot{Sessions: gone})
+	if _, ok := h.a.statuses["one"]; ok || h.a.m.Chats["one"] != nil {
+		t.Fatalf("status %v, Chat %v", ok, h.a.m.Chats["one"])
+	}
+}
+
+// TestChatReadsTheRecordWhileNothingIsTold: a Chat that shows with nothing told of its
+// agent, as one restored after a restart, asks the server at once, and stops as the
+// agent's record told that there is nothing to look for.
+func TestChatReadsTheRecordWhileNothingIsTold(t *testing.T) {
+	h := chatApp(t)
+	h.term(t, "one")
+	h.f.answerPrompt(proto.ChatPromptResult{Last: 12, Cols: 120, Rows: 40, Agent: &proto.PaneAgent{
+		Kind: proto.AgentClaude, PID: 4712, State: proto.StateIdle, SessionID: "8f3c2a", TranscriptPath: chatRecord}})
+	h.a.chatNote("one", proto.AgentClaude, chatRecord)
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	pane := h.a.m.Chats["one"]
+	until(t, h.p.drain, func() bool { return len(h.f.promptReads()) == 1 && pane.Send == view.ChatSendReady })
+	h.a.AfterFrame()
+	h.p.drain()
+	if n := len(h.promptTimers()); n != 0 || h.a.chats["one"].prompt.on {
+		t.Fatalf("%d reads to come with the agent idle by its record", n)
+	}
+}
+
+// TestChatPromptOfADialogNoHookTells: the TUI's own dialogs send no hook. The record says
+// that the agent waits, and the dialog shows in the Chat as a prompt does; closed with
+// Esc, the record says idle and it goes at once, with no second read to make sure.
+func TestChatPromptOfADialogNoHookTells(t *testing.T) {
+	h, pane, _ := chatSending(t)
+	// At the size of the terminal that shows it.
+	first := 2
+	waiting := proto.ChatPromptResult{Open: true, First: &first, Last: 20, Cols: 80, Rows: 24}
+	waiting.Agent = &proto.PaneAgent{Kind: proto.AgentClaude, PID: 4712, State: proto.StateWaiting, SessionID: "8f3c2a", TranscriptPath: chatRecord}
+	idle := proto.ChatPromptResult{Last: 12, Cols: 80, Rows: 24}
+	idle.Agent = &proto.PaneAgent{Kind: proto.AgentClaude, PID: 4712, State: proto.StateIdle, SessionID: "8f3c2a", TranscriptPath: chatRecord}
+	h.f.answerPrompt(waiting, waiting, idle)
+	// What the Chat sent opened it: the reads come for a while after a send.
+	h.send(t, pane, "/config")
+	h.enter(t)
+	until(t, h.p.drain, func() bool { return pane.Prompt.Open })
+	if pane.Prompt.First != 2 || pane.Prompt.Last != 20 || pane.Send != view.ChatSendWaiting {
+		t.Fatalf("prompt %+v, send %v", pane.Prompt, pane.Send)
+	}
+	for range 2 {
+		if !pane.Prompt.Open {
+			break
+		}
+		h.nextRead(t)
+	}
+	h.a.AfterFrame()
+	h.p.drain()
+	if pane.Prompt.Open || pane.Send != view.ChatSendReady {
+		t.Fatalf("after Esc: prompt %+v, send %v", pane.Prompt, pane.Send)
+	}
+}
+
+// TestChatSendKeptBackByTheRecord: the server reads the agent's record right before the
+// paste, newer than what the app has. What it says otherwise keeps the text in the box.
+func TestChatSendKeptBackByTheRecord(t *testing.T) {
+	h, pane, ct := chatSending(t)
+	for _, reason := range []string{proto.ChatReadyWaiting, proto.ChatReadyRunning} {
+		h.f.answerReady(proto.ChatReadyResult{Reason: reason}, nil)
+		h.send(t, pane, "hello")
+		if pane.Send != view.ChatSendChanged || pane.Draft != "hello" || ct.input() != "" {
+			t.Fatalf("%s: send %v, draft %q, input %q", reason, pane.Send, pane.Draft, ct.input())
+		}
+	}
+}
+
+// TestCodexChatSendsByItsComposerWithNothingTold: Codex keeps no record of its state. With
+// no hook since the restart, the server's look at its composer is what a send goes by
+// (ADR-0034): an approval or a menu leaves no empty composer on the screen.
+func TestCodexChatSendsByItsComposerWithNothingTold(t *testing.T) {
+	h := chatApp(t)
+	ct := h.term(t, "one")
+	h.a.setup = &setupConnection{c: h.c, home: "/home/u", report: &proto.SetupReport{Targets: []proto.SetupTarget{
+		{Agent: proto.AgentCodex, Kind: proto.SetupHooks, Path: "/home/u/.codex/hooks.json", Status: proto.SetupOK}}}}
+	h.a.chatRestore(map[string]localstate.ChatRef{"one": {Agent: proto.AgentCodex, Path: codexChatRecord}}, []string{"one"})
+	pane := h.a.m.Chats["one"]
+	h.a.AfterFrame()
+	h.p.drain()
+	if pane.Send != view.ChatSendReady {
+		t.Fatalf("send %v", pane.Send)
+	}
+	h.f.answerReady(proto.ChatReadyResult{Reason: proto.ChatReadyComposer}, nil)
+	h.send(t, pane, "hello")
+	if pane.Send != view.ChatSendComposer || ct.input() != "" {
+		t.Fatalf("no empty composer: send %v, input %q", pane.Send, ct.input())
+	}
+	h.f.answerReady(proto.ChatReadyResult{Ready: true}, nil)
+	h.send(t, pane, "hello")
+	h.enter(t)
+	want := bracketed("hello") + "\r"
+	until(t, h.p.drain, func() bool { return ct.input() == want })
+}
