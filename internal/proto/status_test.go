@@ -2,6 +2,7 @@ package proto
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
@@ -88,23 +89,32 @@ func TestSessionStatusValidate(t *testing.T) {
 
 // TestAgentModelVector decodes agent.model's params as protocol §5.5 shows them.
 func TestAgentModelVector(t *testing.T) {
-	const params = `{
-  "agent": {
-    "kind": "claude",
-    "sessionId": "8f3c2a",
-    "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl"
-  },
-  "model": {"id": "claude-opus-5-5", "name": "Opus 5.5", "effort": "high"}
-}`
+	doc, err := os.ReadFile("../../docs/protocol.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, ok := strings.Cut(string(doc), "#### `agent.model`")
+	if !ok {
+		t.Fatal("missing agent.model section")
+	}
+	_, params, ok := strings.Cut(section, "// params\n")
+	if !ok {
+		t.Fatal("missing params example")
+	}
+	params, _, ok = strings.Cut(params, "// result")
+	if !ok {
+		t.Fatal("missing result example")
+	}
+
 	var p AgentModelParams
 	if err := json.Unmarshal([]byte(params), &p); err != nil {
 		t.Fatal(err)
 	}
 	want := AgentModelParams{
 		Agent: ModelAgent{Kind: AgentClaude, SessionID: "8f3c2a", TranscriptPath: "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl"},
-		Model: ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: ChatEffortHigh},
+		Model: ChatModel{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: ChatEffortHigh, Window: 1000000},
 	}
-	if p.Agent != want.Agent || p.Model.ID != want.Model.ID || p.Model.Name != want.Model.Name || p.Model.Effort != want.Model.Effort || p.Model.Ultracode != nil {
+	if p.Agent != want.Agent || p.Model.ID != want.Model.ID || p.Model.Name != want.Model.Name || p.Model.Effort != want.Model.Effort || p.Model.Ultracode != nil || p.Model.Window != want.Model.Window {
 		t.Fatalf("decoded %+v", p)
 	}
 	if err := p.Validate(); err != nil {

@@ -45,7 +45,7 @@ func TestChatRecordLimitsAndPositions(t *testing.T) {
 	if _, err := f.WriteString(line); err != nil {
 		t.Fatal(err)
 	}
-	page, _, _, err := chatBackward(context.Background(), f, claudeAgent{}, int64(len(line)), 1)
+	page, _, _, _, err := chatBackward(context.Background(), f, claudeAgent{}, int64(len(line)), 1)
 	if err != nil || page.Start != 0 || len(page.Rows) != 3 {
 		t.Fatal(page, err)
 	}

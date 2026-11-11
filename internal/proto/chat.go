@@ -1,6 +1,8 @@
 package proto
 
 import (
+	"encoding/json"
+	"errors"
 	"path"
 	"regexp"
 	"slices"
@@ -40,6 +42,7 @@ const (
 	MaxChatMetaBranchBytes = 256
 	MaxChatModelIDBytes    = 128
 	MaxChatModelNameBytes  = 64
+	MaxChatContextTokens   = 100000000
 	ChatEffortNone         = "none"
 	ChatEffortMinimal      = "minimal"
 	ChatEffortLow          = "low"
@@ -144,6 +147,7 @@ type ChatModel struct {
 	Name      string `json:"name,omitempty"`
 	Effort    string `json:"effort,omitempty"`
 	Ultracode *bool  `json:"ultracode,omitempty"`
+	Window    int    `json:"window,omitempty"`
 }
 
 // ValidChatEffort reports whether effort is a protocol-defined level.
@@ -172,21 +176,42 @@ func ValidCodexChatEffort(effort string) bool {
 
 // Valid checks the optional fields and requires at least one known setting.
 func (m ChatModel) Valid() bool {
-	return (m.ID != "" || m.Name != "" || m.Effort != "" || m.Ultracode != nil) &&
+	return (m.ID != "" || m.Name != "" || m.Effort != "" || m.Ultracode != nil || m.Window != 0) &&
 		validChatText(m.ID, MaxChatModelIDBytes) && validChatText(m.Name, MaxChatModelNameBytes) &&
-		(m.Effort == "" || ValidChatEffort(m.Effort))
+		(m.Effort == "" || ValidChatEffort(m.Effort)) && m.Window >= 0 && m.Window <= MaxChatContextTokens
+}
+
+// ChatContext is the last request's context usage after the last compaction (§6.13).
+// Used is required on the wire, including when it is zero.
+type ChatContext struct {
+	Used int `json:"used"`
+}
+
+func (c *ChatContext) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		Used *int `json:"used"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	if wire.Used == nil {
+		return errors.New("missing chat context usage")
+	}
+	c.Used = *wire.Used
+	return nil
 }
 
 type ChatRowsParams struct {
-	SubscriptionID string     `json:"subscriptionId"`
-	Reset          bool       `json:"reset,omitempty"`
-	File           string     `json:"file,omitempty"`
-	Start          int64      `json:"start"`
-	End            int64      `json:"end"`
-	Rows           []ChatRow  `json:"rows"`
-	Ended          bool       `json:"ended,omitempty"`
-	Meta           *ChatMeta  `json:"meta,omitempty"`
-	Model          *ChatModel `json:"model,omitempty"`
+	SubscriptionID string       `json:"subscriptionId"`
+	Reset          bool         `json:"reset,omitempty"`
+	File           string       `json:"file,omitempty"`
+	Start          int64        `json:"start"`
+	End            int64        `json:"end"`
+	Rows           []ChatRow    `json:"rows"`
+	Ended          bool         `json:"ended,omitempty"`
+	Meta           *ChatMeta    `json:"meta,omitempty"`
+	Model          *ChatModel   `json:"model,omitempty"`
+	Context        *ChatContext `json:"context,omitempty"`
 }
 type ChatRow struct {
 	Offset       int64    `json:"offset"`
@@ -215,6 +240,9 @@ type ChatRow struct {
 // Validate: a reset without a file says that the record isn't there yet, and holds
 // nothing (§6.13).
 func (p *ChatRowsParams) Validate() *Error {
+	if p.Context != nil && (p.Context.Used < 0 || p.Context.Used > MaxChatContextTokens || p.Reset && p.File == "" || p.Ended) {
+		return Errorf(CodeInvalidParams, "invalid chat rows context usage")
+	}
 	if p.Model != nil && (!p.Model.Valid() || p.Reset && p.File == "" || p.Ended) {
 		return Errorf(CodeInvalidParams, "invalid chat rows model settings")
 	}

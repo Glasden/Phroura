@@ -170,7 +170,7 @@ func (a *App) chatNote(name, kind, file string, same bool, model string) {
 			base = cs.pane.AgentModel
 		}
 		if model != "" && model != base.ID {
-			base.ID, base.Name = model, ""
+			base.ID, base.Name, base.Window = model, "", 0
 		}
 		cs.base = base
 		a.chatEndSubscription(cs)
@@ -238,6 +238,7 @@ func (a *App) chatForget(cs *chatState) {
 	cs.generation++
 	cs.known, cs.file, cs.start, cs.end = false, "", 0, 0
 	cs.wait, cs.meta = 0, nil
+	cs.pane.Context = view.ChatContext{}
 	cs.pane.AgentModel = cs.base
 	a.chatModelTake(cs, cs.live, false)
 	cs.pane.ModelOptions, cs.pane.ModelsLoading = nil, false
@@ -514,6 +515,7 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		// The record it read is gone. The server waits for one at its path, as a new
 		// session's isn't there before its first message, but this one's isn't coming back.
 		a.chatEndSubscription(cs)
+		cs.pane.Context = view.ChatContext{}
 		cs.pane.Phase = view.ChatGone
 	case p.Reset:
 		cs.generation++
@@ -522,6 +524,10 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		cs.known, cs.file, cs.start, cs.end, cs.wait = p.File != "", p.File, p.Start, p.End, 0
 		// What the rows before said of the session goes with them: none here is not known.
 		cs.meta = p.Meta
+		cs.pane.Context = view.ChatContext{}
+		if p.Context != nil {
+			cs.pane.Context = view.ChatContext{Used: p.Context.Used, UsedKnown: true}
+		}
 		a.chatModelTake(cs, p.Model, true)
 		a.chatSwitchResult(cs, p)
 		cs.pane.Reset(p.Rows)
@@ -533,6 +539,14 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		cs.known = false
 	default:
 		cs.end, cs.wait = p.End, 0
+		for _, row := range p.Rows {
+			if row.Kind == proto.ChatKindNotice && row.Notice == proto.ChatNoticeCompacted {
+				cs.pane.Context = view.ChatContext{}
+			}
+		}
+		if p.Context != nil {
+			cs.pane.Context = view.ChatContext{Used: p.Context.Used, UsedKnown: true}
+		}
 		if p.Meta != nil {
 			cs.meta = p.Meta
 		}

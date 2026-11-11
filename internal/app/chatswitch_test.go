@@ -377,3 +377,47 @@ func TestCodexChatModelSwitch(t *testing.T) {
 		t.Fatalf("waits %d, checks %v", len(h.switchTimers()), h.f.readyChecks())
 	}
 }
+
+func TestChatModelWindowMerges(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		update      proto.ChatModel
+		window      int
+		id, display string
+	}{
+		{"same ID preserves", proto.ChatModel{ID: "old"}, 1000, "old", "Old"},
+		{"new ID clears", proto.ChatModel{ID: "new"}, 0, "new", ""},
+		{"new ID and name clear", proto.ChatModel{ID: "new", Name: "New"}, 0, "new", "New"},
+		{"new name clears", proto.ChatModel{Name: "New"}, 0, "", "New"},
+		{"same name preserves", proto.ChatModel{Name: "Old"}, 1000, "old", "Old"},
+		{"new ID carries window", proto.ChatModel{ID: "new", Window: 2000}, 2000, "new", ""},
+		{"window-only update", proto.ChatModel{Window: 2000}, 2000, "old", "Old"},
+		{"effort update", proto.ChatModel{Effort: "high"}, 1000, "old", "Old"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cs := &chatState{pane: &view.ChatPane{AgentModel: view.ChatModelState{ID: "old", Name: "Old", Window: 1000}}}
+			(&App{}).chatModelTake(cs, &tc.update, false)
+			if got := cs.pane.AgentModel; got.Window != tc.window || got.ID != tc.id || got.Name != tc.display {
+				t.Fatalf("model=%+v", got)
+			}
+		})
+	}
+	h := chatApp(t)
+	pane := h.shown(t)
+	cs := h.a.chats["one"]
+	h.a.chatModelTake(cs, &proto.ChatModel{ID: "old", Name: "Old", Window: 1000}, false)
+	cs.base = view.ChatModelState{ID: "old", Window: 1000}
+	h.a.chatModelTake(cs, nil, true)
+	if pane.AgentModel.Window != 1000 {
+		t.Fatal("reset lost base window")
+	}
+	h.a.chatModelTake(cs, &proto.ChatModel{ID: "new"}, true)
+	if pane.AgentModel.Window != 0 {
+		t.Fatal("reset carried another model's base window")
+	}
+	h.a.chatModelTake(cs, &proto.ChatModel{ID: "old", Window: 1000}, false)
+	h.a.chatNote("one", proto.AgentClaude, chatOther, true, "new")
+	if pane.AgentModel.Window != 0 || cs.base.Window != 0 {
+		t.Fatal("new record carried another model's window")
+	}
+}

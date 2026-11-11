@@ -110,12 +110,29 @@ func codexChatEvent(payload json.RawMessage) ([]proto.ChatRow, *proto.ChatModel)
 		Duration    json.RawMessage `json:"duration_ms"`
 		Error       json.RawMessage `json:"error"`
 		Settings    json.RawMessage `json:"thread_settings"`
+		Info        json.RawMessage `json:"info"`
+		Window      json.RawMessage `json:"model_context_window"`
 	}
 	if json.Unmarshal(payload, &event) != nil {
 		return nil, nil
 	}
 	var row proto.ChatRow
 	switch event.Type {
+	case "token_count", "task_started":
+		raw := event.Window
+		if event.Type == "token_count" {
+			var info struct {
+				Window json.RawMessage `json:"model_context_window"`
+			}
+			if json.Unmarshal(event.Info, &info) != nil {
+				return nil, nil
+			}
+			raw = info.Window
+		}
+		if window, ok := chatTokenCount(raw); ok && window > 0 {
+			return nil, &proto.ChatModel{Window: window}
+		}
+		return nil, nil
 	case "thread_settings_applied":
 		var settings struct {
 			Model  json.RawMessage `json:"model"`
@@ -375,4 +392,37 @@ func codexChatTool(payload json.RawMessage, paginated bool) proto.ChatRow {
 		}
 	}
 	return proto.ChatRow{}
+}
+
+func (codexAgent) ChatContext(line []byte) *proto.ChatContext {
+	var record struct {
+		Type    string          `json:"type"`
+		Payload json.RawMessage `json:"payload"`
+	}
+	if json.Unmarshal(line, &record) != nil || record.Type != "event_msg" {
+		return nil
+	}
+	var event struct {
+		Type string          `json:"type"`
+		Info json.RawMessage `json:"info"`
+	}
+	if json.Unmarshal(record.Payload, &event) != nil || event.Type != "token_count" {
+		return nil
+	}
+	var info struct {
+		LastUsage json.RawMessage `json:"last_token_usage"`
+	}
+	if json.Unmarshal(event.Info, &info) != nil {
+		return nil
+	}
+	var usage struct {
+		Total json.RawMessage `json:"total_tokens"`
+	}
+	if json.Unmarshal(info.LastUsage, &usage) != nil {
+		return nil
+	}
+	if used, ok := chatTokenCount(usage.Total); ok {
+		return &proto.ChatContext{Used: used}
+	}
+	return nil
 }

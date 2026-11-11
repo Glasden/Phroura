@@ -83,3 +83,44 @@ func TestCodexChatSubscribeHistoryAndResume(t *testing.T) {
 		t.Fatalf("unexpected resume: %+v", resumed)
 	}
 }
+
+func TestCodexChatSubscriptionWindowAndContext(t *testing.T) {
+	const started = `{"type":"event_msg","payload":{"type":"task_started","model_context_window":475000}}` + "\n"
+	const count = `{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"total_tokens":31583},"model_context_window":475000}}}` + "\n"
+	const compacted = `{"type":"compacted","payload":{}}` + "\n"
+	name := path.Join(t.TempDir(), "sessions", "2026", "11", "09", "rollout-context.jsonl")
+	writeTestFile(t, name, codexChatTurnContextFixture+"\n"+started+count)
+	p := newServePeer(t, testMethodEnv(t))
+	p.hello(t)
+	params := proto.ChatSubscribeParams{SubscriptionID: "cs_codex", Agent: proto.AgentCodex, Path: name}
+	if err := p.call(proto.MethodChatSubscribe, params, nil); err != nil {
+		t.Fatal(err)
+	}
+	first := chatEvent(t, p)
+	wantModel := proto.ChatModel{ID: "gpt-6-sol", Effort: proto.ChatEffortMedium, Window: 475000}
+	if !first.Reset || first.Model == nil || *first.Model != wantModel || first.Context == nil || first.Context.Used != 31583 {
+		t.Fatalf("reset model=%+v context=%+v", first.Model, first.Context)
+	}
+	previous := first.End
+	chatAppend(t, name, started+count+`{"type":"event_msg","payload":{"type":"token_count","info":null}}`+"\n")
+	chatNoEvent(t, p)
+	// A window-only change emits the merged model without repeating usage.
+	chatAppend(t, name, `{"type":"event_msg","payload":{"type":"task_started","model_context_window":200000}}`+"\n")
+	event := chatEvent(t, p)
+	wantModel.Window = 200000
+	if event.Start != previous || event.End <= event.Start || len(event.Rows) != 0 || event.Context != nil || event.Model == nil || *event.Model != wantModel {
+		t.Fatal("window change did not emit merged model")
+	}
+	previous = event.End
+	chatAppend(t, name, compacted)
+	event = chatEvent(t, p)
+	if event.Start != previous || event.Context != nil || len(event.Rows) != 1 || event.Rows[0].Notice != proto.ChatNoticeCompacted {
+		t.Fatal("compaction carried stale usage")
+	}
+	previous = event.End
+	chatAppend(t, name, count)
+	event = chatEvent(t, p)
+	if event.Start != previous || event.Context == nil || event.Context.Used != 31583 || event.Model == nil || event.Model.Window != 475000 {
+		t.Fatal("first usage after Codex compaction was lost")
+	}
+}

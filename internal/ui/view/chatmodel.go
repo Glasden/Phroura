@@ -122,6 +122,16 @@ type ChatModelState struct {
 	Effort string
 	// Ultracode says that the agent runs dynamic workflows on every task.
 	Ultracode bool
+	// Window is the context window in tokens; 0 means unknown. It comes from the
+	// agent and is untrusted.
+	Window int
+}
+
+// ChatContext is what the agent last said of its context, untrusted.
+type ChatContext struct {
+	Used int
+	// UsedKnown distinguishes a reported zero from unknown usage, as after compaction.
+	UsedKnown bool
 }
 
 // ChatAttachMost is the most files one message carries (ADR-0025).
@@ -188,6 +198,8 @@ type ChatPane struct {
 	Dir, Branch, Home string
 	// AgentModel is the agent's model settings, as its record says last.
 	AgentModel ChatModelState
+	// Context is the last request's usage after the last compaction.
+	Context ChatContext
 	// ModelOptions is the catalog for the live Codex pane. nil means it is unavailable.
 	ModelOptions  []proto.ChatModelOption
 	ModelsLoading bool

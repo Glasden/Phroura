@@ -74,7 +74,7 @@ func TestChatProtocolVectors(t *testing.T) {
 		}
 		count++
 	}
-	if count != 24 {
+	if count != 26 {
 		t.Fatalf("got %d vectors, review section coverage", count)
 	}
 }
@@ -409,6 +409,51 @@ func TestChatModelValidation(t *testing.T) {
 		var model ChatModel
 		if json.Unmarshal([]byte(raw), &model) == nil {
 			t.Fatal("wrong model field type accepted")
+		}
+	}
+}
+
+func TestChatContextAndWindowValidation(t *testing.T) {
+	for _, used := range []int{0, MaxChatContextTokens} {
+		p := ChatRowsParams{SubscriptionID: "cs_context", Rows: []ChatRow{}, Context: &ChatContext{Used: used}}
+		if p.Validate() != nil {
+			t.Fatal("valid usage rejected", used)
+		}
+		encoded, err := json.Marshal(p)
+		var decoded ChatRowsParams
+		if err != nil || json.Unmarshal(encoded, &decoded) != nil || decoded.Context == nil || decoded.Context.Used != used {
+			t.Fatal("usage did not roundtrip")
+		}
+	}
+	for _, raw := range []string{`{}`, `{"used":null}`, `{"used":"0"}`, `{"used":1.5}`, `{"used":1e3}`, `{"used":-1}`, `{"used":100000001}`} {
+		var p ChatRowsParams
+		err := json.Unmarshal([]byte(`{"subscriptionId":"cs_context","rows":[],"context":`+raw+`}`), &p)
+		if err == nil && p.Validate() == nil {
+			t.Fatal("invalid usage accepted", raw)
+		}
+	}
+	for _, p := range []ChatRowsParams{
+		{SubscriptionID: "cs_context", Rows: []ChatRow{}, Reset: true, Context: &ChatContext{}},
+		{SubscriptionID: "cs_context", Rows: []ChatRow{}, Ended: true, Context: &ChatContext{}},
+	} {
+		if p.Validate() == nil {
+			t.Fatal("context on empty reset or ended accepted")
+		}
+	}
+	for _, window := range []int{1, MaxChatContextTokens} {
+		if !(ChatModel{Window: window}).Valid() {
+			t.Fatal("window-only model rejected")
+		}
+	}
+	for _, window := range []int{-1, MaxChatContextTokens + 1} {
+		if (ChatModel{ID: "model", Window: window}).Valid() {
+			t.Fatal("invalid window accepted")
+		}
+	}
+	for _, raw := range []string{`{"window":1e3}`, `{"window":1.5}`, `{"window":"1000"}`} {
+		var model ChatModel
+		if json.Unmarshal([]byte(raw), &model) == nil {
+			t.Fatal("non-integer window accepted")
 		}
 	}
 }

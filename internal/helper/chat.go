@@ -7,12 +7,49 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"phroura/internal/proto"
 )
+
+// chatContextReader extends chatReader without changing its row-only contract.
+// Compaction is carried by the existing compacted notice rows.
+type chatContextReader interface {
+	ChatContext(line []byte) *proto.ChatContext
+}
+
+type chatRecordContext struct {
+	usage     *proto.ChatContext
+	compacted bool
+}
+
+// Transcript numbers must be JSON integers, without exponents or fractions.
+func chatNonnegativeInteger(raw json.RawMessage) bool {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return false
+	}
+	for _, c := range raw {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func chatTokenCount(raw json.RawMessage) (int, bool) {
+	if !chatNonnegativeInteger(raw) {
+		return 0, false
+	}
+	value, err := strconv.ParseUint(string(bytes.TrimSpace(raw)), 10, 64)
+	if err != nil || value > proto.MaxChatContextTokens {
+		return 0, false
+	}
+	return int(value), true
+}
 
 type chatSubscription struct {
 	cancel context.CancelFunc
@@ -180,7 +217,7 @@ func (s *serveState) chatHistory(ctx context.Context, p proto.ChatHistoryParams)
 	if !boundary {
 		return nil, proto.Errorf(proto.CodeInvalidParams, "invalid chat history position")
 	}
-	result, _, _, err := chatBackward(ctx, f, c.reader, p.Before, p.Limit())
+	result, _, _, _, err := chatBackward(ctx, f, c.reader, p.Before, p.Limit())
 	if err != nil {
 		return nil, chatNotFound()
 	}
@@ -282,24 +319,34 @@ func chatLastComplete(ctx context.Context, f *os.File, size int64) (int64, error
 	return start, err
 }
 func chatRecord(f *os.File, a chatReader, start, end int64) ([]proto.ChatRow, error) {
-	rows, _, _, _, err := chatRecordSized(f, a, start, end)
+	rows, _, _, _, _, err := chatRecordSized(f, a, start, end)
 	return rows, err
 }
 
 // Carry the sizes already measured while enforcing per-row limits into batch
 // assembly. Re-marshaling every row here and again at each batch is costly.
-func chatRecordSized(f *os.File, a chatReader, start, end int64) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel, int, error) {
+func chatRecordSized(f *os.File, a chatReader, start, end int64) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel, chatRecordContext, int, error) {
 	if end-start-1 > proto.MaxChatLineBytes {
 		rows := []proto.ChatRow{{Offset: start, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeSkipped}}
-		return rows, nil, nil, chatRowsSize(rows), nil
+		return rows, nil, nil, chatRecordContext{}, chatRowsSize(rows), nil
 	}
 	b := make([]byte, end-start-1)
 	if len(b) > 0 {
 		if _, err := f.ReadAt(b, start); err != nil {
-			return nil, nil, nil, 0, err
+			return nil, nil, nil, chatRecordContext{}, 0, err
 		}
 	}
 	rows, meta, model := a.ChatRecord(b)
+	var context chatRecordContext
+	if reader, ok := a.(chatContextReader); ok {
+		context.usage = reader.ChatContext(b)
+	}
+	for _, row := range rows {
+		if row.Kind == proto.ChatKindNotice && row.Notice == proto.ChatNoticeCompacted {
+			context.compacted = true
+			break
+		}
+	}
 	limited := make([]proto.ChatRow, 0, min(len(rows), proto.MaxChatLineBlocks))
 	size := 2
 	lastSize := 0
@@ -325,7 +372,7 @@ func chatRecordSized(f *os.File, a chatReader, start, end int64) ([]proto.ChatRo
 		size += extra
 		lastSize = n
 	}
-	return limited, meta, model, size, nil
+	return limited, meta, model, context, size, nil
 }
 func limitChatRow(row proto.ChatRow) proto.ChatRow {
 	row, _ = limitChatRowSized(row)
@@ -348,10 +395,12 @@ func limitChatRowSized(row proto.ChatRow) (proto.ChatRow, int) {
 }
 
 func chatRowsSize(rows []proto.ChatRow) int { b, _ := json.Marshal(rows); return len(b) }
-func chatBackward(ctx context.Context, f *os.File, a chatReader, before int64, limit int) (proto.ChatHistoryResult, *proto.ChatMeta, *proto.ChatModel, error) {
+func chatBackward(ctx context.Context, f *os.File, a chatReader, before int64, limit int) (proto.ChatHistoryResult, *proto.ChatMeta, *proto.ChatModel, *proto.ChatContext, error) {
 	result := proto.ChatHistoryResult{Start: before, Rows: []proto.ChatRow{}}
 	var meta *proto.ChatMeta
-	var model *proto.ChatModel
+	var back chatModelBack
+	var usage *proto.ChatContext
+	contextFound := false
 	cursor := before
 	scanned := int64(0)
 	count, size := 0, 2
@@ -359,15 +408,15 @@ func chatBackward(ctx context.Context, f *os.File, a chatReader, before int64, l
 	reverse := chatReverse{f: f}
 	for cursor > 0 && scanned < proto.MaxChatScanBytes {
 		if err := ctx.Err(); err != nil {
-			return result, meta, model, err
+			return result, meta, nil, usage, err
 		}
 		start, err := reverse.previous(ctx, cursor)
 		if err != nil {
-			return result, meta, model, err
+			return result, meta, nil, usage, err
 		}
-		rows, recordMeta, recordModel, encodedSize, err := chatRecordSized(f, a, start, cursor)
+		rows, recordMeta, recordModel, recordContext, encodedSize, err := chatRecordSized(f, a, start, cursor)
 		if err != nil {
-			return result, meta, model, err
+			return result, meta, nil, usage, err
 		}
 		n := 0
 		if len(rows) > 0 {
@@ -376,8 +425,14 @@ func chatBackward(ctx context.Context, f *os.File, a chatReader, before int64, l
 		if count > 0 && (count+len(rows) > limit || size+n > proto.MaxChatRowsBytes) {
 			break
 		}
-		// Already found fields are newer than this record.
-		model = chatModelMerge(recordModel, model)
+		// The first usage or compaction seen backwards decides this reset's usage.
+		if !contextFound && (recordContext.compacted || recordContext.usage != nil) {
+			contextFound = true
+			if !recordContext.compacted {
+				usage = recordContext.usage
+			}
+		}
+		back.see(recordModel)
 		if meta == nil {
 			meta = recordMeta
 		}
@@ -396,7 +451,95 @@ func chatBackward(ctx context.Context, f *os.File, a chatReader, before int64, l
 	for i := len(groups) - 1; i >= 0; i-- {
 		result.Rows = append(result.Rows, groups[i]...)
 	}
-	return result, meta, model, nil
+	return result, meta, back.result(), usage, nil
+}
+
+// chatModelBack folds model settings scanning backwards, to what chatModelMerge
+// gives reading the same records forwards.
+type chatModelBack struct {
+	model  *proto.ChatModel // fields found so far, newer than the next record
+	window chatWindowBack
+}
+
+func (b *chatModelBack) see(m *proto.ChatModel) {
+	b.window.see(m)
+	if m == nil {
+		return
+	}
+	// The window goes by its own rule: it belongs to the model in effect when it
+	// was written.
+	other := *m
+	other.Window = 0
+	if other.Valid() {
+		b.model = chatModelMerge(&other, b.model)
+	}
+}
+
+func (b *chatModelBack) result() *proto.ChatModel {
+	w := b.window.result()
+	if b.model == nil && w == 0 {
+		return nil
+	}
+	var m proto.ChatModel
+	if b.model != nil {
+		m = *b.model
+	}
+	m.Window = w
+	return &m
+}
+
+// chatWindowBack decides, scanning backwards, which window the newest model has.
+// A window is the model's in effect when it was written (Codex writes it at the
+// start of a turn, before that turn's model), so one written before the model
+// changed is dropped, as chatModelMerge drops it going forwards (§6.13).
+type chatWindowBack struct {
+	value, pending int
+	newestID       string
+	changed        bool // an ID newer than the pending window differs from newestID
+	done           bool
+}
+
+// see takes the records newest first. A record's own window and ID go together.
+func (w *chatWindowBack) see(m *proto.ChatModel) {
+	if m == nil || w.done {
+		return
+	}
+	if m.Window != 0 && w.pending == 0 {
+		switch {
+		case w.newestID == "":
+			w.value, w.done = m.Window, true
+			return
+		case w.changed:
+			w.done = true
+			return
+		default:
+			w.pending = m.Window
+		}
+	}
+	if m.ID == "" {
+		return
+	}
+	if w.pending != 0 {
+		if !w.changed && m.ID == w.newestID {
+			w.value = w.pending
+		}
+		w.done = true
+		return
+	}
+	if w.newestID == "" {
+		w.newestID = m.ID
+	} else if m.ID != w.newestID {
+		w.changed = true
+	}
+}
+
+// result: a window older than every ID in the range stands, as no model change
+// is known after it.
+func (w *chatWindowBack) result() int {
+	if !w.done && w.pending != 0 {
+		return w.pending
+	}
+	return w.value
 }
 
 // Find the next newline without retaining an oversized record. ReadAt keeps
@@ -456,6 +599,7 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 	cursor, emitted := int64(0), int64(0)
 	var meta, emittedMeta *proto.ChatMeta
 	var model, emittedModel *proto.ChatModel
+	var usage, emittedUsage *proto.ChatContext
 	// Any non-cancellation exit ends the subscription, including an I/O error
 	// while preparing reset or reading a later batch. Invalidate the ID first.
 	defer func() {
@@ -474,16 +618,17 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		if err != nil {
 			return
 		}
-		result, resetMeta, resetModel, err := chatBackward(ctx, f, c.reader, end, p.Limit())
+		result, resetMeta, resetModel, resetUsage, err := chatBackward(ctx, f, c.reader, end, p.Limit())
 		if err != nil {
 			return
 		}
-		if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Reset: true, File: identity, Start: result.Start, End: end, Rows: result.Rows, Meta: resetMeta, Model: resetModel}) != nil {
+		if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Reset: true, File: identity, Start: result.Start, End: end, Rows: result.Rows, Meta: resetMeta, Model: resetModel, Context: resetUsage}) != nil {
 			return
 		}
 		cursor, emitted = end, end
 		meta, emittedMeta = resetMeta, resetMeta
 		model, emittedModel = resetModel, resetModel
+		usage, emittedUsage = resetUsage, resetUsage
 	} else {
 		cursor = *p.After
 		emitted = cursor
@@ -493,11 +638,12 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 	previousSize := initial.Size()
 	forward := chatForward{f: f}
 	type pendingRecord struct {
-		end   int64
-		rows  []proto.ChatRow
-		meta  *proto.ChatMeta
-		model *proto.ChatModel
-		size  int
+		end     int64
+		rows    []proto.ChatRow
+		meta    *proto.ChatMeta
+		model   *proto.ChatModel
+		context chatRecordContext
+		size    int
 	}
 	var pending *pendingRecord
 	for {
@@ -528,11 +674,11 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 				if next == cursor {
 					break
 				}
-				group, recordMeta, recordModel, encodedSize, err := chatRecordSized(f, c.reader, cursor, next)
+				group, recordMeta, recordModel, recordContext, encodedSize, err := chatRecordSized(f, c.reader, cursor, next)
 				if err != nil {
 					return
 				}
-				record = pendingRecord{end: next, rows: group, meta: recordMeta, model: recordModel, size: encodedSize}
+				record = pendingRecord{end: next, rows: group, meta: recordMeta, model: recordModel, context: recordContext, size: encodedSize}
 			}
 			next, group := record.end, record.rows
 			n := 0
@@ -544,6 +690,12 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 				break
 			}
 			model = chatModelMerge(model, record.model)
+			if record.context.compacted {
+				usage, emittedUsage = nil, nil
+			}
+			if record.context.usage != nil {
+				usage = record.context.usage
+			}
 			if record.meta != nil {
 				meta = record.meta
 			}
@@ -562,13 +714,18 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		if !chatModelEqual(model, emittedModel) {
 			changedModel = model
 		}
-		if len(rows) > 0 || changedMeta != nil || changedModel != nil {
-			if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: cursor, Rows: rows, Meta: changedMeta, Model: changedModel}) != nil {
+		var changedUsage *proto.ChatContext
+		if usage != nil && (emittedUsage == nil || *usage != *emittedUsage) {
+			changedUsage = usage
+		}
+		if len(rows) > 0 || changedMeta != nil || changedModel != nil || changedUsage != nil {
+			if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: cursor, Rows: rows, Meta: changedMeta, Model: changedModel, Context: changedUsage}) != nil {
 				return
 			}
 			emitted = cursor
 			emittedMeta = meta
 			emittedModel = model
+			emittedUsage = usage
 		}
 		if scanned >= proto.MaxChatScanBytes || len(rows) > 0 && cursor < info.Size() {
 			continue
@@ -592,10 +749,17 @@ func chatModelMerge(current, update *proto.ChatModel) *proto.ChatModel {
 		merged = *current
 	}
 	if update.ID != "" {
+		// A window is of one model: another model's ID without one leaves it unknown.
+		if merged.ID != "" && update.ID != merged.ID && update.Window == 0 {
+			merged.Window = 0
+		}
 		merged.ID = update.ID
 	}
 	if update.Name != "" {
 		merged.Name = update.Name
+	}
+	if update.Window != 0 {
+		merged.Window = update.Window
 	}
 	if update.Effort != "" {
 		merged.Effort = update.Effort
@@ -610,6 +774,6 @@ func chatModelEqual(a, b *proto.ChatModel) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.ID == b.ID && a.Name == b.Name && a.Effort == b.Effort &&
+	return a.ID == b.ID && a.Name == b.Name && a.Effort == b.Effort && a.Window == b.Window &&
 		(a.Ultracode == nil && b.Ultracode == nil || a.Ultracode != nil && b.Ultracode != nil && *a.Ultracode == *b.Ultracode)
 }

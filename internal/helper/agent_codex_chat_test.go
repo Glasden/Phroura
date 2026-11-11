@@ -73,11 +73,14 @@ func TestCodexChatFixtures(t *testing.T) {
 			}
 			var got []visible
 			var callID string
-			var haveMeta bool
+			var haveMeta, haveWindow bool
 			for line := range bytes.SplitSeq(codexChatFixture(t, mode), []byte{'\n'}) {
 				rows, meta, model := (codexAgent{}).ChatRecord(line)
 				if model != nil {
-					t.Fatal("unexpected model settings")
+					if *model != (proto.ChatModel{Window: 258400}) {
+						t.Fatal("unexpected model settings", model)
+					}
+					haveWindow = true
 				}
 				haveMeta = haveMeta || meta != nil && meta.CWD == "/workspace/demo"
 				for _, row := range rows {
@@ -109,7 +112,7 @@ func TestCodexChatFixtures(t *testing.T) {
 					got = append(got, visible{row.Kind, row.Text, row.Notice})
 				}
 			}
-			if !haveMeta || !reflect.DeepEqual(got, want) {
+			if !haveMeta || !haveWindow || !reflect.DeepEqual(got, want) {
 				t.Fatalf("meta=%v, visible=%+v, want=%+v", haveMeta, got, want)
 			}
 		})
@@ -310,6 +313,39 @@ func TestCodexChatPath(t *testing.T) {
 	} {
 		if got := (codexAgent{}).ChatPath(tc.name); got != tc.want {
 			t.Errorf("ChatPath(%q) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestCodexChatContextAndWindow(t *testing.T) {
+	for _, tc := range []struct {
+		name, payload string
+		used, window  int
+		known         bool
+	}{
+		{"token count", `{"type":"token_count","info":{"total_token_usage":{"total_tokens":999},"last_token_usage":{"total_tokens":31583},"model_context_window":475000}}`, 31583, 475000, true},
+		{"zero usage", `{"type":"token_count","info":{"last_token_usage":{"total_tokens":0}}}`, 0, 0, true},
+		{"null info", `{"type":"token_count","info":null,"rate_limits":{}}`, 0, 0, false},
+		{"missing last usage", `{"type":"token_count","info":{"total_token_usage":{"total_tokens":999},"model_context_window":475000}}`, 0, 475000, false},
+		{"bad usage good window", `{"type":"token_count","info":{"last_token_usage":{"total_tokens":"10"},"model_context_window":475000}}`, 0, 475000, false},
+		{"good usage bad window", `{"type":"token_count","info":{"last_token_usage":{"total_tokens":10},"model_context_window":1e3}}`, 10, 0, true},
+		{"task started", `{"type":"task_started","turn_id":"t1","model_context_window":475000}`, 0, 475000, false},
+		{"zero window", `{"type":"task_started","model_context_window":0}`, 0, 0, false},
+		{"large window", `{"type":"task_started","model_context_window":100000001}`, 0, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			line := []byte(`{"type":"event_msg","payload":` + tc.payload + `}`)
+			rows, _, model := (codexAgent{}).ChatRecord(line)
+			usage := (codexAgent{}).ChatContext(line)
+			if len(rows) != 0 || (model != nil) != (tc.window != 0) || model != nil && model.Window != tc.window || (usage != nil) != tc.known || usage != nil && usage.Used != tc.used {
+				t.Fatalf("model=%+v, usage=%+v", model, usage)
+			}
+		})
+	}
+	for _, bad := range []string{`1.5`, `1e3`, `-1`, `"1"`, `null`, `true`, `100000001`} {
+		line := []byte(`{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"total_tokens":` + bad + `},"model_context_window":475000}}}`)
+		if (codexAgent{}).ChatContext(line) != nil {
+			t.Fatal("bad usage accepted")
 		}
 	}
 }

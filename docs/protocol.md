@@ -1791,6 +1791,7 @@ serve 依次做：
   - `effort`：思考强度。Claude 支持 `low`、`medium`、`high`、`xhigh`、`max`、`auto`；Codex 支持 `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`、`ultra`、`persistent`。
   - `ultracode`：Claude 的布尔开关，开着为 `true`；`false` 是明确关着，省略是不知道。Codex 省略这个字段。
   - `window`：上下文窗口的大小，单位 token（ADR-0038）。Claude 的记录不给，只来自状态栏（§5.5 `agent.model`）；Codex 见下面的来源，是 Codex 自己的可用窗口（模型窗口的 95%）。
+  - `window` 是一个模型的：它属于写下它时生效的模型。按记录的先后，给出另一个 `id`（和之前的 `id` 不同，之前没有 `id` 不算）而同一条记录没给 `window` 时，之前的 `window` 作废，直到下一条给出它的记录。Codex 在回合开始时先写 `task_started`（带窗口）、再写这个回合的 `turn_context`（带 `id`），所以回合开始就换了模型时，这个回合的窗口要等到第一条 `token_count`；回合之间用 `/model` 换的，等到下一回合的 `task_started`。向后扫描的 `reset` 按同样的先后判断，得出的值和从扫描范围的开头向前读到 `end` 相同。
 - **Claude 的模型设置来源**（2.1.319，spike S12 实测）：
   - `type` 为 `api-request` 且 `querySource` 为 `repl_main_thread`：`params.model` 给出 `id`，`params.output_config.effort` 给出 `effort`。这是这次请求实际用的强度，`auto` 时是它当时解析成的级别；其它 `querySource` 不用。
   - `type` 为 `attachment`、`attachment.type` 为 `model`：`attachment.identity.modelId` 给出 `id`，`attachment.identity.marketingName` 给出 `name`。

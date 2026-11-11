@@ -404,7 +404,7 @@ func TestClaudeChatToolFieldsBatchLimit(t *testing.T) {
 	if _, err := f.Write(append(line, '\n')); err != nil {
 		t.Fatal(err)
 	}
-	rows, _, _, size, err := chatRecordSized(f, claudeAgent{}, 0, int64(len(line)+1))
+	rows, _, _, _, size, err := chatRecordSized(f, claudeAgent{}, 0, int64(len(line)+1))
 	if err != nil || len(rows) == 0 || len(rows) >= len(blocks) || !rows[len(rows)-1].Truncated {
 		t.Fatalf("batch limit: rows=%d err=%v", len(rows), err)
 	}

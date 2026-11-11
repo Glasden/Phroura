@@ -19,6 +19,9 @@ func claudeChatModel(m proto.ChatModel) *proto.ChatModel {
 	if !proto.ValidAgentChatEffort(proto.AgentClaude, m.Effort) {
 		m.Effort = ""
 	}
+	if m.Window < 0 || m.Window > proto.MaxChatContextTokens {
+		m.Window = 0
+	}
 	if !m.Valid() {
 		return nil
 	}

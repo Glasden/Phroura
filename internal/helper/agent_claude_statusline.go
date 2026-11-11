@@ -89,12 +89,14 @@ func parseStatusline(input []byte) *proto.AgentModelParams {
 	if !proto.ValidAgentSessionID(id) {
 		return nil
 	}
-	var model, effort map[string]json.RawMessage
+	var model, effort, contextWindow map[string]json.RawMessage
 	_ = json.Unmarshal(fields["model"], &model)
 	_ = json.Unmarshal(fields["effort"], &effort)
+	_ = json.Unmarshal(fields["context_window"], &contextWindow)
+	window, _ := chatTokenCount(contextWindow["context_window_size"])
 	m := claudeChatModel(proto.ChatModel{
 		ID: claudeModelText(model["id"]), Name: claudeModelText(model["display_name"]),
-		Effort: claudeModelText(effort["level"]),
+		Effort: claudeModelText(effort["level"]), Window: window,
 	})
 	if m == nil {
 		return nil

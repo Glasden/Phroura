@@ -156,16 +156,27 @@ func (a *App) chatModelTake(cs *chatState, m *proto.ChatModel, reset bool) {
 	// The name and the ID are of one model: another model's ID takes away the name
 	// the one before had, and its name the ID.
 	if m.ID != "" {
-		if am.ID != "" && m.ID != am.ID && m.Name == "" {
-			am.Name = ""
+		if am.ID != "" && m.ID != am.ID {
+			if m.Name == "" {
+				am.Name = ""
+			}
+			if m.Window == 0 {
+				am.Window = 0
+			}
 		}
 		am.ID = m.ID
 	}
 	if m.Name != "" {
 		if am.Name != "" && m.Name != am.Name && m.ID == "" {
 			am.ID = ""
+			if m.Window == 0 {
+				am.Window = 0
+			}
 		}
 		am.Name = m.Name
+	}
+	if m.Window != 0 {
+		am.Window = m.Window
 	}
 	if m.Effort != "" {
 		am.Effort = m.Effort

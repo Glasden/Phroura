@@ -860,3 +860,76 @@ func claudeChatImagePrefix(text string, ids []int) string {
 	}
 	return text
 }
+
+// ChatContext reads usage independently of display blocks and their optional types.
+// Bad usage must never discard the message's rows, metadata, or model settings.
+func (claudeAgent) ChatContext(line []byte) *proto.ChatContext {
+	var record struct {
+		Type      string          `json:"type"`
+		Sidechain json.RawMessage `json:"isSidechain"`
+		Unmetered json.RawMessage `json:"isUnmetered"`
+		Message   json.RawMessage `json:"message"`
+	}
+	if json.Unmarshal(line, &record) != nil || record.Type != "assistant" || bytes.Equal(bytes.TrimSpace(record.Sidechain), []byte("true")) || bytes.Equal(bytes.TrimSpace(record.Unmetered), []byte("true")) {
+		return nil
+	}
+	var message struct {
+		Model json.RawMessage `json:"model"`
+		Usage json.RawMessage `json:"usage"`
+	}
+	if json.Unmarshal(record.Message, &message) != nil || claudeModelText(message.Model) == "<synthetic>" {
+		return nil
+	}
+	var usage map[string]json.RawMessage
+	if json.Unmarshal(message.Usage, &usage) != nil || usage == nil {
+		return nil
+	}
+	var iterations []json.RawMessage
+	if json.Unmarshal(usage["iterations"], &iterations) == nil {
+		for i := len(iterations) - 1; i >= 0; i-- {
+			var iteration map[string]json.RawMessage
+			_ = json.Unmarshal(iterations[i], &iteration)
+			kind := claudeModelText(iteration["type"])
+			if kind == "advisor_message" || kind == "compaction" {
+				continue
+			}
+			if kind == "message" || kind == "fallback_message" {
+				if value, ok := claudeContextUsage(iteration, true); ok {
+					return value
+				}
+			}
+			break
+		}
+	}
+	value, _ := claudeContextUsage(usage, false)
+	return value
+}
+
+// The bool validates the counter shapes, not the sum's protocol range. A valid
+// iteration replaces the top level even when its sum cannot be reported.
+func claudeContextUsage(usage map[string]json.RawMessage, required bool) (*proto.ChatContext, bool) {
+	used := 0
+	bounded := true
+	for _, field := range []string{"input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"} {
+		raw := usage[field]
+		if len(raw) == 0 && !required {
+			continue
+		}
+		if !chatNonnegativeInteger(raw) {
+			return nil, false
+		}
+		if field == "output_tokens" {
+			continue
+		}
+		n, ok := chatTokenCount(raw)
+		if !ok || n > proto.MaxChatContextTokens-used {
+			bounded = false
+		} else {
+			used += n
+		}
+	}
+	if !bounded {
+		return nil, true
+	}
+	return &proto.ChatContext{Used: used}, true
+}

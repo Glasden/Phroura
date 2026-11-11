@@ -1279,3 +1279,51 @@ func TestChatKeepsThePTYAtItsPaneSize(t *testing.T) {
 		t.Fatalf("PTY at %dx%d, want %dx%d", c0, r0, cols, rows)
 	}
 }
+
+func TestChatContextMergesAndHistory(t *testing.T) {
+	h := chatApp(t)
+	pane := h.shown(t)
+	id := h.subID()
+	check := func(want view.ChatContext) {
+		t.Helper()
+		if pane.Context != want {
+			t.Fatalf("context=%+v, want %+v", pane.Context, want)
+		}
+	}
+	known := func(used int) view.ChatContext { return view.ChatContext{Used: used, UsedKnown: true} }
+	apply := func(p proto.ChatRowsParams) {
+		p.SubscriptionID = id
+		h.a.chatRows(p)
+	}
+	check(view.ChatContext{})
+	apply(proto.ChatRowsParams{Reset: true, File: "1:2", Start: 100, End: 300, Context: &proto.ChatContext{Used: 0}})
+	check(known(0))
+	apply(proto.ChatRowsParams{Start: 300, End: 400})
+	check(known(0))
+	apply(proto.ChatRowsParams{Start: 400, End: 500, Context: &proto.ChatContext{Used: 20}})
+	check(known(20))
+	compacted := []proto.ChatRow{{Offset: 500, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeCompacted}}
+	apply(proto.ChatRowsParams{Start: 500, End: 600, Rows: compacted})
+	check(view.ChatContext{})
+	apply(proto.ChatRowsParams{Start: 600, End: 700, Rows: compacted, Context: &proto.ChatContext{Used: 20}})
+	check(known(20))
+	// A reset replaces context wholesale even if its rows contain an older compaction.
+	apply(proto.ChatRowsParams{Reset: true, File: "1:2", Start: 100, End: 800, Rows: compacted, Context: &proto.ChatContext{Used: 30}})
+	check(known(30))
+	// Go through the actual history result callback: an old compaction cannot clear it.
+	h.f.page = func(proto.ChatHistoryParams) (proto.ChatHistoryResult, error) {
+		return proto.ChatHistoryResult{Start: 0, Rows: []proto.ChatRow{{Offset: 0, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeCompacted}}}, nil
+	}
+	h.a.chatHistory("one")
+	until(t, h.p.drain, func() bool { return !pane.Paging })
+	check(known(30))
+	apply(proto.ChatRowsParams{Reset: true, File: "1:2", End: 900})
+	check(view.ChatContext{})
+	apply(proto.ChatRowsParams{Start: 900, End: 1000, Context: &proto.ChatContext{Used: 40}})
+	h.a.chatForget(h.a.chats["one"])
+	check(view.ChatContext{})
+	// A no-file reset clears even when the previous file has gone away.
+	apply(proto.ChatRowsParams{Reset: true, File: "1:2", End: 100, Context: &proto.ChatContext{Used: 50}})
+	apply(proto.ChatRowsParams{Reset: true})
+	check(view.ChatContext{})
+}
