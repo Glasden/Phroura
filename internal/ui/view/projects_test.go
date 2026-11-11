@@ -24,59 +24,6 @@ func projectsForms(t *testing.T, got *[]Action) (*ui.Tester, *Model) {
 	return tt, m
 }
 
-// TestProjectDrop checks where a project let go over a group goes
-// (ADR-0032): before or after a pinned project among the pinned ones, onto
-// the top of the first of the others to the end of the pinned ones, and
-// anywhere else out of them.
-func TestProjectDrop(t *testing.T) {
-	const a, b, c, d = "/a", "/b", "/c", "/d"
-	m := &Model{Groups: []Group{
-		{Project: "a", Dir: a, Pinned: true},
-		{Project: "b", Dir: b, Pinned: true},
-		{Project: "c", Dir: c},
-		{Project: "d", Dir: d},
-		{Other: true},
-	}}
-	for _, tc := range []struct {
-		dragged string
-		over    int
-		before  bool
-		pin     bool
-		index   int
-	}{
-		{c, 0, true, true, 0},
-		{c, 0, false, true, 1},
-		{c, 1, false, true, 2},
-		{a, 1, false, true, 1},
-		{b, 0, true, true, 0},
-		{a, 0, true, true, 0},
-		{b, 1, false, true, 1},
-		{d, 2, true, true, 2},
-		{a, 2, true, true, 1},
-		{a, 2, false, false, 0},
-		{c, 3, true, false, 0},
-		{a, 4, true, false, 0},
-	} {
-		pin, index := projectDrop(m, tc.dragged, tc.over, tc.before)
-		if pin != tc.pin || (pin && index != tc.index) {
-			t.Errorf("%s over %d (before %v): pin %v at %d, want %v at %d", tc.dragged, tc.over, tc.before, pin, index, tc.pin, tc.index)
-		}
-	}
-	// No project pinned: the top of the first one pins.
-	m = &Model{Groups: []Group{{Project: "c", Dir: c}, {Project: "d", Dir: d}}}
-	if pin, index := projectDrop(m, d, 0, true); !pin || index != 0 {
-		t.Errorf("onto the first: pin %v at %d", pin, index)
-	}
-	// Without tmux Other comes first: the first project is still the top.
-	m = &Model{NoTmux: true, Groups: []Group{{Other: true}, {Project: "c", Dir: c}, {Project: "d", Dir: d}}}
-	if pin, index := projectDrop(m, d, 1, true); !pin || index != 0 {
-		t.Errorf("onto the first under Other: pin %v at %d", pin, index)
-	}
-	if pin, _ := projectDrop(m, c, 2, true); pin {
-		t.Error("onto the second under Other: pinned")
-	}
-}
-
 // TestProjectMenu checks a project's menu (ADR-0032): Up and Down only for
 // a pinned project that can go that way, and Remove no danger.
 func TestProjectMenu(t *testing.T) {
@@ -186,11 +133,11 @@ func TestProjectHeader(t *testing.T) {
 	}
 }
 
-// TestProjectDrag checks dragging a project's header (ADR-0032): onto the
-// top of a pinned project pins it before that one, a pinned one onto a
-// project out of them unpins it, and one out of them onto another does
-// nothing, as they go by name.
-func TestProjectDrag(t *testing.T) {
+// TestProjectHeaderDoesNotDrag checks that a project's header does not drag
+// (ADR-0033): pressing it and letting go over another header, or over its
+// own after a move, neither pins nor moves a project, which only its menu
+// does.
+func TestProjectHeaderDoesNotDrag(t *testing.T) {
 	tx := locales.In("en")
 	var got []Action
 	tt, _ := projectsForms(t, &got)
@@ -213,18 +160,13 @@ func TestProjectDrag(t *testing.T) {
 		tt.Release(tx, ty)
 		tt.Frame()
 	}
-	for _, tc := range []struct {
-		from, to string
-		want     []Action
-	}{
-		{"atlas-docs", "atlas-web", []Action{{Kind: DoPlaceProject, Dir: "/home/dev/atlas-docs", On: true}}},
-		{"atlas-web", "infra", []Action{{Kind: DoPlaceProject, Dir: "/home/dev/atlas-web"}}},
-		{"infra", "atlas-docs", nil},
-	} {
+	for _, tc := range [][2]string{{"atlas-docs", "atlas-web"}, {"atlas-web", "infra"}, {"infra", "atlas-docs"}} {
 		got = nil
-		drag(tx.GroupCollapse(tc.from), tx.GroupCollapse(tc.to))
-		if fmt.Sprint(got) != fmt.Sprint(tc.want) {
-			t.Errorf("%s onto %s: actions %+v, want %+v", tc.from, tc.to, got, tc.want)
+		drag(tx.GroupCollapse(tc[0]), tx.GroupCollapse(tc[1]))
+		for _, a := range got {
+			if a.Kind == DoPlaceProject {
+				t.Errorf("%s onto %s: %+v", tc[0], tc[1], a)
+			}
 		}
 	}
 }

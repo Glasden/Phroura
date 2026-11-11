@@ -35,9 +35,6 @@ type projectForms struct {
 	reveal string
 }
 
-// projectDrag is a project dragged in the left column (ADR-0032).
-type projectDrag struct{ Dir string }
-
 // The items of a project's menu (ADR-0032), in this order.
 const (
 	projectMenuPin = iota
@@ -308,49 +305,4 @@ func projectDialogs(c *ui.Context, t *theme.Tokens, m *Model) {
 		}
 		return in
 	})
-}
-
-// projectDrop is where a project dragged over group i goes as it is let go
-// (ADR-0032): among the pinned ones at index, when pin; else out of them,
-// to its place by name. before tells the half of the group the pointer is
-// over.
-func projectDrop(m *Model, dragged string, i int, before bool) (pin bool, index int) {
-	g := m.Groups[i]
-	pinned := m.pinned()
-	// The project above, -1 for none: Other can come first, without tmux.
-	prev := i - 1
-	for prev >= 0 && m.Groups[prev].Other {
-		prev--
-	}
-	var rest []string
-	for _, d := range pinned {
-		if d != dragged {
-			rest = append(rest, d)
-		}
-	}
-	switch {
-	case g.Other:
-		return false, 0
-	case g.Pinned && g.Dir == dragged:
-		// On itself: where it is.
-		for j, d := range pinned {
-			if d == dragged {
-				return true, j
-			}
-		}
-	case g.Pinned:
-		at := 0
-		for at < len(rest) && rest[at] != g.Dir {
-			at++
-		}
-		if !before {
-			at++
-		}
-		return true, at
-	case before && (prev < 0 || m.Groups[prev].Pinned):
-		// Between the last pinned project and the first of the others: the
-		// end of the pinned ones.
-		return true, len(rest)
-	}
-	return false, 0
 }

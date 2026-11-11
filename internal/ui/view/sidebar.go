@@ -92,9 +92,8 @@ func sidebar(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 	})
 }
 
-// sidebarGroups builds the left column's groups, each taking a project dragged
-// onto it into the pinned ones or out of them (ADR-0032), with a line where
-// it would go among the pinned ones.
+// sidebarGroups builds the left column's groups (ADR-0032). Projects are
+// pinned and moved from their menus only (ADR-0033).
 func sidebarGroups(c *ui.Context, t *theme.Tokens, m *Model, menu []widget.MenuItem) {
 	// Two projects of one name: their paths tell them apart.
 	names := map[string]int{}
@@ -108,26 +107,6 @@ func sidebarGroups(c *ui.Context, t *theme.Tokens, m *Model, menu []widget.MenuI
 	at := 0
 	for i, g := range m.Groups {
 		box := ui.Column(c.Key(groupBox{g.Dir, g.Other})).Gap(theme.Space(.5)).Transition(t.Motion.List())
-		half := func() bool {
-			_, y, _ := box.PointerPosition()
-			return y < box.Bounds().H/2
-		}
-		line := 0 // above the group, -1; below it, 1
-		if d, over := ui.DragOver[projectDrag](box); over {
-			before := half()
-			if pin, _ := projectDrop(m, d.Dir, i, before); pin && g.Dir != d.Dir {
-				line = 1
-				if before {
-					line = -1
-				}
-			}
-		}
-		if d, ok := ui.Drop[projectDrag](box); ok {
-			pin, index := projectDrop(m, d.Dir, i, half())
-			if pin || contains(pinned, d.Dir) {
-				m.do(Action{Kind: DoPlaceProject, Dir: d.Dir, On: pin, Index: index})
-			}
-		}
 		h := head{name: groupName(locales.In(c.Locale()), g), at: -1, pinned: len(pinned)}
 		if !g.Other && names[h.name] > 1 {
 			h.name = textsafe.MiddlePath(g.Dir, 32)
@@ -138,15 +117,6 @@ func sidebarGroups(c *ui.Context, t *theme.Tokens, m *Model, menu []widget.MenuI
 		}
 		box.Children(func() {
 			group(c, t, m, g, i == 0, h, menu, &nav)
-			if line != 0 {
-				l := ui.Box(c.Key("drop-line")).Absolute().Left(theme.Space(2)).Right(theme.Space(2)).Height(2).
-					Radius(t.Radius.Pill).Background(t.Color.TextMuted).PassThrough()
-				if line < 0 {
-					l.Top(0)
-				} else {
-					l.Bottom(0)
-				}
-			}
 		})
 	}
 }
@@ -307,9 +277,9 @@ func group(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, h head
 // the group and opens it again, a pin for a pinned project, and while it is
 // collapsed the most urgent of its sessions' markers, lest a red dot hide;
 // then for a project a button for each quick-area entry, lined up with the
-// rows' … buttons. A project's header drags it, and its secondary click
-// opens its menu. Collapsed over the shown session, it shows as that row
-// would, chosen.
+// rows' … buttons. A project's secondary click opens its menu, the only
+// way to pin or move it: the header does not drag (ADR-0033). Collapsed
+// over the shown session, it shows as that row would, chosen.
 func groupHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, h head, collapsed bool) {
 	tx := locales.In(c.Locale())
 	top := theme.Space(3)
@@ -321,9 +291,6 @@ func groupHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, 
 	row := ui.Row(c.Key(groupHead{g.Dir, g.Other})).Margin(top-theme.Space(.5), 0, theme.Space(.5), 0).
 		Padding(theme.Space(.5), theme.Space(2)).Gap(theme.Space(1)).AlignItems(ui.Center).
 		Radius(t.Radius.Md).Transition(t.Motion.Colors())
-	if !g.Other {
-		row.Drag(projectDrag{g.Dir})
-	}
 	// keys: the keyboard's focus was on one of the header's buttons in the
 	// last frame, which then show Browse files as the pointer does.
 	keys := ui.Local(row, groupHead{}, func() bool { return false })
@@ -331,8 +298,6 @@ func groupHeader(c *ui.Context, t *theme.Tokens, m *Model, g Group, first bool, 
 	chosen := collapsed && hasSession(g, m.Shown)
 	nameCol := t.Color.TextMuted
 	switch {
-	case row.Dragging():
-		row.Opacity(.4)
 	case chosen:
 		row.Background(t.SessionRow.Selected)
 		nameCol = t.Color.Text
