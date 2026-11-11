@@ -1,6 +1,6 @@
 # ADR-0035：浏览器控制经终端里的 CDP 网关，agent-browser 原样使用；标签的控制权在 agent 和用户之间切换
 
-状态：待验证（2026-11-11 定下形态；主干经 S19 在 Windows 真机上实测，入口的形式和下面"还没验证的"待定；还没实现，见 `docs/PROGRESS.md`）
+状态：待验证（2026-11-11 定下形态；主干和入口经 S19 实测，下面"还没验证的"待定；还没实现，见 `docs/PROGRESS.md`）
 
 ## 背景
 
@@ -26,6 +26,10 @@
 
 ### 接入
 
+- **agent 用包装命令**：`phroura browser <agent-browser 的参数…>`。helper 调 `browser.attach` 要到地址，设好 `AGENT_BROWSER_CDP` 和按 Phroura 会话取的 `AGENT_BROWSER_SESSION`，再执行 agent-browser。每条命令都问一次终端，所以 `browser.attach` 对已有端点是幂等的，这种调用不弹卡片、不计入展示类的限流。断线重连后地址变了，下一条命令自然带上新的（S19：旧地址连不上时 agent-browser 自动改连）。
+- 不做成 agent-browser 的 provider 插件：插件由 daemon 调用，带的是第一次启动 daemon 的窗格的环境，别的窗格共用同名会话时不会再经过终端，归属和按会话记的授权都对不上（S19）。
+- 沙箱开着时 agent-browser 本身就跑不了（它的 CLI 和 daemon 之间走 Unix socket），所以 `phroura browser` 要在沙箱外执行。它不进 Codex 的放行表（ADR-0011：结果会在沙箱外执行 agent 指定的内容），由用户逐次批准或自己加规则。
+- token 瞒不住 agent（`agent-browser get cdp-url` 会打印），也不必瞒：它只对这个会话的端点有效。要守的是不进 helper 和终端的正常输出、错误信息、日志和活动记录。
 - 通道 A 新增 `browser.attach`：终端为这个会话建一个网关端点，返回服务器回环上的 ws URL。默认级别 `confirm`，卡片写明"允许这个会话的 agent 操作浏览器标签"，可以选"本会话总是允许"。这就是站点授权的第一层：**每个会话确认一次，不按 host 逐个确认。**
 - token 是每次 attach 现生成的，放在 URL 路径的最后一段，端点随 SSH 连接结束而失效。服务器回环端口谁都能连，token 是唯一的门。它不进日志和活动记录。
 - 网关不用 net/http 接这条监听上的连接：SSH 通道没有 deadline，`Hijack` 不返回（S19）。WebSocket 两端都自己实现，连调试端口时不带 `Origin`。
@@ -75,7 +79,6 @@ S19（`spikes/19-cdp-gateway/`）：agent-browser 0.42.0 经原型网关操作 W
 
 ## 还没验证的
 
-- **入口的形式**。agent 怎么把 ws URL 交给 agent-browser 而不让 token 进对话上下文，两个候选：helper 充当 agent-browser 的 provider 插件（`--provider phroura`，要往 `~/.agent-browser/config.json` 登记，牵涉 `setup`）；或者包装命令 `phroura browser …` 设好 `AGENT_BROWSER_CDP` 再 exec agent-browser（不能进 Codex 的放行表，ADR-0011）。Codex、Claude Code 的沙箱下哪个能用，要实测。
 - agent 的输入确实不动键盘焦点（要第 4 级带断言的场景）。
 - 真人在接管期间用键鼠操作；跨源 iframe、弹窗、JS 对话框。
 - 右栏收起、窗口最小化时后台标签还能不能操作。
@@ -84,8 +87,8 @@ S19（`spikes/19-cdp-gateway/`）：agent-browser 0.42.0 经原型网关操作 W
 
 ## 顺序
 
-1. 入口的小验证，定下形式。
-2. `docs/protocol.md`：`browser.attach`、`browser.handoff`、权限表、CLI。
+1. `docs/protocol.md`：`browser.attach`、`browser.handoff`、权限表、CLI（`phroura browser`）。
+2. helper 的包装命令；agent-browser 没装时给出安装提示。
 3. 网关进 `internal/`（按方法的放行表、对假浏览器的测试、不变量 3 的 sentinel 测试覆盖 token）。
 4. 右栏的 agent 标签、挡板、接管和交还的卡片（先读 DESIGN）。
 5. Windows 真机场景。
