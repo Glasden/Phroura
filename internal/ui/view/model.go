@@ -1607,6 +1607,8 @@ const (
 	SetupNoteTooMany                      // error: more changes than a report carries
 	SetupNoteCodexRules                   // conflict: a rules/phroura.rules of Codex's is not Phroura's (ADR-0011)
 	SetupNoteStatuslineConflict           // conflict: Claude's statusLine is not a command (ADR-0037)
+	SetupNotePluginTaken                  // conflict: Claude's settings name another "phroura" marketplace (ADR-0038)
+	SetupNotePluginOff                    // conflict: the user turned the Phroura plugin off in Claude (ADR-0038)
 )
 
 // SetupChange is one change of protocol §7.6, as the settings pages show
@@ -1692,7 +1694,7 @@ type SetupAgent struct {
 // SetupRun is the write or undo running, for its item's spinner.
 type SetupRun struct {
 	Kind  ActionKind // DoSetupPath, DoSetupPathRemove, ...; zero for none
-	Agent string     // for DoSetupAgent, DoSetupStatusline and their undos
+	Agent string     // for DoSetupAgent, DoSetupStatusline, DoSetupPlugin and their undos
 }
 
 // Setup is shared by the first-setup card and Settings' Terminal and
@@ -1703,7 +1705,10 @@ type Setup struct {
 	Agent SetupAgent
 	// Statusline is the optional targets of the agents (ADR-0037: Claude's
 	// status line), apart from Agent: the card never asks for them.
-	Statusline    SetupAgent
+	Statusline SetupAgent
+	// Plugin is the other optional target (ADR-0038: Claude's Phroura plugin,
+	// which reports the auto-compact threshold), shown like Statusline.
+	Plugin        SetupAgent
 	Tmux          SetupTmux
 	TmuxConfig    string
 	Memory        SetupMemory
@@ -1851,6 +1856,10 @@ const (
 	// shown (ADR-0037); DoSetupStatuslineRemove undoes it.
 	DoSetupStatusline
 	DoSetupStatuslineRemove
+	// DoSetupPlugin turns Claude's Phroura plugin on in Agent's directories
+	// shown (ADR-0038); DoSetupPluginRemove undoes it.
+	DoSetupPlugin
+	DoSetupPluginRemove
 	// The right island's tab menu (§9.11.1), for Tab.
 	DoPinTab
 	DoUnpinTab

@@ -134,6 +134,17 @@ type ChatContext struct {
 	UsedKnown bool
 }
 
+// ChatCompaction is what Claude's Phroura plugin last said of the context
+// window of the record shown (agent.context, ADR-0038). Known is false
+// without a report; Threshold is 0 when AutoCompact is off. Untrusted.
+type ChatCompaction struct {
+	Known         bool
+	Window        int // the model's window
+	CompactWindow int // the window auto-compaction measures against
+	AutoCompact   bool
+	Threshold     int
+}
+
 // ChatAttachMost is the most files one message carries (ADR-0025).
 const ChatAttachMost = 20
 
@@ -200,6 +211,9 @@ type ChatPane struct {
 	AgentModel ChatModelState
 	// Context is the last request's usage after the last compaction.
 	Context ChatContext
+	// Compaction is the plugin's report, kept apart from Context: the
+	// record's rows don't carry it, so a reset of the rows keeps it.
+	Compaction ChatCompaction
 	// ModelOptions is the catalog for the live Codex pane. nil means it is unavailable.
 	ModelOptions  []proto.ChatModelOption
 	ModelsLoading bool
