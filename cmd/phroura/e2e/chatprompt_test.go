@@ -53,7 +53,8 @@ func (s *server) chatPrompt(session, record string) (answer string) {
 // TestChatPrompt runs ADR-0023's prompt in the Chat against the real helper, tmux and
 // SSH: the hook says the agent waits and the screen says where its prompt is; the rows
 // show under the list with the keyboard where it was, and the pointer reaches nothing
-// through them; Enter in the list or a click takes the user in, the keys reach the agent,
+// through them; Enter in the list or in the empty box, or a click, takes the user in, the
+// keys reach the agent,
 // and the keyboard comes back to the empty box as the prompt goes (ADR-0034), by the hook
 // or, after Esc, by the screen alone. The pane's size stays as it was all along.
 func TestChatPrompt(t *testing.T) {
@@ -129,6 +130,24 @@ func TestChatPrompt(t *testing.T) {
 	w.FocusOn("the empty box after Esc", box)
 	w.Shown("the agent waiting still", drive.ByLabel(tx.ChatWaiting()))
 	w.snap("chat-prompt-3-esc")
+
+	// A third, with the keyboard in the empty box it came back to: Enter there goes in,
+	// as the box holds nothing it would send (ADR-0034).
+	answer = srv.chatPrompt(session, file)
+	w.Shown("the third prompt", drive.ByLabel(tx.ChatPromptEnter()))
+	w.FocusOn("the box as the third prompt came", box)
+	time.Sleep(chatPromptArmed)
+	w.Key("Enter")
+	w.FocusOn("the prompt's terminal from the empty box", isTerm(session))
+	if err := w.C.Type("1"); err != nil {
+		t.Fatal(err)
+	}
+	srv.until("the key from the box's way in at the agent", func() bool {
+		out, _, _ := srv.run("cat " + shellQuote(answer) + " 2>/dev/null")
+		return strings.TrimSpace(out) == "key 1"
+	})
+	w.Gone("the third prompt answered", drive.ByLabel(tx.ChatPrompt()))
+	w.FocusOn("the empty box after the third answer", box)
 
 	if c, rw := srv.grid(session); c != cols || rw != rows {
 		t.Errorf("the pane went from %dx%d to %dx%d", cols, rows, c, rw)
