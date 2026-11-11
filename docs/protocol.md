@@ -673,7 +673,14 @@ agent 识别规则（实现可扩展，至少包含）：
 - `turnEnd`：可选布尔，只能和 `"idle"` 同用（否则 `invalid_params`），表示 agent 刚跑完一轮（附录 B 里 Claude Code 的 `Stop`、Codex 的 `agent-turn-complete`）。例：`{"state": "idle", "turnEnd": true}`。这时 `message` 是这一轮回复的开头（hook 截到 200 字符），终端只拿它写系统通知的正文，取前几句（DESIGN §9.6），不显示在会话行上。
 - 终端更新该会话的状态标记；`waiting` 时，如果用户没看着该会话（§5.2），额外发系统通知（可配置）。带 `turnEnd` 的 `idle` 同样发（单独可配置，子会话不发）；上一条 `turnEnd` 之后一直是 `idle`、又在 5 秒内来的算同一回合，不再发。会话不在前台时，带 `turnEnd` 的 `idle`、或者从 `running` 变成的 `idle`，标出"有更新"（DESIGN §9.2）；终端不按 `agent.kind` 区别对待。终端为每个会话记下报过 `agent.transcriptPath` 的 agent 进程（hello 的 `origin.agent` 的 kind 和 pid）；这些进程之后发来的 `idle`，不带 `transcriptPath`、`agent.sessionId` 又和记下的不同的，整条忽略：hook 都带记录路径，这种状态只会来自 agent 的内部线程（Codex 生成标题的线程也触发 notify，附录 B）。只忽略 `idle`，`running`、`waiting`、`ended` 都照常处理；别的进程、没有 `origin.agent` 的状态也照常处理，所以 agent 没报 `ended` 就退出、同一会话里又起了别的 agent，或者会话的另一个窗格里有别的 agent 时，它们的状态不受影响。
 - 记录 `agent.sessionId` 与 tmux 会话的对应关系，供左栏会话行的标题和"恢复"使用；`ended` 时清除。用来恢复之前按 §6.7 的规则校验。
-- Chat 只用当前 SSH 连接收到的、hook 为当前 `transcriptPath` 报出的状态授权发送和中断。无路径的 `idle` 只有在种类、进程和 `sessionId` 都与上一条已绑定记录的 `idle` 一致时才保留授权。恢复或重连 Chat 时，Codex 的标题线程通知可能先于主会话的 hook 到达，不能凭它开启发送。无路径的 `waiting` 仍会阻止发送。
+- **自述状态**（ADR-0034）：终端还经通道 B 拿到 agent 自己记的状态：快照里会话当前窗口当前窗格的 `agent`（§6.5），和 `chat.prompt` 结果里的 `agent`（§6.14）。它和 hook 报的状态合成一份，后到的为准：
+  - 一次观察的时刻，`chat.prompt` 取终端发出请求的时刻，快照取事件到达的时刻。会话已有一条比这个时刻新的 hook 状态时，这次观察不用：hook 到终端要 250–440 ms（S11），观察可能是它之前读的。
+  - 否则观察到的 `state` 成为会话的状态，种类、对话 ID、记录路径跟着更新。状态没变时保留原来的 `message`，变了就清掉。hook 报的 `error` 不被自述的 `idle` 改掉：出错之后 agent 本来就是空闲的。
+  - 自述状态只改状态标记，**不发系统通知、不标"有更新"、不算回合结束**，这些仍只由 hook 触发。自述先到、hook 后到时照常通知：`waiting` 的通知看的是上一条状态是不是 hook 报的 `waiting`。
+  - 自述带 `transcriptPath` 时和 hook 一样提供 Chat 的入口，所以重启终端、SSH 重连之后不用等下一个 hook。
+  - 自述状态和 hook 一样可以授权 Chat 的发送和中断，并且不再要求这个配置目录的 hook 是装好的最新版：那个要求是为了保证提示框一来就知道，自述已经保证了。`phroura status` 报的状态仍然不行。
+  - 自述说的是当前窗格的 agent 进程；快照里这个 agent 没有了，状态按原来的规则在宽限后清掉。
+- Chat 只用当前 SSH 连接收到的、hook 为当前 `transcriptPath` 报出的状态，或上面的自述状态，授权发送和中断。无路径的 `idle` 只有在种类、进程和 `sessionId` 都与上一条已绑定记录的 `idle` 一致时才保留授权。恢复或重连 Chat 时，Codex 的标题线程通知可能先于主会话的 hook 到达，不能凭它开启发送。无路径的 `waiting` 仍会阻止发送。
 - origin 解析不到会话时静默忽略，仍返回成功。
 
 ---
@@ -797,8 +804,8 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `fs.watch` / `fs.unwatch` | 监听目录变化 | `fs.changed` |
 | `secret.store` / `secret.delete` / `secret.list` | 管理 secret | — |
 | `chat.subscribe` / `chat.unsubscribe` / `chat.history` | 把 agent 的会话记录解析成 Chat 视图的行（§6.13，ADR-0023） | `chat.rows` |
-| `chat.prompt` | 读会话的屏幕，定位 agent 的提示框（§6.14，ADR-0023） | — |
-| `chat.ready` | Chat 发送和中断前确认窗格的前台是这个 agent、不在模式里（§6.15，ADR-0023） | — |
+| `chat.prompt` | 读会话的屏幕，定位 agent 的提示框，并带回 agent 自己记的状态（§6.14，ADR-0023、0034） | — |
+| `chat.ready` | Chat 发送和中断前确认窗格的前台是这个 agent、不在模式里、agent 自己记的状态允许（§6.15，ADR-0023、0034） | — |
 | `chat.models` | 读取当前 Codex 配置目录的可选模型和思考等级（§6.16） | — |
 
 ### 6.4 `ports.subscribe`
@@ -874,6 +881,11 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 
 - `spawn`：可选，这个会话是 `agent.launch` 建的子会话时才有：`{"id": "sp_1a2b", "parent": "$3", "name": "auth", "preset": "impl", "state": "starting", "reason": "no_signal"}`。`preset` 可选，取自 `@phroura-preset`，只作显示。委派（ADR-0027）另有 `round`、`verdict` 和 `unread`，取自结果目录：`verdict` 按 §7.8 的表算，check 只读 `checks.json`，还没有时声明 `done` 显示为 `claimed`；`unread` 为 `true` 表示这一轮结束超过 60 秒，既没有 `announced`，也没有等待进程持有它的租约（`LOCK_SH|LOCK_NB` 拿得到），父 agent 的唤醒可能丢了。终端据此在父会话那一行显示"有未读结果"。前三个取自它的 tmux 用户选项，`state`、`reason`（可选）是 serve 按 §6.12 算的。`parent` 是父会话的 tmux session ID，父会话改名不受影响。终端用它把子会话归到父会话下面、计算硬上限（§5.3）、标记需要处理的会话，以及显示 `exec` 模式的左栏状态（§6.12）。
 - 窗格的 `agent`：serve 从 `pane_pid` 沿子进程往下找，按 §5.2 的识别规则取离窗格最近的一个 agent 进程（按层广度优先，同一层取 pid 小的）。不用 `pane_current_command` 判断：前台进程是包装器（账号切换工具、shim）时，它不是 agent 的名字（ADR-0006）。
+- `agent` 的 `state`、`sessionId`、`transcriptPath`（都可选，ADR-0034）：这个 agent **自己记的**状态和当前对话，serve 按适配器从 agent 的内部文件读，读不到就省略。`{"kind": "claude", "pid": 4712, "state": "waiting", "sessionId": "8f3c2a1b-…", "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a1b-….jsonl"}`。
+  - `state` 是 `idle`、`running`、`waiting` 之一（§5.5 的同名状态）。它和 hook 报的状态说的是同一件事，来源不同：hook 是事件，会漏（终端没连着、Esc 关掉提示框、打断一轮都不触发 hook）；这里是 agent 进程此刻自己写的。终端按"后到的为准"合并两者，见 §5.5 的"自述状态"。
+  - `sessionId` 是合法的对话 ID（`proto.ValidAgentSessionID`）才给。`transcriptPath` 是这段对话的记录文件，新对话在第一条消息之前文件还不存在，照样给路径。它和 hook 报的 `transcriptPath` 一样按不可信处理（§6.13）。
+  - **Claude**（2.1.322 实测，S18）：读 `<配置目录>/sessions/<pid>.json`。配置目录取进程环境里的 `CLAUDE_CONFIG_DIR`（读 `/proc/<pid>/environ`），没有就是进程环境的 `HOME` 下的 `.claude`。文件必须是常规文件、不超过 64 KiB，里面的 `pid` 等于这个进程、`procStart` 等于 `/proc/<pid>/stat` 的 starttime（第 22 个字段）才算数：pid 会被复用，崩溃的进程留下的文件不能算到新进程头上。`status` 的 `idle`、`busy`、`waiting` 对应 `idle`、`running`、`waiting`，别的值不给 `state`。`waiting` 包括权限框、提问框和 TUI 自己的对话框（`/model`、`/resume`、`/config` 这些不触发任何 hook 的）。`transcriptPath` 是 `<配置目录>/projects/<目录名>/<sessionId>.jsonl`，目录名是文件里的 `cwd` 把字母数字以外的字符都换成 `-`；这个文件不存在时，在 `projects/*/` 下找同名文件（恢复的对话可能记在别的目录名下），恰好一个就用它，找的结果按进程和对话 ID 记住，不每次都找；都没有就用算出来的路径。目录名超过 200 字节时 Claude 会截断加哈希，算不出来，只用找到的。
+  - 这个文件没有文档，随 Claude Code 的版本变。读不到、对不上、字段不认识时一律省略这三个字段，终端退回只用 hook，不会更糟。别的 agent 目前都不给。
 - 快照里的会话按名字排序，窗口、窗格按 tmux 的顺序。tmux server 没在运行（还没有任何会话）时快照为空，不算错误。
 - 名字、命令这些字段来自 tmux 和进程，终端按不可信文本显示（DESIGN §3.2 第 7 条）。
 
@@ -1672,7 +1684,7 @@ serve 依次做：
 
 ### 6.14 `chat.prompt`
 
-Chat 视图要显示 agent 的提示框时，用它定位提示框在屏幕上的哪几行（ADR-0023）。serve 读会话窗格当前的屏幕，按 agent 的适配器判断。屏幕的文字不出 serve，只回行号：桌面端显示的是自己终端视图里的那几行，不渲染读到的内容。终端只在 Chat 显示着，并且会话状态是 `waiting`、或者 Chat 发出的模型切换命令还没有看到结果时（ADR-0024）调用，每 200–500 ms 一次；认出过的提示框没了而状态还是 `waiting` 时（如 Esc 之后）放慢到每秒一次，等下一个不经 hook 的提示框。同一个 Chat 同一时间只有一个调用，Chat 收起、状态离开 `waiting` 或会话改名时，还没发出的调用不再发。没有对应的 CLI，agent 调不到。
+Chat 视图用它做两件事（ADR-0023、0034）：定位 agent 的提示框在屏幕上的哪几行，以及拿到 agent 自己记的状态（§6.5 的 `agent.state`），比 2 秒一次的快照快。serve 读会话窗格当前的屏幕，按 agent 的适配器判断。屏幕的文字不出 serve，只回行号：桌面端显示的是自己终端视图里的那几行，不渲染读到的内容。终端只在 Chat 显示着、并且有事要看时调用：会话在 `waiting`、Chat 刚发出东西或按了中断的 2 秒内、模型切换命令还没有看到结果时（ADR-0024），每 300 ms 一次；认出过的提示框没了而状态还是 `waiting`、或者还没有任何来源说过 agent 在做什么时，每秒一次。其余时候不调用，状态靠 hook 和 2 秒一次的快照。同一个 Chat 同一时间只有一个调用，Chat 收起、没事可看或会话改名时，还没发出的调用不再发。没有对应的 CLI，agent 调不到。
 
 ```jsonc
 // chat.prompt params
@@ -1685,18 +1697,26 @@ Chat 视图要显示 agent 的提示框时，用它定位提示框在屏幕上�
 {"open": false, "last": -1, "cols": 120, "rows": 40}
 // 窗格在 copy-mode 这类模式里，屏幕上不是程序画的内容
 {"open": false, "last": 39, "cols": 120, "rows": 40, "inMode": true}
+// 窗格里的 agent 自己说在等，提示框已经画出来
+{"open": true, "first": 5, "last": 18, "cols": 100, "rows": 30, "agent": {"kind": "claude", "pid": 4712, "state": "waiting", "sessionId": "8f3c2a1b-0c4d-4e5f-9a6b-7c8d9e0f1a2b", "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a1b-0c4d-4e5f-9a6b-7c8d9e0f1a2b.jsonl"}}
+// agent 自己说空闲：不论屏幕上有什么字样都不算提示框
+{"open": false, "last": 12, "cols": 100, "rows": 30, "agent": {"kind": "claude", "pid": 4712, "state": "idle"}}
 ```
 
 - `session`：按 killSession 的 `name` 规则，不合规则回 `invalid_params`，不存在回 `not_found`。读的是 `=<session>:`，即这个会话当前窗口的当前窗格。
-- `agent`：要有提示框的适配器（目前只有 `claude`），否则回 `unsupported`。
+- `agent`（参数）：要有提示框的适配器（目前只有 `claude`），否则回 `unsupported`。
 - `cols`、`rows`：窗格的尺寸，和读屏取自同一次 tmux 调用。终端拿它和自己的终端尺寸比，不一样时（尺寸正在变，或者有别的客户端）行号对不上，按整屏显示。
 - `last`：最后一个有文字的行（去掉空白后不为空），没有时为 `-1`。不论 `open` 都给。
 - `open`、`first`：看到了提示框，它从 `first` 到 `last`。`first` 只在 `open` 时给。
 - `inMode`：窗格在 tmux 的某个模式里（`pane_in_mode`），屏幕上显示的不是程序画的内容。这时 `open` 为 `false`，终端按整屏显示。为 `false` 时省略。
-- **Claude 的定位**（2.1.319，S10、S12 实测）：
-  - 开始：最上面一条顶线，两种之一：（a）去掉行尾空白后全是 `─`，个数不少于 `cols - 1`；（b）去掉行尾空白后以至少 8 个连续的 `▔` 开头，并以 `▔` 结尾（确认框和 TUI 自带选择器用的，右端可能嵌字，S12 实测）。不论哪种都取最上面的一条，不取最近的一条，`AskUserQuestion` 的选项之间还有一条。找不到时 `first` 为 0，即整屏：提示框超过屏高时顶上的线已经滚出去了。
+- `agent`（结果，可选）：这个窗格的 agent（§6.5 的规则：从 `pane_pid` 往下最近的一个），种类和参数的 `agent` 相同才给，字段和快照里的一样，带它自己记的 `state`、`sessionId`、`transcriptPath`。窗格里没有这种 agent 时省略。进程扫描失败不算错误，也省略。在模式里时照样给：状态和屏幕无关。
+- **agent 自己说了状态时，`open` 由它定**（ADR-0034）。`state` 是 `waiting`，并且屏幕上看不到 agent 的输入框，才 `open`；`state` 是 `idle`、`running` 时 `open` 一律为 `false`。这样提示框的每一页都算（`AskUserQuestion` 最后的 Submit 页没有任何固定字样），TUI 自己的对话框也算，不用逐个认字样。
+- **agent 没说状态时**（旧版本、读不到），按下面的字样判断，和以前一样。
+- **Claude 的定位**（2.1.319–2.1.322，S10、S12、S18 实测）：
+  - 开始：最上面一条顶线，三种之一：（a）去掉行尾空白后全是 `─`，个数不少于 `cols - 1`；（b）去掉行尾空白后以至少 8 个连续的 `▔` 开头，并以 `▔` 结尾（确认框和 TUI 自带选择器用的，右端可能嵌字，S12 实测）；（c）只在 `state` 是 `waiting` 时：以 `▔` 结尾、长度不少于 `cols - 1` 的行（顶线的左边被一条提示盖住时只剩右端，S18 实测）。不论哪种都取最上面的一条，不取最近的一条，`AskUserQuestion` 的选项之间还有一条。找不到时 `first` 为 0，即整屏：提示框超过屏高时顶上的线已经滚出去了。
   - 结束：`last`，提示框下面可能全是空行。
-  - 从 `first` 到 `last` 之间有 `Do you want`、`Would you like`、`Enter to select`、`Esc to cancel`、`Exit plan mode?`、`Switch model?`、`Change effort level?` 之一，才算 `open`。空闲时的输入框也夹在两条 `─` 之间，但没有这些字样；它上面的对话里出现这些字也不算。
+  - **输入框**（只在 `state` 是 `waiting` 时看）：屏幕上最后两条（a）那样的线，它们之间紧接着上面那条的一行以 `❯` 或 `!` 开头。agent 写下 `waiting` 比提示框上屏早约 350 ms（S18），这段时间屏幕上还是输入框，不能把它当提示框嵌进去。提示框开着时 Claude 不画输入框。
+  - 没说状态时：从 `first` 到 `last` 之间有 `Do you want`、`Would you like`、`Enter to select`、`Esc to cancel`、`Exit plan mode?`、`Switch model?`、`Change effort level?`、`Ready to submit your answers?` 之一，才算 `open`。空闲时的输入框也夹在两条 `─` 之间，但没有这些字样；它上面的对话里出现这些字也不算。
   - 这些都是屏幕的长相，没有文档，Claude Code 升级后要回归。认错的后果是终端显示得多一些、或者晚一点收起，不会替用户按键。
 - 服务器没有 tmux 时回 `unsupported`，别的 tmux 失败回 `internal_error`，错误信息是固定的英文短句。读回的屏幕超过 1 MiB 回 `internal_error`。
 - 屏幕的内容只在 serve 进程里用来定位，不进日志、错误信息和结果（不变量 3）。
@@ -1720,14 +1740,25 @@ Chat 视图发送和中断之前，确认会话窗格这时能把文字交给 ag
 {"ready": false, "reason": "inMode"}
 // 无法确认是空的 Codex 输入框，例如终端还有草稿或菜单开着
 {"ready": false, "reason": "composer"}
+// agent 的输入框里留着字，再粘贴会接在它后面；终端可以先清掉再查一次
+{"ready": false, "reason": "draft"}
+// agent 自己说在等回答（提示框或对话框开着），这时回车就是回答
+{"ready": false, "reason": "waiting"}
+// 要发送，agent 自己说在运行
+{"ready": false, "reason": "running"}
+// 要中断，agent 自己说没在运行
+{"ready": false, "reason": "idle"}
 ```
 
 - `session`：按 `chat.prompt` 的规则，读的也是 `=<session>:`，即这个会话当前窗口的当前窗格：attach 着的客户端粘贴进的就是它。不合规则回 `invalid_params`，不存在回 `not_found`。
 - `interrupt` 省略或为 `false` 时检查发送，为 `true` 时检查中断。`agent` 必须支持对应能力（`proto.Agents` 的 `ChatSend` 或 `ChatInterrupt`），否则回 `unsupported`。Claude 支持两者，Codex 支持纯文本发送。
-- `reason`：只在 `ready` 为 `false` 时给。几种情况同时成立时按 `inMode`、`noAgent`、`background`、`composer` 的顺序报第一个。终端不认识的值按不能发处理，`ready` 为 `true` 又带了 `reason` 也一样。
+- `reason`：只在 `ready` 为 `false` 时给。几种情况同时成立时按 `inMode`、`noAgent`、`background`、`waiting`/`running`/`idle`、`composer`、`draft` 的顺序报第一个。终端不认识的值按不能发处理，`ready` 为 `true` 又带了 `reason` 也一样。
+- **agent 自己记的状态**（ADR-0034）：前台确认之后，按 §6.5 读这个 agent 的 `state`。读到了才检查：发送要 `idle`，否则报 `waiting` 或 `running`；中断要 `running`，否则报 `waiting` 或 `idle`。读不到（agent 不记、版本不认识）就不检查，照旧只靠终端那边的 hook 状态。这一步在服务器上、紧挨着粘贴之前，比终端手里的状态新：终端的状态最多晚一次轮询，hook 还可能漏。
 - **判断**：一次 tmux 调用读 `#{pane_pid} #{pane_in_mode} #{pane_dead}`。在模式里报 `inMode`；窗格已退出报 `noAgent`。然后从 `pane_pid` 往下按 §6.5 找最近的 agent（和快照的 `agent` 同一套规则，只扫这个窗格），找不到或种类不是 `agent` 报 `noAgent`。扫描中消失的进程跳过；它前面的进程读不到命令行时，后面找到的 agent 不能确定是最近的，回 `internal_error`。最后比较 `/proc/<pane_pid>/stat` 的 `tpgid`（窗格终端的前台进程组）和 agent 的 `pgrp`，相等才 `ready`，否则报 `background`。agent 经包装器启动时，包装器和 agent 通常在同一个进程组，包装器自己调 `tcsetpgrp` 把 agent 放到前台时也相等。
 - **Codex 的输入框**（0.167.0 实测）：发送时，同一次 tmux 调用取窗格尺寸、光标位置和可见性，以及带样式的当前屏幕。适配器必须认出光标行的加粗输入标记和灰显占位文字才放行。看不到光标、存在草稿、开着菜单或认不出样式都回 `composer`。屏幕不进日志、错误信息和结果。
-- 查完到文字到达之间 agent 仍可能退出、切换窗格或改变输入目标。终端在粘贴后、按回车前再次检查 hook 状态。
+- **Claude 的输入框**（2.1.322 实测）：发送时同样取光标位置和带样式的屏幕（Claude 自己画光标，`cursor_flag` 是 0，不看它）。从光标行往上找到以 `❯` 加一个不换行空格开头的那一行，它上面一行和输入框下面一行都得是整行的 `─`；中间各行去掉两格前缀就是输入框的内容。内容里有不是灰显（SGR 2）的可见字符，就报 `draft`：还没出字就被打断的那句话会被 Claude 放回输入框，用户也可能在终端里打过字，这时粘贴会接在后面。只有灰显的字是 Claude 给的建议，算空。认不出输入框（别的输入模式、样式变了）不报，照旧放行：宁可接在后面，也不新添一种发不出去的情况。
+- **清掉草稿**：`proto.Agents` 的 `ChatClear` 是这个 agent 清空输入框的按键（Claude 是 Ctrl+C：有字时清空，可以用 Ctrl+Y 找回；空的时候按一次只出一行提示）。终端收到 `draft` 时发一次这个按键，等 200 ms 再查一次，仍是 `draft` 就按发不出去处理。同一个会话 3 秒内只清一次：连按两次 Ctrl+C 会让 Claude 退出。没有 `ChatClear` 的 agent 收到 `draft` 按 `composer` 处理。
+- 查完到文字到达之间 agent 仍可能退出、切换窗格或改变输入目标。终端在粘贴后、按回车前再次检查自己手里的状态。
 - 服务器没有 tmux 时回 `unsupported`；别的 tmux 失败、读不了 `/proc` 回 `internal_error`，错误信息是固定的英文短句。
 
 ### 6.16 `chat.models`

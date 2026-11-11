@@ -40,11 +40,17 @@ type SetupFile struct {
 
 // AgentSpec is what both ends know about one agent kind (ADR-0009).
 type AgentSpec struct {
-	Kind            string
-	Chat            bool // chat transcript reader (§6.13)
-	ChatSend        bool // send text to the TUI (§6.15)
-	ChatPrompt      bool // locate and embed a terminal prompt (§6.14)
-	ChatInterrupt   bool // send the TUI's interrupt key (§6.15)
+	Kind          string
+	Chat          bool // chat transcript reader (§6.13)
+	ChatSend      bool // send text to the TUI (§6.15)
+	ChatPrompt    bool // locate and embed a terminal prompt (§6.14)
+	ChatInterrupt bool // send the TUI's interrupt key (§6.15)
+	// ChatComposer says that chat.ready lets a send through only to the TUI's empty
+	// composer (§6.15): with no state told, the screen is what a send goes by (ADR-0034).
+	ChatComposer bool
+	// ChatClear is the key that empties the TUI's input box, sent once when chat.ready
+	// finds a draft there (§6.15). Empty: a draft keeps the send back.
+	ChatClear       string
 	ChatAttachments bool // paste attachment paths to the TUI (ADR-0025)
 	// ChatTerminalPrefixes are leading characters reserved for commands in the TUI.
 	// ChatCompletionPrefixes start tokens whose completion needs to be dismissed
@@ -127,6 +133,7 @@ var Agents = []AgentSpec{
 		ChatSend:        true,
 		ChatPrompt:      true,
 		ChatInterrupt:   true,
+		ChatClear:       "\x03",
 		ChatAttachments: true,
 		ChatModel:       true,
 		Hooks:           true,
@@ -148,6 +155,7 @@ var Agents = []AgentSpec{
 		Kind:                   AgentCodex,
 		Chat:                   true,
 		ChatSend:               true,
+		ChatComposer:           true,
 		ChatAttachments:        true,
 		ChatModel:              true,
 		ChatModelCatalog:       true,

@@ -166,6 +166,13 @@ type TmuxPane struct {
 type PaneAgent struct {
 	Kind string `json:"kind"` // AgentClaude, AgentCodex, AgentGemini or AgentOther
 	PID  int    `json:"pid"`
+	// State is what the agent's own record says it is doing (§6.5, ADR-0034):
+	// StateIdle, StateRunning or StateWaiting, and "" for an agent that keeps no
+	// such record, or whose record can't be read. SessionID and TranscriptPath
+	// are the conversation that record names, each "" when it tells none.
+	State          string `json:"state,omitempty"`
+	SessionID      string `json:"sessionId,omitempty"`
+	TranscriptPath string `json:"transcriptPath,omitempty"`
 }
 
 // TmuxNewSessionParams are the params of tmux.newSession (§6.5).

@@ -240,6 +240,9 @@ type ChatPromptResult struct {
 	Cols   int  `json:"cols"`
 	Rows   int  `json:"rows"`
 	InMode bool `json:"inMode,omitempty"`
+	// Agent is the pane's agent when it is of the kind asked for, with what its own
+	// record says (ADR-0034): nil when the pane runs none of that kind.
+	Agent *PaneAgent `json:"agent,omitempty"`
 }
 
 // ChatReadyParams checks whether input can reach the agent (§6.15).
@@ -261,6 +264,14 @@ const (
 	ChatReadyBackground = "background"
 	ChatReadyInMode     = "inMode"
 	ChatReadyComposer   = "composer"
+	// The agent's input box holds text that a paste would be appended to. The app may
+	// clear it with the agent's ChatClear key and ask again.
+	ChatReadyDraft = "draft"
+	// The agent's own record says otherwise than the action needs (ADR-0034): a send
+	// needs it idle, an interrupt running.
+	ChatReadyWaiting = "waiting"
+	ChatReadyRunning = "running"
+	ChatReadyIdle    = "idle"
 )
 
 type ChatReadyResult struct {
