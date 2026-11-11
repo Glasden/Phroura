@@ -1,6 +1,6 @@
 # ADR-0038 Chat 底部的上下文圆环：用量取自记录，窗口大小是模型设置的一个字段，Claude 的自动压缩阈值经可选的 Phroura mod 取自 Claude 本身
 
-- 状态：提议（V1–V5 待验证）
+- 状态：提议（V3 的主要部分已由 spike S20 验证；V1、V2、V4、V5 待验证）
 - 日期：2026-11-11
 
 ## 背景
@@ -38,10 +38,12 @@
 
 **Claude 的阈值来自一个可选的 Phroura mod。** setup 在 Claude 的标签里加一项，和 hook、说明、状态栏并列，走 ADR-0010 的检查、变更预览、启用、撤销：
 
-- 安装：helper 内嵌插件文件，写到 `~/.phroura/claude-plugin/`；用户级 `settings.json` 插入 `extraKnownMarketplaces.phroura`（`directory` 来源，指向那个目录）和 `enabledPlugins["phroura@phroura"]: true`。两处都是在对象里新增键，符合"已有文件只插入"；撤销按固定内容删掉这两个键和目录。
+- 安装：helper 内嵌插件文件，写到 `~/.phroura/claude-plugin/`；用户级 `settings.json` 插入 `extraKnownMarketplaces.phroura`（`directory` 来源，指向那个目录）和 `enabledPlugins["phroura@phroura"]: true`。两处都是在对象里新增键，符合"已有文件只插入"；撤销按固定内容删掉这两个键。S20 实测只写这两项，新启动的 Claude 就加载，不弹确认。
+- 插件目录是 Phroura 的，不是用户的配置，不进变更预览：setup 启用时先写好目录再改 `settings.json`，serve 每次连上时目录在就更新成内嵌的版本，模块因此总和 helper 同一个版本。撤销不删目录：别的配置目录可能还指着它，指着不存在的 marketplace 会让 Claude 报错，留着则不会被加载。
 - 可选，默认不装：它在 Claude 进程里运行代码，依赖的接口也还年轻。不装时一切照旧，圆环只是没有刻度。
-- 模块只做一件事：在 `session.start` 和上下文变了的 `session.measure` 里取 `$.session.usage({breakdown: 'summary'})`，把模型窗口、压缩窗口、阈值、自动压缩开没开和 `$.session.id()` 交给 `$.process.run(["<HOME>/.phroura/bin/phroura", "context"])` 的 stdin。这几个值只在换模型、改设置时才变，模块记住上次报的值，没变就不执行，所以不会每次响应都启动进程。先 `await next(e)` 再报，不等进程结束，失败就算了；不改任何事件，不画界面。
-- `phroura context` 的约束同 hook（不变量 6）：退出码 0，stdout、stderr 都不输出，有时限。它经通道 A 的新方法 `agent.context` 报告。终端按 origin 解析会话，Chat 正在读的记录和报告的 agent 相同、文件名等于会话 ID 时合并（§5.5 已有的规则）。用量不经这条路：记录里已经有了，而它每次响应都变。
+- 模块只做一件事：在 `session.start`、`session.measure`、`command.run`、`config.set` 之后取 `$.session.id()` 和 `$.session.usage({breakdown: 'summary'})`，把模型窗口、压缩窗口、阈值、自动压缩开没开交给 `$.process.run(["<HOME>/.phroura/bin/phroura", "context"])` 的 stdin。四个事件都要：S20 里 `session.start` 每个进程只有一次，`/clear` 换了会话 ID 时只有 `command.run`；`/model` 之后 `config.set` 当场就取得到新阈值；`session.measure` 每个回合一次，有时只说 `cost` 变了。先 `await next(e)`，上报放进 `$.clock.after(0, …)`，一次只跑一个，命令和回合都不等它；失败就算了，不改任何事件，不画界面。
+- 模块不记上次报的值，每次都调用；`phroura context` 像 `phroura statusline` 那样按"token 文件的身份 + 会话 ID + 值"去重，相同就不连终端。模块自己去重的话，终端重连之后要等这几个值变了才会再报，长时间开着的会话会一直没有刻度；现在是重连后的下一个回合就补上。代价是每个回合多一个很短的进程，状态栏命令本来就比这更频繁。
+- `phroura context` 的约束同 hook（不变量 6）：退出码 0，stdout、stderr 都不输出，有时限。它经通道 A 的新方法 `agent.context` 报告。终端按 origin 解析会话、按会话记下最近一次报告；Chat 正在读的记录是 Claude 的、文件名等于报告的会话 ID 时用它。`/clear`、`/resume` 之后模块马上重报新 ID，所以不需要像模型设置那样按 agent 进程沿用。用量不经这条路：记录里已经有了，而它每次响应都变。
 - 只用来显示：不改状态，不发通知，不提供 Chat 的入口，不授权发送；和其它字段一样是不可信文本。
 
 **Codex 不画刻度。** 没有能问的接口，按配置算又算不全。
@@ -62,7 +64,7 @@
 
 ## 后果
 
-- `docs/protocol.md`：§6.13 加 `context`（来源、格式、发送规则，`compacted` 提示行清掉 `used`）；"模型设置的格式"加 `window`，Codex 的模型设置来源加 `model_context_window`；§5.5 `agent.model` 的 `model` 可以带 `window`，新增 `agent.context`；§7 加 `context` 命令，`statusline` 多解析一个字段；§7.6 加 mod 这一项和它的变更；§2 加 `claude-plugin/`，§6.11 清理它。都是新增，不升协议版本；proto 的测试向量照 protocol.md 补。
+- `docs/protocol.md`：§6.13 加 `context`（来源、格式、发送规则，`compacted` 提示行清掉 `used`）；"模型设置的格式"加 `window`，它属于写下它时生效的模型，换了 ID 而没带新窗口时作废（Codex 先写 `task_started` 再写 `turn_context`）；Codex 的模型设置来源加 `model_context_window`；§5.5 `agent.model` 的 `model` 可以带 `window`，新增 `agent.context`，§5.3 的限流豁免它；§7 加 `context` 命令和它的去重，`statusline` 多解析一个字段；§7.6 加插件目标（`--plugin`，kind `plugin`）和它的变更；§2 加 `claude-plugin/`、`run/context/`，§6.11 清理后者、更新前者。都是新增，不升协议版本；proto 的测试向量照 protocol.md 补。
 - helper 多内嵌一个插件（`plugin.json`、`hooks.json` 和一个 TypeScript 模块）。模块按 2.1.322 的类型文件写，Claude 升级后要回归。接口不认识的版本会跳过这个模块，Claude 照常运行，圆环回到没有刻度。
 - 两个 agent 的环不能直接比较：Claude 的分母是完整窗口，Codex 的是它的可用窗口（95%）。Codex TUI 的"N% context left"还扣了 12000 token 的基线。都以 agent 自己报的数为准。
 - 用量依赖没有文档的记录格式（`usage.iterations`、`isUnmetered`、`token_count`），agent 升级后要回归；解析失败的行只跳过。
@@ -72,6 +74,7 @@
 ## 考虑过的其他方案
 
 - **用量和阈值都从状态栏取**：状态栏没有阈值。用量每次响应都变，`phroura statusline` 的去重就失效了。状态栏也默认不开。
+- **模块自己记住上次报的值，没变就不执行**：进程更少，但终端重连后它不知道要再报，阈值要等换模型、改设置才回来。去重放在 helper，靠 token 文件的身份就知道终端换了连接。
 - **mod 连用量一起报**：用量每次响应都变，等于每次响应启动一次进程、连一次 socket；记录里本来就有。
 - **mod 写文件、serve 去读**（ccline 的 bridge 做法）：serve 要为每个会话轮询一个新文件，还要清理；变化很少的数据走一次通道 A 更简单，也和 `agent.model` 一致。
 - **读 ccline 的 bridge 文件**：依赖用户恰好装了的第三方工具，格式也是它自己的。
@@ -86,6 +89,6 @@
 
 - V1：Claude 2.1.322 的真实会话里，serve 算出的用量和同一时刻状态栏的 `total_input_tokens` 相同。要覆盖工具循环、带多个 `iterations` 的响应，以及手动 `/compact` 之后第一次响应接上的情况。
 - V2：mod 报的阈值就是真正触发压缩的点：用小的 `autoCompactWindow` 跑到自动压缩，对比 `compact_boundary` 的 `preTokens`。另外要确认：`/model`、改设置之后最晚下一个回合阈值就跟上；关掉自动压缩时 `isAutoCompactEnabled` 为假。
-- V3：setup 写入的 directory 来源和 `enabledPlugins` 在新启动的 Claude 里直接生效、不弹确认；工作区没被信任、组织策略限制插件时各是什么表现；`$.process.run` 启动的 `phroura context` 能解析到所在的 tmux 会话（环境变量随进程传下去）；模块出错不影响 Claude。
+- V3：setup 写入的 directory 来源和 `enabledPlugins` 在新启动的 Claude 里直接生效、不弹确认（S20 已验证）；`$.process.run` 的子进程带着 `TMUX`、`TMUX_PANE`，helper 能解析到所在的 tmux 会话（S20 已验证）；还没验证的：工作区没被信任、组织策略限制插件时各是什么表现，模块出错不影响 Claude，`$.clock.after` 里的 `$` 调用在派发结束之后照常可用。
 - V4：Codex 0.167.0 切换模型后 `model_context_window` 跟着变。
 - V5：第 2 级截图看明暗两种模式下的环、刻度和悬停，两种整圈各一张，再加 Chat 设置分组；第 5 级在 Windows 真机上看一次真实会话：环随回合增长，到阈值附近变色，压缩后弧先消失、下一次回复后回落。
