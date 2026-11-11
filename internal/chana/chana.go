@@ -66,7 +66,11 @@ type Options struct {
 	// ClipboardCopied (§5.5).
 	Copies bool
 	// Shots offers preview.screenshot, with Previewer.
-	Shots   Screenshotter
+	Shots Screenshotter
+	// Browser offers browser.attach and browser.handoff, with OnRequest
+	// (ADR-0035). The methods are offered while browser control is off
+	// too: they say so (§5.3).
+	Browser Browser
 	Session func(o proto.Origin) *proto.SessionInfo // verified routes only; no display fallback
 	RunDir  string                                  // relative to the remote home; proto.RunDir when empty
 	// OnStatus takes a session.status whose origin resolved to a session

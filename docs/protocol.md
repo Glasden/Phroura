@@ -767,7 +767,7 @@ agent 识别规则（实现可扩展，至少包含）：
 ```
 
 - **调用方**：要解析到已验证的会话（同 §5.3 的授权记忆），否则返回 `policy_denied`，`data.cause` 为 `unresolved`：标签、授权和接管卡片都挂在会话上。
-- **级别**：`confirm`，下限也是 `confirm`（§5.3），`grantKey` 为空：一个会话允许一次，不按网站逐个问（局域网的 host 另外确认，§5.7）。卡片写明"允许这个会话的 agent 操作浏览器标签"，并说明这些标签和用户的预览共用登录状态。
+- **级别**：`confirm`，下限也是 `confirm`（§5.3），`grantKey` 固定为 `*`：一个会话允许一次，不按网站逐个问（局域网的 host 另外确认，§5.7）。卡片写明"允许这个会话的 agent 操作浏览器标签"，并说明这些标签和用户的预览共用登录状态。
 - **幂等**：本连接上这个会话已有端点时直接返回它，`created` 为 false；不出卡片、不计入限流，级别也不再判（建端点时用户已经允许过）。端点在这些时候作废：SSH 连接结束；会话被关闭或从快照消失；浏览器控制的开关被关掉（§5.3）。作废之后的下一次调用重新判级别、建新的端点，地址和 token 都是新的。"本会话总是允许"按 §5.3 的授权记忆在重连后仍然有效。
 - **`session`**：`phroura-` 加 16 位小写十六进制，由会话身份（tmux socket、session ID、创建时间，§5.3）算出：会话改名、重连都不变，同一个 tmux 会话的几个窗格共用一个 agent-browser daemon 和同一组标签。重连后 daemon 还连着旧地址，带新地址的下一条命令让它改连（S19）。
 - **`cdpUrl`**：host 总是 `127.0.0.1`，端口是终端为这条 SSH 连接申请的反向转发端口（§5.7），本连接的所有端点共用，按 token 区分。token 是每个端点新生成的 32 字节随机量（base64url），和通道 A 的 token 无关。它瞒不住 agent（`agent-browser get cdp-url` 会打印），也不必瞒，它只对这个会话的端点有效；要守的是不进 helper 和终端的正常输出、错误信息、日志和活动记录（不变量 3）。经 `request.wait` 取回这个结果时，CLI 只打印 `browser control allowed for this session; run phroura browser again`；`--json` 时输出去掉 `cdpUrl` 的结果。
@@ -839,8 +839,9 @@ agent-browser（或别的 CDP 客户端）用 `browser.attach` 给的地址连�
 
 - scheme 只放行 `http`、`https` 和 `about:blank`。别的（`file:`、`data:`、`javascript:`、`edge:`……）在命令里报错，在导航时取消。地址含通道 A 的 token 时同样处理（同 `preview.open`）。
 - **回环地址**（§5.5 的定义）：命令里的按 `preview.open` 处理，先为它的端口建立或复用隧道，再按 `localUrl` 加载，所以 agent 照常写服务器上的端口（`http://localhost:5173`）；本地端口和远端不同时，页面地址是本地端口（同 `preview.open` 的 warning，不传给客户端）。命令以外的导航只放行本连接隧道的本地端口：别的回环端口是用户这台电脑上的服务，取消。
-- **局域网**：私有网段（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`fc00::/7`）、链路本地（`169.254.0.0/16`、`fe80::/10`）、`100.64.0.0/10`，以及不带点的主机名和以 `.local`、`.lan`、`.internal`、`.home.arpa` 结尾的主机名。一个会话第一次到某个 host 要确认：`confirm`，下限 `confirm`，`grantKey` 为 host（规范同 `preview.open`），卡片写明 host 并说明这是用户的局域网。命令里的直接报错 `Phroura: <host> is on the user's local network; asked the user (rq_…): run phroura wait rq_… then open it again`，同时建一个待处理请求（§5.4，`method` 为 `browser.navigate`，用户允许后结果是 `{"host": "<host>"}`）；命令以外的导航取消，同样出卡片，同一会话已有待处理请求时不再出。按字面判断，不查 DNS：解析到局域网地址的域名不在此列（与 §5.5 相同的限制）。
+- **局域网**：私有网段（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`fc00::/7`）、链路本地（`169.254.0.0/16`、`fe80::/10`）、`100.64.0.0/10`，以及不带点的主机名和以 `.local`、`.lan`、`.internal`、`.home.arpa` 结尾的主机名。一个会话第一次到某个 host 要确认：`confirm`，下限 `confirm`，`grantKey` 为 host（规范同 `preview.open`），卡片写明 host 并说明这是用户的局域网。命令里的直接报错 `Phroura: <host> is on the user's local network; asked the user (rq_…): run phroura wait rq_… then open it again`，同时建一个待处理请求（§5.4，`method` 为 `browser.navigate`，用户允许后结果是 `{"host": "<host>"}`）；同一会话已有待处理请求时不建新的，命令里报错 `Phroura: <host> is on the user's local network; the user has another request of this session to answer first (rq_…)`。命令以外的导航取消，同样出卡片，已有待处理请求时不再出。用户选"允许"时本端点的标签可以去这个 host，选"本会话总是允许"时按 §5.3 记授权，重连后的新端点也可以去。这个请求不是可配置的方法，设置里没有它的级别。按字面判断，不查 DNS：解析到局域网地址的域名不在此列（与 §5.5 相同的限制）。
 - **公网地址**：放行。
+- **页面的请求**：页面自己发的请求（脚本的 `fetch`、图片、WebSocket）不经过导航，照样会到达用户本机和局域网的服务，和任何网页一样。网关只保证客户端借它读不到这些响应：请求地址按上面"命令以外的导航"的规则不可达（不是隧道端口的回环、没允许过的局域网 host）时，这个请求的 `Network.*` 事件不给客户端，`Network.getResponseBody` 报错；`Fetch` 暂停的这类请求由网关替客户端失败（`BlockedByClient`），事件也不给；`Fetch.continueRequest` 把请求改到不可达的地址时报错。否则 CDP 读响应体能绕过页面的 CORS。
 
 **控制权**
 

@@ -217,6 +217,14 @@ func (s *session) dispatch(ctx context.Context, req *proto.Request) (any, string
 		if s.a.opts.OnStatus != nil {
 			return s.sessionStatus(ctx, req)
 		}
+	case proto.MethodBrowserAttach, proto.MethodBrowserHandoff:
+		if s.a.opts.Browser == nil || s.a.opts.OnRequest == nil {
+			break
+		}
+		if req.Method == proto.MethodBrowserAttach {
+			return s.browserAttach(ctx, req)
+		}
+		return s.browserHandoff(ctx, req)
 	}
 	// Unknown, or not offered by this terminal (hello's methods).
 	return nil, "", proto.Errorf(proto.CodeMethodNotFound, "unknown method %s", clip(req.Method, maxMethodLen))
@@ -265,6 +273,8 @@ func (s *session) hello(req *proto.Request) (any, string, error) {
 		{proto.MethodTunnelClose, s.a.opts.AgentTunnels != nil},
 		{proto.MethodFilePick, s.a.opts.Picks && s.a.opts.OnRequest != nil},
 		{proto.MethodPreviewScreenshot, s.a.opts.Shots != nil && s.a.opts.Previewer != nil},
+		{proto.MethodBrowserAttach, s.a.opts.Browser != nil && s.a.opts.OnRequest != nil},
+		{proto.MethodBrowserHandoff, s.a.opts.Browser != nil && s.a.opts.OnRequest != nil},
 	} {
 		if capability.available {
 			methods = append(methods, capability.method)

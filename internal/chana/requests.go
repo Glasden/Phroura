@@ -29,6 +29,10 @@ const (
 	EndSpawnOff       EndReason = "spawn_off"
 	EndPresetGone     EndReason = "preset_gone"
 	EndMethodDisabled EndReason = "method_disabled"
+	// EndBrowserOff ends browser.* requests when browser control is turned
+	// off (§5.3); EndTabClosed a handoff whose tab the user closed.
+	EndBrowserOff EndReason = "browser_off"
+	EndTabClosed  EndReason = "tab_closed"
 )
 
 // Resolution describes why a card closed. Reason is a protocol reason, or
@@ -59,6 +63,8 @@ type PendingRequest struct {
 	Spawn          []SpawnRow
 	SpawnParentCWD string
 	SpawnCaller    string
+	// BrowserTab is the tab browser.handoff is about, for its card.
+	BrowserTab *BrowserTab
 	// Tunnel is the tunnel tunnel.close would close, for its card.
 	Tunnel  *proto.TunnelEntry
 	Params  json.RawMessage
@@ -146,7 +152,6 @@ func (s *session) authorizeWith(ctx context.Context, req *proto.Request, situati
 	run func(context.Context, *proto.SessionInfo, any) (any, error)) (any, error) {
 	a := s.a
 	owner, revision := a.resolvePermissionSession(s.identity)
-	id := newRequestID()
 	a.requestsMu.Lock()
 	policy := a.opts.Policy
 	policy.mu.Lock()
@@ -185,12 +190,32 @@ func (s *session) authorizeWith(ctx context.Context, req *proto.Request, situati
 		}
 		return run(ctx, s.session, nil)
 	}
+	r, err := a.newPendingLocked(req.Method, req.Params, level, situation, target, grantKey, s.identity, s.origin, s.session, run)
+	unlock()
+	if err != nil {
+		return nil, err
+	}
+	s.noEvent = true
+	// Even if the CLI vanished during Notify, present and retain its request.
+	notifyErr := req.Notify(proto.NotifyRequestPending, proto.RequestPendingParams{RequestID: r.info.ID, Kind: r.info.Kind, Method: req.Method})
+	a.opts.OnRequest(r.info)
+	if notifyErr != nil {
+		return nil, notifyErr
+	}
+	return a.waitRequest(ctx, r, time.Duration(wait)*time.Second)
+}
+
+// newPendingLocked registers a request that waits for the user (§5.4),
+// for the caller to present with OnRequest once it unlocked. identity is
+// the raw origin, shown the one cards show. The caller holds requestsMu
+// and the policy's lock.
+func (a *Channel) newPendingLocked(method string, params json.RawMessage, level Level, situation Situation, target, grantKey string, identity, shown proto.Origin, owner *proto.SessionInfo,
+	run func(context.Context, *proto.SessionInfo, any) (any, error)) (*pendingRequest, error) {
 	if a.opts.OnRequest == nil {
-		unlock()
 		return nil, proto.Errorf(proto.CodeNotReady, "request confirmation is unavailable")
 	}
 	now := time.Now()
-	r := &pendingRequest{key: OriginKey(s.identity, s.session), originKey: OriginKey(s.identity, nil),
+	r := &pendingRequest{key: OriginKey(identity, owner), originKey: OriginKey(identity, nil),
 		run: run, cardClosed: make(chan struct{}), done: make(chan struct{})}
 	ttl := a.confirmTTL
 	kind := proto.RequestConfirm
@@ -198,8 +223,8 @@ func (s *session) authorizeWith(ctx context.Context, req *proto.Request, situati
 		kind = proto.RequestInput
 		ttl = a.inputTTL
 	}
-	info := PendingRequest{ID: id, Kind: kind, Method: req.Method,
-		Size: situation.Size, Tunnel: situation.Tunnel, Spawn: situation.Spawn, SpawnParentCWD: situation.SpawnParentCWD, SpawnCaller: situation.SpawnCaller, Target: a.safeText(target), GrantKey: grantKey, Params: append(json.RawMessage(nil), req.Params...), Origin: s.origin, Session: s.session, Arrived: now, Expires: now.Add(ttl), Closed: r.cardClosed, Completed: r.done}
+	info := PendingRequest{ID: newRequestID(), Kind: kind, Method: method,
+		Size: situation.Size, Tunnel: situation.Tunnel, Spawn: situation.Spawn, SpawnParentCWD: situation.SpawnParentCWD, SpawnCaller: situation.SpawnCaller, BrowserTab: situation.BrowserTab, Target: a.safeText(target), GrantKey: grantKey, Params: append(json.RawMessage(nil), params...), Origin: shown, Session: owner, Arrived: now, Expires: now.Add(ttl), Closed: r.cardClosed, Completed: r.done}
 	info.Decide = func(d Decision) bool {
 		if kind == proto.RequestInput && (d == Allow || d == AllowAlways) {
 			return false
@@ -208,7 +233,7 @@ func (s *session) authorizeWith(ctx context.Context, req *proto.Request, situati
 	}
 	if kind == proto.RequestInput {
 		info.Submit = func(input any) bool {
-			if req.Method == proto.MethodSecretRequest && a.opts.SecretStore != nil {
+			if method == proto.MethodSecretRequest && a.opts.SecretStore != nil {
 				return a.submitSecret(r, input)
 			}
 			return a.decide(r, Allow, "", input)
@@ -226,24 +251,15 @@ func (s *session) authorizeWith(ctx context.Context, req *proto.Request, situati
 		a.endPendingLocked(r, reason)
 		return r.resolution
 	}
-	r.retryInput = req.Method == proto.MethodSecretRequest && a.opts.SecretStore != nil
+	r.retryInput = method == proto.MethodSecretRequest && a.opts.SecretStore != nil
 	r.info = info
 	if old := a.busy[r.key]; old != nil {
-		unlock()
 		return nil, proto.Errorf(proto.CodeBusy, "this origin already has a pending request").With("requestId", old.info.ID)
 	}
-	s.noEvent = true
 	a.requests[info.ID] = r
 	a.busy[r.key] = r
 	r.expiry = time.AfterFunc(ttl, func() { a.decide(r, Cancel, "expired", nil) })
-	unlock()
-	// Even if the CLI vanished during Notify, present and retain its request.
-	notifyErr := req.Notify(proto.NotifyRequestPending, proto.RequestPendingParams{RequestID: info.ID, Kind: kind, Method: req.Method})
-	a.opts.OnRequest(info)
-	if notifyErr != nil {
-		return nil, notifyErr
-	}
-	return a.waitRequest(ctx, r, time.Duration(wait)*time.Second)
+	return r, nil
 }
 
 func (a *Channel) decide(r *pendingRequest, d Decision, reason string, input any) bool {
@@ -369,6 +385,10 @@ func resolutionError(r Resolution) error {
 	switch EndReason(r.Reason) {
 	case EndSpawnOff:
 		return spawnOff()
+	case EndBrowserOff:
+		return browserOff()
+	case EndTabClosed:
+		return proto.Errorf(proto.CodeCancelled, "the tab was closed").With("cause", proto.BrowserCauseTabClosed)
 	case EndMethodDisabled, EndPresetGone:
 		return proto.Errorf(proto.CodePolicyDenied, "this method or preset is disabled")
 	}

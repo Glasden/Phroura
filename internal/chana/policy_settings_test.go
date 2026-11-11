@@ -23,12 +23,15 @@ func TestConfigurablePolicies(t *testing.T) {
 		{"session.status", Auto, false, false, false},
 		{"agent.spawn", Confirm, false, false, true},
 		{"agent.presets", Auto, false, false, false},
+		{"browser.attach", Confirm, false, true, false},
+		{"browser.handoff", Input, true, false, false},
 	}
 	settings := Configurable()
 	if !slices.Equal(settings, want) {
 		t.Fatalf("settings differ from protocol order or floors: %+v", settings)
 	}
-	exempt := map[string]bool{"hello": true, "ping": true, "request.wait": true, "request.cancel": true}
+	// browser.navigate is a request agents never call, always confirmed (§5.7).
+	exempt := map[string]bool{"hello": true, "ping": true, "request.wait": true, "request.cancel": true, "browser.navigate": true}
 	seen := map[string]bool{}
 	for _, setting := range settings {
 		policy, ok := methodPolicies[setting.Method]

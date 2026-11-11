@@ -33,6 +33,8 @@ type Situation struct {
 	SpawnRouteValid bool
 	SpawnParentCWD  string
 	SpawnCaller     string
+	// BrowserTab is the tab browser.handoff is about.
+	BrowserTab *BrowserTab
 }
 
 type methodPolicy struct {
@@ -50,6 +52,9 @@ var methodPolicies = map[string]methodPolicy{
 	"tunnel.list": {Auto, false}, "tunnel.close": {Auto, false},
 	"secret.request": {Input, false}, "file.pick": {Input, false}, "file.download": {Confirm, false},
 	"clipboard.write": {Input, false}, "notify": {Auto, true},
+	proto.MethodBrowserAttach: {Confirm, false}, proto.MethodBrowserHandoff: {Input, false},
+	// Not a method agents call: the request a local network host raises (§5.7).
+	proto.MethodBrowserNavigate: {Confirm, false},
 }
 
 // MethodSetting describes a permission row and its mandatory floors (§5.3).
@@ -79,6 +84,8 @@ func Configurable() []MethodSetting {
 		{Method: "session.status", Default: Auto},
 		{Method: proto.MethodAgentSpawn, Default: Confirm, ConfirmCase: true},
 		{Method: proto.MethodAgentPresets, Default: Auto},
+		{Method: proto.MethodBrowserAttach, Default: Confirm, AlwaysConfirm: true},
+		{Method: proto.MethodBrowserHandoff, Default: Input, Input: true},
 	}
 }
 
@@ -127,7 +134,7 @@ func EffectiveLevel(method string, situation Situation, setting Level) Level {
 	}
 	floor := Auto
 	switch method {
-	case "file.download":
+	case "file.download", proto.MethodBrowserAttach, proto.MethodBrowserNavigate:
 		floor = Confirm
 	case proto.MethodPreviewOpen, "tunnel.open":
 		if !proto.IsLoopbackHost(situation.Host) {
