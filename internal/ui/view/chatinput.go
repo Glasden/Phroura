@@ -339,7 +339,7 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 // tab of the agent's directory, which is where the branch is, a worktree's maybe.
 // They open for this stack's session, which takes the focus first.
 func chatWhere(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane) {
-	if p.Dir == "" && p.Branch == "" {
+	if p.Dir == "" && p.Branch == "" && !chatRingOf(p, m.Settings.ChatRing).shown() {
 		return
 	}
 	tx := locales.In(c.Locale())
@@ -366,6 +366,8 @@ func chatWhere(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPan
 				open(Action{Kind: DoOpenChanges, Dir: p.Dir})
 			}
 		}
+		grow(c)
+		chatContextRing(c, t, m, p)
 	})
 }
 

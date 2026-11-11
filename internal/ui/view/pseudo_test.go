@@ -55,6 +55,10 @@ func TestPseudoLocalized(t *testing.T) {
 					data = append(data, b.String())
 				}
 			}
+			// The context ring's sample line is what an agent's record says.
+			for _, w := range chatRingSampleWhere {
+				data = append(data, w.words)
+			}
 			// The terminal font's sample is what a terminal shows.
 			for _, ln := range monoLines {
 				var b strings.Builder

@@ -151,6 +151,7 @@ var Agents = []AgentSpec{
 			{Kind: SetupHooks, Name: "settings.json", JSONPointers: true},
 			{Kind: SetupDocs, Name: "skills/phroura/SKILL.md", Owned: true},
 			{Kind: SetupStatusline, Name: "settings.json", JSONPointers: true, Optional: true},
+			{Kind: SetupPlugin, Name: "settings.json", JSONPointers: true, Optional: true},
 		},
 		SetupMaxDirs: MaxSessionRoots, SetupEnv: "CLAUDE_CONFIG_DIR", SetupDefault: ".claude",
 		// Background Bash wakes an idle session without touching a draft (W1).

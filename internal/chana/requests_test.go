@@ -366,7 +366,7 @@ func TestDisplayRateLimitAndExemptions(t *testing.T) {
 	if e.Data["retryAfter"] == nil {
 		t.Fatal("missing retryAfter")
 	}
-	for _, method := range []string{proto.MethodHello, proto.MethodPing, proto.MethodSessionStatus, proto.MethodRequestWait, proto.MethodRequestCancel, "tunnel.list", "tunnel.close"} {
+	for _, method := range []string{proto.MethodHello, proto.MethodPing, proto.MethodSessionStatus, proto.MethodAgentModel, proto.MethodAgentContext, proto.MethodRequestWait, proto.MethodRequestCancel, "tunnel.list", "tunnel.close"} {
 		if err := a.rate("one", method); err != nil {
 			t.Fatalf("exempt %s", method)
 		}

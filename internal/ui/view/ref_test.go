@@ -633,6 +633,31 @@ var screens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{tx.SettingsStatuslineTitle(), tx.SetupWhereWrap(88), tx.SetupWrapOriginal(), tx.SetupDirOff()}
 		}},
+	// Under it, Phroura's plugin for Claude Code (ADR-0038): the two members
+	// of settings.json it adds, the plugin's files being Phroura's own.
+	{name: "settings-agents-plugin", w: 1440, h: 2000,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := agentsModel(t, l, now)
+			m.Setup.Agent = doneSetup().Agent
+			m.Setup.Statusline = doneSetup().Statusline
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SettingsPluginTitle(), tx.SettingsPluginAbout(), tx.SetupButtonFor(tx.SetupAgentEnable(), tx.SettingsPluginTitle())}
+		}},
+	// The Chat group (§11.6): what the context ring's full circle stands for,
+	// shown on a sample.
+	{name: "settings-chat", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := settingsModel(t, l, now)
+			m.Settings.Group = setChat
+			m.Settings.ChatRing = ChatRingCompact
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SettingsChat(), tx.SettingsContextRing(), tx.SettingsContextRingWhole(),
+				tx.SettingsContextRingCompactNote(), tx.SettingsContextRingPlugin()}
+		}},
 	// Codex's tab: enabled, its hooks waiting for approval, one of them left
 	// alone by undoing (§11.4).
 	{name: "settings-agents-codex", w: 1440, h: 900,

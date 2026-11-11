@@ -21,6 +21,8 @@ var settingsCloseActions = []string{view.CloseAsk: "ask", view.CloseQuit: "quit"
 
 var settingsCursors = [...]string{"block", "bar", "underline"}
 
+var settingsChatRings = [...]string{view.ChatRingModel: "model", view.ChatRingCompact: "compact"}
+
 var settingsLineHeights = [...]float64{1, 1.2, 1.4}
 
 func defaultSettings() view.Settings {
@@ -141,6 +143,11 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 	}
 	if v.Terminal.HoverHints.Present {
 		s.HoverHints = v.Terminal.HoverHints.V
+	}
+	if ring := v.Chat.ContextRing; ring.Present {
+		if index := slices.Index(settingsChatRings[:], ring.V); index >= 0 {
+			s.ChatRing = index
+		}
 	}
 	p := v.Appearance
 	s.ColorMode = slices.Index([]string{"", "light", "dark"}, p.ColorMode.V)
@@ -273,6 +280,9 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 	v.Preview = localsettings.Preview{AutoBrowse: override(s.AutoBrowse, true), AutoChanges: override(s.AutoChanges, true), Wrap: override(s.PreviewWrap, false), AutoZoomImage: override(s.AutoZoomImage, false), BrowseTree: override(s.BrowseTree, true), DiffTree: override(s.DiffTree, true), BrowserControl: override(s.BrowserControl, false)}
 	if s.Cursor >= 0 && s.Cursor < len(settingsCursors) {
 		v.Terminal.Cursor = override(settingsCursors[s.Cursor], settingsCursors[0])
+	}
+	if s.ChatRing >= 0 && s.ChatRing < len(settingsChatRings) {
+		v.Chat.ContextRing = override(settingsChatRings[s.ChatRing], settingsChatRings[view.ChatRingModel])
 	}
 	for _, a := range s.Agents {
 		info := view.AgentInfoOf(a.Kind)

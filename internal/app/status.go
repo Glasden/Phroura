@@ -111,6 +111,7 @@ func (a *App) applyStatus(s chana.Status) {
 	if p.State == proto.StateEnded {
 		delete(a.statuses, name)
 		delete(a.liveModels, name)
+		delete(a.liveContexts, name)
 		a.chatAgentGone(name)
 		a.editSession(name, func(row *widget.Session) {
 			if row.Child != "" {

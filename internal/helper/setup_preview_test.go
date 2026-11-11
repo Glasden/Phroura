@@ -226,7 +226,7 @@ func TestSetupPreviewMatchesExecutionAndRoundTrips(t *testing.T) {
 	for _, agent := range []string{proto.AgentClaude, proto.AgentCodex} {
 		for _, target := range lookupAdapter(agent).(setupInstaller).SetupTargets(path.Join(home, agent), env) {
 			old := "user text\n"
-			isJSON := target.Kind == proto.SetupHooks || target.Kind == proto.SetupStatusline
+			isJSON := target.Kind == proto.SetupHooks || target.Kind == proto.SetupStatusline || target.Kind == proto.SetupPlugin
 			if isJSON {
 				old = `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo user"}]}]}}`
 				if agent == proto.AgentClaude {
@@ -286,6 +286,12 @@ func TestSetupPreviewMatchesExecutionAndRoundTrips(t *testing.T) {
 				t.Fatal(removed)
 			}
 			original := []byte(tc.old)
+			if tc.target.Kind == proto.SetupPlugin {
+				object, _ := setupReadObject(original)
+				object.set(proto.ClaudeMarketplaces, []byte("{}"))
+				object.set(proto.ClaudeEnabledPlugins, []byte("{}"))
+				original = object.raw()
+			}
 			if tc.json {
 				if !setupJSONEqual([]byte(setupTestRead(t, name)), original) {
 					t.Fatal("JSON did not round trip")

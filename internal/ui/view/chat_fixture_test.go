@@ -91,7 +91,10 @@ func chatModel(t testing.TB, l lang, now time.Time) *Model {
 	// Running, as mainModel's session is, and nothing else in the way: what the app says.
 	p := &ChatPane{Available: true, On: true, Agent: proto.AgentClaude, Phase: ChatLive, Send: ChatSendRunning,
 		Dir: "/home/u/atlas/web", Branch: "feat/search", Home: "/home/u",
-		AgentModel: ChatModelState{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: "high"}}
+		AgentModel: ChatModelState{ID: "claude-opus-5-5", Name: "Opus 5.5", Effort: "high", Window: 1000000},
+		// ADR-0038's example: Claude's settings compact Opus at 400K of its 1M.
+		Context:    ChatContext{Used: 184000, UsedKnown: true},
+		Compaction: ChatCompaction{Known: true, Window: 1000000, CompactWindow: 400000, AutoCompact: true, Threshold: 367000}}
 	p.Reset(chatFixtureRows(l, now))
 	m.Chats = map[string]*ChatPane{m.Shown: p}
 	return m
@@ -153,6 +156,8 @@ var chatScreens = []screen{
 			p := m.Chats[m.Shown]
 			p.Send, p.Branch = ChatSendReady, ""
 			p.Reset(nil)
+			// No usage before the first reply: the ring is its faint outline alone.
+			p.Context = ChatContext{}
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.ChatComposer(), "~/atlas/web"} }},

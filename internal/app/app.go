@@ -241,6 +241,7 @@ type App struct {
 	historyBusy                  bool                        // UI thread: a sessions.list in flight
 	now                          func() time.Time            // injected by unit tests
 	statuses                     map[string]agentStatus      // UI thread: session.status by session
+	liveContexts                 map[string]liveContext      // UI thread: last agent.context by session
 	liveModels                   map[string]liveModel        // UI thread: the last agent.model by session (ADR-0037)
 	resumable                    map[string]resumableSession // UI thread: gone sessions whose conversations rows resume, by name
 	closing                      map[string]int              // UI thread: closes on their way, by session; those are not to be resumable
@@ -763,7 +764,7 @@ func (a *App) do(action view.Action) {
 		a.previewPort(action.Port)
 	case view.DoPortIgnore, view.DoPortMute, view.DoPortDismissPrompt:
 		a.portAction(action)
-	case view.DoSetupPath, view.DoSetupAgent, view.DoSetupTmux, view.DoSetupPathRemove, view.DoSetupAgentRemove, view.DoSetupTmuxRemove, view.DoSetupStatusline, view.DoSetupStatuslineRemove, view.DoSetupDismiss, view.DoSetupRecheck, view.DoSetupRestore:
+	case view.DoSetupPlugin, view.DoSetupPluginRemove, view.DoSetupPath, view.DoSetupAgent, view.DoSetupTmux, view.DoSetupPathRemove, view.DoSetupAgentRemove, view.DoSetupTmuxRemove, view.DoSetupStatusline, view.DoSetupStatuslineRemove, view.DoSetupDismiss, view.DoSetupRecheck, view.DoSetupRestore:
 		a.setupAction(action)
 	case view.DoAllow, view.DoAllowAlways, view.DoDeny, view.DoCancel, view.DoSaveSecret:
 		a.permissionAction(action)

@@ -635,6 +635,10 @@ func (a *App) renameView(old, name string) {
 		delete(a.statuses, old)
 		a.statuses[name] = st
 	}
+	if lc, ok := a.liveContexts[old]; ok {
+		delete(a.liveContexts, old)
+		a.liveContexts[name] = lc
+	}
 	if lm, ok := a.liveModels[old]; ok {
 		delete(a.liveModels, old)
 		a.liveModels[name] = lm

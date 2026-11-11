@@ -19,6 +19,7 @@ const (
 	setGeneral = iota
 	setAppearance
 	setTerminal
+	setChat
 	setAgents
 	setSubagents
 	setPermissions
@@ -38,7 +39,7 @@ func (m *Model) AppearanceSettingsOpen() bool {
 // settingsGroupNames names the settings groups, by their constants.
 func settingsGroupNames(tx locales.Messages) []string {
 	return []string{
-		setGeneral: tx.SettingsGeneral(), setAppearance: tx.SettingsAppearance(), setTerminal: tx.SettingsTerminal(),
+		setGeneral: tx.SettingsGeneral(), setAppearance: tx.SettingsAppearance(), setTerminal: tx.SettingsTerminal(), setChat: tx.SettingsChat(),
 		setAgents: tx.SettingsAgents(), setSubagents: tx.SettingsSubagents(), setPermissions: tx.SettingsPermissions(), setNotifications: tx.SettingsNotifications(),
 		setPorts: tx.SettingsPorts(), setSecrets: tx.SettingsSecrets(), setShortcuts: tx.SettingsShortcuts(), setAbout: tx.SettingsAbout(),
 	}
@@ -113,6 +114,8 @@ func settingsPage(c *ui.Context, t *theme.Tokens, m *Model) {
 					subagentSettings(c, t, m)
 				case setTerminal:
 					terminalSettings(c, t, m)
+				case setChat:
+					chatSettings(c, t, m)
 				case setPermissions:
 					permissionSettings(c, t, m)
 				case setNotifications:
@@ -348,6 +351,7 @@ func agentSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 	a := &s.Agents[s.AgentTab]
 	agentEnable(c.Key(a.Kind+"/enable"), t, m, a)
 	agentStatusline(c.Key(a.Kind+"/statusline"), t, m, a)
+	agentPlugin(c.Key(a.Kind+"/plugin"), t, m, a)
 	ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
 	agentLaunch(c.Key(a.Kind), t, m, a)
 }

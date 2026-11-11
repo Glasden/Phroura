@@ -296,7 +296,7 @@ func TestShellFontListWorkerPostAndProcessCache(t *testing.T) {
 		t.Fatal("enumerated fonts before opening appearance")
 	}
 	s.Model().Page = view.PageSettings
-	s.Model().Settings.Group = 3 // Agents
+	s.Model().Settings.Group = 4 // Agents
 	s.AfterFrame()
 	if s.fontsLoading {
 		t.Fatal("enumerated fonts in another group")

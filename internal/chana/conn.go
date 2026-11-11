@@ -217,6 +217,10 @@ func (s *session) dispatch(ctx context.Context, req *proto.Request) (any, string
 		if s.a.opts.OnStatus != nil {
 			return s.sessionStatus(ctx, req)
 		}
+	case proto.MethodAgentContext:
+		if s.a.opts.OnContext != nil {
+			return s.agentContext(ctx, req)
+		}
 	case proto.MethodAgentModel:
 		if s.a.opts.OnModel != nil {
 			return s.agentModel(ctx, req)
@@ -289,6 +293,9 @@ func (s *session) hello(req *proto.Request) (any, string, error) {
 	}
 	if s.a.opts.OnStatus != nil {
 		methods = append(methods, proto.MethodSessionStatus)
+	}
+	if s.a.opts.OnContext != nil {
+		methods = append(methods, proto.MethodAgentContext)
 	}
 	if s.a.opts.OnModel != nil {
 		methods = append(methods, proto.MethodAgentModel)
@@ -597,4 +604,23 @@ func (a *Channel) safeError(err error) error {
 		return errors.New(a.safeText(err.Error()))
 	}
 	return err
+}
+
+func (s *session) agentContext(ctx context.Context, req *proto.Request) (any, string, error) {
+	var p proto.AgentContextParams
+	if err := req.Decode(&p); err != nil {
+		return nil, "", err
+	}
+	if err := p.Validate(); err != nil {
+		return nil, "", err
+	}
+	origin := s.origin
+	result, err := s.authorize(ctx, req, Situation{}, 0, "", "", func(_ context.Context, owner *proto.SessionInfo, _ any) (any, error) {
+		if owner != nil {
+			s.a.opts.OnContext(Context{Origin: origin, Session: *owner, Params: p})
+		}
+		s.a.emit(Event{Time: time.Now(), Method: proto.MethodAgentContext, Origin: origin, Session: owner})
+		return struct{}{}, nil
+	})
+	return result, "", err
 }

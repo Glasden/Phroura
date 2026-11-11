@@ -19,7 +19,7 @@ var permissionGroups = []struct {
 	{locales.Messages.SettingsPermView, []string{"preview.open", "preview.screenshot", "file.open", "diff.open"}},
 	{locales.Messages.SettingsPermTunnels, []string{"tunnel.open", "tunnel.list", "tunnel.close"}},
 	{locales.Messages.SettingsPermTransfer, []string{"secret.request", "file.pick", "file.download", "clipboard.write"}},
-	{locales.Messages.SettingsPermStatus, []string{"notify", "session.status", "agent.model"}},
+	{locales.Messages.SettingsPermStatus, []string{"notify", "session.status", "agent.model", "agent.context"}},
 	{locales.Messages.SettingsPermBrowser, []string{"browser.attach", "browser.handoff"}},
 }
 
@@ -158,6 +158,8 @@ func methodPurpose(tx locales.Messages, method string) string {
 		return tx.SettingsPermStatusReport()
 	case "agent.model":
 		return tx.SettingsPermModelReport()
+	case "agent.context":
+		return tx.SettingsPermContextReport()
 	case "browser.attach":
 		return tx.SettingsPermBrowserAttach()
 	case "browser.handoff":

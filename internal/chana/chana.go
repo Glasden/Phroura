@@ -79,8 +79,10 @@ type Options struct {
 	// OnModel takes an agent.model whose origin resolved to a session, as
 	// OnStatus does a status (ADR-0037).
 	OnModel func(Model)
-	OnEvent func(Event)
-	Logf    func(format string, args ...any)
+	// OnContext receives display-only compaction settings for a resolved session.
+	OnContext func(Context)
+	OnEvent   func(Event)
+	Logf      func(format string, args ...any)
 }
 
 // Status is a session.status for Session, as a hook or the CLI reported it.
@@ -412,4 +414,11 @@ func (a *Channel) logf(format string, args ...any) {
 	if a.opts.Logf != nil {
 		a.opts.Logf("%s", a.safeText(fmt.Sprintf(format, args...)))
 	}
+}
+
+// Context is agent.context resolved through its origin (protocol §5.5).
+type Context struct {
+	Origin  proto.Origin
+	Session proto.SessionInfo
+	Params  proto.AgentContextParams
 }

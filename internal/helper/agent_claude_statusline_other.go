@@ -11,7 +11,9 @@ func statuslineTokenIdentity(string) (string, error) { return "", os.ErrInvalid 
 
 type statuslineCache struct{}
 
-func (c *cli) openStatuslineCache() (*statuslineCache, error)  { return nil, os.ErrInvalid }
-func (*statuslineCache) Close() error                          { return nil }
-func (*statuslineCache) matches(string, statuslineRecord) bool { return false }
-func (*statuslineCache) write(string, statuslineRecord)        {}
+func (c *cli) openStatuslineCache() (*statuslineCache, error) { return nil, os.ErrInvalid }
+func (*statuslineCache) Close() error                         { return nil }
+func (*statuslineCache) matches(string, any) bool             { return false }
+func (*statuslineCache) write(string, any)                    {}
+
+func (c *cli) openReportCache(string) (*statuslineCache, error) { return nil, os.ErrInvalid }

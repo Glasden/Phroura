@@ -1424,6 +1424,9 @@ type Settings struct {
 	Zoom, TerminalZoom, ChatZoom int
 	// ChatFont is the family the Chat reads in; "" is the interface's (ADR-0029).
 	ChatFont string
+	// ChatRing is what the Chat's context ring's full circle stands for,
+	// ChatRingModel or ChatRingCompact (ADR-0038).
+	ChatRing int
 	// UIFonts and MonoFonts are the fonts the pickers offer.
 	UIFonts, MonoFonts []widget.FontChoice
 	// Quick is the ordered project-row shortcut area (§9.13), at most MaxQuick entries.

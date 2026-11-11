@@ -36,6 +36,10 @@ type statuslineCache struct {
 }
 
 func (c *cli) openStatuslineCache() (*statuslineCache, error) {
+	return c.openReportCache("statusline")
+}
+
+func (c *cli) openReportCache(kind string) (*statuslineCache, error) {
 	home, err := c.env.homeDir()
 	if err != nil {
 		return nil, err
@@ -48,7 +52,7 @@ func (c *cli) openStatuslineCache() (*statuslineCache, error) {
 	if c.env.Getuid != nil {
 		uid = c.env.Getuid()
 	}
-	for _, name := range []string{".phroura", "run", "statusline"} {
+	for _, name := range []string{".phroura", "run", kind} {
 		child, err := privateDir(int(parent.Fd()), name, uid, true)
 		parent.Close()
 		if err != nil {
@@ -73,18 +77,18 @@ func (c *statuslineCache) open(name string) (*os.File, error) {
 	return f, nil
 }
 
-func (c *statuslineCache) matches(name string, want statuslineRecord) bool {
+func (c *statuslineCache) matches(name string, want any) bool {
 	f, err := c.open(name)
 	if err != nil {
 		return false
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, maxStatuslineInput+1))
-	var got statuslineRecord
-	return err == nil && len(b) <= maxStatuslineInput && json.Unmarshal(b, &got) == nil && got == want
+	encoded, marshalErr := json.Marshal(want)
+	return err == nil && marshalErr == nil && len(b) <= maxStatuslineInput && json.Valid(b) && setupJSONEqual(b, encoded)
 }
 
-func (c *statuslineCache) write(name string, record statuslineRecord) {
+func (c *statuslineCache) write(name string, record any) {
 	// Refuse unsafe existing entries even though rename would replace a symlink
 	// itself: neither reading nor writing such an entry is part of this cache.
 	f, err := c.open(name)

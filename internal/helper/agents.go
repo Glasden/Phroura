@@ -66,6 +66,7 @@ type setupInstaller interface {
 type setupEnv struct{ Home, Helper string } // absolute paths
 
 type setupTarget struct {
+	BeforeWrite  func() error // owned assets must be ready before settings are written
 	Plan         func(old []byte, remove bool) ([]byte, []proto.SetupChange, error)
 	DeleteFile   bool
 	ExistingOnly bool

@@ -32,10 +32,11 @@ type SetupOptions struct {
 	Check                bool
 	Tmux, Path, NoAgents bool
 	Remove               bool
-	// Statusline adds Claude's status line targets to a check (ADR-0037). Writing
+	// Statusline and Plugin add Claude's optional targets to a check. Writing
 	// or removing with it handles those targets only: they share settings.json with
 	// the hooks, and --expect goes by path.
 	Statusline bool
+	Plugin     bool
 	Agents     []string
 	Dirs       map[string][]string
 	Expect     map[string]string
@@ -58,7 +59,7 @@ func validSetupDirectories(o SetupOptions) bool {
 	if o.NoAgents && (!(o.Tmux || o.Path) || len(o.Agents) > 0 || len(o.Dirs) > 0) {
 		return false
 	}
-	if o.Statusline && !validOptionalSetup(o) {
+	if (o.Statusline || o.Plugin) && !validOptionalSetup(o) || o.Plugin && !absoluteSetupDir(o.Home) || !o.Check && o.Statusline && o.Plugin {
 		return false
 	}
 	for _, kind := range o.Agents {
@@ -126,6 +127,12 @@ func runSetup(parent context.Context, ex executor, helper string, o SetupOptions
 	}
 	if o.Statusline {
 		command += " --statusline"
+		if !o.Check {
+			command += " --no-hooks --no-docs"
+		}
+	}
+	if o.Plugin {
+		command += " --plugin"
 		if !o.Check {
 			command += " --no-hooks --no-docs"
 		}
@@ -275,7 +282,7 @@ func validSetupReport(r proto.SetupReport, o SetupOptions) bool {
 				return false
 			}
 		}
-		if !validSetupChanges(t, configDir) {
+		if !validSetupChanges(t, configDir, o.Home) {
 			return false
 		}
 	}
@@ -326,14 +333,14 @@ func validOptionalSetup(o SetupOptions) bool {
 func SetupFilesOf(spec proto.AgentSpec, o SetupOptions) []proto.SetupFile {
 	var files []proto.SetupFile
 	for _, f := range spec.SetupFiles {
-		if f.Optional && o.Statusline || !f.Optional && (o.Check || !o.Statusline) {
+		if f.Optional && (f.Kind == proto.SetupStatusline && o.Statusline || f.Kind == proto.SetupPlugin && o.Plugin) || !f.Optional && (o.Check || !o.Statusline && !o.Plugin) {
 			files = append(files, f)
 		}
 	}
 	return files
 }
 
-func validSetupChanges(t proto.SetupTarget, configDir string) bool {
+func validSetupChanges(t proto.SetupTarget, configDir, home string) bool {
 	file := proto.LookupSetupFile(t.Agent, t.Kind)
 	jsonFile := file.JSONPointers
 	ownFile := t.Kind == proto.SetupDocs || file.Owned
@@ -381,6 +388,9 @@ func validSetupChanges(t proto.SetupTarget, configDir string) bool {
 			if c.Path != "" && c.Op != proto.SetupOpMkdir && c.Op != proto.SetupOpRmdir {
 				return false
 			}
+			if t.Kind == proto.SetupPlugin && !validPluginChange(c, home) {
+				return false
+			}
 			if t.Kind == proto.SetupStatusline && !validStatuslineChange(c) {
 				return false
 			}
@@ -422,4 +432,102 @@ func jsonTokens(text string, want []json.Token) bool {
 	}
 	_, err := d.Token()
 	return err == io.EOF
+}
+
+func validPluginChange(c proto.SetupChange, home string) bool {
+	if !absoluteSetupDir(home) || c.Suffix != "" || c.Reason != "" || c.Path != "" {
+		return false
+	}
+	m := proto.ClaudePluginMarketplace(home)
+	values := map[string]any{
+		"/" + proto.ClaudeMarketplaces + "/" + proto.ClaudeMarketplaceKey:     m,
+		"/" + proto.ClaudeEnabledPlugins + "/" + proto.ClaudeEnabledPluginKey: true,
+		"/" + proto.ClaudeMarketplaces:                                        map[string]any{proto.ClaudeMarketplaceKey: m},
+		"/" + proto.ClaudeEnabledPlugins:                                      map[string]bool{proto.ClaudeEnabledPluginKey: true},
+	}
+	var want any
+	switch c.Op {
+	case proto.SetupOpCreate:
+		if c.Pointer != "" {
+			return false
+		}
+		want = map[string]any{proto.ClaudeMarketplaces: map[string]any{proto.ClaudeMarketplaceKey: m}, proto.ClaudeEnabledPlugins: map[string]bool{proto.ClaudeEnabledPluginKey: true}}
+	case proto.SetupOpInsert:
+		var ok bool
+		want, ok = values[c.Pointer]
+		if !ok {
+			return false
+		}
+	case proto.SetupOpDelete:
+		if c.Pointer != "/"+proto.ClaudeMarketplaces+"/"+proto.ClaudeMarketplaceKey && c.Pointer != "/"+proto.ClaudeEnabledPlugins+"/"+proto.ClaudeEnabledPluginKey {
+			return false
+		}
+		if c.Text == "" {
+			return true
+		}
+		want = values[c.Pointer]
+	default:
+		return false
+	}
+	return exactPluginJSON(c.Text, want)
+}
+
+// Objects compare without depending on member order, while rejecting duplicate
+// keys and any extra tokens, including extra fields inside the source object.
+func exactPluginJSON(text string, want any) bool {
+	encoded, err := json.Marshal(want)
+	if err != nil {
+		return false
+	}
+	var expected any
+	if json.Unmarshal(encoded, &expected) != nil {
+		return false
+	}
+	d := json.NewDecoder(strings.NewReader(text))
+	var read func() (any, error)
+	read = func() (any, error) {
+		token, err := d.Token()
+		if err != nil {
+			return nil, err
+		}
+		if token == json.Delim('{') {
+			object := map[string]any{}
+			for d.More() {
+				key, err := d.Token()
+				if err != nil {
+					return nil, err
+				}
+				name, ok := key.(string)
+				if !ok {
+					return nil, ErrSetupReport
+				}
+				if _, exists := object[name]; exists {
+					return nil, ErrSetupReport
+				}
+				child, err := read()
+				if err != nil {
+					return nil, err
+				}
+				object[name] = child
+			}
+			if end, err := d.Token(); err != nil || end != json.Delim('}') {
+				return nil, ErrSetupReport
+			}
+			return object, nil
+		}
+		if _, delimiter := token.(json.Delim); delimiter {
+			return nil, ErrSetupReport
+		}
+		return token, nil
+	}
+	got, err := read()
+	if err != nil {
+		return false
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return false
+	}
+	a, err := json.Marshal(got)
+	b, _ := json.Marshal(expected)
+	return err == nil && string(a) == string(b)
 }

@@ -310,7 +310,7 @@ func TestSetupChangeFileShapes(t *testing.T) {
 			} {
 				target := tc.target
 				target.Agent, target.Kind = agent, kind
-				if got := validSetupChanges(target, "/config"); got != tc.want {
+				if got := validSetupChanges(target, "/config", ""); got != tc.want {
 					t.Errorf("%s/%s %s = %v, want %v", agent, kind, tc.name, got, tc.want)
 				}
 			}

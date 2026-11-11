@@ -45,6 +45,14 @@ type Chat struct {
 	Mark, MarkGap, MarkNameGap float32
 	MarkName                   TextStyle
 	MarkColor, MarkNameColor   ui.Color
+	// Ring is how big the context ring's square is (ADR-0038): an outline
+	// RingLine thick around a pie RingInset inside it. The outline is RingBudget
+	// up to the auto-compact threshold and RingBeyond past it, or all
+	// RingBeyond while the usage is not known. The pie is the context used,
+	// RingUsed, or RingNear within the last tenth before auto-compaction (never
+	// the kiln red: nothing waits on the user).
+	Ring, RingLine, RingInset                  float32
+	RingBudget, RingBeyond, RingUsed, RingNear ui.Color
 }
 
 // chat comes after the code's theme, whose colors the code blocks use, and the
@@ -70,6 +78,10 @@ func chat(t *Tokens) Chat {
 		Mark: t.Space(16), MarkGap: t.Space(6), MarkNameGap: t.Space(4),
 		MarkName:  TextStyle{Size: t.Type.Body.Size * 2, Weight: Semibold},
 		MarkColor: c.TextMuted, MarkNameColor: c.TextMuted,
+		// The size of an icon on the line. A pie, not an arc on a track: at this
+		// size an arc reads as the spinner a working Chat shows.
+		Ring: t.Icon.Medium, RingLine: 1.5 * t.Scale, RingInset: 1.75 * t.Scale,
+		RingBudget: c.TextMuted, RingBeyond: c.Border, RingUsed: c.TextSecondary, RingNear: c.Warning,
 		Markdown: &markdown.Theme{
 			FontSize: t.Type.Reading.Size, Font: t.Font.UI, CodeFont: t.Font.Mono,
 			LineHeight: 1.4, CodeLineHeight: 1.35,

@@ -39,6 +39,9 @@ func setupPreviewFixture(o deploy.SetupOptions) proto.SetupReport {
 			t.Add[0].Pointer = "/hooks/Stop/0"
 			t.Remove[0].Text = `{"hooks": []}`
 			t.Remove[0].Pointer = "/hooks/Stop/0"
+		case t.Kind == proto.SetupPlugin:
+			t.Add = []proto.SetupChange{{Op: proto.SetupOpInsert, Line: 31, Pointer: "/" + proto.ClaudeEnabledPlugins + "/" + proto.ClaudeEnabledPluginKey, Text: "true"}}
+			t.Remove = []proto.SetupChange{{Op: proto.SetupOpDelete, Line: 31, Lines: 1, Pointer: "/" + proto.ClaudeEnabledPlugins + "/" + proto.ClaudeEnabledPluginKey}}
 		case t.Kind == proto.SetupStatusline:
 			wrap := proto.SetupChange{Op: proto.SetupOpWrap, Line: 30, Pointer: "/statusLine/command", Text: proto.ClaudeStatuslinePrefix, Suffix: proto.ClaudeStatuslineSuffix}
 			t.Add = []proto.SetupChange{wrap}
@@ -210,6 +213,7 @@ func TestSetupSixActionsUseSavedDirectionalExpectations(t *testing.T) {
 		{Kind: view.DoSetupPath}, {Kind: view.DoSetupPathRemove}, {Kind: view.DoSetupTmux}, {Kind: view.DoSetupTmuxRemove},
 		{Kind: view.DoSetupAgent, Agent: proto.AgentClaude}, {Kind: view.DoSetupAgentRemove, Agent: proto.AgentClaude},
 		{Kind: view.DoSetupStatusline, Agent: proto.AgentClaude}, {Kind: view.DoSetupStatuslineRemove, Agent: proto.AgentClaude},
+		{Kind: view.DoSetupPlugin, Agent: proto.AgentClaude}, {Kind: view.DoSetupPluginRemove, Agent: proto.AgentClaude},
 	} {
 		t.Run(fmt.Sprint(action.Kind), func(t *testing.T) {
 			a, p, c := readySetup(t)
@@ -231,6 +235,10 @@ func TestSetupSixActionsUseSavedDirectionalExpectations(t *testing.T) {
 			a.setupHello(c, "/home/u", true)
 			until(t, p.drain, func() bool { return !a.m.Setup.Busy })
 			before := *a.setup.report
+			if len(a.m.Setup.Plugin.Targets) == 0 || slices.ContainsFunc(a.m.Setup.Plugin.Targets, func(tg view.SetupTarget) bool { return tg.Kind != proto.SetupPlugin }) ||
+				slices.ContainsFunc(a.m.Setup.Agent.Targets, func(tg view.SetupTarget) bool { return tg.Kind == proto.SetupPlugin }) {
+				t.Fatal("plugin targets mixed with another setup item")
+			}
 			if len(a.m.Setup.Statusline.Targets) == 0 || slices.ContainsFunc(a.m.Setup.Statusline.Targets, func(tg view.SetupTarget) bool { return tg.Kind != proto.SetupStatusline }) ||
 				slices.ContainsFunc(a.m.Setup.Agent.Targets, func(tg view.SetupTarget) bool { return tg.Kind == proto.SetupStatusline }) ||
 				a.m.Setup.Statusline.Targets[0].Add[0].Suffix != proto.ClaudeStatuslineSuffix {
@@ -249,6 +257,8 @@ func TestSetupSixActionsUseSavedDirectionalExpectations(t *testing.T) {
 				state = a.m.Setup.Tmux.State
 			case view.DoSetupStatusline, view.DoSetupStatuslineRemove:
 				state = a.m.Setup.Statusline.State
+			case view.DoSetupPlugin, view.DoSetupPluginRemove:
+				state = a.m.Setup.Plugin.State
 			default:
 				state = a.m.Setup.Agent.State
 			}
@@ -265,9 +275,10 @@ func TestSetupSixActionsUseSavedDirectionalExpectations(t *testing.T) {
 				t.Fatal("mutation was not followed by one full check", calls)
 			}
 			got := calls[1]
-			remove := action.Kind == view.DoSetupPathRemove || action.Kind == view.DoSetupTmuxRemove || action.Kind == view.DoSetupAgentRemove || action.Kind == view.DoSetupStatuslineRemove
+			remove := action.Kind == view.DoSetupPathRemove || action.Kind == view.DoSetupTmuxRemove || action.Kind == view.DoSetupAgentRemove || action.Kind == view.DoSetupStatuslineRemove || action.Kind == view.DoSetupPluginRemove
 			statusline := action.Kind == view.DoSetupStatusline || action.Kind == view.DoSetupStatuslineRemove
-			if got.Check || got.Remove != remove || got.Statusline != statusline || !calls[0].Statusline {
+			plugin := action.Kind == view.DoSetupPlugin || action.Kind == view.DoSetupPluginRemove
+			if got.Check || got.Remove != remove || got.Statusline != statusline || got.Plugin != plugin || !calls[0].Statusline || !calls[0].Plugin {
 				t.Fatal(got)
 			}
 			expected := map[string]string{}
@@ -287,7 +298,9 @@ func TestSetupSixActionsUseSavedDirectionalExpectations(t *testing.T) {
 			// binds its own target's changes to the path, never the other's.
 			if action.Agent == proto.AgentClaude {
 				want := proto.SetupHooks
-				if statusline {
+				if plugin {
+					want = proto.SetupPlugin
+				} else if statusline {
 					want = proto.SetupStatusline
 				}
 				n := 0

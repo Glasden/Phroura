@@ -280,6 +280,8 @@ func (c *cli) run(args []string) int {
 		return c.serve(rest)
 	case "hook":
 		return c.hook(rest)
+	case "context":
+		return c.contextReport(rest)
 	case "statusline":
 		return c.statusline()
 	case "spawn":

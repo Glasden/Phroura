@@ -43,6 +43,7 @@ func (a *App) noteVanished(next proto.TmuxSnapshot, changes map[string]string) {
 		st, ok := a.statuses[name]
 		delete(a.statuses, name)
 		delete(a.liveModels, name)
+		delete(a.liveContexts, name)
 		if a.closing[name] > 0 {
 			delete(a.closing, name)
 			continue

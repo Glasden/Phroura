@@ -581,14 +581,15 @@ const setupTmuxConfig = "set -s extended-keys on\nset -as terminal-features 'xte
 
 // What Phroura writes, as the helper reports it (protocol §7.6).
 const (
-	fixPathBlock   = "# >>> phroura >>>\nexport PATH=\"$HOME/.phroura/bin:$PATH\"\n# <<< phroura <<<\n"
-	fixTmuxBlock   = "# phroura:begin\n# Managed by phroura setup; this block is replaced on update.\n" + setupTmuxConfig + "\n# phroura:end\n"
-	fixClaudeHook  = "{\n  \"hooks\": [\n    {\n      \"type\": \"command\",\n      \"command\": \"$HOME/.phroura/bin/phroura hook claude\"\n    }\n  ]\n}"
-	fixCodexHooks  = "[\n  {\n    \"hooks\": [\n      {\n        \"type\": \"command\",\n        \"command\": \"/home/dev/.phroura/bin/phroura hook codex\",\n        \"timeout\": 3\n      }\n    ]\n  }\n]"
-	fixCodexNotify = "notify = [\"/home/dev/.phroura/bin/phroura\", \"hook\", \"codex\"]\n"
-	fixCodexRules  = "# phroura:managed: written by `phroura setup`; `phroura setup --remove` deletes it.\n# Lets phroura's agent commands reach the terminal's socket, which the Codex sandbox blocks.\nprefix_rule(\n    pattern = [\"phroura\", [\"ping\", \"preview\", \"wait\", \"cancel\", \"status\"]],\n    decision = \"allow\",\n    justification = \"phroura talks to the Phroura terminal over a Unix socket\",\n)\n"
-	fixAgentsBlock = "<!-- phroura:begin -->\n## Phroura\n\nThis terminal can show web pages and take private input for you.\nRun `phroura --help` for the commands.\n<!-- phroura:end -->\n"
-	fixSkill       = "---\nname: phroura\ndescription: Show web pages, screenshots and private input in the user's terminal.\n---\n\n# Phroura\n\nYou run in a terminal the user watches.\n\n- `phroura preview <url>` opens a page beside the terminal.\n- `phroura ping` checks the terminal is there.\n\nAdd `--json` for output a program reads.\n"
+	fixPathBlock    = "# >>> phroura >>>\nexport PATH=\"$HOME/.phroura/bin:$PATH\"\n# <<< phroura <<<\n"
+	fixTmuxBlock    = "# phroura:begin\n# Managed by phroura setup; this block is replaced on update.\n" + setupTmuxConfig + "\n# phroura:end\n"
+	fixClaudeHook   = "{\n  \"hooks\": [\n    {\n      \"type\": \"command\",\n      \"command\": \"$HOME/.phroura/bin/phroura hook claude\"\n    }\n  ]\n}"
+	fixCodexHooks   = "[\n  {\n    \"hooks\": [\n      {\n        \"type\": \"command\",\n        \"command\": \"/home/dev/.phroura/bin/phroura hook codex\",\n        \"timeout\": 3\n      }\n    ]\n  }\n]"
+	fixCodexNotify  = "notify = [\"/home/dev/.phroura/bin/phroura\", \"hook\", \"codex\"]\n"
+	fixPluginMarket = "{\n  \"source\": {\n    \"source\": \"directory\",\n    \"path\": \"/home/dev/.phroura/claude-plugin\"\n  }\n}"
+	fixCodexRules   = "# phroura:managed: written by `phroura setup`; `phroura setup --remove` deletes it.\n# Lets phroura's agent commands reach the terminal's socket, which the Codex sandbox blocks.\nprefix_rule(\n    pattern = [\"phroura\", [\"ping\", \"preview\", \"wait\", \"cancel\", \"status\"]],\n    decision = \"allow\",\n    justification = \"phroura talks to the Phroura terminal over a Unix socket\",\n)\n"
+	fixAgentsBlock  = "<!-- phroura:begin -->\n## Phroura\n\nThis terminal can show web pages and take private input for you.\nRun `phroura --help` for the commands.\n<!-- phroura:end -->\n"
+	fixSkill        = "---\nname: phroura\ndescription: Show web pages, screenshots and private input in the user's terminal.\n---\n\n# Phroura\n\nYou run in a terminal the user watches.\n\n- `phroura preview <url>` opens a page beside the terminal.\n- `phroura ping` checks the terminal is there.\n\nAdd `--json` for output a program reads.\n"
 )
 
 // fixClaudeAdd is what writing does to a settings.json holding hooks of
@@ -683,6 +684,14 @@ func firstSetup() Setup {
 			fixTarget(claude, fixFile(AgentClaude, proto.SetupStatusline, claude+"/settings.json", SetupPending,
 				[]SetupChange{{Op: proto.SetupOpWrap, Line: 88, Pointer: "/statusLine/command", Text: proto.ClaudeStatuslinePrefix, Suffix: proto.ClaudeStatuslineSuffix}}, nil)),
 		}},
+		// Phroura's plugin for Claude Code, not on yet (ADR-0038): Claude's
+		// settings already list a marketplace and enable plugins of their own.
+		Plugin: SetupAgent{SetupItem: pending, NeedsAction: true, Targets: []SetupTarget{
+			fixTarget(claude, fixFile(AgentClaude, proto.SetupPlugin, claude+"/settings.json", SetupPending, []SetupChange{
+				{Op: proto.SetupOpInsert, Line: 94, Pointer: "/extraKnownMarketplaces/phroura", Text: fixPluginMarket},
+				{Op: proto.SetupOpInsert, Line: 98, Pointer: "/enabledPlugins/phroura@phroura", Text: "true"},
+			}, nil)),
+		}},
 	}
 }
 
@@ -704,6 +713,13 @@ func doneSetup() Setup {
 	s.Statusline.Targets[0].SetupItem = done
 	s.Statusline.Targets[0].Add = nil
 	s.Statusline.Targets[0].Remove = []SetupChange{{Op: proto.SetupOpUnwrap, Line: 88, Pointer: "/statusLine/command", Text: proto.ClaudeStatuslinePrefix, Suffix: proto.ClaudeStatuslineSuffix}}
+	s.Plugin.SetupItem, s.Plugin.NeedsAction = done, false
+	s.Plugin.Targets[0].SetupItem = done
+	s.Plugin.Targets[0].Add = nil
+	s.Plugin.Targets[0].Remove = []SetupChange{
+		{Op: proto.SetupOpDelete, Line: 94, Lines: 6, Pointer: "/extraKnownMarketplaces/phroura", Text: fixPluginMarket},
+		{Op: proto.SetupOpDelete, Line: 104, Lines: 1, Pointer: "/enabledPlugins/phroura@phroura"},
+	}
 	for i := range s.Agent.Targets {
 		tg := &s.Agent.Targets[i]
 		if tg.State == SetupSkipped {

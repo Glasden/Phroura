@@ -46,6 +46,12 @@ type Terminal struct {
 	HoverHints Value[bool]
 }
 
+// Chat is the Chat view's own parts (DESIGN §11.6). ContextRing is what the
+// context ring's full circle stands for, "model" or "compact" (ADR-0038).
+type Chat struct {
+	ContextRing Value[string]
+}
+
 // Preview is the right pane's file viewer, images and changes (DESIGN §9.11.3, §9.11.4, §9.11.8).
 // BrowserControl is letting agents drive web tabs (ADR-0035); absent is off.
 type Preview struct {
@@ -76,6 +82,7 @@ type Agent struct {
 type Snapshot struct {
 	Appearance    Appearance
 	Terminal      Terminal
+	Chat          Chat
 	Preview       Preview
 	Presets       []SpawnPreset
 	Subagents     Subagents
@@ -112,7 +119,7 @@ func (v Snapshot) Equal(b Snapshot) bool {
 	if !v.Subagents.Equal(b.Subagents) {
 		return false
 	}
-	if v.Appearance != b.Appearance || v.Terminal != b.Terminal || v.Preview != b.Preview || (v.Quick == nil) != (b.Quick == nil) || !slices.Equal(v.Quick, b.Quick) || len(v.Agents) != len(b.Agents) {
+	if v.Appearance != b.Appearance || v.Terminal != b.Terminal || v.Chat != b.Chat || v.Preview != b.Preview || (v.Quick == nil) != (b.Quick == nil) || !slices.Equal(v.Quick, b.Quick) || len(v.Agents) != len(b.Agents) {
 		return false
 	}
 	if v.General != b.General || v.Notifications != b.Notifications || v.Ports.Prompt != b.Ports.Prompt || v.Ports.AgentTunnelCloseSeconds != b.Ports.AgentTunnelCloseSeconds ||
@@ -266,6 +273,8 @@ func (s *Store) decode() {
 	}
 	terminal := obj(s.original["terminal"])
 	s.current.Terminal = Terminal{Cursor: read(terminal, "cursor", oneOf("block", "bar", "underline")), HoverHints: read[bool](terminal, "hoverHints", nil)}
+	chat := obj(s.original["chat"])
+	s.current.Chat = Chat{ContextRing: read(chat, "contextRing", oneOf("model", "compact"))}
 	preview := obj(s.original["preview"])
 	s.current.Preview = Preview{read[bool](preview, "autoBrowse", nil), read[bool](preview, "autoChanges", nil), read[bool](preview, "wrap", nil), read[bool](preview, "autoZoomImage", nil), read[bool](preview, "browseTree", nil), read[bool](preview, "diffTree", nil), read[bool](preview, "browserControl", nil)}
 	s.current.Agents = map[string]Agent{}
@@ -467,6 +476,9 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	put(terminal, "cursor", v.Terminal.Cursor)
 	put(terminal, "hoverHints", v.Terminal.HoverHints)
 	putObject(fields, "terminal", terminal)
+	chat := obj(fields["chat"])
+	put(chat, "contextRing", v.Chat.ContextRing)
+	putObject(fields, "chat", chat)
 	preview := obj(fields["preview"])
 	put(preview, "autoBrowse", v.Preview.AutoBrowse)
 	put(preview, "autoChanges", v.Preview.AutoChanges)

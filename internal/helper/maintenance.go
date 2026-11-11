@@ -68,6 +68,7 @@ func (s *serveState) cleanup(ctx context.Context) {
 		dir.Close()
 	}
 	s.cleanupStatusline(ctx, base)
+	s.cleanupReportCache(ctx, base, "context")
 	s.cleanupSpawn(ctx, base)
 	s.logMu.Lock()
 	s.rotateServeLog()
@@ -76,12 +77,16 @@ func (s *serveState) cleanup(ctx context.Context) {
 
 // Statusline entries are flat; leave nested directories and all links alone.
 func (s *serveState) cleanupStatusline(ctx context.Context, base *os.Root) {
+	s.cleanupReportCache(ctx, base, "statusline")
+}
+
+func (s *serveState) cleanupReportCache(ctx context.Context, base *os.Root, kind string) {
 	run, err := openCleanupRoot(base, "run")
 	if err != nil {
 		return
 	}
 	defer run.Close()
-	root, err := openCleanupRoot(run, "statusline")
+	root, err := openCleanupRoot(run, kind)
 	if err != nil {
 		return
 	}
@@ -163,5 +168,15 @@ func cleanupOldRoot(ctx context.Context, root *os.Root, before time.Time) {
 		} else if info.Mode().IsRegular() && info.ModTime().Before(before) {
 			root.Remove(name)
 		}
+	}
+}
+
+func (s *serveState) updateClaudePlugin() {
+	home, err := s.cli.env.homeDir()
+	if err != nil {
+		return
+	}
+	if err := updateClaudePlugin(home, false); err != nil && !os.IsNotExist(err) {
+		s.diagnostic("plugin update failed")
 	}
 }

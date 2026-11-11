@@ -117,7 +117,7 @@ func TestShellIdleSettingsSaveAndPageStateIgnored(t *testing.T) {
 	if store.sets != 1 || store.value.Agents[proto.AgentClaude].Command != localsettings.Of("custom") {
 		t.Fatal("idle settings were not saved")
 	}
-	s.Model().Settings.Group = 3
+	s.Model().Settings.Group = 4
 	s.Model().Settings.File = "display only"
 	s.Model().Settings.UIFonts = nil
 	s.Model().Settings.MonoFonts = nil
@@ -212,6 +212,32 @@ func TestQuickNormalization(t *testing.T) {
 	s := settingsFromDisk(localsettings.Snapshot{Quick: []string{"", view.QuickShell, view.QuickShell, "future", "claude", "codex", "pi"}})
 	if !reflect.DeepEqual(s.Quick, []string{"shell", "future", "claude"}) {
 		t.Fatal("quick is not ordered, unique and bounded")
+	}
+}
+
+// TestChatRingSetting: what the context ring's full circle stands for is saved
+// only when it is not the model's window, and an unknown value is the default
+// (ADR-0038).
+func TestChatRingSetting(t *testing.T) {
+	if d := defaultSettings(); d.ChatRing != view.ChatRingModel || settingsProjection(d).Chat != (localsettings.Chat{}) {
+		t.Fatal("the model window is not the unsaved default")
+	}
+	for want, ring := range map[int]string{view.ChatRingModel: "model", view.ChatRingCompact: "compact"} {
+		s := settingsFromDisk(localsettings.Snapshot{Chat: localsettings.Chat{ContextRing: localsettings.Of(ring)}})
+		if s.ChatRing != want {
+			t.Fatal(ring, s.ChatRing)
+		}
+		if got := settingsProjection(s).Chat.ContextRing; want == view.ChatRingModel && got.Present || want != view.ChatRingModel && got != localsettings.Of(ring) {
+			t.Fatal(ring, got)
+		}
+	}
+	if s := settingsFromDisk(localsettings.Snapshot{Chat: localsettings.Chat{ContextRing: localsettings.Of("half")}}); s.ChatRing != view.ChatRingModel {
+		t.Fatal("an unknown ring setting changed the default")
+	}
+	s := defaultSettings()
+	s.ChatRing = 9
+	if settingsProjection(s).Chat.ContextRing.Present {
+		t.Fatal("an out-of-range ring setting was saved")
 	}
 }
 

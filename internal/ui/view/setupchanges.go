@@ -816,37 +816,73 @@ func agentEnable(c *ui.Context, t *theme.Tokens, m *Model, a *Agent) {
 }
 
 // agentStatusline is the optional status line block under "Enable
-// Phroura for <agent>" (ADR-0037), for an agent that has one: like PATH's
-// block, its files in all the agent's directories, written and undone
-// together. Nothing when not connected, or when no directory has the file.
+// Phroura for <agent>" (ADR-0037), and agentPlugin the plugin's (ADR-0038).
 func agentStatusline(c *ui.Context, t *theme.Tokens, m *Model, a *Agent) {
+	agentOptional(c, t, m, a, optionalTarget{
+		kind: proto.SetupStatusline, item: m.Setup.Statusline, write: DoSetupStatusline, undo: DoSetupStatuslineRemove,
+		title: locales.Messages.SettingsStatuslineTitle, about: locales.Messages.SettingsStatuslineAbout,
+		notes: map[SetupNote]func(locales.Messages) string{SetupNoteStatuslineConflict: locales.Messages.SetupStatuslineConflict},
+	})
+}
+
+func agentPlugin(c *ui.Context, t *theme.Tokens, m *Model, a *Agent) {
+	agentOptional(c, t, m, a, optionalTarget{
+		kind: proto.SetupPlugin, item: m.Setup.Plugin, write: DoSetupPlugin, undo: DoSetupPluginRemove,
+		title: locales.Messages.SettingsPluginTitle, about: locales.Messages.SettingsPluginAbout,
+		notes: map[SetupNote]func(locales.Messages) string{
+			SetupNotePluginTaken: locales.Messages.SetupPluginTaken,
+			SetupNotePluginOff:   locales.Messages.SetupPluginOff,
+		},
+	})
+}
+
+// optionalTarget is one of an agent's optional setup targets: its kind in
+// protocol §7.6, what the check said of it, its actions and words, and what
+// its conflicts say by the helper's message.
+type optionalTarget struct {
+	kind         string
+	item         SetupAgent
+	write, undo  ActionKind
+	title, about func(locales.Messages) string
+	notes        map[SetupNote]func(locales.Messages) string
+}
+
+// agentOptional is an optional target's block, for an agent that has it:
+// like PATH's block, its files in all the agent's directories, written and
+// undone together. Nothing when not connected, or when no directory has the
+// file.
+func agentOptional(c *ui.Context, t *theme.Tokens, m *Model, a *Agent, o optionalTarget) {
 	tx := locales.In(c.Locale())
 	s := &m.Setup
 	spec, _ := proto.LookupAgent(a.Kind)
-	if !slices.ContainsFunc(spec.SetupFiles, func(f proto.SetupFile) bool { return f.Optional }) ||
+	if !slices.ContainsFunc(spec.SetupFiles, func(f proto.SetupFile) bool { return f.Kind == o.kind }) ||
 		s.Path.State == SetupUnavailable && s.Agent.State == SetupUnavailable {
 		return
 	}
-	g := agentSetupOf(s.Statusline, a.Kind)
+	g := agentSetupOf(o.item, a.Kind)
 	if len(g.files) == 0 {
 		return
 	}
 	state := g.State
 	busy := state == SetupChecking
-	if s.Run.Agent == a.Kind && (s.Run.Kind == DoSetupStatusline || s.Run.Kind == DoSetupStatuslineRemove) {
+	if s.Run.Agent == a.Kind && (s.Run.Kind == o.write || s.Run.Kind == o.undo) {
 		state, busy = SetupApplying, true
 	}
-	notes := []string{tx.SettingsStatuslineAbout()}
+	notes := []string{o.about(tx)}
 	status := agentStateLabel(tx, g.State, g.Updates)
-	switch {
-	case busy:
+	if busy {
 		status = setupWorking(tx, s, state)
-	case g.State == SetupConflict && slices.ContainsFunc(g.files, func(f SetupFile) bool { return f.Note == SetupNoteStatuslineConflict }):
-		notes = append(notes, tx.SetupStatuslineConflict())
-	case g.State == SetupConflict || g.State == SetupFailed:
-		notes = append(notes, setupFailure(tx, g.Failure))
+	} else if g.State == SetupConflict || g.State == SetupFailed {
+		note := setupFailure(tx, g.Failure)
+		for _, f := range g.files {
+			if say, ok := o.notes[f.Note]; ok && g.State == SetupConflict {
+				note = say(tx)
+				break
+			}
+		}
+		notes = append(notes, note)
 	}
-	b := setupButtons{item: tx.SettingsStatuslineTitle(), write: DoSetupStatusline, undo: DoSetupStatuslineRemove, agent: a.Kind, undoable: g.Removable}
+	b := setupButtons{item: o.title(tx), write: o.write, undo: o.undo, agent: a.Kind, undoable: g.Removable}
 	if g.Pending || busy && state == SetupApplying {
 		b.writeLabel = tx.SetupAgentEnable()
 		if g.Updates {
@@ -855,7 +891,7 @@ func agentStatusline(c *ui.Context, t *theme.Tokens, m *Model, a *Agent) {
 	}
 	ui.Column(c).MaxWidth(880).Children(func() {
 		setupBlock(c, t, state, func() {
-			text(c, tx.SettingsStatuslineTitle(), t.Type.Heading, t.Color.Text).Shrink(1).MinWidth(0)
+			text(c, o.title(tx), t.Type.Heading, t.Color.Text).Shrink(1).MinWidth(0)
 		}, status, notes, func() {
 			for i, f := range g.files {
 				setupFileView(c.Key(i), t, f)

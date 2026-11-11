@@ -13626,6 +13626,24 @@ func (msgs Messages) SettingsPermModelReport() string {
 	return Catalog.Format(msgs.locale, "settingsPermModelReport", nil)
 }
 
+// SettingsPermContextReport says "Report the auto-compact point"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what agent.context does (Claude's Phroura
+// plugin tells the Chat's context ring the window and where Claude
+// auto-compacts).
+func SettingsPermContextReport() string { return In(i18n.Locale()).SettingsPermContextReport() }
+
+// SettingsPermContextReport says "Report the auto-compact point"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what agent.context does (Claude's Phroura
+// plugin tells the Chat's context ring the window and where Claude
+// auto-compacts).
+func (msgs Messages) SettingsPermContextReport() string {
+	return Catalog.Format(msgs.locale, "settingsPermContextReport", nil)
+}
+
 // SettingsPermInputNote says "The card itself is the permission."
 // in the language the app shows.
 //
@@ -20290,4 +20308,472 @@ func SetupWrapOriginal() string { return In(i18n.Locale()).SetupWrapOriginal() }
 // which is never shown, between what goes before and after it.
 func (msgs Messages) SetupWrapOriginal() string {
 	return Catalog.Format(msgs.locale, "setupWrapOriginal", nil)
+}
+
+// ChatContextOf says "Context {used} of {whole} ({percent})"
+// in the language the app shows.
+//
+// Chat, the context ring under the message box: first line of its tooltip
+// and its accessible name. used and whole are short token counts
+// (chatTokensUnit1/2), percent is used of whole (ADR-0038).
+func ChatContextOf(used string, whole string, percent string) string {
+	return In(i18n.Locale()).ChatContextOf(used, whole, percent)
+}
+
+// ChatContextOf says "Context {used} of {whole} ({percent})"
+// in the language of msgs.
+//
+// Chat, the context ring under the message box: first line of its tooltip
+// and its accessible name. used and whole are short token counts
+// (chatTokensUnit1/2), percent is used of whole (ADR-0038).
+func (msgs Messages) ChatContextOf(used string, whole string, percent string) string {
+	return Catalog.Format(msgs.locale, "chatContextOf", map[string]any{"used": used, "whole": whole, "percent": percent})
+}
+
+// ChatContextOfCompact says "Context {used} of the {whole} compaction window ({percent})"
+// in the language the app shows.
+//
+// Chat, the context ring: like chatContextOf, when Settings has the full
+// circle stand for the window auto-compaction measures against.
+func ChatContextOfCompact(used string, whole string, percent string) string {
+	return In(i18n.Locale()).ChatContextOfCompact(used, whole, percent)
+}
+
+// ChatContextOfCompact says "Context {used} of the {whole} compaction window ({percent})"
+// in the language of msgs.
+//
+// Chat, the context ring: like chatContextOf, when Settings has the full
+// circle stand for the window auto-compaction measures against.
+func (msgs Messages) ChatContextOfCompact(used string, whole string, percent string) string {
+	return Catalog.Format(msgs.locale, "chatContextOfCompact", map[string]any{"used": used, "whole": whole, "percent": percent})
+}
+
+// ChatContextWindow says "Context window {window}"
+// in the language the app shows.
+//
+// Chat, the context ring: first line of its tooltip while the usage is not
+// known yet (a new conversation, or just compacted).
+func ChatContextWindow(window string) string { return In(i18n.Locale()).ChatContextWindow(window) }
+
+// ChatContextWindow says "Context window {window}"
+// in the language of msgs.
+//
+// Chat, the context ring: first line of its tooltip while the usage is not
+// known yet (a new conversation, or just compacted).
+func (msgs Messages) ChatContextWindow(window string) string {
+	return Catalog.Format(msgs.locale, "chatContextWindow", map[string]any{"window": window})
+}
+
+// ChatContextCompactWindow says "Compaction window {window}"
+// in the language the app shows.
+//
+// Chat, the context ring: like chatContextWindow, when the full circle
+// stands for the compaction window.
+func ChatContextCompactWindow(window string) string {
+	return In(i18n.Locale()).ChatContextCompactWindow(window)
+}
+
+// ChatContextCompactWindow says "Compaction window {window}"
+// in the language of msgs.
+//
+// Chat, the context ring: like chatContextWindow, when the full circle
+// stands for the compaction window.
+func (msgs Messages) ChatContextCompactWindow(window string) string {
+	return Catalog.Format(msgs.locale, "chatContextCompactWindow", map[string]any{"window": window})
+}
+
+// ChatContextUsageLater says "Usage shows after the next reply"
+// in the language the app shows.
+//
+// Chat, the context ring's tooltip: the usage is not known until the
+// agent's next response reports it.
+func ChatContextUsageLater() string { return In(i18n.Locale()).ChatContextUsageLater() }
+
+// ChatContextUsageLater says "Usage shows after the next reply"
+// in the language of msgs.
+//
+// Chat, the context ring's tooltip: the usage is not known until the
+// agent's next response reports it.
+func (msgs Messages) ChatContextUsageLater() string {
+	return Catalog.Format(msgs.locale, "chatContextUsageLater", nil)
+}
+
+// ChatContextUsed says "Context {used}"
+// in the language the app shows.
+//
+// Chat, the context ring: tooltip and accessible name of the count shown in
+// its place when the window is not known.
+func ChatContextUsed(used string) string { return In(i18n.Locale()).ChatContextUsed(used) }
+
+// ChatContextUsed says "Context {used}"
+// in the language of msgs.
+//
+// Chat, the context ring: tooltip and accessible name of the count shown in
+// its place when the window is not known.
+func (msgs Messages) ChatContextUsed(used string) string {
+	return Catalog.Format(msgs.locale, "chatContextUsed", map[string]any{"used": used})
+}
+
+// ChatContextToCompact says "{left} to auto-compact"
+// in the language the app shows.
+//
+// Chat, the context ring's tooltip: how many tokens are left before Claude
+// compacts the conversation on its own.
+func ChatContextToCompact(left string) string { return In(i18n.Locale()).ChatContextToCompact(left) }
+
+// ChatContextToCompact says "{left} to auto-compact"
+// in the language of msgs.
+//
+// Chat, the context ring's tooltip: how many tokens are left before Claude
+// compacts the conversation on its own.
+func (msgs Messages) ChatContextToCompact(left string) string {
+	return Catalog.Format(msgs.locale, "chatContextToCompact", map[string]any{"left": left})
+}
+
+// ChatContextCompactAt says "Auto-compacts at {threshold}"
+// in the language the app shows.
+//
+// Chat, the context ring's tooltip: where Claude compacts on its own, while
+// the usage is not known.
+func ChatContextCompactAt(threshold string) string {
+	return In(i18n.Locale()).ChatContextCompactAt(threshold)
+}
+
+// ChatContextCompactAt says "Auto-compacts at {threshold}"
+// in the language of msgs.
+//
+// Chat, the context ring's tooltip: where Claude compacts on its own, while
+// the usage is not known.
+func (msgs Messages) ChatContextCompactAt(threshold string) string {
+	return Catalog.Format(msgs.locale, "chatContextCompactAt", map[string]any{"threshold": threshold})
+}
+
+// ChatContextCompactNext says "Auto-compacts with the next request"
+// in the language the app shows.
+//
+// Chat, the context ring's tooltip: the usage is past the auto-compact
+// threshold.
+func ChatContextCompactNext() string { return In(i18n.Locale()).ChatContextCompactNext() }
+
+// ChatContextCompactNext says "Auto-compacts with the next request"
+// in the language of msgs.
+//
+// Chat, the context ring's tooltip: the usage is past the auto-compact
+// threshold.
+func (msgs Messages) ChatContextCompactNext() string {
+	return Catalog.Format(msgs.locale, "chatContextCompactNext", nil)
+}
+
+// ChatContextCompactOff says "Auto-compact is off"
+// in the language the app shows.
+//
+// Chat, the context ring's tooltip: Claude's auto-compact is turned off.
+func ChatContextCompactOff() string { return In(i18n.Locale()).ChatContextCompactOff() }
+
+// ChatContextCompactOff says "Auto-compact is off"
+// in the language of msgs.
+//
+// Chat, the context ring's tooltip: Claude's auto-compact is turned off.
+func (msgs Messages) ChatContextCompactOff() string {
+	return Catalog.Format(msgs.locale, "chatContextCompactOff", nil)
+}
+
+// ChatContextNoWindow says "Turn on the status line or the Phroura plugin for Claude in Settings to see the window"
+// in the language the app shows.
+//
+// Chat, the context ring's tooltip for Claude when the window is not known:
+// Settings, Agents, Claude Code has the two optional blocks that report it.
+func ChatContextNoWindow() string { return In(i18n.Locale()).ChatContextNoWindow() }
+
+// ChatContextNoWindow says "Turn on the status line or the Phroura plugin for Claude in Settings to see the window"
+// in the language of msgs.
+//
+// Chat, the context ring's tooltip for Claude when the window is not known:
+// Settings, Agents, Claude Code has the two optional blocks that report it.
+func (msgs Messages) ChatContextNoWindow() string {
+	return Catalog.Format(msgs.locale, "chatContextNoWindow", nil)
+}
+
+// ChatContextFellBack says "No compaction window known: the ring shows the model's window"
+// in the language the app shows.
+//
+// Chat, the context ring's tooltip: Settings asks for the compaction window
+// as the full circle, but none is known (no Phroura plugin, or Codex).
+func ChatContextFellBack() string { return In(i18n.Locale()).ChatContextFellBack() }
+
+// ChatContextFellBack says "No compaction window known: the ring shows the model's window"
+// in the language of msgs.
+//
+// Chat, the context ring's tooltip: Settings asks for the compaction window
+// as the full circle, but none is known (no Phroura plugin, or Codex).
+func (msgs Messages) ChatContextFellBack() string {
+	return Catalog.Format(msgs.locale, "chatContextFellBack", nil)
+}
+
+// ChatTokensDigits says "3"
+// in the language the app shows.
+//
+// Not shown: how many digits one unit of chatTokensUnit1 groups, 3 for
+// thousands (K) or 4 for ten thousands (万). Write the digit only.
+func ChatTokensDigits() string { return In(i18n.Locale()).ChatTokensDigits() }
+
+// ChatTokensDigits says "3"
+// in the language of msgs.
+//
+// Not shown: how many digits one unit of chatTokensUnit1 groups, 3 for
+// thousands (K) or 4 for ten thousands (万). Write the digit only.
+func (msgs Messages) ChatTokensDigits() string {
+	return Catalog.Format(msgs.locale, "chatTokensDigits", nil)
+}
+
+// ChatTokensUnit1 says "{n}K"
+// in the language the app shows.
+//
+// A count of tokens in the first unit: thousands where chatTokensDigits is
+// 3, ten thousands where it is 4. n is the number already written in the
+// locale's way, with at most one decimal.
+func ChatTokensUnit1(n string) string { return In(i18n.Locale()).ChatTokensUnit1(n) }
+
+// ChatTokensUnit1 says "{n}K"
+// in the language of msgs.
+//
+// A count of tokens in the first unit: thousands where chatTokensDigits is
+// 3, ten thousands where it is 4. n is the number already written in the
+// locale's way, with at most one decimal.
+func (msgs Messages) ChatTokensUnit1(n string) string {
+	return Catalog.Format(msgs.locale, "chatTokensUnit1", map[string]any{"n": n})
+}
+
+// ChatTokensUnit2 says "{n}M"
+// in the language the app shows.
+//
+// A count of tokens in the second unit: millions where chatTokensDigits is
+// 3, hundred millions where it is 4.
+func ChatTokensUnit2(n string) string { return In(i18n.Locale()).ChatTokensUnit2(n) }
+
+// ChatTokensUnit2 says "{n}M"
+// in the language of msgs.
+//
+// A count of tokens in the second unit: millions where chatTokensDigits is
+// 3, hundred millions where it is 4.
+func (msgs Messages) ChatTokensUnit2(n string) string {
+	return Catalog.Format(msgs.locale, "chatTokensUnit2", map[string]any{"n": n})
+}
+
+// SettingsChat says "Chat"
+// in the language the app shows.
+//
+// Settings navigation: the group of the Chat view's own settings
+// (ADR-0038). Chat is the view's name in this app.
+func SettingsChat() string { return In(i18n.Locale()).SettingsChat() }
+
+// SettingsChat says "Chat"
+// in the language of msgs.
+//
+// Settings navigation: the group of the Chat view's own settings
+// (ADR-0038). Chat is the view's name in this app.
+func (msgs Messages) SettingsChat() string {
+	return Catalog.Format(msgs.locale, "settingsChat", nil)
+}
+
+// SettingsContextRing says "Context ring"
+// in the language the app shows.
+//
+// Settings, Chat: heading of the context ring's settings.
+func SettingsContextRing() string { return In(i18n.Locale()).SettingsContextRing() }
+
+// SettingsContextRing says "Context ring"
+// in the language of msgs.
+//
+// Settings, Chat: heading of the context ring's settings.
+func (msgs Messages) SettingsContextRing() string {
+	return Catalog.Format(msgs.locale, "settingsContextRing", nil)
+}
+
+// SettingsContextRingAbout says "At the right end of the line under the Chat's message box: how much of the context the last request took. Where its o…"
+// in the language the app shows.
+//
+// Settings, Chat: what the context ring is, under its heading.
+func SettingsContextRingAbout() string { return In(i18n.Locale()).SettingsContextRingAbout() }
+
+// SettingsContextRingAbout says "At the right end of the line under the Chat's message box: how much of the context the last request took. Where its o…"
+// in the language of msgs.
+//
+// Settings, Chat: what the context ring is, under its heading.
+func (msgs Messages) SettingsContextRingAbout() string {
+	return Catalog.Format(msgs.locale, "settingsContextRingAbout", nil)
+}
+
+// SettingsContextRingWhole says "The full circle"
+// in the language the app shows.
+//
+// Settings, Chat: label of the choice of what the ring's full circle stands
+// for.
+func SettingsContextRingWhole() string { return In(i18n.Locale()).SettingsContextRingWhole() }
+
+// SettingsContextRingWhole says "The full circle"
+// in the language of msgs.
+//
+// Settings, Chat: label of the choice of what the ring's full circle stands
+// for.
+func (msgs Messages) SettingsContextRingWhole() string {
+	return Catalog.Format(msgs.locale, "settingsContextRingWhole", nil)
+}
+
+// SettingsContextRingModel says "Model window"
+// in the language the app shows.
+//
+// Settings, Chat: the full circle is the model's context window.
+func SettingsContextRingModel() string { return In(i18n.Locale()).SettingsContextRingModel() }
+
+// SettingsContextRingModel says "Model window"
+// in the language of msgs.
+//
+// Settings, Chat: the full circle is the model's context window.
+func (msgs Messages) SettingsContextRingModel() string {
+	return Catalog.Format(msgs.locale, "settingsContextRingModel", nil)
+}
+
+// SettingsContextRingCompact says "Compaction window"
+// in the language the app shows.
+//
+// Settings, Chat: the full circle is the window auto-compaction measures
+// against.
+func SettingsContextRingCompact() string { return In(i18n.Locale()).SettingsContextRingCompact() }
+
+// SettingsContextRingCompact says "Compaction window"
+// in the language of msgs.
+//
+// Settings, Chat: the full circle is the window auto-compaction measures
+// against.
+func (msgs Messages) SettingsContextRingCompact() string {
+	return Catalog.Format(msgs.locale, "settingsContextRingCompact", nil)
+}
+
+// SettingsContextRingModelNote says "The same measure as the status line's percentage. With a smaller compaction window, the outline turns faint early and…"
+// in the language the app shows.
+//
+// Settings, Chat: note under the choice while Model window is chosen.
+func SettingsContextRingModelNote() string { return In(i18n.Locale()).SettingsContextRingModelNote() }
+
+// SettingsContextRingModelNote says "The same measure as the status line's percentage. With a smaller compaction window, the outline turns faint early and…"
+// in the language of msgs.
+//
+// Settings, Chat: note under the choice while Model window is chosen.
+func (msgs Messages) SettingsContextRingModelNote() string {
+	return Catalog.Format(msgs.locale, "settingsContextRingModelNote", nil)
+}
+
+// SettingsContextRingCompactNote says "Shows how far auto-compaction is. It needs the Phroura plugin for Claude; without it, and for Codex, the circle is st…"
+// in the language the app shows.
+//
+// Settings, Chat: note under the choice while Compaction window is chosen.
+func SettingsContextRingCompactNote() string {
+	return In(i18n.Locale()).SettingsContextRingCompactNote()
+}
+
+// SettingsContextRingCompactNote says "Shows how far auto-compaction is. It needs the Phroura plugin for Claude; without it, and for Codex, the circle is st…"
+// in the language of msgs.
+//
+// Settings, Chat: note under the choice while Compaction window is chosen.
+func (msgs Messages) SettingsContextRingCompactNote() string {
+	return Catalog.Format(msgs.locale, "settingsContextRingCompactNote", nil)
+}
+
+// SettingsContextRingPlugin says "Phroura plugin for Claude"
+// in the language the app shows.
+//
+// Settings, Chat: button that opens Settings, Agents, Claude Code, where
+// the plugin is turned on.
+func SettingsContextRingPlugin() string { return In(i18n.Locale()).SettingsContextRingPlugin() }
+
+// SettingsContextRingPlugin says "Phroura plugin for Claude"
+// in the language of msgs.
+//
+// Settings, Chat: button that opens Settings, Agents, Claude Code, where
+// the plugin is turned on.
+func (msgs Messages) SettingsContextRingPlugin() string {
+	return Catalog.Format(msgs.locale, "settingsContextRingPlugin", nil)
+}
+
+// SettingsContextRingSample says "Hovering it says"
+// in the language the app shows.
+//
+// Settings, Chat: caption over the sample tooltip lines shown beside the
+// sample ring.
+func SettingsContextRingSample() string { return In(i18n.Locale()).SettingsContextRingSample() }
+
+// SettingsContextRingSample says "Hovering it says"
+// in the language of msgs.
+//
+// Settings, Chat: caption over the sample tooltip lines shown beside the
+// sample ring.
+func (msgs Messages) SettingsContextRingSample() string {
+	return Catalog.Format(msgs.locale, "settingsContextRingSample", nil)
+}
+
+// SettingsPluginTitle says "Auto-compact point from the Phroura plugin"
+// in the language the app shows.
+//
+// Settings, Agents: title of the optional block that adds Phroura's plugin
+// to Claude Code (ADR-0038).
+func SettingsPluginTitle() string { return In(i18n.Locale()).SettingsPluginTitle() }
+
+// SettingsPluginTitle says "Auto-compact point from the Phroura plugin"
+// in the language of msgs.
+//
+// Settings, Agents: title of the optional block that adds Phroura's plugin
+// to Claude Code (ADR-0038).
+func (msgs Messages) SettingsPluginTitle() string {
+	return Catalog.Format(msgs.locale, "settingsPluginTitle", nil)
+}
+
+// SettingsPluginAbout says "Marks where Claude compacts on its own on the Chat's context ring. This adds a small Phroura plugin to Claude: it run…"
+// in the language the app shows.
+//
+// Settings, Agents: what the plugin block does, under its title. 'phroura
+// context' is a command name and '~/.phroura/claude-plugin' a path, not
+// translated.
+func SettingsPluginAbout() string { return In(i18n.Locale()).SettingsPluginAbout() }
+
+// SettingsPluginAbout says "Marks where Claude compacts on its own on the Chat's context ring. This adds a small Phroura plugin to Claude: it run…"
+// in the language of msgs.
+//
+// Settings, Agents: what the plugin block does, under its title. 'phroura
+// context' is a command name and '~/.phroura/claude-plugin' a path, not
+// translated.
+func (msgs Messages) SettingsPluginAbout() string {
+	return Catalog.Format(msgs.locale, "settingsPluginAbout", nil)
+}
+
+// SetupPluginTaken says "Claude's settings.json already names another marketplace called phroura, so it was left as is."
+// in the language the app shows.
+//
+// Settings, Agents: the plugin block when extraKnownMarketplaces.phroura in
+// Claude's settings is not Phroura's.
+func SetupPluginTaken() string { return In(i18n.Locale()).SetupPluginTaken() }
+
+// SetupPluginTaken says "Claude's settings.json already names another marketplace called phroura, so it was left as is."
+// in the language of msgs.
+//
+// Settings, Agents: the plugin block when extraKnownMarketplaces.phroura in
+// Claude's settings is not Phroura's.
+func (msgs Messages) SetupPluginTaken() string {
+	return Catalog.Format(msgs.locale, "setupPluginTaken", nil)
+}
+
+// SetupPluginOff says "The Phroura plugin is turned off in Claude's /plugin. Turn it on there, or undo it here."
+// in the language the app shows.
+//
+// Settings, Agents: the plugin block when the user turned the plugin off in
+// Claude. '/plugin' is Claude Code's command, not translated.
+func SetupPluginOff() string { return In(i18n.Locale()).SetupPluginOff() }
+
+// SetupPluginOff says "The Phroura plugin is turned off in Claude's /plugin. Turn it on there, or undo it here."
+// in the language of msgs.
+//
+// Settings, Agents: the plugin block when the user turned the plugin off in
+// Claude. '/plugin' is Claude Code's command, not translated.
+func (msgs Messages) SetupPluginOff() string {
+	return Catalog.Format(msgs.locale, "setupPluginOff", nil)
 }

@@ -184,6 +184,7 @@ func (s *serveState) startMaintenance(ctx context.Context) {
 	}
 	s.maintenance = true
 	s.worker(ctx, func() {
+		s.updateClaudePlugin()
 		s.cleanup(ctx)
 		ticker := time.NewTicker(10 * time.Minute)
 		defer ticker.Stop()

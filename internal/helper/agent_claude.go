@@ -36,13 +36,23 @@ func (claudeAgent) ReadTranscript(s *sessionScan, c sessionCandidate) (sessionRe
 	return claudeSession(c.name, head, tail, c.info.ModTime()), true
 }
 
-func (claudeAgent) SetupTargets(_ string, _ setupEnv) []setupTarget {
+func (claudeAgent) SetupTargets(_ string, env setupEnv) []setupTarget {
 	return []setupTarget{
 		{Kind: proto.SetupHooks, Name: "settings.json", Missing: []byte("{}"), Transform: setupClaudeHooks, Plan: func(old []byte, remove bool) ([]byte, []proto.SetupChange, error) {
 			return setupPlanHooks(old, setupClaudeHookFile(), remove)
 		}},
 		{Kind: proto.SetupDocs, DeleteFile: true, Name: "skills/phroura/SKILL.md", Transform: func([]byte) ([]byte, error) { return setupSkill, nil }},
 		{Kind: proto.SetupStatusline, Name: "settings.json", Optional: true, Missing: []byte("{}"), Transform: setupClaudeStatusline, Plan: setupStatuslinePlan},
+		{Kind: proto.SetupPlugin, Name: "settings.json", Optional: true, Missing: []byte("{}"),
+			Plan: func(old []byte, remove bool) ([]byte, []proto.SetupChange, error) {
+				return setupPluginPlan(old, env.Home, remove)
+			},
+			BeforeWrite: func() error { return updateClaudePlugin(env.Home, true) },
+			Transform: func(old []byte) ([]byte, error) {
+				next, _, err := setupPluginPlan(old, env.Home, false)
+				return next, err
+			},
+		},
 	}
 }
 

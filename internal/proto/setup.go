@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"path"
 	"strings"
 )
 
@@ -45,6 +46,7 @@ const (
 	// SetupStatusline is Claude's statusLine wrapped in phroura statusline (ADR-0037),
 	// reported only with --statusline.
 	SetupStatusline = "statusline"
+	SetupPlugin     = "plugin"
 	SetupNotify     = "notify" // Codex's notify line in config.toml
 	SetupRules      = "rules"  // Codex's owned rules/phroura.rules file
 	SetupDocs       = "docs"
@@ -343,3 +345,22 @@ const (
 	SetupMessageTmuxMarkers          = "invalid phroura tmux markers"
 	SetupMessageTmuxParse            = "could not parse tmux configuration"
 )
+
+// Claude plugin settings and owned paths, shared by helper and terminal (§7.6).
+const (
+	ClaudePluginDir          = ".phroura/claude-plugin"
+	ClaudeMarketplaceKey     = "phroura"
+	ClaudeEnabledPluginKey   = "phroura@phroura"
+	ClaudeMarketplaces       = "extraKnownMarketplaces"
+	ClaudeEnabledPlugins     = "enabledPlugins"
+	ClaudeMarketplaceFile    = ".claude-plugin/marketplace.json"
+	ClaudePluginManifestFile = "phroura/.claude-plugin/plugin.json"
+	ClaudePluginHooksFile    = "phroura/hooks/hooks.json"
+	ClaudePluginModuleFile   = "phroura/hooks/context.ts"
+	SetupMessagePluginTaken  = "phroura marketplace is taken"
+	SetupMessagePluginOff    = "plugin turned off in Claude"
+)
+
+func ClaudePluginMarketplace(home string) any {
+	return map[string]any{"source": map[string]string{"source": "directory", "path": path.Join(home, ClaudePluginDir)}}
+}

@@ -5,6 +5,7 @@ import (
 	"path"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -77,6 +78,7 @@ func chatSameRecord(a, b string) bool {
 
 // chatLiveFor takes for cs what the session's status line said of its record.
 func (a *App) chatLiveFor(name string, cs *chatState) {
+	a.chatContextFor(name, cs)
 	cs.live = nil
 	if lm, ok := a.liveModels[name]; ok && lm.kind == cs.agent && chatSameRecord(lm.path, cs.path) {
 		m := lm.model
@@ -230,6 +232,7 @@ func (a *App) newChat(name, kind, file string) *chatState {
 		a.m.Chats = map[string]*view.ChatPane{}
 	}
 	a.chats[name], a.m.Chats[name] = cs, cs.pane
+	a.chatContextFor(name, cs)
 	return cs
 }
 
@@ -645,4 +648,33 @@ func (a *App) chatRestore(refs map[string]localstate.ChatRef, tabs []string) {
 		}
 		cs.pane.Available, cs.pane.On = true, true
 	}
+}
+
+type liveContext = proto.AgentContextParams
+
+// Context reports do not offer Chat, grant sending, or touch status. Only the
+// currently read Claude record can use the last report for its tmux session.
+func (a *App) applyContext(report chana.Context) {
+	if a.liveContexts == nil {
+		a.liveContexts = map[string]liveContext{}
+	}
+	a.liveContexts[report.Session.Name] = report.Params
+	if cs := a.chats[report.Session.Name]; cs != nil {
+		a.chatContextFor(report.Session.Name, cs)
+		a.AfterFrame()
+	}
+}
+
+func (a *App) chatContextFor(name string, cs *chatState) {
+	cs.pane.Compaction = view.ChatCompaction{}
+	p, ok := a.liveContexts[name]
+	if !ok || cs.agent != p.Agent.Kind || !strings.HasSuffix(cs.path, ".jsonl") || strings.TrimSuffix(path.Base(cs.path), ".jsonl") != p.Agent.SessionID {
+		return
+	}
+	c := p.Context
+	threshold := 0
+	if c.Threshold != nil {
+		threshold = *c.Threshold
+	}
+	cs.pane.Compaction = view.ChatCompaction{Known: true, Window: c.Window, CompactWindow: c.CompactWindow, AutoCompact: c.AutoCompact, Threshold: threshold}
 }

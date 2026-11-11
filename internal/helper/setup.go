@@ -21,7 +21,7 @@ var setupSkill []byte
 //go:embed agentdocs/AGENTS.md
 var setupAgents []byte
 
-const usageSetup = "usage: phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--agent-dir KIND=DIR]... [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--statusline] [--tmux] [--path] [--no-agents] [--expect PATH=DIGEST]..."
+const usageSetup = "usage: phroura setup [--check | --dry-run | --remove] [--json] [--agent KIND]... [--agent-dir KIND=DIR]... [--claude-dir DIR]... [--codex-dir DIR] [--no-hooks] [--no-docs] [--statusline] [--plugin] [--tmux] [--path] [--no-agents] [--expect PATH=DIGEST]..."
 
 func (c *cli) setup(args []string) int {
 	// parseArgs intentionally keeps only the last value. Extract repeatable
@@ -104,7 +104,7 @@ func (c *cli) setup(args []string) int {
 		}
 		dirs[kind] = append(dirs[kind], value)
 	}
-	f, err := parseArgs(rest, flagSpec{"check": false, "dry-run": false, "json": false, "no-hooks": false, "no-docs": false, "statusline": false, "tmux": false, "no-agents": false, "path": false, "remove": false})
+	f, err := parseArgs(rest, flagSpec{"check": false, "dry-run": false, "json": false, "no-hooks": false, "no-docs": false, "statusline": false, "plugin": false, "tmux": false, "no-agents": false, "path": false, "remove": false})
 	if err != nil {
 		return c.usageError("invalid setup arguments", usageSetup)
 	}
@@ -124,20 +124,34 @@ func (c *cli) setup(args []string) int {
 	if len(expectations) > 0 && (f.bools["check"] || f.bools["dry-run"]) {
 		return c.usageError("--expect requires apply or remove", usageSetup)
 	}
-	if f.bools["statusline"] {
-		optional := false
+	for _, flag := range []string{proto.SetupStatusline, proto.SetupPlugin} {
+		if !f.bools[flag] {
+			continue
+		}
+		// The flags are the optional targets' kinds: some selected agent has to have it.
+		has := false
 		for _, spec := range proto.SetupAgents() {
 			if len(selected) == 0 || selected[spec.Kind] {
-				optional = optional || slices.ContainsFunc(spec.SetupFiles, func(f proto.SetupFile) bool { return f.Optional })
+				has = has || slices.ContainsFunc(spec.SetupFiles, func(f proto.SetupFile) bool { return f.Kind == flag })
 			}
 		}
-		if f.bools["no-agents"] || !optional {
-			return c.usageError("--statusline requires an agent with a status line (Claude)", usageSetup)
+		if f.bools["no-agents"] || !has {
+			message := "--plugin requires Claude"
+			if flag == "statusline" {
+				message = "--statusline requires an agent with a status line (Claude)"
+			}
+			return c.usageError(message, usageSetup)
 		}
-		if !f.bools["check"] && !f.bools["dry-run"] && !f.bools["no-hooks"] {
-			return c.usageError("--statusline requires --no-hooks when writing or removing", usageSetup)
+		if !f.bools["check"] && !f.bools["dry-run"] {
+			if !f.bools["no-hooks"] {
+				return c.usageError("--"+flag+" requires --no-hooks when writing or removing", usageSetup)
+			}
+			if f.bools["statusline"] && f.bools["plugin"] {
+				return c.usageError("--plugin and --statusline cannot be written or removed together", usageSetup)
+			}
 		}
 	}
+
 	if len(selected) > 0 {
 		for kind := range dirs {
 			if !selected[kind] {
@@ -232,7 +246,7 @@ func setupAbs(name string) string {
 }
 
 func (c *cli) setupDir(r *proto.SetupReport, installer setupInstaller, dir string, env setupEnv, flags map[string]bool, expectations map[string]string) {
-	if flags["no-hooks"] && flags["no-docs"] && !(flags["statusline"] && slices.ContainsFunc(installer.SetupTargets(dir, env), func(t setupTarget) bool { return t.Optional })) {
+	if flags["no-hooks"] && flags["no-docs"] && !((flags["statusline"] || flags["plugin"]) && slices.ContainsFunc(installer.SetupTargets(dir, env), func(t setupTarget) bool { return t.Optional })) {
 		return
 	}
 	agent := installer.Kind()
@@ -251,7 +265,7 @@ func (c *cli) setupDir(r *proto.SetupReport, installer setupInstaller, dir strin
 		return
 	}
 	for _, target := range installer.SetupTargets(dir, env) {
-		if target.Optional && !flags["statusline"] {
+		if target.Optional && !flags[target.Kind] {
 			continue
 		}
 		if (target.Kind == proto.SetupHooks || target.Kind == proto.SetupNotify || target.Kind == proto.SetupRules) && flags["no-hooks"] || target.Kind == proto.SetupDocs && flags["no-docs"] {
@@ -462,6 +476,11 @@ func setupFile(agent, name, mode string, target setupTarget, expectations ...str
 		t.Status, t.Message = proto.SetupConflict, proto.SetupMessageChangedSinceCheck
 		return t
 	}
+	if !check && target.BeforeWrite != nil {
+		if err := target.BeforeWrite(); err != nil {
+			return fail(err)
+		}
+	}
 	if len(additions) == 0 {
 		if approval == proto.SetupUntrusted {
 			t.Status, t.Message = approval, message
@@ -472,7 +491,7 @@ func setupFile(agent, name, mode string, target setupTarget, expectations ...str
 	if missing {
 		t.Status, t.Action, t.Message = proto.SetupMissing, proto.SetupCreate, proto.SetupMessageFileMissing
 	}
-	if target.ExistingOnly && len(removals) == 0 || target.Kind == proto.SetupStatusline && !missing {
+	if target.ExistingOnly && len(removals) == 0 || (target.Kind == proto.SetupStatusline || target.Kind == proto.SetupPlugin) && !missing {
 		t.Status, t.Action, t.Message = proto.SetupMissing, proto.SetupUpdate, proto.SetupMessageConfigurationMissing
 	}
 	if check {
@@ -510,6 +529,7 @@ func setupMessage(err error) string {
 	switch err.Error() {
 	case proto.SetupMessageFileMissing,
 		proto.SetupMessageStatuslineConflict,
+		proto.SetupMessagePluginTaken, proto.SetupMessagePluginOff,
 		proto.SetupMessageDirectoryMissing,
 		proto.SetupMessageConfigurationMissing,
 		proto.SetupMessageAlreadyConfigured,

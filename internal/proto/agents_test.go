@@ -39,7 +39,7 @@ func TestAgentSpecs(t *testing.T) {
 			if got := LookupSetupFile(s.Kind, f.Kind); got != f {
 				t.Errorf("LookupSetupFile(%q, %q) = %+v, want %+v", s.Kind, f.Kind, got, f)
 			}
-			if files[f.Kind] || (f.Kind != SetupHooks && f.Kind != SetupDocs && !(s.Kind == AgentCodex && (f.Kind == SetupNotify || f.Kind == SetupRules)) && !(s.Kind == AgentClaude && f.Kind == SetupStatusline)) || f.Optional != (f.Kind == SetupStatusline) {
+			if files[f.Kind] || (f.Kind != SetupHooks && f.Kind != SetupDocs && !(s.Kind == AgentCodex && (f.Kind == SetupNotify || f.Kind == SetupRules)) && !(s.Kind == AgentClaude && (f.Kind == SetupStatusline || f.Kind == SetupPlugin))) || f.Optional != (f.Kind == SetupStatusline || f.Kind == SetupPlugin) {
 				t.Errorf("%s has invalid or duplicate setup target kind %q", s.Kind, f.Kind)
 			}
 			files[f.Kind] = true
