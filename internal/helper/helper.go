@@ -52,6 +52,9 @@ type Env struct {
 	Now func() time.Time
 	// HomeDir returns the home directory, asked when $HOME is unset.
 	HomeDir func() (string, error)
+	// Exec replaces the process with program, as execve; it returns only
+	// on failure. phroura browser runs agent-browser with it (§7.9).
+	Exec func(program string, argv, env []string) error
 }
 
 func (e Env) getenv(key string) string {
@@ -132,6 +135,7 @@ func osEnv() Env {
 			}
 			return u.HomeDir, nil
 		},
+		Exec: execProgram,
 	}
 }
 
@@ -200,6 +204,12 @@ commands:
                       is omitted; --wait defaults to 0 seconds (0-600)
   notify <body>... [--title T] [--level L] [--json]
                       notify the user when a task completes or fails
+  browser <agent-browser arguments>...
+                      run agent-browser on a browser tab in phroura's pane
+                      (needs agent-browser; run outside the sandbox)
+  handoff --why "reason" [--wait S] [--json]
+                      ask the user to take over the browser tab, e.g. to
+                      sign in; returns when they hand it back
   version [--json]    print the version
   wait [requestId] [--timeout S] [--json]
                       wait for a pending request (default 60 seconds)
@@ -282,6 +292,10 @@ func (c *cli) run(args []string) int {
 		return c.showDelegation(rest)
 	case "presets":
 		return c.presets(rest)
+	case "browser":
+		return c.browser(rest)
+	case "handoff":
+		return c.handoff(rest)
 	case "join":
 		return c.join(rest)
 	case "children":

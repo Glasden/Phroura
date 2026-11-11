@@ -31,7 +31,7 @@ func TestSetupCodexRulesTemplateAndCommands(t *testing.T) {
 	const want = "# phroura:managed: written by `phroura setup`; `phroura setup --remove` deletes it.\n" +
 		`# Lets phroura's agent commands reach the terminal's socket, which the Codex sandbox blocks.
 prefix_rule(
-    pattern = ["phroura", ["ping", "preview", "open", "diff", "download", "screenshot", "tunnel", "pick", "copy", "notify", "wait", "cancel", "status", "presets"]],
+    pattern = ["phroura", ["ping", "preview", "open", "diff", "download", "screenshot", "tunnel", "pick", "copy", "notify", "wait", "cancel", "status", "presets", "handoff"]],
     decision = "allow",
     justification = "phroura talks to the Phroura terminal over a Unix socket",
 )

@@ -12,8 +12,10 @@ import (
 // Only implemented commands that talk to the terminal over its socket belong
 // here, and their results must not execute agent-selected content outside
 // the sandbox. secret, spawn, close and __spawn must never be allowed, nor
-// delegate, send and await, which run the brief's checks where they run.
-var codexAllowedCommands = []string{"ping", "preview", "open", "diff", "download", "screenshot", "tunnel", "pick", "copy", "notify", "wait", "cancel", "status", "presets"}
+// delegate, send and await, which run the brief's checks where they run, nor
+// browser, which runs agent-browser and with it whatever the agent asks it to
+// evaluate (ADR-0035).
+var codexAllowedCommands = []string{"ping", "preview", "open", "diff", "download", "screenshot", "tunnel", "pick", "copy", "notify", "wait", "cancel", "status", "presets", "handoff"}
 
 //go:embed setup_codex_rules.rules
 var codexRulesTemplate []byte

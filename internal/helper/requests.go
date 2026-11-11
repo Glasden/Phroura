@@ -84,6 +84,9 @@ func (c *cli) requestResult(raw json.RawMessage, asJSON bool) int {
 		}
 		return c.printSpawnResult(r, raw, asJSON)
 	}
+	if code, ok := c.browserResult(fields, asJSON); ok {
+		return code
+	}
 	if asJSON {
 		c.printRaw(raw)
 		return proto.ExitOK
