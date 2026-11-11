@@ -1,13 +1,16 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"phroura/internal/chana"
 	"phroura/internal/proto"
+	"phroura/internal/tunnel"
 	"phroura/internal/ui/view"
 )
 
@@ -307,5 +310,46 @@ func TestBrowserRetain(t *testing.T) {
 	case <-f.e.ep.Done():
 	default:
 		t.Fatal("a gone session's endpoint lived on")
+	}
+}
+
+// With no web view open, WebView2's browser process is not running and
+// nothing listens on its debugging port: the gateway's asking opens a blank
+// page that starts it, which closes with the last endpoint.
+func TestBrowserKeeper(t *testing.T) {
+	f := newBrowserFixture(t)
+	h := f.h
+	port, err := tunnel.FreeLoopbackPort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.a.o.BrowserPort = port
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if _, err := f.b.Upstream(ctx); err == nil {
+		t.Fatal("upstream with nothing listening")
+	}
+	h.p.drain()
+	if h.a.browserKeeper == nil || len(h.p.pages) != 1 || h.p.pages[0].url != "about:blank" {
+		t.Fatalf("keeper %v, pages %d", h.a.browserKeeper, len(h.p.pages))
+	}
+	if h.p.pages[0].navigate("https://example.com/") {
+		t.Fatal("the keeper navigated")
+	}
+	h.a.keepBrowser()
+	if len(h.p.pages) != 1 {
+		t.Fatal("a second keeper")
+	}
+	// An endpoint lives on: the keeper stays.
+	h.a.dropBrowserKeeper()
+	if h.a.browserKeeper == nil {
+		t.Fatal("keeper dropped under a live endpoint")
+	}
+	f.b.mu.Lock()
+	delete(f.b.endpoints, f.e.id)
+	f.b.mu.Unlock()
+	h.a.browserEndpointEnded(f.e)
+	if h.a.browserKeeper != nil || h.p.pages[0].destroyed != 1 {
+		t.Fatal("keeper outlived the endpoints")
 	}
 }

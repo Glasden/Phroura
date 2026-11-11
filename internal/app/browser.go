@@ -324,12 +324,30 @@ func (e *browserEndpoint) setTab(target string, info browserTabInfo) {
 	e.tabs[target] = info
 }
 
-// Upstream is WebView2's DevTools port (cdpgate.Host).
+// Upstream is WebView2's DevTools port (cdpgate.Host). WebView2 starts its
+// browser process with the first web view and ends it with the last, so
+// with no page open nothing listens there: a blank page that never shows
+// starts it, and the port is asked again until ctx ends.
 func (b *connBrowser) Upstream(ctx context.Context) (string, error) {
-	if b.a.o.BrowserPort == 0 {
+	port := b.a.o.BrowserPort
+	if port == 0 {
 		return "", errors.New("browser control: no debugging port")
 	}
-	return cdpgate.BrowserURL(ctx, b.a.o.BrowserPort)
+	up, err := cdpgate.BrowserURL(ctx, port)
+	if err == nil {
+		return up, nil
+	}
+	b.a.o.Platform.Post(b.a.keepBrowser)
+	for wait := 100 * time.Millisecond; ; wait = min(2*wait, time.Second) {
+		select {
+		case <-ctx.Done():
+			return "", err
+		case <-time.After(wait):
+		}
+		if up, err = cdpgate.BrowserURL(ctx, port); err == nil {
+			return up, nil
+		}
+	}
 }
 
 // NewTab makes an agent tab in the session's right pane without showing it
@@ -425,6 +443,45 @@ func (b *connBrowser) tunnelPort(port int) bool {
 		}
 	}
 	return false
+}
+
+// keepBrowser opens the blank page that keeps WebView2's browser process
+// running while browser control has endpoints, unless a page is already
+// open for it. It never shows and goes nowhere. UI thread.
+func (a *App) keepBrowser() {
+	if a.browserKeeper != nil || a.shutdown || !a.browserOn.Load() {
+		return
+	}
+	page, err := a.o.Platform.NewPage()
+	if err != nil {
+		a.logf("browser control: no page to start the browser with")
+		return
+	}
+	page.OnNavigate(func(string) bool { return false })
+	if err := page.LoadURL("about:blank"); err != nil {
+		page.Destroy()
+		return
+	}
+	a.browserKeeper = page
+}
+
+// dropBrowserKeeper closes keepBrowser's page once no endpoint is left on
+// the connection. UI thread.
+func (a *App) dropBrowserKeeper() {
+	if a.browserKeeper == nil {
+		return
+	}
+	if c := a.current; c != nil && c.browser != nil && c.browser.endpointCount() > 0 && a.browserOn.Load() {
+		return
+	}
+	a.browserKeeper.Destroy()
+	a.browserKeeper = nil
+}
+
+func (b *connBrowser) endpointCount() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.endpoints)
 }
 
 // noHosts is the hosts of a tab whose endpoint ended: none beyond grants.
@@ -595,6 +652,7 @@ func (a *App) browserEndpointEnded(e *browserEndpoint) {
 			a.syncBrowserTab(tab)
 		}
 	}
+	a.dropBrowserKeeper()
 }
 
 // releaseBrowser is a browser tab's part of closing it. The gateway
@@ -626,6 +684,7 @@ func (a *App) syncBrowserState() {
 	if c := a.current; c != nil && c.browser != nil {
 		c.browser.closeEndpoints()
 	}
+	a.dropBrowserKeeper()
 	for id, card := range a.permissionCards {
 		if isBrowserMethod(card.request.Method) {
 			a.resolveCard(id, card.connection, card.request.End(chana.EndBrowserOff), false)

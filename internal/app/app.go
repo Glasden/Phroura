@@ -190,6 +190,7 @@ type App struct {
 	appliedSpawnAgents           []view.Agent
 	permissions                  chana.Policy
 	browserOn                    atomic.Bool // the browser control setting, for channel A's goroutines
+	browserKeeper                Page        // keeps WebView2's browser process up for browser control
 	permissionCards              map[string]*permissionCard
 	iconLit                      bool // what SetIconLit last showed
 	o                            Options
