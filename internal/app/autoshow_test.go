@@ -812,6 +812,17 @@ func TestOpenChangesFollowsTheSession(t *testing.T) {
 			t.Fatalf("asked %+v, shows %q", changes, tab.diff.Repo)
 		}
 	})
+	t.Run("Chat's directory", func(t *testing.T) {
+		f := &diffServe{result: proto.GitChangesResult{Root: "/wt/paging", Branch: "paging"}}
+		a, p, _ := diffFixture(t, f)
+		a.statuses = map[string]agentStatus{"one": {state: proto.StateRunning, cwd: "/feat/src"}}
+		a.do(view.Action{Kind: view.DoOpenChanges, Dir: "/wt/paging/"})
+		tab := awaitDiff(t, a, p, "one")
+		changes, _, _ := f.calls()
+		if changes[0].Repo != "/wt/paging" || tab.diff.Repo != "/wt/paging" {
+			t.Fatalf("asked %+v, shows %q", changes, tab.diff.Repo)
+		}
+	})
 	t.Run("active pane", func(t *testing.T) {
 		f := &diffServe{result: proto.GitChangesResult{Root: "/feat"}}
 		a, p, _ := diffFixture(t, f)

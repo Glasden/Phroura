@@ -215,6 +215,10 @@ func (a *App) changesAction(act view.Action) {
 		}
 		group := a.sessionDir(a.m.Shown)
 		dir := a.sessionWorkDir(a.m.Shown)
+		// Chat's branch names the directory its agent works in.
+		if act.Dir != "" && serverPath(act.Dir) {
+			dir = path.Clean(act.Dir)
+		}
 		tab, err := a.openDiff(a.m.Shown, dir, "")
 		if err == nil && !tab.listed {
 			tab.fallback, tab.plain = group, true

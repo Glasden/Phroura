@@ -9561,17 +9561,17 @@ func (msgs Messages) BrowseHome() string {
 // BranchOpenGit says "Open Git · {branch}"
 // in the language the app shows.
 //
-// Center column's tab bar: name of the button showing the session's git
-// branch, which opens the session's Git tab. Git is the tool's name, not
-// translated.
+// Center column's tab bar, and under Chat's message box: name of the button
+// showing the git branch, which opens the Git tab. Git is the tool's name,
+// not translated.
 func BranchOpenGit(branch string) string { return In(i18n.Locale()).BranchOpenGit(branch) }
 
 // BranchOpenGit says "Open Git · {branch}"
 // in the language of msgs.
 //
-// Center column's tab bar: name of the button showing the session's git
-// branch, which opens the session's Git tab. Git is the tool's name, not
-// translated.
+// Center column's tab bar, and under Chat's message box: name of the button
+// showing the git branch, which opens the Git tab. Git is the tool's name,
+// not translated.
 func (msgs Messages) BranchOpenGit(branch string) string {
 	return Catalog.Format(msgs.locale, "branchOpenGit", map[string]any{"branch": branch})
 }
@@ -9579,15 +9579,15 @@ func (msgs Messages) BranchOpenGit(branch string) string {
 // BranchOpenGitTip says "Open Git"
 // in the language the app shows.
 //
-// Center column's tab bar: tooltip of the button showing the session's git
-// branch.
+// Center column's tab bar, and under Chat's message box: tooltip of the
+// button showing the git branch.
 func BranchOpenGitTip() string { return In(i18n.Locale()).BranchOpenGitTip() }
 
 // BranchOpenGitTip says "Open Git"
 // in the language of msgs.
 //
-// Center column's tab bar: tooltip of the button showing the session's git
-// branch.
+// Center column's tab bar, and under Chat's message box: tooltip of the
+// button showing the git branch.
 func (msgs Messages) BranchOpenGitTip() string {
 	return Catalog.Format(msgs.locale, "branchOpenGitTip", nil)
 }
@@ -17358,38 +17358,22 @@ func (msgs Messages) ChatAttachDrop() string {
 	return Catalog.Format(msgs.locale, "chatAttachDrop", nil)
 }
 
-// ChatDir says "Working directory"
+// ChatDirOpen says "Browse files · {dir}"
 // in the language the app shows.
 //
-// Accessible name and tooltip title of the line under Chat's message box
-// showing the directory the agent works in, as its record says.
-func ChatDir() string { return In(i18n.Locale()).ChatDir() }
+// Accessible name and tooltip of the directory under Chat's message box,
+// the one the agent works in as its record says: the button opens the file
+// browser there in the right column.
+func ChatDirOpen(dir string) string { return In(i18n.Locale()).ChatDirOpen(dir) }
 
-// ChatDir says "Working directory"
+// ChatDirOpen says "Browse files · {dir}"
 // in the language of msgs.
 //
-// Accessible name and tooltip title of the line under Chat's message box
-// showing the directory the agent works in, as its record says.
-func (msgs Messages) ChatDir() string {
-	return Catalog.Format(msgs.locale, "chatDir", nil)
-}
-
-// ChatBranch says "Git branch"
-// in the language the app shows.
-//
-// Accessible name and tooltip title of the git branch shown under Chat's
-// message box, as the agent's record says. HEAD there means a detached
-// HEAD.
-func ChatBranch() string { return In(i18n.Locale()).ChatBranch() }
-
-// ChatBranch says "Git branch"
-// in the language of msgs.
-//
-// Accessible name and tooltip title of the git branch shown under Chat's
-// message box, as the agent's record says. HEAD there means a detached
-// HEAD.
-func (msgs Messages) ChatBranch() string {
-	return Catalog.Format(msgs.locale, "chatBranch", nil)
+// Accessible name and tooltip of the directory under Chat's message box,
+// the one the agent works in as its record says: the button opens the file
+// browser there in the right column.
+func (msgs Messages) ChatDirOpen(dir string) string {
+	return Catalog.Format(msgs.locale, "chatDirOpen", map[string]any{"dir": dir})
 }
 
 // ChatModel says "Model"

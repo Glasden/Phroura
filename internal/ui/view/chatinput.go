@@ -72,7 +72,7 @@ func chatDock(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(t.Space(1.5)).Children(func() {
 				if readOnly {
 					para(c, tx.ChatReadOnly(), t.Type.Small, t.Color.TextMuted).Padding(0, t.Space(3.5))
-					chatWhere(c, t, p)
+					chatWhere(c, t, m, s, p)
 					return
 				}
 				chatStatus(c, t, m, p, name)
@@ -126,7 +126,7 @@ func chatDock(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane
 						}
 					})
 				})
-				chatWhere(c, t, p)
+				chatWhere(c, t, m, s, p)
 			})
 		})
 	})
@@ -334,29 +334,61 @@ func chatStatus(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 
 // chatWhere builds the line under the box: where the agent works and the git branch
 // there, as its record says last. Both come from the agent, so they show made safe,
-// the directory's middle giving way to keep its end.
-func chatWhere(c *ui.Context, t *theme.Tokens, p *ChatPane) {
+// the directory's middle giving way to keep its end. Each is the way to the right
+// island's view of it: the directory to the file browser there, the branch to the Git
+// tab of the agent's directory, which is where the branch is, a worktree's maybe.
+// They open for this stack's session, which takes the focus first.
+func chatWhere(c *ui.Context, t *theme.Tokens, m *Model, s stackPane, p *ChatPane) {
 	if p.Dir == "" && p.Branch == "" {
 		return
 	}
 	tx := locales.In(c.Locale())
-	ui.Row(c.Key("chat-where")).Height(t.Height.Compact).AlignItems(ui.Center).Gap(t.Space(4)).
-		Padding(0, t.Space(1), 0, t.Space(3.5)).Children(func() {
+	open := func(act Action) {
+		m.later(func() {
+			m.FocusStack(s.id)
+			m.do(act)
+		})
+	}
+	// The buttons' own padding stands where the line's was: their words keep to the
+	// box's.
+	ui.Row(c.Key("chat-where")).Height(t.Height.Compact).AlignItems(ui.Center).Gap(t.Space(1)).
+		Padding(0, t.Space(1), 0, t.Space(2)).Children(func() {
 		if p.Dir != "" {
 			dir := tilde(p.Home, p.Dir)
-			ui.Row(c).Gap(t.Space(1.5)).AlignItems(ui.Center).Shrink(1).MinWidth(0).
-				Label(tx.ChatDir()).Tooltip(textsafe.MiddlePath(dir, 96)).Children(func() {
-				icon(c, icons.Folder, t.Icon.Small, t.Color.TextMuted).Shrink(0)
-				text(c, textsafe.MiddlePath(dir, chatDirMost), t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
-			})
+			full := tx.ChatDirOpen(textsafe.MiddlePath(dir, 96))
+			if chatWhereButton(c, t, "chat-dir", icons.Folder, textsafe.MiddlePath(dir, chatDirMost), full, full, true) {
+				open(Action{Kind: DoBrowseProject, Dir: p.Dir})
+			}
 		}
 		if p.Branch != "" {
-			ui.Row(c).Gap(t.Space(1.5)).AlignItems(ui.Center).Shrink(0).Label(tx.ChatBranch()).Children(func() {
-				icon(c, icons.GitBranch, t.Icon.Small, t.Color.TextMuted)
-				text(c, textsafe.Line(p.Branch, chatBranchMost), t.Type.Small, t.Color.TextMuted)
-			})
+			branch := textsafe.Line(p.Branch, chatBranchMost)
+			if chatWhereButton(c, t, "chat-branch", icons.GitBranch, branch, tx.BranchOpenGit(branch), tx.BranchOpenGitTip(), false) {
+				open(Action{Kind: DoOpenChanges, Dir: p.Dir})
+			}
 		}
 	})
+}
+
+// chatWhereButton is one of the line's two: quiet as the words they were until the
+// pointer comes, as the tab bar's branch. The directory's gives way.
+func chatWhereButton(c *ui.Context, t *theme.Tokens, key string, ic icons.Name, words, label, tip string, shrink bool) bool {
+	b := ui.ButtonBase(c.Key(key)).Height(t.Chip.Height).Padding(0, t.Space(1.5)).Gap(t.Space(1.5)).
+		AlignItems(ui.Center).Radius(t.Chip.Radius).Label(label).Tooltip(tip)
+	if shrink {
+		b.Shrink(1).MinWidth(0)
+	} else {
+		b.Shrink(0)
+	}
+	fg := t.Color.TextMuted
+	if b.Hovered() {
+		b.Background(t.Color.StateHover)
+		fg = t.Color.TextSecondary
+	}
+	b.Children(func() {
+		icon(c, ic, t.Icon.Small, fg).Shrink(0)
+		text(c, words, t.Type.Small, fg).Shrink(1).MinWidth(0)
+	})
+	return b.Clicked()
 }
 
 // chatSendWord says what stands in the way of sending.

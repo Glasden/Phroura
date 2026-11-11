@@ -1365,3 +1365,51 @@ func TestChatToLatestStaysOpaque(t *testing.T) {
 		t.Fatalf("hovered, the button is %v, want %v (the ground through it: %v)", got, want, through)
 	}
 }
+
+// TestChatWhereOpensTheRightIsland: the directory under the box opens the file browser
+// there, and the branch the Git tab of the agent's directory, a worktree's here, not the
+// session's: the tab bar's branch, the session's, stays as it was.
+func TestChatWhereOpensTheRightIsland(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, did := chatRun(t, func(m *Model) {
+		p := m.Chats[m.Shown]
+		p.Dir, p.Branch = "/home/u/atlas/.worktrees/paging", "feat/paging"
+	})
+	if err := tt.Click(tx.ChatDirOpen("~/atlas/.worktrees/paging")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a := lastAction(t, *did); a != (Action{Kind: DoBrowseProject, Dir: "/home/u/atlas/.worktrees/paging"}) {
+		t.Fatalf("directory: %+v", a)
+	}
+	if err := tt.Click(tx.BranchOpenGit("feat/paging")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a := lastAction(t, *did); a != (Action{Kind: DoOpenChanges, Dir: "/home/u/atlas/.worktrees/paging"}) {
+		t.Fatalf("branch: %+v", a)
+	}
+	if _, ok := tt.Find(tx.BranchOpenGit(m.Branch)); !ok {
+		t.Fatal("the tab bar's branch went")
+	}
+}
+
+// TestChatWhereFocusesItsStack: the line under a Chat beside the focused stack opens
+// what it names for its own session, which takes the focus first, the right island
+// with it.
+func TestChatWhereFocusesItsStack(t *testing.T) {
+	e := stacksWindow(t, 1600, 900, sideBySide("aa", "bb"), func(m *Model) {
+		m.Chats = map[string]*ChatPane{"bb": {Available: true, On: true, Agent: proto.AgentClaude, Phase: ChatLive,
+			Send: ChatSendReady, Dir: "/home/u/bb", Branch: "main", Home: "/home/u"}}
+	})
+	if e.m.Shown != "aa" {
+		t.Fatalf("shown %q", e.m.Shown)
+	}
+	if err := e.Click(e.tx.ChatDirOpen("~/bb")); err != nil {
+		t.Fatal(err)
+	}
+	e.Frame()
+	if e.m.Shown != "bb" || len(e.did) == 0 || e.did[len(e.did)-1] != (Action{Kind: DoBrowseProject, Dir: "/home/u/bb"}) {
+		t.Fatalf("shown %q, did %+v", e.m.Shown, e.did)
+	}
+}

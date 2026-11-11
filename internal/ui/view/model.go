@@ -1876,11 +1876,13 @@ const (
 	// for the shell, without Enter (§9.16).
 	DoInsertPath
 	// DoBrowseProject shows the file browser of Project, at Dir, in the
-	// shown session's right island (§9.13, §9.17).
+	// shown session's right island (§9.13, §9.17); Chat's directory sends
+	// only Dir.
 	DoBrowseProject
 	// The right island's "+" menu (§9.11.1): DoOpenPath opens Path, as the
 	// user typed it, from the shown session's project; DoOpenChanges its
-	// working tree's changes; DoOpenComplete lists the directory Path, the
+	// working tree's changes, or Dir's when set, as Chat's branch sends
+	// the agent's; DoOpenComplete lists the directory Path, the
 	// path typed up to its last slash, into Model.Complete; DoOpenPreview
 	// previews the URL Path, on the server's loopback, as PreviewURL made
 	// it.
