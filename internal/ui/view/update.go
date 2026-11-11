@@ -16,6 +16,9 @@ type UpdateState int
 const (
 	// UpdateOff: this build has no dev channel, and nothing shows.
 	UpdateOff UpdateState = iota
+	// UpdateBlocked: a build of the dev channel installed where it cannot
+	// replace itself; it never checks.
+	UpdateBlocked
 	// UpdateUnknown: not checked on this connection yet, or offline.
 	UpdateUnknown
 	UpdateChecking
@@ -90,6 +93,8 @@ func updateItem(c *ui.Context, t *theme.Tokens, m *Model) {
 	version := textsafe.Line(u.Version, 40)
 	var note string
 	switch u.State {
+	case UpdateBlocked:
+		note = tx.UpdateBlocked()
 	case UpdateUnknown:
 		note = tx.UpdateUnknown()
 		if online {
@@ -116,7 +121,7 @@ func updateItem(c *ui.Context, t *theme.Tokens, m *Model) {
 		switch {
 		case u.State == UpdateInstalling:
 			widget.Progress(c, 96, u.Progress)
-		case u.State == UpdateRestarting:
+		case u.State == UpdateRestarting || u.State == UpdateBlocked:
 		case u.State == UpdateAvailable || u.State == UpdateInstallFailed:
 			if widget.Button(c, widget.Primary, tx.UpdateInstall(), widget.Disabled(!u.installable(m))).Shrink(0).Clicked() {
 				m.do(Action{Kind: DoInstallUpdate})

@@ -1508,6 +1508,8 @@
   "@aboutProtocolNote": {"description": "Settings, About: note under the protocol's row."},
   "updateTitle": "Updates",
   "@updateTitle": {"description": "Settings, About: the dev channel's row (ADR-0036)."},
+  "updateBlocked": "This build can't replace itself where it's installed. Install it in %LOCALAPPDATA%\\Programs\\phroura to get updates.",
+  "@updateBlocked": {"description": "Settings, About: a dev channel build installed where it cannot update itself (the folder above it is not writable)."},
   "updateUnknown": "Checked once connected.",
   "@updateUnknown": {"description": "Settings, About: the dev channel while offline."},
   "updateNotChecked": "Not checked yet.",

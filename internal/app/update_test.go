@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"phroura/internal/fsx"
 	"phroura/internal/ui/view"
@@ -242,5 +243,22 @@ func TestNoUpdatesWithoutTheChannel(t *testing.T) {
 	h.frame()
 	if h.a.m.Update.State != view.UpdateOff {
 		t.Fatalf("state %v", h.a.m.Update.State)
+	}
+}
+
+func TestUpdatesBlockedWhereTheBuildCannotReplaceItself(t *testing.T) {
+	p := &fakePlatform{}
+	a := New(Options{Host: "it", Session: "ph-app-1", Platform: p, UpdatesBlocked: true})
+	t.Cleanup(func() { a.Shutdown(); a.Teardown(time.Second); p.drain() })
+	if a.m.Update.State != view.UpdateBlocked {
+		t.Fatalf("state %v", a.m.Update.State)
+	}
+	c := &connection{ctx: a.ctx, cancel: func() {}}
+	a.current = c
+	a.updateConnected(c)
+	a.do(view.Action{Kind: view.DoCheckUpdate})
+	p.drain()
+	if a.m.Update.State != view.UpdateBlocked {
+		t.Fatalf("state %v", a.m.Update.State)
 	}
 }

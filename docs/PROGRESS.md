@@ -33,7 +33,8 @@
 - **Codex 的 API 失败后左栏一直显示运行中**：只对不是派发出来的会话（子会话看折叠）。回合因 API 错误结束时 Codex 什么都不发，到下一个事件才恢复（protocol 附录 B）。要 serve 也读 rollout 末尾。
 - **更多 agent**（ADR-0009）：Claude Code、Codex、pi 已接上。按顺序再加 omp（复用 pi 的扩展模板）、opencode（先有 phroura 自己的会话索引，helper 读不了 SQLite）、agy（先写 ADR 放宽不变量 6）、dsh（一个进程多个对话）；Gemini 只识别，agy 落地时决定去留。
 - **首次启动的窗口可能超出屏幕**：默认 1440×900 不看工作区，在 1024×768 上实测标题栏被裁到屏幕外，小屏或高缩放下应该也一样（没测）。按工作区收窄默认尺寸算完。
-- **应用内自动更新**（ADR-0022）：换成 `mygo build -upload` 和 mygo 的更新器，要签名密钥、公开仓库或自备服务器、更新界面和新的 ADR。
+- **开发通道**（ADR-0036）：发布脚本、SFTP 来源、检查和安装的界面已实现，Linux 上用测试密钥跑通了 `scripts/publish-dev.sh`（构建加发布约 50 秒，归档 15 MB）。没在 Windows 上验证：`Install` 替换整个目录（`ghostty-vt.dll` 占用、权限位）、`App.Relaunch` 之后新进程等到 `instance.lock`、关窗设置为 `ask`/`tray` 时重启不被拦。装在上一级不可写的目录时更新器不可用，关于页写明要装到哪里。正式版要先生成真实密钥，手工换成发布脚本的构建、装到 `%LOCALAPPDATA%\Programs\phroura`。
+- **应用内自动更新**（ADR-0022）：发布版换成 `mygo build -upload` 和 mygo 的更新器，要签名密钥、公开仓库或自备服务器和新的 ADR；界面和重启复用开发通道（ADR-0036）。
 - **公开发布前**（ADR-0022）：补 README、LICENSE、第三方许可证（mygo、ghostty、字体、图标、移植自 Orca 的 Chat 噪声规则）；决定要不要代码签名，没有签名时 SmartScreen 会警告。
 
 ## 维护这份文件

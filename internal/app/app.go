@@ -147,7 +147,10 @@ type Options struct {
 	// started without one: browser control (ADR-0035) works only with it.
 	BrowserPort int
 	// Updates is the dev channel (ADR-0036); nil in builds without it.
-	Updates Updates
+	// UpdatesBlocked: a build of the channel that cannot replace itself
+	// where it is installed, which About says.
+	Updates        Updates
+	UpdatesBlocked bool
 	// Keys keeps the private keys unlocked with a passphrase, for the
 	// window's life: reconnecting and other hosts do not ask again.
 	Keys *sshx.KeyCache
@@ -358,8 +361,11 @@ func New(o Options) *App {
 	a.setupMemoryReady = !o.SetupMemoryPending
 	a.resetSetup(nil)
 	a.m.Host = view.Host{Alias: o.Host, State: view.ConnConnecting}
-	if o.Updates != nil {
+	switch {
+	case o.Updates != nil:
 		a.m.Update.State = view.UpdateUnknown
+	case o.UpdatesBlocked:
+		a.m.Update.State = view.UpdateBlocked
 	}
 	a.m.Do, a.m.Terminal = a.do, a.buildTerminal
 	a.m.ShowLinkToasts = a.showLinkToasts

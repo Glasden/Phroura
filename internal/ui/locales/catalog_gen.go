@@ -11532,6 +11532,22 @@ func (msgs Messages) UpdateTitle() string {
 	return Catalog.Format(msgs.locale, "updateTitle", nil)
 }
 
+// UpdateBlocked says "This build can't replace itself where it's installed. Install it in %LOCALAPPDATA%\\Programs\\phroura to get updates."
+// in the language the app shows.
+//
+// Settings, About: a dev channel build installed where it cannot update
+// itself (the folder above it is not writable).
+func UpdateBlocked() string { return In(i18n.Locale()).UpdateBlocked() }
+
+// UpdateBlocked says "This build can't replace itself where it's installed. Install it in %LOCALAPPDATA%\\Programs\\phroura to get updates."
+// in the language of msgs.
+//
+// Settings, About: a dev channel build installed where it cannot update
+// itself (the folder above it is not writable).
+func (msgs Messages) UpdateBlocked() string {
+	return Catalog.Format(msgs.locale, "updateBlocked", nil)
+}
+
 // UpdateUnknown says "Checked once connected."
 // in the language the app shows.
 //

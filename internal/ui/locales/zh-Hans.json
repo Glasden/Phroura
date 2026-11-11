@@ -745,6 +745,7 @@
   "aboutProtocol": "协议版本",
   "aboutProtocolNote": "终端和 helper 之间的协议。两者总是同一次构建的产物。",
   "updateTitle": "更新",
+  "updateBlocked": "装在了不能自我更新的位置。装到 %LOCALAPPDATA%\\Programs\\phroura 才能更新。",
   "updateUnknown": "连上服务器后检查。",
   "updateNotChecked": "还没有检查。",
   "updateChecking": "正在检查服务器…",

@@ -20,18 +20,19 @@ import (
 type devUpdates struct{}
 
 // newDevUpdates is the dev channel of builds of scripts/publish-dev.sh that
-// can replace themselves where they are; nil otherwise.
-func newDevUpdates() app.Updates {
+// can replace themselves where they are; nil otherwise, and blocked for a
+// build of the channel that cannot.
+func newDevUpdates() (updates app.Updates, blocked bool) {
 	if version.Channel != "dev" {
-		return nil
+		return nil, false
 	}
 	if !mygo.Updater.Enabled() {
 		// mygo makes the new build next to the install directory: its
 		// parent must be writable, as %LOCALAPPDATA%\Programs is.
 		log.Print("dev channel: this build cannot update itself where it is installed")
-		return nil
+		return nil, true
 	}
-	return devUpdates{}
+	return devUpdates{}, false
 }
 
 func (devUpdates) Check(ctx context.Context, files *fsx.Client) (app.UpdateCheck, error) {
