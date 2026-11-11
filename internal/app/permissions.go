@@ -96,6 +96,9 @@ func (a *App) presentRequest(c *connection, r chana.PendingRequest) {
 			if model.Pick != nil {
 				target = model.Pick.Why
 			}
+			if model.Handoff != nil {
+				target = model.Handoff.Why
+			}
 			if model.Copy != nil {
 				// The label, never the text (DESIGN §9.6).
 				target = model.Copy.Label
@@ -149,6 +152,9 @@ func permissionSubject(r chana.PendingRequest) view.Request {
 	}
 	if r.Method == proto.MethodClipboardWrite {
 		return copySubject(r)
+	}
+	if isBrowserMethod(r.Method) {
+		return browserSubject(r)
 	}
 	if r.Method == proto.MethodFileDownload {
 		var p proto.FileDownloadParams
@@ -254,8 +260,10 @@ func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user boo
 		outcome = view.OutcomeExpired
 	case "connection_lost":
 		outcome = view.OutcomeDisconnected
-	case "spawn_off", "preset_gone", "method_disabled":
+	case "spawn_off", "preset_gone", "method_disabled", "browser_off":
 		outcome = view.OutcomeSettingsOff
+	case "tab_closed":
+		outcome = view.OutcomeCancelled
 	}
 	// Archive a copy: the pending card may contain a query, fragment or userinfo.
 	if model.Confirm != nil && (model.Confirm.Method == view.ConfirmPreview || model.Confirm.Method == view.ConfirmScreenshot) {
@@ -285,6 +293,10 @@ func (a *App) resolveCard(id string, c *connection, r chana.Resolution, user boo
 		// invariant 3).
 		a.m.Activity = append(a.m.Activity, view.Activity{Time: now, Session: model.Session, Kind: view.ActClipboard,
 			Title: model.Copy.Label, Count: model.Copy.Count, Outcome: outcome, Error: r.Reason})
+	} else if model.Handoff != nil {
+		// The page's host, not its address, nor the agent's words.
+		a.m.Activity = append(a.m.Activity, view.Activity{Time: now, Session: model.Session, Kind: view.ActHandoff,
+			Title: model.Handoff.Host, Outcome: outcome, Error: r.Reason})
 	} else {
 		a.m.Activity = append(a.m.Activity, view.Activity{Time: now, Session: model.Session, Kind: view.ActDecided,
 			Request: model.Confirm, Allowed: r.Reason == "", Outcome: outcome, Decided: now, Error: r.Reason})
@@ -322,6 +334,8 @@ func expiredCard(model view.Request) *view.Request {
 		card.Pick = &view.Pick{Why: model.Pick.Why}
 	case model.Copy != nil:
 		card.Copy = &view.Copy{Label: model.Copy.Label, Count: model.Copy.Count}
+	case model.Handoff != nil:
+		card.Handoff = &view.Handoff{Why: model.Handoff.Why, Host: model.Handoff.Host}
 	}
 	return card
 }

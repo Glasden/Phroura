@@ -112,6 +112,10 @@ func main() {
 		} else if store.Writable() {
 			settingsFile = settingsDisplayPath(settingsPath, os.Getenv("APPDATA"))
 		}
+		if err == nil && store.Snapshot().Preview.BrowserControl.V {
+			o.BrowserPort = useDebuggingPort()
+			log.Printf("browser control: debugging port ready=%v", o.BrowserPort != 0)
+		}
 	}
 	a := app.NewShell(app.ShellOptions{App: o, Host: o.Host, StatePath: statePath, Settings: settings, SettingsFile: settingsFile})
 	mygo.App.WhenReady(func() {

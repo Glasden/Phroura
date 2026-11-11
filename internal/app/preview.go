@@ -49,6 +49,8 @@ type previewTab struct {
 	agentSeq    uint64
 	agentID     string
 	agentOrigin string
+	// browser makes it an agent's web tab (protocol §5.7).
+	browser *browserTab
 }
 
 func (tab *previewTab) release(a *App) {
@@ -61,6 +63,7 @@ func (tab *previewTab) release(a *App) {
 	if tab.load != nil {
 		a.finishLoad(tab.load, previewResult{err: context.Canceled})
 	}
+	a.releaseBrowser(tab)
 	tab.page.Destroy()
 }
 
@@ -303,6 +306,9 @@ func (a *App) loaded(tab *previewTab, failedURL string, err error) {
 	}
 	load := tab.load
 	a.pageState(tab)
+	if tab.browser != nil {
+		a.syncBrowserTab(tab)
+	}
 	if load == nil || load.finished {
 		return
 	}

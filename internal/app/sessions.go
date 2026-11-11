@@ -221,12 +221,18 @@ type sessionRoutes struct {
 	socket   string                       // the tmux server's socket, "" when unknown
 	panes    map[string]string            // pane ID → session name
 	infos    map[string]proto.SessionInfo // session name → what hello says of it
+	// ids is each verified session's identity (§5.3): its tmux ID and
+	// creation time, which a rename keeps.
+	ids map[string]sessionIdentity
 }
+
+// sessionIdentity is a tmux session's identity on its server (§5.3).
+type sessionIdentity struct{ ID, Created string }
 
 // newRoutes makes the routes of snap, tabs giving the tab of each mounted
 // session and visible the members shown across all stacks.
 func newRoutes(snap proto.TmuxSnapshot, tabs map[string]string, visible ...string) *sessionRoutes {
-	r := &sessionRoutes{socket: snap.Socket, panes: map[string]string{}, infos: map[string]proto.SessionInfo{}, verified: map[string]bool{}}
+	r := &sessionRoutes{socket: snap.Socket, panes: map[string]string{}, infos: map[string]proto.SessionInfo{}, verified: map[string]bool{}, ids: map[string]sessionIdentity{}}
 	info := func(name string) proto.SessionInfo {
 		i := proto.SessionInfo{Name: name}
 		if id, ok := tabs[name]; ok {
@@ -237,6 +243,9 @@ func newRoutes(snap proto.TmuxSnapshot, tabs map[string]string, visible ...strin
 	for _, s := range snap.Sessions {
 		r.verified[s.Name] = s.ID != ""
 		r.infos[s.Name] = info(s.Name)
+		if s.ID != "" && s.Created != "" {
+			r.ids[s.Name] = sessionIdentity{s.ID, s.Created}
+		}
 		for _, w := range s.Windows {
 			for _, p := range w.Panes {
 				r.panes[p.ID] = s.Name
@@ -257,7 +266,7 @@ func (r *sessionRoutes) samePermissionRoutes(other *sessionRoutes) bool {
 	if r == nil || other == nil {
 		return r == other
 	}
-	if r.socket != other.socket || !maps.Equal(r.panes, other.panes) || !maps.Equal(r.verified, other.verified) {
+	if r.socket != other.socket || !maps.Equal(r.panes, other.panes) || !maps.Equal(r.verified, other.verified) || !maps.Equal(r.ids, other.ids) {
 		return false
 	}
 	for name, verified := range r.verified {

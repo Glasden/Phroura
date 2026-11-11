@@ -29,6 +29,8 @@ func fixPermissions() []Permission {
 		{Method: "notify"},
 		{Method: "agent.spawn", ConfirmCase: true, Level: LevelConfirm, Default: LevelConfirm},
 		{Method: "agent.presets"},
+		{Method: "browser.attach", AlwaysConfirm: true, Level: LevelConfirm, Default: LevelConfirm},
+		{Method: "browser.handoff", Input: true},
 	}
 	p[6].Level = LevelConfirm
 	p[10].Level = LevelDisabled

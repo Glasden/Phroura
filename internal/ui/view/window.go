@@ -44,6 +44,7 @@ func Window(c *ui.Context, m *Model) {
 	ui.Column(c).Fill().Background(t.Color.Base).HandleInput(m.zoomGesture(ZoomUI)).Children(func() {
 		titleBar(c, t, m)
 		captureMount(c, t, m)
+		browserMounts(c, t, m)
 		// Opaque: a page mounted for a screenshot lies under it.
 		ui.Row(c.Key(m.Page)).Grow(1).Shrink(1).MinHeight(0).AlignItems(ui.Stretch).Background(t.Color.Base).Children(func() {
 			if m.Page == PageSettings {

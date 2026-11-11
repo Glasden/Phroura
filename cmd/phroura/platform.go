@@ -133,6 +133,17 @@ func (p *page) OnTitle(fn func(title string)) {
 	p.wv.Page().OnPageTitleUpdated(func(e *mygo.TitleEvent) { fn(e.Title) })
 }
 
+// OnNavigate gives fn the page's navigations LoadURL did not start. With
+// it registered, mygo no longer cancels an untrusted page's cross-origin
+// navigations itself (S19): fn decides them all.
+func (p *page) OnNavigate(fn func(url string) bool) {
+	p.wv.Page().OnWillNavigate(func(e *mygo.NavigateEvent) {
+		if !fn(e.URL) {
+			e.PreventDefault()
+		}
+	})
+}
+
 // View shows the web view in slot, filling it.
 func (p *page) View(c *ui.Context, slot ui.Element) {
 	slot.Column().Children(func() {

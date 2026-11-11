@@ -62,6 +62,37 @@ func captureMount(c *ui.Context, t *theme.Tokens, m *Model) {
 	})
 }
 
+// browserMounts lays out the agent-driven web tabs that do not show
+// (Model.Mounts) where captureMount lays out a capture, each in a row of no
+// height under the last, so that they overlap there under the panes. Laid
+// out, their pages are visible to the page itself, take the agent's clicks
+// and paint for its screenshots; unbuilt, a click reaches nothing (S19).
+// The rows' container is there in every frame, as captureMount's row.
+func browserMounts(c *ui.Context, t *theme.Tokens, m *Model) {
+	clear(m.mounted)
+	box := ui.Column(c.Key("mounts")).Height(0).Shrink(0)
+	if len(m.Mounts) == 0 {
+		return
+	}
+	if m.mounted == nil {
+		m.mounted = map[string]bool{}
+	}
+	w, h := m.captureSize(c, t)
+	box.Children(func() {
+		for _, mt := range m.Mounts {
+			if mt.Page == nil || m.captured == mt.Tab || m.previewShows(mt.Tab) {
+				continue
+			}
+			m.mounted[mt.Tab] = true
+			ui.Row(c.Key(mt.Tab)).Height(0).Justify(ui.End).AlignItems(ui.Start).Children(func() {
+				slot := ui.Box(c.Key("mount-page")).Width(w).Height(h).Shrink(0).
+					Margin(captureBorders+t.Height.TabBar+36, t.Layout.Gap+captureBorders+theme.Space(2.5), 0, 0)
+				mt.Page(c, slot)
+			})
+		}
+	})
+}
+
 // captureBorders is what borders put between a right island's edge and its
 // page, on each side: the island's 1 px (theme.Elevation.Island) and the
 // page's 1 px (right.go).

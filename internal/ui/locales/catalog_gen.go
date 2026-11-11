@@ -19555,3 +19555,395 @@ func GitJobDismiss() string { return In(i18n.Locale()).GitJobDismiss() }
 func (msgs Messages) GitJobDismiss() string {
 	return Catalog.Format(msgs.locale, "gitJobDismiss", nil)
 }
+
+// ConfirmBrowserAttach says "Let the agent use web tabs"
+// in the language the app shows.
+//
+// Request card title for browser.attach: the session's agent asks to drive
+// web tabs in the right pane with agent-browser.
+func ConfirmBrowserAttach() string { return In(i18n.Locale()).ConfirmBrowserAttach() }
+
+// ConfirmBrowserAttach says "Let the agent use web tabs"
+// in the language of msgs.
+//
+// Request card title for browser.attach: the session's agent asks to drive
+// web tabs in the right pane with agent-browser.
+func (msgs Messages) ConfirmBrowserAttach() string {
+	return Catalog.Format(msgs.locale, "confirmBrowserAttach", nil)
+}
+
+// ConfirmBrowserAttachNote says "Its tabs open in this session's right pane and share sign-ins with your previews: on a site you are signed in to ther…"
+// in the language the app shows.
+//
+// browser.attach card: what allowing means. The agent's tabs and the user's
+// previews share one browser profile, so cookies and sign-ins.
+func ConfirmBrowserAttachNote() string { return In(i18n.Locale()).ConfirmBrowserAttachNote() }
+
+// ConfirmBrowserAttachNote says "Its tabs open in this session's right pane and share sign-ins with your previews: on a site you are signed in to ther…"
+// in the language of msgs.
+//
+// browser.attach card: what allowing means. The agent's tabs and the user's
+// previews share one browser profile, so cookies and sign-ins.
+func (msgs Messages) ConfirmBrowserAttachNote() string {
+	return Catalog.Format(msgs.locale, "confirmBrowserAttachNote", nil)
+}
+
+// CardGrantBrowser says "For every site, until the session ends"
+// in the language the app shows.
+//
+// browser.attach card: under Always allow in this session, what it covers:
+// all the session's browsing, not one site.
+func CardGrantBrowser() string { return In(i18n.Locale()).CardGrantBrowser() }
+
+// CardGrantBrowser says "For every site, until the session ends"
+// in the language of msgs.
+//
+// browser.attach card: under Always allow in this session, what it covers:
+// all the session's browsing, not one site.
+func (msgs Messages) CardGrantBrowser() string {
+	return Catalog.Format(msgs.locale, "cardGrantBrowser", nil)
+}
+
+// ConfirmBrowserHost says "Open a local network address"
+// in the language the app shows.
+//
+// Request card title when an agent's web tab first goes to a host on the
+// user's local network. The host follows.
+func ConfirmBrowserHost() string { return In(i18n.Locale()).ConfirmBrowserHost() }
+
+// ConfirmBrowserHost says "Open a local network address"
+// in the language of msgs.
+//
+// Request card title when an agent's web tab first goes to a host on the
+// user's local network. The host follows.
+func (msgs Messages) ConfirmBrowserHost() string {
+	return Catalog.Format(msgs.locale, "confirmBrowserHost", nil)
+}
+
+// ConfirmBrowserHostNote says "The server cannot reach this address by itself: it is on your network, such as your router, a NAS or another device. …"
+// in the language the app shows.
+//
+// Local network host card: why it asks. Private ranges and names like
+// nas.local are reachable from the user's computer only.
+func ConfirmBrowserHostNote() string { return In(i18n.Locale()).ConfirmBrowserHostNote() }
+
+// ConfirmBrowserHostNote says "The server cannot reach this address by itself: it is on your network, such as your router, a NAS or another device. …"
+// in the language of msgs.
+//
+// Local network host card: why it asks. Private ranges and names like
+// nas.local are reachable from the user's computer only.
+func (msgs Messages) ConfirmBrowserHostNote() string {
+	return Catalog.Format(msgs.locale, "confirmBrowserHostNote", nil)
+}
+
+// CardHandoffTitle says "The agent hands you a web tab"
+// in the language the app shows.
+//
+// Handoff card title (browser.handoff): the agent asks the user to take
+// over its tab, as to sign in or solve a captcha.
+func CardHandoffTitle() string { return In(i18n.Locale()).CardHandoffTitle() }
+
+// CardHandoffTitle says "The agent hands you a web tab"
+// in the language of msgs.
+//
+// Handoff card title (browser.handoff): the agent asks the user to take
+// over its tab, as to sign in or solve a captcha.
+func (msgs Messages) CardHandoffTitle() string {
+	return Catalog.Format(msgs.locale, "cardHandoffTitle", nil)
+}
+
+// CardHandoffPage says "Page"
+// in the language the app shows.
+//
+// Handoff card: label of the row naming the tab's site.
+func CardHandoffPage() string { return In(i18n.Locale()).CardHandoffPage() }
+
+// CardHandoffPage says "Page"
+// in the language of msgs.
+//
+// Handoff card: label of the row naming the tab's site.
+func (msgs Messages) CardHandoffPage() string {
+	return Catalog.Format(msgs.locale, "cardHandoffPage", nil)
+}
+
+// CardHandoffBlank says "A blank page"
+// in the language the app shows.
+//
+// Handoff card: the tab's page when it has no site yet.
+func CardHandoffBlank() string { return In(i18n.Locale()).CardHandoffBlank() }
+
+// CardHandoffBlank says "A blank page"
+// in the language of msgs.
+//
+// Handoff card: the tab's page when it has no site yet.
+func (msgs Messages) CardHandoffBlank() string {
+	return Catalog.Format(msgs.locale, "cardHandoffBlank", nil)
+}
+
+// CardHandoffTake says "Take over"
+// in the language the app shows.
+//
+// Button on the handoff card and over an agent's web tab: the user drives
+// the tab, and the agent's commands to it wait.
+func CardHandoffTake() string { return In(i18n.Locale()).CardHandoffTake() }
+
+// CardHandoffTake says "Take over"
+// in the language of msgs.
+//
+// Button on the handoff card and over an agent's web tab: the user drives
+// the tab, and the agent's commands to it wait.
+func (msgs Messages) CardHandoffTake() string {
+	return Catalog.Format(msgs.locale, "cardHandoffTake", nil)
+}
+
+// CardHandoffBack says "Hand back"
+// in the language the app shows.
+//
+// Button on the handoff card once the user took the tab: the agent drives
+// it again.
+func CardHandoffBack() string { return In(i18n.Locale()).CardHandoffBack() }
+
+// CardHandoffBack says "Hand back"
+// in the language of msgs.
+//
+// Button on the handoff card once the user took the tab: the agent drives
+// it again.
+func (msgs Messages) CardHandoffBack() string {
+	return Catalog.Format(msgs.locale, "cardHandoffBack", nil)
+}
+
+// CardHandoffTaken says "The tab is yours. Hand it back when you are done."
+// in the language the app shows.
+//
+// Handoff card once the user took the tab over.
+func CardHandoffTaken() string { return In(i18n.Locale()).CardHandoffTaken() }
+
+// CardHandoffTaken says "The tab is yours. Hand it back when you are done."
+// in the language of msgs.
+//
+// Handoff card once the user took the tab over.
+func (msgs Messages) CardHandoffTaken() string {
+	return Catalog.Format(msgs.locale, "cardHandoffTaken", nil)
+}
+
+// CardHandoffNote says "Once you hand it back, the agent reads the page and everything on it, signed in as you."
+// in the language the app shows.
+//
+// Handoff card: what handing back means.
+func CardHandoffNote() string { return In(i18n.Locale()).CardHandoffNote() }
+
+// CardHandoffNote says "Once you hand it back, the agent reads the page and everything on it, signed in as you."
+// in the language of msgs.
+//
+// Handoff card: what handing back means.
+func (msgs Messages) CardHandoffNote() string {
+	return Catalog.Format(msgs.locale, "cardHandoffNote", nil)
+}
+
+// BrowserAgentDriving says "The agent is using this tab"
+// in the language the app shows.
+//
+// Over an agent's web tab while the agent drives it: a layer keeps the
+// pointer off the page.
+func BrowserAgentDriving() string { return In(i18n.Locale()).BrowserAgentDriving() }
+
+// BrowserAgentDriving says "The agent is using this tab"
+// in the language of msgs.
+//
+// Over an agent's web tab while the agent drives it: a layer keeps the
+// pointer off the page.
+func (msgs Messages) BrowserAgentDriving() string {
+	return Catalog.Format(msgs.locale, "browserAgentDriving", nil)
+}
+
+// BrowserHandBack says "Hand back to the agent"
+// in the language the app shows.
+//
+// Web tab toolbar, while the user drives an agent's tab: the agent drives
+// it again.
+func BrowserHandBack() string { return In(i18n.Locale()).BrowserHandBack() }
+
+// BrowserHandBack says "Hand back to the agent"
+// in the language of msgs.
+//
+// Web tab toolbar, while the user drives an agent's tab: the agent drives
+// it again.
+func (msgs Messages) BrowserHandBack() string {
+	return Catalog.Format(msgs.locale, "browserHandBack", nil)
+}
+
+// BrowserTabYours says "You have this tab"
+// in the language the app shows.
+//
+// Web tab toolbar, while the user drives an agent's tab: the agent's
+// commands to it wait.
+func BrowserTabYours() string { return In(i18n.Locale()).BrowserTabYours() }
+
+// BrowserTabYours says "You have this tab"
+// in the language of msgs.
+//
+// Web tab toolbar, while the user drives an agent's tab: the agent's
+// commands to it wait.
+func (msgs Messages) BrowserTabYours() string {
+	return Catalog.Format(msgs.locale, "browserTabYours", nil)
+}
+
+// ActivityHandoff says "Handed a web tab to you and got it back"
+// in the language the app shows.
+//
+// Activity stream: browser.handoff ended with the user handing the tab
+// back.
+func ActivityHandoff() string { return In(i18n.Locale()).ActivityHandoff() }
+
+// ActivityHandoff says "Handed a web tab to you and got it back"
+// in the language of msgs.
+//
+// Activity stream: browser.handoff ended with the user handing the tab
+// back.
+func (msgs Messages) ActivityHandoff() string {
+	return Catalog.Format(msgs.locale, "activityHandoff", nil)
+}
+
+// ActivityHandoffAction says "Web tab handoff"
+// in the language the app shows.
+//
+// Activity stream: what browser.handoff asked, before how it ended
+// (ignored, expired…).
+func ActivityHandoffAction() string { return In(i18n.Locale()).ActivityHandoffAction() }
+
+// ActivityHandoffAction says "Web tab handoff"
+// in the language of msgs.
+//
+// Activity stream: what browser.handoff asked, before how it ended
+// (ignored, expired…).
+func (msgs Messages) ActivityHandoffAction() string {
+	return Catalog.Format(msgs.locale, "activityHandoffAction", nil)
+}
+
+// ActivityHandoffIgnored says "Ignored · Web tab handoff"
+// in the language the app shows.
+//
+// Activity stream: the user ignored a handoff card.
+func ActivityHandoffIgnored() string { return In(i18n.Locale()).ActivityHandoffIgnored() }
+
+// ActivityHandoffIgnored says "Ignored · Web tab handoff"
+// in the language of msgs.
+//
+// Activity stream: the user ignored a handoff card.
+func (msgs Messages) ActivityHandoffIgnored() string {
+	return Catalog.Format(msgs.locale, "activityHandoffIgnored", nil)
+}
+
+// SettingsPermBrowser says "Web tabs"
+// in the language the app shows.
+//
+// Settings, Agent permissions: group of methods for browser control.
+func SettingsPermBrowser() string { return In(i18n.Locale()).SettingsPermBrowser() }
+
+// SettingsPermBrowser says "Web tabs"
+// in the language of msgs.
+//
+// Settings, Agent permissions: group of methods for browser control.
+func (msgs Messages) SettingsPermBrowser() string {
+	return Catalog.Format(msgs.locale, "settingsPermBrowser", nil)
+}
+
+// SettingsPermBrowserAttach says "Use web tabs in the right pane with agent-browser"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what browser.attach does.
+func SettingsPermBrowserAttach() string { return In(i18n.Locale()).SettingsPermBrowserAttach() }
+
+// SettingsPermBrowserAttach says "Use web tabs in the right pane with agent-browser"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what browser.attach does.
+func (msgs Messages) SettingsPermBrowserAttach() string {
+	return Catalog.Format(msgs.locale, "settingsPermBrowserAttach", nil)
+}
+
+// SettingsPermBrowserHandoff says "Hand you a web tab, as to sign in"
+// in the language the app shows.
+//
+// Settings, Agent permissions: what browser.handoff does.
+func SettingsPermBrowserHandoff() string { return In(i18n.Locale()).SettingsPermBrowserHandoff() }
+
+// SettingsPermBrowserHandoff says "Hand you a web tab, as to sign in"
+// in the language of msgs.
+//
+// Settings, Agent permissions: what browser.handoff does.
+func (msgs Messages) SettingsPermBrowserHandoff() string {
+	return Catalog.Format(msgs.locale, "settingsPermBrowserHandoff", nil)
+}
+
+// SettingsBrowserControl says "Browser control"
+// in the language the app shows.
+//
+// Settings, Agent permissions: heading of the browser control switch.
+func SettingsBrowserControl() string { return In(i18n.Locale()).SettingsBrowserControl() }
+
+// SettingsBrowserControl says "Browser control"
+// in the language of msgs.
+//
+// Settings, Agent permissions: heading of the browser control switch.
+func (msgs Messages) SettingsBrowserControl() string {
+	return Catalog.Format(msgs.locale, "settingsBrowserControl", nil)
+}
+
+// SettingsBrowserControlSwitch says "Let agents use web tabs"
+// in the language the app shows.
+//
+// Settings, Agent permissions: the browser control switch, off by default.
+func SettingsBrowserControlSwitch() string { return In(i18n.Locale()).SettingsBrowserControlSwitch() }
+
+// SettingsBrowserControlSwitch says "Let agents use web tabs"
+// in the language of msgs.
+//
+// Settings, Agent permissions: the browser control switch, off by default.
+func (msgs Messages) SettingsBrowserControlSwitch() string {
+	return Catalog.Format(msgs.locale, "settingsBrowserControlSwitch", nil)
+}
+
+// SettingsBrowserControlNote says "With agent-browser on the server, agents open and use web tabs in the right pane through phroura browser, each sessio…"
+// in the language the app shows.
+//
+// Settings, Agent permissions: under the browser control switch.
+func SettingsBrowserControlNote() string { return In(i18n.Locale()).SettingsBrowserControlNote() }
+
+// SettingsBrowserControlNote says "With agent-browser on the server, agents open and use web tabs in the right pane through phroura browser, each sessio…"
+// in the language of msgs.
+//
+// Settings, Agent permissions: under the browser control switch.
+func (msgs Messages) SettingsBrowserControlNote() string {
+	return Catalog.Format(msgs.locale, "settingsBrowserControlNote", nil)
+}
+
+// SettingsBrowserControlRestart says "Restart Phroura for this to take effect."
+// in the language the app shows.
+//
+// Settings, Agent permissions: the browser control switch was turned on,
+// but the web views started without it.
+func SettingsBrowserControlRestart() string { return In(i18n.Locale()).SettingsBrowserControlRestart() }
+
+// SettingsBrowserControlRestart says "Restart Phroura for this to take effect."
+// in the language of msgs.
+//
+// Settings, Agent permissions: the browser control switch was turned on,
+// but the web views started without it.
+func (msgs Messages) SettingsBrowserControlRestart() string {
+	return Catalog.Format(msgs.locale, "settingsBrowserControlRestart", nil)
+}
+
+// SettingsPermBrowserAttachNote says "Its tabs share your previews' sign-ins, so it always asks."
+// in the language the app shows.
+//
+// Settings, Agent permissions: why browser.attach cannot be Automatic.
+func SettingsPermBrowserAttachNote() string { return In(i18n.Locale()).SettingsPermBrowserAttachNote() }
+
+// SettingsPermBrowserAttachNote says "Its tabs share your previews' sign-ins, so it always asks."
+// in the language of msgs.
+//
+// Settings, Agent permissions: why browser.attach cannot be Automatic.
+func (msgs Messages) SettingsPermBrowserAttachNote() string {
+	return Catalog.Format(msgs.locale, "settingsPermBrowserAttachNote", nil)
+}

@@ -270,6 +270,10 @@ func (a *App) applyTmux(s proto.TmuxSnapshot) {
 	}
 	a.tmux = &s
 	a.spawnState.Update(s)
+	// A session gone takes its browser endpoint along (§5.5).
+	if c := a.current; c != nil && c.browser != nil {
+		c.browser.retain(s)
+	}
 	a.mu.Lock()
 	a.tmuxStale = false
 	a.mu.Unlock()

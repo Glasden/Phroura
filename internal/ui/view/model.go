@@ -244,10 +244,16 @@ type Model struct {
 	RightFocused, RightHovered bool
 	// Capture is the preview a screenshot is capturing, nil when none.
 	Capture *Capture
+	// Mounts are the agent-driven web tabs that do not show: Window lays
+	// them out where no one sees them, under what shows, for the agent's
+	// clicks and screenshots to reach them (S19).
+	Mounts []Mount
 	// captured is the tab whose page captureMount mounted this frame, and
 	// pageSlot the size a preview's page last showed at.
 	captured string
 	pageSlot ui.Rect
+	// mounted are the tabs whose pages browserMounts laid out this frame.
+	mounted map[string]bool
 
 	// Activity is the agents' activity log (protocol §5.6 rule 4), oldest
 	// first, and Pending their requests waiting for the user, in the order
@@ -713,6 +719,22 @@ type Preview struct {
 	CanBack, CanForward bool
 	// Page builds the web view into slot.
 	Page func(c *ui.Context, slot ui.Element)
+	// Browser is set for an agent's web tab.
+	Browser *BrowserTab
+}
+
+// BrowserTab makes a preview an agent's web tab (protocol §5.7, ADR-0035).
+type BrowserTab struct {
+	// Live: its session's endpoint stands, so its agent may drive it.
+	// User: the user drives it; else the agent does, and a layer over the
+	// page keeps the user's pointer off it, with the button to take over.
+	Live, User bool
+}
+
+// Mount is a page Window lays out where no one sees it.
+type Mount struct {
+	Tab  string                               // its tab
+	Page func(c *ui.Context, slot ui.Element) // its Preview.Page
 }
 
 // PreviewState is how a preview's page is loading (§9.11.2).
@@ -1119,6 +1141,7 @@ const (
 	ActTunnelClose                     // tunnel.close: Detail the remote host and port, Count the local port
 	ActDecided                         // a request decided: Request, Allowed, Decided
 	ActSpawn                           // agent.spawn: Detail the children started, Count of them, Failed those that did not
+	ActHandoff                         // browser.handoff closed: Title the tab's host, Outcome how
 )
 
 // Activity is one entry of the activity log.
@@ -1163,6 +1186,7 @@ const (
 	ReqSecret                     // §9.4
 	ReqPick                       // §9.5
 	ReqCopy                       // §9.5, the copy card
+	ReqHandoff                    // browser.handoff: the agent hands a web tab to the user
 )
 
 // Request is a request of an agent waiting for the user.
@@ -1186,6 +1210,17 @@ type Request struct {
 	Secret  *Secret
 	Pick    *Pick
 	Copy    *Copy
+	Handoff *Handoff
+}
+
+// Handoff is browser.handoff's card (protocol §5.5): the agent asks the
+// user to take over its web tab, as to sign in, and to hand it back.
+type Handoff struct {
+	// Why is the agent's reason, as it came; Host the tab's page's host,
+	// "" for a blank page.
+	Why, Host string
+	// Taken: the user drives the tab, so the card offers to hand it back.
+	Taken bool
 }
 
 // ConfirmMethod is the method a confirmation asks for (§9.3).
@@ -1209,6 +1244,12 @@ const (
 	ConfirmTunnelList
 	// agent.spawn (§9.3, ADR-0016): Spawn lists its children, Target is empty.
 	ConfirmSpawn
+	// browser.attach (ADR-0035): the session's agent asks to drive web
+	// tabs, which share the user's sign-ins. Target is empty.
+	ConfirmBrowserAttach
+	// An agent's web tab going to a host on the user's local network for
+	// the first time (protocol §5.7): Target is the host.
+	ConfirmBrowserHost
 )
 
 // Confirm is a confirmation's subject.
@@ -1424,6 +1465,10 @@ type Settings struct {
 	// the file browser as a tree (§9.11.5), DiffTree the changed files
 	// (§9.8); off, one folder at a time and a flat list.
 	AutoBrowse, AutoChanges, PreviewWrap, AutoZoomImage, BrowseTree, DiffTree bool
+	// BrowserControl lets agents drive web tabs (ADR-0035), as saved;
+	// BrowserControlRunning is whether it works in this process, as it
+	// takes effect on a restart.
+	BrowserControl, BrowserControlRunning bool
 	// AutoReconnect, MaxRetry (the longest wait between retries, in
 	// seconds, 5–300) and GiveUp (an index of GiveUps) are ADR-0005's.
 	AutoReconnect bool
@@ -1762,6 +1807,11 @@ const (
 	DoPreviewBack
 	DoPreviewForward
 	DoPreviewOpenBrowser // open Tab's URL in the system's browser
+	// DoBrowserTakeOver gives the agent's web tab Tab to the user, or the
+	// tab of the handoff card Request, which it then shows (protocol §5.7);
+	// DoBrowserHandBack gives it back to the agent.
+	DoBrowserTakeOver
+	DoBrowserHandBack
 	// DoOpenUnowned moves the unassigned Tab into the shown session's
 	// tabs and shows it; DoClearUnowned closes it, or all of them for "".
 	// The view has already taken it out of Unowned.

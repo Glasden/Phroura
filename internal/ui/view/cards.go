@@ -94,6 +94,8 @@ func requestCard(c *ui.Context, t *theme.Tokens, m *Model, r *Request, place car
 			pickBody(c, t, m, r, a)
 		case ReqCopy:
 			copyBody(c, t, m, r, a)
+		case ReqHandoff:
+			handoffBody(c, t, m, r, a)
 		}
 	})
 }
@@ -162,6 +164,9 @@ func cardHead(c *ui.Context, t *theme.Tokens, m *Model, r *Request, place cardPl
 			case r.Kind == ReqCopy:
 				icon(c, icons.ClipboardCopy, t.Icon.Small, t.Card.Title)
 				title(tx.CardCopyTitle(), t.Card.Title)
+			case r.Kind == ReqHandoff:
+				icon(c, icons.MousePointerClick, t.Icon.Small, t.Card.Title)
+				title(tx.CardHandoffTitle(), t.Card.Title)
 			default:
 				dot(c, 7, t.Color.AccentDot)
 				title(tx.CardConfirmTitle(), t.Card.Title)
@@ -259,6 +264,10 @@ func confirmAction(tx locales.Messages, m ConfirmMethod) string {
 		return tx.ConfirmTunnelList()
 	case ConfirmSpawn:
 		return tx.ConfirmSpawn()
+	case ConfirmBrowserAttach:
+		return tx.ConfirmBrowserAttach()
+	case ConfirmBrowserHost:
+		return tx.ConfirmBrowserHost()
 	}
 	return tx.ConfirmTunnel()
 }
@@ -303,6 +312,9 @@ func target(c *ui.Context, t *theme.Tokens, q *Confirm, style theme.TextStyle, c
 	if isURL(q.Method) {
 		urlText(c, t, q.Target, style, col)
 		return
+	}
+	if q.Method == ConfirmBrowserAttach {
+		return // the session's whole browsing: no target
 	}
 	if isQuote(q.Method) || q.Method == ConfirmSpawn {
 		text(c, targetText(locales.In(c.Locale()), q), style, col).Shrink(1).MinWidth(0)
@@ -384,6 +396,11 @@ func confirmBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 		notice(c, t, icons.TriangleAlert, t.Color.Warning, tx.ConfirmDownloadOpenNote())
 	case ConfirmExecutable:
 		notice(c, t, icons.ShieldAlert, t.Color.Danger, tx.ConfirmExecutableNote())
+	case ConfirmBrowserAttach:
+		// What allowing gives away: the user's sign-ins (ADR-0035).
+		notice(c, t, icons.ShieldAlert, t.Color.Warning, tx.ConfirmBrowserAttachNote())
+	case ConfirmBrowserHost:
+		para(c, tx.ConfirmBrowserHostNote(), t.Type.Small, t.Color.TextSecondary)
 	}
 	ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Start).Padding(theme.Space(.5), 0, 0, 0).Children(func() {
 		if widget.Button(c, widget.Primary, tx.CardAllow(), a.opt()).Clicked() {
@@ -397,8 +414,11 @@ func confirmBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 					m.decide(c, Action{Kind: DoAllowAlways, Request: r.ID})
 				}
 				grant := tx.CardGrant(textsafe.Line(q.Grant, 48))
-				if q.Method == ConfirmDownload {
+				switch q.Method {
+				case ConfirmDownload:
 					grant = tx.CardGrantDir(textsafe.MiddlePath(q.Grant, 40))
+				case ConfirmBrowserAttach:
+					grant = tx.CardGrantBrowser()
 				}
 				text(c, grant, t.Type.Caption, t.Color.TextMuted).Padding(0, theme.Space(1)).MinWidth(0)
 			})
@@ -524,8 +544,52 @@ func expiredBody(c *ui.Context, t *theme.Tokens, r *Request) {
 		subject(tx.ActivityCopyAction(), quoted(r.Copy.Label, 64))
 	case r.Copy != nil:
 		subject(tx.ActivityCopyAction(), func() {})
+	case r.Handoff != nil:
+		subject(tx.ActivityHandoffAction(), quoted(r.Handoff.Why, 80))
 	}
 	para(c, tx.CardExpiredNote(), t.Type.Small, t.Color.TextMuted)
+}
+
+// handoffBody is a handoff card's content (protocol §5.5 browser.handoff):
+// the agent's reason, as untrusted text, the tab's site, and Take over,
+// which shows the tab and gives it to the user; then Hand back, which
+// gives it to the agent and answers the agent. Handing back gives the
+// agent the page as the user left it, signed in: the card says so.
+func handoffBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
+	tx := locales.In(c.Locale())
+	h := r.Handoff
+	if h == nil {
+		return
+	}
+	why(c, t, r, h.Why, true, a)
+	ui.Column(c).Radius(t.Radius.Md).Background(t.Card.Params).Padding(theme.Space(1.75), theme.Space(2.5)).Children(func() {
+		param(c, t, tx.CardHandoffPage(), func() {
+			if h.Host == "" {
+				text(c, tx.CardHandoffBlank(), t.Type.Small, t.Color.TextSecondary)
+				return
+			}
+			mono(c, t, textsafe.Line(h.Host, 80), t.Type.Small, t.Color.Text)
+		})
+	})
+	if h.Taken {
+		notice(c, t, icons.MousePointerClick, t.Color.Info, tx.CardHandoffTaken())
+	}
+	para(c, tx.CardHandoffNote(), t.Type.Small, t.Color.TextSecondary)
+	ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Padding(theme.Space(.5), 0, 0, 0).Children(func() {
+		if h.Taken {
+			if widget.Button(c, widget.Primary, tx.CardHandoffBack(), a.opt()).Clicked() {
+				m.do(Action{Kind: DoBrowserHandBack, Request: r.ID})
+			}
+			return
+		}
+		if widget.Button(c, widget.Primary, tx.CardHandoffTake(), a.opt()).Clicked() {
+			m.do(Action{Kind: DoBrowserTakeOver, Request: r.ID})
+		}
+		grow(c)
+		if widget.Button(c, widget.Ghost, tx.CardIgnore(), a.opt()).Clicked() {
+			m.decide(c, Action{Kind: DoDeny, Request: r.ID})
+		}
+	})
 }
 
 // secretBody is a private input card's content (§9.4).

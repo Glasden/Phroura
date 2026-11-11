@@ -71,6 +71,8 @@ type connection struct {
 	serveClosing     bool       // UI thread
 	serveGeneration  uint64     // UI thread; invalidates callbacks from a replaced serve
 	chatQueue        *chatQueue // UI thread; Chat's calls, on the serve that is ready
+	// browser is browser control on this connection (ADR-0035).
+	browser *connBrowser
 }
 
 // restoreFallback is how long tabs wait for the helper's check before they
@@ -85,6 +87,9 @@ func (c *connection) close() {
 		}
 		c.closeChannel()
 		c.closeServe()
+		if c.browser != nil {
+			c.browser.close()
+		}
 		if c.tunnels != nil {
 			c.tunnels.Close()
 		}
@@ -340,6 +345,7 @@ func connProblem(err error, connected bool) view.ConnProblem {
 func (a *App) onConnected(client *ssh.Client, _ bool) {
 	ctx, cancel := context.WithCancel(a.ctx)
 	c := &connection{client: client, tunnels: tunnel.New(client, a.o.Logf), ctx: ctx, cancel: cancel}
+	c.browser = newConnBrowser(a, c)
 	c.files = fsx.New(client, fsx.Options{Logf: a.o.Logf})
 	a.mu.Lock()
 	if a.stopping {
@@ -491,6 +497,7 @@ func (a *App) channelOptions(c *connection) chana.Options {
 		Policy: &a.permissions, Spawner: connectionSpawner{a, c}, SpawnState: &a.spawnState,
 		FileOpener: connectionFiles{a, c}, DiffOpener: connectionFiles{a, c}, Downloader: connectionFiles{a, c},
 		Notifier: connectionDisplay{a, c}, Copies: true, AgentTunnels: connectionTunnels{a, c}, Picks: true, Shots: connectionShots{a, c},
+		Browser:   c.browser,
 		OnRequest: func(r chana.PendingRequest) { a.presentRequest(c, r) },
 		Previewer: connectionPreviewer{a, c.ctx}, Tunnels: c.tunnels, Session: func(o proto.Origin) *proto.SessionInfo {
 			if c.ctx.Err() != nil || !c.routesReady.Load() {

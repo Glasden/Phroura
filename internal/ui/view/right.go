@@ -361,6 +361,13 @@ func preview(c *ui.Context, t *theme.Tokens, m *Model, id string, p *Preview) {
 				})
 			}
 		})
+		if b := p.Browser; b != nil && b.Live && b.User {
+			// The user drives the agent's tab: its commands wait for this.
+			if widget.Button(c, widget.Secondary, tx.BrowserHandBack(), widget.Compact()).Shrink(0).
+				Tooltip(tx.BrowserTabYours()).Clicked() {
+				act(DoBrowserHandBack)
+			}
+		}
 		if widget.IconButton(c, icons.ExternalLink, tx.PreviewOpenBrowser()).Clicked() {
 			act(DoPreviewOpenBrowser)
 		}
@@ -379,21 +386,27 @@ func preview(c *ui.Context, t *theme.Tokens, m *Model, id string, p *Preview) {
 		return
 	}
 	const border = 1
-	page := ui.Box(c.Key("page")).Grow(1).Shrink(1).MinHeight(0).Margin(0, theme.Space(2.5), theme.Space(2.5), theme.Space(2.5)).
-		Radius(t.Radius.Md).Clip().Border(border, t.Color.Hairline)
-	// The island is built while hidden: a page a screenshot mounted
-	// elsewhere is not built twice.
-	if p.Page != nil && m.captured != id {
-		p.Page(c, page)
-		if m.Capture != nil && m.Capture.Tab == id && m.Capture.Page != nil {
-			m.Capture.Frames++
+	// What lies over the page lies in its frame, placed against the page.
+	frame := ui.Column(c.Key("page-frame")).Grow(1).Shrink(1).MinHeight(0).Margin(0, theme.Space(2.5), theme.Space(2.5), theme.Space(2.5))
+	frame.Children(func() {
+		page := ui.Box(c.Key("page")).Grow(1).Shrink(1).MinHeight(0).Radius(t.Radius.Md).Clip().Border(border, t.Color.Hairline)
+		// The island is built while hidden: a page a screenshot mounted
+		// elsewhere is not built twice.
+		if p.Page != nil && m.captured != id && !m.mounted[id] {
+			p.Page(c, page)
+			if m.Capture != nil && m.Capture.Tab == id && m.Capture.Page != nil {
+				m.Capture.Frames++
+			}
+			if !m.Panes.RightHidden {
+				// The page inside the border, as a capture mounts it bare.
+				m.pageSlot = page.Bounds()
+				m.pageSlot.W, m.pageSlot.H = m.pageSlot.W-2*border, m.pageSlot.H-2*border
+			}
 		}
-		if !m.Panes.RightHidden {
-			// The page inside the border, as a capture mounts it bare.
-			m.pageSlot = page.Bounds()
-			m.pageSlot.W, m.pageSlot.H = m.pageSlot.W-2*border, m.pageSlot.H-2*border
+		if b := p.Browser; b != nil && b.Live && !b.User {
+			browserShield(c, t, m, id)
 		}
-	}
+	})
 	if p.State == PreviewSlow {
 		// Over the page's top, painted after the web view (§9.11.2).
 		ui.Row(c.Key("slow")).Absolute().Top(36 + theme.Space(2)).Left(0).Right(0).Justify(ui.Center).PassThrough().
@@ -405,6 +418,33 @@ func preview(c *ui.Context, t *theme.Tokens, m *Model, id string, p *Preview) {
 				})
 			})
 	}
+}
+
+// browserShield lies over an agent's web tab while the agent drives it
+// (protocol §5.7): it takes the user's pointer off the page, which still
+// shows the agent's work, and offers to take over. CDP's input goes to the
+// page under it all the same (S19). Painted after the web view, as the
+// slow load's note.
+func browserShield(c *ui.Context, t *theme.Tokens, m *Model, id string) {
+	tx := locales.In(c.Locale())
+	shield := ui.Box(c.Key("agent-shield")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(t.Radius.Md).
+		Background(t.Color.StateHover)
+	_ = shield.Pressed() // the press is the shield's, not the page's
+	ui.Row(c.Key("agent-driving")).Absolute().Left(0).Right(0).Bottom(theme.Space(4)).Justify(ui.Center).PassThrough().
+		Children(func() {
+			pill := ui.Row(c).Height(t.Height.Control+theme.Space(2)).Padding(0, theme.Space(1.5), 0, theme.Space(3)).Gap(theme.Space(2.5)).
+				AlignItems(ui.Center).Radius(t.Radius.Pill).Background(t.Color.Overlay).Border(1, t.Color.Hairline)
+			for _, s := range t.Card.Elevation.Shadows {
+				pill = pill.Shadow(s.X, s.Y, s.Blur, s.Spread, s.Color)
+			}
+			pill.Children(func() {
+				icon(c, icons.Bot, t.Icon.Small, t.Color.TextSecondary)
+				text(c, tx.BrowserAgentDriving(), t.Type.Small, t.Color.Text).Shrink(1).MinWidth(0)
+				if widget.Button(c, widget.Secondary, tx.CardHandoffTake(), widget.Compact()).Shrink(0).Clicked() {
+					m.do(Action{Kind: DoBrowserTakeOver, Tab: id})
+				}
+			})
+		})
 }
 
 // sameOrigin reports whether URLs a and b have the same scheme and host.

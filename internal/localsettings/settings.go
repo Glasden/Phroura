@@ -47,7 +47,11 @@ type Terminal struct {
 }
 
 // Preview is the right pane's file viewer, images and changes (DESIGN §9.11.3, §9.11.4, §9.11.8).
-type Preview struct{ AutoBrowse, AutoChanges, Wrap, AutoZoomImage, BrowseTree, DiffTree Value[bool] }
+// BrowserControl is letting agents drive web tabs (ADR-0035); absent is off.
+type Preview struct {
+	AutoBrowse, AutoChanges, Wrap, AutoZoomImage, BrowseTree, DiffTree Value[bool]
+	BrowserControl                                                     Value[bool]
+}
 
 type General struct {
 	ConnectLastHost, AutoCollapseRight, AutoReconnect Value[bool]
@@ -263,7 +267,7 @@ func (s *Store) decode() {
 	terminal := obj(s.original["terminal"])
 	s.current.Terminal = Terminal{Cursor: read(terminal, "cursor", oneOf("block", "bar", "underline")), HoverHints: read[bool](terminal, "hoverHints", nil)}
 	preview := obj(s.original["preview"])
-	s.current.Preview = Preview{read[bool](preview, "autoBrowse", nil), read[bool](preview, "autoChanges", nil), read[bool](preview, "wrap", nil), read[bool](preview, "autoZoomImage", nil), read[bool](preview, "browseTree", nil), read[bool](preview, "diffTree", nil)}
+	s.current.Preview = Preview{read[bool](preview, "autoBrowse", nil), read[bool](preview, "autoChanges", nil), read[bool](preview, "wrap", nil), read[bool](preview, "autoZoomImage", nil), read[bool](preview, "browseTree", nil), read[bool](preview, "diffTree", nil), read[bool](preview, "browserControl", nil)}
 	s.current.Agents = map[string]Agent{}
 	for k, raw := range obj(s.original["agents"]) {
 		a := obj(raw)
@@ -470,6 +474,7 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	put(preview, "autoZoomImage", v.Preview.AutoZoomImage)
 	put(preview, "browseTree", v.Preview.BrowseTree)
 	put(preview, "diffTree", v.Preview.DiffTree)
+	put(preview, "browserControl", v.Preview.BrowserControl)
 	putObject(fields, "preview", preview)
 	agents := obj(fields["agents"])
 	for k, agent := range v.Agents {

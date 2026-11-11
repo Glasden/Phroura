@@ -20,6 +20,7 @@ var permissionGroups = []struct {
 	{locales.Messages.SettingsPermTunnels, []string{"tunnel.open", "tunnel.list", "tunnel.close"}},
 	{locales.Messages.SettingsPermTransfer, []string{"secret.request", "file.pick", "file.download", "clipboard.write"}},
 	{locales.Messages.SettingsPermStatus, []string{"notify", "session.status"}},
+	{locales.Messages.SettingsPermBrowser, []string{"browser.attach", "browser.handoff"}},
 }
 
 // permissionSettings is the Agent permissions group (§11.2): a level for
@@ -51,6 +52,7 @@ func permissionSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 				}
 			})
 		})
+		browserControlSettings(c, t, s)
 		ui.Column(c).Gap(theme.Space(3)).Children(func() {
 			sectionTitle(c, t, tx.SettingsGrants(), tx.SettingsGrantsScope(), nil)
 			para(c, tx.SettingsGrantsNote(), t.Type.Small, t.Color.TextMuted)
@@ -68,6 +70,24 @@ func permissionSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 				}
 			})
 		})
+	})
+}
+
+// browserControlSettings is browser control's switch (ADR-0035, protocol
+// §5.3): off by default, and on only after a restart, as WebView2 takes
+// its debugging port as it starts.
+func browserControlSettings(c *ui.Context, t *theme.Tokens, s *Settings) {
+	tx := locales.In(c.Locale())
+	ui.Column(c).Gap(theme.Space(3)).Children(func() {
+		sectionTitle(c, t, tx.SettingsBrowserControl(), tx.SettingsEveryServer(), nil)
+		settingsList(c, t, func() {
+			settingsItem(c, t, true, tx.SettingsBrowserControlSwitch(), tx.SettingsBrowserControlNote(), func() {
+				widget.Switch(c, &s.BrowserControl, "").Label(tx.SettingsBrowserControlSwitch())
+			})
+		})
+		if s.BrowserControl && !s.BrowserControlRunning {
+			notice(c, t, icons.RotateCw, t.Color.Info, tx.SettingsBrowserControlRestart())
+		}
 	})
 }
 
@@ -136,6 +156,10 @@ func methodPurpose(tx locales.Messages, method string) string {
 		return tx.SettingsPermNotify()
 	case "session.status":
 		return tx.SettingsPermStatusReport()
+	case "browser.attach":
+		return tx.SettingsPermBrowserAttach()
+	case "browser.handoff":
+		return tx.SettingsPermBrowserHandoff()
 	}
 	return ""
 }
@@ -146,6 +170,8 @@ func methodCaveat(tx locales.Messages, p *Permission) string {
 	switch {
 	case p.Input:
 		return tx.SettingsPermInputNote()
+	case p.Method == "browser.attach":
+		return tx.SettingsPermBrowserAttachNote()
 	case p.AlwaysConfirm:
 		return tx.SettingsPermAlwaysConfirm()
 	case p.Method == "preview.screenshot":

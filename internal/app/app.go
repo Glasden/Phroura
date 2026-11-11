@@ -108,6 +108,11 @@ type Page interface {
 	// OnTitle gives fn the title the page gives itself as it changes,
 	// untrusted, on the UI thread.
 	OnTitle(fn func(title string))
+	// OnNavigate gives fn every navigation of the page LoadURL did not
+	// start, whoever started it (a click, a form, a redirect, a script,
+	// CDP), on the UI thread, before it happens; false cancels it. fn must
+	// not block. Only agent browser tabs set it (protocol §5.7).
+	OnNavigate(fn func(url string) bool)
 	View(c *ui.Context, slot ui.Element)
 	// Capture returns a PNG of the page as it shows and the width in DIPs
 	// its web view showed at. It runs off the UI thread and may block
@@ -138,6 +143,9 @@ type Options struct {
 	NewTerminal func(o terminal.Options) (*terminal.Terminal, error)
 	RunDir      string
 	TmuxSocket  string
+	// BrowserPort is WebView2's DevTools port on loopback, 0 when it was
+	// started without one: browser control (ADR-0035) works only with it.
+	BrowserPort int
 	// Keys keeps the private keys unlocked with a passphrase, for the
 	// window's life: reconnecting and other hosts do not ask again.
 	Keys *sshx.KeyCache
@@ -181,6 +189,7 @@ type App struct {
 	spawnNoSignal                map[string]bool
 	appliedSpawnAgents           []view.Agent
 	permissions                  chana.Policy
+	browserOn                    atomic.Bool // the browser control setting, for channel A's goroutines
 	permissionCards              map[string]*permissionCard
 	iconLit                      bool // what SetIconLit last showed
 	o                            Options
@@ -759,6 +768,8 @@ func (a *App) do(action view.Action) {
 		}
 	case view.DoPickFiles:
 		a.pickFiles(action.Request)
+	case view.DoBrowserTakeOver, view.DoBrowserHandBack:
+		a.browserAction(action)
 	case view.DoCopy:
 		a.copyRequest(action.Request)
 	case view.DoRetryConnection:

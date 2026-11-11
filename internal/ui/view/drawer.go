@@ -560,6 +560,8 @@ func activityIcon(t *theme.Tokens, a Activity) (icons.Name, ui.Color) {
 		return icons.KeyRound, t.Color.TextMuted
 	case ActClipboard:
 		return icons.ClipboardCopy, t.Color.TextMuted
+	case ActHandoff:
+		return icons.MousePointerClick, t.Color.TextMuted
 	case ActPick:
 		return icons.Upload, t.Color.TextMuted
 	case ActShot:
@@ -599,7 +601,7 @@ func userDecided(a Activity) bool {
 // It reads as a confirmation's outcome does, not as values saved (§3.2
 // rule 6), files uploaded or text copied.
 func unansweredInput(a Activity) bool {
-	return (a.Kind == ActSecret || a.Kind == ActPick || a.Kind == ActClipboard) && a.Outcome != OutcomeUnspecified && a.Outcome != OutcomeAllowed
+	return (a.Kind == ActSecret || a.Kind == ActPick || a.Kind == ActClipboard || a.Kind == ActHandoff) && a.Outcome != OutcomeUnspecified && a.Outcome != OutcomeAllowed
 }
 
 // outcomeTitle says how a request closed, for its action as words.
@@ -654,6 +656,14 @@ func activityTitle(tx locales.Messages, a Activity) string {
 			return outcomeTitle(tx, a.Outcome, tx.ActivityCopyAction())
 		}
 		return tx.ActivityClipboard(a.Count)
+	case ActHandoff:
+		switch {
+		case a.Outcome == OutcomeDenied:
+			return tx.ActivityHandoffIgnored()
+		case unansweredInput(a):
+			return outcomeTitle(tx, a.Outcome, tx.ActivityHandoffAction())
+		}
+		return tx.ActivityHandoff()
 	case ActShot:
 		if a.Error != "" {
 			return tx.ActivityShotFailed(errorText(tx, a.Error))
@@ -759,6 +769,10 @@ func activityDetail(c *ui.Context, t *theme.Tokens, a Activity) {
 		})
 	case ActClipboard:
 		muted(tx.SessionQuote(textsafe.Line(a.Title, 64)))
+	case ActHandoff:
+		if a.Title != "" {
+			mono(c, t, textsafe.Line(a.Title, 80), t.Type.Caption, t.Color.TextMuted).Shrink(1).MinWidth(0)
+		}
 	case ActPick:
 		if a.Count == 0 {
 			muted(tx.SessionQuote(textsafe.Line(a.Detail, 64)))
@@ -796,6 +810,8 @@ func requestLine(tx locales.Messages, r *Request) (head, summary string) {
 			return tx.CardCopyTitle(), tx.SessionQuote(label)
 		}
 		return tx.CardCopyTitle(), tx.CardCopyChars(r.Copy.Count)
+	case r.Kind == ReqHandoff && r.Handoff != nil:
+		return tx.CardHandoffTitle(), tx.SessionQuote(textsafe.Line(r.Handoff.Why, 64))
 	case r.Confirm != nil:
 		return tx.CardConfirmTitle(), confirmTitle(tx, r.Confirm) + " " + targetText(tx, r.Confirm)
 	}
