@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/netip"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -95,9 +94,10 @@ type BrowserNavigateResult struct {
 }
 
 // BrowserSessionName is the agent-browser session of a tmux session, from
-// its identity (§5.3): a rename or a reconnection keeps it.
-func BrowserSessionName(socket, sessionID string, created int64) string {
-	h := sha256.Sum256([]byte(socket + "\x00" + sessionID + "\x00" + strconv.FormatInt(created, 10)))
+// its identity (§5.3), created as the snapshot prints it: a rename or a
+// reconnection keeps it.
+func BrowserSessionName(socket, sessionID, created string) string {
+	h := sha256.Sum256([]byte(socket + "\x00" + sessionID + "\x00" + created))
 	return "phroura-" + hex.EncodeToString(h[:8])
 }
 

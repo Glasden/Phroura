@@ -65,17 +65,17 @@ func TestBrowserValidate(t *testing.T) {
 }
 
 func TestBrowserSessionName(t *testing.T) {
-	a := BrowserSessionName("/tmp/tmux-1000/default", "$3", 1762828800)
+	a := BrowserSessionName("/tmp/tmux-1000/default", "$3", "2025-11-11T02:40:00Z")
 	if !regexp.MustCompile(`^phroura-[0-9a-f]{16}$`).MatchString(a) {
 		t.Fatal(a)
 	}
-	if a != BrowserSessionName("/tmp/tmux-1000/default", "$3", 1762828800) {
+	if a != BrowserSessionName("/tmp/tmux-1000/default", "$3", "2025-11-11T02:40:00Z") {
 		t.Fatal("not stable")
 	}
 	for _, b := range []string{
-		BrowserSessionName("/tmp/tmux-1000/other", "$3", 1762828800),
-		BrowserSessionName("/tmp/tmux-1000/default", "$4", 1762828800),
-		BrowserSessionName("/tmp/tmux-1000/default", "$3", 1762828801),
+		BrowserSessionName("/tmp/tmux-1000/other", "$3", "2025-11-11T02:40:00Z"),
+		BrowserSessionName("/tmp/tmux-1000/default", "$4", "2025-11-11T02:40:00Z"),
+		BrowserSessionName("/tmp/tmux-1000/default", "$3", "2025-11-11T02:40:01Z"),
 	} {
 		if a == b {
 			t.Fatal("identity fields do not all count")
