@@ -16,7 +16,7 @@ func TestChatModelsProtocolVectors(t *testing.T) {
 	if !ok {
 		t.Fatal("missing section")
 	}
-	section, _, _ = strings.Cut(section, "## 7.")
+	section, _, _ = strings.Cut(section, "### 6.17 ")
 	var params, result bool
 	for line := range strings.Lines(section) {
 		line = strings.TrimSpace(line)

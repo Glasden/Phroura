@@ -46,7 +46,7 @@ var ChannelBMethods = []string{
 	MethodTmuxRename, MethodTmuxSearch, MethodPathResolve, MethodSessionsList, MethodGitChanges, MethodGitFileVersions, MethodGitWorktrees, MethodGitIgnored, MethodGitLog, MethodGitRefs, MethodGitRun, MethodGitCancel,
 	MethodFSWatch, MethodFSUnwatch, MethodSecretStore, MethodSecretDelete, MethodSecretList,
 	MethodAgentCheckCwd, MethodAgentLaunch,
-	MethodChatSubscribe, MethodChatUnsubscribe, MethodChatHistory, MethodChatPrompt, MethodChatReady, MethodChatModels,
+	MethodChatSubscribe, MethodChatUnsubscribe, MethodChatHistory, MethodChatPrompt, MethodChatReady, MethodChatModels, MethodChatImage,
 }
 
 // The serve command line (§6.1, §7.1): ServeCommand ServeStdio, and

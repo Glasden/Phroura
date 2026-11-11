@@ -970,6 +970,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `chat.prompt` | 读会话的屏幕，定位 agent 的提示框，并带回 agent 自己记的状态（§6.14，ADR-0023、0034） | — |
 | `chat.ready` | Chat 发送和中断前确认窗格的前台是这个 agent、不在模式里、agent 自己记的状态允许（§6.15，ADR-0023、0034） | — |
 | `chat.models` | 读取当前 Codex 配置目录的可选模型和思考等级（§6.16） | — |
+| `chat.image` | 取 Chat 里一条工具结果带的图片，分块（§6.17，ADR-0039） | — |
 
 ### 6.4 `ports.subscribe`
 
@@ -1763,6 +1764,9 @@ serve 依次做：
 {"offset": 43000, "kind": "toolResult", "toolId": "toolu_02", "text": "File created", "added": 1, "removed": 0, "patch": "@@ -0,0 +1,1 @@\n+package app"}
 {"offset": 44000, "kind": "toolUse", "toolId": "exec-00000000-0000-4000-a000-000000000001", "tool": "exec_command", "summary": "go test ./...", "text": "go test ./...", "command": true}
 {"offset": 44000, "index": 1, "kind": "toolResult", "toolId": "exec-00000000-0000-4000-a000-000000000001", "text": "ok demo\n"}
+{"offset": 45100, "kind": "toolResult", "toolId": "toolu_03", "text": "[image]", "images": 1}
+{"offset": 46000, "kind": "toolUse", "toolId": "exec-00000000-0000-4000-a000-000000000002:0", "tool": "apply_patch", "summary": "/home/u/proj/src/app.go", "text": "/home/u/proj/src/app.go", "nested": true}
+{"offset": 46000, "index": 1, "kind": "toolResult", "toolId": "exec-00000000-0000-4000-a000-000000000002:0", "added": 1, "removed": 1, "patch": "@@ -1,1 +1,1 @@\n-package main\n+package app"}
 {"offset": 47800, "index": 1, "kind": "notice", "notice": "interrupted"}
 ```
 
@@ -1772,10 +1776,10 @@ serve 依次做：
 | `text` | agent 的正文，可以渲染 Markdown | `text`；`fromThinking`：记录里是思考块，适配器判断它是正文（ADR-0023）。内容是改写过的，界面不声称是模型的原话 |
 | `thinking` | 思考 | `text`；`durationMs` |
 | `toolUse` | 工具调用 | `toolId`、`tool`；`summary`：一行摘要，可以空；`text`：输入，纯文本，Bash 只放命令；可选的 `title` 取任意工具 `input.description` 的非空字符串，和 `summary` 一样取第一个非空行、折叠空白，最多 200 个 rune，空或不是字符串时省略；可选的 `bytes` 只给 Write，是 `input.content` 字符串截断前的字节数，空内容为 0，没有字符串内容时省略 |
-| `toolResult` | 工具结果，按 `toolId` 和调用配对 | `toolId`；`text`：输出，可以空；`error`；可选的 `added`、`removed` 和 `patch` 只在用户记录恰好一个 `tool_result` 块时取顶层 `toolUseResult`，多个或无法确认数量时都省略；没有对象或没有数组 `structuredPatch` 时都省略。`added`、`removed` 总是一起给，统计所有 hunk 的 `lines` 字符串里以 `+`、`-` 开头的行；空数组且 `type` 为 `create` 时，按字符串 `content` 的 `\n` 分行（结尾换行不多算，空内容为 0），`added` 为行数、`removed` 为 0，没有字符串内容时都省略。`patch` 是统一差异正文，无 `---`/`+++` 文件头：每个 hunk 为 `@@ -oldStart,oldLines +newStart,newLines @@`，后接原样的 `lines`，用 `\n` 连接；新建文件是 `@@ -0,0 +1,N @@`，每行内容前加 `+`。hunk 字段缺失或类型不对时省略 `patch`，行数按能数的数；正文超过 64 KiB 时省略 `patch`，只保留行数；`patch` 总是完整的，和 `truncated` 无关 |
+| `toolResult` | 工具结果，按 `toolId` 和调用配对 | `toolId`；`text`：输出，可以空；`error`；可选的 `images` 是结果里能用 `chat.image`（§6.17）取的图片的个数，图片本身不传，为 0 时省略（ADR-0039）：Claude 数 `tool_result.content` 数组里 `type` 为 `image`、`source.type` 为 `base64` 的块（`text` 里照旧写 `[image]`），Codex 数 `*_output` 的 `output` 数组里 `type` 为 `input_image`、`image_url` 以 `data:` 开头的元素；可选的 `added`、`removed` 和 `patch` 只在用户记录恰好一个 `tool_result` 块时取顶层 `toolUseResult`，多个或无法确认数量时都省略；没有对象或没有数组 `structuredPatch` 时都省略。`added`、`removed` 总是一起给，统计所有 hunk 的 `lines` 字符串里以 `+`、`-` 开头的行；空数组且 `type` 为 `create` 时，按字符串 `content` 的 `\n` 分行（结尾换行不多算，空内容为 0），`added` 为行数、`removed` 为 0，没有字符串内容时都省略。`patch` 是统一差异正文，无 `---`/`+++` 文件头：每个 hunk 为 `@@ -oldStart,oldLines +newStart,newLines @@`，后接原样的 `lines`，用 `\n` 连接；新建文件是 `@@ -0,0 +1,N @@`，每行内容前加 `+`。hunk 字段缺失或类型不对时省略 `patch`，行数按能数的数；正文超过 64 KiB 时省略 `patch`，只保留行数；`patch` 总是完整的，和 `truncated` 无关 |
 | `notice` | 提示 | `notice`：`interrupted`（用户中断）、`apiError`、`compacted`（上下文被压缩）、`command`（本地命令的输出）、`task`（后台任务的通知）、`turnEnd`（回合结束，带 `durationMs`）、`info`、`skipped`（这一行太大，没有解析）；`text` 可选 |
 
-`toolUse` 的可选布尔字段 `command` 表示 Codex 实际执行的命令，`text` 是命令正文，配对结果的 `text` 是命令输出。可选布尔字段 `script` 标记分页记录中只引用命令或终端轮询的外层程序化工具脚本，以及等待这类运行时的 `wait`。
+`toolUse` 的可选布尔字段 `command` 表示 Codex 实际执行的命令，`text` 是命令正文，配对结果的 `text` 是命令输出。可选布尔字段 `nested` 表示 Codex 程序化工具脚本里实际执行的一次改文件或看图（`FileChange`、`ImageView`，见下文的来源）。可选布尔字段 `script` 标记分页记录中只引用命令、终端轮询、改文件和看图的外层程序化工具脚本，以及等待这类运行时的 `wait`。
 
 共有字段：`offset` 是产生这一条的记录行在文件里的字节位置；`index` 是同一行产生多条时的序号，从 0 开始，为 0 时省略，`offset` 和 `index` 合起来是这一条的身份；`at` 取自记录行，可选；`truncated` 表示 `text` 被截断，或者这一记录行后面的条目被丢掉了。新增 `kind`、`notice` 和字段不升版本，终端跳过不认识的。所有文字都来自 agent 和它读到的内容，是不可信文本。
 
@@ -1786,7 +1790,9 @@ serve 依次做：
 - `event_msg` 中的 `item_completed.item`：`UserMessage` 给用户输入（文字及图片个数），`AgentMessage` 给正文（含中途说明），`Reasoning` 给可显示的 `summary_text`。`UserMessage.content` 的 `local_image` 和 `image` 各算一张图。文字中的 `[Image #N]` 只有在 `text_elements` 的字节范围、占位内容和实际文字都对应时才去掉，最多去掉图片个数个。占位后的一个空格在开头或已有分隔空白时也去掉。旧会话分别用 `user_message`、`agent_message`、`agent_reasoning`。`response_item` 的消息和思考不传，避免重复显示，也避开注入给模型的上下文。
 - 直接工具取 `response_item` 的 `function_call`、`custom_tool_call` 和对应的 `*_output`，用 `call_id` 配对。`exec_command` 的输入和摘要取 `cmd`，其他调用取 `arguments` 或 `input`。同一直接工具的 `item_completed` 不再产生一组调用和结果。工具输出只取文字部分，命令退出码保留在原输出中。
 - Codex 0.167.0 的程序化工具调用由 `custom_tool_call` 的 `exec` 承载。分页记录的 `item_completed.item` 中，`CommandExecution` 的 `id` 形如 `exec-<UUID v4>` 时，是脚本内实际执行的一条命令。按完成记录的位置生成一组同 ID 的 `toolUse` 和 `toolResult`。命令来自 `command` 参数数组，已知 shell 的命令参数取原文，输出来自 `aggregated_output`。未成功的状态或非零退出码标记为失败。外层脚本和 `wait` 的结果仍按各自的 `call_id` 配对，内层命令不用外层输出。
-- 外层 `exec` 脚本里可辨认的 `tools.<name>(...)` 用于生成显示名。只引用一种工具时显示该名称，单次命令有字面量 `cmd` 时也带摘要。引用多种工具时摘要列出工具名。带 `ordinal` 的分页记录中，仅引用 `exec_command` 或 `write_stdin` 的脚本，以及带程序化运行时 `cell_id` 的 `wait`，标记为 `script`。终端在同段有实际命令时，省略已成功完成且标记为 `script` 的包装调用。旧记录及没有实际命令的段仍可查看包装调用。
+- 分页记录的 `item_completed.item` 中，`FileChange` 的 `id` 形如 `exec-<UUID v4>` 时，是脚本内实际执行的一次 `apply_patch`（ADR-0039）。`changes` 对象的每个键是一个文件，按键的字典序编号（从 0 起）后各生成一组 `toolUse` 和 `toolResult`：`toolId` 为 `<id>:<序号>`，`tool` 为 `apply_patch`，`summary` 和 `text` 是文件路径（`update` 带非空字符串 `move_path` 时是新路径），带 `nested`。路径按 `cwd` 的规则校验（干净的绝对路径、合法 UTF-8、无控制字符、最长 4096 字节），不合格的键跳过，序号仍然占用。结果的 `added`、`removed`、`patch` 按变更的 `type` 取：`add` 按字符串 `content` 算，同 Claude 的新建文件；`delete` 也按 `content`，`patch` 是 `@@ -1,N +0,0 @@` 后接每行前加 `-` 的内容，`removed` 为行数、`added` 为 0（空内容时都为 0、没有 `patch`）；`update` 的 `unified_diff` 本身就是 hunk，原样作 `patch`，以 `+`、`-` 开头的行计数（`---`、`+++` 开头的文件头行不计，也不进 `patch`）。没有字符串内容的省略这三个字段，`patch` 超过 64 KiB 同样只留行数。`item.status` 不是 `completed` 时结果设 `error`，`text` 取 `stderr`。结果不带别的文字。
+- 同样形如 `exec-<UUID v4>` 的 `ImageView` 生成一组 `tool` 为 `view_image` 的 `toolUse`（`summary`、`text` 是 `path`；`file://` URL 解成路径，解不了或不是干净的绝对路径时用原文按摘要的规则截断）和空的 `toolResult`，带 `nested`。图片本身在外层脚本的结果里（见 `images`）。
+- 外层 `exec` 脚本里可辨认的 `tools.<name>(...)` 用于生成显示名。只引用一种工具时显示该名称，单次命令有字面量 `cmd` 时也带摘要。引用多种工具时摘要列出工具名。带 `ordinal` 的分页记录中，仅引用 `exec_command`、`write_stdin`、`apply_patch`、`view_image` 的脚本，以及带程序化运行时 `cell_id` 的 `wait`，标记为 `script`。终端在同段有带 `command` 或 `nested` 的行时，省略已成功完成且标记为 `script` 的包装调用。旧记录及没有这类行的段仍可查看包装调用。
 - `task_complete`（也接受 `turn_complete`）给 `turnEnd`，带 `error` 时给 `apiError`，可用的 `duration_ms` 随提示传出。`turn_aborted` 给 `interrupted`。结束事件里的 `last_agent_message` 不重复显示。`compacted` 给 `compacted`，不重放其中的历史。
 - `at` 取自外层 `timestamp`。`meta` 来自 `session_meta.payload` 的 `cwd` 和 `git.branch`，使用下文的格式校验。`model` 取自 `turn_context` 和 `thread_settings_applied`，见下文。
 
@@ -1955,6 +1961,26 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 - 首选订阅记录对应的 Codex 配置目录下的 `models_cache.json`。它必须是当前用户拥有的常规文件，末段不得是符号链接。缓存不可用时，如果服务器 PATH 中的 `codex` 或 `$HOME/.local/bin/codex` 与前台进程的可执行文件是同一个文件，就在隔离目录里运行 `debug models --bundled`，限时 2 秒。该调用只取内置目录。找不到目录时返回空 `models`。使用自定义目录 `model_catalog_json` 的会话由前台 Codex 判断选择是否可用。
 - 目录最多读取 4 MiB。只返回 `visibility` 为 `list` 的项目，按 `priority` 从小到大排序，相同优先级保留目录顺序，最多 64 项。`id` 为 1–128 字节的 ASCII 字母、数字及 `._:/-`，首字节必须是字母或数字，作为 `/model` 的单个参数使用。`name` 是最多 64 字节的不可信显示文字，可省略。`efforts` 按目录顺序返回受支持的等级，去重且至少有一项；`defaultEffort` 只有在 `efforts` 里时才返回。`ultra` 在列表里和其它等级并列。
 - 不把目录的其它字段、外部命令输出或路径写进日志和错误。终端显示前清洗 `name`，按协议验证模型 ID 和等级后再生成 `/model` 命令。
+
+### 6.17 `chat.image`
+
+取 Chat 里一条工具结果带的图片（ADR-0039），也就是 agent 当时收到的那张，不读服务器上的同名文件。图片可能超过 §4.1 的单条上限，所以分块取。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// chat.image params：第一块
+{"subscriptionId": "cs_1", "offset": 45100, "toolId": "toolu_03", "image": 0}
+// 接着要后面的部分
+{"subscriptionId": "cs_1", "offset": 45100, "toolId": "toolu_03", "image": 0, "from": 524288}
+// chat.image result：data 是从 from 起最多 512 KiB 的字节，标准 base64（带填充）；这里的 data 截短了
+{"mediaType": "image/png", "size": 612330, "from": 0, "data": "iVBORw0KGgo="}
+```
+
+- `subscriptionId` 必须是这个 serve 上的活订阅，读的是订阅打开的那个文件；不存在、已结束或文件还没出现回 `not_found`。
+- `offset` 是 `chat.rows` 里那条 `toolResult` 的 `offset`，必须是行首且小于文件大小，否则回 `invalid_params`；从这里到下一个 `\n` 是一条完整的记录行（没写完的行回 `not_found`），超过 16 MiB 回 `too_large`。`toolId` 是那条结果的 `toolId`，1–128 字节（和行里 `toolId` 的上限相同）。`image` 是第几张（从 0 起），按 `images` 的数法数。`from` 省略为 0，≥ 0。
+- 适配器在这一行里找：Claude 是 `type` 为 `user` 的记录，`message.content` 里 `tool_use_id` 等于 `toolId` 的 `tool_result`，它的 `content` 数组里 `source.type` 为 `base64` 的 `image` 块，`source.media_type` 是类型；Codex 是 `response_item` 里 `type` 为 `function_call_output` 或 `custom_tool_call_output`、`call_id` 等于 `toolId` 的记录，`output` 数组里 `image_url` 以 `data:` 开头的 `input_image`，`data:<类型>;base64,` 之后是数据。找不到这一条、没有第 `image` 张、数据不是合法的 base64 或解码后为空，都回 `not_found`。远程地址的图片不取，也不计数。
+- `mediaType` 只能是 `image/png`、`image/jpeg`、`image/gif`、`image/webp`（大小写不敏感，返回小写），别的回 `unsupported`。解码后超过 20 MiB 回 `too_large`。
+- `from` 必须小于 `size`，否则回 `invalid_params`。`data` 是第 `from` 到 `min(from + 524288, size)` 个字节；终端从 0 开始，每次用上一块的 `from` 加它的长度接着要，直到 `size`。块之间 `mediaType` 或 `size` 变了就放弃这张。
+- serve 每次重新读这一行，不缓存。图片和记录的其它内容一样不进日志、不写磁盘、不进错误信息（不变量 3）；对终端是不可信数据，解码前按 DESIGN §9.11.4 的上限检查尺寸。
 
 ---
 
