@@ -3,6 +3,7 @@ package chana
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -314,5 +315,75 @@ func TestAskBrowserHost(t *testing.T) {
 	}
 	if _, err := h.a.AskBrowserHost(BrowserCaller{}, "nas.local", nil); err == nil {
 		t.Fatal("asked for no session")
+	}
+}
+
+type fakeHosts map[string]bool
+
+func (h fakeHosts) Allowed(host string) bool { return h[host] }
+func (h fakeHosts) Allow(host string)        { h[host] = true }
+
+func TestBrowserLoad(t *testing.T) {
+	b := &fakeBrowser{}
+	h, cards := browserHarness(t, b)
+	page := pageServer(t)
+	h.d.route("127.0.0.1:5173", page.Listener.Addr().String())
+	c := h.helloed(t)
+	caller := BrowserCaller{Session: &proto.SessionInfo{Name: "ph-test-1"}, Identity: proto.Origin{PID: 4242, CWD: "/home/u/proj", Via: proto.ViaCLI,
+		Tmux: &proto.TmuxOrigin{Pane: "%3", Socket: "/tmp/tmux-1000/default"}}}
+	hosts := fakeHosts{}
+	ctx := t.Context()
+	for _, raw := range []string{"file:///etc/passwd", "javascript:alert(1)", "data:text/html,x", "edge://settings", "http://example.com/?t=" + testToken} {
+		if _, _, err := h.a.BrowserLoad(ctx, caller, hosts, raw); err == nil || !strings.HasPrefix(err.Error(), "Phroura: ") || strings.Contains(err.Error(), testToken) {
+			t.Fatalf("%s: %v", raw, err)
+		}
+	}
+	if load, tun, err := h.a.BrowserLoad(ctx, caller, hosts, "https://example.com/a?b=c"); err != nil || tun != nil || load != "https://example.com/a?b=c" {
+		t.Fatalf("public %q %v %v", load, tun, err)
+	}
+	if load, _, err := h.a.BrowserLoad(ctx, caller, hosts, "about:blank"); err != nil || load != "about:blank" {
+		t.Fatalf("blank %q %v", load, err)
+	}
+	// A server port goes through a tunnel, as preview.open's.
+	load, tun, err := h.a.BrowserLoad(ctx, caller, hosts, "http://localhost:5173/app")
+	if err != nil || tun == nil || tun.RemotePort != 5173 || load != "http://localhost:"+strconv.Itoa(tun.LocalPort)+"/app" {
+		t.Fatalf("loopback %q %+v %v", load, tun, err)
+	}
+	tunnelPort := func(p int) bool { return p == tun.LocalPort }
+	if !h.a.BrowserReachable(caller, hosts, load, tunnelPort) || h.a.BrowserReachable(caller, hosts, "http://127.0.0.1:9/", tunnelPort) {
+		t.Fatal("loopback reachability")
+	}
+	// A local network host asks once; allowed, it loads.
+	_, _, err = h.a.BrowserLoad(ctx, caller, hosts, "http://192.168.1.1/admin")
+	if err == nil || !strings.Contains(err.Error(), "local network; asked the user (rq_") {
+		t.Fatalf("lan %v", err)
+	}
+	if h.a.BrowserReachable(caller, hosts, "http://192.168.1.1/x", tunnelPort) {
+		t.Fatal("reachable before allowed")
+	}
+	_, _, err = h.a.BrowserLoad(ctx, caller, hosts, "http://nas.local/")
+	if err == nil || !strings.Contains(err.Error(), "another request") {
+		t.Fatalf("busy %v", err)
+	}
+	r := receiveCard(t, cards)
+	r.Decide(Allow)
+	var got proto.BrowserNavigateResult
+	if err := call(t, c, proto.MethodRequestWait, proto.RequestWaitParams{RequestID: r.ID}, &got); err != nil || got.Host != "192.168.1.1" {
+		t.Fatalf("wait %+v %v", got, err)
+	}
+	if load, _, err := h.a.BrowserLoad(ctx, caller, hosts, "http://192.168.1.1/admin"); err != nil || load != "http://192.168.1.1/admin" {
+		t.Fatalf("allowed %q %v", load, err)
+	}
+	if !h.a.BrowserReachable(caller, hosts, "http://192.168.1.1/x", tunnelPort) || h.a.BrowserHostAllowed(caller.Session, "192.168.1.1") {
+		t.Fatal("allowed once: this endpoint only")
+	}
+	for raw, want := range map[string]bool{
+		"https://example.com/": true, "wss://example.com/s": true, "data:image/png;base64,AA": true, "blob:https://example.com/1": true,
+		"file:///c:/x": false, "http://10.0.0.2/": false, "ws://127.0.0.1:1/": false, "chrome://gpu": false,
+		"https://example.com/?" + testToken: false,
+	} {
+		if got := h.a.BrowserReachable(caller, hosts, raw, tunnelPort); got != want {
+			t.Errorf("%s: %v", raw, got)
+		}
 	}
 }

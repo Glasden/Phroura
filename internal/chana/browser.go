@@ -3,9 +3,15 @@ package chana
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	"phroura/internal/proto"
+	"phroura/internal/textsafe/urltext"
 )
 
 // Browser is browser control's terminal side (ADR-0035, protocol §5.7): the
@@ -221,4 +227,107 @@ func (a *Channel) AskBrowserHost(c BrowserCaller, host string, allowed func()) (
 	}
 	a.opts.OnRequest(r.info)
 	return r.info.ID, nil
+}
+
+// BrowserHosts is what an endpoint was allowed beyond the session's grants:
+// Allowed reports a local network host the user allowed once for it, and
+// Allow adds one as the user allows it (§5.7). Both must not block.
+type BrowserHosts interface {
+	Allowed(host string) bool
+	Allow(host string)
+}
+
+// BrowserLoad applies §5.7's address rules to the URL of a CDP command for
+// caller's tabs (Target.createTarget, Page.navigate) and returns the URL to
+// load: a loopback one through a tunnel of this connection, tun then being
+// that tunnel. A local network host neither allowed nor granted raises the
+// user's card and fails with its request ID. Its errors' messages are for
+// the CDP client and start with "Phroura: ".
+func (a *Channel) BrowserLoad(ctx context.Context, c BrowserCaller, hosts BrowserHosts, raw string) (load string, tun *proto.TunnelInfo, err error) {
+	if raw == "about:blank" {
+		return raw, nil, nil
+	}
+	orig, perr := url.Parse(raw)
+	display, derr := urltext.Parse(raw)
+	if perr != nil || derr != nil || (display.Scheme != "http" && display.Scheme != "https") {
+		return "", nil, errors.New("Phroura: only http and https pages can be opened")
+	}
+	if a.urlHasToken(raw) || a.containsToken(display.String()) {
+		return "", nil, errors.New("Phroura: the address contains protected channel data")
+	}
+	u, _ := url.Parse(display.String())
+	port, pe := portOfURL(u)
+	if pe != nil {
+		return "", nil, errors.New("Phroura: the address has an invalid port")
+	}
+	// Only the literal host qualifies as loopback (§5.5), as for preview.open.
+	if proto.IsLoopbackHost(orig.Hostname()) {
+		if a.opts.Tunnels == nil {
+			return "", nil, errors.New("Phroura: tunnels are not available")
+		}
+		t, _, err := a.opts.Tunnels.Ensure(ctx, orig.Hostname(), port, 0)
+		if err != nil {
+			reason := "error"
+			if e, ok := proto.AsError(err); ok {
+				reason = e.Reason()
+			}
+			return "", nil, fmt.Errorf("Phroura: cannot open a tunnel to the server's port %d (%s)", port, reason)
+		}
+		return localURLOf(u, t.LocalPort), &t, nil
+	}
+	host := browserHostKey(u.Hostname())
+	if !proto.IsLocalNetworkHost(host) || hosts.Allowed(host) || a.BrowserHostAllowed(c.Session, host) {
+		return display.String(), nil, nil
+	}
+	id, err := a.AskBrowserHost(c, host, func() { hosts.Allow(host) })
+	if err != nil {
+		if e, ok := proto.AsError(err); ok && e.Code == proto.CodeBusy {
+			return "", nil, fmt.Errorf("Phroura: %s is on the user's local network; the user has another request of this session to answer first (%v)", host, e.Data["requestId"])
+		}
+		return "", nil, fmt.Errorf("Phroura: %s is on the user's local network, and the user cannot be asked now", host)
+	}
+	return "", nil, fmt.Errorf("Phroura: %s is on the user's local network; asked the user (%s): run phroura wait %s then open it again", host, id, id)
+}
+
+// BrowserReachable reports whether caller's tabs may reach raw without
+// asking (§5.7): the rule navigations outside commands follow, and the
+// requests whose responses the gateway keeps from the client. A loopback
+// address is reachable on a tunnel's local port only, as tunnelPort says;
+// a local network host once allowed or granted. Schemes that reach no
+// network (data:, blob:, about:) are reachable, and so are public hosts.
+// It does not block.
+func (a *Channel) BrowserReachable(c BrowserCaller, hosts BrowserHosts, raw string, tunnelPort func(int) bool) bool {
+	u, err := url.Parse(raw)
+	if err != nil || a.urlHasToken(raw) {
+		return false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "data", "blob", "about":
+		return true
+	case "http", "https", "ws", "wss":
+	default:
+		return false
+	}
+	host := u.Hostname()
+	if proto.IsLoopbackHost(host) {
+		port := u.Port()
+		if port == "" {
+			port = "80"
+			if s := strings.ToLower(u.Scheme); s == "https" || s == "wss" {
+				port = "443"
+			}
+		}
+		n, err := strconv.Atoi(port)
+		return err == nil && tunnelPort(n)
+	}
+	key := browserHostKey(host)
+	if proto.IsLocalNetworkHost(key) {
+		return hosts.Allowed(key) || a.BrowserHostAllowed(c.Session, key)
+	}
+	return !strings.Contains(host, "%") && host != ""
+}
+
+// browserHostKey is a host as grants keep it, as preview.open's grantKey.
+func browserHostKey(host string) string {
+	return strings.TrimSuffix(strings.ToLower(host), ".")
 }
