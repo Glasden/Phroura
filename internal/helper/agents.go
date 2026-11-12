@@ -167,3 +167,10 @@ type chatImageReader interface {
 	chatReader
 	ChatImage(line []byte, toolID string, image int) (string, []byte, *proto.Error)
 }
+
+// chatTurnReader reconstructs a file before a turn. read returns one bounded,
+// complete record line; false means this file alone cannot be reconstructed.
+type chatTurnReader interface {
+	chatReader
+	ChatTurnBefore(ctx context.Context, read func(proto.ChatTurnChange) ([]byte, bool), file proto.ChatTurnFileSpec, now *string) (*string, bool)
+}

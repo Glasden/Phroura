@@ -52,6 +52,16 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		if err = decodeMethod(req, &p); err == nil {
 			result, err = s.chatImage(ctx, p)
 		}
+	case proto.MethodChatTurnChanges:
+		var p proto.ChatTurnChangesParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.chatTurnChanges(ctx, p)
+		}
+	case proto.MethodChatTurnFile:
+		var p proto.ChatTurnFileParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.chatTurnFile(ctx, p)
+		}
 	case proto.MethodChatHistory:
 		var p proto.ChatHistoryParams
 		if err = decodeMethod(req, &p); err == nil {
