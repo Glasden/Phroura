@@ -133,7 +133,7 @@ func (a *App) chatModelChoose(name, id, effort string) {
 	command := "/model " + id + " --reasoning=" + effort
 	a.noteInput(name)
 	a.chatChecked(name, cs, view.ChatSendReady, func(term *terminal.Terminal) {
-		a.chatPaste(cs, term, []string{command}, func() {
+		a.chatPaste(cs, term, []chatInput{{text: command}}, func() {
 			a.chatSwitchBegin(cs, command)
 			cs.send.switchModel = proto.ChatModel{ID: id, Effort: effort}
 		})

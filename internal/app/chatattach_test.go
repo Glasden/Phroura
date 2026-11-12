@@ -493,9 +493,9 @@ func TestChatAttachSendOrder(t *testing.T) {
 	for _, text := range []string{"body", ""} {
 		t.Run(fmt.Sprintf("body-%v", text != ""), func(t *testing.T) {
 			h, pane, ct := chatSending(t)
-			chatReadyAttachments(h, "/uploads/one.png", "/uploads/two words.png")
+			chatReadyAttachments(h, "/uploads/one.txt", "/uploads/two words.txt")
 			h.send(t, pane, text)
-			inputs := []string{"/uploads/one.png ", "'/uploads/two words.png' "}
+			inputs := []string{"/uploads/one.txt ", "'/uploads/two words.txt' "}
 			if text != "" {
 				inputs = append(inputs, text)
 			}
@@ -526,7 +526,7 @@ func TestChatAttachSendRequiresReadyAndSameHost(t *testing.T) {
 	for _, mode := range []string{"uploading", "failed", "other host", "invalid path"} {
 		t.Run(mode, func(t *testing.T) {
 			h, pane, ct := chatSending(t)
-			chatReadyAttachments(h, "/uploads/one.png")
+			chatReadyAttachments(h, "/uploads/one.txt")
 			cs := h.a.chats["one"]
 			switch mode {
 			case "uploading":
@@ -557,23 +557,26 @@ func TestChatAttachSendRequiresReadyAndSameHost(t *testing.T) {
 
 func TestChatAttachSequenceHoldsWhenHookStarts(t *testing.T) {
 	h, pane, ct := chatSending(t)
-	chatReadyAttachments(h, "/uploads/one.png", "/uploads/two.png")
+	chatReadyAttachments(h, "/uploads/one.txt", "/uploads/two.txt")
 	h.send(t, pane, "body")
-	want := bracketed("/uploads/one.png ")
+	want := bracketed("/uploads/one.txt ")
 	until(t, h.p.drain, func() bool { return ct.input() == want })
 	h.enter(t)
-	want += bracketed("/uploads/two.png ")
+	want += bracketed("/uploads/two.txt ")
 	until(t, h.p.drain, func() bool { return ct.input() == want })
 	h.status(proto.StateRunning)
 	h.enter(t)
 	if ct.input() != want || pane.Send != view.ChatSendHeld || pane.Sending || len(h.enterTimers()) != 0 {
 		t.Fatalf("input %q send %v sending %v", ct.input(), pane.Send, pane.Sending)
 	}
+	if pane.Draft != "body" {
+		t.Fatalf("unsent text not back in the box: %q", pane.Draft)
+	}
 }
 
 func TestChatAttachCommandLeavesAttachments(t *testing.T) {
 	h, pane, ct := chatSending(t)
-	chatReadyAttachments(h, "/uploads/one.png")
+	chatReadyAttachments(h, "/uploads/one.txt")
 	pane.Attachments[0].State = view.ChatAttachFailed
 	pane.Draft = "draft"
 	h.a.chatCommand("one", "/model sonnet")
@@ -589,7 +592,7 @@ func TestChatAttachCommandLeavesAttachments(t *testing.T) {
 
 func TestChatAttachSendAfterReconnect(t *testing.T) {
 	h, pane, ct := chatSending(t)
-	chatReadyAttachments(h, "/uploads/one.png")
+	chatReadyAttachments(h, "/uploads/one.txt")
 	h.c.cancel()
 	ctx, cancel := context.WithCancel(h.a.ctx)
 	c := &connection{ctx: ctx, cancel: cancel}
@@ -607,11 +610,11 @@ func TestChatAttachSendAfterReconnect(t *testing.T) {
 	if block := h.a.chatSendBlock("one", cs); block != view.ChatSendReady {
 		t.Fatalf("reconnected send blocked: %v, available %v, setup %v, status %+v", block, cs.pane.Available, h.a.chatSetup(cs), h.a.statuses["one"])
 	}
-	if _, ok := h.a.chatAttachInputs(cs); !ok {
+	if _, ok := h.a.chatAttachInputs(cs, true); !ok {
 		t.Fatalf("reconnected attachments: %+v", cs.pane.Attachments)
 	}
 	h.send(t, pane, "")
-	want := bracketed("/uploads/one.png ")
+	want := bracketed("/uploads/one.txt ")
 	until(t, h.p.drain, func() bool { return ct.input() == want })
 	h.enter(t)
 	until(t, h.p.drain, func() bool { return ct.input() == want+"\r" })
@@ -619,7 +622,7 @@ func TestChatAttachSendAfterReconnect(t *testing.T) {
 
 func TestChatAttachChangedWhileSendChecks(t *testing.T) {
 	h, pane, ct := chatSending(t)
-	chatReadyAttachments(h, "/uploads/one.png")
+	chatReadyAttachments(h, "/uploads/one.txt")
 	release := h.holdReady()
 	pane.Draft = "body"
 	h.a.chatSend("one", "body")

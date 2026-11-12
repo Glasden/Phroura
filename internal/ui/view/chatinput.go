@@ -420,6 +420,8 @@ func chatSendWord(tx locales.Messages, s ChatSend) string {
 		return tx.ChatSendFailed()
 	case ChatSendHeld:
 		return tx.ChatSendHeld()
+	case ChatSendImages:
+		return tx.ChatSendImages()
 	case ChatSendChanged:
 		return tx.ChatSendChanged()
 	case ChatSendSwitching:

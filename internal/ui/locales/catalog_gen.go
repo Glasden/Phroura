@@ -18078,6 +18078,26 @@ func (msgs Messages) ChatSendHeld() string {
 	return Catalog.Format(msgs.locale, "chatSendHeld", nil)
 }
 
+// ChatSendImages says "Not sent: couldn't confirm that the agent attached the images, so Enter was held back. Check the terminal's input line"
+// in the language the app shows.
+//
+// Chat's status line when image paths were pasted into the terminal but the
+// agent's input box never showed their placeholders in time, so the rest of
+// the message and Enter were held back (ADR-0042). What was pasted is in
+// the agent's input line.
+func ChatSendImages() string { return In(i18n.Locale()).ChatSendImages() }
+
+// ChatSendImages says "Not sent: couldn't confirm that the agent attached the images, so Enter was held back. Check the terminal's input line"
+// in the language of msgs.
+//
+// Chat's status line when image paths were pasted into the terminal but the
+// agent's input box never showed their placeholders in time, so the rest of
+// the message and Enter were held back (ADR-0042). What was pasted is in
+// the agent's input line.
+func (msgs Messages) ChatSendImages() string {
+	return Catalog.Format(msgs.locale, "chatSendImages", nil)
+}
+
 // ChatSendChanged says "Not sent: the agent isn't taking input right now"
 // in the language the app shows.
 //

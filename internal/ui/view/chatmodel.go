@@ -109,6 +109,10 @@ const (
 	// turn's end, as a prompt can take keys before its hook says it is there. An agent
 	// with ChatInterrupt can be interrupted.
 	ChatSendRunning
+	// ChatSendImages: an image's path went to the terminal, and the server could not
+	// confirm that the agent attached it, so what came after it, Enter too, didn't go
+	// (ADR-0042).
+	ChatSendImages
 )
 
 // ChatModelState is the agent's model settings as its record last said them (protocol
@@ -182,7 +186,7 @@ type ChatImage struct {
 }
 
 // ChatAttachMost is the most files one message carries (ADR-0025).
-const ChatAttachMost = 20
+const ChatAttachMost = proto.MaxChatAttachments
 
 // ChatAttachState is where an attachment's upload is.
 type ChatAttachState int
