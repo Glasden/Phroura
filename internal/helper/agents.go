@@ -135,6 +135,14 @@ type chatAgentsReader interface {
 	ChatAgents(env Env, record string, cache *chatAgentsCache) proto.ChatAgents
 }
 
+// chatSubagentReader also reads the records of the subagents the agent started
+// itself, which lie beside a conversation's (§6.13, ADR-0044): read-only, and
+// mapped by a reader of their own.
+type chatSubagentReader interface {
+	chatReader
+	ChatSubagentReader() chatReader
+}
+
 // chatModelCatalog lists the model settings the agent can switch to (§6.16).
 type chatModelCatalog interface {
 	agentAdapter

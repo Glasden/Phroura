@@ -121,7 +121,13 @@ func (s *serveState) chatSubscribe(ctx context.Context, req *proto.Request, p pr
 		return nil, proto.Errorf(proto.CodeUnsupported, "agent does not support chat")
 	}
 	if !a.ChatPath(p.Path) {
-		return nil, chatNotFound()
+		// A subagent's own record, if the agent keeps such: its reader takes the
+		// place of the conversation's for this subscription.
+		subagents, ok := a.(chatSubagentReader)
+		if !ok || !subagents.ChatSubagentReader().ChatPath(p.Path) {
+			return nil, chatNotFound()
+		}
+		a = subagents.ChatSubagentReader()
 	}
 	if len(s.chats) >= proto.MaxChatSubscriptions {
 		return nil, proto.Errorf(proto.CodeTooLarge, "too many chat subscriptions")

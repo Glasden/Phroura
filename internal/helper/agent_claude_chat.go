@@ -221,6 +221,13 @@ func (a claudeAgent) ChatRows(line []byte) []proto.ChatRow {
 // Mapping is based on both role and origin (ADR-0023). Each branch decodes
 // only its own fields; a malformed block never discards neighboring blocks.
 func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel) {
+	return claudeChatRecord(line, false)
+}
+
+// claudeChatRecord maps one record of a conversation, or with sidechain one of a
+// subagent's own record: each file holds the one kind, and a line of the other
+// in it is not its own.
+func claudeChatRecord(line []byte, sidechain bool) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel) {
 	var header struct {
 		Type        string          `json:"type"`
 		IsSidechain bool            `json:"isSidechain"`
@@ -228,7 +235,7 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *p
 		GitBranch   json.RawMessage `json:"gitBranch"`
 		QuerySource json.RawMessage `json:"querySource"`
 	}
-	if json.Unmarshal(line, &header) != nil || header.IsSidechain {
+	if json.Unmarshal(line, &header) != nil || header.IsSidechain != sidechain {
 		return nil, nil, nil
 	}
 	// Decode only these small fields; invalid metadata must not discard rows.
