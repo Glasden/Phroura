@@ -212,7 +212,7 @@ func chatWork(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string
 					chatShots(c, t, m, p, name, refs, 0)
 				}
 				if len(subs) > 0 || len(flows) > 0 {
-					chatAgentsUnder(c, t, p, chatAgentsKey{ChatKey: tr.key(p.items), Turn: true}, subs, flows, 0)
+					chatAgentsUnder(c, t, p, chatAgentsKey{ChatKey: tr.key(p.items), Turn: true}, subs, flows, 0, m.chatSubOpener(name))
 				}
 			}
 		}
@@ -373,7 +373,7 @@ func chatSegment(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 				chatShots(c, t, m, p, name, refs, t.Chat.Indent)
 			}
 			if len(subs) > 0 || len(flows) > 0 {
-				chatAgentsUnder(c, t, p, chatAgentsKey{ChatKey: key}, subs, flows, t.Chat.Indent)
+				chatAgentsUnder(c, t, p, chatAgentsKey{ChatKey: key}, subs, flows, t.Chat.Indent, m.chatSubOpener(name))
 			}
 		}
 	}

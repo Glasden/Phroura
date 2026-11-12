@@ -331,11 +331,18 @@ type ChatPane struct {
 	// whose card the user opened to all its files, by their work's keys.
 	cards bool
 	more  map[ChatKey]bool
+	// over says that nothing writes the record any more, though it doesn't say that
+	// its last turn ended, and overAs how that turn ended (setOver).
+	over   bool
+	overAs chatTurnState
 	// agents is what the agent's own subagents and workflows are doing, as the
 	// server last told (ADR-0044), and agentsMore the lists of them the user opened
 	// past their first rows.
 	agents     chatAgents
 	agentsMore map[chatAgentsKey]bool
+	// Sub is the record of one of the agent's own subagents that shows in place of
+	// the conversation, as the user opened it (ADR-0044); nil shows the conversation.
+	Sub *ChatSub
 	// work holds what the user chose of a turn's work, open or not, by its key: a
 	// turn not in it is open while it runs and folded once it ends. segs holds the
 	// segments the user opened, by their first item's key. touched holds the turns

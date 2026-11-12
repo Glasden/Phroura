@@ -20,7 +20,8 @@ import (
 // they show under the line of the segment whose calls started them, open or not, as
 // the images it read do, and under the turn's line once that folds. All of it is
 // read: a snapshot the server takes of the agent's files (protocol §6.13 agents),
-// with nothing here that acts for the agent.
+// with nothing here that acts for the agent. An agent's row shows its own record in
+// place of the conversation (chatsub.go).
 
 // chatAgentDepthMost is how deep subagents nest under one another in the list:
 // past it a record that claims more is not followed.
@@ -198,8 +199,8 @@ func (p *ChatPane) toggleAgentsMore(key chatAgentsKey) {
 
 // chatAgentsUnder builds, under the line of the segment or the work of key, the
 // subagents and the workflows its calls started, indent in, as far as its text: a
-// row for each subagent, a card for each workflow.
-func chatAgentsUnder(c *ui.Context, t *theme.Tokens, p *ChatPane, key chatAgentsKey, subs, flows []int, indent float32) {
+// row for each subagent, a card for each workflow. open shows an agent's own record.
+func chatAgentsUnder(c *ui.Context, t *theme.Tokens, p *ChatPane, key chatAgentsKey, subs, flows []int, indent float32, open chatSubOpen) {
 	tx := locales.In(c.Locale())
 	rows := p.agentRows(subs)
 	ui.Column(c.Key("chat-agents")).Shrink(0).Gap(t.Space(2)).Padding(t.Space(.5), 0, t.Space(1.5), indent).Children(func() {
@@ -210,7 +211,7 @@ func chatAgentsUnder(c *ui.Context, t *theme.Tokens, p *ChatPane, key chatAgents
 			list.Children(func() {
 				shown := min(len(rows), max(t.Chat.AgentRows, 1))
 				for _, r := range rows[:shown] {
-					chatSubagentRow(c.Key(p.agents.subs[r.sub].ID), t, tx, p, r)
+					chatSubagentRow(c.Key(p.agents.subs[r.sub].ID), t, tx, p, r, open)
 				}
 				rest := rows[shown:]
 				if len(rest) == 0 {
@@ -218,7 +219,7 @@ func chatAgentsUnder(c *ui.Context, t *theme.Tokens, p *ChatPane, key chatAgents
 				}
 				if chatRest(c, t, p.agentsMore[key], list, tx.ChatAgentsMore(len(rest)), tx.ChatAgentsLess(), func() {
 					for _, r := range rest {
-						chatSubagentRow(c.Key(p.agents.subs[r.sub].ID), t, tx, p, r)
+						chatSubagentRow(c.Key(p.agents.subs[r.sub].ID), t, tx, p, r, open)
 					}
 				}) {
 					p.toggleAgentsMore(key)
@@ -227,7 +228,7 @@ func chatAgentsUnder(c *ui.Context, t *theme.Tokens, p *ChatPane, key chatAgents
 		}
 		for _, i := range flows {
 			w := &p.agents.flows[i]
-			chatWorkflowCard(c.Key(w.Run), t, tx, p, chatAgentsKey{ChatKey: key.ChatKey, Turn: key.Turn, Run: w.Run}, w)
+			chatWorkflowCard(c.Key(w.Run), t, tx, p, chatAgentsKey{ChatKey: key.ChatKey, Turn: key.Turn, Run: w.Run}, w, open)
 		}
 	})
 }
@@ -277,23 +278,45 @@ func chatAgentState(c *ui.Context, t *theme.Tokens, tx locales.Messages, state s
 
 // chatAgentLine builds the row of an agent, a line of the work tall: its mark,
 // what it was asked to do, what it is (its type, its model) and how it stands.
-// inset is how far it lies in, under the one that started it.
-func chatAgentLine(c *ui.Context, t *theme.Tokens, tx locales.Messages, label, name, about, state string, live bool, inset float32) {
-	ui.Row(c).Height(t.Chat.Line).Shrink(0).Padding(0, t.Space(1.5), 0, t.Space(1.5)+inset).Gap(t.Space(1.5)).
-		AlignItems(ui.Center).Label(label).Children(func() {
+// inset is how far it lies in, under the one that started it. It is a button, as
+// a file's row of the changes' card is: it shows the agent's own record, and
+// reports that it was asked to.
+func chatAgentLine(c *ui.Context, t *theme.Tokens, tx locales.Messages, label, name, about, state string, live bool, inset float32) bool {
+	row := ui.ButtonBase(c).Height(t.Chat.Line).Shrink(0).Margin(0, 0, 0, inset).Padding(0, t.Space(1.5)).Gap(t.Space(1.5)).
+		AlignItems(ui.Center).Radius(t.Radius.Sm).Label(label).Tooltip(tx.ChatSubOpen())
+	near := row.Hovered() || row.Focused()
+	if near {
+		row.Background(t.Color.StateHover)
+	}
+	row.Children(func() {
 		icon(c, icons.Bot, t.Icon.Small, t.Color.TextMuted)
-		text(c, name, t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+		col := t.Color.TextSecondary
+		if near {
+			col = t.Color.Text
+		}
+		text(c, name, t.Type.Small, col).Shrink(1).MinWidth(0)
 		if about != "" {
 			text(c, about, t.Type.Caption, t.Color.TextMuted).Shrink(100).MinWidth(0)
 		}
 		grow(c)
 		chatAgentState(c, t, tx, state, false, live)
 	})
+	return row.Clicked()
 }
 
 // chatSubagentRow builds a subagent's row.
-func chatSubagentRow(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *ChatPane, r chatAgentRow) {
+func chatSubagentRow(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *ChatPane, r chatAgentRow, open chatSubOpen) {
 	s := &p.agents.subs[r.sub]
+	name, about := chatSubagentName(tx, s)
+	label := tx.ChatAgentLabel(name, chatAgentStateWord(tx, s.State, false))
+	if chatAgentLine(c, t, tx, label, name, about, s.State, p.agents.live, float32(r.depth)*t.Chat.Indent) {
+		open(s.ID, "")
+	}
+}
+
+// chatSubagentName is what a subagent's row calls it, what it was asked to do or
+// else its type, and what follows of what it is: its type and its model.
+func chatSubagentName(tx locales.Messages, s *proto.ChatSubagent) (name, about string) {
 	name, kind := s.Label, s.Type
 	if name == "" {
 		name, kind = s.Type, ""
@@ -301,8 +324,7 @@ func chatSubagentRow(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *Cha
 	if name == "" {
 		name = tx.ChatItemAgent()
 	}
-	label := tx.ChatAgentLabel(name, chatAgentStateWord(tx, s.State, false))
-	chatAgentLine(c, t, tx, label, name, chatJoin(kind, s.Model), s.State, p.agents.live, float32(r.depth)*t.Chat.Indent)
+	return name, chatJoin(kind, s.Model)
 }
 
 // chatJoin joins the parts that say something with " · ".
@@ -347,7 +369,7 @@ func chatWorkflowRows(w *proto.ChatWorkflow) []chatFlowRow {
 // chatWorkflowCard builds a workflow's card: its name, what it is for and how it
 // stands; its agents by phase; and once it ended, what it took and why it failed.
 // No bar and no percent: the script decides how many agents there are as it runs.
-func chatWorkflowCard(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *ChatPane, key chatAgentsKey, w *proto.ChatWorkflow) {
+func chatWorkflowCard(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *ChatPane, key chatAgentsKey, w *proto.ChatWorkflow, open chatSubOpen) {
 	name := w.Name
 	if name == "" {
 		name = tx.ChatItemWorkflow()
@@ -390,7 +412,9 @@ func chatWorkflowCard(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *Ch
 							continue
 						}
 						agent := &w.Agents[r.agent]
-						chatWorkflowAgent(c.Key(agent.ID), t, tx, agent, p.agents.live)
+						if chatWorkflowAgent(c.Key(agent.ID), t, tx, agent, p.agents.live) {
+							open(agent.ID, w.Run)
+						}
 					}
 				}
 				build(rows[:shown])
@@ -434,14 +458,15 @@ func chatWorkflowPhase(c *ui.Context, t *theme.Tokens, tx locales.Messages, r ch
 	})
 }
 
-// chatWorkflowAgent builds the row of an agent of a workflow.
-func chatWorkflowAgent(c *ui.Context, t *theme.Tokens, tx locales.Messages, agent *proto.ChatWorkflowAgent, live bool) {
+// chatWorkflowAgent builds the row of an agent of a workflow, and reports that it
+// was asked for the agent's record.
+func chatWorkflowAgent(c *ui.Context, t *theme.Tokens, tx locales.Messages, agent *proto.ChatWorkflowAgent, live bool) bool {
 	name := agent.Label
 	if name == "" {
 		name = tx.ChatItemAgent()
 	}
 	label := tx.ChatAgentLabel(name, chatAgentStateWord(tx, agent.State, false))
-	chatAgentLine(c, t, tx, label, name, agent.Model, agent.State, live, 0)
+	return chatAgentLine(c, t, tx, label, name, agent.Model, agent.State, live, 0)
 }
 
 // chatWorkflowTotal is what a workflow that is over took, as far as its summary

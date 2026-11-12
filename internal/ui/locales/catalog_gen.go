@@ -21803,3 +21803,107 @@ func ChatAgentLabel(name string, state string) string {
 func (msgs Messages) ChatAgentLabel(name string, state string) string {
 	return Catalog.Format(msgs.locale, "chatAgentLabel", map[string]any{"name": name, "state": state})
 }
+
+// ChatSubOpen says "View its record"
+// in the language the app shows.
+//
+// Chat: tooltip of a subagent's row, which shows what that subagent itself
+// said and did in place of the conversation.
+func ChatSubOpen() string { return In(i18n.Locale()).ChatSubOpen() }
+
+// ChatSubOpen says "View its record"
+// in the language of msgs.
+//
+// Chat: tooltip of a subagent's row, which shows what that subagent itself
+// said and did in place of the conversation.
+func (msgs Messages) ChatSubOpen() string {
+	return Catalog.Format(msgs.locale, "chatSubOpen", nil)
+}
+
+// ChatSubBack says "Back to conversation"
+// in the language the app shows.
+//
+// Chat, while it shows a subagent's own record: the button that shows the
+// conversation again.
+func ChatSubBack() string { return In(i18n.Locale()).ChatSubBack() }
+
+// ChatSubBack says "Back to conversation"
+// in the language of msgs.
+//
+// Chat, while it shows a subagent's own record: the button that shows the
+// conversation again.
+func (msgs Messages) ChatSubBack() string {
+	return Catalog.Format(msgs.locale, "chatSubBack", nil)
+}
+
+// ChatSubWaiting says "The conversation is waiting for you"
+// in the language the app shows.
+//
+// Chat, while it shows a subagent's own record: note beside the button
+// back, when the agent of the conversation asks the user something.
+func ChatSubWaiting() string { return In(i18n.Locale()).ChatSubWaiting() }
+
+// ChatSubWaiting says "The conversation is waiting for you"
+// in the language of msgs.
+//
+// Chat, while it shows a subagent's own record: note beside the button
+// back, when the agent of the conversation asks the user something.
+func (msgs Messages) ChatSubWaiting() string {
+	return Catalog.Format(msgs.locale, "chatSubWaiting", nil)
+}
+
+// ChatSubList says "Subagent's record"
+// in the language the app shows.
+//
+// Name for screen readers of the list of what a subagent said and did.
+func ChatSubList() string { return In(i18n.Locale()).ChatSubList() }
+
+// ChatSubList says "Subagent's record"
+// in the language of msgs.
+//
+// Name for screen readers of the list of what a subagent said and did.
+func (msgs Messages) ChatSubList() string {
+	return Catalog.Format(msgs.locale, "chatSubList", nil)
+}
+
+// ChatSubLoading says "Reading the record…"
+// in the language the app shows.
+//
+// Chat, while the first of a subagent's record hasn't come from the server.
+func ChatSubLoading() string { return In(i18n.Locale()).ChatSubLoading() }
+
+// ChatSubLoading says "Reading the record…"
+// in the language of msgs.
+//
+// Chat, while the first of a subagent's record hasn't come from the server.
+func (msgs Messages) ChatSubLoading() string {
+	return Catalog.Format(msgs.locale, "chatSubLoading", nil)
+}
+
+// ChatSubGoneTitle says "This agent's record can't be read"
+// in the language the app shows.
+//
+// Chat's empty state when a subagent's record can't be opened.
+func ChatSubGoneTitle() string { return In(i18n.Locale()).ChatSubGoneTitle() }
+
+// ChatSubGoneTitle says "This agent's record can't be read"
+// in the language of msgs.
+//
+// Chat's empty state when a subagent's record can't be opened.
+func (msgs Messages) ChatSubGoneTitle() string {
+	return Catalog.Format(msgs.locale, "chatSubGoneTitle", nil)
+}
+
+// ChatSubGoneDesc says "Its record is gone or can't be opened. The conversation isn't affected."
+// in the language the app shows.
+//
+// Chat's empty state when a subagent's record can't be opened: description.
+func ChatSubGoneDesc() string { return In(i18n.Locale()).ChatSubGoneDesc() }
+
+// ChatSubGoneDesc says "Its record is gone or can't be opened. The conversation isn't affected."
+// in the language of msgs.
+//
+// Chat's empty state when a subagent's record can't be opened: description.
+func (msgs Messages) ChatSubGoneDesc() string {
+	return Catalog.Format(msgs.locale, "chatSubGoneDesc", nil)
+}

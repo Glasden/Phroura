@@ -112,3 +112,44 @@ var chatAgentScreens = []screen{
 			return []string{tx.ChatAgentFailed(), tx.ChatAgentStopped(), tx.ChatWorkflowPhaseAgents(2), tx.ChatAgentsMore(2), tx.ChatWorkflowCalls(47)}
 		}},
 }
+
+// chatSubRows is the record of a subagent at work: what it was asked, as the
+// conversation's agent wrote it, and what it said and did since.
+func chatSubRows(l lang, now time.Time) []proto.ChatRow {
+	at := func(d time.Duration) string { return now.Add(d).UTC().Format(time.RFC3339Nano) }
+	return []proto.ChatRow{
+		{Offset: 100, At: at(-3 * time.Minute), Kind: proto.ChatKindUser, Text: l.s(
+			"梳理搜索页筛选条件的数据流：从 URL 参数到请求，再到列表。只读代码，不要改。列出每一步所在的文件和函数。",
+			"Trace how the search page's filters flow: from the URL's parameters to the request, then to the list. Read only, change nothing. List the file and the function of each step.")},
+		{Offset: 200, Kind: proto.ChatKindText, Text: l.s("先找筛选条件是在哪里读出来的。", "First, where the filters are read.")},
+		{Offset: 300, Kind: proto.ChatKindToolUse, ToolID: "s1", Tool: "Grep", Summary: "useSearchParams", Text: "useSearchParams"},
+		{Offset: 310, Kind: proto.ChatKindToolResult, ToolID: "s1", Text: "src/search/useFilters.ts\nsrc/search/SearchPage.tsx"},
+		{Offset: 400, Kind: proto.ChatKindToolUse, ToolID: "s2", Tool: "Read", Summary: "/home/u/atlas/web/src/search/useFilters.ts", Text: "/home/u/atlas/web/src/search/useFilters.ts"},
+		{Offset: 410, Kind: proto.ChatKindToolResult, ToolID: "s2", Text: "export function useFilters() {"},
+		{Offset: 500, Kind: proto.ChatKindText, Text: l.s(
+			"`useFilters` 把 URL 参数解析成 `Filters`，`SearchPage` 拿它去请求。URL 的读写散在几处，派一个子代理去找全。",
+			"`useFilters` parses the URL's parameters into `Filters`, and `SearchPage` requests with it. The URL is read and written in several places; a subagent goes to find them all.")},
+		{Offset: 600, At: at(-50 * time.Second), Kind: proto.ChatKindToolUse, ToolID: "t90", Tool: "Agent",
+			Title: l.s("找 URL 参数的读写处", "Find where the URL's parameters are read and written"), Summary: l.s("找 URL 参数的读写处", "Find where the URL's parameters are read and written")},
+	}
+}
+
+// chatSubModel is the main window on a Chat that shows the record of a subagent
+// the user opened from its row, the subagent at work.
+func chatSubModel(t testing.TB, l lang, now time.Time) *Model {
+	m := chatAgentsModel(t, l, now)
+	p := m.Chats[m.Shown]
+	sub := &ChatPane{Agent: p.Agent, On: true, Phase: ChatLive, Dir: p.Dir, Home: p.Home}
+	sub.Reset(chatSubRows(l, now))
+	p.Sub = &ChatSub{Pane: sub, ID: "a2"}
+	return m
+}
+
+var chatSubScreens = []screen{
+	// ADR-0044: a subagent's own record in place of the conversation, the way back
+	// and whose it is over it, and no box: it is only read.
+	{name: "main-chat-subagent", w: 1440, h: 900, model: chatSubModel,
+		want: func(tx locales.Messages) []string {
+			return []string{tx.ChatSubBack(), "general-purpose", tx.ChatAgentRunning(), tx.ChatDidAgent(1)}
+		}},
+}

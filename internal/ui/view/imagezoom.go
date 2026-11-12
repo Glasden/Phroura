@@ -27,11 +27,14 @@ type imageZoomState struct {
 	// or attach the IDs of the images attached in its box; index is the one it
 	// shows now.
 	session string
-	refs    []chatImageRef
-	attach  []int
-	index   int
-	actual  bool
-	pan     ui.Point
+	// pane is the record of session's Chat whose images refs are: its
+	// conversation's, or that of a subagent the Chat showed then.
+	pane   *ChatPane
+	refs   []chatImageRef
+	attach []int
+	index  int
+	actual bool
+	pan    ui.Point
 	// held is the Chat decoding an image whole for the view, full the image the
 	// view last asked it for: held lets go of it as the view closes or shows
 	// something else.
@@ -54,7 +57,7 @@ func (m *Model) ZoomImage(id string) {
 // over the window. It takes the focus as ZoomImage does: only the user opens it,
 // never an agent (AGENTS.md invariant 4).
 func (m *Model) openChatZoom(name string, refs []chatImageRef, i int) {
-	m.showZoom(imageZoomState{session: name, refs: slices.Clone(refs), index: i})
+	m.showZoom(imageZoomState{session: name, pane: m.chatShown(name), refs: slices.Clone(refs), index: i})
 }
 
 // openAttachZoom shows the image attached as id in name's Chat's box over the
@@ -192,8 +195,8 @@ func (m *Model) zoomShows(tx locales.Messages) (z zoomShown, ok bool) {
 	if st.attach != nil {
 		return m.attachShows()
 	}
-	p := m.Chats[st.session]
-	if p == nil || st.index < 0 || st.index >= len(st.refs) {
+	p := m.chatShown(st.session)
+	if p == nil || p != st.pane || st.index < 0 || st.index >= len(st.refs) {
 		return z, false
 	}
 	name, r := st.session, st.refs[st.index]

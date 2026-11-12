@@ -1455,5 +1455,12 @@
   "chatWorkflowCalls": "{count, plural, other {# 次工具调用}}",
   "chatWorkflowTook": "用时 {duration}",
   "chatWorkflowLabel": "工作流 {name}：{state}",
-  "chatAgentLabel": "子代理 {name}：{state}"
+  "chatAgentLabel": "子代理 {name}：{state}",
+  "chatSubOpen": "查看它的记录",
+  "chatSubBack": "返回对话",
+  "chatSubWaiting": "对话在等你",
+  "chatSubList": "子代理的记录",
+  "chatSubLoading": "正在读取记录…",
+  "chatSubGoneTitle": "读不了这个代理的记录",
+  "chatSubGoneDesc": "记录文件不在了或打不开，对话不受影响。"
 }

@@ -1752,7 +1752,7 @@ type Action struct {
 	Agent   string // an agent's kind, of Settings.Agents
 	Tab     string // a right island tab's ID
 	Name    string // a session's name the user typed; the host, for DoConnect and DoForgetHost; the revision, for DoDiffBase and DoDiffFork
-	ID      string // conversation ID for DoResume; tunnel ID for DoTunnelClose; model ID for DoChatModelChoose
+	ID      string // conversation ID for DoResume; tunnel ID for DoTunnelClose; model ID for DoChatModelChoose; a subagent's for DoChatAgentShow
 	Method  string // a channel A method, for DoRevokeGrant
 	Host    string // remote host for DoTunnelCreate
 	Port    int    // the remote port, for DoPort*; zero dismisses the current prompt
@@ -2027,6 +2027,10 @@ const (
 	DoChatShow
 	// DoChatHistory asks for the rows before those Session's Chat holds.
 	DoChatHistory
+	// DoChatAgentShow shows, in Session's Chat in place of the conversation, the
+	// record of the agent's own subagent ID, of the workflow run Name if that is
+	// not "" (ADR-0044); with no ID it shows the conversation again.
+	DoChatAgentShow
 	// DoChatCopy puts Name on the clipboard: a message of a Chat.
 	DoChatCopy
 	// DoChatLink opens Path, a link in a reply in Session's Chat, once it is parsed.

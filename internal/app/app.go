@@ -856,6 +856,8 @@ func (a *App) do(action view.Action) {
 		a.chatShow(action.Session, action.On)
 	case view.DoChatHistory:
 		a.chatHistory(action.Session)
+	case view.DoChatAgentShow:
+		a.chatSubShow(action.Session, action.ID, action.Name)
 	case view.DoChatImage:
 		a.chatImage(action.Session, action.Image)
 	case view.DoChatImageFull:

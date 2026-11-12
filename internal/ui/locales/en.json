@@ -2867,5 +2867,19 @@
   "chatWorkflowLabel": "Workflow {name}: {state}",
   "@chatWorkflowLabel": {"description": "Chat: the accessible name of a workflow's card. name is the workflow's own name or chatItemWorkflow; state is one of the chatAgent states."},
   "chatAgentLabel": "Subagent {name}: {state}",
-  "@chatAgentLabel": {"description": "Chat: the accessible name of a subagent's row. name is what it was asked to do; state is one of the chatAgent states."}
+  "@chatAgentLabel": {"description": "Chat: the accessible name of a subagent's row. name is what it was asked to do; state is one of the chatAgent states."},
+  "chatSubOpen": "View its record",
+  "@chatSubOpen": {"description": "Chat: tooltip of a subagent's row, which shows what that subagent itself said and did in place of the conversation."},
+  "chatSubBack": "Back to conversation",
+  "@chatSubBack": {"description": "Chat, while it shows a subagent's own record: the button that shows the conversation again."},
+  "chatSubWaiting": "The conversation is waiting for you",
+  "@chatSubWaiting": {"description": "Chat, while it shows a subagent's own record: note beside the button back, when the agent of the conversation asks the user something."},
+  "chatSubList": "Subagent's record",
+  "@chatSubList": {"description": "Name for screen readers of the list of what a subagent said and did."},
+  "chatSubLoading": "Reading the record…",
+  "@chatSubLoading": {"description": "Chat, while the first of a subagent's record hasn't come from the server."},
+  "chatSubGoneTitle": "This agent's record can't be read",
+  "@chatSubGoneTitle": {"description": "Chat's empty state when a subagent's record can't be opened."},
+  "chatSubGoneDesc": "Its record is gone or can't be opened. The conversation isn't affected.",
+  "@chatSubGoneDesc": {"description": "Chat's empty state when a subagent's record can't be opened: description."}
 }

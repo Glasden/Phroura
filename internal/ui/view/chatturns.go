@@ -189,8 +189,12 @@ func (p *ChatPane) addTurn(start, from, end int, followed bool) {
 			took = items[last].DurationMs
 		}
 	}
-	if t.state == chatTurnRunning && followed {
+	switch {
+	case t.state != chatTurnRunning:
+	case followed:
 		t.state = chatTurnDone
+	case p.over:
+		t.state = p.overAs
 	}
 	switch {
 	case took != nil && *took >= 0:
@@ -360,6 +364,16 @@ func (p *ChatPane) LastTurn() (ChatLastTurn, bool) {
 func (p *ChatPane) SetCards(on bool) {
 	if p.cards != on {
 		p.cards, p.laid = on, false
+	}
+}
+
+// setOver says that whatever wrote the record is over, and how its last turn ended,
+// as a subagent's is once the agent says so of it: its record ends with no word
+// that its turn did, and the turn would show as at work for good. The view gives it
+// each frame.
+func (p *ChatPane) setOver(over bool, as chatTurnState) {
+	if p.over != over || p.overAs != as {
+		p.over, p.overAs, p.laid = over, as, false
 	}
 }
 

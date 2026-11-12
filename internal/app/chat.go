@@ -63,6 +63,10 @@ type chatState struct {
 	live *proto.ChatModel
 	// images are the images of the record's tools' results taken (chatimages.go).
 	images chatImages
+	// sub is the record of one of the agent's own subagents that the Chat shows in
+	// place of the conversation, nil for none (chatsub.go). Of its own fields only
+	// those of a subscription and its rows are used.
+	sub *chatState
 }
 
 // liveModel is an agent.model as the app keeps it for a session: the record it is
@@ -240,6 +244,8 @@ func (a *App) newChat(name, kind, file string) *chatState {
 
 // chatForget drops the rows and what they cover: the next subscription starts over.
 func (a *App) chatForget(cs *chatState) {
+	// A subagent's record is of the conversation that goes.
+	a.chatSubDrop(cs)
 	cs.generation++
 	cs.known, cs.file, cs.start, cs.end = false, "", 0, 0
 	cs.wait, cs.meta = 0, nil
@@ -269,6 +275,7 @@ func (a *App) chatDrop(name string) {
 	if cs == nil {
 		return
 	}
+	a.chatSubDrop(cs)
 	a.chatAttachDrop(cs)
 	a.chatEndSubscription(cs)
 	a.chatStopRetry(cs)
@@ -340,6 +347,9 @@ func (a *App) chatsNotReady(c *connection) {
 	for _, cs := range a.chats {
 		a.chatLost(cs)
 		a.chatPromptStop(cs)
+		if cs.sub != nil {
+			a.chatLost(cs.sub)
+		}
 	}
 }
 
@@ -351,6 +361,10 @@ func (a *App) chatsReady(c *connection, serve *chanb.ChatCalls) {
 	for _, cs := range a.chats {
 		a.chatStopRetry(cs)
 		cs.wait = 0
+		if cs.sub != nil {
+			a.chatStopRetry(cs.sub)
+			cs.sub.wait = 0
+		}
 	}
 }
 
@@ -413,6 +427,7 @@ func (a *App) syncChats() {
 		case !shows && cs.id != "":
 			a.chatEndSubscription(cs)
 		}
+		a.chatSubSync(c, name, cs, shows, ready)
 		if shows {
 			a.chatResize(name)
 		}
@@ -583,7 +598,7 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 // the last (protocol §6.13): the view asks for the next as it sees that it still has
 // room. UI thread.
 func (a *App) chatHistory(name string) {
-	cs := a.chats[name]
+	cs := a.chatShown(name)
 	c := a.current
 	if cs == nil || cs.id == "" || !cs.known || cs.pane.Paging || !cs.pane.More || c == nil || !a.live(c) || c.chatQueue == nil {
 		return

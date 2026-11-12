@@ -58,7 +58,7 @@ type chatImages struct {
 // with no ToolID, a message of the user's (ADR-0041): it is on its way from then, and
 // comes as soon as the Chat can ask the server. UI thread.
 func (a *App) chatImage(name string, k *view.ChatImageKey) {
-	cs := a.chats[name]
+	cs := a.chatShown(name)
 	if cs == nil || k == nil || len(k.ToolID) > proto.MaxChatToolBytes || k.Offset < 0 || k.N < 0 {
 		return
 	}
@@ -252,7 +252,7 @@ func chatThumb(data []byte) *view.ChatImage {
 // chatImageFull decodes an image whole for the full-window view, and lets go of any
 // other decoded whole; nil lets go of them all, as the view closes. UI thread.
 func (a *App) chatImageFull(name string, k *view.ChatImageKey) {
-	cs := a.chats[name]
+	cs := a.chatShown(name)
 	if cs == nil {
 		return
 	}
@@ -295,7 +295,7 @@ func (a *App) chatImageFull(name string, k *view.ChatImageKey) {
 // chatImageCopy puts an image of a Chat on the clipboard as the right pane's view does
 // (copyImage): the bytes taken, one copy at a time. UI thread.
 func (a *App) chatImageCopy(name string, k *view.ChatImageKey) {
-	if cs := a.chats[name]; cs != nil && k != nil {
+	if cs := a.chatShown(name); cs != nil && k != nil {
 		a.copyImageData(cs.images.data[*k])
 	}
 }
