@@ -81,6 +81,12 @@ func TestChatAgentsFixtures(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/alive=%t", name, alive), func(t *testing.T) {
 				env, record := chatAgentsFixture(t, name, alive)
 				want := chatAgentsWant(t, raw)
+				// An ended workflow names the summary it was read from (ADR-0046).
+				for i := range want.Workflows {
+					if w := &want.Workflows[i]; w.State != "running" {
+						w.File = path.Join(strings.TrimSuffix(record, ".jsonl"), "workflows", w.Run+".json")
+					}
+				}
 				if !alive {
 					for i := range want.Subagents {
 						if want.Subagents[i].State == "running" {
@@ -275,6 +281,7 @@ func TestChatAgentsWorkflowInputs(t *testing.T) {
 				w.Tokens = 0
 				w.ToolCalls = 0
 				w.DurationMs = 0
+				w.File = ""
 			case "symlink summary":
 				if err := os.Rename(summary, summary+".target"); err != nil {
 					t.Fatal(err)
@@ -288,6 +295,7 @@ func TestChatAgentsWorkflowInputs(t *testing.T) {
 				w.Tokens = 0
 				w.ToolCalls = 0
 				w.DurationMs = 0
+				w.File = ""
 			case "symlink journal":
 				if err := os.Rename(journal, journal+".target"); err != nil {
 					t.Fatal(err)
@@ -521,6 +529,7 @@ func TestChatAgentsWorkflowNormalization(t *testing.T) {
 	writeTestFile(t, summary, `{"status":"failed","workflowName":"probe","summary":"bad\nsummary","totalTokens":999999999999999999999999,"totalToolCalls":-1,"durationMs":1.5,"error":"first line\r\nsecond line","phases":[{"title":"One"},2,{"title":"Extra"}]}`)
 	got := (claudeAgent{}).ChatAgents(env, record, &chatAgentsCache{})
 	want := chatAgentsWant(t, `{"workflows":[{"run":"wf_6f1cbf5f-b83","name":"probe","state":"failed","error":"first line","phases":["One","Extra"],"agents":[{"id":"a238c3e5e660b20d7","label":"one:a","phase":"One","model":"sonnet","state":"done"},{"id":"a872548fcc620c11f","label":"one:b","phase":"One","model":"sonnet","state":"stopped"},{"id":"Agent_A","phase":"Extra","state":"stopped"}]}]}`)
+	want.Workflows[0].File = summary
 	if !got.Valid() || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %#v; want %#v", got, want)
 	}

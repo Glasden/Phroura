@@ -295,7 +295,8 @@ func (claudeAgent) ChatAgents(env Env, record string, cache *chatAgentsCache) pr
 				break
 			}
 		}
-		summary := cache.summary(env, path.Join(base, "workflows", run+".json"))
+		summaryPath := path.Join(base, "workflows", run+".json")
+		summary := cache.summary(env, summaryPath)
 		switch claudeAgentString(summary, "status") {
 		case "completed":
 			w.State = proto.ChatAgentDone
@@ -305,6 +306,9 @@ func (claudeAgent) ChatAgents(env Env, record string, cache *chatAgentsCache) pr
 			w.State = proto.ChatAgentStopped
 		}
 		if w.State != proto.ChatAgentRunning {
+			// For the user to open from the result's card (ADR-0046): the path is
+			// the one read, not anything the record says.
+			w.File = summaryPath
 			if name := claudeAgentString(summary, "workflowName"); name != "" {
 				w.Name = name
 			}
