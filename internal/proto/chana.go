@@ -216,6 +216,29 @@ type SessionStatusParams struct {
 	// TurnEnd marks an idle that ends an agent turn (protocol §5.5), so the
 	// terminal needs no per-agent rule to tell a finished turn.
 	TurnEnd bool `json:"turnEnd,omitempty"`
+	// Background is what the agent left running behind the turn that ended
+	// (ADR-0044), nil for nothing: only with TurnEnd.
+	Background *StatusBackground `json:"background,omitempty"`
+}
+
+// MaxStatusBackground is the most a count of a status's background says.
+const MaxStatusBackground = 999
+
+// StatusBackground counts what an agent left running behind a turn that ended
+// (§5.5): its own subagents, its workflows, and whatever else it calls a
+// background task.
+type StatusBackground struct {
+	Subagents int `json:"subagents,omitempty"`
+	Workflows int `json:"workflows,omitempty"`
+	Other     int `json:"other,omitempty"`
+}
+
+// Total is how many there are in all.
+func (b *StatusBackground) Total() int {
+	if b == nil {
+		return 0
+	}
+	return b.Subagents + b.Workflows + b.Other
 }
 
 // StatusAgent is the agent session a session.status is about, as a hook
@@ -246,6 +269,16 @@ func (p *SessionStatusParams) Validate() *Error {
 	}
 	if p.TurnEnd && p.State != StateIdle {
 		return Errorf(CodeInvalidParams, "turnEnd requires state idle")
+	}
+	if b := p.Background; b != nil {
+		if !p.TurnEnd {
+			return Errorf(CodeInvalidParams, "background requires turnEnd")
+		}
+		for _, n := range []int{b.Subagents, b.Workflows, b.Other} {
+			if n < 0 || n > MaxStatusBackground {
+				return Errorf(CodeInvalidParams, "background counts must be 0-%d", MaxStatusBackground)
+			}
+		}
 	}
 	if utf8.RuneCountInString(p.Message) > MaxStatusMessageLen || !utf8.ValidString(p.Message) {
 		return Errorf(CodeInvalidParams, "message is longer than %d characters", MaxStatusMessageLen)

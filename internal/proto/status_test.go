@@ -50,6 +50,22 @@ func TestSessionStatusVector(t *testing.T) {
 	if b, err := json.Marshal(turn); err != nil || string(b) != `{"state":"idle","turnEnd":true}` {
 		t.Errorf("turnEnd params %s %v", b, err)
 	}
+	// The background example of protocol §5.5.
+	const background = `{"state": "idle", "turnEnd": true, "background": {"subagents": 2, "workflows": 1}}`
+	if doc, err := os.ReadFile("../../docs/protocol.md"); err != nil || !strings.Contains(string(doc), "`"+background+"`") {
+		t.Errorf("protocol.md no longer shows the background example (%v)", err)
+	}
+	var behind SessionStatusParams
+	if err := json.Unmarshal([]byte(background), &behind); err != nil || behind.Background == nil ||
+		*behind.Background != (StatusBackground{Subagents: 2, Workflows: 1}) || behind.Background.Total() != 3 || behind.Validate() != nil {
+		t.Errorf("background example decoded %+v, %v", behind.Background, err)
+	}
+	if b, err := json.Marshal(behind); err != nil || string(b) != `{"state":"idle","turnEnd":true,"background":{"subagents":2,"workflows":1}}` {
+		t.Errorf("background params %s %v", b, err)
+	}
+	if (*StatusBackground)(nil).Total() != 0 {
+		t.Error("no background counts something")
+	}
 }
 
 func TestSessionStatusValidate(t *testing.T) {
@@ -59,6 +75,8 @@ func TestSessionStatusValidate(t *testing.T) {
 		{State: StateError, Message: strings.Repeat("长", MaxStatusMessageLen)},
 		{State: StateIdle, TurnEnd: true, Agent: &StatusAgent{Kind: AgentClaude}},
 		{State: StateIdle, Agent: &StatusAgent{Kind: AgentClaude, Model: strings.Repeat("m", MaxChatModelIDBytes)}},
+		{State: StateIdle, TurnEnd: true, Background: &StatusBackground{}},
+		{State: StateIdle, TurnEnd: true, Background: &StatusBackground{Subagents: MaxStatusBackground, Workflows: MaxStatusBackground, Other: MaxStatusBackground}},
 	}
 	for _, p := range ok {
 		if err := p.Validate(); err != nil {
@@ -79,6 +97,11 @@ func TestSessionStatusValidate(t *testing.T) {
 		{State: StateRunning, TurnEnd: true},
 		{State: StateWaiting, TurnEnd: true},
 		{State: StateEnded, TurnEnd: true},
+		{State: StateIdle, Background: &StatusBackground{Subagents: 1}},
+		{State: StateRunning, Background: &StatusBackground{Subagents: 1}},
+		{State: StateIdle, TurnEnd: true, Background: &StatusBackground{Subagents: -1}},
+		{State: StateIdle, TurnEnd: true, Background: &StatusBackground{Workflows: MaxStatusBackground + 1}},
+		{State: StateIdle, TurnEnd: true, Background: &StatusBackground{Other: MaxStatusBackground + 1}},
 	}
 	for _, p := range bad {
 		if err := p.Validate(); err == nil || err.Code != CodeInvalidParams {

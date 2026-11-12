@@ -91,6 +91,7 @@ func (a claudeAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStat
 		Reply            json.RawMessage `json:"last_assistant_message"`
 		Model            json.RawMessage `json:"model"`
 		Reason           json.RawMessage `json:"reason"`
+		Background       json.RawMessage `json:"background_tasks"`
 	}
 	if err := json.Unmarshal(input, &event); err != nil {
 		return nil, err
@@ -140,6 +141,7 @@ func (a claudeAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStat
 		}
 		if hook.TurnEnd {
 			p.Message = hookReply(event.Reply)
+			p.Background = claudeBackground(event.Background)
 		}
 		// A subagent's events carry the parent's session and record (S21): its
 		// tool calls and its failure are not the parent's turn. Only its dialogs
@@ -150,6 +152,40 @@ func (a claudeAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStat
 		return p, nil
 	}
 	return nil, nil
+}
+
+// claudeBackground counts the tasks a Stop says still run behind the turn it ends
+// (protocol appendix B, S21): those it says are running, or says nothing of, by
+// their kind. It is nil for none, and for a list that isn't one: a status goes
+// without it then, as from a version that has no such list.
+func claudeBackground(raw json.RawMessage) *proto.StatusBackground {
+	var tasks []json.RawMessage
+	if len(raw) == 0 || json.Unmarshal(raw, &tasks) != nil {
+		return nil
+	}
+	var b proto.StatusBackground
+	for _, one := range tasks {
+		var task struct {
+			Type   string  `json:"type"`
+			Status *string `json:"status"`
+		}
+		// One that can't be read is skipped, and the rest count.
+		if json.Unmarshal(one, &task) != nil || task.Status != nil && *task.Status != "running" {
+			continue
+		}
+		n := &b.Other
+		switch task.Type {
+		case "subagent":
+			n = &b.Subagents
+		case "workflow":
+			n = &b.Workflows
+		}
+		*n = min(*n+1, proto.MaxStatusBackground)
+	}
+	if b.Total() == 0 {
+		return nil
+	}
+	return &b
 }
 
 // ReadResult recognizes only the documented JSON result envelope. Custom
