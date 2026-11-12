@@ -38,6 +38,9 @@ type agentStatus struct {
 	cwd string
 	// turnEndAt is when a status last said a turn ended.
 	turnEndAt time.Time
+	// background is what the agent left running behind the turn that last
+	// ended, as that status said (protocol §5.5): kept while the agent is idle.
+	background proto.StatusBackground
 	// hook says that the state came from the agent's own hook, not from the CLI that
 	// anything in the session can run: Chat sends only on a hook's word (ADR-0023).
 	hook bool
@@ -121,6 +124,7 @@ func (a *App) applyStatus(s chana.Status) {
 				row.State = widget.SessionShell
 			}
 			row.Icon, row.Status, row.Title = icons.SquareTerminal, "", ""
+			row.Background = widget.SessionBackground{}
 		})
 		a.requestAutoCheck(name)
 		a.refreshShownBrowse()
@@ -137,6 +141,14 @@ func (a *App) applyStatus(s chana.Status) {
 		st.idleSince = st.at
 		if had && prev.state == proto.StateIdle && !prev.idleSince.IsZero() {
 			st.idleSince = prev.idleSince
+		}
+		// Each end of a turn says what runs behind it, or by saying nothing that
+		// nothing does; an idle that ends none leaves what the last said.
+		switch {
+		case p.TurnEnd && p.Background != nil:
+			st.background = *p.Background
+		case !p.TurnEnd && prev.state == proto.StateIdle:
+			st.background = prev.background
 		}
 	}
 	if s.Origin.Agent != nil {
@@ -258,6 +270,9 @@ func (a *App) applySelf(name string, ag proto.PaneAgent, at time.Time) bool {
 	if changed {
 		st.state, st.message, st.at, st.hook, st.selfSet = state, "", at, false, true
 		st.idleSince = time.Time{}
+		// What ran behind a turn that ended says nothing of the agent now: a
+		// turn it started since has no end yet.
+		st.background = proto.StatusBackground{}
 		if state == proto.StateIdle {
 			st.idleSince = at
 		}
@@ -357,8 +372,11 @@ func (a *App) showStatus(row *widget.Session, st agentStatus) {
 		// agent's own words in quotes: with none, nothing.
 		row.Status = view.AgentInfoOf(st.kind).Name
 	}
+	row.Background = widget.SessionBackground{}
 	if st.state == proto.StateIdle {
 		row.IdleSince = st.idleSince
+		b := st.background
+		row.Background = widget.SessionBackground{Subagents: b.Subagents, Workflows: b.Workflows, Other: b.Other}
 	}
 	if title := a.conversationTitle(st); title != "" && autoName.MatchString(row.Name) {
 		row.Title = title

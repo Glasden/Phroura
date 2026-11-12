@@ -86,11 +86,33 @@ type Session struct {
 	// the verdict in place of the state's word; the marker stays the state's.
 	Round   int
 	Verdict SessionVerdict
+	// Background counts what the agent of a SessionIdle session left running
+	// behind the turn that ended, as its hook said then (ADR-0044): the session
+	// is idle, and will start a turn by itself as they end. The row says how
+	// many after its title, and the tooltip which.
+	Background SessionBackground
 	// Unclaimed counts the delegations under a parent's session whose result
 	// ended a minute ago or more with neither the parent agent reading it nor
 	// anything waiting for it: its wake-up may be lost. A dot shows it, as it
 	// does Updated, until the parent agent picks the results up.
 	Unclaimed int
+}
+
+// SessionBackground counts what an agent left running behind a turn that
+// ended (protocol §5.5): its own subagents, its workflows, and whatever else
+// it calls a background task.
+type SessionBackground struct{ Subagents, Workflows, Other int }
+
+// Total is how many there are in all.
+func (b SessionBackground) Total() int { return b.Subagents + b.Workflows + b.Other }
+
+// sessionBackground is how many tasks s's row says run behind it: only while
+// its agent is idle, as the count is of the turn that last ended.
+func sessionBackground(s Session) int {
+	if s.State != SessionIdle {
+		return 0
+	}
+	return max(s.Background.Total(), 0)
 }
 
 // SessionVerdict is a delegation's verdict (protocol §7.8), as Phroura says it.
@@ -267,6 +289,13 @@ func SessionRow(c *ui.Context, s Session, selected bool, menu []MenuItem) Sessio
 			if s.Preset != "" && s.Preset != title {
 				ui.Text(c, "· "+textsafe.Line(s.Preset, 32)).SingleLine().Shrink(0).
 					FontSize(t.Type.Caption.Size).FontWeight(t.Type.Caption.Weight).TextColor(t.Color.TextMuted)
+			}
+			// Where a child's preset is, and as quiet: nothing here is the user's
+			// to deal with (DESIGN §5).
+			if n := sessionBackground(s); n > 0 {
+				ui.Text(c, "· "+msgs.SessionBackground(n)).SingleLine().Shrink(0).
+					FontSize(t.Type.Caption.Size).FontWeight(t.Type.Caption.Weight).TextColor(t.Color.TextMuted).
+					FontFeatures(t.Type.Tabular...)
 			}
 		})
 		m := sessionMarker(s)
@@ -462,6 +491,19 @@ func sessionTip(msgs locales.Messages, s Session, now time.Time) string {
 			round = msgs.SessionDelegation(s.Round, word)
 		}
 		lines = append(lines, round)
+	}
+	if sessionBackground(s) > 0 {
+		var what []string
+		if n := s.Background.Subagents; n > 0 {
+			what = append(what, msgs.SessionBackgroundSubagents(n))
+		}
+		if n := s.Background.Workflows; n > 0 {
+			what = append(what, msgs.SessionBackgroundWorkflows(n))
+		}
+		if n := s.Background.Other; n > 0 {
+			what = append(what, msgs.SessionBackgroundOther(n))
+		}
+		lines = append(lines, msgs.SessionBackgroundTip(strings.Join(what, msgs.ListSeparator())))
 	}
 	if s.Unread > 0 {
 		lines = append(lines, msgs.SessionUnread(s.Unread))

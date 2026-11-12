@@ -77,10 +77,12 @@ func chatAgentsOver(l lang) *proto.ChatAgents {
 }
 
 // chatAgentsModel is the main window on a Chat whose last turn started subagents
-// and a workflow that go on behind it, the agent idle.
+// and a workflow that go on behind it, the agent idle: its row says how many of
+// them still run, as its hook told at the turn's end.
 func chatAgentsModel(t testing.TB, l lang, now time.Time) *Model {
 	m := chatModel(t, l, now)
 	m.Groups = groups(l, widget.SessionIdle)
+	m.Groups[0].Sessions[0].Background = widget.SessionBackground{Subagents: 2, Workflows: 1}
 	p := m.Chats[m.Shown]
 	p.Send, p.Images = ChatSendReady, nil
 	p.Reset(chatAgentsRows(l, now))
@@ -94,7 +96,8 @@ var chatAgentScreens = []screen{
 	// workflow's card by phase.
 	{name: "main-chat-agents", w: 1440, h: 900, model: chatAgentsModel,
 		want: func(tx locales.Messages) []string {
-			return []string{"review-changes", "Explore · haiku", tx.ChatAgentRunning(), tx.ChatAgentDone(), tx.ChatWorkflowPhaseProgress(1, 2), "verify:SearchPage.tsx"}
+			return []string{"review-changes", "Explore · haiku", tx.ChatAgentRunning(), tx.ChatAgentDone(), tx.ChatWorkflowPhaseProgress(1, 2), "verify:SearchPage.tsx",
+				"· " + tx.SessionBackground(3)}
 		}},
 	// Over, and the work open: the same under the line of the segment that started
 	// them, the calls' own lines ending in their states; the card with its totals,
@@ -104,6 +107,8 @@ var chatAgentScreens = []screen{
 			m := chatAgentsModel(t, l, now)
 			p := m.Chats[m.Shown]
 			p.SetAgents(chatAgentsOver(l))
+			// Nothing runs behind it any more.
+			m.Groups[0].Sessions[0].Background = widget.SessionBackground{}
 			p.work = map[ChatKey]bool{{Offset: 200}: true}
 			p.segs = map[ChatKey]bool{{Offset: 200}: true}
 			return m

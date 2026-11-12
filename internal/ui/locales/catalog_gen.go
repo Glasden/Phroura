@@ -18960,6 +18960,90 @@ func (msgs Messages) SessionUnclaimed(count int) string {
 	return Catalog.Format(msgs.locale, "sessionUnclaimed", map[string]any{"count": count})
 }
 
+// SessionBackground says "{count} in background"
+// in the language the app shows.
+//
+// Session row, after its title, while the agent is idle: how many of its
+// own subagents, workflows and other tasks still run behind the turn that
+// ended. Kept short.
+func SessionBackground(count int) string { return In(i18n.Locale()).SessionBackground(count) }
+
+// SessionBackground says "{count} in background"
+// in the language of msgs.
+//
+// Session row, after its title, while the agent is idle: how many of its
+// own subagents, workflows and other tasks still run behind the turn that
+// ended. Kept short.
+func (msgs Messages) SessionBackground(count int) string {
+	return Catalog.Format(msgs.locale, "sessionBackground", map[string]any{"count": count})
+}
+
+// SessionBackgroundTip says "Still running in the background: {what}"
+// in the language the app shows.
+//
+// Tooltip of a session row whose agent is idle with tasks of its own still
+// running. what lists them, as sessionBackgroundSubagents and the like
+// joined by listSeparator.
+func SessionBackgroundTip(what string) string { return In(i18n.Locale()).SessionBackgroundTip(what) }
+
+// SessionBackgroundTip says "Still running in the background: {what}"
+// in the language of msgs.
+//
+// Tooltip of a session row whose agent is idle with tasks of its own still
+// running. what lists them, as sessionBackgroundSubagents and the like
+// joined by listSeparator.
+func (msgs Messages) SessionBackgroundTip(what string) string {
+	return Catalog.Format(msgs.locale, "sessionBackgroundTip", map[string]any{"what": what})
+}
+
+// SessionBackgroundSubagents says "{count, plural, one {# subagent} other {# subagents}}"
+// in the language the app shows.
+//
+// Part of sessionBackgroundTip: the agent's own subagents still running.
+func SessionBackgroundSubagents(count int) string {
+	return In(i18n.Locale()).SessionBackgroundSubagents(count)
+}
+
+// SessionBackgroundSubagents says "{count, plural, one {# subagent} other {# subagents}}"
+// in the language of msgs.
+//
+// Part of sessionBackgroundTip: the agent's own subagents still running.
+func (msgs Messages) SessionBackgroundSubagents(count int) string {
+	return Catalog.Format(msgs.locale, "sessionBackgroundSubagents", map[string]any{"count": count})
+}
+
+// SessionBackgroundWorkflows says "{count, plural, one {# workflow} other {# workflows}}"
+// in the language the app shows.
+//
+// Part of sessionBackgroundTip: the agent's workflows still running.
+func SessionBackgroundWorkflows(count int) string {
+	return In(i18n.Locale()).SessionBackgroundWorkflows(count)
+}
+
+// SessionBackgroundWorkflows says "{count, plural, one {# workflow} other {# workflows}}"
+// in the language of msgs.
+//
+// Part of sessionBackgroundTip: the agent's workflows still running.
+func (msgs Messages) SessionBackgroundWorkflows(count int) string {
+	return Catalog.Format(msgs.locale, "sessionBackgroundWorkflows", map[string]any{"count": count})
+}
+
+// SessionBackgroundOther says "{count, plural, one {# other task} other {# other tasks}}"
+// in the language the app shows.
+//
+// Part of sessionBackgroundTip: background tasks of the agent's that are
+// neither subagents nor workflows.
+func SessionBackgroundOther(count int) string { return In(i18n.Locale()).SessionBackgroundOther(count) }
+
+// SessionBackgroundOther says "{count, plural, one {# other task} other {# other tasks}}"
+// in the language of msgs.
+//
+// Part of sessionBackgroundTip: background tasks of the agent's that are
+// neither subagents nor workflows.
+func (msgs Messages) SessionBackgroundOther(count int) string {
+	return Catalog.Format(msgs.locale, "sessionBackgroundOther", map[string]any{"count": count})
+}
+
 // SessionVerdictDone says "Checks pass"
 // in the language the app shows.
 //
