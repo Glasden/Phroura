@@ -285,3 +285,34 @@ func TestReplaceLandsInTheDirectoryHeldOpen(t *testing.T) {
 		t.Fatalf("landed in the replacement directory: %v", err)
 	}
 }
+
+func TestClaimCallerAndLegacy(t *testing.T) {
+	dir := t.TempDir()
+	caller := Caller{Conversation: "conversation", Task: "task"}
+	ok, err := Claim(dir, caller)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	data, err := os.ReadFile(path.Join(dir, "announced"))
+	if err != nil || ReadCaller(data) != caller {
+		t.Fatal(err, ReadCaller(data))
+	}
+	if ok, err := Claim(dir, Caller{Conversation: "other"}); err != nil || ok {
+		t.Fatal(ok, err)
+	}
+	for _, raw := range []string{"", "not JSON", "null", "{}"} {
+		if ReadCaller([]byte(raw)) != (Caller{}) {
+			t.Fatal(raw)
+		}
+	}
+	dir = t.TempDir()
+	if err := os.WriteFile(path.Join(dir, "announced"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !Claimed(dir) {
+		t.Fatal("legacy marker unclaimed")
+	}
+	if ok, err := Claim(dir, caller); err != nil || ok {
+		t.Fatal(ok, err)
+	}
+}

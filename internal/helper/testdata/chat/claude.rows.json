@@ -69,6 +69,11 @@
       "at": "2026-11-07T03:42:41.040Z",
       "kind": "notice",
       "text": "Background command \"lorem\" completed (exit code 0)",
+      "toolId": "toolu_fake",
+      "ref": "b0000000x",
+      "task": {
+        "status": "completed"
+      },
       "notice": "task"
     }
   ],
@@ -373,6 +378,11 @@
       "at": "2026-11-07T11:37:44.799Z",
       "kind": "notice",
       "text": "Background command \"lorem\" completed (exit code 0)",
+      "toolId": "toolu_fake",
+      "ref": "b0000000x",
+      "task": {
+        "status": "completed"
+      },
       "notice": "task"
     }
   ],

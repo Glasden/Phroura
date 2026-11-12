@@ -206,3 +206,15 @@ type chatTurnReader interface {
 	chatReader
 	ChatTurnBefore(ctx context.Context, read func(proto.ChatTurnChange) ([]byte, bool), file proto.ChatTurnFileSpec, now *string) (*string, bool)
 }
+
+// delegationCaller identifies the harness conversation and task running a CLI.
+type delegationCaller interface {
+	agentAdapter
+	DelegationCaller(Env) (conversation, task string)
+}
+
+// chatConversationReader recognizes main conversation records, without I/O.
+type chatConversationReader interface {
+	chatReader
+	ChatConversation(string) (string, bool)
+}

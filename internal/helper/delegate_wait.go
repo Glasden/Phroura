@@ -342,13 +342,14 @@ func (c *cli) waitDelegations(opts delegateWaitOptions) int {
 					}
 					lease.Release()
 				}
-				claimed, err := delegation.Claim(dir)
+				claimed, err := delegation.Claim(dir, c.delegationCaller())
 				if err != nil {
 					c.stderr.printf("phroura: cannot mark results as read here; another wait may report it again\n")
 				}
 				if !claimed && err == nil && !(owned[obs.meta.Name] && opts.explicit) {
 					continue
 				}
+				c.saveDelegateResult(item.env)
 				results = append(results, item.env)
 			}
 			sort.SliceStable(results, func(i, j int) bool {

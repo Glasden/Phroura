@@ -105,6 +105,7 @@ type delegateFlags struct {
 	*parsedArgs
 	checks    []string
 	checksSet bool
+	briefs    []string
 	timeout   *time.Duration
 	wait      int
 }
@@ -330,6 +331,7 @@ func (c *cli) delegate(args []string) int {
 		}
 		children = append(children, proto.AgentSpawnChild{Name: b.Name, CWD: cwd, Round: 1, Writes: b.Writes, Checks: b.Checks, Prompt: delegation.Prompt(b.Name, 1, b.Body, "", b.Writes)})
 		presetNames = append(presetNames, b.Preset)
+		f.briefs = append(f.briefs, b.Body)
 	}
 	c.quietPending = true
 	c.delegatePending = &delegatePendingProgress{}
@@ -443,6 +445,9 @@ func (c *cli) launchDelegations(s *session, p proto.AgentSpawnParams, f *delegat
 			c.delegateProgress("phroura: %s: %s\n", m.Name, delegatePresetText(changes))
 		}
 		c.saveDelegateReceipt(m, result.Wait)
+		if i < len(f.briefs) {
+			c.saveDelegateBrief(m, f.briefs[i])
+		}
 		owned = append(owned, m.Name)
 		metas = append(metas, m)
 	}
@@ -562,6 +567,7 @@ func (c *cli) sendDelegation(args []string) int {
 		return c.fail(err)
 	}
 	defer s.close()
+	f.briefs = []string{b.Body}
 	return c.launchDelegations(s, p, f)
 }
 
@@ -633,7 +639,8 @@ func delegateRequestID(id string) bool {
 const delegateReceiptFile = "delegate-receipt.json"
 
 type delegateReceipt struct {
-	Wait string `json:"wait"`
+	Wait   string             `json:"wait"`
+	Caller *delegation.Caller `json:"caller,omitempty"`
 }
 
 func (c *cli) saveDelegateReceipt(m proto.SpawnMeta, wait string) {
@@ -641,7 +648,11 @@ func (c *cli) saveDelegateReceipt(m proto.SpawnMeta, wait string) {
 	if err != nil {
 		return
 	}
-	data, _ := json.Marshal(delegateReceipt{Wait: wait})
+	receipt := delegateReceipt{Wait: wait}
+	if caller := c.delegationCaller(); caller != (delegation.Caller{}) {
+		receipt.Caller = &caller
+	}
+	data, _ := json.Marshal(receipt)
 	if _, err := delegation.WriteOnce(dir, delegateReceiptFile, data); err != nil {
 		c.stderr.printf("phroura: cannot save launch receipt here; a retry may use polling\n")
 	}
@@ -705,4 +716,42 @@ func (c *cli) pollDelegationReceipt(metas []proto.SpawnMeta, failures []proto.De
 	fmt.Fprintln(c.stdout, "results: run the await below when you need them; each wait costs a model turn")
 	fmt.Fprint(c.stdout, delegation.FormatTail(working, next))
 	return 0
+}
+
+// These optional display files must never affect CLI delivery or diagnostics.
+func (c *cli) saveDelegateBrief(m proto.SpawnMeta, body string) {
+	if capture, ok := c.stdout.(*delegateOutputCapture); ok {
+		body = capture.redact(body)
+	} else {
+		body = redactCommandOutput(body, outputToken(c.env))
+	}
+	if dir, err := spawnPath(c.env, m.ID); err == nil {
+		_, _ = delegation.WriteOnce(dir, "brief.md", []byte(chatCut(body, 64<<10)))
+	}
+}
+func (c *cli) saveDelegateResult(env proto.DelegationEnvelope) {
+	root, err := spawnDirectory(c.env, env.ID)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	env.Claim.Reply = ""
+	data, err := json.Marshal(env)
+	if err != nil {
+		return
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) != nil {
+		return
+	}
+	delete(fields, "next")
+	data, err = json.Marshal(fields)
+	if err == nil {
+		if capture, ok := c.stdout.(*delegateOutputCapture); ok {
+			data = []byte(capture.redact(string(data)))
+		} else {
+			data = []byte(redactCommandOutput(string(data), outputToken(c.env)))
+		}
+		_ = delegation.Replace(root, "result.json", data)
+	}
 }

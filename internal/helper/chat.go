@@ -616,18 +616,72 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 	reader, hasAgents := c.reader.(chatAgentsReader)
 	var agentsCache chatAgentsCache
 	var emittedAgents proto.ChatAgents
-	var nextAgentsRead time.Time
-	readAgents := func() *proto.ChatAgents {
-		if !hasAgents || s.cli == nil || time.Now().Before(nextAgentsRead) {
-			return nil
+	var delegationsCache chatDelegationsCache
+	var emittedDelegations *proto.ChatDelegations
+	conversation := ""
+	if reader, ok := c.reader.(chatConversationReader); ok {
+		if id, main := reader.ChatConversation(p.Path); main {
+			conversation = id
 		}
-		nextAgentsRead = time.Now().Add(time.Second)
-		current := reader.ChatAgents(s.cli.env, p.Path, &agentsCache)
-		if !current.Valid() || reflect.DeepEqual(current, emittedAgents) {
-			return nil
+	}
+	type snapshots struct {
+		agents      proto.ChatAgents
+		delegations proto.ChatDelegations
+	}
+	readSnapshots := func() snapshots {
+		var value snapshots
+		if hasAgents {
+			value.agents = reader.ChatAgents(s.cli.env, p.Path, &agentsCache)
 		}
-		emittedAgents = current
-		return &current
+		if conversation != "" {
+			value.delegations = readChatDelegations(s.cli.env, conversation, &delegationsCache)
+		}
+		return value
+	}
+	var nextSnapshotRead time.Time
+	var pendingSnapshots chan snapshots
+	snapshotsInitialized := false
+	readChanges := func() (*proto.ChatAgents, *proto.ChatDelegations) {
+		if s.cli == nil || !hasAgents && conversation == "" {
+			return nil, nil
+		}
+		var value snapshots
+		if pendingSnapshots != nil {
+			select {
+			case value = <-pendingSnapshots:
+				pendingSnapshots = nil
+			default:
+				return nil, nil
+			}
+		} else {
+			if time.Now().Before(nextSnapshotRead) {
+				return nil, nil
+			}
+			nextSnapshotRead = time.Now().Add(time.Second)
+			if snapshotsInitialized {
+				// Read both snapshots together away from the record loop. Slow disk
+				// reads cannot stall chat rows, and simultaneous changes share an event.
+				pendingSnapshots = make(chan snapshots, 1)
+				ready := pendingSnapshots
+				go func() { ready <- readSnapshots() }()
+				return nil, nil
+			}
+			value = readSnapshots()
+			snapshotsInitialized = true
+		}
+		var agents *proto.ChatAgents
+		if hasAgents && value.agents.Valid() && !reflect.DeepEqual(value.agents, emittedAgents) {
+			emittedAgents = value.agents
+			agents = &value.agents
+		}
+		var delegations *proto.ChatDelegations
+		if conversation != "" {
+			delegations = chatDelegationsChanged(value.delegations, emittedDelegations)
+		}
+		if delegations != nil {
+			emittedDelegations = delegations
+		}
+		return agents, delegations
 	}
 	// Any non-cancellation exit ends the subscription, including an I/O error
 	// while preparing reset or reading a later batch. Invalidate the ID first.
@@ -651,7 +705,8 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		if err != nil {
 			return
 		}
-		if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Reset: true, File: identity, Start: result.Start, End: end, Rows: result.Rows, Meta: resetMeta, Model: resetModel, Context: resetUsage, Agents: readAgents()}) != nil {
+		agents, delegations := readChanges()
+		if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Reset: true, File: identity, Start: result.Start, End: end, Rows: result.Rows, Meta: resetMeta, Model: resetModel, Context: resetUsage, Agents: agents, Delegations: delegations}) != nil {
 			return
 		}
 		cursor, emitted = end, end
@@ -756,8 +811,9 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 			emittedModel = model
 			emittedUsage = usage
 		}
-		if agents := readAgents(); agents != nil {
-			if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: emitted, Rows: []proto.ChatRow{}, Agents: agents}) != nil {
+		agents, delegations := readChanges()
+		if agents != nil || delegations != nil {
+			if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: emitted, Rows: []proto.ChatRow{}, Agents: agents, Delegations: delegations}) != nil {
 				return
 			}
 		}

@@ -59,13 +59,22 @@ func spawnDirectory(e Env, id string) (*os.Root, error) {
 	return openCleanupRoot(base, id)
 }
 func spawnRead(root *os.Root, name string, limit int64) ([]byte, error) {
+	// Root.OpenFile may resolve in-root symlinks even with O_NOFOLLOW. Pin the
+	// regular file's identity before opening and verify it before reading.
+	before, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, os.ErrInvalid
+	}
 	f, err := root.OpenFile(name, os.O_RDONLY|spawnNoFollow, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() {
+	if err != nil || !info.Mode().IsRegular() || !os.SameFile(before, info) {
 		return nil, os.ErrInvalid
 	}
 	return io.ReadAll(io.LimitReader(f, limit))

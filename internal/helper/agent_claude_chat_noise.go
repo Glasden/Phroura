@@ -27,9 +27,12 @@ package helper
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"phroura/internal/proto"
 )
 
 var claudePastedOpen = regexp.MustCompile(`^<pasted_content(?: id="([^"<>\r\n]{1,64})")?>\r?\n`)
@@ -106,4 +109,66 @@ func knownClaudeHarness(text string) bool {
 		}
 	}
 	return false
+}
+
+// The result is unescaped harness text: use the outermost result boundaries so
+// tags quoted by the child cannot supply the notification's usage fields.
+func claudeTaskNotice(text, summary string) proto.ChatRow {
+	header := text
+	if i := strings.Index(text, "<result>"); i >= 0 {
+		header = text[:i]
+	}
+	row := proto.ChatRow{Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTask, Text: summary}
+	if id, ok := claudeTag(header, "tool-use-id"); ok && len(id) <= 128 && claudeTaskPlain(id) == id && !strings.ContainsAny(id, "\n\t") {
+		row.ToolID = id
+	}
+	if id, ok := claudeTag(header, "task-id"); ok && proto.ValidChatAgentID(id) {
+		row.Ref = id
+	}
+	task := proto.ChatTask{}
+	status, _ := claudeTag(header, "status")
+	if (proto.ChatTask{Status: status}).Valid() {
+		task.Status = status
+	}
+	usageAfter := 0
+	if i := strings.Index(text, "<result>"); i >= 0 {
+		if j := strings.LastIndex(text, "</result>"); j >= i+len("<result>") {
+			result := claudeTaskPlain(strings.TrimSpace(text[i+len("<result>") : j]))
+			task.Result = chatCut(result, proto.MaxChatTaskResult)
+			task.ResultTruncated = len(task.Result) < len(result) && task.Result != ""
+			usageAfter = j + len("</result>")
+		}
+	}
+	if usageAfter == 0 {
+		if j := strings.Index(text, "</summary>"); j >= 0 {
+			usageAfter = j + len("</summary>")
+		} else {
+			usageAfter = len(text)
+		}
+	}
+	if usage, ok := claudeTag(text[usageAfter:], "usage"); ok {
+		number := func(tag string, bits int) int64 {
+			value, _ := claudeTag(usage, tag)
+			n, err := strconv.ParseInt(strings.TrimSpace(value), 10, bits)
+			if err != nil || n < 0 {
+				return 0
+			}
+			return n
+		}
+		task.Tokens, task.ToolUses = int(number("subagent_tokens", strconv.IntSize)), int(number("tool_uses", strconv.IntSize))
+		task.DurationMs = number("duration_ms", 64)
+	}
+	if task != (proto.ChatTask{}) && task.Valid() {
+		row.Task = &task
+	}
+	return row
+}
+
+func claudeTaskPlain(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(text, ""))
 }

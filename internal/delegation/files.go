@@ -3,6 +3,7 @@ package delegation
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -56,8 +57,30 @@ func Replace(root *os.Root, name string, data []byte) error {
 	return root.Rename(tmp, name)
 }
 
-// Claim claims a round for reporting exactly once.
-func Claim(dir string) (bool, error) { return WriteOnce(dir, "announced", nil) }
+// Caller is an opaque harness conversation and task identity.
+type Caller struct {
+	Conversation string `json:"conversation,omitempty"`
+	Task         string `json:"task,omitempty"`
+}
+
+// ReadCaller accepts legacy empty/non-JSON announced files as unknown callers.
+func ReadCaller(data []byte) Caller {
+	var caller Caller
+	if json.Unmarshal(data, &caller) != nil {
+		return Caller{}
+	}
+	return caller
+}
+
+// Claim claims a round for reporting exactly once, preserving the first caller.
+func Claim(dir string, callers ...Caller) (bool, error) {
+	var caller Caller
+	if len(callers) > 0 {
+		caller = callers[0]
+	}
+	data, _ := json.Marshal(caller)
+	return WriteOnce(dir, "announced", data)
+}
 
 // Claimed reports whether a round has been announced.
 func Claimed(dir string) bool { _, err := os.Stat(path.Join(dir, "announced")); return err == nil }

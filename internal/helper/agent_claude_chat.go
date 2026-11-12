@@ -97,7 +97,7 @@ func claudeChatUserSource(text, origin string) []proto.ChatRow {
 		if !ok {
 			return nil
 		}
-		return notice(proto.ChatNoticeTask, summary)
+		return []proto.ChatRow{claudeTaskNotice(text, summary)}
 	}
 	if claudeChatInterrupted(text) {
 		return notice(proto.ChatNoticeInterrupted, "")
@@ -471,12 +471,18 @@ func claudeChatRecord(line []byte, sidechain bool) ([]proto.ChatRow, *proto.Chat
 	return rows, meta, model
 }
 func claudeChatResultRef(raw json.RawMessage) string {
-	var result struct {
-		TaskType string `json:"taskType"`
-		RunID    string `json:"runId"`
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return ""
 	}
-	if json.Unmarshal(raw, &result) == nil && result.TaskType == "local_workflow" && proto.ValidChatAgentID(result.RunID) {
-		return result.RunID
+	taskType, _ := claudeChatString(fields["taskType"])
+	run, _ := claudeChatString(fields["runId"])
+	if taskType == "local_workflow" && proto.ValidChatAgentID(run) {
+		return run
+	}
+	background, _ := claudeChatString(fields["backgroundTaskId"])
+	if proto.ValidChatAgentID(background) {
+		return background
 	}
 	return ""
 }
