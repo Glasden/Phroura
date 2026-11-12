@@ -1793,7 +1793,7 @@ serve 依次做：
 
 共有字段：`offset` 是产生这一条的记录行在文件里的字节位置；`index` 是同一行产生多条时的序号，从 0 开始，为 0 时省略，`offset` 和 `index` 合起来是这一条的身份；`at` 取自记录行，可选；`truncated` 表示 `text` 被截断，或者这一记录行后面的条目被丢掉了。新增 `kind`、`notice` 和字段不升版本，终端跳过不认识的。所有文字都来自 agent 和它读到的内容，是不可信文本。
 
-`toolResult` 的可选字段 `ref` 是这次调用启动的东西在 `agents` 里的 id（ADR-0044）：Claude 的 `Workflow` 结果取顶层 `toolUseResult.runId`，格式不对时省略。终端靠它把这一行和 `agents.workflows` 里的一项对上；子代理不用它，`agents.subagents` 的项自己带 `toolId`。
+`toolResult` 的可选字段 `ref` 是这次调用启动的东西在 `agents` 里的 id（ADR-0044）：Claude 取顶层 `toolUseResult.runId`，只在同一个对象的 `taskType` 是 `local_workflow`（`Workflow` 工具的结果）、并且值匹配 `agents` 里 `run` 的格式时带。终端靠它把这一行和 `agents.workflows` 里的一项对上；子代理不用它，`agents.subagents` 的项自己带 `toolId`。
 
 **Claude 的工具字段来源**（2.1.319）：`title`、`bytes` 来自 assistant 的 `tool_use.input`；增删行数和差异来自 user 记录顶层的 `toolUseResult`。Edit 的结果带 `structuredPatch`，Write 的结果带 `type`（`create` 或 `update`）、`structuredPatch` 和 `content`；Bash 等任意工具的 `input` 可以带 `description`。这些是没有文档的记录格式，Claude Code 升级后要回归；只解码用到的字段，不读取 `originalFile`，只在新建文件时解码结果的 `content`。
 
