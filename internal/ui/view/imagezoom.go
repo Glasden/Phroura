@@ -2,7 +2,9 @@ package view
 
 import (
 	"path"
+	"slices"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 
 	"phroura/internal/textsafe"
@@ -12,13 +14,26 @@ import (
 	"phroura/internal/ui/widget"
 )
 
-// imageZoomState is the full-window image view (§9.11.4). It shows the
-// image of tab, fitted as it opens whatever the tab shows.
+// imageZoomState is the full-window image view (§9.11.4): one view, for the
+// image of a tab of the right pane and for the images a segment of a Chat read
+// (ADR-0039), which shows one of them at a time, the segment's others a key or
+// a click on a side away. It belongs to the window, and opens fitted.
 type imageZoomState struct {
 	open, wasOpen bool
-	tab           string
-	actual        bool
-	pan           ui.Point
+	// tab is the shown session's image tab it shows, "" when it shows a Chat's.
+	tab string
+	// refs are the images of a segment of session's Chat it shows, index the one
+	// it shows now.
+	session string
+	refs    []chatImageRef
+	index   int
+	actual  bool
+	pan     ui.Point
+	// held is the Chat decoding an image whole for the view, full the image the
+	// view last asked it for: held lets go of it as the view closes or shows
+	// something else.
+	held string
+	full ChatImageKey
 }
 
 // zoomKey keys the full-window view's overlay while it shows (AGENTS.md,
@@ -29,16 +44,41 @@ type zoomKey struct{}
 // It takes the focus (§8 rule 6): only for what the user asked for, never
 // for what an agent did (AGENTS.md invariant 4).
 func (m *Model) ZoomImage(id string) {
-	m.zoom.open, m.zoom.tab = true, id
-	m.zoom.actual, m.zoom.pan = false, ui.Point{}
+	m.showZoom(imageZoomState{tab: id})
 }
 
-// ZoomedImage is the tab the full-window view shows, "" while it is closed.
+// openChatZoom shows image i of refs, the images of a segment of name's Chat,
+// over the window. It takes the focus as ZoomImage does: only the user opens it,
+// never an agent (AGENTS.md invariant 4).
+func (m *Model) openChatZoom(name string, refs []chatImageRef, i int) {
+	m.showZoom(imageZoomState{session: name, refs: slices.Clone(refs), index: i})
+}
+
+// showZoom opens the view on z, fitted. What the view noted across frames
+// stays: whether it showed, which the focus goes in by, and the whole image it
+// holds, which it lets go of itself.
+func (m *Model) showZoom(z imageZoomState) {
+	z.open, z.wasOpen, z.held, z.full = true, m.zoom.wasOpen, m.zoom.held, m.zoom.full
+	m.zoom = z
+}
+
+// ZoomedImage is the tab the full-window view shows, "" while it is closed or
+// shows a Chat's image.
 func (m *Model) ZoomedImage() string {
 	if m.zoom.open {
 		return m.zoom.tab
 	}
 	return ""
+}
+
+// ChatZoomed is the Chat's image the full-window view shows, for tests; ok is
+// false while it is closed or shows a tab's.
+func (m *Model) ChatZoomed() (session string, key ChatImageKey, ok bool) {
+	st := &m.zoom
+	if !st.open || st.tab != "" || st.index < 0 || st.index >= len(st.refs) {
+		return "", ChatImageKey{}, false
+	}
+	return st.session, st.refs[st.index].key, true
 }
 
 // PickedTab tells the view the user picked tb, which shows now: the first
@@ -51,21 +91,83 @@ func (m *Model) PickedTab(tb RightTab) {
 	}
 }
 
+// zoomShown is what the full-window view shows in a frame, wherever the image
+// comes from.
+type zoomShown struct {
+	// path is the image's path, from root, "" when a Chat doesn't know it; name
+	// is what the view calls the image.
+	path, root, name string
+	// im is the image as the stage paints it, nil while it does not show, and
+	// wait what stands for it meanwhile.
+	im   *Image
+	wait string
+	// file is the tab's image, whose file can be downloaded, shown in the file
+	// browser, and change; nil for a Chat's, whose bytes come from the record and
+	// whose file may be gone (ADR-0039).
+	file *Image
+	// copy puts the image shown on the clipboard.
+	copy func()
+}
+
+// zoomShows is what the view shows: ok is false when nothing can show any more,
+// its tab or its Chat gone, or the tab's image unable to show, which the tab
+// says. It asks for a Chat's image as it comes to show, and for it whole.
+func (m *Model) zoomShows(tx locales.Messages) (z zoomShown, ok bool) {
+	st := &m.zoom
+	if st.tab != "" {
+		i := m.tabIndex(st.tab)
+		if i < 0 {
+			return z, false
+		}
+		im := m.Right.Tabs[i].Image
+		if im == nil || im.State != FileLoading && (im.State != FileLoaded || im.Bitmap == nil) {
+			return z, false
+		}
+		id := st.tab
+		z = zoomShown{path: im.Path, root: im.Root, name: textsafe.Line(path.Base(im.Path), 80), wait: tx.FileLoading(), file: im,
+			copy: func() { m.do(Action{Kind: DoImageCopy, Tab: id, Path: im.Path}) }}
+		if im.State == FileLoaded {
+			z.im = im
+		}
+		return z, true
+	}
+	p := m.Chats[st.session]
+	if p == nil || st.index < 0 || st.index >= len(st.refs) {
+		return z, false
+	}
+	name, r := st.session, st.refs[st.index]
+	k := r.key
+	z = zoomShown{name: tx.ChatShotLabel(), wait: tx.ChatZoomLoading(),
+		copy: func() { m.do(Action{Kind: DoChatImageCopy, Session: name, Image: &k}) }}
+	if r.label != "" {
+		z.path = chatShotName(tx, p, r)
+		z.name = path.Base(z.path)
+	}
+	switch im := p.Images[k]; {
+	case im == nil:
+		m.do(Action{Kind: DoChatImage, Session: name, Image: &k})
+	case im.State == ChatImageFailed:
+		z.wait = tx.ChatShotFailed()
+	case im.State != ChatImageReady:
+	case im.Full != nil:
+		z.im = &Image{State: FileLoaded, Bitmap: im.Full, Format: im.Format, Size: im.Size, Width: im.Width, Height: im.Height}
+	case st.held != name || st.full != k:
+		st.held, st.full = name, k
+		m.do(Action{Kind: DoChatImageFull, Session: name, Image: &k})
+	}
+	return z, true
+}
+
 // imageZoom shows the full-window view while it is open (§9.11.4): the
 // image with its header, its actions and its caption in a panel filling the
 // window, over the Scrim, on DialogBase, which gives the focus back as it
-// closes. It closes with its tab, and when the image cannot show, which the
-// tab says.
+// closes. It closes when what it shows is gone (zoomShows), and lets go of a
+// Chat's whole image as it closes.
 func imageZoom(c *ui.Context, t *theme.Tokens, m *Model) {
 	st := &m.zoom
-	var im *Image
+	var z zoomShown
 	if st.open {
-		if i := m.tabIndex(st.tab); i >= 0 {
-			im = m.Right.Tabs[i].Image
-		}
-		if im == nil || im.State != FileLoading && (im.State != FileLoaded || im.Bitmap == nil) {
-			st.open = false
-		}
+		z, st.open = m.zoomShows(locales.In(c.Locale()))
 	}
 	opening := st.open && !st.wasOpen
 	dc := c
@@ -79,8 +181,8 @@ func imageZoom(c *ui.Context, t *theme.Tokens, m *Model) {
 		backdrop.Background(t.Color.Scrim).Transition(t.Motion.Fade()).
 			Padding(t.Layout.TitleBar, theme.Space(4), theme.Space(4), theme.Space(4))
 		t.Elevation.Pop.Apply(panel.Fill().Radius(t.Radius.Xl).Background(t.Color.Overlay)).Clip().
-			Padding(0, 0, theme.Space(1), 0).Label(textsafe.Line(path.Base(im.Path), 80))
-		panel.Children(func() { closer = imageZoomBody(c, t, m, backdrop, im) })
+			Padding(0, 0, theme.Space(1), 0).Label(z.name)
+		panel.Children(func() { closer = imageZoomBody(c, t, m, backdrop, z) })
 	})
 	if opening && st.open && closer.Valid() {
 		// After DialogBase noted the focus it came with, to give it back
@@ -88,83 +190,186 @@ func imageZoom(c *ui.Context, t *theme.Tokens, m *Model) {
 		// view's here, and an interrupt there.
 		closer.Focus()
 	}
+	if st.held != "" && (!st.open || st.tab != "" || st.held != st.session) {
+		m.do(Action{Kind: DoChatImageFull, Session: st.held})
+		st.held = ""
+	}
 	st.wasOpen = st.open
 }
 
 // imageZoomBody builds the full-window view's content, and returns its close
 // button.
-func imageZoomBody(c *ui.Context, t *theme.Tokens, m *Model, backdrop ui.Element, im *Image) ui.Element {
+func imageZoomBody(c *ui.Context, t *theme.Tokens, m *Model, backdrop ui.Element, z zoomShown) ui.Element {
 	tx := locales.In(c.Locale())
 	st := &m.zoom
-	id := st.tab
-	act := func(k ActionKind) { m.do(Action{Kind: k, Tab: id, Path: im.Path}) }
-	shown := im.State == FileLoaded && im.Bitmap != nil
-	if shown && backdrop.OverlayShortcut(ui.Ctrl, ui.KeyC) {
-		act(DoImageCopy)
+	n := len(st.refs)
+	step := func(i int) {
+		if i >= 0 && i < n && i != st.index {
+			st.index, st.pan = i, ui.Point{}
+		}
 	}
-	if backdrop.OverlayShortcut(ui.Ctrl, ui.KeyS) {
+	if n > 1 && backdrop.OverlayShortcut(0, ui.KeyLeft) {
+		step(st.index - 1)
+	}
+	if n > 1 && backdrop.OverlayShortcut(0, ui.KeyRight) {
+		step(st.index + 1)
+	}
+	file, shown := z.file, z.im != nil
+	act := func(k ActionKind) { m.do(Action{Kind: k, Tab: st.tab, Path: file.Path}) }
+	if shown && backdrop.OverlayShortcut(ui.Ctrl, ui.KeyC) {
+		z.copy()
+	}
+	if file != nil && backdrop.OverlayShortcut(ui.Ctrl, ui.KeyS) {
 		act(DoFileDownload)
 	}
 	var closer ui.Element
 	ui.Row(c).Height(t.Height.Row).Shrink(0).Padding(0, theme.Space(2), 0, theme.Space(4)).Gap(theme.Space(1)).
 		AlignItems(ui.Center).Children(func() {
-		headPath(c, t, im.Path, im.Root, "")
-		// What comes and goes lies in a row of its own, always there: the
-		// buttons after it keep their identity, the focus with it, as a
-		// request comes or the image loads (AGENTS.md, elements without keys).
+		if z.path != "" {
+			headPath(c, t, z.path, z.root, "").Tooltip(textsafe.Line(z.path, chatShotLabelMost))
+		} else {
+			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
+				text(c, z.name, t.Type.Small, t.Color.Text).FontWeight(theme.Medium).Shrink(1).MinWidth(0)
+			})
+		}
+		// What comes and goes lies in a row of its own, always there, and the
+		// close button is keyed: the buttons keep their identity, the focus with
+		// it, as a request comes or the image loads (AGENTS.md, elements without
+		// keys).
 		ui.Row(c).Shrink(0).Gap(theme.Space(1)).AlignItems(ui.Center).Children(func() {
 			zoomPending(c, t, m, &st.open)
+			if n > 1 {
+				if widget.IconButton(c, icons.ChevronLeft, tx.ChatZoomPrevious(), widget.Disabled(st.index == 0)).Clicked() {
+					step(st.index - 1)
+				}
+				text(c, tx.ChatZoomCount(i18n.FormatNumber(c.Locale(), st.index+1, i18n.NumberOptions{}), i18n.FormatNumber(c.Locale(), n, i18n.NumberOptions{})), t.Type.Small, t.Color.TextSecondary).FontFeatures(t.Type.Tabular...)
+				if widget.IconButton(c, icons.ChevronRight, tx.ChatZoomNext(), widget.Disabled(st.index == n-1)).Clicked() {
+					step(st.index + 1)
+				}
+			}
 			if shown {
 				if imageModes(c, tx, &st.actual) {
 					st.pan = ui.Point{}
 				}
 				if widget.Button(c, widget.Ghost, tx.ImageCopy(), widget.Icon(icons.ClipboardCopy)).Clicked() {
-					act(DoImageCopy)
+					z.copy()
 				}
 			}
 		})
-		if widget.Button(c, widget.Ghost, tx.FileDownload(), widget.Icon(icons.Download)).Clicked() {
-			act(DoFileDownload)
+		if file != nil {
+			if widget.Button(c, widget.Ghost, tx.FileDownload(), widget.Icon(icons.Download)).Clicked() {
+				act(DoFileDownload)
+			}
+			if widget.IconButton(c, icons.Copy, tx.FileCopyPath()).Clicked() {
+				c.WriteClipboard(file.Path)
+			}
+			if widget.IconButton(c, icons.FolderSearch, tx.FileReveal()).Clicked() {
+				st.open = false
+				act(DoFileReveal)
+			}
 		}
-		if widget.IconButton(c, icons.Copy, tx.FileCopyPath()).Clicked() {
-			c.WriteClipboard(im.Path)
-		}
-		if widget.IconButton(c, icons.FolderSearch, tx.FileReveal()).Clicked() {
-			st.open = false
-			act(DoFileReveal)
-		}
-		closer = widget.IconButton(c, icons.X, tx.ImageZoomClose())
+		closer = widget.IconButton(c.Key("zoom-close"), icons.X, tx.ImageZoomClose())
 		if closer.Clicked() {
 			st.open = false
 		}
 	})
+	if shown && file != nil {
+		imageChange(c, t, tx, file, act)
+	}
+	// The stage, and the buttons at its sides over it, which show while the
+	// pointer is over either.
+	view := ui.Column(c.Key("zoom-view")).Grow(1).Shrink(1).MinHeight(0)
+	near := view.Hovered()
+	var stage, img ui.Element
+	zoom := 100
+	view.Children(func() {
+		if shown {
+			stage, img, zoom = imageStage(c, t, z.im, st.actual, &st.pan)
+		} else {
+			ui.Box(c.Key("loading")).Grow(1).Shrink(1).MinHeight(0).Margin(0, theme.Space(2.5), theme.Space(2.5), theme.Space(2.5)).
+				Radius(t.Radius.Lg).Background(t.Color.Stage).Border(1, t.Color.Hairline).Center().Children(func() {
+				text(c, z.wait, t.Type.Small, t.Color.TextMuted)
+			})
+		}
+		if n > 1 {
+			zoomSides(c, t, tx, near, st.index, n, step)
+		}
+	})
 	if !shown {
-		ui.Box(c.Key("loading")).Grow(1).Shrink(1).MinHeight(0).Margin(0, theme.Space(2.5), theme.Space(2.5), theme.Space(2.5)).
-			Radius(t.Radius.Lg).Background(t.Color.Stage).Border(1, t.Color.Hairline).Center().Children(func() {
-			text(c, tx.FileLoading(), t.Type.Small, t.Color.TextMuted)
-		})
 		return closer
 	}
-	imageChange(c, t, tx, im, act)
-	stage, img, zoom := imageStage(c, t, im, st.actual, &st.pan)
 	// A click off the image closes the view, as one on the backdrop does.
 	if stage.Clicked() {
-		w, h := im.Bitmap.Size()
+		w, h := z.im.Bitmap.Size()
 		x, y, _ := stage.PointerPosition()
 		if b := stage.Bounds(); !inRect(zoomedImage(ui.Rect{W: b.W, H: b.H}, w, h, st.actual, st.pan), x, y) {
 			st.open = false
 		}
 	}
-	imageMenu(c, stage, m, id, im, true)
-	if img.Valid() {
-		imageMenu(c, img, m, id, im, true)
+	if file != nil {
+		imageMenu(c, stage, m, st.tab, file, true)
+		if img.Valid() {
+			imageMenu(c, img, m, st.tab, file, true)
+		}
+	}
+	hint := tx.ImageZoomHint()
+	switch {
+	case file != nil:
+	case n > 1:
+		hint = tx.ChatZoomHint()
+	default:
+		hint = tx.ChatZoomHintOne()
 	}
 	ui.Row(c).Height(28).Shrink(0).Padding(0, theme.Space(4)).AlignItems(ui.Center).Children(func() {
-		imageCaption(c, t, tx, im, zoom)
+		imageCaption(c, t, tx, z.im, zoom)
 		grow(c)
-		text(c, tx.ImageZoomHint(), t.Type.Caption, t.Color.TextMuted).Shrink(0)
+		text(c, hint, t.Type.Caption, t.Color.TextMuted).Shrink(0)
 	})
 	return closer
+}
+
+// zoomSides are the buttons over the sides of the view going to the image
+// before and after image index of n. They show while the pointer is over the
+// view, near, fading in and out, the one past an end not at all, and take no
+// focus and no place in Tab's order: the arrow keys and the header's buttons
+// are the keyboard's way.
+func zoomSides(c *ui.Context, t *theme.Tokens, tx locales.Messages, near bool, index, n int, step func(int)) {
+	d := t.Height.Control + t.Space(3)
+	inset := t.Space(2.5) + t.Space(3)
+	reveal := ui.ElementTransition{Duration: t.Motion.Fast.Duration, Ease: t.Motion.Fast.Ease, Enter: &ui.Motion{}, Exit: &ui.Motion{}}
+	side := func(key string, to int, glyph icons.Name, label string) {
+		if !near || to < 0 || to >= n {
+			return
+		}
+		edge := ui.Column(c.Key(key)).Absolute().Top(0).Bottom(0).Justify(ui.Center).PassThrough().Transition(reveal)
+		if to < index {
+			edge.Left(inset)
+		} else {
+			edge.Right(inset)
+		}
+		edge.Children(func() {
+			// On Overlay, ringed, to show on any image; StateHover is a tint,
+			// which in place of Overlay would let the image show through. No
+			// tooltip: the pointer rests on the button between clicks, and Esc
+			// would close the tooltip, not the view.
+			b := ui.Box(c).Size(d, d).Radius(t.Radius.Pill).Background(t.Color.Overlay).Border(1, t.Color.Border).
+				Center().Cursor(ui.CursorPointer).Label(label)
+			t.Elevation.Pop.Apply(b)
+			hover, fg := ui.Transparent, t.Color.TextSecondary
+			if b.Hovered() {
+				hover, fg = t.Color.StateHover, t.Color.Text
+			}
+			b.Children(func() {
+				ui.Box(c).Absolute().Fill().Radius(t.Radius.Pill).Background(hover).Transition(t.Motion.Colors()).PassThrough()
+				icon(c, glyph, t.Icon.Large, fg)
+			})
+			if b.Clicked() {
+				step(to)
+			}
+		})
+	}
+	side("zoom-previous", index-1, icons.ChevronLeft, tx.ChatZoomPrevious())
+	side("zoom-next", index+1, icons.ChevronRight, tx.ChatZoomNext())
 }
 
 // zoomPending says how many requests wait behind a full-window view, which

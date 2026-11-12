@@ -1411,6 +1411,7 @@
   "chatZoomPrevious": "上一张",
   "chatZoomNext": "下一张",
   "chatZoomHint": "← → 切换 · Ctrl+C 复制 · Esc 关闭",
+  "chatZoomHintOne": "Ctrl+C 复制 · Esc 关闭",
   "chatZoomLoading": "正在读取图片…",
   "settingsChatCards": "对话里的卡片",
   "settingsChatChanges": "回合结束时显示变更总结",

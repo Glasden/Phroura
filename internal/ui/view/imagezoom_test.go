@@ -480,3 +480,172 @@ func TestToastOverImageZoom(t *testing.T) {
 		t.Fatalf("toast action: %v %q", actionKinds(*got), m.ZoomedImage())
 	}
 }
+
+// chatZoomRun shows a Chat whose segment read two images, both decoded whole, and
+// records the actions.
+func chatZoomRun(t *testing.T, edit func(m *Model)) (*ui.Tester, *Model, *theme.Tokens, *[]Action) {
+	t.Helper()
+	var got []Action
+	tt, m, tok := chatRunWith(t, func(m *Model) {
+		p := m.Chats[m.Shown]
+		p.Send = ChatSendReady
+		p.Reset(chatCardsRows("en", time.Now()))
+		m.Do = func(a Action) { got = append(got, a) }
+		shot := chatFixtureDesign(t, false)
+		p.Images = map[ChatImageKey]*ChatImage{}
+		for _, k := range chatZoomKeys {
+			p.Images[k] = &ChatImage{State: ChatImageReady, Thumb: shot, Full: shot, Width: 960, Height: 600, Format: "png", Size: 1000}
+		}
+		if edit != nil {
+			edit(m)
+		}
+	})
+	chatSettle(tt)
+	return tt, m, tok, &got
+}
+
+// chatZoomKeys are the images of chatCardsRows' segment.
+var chatZoomKeys = []ChatImageKey{{Offset: 310, ToolID: "t11"}, {Offset: 410, ToolID: "t12"}}
+
+// labeled counts the elements of the last frame showing or labeled s.
+func labeled(tt *ui.Tester, s string) int {
+	n := 0
+	for _, x := range tt.Texts() {
+		if x == s {
+			n++
+		}
+	}
+	return n
+}
+
+// zoomSidePoints are the middles of the view's side buttons, in a window w×h with
+// the tokens tok, and a point of its stage away from them, its middle. The view
+// lies between the header and the caption, whose hint is hint.
+func zoomSidePoints(t *testing.T, tt *ui.Tester, tok *theme.Tokens, w float32, hint string) (prev, next, middle ui.Point) {
+	t.Helper()
+	closer, ok := tt.Find(locales.In("en").ImageZoomClose())
+	if !ok {
+		t.Fatal("no Close")
+	}
+	foot, ok := tt.Find(hint)
+	if !ok {
+		t.Fatalf("no hint %q in %v", hint, tt.Texts())
+	}
+	y := (closer.Y + closer.H + foot.Y) / 2
+	off := tok.Space(4) + tok.Space(2.5) + tok.Space(3) + (tok.Height.Control+tok.Space(3))/2
+	return ui.Point{X: off, Y: y}, ui.Point{X: w - off, Y: y}, ui.Point{X: w / 2, Y: y}
+}
+
+// TestZoomSides: with more than one image, buttons over the view's sides go to the
+// one before and after. They show only while the pointer is over the view, the one
+// past an end not at all; a click on one neither closes the view nor takes its
+// keys, and the header keeps its own buttons for the keyboard. Esc closes the view
+// with the pointer resting on one: no tooltip takes it first.
+func TestZoomSides(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, tok, _ := chatZoomRun(t, nil)
+	if err := tt.Click("docs/design/empty-state.png"); err != nil {
+		t.Fatal(err)
+	}
+	chatSettle(tt)
+	prev, next, middle := zoomSidePoints(t, tt, tok, 1440, tx.ChatZoomHint())
+	closer, _ := tt.Find(tx.ImageZoomClose())
+	tt.Move(closer.X-200, closer.Y+closer.H/2)
+	chatSettle(tt)
+	if labeled(tt, tx.ChatZoomNext()) != 1 || labeled(tt, tx.ChatZoomPrevious()) != 1 {
+		t.Fatalf("sides shown off the view: %v", tt.Texts())
+	}
+	tt.Move(middle.X, middle.Y)
+	chatSettle(tt)
+	if labeled(tt, tx.ChatZoomNext()) != 2 || labeled(tt, tx.ChatZoomPrevious()) != 1 {
+		t.Fatalf("over the first image: next %d, previous %d; want the side's next alone",
+			labeled(tt, tx.ChatZoomNext()), labeled(tt, tx.ChatZoomPrevious()))
+	}
+	tt.ClickAt(next.X, next.Y)
+	chatSettle(tt)
+	if _, k, ok := m.ChatZoomed(); !ok || k != chatZoomKeys[1] {
+		t.Fatalf("after the side's next: %+v %v", k, ok)
+	}
+	if labeled(tt, tx.ChatZoomNext()) != 1 || labeled(tt, tx.ChatZoomPrevious()) != 2 {
+		t.Fatalf("over the last image: next %d, previous %d; want the side's previous alone",
+			labeled(tt, tx.ChatZoomNext()), labeled(tt, tx.ChatZoomPrevious()))
+	}
+	tt.ClickAt(prev.X, prev.Y)
+	chatSettle(tt)
+	if _, k, ok := m.ChatZoomed(); !ok || k != chatZoomKeys[0] {
+		t.Fatalf("after the side's previous: %+v %v", k, ok)
+	}
+	tt.Key(0, ui.KeyRight)
+	chatSettle(tt)
+	if _, k, _ := m.ChatZoomed(); k != chatZoomKeys[1] {
+		t.Fatalf("the right arrow after a side's click: %+v", k)
+	}
+	tt.Key(0, ui.KeyEscape)
+	chatSettle(tt)
+	if _, _, ok := m.ChatZoomed(); ok {
+		t.Fatal("Esc after a side's click left the view open")
+	}
+}
+
+// TestZoomOneImage: one image, of a Chat or a tab, has no sides, and the hint
+// offers no arrows.
+func TestZoomOneImage(t *testing.T) {
+	tx := locales.In("en")
+	t.Run("chat", func(t *testing.T) {
+		tt, m, tok, _ := chatZoomRun(t, nil)
+		m.openChatZoom(m.Shown, []chatImageRef{{key: chatZoomKeys[0], label: "/srv/atlas/docs/design/empty-state.png"}}, 0)
+		chatSettle(tt)
+		_, _, middle := zoomSidePoints(t, tt, tok, 1440, tx.ChatZoomHintOne())
+		tt.Move(middle.X, middle.Y)
+		chatSettle(tt)
+		if labeled(tt, tx.ChatZoomNext()) != 0 || labeled(tt, tx.ChatZoomPrevious()) != 0 || tt.HasText(tx.ChatZoomCount("1", "1")) {
+			t.Fatalf("one image switches: %v", tt.Texts())
+		}
+	})
+	t.Run("tab", func(t *testing.T) {
+		tt, m, _ := zoomFixture(t, func(m *Model) { m.ZoomImage("image-wide") })
+		tt.Frame()
+		tt.Move(720, 450)
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		if m.ZoomedImage() == "" || labeled(tt, tx.ChatZoomNext()) != 0 || !tt.HasText(tx.ImageZoomHint()) {
+			t.Fatalf("a tab's image: %q %v", m.ZoomedImage(), tt.Texts())
+		}
+	})
+}
+
+// TestChatZoomIsTheView: a Chat's image shows in the window's one image view, so
+// that it says what waits behind it as a tab's does, counts as a dialog for the
+// focus to wait behind (followFocus), and lets go of the whole image as it shows a
+// tab's instead.
+func TestChatZoomIsTheView(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _, got := chatZoomRun(t, func(m *Model) {
+		m.Pending = []Request{tunnelRequest("en", time.Now())}
+	})
+	m.Chats[m.Shown].Images[chatZoomKeys[0]].Full = nil
+	if err := tt.Click("docs/design/empty-state.png"); err != nil {
+		t.Fatal(err)
+	}
+	chatSettle(tt)
+	if _, _, ok := m.ChatZoomed(); !ok || !m.dialogOpen() || !tt.HasText(tx.DrawerPending(1)) {
+		t.Fatalf("open %v, dialog %v, in %v", ok, m.dialogOpen(), tt.Texts())
+	}
+	if !tt.Focused(tx.ImageZoomClose()) {
+		t.Fatal("the view took no focus")
+	}
+	if full := imagesAsked(*got, DoChatImageFull); !slices.Contains(full, chatZoomKeys[0]) {
+		t.Fatalf("the whole image not asked for: %+v", full)
+	}
+	*got = nil
+	m.Right.Tabs = append(m.Right.Tabs, RightTab{ID: "image-wide", Image: &Image{Path: "/srv/atlas/e2e/shots/dashboard.png", State: FileLoading}})
+	m.ZoomImage("image-wide")
+	chatSettle(tt)
+	if _, _, ok := m.ChatZoomed(); ok || m.ZoomedImage() != "image-wide" {
+		t.Fatalf("still the Chat's: %q", m.ZoomedImage())
+	}
+	if !slices.ContainsFunc(*got, func(a Action) bool { return a.Kind == DoChatImageFull && a.Image == nil }) {
+		t.Fatal("the tab's image kept the Chat's whole image")
+	}
+}

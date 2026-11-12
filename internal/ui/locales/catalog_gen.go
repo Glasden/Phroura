@@ -21066,6 +21066,22 @@ func (msgs Messages) ChatZoomHint() string {
 	return Catalog.Format(msgs.locale, "chatZoomHint", nil)
 }
 
+// ChatZoomHintOne says "Ctrl+C copy · Esc close"
+// in the language the app shows.
+//
+// Chat's full-window image view showing the only image of its segment: the
+// keys it takes, at the bottom right.
+func ChatZoomHintOne() string { return In(i18n.Locale()).ChatZoomHintOne() }
+
+// ChatZoomHintOne says "Ctrl+C copy · Esc close"
+// in the language of msgs.
+//
+// Chat's full-window image view showing the only image of its segment: the
+// keys it takes, at the bottom right.
+func (msgs Messages) ChatZoomHintOne() string {
+	return Catalog.Format(msgs.locale, "chatZoomHintOne", nil)
+}
+
 // ChatZoomLoading says "Loading the image…"
 // in the language the app shows.
 //

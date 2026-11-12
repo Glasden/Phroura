@@ -263,10 +263,9 @@ type Model struct {
 	Activity []Activity
 	Pending  []Request
 	Drawer   Drawer
-	// zoom is the full-window image view (§9.11.4).
+	// zoom is the full-window image view (§9.11.4), of a tab's image or of a
+	// Chat's (ADR-0039).
 	zoom imageZoomState
-	// chatZoom is the full-window view of a Chat's images (ADR-0039).
-	chatZoom chatZoomState
 	// graph is the full-window history (§9.8).
 	graph historyZoomState
 

@@ -207,10 +207,10 @@ func fileHead(c *ui.Context, t *theme.Tokens, m *Model, id, p, root, link string
 
 // headPath is a viewer header's path: from the project when it is in it,
 // its directory muted and its name in Text, a symlink's target after it. It
-// takes the room the header leaves.
-func headPath(c *ui.Context, t *theme.Tokens, p, root, link string) {
+// takes the room the header leaves, and returns its row.
+func headPath(c *ui.Context, t *theme.Tokens, p, root, link string) ui.Element {
 	dir, base := shownPath(p, root)
-	ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
+	return ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
 		if dir != "" {
 			mono(c, t, dir, t.Type.Small, t.Color.TextMuted).Shrink(1).MinWidth(0)
 		}

@@ -122,7 +122,8 @@ var chatCardScreens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.ChatChangesTitle(5)} }},
-	// An image read, filling the window: the segment's other a key away.
+	// An image read, filling the window: the segment's other a key away, or a click
+	// on the side the pointer over the image shows.
 	{name: "main-chat-image-zoom", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := chatCardsModel(t, l, now)
@@ -132,6 +133,12 @@ var chatCardScreens = []screen{
 			p.laidOut()
 			m.openChatZoom(m.Shown, p.segmentImages(0, len(p.items)), 0)
 			return m
+		},
+		act: func(tt *ui.Tester) {
+			tt.Move(720, 450)
+			tt.Frame()
+			tt.Advance(time.Second)
+			tt.Frame()
 		},
 		want: func(tx locales.Messages) []string {
 			return []string{"empty-state.png", tx.ChatZoomCount("1", "2"), tx.ImageCopy(), tx.ChatZoomHint()}

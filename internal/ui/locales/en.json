@@ -2778,6 +2778,8 @@
   "@chatZoomNext": {"description": "Chat's full-window image view: button to the segment's next image."},
   "chatZoomHint": "← → switch · Ctrl+C copy · Esc close",
   "@chatZoomHint": {"description": "Chat's full-window image view: the keys it takes, at the bottom right."},
+  "chatZoomHintOne": "Ctrl+C copy · Esc close",
+  "@chatZoomHintOne": {"description": "Chat's full-window image view showing the only image of its segment: the keys it takes, at the bottom right."},
   "chatZoomLoading": "Loading the image…",
   "@chatZoomLoading": {"description": "Chat's full-window image view while the image comes from the server."},
   "settingsChatCards": "In the conversation",
