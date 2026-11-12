@@ -22031,8 +22031,8 @@ func (msgs Messages) ChatDelegationResultLabel(name string, round int, state str
 // ChatResultLabel says "{name}'s result: {state}"
 // in the language the app shows.
 //
-// Chat: the bar of what a subagent or a workflow reported, where its notice
-// is, for assistive technology. state is how it ended.
+// Chat: the card of what a subagent or a workflow reported, where its
+// notice is (ADR-0046), for assistive technology. state is how it ended.
 func ChatResultLabel(name string, state string) string {
 	return In(i18n.Locale()).ChatResultLabel(name, state)
 }
@@ -22040,8 +22040,8 @@ func ChatResultLabel(name string, state string) string {
 // ChatResultLabel says "{name}'s result: {state}"
 // in the language of msgs.
 //
-// Chat: the bar of what a subagent or a workflow reported, where its notice
-// is, for assistive technology. state is how it ended.
+// Chat: the card of what a subagent or a workflow reported, where its
+// notice is (ADR-0046), for assistive technology. state is how it ended.
 func (msgs Messages) ChatResultLabel(name string, state string) string {
 	return Catalog.Format(msgs.locale, "chatResultLabel", map[string]any{"name": name, "state": state})
 }
@@ -22060,6 +22060,40 @@ func ChatResultMore() string { return In(i18n.Locale()).ChatResultMore() }
 // shows the rest.
 func (msgs Messages) ChatResultMore() string {
 	return Catalog.Format(msgs.locale, "chatResultMore", nil)
+}
+
+// ChatResultFull says "Full result"
+// in the language the app shows.
+//
+// Chat: the button at the foot of a workflow's result card that opens the
+// workflow's summary file, which holds the whole result, in the file
+// viewer.
+func ChatResultFull() string { return In(i18n.Locale()).ChatResultFull() }
+
+// ChatResultFull says "Full result"
+// in the language of msgs.
+//
+// Chat: the button at the foot of a workflow's result card that opens the
+// workflow's summary file, which holds the whole result, in the file
+// viewer.
+func (msgs Messages) ChatResultFull() string {
+	return Catalog.Format(msgs.locale, "chatResultFull", nil)
+}
+
+// ChatResultFailedAgents says "{count, plural, one {# failed} other {# failed}}"
+// in the language the app shows.
+//
+// Chat: at the end of the line of phases on a workflow's result card: how
+// many of its agents stopped on an error.
+func ChatResultFailedAgents(count int) string { return In(i18n.Locale()).ChatResultFailedAgents(count) }
+
+// ChatResultFailedAgents says "{count, plural, one {# failed} other {# failed}}"
+// in the language of msgs.
+//
+// Chat: at the end of the line of phases on a workflow's result card: how
+// many of its agents stopped on an error.
+func (msgs Messages) ChatResultFailedAgents(count int) string {
+	return Catalog.Format(msgs.locale, "chatResultFailedAgents", map[string]any{"count": count})
 }
 
 // ChatFoldLess says "Show less"

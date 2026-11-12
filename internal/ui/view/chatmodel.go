@@ -322,8 +322,10 @@ type ChatPane struct {
 	laid    bool
 
 	list ui.ListState
-	// replies: what the list keeps of the replies it has shown.
+	// replies: what the list keeps of the replies it has shown; results, of the
+	// results of subagents their notices' cards have (ADR-0046).
 	replies map[ChatKey]*chatReplyView
+	results map[ChatKey]*chatResultView
 	// open holds the items of the work the user opened, by their keys.
 	open map[ChatKey]bool
 	// cards says that a turn that changed files ends in a card of its changes
@@ -477,7 +479,7 @@ func (p *ChatPane) Reset(rows []proto.ChatRow) {
 	for i, r := range rows {
 		p.rows[i] = chatRowClean(r)
 	}
-	p.items, p.replies, p.reset = nil, nil, true
+	p.items, p.replies, p.results, p.reset = nil, nil, nil, true
 	p.rebuild()
 }
 

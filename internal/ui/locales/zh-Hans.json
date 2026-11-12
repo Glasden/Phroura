@@ -1472,6 +1472,8 @@
   "chatDelegationResultLabel": "委派 {name} 第 {round} 轮的结果：{state}",
   "chatResultLabel": "{name} 的结果：{state}",
   "chatResultMore": "展开",
+  "chatResultFull": "完整结果",
+  "chatResultFailedAgents": "{count, plural, other {# 个出错}}",
   "chatFoldLess": "收起",
   "chatDelegationBriefMore": "展开简报",
   "chatDelegationBriefOpen": "打开完整简报",

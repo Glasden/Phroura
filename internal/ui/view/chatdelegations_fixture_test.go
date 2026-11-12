@@ -154,32 +154,40 @@ func chatDelegationsDoneModel(t testing.TB, l lang, now time.Time) *Model {
 	return m
 }
 
+// chatAgentResultFile is where the fixture's workflow left its summary.
+const chatAgentResultFile = "/home/dev/.claude/projects/-home-dev-atlas-web/8f3c2a/workflows/wf_912a8f4d-604.json"
+
 // chatAgentResultRows are chatAgentsRows with the notices that came as two of what
-// they started ended: a subagent's, with what it reported, and the workflow's.
+// they started ended: a subagent's, with what it reported in Markdown, and the
+// workflow's, with what its script returned, cut short as Claude Code cuts it.
 func chatAgentResultRows(l lang, now time.Time) []proto.ChatRow {
 	at := func(d time.Duration) string { return now.Add(d).UTC().Format(time.RFC3339Nano) }
+	flow := l.s(
+		`{"confirmed":[{"file":"src/header/QuickSearch.tsx","line":42,"title":"快速搜索回车跳转时丢掉了筛选条件","severity":"high","verdict":{"real":true,"votes":3}},{"file":"src/search/url.ts","line":17,"title":"空标签会写进 URL","severity":"low","verdict":{"real":true,"votes":2}}],"refuted":[{"file":"src/search/EmptyState.tsx","title":"空状态缺少 aria-live"}],"summary":"2 个问题核实成立，1 个被否决；useFilters.ts 的核查出错，没有结论。"}`,
+		`{"confirmed":[{"file":"src/header/QuickSearch.tsx","line":42,"title":"Quick search drops the filters as it navigates on Enter","severity":"high","verdict":{"real":true,"votes":3}},{"file":"src/search/url.ts","line":17,"title":"An empty tag is written into the URL","severity":"low","verdict":{"real":true,"votes":2}}],"refuted":[{"file":"src/search/EmptyState.tsx","title":"The empty state lacks aria-live"}],"summary":"2 findings hold, 1 was refuted; the check of useFilters.ts failed with no verdict."}`)
 	return append(chatAgentsRows(l, now),
 		proto.ChatRow{Offset: 800, At: at(-2 * time.Minute), Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTask, ToolID: "t31", Ref: "a1",
 			Text: `Agent "Find the callers of the search page" completed`,
 			Task: &proto.ChatTask{Status: "completed", Tokens: 18400, ToolUses: 12, DurationMs: 41000, Result: l.s(
-				"搜索页有两个入口：\n1. src/app/routes.tsx 的 /search 路由直接渲染 SearchPage。\n2. src/header/QuickSearch.tsx 在回车时 navigate 到 /search?q=…，不带筛选条件。\n另外 src/search/SearchPage.test.tsx 挂载了它。没有别的调用方。",
-				"The search page has two ways in:\n1. The /search route in src/app/routes.tsx renders SearchPage directly.\n2. src/header/QuickSearch.tsx navigates to /search?q=… on Enter, without filters.\nsrc/search/SearchPage.test.tsx mounts it too. No other callers.")}},
+				"搜索页有两个入口：\n\n1. `src/app/routes.tsx` 的 `/search` 路由直接渲染 `SearchPage`。\n2. `src/header/QuickSearch.tsx` 在回车时跳到 `/search?q=…`，**不带筛选条件**。\n\n另外 `src/search/SearchPage.test.tsx` 挂载了它。没有别的调用方。",
+				"The search page has two ways in:\n\n1. The `/search` route in `src/app/routes.tsx` renders `SearchPage` directly.\n2. `src/header/QuickSearch.tsx` navigates to `/search?q=…` on Enter, **without filters**.\n\n`src/search/SearchPage.test.tsx` mounts it too. No other callers.")}},
 		proto.ChatRow{Offset: 900, Kind: proto.ChatKindText, Text: l.s("调用方清楚了：快速搜索不带筛选条件，这一点要在合并前确认。", "The callers are clear: quick search drops the filters, which needs confirming before the merge.")},
 		proto.ChatRow{Offset: 1000, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd, DurationMs: chatFloat(6000)},
 		proto.ChatRow{Offset: 1100, At: at(-30 * time.Second), Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTask, ToolID: "t33", Ref: "wf_912a8f4d-604",
-			Text: `Workflow "review-changes" failed`, Task: &proto.ChatTask{Status: "failed"}},
-		proto.ChatRow{Offset: 1200, Kind: proto.ChatKindText, Text: l.s("审查工作流在汇总时出错了，我看一下它的记录。", "The review workflow failed while summing up; I'll look at its record.")},
+			Text: `Dynamic workflow "review-changes" completed`, Task: &proto.ChatTask{Status: "completed", Tokens: 184300, ToolUses: 47, DurationMs: 154000, Result: flow}},
+		proto.ChatRow{Offset: 1200, Kind: proto.ChatKindText, Text: l.s("两个问题成立，先修快速搜索丢筛选条件的那个；useFilters.ts 我自己再看一遍。", "Two findings hold; I'll fix quick search dropping the filters first, and look at useFilters.ts myself.")},
 		proto.ChatRow{Offset: 1300, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd, DurationMs: chatFloat(4000)},
 	)
 }
 
-// chatAgentResultsModel is the main window on that Chat.
+// chatAgentResultsModel is the main window on that Chat, the workflow over with one
+// agent failed, its summary file there to open.
 func chatAgentResultsModel(t testing.TB, l lang, now time.Time) *Model {
 	m := chatAgentsModel(t, l, now)
 	p := m.Chats[m.Shown]
 	p.Reset(chatAgentResultRows(l, now))
 	over := chatAgentsOver(l)
-	over.Workflows[0].State = proto.ChatAgentFailed
+	over.Workflows[0].File = chatAgentResultFile
 	p.SetAgents(over)
 	m.Groups[0].Sessions[0].Background = widget.SessionBackground{}
 	return m
@@ -201,10 +209,12 @@ var chatDelegationScreens = []screen{
 			return []string{tx.ChatDelegationClaimTitle(), tx.ChatDelegationFactsTitle(), "STATUS: done", tx.SessionVerdictUnmet(), tx.SessionVerdictDone(),
 				tx.ChatDelegationOutside(1), "go vet ./internal/...", tx.ChatDelegationReport()}
 		}},
-	// A subagent's notice says what it reported: a bar of that where the notice is,
-	// and the workflow's how it ended.
+	// ADR-0046: where a subagent's notice is, a card of what it reported, in
+	// Markdown; where the workflow's is, its phases and what its script returned as
+	// an outline, folded, with its summary file to open.
 	{name: "main-chat-agent-results", w: 1440, h: 900, model: chatAgentResultsModel,
 		want: func(tx locales.Messages) []string {
-			return []string{"Explore", tx.ChatWorkflowCalls(12), tx.ChatWorkflowFailed(), tx.ChatResultMore()}
+			return []string{"Explore · haiku · ", tx.ChatWorkflowCalls(12), tx.ChatResultFailedAgents(1), "Review 2", "Verify 6", "confirmed:",
+				tx.ChatResultMore(), tx.ChatResultFull()}
 		}},
 }

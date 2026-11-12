@@ -246,10 +246,12 @@ func TestChatDelegationActions(t *testing.T) {
 	}
 }
 
-// TestChatResultBar: a subagent's notice that says what it reported is a bar of it
-// where the notice is, which opens the subagent's record as clicked; a workflow's
-// says how it ended; a notice that says nothing more is still a line.
-func TestChatResultBar(t *testing.T) {
+// TestChatResultCard: a subagent's notice that says what it reported is a card of it
+// where the notice is (ADR-0046), its head opening the subagent's record as clicked
+// and what it reported folded; a workflow's is a card of its phases and of what its
+// script returned as an outline, with its summary file to open; a failed one says
+// why; a notice that says nothing more is still a line.
+func TestChatResultCard(t *testing.T) {
 	tx := locales.In("en")
 	now := time.Now()
 	var did []Action
@@ -258,47 +260,97 @@ func TestChatResultBar(t *testing.T) {
 		p.Send, p.Images = ChatSendReady, nil
 		p.Reset(chatAgentResultRows("en", now))
 		over := chatAgentsOver("en")
-		over.Workflows[0].State = proto.ChatAgentFailed
+		over.Workflows[0].File = chatAgentResultFile
 		p.SetAgents(over)
 		m.Do = func(a Action) { did = append(did, a) }
 	})
 	chatSettle(tt)
-	if _, ok := tt.Find(tx.ChatResultLabel("Find the callers of the search page", tx.ChatAgentDone())); !ok {
-		t.Fatalf("no subagent's bar in %q", tt.Texts())
+	sub := tx.ChatResultLabel("Find the callers of the search page", tx.ChatAgentDone())
+	if _, ok := tt.Find(sub); !ok {
+		t.Fatalf("no subagent's card in %q", tt.Texts())
 	}
-	if _, ok := tt.Find(tx.ChatResultLabel("review-changes", tx.ChatWorkflowFailed())); !ok {
-		t.Fatalf("no workflow's bar in %q", tt.Texts())
+	if _, ok := tt.Find(tx.ChatResultLabel("review-changes", tx.ChatAgentDone())); !ok {
+		t.Fatalf("no workflow's card in %q", tt.Texts())
 	}
-	for _, s := range []string{chatJoin(tx.ChatWorkflowTokens("18.4K"), tx.ChatWorkflowCalls(12), chatSpan(tx, 41*time.Second)), tx.ChatResultMore()} {
+	for _, s := range []string{
+		chatJoin("Explore", "haiku", tx.ChatWorkflowTokens("18.4K"), tx.ChatWorkflowCalls(12), chatSpan(tx, 41*time.Second)),
+		"Review 2", "Verify 6", tx.ChatResultFailedAgents(1), "confirmed:", " src/header/QuickSearch.tsx", tx.ChatResultFull(),
+	} {
 		if !tt.HasText(s) {
 			t.Fatalf("no %q in %q", s, tt.Texts())
 		}
 	}
-	if tt.HasText(`Agent "Find the callers of the search page" completed`) || tt.HasText("src/header/QuickSearch.tsx navigates to /search?q=… on Enter, without filters.") {
-		t.Fatalf("the notice's line, or what it reported past its first lines: %q", tt.Texts())
+	if tt.HasText(`Agent "Find the callers of the search page" completed`) || tt.HasText(`Dynamic workflow "review-changes" completed`) || tt.HasText("refuted:") {
+		t.Fatalf("a notice's line, or the outline past its first rows: %q", tt.Texts())
 	}
 	if len(did) != 0 {
-		t.Fatalf("the bars did something by themselves: %+v", did)
+		t.Fatalf("the cards did something by themselves: %+v", did)
+	}
+	// The reply is built whole and clipped: its last line lies under the fold until
+	// it opens, then above the row that folds it again.
+	const last = "src/search/SearchPage.test.tsx mounts it too. No other callers."
+	chatScrollTo(t, tt, tx.ChatResultMore())
+	end, _ := tt.Find(last)
+	fold, _ := tt.Find(tx.ChatResultMore())
+	if end.Y < fold.Y {
+		t.Fatalf("the reply's last line at %v shows above its fold at %v", end, fold)
+	}
+	if err := tt.Click(tx.ChatResultMore()); err != nil {
+		t.Fatal(err)
+	}
+	chatSettle(tt)
+	end, _ = tt.Find(last)
+	fold, ok := tt.Find(tx.ChatFoldLess())
+	if !ok || end.Y+end.H > fold.Y {
+		t.Fatalf("the reply didn't open: its last line at %v, its fold at %v (%v)", end, fold, ok)
 	}
 	chatScrollTo(t, tt, tx.ChatResultMore())
 	if err := tt.Click(tx.ChatResultMore()); err != nil {
 		t.Fatal(err)
 	}
 	chatSettle(tt)
-	if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, "without filters.") }) {
-		t.Fatalf("the rest of what it reported didn't open: %q", tt.Texts())
+	if !tt.HasText("refuted:") || !tt.HasText(" 2 findings hold, 1 was refuted; the check of useFilters.ts failed with no verdict.") {
+		t.Fatalf("the outline didn't open: %q", tt.Texts())
 	}
-	// The bar's line, not the subagent's row under the turn that started it.
-	bar, _ := tt.Find(tx.ChatResultLabel("Find the callers of the search page", tx.ChatAgentDone()))
-	tt.ClickAt(bar.X+bar.W/2, bar.Y+4)
+	if err := tt.Click(tx.ChatResultFull()); err != nil {
+		t.Fatal(err)
+	}
+	chatSettle(tt)
+	if len(did) != 1 || did[0].Kind != DoOpenPath || did[0].Path != chatAgentResultFile {
+		t.Fatalf("the full result did %+v", did)
+	}
+	did = nil
+	// The card's head, not the subagent's row under the turn that started it.
+	chatScrollTo(t, tt, "Find the callers of the search page")
+	head, _ := tt.Find(sub)
+	tt.ClickAt(head.X+head.W/2, head.Y+8)
 	chatSettle(tt)
 	if len(did) != 1 || did[0].Kind != DoChatAgentShow || did[0].ID != "a1" {
-		t.Fatalf("the bar did %+v", did)
+		t.Fatalf("the head did %+v", did)
+	}
+
+	// The workflow failed: the card says why, and has no result to open.
+	p := m.Chats[m.Shown]
+	rows := chatAgentResultRows("en", now)
+	for i := range rows {
+		if rows[i].Ref == "wf_912a8f4d-604" && rows[i].Notice == proto.ChatNoticeTask {
+			rows[i].Task = &proto.ChatTask{Status: "failed"}
+		}
+	}
+	p.Reset(rows)
+	over := chatAgentsOver("en")
+	over.Workflows[0].State, over.Workflows[0].Error = proto.ChatAgentFailed, "TypeError: no findings"
+	p.SetAgents(over)
+	chatSettle(tt)
+	if _, ok := tt.Find(tx.ChatResultLabel("review-changes", tx.ChatWorkflowFailed())); !ok {
+		t.Fatalf("no failed workflow's card in %q", tt.Texts())
+	}
+	if n := strings.Count(strings.Join(tt.Texts(), "\n"), "TypeError: no findings"); n < 2 {
+		t.Fatalf("the error shows %d times, not on the card as well as under the call: %q", n, tt.Texts())
 	}
 
 	// The snapshot doesn't know them, and the notices say nothing more: lines.
-	p := m.Chats[m.Shown]
-	rows := chatAgentResultRows("en", now)
+	rows = chatAgentResultRows("en", now)
 	for i := range rows {
 		if rows[i].Notice == proto.ChatNoticeTask {
 			rows[i].Task.Result = ""
@@ -307,7 +359,91 @@ func TestChatResultBar(t *testing.T) {
 	p.Reset(rows)
 	p.SetAgents(nil)
 	chatSettle(tt)
-	if !tt.HasText(`Agent "Find the callers of the search page" completed`) || !tt.HasText(`Workflow "review-changes" failed`) {
+	if !tt.HasText(`Agent "Find the callers of the search page" completed`) || !tt.HasText(`Dynamic workflow "review-changes" completed`) {
 		t.Fatalf("no notices' lines in %q", tt.Texts())
 	}
+}
+
+// TestChatResultNotJSON: what a workflow returned that is no JSON object or array
+// shows as its text, folded as a reply's.
+func TestChatResultNotJSON(t *testing.T) {
+	now := time.Now()
+	tt, _, _ := chatRunWith(t, func(m *Model) {
+		p := m.Chats[m.Shown]
+		p.Send, p.Images = ChatSendReady, nil
+		rows := chatAgentResultRows("en", now)
+		for i := range rows {
+			if rows[i].Ref == "wf_912a8f4d-604" && rows[i].Task != nil {
+				rows[i].Task.Result = "All three directories check out."
+			}
+		}
+		p.Reset(rows)
+		p.SetAgents(chatAgentsOver("en"))
+	})
+	chatSettle(tt)
+	if !tt.HasText("All three directories check out.") {
+		t.Fatalf("no result's text in %q", tt.Texts())
+	}
+	if tt.HasText(locales.In("en").ChatResultFull()) {
+		t.Fatal("a full result to open with no summary file")
+	}
+}
+
+// TestChatResultOutlineCases: a few rows with a long value still open, to all of it;
+// a workflow's JSON is an outline though the snapshot lost its run; and text that
+// starts as JSON and breaks off into words is text.
+func TestChatResultOutlineCases(t *testing.T) {
+	tx := locales.In("en")
+	now := time.Now()
+	run := func(t *testing.T, result string, agents *proto.ChatAgents) *ui.Tester {
+		tt, _, _ := chatRunWith(t, func(m *Model) {
+			p := m.Chats[m.Shown]
+			p.Send, p.Images = ChatSendReady, nil
+			rows := chatAgentResultRows("en", now)
+			for i := range rows {
+				if rows[i].Task == nil {
+					continue
+				}
+				// The subagent's card says how it ended alone: the one fold is the
+				// workflow's.
+				switch rows[i].Ref {
+				case "wf_912a8f4d-604":
+					rows[i].Task.Result = result
+				case "a1":
+					rows[i].Task.Result = ""
+				}
+			}
+			p.Reset(rows)
+			p.SetAgents(agents)
+		})
+		chatSettle(tt)
+		return tt
+	}
+	t.Run("few rows, a long value", func(t *testing.T) {
+		tt := run(t, `{"summary":"first line\nsecond line","ok":true}`, chatAgentsOver("en"))
+		if !tt.HasText(" first line") || tt.HasText("second line") {
+			t.Fatalf("not folded to its first line: %q", tt.Texts())
+		}
+		chatScrollTo(t, tt, tx.ChatResultMore())
+		if err := tt.Click(tx.ChatResultMore()); err != nil {
+			t.Fatal(err)
+		}
+		chatSettle(tt)
+		if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, "second line") }) {
+			t.Fatalf("didn't open: %q", tt.Texts())
+		}
+	})
+	t.Run("run unknown", func(t *testing.T) {
+		rows := chatAgentResultRows("en", now)
+		tt := run(t, rows[len(rows)-3].Task.Result, nil)
+		if !tt.HasText("confirmed:") || tt.HasText(`{"confirmed"`) || tt.HasText(tx.ChatResultFull()) {
+			t.Fatalf("not an outline, or a file to open: %q", tt.Texts())
+		}
+	})
+	t.Run("text in brackets", func(t *testing.T) {
+		tt := run(t, "[done] 3 agents ran", chatAgentsOver("en"))
+		if !tt.HasText("[done] 3 agents ran") {
+			t.Fatalf("no text in %q", tt.Texts())
+		}
+	})
 }

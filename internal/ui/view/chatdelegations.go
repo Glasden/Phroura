@@ -781,8 +781,8 @@ func chatDelegationFile(c *ui.Context, t *theme.Tokens, m *Model, r *proto.ChatD
 }
 
 // chatTaskNotice builds a background task's notice: the cards of the delegations'
-// rounds it brought back, a native subagent's or a workflow's bar, or the line it
-// always was. It reports whether it built anything but the line.
+// rounds it brought back, the card of what a native subagent or a workflow
+// reported (ADR-0046), or the line it always was. It reports whether it built anything but the line.
 func chatTaskNotice(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, it *ChatItem) bool {
 	if rounds := p.dels.byReport[it.Ref]; it.Ref != "" && len(rounds) > 0 {
 		ui.Column(c.Key("results")).Shrink(0).Gap(t.Space(2)).Padding(0, 0, t.Space(2), 0).Children(func() {
@@ -796,7 +796,7 @@ func chatTaskNotice(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name 
 	if it.Task == nil || it.Task.Result == "" && sub == nil && flow == nil {
 		return false
 	}
-	chatResultBar(c, t, m, p, name, it, sub, flow)
+	chatNativeResult(c, t, m, p, name, it, sub, flow)
 	return true
 }
 
@@ -828,84 +828,6 @@ func chatTaskStateWord(t *theme.Tokens, tx locales.Messages, status string, flow
 		return tx.ChatAgentStopped(), t.Color.TextMuted, false
 	}
 	return tx.ChatAgentDone(), t.Color.TextMuted, false
-}
-
-// chatResultBar builds a native subagent's or a workflow's result where its notice
-// is (§9.20): who, how it ended and what it took, a line tall, a button to the
-// subagent's record when the snapshot knows it; under it the start of what it
-// reported, folded past its first lines.
-func chatResultBar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, it *ChatItem, sub *proto.ChatSubagent, flow *proto.ChatWorkflow) {
-	tx := locales.In(c.Locale())
-	task := ChatTask(it)
-	who, about, mark := it.Text, "", icons.Bot
-	switch {
-	case sub != nil:
-		who, about = chatSubagentName(tx, sub)
-	case flow != nil:
-		mark, who = icons.Workflow, flow.Name
-		if who == "" {
-			who = tx.ChatItemWorkflow()
-		}
-	}
-	word, col, failed := chatTaskStateWord(t, tx, task.Status, flow != nil)
-	var usage []string
-	if task.Tokens > 0 {
-		usage = append(usage, tx.ChatWorkflowTokens(chatTokens(tx, c.Locale(), task.Tokens)))
-	}
-	if task.ToolUses > 0 {
-		usage = append(usage, tx.ChatWorkflowCalls(task.ToolUses))
-	}
-	if task.DurationMs > 0 {
-		usage = append(usage, chatSpan(tx, time.Duration(task.DurationMs)*time.Millisecond))
-	}
-	bar := ui.Column(c.Key("result-bar")).Shrink(0).Padding(0, 0, t.Space(2), 0).Label(tx.ChatResultLabel(who, word))
-	bar.Children(func() {
-		var row ui.Element
-		if sub != nil {
-			row = ui.ButtonBase(c).Tooltip(tx.ChatSubOpen())
-		} else {
-			row = ui.Row(c)
-		}
-		row.Height(t.Chat.Line).Shrink(0).Margin(0, -t.Space(1.5)).Padding(0, t.Space(1.5)).Gap(t.Space(1.5)).AlignItems(ui.Center).Radius(t.Radius.Sm)
-		near := sub != nil && (row.Hovered() || row.Focused())
-		if near {
-			row.Background(t.Color.StateHover)
-		}
-		if sub != nil && row.Clicked() {
-			m.chatSubOpener(name)(sub.ID, "")
-		}
-		row.Children(func() {
-			icon(c, mark, t.Icon.Small, t.Color.TextMuted)
-			nameCol := t.Color.TextSecondary
-			if near {
-				nameCol = t.Color.Text
-			}
-			text(c, who, t.Type.Small, nameCol).Shrink(1).MinWidth(0)
-			if about != "" {
-				text(c, about, t.Type.Caption, t.Color.TextMuted).Shrink(100).MinWidth(0)
-			}
-			grow(c)
-			if len(usage) > 0 {
-				text(c, strings.Join(usage, " · "), t.Type.Caption, t.Color.TextMuted).Shrink(0).FontFeatures(t.Type.Tabular...)
-			}
-			ui.Row(c).Shrink(0).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-				if failed {
-					icon(c, icons.CircleX, t.Icon.Small, col)
-				}
-				text(c, word, t.Type.Small, col)
-			})
-		})
-		if task.Result == "" {
-			return
-		}
-		result := task.Result
-		if task.ResultTruncated {
-			result += "…"
-		}
-		ui.Column(c).Shrink(0).Padding(0, 0, 0, t.Chat.Indent).Children(func() {
-			chatFoldText(c, t, p, bar, "result:"+strconv.FormatInt(it.Key().Offset, 10)+":"+strconv.Itoa(it.Key().Index), result, max(t.Chat.ResultLines, 1), tx.ChatResultMore(), tx.ChatFoldLess(), t.Color.TextSecondary)
-		})
-	})
 }
 
 // ChatTask is a notice's task, cleaned for the list: none is the zero task.
