@@ -1608,12 +1608,16 @@ serve 依次做：
   base.json       serve 在启动前写，事实的起点
   end.json        这一轮结束后第一个观察者写，O_EXCL
   checks.json     报告结果的 CLI 跑完 check 后写，O_EXCL；await --recheck 用 tmp 加 rename 替换
-  announced       认领标记，O_EXCL 建的空文件
+  announced       认领标记，O_EXCL：第一个报告这一轮的 CLI 的 caller（见下），{"conversation": "…", "task": "…"}，不知道时是 {}；旧版本建的是空文件
   needs_user      最近一次为之返回过的阻塞（那一行事件的 at），只往后改
-  delegate-receipt.json  delegate、send 启动成功后写，O_EXCL：{"wait": "background|poll"}，只给重试的 send 照原来的方式回执用，不是事实。没有时按调用方的能力表，认不出就 poll
+  delegate-receipt.json  delegate、send 启动成功后写，O_EXCL：{"wait": "background|poll", "caller": {…}}。wait 只给重试的 send 照原来的方式回执用，不是事实，没有时按调用方的能力表，认不出就 poll；caller 是发起这一轮的命令（见下），不知道时省略
+  brief.md        delegate、send 启动成功后写，O_EXCL：这一轮父 agent 写的简报正文（头部之后的部分；send 不含 --changes 附加的那段），原样，最多 64 KiB，超出的截掉。只给 Chat 显示（ADR-0045），不是事实
+  result.json     报告这一轮结果的 CLI（delegate、send、await）写，tmp 加 rename：它打印的信封（§7.8 的 --json 形状，没有 claim.reply 和 next）。同一轮再报告（点名的 await、--recheck）就替换。只给 Chat 显示，不是事实的来源
 ```
 
 委派的字段（`round`、`prev`、`msgKey`、`writes`、`checks`、`presetFp`、`model`、`effort`）只在 `round` ≥ 1 时出现，`round` 大于 1 时必须有 `prev`；`writes`、`checks`、`msgKey` 的规则见 §7.8，`presetFp` 是 16 位十六进制，`model`、`effort` 规则同预设的同名字段（ADR-0018）。不合规则返回 `invalid_params`。这几个字段只给 CLI 读，serve 只据 `round` 决定写不写 `base.json`、`end.json`，从不执行 `checks`。`O_EXCL` 的文件都先写临时文件再 `link` 成目标名，目标已存在就放弃：读的一方要么看不到，要么看到完整的内容。
+
+**caller**（ADR-0045）：运行 CLI 的那个 agent 对话和它的后台任务，是调用方 harness 的一项能力，由适配器从环境里读，核心只当不透明的字符串比较。`conversation` 是这个对话的记录在 `chat.subscribe` 里的标识（Claude 是记录文件名去掉 `.jsonl`，取自 `CLAUDE_CODE_SESSION_ID`）；`task` 是 harness 给这次命令的后台任务 id（Claude 是 `readlink /proc/self/fd/1` 匹配 `/tasks/<id>.output` 时的 `<id>`；前台运行时也有，只是记录里找不到它）。两个都匹配 `^[0-9A-Za-z_-]{1,64}$`，不匹配的省略；都没有时不写 `caller`（`announced` 写 `{}`）。读的一方把不是 JSON 的 `announced`（旧的空文件）当作没有 `caller`。`brief.md`、`result.json`、`caller` 写不了（沙箱、权限）只少显示，不影响委派，stderr 不另提示。
 
 每次派发一个新目录，所以 `result.md` 不会是旧的：`codex exec -o` 失败时既不创建也不动已有文件。
 
@@ -1747,6 +1751,10 @@ serve 依次做：
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 50100, "end": 50100, "rows": [], "agents": {"workflows": [{"run": "wf_912a8f4d-604", "name": "review-chat-polish", "state": "running", "phases": ["Review", "Verify"], "agents": [{"id": "a373c7db0ab1faf60", "label": "review:state-layout", "phase": "Review", "model": "sonnet", "state": "done"}, {"id": "ae4e0851c6fdc7afe", "label": "verify:state-layout", "phase": "Verify", "model": "sonnet", "state": "running"}]}]}}}
 // 工作流结束后带汇总里的合计；失败和被停的带 error
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 50100, "end": 50100, "rows": [], "agents": {"workflows": [{"run": "wf_76eeb818-783", "name": "s21-probe", "summary": "S21 probe workflow", "state": "failed", "error": "Error: s21 script error", "phases": ["One", "Two"], "agents": [{"id": "a096b592052c92a32", "label": "one:a", "phase": "One", "model": "sonnet", "state": "done"}], "tokens": 202, "toolCalls": 1, "durationMs": 5214}]}}}
+// 这个对话发起的委派（ADR-0045）：工作中，task 对上发起它的那次 Bash 结果的 ref
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 50100, "end": 50100, "rows": [], "delegations": {"rounds": [{"id": "sp_3f9a1c0d2b4e6f70", "name": "chat-ready", "round": 1, "task": "byqmd2h63", "kind": "codex", "preset": "impl", "model": "gpt-6.1-sol", "effort": "high", "mode": "tui", "session": "ph-telescopefish-3", "cwd": "/home/u/proj", "writes": ["internal/helper/chat_ready*.go", "docs/protocol.md"], "checks": ["go test ./internal/helper -run ChatReady", "go vet ./internal/helper"], "brief": "# chat-ready\n在 serve 里实现 protocol §6.15 的 chat.ready。\n", "briefBytes": 6812, "briefPath": "/home/u/.phroura/spawn/sp_3f9a1c0d2b4e6f70/brief.md", "verdict": "working", "startedAt": "2026-11-12T10:02:11Z", "seconds": 252}]}}}
+// 结束、检查跑完、被取走之后：reported 对上带回它的那条 task 提示的 ref
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 52000, "end": 52000, "rows": [], "delegations": {"rounds": [{"id": "sp_3f9a1c0d2b4e6f70", "name": "chat-ready", "round": 1, "task": "byqmd2h63", "reported": "byqmd2h63", "kind": "codex", "preset": "impl", "model": "gpt-6.1-sol", "effort": "high", "mode": "tui", "session": "ph-telescopefish-3", "cwd": "/home/u/proj", "writes": ["internal/helper/chat_ready*.go", "docs/protocol.md"], "checks": ["go test ./internal/helper -run ChatReady", "go vet ./internal/helper"], "verdict": "unmet", "startedAt": "2026-11-12T10:02:11Z", "settledAt": "2026-11-12T10:13:13Z", "seconds": 662, "claim": {"status": "done", "summary": "Added chat.ready with the pgrp check; 14 targeted tests pass."}, "checkResults": [{"cmd": "go test ./internal/helper -run ChatReady", "exit": 0, "seconds": 14.2, "timedOut": false, "tail": "ok  \tphroura/internal/helper\t14.2s"}, {"cmd": "go vet ./internal/helper", "exit": 1, "seconds": 3.1, "timedOut": false, "tail": "internal/helper/chat_ready.go:88: unreachable code"}], "changes": {"files": [{"path": "internal/helper/chat_ready.go", "status": "A", "added": 180, "deleted": 0}, {"path": "internal/helper/chat_ready_test.go", "status": "A", "added": 29, "deleted": 0}, {"path": "docs/protocol.md", "status": "M", "added": 3, "deleted": null}], "dirtyAtStart": 1}, "replyPath": "/home/u/.phroura/spawn/sp_3f9a1c0d2b4e6f70/replies/e7.md"}]}}}
 // 记录文件没了、被换掉或变短，订阅随之结束
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 50100, "end": 50100, "rows": [], "ended": true}}
 // 记录文件还不存在（新会话在第一条消息之前）：不带 file 的 reset，文件出现后再发一条带 file 的
@@ -1776,6 +1784,9 @@ serve 依次做：
 {"offset": 44000, "index": 1, "kind": "toolResult", "toolId": "exec-00000000-0000-4000-a000-000000000001", "text": "ok demo\n"}
 {"offset": 45100, "kind": "toolResult", "toolId": "toolu_03", "text": "[image]", "images": 1}
 {"offset": 45600, "kind": "toolResult", "toolId": "toolu_06", "text": "Workflow launched in background.", "ref": "wf_912a8f4d-604"}
+{"offset": 45700, "kind": "toolResult", "toolId": "toolu_07", "text": "Command running in background with ID: byqmd2h63. …", "ref": "byqmd2h63"}
+{"offset": 51000, "kind": "notice", "notice": "task", "text": "Agent \"Survey the store module\" finished", "toolId": "toolu_04", "ref": "a88e9e908d2e49469", "task": {"status": "completed", "result": "The store keeps sessions in …", "tokens": 18210, "toolUses": 23, "durationMs": 48211}}
+{"offset": 52000, "kind": "notice", "notice": "task", "text": "Background command \"Delegate chat-ready\" completed (exit code 0)", "toolId": "toolu_07", "ref": "byqmd2h63", "task": {"status": "completed"}}
 {"offset": 46000, "kind": "toolUse", "toolId": "exec-00000000-0000-4000-a000-000000000002:0", "tool": "apply_patch", "summary": "/home/u/proj/src/app.go", "text": "/home/u/proj/src/app.go", "nested": true}
 {"offset": 46000, "index": 1, "kind": "toolResult", "toolId": "exec-00000000-0000-4000-a000-000000000002:0", "added": 1, "removed": 1, "patch": "@@ -1,1 +1,1 @@\n-package main\n+package app"}
 {"offset": 47800, "index": 1, "kind": "notice", "notice": "interrupted"}
@@ -1788,13 +1799,15 @@ serve 依次做：
 | `thinking` | 思考 | `text`；`durationMs` |
 | `toolUse` | 工具调用 | `toolId`、`tool`；`summary`：一行摘要，可以空；`text`：输入，纯文本，Bash 只放命令；可选的 `title` 取任意工具 `input.description` 的非空字符串，和 `summary` 一样取第一个非空行、折叠空白，最多 200 个 rune，空或不是字符串时省略；可选的 `bytes` 只给 Write，是 `input.content` 字符串截断前的字节数，空内容为 0，没有字符串内容时省略 |
 | `toolResult` | 工具结果，按 `toolId` 和调用配对 | `toolId`；`text`：输出，可以空；`error`；可选的 `images` 是结果里能用 `chat.image`（§6.17）取的图片的个数，图片本身不传，为 0 时省略（ADR-0039）：Claude 数 `tool_result.content` 数组里 `type` 为 `image`、`source.type` 为 `base64` 的块（`text` 里照旧写 `[image]`），Codex 数 `*_output` 的 `output` 数组里 `type` 为 `input_image`、`image_url` 以 `data:` 开头的元素；可选的 `added`、`removed` 和 `patch` 只在用户记录恰好一个 `tool_result` 块时取顶层 `toolUseResult`，多个或无法确认数量时都省略；没有对象或没有数组 `structuredPatch` 时都省略。`added`、`removed` 总是一起给，统计所有 hunk 的 `lines` 字符串里以 `+`、`-` 开头的行；空数组且 `type` 为 `create` 时，按字符串 `content` 的 `\n` 分行（结尾换行不多算，空内容为 0），`added` 为行数、`removed` 为 0，没有字符串内容时都省略。`patch` 是统一差异正文，无 `---`/`+++` 文件头：每个 hunk 为 `@@ -oldStart,oldLines +newStart,newLines @@`，后接原样的 `lines`，用 `\n` 连接；新建文件是 `@@ -0,0 +1,N @@`，每行内容前加 `+`。hunk 字段缺失或类型不对时省略 `patch`，行数按能数的数；正文超过 64 KiB 时省略 `patch`，只保留行数；`patch` 总是完整的，和 `truncated` 无关 |
-| `notice` | 提示 | `notice`：`interrupted`（用户中断）、`apiError`、`compacted`（上下文被压缩）、`command`（本地命令的输出）、`task`（后台任务的通知）、`turnEnd`（回合结束，带 `durationMs`）、`info`、`skipped`（这一行太大，没有解析）；`text` 可选 |
+| `notice` | 提示 | `notice`：`interrupted`（用户中断）、`apiError`、`compacted`（上下文被压缩）、`command`（本地命令的输出）、`task`（后台任务的通知）、`turnEnd`（回合结束，带 `durationMs`）、`info`、`skipped`（这一行太大，没有解析）；`text` 可选。`task` 可选地带 `toolId`（发起这个任务的调用）、`ref`（任务的 id）和 `task` 对象（见下，ADR-0045） |
 
 `toolUse` 的可选布尔字段 `command` 表示 Codex 实际执行的命令，`text` 是命令正文，配对结果的 `text` 是命令输出。可选布尔字段 `nested` 表示 Codex 程序化工具脚本里实际执行的一次改文件或看图（`FileChange`、`ImageView`，见下文的来源）。可选布尔字段 `script` 标记分页记录中只引用命令、终端轮询、改文件和看图的外层程序化工具脚本，以及等待这类运行时的 `wait`。
 
 共有字段：`offset` 是产生这一条的记录行在文件里的字节位置；`index` 是同一行产生多条时的序号，从 0 开始，为 0 时省略，`offset` 和 `index` 合起来是这一条的身份；`at` 取自记录行，可选；`truncated` 表示 `text` 被截断，或者这一记录行后面的条目被丢掉了。新增 `kind`、`notice` 和字段不升版本，终端跳过不认识的。所有文字都来自 agent 和它读到的内容，是不可信文本。
 
-`toolResult` 的可选字段 `ref` 是这次调用启动的东西在 `agents` 里的 id（ADR-0044）：Claude 取顶层 `toolUseResult.runId`，只在同一个对象的 `taskType` 是 `local_workflow`（`Workflow` 工具的结果）、并且值匹配 `agents` 里 `run` 的格式时带。终端靠它把这一行和 `agents.workflows` 里的一项对上；子代理不用它，`agents.subagents` 的项自己带 `toolId`。
+`toolResult` 的可选字段 `ref` 是这次调用启动的东西在 `agents` 里的 id（ADR-0044）：Claude 取顶层 `toolUseResult.runId`，只在同一个对象的 `taskType` 是 `local_workflow`（`Workflow` 工具的结果）、并且值匹配 `agents` 里 `run` 的格式时带。终端靠它把这一行和 `agents.workflows` 里的一项对上；子代理不用它，`agents.subagents` 的项自己带 `toolId`。Claude 的结果顶层 `toolUseResult.backgroundTaskId` 是字符串、匹配 `^[0-9A-Za-z_-]{1,64}$` 时（在后台运行的 `Bash`），`ref` 是它：这次调用启动的后台任务，终端用它对上 `delegations` 里一轮的 `task`（ADR-0045）。两者都有时取 `runId`。
+
+`task` 提示的 `toolId`、`ref` 和 `task` 对象（ADR-0045）：`toolId` 最长 128 字节，`ref` 匹配上面的格式，不合格的省略。`task` 对象的字段都可选，没有一个时省略整个对象：`status` 是任务怎么结束的，1–32 个 `[a-z_]`（Claude 见过 `completed`、`failed`、`killed`），终端不认识的照普通结束显示；`result` 是任务自己报告的结果（原生子代理最后的回复），最多 4096 字节，在 rune 边界截断，截过时 `resultTruncated` 为 `true`；`tokens`、`toolUses`、`durationMs` 是非负整数的用量。`text` 照旧是一行摘要。
 
 **Claude 的工具字段来源**（2.1.319）：`title`、`bytes` 来自 assistant 的 `tool_use.input`；增删行数和差异来自 user 记录顶层的 `toolUseResult`。Edit 的结果带 `structuredPatch`，Write 的结果带 `type`（`create` 或 `update`）、`structuredPatch` 和 `content`；Bash 等任意工具的 `input` 可以带 `description`。这些是没有文档的记录格式，Claude Code 升级后要回归；只解码用到的字段，不读取 `originalFile`，只在新建文件时解码结果的 `content`。
 
@@ -1854,6 +1867,18 @@ serve 依次做：
   - `workflows/<run>.json`（不超过 16 MiB，更大的当作没有；它带着所有代理的结果和日志，实测 8 个代理 500 KiB，用到的只有下面几个字段）在工作流结束时才出现。有它时：`status` 的 `completed`、`failed`、`killed` 给 `done`、`failed`、`stopped`，别的值当作没有这个文件；这时还是 `running` 的代理改成 `stopped`；`phases[].title` 给 `phases`，后面接上 journal 里出现过而它没有的阶段；`workflowName`（空着时保留脚本文件名给的）、`summary`、`totalTokens`、`totalToolCalls`、`durationMs` 给 `name`、`summary`、`tokens`、`toolCalls`、`durationMs`，`error` 的第一行给 `error`。
   - `interrupted`：上面算出来是 `running`，而 `<配置目录>/sessions/` 下没有一个文件的 `sessionId` 是这个对话、并且按 §6.5 的规则（`pid`、`procStart` 对得上活着的进程）算数。`/clear` 之后进程的 `sessionId` 换了，旧对话里没结束的代理也算这一种。
   - 目录项按固定的格式认：`agent-` 加 1–64 个 `[0-9a-z]`，`<run>` 是 `wf_` 加 1–60 个 `[0-9a-z-]`。别的名字（包括写到一半的 `.meta.json.tmp.*`）跳过。打开每个文件都不跟随符号链接，必须是当前用户拥有的常规文件。
+- 可选的 `delegations` 是这个对话发起或取回的委派轮次（ADR-0045，§6.12、§7.8），只给订阅的是主对话、并且适配器认得出记录的对话标识（§6.12 的 caller，现在只有 Claude）时带。和 `agents` 一样不来自记录行，和 `start`、`end` 无关：
+  - 是一个对象，`rounds` 是轮次的数组，按 `meta.json` 的 `created` 排，最多 20 轮，超出的丢最早的。选进来的是轮次目录里回执的 `caller.conversation` 或 `announced` 的 `conversation` 等于这个对话的标识的轮次，`round` ≥ 1 的才算。
+  - 每轮：`id`（`sp_…`）、`name`、`round`，`kind`、`preset`、`model`、`effort`、`mode`、`session`（子会话名）、`cwd`、`writes`、`checks` 取自 `meta.json`；`task` 是回执里 `caller.task`、并且 `caller.conversation` 是这个对话时才带（发起这一轮的那次命令的后台任务，对上 `toolResult` 的 `ref`）；`reported` 同样取自 `announced`（第一个报告它的命令，对上 `task` 提示的 `ref`）。
+  - `brief` 是 `brief.md` 开头的至多 4096 字节，在行尾截断（一行就超过时在 rune 边界）；`briefBytes` 是文件的字节数，大于 `brief` 时 `briefPath` 是这个文件的绝对路径，给文件查看器打开。没有 `brief.md` 时三个都省略。
+  - `verdict` 是 §7.8 的结论，按 CLI 同样的规则从这一轮的第一个回合和 `checks.json` 算（`working`、`needs_user` 也在内）。声明 `done`、有 `checks`、还没有 `checks.json` 时算出来是 `claimed`，终端据 `checks` 和 `checkResults` 显示"等待验收"或"正在验收"。`checking` 是这一轮已经结束、有 `checks`、没有 `checks.json`、并且有等待进程持有它的租约（§7.8）；`unread` 同快照里的（§6.5）。
+  - `startedAt`、`settledAt`、`seconds` 同信封的 `facts`；`claim` 是 `{status, summary}`，从回复解析，回复本身不带；`checkResults` 是 `checks.json` 的结果，每条的 `tail` 只留末尾至多 2048 字节，从整行开始。
+  - 有 `result.json` 时另带：`changes` 是 `{files, more, outside, commits, rewritten, shared, partial, dirtyAtStart}`，`files` 是信封 `facts.git.changed` 的前 50 项（`path`、`status`、`added`、`deleted`，同信封），`more` 是没列出的个数，`outside` 是 `outsideWrites` 的前 20 项，`dirtyAtStart` 是开始时已经脏的文件的个数；`gitError` 同信封；`presetChanged` 同信封，空的省略；`userTurns` 同信封。
+  - `replyPath` 是这一轮第一个回合的回复所在文件（`replies/<e>.md` 或 `result.md`）的绝对路径，有回复时才带，给文件查看器打开。
+  - 上限：`name` 同委派名；`kind`、`preset`、`model`、`effort`、`mode`、`session` 最长 128 字节；路径（`cwd`、`briefPath`、`replyPath`）是干净的绝对路径、最长 4096 字节；`writes`、`checks` 同 §7.8 的规则；`claim.summary` 同 `MaxDelegationSummaryChars`；`checkResults` 最多 16 条；文字都是合法 UTF-8，`brief`、`tail` 里只许换行和制表符这两种控制字符。一轮的 `id`、`name`、`round` 或 `verdict` 不合格时丢掉这一轮，别的字段不合格时省略。
+  - 发送同 `agents`：serve 最多每秒看一次，变了才带完整的当前值，终端整个替换；没有新的记录行时单独发一条 `rows` 为空、`start` 等于 `end` 的事件。读不到的轮次丢掉，全都读不到就不带。不带 `file` 的 `reset`、`ended` 事件、`chat.history` 结果和子代理记录的订阅不带它。结束了的轮次 serve 按文件的大小和修改时间缓存，不每秒重算。
+  - 都是不可信文本：简报是父 agent 写的，`claim` 和 `tail` 来自子 agent 和它跑的命令。终端清洗后显示，不进日志。
+- **Claude 的后台任务通知**（2.1.322，spike S21、S22）：文字以 `<task-notification>` 开头的用户消息，和 `attachment.type` 为 `queued_command`、`commandMode` 为 `task-notification` 的排队消息（看 `attachment.prompt`），都给 `notice: "task"`，`text` 照旧取 `<summary>`。`<tool-use-id>` 给 `toolId`，`<task-id>` 给 `ref`，`<status>` 给 `task.status`；`<result>` 给 `task.result`：从第一个 `<result>` 到最后一个 `</result>` 之间（结果是子代理写的，里面可能出现同样的标签），去掉首尾空白；`<usage>` 在最后一个 `</result>` 之后（没有结果时在 `<summary>` 之后）找，`<subagent_tokens>`、`<tool_uses>`、`<duration_ms>` 给 `tokens`、`toolUses`、`durationMs`。普通的后台命令没有 `<result>` 和 `<usage>`。
 - **Claude 的模型设置来源**（2.1.319，spike S12 实测）：
   - `type` 为 `api-request` 且 `querySource` 为 `repl_main_thread`：`params.model` 给出 `id`，`params.output_config.effort` 给出 `effort`。这是这次请求实际用的强度，`auto` 时是它当时解析成的级别；其它 `querySource` 不用。
   - `type` 为 `attachment`、`attachment.type` 为 `model`：`attachment.identity.modelId` 给出 `id`，`attachment.identity.marketingName` 给出 `name`。
