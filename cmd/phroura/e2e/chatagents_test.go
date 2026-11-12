@@ -1,0 +1,177 @@
+package e2e
+
+import (
+	"io/fs"
+	"path"
+	"slices"
+	"strings"
+	"testing"
+
+	"phroura/internal/drive"
+	claudeagents "phroura/internal/helper/testdata/chat/claude-agents"
+)
+
+const (
+	// The conversations of the two fixtures, and what they hold (spike S21).
+	agentsFlowSession = "3cbd9c71-7871-407f-869f-1699578cdbee"
+	agentsFlowRun     = "wf_6f1cbf5f-b83"
+	agentsSubSession  = "e7c4bd96-25d8-4ec3-be32-79e7ac98989d"
+)
+
+// agentsScript stands in for Claude Code with work of its own running behind its
+// turns. Run by a copy of bash named claude, the helper takes it for the agent; it
+// keeps the file Claude Code keeps of itself, which says that the conversation's
+// process lives, and sends the hooks of two conversations, one after the other, each
+// step as the scenario asks for it by a file in dir: a turn starts; it ends, with what
+// still runs behind it; and so again for the next conversation. Then it goes.
+const agentsScript = `set -u
+dir=$1 cfg=$2
+start=$(awk '{print $22}' "/proc/$$/stat")
+self() {
+	printf '{"pid":%s,"procStart":"%s","sessionId":"%s","cwd":"/home/u/proj","kind":"interactive","status":"%s"}' "$$" "$start" "$1" "$2" > "$cfg/sessions/$$.json.new"
+	mv -f "$cfg/sessions/$$.json.new" "$cfg/sessions/$$.json"
+}
+hook() {
+	printf '{"hook_event_name":"%s","session_id":"%s","transcript_path":"%s","cwd":"/home/u/proj","prompt_id":"p1","prompt":"x"%s}' "$1" "$2" "$cfg/projects/-home-u-proj/$2.jsonl" "$3" | "$HOME/.phroura/bin/phroura" hook claude
+}
+step() { while [ ! -e "$dir/$1" ]; do sleep 0.1; done; }
+mkdir -p "$cfg/sessions"
+trap 'rm -f "$cfg/sessions/$$.json"' EXIT
+self ` + agentsFlowSession + ` busy
+hook UserPromptSubmit ` + agentsFlowSession + ` ''
+step stop1
+self ` + agentsFlowSession + ` idle
+hook Stop ` + agentsFlowSession + ` ',"last_assistant_message":"done","background_tasks":[{"id":"w1","type":"workflow","status":"running","description":"S21 probe workflow","name":"s21-probe"}]'
+step next
+self ` + agentsSubSession + ` busy
+hook UserPromptSubmit ` + agentsSubSession + ` ''
+step stop2
+self ` + agentsSubSession + ` idle
+hook Stop ` + agentsSubSession + ` ',"last_assistant_message":"done","background_tasks":[{"id":"a88e9e908d2e49469","type":"subagent","status":"running","description":"probe sub","agent_type":"general-purpose"},{"id":"a2","type":"subagent","status":"running"}]'
+step end
+`
+
+// agentsFixture puts a fixture's files under the account's configuration directory
+// of Claude Code's, as that left them.
+func (s *server) agentsFixture(cfg, name string) {
+	s.t.Helper()
+	err := fs.WalkDir(claudeagents.FS, name, func(file string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(claudeagents.FS, file)
+		if err != nil {
+			return err
+		}
+		s.chatAppend(path.Join(cfg, strings.TrimPrefix(file, name+"/")), string(data))
+		return nil
+	})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// TestChatAgents runs ADR-0044 against the real helper, tmux and SSH, on the files
+// Claude Code left of its own subagents and workflows: serve reads them beside the
+// conversation's record and a Chat shows them, a workflow's card and a subagent's row,
+// following the files as they change; a row shows that agent's own record in place of
+// the conversation, and leads back; the session's row says what runs behind an idle
+// agent, as its hook told; and with the agent's process gone, what ran is interrupted.
+func TestChatAgents(t *testing.T) {
+	r := newRig(t)
+	r.quietRight()
+	w := r.connect(session)
+	srv := r.srv
+	home := strings.TrimSpace(srv.must(`printf %s "$HOME"`))
+	cfg, dir := home+"/.claude", home+"/e2e/chat-agents"
+	project := cfg + "/projects/-home-u-proj"
+	clean := "rm -rf " + shellQuote(project) + " " + shellQuote(dir)
+	srv.must(clean + " && mkdir -p " + shellQuote(dir))
+	t.Cleanup(func() { srv.run(clean) })
+	srv.agentsFixture(cfg, "wf-running")
+	srv.agentsFixture(cfg, "running")
+	step := func(name string) { srv.must("touch " + shellQuote(dir+"/"+name)) }
+	// A session's row reads as its title alone, the count beside it being part of
+	// the button: the element tree has what runs behind it in the row's description,
+	// which is its tooltip. The count itself is in the pictures.
+	behind := func(what string) func(*drive.Tree) bool {
+		tip := tx.SessionBackgroundTip(what)
+		return func(tree *drive.Tree) bool {
+			return slices.ContainsFunc(tree.Nodes, func(n drive.Node) bool {
+				return n.Role == "button" && strings.Contains(n.Description, tip)
+			})
+		}
+	}
+	noneBehind := func(tree *drive.Tree) bool { return !behind("")(tree) }
+	agent := func(label, state string) drive.Selector {
+		return drive.ByLabel(tx.ChatAgentLabel(label, state)).Role("button")
+	}
+
+	srv.must(`cp "$(command -v bash)" ` + shellQuote(dir+"/claude") +
+		" && printf %s " + shellQuote(agentsScript) + " > " + shellQuote(dir+"/agent.sh"))
+	line := strings.Join([]string{shellQuote(dir + "/claude"), shellQuote(dir + "/agent.sh"), shellQuote(dir), shellQuote(cfg)}, " ")
+	srv.must("tmux send-keys -t " + paneTarget(session) + " -l " + shellQuote(line))
+	srv.must("tmux send-keys -t " + paneTarget(session) + " Enter")
+
+	// The workflow's card, by phase, from the journal beside the record.
+	w.Shown("the choice of a Chat", drive.ByLabel(tx.ChatViewChat()))
+	w.Click(drive.ByLabel(tx.ChatViewChat()))
+	w.Shown("the workflow's card", drive.ByLabel(tx.ChatWorkflowLabel("s21-probe", tx.ChatAgentRunning())))
+	w.Shown("the agent that ended", agent("one:a", tx.ChatAgentDone()))
+	w.Shown("the agent that runs", agent("one:b", tx.ChatAgentRunning()))
+	w.chatShows(tx.ChatWorkflowPhaseProgress(1, 2))
+	w.WaitFor("nothing behind a turn that runs", noneBehind)
+	w.snap("agents-1-workflow")
+
+	// The journal goes on: the card follows it.
+	srv.chatAppend(project+"/"+agentsFlowSession+"/subagents/workflows/"+agentsFlowRun+"/journal.jsonl",
+		`{"type":"result","key":"v2:e2e","agentId":"a872548fcc620c11f","result":"b answer"}`+"\n")
+	w.Shown("the second agent ended", agent("one:b", tx.ChatAgentDone()))
+	w.chatShows(tx.ChatWorkflowPhaseProgress(2, 2))
+
+	// An agent's own record in place of the conversation: what the script asked of
+	// it, without the harness's framing, and what it answered. Nothing to write in.
+	w.Shown("the box of the conversation", drive.ByLabel(tx.ChatComposer()))
+	w.Click(agent("one:a", tx.ChatAgentDone()))
+	w.Shown("the way back", drive.ByLabel(tx.ChatSubBack()))
+	w.chatShows("SCRIPT wf_a please")
+	w.chatShows("a answer")
+	w.chatShows("s21-probe · One · sonnet")
+	w.Gone("a box under a subagent's record", drive.ByLabel(tx.ChatComposer()))
+	w.Gone("the conversation's card", drive.ByLabel(tx.ChatWorkflowLabel("s21-probe", tx.ChatAgentRunning())))
+	w.snap("agents-2-record")
+
+	// The turn ends with the workflow behind it: the session's row says so, here too.
+	step("stop1")
+	w.WaitFor("what runs behind the idle agent", behind(tx.SessionBackgroundWorkflows(1)))
+	w.Shown("the record still", drive.ByLabel(tx.ChatSubBack()))
+	w.snap("agents-3-behind")
+
+	// Back: the conversation as it was.
+	w.Click(drive.ByLabel(tx.ChatSubBack()))
+	w.Shown("the card again", drive.ByLabel(tx.ChatWorkflowLabel("s21-probe", tx.ChatAgentRunning())))
+	w.Shown("the box again", drive.ByLabel(tx.ChatComposer()))
+	w.Gone("the way back", drive.ByLabel(tx.ChatSubBack()))
+
+	// Another conversation in the same process, a subagent behind it: its row, and
+	// no count while its turn runs. What kind of agent it is lies in the row's
+	// button, which reads as its name and state: the picture has it.
+	step("next")
+	w.Shown("the subagent's row", agent("probe sub", tx.ChatAgentRunning()))
+	w.WaitFor("the last turn's count gone", noneBehind)
+	w.Click(agent("probe sub", tx.ChatAgentRunning()))
+	w.Shown("the way back from it", drive.ByLabel(tx.ChatSubBack()))
+	w.chatShows("SCRIPT sub_work please")
+	w.snap("agents-4-subagent")
+	step("stop2")
+	w.WaitFor("two behind the idle agent", behind(tx.SessionBackgroundSubagents(2)))
+	w.Click(drive.ByLabel(tx.ChatSubBack()))
+	w.Shown("the row again", agent("probe sub", tx.ChatAgentRunning()))
+
+	// The agent's process goes, with no hook to say so: what ran is not running,
+	// and the row of a session with no agent says nothing of it.
+	step("end")
+	w.Shown("the subagent interrupted", agent("probe sub", tx.ChatAgentInterrupted()))
+	w.WaitFor("nothing behind an agent that is gone", noneBehind)
+	w.snap("agents-5-gone")
+}
