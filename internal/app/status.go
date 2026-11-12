@@ -330,8 +330,8 @@ func (a *App) applySelfSnapshot(s proto.TmuxSnapshot) {
 }
 
 // regroupAfterGrace builds the left column again once a status of a session the
-// snapshot lacks is past statusGrace (showStatuses). A snapshot would do it, but
-// nothing changing in tmux sends none. UI thread.
+// snapshot lacks, or shows no agent in, is past statusGrace (showStatuses). A
+// snapshot would do it, but nothing changing in tmux sends none. UI thread.
 func (a *App) regroupAfterGrace() {
 	if a.statusTimer != nil {
 		a.statusTimer()
@@ -400,19 +400,26 @@ func (a *App) conversationTitle(st agentStatus) string {
 // showStatuses puts the statuses into the rows after the left column was
 // built again, from a snapshot or a list: a status of a session the
 // snapshot shows no agent in, or does not show at all, goes once it is older
-// than statusGrace, as its agent ended without saying so. UI thread.
+// than statusGrace, as its agent ended without saying so. One that stands for
+// being young is looked at again when it no longer is: the snapshot that showed
+// its agent gone may be the last for long, an agent killed a moment after its
+// turn ended leaving nothing more to change in tmux. UI thread.
 func (a *App) showStatuses() {
 	now := a.now()
 	var ended []string
+	young := false
 	for name, st := range a.statuses {
 		found := false
 		gone := a.tmux != nil && !slices.ContainsFunc(a.tmux.Sessions, func(s proto.TmuxSession) bool { return s.Name == name })
 		a.editSession(name, func(row *widget.Session) {
 			found = true
-			if (row.State == widget.SessionShell || gone) && now.Sub(st.at) > statusGrace {
-				delete(a.statuses, name)
-				ended = append(ended, name)
-				return
+			if row.State == widget.SessionShell || gone {
+				if now.Sub(st.at) > statusGrace {
+					delete(a.statuses, name)
+					ended = append(ended, name)
+					return
+				}
+				young = true
 			}
 			a.showStatus(row, st)
 		})
@@ -424,6 +431,9 @@ func (a *App) showStatuses() {
 	// after that one, read as the agent was going (applySelf).
 	for _, name := range ended {
 		a.chatAgentGone(name)
+	}
+	if young {
+		a.regroupAfterGrace()
 	}
 }
 

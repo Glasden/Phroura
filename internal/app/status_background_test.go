@@ -80,3 +80,57 @@ func TestSessionStatusBackground(t *testing.T) {
 	h.a.applyStatus(chatHook("one", proto.StateEnded, chatRecord))
 	want("ended", none)
 }
+
+// TestStatusOfAnAgentKilledGoesWithoutASnapshot: an agent killed a moment after its
+// turn ended sends no hook, and tmux one snapshot, its pane a shell's again, while the
+// status is young and stands. Nothing more changes in tmux, so the terminal looks again
+// by itself once the status is past its grace: the row is a shell's, and says nothing
+// of what ran behind the agent (found on the Windows desktop, by TestChatAgents).
+func TestStatusOfAnAgentKilledGoesWithoutASnapshot(t *testing.T) {
+	h := chatApp(t)
+	now := time.Date(2026, 11, 12, 10, 0, 0, 0, time.UTC)
+	h.a.now = func() time.Time { return now }
+	waits := func() (live []*fakeTimer) {
+		for _, timer := range *h.timers {
+			if !timer.stopped && timer.d == statusGrace+time.Second {
+				live = append(live, timer)
+			}
+		}
+		return live
+	}
+	h.a.applyTmux(selfSnapshot(selfAgent(proto.StateRunning, chatRecord)))
+	s := chatHook("one", proto.StateIdle, chatRecord)
+	s.Params.TurnEnd, s.Params.Background = true, &proto.StatusBackground{Subagents: 2}
+	h.a.applyStatus(s)
+	if n := len(waits()); n != 0 {
+		t.Fatalf("%d waits with the agent in its pane", n)
+	}
+
+	gone := chatSessions(proto.AgentClaude)
+	gone[0].Windows[0].Panes[0].Agent = nil
+	now = now.Add(time.Second)
+	h.a.applyTmux(proto.TmuxSnapshot{Sessions: gone})
+	if r := h.a.row(t, "one"); r.State != widget.SessionIdle || r.Background != (widget.SessionBackground{Subagents: 2}) {
+		t.Fatalf("a young status went with the snapshot: %+v", r)
+	}
+	live := waits()
+	if len(live) != 1 {
+		t.Fatalf("%d waits for the status to be past its grace, want 1", len(live))
+	}
+
+	now = now.Add(statusGrace + time.Second)
+	live[0].fn()
+	if r := h.a.row(t, "one"); r.State != widget.SessionShell || r.Background != (widget.SessionBackground{}) {
+		t.Fatalf("the row of an agent gone: %+v", r)
+	}
+	if _, ok := h.a.statuses["one"]; ok {
+		t.Error("the status stayed")
+	}
+	if h.a.m.Chats["one"] != nil {
+		t.Error("the Chat outlived its agent")
+	}
+	// The timer that ran is not one that stopped: none came after it.
+	if after := waits(); len(after) != 1 || after[0] != live[0] {
+		t.Errorf("%d waits with no status left, the one that ran among them", len(after))
+	}
+}
