@@ -345,7 +345,11 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *p
 		if !ok {
 			return nil, meta, model
 		}
-		text, images, results, ok := claudeChatUserContent(content, budget, func(r proto.ChatRow) { rows = append(rows, r) })
+		ref := claudeChatResultRef(l.ToolUseResult)
+		text, images, results, ok := claudeChatUserContent(content, budget, func(r proto.ChatRow) {
+			r.Ref = ref
+			rows = append(rows, r)
+		})
 		if !ok {
 			return nil, meta, model
 		}
@@ -459,6 +463,17 @@ func (claudeAgent) ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *p
 	}
 	return rows, meta, model
 }
+func claudeChatResultRef(raw json.RawMessage) string {
+	var result struct {
+		TaskType string `json:"taskType"`
+		RunID    string `json:"runId"`
+	}
+	if json.Unmarshal(raw, &result) == nil && result.TaskType == "local_workflow" && proto.ValidChatAgentID(result.RunID) {
+		return result.RunID
+	}
+	return ""
+}
+
 func claudeChatUserContent(raw json.RawMessage, budget *claudeChatBudget, toolResult func(proto.ChatRow)) (string, int, int, bool) {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || raw[0] != '[' {

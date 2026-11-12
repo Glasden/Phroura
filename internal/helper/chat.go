@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -604,6 +605,24 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 	var meta, emittedMeta *proto.ChatMeta
 	var model, emittedModel *proto.ChatModel
 	var usage, emittedUsage *proto.ChatContext
+	// Native background files have an independent clock and cursor. A snapshot
+	// event never consumes invisible records or changes metadata emission.
+	reader, hasAgents := c.reader.(chatAgentsReader)
+	var agentsCache chatAgentsCache
+	var emittedAgents proto.ChatAgents
+	var nextAgentsRead time.Time
+	readAgents := func() *proto.ChatAgents {
+		if !hasAgents || s.cli == nil || time.Now().Before(nextAgentsRead) {
+			return nil
+		}
+		nextAgentsRead = time.Now().Add(time.Second)
+		current := reader.ChatAgents(s.cli.env, p.Path, &agentsCache)
+		if !current.Valid() || reflect.DeepEqual(current, emittedAgents) {
+			return nil
+		}
+		emittedAgents = current
+		return &current
+	}
 	// Any non-cancellation exit ends the subscription, including an I/O error
 	// while preparing reset or reading a later batch. Invalidate the ID first.
 	defer func() {
@@ -626,7 +645,7 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 		if err != nil {
 			return
 		}
-		if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Reset: true, File: identity, Start: result.Start, End: end, Rows: result.Rows, Meta: resetMeta, Model: resetModel, Context: resetUsage}) != nil {
+		if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Reset: true, File: identity, Start: result.Start, End: end, Rows: result.Rows, Meta: resetMeta, Model: resetModel, Context: resetUsage, Agents: readAgents()}) != nil {
 			return
 		}
 		cursor, emitted = end, end
@@ -730,6 +749,11 @@ func (s *serveState) chatLoop(ctx context.Context, req *proto.Request, p proto.C
 			emittedMeta = meta
 			emittedModel = model
 			emittedUsage = usage
+		}
+		if agents := readAgents(); agents != nil {
+			if req.Notify(proto.NotifyChatRows, proto.ChatRowsParams{SubscriptionID: p.SubscriptionID, Start: emitted, End: emitted, Rows: []proto.ChatRow{}, Agents: agents}) != nil {
+				return
+			}
 		}
 		if scanned >= proto.MaxChatScanBytes || len(rows) > 0 && cursor < info.Size() {
 			continue

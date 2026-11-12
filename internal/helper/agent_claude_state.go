@@ -65,15 +65,27 @@ func (claudeAgent) ReadSelfState(env Env, pid int, cache *agentStateCache) (stat
 		return
 	}
 	data := readSelfStateFile(env, path.Join(config, "sessions", strconv.Itoa(pid)+".json"), maxClaudeSelfStateBytes)
-	var row claudeSelfState
+	start := claudeProcessStart(env, proc, pid)
+	row, state := parseClaudeSelfState(data, pid, start)
+	if state == "" {
+		return "", "", ""
+	}
+	if !proto.ValidAgentSessionID(*row.SessionID) {
+		return state, "", ""
+	}
+	sessionID = *row.SessionID
+	if path.IsAbs(*row.CWD) && !strings.ContainsRune(*row.CWD, 0) {
+		transcriptPath = claudeStateTranscript(env, cache, config, start, pid, sessionID, *row.CWD)
+	}
+	return
+}
+
+// Share all self-state validation with readers of a conversation's background work.
+func parseClaudeSelfState(data []byte, pid int, start string) (row claudeSelfState, state string) {
 	if !utf8.Valid(data) || json.Unmarshal(data, &row) != nil ||
 		row.PID == nil || row.SessionID == nil || row.CWD == nil || row.ProcStart == nil || row.Kind == nil || row.Status == nil ||
-		*row.PID != pid || *row.Kind != "interactive" {
-		return
-	}
-	start := claudeProcessStart(env, proc, pid)
-	if start == "" || *row.ProcStart != start {
-		return
+		*row.PID != pid || *row.Kind != "interactive" || start == "" || *row.ProcStart != start {
+		return row, ""
 	}
 	switch *row.Status {
 	case "idle":
@@ -82,15 +94,6 @@ func (claudeAgent) ReadSelfState(env Env, pid int, cache *agentStateCache) (stat
 		state = proto.StateRunning
 	case "waiting":
 		state = proto.StateWaiting
-	default:
-		return
-	}
-	if !proto.ValidAgentSessionID(*row.SessionID) {
-		return state, "", ""
-	}
-	sessionID = *row.SessionID
-	if path.IsAbs(*row.CWD) && !strings.ContainsRune(*row.CWD, 0) {
-		transcriptPath = claudeStateTranscript(env, cache, config, start, pid, sessionID, *row.CWD)
 	}
 	return
 }
@@ -147,6 +150,10 @@ func claudeProcessConfig(env Env, proc string) string {
 
 func claudeProcessStart(env Env, proc string, pid int) string {
 	data := readSelfStateFile(env, path.Join(proc, "stat"), maxStatSize)
+	return parseClaudeProcessStart(data, pid)
+}
+
+func parseClaudeProcessStart(data []byte, pid int) string {
 	s := string(data)
 	begin, end := strings.IndexByte(s, '('), strings.LastIndexByte(s, ')')
 	if begin < 0 || end <= begin || s[:begin] != strconv.Itoa(pid)+" " || end+1 >= len(s) || s[end+1] != ' ' {

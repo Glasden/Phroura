@@ -128,6 +128,13 @@ type chatReader interface {
 	ChatRecord(line []byte) ([]proto.ChatRow, *proto.ChatMeta, *proto.ChatModel)
 }
 
+// chatAgentsReader reads native background work beside a conversation. The cache
+// belongs to one subscription and is discarded with it (ADR-0009, ADR-0044).
+type chatAgentsReader interface {
+	chatReader
+	ChatAgents(env Env, record string, cache *chatAgentsCache) proto.ChatAgents
+}
+
 // chatModelCatalog lists the model settings the agent can switch to (§6.16).
 type chatModelCatalog interface {
 	agentAdapter
