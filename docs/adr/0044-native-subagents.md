@@ -1,6 +1,6 @@
 # ADR-0044 Claude Code 原生的子代理和工作流：保留，只读地显示在 Chat 里，状态取自它自己的文件
 
-- 状态：已采纳（依据是 spike S21，第 3 级；S21 没跑的几项和第 4、5 级待验证，见 `docs/PROGRESS.md`）
+- 状态：已采纳，四步都已实现（依据是 spike S21 和取自它的夹具，验证到第 2 级；S21 没跑的几项见 `docs/PROGRESS.md`，第 4、5 级的真机和端到端还没看）。实现时定下的细节以 `docs/protocol.md` 和 `docs/DESIGN.md` 为准，和下文不一样的有三处：子代理的行和工作流的卡片不挤在 `Agent`、`Workflow` 那一行里，而是放在段的标题下面（过程收起时在回合那一行下面），位置同读到的图片（DESIGN §9.20）；点开代理的记录时对话的订阅不断，顶上的状态靠它；`session.status` 的 `background` 数的是 `subagents`、`workflows`、`other`，没有单列 shell，S21 没见过它的 `type`（protocol §5.5）
 - 日期：2026-11-12
 
 ## 背景

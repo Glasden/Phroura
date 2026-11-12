@@ -7,7 +7,7 @@
 - **S3 的 E-3**（ADR-0003，protocol 附录 E-3）：Codex 命令的默认超时、被杀时是否保留部分输出，等确认流程的 `wait` 有了再测。
 - **委派的后续阶段**（ADR-0027，`spikes/15-delegation/README.md`）：W2（后台等待进程跨压缩能活多久，不通过就在 skill 写明压缩后重新 `await`）；阶段 2 的原地重启先过 R1、R2；阶段 3 的 `stop` 先过 S-stop，并等用户真的开始打断。
 - **Git 面板的阶段 3、4**（ADR-0031）：阶段 3 先定 worktree 里的会话归哪个项目（ADR-0032 按路径前缀归入，项目外的会落进"其他会话"）、默认建在哪；阶段 4 先过 G-auth（`spikes/17-git-write/README.md`）。
-- **原生子代理的显示**（ADR-0044，`spikes/21-claude-subagents/README.md`）：S21 没跑的几项里影响实现的是 bypass 权限模式下工作流的确认框和子代理的权限框出不出现、Claude 进程中途没了之后文件的样子、`--resume` 之后新旧代理文件怎么共存、排队中的工作流代理 journal 什么时候写 `started`。四步都还没落地：Claude 的 hook 丢掉带 `agent_id` 的事件；`chat.rows` 的 `agents` 和 Chat 里的两种行；点开代理的只读记录；左栏的"后台 N"。
+- **原生子代理的显示**（ADR-0044，`spikes/21-claude-subagents/README.md`）：四步都已落地，依据只到 S21 和夹具。S21 没跑的几项还要在真实的 Claude Code 上看：bypass 权限模式下工作流的确认框和子代理的权限框出不出现、Claude 进程中途没了之后文件的样子、`--resume` 之后新旧代理文件怎么共存、排队中的工作流代理 journal 什么时候写 `started`；另有 `background_tasks` 里后台 shell 的 `type` 是什么（现在数进 `other`）、它结束时有没有新的 `Stop`（没有的话“后台 N”会留到下一回合）。结论和夹具对不上的改适配器，对得上就删掉这条。
 
 ## 骨架
 
