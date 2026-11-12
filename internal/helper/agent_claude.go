@@ -85,6 +85,7 @@ func (a claudeAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStat
 		SessionID        string          `json:"session_id"`
 		TranscriptPath   string          `json:"transcript_path"`
 		CWD              string          `json:"cwd"`
+		AgentID          string          `json:"agent_id"`
 		Message          string          `json:"message"`
 		NotificationType json.RawMessage `json:"notification_type"`
 		Reply            json.RawMessage `json:"last_assistant_message"`
@@ -139,6 +140,12 @@ func (a claudeAgent) ParseHook(src hookSource, input []byte) (*proto.SessionStat
 		}
 		if hook.TurnEnd {
 			p.Message = hookReply(event.Reply)
+		}
+		// A subagent's events carry the parent's session and record (S21): its
+		// tool calls and its failure are not the parent's turn. Only its dialogs
+		// are the user's, and they open in the parent's TUI.
+		if event.AgentID != "" && p.State != proto.StateWaiting {
+			return nil, nil
 		}
 		return p, nil
 	}

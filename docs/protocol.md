@@ -2758,6 +2758,8 @@ agent 运行 `phroura secret request OPENAI_API_KEY --why "跑 embedding 测试"
 | `StopFailure` | `idle` | 带 `turnEnd: true`，`message` 同上。回合因 API 错误结束时只有它，没有 `Stop`；`error` 是错误类别，`last_assistant_message` 是错误文字 |
 | `SessionEnd` | `ended` | `reason` 为 `clear`、`resume` 时不发：这是 `/clear`、`/resume` 在同一个进程里换对话，紧接着就有带新记录的 `SessionStart`，报 `ended` 会让终端以为 agent 退出了（2.1.322 实测） |
 
+带 `agent_id` 的是子代理的事件（直接分派的和工作流里的都是，ADR-0044）：`session_id`、`transcript_path` 是父会话的，别的字段和父会话的事件一样。只有结果是 `waiting` 的才发（`PermissionRequest` 和上表里算 `waiting` 的 `Notification`），框开在父会话的 TUI 里，`agent.transcriptPath` 照常带。其余的不发：子代理的 `PostToolUse` 不是父回合在跑；子代理因 API 错误结束时发的是它的 `StopFailure`，不是父回合结束。父回合 `Stop` 之后后台的子代理还在跑时，会话是 `idle`；用户批准了子代理的框之后，没有 hook 把状态切回去，靠 Claude 自己记的状态变成 `busy`（§6.5，ADR-0034）。每个后台任务结束时客户端都会自己提交一条通知开新回合，所以最后总有一个父会话的 `Stop`（S21）。
+
 用了 `CLAUDE_CONFIG_DIR` 或者有多个配置目录（账号切换工具的各个槽位）时，Claude Code 读的是 `<配置目录>/settings.json`，所以每个目录各写一份（ADR-0006）。
 
 ### Codex（`~/.codex/hooks.json` 和 `~/.codex/config.toml`）

@@ -96,7 +96,7 @@ func TestHookClaudeEvents(t *testing.T) {
 		t.Run(tc.event+"/"+tc.notification+"/"+tc.message, func(t *testing.T) {
 			event := map[string]any{
 				"hook_event_name": tc.event, "session_id": "test-session", "transcript_path": "/home/u/transcript.jsonl", "cwd": "/home/u/proj",
-				"source": "resume", "reason": "logout", "agent_id": "subagent", "agent_type": "Explore", "last_assistant_message": "the reply",
+				"source": "resume", "reason": "logout", "last_assistant_message": "the reply",
 			}
 			if tc.event == "PermissionRequest" {
 				event["tool_name"] = "Bash"
@@ -152,6 +152,61 @@ func TestHookClaudeEvents(t *testing.T) {
 
 // TestHookClaudeConversationChange: /clear and /resume end a conversation, not the
 // agent, and only a start says the model (protocol appendix B, 2.1.322).
+
+// A subagent's events carry the parent's session ID and record (spike S21): only
+// the ones that say the user is asked may change the parent's state.
+func TestHookClaudeSubagentEvents(t *testing.T) {
+	f := newHookTerminal(t, fakeOpts{})
+	for _, tc := range []struct {
+		event, notification string
+		waiting             bool
+	}{
+		{event: "PermissionRequest", waiting: true},
+		{event: "Notification", notification: "permission_prompt", waiting: true},
+		{event: "Notification", notification: "agent_needs_input", waiting: true},
+		{event: "Notification", notification: "idle_prompt"},
+		{event: "UserPromptSubmit"},
+		{event: "PostToolUse"},
+		{event: "Stop"},
+		{event: "StopFailure"},
+		{event: "SessionEnd"},
+		{event: "SubagentStart"},
+		{event: "SubagentStop"},
+	} {
+		t.Run(tc.event+"/"+tc.notification, func(t *testing.T) {
+			event := map[string]any{
+				"hook_event_name": tc.event, "session_id": "parent-session", "transcript_path": "/home/u/parent.jsonl", "cwd": "/home/u/proj",
+				"agent_id": "a88e9e908d2e49469", "agent_type": "general-purpose", "last_assistant_message": "API Error: 400",
+			}
+			if tc.notification != "" {
+				event["notification_type"], event["message"] = tc.notification, "Claude needs your permission"
+			}
+			b, _ := json.Marshal(event)
+			e := hookEnv(f)
+			e.Stdin = strings.NewReader(string(b))
+			before := hookCallCount(f)
+			runHook(t, e, "claude")
+			if !tc.waiting {
+				if hookCallCount(f) != before {
+					t.Fatal("a subagent's event changed the parent's state")
+				}
+				return
+			}
+			if hookCallCount(f) != before+1 {
+				t.Fatal("expected exactly one status")
+			}
+			var got proto.SessionStatusParams
+			call := f.lastCall(t)
+			if call.method != proto.MethodSessionStatus || json.Unmarshal(call.params, &got) != nil {
+				t.Fatalf("bad call: %+v", call)
+			}
+			if got.State != proto.StateWaiting || got.TurnEnd || got.Agent == nil || got.Agent.TranscriptPath != "/home/u/parent.jsonl" {
+				t.Fatalf("status = %+v, agent = %+v", got, got.Agent)
+			}
+		})
+	}
+}
+
 func TestHookClaudeConversationChange(t *testing.T) {
 	for _, tc := range []struct {
 		input string

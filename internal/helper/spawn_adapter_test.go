@@ -88,8 +88,12 @@ func TestClaudeTurnReports(t *testing.T) {
 		if err != nil || r == nil || r.Phase != tc.phase || r.Reply != tc.reply || r.HasReply != (tc.reply != "") || r.Error != tc.errText || r.BgWork != tc.bg || r.Continues != tc.continues || r.Failed != tc.failed || r.AgentID != "a" || r.TurnID != "p" {
 			t.Fatalf("%s: %+v %v", tc.fields, r, err)
 		}
-		p, err := a.ParseHook(hookStdin, b)
+		// The same event of the parent's: a subagent's does not change its state.
+		p, err := a.ParseHook(hookStdin, []byte(`{"session_id":"s","transcript_path":"/t",`+tc.fields+`}`))
 		if err != nil || p == nil || p.Message != tc.message || tc.failed && (p.State != "idle" || !p.TurnEnd) {
+			t.Fatal(p, err)
+		}
+		if p, err := a.ParseHook(hookStdin, b); err != nil || p != nil {
 			t.Fatal(p, err)
 		}
 		if r, err := a.ParseTurn(hookLastArg, b); err != nil || r != nil {
