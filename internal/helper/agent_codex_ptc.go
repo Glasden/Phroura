@@ -64,7 +64,7 @@ func codexPTCLabel(row *proto.ChatRow) (shellOnly bool) {
 		if !seen[name] {
 			seen[name] = true
 			names = append(names, name)
-			shellOnly = shellOnly && (name == "exec_command" || name == "write_stdin")
+			shellOnly = shellOnly && (name == "exec_command" || name == "write_stdin" || name == "apply_patch" || name == "view_image")
 		}
 	}
 	switch len(names) {

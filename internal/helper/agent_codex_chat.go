@@ -201,6 +201,10 @@ func codexChatCompletedItem(payload json.RawMessage) []proto.ChatRow {
 		row = codexChatContent(item.Content, proto.ChatKindUser, "text")
 	case "AgentMessage":
 		row = codexChatContent(item.Content, proto.ChatKindText, "Text")
+	case "FileChange":
+		return codexChatFileRows(payload)
+	case "ImageView":
+		return codexChatImageRows(payload)
 	case "CommandExecution":
 		return codexChatCommandRows(payload)
 	case "Reasoning":
@@ -258,6 +262,12 @@ func codexChatContent(raw json.RawMessage, kind, textType string) proto.ChatRow 
 				text.WriteByte('\n')
 			}
 			text.WriteString(block.Text)
+		case "input_image":
+			if kind == proto.ChatKindToolResult {
+				if _, ok := codexChatImageURL(part); ok {
+					row.Images++
+				}
+			}
 		case "image", "local_image":
 			if kind == proto.ChatKindUser {
 				row.Images++

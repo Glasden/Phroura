@@ -160,3 +160,10 @@ type chatDraft interface {
 	agentAdapter
 	ChatDraft(rows []string, cols, cursorY int) bool
 }
+
+// chatImageReader extracts an image from one complete tool-result record (§6.17).
+// Errors contain fixed messages, never transcript or image contents.
+type chatImageReader interface {
+	chatReader
+	ChatImage(line []byte, toolID string, image int) (string, []byte, *proto.Error)
+}

@@ -88,6 +88,7 @@
       "at": "2026-11-07T11:49:04.686Z",
       "kind": "toolResult",
       "text": "[image]",
+      "images": 1,
       "toolId": "toolu_fake0056"
     }
   ],

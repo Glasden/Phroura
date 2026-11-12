@@ -389,6 +389,10 @@ func limitChatRowSized(row proto.ChatRow) (proto.ChatRow, int) {
 		if len(encoded) <= proto.MaxChatRowBytes {
 			return row, len(encoded)
 		}
+		if row.Patch != "" {
+			row.Patch = ""
+			continue
+		}
 		row.Truncated = true
 		row.Text = chatCut(row.Text, max(0, len(row.Text)*(proto.MaxChatRowBytes-1024)/len(encoded)))
 	}
@@ -776,4 +780,36 @@ func chatModelEqual(a, b *proto.ChatModel) bool {
 	}
 	return a.ID == b.ID && a.Name == b.Name && a.Effort == b.Effort && a.Window == b.Window &&
 		(a.Ultracode == nil && b.Ultracode == nil || a.Ultracode != nil && b.Ultracode != nil && *a.Ultracode == *b.Ultracode)
+}
+
+// Creation/deletion share Claude's newline counting and bounded patch builder.
+func chatContentPatch(content string, deleted bool, row *proto.ChatRow) {
+	count := strings.Count(content, "\n")
+	if content != "" && !strings.HasSuffix(content, "\n") {
+		count++
+	}
+	added, removed := count, 0
+	var patch claudeChatPatch
+	prefix := "+"
+	if deleted {
+		added, removed, prefix = 0, count, "-"
+	}
+	row.Added, row.Removed = &added, &removed
+	if deleted && count == 0 {
+		return
+	}
+	if deleted {
+		patch.header(1, count, 0, 0)
+	} else {
+		patch.header(0, 0, 1, count)
+	}
+	for content != "" {
+		line, tail, _ := strings.Cut(content, "\n")
+		patch.write("\n" + prefix)
+		patch.write(line)
+		content = tail
+	}
+	if !patch.invalid {
+		row.Patch = patch.text.String()
+	}
 }

@@ -491,21 +491,22 @@ func claudeChatUserContent(raw json.RawMessage, budget *claudeChatBudget, toolRe
 			if json.Unmarshal(block, &b) != nil {
 				return
 			}
-			result, ok := claudeChatResult(b.Content, budget)
+			result, images, ok := claudeChatResult(b.Content, budget)
 			if ok {
-				toolResult(proto.ChatRow{Kind: proto.ChatKindToolResult, ToolID: chatCut(b.ToolUseID, proto.MaxChatToolBytes), Error: b.IsError, Text: result})
+				toolResult(proto.ChatRow{Kind: proto.ChatKindToolResult, ToolID: chatCut(b.ToolUseID, proto.MaxChatToolBytes), Error: b.IsError, Text: result, Images: images})
 			}
 		}
 	})
 	return text.String(), images, results, ok
 }
-func claudeChatResult(raw json.RawMessage, budget *claudeChatBudget) (string, bool) {
+func claudeChatResult(raw json.RawMessage, budget *claudeChatBudget) (string, int, bool) {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || raw[0] != '[' {
-		return claudeChatString(raw)
+		text, ok := claudeChatString(raw)
+		return text, 0, ok
 	}
 	var text strings.Builder
-	parts := 0
+	parts, images := 0, 0
 	ok := budget.walk(raw, func(kind string, block json.RawMessage) {
 		value := ""
 		switch kind {
@@ -519,6 +520,9 @@ func claudeChatResult(raw json.RawMessage, budget *claudeChatBudget) (string, bo
 			value = b.Text
 		case "image":
 			value = "[image]"
+			if _, ok := claudeChatImageSource(block); ok {
+				images++
+			}
 		default:
 			return
 		}
@@ -528,7 +532,7 @@ func claudeChatResult(raw json.RawMessage, budget *claudeChatBudget) (string, bo
 		parts++
 		text.WriteString(value)
 	})
-	return text.String(), ok
+	return text.String(), images, ok
 }
 
 // Patch text is all-or-nothing. Keep counting after the builder fills up.
@@ -592,20 +596,8 @@ func claudeChatResultPatch(raw json.RawMessage, row *proto.ChatRow) {
 			if json.Unmarshal(raw, &create) != nil || create.Content == nil {
 				return
 			}
-			content := *create.Content
-			if content != "" {
-				added = strings.Count(content, "\n")
-				if !strings.HasSuffix(content, "\n") {
-					added++
-				}
-			}
-			out.header(0, 0, 1, added)
-			for content != "" {
-				line, tail, _ := strings.Cut(content, "\n")
-				out.write("\n+")
-				out.write(line)
-				content = tail
-			}
+			chatContentPatch(*create.Content, false, row)
+			return
 		}
 	}
 	var hunkRaw json.RawMessage
