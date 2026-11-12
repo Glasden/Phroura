@@ -1917,6 +1917,8 @@ Chat 视图发送和中断之前，确认会话窗格这时能把文字交给 ag
 {"session": "ph-web-1", "agent": "claude"}
 // 中断时带 interrupt
 {"session": "ph-web-1", "agent": "claude", "interrupt": true}
+// 发送途中，粘贴了第 2 个图片路径之后，等输入框里出现 2 个图片占位
+{"session": "ph-web-1", "agent": "claude", "images": 2}
 // chat.ready result：可以发
 {"ready": true}
 // 窗格的进程树里没有这个 agent，或窗格已经退出
@@ -1935,15 +1937,20 @@ Chat 视图发送和中断之前，确认会话窗格这时能把文字交给 ag
 {"ready": false, "reason": "running"}
 // 要中断，agent 自己说没在运行
 {"ready": false, "reason": "idle"}
+// 带 images 时：输入框里的图片占位还不到这么多个（agent 还在读图），或者认不出输入框
+{"ready": false, "reason": "images"}
 ```
 
 - `session`：按 `chat.prompt` 的规则，读的也是 `=<session>:`，即这个会话当前窗口的当前窗格：attach 着的客户端粘贴进的就是它。不合规则回 `invalid_params`，不存在回 `not_found`。
 - `interrupt` 省略或为 `false` 时检查发送，为 `true` 时检查中断。`agent` 必须支持对应能力（`proto.Agents` 的 `ChatSend` 或 `ChatInterrupt`），否则回 `unsupported`。Claude 支持两者，Codex 支持纯文本发送。
-- `reason`：只在 `ready` 为 `false` 时给。几种情况同时成立时按 `inMode`、`noAgent`、`background`、`waiting`/`running`/`idle`、`composer`、`draft` 的顺序报第一个。终端不认识的值按不能发处理，`ready` 为 `true` 又带了 `reason` 也一样。
+- `images`（可选）：发送途中用，这次发送已经粘贴进去的图片路径个数，省略或 0 时是发送前的检查。给了就不查 `draft`（框里本来就是这次贴的东西），改为数输入框里的图片占位：至少有这么多个才 `ready`，不够、或者认不出输入框都报 `images`。只有 `proto.Agents` 的 `ChatImageWait` 为真的 agent 能给（目前只有 Claude），否则回 `unsupported`；和 `interrupt` 一起给、负数或超过 20（一条消息的附件上限，ADR-0025）回 `invalid_params`。
+- `reason`：只在 `ready` 为 `false` 时给。几种情况同时成立时按 `inMode`、`noAgent`、`background`、`waiting`/`running`/`idle`、`composer`、`draft`、`images` 的顺序报第一个。终端不认识的值按不能发处理，`ready` 为 `true` 又带了 `reason` 也一样。
 - **agent 自己记的状态**（ADR-0034）：前台确认之后，按 §6.5 读这个 agent 的 `state`。读到了才检查：发送要 `idle`，否则报 `waiting` 或 `running`；中断要 `running`，否则报 `waiting` 或 `idle`。读不到（agent 不记、版本不认识）就不检查，照旧只靠终端那边的 hook 状态。这一步在服务器上、紧挨着粘贴之前，比终端手里的状态新：终端的状态最多晚一次轮询，hook 还可能漏。
 - **判断**：一次 tmux 调用读 `#{pane_pid} #{pane_in_mode} #{pane_dead}`。在模式里报 `inMode`；窗格已退出报 `noAgent`。然后从 `pane_pid` 往下按 §6.5 找最近的 agent（和快照的 `agent` 同一套规则，只扫这个窗格），找不到或种类不是 `agent` 报 `noAgent`。扫描中消失的进程跳过；它前面的进程读不到命令行时，后面找到的 agent 不能确定是最近的，回 `internal_error`。最后比较 `/proc/<pane_pid>/stat` 的 `tpgid`（窗格终端的前台进程组）和 agent 的 `pgrp`，相等才 `ready`，否则报 `background`。agent 经包装器启动时，包装器和 agent 通常在同一个进程组，包装器自己调 `tcsetpgrp` 把 agent 放到前台时也相等。
 - **Codex 的输入框**（0.167.0 实测）：发送时，同一次 tmux 调用取窗格尺寸、光标位置和可见性，以及带样式的当前屏幕。适配器必须认出光标行的加粗输入标记和灰显占位文字才放行。看不到光标、存在草稿、开着菜单或认不出样式都回 `composer`。屏幕不进日志、错误信息和结果。
 - **Claude 的输入框**（2.1.322 实测）：发送时同样取光标位置和带样式的屏幕（Claude 自己画光标，`cursor_flag` 是 0，不看它）。从光标行往上找到以 `❯` 加一个不换行空格开头的那一行，它上面一行和输入框下面一行都得是整行的 `─`；中间各行去掉两格前缀就是输入框的内容。内容里有不是灰显（SGR 2）的可见字符，就报 `draft`：还没出字就被打断的那句话会被 Claude 放回输入框，用户也可能在终端里打过字，这时粘贴会接在后面。只有灰显的字是 Claude 给的建议，算空。认不出输入框（别的输入模式、样式变了）不报，照旧放行：宁可接在后面，也不新添一种发不出去的情况。
+- **Claude 的图片占位**（`images`，2.1.322 实测，ADR-0042）：按上一条找到输入框，把各行去掉两格前缀、去掉灰显（SGR 2）的字，行与行之间用一个空格接起来（占位里有空格，可能折在两行），数 `[Image #<数字>]` 出现了几次。粘贴有效图片的路径后，Claude 先读完图片才在光标处插入占位，期间输入框里什么都不显示（6 MB 的截图约 2.4 秒）；文件不是有效图片时，路径立刻作为文字插入。所以不等占位就粘贴正文、按回车，正文会先发出去，图片晚到，落进下一条的输入框。认不出输入框时报 `images`，和上一条相反：放行的后果是丢图，宁可让发送停下、交给用户在终端里处理。
+- **终端怎么等**：附件的路径以 `.png`、`.jpg`、`.jpeg`、`.gif`、`.webp` 结尾（不分大小写；不看本机解码的结果，缩略图可能比上传完成得晚）并且 agent 有 `ChatImageWait` 时，粘贴它的路径之后不再固定等 50 ms，而是每 150 ms 调一次 `chat.ready`，`images` 是到这里为止粘贴的图片个数，直到 `ready`，再走下一步。报 `images` 就接着等，从粘贴起最多 20 秒；别的原因、调用失败或超时，余下的粘贴和回车都不做，状态行提示用户去终端看输入行；正文还没粘贴的话放回 Chat 的输入框（框里没有新写的字时）。
 - **清掉草稿**：`proto.Agents` 的 `ChatClear` 是这个 agent 清空输入框的按键（Claude 是 Ctrl+C：有字时清空，可以用 Ctrl+Y 找回；空的时候按一次只出一行提示）。终端收到 `draft` 时发一次这个按键，等 200 ms 再查一次，仍是 `draft` 就按发不出去处理。同一个会话 3 秒内只清一次：连按两次 Ctrl+C 会让 Claude 退出。没有 `ChatClear` 的 agent 收到 `draft` 按 `composer` 处理。
 - 查完到文字到达之间 agent 仍可能退出、切换窗格或改变输入目标。终端在粘贴后、按回车前再次检查自己手里的状态。
 - 服务器没有 tmux 时回 `unsupported`；别的 tmux 失败、读不了 `/proc` 回 `internal_error`，错误信息是固定的英文短句。

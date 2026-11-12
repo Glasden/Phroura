@@ -55,6 +55,10 @@ type AgentSpec struct {
 	// finds a draft there (§6.15). Empty: a draft keeps the send back.
 	ChatClear       string
 	ChatAttachments bool // paste attachment paths to the TUI (ADR-0025)
+	// ChatImageWait says that the TUI attaches a pasted image path only after it has
+	// read the image, and chat.ready counts the placeholders in its input box: a send
+	// waits for each before it goes on (§6.15, ADR-0042).
+	ChatImageWait bool
 	// ChatTerminalPrefixes are leading characters reserved for commands in the TUI.
 	// ChatCompletionPrefixes start tokens whose completion needs to be dismissed
 	// with a space before Enter. The TUI trims that space when submitting.
@@ -141,6 +145,7 @@ var Agents = []AgentSpec{
 		ChatInterrupt:   true,
 		ChatClear:       "\x03",
 		ChatAttachments: true,
+		ChatImageWait:   true,
 		ChatModel:       true,
 		Hooks:           true,
 		Sessions:        true,

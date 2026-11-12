@@ -284,16 +284,25 @@ type ChatPromptResult struct {
 	Agent *PaneAgent `json:"agent,omitempty"`
 }
 
-// ChatReadyParams checks whether input can reach the agent (§6.15).
+// MaxChatAttachments is the most files one message from the Chat carries (ADR-0025).
+const MaxChatAttachments = 20
+
+// ChatReadyParams checks whether input can reach the agent (§6.15). Images, in the
+// middle of a send, is how many image paths it has pasted so far: the agent's input
+// box is to hold that many image placeholders, instead of being empty (ADR-0042).
 type ChatReadyParams struct {
 	Session   string `json:"session"`
 	Agent     string `json:"agent"`
 	Interrupt bool   `json:"interrupt,omitempty"`
+	Images    int    `json:"images,omitempty"`
 }
 
 func (p *ChatReadyParams) Validate() *Error {
 	if !validTarget(p.Session) {
 		return Errorf(CodeInvalidParams, "session must be a tmux session's name")
+	}
+	if p.Images < 0 || p.Images > MaxChatAttachments || p.Images > 0 && p.Interrupt {
+		return Errorf(CodeInvalidParams, "invalid image count")
 	}
 	return nil
 }
@@ -311,6 +320,9 @@ const (
 	ChatReadyWaiting = "waiting"
 	ChatReadyRunning = "running"
 	ChatReadyIdle    = "idle"
+	// With Images: the input box holds fewer image placeholders than that, as the agent
+	// still reads the images, or the box isn't recognized. The app asks again.
+	ChatReadyImages = "images"
 )
 
 type ChatReadyResult struct {

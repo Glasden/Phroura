@@ -285,12 +285,26 @@ func TestChatReadyProtocolVectors(t *testing.T) {
 		}
 		count++
 	}
-	if count != 11 {
+	if count != 13 {
 		t.Fatalf("got %d vectors, review section coverage", count)
 	}
 }
 
 func TestChatReadyValidation(t *testing.T) {
+	for _, n := range []int{0, 1, MaxChatAttachments} {
+		if e := (&ChatReadyParams{Session: "ph-web-1", Agent: AgentClaude, Images: n}).Validate(); e != nil {
+			t.Fatalf("images %d: %v", n, e)
+		}
+	}
+	for _, p := range []ChatReadyParams{
+		{Session: "ph-web-1", Agent: AgentClaude, Images: -1},
+		{Session: "ph-web-1", Agent: AgentClaude, Images: MaxChatAttachments + 1},
+		{Session: "ph-web-1", Agent: AgentClaude, Images: 1, Interrupt: true},
+	} {
+		if e := p.Validate(); e == nil || e.Code != CodeInvalidParams {
+			t.Fatalf("accepted %+v", p)
+		}
+	}
 	for _, session := range []string{"ph-web-1", "external session", "x;", "-dash", strings.Repeat("字", 256)} {
 		if e := (&ChatReadyParams{Session: session, Agent: "future"}).Validate(); e != nil {
 			t.Fatal(e)
