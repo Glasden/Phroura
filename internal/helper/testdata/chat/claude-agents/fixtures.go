@@ -10,5 +10,5 @@ import "embed"
 // FS holds the scenarios the desktop's use: each a configuration directory of Claude
 // Code's, with one conversation under projects/-home-u-proj.
 //
-//go:embed running wf-running
+//go:embed running wf-running done wf-done
 var FS embed.FS

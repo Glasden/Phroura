@@ -8,7 +8,11 @@
 - **委派的后续阶段**（ADR-0027，`spikes/15-delegation/README.md`）：W2（后台等待进程跨压缩能活多久，不通过就在 skill 写明压缩后重新 `await`）；阶段 2 的原地重启先过 R1、R2；阶段 3 的 `stop` 先过 S-stop，并等用户真的开始打断。
 - **Git 面板的阶段 3、4**（ADR-0031）：阶段 3 先定 worktree 里的会话归哪个项目（ADR-0032 按路径前缀归入，项目外的会落进"其他会话"）、默认建在哪；阶段 4 先过 G-auth（`spikes/17-git-write/README.md`）。
 - **原生子代理的显示**（ADR-0044，`spikes/21-claude-subagents/README.md`）：四步都已落地，依据只到 S21 和夹具。S21 没跑的几项还要在真实的 Claude Code 上看：bypass 权限模式下工作流的确认框和子代理的权限框出不出现、Claude 进程中途没了之后文件的样子、`--resume` 之后新旧代理文件怎么共存、排队中的工作流代理 journal 什么时候写 `started`；另有 `background_tasks` 里后台 shell 的 `type` 是什么（现在数进 `other`）、它结束时有没有新的 `Stop`（没有的话“后台 N”会留到下一回合）。结论和夹具对不上的改适配器，对得上就删掉这条。
-- **Chat 的委派卡片和结果条**（ADR-0045，`spikes/22-delegation-anchor/README.md`）：2026-11-12 在 Windows 上连真实服务器验证过（第 4 级）：真实的 Claude Code 2.1.322 接模拟模型，子 agent 是 exec 模式的替身预设。回执和 `announced` 带 caller，任务卡挂在发起它的后台 `Bash` 下面，结果卡先接在任务卡下、`await` 取走后挪到那条通知处、不重复，原生子代理的通知变成结果条、点开是它的记录。还没看过的：真实 Codex 的 TUI 子会话（"看完整报告"切到子会话的 Chat，只有夹具）。Claude 的 exec 预设没有解出来的回复文件，"看完整报告"打开的 `result.md` 是原始 JSON 信封；默认预设都是 TUI，回复文件是纯文本。Codex 的原生子代理在 Chat 里还没有适配器，不出结果条。
+- **Chat 的委派卡片和结果条**（ADR-0045，`spikes/22-delegation-anchor/README.md`）：2026-11-12 在 Windows 上连真实服务器验证过（第 4 级）：真实的 Claude Code 2.1.322 接模拟模型，子 agent 是 exec 模式的替身预设。回执和 `announced` 带 caller，任务卡挂在发起它的后台 `Bash` 下面，结果卡先接在任务卡下、`await` 取走后挪到那条通知处、不重复，原生子代理的通知变成结果条、点开是它的记录（结果条已由 ADR-0046 的结果卡替换）。还没看过的：真实 Codex 的 TUI 子会话（"看完整报告"切到子会话的 Chat，只有夹具）。Claude 的 exec 预设没有解出来的回复文件，"看完整报告"打开的 `result.md` 是原始 JSON 信封；默认预设都是 TUI，回复文件是纯文本。Codex 的原生子代理在 Chat 里还没有适配器，不出结果卡。
+- **原生子代理和工作流的结果卡**（ADR-0046）：2026-11-12 验证到第 4 级（真实的 Claude Code 2.1.322 接模拟模型，结果有 Markdown、JSON、helper 截断过的 JSON 和一个出错的代理；场景 `TestChatResults`）。还没做的：
+  - "完整结果"打开的是整个汇总文件，压缩成一行，`result` 排在脚本原文和路径后面，开着换行也难读。只取出 `result` 不截断地显示成同样的大纲，或者文件查看器把单行的 JSON 格式化后显示，做了一种算完。
+  - 结果断在字符串里时，字符串末尾和下面一行各有一个"…"，按 DESIGN §9.20 是有意的，真机上看着重复；要改就只留一个。
+  - 第 5 级：真实模型跑出的工作流结果（多半超过 8000 字符、被 Claude Code 先截过一次）还没在卡片上看过。
 
 ## 骨架
 

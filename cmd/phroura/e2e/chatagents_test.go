@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"io/fs"
 	"path"
 	"slices"
@@ -174,4 +175,58 @@ func TestChatAgents(t *testing.T) {
 	w.Shown("the subagent interrupted", agent("probe sub", tx.ChatAgentInterrupted()))
 	w.WaitFor("nothing behind an agent that is gone", noneBehind)
 	w.snap("agents-5-gone")
+}
+
+// TestChatResults runs ADR-0046 against the real helper, tmux and SSH, on what Claude
+// Code left of a workflow and a subagent that ended: the notices that bring their
+// results back show as cards. The workflow's outlines its JSON, and serve found its
+// summary beside the record, which opens in the right pane at the user's click; the
+// subagent's opens its record.
+func TestChatResults(t *testing.T) {
+	r := newRig(t)
+	r.quietRight()
+	w := r.connect(session)
+	srv := r.srv
+	home := strings.TrimSpace(srv.must(`printf %s "$HOME"`))
+	cfg := home + "/.claude"
+	project := cfg + "/projects/-home-u-proj"
+	clean := "rm -rf " + shellQuote(project)
+	srv.must(clean)
+	t.Cleanup(func() { srv.run(clean) })
+	srv.agentsFixture(cfg, "wf-done")
+	srv.agentsFixture(cfg, "done")
+	turn := func(id string) {
+		input := fmt.Sprintf(`{"hook_event_name":"UserPromptSubmit","session_id":%q,"transcript_path":%q,"cwd":"/home/u/proj","prompt_id":"p1","prompt":"x"}`,
+			id, project+"/"+id+".jsonl")
+		srv.inPane(session, "printf %s "+shellQuote(input)+" | "+helper+" hook claude").expect(0)
+	}
+
+	// The workflow's: its JSON as an outline, and the summary at a click.
+	turn(agentsFlowSession)
+	w.Shown("the choice of a Chat", drive.ByLabel(tx.ChatViewChat()))
+	w.Click(drive.ByLabel(tx.ChatViewChat()))
+	w.Shown("the workflow's result", drive.ByLabel(tx.ChatResultLabel("s21-probe", tx.ChatAgentDone())))
+	// A row is its lead and its value, two texts; the space after the dash or the
+	// colon is the value's, as the lead's trailing one would take no room.
+	w.chatShows("two:")
+	w.chatShows(" a answer")
+	w.snap("results-1-workflow")
+	summary := agentsFlowRun + ".json"
+	w.Gone("a tab of the summary before the click", tabOf(summary))
+	w.Click(drive.ByLabel(tx.ChatResultFull()))
+	w.Shown("the summary in the right pane", tabOf(summary))
+	w.snap("results-2-summary")
+
+	// The subagent's: its reply, and its record at a click on the card's head.
+	turn(agentsSubSession)
+	result := drive.ByLabel(tx.ChatResultLabel("probe sub", tx.ChatAgentDone()))
+	w.Shown("the subagent's result", result)
+	w.Gone("the workflow's result after the turn", drive.ByLabel(tx.ChatResultLabel("s21-probe", tx.ChatAgentDone())))
+	w.chatShows("sub final answer")
+	w.Click(drive.ByLabelPrefix("probe sub ").Role("button"))
+	w.Shown("the subagent's record", drive.ByLabel(tx.ChatSubBack()))
+	w.Gone("the card under the record", result)
+	w.chatShows("SCRIPT sub_work please")
+	w.Click(drive.ByLabel(tx.ChatSubBack()))
+	w.Shown("the card again", result)
 }
