@@ -441,7 +441,7 @@ func chatRow(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string,
 			case proto.ChatKindToolUse, proto.ChatKindToolResult:
 				chatTool(c, t, m, p, it)
 			case proto.ChatKindNotice:
-				chatNotice(c, t, m, p, it)
+				chatNotice(c, t, m, p, name, it)
 			}
 		})
 	})
@@ -692,8 +692,9 @@ func chatTool(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, it *ChatIte
 }
 
 // chatNotice builds what happened around the conversation: quiet, as none of it was
-// said by anyone, and what failed in Danger.
-func chatNotice(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, it *ChatItem) {
+// said by anyone, and what failed in Danger. A background task's notice that says
+// what came back shows that instead (ADR-0045).
+func chatNotice(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, it *ChatItem) {
 	tx := locales.In(c.Locale())
 	line := func(n icons.Name, col ui.Color, s string) {
 		ui.Row(c).Gap(t.Space(1.5)).AlignItems(ui.Start).Children(func() {
@@ -715,7 +716,9 @@ func chatNotice(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, it *ChatI
 	case proto.ChatNoticeCommand:
 		chatBlock(c, t, m, p, it.Key(), 0, tx.ChatOutput(), it.Text, t.Color.TextSecondary, it.Truncated)
 	case proto.ChatNoticeTask:
-		line(icons.Activity, t.Color.TextSecondary, it.Text)
+		if !chatTaskNotice(c, t, m, p, name, it) {
+			line(icons.Activity, t.Color.TextSecondary, it.Text)
+		}
 	case proto.ChatNoticeInfo:
 		line(icons.Info, t.Color.TextMuted, it.Text)
 	case proto.ChatNoticeSkipped:

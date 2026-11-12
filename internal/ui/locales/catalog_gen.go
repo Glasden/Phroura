@@ -21991,3 +21991,555 @@ func ChatSubGoneDesc() string { return In(i18n.Locale()).ChatSubGoneDesc() }
 func (msgs Messages) ChatSubGoneDesc() string {
 	return Catalog.Format(msgs.locale, "chatSubGoneDesc", nil)
 }
+
+// ChatDelegationLabel says "Delegation {name}, round {round}: {state}"
+// in the language the app shows.
+//
+// Chat: the card of what a delegation's round (ADR-0045) was asked, for
+// assistive technology. state is how it stands, as the card says it.
+func ChatDelegationLabel(name string, round int, state string) string {
+	return In(i18n.Locale()).ChatDelegationLabel(name, round, state)
+}
+
+// ChatDelegationLabel says "Delegation {name}, round {round}: {state}"
+// in the language of msgs.
+//
+// Chat: the card of what a delegation's round (ADR-0045) was asked, for
+// assistive technology. state is how it stands, as the card says it.
+func (msgs Messages) ChatDelegationLabel(name string, round int, state string) string {
+	return Catalog.Format(msgs.locale, "chatDelegationLabel", map[string]any{"name": name, "round": round, "state": state})
+}
+
+// ChatDelegationResultLabel says "Result of delegation {name}, round {round}: {state}"
+// in the language the app shows.
+//
+// Chat: the card of what came back of a delegation's round, for assistive
+// technology. state is its verdict in a word.
+func ChatDelegationResultLabel(name string, round int, state string) string {
+	return In(i18n.Locale()).ChatDelegationResultLabel(name, round, state)
+}
+
+// ChatDelegationResultLabel says "Result of delegation {name}, round {round}: {state}"
+// in the language of msgs.
+//
+// Chat: the card of what came back of a delegation's round, for assistive
+// technology. state is its verdict in a word.
+func (msgs Messages) ChatDelegationResultLabel(name string, round int, state string) string {
+	return Catalog.Format(msgs.locale, "chatDelegationResultLabel", map[string]any{"name": name, "round": round, "state": state})
+}
+
+// ChatResultLabel says "{name}'s result: {state}"
+// in the language the app shows.
+//
+// Chat: the bar of what a subagent or a workflow reported, where its notice
+// is, for assistive technology. state is how it ended.
+func ChatResultLabel(name string, state string) string {
+	return In(i18n.Locale()).ChatResultLabel(name, state)
+}
+
+// ChatResultLabel says "{name}'s result: {state}"
+// in the language of msgs.
+//
+// Chat: the bar of what a subagent or a workflow reported, where its notice
+// is, for assistive technology. state is how it ended.
+func (msgs Messages) ChatResultLabel(name string, state string) string {
+	return Catalog.Format(msgs.locale, "chatResultLabel", map[string]any{"name": name, "state": state})
+}
+
+// ChatResultMore says "Show more"
+// in the language the app shows.
+//
+// Chat: the row under the first lines of what a subagent reported that
+// shows the rest.
+func ChatResultMore() string { return In(i18n.Locale()).ChatResultMore() }
+
+// ChatResultMore says "Show more"
+// in the language of msgs.
+//
+// Chat: the row under the first lines of what a subagent reported that
+// shows the rest.
+func (msgs Messages) ChatResultMore() string {
+	return Catalog.Format(msgs.locale, "chatResultMore", nil)
+}
+
+// ChatFoldLess says "Show less"
+// in the language the app shows.
+//
+// Chat: the row that folds a brief or a subagent's report back to its first
+// lines.
+func ChatFoldLess() string { return In(i18n.Locale()).ChatFoldLess() }
+
+// ChatFoldLess says "Show less"
+// in the language of msgs.
+//
+// Chat: the row that folds a brief or a subagent's report back to its first
+// lines.
+func (msgs Messages) ChatFoldLess() string {
+	return Catalog.Format(msgs.locale, "chatFoldLess", nil)
+}
+
+// ChatDelegationBriefMore says "Show the whole brief"
+// in the language the app shows.
+//
+// Chat: the row under the first lines of a delegation's brief on its card
+// that shows the rest.
+func ChatDelegationBriefMore() string { return In(i18n.Locale()).ChatDelegationBriefMore() }
+
+// ChatDelegationBriefMore says "Show the whole brief"
+// in the language of msgs.
+//
+// Chat: the row under the first lines of a delegation's brief on its card
+// that shows the rest.
+func (msgs Messages) ChatDelegationBriefMore() string {
+	return Catalog.Format(msgs.locale, "chatDelegationBriefMore", nil)
+}
+
+// ChatDelegationBriefOpen says "Open the full brief"
+// in the language the app shows.
+//
+// Chat: the row under an opened brief that opens its whole file, when the
+// card holds only its start.
+func ChatDelegationBriefOpen() string { return In(i18n.Locale()).ChatDelegationBriefOpen() }
+
+// ChatDelegationBriefOpen says "Open the full brief"
+// in the language of msgs.
+//
+// Chat: the row under an opened brief that opens its whole file, when the
+// card holds only its start.
+func (msgs Messages) ChatDelegationBriefOpen() string {
+	return Catalog.Format(msgs.locale, "chatDelegationBriefOpen", nil)
+}
+
+// ChatDelegationChecking says "Running checks"
+// in the language the app shows.
+//
+// Chat: a delegation's round whose sub-agent says it is done while its
+// checks run.
+func ChatDelegationChecking() string { return In(i18n.Locale()).ChatDelegationChecking() }
+
+// ChatDelegationChecking says "Running checks"
+// in the language of msgs.
+//
+// Chat: a delegation's round whose sub-agent says it is done while its
+// checks run.
+func (msgs Messages) ChatDelegationChecking() string {
+	return Catalog.Format(msgs.locale, "chatDelegationChecking", nil)
+}
+
+// ChatDelegationAwaitingChecks says "Checks not run yet"
+// in the language the app shows.
+//
+// Chat: a delegation's round whose sub-agent says it is done, with checks
+// that run once the parent takes the result.
+func ChatDelegationAwaitingChecks() string { return In(i18n.Locale()).ChatDelegationAwaitingChecks() }
+
+// ChatDelegationAwaitingChecks says "Checks not run yet"
+// in the language of msgs.
+//
+// Chat: a delegation's round whose sub-agent says it is done, with checks
+// that run once the parent takes the result.
+func (msgs Messages) ChatDelegationAwaitingChecks() string {
+	return Catalog.Format(msgs.locale, "chatDelegationAwaitingChecks", nil)
+}
+
+// ChatDelegationTimedOut says "Timed out"
+// in the language the app shows.
+//
+// Chat: a check of a delegation that ran out of time, at the end of its
+// row.
+func ChatDelegationTimedOut() string { return In(i18n.Locale()).ChatDelegationTimedOut() }
+
+// ChatDelegationTimedOut says "Timed out"
+// in the language of msgs.
+//
+// Chat: a check of a delegation that ran out of time, at the end of its
+// row.
+func (msgs Messages) ChatDelegationTimedOut() string {
+	return Catalog.Format(msgs.locale, "chatDelegationTimedOut", nil)
+}
+
+// ChatDelegationWrites says "May write"
+// in the language the app shows.
+//
+// Chat: label, on a delegation's card, of the paths its sub-agent was told
+// it may write. Short: it stands in a narrow column.
+func ChatDelegationWrites() string { return In(i18n.Locale()).ChatDelegationWrites() }
+
+// ChatDelegationWrites says "May write"
+// in the language of msgs.
+//
+// Chat: label, on a delegation's card, of the paths its sub-agent was told
+// it may write. Short: it stands in a narrow column.
+func (msgs Messages) ChatDelegationWrites() string {
+	return Catalog.Format(msgs.locale, "chatDelegationWrites", nil)
+}
+
+// ChatDelegationReadOnly says "Read-only"
+// in the language the app shows.
+//
+// Chat: what a delegation's card says of what it may write when the brief
+// lists nothing.
+func ChatDelegationReadOnly() string { return In(i18n.Locale()).ChatDelegationReadOnly() }
+
+// ChatDelegationReadOnly says "Read-only"
+// in the language of msgs.
+//
+// Chat: what a delegation's card says of what it may write when the brief
+// lists nothing.
+func (msgs Messages) ChatDelegationReadOnly() string {
+	return Catalog.Format(msgs.locale, "chatDelegationReadOnly", nil)
+}
+
+// ChatDelegationChecks says "Checks"
+// in the language the app shows.
+//
+// Chat: label, on a delegation's card, of the commands that check its
+// result. Short: it stands in a narrow column.
+func ChatDelegationChecks() string { return In(i18n.Locale()).ChatDelegationChecks() }
+
+// ChatDelegationChecks says "Checks"
+// in the language of msgs.
+//
+// Chat: label, on a delegation's card, of the commands that check its
+// result. Short: it stands in a narrow column.
+func (msgs Messages) ChatDelegationChecks() string {
+	return Catalog.Format(msgs.locale, "chatDelegationChecks", nil)
+}
+
+// ChatDelegationNoChecks says "No checks"
+// in the language the app shows.
+//
+// Chat: a delegation whose brief has no check commands.
+func ChatDelegationNoChecks() string { return In(i18n.Locale()).ChatDelegationNoChecks() }
+
+// ChatDelegationNoChecks says "No checks"
+// in the language of msgs.
+//
+// Chat: a delegation whose brief has no check commands.
+func (msgs Messages) ChatDelegationNoChecks() string {
+	return Catalog.Format(msgs.locale, "chatDelegationNoChecks", nil)
+}
+
+// ChatDelegationUnread says "Its result hasn't been taken yet"
+// in the language the app shows.
+//
+// Chat: a delegation's round that ended while the agent that started it
+// hasn't read the result.
+func ChatDelegationUnread() string { return In(i18n.Locale()).ChatDelegationUnread() }
+
+// ChatDelegationUnread says "Its result hasn't been taken yet"
+// in the language of msgs.
+//
+// Chat: a delegation's round that ended while the agent that started it
+// hasn't read the result.
+func (msgs Messages) ChatDelegationUnread() string {
+	return Catalog.Format(msgs.locale, "chatDelegationUnread", nil)
+}
+
+// ChatDelegationOpenSession says "Open session"
+// in the language the app shows.
+//
+// Chat: button on a delegation's card that switches to its sub-agent's
+// session.
+func ChatDelegationOpenSession() string { return In(i18n.Locale()).ChatDelegationOpenSession() }
+
+// ChatDelegationOpenSession says "Open session"
+// in the language of msgs.
+//
+// Chat: button on a delegation's card that switches to its sub-agent's
+// session.
+func (msgs Messages) ChatDelegationOpenSession() string {
+	return Catalog.Format(msgs.locale, "chatDelegationOpenSession", nil)
+}
+
+// ChatDelegationReport says "View full report"
+// in the language the app shows.
+//
+// Chat: button on a delegation's result card that shows the sub-agent's
+// whole reply: its session's Chat, or its saved reply once the session is
+// gone.
+func ChatDelegationReport() string { return In(i18n.Locale()).ChatDelegationReport() }
+
+// ChatDelegationReport says "View full report"
+// in the language of msgs.
+//
+// Chat: button on a delegation's result card that shows the sub-agent's
+// whole reply: its session's Chat, or its saved reply once the session is
+// gone.
+func (msgs Messages) ChatDelegationReport() string {
+	return Catalog.Format(msgs.locale, "chatDelegationReport", nil)
+}
+
+// ChatDelegationClaimTitle says "What it says (unverified)"
+// in the language the app shows.
+//
+// Chat: small title, on a delegation's result card, over what the sub-agent
+// wrote of its own work. Nothing has checked it.
+func ChatDelegationClaimTitle() string { return In(i18n.Locale()).ChatDelegationClaimTitle() }
+
+// ChatDelegationClaimTitle says "What it says (unverified)"
+// in the language of msgs.
+//
+// Chat: small title, on a delegation's result card, over what the sub-agent
+// wrote of its own work. Nothing has checked it.
+func (msgs Messages) ChatDelegationClaimTitle() string {
+	return Catalog.Format(msgs.locale, "chatDelegationClaimTitle", nil)
+}
+
+// ChatDelegationFactsTitle says "Measured by Phroura"
+// in the language the app shows.
+//
+// Chat: small title, on a delegation's result card, over what Phroura
+// itself ran and counted: checks and changed files.
+func ChatDelegationFactsTitle() string { return In(i18n.Locale()).ChatDelegationFactsTitle() }
+
+// ChatDelegationFactsTitle says "Measured by Phroura"
+// in the language of msgs.
+//
+// Chat: small title, on a delegation's result card, over what Phroura
+// itself ran and counted: checks and changed files.
+func (msgs Messages) ChatDelegationFactsTitle() string {
+	return Catalog.Format(msgs.locale, "chatDelegationFactsTitle", nil)
+}
+
+// ChatDelegationNoStatus says "Wrote no STATUS line"
+// in the language the app shows.
+//
+// Chat: a sub-agent's reply that lacks the STATUS line Phroura asked for.
+// Keep STATUS as is.
+func ChatDelegationNoStatus() string { return In(i18n.Locale()).ChatDelegationNoStatus() }
+
+// ChatDelegationNoStatus says "Wrote no STATUS line"
+// in the language of msgs.
+//
+// Chat: a sub-agent's reply that lacks the STATUS line Phroura asked for.
+// Keep STATUS as is.
+func (msgs Messages) ChatDelegationNoStatus() string {
+	return Catalog.Format(msgs.locale, "chatDelegationNoStatus", nil)
+}
+
+// ChatDelegationChanged says "{count, plural, one {Changed # file} other {Changed # files}}"
+// in the language the app shows.
+//
+// Chat: how many files a delegation's round changed, on its result card.
+func ChatDelegationChanged(count int) string { return In(i18n.Locale()).ChatDelegationChanged(count) }
+
+// ChatDelegationChanged says "{count, plural, one {Changed # file} other {Changed # files}}"
+// in the language of msgs.
+//
+// Chat: how many files a delegation's round changed, on its result card.
+func (msgs Messages) ChatDelegationChanged(count int) string {
+	return Catalog.Format(msgs.locale, "chatDelegationChanged", map[string]any{"count": count})
+}
+
+// ChatDelegationNoChanges says "No files changed"
+// in the language the app shows.
+//
+// Chat: a delegation's round that changed no files.
+func ChatDelegationNoChanges() string { return In(i18n.Locale()).ChatDelegationNoChanges() }
+
+// ChatDelegationNoChanges says "No files changed"
+// in the language of msgs.
+//
+// Chat: a delegation's round that changed no files.
+func (msgs Messages) ChatDelegationNoChanges() string {
+	return Catalog.Format(msgs.locale, "chatDelegationNoChanges", nil)
+}
+
+// ChatDelegationOutside says "{count, plural, one {# outside its scope} other {# outside its scope}}"
+// in the language the app shows.
+//
+// Chat: how many of a round's changed files lie outside what its brief said
+// it may write.
+func ChatDelegationOutside(count int) string { return In(i18n.Locale()).ChatDelegationOutside(count) }
+
+// ChatDelegationOutside says "{count, plural, one {# outside its scope} other {# outside its scope}}"
+// in the language of msgs.
+//
+// Chat: how many of a round's changed files lie outside what its brief said
+// it may write.
+func (msgs Messages) ChatDelegationOutside(count int) string {
+	return Catalog.Format(msgs.locale, "chatDelegationOutside", map[string]any{"count": count})
+}
+
+// ChatDelegationOutsideTip says "Outside what it may write"
+// in the language the app shows.
+//
+// Chat: tooltip of the mark on a changed file outside what the delegation's
+// brief said it may write.
+func ChatDelegationOutsideTip() string { return In(i18n.Locale()).ChatDelegationOutsideTip() }
+
+// ChatDelegationOutsideTip says "Outside what it may write"
+// in the language of msgs.
+//
+// Chat: tooltip of the mark on a changed file outside what the delegation's
+// brief said it may write.
+func (msgs Messages) ChatDelegationOutsideTip() string {
+	return Catalog.Format(msgs.locale, "chatDelegationOutsideTip", nil)
+}
+
+// ChatDelegationCommits says "{count, plural, one {# commit} other {# commits}}"
+// in the language the app shows.
+//
+// Chat: how many commits a delegation's round made.
+func ChatDelegationCommits(count int) string { return In(i18n.Locale()).ChatDelegationCommits(count) }
+
+// ChatDelegationCommits says "{count, plural, one {# commit} other {# commits}}"
+// in the language of msgs.
+//
+// Chat: how many commits a delegation's round made.
+func (msgs Messages) ChatDelegationCommits(count int) string {
+	return Catalog.Format(msgs.locale, "chatDelegationCommits", map[string]any{"count": count})
+}
+
+// ChatDelegationUnlisted says "{count, plural, one {# more file isn't listed} other {# more files aren't listed}}"
+// in the language the app shows.
+//
+// Chat: changed files of a round past those its result lists.
+func ChatDelegationUnlisted(count int) string { return In(i18n.Locale()).ChatDelegationUnlisted(count) }
+
+// ChatDelegationUnlisted says "{count, plural, one {# more file isn't listed} other {# more files aren't listed}}"
+// in the language of msgs.
+//
+// Chat: changed files of a round past those its result lists.
+func (msgs Messages) ChatDelegationUnlisted(count int) string {
+	return Catalog.Format(msgs.locale, "chatDelegationUnlisted", map[string]any{"count": count})
+}
+
+// ChatDelegationDirty says "{count, plural, one {# file already had changes when it started} other {# files already had changes when it started}}"
+// in the language the app shows.
+//
+// Chat: files that had changes before a delegation's round began, which its
+// counts can't tell apart.
+func ChatDelegationDirty(count int) string { return In(i18n.Locale()).ChatDelegationDirty(count) }
+
+// ChatDelegationDirty says "{count, plural, one {# file already had changes when it started} other {# files already had changes when it started}}"
+// in the language of msgs.
+//
+// Chat: files that had changes before a delegation's round began, which its
+// counts can't tell apart.
+func (msgs Messages) ChatDelegationDirty(count int) string {
+	return Catalog.Format(msgs.locale, "chatDelegationDirty", map[string]any{"count": count})
+}
+
+// ChatDelegationShared says "Shared working tree: not all of these changes are necessarily its own"
+// in the language the app shows.
+//
+// Chat: a delegation that worked in a directory others write too, so its
+// changes can't be told apart from theirs.
+func ChatDelegationShared() string { return In(i18n.Locale()).ChatDelegationShared() }
+
+// ChatDelegationShared says "Shared working tree: not all of these changes are necessarily its own"
+// in the language of msgs.
+//
+// Chat: a delegation that worked in a directory others write too, so its
+// changes can't be told apart from theirs.
+func (msgs Messages) ChatDelegationShared() string {
+	return Catalog.Format(msgs.locale, "chatDelegationShared", nil)
+}
+
+// ChatDelegationPartial says "The change counts are incomplete"
+// in the language the app shows.
+//
+// Chat: a round whose changes could be counted only in part.
+func ChatDelegationPartial() string { return In(i18n.Locale()).ChatDelegationPartial() }
+
+// ChatDelegationPartial says "The change counts are incomplete"
+// in the language of msgs.
+//
+// Chat: a round whose changes could be counted only in part.
+func (msgs Messages) ChatDelegationPartial() string {
+	return Catalog.Format(msgs.locale, "chatDelegationPartial", nil)
+}
+
+// ChatDelegationGitError says "No change counts: {reason}"
+// in the language the app shows.
+//
+// Chat: why a round's changes couldn't be counted. reason is git's own
+// message, in English.
+func ChatDelegationGitError(reason string) string {
+	return In(i18n.Locale()).ChatDelegationGitError(reason)
+}
+
+// ChatDelegationGitError says "No change counts: {reason}"
+// in the language of msgs.
+//
+// Chat: why a round's changes couldn't be counted. reason is git's own
+// message, in English.
+func (msgs Messages) ChatDelegationGitError(reason string) string {
+	return Catalog.Format(msgs.locale, "chatDelegationGitError", map[string]any{"reason": reason})
+}
+
+// ChatDelegationPresetChanged says "The preset changed: {changes}"
+// in the language the app shows.
+//
+// Chat: a delegation's preset that changed between rounds. changes lists
+// each field, as 'model gpt-5 → gpt-5.1'.
+func ChatDelegationPresetChanged(changes string) string {
+	return In(i18n.Locale()).ChatDelegationPresetChanged(changes)
+}
+
+// ChatDelegationPresetChanged says "The preset changed: {changes}"
+// in the language of msgs.
+//
+// Chat: a delegation's preset that changed between rounds. changes lists
+// each field, as 'model gpt-5 → gpt-5.1'.
+func (msgs Messages) ChatDelegationPresetChanged(changes string) string {
+	return Catalog.Format(msgs.locale, "chatDelegationPresetChanged", map[string]any{"changes": changes})
+}
+
+// ChatDelegationCheckPassed says "{cmd} passed"
+// in the language the app shows.
+//
+// Chat: a check of a delegation that passed, its row on the result card,
+// for assistive technology. cmd is the command.
+func ChatDelegationCheckPassed(cmd string) string {
+	return In(i18n.Locale()).ChatDelegationCheckPassed(cmd)
+}
+
+// ChatDelegationCheckPassed says "{cmd} passed"
+// in the language of msgs.
+//
+// Chat: a check of a delegation that passed, its row on the result card,
+// for assistive technology. cmd is the command.
+func (msgs Messages) ChatDelegationCheckPassed(cmd string) string {
+	return Catalog.Format(msgs.locale, "chatDelegationCheckPassed", map[string]any{"cmd": cmd})
+}
+
+// ChatDelegationCheckFailed says "{cmd} failed"
+// in the language the app shows.
+//
+// Chat: a check of a delegation that failed, its row on the result card,
+// for assistive technology; the row opens on the end of its output. cmd is
+// the command.
+func ChatDelegationCheckFailed(cmd string) string {
+	return In(i18n.Locale()).ChatDelegationCheckFailed(cmd)
+}
+
+// ChatDelegationCheckFailed says "{cmd} failed"
+// in the language of msgs.
+//
+// Chat: a check of a delegation that failed, its row on the result card,
+// for assistive technology; the row opens on the end of its output. cmd is
+// the command.
+func (msgs Messages) ChatDelegationCheckFailed(cmd string) string {
+	return Catalog.Format(msgs.locale, "chatDelegationCheckFailed", map[string]any{"cmd": cmd})
+}
+
+// ChatDelegationCheckTimedOut says "{cmd} timed out"
+// in the language the app shows.
+//
+// Chat: a check of a delegation that ran out of time, its row on the result
+// card, for assistive technology. cmd is the command.
+func ChatDelegationCheckTimedOut(cmd string) string {
+	return In(i18n.Locale()).ChatDelegationCheckTimedOut(cmd)
+}
+
+// ChatDelegationCheckTimedOut says "{cmd} timed out"
+// in the language of msgs.
+//
+// Chat: a check of a delegation that ran out of time, its row on the result
+// card, for assistive technology. cmd is the command.
+func (msgs Messages) ChatDelegationCheckTimedOut(cmd string) string {
+	return Catalog.Format(msgs.locale, "chatDelegationCheckTimedOut", map[string]any{"cmd": cmd})
+}

@@ -143,28 +143,10 @@ func sessionRow(ts proto.TmuxSession) widget.Session {
 			s.State, s.Note = widget.SessionWaiting, widget.SessionNoteNoSignal
 		}
 		if ts.Spawn.Round > 0 {
-			s.Round, s.Verdict = ts.Spawn.Round, sessionVerdicts[ts.Spawn.Verdict]
+			s.Round, s.Verdict = ts.Spawn.Round, view.SessionVerdictOf(ts.Spawn.Verdict)
 		}
 	}
 	return s
-}
-
-// sessionVerdicts are protocol §7.8's verdicts as rows say them; one this build
-// does not know shows none.
-var sessionVerdicts = map[string]widget.SessionVerdict{
-	proto.VerdictWorking:     widget.SessionVerdictWorking,
-	proto.VerdictNeedsUser:   widget.SessionVerdictNeedsUser,
-	proto.VerdictDone:        widget.SessionVerdictDone,
-	proto.VerdictClaimed:     widget.SessionVerdictClaimed,
-	proto.VerdictUnmet:       widget.SessionVerdictUnmet,
-	proto.VerdictPartial:     widget.SessionVerdictPartial,
-	proto.VerdictQuestion:    widget.SessionVerdictQuestion,
-	proto.VerdictFailed:      widget.SessionVerdictFailed,
-	proto.VerdictNoReport:    widget.SessionVerdictNoReport,
-	proto.VerdictNoReply:     widget.SessionVerdictNoReply,
-	proto.VerdictInterrupted: widget.SessionVerdictInterrupted,
-	proto.VerdictCrashed:     widget.SessionVerdictCrashed,
-	proto.VerdictClosed:      widget.SessionVerdictClosed,
 }
 
 // sessionPanes returns the active pane of the active window, and the

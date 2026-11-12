@@ -206,13 +206,14 @@ func chatWork(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string
 			refs = p.segmentImages(tr.from, tr.tail)
 		}
 		subs, flows := p.agentsIn(tr.from, tr.tail)
-		if len(refs) > 0 || len(subs) > 0 || len(flows) > 0 {
+		dels := p.delegationsIn(tr.from, tr.tail)
+		if len(refs) > 0 || len(subs) > 0 || len(flows) > 0 || len(dels) > 0 {
 			under = func() {
 				if len(refs) > 0 {
 					chatShots(c, t, m, p, name, refs, 0)
 				}
-				if len(subs) > 0 || len(flows) > 0 {
-					chatAgentsUnder(c, t, p, chatAgentsKey{ChatKey: tr.key(p.items), Turn: true}, subs, flows, 0, m.chatSubOpener(name))
+				if len(subs) > 0 || len(flows) > 0 || len(dels) > 0 {
+					chatAgentsUnder(c, t, m, p, chatAgentsKey{ChatKey: tr.key(p.items), Turn: true}, subs, flows, dels, 0, m.chatSubOpener(name))
 				}
 			}
 		}
@@ -337,7 +338,7 @@ func chatWorkParts(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name s
 			case it.Kind == proto.ChatKindText:
 				ui.Column(c).Padding(t.Space(1), 0).Children(func() { chatReply(c, t, m, p, name, it) })
 			default:
-				chatNotice(c, t, m, p, it)
+				chatNotice(c, t, m, p, name, it)
 			}
 		}
 	})
@@ -367,13 +368,14 @@ func chatSegment(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 		refs = p.segmentImages(part.from, part.to)
 	}
 	subs, flows := p.agentsIn(part.from, part.to)
-	if len(refs) > 0 || len(subs) > 0 || len(flows) > 0 {
+	dels := p.delegationsIn(part.from, part.to)
+	if len(refs) > 0 || len(subs) > 0 || len(flows) > 0 || len(dels) > 0 {
 		under = func() {
 			if len(refs) > 0 {
 				chatShots(c, t, m, p, name, refs, t.Chat.Indent)
 			}
-			if len(subs) > 0 || len(flows) > 0 {
-				chatAgentsUnder(c, t, p, chatAgentsKey{ChatKey: key}, subs, flows, t.Chat.Indent, m.chatSubOpener(name))
+			if len(subs) > 0 || len(flows) > 0 || len(dels) > 0 {
+				chatAgentsUnder(c, t, m, p, chatAgentsKey{ChatKey: key}, subs, flows, dels, t.Chat.Indent, m.chatSubOpener(name))
 			}
 		}
 	}

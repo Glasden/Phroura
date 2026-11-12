@@ -136,8 +136,8 @@ const (
 	SessionVerdictClosed
 )
 
-// sessionVerdictWord is v in a word, "" for none.
-func sessionVerdictWord(msgs locales.Messages, v SessionVerdict) string {
+// SessionVerdictWord is v in a word, "" for none.
+func SessionVerdictWord(msgs locales.Messages, v SessionVerdict) string {
 	switch v {
 	case SessionVerdictWorking:
 		return msgs.SessionWordRunning()
@@ -169,10 +169,10 @@ func sessionVerdictWord(msgs locales.Messages, v SessionVerdict) string {
 	return ""
 }
 
-// sessionVerdictTone is the color of v's word. Only needing the user has the
+// SessionVerdictTone is the color of v's word. Only needing the user has the
 // accent (DESIGN §5.3); passing checks are a success, a failed one warns, a
 // crash is an error, and what the sub-agent claims reads as plain text.
-func sessionVerdictTone(t *theme.Tokens, v SessionVerdict) ui.Color {
+func SessionVerdictTone(t *theme.Tokens, v SessionVerdict) ui.Color {
 	switch v {
 	case SessionVerdictNeedsUser:
 		return t.Color.AccentInk
@@ -487,7 +487,7 @@ func sessionTip(msgs locales.Messages, s Session, now time.Time) string {
 	}
 	if s.Round > 0 {
 		round := msgs.DelegationRound(s.Round)
-		if word := sessionVerdictWord(msgs, s.Verdict); word != "" {
+		if word := SessionVerdictWord(msgs, s.Verdict); word != "" {
 			round = msgs.SessionDelegation(s.Round, word)
 		}
 		lines = append(lines, round)

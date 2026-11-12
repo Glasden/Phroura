@@ -175,7 +175,7 @@ func TestDelegationRows(t *testing.T) {
 	for _, v := range []string{proto.VerdictWorking, proto.VerdictNeedsUser, proto.VerdictDone, proto.VerdictClaimed, proto.VerdictUnmet,
 		proto.VerdictPartial, proto.VerdictQuestion, proto.VerdictFailed, proto.VerdictNoReport, proto.VerdictNoReply,
 		proto.VerdictInterrupted, proto.VerdictCrashed, proto.VerdictClosed} {
-		if sessionVerdicts[v] == widget.SessionVerdictNone {
+		if view.SessionVerdictOf(v) == widget.SessionVerdictNone {
 			t.Errorf("verdict %q shows none", v)
 		}
 	}

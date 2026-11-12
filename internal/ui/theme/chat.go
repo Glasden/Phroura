@@ -51,6 +51,12 @@ type Chat struct {
 	// AgentRows is how many subagents show under a line of the work, and how many
 	// agents in a workflow's card, before the rest fold away (ADR-0044).
 	AgentRows int
+	// ResultLines is how many lines of what a subagent reported its result bar
+	// shows before the rest fold away, and BriefLines how many of a delegation's
+	// brief its card shows (ADR-0045). Label is how wide the column of a card's
+	// contract labels is: what it may write, what checks it.
+	ResultLines, BriefLines int
+	Label                   float32
 	// Mark is how big the agent's mark is over the box of a Chat with nothing in it
 	// yet, MarkGap the room under it, and MarkColor its silhouette's color. The
 	// agent's name stands to its right in MarkName, MarkNameColor, MarkNameGap from it.
@@ -91,6 +97,8 @@ func chat(t *Tokens) Chat {
 		ChangeFiles: 3, ChangeMark: t.Space(8),
 		// A workflow's first phases at a glance, not a screen of them.
 		AgentRows: 6,
+		// The gist of a reply and of a brief, not the reply or the brief.
+		ResultLines: 2, BriefLines: 3, Label: t.Space(18),
 		// Muted as the room around it: it says whose Chat it is, nothing waits on it.
 		// Shape and name in one color read as one mark; the name half as tall as it.
 		Mark: t.Space(16), MarkGap: t.Space(6), MarkNameGap: t.Space(4),

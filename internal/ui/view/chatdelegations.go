@@ -1,0 +1,917 @@
+package view
+
+import (
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/egoist/mygo/ui"
+
+	"phroura/internal/proto"
+	"phroura/internal/textsafe"
+	"phroura/internal/ui/icons"
+	"phroura/internal/ui/locales"
+	"phroura/internal/ui/theme"
+	"phroura/internal/ui/widget"
+)
+
+// A round of a delegation (ADR-0027) shows twice in its parent's Chat (ADR-0045): a
+// card of what was asked under the call that started it, and a card of what came
+// back where the notice that brought it is. A native subagent's notice, which says
+// what it reported, becomes a bar of that instead of a line. All of it is a snapshot
+// the server reads of round directories and the record (protocol §6.13), shown as
+// is: the parent's brief, the child's claim and the checks' output are untrusted
+// text, and nothing here acts for an agent. Its buttons do what the user asks.
+
+// chatDels is the delegations' snapshot a pane holds, made safe to show, and where
+// its rounds are found from the record's rows: by the background task of the command
+// that started a round, and by that of the command that reported it.
+type chatDels struct {
+	rounds           []proto.ChatDelegation
+	byTask, byReport map[string][]int
+	// live says that a subscription stands behind the snapshot, as chatAgents' does;
+	// at is when it came, which a round at work counts its time from when it can't
+	// tell when it started.
+	live bool
+	at   time.Time
+}
+
+// SetDelegations takes the server's snapshot in place of what the pane had; nil is
+// none. All of its text comes from agents and is cleaned (§3.2 rule 7).
+func (p *ChatPane) SetDelegations(d *proto.ChatDelegations) {
+	g := chatDels{live: true, at: time.Now()}
+	if d != nil {
+		for _, r := range d.Rounds {
+			g.rounds = append(g.rounds, chatDelegationClean(r))
+		}
+	}
+	for i, r := range g.rounds {
+		if r.Task != "" {
+			if g.byTask == nil {
+				g.byTask = map[string][]int{}
+			}
+			g.byTask[r.Task] = append(g.byTask[r.Task], i)
+		}
+		if r.Reported != "" {
+			if g.byReport == nil {
+				g.byReport = map[string][]int{}
+			}
+			g.byReport[r.Reported] = append(g.byReport[r.Reported], i)
+		}
+	}
+	p.dels = g
+}
+
+// Delegations are the rounds the pane holds, for tests and the app.
+func (p *ChatPane) Delegations() []proto.ChatDelegation { return p.dels.rounds }
+
+// chatDelegationClean makes a round safe to show: its one-line fields as lines, its
+// brief and the checks' output as blocks that keep their lines.
+func chatDelegationClean(r proto.ChatDelegation) proto.ChatDelegation {
+	line := func(s *string, n int) { *s = textsafe.Line(*s, n) }
+	for _, s := range []*string{&r.Kind, &r.Preset, &r.Model, &r.Effort, &r.Mode, &r.Session} {
+		line(s, proto.MaxChatDelegationText)
+	}
+	line(&r.GitError, proto.MaxChatAgentNoteBytes)
+	r.Writes = chatLines(r.Writes, proto.MaxDelegationWritesBytes)
+	r.Checks = chatLines(r.Checks, proto.MaxDelegationCheckBytes)
+	r.Brief = textsafe.Reading(r.Brief)
+	if r.Claim != nil {
+		claim := *r.Claim
+		line(&claim.Status, proto.MaxChatDelegationText)
+		line(&claim.Summary, proto.MaxDelegationSummaryChars)
+		r.Claim = &claim
+	}
+	checks := make([]proto.CheckResult, len(r.CheckResults))
+	for i, c := range r.CheckResults {
+		c.Cmd, c.Tail = textsafe.Line(c.Cmd, proto.MaxDelegationCheckBytes), textsafe.Reading(c.Tail)
+		checks[i] = c
+	}
+	r.CheckResults = checks
+	if r.Changes != nil {
+		ch := *r.Changes
+		files := make([]proto.DelegationChange, len(ch.Files))
+		for i, f := range ch.Files {
+			f.Path, f.Status = textsafe.Line(f.Path, chatChangePathMost), textsafe.Line(f.Status, 8)
+			files[i] = f
+		}
+		ch.Files, ch.Outside = files, chatLines(ch.Outside, chatChangePathMost)
+		r.Changes = &ch
+	}
+	changed := make([]proto.PresetChange, len(r.PresetChanged))
+	for i, c := range r.PresetChanged {
+		line(&c.Field, proto.MaxChatDelegationText)
+		line(&c.From, proto.MaxChatDelegationText)
+		line(&c.To, proto.MaxChatDelegationText)
+		changed[i] = c
+	}
+	r.PresetChanged = changed
+	return r
+}
+
+func chatLines(items []string, n int) []string {
+	out := make([]string, 0, len(items))
+	for _, s := range items {
+		if s = textsafe.Line(s, n); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// delegationsIn are the rounds that the calls of the items from to to started, in
+// the calls' order, as places in the snapshot: those of a background command whose
+// result's ref is a round's task.
+func (p *ChatPane) delegationsIn(from, to int) []int {
+	if len(p.dels.byTask) == 0 {
+		return nil
+	}
+	var out []int
+	for k := from; k < to; k++ {
+		it := &p.items[k]
+		res := it.Result
+		if it.Kind == proto.ChatKindToolResult {
+			res = &it.ChatRow
+		}
+		if res != nil && res.Ref != "" {
+			out = append(out, p.dels.byTask[res.Ref]...)
+		}
+	}
+	return out
+}
+
+// reportedHere says that the notice that brought round i's result is in the list:
+// its card shows there, else under the round's card of what was asked.
+func (p *ChatPane) reportedHere(i int) bool {
+	r := &p.dels.rounds[i]
+	return r.Reported != "" && p.taskNotices[r.Reported]
+}
+
+// chatDelegationsUnder builds, under a line of the work, the cards of the rounds dels
+// its calls started, each followed by its result's card once it ended, unless the
+// notice that brought the result has it.
+func chatDelegationsUnder(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, dels []int) {
+	for _, i := range dels {
+		r := &p.dels.rounds[i]
+		ui.Column(c.Key("delegation:" + r.ID)).Shrink(0).Gap(t.Space(2)).Children(func() {
+			chatTaskCard(c, t, m, p, i)
+			if proto.VerdictSettled(r.Verdict) && !p.reportedHere(i) {
+				chatResultCard(c, t, m, p, i)
+			}
+		})
+	}
+}
+
+// SessionVerdictOf is a verdict of protocol §7.8 as the session rows and the Chat's
+// cards say it; one this build doesn't know is none.
+func SessionVerdictOf(v string) widget.SessionVerdict {
+	return sessionVerdicts[v]
+}
+
+var sessionVerdicts = map[string]widget.SessionVerdict{
+	proto.VerdictWorking:     widget.SessionVerdictWorking,
+	proto.VerdictNeedsUser:   widget.SessionVerdictNeedsUser,
+	proto.VerdictDone:        widget.SessionVerdictDone,
+	proto.VerdictClaimed:     widget.SessionVerdictClaimed,
+	proto.VerdictUnmet:       widget.SessionVerdictUnmet,
+	proto.VerdictPartial:     widget.SessionVerdictPartial,
+	proto.VerdictQuestion:    widget.SessionVerdictQuestion,
+	proto.VerdictFailed:      widget.SessionVerdictFailed,
+	proto.VerdictNoReport:    widget.SessionVerdictNoReport,
+	proto.VerdictNoReply:     widget.SessionVerdictNoReply,
+	proto.VerdictInterrupted: widget.SessionVerdictInterrupted,
+	proto.VerdictCrashed:     widget.SessionVerdictCrashed,
+	proto.VerdictClosed:      widget.SessionVerdictClosed,
+}
+
+// chatVerdictIcon is the mark of a verdict that is a fact: checks that passed or
+// didn't, a crash. What the child claims has none.
+func chatVerdictIcon(v string) icons.Name {
+	switch v {
+	case proto.VerdictDone:
+		return icons.CircleCheck
+	case proto.VerdictUnmet:
+		return icons.TriangleAlert
+	case proto.VerdictCrashed:
+		return icons.CircleX
+	}
+	return 0
+}
+
+// chatAwaitingChecks says that a round ended with its checks yet to run: its verdict
+// is the claim's "done" till they did.
+func chatAwaitingChecks(r *proto.ChatDelegation) bool {
+	return r.Verdict == proto.VerdictClaimed && len(r.Checks) > 0 && len(r.CheckResults) == 0
+}
+
+// chatRoundState is how a round stands, in a word and its color, with whether a
+// spinner goes before it and the time it has worked: at work, waiting on the user,
+// its checks running or waiting, or its verdict.
+type chatRoundState struct {
+	word  string
+	col   ui.Color
+	mark  icons.Name
+	spin  bool
+	needs bool
+}
+
+func chatRoundStateOf(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *ChatPane, r *proto.ChatDelegation) chatRoundState {
+	switch {
+	case r.Verdict == proto.VerdictWorking:
+		took := chatRoundTook(c, p, r)
+		if p.dels.live {
+			c.After(time.Second - took%time.Second)
+		}
+		return chatRoundState{word: tx.ChatTurnWorkingFor(chatSpan(tx, took)), col: t.Color.TextMuted, spin: true}
+	case r.Verdict == proto.VerdictNeedsUser:
+		return chatRoundState{word: tx.SessionWordNeedsYou(), col: t.Color.AccentInk, needs: true}
+	case chatAwaitingChecks(r) && r.Checking:
+		return chatRoundState{word: tx.ChatDelegationChecking(), col: t.Color.TextMuted, spin: true}
+	case chatAwaitingChecks(r):
+		return chatRoundState{word: tx.ChatDelegationAwaitingChecks(), col: t.Color.TextMuted}
+	}
+	v := SessionVerdictOf(r.Verdict)
+	return chatRoundState{word: widget.SessionVerdictWord(tx, v), col: widget.SessionVerdictTone(t, v), mark: chatVerdictIcon(r.Verdict)}
+}
+
+// chatRoundTook is how long a round at work has worked, as of the snapshot when no
+// subscription stands behind it.
+func chatRoundTook(c *ui.Context, p *ChatPane, r *proto.ChatDelegation) time.Duration {
+	now := c.Now()
+	if !p.dels.live {
+		now = p.dels.at
+	}
+	if at, err := time.Parse(time.RFC3339Nano, r.StartedAt); err == nil {
+		return max(now.Sub(at), 0)
+	}
+	return time.Duration(r.Seconds)*time.Second + max(now.Sub(p.dels.at), 0)
+}
+
+// chatRoundStateView builds a round's state at the end of a card's head.
+func chatRoundStateView(c *ui.Context, t *theme.Tokens, p *ChatPane, s chatRoundState) {
+	ui.Row(c).Shrink(0).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+		switch {
+		case s.spin:
+			widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, !p.dels.live)
+		case s.needs:
+			dot(c, t.Space(2), t.Color.AccentDot)
+		case s.mark != 0:
+			icon(c, s.mark, t.Icon.Small, s.col)
+		}
+		text(c, s.word, t.Type.Small, s.col)
+	})
+}
+
+// chatCardMark builds the square of a card's mark, as the changes' card has.
+func chatCardMark(c *ui.Context, t *theme.Tokens, n icons.Name, col ui.Color) {
+	ui.Box(c).Size(t.Chat.ChangeMark, t.Chat.ChangeMark).Shrink(0).Radius(t.Radius.Md).Background(t.Color.Raised).
+		Center().Children(func() { icon(c, n, t.Icon.Small, col) })
+}
+
+// chatKindMark is the mark of the agent a round runs, as its session's row has it.
+func chatKindMark(kind string) icons.Name {
+	if n := AgentInfoOf(kind).Icon; n != 0 {
+		return n
+	}
+	return icons.Bot
+}
+
+// chatPresetName is a round's preset as the CLI names it, with its kind.
+func chatPresetName(r *proto.ChatDelegation) string {
+	if r.Kind == "" || r.Preset == "" {
+		return r.Preset
+	}
+	return r.Kind + "/" + r.Preset
+}
+
+// chatRule builds a card's hairline across.
+func chatRule(c *ui.Context, t *theme.Tokens) {
+	ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
+}
+
+// chatSessionLive says that a round's session is still there to show.
+func chatSessionLive(m *Model, r *proto.ChatDelegation) bool {
+	if r.Session == "" {
+		return false
+	}
+	_, ok := m.session(r.Session)
+	return ok
+}
+
+// chatTaskCard builds the card of what round i was asked (§9.20): whom, which round
+// and how it stands; the start of the brief; what it may write and what checks it.
+func chatTaskCard(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, i int) {
+	tx := locales.In(c.Locale())
+	r := &p.dels.rounds[i]
+	state := chatRoundStateOf(c, t, tx, p, r)
+	card := ui.Column(c.Key("task")).Shrink(0).Radius(t.Radius.Lg).Border(1, t.Color.Hairline).Clip().
+		Label(tx.ChatDelegationLabel(r.Name, r.Round, state.word))
+	card.Children(func() {
+		ui.Row(c).Shrink(0).Padding(t.Space(2.5), t.Space(3)).Gap(t.Space(3)).AlignItems(ui.Center).Children(func() {
+			chatCardMark(c, t, chatKindMark(r.Kind), t.Color.TextSecondary)
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(t.Space(.5)).Children(func() {
+				chatRoundName(c, t, tx, r)
+				if about := chatJoin(chatPresetName(r), strings.TrimSpace(r.Model+" "+r.Effort), r.Session); about != "" {
+					text(c, about, t.Type.Small, t.Color.TextMuted).Tooltip(about)
+				}
+			})
+			chatRoundStateView(c, t, p, state)
+		})
+		chatRule(c, t)
+		ui.Column(c).Shrink(0).Padding(t.Space(2.5), t.Space(3)).Gap(t.Space(2.5)).Children(func() {
+			chatBrief(c, t, m, p, card, r)
+			chatContract(c, t, tx, p, r)
+			if r.Unread {
+				text(c, tx.ChatDelegationUnread(), t.Type.Caption, t.Color.TextMuted)
+			}
+		})
+		if chatSessionLive(m, r) {
+			ui.Row(c).Shrink(0).Padding(0, t.Space(2), t.Space(2), t.Space(2)).Justify(ui.End).Children(func() {
+				if widget.Button(c, widget.Ghost, tx.ChatDelegationOpenSession(), widget.Compact()).Clicked() {
+					m.do(Action{Kind: DoOpenSession, Session: r.Session})
+				}
+			})
+		}
+	})
+}
+
+// chatRoundName builds a round's name and which round it is, at the top of its cards.
+func chatRoundName(c *ui.Context, t *theme.Tokens, tx locales.Messages, r *proto.ChatDelegation) {
+	ui.Row(c).Shrink(0).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+		text(c, r.Name, t.Type.BodyStrong, t.Color.Text).Shrink(1).MinWidth(0)
+		text(c, tx.DelegationRound(r.Round), t.Type.Caption, t.Color.TextMuted).Shrink(0)
+	})
+}
+
+// chatBriefHead is a brief as its card starts it: without the heading that names it
+// again, from its first line that says something.
+func chatBriefHead(brief, name string) string {
+	lines := strings.Split(strings.TrimRight(brief, "\n"), "\n")
+	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
+		lines = lines[1:]
+	}
+	if len(lines) > 0 && strings.HasPrefix(lines[0], "# ") && chatSlug(lines[0][2:]) == chatSlug(name) {
+		lines = lines[1:]
+	}
+	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
+		lines = lines[1:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// chatSlug is a name as a delegation's default name is made of a heading, enough to
+// tell that the two say the same.
+func chatSlug(s string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(strings.TrimSpace(s)) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '_' {
+			b.WriteRune(r)
+			dash = false
+		} else if !dash && b.Len() > 0 {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+// chatFoldText builds text whose first lines show, and the rest, folded away, as
+// the user opens it under a row that says more or less (chatRest). key keeps what
+// the user chose; card scrolls into view as it opens.
+func chatFoldText(c *ui.Context, t *theme.Tokens, p *ChatPane, card ui.Element, key, s string, lines int, more, less string, col ui.Color) {
+	all := strings.Split(s, "\n")
+	head, rest := s, ""
+	if len(all) > lines {
+		head, rest = strings.Join(all[:lines], "\n"), strings.Join(all[lines:], "\n")
+	}
+	open := p.delsOpen[key]
+	long := rest != "" || utf8.RuneCountInString(head) > lines*80
+	first := para(c, head, t.Type.Small, col).Selectable()
+	if !open && long {
+		first.MaxLines(lines).Ellipsis("…")
+	}
+	if !long {
+		return
+	}
+	if chatRest(c, t, open, card, more, less, func() {
+		if rest != "" {
+			para(c, rest, t.Type.Small, col).Selectable()
+		}
+	}) {
+		p.toggleDelegationOpen(key)
+	}
+}
+
+// toggleDelegationOpen keeps that the user opened or closed a fold of a card.
+func (p *ChatPane) toggleDelegationOpen(key string) {
+	if p.delsOpen == nil {
+		p.delsOpen = map[string]bool{}
+	}
+	p.delsOpen[key] = !p.delsOpen[key]
+}
+
+// chatBrief builds the start of a round's brief, folded past its first lines, with
+// the button that opens all of it when the snapshot holds only its start.
+func chatBrief(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, card ui.Element, r *proto.ChatDelegation) {
+	tx := locales.In(c.Locale())
+	head := chatBriefHead(r.Brief, r.Name)
+	if head == "" {
+		return
+	}
+	ui.Column(c.Key("brief")).Shrink(0).Children(func() {
+		chatFoldText(c, t, p, card, "brief:"+r.ID, head, max(t.Chat.BriefLines, 1), tx.ChatDelegationBriefMore(), tx.ChatFoldLess(), t.Color.TextSecondary)
+		if r.BriefPath != "" && p.delsOpen["brief:"+r.ID] {
+			row := chatChangeRow(c, t).Label(tx.ChatDelegationBriefOpen())
+			if row.Clicked() {
+				m.do(Action{Kind: DoOpenPath, Path: r.BriefPath})
+			}
+			row.Children(func() {
+				text(c, tx.ChatDelegationBriefOpen(), t.Type.Small, t.Color.TextMuted)
+				icon(c, icons.ArrowUpRight, t.Icon.Small, t.Color.TextMuted)
+			})
+		}
+	})
+}
+
+// chatContract builds what a round may write and what checks it, a label to the
+// left of each: the checks marked as they stand, empty till they ran.
+func chatContract(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *ChatPane, r *proto.ChatDelegation) {
+	row := func(label string, body func()) {
+		ui.Row(c).Shrink(0).Gap(t.Space(2)).AlignItems(ui.Start).Children(func() {
+			text(c, label, t.Type.Caption, t.Color.TextMuted).Width(t.Chat.Label).Shrink(0).Margin(t.Space(.5), 0, 0, 0)
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(t.Space(1)).Children(body)
+		})
+	}
+	row(tx.ChatDelegationWrites(), func() {
+		if len(r.Writes) == 0 {
+			text(c, tx.ChatDelegationReadOnly(), t.Type.Small, t.Color.TextMuted)
+			return
+		}
+		ui.Row(c).Shrink(0).Wrap().Gap(t.Space(3)).Children(func() {
+			for _, w := range r.Writes {
+				mono(c, t, w, t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0).Tooltip(w)
+			}
+		})
+	})
+	row(tx.ChatDelegationChecks(), func() {
+		if len(r.Checks) == 0 {
+			text(c, tx.ChatDelegationNoChecks(), t.Type.Small, t.Color.TextMuted)
+			return
+		}
+		for k, cmd := range r.Checks {
+			ui.Row(c).Shrink(0).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+				switch res := chatCheckOf(r, k, cmd); {
+				case res != nil && (res.Exit != 0 || res.TimedOut):
+					icon(c, icons.CircleX, t.Icon.Small, t.Color.Danger)
+				case res != nil:
+					icon(c, icons.CircleCheck, t.Icon.Small, t.Color.Success)
+				case r.Checking:
+					widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, !p.dels.live)
+				default:
+					icon(c, icons.Circle, t.Icon.Small, t.Color.TextMuted)
+				}
+				mono(c, t, cmd, t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0).Tooltip(cmd)
+			})
+		}
+	})
+}
+
+// chatCheckOf is the result of check k, cmd, as the round's results hold it: they
+// are in the checks' order, and say which command they ran.
+func chatCheckOf(r *proto.ChatDelegation, k int, cmd string) *proto.CheckResult {
+	if k < len(r.CheckResults) && r.CheckResults[k].Cmd == cmd {
+		return &r.CheckResults[k]
+	}
+	return nil
+}
+
+// chatResultCard builds the card of what came back of round i (§9.20): its verdict
+// and time; what the child claims, as such; and what Phroura measured, the checks
+// and the files.
+func chatResultCard(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, i int) {
+	tx := locales.In(c.Locale())
+	r := &p.dels.rounds[i]
+	state := chatRoundStateOf(c, t, tx, p, r)
+	card := ui.Column(c.Key("result")).Shrink(0).Radius(t.Radius.Lg).Border(1, t.Color.Hairline).Clip().
+		Label(tx.ChatDelegationResultLabel(r.Name, r.Round, state.word))
+	card.Children(func() {
+		ui.Row(c).Shrink(0).Padding(t.Space(2.5), t.Space(3)).Gap(t.Space(3)).AlignItems(ui.Center).Children(func() {
+			if state.mark != 0 {
+				chatCardMark(c, t, state.mark, state.col)
+			} else {
+				chatCardMark(c, t, chatKindMark(r.Kind), t.Color.TextSecondary)
+			}
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(t.Space(.5)).Children(func() {
+				chatRoundName(c, t, tx, r)
+				took := ""
+				if r.Seconds > 0 {
+					took = tx.ChatWorkflowTook(chatSpan(tx, time.Duration(r.Seconds)*time.Second))
+				}
+				if about := chatJoin(took, chatPresetName(r), r.Model); about != "" {
+					text(c, about, t.Type.Small, t.Color.TextMuted).Tooltip(about)
+				}
+			})
+			chatRoundStateView(c, t, p, state)
+		})
+		chatRule(c, t)
+		chatSection(c, t, tx.ChatDelegationClaimTitle(), func() { chatClaim(c, t, tx, r) })
+		chatRule(c, t)
+		chatSection(c, t, tx.ChatDelegationFactsTitle(), func() {
+			chatChecks(c, t, tx, p, r)
+			chatDelegationChanges(c, t, m, p, card, r)
+		})
+		// The whole report is the child's Chat while it has one; else the file its reply
+		// went to (an exec child has no Chat, and its terminal shows only the command).
+		live := chatSessionLive(m, r)
+		inChat := live && m.chatEntry(r.Session)
+		report := inChat || r.ReplyPath != ""
+		if report || live {
+			ui.Row(c).Shrink(0).Padding(0, t.Space(2), t.Space(2), t.Space(2)).Gap(t.Space(1)).Justify(ui.End).Children(func() {
+				if report && widget.Button(c, widget.Ghost, tx.ChatDelegationReport(), widget.Compact()).Clicked() {
+					if inChat {
+						m.do(Action{Kind: DoOpenSession, Session: r.Session})
+						m.do(Action{Kind: DoChatShow, Session: r.Session, On: true})
+					} else {
+						m.do(Action{Kind: DoOpenPath, Path: r.ReplyPath})
+					}
+				}
+				if live && widget.Button(c, widget.Ghost, tx.ChatDelegationOpenSession(), widget.Compact()).Clicked() {
+					m.do(Action{Kind: DoOpenSession, Session: r.Session})
+				}
+			})
+		}
+	})
+}
+
+// chatSection builds a part of a result's card under its small title.
+func chatSection(c *ui.Context, t *theme.Tokens, title string, body func()) {
+	ui.Column(c).Shrink(0).Padding(t.Space(2.5), t.Space(3)).Gap(t.Space(1.5)).Children(func() {
+		text(c, title, t.Type.Caption, t.Color.TextMuted)
+		body()
+	})
+}
+
+// chatClaim builds what the child claims: its STATUS line and summary, as it wrote
+// them; or that it wrote none, or did not reply.
+func chatClaim(c *ui.Context, t *theme.Tokens, tx locales.Messages, r *proto.ChatDelegation) {
+	switch {
+	case r.Verdict == proto.VerdictNoReply:
+		text(c, tx.SessionVerdictNoReply(), t.Type.Small, t.Color.TextMuted)
+	case r.Claim == nil || r.Claim.Status == "":
+		text(c, tx.ChatDelegationNoStatus(), t.Type.Small, t.Color.TextMuted)
+		if r.Claim != nil && r.Claim.Summary != "" {
+			para(c, r.Claim.Summary, t.Type.Small, t.Color.TextSecondary).Selectable()
+		}
+	default:
+		mono(c, t, "STATUS: "+r.Claim.Status, t.Type.Small, t.Color.TextSecondary)
+		if r.Claim.Summary != "" {
+			para(c, r.Claim.Summary, t.Type.Small, t.Color.TextSecondary).Selectable()
+		}
+	}
+}
+
+// chatChecks builds a row for each check as it came out, one that failed opening on
+// the end of its output; or that they wait to run.
+func chatChecks(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *ChatPane, r *proto.ChatDelegation) {
+	if len(r.Checks) == 0 && len(r.CheckResults) == 0 {
+		text(c, tx.ChatDelegationNoChecks(), t.Type.Small, t.Color.TextMuted)
+		return
+	}
+	if len(r.CheckResults) == 0 {
+		word := tx.ChatDelegationAwaitingChecks()
+		if r.Checking {
+			word = tx.ChatDelegationChecking()
+		}
+		text(c, word, t.Type.Small, t.Color.TextMuted)
+		return
+	}
+	ui.Column(c).Shrink(0).Margin(0, -t.Space(1.5)).Children(func() {
+		for k := range r.CheckResults {
+			res := &r.CheckResults[k]
+			failed := res.Exit != 0 || res.TimedOut
+			key := "tail:" + r.ID + ":" + strconv.Itoa(k)
+			open := failed && p.delsOpen[key]
+			label := tx.ChatDelegationCheckPassed(res.Cmd)
+			switch {
+			case res.TimedOut:
+				label = tx.ChatDelegationCheckTimedOut(res.Cmd)
+			case failed:
+				label = tx.ChatDelegationCheckFailed(res.Cmd)
+			}
+			row := chatChangeRow(c.Key(key), t).Label(label)
+			if failed {
+				row.Role(ui.RoleDisclosure).Expanded(open)
+				if row.Clicked() {
+					p.toggleDelegationOpen(key)
+				}
+			}
+			row.Children(func() {
+				if failed {
+					icon(c, icons.CircleX, t.Icon.Small, t.Color.Danger)
+				} else {
+					icon(c, icons.CircleCheck, t.Icon.Small, t.Color.Success)
+				}
+				mono(c, t, res.Cmd, t.Type.Small, t.Color.TextSecondary).Shrink(1).MinWidth(0).Tooltip(res.Cmd)
+				grow(c)
+				if res.TimedOut {
+					text(c, tx.ChatDelegationTimedOut(), t.Type.Caption, t.Color.Danger).Shrink(0)
+				}
+				text(c, chatSpan(tx, time.Duration(res.Seconds*float64(time.Second))), t.Type.Caption, t.Color.TextMuted).
+					FontFeatures(t.Type.Tabular...).Shrink(0)
+			})
+			if open && res.Tail != "" {
+				ui.Box(c).Shrink(0).Margin(0, t.Space(1.5), t.Space(1), t.Space(1.5)).Padding(t.Space(2), t.Space(2.5)).
+					Radius(t.Radius.Md).Background(t.Color.Raised).Children(func() {
+					ui.Text(c, res.Tail).FontSize(t.Type.Caption.Size).Font(t.Font.Mono).FontFeatures(monoFeatures(t)...).
+						TextColor(t.Color.TextSecondary).Selectable()
+				})
+			}
+		}
+	})
+}
+
+// chatDelegationChanges builds what the round changed, as the command that reported
+// it measured: how many files and lines, outside its scope, commits, then a row for
+// each of the first files, and what to keep in mind of the numbers.
+func chatDelegationChanges(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, card ui.Element, r *proto.ChatDelegation) {
+	tx := locales.In(c.Locale())
+	ch := r.Changes
+	if ch == nil {
+		if r.GitError != "" {
+			para(c, tx.ChatDelegationGitError(r.GitError), t.Type.Caption, t.Color.TextMuted)
+		}
+		return
+	}
+	outside := map[string]bool{}
+	for _, o := range ch.Outside {
+		outside[o] = true
+	}
+	added, removed, counted := 0, 0, false
+	for _, f := range ch.Files {
+		if f.Added != nil && f.Deleted != nil {
+			added, removed, counted = added+*f.Added, removed+*f.Deleted, true
+		}
+	}
+	n := len(ch.Files) + ch.More
+	ui.Row(c).Shrink(0).Gap(t.Space(2)).AlignItems(ui.Center).Margin(t.Space(1), 0, 0, 0).Children(func() {
+		if n == 0 {
+			text(c, tx.ChatDelegationNoChanges(), t.Type.Small, t.Color.TextSecondary)
+		} else {
+			text(c, tx.ChatDelegationChanged(n), t.Type.Small, t.Color.TextSecondary).Shrink(0)
+			if counted {
+				chatChangeCounts(c, t, added, removed)
+			}
+		}
+		if len(ch.Outside) > 0 {
+			text(c, tx.ChatDelegationOutside(len(ch.Outside)), t.Type.Small, t.Color.Warning).Shrink(0)
+		}
+		if ch.Commits > 0 {
+			text(c, tx.ChatDelegationCommits(ch.Commits), t.Type.Small, t.Color.TextSecondary).Shrink(0)
+		}
+		grow(c)
+		if n > 0 && r.CWD != "" && widget.Button(c, widget.Secondary, tx.ChatChangesView(), widget.Compact()).Shrink(0).Clicked() {
+			m.do(Action{Kind: DoOpenChanges, Dir: r.CWD})
+		}
+	})
+	// What it changed outside its scope comes first, not folded away.
+	files := slices.Clone(ch.Files)
+	slices.SortStableFunc(files, func(a, b proto.DelegationChange) int {
+		switch {
+		case outside[a.Path] == outside[b.Path]:
+			return 0
+		case outside[a.Path]:
+			return -1
+		}
+		return 1
+	})
+	if len(files) > 0 {
+		ui.Column(c).Shrink(0).Margin(0, -t.Space(1.5)).Children(func() {
+			shown := min(len(files), max(t.Chat.ChangeFiles, 1))
+			for _, f := range files[:shown] {
+				chatDelegationFile(c.Key(f.Path), t, m, r, f, outside[f.Path])
+			}
+			if rest := files[shown:]; len(rest) > 0 {
+				key := "files:" + r.ID
+				if chatRest(c, t, p.delsOpen[key], card, tx.ChatChangesMore(len(rest)), tx.ChatChangesLess(), func() {
+					for _, f := range rest {
+						chatDelegationFile(c.Key(f.Path), t, m, r, f, outside[f.Path])
+					}
+				}) {
+					p.toggleDelegationOpen(key)
+				}
+			}
+		})
+	}
+	var notes []string
+	if ch.More > 0 {
+		notes = append(notes, tx.ChatDelegationUnlisted(ch.More))
+	}
+	if ch.Shared {
+		notes = append(notes, tx.ChatDelegationShared())
+	}
+	if ch.DirtyAtStart > 0 {
+		notes = append(notes, tx.ChatDelegationDirty(ch.DirtyAtStart))
+	}
+	if ch.Partial {
+		notes = append(notes, tx.ChatDelegationPartial())
+	}
+	for _, note := range notes {
+		para(c, note, t.Type.Caption, t.Color.TextMuted)
+	}
+	if len(r.PresetChanged) > 0 {
+		var parts []string
+		for _, pc := range r.PresetChanged {
+			parts = append(parts, strings.TrimSpace(pc.Field+" "+chatArrow(pc.From, pc.To)))
+		}
+		para(c, tx.ChatDelegationPresetChanged(strings.Join(parts, " · ")), t.Type.Caption, t.Color.Warning)
+	}
+}
+
+// chatArrow says a change from one value to another; an empty side says nothing.
+func chatArrow(from, to string) string {
+	switch {
+	case from == "" && to == "":
+		return ""
+	case from == "":
+		return "→ " + to
+	case to == "":
+		return from + " →"
+	}
+	return from + " → " + to
+}
+
+// chatDelegationFile builds a changed file's row, as the changes' card has it, from
+// the round's directory; one outside the round's scope says so at its end.
+func chatDelegationFile(c *ui.Context, t *theme.Tokens, m *Model, r *proto.ChatDelegation, f proto.DelegationChange, outside bool) {
+	tx := locales.In(c.Locale())
+	shown := f.Path
+	dir, base := "", shown
+	if i := strings.LastIndexByte(shown, '/'); i >= 0 {
+		dir, base = shown[:i+1], shown[i+1:]
+	}
+	label := tx.ChatChangesFile(shown)
+	row := chatChangeRow(c, t).Label(label).Tooltip(label)
+	near := row.Hovered() || row.Focused()
+	if row.Clicked() && r.CWD != "" {
+		m.do(Action{Kind: DoOpenChanges, Dir: r.CWD, Path: path.Join(r.CWD, f.Path)})
+	}
+	row.Children(func() {
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
+			if dir != "" {
+				mono(c, t, dir, t.Type.Small, t.Color.TextMuted).Shrink(100).MinWidth(0)
+			}
+			mono(c, t, base, t.Type.Small, t.Color.Text).Shrink(1).MinWidth(0)
+		})
+		if outside {
+			icon(c, icons.TriangleAlert, t.Icon.Small, t.Color.Warning).Tooltip(tx.ChatDelegationOutsideTip())
+		}
+		if f.Added != nil && f.Deleted != nil {
+			chatChangeCounts(c, t, *f.Added, *f.Deleted)
+		}
+		ui.Box(c).Size(t.Icon.Small, t.Icon.Small).Shrink(0).TextColor(t.Color.TextMuted).Children(func() {
+			if near {
+				icons.Icon(c, icons.ArrowUpRight, t.Icon.Small)
+			}
+		})
+	})
+}
+
+// chatTaskNotice builds a background task's notice: the cards of the delegations'
+// rounds it brought back, a native subagent's or a workflow's bar, or the line it
+// always was. It reports whether it built anything but the line.
+func chatTaskNotice(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, it *ChatItem) bool {
+	if rounds := p.dels.byReport[it.Ref]; it.Ref != "" && len(rounds) > 0 {
+		ui.Column(c.Key("results")).Shrink(0).Gap(t.Space(2)).Padding(0, 0, t.Space(2), 0).Children(func() {
+			for _, i := range rounds {
+				ui.Column(c.Key("delegation:" + p.dels.rounds[i].ID)).Shrink(0).Children(func() { chatResultCard(c, t, m, p, i) })
+			}
+		})
+		return true
+	}
+	sub, flow := p.taskAgents(it)
+	if it.Task == nil || it.Task.Result == "" && sub == nil && flow == nil {
+		return false
+	}
+	chatResultBar(c, t, m, p, name, it, sub, flow)
+	return true
+}
+
+// taskAgents are the subagent and the workflow a task notice is of, as the snapshot
+// knows them: by the call that started it.
+func (p *ChatPane) taskAgents(it *ChatItem) (*proto.ChatSubagent, *proto.ChatWorkflow) {
+	if it.ToolID == "" {
+		return nil, nil
+	}
+	if i, ok := p.agents.byTool[it.ToolID]; ok {
+		return &p.agents.subs[i], nil
+	}
+	if k, ok := p.tools[it.ToolID]; ok && k < len(p.items) {
+		return nil, p.workflowOf(&p.items[k])
+	}
+	return nil, nil
+}
+
+// chatTaskStateWord is how a task's notice says it ended, and in what color: a
+// failure in Danger, as the subagents' rows say theirs.
+func chatTaskStateWord(t *theme.Tokens, tx locales.Messages, status string, flow bool) (string, ui.Color, bool) {
+	switch status {
+	case "failed":
+		if flow {
+			return tx.ChatWorkflowFailed(), t.Color.Danger, true
+		}
+		return tx.ChatAgentFailed(), t.Color.Danger, true
+	case "killed", "stopped":
+		return tx.ChatAgentStopped(), t.Color.TextMuted, false
+	}
+	return tx.ChatAgentDone(), t.Color.TextMuted, false
+}
+
+// chatResultBar builds a native subagent's or a workflow's result where its notice
+// is (§9.20): who, how it ended and what it took, a line tall, a button to the
+// subagent's record when the snapshot knows it; under it the start of what it
+// reported, folded past its first lines.
+func chatResultBar(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, it *ChatItem, sub *proto.ChatSubagent, flow *proto.ChatWorkflow) {
+	tx := locales.In(c.Locale())
+	task := ChatTask(it)
+	who, about, mark := it.Text, "", icons.Bot
+	switch {
+	case sub != nil:
+		who, about = chatSubagentName(tx, sub)
+	case flow != nil:
+		mark, who = icons.Workflow, flow.Name
+		if who == "" {
+			who = tx.ChatItemWorkflow()
+		}
+	}
+	word, col, failed := chatTaskStateWord(t, tx, task.Status, flow != nil)
+	var usage []string
+	if task.Tokens > 0 {
+		usage = append(usage, tx.ChatWorkflowTokens(chatTokens(tx, c.Locale(), task.Tokens)))
+	}
+	if task.ToolUses > 0 {
+		usage = append(usage, tx.ChatWorkflowCalls(task.ToolUses))
+	}
+	if task.DurationMs > 0 {
+		usage = append(usage, chatSpan(tx, time.Duration(task.DurationMs)*time.Millisecond))
+	}
+	bar := ui.Column(c.Key("result-bar")).Shrink(0).Padding(0, 0, t.Space(2), 0).Label(tx.ChatResultLabel(who, word))
+	bar.Children(func() {
+		var row ui.Element
+		if sub != nil {
+			row = ui.ButtonBase(c).Tooltip(tx.ChatSubOpen())
+		} else {
+			row = ui.Row(c)
+		}
+		row.Height(t.Chat.Line).Shrink(0).Margin(0, -t.Space(1.5)).Padding(0, t.Space(1.5)).Gap(t.Space(1.5)).AlignItems(ui.Center).Radius(t.Radius.Sm)
+		near := sub != nil && (row.Hovered() || row.Focused())
+		if near {
+			row.Background(t.Color.StateHover)
+		}
+		if sub != nil && row.Clicked() {
+			m.chatSubOpener(name)(sub.ID, "")
+		}
+		row.Children(func() {
+			icon(c, mark, t.Icon.Small, t.Color.TextMuted)
+			nameCol := t.Color.TextSecondary
+			if near {
+				nameCol = t.Color.Text
+			}
+			text(c, who, t.Type.Small, nameCol).Shrink(1).MinWidth(0)
+			if about != "" {
+				text(c, about, t.Type.Caption, t.Color.TextMuted).Shrink(100).MinWidth(0)
+			}
+			grow(c)
+			if len(usage) > 0 {
+				text(c, strings.Join(usage, " · "), t.Type.Caption, t.Color.TextMuted).Shrink(0).FontFeatures(t.Type.Tabular...)
+			}
+			ui.Row(c).Shrink(0).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+				if failed {
+					icon(c, icons.CircleX, t.Icon.Small, col)
+				}
+				text(c, word, t.Type.Small, col)
+			})
+		})
+		if task.Result == "" {
+			return
+		}
+		result := task.Result
+		if task.ResultTruncated {
+			result += "…"
+		}
+		ui.Column(c).Shrink(0).Padding(0, 0, 0, t.Chat.Indent).Children(func() {
+			chatFoldText(c, t, p, bar, "result:"+strconv.FormatInt(it.Key().Offset, 10)+":"+strconv.Itoa(it.Key().Index), result, max(t.Chat.ResultLines, 1), tx.ChatResultMore(), tx.ChatFoldLess(), t.Color.TextSecondary)
+		})
+	})
+}
+
+// ChatTask is a notice's task, cleaned for the list: none is the zero task.
+func ChatTask(it *ChatItem) proto.ChatTask {
+	if it.Task == nil {
+		return proto.ChatTask{}
+	}
+	return *it.Task
+}

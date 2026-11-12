@@ -172,8 +172,8 @@ func sessionCardWord(t *theme.Tokens, msgs locales.Messages, s Session, o Sessio
 	}
 	// A delegation says how its round came out (ADR-0027), unless a request of
 	// Phroura's own waits on it.
-	if word := sessionVerdictWord(msgs, s.Verdict); word != "" && s.State != SessionPending {
-		return word, sessionVerdictTone(t, s.Verdict)
+	if word := SessionVerdictWord(msgs, s.Verdict); word != "" && s.State != SessionPending {
+		return word, SessionVerdictTone(t, s.Verdict)
 	}
 	switch s.State {
 	case SessionRunning:

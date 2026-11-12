@@ -85,7 +85,7 @@ func TestSessionTipDelegation(t *testing.T) {
 		t.Error("unclaimed results hid a running parent's spinner")
 	}
 	tok := theme.Resolve(false, ui.Preferences{}, theme.Settings{})
-	if sessionVerdictTone(tok, SessionVerdictNeedsUser) != tok.Color.AccentInk || sessionVerdictTone(tok, SessionVerdictClaimed) != tok.Color.Text {
+	if SessionVerdictTone(tok, SessionVerdictNeedsUser) != tok.Color.AccentInk || SessionVerdictTone(tok, SessionVerdictClaimed) != tok.Color.Text {
 		t.Error("only needing the user has the accent; a claim is plain text")
 	}
 }

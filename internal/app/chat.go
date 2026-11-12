@@ -562,6 +562,7 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		cs.pane.Reset(p.Rows)
 		// The whole of it, as the rows: none here is none (protocol §6.13).
 		cs.pane.SetAgents(p.Agents)
+		cs.pane.SetDelegations(p.Delegations)
 		cs.pane.Phase, cs.pane.More, cs.pane.Paging = view.ChatLive, p.Start > 0, false
 	case !cs.known || p.Start != cs.end:
 		// Rows lost between these would never show, and nothing would say so.
@@ -589,6 +590,10 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		// alone, with no rows (ADR-0044).
 		if p.Agents != nil {
 			cs.pane.SetAgents(p.Agents)
+		}
+		// So do the delegations' rounds (ADR-0045).
+		if p.Delegations != nil {
+			cs.pane.SetDelegations(p.Delegations)
 		}
 	}
 	a.AfterFrame()

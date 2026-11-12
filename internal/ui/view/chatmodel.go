@@ -340,6 +340,13 @@ type ChatPane struct {
 	// past their first rows.
 	agents     chatAgents
 	agentsMore map[chatAgentsKey]bool
+	// dels is what became of the rounds of delegations the conversation started or
+	// took back, as the server last told (ADR-0045); delsOpen the folds of their
+	// cards the user opened, and taskNotices the background tasks whose notices are
+	// among the items, by the tasks' ids.
+	dels        chatDels
+	delsOpen    map[string]bool
+	taskNotices map[string]bool
 	// Sub is the record of one of the agent's own subagents that shows in place of
 	// the conversation, as the user opened it (ADR-0044); nil shows the conversation.
 	Sub *ChatSub
@@ -403,6 +410,12 @@ func chatRowClean(r proto.ChatRow) proto.ChatRow {
 	r.Summary = textsafe.Line(r.Summary, proto.MaxChatSummaryChars)
 	r.Title = textsafe.Line(r.Title, proto.MaxChatSummaryChars)
 	r.Patch = textsafe.Reading(r.Patch)
+	if r.Task != nil {
+		task := *r.Task
+		task.Status = textsafe.Line(task.Status, proto.MaxChatTaskStatus)
+		task.Result = textsafe.Reading(task.Result)
+		r.Task = &task
+	}
 	return r
 }
 
@@ -429,6 +442,12 @@ func (p *ChatPane) add(r *proto.ChatRow) {
 		return
 	}
 	p.laid = false
+	if r.Kind == proto.ChatKindNotice && r.Notice == proto.ChatNoticeTask && r.Ref != "" {
+		if p.taskNotices == nil {
+			p.taskNotices = map[string]bool{}
+		}
+		p.taskNotices[r.Ref] = true
+	}
 	if r.Kind == proto.ChatKindToolResult {
 		if i, ok := p.tools[r.ToolID]; ok && r.ToolID != "" && p.items[i].Result == nil {
 			p.items[i].Result = r
@@ -446,7 +465,7 @@ func (p *ChatPane) add(r *proto.ChatRow) {
 
 // rebuild works the items out anew from the rows.
 func (p *ChatPane) rebuild() {
-	p.items, p.tools, p.laid = p.items[:0], nil, false
+	p.items, p.tools, p.taskNotices, p.laid = p.items[:0], nil, nil, false
 	for i := range p.rows {
 		p.add(&p.rows[i])
 	}
@@ -470,6 +489,7 @@ func (p *ChatPane) Clear() {
 	p.work, p.segs, p.touched, p.segScroll, p.live, p.liveOn = nil, nil, nil, nil, ChatKey{}, false
 	p.more, p.Images = nil, nil
 	p.agents, p.agentsMore = chatAgents{}, nil
+	p.dels, p.delsOpen = chatDels{}, nil
 	p.unlift()
 }
 

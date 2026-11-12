@@ -110,7 +110,7 @@ func (p *ChatPane) SetAgents(a *proto.ChatAgents) {
 
 // PauseAgents says that no subscription stands behind the snapshot any more: it
 // stays as it was last told, and nothing in it turns.
-func (p *ChatPane) PauseAgents() { p.agents.live = false }
+func (p *ChatPane) PauseAgents() { p.agents.live, p.dels.live = false, false }
 
 // Agents is the snapshot the pane holds, for tests and the app.
 func (p *ChatPane) Agents() proto.ChatAgents {
@@ -199,8 +199,9 @@ func (p *ChatPane) toggleAgentsMore(key chatAgentsKey) {
 
 // chatAgentsUnder builds, under the line of the segment or the work of key, the
 // subagents and the workflows its calls started, indent in, as far as its text: a
-// row for each subagent, a card for each workflow. open shows an agent's own record.
-func chatAgentsUnder(c *ui.Context, t *theme.Tokens, p *ChatPane, key chatAgentsKey, subs, flows []int, indent float32, open chatSubOpen) {
+// row for each subagent, a card for each workflow, the cards of each delegation's
+// round (ADR-0045). open shows an agent's own record.
+func chatAgentsUnder(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key chatAgentsKey, subs, flows, dels []int, indent float32, open chatSubOpen) {
 	tx := locales.In(c.Locale())
 	rows := p.agentRows(subs)
 	ui.Column(c.Key("chat-agents")).Shrink(0).Gap(t.Space(2)).Padding(t.Space(.5), 0, t.Space(1.5), indent).Children(func() {
@@ -230,6 +231,7 @@ func chatAgentsUnder(c *ui.Context, t *theme.Tokens, p *ChatPane, key chatAgents
 			w := &p.agents.flows[i]
 			chatWorkflowCard(c.Key(w.Run), t, tx, p, chatAgentsKey{ChatKey: key.ChatKey, Turn: key.Turn, Run: w.Run}, w, open)
 		}
+		chatDelegationsUnder(c, t, m, p, dels)
 	})
 }
 
