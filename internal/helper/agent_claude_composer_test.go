@@ -91,3 +91,54 @@ func TestClaudeChatDraftOnlyInARecognizedBox(t *testing.T) {
 		})
 	}
 }
+
+func TestClaudeChatImageChips(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		count int
+		ok    bool
+	}{
+		{"image-one", 1, true},
+		{"images-wrapped", 10, true},
+		{"image-and-text", 1, true},
+		{"image-path-text", 0, true},
+		{"empty", 0, true},
+		{"draft", 0, true},
+		{"bash-mode", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := chatReadyRows(claudeReadyScreen(t, tc.name), 30)
+			if rows == nil {
+				t.Fatal("fixture is not a 30-row screen")
+			}
+			if count, ok := (claudeAgent{}).ChatImageChips(rows, 100, 27); count != tc.count || ok != tc.ok {
+				t.Fatalf("image chips = (%d, %v), want (%d, %v)", count, ok, tc.count, tc.ok)
+			}
+		})
+	}
+}
+
+func TestClaudeChatImageChipsStylesAndWrapping(t *testing.T) {
+	rule := strings.Repeat("─", 20)
+	for _, tc := range []struct {
+		name  string
+		rows  []string
+		count int
+	}{
+		{"dim suggestion", []string{"❯ \x1b[2m[Image #1]\x1b[22m"}, 0},
+		{"dim ends before image", []string{"❯ \x1b[2m[Image #1]\x1b[22m[Image #2]"}, 1},
+		{"colored image", []string{"❯ \x1b[38;5;2m[Image #1]\x1b[39m"}, 1},
+		{"inverse cursor on image", []string{"❯ \x1b[7m[\x1b[27mImage #1]"}, 1},
+		{"wrapped image", []string{"❯ [Image   \t", "  #123]"}, 1},
+		{"dim wrapped suggestion", []string{"❯ \x1b[2m[Image", "  \x1b[2m#1]\x1b[22m"}, 0},
+		{"invalid placeholders", []string{"❯ [Image #] [Image #x]", "  [Image #-1] [Image #2"}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := append([]string{"[Image #99]", rule}, tc.rows...)
+			rows = append(rows, rule, "  [Image #100]")
+			if count, ok := (claudeAgent{}).ChatImageChips(rows, 20, len(tc.rows)+1); count != tc.count || !ok {
+				t.Fatalf("image chips = (%d, %v), want (%d, true)", count, ok, tc.count)
+			}
+		})
+	}
+}

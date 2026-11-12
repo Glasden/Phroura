@@ -161,6 +161,14 @@ type chatDraft interface {
 	ChatDraft(rows []string, cols, cursorY int) bool
 }
 
+// chatImageChips counts image placeholders in the TUI's input box (§6.15). Rows
+// are the pane's screen with tmux's SGR attributes. ok is false when the box
+// cannot be recognized for certain, so a send must wait.
+type chatImageChips interface {
+	agentAdapter
+	ChatImageChips(rows []string, cols, cursorY int) (count int, ok bool)
+}
+
 // chatImageReader extracts images from complete tool-result or user records (§6.17).
 // Errors contain fixed messages, never transcript or image contents.
 type chatImageReader interface {

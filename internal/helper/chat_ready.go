@@ -20,6 +20,12 @@ func (s *serveState) chatReady(ctx context.Context, p proto.ChatReadyParams) (pr
 	if !ok || p.Interrupt && !spec.ChatInterrupt || !p.Interrupt && !spec.ChatSend {
 		return zero, proto.Errorf(proto.CodeUnsupported, "agent chat is unavailable")
 	}
+	adapter := lookupAdapter(p.Agent)
+	images, checkImages := adapter.(chatImageChips)
+	checkImages = checkImages && p.Images > 0
+	if p.Images > 0 && (!spec.ChatImageWait || !checkImages) {
+		return zero, proto.Errorf(proto.CodeUnsupported, "agent chat image wait is unavailable")
+	}
 	exists, err := s.tmux.exists(ctx, p.Session)
 	if err != nil {
 		return zero, chatReadyError(err)
@@ -27,11 +33,11 @@ func (s *serveState) chatReady(ctx context.Context, p proto.ChatReadyParams) (pr
 	if !exists {
 		return zero, proto.Errorf(proto.CodeNotFound, "session does not exist")
 	}
-	composer, checkComposer := lookupAdapter(p.Agent).(chatComposer)
+	composer, checkComposer := adapter.(chatComposer)
 	checkComposer = checkComposer && !p.Interrupt
-	drafts, checkDraft := lookupAdapter(p.Agent).(chatDraft)
-	checkDraft = checkDraft && !p.Interrupt
-	pane, err := s.captureChatReadyPane(ctx, p.Session, checkComposer || checkDraft)
+	drafts, checkDraft := adapter.(chatDraft)
+	checkDraft = checkDraft && !p.Interrupt && !checkImages
+	pane, err := s.captureChatReadyPane(ctx, p.Session, checkComposer || checkDraft || checkImages)
 	if err != nil {
 		return zero, err
 	}
@@ -58,6 +64,14 @@ func (s *serveState) chatReady(ctx context.Context, p proto.ChatReadyParams) (pr
 	}
 	if checkDraft && pane.rows != nil && drafts.ChatDraft(pane.rows, pane.cols, pane.cursorY) {
 		return proto.ChatReadyResult{Reason: proto.ChatReadyDraft}, nil
+	}
+	if checkImages {
+		if pane.rows == nil {
+			return proto.ChatReadyResult{Reason: proto.ChatReadyImages}, nil
+		}
+		if count, ok := images.ChatImageChips(pane.rows, pane.cols, pane.cursorY); !ok || count < p.Images {
+			return proto.ChatReadyResult{Reason: proto.ChatReadyImages}, nil
+		}
 	}
 	return proto.ChatReadyResult{Ready: true}, nil
 }

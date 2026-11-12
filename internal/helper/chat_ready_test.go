@@ -50,6 +50,7 @@ func TestChatReadyServe(t *testing.T) {
 	inMode := proto.ChatReadyResult{Reason: proto.ChatReadyInMode}
 	composer := proto.ChatReadyResult{Reason: proto.ChatReadyComposer}
 	draft := proto.ChatReadyResult{Reason: proto.ChatReadyDraft}
+	images := proto.ChatReadyResult{Reason: proto.ChatReadyImages}
 	claudePane := regexp.MustCompile(`^[0-9]+ [01] [01]\n$`)
 	claudeScreen := func(name, cursor string) string {
 		return "100 0 0 100 30 " + cursor + "\n" + claudeReadyScreen(t, name)
@@ -58,6 +59,8 @@ func TestChatReadyServe(t *testing.T) {
 	for _, tc := range []struct {
 		name, output, failure, agent string
 		missing, noTmux, interrupt   bool
+		images                       int
+		selfState                    string
 		procs                        []chatReadyProc
 		files                        map[string]string
 		remove                       string
@@ -73,9 +76,26 @@ func TestChatReadyServe(t *testing.T) {
 		{name: "claude capture shorter than pane", output: "100 0 0 100 31 13 27 0\n" + claudeReadyScreen(t, "draft"), want: ready},
 		{name: "claude cursor out of bounds", output: "100 0 0 100 30 13 30 0\n" + claudeReadyScreen(t, "draft"), want: ready},
 		{name: "claude mode before draft", output: "100 1 0 100 30 13 27 0\n" + claudeReadyScreen(t, "draft"), want: inMode},
+		{name: "claude image ready", images: 1, output: claudeScreen("image-one", "12 27 0"), want: ready},
+		{name: "claude image missing", images: 2, output: claudeScreen("image-one", "12 27 0"), want: images},
+		{name: "claude image empty box", images: 1, output: claudeScreen("empty", "2 27 0"), want: images},
+		{name: "claude image unrecognized box", images: 1, output: claudeScreen("bash-mode", "2 27 0"), want: images},
+		{name: "claude images wrapped", images: 10, output: claudeScreen("images-wrapped", "20 27 0"), want: ready},
+		{name: "claude image and text ready", images: 1, output: claudeScreen("image-and-text", "12 27 0"), want: ready},
+		{name: "claude image and text draft", output: claudeScreen("image-and-text", "12 27 0"), want: draft},
+		{name: "claude image path is text", images: 1, output: claudeScreen("image-path-text", "12 27 0"), want: images},
+		{name: "claude image screen unavailable", images: 1, output: "100 0 0 100 31 12 27 0\n" + claudeReadyScreen(t, "image-one"), want: images},
+		{name: "claude image cursor out of bounds", images: 1, output: "100 0 0 100 30 12 30 0\n" + claudeReadyScreen(t, "image-one"), want: images},
+		{name: "claude mode before images", images: 1, output: "100 1 0 100 30 2 27 0\n" + claudeReadyScreen(t, "empty"), want: inMode},
+		{name: "claude no agent before images", images: 1, procs: []chatReadyProc{{100, 1, 100, 100, "bash", nil}}, want: noAgent},
+		{name: "claude background before images", images: 1, files: map[string]string{"200/stat": "200 (claude) S 100 300 100 34817 200\n"}, want: background},
+		{name: "claude running before images", images: 1, selfState: "busy", output: claudeScreen("empty", "2 27 0"), want: proto.ChatReadyResult{Reason: proto.ChatReadyRunning}},
+		{name: "claude waiting before images", images: 1, selfState: "waiting", output: claudeScreen("empty", "2 27 0"), want: proto.ChatReadyResult{Reason: proto.ChatReadyWaiting}},
+		{name: "claude idle image ready", images: 1, selfState: "idle", output: claudeScreen("image-one", "12 27 0"), want: ready},
 		{name: "claude interrupt reads no screen", interrupt: true, output: "100 0 0\n", want: ready},
 		{name: "codex ready", agent: proto.AgentCodex, procs: codex, output: "100 0 0 80 8 2 4 1\n" + codexComposer, want: ready},
 		{name: "codex interrupt unsupported", agent: proto.AgentCodex, interrupt: true, code: proto.CodeUnsupported},
+		{name: "codex images unsupported", agent: proto.AgentCodex, images: 1, procs: codex, code: proto.CodeUnsupported},
 		{name: "codex draft", agent: proto.AgentCodex, procs: codex, output: "100 0 0 80 8 2 4 1\n" + strings.Replace(codexComposer, "\x1b[2mAsk Codex to do anything\x1b[0m", sentinel, 1), want: composer},
 		{name: "codex hidden cursor", agent: proto.AgentCodex, procs: codex, output: "100 0 0 80 8 2 4 0\n" + codexComposer, want: composer},
 		{name: "codex cursor out of bounds", agent: proto.AgentCodex, procs: codex, output: "100 0 0 80 8 80 4 1\n" + codexComposer, want: composer},
@@ -154,6 +174,13 @@ func TestChatReadyServe(t *testing.T) {
 				processes = []chatReadyProc{{100, 1, 100, 200, "bash", nil}, {200, 100, 200, 200, "claude", nil}}
 			}
 			writeChatReadyProcs(t, env.ProcRoot, processes)
+			if tc.selfState != "" {
+				config := t.TempDir()
+				env.Getuid = os.Getuid
+				writeTestFile(t, path.Join(env.ProcRoot, "200/environ"), "CLAUDE_CONFIG_DIR="+config+"\x00")
+				writeTestFile(t, path.Join(env.ProcRoot, "200/stat"), "200 (claude) S 100 200 100 34817 200"+strings.Repeat(" 0", 13)+" 123\n")
+				writeTestFile(t, path.Join(config, "sessions/200.json"), `{"pid":200,"sessionId":"chat-ready-images","cwd":"/workspace/app","procStart":"123","kind":"interactive","status":"`+tc.selfState+`"}`)
+			}
 			for name, content := range tc.files {
 				writeTestFile(t, path.Join(env.ProcRoot, name), content)
 			}
@@ -204,7 +231,7 @@ func TestChatReadyServe(t *testing.T) {
 				agent = proto.AgentClaude
 			}
 			var got proto.ChatReadyResult
-			err := peer.call(proto.MethodChatReady, proto.ChatReadyParams{Session: "ph-web-1", Agent: agent, Interrupt: tc.interrupt}, &got)
+			err := peer.call(proto.MethodChatReady, proto.ChatReadyParams{Session: "ph-web-1", Agent: agent, Interrupt: tc.interrupt, Images: tc.images}, &got)
 			if tc.code != 0 {
 				e := requireCode(t, err, tc.code)
 				if got.Ready || strings.Contains(e.Message, sentinel) || tc.code == proto.CodeInternalError && e.Message != "chat readiness check failed" {

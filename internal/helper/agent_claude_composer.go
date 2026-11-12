@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -11,7 +12,7 @@ import (
 const (
 	claudeComposerMarker = "❯ "
 	claudeComposerRule   = '─'
-	// A draft longer than this is not looked for: the walk from the cursor stops.
+	// A box longer than this is not looked for: the walk from the cursor stops.
 	maxClaudeComposerRows = 64
 )
 
@@ -25,35 +26,8 @@ const (
 // suggestion it shows in an empty box. The cell under Claude's drawn cursor is inverse
 // and decides nothing.
 func (claudeAgent) ChatDraft(rows []string, cols, cursorY int) bool {
-	if cols <= 0 || cursorY <= 0 || cursorY >= len(rows) {
-		return false
-	}
-	first := -1
-	for i := cursorY; i >= 0 && cursorY-i < maxClaudeComposerRows; i-- {
-		plain := claudePlainRow(rows[i])
-		if strings.HasPrefix(plain, claudeComposerMarker) {
-			first = i
-			break
-		}
-		if !claudeComposerContinuation(plain) {
-			return false
-		}
-	}
-	if first <= 0 || !claudeComposerRuleRow(claudePlainRow(rows[first-1]), cols) {
-		return false
-	}
-	last := -1
-	for i := cursorY + 1; i < len(rows) && i-cursorY < maxClaudeComposerRows; i++ {
-		plain := claudePlainRow(rows[i])
-		if claudeComposerRuleRow(plain, cols) {
-			last = i - 1
-			break
-		}
-		if !claudeComposerContinuation(plain) {
-			return false
-		}
-	}
-	if last < 0 {
+	first, last, ok := claudeComposerBox(rows, cols, cursorY)
+	if !ok {
 		return false
 	}
 	for i := first; i <= last; i++ {
@@ -62,6 +36,67 @@ func (claudeAgent) ChatDraft(rows []string, cols, cursorY int) bool {
 		}
 	}
 	return false
+}
+
+var claudeImageChip = regexp.MustCompile(`\[Image #[0-9]+\]`)
+
+// ChatImageChips counts non-dim image placeholders in a recognized input box.
+// Joining its rows with a space also recognizes a placeholder wrapped at its space.
+func (claudeAgent) ChatImageChips(rows []string, cols, cursorY int) (count int, ok bool) {
+	first, last, ok := claudeComposerBox(rows, cols, cursorY)
+	if !ok {
+		return 0, false
+	}
+	text := make([]string, 0, last-first+1)
+	for i := first; i <= last; i++ {
+		var row strings.Builder
+		cell := 0
+		claudeStyledRow(rows[i], func(r rune, style claudeCellStyle) {
+			cell++
+			if cell > 2 && !style.dim {
+				row.WriteRune(r)
+			}
+		})
+		text = append(text, strings.TrimRightFunc(row.String(), unicode.IsSpace))
+	}
+	return len(claudeImageChip.FindAllStringIndex(strings.Join(text, " "), -1)), true
+}
+
+// claudeComposerBox returns the inclusive row bounds of the box containing the
+// cursor, requiring the full rules and the two-cell prefix on continuation rows.
+func claudeComposerBox(rows []string, cols, cursorY int) (first, last int, ok bool) {
+	if cols <= 0 || cursorY <= 0 || cursorY >= len(rows) {
+		return 0, 0, false
+	}
+	first = -1
+	for i := cursorY; i >= 0 && cursorY-i < maxClaudeComposerRows; i-- {
+		plain := claudePlainRow(rows[i])
+		if strings.HasPrefix(plain, claudeComposerMarker) {
+			first = i
+			break
+		}
+		if !claudeComposerContinuation(plain) {
+			return 0, 0, false
+		}
+	}
+	if first <= 0 || !claudeComposerRuleRow(claudePlainRow(rows[first-1]), cols) {
+		return 0, 0, false
+	}
+	last = -1
+	for i := cursorY + 1; i < len(rows) && i-cursorY < maxClaudeComposerRows; i++ {
+		plain := claudePlainRow(rows[i])
+		if claudeComposerRuleRow(plain, cols) {
+			last = i - 1
+			break
+		}
+		if !claudeComposerContinuation(plain) {
+			return 0, 0, false
+		}
+	}
+	if last < 0 {
+		return 0, 0, false
+	}
+	return first, last, true
 }
 
 // A row of the box below its first: empty, or indented as the first row's text is.
