@@ -215,6 +215,8 @@ type ChatRowsParams struct {
 	// Agents comes from files beside the record, not from its lines: an event
 	// may carry it with no rows and Start equal to End.
 	Agents *ChatAgents `json:"agents,omitempty"`
+	// Delegations comes from round directories, as Agents does (ADR-0045).
+	Delegations *ChatDelegations `json:"delegations,omitempty"`
 }
 type ChatRow struct {
 	Offset       int64    `json:"offset"`
@@ -238,10 +240,13 @@ type ChatRow struct {
 	Patch        string   `json:"patch,omitempty"`
 	Error        bool     `json:"error,omitempty"`
 	// Ref names what a tool result's call started, as Agents knows it: a
-	// workflow's run.
-	Ref       string `json:"ref,omitempty"`
-	Notice    string `json:"notice,omitempty"`
-	Truncated bool   `json:"truncated,omitempty"`
+	// workflow's run; or the background task it started, as Delegations
+	// knows it. On a task notice it names the task (ADR-0045).
+	Ref string `json:"ref,omitempty"`
+	// Task is how a task notice's task ended (ADR-0045).
+	Task      *ChatTask `json:"task,omitempty"`
+	Notice    string    `json:"notice,omitempty"`
+	Truncated bool      `json:"truncated,omitempty"`
 }
 
 // Validate: a reset without a file says that the record isn't there yet, and holds
@@ -252,6 +257,9 @@ func (p *ChatRowsParams) Validate() *Error {
 	}
 	if p.Agents != nil && (!p.Agents.Valid() || p.Reset && p.File == "" || p.Ended) {
 		return Errorf(CodeInvalidParams, "invalid chat rows agents")
+	}
+	if p.Delegations != nil && (!p.Delegations.Valid() || p.Reset && p.File == "" || p.Ended) {
+		return Errorf(CodeInvalidParams, "invalid chat rows delegations")
 	}
 	if p.Model != nil && (!p.Model.Valid() || p.Reset && p.File == "" || p.Ended) {
 		return Errorf(CodeInvalidParams, "invalid chat rows model settings")
