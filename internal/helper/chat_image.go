@@ -7,7 +7,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"os"
+	"path"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"phroura/internal/proto"
 )
@@ -68,15 +72,22 @@ func (s *serveState) chatImage(ctx context.Context, p proto.ChatImageParams) (an
 	if !ok {
 		return nil, chatImageMissing()
 	}
-	mediaType, data, imageErr := adapter.ChatImage(bytes.TrimSuffix(line, []byte{'\n'}), p.ToolID, p.Image)
+	line = bytes.TrimSuffix(line, []byte{'\n'})
+	var result proto.ChatImageResult
+	var imageErr *proto.Error
+	if p.ToolID == "" {
+		result, imageErr = adapter.ChatUserImage(ctx, line, p.Image, p.From)
+	} else {
+		var mediaType string
+		var data []byte
+		mediaType, data, imageErr = adapter.ChatImage(line, p.ToolID, p.Image)
+		if imageErr == nil {
+			result, imageErr = chatImageBytes(mediaType, data, p.From)
+		}
+	}
 	if imageErr != nil {
 		return nil, imageErr
 	}
-	size := int64(len(data))
-	if p.From < 0 || p.From >= size {
-		return nil, proto.Errorf(proto.CodeInvalidParams, "invalid chat image range")
-	}
-	result := proto.ChatImageResult{MediaType: mediaType, Size: size, From: p.From, Data: data[p.From:min(p.From+proto.ChatImageChunk, size)]}
 	if !result.Valid() {
 		return nil, chatImageMissing()
 	}
@@ -207,9 +218,233 @@ func (codexAgent) ChatImage(line []byte, toolID string, image int) (string, []by
 	if selected == "" {
 		return "", nil, chatImageMissing()
 	}
-	header, encoded, ok := strings.Cut(selected[len("data:"):], ";base64,")
+	return decodeChatImageURL(selected)
+}
+
+func decodeChatImageURL(value string) (string, []byte, *proto.Error) {
+	if !strings.HasPrefix(value, "data:") {
+		return "", nil, chatImageMissing()
+	}
+	header, encoded, ok := strings.Cut(value[len("data:"):], ";base64,")
 	if !ok {
 		return "", nil, chatImageMissing()
 	}
 	return decodeChatImage(header, encoded)
+}
+
+func chatImageBytes(mediaType string, data []byte, from int64) (proto.ChatImageResult, *proto.Error) {
+	size := int64(len(data))
+	if from < 0 || from >= size {
+		return proto.ChatImageResult{}, proto.Errorf(proto.CodeInvalidParams, "invalid chat image range")
+	}
+	return proto.ChatImageResult{MediaType: mediaType, Size: size, From: from, Data: data[from:min(from+proto.ChatImageChunk, size)]}, nil
+}
+
+func (claudeAgent) ChatUserImage(ctx context.Context, line []byte, image int, from int64) (proto.ChatImageResult, *proto.Error) {
+	var record struct {
+		Type       string          `json:"type"`
+		Message    json.RawMessage `json:"message"`
+		Attachment json.RawMessage `json:"attachment"`
+	}
+	if ctx.Err() != nil || json.Unmarshal(line, &record) != nil {
+		return proto.ChatImageResult{}, chatImageMissing()
+	}
+	var content json.RawMessage
+	switch record.Type {
+	case "user":
+		var ok bool
+		if content, ok = claudeChatMessage(record.Message); !ok {
+			return proto.ChatImageResult{}, chatImageMissing()
+		}
+	case "attachment":
+		// A prompt queued while Claude worked, read as ClaudeChatRecord reads it.
+		var a struct {
+			Type        string          `json:"type"`
+			CommandMode string          `json:"commandMode"`
+			Prompt      json.RawMessage `json:"prompt"`
+		}
+		if json.Unmarshal(record.Attachment, &a) != nil || a.Type != "queued_command" ||
+			a.CommandMode != "prompt" && a.CommandMode != "task-notification" {
+			return proto.ChatImageResult{}, chatImageMissing()
+		}
+		content = a.Prompt
+	default:
+		return proto.ChatImageResult{}, chatImageMissing()
+	}
+	var selected claudeChatImage
+	found := false
+	budget := &claudeChatBudget{}
+	budget.walk(content, func(kind string, raw json.RawMessage) {
+		switch kind {
+		case "image":
+			if image == 0 {
+				selected, found = claudeChatImageSource(raw)
+			}
+			image--
+		case "tool_result":
+			// Match claudeChatUserContent's shared budget, including nested
+			// tool-result blocks, without counting them as user images. A queued
+			// prompt's walk there takes no tool results, nor does this one.
+			if record.Type != "user" {
+				return
+			}
+			var block struct {
+				ToolUseID string          `json:"tool_use_id"`
+				IsError   bool            `json:"is_error"`
+				Content   json.RawMessage `json:"content"`
+			}
+			if json.Unmarshal(raw, &block) == nil {
+				claudeChatResult(block.Content, budget)
+			}
+		}
+	})
+	if !found {
+		return proto.ChatImageResult{}, chatImageMissing()
+	}
+	mediaType, data, err := decodeChatImage(selected.MediaType, selected.Data)
+	if err != nil {
+		return proto.ChatImageResult{}, err
+	}
+	return chatImageBytes(mediaType, data, from)
+}
+
+func (codexAgent) ChatUserImage(ctx context.Context, line []byte, image int, from int64) (proto.ChatImageResult, *proto.Error) {
+	var record struct {
+		Type    string          `json:"type"`
+		Payload json.RawMessage `json:"payload"`
+	}
+	if ctx.Err() != nil || json.Unmarshal(line, &record) != nil || record.Type != "event_msg" {
+		return proto.ChatImageResult{}, chatImageMissing()
+	}
+	var event struct {
+		Type        string          `json:"type"`
+		Item        json.RawMessage `json:"item"`
+		Images      json.RawMessage `json:"images"`
+		LocalImages json.RawMessage `json:"local_images"`
+	}
+	if json.Unmarshal(record.Payload, &event) != nil {
+		return proto.ChatImageResult{}, chatImageMissing()
+	}
+	selected, local := "", false
+	budget := proto.MaxChatLineBlocks
+	switch event.Type {
+	case "item_completed":
+		var item struct {
+			Type    string          `json:"type"`
+			Content json.RawMessage `json:"content"`
+		}
+		if json.Unmarshal(event.Item, &item) != nil || item.Type != "UserMessage" {
+			return proto.ChatImageResult{}, chatImageMissing()
+		}
+		codexChatArray(item.Content, &budget, func(raw json.RawMessage) {
+			// Match codexChatContent's header parsing even when image fields
+			// are malformed: every recognized image block occupies an index.
+			var block struct {
+				Type     string          `json:"type"`
+				Text     string          `json:"text"`
+				Elements json.RawMessage `json:"text_elements"`
+			}
+			if json.Unmarshal(raw, &block) != nil || (block.Type != "image" && block.Type != "local_image") {
+				return
+			}
+			if image == 0 {
+				var source struct {
+					URL  string `json:"image_url"`
+					Path string `json:"path"`
+				}
+				if json.Unmarshal(raw, &source) == nil {
+					local = block.Type == "local_image"
+					if local {
+						selected = source.Path
+					} else {
+						selected = source.URL
+					}
+				}
+			}
+			image--
+		})
+	case "user_message":
+		visit := func(isLocal bool) func(json.RawMessage) {
+			return func(raw json.RawMessage) {
+				if len(raw) == 0 || raw[0] != '"' {
+					return
+				}
+				if image == 0 {
+					_ = json.Unmarshal(raw, &selected)
+					local = isLocal
+				}
+				image--
+			}
+		}
+		codexChatArray(event.Images, &budget, visit(false))
+		codexChatArray(event.LocalImages, &budget, visit(true))
+	default:
+		return proto.ChatImageResult{}, chatImageMissing()
+	}
+	if local {
+		return chatLocalImage(ctx, selected, from)
+	}
+	mediaType, data, err := decodeChatImageURL(selected)
+	if err != nil {
+		return proto.ChatImageResult{}, err
+	}
+	return chatImageBytes(mediaType, data, from)
+}
+
+// Read only a signature and the requested chunk. Never return filesystem errors:
+// their text can expose the private path carried in the transcript.
+func chatLocalImage(ctx context.Context, name string, from int64) (proto.ChatImageResult, *proto.Error) {
+	missing := proto.ChatImageResult{}
+	if ctx.Err() != nil || len(name) == 0 || len(name) > 4096 || !utf8.ValidString(name) ||
+		!strings.HasPrefix(name, "/") || path.Clean(name) != name || strings.ContainsFunc(name, unicode.IsControl) {
+		return missing, chatImageMissing()
+	}
+	before, err := os.Stat(name)
+	if err != nil || !before.Mode().IsRegular() {
+		return missing, chatImageMissing()
+	}
+	f, err := os.OpenFile(name, readFileFlags, 0)
+	if err != nil {
+		return missing, chatImageMissing()
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || !os.SameFile(before, info) || info.Size() == 0 {
+		return missing, chatImageMissing()
+	}
+	if info.Size() > proto.MaxChatImageBytes {
+		return missing, chatImageTooLarge()
+	}
+	if from < 0 || from >= info.Size() {
+		return missing, proto.Errorf(proto.CodeInvalidParams, "invalid chat image range")
+	}
+	if ctx.Err() != nil {
+		return missing, chatImageMissing()
+	}
+	var header [12]byte
+	n, err := f.ReadAt(header[:min(int64(len(header)), info.Size())], 0)
+	if err != nil {
+		return missing, chatImageMissing()
+	}
+	mediaType := ""
+	switch {
+	case n >= 8 && bytes.Equal(header[:8], []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}):
+		mediaType = "image/png"
+	case n >= 3 && bytes.Equal(header[:3], []byte{0xff, 0xd8, 0xff}):
+		mediaType = "image/jpeg"
+	case n >= 6 && (string(header[:6]) == "GIF87a" || string(header[:6]) == "GIF89a"):
+		mediaType = "image/gif"
+	case n >= 12 && string(header[:4]) == "RIFF" && string(header[8:12]) == "WEBP":
+		mediaType = "image/webp"
+	default:
+		return missing, proto.Errorf(proto.CodeUnsupported, "unsupported chat image type")
+	}
+	data := make([]byte, min(proto.ChatImageChunk, info.Size()-from))
+	if ctx.Err() != nil {
+		return missing, chatImageMissing()
+	}
+	if _, err := f.ReadAt(data, from); err != nil {
+		return missing, chatImageMissing()
+	}
+	return proto.ChatImageResult{MediaType: mediaType, Size: info.Size(), From: from, Data: data}, nil
 }

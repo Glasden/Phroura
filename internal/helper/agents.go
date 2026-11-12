@@ -161,11 +161,12 @@ type chatDraft interface {
 	ChatDraft(rows []string, cols, cursorY int) bool
 }
 
-// chatImageReader extracts an image from one complete tool-result record (§6.17).
+// chatImageReader extracts images from complete tool-result or user records (§6.17).
 // Errors contain fixed messages, never transcript or image contents.
 type chatImageReader interface {
 	chatReader
 	ChatImage(line []byte, toolID string, image int) (string, []byte, *proto.Error)
+	ChatUserImage(ctx context.Context, line []byte, image int, from int64) (proto.ChatImageResult, *proto.Error)
 }
 
 // chatTurnReader reconstructs a file before a turn. read returns one bounded,
