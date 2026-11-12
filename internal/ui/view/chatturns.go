@@ -485,6 +485,7 @@ const (
 	chatToolTodo
 	chatToolSkill
 	chatToolMCP
+	chatToolWorkflow
 	chatToolKinds
 )
 
@@ -509,6 +510,8 @@ func chatToolKindOf(tool string) chatToolKind {
 		return chatToolTodo
 	case "Skill":
 		return chatToolSkill
+	case "Workflow":
+		return chatToolWorkflow
 	}
 	if strings.HasPrefix(tool, "mcp__") {
 		return chatToolMCP

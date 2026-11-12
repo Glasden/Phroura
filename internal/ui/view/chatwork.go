@@ -197,10 +197,24 @@ func chatWork(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string
 	open := p.workOpen(tr)
 	// Folded, the work keeps the images it read in sight, all of them under its line
 	// (ADR-0039); open, each segment's are under the segment's.
+	// So it does the subagents and the workflows it started, which mostly outlast
+	// it (ADR-0044).
 	var under func()
-	if m.Settings.ChatImages && !open {
-		if refs := p.segmentImages(tr.from, tr.tail); len(refs) > 0 {
-			under = func() { chatShots(c, t, m, p, name, refs, 0) }
+	if !open {
+		var refs []chatImageRef
+		if m.Settings.ChatImages {
+			refs = p.segmentImages(tr.from, tr.tail)
+		}
+		subs, flows := p.agentsIn(tr.from, tr.tail)
+		if len(refs) > 0 || len(subs) > 0 || len(flows) > 0 {
+			under = func() {
+				if len(refs) > 0 {
+					chatShots(c, t, m, p, name, refs, 0)
+				}
+				if len(subs) > 0 || len(flows) > 0 {
+					chatAgentsUnder(c, t, p, chatAgentsKey{ChatKey: tr.key(p.items), Turn: true}, subs, flows, 0)
+				}
+			}
 		}
 	}
 	ui.Column(c).Children(func() {
@@ -348,9 +362,19 @@ func chatSegment(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 		}
 	}
 	var under func()
+	var refs []chatImageRef
 	if m.Settings.ChatImages {
-		if refs := p.segmentImages(part.from, part.to); len(refs) > 0 {
-			under = func() { chatShots(c, t, m, p, name, refs, t.Chat.Indent) }
+		refs = p.segmentImages(part.from, part.to)
+	}
+	subs, flows := p.agentsIn(part.from, part.to)
+	if len(refs) > 0 || len(subs) > 0 || len(flows) > 0 {
+		under = func() {
+			if len(refs) > 0 {
+				chatShots(c, t, m, p, name, refs, t.Chat.Indent)
+			}
+			if len(subs) > 0 || len(flows) > 0 {
+				chatAgentsUnder(c, t, p, chatAgentsKey{ChatKey: key}, subs, flows, t.Chat.Indent)
+			}
 		}
 	}
 	if chatDisclose(c, t, chatDisclosure{
@@ -494,6 +518,8 @@ func chatDid(tx locales.Messages, n chatSegmentCount) string {
 		return tx.ChatDidSkill(n.n)
 	case chatToolMCP:
 		return tx.ChatDidMCP(n.n)
+	case chatToolWorkflow:
+		return tx.ChatDidWorkflow(n.n)
 	}
 	return tx.ChatDidOther(n.n)
 }
@@ -531,6 +557,8 @@ func chatDoing(tx locales.Messages, p *ChatPane, part chatWorkPart, hideScripts 
 				return tx.ChatDoingTodo(), ""
 			case chatToolSkill:
 				return tx.ChatDoingSkill(), about
+			case chatToolWorkflow:
+				return tx.ChatDoingWorkflow(), about
 			}
 			return tx.ChatDoingTool(chatToolName(it.Tool)), about
 		}
@@ -560,6 +588,13 @@ func chatItemAbout(p *ChatPane, it *ChatItem, kind chatToolKind) string {
 		}
 		return it.Summary
 	}
+	if kind == chatToolWorkflow {
+		// Its call holds a script, and says nothing of what it is for: its name does,
+		// once the server read it (ADR-0044).
+		if w := p.workflowOf(it); w != nil && w.Name != "" {
+			return w.Name
+		}
+	}
 	if kind.files() || it.Title == "" {
 		return chatShortPath(it.Summary, p.Dir, p.Home)
 	}
@@ -586,10 +621,11 @@ func chatWorkItem(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, ti int,
 		kind = chatToolKindOf(it.Tool)
 		glyph, verb = chatItemGlyph(tx, it.Tool, kind)
 		about = chatItemAbout(p, it, kind)
-		useMono = kind.files() || it.Title == "" && kind != chatToolAgent && kind != chatToolSkill
+		useMono = kind.files() || it.Title == "" && kind != chatToolAgent && kind != chatToolSkill && kind != chatToolWorkflow
 	}
 	failed := res != nil && res.Error
 	waiting := it.Kind == proto.ChatKindToolUse && res == nil && p.turns[ti].state == chatTurnRunning
+	sub, flow := p.subagentOf(it), p.workflowOf(it)
 	label := verb
 	if about != "" {
 		label += " · " + about
@@ -628,6 +664,12 @@ func chatWorkItem(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, ti int,
 			switch {
 			case failed:
 				icon(c, icons.CircleX, t.Icon.Small, t.Color.Danger)
+			case sub != nil:
+				// What its call started goes on behind the conversation (ADR-0044):
+				// the line ends in how that stands, as its row under the segment does.
+				chatAgentState(c, t, tx, sub.State, false, p.agents.live)
+			case flow != nil:
+				chatAgentState(c, t, tx, flow.State, true, p.agents.live)
 			case waiting && live:
 				widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)
 			}
@@ -675,6 +717,8 @@ func chatItemGlyph(tx locales.Messages, tool string, kind chatToolKind) (icons.N
 		return icons.Sparkles, tx.ChatItemSkill()
 	case chatToolMCP:
 		return icons.Plug, chatToolName(tool)
+	case chatToolWorkflow:
+		return icons.Workflow, tx.ChatItemWorkflow()
 	}
 	return icons.Wrench, tool
 }

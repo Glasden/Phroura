@@ -331,6 +331,11 @@ type ChatPane struct {
 	// whose card the user opened to all its files, by their work's keys.
 	cards bool
 	more  map[ChatKey]bool
+	// agents is what the agent's own subagents and workflows are doing, as the
+	// server last told (ADR-0044), and agentsMore the lists of them the user opened
+	// past their first rows.
+	agents     chatAgents
+	agentsMore map[chatAgentsKey]bool
 	// work holds what the user chose of a turn's work, open or not, by its key: a
 	// turn not in it is open while it runs and folded once it ends. segs holds the
 	// segments the user opened, by their first item's key. touched holds the turns
@@ -457,6 +462,7 @@ func (p *ChatPane) Clear() {
 	p.open, p.copied, p.copiedPart, p.copiedAt = nil, ChatKey{}, 0, time.Time{}
 	p.work, p.segs, p.touched, p.segScroll, p.live, p.liveOn = nil, nil, nil, nil, ChatKey{}, false
 	p.more, p.Images = nil, nil
+	p.agents, p.agentsMore = chatAgents{}, nil
 	p.unlift()
 }
 

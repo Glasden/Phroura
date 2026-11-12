@@ -362,6 +362,9 @@ func (a *App) chatLost(cs *chatState) {
 	}
 	cs.pane.Paging = false
 	cs.pane.ModelOptions, cs.pane.ModelsLoading = nil, false
+	// What the agent's subagents were doing stays as it was last told, and says so
+	// by standing still: nothing reads their files now.
+	cs.pane.PauseAgents()
 	cs.generation++
 }
 
@@ -542,6 +545,8 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		a.chatModelTake(cs, p.Model, true)
 		a.chatSwitchResult(cs, p)
 		cs.pane.Reset(p.Rows)
+		// The whole of it, as the rows: none here is none (protocol §6.13).
+		cs.pane.SetAgents(p.Agents)
 		cs.pane.Phase, cs.pane.More, cs.pane.Paging = view.ChatLive, p.Start > 0, false
 	case !cs.known || p.Start != cs.end:
 		// Rows lost between these would never show, and nothing would say so.
@@ -565,6 +570,11 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		a.chatSwitchResult(cs, p)
 		cs.pane.Phase = view.ChatLive
 		cs.pane.Append(p.Rows)
+		// A snapshot replaces the one before it, and comes only as it changed: often
+		// alone, with no rows (ADR-0044).
+		if p.Agents != nil {
+			cs.pane.SetAgents(p.Agents)
+		}
 	}
 	a.AfterFrame()
 }

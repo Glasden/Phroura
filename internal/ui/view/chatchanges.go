@@ -77,12 +77,27 @@ func chatChangeCounts(c *ui.Context, t *theme.Tokens, added, removed int) {
 }
 
 // chatChangeRest builds the files past the first, folded away till the user opens
-// them, and the row that does: they grow into view over Motion.Base, at once where
-// motion is reduced, and the card scrolls into view as they do, as a fold the user
-// opens does (ADR-0028).
+// them, and the row that does.
 func chatChangeRest(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key ChatKey, card ui.Element, rest []chatFileChange, latest bool) {
 	tx := locales.In(c.Locale())
-	open := p.more[key]
+	if chatRest(c, t, p.more[key], card, tx.ChatChangesMore(len(rest)), tx.ChatChangesLess(), func() {
+		for _, f := range rest {
+			chatChangeFile(c.Key(f.path), t, m, p, f, latest)
+		}
+	}) {
+		if p.more == nil {
+			p.more = map[ChatKey]bool{}
+		}
+		p.more[key] = !p.more[key]
+	}
+}
+
+// chatRest builds what a card's list holds past its first rows, folded away till
+// the user opens it, and the row that does, saying more or, open, less: the rows
+// grow into view over Motion.Base, at once where motion is reduced, and card
+// scrolls into view as they do, as a fold the user opens does (ADR-0028). It
+// returns whether the user opened or closed it, the caller keeping that.
+func chatRest(c *ui.Context, t *theme.Tokens, open bool, card ui.Element, more, less string, body func()) (toggled bool) {
 	wrap := ui.Column(c).Shrink(0)
 	progress := wrap.AnimateTo("more", chatB2F(open), ui.Animation{Duration: t.Motion.Base.Duration, Ease: t.Motion.Base.Ease})
 	reveal := ui.Local(wrap, "reveal", func() bool { return false })
@@ -92,11 +107,7 @@ func chatChangeRest(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key C
 			var inner ui.Element
 			clip.Children(func() {
 				inner = ui.Column(c).Shrink(0)
-				inner.Children(func() {
-					for _, f := range rest {
-						chatChangeFile(c.Key(f.path), t, m, p, f, latest)
-					}
-				})
+				inner.Children(body)
 			})
 			if progress < 1 {
 				clip.ClipY().Height(progress * inner.LayoutBounds().H)
@@ -106,16 +117,13 @@ func chatChangeRest(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key C
 				*reveal = progress < 1
 			}
 		}
-		label := tx.ChatChangesMore(len(rest))
+		label := more
 		if open {
-			label = tx.ChatChangesLess()
+			label = less
 		}
 		row := chatChangeRow(c, t).Label(label).Role(ui.RoleDisclosure).Expanded(open)
 		if row.Clicked() {
-			if p.more == nil {
-				p.more = map[ChatKey]bool{}
-			}
-			p.more[key] = !open
+			toggled = true
 			*reveal = !open
 			// The fold moves from the next frame, which nothing else may ask for.
 			c.After(time.Millisecond)
@@ -127,6 +135,7 @@ func chatChangeRest(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key C
 			})
 		})
 	})
+	return toggled
 }
 
 // chatChangeRow is a row of the card's list, a line of the work tall, as a button:

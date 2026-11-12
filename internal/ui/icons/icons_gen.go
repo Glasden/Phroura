@@ -98,6 +98,7 @@ const (
 	ListTodo
 	Plug
 	Sparkles
+	Workflow
 	Claude
 	OpenAI
 	PiAgent
@@ -203,6 +204,7 @@ var iconNames = [...]string{
 	"list-todo",
 	"plug",
 	"sparkles",
+	"workflow",
 	"claude",
 	"openai",
 	"pi",
@@ -302,6 +304,7 @@ var svgSHA256 = [...]string{
 	"273771082d12f4bb9e1d4875ef3e4a8b66746907b8efe63ab6c30df392b5e1dc",
 	"d528ba516530b8743d4eac398c5239ca6115fe8ea8494fa086ab37e5ee73c96e",
 	"2d8733e6e390931b364a8cc1ecf2cea2ac33c68078f89a40592e7b110cc67d78",
+	"2504d5af58ea26428dcbc0186e001c5fc434f4a2f5dce366cf7eb6565ebaaef3",
 	"0df6406e25065ccab1eaab2f2783872f6717390fcfb73a17d51b5725d8d130c3",
 	"357d6a754b4337e3708b602ac6235756b840b1377cfbf3228efa6bfe13af8b72",
 	"405b181cb67fef002b378b6bcd9e68ac50f8e4ee2c1c4f8e1c80a1dcad8c97e1",

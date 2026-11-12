@@ -21493,3 +21493,313 @@ func SettingsStatusUsageNote() string { return In(i18n.Locale()).SettingsStatusU
 func (msgs Messages) SettingsStatusUsageNote() string {
 	return Catalog.Format(msgs.locale, "settingsStatusUsageNote", nil)
 }
+
+// ChatDidWorkflow says "{count, plural, one {Started # workflow} other {Started # workflows}}"
+// in the language the app shows.
+//
+// Chat: one part of a segment's line: dynamic workflows the agent started
+// (ADR-0044).
+func ChatDidWorkflow(count int) string { return In(i18n.Locale()).ChatDidWorkflow(count) }
+
+// ChatDidWorkflow says "{count, plural, one {Started # workflow} other {Started # workflows}}"
+// in the language of msgs.
+//
+// Chat: one part of a segment's line: dynamic workflows the agent started
+// (ADR-0044).
+func (msgs Messages) ChatDidWorkflow(count int) string {
+	return Catalog.Format(msgs.locale, "chatDidWorkflow", map[string]any{"count": count})
+}
+
+// ChatItemWorkflow says "Workflow"
+// in the language the app shows.
+//
+// Chat: the word before what a workflow is for, in a line of a segment, and
+// the name of a workflow's card while its own is not known (ADR-0044).
+func ChatItemWorkflow() string { return In(i18n.Locale()).ChatItemWorkflow() }
+
+// ChatItemWorkflow says "Workflow"
+// in the language of msgs.
+//
+// Chat: the word before what a workflow is for, in a line of a segment, and
+// the name of a workflow's card while its own is not known (ADR-0044).
+func (msgs Messages) ChatItemWorkflow() string {
+	return Catalog.Format(msgs.locale, "chatItemWorkflow", nil)
+}
+
+// ChatDoingWorkflow says "Starting a workflow"
+// in the language the app shows.
+//
+// Chat: the line of the segment the agent is in, as it starts a dynamic
+// workflow; its description follows after ' · '.
+func ChatDoingWorkflow() string { return In(i18n.Locale()).ChatDoingWorkflow() }
+
+// ChatDoingWorkflow says "Starting a workflow"
+// in the language of msgs.
+//
+// Chat: the line of the segment the agent is in, as it starts a dynamic
+// workflow; its description follows after ' · '.
+func (msgs Messages) ChatDoingWorkflow() string {
+	return Catalog.Format(msgs.locale, "chatDoingWorkflow", nil)
+}
+
+// ChatAgentRunning says "Running"
+// in the language the app shows.
+//
+// Chat: the state of a subagent or a workflow of the agent's own that still
+// runs (ADR-0044), at the end of its row, after a spinner.
+func ChatAgentRunning() string { return In(i18n.Locale()).ChatAgentRunning() }
+
+// ChatAgentRunning says "Running"
+// in the language of msgs.
+//
+// Chat: the state of a subagent or a workflow of the agent's own that still
+// runs (ADR-0044), at the end of its row, after a spinner.
+func (msgs Messages) ChatAgentRunning() string {
+	return Catalog.Format(msgs.locale, "chatAgentRunning", nil)
+}
+
+// ChatAgentDone says "Ended"
+// in the language the app shows.
+//
+// Chat: the state of a subagent or a workflow that ended. Not 'completed':
+// the record says it ended, not that it did what it was asked.
+func ChatAgentDone() string { return In(i18n.Locale()).ChatAgentDone() }
+
+// ChatAgentDone says "Ended"
+// in the language of msgs.
+//
+// Chat: the state of a subagent or a workflow that ended. Not 'completed':
+// the record says it ended, not that it did what it was asked.
+func (msgs Messages) ChatAgentDone() string {
+	return Catalog.Format(msgs.locale, "chatAgentDone", nil)
+}
+
+// ChatAgentFailed says "Error"
+// in the language the app shows.
+//
+// Chat: the state of a subagent that stopped on an API error, after an
+// error icon.
+func ChatAgentFailed() string { return In(i18n.Locale()).ChatAgentFailed() }
+
+// ChatAgentFailed says "Error"
+// in the language of msgs.
+//
+// Chat: the state of a subagent that stopped on an API error, after an
+// error icon.
+func (msgs Messages) ChatAgentFailed() string {
+	return Catalog.Format(msgs.locale, "chatAgentFailed", nil)
+}
+
+// ChatWorkflowFailed says "Failed"
+// in the language the app shows.
+//
+// Chat: the state of a workflow whose script failed, after an error icon.
+func ChatWorkflowFailed() string { return In(i18n.Locale()).ChatWorkflowFailed() }
+
+// ChatWorkflowFailed says "Failed"
+// in the language of msgs.
+//
+// Chat: the state of a workflow whose script failed, after an error icon.
+func (msgs Messages) ChatWorkflowFailed() string {
+	return Catalog.Format(msgs.locale, "chatWorkflowFailed", nil)
+}
+
+// ChatAgentStopped says "Stopped"
+// in the language the app shows.
+//
+// Chat: the state of a subagent or a workflow the user stopped.
+func ChatAgentStopped() string { return In(i18n.Locale()).ChatAgentStopped() }
+
+// ChatAgentStopped says "Stopped"
+// in the language of msgs.
+//
+// Chat: the state of a subagent or a workflow the user stopped.
+func (msgs Messages) ChatAgentStopped() string {
+	return Catalog.Format(msgs.locale, "chatAgentStopped", nil)
+}
+
+// ChatAgentInterrupted says "Interrupted"
+// in the language the app shows.
+//
+// Chat: the state of a subagent or a workflow that was running when its
+// agent's process went away.
+func ChatAgentInterrupted() string { return In(i18n.Locale()).ChatAgentInterrupted() }
+
+// ChatAgentInterrupted says "Interrupted"
+// in the language of msgs.
+//
+// Chat: the state of a subagent or a workflow that was running when its
+// agent's process went away.
+func (msgs Messages) ChatAgentInterrupted() string {
+	return Catalog.Format(msgs.locale, "chatAgentInterrupted", nil)
+}
+
+// ChatAgentsMore says "{count, plural, one {Show # more} other {Show # more}}"
+// in the language the app shows.
+//
+// Chat: the row under the first subagents of a segment, or the first agents
+// of a workflow's card, that shows the rest.
+func ChatAgentsMore(count int) string { return In(i18n.Locale()).ChatAgentsMore(count) }
+
+// ChatAgentsMore says "{count, plural, one {Show # more} other {Show # more}}"
+// in the language of msgs.
+//
+// Chat: the row under the first subagents of a segment, or the first agents
+// of a workflow's card, that shows the rest.
+func (msgs Messages) ChatAgentsMore(count int) string {
+	return Catalog.Format(msgs.locale, "chatAgentsMore", map[string]any{"count": count})
+}
+
+// ChatAgentsLess says "Show fewer"
+// in the language the app shows.
+//
+// Chat: the row that folds a list of subagents or a workflow's agents back
+// to its first ones.
+func ChatAgentsLess() string { return In(i18n.Locale()).ChatAgentsLess() }
+
+// ChatAgentsLess says "Show fewer"
+// in the language of msgs.
+//
+// Chat: the row that folds a list of subagents or a workflow's agents back
+// to its first ones.
+func (msgs Messages) ChatAgentsLess() string {
+	return Catalog.Format(msgs.locale, "chatAgentsLess", nil)
+}
+
+// ChatWorkflowPhaseProgress says "{ended} ended of {started} started"
+// in the language the app shows.
+//
+// Chat: at the end of a phase's row in a running workflow's card: how many
+// of its agents ended, of those that started. No total: the script decides
+// it as it runs.
+func ChatWorkflowPhaseProgress(ended int, started int) string {
+	return In(i18n.Locale()).ChatWorkflowPhaseProgress(ended, started)
+}
+
+// ChatWorkflowPhaseProgress says "{ended} ended of {started} started"
+// in the language of msgs.
+//
+// Chat: at the end of a phase's row in a running workflow's card: how many
+// of its agents ended, of those that started. No total: the script decides
+// it as it runs.
+func (msgs Messages) ChatWorkflowPhaseProgress(ended int, started int) string {
+	return Catalog.Format(msgs.locale, "chatWorkflowPhaseProgress", map[string]any{"ended": ended, "started": started})
+}
+
+// ChatWorkflowPhaseAgents says "{count, plural, one {# agent} other {# agents}}"
+// in the language the app shows.
+//
+// Chat: at the end of a phase's row in the card of a workflow that ended:
+// how many agents it ran.
+func ChatWorkflowPhaseAgents(count int) string {
+	return In(i18n.Locale()).ChatWorkflowPhaseAgents(count)
+}
+
+// ChatWorkflowPhaseAgents says "{count, plural, one {# agent} other {# agents}}"
+// in the language of msgs.
+//
+// Chat: at the end of a phase's row in the card of a workflow that ended:
+// how many agents it ran.
+func (msgs Messages) ChatWorkflowPhaseAgents(count int) string {
+	return Catalog.Format(msgs.locale, "chatWorkflowPhaseAgents", map[string]any{"count": count})
+}
+
+// ChatWorkflowPhaseNone says "Not started"
+// in the language the app shows.
+//
+// Chat: at the end of a phase's row in the card of a workflow that ended
+// before any agent of that phase started.
+func ChatWorkflowPhaseNone() string { return In(i18n.Locale()).ChatWorkflowPhaseNone() }
+
+// ChatWorkflowPhaseNone says "Not started"
+// in the language of msgs.
+//
+// Chat: at the end of a phase's row in the card of a workflow that ended
+// before any agent of that phase started.
+func (msgs Messages) ChatWorkflowPhaseNone() string {
+	return Catalog.Format(msgs.locale, "chatWorkflowPhaseNone", nil)
+}
+
+// ChatWorkflowTokens says "{tokens} tokens"
+// in the language the app shows.
+//
+// Chat: a part of the totals under a workflow's card. tokens is a short
+// count as chatTokensUnit1 gives it.
+func ChatWorkflowTokens(tokens string) string { return In(i18n.Locale()).ChatWorkflowTokens(tokens) }
+
+// ChatWorkflowTokens says "{tokens} tokens"
+// in the language of msgs.
+//
+// Chat: a part of the totals under a workflow's card. tokens is a short
+// count as chatTokensUnit1 gives it.
+func (msgs Messages) ChatWorkflowTokens(tokens string) string {
+	return Catalog.Format(msgs.locale, "chatWorkflowTokens", map[string]any{"tokens": tokens})
+}
+
+// ChatWorkflowCalls says "{count, plural, one {# tool call} other {# tool calls}}"
+// in the language the app shows.
+//
+// Chat: a part of the totals under a workflow's card: the tool calls of all
+// its agents.
+func ChatWorkflowCalls(count int) string { return In(i18n.Locale()).ChatWorkflowCalls(count) }
+
+// ChatWorkflowCalls says "{count, plural, one {# tool call} other {# tool calls}}"
+// in the language of msgs.
+//
+// Chat: a part of the totals under a workflow's card: the tool calls of all
+// its agents.
+func (msgs Messages) ChatWorkflowCalls(count int) string {
+	return Catalog.Format(msgs.locale, "chatWorkflowCalls", map[string]any{"count": count})
+}
+
+// ChatWorkflowTook says "Took {duration}"
+// in the language the app shows.
+//
+// Chat: a part of the totals under a workflow's card. duration is as
+// chatSeconds or chatMinutes give it.
+func ChatWorkflowTook(duration string) string { return In(i18n.Locale()).ChatWorkflowTook(duration) }
+
+// ChatWorkflowTook says "Took {duration}"
+// in the language of msgs.
+//
+// Chat: a part of the totals under a workflow's card. duration is as
+// chatSeconds or chatMinutes give it.
+func (msgs Messages) ChatWorkflowTook(duration string) string {
+	return Catalog.Format(msgs.locale, "chatWorkflowTook", map[string]any{"duration": duration})
+}
+
+// ChatWorkflowLabel says "Workflow {name}: {state}"
+// in the language the app shows.
+//
+// Chat: the accessible name of a workflow's card. name is the workflow's
+// own name or chatItemWorkflow; state is one of the chatAgent states.
+func ChatWorkflowLabel(name string, state string) string {
+	return In(i18n.Locale()).ChatWorkflowLabel(name, state)
+}
+
+// ChatWorkflowLabel says "Workflow {name}: {state}"
+// in the language of msgs.
+//
+// Chat: the accessible name of a workflow's card. name is the workflow's
+// own name or chatItemWorkflow; state is one of the chatAgent states.
+func (msgs Messages) ChatWorkflowLabel(name string, state string) string {
+	return Catalog.Format(msgs.locale, "chatWorkflowLabel", map[string]any{"name": name, "state": state})
+}
+
+// ChatAgentLabel says "Subagent {name}: {state}"
+// in the language the app shows.
+//
+// Chat: the accessible name of a subagent's row. name is what it was asked
+// to do; state is one of the chatAgent states.
+func ChatAgentLabel(name string, state string) string {
+	return In(i18n.Locale()).ChatAgentLabel(name, state)
+}
+
+// ChatAgentLabel says "Subagent {name}: {state}"
+// in the language of msgs.
+//
+// Chat: the accessible name of a subagent's row. name is what it was asked
+// to do; state is one of the chatAgent states.
+func (msgs Messages) ChatAgentLabel(name string, state string) string {
+	return Catalog.Format(msgs.locale, "chatAgentLabel", map[string]any{"name": name, "state": state})
+}

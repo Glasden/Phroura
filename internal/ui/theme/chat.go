@@ -48,6 +48,9 @@ type Chat struct {
 	// fold away (ADR-0039), and ChangeMark how big the square of its mark is.
 	ChangeFiles int
 	ChangeMark  float32
+	// AgentRows is how many subagents show under a line of the work, and how many
+	// agents in a workflow's card, before the rest fold away (ADR-0044).
+	AgentRows int
 	// Mark is how big the agent's mark is over the box of a Chat with nothing in it
 	// yet, MarkGap the room under it, and MarkColor its silhouette's color. The
 	// agent's name stands to its right in MarkName, MarkNameColor, MarkNameGap from it.
@@ -86,6 +89,8 @@ func chat(t *Tokens) Chat {
 		// don't push the reply away; six fill the column's width.
 		Shot: t.Space(24), ShotMost: 6,
 		ChangeFiles: 3, ChangeMark: t.Space(8),
+		// A workflow's first phases at a glance, not a screen of them.
+		AgentRows: 6,
 		// Muted as the room around it: it says whose Chat it is, nothing waits on it.
 		// Shape and name in one color read as one mark; the name half as tall as it.
 		Mark: t.Space(16), MarkGap: t.Space(6), MarkNameGap: t.Space(4),
