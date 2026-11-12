@@ -59,7 +59,8 @@ type ChatSubagent struct {
 }
 
 // ChatWorkflow is one run of a workflow. Run is the ref of the tool result that
-// launched it. The totals and Summary come with its end.
+// launched it. The totals and Summary come with its end, File (its summary file,
+// for the user to open) with that file (ADR-0046).
 type ChatWorkflow struct {
 	Run        string              `json:"run"`
 	Name       string              `json:"name,omitempty"`
@@ -71,6 +72,7 @@ type ChatWorkflow struct {
 	Tokens     int                 `json:"tokens,omitempty"`
 	ToolCalls  int                 `json:"toolCalls,omitempty"`
 	DurationMs int64               `json:"durationMs,omitempty"`
+	File       string              `json:"file,omitempty"`
 }
 
 type ChatWorkflowAgent struct {
@@ -101,7 +103,7 @@ func (a ChatAgents) Valid() bool {
 	for _, w := range a.Workflows {
 		if !ValidChatAgentID(w.Run) || !ValidChatAgentState(w.State) || len(w.Phases) > MaxChatWorkflowPhases || len(w.Agents) > MaxChatWorkflowAgents ||
 			!validChatText(w.Name, MaxChatAgentNameBytes) || !validChatText(w.Summary, MaxChatAgentNoteBytes) || !validChatText(w.Error, MaxChatAgentNoteBytes) ||
-			w.Tokens < 0 || w.ToolCalls < 0 || w.DurationMs < 0 {
+			w.Tokens < 0 || w.ToolCalls < 0 || w.DurationMs < 0 || w.File != "" && !validChatDelegationPath(w.File) {
 			return false
 		}
 		for _, phase := range w.Phases {
@@ -145,6 +147,9 @@ func (a ChatAgents) Normalized() ChatAgents {
 		}
 		w.Name, w.Summary, w.Error = chatAgentText(w.Name, MaxChatAgentNameBytes), chatAgentText(w.Summary, MaxChatAgentNoteBytes), chatAgentText(w.Error, MaxChatAgentNoteBytes)
 		w.Tokens, w.ToolCalls, w.DurationMs = max(w.Tokens, 0), max(w.ToolCalls, 0), max(w.DurationMs, 0)
+		if !validChatDelegationPath(w.File) {
+			w.File = ""
+		}
 		var phases []string
 		for _, phase := range w.Phases {
 			if phase = chatAgentText(phase, MaxChatAgentNameBytes); phase != "" && !slices.Contains(phases, phase) {
