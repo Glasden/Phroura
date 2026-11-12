@@ -3,6 +3,7 @@ package proto
 import (
 	"path"
 	"regexp"
+	"strings"
 )
 
 // Values of AgentOrigin.Kind and StatusAgent.Kind.
@@ -76,10 +77,14 @@ type AgentSpec struct {
 	Sessions       bool           // sessions.list reads it (§6.7)
 	DefaultRoots   []string       // roots when the request gives none
 	transcriptPath *regexp.Regexp // first capture is the configuration root (§6.7)
-	SetupFiles     []SetupFile    // report order within one directory; nil = no setup
-	SetupMaxDirs   int            // maximum configuration directories for setup
-	SetupEnv       string         // default directory's environment variable, for manual setup only
-	SetupDefault   string         // default directory relative to home
+	// subagentPath matches the record of a subagent the agent started itself, beside
+	// a transcript (§6.13, ADR-0044): its first capture is the transcript without
+	// its ".jsonl".
+	subagentPath *regexp.Regexp
+	SetupFiles   []SetupFile // report order within one directory; nil = no setup
+	SetupMaxDirs int         // maximum configuration directories for setup
+	SetupEnv     string      // default directory's environment variable, for manual setup only
+	SetupDefault string      // default directory relative to home
 	// Usage says that usage.read reports the limits of its accounts (§6.19,
 	// ADR-0043); UsageRecords, that it reads them from the conversation
 	// records the request names.
@@ -157,6 +162,7 @@ var Agents = []AgentSpec{
 		Spawn:           true,
 		DefaultRoots:    []string{"~/.claude"},
 		transcriptPath:  regexp.MustCompile(`^(/.+)/projects/[^/]+/[^/]+\.jsonl$`),
+		subagentPath:    regexp.MustCompile(`^(/.+/projects/[^/]+/[^/]+)/subagents/(?:workflows/wf_[0-9a-z-]{1,60}/)?agent-[0-9a-z]{1,64}\.jsonl$`),
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "settings.json", JSONPointers: true},
 			{Kind: SetupDocs, Name: "skills/phroura/SKILL.md", Owned: true},
@@ -235,6 +241,39 @@ func (s AgentSpec) TranscriptRoot(record string) string {
 		return ""
 	}
 	return match[1]
+}
+
+// SubagentTranscript finds the transcript that the record of one of the agent's
+// own subagents lies beside (§6.13). It returns an empty string if the path is
+// not such a record of this agent's.
+func (s AgentSpec) SubagentTranscript(record string) string {
+	if s.subagentPath == nil || !validAbsolutePath(record) || path.Clean(record) != record {
+		return ""
+	}
+	match := s.subagentPath.FindStringSubmatch(record)
+	if match == nil || s.TranscriptRoot(match[1]+".jsonl") == "" {
+		return ""
+	}
+	return match[1] + ".jsonl"
+}
+
+// SubagentRecord is where the record of subagent id of the conversation of
+// transcript lies, one of the workflow run's when run is not empty. It returns an
+// empty string if the agent keeps none or a name does not fit the layout.
+func (s AgentSpec) SubagentRecord(transcript, run, id string) string {
+	base, ok := strings.CutSuffix(transcript, ".jsonl")
+	if !ok || s.TranscriptRoot(transcript) == "" {
+		return ""
+	}
+	record := base + "/subagents/"
+	if run != "" {
+		record += "workflows/" + run + "/"
+	}
+	record += "agent-" + id + ".jsonl"
+	if s.SubagentTranscript(record) != transcript {
+		return ""
+	}
+	return record
 }
 
 // LookupSetupFile returns the declared file, or the zero value if not registered.

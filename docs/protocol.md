@@ -1815,6 +1815,11 @@ serve 依次做：
 - `subscriptionId` 由终端生成，匹配 `^cs_[0-9A-Za-z_-]{1,64}$`。这个 serve 上已有同名的活订阅时回 `invalid_params`。
 - `agent` 必须支持 Chat（`proto.Agents` 的 `Chat`），否则回 `unsupported`。
 - `path` 通常来自 hook，按不可信处理。不是干净的绝对路径回 `invalid_params`。还要符合这个 agent 的记录目录布局（Claude 是 `<配置目录>/projects/<目录>/<文件>.jsonl`）；打开时不跟随最后一段的符号链接、不在 FIFO 上阻塞，必须是当前用户拥有的常规文件。不满足时回 `not_found`，错误信息不带路径。文件还不存在（它或它上面的目录没有）不算不满足：Claude 第一条消息之后才建记录文件，`SessionStart` 的 hook 在那之前就报了路径。这时订阅照样成功，见下面的 `chat.rows`。配置目录本身也可能是 hook 报来的，这条检查能拦住的是 `~/.ssh/id_rsa` 这类不是记录的文件；解析结果只给终端，不回到 agent。
+- **Claude 子代理的记录**（ADR-0044）。`path` 还可以是主对话旁边一个原生子代理自己的记录：`<配置目录>/projects/<目录>/<会话>/subagents/agent-<id>.jsonl`（直接分派的），或 `<配置目录>/projects/<目录>/<会话>/subagents/workflows/<run>/agent-<id>.jsonl`（工作流里的）；`<id>`、`<run>` 的格式同下面"Claude 的 `agents` 来源"，其余检查（干净的绝对路径、不跟随符号链接、当前用户拥有的常规文件）不变。终端从主对话的 `path` 和 `agents` 里的 id 拼出它，只在用户点开一个代理时订阅，是只读的。这种订阅和主对话的不同：
+  - 行只取 `isSidechain` 为真的记录（主对话正相反），映射规则相同。
+  - 工作流代理开头由 harness 包的两条用户消息不照原样给：文字以 `[Workflow harness — user request]` 开头的整条不要（它转述的是主对话里用户的话）；以 `[Workflow harness — computed task]` 开头的只留第一行之后的正文，每行去掉开头的两个空格，去掉之后是空的也不要。
+  - 不带 `agents`、`model`、`context`；`meta` 照常。
+  - `chat.history`、`chat.image` 照常。`chat.turnChanges`、`chat.turnFile` 的 `record` 不接受这种路径，回 `not_found`。`chat.send`、`chat.interrupt` 按会话的窗格发，和订阅无关；终端在这种视图里不提供输入框。
 - Codex 的活跃记录目录布局是 `<配置目录>/sessions/YYYY/MM/DD/rollout-<记录名>.jsonl`，日期段是 4、2、2 位十进制数字。
 - `after` 和 `file` 要么都给要么都不给。`after` ≥ 0。`maxRows` 省略或为 0 时取默认值 200，其它值要在 1–1000 之间，只限制 `reset` 那一条和 `chat.history`。
 
