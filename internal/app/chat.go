@@ -61,6 +61,8 @@ type chatState struct {
 	// live is what the agent's status line said last of this record's model settings
 	// (protocol §6.13, ADR-0037), nil while it said none.
 	live *proto.ChatModel
+	// images are the images of the record's tools' results taken (chatimages.go).
+	images chatImages
 }
 
 // liveModel is an agent.model as the app keeps it for a session: the record it is
@@ -248,6 +250,7 @@ func (a *App) chatForget(cs *chatState) {
 	a.chatStopRetry(cs)
 	// What was sent to the record before is not this one's to wait for.
 	a.chatSendForget(cs)
+	a.chatImagesDrop(cs)
 	cs.pane.Clear()
 	cs.pane.Phase, cs.pane.More, cs.pane.Paging = view.ChatLoading, false, false
 }
@@ -271,6 +274,7 @@ func (a *App) chatDrop(name string) {
 	a.chatStopRetry(cs)
 	a.chatPromptStop(cs)
 	a.chatSendForget(cs)
+	a.chatImagesDrop(cs)
 	cs.generation++
 	delete(a.chats, name)
 	delete(a.m.Chats, name)
@@ -412,6 +416,7 @@ func (a *App) syncChats() {
 		a.chatWhere(name, cs)
 		a.chatPromptSync(c, name, cs, shows && ready)
 		a.chatSendSync(name, cs)
+		a.chatImagesPump(cs)
 	}
 }
 
@@ -522,6 +527,9 @@ func (a *App) chatRows(p proto.ChatRowsParams) {
 		cs.pane.Phase = view.ChatGone
 	case p.Reset:
 		cs.generation++
+		if p.File != cs.file {
+			a.chatImagesDrop(cs)
+		}
 		// Without a file the record isn't there yet, and there is nothing to go on from:
 		// the next subscription starts over.
 		cs.known, cs.file, cs.start, cs.end, cs.wait = p.File != "", p.File, p.Start, p.End, 0

@@ -17,7 +17,11 @@ var pngSignature = []byte("\x89PNG\r\n\x1a\n")
 // changed since or the connection is down. One copy at a time; the user's
 // click is the only way here. UI thread.
 func (a *App) copyImage(tab *fileTab) {
-	data := tab.imageData
+	a.copyImageData(tab.imageData)
+}
+
+// copyImageData puts data, an image's bytes, on the clipboard, as a PNG. UI thread.
+func (a *App) copyImageData(data []byte) {
 	if a.shutdown || data == nil || a.copyingImage {
 		return
 	}

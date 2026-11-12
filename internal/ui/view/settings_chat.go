@@ -60,6 +60,18 @@ func chatSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 		if widget.Button(c, widget.Secondary, tx.SettingsContextRingPlugin(), widget.Compact()).AlignSelf(ui.Start).Clicked() {
 			m.openAgentTab(chatPluginAgent())
 		}
+		// The cards in the conversation (ADR-0039).
+		ui.Column(c).Gap(theme.Space(3)).Children(func() {
+			sectionTitle(c, t, tx.SettingsChatCards(), "", nil)
+			settingsList(c, t, func() {
+				settingsItem(c, t, true, tx.SettingsChatChanges(), tx.SettingsChatChangesNote(), func() {
+					widget.Switch(c, &s.ChatChanges, "").Label(tx.SettingsChatChanges())
+				})
+				settingsItem(c, t, false, tx.SettingsChatImages(), tx.SettingsChatImagesNote(), func() {
+					widget.Switch(c, &s.ChatImages, "").Label(tx.SettingsChatImages())
+				})
+			})
+		})
 	})
 }
 

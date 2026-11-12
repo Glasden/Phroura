@@ -26,6 +26,9 @@ const (
 	// what started it, as the user's message just sent: its line, till its work or its
 	// reply comes.
 	chatEntryStarted
+	// chatEntryChanges is the card of the files an ended turn changed (ADR-0039), on a
+	// row of its own where the turn doesn't end in a reply to hold it.
+	chatEntryChanges
 )
 
 // chatEntry is a row of a Chat's list.
@@ -35,13 +38,16 @@ type chatEntry struct {
 	item int
 	// turn is the turn the row is part of, -1 for none.
 	turn int
+	// card says that the row, a reply that ends its turn, holds the turn's card of
+	// changes under its text, over its copy button (ADR-0039).
+	card bool
 }
 
 // chatEntryKey is a row's identity in the list: its item's key, or for a turn's
 // work the key of the work's first item, told apart from that item's own row, and for
 // a turn just started the key of what started it, told apart likewise.
 type chatEntryKey struct {
-	Work, Started bool
+	Work, Started, Changes bool
 	ChatKey
 }
 
@@ -71,6 +77,9 @@ type chatTurn struct {
 	// from the times of its first and last rows.
 	took      time.Duration
 	tookKnown bool
+	// changes are the files it changed, as its card lists them: only for a turn
+	// that ended, while the cards show (ADR-0039).
+	changes []chatFileChange
 }
 
 // key is the key of the turn's work, its first item's.
@@ -193,6 +202,9 @@ func (p *ChatPane) addTurn(start, from, end int, followed bool) {
 			t.took, t.tookKnown = lastAt.Sub(a), true
 		}
 	}
+	if p.cards && t.state != chatTurnRunning {
+		t.changes = p.changesIn(from, end)
+	}
 	turn := len(p.turns)
 	p.turns = append(p.turns, t)
 	if start >= 0 {
@@ -209,7 +221,116 @@ func (p *ChatPane) addTurn(start, from, end int, followed bool) {
 			p.entries = append(p.entries, chatEntry{kind: chatEntryItem, item: k, turn: turn})
 		}
 	}
+	if len(t.changes) == 0 {
+		return
+	}
+	// Under the reply, as close to its text as Claude desktop has it; on a row of its
+	// own after what ends the turn otherwise.
+	if last := &p.entries[len(p.entries)-1]; last.turn == turn && last.kind == chatEntryItem && last.item >= tail && items[last.item].Kind == proto.ChatKindText {
+		last.card = true
+		return
+	}
+	p.entries = append(p.entries, chatEntry{kind: chatEntryChanges, turn: turn})
 }
+
+// chatFileChange is a file a turn changed, as its card lists it (ADR-0039): its
+// path, as the record has it, and the lines the turn added and took away, counted
+// says whether any of its calls told them.
+type chatFileChange struct {
+	path           string
+	added, removed int
+	counted        bool
+}
+
+// chatChanges says that a call changes files: what a turn's card counts.
+func chatChanges(it *ChatItem) bool {
+	k := chatToolKindOf(it.Tool)
+	return it.Kind == proto.ChatKindToolUse && (k == chatToolEdit || k == chatToolWrite) && !it.Script
+}
+
+// changesIn are the files the calls of the items from to end changed, in the order
+// they first did: each call whose result says it did, by its file, its lines added
+// up. What changed files by a command isn't in the record as such, nor here.
+func (p *ChatPane) changesIn(from, end int) []chatFileChange {
+	var out []chatFileChange
+	at := map[string]int{}
+	for k := from; k < end; k++ {
+		it := &p.items[k]
+		if !chatChanges(it) || it.Summary == "" || it.Result == nil || it.Result.Error {
+			continue
+		}
+		i, ok := at[it.Summary]
+		if !ok {
+			i = len(out)
+			at[it.Summary] = i
+			out = append(out, chatFileChange{path: it.Summary})
+		}
+		if r := it.Result; r.Added != nil && r.Removed != nil {
+			out[i].added += *r.Added
+			out[i].removed += *r.Removed
+			out[i].counted = true
+		}
+	}
+	return out
+}
+
+// setCards has the list end the turns that changed files in a card of their changes,
+// or not, as the settings say: its rows are laid out again as that changes.
+func (p *ChatPane) setCards(on bool) {
+	if p.cards != on {
+		p.cards, p.laid = on, false
+	}
+}
+
+// chatImageRef is an image a segment shows (ADR-0039): which, and what the call that
+// read it said it was, "" where nothing did.
+type chatImageRef struct {
+	key   ChatImageKey
+	label string
+}
+
+// segmentImages are the images the results of the items from to to carry, in their
+// order. One a reading call returned is named by what it read. Codex's come back on
+// the script that looked at them: they take the paths it looked at, in order, where
+// there are as many of them as there are such images, and no names otherwise.
+func (p *ChatPane) segmentImages(from, to int) []chatImageRef {
+	var refs []chatImageRef
+	var looked []string
+	unnamed := []int{}
+	for k := from; k < to; k++ {
+		it := &p.items[k]
+		res := it.Result
+		if it.Kind == proto.ChatKindToolResult {
+			res = &it.ChatRow
+		}
+		if it.Kind == proto.ChatKindToolUse && it.Nested && chatToolKindOf(it.Tool) == chatToolRead {
+			looked = append(looked, it.Summary)
+		}
+		if res == nil || res.Images <= 0 || res.ToolID == "" {
+			continue
+		}
+		label := ""
+		if it.Kind == proto.ChatKindToolUse && !it.Script && chatToolKindOf(it.Tool) == chatToolRead {
+			label = it.Summary
+		}
+		for n := range min(res.Images, chatImagesMost) {
+			if label == "" {
+				unnamed = append(unnamed, len(refs))
+			}
+			refs = append(refs, chatImageRef{key: ChatImageKey{Offset: res.Offset, ToolID: res.ToolID, N: n}, label: label})
+		}
+	}
+	if len(looked) == len(unnamed) {
+		for i, r := range unnamed {
+			refs[r].label = looked[i]
+		}
+	}
+	return refs
+}
+
+// chatImagesMost is the most images one result shows: more than any tool returns,
+// fewer than a record could claim.
+const chatImagesMost = 64
 
 // chatAt is when an item's row was written, zero when the record didn't say.
 func chatAt(it *ChatItem) time.Time {
@@ -228,6 +349,8 @@ func (p *ChatPane) entryKey(i int) chatEntryKey {
 		return chatEntryKey{Work: true, ChatKey: p.turns[e.turn].key(p.items)}
 	case chatEntryStarted:
 		return chatEntryKey{Started: true, ChatKey: p.items[p.turns[e.turn].start].Key()}
+	case chatEntryChanges:
+		return chatEntryKey{Changes: true, ChatKey: p.turns[e.turn].key(p.items)}
 	}
 	return chatEntryKey{ChatKey: p.items[e.item].Key()}
 }
@@ -287,11 +410,11 @@ func chatToolKindOf(tool string) chatToolKind {
 	switch tool {
 	case "Bash", "BashOutput", "KillShell", "KillBash", "PowerShell", "Monitor", "exec_command":
 		return chatToolRun
-	case "Read", "NotebookRead":
+	case "Read", "NotebookRead", "view_image":
 		return chatToolRead
 	case "Write":
 		return chatToolWrite
-	case "Edit", "MultiEdit", "NotebookEdit":
+	case "Edit", "MultiEdit", "NotebookEdit", "apply_patch":
 		return chatToolEdit
 	case "Grep", "Glob", "LS", "WebSearch", "ToolSearch", "tool_search":
 		return chatToolSearch
@@ -342,7 +465,7 @@ type chatSegmentSum struct {
 	thinking     bool
 	// failed counts the calls whose result is an error.
 	failed int
-	// hideScripts omits successful wrappers when the segment has recorded commands.
+	// hideScripts omits successful wrappers when the segment has the calls they made.
 	hideScripts bool
 }
 
@@ -359,7 +482,7 @@ func (it *ChatItem) completedScript() bool {
 func (p *ChatPane) segmentSum(from, to int) chatSegmentSum {
 	var s chatSegmentSum
 	for k := from; k < to; k++ {
-		if p.items[k].Command {
+		if p.items[k].Command || p.items[k].Nested {
 			s.hideScripts = true
 			break
 		}

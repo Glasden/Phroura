@@ -123,6 +123,7 @@ func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name strin
 			}))
 			return
 		}
+		p.setCards(m.Settings.ChatChanges)
 		p.laidOut()
 		p.settle()
 		loading := p.Phase == ChatLoading || p.More || p.Paging
@@ -416,6 +417,9 @@ func chatRow(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string,
 			case chatEntryStarted:
 				chatStarted(c, t, m, p, name, e.turn)
 				return
+			case chatEntryChanges:
+				chatChangeCard(c, t, m, p, e.turn)
+				return
 			}
 			it := &p.items[e.item]
 			switch it.Kind {
@@ -424,6 +428,9 @@ func chatRow(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string,
 				chatActions(c, t, m, p, it, hover, ui.End)
 			case proto.ChatKindText:
 				chatReply(c, t, m, p, name, it)
+				if e.card {
+					ui.Column(c).Shrink(0).Padding(t.Space(3), 0, 0, 0).Children(func() { chatChangeCard(c, t, m, p, e.turn) })
+				}
 				chatActions(c, t, m, p, it, hover, ui.Start)
 			case proto.ChatKindThinking:
 				chatThinking(c, t, p, it)

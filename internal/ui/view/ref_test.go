@@ -652,11 +652,13 @@ var screens = []screen{
 			m := settingsModel(t, l, now)
 			m.Settings.Group = setChat
 			m.Settings.ChatRing = ChatRingCompact
+			m.Settings.ChatChanges, m.Settings.ChatImages = true, true
 			return m
 		},
 		want: func(tx locales.Messages) []string {
 			return []string{tx.SettingsChat(), tx.SettingsContextRing(), tx.SettingsContextRingWhole(),
-				tx.SettingsContextRingCompactNote(), tx.SettingsContextRingPlugin()}
+				tx.SettingsContextRingCompactNote(), tx.SettingsContextRingPlugin(), tx.SettingsChatCards(),
+				tx.SettingsChatChanges(), tx.SettingsChatImages()}
 		}},
 	// Codex's tab: enabled, its hooks waiting for approval, one of them left
 	// alone by undoing (§11.4).
@@ -741,7 +743,7 @@ func TestReferenceScreens(t *testing.T) {
 // referenceScreens are the screens of docs/screens: those TestReferenceScreens
 // draws, and the window of e2e_test.go shows and lists.
 func referenceScreens() []screen {
-	return slices.Concat(screens, settingsScreens, subagentScreens, chatScreens, gitReference())
+	return slices.Concat(screens, settingsScreens, subagentScreens, chatScreens, chatCardScreens, gitReference())
 }
 
 // runScreens renders screens in every environment, checks the text each

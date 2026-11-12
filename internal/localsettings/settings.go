@@ -48,8 +48,11 @@ type Terminal struct {
 
 // Chat is the Chat view's own parts (DESIGN §11.6). ContextRing is what the
 // context ring's full circle stands for, "model" or "compact" (ADR-0038).
+// ChangeSummary and ReadImages show a turn's changes and the images the agent
+// read (ADR-0039); absent is on.
 type Chat struct {
-	ContextRing Value[string]
+	ContextRing               Value[string]
+	ChangeSummary, ReadImages Value[bool]
 }
 
 // Preview is the right pane's file viewer, images and changes (DESIGN §9.11.3, §9.11.4, §9.11.8).
@@ -274,7 +277,8 @@ func (s *Store) decode() {
 	terminal := obj(s.original["terminal"])
 	s.current.Terminal = Terminal{Cursor: read(terminal, "cursor", oneOf("block", "bar", "underline")), HoverHints: read[bool](terminal, "hoverHints", nil)}
 	chat := obj(s.original["chat"])
-	s.current.Chat = Chat{ContextRing: read(chat, "contextRing", oneOf("model", "compact"))}
+	s.current.Chat = Chat{ContextRing: read(chat, "contextRing", oneOf("model", "compact")),
+		ChangeSummary: read[bool](chat, "changeSummary", nil), ReadImages: read[bool](chat, "readImages", nil)}
 	preview := obj(s.original["preview"])
 	s.current.Preview = Preview{read[bool](preview, "autoBrowse", nil), read[bool](preview, "autoChanges", nil), read[bool](preview, "wrap", nil), read[bool](preview, "autoZoomImage", nil), read[bool](preview, "browseTree", nil), read[bool](preview, "diffTree", nil), read[bool](preview, "browserControl", nil)}
 	s.current.Agents = map[string]Agent{}
@@ -478,6 +482,8 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	putObject(fields, "terminal", terminal)
 	chat := obj(fields["chat"])
 	put(chat, "contextRing", v.Chat.ContextRing)
+	put(chat, "changeSummary", v.Chat.ChangeSummary)
+	put(chat, "readImages", v.Chat.ReadImages)
 	putObject(fields, "chat", chat)
 	preview := obj(fields["preview"])
 	put(preview, "autoBrowse", v.Preview.AutoBrowse)

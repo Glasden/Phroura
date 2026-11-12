@@ -823,6 +823,26 @@ func TestOpenChangesFollowsTheSession(t *testing.T) {
 			t.Fatalf("asked %+v, shows %q", changes, tab.diff.Repo)
 		}
 	})
+	// A file's row of the Chat's changes card (ADR-0039): the file chosen; one outside
+	// the agent's directory by the repository it is in.
+	t.Run("a file of the Chat's card", func(t *testing.T) {
+		f := &diffServe{result: proto.GitChangesResult{Root: "/wt/paging", Branch: "paging", Files: []proto.GitChange{change("src/a.go", false, 1), change("src/b.go", false, 2)}}}
+		a, p, _ := diffFixture(t, f)
+		a.do(view.Action{Kind: view.DoOpenChanges, Dir: "/wt/paging", Path: "/wt/paging/src/b.go"})
+		tab := awaitDiff(t, a, p, "one")
+		if d := tab.diff; d.Chosen < 0 || d.Files[d.Chosen].Path != "src/b.go" {
+			t.Fatalf("chose %d of %+v", d.Chosen, d.Files)
+		}
+	})
+	t.Run("a file outside the Chat's directory", func(t *testing.T) {
+		f := &diffServe{result: proto.GitChangesResult{Root: "/other", Files: []proto.GitChange{change("x.go", false, 1)}}}
+		a, p, _ := diffFixture(t, f)
+		a.do(view.Action{Kind: view.DoOpenChanges, Dir: "/wt/paging", Path: "/other/lib/x.go"})
+		awaitDiff(t, a, p, "one")
+		if changes, _, _ := f.calls(); changes[0].Repo != "/other/lib" {
+			t.Fatalf("asked %+v", changes)
+		}
+	})
 	t.Run("active pane", func(t *testing.T) {
 		f := &diffServe{result: proto.GitChangesResult{Root: "/feat"}}
 		a, p, _ := diffFixture(t, f)

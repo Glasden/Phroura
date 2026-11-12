@@ -853,6 +853,12 @@ func (a *App) do(action view.Action) {
 		a.chatShow(action.Session, action.On)
 	case view.DoChatHistory:
 		a.chatHistory(action.Session)
+	case view.DoChatImage:
+		a.chatImage(action.Session, action.Image)
+	case view.DoChatImageFull:
+		a.chatImageFull(action.Session, action.Image)
+	case view.DoChatImageCopy:
+		a.chatImageCopy(action.Session, action.Image)
 	case view.DoChatAttach, view.DoChatAttachFiles, view.DoChatAttachPaste:
 		a.chatAttach(action)
 	case view.DoChatAttachRemove:

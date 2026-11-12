@@ -30,7 +30,7 @@ func defaultSettings() view.Settings {
 		UIFont: theme.SansFamily, UIFontSize: theme.DefaultUIFontSize,
 		MonoFont: theme.MonoFamily, MonoFontSize: view.DefaultMonoFontSize, LineHeight: view.DefaultLineHeight,
 		Zoom: view.DefaultZoom, TerminalZoom: view.DefaultZoom, ChatZoom: view.DefaultZoom,
-		Agents: view.DefaultAgents(), Quick: view.DefaultQuick(), HoverHints: true,
+		Agents: view.DefaultAgents(), Quick: view.DefaultQuick(), HoverHints: true, ChatChanges: true, ChatImages: true,
 		ConnectLast: true, AutoSplit: view.AutoSplitOff, AutoBrowse: true, AutoChanges: true, BrowseTree: true, DiffTree: true,
 		AutoReconnect: true, MaxRetry: view.DefaultMaxRetry, GiveUp: view.DefaultGiveUp,
 		NotifyWaiting: true, NotifyTurnEnd: true, NotifyRequests: true, NotifyMerge: true, PromptPorts: true,
@@ -90,6 +90,7 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 		{v.Preview.AutoChanges, &s.AutoChanges}, {v.Preview.Wrap, &s.PreviewWrap},
 		{v.Preview.AutoZoomImage, &s.AutoZoomImage}, {v.Preview.BrowserControl, &s.BrowserControl},
 		{v.Preview.BrowseTree, &s.BrowseTree}, {v.Preview.DiffTree, &s.DiffTree},
+		{v.Chat.ChangeSummary, &s.ChatChanges}, {v.Chat.ReadImages, &s.ChatImages},
 	} {
 		if b.saved.Present {
 			*b.dst = b.saved.V
@@ -284,6 +285,7 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 	if s.ChatRing >= 0 && s.ChatRing < len(settingsChatRings) {
 		v.Chat.ContextRing = override(settingsChatRings[s.ChatRing], settingsChatRings[view.ChatRingModel])
 	}
+	v.Chat.ChangeSummary, v.Chat.ReadImages = override(s.ChatChanges, true), override(s.ChatImages, true)
 	for _, a := range s.Agents {
 		info := view.AgentInfoOf(a.Kind)
 		saved := localsettings.Agent{Command: override(a.LaunchCommand(), info.Command)}

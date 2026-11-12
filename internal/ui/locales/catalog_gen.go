@@ -20777,3 +20777,295 @@ func SetupPluginOff() string { return In(i18n.Locale()).SetupPluginOff() }
 func (msgs Messages) SetupPluginOff() string {
 	return Catalog.Format(msgs.locale, "setupPluginOff", nil)
 }
+
+// ChatChangesTitle says "{count, plural, one {Edited # file} other {Edited # files}}"
+// in the language the app shows.
+//
+// Chat: the title of the card at the end of a turn listing the files the
+// agent changed in it (ADR-0039), created ones among them.
+func ChatChangesTitle(count int) string { return In(i18n.Locale()).ChatChangesTitle(count) }
+
+// ChatChangesTitle says "{count, plural, one {Edited # file} other {Edited # files}}"
+// in the language of msgs.
+//
+// Chat: the title of the card at the end of a turn listing the files the
+// agent changed in it (ADR-0039), created ones among them.
+func (msgs Messages) ChatChangesTitle(count int) string {
+	return Catalog.Format(msgs.locale, "chatChangesTitle", map[string]any{"count": count})
+}
+
+// ChatChangesView says "View changes"
+// in the language the app shows.
+//
+// Chat: button on the card of a turn's changes that opens the right pane's
+// changes of the agent's directory.
+func ChatChangesView() string { return In(i18n.Locale()).ChatChangesView() }
+
+// ChatChangesView says "View changes"
+// in the language of msgs.
+//
+// Chat: button on the card of a turn's changes that opens the right pane's
+// changes of the agent's directory.
+func (msgs Messages) ChatChangesView() string {
+	return Catalog.Format(msgs.locale, "chatChangesView", nil)
+}
+
+// ChatChangesViewTip says "Open the changes of the agent's directory in the right pane"
+// in the language the app shows.
+//
+// Chat: tooltip of the View changes button.
+func ChatChangesViewTip() string { return In(i18n.Locale()).ChatChangesViewTip() }
+
+// ChatChangesViewTip says "Open the changes of the agent's directory in the right pane"
+// in the language of msgs.
+//
+// Chat: tooltip of the View changes button.
+func (msgs Messages) ChatChangesViewTip() string {
+	return Catalog.Format(msgs.locale, "chatChangesViewTip", nil)
+}
+
+// ChatChangesFile says "Show the changes to {file} in the right pane"
+// in the language the app shows.
+//
+// Chat: what a file's row in the card of a turn's changes does, for
+// assistive technology and its tooltip. file is a path.
+func ChatChangesFile(file string) string { return In(i18n.Locale()).ChatChangesFile(file) }
+
+// ChatChangesFile says "Show the changes to {file} in the right pane"
+// in the language of msgs.
+//
+// Chat: what a file's row in the card of a turn's changes does, for
+// assistive technology and its tooltip. file is a path.
+func (msgs Messages) ChatChangesFile(file string) string {
+	return Catalog.Format(msgs.locale, "chatChangesFile", map[string]any{"file": file})
+}
+
+// ChatChangesMore says "{count, plural, one {Show # more file} other {Show # more files}}"
+// in the language the app shows.
+//
+// Chat: the row under the first files of the card of a turn's changes that
+// shows the rest.
+func ChatChangesMore(count int) string { return In(i18n.Locale()).ChatChangesMore(count) }
+
+// ChatChangesMore says "{count, plural, one {Show # more file} other {Show # more files}}"
+// in the language of msgs.
+//
+// Chat: the row under the first files of the card of a turn's changes that
+// shows the rest.
+func (msgs Messages) ChatChangesMore(count int) string {
+	return Catalog.Format(msgs.locale, "chatChangesMore", map[string]any{"count": count})
+}
+
+// ChatChangesLess says "Show fewer"
+// in the language the app shows.
+//
+// Chat: the row that folds the card of a turn's changes back to its first
+// files.
+func ChatChangesLess() string { return In(i18n.Locale()).ChatChangesLess() }
+
+// ChatChangesLess says "Show fewer"
+// in the language of msgs.
+//
+// Chat: the row that folds the card of a turn's changes back to its first
+// files.
+func (msgs Messages) ChatChangesLess() string {
+	return Catalog.Format(msgs.locale, "chatChangesLess", nil)
+}
+
+// ChatShotLabel says "Image the agent read"
+// in the language the app shows.
+//
+// Chat: what an image the agent read is called where its path is not known,
+// on its tile and in the full-window view.
+func ChatShotLabel() string { return In(i18n.Locale()).ChatShotLabel() }
+
+// ChatShotLabel says "Image the agent read"
+// in the language of msgs.
+//
+// Chat: what an image the agent read is called where its path is not known,
+// on its tile and in the full-window view.
+func (msgs Messages) ChatShotLabel() string {
+	return Catalog.Format(msgs.locale, "chatShotLabel", nil)
+}
+
+// ChatShotFailed says "Can't show"
+// in the language the app shows.
+//
+// Chat: a tile of an image the agent read that could not be loaded or
+// decoded.
+func ChatShotFailed() string { return In(i18n.Locale()).ChatShotFailed() }
+
+// ChatShotFailed says "Can't show"
+// in the language of msgs.
+//
+// Chat: a tile of an image the agent read that could not be loaded or
+// decoded.
+func (msgs Messages) ChatShotFailed() string {
+	return Catalog.Format(msgs.locale, "chatShotFailed", nil)
+}
+
+// ChatShotMore says "{count, plural, one {# more image} other {# more images}}"
+// in the language the app shows.
+//
+// Chat: the last tile under a segment when it has more images than tiles,
+// for assistive technology; the tile itself shows +count.
+func ChatShotMore(count int) string { return In(i18n.Locale()).ChatShotMore(count) }
+
+// ChatShotMore says "{count, plural, one {# more image} other {# more images}}"
+// in the language of msgs.
+//
+// Chat: the last tile under a segment when it has more images than tiles,
+// for assistive technology; the tile itself shows +count.
+func (msgs Messages) ChatShotMore(count int) string {
+	return Catalog.Format(msgs.locale, "chatShotMore", map[string]any{"count": count})
+}
+
+// ChatZoomCount says "{index} / {total}"
+// in the language the app shows.
+//
+// Chat's full-window image view: which of the segment's images shows.
+// Numbers only.
+func ChatZoomCount(index string, total string) string {
+	return In(i18n.Locale()).ChatZoomCount(index, total)
+}
+
+// ChatZoomCount says "{index} / {total}"
+// in the language of msgs.
+//
+// Chat's full-window image view: which of the segment's images shows.
+// Numbers only.
+func (msgs Messages) ChatZoomCount(index string, total string) string {
+	return Catalog.Format(msgs.locale, "chatZoomCount", map[string]any{"index": index, "total": total})
+}
+
+// ChatZoomPrevious says "Previous image"
+// in the language the app shows.
+//
+// Chat's full-window image view: button to the segment's previous image.
+func ChatZoomPrevious() string { return In(i18n.Locale()).ChatZoomPrevious() }
+
+// ChatZoomPrevious says "Previous image"
+// in the language of msgs.
+//
+// Chat's full-window image view: button to the segment's previous image.
+func (msgs Messages) ChatZoomPrevious() string {
+	return Catalog.Format(msgs.locale, "chatZoomPrevious", nil)
+}
+
+// ChatZoomNext says "Next image"
+// in the language the app shows.
+//
+// Chat's full-window image view: button to the segment's next image.
+func ChatZoomNext() string { return In(i18n.Locale()).ChatZoomNext() }
+
+// ChatZoomNext says "Next image"
+// in the language of msgs.
+//
+// Chat's full-window image view: button to the segment's next image.
+func (msgs Messages) ChatZoomNext() string {
+	return Catalog.Format(msgs.locale, "chatZoomNext", nil)
+}
+
+// ChatZoomHint says "← → switch · Ctrl+C copy · Esc close"
+// in the language the app shows.
+//
+// Chat's full-window image view: the keys it takes, at the bottom right.
+func ChatZoomHint() string { return In(i18n.Locale()).ChatZoomHint() }
+
+// ChatZoomHint says "← → switch · Ctrl+C copy · Esc close"
+// in the language of msgs.
+//
+// Chat's full-window image view: the keys it takes, at the bottom right.
+func (msgs Messages) ChatZoomHint() string {
+	return Catalog.Format(msgs.locale, "chatZoomHint", nil)
+}
+
+// ChatZoomLoading says "Loading the image…"
+// in the language the app shows.
+//
+// Chat's full-window image view while the image comes from the server.
+func ChatZoomLoading() string { return In(i18n.Locale()).ChatZoomLoading() }
+
+// ChatZoomLoading says "Loading the image…"
+// in the language of msgs.
+//
+// Chat's full-window image view while the image comes from the server.
+func (msgs Messages) ChatZoomLoading() string {
+	return Catalog.Format(msgs.locale, "chatZoomLoading", nil)
+}
+
+// SettingsChatCards says "In the conversation"
+// in the language the app shows.
+//
+// Settings, Chat: the title of the section with the switches for the cards
+// in the conversation (ADR-0039).
+func SettingsChatCards() string { return In(i18n.Locale()).SettingsChatCards() }
+
+// SettingsChatCards says "In the conversation"
+// in the language of msgs.
+//
+// Settings, Chat: the title of the section with the switches for the cards
+// in the conversation (ADR-0039).
+func (msgs Messages) SettingsChatCards() string {
+	return Catalog.Format(msgs.locale, "settingsChatCards", nil)
+}
+
+// SettingsChatChanges says "Show a summary of changes as a turn ends"
+// in the language the app shows.
+//
+// Settings, Chat: switch for the card at the end of a turn listing the
+// files the agent changed.
+func SettingsChatChanges() string { return In(i18n.Locale()).SettingsChatChanges() }
+
+// SettingsChatChanges says "Show a summary of changes as a turn ends"
+// in the language of msgs.
+//
+// Settings, Chat: switch for the card at the end of a turn listing the
+// files the agent changed.
+func (msgs Messages) SettingsChatChanges() string {
+	return Catalog.Format(msgs.locale, "settingsChatChanges", nil)
+}
+
+// SettingsChatChangesNote says "Lists the files the agent changed in the turn, with the lines added and removed, under its reply. The numbers come fr…"
+// in the language the app shows.
+//
+// Settings, Chat: note under the change summary switch.
+func SettingsChatChangesNote() string { return In(i18n.Locale()).SettingsChatChangesNote() }
+
+// SettingsChatChangesNote says "Lists the files the agent changed in the turn, with the lines added and removed, under its reply. The numbers come fr…"
+// in the language of msgs.
+//
+// Settings, Chat: note under the change summary switch.
+func (msgs Messages) SettingsChatChangesNote() string {
+	return Catalog.Format(msgs.locale, "settingsChatChangesNote", nil)
+}
+
+// SettingsChatImages says "Show images the agent reads"
+// in the language the app shows.
+//
+// Settings, Chat: switch for the tiles of the images the agent read, under
+// their segments.
+func SettingsChatImages() string { return In(i18n.Locale()).SettingsChatImages() }
+
+// SettingsChatImages says "Show images the agent reads"
+// in the language of msgs.
+//
+// Settings, Chat: switch for the tiles of the images the agent read, under
+// their segments.
+func (msgs Messages) SettingsChatImages() string {
+	return Catalog.Format(msgs.locale, "settingsChatImages", nil)
+}
+
+// SettingsChatImagesNote says "Under the line of the work that read them; click one to see it filling the window. Each is the image the agent got, t…"
+// in the language the app shows.
+//
+// Settings, Chat: note under the images switch.
+func SettingsChatImagesNote() string { return In(i18n.Locale()).SettingsChatImagesNote() }
+
+// SettingsChatImagesNote says "Under the line of the work that read them; click one to see it filling the window. Each is the image the agent got, t…"
+// in the language of msgs.
+//
+// Settings, Chat: note under the images switch.
+func (msgs Messages) SettingsChatImagesNote() string {
+	return Catalog.Format(msgs.locale, "settingsChatImagesNote", nil)
+}

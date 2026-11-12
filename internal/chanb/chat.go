@@ -52,6 +52,19 @@ func (s *ChatCalls) Models(ctx context.Context, p proto.ChatModelsParams) (proto
 	return result, err
 }
 
+// Image reads a piece of an image a tool's result in a stream carries (§6.17). A
+// piece serve may not send fails as invalid.
+func (s *ChatCalls) Image(ctx context.Context, p proto.ChatImageParams) (proto.ChatImageResult, error) {
+	var result proto.ChatImageResult
+	if err := call(ctx, s.conn, proto.MethodChatImage, p, &result); err != nil {
+		return result, err
+	}
+	if !result.Valid() || result.From != p.From {
+		return proto.ChatImageResult{}, proto.Errorf(proto.CodeInvalidParams, "invalid chat image result")
+	}
+	return result, nil
+}
+
 func (c *Client) chatRows(raw json.RawMessage) {
 	var p proto.ChatRowsParams
 	err := json.Unmarshal(raw, &p)

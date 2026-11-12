@@ -265,6 +265,8 @@ type Model struct {
 	Drawer   Drawer
 	// zoom is the full-window image view (§9.11.4).
 	zoom imageZoomState
+	// chatZoom is the full-window view of a Chat's images (ADR-0039).
+	chatZoom chatZoomState
 	// graph is the full-window history (§9.8).
 	graph historyZoomState
 
@@ -1427,6 +1429,9 @@ type Settings struct {
 	// ChatRing is what the Chat's context ring's full circle stands for,
 	// ChatRingModel or ChatRingCompact (ADR-0038).
 	ChatRing int
+	// ChatChanges shows a card of a turn's changes as it ends, ChatImages the
+	// images the agent read under their segments (ADR-0039).
+	ChatChanges, ChatImages bool
 	// UIFonts and MonoFonts are the fonts the pickers offer.
 	UIFonts, MonoFonts []widget.FontChoice
 	// Quick is the ordered project-row shortcut area (§9.13), at most MaxQuick entries.
@@ -1755,6 +1760,9 @@ type Action struct {
 	Hunk    *GitHunkRef
 	// Item is an attachment's ID in Session's Chat, for DoChatAttachRemove.
 	Item int
+	// Image is an image of Session's Chat, for DoChatImage and the others; by a
+	// pointer, as Action stays comparable.
+	Image *ChatImageKey
 	// Index is the place among the pinned projects, for DoPlaceProject.
 	Index int
 }
@@ -2003,6 +2011,13 @@ const (
 	DoChatCopy
 	// DoChatLink opens Path, a link in a reply in Session's Chat, once it is parsed.
 	DoChatLink
+	// DoChatImage takes Image, an image a tool's result in Session's Chat carries,
+	// from the server into ChatPane.Images, made small for its tile (ADR-0039).
+	// DoChatImageFull decodes it whole, for the full-window view, and lets go of the
+	// others' whole images; DoChatImageCopy puts it on the clipboard.
+	DoChatImage
+	DoChatImageFull
+	DoChatImageCopy
 	// DoChatSend sends Name, what the user wrote in Session's Chat, to its agent, if
 	// nothing stands in the way (ADR-0023); otherwise it stays in the box.
 	DoChatSend

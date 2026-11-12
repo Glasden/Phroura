@@ -55,6 +55,9 @@ type chatServe struct {
 	ready   func(proto.ChatReadyParams) (proto.ChatReadyResult, error)
 	readies []proto.ChatReadyParams
 	models  func(proto.ChatModelsParams) (proto.ChatModelsResult, error)
+	// image answers chat.image, not_found without it; images are the pieces asked for.
+	image  func(proto.ChatImageParams) (proto.ChatImageResult, error)
+	images []proto.ChatImageParams
 	// sessions is what tmux.subscribe answers with.
 	sessions []proto.TmuxSession
 }
@@ -174,6 +177,19 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 			if answer != nil {
 				return answer(p)
 			}
+		case proto.MethodChatImage:
+			var p proto.ChatImageParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.images = append(f.images, p)
+			answer := f.image
+			f.mu.Unlock()
+			if answer == nil {
+				return nil, proto.Errorf(proto.CodeNotFound, "chat image does not exist")
+			}
+			return answer(p)
 		}
 		return nil, proto.Errorf(proto.CodeMethodNotFound, "unsupported")
 	}})

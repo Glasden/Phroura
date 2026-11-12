@@ -219,7 +219,16 @@ func (a *App) changesAction(act view.Action) {
 		if act.Dir != "" && serverPath(act.Dir) {
 			dir = path.Clean(act.Dir)
 		}
-		tab, err := a.openDiff(a.m.Shown, dir, "")
+		// A file of the Chat's changes card shows chosen (ADR-0039). One outside where
+		// the agent works can be in a repository of its own.
+		target := ""
+		if act.Path != "" && serverPath(act.Path) {
+			target = path.Clean(act.Path)
+			if target != dir && !strings.HasPrefix(target, strings.TrimSuffix(dir, "/")+"/") {
+				dir = path.Dir(target)
+			}
+		}
+		tab, err := a.openDiff(a.m.Shown, dir, target)
 		if err == nil && !tab.listed {
 			tab.fallback, tab.plain = group, true
 		}

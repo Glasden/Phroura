@@ -97,6 +97,8 @@ func chatModel(t testing.TB, l lang, now time.Time) *Model {
 		Compaction: ChatCompaction{Known: true, Window: 1000000, CompactWindow: 400000, AutoCompact: true, Threshold: 367000}}
 	p.Reset(chatFixtureRows(l, now))
 	m.Chats = map[string]*ChatPane{m.Shown: p}
+	// The cards of ADR-0039, on as the app's defaults have them.
+	m.Settings.ChatChanges, m.Settings.ChatImages = true, true
 	return m
 }
 

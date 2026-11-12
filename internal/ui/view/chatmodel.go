@@ -145,6 +145,42 @@ type ChatCompaction struct {
 	Threshold     int
 }
 
+// ChatImageKey is an image a tool's result in a Chat carries (ADR-0039): the
+// result's row, by its offset and toolId, and which of its images, from 0
+// (protocol §6.17).
+type ChatImageKey struct {
+	Offset int64
+	ToolID string
+	N      int
+}
+
+// ChatImageState is how far the app got with an image of a Chat.
+type ChatImageState int
+
+const (
+	// ChatImageLoading: on its way from the server, or being decoded.
+	ChatImageLoading ChatImageState = iota
+	// ChatImageReady: Thumb shows it.
+	ChatImageReady
+	// ChatImageFailed: the server had no image there, it was too large, or it
+	// didn't decode. It isn't asked for again while the Chat holds it.
+	ChatImageFailed
+)
+
+// ChatImage is an image of a Chat as the app has it, in memory only (AGENTS.md
+// invariant 3). The app fills it; the view shows it.
+type ChatImage struct {
+	State ChatImageState
+	// Thumb is the image made small for its tile. Full is all of it, decoded for
+	// the full-window view while that shows it, nil otherwise.
+	Thumb, Full *ui.Bitmap
+	// Width and Height are the image's own, in pixels; Format is its kind, as
+	// "png"; Size how many bytes it is.
+	Width, Height int
+	Format        string
+	Size          int64
+}
+
 // ChatAttachMost is the most files one message carries (ADR-0025).
 const ChatAttachMost = 20
 
@@ -219,6 +255,10 @@ type ChatPane struct {
 	ModelsLoading bool
 	// Prompt is the agent's prompt on the screen, while the session waits.
 	Prompt ChatPrompt
+	// Images are the images of tools' results the app took for the list's tiles
+	// (ADR-0039), by their keys; a key not in it is one the view asks for as its
+	// tile shows.
+	Images map[ChatImageKey]*ChatImage
 	// Draft is what the user is writing to the agent. The view edits it; the app
 	// empties it as the text goes to the terminal, and only then.
 	Draft string
@@ -280,6 +320,11 @@ type ChatPane struct {
 	replies map[ChatKey]*chatReplyView
 	// open holds the items of the work the user opened, by their keys.
 	open map[ChatKey]bool
+	// cards says that a turn that changed files ends in a card of its changes
+	// (ADR-0039), as the settings say: the list lays it out. more holds the turns
+	// whose card the user opened to all its files, by their work's keys.
+	cards bool
+	more  map[ChatKey]bool
 	// work holds what the user chose of a turn's work, open or not, by its key: a
 	// turn not in it is open while it runs and folded once it ends. segs holds the
 	// segments the user opened, by their first item's key. touched holds the turns
@@ -401,6 +446,7 @@ func (p *ChatPane) Clear() {
 	p.Reset(nil)
 	p.open, p.copied, p.copiedPart, p.copiedAt = nil, ChatKey{}, 0, time.Time{}
 	p.work, p.segs, p.touched, p.segScroll, p.live, p.liveOn = nil, nil, nil, nil, ChatKey{}, false
+	p.more, p.Images = nil, nil
 	p.unlift()
 }
 

@@ -33,6 +33,9 @@ type chatDisclosure struct {
 	// rule draws a hairline under the line, over what it holds: a turn's line, which
 	// stands between the message and the reply.
 	rule bool
+	// under builds what stays under the line, open or not, over what it holds: the
+	// images a segment's calls read (ADR-0039). nil for nothing.
+	under func()
 }
 
 // chatDisclose builds a fold: a line that opens and closes it on a click or Enter,
@@ -66,6 +69,9 @@ func chatDisclose(c *ui.Context, t *theme.Tokens, d chatDisclosure) (toggled boo
 		h.Children(func() { d.head(p, near) })
 		if d.rule {
 			ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
+		}
+		if d.under != nil {
+			d.under()
 		}
 		if !open && p == 0 {
 			return
@@ -188,11 +194,21 @@ func chatWork(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string
 	running := tr.state == chatTurnRunning
 	moving := running && m.chatRuns(name)
 	line := chatTurnLine(c, tx, p, tr, moving)
+	open := p.workOpen(tr)
+	// Folded, the work keeps the images it read in sight, all of them under its line
+	// (ADR-0039); open, each segment's are under the segment's.
+	var under func()
+	if m.Settings.ChatImages && !open {
+		if refs := p.segmentImages(tr.from, tr.tail); len(refs) > 0 {
+			under = func() { chatShots(c, t, m, p, name, refs, 0) }
+		}
+	}
 	ui.Column(c).Children(func() {
 		if chatDisclose(c, t, chatDisclosure{
 			label: line,
-			open:  p.workOpen(tr),
+			open:  open,
 			rule:  true,
+			under: under,
 			head: func(progress float32, near bool) {
 				if moving {
 					widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)
@@ -210,7 +226,7 @@ func chatWork(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string
 				p.work = map[ChatKey]bool{}
 			}
 			key := tr.key(p.items)
-			p.work[key] = !p.workOpen(tr)
+			p.work[key] = !open
 			p.chatToggle(c, t, ti)
 		}
 	})
@@ -303,7 +319,7 @@ func chatWorkParts(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name s
 			switch {
 			case part.segment:
 				live := moving && i == len(parts)-1
-				chatSegment(c, t, m, p, ti, part, live)
+				chatSegment(c, t, m, p, name, ti, part, live)
 			case it.Kind == proto.ChatKindText:
 				ui.Column(c).Padding(t.Space(1), 0).Children(func() { chatReply(c, t, m, p, name, it) })
 			default:
@@ -315,7 +331,7 @@ func chatWorkParts(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name s
 
 // chatSegment builds a segment's fold: a line counting what it did, or while it is
 // what the agent does, saying that; open, a line for each thought and call.
-func chatSegment(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, ti int, part chatWorkPart, live bool) {
+func chatSegment(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, ti int, part chatWorkPart, live bool) {
 	tx := locales.In(c.Locale())
 	key := p.items[part.from].Key()
 	sum := p.segmentSum(part.from, part.to)
@@ -331,10 +347,17 @@ func chatSegment(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, ti int, 
 			label += " · " + about
 		}
 	}
+	var under func()
+	if m.Settings.ChatImages {
+		if refs := p.segmentImages(part.from, part.to); len(refs) > 0 {
+			under = func() { chatShots(c, t, m, p, name, refs, t.Chat.Indent) }
+		}
+	}
 	if chatDisclose(c, t, chatDisclosure{
 		label:  label,
 		open:   p.segs[key],
 		indent: t.Chat.Indent,
+		under:  under,
 		head: func(progress float32, near bool) {
 			if live && !near && progress == 0 {
 				widget.Spinner(c, t.Icon.Small, t.Color.TextMuted, time.Time{}, false)

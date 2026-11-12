@@ -39,6 +39,15 @@ type Chat struct {
 	Added, Removed, AddedText, RemovedText ui.Color
 	// DiffLines is the most lines of a change's difference that its item shows.
 	DiffLines int
+	// Shot is how tall a tile of an image the agent read is, under its segment's
+	// line (ADR-0039), and ShotMost how many tiles show before the last says how
+	// many more there are.
+	Shot     float32
+	ShotMost int
+	// ChangeFiles is how many files a turn's card of changes lists before the rest
+	// fold away (ADR-0039), and ChangeMark how big the square of its mark is.
+	ChangeFiles int
+	ChangeMark  float32
 	// Mark is how big the agent's mark is over the box of a Chat with nothing in it
 	// yet, MarkGap the room under it, and MarkColor its silhouette's color. The
 	// agent's name stands to its right in MarkName, MarkNameColor, MarkNameGap from it.
@@ -73,6 +82,10 @@ func chat(t *Tokens) Chat {
 		Added: colorx.WithAlpha(t.Terminal.Colors.Green, .14), Removed: colorx.WithAlpha(t.Terminal.Colors.Red, .14),
 		AddedText: t.Terminal.Colors.Green, RemovedText: t.Terminal.Colors.Red,
 		DiffLines: 200,
+		// Tall enough to tell one screenshot from another, low enough that a few
+		// don't push the reply away; six fill the column's width.
+		Shot: t.Space(24), ShotMost: 6,
+		ChangeFiles: 3, ChangeMark: t.Space(8),
 		// Muted as the room around it: it says whose Chat it is, nothing waits on it.
 		// Shape and name in one color read as one mark; the name half as tall as it.
 		Mark: t.Space(16), MarkGap: t.Space(6), MarkNameGap: t.Space(4),

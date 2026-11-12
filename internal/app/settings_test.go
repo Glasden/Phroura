@@ -241,6 +241,23 @@ func TestChatRingSetting(t *testing.T) {
 	}
 }
 
+// TestChatCardSettings: the Chat's cards (ADR-0039) are on by default, which isn't
+// saved; off is, and comes back off.
+func TestChatCardSettings(t *testing.T) {
+	if d := defaultSettings(); !d.ChatChanges || !d.ChatImages {
+		t.Fatal("cards off by default")
+	}
+	s := defaultSettings()
+	s.ChatChanges, s.ChatImages = false, false
+	saved := settingsProjection(s).Chat
+	if saved.ChangeSummary != localsettings.Of(false) || saved.ReadImages != localsettings.Of(false) {
+		t.Fatalf("saved %+v", saved)
+	}
+	if back := settingsFromDisk(localsettings.Snapshot{Chat: saved}); back.ChatChanges || back.ChatImages {
+		t.Fatal("came back on")
+	}
+}
+
 func TestTerminalSettingsDefaultsMappingAndInvalidCursor(t *testing.T) {
 	defaults := defaultSettings()
 	if defaults.Cursor != 0 || !defaults.HoverHints {

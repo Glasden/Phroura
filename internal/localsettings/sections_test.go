@@ -15,7 +15,7 @@ const sectionsJSON = `{
 	"ports":{"prompt":false,"ignored":[3000,80],"muted":[5173]},
 	"shortcuts":{"toggleLeft":"Ctrl+Shift+B","Future2":"Alt+F"},
 	"preview":{"autoBrowse":false,"autoChanges":false,"wrap":true,"autoZoomImage":true,"browseTree":false,"diffTree":false},
-	"chat":{"contextRing":"compact"},
+	"chat":{"contextRing":"compact","changeSummary":false,"readImages":true},
  "subagents":{"enabled":false,"visibility":{"claude":[],"codex":["claude/default"]},"hideFooter":{"codex":true},"systemPrompt":"common","maxRunning":4,"autoClose":"15m"}
 }`
 
@@ -28,7 +28,7 @@ func sectionOverrides() Snapshot {
 		Ports:         Ports{Prompt: Of(false), Ignored: []int{3000, 80}, Muted: []int{5173}},
 		Shortcuts:     map[string]Value[string]{"toggleLeft": Of("Ctrl+Shift+B"), "Future2": Of("Alt+F")},
 		Preview:       Preview{AutoBrowse: Of(false), AutoChanges: Of(false), Wrap: Of(true), AutoZoomImage: Of(true), BrowseTree: Of(false), DiffTree: Of(false)},
-		Chat:          Chat{ContextRing: Of("compact")},
+		Chat:          Chat{ContextRing: Of("compact"), ChangeSummary: Of(false), ReadImages: Of(true)},
 	}
 }
 
