@@ -1,6 +1,6 @@
 # ADR-0034：agent 自己记的状态是第二个状态来源，Chat 按它决定发送、嵌入和探测
 
-状态：已采纳（2026-11-11；Linux 上对真实的 Claude Code 2.1.322 逐页实测，Windows 真机还没跑，见 `docs/PROGRESS.md`）
+状态：已采纳（2026-11-11；Linux 上对真实的 Claude Code 2.1.322 逐页实测，Windows 真机 2026-11-11 跑过第 4、5 级；没做的见 `docs/PROGRESS.md` 的"Chat 发送的缺口"）
 
 ## 背景
 
