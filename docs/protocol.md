@@ -75,6 +75,7 @@ Windows 本机：Phroura 终端                          服务器
     token                           0600  通道 A 的认证 token，每次连接重新生成
     statusline/<sessionId>          0600  `phroura statusline` 上次报出的值（§7.5），7 天后清理
     context/<sessionId>             0600  `phroura context` 上次报出的值（§7.5），7 天后清理
+    usage/claude-<摘要>             0600  `phroura statusline` 写下的 Claude 额度用量（§7.5，ADR-0043），7 天后清理
   uploads/<YYYYMMDD>/                     粘贴上传、file.pick 的默认落点，7 天后清理
   shots/                                  preview.screenshot 的默认落点，7 天后清理
   spawn/<id>/                       0700  子 agent 的结果目录（§6.12），结束 24 小时后清理
@@ -973,6 +974,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `chat.image` | 取 Chat 里一条工具结果或用户消息带的图片，分块（§6.17，ADR-0039、0041） | — |
 | `chat.turnChanges` | 列一个回合改过的文件从回合开始前到现在的增删行数（§6.18，ADR-0040） | — |
 | `chat.turnFile` | 取一个回合改过的一个文件在回合开始前和现在的内容（§6.18，ADR-0040） | — |
+| `usage.read` | 读各 agent 账号的额度用量，给状态条显示（§6.19，ADR-0043） | — |
 
 ### 6.4 `ports.subscribe`
 
@@ -1529,7 +1531,7 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 - 删除已过期的 secret；
 - 删除对应 tmux 会话已不存在的 scope（`global` 除外）。只在 tmux 列出了会话、或明确报告没有 tmux 服务器时删；tmux 不可用、超时、权限错误时一律保留；
 - 删除 `uploads/`、`shots/` 中 mtime 超过 7 天的普通文件，以及 mtime 超过 7 天的空目录；不跟随符号链接；
-- 删除 `run/statusline/`、`run/context/` 中 mtime 超过 7 天的普通文件，不跟随符号链接，不删目录本身；
+- 删除 `run/statusline/`、`run/context/`、`run/usage/` 中 mtime 超过 7 天的普通文件，不跟随符号链接，不删目录本身；
 - 只在 `hello` 后这一次：`claude-plugin/` 存在时把插件文件更新成内嵌的版本，规则同 §7.6 插件目标的写入，所以插件的模块总是和 helper 同一个版本。不存在时不建：插件是用户在 setup 里启用的；
 - 滚动 `logs/serve.log`：每行是 `<RFC 3339 时间> <helper 自己的定长消息>`，不含参数、路径和服务器上其它程序的输出；超过 5 MiB 时改名为 `serve.log.1`，覆盖旧的；
 - 删除 `spawn/` 下已结束、会话也不在了（按 §6.12 的身份比较）超过 24 小时的目录。还开着的会话不删，用户可能留着窗格回看，它的 `join`、`close` 还要用。结束时间取 `exit.json` 的 `at`，没有就取目录里最新文件的 mtime：目录本身的 mtime 不随文件追加变化。tmux 不可用或 `socket` 不同时判断不了，按还开着算，有 `exit.json` 且超过 7 天才删。总量超过 64 MiB 时从最旧的已结束目录删起，先删会话不在了的。没有 `meta.json` 且超过 1 小时的目录是建到一半的，也删掉。
@@ -2026,6 +2028,41 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 - `chat.turnFile` 的 `unknown` 只在为真时出现，这时 `old` 为 `null`，`new` 照常给。
 - serve 每次重新读记录行和文件，不缓存。文件内容和记录的其它内容一样不进日志、不写磁盘、不进错误信息（不变量 3）。
 
+### 6.19 `usage.read`
+
+（ADR-0043）终端读各 agent 账号的额度用量，显示在状态条上（DESIGN §9.21）。账号按配置目录区分，数据只取现成的：Claude 的来自 `phroura statusline` 写下的文件（§7.5），Codex 的来自记录。不读凭据，不调用量接口。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// usage.read params
+{"records": ["/home/u/.codex/sessions/2026/11/12/rollout-2026-11-12T09-00-00-0199.jsonl"]}
+// usage.read result
+{"usage": [
+  {"agent": "claude", "home": "/home/u/.claude", "at": "2026-11-12T05:48:24Z",
+   "limits": [{"window": 300, "used": 1, "resetsAt": "2026-11-12T10:30:00Z"}, {"window": 10080, "used": 41, "resetsAt": "2026-11-16T19:00:00Z"}]},
+  {"agent": "codex", "home": "/home/u/.codex", "at": "2026-11-12T05:40:02Z",
+   "limits": [{"window": 10080, "used": 12.5, "resetsAt": "2026-11-16T08:20:00Z"}]}
+]}
+```
+
+**参数。** `records` 可选，是 Codex 的记录路径，最多 16 条。它们来自 hook 和 `sessions.list`，按不可信处理。每条是干净的绝对路径，1–4096 字节，合法 UTF-8，不含 NUL 和控制字符，彼此不重复，否则回 `invalid_params`。不符合 Codex 的活跃记录目录布局（§6.13）的、打不开的（规则同 `chat.subscribe`：不跟随最后一段的符号链接、不在 FIFO 上阻塞、必须是当前用户拥有的常规文件）、读不出用量的，跳过，不报错。
+
+**Codex 的读法。**
+
+- 读记录的最后 1 MiB，文件更小就读全部；不是从文件开头读起时丢掉第一段不完整的行。从后往前找第一行满足下面各条的：顶层 `type` 为 `event_msg`，`payload.type` 为 `token_count`，`payload.rate_limits` 是对象，它的 `limit_id` 为 `"codex"`、`null` 或者没有，并且能取出至少一个窗口。不是 JSON 的行跳过。
+- 窗口取自 `rate_limits.primary`、`rate_limits.secondary`，`null` 或不是对象的跳过：`window_minutes` 作为 `window`，`used_percent` 作为 `used`，`resets_at`（Unix 秒）作为 `resetsAt`。格式见下面的结果，三项有一项不合格这个窗口就不要。两个窗口的 `window` 相同时只留 `primary`。不按位置认窗口：Pro 套餐只有 `primary`，是 7 天的。
+- `at` 取这一行顶层的 `timestamp`（RFC 3339），不合格就取文件的 mtime。
+- `home` 是记录路径推出的配置目录（§6.7 的 `TranscriptRoot`）。同一个配置目录的几条记录只留 `at` 最新的那份。
+
+**Claude 的读法。** 读 `run/usage/` 下名字是 `claude-` 加 16 个小写十六进制字符的文件，最多 64 个，每个最多 4 KiB，其余的名字不看。目录或文件是符号链接、不是当前用户拥有的、权限不是 0700 和 0600 的不读，目录不存在就是没有。内容是一个 JSON 对象 `{"home": …, "at": …, "limits": […]}`，字段同下面的结果。不合格的、文件名和 `home` 的摘要（§7.5）对不上的，整个文件跳过。
+
+**结果。**
+
+- `usage` 里每种 agent 的每个配置目录最多一项，最多 32 项，先 Claude 后 Codex，同种的按 `home` 排序。一个也没有时是空数组。
+- `agent` 是 `claude` 或 `codex`。`home` 是配置目录：干净的绝对路径，1–4096 字节，合法 UTF-8，不含控制字符，终端按不可信文本显示。`at` 是这份数据的时间，RFC 3339，UTC，精确到秒。
+- `limits` 有 1–4 项，按 `window` 从小到大排，`window` 不重复。`window` 是窗口的长度，单位分钟，1–525600 的整数。`used` 是已用的百分比，0–100 的数：读到的大于 100 时写成 100，负数、不是数的窗口不要。`resetsAt` 是窗口重置的时刻，RFC 3339，UTC，精确到秒，由正整数的 Unix 秒换算而来。它可能已经过去：serve 照样返回，终端按已重置显示。
+- 终端只丢掉不合格的项，其余照用。所有的数都是不可信的，只用来显示，不影响任何权限。
+- 不把路径和记录内容写进日志和错误信息。
+
 ---
 
 ## 7. CLI 规范
@@ -2051,7 +2088,7 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 | `phroura notify <内容>... [--title T] [--level L]`（多个参数用空格连起来） | `notify` | ✓ |
 | `phroura status <state> [--message M]` | `session.status` | ✓ |
 | `phroura hook claude\|codex\|pi` | `session.status` | ✓（不在线也退出码 0） |
-| `phroura statusline` | `agent.model`（§7.5） | ✓（不在线也退出码 0） |
+| `phroura statusline` | `agent.model`，写 `run/usage/`（§7.5） | ✓（不在线也退出码 0） |
 | `phroura context` | `agent.context`（§7.5） | ✓（不在线也退出码 0） |
 | `phroura spawn <kind> [--preset P] [--cwd D] [--name N] [--resume ID] (--prompt T \| --prompt-file F \| -) [--wait S] [--join [--timeout S]]` | `agent.spawn` | ✓ |
 | `phroura spawn --batch <文件\|-> [--wait S]` | `agent.spawn` | ✓ |
@@ -2172,12 +2209,13 @@ $ phroura secret run OPENAI_API_KEY -- npm test
 - 终端不在线（socket 不存在、连不上）是常态，不记日志；其他失败在 `hook.log` 写一行定长消息加错误码，不写 hook 输入的任何内容、token 和 `message`。`hook.log` 超过 1 MiB 时改名为 `hook.log.1` 再写，打开方式同 `serve.log`（§6.11）。
 - `message` 截到 200 字符。映射不出 state 的事件什么都不发。
 
-**`phroura statusline`**（ADR-0037）：经 setup 包装后，由 Claude Code 的 `statusLine` 命令调用（§7.6 的状态栏目标），在管道里把状态栏的输入原样交给后面的原命令，顺便把模型设置报给终端。和 hook 一样不写进给 agent 的说明。
+**`phroura statusline`**（ADR-0037）：经 setup 包装后，由 Claude Code 的 `statusLine` 命令调用（§7.6 的状态栏目标），在管道里把状态栏的输入原样交给后面的原命令，顺便把模型设置报给终端、把额度用量记在服务器上（ADR-0043）。和 hook 一样不写进给 agent 的说明。
 
 - **透传**：stdin 边读边原样写到 stdout，不改、不丢、不加任何字节，读到 EOF 后关闭 stdout。不限字节数，只把前 64 KiB 留作解析。stdout 写失败（下游先退出了）时继续读完 stdin 并丢弃。透传不设时限：它就是用户的状态栏管道。
-- **硬性要求**：无论成功失败都以退出码 0 退出（包装里的 `|| cat` 只为 helper 不存在或不能执行而设）；stderr 不输出任何内容；错误只写 `logs/hook.log`，规则同 hook。关闭 stdout 之后的部分（连接、hello、`agent.model`）最多 500 毫秒，超时放弃。
+- **硬性要求**：无论成功失败都以退出码 0 退出（包装里的 `|| cat` 只为 helper 不存在或不能执行而设）；stderr 不输出任何内容；错误只写 `logs/hook.log`，规则同 hook。关闭 stdout 之后的部分（写用量、连接、hello、`agent.model`）共用 500 毫秒，超时放弃。
 - **解析**：留下的内容不是一个完整的 JSON 对象就什么都不报。取 `session_id`（`proto.ValidAgentSessionID`）、`transcript_path`（绝对路径）、`model.id`、`model.display_name`（作为 `name`）、`effort.level`（作为 `effort`）、`context_window.context_window_size`（作为 `window`，ADR-0038）。字段各自独立，不合格的当作没给，格式和 Claude 的级别同 §6.13"模型设置的格式"、"Claude 的模型设置来源"。`session_id` 或 `transcript_path` 不合格、或者模型设置一个字段都没有，就不报。`kind` 固定为 `claude`。
 - **去重**：`~/.phroura/run/statusline/<session_id>` 记着上次成功报出的值，一行 JSON：`{"conn": "<token 文件的 inode>-<mtime 的纳秒数>", "transcriptPath": "…", "model": {…}}`。`conn`、`transcriptPath`、`model` 都和这次相同就不连接终端。token 文件每次连接重新生成，终端重连后因此会再报一次。token 文件不存在（终端不在线）时不连接、不写。只在 `agent.model` 成功返回后写，同目录临时文件再 rename，文件 0600；目录不存在时建成 0700，属主和权限不对、或是符号链接时不读不写。不记 token 的内容或由它算出的任何值（不变量 3）：`transcriptPath` 或模型设置的哪个字段含有 token（不分大小写）时照样报告（终端会清掉），但不写缓存。
+- **用量**（ADR-0043）：另取 `rate_limits.five_hour`（`window` 为 300）和 `rate_limits.seven_day`（`window` 为 10080），各取 `used_percentage` 作为 `used`、`resets_at`（Unix 秒）作为 `resetsAt`，格式和换算同 §6.19 的结果；不合格的窗口不要，`rate_limits` 别的键不看。`home` 是 `transcript_path` 推出的配置目录（§6.7 的 `TranscriptRoot`），推不出就不写。至少有一个窗口时写 `~/.phroura/run/usage/claude-<摘要>`，摘要是 `home` 的 UTF-8 字节的 SHA-256 的前 16 个小写十六进制字符；内容是一行 JSON `{"home": "…", "at": "<现在，RFC 3339，UTC，精确到秒>", "limits": [...]}`。已有的文件 `home` 和 `limits` 都和这次相同、`at` 离现在不到 60 秒时不写：状态栏几秒刷新一次，不能每次都写，60 秒重写一次让 `at` 说明这个数还有人确认过。和终端在不在线无关，不连接终端，先于报告模型设置去做。写法、权限和属主的规则同上面的去重缓存。一个窗口都没有时不写，已有的文件也不删。
 
 **`phroura context`**（ADR-0038）：由 Phroura 插件的模块（§7.6 的插件目标）经 `$.process.run` 调用，stdin 是模块写的一个 JSON 对象，就是 `agent.context` 的 params。和 hook 一样不写进给 agent 的说明。
 
