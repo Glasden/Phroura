@@ -212,6 +212,9 @@ type ChatRowsParams struct {
 	Meta           *ChatMeta    `json:"meta,omitempty"`
 	Model          *ChatModel   `json:"model,omitempty"`
 	Context        *ChatContext `json:"context,omitempty"`
+	// Agents comes from files beside the record, not from its lines: an event
+	// may carry it with no rows and Start equal to End.
+	Agents *ChatAgents `json:"agents,omitempty"`
 }
 type ChatRow struct {
 	Offset       int64    `json:"offset"`
@@ -234,8 +237,11 @@ type ChatRow struct {
 	Removed      *int     `json:"removed,omitempty"`
 	Patch        string   `json:"patch,omitempty"`
 	Error        bool     `json:"error,omitempty"`
-	Notice       string   `json:"notice,omitempty"`
-	Truncated    bool     `json:"truncated,omitempty"`
+	// Ref names what a tool result's call started, as Agents knows it: a
+	// workflow's run.
+	Ref       string `json:"ref,omitempty"`
+	Notice    string `json:"notice,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
 }
 
 // Validate: a reset without a file says that the record isn't there yet, and holds
@@ -243,6 +249,9 @@ type ChatRow struct {
 func (p *ChatRowsParams) Validate() *Error {
 	if p.Context != nil && (p.Context.Used < 0 || p.Context.Used > MaxChatContextTokens || p.Reset && p.File == "" || p.Ended) {
 		return Errorf(CodeInvalidParams, "invalid chat rows context usage")
+	}
+	if p.Agents != nil && (!p.Agents.Valid() || p.Reset && p.File == "" || p.Ended) {
+		return Errorf(CodeInvalidParams, "invalid chat rows agents")
 	}
 	if p.Model != nil && (!p.Model.Valid() || p.Reset && p.File == "" || p.Ended) {
 		return Errorf(CodeInvalidParams, "invalid chat rows model settings")

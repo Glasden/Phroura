@@ -1741,6 +1741,11 @@ serve 依次做：
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_4", "start": 1600, "end": 2100, "rows": [], "model": {"id": "gpt-6-astra", "effort": "ultra", "window": 475000}, "context": {"used": 31583}}}
 // 只改变上下文用量、没有显示行时也发事件
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 49800, "end": 50100, "rows": [], "context": {"used": 72970}}}
+// 只改变子代理和工作流的状态、记录没有往前走时也发事件：start 等于 end
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 50100, "end": 50100, "rows": [], "agents": {"subagents": [{"id": "a88e9e908d2e49469", "toolId": "toolu_04", "type": "general-purpose", "label": "Survey the store module", "model": "haiku", "state": "running"}, {"id": "a0d2e7c27f780bee3", "toolId": "toolu_05", "parent": "a88e9e908d2e49469", "type": "Explore", "label": "Find the callers", "state": "done"}]}}}
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 50100, "end": 50100, "rows": [], "agents": {"workflows": [{"run": "wf_912a8f4d-604", "name": "review-chat-polish", "state": "running", "phases": ["Review", "Verify"], "agents": [{"id": "a373c7db0ab1faf60", "label": "review:state-layout", "phase": "Review", "model": "sonnet", "state": "done"}, {"id": "ae4e0851c6fdc7afe", "label": "verify:state-layout", "phase": "Verify", "model": "sonnet", "state": "running"}]}]}}}
+// 工作流结束后带汇总里的合计；失败和被停的带 error
+{"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 50100, "end": 50100, "rows": [], "agents": {"workflows": [{"run": "wf_76eeb818-783", "name": "s21-probe", "summary": "S21 probe workflow", "state": "failed", "error": "Error: s21 script error", "phases": ["One", "Two"], "agents": [{"id": "a096b592052c92a32", "label": "one:a", "phase": "One", "model": "sonnet", "state": "done"}], "tokens": 202, "toolCalls": 1, "durationMs": 5214}]}}}
 // 记录文件没了、被换掉或变短，订阅随之结束
 {"jsonrpc":"2.0","method":"chat.rows","params":{"subscriptionId": "cs_1", "start": 50100, "end": 50100, "rows": [], "ended": true}}
 // 记录文件还不存在（新会话在第一条消息之前）：不带 file 的 reset，文件出现后再发一条带 file 的
@@ -1769,6 +1774,7 @@ serve 依次做：
 {"offset": 44000, "kind": "toolUse", "toolId": "exec-00000000-0000-4000-a000-000000000001", "tool": "exec_command", "summary": "go test ./...", "text": "go test ./...", "command": true}
 {"offset": 44000, "index": 1, "kind": "toolResult", "toolId": "exec-00000000-0000-4000-a000-000000000001", "text": "ok demo\n"}
 {"offset": 45100, "kind": "toolResult", "toolId": "toolu_03", "text": "[image]", "images": 1}
+{"offset": 45600, "kind": "toolResult", "toolId": "toolu_06", "text": "Workflow launched in background.", "ref": "wf_912a8f4d-604"}
 {"offset": 46000, "kind": "toolUse", "toolId": "exec-00000000-0000-4000-a000-000000000002:0", "tool": "apply_patch", "summary": "/home/u/proj/src/app.go", "text": "/home/u/proj/src/app.go", "nested": true}
 {"offset": 46000, "index": 1, "kind": "toolResult", "toolId": "exec-00000000-0000-4000-a000-000000000002:0", "added": 1, "removed": 1, "patch": "@@ -1,1 +1,1 @@\n-package main\n+package app"}
 {"offset": 47800, "index": 1, "kind": "notice", "notice": "interrupted"}
@@ -1786,6 +1792,8 @@ serve 依次做：
 `toolUse` 的可选布尔字段 `command` 表示 Codex 实际执行的命令，`text` 是命令正文，配对结果的 `text` 是命令输出。可选布尔字段 `nested` 表示 Codex 程序化工具脚本里实际执行的一次改文件或看图（`FileChange`、`ImageView`，见下文的来源）。可选布尔字段 `script` 标记分页记录中只引用命令、终端轮询、改文件和看图的外层程序化工具脚本，以及等待这类运行时的 `wait`。
 
 共有字段：`offset` 是产生这一条的记录行在文件里的字节位置；`index` 是同一行产生多条时的序号，从 0 开始，为 0 时省略，`offset` 和 `index` 合起来是这一条的身份；`at` 取自记录行，可选；`truncated` 表示 `text` 被截断，或者这一记录行后面的条目被丢掉了。新增 `kind`、`notice` 和字段不升版本，终端跳过不认识的。所有文字都来自 agent 和它读到的内容，是不可信文本。
+
+`toolResult` 的可选字段 `ref` 是这次调用启动的东西在 `agents` 里的 id（ADR-0044）：Claude 的 `Workflow` 结果取顶层 `toolUseResult.runId`，格式不对时省略。终端靠它把这一行和 `agents.workflows` 里的一项对上；子代理不用它，`agents.subagents` 的项自己带 `toolId`。
 
 **Claude 的工具字段来源**（2.1.319）：`title`、`bytes` 来自 assistant 的 `tool_use.input`；增删行数和差异来自 user 记录顶层的 `toolUseResult`。Edit 的结果带 `structuredPatch`，Write 的结果带 `type`（`create` 或 `update`）、`structuredPatch` 和 `content`；Bash 等任意工具的 `input` 可以带 `description`。这些是没有文档的记录格式，Claude Code 升级后要回归；只解码用到的字段，不读取 `originalFile`，只在新建文件时解码结果的 `content`。
 
@@ -1827,6 +1835,19 @@ serve 依次做：
   - `ultracode`：Claude 的布尔开关，开着为 `true`；`false` 是明确关着，省略是不知道。Codex 省略这个字段。
   - `window`：上下文窗口的大小，单位 token（ADR-0038）。Claude 的记录不给，只来自状态栏（§5.5 `agent.model`），Phroura 插件报的那个（§5.5 `agent.context`）只给圆环用、不进模型设置；Codex 见下面的来源，是 Codex 自己的可用窗口（模型窗口的 95%）。
   - `window` 是一个模型的：它属于写下它时生效的模型。按记录的先后，给出另一个 `id`（和之前的 `id` 不同，之前没有 `id` 不算）而同一条记录没给 `window` 时，之前的 `window` 作废，直到下一条给出它的记录。Codex 在回合开始时先写 `task_started`（带窗口）、再写这个回合的 `turn_context`（带 `id`），所以回合开始就换了模型时，这个回合的窗口要等到第一条 `token_count`；回合之间用 `/model` 换的，等到下一回合的 `task_started`。向后扫描的 `reset` 按同样的先后判断，得出的值和从扫描范围的开头向前读到 `end` 相同。
+- 可选的 `agents` 是这个对话里 agent 自己分派的子代理和工作流现在的样子（ADR-0044），只有读得出它们的 agent 才带，现在只有 Claude。它不来自记录行，来自记录旁边的文件，所以和 `start`、`end` 无关：
+  - `subagents`：直接分派的子代理，按开始的先后排。`id`；`toolId` 是分派它的那次工具调用，终端用来对上 `toolUse` 行；嵌套的带 `parent`（父代理的 `id`），它的 `toolId` 在父代理的记录里；`type` 是代理的类型，`label` 是分派时写的描述，`model` 是分派时指定的模型，没有的省略；`state` 见下。
+  - `workflows`：工作流，按开始的先后排。`run` 是它的 id，对上 `toolResult` 行的 `ref`；`name`；`state`；`phases` 是阶段的标题，运行中只有已经有代理开始的阶段，结束后是完整的；`agents` 是已经开始的代理，按开始的先后排，各有 `id`、`label`、`phase`（`phases` 里的一个，没有的省略）、`model`、`state`。结束后另有 `summary`、`tokens`、`toolCalls`、`durationMs`，失败和被停的有 `error`（错误的第一行）。
+  - `state` 是 `running`、`done`（结束了，不表示任务做成了）、`failed`（因错误结束）、`stopped`（用户或 agent 停掉的）、`interrupted`（文件没说结束，而这个对话已经没有活着的 agent 进程）。工作流自己的 `failed` 是脚本出错；一个代理 `failed` 不等于工作流 `failed`。
+  - 上限：`subagents` 200 项、`workflows` 20 项、每个工作流的 `agents` 200 项、`phases` 50 项，超出的丢最早开始的；`id`、`run`、`parent` 匹配 `^[0-9A-Za-z_-]{1,64}$`；`toolId` 最长 128 字节，`type`、`model`、`name`、`phases` 的每一项最长 128 字节，`label` 最长 256 字节，`summary`、`error` 最长 1024 字节，都是合法 UTF-8、不含 NUL 和控制字符，超长的在 rune 边界截断；`tokens`、`toolCalls`、`durationMs` 是非负整数。一项的 `id`、`run` 或 `state` 不合格时丢掉这一项，别的字段不合格时省略那个字段。
+  - 发送：serve 最多每秒看一次。带 `file` 的 `reset` 带当前的值，一项都没有时省略。之后只在和这个订阅上一次发出的值不同时带，带的是完整的当前值，终端整个替换；省略表示没变。没有新的记录行时单独发一条 `rows` 为空、`start` 等于 `end`（都等于上一条的 `end`）的事件。给了 `after` 续订时 serve 不知道终端有什么：第一次读到的值非空就发一次。不带 `file` 的 `reset`、`ended` 事件和 `chat.history` 结果不带 `agents`。
+  - 读这些文件出错（没有目录、格式变了、超过大小）不影响行：读不懂的那一项丢掉，全读不懂就不带 `agents`。和其他字段一样是不可信文本；这是新增可选字段，不升协议版本。
+- **Claude 的 `agents` 来源**（2.1.322，spike S21 实测；都是没有文档的格式，升级后要回归）。记录是 `<配置目录>/projects/<目录>/<会话>.jsonl` 时，旁边的 `<会话>/` 目录里：
+  - `subagents/agent-<id>.meta.json`（每个不超过 64 KiB）是一个直接分派的子代理：`agentType`、`description`、`toolUseId`、`parentAgentId`、`model` 分别给 `type`、`label`、`toolId`、`parent`、`model`。有布尔值为真的 `stoppedByUser` 是 `stopped`；有为真的 `finished` 时，同名的 `agent-<id>.jsonl` 最后一条 `assistant` 记录（只看结尾 64 KiB）的 `isApiErrorMessage` 为真时是 `failed`，否则是 `done`；两个都没有是 `running`。`finished` 会消失再出现（嵌套的内层结束后外层被唤醒再跑一轮），每次都按当前内容判断。开始的先后取同名 `.jsonl` 第一行的 `timestamp`，没有就用 `meta.json` 的修改时间。
+  - `subagents/workflows/<run>/journal.jsonl`（只读开头 1 MiB）是一个工作流：`started` 行（`agentId`、`label`、`phase`）是一个开始了的代理，之后同一个 `agentId` 的 `result` 行是 `done`，`failed` 行是 `failed`，都没有是 `running`。代理的 `model` 取同目录 `agent-<id>.meta.json` 的 `model`。`name` 取 `workflows/scripts/` 下以 `-<run>.js` 结尾的文件名去掉这个后缀，没有这个文件就省略。
+  - `workflows/<run>.json`（不超过 4 MiB，更大的当作没有）在工作流结束时才出现。有它时：`status` 的 `completed`、`failed`、`killed` 给 `done`、`failed`、`stopped`，别的值当作没有这个文件；这时还是 `running` 的代理改成 `stopped`；`phases[].title` 给 `phases`，`workflowName`、`summary`、`totalTokens`、`totalToolCalls`、`durationMs` 给 `name`、`summary`、`tokens`、`toolCalls`、`durationMs`，`error` 的第一行给 `error`。
+  - `interrupted`：上面算出来是 `running`，而 `<配置目录>/sessions/` 下没有一个文件的 `sessionId` 是这个对话、并且按 §6.5 的规则（`pid`、`procStart` 对得上活着的进程）算数。`/clear` 之后进程的 `sessionId` 换了，旧对话里没结束的代理也算这一种。
+  - 目录项按固定的格式认：`agent-` 加 1–64 个 `[0-9a-z]`，`<run>` 是 `wf_` 加 1–60 个 `[0-9a-z-]`。别的名字（包括写到一半的 `.meta.json.tmp.*`）跳过。打开每个文件都不跟随符号链接，必须是当前用户拥有的常规文件。
 - **Claude 的模型设置来源**（2.1.319，spike S12 实测）：
   - `type` 为 `api-request` 且 `querySource` 为 `repl_main_thread`：`params.model` 给出 `id`，`params.output_config.effort` 给出 `effort`。这是这次请求实际用的强度，`auto` 时是它当时解析成的级别；其它 `querySource` 不用。
   - `type` 为 `attachment`、`attachment.type` 为 `model`：`attachment.identity.modelId` 给出 `id`，`attachment.identity.marketingName` 给出 `name`。
