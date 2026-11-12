@@ -1,0 +1,392 @@
+package helper
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path"
+	"reflect"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"phroura/internal/proto"
+)
+
+const usageClaudeTranscript = "/home/u/.claude/projects/-workspace-phroura/session.jsonl"
+const usageClaudeInput = `{"transcript_path":"` + usageClaudeTranscript + `","rate_limits":{"five_hour":{"used_percentage":1,"resets_at":1794479400},"seven_day":{"used_percentage":41,"resets_at":1794855600}}}`
+
+func TestStatuslineUsageIndependentAndRefresh(t *testing.T) {
+	e := testMethodEnv(t)
+	now := time.Date(2026, 11, 12, 0, 0, 0, 123000000, time.FixedZone("offset", 3600))
+	e.Now = func() time.Time { return now }
+	runStatusline(t, e, []byte(usageClaudeInput)) // No model, session ID or online terminal.
+	sum := sha256.Sum256([]byte("/home/u/.claude"))
+	name := path.Join(e.getenv("HOME"), ".phroura/run/usage", fmt.Sprintf("claude-%x", sum[:8]))
+	read := func() (usageRecord, []byte) {
+		t.Helper()
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r usageRecord
+		if err := json.Unmarshal(b, &r); err != nil {
+			t.Fatal(err)
+		}
+		return r, b
+	}
+	r, first := read()
+	want := usageRecord{Home: "/home/u/.claude", At: "2026-11-11T23:00:00Z", Limits: []proto.UsageLimit{{Window: 300, Used: 1, ResetsAt: proto.UsageTime(time.Unix(1794479400, 0))}, {Window: 10080, Used: 41, ResetsAt: proto.UsageTime(time.Unix(1794855600, 0))}}}
+	if !reflect.DeepEqual(r, want) || first[len(first)-1] != '\n' {
+		t.Fatalf("record=%+v", r)
+	}
+	for p, mode := range map[string]os.FileMode{path.Dir(name): 0700, name: 0600} {
+		info, err := os.Stat(p)
+		if err != nil || info.Mode().Perm() != mode {
+			t.Fatalf("mode %s: %v", p, err)
+		}
+	}
+	old := time.Unix(1, 0)
+	if err := os.Chtimes(name, old, old); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(59 * time.Second)
+	runStatusline(t, e, []byte(usageClaudeInput))
+	info, _ := os.Stat(name)
+	if !info.ModTime().Equal(old) {
+		t.Fatal("unchanged usage rewritten before 60 seconds")
+	}
+	now = now.Add(time.Second)
+	runStatusline(t, e, []byte(usageClaudeInput))
+	r, _ = read()
+	if r.At != proto.UsageTime(now) {
+		t.Fatal("60 second refresh missing")
+	}
+	now = now.Add(time.Second)
+	runStatusline(t, e, []byte(strings.Replace(usageClaudeInput, `"used_percentage":1`, `"used_percentage":101`, 1)))
+	r, _ = read()
+	if r.At != proto.UsageTime(now) || r.Limits[0].Used != 100 {
+		t.Fatal("changed/clamped usage not written")
+	}
+	runStatusline(t, e, []byte(`{"transcript_path":"`+usageClaudeTranscript+`"}`))
+	after, _ := read()
+	if !reflect.DeepEqual(r, after) {
+		t.Fatal("missing limits deleted or changed existing file")
+	}
+}
+
+func TestStatuslineUsageInvalid(t *testing.T) {
+	for _, input := range []string{
+		`{}`, `{"transcript_path":"` + usageClaudeTranscript + `"}`, `{"rate_limits":{"five_hour":{"used_percentage":1,"resets_at":1}}}`,
+		strings.Replace(usageClaudeInput, usageClaudeTranscript, "/home/u/wrong.jsonl", 1),
+		`{"transcript_path":"` + usageClaudeTranscript + `","rate_limits":{"five_hour":{"used_percentage":-1,"resets_at":1},"seven_day":{"used_percentage":1,"resets_at":0}}}`,
+		`{"transcript_path":"` + usageClaudeTranscript + `","rate_limits":{"five_hour":{"used_percentage":null,"resets_at":1},"seven_day":{"used_percentage":"1","resets_at":1}}}`,
+		`{"transcript_path":"` + usageClaudeTranscript + `","rate_limits":{"five_hour":{"used_percentage":1e999,"resets_at":1},"seven_day":{"used_percentage":1,"resets_at":1.5}}}`,
+	} {
+		t.Run(fmt.Sprint(len(input))+input[:min(15, len(input))], func(t *testing.T) {
+			e := testMethodEnv(t)
+			runStatusline(t, e, []byte(input))
+			if _, err := os.Lstat(path.Join(e.getenv("HOME"), ".phroura/run/usage")); !os.IsNotExist(err) {
+				t.Fatal("invalid usage created cache")
+			}
+		})
+	}
+}
+
+func usageCodexLine(at, limits string) string {
+	return `{"timestamp":"` + at + `","type":"event_msg","payload":{"type":"token_count","rate_limits":` + limits + `}}` + "\n"
+}
+
+const usagePlus = `{"limit_id":"codex","primary":{"used_percent":2.5,"window_minutes":300,"resets_at":1793543093},"secondary":{"used_percent":101,"window_minutes":10080,"resets_at":1793796221}}`
+const usagePro = `{"primary":{"used_percent":9,"window_minutes":10080,"resets_at":1793796221},"secondary":null}`
+
+func TestUsageReadCodexAndServe(t *testing.T) {
+	e := testMethodEnv(t)
+	root := t.TempDir()
+	a := path.Join(root, "a/sessions/2026/11/12/rollout-a.jsonl")
+	newer := path.Join(root, "a/sessions/2026/11/12/rollout-b.jsonl")
+	b := path.Join(root, "b/sessions/2026/11/12/rollout-c.jsonl")
+	writeTestFile(t, a, usageCodexLine("2026-11-01T11:33:28.712Z", usagePro))
+	writeTestFile(t, newer, usageCodexLine("2026-11-12T11:33:28.712Z", usagePlus)+
+		usageCodexLine("2026-11-12T12:00:00Z", strings.Replace(usagePlus, `"codex"`, `"other"`, 1))+
+		usageCodexLine("2026-11-12T13:00:00Z", "null")+usageCodexLine("2026-11-12T14:00:00Z", "{}")+"not json\n")
+	writeTestFile(t, b, usageCodexLine("bad", usagePro))
+	mtime := time.Date(2026, 11, 12, 12, 0, 0, 999, time.UTC)
+	if err := os.Chtimes(b, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+	link := path.Join(root, "a/sessions/2026/11/12/rollout-link.jsonl")
+	if err := os.Symlink(newer, link); err != nil {
+		t.Fatal(err)
+	}
+	fifo := path.Join(root, "a/sessions/2026/11/12/rollout-fifo.jsonl")
+	if err := syscall.Mkfifo(fifo, 0600); err != nil {
+		t.Fatal(err)
+	}
+	badLayout := path.Join(root, "archived_sessions/rollout-a.jsonl")
+	writeTestFile(t, badLayout, usageCodexLine("2026-11-12T11:00:00Z", usagePlus))
+	peer := newServePeer(t, e)
+	peer.hello(t)
+	var got proto.UsageReadResult
+	if err := peer.call(proto.MethodUsageRead, proto.UsageReadParams{Records: []string{newer, a, b, link, badLayout, fifo}}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Usage) != 2 {
+		t.Fatalf("usage=%+v", got)
+	}
+	x, y := got.Usage[0], got.Usage[1]
+	if !x.Valid() || x.Home != path.Join(root, "a") || x.At != "2026-11-12T11:33:28Z" || len(x.Limits) != 2 || x.Limits[0].Used != 2.5 || x.Limits[1].Used != 100 {
+		t.Fatal(x)
+	}
+	if !y.Valid() || y.Home != path.Join(root, "b") || y.At != proto.UsageTime(mtime) || len(y.Limits) != 1 || y.Limits[0].Window != 10080 {
+		t.Fatal(y)
+	}
+	requireCode(t, peer.call(proto.MethodUsageRead, proto.UsageReadParams{Records: []string{"relative"}}, nil), proto.CodeInvalidParams)
+	if strings.Contains(peer.logs.String(), root) {
+		t.Fatal("record path leaked into logs")
+	}
+	e.Getuid = func() int { return os.Getuid() + 1 }
+	c := cli{env: e}
+	if _, ok := c.readCodexUsage(context.Background(), newer); ok {
+		t.Fatal("read foreign record")
+	}
+}
+
+func TestUsageReadCodexTailAndWindows(t *testing.T) {
+	e := testMethodEnv(t)
+	c := cli{env: e}
+	name := path.Join(t.TempDir(), "sessions/2026/11/12/rollout-a.jsonl")
+	for _, tc := range []struct {
+		name, content string
+		want          bool
+	}{
+		{"outside tail", usageCodexLine("2026-11-12T00:00:00Z", usagePlus) + strings.Repeat("x", maxUsageTail+1), false},
+		{"tail", strings.Repeat("x", maxUsageTail+10) + "\n" + usageCodexLine("2026-11-12T00:00:00Z", usagePro), true},
+		// At the tail offset this looks like a complete event, but its original line
+		// began earlier: the fragment must not be accepted.
+		{"fragment", strings.Repeat("x", 20) + strings.TrimSuffix(usageCodexLine("2026-11-12T00:00:00Z", usagePlus), "\n") + strings.Repeat(" ", maxUsageTail-len(strings.TrimSuffix(usageCodexLine("2026-11-12T00:00:00Z", usagePlus), "\n"))), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeTestFile(t, name, tc.content)
+			if _, ok := c.readCodexUsage(context.Background(), name); ok != tc.want {
+				t.Fatalf("found=%v", ok)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		limits  string
+		windows []int
+	}{
+		{`{"limit_id":null,"primary":{"used_percent":3,"window_minutes":300,"resets_at":1},"secondary":{"used_percent":9,"window_minutes":300,"resets_at":1}}`, []int{300}},
+		{`{"primary":{"used_percent":3,"window_minutes":10080,"resets_at":1},"secondary":{"used_percent":9,"window_minutes":300,"resets_at":1}}`, []int{300, 10080}},
+		{`{"primary":{"used_percent":-1,"window_minutes":300,"resets_at":1},"secondary":{"used_percent":9,"window_minutes":10080,"resets_at":1}}`, []int{10080}},
+		{`{"primary":{"used_percent":null,"window_minutes":300,"resets_at":1}}`, nil},
+		{`{"primary":{"used_percent":1,"window_minutes":525601,"resets_at":1}}`, nil},
+		{`{"primary":{"used_percent":1,"window_minutes":1.5,"resets_at":1}}`, nil},
+		{`{"limit_id":123,"primary":{"used_percent":1,"window_minutes":300,"resets_at":1}}`, nil},
+	} {
+		u, ok := codexUsageLine([]byte(usageCodexLine("2026-11-12T00:00:00Z", tc.limits)), "/home/u/.codex", time.Now())
+		if ok != (len(tc.windows) > 0) || len(u.Limits) != len(tc.windows) {
+			t.Fatalf("limits %s: %+v found=%v", tc.limits, u, ok)
+		}
+		for i, w := range tc.windows {
+			if u.Limits[i].Window != w {
+				t.Fatal(u)
+			}
+		}
+		if len(u.Limits) == 1 && strings.Contains(tc.limits, `"used_percent":3`) && u.Limits[0].Used != 3 {
+			t.Fatal("duplicate primary lost")
+		}
+	}
+}
+
+func TestUsageReadClaudeCacheSafety(t *testing.T) {
+	for _, kind := range []string{"valid", "wrong name", "digest", "permissions", "link", "directory link", "directory mode", "owner", "directory owner", "oversize", "invalid", "null", "unsorted", "null percentage", "missing percentage", "clamped percentage"} {
+		t.Run(kind, func(t *testing.T) {
+			e := testMethodEnv(t)
+			c := cli{env: e}
+			c.reportUsage(context.Background(), []byte(usageClaudeInput))
+			dir := path.Join(e.getenv("HOME"), ".phroura/run/usage")
+			name := path.Join(dir, usageFilename("/home/u/.claude"))
+			switch kind {
+			case "wrong name":
+				if err := os.Rename(name, path.Join(dir, "claude-ABCDEF0123456789")); err != nil {
+					t.Fatal(err)
+				}
+			case "digest":
+				if err := os.Rename(name, path.Join(dir, "claude-0000000000000000")); err != nil {
+					t.Fatal(err)
+				}
+			case "permissions":
+				if err := os.Chmod(name, 0644); err != nil {
+					t.Fatal(err)
+				}
+			case "link":
+				if err := os.Rename(name, name+"-real"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(name+"-real", name); err != nil {
+					t.Fatal(err)
+				}
+			case "directory link":
+				if err := os.Rename(dir, dir+"-real"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(dir+"-real", dir); err != nil {
+					t.Fatal(err)
+				}
+			case "directory mode":
+				if err := os.Chmod(dir, 0755); err != nil {
+					t.Fatal(err)
+				}
+			case "owner", "directory owner":
+				if os.Getuid() != 0 {
+					t.Skip("ownership fixture requires root")
+				}
+				target := name
+				if kind == "directory owner" {
+					target = dir
+				}
+				if err := os.Chown(target, 1, -1); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chown(target, 0, -1) })
+			case "oversize":
+				b, err := os.ReadFile(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(name, append(b, []byte(strings.Repeat(" ", maxUsageFile))...), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "invalid":
+				writeTestFile(t, name, `{"home":"relative","at":"2026-11-12T00:00:00Z","limits":[]}`)
+			case "null":
+				writeTestFile(t, name, "null")
+			case "null percentage", "missing percentage", "clamped percentage":
+				b, err := os.ReadFile(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				replacement := `"used":null`
+				if kind == "clamped percentage" {
+					replacement = `"used":101`
+				}
+				if kind == "missing percentage" {
+					replacement = `"ignored":1`
+				}
+				writeTestFile(t, name, strings.Replace(string(b), `"used":1`, replacement, 1))
+			case "unsorted":
+				b, err := os.ReadFile(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var record usageRecord
+				if err := json.Unmarshal(b, &record); err != nil {
+					t.Fatal(err)
+				}
+				record.Limits[0], record.Limits[1] = record.Limits[1], record.Limits[0]
+				b, err = json.Marshal(record)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(name, b, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := c.readClaudeUsage(context.Background())
+			want := 0
+			if kind == "valid" || kind == "clamped percentage" {
+				want = 1
+			}
+			if len(got) != want {
+				t.Fatalf("read %d entries, want %d", len(got), want)
+			}
+			if kind == "clamped percentage" && got[0].Limits[0].Used != 100 {
+				t.Fatal("cache percentage not clamped")
+			}
+		})
+	}
+}
+
+func TestUsageReadEmptyDoesNotCreateDirectory(t *testing.T) {
+	e := testMethodEnv(t)
+	s := serveState{cli: &cli{env: e}}
+	r := s.usageRead(context.Background(), proto.UsageReadParams{})
+	b, err := json.Marshal(r)
+	if err != nil || string(b) != `{"usage":[]}` {
+		t.Fatalf("empty result %s: %v", b, err)
+	}
+	if _, err := os.Lstat(path.Join(e.getenv("HOME"), ".phroura")); !os.IsNotExist(err) {
+		t.Fatal("reader created directory")
+	}
+}
+
+func TestUsageReadClaudeCountSortAndTruncate(t *testing.T) {
+	e := testMethodEnv(t)
+	c := cli{env: e}
+	for i := 70; i >= 0; i-- {
+		record := usageRecord{Home: fmt.Sprintf("/claude/%02d", i), At: "2026-11-12T00:00:00Z", Limits: []proto.UsageLimit{{Window: 300, Used: 1, ResetsAt: "2026-11-13T00:00:00Z"}}}
+		c.writeClaudeUsage(context.Background(), record)
+	}
+	if got := len(c.readClaudeUsage(context.Background())); got != maxClaudeUsageFiles {
+		t.Fatalf("read %d files", got)
+	}
+	s := serveState{cli: &c}
+	r := s.usageRead(context.Background(), proto.UsageReadParams{})
+	if len(r.Usage) != proto.MaxUsageEntries {
+		t.Fatalf("result count=%d", len(r.Usage))
+	}
+	for i, u := range r.Usage {
+		if !u.Valid() || i > 0 && r.Usage[i-1].Home >= u.Home {
+			t.Fatal("result not sorted and valid")
+		}
+	}
+	// With both agents present, Claude always precedes Codex regardless of home.
+	e2 := testMethodEnv(t)
+	c2 := cli{env: e2}
+	c2.reportUsage(context.Background(), []byte(usageClaudeInput))
+	name := path.Join(t.TempDir(), "sessions/2026/11/12/rollout-a.jsonl")
+	writeTestFile(t, name, usageCodexLine("2026-11-12T00:00:00Z", usagePlus))
+	s2 := serveState{cli: &c2}
+	r = s2.usageRead(context.Background(), proto.UsageReadParams{Records: []string{name}})
+	if len(r.Usage) != 2 || r.Usage[0].Agent != proto.AgentClaude || r.Usage[1].Agent != proto.AgentCodex {
+		t.Fatal(r)
+	}
+}
+
+func TestUsageMaintenanceCleanup(t *testing.T) {
+	e := testMethodEnv(t)
+	base := path.Join(e.getenv("HOME"), ".phroura")
+	old := e.now().Add(-8 * 24 * time.Hour)
+	for _, name := range []string{"old", "recent", "nested/old"} {
+		file := path.Join(base, "run/usage", name)
+		writeTestFile(t, file, "fixture")
+		if name != "recent" {
+			if err := os.Chtimes(file, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	outside := path.Join(t.TempDir(), "old")
+	writeTestFile(t, outside, "keep")
+	if err := os.Chtimes(outside, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, path.Join(base, "run/usage/link")); err != nil {
+		t.Fatal(err)
+	}
+	s := serveState{cli: &cli{env: e, stderr: &syncWriter{w: &lockedBuffer{}}}, tmux: tmuxRunner{env: e}}
+	s.cleanup(context.Background())
+	if _, err := os.Lstat(path.Join(base, "run/usage/old")); !os.IsNotExist(err) {
+		t.Fatal("old usage file remains")
+	}
+	for _, name := range []string{path.Join(base, "run/usage/recent"), path.Join(base, "run/usage/nested/old"), path.Join(base, "run/usage/link"), outside} {
+		if _, err := os.Lstat(name); err != nil {
+			t.Fatalf("removed protected entry: %v", err)
+		}
+	}
+}

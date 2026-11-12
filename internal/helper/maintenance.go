@@ -69,6 +69,7 @@ func (s *serveState) cleanup(ctx context.Context) {
 	}
 	s.cleanupStatusline(ctx, base)
 	s.cleanupReportCache(ctx, base, "context")
+	s.cleanupReportCache(ctx, base, "usage")
 	s.cleanupSpawn(ctx, base)
 	s.logMu.Lock()
 	s.rotateServeLog()

@@ -58,6 +58,14 @@ type sessionTitler interface {
 	Titles(s *sessionScan, root string) map[string]string
 }
 
+// usageReader reads the limits of its accounts for usage.read (§6.19,
+// ADR-0043). records are the request's: untrusted, of any agent with
+// proto.AgentSpec.UsageRecords.
+type usageReader interface {
+	agentAdapter
+	ReadUsage(ctx context.Context, c *cli, records []string) []proto.AgentUsage
+}
+
 type setupInstaller interface {
 	agentAdapter
 	SetupTargets(dir string, env setupEnv) []setupTarget

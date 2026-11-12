@@ -80,6 +80,10 @@ type AgentSpec struct {
 	SetupMaxDirs   int            // maximum configuration directories for setup
 	SetupEnv       string         // default directory's environment variable, for manual setup only
 	SetupDefault   string         // default directory relative to home
+	// Usage says that usage.read reports the limits of its accounts (§6.19,
+	// ADR-0043); UsageRecords, that it reads them from the conversation
+	// records the request names.
+	Usage, UsageRecords bool
 	// Spawn declares tui mode of agent.spawn (ADR-0016): its helper adapter
 	// has the capabilities, and hooks tell its turns. exec mode needs none.
 	Spawn bool
@@ -149,6 +153,7 @@ var Agents = []AgentSpec{
 		ChatModel:       true,
 		Hooks:           true,
 		Sessions:        true,
+		Usage:           true,
 		Spawn:           true,
 		DefaultRoots:    []string{"~/.claude"},
 		transcriptPath:  regexp.MustCompile(`^(/.+)/projects/[^/]+/[^/]+\.jsonl$`),
@@ -177,6 +182,8 @@ var Agents = []AgentSpec{
 		ChatCompletionPrefixes: "@$",
 		Hooks:                  true,
 		Sessions:               true,
+		Usage:                  true,
+		UsageRecords:           true,
 		Spawn:                  true,
 		DefaultRoots:           []string{"~/.codex"},
 		transcriptPath:         regexp.MustCompile(`^(/.+)/sessions/[0-9]{4}/[0-9]{2}/[0-9]{2}/rollout-[^/]+\.jsonl$`),

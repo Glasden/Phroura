@@ -117,6 +117,7 @@ type statuslineRecord struct {
 }
 
 func (c *cli) reportStatusline(ctx context.Context, input []byte) {
+	c.reportUsage(ctx, input)
 	p := parseStatusline(input)
 	if p == nil || ctx.Err() != nil {
 		return

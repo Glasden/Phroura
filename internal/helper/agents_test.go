@@ -32,6 +32,9 @@ func TestAgentAdaptersMatchSpecs(t *testing.T) {
 		if _, chat := a.(chatReader); chat != spec.Chat {
 			t.Errorf("%s chat capability = %v, specification = %v", kind, chat, spec.Chat)
 		}
+		if _, usage := a.(usageReader); usage != spec.Usage || spec.UsageRecords && !spec.Usage || spec.UsageRecords && !spec.Sessions {
+			t.Errorf("%s usage capability = %v, specification = %v, records %v", kind, usage, spec.Usage, spec.UsageRecords)
+		}
 		if (spec.ChatSend || spec.ChatPrompt || spec.ChatInterrupt) && !spec.Chat ||
 			spec.ChatAttachments && !spec.ChatSend || spec.ChatModel && !(spec.ChatSend && (spec.ChatPrompt || spec.ChatModelCatalog)) ||
 			spec.ChatModelCatalog && !spec.ChatModel {

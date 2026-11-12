@@ -47,7 +47,7 @@ var ChannelBMethods = []string{
 	MethodFSWatch, MethodFSUnwatch, MethodSecretStore, MethodSecretDelete, MethodSecretList,
 	MethodAgentCheckCwd, MethodAgentLaunch,
 	MethodChatSubscribe, MethodChatUnsubscribe, MethodChatHistory, MethodChatPrompt, MethodChatReady, MethodChatModels, MethodChatImage,
-	MethodChatTurnChanges, MethodChatTurnFile,
+	MethodChatTurnChanges, MethodChatTurnFile, MethodUsageRead,
 }
 
 // The serve command line (§6.1, §7.1): ServeCommand ServeStdio, and
