@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -322,6 +323,40 @@ func TestUsageReadEmptyDoesNotCreateDirectory(t *testing.T) {
 	}
 	if _, err := os.Lstat(path.Join(e.getenv("HOME"), ".phroura")); !os.IsNotExist(err) {
 		t.Fatal("reader created directory")
+	}
+}
+
+// Several Claude Code processes of one directory tell their own last
+// response's limits, an idle one's hours old (seen on a real server: 7d 38%
+// with no 5h after 5h 12%, 7d 42%): the file keeps each window's newest.
+func TestClaudeUsageStaleProcess(t *testing.T) {
+	e := testMethodEnv(t)
+	c := cli{env: e}
+	limit := func(window int, used float64, resets string) proto.UsageLimit {
+		return proto.UsageLimit{Window: window, Used: used, ResetsAt: resets}
+	}
+	write := func(at string, limits ...proto.UsageLimit) []proto.UsageLimit {
+		t.Helper()
+		c.writeClaudeUsage(context.Background(), usageRecord{Home: "/home/u/.claude", At: at, Limits: limits})
+		got := c.readClaudeUsage(context.Background())
+		if len(got) != 1 {
+			t.Fatalf("read %+v", got)
+		}
+		return got[0].Limits
+	}
+	five, week := "2026-11-12T10:30:00Z", "2026-11-16T19:00:00Z"
+	fresh := []proto.UsageLimit{limit(300, 12, five), limit(10080, 42, week)}
+	write("2026-11-12T09:39:05Z", fresh...)
+	if got := write("2026-11-12T09:43:48Z", limit(10080, 38, week)); !slices.Equal(got, fresh) {
+		t.Fatalf("an idle process's numbers replaced newer ones: %+v", got)
+	}
+	// More of the same window; the next 5h window; then an old one again.
+	next := limit(300, 3, "2026-11-12T15:40:00Z")
+	if got := write("2026-11-12T10:45:00Z", next, limit(10080, 44, week)); !slices.Equal(got, []proto.UsageLimit{next, limit(10080, 44, week)}) {
+		t.Fatalf("newer numbers not kept: %+v", got)
+	}
+	if got := write("2026-11-12T10:46:00Z", limit(300, 50, five), limit(10080, 41, week)); !slices.Equal(got, []proto.UsageLimit{next, limit(10080, 44, week)}) {
+		t.Fatalf("an older window replaced a newer one: %+v", got)
 	}
 }
 

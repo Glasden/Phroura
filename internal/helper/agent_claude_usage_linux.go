@@ -45,10 +45,11 @@ func (c *cli) writeClaudeUsage(ctx context.Context, record usageRecord) {
 	}
 	defer cache.Close()
 	name := usageFilename(record.Home)
-	if old, ok := cache.readUsage(name); ok && old.Home == record.Home && slices.Equal(old.Limits, record.Limits) {
+	if old, ok := cache.readUsage(name); ok && old.Home == record.Home {
+		record.Limits = mergeClaudeLimits(old.Limits, record.Limits)
 		at, _ := time.Parse(time.RFC3339, old.At)
 		now, _ := time.Parse(time.RFC3339, record.At)
-		if age := now.Sub(at); age >= 0 && age < time.Minute {
+		if age := now.Sub(at); slices.Equal(old.Limits, record.Limits) && age >= 0 && age < time.Minute {
 			return
 		}
 	}
