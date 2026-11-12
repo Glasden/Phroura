@@ -55,7 +55,7 @@ func TestChatImageProtocolVectors(t *testing.T) {
 			t.Errorf("roundtrip %s => %s", line, out)
 		}
 	}
-	if params != 2 || results != 1 {
+	if params != 3 || results != 1 {
 		t.Fatalf("got %d requests and %d results, review section coverage", params, results)
 	}
 }
@@ -65,10 +65,13 @@ func TestChatImageValidation(t *testing.T) {
 	if ok.Validate() != nil {
 		t.Fatal("valid params rejected")
 	}
+	user := ChatImageParams{SubscriptionID: "cs_1"}
+	if user.Validate() != nil {
+		t.Fatal("user image params rejected")
+	}
 	for name, p := range map[string]ChatImageParams{
 		"subscription": {SubscriptionID: "x", ToolID: "t"},
 		"offset":       {SubscriptionID: "cs_1", Offset: -1, ToolID: "t"},
-		"no tool":      {SubscriptionID: "cs_1"},
 		"long tool":    {SubscriptionID: "cs_1", ToolID: strings.Repeat("t", MaxChatToolBytes+1)},
 		"image":        {SubscriptionID: "cs_1", ToolID: "t", Image: -1},
 		"from":         {SubscriptionID: "cs_1", ToolID: "t", From: -1},

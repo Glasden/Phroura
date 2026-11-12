@@ -970,7 +970,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `chat.prompt` | 读会话的屏幕，定位 agent 的提示框，并带回 agent 自己记的状态（§6.14，ADR-0023、0034） | — |
 | `chat.ready` | Chat 发送和中断前确认窗格的前台是这个 agent、不在模式里、agent 自己记的状态允许（§6.15，ADR-0023、0034） | — |
 | `chat.models` | 读取当前 Codex 配置目录的可选模型和思考等级（§6.16） | — |
-| `chat.image` | 取 Chat 里一条工具结果带的图片，分块（§6.17，ADR-0039） | — |
+| `chat.image` | 取 Chat 里一条工具结果或用户消息带的图片，分块（§6.17，ADR-0039、0041） | — |
 | `chat.turnChanges` | 列一个回合改过的文件从回合开始前到现在的增删行数（§6.18，ADR-0040） | — |
 | `chat.turnFile` | 取一个回合改过的一个文件在回合开始前和现在的内容（§6.18，ADR-0040） | — |
 
@@ -1774,7 +1774,7 @@ serve 依次做：
 
 | `kind` | 含义 | 字段 |
 |---|---|---|
-| `user` | 用户消息 | `text`；`images`：图片的个数，图片本身不传。Claude 的文字去掉开头那串图片占位 `[Image #N]`，只去 `imagePasteIds` 里的 |
+| `user` | 用户消息 | `text`；`images`：图片的个数，图片本身不传，用 `chat.image`（§6.17，省略 `toolId`）取。Claude 的文字去掉开头那串图片占位 `[Image #N]`，只去 `imagePasteIds` 里的 |
 | `text` | agent 的正文，可以渲染 Markdown | `text`；`fromThinking`：记录里是思考块，适配器判断它是正文（ADR-0023）。内容是改写过的，界面不声称是模型的原话 |
 | `thinking` | 思考 | `text`；`durationMs` |
 | `toolUse` | 工具调用 | `toolId`、`tool`；`summary`：一行摘要，可以空；`text`：输入，纯文本，Bash 只放命令；可选的 `title` 取任意工具 `input.description` 的非空字符串，和 `summary` 一样取第一个非空行、折叠空白，最多 200 个 rune，空或不是字符串时省略；可选的 `bytes` 只给 Write，是 `input.content` 字符串截断前的字节数，空内容为 0，没有字符串内容时省略 |
@@ -1966,23 +1966,29 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 
 ### 6.17 `chat.image`
 
-取 Chat 里一条工具结果带的图片（ADR-0039），也就是 agent 当时收到的那张，不读服务器上的同名文件。图片可能超过 §4.1 的单条上限，所以分块取。没有对应的 CLI，agent 调不到。
+取 Chat 里一条工具结果（ADR-0039）或一条用户消息（ADR-0041）带的图片，也就是 agent 当时收到的那张。图片可能超过 §4.1 的单条上限，所以分块取。没有对应的 CLI，agent 调不到。
 
 ```jsonc
 // chat.image params：第一块
 {"subscriptionId": "cs_1", "offset": 45100, "toolId": "toolu_03", "image": 0}
 // 接着要后面的部分
 {"subscriptionId": "cs_1", "offset": 45100, "toolId": "toolu_03", "image": 0, "from": 524288}
+// 用户消息的图片：省略 toolId，offset 是那条 user 行的
+{"subscriptionId": "cs_1", "offset": 31024, "image": 0}
 // chat.image result：data 是从 from 起最多 512 KiB 的字节，标准 base64（带填充）；这里的 data 截短了
 {"mediaType": "image/png", "size": 612330, "from": 0, "data": "iVBORw0KGgo="}
 ```
 
 - `subscriptionId` 必须是这个 serve 上的活订阅，读的是订阅打开的那个文件；不存在、已结束或文件还没出现回 `not_found`。
-- `offset` 是 `chat.rows` 里那条 `toolResult` 的 `offset`，必须是行首且小于文件大小，否则回 `invalid_params`；从这里到下一个 `\n` 是一条完整的记录行（没写完的行回 `not_found`），超过 16 MiB 回 `too_large`。`toolId` 是那条结果的 `toolId`，1–128 字节（和行里 `toolId` 的上限相同）。`image` 是第几张（从 0 起），按 `images` 的数法数。`from` 省略为 0，≥ 0。
-- 适配器在这一行里找：Claude 是 `type` 为 `user` 的记录，`message.content` 里 `tool_use_id` 等于 `toolId` 的 `tool_result`，它的 `content` 数组里 `source.type` 为 `base64` 的 `image` 块，`source.media_type` 是类型；Codex 是 `response_item` 里 `type` 为 `function_call_output` 或 `custom_tool_call_output`、`call_id` 等于 `toolId` 的记录，`output` 数组里 `image_url` 以 `data:` 开头的 `input_image`，`data:<类型>;base64,` 之后是数据。找不到这一条、没有第 `image` 张、数据不是合法的 base64 或解码后为空，都回 `not_found`。远程地址的图片不取，也不计数。
+- `offset` 是 `chat.rows` 里那条 `toolResult` 或 `user` 的 `offset`，必须是行首且小于文件大小，否则回 `invalid_params`；从这里到下一个 `\n` 是一条完整的记录行（没写完的行回 `not_found`），超过 16 MiB 回 `too_large`。`toolId` 给出时是那条结果的 `toolId`，1–128 字节（和行里 `toolId` 的上限相同），取这条结果的图片；省略（或为空字符串）时取这一行用户消息的图片。`image` 是第几张（从 0 起），按那一行 `images` 的数法数。`from` 省略为 0，≥ 0。
+- **工具结果的图片**，适配器在这一行里找：Claude 是 `type` 为 `user` 的记录，`message.content` 里 `tool_use_id` 等于 `toolId` 的 `tool_result`，它的 `content` 数组里 `source.type` 为 `base64` 的 `image` 块，`source.media_type` 是类型；Codex 是 `response_item` 里 `type` 为 `function_call_output` 或 `custom_tool_call_output`、`call_id` 等于 `toolId` 的记录，`output` 数组里 `image_url` 以 `data:` 开头的 `input_image`，`data:<类型>;base64,` 之后是数据。不读服务器上的同名文件。找不到这一条、没有第 `image` 张、数据不是合法的 base64 或解码后为空，都回 `not_found`。远程地址的图片不取，也不计数。
+- **用户消息的图片**，按 `user` 行 `images` 的数法数到第 `image` 张：
+  - Claude 是 `type` 为 `user` 的记录，`message.content` 数组顶层（不进 `tool_result`）`type` 为 `image` 的块，按出现的顺序；排队的消息（`type` 为 `attachment`、`attachment.type` 为 `queued_command`、`commandMode` 为 `prompt` 或 `task-notification`）看 `attachment.prompt` 数组。这一块 `source.type` 为 `base64` 时取 `source.data`，`source.media_type` 是类型；别的来源回 `not_found`。
+  - Codex 是 `event_msg` 里的用户消息：`item_completed` 的 `item.type` 为 `UserMessage` 时，`item.content` 里 `type` 为 `image` 或 `local_image` 的块按出现的顺序；旧记录的 `user_message` 先数 `images` 再数 `local_images`，只数字符串元素。`image` 取 `image_url`（旧记录是字符串本身），以 `data:` 开头时按上面的 data URL 解，别的回 `not_found`。`local_image` 取 `path`（旧记录是字符串本身）：记录里只有路径，serve 读服务器上的这个文件（ADR-0041）。路径必须是合法 UTF-8、无控制字符、最长 4096 字节、以 `/` 开头且 `path.Clean` 后不变；打开后必须是常规文件（符号链接按目标算）。不满足、不存在、读不了都回 `not_found`，超过 20 MiB 回 `too_large`；类型按文件开头的字节认（PNG、JPEG、GIF、WebP），认不出回 `unsupported`。每块只读文件头和这一块的字节。
+  - 这一行不是用户消息、没有第 `image` 张、数据不是合法的 base64 或解码后为空，都回 `not_found`。
 - `mediaType` 只能是 `image/png`、`image/jpeg`、`image/gif`、`image/webp`（大小写不敏感，返回小写），别的回 `unsupported`。解码后超过 20 MiB 回 `too_large`。
 - `from` 必须小于 `size`，否则回 `invalid_params`。`data` 是第 `from` 到 `min(from + 524288, size)` 个字节；终端从 0 开始，每次用上一块的 `from` 加它的长度接着要，直到 `size`。块之间 `mediaType` 或 `size` 变了就放弃这张。
-- serve 每次重新读这一行，不缓存。图片和记录的其它内容一样不进日志、不写磁盘、不进错误信息（不变量 3）；对终端是不可信数据，解码前按 DESIGN §9.11.4 的上限检查尺寸。
+- serve 每次重新读这一行（和 Codex 的 `local_image` 文件），不缓存。图片和记录的其它内容一样不进日志、不写磁盘、不进错误信息（不变量 3），`local_image` 的路径也不进；对终端是不可信数据，解码前按 DESIGN §9.11.4 的上限检查尺寸。
 
 ### 6.18 `chat.turnChanges` / `chat.turnFile`
 

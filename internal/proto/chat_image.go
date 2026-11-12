@@ -10,21 +10,21 @@ const (
 	ChatImageChunk    = 512 << 10
 )
 
-// MethodChatImage takes an image a tool's result in a Chat carries (§6.17).
+// MethodChatImage takes an image a tool result or user message carries (§6.17).
 const MethodChatImage = "chat.image"
 
-// ChatImageParams name an image: the toolResult row's offset and toolId, which
-// of its images, and where in it the piece starts.
+// ChatImageParams name an image by its row offset, optional toolId, image index,
+// and where in it the piece starts. An empty toolId selects a user message.
 type ChatImageParams struct {
 	SubscriptionID string `json:"subscriptionId"`
 	Offset         int64  `json:"offset"`
-	ToolID         string `json:"toolId"`
+	ToolID         string `json:"toolId,omitempty"`
 	Image          int    `json:"image"`
 	From           int64  `json:"from,omitempty"`
 }
 
 func (p *ChatImageParams) Validate() *Error {
-	if !chatID.MatchString(p.SubscriptionID) || p.Offset < 0 || p.ToolID == "" || len(p.ToolID) > MaxChatToolBytes ||
+	if !chatID.MatchString(p.SubscriptionID) || p.Offset < 0 || len(p.ToolID) > MaxChatToolBytes ||
 		p.Image < 0 || p.From < 0 || p.From >= MaxChatImageBytes {
 		return Errorf(CodeInvalidParams, "invalid chat image parameters")
 	}
