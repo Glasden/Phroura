@@ -278,6 +278,10 @@ type Model struct {
 	// Helper is the helper on the server (protocol §3): checked and
 	// deployed as the connection comes up.
 	Helper Helper
+	// Usage is the status bar's usage of the agents' accounts (§9.21,
+	// ADR-0043): an entry for each agent with any, in proto.UsageAgents'
+	// order; nil while the setting is off or none is known.
+	Usage []AgentUsage
 	// ChannelA is the state of channel A, agents' way to the terminal
 	// (protocol §5.1).
 	ChannelA ChanAState
@@ -1445,6 +1449,9 @@ type Settings struct {
 	Quick []string
 	// Agents are the agents sessions can be started of (§11.2).
 	Agents []Agent
+	// StatusUsage shows the agents' usage in the status bar (§9.21, §11.4,
+	// ADR-0043).
+	StatusUsage bool
 
 	// Subagents are the Sub-agents group's settings (§11.5), SubagentsPage its
 	// tabs and the preset being edited, not saved.

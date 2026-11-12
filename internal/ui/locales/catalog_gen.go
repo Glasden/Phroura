@@ -21195,3 +21195,301 @@ func SettingsChatImagesNote() string { return In(i18n.Locale()).SettingsChatImag
 func (msgs Messages) SettingsChatImagesNote() string {
 	return Catalog.Format(msgs.locale, "settingsChatImagesNote", nil)
 }
+
+// UsageWindowMinutes says "{n}m"
+// in the language the app shows.
+//
+// Status bar, the agents' usage: the short label of a usage window n
+// minutes long, before its bar. As short as can be.
+func UsageWindowMinutes(n int) string { return In(i18n.Locale()).UsageWindowMinutes(n) }
+
+// UsageWindowMinutes says "{n}m"
+// in the language of msgs.
+//
+// Status bar, the agents' usage: the short label of a usage window n
+// minutes long, before its bar. As short as can be.
+func (msgs Messages) UsageWindowMinutes(n int) string {
+	return Catalog.Format(msgs.locale, "usageWindowMinutes", map[string]any{"n": n})
+}
+
+// UsageWindowHours says "{n}h"
+// in the language the app shows.
+//
+// Status bar, the agents' usage: the short label of a usage window n hours
+// long, before its bar. As short as can be.
+func UsageWindowHours(n int) string { return In(i18n.Locale()).UsageWindowHours(n) }
+
+// UsageWindowHours says "{n}h"
+// in the language of msgs.
+//
+// Status bar, the agents' usage: the short label of a usage window n hours
+// long, before its bar. As short as can be.
+func (msgs Messages) UsageWindowHours(n int) string {
+	return Catalog.Format(msgs.locale, "usageWindowHours", map[string]any{"n": n})
+}
+
+// UsageWindowDays says "{n}d"
+// in the language the app shows.
+//
+// Status bar, the agents' usage: the short label of a usage window n days
+// long, before its bar. As short as can be.
+func UsageWindowDays(n int) string { return In(i18n.Locale()).UsageWindowDays(n) }
+
+// UsageWindowDays says "{n}d"
+// in the language of msgs.
+//
+// Status bar, the agents' usage: the short label of a usage window n days
+// long, before its bar. As short as can be.
+func (msgs Messages) UsageWindowDays(n int) string {
+	return Catalog.Format(msgs.locale, "usageWindowDays", map[string]any{"n": n})
+}
+
+// UsageMinutes says "{n, plural, one {# minute} other {# minutes}}"
+// in the language the app shows.
+//
+// The agents' usage tooltip: a window n minutes long, or the time left
+// before it resets, under an hour.
+func UsageMinutes(n int) string { return In(i18n.Locale()).UsageMinutes(n) }
+
+// UsageMinutes says "{n, plural, one {# minute} other {# minutes}}"
+// in the language of msgs.
+//
+// The agents' usage tooltip: a window n minutes long, or the time left
+// before it resets, under an hour.
+func (msgs Messages) UsageMinutes(n int) string {
+	return Catalog.Format(msgs.locale, "usageMinutes", map[string]any{"n": n})
+}
+
+// UsageHours says "{n, plural, one {# hour} other {# hours}}"
+// in the language the app shows.
+//
+// The agents' usage tooltip: a usage window n hours long, as its line
+// starts.
+func UsageHours(n int) string { return In(i18n.Locale()).UsageHours(n) }
+
+// UsageHours says "{n, plural, one {# hour} other {# hours}}"
+// in the language of msgs.
+//
+// The agents' usage tooltip: a usage window n hours long, as its line
+// starts.
+func (msgs Messages) UsageHours(n int) string {
+	return Catalog.Format(msgs.locale, "usageHours", map[string]any{"n": n})
+}
+
+// UsageDays says "{n, plural, one {# day} other {# days}}"
+// in the language the app shows.
+//
+// The agents' usage tooltip: a usage window n days long, as its line
+// starts.
+func UsageDays(n int) string { return In(i18n.Locale()).UsageDays(n) }
+
+// UsageDays says "{n, plural, one {# day} other {# days}}"
+// in the language of msgs.
+//
+// The agents' usage tooltip: a usage window n days long, as its line
+// starts.
+func (msgs Messages) UsageDays(n int) string {
+	return Catalog.Format(msgs.locale, "usageDays", map[string]any{"n": n})
+}
+
+// UsageLeftHours says "{h} h {m} min"
+// in the language the app shows.
+//
+// The agents' usage tooltip: the time left before a window resets, under a
+// day.
+func UsageLeftHours(h int, m int) string { return In(i18n.Locale()).UsageLeftHours(h, m) }
+
+// UsageLeftHours says "{h} h {m} min"
+// in the language of msgs.
+//
+// The agents' usage tooltip: the time left before a window resets, under a
+// day.
+func (msgs Messages) UsageLeftHours(h int, m int) string {
+	return Catalog.Format(msgs.locale, "usageLeftHours", map[string]any{"h": h, "m": m})
+}
+
+// UsageLeftDays says "{d} d {h} h"
+// in the language the app shows.
+//
+// The agents' usage tooltip: the time left before a window resets, a day or
+// more.
+func UsageLeftDays(d int, h int) string { return In(i18n.Locale()).UsageLeftDays(d, h) }
+
+// UsageLeftDays says "{d} d {h} h"
+// in the language of msgs.
+//
+// The agents' usage tooltip: the time left before a window resets, a day or
+// more.
+func (msgs Messages) UsageLeftDays(d int, h int) string {
+	return Catalog.Format(msgs.locale, "usageLeftDays", map[string]any{"d": d, "h": h})
+}
+
+// UsageTipUsed says "{window}: {percent}% used, resets {when} (in {left})"
+// in the language the app shows.
+//
+// The agents' usage tooltip: a window's line. window is its length
+// (usageHours, usageDays), when the time it resets at, left the time until
+// then (usageLeftHours…).
+func UsageTipUsed(window string, percent int, when string, left string) string {
+	return In(i18n.Locale()).UsageTipUsed(window, percent, when, left)
+}
+
+// UsageTipUsed says "{window}: {percent}% used, resets {when} (in {left})"
+// in the language of msgs.
+//
+// The agents' usage tooltip: a window's line. window is its length
+// (usageHours, usageDays), when the time it resets at, left the time until
+// then (usageLeftHours…).
+func (msgs Messages) UsageTipUsed(window string, percent int, when string, left string) string {
+	return Catalog.Format(msgs.locale, "usageTipUsed", map[string]any{"window": window, "percent": percent, "when": when, "left": left})
+}
+
+// UsageTipSpent says "{window}: used up, back {when} (in {left})"
+// in the language the app shows.
+//
+// The agents' usage tooltip: the line of a window used up, which resets at
+// when.
+func UsageTipSpent(window string, when string, left string) string {
+	return In(i18n.Locale()).UsageTipSpent(window, when, left)
+}
+
+// UsageTipSpent says "{window}: used up, back {when} (in {left})"
+// in the language of msgs.
+//
+// The agents' usage tooltip: the line of a window used up, which resets at
+// when.
+func (msgs Messages) UsageTipSpent(window string, when string, left string) string {
+	return Catalog.Format(msgs.locale, "usageTipSpent", map[string]any{"window": window, "when": when, "left": left})
+}
+
+// UsageTipReset says "{window}: reset"
+// in the language the app shows.
+//
+// The agents' usage tooltip: the line of a window whose reset time has
+// passed: a new one starts as the agent is used next.
+func UsageTipReset(window string) string { return In(i18n.Locale()).UsageTipReset(window) }
+
+// UsageTipReset says "{window}: reset"
+// in the language of msgs.
+//
+// The agents' usage tooltip: the line of a window whose reset time has
+// passed: a new one starts as the agent is used next.
+func (msgs Messages) UsageTipReset(window string) string {
+	return Catalog.Format(msgs.locale, "usageTipReset", map[string]any{"window": window})
+}
+
+// UsageTipAhead says "{elapsed}% of the time gone, {diff}% ahead of an even pace"
+// in the language the app shows.
+//
+// The agents' usage tooltip, under a window's line: how much of its time
+// has gone, and how much more of it is used than that.
+func UsageTipAhead(elapsed int, diff int) string {
+	return In(i18n.Locale()).UsageTipAhead(elapsed, diff)
+}
+
+// UsageTipAhead says "{elapsed}% of the time gone, {diff}% ahead of an even pace"
+// in the language of msgs.
+//
+// The agents' usage tooltip, under a window's line: how much of its time
+// has gone, and how much more of it is used than that.
+func (msgs Messages) UsageTipAhead(elapsed int, diff int) string {
+	return Catalog.Format(msgs.locale, "usageTipAhead", map[string]any{"elapsed": elapsed, "diff": diff})
+}
+
+// UsageTipAheadOut says "{elapsed}% of the time gone, {diff}% ahead of an even pace; at this rate used up {when}"
+// in the language the app shows.
+//
+// The agents' usage tooltip, under a window's line: as usageTipAhead, and
+// when it would be used up going on at the same rate, before it resets.
+func UsageTipAheadOut(elapsed int, diff int, when string) string {
+	return In(i18n.Locale()).UsageTipAheadOut(elapsed, diff, when)
+}
+
+// UsageTipAheadOut says "{elapsed}% of the time gone, {diff}% ahead of an even pace; at this rate used up {when}"
+// in the language of msgs.
+//
+// The agents' usage tooltip, under a window's line: as usageTipAhead, and
+// when it would be used up going on at the same rate, before it resets.
+func (msgs Messages) UsageTipAheadOut(elapsed int, diff int, when string) string {
+	return Catalog.Format(msgs.locale, "usageTipAheadOut", map[string]any{"elapsed": elapsed, "diff": diff, "when": when})
+}
+
+// UsageTipBehind says "{elapsed}% of the time gone, {diff}% behind an even pace"
+// in the language the app shows.
+//
+// The agents' usage tooltip, under a window's line: how much of its time
+// has gone, and how much less of it is used than that.
+func UsageTipBehind(elapsed int, diff int) string {
+	return In(i18n.Locale()).UsageTipBehind(elapsed, diff)
+}
+
+// UsageTipBehind says "{elapsed}% of the time gone, {diff}% behind an even pace"
+// in the language of msgs.
+//
+// The agents' usage tooltip, under a window's line: how much of its time
+// has gone, and how much less of it is used than that.
+func (msgs Messages) UsageTipBehind(elapsed int, diff int) string {
+	return Catalog.Format(msgs.locale, "usageTipBehind", map[string]any{"elapsed": elapsed, "diff": diff})
+}
+
+// UsageTipEven says "{elapsed}% of the time gone, on an even pace"
+// in the language the app shows.
+//
+// The agents' usage tooltip, under a window's line: how much of its time
+// has gone, about as much as is used.
+func UsageTipEven(elapsed int) string { return In(i18n.Locale()).UsageTipEven(elapsed) }
+
+// UsageTipEven says "{elapsed}% of the time gone, on an even pace"
+// in the language of msgs.
+//
+// The agents' usage tooltip, under a window's line: how much of its time
+// has gone, about as much as is used.
+func (msgs Messages) UsageTipEven(elapsed int) string {
+	return Catalog.Format(msgs.locale, "usageTipEven", map[string]any{"elapsed": elapsed})
+}
+
+// UsageTipAge says "As of {ago}"
+// in the language the app shows.
+//
+// The agents' usage tooltip, last line, when the numbers have not come for
+// a while. ago is agoMinutes, agoHours or a date.
+func UsageTipAge(ago string) string { return In(i18n.Locale()).UsageTipAge(ago) }
+
+// UsageTipAge says "As of {ago}"
+// in the language of msgs.
+//
+// The agents' usage tooltip, last line, when the numbers have not come for
+// a while. ago is agoMinutes, agoHours or a date.
+func (msgs Messages) UsageTipAge(ago string) string {
+	return Catalog.Format(msgs.locale, "usageTipAge", map[string]any{"ago": ago})
+}
+
+// SettingsStatusUsage says "Show usage in the status bar"
+// in the language the app shows.
+//
+// Settings, Agents group: switch for the share of the agents' subscription
+// limits used, shown at the right of the status bar.
+func SettingsStatusUsage() string { return In(i18n.Locale()).SettingsStatusUsage() }
+
+// SettingsStatusUsage says "Show usage in the status bar"
+// in the language of msgs.
+//
+// Settings, Agents group: switch for the share of the agents' subscription
+// limits used, shown at the right of the status bar.
+func (msgs Messages) SettingsStatusUsage() string {
+	return Catalog.Format(msgs.locale, "settingsStatusUsage", nil)
+}
+
+// SettingsStatusUsageNote says "How much of each subscription's limits is used, by window (5 hours, 7 days), for every agent that has some. Claude Co…"
+// in the language the app shows.
+//
+// Settings, Agents group: note under the usage switch.
+func SettingsStatusUsageNote() string { return In(i18n.Locale()).SettingsStatusUsageNote() }
+
+// SettingsStatusUsageNote says "How much of each subscription's limits is used, by window (5 hours, 7 days), for every agent that has some. Claude Co…"
+// in the language of msgs.
+//
+// Settings, Agents group: note under the usage switch.
+func (msgs Messages) SettingsStatusUsageNote() string {
+	return Catalog.Format(msgs.locale, "settingsStatusUsageNote", nil)
+}

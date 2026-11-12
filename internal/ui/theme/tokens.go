@@ -69,6 +69,7 @@ type Tokens struct {
 	Notify         Notify
 	Chip           Chips
 	Progress       Progress
+	Usage          Usage
 	Spinner        Spinner
 	Diff           Diff
 	Graph          Graph

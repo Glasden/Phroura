@@ -31,7 +31,7 @@ func defaultSettings() view.Settings {
 		MonoFont: theme.MonoFamily, MonoFontSize: view.DefaultMonoFontSize, LineHeight: view.DefaultLineHeight,
 		Zoom: view.DefaultZoom, TerminalZoom: view.DefaultZoom, ChatZoom: view.DefaultZoom,
 		Agents: view.DefaultAgents(), Quick: view.DefaultQuick(), HoverHints: true, ChatChanges: true, ChatImages: true,
-		ConnectLast: true, AutoSplit: view.AutoSplitOff, AutoBrowse: true, AutoChanges: true, BrowseTree: true, DiffTree: true,
+		StatusUsage: true, ConnectLast: true, AutoSplit: view.AutoSplitOff, AutoBrowse: true, AutoChanges: true, BrowseTree: true, DiffTree: true,
 		AutoReconnect: true, MaxRetry: view.DefaultMaxRetry, GiveUp: view.DefaultGiveUp,
 		NotifyWaiting: true, NotifyTurnEnd: true, NotifyRequests: true, NotifyMerge: true, PromptPorts: true,
 		AgentTunnelCloseAfter: view.DefaultAgentTunnelCloseAfter,
@@ -91,6 +91,7 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 		{v.Preview.AutoZoomImage, &s.AutoZoomImage}, {v.Preview.BrowserControl, &s.BrowserControl},
 		{v.Preview.BrowseTree, &s.BrowseTree}, {v.Preview.DiffTree, &s.DiffTree},
 		{v.Chat.ChangeSummary, &s.ChatChanges}, {v.Chat.ReadImages, &s.ChatImages},
+		{v.General.StatusUsage, &s.StatusUsage},
 	} {
 		if b.saved.Present {
 			*b.dst = b.saved.V
@@ -309,6 +310,7 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 		AutoCollapseRight: override(s.AutoCollapseRight, false),
 		AutoSplit:         override(string(s.AutoSplit), string(view.AutoSplitOff)),
 		AutoReconnect:     override(s.AutoReconnect, true), MaxIntervalSeconds: override(s.MaxRetry, view.DefaultMaxRetry),
+		StatusUsage: override(s.StatusUsage, true),
 	}
 	if s.CloseAction >= 0 && s.CloseAction < len(settingsCloseActions) {
 		v.General.CloseAction = override(settingsCloseActions[s.CloseAction], settingsCloseActions[view.CloseAsk])

@@ -183,6 +183,10 @@ func (a *App) applyStatus(s chana.Status) {
 	}
 	a.statuses[name] = st
 	a.gitAgentsChanged()
+	// The usage that turn's requests used (ADR-0043).
+	if p.State == proto.StateIdle && (p.TurnEnd || had && prev.state == proto.StateRunning) {
+		a.usageSoon()
+	}
 	// A wait the agent's own record told first was told to no one (applySelf).
 	if p.State == proto.StateWaiting && (!had || prev.state != proto.StateWaiting || prev.selfSet) && a.m.Settings.NotifyWaiting && a.outOfSight(name) {
 		body := textsafe.Line(p.Message, 200)

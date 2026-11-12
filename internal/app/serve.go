@@ -153,6 +153,7 @@ func (a *App) startServe(c *connection, helper string) {
 				// Calls wait for Ready, which comes after OnHello and the
 				// first snapshot; a serve started again lists again.
 				a.loadHistory(c)
+				a.usageReady(c)
 				a.loadSecrets()
 				a.watchesReady(c)
 				a.endLeftSearch(c)

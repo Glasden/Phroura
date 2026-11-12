@@ -51,7 +51,12 @@ func TestSessionStatus(t *testing.T) {
 	a, p := serveApp(t, f)
 	a.now = func() time.Time { return now }
 	var timers []func()
-	a.after = func(_ time.Duration, fn func()) func() { timers = append(timers, fn); return func() {} }
+	a.after = func(d time.Duration, fn func()) func() {
+		if d != usageAfterTurn { // the usage read after a turn: TestUsage
+			timers = append(timers, fn)
+		}
+		return func() {}
+	}
 	until(t, p.drain, func() bool { return len(a.history) == 1 && a.hasRow("mylab") })
 	a.m.Shown = "ph-web-1"
 

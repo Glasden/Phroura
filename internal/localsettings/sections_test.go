@@ -192,6 +192,7 @@ func TestEqualCoversNewSectionFields(t *testing.T) {
 		"closeAction":        func(v *Snapshot) { v.General.CloseAction = Of("quit") },
 		"autoCollapse":       func(v *Snapshot) { v.General.AutoCollapseRight = Of(true) },
 		"autoSplit":          func(v *Snapshot) { v.General.AutoSplit = Of("overview") },
+		"statusUsage":        func(v *Snapshot) { v.General.StatusUsage = Of(false) },
 		"autoReconnect":      func(v *Snapshot) { v.General.AutoReconnect = Of(false) },
 		"maxInterval":        func(v *Snapshot) { v.General.MaxIntervalSeconds = Of(30) },
 		"giveUp":             func(v *Snapshot) { v.General.GiveUp = Of("never") },

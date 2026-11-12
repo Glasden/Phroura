@@ -334,6 +334,14 @@ func agentSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 		text(c, tx.SettingsAutoSave(), t.Type.Small, t.Color.TextMuted)
 	})
 	quickPalette(c, t, m)
+	// For every agent, so above their tabs (ADR-0043).
+	ui.Column(c).MaxWidth(880).Children(func() {
+		settingsList(c, t, func() {
+			settingsItem(c, t, true, tx.SettingsStatusUsage(), tx.SettingsStatusUsageNote(), func() {
+				widget.Switch(c, &s.StatusUsage, "").Label(tx.SettingsStatusUsage())
+			})
+		})
+	})
 	if len(s.Agents) == 0 {
 		return
 	}

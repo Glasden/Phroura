@@ -57,14 +57,16 @@ var screens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{tx.CardConfirmTitle(), tx.CardAllow(), tx.CardLater()}
 		}},
+	// With the agents' usage in the status bar (§9.21).
 	{name: "main-bar", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := mainModel(t, l, now, false)
 			m.Right.Chosen = 1
+			m.Usage = usageSample(now)
 			return m
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.DiffBase("main"), tx.ActivityAllowed(tx.ConfirmTunnel())}
+			return []string{tx.DiffBase("main"), tx.ActivityAllowed(tx.ConfirmTunnel()), tx.UsageWindowHours(5), "41%", "12%"}
 		}},
 	// Six ports in the status bar, four as chips and "+2", the prompt for
 	// a new one above its chip (§9.11.6).

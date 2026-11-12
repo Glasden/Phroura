@@ -62,8 +62,11 @@ type Preview struct {
 	BrowserControl                                                     Value[bool]
 }
 
+// General holds StatusUsage too: the agents' usage in the status bar
+// (ADR-0043, DESIGN §11.4), switched in the Agents group; absent is on.
 type General struct {
 	ConnectLastHost, AutoCollapseRight, AutoReconnect Value[bool]
+	StatusUsage                                       Value[bool]
 	MaxIntervalSeconds                                Value[int]
 	GiveUp, AutoSplit, CloseAction                    Value[string]
 }
@@ -296,6 +299,7 @@ func (s *Store) decode() {
 		CloseAction:       read(g, "closeAction", oneOf("ask", "quit", "tray")),
 		AutoCollapseRight: read[bool](g, "autoCollapseRight", nil),
 		AutoSplit:         read(g, "autoSplit", oneOf("off", "tabs", "overview", "grid")),
+		StatusUsage:       read[bool](g, "statusUsage", nil),
 		AutoReconnect:     read[bool](r, "auto", nil), MaxIntervalSeconds: read(r, "maxIntervalSeconds", func(v int) bool { return v >= 5 && v <= 300 }),
 		GiveUp: read(r, "giveUp", oneOf("5m", "30m", "2h", "never")),
 	}
@@ -514,6 +518,7 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	delete(g, "confirmClose")
 	put(g, "autoCollapseRight", v.General.AutoCollapseRight)
 	put(g, "autoSplit", v.General.AutoSplit)
+	put(g, "statusUsage", v.General.StatusUsage)
 	r := obj(g["reconnect"])
 	put(r, "auto", v.General.AutoReconnect)
 	put(r, "maxIntervalSeconds", v.General.MaxIntervalSeconds)

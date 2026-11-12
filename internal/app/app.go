@@ -246,6 +246,7 @@ type App struct {
 	resumable                    map[string]resumableSession // UI thread: gone sessions whose conversations rows resume, by name
 	closing                      map[string]int              // UI thread: closes on their way, by session; those are not to be resumable
 	hookRoots                    map[string][]string         // UI thread: sessions.list roots hooks told of, by agent
+	usage                        usageState                  // UI thread: the agents' usage for the status bar (ADR-0043)
 	statusTimer                  func()                      // UI thread: cancels the wait of regroupAfterGrace
 	historyTimer                 func()                      // UI thread: cancels a sessions.list to come
 	listHoldTimer                func()                      // UI thread: cancels the limit of Model.ListHeld
@@ -404,6 +405,7 @@ func (a *App) AfterFrame() {
 		a.syncPaneFont()
 		a.syncTerminalFonts()
 		a.syncSettings()
+		a.syncUsage()
 	}
 	a.framed()
 	a.syncSetup()

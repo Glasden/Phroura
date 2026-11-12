@@ -85,6 +85,7 @@ func (a *App) listHistory(c *connection, user bool) {
 			a.history = list
 			a.releaseList()
 			a.showStatuses()
+			a.usageNewRecords()
 			a.AfterFrame()
 		})
 	})

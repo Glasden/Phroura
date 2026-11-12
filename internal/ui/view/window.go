@@ -250,8 +250,8 @@ func connColor(t *theme.Tokens, s ConnState) ui.Color {
 }
 
 // statusBar builds the status bar (§2.1): the connection, the ports, the
-// compact activity bar while the right island is hidden, and the helper's
-// version and the terminal's size at the right.
+// compact activity bar while the right island is hidden, and the agents'
+// usage (§9.21), the helper's version and the terminal's size at the right.
 func statusBar(c *ui.Context, t *theme.Tokens, m *Model) {
 	tx := locales.In(c.Locale())
 	ui.Row(c).Height(t.Layout.StatusBar).Shrink(0).Padding(0, theme.Space(3.5)).Gap(theme.Space(3.5)).
@@ -275,6 +275,7 @@ func statusBar(c *ui.Context, t *theme.Tokens, m *Model) {
 			compactBar(c, t, m)
 		}
 		grow(c)
+		statusUsage(c, t, m)
 		statusUpdate(c, t, m)
 		if m.Helper.State == HelperReady && m.Helper.Version != "" {
 			mono(c, t, "helper "+textsafe.Line(m.Helper.Version, 32), t.Type.Caption, t.Color.TextMuted).Shrink(0)
