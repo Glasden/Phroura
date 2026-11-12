@@ -971,6 +971,8 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `chat.ready` | Chat 发送和中断前确认窗格的前台是这个 agent、不在模式里、agent 自己记的状态允许（§6.15，ADR-0023、0034） | — |
 | `chat.models` | 读取当前 Codex 配置目录的可选模型和思考等级（§6.16） | — |
 | `chat.image` | 取 Chat 里一条工具结果带的图片，分块（§6.17，ADR-0039） | — |
+| `chat.turnChanges` | 列一个回合改过的文件从回合开始前到现在的增删行数（§6.18，ADR-0040） | — |
+| `chat.turnFile` | 取一个回合改过的一个文件在回合开始前和现在的内容（§6.18，ADR-0040） | — |
 
 ### 6.4 `ports.subscribe`
 
@@ -1981,6 +1983,35 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 - `mediaType` 只能是 `image/png`、`image/jpeg`、`image/gif`、`image/webp`（大小写不敏感，返回小写），别的回 `unsupported`。解码后超过 20 MiB 回 `too_large`。
 - `from` 必须小于 `size`，否则回 `invalid_params`。`data` 是第 `from` 到 `min(from + 524288, size)` 个字节；终端从 0 开始，每次用上一块的 `from` 加它的长度接着要，直到 `size`。块之间 `mediaType` 或 `size` 变了就放弃这张。
 - serve 每次重新读这一行，不缓存。图片和记录的其它内容一样不进日志、不写磁盘、不进错误信息（不变量 3）；对终端是不可信数据，解码前按 DESIGN §9.11.4 的上限检查尺寸。
+
+### 6.18 `chat.turnChanges` / `chat.turnFile`
+
+右栏的"上一轮"（ADR-0040）：一个回合改过的文件，从回合开始前的内容到现在的内容。两个方法和 `git.changes`、`git.fileVersions` 对应：一个列文件和增删行数，一个给一个文件的两边。回合开始前的内容从记录推出来，不读 git，也不写任何东西。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// chat.turnChanges params：files 是回合改过的文件，changes 是改它的那些调用的 toolResult 行，按记录的顺序
+{"agent": "claude", "record": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl", "file": "2049:1837", "files": [{"path": "/home/u/proj/main.py", "changes": [{"offset": 45100, "toolId": "toolu_03"}, {"offset": 46020, "toolId": "toolu_05"}]}, {"path": "/home/u/proj/style.css", "changes": [{"offset": 47800, "toolId": "toolu_07"}]}, {"path": "/home/u/proj/logo.png", "changes": [{"offset": 48100, "toolId": "toolu_08"}]}, {"path": "/home/u/proj/notes.md", "changes": [{"offset": 48900, "toolId": "toolu_09"}]}]}
+// chat.turnChanges result：和 files 一一对应，顺序相同
+{"files": [{"path": "/home/u/proj/main.py", "status": "modified", "additions": 3, "deletions": 3}, {"path": "/home/u/proj/style.css", "status": "added", "additions": 28, "deletions": 0}, {"path": "/home/u/proj/logo.png", "status": "modified", "binary": true}, {"path": "/home/u/proj/notes.md", "status": "unknown"}]}
+// chat.turnFile params：一个文件，path 和 changes 同上
+{"agent": "codex", "record": "/home/u/.codex/sessions/2026/11/12/rollout-2026-11-12T09-00-00-0199.jsonl", "file": "2049:2210", "path": "/home/u/proj/main.py", "changes": [{"offset": 9120, "toolId": "exec-0199a1b2-0000-4000-a000-000000000001:0"}]}
+// chat.turnFile result：old 是回合开始前，new 是现在，null 是不存在；binary、truncated 同 git.fileVersions
+{"old": "def greet():\n    return \"Hello, world\"\n", "new": "def greet(name=\"world\"):\n    return f\"Hello, {name}\"\n", "binary": false, "truncated": false}
+// 推不出回合开始前的内容
+{"old": null, "new": "x = 1\n", "binary": false, "truncated": false, "unknown": true}
+```
+
+- `agent` 必须是支持 Chat 的 agent，否则回 `unsupported`。`record` 是 `chat.subscribe` 的 `path`，检查相同：绝对路径、`path.Clean` 后不变、是这个 agent 的记录（适配器认可的路径），否则回 `not_found`。`file` 是 `chat.rows` 给的文件标识；记录不存在、或现在打开的文件标识不同（被换掉了），回 `not_found`。
+- `files` 1–200 个，`path` 不重复；每个 `path` 是绝对路径、`path.Clean` 后不变；`changes` 1–256 条，`offset` ≥ 0，`toolId` 1–128 字节。不合规回 `invalid_params`。`chat.turnFile` 的 `path`、`changes` 规则相同。
+- 每条 change 是一条记录行：`offset` 是 `chat.rows` 里那条 `toolResult` 的 `offset`，读法同 §6.17（行首、小于文件大小、到下一个 `\n` 是完整的一行，最长 16 MiB）。和 §6.17 不同，一条 change 找不到或不合规只让这个文件成为 `unknown`，不让整个调用失败。
+- **Claude**：`type` 为 `user`、`message.content` 里恰好一个 `tool_result` 且它的 `tool_use_id` 等于 `toolId` 的记录，顶层 `toolUseResult` 是对象、`filePath` 等于 `path`。回合开始前的内容是**第一条** change 的 `toolUseResult.originalFile`：字符串是当时的内容，`null` 是当时不存在。没有这个字段、类型不对、或第一条不符合上面的条件，就是 `unknown`；后面的 change 不读。
+- **Codex**：`type` 为 `event_msg`、`payload.type` 为 `item_completed`、`payload.item.type` 为 `FileChange` 的记录；`toolId` 按最后一个 `:` 分成 `item.id` 和序号，序号是 `item.changes` 的键按字典序排好后的第几个（从 0 起，同 §6.13 的 `<id>:<序号>`）。那一项的键等于 `path`，或者它是带 `move_path` 的 `update` 且 `move_path` 等于 `path`。每条都要读，从现在的内容开始从最后一条往前撤销：`add` 之前不存在；`delete` 之前是它的 `content`；`update` 之前是把 `unified_diff` 反着打到之后的内容上（之后的内容不存在就推不出）。反着打时从后往前处理每个 hunk：hunk 的新侧（上下文行和 `+` 行，按 `\ No newline at end of file` 处理行尾）应当从 hunk 头的新起始行开始逐行吻合，换成旧侧（上下文行和 `-` 行）；对不上时在全文里找和新侧吻合、离那一行最近的位置，距离相同的有两处以上、或者一处也没有，就是 `unknown`。任何一条找不到、不合规、`status` 不是 `completed`，也是 `unknown`。改名之前对旧路径的改动算旧路径的，不跟着改名追。
+- **现在的内容**按 `path` 读服务器上的文件，跟随符号链接（agent 改的是链接指向的文件）：不存在为 `null`；不是普通文件就是 `unknown`。
+- **大小和二进制**：同 `git.fileVersions`。一边超过 384 KiB 时这一边不给内容，`truncated` 为真；不是合法 UTF-8 或含 NUL 字节时不给内容，`binary` 为真。`chat.turnFile` 的结果编码后超过 `git.fileVersions` 的上限时，两边都不给，`truncated` 为真。
+- **`status`**：`added`（之前不存在、现在存在）、`deleted`（之前存在、现在不存在）、`modified`（两边都存在且内容不同）、`unchanged`（两边相同，或两边都不存在）、`unknown`（推不出回合开始前的内容）。比较内容时每边读到 16 MiB 为止，超过的算不同。
+- **`additions`、`deletions`**：按行比较两边，和 `git diff --numstat` 同一口径：按 `\n` 分行，最后一行没有 `\n` 也算一行，只差结尾换行的一行算改了；一边不存在就是空。两个字段总是一起给，只在两边都不是二进制、都没有超过 384 KiB、`status` 不是 `unknown` 时给；比较的代价超过上限（编辑距离超过 4096 行）时也省略。`binary` 只在为真时出现。
+- `chat.turnFile` 的 `unknown` 只在为真时出现，这时 `old` 为 `null`，`new` 照常给。
+- serve 每次重新读记录行和文件，不缓存。文件内容和记录的其它内容一样不进日志、不写磁盘、不进错误信息（不变量 3）。
 
 ---
 
