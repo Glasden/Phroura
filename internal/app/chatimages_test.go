@@ -115,6 +115,22 @@ func TestChatImageComesInPieces(t *testing.T) {
 	}
 }
 
+// TestChatUserImage: an image of a message of the user's is asked for by the message's
+// row and no toolId (ADR-0041), as a tool's result's is otherwise.
+func TestChatUserImage(t *testing.T) {
+	h := chatApp(t)
+	pane := h.shown(t)
+	data := noisyPNG(t, 32, 24)
+	h.f.serveImage("image/png", data)
+	k := view.ChatImageKey{Offset: 300, N: 1}
+	h.a.do(view.Action{Kind: view.DoChatImage, Session: "one", Image: &k})
+	until(t, h.p.drain, func() bool { return pane.Images[k] != nil && pane.Images[k].State == view.ChatImageReady })
+	calls := h.f.imageCalls()
+	if len(calls) != 1 || calls[0].Offset != 300 || calls[0].ToolID != "" || calls[0].Image != 1 {
+		t.Fatalf("asked %+v", calls)
+	}
+}
+
 // TestChatImageFailures: what the server can't give is said once and not asked for
 // again; a failure it may get over is asked for again after a while; bytes that are
 // not the image they claim fail; nothing of it goes to the log but the reason.

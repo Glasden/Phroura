@@ -145,9 +145,9 @@ type ChatCompaction struct {
 	Threshold     int
 }
 
-// ChatImageKey is an image a tool's result in a Chat carries (ADR-0039): the
-// result's row, by its offset and toolId, and which of its images, from 0
-// (protocol §6.17).
+// ChatImageKey is an image a tool's result in a Chat carries (ADR-0039), or a
+// message of the user's (ADR-0041): the row, by its offset and the result's toolId,
+// "" for the user's, and which of its images, from 0 (protocol §6.17).
 type ChatImageKey struct {
 	Offset int64
 	ToolID string
@@ -208,9 +208,11 @@ type ChatAttachment struct {
 	Size, Done int64
 	State      ChatAttachState
 	// Image says that the agent takes it as an image (by its name), and Thumb is the
-	// image decoded on this machine for the card, nil while not, or if it can't be.
-	Image bool
-	Thumb *ui.Bitmap
+	// image decoded on this machine, whole, for the card and the full-window view
+	// (ADR-0041), nil while not, or if it can't be; Format is its kind, as "png".
+	Image  bool
+	Thumb  *ui.Bitmap
+	Format string
 }
 
 // ChatAttachReadyAll says that the attachments can go with a send: none on its way,
@@ -344,6 +346,10 @@ type ChatPane struct {
 	// view is how tall the list was in the last frame, which an open segment takes a
 	// part of at most (ADR-0028).
 	view float32
+	// userRow is how wide a row of a message of the user's was in a frame before:
+	// as many of its images show as one line of the widest its bubble can be holds
+	// (ADR-0041). 0 till a row with images was laid out.
+	userRow float32
 	// copied and copiedPart: the copy button that last copied, as of copiedAt.
 	copied     ChatKey
 	copiedPart int

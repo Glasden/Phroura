@@ -424,7 +424,7 @@ func chatRow(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string,
 			it := &p.items[e.item]
 			switch it.Kind {
 			case proto.ChatKindUser:
-				chatUser(c, t, it)
+				chatUser(c, t, m, p, name, it)
 				chatActions(c, t, m, p, it, hover, ui.End)
 			case proto.ChatKindText:
 				chatReply(c, t, m, p, name, it)
@@ -460,20 +460,35 @@ func chatPlain(c *ui.Context, t *theme.Tokens, s string, col ui.Color) ui.Elemen
 	return para(c, s, t.Type.Reading, col).LineHeight(t.Chat.Markdown.LineHeight).Selectable()
 }
 
-// chatUser builds a message of the user's: on the right, on Raised.
-func chatUser(c *ui.Context, t *theme.Tokens, it *ChatItem) {
-	tx := locales.In(c.Locale())
-	ui.Row(c).Justify(ui.End).Children(func() {
+// chatUser builds a message of the user's: on the right, on Raised, its images in a
+// line of tiles under its text (ADR-0041).
+func chatUser(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, it *ChatItem) {
+	pad := t.Space(3)
+	row := ui.Row(c).Justify(ui.End)
+	room := float32(0)
+	if it.Images > 0 {
+		// The tiles fill a line of the widest the bubble can be, as wide as such a row
+		// was in a frame before: a frame more follows as that changes, to fit them
+		// again. Every row is as wide, and one just built has no width yet.
+		if w := row.LayoutBounds().W; w > 0 && w != p.userRow {
+			p.userRow = w
+			c.Invalidate()
+		}
+		// Till one was, the column as wide as it gets.
+		w := p.userRow
+		if w <= 0 {
+			w = chatWidth(c, t)
+		}
+		room = w*t.Chat.UserWidth/100 - 2*pad
+	}
+	row.Children(func() {
 		ui.Column(c).Shrink(1).MinWidth(0).MaxWidthPercent(t.Chat.UserWidth).Background(t.Color.Raised).
-			Radius(t.Radius.Lg).Padding(t.Space(2), t.Space(3)).Gap(t.Space(1)).Children(func() {
+			Radius(t.Radius.Lg).Padding(t.Space(2), pad).Gap(t.Space(2)).Children(func() {
 			if it.Text != "" {
 				chatPlain(c, t, it.Text, t.Color.Text)
 			}
 			if it.Images > 0 {
-				ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-					icon(c, icons.Image, t.Icon.Small, t.Color.TextMuted)
-					text(c, tx.ChatImages(it.Images), t.Type.Small, t.Color.TextMuted)
-				})
+				chatUserShots(c, t, m, p, name, it, room)
 			}
 			chatCut(c, t, it.Truncated)
 		})

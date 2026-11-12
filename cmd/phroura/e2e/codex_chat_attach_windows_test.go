@@ -204,7 +204,7 @@ func TestCodexChatAttachments(t *testing.T) {
 	box := drive.ByLabel(tx.ChatComposer())
 	send := drive.ByLabel(tx.ChatSend()).Role("button")
 	cards := drive.ByLabel(tx.ChatAttachments())
-	imageCount := drive.ByLabel(tx.ChatImages(1)).Role("text")
+	imageCount := drive.ByLabel(tx.ChatUserImage()).Role("button")
 	submit := func(marker string) {
 		w.WaitFor("attachments uploaded and send enabled", func(tree *drive.Tree) bool {
 			nodes := tree.Find(send)
@@ -216,7 +216,7 @@ func TestCodexChatAttachments(t *testing.T) {
 		w.chatShows(codexEchoReply(marker))
 	}
 	images := func(n int) {
-		w.WaitFor("each sent image's count in Chat", func(tree *drive.Tree) bool {
+		w.WaitFor("each sent image's tile in Chat", func(tree *drive.Tree) bool {
 			return len(tree.Find(imageCount)) == n
 		})
 	}
@@ -253,4 +253,26 @@ func TestCodexChatAttachments(t *testing.T) {
 	images(2)
 
 	w.snap("codex-attachments-sent")
+
+	// Codex records the image-only message's picture as a local_image, a path on
+	// the server that serve reads. Its tile opens the full-window view, which says
+	// the picture's own size only once those bytes have come.
+	var last drive.Node
+	for _, tile := range w.WaitFor("both sent images' tiles", func(tree *drive.Tree) bool {
+		return len(tree.Find(imageCount)) == 2
+	}).Find(imageCount) {
+		if tile.Bounds != nil && (last.Bounds == nil || tile.Bounds.Y > last.Bounds.Y) {
+			last = tile
+		}
+	}
+	x, y, ok := last.Center()
+	if !ok {
+		t.Fatal("the image-only message's tile has no bounds")
+	}
+	w.ClickAt(x, y)
+	size, _, _ := strings.Cut(tx.ImageCaption(12, 8, "\x00", "", 0), "\x00")
+	w.Shown("the sent picture at its own size", drive.ByLabelPrefix(size))
+	w.snap("codex-attachment-zoom")
+	w.Key("Escape")
+	w.Gone("the full-window view", drive.ByLabel(tx.ImageZoomClose()))
 }

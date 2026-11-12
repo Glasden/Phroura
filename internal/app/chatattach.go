@@ -9,8 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/egoist/mygo/ui"
-
 	"phroura/internal/fsx"
 	"phroura/internal/proto"
 	"phroura/internal/ui/view"
@@ -187,17 +185,29 @@ func (a *App) chatAttachDecode(cs *chatState, id int, f LocalFile) {
 				return
 			}
 			if card := chatAttachCard(cs, id); card != nil {
-				card.Thumb = thumb
+				card.Thumb, card.Format = thumb.Bitmap, thumb.Format
 				a.AfterFrame()
 			}
 		})
 	})
 }
 
-func chatAttachThumb(ctx context.Context, f LocalFile) *ui.Bitmap {
+// chatAttachThumb decodes an image attached, whole, for its card and the full-window
+// view (ADR-0041): Bitmap is nil if it can't be.
+func chatAttachThumb(ctx context.Context, f LocalFile) view.Image {
 	if !chatAttachImage(f.Name) || f.Size > imageLimit {
-		return nil
+		return view.Image{}
 	}
+	data := chatAttachRead(ctx, f)
+	if data == nil {
+		return view.Image{}
+	}
+	return decodeFileImage(fsx.Content{Info: fsx.Info{Size: int64(len(data))}, Data: data})
+}
+
+// chatAttachRead reads an attachment's file on this machine, imageLimit bytes and one
+// more at most: nil if it can't. Off the UI thread.
+func chatAttachRead(ctx context.Context, f LocalFile) []byte {
 	reader, err := f.Open()
 	if err != nil || reader == nil {
 		return nil
@@ -210,7 +220,32 @@ func chatAttachThumb(ctx context.Context, f LocalFile) *ui.Bitmap {
 	if err != nil {
 		return nil
 	}
-	return decodeFileImage(fsx.Content{Info: fsx.Info{Size: int64(len(data))}, Data: data}).Bitmap
+	return data
+}
+
+// chatAttachCopy puts an image attached in name's Chat on the clipboard, as the
+// full-window view asks (ADR-0041): its file's bytes, read again off the UI thread,
+// as the right pane's copy takes a file's. UI thread.
+func (a *App) chatAttachCopy(name string, id int) {
+	cs := a.chats[name]
+	if cs == nil || a.shutdown || a.copyingImage {
+		return
+	}
+	f := cs.attach.files[id]
+	if f == nil || !chatAttachImage(f.local.Name) || f.local.Size > imageLimit {
+		return
+	}
+	local := f.local
+	a.worker(func() {
+		data := chatAttachRead(a.ctx, local)
+		a.o.Platform.Post(func() {
+			if data == nil || len(data) > imageLimit {
+				a.notify(view.NoticeError, view.NoticeImageCopyFailed)
+				return
+			}
+			a.copyImageData(data)
+		})
+	})
 }
 
 func chatAttachCard(cs *chatState, id int) *view.ChatAttachment {

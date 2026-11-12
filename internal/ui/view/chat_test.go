@@ -109,7 +109,17 @@ func chatRun(t *testing.T, edit func(m *Model)) (*ui.Tester, *Model, *[]Action) 
 	actions := &[]Action{}
 	tt, m, _ := run(t, func(now time.Time) *Model {
 		m := labelTerminal(chatModel(t, "en", now))
-		m.Do = func(a Action) { *actions = append(*actions, a) }
+		m.Do = func(a Action) {
+			// As the app does: an image asked for is on its way from then, and its
+			// tile asks no more (the user's images, ADR-0041, show in the fixture).
+			if p := m.Chats[a.Session]; a.Kind == DoChatImage && a.Image != nil && p != nil {
+				if p.Images == nil {
+					p.Images = map[ChatImageKey]*ChatImage{}
+				}
+				p.Images[*a.Image] = &ChatImage{State: ChatImageLoading}
+			}
+			*actions = append(*actions, a)
+		}
 		if edit != nil {
 			edit(m)
 		}

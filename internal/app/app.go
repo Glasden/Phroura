@@ -864,6 +864,8 @@ func (a *App) do(action view.Action) {
 		a.chatAttach(action)
 	case view.DoChatAttachRemove:
 		a.chatAttachRemove(action.Session, action.Item)
+	case view.DoChatAttachCopy:
+		a.chatAttachCopy(action.Session, action.Item)
 	case view.DoChatSend:
 		a.chatSend(action.Session, action.Name)
 	case view.DoChatInterrupt:

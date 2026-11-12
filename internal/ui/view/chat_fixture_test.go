@@ -96,6 +96,10 @@ func chatModel(t testing.TB, l lang, now time.Time) *Model {
 		Context:    ChatContext{Used: 184000, UsedKnown: true},
 		Compaction: ChatCompaction{Known: true, Window: 1000000, CompactWindow: 400000, AutoCompact: true, Threshold: 367000}}
 	p.Reset(chatFixtureRows(l, now))
+	// The screenshot the user's message carries (ADR-0041), as the app has it once
+	// taken: the 4:3 of a window's.
+	p.Images = map[ChatImageKey]*ChatImage{{Offset: 1000}: {State: ChatImageReady, Thumb: chatFixtureShot(t, 2),
+		Width: 1440, Height: 1080, Format: "png", Size: 182000}}
 	m.Chats = map[string]*ChatPane{m.Shown: p}
 	// The cards of ADR-0039, on as the app's defaults have them.
 	m.Settings.ChatChanges, m.Settings.ChatImages = true, true
@@ -338,6 +342,57 @@ var chatScreens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string { return []string{tx.ChatAttachBlocked(), tx.ChatAttachFailed()} }},
+	// An image attached, filling the window before it goes (ADR-0041): the box's
+	// other image a key or a side's click away.
+	{name: "main-chat-attach-zoom", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := chatModel(t, l, now)
+			m.Groups = groups(l, widget.SessionIdle)
+			p := m.Chats[m.Shown]
+			p.Send = ChatSendReady
+			p.Attachments = chatFixtureAttachments(t)
+			p.Attachments[1].Thumb, p.Attachments[1].Format = chatFixtureDesign(t, false), "png"
+			m.openAttachZoom(m.Shown, p, 2)
+			return m
+		},
+		act: func(tt *ui.Tester) {
+			tt.Move(720, 450)
+			tt.Frame()
+			tt.Advance(time.Second)
+			tt.Frame()
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{"empty-state.png", tx.ChatZoomCount("2", "2"), tx.ImageCopy(), tx.ChatZoomHint()}
+		}},
+	// A message of the user's with more images than a line of its bubble holds: the
+	// last tile says how many more (ADR-0041).
+	{name: "main-chat-user-images", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := chatModel(t, l, now)
+			p := m.Chats[m.Shown]
+			rows := chatFixtureRows(l, now)
+			for i := range rows {
+				if rows[i].Offset == 1000 {
+					rows[i].Images = 7
+				}
+			}
+			p.Reset(rows)
+			light, dark := chatFixtureDesign(t, false), chatFixtureDesign(t, true)
+			for n, im := range []*ChatImage{
+				{Thumb: chatFixtureShot(t, 2), Width: 1440, Height: 1080},
+				{Thumb: light, Width: 1920, Height: 1200},
+				{Thumb: chatFixtureShot(t, 0), Width: 390, Height: 844},
+				{Thumb: dark, Width: 1920, Height: 1200},
+				{Thumb: chatFixtureShot(t, 1), Width: 1440, Height: 1080},
+				{Thumb: light, Width: 1920, Height: 1200},
+				{Thumb: dark, Width: 1920, Height: 1200},
+			} {
+				im.State, im.Format, im.Size = ChatImageReady, "png", 120<<10
+				p.Images[ChatImageKey{Offset: 1000, N: n}] = im
+			}
+			return m
+		},
+		want: func(tx locales.Messages) []string { return []string{tx.ChatUserImage()} }},
 	// The picker's command went, and its result hasn't come: sending waits.
 	{name: "main-chat-switching", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {

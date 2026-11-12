@@ -1767,7 +1767,8 @@ type Action struct {
 	// turned to another worktree since.
 	Changes *[]DiffFile
 	Hunk    *GitHunkRef
-	// Item is an attachment's ID in Session's Chat, for DoChatAttachRemove.
+	// Item is an attachment's ID in Session's Chat, for DoChatAttachRemove and
+	// DoChatAttachCopy.
 	Item int
 	// Image is an image of Session's Chat, for DoChatImage and the others; by a
 	// pointer, as Action stays comparable.
@@ -2023,8 +2024,9 @@ const (
 	DoChatCopy
 	// DoChatLink opens Path, a link in a reply in Session's Chat, once it is parsed.
 	DoChatLink
-	// DoChatImage takes Image, an image a tool's result in Session's Chat carries,
-	// from the server into ChatPane.Images, made small for its tile (ADR-0039).
+	// DoChatImage takes Image, an image a tool's result or a message of the user's
+	// in Session's Chat carries, from the server into ChatPane.Images, made small
+	// for its tile (ADR-0039, ADR-0041).
 	// DoChatImageFull decodes it whole, for the full-window view, and lets go of the
 	// others' whole images; DoChatImageCopy puts it on the clipboard.
 	DoChatImage
@@ -2052,6 +2054,9 @@ const (
 	DoChatAttachPaste
 	// DoChatAttachRemove takes the attachment Item out of Session's Chat.
 	DoChatAttachRemove
+	// DoChatAttachCopy puts the attachment Item of Session's Chat, an image, on the
+	// clipboard, from its file on this machine (ADR-0041).
+	DoChatAttachCopy
 )
 
 // do sends a to m.Do.

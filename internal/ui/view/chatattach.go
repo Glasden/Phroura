@@ -37,7 +37,7 @@ func chatAttachments(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 		Label(tx.ChatAttachments()).Children(func() {
 		for _, a := range p.Attachments {
 			if a.Image && a.Thumb != nil {
-				chatAttachImage(c.Key(chatAttachKey{a.ID}), t, m, name, a)
+				chatAttachImage(c.Key(chatAttachKey{a.ID}), t, m, p, name, a)
 			} else {
 				chatAttachFile(c.Key(chatAttachKey{a.ID}), t, m, name, a)
 			}
@@ -53,43 +53,56 @@ func chatAttachDone(a ChatAttachment) float64 {
 	return float64(a.Done) / float64(a.Size)
 }
 
-// chatAttachImage is an image's card: the picture, cropped to a square. Its upload
-// shows as a bar along the bottom, a failed one as the border and a mark. The button
-// to take it out shows as the pointer or the keyboard is on the card, and always once
-// it failed: it is there all along, for Tab to reach.
-func chatAttachImage(c *ui.Context, t *theme.Tokens, m *Model, name string, a ChatAttachment) {
+// chatAttachImage is an image's card: the picture, cropped to a square, a button
+// that shows it filling the window (ADR-0041). Its upload shows as a bar along the
+// bottom, a failed one as the border and a mark, over the picture and letting the
+// pointer through to it. The button to take it out shows as the pointer or the
+// keyboard is on the card, and always once it failed: it is there all along, for Tab
+// to reach, beside the picture's button, not in it.
+func chatAttachImage(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, a ChatAttachment) {
 	tx := locales.In(c.Locale())
 	side := t.Chat.Attach
 	failed := a.State == ChatAttachFailed
-	border := t.Color.Hairline
-	tip := textsafe.Line(a.Name, chatAttachNameMost) + " · " + size(c.Locale(), a.Size)
+	label := textsafe.Line(a.Name, chatAttachNameMost)
+	tip := label + " · " + size(c.Locale(), a.Size)
 	if failed {
-		border = t.Color.Danger
-		tip = textsafe.Line(a.Name, chatAttachNameMost) + " · " + tx.ChatAttachFailed()
+		tip = label + " · " + tx.ChatAttachFailed()
 	}
-	card := ui.Box(c).Size(side, side).Shrink(0).Radius(t.Radius.Lg).Clip().Background(t.Color.Base).
-		Label(textsafe.Line(a.Name, chatAttachNameMost)).Tooltip(tip)
+	card := ui.Box(c).Size(side, side).Shrink(0).Radius(t.Radius.Lg).Clip().Background(t.Color.Base)
 	shown := float32(0)
 	if failed || card.Hovered() || card.FocusWithin() {
 		shown = 1
 	}
 	card.Children(func() {
-		ui.Image(c, a.Thumb).Size(side, side).Fit(ui.Cover)
+		open := ui.ButtonBase(c).Size(side, side).Label(label).Tooltip(tip)
+		if open.Clicked() {
+			m.openAttachZoom(name, p, a.ID)
+		}
+		open.Children(func() { ui.Image(c, a.Thumb).Size(side, side).Fit(ui.Cover) })
 		inset := t.Space(1.5)
 		switch a.State {
 		case ChatAttachUploading:
-			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(t.Color.Scrim)
-			ui.Box(c).Absolute().Left(inset).Bottom(inset).Children(func() {
+			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(t.Color.Scrim).PassThrough()
+			ui.Box(c).Absolute().Left(inset).Bottom(inset).PassThrough().Children(func() {
 				widget.Progress(c, side-2*inset, chatAttachDone(a))
 			})
 		case ChatAttachFailed:
 			ui.Box(c).Absolute().Left(t.Space(1)).Bottom(t.Space(1)).Size(t.Icon.Medium, t.Icon.Medium).
-				Radius(t.Radius.Pill).Background(t.Color.Overlay).Center().Children(func() {
+				Radius(t.Radius.Pill).Background(t.Color.Overlay).Center().PassThrough().Children(func() {
 				icon(c, icons.CircleX, t.Icon.Small, t.Color.Danger)
 			})
 		}
-		// The border over the picture, which would cover it at the corners otherwise.
-		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(t.Radius.Lg).Border(1, border)
+		// The border over the picture, which would cover it at the corners otherwise:
+		// Border as the pointer or the keyboard is on the picture, as a Chat's tiles
+		// have it, and Danger all along once the upload failed.
+		border := t.Color.Hairline
+		switch {
+		case failed:
+			border = t.Color.Danger
+		case open.Hovered() || open.Focused():
+			border = t.Color.Border
+		}
+		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(t.Radius.Lg).Border(1, border).PassThrough()
 		ui.Box(c).Absolute().Top(t.Space(1)).Right(t.Space(1)).Opacity(shown).Children(func() {
 			chatAttachRemove(c, t, m, name, a, true)
 		})

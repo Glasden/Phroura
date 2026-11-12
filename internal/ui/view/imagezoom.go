@@ -15,17 +15,20 @@ import (
 )
 
 // imageZoomState is the full-window image view (§9.11.4): one view, for the
-// image of a tab of the right pane and for the images a segment of a Chat read
-// (ADR-0039), which shows one of them at a time, the segment's others a key or
-// a click on a side away. It belongs to the window, and opens fitted.
+// image of a tab of the right pane, for the images a segment of a Chat read
+// (ADR-0039) or a message of the user's carries, and for the images attached in
+// a Chat's box (ADR-0041). It shows one of them at a time, the others a key or a
+// click on a side away. It belongs to the window, and opens fitted.
 type imageZoomState struct {
 	open, wasOpen bool
 	// tab is the shown session's image tab it shows, "" when it shows a Chat's.
 	tab string
-	// refs are the images of a segment of session's Chat it shows, index the one
-	// it shows now.
+	// refs are the images of a segment or a message of session's Chat it shows,
+	// or attach the IDs of the images attached in its box; index is the one it
+	// shows now.
 	session string
 	refs    []chatImageRef
+	attach  []int
 	index   int
 	actual  bool
 	pan     ui.Point
@@ -54,12 +57,36 @@ func (m *Model) openChatZoom(name string, refs []chatImageRef, i int) {
 	m.showZoom(imageZoomState{session: name, refs: slices.Clone(refs), index: i})
 }
 
+// openAttachZoom shows the image attached as id in name's Chat's box over the
+// window, its other images attached a key away. It takes the focus as
+// ZoomImage does: only the user opens it.
+func (m *Model) openAttachZoom(name string, p *ChatPane, id int) {
+	var ids []int
+	for _, a := range p.Attachments {
+		if a.Image && a.Thumb != nil {
+			ids = append(ids, a.ID)
+		}
+	}
+	if i := slices.Index(ids, id); i >= 0 {
+		m.showZoom(imageZoomState{session: name, attach: ids, index: i})
+	}
+}
+
 // showZoom opens the view on z, fitted. What the view noted across frames
 // stays: whether it showed, which the focus goes in by, and the whole image it
 // holds, which it lets go of itself.
 func (m *Model) showZoom(z imageZoomState) {
 	z.open, z.wasOpen, z.held, z.full = true, m.zoom.wasOpen, m.zoom.held, m.zoom.full
 	m.zoom = z
+}
+
+// zoomCount is how many images the view goes through: a segment's or a
+// message's, or those attached; a tab's is one.
+func (st *imageZoomState) zoomCount() int {
+	if st.attach != nil {
+		return len(st.attach)
+	}
+	return len(st.refs)
 }
 
 // ZoomedImage is the tab the full-window view shows, "" while it is closed or
@@ -75,10 +102,20 @@ func (m *Model) ZoomedImage() string {
 // false while it is closed or shows a tab's.
 func (m *Model) ChatZoomed() (session string, key ChatImageKey, ok bool) {
 	st := &m.zoom
-	if !st.open || st.tab != "" || st.index < 0 || st.index >= len(st.refs) {
+	if !st.open || st.tab != "" || st.attach != nil || st.index < 0 || st.index >= len(st.refs) {
 		return "", ChatImageKey{}, false
 	}
 	return st.session, st.refs[st.index].key, true
+}
+
+// AttachZoomed is the attachment the full-window view shows, for tests; ok is
+// false while it is closed or shows something else.
+func (m *Model) AttachZoomed() (session string, id int, ok bool) {
+	st := &m.zoom
+	if !st.open || st.attach == nil || st.index < 0 || st.index >= len(st.attach) {
+		return "", 0, false
+	}
+	return st.session, st.attach[st.index], true
 }
 
 // PickedTab tells the view the user picked tb, which shows now: the first
@@ -109,6 +146,27 @@ type zoomShown struct {
 	copy func()
 }
 
+// attachShows is what the view shows of an image attached in a Chat's box: the
+// bitmap its card shows, decoded whole on this machine. ok is false once it is
+// gone from the box, or has no bitmap.
+func (m *Model) attachShows() (z zoomShown, ok bool) {
+	st := &m.zoom
+	p := m.Chats[st.session]
+	if p == nil || st.index < 0 || st.index >= len(st.attach) {
+		return z, false
+	}
+	name, id := st.session, st.attach[st.index]
+	i := slices.IndexFunc(p.Attachments, func(a ChatAttachment) bool { return a.ID == id })
+	if i < 0 || p.Attachments[i].Thumb == nil {
+		return z, false
+	}
+	a := p.Attachments[i]
+	w, h := a.Thumb.Size()
+	return zoomShown{name: textsafe.Line(a.Name, chatAttachNameMost),
+		im:   &Image{State: FileLoaded, Bitmap: a.Thumb, Format: a.Format, Size: a.Size, Width: w, Height: h},
+		copy: func() { m.do(Action{Kind: DoChatAttachCopy, Session: name, Item: id}) }}, true
+}
+
 // zoomShows is what the view shows: ok is false when nothing can show any more,
 // its tab or its Chat gone, or the tab's image unable to show, which the tab
 // says. It asks for a Chat's image as it comes to show, and for it whole.
@@ -131,13 +189,16 @@ func (m *Model) zoomShows(tx locales.Messages) (z zoomShown, ok bool) {
 		}
 		return z, true
 	}
+	if st.attach != nil {
+		return m.attachShows()
+	}
 	p := m.Chats[st.session]
 	if p == nil || st.index < 0 || st.index >= len(st.refs) {
 		return z, false
 	}
 	name, r := st.session, st.refs[st.index]
 	k := r.key
-	z = zoomShown{name: tx.ChatShotLabel(), wait: tx.ChatZoomLoading(),
+	z = zoomShown{name: chatShotName(tx, p, r), wait: tx.ChatZoomLoading(),
 		copy: func() { m.do(Action{Kind: DoChatImageCopy, Session: name, Image: &k}) }}
 	if r.label != "" {
 		z.path = chatShotName(tx, p, r)
@@ -202,7 +263,7 @@ func imageZoom(c *ui.Context, t *theme.Tokens, m *Model) {
 func imageZoomBody(c *ui.Context, t *theme.Tokens, m *Model, backdrop ui.Element, z zoomShown) ui.Element {
 	tx := locales.In(c.Locale())
 	st := &m.zoom
-	n := len(st.refs)
+	n := st.zoomCount()
 	step := func(i int) {
 		if i >= 0 && i < n && i != st.index {
 			st.index, st.pan = i, ui.Point{}

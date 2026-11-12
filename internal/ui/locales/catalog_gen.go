@@ -17148,20 +17148,6 @@ func (msgs Messages) ChatTruncated() string {
 	return Catalog.Format(msgs.locale, "chatTruncated", nil)
 }
 
-// ChatImages says "{count, plural, one {# image} other {# images}}"
-// in the language the app shows.
-//
-// Chat: under a user's message with images, which Chat doesn't show.
-func ChatImages(count int) string { return In(i18n.Locale()).ChatImages(count) }
-
-// ChatImages says "{count, plural, one {# image} other {# images}}"
-// in the language of msgs.
-//
-// Chat: under a user's message with images, which Chat doesn't show.
-func (msgs Messages) ChatImages(count int) string {
-	return Catalog.Format(msgs.locale, "chatImages", map[string]any{"count": count})
-}
-
 // ChatInput says "Input"
 // in the language the app shows.
 //
@@ -20972,6 +20958,24 @@ func ChatShotLabel() string { return In(i18n.Locale()).ChatShotLabel() }
 // on its tile and in the full-window view.
 func (msgs Messages) ChatShotLabel() string {
 	return Catalog.Format(msgs.locale, "chatShotLabel", nil)
+}
+
+// ChatUserImage says "Image you sent"
+// in the language the app shows.
+//
+// Chat: what an image in a message of the user's is called, for its tile's
+// accessible name and the full-window view's header; the record has no file
+// name for it.
+func ChatUserImage() string { return In(i18n.Locale()).ChatUserImage() }
+
+// ChatUserImage says "Image you sent"
+// in the language of msgs.
+//
+// Chat: what an image in a message of the user's is called, for its tile's
+// accessible name and the full-window view's header; the record has no file
+// name for it.
+func (msgs Messages) ChatUserImage() string {
+	return Catalog.Format(msgs.locale, "chatUserImage", nil)
 }
 
 // ChatShotFailed says "Can't show"

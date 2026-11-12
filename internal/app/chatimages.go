@@ -54,11 +54,12 @@ type chatImages struct {
 	fullOn bool
 }
 
-// chatImage takes the view's asking for an image of name's Chat: it is on its way from
-// then, and comes as soon as the Chat can ask the server. UI thread.
+// chatImage takes the view's asking for an image of name's Chat, a tool's result's or,
+// with no ToolID, a message of the user's (ADR-0041): it is on its way from then, and
+// comes as soon as the Chat can ask the server. UI thread.
 func (a *App) chatImage(name string, k *view.ChatImageKey) {
 	cs := a.chats[name]
-	if cs == nil || k == nil || k.ToolID == "" || len(k.ToolID) > proto.MaxChatToolBytes || k.Offset < 0 || k.N < 0 {
+	if cs == nil || k == nil || len(k.ToolID) > proto.MaxChatToolBytes || k.Offset < 0 || k.N < 0 {
 		return
 	}
 	if cs.pane.Images[*k] != nil {

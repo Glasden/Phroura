@@ -363,11 +363,13 @@ func (p *ChatPane) SetCards(on bool) {
 	}
 }
 
-// chatImageRef is an image a segment shows (ADR-0039): which, and what the call that
-// read it said it was, "" where nothing did.
+// chatImageRef is an image a segment (ADR-0039) or a message of the user's
+// (ADR-0041) shows: which, what the call that read it said it was, "" where nothing
+// did, and whether the user sent it.
 type chatImageRef struct {
 	key   ChatImageKey
 	label string
+	user  bool
 }
 
 // segmentImages are the images the results of the items from to to carry, in their

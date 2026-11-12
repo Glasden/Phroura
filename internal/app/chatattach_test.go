@@ -119,8 +119,30 @@ func TestChatAttachThumbnail(t *testing.T) {
 	f.settled(t)
 	until(t, f.p.drain, func() bool { return f.cs.pane.Attachments[0].Thumb != nil })
 	card := f.cs.pane.Attachments[0]
-	if card.State != view.ChatAttachReady || !card.Image || card.Thumb == nil {
+	if card.State != view.ChatAttachReady || !card.Image || card.Thumb == nil || card.Format != "png" {
 		t.Fatalf("card %+v", card)
+	}
+	// Decoded whole, for the full-window view (ADR-0041), whose copy reads the
+	// local file again.
+	if w, h := card.Thumb.Size(); w != 16 || h != 16 {
+		t.Fatalf("thumb %d×%d", w, h)
+	}
+	f.a.do(view.Action{Kind: view.DoChatAttachCopy, Session: "one", Item: card.ID})
+	until(t, f.p.drain, func() bool {
+		f.p.mu.Lock()
+		defer f.p.mu.Unlock()
+		return len(f.p.clipboardImages) == 1 && !f.a.copyingImage
+	})
+	f.p.mu.Lock()
+	copied := f.p.clipboardImages[0]
+	f.p.mu.Unlock()
+	if !bytes.Equal(copied, data.Bytes()) {
+		t.Fatal("copied something other than the attached file")
+	}
+	f.a.do(view.Action{Kind: view.DoChatAttachCopy, Session: "one", Item: card.ID + 1})
+	f.p.drain()
+	if f.a.copyingImage {
+		t.Fatal("an unknown attachment started a copy")
 	}
 }
 
