@@ -813,6 +813,11 @@ type Diff struct {
 	// place of the working tree's: a commit opened from History, or what
 	// an agent's diff.open compared. Base and Filter wait behind it.
 	Compare *DiffCompare
+	// Turn has Files and Body be the files of the turn of the session's
+	// Chat's latest card, from before the turn to now, read only
+	// (ADR-0040). Base and Filter wait behind it. TurnOffered says there is
+	// such a card: the base's popover offers its turn.
+	Turn, TurnOffered bool
 	// GitSync is how the branch stands to its upstream.
 	GitSync
 	// Operation is what the working tree is in the middle of, one of
@@ -1063,6 +1068,9 @@ type DiffBody struct {
 	// are the versions the body was read at, which a hunk gives back.
 	Hunks        bool
 	OldID, NewID string
+	// Unknown says that, in the last turn's changes, the file's content
+	// before the turn could not be worked out from the record (ADR-0040).
+	Unknown bool
 }
 
 // Drawer is the activity drawer's state that is the user's (§3.1).
@@ -1749,7 +1757,9 @@ type Action struct {
 	// comparable.
 	Files *[]string
 	// On is what DoChatShow shows: the Chat, or the terminal; for
-	// DoPlaceProject, pinned; for DoCollapseProject, collapsed.
+	// DoPlaceProject, pinned; for DoCollapseProject, collapsed; for
+	// DoOpenChanges, that the Chat's latest card sent it, whose turn's
+	// changes show (ADR-0040).
 	On bool
 	// Changes are the files DoGitStage, DoGitUnstage and DoGitDiscard act
 	// on, as the list showed them at the click; Hunk is the hunk DoGitHunk
@@ -1902,7 +1912,8 @@ const (
 	// The right island's "+" menu (§9.11.1): DoOpenPath opens Path, as the
 	// user typed it, from the shown session's project; DoOpenChanges its
 	// working tree's changes, or Dir's when set, as Chat's branch sends
-	// the agent's; DoOpenComplete lists the directory Path, the
+	// the agent's, choosing Path, a file of Chat's card, when set, and
+	// showing the last turn's changes for On (ADR-0040); DoOpenComplete lists the directory Path, the
 	// path typed up to its last slash, into Model.Complete; DoOpenPreview
 	// previews the URL Path, on the server's loopback, as PreviewURL made
 	// it.
@@ -1920,9 +1931,11 @@ const (
 	// DoDiffBase compares Tab's changes with the revision Name instead,
 	// as "main" or "HEAD"; DoDiffFork with the commit where the branch
 	// Name and the working tree's commit forked. DoDiffRefs reads the
-	// branches the choice is among.
+	// branches the choice is among. DoDiffTurn compares Tab's changes with
+	// before the turn of its session's Chat's latest card (ADR-0040).
 	DoDiffBase
 	DoDiffFork
+	DoDiffTurn
 	DoDiffRefs
 	// DoDiffWorktree shows the changes of the worktree at Path in Tab, or
 	// in the tab that already shows them (§9.8).

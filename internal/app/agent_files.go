@@ -215,9 +215,10 @@ func (f connectionFiles) ShowDiff(ctx context.Context, p proto.DiffOpenParams, o
 		if p.Commit != "" {
 			a.readCommitMessage(tab)
 		}
-		// Files, not entries: grouped, a path can have two.
+		// Files, not entries: grouped, a path can have two. Those of the
+		// question, which the last turn may show in place of (ADR-0040).
 		paths := map[string]bool{}
-		for _, f := range tab.diff.Files {
+		for _, f := range tab.listedFiles(tab.lastSplit && tab.diff.Compare == nil) {
 			paths[f.Path] = true
 		}
 		count = len(paths)

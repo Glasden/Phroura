@@ -110,6 +110,11 @@ func diffView(c *ui.Context, t *theme.Tokens, m *Model, id string, d *Diff) {
 			return
 		default:
 			diffHead(c, t, m, d, act, id)
+			if len(d.Files) == 0 && d.Turn {
+				// What the turn changed is all undone, or not in this repository.
+				empty(c, t, icons.History, tx.DiffTurnClean(), "", "", nil)
+				return
+			}
 			if len(d.Files) == 0 {
 				diffClean(c, t, d, act, open)
 				if d.Split {
@@ -184,7 +189,7 @@ func diffHead(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Action
 				kind = DoDiffFork
 			}
 			m.do(Action{Kind: kind, Tab: id, Name: base})
-		}, func() { act(DoDiffRefs) })
+		}, func() { act(DoDiffTurn) }, func() { act(DoDiffRefs) })
 		if d.Filter != "" {
 			diffFilter(c, t, d.Filter, func() { act(DoDiffAll) })
 		}
@@ -350,16 +355,20 @@ const diffBaseRows = 6
 // would send; the commit where the branch forked from the repository's
 // main one, which is all the branch did; or a branch, tag or commit typed
 // or picked among the repository's branches, which what is typed narrows.
-// A revision must be one protocol §6.8 lets go to git. refs asks for the
-// branches as the popover opens.
-func diffBase(c *ui.Context, t *theme.Tokens, d *Diff, setBase func(base string, fork bool), refs func()) {
+// A revision must be one protocol §6.8 lets go to git. Under HEAD, the turn
+// of the session's Chat's latest card while there is one (ADR-0040), which
+// setTurn chooses. refs asks for the branches as the popover opens.
+func diffBase(c *ui.Context, t *theme.Tokens, d *Diff, setBase func(base string, fork bool), setTurn, refs func()) {
 	tx := locales.In(c.Locale())
 	base := d.Base
 	if base == "" {
 		base = "HEAD"
 	}
 	label := tx.DiffBase(textsafe.Line(base, 32))
-	if d.Fork {
+	switch {
+	case d.Turn:
+		label = tx.DiffBaseTurn()
+	case d.Fork:
 		label = tx.DiffBaseFork(textsafe.Line(base, 32))
 	}
 	b := ui.ButtonBase(c.Key("base")).Height(t.Chip.Height).Shrink(1).MinWidth(0).Padding(0, theme.Space(1.5)).
@@ -385,13 +394,14 @@ func diffBase(c *ui.Context, t *theme.Tokens, d *Diff, setBase func(base string,
 			return
 		}
 		st.open = false
-		if rev != base || fork != d.Fork {
+		// Out of the last turn, back to a revision, even the one waiting.
+		if d.Turn || rev != base || fork != d.Fork {
 			setBase(rev, fork)
 		}
 	}
-	// option is a row of the popover that chooses rev, checked while it is
-	// what the changes are against.
-	option := func(key, name, rev string, fork bool) {
+	// row is a row of the popover named name, checked while on, that does
+	// pick as it is clicked.
+	row := func(key, name string, on bool, pick func()) {
 		row := ui.ButtonBase(c.Key(key)).Height(t.Height.MenuRow).Padding(0, theme.Space(2.5)).Gap(theme.Space(2)).
 			AlignItems(ui.Center).Justify(ui.Start).Radius(t.Radius.Md).Label(name)
 		if row.Hovered() {
@@ -399,15 +409,20 @@ func diffBase(c *ui.Context, t *theme.Tokens, d *Diff, setBase func(base string,
 		}
 		row.Children(func() {
 			check := t.Color.Text
-			if base != rev || fork != d.Fork {
+			if !on {
 				check = ui.Transparent
 			}
 			icon(c, icons.Check, t.Icon.Small, check)
 			text(c, name, t.Type.Body, t.Color.Text).Shrink(1).MinWidth(0)
 		})
 		if row.Clicked() {
-			choose(rev, fork)
+			pick()
 		}
+	}
+	// option is a row that chooses rev, checked while it is what the changes
+	// are against.
+	option := func(key, name, rev string, fork bool) {
+		row(key, name, !d.Turn && base == rev && fork == d.Fork, func() { choose(rev, fork) })
 	}
 	var in ui.Element
 	widget.Popover(c, b, &st.open, func(panel ui.Element) {
@@ -417,6 +432,14 @@ func diffBase(c *ui.Context, t *theme.Tokens, d *Diff, setBase func(base string,
 				text(c, tx.DiffBaseTitle(), t.Type.BodyStrong, t.Color.Text)
 			})
 			option("head", tx.DiffBaseHead(), "HEAD", false)
+			if d.Turn || d.TurnOffered {
+				row("turn", tx.DiffBaseTurnOption(), d.Turn, func() {
+					st.open = false
+					if !d.Turn {
+						setTurn()
+					}
+				})
+			}
 			if up := d.Upstream; up != "" && proto.ValidGitRevision(up) {
 				option("upstream", tx.DiffBaseUpstream(textsafe.Line(up, 48)), up, false)
 			}
@@ -694,6 +717,8 @@ func diffBody(c *ui.Context, t *theme.Tokens, m *Model, d *Diff, act func(Action
 			ui.Column(c).Fill().Center().Children(func() {
 				text(c, tx.FileLoading(), t.Type.Small, t.Color.TextMuted)
 			})
+		case b.Unknown:
+			empty(c, t, icons.History, tx.DiffTurnUnknown(), tx.DiffTurnUnknownWhy(), "", nil)
 		case b.State == FileBinary:
 			empty(c, t, icons.File, tx.DiffBinary(), "", "", nil)
 		case b.State == FileTooLarge:
@@ -753,6 +778,9 @@ func statusColor(t *theme.Tokens, s byte) ui.Color {
 		return t.Diff.Renamed
 	case 'U':
 		return t.Diff.Conflict
+	case '!':
+		// A last turn's file whose earlier side is not known (ADR-0040).
+		return t.Color.TextMuted
 	}
 	return t.Diff.Untracked
 }

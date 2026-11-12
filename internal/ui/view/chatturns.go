@@ -1,7 +1,9 @@
 package view
 
 import (
+	"cmp"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -235,11 +237,14 @@ func (p *ChatPane) addTurn(start, from, end int, followed bool) {
 
 // chatFileChange is a file a turn changed, as its card lists it (ADR-0039): its
 // path, as the record has it, and the lines the turn added and took away, counted
-// says whether any of its calls told them.
+// says whether any of its calls told them; refs are the results of the calls that
+// changed it, in the record's order, which the right pane's "last turn" works
+// from (ADR-0040).
 type chatFileChange struct {
 	path           string
 	added, removed int
 	counted        bool
+	refs           []proto.ChatTurnChange
 }
 
 // chatChanges says that a call changes files: what a turn's card counts.
@@ -265,6 +270,9 @@ func (p *ChatPane) changesIn(from, end int) []chatFileChange {
 			at[it.Summary] = i
 			out = append(out, chatFileChange{path: it.Summary})
 		}
+		if r := it.Result; r.ToolID != "" {
+			out[i].refs = append(out[i].refs, proto.ChatTurnChange{Offset: r.Offset, ToolID: r.ToolID})
+		}
 		if r := it.Result; r.Added != nil && r.Removed != nil {
 			out[i].added += *r.Added
 			out[i].removed += *r.Removed
@@ -274,9 +282,82 @@ func (p *ChatPane) changesIn(from, end int) []chatFileChange {
 	return out
 }
 
-// setCards has the list end the turns that changed files in a card of their changes,
-// or not, as the settings say: its rows are laid out again as that changes.
-func (p *ChatPane) setCards(on bool) {
+// lastCard is the latest turn that ends in a card of changes, -1 for none: the one
+// whose card opens the right pane's "last turn" (ADR-0040).
+func (p *ChatPane) lastCard() int {
+	for i := len(p.turns) - 1; i >= 0; i-- {
+		if len(p.turns[i].changes) > 0 {
+			return i
+		}
+	}
+	return -1
+}
+
+// ChatLastTurn is the turn of a Chat's latest card of changes, as the right pane's
+// "last turn" compares it (ADR-0040): the turn's key, and its files, each with the
+// results of the calls that changed it in the record's order. Paths are absolute
+// and clean: one the record gives from where the agent works is of that directory,
+// and one that is neither is left out.
+type ChatLastTurn struct {
+	Key   ChatKey
+	Files []proto.ChatTurnFileSpec
+}
+
+// LastTurnKey is the key of the turn of the latest card, false while there is
+// none: what tells LastTurn's turn from another without working it out. A card
+// is of a turn that ended, whose files stay as they are.
+func (p *ChatPane) LastTurnKey() (ChatKey, bool) {
+	p.laidOut()
+	ti := p.lastCard()
+	if ti < 0 {
+		return ChatKey{}, false
+	}
+	return p.turns[ti].key(p.items), true
+}
+
+// LastTurn is the turn of the latest card, false while there is none: the cards
+// are off, or no turn that ended changed files.
+func (p *ChatPane) LastTurn() (ChatLastTurn, bool) {
+	p.laidOut()
+	ti := p.lastCard()
+	if ti < 0 {
+		return ChatLastTurn{}, false
+	}
+	tr := &p.turns[ti]
+	out := ChatLastTurn{Key: tr.key(p.items)}
+	// A file the record names two ways is one file, its calls in the record's
+	// order.
+	at := map[string]int{}
+	for _, f := range tr.changes {
+		name := f.path
+		if !path.IsAbs(name) {
+			if p.Dir == "" {
+				continue
+			}
+			name = path.Join(p.Dir, name)
+		}
+		name = path.Clean(name)
+		if len(f.refs) == 0 {
+			continue
+		}
+		i, ok := at[name]
+		if !ok {
+			i = len(out.Files)
+			at[name] = i
+			out.Files = append(out.Files, proto.ChatTurnFileSpec{Path: name})
+		}
+		out.Files[i].Changes = append(out.Files[i].Changes, f.refs...)
+	}
+	for i := range out.Files {
+		slices.SortStableFunc(out.Files[i].Changes, func(x, y proto.ChatTurnChange) int { return cmp.Compare(x.Offset, y.Offset) })
+	}
+	return out, len(out.Files) > 0
+}
+
+// SetCards has the list end the turns that changed files in a card of their changes,
+// or not, as the settings say, which the view gives it each frame: its rows are laid out
+// again as that changes.
+func (p *ChatPane) SetCards(on bool) {
 	if p.cards != on {
 		p.cards, p.laid = on, false
 	}

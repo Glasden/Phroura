@@ -27,7 +27,7 @@ func TestChatChangesCard(t *testing.T) {
 		proto.ChatRow{Offset: 1150, Kind: proto.ChatKindToolResult, ToolID: "t21", Error: true, Text: "String not found"})
 	p := &ChatPane{}
 	p.Reset(rows)
-	p.setCards(true)
+	p.SetCards(true)
 	p.laidOut()
 	if len(p.turns) != 1 {
 		t.Fatalf("%d turns", len(p.turns))
@@ -46,7 +46,7 @@ func TestChatChangesCard(t *testing.T) {
 		t.Fatalf("the card isn't in the reply: %+v", last)
 	}
 
-	p.setCards(false)
+	p.SetCards(false)
 	p.laidOut()
 	if len(p.turns[0].changes) != 0 || p.entries[len(p.entries)-1].card {
 		t.Fatal("a card with the setting off")
@@ -55,7 +55,7 @@ func TestChatChangesCard(t *testing.T) {
 	// Ending with no reply: the card stands on its own row.
 	p = &ChatPane{}
 	p.Reset(append(slices.Clone(rows[:20]), proto.ChatRow{Offset: 1300, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeInterrupted}))
-	p.setCards(true)
+	p.SetCards(true)
 	p.laidOut()
 	if last := p.entries[len(p.entries)-1]; last.kind != chatEntryChanges {
 		t.Fatalf("the card of a turn with no reply: %+v", last)
@@ -64,7 +64,7 @@ func TestChatChangesCard(t *testing.T) {
 	// A turn that runs has none yet.
 	p = &ChatPane{}
 	p.Reset(rows[:18])
-	p.setCards(true)
+	p.SetCards(true)
 	p.laidOut()
 	if len(p.turns[0].changes) != 0 || slices.ContainsFunc(p.entries, func(e chatEntry) bool { return e.card || e.kind == chatEntryChanges }) {
 		t.Fatal("a card for a turn that runs")

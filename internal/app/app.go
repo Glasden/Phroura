@@ -457,6 +457,7 @@ func (a *App) AfterFrame() {
 	a.syncPortPreviews()
 	if !a.shutdown {
 		a.syncChats()
+		a.syncDiffTurns()
 	}
 	a.syncTabMemory()
 	a.syncAutoShow()
@@ -749,7 +750,7 @@ func (a *App) do(action view.Action) {
 		a.browseAction(action)
 	case view.DoGitStage, view.DoGitUnstage, view.DoGitDiscard, view.DoGitHunk, view.DoGitCommit, view.DoGitAmend, view.DoGitCancel, view.DoGitTerminal, view.DoGitDismiss:
 		a.gitAction(action)
-	case view.DoBrowseChanges, view.DoDownload, view.DoOpenChanges, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffWorktree, view.DoDiffAll, view.DoDiffFork, view.DoDiffRefs,
+	case view.DoBrowseChanges, view.DoDownload, view.DoOpenChanges, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffWorktree, view.DoDiffAll, view.DoDiffFork, view.DoDiffTurn, view.DoDiffRefs,
 		view.DoDiffMode, view.DoHistoryScope, view.DoHistoryMore, view.DoHistoryRetry, view.DoHistoryOpen, view.DoCompareClose:
 		a.changesAction(action)
 	case view.DoRevealDownload:

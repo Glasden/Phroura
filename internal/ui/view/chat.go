@@ -123,7 +123,7 @@ func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name strin
 			}))
 			return
 		}
-		p.setCards(m.Settings.ChatChanges)
+		p.SetCards(m.Settings.ChatChanges)
 		p.laidOut()
 		p.settle()
 		loading := p.Phase == ChatLoading || p.More || p.Paging

@@ -47,3 +47,46 @@ func (c *Client) GitFileVersions(ctx context.Context, p proto.GitFileVersionsPar
 	}
 	return r, err
 }
+
+// ChatTurnChanges counts what a turn changed in its files since before it
+// (§6.18, ADR-0040), a file for each asked about, in their order. Paths and
+// counts are untrusted server data.
+func (c *Client) ChatTurnChanges(ctx context.Context, p proto.ChatTurnChangesParams) (proto.ChatTurnChangesResult, error) {
+	var r proto.ChatTurnChangesResult
+	if err := p.Validate(); err != nil {
+		return r, err
+	}
+	conn, err := c.current()
+	if err == nil {
+		err = call(ctx, conn, proto.MethodChatTurnChanges, p, &r)
+	}
+	if err != nil {
+		return proto.ChatTurnChangesResult{}, err
+	}
+	if len(r.Files) != len(p.Files) {
+		return proto.ChatTurnChangesResult{}, proto.Errorf(proto.CodeInvalidParams, "invalid chat turn result")
+	}
+	for i, f := range r.Files {
+		if f.Path != p.Files[i].Path || (f.Additions == nil) != (f.Deletions == nil) || f.Additions != nil && (*f.Additions < 0 || *f.Deletions < 0) {
+			return proto.ChatTurnChangesResult{}, proto.Errorf(proto.CodeInvalidParams, "invalid chat turn result")
+		}
+	}
+	return r, nil
+}
+
+// ChatTurnFile reads one of a turn's files before the turn and now (§6.18).
+// Contents are untrusted server data.
+func (c *Client) ChatTurnFile(ctx context.Context, p proto.ChatTurnFileParams) (proto.ChatTurnFileResult, error) {
+	var r proto.ChatTurnFileResult
+	if err := p.Validate(); err != nil {
+		return r, err
+	}
+	conn, err := c.current()
+	if err == nil {
+		err = call(ctx, conn, proto.MethodChatTurnFile, p, &r)
+	}
+	if err == nil && r.Unknown && r.Old != nil {
+		r, err = proto.ChatTurnFileResult{}, proto.Errorf(proto.CodeInvalidParams, "invalid chat turn result")
+	}
+	return r, err
+}

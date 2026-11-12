@@ -55,6 +55,19 @@ type diffServe struct {
 	jobs    chan proto.GitJob
 	runs    []proto.GitRunParams
 	cancels []string
+	// turnChanges and turnFile answer chat.turnChanges and chat.turnFile
+	// (ADR-0040), nil for method_not_found. Run on the server's goroutine,
+	// outside the lock.
+	turnChanges func(p proto.ChatTurnChangesParams) (proto.ChatTurnChangesResult, error)
+	turnFile    func(p proto.ChatTurnFileParams) (proto.ChatTurnFileResult, error)
+	turnLists   []proto.ChatTurnChangesParams
+	turnReads   []proto.ChatTurnFileParams
+}
+
+func (f *diffServe) turnCalls() ([]proto.ChatTurnChangesParams, []proto.ChatTurnFileParams) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.turnLists), slices.Clone(f.turnReads)
 }
 
 func (f *diffServe) gitCalls() ([]proto.GitRunParams, []string) {
@@ -192,6 +205,32 @@ func (f *diffServe) dial(context.Context) (io.ReadWriteCloser, error) {
 				<-gate
 			}
 			return result, err
+		case proto.MethodChatTurnChanges:
+			var p proto.ChatTurnChangesParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.turnLists = append(f.turnLists, p)
+			fn := f.turnChanges
+			f.mu.Unlock()
+			if fn == nil {
+				return nil, proto.Errorf(proto.CodeMethodNotFound, "unsupported")
+			}
+			return fn(p)
+		case proto.MethodChatTurnFile:
+			var p proto.ChatTurnFileParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.turnReads = append(f.turnReads, p)
+			fn := f.turnFile
+			f.mu.Unlock()
+			if fn == nil {
+				return nil, proto.Errorf(proto.CodeMethodNotFound, "unsupported")
+			}
+			return fn(p)
 		case proto.MethodFSWatch:
 			var p proto.FSWatchParams
 			if err := r.Decode(&p); err != nil {

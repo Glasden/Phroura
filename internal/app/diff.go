@@ -56,6 +56,12 @@ type diffTab struct {
 	stagedTarget bool
 	// write is the tab's side of its writes (ADR-0031 stage 2).
 	write gitWriteState
+	// turn is the last turn the tab shows in place of the working tree's
+	// changes, nil while it doesn't (ADR-0040, diffturn.go).
+	turn *diffTurn
+	// turnChoice is whether the user's last open of the tab asked for the
+	// last turn, nil for none: what a tab it merges into takes (ADR-0040).
+	turnChoice *bool
 }
 
 // question is what tab's listing asks git.changes: the working tree's
@@ -132,6 +138,10 @@ func (a *App) openDiff(owner, dir, target string) (*diffTab, error) {
 // them goes back to.
 func (a *App) openDiffFrom(from rightTab, dir, target string) {
 	if tab, err := a.openDiffTab(from.tabState().owner, dir, target, "HEAD", false, false, false); err == nil {
+		// The working tree's changes, as asked: not the last turn's.
+		off := false
+		tab.turnChoice = &off
+		a.diffTurnOff(tab, true)
 		a.openedFrom(tab, from)
 	}
 }
@@ -229,9 +239,20 @@ func (a *App) changesAction(act view.Action) {
 			}
 		}
 		tab, err := a.openDiff(a.m.Shown, dir, target)
-		if err == nil && !tab.listed {
+		if err != nil {
+			return
+		}
+		if !tab.listed {
 			tab.fallback, tab.plain = group, true
 		}
+		// The latest card shows its turn's changes, an earlier one and the
+		// menu the working tree's (ADR-0040).
+		if act.On {
+			a.diffTurnOn(tab)
+		} else {
+			a.diffTurnOff(tab, true)
+		}
+		tab.turnChoice = &act.On
 	case view.DoBrowseChanges, view.DoDownload:
 		tab, _ := a.rightTabs[act.Tab].(*browseTab)
 		if tab == nil {
@@ -271,6 +292,13 @@ func (a *App) changesAction(act view.Action) {
 		if tab, _ := a.rightTabs[act.Tab].(*diffTab); tab != nil {
 			a.readRefs(tab)
 		}
+	case view.DoDiffTurn:
+		if tab, _ := a.rightTabs[act.Tab].(*diffTab); tab != nil {
+			a.diffSeq++
+			tab.chosenSeq = a.diffSeq
+			tab.auto = false
+			a.diffTurnOn(tab)
+		}
 	case view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffFork, view.DoDiffWorktree, view.DoDiffAll:
 		tab, _ := a.rightTabs[act.Tab].(*diffTab)
 		if tab == nil {
@@ -281,11 +309,22 @@ func (a *App) changesAction(act view.Action) {
 			if base == "" {
 				base = "HEAD"
 			}
-			if base == tab.diff.Base && fork == tab.diff.Fork || !proto.ValidGitRevision(base) {
+			if !proto.ValidGitRevision(base) {
+				return
+			}
+			if base == tab.diff.Base && fork == tab.diff.Fork {
+				// The base it had: back from the last turn to it, or nothing.
+				if tab.turn != nil {
+					a.diffSeq++
+					tab.chosenSeq = a.diffSeq
+					tab.auto = false
+					a.diffTurnOff(tab, true)
+				}
 				return
 			}
 			// As a new diff.open's base: the old body is of the old base.
 			tab.diff.Base, tab.diff.Fork, tab.diff.Body, tab.bodyPath = base, fork, view.DiffBody{}, ""
+			a.diffTurnOff(tab, false)
 			act.Kind = view.DoDiffBase
 		}
 		if act.Kind != view.DoDiffRetry {
@@ -396,15 +435,39 @@ func selectedDiff(d *view.Diff) (view.DiffFile, bool) {
 	return view.DiffFile{}, false
 }
 
+// filtered says that an agent narrowed the tab's list to a path.
+func (tab *diffTab) filtered() bool {
+	return tab.filter != "" && tab.filter != "."
+}
+
+// listedFiles are the files of the tab's last listing as its list shows them
+// while no turn does, grouped by the index for split, narrowed to the agent's
+// filter.
+func (tab *diffTab) listedFiles(split bool) []view.DiffFile {
+	files := diffFiles(tab.last, split)
+	if tab.filtered() {
+		files = slices.DeleteFunc(files, func(f view.DiffFile) bool { return f.Path != tab.filter && !strings.HasPrefix(f.Path, tab.filter+"/") })
+	}
+	return files
+}
+
 func (a *App) applyDiffFiles(tab *diffTab, dirty map[string]bool, all bool) {
 	d := tab.diff
 	previous, hadPrevious := selectedDiff(d)
-	d.Split = tab.lastSplit && d.Compare == nil
-	d.Files = diffFiles(tab.last, d.Split)
+	// The last turn's files come in place of the working tree's, read only
+	// (ADR-0040); the base and the agent's filter wait behind them.
+	turn := tab.turnShown()
+	d.Turn = tab.turn != nil && tab.turn.listed
+	d.Split = tab.lastSplit && d.Compare == nil && !turn
+	d.Truncated = tab.last.Truncated && !turn
 	d.Filter = ""
-	if tab.filter != "" && tab.filter != "." {
-		d.Filter = tab.filter
-		d.Files = slices.DeleteFunc(d.Files, func(f view.DiffFile) bool { return f.Path != tab.filter && !strings.HasPrefix(f.Path, tab.filter+"/") })
+	if turn {
+		d.Files = tab.turn.diffFiles(d.Repo)
+	} else {
+		d.Files = tab.listedFiles(d.Split)
+		if tab.filtered() {
+			d.Filter = tab.filter
+		}
 	}
 	d.Chosen = -1
 	if tab.targetPending {
@@ -494,7 +557,7 @@ func (a *App) startDiff(tab *diffTab) {
 	if tab.diff.Repo != "" {
 		repo = tab.diff.Repo
 	}
-	asked := tab.question(repo)
+	asked, turn := tab.question(repo), tab.turnAsk()
 	dirty, all := tab.dirty, tab.dirtyAll
 	tab.dirty, tab.dirtyAll = nil, false
 	a.worker(func() {
@@ -503,6 +566,15 @@ func (a *App) startDiff(tab *diffTab) {
 		result, err := serve.GitChanges(ctx, asked)
 		if err == nil && !serverPath(result.Root) {
 			err = proto.Errorf(proto.CodeInternalError, "invalid repository root")
+		}
+		// The last turn's files in the repository, as they stand against
+		// before the turn (ADR-0040).
+		var turnEntries []turnEntry
+		var turnErr error
+		if err == nil && turn.on {
+			listed, cancelTurn := context.WithTimeout(c.ctx, chanb.CallTimeout)
+			defer cancelTurn()
+			turnEntries, turnErr = listTurn(listed, serve, turn, path.Clean(result.Root))
 		}
 		var worktrees []view.DiffWorktree
 		if err == nil {
@@ -518,7 +590,7 @@ func (a *App) startDiff(tab *diffTab) {
 				return
 			}
 			tab.busy = false
-			if tab.question(repo) != asked {
+			if tab.question(repo) != asked || !tab.turnAsk().same(turn) {
 				// The answer to a question the tab no longer asks: a commit
 				// was opened or closed, the base changed. Ask the new one.
 				if tab.dirty == nil {
@@ -580,6 +652,14 @@ func (a *App) startDiff(tab *diffTab) {
 						model.Title = path.Base(result.Root)
 					}
 				}
+				if turn.on {
+					if !tab.diff.Turn {
+						// The tab turns to the turn's files now: the body is of
+						// the working tree's.
+						tab.bodyPath, all = "", true
+					}
+					a.turnListed(tab, turn, turnEntries, turnErr)
+				}
 				a.applyDiffFiles(tab, dirty, all)
 				a.commitsListed(tab, result.Head, all)
 				a.subscribeDiff(tab, c)
@@ -610,6 +690,19 @@ func (a *App) mergeDiff(tab *diffTab, root string) bool {
 			existing.dirtyAll = true
 			a.applyDiffFiles(existing, nil, false)
 			existing.targetPending = true
+		}
+		// The user's choice of the last turn or not, and the file a card's
+		// row chose, are the newer open's too (ADR-0040).
+		if tab.turnChoice != nil && tab.chosenSeq > existing.chosenSeq {
+			existing.chosenSeq, existing.turnChoice = tab.chosenSeq, tab.turnChoice
+			if tab.targetPending && tab.target != "" {
+				existing.target, existing.targetPending = tab.target, true
+			}
+			if *tab.turnChoice {
+				a.diffTurnOn(existing)
+			} else {
+				a.diffTurnOff(existing, true)
+			}
 		}
 		a.destroyRightTab(tab.id)
 		if selected {
@@ -756,6 +849,10 @@ func (a *App) readDiff(tab *diffTab) {
 		tab.diff.Body.State = view.FileFailed
 		return
 	}
+	if tab.turnShown() {
+		a.readTurnDiff(tab, f, c, serve)
+		return
+	}
 	generation, readGeneration := tab.generation, tab.readGeneration
 	asked := tab.question(tab.diff.Repo)
 	// The groups' versions only while the list is grouped: the index's
@@ -787,7 +884,7 @@ func (a *App) readDiff(tab *diffTab) {
 			}
 			tab.reading = false
 			body := &tab.diff.Body
-			body.State, body.Hidden = state, hidden
+			body.State, body.Hidden, body.Unknown = state, hidden, false
 			// A hunk op gives back the versions the hunk was shown from.
 			body.OldID, body.NewID, body.Hunks = "", "", false
 			if state != view.FileLoaded {

@@ -203,6 +203,8 @@ var gitScreens = []screen{
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := diffModel(t, l, now)
 			withRefs(now, m.Right.Tabs[1].Diff)
+			// The session's Chat has a card of changes: its turn under HEAD.
+			m.Right.Tabs[1].Diff.TurnOffered = true
 			return m
 		},
 		act: func(tt *ui.Tester) {
@@ -213,7 +215,7 @@ var gitScreens = []screen{
 			tt.Frame()
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.DiffBaseUpstream("origin/feat/search"), tx.DiffBaseForkOf("main"), tx.DiffBaseBranches(), "feat/orders-paging"}
+			return []string{tx.DiffBaseTurnOption(), tx.DiffBaseUpstream("origin/feat/search"), tx.DiffBaseForkOf("main"), tx.DiffBaseBranches(), "feat/orders-paging"}
 		}},
 	{name: "git-operation", w: 1440, h: 900,
 		model: diffEdit(func(d *Diff) {

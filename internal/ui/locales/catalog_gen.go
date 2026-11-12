@@ -7080,6 +7080,92 @@ func (msgs Messages) DiffBaseHead() string {
 	return Catalog.Format(msgs.locale, "diffBaseHead", nil)
 }
 
+// DiffBaseTurnOption says "Last turn"
+// in the language the app shows.
+//
+// Changes view, compare popover: choice showing what the agent's latest
+// turn that changed files did to them, from before that turn to now
+// (ADR-0040). Short, as Codex's 'Last turn'.
+func DiffBaseTurnOption() string { return In(i18n.Locale()).DiffBaseTurnOption() }
+
+// DiffBaseTurnOption says "Last turn"
+// in the language of msgs.
+//
+// Changes view, compare popover: choice showing what the agent's latest
+// turn that changed files did to them, from before that turn to now
+// (ADR-0040). Short, as Codex's 'Last turn'.
+func (msgs Messages) DiffBaseTurnOption() string {
+	return Catalog.Format(msgs.locale, "diffBaseTurnOption", nil)
+}
+
+// DiffBaseTurn says "against the last turn"
+// in the language the app shows.
+//
+// Changes view header: what the changes are compared with while they are
+// the agent's latest turn's: the files that turn changed, from before it.
+func DiffBaseTurn() string { return In(i18n.Locale()).DiffBaseTurn() }
+
+// DiffBaseTurn says "against the last turn"
+// in the language of msgs.
+//
+// Changes view header: what the changes are compared with while they are
+// the agent's latest turn's: the files that turn changed, from before it.
+func (msgs Messages) DiffBaseTurn() string {
+	return Catalog.Format(msgs.locale, "diffBaseTurn", nil)
+}
+
+// DiffTurnClean says "The last turn's files have no changes now"
+// in the language the app shows.
+//
+// Changes view, last turn: none of the files the agent's latest turn
+// changed differ from before that turn now (undone, or not in this
+// repository).
+func DiffTurnClean() string { return In(i18n.Locale()).DiffTurnClean() }
+
+// DiffTurnClean says "The last turn's files have no changes now"
+// in the language of msgs.
+//
+// Changes view, last turn: none of the files the agent's latest turn
+// changed differ from before that turn now (undone, or not in this
+// repository).
+func (msgs Messages) DiffTurnClean() string {
+	return Catalog.Format(msgs.locale, "diffTurnClean", nil)
+}
+
+// DiffTurnUnknown says "Can't tell what this file was before the last turn"
+// in the language the app shows.
+//
+// Changes view, last turn: the chosen file's content before the turn could
+// not be worked out from the agent's record, so there is nothing to
+// compare.
+func DiffTurnUnknown() string { return In(i18n.Locale()).DiffTurnUnknown() }
+
+// DiffTurnUnknown says "Can't tell what this file was before the last turn"
+// in the language of msgs.
+//
+// Changes view, last turn: the chosen file's content before the turn could
+// not be worked out from the agent's record, so there is nothing to
+// compare.
+func (msgs Messages) DiffTurnUnknown() string {
+	return Catalog.Format(msgs.locale, "diffTurnUnknown", nil)
+}
+
+// DiffTurnUnknownWhy says "The agent's record doesn't hold it, or the file changed again after the turn. The card's counts and the patches in th…"
+// in the language the app shows.
+//
+// Changes view, last turn: under diffTurnUnknown, why, and where to look
+// instead.
+func DiffTurnUnknownWhy() string { return In(i18n.Locale()).DiffTurnUnknownWhy() }
+
+// DiffTurnUnknownWhy says "The agent's record doesn't hold it, or the file changed again after the turn. The card's counts and the patches in th…"
+// in the language of msgs.
+//
+// Changes view, last turn: under diffTurnUnknown, why, and where to look
+// instead.
+func (msgs Messages) DiffTurnUnknownWhy() string {
+	return Catalog.Format(msgs.locale, "diffTurnUnknownWhy", nil)
+}
+
 // DiffBaseFork says "since forking from {base}"
 // in the language the app shows.
 //

@@ -29,6 +29,9 @@ func chatChangeCard(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, ti in
 	tx := locales.In(c.Locale())
 	tr := &p.turns[ti]
 	files := tr.changes
+	// The latest card shows its turn's changes, the others the working tree's
+	// (ADR-0040).
+	latest := ti == p.lastCard()
 	added, removed, counted := 0, 0, false
 	for _, f := range files {
 		if f.counted {
@@ -48,17 +51,17 @@ func chatChangeCard(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, ti in
 			})
 			if widget.Button(c, widget.Secondary, tx.ChatChangesView(), widget.Compact()).Shrink(0).
 				Tooltip(tx.ChatChangesViewTip()).Clicked() {
-				m.do(Action{Kind: DoOpenChanges, Dir: p.Dir})
+				m.do(Action{Kind: DoOpenChanges, Dir: p.Dir, On: latest})
 			}
 		})
 		ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
 		ui.Column(c).Shrink(0).Padding(t.Space(1), t.Space(1.5)).Children(func() {
 			shown := min(len(files), max(t.Chat.ChangeFiles, 1))
 			for i := range shown {
-				chatChangeFile(c.Key(files[i].path), t, m, p, files[i])
+				chatChangeFile(c.Key(files[i].path), t, m, p, files[i], latest)
 			}
 			if rest := files[shown:]; len(rest) > 0 {
-				chatChangeRest(c, t, m, p, tr.key(p.items), card, rest)
+				chatChangeRest(c, t, m, p, tr.key(p.items), card, rest, latest)
 			}
 		})
 	})
@@ -77,7 +80,7 @@ func chatChangeCounts(c *ui.Context, t *theme.Tokens, added, removed int) {
 // them, and the row that does: they grow into view over Motion.Base, at once where
 // motion is reduced, and the card scrolls into view as they do, as a fold the user
 // opens does (ADR-0028).
-func chatChangeRest(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key ChatKey, card ui.Element, rest []chatFileChange) {
+func chatChangeRest(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key ChatKey, card ui.Element, rest []chatFileChange, latest bool) {
 	tx := locales.In(c.Locale())
 	open := p.more[key]
 	wrap := ui.Column(c).Shrink(0)
@@ -91,7 +94,7 @@ func chatChangeRest(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key C
 				inner = ui.Column(c).Shrink(0)
 				inner.Children(func() {
 					for _, f := range rest {
-						chatChangeFile(c.Key(f.path), t, m, p, f)
+						chatChangeFile(c.Key(f.path), t, m, p, f, latest)
 					}
 				})
 			})
@@ -140,8 +143,8 @@ func chatChangeRow(c *ui.Context, t *theme.Tokens) ui.Element {
 // chatChangeFile builds a file's row: its path from where the agent works, the
 // directory muted and the name as the text, and the lines its changes added and
 // took away; it shows the file's changes in the right pane, as a mark at its end
-// says as the pointer or the keyboard comes to it.
-func chatChangeFile(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, f chatFileChange) {
+// says as the pointer or the keyboard comes to it: its turn's, on the latest card.
+func chatChangeFile(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, f chatFileChange, latest bool) {
 	tx := locales.In(c.Locale())
 	shown := textsafe.Line(chatShortPath(f.path, p.Dir, p.Home), chatChangePathMost)
 	dir, base := "", shown
@@ -157,7 +160,7 @@ func chatChangeFile(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, f cha
 		if !path.IsAbs(at) && p.Dir != "" {
 			at = path.Join(p.Dir, at)
 		}
-		m.do(Action{Kind: DoOpenChanges, Dir: p.Dir, Path: path.Clean(at)})
+		m.do(Action{Kind: DoOpenChanges, Dir: p.Dir, Path: path.Clean(at), On: latest})
 	}
 	row.Children(func() {
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
