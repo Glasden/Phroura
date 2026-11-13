@@ -258,3 +258,23 @@ func claudeApplySGR(style claudeCellStyle, params string) claudeCellStyle {
 	}
 	return style
 }
+
+// ChatShellComposer recognizes Claude's ! mode between the composer's rules,
+// even when the shell command is empty and its cursor is hidden.
+func (claudeAgent) ChatShellComposer(rows []string, cols int) bool {
+	for i := 1; i+1 < len(rows); i++ {
+		if !strings.HasPrefix(claudePlainRow(rows[i]), "!") || !claudeComposerTopRow(claudePlainRow(rows[i-1]), cols) {
+			continue
+		}
+		for j := i + 1; j < len(rows) && j-i < maxClaudeComposerRows; j++ {
+			line := claudePlainRow(rows[j])
+			if claudeComposerRuleRow(line, cols) {
+				return true
+			}
+			if !claudeComposerContinuation(line) {
+				break
+			}
+		}
+	}
+	return false
+}

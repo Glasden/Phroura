@@ -16,6 +16,9 @@ const (
 	MethodChatHistory     = "chat.history"
 	MethodChatPrompt      = "chat.prompt"
 	MethodChatReady       = "chat.ready"
+	MethodChatSend        = "chat.send"
+	MethodChatInterrupt   = "chat.interrupt"
+	MethodChatKeys        = "chat.keys"
 	MethodChatModels      = "chat.models"
 	NotifyChatRows        = "chat.rows"
 	MethodPortsSubscribe  = "ports.subscribe"
@@ -46,7 +49,8 @@ var ChannelBMethods = []string{
 	MethodTmuxRename, MethodTmuxSearch, MethodPathResolve, MethodSessionsList, MethodGitChanges, MethodGitFileVersions, MethodGitWorktrees, MethodGitIgnored, MethodGitLog, MethodGitRefs, MethodGitRun, MethodGitCancel,
 	MethodFSWatch, MethodFSUnwatch, MethodSecretStore, MethodSecretDelete, MethodSecretList,
 	MethodAgentCheckCwd, MethodAgentLaunch,
-	MethodChatSubscribe, MethodChatUnsubscribe, MethodChatHistory, MethodChatPrompt, MethodChatReady, MethodChatModels, MethodChatImage,
+	MethodChatSubscribe, MethodChatUnsubscribe, MethodChatHistory, MethodChatPrompt, MethodChatReady,
+	MethodChatSend, MethodChatInterrupt, MethodChatKeys, MethodChatModels, MethodChatImage,
 	MethodChatTurnChanges, MethodChatTurnFile, MethodUsageRead,
 }
 
@@ -171,7 +175,9 @@ type PaneAgent struct {
 	// StateIdle, StateRunning or StateWaiting, and "" for an agent that keeps no
 	// such record, or whose record can't be read. SessionID and TranscriptPath
 	// are the conversation that record names, each "" when it tells none.
-	State          string `json:"state,omitempty"`
+	State string `json:"state,omitempty"`
+	// Waiting describes the prompt only while State is StateWaiting (§6.5).
+	Waiting        string `json:"waiting,omitempty"`
 	SessionID      string `json:"sessionId,omitempty"`
 	TranscriptPath string `json:"transcriptPath,omitempty"`
 }

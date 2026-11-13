@@ -59,6 +59,10 @@ func (s *serveState) chatReady(ctx context.Context, p proto.ChatReadyParams) (pr
 			return proto.ChatReadyResult{Reason: proto.ChatReadyIdle}, nil
 		}
 	}
+	// Without the screen, shell mode cannot be ruled out: fail closed.
+	if shell, ok := adapter.(chatShellComposer); !p.Interrupt && ok && (pane.rows == nil || shell.ChatShellComposer(pane.rows, pane.cols)) {
+		return proto.ChatReadyResult{Reason: proto.ChatReadyComposer}, nil
+	}
 	if checkComposer && (pane.cursorRow == "" || !composer.EmptyChatComposer(pane.cursorRow, pane.cols, pane.cursorX)) {
 		return proto.ChatReadyResult{Reason: proto.ChatReadyComposer}, nil
 	}
@@ -111,9 +115,11 @@ const (
 )
 
 type chatReadyPane struct {
-	pid           int
-	inMode, dead  bool
-	cols, cursorX int
+	pid             int
+	agentPID        int // set by chat.send's checks once the foreground agent is known
+	paneID, bracket string
+	inMode, dead    bool
+	cols, cursorX   int
 	// The row at the visible cursor, empty with the cursor hidden or out of the pane.
 	cursorRow string
 	// The whole screen and the cursor's row in it, whether or not the cursor shows: an
@@ -125,6 +131,10 @@ type chatReadyPane struct {
 // Read pane metadata and, when the agent can recognize its composer, the styled
 // screen in the same tmux command.
 func (s *serveState) captureChatReadyPane(ctx context.Context, session string, capture bool) (chatReadyPane, error) {
+	return s.captureChatActionPane(ctx, session, capture, false)
+}
+
+func (s *serveState) captureChatActionPane(ctx context.Context, session string, capture, identity bool) (chatReadyPane, error) {
 	var zero chatReadyPane
 	target := tmuxArg("=" + session + ":")
 	args := []string{"display-message", "-p", "-t", target, chatReadyPaneFormat}
@@ -133,6 +143,10 @@ func (s *serveState) captureChatReadyPane(ctx context.Context, session string, c
 		args[4] += chatReadyCursorFormat
 		args = append(args, ";", "capture-pane", "-e", "-p", "-t", target)
 		limit, wantFields = maxChatComposerBytes, 8
+	}
+	if identity {
+		args[4] += " #{pane_id} #{bracket_paste_flag}"
+		wantFields += 2
 	}
 	out, err := s.tmux.runEscapedInLimit(ctx, "", limit, args...)
 	if err != nil {
@@ -153,7 +167,11 @@ func (s *serveState) captureChatReadyPane(ctx context.Context, session string, c
 		return zero, chatReadyError(nil)
 	}
 	var numbers [8]int
-	for i, field := range fields {
+	numberFields := fields
+	if identity {
+		numberFields = fields[:len(fields)-2]
+	}
+	for i, field := range numberFields {
 		value, ok := chatReadyDecimal(field)
 		if !ok {
 			return zero, chatReadyError(nil)
@@ -164,16 +182,33 @@ func (s *serveState) captureChatReadyPane(ctx context.Context, session string, c
 		return zero, chatReadyError(nil)
 	}
 	pane := chatReadyPane{pid: numbers[0], inMode: numbers[1] == 1, dead: numbers[2] == 1}
+	if identity {
+		pane.paneID, pane.bracket = fields[len(fields)-2], fields[len(fields)-1]
+		if !strings.HasPrefix(pane.paneID, "%") {
+			return zero, chatReadyError(nil)
+		}
+		if _, ok := chatReadyDecimal(strings.TrimPrefix(pane.paneID, "%")); !ok {
+			return zero, chatReadyError(nil)
+		}
+		if pane.bracket != "" && pane.bracket != "0" && pane.bracket != "1" {
+			return zero, chatReadyError(nil)
+		}
+	}
 	if capture {
 		cols, rows, x, y, cursor := numbers[3], numbers[4], numbers[5], numbers[6], numbers[7]
 		if cols <= 0 || rows <= 0 || cursor > 1 {
 			return zero, chatReadyError(nil)
 		}
-		if lines := chatReadyRows(screen, rows); lines != nil && x < cols && y < rows {
-			pane.cols, pane.cursorX = cols, x
-			pane.rows, pane.cursorY = lines, y
-			if cursor == 1 {
-				pane.cursorRow = lines[y]
+		// The screen stands without the cursor: a cursor outside the pane leaves the
+		// composer unlocated (cursorY -1), while modes read from rows alone still apply.
+		pane.cols, pane.cursorY = cols, -1
+		if lines := chatReadyRows(screen, rows); lines != nil {
+			pane.rows = lines
+			if x < cols && y < rows {
+				pane.cursorX, pane.cursorY = x, y
+				if cursor == 1 {
+					pane.cursorRow = lines[y]
+				}
 			}
 		}
 	}

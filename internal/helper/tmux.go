@@ -39,10 +39,15 @@ func runCommandIn(ctx context.Context, dir, executable string, args ...string) (
 
 // A positive limit bounds retained output while still draining the child's pipes.
 func runCommandInLimit(ctx context.Context, dir, executable string, limit int, args ...string) ([]byte, error) {
+	return runCommandInputInLimit(ctx, dir, executable, limit, nil, args...)
+}
+
+func runCommandInputInLimit(ctx context.Context, dir, executable string, limit int, input io.Reader, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, executable, args...)
 	cmd.Dir = dir
+	cmd.Stdin = input
 	var output commandOutput
 	output.limit = limit
 	cmd.Stdout, cmd.Stderr = &output, &output
@@ -380,3 +385,19 @@ func sortedKeys(values map[string]string) []string {
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
+
+// runInput keeps paste contents off argv and bounds both command time and output.
+func (t tmuxRunner) runInput(ctx context.Context, input string, args ...string) ([]byte, error) {
+	executable, err := findExecutable(t.env, "tmux")
+	if err != nil {
+		return nil, proto.Errorf(proto.CodeUnsupported, "tmux is unavailable")
+	}
+	flags := []string{"-u"}
+	if t.socket != "" {
+		flags = append(flags, "-S", t.socket)
+	}
+	for _, arg := range args {
+		flags = append(flags, tmuxArg(arg))
+	}
+	return runCommandInputInLimit(ctx, "", executable, 1024, strings.NewReader(input), flags...)
+}

@@ -5,11 +5,8 @@ import (
 	"context"
 	"errors"
 	"io"
-	"path"
 	"slices"
-	"strings"
 	"time"
-	"unicode"
 
 	"github.com/egoist/mygo/transfer"
 
@@ -41,15 +38,11 @@ func uploadInput(paths []string) ([]string, bool) {
 	}
 	inputs := make([]string, len(paths))
 	for i, p := range paths {
-		if !path.IsAbs(p) || !validPathText(p) {
+		input, ok := proto.ChatAttachmentInput(p)
+		if !ok {
 			return nil, false
 		}
-		if strings.ContainsFunc(p, func(r rune) bool {
-			return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("_-./+@%,=:", r)
-		}) {
-			p = shellQuote(p)
-		}
-		inputs[i] = p + " "
+		inputs[i] = input
 	}
 	return inputs, true
 }

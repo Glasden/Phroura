@@ -276,10 +276,11 @@ func (p *ChatRowsParams) Validate() *Error {
 	return nil
 }
 
-// ChatPromptParams locates a prompt without returning screen content (§6.14).
+// ChatPromptParams locates a prompt, optionally returning its content (§6.14).
 type ChatPromptParams struct {
 	Session string `json:"session"`
 	Agent   string `json:"agent"`
+	Content bool   `json:"content,omitempty"`
 }
 
 func (p *ChatPromptParams) Validate() *Error {
@@ -298,7 +299,8 @@ type ChatPromptResult struct {
 	InMode bool `json:"inMode,omitempty"`
 	// Agent is the pane's agent when it is of the kind asked for, with what its own
 	// record says (ADR-0034): nil when the pane runs none of that kind.
-	Agent *PaneAgent `json:"agent,omitempty"`
+	Agent  *PaneAgent  `json:"agent,omitempty"`
+	Screen *ChatScreen `json:"screen,omitempty"`
 }
 
 // MaxChatAttachments is the most files one message from the Chat carries (ADR-0025).

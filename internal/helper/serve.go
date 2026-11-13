@@ -76,6 +76,8 @@ func (c *cli) serve(args []string) int {
 // serveState owns the subscriptions and maintenance workers of one connection.
 type serveState struct {
 	selfStates     agentStateCache
+	chatNow        func() time.Time
+	chatDelay      func(context.Context, time.Duration) error
 	cli            *cli
 	tmux           tmuxRunner
 	mu             sync.Mutex

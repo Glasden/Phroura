@@ -175,49 +175,40 @@ func TestChatValidation(t *testing.T) {
 }
 
 func TestChatPromptProtocolVectors(t *testing.T) {
-	doc, err := os.ReadFile("../../docs/protocol.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, section, ok := strings.Cut(string(doc), "### 6.14 ")
-	if !ok {
-		t.Fatal("missing section")
-	}
-	section, _, _ = strings.Cut(section, "### 6.15 ")
-	count := 0
-	for _, line := range strings.Split(section, "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "{") {
-			continue
+	counts := map[string]int{}
+	for _, raw := range chatSectionVectors(t, "### 6.14 ", "### 6.15 ") {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			t.Fatal(err)
 		}
-		var v any = &ChatPromptResult{}
-		if strings.Contains(line, `"session"`) {
+		var v any
+		switch {
+		case fields["session"] != nil:
 			v = &ChatPromptParams{}
+			counts["params"]++
+		case fields["options"] != nil:
+			v = &ChatForm{}
+			counts["form"]++
+		default:
+			v = &ChatPromptResult{}
+			counts["result"]++
 		}
-		if err := json.Unmarshal([]byte(line), v); err != nil {
-			t.Fatal(err)
+		checkChatVector(t, raw, v)
+		if result, ok := v.(*ChatPromptResult); ok && result.Screen != nil {
+			if err := result.Screen.Validate(); err != nil {
+				t.Fatal(err)
+			}
 		}
-		if p, ok := v.(*ChatPromptParams); ok && p.Validate() != nil {
-			t.Fatal("invalid prompt vector")
+		if form, ok := v.(*ChatForm); ok {
+			if err := (ChatScreen{Token: strings.Repeat("0", ChatTokenHexChars), Form: form}).Validate(); err != nil {
+				t.Fatal(err)
+			}
 		}
-		out, err := json.Marshal(v)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var a, b any
-		if err := json.Unmarshal([]byte(line), &a); err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(out, &b); err != nil {
-			t.Fatal(err)
-		}
-		if !reflect.DeepEqual(a, b) {
-			t.Errorf("roundtrip %s => %s", line, out)
-		}
-		count++
 	}
-	if count != 7 {
-		t.Fatalf("got %d vectors, review section coverage", count)
+	// The original seven examples (one params, six results) remain covered,
+	// with an additional content request, result, and a standalone multiple-choice form.
+	if want := map[string]int{"params": 2, "result": 7, "form": 1}; !reflect.DeepEqual(counts, want) {
+		t.Fatalf("got %v vectors, want %v; review section coverage", counts, want)
 	}
 }
 

@@ -14,7 +14,7 @@ const maxChatPromptBytes = 1 << 20
 
 func (s *serveState) chatPrompt(ctx context.Context, p proto.ChatPromptParams) (proto.ChatPromptResult, error) {
 	var zero proto.ChatPromptResult
-	locator, ok := lookupAdapter(p.Agent).(promptLocator)
+	_, ok := lookupAdapter(p.Agent).(promptLocator)
 	if !ok {
 		return zero, proto.Errorf(proto.CodeUnsupported, "agent prompt detection is unavailable")
 	}
@@ -27,10 +27,32 @@ func (s *serveState) chatPrompt(ctx context.Context, p proto.ChatPromptParams) (
 	if !exists {
 		return zero, proto.Errorf(proto.CodeNotFound, "session does not exist")
 	}
-	target := tmuxArg("=" + p.Session + ":")
-	out, err := s.tmux.runEscapedInLimit(ctx, "", maxChatPromptBytes,
-		"display-message", "-p", "-t", target, "#{pane_width} #{pane_height} #{pane_in_mode} #{pane_pid}",
-		";", "capture-pane", "-p", "-t", target)
+	captured, err := s.captureChatPrompt(ctx, p.Session, p.Agent, p.Content)
+	if err != nil {
+		return zero, err
+	}
+	return captured.result, nil
+}
+
+type chatPromptCapture struct {
+	result proto.ChatPromptResult
+	pane   chatReadyPane
+	paneID string
+}
+
+// One tmux command supplies both metadata and the exact screen used by the token.
+func (s *serveState) captureChatPrompt(ctx context.Context, session, kind string, content bool) (chatPromptCapture, error) {
+	var zero chatPromptCapture
+	locator := lookupAdapter(kind).(promptLocator)
+	target := tmuxArg("=" + session + ":")
+	format := "#{pane_width} #{pane_height} #{pane_in_mode} #{pane_pid}"
+	captureArgs := []string{"capture-pane", "-p", "-t", target}
+	if content {
+		format += " #{pane_id} #{pane_dead}"
+		captureArgs = []string{"capture-pane", "-e", "-p", "-t", target}
+	}
+	args := append([]string{"display-message", "-p", "-t", target, format, ";"}, captureArgs...)
+	out, err := s.tmux.runEscapedInLimit(ctx, "", maxChatPromptBytes, args...)
 	if err != nil {
 		return zero, chatPromptError(err)
 	}
@@ -39,11 +61,15 @@ func (s *serveState) chatPrompt(ctx context.Context, p proto.ChatPromptParams) (
 		return zero, chatPromptError(nil)
 	}
 	fields := strings.Split(header, " ")
-	if len(fields) != 4 {
+	wantFields := 4
+	if content {
+		wantFields = 6
+	}
+	if len(fields) != wantFields {
 		return zero, chatPromptError(nil)
 	}
 	var numbers [4]int
-	for i, field := range fields {
+	for i, field := range fields[:4] {
 		// Atoi alone accepts signs; tmux emits decimal digits only.
 		if field == "" || strings.Trim(field, "0123456789") != "" {
 			return zero, chatPromptError(nil)
@@ -60,10 +86,14 @@ func (s *serveState) chatPrompt(ctx context.Context, p proto.ChatPromptParams) (
 	if len(lines) > numbers[1] {
 		return zero, chatPromptError(nil)
 	}
+	var styled [][]proto.ChatSpan
+	if content {
+		styled, lines = parseChatScreen(lines)
+	}
 	result := proto.ChatPromptResult{Last: -1, Cols: numbers[0], Rows: numbers[1], InMode: numbers[2] == 1}
 	if root := s.cli.env.ProcRoot; root != "" {
 		if tree, _, err := chatReadyProcesses(root, numbers[3]); err == nil {
-			if agent, err := chatReadyAgent(tree, numbers[3]); err == nil && agent != nil && agent.Kind == p.Agent {
+			if agent, err := chatReadyAgent(tree, numbers[3]); err == nil && agent != nil && agent.Kind == kind {
 				readAgentSelfState(s.cli.env, &s.selfStates, agent)
 				result.Agent = agent
 			}
@@ -89,7 +119,25 @@ func (s *serveState) chatPrompt(ctx context.Context, p proto.ChatPromptParams) (
 			result.First = &first
 		}
 	}
-	return result, nil
+	paneID := ""
+	dead := false
+	if content {
+		paneID = fields[4]
+		if !strings.HasPrefix(paneID, "%") {
+			return zero, chatPromptError(nil)
+		}
+		if _, ok := chatReadyDecimal(strings.TrimPrefix(paneID, "%")); !ok {
+			return zero, chatPromptError(nil)
+		}
+		if fields[5] != "0" && fields[5] != "1" {
+			return zero, chatPromptError(nil)
+		}
+		dead = fields[5] == "1"
+		if result.Open {
+			result.Screen = makeChatScreen(paneID, numbers[3], result, styled, lines, lookupAdapter(kind))
+		}
+	}
+	return chatPromptCapture{result: result, paneID: paneID, pane: chatReadyPane{pid: numbers[3], inMode: result.InMode, dead: dead}}, nil
 }
 
 func chatPromptError(err error) error {

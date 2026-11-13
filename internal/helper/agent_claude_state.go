@@ -38,24 +38,26 @@ func readAgentSelfState(env Env, cache *agentStateCache, agent *proto.PaneAgent)
 	if agent == nil {
 		return
 	}
+	agent.Waiting = ""
 	if reader, ok := lookupAdapter(agent.Kind).(selfStateReader); ok {
-		agent.State, agent.SessionID, agent.TranscriptPath = reader.ReadSelfState(env, agent.PID, cache)
+		agent.State, agent.SessionID, agent.TranscriptPath, agent.Waiting = reader.ReadSelfState(env, agent.PID, cache)
 	}
 }
 
-// All consumed fields are required and must have the expected JSON type. Pointers
-// distinguish missing/null values from valid strings; unknown extra fields are
-// ignored as Claude may add metadata independently of these fields.
+// Identity and status fields are required and must have the expected JSON type.
+// Pointers distinguish missing/null values from valid strings. waitingFor is
+// optional: unknown types or values omit waiting without losing the live state.
 type claudeSelfState struct {
-	PID       *int    `json:"pid"`
-	SessionID *string `json:"sessionId"`
-	CWD       *string `json:"cwd"`
-	ProcStart *string `json:"procStart"`
-	Kind      *string `json:"kind"`
-	Status    *string `json:"status"`
+	PID        *int            `json:"pid"`
+	SessionID  *string         `json:"sessionId"`
+	CWD        *string         `json:"cwd"`
+	ProcStart  *string         `json:"procStart"`
+	Kind       *string         `json:"kind"`
+	Status     *string         `json:"status"`
+	WaitingFor json.RawMessage `json:"waitingFor"`
 }
 
-func (claudeAgent) ReadSelfState(env Env, pid int, cache *agentStateCache) (state, sessionID, transcriptPath string) {
+func (claudeAgent) ReadSelfState(env Env, pid int, cache *agentStateCache) (state, sessionID, transcriptPath, waiting string) {
 	if env.ProcRoot == "" || pid <= 0 {
 		return
 	}
@@ -68,10 +70,22 @@ func (claudeAgent) ReadSelfState(env Env, pid int, cache *agentStateCache) (stat
 	start := claudeProcessStart(env, proc, pid)
 	row, state := parseClaudeSelfState(data, pid, start)
 	if state == "" {
-		return "", "", ""
+		return "", "", "", ""
+	}
+	if state == proto.StateWaiting {
+		var value string
+		_ = json.Unmarshal(row.WaitingFor, &value)
+		switch value {
+		case "permission prompt":
+			waiting = proto.AgentWaitingPermission
+		case "input needed":
+			waiting = proto.AgentWaitingQuestion
+		case "dialog open":
+			waiting = proto.AgentWaitingDialog
+		}
 	}
 	if !proto.ValidAgentSessionID(*row.SessionID) {
-		return state, "", ""
+		return state, "", "", waiting
 	}
 	sessionID = *row.SessionID
 	if path.IsAbs(*row.CWD) && !strings.ContainsRune(*row.CWD, 0) {

@@ -5,8 +5,6 @@ import (
 	"path"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo/plugins/terminal"
 
@@ -245,14 +243,9 @@ func (a *App) chatSend(name, text string) {
 		return
 	}
 	a.noteInput(name)
-	// Newlines as the box writes them: a carriage return copied in from elsewhere would
-	// press Enter, were the paste ever not bracketed.
-	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
-	text = strings.TrimRightFunc(text, unicode.IsSpace)
-	// The terminal's paste encoder strips control characters. They must not hide a
-	// leading command prefix from the check.
-	first := chatFirstInputRune(text)
-	if strings.ContainsRune(spec.ChatTerminalPrefixes, first) {
+	draft := proto.NormalizeChatText(text)
+	text, reason := proto.PrepareChatText(draft, spec)
+	if reason == proto.ChatReasonCommand {
 		a.chatSendRefused(cs, view.ChatSendCommand)
 		return
 	}
@@ -264,14 +257,7 @@ func (a *App) chatSend(name, text string) {
 			return
 		}
 	}
-	if first != 0 {
-		draft := text
-		if spec.ChatCompletionPrefixes != "" {
-			words := strings.Fields(text)
-			if strings.ContainsRune(spec.ChatCompletionPrefixes, chatFirstInputRune(words[len(words)-1])) {
-				text += " "
-			}
-		}
+	if text != "" {
 		inputs = append(inputs, chatInput{text: text, draft: draft})
 	}
 	if len(inputs) == 0 {
@@ -297,15 +283,6 @@ func (a *App) chatSend(name, text string) {
 			cs.attach.revision++
 		}
 	})
-}
-
-func chatFirstInputRune(text string) rune {
-	leading := strings.TrimLeftFunc(text, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
-	if leading == "" {
-		return 0
-	}
-	first, _ := utf8.DecodeRuneInString(leading)
-	return first
 }
 
 // chatCommand takes a command of the Chat's model picker: it goes as a send does, the

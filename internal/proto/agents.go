@@ -44,10 +44,13 @@ type SetupFile struct {
 
 // AgentSpec is what both ends know about one agent kind (ADR-0009).
 type AgentSpec struct {
-	Kind          string
-	Chat          bool // chat transcript reader (§6.13)
-	ChatSend      bool // send text to the TUI (§6.15)
-	ChatPrompt    bool // locate and embed a terminal prompt (§6.14)
+	Kind       string
+	Chat       bool // chat transcript reader (§6.13)
+	ChatSend   bool // send text to the TUI (§6.15)
+	ChatPrompt bool // locate and embed a terminal prompt (§6.14)
+	// ChatKeys can answer prompts (§6.21): it needs the agent's own state
+	// and an adapter that locates its prompt.
+	ChatKeys      bool
 	ChatInterrupt bool // send the TUI's interrupt key (§6.15)
 	// ChatComposer says that chat.ready lets a send through only to the TUI's empty
 	// composer (§6.15): with no state told, the screen is what a send goes by (ADR-0034).
@@ -151,18 +154,22 @@ var Agents = []AgentSpec{
 		Chat:            true,
 		ChatSend:        true,
 		ChatPrompt:      true,
+		ChatKeys:        true,
 		ChatInterrupt:   true,
 		ChatClear:       "\x03",
 		ChatAttachments: true,
 		ChatImageWait:   true,
 		ChatModel:       true,
-		Hooks:           true,
-		Sessions:        true,
-		Usage:           true,
-		Spawn:           true,
-		DefaultRoots:    []string{"~/.claude"},
-		transcriptPath:  regexp.MustCompile(`^(/.+)/projects/[^/]+/[^/]+\.jsonl$`),
-		subagentPath:    regexp.MustCompile(`^(/.+/projects/[^/]+/[^/]+)/subagents/(?:workflows/wf_[0-9a-z-]{1,60}/)?agent-[0-9a-z]{1,64}\.jsonl$`),
+		// A paste that starts with ! turns Claude's box into shell mode, and Enter
+		// runs it (S24, 2.1.323). Its slash commands are Chat's to send.
+		ChatTerminalPrefixes: "!",
+		Hooks:                true,
+		Sessions:             true,
+		Usage:                true,
+		Spawn:                true,
+		DefaultRoots:         []string{"~/.claude"},
+		transcriptPath:       regexp.MustCompile(`^(/.+)/projects/[^/]+/[^/]+\.jsonl$`),
+		subagentPath:         regexp.MustCompile(`^(/.+/projects/[^/]+/[^/]+)/subagents/(?:workflows/wf_[0-9a-z-]{1,60}/)?agent-[0-9a-z]{1,64}\.jsonl$`),
 		SetupFiles: []SetupFile{
 			{Kind: SetupHooks, Name: "settings.json", JSONPointers: true},
 			{Kind: SetupDocs, Name: "skills/phroura/SKILL.md", Owned: true},

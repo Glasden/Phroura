@@ -1,0 +1,30 @@
+● I created c1.txt in the working directory, containing the word c1. I didn't read the file back to
+  check it.
+
+  The file is at /tmp/claude-1000/-workspace-example/00000000-0000-0000-0000-000000000000/scratchpad
+  /s24/c1/work/c1.txt.
+
+✻ Cogitated for 5s · done 1:05 PM
+
+❯ Run exactly this shell command with the Bash tool and nothing else: echo c1-bash > bash.txt
+
+  Writing c1-bash to bash.txt
+  ⎿  $ echo c1-bash > bash.txt
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Tip: auto mode handles these prompts for you — choose "switch to auto mode" below
+ Write c1-bash to bash.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ echo c1-bash > bash.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to /tmp/claude-1000/-workspace-example/00000000-0000-0000-0000-00
+      0000000000/scratchpad/s24/c1/work from this project
+
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+   4. No
+
+ Esc to cancel · Tab to amend
+───────────────────────────────────────────────────────────────────── plan-approval-dialog-ui-test ─

@@ -102,4 +102,4 @@ agent 一轮要跑十几分钟，人不一定守在桌面前。想在手机上�
 | D1 | dartssh2 的 exec 长流靠不靠得住 | 连本机 sshd 和真实 serve：hello、快照、Chat 续传都对；硬断后自己恢复；soak 期间没有静默停摆 | 本机回环通过（10 分钟，3 次注入断线都恢复）；真实网络随 K1 测 |
 | K1 | 前台服务在一加 Ace 6 上锁屏后能活多久 | Wi-Fi 和蜂窝各锁屏 4 小时以上，事件日志里进程没有断档，连接断了能自己恢复 | 2026-11-13：Wi-Fi（经保活过的代理应用）锁屏 30 分钟，没有断线，进程没有被冻；中途点亮过屏幕，最长连续息屏 10 分钟。4 小时、蜂窝、Doze 待测 |
 | N1 | 锁屏时通知到不到 | Claude 进入 `waiting`、一轮结束时，锁屏上 10 秒内出现通知 | 2026-11-13 通过一次：息屏 9 分钟后进入 `waiting`，手机读到状态后 12 ms 发出，用户在锁屏上看到。一轮结束时还挂着后台命令的两次没有通知，原因在 helper 不认 Claude 的 `shell` 状态（见 PROGRESS） |
-| S1 | tmux 的 bracketed paste 对真实的 TUI | `chat.send` 的设计落地前，在真实的 Claude Code 和 Codex 上测多行、中文、控制字符 | 待测 |
+| S1 | tmux 的 bracketed paste 对真实的 TUI | `chat.send` 的设计落地前，在真实的 Claude Code 和 Codex 上测多行、中文、控制字符 | 并进 ADR-0050 的 S24（P1），已通过 |

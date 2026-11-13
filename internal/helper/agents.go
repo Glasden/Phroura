@@ -159,7 +159,7 @@ type promptLocator interface {
 // unrecognized data returns empty fields, without diagnostics.
 type selfStateReader interface {
 	agentAdapter
-	ReadSelfState(env Env, pid int, cache *agentStateCache) (state, sessionID, transcriptPath string)
+	ReadSelfState(env Env, pid int, cache *agentStateCache) (state, sessionID, transcriptPath, waiting string)
 }
 
 // statePromptLocator uses self-reported state to distinguish dialogs from the
@@ -217,4 +217,17 @@ type delegationCaller interface {
 type chatConversationReader interface {
 	chatReader
 	ChatConversation(string) (string, bool)
+}
+
+// promptFormReader optionally recognizes a numbered selection form in plain
+// rows of a pane cols wide.
+type promptFormReader interface {
+	agentAdapter
+	ChatPromptForm(lines []string, cols int) *proto.ChatForm
+}
+
+// chatShellComposer detects a terminal-command input mode that must never receive a chat send.
+type chatShellComposer interface {
+	agentAdapter
+	ChatShellComposer(rows []string, cols int) bool
 }

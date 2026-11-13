@@ -56,6 +56,9 @@ func TestClaudeSelfState(t *testing.T) {
 			writeClaudeSelfState(t, config, tc.status, selfStateSessionID, "/workspace/app")
 			got := selfStateAgent(env, &agentStateCache{})
 			want := proto.PaneAgent{Kind: proto.AgentClaude, PID: 200, State: tc.state, SessionID: selfStateSessionID, TranscriptPath: path.Join(config, "projects/-workspace-app", selfStateSessionID+".jsonl")}
+			if tc.state == proto.StateWaiting {
+				want.Waiting = proto.AgentWaitingDialog
+			}
 			if got != want {
 				t.Fatalf("got %+v, want %+v", got, want)
 			}
@@ -348,7 +351,7 @@ func TestSnapshotClaudeSelfState(t *testing.T) {
 	}
 	want := selfStateAgent(env, nil)
 	got := snapshot.Sessions[0].Windows[0].Panes[0].Agent
-	if got == nil || *got != want {
+	if got == nil || *got != want || got.Waiting != proto.AgentWaitingDialog {
 		t.Fatalf("agent=%+v, want %+v", got, want)
 	}
 	mustRemoveSelfState(t, path.Join(config, "sessions/200.json"))
@@ -357,7 +360,7 @@ func TestSnapshotClaudeSelfState(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = snapshot.Sessions[0].Windows[0].Panes[0].Agent
-	if got == nil || got.State != "" || got.SessionID != "" || got.TranscriptPath != "" {
+	if got == nil || got.State != "" || got.SessionID != "" || got.TranscriptPath != "" || got.Waiting != "" {
 		t.Fatalf("stale state: %+v", got)
 	}
 }
@@ -513,5 +516,28 @@ func TestClaudeSelfStateFileSizeBoundary(t *testing.T) {
 	appendSelfState(t, config, " ")
 	if got := selfStateAgent(env, nil); got.State != "" {
 		t.Fatal("state exceeding 64 KiB by one byte was accepted")
+	}
+}
+
+func TestClaudeSelfStateWaiting(t *testing.T) {
+	for _, tc := range []struct {
+		status string
+		value  any
+		want   string
+	}{
+		{"waiting", "permission prompt", proto.AgentWaitingPermission},
+		{"waiting", "input needed", proto.AgentWaitingQuestion},
+		{"waiting", "dialog open", proto.AgentWaitingDialog},
+		{"waiting", "future", ""}, {"waiting", nil, ""}, {"waiting", false, ""},
+		{"idle", "permission prompt", ""}, {"busy", "input needed", ""},
+	} {
+		t.Run(fmt.Sprint(tc.status, tc.value), func(t *testing.T) {
+			env, config := claudeSelfStateEnv(t)
+			writeClaudeSelfState(t, config, tc.status, selfStateSessionID, "/workspace/app")
+			mutateSelfState(t, config, "waitingFor", tc.value)
+			if got := selfStateAgent(env, nil); got.Waiting != tc.want {
+				t.Fatalf("waiting=%q want %q", got.Waiting, tc.want)
+			}
+		})
 	}
 }

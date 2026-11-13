@@ -76,6 +76,7 @@ Windows 本机：Phroura 终端                          服务器
     statusline/<sessionId>          0600  `phroura statusline` 上次报出的值（§7.5），7 天后清理
     context/<sessionId>             0600  `phroura context` 上次报出的值（§7.5），7 天后清理
     usage/claude-<摘要>             0600  `phroura statusline` 写下的 Claude 额度用量（§7.5，ADR-0043），7 天后清理
+    chat/<pane_pid>.lock            0600  serve 往窗格发送、发键时持有的锁，也记着上次按清空键的时刻（§6.20，ADR-0050）
   uploads/<YYYYMMDD>/                     粘贴上传、file.pick 的默认落点，7 天后清理
   shots/                                  preview.screenshot 的默认落点，7 天后清理
   spawn/<id>/                       0700  子 agent 的结果目录（§6.12），结束 24 小时后清理
@@ -969,8 +970,10 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `fs.watch` / `fs.unwatch` | 监听目录变化 | `fs.changed` |
 | `secret.store` / `secret.delete` / `secret.list` | 管理 secret | — |
 | `chat.subscribe` / `chat.unsubscribe` / `chat.history` | 把 agent 的会话记录解析成 Chat 视图的行（§6.13，ADR-0023） | `chat.rows` |
-| `chat.prompt` | 读会话的屏幕，定位 agent 的提示框，并带回 agent 自己记的状态（§6.14，ADR-0023、0034） | — |
+| `chat.prompt` | 读会话的屏幕，定位 agent 的提示框，并带回 agent 自己记的状态；手机要时带回提示框的内容和令牌（§6.14，ADR-0023、0034、0050） | — |
 | `chat.ready` | Chat 发送和中断前确认窗格的前台是这个 agent、不在模式里、agent 自己记的状态允许（§6.15，ADR-0023、0034） | — |
+| `chat.send` / `chat.interrupt` | 在服务器上完成检查、粘贴和回车；在服务器上打断（§6.20，ADR-0050） | — |
+| `chat.keys` | 屏幕还是令牌说的那一屏时，往提示框发白名单里的键（§6.21，ADR-0050） | — |
 | `chat.models` | 读取当前 Codex 配置目录的可选模型和思考等级（§6.16） | — |
 | `chat.image` | 取 Chat 里一条工具结果或用户消息带的图片，分块（§6.17，ADR-0039、0041） | — |
 | `chat.turnChanges` | 列一个回合改过的文件从回合开始前到现在的增删行数（§6.18，ADR-0040） | — |
@@ -1054,7 +1057,8 @@ hello 之后，serve 立即执行一次清理（§6.11）。
   - `state` 是 `idle`、`running`、`waiting` 之一（§5.5 的同名状态）。它和 hook 报的状态说的是同一件事，来源不同：hook 是事件，会漏（终端没连着、Esc 关掉提示框、打断一轮都不触发 hook）；这里是 agent 进程此刻自己写的。终端按"后到的为准"合并两者，见 §5.5 的"自述状态"。
   - `sessionId` 是合法的对话 ID（`proto.ValidAgentSessionID`）才给。`transcriptPath` 是这段对话的记录文件，新对话在第一条消息之前文件还不存在，照样给路径。它和 hook 报的 `transcriptPath` 一样按不可信处理（§6.13）。
   - **Claude**（2.1.322 实测，S18）：读 `<配置目录>/sessions/<pid>.json`。配置目录取进程环境里的 `CLAUDE_CONFIG_DIR`（读 `/proc/<pid>/environ`），没有就是进程环境的 `HOME` 下的 `.claude`。文件必须是常规文件、不超过 64 KiB，里面的 `pid` 等于这个进程、`procStart` 等于 `/proc/<pid>/stat` 的 starttime（第 22 个字段）才算数：pid 会被复用，崩溃的进程留下的文件不能算到新进程头上。`status` 的 `idle`、`busy`、`waiting` 对应 `idle`、`running`、`waiting`，别的值不给 `state`。`waiting` 包括权限框、提问框和 TUI 自己的对话框（`/model`、`/resume`、`/config` 这些不触发任何 hook 的）。`transcriptPath` 是 `<配置目录>/projects/<目录名>/<sessionId>.jsonl`，目录名是文件里的 `cwd` 把字母数字以外的字符都换成 `-`；这个文件不存在时，在 `projects/*/` 下找同名文件（恢复的对话可能记在别的目录名下），恰好一个就用它，找的结果按进程和对话 ID 记住，不每次都找；都没有就用算出来的路径。目录名超过 200 字节时 Claude 会截断加哈希，算不出来，只用找到的。
-  - 这个文件没有文档，随 Claude Code 的版本变。读不到、对不上、字段不认识时一律省略这三个字段，终端退回只用 hook，不会更糟。别的 agent 目前都不给。
+  - `waiting`（可选，ADR-0050）：`state` 是 `waiting` 时 agent 自己记的在等什么：`permission`（权限框）、`question`（提问框）、`dialog`（TUI 自己的对话框，比如用户在终端里开的 `/model`）。Claude 取会话文件的 `waitingFor`：`permission prompt`、`input needed`、`dialog open` 依次对应这三个，别的值省略这个字段。`state` 不是 `waiting` 时不给。
+  - 这个文件没有文档，随 Claude Code 的版本变。读不到、对不上、字段不认识时一律省略这几个字段，终端退回只用 hook，不会更糟。别的 agent 目前都不给。
 - 快照里的会话按名字排序，窗口、窗格按 tmux 的顺序。tmux server 没在运行（还没有任何会话）时快照为空，不算错误。
 - 名字、命令这些字段来自 tmux 和进程，终端按不可信文本显示（DESIGN §3.2 第 7 条）。
 
@@ -1533,6 +1537,7 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 - 删除对应 tmux 会话已不存在的 scope（`global` 除外）。只在 tmux 列出了会话、或明确报告没有 tmux 服务器时删；tmux 不可用、超时、权限错误时一律保留；
 - 删除 `uploads/`、`shots/` 中 mtime 超过 7 天的普通文件，以及 mtime 超过 7 天的空目录；不跟随符号链接；
 - 删除 `run/statusline/`、`run/context/`、`run/usage/` 中 mtime 超过 7 天的普通文件，不跟随符号链接，不删目录本身；
+- 删除 `run/chat/` 中名字里的 pid 已经不存在、并且 mtime 超过 1 小时的锁文件；删之前先用 `LOCK_EX|LOCK_NB` 拿锁，拿不到就留着（§6.20）；
 - 只在 `hello` 后这一次：`claude-plugin/` 存在时把插件文件更新成内嵌的版本，规则同 §7.6 插件目标的写入，所以插件的模块总是和 helper 同一个版本。不存在时不建：插件是用户在 setup 里启用的；
 - 滚动 `logs/serve.log`：每行是 `<RFC 3339 时间> <helper 自己的定长消息>`，不含参数、路径和服务器上其它程序的输出；超过 5 MiB 时改名为 `serve.log.1`，覆盖旧的；
 - 删除 `spawn/` 下已结束、会话也不在了（按 §6.12 的身份比较）超过 24 小时的目录。还开着的会话不删，用户可能留着窗格回看，它的 `join`、`close` 还要用。结束时间取 `exit.json` 的 `at`，没有就取目录里最新文件的 mtime：目录本身的 mtime 不随文件追加变化。tmux 不可用或 `socket` 不同时判断不了，按还开着算，有 `exit.json` 且超过 7 天才删。总量超过 64 MiB 时从最旧的已结束目录删起，先删会话不在了的。没有 `meta.json` 且超过 1 小时的目录是建到一半的，也删掉。
@@ -1925,7 +1930,7 @@ serve 依次做：
 
 ### 6.14 `chat.prompt`
 
-Chat 视图用它做两件事（ADR-0023、0034）：定位 agent 的提示框在屏幕上的哪几行，以及拿到 agent 自己记的状态（§6.5 的 `agent.state`），比 2 秒一次的快照快。serve 读会话窗格当前的屏幕，按 agent 的适配器判断。屏幕的文字不出 serve，只回行号：桌面端显示的是自己终端视图里的那几行，不渲染读到的内容。终端只在 Chat 显示着、并且有事要看时调用：会话在 `waiting`、Chat 刚发出东西或按了中断的 2 秒内、模型切换命令还没有看到结果时（ADR-0024），每 300 ms 一次；认出过的提示框没了而状态还是 `waiting`、或者还没有任何来源说过 agent 在做什么时，每秒一次。其余时候不调用，状态靠 hook 和 2 秒一次的快照。同一个 Chat 同一时间只有一个调用，Chat 收起、没事可看或会话改名时，还没发出的调用不再发。没有对应的 CLI，agent 调不到。
+Chat 视图用它做两件事（ADR-0023、0034）：定位 agent 的提示框在屏幕上的哪几行，以及拿到 agent 自己记的状态（§6.5 的 `agent.state`），比 2 秒一次的快照快。serve 读会话窗格当前的屏幕，按 agent 的适配器判断。不带 `content` 时屏幕的文字不出 serve，只回行号：桌面端显示的是自己终端视图里的那几行，不渲染读到的内容。手机没有终端，带 `content` 拿提示框的内容（见本节末尾，ADR-0050）。桌面终端只在 Chat 显示着、并且有事要看时调用：会话在 `waiting`、Chat 刚发出东西或按了中断的 2 秒内、模型切换命令还没有看到结果时（ADR-0024），每 300 ms 一次；认出过的提示框没了而状态还是 `waiting`、或者还没有任何来源说过 agent 在做什么时，每秒一次。其余时候不调用，状态靠 hook 和 2 秒一次的快照。同一个 Chat 同一时间只有一个调用，Chat 收起、没事可看或会话改名时，还没发出的调用不再发。没有对应的 CLI，agent 调不到。
 
 ```jsonc
 // chat.prompt params
@@ -1960,7 +1965,60 @@ Chat 视图用它做两件事（ADR-0023、0034）：定位 agent 的提示框�
   - 没说状态时：从 `first` 到 `last` 之间有 `Do you want`、`Would you like`、`Enter to select`、`Esc to cancel`、`Exit plan mode?`、`Switch model?`、`Change effort level?`、`Ready to submit your answers?` 之一，才算 `open`。空闲时的输入框也夹在两条 `─` 之间，但没有这些字样；它上面的对话里出现这些字也不算。
   - 这些都是屏幕的长相，没有文档，Claude Code 升级后要回归。认错的后果是终端显示得多一些、或者晚一点收起，不会替用户按键。
 - 服务器没有 tmux 时回 `unsupported`，别的 tmux 失败回 `internal_error`，错误信息是固定的英文短句。读回的屏幕超过 1 MiB 回 `internal_error`。
-- 屏幕的内容只在 serve 进程里用来定位，不进日志、错误信息和结果（不变量 3）。
+- 屏幕的内容不进日志和错误信息（不变量 3 的做法）；只有带 `content` 时，提示框那几行才进结果。
+
+**内容（`content`，ADR-0050）**：手机显示提示框、作答时用。
+
+```jsonc
+// chat.prompt params
+{"session": "ph-web-1", "agent": "claude", "content": true}
+// chat.prompt result：认得出的权限框
+{"open": true, "first": 11, "last": 22, "cols": 80, "rows": 24,
+ "agent": {"kind": "claude", "pid": 4712, "state": "waiting", "waiting": "permission"},
+ "screen": {
+   "token": "e209c419d4b9019715b5a95764d10abc9a354fd0edab96fd7ea278c5691af1e0",
+   "lines": [
+     [{"text": "────────…"}],
+     [{"text": " Bash command", "bold": true}],
+     [],
+     [{"text": "   echo s10 > bash.txt"}],
+     [{"text": "   Write a marker", "dim": true}],
+     [],
+     [{"text": " Do you want to proceed?"}],
+     [{"text": " ❯ 1. Yes", "fg": 4}],
+     [{"text": "   2. Yes, and don't ask again for echo commands in /home/u/proj"}],
+     [{"text": "   3. No, and tell Claude what to do differently ("}, {"text": "esc", "bold": true}, {"text": ")"}],
+     [],
+     [{"text": " Esc to cancel · Tab to amend", "fg": "#999999"}]
+   ],
+   "form": {
+     "question": "Do you want to proceed?",
+     "options": [
+       {"label": "Yes", "current": true, "keys": ["1"]},
+       {"label": "Yes, and don't ask again for echo commands in /home/u/proj", "keys": ["2"]},
+       {"label": "No, and tell Claude what to do differently (esc)", "keys": ["3"]}
+     ],
+     "cancel": ["Escape"]
+   }
+ }}
+// 认得出的多选题（screen.form）：数字键只勾选，Tab 进下一页
+{"question": "Which features do you want?",
+ "options": [
+   {"label": "Auth", "detail": "logins", "current": true, "checked": false, "keys": ["1"]},
+   {"label": "Search", "detail": "full text", "checked": true, "keys": ["2"]},
+   {"label": "Chat about this", "keys": ["5"]}
+ ],
+ "multi": true, "next": ["Tab"], "cancel": ["Escape"]}
+```
+
+- `content`：可选布尔。为 `true` 并且结果的 `open` 为 `true` 时才有 `screen`，其余情况（没有提示框、在模式里、屏幕没字）和不带时一样。读屏换成带样式的 `capture-pane -e`，仍是同一次 tmux 调用；定位只看文字，结果和不带时相同。
+- `lines`：从 `first` 到 `last` 的每一行，一行是一个段的数组，空行是 `[]`。段的 `text` 必填、不为空；`fg`、`bg` 可选，0–255 的整数是调色板序号，`"#rrggbb"` 是真彩色，省略是默认色；`bold`、`dim`、`italic`、`underline`、`reverse` 只在为真时出现。serve 只解析 SGR，别的转义序列丢掉，剩下的控制字符去掉；样式相同的相邻段合并，行尾没有背景色的空白去掉。tmux 打印宽字符只占一个字符（§6.15），客户端按自己的字体排，不按格子对齐。整个 `screen` 编码后超过 512 KiB 时从上往下丢行，`cut` 是丢掉的行数，省略为 0：选项在下面，丢上面的影响最小。
+- `token`：serve 对窗格的 `pane_id`、`pane_pid`、agent 的 pid、`cols`、`rows`、`first` 和 `lines`（文字和样式，按 512 KiB 丢行之前的全部）算的 SHA-256，64 个小写十六进制字符。客户端不解释，只原样交给 `chat.keys`。这几样任何一样变了它就变。提示框刚出现时可能还会重排一次（S24 C1：退出计划框的滚动提示 `↓` 约半秒后换了一行），所以客户端在提示框开着时要接着重读，用最新的令牌，内容变了就把新的给用户看。
+- `form`（可选）：适配器从 `lines` 认出的选择列表。认不出就省略，客户端只能显示 `lines`。
+  - `question`：选项上面最近的一段问话，可省略。`options`：1–20 项，按屏幕上的顺序。`label` 是去掉编号和光标标记的文字；`detail` 是这一项下面缩进的说明，几行用 `\n` 接起来，可省略；`current` 为真表示光标在这一项上；`checked` 只在多选时出现，表示勾没勾；`keys` 是在这一屏上选中这一项要按的键（§6.21 的键名），1–20 个，能整个交给一次 `chat.keys`。`multi` 为真表示多选：按键是勾选或取消，不提交。`next` 是做完这一页、往下走的键（下一题或确认页），可省略，多选时才有。`cancel` 是关掉这个框的键，可省略。`next`、`cancel` 各 1–20 个键。
+  - 文字都是 agent 和屏幕给的不可信文本，长度各不超过 2000 个字符，超过截断加 `…`。批准的是什么（命令、文件、差异）写在框的上半截，不在 `form` 里，客户端要让用户能看到 `lines`。
+- **Claude 的 `form`**（2.1.319–2.1.323 的夹具，S24 在 2.1.323 上用假模型和真实模型实测）：从 `lines` 里找编号连续、从 1 开始、数字在同一列的选项行（`❯ ` 占两个空格的位置）：去掉开头空白后是可选的 `❯` 加空格，再是数字、`.`、空格和文字；`❯` 所在的那一项是 `current`。后面又从 1 开始的列表取代前面的（退出计划框上面的计划正文），但新列表的数字缩进到前一个列表的标签列或更深时不给 `form`：那可能是某一项的说明（模型给的文字）里的编号，按数字选中的是屏幕上的另一项。文字以 `[` 开头、有 `]` 的项是多选，`checked` 按方括号里有没有字（勾上是 `[✔]`），`label` 去掉这一截；文字开始的那一列叫标签列。一项下面、缩进不浅于标签列、本身没有编号的行是它的 `detail`，遇到空行、分隔线、编号行或更浅的行为止：多选最后那个没有编号的 `Submit` 比标签列浅，不算。Ink 折行：一行的宽度（宽字符按 2 算）够到 `cols - 1`，下一行就是它的续行，接在后面；断开处的最后一个词是不超过 15 个字符的窄字符词时补一个空格（按词折行丢了空格），否则直接接上（路径、URL 这类比一行还长的词，或者中文）。中间隔着一条整行的 `─` 的选项（提问框最后的 `Chat about this`）照样算在列表里。`Type something`、`Type something.`、`Tell Claude what to change`（退出计划框）这几项不列：它们是 Claude 自己的输入栏，按数字只把光标移过去，`chat.keys` 填不了（§6.21）。其余项的 `keys` 仍按自己在屏幕上的编号。`question` 是第一项上面最近的一个非空、不是分隔线的行。`keys`（S24 的 A1）：前 9 项是 `["<编号>"]`，单选按了就选中并确认，多选按了只切换勾选、不移光标；第 10 项起没有一键的数字，给从 `current` 移过去的 `Up`、`Down` 再加 `Enter`（回车做数字键做的事），不知道光标在哪就不给 `form`。多选给 `next: ["Tab"]`：进下一题，最后一题之后是 "Review your answers" 页，它是普通的单选（`Submit answers`、`Cancel`）。`cancel` 是 `["Escape"]`。认不出（没有编号行、编号不连续或不在同一列、超过 20 项、除掉输入栏后没有项）就不给 `form`。
+- 这些是屏幕的长相，没有文档，Claude Code 升级后和定位一起回归。认错的后果是 `form` 缺失或不全；`chat.keys` 只在令牌对上时按键，不会按到用户没看到的框上。
 
 ### 6.15 `chat.ready`
 
@@ -2002,7 +2060,7 @@ Chat 视图发送和中断之前，确认会话窗格这时能把文字交给 ag
 - **agent 自己记的状态**（ADR-0034）：前台确认之后，按 §6.5 读这个 agent 的 `state`。读到了才检查：发送要 `idle`，否则报 `waiting` 或 `running`；中断要 `running`，否则报 `waiting` 或 `idle`。读不到（agent 不记、版本不认识）就不检查，照旧只靠终端那边的 hook 状态。这一步在服务器上、紧挨着粘贴之前，比终端手里的状态新：终端的状态最多晚一次轮询，hook 还可能漏。
 - **判断**：一次 tmux 调用读 `#{pane_pid} #{pane_in_mode} #{pane_dead}`。在模式里报 `inMode`；窗格已退出报 `noAgent`。然后从 `pane_pid` 往下按 §6.5 找最近的 agent（和快照的 `agent` 同一套规则，只扫这个窗格），找不到或种类不是 `agent` 报 `noAgent`。扫描中消失的进程跳过；它前面的进程读不到命令行时，后面找到的 agent 不能确定是最近的，回 `internal_error`。最后比较 `/proc/<pane_pid>/stat` 的 `tpgid`（窗格终端的前台进程组）和 agent 的 `pgrp`，相等才 `ready`，否则报 `background`。agent 经包装器启动时，包装器和 agent 通常在同一个进程组，包装器自己调 `tcsetpgrp` 把 agent 放到前台时也相等。
 - **Codex 的输入框**（0.167.0 实测）：发送时，同一次 tmux 调用取窗格尺寸、光标位置和可见性，以及带样式的当前屏幕。适配器必须认出光标行的加粗输入标记和灰显占位文字才放行。看不到光标、存在草稿、开着菜单或认不出样式都回 `composer`。屏幕不进日志、错误信息和结果。
-- **Claude 的输入框**（2.1.322、2.1.323 实测）：发送时同样取光标位置和带样式的屏幕（不看 `cursor_flag`：2.1.322 自己画反显的光标，它是 0；2.1.323 是 1）。从光标行往上找到以 `❯` 加一个不换行空格开头的那一行，它上面一行和输入框下面一行都得是整行的 `─`；中间各行去掉两格前缀就是输入框的内容。上面那行可以嵌一段标签（Ink 的边框文字，只画在上边框）：两边各至少一个 `─`，标签以空格开头和结尾，整行仍是窗格的宽度，U+1100 以后的字符按一格或两格算（tmux 打印宽字符只占一个字符）。2.1.323 开着 ultracode 时右端是 ` ultracode `，会话有名字时右端是名字，翻历史时左起第四格是 ` History 3/12 `；2.1.319 起就有这些标签。内容里有不是灰显（SGR 2）的可见字符，就报 `draft`：还没出字就被打断的那句话会被 Claude 放回输入框，用户也可能在终端里打过字，这时粘贴会接在后面。只有灰显的字是 Claude 给的建议，算空。认不出输入框（别的输入模式、样式变了）不报，照旧放行：宁可接在后面，也不新添一种发不出去的情况。
+- **Claude 的输入框**（2.1.322、2.1.323 实测）：发送时同样取光标位置和带样式的屏幕（不看 `cursor_flag`：2.1.322 自己画反显的光标，它是 0；2.1.323 是 1）。从光标行往上找到以 `❯` 加一个不换行空格开头的那一行，它上面一行和输入框下面一行都得是整行的 `─`；中间各行去掉两格前缀就是输入框的内容。上面那行可以嵌一段标签（Ink 的边框文字，只画在上边框）：两边各至少一个 `─`，标签以空格开头和结尾，整行仍是窗格的宽度，U+1100 以后的字符按一格或两格算（tmux 打印宽字符只占一个字符）。2.1.323 开着 ultracode 时右端是 ` ultracode `，会话有名字时右端是名字，翻历史时左起第四格是 ` History 3/12 `；2.1.319 起就有这些标签。内容里有不是灰显（SGR 2）的可见字符，就报 `draft`：还没出字就被打断的那句话会被 Claude 放回输入框，用户也可能在终端里打过字，这时粘贴会接在后面。只有灰显的字是 Claude 给的建议，算空。认不出输入框（别的输入模式、样式变了）不报，照旧放行：宁可接在后面，也不新添一种发不出去的情况。例外是 `!` 模式（ADR-0050）：两条线中间第一行以 `!` 开头时报 `composer`，不论里面有没有字，这时发出去的文字会被当成 shell 命令执行。读回的屏幕不是窗格那么多行时也报 `composer`：排除不了 `!` 模式。光标在窗格外只是找不到输入框（不报草稿），`!` 模式照样按整屏查。
 - **Claude 的图片占位**（`images`，2.1.322、2.1.323 实测，ADR-0042）：按上一条找到输入框，把各行去掉两格前缀、去掉灰显（SGR 2）的字，行与行之间用一个空格接起来（占位里有空格，可能折在两行），数 `[Image #<数字>]` 出现了几次。粘贴有效图片的路径后，Claude 先读完图片才在光标处插入占位，期间输入框里什么都不显示（6 MB 的截图约 2.4 秒）；文件不是有效图片时，路径立刻作为文字插入。所以不等占位就粘贴正文、按回车，正文会先发出去，图片晚到，落进下一条的输入框。认不出输入框时报 `images`，和上一条相反：放行的后果是丢图，宁可让发送停下、交给用户在终端里处理。
 - **终端怎么等**：附件的路径以 `.png`、`.jpg`、`.jpeg`、`.gif`、`.webp` 结尾（不分大小写；不看本机解码的结果，缩略图可能比上传完成得晚）并且 agent 有 `ChatImageWait` 时，粘贴它的路径之后不再固定等 50 ms，而是每 150 ms 调一次 `chat.ready`，`images` 是到这里为止粘贴的图片个数，直到 `ready`，再走下一步。报 `images` 就接着等，从粘贴起最多 20 秒；别的原因、调用失败或超时，余下的粘贴和回车都不做，状态行提示用户去终端看输入行；正文还没粘贴的话放回 Chat 的输入框（框里没有新写的字时）。
 - **清掉草稿**：`proto.Agents` 的 `ChatClear` 是这个 agent 清空输入框的按键（Claude 是 Ctrl+C：有字时清空，可以用 Ctrl+Y 找回；空的时候按一次只出一行提示）。终端收到 `draft` 时发一次这个按键，等 200 ms 再查一次，仍是 `draft` 就按发不出去处理。同一个会话 3 秒内只清一次：连按两次 Ctrl+C 会让 Claude 退出。没有 `ChatClear` 的 agent 收到 `draft` 按 `composer` 处理。
@@ -2114,6 +2172,82 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 - `limits` 有 1–4 项，按 `window` 从小到大排，`window` 不重复。`window` 是窗口的长度，单位分钟，1–525600 的整数。`used` 是已用的百分比，0–100 的数：读到的大于 100 时写成 100，负数、不是数的窗口不要。`resetsAt` 是窗口重置的时刻，RFC 3339，UTC，精确到秒，由正整数的 Unix 秒换算而来。它可能已经过去：serve 照样返回，终端按已重置显示。
 - 终端只丢掉不合格的项，其余照用。所有的数都是不可信的，只用来显示，不影响任何权限。
 - 不把路径和记录内容写进日志和错误信息。
+
+### 6.20 `chat.send` / `chat.interrupt`
+
+在服务器上替客户端发送和打断（ADR-0047 第 4 条、ADR-0050）。桌面的 Chat 往自己的 PTY 粘贴、按回车（ADR-0023），检查和按键之间隔着一个往返；手机没有终端，由 serve 做完整个序列，检查和按键之间只有几毫秒。桌面暂时仍用自己的做法。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// chat.send params
+{"session": "ph-web-1", "agent": "claude",
+ "text": "跑一下测试\n然后提交",
+ "attachments": ["/home/u/.phroura/uploads/20261113/shot.png"],
+ "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a1b-0c4d-4e5f-9a6b-7c8d9e0f1a2b.jsonl"}
+// chat.send result：发出去了
+{"sent": true}
+// 没发，窗格里什么都没动
+{"sent": false, "reason": "running"}
+// 停在半路：附件路径已经贴进 agent 的输入框，没有按回车
+{"sent": false, "reason": "images", "pasted": true}
+// chat.interrupt params
+{"session": "ph-web-1", "agent": "claude"}
+// chat.interrupt result
+{"sent": true}
+{"sent": false, "reason": "idle"}
+```
+
+**参数。**
+
+- `session`、`agent`：按 `chat.ready` 的规则，作用于 `=<session>:`，即这个会话当前窗口的当前窗格。`agent` 必须有 `proto.Agents` 的 `ChatSend`（`chat.interrupt` 是 `ChatInterrupt`），带附件还要 `ChatAttachments`，否则回 `unsupported`。
+- `text`：可选，合法 UTF-8，不超过 256 KiB。serve 先按 proto 的发送文字规则整理（桌面换到 `chat.send` 之前也用同一个函数）：`\r\n`、`\r` 换成 `\n`；去掉 `\n`、`\t` 以外的控制字符（C0、DEL、C1），尤其是 ESC，它能提前结束括号粘贴，后面的字就当按键执行了；去掉末尾的空白。整理后跳过开头的空白，第一个字符在 agent 的 `ChatTerminalPrefixes` 里时报 `command`，什么都不做（Codex 的 `/`、`!` 留给终端，S16；Claude 的 `!`：粘贴进空输入框就切到 shell 模式，回车即执行，S24）；最后一个词以 `ChatCompletionPrefixes` 里的字符开头时末尾加一个空格，关掉补全（S16）。
+- `attachments`：可选，0–20 个服务器上的绝对路径（ADR-0025 的上限），每个 1–4096 字节、合法 UTF-8、不含控制字符，必须是当前用户能读的常规文件（跟随符号链接）。通常是客户端经 SFTP 传到 `uploads/` 下的文件，serve 不限目录：用户自己在文字里也能写任何路径。
+- `text` 整理后为空、又没有附件时回 `invalid_params`。
+- `transcriptPath`：可选，客户端正在显示的记录。agent 自己记的 `transcriptPath`（§6.5）和它不同时报 `conversation`：`/clear`、`/resume` 之后，发出去的话会落在用户没在看的对话里。agent 不记、读不到时不比较。
+
+**序列。** 每一步失败都停下，报对应的 `reason`：
+
+1. 一次 tmux 调用读 `#{pane_id} #{pane_pid}`，拿 `run/chat/<pane_pid>.lock` 的排他锁（`flock`，`LOCK_EX|LOCK_NB`，文件不存在就以 0600 建）。拿不到报 `busy`：另一个 serve（手机和桌面各一个）正在往这个窗格发送或发键，两边交替粘贴会把字搅在一起。锁一直持有到返回。
+2. 按 `chat.ready` 检查（§6.15，不带 `images`）：`inMode`、`noAgent`、`background`；agent 自己记的状态要是 `idle`，`waiting`、`running` 照报；之后才看 `conversation`。读不到 agent 自己的状态时，agent 没有 `ChatComposer` 就报 `unknown`：serve 手里没有 hook 的状态，排除不了开着的提示框；有 `ChatComposer` 的（Codex）照旧靠空输入框排除。然后是 `composer`（包括 Claude 的 `!` 模式）和 `draft`。整理后的 `text` 含 `\n`、窗格的 `#{bracket_paste_flag}` 为 `0` 时报 `paste`：没有括号粘贴，每个换行都会提交一次。tmux 不认这个格式（输出为空）时不查，和桌面一样照常粘贴。
+3. 报 `draft` 时，agent 有 `ChatClear` 并且锁文件里记的上次清空离现在超过 3 秒，就按一次清空键、把现在的时刻写进锁文件，等 200 ms 回到第 2 步再查一次；仍是 `draft`，或者不能按，就报 `draft`。3 秒的间隔两个 serve 共用：连按两次 Ctrl+C 会让 Claude 退出（S18）。
+4. 依次粘贴每个附件路径，再粘贴 `text`。路径的写法同桌面的粘贴上传：只含字母、数字和 `_-./+@%,=:` 的原样写，否则按 shell 的单引号规则引起来，后面加一个空格，每个路径单独粘贴一次。粘贴是 `load-buffer` 读进一个这次调用独有名字的缓冲区，再 `paste-buffer -p -d -b <名字> -t =<session>:`：括号粘贴，粘完删掉缓冲区；不加 `-r`，tmux 像终端粘贴一样把 `\n` 换成 `\r`（S24 的 P1 验证）。文字不经 tmux 的命令行。
+5. 路径以 `.png`、`.jpg`、`.jpeg`、`.gif`、`.webp` 结尾（不分大小写）并且 agent 有 `ChatImageWait` 时，粘贴之后每 150 ms 数一次输入框里的图片占位（§6.15 的 `images`），够这次已经粘贴的图片数才往下走，最多等 20 秒，等不到报 `images`。别的粘贴之后等 50 ms。
+6. 每次粘贴之前（第一次除外）和按回车之前，重查第 2 步的前台、模式和 agent 自己记的状态（不再查草稿：框里本来就是这次贴的东西）。
+7. `send-keys -t =<session>: Enter`。agent 能读自己的状态时，接着每 50 ms 读一次，等它离开 `idle` 再返回，最多 2 秒，锁一直拿着：按回车后 Claude 还要几百毫秒才改成 `busy`（S24 C1：从调用 `chat.send` 算起 155–364 ms），这段时间里紧跟着的第二次发送会通过检查、排到这一轮后面。读不到状态的 agent（Codex）不等。返回 `{"sent": true}`。
+
+**结果。**
+
+- `sent`：按了回车为 `true`，这时没有 `reason`、`pasted`。
+- `reason`：`sent` 为 `false` 时给。除了 `chat.ready` 的那些，还有 `busy`、`unknown`、`conversation`、`command`、`paste`；第 5 步等不到是 `images`。客户端不认识的值按没发处理。
+- `pasted`：`sent` 为 `false` 时，这次已经有东西贴进了 agent 的输入框（没有按回车）为 `true`，省略为 `false`。回错误（比如 `internal_error`）时没有结果，可能已经贴进去一部分，客户端按 `pasted` 为真处理。客户端把文字留在自己的输入框里，提示用户 agent 的输入框里留着东西；再发一次时第 3 步会清掉它（Claude），没有清空键的 agent 报 `composer`，要回终端处理。
+- 客户端断开时 serve 退出（§6.1），没做的粘贴和回车都不做，已经贴进去的留在输入框里。每张图片最多等 20 秒，带几张图时整个调用可能超过 20 秒的若干倍，客户端的超时按图片数放宽。
+- 残余的竞态：最后一次检查和回车之间只有几毫秒，这时别处开始一轮（终端里有人打字、后台任务的通知叫醒 Claude）才会让回车落到别的东西上；从开始一轮到权限框能收键要 700 ms 以上（S10）。
+
+**`chat.interrupt`。** 同上第 1 步拿锁；按 `chat.ready` 带 `interrupt` 的规则检查（`inMode`、`noAgent`、`background`；agent 自己记的状态要是 `running`，否则报 `waiting`、`idle`；读不到报 `unknown`）；`send-keys -t =<session>: Escape`，返回 `{"sent": true}`。只在 agent 自己说在运行时按：Esc 在提示框上是回答，在 Claude 的目录信任框上是退出。还没有输出就被打断时，Claude 把刚发的那句话放回自己的输入框（S24），下一次 `chat.send` 把它当草稿清掉；客户端要自己留着这句话。
+
+**错误。** 参数不合格回 `invalid_params`；会话不存在回 `not_found`；服务器没有 tmux 回 `unsupported`；别的 tmux 失败、读不了 `/proc`、锁文件打不开回 `internal_error`，错误信息是固定的英文短句。文字、路径和屏幕不进日志和错误信息；日志只记发了还是没发和 `reason`。
+
+### 6.21 `chat.keys`
+
+往提示框发键，用来作答（ADR-0050）。客户端先用 `chat.prompt` 带 `content` 读到提示框和它的令牌，用户确认之后带着令牌来；serve 重新读屏，屏幕还是令牌说的那一屏才按键。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// chat.keys params：选第 2 项
+{"session": "ph-web-1", "agent": "claude",
+ "token": "e209c419d4b9019715b5a95764d10abc9a354fd0edab96fd7ea278c5691af1e0",
+ "keys": ["2"]}
+// chat.keys result
+{"sent": true}
+// 屏幕已经不是令牌说的那一屏：框换了、翻页了、被别处答了、窗格尺寸变了
+{"sent": false, "reason": "changed"}
+```
+
+- `session`、`agent`：按 `chat.ready` 的规则。`agent` 必须有 `proto.Agents` 的 `ChatKeys`（目前只有 Claude：要能读它自己记的状态、定位它的提示框），否则回 `unsupported`。
+- `token`：64 个小写十六进制字符，否则 `invalid_params`。
+- `keys`：1–20 个键名（20 项的列表从一头移到另一头再回车），只能是 `Enter`、`Escape`、`Tab`、`BTab`、`Up`、`Down`、`Left`、`Right`、`Space`、`0`–`9`，其余回 `invalid_params`。键名和 tmux `send-keys` 的写法相同。不收文字：选择框上打的字就是选项的快捷键，而认不出输入栏有没有焦点。要回一句别的话，先发 `Escape` 关掉框，等 agent 回到 `idle`，再用 `chat.send`。
+- **判断**：拿锁同 §6.20 第 1 步，拿不到报 `busy`。一次 tmux 调用读窗格的元数据和带样式的屏幕（同 `chat.prompt` 带 `content`）。在模式里报 `inMode`；按 §6.15 确认前台，报 `noAgent`、`background`；agent 自己记的状态要是 `waiting`，否则报 `idle`、`running`，读不到报 `unknown`。然后按 `chat.prompt` 的规则定位、算令牌：提示框没开，或者算出的令牌和参数不同，报 `changed`，什么都不按。
+- **按键**：每个键一次 `send-keys -t =<session>: <键名>`，键之间隔 50 ms（S24 的 A3 验证），按完返回 `{"sent": true}`。几个键之间不再重查：它们是同一个动作（比如移到第 3 项再回车）。按完屏幕会变，下一步要重新读屏拿新的令牌，多选、几个问题、Submit 页都是这样一步一步走。
+- `reason` 只在 `sent` 为 `false` 时给，客户端不认识的值按没发处理。报 `changed` 时客户端应该重新读屏，把新的内容给用户看，让用户再确认一次，不能自动重发。
+- 错误同 §6.20。屏幕的内容、键名不进日志和错误信息。
 
 ---
 
