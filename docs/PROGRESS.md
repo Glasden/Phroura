@@ -13,7 +13,7 @@
   - "完整结果"打开的是整个汇总文件，压缩成一行，`result` 排在脚本原文和路径后面，开着换行也难读。只取出 `result` 不截断地显示成同样的大纲，或者文件查看器把单行的 JSON 格式化后显示，做了一种算完。
   - 结果断在字符串里时，字符串末尾和下面一行各有一个"…"，按 DESIGN §9.20 是有意的，真机上看着重复；要改就只留一个。
   - 第 5 级：真实模型跑出的工作流结果（多半超过 8000 字符、被 Claude Code 先截过一次）还没在卡片上看过。
-- **手机端**（ADR-0047，`spikes/23-mobile-flutter/README.md`）：S23 在做。F1（开发机上跑 Flutter 测试和截图）、F2（APK 在哪构建）已通过，D1（dartssh2 的 exec 长流）在本机回环上通过；K1（前台服务在一加 Ace 6 上锁屏存活）、N1（锁屏通知）2026-11-13 在真机上做了 30 分钟：Wi-Fi 上没有断线，锁屏通知即时；还差每组 4 小时以上的三组对照（只有前台服务加电池白名单、再加 ColorOS 后台开关、再加最近任务加锁）和蜂窝网络，中途不点亮屏幕才测得到 Doze；S1（tmux 的 bracketed paste 对真实 TUI）在设计 `chat.send` 之前做。spike 通过后才开始：`chat.send`、`chat.interrupt` 的协议和实现，hook 状态落盘（Codex 在手机上的状态，另写 ADR），serve 只开放 Chat 方法的模式，`mobile/` 的正式工程，AGENTS.md 不变量 2 的改写。
+- **手机端**（ADR-0047，`spikes/23-mobile-flutter/README.md`）：S23 在做。F1（开发机上跑 Flutter 测试和截图）、F2（APK 在哪构建）已通过，D1（dartssh2 的 exec 长流）在本机回环上通过；K1（前台服务在一加 Ace 6 上锁屏存活）、N1（锁屏通知）2026-11-13 在真机上做了 30 分钟：Wi-Fi 上没有断线，锁屏通知即时；还差每组 4 小时以上的三组对照（只有前台服务加电池白名单、再加 ColorOS 后台开关、再加最近任务加锁）和蜂窝网络，中途不点亮屏幕才测得到 Doze；S1（tmux 的 bracketed paste 对真实 TUI）在设计 `chat.send` 之前做。视觉方向定了（ADR-0048：分诊台），只有三屏样稿、渲染结果没核对过；完整设计（其余的屏和状态，清单在 ADR-0048 的“接下来”）和 `docs/DESIGN-mobile.md` 还没做，回答要不要二次确认等四条没定。spike 通过后才开始：`chat.send`、`chat.interrupt` 的协议和实现，hook 状态落盘（Codex 在手机上的状态，另写 ADR），serve 只开放 Chat 方法的模式，`mobile/` 的正式工程，AGENTS.md 不变量 2 的改写。
 
 ## 骨架
 
