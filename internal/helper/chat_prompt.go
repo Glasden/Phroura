@@ -134,12 +134,21 @@ func (claudeAgent) LocateStatePrompt(lines []string, cols int, state string) (in
 	if state != proto.StateWaiting {
 		return 0, false
 	}
-	// Only the last two horizontal rules may frame the composer; earlier
-	// rules can divide answers within an AskUserQuestion dialog.
-	upper, lower := -1, -1
+	// Only the last full rule and the rule nearest above it may frame the
+	// composer; earlier rules can divide answers within an AskUserQuestion
+	// dialog. The upper one may carry a label (claudeComposerTopRow).
+	lower := -1
 	for i, line := range lines {
 		if claudeComposerLine(line, cols) {
-			upper, lower = lower, i
+			lower = i
+		}
+	}
+	upper := -1
+	for i := lower - 1; i >= 0; i-- {
+		line := strings.TrimRightFunc(lines[i], unicode.IsSpace)
+		if claudeComposerLine(line, cols) || claudeComposerTopRow(line, cols) {
+			upper = i
+			break
 		}
 	}
 	if upper >= 0 && upper+1 < lower && (strings.HasPrefix(lines[upper+1], "❯") || strings.HasPrefix(lines[upper+1], "!")) {

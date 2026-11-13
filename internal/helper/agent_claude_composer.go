@@ -7,8 +7,9 @@ import (
 	"unicode/utf8"
 )
 
-// Claude Code 2.1.322 draws its input box between two full-width rules. Its first row
-// starts with this marker and a no-break space, further rows with two spaces.
+// Claude Code 2.1.322 draws its input box between two full-width rules, the upper one
+// with a label let into it at times (claudeComposerTopRow). Its first row starts with
+// this marker and a no-break space, further rows with two spaces.
 const (
 	claudeComposerMarker = "❯ "
 	claudeComposerRule   = '─'
@@ -63,7 +64,7 @@ func (claudeAgent) ChatImageChips(rows []string, cols, cursorY int) (count int, 
 }
 
 // claudeComposerBox returns the inclusive row bounds of the box containing the
-// cursor, requiring the full rules and the two-cell prefix on continuation rows.
+// cursor, requiring its rules and the two-cell prefix on continuation rows.
 func claudeComposerBox(rows []string, cols, cursorY int) (first, last int, ok bool) {
 	if cols <= 0 || cursorY <= 0 || cursorY >= len(rows) {
 		return 0, 0, false
@@ -79,7 +80,7 @@ func claudeComposerBox(rows []string, cols, cursorY int) (first, last int, ok bo
 			return 0, 0, false
 		}
 	}
-	if first <= 0 || !claudeComposerRuleRow(claudePlainRow(rows[first-1]), cols) {
+	if first <= 0 || !claudeComposerTopRow(claudePlainRow(rows[first-1]), cols) {
 		return 0, 0, false
 	}
 	last = -1
@@ -114,6 +115,39 @@ func claudeComposerRuleRow(plain string, cols int) bool {
 		}
 	}
 	return true
+}
+
+// claudeComposerTopRow reports the rule above the box: a full one, or one with a label
+// let into it as Ink draws a box's border text, the row still the pane's width. Claude
+// 2.1.323 labels it " ultracode " (and its other mode tags) at the end, and " History
+// 3/12 " near the start while the box shows a prompt from the history. At least one
+// rule cell stays on each side, and spaces set the label off. A session's name can be
+// the label, and the Go standard library has no character widths: tmux prints a wide
+// character once and a combining one besides the character it joins, so the label's
+// marks, format characters and variation selectors are taken as none or one cell,
+// its other characters from U+1100 on, where the wide ones start, as one or two.
+func claudeComposerTopRow(plain string, cols int) bool {
+	if claudeComposerRuleRow(plain, cols) {
+		return true
+	}
+	rule := string(claudeComposerRule)
+	inner := strings.TrimLeft(plain, rule)
+	label := strings.TrimRight(inner, rule)
+	if len(inner) == len(plain) || len(label) == len(inner) ||
+		!strings.HasPrefix(label, " ") || !strings.HasSuffix(label, " ") || strings.TrimSpace(label) == "" {
+		return false
+	}
+	least := utf8.RuneCountInString(plain)
+	most := least
+	for _, r := range label {
+		switch {
+		case unicode.In(r, unicode.Mn, unicode.Me, unicode.Mc, unicode.Cf, unicode.Variation_Selector):
+			least--
+		case r >= 0x1100:
+			most++
+		}
+	}
+	return least <= cols && cols <= most
 }
 
 // claudePlainRow removes the SGR sequences of tmux capture-pane -e.

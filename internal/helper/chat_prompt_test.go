@@ -297,6 +297,13 @@ func TestClaudeSelfStatePromptEdges(t *testing.T) {
 		{"shell composer", "waiting", []string{rule, "! command", rule}, 0, false},
 		{"composer after earlier rules", "waiting", []string{rule, "history", rule, "❯", rule}, 0, false},
 		{"only last pair counts", "waiting", []string{rule, "❯", rule, "question", rule}, 0, true},
+		// Claude 2.1.323 lets a label into the composer's upper rule.
+		{"composer under a tag", "waiting", []string{rule, "history", strings.Repeat("─", 68) + " ultracode ─", "❯", rule}, 0, false},
+		{"composer under the history", "waiting", []string{"history", "─── History 3/12 " + strings.Repeat("─", 63), "❯ an old prompt", rule}, 0, false},
+		{"composer under a wide name", "waiting", []string{"history", strings.Repeat("─", 73) + " 文档 ─  ", "❯", rule}, 0, false},
+		{"label not set off", "waiting", []string{"history", strings.Repeat("─", 70) + "ultracode─", "❯", rule}, 3, true},
+		{"labeled rule over no composer", "waiting", []string{rule, "history", strings.Repeat("─", 68) + " ultracode ─", "question", rule}, 0, true},
+		{"labeled rule below the last full rule", "waiting", []string{rule, "❯", strings.Repeat("─", 68) + " ultracode ─"}, 0, true},
 		{"partial overscore", "waiting", []string{"history", strings.Repeat("x", 78) + "▔", "Submit"}, 1, true},
 		{"no top line", "waiting", []string{"Submit"}, 0, true},
 	} {

@@ -92,6 +92,12 @@ func TestChatReadyServe(t *testing.T) {
 		{name: "claude running before images", images: 1, selfState: "busy", output: claudeScreen("empty", "2 27 0"), want: proto.ChatReadyResult{Reason: proto.ChatReadyRunning}},
 		{name: "claude waiting before images", images: 1, selfState: "waiting", output: claudeScreen("empty", "2 27 0"), want: proto.ChatReadyResult{Reason: proto.ChatReadyWaiting}},
 		{name: "claude idle image ready", images: 1, selfState: "idle", output: claudeScreen("image-one", "12 27 0"), want: ready},
+		// Ultracode labels the rule above the box (Claude Code 2.1.323).
+		{name: "claude ultracode images ready", images: 2, output: claudeScreen("ultracode-images", "23 27 1"), want: ready},
+		{name: "claude ultracode image missing", images: 3, output: claudeScreen("ultracode-images", "23 27 1"), want: images},
+		{name: "claude ultracode images and text ready", images: 2, output: claudeScreen("ultracode-images-and-text", "37 27 1"), want: ready},
+		{name: "claude ultracode draft", output: claudeScreen("ultracode-images-and-text", "37 27 1"), want: draft},
+		{name: "claude ultracode empty", output: claudeScreen("ultracode-empty", "2 27 1"), want: ready},
 		{name: "claude interrupt reads no screen", interrupt: true, output: "100 0 0\n", want: ready},
 		{name: "codex ready", agent: proto.AgentCodex, procs: codex, output: "100 0 0 80 8 2 4 1\n" + codexComposer, want: ready},
 		{name: "codex interrupt unsupported", agent: proto.AgentCodex, interrupt: true, code: proto.CodeUnsupported},
