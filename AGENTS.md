@@ -8,7 +8,7 @@ Windows 上的个人终端，专为"SSH 到云服务器、在上面用 Claude Co
 
 - `docs/protocol.md`：helper ↔ 终端的协议规格。实现任何一端之前先读；改协议先改它。
 - `docs/adr/`：已做的决定，从 `README.md` 的索引看起。已采纳的不推翻，要改就写新的 ADR。
-- `docs/DESIGN.md`：视觉与交互的规则和取舍。写界面之前先读。
+- `docs/DESIGN.md`：视觉与交互的规则和取舍。写界面之前先读；手机端另加 `docs/DESIGN-mobile.md`。
 - `docs/PROGRESS.md`：还没做完的事。判断某件事做没做，看它。
 - `docs/skills/delegate/`：`phroura delegate` 的参考 skill，`phroura setup` 不安装（ADR-0016、0027）；改委派命令（`delegate`、`send`、`await`、`show`、`close`）的退出码和用法时一起改。
 - mygo 的文档在 `$(go env GOMODCACHE)/github.com/egoist/mygo@<版本>/docs/`，常用 `plugins/terminal.md`、`ui/web-view.md`、`ui/testing.md`、`plugins/automation.md`、`ui/views.md`。mygo 迭代很快，以锁定版本的源码为准，不凭印象写 API。
