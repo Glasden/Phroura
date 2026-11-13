@@ -102,7 +102,9 @@ func parseClaudeSelfState(data []byte, pid int, start string) (row claudeSelfSta
 		return row, ""
 	}
 	switch *row.Status {
-	case "idle":
+	// Claude Code 2.1.323 writes "shell" for idle while a background Bash still runs:
+	// the turn is over and its input box takes the next message at once.
+	case "idle", "shell":
 		state = proto.StateIdle
 	case "busy":
 		state = proto.StateRunning

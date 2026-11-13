@@ -50,7 +50,7 @@ func selfStateAgent(env Env, cache *agentStateCache) proto.PaneAgent {
 }
 
 func TestClaudeSelfState(t *testing.T) {
-	for _, tc := range []struct{ status, state string }{{"idle", proto.StateIdle}, {"busy", proto.StateRunning}, {"waiting", proto.StateWaiting}} {
+	for _, tc := range []struct{ status, state string }{{"idle", proto.StateIdle}, {"shell", proto.StateIdle}, {"busy", proto.StateRunning}, {"waiting", proto.StateWaiting}} {
 		t.Run(tc.status, func(t *testing.T) {
 			env, config := claudeSelfStateEnv(t)
 			writeClaudeSelfState(t, config, tc.status, selfStateSessionID, "/workspace/app")
@@ -63,6 +63,22 @@ func TestClaudeSelfState(t *testing.T) {
 				t.Fatalf("got %+v, want %+v", got, want)
 			}
 		})
+	}
+}
+
+// The file Claude Code 2.1.323 wrote at a turn's end with a background Bash still
+// running, its identity changed to the fixture process's.
+func TestClaudeSelfStateRealShell(t *testing.T) {
+	env, config := claudeSelfStateEnv(t)
+	data, err := os.ReadFile("testdata/chat/claude-self-state-shell.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, path.Join(config, "sessions/200.json"), string(data))
+	got := selfStateAgent(env, &agentStateCache{})
+	want := proto.PaneAgent{Kind: proto.AgentClaude, PID: 200, State: proto.StateIdle, SessionID: selfStateSessionID, TranscriptPath: path.Join(config, "projects/-workspace-app", selfStateSessionID+".jsonl")}
+	if got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
 

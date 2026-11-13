@@ -341,7 +341,7 @@ func TestChatSendRecheckBeforeEnterAndEachPaste(t *testing.T) {
 }
 
 func TestChatActionInterruptAndKeys(t *testing.T) {
-	for _, status := range []string{"idle", "waiting", "busy", "missing"} {
+	for _, status := range []string{"idle", "shell", "waiting", "busy", "missing"} {
 		t.Run("interrupt "+status, func(t *testing.T) {
 			f := newChatActionFixture(t)
 			f.state(t, status)
@@ -349,7 +349,8 @@ func TestChatActionInterruptAndKeys(t *testing.T) {
 				mustRemoveSelfState(t, path.Join(f.config, "sessions/200.json"))
 			}
 			got, err := f.s.chatInterrupt(context.Background(), proto.ChatInterruptParams{Session: "ph-app-1", Agent: "claude"})
-			want := map[string]string{"idle": proto.ChatReadyIdle, "waiting": proto.ChatReadyWaiting, "missing": proto.ChatReasonUnknown}[status]
+			// Escape stops no background command: with one left, there is still nothing to interrupt.
+			want := map[string]string{"idle": proto.ChatReadyIdle, "shell": proto.ChatReadyIdle, "waiting": proto.ChatReadyWaiting, "missing": proto.ChatReasonUnknown}[status]
 			if err != nil || got.Sent != (status == "busy") || got.Reason != want {
 				t.Fatalf("got %+v %v", got, err)
 			}
@@ -595,6 +596,25 @@ func TestChatSendWaitsForTheTurn(t *testing.T) {
 		}
 		if got, _ := f.s.chatSend(context.Background(), defaultChatSend()); got.Reason != proto.ChatReadyRunning {
 			t.Fatalf("send behind it: %+v", got)
+		}
+	})
+	t.Run("beside a background shell", func(t *testing.T) {
+		f := newChatActionFixture(t)
+		f.state(t, "shell")
+		writeTestFile(t, f.noTurn, "")
+		polls := 0
+		f.s.chatDelay = func(ctx context.Context, d time.Duration) error {
+			f.now = f.now.Add(d)
+			if d == chatTurnPoll {
+				if polls++; polls == 2 {
+					f.state(t, "busy")
+				}
+			}
+			return nil
+		}
+		got, err := f.s.chatSend(context.Background(), defaultChatSend())
+		if err != nil || !got.Sent || polls != 2 {
+			t.Fatalf("got %+v err=%v after %d polls", got, err, polls)
 		}
 	})
 	t.Run("never shows", func(t *testing.T) {

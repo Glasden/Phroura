@@ -242,8 +242,8 @@ func TestClaudeSelfStatePromptFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 15 {
-		t.Fatalf("got %d fixtures, want 15", len(entries))
+	if len(entries) != 16 {
+		t.Fatalf("got %d fixtures, want 16", len(entries))
 	}
 	for _, entry := range entries {
 		t.Run(entry.Name(), func(t *testing.T) {

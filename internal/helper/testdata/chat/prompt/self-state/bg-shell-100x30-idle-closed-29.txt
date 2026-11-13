@@ -1,0 +1,30 @@
+
+ ▐▛███▛█   Claude Code v2.1.323
+▝▜██████▀  Sonnet 4.5 · API Usage Billing
+ ▝▝   ▝▝   /…/scratchpad/s24/root/runs/s24-shell-100x30/work/proj
+
+
+❯ SCRIPT bg go
+
+● Starting it.
+
+  Ran 1 shell command
+
+● It is running in the background.
+
+✻ Crunched for 0s · done 1:35 PM · 1 shell still running
+
+
+
+
+
+
+
+
+
+
+  tmux focus-events off · add 'set -g focus-events on' to ~/.tmux.conf and reattach for focus tra…
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · 1 shell · ← for agents · ↓ to manage
