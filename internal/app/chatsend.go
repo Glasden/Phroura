@@ -67,6 +67,9 @@ type chatSendState struct {
 	// changes record, for what comes back of an earlier one.
 	busy bool
 	gen  int
+	// unsent is the box's text that the send on its way has not pasted yet, which goes
+	// back to the box if the send ends before it does (chatSendRestore).
+	unsent string
 	// refused is what kept the last send back, while it shows; clear cancels it.
 	refused view.ChatSend
 	clear   func()
@@ -210,12 +213,24 @@ func (a *App) chatSendClear(cs *chatState) {
 }
 
 // chatSendForget drops a send on its way, and what the last one said: the Chat stopped,
-// or reads another record. UI thread.
+// or reads another record, or the user went to the terminal. The text it had not pasted
+// goes back to the box. UI thread.
 func (a *App) chatSendForget(cs *chatState) {
+	a.chatSendRestore(cs)
 	a.chatSendClear(cs)
 	a.chatSwitchEnd(cs)
 	cs.send.busy = false
 	cs.send.gen++
+}
+
+// chatSendRestore puts the text a send did not paste back into the Chat's box, when the
+// user has written nothing there since: the agent never got it, and the send emptied the
+// box as it began (ADR-0042). Attachments don't go back. UI thread.
+func (a *App) chatSendRestore(cs *chatState) {
+	if cs.send.unsent != "" && cs.pane.Draft == "" {
+		cs.pane.Draft = cs.send.unsent
+	}
+	cs.send.unsent = ""
 }
 
 // chatSend takes the user's send of text from a session's Chat. What stands in the way
@@ -317,6 +332,12 @@ func (a *App) chatCommand(name, command string) {
 func (a *App) chatPaste(cs *chatState, term *terminal.Terminal, inputs []chatInput, submitted func()) {
 	gen, c := cs.send.gen, a.current
 	step, images := 0, 0
+	cs.send.unsent = ""
+	for _, in := range inputs {
+		if in.draft != "" {
+			cs.send.unsent = in.draft
+		}
+	}
 	// going says that this send is still the one on its way, to the same session's
 	// terminal on the same connection, and gives the session's name. It clears busy:
 	// the step it is for sets it again if it waits for more.
@@ -330,9 +351,11 @@ func (a *App) chatPaste(cs *chatState, term *terminal.Terminal, inputs []chatInp
 		}
 		name, ok := a.chatName(cs)
 		if !ok || a.current != c || !a.live(c) {
+			a.chatSendRestore(cs)
 			return "", false
 		}
 		if tab := a.terminals[name]; tab == nil || tab.term != term {
+			a.chatSendRestore(cs)
 			return "", false
 		}
 		return name, true
@@ -343,17 +366,16 @@ func (a *App) chatPaste(cs *chatState, term *terminal.Terminal, inputs []chatInp
 	stop := func(why view.ChatSend) {
 		a.logf("chat send: Enter held back")
 		a.chatSendRefused(cs, why)
-		for _, in := range inputs[step:] {
-			if in.draft != "" && cs.pane.Draft == "" {
-				cs.pane.Draft = in.draft
-			}
-		}
+		a.chatSendRestore(cs)
 	}
 	var next func()
 	paste := func() {
 		in := inputs[step]
 		term.Paste(in.text)
 		step++
+		if in.draft != "" {
+			cs.send.unsent = ""
+		}
 		cs.send.busy = true
 		if in.image {
 			images++

@@ -279,3 +279,74 @@ func TestChatSendImageWaitForgottenWithTheChat(t *testing.T) {
 		t.Fatalf("input %q sending %v", ct.input(), pane.Sending)
 	}
 }
+
+// TestChatSendDroppedGivesBackUnsentText: a send on its way is dropped when the user goes
+// to the terminal (ADR-0023), the tab closes, the Chat reads another record, or the
+// terminal or the connection goes; what it pasted stays in the terminal, and the text it
+// hadn't pasted goes back to the box, unless the user wrote there since. What comes of
+// the send's timer afterwards does nothing.
+func TestChatSendDroppedGivesBackUnsentText(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		drop func(h *chatHarness)
+	}{
+		{"terminal", func(h *chatHarness) { h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: false}) }},
+		{"record", func(h *chatHarness) { h.a.chatForget(h.a.chats["one"]) }},
+		{"closed", func(h *chatHarness) { h.a.chatClosed("one") }},
+		{"terminal gone", func(h *chatHarness) { delete(h.a.terminals, "one") }},
+		// Nothing forgets the send then: its next step finds the connection gone.
+		{"connection", func(h *chatHarness) { h.c.cancel() }},
+	} {
+		for _, wrote := range []string{"", "next"} {
+			t.Run(tc.name+"/wrote-"+wrote, func(t *testing.T) {
+				h, pane, ct := chatSending(t)
+				h.placeholders(1)
+				chatReadyAttachments(h, "/uploads/a.png", "/uploads/b.png")
+				h.sendImages(t, pane, "body")
+				want := bracketed("/uploads/a.png ")
+				until(t, h.p.drain, func() bool { return ct.input() == want })
+				if pane.Draft != "" {
+					t.Fatalf("draft %q while sending", pane.Draft)
+				}
+				pane.Draft = wrote
+				polls := h.pollTimers()
+				tc.drop(h)
+				if len(polls) == 1 {
+					polls[0].stopped = true
+					polls[0].fn()
+				}
+				h.p.drain()
+				h.a.AfterFrame()
+				give := "body"
+				if wrote != "" {
+					give = wrote
+				}
+				if pane.Draft != give || pane.Sending || ct.input() != want || len(h.pollTimers()) != 0 {
+					t.Fatalf("draft %q sending %v input %q", pane.Draft, pane.Sending, ct.input())
+				}
+				// Once back, it is the user's: emptied again, nothing brings it back.
+				pane.Draft = ""
+				h.a.chatSendForget(h.a.chats["one"])
+				if pane.Draft != "" {
+					t.Fatalf("came back twice: %q", pane.Draft)
+				}
+			})
+		}
+	}
+}
+
+// TestChatSendDroppedAfterTextPasted: the text is in the terminal already, for the user to
+// see to there: nothing goes back to the box.
+func TestChatSendDroppedAfterTextPasted(t *testing.T) {
+	h, pane, ct := chatSending(t)
+	h.placeholders(2)
+	chatReadyAttachments(h, "/uploads/a.png")
+	h.sendImages(t, pane, "body")
+	h.poll(t)
+	want := bracketed("/uploads/a.png ") + bracketed("body")
+	until(t, h.p.drain, func() bool { return ct.input() == want })
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: false})
+	if pane.Draft != "" || ct.input() != want || pane.Sending {
+		t.Fatalf("draft %q input %q sending %v", pane.Draft, ct.input(), pane.Sending)
+	}
+}
