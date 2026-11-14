@@ -1795,6 +1795,10 @@ serve 依次做：
 {"offset": 46000, "kind": "toolUse", "toolId": "exec-00000000-0000-4000-a000-000000000002:0", "tool": "apply_patch", "summary": "/home/u/proj/src/app.go", "text": "/home/u/proj/src/app.go", "nested": true}
 {"offset": 46000, "index": 1, "kind": "toolResult", "toolId": "exec-00000000-0000-4000-a000-000000000002:0", "added": 1, "removed": 1, "patch": "@@ -1,1 +1,1 @@\n-package main\n+package app"}
 {"offset": 47800, "index": 1, "kind": "notice", "notice": "interrupted"}
+{"offset": 48000, "kind": "toolUse", "toolId": "toolu_08", "tool": "REPL", "title": "Read the config and run the tests", "text": "const conf = await file('conf.txt').text();\nawait $`go test ./...`", "script": true}
+{"offset": 48100, "kind": "toolResult", "toolId": "toolu_08", "text": "(dispatched #1)"}
+{"offset": 49000, "kind": "toolUse", "toolId": "repl_00000000-0000-4000-a000-000000000003", "tool": "Bash", "summary": "go test ./...", "text": "go test ./...", "nested": true}
+{"offset": 49100, "kind": "toolResult", "toolId": "repl_00000000-0000-4000-a000-000000000003", "text": "ok demo"}
 ```
 
 | `kind` | 含义 | 字段 |
@@ -1806,7 +1810,7 @@ serve 依次做：
 | `toolResult` | 工具结果，按 `toolId` 和调用配对 | `toolId`；`text`：输出，可以空；`error`；可选的 `images` 是结果里能用 `chat.image`（§6.17）取的图片的个数，图片本身不传，为 0 时省略（ADR-0039）：Claude 数 `tool_result.content` 数组里 `type` 为 `image`、`source.type` 为 `base64` 的块（`text` 里照旧写 `[image]`），Codex 数 `*_output` 的 `output` 数组里 `type` 为 `input_image`、`image_url` 以 `data:` 开头的元素；可选的 `added`、`removed` 和 `patch` 只在用户记录恰好一个 `tool_result` 块时取顶层 `toolUseResult`，多个或无法确认数量时都省略；没有对象或没有数组 `structuredPatch` 时都省略。`added`、`removed` 总是一起给，统计所有 hunk 的 `lines` 字符串里以 `+`、`-` 开头的行；空数组且 `type` 为 `create` 时，按字符串 `content` 的 `\n` 分行（结尾换行不多算，空内容为 0），`added` 为行数、`removed` 为 0，没有字符串内容时都省略。`patch` 是统一差异正文，无 `---`/`+++` 文件头：每个 hunk 为 `@@ -oldStart,oldLines +newStart,newLines @@`，后接原样的 `lines`，用 `\n` 连接；新建文件是 `@@ -0,0 +1,N @@`，每行内容前加 `+`。hunk 字段缺失或类型不对时省略 `patch`，行数按能数的数；正文超过 64 KiB 时省略 `patch`，只保留行数；`patch` 总是完整的，和 `truncated` 无关 |
 | `notice` | 提示 | `notice`：`interrupted`（用户中断）、`apiError`、`compacted`（上下文被压缩）、`command`（本地命令的输出）、`task`（后台任务的通知）、`turnEnd`（回合结束，带 `durationMs`）、`info`、`skipped`（这一行太大，没有解析）；`text` 可选。`task` 可选地带 `toolId`（发起这个任务的调用）、`ref`（任务的 id）和 `task` 对象（见下，ADR-0045） |
 
-`toolUse` 的可选布尔字段 `command` 表示 Codex 实际执行的命令，`text` 是命令正文，配对结果的 `text` 是命令输出。可选布尔字段 `nested` 表示 Codex 程序化工具脚本里实际执行的一次改文件或看图（`FileChange`、`ImageView`，见下文的来源）。可选布尔字段 `script` 标记分页记录中只引用命令、终端轮询、改文件和看图的外层程序化工具脚本，以及等待这类运行时的 `wait`。
+`toolUse` 的可选布尔字段 `command` 表示 Codex 实际执行的命令，`text` 是命令正文，配对结果的 `text` 是命令输出。可选布尔字段 `nested` 表示 Codex 程序化工具脚本里实际执行的一次改文件或看图（`FileChange`、`ImageView`，见下文的来源），或 Claude Code Mode 的代码里实际执行的一次工具调用。可选布尔字段 `script` 标记分页记录中只引用命令、终端轮询、改文件和看图的外层程序化工具脚本，以及等待这类运行时的 `wait`；Claude 的 `REPL`、`Poll` 调用也带它。
 
 共有字段：`offset` 是产生这一条的记录行在文件里的字节位置；`index` 是同一行产生多条时的序号，从 0 开始，为 0 时省略，`offset` 和 `index` 合起来是这一条的身份；`at` 取自记录行，可选；`truncated` 表示 `text` 被截断，或者这一记录行后面的条目被丢掉了。新增 `kind`、`notice` 和字段不升版本，终端跳过不认识的。所有文字都来自 agent 和它读到的内容，是不可信文本。
 
@@ -1815,6 +1819,13 @@ serve 依次做：
 `task` 提示的 `toolId`、`ref` 和 `task` 对象（ADR-0045）：`toolId` 最长 128 字节，`ref` 匹配上面的格式，不合格的省略。`task` 对象的字段都可选，没有一个时省略整个对象：`status` 是任务怎么结束的，1–32 个 `[a-z_]`（Claude 见过 `completed`、`failed`、`killed`），终端不认识的照普通结束显示；`result` 是任务自己报告的结果（原生子代理最后的回复），最多 4096 字节，在 rune 边界截断，截过时 `resultTruncated` 为 `true`；`tokens`、`toolUses`、`durationMs` 是非负整数的用量。`text` 照旧是一行摘要。
 
 **Claude 的工具字段来源**（2.1.319）：`title`、`bytes` 来自 assistant 的 `tool_use.input`；增删行数和差异来自 user 记录顶层的 `toolUseResult`。Edit 的结果带 `structuredPatch`，Write 的结果带 `type`（`create` 或 `update`）、`structuredPatch` 和 `content`；Bash 等任意工具的 `input` 可以带 `description`。这些是没有文档的记录格式，Claude Code 升级后要回归；只解码用到的字段，不读取 `originalFile`，只在新建文件时解码结果的 `content`。
+
+**Claude Code Mode 的记录来源**（2.1.325，实验功能，`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`）：Claude 写一段 JavaScript，由 Claude Code 执行，一段代码里调用多次工具。每一行照样独立解析：
+
+- 代码本身是一次 `REPL` 调用：`input.code` 是代码，`input.description` 照常作 `title`。`text` 只放 `code`（同 Bash 只放命令），带 `script`。代码在后台跑时（auto、bypass 模式）它的结果只有 `(dispatched #N)`，返回值在 `queue-operation` 行和 `poll_events` 附件里，不传；同步跑时（其他模式）结果是 `<repl-output>` 包着的返回值，代码读到的图片也在这里。模型等后台代码用的 `Poll` 调用同样带 `script`。
+- 代码里的每次工具调用另写一组记录行，assistant 的 `tool_use` 和 user 的 `tool_result` 的顶层都带 `isVirtual: true`，`id` 形如 `repl_<UUID>`。照普通调用解析，`toolUse` 带 `nested`。调用成功时 `tool_result.content` 是空字符串，结果的 `text` 改从顶层 `toolUseResult` 取：有字符串 `stdout` 的（Bash）取 `stdout`，`stderr` 不空时换行接上；`type` 为 `text` 的（Read）取 `file.content`；`type` 为 `image` 的写 `[image]`，图片本身在 `REPL` 的结果里；有字符串 `mode` 的（Grep）取字符串 `content`，没有 `content` 时和带数组 `filenames` 的（Glob）一样每行一个文件名；别的形状留空，超过 `text` 的上限时截断并设 `truncated`。失败时 `content` 照常有文字、`is_error` 为真。改文件的 `added`、`removed`、`patch` 照常来自 `toolUseResult`。
+- 代码抛错时多一组同样带 `isVirtual` 的 `REPL` 调用，`id` 形如 `repl-error-<UUID>`，`input` 是空对象，结果是错误信息、`is_error` 为真。它带 `nested`，不带 `script`。
+- 终端在同段有带 `command` 或 `nested` 的行时，省略结果不是错误的 `REPL`、`Poll` 调用（Codex 的包装调用另要求结果第一行是 `Script completed`）。代码失败由 `repl-error` 那一行显示。
 
 **Codex TUI 的记录来源。** 每一行独立解析，历史分页、追加和重连采用相同的规则：
 

@@ -270,6 +270,7 @@ func claudeChatRecord(line []byte, sidechain bool) ([]proto.ChatRow, *proto.Chat
 			Message            json.RawMessage `json:"message"`
 			IsAPIErrorMessage  bool            `json:"isApiErrorMessage"`
 			ThinkingDurationMs *float64        `json:"thinkingDurationMs"`
+			IsVirtual          bool            `json:"isVirtual"`
 		}
 		if json.Unmarshal(line, &l) != nil {
 			return nil, meta, model
@@ -319,7 +320,7 @@ func claudeChatRecord(line []byte, sidechain bool) ([]proto.ChatRow, *proto.Chat
 				}
 				var b claudeChatBlock
 				if json.Unmarshal(raw, &b) == nil {
-					rows = append(rows, claudeChatTool(b))
+					rows = append(rows, claudeChatCodeModeTool(claudeChatTool(b), l.IsVirtual))
 				}
 			}
 		}) {
@@ -339,6 +340,7 @@ func claudeChatRecord(line []byte, sidechain bool) ([]proto.ChatRow, *proto.Chat
 			IsMeta                    bool            `json:"isMeta"`
 			IsCompactSummary          bool            `json:"isCompactSummary"`
 			IsVisibleInTranscriptOnly bool            `json:"isVisibleInTranscriptOnly"`
+			IsVirtual                 bool            `json:"isVirtual"`
 		}
 		if json.Unmarshal(line, &l) != nil {
 			return nil, meta, model
@@ -364,6 +366,9 @@ func claudeChatRecord(line []byte, sidechain bool) ([]proto.ChatRow, *proto.Chat
 			for i := range rows {
 				if rows[i].Kind == proto.ChatKindToolResult {
 					claudeChatResultPatch(l.ToolUseResult, &rows[i])
+					if l.IsVirtual && rows[i].Text == "" && !rows[i].Error {
+						rows[i].Text, rows[i].Truncated = claudeChatVirtualResult(l.ToolUseResult)
+					}
 				}
 			}
 		}
@@ -790,6 +795,20 @@ func claudeChatTool(b claudeChatBlock) proto.ChatRow {
 			}
 		}
 		return r
+	}
+	// Code Mode's code, as Bash's command: the rest of its input is its title and
+	// how long it may run (protocol §6.13).
+	if b.Name == "REPL" {
+		var input struct {
+			Code json.RawMessage `json:"code"`
+		}
+		if json.Unmarshal(raw, &input) == nil && len(input.Code) > 0 && input.Code[0] == '"' {
+			if code, ok := claudeChatString(input.Code); ok {
+				r.Text = chatCut(code, proto.MaxChatTextBytes)
+				r.Truncated = len(r.Text) < len(code)
+				return r
+			}
+		}
 	}
 	if b.Name == "Write" {
 		var input struct {

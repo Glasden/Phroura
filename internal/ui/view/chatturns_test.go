@@ -463,6 +463,106 @@ func TestCodexChatScriptsNeedCommandAndCompletion(t *testing.T) {
 	}
 }
 
+// TestClaudeChatCodeModeScripts: Claude's code and its waiting show until the calls
+// the code made are in the record, then only those do; code that failed shows.
+func TestClaudeChatCodeModeScripts(t *testing.T) {
+	tx := locales.In("en")
+	p := chatPaneOf(
+		proto.ChatRow{Kind: proto.ChatKindToolUse, Tool: "REPL", ToolID: "code", Script: true, Title: "Read the config and run the tests"},
+		proto.ChatRow{Kind: proto.ChatKindToolResult, ToolID: "code", Text: "(dispatched #1)"},
+	)
+	sum := p.segmentSum(0, len(p.items))
+	if sum.hideScripts || chatSegmentLine(tx, sum) != tx.ChatDidOther(1) {
+		t.Fatalf("code alone: %+v", sum)
+	}
+	if _, about := chatDoing(tx, p, chatWorkPart{to: len(p.items)}, sum.hideScripts); about != "Read the config and run the tests" {
+		t.Fatalf("code alone isn't what the agent does: %q", about)
+	}
+	p.Append([]proto.ChatRow{
+		{Kind: proto.ChatKindToolUse, Tool: "Read", ToolID: "repl_1", Nested: true, Summary: "/home/u/proj/conf.txt"},
+		{Kind: proto.ChatKindToolResult, ToolID: "repl_1", Text: "retries = 3\n"},
+		{Kind: proto.ChatKindToolUse, Tool: "Poll", ToolID: "poll", Script: true},
+		{Kind: proto.ChatKindToolResult, ToolID: "poll", Text: "<system>…</system>"},
+		{Kind: proto.ChatKindToolUse, Tool: "Bash", ToolID: "repl_2", Nested: true, Summary: "go test ./..."},
+		{Kind: proto.ChatKindToolResult, ToolID: "repl_2", Text: "ok demo"},
+	})
+	sum = p.segmentSum(0, len(p.items))
+	if !sum.hideScripts || sum.failed != 0 || chatSegmentLine(tx, sum) != tx.ChatDidRead(1)+" · "+tx.ChatDidRun(1) {
+		t.Fatalf("with its calls: %+v %q", sum, chatSegmentLine(tx, sum))
+	}
+	if doing, about := chatDoing(tx, p, chatWorkPart{to: len(p.items)}, sum.hideScripts); doing != tx.ChatDoingRun() || about != "go test ./..." {
+		t.Fatalf("a script is what the agent does: %q · %q", doing, about)
+	}
+	// Code that threw, and a wrapper that failed or has no result yet, stay.
+	p.Append([]proto.ChatRow{
+		{Kind: proto.ChatKindToolUse, Tool: "REPL", ToolID: "repl-error-1", Nested: true},
+		{Kind: proto.ChatKindToolResult, ToolID: "repl-error-1", Text: "Error: boom", Error: true},
+		{Kind: proto.ChatKindToolUse, Tool: "REPL", ToolID: "refused", Script: true},
+		{Kind: proto.ChatKindToolResult, ToolID: "refused", Text: "denied", Error: true},
+		{Kind: proto.ChatKindToolUse, Tool: "Poll", ToolID: "waiting", Script: true},
+	})
+	sum = p.segmentSum(0, len(p.items))
+	if sum.failed != 2 || chatSegmentLine(tx, sum) != tx.ChatDidRead(1)+" · "+tx.ChatDidRun(1)+" · "+tx.ChatDidOther(3) {
+		t.Fatalf("failures: %+v %q", sum, chatSegmentLine(tx, sum))
+	}
+}
+
+// TestClaudeChatCodeModeShows: a turn of Code Mode reads as the calls the code made,
+// the code itself left out once they are in.
+func TestClaudeChatCodeModeShows(t *testing.T) {
+	tx := locales.In("zh-Hans")
+	const code = "const conf = await file('conf.txt').text();\nawait edit('conf.txt', 'retries = 3', 'retries = 5');\nawait $`go test ./...`"
+	var m *Model
+	tt := uitest.New(t, uitest.Env{Locale: "zh-Hans"}, 1180, 820, func(c *ui.Context, _ *theme.Tokens) {
+		if m == nil {
+			m = chatModel(t, "zh-Hans", c.Now())
+			m.Panes.RightHidden = true
+			m.Groups = groups("zh-Hans", widget.SessionIdle)
+			m.Do = func(Action) {}
+			session := &m.Groups[0].Sessions[0]
+			session.Title = "调大重试次数"
+			p := m.Chats[m.Shown]
+			p.Agent, p.Send = proto.AgentClaude, ChatSendReady
+			p.Reset([]proto.ChatRow{
+				{Offset: 10, Kind: proto.ChatKindUser, Text: "把重试次数调到 5，然后跑测试。"},
+				{Offset: 20, Kind: proto.ChatKindToolUse, ToolID: "toolu_1", Tool: "REPL", Script: true, Title: "Read the config, raise retries, run the tests", Text: code},
+				{Offset: 30, Kind: proto.ChatKindToolResult, ToolID: "toolu_1", Text: "(dispatched #1)"},
+				{Offset: 40, Kind: proto.ChatKindToolUse, ToolID: "repl_1", Tool: "Read", Nested: true, Summary: "/home/u/proj/conf.txt", Text: "file_path: /home/u/proj/conf.txt"},
+				{Offset: 50, Kind: proto.ChatKindToolResult, ToolID: "repl_1", Text: "retries = 3\n"},
+				{Offset: 60, Kind: proto.ChatKindToolUse, ToolID: "repl_2", Tool: "Edit", Nested: true, Summary: "/home/u/proj/conf.txt", Text: "file_path: /home/u/proj/conf.txt"},
+				{Offset: 70, Kind: proto.ChatKindToolResult, ToolID: "repl_2", Added: chatInt(1), Removed: chatInt(1), Patch: "@@ -1,1 +1,1 @@\n-retries = 3\n+retries = 5"},
+				{Offset: 80, Kind: proto.ChatKindToolUse, ToolID: "repl_3", Tool: "Bash", Nested: true, Summary: "go test ./...", Text: "go test ./..."},
+				{Offset: 90, Kind: proto.ChatKindToolResult, ToolID: "repl_3", Text: "ok  \tdemo\t0.3s"},
+				{Offset: 100, Kind: proto.ChatKindText, Text: "重试次数改成了 5，测试通过。"},
+				{Offset: 110, Kind: proto.ChatKindNotice, Notice: proto.ChatNoticeTurnEnd, DurationMs: chatFloat(9000)},
+			})
+		}
+		Window(c, m)
+	})
+	chatSettle(tt)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%s: %v", label, err)
+		}
+		chatSettle(tt)
+	}
+	click(tx.ChatTurnDoneIn(chatSpan(tx, 9*time.Second)))
+	click(tx.ChatDidRead(1) + " · " + tx.ChatDidEdit(1) + " · " + tx.ChatDidRun(1))
+	for _, want := range []string{tx.ChatItemRun() + " · go test ./...", "conf.txt"} {
+		if !strings.Contains(strings.Join(tt.Texts(), "\n"), want) {
+			t.Errorf("missing %q in %q", want, tt.Texts())
+		}
+	}
+	visible := strings.Join(tt.Texts(), "\n")
+	for _, hidden := range []string{"REPL", "dispatched", "Read the config", "await"} {
+		if strings.Contains(visible, hidden) {
+			t.Errorf("the code shows: %q in %q", hidden, visible)
+		}
+	}
+	uitest.Save(t, tt, "claude-chat-code-mode")
+}
+
 // chatEnd is the fixture's running turn ending, as the record would append it.
 func chatEnd(p *ChatPane) {
 	p.Append([]proto.ChatRow{

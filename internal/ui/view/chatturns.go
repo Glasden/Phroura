@@ -400,7 +400,8 @@ func (p *ChatPane) segmentImages(from, to int) []chatImageRef {
 		if it.Kind == proto.ChatKindToolResult {
 			res = &it.ChatRow
 		}
-		if it.Kind == proto.ChatKindToolUse && it.Nested && chatToolKindOf(it.Tool) == chatToolRead {
+		// Only Codex's: a call Claude's code made reads text as well as images.
+		if it.Kind == proto.ChatKindToolUse && it.Nested && it.Tool == "view_image" {
 			looked = append(looked, it.Summary)
 		}
 		if res == nil || res.Images <= 0 || res.ToolID == "" {
@@ -569,10 +570,16 @@ type chatSegmentSum struct {
 	hideScripts bool
 }
 
-// completedScript identifies a successful wrapper that can be omitted.
+// completedScript identifies a successful wrapper that can be omitted. Codex's says
+// in its output that the script completed. Claude's REPL and Poll return while the
+// code goes on in the background, and code that fails comes as a call of its own
+// (protocol §6.13): any result that isn't an error will do.
 func (it *ChatItem) completedScript() bool {
 	if !it.Script || it.Result == nil || it.Result.Error {
 		return false
+	}
+	if it.Tool == "REPL" || it.Tool == "Poll" {
+		return true
 	}
 	first, _, _ := strings.Cut(it.Result.Text, "\n")
 	return first == "Script completed"

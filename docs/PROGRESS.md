@@ -13,6 +13,7 @@
   - "完整结果"打开的是整个汇总文件，压缩成一行，`result` 排在脚本原文和路径后面，开着换行也难读。只取出 `result` 不截断地显示成同样的大纲，或者文件查看器把单行的 JSON 格式化后显示，做了一种算完。
   - 结果断在字符串里时，字符串末尾和下面一行各有一个"…"，按 DESIGN §9.20 是有意的，真机上看着重复；要改就只留一个。
   - 第 5 级：真实模型跑出的工作流结果（多半超过 8000 字符、被 Claude Code 先截过一次）还没在卡片上看过。
+- **Claude Code Mode 的 Chat**（protocol §6.13）：适配器照 Claude Code 2.1.325 在 auto、bypass、acceptEdits 三种模式下的真实记录写的，夹具 `claude-codemode.jsonl`，验证到第 2 级。还没看过的：代码里调 `Agent`、`Workflow` 时，子代理和工作流的卡片能不能对上那次调用（代码里的调用 ID 是 `repl_<UUID>`）；代码在后台跑时读到的图片放在哪（同步跑时在 `REPL` 的结果里，后台跑时 `REPL` 的结果只有 `(dispatched #N)`）；Code Mode 下 Chat 的发送和就绪判断。实验功能，Claude Code 升级后要回归。
 - **手机端**（ADR-0047、0049，`spikes/23-mobile-flutter/README.md`）：S23 已通过，K1 按用户日常使用的结论算。规范在 `docs/DESIGN-mobile.md`，样稿里几处按钮文字溢出留到实现时按 §11 处理；还没设计的在 §15：输入（协议见 ADR-0050），通知和常驻通知，字号放大和应用图标；等你处理已定（§6），还差 `form` 的页签（§15）。玻璃的 spike（G1、G2）已做完，材质定为立体（ADR-0051，`docs/DESIGN-mobile.md` §9）；没验证的几项在 ADR-0051“接下来”，随正式工程测。还没开始：hook 状态落盘（Codex 在手机上的状态，另写 ADR），serve 只开放 Chat 方法的模式，`mobile/` 的正式工程，AGENTS.md 不变量 2 的改写。
 - **手机端的发送和作答**（ADR-0050）：protocol §6.14、§6.20、§6.21 和 proto、helper 都做了，S24（`spikes/24-mobile-answer/README.md`）对真实的 Claude Code 跑过 helper 的真 serve，包括真实模型（C1）。还差：手机端还没接，接的时候 helper 把记录里 `ExitPlanMode` 的 `text` 改成只放 `plan`（现在按通用工具写成 `plan: …` 加 `planFilePath: …`，protocol §6.13 照 Bash 补一句），手机按 DESIGN-mobile §6.2 显示计划全文；Codex 只能发送，审批仍在终端。手机端接上之后，桌面要不要把发送换到 `chat.send` 再定（ADR-0050 第 5 条）。
 
