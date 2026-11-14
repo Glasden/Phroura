@@ -44,6 +44,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 | `internal/ui/` | `view/` 视图（只画 `Model`，决定经 `Model.Do` 送出）、`widget/` 组件、`theme/` token、`locales/` 文字、`uitest/` 无窗口夹具、`fonts/`、`icons/`、`appicon/` |
 | `internal/archtest/` | 仓库级的依赖规则，只有测试 |
 | `internal/helper/` | helper 的 CLI 与 serve |
+| `mobile/` | 手机端（ADR-0047）：`core/` 纯 Dart 的连接和协议客户端，`app/` Flutter 应用；命令、生成物和结构见 `mobile/README.md` |
 | `spikes/` | 技术验证，不按产品标准维护，移植时要重新审视 |
 
 ## 命令
@@ -73,7 +74,7 @@ Windows：phroura.exe（mygo 原生 UI；左栏会话、中栏终端、右栏预
 ## 不变量
 
 1. **服务器上的路径一律用 `path`，不用 `path/filepath`。** 终端跑在 Windows 上，`filepath.Join` 会拼出反斜杠。守护：`TestServerPathImports`，处理服务器路径的新包要加进它的目录表。
-2. **协议在代码里只有 `internal/proto` 一份实现。** 顺序：`docs/protocol.md` → proto → 两端。新增方法和可选字段不升版本，不兼容的才升；终端内嵌并自动部署 helper，两端始终由同一个提交构建。守护：proto 的测试向量取自 protocol.md，新方法要补示例。
+2. **协议在 Go 里只有 `internal/proto` 一份实现；`mobile/core` 是 Dart 的第二份，只含手机用到的子集（ADR-0047）。** 顺序：`docs/protocol.md` → proto → 两端 → Dart 客户端。新增方法和可选字段不升版本，不兼容的才升；终端内嵌并自动部署 helper，两端始终由同一个提交构建；手机不部署 helper，未知字段一律忽略。守护：proto 和 `mobile/core` 的测试向量都取自 protocol.md，新方法要补示例。
 3. **secret 值、SSH 私钥和口令、通道 A 的 token，不进任何日志、错误信息、活动日志和 agent 能看到的输出。** 隐私输入框存在的意义就是让值不经过对话上下文。守护：`TestSentinel*`，sshx 和 helper 的测试。
 4. **影响本机的 agent 动作必须经过权限分级（protocol §5.3），不为图方便加 `auto` 例外；agent 动作不抢键盘焦点、不切换标签页（§5.6）。** 服务器上的 agent 可能被仓库内容或网页提示注入。例外只有用户开着的设置：变更预览（ADR-0014）、子 agent 自动分屏（ADR-0017）、子 agent 结束时关标签（ADR-0019）；子代理的可见性不放宽任何级别（ADR-0018）。守护：`internal/chana` 的 `TestPermissionLevelsAndFloors`、`TestPreviewTargetsCannotBypassConfirmation`、`TestSpawn*`；`internal/ui/view`、`internal/app` 里名字带 `DoNotTakeOver`、`TheKeyboard` 的测试和 `TestCardArming`。
 5. **本地只监听回环地址（127.0.0.1、::1）。** 隧道绑到局域网，等于把服务器上的开发服务开放给同网的人。守护：`TestListenLocalLoopbackOnly`、`TestLocalListenersOnlyInTunnel`。
