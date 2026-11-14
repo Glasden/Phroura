@@ -22,6 +22,18 @@ await link.dispose(); // 最后关闭全部流；之后不能重启。
 
 `ChatFeed.updates` 每条原样发送，不预先合并；可选的 `ChatState.apply` 处理 reset、行身份 `(offset,index)` 去重、元数据和模型字段合并、压缩点清除 context。工具调用和结果各保留为行，由界面按 toolId 关联。`agents`、`delegations` 为完整替换，`model`、`context` 为字段合并，`meta` 为整体替换。订阅错误经 updates 的 error 事件传递；读取历史的错误经 Future 传递。
 
+## 回合摘要
+
+`Link.turns` 是按窗格 ID 索引的 `Map<String, PaneTurns>`；`turnsChanges` 每次发出整份不可变的 Map 副本。连接在 `tmux.subscribe` 之后、恢复 Chat 之前调用 `turns.subscribe`，默认 `steps: false`；`turns.changed` 按窗格替换，先删除 `gone` 再写入 `panes`，因此同一事件可以替换换了记录的窗格。断线期间保留上一份，重连成功后用订阅结果整份替换。流是广播流，界面重新连接服务时先读取 `turns`。
+
+前台服务用 `link.setTurnSteps(true)` 切到带步数和当前工具的档位，回到后台用 `false`；在线时重新订阅并整份替换，离线时记住档位、下次连上生效。旧 helper 回 `method_not_found`（-32601）或 `unsupported` 时摘要为空，本次连接不再尝试，重连时重新探测；其他订阅错误也不影响连接，只记不带正文的日志事件。`turnsChanges` 随 `dispose()` 关闭。
+
+`PaneTurns.path` 要和快照中该窗格的 `agent.transcriptPath` 相同才可展示，避免切换对话时短暂显示旧摘要。`turns` 旧的在前、最多五个；`TurnSummary.end` 为 null 表示尚未结束，未知结束值映射成 `TurnEnding.other` 并在 `raw` 保留原值。`PaneTurns`、`TurnSummary`、`TurnStep` 和 `TurnsUpdate` 可经 `toJson` / `fromJson` 在服务与界面 isolate 之间传递。摘要文字是不可信文本，展示前清洗；摘要文字、路径、会话名均不进日志。
+
+项目候选记录用 `await link.sessionsList(SessionsListParams(...))`，返回 `List<SessionRecord>`，可带 `agents`、`since`、`limit`、`roots`。图片用 `await link.chatImage(ChatImageParams(subscriptionId: feed.subscriptionId, offset: row.offset, toolId: row.toolId))`，用户行省略 `toolId`，多图用 `image` 选择；结果为完整的 `ChatImage(mediaType, bytes)`。从 0 起按返回块的字节长度继续读取，最大 20 MiB；类型或大小变化、损坏的块、`not_found`、`unsupported`、`too_large` 返回 null，离线或读取中断抛 `LinkFailure`，其他服务器错误抛 `RpcError`，请求超时抛 `TimeoutException`。一次读取固定在同一条连接上，不随重连重发；图片不记日志、不落盘。
+
+`ChatRow` 可直接读 `durationMs`、`ref`、`task`、`patch`、`command`、`nested`、`script`、`bytes`。`task` 是 `ChatTask`，含可选的 `status`、`result`、`tokens`、`toolUses`、`durationMs` 和默认 false 的 `resultTruncated`；三种行标记也默认 false，其余新增字段默认 null。行与任务的 `raw` 保留未知字段，`toJson` 往返时继续传递。
+
 ## 作答与发送
 
 `Link.chatPrompt(ChatPromptParams)`、`chatReady(ChatReadyParams)`、`chatSend(ChatSendParams)`、`chatInterrupt(ChatInterruptParams)`、`chatKeys(ChatKeysParams)` 经同一个请求通道调用，参数、结果和 `ChatScreen` / `ChatSpan` / `ChatForm` / `ChatFormOption` / `ChatColor` 都有 `fromJson` / `toJson`。手机用 `content: true` 读提示框，用户确认后把该屏的 `token` 和选项的 `keys` 交给 `chatKeys`；`changed` 要重新读屏、重新确认，不能自动重试。未知字段忽略。
@@ -50,7 +62,7 @@ dart analyze
 dart test
 ```
 
-`test/fixtures/protocol_vectors.json` 冻结复制了 protocol §6.2、§6.5、§6.13–§6.15、§6.20–§6.21 的 JSONC 块；测试先确认文档仍逐字包含，再解析具体例子。单元测试覆盖半开、超长行、拆开的 UTF-8、重连游标、请求清理、状态转移及日志滚动。
+`test/fixtures/protocol_vectors.json` 冻结复制了 protocol §6.2、§6.5、§6.7、§6.13–§6.15、§6.17、§6.20–§6.22 的 JSONC 块；测试先确认文档仍逐字包含，再解析具体例子。单元测试覆盖半开、超长行、拆开的 UTF-8、重连游标、请求清理、状态转移及日志滚动。
 
 SSH 集成需当前用户的 localhost sshd、tmux、Go 和测试密钥。以下夹具只建临时 helper、HOME、Claude 记录目录和 `-S <临时目录>/tmux.socket` 私有 tmux server；不用默认 server、不覆盖已安装 helper。自建进程只通过保存的 Process 对象结束；tmux 只对自有 socket 执行 kill-server。记录目录只需匹配 `<临时配置>/projects/<项目>/<记录>.jsonl`，无需碰真实 agent 配置。
 

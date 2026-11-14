@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:phroura_core/phroura_core.dart';
 
 const target = SshTarget(host: 'fixture.invalid', user: 'fixture', privateKeyPem: 'fixture');
@@ -59,6 +60,8 @@ class FakeTransport extends ServeTransport {
         result(req, {'protocol': 1, 'home': '/private', 'user': 'fixture'});
       case 'tmux.subscribe':
         result(req, initial);
+      case 'turns.subscribe':
+        result(req, {'panes': []});
       case 'mobile.heartbeat':
         if (answerHeartbeat) error(req, -32601, 'method_not_found');
       case 'chat.subscribe' || 'chat.unsubscribe':

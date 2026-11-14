@@ -122,6 +122,41 @@ class PaneAgent {
   };
 }
 
+/// A background task's result and usage (protocol §6.13). Text is untrusted.
+class ChatTask {
+  const ChatTask({
+    this.status,
+    this.result,
+    this.resultTruncated = false,
+    this.tokens,
+    this.toolUses,
+    this.durationMs,
+    this.raw = const {},
+  });
+  final String? status, result;
+  final bool resultTruncated;
+  final int? tokens, toolUses, durationMs;
+  final JsonMap raw;
+  factory ChatTask.fromJson(JsonMap j) => ChatTask(
+    status: j['status'] as String?,
+    result: j['result'] as String?,
+    resultTruncated: j['resultTruncated'] == true,
+    tokens: j['tokens'] as int?,
+    toolUses: j['toolUses'] as int?,
+    durationMs: j['durationMs'] as int?,
+    raw: Map.unmodifiable(j),
+  );
+  JsonMap toJson() => {
+    ...raw,
+    if (status != null) 'status': status,
+    if (result != null) 'result': result,
+    if (resultTruncated || raw.containsKey('resultTruncated')) 'resultTruncated': resultTruncated,
+    if (tokens != null) 'tokens': tokens,
+    if (toolUses != null) 'toolUses': toolUses,
+    if (durationMs != null) 'durationMs': durationMs,
+  };
+}
+
 class ChatRow {
   const ChatRow({
     this.offset = 0,
@@ -140,6 +175,14 @@ class ChatRow {
     this.images = 0,
     this.added,
     this.removed,
+    this.durationMs,
+    this.ref,
+    this.task,
+    this.patch,
+    this.command = false,
+    this.nested = false,
+    this.script = false,
+    this.bytes,
     this.raw = const {},
   });
   final int offset;
@@ -158,6 +201,11 @@ class ChatRow {
   final int images;
   final int? added;
   final int? removed;
+
+  final int? durationMs, bytes;
+  final String? ref, patch;
+  final ChatTask? task;
+  final bool command, nested, script;
 
   /// Complete original object, including fields unknown to this client.
   final JsonMap raw;
@@ -178,6 +226,15 @@ class ChatRow {
     images: j['images'] as int? ?? 0,
     added: j['added'] as int?,
     removed: j['removed'] as int?,
+    // A float in the Go type (proto.ChatRow.DurationMs).
+    durationMs: (j['durationMs'] as num?)?.toInt(),
+    ref: j['ref'] as String?,
+    task: j['task'] is Map ? ChatTask.fromJson(jsonMap(j['task'])) : null,
+    patch: j['patch'] as String?,
+    command: j['command'] == true,
+    nested: j['nested'] == true,
+    script: j['script'] == true,
+    bytes: j['bytes'] as int?,
     raw: Map.unmodifiable(j),
   );
   JsonMap toJson() => {
@@ -198,6 +255,14 @@ class ChatRow {
     'images': images,
     if (added != null) 'added': added,
     if (removed != null) 'removed': removed,
+    if (durationMs != null) 'durationMs': durationMs,
+    if (ref != null) 'ref': ref,
+    if (task != null) 'task': task!.toJson(),
+    if (patch != null) 'patch': patch,
+    if (command || raw.containsKey('command')) 'command': command,
+    if (nested || raw.containsKey('nested')) 'nested': nested,
+    if (script || raw.containsKey('script')) 'script': script,
+    if (bytes != null) 'bytes': bytes,
   };
 }
 

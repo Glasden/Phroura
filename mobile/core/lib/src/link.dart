@@ -1,8 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
+
 import 'events.dart';
 import 'models.dart';
+import 'records.dart';
 import 'rpc.dart';
+import 'turns.dart';
 import 'transport.dart';
 
 enum LinkPhase { stopped, connecting, online, retrying, failed }
@@ -72,6 +77,12 @@ class Link {
   TmuxSnapshot? get snapshot => _snapshot;
   final _snapshots = StreamController<TmuxSnapshot>.broadcast();
   Stream<TmuxSnapshot> get snapshots => _snapshots.stream;
+  Map<String, PaneTurns> _turns = const {};
+  Map<String, PaneTurns> get turns => _turns;
+  final _turnsChanges = StreamController<Map<String, PaneTurns>>.broadcast();
+  Stream<Map<String, PaneTurns>> get turnsChanges => _turnsChanges.stream;
+  bool _turnSteps = false;
+  _TurnsSubscription? _turnSubscription;
   final _events = StreamController<AgentEvent>.broadcast();
   Stream<AgentEvent> get agentEvents => _events.stream;
   final _feeds = <String, ChatFeed>{};
@@ -150,6 +161,8 @@ class Link {
           }
         }, options.requestTimeout);
         _rpc = rpc;
+        final turnSubscription = _TurnsSubscription(rpc);
+        _turnSubscription = turnSubscription;
         final hello = await rpc.call('hello', {'protocol': 1, 'terminal': options.terminal});
         if (hello['protocol'] != 1) throw const LinkFailure('protocol mismatch', permanent: true);
         final helloMs = started.elapsedMilliseconds;
@@ -160,6 +173,7 @@ class Link {
           _acceptSnapshot(next);
         }
         pendingTmux.clear();
+        await _subscribeTurns(turnSubscription);
         // Include feeds opened while an earlier subscription is awaiting RPC.
         while (true) {
           final pending = _feeds.values.where((f) => !f._closed && !identical(f._subscribed, rpc)).toList();
@@ -199,7 +213,10 @@ class Link {
       _heartbeatTimer?.cancel();
       _heartbeatTimer = null;
       _probe = null;
-      if (identical(_rpc, rpc)) _rpc = null;
+      if (identical(_rpc, rpc)) {
+        _rpc = null;
+        _turnSubscription = null;
+      }
       if (rpc != null) {
         await rpc.close();
       }
@@ -257,6 +274,17 @@ class Link {
 
   void _notify(String method, JsonMap params) {
     if (method == 'tmux.changed') _acceptSnapshot(TmuxSnapshot.fromJson(params));
+    if (method == 'turns.changed') {
+      final subscription = _turnSubscription;
+      if (subscription != null && !subscription.disabled) {
+        final update = TurnsUpdate.fromJson(params);
+        if (!subscription.baselineApplied) {
+          subscription.pending.add(update);
+        } else {
+          _acceptTurns(update);
+        }
+      }
+    }
     if (method == 'chat.rows') {
       final update = ChatUpdate.fromJson(params);
       final feed = _feeds[update.subscriptionId];
@@ -269,6 +297,70 @@ class Link {
         'end': update.end,
       });
     }
+  }
+
+  /// Change summary detail now, or at the next connection while offline.
+  void setTurnSteps(bool on) {
+    if (_disposed) throw StateError('link disposed');
+    if (_turnSteps == on) return;
+    _turnSteps = on;
+    final subscription = _turnSubscription;
+    if (subscription != null && subscription.started) {
+      unawaited(_subscribeTurns(subscription));
+    }
+  }
+
+  Future<void> _subscribeTurns(_TurnsSubscription subscription) {
+    if (subscription.disabled) return Future.value();
+    subscription.started = true;
+    return subscription.task ??= _runTurnsSubscription(subscription).whenComplete(() => subscription.task = null);
+  }
+
+  Future<void> _runTurnsSubscription(_TurnsSubscription subscription) async {
+    bool requestedSteps;
+    do {
+      requestedSteps = _turnSteps;
+      subscription.baselineApplied = false;
+      try {
+        final result = await subscription.rpc.call(
+          'turns.subscribe',
+          {'steps': requestedSteps},
+          null,
+          // Notifications before this response belong to the old baseline.
+          // Keep only notifications that follow it, even within one SSH chunk.
+          subscription.pending.clear,
+        );
+        if (!identical(_turnSubscription, subscription) || !_running) return;
+        _acceptTurns(TurnsUpdate.fromJson(result), replace: true);
+        subscription.baselineApplied = true;
+        for (final update in subscription.pending) {
+          _acceptTurns(update);
+        }
+        subscription.pending.clear();
+      } catch (error) {
+        if (!identical(_turnSubscription, subscription) || !_running) return;
+        subscription.pending.clear();
+        subscription.baselineApplied = true;
+        subscription.disabled = error is RpcError && (error.code == -32601 || error.reason == 'unsupported');
+        if (subscription.disabled) _acceptTurns(const TurnsUpdate(), replace: true);
+        // Never log server text, paths, pane IDs or summary contents.
+        _log('turns.subscribe.fail', {'unsupported': subscription.disabled, if (error is RpcError) 'code': error.code});
+        return;
+      }
+    } while (_turnSteps != requestedSteps && identical(_turnSubscription, subscription) && _running);
+  }
+
+  void _acceptTurns(TurnsUpdate update, {bool replace = false}) {
+    final next = <String, PaneTurns>{if (!replace) ..._turns};
+    // A pane can be gone and replaced in the same event when its path changes.
+    for (final pane in update.gone) {
+      next.remove(pane);
+    }
+    for (final pane in update.panes) {
+      next[pane.pane] = pane;
+    }
+    _turns = Map.unmodifiable(next);
+    _turnsChanges.add(_turns);
   }
 
   void _acceptSnapshot(TmuxSnapshot next) {
@@ -353,6 +445,7 @@ class Link {
     await _statuses.close();
     await _snapshots.close();
     await _events.close();
+    await _turnsChanges.close();
   }
 
   /// Read the current prompt; set content to obtain its screen and form.
@@ -380,6 +473,58 @@ class Link {
   /// A changed prompt requires reading and user confirmation again; never retry it automatically.
   Future<ChatActionResult> chatKeys(ChatKeysParams params) async =>
       ChatActionResult.fromJson(await _chatCall('chat.keys', params.toJson()));
+
+  Future<List<SessionRecord>> sessionsList(SessionsListParams params) async =>
+      jsonList((await _chatCall('sessions.list', params.toJson()))['sessions'], SessionRecord.fromJson);
+
+  /// Fetch all chunks on the same connection. Missing or changed images return null.
+  Future<ChatImage?> chatImage(ChatImageParams params) async {
+    final rpc = _rpc;
+    if (_disposed || status.phase != LinkPhase.online || rpc == null) {
+      throw const LinkFailure('chat unavailable');
+    }
+    final bytes = BytesBuilder(copy: false);
+    String? mediaType;
+    int? size;
+    var from = 0;
+    try {
+      while (true) {
+        if (!identical(_rpc, rpc) || status.phase != LinkPhase.online) {
+          throw const LinkFailure('chat unavailable');
+        }
+        final chunk = await rpc.call('chat.image', params.toJson(from: from));
+        final chunkSize = chunk['size'];
+        final chunkType = chunk['mediaType'];
+        final data = chunk['data'];
+        if (chunkSize is! int ||
+            chunkSize <= 0 ||
+            chunkSize > 20 * 1024 * 1024 ||
+            chunkType is! String ||
+            !const ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].contains(chunkType) ||
+            chunk['from'] != from ||
+            data is! String ||
+            (size != null && (size != chunkSize || mediaType != chunkType)))
+          return null;
+        size = chunkSize;
+        mediaType = chunkType;
+        // The wire format is standard padded base64, not URL-safe/unpadded.
+        if (data.length > 699052 ||
+            !RegExp(r'^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$').hasMatch(data)) {
+          return null;
+        }
+        final part = base64.decode(data);
+        if (part.isEmpty || part.length > 524288 || from + part.length > size) return null;
+        bytes.add(part);
+        from += part.length;
+        if (from == size) return ChatImage(mediaType: mediaType, bytes: bytes.takeBytes());
+      }
+    } on RpcError catch (error) {
+      if (const ['not_found', 'unsupported', 'too_large'].contains(error.reason)) return null;
+      rethrow;
+    } on FormatException {
+      return null;
+    }
+  }
 
   Future<JsonMap> _chatCall(String method, JsonMap params, [Duration? deadline]) {
     final rpc = _rpc;
@@ -478,4 +623,12 @@ class ChatFeed {
       await _updates.close();
     }
   }
+}
+
+class _TurnsSubscription {
+  _TurnsSubscription(this.rpc);
+  final RpcPeer rpc;
+  bool started = false, baselineApplied = false, disabled = false;
+  final pending = <TurnsUpdate>[];
+  Future<void>? task;
 }

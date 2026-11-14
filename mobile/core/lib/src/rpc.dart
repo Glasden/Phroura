@@ -47,6 +47,7 @@ class RpcPeer {
   final void Function(String, JsonMap) onNotification;
   final Duration timeout;
   final _pending = <int, Completer<JsonMap>>{};
+  final _resultBoundaries = <int, void Function()>{};
   final _done = Completer<LinkFailure>();
   final _line = BytesBuilder(copy: false);
   late final StreamSubscription<List<int>> _subscription;
@@ -54,11 +55,18 @@ class RpcPeer {
   LinkFailure? _failure;
   Future<LinkFailure> get done => _done.future;
 
-  Future<JsonMap> call(String method, [JsonMap params = const {}, Duration? deadline]) async {
+  // onResult runs at the wire boundary, before any following notifications.
+  Future<JsonMap> call(
+    String method, [
+    JsonMap params = const {},
+    Duration? deadline,
+    void Function()? onResult,
+  ]) async {
     if (_failure != null) throw _failure!;
     final id = _id++;
     final reply = Completer<JsonMap>();
     _pending[id] = reply;
+    if (onResult != null) _resultBoundaries[id] = onResult;
     // Register a timeout/error consumer before writing; a synchronous transport
     // failure can otherwise complete an unobserved error future.
     final answer = reply.future.timeout(deadline ?? timeout);
@@ -71,6 +79,7 @@ class RpcPeer {
       return await answer;
     } finally {
       _pending.remove(id);
+      _resultBoundaries.remove(id);
     }
   }
 
@@ -104,6 +113,7 @@ class RpcPeer {
             } else {
               final result = jsonMap(message['result']);
               _pending.remove(id);
+              _resultBoundaries.remove(id)?.call();
               reply.complete(result);
             }
           }
@@ -125,6 +135,7 @@ class RpcPeer {
       c.completeError(failure);
     }
     _pending.clear();
+    _resultBoundaries.clear();
     _done.complete(failure);
   }
 

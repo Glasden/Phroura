@@ -139,7 +139,7 @@ class TurnSummary {
     partial: j['partial'] == true,
     endedAt: jsonTime(j['endedAt']),
     end: TurnEnding.of(j['end']),
-    durationMs: j['durationMs'] as int?,
+    durationMs: (j['durationMs'] as num?)?.toInt(),
     error: j['error'] as String?,
     reply: j['reply'] as String?,
     steps: j['steps'] as int?,
@@ -149,7 +149,24 @@ class TurnSummary {
     step: j['step'] is Map ? TurnStep.fromJson(jsonMap(j['step'])) : null,
     raw: Map.unmodifiable(j),
   );
-  JsonMap toJson() => {...raw};
+  JsonMap toJson() => {
+    ...raw,
+    if (startedAt != null) 'startedAt': startedAt!.toUtc().toIso8601String(),
+    if (origin != null) 'origin': origin,
+    if (prompt != null) 'prompt': prompt,
+    if (images != 0) 'images': images,
+    if (partial) 'partial': true,
+    if (endedAt != null) 'endedAt': endedAt!.toUtc().toIso8601String(),
+    if (end != null && end != TurnEnding.other) 'end': end!.name,
+    if (durationMs != null) 'durationMs': durationMs,
+    if (error != null) 'error': error,
+    if (reply != null) 'reply': reply,
+    if (steps != null) 'steps': steps,
+    if (files != null) 'files': files,
+    if (added != null) 'added': added,
+    if (removed != null) 'removed': removed,
+    if (step != null) 'step': step!.toJson(),
+  };
 }
 
 class TurnStep {
