@@ -2270,6 +2270,8 @@
   "@chatInterrupted": {"description": "Chat: the user interrupted the agent here."},
   "chatCompacted": "Context compacted",
   "@chatCompacted": {"description": "Chat: a divider where the agent compacted its context."},
+  "chatWake": "Background work reported back",
+  "@chatWake": {"description": "Chat: at the start of a turn the agent began, idle, as what it left running in the background told it something (Claude Code Mode)."},
   "chatSkipped": "Too large to show here. The terminal has it.",
   "@chatSkipped": {"description": "Chat: in place of a record of the conversation too large to read."},
   "chatTruncated": "Cut off here. The terminal has the rest.",

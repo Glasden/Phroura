@@ -1157,6 +1157,7 @@
   "chatToLatest": "回到最新",
   "chatInterrupted": "已中断",
   "chatCompacted": "上下文已压缩",
+  "chatWake": "后台有新的结果",
   "chatSkipped": "这条记录太大，这里不显示，可以在终端里看。",
   "chatTruncated": "到这里被截断了，全文在终端里。",
   "chatInput": "输入",

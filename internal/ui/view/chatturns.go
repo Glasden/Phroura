@@ -90,10 +90,11 @@ func (t *chatTurn) key(items []ChatItem) ChatKey { return items[t.from].Key() }
 // hasWork says that the turn did something between its start and its reply.
 func (t *chatTurn) hasWork() bool { return t.from < t.tail }
 
-// chatStartsTurn says that an item starts a turn: a message of the user's, or a
-// background task's notice, which the agent takes as one (protocol §6.13).
+// chatStartsTurn says that an item starts a turn: a message of the user's, a
+// background task's notice, which the agent takes as one, or what its background
+// code told it waking it (protocol §6.13).
 func chatStartsTurn(it *ChatItem) bool {
-	return it.Kind == proto.ChatKindUser || it.Kind == proto.ChatKindNotice && it.Notice == proto.ChatNoticeTask
+	return it.Kind == proto.ChatKindUser || it.Kind == proto.ChatKindNotice && (it.Notice == proto.ChatNoticeTask || it.Notice == proto.ChatNoticeWake)
 }
 
 // chatMarks says that an item only tells how its turn ended, which the work's line
@@ -144,6 +145,7 @@ func (p *ChatPane) layout() {
 		p.addTurn(start, i, j, j < n)
 		i = j
 	}
+	p.anchorDelegations()
 	p.laid = true
 }
 

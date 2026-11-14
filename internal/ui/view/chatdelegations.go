@@ -32,6 +32,9 @@ import (
 type chatDels struct {
 	rounds           []proto.ChatDelegation
 	byTask, byReport map[string][]int
+	// byItem has the rounds no loaded result names by their task, by the call the
+	// round's command came after (ADR-0052); layout works it out.
+	byItem map[int][]int
 	// live says that a subscription stands behind the snapshot, as chatAgents' does;
 	// at is when it came, which a round at work counts its time from when it can't
 	// tell when it started.
@@ -63,6 +66,69 @@ func (p *ChatPane) SetDelegations(d *proto.ChatDelegations) {
 		}
 	}
 	p.dels = g
+	p.laid = false
+}
+
+// anchorDelegations places each round that no loaded result names by its task,
+// one whose command the record never tied to its call (Claude Code Mode, a
+// command run in the foreground): by when the command started, at the last call
+// the record has from before then (ADR-0052). Close in time is not the same call,
+// so a round placed this way may sit in the segment next to its own; that is all
+// that goes wrong. One without the time, or older than what is loaded, has no
+// place and no card.
+func (p *ChatPane) anchorDelegations() {
+	p.dels.byItem = nil
+	type pending struct {
+		round int
+		at    time.Time
+	}
+	var waiting []pending
+	refs := map[string]bool{}
+	for k := range p.items {
+		it := &p.items[k]
+		if it.Result != nil && it.Result.Ref != "" {
+			refs[it.Result.Ref] = true
+		}
+		if it.Kind == proto.ChatKindToolResult && it.Ref != "" {
+			refs[it.Ref] = true
+		}
+	}
+	for i := range p.dels.rounds {
+		r := &p.dels.rounds[i]
+		if r.Task != "" && refs[r.Task] {
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339Nano, r.CalledAt); err == nil {
+			waiting = append(waiting, pending{i, at})
+		}
+	}
+	if len(waiting) == 0 {
+		return
+	}
+	// The latest first, from the end of the record back: one pass, parsing only
+	// the calls' times, stopping once each has its place.
+	slices.SortStableFunc(waiting, func(a, b pending) int { return b.at.Compare(a.at) })
+	for k := len(p.items) - 1; k >= 0 && len(waiting) > 0; k-- {
+		it := &p.items[k]
+		if it.Kind != proto.ChatKindToolUse {
+			continue
+		}
+		at := chatAt(it)
+		if at.IsZero() {
+			continue
+		}
+		for len(waiting) > 0 && !waiting[0].at.Before(at) {
+			if p.dels.byItem == nil {
+				p.dels.byItem = map[int][]int{}
+			}
+			p.dels.byItem[k] = append(p.dels.byItem[k], waiting[0].round)
+			waiting = waiting[1:]
+		}
+	}
+	// Each call's rounds in the order they started.
+	for _, rounds := range p.dels.byItem {
+		slices.Sort(rounds)
+	}
 }
 
 // Delegations are the rounds the pane holds, for tests and the app.
@@ -124,9 +190,9 @@ func chatLines(items []string, n int) []string {
 
 // delegationsIn are the rounds that the calls of the items from to to started, in
 // the calls' order, as places in the snapshot: those of a background command whose
-// result's ref is a round's task.
+// result's ref is a round's task, and those placed at one of the calls by time.
 func (p *ChatPane) delegationsIn(from, to int) []int {
-	if len(p.dels.byTask) == 0 {
+	if len(p.dels.byTask) == 0 && len(p.dels.byItem) == 0 {
 		return nil
 	}
 	var out []int
@@ -139,6 +205,7 @@ func (p *ChatPane) delegationsIn(from, to int) []int {
 		if res != nil && res.Ref != "" {
 			out = append(out, p.dels.byTask[res.Ref]...)
 		}
+		out = append(out, p.dels.byItem[k]...)
 	}
 	return out
 }

@@ -17120,6 +17120,22 @@ func (msgs Messages) ChatCompacted() string {
 	return Catalog.Format(msgs.locale, "chatCompacted", nil)
 }
 
+// ChatWake says "Background work reported back"
+// in the language the app shows.
+//
+// Chat: at the start of a turn the agent began, idle, as what it left
+// running in the background told it something (Claude Code Mode).
+func ChatWake() string { return In(i18n.Locale()).ChatWake() }
+
+// ChatWake says "Background work reported back"
+// in the language of msgs.
+//
+// Chat: at the start of a turn the agent began, idle, as what it left
+// running in the background told it something (Claude Code Mode).
+func (msgs Messages) ChatWake() string {
+	return Catalog.Format(msgs.locale, "chatWake", nil)
+}
+
 // ChatSkipped says "Too large to show here. The terminal has it."
 // in the language the app shows.
 //

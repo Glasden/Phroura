@@ -721,6 +721,8 @@ func chatNotice(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name stri
 		}
 	case proto.ChatNoticeInfo:
 		line(icons.Info, t.Color.TextMuted, it.Text)
+	case proto.ChatNoticeWake:
+		line(icons.Activity, t.Color.TextSecondary, tx.ChatWake())
 	case proto.ChatNoticeSkipped:
 		line(icons.TriangleAlert, t.Color.TextMuted, tx.ChatSkipped())
 	}

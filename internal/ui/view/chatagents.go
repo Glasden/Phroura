@@ -33,10 +33,12 @@ type chatAgents struct {
 	subs  []proto.ChatSubagent
 	flows []proto.ChatWorkflow
 	// byTool has the subagents the conversation's own calls started, by the call;
-	// kids those a subagent started, by its ID; byRun the workflows, by their run.
-	byTool map[string]int
-	kids   map[string][]int
-	byRun  map[string]int
+	// byScript those of them that Code Mode code started, by the code's call; kids
+	// those a subagent started, by its ID; byRun the workflows, by their run.
+	byTool   map[string]int
+	byScript map[string][]int
+	kids     map[string][]int
+	byRun    map[string]int
 	// live says that a subscription stands behind the snapshot: what it says runs
 	// was running a second ago. Without one it is as old as the subscription's end.
 	live bool
@@ -97,6 +99,12 @@ func (p *ChatPane) SetAgents(a *proto.ChatAgents) {
 				g.byTool = map[string]int{}
 			}
 			g.byTool[s.ToolID] = i
+			if s.ScriptToolID != "" {
+				if g.byScript == nil {
+					g.byScript = map[string][]int{}
+				}
+				g.byScript[s.ScriptToolID] = append(g.byScript[s.ScriptToolID], i)
+			}
 		}
 	}
 	for i, w := range g.flows {
@@ -144,6 +152,16 @@ func (p *ChatPane) workflowOf(it *ChatItem) *proto.ChatWorkflow {
 	return nil
 }
 
+// byItsScript says that a subagent goes with the call of the code that started it:
+// that call is loaded.
+func (p *ChatPane) byItsScript(s *proto.ChatSubagent) bool {
+	if s.ScriptToolID == "" {
+		return false
+	}
+	k, ok := p.tools[s.ScriptToolID]
+	return ok && k < len(p.items)
+}
+
 // agentsIn are the subagents and the workflows that the calls of the items from
 // to to started, in the calls' order, as places in the snapshot.
 func (p *ChatPane) agentsIn(from, to int) (subs, flows []int) {
@@ -153,8 +171,13 @@ func (p *ChatPane) agentsIn(from, to int) (subs, flows []int) {
 	}
 	for k := from; k < to; k++ {
 		it := &p.items[k]
-		if s := p.subagentOf(it); s != nil {
+		// A subagent that Code Mode code started goes with the code's call, which the
+		// record has from the start; its own call only once it ended (§6.13).
+		if s := p.subagentOf(it); s != nil && !p.byItsScript(s) {
 			subs = append(subs, g.byTool[it.ToolID])
+		}
+		if it.Kind == proto.ChatKindToolUse && it.ToolID != "" {
+			subs = append(subs, g.byScript[it.ToolID]...)
 		}
 		if w := p.workflowOf(it); w != nil {
 			flows = append(flows, g.byRun[w.Run])
