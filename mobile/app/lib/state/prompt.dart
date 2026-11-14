@@ -1,4 +1,6 @@
 import 'package:flutter/foundation.dart';
+import 'package:phroura_core/phroura_core.dart'
+    show ChatActionResult, ChatColor, ChatPromptResult, ChatSendResult, ChatSpan;
 
 // Track C (waiting for you, DESIGN-mobile §6) owns this file and may reshape
 // it. The Messages page's card (§3.3) reads PromptView too.
@@ -26,81 +28,41 @@ enum WaitKind {
   };
 }
 
-/// A color read off the pane (protocol §6.14 `fg`, `bg`): a palette index, or
-/// a true color 0xRRGGBB. The panel maps it to the phone's terminal palette.
-@immutable
-class TermColor {
-  const TermColor.index(int this.index) : rgb = null;
-  const TermColor.rgb(int this.rgb) : index = null;
+/// One row of the box: its runs, left to right, as phroura_core read them
+/// (protocol §6.14 `lines`); an empty row is []. Untrusted text.
+typedef TermLine = List<ChatSpan>;
 
-  final int? index;
-  final int? rgb;
+/// [s] with other words, its style kept.
+ChatSpan spanWithText(ChatSpan s, String text) => ChatSpan(
+  text: text,
+  fg: s.fg,
+  bg: s.bg,
+  bold: s.bold,
+  dim: s.dim,
+  italic: s.italic,
+  underline: s.underline,
+  reverse: s.reverse,
+);
 
-  static TermColor? parse(Object? v) {
-    if (v is int && v >= 0 && v <= 255) return TermColor.index(v);
-    if (v is String && _hex.hasMatch(v)) return TermColor.rgb(int.parse(v.substring(1), radix: 16));
-    return null;
+bool sameColor(ChatColor? a, ChatColor? b) => a?.index == b?.index && a?.rgb?.toLowerCase() == b?.rgb?.toLowerCase();
+
+bool sameSpan(ChatSpan a, ChatSpan b) =>
+    a.text == b.text &&
+    sameColor(a.fg, b.fg) &&
+    sameColor(a.bg, b.bg) &&
+    a.bold == b.bold &&
+    a.dim == b.dim &&
+    a.italic == b.italic &&
+    a.underline == b.underline &&
+    a.reverse == b.reverse;
+
+bool sameLine(TermLine a, TermLine b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (!sameSpan(a[i], b[i])) return false;
   }
-
-  static final _hex = RegExp(r'^#[0-9a-fA-F]{6}$');
-
-  @override
-  bool operator ==(Object other) => other is TermColor && other.index == index && other.rgb == rgb;
-
-  @override
-  int get hashCode => Object.hash(index, rgb);
+  return true;
 }
-
-/// A run of text with one style, as the pane drew it. Untrusted text.
-@immutable
-class TermSpan {
-  const TermSpan(
-    this.text, {
-    this.fg,
-    this.bg,
-    this.bold = false,
-    this.dim = false,
-    this.italic = false,
-    this.underline = false,
-    this.reverse = false,
-  });
-
-  factory TermSpan.fromJson(Map<String, Object?> j) => TermSpan(
-    j['text'] as String? ?? '',
-    fg: TermColor.parse(j['fg']),
-    bg: TermColor.parse(j['bg']),
-    bold: j['bold'] == true,
-    dim: j['dim'] == true,
-    italic: j['italic'] == true,
-    underline: j['underline'] == true,
-    reverse: j['reverse'] == true,
-  );
-
-  final String text;
-  final TermColor? fg, bg;
-  final bool bold, dim, italic, underline, reverse;
-
-  TermSpan withText(String t) =>
-      TermSpan(t, fg: fg, bg: bg, bold: bold, dim: dim, italic: italic, underline: underline, reverse: reverse);
-
-  @override
-  bool operator ==(Object other) =>
-      other is TermSpan &&
-      other.text == text &&
-      other.fg == fg &&
-      other.bg == bg &&
-      other.bold == bold &&
-      other.dim == dim &&
-      other.italic == italic &&
-      other.underline == underline &&
-      other.reverse == reverse;
-
-  @override
-  int get hashCode => Object.hash(text, fg, bg, bold, dim, italic, underline, reverse);
-}
-
-/// One row of the box: its runs, left to right; an empty row is [].
-typedef TermLine = List<TermSpan>;
 
 String lineText(TermLine line) => line.map((s) => s.text).join();
 
@@ -226,7 +188,7 @@ class PromptView {
   List<TermLine> get upper => lines.isNotEmpty
       ? upperPart(lines, question)
       : [
-          for (final l in frame) [TermSpan(l)],
+          for (final l in frame) [ChatSpan(text: l)],
         ];
 
   /// The same choices, ticks aside: a redraw, not another box (§6.5).
@@ -242,7 +204,7 @@ class PromptView {
       sameForm(o) &&
       listEquals(o.options, options) &&
       o.lines.length == lines.length &&
-      [for (var i = 0; i < lines.length; i++) listEquals(o.lines[i], lines[i])].every((x) => x) &&
+      [for (var i = 0; i < lines.length; i++) sameLine(o.lines[i], lines[i])].every((x) => x) &&
       listEquals(o.frame, frame) &&
       o.plan == plan &&
       listEquals(o.tabs, tabs);
@@ -262,43 +224,22 @@ class PromptView {
     planCut: planCut,
   );
 
-  /// Reads a chat.prompt result with content (protocol §6.14). [plan] is the
-  /// `plan` of the transcript's last ExitPlanMode without a result, when there
-  /// is one: shown only if it matches the screen (§6.2). Null when no box is
-  /// open.
-  static PromptView? fromPrompt(Map<String, Object?> result, {String? plan}) {
-    final screen = result['screen'];
-    if (result['open'] != true || screen is! Map<String, Object?>) return null;
-    final agent = result['agent'];
-    final kind = WaitKind.of(agent is Map<String, Object?> ? agent['waiting'] as String? : null);
-    final lines = <TermLine>[
-      for (final l in (screen['lines'] as List?) ?? const [])
-        [for (final s in l as List) TermSpan.fromJson(s as Map<String, Object?>)],
+  /// Reads a chat.prompt result with content (protocol §6.14), as
+  /// phroura_core decoded it. [plan] is the `plan` of the transcript's last
+  /// ExitPlanMode without a result, when there is one: shown only if it
+  /// matches the screen (§6.2). Null when no box is open.
+  static PromptView? fromPrompt(ChatPromptResult result, {String? plan}) {
+    final screen = result.screen;
+    if (!result.open || screen == null) return null;
+    final kind = WaitKind.of(result.agent?.waiting);
+    final lines = [for (final l in screen.lines) List<ChatSpan>.unmodifiable(l)];
+    final form = screen.form;
+    final options = <PromptOption>[
+      for (final o in form?.options ?? const [])
+        if (o.label != chatAboutThis)
+          PromptOption(o.label, description: o.detail, keys: o.keys, current: o.current, checked: o.checked),
     ];
-    List<String> keys(Object? v) => [for (final k in (v as List?) ?? const []) k as String];
-    final form = screen['form'];
-    var question = '';
-    var multi = false;
-    var options = <PromptOption>[];
-    var next = <String>[];
-    var cancel = const ['Escape'];
-    if (form is Map<String, Object?>) {
-      question = form['question'] as String? ?? '';
-      multi = form['multi'] == true;
-      next = keys(form['next']);
-      if (form['cancel'] != null) cancel = keys(form['cancel']);
-      options = [
-        for (final o in (form['options'] as List?) ?? const [])
-          if (o is Map<String, Object?> && o['label'] != chatAboutThis)
-            PromptOption(
-              o['label'] as String? ?? '',
-              description: o['detail'] as String?,
-              keys: keys(o['keys']),
-              current: o['current'] == true,
-              checked: o['checked'] as bool?,
-            ),
-      ];
-    }
+    final question = form?.question ?? '';
     final upper = options.isEmpty ? const <TermLine>[] : upperPart(lines, question);
     String? shown;
     var cut = false;
@@ -313,13 +254,14 @@ class PromptView {
       kind: kind,
       question: question,
       options: options,
-      multi: multi,
+      multi: form?.multi ?? false,
       frame: plainLines(upper),
       plan: shown,
-      token: screen['token'] as String?,
+      token: screen.token,
       lines: lines,
-      next: next,
-      cancel: cancel,
+      next: form?.next ?? const [],
+      // `cancel` may be left out: Esc is what closes Claude's boxes.
+      cancel: form == null || form.cancel.isEmpty ? const ['Escape'] : form.cancel,
       planCut: cut,
     );
   }
@@ -378,7 +320,7 @@ List<TermLine> dedent(List<TermLine> lines) {
 }
 
 TermLine _dropLeading(TermLine line, int n) {
-  final out = <TermSpan>[];
+  final out = <ChatSpan>[];
   var left = n;
   for (final s in line) {
     if (left == 0) {
@@ -392,7 +334,7 @@ TermLine _dropLeading(TermLine line, int n) {
     }
     if (i < s.text.length) {
       left = 0;
-      out.add(s.withText(s.text.substring(i)));
+      out.add(spanWithText(s, s.text.substring(i)));
     }
   }
   return out;
@@ -457,9 +399,13 @@ class Sent {
   const Sent.ok() : reason = null, pasted = false;
   const Sent.not(NotSent this.reason, {this.pasted = false});
 
-  /// chat.keys' or chat.send's result.
-  factory Sent.fromJson(Map<String, Object?> j) =>
-      j['sent'] == true ? const Sent.ok() : Sent.not(NotSent.of(j['reason'] as String?), pasted: j['pasted'] == true);
+  /// chat.keys' result. Not accepted (not sent, or sent with a reason) is
+  /// not sent; a reason this app does not know is [NotSent.other].
+  factory Sent.action(ChatActionResult r) => r.accepted ? const Sent.ok() : Sent.not(NotSent.of(r.reason));
+
+  /// chat.send's result, the same way.
+  factory Sent.send(ChatSendResult r) =>
+      r.accepted ? const Sent.ok() : Sent.not(NotSent.of(r.reason), pasted: r.pasted);
 
   final NotSent? reason;
 

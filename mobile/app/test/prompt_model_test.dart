@@ -1,13 +1,18 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:phroura_core/phroura_core.dart';
 import 'package:phroura/state/fake/fake_prompts.dart';
 import 'package:phroura/state/prompt.dart';
 
 // PromptView's reading of chat.prompt (protocol §6.14) and the rules the
-// panel draws by (DESIGN-mobile §6.2, §6.5). The JSON is protocol.md's.
+// panel draws by (DESIGN-mobile §6.2, §6.5). The JSON is protocol.md's,
+// decoded by phroura_core as the live link does.
 
 // The example's top edge is written "────────…" there; a pane draws it
 // across its width.
 final _edge = '─' * 80;
+
+PromptView? _read(Map<String, Object?> json, {String? plan}) =>
+    PromptView.fromPrompt(ChatPromptResult.fromJson(json), plan: plan);
 
 Map<String, Object?> _bashResult() => {
   'open': true,
@@ -77,7 +82,7 @@ Map<String, Object?> _bashResult() => {
 void main() {
   group('fromPrompt', () {
     test('reads a recognized permission box', () {
-      final v = PromptView.fromPrompt(_bashResult())!;
+      final v = _read(_bashResult())!;
       expect(v.kind, WaitKind.permission);
       expect(v.recognized, isTrue);
       expect(v.question, 'Do you want to proceed?');
@@ -97,20 +102,20 @@ void main() {
       expect(v.lines, hasLength(12));
       expect(v.lines[1].single.bold, isTrue);
       expect(v.lines[4].single.dim, isTrue);
-      expect(v.lines[7].single.fg, const TermColor.index(4));
-      expect(v.lines[11].single.fg, const TermColor.rgb(0x999999));
+      expect(v.lines[7].single.fg!.index, 4);
+      expect(v.lines[11].single.fg!.rgb, '#999999');
       expect(v.lines[9], hasLength(3));
     });
 
     test('takes the rows above the question as the upper part', () {
-      final v = PromptView.fromPrompt(_bashResult())!;
+      final v = _read(_bashResult())!;
       expect(v.upper.map(lineText), [' Bash command', '', '   echo s10 > bash.txt', '   Write a marker']);
       // Plain and without the terminal's margin, for the Messages card.
       expect(v.frame, ['Bash command', '', '  echo s10 > bash.txt', '  Write a marker']);
     });
 
     test('reads a multiple choice form, without "Chat about this"', () {
-      final v = PromptView.fromPrompt({
+      final v = _read({
         'open': true,
         'agent': {'kind': 'claude', 'state': 'waiting', 'waiting': 'question'},
         'screen': {
@@ -154,15 +159,15 @@ void main() {
     test('an unrecognized box has rows and no choices', () {
       final r = _bashResult();
       (r['screen']! as Map<String, Object?>).remove('form');
-      final v = PromptView.fromPrompt(r)!;
+      final v = _read(r)!;
       expect(v.recognized, isFalse);
       expect(v.upper, isEmpty);
       expect(v.lines, hasLength(12));
     });
 
     test('no box, or no content, is null', () {
-      expect(PromptView.fromPrompt({'open': false, 'last': 30, 'cols': 120, 'rows': 40}), isNull);
-      expect(PromptView.fromPrompt({'open': true, 'first': 11, 'last': 22, 'cols': 120, 'rows': 40}), isNull);
+      expect(_read({'open': false, 'last': 30, 'cols': 120, 'rows': 40}), isNull);
+      expect(_read({'open': true, 'first': 11, 'last': 22, 'cols': 120, 'rows': 40}), isNull);
     });
 
     test('a waiting value it does not know reads as a permission', () {
@@ -171,13 +176,6 @@ void main() {
       expect(WaitKind.of('permission'), WaitKind.permission);
       expect(WaitKind.of('something-new'), WaitKind.permission);
       expect(WaitKind.of(null), WaitKind.permission);
-    });
-
-    test('colors other than an index or #rrggbb are the default', () {
-      expect(TermColor.parse(256), isNull);
-      expect(TermColor.parse('red'), isNull);
-      expect(TermColor.parse('#12345'), isNull);
-      expect(TermColor.parse(15), const TermColor.index(15));
     });
   });
 
@@ -219,10 +217,10 @@ void main() {
 
     test('matching looks past Markdown marks', () {
       final upper = [
-        [TermSpan('─' * 40)],
-        [TermSpan(' Here is the plan:')],
-        [TermSpan('╌' * 40)],
-        [TermSpan(' 订单导出 CSV', bold: true)],
+        [ChatSpan(text: '─' * 40)],
+        [const ChatSpan(text: ' Here is the plan:')],
+        [ChatSpan(text: '╌' * 40)],
+        [const ChatSpan(text: ' 订单导出 CSV', bold: true)],
       ];
       expect(planMatches('## 订单导出 **CSV**\n\n正文', upper), isTrue);
       expect(planMatches('## 别的计划', upper), isFalse);
@@ -243,13 +241,18 @@ void main() {
     });
 
     test('results', () {
-      expect(Sent.fromJson({'sent': true}).sent, isTrue);
-      final busy = Sent.fromJson({'sent': false, 'reason': 'busy'});
+      Sent keys(Map<String, Object?> j) => Sent.action(ChatActionResult.fromJson(j));
+      Sent send(Map<String, Object?> j) => Sent.send(ChatSendResult.fromJson(j));
+      expect(keys({'sent': true}).sent, isTrue);
+      final busy = keys({'sent': false, 'reason': 'changed'});
       expect(busy.sent, isFalse);
-      expect(busy.reason, NotSent.busy);
-      expect(Sent.fromJson({'sent': false, 'reason': 'paste', 'pasted': true}).pasted, isTrue);
-      // Neither sent nor a reason: not sent.
-      expect(Sent.fromJson(const {}).sent, isFalse);
+      expect(busy.reason, NotSent.changed);
+      expect(send({'sent': false, 'reason': 'paste', 'pasted': true}).pasted, isTrue);
+      expect(send({'sent': true}).sent, isTrue);
+      // Neither sent nor a reason, or sent with one: not sent.
+      expect(keys(const {}).sent, isFalse);
+      expect(keys({'sent': true, 'reason': 'busy'}).reason, NotSent.busy);
+      expect(keys({'sent': false, 'reason': 'something-new'}).reason, NotSent.other);
     });
   });
 

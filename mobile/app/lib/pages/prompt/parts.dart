@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
 import '../../glass/controls.dart';
 import '../../glass/glass.dart';
@@ -10,7 +11,13 @@ import '../../theme/glass_style.dart';
 import '../../theme/tokens.dart';
 import '../../ui/icons.dart';
 import '../../ui/widgets.dart';
-import 'untrusted.dart';
+
+/// The most a form's text holds (protocol §6.14: each at most 2000
+/// characters): the limit its untrusted words are cleaned to.
+const formTextMost = 2000;
+
+/// A tab's label, read off the screen.
+const tabLabelMost = 64;
 
 /// The panel's measures (DESIGN-mobile §6, canvas D4 and the I row).
 abstract final class PanelSize {
@@ -67,7 +74,7 @@ class OptionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
     final s = GlassStyle.of(context);
-    final detail = option.description == null ? '' : untrusted(option.description!).trim();
+    final detail = option.description == null ? '' : TextSafe.block(option.description!, formTextMost);
     final detailed = detail.isNotEmpty;
     final title = t.body.copyWith(
       fontSize: detailed ? 16 : 15.5,
@@ -94,7 +101,7 @@ class OptionRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(untrusted(option.label), style: title),
+                    Text(TextSafe.line(option.label, formTextMost), style: title),
                     if (detailed) ...[
                       const SizedBox(height: 2),
                       Text(detail, style: t.callout.copyWith(fontSize: 13, height: 1.4, color: t.color.textSecondary)),
@@ -349,7 +356,7 @@ class PromptTabsRow extends StatelessWidget {
                     const SizedBox(width: 5),
                   ],
                   Text(
-                    untrusted(tab.label, oneLine: true),
+                    TextSafe.line(tab.label, tabLabelMost),
                     style: tab.state == TabState.current
                         ? style.copyWith(fontWeight: FontWeight.w600)
                         : style.copyWith(color: t.color.textSecondary),
@@ -499,7 +506,7 @@ class PromptAnsweredBubble extends StatelessWidget {
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
-                        L10n.of(context).answerAnsweredBubble(untrusted(question, oneLine: true)),
+                        L10n.of(context).answerAnsweredBubble(TextSafe.line(question, formTextMost)),
                         style: small,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -509,7 +516,7 @@ class PromptAnsweredBubble extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  untrusted(answer),
+                  TextSafe.block(answer, formTextMost),
                   style: t.body.copyWith(fontSize: 15.5, fontWeight: FontWeight.w500, height: 1.4),
                 ),
               ],

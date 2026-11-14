@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show ChatSpan, TextSafe;
 
 import '../../glass/glass.dart';
 import '../../l10n/app_localizations.dart';
@@ -13,7 +14,6 @@ import '../../ui/widgets.dart';
 import 'parts.dart';
 import 'plan_markdown.dart';
 import 'term_block.dart';
-import 'untrusted.dart';
 
 export 'parts.dart' show PromptAnsweredBubble, PromptGoneChip;
 
@@ -600,7 +600,7 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
       );
     }
 
-    final q = untrusted(v.question);
+    final q = TextSafe.line(v.question, formTextMost);
     final size = !hasBlock
         ? 21.0
         : q.runes.length > 60
@@ -655,7 +655,7 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
     final lines = v.lines.isNotEmpty
         ? v.lines
         : [
-            for (final f in v.frame) [TermSpan(f)],
+            for (final f in v.frame) [ChatSpan(text: f)],
           ];
     if (lines.isNotEmpty && isTopEdge(lineText(lines.first))) return lines.sublist(1);
     return lines;
@@ -861,7 +861,7 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
     final i = _selected;
     if (i == null) return _button(l.answerChooseFirst, null, filled: false);
     final o = v.options[i];
-    final name = untrusted(o.label, oneLine: true);
+    final name = TextSafe.line(o.label, formTextMost);
     final label = name.runes.length <= 28 ? l.answerChoose(name) : l.answerChooseNth(i + 1);
     return _button(label, () => _press(o.keys, _Doing.answering, answered: o.label), icon: PhIcon.arrowUp);
   }

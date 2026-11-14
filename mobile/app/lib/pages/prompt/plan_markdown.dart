@@ -2,9 +2,9 @@ import 'dart:convert';
 
 import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
 import '../../theme/tokens.dart';
-import 'untrusted.dart';
 
 /// A plan waiting for approval, in Markdown (DESIGN-mobile §6.2, §13): read
 /// only, links are plain text and cannot be followed. Untrusted text.
@@ -19,7 +19,8 @@ class PlanMarkdown extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
     final doc = md.Document(extensionSet: md.ExtensionSet.gitHubFlavored, encodeHtml: false);
-    final nodes = doc.parseLines(const LineSplitter().convert(untrusted(source)));
+    // Layout kept, as the desktop's chat reads Markdown: indents are content.
+    final nodes = doc.parseLines(const LineSplitter().convert(TextSafe.reading(source)));
     return _Blocks(nodes, _Styles(t));
   }
 }

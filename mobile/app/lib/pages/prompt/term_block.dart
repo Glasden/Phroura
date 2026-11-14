@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show ChatColor, ChatSpan, TextSafe;
 
 import '../../state/prompt.dart';
 import '../../theme/tokens.dart';
-import 'untrusted.dart';
 
 /// The rows of a box, in a solid block (DESIGN-mobile §6.2): Base, the
 /// terminal's monospace, colors mapped to the phone's terminal palette. Long
@@ -107,15 +107,18 @@ class _Row extends StatelessWidget {
     final rowBg = bgs.length == 1 && bgs.first != null ? termColor(bgs.first, t.color, background: true) : null;
     final span = TextSpan(
       style: base,
-      children: [
-        for (final s in line) TextSpan(text: untrusted(s.text, oneLine: true), style: _style(s, t, rowBg == null)),
-      ],
+      children: [for (final s in line) TextSpan(text: _cell(s.text), style: _style(s, t, rowBg == null))],
     );
     final row = _Hanging(span);
     return rowBg == null ? row : ColoredBox(color: rowBg, child: row);
   }
 
-  static TextStyle _style(TermSpan s, Tokens t, bool ownBg) {
+  /// A run's words, untrusted: layout kept (the terminal's alignment is
+  /// content), invisible characters out, all on its row.
+  static String _cell(String s) => TextSafe.reading(s).replaceAll(_breaks, ' ');
+  static final _breaks = RegExp('[\n\t]');
+
+  static TextStyle _style(ChatSpan s, Tokens t, bool ownBg) {
     final p = t.color;
     final fg = termColor(s.fg, p, background: false);
     var color = s.dim ? p.textMuted : (fg ?? (s.bold ? p.text : null));
@@ -212,17 +215,21 @@ class _Hanging extends StatelessWidget {
 /// A color read off the pane, on the phone's terminal palette (§6.2). The
 /// sixteen colors map to theirs; the rest go by hue to the nearest of them,
 /// grays to the block's own text. Backgrounds are a faint wash of the color.
-Color? termColor(TermColor? c, Palette p, {required bool background}) {
+Color? termColor(ChatColor? c, Palette p, {required bool background}) {
   if (c == null) return null;
   const wash = .16;
   final i = c.index;
+  // Out of range, or not #rrggbb: the default color.
+  if (i != null && (i < 0 || i > 255)) return null;
+  final hex = c.rgb;
+  if (i == null && (hex == null || !_hex.hasMatch(hex))) return null;
   if (i != null && i < 16) {
     // Black and white mean the terminal's own colors on either theme.
     if (background) return (i == 0 || i == 7 || i == 8 || i == 15) ? null : p.ansi[i].withValues(alpha: wash);
     if (i == 7 || i == 15) return null;
     return i == 8 ? p.textMuted : p.ansi[i];
   }
-  final rgb = i != null ? _xterm(i) : c.rgb!;
+  final rgb = i != null ? _xterm(i) : int.parse(hex!.substring(1), radix: 16);
   final r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
   final hi = math.max(r, math.max(g, b)), lo = math.min(r, math.min(g, b)), d = hi - lo;
   final saturated = background ? d >= 14 : d >= 24 && d / hi >= .25;
@@ -253,6 +260,8 @@ Color? termColor(TermColor? c, Palette p, {required bool background}) {
       : 5;
   return background ? p.ansi[n].withValues(alpha: wash) : p.ansi[n];
 }
+
+final _hex = RegExp(r'^#[0-9a-fA-F]{6}$');
 
 /// xterm's 256 colors past the sixteen, as 0xRRGGBB.
 int _xterm(int i) {

@@ -1,4 +1,6 @@
 import 'package:flutter/foundation.dart';
+import 'package:phroura_core/phroura_core.dart'
+    show ChatColor, ChatForm, ChatFormOption, ChatPromptResult, ChatScreen, ChatSpan, PaneAgent;
 
 import '../prompt.dart';
 import '../sessions.dart';
@@ -176,14 +178,14 @@ class _FakeWatch implements PromptWatch {
 
 // The fixtures: canvas D4 and the I row, as the helper would read them.
 
-TermLine _row(String text, {bool bold = false, bool dim = false, TermColor? fg, TermColor? bg}) => [
-  if (text.isNotEmpty) TermSpan(text, bold: bold, dim: dim, fg: fg, bg: bg),
+TermLine _row(String text, {bool bold = false, bool dim = false, ChatColor? fg, ChatColor? bg}) => [
+  if (text.isNotEmpty) ChatSpan(text: text, bold: bold, dim: dim, fg: fg, bg: bg),
 ];
 
 final TermLine _edge = _row('─' * 60);
 final TermLine _dash = _row('╌' * 60);
-const _gray = TermColor.rgb(0x999999);
-const _blue = TermColor.index(4);
+const _gray = ChatColor.rgb('#999999');
+const _blue = ChatColor.index(4);
 
 /// Builds a fixture the way PromptView.fromPrompt reads one.
 PromptView _view(
@@ -289,8 +291,8 @@ PromptView promptMigrate() {
   );
 }
 
-const _add = TermColor.rgb(0x1E3A22);
-const _del = TermColor.rgb(0x4A2220);
+const _add = ChatColor.rgb('#1e3a22');
+const _del = ChatColor.rgb('#4a2220');
 
 /// I2: an edit, with its diff.
 PromptView promptEdit() {
@@ -438,31 +440,25 @@ PromptView promptPlan({bool cut = false}) {
     [],
     _row(' ctrl+g to edit in nano · ~/.claude/plans/orders-export.md', fg: _gray),
   ];
-  return PromptView.fromPrompt({
-    'open': true,
-    'agent': {'kind': 'claude', 'state': 'waiting', 'waiting': 'permission'},
-    'screen': {
-      'token': 'fake-plan',
-      'lines': [
-        for (final l in lines)
-          [
-            for (final s in l) {'text': s.text, if (s.bold) 'bold': true, if (s.fg == _gray) 'fg': '#999999'},
+  return PromptView.fromPrompt(
+    ChatPromptResult(
+      open: true,
+      agent: const PaneAgent(kind: 'claude', state: 'waiting', waiting: 'permission'),
+      screen: ChatScreen(
+        token: 'fake-plan',
+        lines: lines,
+        form: ChatForm(
+          question: question,
+          options: [
+            for (var i = 0; i < labels.length; i++)
+              ChatFormOption(label: labels[i], keys: ['${i + 1}'], current: i == 0),
           ],
-      ],
-      'form': {
-        'question': question,
-        'options': [
-          for (var i = 0; i < labels.length; i++)
-            {
-              'label': labels[i],
-              'keys': ['${i + 1}'],
-              if (i == 0) 'current': true,
-            },
-        ],
-        'cancel': ['Escape'],
-      },
-    },
-  }, plan: cut ? '# 订单导出\n\n改成异步导出，导出完发邮件。' : planText)!;
+          cancel: const ['Escape'],
+        ),
+      ),
+    ),
+    plan: cut ? '# 订单导出\n\n改成异步导出，导出完发邮件。' : planText,
+  )!;
 }
 
 const _unknownLabels = [
