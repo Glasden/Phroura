@@ -523,6 +523,13 @@ class Link {
     );
   }
 
+  /// Model changes are submitted once, just like chat.send; never replay them.
+  Future<ChatModelResult> chatModel(ChatModelParams params) async =>
+      ChatModelResult.fromJson(await _chatCall('chat.model', params.toJson()));
+
+  Future<ChatModelsResult> chatModels(ChatModelsParams params) async =>
+      ChatModelsResult.fromJson(await _chatCall('chat.models', params.toJson()));
+
   Future<ChatActionResult> chatInterrupt(ChatInterruptParams params) async =>
       ChatActionResult.fromJson(await _chatCall('chat.interrupt', params.toJson()));
 

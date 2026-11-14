@@ -603,6 +603,107 @@ class ChatSendResult {
   JsonMap toJson() => {'sent': sent, if (reason != null) 'reason': reason, if (pasted) 'pasted': pasted};
 }
 
+/// Structured model switches; only the server generates slash commands (§6.23).
+class ChatModelParams {
+  const ChatModelParams({
+    required this.session,
+    required this.agent,
+    this.transcriptPath,
+    this.model,
+    this.effort,
+    this.ultracode,
+  });
+  final String session, agent;
+  final String? transcriptPath, model, effort;
+  final bool? ultracode;
+  factory ChatModelParams.fromJson(JsonMap j) => ChatModelParams(
+    session: j['session'] as String,
+    agent: j['agent'] as String,
+    transcriptPath: j['transcriptPath'] as String?,
+    model: j['model'] as String?,
+    effort: j['effort'] as String?,
+    ultracode: j['ultracode'] as bool?,
+  );
+  JsonMap toJson() => {
+    'session': session,
+    'agent': agent,
+    if (transcriptPath != null) 'transcriptPath': transcriptPath,
+    if (model != null) 'model': model,
+    if (effort != null) 'effort': effort,
+    if (ultracode != null) 'ultracode': ultracode,
+  };
+}
+
+class ChatModelResult {
+  const ChatModelResult({this.sent = false, this.reason, this.pasted = false, this.command});
+  final bool sent, pasted;
+  final String? reason, command;
+  bool get accepted => sent && reason == null;
+  factory ChatModelResult.fromJson(JsonMap j) => ChatModelResult(
+    sent: j['sent'] as bool? ?? false,
+    reason: j['reason'] as String?,
+    pasted: j['pasted'] as bool? ?? false,
+    command: j['command'] as String?,
+  );
+  JsonMap toJson() => {
+    'sent': sent,
+    if (reason != null) 'reason': reason,
+    if (pasted) 'pasted': pasted,
+    if (command != null) 'command': command,
+  };
+}
+
+class ChatModelsParams {
+  const ChatModelsParams({required this.subscriptionId, required this.session});
+  final String subscriptionId, session;
+  factory ChatModelsParams.fromJson(JsonMap j) =>
+      ChatModelsParams(subscriptionId: j['subscriptionId'] as String, session: j['session'] as String);
+  JsonMap toJson() => {'subscriptionId': subscriptionId, 'session': session};
+}
+
+/// A Codex catalog entry (§6.16). Display names still need TextSafe at the UI.
+class ChatModelOption {
+  const ChatModelOption({required this.id, this.name, required this.efforts, this.defaultEffort});
+  final String id;
+  final String? name, defaultEffort;
+  final List<String> efforts;
+  static final _id = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$');
+  static const _efforts = {'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'};
+  bool get valid => _id.stringMatch(id) == id && efforts.isNotEmpty;
+  factory ChatModelOption.fromJson(JsonMap j) {
+    final efforts = <String>[
+      for (final value in j['efforts'] is List ? j['efforts'] as List : const [])
+        if (value is String && _efforts.contains(value)) value,
+    ].toSet().toList();
+    return ChatModelOption(
+      id: j['id'] is String ? j['id'] as String : '',
+      name: j['name'] is String ? j['name'] as String : null,
+      efforts: List.unmodifiable(efforts),
+      defaultEffort: efforts.contains(j['defaultEffort']) ? j['defaultEffort'] as String : null,
+    );
+  }
+  JsonMap toJson() => {
+    'id': id,
+    if (name != null) 'name': name,
+    'efforts': efforts,
+    if (defaultEffort != null) 'defaultEffort': defaultEffort,
+  };
+}
+
+class ChatModelsResult {
+  const ChatModelsResult({this.models = const []});
+  final List<ChatModelOption> models;
+  factory ChatModelsResult.fromJson(JsonMap j) => ChatModelsResult(
+    models: List.unmodifiable(
+      [
+        for (final value in j['models'] is List ? j['models'] as List : const [])
+          if (value is Map) ChatModelOption.fromJson(jsonMap(value)),
+      ].where((model) => model.valid).take(64),
+    ),
+  );
+  JsonMap toJson() => {'models': models.map((m) => m.toJson()).toList()};
+}
+
 class ChatInterruptParams {
   const ChatInterruptParams({required this.session, required this.agent});
   final String session;

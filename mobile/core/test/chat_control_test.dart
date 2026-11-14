@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:phroura_core/phroura_core.dart';
 import 'package:test/test.dart';
+
 import 'support.dart';
 
 // Split multiline JSONC examples without stripping // inside quoted strings.
@@ -54,6 +56,13 @@ const send = ChatSendParams(
   attachments: ['/fixture/file.txt'],
   transcriptPath: '/fixture/transcript.jsonl',
 );
+const model = ChatModelParams(
+  session: 'ph-web-1',
+  agent: 'claude',
+  model: 'opus',
+  transcriptPath: '/fixture/transcript.jsonl',
+);
+const models = ChatModelsParams(subscriptionId: 'cs_1', session: 'ph-web-2');
 const interrupt = ChatInterruptParams(session: 'ph-web-1', agent: 'claude');
 final keys = ChatKeysParams(session: 'ph-web-1', agent: 'claude', token: 'a' * 64, keys: const ['Down', 'Enter']);
 
@@ -62,7 +71,7 @@ void main() {
   test('control vectors remain verbatim in protocol.md before parsing', () {
     final doc = File('../../docs/protocol.md').readAsStringSync();
     var total = 0;
-    for (final section in ['6.14.0', '6.14.1', '6.15.0', '6.20.0', '6.21.0']) {
+    for (final section in ['6.14.0', '6.14.1', '6.15.0', '6.16.0', '6.20.0', '6.21.0', '6.23.0']) {
       final block = vectors[section] as String;
       expect(doc, contains(block), reason: section);
       final examples = objects(block);
@@ -79,6 +88,14 @@ void main() {
           output = j.containsKey('session')
               ? ChatReadyParams.fromJson(j).toJson()
               : ChatReadyResult.fromJson(j).toJson();
+        } else if (section.startsWith('6.16')) {
+          output = j.containsKey('session')
+              ? ChatModelsParams.fromJson(j).toJson()
+              : ChatModelsResult.fromJson(j).toJson();
+        } else if (section.startsWith('6.23')) {
+          output = j.containsKey('session')
+              ? ChatModelParams.fromJson(j).toJson()
+              : ChatModelResult.fromJson(j).toJson();
         } else if (section.startsWith('6.20')) {
           output = j.containsKey('session')
               ? j.containsKey('text')
@@ -94,7 +111,7 @@ void main() {
         expect(output, j, reason: '$section: $j');
       }
     }
-    expect(total, 33);
+    expect(total, 42);
   });
   test('styles, empty lines, cut and optional fields roundtrip', () {
     final j = {
@@ -147,10 +164,95 @@ void main() {
       expect(ChatReadyResult(ready: true, reason: reason).accepted, isFalse);
       expect(ChatSendResult(sent: true, reason: reason).accepted, isFalse);
       expect(ChatActionResult(sent: true, reason: reason).accepted, isFalse);
+      expect(ChatModelResult(sent: true, reason: reason).accepted, isFalse);
     }
     expect(const ChatReadyResult(ready: true).accepted, isTrue);
     expect(const ChatSendResult(sent: true).accepted, isTrue);
     expect(const ChatActionResult(sent: true).accepted, isTrue);
+  });
+
+  test('model switches preserve false Ultracode and ignore unknown fields', () {
+    for (final enabled in [true, false]) {
+      final params = {'session': 's', 'agent': 'claude', 'ultracode': enabled};
+      expect(ChatModelParams.fromJson({...params, 'future': true}).toJson(), params);
+    }
+    expect(ChatModelsParams.fromJson({...models.toJson(), 'future': true}).toJson(), models.toJson());
+    expect(ChatModelResult.fromJson({'sent': true, 'command': '/model opus', 'future': true}).toJson(), {
+      'sent': true,
+      'command': '/model opus',
+    });
+    expect(const ChatModelResult().accepted, isFalse);
+  });
+  test('catalog drops malformed entries and levels, deduplicates levels and checks defaults', () {
+    final decoded = ChatModelsResult.fromJson({
+      'future': true,
+      'models': [
+        null,
+        42,
+        {},
+        for (final id in ['', '-bad', 'bad id', 'bad\n', '中文', 'a' * 129, 'a;exit'])
+          {
+            'id': id,
+            'efforts': ['high'],
+          },
+        {
+          'id': 'empty',
+          'efforts': ['future', 7, null],
+        },
+        {'id': 'missing'},
+        {
+          'id': 'gpt-6.1-sol',
+          'name': 'Sol',
+          'future': true,
+          'efforts': ['high', 'unknown', 'low', 'high', 3],
+          'defaultEffort': 'high',
+        },
+        {
+          'id': 'vendor/a:b.c_d-1',
+          'efforts': ['none', 'minimal', 'ultra', 'persistent'],
+          'defaultEffort': 'high',
+        },
+      ],
+    });
+    expect(decoded.toJson(), {
+      'models': [
+        {
+          'id': 'gpt-6.1-sol',
+          'name': 'Sol',
+          'efforts': ['high', 'low'],
+          'defaultEffort': 'high',
+        },
+        {
+          'id': 'vendor/a:b.c_d-1',
+          'efforts': ['none', 'minimal', 'ultra', 'persistent'],
+        },
+      ],
+    });
+    expect(ChatModelsResult.fromJson({}).models, isEmpty);
+    expect(ChatModelsResult.fromJson({'models': 'bad'}).models, isEmpty);
+    expect(
+      ChatModelsResult.fromJson({
+        'models': [
+          for (var i = 0; i < 70; i++)
+            {
+              'id': 'model$i',
+              'efforts': ['high'],
+            },
+        ],
+      }).models,
+      hasLength(64),
+    );
+    expect(
+      ChatModelsResult.fromJson({
+        'models': [
+          {
+            'id': 'a' * 128,
+            'efforts': ['high'],
+          },
+        ],
+      }).models.single.id.length,
+      128,
+    );
   });
 
   late FakeConnector connector;
@@ -176,6 +278,8 @@ void main() {
     'chat.send': (l) => l.chatSend(send),
     'chat.interrupt': (l) => l.chatInterrupt(interrupt),
     'chat.keys': (l) => l.chatKeys(keys),
+    'chat.model': (l) => l.chatModel(model),
+    'chat.models': (l) => l.chatModels(models),
   };
   final params = {
     'chat.prompt': prompt.toJson(),
@@ -183,6 +287,8 @@ void main() {
     'chat.send': send.toJson(),
     'chat.interrupt': interrupt.toJson(),
     'chat.keys': keys.toJson(),
+    'chat.model': model.toJson(),
+    'chat.models': models.toJson(),
   };
   final results = <String, JsonMap>{
     'chat.prompt': {'open': false, 'last': -1, 'cols': 80, 'rows': 24},
@@ -190,6 +296,8 @@ void main() {
     'chat.send': {'sent': false, 'reason': 'images', 'pasted': true},
     'chat.interrupt': {'sent': false, 'reason': 'busy'},
     'chat.keys': {'sent': false, 'reason': 'changed'},
+    'chat.model': {'sent': true, 'command': '/model opus'},
+    'chat.models': {'models': <Object>[]},
   };
   for (final entry in calls.entries) {
     final method = entry.key;
