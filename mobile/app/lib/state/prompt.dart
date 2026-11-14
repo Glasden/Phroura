@@ -25,6 +25,7 @@ class PromptView {
     this.options = const [],
     this.multi = false,
     this.frame = const [],
+    this.plan,
   });
 
   final WaitKind kind;
@@ -35,6 +36,11 @@ class PromptView {
   /// The box's upper part: what is to be approved (a command, a diff), as
   /// plain lines. Untrusted text.
   final List<String> frame;
+
+  /// Leaving plan mode: the plan in full, Markdown, from the transcript
+  /// (§6.2). The Messages card shows its start in place of [frame].
+  /// Untrusted text.
+  final String? plan;
 }
 
 /// Reading and answering prompts (ADR-0050).
