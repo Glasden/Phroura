@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:phroura_core/phroura_core.dart';
@@ -48,7 +49,10 @@ class PhoneConfig {
 
   bool get serverSet => host.isNotEmpty && user.isNotEmpty;
   bool get complete => serverSet && trustedKey != null && publicLine != null;
-  String get server => host.split('.').first;
+
+  /// The host's first label (`dev-hk` of `dev-hk.example.com`); an IP
+  /// address whole.
+  String get server => InternetAddress.tryParse(host) != null ? host : host.split('.').first;
   String get address => serverSet ? '$user@$host:$port' : '';
 
   factory PhoneConfig.fromJson(JsonMap j) => PhoneConfig()

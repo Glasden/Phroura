@@ -72,6 +72,11 @@ void main() {
   });
 
   test('first run: server, generated key, trust; public line and SHA256 fingerprint', () async {
+    // The server is named by the host's first label, or the whole IP address.
+    String name(String host) => (PhoneConfig()..host = host).server;
+    expect(name('cloud.example.com'), 'cloud');
+    expect(name('198.51.100.7'), '198.51.100.7');
+    expect(name('2001:db8::1'), '2001:db8::1');
     await load();
     expect(connection.value.state, LinkState.firstRun);
     expect(connection.value.publicKeyLine, startsWith('restrict ssh-ed25519 '));
