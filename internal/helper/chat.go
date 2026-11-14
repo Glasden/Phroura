@@ -283,9 +283,11 @@ const chatBatchTargetBytes = 64 << 10
 // Reverse reads use a fixed ReadAt window, retaining complete line boundaries
 // even when a line crosses the scan budget or the window size.
 type chatReverse struct {
-	f    *os.File
-	buf  []byte
-	base int64
+	// floor bounds optional consumers (turns.subscribe) without splitting a line.
+	floor int64
+	f     *os.File
+	buf   []byte
+	base  int64
 }
 
 func (r *chatReverse) previous(ctx context.Context, end int64) (int64, error) {
@@ -293,13 +295,13 @@ func (r *chatReverse) previous(ctx context.Context, end int64) (int64, error) {
 		return 0, err
 	}
 	pos := end - 1 // the terminating newline belongs to this record
-	for pos > 0 {
+	for pos > r.floor {
 		if err := ctx.Err(); err != nil {
 			return 0, err
 		}
 		target := pos - 1
 		if r.buf == nil || target < r.base || target >= r.base+int64(len(r.buf)) {
-			r.base = max(int64(0), pos-chatWindow)
+			r.base = max(r.floor, pos-chatWindow)
 			if cap(r.buf) < chatWindow {
 				r.buf = make([]byte, chatWindow)
 			}
@@ -314,7 +316,7 @@ func (r *chatReverse) previous(ctx context.Context, end int64) (int64, error) {
 		}
 		pos = r.base
 	}
-	return 0, nil
+	return r.floor, nil
 }
 func chatLastComplete(ctx context.Context, f *os.File, size int64) (int64, error) {
 	if size == 0 {

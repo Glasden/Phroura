@@ -11,34 +11,37 @@ import (
 // Methods and notifications of channel B (§6.3). Channel B's first message
 // is MethodHello too.
 const (
-	MethodChatSubscribe   = "chat.subscribe"
-	MethodChatUnsubscribe = "chat.unsubscribe"
-	MethodChatHistory     = "chat.history"
-	MethodChatPrompt      = "chat.prompt"
-	MethodChatReady       = "chat.ready"
-	MethodChatSend        = "chat.send"
-	MethodChatInterrupt   = "chat.interrupt"
-	MethodChatKeys        = "chat.keys"
-	MethodChatModels      = "chat.models"
-	NotifyChatRows        = "chat.rows"
-	MethodPortsSubscribe  = "ports.subscribe"
-	MethodTmuxSubscribe   = "tmux.subscribe"
-	MethodTmuxNewSession  = "tmux.newSession"
-	MethodTmuxKillSession = "tmux.killSession"
-	MethodTmuxRename      = "tmux.renameSession"
-	MethodTmuxSearch      = "tmux.search"
-	MethodPathResolve     = "path.resolve"
-	MethodSessionsList    = "sessions.list"
-	MethodGitChanges      = "git.changes"
-	MethodGitFileVersions = "git.fileVersions"
-	MethodFSWatch         = "fs.watch"
-	MethodFSUnwatch       = "fs.unwatch"
-	MethodSecretStore     = "secret.store"
-	MethodSecretDelete    = "secret.delete"
-	MethodSecretList      = "secret.list"
-	NotifyPortsChanged    = "ports.changed"
-	NotifyTmuxChanged     = "tmux.changed"
-	NotifyFSChanged       = "fs.changed"
+	MethodTurnsSubscribe   = "turns.subscribe"
+	MethodTurnsUnsubscribe = "turns.unsubscribe"
+	NotifyTurnsChanged     = "turns.changed"
+	MethodChatSubscribe    = "chat.subscribe"
+	MethodChatUnsubscribe  = "chat.unsubscribe"
+	MethodChatHistory      = "chat.history"
+	MethodChatPrompt       = "chat.prompt"
+	MethodChatReady        = "chat.ready"
+	MethodChatSend         = "chat.send"
+	MethodChatInterrupt    = "chat.interrupt"
+	MethodChatKeys         = "chat.keys"
+	MethodChatModels       = "chat.models"
+	NotifyChatRows         = "chat.rows"
+	MethodPortsSubscribe   = "ports.subscribe"
+	MethodTmuxSubscribe    = "tmux.subscribe"
+	MethodTmuxNewSession   = "tmux.newSession"
+	MethodTmuxKillSession  = "tmux.killSession"
+	MethodTmuxRename       = "tmux.renameSession"
+	MethodTmuxSearch       = "tmux.search"
+	MethodPathResolve      = "path.resolve"
+	MethodSessionsList     = "sessions.list"
+	MethodGitChanges       = "git.changes"
+	MethodGitFileVersions  = "git.fileVersions"
+	MethodFSWatch          = "fs.watch"
+	MethodFSUnwatch        = "fs.unwatch"
+	MethodSecretStore      = "secret.store"
+	MethodSecretDelete     = "secret.delete"
+	MethodSecretList       = "secret.list"
+	NotifyPortsChanged     = "ports.changed"
+	NotifyTmuxChanged      = "tmux.changed"
+	NotifyFSChanged        = "fs.changed"
 )
 
 // ChannelBMethods are the methods of §6.3, in its order: serve answers
@@ -52,6 +55,7 @@ var ChannelBMethods = []string{
 	MethodChatSubscribe, MethodChatUnsubscribe, MethodChatHistory, MethodChatPrompt, MethodChatReady,
 	MethodChatSend, MethodChatInterrupt, MethodChatKeys, MethodChatModels, MethodChatImage,
 	MethodChatTurnChanges, MethodChatTurnFile, MethodUsageRead,
+	MethodTurnsSubscribe, MethodTurnsUnsubscribe,
 }
 
 // The serve command line (§6.1, §7.1): ServeCommand ServeStdio, and

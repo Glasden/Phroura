@@ -75,6 +75,7 @@ func (c *cli) serve(args []string) int {
 
 // serveState owns the subscriptions and maintenance workers of one connection.
 type serveState struct {
+	turns          turnsState
 	selfStates     agentStateCache
 	chatNow        func() time.Time
 	chatDelay      func(context.Context, time.Duration) error
@@ -154,7 +155,10 @@ func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error
 		}
 		// Polling starts once the snapshot is written, so that no
 		// tmux.changed comes before it.
-		req.AfterReply(func() { s.startPolling(ctx, req, p.Interval(), snapshot) })
+		req.AfterReply(func() {
+			s.updateTurns(ctx, snapshot)
+			s.startPolling(ctx, req, p.Interval(), snapshot)
+		})
 		return snapshot, nil
 	case proto.MethodTmuxNewSession:
 		var p proto.TmuxNewSessionParams
@@ -258,13 +262,13 @@ func (s *serveState) startPolling(ctx context.Context, req *proto.Request, inter
 				continue
 			}
 			next, _ := json.Marshal(snapshot)
-			if string(next) == string(last) {
-				continue
+			if string(next) != string(last) {
+				if err := req.Notify(proto.NotifyTmuxChanged, snapshot); err != nil {
+					return
+				}
+				last = next
 			}
-			if err := req.Notify(proto.NotifyTmuxChanged, snapshot); err != nil {
-				return
-			}
-			last = next
+			s.updateTurns(ctx, snapshot)
 		}
 	}()
 }

@@ -22,6 +22,16 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 	var result any
 	var err error
 	switch req.Method {
+	case proto.MethodTurnsSubscribe:
+		var p proto.TurnsSubscribeParams
+		if err = decodeMethod(req, &p); err == nil {
+			result = s.turnsSubscribe(ctx, req, p)
+		}
+	case proto.MethodTurnsUnsubscribe:
+		var p proto.TurnsUnsubscribeParams
+		if err = decodeMethod(req, &p); err == nil {
+			result = s.turnsUnsubscribe()
+		}
 	case proto.MethodUsageRead:
 		var p proto.UsageReadParams
 		if err = decodeMethod(req, &p); err == nil {
