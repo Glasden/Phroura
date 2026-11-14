@@ -20,7 +20,8 @@ Android 上的 Phroura：手机自己经 SSH 连服务器，看会话、读 Chat
 | `core$ PHROURA_IT_SSH=1 dart test test/integration` | 再加上连本机 sshd（第 3 级），密钥同 `spikes/01-mainlink/README.md`，`PHROURA_IT_KEY` 可换 |
 | `app$ flutter test` | widget 测试，截图写到 `build/shots`（`PHROURA_SHOTS` 可换），玻璃画成不透明的那一档 |
 | `app$ flutter test --enable-impeller` | 同上，再画真的玻璃（`shaders/bevel.frag`）；改了外观两种都看 |
-| `app$ flutter run --dart-define=PHROURA_DEMO=<场景>` | 用假数据跑，场景见 `lib/state/fake/scenario.dart` |
+| `app$ flutter run` | 连真实的服务器（首次运行先填服务器、核对指纹，把手机的公钥加进服务器的 `authorized_keys`） |
+| `app$ flutter run --dart-define=PHROURA_DEMO=<场景>` | 不连服务器，用假数据跑，场景见 `lib/state/fake/scenario.dart` |
 | `app$ flutter build apk --release --target-platform android-arm64` | 构建 APK，偏离模板的地方见 `spikes/23-mobile-flutter/README.md` 的"构建" |
 
 格式：`dart format`，行宽 120 写在各自的 `analysis_options.yaml` 里。提交前 `flutter analyze`（core 是 `dart analyze`）要干净。
@@ -41,7 +42,9 @@ Android 上的 Phroura：手机自己经 SSH 连服务器，看会话、读 Chat
 - `lib/theme/`：颜色、字体、尺寸（`Tokens`、`Floating`、`Space`）和玻璃的材质（`GlassStyle`）。**颜色只从这里取**，别处不写颜色字面量（`test/sync_test.dart`，桌面不变量 9 的同一条）。
 - `lib/glass/`：玻璃。`Glass`、`GlassLens`、`GlassTabs`、`Pressable`；页面的根用 `GlassPage`，玻璃只有共享背景这一种画法（ADR-0051）。设置里关掉玻璃时同一套组件画成不透明的。
 - `lib/ui/`：图标（`PhIconView`）和小组件。
-- `lib/state/`：页面读的接口（`ValueListenable`），一个领域一个文件；`PhoneStore` 把它们放在一起，页面用 `StoreScope.of(context)` 取。`fake/` 是假实现和场景，测试和 `PHROURA_DEMO` 用。真实现接 `phroura_core`，接口不变。
+- `lib/state/`：页面读的接口（`ValueListenable`），一个领域一个文件；`PhoneStore` 把它们放在一起，页面用 `StoreScope.of(context)` 取。`fake/` 是假实现和场景，测试和 `PHROURA_DEMO` 用。
+- `lib/service/`：真实现（ADR-0053）。`task.dart` 跑在前台服务的 isolate 里，持有 `Link`、发通知（`notices.dart`）、记连接历史（`keep_alive.dart`）；界面这一侧的 `ServiceBackend` 经 `bridge.dart` 的消息和它说话，实现 `Backend`。`live_sessions.dart`、`live_chats.dart`、`live_prompts.dart` 只经 `Backend` 把快照和回合摘要换算成页面的接口；`live_connection.dart`、`live_device.dart` 是连接和手机本身。`live.dart` 的 `startLive()` 起服务，`live_root.dart` 组装 `PhoneStore`。测试里 `Backend` 用 `test/support/fake_backend.dart` 或同一 isolate 的 `LocalBackend`。
+- `android/`：前台服务的插件（`PhoneServicePlugin.kt`）、手机开关的读取和系统页入口（`DevicePlugin.kt`）、息屏记录（`ScreenHistory.kt`）。只能在真机上验证。
 - `lib/shell/`：外壳。顶上的服务器胶囊和搜索、底下的导航、页签切换；浮层占的空间经 `FloatingInsets` 告诉页面。
 - `lib/pages/`：一页一个文件或目录。
 - `lib/l10n/`：文字只从 ARB 取，英文和中文两份都要有（`sync_test`）。
