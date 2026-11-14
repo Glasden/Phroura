@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +8,7 @@ import '../../l10n/app_localizations.dart';
 import '../../theme/tokens.dart';
 import '../../ui/icons.dart';
 import '../../ui/widgets.dart';
+import 'attach.dart';
 import 'cards.dart';
 import 'format.dart';
 import 'markdown.dart';
@@ -92,7 +94,8 @@ class TurnView extends StatelessWidget {
   }
 }
 
-/// The user's words: right-aligned in a Surface bubble, plain text.
+/// The user's words: right-aligned in a Surface bubble, plain text; the
+/// pictures they sent in one row under the words (§5.2, ADR-0055 §5).
 class UserBubble extends StatelessWidget {
   const UserBubble({super.key, required this.row});
   final ChatRow row;
@@ -100,20 +103,92 @@ class UserBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
+    final text = row.text ?? '';
+    final pictures = row.images;
     return LayoutBuilder(
-      builder: (context, box) => Align(
-        alignment: Alignment.centerRight,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: box.maxWidth * ChatSize.bubbleShare),
-          child: DecoratedBox(
-            decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(ChatSize.bubbleRadius)),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Text(row.text ?? '', style: t.chat),
+      builder: (context, box) {
+        final width = box.maxWidth * ChatSize.bubbleShare;
+        if (pictures == 0) {
+          return Align(
+            alignment: Alignment.centerRight,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: width),
+              child: DecoratedBox(
+                decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(ChatSize.bubbleRadius)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  child: Text(text, style: t.chat),
+                ),
+              ),
+            ),
+          );
+        }
+        // Pictures: the bubble frames them with a narrow margin, the words
+        // keep their own padding inside it.
+        const frame = 6.0;
+        return Align(
+          alignment: Alignment.centerRight,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: width),
+            child: DecoratedBox(
+              decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(ChatSize.bubbleRadius)),
+              child: Padding(
+                padding: const EdgeInsets.all(frame),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (text.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16 - frame, 10 - frame, 16 - frame, 8),
+                        child: Text(text, style: t.chat),
+                      ),
+                    _SentPictures(row: row, width: width - frame * 2),
+                  ],
+                ),
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
+    );
+  }
+}
+
+/// The pictures of a user's message, one row: as many as fit in [width],
+/// the rest folded into "+n" on the last (ADR-0041, ADR-0055 §5). Their
+/// bytes come from the transcript; not under the setting for what the agent
+/// read.
+class _SentPictures extends StatelessWidget {
+  const _SentPictures({required this.row, required this.width});
+  final ChatRow row;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = L10n.of(context);
+    final scope = ChatScope.of(context);
+    final refs = [
+      for (var k = 0; k < row.images; k++) ImageRef(offset: row.offset, toolId: null, index: k, label: l.chatUserImage),
+    ];
+    const cell = AttachSize.sent, gap = AttachSize.sentGap;
+    final fits = math.max(1, ((width + gap) / (cell + gap)).floor());
+    final shown = math.min(fits, refs.length);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < shown; i++) ...[
+          if (i > 0) const SizedBox(width: gap),
+          Thumb(
+            image: refs[i],
+            width: cell,
+            height: cell,
+            radius: ChatSize.bubbleRadius - 6,
+            more: i == shown - 1 && refs.length > shown ? refs.length - shown + 1 : 0,
+            onTap: () => openViewer(context, images: refs, initial: i, load: scope.image),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -407,10 +482,19 @@ class ShotStrip extends StatelessWidget {
 
 /// One picture, cut to the thumbnail's shape; with [more], "+n" over it.
 class Thumb extends StatelessWidget {
-  const Thumb({super.key, required this.image, this.more = 0, this.onTap});
+  const Thumb({
+    super.key,
+    required this.image,
+    this.more = 0,
+    this.onTap,
+    this.width = ChatSize.shotWidth,
+    this.height = ChatSize.shotHeight,
+    this.radius = ChatSize.shotRadius,
+  });
   final ImageRef image;
   final int more;
   final VoidCallback? onTap;
+  final double width, height, radius;
 
   @override
   Widget build(BuildContext context) {
@@ -420,16 +504,16 @@ class Thumb extends StatelessWidget {
     return Semantics(
       button: true,
       image: true,
-      label: l.chatImage(image.label ?? l.chatImageLabel),
+      label: image.toolId == null ? l.chatUserImage : l.chatImage(image.label ?? l.chatImageLabel),
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          width: ChatSize.shotWidth,
-          height: ChatSize.shotHeight,
-          decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(ChatSize.shotRadius)),
+          width: width,
+          height: height,
+          decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(radius)),
           foregroundDecoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(ChatSize.shotRadius),
+            borderRadius: BorderRadius.circular(radius),
             border: Border.all(color: t.color.hairline),
           ),
           clipBehavior: Clip.antiAlias,
@@ -439,9 +523,9 @@ class Thumb extends StatelessWidget {
               ShotImage(future: scope.image(image), fit: BoxFit.cover),
               if (more > 0)
                 ColoredBox(
-                  color: t.color.scrim,
+                  color: t.veil,
                   child: Center(
-                    child: Text(l.chatMoreImages(more), style: t.control.copyWith(color: t.color.onInverse)),
+                    child: Text(l.chatMoreImages(more), style: t.control.copyWith(color: t.onVeil)),
                   ),
                 ),
             ],

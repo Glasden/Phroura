@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phroura/l10n/app_localizations.dart';
 import 'package:phroura/service/backend.dart';
+import 'package:phroura/service/device_picker.dart';
 import 'package:phroura/service/live_root.dart';
 import 'package:phroura/state/connection.dart';
 import 'package:phroura/state/fake/fake_connection.dart';
@@ -38,6 +39,10 @@ void main() {
   });
 
   tearDown(() => live.dispose());
+
+  test('live store provides the system picker', () {
+    expect(live.store.picker, isA<DevicePicker>());
+  });
 
   test('each server keeps its own projects; another server gets new sources', () async {
     final first = live.store;

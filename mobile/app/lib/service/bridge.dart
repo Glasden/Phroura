@@ -9,6 +9,7 @@ import 'backend.dart';
 /// The same wire format is used in-process and over the foreground-task port.
 /// Only known error fields cross it; exception text (and SSH keys) never does.
 JsonMap bridgeError(Object error) => switch (error) {
+  UploadCancelled _ => {'kind': 'cancelled'},
   RpcError e => {'kind': 'rpc', 'code': e.code, 'reason': e.reason},
   LinkFailure e => {'kind': 'link', 'reason': e.reason, 'permanent': e.permanent},
   UnsupportedError _ => {'kind': 'unsupported'},
@@ -17,6 +18,7 @@ JsonMap bridgeError(Object error) => switch (error) {
 Object readBridgeError(Object? value) {
   final j = jsonMap(value);
   return switch (j['kind']) {
+    'cancelled' => const UploadCancelled(),
     'rpc' => RpcError(j['code'] as int, j['reason'] as String?),
     'unsupported' => UnsupportedError('not available in core'),
     _ => LinkFailure(j['reason'] as String? ?? 'service unavailable', permanent: j['permanent'] == true),
@@ -39,6 +41,7 @@ class BridgeBackend implements Backend {
   final _turns = ValueNotifier<Map<String, PaneTurns>>(const {});
   final _pending = <String, _Pending>{};
   final _chats = <String, BridgeChat>{};
+  final _uploads = <String, BridgeUpload>{};
   final _client = List.generate(4, (_) => Random.secure().nextInt(1 << 32).toRadixString(16)).join('_');
   final _unopened = <String>[];
   late final StreamController<String> _opened = StreamController<String>.broadcast(
@@ -67,6 +70,17 @@ class BridgeBackend implements Backend {
     if (_disposed || data is! Map) return;
     final j = jsonMap(data);
     switch (j['type']) {
+      case 'uploadProgress':
+        _uploads[j['upload']]?._progress.add(j['bytes'] as int);
+      case 'uploadDone' || 'uploadFailed':
+        final upload = _uploads.remove(j['upload']);
+        if (upload == null) return;
+        if (j['type'] == 'uploadDone') {
+          upload._result.complete(j['path'] as String);
+        } else {
+          upload._result.completeError(readBridgeError(j['error']));
+        }
+        unawaited(upload._progress.close());
       case 'result':
         final pending = _pending.remove(j['id']);
         if (pending == null) return; // Late/duplicate replies cannot match another request.
@@ -78,7 +92,14 @@ class BridgeBackend implements Backend {
         }
       case 'state' || 'status':
         _status.value = LinkStatus.fromJson(jsonMap(j['status']));
-        if (_status.value.phase != LinkPhase.online) failPending(const LinkFailure('connection lost'));
+        if (_status.value.phase != LinkPhase.online) {
+          failPending(const LinkFailure('connection lost'));
+          for (final upload in _uploads.values) {
+            upload._result.completeError(const LinkFailure('connection lost'));
+            unawaited(upload._progress.close());
+          }
+          _uploads.clear();
+        }
         if (j['turns'] is Map) _readTurns(j['turns']);
         if (j.containsKey('snapshot') && j['snapshot'] != null) {
           _snapshot.value = TmuxSnapshot.fromJson(jsonMap(j['snapshot']));
@@ -134,11 +155,45 @@ class BridgeBackend implements Backend {
 
   /// On foreground resume ask for all state and re-open Chats: rows sent while
   /// the activity was absent must not leave holes in the visible transcript.
-  void sync() => send({'op': 'sync', 'steps': steps, 'chats': _chats.values.map((c) => c.descriptor).toList()});
+  void sync() => send({
+    'op': 'sync',
+    'client': _client,
+    'uploads': _uploads.keys.toList(),
+    'steps': steps,
+    'chats': _chats.values.map((c) => c.descriptor).toList(),
+  });
   @override
   void setSteps(bool on) {
     steps = on;
     send({'op': 'steps', 'on': on});
+  }
+
+  @override
+  Upload upload({required String localPath, required String name, required String day}) {
+    final id = 'upload_${_client}_${++_next}';
+    final upload = BridgeUpload._(this, id);
+    _uploads[id] = upload;
+    try {
+      if (_disposed) throw const LinkFailure('service unavailable');
+      send({
+        'op': 'upload',
+        'client': _client,
+        'upload': id,
+        'params': {'localPath': localPath, 'name': name, 'day': day},
+      });
+    } catch (_) {
+      _uploads.remove(id);
+      scheduleMicrotask(() {
+        upload._result.completeError(const LinkFailure('service unavailable'));
+        unawaited(upload._progress.close());
+      });
+    }
+    return upload;
+  }
+
+  @override
+  Future<void> removeUpload(String remotePath) async {
+    await request('removeUpload', {'path': remotePath, 'hostKey': status.value.hostKey});
   }
 
   @override
@@ -176,6 +231,13 @@ class BridgeBackend implements Backend {
   }
 
   Future<void> dispose() async {
+    if (_disposed) return;
+    send({'op': 'detach', 'client': _client});
+    for (final upload in _uploads.values) {
+      upload._result.completeError(const UploadCancelled());
+      unawaited(upload._progress.close());
+    }
+    _uploads.clear();
     _disposed = true;
     failPending(const LinkFailure('service unavailable'));
     for (final chat in _chats.values.toList()) {
@@ -185,6 +247,29 @@ class BridgeBackend implements Backend {
     _status.dispose();
     _snapshot.dispose();
     _turns.dispose();
+  }
+}
+
+class BridgeUpload implements Upload {
+  BridgeUpload._(this.backend, this.id);
+  final BridgeBackend backend;
+  final String id;
+  final _progress = StreamController<int>.broadcast();
+  final _result = Completer<String>();
+  bool _cancelled = false;
+  @override
+  Stream<int> get progress => _progress.stream;
+  @override
+  Future<String> get result => _result.future;
+  @override
+  Future<void> cancel() async {
+    if (!_cancelled && !_result.isCompleted) {
+      _cancelled = true;
+      backend.send({'op': 'cancelUpload', 'upload': id});
+    }
+    try {
+      await result;
+    } catch (_) {}
   }
 }
 
@@ -257,8 +342,63 @@ class LinkBridge {
   final _subs = <StreamSubscription<Object?>>[];
   final _chats = <String, _ServiceChat>{};
   bool steps = false;
+  String? _uploadClient;
+  final _uploads = <String, Upload>{};
+
+  Future<void> _cancelUploads({Link? owner}) async {
+    final link = owner ?? _link;
+    final uploads = _uploads.values.toList();
+    _uploads.clear();
+    await Future.wait(
+      uploads.map((u) async {
+        await u.cancel();
+        // Completion can win the race with detaching the UI. Nobody owns this
+        // unsent file now, so remove that successful upload as well.
+        try {
+          final path = await u.result;
+          await link?.removeUpload(path);
+        } catch (_) {}
+      }),
+    );
+  }
+
+  Future<void> _client(String? client) async {
+    if (client == null || client == _uploadClient) return;
+    _uploadClient = client;
+    await _cancelUploads();
+  }
+
+  void _upload(JsonMap j) {
+    final id = j['upload'] as String;
+    try {
+      final link = _link;
+      if (link == null) throw const LinkFailure('connection lost');
+      final p = jsonMap(j['params']);
+      final upload = link.upload(
+        localPath: p['localPath'] as String,
+        name: p['name'] as String,
+        day: p['day'] as String,
+      );
+      _uploads[id] = upload;
+      final sub = upload.progress.listen((bytes) => send({'type': 'uploadProgress', 'upload': id, 'bytes': bytes}));
+      upload.result
+          .then<void>(
+            (path) => send({'type': 'uploadDone', 'upload': id, 'path': path}),
+            onError: (Object e) => send({'type': 'uploadFailed', 'upload': id, 'error': bridgeError(e)}),
+          )
+          .whenComplete(() {
+            if (identical(_uploads[id], upload)) _uploads.remove(id);
+            unawaited(sub.cancel());
+          });
+    } catch (e) {
+      send({'type': 'uploadFailed', 'upload': id, 'error': bridgeError(e)});
+    }
+  }
 
   Future<void> attach(Link? link) async {
+    final old = _link;
+    _link = null;
+    await _cancelUploads(owner: old);
     final descriptors = _chats.values.map((c) => c.descriptor).toList();
     for (final sub in _subs) {
       await sub.cancel();
@@ -300,7 +440,22 @@ class LinkBridge {
       final p = optionalMap(j['params']) ?? {};
       final link = _link;
       switch (j['op']) {
+        case 'upload':
+          await _client(j['client'] as String?);
+          _upload(j);
+          return;
+        case 'cancelUpload':
+          await _uploads[j['upload']]?.cancel();
+          return;
+        case 'detach':
+          if (j['client'] == _uploadClient) await _cancelUploads();
+          return;
         case 'sync':
+          await _client(j['client'] as String?);
+          final wantedUploads = (j['uploads'] as List? ?? const []).cast<String>().toSet();
+          for (final id in _uploads.keys.where((id) => !wantedUploads.contains(id)).toList()) {
+            await _uploads.remove(id)?.cancel();
+          }
           _steps(j['steps'] == true);
           state();
           final descriptors = jsonList(j['chats'], (v) => v);
@@ -326,6 +481,12 @@ class LinkBridge {
       if (link == null || link.status.phase != LinkPhase.online) throw const LinkFailure('chat unavailable');
       final JsonMap result;
       switch (j['op']) {
+        case 'removeUpload':
+          if (p.containsKey('hostKey') && p['hostKey'] != link.status.hostKey) {
+            throw const LinkFailure('connection changed');
+          }
+          await link.removeUpload(p['path'] as String);
+          result = {};
         case 'chat.prompt':
           result = (await link.chatPrompt(ChatPromptParams.fromJson(p))).toJson();
         case 'chat.ready':

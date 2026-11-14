@@ -4,14 +4,17 @@ import 'package:material_ui/material_ui.dart';
 import '../../glass/controls.dart';
 import '../../glass/glass.dart';
 import '../../l10n/app_localizations.dart';
+import '../../state/attachments.dart';
 import '../../theme/tokens.dart';
 import '../../ui/icons.dart';
 import '../../ui/widgets.dart';
+import 'attach.dart';
 import 'format.dart';
 
 /// The input at the bottom (DESIGN-mobile §5.4): a glass capsule that grows
 /// a few lines, the attachment and model buttons, and send, or interrupt
-/// while the agent works and nothing is typed.
+/// while the agent works and nothing is typed or attached. Attachments sit
+/// in it above the words (ADR-0055).
 class Composer extends StatefulWidget {
   const Composer({
     super.key,
@@ -21,6 +24,11 @@ class Composer extends StatefulWidget {
     required this.onSend,
     required this.onInterrupt,
     this.model,
+    this.attachments = const [],
+    this.sending = false,
+    this.onAttach,
+    this.onRemove,
+    this.onRetry,
   });
 
   final TextEditingController controller;
@@ -31,6 +39,17 @@ class Composer extends StatefulWidget {
   final String? model;
   final VoidCallback onSend;
   final VoidCallback onInterrupt;
+
+  /// The files in the input, in order.
+  final List<Attachment> attachments;
+
+  /// A send is under way: the button turns, nothing can be taken out.
+  final bool sending;
+
+  /// The "+": opens the menu.
+  final VoidCallback? onAttach;
+  final ValueChanged<String>? onRemove;
+  final ValueChanged<String>? onRetry;
 
   @override
   State<Composer> createState() => _ComposerState();
@@ -64,87 +83,112 @@ class _ComposerState extends State<Composer> {
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
     final l = L10n.of(context);
-    final empty = widget.controller.text.trim().isEmpty;
-    final interrupt = empty && widget.running;
+    final words = widget.controller.text.trim().isNotEmpty;
+    final attached = widget.attachments.isNotEmpty;
+    final ready = readyPaths(widget.attachments) != null;
+    final interrupt = !words && !attached && widget.running && !widget.sending;
+    final canSend = (words || attached) && ready && !widget.sending;
     final buttonPad = (ChatSize.input - ChatSize.inputButton) / 2;
+    final row = Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: buttonPad),
+          child: Target(
+            label: l.chatAttach,
+            width: ChatSize.inputButton,
+            height: ChatSize.inputButton,
+            onTap: widget.onAttach,
+            child: const AttachPlus(),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 15),
+            child: TextField(
+              controller: widget.controller,
+              minLines: 1,
+              maxLines: ChatSize.inputLines,
+              keyboardType: TextInputType.multiline,
+              textInputAction: TextInputAction.newline,
+              style: t.body.copyWith(fontSize: 15.5, height: 1.4),
+              cursorColor: t.color.text,
+              decoration: InputDecoration.collapsed(
+                hintText: widget.placeholder,
+                hintStyle: t.body.copyWith(fontSize: 15.5, height: 1.4, color: t.color.textSecondary),
+              ),
+            ),
+          ),
+        ),
+        if (widget.model != null) ...[
+          const SizedBox(width: 4),
+          Padding(
+            padding: EdgeInsets.symmetric(vertical: buttonPad),
+            child: Target(
+              label: l.chatModel(widget.model!),
+              height: ChatSize.inputButton,
+              width: 0,
+              onTap: () {},
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 96),
+                      child: Text(
+                        widget.model!,
+                        style: t.caption.copyWith(color: t.color.textSecondary),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    PhIconView(PhIcon.chevronDown, size: 13, color: t.color.textSecondary),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(width: 4),
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: buttonPad),
+          child: _SendButton(
+            interrupt: interrupt,
+            sending: widget.sending,
+            enabled: canSend || interrupt,
+            onTap: interrupt ? widget.onInterrupt : (canSend ? widget.onSend : null),
+          ),
+        ),
+      ],
+    );
     return Glass(
       radius: ChatSize.input / 2,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: ChatSize.input),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: ChatSize.inputPadding),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+          // One shape with or without attachments: the field keeps its
+          // element, and so the keyboard and what is being typed, when the
+          // first card comes or the last one goes.
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: EdgeInsets.symmetric(vertical: buttonPad),
-                child: Target(
-                  label: l.chatAttach,
-                  width: ChatSize.inputButton,
-                  height: ChatSize.inputButton,
-                  onTap: () {},
-                  child: PhIconView(PhIcon.plus, size: 21, color: t.color.textSecondary),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 15),
-                  child: TextField(
-                    controller: widget.controller,
-                    minLines: 1,
-                    maxLines: ChatSize.inputLines,
-                    keyboardType: TextInputType.multiline,
-                    textInputAction: TextInputAction.newline,
-                    style: t.body.copyWith(fontSize: 15.5, height: 1.4),
-                    cursorColor: t.color.text,
-                    decoration: InputDecoration.collapsed(
-                      hintText: widget.placeholder,
-                      hintStyle: t.body.copyWith(fontSize: 15.5, height: 1.4, color: t.color.textSecondary),
-                    ),
-                  ),
-                ),
-              ),
-              if (widget.model != null) ...[
-                const SizedBox(width: 4),
+              if (attached)
                 Padding(
-                  padding: EdgeInsets.symmetric(vertical: buttonPad),
-                  child: Target(
-                    label: l.chatModel(widget.model!),
-                    height: ChatSize.inputButton,
-                    width: 0,
-                    onTap: () {},
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 96),
-                            child: Text(
-                              widget.model!,
-                              style: t.caption.copyWith(color: t.color.textSecondary),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 2),
-                          PhIconView(PhIcon.chevronDown, size: 13, color: t.color.textSecondary),
-                        ],
-                      ),
-                    ),
+                  key: const ValueKey('cards'),
+                  padding: const EdgeInsets.only(top: 12, left: 4, right: 4),
+                  child: AttachmentStrip(
+                    attachments: widget.attachments,
+                    locked: widget.sending,
+                    onRemove: widget.onRemove ?? (_) {},
+                    onRetry: widget.onRetry ?? (_) {},
                   ),
                 ),
-              ],
-              const SizedBox(width: 4),
-              Padding(
-                padding: EdgeInsets.symmetric(vertical: buttonPad),
-                child: _SendButton(
-                  interrupt: interrupt,
-                  enabled: !empty || interrupt,
-                  onTap: interrupt ? widget.onInterrupt : (empty ? null : widget.onSend),
-                ),
-              ),
+              KeyedSubtree(key: const ValueKey('input'), child: row),
             ],
           ),
         ),
@@ -154,20 +198,21 @@ class _ComposerState extends State<Composer> {
 }
 
 class _SendButton extends StatelessWidget {
-  const _SendButton({required this.interrupt, required this.enabled, this.onTap});
-  final bool interrupt, enabled;
+  const _SendButton({required this.interrupt, required this.sending, required this.enabled, this.onTap});
+  final bool interrupt, sending, enabled;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
     final l = L10n.of(context);
-    final fill = enabled ? t.color.inverse : t.chip;
-    final ink = enabled ? t.color.onInverse : t.color.textSecondary;
+    final lit = enabled || sending;
+    final fill = lit ? t.color.inverse : t.chip;
+    final ink = lit ? t.color.onInverse : t.color.textSecondary;
     return Semantics(
       button: true,
       enabled: enabled,
-      label: interrupt ? l.chatInterrupt : l.chatSend,
+      label: sending ? l.chatSending : (interrupt ? l.chatInterrupt : l.chatSend),
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -177,7 +222,9 @@ class _SendButton extends StatelessWidget {
           height: ChatSize.inputButton,
           decoration: BoxDecoration(color: fill, shape: BoxShape.circle),
           alignment: Alignment.center,
-          child: interrupt
+          child: sending
+              ? Spinner(size: 16, stroke: 1.8, color: ink)
+              : interrupt
               ? Container(
                   width: 14,
                   height: 14,

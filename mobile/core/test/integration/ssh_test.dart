@@ -2,8 +2,11 @@
 library;
 
 import 'dart:async';
+import 'dart:io' as io;
+
 import 'package:phroura_core/phroura_core.dart';
 import 'package:test/test.dart';
+
 import 'harness.dart';
 
 void main() {
@@ -35,6 +38,34 @@ void main() {
       expect(link.snapshot!.sessions.any((s) => s.name == h.mainSession), true);
       expect(log.events.where((e) => e['kind'] == 'link.down'), hasLength(1));
       await waitFor(() => log.events.any((e) => e['kind'] == 'heartbeat'));
+    });
+    test('SFTP uploads share the SSH connection, preserve bytes and avoid name collisions', () async {
+      final link = Link(target: h.target, log: IntegrationLog(), options: options);
+      addTearDown(link.dispose);
+      final local = await io.File('${h.temp.path}/upload-source').writeAsBytes(List.generate(200000, (i) => i % 251));
+      unawaited(link.start());
+      await waitFor(() => link.status.phase == LinkPhase.online);
+      final home = link.status.hello!['home'] as String;
+      // Only the isolated harness HOME may be changed by this test.
+      expect(home, '${h.temp.path}/home');
+      final date = DateTime.now();
+      final day = '${date.year}${date.month.toString().padLeft(2, '0')}${date.day.toString().padLeft(2, '0')}';
+      final first = link.upload(localPath: local.path, name: '.env', day: day);
+      final progress = <int>[];
+      final sub = first.progress.listen(progress.add);
+      final path = await first.result;
+      final second = await link.upload(localPath: local.path, name: '.env', day: day).result;
+      expect(path, '$home/.phroura/uploads/$day/.env');
+      expect(second, '$home/.phroura/uploads/$day/.env-1');
+      expect(await io.File(path).readAsBytes(), await local.readAsBytes());
+      expect(await io.File(second).readAsBytes(), await local.readAsBytes());
+      await waitFor(() => progress.isNotEmpty);
+      expect(progress.last, await local.length());
+      await link.removeUpload(path);
+      await link.removeUpload(path);
+      expect(await io.File(path).exists(), false);
+      await link.removeUpload(second);
+      await sub.cancel();
     });
     test('wrong pinned host key is permanent and attempts only once', () async {
       final log = IntegrationLog();

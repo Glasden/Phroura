@@ -13,6 +13,7 @@ import 'package:phroura/state/fake/fake_sessions.dart';
 import 'package:phroura/state/fake/scenario.dart';
 import 'package:phroura/state/models.dart';
 import 'package:phroura/state/sessions.dart';
+import 'package:phroura/state/attachments.dart';
 import 'package:phroura/state/settings.dart';
 import 'package:phroura/state/store.dart';
 
@@ -37,6 +38,16 @@ List<SessionView> chatSessions(DateTime now) => [
     step: const StepView('正在运行', 'phroura await orders-export'),
   ),
   SessionView(
+    id: 'attach',
+    name: 'ph-atlas-web-3',
+    title: '登录页的键盘遮挡',
+    project: 'atlas-web',
+    path: '/home/u/atlas/web',
+    created: DateTime(2026, 11, 14, 13),
+    agent: AgentKind.claude,
+    state: SessionState.idle,
+  ),
+  SessionView(
     id: 'empty',
     name: 'ph-atlas-web-2',
     title: '新会话',
@@ -53,6 +64,7 @@ PhoneStore chatStore({
   GlassMaterial material = GlassMaterial.solid,
   Duration? olderAfter,
   List<SessionView>? sessions,
+  Picker? picker,
 }) {
   final now = fixedNow;
   final s = FakeSessions(sessions ?? chatSessions(now));
@@ -63,6 +75,7 @@ PhoneStore chatStore({
     prompts: FakePrompts(s),
     settings: AppSettings(theme: theme, material: material),
     device: FakeDevice(now),
+    picker: picker ?? const NoPicker(),
     now: () => now,
   );
 }

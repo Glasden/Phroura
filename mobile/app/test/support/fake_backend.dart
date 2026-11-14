@@ -23,6 +23,22 @@ class FakeBackend implements Backend {
   Future<ChatActionResult> Function(ChatInterruptParams)? onInterrupt;
   Future<List<SessionRecord>> Function(SessionsListParams)? onList;
   void Function(FakeBackendChat)? onOpen;
+  final uploads = <FakeUpload>[];
+  final removedUploads = <String>[];
+  Future<void> Function(String)? onRemoveUpload;
+  @override
+  Upload upload({required String localPath, required String name, required String day}) {
+    final upload = FakeUpload(localPath, name, day);
+    uploads.add(upload);
+    return upload;
+  }
+
+  @override
+  Future<void> removeUpload(String remotePath) async {
+    removedUploads.add(remotePath);
+    await onRemoveUpload?.call(remotePath);
+  }
+
   @override
   Stream<String> get opened => const Stream.empty();
   @override
@@ -171,5 +187,33 @@ PaneTurns testTurns(
 Future<void> flush() async {
   for (var i = 0; i < 3; i++) {
     await Future<void>.delayed(Duration.zero);
+  }
+}
+
+class FakeUpload implements Upload {
+  FakeUpload(this.localPath, this.name, this.day);
+  final String localPath, name, day;
+  final controller = StreamController<int>.broadcast();
+  final completer = Completer<String>();
+  bool cancelled = false;
+  @override
+  Stream<int> get progress => controller.stream;
+  @override
+  Future<String> get result => completer.future;
+  void finish(String path) {
+    completer.complete(path);
+    unawaited(controller.close());
+  }
+
+  void fail() {
+    completer.completeError(const LinkFailure('connection lost'));
+    unawaited(controller.close());
+  }
+
+  @override
+  Future<void> cancel() async {
+    cancelled = true;
+    if (!completer.isCompleted) completer.completeError(const UploadCancelled());
+    unawaited(controller.close());
   }
 }

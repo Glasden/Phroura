@@ -65,7 +65,9 @@ class _Unavailable extends ChangeNotifier implements ChatHandle {
   @override
   Future<Uint8List?> image({required int offset, String? toolId, required int index}) async => null;
   @override
-  Future<Sent> send(String text) async => const Sent.not(NotSent.other);
+  Future<Sent> send(String text, {List<String> attachments = const []}) async => const Sent.not(NotSent.other);
+  @override
+  final Attachments attachments = NoAttachments();
   @override
   Future<Sent> interrupt() async => const Sent.not(NotSent.other);
   @override

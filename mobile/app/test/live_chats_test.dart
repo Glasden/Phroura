@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phroura/service/live_chats.dart';
+import 'package:phroura/service/live_attachments.dart';
 import 'package:phroura/state/chat.dart';
 import 'package:phroura_core/phroura_core.dart';
 
@@ -20,6 +21,18 @@ void main() {
     backend.dispose();
   });
 
+  test('editable drafts own live attachments and send attachment-only text as null', () async {
+    final h = chats.open(r'$1');
+    expect(h.attachments, isA<LiveAttachments>());
+    const path = '/home/u/.phroura/uploads/20261114/a.jpg';
+    expect((await h.send('', attachments: [path])).sent, true);
+    expect(backend.sendRequests.single.text, null);
+    expect(backend.sendRequests.single.attachments, [path]);
+    h.attachments.add([const LocalFile(path: '/nonexistent-cache-copy', name: 'a.jpg', size: 3)]);
+    h.close();
+    expect(backend.uploads.single.cancelled, true);
+    await flush();
+  });
   test('reset, append, history prepend, image and close', () async {
     final h = chats.open(r'$1');
     final f = backend.feeds.single;
@@ -126,11 +139,13 @@ void main() {
       ),
     );
     final one = h.openAgent('a_one')!;
+    expect(one.attachments, isA<NoAttachments>());
     expect(backend.feeds.last.path, '/records/main/subagents/agent-a_one.jsonl');
     expect((await one.send('forbidden')).sent, isFalse);
     expect((await one.interrupt()).sent, isFalse);
     expect(backend.sendRequests, isEmpty);
     final two = h.openAgent('a_two')!;
+    expect(two.attachments, isA<NoAttachments>());
     expect(backend.feeds.last.path, '/records/main/subagents/workflows/wf_1/agent-a_two.jsonl');
     expect(h.openAgent('unknown'), isNull);
     expect(h.openAgent('../escape'), isNull);

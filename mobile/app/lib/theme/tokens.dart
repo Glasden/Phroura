@@ -40,6 +40,12 @@ class Tokens extends ThemeExtension<Tokens> {
   /// A chip's fill on the page or on glass.
   Color get chip => color.text.withValues(alpha: dark ? .06 : .045);
 
+  /// Over a picture (an upload's progress, "+n" on a thumbnail): a dark veil
+  /// and light marks in both themes. What is under it is a picture, not the
+  /// page, so the page's scrim and inverse ink do not hold their contrast.
+  Color get veil => Palette.dark.base.withValues(alpha: .55);
+  Color get onVeil => Palette.dark.text;
+
   // Type (§11). Weights are 400, 500 and 600 only; figures that change
   // (timers, counts, line counts) use [figures].
 

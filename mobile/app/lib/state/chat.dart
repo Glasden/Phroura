@@ -1,7 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:phroura_core/phroura_core.dart';
 
+import 'attachments.dart';
 import 'prompt.dart' show Sent;
+
+export 'attachments.dart';
 
 export 'prompt.dart' show NotSent, Sent;
 
@@ -27,9 +30,15 @@ abstract class ChatHandle implements Listenable {
   /// null (protocol §6.17): its bytes, or null when it cannot be had.
   Future<Uint8List?> image({required int offset, String? toolId, required int index});
 
-  /// Sends [text] as the user's next message (protocol §6.20 chat.send):
-  /// sent, or why not, as the waiting-for-you panel reads it.
-  Future<Sent> send(String text);
+  /// The files in the input (ADR-0055): each uploads as soon as it is
+  /// added. Empty and inert for a read-only transcript.
+  Attachments get attachments;
+
+  /// Sends [text] as the user's next message, with the uploaded
+  /// [attachments] (server paths, pasted before the words) (protocol §6.20
+  /// chat.send): sent, or why not, as the waiting-for-you panel reads it.
+  /// The text may be empty when there are attachments.
+  Future<Sent> send(String text, {List<String> attachments = const []});
 
   /// Interrupts the running turn (chat.interrupt).
   Future<Sent> interrupt();

@@ -11,3 +11,5 @@ export 'src/transport.dart';
 export 'src/turns.dart';
 export 'src/rpc.dart' show RpcError;
 export 'src/textsafe.dart';
+
+export 'src/upload.dart';

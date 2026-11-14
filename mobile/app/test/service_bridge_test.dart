@@ -1,6 +1,7 @@
 // Check: /home/ubuntu/sdk/flutter/bin/flutter test test/service_bridge_test.dart
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:flutter_test/flutter_test.dart';
@@ -13,7 +14,56 @@ class _Log implements EventSink {
   void add(String kind, [JsonMap data = const {}]) {}
 }
 
+class _UploadFile implements UploadFile {
+  _UploadFile(this.gate);
+  final Completer<void>? gate;
+  int bytes = 0;
+  bool closed = false;
+  @override
+  Future<void> write(Uint8List data, int offset) async {
+    bytes += data.length;
+    await gate?.future;
+  }
+
+  @override
+  Future<void> close() async {
+    closed = true;
+    if (gate != null && !gate!.isCompleted) gate!.complete();
+  }
+}
+
+class _UploadSftp implements UploadSftp {
+  final entries = <String, UploadEntry>{};
+  final files = <String, _UploadFile>{};
+  final removed = <String>[];
+  bool block = false;
+  @override
+  Future<String> absolute(String path) async => '/home/test';
+  @override
+  Future<UploadEntry?> lstat(String path) async => entries[path];
+  @override
+  Future<void> mkdir(String path) async {
+    entries[path] = UploadEntry.directory;
+  }
+
+  @override
+  Future<UploadFile> createExclusive(String path) async {
+    if (entries.containsKey(path)) throw const UploadConflict();
+    entries[path] = UploadEntry.file;
+    return files[path] = _UploadFile(block ? Completer<void>() : null);
+  }
+
+  @override
+  Future<void> remove(String path) async {
+    removed.add(path);
+    entries.remove(path);
+  }
+}
+
 class _Transport extends ServeTransport {
+  final sftp = _UploadSftp();
+  @override
+  Future<UploadSftp> uploadSftp() async => sftp;
   final output = StreamController<List<int>>();
   final exit = Completer<int?>();
   final calls = <JsonMap>[];
@@ -118,7 +168,106 @@ Future<void> _until(bool Function() test) async {
   }
 }
 
+LocalBackend _local(_Connector connector) => LocalBackend(
+  Link(
+    target: const SshTarget(host: 'fixture.invalid', user: 'fixture', privateKeyPem: 'fixture'),
+    log: _Log(),
+    connector: connector,
+    options: const LinkOptions(
+      heartbeatInterval: Duration(hours: 1),
+      backoffMin: Duration(hours: 1),
+      backoffMax: Duration(hours: 1),
+    ),
+  ),
+);
+
 void main() {
+  test('upload wire pairs progress, result, cancellation and deletion over LocalBackend', () async {
+    final temp = await Directory.systemTemp.createTemp('ph-bridge-upload-');
+    final file = await File('${temp.path}/a').writeAsBytes([1, 2, 3]);
+    final connector = _Connector();
+    final live = _local(connector);
+    try {
+      await _until(() => live.status.value.phase == LinkPhase.online);
+      final upload = live.upload(localPath: file.path, name: 'photo.jpg', day: '20261114');
+      final progress = <int>[];
+      final sub = upload.progress.listen(progress.add);
+      final path = await upload.result;
+      expect(path, '/home/test/.phroura/uploads/20261114/photo.jpg');
+      await _until(() => progress.isNotEmpty);
+      expect(progress.last, 3);
+      await expectLater(
+        live.request('removeUpload', {'path': path, 'hostKey': 'other-server'}),
+        throwsA(isA<LinkFailure>()),
+      );
+      expect(connector.transports.single.sftp.removed, isEmpty);
+      await live.removeUpload(path);
+      expect(connector.transports.single.sftp.removed, [path]);
+      await sub.cancel();
+      final sftp = connector.transports.single.sftp..block = true;
+      final pending = live.upload(localPath: file.path, name: 'pending', day: '20261114');
+      final check = expectLater(pending.result, throwsA(isA<UploadCancelled>()));
+      await _until(() => sftp.files.values.any((f) => !f.closed && f.bytes > 0));
+      await pending.cancel();
+      await check;
+      expect(sftp.removed.last, '/home/test/.phroura/uploads/20261114/pending');
+    } finally {
+      await live.dispose();
+      await temp.delete(recursive: true);
+    }
+  });
+  for (final detach in ['dispose', 'attach', 'new client']) {
+    test('service cancels UI uploads on $detach', () async {
+      final temp = await Directory.systemTemp.createTemp('ph-bridge-detach-');
+      final file = await File('${temp.path}/a').writeAsBytes([1]);
+      final connector = _Connector();
+      final live = _local(connector);
+      try {
+        await _until(() => live.status.value.phase == LinkPhase.online);
+        final sftp = connector.transports.single.sftp..block = true;
+        final upload = live.upload(localPath: file.path, name: 'pending', day: '20261114');
+        final check = expectLater(upload.result, throwsA(isA<UploadCancelled>()));
+        await _until(() => sftp.files.values.any((f) => f.bytes > 0));
+        // Resuming the same UI while the chooser was open keeps its upload.
+        live.sync();
+        await Future<void>.delayed(Duration.zero);
+        expect(sftp.files.values.single.closed, false);
+        switch (detach) {
+          case 'dispose':
+            await live.dispose();
+          case 'attach':
+            await live.bridge.attach(live.link);
+          case 'new client':
+            await live.bridge.receive({'op': 'sync', 'client': 'replacement', 'uploads': [], 'chats': []});
+        }
+        await check;
+        await _until(() => sftp.removed.isNotEmpty);
+        expect(sftp.files.values.single.closed, true);
+      } finally {
+        if (detach != 'dispose') await live.dispose();
+        await temp.delete(recursive: true);
+      }
+    });
+  }
+  test('upload errors survive codec, late events are ignored and disposed backend fails', () async {
+    final sent = <JsonMap>[];
+    final backend = BridgeBackend(send: sent.add);
+    final upload = backend.upload(localPath: '/cache/a', name: 'a', day: '20261114');
+    final check = expectLater(upload.result, throwsA(isA<LinkFailure>()));
+    backend.receive({
+      'type': 'uploadFailed',
+      'upload': sent.single['upload'],
+      'error': bridgeError(const LinkFailure('connection lost')),
+    });
+    await check;
+    backend.receive({'type': 'uploadProgress', 'upload': sent.single['upload'], 'bytes': 9});
+    expect(readBridgeError(bridgeError(const UploadCancelled())), isA<UploadCancelled>());
+    await backend.dispose();
+    await expectLater(
+      backend.upload(localPath: '/cache/a', name: 'a', day: '20261114').result,
+      throwsA(isA<LinkFailure>()),
+    );
+  });
   test('wire request IDs pair out-of-order and ignore duplicate replies', () async {
     final sent = <JsonMap>[];
     final backend = BridgeBackend(send: sent.add);

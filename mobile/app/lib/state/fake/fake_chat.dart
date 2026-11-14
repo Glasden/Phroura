@@ -6,6 +6,7 @@ import 'package:phroura_core/phroura_core.dart';
 
 import '../../theme/palette.g.dart';
 import '../chat.dart';
+import 'fake_attachments.dart';
 
 // The conversations' fixtures. Contents follow the
 // design canvas (D2–D4, F1–F4) in the real shape of chat.rows (protocol
@@ -36,6 +37,7 @@ class FakeChats implements ChatSource {
       r'$5' => FakeChat(const [], error: 'gone'),
       r'$6' => FakeChat(f.results(), delegations: f.settledRound, model: f.opus),
       r'$7' => FakeChat(f.older(), model: f.codex, older: f.olderStill(), olderAfter: olderAfter),
+      'attach' => FakeChat(f.attached(), model: f.opus),
       'f2' => FakeChat(
         f.delegating(),
         agents: f.exportAgents,
@@ -78,8 +80,19 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
 
   bool closed = false;
 
-  /// What the page sent and how often it interrupted.
+  /// What the page sent (and the attachments each carried) and how often
+  /// it interrupted.
   final sent = <String>[];
+  final sentAttachments = <List<String>>[];
+
+  @override
+  final FakeAttachments attachments = FakeAttachments();
+
+  /// What the next send answers.
+  Sent nextSent = const Sent.ok();
+
+  /// Holds sends until completed, for the screenshots of sending.
+  Completer<void>? holdSends;
   int interrupts = 0;
   final agentsOpened = <String>[];
 
@@ -112,9 +125,11 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
       _shots[(offset, toolId, index)] ??= _shot(offset + index);
 
   @override
-  Future<Sent> send(String text) async {
+  Future<Sent> send(String text, {List<String> attachments = const []}) async {
     sent.add(text);
-    return const Sent.ok();
+    sentAttachments.add(attachments);
+    await holdSends?.future;
+    return nextSent;
   }
 
   @override
@@ -183,7 +198,8 @@ class _Fixture {
   DateTime t(int h, int m, [int s = 0]) => DateTime(now.year, now.month, now.day, h, m, s);
   DateTime ago(Duration d) => now.subtract(d);
 
-  ChatRow user(DateTime at, String text) => row('user', at, {'text': text});
+  ChatRow user(DateTime at, String text, {int images = 0}) =>
+      row('user', at, {'text': text, if (images > 0) 'images': images});
   ChatRow text(DateTime at, String text) => row('text', at, {'text': text});
   ChatRow thinking(DateTime at, String text, int ms) => row('thinking', at, {'text': text, 'durationMs': ms});
   ChatRow use(
@@ -316,6 +332,17 @@ class _Fixture {
     result(t(14, 16, 21), 'toolu_wg2', 'web/src/table/Table.tsx:44'),
     text(t(14, 17, 38), '`GET /orders` 现在一次返回全部订单，生产库里有 4.1 万条。两种做法都接得上前端的表格，区别在翻页期间数据有变动时的表现，所以先问一下。'),
     use(t(14, 17, 40), 'toolu_q1', 'AskUserQuestion', '分页用哪种方式？'),
+  ];
+
+  // ADR-0055 §5: messages that carried pictures, with words and without.
+  List<ChatRow> attached() => [
+    user(t(13, 50), '登录页在手机上按钮被键盘挡住了，截了两张图。', images: 2),
+    use(t(13, 50, 20), 'toolu_a1', 'Read', '$web/src/pages/Login.tsx'),
+    result(t(13, 50, 21), 'toolu_a1', _lines(80, (i) => '$i\tline')),
+    text(t(13, 51, 30), '键盘弹起时表单没有跟着上移：外层容器是 `height: 100vh`，改成 `100dvh` 并让按钮区 `position: sticky` 就好。'),
+    user(t(14, 2), '', images: 5),
+    text(t(14, 2, 40), '五张都看过了，iOS 和安卓上按钮都露出来了。'),
+    turnEnd(t(14, 2, 41), 41000),
   ];
 
   // F1: a long reply with a heading, code and a wide table; a later turn

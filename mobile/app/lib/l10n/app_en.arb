@@ -448,6 +448,75 @@
   "@chatAttach": {
     "description": "Screen-reader label of the input's attach button."
   },
+  "chatAttachCamera": "Camera",
+  "@chatAttachCamera": {
+    "description": "The + menu's row that takes a photo (DESIGN-mobile §5.4)."
+  },
+  "chatAttachClose": "Close the attach menu",
+  "@chatAttachClose": {
+    "description": "Screen-reader label of the area around the open + menu."
+  },
+  "chatAttachFailed": "Couldn't add that",
+  "@chatAttachFailed": {
+    "description": "The capsule above the input when a pick came to nothing (§5.4)."
+  },
+  "chatAttachFiles": "Files",
+  "@chatAttachFiles": {
+    "description": "The + menu's row that picks files as they are."
+  },
+  "chatAttachFull": "Up to {max} attachments a message",
+  "@chatAttachFull": {
+    "description": "Under the + menu's rows when the message is full.",
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "chatAttachImage": "Image {name}",
+  "@chatAttachImage": {
+    "description": "Screen-reader label of a picture in the input, and the viewer's.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "chatAttachPartial": "Added only the first {count}",
+  "@chatAttachPartial": {
+    "description": "The capsule above the input when the message could not take them all.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatAttachPhotos": "Photos",
+  "@chatAttachPhotos": {
+    "description": "The + menu's row that picks photos (re-encoded, ADR-0055)."
+  },
+  "chatAttachRemove": "Remove {name}",
+  "@chatAttachRemove": {
+    "description": "Screen-reader label of an attachment's remove button.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "chatAttachUploadFailed": "Upload failed · tap to retry",
+  "@chatAttachUploadFailed": {
+    "description": "A file card's second line when its upload failed."
+  },
+  "chatAttachUploading": "Uploading {percent}%",
+  "@chatAttachUploading": {
+    "description": "Screen-reader state of an attachment still uploading.",
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
   "chatAwaitingDelegation": "Awaiting delegation",
   "@chatAwaitingDelegation": {
     "description": "The capsule above the input while the parent agent waits on a delegation (§5.4)."
@@ -861,6 +930,14 @@
   "chatSend": "Send",
   "@chatSend": {
     "description": "Screen-reader label of the send button."
+  },
+  "chatSending": "Sending",
+  "@chatSending": {
+    "description": "Screen-reader label of the send button while a send is under way."
+  },
+  "chatUserImage": "Image you sent",
+  "@chatUserImage": {
+    "description": "A picture in the user's own message: its label and the viewer's header (§5.2)."
   },
   "chatStepFailed": "Failed",
   "@chatStepFailed": {

@@ -5,6 +5,7 @@ import 'package:phroura_core/phroura_core.dart';
 
 import '../state/chat.dart';
 import 'backend.dart';
+import 'live_attachments.dart';
 
 /// Shared selection rule: desktop sessionPanes, with the chosen agent's
 /// pane retained so that summaries and transcript paths refer to that agent.
@@ -178,11 +179,22 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   }
 
   @override
-  Future<Sent> send(String text) => sentResult(() async {
+  late final Attachments attachments = readOnly ? NoAttachments() : LiveAttachments(backend: backend);
+
+  @override
+  Future<Sent> send(String text, {List<String> attachments = const []}) => sentResult(() async {
     final session = backendSession(backend, sessionId);
     if (closed || readOnly || session == null || agent == null) return const Sent.not(NotSent.noAgent);
     return Sent.send(
-      await backend.chatSend(ChatSendParams(session: session.name, agent: agent!, transcriptPath: path, text: text)),
+      await backend.chatSend(
+        ChatSendParams(
+          session: session.name,
+          agent: agent!,
+          transcriptPath: path,
+          text: text.isEmpty ? null : text,
+          attachments: attachments,
+        ),
+      ),
     );
   }, pastedOnError: true);
 
@@ -229,6 +241,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     final feed = _feed;
     if (feed != null) unawaited(feed.close());
     owner._handles.remove(this);
+    attachments.dispose();
     dispose();
   }
 }

@@ -122,7 +122,11 @@ class GlassTabs extends StatefulWidget {
 class _GlassTabsState extends State<GlassTabs> with TickerProviderStateMixin {
   /// The selection's place, in tabs: 1.5 is halfway between the second and third.
   late final _pos = AnimationController.unbounded(vsync: this, value: widget.initial.toDouble());
-  late final _lift = AnimationController(vsync: this, duration: const Duration(milliseconds: 150), reverseDuration: const Duration(milliseconds: 260));
+  late final _lift = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 150),
+    reverseDuration: const Duration(milliseconds: 260),
+  );
   late final _both = Listenable.merge([_pos, _lift]);
   late int _selected = widget.initial;
   static final _spring = SpringDescription.withDampingRatio(mass: 1, stiffness: 240, ratio: .74);
@@ -139,9 +143,11 @@ class _GlassTabsState extends State<GlassTabs> with TickerProviderStateMixin {
       return;
     }
     _lift.forward();
-    _pos.animateWith(SpringSimulation(_spring, _pos.value, i.toDouble(), velocity ?? _pos.velocity)).whenCompleteOrCancel(() {
-      if (mounted && !_dragging && !_pos.isAnimating) _lift.reverse();
-    });
+    _pos
+        .animateWith(SpringSimulation(_spring, _pos.value, i.toDouble(), velocity ?? _pos.velocity))
+        .whenCompleteOrCancel(() {
+          if (mounted && !_dragging && !_pos.isAnimating) _lift.reverse();
+        });
   }
 
   void _driven() => _go(widget.drive!.value.clamp(0, widget.count - 1), user: false);
@@ -251,7 +257,9 @@ class _GlassTabsState extends State<GlassTabs> with TickerProviderStateMixin {
                       top: h / 2 - lh / 2,
                       width: lw,
                       height: lh,
-                      child: IgnorePointer(child: GlassLens(radius: lh / 2, lift: _lift)),
+                      child: IgnorePointer(
+                        child: GlassLens(radius: lh / 2, lift: _lift),
+                      ),
                     );
                   },
                 ),

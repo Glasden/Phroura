@@ -13,6 +13,7 @@ import '../state/device.dart';
 import '../state/settings.dart';
 import '../state/store.dart';
 import 'backend.dart';
+import 'device_picker.dart';
 import 'live.dart';
 import 'live_chats.dart';
 import 'live_prompts.dart';
@@ -86,6 +87,7 @@ class LiveStore extends ChangeNotifier {
       settings: settings,
       device: device,
       now: now,
+      picker: DevicePicker(),
     );
   }
 

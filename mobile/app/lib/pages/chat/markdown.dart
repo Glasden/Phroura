@@ -312,9 +312,7 @@ class _InlineState extends State<_Inline> {
 /// a host it could not show plainly is not a link (ADR-0023: the address the
 /// dialog shows has to be the one that opens).
 bool openableLink(Uri uri) =>
-    (uri.isScheme('http') || uri.isScheme('https')) &&
-    _plainHost.hasMatch(uri.host) &&
-    uri.userInfo.isEmpty;
+    (uri.isScheme('http') || uri.isScheme('https')) && _plainHost.hasMatch(uri.host) && uri.userInfo.isEmpty;
 
 /// Letters, digits, dots and dashes, or an IPv6 address. Uri percent-encodes
 /// a host outside ASCII, so a lookalike would pass a check for ASCII alone.

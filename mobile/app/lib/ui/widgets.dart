@@ -17,7 +17,9 @@ class Dot extends StatelessWidget {
   Widget build(BuildContext context) {
     final dot = SizedBox.square(
       dimension: size,
-      child: DecoratedBox(decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+      child: DecoratedBox(
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      ),
     );
     return semanticLabel == null ? dot : Semantics(label: semanticLabel, child: dot);
   }
@@ -62,10 +64,7 @@ class _SpinnerState extends State<Spinner> with SingleTickerProviderStateMixin {
     final color = widget.color ?? Tokens.of(context).color.textSecondary;
     return RotationTransition(
       turns: _turn,
-      child: CustomPaint(
-        size: Size.square(widget.size),
-        painter: _Arc(color, widget.stroke),
-      ),
+      child: CustomPaint(size: Size.square(widget.size), painter: _Arc(color, widget.stroke)),
     );
   }
 }
@@ -103,13 +102,17 @@ class AgentMark extends StatelessWidget {
   final Color? color;
 
   @override
-  Widget build(BuildContext context) => PhIconView(switch (agent) {
-    AgentKind.claude => PhIcon.claude,
-    AgentKind.codex => PhIcon.openAI,
-    AgentKind.pi => PhIcon.piAgent,
-    AgentKind.other => PhIcon.bot,
-    null => PhIcon.squareTerminal,
-  }, size: size, color: color);
+  Widget build(BuildContext context) => PhIconView(
+    switch (agent) {
+      AgentKind.claude => PhIcon.claude,
+      AgentKind.codex => PhIcon.openAI,
+      AgentKind.pi => PhIcon.piAgent,
+      AgentKind.other => PhIcon.bot,
+      null => PhIcon.squareTerminal,
+    },
+    size: size,
+    color: color,
+  );
 }
 
 /// A tab page's big title, with an optional line under it (§3.4).
@@ -127,10 +130,7 @@ class LargeTitle extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Semantics(header: true, child: Text(title, style: t.largeTitle)),
-          if (subtitle != null) ...[
-            const SizedBox(height: 6),
-            DefaultTextStyle(style: t.callout, child: subtitle!),
-          ],
+          if (subtitle != null) ...[const SizedBox(height: 6), DefaultTextStyle(style: t.callout, child: subtitle!)],
         ],
       ),
     );

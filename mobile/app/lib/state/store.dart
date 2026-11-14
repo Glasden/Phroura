@@ -19,6 +19,7 @@ class PhoneStore {
     required this.prompts,
     required this.settings,
     required this.device,
+    this.picker = const NoPicker(),
     DateTime Function()? now,
   }) : now = now ?? DateTime.now;
 
@@ -28,6 +29,9 @@ class PhoneStore {
   final PromptSource prompts;
   final AppSettings settings;
   final DeviceSource device;
+
+  /// The system's screens for choosing attachments (ADR-0055 §2).
+  final Picker picker;
 
   /// The clock the interface reads: fixed in the tests, for the screenshots.
   final DateTime Function() now;

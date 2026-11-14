@@ -9,6 +9,7 @@ import 'records.dart';
 import 'rpc.dart';
 import 'turns.dart';
 import 'transport.dart';
+import 'upload.dart';
 
 enum LinkPhase { stopped, connecting, online, retrying, failed }
 
@@ -96,9 +97,54 @@ class Link {
   Completer<void> _halt = Completer<void>();
   Completer<void>? _wake;
   RpcPeer? _rpc;
+  ServeTransport? _transport;
   Timer? _heartbeatTimer;
   Future<void>? _probe;
   int _generation = 0;
+
+  Upload upload({required String localPath, required String name, required String day}) {
+    final transport = _transport, rpc = _rpc;
+    return SftpUpload(
+      localPath: localPath,
+      name: name,
+      day: day,
+      home: status.hello?['home'] as String?,
+      sftp: () {
+        if (status.phase != LinkPhase.online || transport == null || rpc == null || !identical(transport, _transport)) {
+          throw const LinkFailure('connection lost');
+        }
+        return transport.uploadSftp();
+      },
+      disconnected: rpc == null || status.phase != LinkPhase.online
+          ? Future.value(const LinkFailure('connection lost'))
+          : Future.any([rpc.done, _halt.future.then((_) => const LinkFailure('connection lost'))]),
+      log: _log,
+      timeout: options.requestTimeout,
+    );
+  }
+
+  Future<void> removeUpload(String remotePath) async {
+    // Shape validation must not need an SSH request.
+    final home = status.hello?['home'] as String?;
+    if (!RegExp(r'^/(?:[^/]+/)*\.phroura/uploads/[0-9]{8}/[^/]+$').hasMatch(remotePath) ||
+        remotePath.split('/').any((p) => p == '.' || p == '..') ||
+        !validUploadName(remotePath.split('/').last) ||
+        RegExp(r'[\x00-\x1f\x7f-\x9f]').hasMatch(remotePath) ||
+        (home != null && !remotePath.startsWith('${home == '/' ? '' : home}/.phroura/uploads/'))) {
+      throw ArgumentError('invalid upload path');
+    }
+    final transport = _transport;
+    if (status.phase != LinkPhase.online || transport == null) throw const LinkFailure('connection lost');
+    try {
+      await removeUploadedFile(await transport.uploadSftp(), home, remotePath).timeout(options.requestTimeout);
+      _log('upload.remove', {'result': 'done'});
+    } on ArgumentError {
+      rethrow;
+    } catch (_) {
+      _log('upload.remove', {'result': 'failed'});
+      throw const LinkFailure('upload removal failed');
+    }
+  }
 
   void _log(String kind, [JsonMap data = const {}]) {
     try {
@@ -152,6 +198,7 @@ class Link {
           connecting,
           _halt.future.then((_) => throw const LinkFailure('stopped')),
         ]);
+        _transport = transport;
         hostKey = transport.hostKey;
         bool baselineApplied = false;
         final pendingTmux = <TmuxSnapshot>[];
@@ -221,6 +268,7 @@ class Link {
       _heartbeatTimer = null;
       _probe = null;
       if (identical(_rpc, rpc)) {
+        _transport = null;
         _rpc = null;
         _turnSubscription = null;
       }

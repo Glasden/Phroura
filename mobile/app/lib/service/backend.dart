@@ -27,6 +27,9 @@ abstract class Backend {
   /// app is in front, only turn-level changes behind it.
   void setSteps(bool on);
 
+  Upload upload({required String localPath, required String name, required String day});
+  Future<void> removeUpload(String remotePath);
+
   Future<ChatPromptResult> chatPrompt(ChatPromptParams params);
   Future<ChatReadyResult> chatReady(ChatReadyParams params);
   Future<ChatSendResult> chatSend(ChatSendParams params);

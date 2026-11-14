@@ -24,6 +24,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         flutterEngine.plugins.add(phoneService)
         flutterEngine.plugins.add(DevicePlugin())
+        flutterEngine.plugins.add(AttachmentPlugin())
         phoneService.opened(intent)
         // The glass lights its rim from where the sky is (DESIGN-mobile §9.2),
         // so it needs gravity in the screen's axes while the app is in front.

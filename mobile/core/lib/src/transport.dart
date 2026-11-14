@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+
 import 'package:dartssh2/dartssh2.dart';
+
+import 'upload.dart';
 
 class SshTarget {
   const SshTarget({
@@ -63,6 +66,7 @@ abstract class ServeTransport {
   /// How the connection under the stream ended, once it has: `closed`, or the
   /// class name of the error. Null while it is open or when unknown.
   String? get ending => null;
+  Future<UploadSftp> uploadSftp() async => throw UnsupportedError('SFTP unavailable');
   void write(List<int> bytes);
   Future<void> close();
 }
@@ -175,6 +179,9 @@ class _SshTransport extends ServeTransport {
       },
     );
   }
+  Future<UploadSftp>? _sftp;
+  @override
+  Future<UploadSftp> uploadSftp() => _sftp ??= client.sftp().then((s) => _UploadSftp(s));
   String? _ending;
   @override
   String? get ending => _ending;
@@ -196,4 +203,57 @@ class _SshTransport extends ServeTransport {
     socket.destroy();
     await _stderr.cancel();
   }
+}
+
+class _UploadSftp implements UploadSftp {
+  _UploadSftp(this.client);
+  final SftpClient client;
+  @override
+  Future<String> absolute(String path) => client.absolute(path);
+  @override
+  Future<UploadEntry?> lstat(String path) async {
+    try {
+      final attrs = await client.stat(path, followLink: false);
+      return attrs.isFile
+          ? UploadEntry.file
+          : attrs.isDirectory
+          ? UploadEntry.directory
+          : UploadEntry.other;
+    } on SftpStatusError catch (e) {
+      if (e.code == 2) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> mkdir(String path) => client.mkdir(path);
+  @override
+  Future<UploadFile> createExclusive(String path) async {
+    try {
+      return _UploadFile(
+        await client.open(path, mode: SftpFileOpenMode.create | SftpFileOpenMode.exclusive | SftpFileOpenMode.write),
+      );
+    } on SftpStatusError catch (e) {
+      if (e.code == 11 || (e.code == 4 && await lstat(path) != null)) throw const UploadConflict();
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> remove(String path) async {
+    try {
+      await client.remove(path);
+    } on SftpStatusError catch (e) {
+      if (e.code != 2) rethrow;
+    }
+  }
+}
+
+class _UploadFile implements UploadFile {
+  _UploadFile(this.file);
+  final SftpFile file;
+  @override
+  Future<void> write(Uint8List bytes, int offset) => file.writeBytes(bytes, offset: offset);
+  @override
+  Future<void> close() => file.close();
 }
