@@ -475,8 +475,8 @@ func TestClaudeChatCodeModeScripts(t *testing.T) {
 	if sum.hideScripts || chatSegmentLine(tx, sum) != tx.ChatDidOther(1) {
 		t.Fatalf("code alone: %+v", sum)
 	}
-	if _, about := chatDoing(tx, p, chatWorkPart{to: len(p.items)}, sum.hideScripts); about != "Read the config and run the tests" {
-		t.Fatalf("code alone isn't what the agent does: %q", about)
+	if doing, about := chatDoing(tx, p, chatWorkPart{to: len(p.items)}, sum.hideScripts); doing != "Read the config and run the tests" || about != "" {
+		t.Fatalf("code alone isn't what the agent does: %q · %q", doing, about)
 	}
 	p.Append([]proto.ChatRow{
 		{Kind: proto.ChatKindToolUse, Tool: "Read", ToolID: "repl_1", Nested: true, Summary: "/home/u/proj/conf.txt"},
@@ -504,6 +504,40 @@ func TestClaudeChatCodeModeScripts(t *testing.T) {
 	sum = p.segmentSum(0, len(p.items))
 	if sum.failed != 2 || chatSegmentLine(tx, sum) != tx.ChatDidRead(1)+" · "+tx.ChatDidRun(1)+" · "+tx.ChatDidOther(3) {
 		t.Fatalf("failures: %+v %q", sum, chatSegmentLine(tx, sum))
+	}
+}
+
+// TestClaudeChatCodeModeDoing: while code runs, the Poll waiting for it is the last
+// call, and the calls the code makes come only after it returns: the line says what
+// the code is for, not that the agent uses Poll.
+func TestClaudeChatCodeModeDoing(t *testing.T) {
+	tx := locales.In("en")
+	p := chatPaneOf(
+		proto.ChatRow{Kind: proto.ChatKindToolUse, Tool: "REPL", ToolID: "code1", Script: true, Title: "Read the config"},
+		proto.ChatRow{Kind: proto.ChatKindToolResult, ToolID: "code1", Text: "(dispatched #1)"},
+		proto.ChatRow{Kind: proto.ChatKindToolUse, Tool: "Poll", ToolID: "poll1", Script: true},
+		proto.ChatRow{Kind: proto.ChatKindToolResult, ToolID: "poll1", Text: "<system>…</system>"},
+		proto.ChatRow{Kind: proto.ChatKindToolUse, Tool: "Read", ToolID: "repl_1", Nested: true, Summary: "/home/u/proj/conf.txt"},
+		proto.ChatRow{Kind: proto.ChatKindToolResult, ToolID: "repl_1", Text: "retries = 3\n"},
+		proto.ChatRow{Kind: proto.ChatKindToolUse, Tool: "REPL", ToolID: "code2", Script: true, Title: "Run the tests"},
+		proto.ChatRow{Kind: proto.ChatKindToolResult, ToolID: "code2", Text: "(dispatched #2)"},
+		proto.ChatRow{Kind: proto.ChatKindToolUse, Tool: "Poll", ToolID: "poll2", Script: true},
+	)
+	sum := p.segmentSum(0, len(p.items))
+	if doing, about := chatDoing(tx, p, chatWorkPart{to: len(p.items)}, sum.hideScripts); doing != "Run the tests" || about != "" {
+		t.Fatalf("waiting for code: %q · %q", doing, about)
+	}
+	// A Poll waiting with no code that says what it is for stands for nothing.
+	q := chatPaneOf(
+		proto.ChatRow{Kind: proto.ChatKindToolUse, Tool: "Bash", ToolID: "b", Summary: "go vet ./..."},
+		proto.ChatRow{Kind: proto.ChatKindToolResult, ToolID: "b", Text: ""},
+		proto.ChatRow{Kind: proto.ChatKindToolUse, Tool: "REPL", ToolID: "code", Script: true},
+		proto.ChatRow{Kind: proto.ChatKindToolResult, ToolID: "code", Text: "(dispatched #3)"},
+		proto.ChatRow{Kind: proto.ChatKindToolUse, Tool: "Poll", ToolID: "poll", Script: true},
+	)
+	sum = q.segmentSum(0, len(q.items))
+	if doing, _ := chatDoing(tx, q, chatWorkPart{to: len(q.items)}, sum.hideScripts); doing == tx.ChatDoingTool("Poll") {
+		t.Fatalf("waiting says Poll: %q", doing)
 	}
 }
 

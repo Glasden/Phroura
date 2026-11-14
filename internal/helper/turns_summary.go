@@ -142,6 +142,9 @@ func turnsSummarize(rows []proto.ChatRow, partial, idle bool) []proto.Turn {
 		}
 
 		files := map[string]bool{}
+		// Claude's Code Mode Poll waits for the code before it, and the calls the
+		// code made come only after it returns: the step is that code's own words.
+		var code *proto.TurnStep
 		for k := 0; k < len(items); {
 			// view.segmentSum hides a completed script only when this same
 			// segment contains the command/nested calls it made.
@@ -158,9 +161,16 @@ func turnsSummarize(rows []proto.ChatRow, partial, idle bool) []proto.Turn {
 				if it.Kind != proto.ChatKindToolUse {
 					continue
 				}
+				step := &proto.TurnStep{Tool: it.Tool, Summary: it.Summary, Title: it.Title, At: it.At}
+				switch {
+				case it.Script && it.Tool == "REPL" && it.Title != "":
+					code = step
+				case it.Script && it.Tool == "Poll" && code != nil:
+					step = &proto.TurnStep{Tool: code.Tool, Summary: code.Summary, Title: code.Title, At: it.At}
+				}
 				if !(hide && it.completedScript()) {
 					t.Steps++
-					t.Step = &proto.TurnStep{Tool: it.Tool, Summary: it.Summary, Title: it.Title, At: it.At}
+					t.Step = step
 				}
 				switch it.Tool {
 				case "Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch":

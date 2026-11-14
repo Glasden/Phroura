@@ -180,6 +180,37 @@ func TestTurnsCodeModeFixture(t *testing.T) {
 	}
 }
 
+// TestTurnsCodeModeStep: while code runs, the Poll waiting for it is the last call;
+// the step is what the code said it does.
+func TestTurnsCodeModeStep(t *testing.T) {
+	rows := []proto.ChatRow{
+		{Kind: "user", Text: "go"},
+		{Kind: "toolUse", ToolID: "c1", Tool: "REPL", Script: true, Title: "Read the config"},
+		{Kind: "toolResult", ToolID: "c1", Text: "(dispatched #1)"},
+		{Kind: "toolUse", ToolID: "p1", Tool: "Poll", Script: true},
+		{Kind: "toolResult", ToolID: "p1", Text: "<system>…</system>"},
+		{Kind: "toolUse", ToolID: "r1", Tool: "Read", Nested: true, Summary: "/p/conf.txt"},
+		{Kind: "toolResult", ToolID: "r1", Text: "x"},
+		{Kind: "toolUse", ToolID: "c2", Tool: "REPL", Script: true, Title: "Run the tests"},
+		{Kind: "toolResult", ToolID: "c2", Text: "(dispatched #2)"},
+		{Kind: "toolUse", ToolID: "p2", Tool: "Poll", Script: true, At: "2026-11-14T06:12:40Z"},
+	}
+	got := turnsSummarize(rows, false, false)[0]
+	if want := (proto.TurnStep{Tool: "REPL", Title: "Run the tests", At: "2026-11-14T06:12:40Z"}); got.Step == nil || *got.Step != want || got.Steps != 2 {
+		t.Fatalf("steps=%d step=%+v", got.Steps, got.Step)
+	}
+	// Once the calls the code made are in, the step is the last of them.
+	rows = append(rows, proto.ChatRow{Kind: "toolResult", ToolID: "p2", Text: "<system>…</system>"},
+		proto.ChatRow{Kind: "toolUse", ToolID: "b", Tool: "Bash", Nested: true, Summary: "go test ./..."})
+	if got := turnsSummarize(rows, false, false)[0]; got.Step == nil || got.Step.Tool != "Bash" || got.Steps != 2 {
+		t.Fatalf("after: steps=%d step=%+v", got.Steps, got.Step)
+	}
+	// A Poll with no code that says what it is for stays itself.
+	if got := turnsSummarize([]proto.ChatRow{{Kind: "user"}, {Kind: "toolUse", Tool: "Poll", Script: true}}, false, false)[0]; got.Step == nil || got.Step.Tool != "Poll" {
+		t.Fatalf("bare poll: %+v", got.Step)
+	}
+}
+
 func TestTurnsWrapperSegments(t *testing.T) {
 	for _, tc := range []struct {
 		name, tool, result  string

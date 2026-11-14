@@ -527,10 +527,22 @@ func chatDid(tx locales.Messages, n chatSegmentCount) string {
 }
 
 // chatDoing is what the line of the segment the agent is in says: what its last
-// thought or call does, and what about.
+// thought or call does, and what about. Claude's Code Mode code says in its own words
+// what it does, as Claude Code shows it while the code runs; the Poll that waits
+// for it says nothing, and the calls the code made come after it returns.
 func chatDoing(tx locales.Messages, p *ChatPane, part chatWorkPart, hideScripts bool) (doing, about string) {
+	polling := false
 	for k := part.to - 1; k >= part.from; k-- {
 		it := &p.items[k]
+		if it.Kind == proto.ChatKindToolUse && it.Script {
+			switch {
+			case it.Tool == "Poll":
+				polling = polling || it.Result == nil
+				continue
+			case it.Tool == "REPL" && it.Title != "" && (polling || !(hideScripts && it.completedScript())):
+				return it.Title, ""
+			}
+		}
 		if hideScripts && it.completedScript() {
 			continue
 		}

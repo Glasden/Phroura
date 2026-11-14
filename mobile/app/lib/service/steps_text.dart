@@ -7,7 +7,14 @@ import '../state/sessions.dart';
 
 /// The existing chat verbs have no progressive prefix in either locale.
 /// [cwd] is optional because TurnStep itself does not carry a directory.
+/// Claude's Code Mode code says in its own words what it does (protocol
+/// §6.22 step): that is the whole step, as Claude Code shows it.
 StepView stepView(TurnStep step, L10n l, {String? cwd}) {
+  final title = step.title;
+  if (step.tool == 'REPL' && title != null && title.isNotEmpty) {
+    final line = TextSafe.line(title, 0);
+    return StepView(line, null, line);
+  }
   final kind = toolKind(step.tool);
   final verb = switch (kind) {
     ToolKind.read => l.chatVerbRead,

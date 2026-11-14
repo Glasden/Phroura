@@ -336,5 +336,8 @@ void main() {
     expect((view.verb, view.object, view.brief), ('编辑', 'a.dart', '编辑'));
     expect(stepView(const TurnStep(tool: 'Read', summary: '/root/other.txt'), l).object, '~/other.txt');
     expect(stepView(const TurnStep(tool: 'exec_command', summary: 'go test ./...'), l).verb, l.chatVerbRun);
+    final code = stepView(const TurnStep(tool: 'REPL', title: 'Run the tests'), l);
+    expect((code.verb, code.object, code.brief), ('Run the tests', null, 'Run the tests'));
+    expect(stepView(const TurnStep(tool: 'REPL'), l).verb, '');
   });
 }

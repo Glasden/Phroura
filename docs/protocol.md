@@ -2313,7 +2313,7 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
   - `reply`：回合里最后一条 `text` 行的文字，原样（Markdown），最多 600 个 rune，在 rune 边界截断；还没有正文时省略。
   - `steps`：回合里 `toolUse` 行的个数。同一段里有带 `command` 或 `nested` 的行时，结果不是错误的、带 `script` 的外层调用不算，同 Chat 的省略规则。
   - `files`、`added`、`removed`：回合改过的文件，同 Chat 的变更卡片（ADR-0039）：`tool` 是 `Write`、`Edit`、`MultiEdit`、`NotebookEdit`、`apply_patch` 之一、不带 `script`、`summary` 不空、配对的结果存在且不是错误的调用，按 `summary` 去重数文件；增删是这些结果的 `added`、`removed` 之和，结果不带行数的只算文件。没改文件时三个都省略。
-  - `step`：进行中的回合里最后一次算进 `steps` 的工具调用。`tool`、`summary`、`title` 取自那条 `toolUse`（后两个没有时省略），`at` 是它的时间。回合结束后省略。
+  - `step`：进行中的回合里最后一次算进 `steps` 的工具调用。`tool`、`summary`、`title` 取自那条 `toolUse`（后两个没有时省略），`at` 是它的时间。Claude Code Mode 的 `Poll` 在等前面的代码，代码里的调用要等它返回才进记录：它是这次调用、而回合里它前面有带 `title` 的 `REPL` 时，`tool`、`summary`、`title` 改取最近的那个 `REPL`，`at` 仍是 `Poll` 的。回合结束后省略。
 - **两档**：`steps` 为 `false` 时，进行中的回合只带 `origin`、`startedAt`、`prompt`、`images`、`partial`，事件只在回合开始、结束这类变化时发，所以后台的客户端不会每一步都被叫醒；结束了的回合照常带全部字段，客户端从这里拿通知的正文。为 `true` 时进行中的回合也带全部字段，有变化就发。再次订阅替换原来的订阅（可以只是换档），结果是此刻的全部，之后的事件从这份算起。
 - **什么时候算**：跟着 `tmux.subscribe` 的轮询，每一轮对每份记录看一次身份（同 `chat.rows` 的 `file`）和大小，变了才读新增的完整行（只处理以 `\n` 结尾的）；快照里 agent 的 `state` 变了也要重新判断 `end`。记录被换掉、变短时重新读。窗格不在了、agent 退了、记录不再满足检查、或者窗格换了一份记录时，它进 `gone`；换了记录的，新记录的摘要可以出现在同一个事件的 `panes` 里。
 - **读多少**：第一次从末尾往回读，读到第 5 个回合的开头、或者读满 4 MiB 为止。读满了还没找到任何回合的开头，就给一个 `partial` 的回合。之后只读新增的部分，超过 5 个回合时丢掉旧的。按记录的路径和身份缓存，同一份记录只算一次。
