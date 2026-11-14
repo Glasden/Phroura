@@ -122,17 +122,33 @@ func TestSpawnBatchAndWaitResult(t *testing.T) {
 	}
 }
 func TestPresetsCLI(t *testing.T) {
-	terminal := newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
-		if req.Method != proto.MethodAgentPresets {
-			t.Errorf("method %s", req.Method)
-		}
-		return proto.AgentPresetsResult{Presets: []proto.AgentPreset{{Kind: "codex", Name: "exec", Mode: "exec", Level: "confirm", Description: "a task"}}}, nil
-	}})
-	code, out, stderr := runCLI(t, terminal.env(), "presets")
-	if code != 0 || out != "codex exec exec confirm a task\n" || stderr != "" {
-		t.Fatal(code, out, stderr)
+	env := func(presets []proto.AgentPreset) Env {
+		return newFakeTerminal(t, fakeOpts{handle: func(_ context.Context, req *proto.Request, _ *proto.Conn) (any, error) {
+			if req.Method != proto.MethodAgentPresets {
+				t.Errorf("method %s", req.Method)
+			}
+			return proto.AgentPresetsResult{Presets: presets}, nil
+		}}).env()
 	}
-	code, out, stderr = runCLI(t, terminal.env(), "presets", "--json")
+	// Each level that occurs is explained once, after the presets (§7.7).
+	const auto = "auto: starts at once, without a card: do not ask the user to approve it. A card still comes up for a cwd outside this session's repository, or a send to a session the user just typed in; the command then says it is waiting for the user.\n"
+	const confirm = "confirm: the user approves a card in the terminal before it starts; the command waits for that.\n"
+	one := []proto.AgentPreset{{Kind: "codex", Name: "exec", Mode: "exec", Level: "confirm", Description: "a task"}}
+	for _, tt := range []struct {
+		presets []proto.AgentPreset
+		want    string
+	}{
+		{[]proto.AgentPreset{}, ""},
+		{one, "codex exec exec confirm a task\n" + confirm},
+		{[]proto.AgentPreset{{Kind: "codex", Name: "audit", Mode: "tui", Level: "auto", Description: "review"}, {Kind: "codex", Name: "impl", Mode: "tui", Level: "auto", Description: "build"}}, "codex audit tui auto review\ncodex impl tui auto build\n" + auto},
+		{[]proto.AgentPreset{{Kind: "codex", Name: "exec", Mode: "exec", Level: "confirm"}, {Kind: "claude", Name: "tags", Mode: "tui", Level: "auto"}}, "codex exec exec confirm \nclaude tags tui auto \n" + auto + confirm},
+	} {
+		code, out, stderr := runCLI(t, env(tt.presets), "presets")
+		if code != 0 || out != tt.want || stderr != "" {
+			t.Fatal(code, out, stderr)
+		}
+	}
+	code, out, stderr := runCLI(t, env(one), "presets", "--json")
 	if code != 0 || !strings.Contains(out, `"presets"`) || strings.Contains(out, `"command"`) || stderr != "" {
 		t.Fatal(code, out, stderr)
 	}

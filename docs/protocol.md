@@ -789,7 +789,7 @@ agent 识别规则（实现可扩展，至少包含）：
 
 #### `agent.presets`
 
-列出本机设置里、这个调用方看得到的启动预设（§5.3），不含命令。`level` 是生效的级别：预设没设时是方法的级别。预设按（`kind`、`name`）区分，同 key 的用户预设覆盖内置的。`description` 是用户写给 agent 看的调用说明，单行，最多 200 字。总开关关闭时返回 `policy_denied`（`data.cause` 为 `off`）。
+列出本机设置里、这个调用方看得到的启动预设（§5.3），不含命令。`level` 是生效的级别：预设没设时是方法的级别；按 `cwd` 在父会话的仓库内算，§5.3 的两条抬升（仓库外的 `cwd`、续接的下限）不在里面。预设按（`kind`、`name`）区分，同 key 的用户预设覆盖内置的。`description` 是用户写给 agent 看的调用说明，单行，最多 200 字。总开关关闭时返回 `policy_denied`（`data.cause` 为 `off`）。
 
 ```jsonc
 // params
@@ -2660,6 +2660,9 @@ Codex 的三个目标，`hooks.json` 已是最新但还没在 Codex 里批准。
 - `--batch <文件|->`：JSON 数组，每项字段同 `agent.spawn` 的 `children`，另外可以用 `promptFile` 代替 `prompt`（相对路径按工作目录解析）。一张卡片，一次批准。每行打印一个子 agent，某一条启动失败时这一行是 `failed <name> <reason>`，退出码 1。不支持 `--join`，之后各起一个 `join`。
 - 遇到 `busy`：CLI 对 `data.requestId` 调一次 `request.wait`（上限是 `--wait`）再重试一次；还是 `busy` 就报错，stderr 写明 `use --batch or retry; do not fall back to running the agent directly`。
 - 用户没在 `--wait` 内处理：和别的命令一样是待处理结果（§7.2），退出码 5。之后 `phroura wait rq_7` 打印和 `spawn` 相同的行，再 `join`。`spawn --join` 的 stdout 只留给回复，这一行改走 stderr。所以退出码 5 有两种前缀：`pending rq_7`（用户还没批准，下一步 `wait`）和 `running sp_1a2b`（已经在跑，下一步 `join`）。
+- `presets` 每行一个预设：`<kind> <name> <mode> <level> <description>`。之后给出现过的级别各加一行说明，没有预设时什么都不打印。agent 多半把 `delegate` 放在后台跑，结束回合前看不到"在等用户批准"那一行，要不要请用户批准只能从这里知道：
+  - `auto: starts at once, without a card: do not ask the user to approve it. A card still comes up for a cwd outside this session's repository, or a send to a session the user just typed in; the command then says it is waiting for the user.`
+  - `confirm: the user approves a card in the terminal before it starts; the command waits for that.`
 
 `join` 只读 `~/.phroura/spawn/<id>/`（§6.12），不连 socket，终端离线、重连期间都能用。命令被杀不影响子 agent，再运行一次就行。
 

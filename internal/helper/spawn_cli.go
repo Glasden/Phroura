@@ -265,6 +265,14 @@ func (c *cli) printSpawnResult(result proto.AgentSpawnResult, raw json.RawMessag
 	}
 	return code
 }
+
+// presetLevelLegends says, after the presets, what each level that occurred
+// means for the user (protocol §5.3, §7.7).
+var presetLevelLegends = []struct{ level, text string }{
+	{"auto", "starts at once, without a card: do not ask the user to approve it. A card still comes up for a cwd outside this session's repository, or a send to a session the user just typed in; the command then says it is waiting for the user."},
+	{"confirm", "the user approves a card in the terminal before it starts; the command waits for that."},
+}
+
 func (c *cli) presets(args []string) int {
 	f, err := parseArgs(args, flagSpec{"json": false})
 	if err != nil {
@@ -293,8 +301,17 @@ func (c *cli) presets(args []string) int {
 	if f.bools["json"] {
 		c.printRaw(raw)
 	} else {
+		levels := map[string]bool{}
 		for _, p := range r.Presets {
 			fmt.Fprintf(c.stdout, "%s %s %s %s %s\n", p.Kind, p.Name, p.Mode, p.Level, p.Description)
+			levels[p.Level] = true
+		}
+		// A delegate usually runs in the background: its caller ends the turn
+		// before the line about a pending card, and guesses (§7.7).
+		for _, legend := range presetLevelLegends {
+			if levels[legend.level] {
+				fmt.Fprintf(c.stdout, "%s: %s\n", legend.level, legend.text)
+			}
 		}
 	}
 	return 0
