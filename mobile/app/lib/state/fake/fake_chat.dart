@@ -7,7 +7,7 @@ import 'package:phroura_core/phroura_core.dart';
 import '../../theme/palette.g.dart';
 import '../chat.dart';
 
-// Track B owns this file: the conversations' fixtures. Contents follow the
+// The conversations' fixtures. Contents follow the
 // design canvas (D2–D4, F1–F4) in the real shape of chat.rows (protocol
 // §6.13), so the screenshots can be held against it.
 

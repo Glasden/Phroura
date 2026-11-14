@@ -6,7 +6,7 @@ import '../sessions.dart';
 import 'fake_prompts.dart';
 import 'scenario.dart';
 
-// Track A owns this file: the lists' fixtures. Contents follow the design
+// The lists' fixtures. Contents follow the design
 // canvas's rows D, E and I (D1, D5, D6, E1, E2, I9), so the screenshots can be
 // held against it.
 

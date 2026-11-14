@@ -3,8 +3,6 @@ import 'package:flutter/foundation.dart';
 import 'models.dart';
 import 'prompt.dart';
 
-// Track A (messages, activity, projects) owns this file and may reshape it.
-
 /// What a session shows in the lists (DESIGN-mobile §3.2, DESIGN §9.2).
 enum SessionState {
   /// No agent in the session's pane.

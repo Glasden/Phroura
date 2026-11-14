@@ -2,7 +2,7 @@
   "@@locale": "en",
   "activityTitle": "Activity",
   "@activityTitle": {
-    "description": "Title of the Activity tab page (DESIGN-mobile §7). Track A adds activity* keys after this one."
+    "description": "Title of the Activity tab page (DESIGN-mobile §7)."
   },
   "activityAnswer": "Answer",
   "@activityAnswer": {
@@ -115,7 +115,7 @@
   },
   "answerLater": "Later",
   "@answerLater": {
-    "description": "Folds the waiting-for-you panel into a capsule (DESIGN-mobile §6.1). Track C adds answer* keys after this one."
+    "description": "Folds the waiting-for-you panel into a capsule (DESIGN-mobile §6.1)."
   },
   "answerAnsweredBubble": "Answered · {question}",
   "@answerAnsweredBubble": {
@@ -418,7 +418,7 @@
   },
   "chatToggleChat": "Chat",
   "@chatToggleChat": {
-    "description": "The conversation side of the chat page's switch (DESIGN-mobile §5.1). Track B adds chat* keys after this one."
+    "description": "The conversation side of the chat page's switch (DESIGN-mobile §5.1)."
   },
   "chatAgentDone": "Ended",
   "@chatAgentDone": {
@@ -1172,7 +1172,7 @@
   },
   "messagesTitle": "Messages",
   "@messagesTitle": {
-    "description": "Title of the Messages tab page (DESIGN-mobile §3). Track A adds messages* keys after this one."
+    "description": "Title of the Messages tab page (DESIGN-mobile §3)."
   },
   "messagesAllOptions": "{count} options",
   "@messagesAllOptions": {
@@ -1534,7 +1534,7 @@
   },
   "projectsTitle": "Projects",
   "@projectsTitle": {
-    "description": "Title of the Projects tab page (DESIGN-mobile §8). Track A adds projects* keys after this one."
+    "description": "Title of the Projects tab page (DESIGN-mobile §8)."
   },
   "projectsChangedFiles": "{count, plural, =1{changed 1 file} other{changed {count} files}}",
   "@projectsChangedFiles": {

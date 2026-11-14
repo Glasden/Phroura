@@ -2,8 +2,6 @@ import 'package:flutter/foundation.dart';
 
 import '../connection.dart';
 
-// Track A owns this file.
-
 /// The fingerprint the fixtures' server shows on the first run.
 const fakeHostKey = 'SHA256:Xq3mVb8LkT2nPw0sRj7YcE5uHd9GfA1oZi4KxN6tQe8';
 

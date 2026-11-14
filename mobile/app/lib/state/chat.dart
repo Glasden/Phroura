@@ -5,8 +5,6 @@ import 'prompt.dart' show Sent;
 
 export 'prompt.dart' show NotSent, Sent;
 
-// Track B (the chat page, DESIGN-mobile §5) owns this file and may reshape it.
-
 /// A session's conversation, opened while its page is.
 abstract class ChatHandle implements Listenable {
   /// The rows so far, in order (protocol §6.13), accumulated by

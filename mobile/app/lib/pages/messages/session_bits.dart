@@ -12,7 +12,7 @@ import '../../ui/widgets.dart';
 
 // What the three tab pages share about a session: how it is drawn (avatar,
 // status marks, a step with its object), how its times read, and the small
-// controls of their solid cards. Track A's; candidates for lib/ui.
+// controls of their solid cards. Candidates for lib/ui.
 
 // --- Untrusted text (DESIGN §3.2 rule 7) -----------------------------------
 

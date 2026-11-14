@@ -1,7 +1,5 @@
 import 'package:flutter/foundation.dart';
 
-// Track A (messages, activity, projects) owns this file and may reshape it.
-
 /// Where the phone's one connection is (ADR-0047 §2, DESIGN-mobile §3.5,
 /// §10.3).
 enum LinkState {

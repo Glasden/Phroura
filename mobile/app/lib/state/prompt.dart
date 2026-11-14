@@ -2,8 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:phroura_core/phroura_core.dart'
     show ChatActionResult, ChatColor, ChatPromptResult, ChatSendResult, ChatSpan;
 
-// Track C (waiting for you, DESIGN-mobile §6) owns this file and may reshape
-// it. The Messages page's card (§3.3) reads PromptView too.
+// The Messages page's card (§3.3) reads PromptView too.
 //
 // The live PromptSource sits on phroura_core: chat.prompt with content for
 // the screen (protocol §6.14), chat.keys to answer (§6.21), chat.send for

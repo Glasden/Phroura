@@ -7,7 +7,7 @@ import 'package:phroura/state/store.dart';
 import 'package:phroura/theme/tokens.dart';
 import 'package:phroura/ui/back_button.dart';
 
-/// Stands in for the chat page (track B) around the panel, the way the
+/// Stands in for the chat page around the panel, the way the
 /// comment at the top of prompt_panel.dart asks it to place it: a
 /// conversation under the glass, the panel risen from the bottom, "later"
 /// folding it into a capsule over the input.

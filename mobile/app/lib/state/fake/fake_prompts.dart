@@ -5,7 +5,7 @@ import 'package:phroura_core/phroura_core.dart'
 import '../prompt.dart';
 import '../sessions.dart';
 
-// Track C owns this file: the prompts' fixtures, and a source that answers
+// The prompts' fixtures, and a source that answers
 // them after a delay, or fails the way the protocol says, as scripted.
 
 /// What the next chat.keys does in [FakePrompts], instead of its default.

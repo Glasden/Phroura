@@ -17,7 +17,7 @@ import 'term_block.dart';
 
 export 'parts.dart' show PromptAnsweredBubble, PromptGoneChip;
 
-// DESIGN-mobile §6 (canvas D4, H3, I1–I8). The chat page (track B) places
+// DESIGN-mobile §6 (canvas D4, H3, I1–I8). The chat page places
 // these:
 //
 // - Follow StoreScope.of(context).prompts.watch(sessionId). While it holds a

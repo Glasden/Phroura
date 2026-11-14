@@ -8,7 +8,7 @@ import 'chat_view.dart';
 import 'format.dart';
 
 // DESIGN-mobile §5 (canvas D2, D3, F row). The waiting-for-you panel and its
-// folded capsule are track C's (lib/pages/prompt/prompt_panel.dart); this
+// folded capsule are lib/pages/prompt/prompt_panel.dart's; this
 // page places them (§5.4, §6.1). How a confirmed link opens comes from a
 // ChatHooks above the page; the two settings of §5 from AppSettings.
 
