@@ -1,15 +1,26 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:dartssh2/dartssh2.dart';
+
 import 'transport.dart';
 
-/// Asks the server for its host key and hangs up before authenticating, so the
-/// user can compare the fingerprint before any key of theirs is offered.
-/// The result is written as `ssh-keygen -lf` writes it: `SHA256:<base64>`.
-Future<String> probeHostKey(String host, int port, {Duration timeout = const Duration(seconds: 15)}) async {
+/// Public host key metadata; the algorithm is its SSH name (ssh-ed25519, etc.).
+class HostKeyInfo {
+  const HostKeyInfo({required this.fingerprint, required this.algorithm});
+  final String fingerprint, algorithm;
+}
+
+/// Compatibility wrapper for callers needing only the SHA256 fingerprint.
+Future<String> probeHostKey(String host, int port, {Duration timeout = const Duration(seconds: 15)}) async =>
+    (await probeHostKeyInfo(host, port, timeout: timeout)).fingerprint;
+
+/// Hangs up before authentication after reading the fingerprint and algorithm,
+/// so no phone identity is offered before the user has checked the host.
+Future<HostKeyInfo> probeHostKeyInfo(String host, int port, {Duration timeout = const Duration(seconds: 15)}) async {
   SSHSocket? socket;
   SSHClient? client;
-  String? fingerprint;
+  HostKeyInfo? found;
   try {
     socket = await SSHSocket.connect(host, port, timeout: timeout);
     client = SSHClient(
@@ -17,8 +28,8 @@ Future<String> probeHostKey(String host, int port, {Duration timeout = const Dur
       username: 'probe',
       keepAliveInterval: null,
       handshakeTimeout: timeout,
-      onVerifyHostKey: (_, bytes) {
-        fingerprint = utf8.decode(bytes);
+      onVerifyHostKey: (algorithm, bytes) {
+        found = HostKeyInfo(fingerprint: utf8.decode(bytes), algorithm: algorithm);
         return false;
       },
     );
@@ -30,7 +41,6 @@ Future<String> probeHostKey(String host, int port, {Duration timeout = const Dur
     if (client != null) unawaited(client.close().catchError((Object _) {}));
     socket?.destroy();
   }
-  final found = fingerprint;
   if (found == null) throw const LinkFailure('network unreachable');
-  return found;
+  return found!;
 }

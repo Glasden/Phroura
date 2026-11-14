@@ -1,0 +1,406 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:phroura_core/phroura_core.dart';
+
+import 'backend.dart';
+
+/// The same wire format is used in-process and over the foreground-task port.
+/// Only known error fields cross it; exception text (and SSH keys) never does.
+JsonMap bridgeError(Object error) => switch (error) {
+  RpcError e => {'kind': 'rpc', 'code': e.code, 'reason': e.reason},
+  LinkFailure e => {'kind': 'link', 'reason': e.reason, 'permanent': e.permanent},
+  UnsupportedError _ => {'kind': 'unsupported'},
+  _ => {'kind': 'link', 'reason': 'service unavailable'},
+};
+Object readBridgeError(Object? value) {
+  final j = jsonMap(value);
+  return switch (j['kind']) {
+    'rpc' => RpcError(j['code'] as int, j['reason'] as String?),
+    'unsupported' => UnsupportedError('not available in core'),
+    _ => LinkFailure(j['reason'] as String? ?? 'service unavailable', permanent: j['permanent'] == true),
+  };
+}
+
+class _Pending {
+  final result = Completer<JsonMap>();
+  Timer? timer;
+}
+
+/// Interface-isolate half of the bridge. Pairing and Chat dispatch live here,
+/// shared by ServiceBackend and LocalBackend.
+class BridgeBackend implements Backend {
+  BridgeBackend({required this.send, this.timeout = const Duration(seconds: 20)});
+  final void Function(JsonMap) send;
+  final Duration timeout;
+  final _status = ValueNotifier(const LinkStatus(phase: LinkPhase.stopped));
+  final _snapshot = ValueNotifier<TmuxSnapshot?>(null);
+  final _turns = ValueNotifier<Map<String, PaneTurns>>(const {});
+  final _pending = <String, _Pending>{};
+  final _chats = <String, BridgeChat>{};
+  final _client = List.generate(4, (_) => Random.secure().nextInt(1 << 32).toRadixString(16)).join('_');
+  final _unopened = <String>[];
+  late final StreamController<String> _opened = StreamController<String>.broadcast(
+    onListen: () {
+      scheduleMicrotask(() {
+        if (_disposed || !_opened.hasListener) return;
+        for (final session in _unopened) {
+          _opened.add(session);
+        }
+        _unopened.clear();
+      });
+    },
+  );
+  int _next = 0;
+  bool _disposed = false, steps = false;
+  @override
+  ValueListenable<LinkStatus> get status => _status;
+  @override
+  ValueListenable<TmuxSnapshot?> get snapshot => _snapshot;
+  @override
+  ValueListenable<Map<String, PaneTurns>> get turns => _turns;
+  @override
+  Stream<String> get opened => _opened.stream;
+
+  void receive(Object data) {
+    if (_disposed || data is! Map) return;
+    final j = jsonMap(data);
+    switch (j['type']) {
+      case 'result':
+        final pending = _pending.remove(j['id']);
+        if (pending == null) return; // Late/duplicate replies cannot match another request.
+        pending.timer?.cancel();
+        if (j['error'] != null) {
+          pending.result.completeError(readBridgeError(j['error']));
+        } else {
+          pending.result.complete(optionalMap(j['result']) ?? {});
+        }
+      case 'state' || 'status':
+        _status.value = LinkStatus.fromJson(jsonMap(j['status']));
+        if (_status.value.phase != LinkPhase.online) failPending(const LinkFailure('connection lost'));
+        if (j['turns'] is Map) _readTurns(j['turns']);
+        if (j.containsKey('snapshot') && j['snapshot'] != null) {
+          _snapshot.value = TmuxSnapshot.fromJson(jsonMap(j['snapshot']));
+        }
+      case 'turns':
+        _readTurns(j['turns']);
+      case 'snapshot':
+        _snapshot.value = TmuxSnapshot.fromJson(jsonMap(j['snapshot']));
+      case 'chat':
+        _chats[j['chat']]?._updates.add(ChatUpdate.fromJson(jsonMap(j['update'])));
+      case 'chatError':
+        _chats[j['chat']]?._updates.addError(readBridgeError(j['error']));
+      case 'opened':
+        if (_opened.hasListener) {
+          _opened.add(j['session'] as String);
+        } else {
+          _unopened
+            ..clear()
+            ..add(j['session'] as String);
+        }
+    }
+  }
+
+  void _readTurns(Object? data) {
+    _turns.value = Map.unmodifiable(jsonMap(data).map((id, value) => MapEntry(id, PaneTurns.fromJson(jsonMap(value)))));
+  }
+
+  void failPending(LinkFailure error) {
+    final pending = _pending.values.toList();
+    _pending.clear();
+    for (final p in pending) {
+      p.timer?.cancel();
+      p.result.completeError(error);
+    }
+  }
+
+  Future<JsonMap> request(String op, [JsonMap params = const {}, Duration? deadline]) {
+    if (_disposed) return Future.error(const LinkFailure('service unavailable'));
+    final id = '$_client:${++_next}', p = _Pending();
+    _pending[id] = p;
+    p.timer = Timer(deadline ?? timeout, () {
+      if (_pending.remove(id) != null) p.result.completeError(const LinkFailure('request timed out'));
+    });
+    try {
+      send({'op': op, 'id': id, 'params': params});
+    } catch (_) {
+      _pending.remove(id);
+      p.timer?.cancel();
+      p.result.completeError(const LinkFailure('service unavailable'));
+    }
+    return p.result.future;
+  }
+
+  /// On foreground resume ask for all state and re-open Chats: rows sent while
+  /// the activity was absent must not leave holes in the visible transcript.
+  void sync() => send({'op': 'sync', 'steps': steps, 'chats': _chats.values.map((c) => c.descriptor).toList()});
+  @override
+  void setSteps(bool on) {
+    steps = on;
+    send({'op': 'steps', 'on': on});
+  }
+
+  @override
+  Future<ChatPromptResult> chatPrompt(ChatPromptParams p) async =>
+      ChatPromptResult.fromJson(await request('chat.prompt', p.toJson()));
+  @override
+  Future<ChatReadyResult> chatReady(ChatReadyParams p) async =>
+      ChatReadyResult.fromJson(await request('chat.ready', p.toJson()));
+  @override
+  Future<ChatSendResult> chatSend(ChatSendParams p) async {
+    final images = p.agent == 'claude'
+        ? p.attachments.where((a) => RegExp(r'\.(png|jpe?g|gif|webp)$', caseSensitive: false).hasMatch(a)).length
+        : 0;
+    return ChatSendResult.fromJson(await request('chat.send', p.toJson(), timeout + Duration(seconds: 20 * images)));
+  }
+
+  @override
+  Future<ChatActionResult> chatInterrupt(ChatInterruptParams p) async =>
+      ChatActionResult.fromJson(await request('chat.interrupt', p.toJson()));
+  @override
+  Future<ChatActionResult> chatKeys(ChatKeysParams p) async =>
+      ChatActionResult.fromJson(await request('chat.keys', p.toJson()));
+  @override
+  Future<List<SessionRecord>> sessionsList(SessionsListParams p) async =>
+      jsonList((await request('sessions.list', p.toJson()))['sessions'], SessionRecord.fromJson);
+
+  @override
+  BackendChat openChat({required String agent, required String path, int maxRows = 200}) {
+    if (_disposed) throw const LinkFailure('service unavailable');
+    if (maxRows < 1 || maxRows > 1000) throw ArgumentError.value(maxRows, 'maxRows');
+    final chat = BridgeChat._(this, 'chat_${_client}_${++_next}', agent, path, maxRows);
+    _chats[chat.id] = chat;
+    send({'op': 'openChat', ...chat.descriptor});
+    return chat;
+  }
+
+  Future<void> dispose() async {
+    _disposed = true;
+    failPending(const LinkFailure('service unavailable'));
+    for (final chat in _chats.values.toList()) {
+      await chat.close();
+    }
+    await _opened.close();
+    _status.dispose();
+    _snapshot.dispose();
+    _turns.dispose();
+  }
+}
+
+class BridgeChat implements BackendChat {
+  BridgeChat._(this.backend, this.id, this.agent, this.path, this.maxRows);
+  final BridgeBackend backend;
+  final String id, agent, path;
+  final int maxRows;
+  bool _closed = false;
+  final _updates = StreamController<ChatUpdate>.broadcast();
+  JsonMap get descriptor => {'chat': id, 'agent': agent, 'path': path, 'maxRows': maxRows};
+  @override
+  Stream<ChatUpdate> get updates => _updates.stream;
+  @override
+  Future<ChatHistoryPage> history({required int before, int maxRows = 200}) async {
+    if (_closed) throw const LinkFailure('chat unavailable');
+    return ChatHistoryPage.fromJson(
+      await backend.request('chat.history', {'chat': id, 'before': before, 'maxRows': maxRows}),
+    );
+  }
+
+  @override
+  Future<ChatImage?> image({required int offset, String? toolId, required int index}) async {
+    if (_closed) throw const LinkFailure('chat unavailable');
+    // Up to 40 chunks of 512 KiB; core applies a deadline to each chunk.
+    final result = await backend.request('chat.image', {
+      'chat': id,
+      'offset': offset,
+      'toolId': toolId,
+      'index': index,
+    }, backend.timeout * 40);
+    final data = result['bytes'];
+    if (data == null) return null;
+    return ChatImage(
+      mediaType: result['mediaType'] as String,
+      bytes: data is Uint8List ? data : Uint8List.fromList((data as List).cast<int>()),
+    );
+  }
+
+  @override
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    backend._chats.remove(id);
+    backend.send({'op': 'closeChat', 'chat': id});
+    await _updates.close();
+  }
+}
+
+class _ServiceChat {
+  _ServiceChat(this.descriptor, this.feed, this.subscription);
+  final JsonMap descriptor;
+  final ChatFeed feed;
+  final StreamSubscription<ChatUpdate> subscription;
+  Future<void> close() async {
+    await subscription.cancel();
+    await feed.close();
+  }
+}
+
+/// Link-owning half; contains no plugin calls. Replacing a Link preserves the
+/// interface's Chat identities and lets core handle subsequent SSH reconnects.
+class LinkBridge {
+  LinkBridge(this.send, {this.leaseDuration = const Duration(seconds: 45)});
+  final Duration leaseDuration;
+  Timer? _lease;
+  final void Function(JsonMap) send;
+  Link? _link;
+  Map<String, PaneTurns> _lastTurns = const {};
+  final _subs = <StreamSubscription<Object?>>[];
+  final _chats = <String, _ServiceChat>{};
+  bool steps = false;
+
+  Future<void> attach(Link? link) async {
+    final descriptors = _chats.values.map((c) => c.descriptor).toList();
+    for (final sub in _subs) {
+      await sub.cancel();
+    }
+    _subs.clear();
+    for (final chat in _chats.values) {
+      await chat.close();
+    }
+    _chats.clear();
+    _link = link;
+    if (link != null) {
+      link.setTurnSteps(steps);
+      if (link.turns.isNotEmpty) _lastTurns = link.turns;
+      _subs.add(
+        link.turnsChanges.listen((turns) {
+          _lastTurns = turns;
+          send({'type': 'turns', 'turns': _turnsJson(turns)});
+        }),
+      );
+      _subs.add(link.statuses.listen((s) => send({'type': 'status', 'status': s.toJson()})));
+      _subs.add(link.snapshots.listen((s) => send({'type': 'snapshot', 'snapshot': s.toJson()})));
+      for (final d in descriptors) {
+        _open(d);
+      }
+    }
+    state();
+  }
+
+  void state() => send({
+    'type': 'state',
+    'status': (_link?.status ?? const LinkStatus(phase: LinkPhase.stopped)).toJson(),
+    'snapshot': _link?.snapshot?.toJson(),
+    'turns': _turnsJson(_lastTurns),
+  });
+
+  Future<void> receive(JsonMap j) async {
+    final id = j['id'];
+    try {
+      final p = optionalMap(j['params']) ?? {};
+      final link = _link;
+      switch (j['op']) {
+        case 'sync':
+          _steps(j['steps'] == true);
+          state();
+          final descriptors = jsonList(j['chats'], (v) => v);
+          final wanted = descriptors.map((d) => d['chat']).toSet();
+          for (final orphan in _chats.keys.where((id) => !wanted.contains(id)).toList()) {
+            await _close(orphan);
+          }
+          for (final d in descriptors) {
+            await _close(d['chat'] as String);
+            _open(d);
+          }
+          return;
+        case 'steps' || 'uiLease':
+          _steps(j['on'] == true);
+          return;
+        case 'openChat':
+          _open(j);
+          return;
+        case 'closeChat':
+          await _close(j['chat'] as String);
+          return;
+      }
+      if (link == null || link.status.phase != LinkPhase.online) throw const LinkFailure('chat unavailable');
+      final JsonMap result;
+      switch (j['op']) {
+        case 'chat.prompt':
+          result = (await link.chatPrompt(ChatPromptParams.fromJson(p))).toJson();
+        case 'chat.ready':
+          result = (await link.chatReady(ChatReadyParams.fromJson(p))).toJson();
+        case 'chat.send':
+          result = (await link.chatSend(ChatSendParams.fromJson(p))).toJson();
+        case 'chat.interrupt':
+          result = (await link.chatInterrupt(ChatInterruptParams.fromJson(p))).toJson();
+        case 'chat.keys':
+          result = (await link.chatKeys(ChatKeysParams.fromJson(p))).toJson();
+        case 'sessions.list':
+          result = {
+            'sessions': (await link.sessionsList(
+              SessionsListParams(
+                agents: (p['agents'] as List?)?.cast<String>(),
+                since: jsonTime(p['since']),
+                limit: p['limit'] as int?,
+                roots: optionalMap(p['roots'])?.map((k, v) => MapEntry(k, (v as List).cast<String>())),
+              ),
+            )).map((s) => s.toJson()).toList(),
+          };
+        case 'chat.image':
+          final chat = _chats[p['chat']];
+          if (chat == null) throw const LinkFailure('chat unavailable');
+          final image = await link.chatImage(
+            ChatImageParams(
+              subscriptionId: chat.feed.subscriptionId,
+              offset: p['offset'] as int,
+              toolId: p['toolId'] as String?,
+              image: p['index'] as int,
+            ),
+          );
+          result = image == null ? {} : {'mediaType': image.mediaType, 'bytes': image.bytes};
+        case 'chat.history':
+          final chat = _chats[p['chat']];
+          if (chat == null) throw const LinkFailure('chat unavailable');
+          result = (await chat.feed.history(before: p['before'] as int, maxRows: p['maxRows'] as int? ?? 200)).toJson();
+        default:
+          throw UnsupportedError('unknown operation');
+      }
+      if (id != null) send({'type': 'result', 'id': id, 'result': result});
+    } catch (e) {
+      if (id != null) send({'type': 'result', 'id': id, 'error': bridgeError(e)});
+      if (j['op'] == 'openChat') send({'type': 'chatError', 'chat': j['chat'], 'error': bridgeError(e)});
+    }
+  }
+
+  void _open(JsonMap d) {
+    final link = _link, id = d['chat'] as String;
+    if (link == null) throw const LinkFailure('chat unavailable');
+    if (_chats.containsKey(id)) return;
+    final feed = link.openChat(
+      agent: d['agent'] as String,
+      path: d['path'] as String,
+      maxRows: d['maxRows'] as int? ?? 200,
+    );
+    final sub = feed.updates.listen(
+      (u) => send({'type': 'chat', 'chat': id, 'update': u.toJson()}),
+      onError: (Object e) => send({'type': 'chatError', 'chat': id, 'error': bridgeError(e)}),
+    );
+    _chats[id] = _ServiceChat(d, feed, sub);
+  }
+
+  Future<void> _close(String id) async => _chats.remove(id)?.close();
+  void _steps(bool on) {
+    _lease?.cancel();
+    steps = on;
+    _link?.setTurnSteps(on);
+    if (on) _lease = Timer(leaseDuration, () => _steps(false));
+  }
+
+  Future<void> dispose() async {
+    _steps(false);
+    await attach(null);
+  }
+}
+
+JsonMap _turnsJson(Map<String, PaneTurns> turns) => turns.map((id, value) => MapEntry(id, value.toJson()));

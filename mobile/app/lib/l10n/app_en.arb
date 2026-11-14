@@ -1532,6 +1532,97 @@
   "@notBuilt": {
     "description": "Placeholder of a page still being built; goes away when it is."
   },
+  "noticeAgentTitle": "{session}'s agent",
+  "@noticeAgentTitle": {
+    "description": "Android service and agent notification text.",
+    "placeholders": {
+      "session": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeQuestion": "Waiting for your answer",
+  "@noticeQuestion": {
+    "description": "Android service and agent notification text."
+  },
+  "noticeApproval": "Waiting for your approval",
+  "@noticeApproval": {
+    "description": "Android service and agent notification text."
+  },
+  "noticeReplied": "Replied",
+  "@noticeReplied": {
+    "description": "Android service and agent notification text."
+  },
+  "noticePublic": "A session needs you",
+  "@noticePublic": {
+    "description": "Android service and agent notification text."
+  },
+  "noticeWaitingChannel": "Waiting for you",
+  "@noticeWaitingChannel": {
+    "description": "Android service and agent notification text."
+  },
+  "noticeEndedChannel": "Turn ended",
+  "@noticeEndedChannel": {
+    "description": "Android service and agent notification text."
+  },
+  "noticeLinkChannel": "Connection status",
+  "@noticeLinkChannel": {
+    "description": "Android service and agent notification text."
+  },
+  "noticeConnected": "Phroura · Connected",
+  "@noticeConnected": {
+    "description": "Android service and agent notification text."
+  },
+  "noticeConnecting": "Phroura · Connecting",
+  "@noticeConnecting": {
+    "description": "Android service and agent notification text."
+  },
+  "noticeRetrying": "Phroura · Reconnecting",
+  "@noticeRetrying": {
+    "description": "Android service and agent notification text."
+  },
+  "noticeFailed": "Phroura · Cannot connect",
+  "@noticeFailed": {
+    "description": "Android service and agent notification text."
+  },
+  "noticeStopped": "Phroura · Disconnected",
+  "@noticeStopped": {
+    "description": "Android service and agent notification text."
+  },
+  "noticeUnconfigured": "Phroura · Set up your server",
+  "@noticeUnconfigured": {
+    "description": "Android service and agent notification text."
+  },
+  "noticeSetupBody": "Open the app, enter a server and trust its host fingerprint",
+  "@noticeSetupBody": {
+    "description": "Android service and agent notification text."
+  },
+  "noticeWorkingCount": "{server} · {count} sessions working",
+  "@noticeWorkingCount": {
+    "description": "Android service and agent notification text.",
+    "placeholders": {
+      "server": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "noticeWaitingCount": "{server} · {count} sessions waiting for you",
+  "@noticeWaitingCount": {
+    "description": "Android service and agent notification text.",
+    "placeholders": {
+      "server": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "noticeTurnError": "Error: {error}",
+  "@noticeTurnError": {"description": "Agent turn ended with an error; the text is untrusted.", "placeholders": {"error": {"type": "String"}}},
   "projectsTitle": "Projects",
   "@projectsTitle": {
     "description": "Title of the Projects tab page (DESIGN-mobile §8)."

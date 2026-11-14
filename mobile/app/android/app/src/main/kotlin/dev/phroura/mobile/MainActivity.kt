@@ -1,6 +1,7 @@
 package dev.phroura.mobile
 
 import android.content.Context
+import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -12,8 +13,18 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 
 class MainActivity : FlutterActivity() {
+    private val phoneService = PhoneServicePlugin()
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        phoneService.opened(intent)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        flutterEngine.plugins.add(phoneService)
+        flutterEngine.plugins.add(DevicePlugin())
+        phoneService.opened(intent)
         // The glass lights its rim from where the sky is (DESIGN-mobile §9.2),
         // so it needs gravity in the screen's axes while the app is in front.
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.phroura.mobile/tilt").setStreamHandler(object : EventChannel.StreamHandler {

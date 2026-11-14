@@ -1,13 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+
 import 'models.dart';
 import 'transport.dart';
 
 class RpcError implements Exception {
-  const RpcError(this.code, this.reason);
+  const RpcError(this.code, this.reason, {this.data});
   final int code;
   final String? reason;
+
+  /// Structured error data; never included in toString or logs.
+  final JsonMap? data;
   @override
   String toString() => 'RpcError($code)';
 }
@@ -107,9 +111,10 @@ class RpcPeer {
             if (message['error'] != null) {
               final error = jsonMap(message['error']);
               final code = error['code'] as int;
-              final reason = optionalMap(error['data'])?['reason'] as String?;
+              final data = optionalMap(error['data']);
+              final reason = data?['reason'] as String?;
               _pending.remove(id);
-              reply.completeError(RpcError(code, reason));
+              reply.completeError(RpcError(code, reason, data: data));
             } else {
               final result = jsonMap(message['result']);
               _pending.remove(id);

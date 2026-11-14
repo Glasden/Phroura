@@ -23,6 +23,7 @@ class PhrouraApp extends StatelessWidget {
     this.fallback,
     this.home,
     this.onOpenLink = openExternal,
+    this.navigatorKey,
   });
 
   final PhoneStore store;
@@ -45,6 +46,9 @@ class PhrouraApp extends StatelessWidget {
   /// Where a link goes once the user confirmed it (ADR-0023).
   final ValueChanged<Uri> onOpenLink;
 
+  /// For what opens pages from outside them (a tapped notice).
+  final GlobalKey<NavigatorState>? navigatorKey;
+
   /// The phone's browser, outside the app.
   static void openExternal(Uri uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
 
@@ -55,6 +59,7 @@ class PhrouraApp extends StatelessWidget {
       listenable: settings,
       builder: (context, _) => MaterialApp(
         title: 'Phroura',
+        navigatorKey: navigatorKey,
         debugShowCheckedModeBanner: false,
         theme: themeData(Tokens.lightTokens.withFallback(fallback)),
         darkTheme: themeData(Tokens.darkTokens.withFallback(fallback)),

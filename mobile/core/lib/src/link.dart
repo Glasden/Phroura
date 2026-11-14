@@ -22,15 +22,18 @@ class LinkStatus {
     this.hostKey,
     this.hello,
     this.onlineSince,
+    this.helperProtocol,
   });
   final LinkPhase phase;
   final int attempt;
+  final int? helperProtocol;
   final DateTime? nextRetryAt, onlineSince;
   final String? reason, hostKey;
   final bool permanent;
   final JsonMap? hello;
   factory LinkStatus.fromJson(JsonMap j) => LinkStatus(
     phase: LinkPhase.values.byName(j['phase'] as String),
+    helperProtocol: j['helperProtocol'] as int?,
     attempt: j['attempt'] as int? ?? 0,
     nextRetryAt: jsonTime(j['nextRetryAt']),
     onlineSince: jsonTime(j['onlineSince']),
@@ -41,6 +44,7 @@ class LinkStatus {
   );
   JsonMap toJson() => {
     'phase': phase.name,
+    if (helperProtocol != null) 'helperProtocol': helperProtocol,
     'attempt': attempt,
     'nextRetryAt': nextRetryAt?.toUtc().toIso8601String(),
     'reason': reason,
@@ -132,6 +136,7 @@ class Link {
       final started = Stopwatch()..start();
       RpcPeer? rpc;
       String? hostKey;
+      int? helperProtocol;
       LinkFailure failure;
       DateTime? onlineSince;
       _set(LinkStatus(phase: LinkPhase.connecting, attempt: ++attempt));
@@ -164,6 +169,7 @@ class Link {
         final turnSubscription = _TurnsSubscription(rpc);
         _turnSubscription = turnSubscription;
         final hello = await rpc.call('hello', {'protocol': 1, 'terminal': options.terminal});
+        helperProtocol = hello['protocol'] is int ? hello['protocol'] as int : null;
         if (hello['protocol'] != 1) throw const LinkFailure('protocol mismatch', permanent: true);
         final helloMs = started.elapsedMilliseconds;
         final initial = await rpc.call('tmux.subscribe', {'intervalMs': options.tmuxIntervalMs});
@@ -203,6 +209,7 @@ class Link {
         if (error is LinkFailure) {
           failure = error;
         } else if (error is RpcError && (error.code == 1002 || error.reason == 'protocol_mismatch')) {
+          helperProtocol = error.data?['expected'] is int ? error.data!['expected'] as int : null;
           failure = const LinkFailure('protocol mismatch', permanent: true);
         } else if (error is TimeoutException) {
           failure = const LinkFailure('request timed out');
@@ -247,6 +254,7 @@ class Link {
             reason: failure.reason,
             permanent: true,
             hostKey: hostKey,
+            helperProtocol: helperProtocol,
           ),
         );
         break;

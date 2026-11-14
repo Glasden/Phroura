@@ -12,6 +12,8 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   intl: any
+  crypto: ^3.0.7
+  shared_preferences: ^2.5.6
   # Flutter 3.50 moved Material out of the framework; do not mix it with the
   # deprecated package:flutter/material.dart.
   material_ui: ^1.11.0

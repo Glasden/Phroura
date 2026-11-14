@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:phroura_core/phroura_core.dart';
 import 'package:phroura_core/src/rpc.dart';
 import 'package:test/test.dart';
+
 import 'support.dart';
 import 'state_test.dart' show snap;
 
@@ -34,6 +36,7 @@ void main() {
     await until(() => log.entries.any((e) => e['kind'] == 'heartbeat'));
     expect(link.status.hostKey, 'SHA256:fixture');
     expect(link.status.attempt, 0);
+    expect(LinkStatus.fromJson(link.status.toJson()).onlineSince, link.status.onlineSince);
   });
   for (final responseMismatch in [true, false]) {
     test('hello mismatch is permanent (result=$responseMismatch)', () async {
@@ -44,7 +47,15 @@ void main() {
             if (responseMismatch) {
               t.result(r, {'protocol': 2});
             } else {
-              t.error(r, 1002, 'protocol_mismatch');
+              t.emit({
+                'jsonrpc': '2.0',
+                'id': r['id'],
+                'error': {
+                  'code': 1002,
+                  'message': 'hidden',
+                  'data': {'reason': 'protocol_mismatch', 'expected': 2},
+                },
+              });
             }
           }
         };
@@ -54,9 +65,33 @@ void main() {
       expect(link.status.phase, LinkPhase.failed);
       expect(link.status.permanent, true);
       expect(link.status.reason, 'protocol mismatch');
+      expect(link.status.helperProtocol, 2);
+      expect(LinkStatus.fromJson(link.status.toJson()).helperProtocol, 2);
       expect(connector.attempts, 1);
     });
   }
+  test('RpcError retains structured data without including it in error text', () async {
+    final transport = FakeTransport();
+    transport.handler = (r) => transport.emit({
+      'jsonrpc': '2.0',
+      'id': r['id'],
+      'error': {
+        'code': 1002,
+        'message': 'SENTINEL',
+        'data': {'expected': 7, 'reason': 'protocol_mismatch', 'extra': 'SENTINEL'},
+      },
+    });
+    final peer = RpcPeer(transport, (_, _) {}, const Duration(seconds: 1));
+    try {
+      await peer.call('hello');
+      fail('expected RPC error');
+    } on RpcError catch (e) {
+      expect(e.data?['expected'], 7);
+      expect(e.data?['extra'], 'SENTINEL');
+      expect(e.toString(), isNot(contains('SENTINEL')));
+    }
+    await peer.close();
+  });
   test('auth and hostkey permanent failures do not retry; retryNow restarts', () async {
     connector.failure = const LinkFailure('auth rejected', permanent: true);
     await link.start();

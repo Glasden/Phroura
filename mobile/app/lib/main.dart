@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
 import 'glass/tilt.dart';
+import 'service/live.dart';
+import 'service/live_root.dart';
 import 'state/fake/scenario.dart';
 
 Future<void> main() async {
@@ -14,12 +16,29 @@ Future<void> main() async {
   } catch (_) {
     // No shader: the floating layer is solid (DESIGN-mobile §9.4).
   }
-  // The live store comes with the foreground service (lib/service/); until
-  // then the app runs on the fixtures, in the scenario named by
-  // --dart-define=PHROURA_DEMO=<scenario>.
-  const demo = String.fromEnvironment('PHROURA_DEMO', defaultValue: 'typical');
-  final scenario = Scenario.values.firstWhere((s) => s.name == demo, orElse: () => Scenario.typical);
-  runApp(_Lifecycle(child: PhrouraApp(store: fakeStore(scenario, now: DateTime.now()), program: program, light: _tilt)));
+  // The fixtures instead of the server, in the scenario named by
+  // --dart-define=PHROURA_DEMO=<scenario>: for showing the app around.
+  const demo = String.fromEnvironment('PHROURA_DEMO');
+  if (demo.isNotEmpty) {
+    final scenario = Scenario.values.firstWhere((s) => s.name == demo, orElse: () => Scenario.typical);
+    runApp(
+      _Lifecycle(
+        child: PhrouraApp(
+          store: fakeStore(scenario, now: DateTime.now()),
+          program: program,
+          light: _tilt,
+        ),
+      ),
+    );
+    return;
+  }
+  // The connection lives in the foreground service (ADR-0053 §4).
+  final parts = await startLive();
+  runApp(
+    _Lifecycle(
+      child: LiveRoot(parts: parts, program: program, light: _tilt),
+    ),
+  );
 }
 
 final _tilt = TiltLight();

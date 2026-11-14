@@ -46,6 +46,8 @@ await link.dispose(); // 最后关闭全部流；之后不能重启。
 
 两边测试都读 `internal/textsafe/testdata/vectors.json`，非法 UTF-8 用 `inputUtf8` 字节数组保留。组合字符的 Mn/Me 表从 Go 工具链的 Unicode 表生成，避免 Dart 引擎的 Unicode 版本差异。更新工具链时在仓库根运行 `go run internal/textsafe/gen_dart_unicode.go`，再在 core 运行 `dart format lib/src/textsafe_unicode.dart`，和 Go/Dart 的定向测试一起检查。
 
+`probeHostKeyInfo(host, port)` 在认证前拒绝握手，返回 `HostKeyInfo(fingerprint, algorithm)`，算法使用 SSH 的名字（如 `ssh-ed25519`）；原 `probeHostKey` 保留，只返回同一探测的指纹。协议协商失败时 `LinkStatus.helperProtocol` 保存 helper 的实际协议号，随 `toJson/fromJson` 传递；不存在 helper 或没有可读版本时为 null。`RpcError.data` 保留结构化错误数据，`toString` 仍只含错误码；不要把 data 或服务器错误正文写入日志、通知标题和诊断输出。
+
 ## 心跳与重连
 
 关闭 dartssh2 自带 keepalive。在唯一的 exec 通道发固定的未知 RPC `mobile.heartbeat`，期待 `-32601`（method_not_found）响应：这证明 SSH、exec、NDJSON 和 serve 的整个往返都通。没有给 helper 增加方法；通道 B 目前缺少正式的无副作用 ping。重复 hello 会触发维护，重复 tmux.subscribe 会重置轮询，因此没有选这两种方式。
