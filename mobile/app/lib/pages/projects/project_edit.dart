@@ -8,8 +8,8 @@ import '../../shell/routes.dart';
 import '../../state/sessions.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
-import '../../ui/back_button.dart';
 import '../../ui/icons.dart';
+import '../../ui/sub_page.dart';
 import '../messages/session_bits.dart';
 
 // The phone keeps its own projects (ADR-0053 §3, DESIGN-mobile §8): adding
@@ -226,7 +226,7 @@ class _AddProjectPageState extends State<AddProjectPage> {
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: EdgeInsets.fromLTRB(
                 0,
-                pad.top + Floating.top + Floating.control + Floating.gap,
+                pad.top + SubPageTop.contentTop,
                 0,
                 pad.bottom + MediaQuery.viewInsetsOf(context).bottom + 24,
               ),
@@ -327,61 +327,10 @@ class _AddProjectPageState extends State<AddProjectPage> {
                 ),
               ],
             ),
-            SubPageTitle(title: l.projectsAdd),
+            Positioned(top: 0, left: 0, right: 0, child: SubPageTop(title: l.projectsAdd)),
           ],
         ),
       ),
-    );
-  }
-}
-
-/// A sub-page's floating top: the glass back button and the title, in a fade
-/// from the page's color so it reads over what scrolls under it (§2.2).
-class SubPageTitle extends StatelessWidget {
-  const SubPageTitle({super.key, required this.title});
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Tokens.of(context);
-    final pad = MediaQuery.paddingOf(context);
-    return Stack(
-      children: [
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          height: pad.top + Floating.top + Floating.control + Floating.gap * 2,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [t.page, t.page, t.page.withValues(alpha: 0)],
-                  stops: const [0, .6, 1],
-                ),
-              ),
-            ),
-          ),
-        ),
-        Positioned(
-          top: pad.top + Floating.top,
-          left: Floating.gap,
-          right: Floating.gap,
-          height: Floating.control,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              const Align(alignment: Alignment.centerLeft, child: GlassBackButton()),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Floating.control + Floating.gap),
-                child: Text(title, style: t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 }
