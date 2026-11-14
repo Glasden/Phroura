@@ -36,6 +36,9 @@ precision highp float;
 uniform vec2 u_size;      // set by the engine: the input texture, physical px
 uniform float u_count;    // panes in the arrays
 uniform float u_sat;      // saturation of what shows through
+// How far kiln-red light leans the rim toward its color, at its strongest.
+#define WARM 0.55
+
 uniform float u_spec;     // the rim light's strength
 uniform float u_debug;
 uniform float u_lx;       // where the light is: x right, y down, z out of the
@@ -146,7 +149,17 @@ void main() {
   float lobe = mix(0.85, 0.5 + near * near + 0.4 * far * far, tilt);
   float thin = pow(clamp(1.0 - x / (0.42 * w), 0.0, 1.0), 1.5);
   float wide = s;
-  c += inside * k * u_spec * lobe * (thin + 0.12 * wide * wide) * light.rgb;
+  float glow = inside * k * lobe * (thin + 0.12 * wide * wide);
+  // White light adds; kiln red (what waits for you, any light that is not
+  // white) leans the rim toward its color, or on light glass, which is near
+  // white already, adding it would show nothing.
+  // It goes all round, a little wider, so that it reads on every side; on
+  // light glass a little more (u_spec is the light theme's larger one).
+  float warm = step(0.02, 1.0 - min(light.r, min(light.g, light.b)));
+  float warmLobe = mix(0.9, 0.75 + 0.5 * near * near, tilt);
+  float warmGlow = inside * k * warmLobe * (thin + 0.3 * wide * wide);
+  float lean = clamp((WARM + 0.6 * u_spec) * warmGlow, 0.0, 1.0);
+  c = mix(c + u_spec * glow * light.rgb, mix(c, light.rgb, lean), warm);
 
   if (u_debug > 0.5) {
     if (d <= 0.0 && d > -3.0) c = vec3(1.0, 0.0, 0.0);

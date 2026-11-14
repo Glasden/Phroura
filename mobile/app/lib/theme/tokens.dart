@@ -77,6 +77,8 @@ class Tokens extends ThemeExtension<Tokens> {
     fontSize: size,
     fontWeight: weight,
     height: height,
+    // Set, or Material's 0.25 comes through and code no longer lines up.
+    letterSpacing: 0,
     color: color.text,
     fontFeatures: const [FontFeature.tabularFigures()],
   );
