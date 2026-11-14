@@ -34,7 +34,7 @@ Android 上的 Phroura：手机自己经 SSH 连服务器，看会话、读 Chat
 | `app/lib/theme/palette.g.dart` | `internal/ui/theme` 的颜色 | 仓库根目录 `PHROURA_MOBILE_PALETTE=1 go test ./internal/ui/theme -run TestMobilePalette` |
 | `app/lib/ui/icons.g.dart` | `internal/ui/icons`（`names.txt`、`brands.txt`） | 先 `python3 scripts/icons/build.py`，再 `app$ dart run tool/gen_icons.dart` |
 | `app/assets/fonts/` | `internal/ui/fonts` | 照原样复制 |
-| `app/lib/l10n/app_localizations*.dart` | `app/lib/l10n/*.arb` | `flutter test`、`flutter run` 时自动生成 |
+| `app/lib/l10n/app_localizations*.dart` | `app/lib/l10n/*.arb` | `flutter pub get`、`test`、`run` 时自动生成，不进仓库 |
 
 ## app 的结构
 

@@ -5,3 +5,6 @@
 /build/
 /coverage/
 .widget_preview/
+
+# flutter gen-l10n writes these on pub get, test and run (generate: true).
+/lib/l10n/app_localizations*.dart

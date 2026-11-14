@@ -4,9 +4,13 @@ import '../pages/chat/chat_page.dart';
 import '../pages/settings/settings_page.dart';
 
 /// Opens a session's conversation: it pushes in from the right and covers the
-/// navigation (DESIGN-mobile §2.1).
-Future<void> openChat(BuildContext context, String sessionId) =>
-    Navigator.of(context).push(_PushRoute(builder: (_) => ChatPage(sessionId: sessionId)));
+/// navigation (DESIGN-mobile §2.1). [preselect]: an option tapped on a
+/// Messages card, preselected in the waiting-for-you panel (§3.3).
+Future<void> openChat(BuildContext context, String sessionId, {int? preselect}) => Navigator.of(context).push(
+  _PushRoute(
+    builder: (_) => ChatPage(sessionId: sessionId, preselect: preselect),
+  ),
+);
 
 /// Opens settings from the server capsule (§14.1).
 Future<void> openSettings(BuildContext context) =>

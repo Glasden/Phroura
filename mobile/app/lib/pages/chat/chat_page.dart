@@ -6,10 +6,15 @@ import '../../theme/tokens.dart';
 import '../../ui/back_button.dart';
 
 // Track B replaces this placeholder with DESIGN-mobile §5 (canvas D2, D3, F row).
+// The waiting-for-you panel and its folded capsule are track C's
+// (lib/pages/prompt/prompt_panel.dart); this page places them (§5.4, §6.1).
 
 class ChatPage extends StatelessWidget {
-  const ChatPage({super.key, required this.sessionId});
+  const ChatPage({super.key, required this.sessionId, this.preselect});
   final String sessionId;
+
+  /// Hand to PromptPanel: the option tapped on a Messages card.
+  final int? preselect;
 
   @override
   Widget build(BuildContext context) {
