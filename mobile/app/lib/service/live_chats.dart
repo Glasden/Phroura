@@ -199,6 +199,55 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   }, pastedOnError: true);
 
   @override
+  Future<ModelCatalog> models() async {
+    if (closed || readOnly || agent == null) return ModelCatalog.empty;
+    if (agent == 'claude') return claudeCatalog;
+    final session = backendSession(backend, sessionId), feed = _feed;
+    if (agent != 'codex' || session == null || feed == null) return ModelCatalog.empty;
+    final generation = _generation;
+    try {
+      final catalog = await feed.models(session: session.name);
+      if (closed || generation != _generation || catalog.models.isEmpty) return ModelCatalog.empty;
+      return ModelCatalog(
+        models: [
+          for (final m in catalog.models)
+            ModelOption(
+              id: m.id,
+              name: TextSafe.line(m.name ?? '', 64).isEmpty ? m.id : TextSafe.line(m.name ?? '', 64),
+              efforts: m.efforts,
+              defaultEffort: m.defaultEffort,
+            ),
+        ],
+      );
+    } catch (_) {
+      return ModelCatalog.empty;
+    }
+  }
+
+  @override
+  Future<ModelSent> switchModel(ModelChange change) async {
+    String? command;
+    final sent = await sentResult(() async {
+      final session = backendSession(backend, sessionId);
+      if (closed || readOnly || session == null || agent == null) return const Sent.not(NotSent.noAgent);
+      final result = await backend.chatModel(
+        ChatModelParams(
+          session: session.name,
+          agent: agent!,
+          transcriptPath: path,
+          model: change.model,
+          effort: change.effort,
+          ultracode: change.ultracode,
+        ),
+      );
+      if (!result.accepted) return Sent.not(NotSent.of(result.reason), pasted: result.pasted);
+      command = result.command;
+      return const Sent.ok();
+    }, pastedOnError: true);
+    return ModelSent(sent, command: command);
+  }
+
+  @override
   Future<Sent> interrupt() => sentResult(() async {
     final session = backendSession(backend, sessionId);
     if (closed || readOnly || session == null || agent == null) return const Sent.not(NotSent.noAgent);

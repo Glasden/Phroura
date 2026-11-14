@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:phroura/service/live_chats.dart';
 import 'package:phroura/service/live_attachments.dart';
 import 'package:phroura/state/chat.dart';
+import 'package:phroura/state/fake/fake_chat.dart';
 import 'package:phroura_core/phroura_core.dart';
 
 import 'support/fake_backend.dart';
@@ -118,6 +119,126 @@ void main() {
     expect((await h.interrupt()).reason, NotSent.offline);
   });
 
+  test('Claude uses the fixed catalog without requesting it', () async {
+    final h = chats.open(r'$1');
+    expect(await h.models(), same(claudeCatalog));
+    expect(backend.feeds.single.modelSessions, isEmpty);
+    h.close();
+    expect(await h.models(), same(ModelCatalog.empty));
+  });
+
+  test('Codex reads this session catalog, cleans names and keeps levels/defaults', () async {
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'codex')]);
+    final h = chats.open(r'$1');
+    final feed = backend.feeds.single;
+    feed.onModels = (_) async => const ChatModelsResult(
+      models: [
+        ChatModelOption(
+          id: 'gpt-6.1-sol',
+          name: '  Sol\n\u202e Safe  ',
+          efforts: ['high', 'ultra'],
+          defaultEffort: 'high',
+        ),
+        ChatModelOption(id: 'gpt-6-luna', name: '\u0000  ', efforts: ['low']),
+        ChatModelOption(id: 'unnamed', efforts: ['medium']),
+      ],
+    );
+    final result = await h.models();
+    expect(feed.modelSessions, ['ph-test-1']);
+    expect(result.models.map((m) => m.id), ['gpt-6.1-sol', 'gpt-6-luna', 'unnamed']);
+    expect(result.models.map((m) => m.name), ['Sol Safe', 'gpt-6-luna', 'unnamed']);
+    expect(result.models.first.efforts, ['high', 'ultra']);
+    expect(result.models.first.defaultEffort, 'high');
+    expect(result.models.last.defaultEffort, null);
+    for (final error in [const LinkFailure('offline'), const RpcError(4001, 'unsupported'), StateError('failed')]) {
+      feed.onModels = (_) async => throw error;
+      expect(await h.models(), same(ModelCatalog.empty));
+    }
+    feed.onModels = (_) async => const ChatModelsResult();
+    expect(await h.models(), same(ModelCatalog.empty));
+  });
+
+  test('catalog result from an obsolete transcript is discarded', () async {
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'codex')]);
+    final h = chats.open(r'$1');
+    final pending = Completer<ChatModelsResult>();
+    backend.feeds.single.onModels = (_) => pending.future;
+    final result = h.models();
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession()]);
+    pending.complete(
+      const ChatModelsResult(
+        models: [
+          ChatModelOption(id: 'old', efforts: ['high']),
+        ],
+      ),
+    );
+    expect(await result, same(ModelCatalog.empty));
+  });
+
+  test('no agent and unsupported agents have no model catalog', () async {
+    for (final session in [testSession(agent: false), testSession(kind: 'pi')]) {
+      backend.snapshot.value = TmuxSnapshot(sessions: [session]);
+      final h = chats.open(r'$1');
+      expect(await h.models(), same(ModelCatalog.empty));
+      h.close();
+    }
+    expect(backend.feeds.every((f) => f.modelSessions.isEmpty), true);
+  });
+
+  test('model switches forward structured changes with session name and transcript', () async {
+    final h = chats.open(r'$1');
+    backend.onModel = (_) async => const ChatModelResult(sent: true, command: '/model opus');
+    final result = await h.switchModel(const ModelChange.model('opus'));
+    expect(result.sent.sent, true);
+    expect(result.command, '/model opus');
+    expect(backend.modelRequests.single.toJson(), {
+      'session': 'ph-test-1',
+      'agent': 'claude',
+      'transcriptPath': '/records/main.jsonl',
+      'model': 'opus',
+    });
+    await h.switchModel(const ModelChange.effort('auto'));
+    expect(backend.modelRequests.last.effort, 'auto');
+    await h.switchModel(const ModelChange.ultracode(false));
+    expect(backend.modelRequests.last.toJson()['ultracode'], false);
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'codex')]);
+    await h.switchModel(const ModelChange.codex('gpt-6.1-sol', 'ultra'));
+    expect(backend.modelRequests.last.toJson(), {
+      'session': 'ph-test-1',
+      'agent': 'codex',
+      'transcriptPath': '/records/main.jsonl',
+      'model': 'gpt-6.1-sol',
+      'effort': 'ultra',
+    });
+  });
+
+  test('model switches map reasons, pasted uncertainty and disconnection', () async {
+    final h = chats.open(r'$1');
+    for (final reason in ['running', 'waiting', 'conversation', 'futureReason']) {
+      backend.onModel = (_) async => ChatModelResult(reason: reason, pasted: true);
+      final result = await h.switchModel(const ModelChange.effort('max'));
+      expect(result.sent.reason, NotSent.of(reason));
+      expect(result.sent.pasted, true);
+      expect(result.command, null);
+    }
+    backend.onModel = (_) async => const ChatModelResult(sent: true, reason: 'waiting', command: 'bad');
+    final contradictory = await h.switchModel(const ModelChange.effort('max'));
+    expect(contradictory.sent.reason, NotSent.waiting);
+    expect(contradictory.command, null);
+    backend.onModel = (_) async => throw const LinkFailure('offline');
+    final offline = await h.switchModel(const ModelChange.effort('max'));
+    expect(offline.sent.reason, NotSent.offline);
+    expect(offline.sent.pasted, false);
+    backend.onModel = (_) async => throw const RpcError(-32603, 'internal_error');
+    final unknown = await h.switchModel(const ModelChange.effort('max'));
+    expect(unknown.sent.reason, NotSent.other);
+    expect(unknown.sent.pasted, true);
+    h.close();
+    final requests = backend.modelRequests.length;
+    expect((await h.switchModel(const ModelChange.effort('max'))).sent.reason, NotSent.noAgent);
+    expect(backend.modelRequests.length, requests);
+  });
+
   test('subagent and workflow paths come only from agents and are read-only', () async {
     final h = chats.open(r'$1');
     backend.feeds.single.add(
@@ -143,6 +264,9 @@ void main() {
     expect(backend.feeds.last.path, '/records/main/subagents/agent-a_one.jsonl');
     expect((await one.send('forbidden')).sent, isFalse);
     expect((await one.interrupt()).sent, isFalse);
+    expect(await one.models(), same(ModelCatalog.empty));
+    expect((await one.switchModel(const ModelChange.model('opus'))).sent.sent, false);
+    expect(backend.modelRequests, isEmpty);
     expect(backend.sendRequests, isEmpty);
     final two = h.openAgent('a_two')!;
     expect(two.attachments, isA<NoAttachments>());
@@ -202,5 +326,91 @@ void main() {
       ),
       same(first),
     );
+  });
+  testWidgets('fake Claude switches return commands, then update transcript and model after 800ms', (tester) async {
+    final h = FakeChats(epoch).open(r'$2') as FakeChat;
+    addTearDown(h.close);
+    final before = h.state.rows.length;
+    var changes = 0;
+    h.addListener(() => changes++);
+    expect(await h.models(), same(claudeCatalog));
+    for (final entry in {
+      'opus': ('claude-opus-5-5', 'Opus 5.5'),
+      'fable': ('claude-fable-5-2', 'Fable 5.2'),
+      'sonnet': ('claude-sonnet-5-5', 'Sonnet 5.5'),
+      'haiku': ('claude-haiku-5-5', 'Haiku 5.5'),
+      'default': ('claude-opus-5-5', 'Opus 5.5'),
+    }.entries) {
+      final result = await h.switchModel(ModelChange.model(entry.key));
+      expect(result.sent.sent, true);
+      expect(result.command, '/model ${entry.key}');
+      final prior = h.state.model;
+      await tester.pump(const Duration(milliseconds: 799));
+      expect(h.state.model, same(prior));
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(h.state.model?['id'], entry.value.$1);
+      expect(h.state.model?['name'], entry.value.$2);
+      expect(h.state.model?['effort'], 'high');
+      expect(h.state.rows.last.kind, 'user');
+      expect(h.state.rows.last.text, result.command);
+    }
+    for (final effort in ['auto', ...claudeCatalog.efforts]) {
+      final result = await h.switchModel(ModelChange.effort(effort));
+      expect(result.command, '/effort $effort');
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(h.state.model?['effort'], effort);
+      expect(h.state.rows.last.text, result.command);
+    }
+    for (final on in [true, false]) {
+      final result = await h.switchModel(ModelChange.ultracode(on));
+      expect(result.command, '/effort ultracode ${on ? 'on' : 'off'}');
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(h.state.model?['ultracode'], on);
+      expect(h.state.rows.last.text, result.command);
+    }
+    expect(h.state.rows.length, before + 13);
+    expect(changes, 13);
+    expect(h.state.rows.map((r) => r.offset).toSet().length, h.state.rows.length);
+    await h.switchModel(const ModelChange.effort('low'));
+    final previous = h.state.model;
+    h.close();
+    await tester.pump(const Duration(seconds: 1));
+    expect(h.state.model, same(previous));
+    expect(changes, 13);
+    expect(await h.models(), same(ModelCatalog.empty));
+    expect((await h.switchModel(const ModelChange.effort('low'))).sent.sent, false);
+  });
+
+  testWidgets('fake Codex catalog and switches update model without adding a user row', (tester) async {
+    final source = FakeChats(epoch);
+    for (final id in [r'$4', r'$7']) {
+      final h = source.open(id) as FakeChat;
+      addTearDown(h.close);
+      final catalog = await h.models();
+      expect(catalog.models.map((m) => m.id), ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-astra', 'gpt-6-luna']);
+      expect(catalog.models.map((m) => m.name), ['GPT-6.1-Sol', 'GPT-6.1-Terra', 'GPT-6-Astra', 'GPT-6-Luna']);
+      expect(catalog.models.map((m) => m.defaultEffort), ['high', 'medium', 'high', 'low']);
+      expect(catalog.models.map((m) => m.efforts), [
+        ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+        ['low', 'medium', 'high', 'xhigh'],
+        ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+        ['minimal', 'low', 'medium', 'high'],
+      ]);
+      final rows = h.state.rows.toList();
+      final result = await h.switchModel(const ModelChange.codex('gpt-6.1-sol', 'ultra'));
+      expect(result.sent.sent, true);
+      expect(result.command, '/model gpt-6.1-sol --reasoning=ultra');
+      expect(h.state.model?['id'], 'gpt-6-astra');
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(h.state.model?['id'], 'gpt-6.1-sol');
+      expect(h.state.model?['effort'], 'ultra');
+      expect(h.state.rows, rows);
+    }
+    final parent = source.open(r'$2');
+    addTearDown(parent.close);
+    final subagent = parent.openAgent('a1f0c2')!;
+    addTearDown(subagent.close);
+    expect(await subagent.models(), same(ModelCatalog.empty));
+    expect((await subagent.switchModel(const ModelChange.effort('high'))).sent.reason, NotSent.other);
   });
 }

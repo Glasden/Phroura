@@ -31,6 +31,20 @@ abstract final class ChatSize {
   static const inputButton = 40.0;
   static const inputLines = 5;
 
+  /// Folded (ADR-0056): the short capsule's inset from the screen's edges
+  /// and its words' top. Open: least height, corner, the words' top and side
+  /// insets, the gap between them and the buttons' row, and the motion
+  /// between the two.
+  static const inputFolded = 44.0;
+  static const inputFoldedTop = 17.0;
+  static const inputOpen = 96.0;
+  static const inputOpenRadius = 26.0;
+  static const inputOpenTop = 15.0;
+  static const inputTextSide = 18.0;
+  static const inputRowGap = 11.0;
+  static const inputMotion = Duration(milliseconds: 280);
+  static const inputCurve = Cubic(.2, .8, .2, 1);
+
   /// The row above the input: capsules' height and the gap under them.
   static const capsule = 38.0;
   static const capsuleGap = 10.0;

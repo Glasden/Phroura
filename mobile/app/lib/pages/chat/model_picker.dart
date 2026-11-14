@@ -1,0 +1,958 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart';
+
+import '../../glass/glass.dart';
+import '../../theme/glass_style.dart';
+import '../../l10n/app_localizations.dart';
+import '../../state/chat.dart';
+import '../../theme/tokens.dart';
+import '../../ui/icons.dart';
+import '../../ui/switch.dart';
+import 'cards.dart' show effortWord;
+
+/// The picker's measures (DESIGN-mobile §5.4, canvas J row).
+abstract final class ModelSize {
+  /// The effort bar: its inset from the screen's edges, height, and the
+  /// track's inner inset; Claude's "auto" capsule; a stop's dot and the
+  /// knob.
+  static const barSide = 24.0;
+  static const bar = 60.0;
+  static const barInset = 4.0;
+  static const auto = 64.0;
+  static const dot = 6.0;
+  static const knob = 44.0;
+
+  /// The first and last stops' centers from the track's ends.
+  static const stopEnd = 26.0;
+
+  /// The title over the bar: its bottom above the bar's bottom.
+  static const titleAbove = 68.0;
+
+  /// The sheet: inset from the screen's edges, corner; its group and rows.
+  static const sheetInset = 8.0;
+  static const sheetRadius = 34.0;
+  static const groupRadius = 22.0;
+  static const modelRow = 56.0;
+  static const ultracodeRow = 66.0;
+  static const done = 54.0;
+
+  /// The list over the model row: width, corner, a row's least height, and
+  /// its right edge in from the screen's.
+  static const listWidth = 236.0;
+  static const listRadius = 24.0;
+  static const listRow = 48.0;
+  static const listRight = 26.0;
+
+  static const knobMotion = Duration(milliseconds: 220);
+  static const sheetMotion = Duration(milliseconds: 320);
+  static const listMotion = Duration(milliseconds: 200);
+}
+
+/// A model's name is at most this long (as the desktop's).
+const _nameMost = 48;
+
+/// A name for a Claude model's id as the agent writes its names:
+/// "claude-opus-5-5" is Opus 5.5, "claude-3-5-sonnet-20241022" Sonnet 3.5.
+/// An id it can't read shows as it is (the desktop's chatModelOfID).
+String modelNameOfId(String id) {
+  final at = id.indexOf('claude-');
+  if (at < 0) return id;
+  var s = id.substring(at + 'claude-'.length);
+  var suffix = '';
+  final bracket = s.indexOf('[');
+  if (bracket >= 0) {
+    suffix = ' ${s.substring(bracket)}';
+    s = s.substring(0, bracket);
+  }
+  final tag = s.indexOf(RegExp('[@:]'));
+  if (tag >= 0) s = s.substring(0, tag);
+  var family = '';
+  final version = <String>[];
+  final letters = RegExp(r'^[a-z]+$'), digits = RegExp(r'^[0-9]{1,2}$');
+  for (final part in s.split('-')) {
+    if (part.isNotEmpty && letters.hasMatch(part) && family.isEmpty) {
+      family = part;
+    } else if (digits.hasMatch(part)) {
+      version.add(part);
+    } else if (family.isNotEmpty) {
+      // A date, or a provider's revision: the name is complete.
+      break;
+    }
+  }
+  if (family.isEmpty) return id;
+  var name = family[0].toUpperCase() + family.substring(1);
+  if (version.isNotEmpty) name += ' ${version.join('.')}';
+  return name + suffix;
+}
+
+/// The model and level the agent is on, as its record says (protocol §6.13,
+/// model). Every field is untrusted text.
+@immutable
+class ModelNow {
+  const ModelNow({this.id, this.name, this.effort, this.ultracode = false});
+
+  factory ModelNow.of(Map<String, Object?>? m) {
+    String? str(Object? v) => v is String && v.isNotEmpty ? v : null;
+    return ModelNow(
+      id: str(m?['id']),
+      name: str(m?['name']),
+      effort: str(m?['effort']),
+      ultracode: m?['ultracode'] == true,
+    );
+  }
+
+  final String? id;
+
+  /// The agent's own name for it.
+  final String? name;
+  final String? effort;
+  final bool ultracode;
+
+  /// What it shows by: the agent's name, else the catalog's for its id
+  /// (Codex), else one made of its id; made safe. Null when nothing says.
+  String? shown(ModelCatalog catalog) {
+    final listed = catalog.models.where((m) => m.id == id).firstOrNull?.name;
+    final raw = name ?? (id == null ? null : (listed ?? modelNameOfId(id!)));
+    if (raw == null) return null;
+    final safe = TextSafe.line(raw, _nameMost);
+    return safe.isEmpty ? null : safe;
+  }
+
+  /// Claude: the alias of the kind it is on, as its name or id says; null
+  /// when none is. The default is a choice, not a kind.
+  String? kindIn(ModelCatalog catalog) {
+    final s = (name ?? id ?? '').toLowerCase();
+    if (s.isEmpty) return null;
+    for (final m in catalog.models) {
+      if (m.id != 'default' && s.contains(m.id)) return m.id;
+    }
+    return null;
+  }
+}
+
+/// What the picker has chosen (ADR-0056): the model (Claude's alias or
+/// Codex's id), the level ("auto" is Claude's auto), Ultracode.
+@immutable
+class ModelPick {
+  const ModelPick({this.model, this.effort, this.ultracode = false});
+
+  /// Where the picker starts: the agent's settings, as far as the catalog
+  /// can name them.
+  factory ModelPick.of(ModelNow now, ModelCatalog catalog, {required bool claude}) {
+    final e = now.effort;
+    if (claude) {
+      return ModelPick(
+        model: now.kindIn(catalog),
+        effort: e != null && (catalog.efforts.contains(e) || (catalog.auto && e == 'auto')) ? e : null,
+        ultracode: now.ultracode,
+      );
+    }
+    final listed = now.id != null && catalog.models.any((m) => m.id == now.id);
+    return ModelPick(
+      model: listed ? now.id : null,
+      effort: listed && e != null && catalog.effortsOf(now.id!).contains(e) ? e : null,
+    );
+  }
+
+  final String? model;
+  final String? effort;
+  final bool ultracode;
+
+  ModelPick copyWith({String? model, String? effort, bool? ultracode}) =>
+      ModelPick(model: model ?? this.model, effort: effort ?? this.effort, ultracode: ultracode ?? this.ultracode);
+
+  /// The commands from [from] to this (protocol §6.23): Claude's one by one,
+  /// model, level, Ultracode; Codex's one, the model with its level.
+  List<ModelChange> changesFrom(ModelPick from, {required bool claude}) {
+    if (claude) {
+      return [
+        if (model != null && model != from.model) ModelChange.model(model!),
+        if (effort != null && effort != from.effort) ModelChange.effort(effort!),
+        if (ultracode != from.ultracode) ModelChange.ultracode(ultracode),
+      ];
+    }
+    if (model == null || effort == null || (model == from.model && effort == from.effort)) return const [];
+    return [ModelChange.codex(model!, effort!)];
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ModelPick && other.model == model && other.effort == effort && other.ultracode == ultracode;
+
+  @override
+  int get hashCode => Object.hash(model, effort, ultracode);
+}
+
+/// A level in words: the desktop's names, and Codex's own beyond them.
+String levelWord(L10n l, String level) => switch (level) {
+  'minimal' => l.chatEffortMinimal,
+  'none' => l.chatEffortNone,
+  'ultra' => l.chatEffortUltra,
+  'persistent' => l.chatEffortPersistent,
+  _ => effortWord(l, level),
+};
+
+/// What the list calls a model: Claude's default by the interface, the rest
+/// by the catalog.
+String optionName(L10n l, ModelOption m, {required bool claude}) =>
+    claude && m.id == 'default' ? l.modelDefault : m.name;
+
+/// "Opus 5.5 很高 · Ultracode": the settings in words.
+String modelWords(L10n l, String? name, String? effort, {bool ultracode = false}) {
+  final s = [?name, if (effort != null) levelWord(l, effort)].join(' ');
+  if (!ultracode) return s;
+  return s.isEmpty ? 'Ultracode' : '$s · Ultracode';
+}
+
+/// Where the gauge's needle points: [effort]'s place among [levels], 0 to 1;
+/// null (straight up) for auto or a level it does not know.
+double? gaugeAt(List<String> levels, String? effort) {
+  final i = effort == null ? -1 : levels.indexOf(effort);
+  if (i < 0) return null;
+  return levels.length > 1 ? i / (levels.length - 1) : 1;
+}
+
+/// The model button's mark (§5.4): a 240° arc and a needle that turns with
+/// the level, from lower left to lower right; straight up and unlit for auto
+/// or unknown.
+class EffortGauge extends StatelessWidget {
+  const EffortGauge({super.key, required this.size, required this.color, this.at});
+  final double size;
+  final Color color;
+  final double? at;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(size: Size.square(size), painter: _GaugePainter(at, color));
+}
+
+class _GaugePainter extends CustomPainter {
+  _GaugePainter(this.at, this.color);
+  final double? at;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Drawn on a 24 grid around (12, 14), as the canvas's icon.
+    canvas.scale(size.width / 24);
+    const c = Offset(12, 14);
+    final rect = Rect.fromCircle(center: c, radius: 9);
+    double rad(double d) => d * math.pi / 180;
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.7
+      ..strokeCap = StrokeCap.round
+      ..color = color.withValues(alpha: color.a * .38);
+    canvas.drawArc(rect, rad(150), rad(240), false, stroke);
+    stroke.color = color;
+    final f = at;
+    if (f == null) {
+      canvas.drawLine(c, const Offset(12, 8.5), stroke);
+    } else {
+      // From 165° (low) to 15° (high), counterclockwise as on paper.
+      final deg = 165 - f.clamp(0.0, 1.0) * 150;
+      canvas.drawArc(rect, rad(150), rad(210 - deg), false, stroke);
+      final a = rad(deg);
+      canvas.drawLine(c, c + Offset(5.5 * math.cos(a), -5.5 * math.sin(a)), stroke);
+    }
+    canvas.drawCircle(c, 1.6, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_GaugePainter old) => old.at != at || old.color != color;
+}
+
+/// The effort bar (§5.4): glass, 60 high; Claude's "auto" capsule at its
+/// left end, then a track of stops. The picked stretch fills in Inverse to a
+/// glass lens on the picked stop. Tap a stop or drag along the track.
+class EffortSlider extends StatefulWidget {
+  const EffortSlider({
+    super.key,
+    required this.levels,
+    required this.picked,
+    required this.onPick,
+    this.auto = false,
+    this.enabled = true,
+  });
+
+  /// Low to high.
+  final List<String> levels;
+
+  /// One of [levels], "auto", or null for none.
+  final String? picked;
+
+  /// Claude: the "auto" capsule.
+  final bool auto;
+  final bool enabled;
+  final ValueChanged<String> onPick;
+
+  @override
+  State<EffortSlider> createState() => _EffortSliderState();
+}
+
+class _EffortSliderState extends State<EffortSlider> {
+  /// The lens bends more while the finger holds it.
+  final _lift = ValueNotifier<double>(_rest);
+  static const _rest = .85;
+
+  @override
+  void dispose() {
+    _lift.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final motion = reduce ? Duration.zero : ModelSize.knobMotion;
+    const curve = Cubic(.2, .8, .2, 1);
+    final dim = widget.enabled ? 1.0 : .4;
+    Color faded(Color c) => c.withValues(alpha: c.a * dim);
+    // Without the shader there is no lens to bend the fill's edge: a quieter
+    // fill and an Inverse knob over it (canvas J3, solid).
+    final solid = !GlassScope.of(context).shader;
+    return Glass(
+      radius: ModelSize.bar / 2,
+      child: SizedBox(
+        height: ModelSize.bar,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            const inset = ModelSize.barInset, inner = ModelSize.bar - inset * 2;
+            final left = widget.auto ? inset + ModelSize.auto + inset : inset;
+            final track = box.maxWidth - left - inset;
+            final levels = widget.levels;
+            final n = levels.length;
+            const first = ModelSize.stopEnd;
+            final step = n > 1 ? (track - first * 2) / (n - 1) : 0.0;
+            double center(int i) => first + i * step;
+            final autoOn = widget.auto && widget.picked == 'auto';
+            final sel = autoOn ? -1 : levels.indexOf(widget.picked ?? '');
+            int nearest(double dx) => n <= 1 ? 0 : ((dx - first) / step).round().clamp(0, n - 1);
+            void pickAt(double dx) {
+              if (n == 0) return;
+              final level = levels[nearest(dx)];
+              if (level != widget.picked) widget.onPick(level);
+            }
+
+            final dotOn = faded(
+              solid ? t.color.textSecondary : t.color.onInverse.withValues(alpha: t.dark ? .42 : .6),
+            );
+            final fill = solid ? t.color.text.withValues(alpha: t.dark ? .2 : .13) : t.color.inverse;
+            final fillTo = sel < 0 ? 0.0 : (solid ? math.min(track, center(sel) + inner / 2) : center(sel));
+            final dotOff = faded(t.color.textMuted.withValues(alpha: .55));
+            return IgnorePointer(
+              ignoring: !widget.enabled,
+              child: Stack(
+                children: [
+                  if (widget.auto)
+                    Positioned(
+                      left: inset,
+                      top: inset,
+                      width: ModelSize.auto,
+                      height: inner,
+                      child: Semantics(
+                        button: true,
+                        selected: autoOn,
+                        label: l.chatEffortAuto,
+                        excludeSemantics: true,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: autoOn ? null : () => widget.onPick('auto'),
+                          child: AnimatedContainer(
+                            duration: reduce ? Duration.zero : const Duration(milliseconds: 180),
+                            decoration: BoxDecoration(
+                              color: autoOn ? faded(t.color.inverse) : t.color.inverse.withValues(alpha: 0),
+                              borderRadius: BorderRadius.circular(inner / 2),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              l.chatEffortAuto,
+                              style: t.control.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: faded(autoOn ? t.color.onInverse : t.color.textSecondary),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    left: left,
+                    top: inset,
+                    width: track,
+                    height: inner,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTapUp: (d) => pickAt(d.localPosition.dx),
+                      onHorizontalDragStart: (d) {
+                        _lift.value = 1;
+                        pickAt(d.localPosition.dx);
+                      },
+                      onHorizontalDragUpdate: (d) => pickAt(d.localPosition.dx),
+                      onHorizontalDragEnd: (_) => _lift.value = _rest,
+                      onHorizontalDragCancel: () => _lift.value = _rest,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(color: t.chip, borderRadius: BorderRadius.circular(inner / 2)),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            AnimatedPositioned(
+                              duration: motion,
+                              curve: curve,
+                              left: 0,
+                              top: 0,
+                              bottom: 0,
+                              width: fillTo,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: sel < 0 ? fill.withValues(alpha: 0) : faded(fill),
+                                  borderRadius: BorderRadius.circular(inner / 2),
+                                ),
+                              ),
+                            ),
+                            for (var i = 0; i < n; i++)
+                              Positioned(
+                                left: center(i) - ModelSize.dot / 2,
+                                top: (inner - ModelSize.dot) / 2,
+                                width: ModelSize.dot,
+                                height: ModelSize.dot,
+                                child: AnimatedContainer(
+                                  duration: motion,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: i == sel
+                                        ? dotOff.withValues(alpha: 0)
+                                        : i < sel
+                                        ? dotOn
+                                        : dotOff,
+                                  ),
+                                ),
+                              ),
+                            if (sel >= 0)
+                              AnimatedPositioned(
+                                key: const ValueKey('knob'),
+                                duration: motion,
+                                curve: curve,
+                                left: center(sel) - ModelSize.knob / 2,
+                                top: (inner - ModelSize.knob) / 2,
+                                width: ModelSize.knob,
+                                height: ModelSize.knob,
+                                child: IgnorePointer(
+                                  child: solid
+                                      ? DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: faded(t.color.inverse),
+                                            boxShadow: [GlassStyle.of(context).lensShadow],
+                                          ),
+                                        )
+                                      : GlassLens(radius: ModelSize.knob / 2, lift: _lift),
+                                ),
+                              ),
+                            for (var i = 0; i < n; i++)
+                              Positioned(
+                                left: center(i) - inner / 2,
+                                top: 0,
+                                width: inner,
+                                height: inner,
+                                child: Semantics(
+                                  button: true,
+                                  selected: i == sel,
+                                  label: levelWord(l, levels[i]),
+                                  onTap: () => widget.onPick(levels[i]),
+                                  child: const SizedBox.expand(),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Over the bar: the settings picked, which open the sheet, and a line of
+/// what happens next.
+class SliderTitle extends StatelessWidget {
+  const SliderTitle({super.key, required this.words, this.ultracode = false, required this.hint, required this.onTap});
+  final String words;
+  final bool ultracode;
+  final String hint;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(
+          button: true,
+          label: l.modelOpenSheet,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: SizedBox(
+              height: Floating.target,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        words,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.title.copyWith(fontSize: 21, height: 1.2),
+                      ),
+                    ),
+                    if (ultracode) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        '· Ultracode',
+                        style: t.body.copyWith(fontSize: 16, fontWeight: FontWeight.w500, color: t.color.textSecondary),
+                      ),
+                    ],
+                    const SizedBox(width: 6),
+                    PhIconView(PhIcon.chevronRight, size: 18, color: t.color.textSecondary),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        SizedBox(
+          height: 18,
+          child: Text(
+            hint,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.caption.copyWith(height: 18 / 12.5, color: t.color.textMuted),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The sheet (§5.4): strong glass from the bottom, the model row, Claude's
+/// Ultracode switch, a note, and "done".
+class ModelSheet extends StatelessWidget {
+  const ModelSheet({
+    super.key,
+    required this.claude,
+    required this.modelName,
+    required this.ultracode,
+    required this.listOpen,
+    required this.onList,
+    required this.onUltracode,
+    required this.onDone,
+    this.busy,
+  });
+
+  final bool claude;
+  final String modelName;
+  final bool ultracode;
+  final bool listOpen;
+  final VoidCallback onList;
+  final ValueChanged<bool> onUltracode;
+  final VoidCallback onDone;
+
+  /// Why nothing can change now; null when it can.
+  final String? busy;
+
+  /// The model row's top in the sheet: the list stands over it.
+  static double rowTop({required bool busy}) => 10 + 5 + 12 + (busy ? 20 + 12 : 0);
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final can = busy == null;
+    final ink = can ? t.color.text : t.color.textMuted;
+    final second = can ? t.color.textSecondary : t.color.textMuted;
+    return Semantics(
+      container: true,
+      label: claude ? l.modelSheetClaude : l.modelSheetModel,
+      explicitChildNodes: true,
+      child: Glass(
+        radius: ModelSize.sheetRadius,
+        strong: true,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 5,
+                  decoration: BoxDecoration(color: t.color.border, borderRadius: BorderRadius.circular(3)),
+                ),
+              ),
+              if (!can) ...[
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 20,
+                  child: Text(
+                    busy!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.callout.copyWith(fontSize: 13, height: 20 / 13, color: t.color.textSecondary),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: t.chip,
+                  borderRadius: BorderRadius.circular(ModelSize.groupRadius),
+                  border: Border.all(color: t.color.hairline),
+                ),
+                child: Column(
+                  children: [
+                    Semantics(
+                      button: true,
+                      expanded: listOpen,
+                      enabled: can,
+                      label: '${l.modelSheetModel} $modelName',
+                      excludeSemantics: true,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: can ? onList : null,
+                        child: SizedBox(
+                          height: ModelSize.modelRow,
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 16, right: 14),
+                            child: Row(
+                              children: [
+                                Text(l.modelSheetModel, style: t.body.copyWith(fontSize: 16, color: ink)),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    modelName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.right,
+                                    style: t.body.copyWith(color: second),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                PhIconView(listOpen ? PhIcon.chevronUp : PhIcon.chevronDown, size: 16, color: second),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (claude) ...[
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Container(height: 1, color: t.color.hairline),
+                      ),
+                      MergeSemantics(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: can ? () => onUltracode(!ultracode) : null,
+                          child: SizedBox(
+                            height: ModelSize.ultracodeRow,
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 16, right: 14),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text('Ultracode', style: t.body.copyWith(fontSize: 16, color: ink)),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          l.modelUltracodeNote,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: t.caption.copyWith(height: 1.35, color: t.color.textMuted),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  PhSwitch(
+                                    value: ultracode,
+                                    onChanged: can ? onUltracode : null,
+                                    semanticLabel: 'Ultracode',
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                claude ? l.modelNoteClaude : l.modelNoteCodex,
+                style: t.caption.copyWith(height: 18 / 12.5, color: t.color.textMuted),
+              ),
+              const SizedBox(height: 16),
+              Semantics(
+                button: true,
+                label: l.modelDone,
+                excludeSemantics: true,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onDone,
+                  child: Container(
+                    height: ModelSize.done,
+                    decoration: BoxDecoration(
+                      color: t.color.inverse,
+                      borderRadius: BorderRadius.circular(ModelSize.done / 2),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      l.modelDone,
+                      style: t.body.copyWith(fontSize: 16, fontWeight: FontWeight.w600, color: t.color.onInverse),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The models, over the sheet's model row (§5.4): strong glass, the picked
+/// one ticked and bold; it scrolls when there are many.
+class ModelList extends StatelessWidget {
+  const ModelList({super.key, required this.catalog, required this.claude, required this.picked, required this.onPick});
+  final ModelCatalog catalog;
+  final bool claude;
+  final String? picked;
+  final ValueChanged<ModelOption> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    return Semantics(
+      container: true,
+      label: l.modelSheetModel,
+      explicitChildNodes: true,
+      child: Glass(
+        radius: ModelSize.listRadius,
+        strong: true,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final m in catalog.models)
+                Semantics(
+                  button: true,
+                  selected: m.id == picked,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onPick(m),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: ModelSize.listRow),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    optionName(l, m, claude: claude),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: t.body.copyWith(
+                                      fontSize: 16,
+                                      height: 1.35,
+                                      fontWeight: m.id == picked ? FontWeight.w600 : FontWeight.w400,
+                                    ),
+                                  ),
+                                  if (claude && m.id == 'default')
+                                    Text(
+                                      l.modelDefaultNote,
+                                      style: t.caption.copyWith(height: 1.35, color: t.color.textMuted),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            SizedBox.square(
+                              dimension: 18,
+                              child: m.id == picked ? PhIconView(PhIcon.check, size: 18, color: t.color.text) : null,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What a switch is doing (§5.4).
+enum SwitchPhase {
+  idle,
+  switching,
+
+  /// Nothing came of it in time.
+  lost,
+
+  /// chat.model sent nothing ([ModelSwitch.reason]).
+  failed,
+}
+
+/// Runs a switch (§5.4, ADR-0056): each command through chat.model, then
+/// waits until the record shows it took (Claude: a user row of the command;
+/// Codex: the model and level it asked for) before the next. Gives up after
+/// [wait], which does not run out while [dialogOpen] says a box asks the
+/// user (as the desktop, ADR-0024).
+class ModelSwitch extends ChangeNotifier {
+  ModelSwitch(
+    this.handle, {
+    required this.dialogOpen,
+    this.wait = const Duration(seconds: 10),
+    this.shown = const Duration(seconds: 8),
+  });
+
+  final ChatHandle handle;
+  final bool Function() dialogOpen;
+
+  /// How long a command may take; how long the outcome of one that did not
+  /// go shows.
+  final Duration wait, shown;
+
+  SwitchPhase _phase = SwitchPhase.idle;
+  NotSent? _reason;
+  ModelChange? _change;
+  Timer? _wait, _shown;
+  VoidCallback? _stop;
+  int _run = 0;
+  bool _disposed = false;
+
+  SwitchPhase get phase => _phase;
+  bool get busy => _phase == SwitchPhase.switching;
+
+  /// Why the last switch sent nothing.
+  NotSent? get reason => _reason;
+
+  /// The command under way.
+  ModelChange? get change => _change;
+
+  Future<void> run(List<ModelChange> changes) async {
+    if (busy || changes.isEmpty || _disposed) return;
+    final run = ++_run;
+    _shown?.cancel();
+    _reason = null;
+    _set(SwitchPhase.switching);
+    for (final c in changes) {
+      _change = c;
+      _set(SwitchPhase.switching);
+      final from = handle.state.rows.lastOrNull;
+      final r = await handle.switchModel(c);
+      if (_disposed || run != _run) return;
+      if (!r.sent.sent) return _end(SwitchPhase.failed, r.sent.reason);
+      final took = await _took(c, r.command, from == null ? null : (from.offset, from.index));
+      if (_disposed || run != _run) return;
+      if (!took) return _end(SwitchPhase.lost);
+    }
+    _change = null;
+    _set(SwitchPhase.idle);
+  }
+
+  void _end(SwitchPhase phase, [NotSent? reason]) {
+    _change = null;
+    _reason = reason;
+    _set(phase);
+    _shown = Timer(shown, () {
+      if (!_disposed && _phase == phase) _set(SwitchPhase.idle);
+    });
+  }
+
+  void _set(SwitchPhase p) {
+    _phase = p;
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Whether the record shows [c] took: for Claude a row after [from].
+  Future<bool> _took(ModelChange c, String? command, (int, int)? from) {
+    final codex = c.model != null && c.effort != null;
+    bool done() {
+      final s = handle.state;
+      if (codex) return s.model?['id'] == c.model && s.model?['effort'] == c.effort;
+      if (command == null) return false;
+      for (final r in s.rows.reversed) {
+        if (from != null && (r.offset < from.$1 || r.offset == from.$1 && r.index <= from.$2)) break;
+        if (r.kind == 'user' && r.text == command) return true;
+      }
+      return false;
+    }
+
+    if (done()) return Future.value(true);
+    final result = Completer<bool>();
+    void check() {
+      if (!result.isCompleted && done()) result.complete(true);
+    }
+
+    void arm() {
+      _wait = Timer(wait, () {
+        if (result.isCompleted) return;
+        if (dialogOpen()) return arm();
+        result.complete(false);
+      });
+    }
+
+    handle.addListener(check);
+    arm();
+    _stop = () {
+      if (!result.isCompleted) result.complete(false);
+    };
+    return result.future.whenComplete(() {
+      handle.removeListener(check);
+      _wait?.cancel();
+      _stop = null;
+    });
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _stop?.call();
+    _wait?.cancel();
+    _shown?.cancel();
+    super.dispose();
+  }
+}

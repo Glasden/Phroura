@@ -1,0 +1,353 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:phroura/glass/glass.dart';
+import 'package:phroura/pages/chat/composer.dart';
+import 'package:phroura/pages/chat/model_picker.dart';
+import 'package:phroura/pages/prompt/prompt_panel.dart';
+import 'package:phroura/state/chat.dart';
+import 'package:phroura/state/fake/fake_chat.dart';
+import 'package:phroura/state/fake/fake_prompts.dart';
+import 'package:phroura/state/fake/scenario.dart';
+import 'package:phroura/state/settings.dart';
+
+import 'chat_support.dart';
+import 'support/prompt_host.dart';
+import 'support/shots.dart';
+
+// The input folded and open, and the model picker (DESIGN-mobile §5.4,
+// ADR-0056, canvas J row).
+
+Rect _composer(WidgetTester tester) => tester.getRect(find.byType(Composer));
+
+/// The effort bar's stop [i] of [n], Claude's (after "auto") or Codex's.
+Offset _stop(WidgetTester tester, int i, int n, {bool auto = true}) {
+  final r = tester.getRect(find.byType(EffortSlider));
+  final left = r.left + (auto ? 72 : 4);
+  final track = r.width - (auto ? 76 : 8);
+  return Offset(left + 26 + i * (track - 52) / (n - 1), r.center.dy);
+}
+
+/// A tap on the veil, well above the bar's title.
+Future<void> _beside(WidgetTester tester) async {
+  await tester.tapAt(const Offset(195, 300));
+  await tester.pump();
+}
+
+List<String> _userRows(FakeChat chat) => [
+  for (final r in chat.state.rows)
+    if (r.kind == 'user' && (r.text ?? '').startsWith('/')) r.text!,
+];
+
+Future<void> _openBar(WidgetTester tester) async {
+  await tester.tap(find.byType(EffortGauge));
+  await tester.pump();
+  await settle(tester);
+}
+
+/// A handle that sends and never sees the result.
+class _Silent extends FakeChat {
+  _Silent() : super(const [], model: const {'id': 'claude-opus-5-5', 'name': 'Opus 5.5', 'effort': 'high'});
+  int switches = 0;
+
+  @override
+  Future<ModelSent> switchModel(ModelChange change) async {
+    switches++;
+    return const ModelSent(Sent.ok(), command: '/effort low');
+  }
+}
+
+void main() {
+  testWidgets('the input is short until the keyboard is wanted, and open while it holds words', (tester) async {
+    await pumpChat(tester, chatStore(), 'attach');
+    var r = _composer(tester);
+    expect(r.left, 44);
+    expect(r.width, 390 - 88);
+    expect(r.height, 56);
+    expect(find.text('发给 Claude Code'), findsOneWidget);
+
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    await settle(tester);
+    r = _composer(tester);
+    expect(r.left, 12);
+    expect(r.width, 390 - 24);
+    expect(r.height, 96);
+    // Open, the model and level sit by the gauge.
+    expect(find.text('Opus 5.5 高'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '再看一下');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await settle(tester);
+    expect(_composer(tester).width, 390 - 24, reason: 'words keep it open');
+
+    await tester.enterText(find.byType(TextField), '');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await settle(tester);
+    expect(_composer(tester).width, 390 - 88);
+  });
+
+  testWidgets('the gauge opens the effort bar; a tap beside it switches, then the record says so', (tester) async {
+    final store = chatStore();
+    await pumpChat(tester, store, 'attach');
+    final chat = chatOf(store, 'attach');
+    await _openBar(tester);
+    expect(find.byType(EffortSlider), findsOneWidget);
+    expect(find.text('Opus 5.5 高'), findsOneWidget);
+    expect(find.text('自动'), findsOneWidget);
+
+    await tester.tapAt(_stop(tester, 3, 5));
+    await tester.pump();
+    expect(find.text('Opus 5.5 很高'), findsOneWidget);
+    expect(find.text('点空白处收起并切换'), findsOneWidget);
+
+    await _beside(tester);
+    expect(find.text('正在切换…'), findsOneWidget);
+    await settle(tester);
+    expect(_userRows(chat), ['/effort xhigh']);
+    expect(chat.state.model?['effort'], 'xhigh');
+    expect(find.text('正在切换…'), findsNothing);
+  });
+
+  testWidgets('Max says it is for this session; auto sits apart', (tester) async {
+    final store = chatStore();
+    await pumpChat(tester, store, 'attach');
+    await _openBar(tester);
+    await tester.tapAt(_stop(tester, 4, 5));
+    await tester.pump();
+    expect(find.text('最高只对本会话生效 · 点空白处收起并切换'), findsOneWidget);
+    await tester.tap(find.text('自动'));
+    await tester.pump();
+    expect(find.text('Opus 5.5 自动'), findsOneWidget);
+    await _beside(tester);
+    await settle(tester);
+    expect(_userRows(chatOf(store, 'attach')), ['/effort auto']);
+  });
+
+  testWidgets('the sheet changes the model and Ultracode; they go one by one, each after the last shows', (
+    tester,
+  ) async {
+    final store = chatStore();
+    await pumpChat(tester, store, 'attach');
+    final chat = chatOf(store, 'attach');
+    await _openBar(tester);
+    await tester.tap(find.text('Opus 5.5 高'));
+    await tester.pump();
+    await settle(tester);
+    expect(find.byType(ModelSheet), findsOneWidget);
+    expect(find.text('Claude Code 会把模型和强度存为新会话的默认值；最高和 Ultracode 只对本会话生效。'), findsOneWidget);
+
+    await tester.tap(find.text('模型'));
+    await tester.pump();
+    await settle(tester);
+    expect(find.text('Claude Code 推荐的模型'), findsOneWidget);
+    await tester.tap(find.text('Sonnet'));
+    await tester.pump();
+    await settle(tester);
+    await tester.tap(find.text('Ultracode').first);
+    await tester.pump();
+    await tester.tap(find.text('完成'));
+    await tester.pump();
+
+    expect(find.text('正在切换…'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(_userRows(chat), ['/model sonnet'], reason: 'the next waits for the first to show');
+    await settle(tester);
+    expect(_userRows(chat), ['/model sonnet', '/effort ultracode on']);
+    expect(chat.state.model?['name'], 'Sonnet 5.5');
+    expect(chat.state.model?['ultracode'], true);
+    expect(find.text('正在切换…'), findsNothing);
+  });
+
+  testWidgets("Codex: the bar has the model's levels; a model takes its default level", (tester) async {
+    final store = chatStore();
+    await pumpChat(tester, store, r'$7');
+    final chat = chatOf(store, r'$7');
+    await _openBar(tester);
+    expect(find.text('自动'), findsNothing);
+    // GPT-6-Astra: low, medium, high, xhigh, max, ultra.
+    await tester.tapAt(_stop(tester, 5, 6, auto: false));
+    await tester.pump();
+    expect(find.text('GPT-6-Astra Ultra'), findsOneWidget);
+    await tester.tap(find.text('GPT-6-Astra Ultra'));
+    await tester.pump();
+    await settle(tester);
+    expect(find.text('更改应用于当前 Codex 会话。'), findsOneWidget);
+    expect(find.text('Ultracode'), findsNothing);
+    await tester.tap(find.text('模型'));
+    await tester.pump();
+    await settle(tester);
+    await tester.tap(find.text('GPT-6.1-Terra'));
+    await tester.pump();
+    await settle(tester);
+    await tester.tap(find.text('完成'));
+    await tester.pump();
+    await settle(tester);
+    expect(chat.state.model?['id'], 'gpt-6.1-terra');
+    expect(chat.state.model?['effort'], 'medium');
+    expect(find.text('正在切换…'), findsNothing);
+  });
+
+  testWidgets('/model typed in the input opens the bar instead of going', (tester) async {
+    final store = chatStore();
+    await pumpChat(tester, store, 'attach');
+    final chat = chatOf(store, 'attach');
+    final before = chat.state.rows.length;
+    await tester.enterText(find.byType(TextField), '/model');
+    await tester.pump();
+    await tester.tap(find.bySemanticsLabel('发送'));
+    await tester.pump();
+    await settle(tester);
+    expect(find.byType(EffortSlider), findsOneWidget);
+    expect(chat.state.rows.length, before);
+    expect(find.text('/model'), findsNothing);
+  });
+
+  testWidgets('while the agent works the bar says why and nothing changes', (tester) async {
+    final store = chatStore();
+    await pumpChat(tester, store, 'f2');
+    await _openBar(tester);
+    expect(find.text('Claude Code 空闲时才能切换'), findsOneWidget);
+    await tester.tapAt(_stop(tester, 0, 5));
+    await tester.pump();
+    expect(find.text('Opus 5.5 高'), findsOneWidget);
+    await _beside(tester);
+    await settle(tester);
+    expect(_userRows(chatOf(store, 'f2')), isEmpty);
+  });
+
+  testWidgets('nothing shows in 10 s: lost; a box asking the user stops the clock', (tester) async {
+    final h = _Silent();
+    var dialog = false;
+    final s = ModelSwitch(h, dialogOpen: () => dialog);
+    addTearDown(s.dispose);
+    s.run([const ModelChange.effort('low')]);
+    await tester.pump();
+    expect(s.phase, SwitchPhase.switching);
+    dialog = true;
+    await tester.pump(const Duration(seconds: 25));
+    expect(s.phase, SwitchPhase.switching, reason: 'the box is open');
+    dialog = false;
+    await tester.pump(const Duration(seconds: 11));
+    expect(s.phase, SwitchPhase.lost);
+    await tester.pump(const Duration(seconds: 9));
+    expect(s.phase, SwitchPhase.idle);
+    expect(h.switches, 1);
+  });
+
+  testWidgets('a switch sends nothing: it says why and the rest do not go', (tester) async {
+    final h = FakeChat(const [], model: const {'id': 'claude-opus-5-5'})..close();
+    final s = ModelSwitch(h, dialogOpen: () => false);
+    addTearDown(s.dispose);
+    await s.run([const ModelChange.model('sonnet'), const ModelChange.effort('low')]);
+    expect(s.phase, SwitchPhase.failed);
+    expect(s.reason, NotSent.other);
+    await tester.pump(const Duration(seconds: 9));
+    expect(s.phase, SwitchPhase.idle);
+  });
+
+  test('a picked change becomes its commands', () {
+    const from = ModelPick(model: 'opus', effort: 'high');
+    expect(
+      const ModelPick(model: 'sonnet', effort: 'max', ultracode: true).changesFrom(from, claude: true),
+      const [ModelChange.model('sonnet'), ModelChange.effort('max'), ModelChange.ultracode(true)],
+    );
+    expect(from.changesFrom(from, claude: true), isEmpty);
+    expect(
+      const ModelPick(model: 'gpt-6.1-terra', effort: 'medium').changesFrom(
+        const ModelPick(model: 'gpt-6-astra', effort: 'high'),
+        claude: false,
+      ),
+      const [ModelChange.codex('gpt-6.1-terra', 'medium')],
+    );
+    expect(modelNameOfId('claude-opus-5-5'), 'Opus 5.5');
+    expect(modelNameOfId('claude-3-5-sonnet-20241022'), 'Sonnet 3.5');
+    expect(modelNameOfId('claude-opus-5-5[1m]'), 'Opus 5.5 [1m]');
+    expect(modelNameOfId('gpt-6-astra'), 'gpt-6-astra');
+    expect(gaugeAt(claudeCatalog.efforts, 'low'), 0);
+    expect(gaugeAt(claudeCatalog.efforts, 'max'), 1);
+    expect(gaugeAt(claudeCatalog.efforts, 'auto'), isNull);
+  });
+
+  testWidgets("the box the phone's own switch raised is answered like any box, without kiln red", (tester) async {
+    final store = storeFor(Scenario.typical, ThemeChoice.dark, GlassMaterial.solid);
+    (store.prompts as FakePrompts).show(r'$1', promptSwitch());
+    await pumpApp(tester, store, home: const PromptHost(sessionId: r'$1', switchTarget: 'Opus'));
+    await settle(tester);
+    expect(find.text('刚才的切换要你确认'), findsOneWidget);
+    expect(find.text('切到 Opus 时 Claude Code 弹出了确认，答完才生效。'), findsOneWidget);
+    expect(find.text('Yes, switch to Opus 5.5'), findsOneWidget);
+    expect(find.text('No, go back'), findsOneWidget);
+    expect(find.text('按 Esc 关掉它'), findsNothing);
+    final glass = tester.widget<Glass>(
+      find.descendant(of: find.byType(PromptPanel), matching: find.byType(Glass)).first,
+    );
+    expect(glass.warm, isFalse);
+  });
+
+  for (final (look, theme, material) in looks) {
+    Future<void> open(WidgetTester tester, String id) =>
+        pumpChat(tester, chatStore(theme: theme, material: material), id);
+
+    testWidgets('model j1 folded $look', (tester) async {
+      await open(tester, 'attach');
+      await shot(tester, 'model-j1-folded-$look');
+    });
+
+    testWidgets('model j2 open $look', (tester) async {
+      await open(tester, 'attach');
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      await settle(tester);
+      await shot(tester, 'model-j2-open-$look');
+    });
+
+    testWidgets('model j3 bar $look', (tester) async {
+      await open(tester, 'attach');
+      await _openBar(tester);
+      await tester.tapAt(_stop(tester, 3, 5));
+      await tester.pump();
+      await settle(tester);
+      await shot(tester, 'model-j3-bar-$look');
+    });
+
+    testWidgets('model j3 codex $look', (tester) async {
+      await open(tester, r'$7');
+      await _openBar(tester);
+      await shot(tester, 'model-j3-codex-$look');
+    });
+
+    testWidgets('model j4 sheet $look', (tester) async {
+      await open(tester, 'attach');
+      await _openBar(tester);
+      await tester.tap(find.text('Opus 5.5 高'));
+      await tester.pump();
+      await settle(tester);
+      await shot(tester, 'model-j4-sheet-$look');
+      await tester.tap(find.text('模型'));
+      await tester.pump();
+      await settle(tester);
+      await shot(tester, 'model-j4-list-$look');
+    });
+
+    testWidgets('model j5 switching $look', (tester) async {
+      await open(tester, 'attach');
+      await _openBar(tester);
+      await tester.tapAt(_stop(tester, 1, 5));
+      await tester.pump();
+      await _beside(tester);
+      await tester.pump(const Duration(milliseconds: 400));
+      await shot(tester, 'model-j5-switching-$look');
+      await settle(tester);
+    });
+
+    testWidgets('model j5 confirm $look', (tester) async {
+      final store = storeFor(Scenario.typical, theme, material);
+      (store.prompts as FakePrompts).show(r'$1', promptSwitch());
+      await pumpApp(tester, store, home: const PromptHost(sessionId: r'$1', switchTarget: 'Opus'));
+      await settle(tester);
+      await shot(tester, 'model-j5-confirm-$look');
+    });
+  }
+}

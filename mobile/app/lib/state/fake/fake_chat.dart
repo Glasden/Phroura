@@ -62,7 +62,8 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
     this.older,
     this.olderAfter,
     this.agentRows,
-  }) {
+    this.readOnly = false,
+  }) : _codex = (model?['id'] as String? ?? '').startsWith('gpt-') {
     state.apply(ChatUpdate(reset: true, rows: rows, agents: agents, delegations: delegations, model: model));
   }
 
@@ -79,6 +80,8 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
   Timer? olderTimer;
 
   bool closed = false;
+  final bool readOnly, _codex;
+  final _modelTimers = <Timer>[];
 
   /// What the page sent (and the attachments each carried) and how often
   /// it interrupted.
@@ -139,18 +142,118 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
   }
 
   @override
+  Future<ModelCatalog> models() async =>
+      closed || readOnly ? ModelCatalog.empty : (_codex ? _codexCatalog : claudeCatalog);
+
+  @override
+  Future<ModelSent> switchModel(ModelChange change) async {
+    if (closed || readOnly) return const ModelSent(Sent.not(NotSent.other));
+    final String command;
+    final JsonMap model;
+    if (_codex) {
+      final option = _codexCatalog.models.where((m) => m.id == change.model).firstOrNull;
+      if (option == null || !option.efforts.contains(change.effort) || change.ultracode != null) {
+        return const ModelSent(Sent.not(NotSent.other));
+      }
+      command = '/model ${change.model} --reasoning=${change.effort}';
+      model = {'id': change.model, 'effort': change.effort};
+    } else {
+      if ([change.model, change.effort, change.ultracode].where((v) => v != null).length != 1) {
+        return const ModelSent(Sent.not(NotSent.other));
+      }
+      if (change.model != null) {
+        final target = switch (change.model) {
+          'default' || 'opus' => ('claude-opus-5-5', 'Opus 5.5'),
+          'fable' => ('claude-fable-5-2', 'Fable 5.2'),
+          'sonnet' => ('claude-sonnet-5-5', 'Sonnet 5.5'),
+          'haiku' => ('claude-haiku-5-5', 'Haiku 5.5'),
+          _ => null,
+        };
+        if (target == null) return const ModelSent(Sent.not(NotSent.other));
+        command = '/model ${change.model}';
+        model = {'id': target.$1, 'name': target.$2};
+      } else if (change.effort != null) {
+        if (change.effort != 'auto' && !claudeCatalog.efforts.contains(change.effort)) {
+          return const ModelSent(Sent.not(NotSent.other));
+        }
+        command = '/effort ${change.effort}';
+        model = {'effort': change.effort};
+      } else {
+        command = '/effort ultracode ${change.ultracode! ? 'on' : 'off'}';
+        model = {'ultracode': change.ultracode};
+      }
+    }
+    late final Timer timer;
+    timer = Timer(const Duration(milliseconds: 800), () {
+      _modelTimers.remove(timer);
+      if (closed) return;
+      state.apply(
+        ChatUpdate(
+          model: model,
+          rows: _codex
+              ? const []
+              : [
+                  ChatRow(
+                    offset: state.rows.fold<int>(0, (max, row) => row.offset > max ? row.offset : max) + 700,
+                    kind: 'user',
+                    at: DateTime.now(),
+                    text: command,
+                  ),
+                ],
+        ),
+      );
+      notifyListeners();
+    });
+    _modelTimers.add(timer);
+    return ModelSent(const Sent.ok(), command: command);
+  }
+
+  @override
   ChatHandle? openAgent(String agentId) {
     agentsOpened.add(agentId);
     final rows = agentRows?.call(agentId);
-    return rows == null ? null : FakeChat(rows);
+    return rows == null ? null : FakeChat(rows, readOnly: true);
   }
 
   @override
   void close() {
     closed = true;
     olderTimer?.cancel();
+    for (final timer in _modelTimers) {
+      timer.cancel();
+    }
+    _modelTimers.clear();
   }
 }
+
+const _codexCatalog = ModelCatalog(
+  models: [
+    ModelOption(
+      id: 'gpt-6.1-sol',
+      name: 'GPT-6.1-Sol',
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+      defaultEffort: 'high',
+    ),
+    ModelOption(
+      id: 'gpt-6.1-terra',
+      name: 'GPT-6.1-Terra',
+      efforts: ['low', 'medium', 'high', 'xhigh'],
+      defaultEffort: 'medium',
+    ),
+    ModelOption(
+      id: 'gpt-6-astra',
+      name: 'GPT-6-Astra',
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+      defaultEffort: 'high',
+    ),
+    ModelOption(
+      id: 'gpt-6-luna',
+      name: 'GPT-6-Luna',
+      efforts: ['minimal', 'low', 'medium', 'high'],
+      defaultEffort: 'low',
+    ),
+  ],
+);
 
 final _shots = <(int, String?, int), Future<Uint8List?>>{};
 

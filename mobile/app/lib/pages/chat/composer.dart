@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,11 +12,14 @@ import '../../ui/icons.dart';
 import '../../ui/widgets.dart';
 import 'attach.dart';
 import 'format.dart';
+import 'model_picker.dart' show EffortGauge;
 
-/// The input at the bottom (DESIGN-mobile §5.4): a glass capsule that grows
-/// a few lines, the attachment and model buttons, and send, or interrupt
-/// while the agent works and nothing is typed or attached. Attachments sit
-/// in it above the words (ADR-0055).
+/// The input at the bottom (DESIGN-mobile §5.4): a glass capsule, short
+/// while the keyboard is down and nothing is in it, open and a few lines
+/// tall over the keyboard; the attachment button, the gauge that opens the
+/// model picker (ADR-0056), and send, or interrupt while the agent works and
+/// nothing is typed or attached. Attachments sit in it above the words
+/// (ADR-0055).
 class Composer extends StatefulWidget {
   const Composer({
     super.key,
@@ -23,20 +28,45 @@ class Composer extends StatefulWidget {
     required this.running,
     required this.onSend,
     required this.onInterrupt,
+    this.focusNode,
+    this.open = kAlwaysCompleteAnimation,
     this.model,
+    this.gauge,
+    this.onModel,
+    this.switching = false,
     this.attachments = const [],
     this.sending = false,
     this.onAttach,
     this.onRemove,
     this.onRetry,
+    this.onFieldTap,
   });
 
   final TextEditingController controller;
+  final FocusNode? focusNode;
   final String placeholder;
+
+  /// How open it is (§5.4, ADR-0056): 0 the short capsule with the
+  /// keyboard down and nothing in it, 1 open, the words over a row of
+  /// buttons. The page moves it between the two.
+  final Animation<double> open;
 
   /// The agent works: an empty input offers to interrupt it.
   final bool running;
+
+  /// The model and level in words ("Opus 5.5 很高"), beside the gauge when
+  /// open; null when the record has not said.
   final String? model;
+
+  /// Where the gauge's needle points (gaugeAt); null: straight up.
+  final double? gauge;
+
+  /// The gauge or the words: open the effort bar. Null: this agent has no
+  /// picker, and no gauge shows.
+  final VoidCallback? onModel;
+
+  /// A switch is under way: the gauge dims, nothing can be sent or picked.
+  final bool switching;
   final VoidCallback onSend;
   final VoidCallback onInterrupt;
 
@@ -50,6 +80,9 @@ class Composer extends StatefulWidget {
   final VoidCallback? onAttach;
   final ValueChanged<String>? onRemove;
   final ValueChanged<String>? onRetry;
+
+  /// The words' area was tapped: the keyboard is wanted.
+  final VoidCallback? onFieldTap;
 
   @override
   State<Composer> createState() => _ComposerState();
@@ -79,6 +112,11 @@ class _ComposerState extends State<Composer> {
 
   void _changed() => setState(() {});
 
+  void _tapField() {
+    widget.onFieldTap?.call();
+    widget.focusNode?.requestFocus();
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
@@ -86,110 +124,167 @@ class _ComposerState extends State<Composer> {
     final words = widget.controller.text.trim().isNotEmpty;
     final attached = widget.attachments.isNotEmpty;
     final ready = readyPaths(widget.attachments) != null;
-    final interrupt = !words && !attached && widget.running && !widget.sending;
-    final canSend = (words || attached) && ready && !widget.sending;
-    final buttonPad = (ChatSize.input - ChatSize.inputButton) / 2;
-    final row = Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Padding(
-          padding: EdgeInsets.symmetric(vertical: buttonPad),
-          child: Target(
-            label: l.chatAttach,
-            width: ChatSize.inputButton,
-            height: ChatSize.inputButton,
-            onTap: widget.onAttach,
-            child: const AttachPlus(),
-          ),
-        ),
-        const SizedBox(width: 4),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 15),
-            child: TextField(
-              controller: widget.controller,
-              minLines: 1,
-              maxLines: ChatSize.inputLines,
-              keyboardType: TextInputType.multiline,
-              textInputAction: TextInputAction.newline,
-              style: t.body.copyWith(fontSize: 15.5, height: 1.4),
-              cursorColor: t.color.text,
-              decoration: InputDecoration.collapsed(
-                hintText: widget.placeholder,
-                hintStyle: t.body.copyWith(fontSize: 15.5, height: 1.4, color: t.color.textSecondary),
-              ),
+    final busy = widget.sending || widget.switching;
+    final interrupt = !words && !attached && widget.running && !busy;
+    final canSend = (words || attached) && ready && !busy;
+    final textStyle = t.body.copyWith(fontSize: 15.5, height: 1.4);
+    final field = TextField(
+      controller: widget.controller,
+      focusNode: widget.focusNode,
+      minLines: 1,
+      maxLines: ChatSize.inputLines,
+      keyboardType: TextInputType.multiline,
+      textInputAction: TextInputAction.newline,
+      style: textStyle,
+      cursorColor: t.color.text,
+      onTap: widget.onFieldTap,
+      decoration: InputDecoration.collapsed(
+        hintText: widget.placeholder,
+        hintStyle: textStyle.copyWith(color: t.color.textSecondary),
+      ),
+    );
+    final cards = attached
+        ? Padding(
+            key: const ValueKey('cards'),
+            padding: const EdgeInsets.only(top: 12, left: 12, right: 12),
+            child: AttachmentStrip(
+              attachments: widget.attachments,
+              locked: widget.sending,
+              onRemove: widget.onRemove ?? (_) {},
+              onRetry: widget.onRetry ?? (_) {},
             ),
-          ),
-        ),
-        if (widget.model != null) ...[
-          const SizedBox(width: 4),
-          Padding(
-            padding: EdgeInsets.symmetric(vertical: buttonPad),
-            child: Target(
-              label: l.chatModel(widget.model!),
-              height: ChatSize.inputButton,
-              width: 0,
-              onTap: () {},
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 96),
-                      child: Text(
-                        widget.model!,
-                        style: t.caption.copyWith(color: t.color.textSecondary),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+          )
+        : null;
+    final plus = Target(
+      label: l.chatAttach,
+      width: ChatSize.inputButton,
+      height: ChatSize.inputButton,
+      onTap: widget.onAttach,
+      child: const AttachPlus(),
+    );
+    final send = _SendButton(
+      interrupt: interrupt,
+      sending: widget.sending,
+      enabled: canSend || interrupt,
+      onTap: interrupt ? widget.onInterrupt : (canSend ? widget.onSend : null),
+    );
+    return AnimatedBuilder(
+      animation: widget.open,
+      builder: (context, _) {
+        final o = widget.open.value;
+        double at(double folded, double open) => folded + (open - folded) * o;
+        const edge = ChatSize.inputPadding, button = ChatSize.inputButton;
+        // The words: centered in the short capsule between its buttons; open,
+        // across the top over the buttons' row.
+        final textPad = EdgeInsets.fromLTRB(
+          at(edge + button + 4, ChatSize.inputTextSide),
+          at(ChatSize.inputFoldedTop, ChatSize.inputOpenTop),
+          at(edge + button + 4 + button + 8, ChatSize.inputTextSide),
+          at(ChatSize.inputFoldedTop, edge + button + ChatSize.inputRowGap),
+        );
+        return Glass(
+          radius: at(ChatSize.input / 2, ChatSize.inputOpenRadius),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: at(ChatSize.input, ChatSize.inputOpen)),
+            child: LayoutBuilder(
+              builder: (context, box) => Stack(
+                children: [
+                  Positioned.fill(
+                    child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _tapField),
+                  ),
+                  // One shape with or without attachments, open or not: the
+                  // field keeps its element, and so the keyboard and what is
+                  // being typed.
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ?cards,
+                      KeyedSubtree(
+                        key: const ValueKey('input'),
+                        child: Padding(padding: textPad, child: field),
+                      ),
+                    ],
+                  ),
+                  Positioned(left: edge, bottom: edge, child: plus),
+                  if (widget.onModel != null)
+                    Positioned(
+                      right: edge + button + 4,
+                      bottom: edge,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: math.max(button, box.maxWidth - edge * 2 - button * 2 - 8)),
+                        child: _ModelButton(
+                          open: o,
+                          words: widget.model,
+                          gauge: widget.gauge,
+                          dim: widget.switching,
+                          onTap: busy ? null : widget.onModel,
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 2),
-                    PhIconView(PhIcon.chevronDown, size: 13, color: t.color.textSecondary),
-                  ],
-                ),
+                  Positioned(right: edge, bottom: edge, child: send),
+                ],
               ),
             ),
           ),
-        ],
-        const SizedBox(width: 4),
-        Padding(
-          padding: EdgeInsets.symmetric(vertical: buttonPad),
-          child: _SendButton(
-            interrupt: interrupt,
-            sending: widget.sending,
-            enabled: canSend || interrupt,
-            onTap: interrupt ? widget.onInterrupt : (canSend ? widget.onSend : null),
-          ),
-        ),
-      ],
+        );
+      },
     );
-    return Glass(
-      radius: ChatSize.input / 2,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: ChatSize.input),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: ChatSize.inputPadding),
-          // One shape with or without attachments: the field keeps its
-          // element, and so the keyboard and what is being typed, when the
-          // first card comes or the last one goes.
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (attached)
-                Padding(
-                  key: const ValueKey('cards'),
-                  padding: const EdgeInsets.only(top: 12, left: 4, right: 4),
-                  child: AttachmentStrip(
-                    attachments: widget.attachments,
-                    locked: widget.sending,
-                    onRemove: widget.onRemove ?? (_) {},
-                    onRetry: widget.onRetry ?? (_) {},
+  }
+}
+
+/// The gauge, and when open the model and level beside it (§5.4).
+class _ModelButton extends StatelessWidget {
+  const _ModelButton({required this.open, required this.words, required this.gauge, required this.dim, this.onTap});
+  final double open;
+  final String? words;
+  final double? gauge;
+  final bool dim;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final o = open;
+    double at(double folded, double opened) => folded + (opened - folded) * o;
+    // Faded by its color, not an Opacity: an Opacity inside the glass is a
+    // layer of its own (glass.dart, Lens).
+    final ink = t.color.textSecondary.withValues(alpha: t.color.textSecondary.a * (dim ? .45 : 1));
+    final w = words;
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: l.chatModel(w ?? ''),
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          height: ChatSize.inputButton,
+          child: Padding(
+            padding: EdgeInsets.only(left: at(9, 6), right: at(9, 8)),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                EffortGauge(size: at(22, 17), at: gauge, color: ink),
+                if (w != null && o > 0) ...[
+                  SizedBox(width: 6 * o),
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: 220 * o),
+                      child: Text(
+                        w,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.fade,
+                        style: t.callout.copyWith(height: 1.3, color: ink.withValues(alpha: ink.a * o)),
+                      ),
+                    ),
                   ),
-                ),
-              KeyedSubtree(key: const ValueKey('input'), child: row),
-            ],
+                ],
+              ],
+            ),
           ),
         ),
       ),

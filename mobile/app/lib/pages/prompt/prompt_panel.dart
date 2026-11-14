@@ -79,7 +79,14 @@ class PromptEnd {
 /// in it answers the finger and its button shows disabled, then fades in
 /// (DESIGN §3.2 rule 8). Not modal: no scrim, no keyboard of its own.
 class PromptPanel extends StatefulWidget {
-  const PromptPanel({super.key, required this.sessionId, this.preselect, required this.onLater, this.onEnd});
+  const PromptPanel({
+    super.key,
+    required this.sessionId,
+    this.preselect,
+    required this.onLater,
+    this.onEnd,
+    this.switchTarget,
+  });
 
   final String sessionId;
 
@@ -91,6 +98,12 @@ class PromptPanel extends StatefulWidget {
 
   /// The box went (§6.3, §6.5): the chat page takes the panel away.
   final ValueChanged<PromptEnd>? onEnd;
+
+  /// The phone's own model switch is under way (DESIGN-mobile §5.4,
+  /// ADR-0056): a dialog now is the confirmation its command raised, shown
+  /// with its choices like any box, in plain glass; the words name what it
+  /// switches to. Null otherwise.
+  final String? switchTarget;
 
   /// How long the panel ignores the finger after it shows or changes.
   static const arming = Duration(milliseconds: 500);
@@ -364,7 +377,9 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
     if (v == null || _ended) return const SizedBox.shrink();
     final l = L10n.of(context);
     final dialog = v.kind == WaitKind.dialog;
-    final label = dialog
+    final label = _own(v)
+        ? l.answerPanelSwitch
+        : dialog
         ? l.answerPanelDialog
         : !v.recognized
         ? l.answerPanelUnknown
@@ -415,6 +430,12 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
 
   bool get _busy => _doing != _Doing.nothing;
 
+  /// The box is the confirmation the phone's own switch raised.
+  bool _own(PromptView v) => v.kind == WaitKind.dialog && widget.switchTarget != null;
+
+  /// A dialog shown as one: the screen and Esc (§6.6).
+  bool _plainDialog(PromptView v) => v.kind == WaitKind.dialog && !(_own(v) && v.recognized);
+
   /// The grip, the status and "later" (§6.1). Dragging it down is "later".
   Widget _header(PromptView v) {
     final t = Tokens.of(context);
@@ -428,7 +449,11 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
       height: 1.4,
       color: dialog ? t.color.text : t.color.accentInk,
     );
-    final words = dialog ? TextSpan(text: l.answerDialogStatus, style: status) : _statusSpan(v, status);
+    final words = _own(v)
+        ? TextSpan(text: l.answerSwitchStatus, style: status)
+        : dialog
+        ? TextSpan(text: l.answerDialogStatus, style: status)
+        : _statusSpan(v, status);
     return LayoutBuilder(builder: (context, box) => _headerBody(v, box.maxWidth, words, gripTop, statusTop));
   }
 
@@ -558,8 +583,9 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
     final notice = _noticeWidget();
     if (notice != null) add(notice);
 
-    if (v.kind == WaitKind.dialog) {
-      add(Text(l.answerDialogNote, style: note));
+    if (_own(v)) add(Text(l.answerSwitchNote(widget.switchTarget!), style: note));
+    if (_plainDialog(v)) {
+      if (!_own(v)) add(Text(l.answerDialogNote, style: note));
       add(TermBlock(_whole(v), semanticLabel: l.answerRawLabel));
       return out;
     }
@@ -782,12 +808,14 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
     final l = L10n.of(context);
     Widget pad(Widget w) =>
         Padding(padding: const EdgeInsets.fromLTRB(PanelSize.side, PanelSize.gap, PanelSize.side, 0), child: w);
-    if (v.kind == WaitKind.dialog) {
+    if (_plainDialog(v)) {
       if (!_online) return [pad(_button(l.answerWaitingLink, null, filled: false, busy: true))];
       if (_doing == _Doing.closing) return [pad(_button(l.answerSendingWords, null, busy: true))];
       return [pad(_button(l.answerDialogEsc, () => _press(v.cancel, _Doing.closing)))];
     }
     if (!v.recognized) return [pad(_escEnter(v))];
+    // The switch's own box: its choices are all there is to say.
+    if (_own(v)) return [pad(_answerButton(v))];
     return [pad(_field(v)), pad(_answerButton(v))];
   }
 

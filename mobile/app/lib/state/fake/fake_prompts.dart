@@ -482,6 +482,29 @@ PromptView promptUnknown({int cursor = 0}) => _view(WaitKind.permission, [
   _row(' ↑↓ to select · Enter to confirm · Esc to cancel', dim: true),
 ]);
 
+/// J5: the confirmation Claude raises when a switch from the phone changes
+/// the model mid-conversation (ADR-0024): a dialog whose choices the helper
+/// reads.
+PromptView promptSwitch() {
+  const labels = ['Yes, switch to Opus 5.5', 'No, go back'];
+  return _view(
+    WaitKind.dialog,
+    [
+      _row('▔' * 60),
+      _row('   Switch model?', bold: true),
+      _row('   Your next response will be slower and use more tokens', dim: true),
+      _row(
+        '   This conversation is cached for the current model. Switching to Opus 5.5 means the full history gets re-read.',
+        dim: true,
+      ),
+      [],
+      ..._choiceRows(labels),
+    ],
+    question: 'Switch model?',
+    options: _choices(labels),
+  );
+}
+
 /// I8: a dialog the user opened in the terminal (/model).
 PromptView promptDialog() => _view(WaitKind.dialog, [
   _row('▔' * 60),

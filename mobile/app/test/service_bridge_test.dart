@@ -69,6 +69,7 @@ class _Transport extends ServeTransport {
   final calls = <JsonMap>[];
   final chatIds = <String>[];
   bool ignore = false, closed = false;
+  JsonMap modelResult = {'sent': true, 'command': '/effort max'};
   @override
   Stream<List<int>> get stdout => output.stream;
   @override
@@ -127,6 +128,23 @@ class _Transport extends ServeTransport {
         });
       case 'chat.send':
         result(j, {'sent': true});
+      case 'chat.model':
+        result(j, modelResult);
+      case 'chat.models':
+        result(j, {
+          'models': [
+            {
+              'id': 'gpt-6.1-sol',
+              'name': 'Sol',
+              'efforts': ['high', 'ultra'],
+              'defaultEffort': 'high',
+            },
+            {
+              'id': 'bad id',
+              'efforts': ['high'],
+            },
+          ],
+        });
       case 'mobile.heartbeat':
         emit({
           'jsonrpc': '2.0',
@@ -459,6 +477,81 @@ void main() {
     await b.close();
     await subA.cancel();
     await subB.cancel();
+  });
+  test('model switches and catalogs pass both bridge halves and use each live subscription ID', () async {
+    final connector = _Connector();
+    final backend = _local(connector);
+    addTearDown(backend.dispose);
+    await _until(() => backend.status.value.phase == LinkPhase.online);
+    final t = connector.transports.single;
+    final a = backend.openChat(agent: 'codex', path: '/a');
+    final b = backend.openChat(agent: 'codex', path: '/b');
+    await _until(() => t.chatIds.length == 2);
+    final catalog = await a.models(session: 'ph-a-1');
+    expect(catalog.models.single.toJson(), {
+      'id': 'gpt-6.1-sol',
+      'name': 'Sol',
+      'efforts': ['high', 'ultra'],
+      'defaultEffort': 'high',
+    });
+    expect(jsonMap(t.calls.lastWhere((j) => j['method'] == 'chat.models')['params']), {
+      'subscriptionId': t.chatIds[0],
+      'session': 'ph-a-1',
+    });
+    await b.models(session: 'ph-b-1');
+    expect(jsonMap(t.calls.lastWhere((j) => j['method'] == 'chat.models')['params']), {
+      'subscriptionId': t.chatIds[1],
+      'session': 'ph-b-1',
+    });
+    backend.sync();
+    await _until(() => t.chatIds.length == 4);
+    await a.models(session: 'ph-a-1');
+    expect(jsonMap(t.calls.lastWhere((j) => j['method'] == 'chat.models')['params'])['subscriptionId'], t.chatIds[2]);
+    const params = ChatModelParams(session: 'ph-a-1', agent: 'claude', effort: 'max', transcriptPath: '/a');
+    expect((await backend.chatModel(params)).toJson(), t.modelResult);
+    expect(jsonMap(t.calls.lastWhere((j) => j['method'] == 'chat.model')['params']), params.toJson());
+    t.modelResult = {'sent': false, 'reason': 'waiting', 'pasted': true};
+    final rejected = await backend.chatModel(const ChatModelParams(session: 's', agent: 'claude', ultracode: false));
+    expect(rejected.accepted, false);
+    expect(rejected.reason, 'waiting');
+    expect(rejected.pasted, true);
+    expect(jsonMap(t.calls.lastWhere((j) => j['method'] == 'chat.model')['params'])['ultracode'], false);
+    await a.close();
+    final count = t.calls.where((j) => j['method'] == 'chat.models').length;
+    await expectLater(a.models(session: 'ph-a-1'), throwsA(isA<LinkFailure>()));
+    expect(t.calls.where((j) => j['method'] == 'chat.models').length, count);
+    await expectLater(backend.request('chat.models', {'chat': 'missing', 'session': 's'}), throwsA(isA<LinkFailure>()));
+    t.ignore = true;
+    final switches = t.calls.where((j) => j['method'] == 'chat.model').length;
+    final failed = expectLater(backend.chatModel(params), throwsA(isA<LinkFailure>()));
+    await _until(() => t.calls.where((j) => j['method'] == 'chat.model').length > switches);
+    await t.close();
+    await failed;
+    await _until(() => backend.status.value.phase == LinkPhase.retrying);
+    await expectLater(b.models(session: 'ph-b-1'), throwsA(isA<LinkFailure>()));
+    await b.close();
+  });
+
+  test('model bridge preserves RPC errors and times out without replay', () async {
+    final sent = <JsonMap>[];
+    final backend = BridgeBackend(send: sent.add, timeout: const Duration(milliseconds: 10));
+    addTearDown(backend.dispose);
+    final chat = backend.openChat(agent: 'codex', path: '/a');
+    final failed = expectLater(
+      chat.models(session: 's'),
+      throwsA(isA<RpcError>().having((e) => e.reason, 'reason', 'unsupported')),
+    );
+    backend.receive({
+      'type': 'result',
+      'id': sent.last['id'],
+      'error': bridgeError(const RpcError(4001, 'unsupported')),
+    });
+    await failed;
+    await expectLater(
+      backend.chatModel(const ChatModelParams(session: 's', agent: 'claude', model: 'opus')),
+      throwsA(isA<LinkFailure>()),
+    );
+    expect(sent.where((j) => j['op'] == 'chat.model'), hasLength(1));
   });
   test('Chat subscription errors and tapped notices route to the right stream', () async {
     final backend = BridgeBackend(send: (_) {});

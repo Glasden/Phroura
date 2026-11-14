@@ -211,6 +211,10 @@ class BridgeBackend implements Backend {
   }
 
   @override
+  Future<ChatModelResult> chatModel(ChatModelParams p) async =>
+      ChatModelResult.fromJson(await request('chat.model', p.toJson()));
+
+  @override
   Future<ChatActionResult> chatInterrupt(ChatInterruptParams p) async =>
       ChatActionResult.fromJson(await request('chat.interrupt', p.toJson()));
   @override
@@ -307,6 +311,12 @@ class BridgeChat implements BackendChat {
       mediaType: result['mediaType'] as String,
       bytes: data is Uint8List ? data : Uint8List.fromList((data as List).cast<int>()),
     );
+  }
+
+  @override
+  Future<ChatModelsResult> models({required String session}) async {
+    if (_closed) throw const LinkFailure('chat unavailable');
+    return ChatModelsResult.fromJson(await backend.request('chat.models', {'chat': id, 'session': session}));
   }
 
   @override
@@ -493,6 +503,8 @@ class LinkBridge {
           result = (await link.chatReady(ChatReadyParams.fromJson(p))).toJson();
         case 'chat.send':
           result = (await link.chatSend(ChatSendParams.fromJson(p))).toJson();
+        case 'chat.model':
+          result = (await link.chatModel(ChatModelParams.fromJson(p))).toJson();
         case 'chat.interrupt':
           result = (await link.chatInterrupt(ChatInterruptParams.fromJson(p))).toJson();
         case 'chat.keys':
@@ -508,6 +520,12 @@ class LinkBridge {
               ),
             )).map((s) => s.toJson()).toList(),
           };
+        case 'chat.models':
+          final chat = _chats[p['chat']];
+          if (chat == null) throw const LinkFailure('chat unavailable');
+          result = (await link.chatModels(
+            ChatModelsParams(subscriptionId: chat.feed.subscriptionId, session: p['session'] as String),
+          )).toJson();
         case 'chat.image':
           final chat = _chats[p['chat']];
           if (chat == null) throw const LinkFailure('chat unavailable');

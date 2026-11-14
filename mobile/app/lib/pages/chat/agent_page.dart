@@ -71,6 +71,10 @@ class _Unavailable extends ChangeNotifier implements ChatHandle {
   @override
   Future<Sent> interrupt() async => const Sent.not(NotSent.other);
   @override
+  Future<ModelCatalog> models() async => ModelCatalog.empty;
+  @override
+  Future<ModelSent> switchModel(ModelChange change) async => const ModelSent(Sent.not(NotSent.other));
+  @override
   ChatHandle? openAgent(String agentId) => null;
   @override
   void close() {}

@@ -33,6 +33,7 @@ abstract class Backend {
   Future<ChatPromptResult> chatPrompt(ChatPromptParams params);
   Future<ChatReadyResult> chatReady(ChatReadyParams params);
   Future<ChatSendResult> chatSend(ChatSendParams params);
+  Future<ChatModelResult> chatModel(ChatModelParams params);
   Future<ChatActionResult> chatInterrupt(ChatInterruptParams params);
   Future<ChatActionResult> chatKeys(ChatKeysParams params);
 
@@ -61,6 +62,9 @@ abstract class BackendChat {
   /// A picture of the transcript (chat.image), its chunks put together; null
   /// when it cannot be had.
   Future<ChatImage?> image({required int offset, String? toolId, required int index});
+
+  /// Reads the catalog for this subscription and the named tmux session (§6.16).
+  Future<ChatModelsResult> models({required String session});
 
   Future<void> close();
 }

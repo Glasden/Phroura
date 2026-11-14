@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -26,6 +27,7 @@ import 'composer.dart';
 import 'conversation.dart';
 import 'follow_list.dart';
 import 'format.dart';
+import 'model_picker.dart';
 import 'scope.dart';
 import 'steps.dart';
 import 'turns.dart';
@@ -73,12 +75,42 @@ class ChatView extends StatefulWidget {
   State<ChatView> createState() => _ChatViewState();
 }
 
-class _ChatViewState extends State<ChatView> {
+/// What stands in for the input (§5.4): the effort bar, or the sheet.
+enum _Picker { none, slider, sheet }
+
+class _ChatViewState extends State<ChatView> with TickerProviderStateMixin {
   late Transcript _tr;
   final _folds = Folds();
   final _chat = FollowController(), _steps = FollowController();
   final _drive = ValueNotifier(0);
   final _input = TextEditingController();
+  final _focus = FocusNode();
+
+  /// The input opens with the keyboard and while something is in it, and
+  /// folds when neither (§5.4).
+  late final _open = AnimationController(vsync: this, duration: ChatSize.inputMotion);
+  late final _opening = CurvedAnimation(parent: _open, curve: ChatSize.inputCurve);
+
+  /// The keyboard is wanted for the input: it gained focus, or was tapped.
+  /// The back gesture takes the keyboard down and leaves the focus, so the
+  /// keyboard reaching 0 ends it too.
+  bool _keyboardWanted = false;
+  bool _keyboardSeen = false;
+
+  /// The model picker (§5.4, ADR-0056): what shows, what the agent offers,
+  /// where the choice started and what it is now.
+  _Picker _picker = _Picker.none;
+  late final _sliderShown = AnimationController(vsync: this, duration: ChatSize.inputMotion);
+  late final _sheetShown = AnimationController(vsync: this, duration: ModelSize.sheetMotion);
+  ModelCatalog _catalog = ModelCatalog.empty;
+  ModelPick _pickedFrom = const ModelPick(), _picked = const ModelPick();
+  bool _listOpen = false;
+  bool _loadingModels = false;
+
+  /// The keyboard was up when the sheet took it down: it comes back after.
+  bool _sheetFromKeyboard = false;
+  double _sheet = 0;
+  late ModelSwitch _switch;
   final _images = <ImageRef, Future<Uint8List?>>{};
   int _side = 0;
 
@@ -116,7 +148,53 @@ class _ChatViewState extends State<ChatView> {
   void initState() {
     super.initState();
     widget.handle.addListener(_changed);
+    widget.handle.attachments.addListener(_syncOpen);
+    _input.addListener(_syncOpen);
+    _focus.addListener(_focusChanged);
+    for (final c in [_sliderShown, _sheetShown]) {
+      c.addStatusListener(_pickerMoved);
+    }
+    _switch = _newSwitch();
     _read();
+    _loadModels();
+  }
+
+  ModelSwitch _newSwitch() => ModelSwitch(widget.handle, dialogOpen: _dialogOpen)..addListener(_switchChanged);
+
+  /// A box from the agent's own dialogs is open, as the switch's command may
+  /// raise one (ADR-0024).
+  bool _dialogOpen() => _watch?.value?.kind == WaitKind.dialog;
+
+  void _switchChanged() => setState(() {});
+
+  void _pickerMoved(AnimationStatus s) {
+    if (s == AnimationStatus.dismissed && mounted) setState(() {});
+  }
+
+  void _focusChanged() {
+    _keyboardWanted = _focus.hasFocus;
+    _syncOpen();
+  }
+
+  /// Opens or folds the input to what it should be now.
+  void _syncOpen() {
+    if (!mounted) return;
+    final open =
+        (_focus.hasFocus && _keyboardWanted) || _input.text.isNotEmpty || widget.handle.attachments.value.isNotEmpty;
+    if (open && _open.status != AnimationStatus.forward && _open.value < 1) {
+      _open.forward();
+    } else if (!open && _open.status != AnimationStatus.reverse && _open.value > 0) {
+      _open.reverse();
+    }
+  }
+
+  /// What the agent's picker offers, read once on opening and again each
+  /// time the picker opens (Codex's catalog may change).
+  Future<ModelCatalog> _loadModels() async {
+    final handle = widget.handle;
+    final catalog = await handle.models();
+    if (mounted && handle == widget.handle && !catalog.isEmpty) setState(() => _catalog = catalog);
+    return catalog;
   }
 
   @override
@@ -136,10 +214,19 @@ class _ChatViewState extends State<ChatView> {
     super.didUpdateWidget(old);
     if (old.handle != widget.handle) {
       old.handle.removeListener(_changed);
+      old.handle.attachments.removeListener(_syncOpen);
       widget.handle.addListener(_changed);
+      widget.handle.attachments.addListener(_syncOpen);
       _anchor = null;
       _images.clear();
+      _switch.dispose();
+      _switch = _newSwitch();
+      _catalog = ModelCatalog.empty;
+      _picker = _Picker.none;
+      _sliderShown.value = 0;
+      _sheetShown.value = 0;
       _read();
+      _loadModels();
     }
     if (_promptId != _watching) _follow();
   }
@@ -147,6 +234,13 @@ class _ChatViewState extends State<ChatView> {
   @override
   void dispose() {
     widget.handle.removeListener(_changed);
+    widget.handle.attachments.removeListener(_syncOpen);
+    _switch.dispose();
+    _focus.dispose();
+    _opening.dispose();
+    _open.dispose();
+    _sliderShown.dispose();
+    _sheetShown.dispose();
     _settings?.removeListener(_settingsChanged);
     _unwatch();
     _goneTimer?.cancel();
@@ -305,6 +399,11 @@ class _ChatViewState extends State<ChatView> {
 
   Future<void> _send() async {
     final text = _input.text.trim();
+    if (_pickerCommand(text)) {
+      _input.clear();
+      unawaited(_openPicker());
+      return;
+    }
     final attachments = widget.handle.attachments;
     final paths = attachments.ready;
     if (_sending || paths == null || (text.isEmpty && paths.isEmpty)) return;
@@ -322,6 +421,133 @@ class _ChatViewState extends State<ChatView> {
     }
     _chat.toLatest();
   }
+
+  AgentKind? get _agent => widget.agent ?? widget.session?.agent;
+  bool get _claude => _agent == AgentKind.claude;
+
+  /// This agent has a model picker (ADR-0024, ADR-0030).
+  bool get _hasPicker => !widget.record && (_agent == AgentKind.claude || _agent == AgentKind.codex);
+  bool get _running => !widget.record && widget.session?.state == SessionState.running;
+
+  /// The settings now, as the record says.
+  ModelNow get _now => ModelNow.of(widget.handle.state.model);
+
+  /// /model, and Claude's /effort: in the terminal they raise the agent's
+  /// own picker, which the phone cannot read; the phone's opens (§5.4).
+  bool _pickerCommand(String text) {
+    final m = RegExp(r'^/(model|effort)(?:s|$)').firstMatch(text);
+    if (m == null || !_hasPicker) return false;
+    return _claude || m[1] == 'model';
+  }
+
+  /// The effort bar in the input's place; the keyboard stays (§5.4).
+  Future<void> _openPicker() async {
+    if (!_hasPicker || _switch.busy || _picker != _Picker.none || _loadingModels) return;
+    final l = L10n.of(context);
+    setState(() {
+      _menu = false;
+      _loadingModels = true;
+    });
+    final catalog = await _loadModels();
+    if (!mounted) return;
+    setState(() => _loadingModels = false);
+    if (catalog.isEmpty) return _say(l.modelUnavailable);
+    final from = ModelPick.of(_now, catalog, claude: _claude);
+    setState(() {
+      _pickedFrom = from;
+      _picked = from;
+      _listOpen = false;
+      _picker = _Picker.slider;
+    });
+    _sliderShown.forward();
+  }
+
+  /// The picker went: what changed goes now, unless the agent works.
+  void _commit() {
+    final changes = _picked.changesFrom(_pickedFrom, claude: _claude);
+    if (changes.isNotEmpty && !_running) unawaited(_switch.run(changes));
+  }
+
+  void _closeSlider() {
+    if (_picker != _Picker.slider) return;
+    _commit();
+    setState(() => _picker = _Picker.none);
+    _sliderShown.reverse();
+  }
+
+  /// The sheet takes the keyboard down, and gives it back when it goes.
+  void _openSheet() {
+    if (_picker != _Picker.slider) return;
+    _sheetFromKeyboard = _focus.hasFocus && _keyboardWanted;
+    _focus.unfocus();
+    setState(() {
+      _picker = _Picker.sheet;
+      _listOpen = false;
+    });
+    _sliderShown.reverse();
+    _sheetShown.forward();
+  }
+
+  /// "Done", or a tap beside the sheet: the open list goes first.
+  void _closeSheet({bool done = false}) {
+    if (_picker != _Picker.sheet) return;
+    if (!done && _listOpen) return setState(() => _listOpen = false);
+    _commit();
+    setState(() {
+      _picker = _Picker.none;
+      _listOpen = false;
+    });
+    _sheetShown.reverse();
+    if (_sheetFromKeyboard) _focus.requestFocus();
+  }
+
+  /// Codex's level goes to the model's default with it (ADR-0030).
+  void _pickModel(ModelOption m) {
+    setState(() {
+      if (_claude) {
+        _picked = _picked.copyWith(model: m.id);
+      } else {
+        final keep = _picked.effort != null && m.efforts.contains(_picked.effort) ? _picked.effort : m.efforts.firstOrNull;
+        _picked = ModelPick(model: m.id, effort: m.defaultEffort ?? keep);
+      }
+      _listOpen = false;
+    });
+  }
+
+  /// The model the picker has, by name.
+  String? _pickName(L10n l) {
+    final m = _catalog.models.where((m) => m.id == _picked.model).firstOrNull;
+    if (_claude && (m == null || _picked.model == _pickedFrom.model)) return _now.shown(_catalog);
+    return m == null ? _now.shown(_catalog) : optionName(l, m, claude: _claude);
+  }
+
+  /// Under the bar's title (§5.4).
+  String _hint(L10n l, String agent) {
+    if (_running) return l.modelHintBusy(agent);
+    if (_claude && _picked.effort == 'max') return l.modelHintMax;
+    return _picked.effort != _pickedFrom.effort ? l.modelHintChanged : '';
+  }
+
+  /// What the command under way switches to, for the box it raised.
+  String? _switchTarget(L10n l) {
+    final c = _switch.change;
+    if (c == null) return null;
+    if (c.ultracode != null) return 'Ultracode';
+    if (c.model == null) return c.effort == null ? null : levelWord(l, c.effort!);
+    final m = _catalog.models.where((m) => m.id == c.model).firstOrNull;
+    return m == null ? c.model : optionName(l, m, claude: _claude);
+  }
+
+  String? _switchWords(L10n l, String agent) => switch (_switch.phase) {
+    SwitchPhase.idle => null,
+    SwitchPhase.switching => l.modelSwitching,
+    SwitchPhase.lost => l.modelSwitchLost,
+    SwitchPhase.failed => switch (_switch.reason) {
+      NotSent.offline => l.modelSwitchOffline,
+      NotSent.running || NotSent.waiting || NotSent.busy => l.modelSwitchBusy(agent),
+      _ => l.modelSwitchFailed,
+    },
+  };
 
   void _openMenu() {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -395,6 +621,19 @@ class _ChatViewState extends State<ChatView> {
     final l = L10n.of(context);
     final pad = MediaQuery.paddingOf(context);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    if (keyboard > 0) {
+      _keyboardSeen = true;
+    } else if (_keyboardSeen) {
+      // Down without the focus going: the back gesture (§5.4).
+      _keyboardSeen = false;
+      if (_keyboardWanted) {
+        _keyboardWanted = false;
+        WidgetsBinding.instance.addPostFrameCallback((_) => _syncOpen());
+      }
+    }
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    _open.duration = _sliderShown.duration = reduce ? Duration.zero : ChatSize.inputMotion;
+    _sheetShown.duration = reduce ? Duration.zero : ModelSize.sheetMotion;
     // Whole seconds: the timers show no finer, and while the keyboard moves
     // the page rebuilds every frame; a new instant each time would tell
     // every turn under ChatScope that the time changed.
@@ -424,10 +663,14 @@ class _ChatViewState extends State<ChatView> {
     final goneChip = _panelState == _Panel.gone;
     final others = widget.record ? const <SessionView>[] : widget.others;
     final notice = composing ? _notice : null;
+    final switchWords = composing ? _switchWords(l, _agentName(l, widget.agent ?? session?.agent)) : null;
+    final picking = _picker != _Picker.none;
     // The open menu stands over the row above the input: the row steps aside
     // but keeps its room, so the conversation stays where it was.
-    final capsuleRow = composing && (activity != null || laterChip || goneChip || notice != null || others.isNotEmpty);
-    final capsules = capsuleRow && !menuOpen;
+    final capsuleRow =
+        composing &&
+        (activity != null || laterChip || goneChip || notice != null || switchWords != null || others.isNotEmpty);
+    final capsules = capsuleRow && !menuOpen && !picking;
     final aboveComposer = base + _composer + ChatSize.capsuleGap;
     // The panel stands over the gesture bar, or the keyboard while another
     // answer is typed; its top stays under the top controls (§6.1).
@@ -447,8 +690,14 @@ class _ChatViewState extends State<ChatView> {
     final follow = _side == 0 ? _chat : _steps;
     final split = _split();
     final agentName = _agentName(l, widget.agent ?? session?.agent);
-    final model = handle.state.model;
-    final modelName = (model?['name'] ?? model?['id']) as String?;
+    final agentModel = _now;
+    final levels = _claude
+        ? claudeCatalog.efforts
+        : (agentModel.id == null ? const <String>[] : _catalog.effortsOf(agentModel.id!));
+    final shownName = agentModel.shown(_catalog);
+    final modelWordsNow = shownName == null && agentModel.effort == null
+        ? null
+        : modelWords(l, shownName, agentModel.effort, ultracode: agentModel.ultracode);
 
     Widget content;
     if (gone) {
@@ -532,9 +781,17 @@ class _ChatViewState extends State<ChatView> {
     return ChatClock(
       now: now,
       child: PopScope(
-        canPop: !menuOpen,
+        canPop: !menuOpen && !picking,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _closeMenu();
+          if (didPop) return;
+          switch (_picker) {
+            case _Picker.slider:
+              _closeSlider();
+            case _Picker.sheet:
+              _closeSheet();
+            case _Picker.none:
+              _closeMenu();
+          }
         },
         child: ChatScope(
           handle: handle,
@@ -694,6 +951,30 @@ class _ChatViewState extends State<ChatView> {
                                         style: t.callout.copyWith(fontSize: 13, color: t.color.text),
                                       ),
                                     )
+                                  : switchWords != null
+                                  ? Capsule(
+                                      label: switchWords,
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if (_switch.busy) ...[
+                                            Spinner(size: 12, color: t.color.textSecondary),
+                                            const SizedBox(width: 8),
+                                          ],
+                                          Flexible(
+                                            child: Text(
+                                              switchWords,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: t.callout.copyWith(
+                                                fontSize: 13,
+                                                color: _switch.busy ? t.color.textSecondary : t.color.text,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    )
                                   : laterChip
                                   ? IntrinsicWidth(
                                       child: PromptLaterChip(
@@ -723,29 +1004,56 @@ class _ChatViewState extends State<ChatView> {
                       ),
                     ),
                   if (composing)
-                    Positioned(
+                    AnimatedBuilder(
                       key: const ValueKey('composer'),
-                      left: Floating.gap,
-                      right: Floating.gap,
-                      bottom: base,
-                      child: _Measure(
-                        onSize: (s) {
-                          if ((s.height - _composer).abs() > .5) setState(() => _composer = s.height);
-                        },
-                        child: ValueListenableBuilder(
-                          valueListenable: handle.attachments,
-                          builder: (context, attachments, _) => Composer(
-                            controller: _input,
-                            placeholder: l.chatPlaceholder(agentName),
-                            running: running,
-                            model: modelName,
-                            onSend: _send,
-                            onInterrupt: _interrupt,
-                            attachments: attachments,
-                            sending: _sending,
-                            onAttach: _openMenu,
-                            onRemove: handle.attachments.remove,
-                            onRetry: handle.attachments.retry,
+                      animation: _opening,
+                      builder: (context, child) {
+                        // Wider as it opens (§5.4), with its height.
+                        final side = lerpDouble(ChatSize.inputFolded, Floating.gap, _opening.value)!;
+                        return Positioned(left: side, right: side, bottom: base, child: child!);
+                      },
+                      // The picker stands in its place: it fades and stays,
+                      // with its focus and the keyboard.
+                      child: IgnorePointer(
+                        ignoring: picking,
+                        child: AnimatedOpacity(
+                          opacity: picking ? 0 : 1,
+                          duration: reduce ? Duration.zero : const Duration(milliseconds: 220),
+                          child: AnimatedScale(
+                            scale: picking ? .96 : 1,
+                            alignment: Alignment.bottomCenter,
+                            duration: reduce ? Duration.zero : ChatSize.inputMotion,
+                            curve: ChatSize.inputCurve,
+                            child: _Measure(
+                              onSize: (s) {
+                                if ((s.height - _composer).abs() > .5) setState(() => _composer = s.height);
+                              },
+                              child: ValueListenableBuilder(
+                                valueListenable: handle.attachments,
+                                builder: (context, attachments, _) => Composer(
+                                  controller: _input,
+                                  focusNode: _focus,
+                                  open: _opening,
+                                  placeholder: l.chatPlaceholder(agentName),
+                                  running: running,
+                                  model: modelWordsNow,
+                                  gauge: gaugeAt(levels, agentModel.effort),
+                                  onModel: _hasPicker ? _openPicker : null,
+                                  switching: _switch.busy,
+                                  onSend: _send,
+                                  onInterrupt: _interrupt,
+                                  attachments: attachments,
+                                  sending: _sending,
+                                  onAttach: _openMenu,
+                                  onRemove: handle.attachments.remove,
+                                  onRetry: handle.attachments.retry,
+                                  onFieldTap: () {
+                                    _keyboardWanted = true;
+                                    _syncOpen();
+                                  },
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -760,11 +1068,18 @@ class _ChatViewState extends State<ChatView> {
                       ),
                     ),
                   if (composing)
-                    Positioned(
+                    AnimatedBuilder(
                       key: const ValueKey('attach menu'),
-                      left: Floating.gap,
-                      bottom: base,
-                      width: (MediaQuery.sizeOf(context).width - Floating.gap * 2) * AttachSize.menuShare,
+                      animation: _opening,
+                      builder: (context, child) {
+                        final side = lerpDouble(ChatSize.inputFolded, Floating.gap, _opening.value)!;
+                        return Positioned(
+                          left: side,
+                          bottom: base,
+                          width: (MediaQuery.sizeOf(context).width - side * 2) * AttachSize.menuShare,
+                          child: child!,
+                        );
+                      },
                       child: ValueListenableBuilder(
                         valueListenable: handle.attachments,
                         builder: (context, attachments, _) => AttachMenu(
@@ -795,10 +1110,21 @@ class _ChatViewState extends State<ChatView> {
                           },
                           child: PromptPanel(
                             sessionId: session.id,
+                            switchTarget: _switch.busy ? (_switchTarget(l) ?? '') : null,
                             preselect: _preselectSpent ? null : widget.preselect,
                             onLater: _onLater,
                             onEnd: _onEnd,
                           ),
+                        ),
+                      ),
+                    ),
+                  if (picking || !_sliderShown.isDismissed || !_sheetShown.isDismissed)
+                    Positioned.fill(
+                      key: const ValueKey('picker'),
+                      child: BackdropGroup(
+                        child: AnimatedBuilder(
+                          animation: Listenable.merge([_sliderShown, _sheetShown]),
+                          builder: (context, _) => _pickerLayer(context, base: base, agent: agentName),
                         ),
                       ),
                     ),
@@ -808,6 +1134,149 @@ class _ChatViewState extends State<ChatView> {
           ),
         ),
       ),
+    );
+  }
+
+  /// The effort bar over a veil of the page, with its title; the sheet over
+  /// the scrim, and its list (§5.4, canvas J3, J4).
+  Widget _pickerLayer(BuildContext context, {required double base, required String agent}) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final size = MediaQuery.sizeOf(context);
+    const curve = ChatSize.inputCurve;
+    final s = curve.transform(_sliderShown.value), h = curve.transform(_sheetShown.value);
+    final slider = _picker == _Picker.slider, sheet = _picker == _Picker.sheet;
+    final busy = _running ? l.modelHintBusy(agent) : null;
+    final levels = _catalog.effortsOf(_picked.model ?? _now.id ?? '');
+    Widget rising(double v, Widget child, {double scale = 1}) => Opacity(
+      opacity: v,
+      child: Transform.translate(
+        offset: Offset(0, 10 * (1 - v)),
+        child: scale == 1 ? child : Transform.scale(scale: scale + (1 - scale) * v, child: child),
+      ),
+    );
+    final listBottom = ModelSize.sheetInset + _sheet - ModelSheet.rowTop(busy: busy != null) + 8;
+    final listMost = size.height - MediaQuery.paddingOf(context).top - Floating.top - listBottom;
+    return Stack(
+      children: [
+        if (s > 0) ...[
+          Positioned.fill(
+            child: Semantics(
+              button: true,
+              label: l.modelCollapse,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _closeSlider,
+                child: ColoredBox(color: t.page.withValues(alpha: .8 * s)),
+              ),
+            ),
+          ),
+          Positioned(
+            left: ModelSize.barSide,
+            right: ModelSize.barSide,
+            bottom: base + ModelSize.titleAbove,
+            child: IgnorePointer(
+              ignoring: !slider,
+              child: rising(
+                s,
+                Center(
+                  child: SliderTitle(
+                    words: modelWords(l, _pickName(l), _picked.effort),
+                    ultracode: _claude && _picked.ultracode,
+                    hint: _hint(l, agent),
+                    onTap: _openSheet,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: ModelSize.barSide,
+            right: ModelSize.barSide,
+            bottom: base,
+            child: IgnorePointer(
+              ignoring: !slider,
+              child: rising(
+                s,
+                scale: .97,
+                EffortSlider(
+                  levels: levels,
+                  picked: _picked.effort,
+                  auto: _catalog.auto,
+                  enabled: busy == null,
+                  onPick: (e) => setState(() => _picked = _picked.copyWith(effort: e)),
+                ),
+              ),
+            ),
+          ),
+        ],
+        if (h > 0) ...[
+          Positioned.fill(
+            child: Semantics(
+              button: true,
+              label: l.modelCollapse,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _closeSheet,
+                child: ColoredBox(color: t.color.scrim.withValues(alpha: t.color.scrim.a * h)),
+              ),
+            ),
+          ),
+          Positioned(
+            left: ModelSize.sheetInset,
+            right: ModelSize.sheetInset,
+            bottom: ModelSize.sheetInset,
+            child: IgnorePointer(
+              ignoring: !sheet,
+              child: FractionalTranslation(
+                translation: Offset(0, 1.1 * (1 - h)),
+                child: _Measure(
+                  onSize: (s) {
+                    if ((s.height - _sheet).abs() > .5) setState(() => _sheet = s.height);
+                  },
+                  child: ModelSheet(
+                    claude: _claude,
+                    modelName: _pickName(l) ?? '',
+                    ultracode: _picked.ultracode,
+                    listOpen: _listOpen,
+                    busy: busy,
+                    onList: () => setState(() => _listOpen = !_listOpen),
+                    onUltracode: (v) => setState(() => _picked = _picked.copyWith(ultracode: v)),
+                    onDone: () => _closeSheet(done: true),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            right: ModelSize.listRight,
+            bottom: listBottom,
+            width: ModelSize.listWidth,
+            child: IgnorePointer(
+              ignoring: !(sheet && _listOpen),
+              child: AnimatedOpacity(
+                opacity: sheet && _listOpen ? 1 : 0,
+                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 160),
+                child: AnimatedScale(
+                  scale: sheet && _listOpen ? 1 : .92,
+                  alignment: const Alignment(.7, 1),
+                  duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : ModelSize.listMotion,
+                  curve: curve,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: math.max(ModelSize.listRow * 2, listMost)),
+                    child: ModelList(
+                      catalog: _catalog,
+                      claude: _claude,
+                      picked: _picked.model,
+                      onPick: _pickModel,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 

@@ -14,11 +14,13 @@ class FakeBackend implements Backend {
   final calls = <String>[];
   final promptRequests = <ChatPromptParams>[];
   final sendRequests = <ChatSendParams>[];
+  final modelRequests = <ChatModelParams>[];
   final keysRequests = <ChatKeysParams>[];
   final listRequests = <SessionsListParams>[];
   final feeds = <FakeBackendChat>[];
   Future<ChatPromptResult> Function(ChatPromptParams)? onPrompt;
   Future<ChatSendResult> Function(ChatSendParams)? onSend;
+  Future<ChatModelResult> Function(ChatModelParams)? onModel;
   Future<ChatActionResult> Function(ChatKeysParams)? onKeys;
   Future<ChatActionResult> Function(ChatInterruptParams)? onInterrupt;
   Future<List<SessionRecord>> Function(SessionsListParams)? onList;
@@ -57,6 +59,13 @@ class FakeBackend implements Backend {
     calls.add('send');
     sendRequests.add(params);
     return onSend == null ? const ChatSendResult(sent: true) : await onSend!(params);
+  }
+
+  @override
+  Future<ChatModelResult> chatModel(ChatModelParams params) async {
+    calls.add('model');
+    modelRequests.add(params);
+    return onModel == null ? const ChatModelResult(sent: true, command: '/effort high') : await onModel!(params);
   }
 
   @override
@@ -107,6 +116,8 @@ class FakeBackendChat implements BackendChat {
   final before = <int>[];
   final imageRequests = <(int, String?, int)>[];
   Future<ChatHistoryPage> Function(int)? onHistory;
+  final modelSessions = <String>[];
+  Future<ChatModelsResult> Function(String)? onModels;
   ChatImage? picture;
   bool closed = false;
   @override
@@ -122,6 +133,12 @@ class FakeBackendChat implements BackendChat {
   Future<ChatImage?> image({required int offset, String? toolId, required int index}) async {
     imageRequests.add((offset, toolId, index));
     return picture;
+  }
+
+  @override
+  Future<ChatModelsResult> models({required String session}) async {
+    modelSessions.add(session);
+    return onModels == null ? const ChatModelsResult() : await onModels!(session);
   }
 
   @override

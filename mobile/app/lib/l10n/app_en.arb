@@ -828,7 +828,7 @@
       }
     }
   },
-  "chatModel": "Model: {model}",
+  "chatModel": "Model and effort: {model}",
   "@chatModel": {
     "description": "Screen-reader label of the model button.",
     "placeholders": {
@@ -2146,5 +2146,124 @@
   "settingsTextSizeNote": "Follows the system; larger text makes buttons taller and wraps, never cuts",
   "settingsMotion": "Animation",
   "settingsMotionNote": "Follows the system's \"Remove animations\"; with it on, spinners become still marks",
-  "settingsSystemSettings": "System settings"
+  "settingsSystemSettings": "System settings",
+  "chatEffortMinimal": "Minimal",
+  "@chatEffortMinimal": {
+    "description": "Codex reasoning effort below Low."
+  },
+  "chatEffortNone": "None",
+  "@chatEffortNone": {
+    "description": "Codex reasoning effort with reasoning off."
+  },
+  "chatEffortUltra": "Ultra",
+  "@chatEffortUltra": {
+    "description": "Codex Ultra reasoning effort, above Max."
+  },
+  "modelDefault": "Default",
+  "@modelDefault": {
+    "description": "Claude's default model in the model list."
+  },
+  "modelDefaultNote": "The model Claude Code recommends",
+  "@modelDefaultNote": {
+    "description": "Under Default in the model list."
+  },
+  "modelSheetModel": "Model",
+  "@modelSheetModel": {
+    "description": "The model row of the picker's sheet, and the list's label."
+  },
+  "modelSheetClaude": "Model and Ultracode",
+  "@modelSheetClaude": {
+    "description": "Screen-reader label of Claude's picker sheet."
+  },
+  "modelOpenSheet": "Choose a model",
+  "@modelOpenSheet": {
+    "description": "Screen-reader label of the title over the effort bar, which opens the sheet."
+  },
+  "modelUltracodeNote": "Dynamic workflows for every task, for this session only",
+  "@modelUltracodeNote": {
+    "description": "Under the Ultracode switch."
+  },
+  "modelNoteClaude": "Claude Code keeps the model and effort as the default for new sessions; Max and Ultracode apply to this session only.",
+  "@modelNoteClaude": {
+    "description": "Small print under Claude's picker sheet."
+  },
+  "modelNoteCodex": "Changes apply to the current Codex session.",
+  "@modelNoteCodex": {
+    "description": "Small print under Codex's picker sheet."
+  },
+  "modelDone": "Done",
+  "@modelDone": {
+    "description": "The picker sheet's button."
+  },
+  "modelHintMax": "Max applies to this session only · Tap outside to switch",
+  "@modelHintMax": {
+    "description": "Under the effort bar when Max is picked."
+  },
+  "modelHintChanged": "Tap outside to close and switch",
+  "@modelHintChanged": {
+    "description": "Under the effort bar after the level changed."
+  },
+  "modelHintBusy": "Switch when {agent} is idle",
+  "@modelHintBusy": {
+    "description": "Under the effort bar, and in the sheet, while the agent works.",
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "modelCollapse": "Close and switch",
+  "@modelCollapse": {
+    "description": "Screen-reader label of the veil behind the effort bar and the sheet."
+  },
+  "modelSwitching": "Switching…",
+  "@modelSwitching": {
+    "description": "The capsule above the input while a switch is under way."
+  },
+  "modelSwitchLost": "The switch didn't show up",
+  "@modelSwitchLost": {
+    "description": "The capsule when nothing came of a switch in time."
+  },
+  "modelSwitchOffline": "Disconnected; nothing switched",
+  "@modelSwitchOffline": {
+    "description": "The capsule when the link was down."
+  },
+  "modelSwitchBusy": "{agent} is busy; nothing switched",
+  "@modelSwitchBusy": {
+    "description": "The capsule when the agent worked or another sender was busy.",
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "modelSwitchFailed": "Couldn't switch",
+  "@modelSwitchFailed": {
+    "description": "The capsule when chat.model sent nothing for another reason."
+  },
+  "modelUnavailable": "Couldn't read the models",
+  "@modelUnavailable": {
+    "description": "The capsule when Codex's catalog could not be read."
+  },
+  "answerPanelSwitch": "Confirm the switch",
+  "@answerPanelSwitch": {
+    "description": "Screen-reader label of the panel for the box the phone's own switch raised."
+  },
+  "answerSwitchStatus": "Your switch needs confirming",
+  "@answerSwitchStatus": {
+    "description": "The panel's status line for the box the phone's own switch raised."
+  },
+  "answerSwitchNote": "Claude Code asked to confirm the switch to {target}; it takes effect once answered.",
+  "@answerSwitchNote": {
+    "description": "Under the status line of that panel.",
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "chatEffortPersistent": "Persistent",
+  "@chatEffortPersistent": {
+    "description": "Codex Persistent reasoning effort."
+  }
 }

@@ -2,9 +2,11 @@ import 'package:flutter/foundation.dart';
 import 'package:phroura_core/phroura_core.dart';
 
 import 'attachments.dart';
+import 'model.dart';
 import 'prompt.dart' show Sent;
 
 export 'attachments.dart';
+export 'model.dart';
 
 export 'prompt.dart' show NotSent, Sent;
 
@@ -42,6 +44,16 @@ abstract class ChatHandle implements Listenable {
 
   /// Interrupts the running turn (chat.interrupt).
   Future<Sent> interrupt();
+
+  /// What this agent's picker offers (ADR-0056): Claude's fixed table
+  /// ([claudeCatalog]), or Codex's catalog read now (protocol §6.16
+  /// chat.models). [ModelCatalog.empty] for a read-only transcript, an agent
+  /// with no picker, or a catalog that cannot be read.
+  Future<ModelCatalog> models();
+
+  /// Asks the server to switch the agent's model or level (protocol §6.23
+  /// chat.model): sent with the command that went, or why not.
+  Future<ModelSent> switchModel(ModelChange change);
 
   /// A subagent's own transcript, read-only (protocol §6.13, ADR-0044), or
   /// null when it cannot be opened. Close it like this one.

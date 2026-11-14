@@ -12,7 +12,14 @@ import 'package:phroura/ui/back_button.dart';
 /// conversation under the glass, the panel risen from the bottom, "later"
 /// folding it into a capsule over the input.
 class PromptHost extends StatefulWidget {
-  const PromptHost({super.key, required this.sessionId, this.preselect, this.folded = false, this.ends});
+  const PromptHost({
+    super.key,
+    required this.sessionId,
+    this.preselect,
+    this.folded = false,
+    this.ends,
+    this.switchTarget,
+  });
 
   final String sessionId;
   final int? preselect;
@@ -22,6 +29,9 @@ class PromptHost extends StatefulWidget {
 
   /// Collects what the panel reports.
   final List<PromptEnd>? ends;
+
+  /// As the chat page passes it while its own switch is under way.
+  final String? switchTarget;
 
   @override
   State<PromptHost> createState() => PromptHostState();
@@ -149,6 +159,7 @@ class PromptHostState extends State<PromptHost> {
                     preselect: widget.preselect,
                     onLater: () => setState(() => folded = true),
                     onEnd: _end,
+                    switchTarget: widget.switchTarget,
                   ),
                 ),
               ),

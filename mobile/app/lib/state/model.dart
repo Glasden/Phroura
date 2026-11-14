@@ -1,0 +1,106 @@
+import 'package:flutter/foundation.dart';
+
+import 'prompt.dart' show Sent;
+
+/// One model the picker offers (ADR-0056, DESIGN-mobile §5.4).
+@immutable
+class ModelOption {
+  const ModelOption({required this.id, required this.name, this.efforts = const [], this.defaultEffort});
+
+  /// What chat.model takes (protocol §6.23): Claude's alias, Codex's catalog
+  /// id.
+  final String id;
+
+  /// Shown in the list: the catalog's name, made safe, or the id when it has
+  /// none. Claude's `default` is named by the interface, not here.
+  final String name;
+
+  /// Codex: the levels this model takes, in the catalog's order. Empty for
+  /// Claude, whose levels are [ModelCatalog.efforts].
+  final List<String> efforts;
+
+  /// Codex: the level a switch to this model takes (ADR-0030), one of
+  /// [efforts]; null when the catalog names none.
+  final String? defaultEffort;
+}
+
+/// What an agent's picker can choose from.
+@immutable
+class ModelCatalog {
+  const ModelCatalog({required this.models, this.efforts = const [], this.auto = false, this.ultracode = false});
+
+  /// In the order the list shows them.
+  final List<ModelOption> models;
+
+  /// The levels for every model, low to high, when a model has none of its
+  /// own (Claude).
+  final List<String> efforts;
+
+  /// Claude: "auto" sits apart at the track's left end.
+  final bool auto;
+
+  /// Claude: the sheet has the Ultracode switch.
+  final bool ultracode;
+
+  /// The levels [model] takes: its own, else the catalog's.
+  List<String> effortsOf(String model) {
+    final own = models.where((m) => m.id == model).firstOrNull?.efforts ?? const <String>[];
+    return own.isNotEmpty ? own : efforts;
+  }
+
+  bool get isEmpty => models.isEmpty;
+
+  /// Nothing to choose from: the agent has no picker, or Codex's catalog
+  /// could not be read.
+  static const empty = ModelCatalog(models: []);
+}
+
+/// Claude's fixed table (ADR-0024): aliases follow Claude Code to the newest
+/// model of their kind; the agent's default first.
+const claudeCatalog = ModelCatalog(
+  models: [
+    ModelOption(id: 'default', name: 'Default'),
+    ModelOption(id: 'opus', name: 'Opus'),
+    ModelOption(id: 'fable', name: 'Fable'),
+    ModelOption(id: 'sonnet', name: 'Sonnet'),
+    ModelOption(id: 'haiku', name: 'Haiku'),
+  ],
+  efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  auto: true,
+  ultracode: true,
+);
+
+/// One switch to ask for (protocol §6.23): for Claude exactly one of the
+/// model alias, the level and Ultracode; for Codex the model and its level.
+@immutable
+class ModelChange {
+  const ModelChange.model(String this.model) : effort = null, ultracode = null;
+  const ModelChange.effort(String this.effort) : model = null, ultracode = null;
+  const ModelChange.ultracode(bool this.ultracode) : model = null, effort = null;
+  const ModelChange.codex(String this.model, String this.effort) : ultracode = null;
+
+  final String? model;
+  final String? effort;
+  final bool? ultracode;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ModelChange && other.model == model && other.effort == effort && other.ultracode == ultracode;
+
+  @override
+  int get hashCode => Object.hash(model, effort, ultracode);
+
+  @override
+  String toString() => 'ModelChange(model: $model, effort: $effort, ultracode: $ultracode)';
+}
+
+/// chat.model's answer: sent with the command that went, which the
+/// transcript then shows as a user row (Claude), or why not.
+@immutable
+class ModelSent {
+  const ModelSent(this.sent, {this.command});
+  final Sent sent;
+
+  /// The command pasted, when sent.
+  final String? command;
+}
