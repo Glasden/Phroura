@@ -190,7 +190,6 @@ class _ActivityPageState extends State<ActivityPage> {
                                     unread:
                                         shown[i].session.unread &&
                                         identical(latestEnded[shown[i].session.id], shown[i]),
-                                    motion: _scroll,
                                     onOpen: () => _open(shown[i].session),
                                   ),
                               ],
@@ -316,12 +315,10 @@ class _BlockView extends StatelessWidget {
     required this.last,
     required this.unread,
     required this.onOpen,
-    this.motion,
   });
   final _Block block;
   final bool live, first, last, unread;
   final VoidCallback onOpen;
-  final Listenable? motion;
 
   @override
   Widget build(BuildContext context) {
@@ -359,7 +356,6 @@ class _BlockView extends StatelessWidget {
               child: Glass(
                 radius: ActivitySize.cardRadius,
                 warm: true,
-                motion: motion,
                 padding: const EdgeInsets.all(12),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,

@@ -64,6 +64,7 @@ class PhrouraApp extends StatelessWidget {
           ThemeChoice.system => ThemeMode.system,
         },
         locale: locale,
+        scrollBehavior: const PhrouraScrollBehavior(),
         // Material's own from material_ui: flutter_localizations' (which the
         // generated L10n lists) are for the framework's old Material.
         localizationsDelegates: const [L10n.delegate, ...GlobalMaterialLocalizations.delegates],
@@ -79,4 +80,19 @@ class PhrouraApp extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Lists bounce at their ends (DESIGN-mobile §9.2, §12). Android's stretch
+/// draws the whole list into a layer of its own while it stretches: the glass
+/// in the list (the waiting cards) sees nothing behind it there, and its color
+/// jumps as the stretch starts and ends.
+class PhrouraScrollBehavior extends MaterialScrollBehavior {
+  const PhrouraScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) =>
+      const BouncingScrollPhysics(parent: RangeMaintainingScrollPhysics());
+
+  @override
+  Widget buildOverscrollIndicator(BuildContext context, Widget child, ScrollableDetails details) => child;
 }

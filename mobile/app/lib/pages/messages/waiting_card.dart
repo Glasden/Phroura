@@ -82,14 +82,11 @@ String planTitle(String plan) {
 /// the card opens the conversation; an option opens the panel with it
 /// chosen, and sends nothing.
 class WaitingCard extends StatelessWidget {
-  const WaitingCard({super.key, required this.session, required this.onOpen, required this.onOption, this.motion});
+  const WaitingCard({super.key, required this.session, required this.onOpen, required this.onOption});
 
   final SessionView session;
   final VoidCallback onOpen;
   final ValueChanged<int> onOption;
-
-  /// The scroll position: the glass is drawn where the card is (Glass.motion).
-  final Listenable? motion;
 
   @override
   Widget build(BuildContext context) {
@@ -121,7 +118,6 @@ class WaitingCard extends StatelessWidget {
         child: Glass(
           radius: CardSize.radius,
           warm: true,
-          motion: motion,
           padding: const EdgeInsets.all(CardSize.padding),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -189,10 +185,9 @@ class WaitingCard extends StatelessWidget {
 /// A waiting card folded to one line (§3.5, several waiting): avatar, title,
 /// question, how long, and the arrow that unfolds it.
 class FoldedCard extends StatelessWidget {
-  const FoldedCard({super.key, required this.session, required this.onTap, this.motion});
+  const FoldedCard({super.key, required this.session, required this.onTap});
   final SessionView session;
   final VoidCallback onTap;
-  final Listenable? motion;
 
   @override
   Widget build(BuildContext context) {
@@ -219,7 +214,6 @@ class FoldedCard extends StatelessWidget {
         child: Glass(
           radius: CardSize.foldedRadius,
           warm: true,
-          motion: motion,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: CardSize.foldedHeight),
             child: Padding(

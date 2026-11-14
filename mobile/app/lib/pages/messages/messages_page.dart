@@ -179,11 +179,10 @@ class _MessagesPageState extends State<MessagesPage> {
                       child: s.id == open
                           ? WaitingCard(
                               session: s,
-                              motion: _scroll,
                               onOpen: () => _openChat(s),
                               onOption: (i) => _openChat(s, preselect: i),
                             )
-                          : FoldedCard(session: s, motion: _scroll, onTap: () => setState(() => _open = s.id)),
+                          : FoldedCard(session: s, onTap: () => setState(() => _open = s.id)),
                     ),
             ),
         ],

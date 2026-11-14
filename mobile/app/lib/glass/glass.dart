@@ -55,6 +55,11 @@ const restLight = [0.0, -.82, .57];
 /// Panes under one [BackdropGroup] are drawn as one shader, filtered once
 /// (§9.2: at most eight a group). Put the floating layer of a screen in one
 /// group, and glass inside scrolling content in a group of its own.
+///
+/// The shader is given where the pane is on the screen, so a pane redraws
+/// whenever it moves: with its route's transitions and the scroll views it
+/// is in, and, a frame late, with anything else that moves it without
+/// repainting it.
 class Glass extends StatelessWidget {
   const Glass({
     super.key,
@@ -64,7 +69,6 @@ class Glass extends StatelessWidget {
     this.strong = false,
     this.warm = false,
     this.lift,
-    this.motion,
   });
 
   final Widget child;
@@ -79,10 +83,6 @@ class Glass extends StatelessWidget {
 
   /// How far a pressed pane has risen, 0 to 1 ([Pressable]): its light grows.
   final ValueListenable<double>? lift;
-
-  /// For a pane that moves without being repainted (inside a scroll view):
-  /// the shader needs its place on the screen every frame.
-  final Listenable? motion;
 
   @override
   Widget build(BuildContext context) {
@@ -115,7 +115,7 @@ class Glass extends StatelessWidget {
           dpr: dpr,
           globals: [GlassStyle.saturation, s.spec, 0],
           light: scope.light,
-          repaint: Listenable.merge([motion, lift, scope.light]),
+          repaint: Listenable.merge([_moves(context), lift, scope.light]),
           backdropKey: BackdropGroup.of(context)?.backdropKey,
           pane: (scale) => [
             radius * dpr * scale, GlassStyle.rim * dpr * scale, GlassStyle.reach * dpr * scale, 1, //
@@ -145,7 +145,11 @@ class GlassLens extends StatelessWidget {
     final rr = BorderRadius.circular(radius);
     if (!scope.shader) {
       return DecoratedBox(
-        decoration: BoxDecoration(color: s.lensSolid, borderRadius: rr, border: Border.all(color: t.color.border)),
+        decoration: BoxDecoration(
+          color: s.lensSolid,
+          borderRadius: rr,
+          border: Border.all(color: t.color.border),
+        ),
       );
     }
     final dpr = MediaQuery.devicePixelRatioOf(context);
@@ -159,19 +163,46 @@ class GlassLens extends StatelessWidget {
           dpr: dpr,
           globals: [1.15, s.spec, 0],
           light: scope.light,
-          repaint: Listenable.merge([lift, scope.light]),
+          repaint: Listenable.merge([_moves(context), lift, scope.light]),
           pane: (scale) {
             // A narrow rim that bends, a top that shows a little larger, no
             // tint: the lens is clear. Its rim reaches in only a little, or it
             // shows bits of the labels on its edge.
             final k = lift.value;
-            return [radius * dpr * scale, 6 * dpr * scale, 5 * dpr * scale * k, 1 + .18 * k, 1, 1, 1, .5 + .7 * k, 0, 0, 0, 0];
+            return [
+              radius * dpr * scale,
+              6 * dpr * scale,
+              5 * dpr * scale * k,
+              1 + .18 * k,
+              1,
+              1,
+              1,
+              .5 + .7 * k,
+              0,
+              0,
+              0,
+              0,
+            ];
           },
           child: const SizedBox.expand(),
         ),
       ),
     );
   }
+}
+
+/// What moves a pane without repainting it, so that it is told: its route's
+/// transitions (the page's layer slides as a whole) and the scroll views it
+/// is in (a list's rows may be layers of their own).
+Listenable _moves(BuildContext context) {
+  final route = ModalRoute.of(context);
+  final scrolls = <Listenable>[];
+  var s = Scrollable.maybeOf(context);
+  while (s != null) {
+    scrolls.add(s.position);
+    s = s.context.findAncestorStateOfType<ScrollableState>();
+  }
+  return Listenable.merge([route?.animation, route?.secondaryAnimation, ...scrolls]);
 }
 
 /// The selected tab or segment inside a pane at rest: a brighter patch.
@@ -242,7 +273,11 @@ class _OuterShadow extends CustomPainter {
     final rrect = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius));
     canvas.save();
     canvas.clipPath(
-      Path.combine(PathOperation.difference, Path()..addRect((Offset.zero & size).inflate(80)), Path()..addRRect(rrect)),
+      Path.combine(
+        PathOperation.difference,
+        Path()..addRect((Offset.zero & size).inflate(80)),
+        Path()..addRRect(rrect),
+      ),
     );
     for (final s in shadows) {
       canvas.drawRRect(rrect.shift(s.offset).inflate(s.spreadRadius), s.toPaint());
@@ -302,6 +337,7 @@ typedef _Made = (List<double>?, ui.ImageFilter?);
   final rects = <double>[], shapes = <double>[], lights = <double>[], tints = <double>[];
   for (final p in panes) {
     final f = p.paneFloats();
+    p._drawn = Rect.fromLTRB(f[0], f[1], f[2], f[3]);
     rects.addAll(f.sublist(0, 4));
     shapes.addAll(f.sublist(4, 8));
     lights.addAll(f.sublist(8, 12));
@@ -310,7 +346,15 @@ typedef _Made = (List<double>?, ui.ImageFilter?);
   for (final a in [rects, shapes, lights, tints]) {
     a.addAll(List.filled(_maxPanes * 4 - a.length, 0.0));
   }
-  final floats = [panes.length.toDouble(), ...c.globals, ...(c.light?.value ?? restLight), ...rects, ...shapes, ...lights, ...tints];
+  final floats = [
+    panes.length.toDouble(),
+    ...c.globals,
+    ...(c.light?.value ?? restLight),
+    ...rects,
+    ...shapes,
+    ...lights,
+    ...tints,
+  ];
   final key = [...floats, c.sigma];
   if (reuse.$2 != null && listEquals(reuse.$1, key)) return (key, reuse.$2!);
   final shader = c.program.fragmentShader();
@@ -319,8 +363,39 @@ typedef _Made = (List<double>?, ui.ImageFilter?);
     shader.setFloat(2 + i, floats[i]);
   }
   final f = ui.ImageFilter.shader(shader, filterQuality: FilterQuality.low);
-  return (key, c.sigma <= 0 ? f : ui.ImageFilter.compose(outer: f, inner: GlassStyle.blur(c.sigma)));
+  final made = c.sigma <= 0 ? f : ui.ImageFilter.compose(outer: f, inner: GlassStyle.blur(c.sigma));
+  assert(() {
+    _debugDrawn[made] = [for (final p in panes) (p, p._drawn!)];
+    return true;
+  }());
+  return (key, made);
 }
+
+final _debugDrawn = Expando<List<(_RenderBevelBackdrop, Rect)>>('drawn panes');
+
+/// Panes some filter on the screen draws where they no longer are, in
+/// physical px: "drawn ... is ...". Empty when every pane is drawn where it
+/// is. Debug builds only.
+@visibleForTesting
+List<String> debugGlassOutOfPlace({double tolerance = .5}) {
+  final out = <String>[];
+  for (final p in _RenderBevelBackdrop._live) {
+    final filter = p.layer?.filter;
+    if (!p.attached || p.layer?.attached != true || filter == null) continue;
+    for (final (q, drawn) in _debugDrawn[filter] ?? const <(_RenderBevelBackdrop, Rect)>[]) {
+      if (!q.attached || !q.hasSize) continue;
+      final now = q._onScreen();
+      if (!_near(drawn, now, tolerance)) out.add('${q.size} drawn $drawn is $now');
+    }
+  }
+  return out;
+}
+
+bool _near(Rect a, Rect b, [double tolerance = .5]) =>
+    (a.left - b.left).abs() <= tolerance &&
+    (a.top - b.top).abs() <= tolerance &&
+    (a.right - b.right).abs() <= tolerance &&
+    (a.bottom - b.bottom).abs() <= tolerance;
 
 /// The panes of one BackdropGroup. Each pushes the same filter, made from all
 /// their rects, so Impeller filters the group's capture once (a backdrop id
@@ -362,6 +437,47 @@ class _RenderBevelBackdrop extends RenderProxyBox {
   _BevelBackdrop _config;
   ui.ImageFilter? _painted;
   _Made _own = (null, null);
+
+  /// Where the last filter made with this pane draws it, and where it was at
+  /// the end of the last frame; physical px. Woken: told to repaint by
+  /// [_afterFrame] and not painted since.
+  Rect? _drawn, _seen;
+  bool _woken = false;
+
+  /// The panes attached, for [_afterFrame].
+  static final _live = <_RenderBevelBackdrop>{};
+  static bool _watching = false;
+
+  /// Asks for [_afterFrame] after each frame: a persistent callback runs
+  /// before the frame is done, when marking a pane does not ask for the next
+  /// one.
+  static void _everyFrame(Duration _) =>
+      SchedulerBinding.instance.addPostFrameCallback(_afterFrame, debugLabel: 'glass in place');
+
+  /// After every frame. A pane can move without being repainted, its filter
+  /// still drawing it where it was: a layer above it reused at a new offset
+  /// (a page sliding in, rows that are layers of their own) or a transform
+  /// above a repaint boundary. [_moves] covers the known ones; this catches
+  /// the rest. A pane drawn out of place, or one that moved during the frame
+  /// and probably goes on moving, repaints in the next. Only panes on the
+  /// screen: one whose layer is out of the tree (a hidden tab, a covered
+  /// page) would never paint and keep asking.
+  static void _afterFrame(Duration _) {
+    for (final p in _live) {
+      if (!p.attached || !p.hasSize || p.layer?.attached != true) {
+        p._seen = null;
+        continue;
+      }
+      final now = p._onScreen();
+      final moved = p._seen != null && !_near(now, p._seen!);
+      p._seen = now;
+      final stale = p._drawn != null && !_near(now, p._drawn!);
+      if ((moved || stale) && !p._woken) {
+        p._woken = true;
+        p._wake();
+      }
+    }
+  }
 
   set config(_BevelBackdrop value) {
     final old = _config;
@@ -406,12 +522,19 @@ class _RenderBevelBackdrop extends RenderProxyBox {
     super.attach(owner);
     _config.repaint?.addListener(_wake);
     _join();
+    _live.add(this);
+    if (!_watching) {
+      _watching = true;
+      SchedulerBinding.instance.addPersistentFrameCallback(_everyFrame);
+    }
   }
 
   @override
   void detach() {
     _config.repaint?.removeListener(_wake);
     _leave();
+    _live.remove(this);
+    _seen = null;
     super.detach();
   }
 
@@ -430,8 +553,16 @@ class _RenderBevelBackdrop extends RenderProxyBox {
     return [r.left * d, r.top * d, r.right * d, r.bottom * d, ..._config.pane(scale)];
   }
 
+  /// Where the pane is on the screen now, physical px.
+  Rect _onScreen() {
+    final r = MatrixUtils.transformRect(getTransformTo(null), Offset.zero & size);
+    final d = _config.dpr;
+    return Rect.fromLTRB(r.left * d, r.top * d, r.right * d, r.bottom * d);
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
+    _woken = false;
     final k = _config.backdropKey;
     final ui.ImageFilter filter;
     if (k == null) {
