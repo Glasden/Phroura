@@ -1585,6 +1585,66 @@
   "@projectsOther": {
     "description": "The group of sessions in no project (DESIGN §9.13)."
   },
+  "projectsAdd": "Add a project",
+  "@projectsAdd": {
+    "description": "Adds a folder to the phone's own projects (ADR-0053 §3)."
+  },
+  "projectsAddNote": "Projects live on this phone only, apart from the desktop's. Sessions go into the deepest project their starting folder is in.",
+  "projectsAddOther": "Add another folder…",
+  "projectsAdded": "Added",
+  "projectsCandidates": "Folders of open sessions and of conversations in the last 30 days",
+  "projectsCandidatesNone": "Nothing to suggest: every open session is in a project already.",
+  "projectsConversations": "{count, plural, =1{1 conversation} other{{count} conversations}}",
+  "@projectsConversations": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "projectsMore": "Project actions",
+  "projectsPathAdd": "Add",
+  "projectsPathAdded": "Added {name}",
+  "@projectsPathAdded": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "projectsPathDots": "No .. in the path",
+  "projectsPathExists": "{name} is a project already",
+  "@projectsPathExists": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "projectsPathHint": "~/code/web",
+  "projectsPathLabel": "Folder on the server",
+  "projectsPathNoHome": "Not connected yet, so ~ is unknown: write the full path",
+  "projectsPathNote": "Start with / or ~/. The phone does not check that the folder exists.",
+  "projectsPathRelative": "Start with / or ~/",
+  "projectsPathTitle": "Type a path",
+  "projectsPin": "Pin",
+  "projectsPinned": "Pinned",
+  "projectsRemove": "Remove project…",
+  "projectsRemoveBody": "It only leaves this phone's list. The folder, its sessions and conversations stay on the server, and the desktop's projects are not touched.",
+  "projectsRemoveConfirm": "Remove",
+  "projectsRemoveTitle": "Remove {name}?",
+  "@projectsRemoveTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "projectsRename": "Rename",
+  "projectsRenameTitle": "Rename the project",
+  "projectsStartBody": "Projects live on this phone only, apart from the desktop's. Sessions go into the deepest project their starting folder is in; the rest are under \"Other sessions\".",
+  "projectsStartTitle": "Make the folders you use into projects",
+  "projectsUnpin": "Unpin",
   "projectsSessionsOpen": "{count, plural, =1{1 session open} other{{count} sessions open}}",
   "@projectsSessionsOpen": {
     "placeholders": {

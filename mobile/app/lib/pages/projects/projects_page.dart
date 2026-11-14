@@ -13,6 +13,7 @@ import '../../ui/icons.dart';
 import '../../ui/widgets.dart';
 import '../messages/session_bits.dart';
 import 'history_page.dart';
+import 'project_edit.dart';
 
 /// The Projects page's measures (DESIGN-mobile §8, canvas D6).
 abstract final class ProjectsSize {
@@ -66,8 +67,9 @@ class ProjectsPage extends StatefulWidget {
 }
 
 class _ProjectsPageState extends State<ProjectsPage> {
-  /// "Other sessions" is folded until opened (DESIGN §9.13).
-  bool _otherOpen = false;
+  /// "Other sessions" is folded until opened (DESIGN §9.13); with no
+  /// projects yet it is all there is, and open (§8).
+  bool? _otherOpen;
 
   void _open(SessionView s) {
     StoreScope.of(context).sessions.markSeen(s.id);
@@ -86,8 +88,11 @@ class _ProjectsPageState extends State<ProjectsPage> {
         listenable: store.sessions,
         builder: (context, _) {
           final sessions = store.sessions.sessions;
-          final groups = _groups(store.sessions.projects, sessions);
+          final projects = store.sessions.projects;
+          final groups = _groups(projects, sessions);
           final live = link.state == LinkState.online;
+          final otherOpen = _otherOpen ?? projects.isEmpty;
+          final listed = link.state != LinkState.failed && link.state != LinkState.connecting;
           final summary = switch (link.state) {
             LinkState.connecting || LinkState.firstRun => l.messagesConnecting(TextSafe.line(link.server, rowTextMost)),
             LinkState.failed => l.messagesFailedElsewhere(TextSafe.line(link.server, rowTextMost)),
@@ -100,16 +105,19 @@ class _ProjectsPageState extends State<ProjectsPage> {
                 l.projectsTitle,
                 subtitle: Text(summary, style: t.callout.copyWith(color: t.color.textMuted)),
               ),
-              if (link.state != LinkState.failed && link.state != LinkState.connecting)
+              if (listed && projects.isEmpty) _StartCard(home: link.home),
+              if (listed)
                 for (final g in groups)
                   _GroupCard(
                     group: g,
                     live: live,
                     home: link.home,
-                    open: g.project != null || _otherOpen,
-                    onToggle: g.project == null ? () => setState(() => _otherOpen = !_otherOpen) : null,
+                    open: g.project != null || otherOpen,
+                    onToggle: g.project == null ? () => setState(() => _otherOpen = !otherOpen) : null,
+                    onMore: g.project == null ? null : () => showProjectActions(context, g.project!),
                     onSession: _open,
                   ),
+              if (listed && projects.isNotEmpty) const _AddButton(),
             ],
           );
         },
@@ -126,11 +134,15 @@ class _GroupCard extends StatelessWidget {
     required this.onSession,
     this.home,
     this.onToggle,
+    this.onMore,
   });
   final _Group group;
   final bool live, open;
   final String? home;
   final ValueChanged<SessionView> onSession;
+
+  /// A project's actions (§8).
+  final VoidCallback? onMore;
 
   /// Folds and unfolds "other sessions"; projects do not fold here.
   final VoidCallback? onToggle;
@@ -147,7 +159,7 @@ class _GroupCard extends StatelessWidget {
     Widget header = ConstrainedBox(
       constraints: BoxConstraints(minHeight: onToggle == null ? ProjectsSize.header : Floating.target),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        padding: EdgeInsets.fromLTRB(16, 4, onMore == null ? 16 : 4, 4),
         child: Row(
           children: [
             Expanded(
@@ -158,6 +170,11 @@ class _GroupCard extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
+            if (p?.pinned != null) ...[
+              const SizedBox(width: 6),
+              PhIconView(PhIcon.pin, size: 12, color: muted, semanticLabel: l.projectsPinned),
+              const SizedBox(width: 8),
+            ],
             if (p?.branch != null) ...[
               PhIconView(PhIcon.gitBranch, size: 13, color: muted),
               const SizedBox(width: 6),
@@ -176,6 +193,19 @@ class _GroupCard extends StatelessWidget {
               if (!open) ...[_Mark(session: _mostUrgent(group.sessions), live: live), const SizedBox(width: 8)],
               PhIconView(open ? PhIcon.chevronUp : PhIcon.chevronDown, size: 15, color: muted),
             ],
+            if (onMore != null)
+              Semantics(
+                button: true,
+                label: l.projectsMore,
+                child: InkResponse(
+                  onTap: onMore,
+                  radius: Floating.target / 2,
+                  child: SizedBox.square(
+                    dimension: Floating.target,
+                    child: Center(child: PhIconView(PhIcon.ellipsis, size: 18, color: muted)),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -389,6 +419,126 @@ class _Mark extends StatelessWidget {
     return SizedBox.square(
       dimension: ProjectsSize.mark,
       child: Center(child: mark),
+    );
+  }
+}
+
+/// With no projects yet (§8, ADR-0053 §3): what they are, and the first few
+/// folders to make into one.
+class _StartCard extends StatelessWidget {
+  const _StartCard({this.home});
+  final String? home;
+
+  static const _shown = 3;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final sessions = StoreScope.of(context).sessions;
+    final candidates = sessions.candidates.take(_shown).toList();
+    final hairline = BoxDecoration(
+      border: Border(top: BorderSide(color: t.color.hairline)),
+    );
+    return Container(
+      margin: const EdgeInsets.fromLTRB(Space.card, 0, Space.card, Space.card),
+      decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(ProjectsSize.radius)),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(l.projectsStartTitle, style: t.body.copyWith(fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 4),
+                  Text(l.projectsStartBody, style: t.callout.copyWith(color: t.color.textSecondary, height: 1.5)),
+                ],
+              ),
+            ),
+            for (final c in candidates)
+              DecoratedBox(
+                decoration: hairline,
+                child: CandidateRow(candidate: c, home: home, added: false, onAdd: () => sessions.addProject(c.path)),
+              ),
+            DecoratedBox(
+              decoration: hairline,
+              child: InkWell(
+                onTap: () => openAddProject(context),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: ProjectsSize.footer),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: ProjectsSize.lead,
+                          child: Center(child: PhIconView(PhIcon.plus, size: 16, color: t.color.textMuted)),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            candidates.isEmpty ? l.projectsAdd : l.projectsAddOther,
+                            style: t.callout.copyWith(color: t.color.textSecondary),
+                          ),
+                        ),
+                        PhIconView(PhIcon.chevronRight, size: 15, color: t.color.textMuted),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Under the groups: a dashed pill, like the "n more" chip (§3.3), for one
+/// more project.
+class _AddButton extends StatelessWidget {
+  const _AddButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.card, 4, Space.card, Space.card),
+      child: Center(
+        child: Semantics(
+          button: true,
+          child: Material(
+            type: MaterialType.button,
+            color: Colors.transparent,
+            shape: DashedBorder(color: t.color.border),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => openAddProject(context),
+              child: SizedBox(
+                height: Floating.target,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      PhIconView(PhIcon.plus, size: 15, color: t.color.textSecondary),
+                      const SizedBox(width: 8),
+                      Text(l.projectsAdd, style: t.callout.copyWith(color: t.color.textSecondary)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
