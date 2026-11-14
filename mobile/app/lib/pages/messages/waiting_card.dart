@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
 import '../../glass/glass.dart';
 import '../../l10n/app_localizations.dart';
@@ -10,6 +12,7 @@ import '../../state/sessions.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
 import '../../ui/icons.dart';
+import '../prompt/term_block.dart';
 import 'session_bits.dart';
 
 /// A waiting card's measures (DESIGN-mobile §3.3, canvas D1, E2, I9).
@@ -35,23 +38,22 @@ abstract final class CardSize {
   static const excerptLines = 3;
 }
 
-/// The lines of a box worth showing (§3.3): no blank lines, no rules, the
-/// common indent taken off. Untrusted text.
-List<String> boxLines(List<String> frame) {
-  bool rule(String s) => s.runes.every((c) => c == 0x20 || (c >= 0x2500 && c <= 0x257F));
-  final lines = [
-    for (final raw in frame)
-      if (raw.trim().isNotEmpty && !rule(raw.trim())) plain(raw).trimRight(),
+/// The rows of a box worth showing on a card (§3.3), styled as the panel
+/// draws them (PromptView.upper): no blank rows, no rules or edges. The
+/// panel's TermBlock takes the common indent off. Untrusted text.
+List<TermLine> boxLines(PromptView p) {
+  // Box-drawing characters and the upper block of a top edge (▔).
+  bool edge(String s) => s.runes.every((c) => c == 0x20 || (c >= 0x2500 && c <= 0x257F) || c == 0x2594);
+  return [
+    for (final l in p.upper)
+      if (lineText(l).trim().isNotEmpty && !edge(lineText(l).trim())) l,
   ];
-  final indent = lines
-      .map((s) => s.length - s.trimLeft().length)
-      .fold<int?>(null, (a, b) => a == null ? b : math.min(a, b));
-  return [for (final s in lines) s.substring(indent ?? 0)];
 }
 
 /// The plan's start as blocks (§6.2: Markdown; links are only their words).
 List<(String, bool)> planBlocks(String plan, {int max = 6}) {
-  final nodes = md.Document().parseLines(plain(plan).split('\n'));
+  // As the panel reads it: the layout is the Markdown, so TextSafe.reading.
+  final nodes = md.Document().parseLines(const LineSplitter().convert(TextSafe.reading(plan)));
   final out = <(String, bool)>[];
   for (final n in nodes) {
     if (out.length >= max) break;
@@ -60,10 +62,10 @@ List<(String, bool)> planBlocks(String plan, {int max = 6}) {
     if (n.tag == 'ul' || n.tag == 'ol') {
       var i = 1;
       for (final li in n.children ?? const <md.Node>[]) {
-        out.add(('${n.tag == 'ol' ? '${i++}.' : '•'} ${oneLine(li.textContent)}', false));
+        out.add(('${n.tag == 'ol' ? '${i++}.' : '•'} ${TextSafe.line(li.textContent, rowTextMost)}', false));
       }
     } else {
-      out.add((oneLine(n.textContent), heading));
+      out.add((TextSafe.line(n.textContent, rowTextMost), heading));
     }
   }
   return out.where((b) => b.$1.isNotEmpty).toList();
@@ -100,11 +102,11 @@ class WaitingCard extends StatelessWidget {
         ? null
         : p.plan != null
         ? _PlanExcerpt(p.plan!)
-        : boxLines(p.frame).isNotEmpty
-        ? _BoxExcerpt(boxLines(p.frame))
+        : boxLines(p).isNotEmpty
+        ? _BoxExcerpt(boxLines(p))
         : null;
     final sub = [
-      oneLine(s.project),
+      TextSafe.line(s.project, rowTextMost),
       if (p?.kind == WaitKind.permission) l.messagesNeedsApproval,
       waited(l, s.waitingSince, now),
     ].join(' · ');
@@ -133,7 +135,7 @@ class WaitingCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          oneLine(s.title),
+                          TextSafe.line(s.title, rowTextMost),
                           style: t.body.copyWith(fontWeight: FontWeight.w600, height: 1.35),
                           maxLines: 1,
                           softWrap: false,
@@ -162,7 +164,7 @@ class WaitingCard extends StatelessWidget {
               if (p != null) ...[
                 const SizedBox(height: CardSize.gap),
                 Text(
-                  oneLine(p.question),
+                  TextSafe.line(p.question, rowTextMost),
                   style: t.body.copyWith(
                     fontSize: excerpt == null ? CardSize.question : CardSize.questionUnderBlock,
                     fontWeight: FontWeight.w500,
@@ -199,14 +201,14 @@ class FoldedCard extends StatelessWidget {
     final now = StoreScope.of(context).now();
     final s = session;
     final p = s.prompt;
-    final lines = p == null ? const <String>[] : boxLines(p.frame);
+    final lines = p == null ? const <String>[] : [for (final l in boxLines(p)) lineText(l)];
     final what = p == null
         ? l.messagesStateWaiting
         : p.plan != null
         ? l.messagesPlan(planTitle(p.plan!))
         : lines.isEmpty
-        ? oneLine(p.question)
-        : '${oneLine(p.question)} · ${oneLine(lines.length > 1 ? lines[1] : lines[0])}';
+        ? TextSafe.line(p.question, rowTextMost)
+        : '${TextSafe.line(p.question, rowTextMost)} · ${TextSafe.line(lines.length > 1 ? lines[1] : lines[0], rowTextMost)}';
     return Semantics(
       button: true,
       expanded: false,
@@ -232,7 +234,7 @@ class FoldedCard extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          oneLine(s.title),
+                          TextSafe.line(s.title, rowTextMost),
                           style: t.control.copyWith(fontWeight: FontWeight.w600),
                           maxLines: 1,
                           softWrap: false,
@@ -289,7 +291,7 @@ class OptionsRow extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, box) {
-        final labels = [for (final o in options) oneLine(o.label)];
+        final labels = [for (final o in options) TextSafe.line(o.label, rowTextMost)];
         var used = 0.0, shown = 0;
         for (var i = 0; i < labels.length; i++) {
           final w = width(labels[i], style) + 2 * _side + 2;
@@ -371,7 +373,7 @@ class _Excerpt extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
     final max = MediaQuery.textScalerOf(context).scale(lineHeight) * CardSize.excerptLines;
-    Widget block = Container(
+    final Widget block = Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
       decoration: BoxDecoration(color: t.color.base, borderRadius: BorderRadius.circular(radius)),
@@ -383,21 +385,21 @@ class _Excerpt extends StatelessWidget {
         ),
       ),
     );
-    if (truncated) {
-      block = ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (r) => LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          stops: const [.5, 1],
-          colors: [t.color.text, t.color.text.withValues(alpha: 0)],
-        ).createShader(r),
-        child: block,
-      );
-    }
-    return block;
+    return truncated ? _fadeFoot(t, block) : block;
   }
 }
+
+/// [block] fading out at its foot: there is more (§3.3).
+Widget _fadeFoot(Tokens t, Widget block) => ShaderMask(
+  blendMode: BlendMode.dstIn,
+  shaderCallback: (r) => LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    stops: const [.5, 1],
+    colors: [t.color.text, t.color.text.withValues(alpha: 0)],
+  ).createShader(r),
+  child: block,
+);
 
 /// How many lines [texts] take at [width], roughly (no hanging indent).
 int _visualLines(BuildContext context, List<String> texts, TextStyle style, double width) {
@@ -414,28 +416,37 @@ int _visualLines(BuildContext context, List<String> texts, TextStyle style, doub
   return n;
 }
 
-/// The box's upper part on a permission card: the first lines, in the
-/// terminal's monospace, wrapping with a hanging indent (§3.3, §6.2).
+/// The box's upper part on a permission card: its first rows in the panel's
+/// own block (§3.3, §6.2), cut to three lines and faded at the foot when
+/// there is more.
 class _BoxExcerpt extends StatelessWidget {
   const _BoxExcerpt(this.lines);
-  final List<String> lines;
+  final List<TermLine> lines;
 
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
-    final style = t.monoText(12, height: 1.55);
     final shown = lines.take(CardSize.excerptLines).toList();
+    final rows = MediaQuery.textScalerOf(context).scale(TermBlock.size * TermBlock.lineHeight) * CardSize.excerptLines;
     return LayoutBuilder(
       builder: (context, box) {
         final truncated =
             lines.length > shown.length ||
-            _visualLines(context, shown, style, box.maxWidth - 24) > CardSize.excerptLines;
-        return _Excerpt(
-          radius: 16,
-          lineHeight: 12 * 1.55,
-          truncated: truncated,
-          children: [for (final s in shown) HangingText(s, style: style)],
+            _visualLines(
+                  context,
+                  [for (final l in dedent(shown)) lineText(l)],
+                  termStyle(t),
+                  box.maxWidth - TermBlock.padding.horizontal,
+                ) >
+                CardSize.excerptLines;
+        final Widget block = ClipRRect(
+          borderRadius: BorderRadius.circular(TermBlock.radius),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: rows + TermBlock.padding.vertical),
+            child: SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), child: TermBlock(shown)),
+          ),
         );
+        return truncated ? _fadeFoot(t, block) : block;
       },
     );
   }

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
 import '../../glass/glass.dart';
 import '../../l10n/app_localizations.dart';
@@ -72,7 +73,7 @@ class HistoryPage extends StatelessWidget {
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Text(
-                                  oneLine(entries[i].title),
+                                  TextSafe.line(entries[i].title, rowTextMost),
                                   style: t.body.copyWith(height: 1.35),
                                   maxLines: 1,
                                   softWrap: false,
@@ -121,7 +122,7 @@ class HistoryPage extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: Floating.control + Floating.gap),
                     child: Text(
-                      l.projectsHistoryTitle(oneLine(project.name)),
+                      l.projectsHistoryTitle(TextSafe.line(project.name, rowTextMost)),
                       style: t.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

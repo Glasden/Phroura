@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
 import '../../glass/glass.dart';
 import '../../l10n/app_localizations.dart';
@@ -141,7 +142,7 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
                     WellBlock(
                       padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
                       child: Text(
-                        plain(v.publicKeyLine ?? ''),
+                        TextSafe.line(v.publicKeyLine ?? '', pathTextMost),
                         style: t.monoText(12, height: 1.55).copyWith(color: t.color.textSecondary),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -246,10 +247,10 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
             children: [
               if (v.hostKeyType != null)
                 TextSpan(
-                  text: '${plain(v.hostKeyType!)} ',
+                  text: '${TextSafe.line(v.hostKeyType!, pathTextMost)} ',
                   style: mono.copyWith(color: t.color.textMuted),
                 ),
-              TextSpan(text: plain(v.seenHostKey!)),
+              TextSpan(text: TextSafe.line(v.seenHostKey!, pathTextMost)),
             ],
           ),
         ),

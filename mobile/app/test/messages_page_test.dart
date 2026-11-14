@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:phroura/glass/glass.dart';
 import 'package:phroura/pages/chat/chat_page.dart';
 import 'package:phroura/pages/messages/session_bits.dart';
+import 'package:phroura/pages/messages/waiting_card.dart';
 import 'package:phroura/state/fake/fake_connection.dart';
 import 'package:phroura/state/fake/fake_sessions.dart';
 import 'package:phroura/state/fake/scenario.dart';
+import 'package:phroura/state/prompt.dart';
 import 'package:phroura/state/sessions.dart';
 import 'package:phroura/state/settings.dart';
 import 'package:phroura/state/store.dart';
@@ -57,15 +59,37 @@ void main() {
   });
 
   group('text', () {
-    test('untrusted text loses controls and bidi overrides', () {
-      final s = String.fromCharCodes([0x61, 0x202E, 0x62, 0x07, 0x0A, 0x63]);
-      expect(plain(s), 'ab\nc');
-      expect(oneLine(s), 'ab c');
+    test('a box on a card: its rows without blanks, rules or edges', () {
+      const p = PromptView(
+        kind: WaitKind.permission,
+        question: 'Do you want to proceed?',
+        frame: ['╭──────╮', ' Bash command', '', '   npm test', ' ──────', '▔▔▔▔▔▔▔▔'],
+      );
+      expect(boxLines(p).map(lineText), [' Bash command', '   npm test']);
     });
 
-    test('an ellipsis in the middle keeps a path\'s last segment', () {
-      expect(middle('src/search/SearchPage.tsx', 18), 'src…/SearchPage.tsx');
-      expect(middle('go test ./seed/...', 9), 'go te…/...');
+    testWidgets('untrusted text on a row goes through TextSafe', (tester) async {
+      final store = _store(Scenario.typical);
+      final s = typicalSessions(fixedNow)[2];
+      _sessions(store).sessions = [
+        SessionView(
+          id: s.id,
+          name: s.name,
+          title: String.fromCharCodes([0x61, 0x202E, 0x62, 0x07, 0x0A, 0x63]),
+          project: s.project,
+          path: s.path,
+          created: s.created,
+          agent: s.agent,
+          state: s.state,
+          lastEventAt: s.lastEventAt,
+          preview: s.preview,
+        ),
+      ];
+      await pumpApp(tester, store);
+      expect(find.text('ab c'), findsOneWidget);
+    });
+
+    test('a path under the home reads from ~', () {
       expect(homePath('/home/u/atlas/web', '/home/u'), '~/atlas/web');
       expect(homePath('/srv/x', '/home/u'), '/srv/x');
     });
@@ -125,12 +149,12 @@ void main() {
       await tester.tap(find.text('给 /orders 加分页'));
       await settle(tester);
       expect(find.text('Yes'), findsOneWidget);
-      expect(find.text('其余 2 项'), findsOneWidget);
-      expect(find.text('Bash command'), findsOneWidget);
-      // The box's rule and blank line are left out.
-      expect(find.textContaining('───'), findsNothing);
+      expect(find.text('其余 3 项'), findsOneWidget);
+      // In the panel's block; the box's edge and blank row are left out.
+      expect(find.textContaining('Bash command', findRichText: true), findsOneWidget);
+      expect(find.textContaining('───', findRichText: true), findsNothing);
 
-      await tester.tap(find.text('其余 2 项'));
+      await tester.tap(find.text('其余 3 项'));
       await settle(tester);
       expect(tester.widget<ChatPage>(find.byType(ChatPage)).sessionId, r'$1');
       expect(tester.widget<ChatPage>(find.byType(ChatPage)).preselect, isNull);

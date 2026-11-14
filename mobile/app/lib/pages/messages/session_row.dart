@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
 import '../../l10n/app_localizations.dart';
 import '../../state/prompt.dart';
@@ -61,7 +62,7 @@ class SessionRow extends StatelessWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  oneLine(s.title),
+                                  TextSafe.line(s.title, rowTextMost),
                                   style: t.rowTitle,
                                   maxLines: 1,
                                   softWrap: false,
@@ -109,9 +110,9 @@ class _Preview extends StatelessWidget {
     final s = session;
     final muted = t.callout.copyWith(color: t.color.textMuted);
     final mono = t.monoText(12.5).copyWith(color: t.color.textMuted, height: 1.35);
-    final lead = '${oneLine(s.project)} · ';
+    final lead = '${TextSafe.line(s.project, rowTextMost)} · ';
     Widget line(String text, [TextStyle? style]) => Text(
-      lead + oneLine(text),
+      lead + TextSafe.line(text, rowTextMost),
       style: style ?? muted,
       maxLines: 1,
       softWrap: false,
@@ -130,8 +131,8 @@ class _Preview extends StatelessWidget {
         if (p == null) return line(l.messagesWasWaiting);
         return line(
           p.kind == WaitKind.question
-              ? l.messagesWasWaitingAnswer(oneLine(p.question))
-              : l.messagesWasWaitingApproval(oneLine(p.question)),
+              ? l.messagesWasWaitingAnswer(TextSafe.line(p.question, rowTextMost))
+              : l.messagesWasWaitingApproval(TextSafe.line(p.question, rowTextMost)),
         );
       case SessionState.dialog:
         return line(l.messagesDialogOpen);

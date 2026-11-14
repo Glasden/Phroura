@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
 import '../../l10n/app_localizations.dart';
 import '../../state/models.dart';
@@ -15,21 +16,18 @@ import '../../ui/widgets.dart';
 
 // --- Untrusted text (DESIGN §3.2 rule 7) -----------------------------------
 
-bool _hidden(int c) =>
-    (c < 0x20 && c != 0x0A && c != 0x09) ||
-    (c >= 0x7F && c < 0xA0) ||
-    c == 0x061C ||
-    c == 0x200E ||
-    c == 0x200F ||
-    (c >= 0x202A && c <= 0x202E) ||
-    (c >= 0x2066 && c <= 0x2069);
+// Untrusted text goes through core's TextSafe (the same cases as Go's
+// internal/textsafe): TextSafe.line for one line, TextSafe.block for several,
+// TextSafe.reading where the layout is content (a plan's Markdown).
 
-/// What the agent or the server said, safe to show as plain text: without
-/// control characters and bidirectional controls.
-String plain(String s) => String.fromCharCodes(s.runes.where((c) => !_hidden(c)));
+/// How much of an untrusted string a list keeps, in Unicode scalar values
+/// (TextSafe counts them, the ellipsis included): more than any row shows,
+/// so the width cuts first; a hostile value is not laid out whole.
+const rowTextMost = 400;
 
-/// [plain], for a one-line place: line breaks and tabs fold into spaces.
-String oneLine(String s) => plain(s).replaceAll(RegExp(r'\s+'), ' ').trim();
+/// A step's object, a path, a key or a fingerprint: kept whole further, so a
+/// middle ellipsis keeps its end.
+const pathTextMost = 1024;
 
 /// A server path under the user's home written as `~/…`.
 String homePath(String path, String? home) {
@@ -185,21 +183,18 @@ double _width(BuildContext context, InlineSpan span) {
   return w;
 }
 
-/// [s] shortened to [keep] characters by an ellipsis in the middle; a path
-/// keeps its last segment whole while it can (DESIGN §3.2 rule 7).
-String middle(String s, int keep) {
-  if (keep >= s.length) return s;
-  if (keep <= 0) return '…';
-  final slash = s.lastIndexOf('/');
-  if (slash > 0 && s.length - slash < keep) {
-    final tail = s.substring(slash);
-    return '${s.substring(0, keep - tail.length)}…$tail';
-  }
-  return '${s.substring(0, (keep + 1) ~/ 2)}…${s.substring(s.length - keep ~/ 2)}';
+/// [s] as one line through TextSafe, keeping one space at either end where
+/// it had any: a lead ends where the object begins.
+String _keepEnds(String s) {
+  final core = TextSafe.line(s, rowTextMost);
+  final starts = s.trimLeft().length < s.length, ends = s.trimRight().length < s.length;
+  if (core.isEmpty) return starts || ends ? ' ' : '';
+  return '${starts ? ' ' : ''}$core${ends ? ' ' : ''}';
 }
 
-/// One line: [lead] in [style], then [object] (a file, a command) in [mono],
-/// shortened in its middle when the line is too long. Both untrusted.
+/// One line: [lead] in [style], then [object] (a file, a command) in [mono]:
+/// a path too long is shortened in its middle, a command at its end. Both
+/// untrusted.
 class StepLine extends StatelessWidget {
   const StepLine({super.key, required this.lead, this.object, required this.style, required this.mono});
   final String lead;
@@ -208,10 +203,9 @@ class StepLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The lead keeps its spaces: it ends where the object begins.
-    final lead = plain(this.lead).replaceAll(RegExp(r'\s+'), ' ');
-    final object = this.object == null ? null : oneLine(this.object!);
-    if (object == null || object.isEmpty) {
+    final lead = _keepEnds(this.lead);
+    final object = this.object == null ? '' : TextSafe.line(this.object!, pathTextMost);
+    if (object.isEmpty) {
       return Text(lead, style: style, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis);
     }
     return LayoutBuilder(
@@ -224,67 +218,26 @@ class StepLine extends StatelessWidget {
           ],
         );
         var shown = object;
-        if (_width(context, line(object)) > box.maxWidth) {
-          var lo = 0, hi = object.length - 1;
+        // A command (it has spaces) reads from its start: the line's own
+        // ellipsis cuts its end. A path is shortened in its middle.
+        if (!object.contains(' ') && _width(context, line(object)) > box.maxWidth) {
+          // The longest middle-shortened form that fits: TextSafe.middlePath
+          // keeps a file's name and extension while it can.
+          var lo = 1, hi = object.runes.length - 1;
           while (lo < hi) {
             final mid = (lo + hi + 1) ~/ 2;
-            if (_width(context, line(middle(object, mid))) <= box.maxWidth) {
+            if (_width(context, line(TextSafe.middlePath(object, mid))) <= box.maxWidth) {
               lo = mid;
             } else {
               hi = mid - 1;
             }
           }
-          shown = middle(object, lo);
+          shown = TextSafe.middlePath(object, lo);
         }
         return Text.rich(line(shown), maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis);
       },
     );
   }
-}
-
-/// A line of a terminal's box that wraps with its continuation indented two
-/// characters (DESIGN-mobile §6.2).
-class HangingText extends StatelessWidget {
-  const HangingText(this.text, {super.key, required this.style});
-  final String text;
-  final TextStyle style;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final scaler = MediaQuery.textScalerOf(context);
-      final drawn = DefaultTextStyle.of(context).style.merge(style);
-      final tp = TextPainter(
-        text: TextSpan(text: text, style: drawn),
-        textDirection: TextDirection.ltr,
-        textScaler: scaler,
-      )..layout(maxWidth: box.maxWidth);
-      final lines = tp.computeLineMetrics().length;
-      final end = tp.getLineBoundary(const TextPosition(offset: 0)).end;
-      tp.dispose();
-      if (lines <= 1 || end <= 0 || end >= text.length) return Text(text, style: style);
-      // Two characters in from where the line's own text begins. Spaces at
-      // the end of a line have no width, so measure up to a caret.
-      final columns = text.length - text.trimLeft().length + 2;
-      final caret = TextPainter(
-        text: TextSpan(text: '${' ' * columns}x', style: drawn),
-        textDirection: TextDirection.ltr,
-        textScaler: scaler,
-      )..layout();
-      final indent = caret.getOffsetForCaret(TextPosition(offset: columns), Rect.zero).dx;
-      caret.dispose();
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(text.substring(0, end).trimRight(), style: style, maxLines: 1, softWrap: false),
-          Padding(
-            padding: EdgeInsets.only(left: indent),
-            child: Text(text.substring(end).trimLeft(), style: style),
-          ),
-        ],
-      );
-    },
-  );
 }
 
 // --- Avatars and marks -----------------------------------------------------

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
 import '../../l10n/app_localizations.dart';
 import '../../state/connection.dart';
@@ -118,7 +119,7 @@ class _FailureCardState extends State<FailureCard> with CopyFeedback {
     final t = Tokens.of(context);
     final l = L10n.of(context);
     final v = widget.view;
-    final server = oneLine(v.server);
+    final server = TextSafe.line(v.server, rowTextMost);
     final body = t.body.copyWith(fontSize: 14, height: 1.55, color: t.color.textSecondary);
     final bodyMono = t.monoText(13, height: 1.55).copyWith(color: t.color.textSecondary);
     final note = t.caption.copyWith(height: 1.5, color: t.color.textMuted);
@@ -134,13 +135,14 @@ class _FailureCardState extends State<FailureCard> with CopyFeedback {
           Text.rich(
             TextSpan(
               style: body,
-              children: spansWith(l.messagesAuthBody(server, oneLine(v.address), authorizedKeys), {
-                oneLine(v.address): bodyMono,
+              children: spansWith(l.messagesAuthBody(server, TextSafe.line(v.address, rowTextMost), authorizedKeys), {
+                TextSafe.line(v.address, rowTextMost): bodyMono,
                 authorizedKeys: bodyMono,
               }),
             ),
           ),
-          if (v.publicKeyLine != null) WellBlock(child: Text(plain(v.publicKeyLine!), style: wellText)),
+          if (v.publicKeyLine != null)
+            WellBlock(child: Text(TextSafe.line(v.publicKeyLine!, pathTextMost), style: wellText)),
           Text(l.messagesAuthNoRetry, style: note),
           PillRow(
             children: [
@@ -179,7 +181,10 @@ class _FailureCardState extends State<FailureCard> with CopyFeedback {
                           style: t.caption.copyWith(fontSize: 12, height: 1.7, color: t.color.textMuted),
                         ),
                       ),
-                      Text(plain(value), style: t.monoText(12, height: 1.7).copyWith(color: color)),
+                      Text(
+                        TextSafe.line(value, pathTextMost),
+                        style: t.monoText(12, height: 1.7).copyWith(color: color),
+                      ),
                     ],
                   ),
               ],
@@ -228,7 +233,7 @@ class _FailureCardState extends State<FailureCard> with CopyFeedback {
         l.messagesOtherTitle(server),
         <Widget>[
           if (v.detail != null && v.detail!.trim().isNotEmpty)
-            Text(plain(v.detail!), style: body, maxLines: 6, overflow: TextOverflow.ellipsis),
+            Text(TextSafe.block(v.detail!, rowTextMost), style: body, maxLines: 6, overflow: TextOverflow.ellipsis),
           Text(l.messagesOtherNoRetry, style: note),
           PillButton(label: l.messagesRetry, icon: PhIcon.rotateCw, onTap: source.retryNow),
         ],
@@ -285,13 +290,13 @@ class _FailureCardState extends State<FailureCard> with CopyFeedback {
                 Text(l.messagesTrustNewTitle, style: t.title),
                 const SizedBox(height: 8),
                 Text(
-                  l.messagesTrustNewBody(oneLine(v.server)),
+                  l.messagesTrustNewBody(TextSafe.line(v.server, rowTextMost)),
                   style: t.body.copyWith(fontSize: 14, height: 1.55, color: t.color.textSecondary),
                 ),
                 const SizedBox(height: 10),
                 WellBlock(
                   child: Text(
-                    plain(v.seenHostKey ?? ''),
+                    TextSafe.line(v.seenHostKey ?? '', pathTextMost),
                     style: t.monoText(12, height: 1.55).copyWith(color: t.color.danger),
                   ),
                 ),

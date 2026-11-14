@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
 import '../../l10n/app_localizations.dart';
 import '../../shell/insets.dart';
@@ -88,8 +89,8 @@ class _ProjectsPageState extends State<ProjectsPage> {
           final groups = _groups(store.sessions.projects, sessions);
           final live = link.state == LinkState.online;
           final summary = switch (link.state) {
-            LinkState.connecting || LinkState.firstRun => l.messagesConnecting(oneLine(link.server)),
-            LinkState.failed => l.messagesFailedElsewhere(oneLine(link.server)),
+            LinkState.connecting || LinkState.firstRun => l.messagesConnecting(TextSafe.line(link.server, rowTextMost)),
+            LinkState.failed => l.messagesFailedElsewhere(TextSafe.line(link.server, rowTextMost)),
             _ => '${l.projectsCount(store.sessions.projects.length)} · ${l.projectsSessionsOpen(sessions.length)}',
           };
           return ListView(
@@ -151,7 +152,7 @@ class _GroupCard extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                p == null ? '${l.projectsOther} · ${group.sessions.length}' : oneLine(p.name),
+                p == null ? '${l.projectsOther} · ${group.sessions.length}' : TextSafe.line(p.name, rowTextMost),
                 style: t.callout.copyWith(fontSize: 13, fontWeight: FontWeight.w600, color: t.color.textSecondary),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -163,7 +164,7 @@ class _GroupCard extends StatelessWidget {
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 140),
                 child: Text(
-                  oneLine(p!.branch!),
+                  TextSafe.line(p!.branch!, rowTextMost),
                   style: t.monoText(11.5, height: 1.3).copyWith(color: muted),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -286,7 +287,7 @@ class _ProjectRow extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      oneLine(s.title),
+                      TextSafe.line(s.title, rowTextMost),
                       style: t.body.copyWith(height: 1.35),
                       maxLines: 1,
                       softWrap: false,
@@ -321,16 +322,21 @@ class _Sub extends StatelessWidget {
     final s = session;
     final style = t.caption.copyWith(color: t.color.textMuted);
     final mono = t.monoText(12, height: 1.4).copyWith(color: t.color.textMuted);
-    Widget line(String text, [TextStyle? st]) =>
-        Text(oneLine(text), style: st ?? style, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis);
+    Widget line(String text, [TextStyle? st]) => Text(
+      TextSafe.line(text, rowTextMost),
+      style: st ?? style,
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+    );
     switch (s.state) {
       case SessionState.waiting:
         final p = s.prompt;
         if (p == null) return line(l.messagesStateWaiting);
         return line(
           p.kind == WaitKind.question
-              ? l.projectsWaitingAnswer(oneLine(p.question))
-              : l.projectsWaitingApproval(oneLine(p.question)),
+              ? l.projectsWaitingAnswer(TextSafe.line(p.question, rowTextMost))
+              : l.projectsWaitingApproval(TextSafe.line(p.question, rowTextMost)),
         );
       case SessionState.running when live:
         final step = s.step;

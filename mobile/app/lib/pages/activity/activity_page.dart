@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
 import '../../glass/glass.dart';
 import '../../l10n/app_localizations.dart';
@@ -133,8 +134,8 @@ class _ActivityPageState extends State<ActivityPage> {
             if (b.kind == _Kind.ended) latestEnded.putIfAbsent(b.session.id, () => b);
           }
           final note = switch (link.state) {
-            LinkState.connecting || LinkState.firstRun => l.messagesConnecting(oneLine(link.server)),
-            LinkState.failed => l.messagesFailedElsewhere(oneLine(link.server)),
+            LinkState.connecting || LinkState.firstRun => l.messagesConnecting(TextSafe.line(link.server, rowTextMost)),
+            LinkState.failed => l.messagesFailedElsewhere(TextSafe.line(link.server, rowTextMost)),
             _ => l.activitySubtitle,
           };
           return CustomScrollView(
@@ -330,10 +331,10 @@ class _BlockView extends StatelessWidget {
     final b = block;
     final s = b.session;
     final e = b.event;
-    final project = oneLine(s.project);
+    final project = TextSafe.line(s.project, rowTextMost);
     final muted = t.caption.copyWith(color: t.color.textMuted);
     final title = Text(
-      oneLine(s.title),
+      TextSafe.line(s.title, rowTextMost),
       style: t.body.copyWith(fontSize: 14.5, fontWeight: FontWeight.w500, height: 1.35),
       maxLines: 1,
       softWrap: false,
@@ -388,7 +389,7 @@ class _BlockView extends StatelessWidget {
                             children: [
                               Expanded(
                                 child: Text(
-                                  oneLine(p?.question ?? e?.text ?? ''),
+                                  TextSafe.line(p?.question ?? e?.text ?? '', rowTextMost),
                                   style: t.body.copyWith(fontSize: 16, fontWeight: FontWeight.w500, height: 1.35),
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
@@ -445,7 +446,7 @@ class _BlockView extends StatelessWidget {
             Text('$project · ${l.messagesWasRunning}', style: muted, maxLines: 1, overflow: TextOverflow.ellipsis)
           else if (said != null && said.trim().isNotEmpty)
             Text(
-              '$project · ${l.activityYou(oneLine(said))}',
+              '$project · ${l.activityYou(TextSafe.line(said, rowTextMost))}',
               style: t.callout.copyWith(fontSize: 13, color: t.color.textMuted),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
@@ -478,7 +479,7 @@ class _BlockView extends StatelessWidget {
           ),
           if (reply != null && reply.trim().isNotEmpty)
             Text(
-              oneLine(reply),
+              TextSafe.line(reply, rowTextMost),
               style: t.callout.copyWith(color: t.color.textSecondary),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
@@ -495,7 +496,7 @@ class _BlockView extends StatelessWidget {
         );
         body = [
           Text(
-            '$project · ${oneLine(e?.text ?? s.preview ?? l.messagesStateError)}',
+            '$project · ${TextSafe.line(e?.text ?? s.preview ?? l.messagesStateError, rowTextMost)}',
             style: t.callout.copyWith(color: t.color.danger),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
@@ -515,8 +516,8 @@ class _BlockView extends StatelessWidget {
             '$project · ${p == null
                 ? l.messagesWasWaiting
                 : p.kind == WaitKind.question
-                ? l.messagesWasWaitingAnswer(oneLine(p.question))
-                : l.messagesWasWaitingApproval(oneLine(p.question))}',
+                ? l.messagesWasWaitingAnswer(TextSafe.line(p.question, rowTextMost))
+                : l.messagesWasWaitingApproval(TextSafe.line(p.question, rowTextMost))}',
             style: muted,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
@@ -621,7 +622,7 @@ class _StepBox extends StatelessWidget {
       child: Row(
         children: [
           if (running) ...[const Spinner(size: 11), const SizedBox(width: 8)],
-          Text(oneLine(step.brief ?? step.verb), style: muted),
+          Text(TextSafe.line(step.brief ?? step.verb, rowTextMost), style: muted),
           const SizedBox(width: 8),
           Expanded(
             child: StepLine(lead: '', object: step.object ?? '', style: mono, mono: mono),

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
 import '../../l10n/app_localizations.dart';
 import '../../shell/insets.dart';
@@ -197,7 +198,7 @@ class _MessagesPageState extends State<MessagesPage> {
     final muted = t.callout.copyWith(color: t.color.textMuted);
     switch (link.state) {
       case LinkState.connecting || LinkState.firstRun:
-        return Text(l.messagesConnecting(oneLine(link.server)), style: muted);
+        return Text(l.messagesConnecting(TextSafe.line(link.server, rowTextMost)), style: muted);
       case LinkState.online:
         if (sessions.isEmpty) return Text(l.messagesNoSessions, style: muted);
         final waiting = sessions.where((s) => s.waiting).length;

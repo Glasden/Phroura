@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models.dart';
 import '../prompt.dart';
 import '../sessions.dart';
+import 'fake_prompts.dart';
 import 'scenario.dart';
 
 // Track A owns this file: the lists' fixtures. Contents follow the design
@@ -69,11 +70,9 @@ List<SessionView> typicalSessions(DateTime now) {
       state: SessionState.waiting,
       waitingSince: ago(2),
       lastEventAt: ago(2),
-      prompt: const PromptView(
-        kind: WaitKind.question,
-        question: '分页用哪种方式？',
-        options: [PromptOption('游标（推荐）'), PromptOption('偏移量'), PromptOption('两种都支持')],
-      ),
+      // The panel's own fixture (D4), so a card's option and the panel's
+      // agree on what is chosen.
+      prompt: promptQuestion(),
     ),
     SessionView(
       id: r'$2',
@@ -226,18 +225,8 @@ List<SessionView> manySessions(DateTime now) => [
   ),
 ];
 
-/// The plan of canvas I9's second card, as the transcript holds it.
-const fakePlan = '''# 订单导出 CSV
-
-后台要按当前的筛选条件导出订单，现在只能一页页复制。数据量最大的客户有 6 万多条。
-
-## 做法
-
-1. 新加 `GET /orders/export`，参数和列表接口一样
-2. 流式写出，不在内存里攒整个文件
-3. 前端在筛选栏右边加“导出”按钮''';
-
-/// Canvas I9: a permission with its command, and a plan to approve.
+/// Canvas I9: a permission with its command, and a plan to approve; the
+/// panel's fixtures, read the way PromptView.fromPrompt reads a screen.
 List<SessionView> cardsSessions(DateTime now) => [
   for (final s in typicalSessions(now))
     if (s.id == r'$1')
@@ -252,22 +241,7 @@ List<SessionView> cardsSessions(DateTime now) => [
         state: SessionState.waiting,
         waitingSince: s.waitingSince,
         lastEventAt: s.lastEventAt,
-        prompt: const PromptView(
-          kind: WaitKind.permission,
-          question: 'Do you want to proceed?',
-          options: [
-            PromptOption('Yes'),
-            PromptOption("Yes, and don't ask again for npm run test commands in /home/u/atlas/api"),
-            PromptOption('No, and tell Claude what to do differently'),
-          ],
-          frame: [
-            '╭───────────────────────────────────────────────╮',
-            ' Bash command',
-            '',
-            '   npm run test -- src/orders --reporter=dot',
-            '   Run the order tests',
-          ],
-        ),
+        prompt: promptBash(),
       )
     else
       s,
@@ -282,17 +256,7 @@ List<SessionView> cardsSessions(DateTime now) => [
     state: SessionState.waiting,
     waitingSince: now.subtract(const Duration(minutes: 5)),
     lastEventAt: now.subtract(const Duration(minutes: 5)),
-    prompt: const PromptView(
-      kind: WaitKind.permission,
-      question: 'Claude has written up a plan and is ready to execute. Would you like to proceed?',
-      options: [
-        PromptOption('Yes, and use auto mode'),
-        PromptOption('Yes, manually approve edits'),
-        PromptOption('No, keep planning'),
-      ],
-      frame: [' Ready to code?', '', ' Here is Claude\'s plan:', ' # 订单导出 CSV'],
-      plan: fakePlan,
-    ),
+    prompt: promptPlan(),
   ),
 ];
 

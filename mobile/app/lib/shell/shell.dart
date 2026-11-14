@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
 import '../glass/controls.dart';
 import '../glass/glass.dart';
@@ -167,7 +168,7 @@ class _TopBar extends StatelessWidget {
       LinkState.failed => l.connFailed,
       _ => null,
     };
-    final server = oneLine(link.server);
+    final server = TextSafe.line(link.server, rowTextMost);
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [

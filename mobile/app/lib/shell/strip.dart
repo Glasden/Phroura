@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
 import '../glass/glass.dart';
 import '../l10n/app_localizations.dart';
@@ -128,9 +129,9 @@ class _Working extends StatelessWidget {
                   Expanded(
                     child: LayoutBuilder(
                       builder: (context, line) {
-                        final name = oneLine(latest.title);
-                        final object = step?.object == null ? '' : oneLine(step!.object!);
-                        String lead(String verb) => step == null ? '' : ' · ${oneLine(verb)} ';
+                        final name = TextSafe.line(latest.title, rowTextMost);
+                        final object = step?.object == null ? '' : TextSafe.line(step!.object!, pathTextMost);
+                        String lead(String verb) => step == null ? '' : ' · ${TextSafe.line(verb, rowTextMost)} ';
                         double width(String lead) => textWidth(
                           context,
                           TextSpan(
@@ -230,7 +231,10 @@ class _PeekState extends State<_Peek> with SingleTickerProviderStateMixin {
     final l = L10n.of(context);
     final first = widget.waiting.first;
     final count = l.messagesCountWaiting(widget.waiting.length);
-    final what = [oneLine(first.title), if (first.prompt != null) oneLine(first.prompt!.question)].join(' · ');
+    final what = [
+      TextSafe.line(first.title, rowTextMost),
+      if (first.prompt != null) TextSafe.line(first.prompt!.question, rowTextMost),
+    ].join(' · ');
     return AnimatedBuilder(
       animation: _ready,
       builder: (context, _) {
