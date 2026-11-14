@@ -1,0 +1,11 @@
+name: phroura_core
+description: Channel B client of the Phroura phone app, pure Dart (ADR-0047).
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+dependencies:
+  dartssh2: '>=4.1.0 <4.2.0'
+  pinenacl: ^0.6.0
+dev_dependencies:
+  test: ^1.29.0

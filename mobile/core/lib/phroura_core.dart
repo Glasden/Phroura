@@ -1,0 +1,10 @@
+/// Pure Dart channel B client. Safe to own inside a foreground-service isolate.
+library;
+
+export 'src/events.dart';
+export 'src/keys.dart';
+export 'src/link.dart';
+export 'src/models.dart';
+export 'src/sshx.dart';
+export 'src/transport.dart';
+export 'src/rpc.dart' show RpcError;

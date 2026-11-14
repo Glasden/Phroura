@@ -1,0 +1,148 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+import 'models.dart';
+import 'transport.dart';
+
+class RpcError implements Exception {
+  const RpcError(this.code, this.reason);
+  final int code;
+  final String? reason;
+  @override
+  String toString() => 'RpcError($code)';
+}
+
+class RpcPeer {
+  RpcPeer(this.transport, this.onNotification, this.timeout) {
+    _subscription = transport.stdout.listen(
+      _read,
+      onError: (Object _) => fail(const LinkFailure('connection lost')),
+      onDone: () async {
+        final code = await transport.done
+            .then<int?>((value) => value)
+            .timeout(const Duration(milliseconds: 100), onTimeout: () => null);
+        // An exit status says the helper itself ended. Without one the
+        // stream ended under it: the connection was closed, by either end or
+        // by something between them.
+        fail(
+          LinkFailure(
+            code == 127
+                ? 'helper missing'
+                : code != null
+                ? 'helper exited'
+                : 'connection closed',
+            permanent: code == 127,
+            exitCode: code,
+            ending: transport.ending,
+          ),
+        );
+      },
+    );
+    transport.done.then((code) {
+      // stdout can have buffered final responses; its onDone is authoritative.
+      if (code == 127)
+        fail(const LinkFailure('helper missing', permanent: true));
+    }, onError: (Object _) => fail(const LinkFailure('connection lost')));
+  }
+  final ServeTransport transport;
+  final void Function(String, JsonMap) onNotification;
+  final Duration timeout;
+  final _pending = <int, Completer<JsonMap>>{};
+  final _done = Completer<LinkFailure>();
+  final _line = BytesBuilder(copy: false);
+  late final StreamSubscription<List<int>> _subscription;
+  int _id = 0;
+  LinkFailure? _failure;
+  Future<LinkFailure> get done => _done.future;
+
+  Future<JsonMap> call(
+    String method, [
+    JsonMap params = const {},
+    Duration? deadline,
+  ]) async {
+    if (_failure != null) throw _failure!;
+    final id = _id++;
+    final reply = Completer<JsonMap>();
+    _pending[id] = reply;
+    // Register a timeout/error consumer before writing; a synchronous transport
+    // failure can otherwise complete an unobserved error future.
+    final answer = reply.future.timeout(deadline ?? timeout);
+    try {
+      transport.write(
+        utf8.encode(
+          '${jsonEncode({'jsonrpc': '2.0', 'id': id, 'method': method, 'params': params})}\n',
+        ),
+      );
+    } catch (_) {
+      fail(const LinkFailure('connection lost'));
+    }
+    try {
+      return await answer;
+    } finally {
+      _pending.remove(id);
+    }
+  }
+
+  /// When the last bytes came from the server; null before any did.
+  DateTime? lastReadAt;
+
+  void _read(List<int> bytes) {
+    if (_failure != null) return;
+    lastReadAt = DateTime.now().toUtc();
+    try {
+      int start = 0;
+      while (start < bytes.length) {
+        final nl = bytes.indexOf(10, start);
+        final end = nl < 0 ? bytes.length : nl;
+        if (_line.length + end - start > 1 << 20) throw const FormatException();
+        _line.add(bytes.sublist(start, end));
+        if (nl < 0) return;
+        final message = jsonMap(jsonDecode(utf8.decode(_line.takeBytes())));
+        if (message['jsonrpc'] != '2.0') throw const FormatException();
+        final id = message['id'];
+        if (id != null) {
+          if (id is! int) throw const FormatException();
+          final reply = _pending[id];
+          if (reply != null) {
+            if (message['error'] != null) {
+              final error = jsonMap(message['error']);
+              final code = error['code'] as int;
+              final reason = optionalMap(error['data'])?['reason'] as String?;
+              _pending.remove(id);
+              reply.completeError(RpcError(code, reason));
+            } else {
+              final result = jsonMap(message['result']);
+              _pending.remove(id);
+              reply.complete(result);
+            }
+          }
+        } else {
+          onNotification(
+            message['method'] as String,
+            jsonMap(message['params']),
+          );
+        }
+        start = end + 1;
+      }
+    } catch (_) {
+      fail(const LinkFailure('protocol error'));
+    }
+  }
+
+  void fail(LinkFailure failure) {
+    if (_failure != null) return;
+    _failure = failure;
+    _line.clear();
+    for (final c in _pending.values) {
+      c.completeError(failure);
+    }
+    _pending.clear();
+    _done.complete(failure);
+  }
+
+  Future<void> close() async {
+    fail(const LinkFailure('connection lost'));
+    await _subscription.cancel();
+    await transport.close();
+  }
+}

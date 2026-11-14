@@ -1,0 +1,528 @@
+import 'dart:async';
+import 'dart:math';
+import 'events.dart';
+import 'models.dart';
+import 'rpc.dart';
+import 'transport.dart';
+
+enum LinkPhase { stopped, connecting, online, retrying, failed }
+
+class LinkStatus {
+  const LinkStatus({
+    required this.phase,
+    this.attempt = 0,
+    this.nextRetryAt,
+    this.reason,
+    this.permanent = false,
+    this.hostKey,
+    this.hello,
+    this.onlineSince,
+  });
+  final LinkPhase phase;
+  final int attempt;
+  final DateTime? nextRetryAt, onlineSince;
+  final String? reason, hostKey;
+  final bool permanent;
+  final JsonMap? hello;
+  factory LinkStatus.fromJson(JsonMap j) => LinkStatus(
+    phase: LinkPhase.values.byName(j['phase'] as String),
+    attempt: j['attempt'] as int? ?? 0,
+    nextRetryAt: jsonTime(j['nextRetryAt']),
+    onlineSince: jsonTime(j['onlineSince']),
+    reason: j['reason'] as String?,
+    permanent: j['permanent'] == true,
+    hostKey: j['hostKey'] as String?,
+    hello: optionalMap(j['hello']),
+  );
+  JsonMap toJson() => {
+    'phase': phase.name,
+    'attempt': attempt,
+    'nextRetryAt': nextRetryAt?.toUtc().toIso8601String(),
+    'reason': reason,
+    'permanent': permanent,
+    'hostKey': hostKey,
+    'hello': hello,
+    'onlineSince': onlineSince?.toUtc().toIso8601String(),
+  };
+}
+
+class Link {
+  Link({
+    required this.target,
+    required this.log,
+    this.options = const LinkOptions(),
+    ServeConnector? connector,
+  }) : _connector = connector ?? SshServeConnector() {
+    if (options.connectTimeout <= Duration.zero ||
+        options.requestTimeout <= Duration.zero ||
+        options.heartbeatInterval <= Duration.zero ||
+        options.heartbeatTimeout <= Duration.zero ||
+        options.backoffMin <= Duration.zero ||
+        options.backoffMax < options.backoffMin ||
+        options.tmuxIntervalMs < 500 ||
+        options.tmuxIntervalMs > 10000) {
+      throw ArgumentError('invalid link options');
+    }
+  }
+  final SshTarget target;
+  final EventSink log;
+  final LinkOptions options;
+  final ServeConnector _connector;
+  LinkStatus _status = const LinkStatus(phase: LinkPhase.stopped);
+  LinkStatus get status => _status;
+  final _statuses = StreamController<LinkStatus>.broadcast();
+  Stream<LinkStatus> get statuses => _statuses.stream;
+  TmuxSnapshot? _snapshot;
+  TmuxSnapshot? get snapshot => _snapshot;
+  final _snapshots = StreamController<TmuxSnapshot>.broadcast();
+  Stream<TmuxSnapshot> get snapshots => _snapshots.stream;
+  final _events = StreamController<AgentEvent>.broadcast();
+  Stream<AgentEvent> get agentEvents => _events.stream;
+  final _feeds = <String, ChatFeed>{};
+  final _random = Random.secure();
+  Future<void>? _task;
+  bool _running = false, _disposed = false, _offline = false;
+  Completer<void> _halt = Completer<void>();
+  Completer<void>? _wake;
+  RpcPeer? _rpc;
+  Timer? _heartbeatTimer;
+  Future<void>? _probe;
+  int _generation = 0;
+
+  void _log(String kind, [JsonMap data = const {}]) {
+    try {
+      log.add(kind, data);
+    } catch (_) {
+      /* Sink contract, defensive guard. */
+    }
+  }
+
+  void _set(LinkStatus status) {
+    _status = status;
+    _statuses.add(status);
+  }
+
+  /// Completes at stop or permanent failure, not at the first online status.
+  /// Observe statuses (or status) for readiness. Safe to call repeatedly.
+  Future<void> start() {
+    if (_disposed) throw StateError('link disposed');
+    if (_task != null) return _task!;
+    _running = true;
+    _halt = Completer<void>();
+    _snapshot = null;
+    _offline = false;
+    final generation = ++_generation;
+    return _task = _loop(generation).whenComplete(() {
+      _task = null;
+      _running = false;
+    });
+  }
+
+  Future<void> _loop(int generation) async {
+    int attempt = 0;
+    Duration backoff = options.backoffMin;
+    while (_running && generation == _generation) {
+      final started = Stopwatch()..start();
+      RpcPeer? rpc;
+      String? hostKey;
+      LinkFailure failure;
+      DateTime? onlineSince;
+      _set(LinkStatus(phase: LinkPhase.connecting, attempt: ++attempt));
+      _log('connect.start', {'attempt': attempt});
+      try {
+        final connecting = _connector.connect(target, options);
+        // A fake/custom connector may not honor cancellation. Late transports
+        // are closed, and can never publish state into a subsequent run.
+        connecting.then((t) {
+          if (!_running || generation != _generation) unawaited(t.close());
+        }, onError: (Object _) {});
+        final transport = await Future.any<ServeTransport>([
+          connecting,
+          _halt.future.then((_) => throw const LinkFailure('stopped')),
+        ]);
+        hostKey = transport.hostKey;
+        bool baselineApplied = false;
+        final pendingTmux = <TmuxSnapshot>[];
+        rpc = RpcPeer(transport, (method, params) {
+          // A response and its following notification can share one SSH chunk.
+          // Apply the baseline before those newer snapshots, even though the
+          // awaiting call resumes in a later microtask.
+          if (method == 'tmux.changed' && !baselineApplied) {
+            pendingTmux.add(TmuxSnapshot.fromJson(params));
+          } else {
+            _notify(method, params);
+          }
+        }, options.requestTimeout);
+        _rpc = rpc;
+        final hello = await rpc.call('hello', {
+          'protocol': 1,
+          'terminal': options.terminal,
+        });
+        if (hello['protocol'] != 1)
+          throw const LinkFailure('protocol mismatch', permanent: true);
+        final helloMs = started.elapsedMilliseconds;
+        final initial = await rpc.call('tmux.subscribe', {
+          'intervalMs': options.tmuxIntervalMs,
+        });
+        _acceptSnapshot(TmuxSnapshot.fromJson(initial));
+        baselineApplied = true;
+        for (final next in pendingTmux) {
+          _acceptSnapshot(next);
+        }
+        pendingTmux.clear();
+        // Include feeds opened while an earlier subscription is awaiting RPC.
+        while (true) {
+          final pending = _feeds.values
+              .where((f) => !f._closed && !identical(f._subscribed, rpc))
+              .toList();
+          if (pending.isEmpty) break;
+          for (final feed in pending) {
+            try {
+              await feed._subscribe(rpc);
+            } on RpcError catch (error, stack) {
+              // An invalid/unsupported transcript must not reconnect SSH.
+              feed._subscribed = rpc;
+              if (!feed._closed) feed._updates.addError(error, stack);
+            }
+          }
+        }
+        if (!_running) throw const LinkFailure('stopped');
+        onlineSince = DateTime.now().toUtc();
+        _set(
+          LinkStatus(
+            phase: LinkPhase.online,
+            hostKey: hostKey,
+            hello: hello,
+            onlineSince: onlineSince,
+          ),
+        );
+        _log('connect.ok', {'ms': helloMs});
+        attempt = 0;
+        backoff = options.backoffMin;
+        final active = rpc;
+        _heartbeatTimer = Timer.periodic(options.heartbeatInterval, (_) {
+          _heartbeat(active);
+        });
+        failure = await Future.any<LinkFailure>([
+          rpc.done,
+          _halt.future.then((_) => const LinkFailure('stopped')),
+        ]);
+      } catch (error) {
+        if (error is LinkFailure) {
+          failure = error;
+        } else if (error is RpcError &&
+            (error.code == 1002 || error.reason == 'protocol_mismatch')) {
+          failure = const LinkFailure('protocol mismatch', permanent: true);
+        } else if (error is TimeoutException) {
+          failure = const LinkFailure('request timed out');
+        } else {
+          failure = const LinkFailure('protocol error');
+        }
+      }
+      _heartbeatTimer?.cancel();
+      _heartbeatTimer = null;
+      _probe = null;
+      if (identical(_rpc, rpc)) _rpc = null;
+      if (rpc != null) {
+        await rpc.close();
+      }
+      if (!_running) break;
+      if (onlineSince != null) {
+        _offline = true;
+        final now = DateTime.now().toUtc();
+        final lastRead = rpc?.lastReadAt;
+        // What tells a helper that ended from a connection that was cut, and
+        // a path that had gone quiet from one closed mid-conversation.
+        _log('link.down', {
+          'reason': failure.reason,
+          'onlineSeconds': now.difference(onlineSince).inMilliseconds / 1000,
+          'exitCode': ?failure.exitCode,
+          'ending': ?(failure.ending ?? rpc?.transport.ending),
+          if (lastRead != null)
+            'quietMs': now.difference(lastRead).inMilliseconds,
+        });
+      } else {
+        _log('connect.fail', {
+          'reason': failure.reason,
+          'permanent': failure.permanent,
+        });
+      }
+      if (_snapshot != null) _offline = true;
+      hostKey ??= failure.hostKey;
+      if (failure.permanent) {
+        _set(
+          LinkStatus(
+            phase: LinkPhase.failed,
+            attempt: attempt,
+            reason: failure.reason,
+            permanent: true,
+            hostKey: hostKey,
+          ),
+        );
+        break;
+      }
+      _wake = Completer<void>();
+      _set(
+        LinkStatus(
+          phase: LinkPhase.retrying,
+          attempt: attempt,
+          nextRetryAt: DateTime.now().toUtc().add(backoff),
+          reason: failure.reason,
+          hostKey: hostKey,
+        ),
+      );
+      _log('retry.wait', {'seconds': backoff.inMilliseconds / 1000});
+      final timer = Timer(backoff, () {
+        if (!_wake!.isCompleted) _wake!.complete();
+      });
+      await Future.any([_wake!.future, _halt.future]);
+      timer.cancel();
+      _wake = null;
+      backoff = Duration(
+        microseconds: min(
+          backoff.inMicroseconds * 2,
+          options.backoffMax.inMicroseconds,
+        ),
+      );
+    }
+  }
+
+  void _notify(String method, JsonMap params) {
+    if (method == 'tmux.changed')
+      _acceptSnapshot(TmuxSnapshot.fromJson(params));
+    if (method == 'chat.rows') {
+      final update = ChatUpdate.fromJson(params);
+      final feed = _feeds[update.subscriptionId];
+      if (feed == null || feed._closed) return;
+      feed._accept(update);
+      _log('chat.rows', {
+        'subscriptionId': update.subscriptionId,
+        'rows': update.rows.length,
+        'start': update.start,
+        'end': update.end,
+      });
+    }
+  }
+
+  void _acceptSnapshot(TmuxSnapshot next) {
+    for (final event in diffAgentStates(
+      _snapshot,
+      next,
+      whileOffline: _offline,
+    )) {
+      _events.add(event);
+      _log('agent.event', {
+        'eventKind': event.kind.name,
+        'agent': event.agent,
+        'whileOffline': event.whileOffline,
+      });
+    }
+    _snapshot = next;
+    _offline = false;
+    _snapshots.add(next);
+    final counts = <String, int>{
+      'running': 0,
+      'waiting': 0,
+      'idle': 0,
+      'unknown': 0,
+    };
+    for (final s in next.sessions) {
+      for (final w in s.windows) {
+        for (final p in w.panes) {
+          if (p.agent == null) continue;
+          final state = counts.containsKey(p.agent!.state)
+              ? p.agent!.state!
+              : 'unknown';
+          counts[state] = counts[state]! + 1;
+        }
+      }
+    }
+    _log('snapshot', {'sessions': next.sessions.length, 'states': counts});
+  }
+
+  // A deliberately unknown, side-effect-free RPC must yield -32601. This
+  // exercises framing/exec/serve, unlike an SSH transport-only keepalive.
+  void _heartbeat(RpcPeer rpc) {
+    if (_probe != null ||
+        !identical(_rpc, rpc) ||
+        status.phase != LinkPhase.online)
+      return;
+    _probe = () async {
+      final watch = Stopwatch()..start();
+      try {
+        try {
+          await rpc.call(
+            'mobile.heartbeat',
+            const {},
+            options.heartbeatTimeout,
+          );
+          throw const LinkFailure('protocol error');
+        } on RpcError catch (error) {
+          if (error.code != -32601) throw const LinkFailure('protocol error');
+        }
+        if (identical(_rpc, rpc))
+          _log('heartbeat', {'ms': watch.elapsedMilliseconds});
+      } catch (error) {
+        if (!identical(_rpc, rpc)) return;
+        if (error is TimeoutException) {
+          _log('heartbeat.timeout');
+          rpc.fail(const LinkFailure('heartbeat timed out'));
+        } else {
+          rpc.fail(
+            error is LinkFailure ? error : const LinkFailure('connection lost'),
+          );
+        }
+      } finally {
+        if (identical(_rpc, rpc)) _probe = null;
+      }
+    }();
+  }
+
+  void poke() {
+    if (_wake != null && !_wake!.isCompleted) _wake!.complete();
+    final rpc = _rpc;
+    if (rpc != null) _heartbeat(rpc);
+  }
+
+  void retryNow() {
+    if (status.phase == LinkPhase.failed || status.phase == LinkPhase.stopped) {
+      unawaited(start());
+    } else {
+      poke();
+    }
+  }
+
+  Future<void> stop() async {
+    _running = false;
+    if (!_halt.isCompleted) _halt.complete();
+    _connector.cancelPending();
+    _rpc?.fail(const LinkFailure('stopped'));
+    await _task;
+    _set(const LinkStatus(phase: LinkPhase.stopped));
+  }
+
+  /// Terminal shutdown only. stop() alone permits restarting and keeps feeds.
+  Future<void> dispose() async {
+    await stop();
+    _disposed = true;
+    for (final feed in _feeds.values.toList()) {
+      await feed.close();
+    }
+    await _statuses.close();
+    await _snapshots.close();
+    await _events.close();
+  }
+
+  ChatFeed openChat({
+    required String agent,
+    required String path,
+    int maxRows = 200,
+  }) {
+    if (_disposed) throw StateError('link disposed');
+    if (maxRows < 1 || maxRows > 1000)
+      throw ArgumentError.value(maxRows, 'maxRows');
+    final id =
+        'cs_${List.generate(16, (_) => _random.nextInt(16).toRadixString(16)).join()}';
+    final feed = ChatFeed._(this, id, agent, path, maxRows);
+    _feeds[id] = feed;
+    final rpc = _rpc;
+    // During setup, _loop restores all feeds after tmux.subscribe.
+    if (rpc != null && status.phase == LinkPhase.online) {
+      unawaited(
+        feed._subscribe(rpc).catchError((Object error, StackTrace stack) {
+          if (!feed._closed && identical(_rpc, rpc))
+            feed._updates.addError(error, stack);
+        }),
+      );
+    }
+    return feed;
+  }
+}
+
+class ChatFeed {
+  ChatFeed._(
+    this._link,
+    this.subscriptionId,
+    this.agent,
+    this.path,
+    this.maxRows,
+  );
+  final Link _link;
+  final String subscriptionId, agent, path;
+  final int maxRows;
+  final _updates = StreamController<ChatUpdate>.broadcast();
+  Stream<ChatUpdate> get updates => _updates.stream;
+  bool _closed = false, _ended = false;
+  int? _after;
+  String? _file;
+  RpcPeer? _subscribed;
+
+  Future<void> _subscribe(RpcPeer rpc) async {
+    if (_closed || identical(_subscribed, rpc)) return;
+    _subscribed = rpc;
+    try {
+      await rpc.call('chat.subscribe', {
+        'subscriptionId': subscriptionId,
+        'agent': agent,
+        'path': path,
+        'maxRows': maxRows,
+        if (_after != null && _file != null && !_ended) ...{
+          'after': _after,
+          'file': _file,
+        },
+      });
+    } catch (_) {
+      _subscribed = null;
+      rethrow;
+    }
+  }
+
+  void _accept(ChatUpdate update) {
+    if (update.reset) {
+      _file = update.file;
+      _after = null;
+    }
+    if (_file != null) _after = update.end;
+    _ended = update.ended;
+    if (_ended) {
+      _file = null;
+      _after = null;
+    }
+    _updates.add(update);
+  }
+
+  Future<ChatHistoryPage> history({
+    required int before,
+    int maxRows = 200,
+  }) async {
+    final rpc = _link._rpc;
+    if (_closed || _ended || rpc == null || !identical(_subscribed, rpc)) {
+      throw const LinkFailure('chat unavailable');
+    }
+    return ChatHistoryPage.fromJson(
+      await rpc.call('chat.history', {
+        'subscriptionId': subscriptionId,
+        'before': before,
+        'maxRows': maxRows,
+      }),
+    );
+  }
+
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    _link._feeds.remove(subscriptionId);
+    final rpc = _link._rpc;
+    try {
+      if (!_ended && rpc != null && identical(_subscribed, rpc)) {
+        await rpc.call('chat.unsubscribe', {'subscriptionId': subscriptionId});
+      }
+    } on LinkFailure {
+      /* Already disconnected: no server subscription remains. */
+    } on RpcError catch (error) {
+      if (error.code != 3001) rethrow;
+    } finally {
+      await _updates.close();
+    }
+  }
+}
