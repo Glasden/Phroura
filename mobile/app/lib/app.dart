@@ -2,9 +2,11 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'glass/glass.dart';
 import 'l10n/app_localizations.dart';
+import 'pages/chat/format.dart' show ChatHooks;
 import 'shell/shell.dart';
 import 'state/settings.dart';
 import 'state/store.dart';
@@ -12,7 +14,16 @@ import 'theme/tokens.dart';
 
 /// The app: themes, languages, and the store and glass over every page.
 class PhrouraApp extends StatelessWidget {
-  const PhrouraApp({super.key, required this.store, this.program, this.light, this.locale, this.fallback, this.home});
+  const PhrouraApp({
+    super.key,
+    required this.store,
+    this.program,
+    this.light,
+    this.locale,
+    this.fallback,
+    this.home,
+    this.onOpenLink = openExternal,
+  });
 
   final PhoneStore store;
 
@@ -30,6 +41,12 @@ class PhrouraApp extends StatelessWidget {
 
   /// The shell when null; tests put a single page here.
   final Widget? home;
+
+  /// Where a link goes once the user confirmed it (ADR-0023).
+  final ValueChanged<Uri> onOpenLink;
+
+  /// The phone's browser, outside the app.
+  static void openExternal(Uri uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
 
   @override
   Widget build(BuildContext context) {
@@ -53,7 +70,10 @@ class PhrouraApp extends StatelessWidget {
         supportedLocales: L10n.supportedLocales,
         builder: (context, child) => StoreScope(
           store: store,
-          child: GlassScope(material: settings.material, program: program, light: light, child: child!),
+          child: ChatHooks(
+            onOpenLink: onOpenLink,
+            child: GlassScope(material: settings.material, program: program, light: light, child: child!),
+          ),
         ),
         home: home ?? const Shell(),
       ),

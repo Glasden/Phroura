@@ -294,9 +294,9 @@ class _InlineState extends State<_Inline> {
     final uri = Uri.tryParse(href);
     final s = style.copyWith(decoration: TextDecoration.underline, decorationColor: t.color.textMuted);
     final kids = a.children ?? const <md.Node>[];
-    // Read only, or an address that does not parse or has no scheme: the
-    // words alone, nothing to follow.
-    if (widget.readOnly || uri == null || !uri.hasScheme) {
+    // Read only, or an address this phone will not open: the words alone,
+    // nothing to follow.
+    if (widget.readOnly || uri == null || !openableLink(uri)) {
       return TextSpan(style: style, children: _spans(context, t, kids, style));
     }
     final r = TapGestureRecognizer()..onTap = () => confirmLink(context, uri);
@@ -305,6 +305,20 @@ class _InlineState extends State<_Inline> {
     return TextSpan(text: a.textContent, style: s, recognizer: r);
   }
 }
+
+/// Whether a link may be followed at all: http or https, a host in ASCII,
+/// no user or password in it. The desktop shows a link's host in punycode
+/// and drops its user (internal/textsafe/urltext); until the phone has that,
+/// a host it could not show plainly is not a link (ADR-0023: the address the
+/// dialog shows has to be the one that opens).
+bool openableLink(Uri uri) =>
+    (uri.isScheme('http') || uri.isScheme('https')) &&
+    _plainHost.hasMatch(uri.host) &&
+    uri.userInfo.isEmpty;
+
+/// Letters, digits, dots and dashes, or an IPv6 address. Uri percent-encodes
+/// a host outside ASCII, so a lookalike would pass a check for ASCII alone.
+final _plainHost = RegExp(r'^[A-Za-z0-9.\-:]+$');
 
 /// Asks before a link opens, showing the whole address (ADR-0023): the
 /// words of a Markdown link can say anything. Confirmed, it goes to
@@ -315,7 +329,7 @@ Future<void> confirmLink(BuildContext context, Uri uri) async {
     context: context,
     builder: (_) => _LinkDialog(uri: uri),
   );
-  if (ok == true) open?.call(uri);
+  if (ok == true && openableLink(uri)) open?.call(uri);
 }
 
 class _LinkDialog extends StatelessWidget {
