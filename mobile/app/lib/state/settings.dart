@@ -6,13 +6,22 @@ import '../glass/glass.dart';
 enum ThemeChoice { dark, light, system }
 
 class AppSettings extends ChangeNotifier {
-  AppSettings({ThemeChoice theme = ThemeChoice.dark, GlassMaterial material = GlassMaterial.glass}) {
+  AppSettings({
+    ThemeChoice theme = ThemeChoice.dark,
+    GlassMaterial material = GlassMaterial.glass,
+    bool fullCards = false,
+    bool showImages = true,
+  }) {
     _theme = theme;
     _material = material;
+    _fullCards = fullCards;
+    _showImages = showImages;
   }
 
   late ThemeChoice _theme;
   late GlassMaterial _material;
+  late bool _fullCards;
+  late bool _showImages;
 
   /// Dark by default (ADR-0049 §7).
   ThemeChoice get theme => _theme;
@@ -26,6 +35,24 @@ class AppSettings extends ChangeNotifier {
   set material(GlassMaterial v) {
     if (v == _material) return;
     _material = v;
+    notifyListeners();
+  }
+
+  /// "完整显示卡片" (§5, §14.1): the chat's cards show whole instead of
+  /// folded. Off by default.
+  bool get fullCards => _fullCards;
+  set fullCards(bool v) {
+    if (v == _fullCards) return;
+    _fullCards = v;
+    notifyListeners();
+  }
+
+  /// "显示读到的图片" (§5, §14.1): pictures the agent read show under its
+  /// turn. On by default.
+  bool get showImages => _showImages;
+  set showImages(bool v) {
+    if (v == _showImages) return;
+    _showImages = v;
     notifyListeners();
   }
 }

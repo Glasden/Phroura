@@ -25,7 +25,6 @@ class TurnView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scope = ChatScope.of(context);
-    final hooks = ChatHooks.of(context);
     final tr = scope.transcript;
     final t = turn;
     final reply = _replyText(t);
@@ -53,7 +52,7 @@ class TurnView extends StatelessWidget {
       for (final r in t.reply.take(bodyEnd))
         if (_replyRow(context, t, r) case final w?) (w, 0),
       if (t.ended && t.changes.isNotEmpty) (ChangesCard(turn: t), 0),
-      if (hooks.showImages && t.images.isNotEmpty) (ShotStrip(images: t.images), 0),
+      if (scope.showImages && t.images.isNotEmpty) (ShotStrip(images: t.images), 0),
       if (t.ended && reply.isNotEmpty) (CopyRow(text: reply), CopyRow.inset),
       for (final r in t.reply.skip(bodyEnd)) (CompactedLine(row: r), 0),
     ];

@@ -1,20 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:phroura_core/phroura_core.dart';
 
+import 'prompt.dart' show Sent;
+
+export 'prompt.dart' show NotSent, Sent;
+
 // Track B (the chat page, DESIGN-mobile §5) owns this file and may reshape it.
-
-/// Why a message was not sent (protocol §6.20 `reason`), or null when it was.
-@immutable
-class ChatSendResult {
-  const ChatSendResult.sent() : sent = true, reason = null, pasted = false;
-  const ChatSendResult.notSent(this.reason, {this.pasted = false}) : sent = false;
-
-  final bool sent;
-  final String? reason;
-
-  /// Something was pasted into the agent's input and Enter not pressed.
-  final bool pasted;
-}
 
 /// A session's conversation, opened while its page is.
 abstract class ChatHandle implements Listenable {
@@ -38,11 +29,12 @@ abstract class ChatHandle implements Listenable {
   /// null (protocol §6.17): its bytes, or null when it cannot be had.
   Future<Uint8List?> image({required int offset, String? toolId, required int index});
 
-  /// Sends [text] as the user's next message (protocol §6.20 chat.send).
-  Future<ChatSendResult> send(String text);
+  /// Sends [text] as the user's next message (protocol §6.20 chat.send):
+  /// sent, or why not, as the waiting-for-you panel reads it.
+  Future<Sent> send(String text);
 
   /// Interrupts the running turn (chat.interrupt).
-  Future<ChatSendResult> interrupt();
+  Future<Sent> interrupt();
 
   /// A subagent's own transcript, read-only (protocol §6.13, ADR-0044), or
   /// null when it cannot be opened. Close it like this one.

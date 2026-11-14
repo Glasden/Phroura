@@ -21,6 +21,8 @@ class ChatScope extends InheritedWidget {
     this.cwd,
     this.live = true,
     this.waiting = false,
+    this.fullCards = false,
+    this.showImages = true,
     this.onShowSteps,
     this.onShowTurn,
     this.onOpenAgent,
@@ -42,6 +44,10 @@ class ChatScope extends InheritedWidget {
 
   /// The agent waits for the user: an open turn's line says so.
   final bool waiting;
+
+  /// The settings of §5 (AppSettings): cards whole instead of folded, and
+  /// the pictures the agent read.
+  final bool fullCards, showImages;
 
   /// Cards unfolded in this conversation, in memory only (§5.5).
   final Folds folds;
@@ -68,7 +74,9 @@ class ChatScope extends InheritedWidget {
       old.now != now ||
       old.session != session ||
       old.live != live ||
-      old.waiting != waiting;
+      old.waiting != waiting ||
+      old.fullCards != fullCards ||
+      old.showImages != showImages;
 }
 
 /// Which cards the user unfolded.

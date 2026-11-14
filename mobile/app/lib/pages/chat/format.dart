@@ -181,24 +181,20 @@ class MiddleEllipsis extends StatelessWidget {
 }
 
 /// What the page's owner decides for the conversation: how a confirmed link
-/// opens, and the two settings of DESIGN-mobile §5 (§14.1's "完整显示卡片"
-/// and "显示读到的图片"). Without one, links go nowhere, cards are compact
-/// and images show.
+/// opens. Without one, links go nowhere. The two settings of DESIGN-mobile
+/// §5 live in AppSettings.
 class ChatHooks extends InheritedWidget {
-  const ChatHooks({super.key, required super.child, this.onOpenLink, this.fullCards = false, this.showImages = true});
+  const ChatHooks({super.key, required super.child, this.onOpenLink});
 
   /// Called with a link the user confirmed (ADR-0023).
   final ValueChanged<Uri>? onOpenLink;
-  final bool fullCards;
-  final bool showImages;
 
   static const _none = ChatHooks(child: SizedBox());
 
   static ChatHooks of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<ChatHooks>() ?? _none;
 
   @override
-  bool updateShouldNotify(ChatHooks old) =>
-      old.onOpenLink != onOpenLink || old.fullCards != fullCards || old.showImages != showImages;
+  bool updateShouldNotify(ChatHooks old) => old.onOpenLink != onOpenLink;
 }
 
 /// A tappable area at least [Floating.target] big around a smaller thing

@@ -219,8 +219,9 @@ class FoldingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final folds = ChatScope.of(context).folds;
-    final always = ChatHooks.of(context).fullCards;
+    final scope = ChatScope.of(context);
+    final folds = scope.folds;
+    final always = scope.fullCards;
     return ListenableBuilder(
       listenable: folds,
       builder: (context, _) {

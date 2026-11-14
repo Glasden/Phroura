@@ -7,7 +7,7 @@ import 'chat_view.dart';
 import 'format.dart';
 
 /// Pushes a subagent's record over the conversation: the same two sides,
-/// read-only (ADR-0044, DESIGN-mobile §5.5). The page's settings go with it.
+/// read-only (ADR-0044, DESIGN-mobile §5.5). How links open goes with it.
 Future<void> openAgentRecord(
   BuildContext context, {
   required ChatHandle parent,
@@ -20,8 +20,6 @@ Future<void> openAgentRecord(
     _RecordRoute(
       builder: (_) => ChatHooks(
         onOpenLink: hooks.onOpenLink,
-        fullCards: hooks.fullCards,
-        showImages: hooks.showImages,
         child: AgentPage(parent: parent, agentId: agentId, subtitle: subtitle, live: live),
       ),
     ),
@@ -67,9 +65,9 @@ class _Unavailable extends ChangeNotifier implements ChatHandle {
   @override
   Future<Uint8List?> image({required int offset, String? toolId, required int index}) async => null;
   @override
-  Future<ChatSendResult> send(String text) async => const ChatSendResult.notSent('readOnly');
+  Future<Sent> send(String text) async => const Sent.not(NotSent.other);
   @override
-  Future<ChatSendResult> interrupt() async => const ChatSendResult.notSent('readOnly');
+  Future<Sent> interrupt() async => const Sent.not(NotSent.other);
   @override
   ChatHandle? openAgent(String agentId) => null;
   @override

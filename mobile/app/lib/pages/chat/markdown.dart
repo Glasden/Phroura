@@ -4,25 +4,31 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show TextSafe;
 
 import '../../l10n/app_localizations.dart';
 import '../../theme/tokens.dart';
 import '../../ui/icons.dart';
 import 'format.dart';
 
-/// The agent's words as Markdown (DESIGN-mobile §5.2, §13): the one place
-/// untrusted text is rendered, besides a plan waiting for approval. No
+/// The agent's words as Markdown (DESIGN-mobile §5.2, §13), and, read only,
+/// a plan waiting for approval (§6.2): the one place untrusted text is
+/// rendered. Invisible characters and escapes are cleaned out first. No
 /// images load; links ask first (ADR-0023); code blocks and tables scroll
 /// sideways inside themselves and the text never does.
 ///
 /// Past 64 KB, or when a character reference turns into a character that
 /// hides (`&#x202E;`), it is plain text, as on the desktop (DESIGN §9.20).
 class ChatMarkdown extends StatelessWidget {
-  const ChatMarkdown(this.text, {super.key, this.small = false});
+  const ChatMarkdown(this.text, {super.key, this.small = false, this.readOnly = false});
   final String text;
 
   /// The smaller kind of a result card's body.
   final bool small;
+
+  /// Links show their words only and cannot be followed: a plan waiting for
+  /// approval (§6.2).
+  final bool readOnly;
 
   static const maxBytes = 64 * 1024;
   static final _cache = <String, List<md.Node>?>{};
@@ -33,12 +39,15 @@ class ChatMarkdown extends StatelessWidget {
     List<md.Node>? nodes;
     if (text.length <= maxBytes) {
       final doc = md.Document(extensionSet: md.ExtensionSet.gitHubFlavored, encodeHtml: false);
-      nodes = doc.parse(text);
-      if (!_hidden.hasMatch(text) && _anyHidden(nodes)) nodes = null;
+      nodes = doc.parse(_clean(text));
+      if (_anyHidden(nodes)) nodes = null;
     }
     if (_cache.length > 200) _cache.remove(_cache.keys.first);
     return _cache[text] = nodes;
   }
+
+  /// Invisible characters and terminal escapes go; the layout stays.
+  static String _clean(String text) => TextSafe.reading(text);
 
   static final _hidden = RegExp(
     '[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u0000-\u0008\u000B\u000C\u000E-\u001F]',
@@ -58,16 +67,18 @@ class ChatMarkdown extends StatelessWidget {
     final t = Tokens.of(context);
     final base = small ? t.callout.copyWith(color: t.color.textSecondary, height: 1.5) : t.chat;
     final nodes = parse(text);
-    if (nodes == null) return Text(text, style: base);
-    return _Blocks(nodes: nodes, base: base, small: small);
+    // Too long, or a character reference that reads as an invisible
+    // character: plain text, the reference as written.
+    if (nodes == null) return Text(_clean(text), style: base);
+    return _Blocks(nodes: nodes, base: base, small: small, readOnly: readOnly);
   }
 }
 
 class _Blocks extends StatelessWidget {
-  const _Blocks({required this.nodes, required this.base, required this.small});
+  const _Blocks({required this.nodes, required this.base, required this.small, required this.readOnly});
   final List<md.Node> nodes;
   final TextStyle base;
-  final bool small;
+  final bool small, readOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -86,12 +97,12 @@ class _Blocks extends StatelessWidget {
 
   Widget? _block(BuildContext context, md.Node n) {
     final t = Tokens.of(context);
-    if (n is md.Text) return n.text.trim().isEmpty ? null : _Inline([n], style: base);
+    if (n is md.Text) return n.text.trim().isEmpty ? null : _Inline([n], style: base, readOnly: readOnly);
     if (n is! md.Element) return null;
     final kids = n.children ?? const <md.Node>[];
     switch (n.tag) {
       case 'p':
-        return _Inline(kids, style: base);
+        return _Inline(kids, style: base, readOnly: readOnly);
       case 'h1' || 'h2' || 'h3' || 'h4' || 'h5' || 'h6':
         final size = switch (n.tag) {
           'h1' => small ? 15.0 : 20.0,
@@ -104,6 +115,7 @@ class _Blocks extends StatelessWidget {
           child: _Inline(
             kids,
             style: base.copyWith(fontSize: size, fontWeight: FontWeight.w600, height: 1.4),
+            readOnly: readOnly,
           ),
         );
       case 'ul' || 'ol':
@@ -152,15 +164,16 @@ class _Blocks extends StatelessWidget {
               nodes: kids,
               base: base.copyWith(color: t.color.textSecondary),
               small: small,
+              readOnly: readOnly,
             ),
           ),
         );
       case 'hr':
         return Divider(color: t.color.hairline, height: 1);
       case 'table':
-        return _TableBlock(table: n, base: base);
+        return _TableBlock(table: n, base: base, readOnly: readOnly);
       default:
-        return _Inline(kids.isEmpty ? [md.Text(n.textContent)] : kids, style: base);
+        return _Inline(kids.isEmpty ? [md.Text(n.textContent)] : kids, style: base, readOnly: readOnly);
     }
   }
 
@@ -169,8 +182,8 @@ class _Blocks extends StatelessWidget {
     final blocky = kids.any(
       (k) => k is md.Element && const {'p', 'ul', 'ol', 'pre', 'blockquote', 'table'}.contains(k.tag),
     );
-    if (!blocky) return _Inline(kids, style: base);
-    return _Blocks(nodes: kids, base: base, small: small);
+    if (!blocky) return _Inline(kids, style: base, readOnly: readOnly);
+    return _Blocks(nodes: kids, base: base, small: small, readOnly: readOnly);
   }
 
   /// A file name from a fence's info string after the language:
@@ -187,9 +200,10 @@ class _Blocks extends StatelessWidget {
 
 /// A paragraph of inline Markdown. It owns the tap recognizers of its links.
 class _Inline extends StatefulWidget {
-  const _Inline(this.nodes, {required this.style});
+  const _Inline(this.nodes, {required this.style, this.readOnly = false});
   final List<md.Node> nodes;
   final TextStyle style;
+  final bool readOnly;
 
   @override
   State<_Inline> createState() => _InlineState();
@@ -280,8 +294,11 @@ class _InlineState extends State<_Inline> {
     final uri = Uri.tryParse(href);
     final s = style.copyWith(decoration: TextDecoration.underline, decorationColor: t.color.textMuted);
     final kids = a.children ?? const <md.Node>[];
-    // An address that does not parse, or has no scheme, is not opened.
-    if (uri == null || !uri.hasScheme) return TextSpan(style: style, children: _spans(context, t, kids, style));
+    // Read only, or an address that does not parse or has no scheme: the
+    // words alone, nothing to follow.
+    if (widget.readOnly || uri == null || !uri.hasScheme) {
+      return TextSpan(style: style, children: _spans(context, t, kids, style));
+    }
     final r = TapGestureRecognizer()..onTap = () => confirmLink(context, uri);
     _recognizers.add(r);
     // Taps reach only the span with the text: the link is one plain run.
@@ -579,9 +596,10 @@ TextSpan highlight(Tokens t, String code, String? language) {
 /// A table in a box that scrolls sideways; columns as wide as their
 /// contents, never squeezed (§5.2).
 class _TableBlock extends StatelessWidget {
-  const _TableBlock({required this.table, required this.base});
+  const _TableBlock({required this.table, required this.base, required this.readOnly});
   final md.Element table;
   final TextStyle base;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -626,6 +644,7 @@ class _TableBlock extends StatelessWidget {
                             ? _Inline(
                                 cells[i].children ?? const [],
                                 style: head ? cell.copyWith(fontWeight: FontWeight.w600) : cell,
+                                readOnly: readOnly,
                               )
                             : const SizedBox.shrink(),
                       ),

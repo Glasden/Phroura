@@ -11,8 +11,8 @@ import '../../state/store.dart';
 import '../../theme/tokens.dart';
 import '../../ui/icons.dart';
 import '../../ui/widgets.dart';
+import '../chat/markdown.dart';
 import 'parts.dart';
-import 'plan_markdown.dart';
 import 'term_block.dart';
 
 export 'parts.dart' show PromptAnsweredBubble, PromptGoneChip;
@@ -696,7 +696,9 @@ class _PromptPanelState extends State<PromptPanel> with TickerProviderStateMixin
     return _PlanBlock(
       header: header,
       expanded: _all,
-      body: _raw ? TermBlock(_whole(v), semanticLabel: l.answerRawLabel) : PlanMarkdown(plan),
+      body: _raw
+          ? TermBlock(_whole(v), semanticLabel: l.answerRawLabel)
+          : ChatMarkdown(plan, small: true, readOnly: true),
       raw: _raw,
       onToggle: () => setState(() => _all = !_all),
       onRaw: () => setState(() => _raw = !_raw),

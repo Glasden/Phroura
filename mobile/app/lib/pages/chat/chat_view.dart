@@ -11,7 +11,9 @@ import '../../glass/glass.dart';
 import '../../l10n/app_localizations.dart';
 import '../../state/chat.dart';
 import '../../state/models.dart';
+import '../../state/prompt.dart';
 import '../../state/sessions.dart';
+import '../../state/settings.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
 import '../../ui/back_button.dart';
@@ -82,15 +84,41 @@ class _ChatViewState extends State<ChatView> {
   /// The first row there was when the page opened: earlier ones grow upward.
   (int, int)? _anchor;
   Timer? _tick;
-  bool _later = false;
   double _composer = ChatSize.input;
   double _panel = 0;
+
+  PhoneStore? _store;
+  AppSettings? _settings;
+
+  /// The session's prompt, followed while the page is open (§6.1).
+  PromptWatch? _watch;
+  String? _watching;
+  _Panel _panelState = _Panel.none;
+
+  /// The panel was on screen in the last frame.
+  bool _panelShown = false;
+
+  /// The option tapped on a Messages card goes to the first box only.
+  bool _preselectSpent = false;
+  Timer? _goneTimer;
 
   @override
   void initState() {
     super.initState();
     widget.handle.addListener(_changed);
     _read();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final store = StoreScope.of(context);
+    if (identical(store, _store)) return;
+    _store = store;
+    _settings?.removeListener(_settingsChanged);
+    _settings = store.settings..addListener(_settingsChanged);
+    _unwatch();
+    _follow();
   }
 
   @override
@@ -103,11 +131,15 @@ class _ChatViewState extends State<ChatView> {
       _images.clear();
       _read();
     }
+    if (_promptId != _watching) _follow();
   }
 
   @override
   void dispose() {
     widget.handle.removeListener(_changed);
+    _settings?.removeListener(_settingsChanged);
+    _unwatch();
+    _goneTimer?.cancel();
     _tick?.cancel();
     _folds.dispose();
     _chat.dispose();
@@ -118,6 +150,74 @@ class _ChatViewState extends State<ChatView> {
   }
 
   void _changed() => setState(_read);
+
+  void _settingsChanged() => setState(() {});
+
+  /// A record has no prompt; a session's chat follows its own.
+  String? get _promptId => widget.record ? null : widget.session?.id;
+
+  void _follow() {
+    _unwatch();
+    final id = _watching = _promptId;
+    _panelState = _Panel.none;
+    if (id == null) return;
+    final w = _watch = _store!.prompts.watch(id)..addListener(_onPrompt);
+    if (w.value != null) _panelState = _Panel.open;
+  }
+
+  void _unwatch() {
+    _watch?.removeListener(_onPrompt);
+    _watch?.close();
+    _watch = null;
+    _goneTimer?.cancel();
+  }
+
+  /// A prompt opens the panel. Once it shows, only the panel takes it away
+  /// (onLater, onEnd): it alone knows how the box went.
+  void _onPrompt() {
+    final v = _watch!.value;
+    setState(() {
+      switch (_panelState) {
+        case _Panel.none || _Panel.gone:
+          if (v != null) {
+            _goneTimer?.cancel();
+            _panelState = _Panel.open;
+          }
+        case _Panel.later:
+          if (v == null) _panelState = _Panel.none;
+        case _Panel.open:
+          // Not on screen (the transcript cannot be read): nothing to end it.
+          if (v == null && !_panelShown) _panelState = _Panel.none;
+      }
+    });
+  }
+
+  void _onLater() => setState(() => _panelState = _Panel.later);
+
+  void _onEnd(PromptEnd e) {
+    _preselectSpent = true;
+    _goneTimer?.cancel();
+    setState(() {
+      _panelState = _Panel.none;
+      switch (e.kind) {
+        case PromptEndKind.elsewhere:
+          _panelState = _Panel.gone;
+          _goneTimer = Timer(PromptGoneChip.shown, () {
+            if (mounted && _panelState == _Panel.gone) setState(() => _panelState = _Panel.none);
+          });
+        case PromptEndKind.wordsUnsent:
+          // The words did not go: they wait in the input, after a draft.
+          final words = e.words?.trim() ?? '';
+          if (words.isNotEmpty) {
+            final draft = _input.text.trimRight();
+            _input.text = draft.isEmpty ? words : '$draft\n$words';
+            _input.selection = TextSelection.collapsed(offset: _input.text.length);
+          }
+        case PromptEndKind.answered || PromptEndKind.words:
+          break;
+      }
+    });
+  }
 
   void _read() {
     final s = widget.handle.state;
@@ -242,9 +342,8 @@ class _ChatViewState extends State<ChatView> {
 
     final gone = handle.error != null;
     final noAgent = !widget.record && session != null && session.agent == null && _tr.isEmpty;
-    final prompt = widget.record || session == null ? null : store.prompts.current(session.id);
-    if (prompt == null) _later = false;
-    final panelOpen = prompt != null && !_later && !gone;
+    final panelOpen = _panelState == _Panel.open && session != null && !gone;
+    _panelShown = panelOpen;
     final running = !widget.record && session?.state == SessionState.running;
     final waiting = session?.state == SessionState.waiting;
     final composing = !widget.record && !gone && !noAgent && !panelOpen;
@@ -253,13 +352,18 @@ class _ChatViewState extends State<ChatView> {
 
     final base = keyboard > 0 ? keyboard + ChatSize.panelInset : pad.bottom + ChatSize.inputBottom;
     final activity = composing && running && _side == 0 ? _activity(l) : null;
-    final laterChip = prompt != null && _later;
+    final laterChip = _panelState == _Panel.later && session != null;
+    final goneChip = _panelState == _Panel.gone;
     final others = widget.record ? const <SessionView>[] : widget.others;
-    final capsules = composing && (activity != null || laterChip || others.isNotEmpty);
+    final capsules = composing && (activity != null || laterChip || goneChip || others.isNotEmpty);
     final aboveComposer = base + _composer + ChatSize.capsuleGap;
+    // The panel stands over the gesture bar, or the keyboard while another
+    // answer is typed; its top stays under the top controls (§6.1).
+    final panelBottom = (keyboard > 0 ? keyboard : pad.bottom) + ChatSize.panelInset;
+    final panelTop = pad.top + Floating.top + Floating.control + Floating.gap;
     final double floor;
     if (panelOpen) {
-      floor = pad.bottom + ChatSize.panelInset + _panel;
+      floor = panelBottom + _panel;
     } else if (composing) {
       floor = aboveComposer - ChatSize.capsuleGap + (capsules ? ChatSize.capsuleGap + ChatSize.capsule : 0);
     } else {
@@ -363,6 +467,8 @@ class _ChatViewState extends State<ChatView> {
       cwd: session?.path,
       live: live,
       waiting: waiting,
+      fullCards: _settings!.fullCards,
+      showImages: _settings!.showImages,
       onShowSteps: _showSteps,
       onShowTurn: _showTurn,
       onOpenAgent: _openAgent,
@@ -483,6 +589,7 @@ class _ChatViewState extends State<ChatView> {
               ),
               if (capsules)
                 Positioned(
+                  key: const ValueKey('capsules'),
                   left: Floating.gap,
                   right: Floating.gap,
                   bottom: aboveComposer,
@@ -491,8 +598,17 @@ class _ChatViewState extends State<ChatView> {
                       Expanded(
                         child: Align(
                           alignment: Alignment.centerLeft,
-                          child: laterChip
-                              ? PromptLaterChip(sessionId: session!.id, onTap: () => setState(() => _later = false))
+                          // The prompt's capsules center themselves in what
+                          // they are given: give them their own width.
+                          child: goneChip
+                              ? const IntrinsicWidth(child: PromptGoneChip())
+                              : laterChip
+                              ? IntrinsicWidth(
+                                  child: PromptLaterChip(
+                                    sessionId: session.id,
+                                    onTap: () => setState(() => _panelState = _Panel.open),
+                                  ),
+                                )
                               : activity != null
                               ? ActivityCapsule(
                                   verb: activity.$1,
@@ -516,6 +632,7 @@ class _ChatViewState extends State<ChatView> {
                 ),
               if (composing)
                 Positioned(
+                  key: const ValueKey('composer'),
                   left: Floating.gap,
                   right: Floating.gap,
                   bottom: base,
@@ -535,17 +652,24 @@ class _ChatViewState extends State<ChatView> {
                 ),
               if (panelOpen)
                 Positioned(
-                  left: ChatSize.panelInset,
-                  right: ChatSize.panelInset,
-                  bottom: (keyboard > 0 ? keyboard : pad.bottom) + ChatSize.panelInset,
-                  child: _Measure(
-                    onSize: (s) {
-                      if ((s.height - _panel).abs() > .5) setState(() => _panel = s.height);
-                    },
-                    child: PromptPanel(
-                      sessionId: session!.id,
-                      preselect: widget.preselect,
-                      onLater: () => setState(() => _later = true),
+                  key: const ValueKey('panel'),
+                  left: Floating.gap,
+                  right: Floating.gap,
+                  top: panelTop,
+                  bottom: panelBottom,
+                  // Taps beside the panel reach the conversation under it.
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: _Measure(
+                      onSize: (s) {
+                        if ((s.height - _panel).abs() > .5) setState(() => _panel = s.height);
+                      },
+                      child: PromptPanel(
+                        sessionId: session.id,
+                        preselect: _preselectSpent ? null : widget.preselect,
+                        onLater: _onLater,
+                        onEnd: _onEnd,
+                      ),
                     ),
                   ),
                 ),
@@ -563,6 +687,10 @@ class _ChatViewState extends State<ChatView> {
     _ => 'agent',
   };
 }
+
+/// Where the waiting-for-you panel is (§6.1): not there, open, folded into
+/// the capsule over the input, or gone elsewhere (its capsule shows a while).
+enum _Panel { none, open, later, gone }
 
 /// Why there is no conversation to show (canvas F4): an icon in a Surface
 /// circle, a title, a line under it.

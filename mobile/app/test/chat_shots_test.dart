@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura/pages/prompt/prompt_panel.dart';
+import 'package:phroura/state/fake/fake_prompts.dart';
 
 import 'chat_support.dart';
 import 'support/shots.dart';
@@ -34,6 +36,30 @@ void main() {
     testWidgets('chat d4 $look', (tester) async {
       await open(tester, r'$1');
       await shot(tester, 'chat-d4-$look');
+    });
+
+    testWidgets('chat d4 plan $look', (tester) async {
+      final store = chatStore(theme: theme, material: material);
+      (store.prompts as FakePrompts).show(r'$1', promptPlan());
+      await pumpChat(tester, store, r'$1');
+      await shot(tester, 'chat-d4-plan-$look');
+    });
+
+    testWidgets('chat d4 later $look', (tester) async {
+      await open(tester, r'$1');
+      tester.widget<PromptPanel>(find.byType(PromptPanel)).onLater();
+      await settle(tester);
+      await shot(tester, 'chat-d4-later-$look');
+    });
+
+    testWidgets('chat d4 elsewhere $look', (tester) async {
+      final store = chatStore(theme: theme, material: material);
+      await pumpChat(tester, store, r'$1');
+      (store.prompts as FakePrompts).show(r'$1', null);
+      await tester.pump();
+      await settle(tester);
+      await shot(tester, 'chat-d4-elsewhere-$look');
+      await tester.pump(PromptGoneChip.shown);
     });
 
     testWidgets('chat f1 $look', (tester) async {

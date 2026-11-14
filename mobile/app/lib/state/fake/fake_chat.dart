@@ -112,15 +112,15 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
       _shots[(offset, toolId, index)] ??= _shot(offset + index);
 
   @override
-  Future<ChatSendResult> send(String text) async {
+  Future<Sent> send(String text) async {
     sent.add(text);
-    return const ChatSendResult.sent();
+    return const Sent.ok();
   }
 
   @override
-  Future<ChatSendResult> interrupt() async {
+  Future<Sent> interrupt() async {
     interrupts++;
-    return const ChatSendResult.sent();
+    return const Sent.ok();
   }
 
   @override

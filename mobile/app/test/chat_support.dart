@@ -65,24 +65,28 @@ PhoneStore chatStore({
   );
 }
 
-/// The page alone, as home.
+/// The page alone, as home, with the two settings of §5 as given.
 Future<void> pumpChat(
   WidgetTester tester,
   PhoneStore store,
   String id, {
   bool fullCards = false,
   bool showImages = true,
+  int? preselect,
   ValueChanged<Uri>? onOpenLink,
-}) => pumpApp(
-  tester,
-  store,
-  home: ChatHooks(
-    fullCards: fullCards,
-    showImages: showImages,
-    onOpenLink: onOpenLink,
-    child: ChatPage(sessionId: id),
-  ),
-);
+}) {
+  store.settings
+    ..fullCards = fullCards
+    ..showImages = showImages;
+  return pumpApp(
+    tester,
+    store,
+    home: ChatHooks(
+      onOpenLink: onOpenLink,
+      child: ChatPage(sessionId: id, preselect: preselect),
+    ),
+  );
+}
 
 /// The page pushed over a blank home, the way the shell opens it.
 Future<void> pushChat(WidgetTester tester, PhoneStore store, String id) async {

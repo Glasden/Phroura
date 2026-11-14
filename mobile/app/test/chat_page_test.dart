@@ -2,7 +2,10 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phroura/pages/chat/agent_page.dart';
+import 'package:phroura/pages/chat/cards.dart';
 import 'package:phroura/pages/chat/chat_page.dart';
+import 'package:phroura/pages/chat/composer.dart';
+import 'package:phroura/pages/chat/conversation.dart';
 import 'package:phroura/pages/chat/viewer.dart';
 import 'package:phroura/pages/prompt/prompt_panel.dart';
 import 'package:phroura/state/chat.dart';
@@ -13,6 +16,7 @@ import 'package:phroura/state/fake/fake_sessions.dart';
 import 'package:phroura/state/fake/scenario.dart';
 import 'package:phroura/state/settings.dart';
 import 'package:phroura/state/store.dart';
+import 'package:phroura/theme/tokens.dart';
 import 'package:phroura_core/phroura_core.dart';
 
 import 'chat_support.dart';
@@ -21,6 +25,12 @@ import 'support/shots.dart';
 int side(WidgetTester tester) => tester.widget<IndexedStack>(find.byType(IndexedStack)).index!;
 
 Finder semantics(String label) => find.bySemanticsLabel(label);
+
+/// The chat's own input, not the panel's "another answer".
+String composerText(WidgetTester tester) => tester
+    .widget<TextField>(find.descendant(of: find.byType(Composer), matching: find.byType(TextField)))
+    .controller!
+    .text;
 
 void main() {
   testWidgets('the switch shows the steps and back', (tester) async {
@@ -109,13 +119,15 @@ void main() {
   });
 
   testWidgets('the activity capsule says what it does, the warm one opens who waits', (tester) async {
-    await pushChat(tester, chatStore(), r'$2');
+    final store = chatStore();
+    await pushChat(tester, store, r'$2');
     expect(find.text('正在读取'), findsOneWidget);
     expect(find.text('0:12'), findsWidgets);
     await tester.tap(semantics('另 1 个在等你'));
     await settle(tester);
     expect(find.text('给 /orders 加分页 · atlas-api'), findsOneWidget);
     expect(find.byType(ChatPage, skipOffstage: false), findsNWidgets(2));
+    expect((store.sessions as FakeSessions).seen, [r'$1']);
   });
 
   testWidgets('waiting on a delegation, the capsule says so', (tester) async {
@@ -126,18 +138,103 @@ void main() {
   testWidgets("the panel takes the input's place; later folds it into the capsule", (tester) async {
     await pumpChat(tester, chatStore(), r'$1');
     expect(find.byType(PromptPanel), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(Composer), findsNothing);
     expect(find.text('在等你处理 · 9 步'), findsOneWidget);
 
     tester.widget<PromptPanel>(find.byType(PromptPanel)).onLater();
     await settle(tester);
     expect(find.byType(PromptPanel), findsNothing);
     expect(find.byType(PromptLaterChip), findsOneWidget);
-    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byType(Composer), findsOneWidget);
 
     await tester.tap(find.byType(PromptLaterChip));
     await settle(tester);
     expect(find.byType(PromptPanel), findsOneWidget);
+  });
+
+  testWidgets('the panel stands between the top controls and the gesture bar', (tester) async {
+    final store = chatStore();
+    (store.prompts as FakePrompts).show(r'$1', promptPlan());
+    await pumpChat(tester, store, r'$1');
+    final panel = tester.getRect(find.byType(PromptPanel));
+    expect(panel.left, Floating.gap);
+    expect(panel.right, phone.width - Floating.gap);
+    expect(panel.bottom, lessThanOrEqualTo(phone.height - phonePadding.bottom));
+    expect(panel.top, greaterThanOrEqualTo(phonePadding.top + Floating.top + Floating.control));
+  });
+
+  testWidgets('a prompt answered elsewhere leaves a capsule that says so, a while', (tester) async {
+    final store = chatStore();
+    await pumpChat(tester, store, r'$1');
+    expect(find.byType(PromptPanel), findsOneWidget);
+    (store.prompts as FakePrompts).show(r'$1', null);
+    await tester.pump();
+    await settle(tester);
+    expect(find.byType(PromptPanel), findsNothing);
+    expect(find.byType(PromptGoneChip), findsOneWidget);
+    expect(find.byType(Composer), findsOneWidget);
+    await tester.pump(PromptGoneChip.shown);
+    await settle(tester);
+    expect(find.byType(PromptGoneChip), findsNothing);
+  });
+
+  testWidgets('words that did not go come back into the input', (tester) async {
+    await pumpChat(tester, chatStore(), r'$1');
+    tester.widget<PromptPanel>(find.byType(PromptPanel)).onEnd!(
+      const PromptEnd(PromptEndKind.wordsUnsent, words: '先只做游标', reason: NotSent.busy),
+    );
+    await settle(tester);
+    expect(find.byType(PromptPanel), findsNothing);
+    expect(composerText(tester), '先只做游标');
+  });
+
+  testWidgets('answered, the panel goes; the next prompt brings it back', (tester) async {
+    final store = chatStore();
+    final prompts = store.prompts as FakePrompts;
+    await pumpChat(tester, store, r'$1', preselect: 0);
+    expect(tester.widget<PromptPanel>(find.byType(PromptPanel)).preselect, 0);
+    tester.widget<PromptPanel>(find.byType(PromptPanel)).onEnd!(const PromptEnd(PromptEndKind.answered));
+    await settle(tester);
+    expect(find.byType(PromptPanel), findsNothing);
+    expect(find.byType(PromptGoneChip), findsNothing);
+    expect(find.byType(Composer), findsOneWidget);
+
+    prompts.show(r'$1', null);
+    prompts.show(r'$1', promptQuestion());
+    await settle(tester);
+    expect(find.byType(PromptPanel), findsOneWidget);
+    // The option tapped on a Messages card was for the first box.
+    expect(tester.widget<PromptPanel>(find.byType(PromptPanel)).preselect, isNull);
+  });
+
+  testWidgets('folded, the capsule goes with its prompt', (tester) async {
+    final store = chatStore();
+    await pumpChat(tester, store, r'$1');
+    tester.widget<PromptPanel>(find.byType(PromptPanel)).onLater();
+    await settle(tester);
+    expect(find.byType(PromptLaterChip), findsOneWidget);
+    (store.prompts as FakePrompts).show(r'$1', null);
+    await settle(tester);
+    expect(find.byType(PromptLaterChip), findsNothing);
+    expect(find.byType(PromptGoneChip), findsNothing);
+  });
+
+  testWidgets('the two settings come from AppSettings and apply at once', (tester) async {
+    final store = chatStore();
+    // The pictures' futures are cached: made in the real zone, they finish.
+    await fetchImages(tester, store, r'$6');
+    await pumpChat(tester, store, r'$6');
+    expect(find.byType(ShotStrip), findsWidgets);
+    store.settings.showImages = false;
+    await settle(tester);
+    expect(find.byType(ShotStrip), findsNothing);
+
+    await pumpChat(tester, store, 'f2');
+    expect(find.byType(CompactCard, skipOffstage: false), findsWidgets);
+    store.settings.fullCards = true;
+    await settle(tester);
+    expect(find.byType(CompactCard, skipOffstage: false), findsNothing);
+    expect(find.text('收起'), findsNothing);
   });
 
   testWidgets('an unreadable conversation goes back to the messages', (tester) async {
