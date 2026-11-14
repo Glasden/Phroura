@@ -394,6 +394,16 @@ class ChatState {
     if (update.delegations != null) delegations = update.delegations;
     ended = update.ended;
   }
+
+  /// Rows of chat.history, from before the first row held, go in front. Rows
+  /// already held stay as they are.
+  void prepend(List<ChatRow> older) {
+    final have = {for (final r in rows) (r.offset, r.index)};
+    rows.insertAll(0, [
+      for (final r in older)
+        if (have.add((r.offset, r.index))) r,
+    ]);
+  }
 }
 
 // Chat control models (protocol §6.14–6.15, §6.20–6.21).

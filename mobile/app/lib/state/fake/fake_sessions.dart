@@ -11,13 +11,21 @@ import 'scenario.dart';
 // held against it.
 
 class FakeSessions extends ChangeNotifier implements SessionsSource {
-  FakeSessions(List<SessionView> sessions, {this.activity = const [], this.projects = const []}) : _sessions = sessions;
+  FakeSessions(
+    List<SessionView> sessions, {
+    this.activity = const [],
+    List<ProjectView> projects = const [],
+    this.candidates = const [],
+  }) : _sessions = sessions,
+       _projects = List.of(projects);
 
   factory FakeSessions.scenario(Scenario s, DateTime now) {
     final all = typicalSessions(now);
     final events = typicalActivity(now);
     final projects = typicalProjects(now);
-    FakeSessions of(List<SessionView> list) => FakeSessions(list, activity: events, projects: projects);
+    final candidates = typicalCandidates(now);
+    FakeSessions of(List<SessionView> list) =>
+        FakeSessions(list, activity: events, projects: projects, candidates: candidates);
     return switch (s) {
       Scenario.empty || Scenario.firstRun || Scenario.connecting => FakeSessions(const [], projects: projects),
       Scenario.quiet => of([for (final x in all) x.id == r'$1' ? quietOrders(x, now) : x]),
@@ -41,14 +49,67 @@ class FakeSessions extends ChangeNotifier implements SessionsSource {
   @override
   final List<ActivityEvent> activity;
 
+  List<ProjectView> _projects;
+
   @override
-  final List<ProjectView> projects;
+  List<ProjectView> get projects => _projects;
 
   final seen = <String>[];
 
   @override
   void markSeen(String sessionId) => seen.add(sessionId);
+
+  @override
+  final List<ProjectCandidate> candidates;
+
+  void _set(List<ProjectView> v) {
+    _projects = v;
+    notifyListeners();
+  }
+
+  static ProjectView _copy(ProjectView p, {String? name, Object? pinned = _keep}) => ProjectView(
+    name: name ?? p.name,
+    path: p.path,
+    branch: p.branch,
+    pinned: identical(pinned, _keep) ? p.pinned : pinned as int?,
+    history: p.history,
+  );
+  static const _keep = Object();
+
+  @override
+  void addProject(String path, {String? name}) {
+    if (_projects.any((p) => p.path == path)) return;
+    final folder = path.split('/').where((s) => s.isNotEmpty).lastOrNull ?? path;
+    _set([..._projects, ProjectView(name: name ?? folder, path: path)]);
+  }
+
+  @override
+  void renameProject(String path, String name) =>
+      _set([for (final p in _projects) p.path == path ? _copy(p, name: name) : p]);
+
+  @override
+  void pinProject(String path, bool pinned) {
+    final next = _projects.fold<int>(0, (n, p) => p.pinned != null && p.pinned! >= n ? p.pinned! + 1 : n);
+    _set([for (final p in _projects) p.path == path ? _copy(p, pinned: pinned ? next : null) : p]);
+  }
+
+  @override
+  void removeProject(String path) => _set([
+    for (final p in _projects)
+      if (p.path != path) p,
+  ]);
 }
+
+/// Folders the fixtures offer when adding a project.
+List<ProjectCandidate> typicalCandidates(DateTime now) => [
+  ProjectCandidate(
+    path: '/home/u/scratch',
+    sessions: 1,
+    conversations: 4,
+    lastAt: now.subtract(const Duration(hours: 2)),
+  ),
+  ProjectCandidate(path: '/home/u/dotfiles', conversations: 2, lastAt: now.subtract(const Duration(days: 3))),
+];
 
 final _created = DateTime(2026, 11, 13, 9);
 DateTime _at(int minutes) => _created.add(Duration(minutes: minutes));

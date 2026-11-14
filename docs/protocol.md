@@ -979,6 +979,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `chat.turnChanges` | 列一个回合改过的文件从回合开始前到现在的增删行数（§6.18，ADR-0040） | — |
 | `chat.turnFile` | 取一个回合改过的一个文件在回合开始前和现在的内容（§6.18，ADR-0040） | — |
 | `usage.read` | 读各 agent 账号的额度用量，给状态条显示（§6.19，ADR-0043） | — |
+| `turns.subscribe` / `turns.unsubscribe` | 订阅各 agent 最近几个回合的摘要，给手机的会话列表和通知（§6.22，ADR-0053） | `turns.changed` |
 
 ### 6.4 `ports.subscribe`
 
@@ -2262,6 +2263,62 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 - **按键**：每个键一次 `send-keys -t =<session>: <键名>`，键之间隔 50 ms（S24 的 A3 验证），按完返回 `{"sent": true}`。几个键之间不再重查：它们是同一个动作（比如移到第 3 项再回车）。按完屏幕会变，下一步要重新读屏拿新的令牌，多选、几个问题、Submit 页都是这样一步一步走。
 - `reason` 只在 `sent` 为 `false` 时给，客户端不认识的值按没发处理。报 `changed` 时客户端应该重新读屏，把新的内容给用户看，让用户再确认一次，不能自动重发。
 - 错误同 §6.20。屏幕的内容、键名不进日志和错误信息。
+
+### 6.22 `turns.subscribe` / `turns.unsubscribe`
+
+回合摘要，给手机的会话列表、动态和通知用（ADR-0053）：快照（§6.5）里每个带 `transcriptPath`、支持 Chat 的 agent，它的记录里最近几个回合各自怎么开始、怎么结束、回复的开头、做了几步、改了哪些文件。解析放在 serve，不显示的内容不传过 SSH。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// turns.subscribe params
+{"steps": true}                 // 可选，默认 false，见下面的“两档”
+// turns.subscribe result：此刻的全部
+{"panes": [PaneTurns]}
+// 事件：只带和上次发出的不同的窗格；gone 是不再有摘要的窗格
+{"jsonrpc":"2.0","method":"turns.changed","params":{"panes": [PaneTurns], "gone": ["%5"]}}
+// turns.unsubscribe params
+{}
+// turns.unsubscribe result
+{}
+```
+
+```jsonc
+// PaneTurns
+{
+  "pane": "%3",
+  "agent": "claude",
+  "path": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl",
+  "lastAt": "2026-11-14T06:12:40Z",
+  "turns": [
+    {"startedAt": "2026-11-14T05:58:02Z", "origin": "user", "prompt": "跑一下测试，挂了就修", "endedAt": "2026-11-14T06:03:40Z", "end": "done", "durationMs": 338000, "reply": "测试全过了。改了两处：\n\n- `internal/app/send.go` 的超时", "steps": 14, "files": 2, "added": 31, "removed": 6},
+    {"startedAt": "2026-11-14T06:05:11Z", "origin": "user", "prompt": "再把文档更新一下", "images": 1, "reply": "先看一下现在的写法。", "steps": 3, "files": 1, "added": 4, "removed": 1, "step": {"tool": "Edit", "summary": "docs/protocol.md", "at": "2026-11-14T06:12:40Z"}}
+  ]
+}
+```
+
+```jsonc
+// Turn 的其他样子：出错结束的
+{"startedAt": "2026-11-14T07:00:00Z", "origin": "user", "prompt": "继续", "endedAt": "2026-11-14T07:00:31Z", "end": "error", "error": "API Error: 529 Overloaded", "steps": 2}
+// 后台任务的通知开始、被用户打断的
+{"startedAt": "2026-11-14T07:10:00Z", "origin": "task", "endedAt": "2026-11-14T07:12:09Z", "end": "interrupted", "durationMs": 129000, "steps": 5}
+// 开头不在读到的范围里
+{"partial": true, "endedAt": "2026-11-14T08:40:00Z", "end": "done", "reply": "迁移跑完了。", "steps": 40}
+```
+
+- **哪些窗格**：这个 serve 上 `tmux.subscribe` 最近一份快照里，`agent` 带 `transcriptPath`、`kind` 支持 Chat（`proto.Agents` 的 `Chat`）的窗格。没有 `tmux.subscribe` 时结果为空，之后随它的快照补上。路径的检查同 `chat.subscribe`（这个 agent 的记录布局、不跟随最后一段的符号链接、当前用户拥有的常规文件）；不满足的、文件还不存在的窗格不给。同一份记录在几个窗格里时各给一份。
+- `pane` 是窗格 ID，`agent` 是它的 `kind`。`path` 是这份摘要读的记录，等于快照里这个窗格的 `transcriptPath`：客户端对上了才用，对不上说明摘要还没跟上快照。`lastAt` 是记录里最后一条带时间的行的时间，没有就省略；agent 在等你批准时，它就是那次工具调用写下的时间。
+- `turns`：最近的回合，旧的在前，最多 5 个，可以为空。回合的划分同 Chat（DESIGN §9.20）：`user` 行、`task` 提示、`wake` 提示各开始一个回合。字段都是可选的：
+  - `origin` 是开始它的那一行：`user`、`task`、`wake`；`startedAt` 是那一行的 `at`。`prompt` 只有 `user` 有：文字的开头，空白折叠成一个空格，最多 200 个 rune，只有图片时省略；`images` 是那一行的 `images`，为 0 省略。
+  - `partial` 为 `true`：回合的开头不在读到的范围里（见“读多少”），没有 `origin`、`startedAt`、`prompt`、`images`，计数只数读到的部分。
+  - `end` 和 `endedAt` 只在回合结束了时有，判断同 Chat：最后一个不是 `turnEnd` 的行是 `apiError`、而回合没被打断时是 `error`；有 `interrupted` 是 `interrupted`；有 `turnEnd`、或者后面又开始了一个回合是 `done`。都没有、而快照里这个 agent 的 `state` 是 `idle` 时也算 `done`：Claude 不是每个回合都写 `turnEnd`。`endedAt` 是回合里最后一条带时间的行的时间。`durationMs` 取 `turnEnd`（被打断的取 `interrupted`，出错的取那条 `apiError`）带的，没有省略。`error` 只在 `end` 为 `error` 时有：那条 `apiError` 的 `text`，最多 300 个 rune。
+  - `reply`：回合里最后一条 `text` 行的文字，原样（Markdown），最多 600 个 rune，在 rune 边界截断；还没有正文时省略。
+  - `steps`：回合里 `toolUse` 行的个数。同一段里有带 `command` 或 `nested` 的行时，结果不是错误的、带 `script` 的外层调用不算，同 Chat 的省略规则。
+  - `files`、`added`、`removed`：回合改过的文件，同 Chat 的变更卡片（ADR-0039）：`tool` 是 `Write`、`Edit`、`MultiEdit`、`NotebookEdit`、`apply_patch` 之一、不带 `script`、`summary` 不空、配对的结果存在且不是错误的调用，按 `summary` 去重数文件；增删是这些结果的 `added`、`removed` 之和，结果不带行数的只算文件。没改文件时三个都省略。
+  - `step`：进行中的回合里最后一次算进 `steps` 的工具调用。`tool`、`summary`、`title` 取自那条 `toolUse`（后两个没有时省略），`at` 是它的时间。回合结束后省略。
+- **两档**：`steps` 为 `false` 时，进行中的回合只带 `origin`、`startedAt`、`prompt`、`images`、`partial`，事件只在回合开始、结束这类变化时发，所以后台的客户端不会每一步都被叫醒；结束了的回合照常带全部字段，客户端从这里拿通知的正文。为 `true` 时进行中的回合也带全部字段，有变化就发。再次订阅替换原来的订阅（可以只是换档），结果是此刻的全部，之后的事件从这份算起。
+- **什么时候算**：跟着 `tmux.subscribe` 的轮询，每一轮对每份记录看一次身份（同 `chat.rows` 的 `file`）和大小，变了才读新增的完整行（只处理以 `\n` 结尾的）；快照里 agent 的 `state` 变了也要重新判断 `end`。记录被换掉、变短时重新读。窗格不在了、agent 退了、记录不再满足检查、或者窗格换了一份记录时，它进 `gone`；换了记录的，新记录的摘要可以出现在同一个事件的 `panes` 里。
+- **读多少**：第一次从末尾往回读，读到第 5 个回合的开头、或者读满 4 MiB 为止。读满了还没找到任何回合的开头，就给一个 `partial` 的回合。之后只读新增的部分，超过 5 个回合时丢掉旧的。按记录的路径和身份缓存，同一份记录只算一次。
+- 摘要里的文字（`prompt`、`reply`、`error`、`step` 的 `summary`、`title`）来自 agent 和它读到的东西，是不可信文本，客户端照常清洗；截短只为省流量。这些文字不进日志。
+- 服务器没有 tmux 时结果为空，不报错（不变量 7）。新增的方法，不升协议版本。
 
 ---
 

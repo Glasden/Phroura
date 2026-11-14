@@ -1,0 +1,90 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:phroura_core/phroura_core.dart';
+
+/// What the live sources read and ask (ADR-0053 §4). On the phone the
+/// connection lives in the foreground service and this is its other end in
+/// the interface's isolate; tests put a Link in the same isolate, or a fake.
+///
+/// Requests made while the link is down fail with core's [LinkFailure]; an
+/// error the server returned is core's [RpcError].
+abstract class Backend {
+  /// The link: phase, retries, the last hello (`LinkStatus.hello`: the
+  /// server's user, home and helper version).
+  ValueListenable<LinkStatus> get status;
+
+  /// The last tmux snapshot (protocol §6.5), kept while the link is down;
+  /// null before the first.
+  ValueListenable<TmuxSnapshot?> get snapshot;
+
+  /// The turn summaries by pane id (protocol §6.22), kept while the link is
+  /// down. A pane's entry counts only while its `path` is the pane's
+  /// transcriptPath in [snapshot].
+  ValueListenable<Map<String, PaneTurns>> get turns;
+
+  /// turns.subscribe's `steps`: every step of the running turns while the
+  /// app is in front, only turn-level changes behind it.
+  void setSteps(bool on);
+
+  Future<ChatPromptResult> chatPrompt(ChatPromptParams params);
+  Future<ChatReadyResult> chatReady(ChatReadyParams params);
+  Future<ChatSendResult> chatSend(ChatSendParams params);
+  Future<ChatActionResult> chatInterrupt(ChatInterruptParams params);
+  Future<ChatActionResult> chatKeys(ChatKeysParams params);
+
+  /// Agent conversations (protocol §6.7), for the projects' history and the
+  /// rows' titles.
+  Future<List<SessionRecord>> sessionsList(SessionsListParams params);
+
+  /// Opens a transcript (protocol §6.13). It resubscribes by itself after a
+  /// reconnect, from where it was.
+  BackendChat openChat({required String agent, required String path, int maxRows = 200});
+
+  /// Sessions whose notification the user tapped (tmux session names): the
+  /// interface opens that conversation.
+  Stream<String> get opened;
+}
+
+/// An open transcript.
+abstract class BackendChat {
+  /// Each chat.rows as it came, not merged; a subscription that failed is an
+  /// error event.
+  Stream<ChatUpdate> get updates;
+
+  /// Rows before [before] (chat.history).
+  Future<ChatHistoryPage> history({required int before, int maxRows = 200});
+
+  /// A picture of the transcript (chat.image), its chunks put together; null
+  /// when it cannot be had.
+  Future<ChatImage?> image({required int offset, String? toolId, required int index});
+
+  Future<void> close();
+}
+
+/// Small values the phone keeps (projects, unread marks), as strings by key.
+/// The live one is the app's private preferences; tests keep a map.
+abstract class PhoneStorage {
+  Future<String?> read(String key);
+
+  /// Null removes the key.
+  Future<void> write(String key, String? value);
+}
+
+/// [PhoneStorage] in memory.
+class MemoryStorage implements PhoneStorage {
+  MemoryStorage([Map<String, String>? values]) : values = values ?? {};
+  final Map<String, String> values;
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String? value) async {
+    if (value == null) {
+      values.remove(key);
+    } else {
+      values[key] = value;
+    }
+  }
+}

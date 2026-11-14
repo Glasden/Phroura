@@ -226,13 +226,46 @@ ProjectView? projectOf(String path, Iterable<ProjectView> projects) {
   return best;
 }
 
+/// A folder that could become a project (ADR-0053 §3).
+@immutable
+class ProjectCandidate {
+  const ProjectCandidate({required this.path, this.sessions = 0, this.conversations = 0, this.lastAt});
+  final String path;
+
+  /// Open sessions that start in it, and agent conversations of the last 30
+  /// days whose directory it is.
+  final int sessions, conversations;
+
+  /// The latest of them.
+  final DateTime? lastAt;
+}
+
 /// The sessions on the server, their events, and the projects they are
 /// grouped in.
 abstract class SessionsSource implements Listenable {
   List<SessionView> get sessions;
   List<ActivityEvent> get activity;
+
+  /// The phone's own list (ADR-0053 §3), each with its history.
   List<ProjectView> get projects;
 
   /// The session opened: its unread mark goes.
   void markSeen(String sessionId);
+
+  /// Folders to offer when adding a project: the open sessions' directories
+  /// and those of agent conversations of the last 30 days that are not a
+  /// project yet, the most used first.
+  List<ProjectCandidate> get candidates;
+
+  /// Adds a project, named after its folder when [name] is null. A path that
+  /// already is one is not added again.
+  void addProject(String path, {String? name});
+
+  void renameProject(String path, String name);
+
+  /// Pinning puts it after the projects pinned already; unpinning puts it
+  /// back among the rest (DESIGN §9.13's order).
+  void pinProject(String path, bool pinned);
+
+  void removeProject(String path);
 }

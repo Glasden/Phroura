@@ -5,6 +5,9 @@ import '../connection.dart';
 /// The fingerprint the fixtures' server shows on the first run.
 const fakeHostKey = 'SHA256:Xq3mVb8LkT2nPw0sRj7YcE5uHd9GfA1oZi4KxN6tQe8';
 
+/// The fingerprint of the fixtures' phone key.
+const fakeKeyFingerprint = 'SHA256:4kPqZr8Yb2Lm7Tn0Vx5Cd3Fg6Hj9Ks1Wd0Hs9wLm';
+
 class FakeConnection extends ValueNotifier<ConnectionView> implements ConnectionSource {
   FakeConnection(ConnectionView v) : super(_fill(v));
 
@@ -33,10 +36,23 @@ class FakeConnection extends ValueNotifier<ConnectionView> implements Connection
       helperProtocol: v.helperProtocol ?? (v.problem == LinkProblem.helperMissing ? 3 : null),
       appProtocol: v.appProtocol ?? 4,
       publicKeyLine: v.publicKeyLine,
+      keyFingerprint: v.keyFingerprint ?? (v.publicKeyLine == null ? null : fakeKeyFingerprint),
+      keyComment: v.keyComment ?? v.publicKeyLine?.split(' ').last,
+      hostKeyTrustedAt: v.hostKeyTrustedAt ?? (v.trustedHostKey == null ? null : DateTime(2026, 11, 13, 21, 4)),
+      helperVersion: v.helperVersion ?? (v.server.isEmpty ? null : '0.1.0'),
+      appVersion: v.appVersion ?? '0.1.0',
     );
   }
 
-  int retries = 0, connects = 0, disconnects = 0;
+  int retries = 0, connects = 0, disconnects = 0, newKeys = 0;
+
+  @override
+  Future<void> newKey() async {
+    newKeys++;
+    value = _with(
+      key: 'restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewKeyForTheFixturesOnly000000000000000 phroura-phone-2',
+    );
+  }
 
   @override
   void retryNow() => retries++;
@@ -82,6 +98,7 @@ class FakeConnection extends ValueNotifier<ConnectionView> implements Connection
     String? user,
     Object? seen = _keep,
     Object? trusted = _keep,
+    String? key,
   }) {
     final v = value;
     return ConnectionView(
@@ -99,11 +116,18 @@ class FakeConnection extends ValueNotifier<ConnectionView> implements Connection
       problem: v.problem,
       detail: v.detail,
       trustedHostKey: identical(trusted, _keep) ? v.trustedHostKey : trusted as String?,
+      hostKeyTrustedAt: identical(trusted, _keep)
+          ? v.hostKeyTrustedAt
+          : (trusted == null ? null : DateTime(2026, 11, 14, 14, 20)),
       seenHostKey: identical(seen, _keep) ? v.seenHostKey : seen as String?,
       hostKeyType: v.hostKeyType,
       helperProtocol: v.helperProtocol,
       appProtocol: v.appProtocol,
-      publicKeyLine: v.publicKeyLine,
+      publicKeyLine: key ?? v.publicKeyLine,
+      keyFingerprint: key == null ? v.keyFingerprint : 'SHA256:n3wK3yF0rTh3F1xtur3s0nlyAAAAAAAAAAAAAAAAAAA',
+      keyComment: key == null ? v.keyComment : key.split(' ').last,
+      helperVersion: v.helperVersion,
+      appVersion: v.appVersion,
     );
   }
 }

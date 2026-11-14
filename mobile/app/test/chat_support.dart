@@ -7,6 +7,7 @@ import 'package:phroura/pages/chat/turns.dart';
 import 'package:phroura/shell/routes.dart';
 import 'package:phroura/state/fake/fake_chat.dart';
 import 'package:phroura/state/fake/fake_connection.dart';
+import 'package:phroura/state/fake/fake_device.dart';
 import 'package:phroura/state/fake/fake_prompts.dart';
 import 'package:phroura/state/fake/fake_sessions.dart';
 import 'package:phroura/state/fake/scenario.dart';
@@ -61,6 +62,7 @@ PhoneStore chatStore({
     chats: FakeChats(now, olderAfter: olderAfter),
     prompts: FakePrompts(s),
     settings: AppSettings(theme: theme, material: material),
+    device: FakeDevice(now),
     now: () => now,
   );
 }

@@ -56,6 +56,11 @@ class ConnectionView {
     this.helperProtocol,
     this.appProtocol,
     this.publicKeyLine,
+    this.keyFingerprint,
+    this.keyComment,
+    this.hostKeyTrustedAt,
+    this.helperVersion,
+    this.appVersion,
   });
 
   final LinkState state;
@@ -100,6 +105,17 @@ class ConnectionView {
   /// This phone's line for authorized_keys.
   final String? publicKeyLine;
 
+  /// This phone's key: its fingerprint as `ssh-keygen -lf` writes it
+  /// (`SHA256:…`), and the comment that ends its line, by which the user finds
+  /// the line to delete (§14.4).
+  final String? keyFingerprint, keyComment;
+
+  /// When the user checked and trusted [trustedHostKey].
+  final DateTime? hostKeyTrustedAt;
+
+  /// The helper's version from hello, and this app's (§14.1 "关于").
+  final String? helperVersion, appVersion;
+
   /// First run: the server showed a fingerprint and the user trusted it.
   bool get hostKeyTrusted => seenHostKey != null && trustedHostKey == seenHostKey;
 }
@@ -127,4 +143,9 @@ abstract class ConnectionSource implements ValueListenable<ConnectionView> {
 
   /// Stop, and do not reconnect by itself (§14.3).
   void disconnect();
+
+  /// Makes a new key for this phone; the old one stops working at once, and
+  /// the new line has to be added to the server before the phone connects
+  /// again (§14.4).
+  Future<void> newKey();
 }

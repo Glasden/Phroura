@@ -11,7 +11,11 @@ class AppSettings extends ChangeNotifier {
     GlassMaterial material = GlassMaterial.glass,
     bool fullCards = false,
     bool showImages = true,
+    bool notifyWaiting = true,
+    bool notifyTurnEnded = true,
   }) {
+    _notifyWaiting = notifyWaiting;
+    _notifyTurnEnded = notifyTurnEnded;
     _theme = theme;
     _material = material;
     _fullCards = fullCards;
@@ -22,6 +26,25 @@ class AppSettings extends ChangeNotifier {
   late GlassMaterial _material;
   late bool _fullCards;
   late bool _showImages;
+  late bool _notifyWaiting;
+  late bool _notifyTurnEnded;
+
+  /// "在等你时" (§14.1, ADR-0047 §3): a notice when an agent starts to wait
+  /// for the user.
+  bool get notifyWaiting => _notifyWaiting;
+  set notifyWaiting(bool v) {
+    if (v == _notifyWaiting) return;
+    _notifyWaiting = v;
+    notifyListeners();
+  }
+
+  /// "一轮结束时": a notice when a turn ends, its body the reply's start.
+  bool get notifyTurnEnded => _notifyTurnEnded;
+  set notifyTurnEnded(bool v) {
+    if (v == _notifyTurnEnded) return;
+    _notifyTurnEnded = v;
+    notifyListeners();
+  }
 
   /// Dark by default (ADR-0049 §7).
   ThemeChoice get theme => _theme;

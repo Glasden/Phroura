@@ -11,6 +11,7 @@ import 'package:phroura/pages/prompt/prompt_panel.dart';
 import 'package:phroura/state/chat.dart';
 import 'package:phroura/state/fake/fake_chat.dart';
 import 'package:phroura/state/fake/fake_connection.dart';
+import 'package:phroura/state/fake/fake_device.dart';
 import 'package:phroura/state/fake/fake_prompts.dart';
 import 'package:phroura/state/fake/fake_sessions.dart';
 import 'package:phroura/state/fake/scenario.dart';
@@ -109,6 +110,7 @@ void main() {
       chats: _One(chat),
       prompts: FakePrompts(s),
       settings: AppSettings(),
+      device: FakeDevice(now),
       now: () => now,
     );
     await pumpChat(tester, store, r'$2');

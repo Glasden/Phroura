@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'chat.dart';
 import 'connection.dart';
+import 'device.dart';
 import 'prompt.dart';
 import 'sessions.dart';
 import 'settings.dart';
@@ -17,6 +18,7 @@ class PhoneStore {
     required this.chats,
     required this.prompts,
     required this.settings,
+    required this.device,
     DateTime Function()? now,
   }) : now = now ?? DateTime.now;
 
@@ -25,6 +27,7 @@ class PhoneStore {
   final ChatSource chats;
   final PromptSource prompts;
   final AppSettings settings;
+  final DeviceSource device;
 
   /// The clock the interface reads: fixed in the tests, for the screenshots.
   final DateTime Function() now;

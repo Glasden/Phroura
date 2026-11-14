@@ -3,6 +3,7 @@ import '../settings.dart';
 import '../store.dart';
 import 'fake_chat.dart';
 import 'fake_connection.dart';
+import 'fake_device.dart';
 import 'fake_prompts.dart';
 import 'fake_sessions.dart';
 
@@ -51,6 +52,7 @@ PhoneStore fakeStore(Scenario s, {DateTime? now, AppSettings? settings}) {
     chats: FakeChats(at),
     prompts: FakePrompts(sessions),
     settings: settings ?? AppSettings(),
+    device: FakeDevice(at),
     now: () => at,
   );
 }
