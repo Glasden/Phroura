@@ -101,6 +101,9 @@ keyboard
 palette
 mouse-pointer-click
 search-x
+check-check
+smartphone
+layers
 
 # Chat 的工作过程
 brain

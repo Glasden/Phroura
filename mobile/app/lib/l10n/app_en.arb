@@ -1616,5 +1616,307 @@
   "settingsTitle": "Settings",
   "@settingsTitle": {
     "description": "Title of the settings page (DESIGN-mobile §14). settings* keys go after this one."
-  }
+  },
+  "settingsIntro": "Only this phone. Agent, hook and terminal settings are on the desktop.",
+  "@settingsIntro": {
+    "description": "Line under the settings title (§14.1)."
+  },
+  "settingsServer": "Server",
+  "@settingsServer": {
+    "description": "Screen-reader label of the server card (§14.3)."
+  },
+  "settingsConnectedFor": "Connected · {time}",
+  "@settingsConnectedFor": {
+    "description": "The server card's state; time is how long, as 2:14:08.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsConnectedNow": "Connected",
+  "settingsStopped": "Disconnected · it won't reconnect by itself, and no notifications come",
+  "settingsConnecting": "Connecting…",
+  "settingsReconnecting": "Reconnecting · attempt {attempt}",
+  "@settingsReconnecting": {
+    "placeholders": {
+      "attempt": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsFailed": "Can't connect · the reason is on Messages",
+  "settingsNotSetUp": "Not set up yet",
+  "settingsEditServer": "Change server…",
+  "@settingsEditServer": {
+    "description": "Opens the first-run server form (§14.3)."
+  },
+  "settingsEditServerTitle": "Change server",
+  "settingsEditDone": "Done",
+  "@settingsEditDone": {
+    "description": "Leaves the server form when nothing changed."
+  },
+  "settingsGroupConnection": "Connection",
+  "@settingsGroupConnection": {
+    "description": "Name of a settings group."
+  },
+  "settingsGroupNotify": "Notifications",
+  "settingsGroupLook": "Appearance and chat",
+  "settingsGroupAbout": "About",
+  "settingsKey": "This phone's key",
+  "settingsKeyNone": "No key yet",
+  "settingsHostKey": "Host fingerprint",
+  "settingsHostKeyCheckedOn": "Checked · {month}/{day}",
+  "@settingsHostKeyCheckedOn": {
+    "placeholders": {
+      "month": {
+        "type": "String"
+      },
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsHostKeyChecked": "Checked",
+  "settingsHostKeyNone": "Not checked yet",
+  "settingsNotifyWaiting": "When waiting for you",
+  "settingsNotifyWaitingNote": "The agent stops to ask you or wants approval",
+  "settingsNotifyTurn": "When a turn ends",
+  "settingsNotifyTurnNote": "The body is the reply's first sentences",
+  "settingsKeepAlive": "Stay connected when locked",
+  "settingsKeepAliveFine": "The system lets it run",
+  "settingsKeepAliveWanting": "{count, plural, =1{1 thing to check in system settings} other{{count} things to check in system settings}}",
+  "@settingsKeepAliveWanting": {
+    "description": "The settings row of §14.5 while switches want the user.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsNotifyFootnote": "This first version notifies only for Claude Code sessions: Codex's state is only available through the desktop for now.",
+  "settingsAppearance": "Appearance",
+  "settingsThemeDark": "Dark",
+  "settingsThemeLight": "Light",
+  "settingsThemeSystem": "System",
+  "settingsMaterialGlass": "Liquid glass",
+  "settingsMaterialSolid": "Opaque",
+  "settingsFullCards": "Show cards in full",
+  "settingsFullCardsNote": "When off, subagent, workflow and delegation cards fold to a line or two; tap to unfold",
+  "settingsShowImages": "Show images the agent read",
+  "settingsShowImagesNote": "Screenshots the agent read go under its steps",
+  "settingsAboutApp": "Phroura",
+  "settingsAboutHelper": "Helper on the server",
+  "settingsAboutHelperValue": "{version} · protocol {protocol}",
+  "@settingsAboutHelperValue": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      },
+      "protocol": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsAboutHelperUnknown": "Not connected yet",
+  "settingsKeysTitle": "Key and fingerprint",
+  "@settingsKeysTitle": {
+    "description": "Title of the sub-page of §14.4."
+  },
+  "settingsKeysHow": "Add this line to {file} on the server. The leading {restrict} turns off forwarding and terminals: the phone only needs exec.",
+  "@settingsKeysHow": {
+    "placeholders": {
+      "file": {
+        "type": "String"
+      },
+      "restrict": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsKeysCopy": "Copy this line",
+  "settingsKeysStays": "The private key is kept encrypted in the Android Keystore: it never leaves this phone and can't be exported.",
+  "settingsLostTitle": "If the phone is lost",
+  "settingsLostBody": "Delete the line ending in {comment} from {file} on the server and this key stops working. Until then it can do everything the desktop can.",
+  "@settingsLostBody": {
+    "placeholders": {
+      "file": {
+        "type": "String"
+      },
+      "comment": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsNewKey": "Make a new key…",
+  "settingsNewKeyNote": "The old key stops working at once: add the new line to the server to connect again.",
+  "settingsNewKeyTitle": "Make a new key?",
+  "settingsNewKeyBody": "This phone's key stops working at once and {server} no longer accepts it. You can connect again once the new line is on the server.",
+  "@settingsNewKeyBody": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsNewKeyConfirm": "Make new key",
+  "settingsHostKeyTrustedAt": "Checked and trusted {month}/{day} {time}",
+  "@settingsHostKeyTrustedAt": {
+    "placeholders": {
+      "month": {
+        "type": "String"
+      },
+      "day": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsHostKeyLater": "If the server's fingerprint changes, the phone refuses to connect and shows you the remembered one and the new one side by side.",
+  "settingsHostKeyNoneNote": "No fingerprint trusted yet. You'll check it on the next connection.",
+  "settingsForget": "Forget this fingerprint…",
+  "settingsForgetNote": "You'll check it again on the next connection. Only needed after the server was reinstalled or got a new host key.",
+  "settingsForgetTitle": "Forget {server}'s fingerprint?",
+  "@settingsForgetTitle": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsForgetBody": "Next time the phone reads the fingerprint again, and connects only after you check it.",
+  "settingsForgetConfirm": "Forget",
+  "settingsKeepWhy": "To get \"waiting for you\" while the phone is locked, the app has to stay connected. The system freezes apps in the background; only you can let it run.",
+  "@settingsKeepWhy": {
+    "description": "Opens the sub-page of §14.5."
+  },
+  "settingsKeepDay": "Last 24 hours",
+  "settingsKeepScreenOff": "Longest screen off {duration}",
+  "@settingsKeepScreenOff": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsKeepTimeline": "Connection timeline: {count, plural, =1{1 drop} other{{count} drops}}",
+  "@settingsKeepTimeline": {
+    "description": "Screen-reader label of the 24-hour timeline.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsKeepYesterdayAt": "yesterday {time}",
+  "@settingsKeepYesterdayAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsKeepNow": "now",
+  "settingsKeepNoDrops": "Never dropped.",
+  "settingsKeepDrops": "{count, plural, =1{Dropped once} other{Dropped {count} times}}, longest {longest}, and came back by itself each time.",
+  "@settingsKeepDrops": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "longest": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsKeepDropsManual": "{count, plural, =1{Dropped once} other{Dropped {count} times}}, longest {longest}; some came back only when you pressed connect.",
+  "@settingsKeepDropsManual": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "longest": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsKeepSwitches": "System switches",
+  "settingsSwitchNotifications": "Notifications",
+  "settingsSwitchNotificationsNote": "Off, nothing reaches you",
+  "settingsSwitchBattery": "Battery optimization",
+  "settingsSwitchBatteryNote": "Optimized apps are stopped when the screen is off",
+  "settingsSwitchBackground": "Background running and auto-start",
+  "settingsSwitchBackgroundUnknown": "On ColorOS it is under App battery management, and the system doesn't tell apps whether it is on",
+  "settingsSwitchBackgroundNote": "When off, the system freezes the app in the background",
+  "settingsSwitchLockScreen": "Notifications on the lock screen",
+  "settingsSwitchLockScreenNote": "With content hidden, the lock screen says only \"A session is waiting for you\"",
+  "settingsStateAllowed": "Allowed",
+  "settingsStateNotAllowed": "Not allowed",
+  "settingsStateUnrestricted": "Unrestricted",
+  "settingsStateOptimized": "Optimized",
+  "settingsStateShowAll": "Show content",
+  "settingsStateHideContent": "Hide content",
+  "settingsStateHidden": "Hidden",
+  "settingsStateAsk": "Check this",
+  "settingsStateConfirmed": "You confirmed",
+  "settingsOpenSystem": "Open system settings",
+  "settingsAlreadyOn": "It's on",
+  "@settingsAlreadyOn": {
+    "description": "The user says a switch the system does not report is on (§14.5)."
+  },
+  "settingsTakeBack": "Take back",
+  "settingsProxyTitle": "Through a proxy app",
+  "settingsProxyBody": "A VPN-style proxy app needs background running and auto-start too. When it is frozen, this connection drops with it.",
+  "settingsPersistent": "Persistent notification",
+  "settingsPersistentPreview": "How the persistent notification looks",
+  "settingsPersistentConnected": "Connected",
+  "settingsPersistentStopped": "Disconnected",
+  "settingsPersistentWorking": "{server} · {count, plural, =1{1 session} other{{count} sessions}} working",
+  "@settingsPersistentWorking": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsPersistentIdle": "{server} · no session working",
+  "@settingsPersistentIdle": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsPersistentNote": "Android requires an app that stays connected to show a notification. It makes no sound and doesn't vibrate; to hide it, fold its channel in the system, and \"waiting for you\" still rings.",
+  "settingsPersistentChannel": "Channel settings",
+  "settingsKeepRecheck": "Checked again each time you come back to this page.",
+  "settingsTheme": "Theme",
+  "settingsMaterial": "Material",
+  "settingsMaterialPreview": "Preview",
+  "settingsMaterialPreviewAsk": "Run the tests before committing",
+  "@settingsMaterialPreviewAsk": {
+    "description": "Sample text of the material preview (§14.6)."
+  },
+  "settingsMaterialPreviewReply": "All 312 tests pass. Three files changed; the commit message is written and waits for a look.",
+  "settingsMaterialPreviewMore": "Added a benchmark under {path}: 22 MB peak for 41,000 rows.",
+  "@settingsMaterialPreviewMore": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsMaterialPreviewInput": "Message Claude Code",
+  "settingsMaterialNote": "Glass is only for what floats over the content: navigation, top buttons, the input. With the system's \"Reduce transparency\" on, it is always opaque.",
+  "settingsTextAndMotion": "Text and motion",
+  "settingsTextSize": "Text size",
+  "settingsTextSizeNote": "Follows the system; larger text makes buttons taller and wraps, never cuts",
+  "settingsMotion": "Animation",
+  "settingsMotionNote": "Follows the system's \"Remove animations\"; with it on, spinners become still marks",
+  "settingsSystemSettings": "System settings"
 }

@@ -91,6 +91,9 @@ const (
 	Palette
 	MousePointerClick
 	SearchX
+	CheckCheck
+	Smartphone
+	Layers
 	Brain
 	FilePen
 	FilePlus
@@ -199,6 +202,9 @@ var iconNames = [...]string{
 	"palette",
 	"mouse-pointer-click",
 	"search-x",
+	"check-check",
+	"smartphone",
+	"layers",
 	"brain",
 	"file-pen",
 	"file-plus",
@@ -301,6 +307,9 @@ var svgSHA256 = [...]string{
 	"cfe6639c58a583ecfc3284550875425e0230cfcad000837f14c2ab80aa7f82a0",
 	"05fd952e7e56ce3b994b2350250817af9d544b5ce0cd45fb9b5ff3f73d34f1c6",
 	"a1ceaf624b8deba5a8a1d0442344b0819b5d5002714e8bbc0d1844180b6f34cd",
+	"b9eaf1923027e766177bc51ec23349d95dab765b0fa6080ad6121e1404446b96",
+	"c769572704f92eac36dca4f5b21f77c10041c9983d8502b0f2dce519d97fa880",
+	"02f3b07e65796b85602e4277b1921468d9cfc319d6e0b19f91a54bb056fd904b",
 	"70eaecfaa273e39b3e4b5976037e43b8686aa2ca9c986adda05d05d41664a310",
 	"a8ed077b8a64cdef0ec0030cc1b4a9d957e13b7517b764b9c7d6a3ce149368a0",
 	"cbb9d6b29b6218088f9de0fe5e1ba71af5b6439754e8585e02eb28ac68f4e2a1",

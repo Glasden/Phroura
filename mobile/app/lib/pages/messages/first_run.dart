@@ -7,6 +7,7 @@ import '../../state/connection.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
 import '../../ui/icons.dart';
+import '../../ui/sub_page.dart';
 import '../../ui/widgets.dart';
 import 'connection_cards.dart';
 import 'session_bits.dart';
@@ -31,8 +32,13 @@ abstract final class FirstRunSize {
 /// The first run (DESIGN-mobile §3.5, ADR-0047 §6): no navigation, three
 /// steps. The server; this phone's key; the host fingerprint, checked by the
 /// user before anything connects.
+///
+/// [editing]: the same form pushed from settings to change the server
+/// (§14.3), under a back button and a title. A changed address is checked
+/// again before it connects; unchanged, the form just closes.
 class FirstRunPage extends StatefulWidget {
-  const FirstRunPage({super.key});
+  const FirstRunPage({super.key, this.editing = false});
+  final bool editing;
 
   @override
   State<FirstRunPage> createState() => _FirstRunPageState();
@@ -44,6 +50,10 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
   late final _port = TextEditingController(text: '${_source.value.port}');
   late final _user = TextEditingController(text: _source.value.user);
   bool _copiedOnce = false, _different = false;
+
+  /// The server when the form opened, to tell a changed one (editing).
+  late final _was = (_source.value.host, _source.value.port, _source.value.user);
+  bool _changed(ConnectionView v) => (v.host, v.port, v.user) != _was;
 
   void _submit() {
     final port = int.tryParse(_port.text.trim());
@@ -69,39 +79,43 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
     final l = L10n.of(context);
     final pad = MediaQuery.paddingOf(context);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final editing = widget.editing;
     final barBottom = pad.bottom + FirstRunSize.barBottom + keyboard;
     return ValueListenableBuilder(
       valueListenable: _source,
       builder: (context, v, _) {
         final trusted = v.hostKeyTrusted;
+        final changed = editing && _changed(v);
         return Stack(
           children: [
             ListView(
               padding: EdgeInsets.fromLTRB(
                 Space.card,
-                pad.top + FirstRunSize.top,
+                pad.top + (editing ? SubPageTop.contentTop : FirstRunSize.top),
                 Space.card,
                 barBottom + FirstRunSize.button + 2 * FirstRunSize.barPadding + Floating.gap,
               ),
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Semantics(
-                        header: true,
-                        child: Text(l.messagesFirstRunTitle, style: t.largeTitle.copyWith(fontSize: 30, height: 1.2)),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        l.messagesFirstRunIntro,
-                        style: t.body.copyWith(fontSize: 14, height: 1.5, color: t.color.textMuted),
-                      ),
-                    ],
+                if (!editing) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Semantics(
+                          header: true,
+                          child: Text(l.messagesFirstRunTitle, style: t.largeTitle.copyWith(fontSize: 30, height: 1.2)),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          l.messagesFirstRunIntro,
+                          style: t.body.copyWith(fontSize: 14, height: 1.5, color: t.color.textMuted),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: Floating.gap),
+                  const SizedBox(height: Floating.gap),
+                ],
                 _Step(
                   n: 1,
                   name: l.messagesFirstRunServer,
@@ -136,7 +150,7 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
                 _Step(
                   n: 2,
                   name: l.messagesFirstRunKey,
-                  done: _copiedOnce,
+                  done: _copiedOnce || editing,
                   note: l.messagesFirstRunKeyStays,
                   children: [
                     WellBlock(
@@ -183,7 +197,11 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
                   n: 3,
                   name: l.messagesFirstRunFingerprint,
                   done: trusted,
-                  action: trusted ? _TextAction(label: l.messagesFirstRunUndo, onTap: _source.forgetHostKey) : null,
+                  // Editing, the trust kept from before is taken back in
+                  // settings, after a second confirmation (§14.4).
+                  action: trusted && (!editing || changed)
+                      ? _TextAction(label: l.messagesFirstRunUndo, onTap: _source.forgetHostKey)
+                      : null,
                   children: _fingerprint(context, v),
                 ),
               ],
@@ -199,12 +217,17 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
                   width: double.infinity,
                   child: trusted
                       ? PillButton(
-                          label: l.messagesConnect,
+                          label: editing && !changed ? l.settingsEditDone : l.messagesConnect,
                           kind: PillKind.filled,
                           height: FirstRunSize.button,
                           fontSize: 16,
                           weight: FontWeight.w600,
-                          onTap: _source.connect,
+                          onTap: !editing
+                              ? _source.connect
+                              : () {
+                                  if (changed) _source.connect();
+                                  Navigator.of(context).maybePop();
+                                },
                         )
                       : PillButton(
                           label: l.messagesFirstRunConnectLocked,
@@ -215,6 +238,7 @@ class _FirstRunPageState extends State<FirstRunPage> with CopyFeedback {
                 ),
               ),
             ),
+            if (editing) Positioned(top: 0, left: 0, right: 0, child: SubPageTop(title: l.settingsEditServerTitle)),
           ],
         );
       },
