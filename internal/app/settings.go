@@ -90,7 +90,7 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 		{v.Preview.AutoChanges, &s.AutoChanges}, {v.Preview.Wrap, &s.PreviewWrap},
 		{v.Preview.AutoZoomImage, &s.AutoZoomImage}, {v.Preview.BrowserControl, &s.BrowserControl},
 		{v.Preview.BrowseTree, &s.BrowseTree}, {v.Preview.DiffTree, &s.DiffTree},
-		{v.Chat.ChangeSummary, &s.ChatChanges}, {v.Chat.ReadImages, &s.ChatImages},
+		{v.Chat.ChangeSummary, &s.ChatChanges}, {v.Chat.ReadImages, &s.ChatImages}, {v.Chat.OpenInChat, &s.ChatOpen},
 		{v.General.StatusUsage, &s.StatusUsage},
 	} {
 		if b.saved.Present {
@@ -287,6 +287,7 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 		v.Chat.ContextRing = override(settingsChatRings[s.ChatRing], settingsChatRings[view.ChatRingModel])
 	}
 	v.Chat.ChangeSummary, v.Chat.ReadImages = override(s.ChatChanges, true), override(s.ChatImages, true)
+	v.Chat.OpenInChat = override(s.ChatOpen, false)
 	for _, a := range s.Agents {
 		info := view.AgentInfoOf(a.Kind)
 		saved := localsettings.Agent{Command: override(a.LaunchCommand(), info.Command)}

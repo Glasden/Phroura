@@ -1443,6 +1443,9 @@ type Settings struct {
 	// ChatChanges shows a card of a turn's changes as it ends, ChatImages the
 	// images the agent read under their segments (ADR-0039).
 	ChatChanges, ChatImages bool
+	// ChatOpen shows a session the user opens in its Chat, where its agent has
+	// one (ADR-0054).
+	ChatOpen bool
 	// UIFonts and MonoFonts are the fonts the pickers offer.
 	UIFonts, MonoFonts []widget.FontChoice
 	// Quick is the ordered project-row shortcut area (§9.13), at most MaxQuick entries.

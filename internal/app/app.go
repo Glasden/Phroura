@@ -285,8 +285,11 @@ type App struct {
 	savedChats           map[string]localstate.ChatRef
 	// chats are the sessions' Chats by name, and chatIDs by subscription (ADR-0023);
 	// chatSerial numbers the subscriptions.
-	chats      map[string]*chatState
-	chatIDs    map[string]*chatState
+	chats   map[string]*chatState
+	chatIDs map[string]*chatState
+	// chatWant is when the user opened each session that waits for its record to
+	// show its Chat (ADR-0054).
+	chatWant   map[string]time.Time
 	chatSerial uint64
 	savedShown string
 	savedPanes *panes.Layout
@@ -809,7 +812,13 @@ func (a *App) do(action view.Action) {
 	case view.DoInstallUpdate:
 		a.installUpdate()
 	case view.DoOpenSession:
+		// A tab that comes now, or comes again, opens as the setting says; one the user
+		// has open keeps the view they left it in.
+		fresh := a.terminals[action.Session] == nil || a.m.Ended[action.Session] || a.m.NoSlot[action.Session]
 		a.openSession(action.Session)
+		if fresh && validSession(action.Session) {
+			a.chatOpenDefault(action.Session)
+		}
 		// The user asked to see it, as a notification clicked does too (ADR-0017).
 		a.m.ForUser(action.Session)
 	case view.DoAddProject, view.DoRemoveProject, view.DoPlaceProject, view.DoRenameProject, view.DoCollapseProject:

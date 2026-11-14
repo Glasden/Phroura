@@ -204,6 +204,7 @@ func (a *App) chatNote(name, kind, file string, same bool, model string) {
 		// A record that wasn't there may be now, and this says so.
 		a.chatForget(cs)
 	}
+	a.chatOpenWanted(name, cs)
 }
 
 // chatAgentGone takes the end of the agent in a session: its Chat stays on screen for
@@ -271,6 +272,7 @@ func (a *App) chatStopRetry(cs *chatState) {
 
 // chatDrop forgets a session's Chat altogether. UI thread.
 func (a *App) chatDrop(name string) {
+	delete(a.chatWant, name)
 	cs := a.chats[name]
 	if cs == nil {
 		return
@@ -290,6 +292,7 @@ func (a *App) chatDrop(name string) {
 // chatClosed takes a tab being closed: what it held goes, and opening it again shows
 // the terminal as any tab does. The session goes on, and its Chat stays on offer.
 func (a *App) chatClosed(name string) {
+	delete(a.chatWant, name)
 	cs := a.chats[name]
 	if cs == nil {
 		return
@@ -306,6 +309,7 @@ func (a *App) chatClosed(name string) {
 // session's reused between snapshots, whose Chat is not this one's.
 func (a *App) chatRename(old, name string) {
 	a.chatDrop(name)
+	delete(a.chatWant, old)
 	cs := a.chats[old]
 	if cs == nil {
 		return
@@ -322,6 +326,8 @@ func (a *App) chatRename(old, name string) {
 
 // chatShow takes the user's choice between a session's Chat and its terminal.
 func (a *App) chatShow(name string, on bool) {
+	// The user's choice, or the one the setting made for them: nothing waits any more.
+	delete(a.chatWant, name)
 	cs := a.chats[name]
 	if cs == nil {
 		return

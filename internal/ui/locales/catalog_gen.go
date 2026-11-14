@@ -21220,6 +21220,52 @@ func (msgs Messages) ChatZoomLoading() string {
 	return Catalog.Format(msgs.locale, "chatZoomLoading", nil)
 }
 
+// SettingsChatOpenTitle says "Opening a session"
+// in the language the app shows.
+//
+// Settings, Chat: the title of the section with the switch for the view a
+// session opens in (ADR-0054).
+func SettingsChatOpenTitle() string { return In(i18n.Locale()).SettingsChatOpenTitle() }
+
+// SettingsChatOpenTitle says "Opening a session"
+// in the language of msgs.
+//
+// Settings, Chat: the title of the section with the switch for the view a
+// session opens in (ADR-0054).
+func (msgs Messages) SettingsChatOpenTitle() string {
+	return Catalog.Format(msgs.locale, "settingsChatOpenTitle", nil)
+}
+
+// SettingsChatOpen says "Open sessions in Chat"
+// in the language the app shows.
+//
+// Settings, Chat: switch to show a session's Chat instead of its terminal
+// when the user opens it.
+func SettingsChatOpen() string { return In(i18n.Locale()).SettingsChatOpen() }
+
+// SettingsChatOpen says "Open sessions in Chat"
+// in the language of msgs.
+//
+// Settings, Chat: switch to show a session's Chat instead of its terminal
+// when the user opens it.
+func (msgs Messages) SettingsChatOpen() string {
+	return Catalog.Format(msgs.locale, "settingsChatOpen", nil)
+}
+
+// SettingsChatOpenNote says "A session opened from the sidebar or made new shows its Chat when its agent has one. A new session switches once its …"
+// in the language the app shows.
+//
+// Settings, Chat: note under the switch to open sessions in Chat.
+func SettingsChatOpenNote() string { return In(i18n.Locale()).SettingsChatOpenNote() }
+
+// SettingsChatOpenNote says "A session opened from the sidebar or made new shows its Chat when its agent has one. A new session switches once its …"
+// in the language of msgs.
+//
+// Settings, Chat: note under the switch to open sessions in Chat.
+func (msgs Messages) SettingsChatOpenNote() string {
+	return Catalog.Format(msgs.locale, "settingsChatOpenNote", nil)
+}
+
 // SettingsChatCards says "In the conversation"
 // in the language the app shows.
 //

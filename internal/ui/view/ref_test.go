@@ -658,7 +658,7 @@ var screens = []screen{
 			return m
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsChat(), tx.SettingsContextRing(), tx.SettingsContextRingWhole(),
+			return []string{tx.SettingsChat(), tx.SettingsChatOpenTitle(), tx.SettingsChatOpen(), tx.SettingsContextRing(), tx.SettingsContextRingWhole(),
 				tx.SettingsContextRingCompactNote(), tx.SettingsContextRingPlugin(), tx.SettingsChatCards(),
 				tx.SettingsChatChanges(), tx.SettingsChatImages()}
 		}},

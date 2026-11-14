@@ -411,6 +411,7 @@ func (a *App) makeSession(act view.Action, input string, userProject bool) {
 				}
 				a.placeSession(project, dir, name, act.Agent)
 				a.openSession(name)
+				a.chatOpenDefault(name)
 				// The user made it to see it: cards of the stack it joined give way.
 				a.m.ForUser(name)
 			}

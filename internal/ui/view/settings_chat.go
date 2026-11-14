@@ -38,6 +38,15 @@ func chatSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 		text(c, tx.SettingsAutoSave(), t.Type.Small, t.Color.TextMuted)
 	})
 	ui.Column(c).MaxWidth(880).Gap(theme.Space(5)).Children(func() {
+		// Which of the two a session the user opens shows (ADR-0054).
+		ui.Column(c).Gap(theme.Space(3)).Children(func() {
+			sectionTitle(c, t, tx.SettingsChatOpenTitle(), "", nil)
+			settingsList(c, t, func() {
+				settingsItem(c, t, true, tx.SettingsChatOpen(), tx.SettingsChatOpenNote(), func() {
+					widget.Switch(c, &s.ChatOpen, "").Label(tx.SettingsChatOpen())
+				})
+			})
+		})
 		ui.Column(c).Gap(theme.Space(2)).Children(func() {
 			text(c, tx.SettingsContextRing(), t.Type.Heading, t.Color.Text)
 			para(c, tx.SettingsContextRingAbout(), t.Type.Small, t.Color.TextMuted)
