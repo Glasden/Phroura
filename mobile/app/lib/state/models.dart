@@ -1,0 +1,20 @@
+/// Shapes the whole app shares. Each area keeps its own in its file under
+/// lib/state/ (sessions.dart, chat.dart, prompt.dart, connection.dart).
+library;
+
+/// Which agent runs in a pane (protocol §6.5 `agent.kind`, proto.Agents).
+enum AgentKind {
+  claude,
+  codex,
+  pi,
+
+  /// An agent the helper knows and this app does not.
+  other;
+
+  static AgentKind of(String kind) => switch (kind) {
+    'claude' => claude,
+    'codex' => codex,
+    'pi' => pi,
+    _ => other,
+  };
+}

@@ -1,0 +1,52 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../pages/chat/chat_page.dart';
+import '../pages/settings/settings_page.dart';
+
+/// Opens a session's conversation: it pushes in from the right and covers the
+/// navigation (DESIGN-mobile §2.1).
+Future<void> openChat(BuildContext context, String sessionId) =>
+    Navigator.of(context).push(_PushRoute(builder: (_) => ChatPage(sessionId: sessionId)));
+
+/// Opens settings from the server capsule (§14.1).
+Future<void> openSettings(BuildContext context) =>
+    Navigator.of(context).push(_PushRoute(builder: (_) => const SettingsPage()));
+
+/// From the right, over the page it leaves, which moves a little left. With
+/// reduced motion it is there at once (§12).
+class _PushRoute<T> extends PageRoute<T> {
+  _PushRoute({required this.builder});
+  final WidgetBuilder builder;
+
+  @override
+  Color? get barrierColor => null;
+  @override
+  String? get barrierLabel => null;
+  @override
+  bool get maintainState => true;
+  @override
+  bool get opaque => true;
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 320);
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 260);
+
+  @override
+  Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) =>
+      builder(context);
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    final curve = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+    return SlideTransition(
+      position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(curve),
+      child: child,
+    );
+  }
+}

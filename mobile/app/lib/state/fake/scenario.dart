@@ -1,0 +1,100 @@
+import '../connection.dart';
+import '../settings.dart';
+import '../store.dart';
+import 'fake_chat.dart';
+import 'fake_connection.dart';
+import 'fake_prompts.dart';
+import 'fake_sessions.dart';
+
+/// The fixed states the tests and the demo show (DESIGN-mobile §3.5, canvas
+/// rows D and E). Each fake decides from it what it holds.
+enum Scenario {
+  /// Canvas D1: one waiting, two running, one error, the rest idle.
+  typical,
+
+  /// No one waiting (E1).
+  quiet,
+
+  /// No sessions on the server (E3).
+  empty,
+
+  /// Before the first snapshot.
+  connecting,
+
+  /// Lost, retrying; the lists keep what they had (E4).
+  reconnecting,
+
+  /// Failures that are not retried (E5).
+  authRejected,
+  hostKeyChanged,
+  helperMissing,
+
+  /// Nothing set up yet (E6).
+  firstRun,
+}
+
+/// The tests' clock: Saturday 14 November 2026, 14:20.
+final fixedNow = DateTime(2026, 11, 14, 14, 20);
+
+PhoneStore fakeStore(Scenario s, {DateTime? now, AppSettings? settings}) {
+  final at = now ?? fixedNow;
+  final sessions = FakeSessions.scenario(s, at);
+  return PhoneStore(
+    connection: FakeConnection(fakeConnection(s, at)),
+    sessions: sessions,
+    chats: FakeChats(at),
+    prompts: FakePrompts(sessions),
+    settings: settings ?? AppSettings(),
+    now: () => at,
+  );
+}
+
+const _key =
+    'restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKeyForTheFixturesOnly00000000000000 phroura-phone-2026-11-14';
+
+ConnectionView fakeConnection(Scenario s, DateTime now) {
+  const server = 'dev-hk', address = 'ubuntu@dev-hk.example:22';
+  final down = now.subtract(const Duration(minutes: 1));
+  return switch (s) {
+    Scenario.firstRun => const ConnectionView(state: LinkState.firstRun, publicKeyLine: _key),
+    Scenario.connecting => const ConnectionView(state: LinkState.connecting, server: server, address: address),
+    Scenario.reconnecting => ConnectionView(
+      state: LinkState.reconnecting,
+      server: server,
+      address: address,
+      attempt: 3,
+      nextRetryAt: now.add(const Duration(seconds: 8)),
+      downSince: down,
+    ),
+    Scenario.authRejected => ConnectionView(
+      state: LinkState.failed,
+      server: server,
+      address: address,
+      downSince: down,
+      problem: LinkProblem.authRejected,
+      publicKeyLine: _key,
+    ),
+    Scenario.hostKeyChanged => ConnectionView(
+      state: LinkState.failed,
+      server: server,
+      address: address,
+      downSince: down,
+      problem: LinkProblem.hostKeyChanged,
+      trustedHostKey: 'SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8',
+      seenHostKey: 'SHA256:4mF0RYbOz7D2Wl9H0kq1Xh3Cqs3x8yVvTuX8fNw2pLk',
+    ),
+    Scenario.helperMissing => ConnectionView(
+      state: LinkState.failed,
+      server: server,
+      address: address,
+      downSince: down,
+      problem: LinkProblem.helperMissing,
+    ),
+    _ => ConnectionView(
+      state: LinkState.online,
+      server: server,
+      address: address,
+      onlineSince: now.subtract(const Duration(hours: 3, minutes: 12)),
+    ),
+  };
+}

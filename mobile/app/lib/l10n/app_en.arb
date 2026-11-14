@@ -1,0 +1,83 @@
+{
+  "@@locale": "en",
+  "activityTitle": "Activity",
+  "@activityTitle": {
+    "description": "Title of the Activity tab page (DESIGN-mobile §7). Track A adds activity* keys after this one."
+  },
+  "agentClaude": "Claude Code",
+  "@agentClaude": {
+    "description": "The agent's name, as people call it."
+  },
+  "agentCodex": "Codex",
+  "@agentCodex": {
+    "description": "The agent's name, as people call it."
+  },
+  "answerLater": "Later",
+  "@answerLater": {
+    "description": "Folds the waiting-for-you panel into a capsule (DESIGN-mobile §6.1). Track C adds answer* keys after this one."
+  },
+  "appName": "Phroura",
+  "@appName": {
+    "description": "The app's name; not translated."
+  },
+  "back": "Back",
+  "@back": {
+    "description": "Screen-reader label of the back button."
+  },
+  "chatToggleChat": "Chat",
+  "@chatToggleChat": {
+    "description": "The conversation side of the chat page's switch (DESIGN-mobile §5.1). Track B adds chat* keys after this one."
+  },
+  "connConnecting": "connecting",
+  "@connConnecting": {
+    "description": "After the server's name in the server capsule while connecting (DESIGN-mobile §10.3)."
+  },
+  "connFailed": "can't connect",
+  "@connFailed": {
+    "description": "After the server's name in the server capsule when a failure is not retried."
+  },
+  "connReconnecting": "reconnecting",
+  "@connReconnecting": {
+    "description": "After the server's name in the server capsule while reconnecting."
+  },
+  "connServerAndSettings": "Server and settings",
+  "@connServerAndSettings": {
+    "description": "Screen-reader label of the server capsule, which opens settings."
+  },
+  "messagesTitle": "Messages",
+  "@messagesTitle": {
+    "description": "Title of the Messages tab page (DESIGN-mobile §3). Track A adds messages* keys after this one."
+  },
+  "navActivity": "Activity",
+  "@navActivity": {
+    "description": "Navigation tab."
+  },
+  "navMessages": "Messages",
+  "@navMessages": {
+    "description": "Navigation tab."
+  },
+  "navProjects": "Projects",
+  "@navProjects": {
+    "description": "Navigation tab."
+  },
+  "navWaiting": "A session is waiting for you",
+  "@navWaiting": {
+    "description": "Screen-reader text of the dot on the Messages tab."
+  },
+  "notBuilt": "Not built yet",
+  "@notBuilt": {
+    "description": "Placeholder of a page still being built; goes away when it is."
+  },
+  "projectsTitle": "Projects",
+  "@projectsTitle": {
+    "description": "Title of the Projects tab page (DESIGN-mobile §8). Track A adds projects* keys after this one."
+  },
+  "searchSessions": "Search sessions",
+  "@searchSessions": {
+    "description": "Screen-reader label of the search button."
+  },
+  "settingsTitle": "Settings",
+  "@settingsTitle": {
+    "description": "Title of the settings page (DESIGN-mobile §14). settings* keys go after this one."
+  }
+}

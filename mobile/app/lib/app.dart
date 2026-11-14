@@ -1,0 +1,62 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'glass/glass.dart';
+import 'l10n/app_localizations.dart';
+import 'shell/shell.dart';
+import 'state/settings.dart';
+import 'state/store.dart';
+import 'theme/tokens.dart';
+
+/// The app: themes, languages, and the store and glass over every page.
+class PhrouraApp extends StatelessWidget {
+  const PhrouraApp({super.key, required this.store, this.program, this.light, this.locale, this.fallback, this.home});
+
+  final PhoneStore store;
+
+  /// shaders/bevel.frag; solid without it.
+  final ui.FragmentProgram? program;
+
+  /// Where the light is, from the phone's tilt.
+  final ValueListenable<List<double>>? light;
+
+  /// The phone's language when null.
+  final Locale? locale;
+
+  /// Font families after the embedded ones (the tests' CJK font).
+  final List<String>? fallback;
+
+  /// The shell when null; tests put a single page here.
+  final Widget? home;
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = store.settings;
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => MaterialApp(
+        title: 'Phroura',
+        debugShowCheckedModeBanner: false,
+        theme: themeData(Tokens.lightTokens.withFallback(fallback)),
+        darkTheme: themeData(Tokens.darkTokens.withFallback(fallback)),
+        themeMode: switch (settings.theme) {
+          ThemeChoice.dark => ThemeMode.dark,
+          ThemeChoice.light => ThemeMode.light,
+          ThemeChoice.system => ThemeMode.system,
+        },
+        locale: locale,
+        // Material's own from material_ui: flutter_localizations' (which the
+        // generated L10n lists) are for the framework's old Material.
+        localizationsDelegates: const [L10n.delegate, ...GlobalMaterialLocalizations.delegates],
+        supportedLocales: L10n.supportedLocales,
+        builder: (context, child) => StoreScope(
+          store: store,
+          child: GlassScope(material: settings.material, program: program, light: light, child: child!),
+        ),
+        home: home ?? const Shell(),
+      ),
+    );
+  }
+}

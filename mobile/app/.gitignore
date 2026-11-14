@@ -1,0 +1,7 @@
+*.iml
+.idea/
+.dart_tool/
+.flutter-plugins-dependencies
+/build/
+/coverage/
+.widget_preview/

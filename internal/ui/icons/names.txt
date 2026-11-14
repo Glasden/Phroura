@@ -112,3 +112,6 @@ plug
 sparkles
 workflow
 circle
+
+# 手机端（mobile/app 由同一份生成）
+message-circle

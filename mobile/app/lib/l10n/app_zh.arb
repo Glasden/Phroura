@@ -1,0 +1,23 @@
+{
+  "@@locale": "zh",
+  "activityTitle": "动态",
+  "agentClaude": "Claude Code",
+  "agentCodex": "Codex",
+  "answerLater": "稍后",
+  "appName": "Phroura",
+  "back": "返回",
+  "chatToggleChat": "对话",
+  "connConnecting": "连接中",
+  "connFailed": "连不上",
+  "connReconnecting": "重连中",
+  "connServerAndSettings": "服务器和设置",
+  "messagesTitle": "消息",
+  "navActivity": "动态",
+  "navMessages": "消息",
+  "navProjects": "项目",
+  "navWaiting": "有会话在等你",
+  "notBuilt": "这一页还没做",
+  "projectsTitle": "项目",
+  "searchSessions": "搜索会话",
+  "settingsTitle": "设置"
+}

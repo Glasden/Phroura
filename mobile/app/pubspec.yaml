@@ -1,0 +1,63 @@
+name: phroura
+description: Phroura on the phone, Chat only, over the phone's own SSH connection (ADR-0047).
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
+  # Flutter 3.50 moved Material out of the framework; do not mix it with the
+  # deprecated package:flutter/material.dart.
+  material_ui: ^1.11.0
+  phroura_core:
+    path: ../core
+  flutter_svg: ^2.2.0
+  markdown: ^7.3.1
+  flutter_foreground_task: ^11.0.3
+  flutter_local_notifications: ^23.0.1
+  flutter_secure_storage: ^11.2.0
+  path_provider: ^2.1.6
+  connectivity_plus: ^7.3.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  generate: true
+  uses-material-design: true
+  shaders:
+    - shaders/bevel.frag
+  assets:
+    - assets/fonts/OFL.txt
+  # Copies of internal/ui/fonts (test/sync_test.dart keeps them equal).
+  fonts:
+    - family: Phroura Sans
+      fonts:
+        - asset: assets/fonts/phroura-sans-regular.ttf
+          weight: 400
+        - asset: assets/fonts/phroura-sans-medium.ttf
+          weight: 500
+        - asset: assets/fonts/phroura-sans-semibold.ttf
+          weight: 600
+    - family: Phroura Mono
+      fonts:
+        - asset: assets/fonts/phroura-mono-regular.ttf
+          weight: 400
+        - asset: assets/fonts/phroura-mono-bold.ttf
+          weight: 700
+
+# The newer Android halves of these two build C through the NDK (package:jni),
+# and the NDK has no linux-arm64 host: the development machine could not
+# compile-check the app. These are the last versions without it; the phone's
+# build on Windows does not need them.
+dependency_overrides:
+  path_provider_android: 2.2.23
+  shared_preferences_android: 2.4.28
