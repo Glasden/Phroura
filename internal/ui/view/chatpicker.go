@@ -22,34 +22,23 @@ import (
 // kind, and nothing the user or the agent wrote goes into a command.
 var (
 	// chatModels are the aliases the picker offers, the agent's default first.
-	chatModels = []string{"default", "opus", "fable", "sonnet", "haiku"}
+	chatModels = proto.ClaudeChatModelAliases()
 	// chatEfforts are the levels of thinking, auto first (protocol §6.13).
-	chatEfforts = []string{"auto", "low", "medium", "high", "xhigh", "max"}
+	chatEfforts = proto.ClaudeChatModelEfforts()
 )
 
 const (
-	chatModelCmd     = "/model"
-	chatEffortCmd    = "/effort"
-	chatUltracodeOn  = "/effort ultracode on"
-	chatUltracodeOff = "/effort ultracode off"
+	chatModelCmd     = proto.ChatModelCommandPrefix
+	chatEffortCmd    = proto.ChatEffortCommandPrefix
+	chatUltracodeOn  = proto.ChatUltracodeOn
+	chatUltracodeOff = proto.ChatUltracodeOff
 	// chatModelMost is the most runes the picker's button shows of a model's name.
 	chatModelMost = 32
 )
 
 // ChatCommandValid says whether text is one of the picker's commands: the app sends no
 // other for it.
-func ChatCommandValid(text string) bool {
-	if text == chatUltracodeOn || text == chatUltracodeOff {
-		return true
-	}
-	if alias, ok := strings.CutPrefix(text, chatModelCmd+" "); ok {
-		return slices.Contains(chatModels, alias)
-	}
-	if level, ok := strings.CutPrefix(text, chatEffortCmd+" "); ok {
-		return slices.Contains(chatEfforts, level)
-	}
-	return false
-}
+func ChatCommandValid(text string) bool { return proto.ChatModelCommandValid(text) }
 
 // chatPickerCommand says whether what the box holds is one of the agent's commands the
 // picker stands for. It opens the picker and goes nowhere: in the terminal it would bring
@@ -230,7 +219,11 @@ func chatPickerPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 	tx := locales.In(c.Locale())
 	am := p.AgentModel
 	can := chatCanSwitch(p)
-	send := func(cmd string) {
+	send := func(selection proto.ChatModelParams) {
+		cmd, ok := proto.ChatModelCommand(p.chatSpec(), selection)
+		if !ok {
+			return
+		}
 		p.pickerOpen = false
 		m.do(Action{Kind: DoChatCommand, Session: name, Name: cmd})
 	}
@@ -261,7 +254,7 @@ func chatPickerPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 				note = tx.ChatModelDefaultNote()
 			}
 			if chatPickerRow(c, t, alias, chatModelLabel(tx, alias), note, can, chatModelIs(am, alias), inset) {
-				send(chatModelCmd + " " + alias)
+				send(proto.ChatModelParams{Model: alias})
 			}
 		}
 		line()
@@ -277,7 +270,7 @@ func chatPickerPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 		ui.Row(c).Margin(0, inset, t.Space(1.5), inset).Children(func() {
 			seg := widget.Segmented(c, sel, labels, widget.Disabled(!can)).Label(tx.ChatEffort())
 			if seg.Changed() && can && *sel >= 0 {
-				send(chatEffortCmd + " " + chatEfforts[*sel])
+				send(proto.ChatModelParams{Effort: chatEfforts[*sel]})
 			}
 		})
 		line()
@@ -285,11 +278,7 @@ func chatPickerPanel(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name
 		ui.Column(c).Margin(t.Space(1.5), inset, t.Space(1.5), inset).Gap(t.Space(.5)).Children(func() {
 			sw := widget.Switch(c, &on, tx.ChatUltracode(), widget.Disabled(!can))
 			if sw.Changed() && can {
-				if on {
-					send(chatUltracodeOn)
-				} else {
-					send(chatUltracodeOff)
-				}
+				send(proto.ChatModelParams{Ultracode: &on})
 			}
 			para(c, tx.ChatUltracodeNote(), t.Type.Small, t.Color.TextMuted)
 		})

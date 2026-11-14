@@ -130,7 +130,11 @@ func (a *App) chatModelChoose(name, id, effort string) {
 	}) {
 		return
 	}
-	command := "/model " + id + " --reasoning=" + effort
+	spec, _ := proto.LookupAgent(cs.agent)
+	command, ok := proto.ChatModelCommand(spec, proto.ChatModelParams{Model: id, Effort: effort})
+	if !ok {
+		return
+	}
 	a.noteInput(name)
 	a.chatChecked(name, cs, view.ChatSendReady, func(term *terminal.Terminal) {
 		a.chatPaste(cs, term, []chatInput{{text: command}}, func() {

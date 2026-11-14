@@ -974,6 +974,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `chat.ready` | Chat 发送和中断前确认窗格的前台是这个 agent、不在模式里、agent 自己记的状态允许（§6.15，ADR-0023、0034） | — |
 | `chat.send` / `chat.interrupt` | 在服务器上完成检查、粘贴和回车；在服务器上打断（§6.20，ADR-0050） | — |
 | `chat.keys` | 屏幕还是令牌说的那一屏时，往提示框发白名单里的键（§6.21，ADR-0050） | — |
+| `chat.model` | 在服务器上按固定的表切换 agent 的模型和思考强度（§6.23，ADR-0056） | — |
 | `chat.models` | 读取当前 Codex 配置目录的可选模型和思考等级（§6.16） | — |
 | `chat.image` | 取 Chat 里一条工具结果或用户消息带的图片，分块（§6.17，ADR-0039、0041） | — |
 | `chat.turnChanges` | 列一个回合改过的文件从回合开始前到现在的增删行数（§6.18，ADR-0040） | — |
@@ -2321,6 +2322,45 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 - 服务器没有 tmux 时结果为空，不报错（不变量 7）。新增的方法，不升协议版本。
 
 ---
+
+### 6.23 `chat.model`
+
+在服务器上替客户端切换 agent 的模型和思考强度（ADR-0056）。客户端只说要换成什么，命令由 serve 按 proto 的固定表生成：Claude 是 ADR-0024 的 `/model <别名>`、`/effort <级别>`、`/effort ultracode on`、`/effort ultracode off`，Codex 是 ADR-0030 的 `/model <id> --reasoning=<等级>`。桌面的选择器仍往自己的 PTY 粘贴同一张表里的命令。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// chat.model params：Claude 换模型，一次只换一项
+{"session": "ph-web-1", "agent": "claude", "model": "opus",
+ "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a1b-0c4d-4e5f-9a6b-7c8d9e0f1a2b.jsonl"}
+// Claude 换强度
+{"session": "ph-web-1", "agent": "claude", "effort": "max"}
+// Claude 开 Ultracode
+{"session": "ph-web-1", "agent": "claude", "ultracode": true}
+// Codex：型号和等级一起
+{"session": "ph-web-2", "agent": "codex", "model": "gpt-6.1-sol", "effort": "xhigh"}
+// chat.model result：发出去了，command 是粘贴的命令原文
+{"sent": true, "command": "/effort max"}
+// 没发，窗格里什么都没动
+{"sent": false, "reason": "running"}
+// 停在半路：清草稿之后、按回车之前状态变了，命令留在 agent 的输入框里
+{"sent": false, "reason": "waiting", "pasted": true}
+```
+
+**参数。**
+
+- `session`、`agent`、`transcriptPath`：同 `chat.send`。`agent` 必须有 `proto.Agents` 的 `ChatModel`，否则回 `unsupported`。
+- 没有模型目录的 agent（`ChatModelCatalog` 为假，即 Claude）：`model`、`effort`、`ultracode` 恰好给一个。`model` 是 `default`、`opus`、`fable`、`sonnet`、`haiku` 之一（别名跟着 agent 指向最新的型号，ADR-0024）；`effort` 是 `auto`、`low`、`medium`、`high`、`xhigh`、`max` 之一；`ultracode` 是布尔值。
+- 有模型目录的 agent（`ChatModelCatalog` 为真，即 Codex）：`model` 和 `effort` 都要给，不能给 `ultracode`。`model` 按 §6.16 的 `id` 格式，`effort` 是 §6.13 列出的 Codex 等级之一。serve 不查目录，能不能切由前台的 Codex 判断（ADR-0030）。
+- 不合规则回 `invalid_params`。
+
+**序列。** 同 `chat.send` 的第 1 到第 4 步和第 6 步：拿同一把锁；按 `chat.ready` 检查（不带 `images`），再查 `conversation`、`composer`、`draft`，清草稿的规则也一样。生成的命令不查 `ChatTerminalPrefixes`，不加关补全的空格；它只有一行，不查 `paste`。粘贴命令，重查前台、模式和 agent 自己记的状态后 `send-keys -t =<session>: Enter`，立即返回：斜杠命令不开始回合，Claude 可能一直是 `idle`，也可能弹出确认框改成 `waiting`，所以不等它离开 `idle`。
+
+**结果。**
+
+- `sent`、`reason`、`pasted` 同 `chat.send`，`reason` 不会是 `command`、`images`、`paste`。
+- `command`：`sent` 为 `true` 时给，是粘贴进去的命令原文。客户端拿它判断切换有没有结果：Claude 的记录里出现一条文字和它相同的用户行（ADR-0024 的结束条件：确认、Esc 取消、直接生效都会写这一条）；Codex 等 §6.13 的 `model` 变成目标型号和等级。
+- 切换可能弹确认框（ADR-0024）。这时 agent 自己记的状态是 `waiting`（Claude 的 `waitingFor` 是 `dialog open`，快照的 `waiting` 是 `dialog`），客户端照提示框读和答（§6.14、§6.21）。
+
+**错误。** 同 `chat.send`。日志只记发了还是没发和 `reason`。
 
 ## 7. CLI 规范
 

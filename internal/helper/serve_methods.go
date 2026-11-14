@@ -62,6 +62,11 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		if err = decodeMethod(req, &p); err == nil {
 			result, err = s.chatSend(ctx, p)
 		}
+	case proto.MethodChatModel:
+		var p proto.ChatModelParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.chatModel(ctx, p)
+		}
 	case proto.MethodChatInterrupt:
 		var p proto.ChatInterruptParams
 		if err = decodeMethod(req, &p); err == nil {
