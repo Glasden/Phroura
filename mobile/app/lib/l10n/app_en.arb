@@ -16,6 +16,297 @@
   "@answerLater": {
     "description": "Folds the waiting-for-you panel into a capsule (DESIGN-mobile §6.1). Track C adds answer* keys after this one."
   },
+  "answerAnsweredBubble": "Answered · {question}",
+  "@answerAnsweredBubble": {
+    "description": "Over a question answered, in the conversation (DESIGN-mobile §6.3).",
+    "placeholders": {
+      "question": {
+        "type": "String"
+      }
+    }
+  },
+  "answerBusyBody": "It is sending to this session. Wait until it is done, then tap again.",
+  "@answerBusyBody": {
+    "description": "Second line of the notice when another terminal holds the pane (§6.5, busy)."
+  },
+  "answerBusyTitle": "The desktop is working this session; nothing was pressed",
+  "@answerBusyTitle": {
+    "description": "Notice when another terminal holds the pane (§6.5, busy)."
+  },
+  "answerChangedBody": "When you tapped Answer, the terminal had already moved on to the box below. Read it, then choose.",
+  "@answerChangedBody": {
+    "description": "Second line of the notice when the box changed before the keys went (§6.5, changed)."
+  },
+  "answerChangedTitle": "The box just changed; nothing was pressed",
+  "@answerChangedTitle": {
+    "description": "Notice when the box changed before the keys went (§6.5, changed)."
+  },
+  "answerCheckFirst": "Tick at least one",
+  "@answerCheckFirst": {
+    "description": "The panel's button, disabled, while no choice of a multiple choice is ticked (§6.4)."
+  },
+  "answerChoose": "Answer “{label}”",
+  "@answerChoose": {
+    "description": "The panel's button: quotes the chosen option in full, untranslated (§6.1).",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "answerChooseFirst": "Choose an answer first",
+  "@answerChooseFirst": {
+    "description": "The panel's button, disabled, before a choice (§6.1)."
+  },
+  "answerChooseNth": "Answer with option {n}",
+  "@answerChooseNth": {
+    "description": "The panel's button when the chosen option is longer than 28 characters (§6.1).",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "answerCollapse": "Collapse",
+  "@answerCollapse": {
+    "description": "Folds an expanded block, or the dialog panel (§6.2, §6.6)."
+  },
+  "answerCollapsePlan": "Collapse the plan",
+  "@answerCollapsePlan": {
+    "description": "Folds the plan back to its start (§6.2)."
+  },
+  "answerCollapseRaw": "Hide the terminal's box",
+  "@answerCollapseRaw": {
+    "description": "Goes back from the box as the terminal has it (§6.2)."
+  },
+  "answerDialogEsc": "Press Esc to close it",
+  "@answerDialogEsc": {
+    "description": "The only button for a dialog the user opened in the terminal (§6.6)."
+  },
+  "answerDialogNote": "It was opened in the terminal; the agent is not asking you. While it is open, messages can't be sent.",
+  "@answerDialogNote": {
+    "description": "Explains a dialog the user opened in the terminal (§6.6)."
+  },
+  "answerDialogStatus": "A dialog is open in the terminal",
+  "@answerDialogStatus": {
+    "description": "Status line of the dialog panel (§6.6)."
+  },
+  "answerElsewhere": "This was answered elsewhere",
+  "@answerElsewhere": {
+    "description": "Capsule over the input after the box went away unanswered here (§6.5)."
+  },
+  "answerEnter": "Press Enter",
+  "@answerEnter": {
+    "description": "Answers an unrecognized box with Enter (§6.6)."
+  },
+  "answerEsc": "Press Esc",
+  "@answerEsc": {
+    "description": "Answers an unrecognized box with Esc (§6.6)."
+  },
+  "answerExpandAll": "Show all {n} lines",
+  "@answerExpandAll": {
+    "description": "Expands a long block of the box (§6.2).",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "answerExpandPlan": "Show the whole plan",
+  "@answerExpandPlan": {
+    "description": "Expands the plan (§6.2)."
+  },
+  "answerExpandRaw": "Show the box as the terminal has it",
+  "@answerExpandRaw": {
+    "description": "Shows the whole box, choices and key hints included (§6.2)."
+  },
+  "answerFrameLabel": "What is to be approved",
+  "@answerFrameLabel": {
+    "description": "Screen-reader label of the box's upper part (§6.2)."
+  },
+  "answerInModeBody": "Press q in the terminal to leave it, then tap again.",
+  "@answerInModeBody": {
+    "description": "Second line of the notice when the pane is in copy mode (§6.5)."
+  },
+  "answerInModeTitle": "The terminal is in copy mode; nothing was pressed",
+  "@answerInModeTitle": {
+    "description": "Notice when the pane is in copy mode (§6.5, inMode)."
+  },
+  "answerKeyDown": "Down",
+  "@answerKeyDown": {
+    "description": "Screen-reader label of the down key for an unrecognized box (§6.6)."
+  },
+  "answerKeyUp": "Up",
+  "@answerKeyUp": {
+    "description": "Screen-reader label of the up key for an unrecognized box (§6.6)."
+  },
+  "answerKeysHint": "↑ ↓ Tab go to the terminal at once and the box follows; Enter and Esc answer.",
+  "@answerKeysHint": {
+    "description": "Under the keys of an unrecognized box (§6.6)."
+  },
+  "answerKeysLabel": "Move the cursor",
+  "@answerKeysLabel": {
+    "description": "Screen-reader label of the keys of an unrecognized box (§6.6)."
+  },
+  "answerMultiHint": "Several allowed · each tick goes to the box in the terminal",
+  "@answerMultiHint": {
+    "description": "Under a multiple-choice question (§6.4)."
+  },
+  "answerNext": "Next question",
+  "@answerNext": {
+    "description": "Finishes a multiple-choice page when another question follows (§6.4)."
+  },
+  "answerNextReview": "Next: review the answers",
+  "@answerNextReview": {
+    "description": "Finishes the last multiple-choice page (§6.4)."
+  },
+  "answerNextStep": "Next",
+  "@answerNextStep": {
+    "description": "Finishes a multiple-choice page when the panel can't tell what follows."
+  },
+  "answerNoAgentBody": "Look in the terminal at what runs in this session now.",
+  "@answerNoAgentBody": {
+    "description": "Second line of the notice when the agent is not in front (§6.5)."
+  },
+  "answerNoAgentTitle": "The agent is not in front; nothing was pressed",
+  "@answerNoAgentTitle": {
+    "description": "Notice when the agent is gone or not in front (§6.5, noAgent, background)."
+  },
+  "answerOfflineBody": "Once connected the box is read again; confirm once more then.",
+  "@answerOfflineBody": {
+    "description": "Second line of the notice when the link dropped while answering (§6.5)."
+  },
+  "answerOfflineTitle": "The connection dropped; the answer was not sent",
+  "@answerOfflineTitle": {
+    "description": "Notice when the link dropped while answering (§6.5)."
+  },
+  "answerOther": "Write another answer",
+  "@answerOther": {
+    "description": "Screen-reader label of the field for another answer (§6.3)."
+  },
+  "answerOtherHint": "Or write another answer…",
+  "@answerOtherHint": {
+    "description": "Placeholder of the field for another answer (§6.1)."
+  },
+  "answerOtherPlanHint": "Change the plan? Write what to change…",
+  "@answerOtherPlanHint": {
+    "description": "Placeholder of the field for another answer when leaving plan mode (§6.3)."
+  },
+  "answerOtherReasonBody": "Have a look in the terminal.",
+  "@answerOtherReasonBody": {
+    "description": "Second line of a notice for the other reasons (§6.5)."
+  },
+  "answerOtherReasonTitle": "Not sent; nothing was pressed",
+  "@answerOtherReasonTitle": {
+    "description": "Notice for a reason the panel has no words of its own for (§6.5)."
+  },
+  "answerPanelDialog": "Dialog open in the terminal",
+  "@answerPanelDialog": {
+    "description": "Screen-reader label of the panel (§6.6)."
+  },
+  "answerPanelPermission": "Permission request",
+  "@answerPanelPermission": {
+    "description": "Screen-reader label of the panel (§6.1)."
+  },
+  "answerPanelPlan": "Plan to approve",
+  "@answerPanelPlan": {
+    "description": "Screen-reader label of the panel (§6.2)."
+  },
+  "answerPanelQuestion": "Question",
+  "@answerPanelQuestion": {
+    "description": "Screen-reader label of the panel (§6.1)."
+  },
+  "answerPanelUnknown": "Unrecognized prompt",
+  "@answerPanelUnknown": {
+    "description": "Screen-reader label of the panel (§6.6)."
+  },
+  "answerPlanHeader": "Whole plan · {n} lines",
+  "@answerPlanHeader": {
+    "description": "Over the plan taken from the transcript (§6.2).",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "answerPlanScreenOnly": "Only the start the terminal shows",
+  "@answerPlanScreenOnly": {
+    "description": "Over the plan when the transcript's does not match the screen (§6.2)."
+  },
+  "answerRawLabel": "The box as the terminal has it",
+  "@answerRawLabel": {
+    "description": "Screen-reader label of the whole box (§6.2, §6.6)."
+  },
+  "answerRedrawnTitle": "The box was redrawn; nothing was pressed. Tap again",
+  "@answerRedrawnTitle": {
+    "description": "Notice when the box changed only in looks before the keys went (§6.5)."
+  },
+  "answerReopen": "Open the waiting prompt",
+  "@answerReopen": {
+    "description": "Screen-reader label of the capsule the panel folds into (§6.1)."
+  },
+  "answerSendWords": "Send this",
+  "@answerSendWords": {
+    "description": "The panel's button once another answer is written: closes the box and sends it as a message (§6.3)."
+  },
+  "answerSending": "Answering…",
+  "@answerSending": {
+    "description": "The panel's button while the answer goes (§6.3)."
+  },
+  "answerSendingWords": "Sending…",
+  "@answerSendingWords": {
+    "description": "The panel's button while another answer goes (§6.3)."
+  },
+  "answerStatusPermission": "Waiting for your approval",
+  "@answerStatusPermission": {
+    "description": "Status of the panel for a permission or a plan (§6.1)."
+  },
+  "answerStatusQuestion": "Waiting for your answer",
+  "@answerStatusQuestion": {
+    "description": "Status of the panel for a question (§6.1)."
+  },
+  "answerSyncing": "Syncing with the terminal…",
+  "@answerSyncing": {
+    "description": "The panel's button while a tick goes to the terminal (§6.4)."
+  },
+  "answerTabsLabel": "Questions",
+  "@answerTabsLabel": {
+    "description": "Screen-reader label of the row of questions (§6.4)."
+  },
+  "answerUnknownNote": "The phone can't read this box's choices; below is the box as the terminal has it.",
+  "@answerUnknownNote": {
+    "description": "Over an unrecognized box (§6.6)."
+  },
+  "answerUnknownStateTitle": "Can't read the agent's state; nothing was pressed",
+  "@answerUnknownStateTitle": {
+    "description": "Notice when the helper could not read the agent's state (§6.5, unknown)."
+  },
+  "answerWaitedHours": "{n} h",
+  "@answerWaitedHours": {
+    "description": "How long the prompt has waited, in hours (§6.1).",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "answerWaitedJustNow": "just now",
+  "@answerWaitedJustNow": {
+    "description": "How long the prompt has waited, under a minute (§6.1)."
+  },
+  "answerWaitedMinutes": "{n} min",
+  "@answerWaitedMinutes": {
+    "description": "How long the prompt has waited, in minutes (§6.1).",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "answerWaitingLink": "Waiting to reconnect…",
+  "@answerWaitingLink": {
+    "description": "The panel's button while the link is down (§6.5)."
+  },
   "appName": "Phroura",
   "@appName": {
     "description": "The app's name; not translated."
