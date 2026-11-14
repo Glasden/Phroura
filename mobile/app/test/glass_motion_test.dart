@@ -37,6 +37,21 @@ void main() {
     expect(debugGlassOutOfPlace(), isEmpty);
   });
 
+  testWidgets('the strip changing shape, growing and shrinking draws its glass where it is', skip: skip, (
+    tester,
+  ) async {
+    await pumpApp(tester, storeFor(Scenario.typical, ThemeChoice.dark, GlassMaterial.glass));
+    for (final tab in ['项目', '消息', '动态', '项目']) {
+      await tester.tap(find.text(tab).last);
+      await tester.pump();
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 32));
+        expect(debugGlassOutOfPlace(), isEmpty, reason: 'to $tab, ${(i + 1) * 32} ms');
+      }
+      await settle(tester);
+    }
+  });
+
   testWidgets('glass moved without being told is in place a frame later', skip: skip, (tester) async {
     final shift = ValueNotifier(0.0);
     addTearDown(shift.dispose);

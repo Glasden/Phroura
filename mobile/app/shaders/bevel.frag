@@ -46,8 +46,9 @@ uniform float u_ly;       // screen, a unit vector; (0, 0, 1) is overhead
 uniform float u_lz;
 uniform vec4 u_rect[MAX_PANES];   // left, top, right, bottom, physical px
 uniform vec4 u_shape[MAX_PANES];  // corner radius, rim width, reach of the bend (px), zoom
-uniform vec4 u_light[MAX_PANES];  // the light's color (white, or kiln red on a pane that waits for you), strength
+uniform vec4 u_light[MAX_PANES];  // kiln red, the color the rim leans toward as it warms; the light's strength
 uniform vec4 u_tint[MAX_PANES];   // the body's color and how dense it is
+uniform vec4 u_warm[MAX_PANES];   // x: how far the light has turned kiln red, 0 white to 1 (it waits for you); y, z, w unused
 uniform sampler2D u_input;
 
 out vec4 frag_color;
@@ -74,6 +75,7 @@ void main() {
   vec4 shape = vec4(0.0);
   vec4 light = vec4(0.0);
   vec4 tint = vec4(0.0);
+  vec4 warmth = vec4(0.0);
   for (int i = 0; i < MAX_PANES; i++) {
     if (float(i) >= u_count) break;
     vec4 ri = u_rect[i];
@@ -85,6 +87,7 @@ void main() {
       shape = u_shape[i];
       light = u_light[i];
       tint = u_tint[i];
+      warmth = u_warm[i];
     }
   }
   // Outside every pane: the clip never shows it.
@@ -150,16 +153,16 @@ void main() {
   float thin = pow(clamp(1.0 - x / (0.42 * w), 0.0, 1.0), 1.5);
   float wide = s;
   float glow = inside * k * lobe * (thin + 0.12 * wide * wide);
-  // White light adds; kiln red (what waits for you, any light that is not
-  // white) leans the rim toward its color, or on light glass, which is near
-  // white already, adding it would show nothing.
+  // White light adds; kiln red (what waits for you) leans the rim toward its
+  // color, or on light glass, which is near white already, adding it would
+  // show nothing. A pane that turns warm or back goes from one to the other.
   // It goes all round, a little wider, so that it reads on every side; on
   // light glass a little more (u_spec is the light theme's larger one).
-  float warm = step(0.02, 1.0 - min(light.r, min(light.g, light.b)));
+  float warm = clamp(warmth.x, 0.0, 1.0);
   float warmLobe = mix(0.9, 0.75 + 0.5 * near * near, tilt);
   float warmGlow = inside * k * warmLobe * (thin + 0.3 * wide * wide);
   float lean = clamp((WARM + 0.6 * u_spec) * warmGlow, 0.0, 1.0);
-  c = mix(c + u_spec * glow * light.rgb, mix(c, light.rgb, lean), warm);
+  c = mix(c + vec3(u_spec * glow), mix(c, light.rgb, lean), warm);
 
   if (u_debug > 0.5) {
     if (d <= 0.0 && d > -3.0) c = vec3(1.0, 0.0, 0.0);

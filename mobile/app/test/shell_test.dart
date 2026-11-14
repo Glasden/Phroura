@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:phroura/glass/glass.dart';
 import 'package:phroura/pages/chat/chat_page.dart';
 import 'package:phroura/shell/strip.dart';
@@ -91,6 +92,81 @@ void main() {
       await settle(tester);
       expect(tester.widget<ChatPage>(find.byType(ChatPage)).sessionId, r'$1');
       expect((store.sessions as FakeSessions).seen, [r'$1']);
+    });
+
+    testWidgets('one pane that changes shape between working and peeking out, never faded (§12)', (tester) async {
+      await pumpApp(tester, storeFor(Scenario.typical, ThemeChoice.dark, GlassMaterial.solid));
+      final glass = find.descendant(of: find.byType(ActivityStrip), matching: find.byType(Glass));
+      final faded = find.descendant(
+        of: find.byType(ActivityStrip),
+        matching: find.ancestor(
+          of: glass,
+          matching: find.byWidgetPredicate((w) => w is FadeTransition || w is Opacity),
+        ),
+      );
+      double height() => tester.getSize(glass).height;
+      double warmth() => tester.widget<Glass>(glass).warmth!;
+      expect(height(), StripSize.working);
+      expect(warmth(), 0);
+
+      await tester.tap(find.text('项目').last);
+      await tester.pump();
+      var last = (height(), warmth());
+      var between = false;
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 32));
+        expect(glass, findsOneWidget);
+        expect(faded, findsNothing);
+        final now = (height(), warmth());
+        expect(now.$1, greaterThanOrEqualTo(last.$1));
+        expect(now.$2, greaterThanOrEqualTo(last.$2));
+        between |= now.$1 > StripSize.working && now.$1 < StripSize.peek && now.$2 > 0 && now.$2 < 1;
+        last = now;
+      }
+      expect(between, isTrue, reason: 'it changes shape and color over frames, not at once');
+      await settle(tester);
+      expect(height(), StripSize.peek);
+      expect(warmth(), 1);
+
+      // On Activity it shrinks away into the bottom middle and is gone.
+      final rest = tester.getRect(glass);
+      await tester.tap(find.text('动态').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final shrinking = tester.getRect(glass);
+      expect(shrinking.width, lessThan(rest.width));
+      expect(shrinking.bottom, closeTo(rest.bottom, .01));
+      expect(shrinking.center.dx, closeTo(rest.center.dx, .01));
+      expect(faded, findsNothing);
+      await settle(tester);
+      expect(glass, findsNothing);
+
+      // Back on Messages it grows out again, lit as it will be from the start.
+      await tester.tap(find.text('消息').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(glass, findsOneWidget);
+      expect(tester.getRect(glass).width, lessThan(rest.width));
+      expect(warmth(), 0);
+      await settle(tester);
+      expect(tester.getRect(glass).width, rest.width);
+      expect(find.text('2 个在工作'), findsOneWidget);
+    });
+
+    testWidgets('switching tabs faster than the strip changes leaves it right', (tester) async {
+      await pumpApp(tester, storeFor(Scenario.typical, ThemeChoice.dark, GlassMaterial.solid));
+      final glass = find.descendant(of: find.byType(ActivityStrip), matching: find.byType(Glass));
+      for (final tab in ['动态', '项目', '消息', '项目', '动态', '消息', '项目']) {
+        await tester.tap(find.text(tab).last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(glass.evaluate().length, lessThanOrEqualTo(1));
+      }
+      await settle(tester);
+      expect(tester.getSize(glass).height, StripSize.peek);
+      expect(find.text('给 /orders 加分页 · 分页用哪种方式？'), findsOneWidget);
+      expect(find.text('2 个在工作'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('1 个在等你')), findsOneWidget);
     });
 
     testWidgets('the navigation marks Messages while someone waits, never with a number', (tester) async {

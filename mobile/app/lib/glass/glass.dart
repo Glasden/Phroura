@@ -68,7 +68,9 @@ class Glass extends StatelessWidget {
     this.padding = EdgeInsets.zero,
     this.strong = false,
     this.warm = false,
+    this.warmth,
     this.lift,
+    this.moving,
   });
 
   final Widget child;
@@ -81,8 +83,18 @@ class Glass extends StatelessWidget {
   /// Lit in kiln red: it waits for you (§10.2).
   final bool warm;
 
+  /// How far its light has turned kiln red, 0 to 1, for a pane that turns
+  /// warm or back while it shows (the activity strip peeking out); [warm]
+  /// when null.
+  final double? warmth;
+
   /// How far a pressed pane has risen, 0 to 1 ([Pressable]): its light grows.
   final ValueListenable<double>? lift;
+
+  /// What else moves or scales it without repainting it, so that its group
+  /// redraws in the same frame: a transform above it that animates (the
+  /// activity strip growing out of nothing).
+  final Listenable? moving;
 
   @override
   Widget build(BuildContext context) {
@@ -91,12 +103,13 @@ class Glass extends StatelessWidget {
     final scope = GlassScope.of(context);
     final rr = BorderRadius.circular(radius);
     final content = Padding(padding: padding, child: child);
+    final w = (warmth ?? (warm ? 1.0 : 0.0)).clamp(0.0, 1.0);
     if (!scope.shader) {
       return DecoratedBox(
         decoration: BoxDecoration(
           color: t.color.overlay,
           borderRadius: rr,
-          border: Border.all(color: warm ? s.warmStroke(t.color) : t.color.border),
+          border: Border.all(color: Color.lerp(t.color.border, s.warmStroke(t.color), w)!),
           boxShadow: [s.shadow],
         ),
         child: content,
@@ -104,7 +117,6 @@ class Glass extends StatelessWidget {
     }
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final slab = strong ? s.slabStrong : s.slab;
-    final light = warm ? [s.warm.r, s.warm.g, s.warm.b] : const [1.0, 1.0, 1.0];
     return CustomPaint(
       painter: _OuterShadow(radius, [s.shadow]),
       child: ClipRRect(
@@ -115,12 +127,13 @@ class Glass extends StatelessWidget {
           dpr: dpr,
           globals: [GlassStyle.saturation, s.spec, 0],
           light: scope.light,
-          repaint: Listenable.merge([_moves(context), lift, scope.light]),
+          repaint: Listenable.merge([_moves(context), lift, moving, scope.light]),
           backdropKey: BackdropGroup.of(context)?.backdropKey,
           pane: (scale) => [
             radius * dpr * scale, GlassStyle.rim * dpr * scale, GlassStyle.reach * dpr * scale, 1, //
-            ...light, 1 + .8 * (lift?.value ?? 0).clamp(0.0, 1.2),
+            s.warm.r, s.warm.g, s.warm.b, 1 + .8 * (lift?.value ?? 0).clamp(0.0, 1.2),
             slab.r, slab.g, slab.b, slab.a,
+            w, 0, 0, 0,
           ],
           child: content,
         ),
@@ -178,6 +191,10 @@ class GlassLens extends StatelessWidget {
               1,
               1,
               .5 + .7 * k,
+              0,
+              0,
+              0,
+              0,
               0,
               0,
               0,
@@ -316,8 +333,8 @@ class _BevelBackdrop extends SingleChildRenderObjectWidget {
   /// u_lx, u_ly, u_lz; [restLight] without it.
   final ValueListenable<List<double>>? light;
 
-  /// This pane's u_shape, u_light and u_tint, physical px, given how much it
-  /// is scaled on the screen (a pressed button grows).
+  /// This pane's u_shape, u_light, u_tint and u_warm, physical px, given how
+  /// much it is scaled on the screen (a pressed button grows).
   final List<double> Function(double scale) pane;
   final Listenable? repaint;
   final BackdropKey? backdropKey;
@@ -334,7 +351,7 @@ typedef _Made = (List<double>?, ui.ImageFilter?);
 /// The filter for [panes], or [reuse]'s when nothing changed: the same filter
 /// object every frame lets the engine see that it did not change.
 (List<double>, ui.ImageFilter) _make(_BevelBackdrop c, List<_RenderBevelBackdrop> panes, {_Made reuse = (null, null)}) {
-  final rects = <double>[], shapes = <double>[], lights = <double>[], tints = <double>[];
+  final rects = <double>[], shapes = <double>[], lights = <double>[], tints = <double>[], warms = <double>[];
   for (final p in panes) {
     final f = p.paneFloats();
     p._drawn = Rect.fromLTRB(f[0], f[1], f[2], f[3]);
@@ -342,8 +359,9 @@ typedef _Made = (List<double>?, ui.ImageFilter?);
     shapes.addAll(f.sublist(4, 8));
     lights.addAll(f.sublist(8, 12));
     tints.addAll(f.sublist(12, 16));
+    warms.addAll(f.sublist(16, 20));
   }
-  for (final a in [rects, shapes, lights, tints]) {
+  for (final a in [rects, shapes, lights, tints, warms]) {
     a.addAll(List.filled(_maxPanes * 4 - a.length, 0.0));
   }
   final floats = [
@@ -354,6 +372,7 @@ typedef _Made = (List<double>?, ui.ImageFilter?);
     ...shapes,
     ...lights,
     ...tints,
+    ...warms,
   ];
   final key = [...floats, c.sigma];
   if (reuse.$2 != null && listEquals(reuse.$1, key)) return (key, reuse.$2!);
@@ -538,13 +557,23 @@ class _RenderBevelBackdrop extends RenderProxyBox {
     super.detach();
   }
 
+  /// A pane that grows or shrinks (the activity strip changing shape) changes
+  /// the group's one filter like one that moves: the whole group repaints in
+  /// the same frame.
+  @override
+  void performLayout() {
+    final before = hasSize ? size : null;
+    super.performLayout();
+    if (before != null && before != size) _wake();
+  }
+
   @override
   bool get alwaysNeedsCompositing => true;
 
   @override
   BackdropFilterLayer? get layer => super.layer as BackdropFilterLayer?;
 
-  /// Where the pane is on the screen and its u_shape, u_light, u_tint. Asked
+  /// Where the pane is on the screen and its u_shape, u_light, u_tint, u_warm. Asked
   /// by the first pane of a group to paint, so after layout, for all of them.
   List<double> paneFloats() {
     final r = MatrixUtils.transformRect(getTransformTo(null), Offset.zero & size);
