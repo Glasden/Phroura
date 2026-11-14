@@ -625,7 +625,7 @@ func (g Git) Compare(ctx context.Context, base, end proto.FactsSnapshot, cwd str
 	if err := r.discoverFilters(); err != nil {
 		return nil, fmt.Errorf("git configuration: %w", err)
 	}
-	result := &proto.DelegationGit{Head: proto.DelegationHead{Start: base.Head, End: end.Head}, Changed: []proto.DelegationChange{}, OutsideWrites: []string{}, DirtyAtStart: []string{}, Partial: base.Partial || end.Partial, Late: end.Late}
+	result := &proto.DelegationGit{Head: proto.DelegationHead{Start: base.Head, End: end.Head}, Changed: []proto.DelegationChange{}, OutsideWrites: []string{}, SharedWith: []string{}, OthersWrites: []string{}, DirtyAtStart: []string{}, Partial: base.Partial || end.Partial, Late: end.Late}
 	for p := range base.Dirty {
 		result.DirtyAtStart = append(result.DirtyAtStart, p)
 	}
@@ -902,4 +902,44 @@ func MatchWrites(patterns []string, rel string) bool {
 		}
 	}
 	return false
+}
+
+// WritesScope is another overlapping delegation's allowed paths, relative to CWD.
+type WritesScope struct {
+	Name   string
+	CWD    string
+	Writes []string
+}
+
+// AttributeWrites separates paths covered by other delegations from true scope
+// violations. All change paths are relative to root, even with differing CWDs.
+func AttributeWrites(git *proto.DelegationGit, root, cwd string, writes []string, others []WritesScope) {
+	git.SharedWith, git.OthersWrites, git.OutsideWrites = []string{}, []string{}, []string{}
+	names := map[string]bool{}
+	for _, other := range others {
+		names[other.Name] = true
+	}
+	for name := range names {
+		git.SharedWith = append(git.SharedWith, name)
+	}
+	sort.Strings(git.SharedWith)
+	git.Shared = git.Shared || len(others) > 0
+	for _, change := range git.Changed {
+		p := change.Path
+		if rel, inside := relativeToCWD(root, cwd, p); inside && MatchWrites(writes, rel) {
+			continue
+		}
+		covered := false
+		for _, other := range others {
+			if rel, inside := relativeToCWD(root, other.CWD, p); inside && MatchWrites(other.Writes, rel) {
+				covered = true
+				break
+			}
+		}
+		if covered {
+			git.OthersWrites = append(git.OthersWrites, p)
+		} else {
+			git.OutsideWrites = append(git.OutsideWrites, p)
+		}
+	}
 }

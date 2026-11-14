@@ -226,7 +226,7 @@ func TestDelegateFixTokenSentinelEveryCommand(t *testing.T) {
 				if code != 0 || !strings.Contains(out, "[redacted]") {
 					t.Fatalf("redaction missing for %s (code %d)", command, code)
 				}
-				if (command == "show" || command == "join") && !strings.Contains(out, "Full report [redacted]") {
+				if (command == "show" || command == "join" || !asJSON) && !strings.Contains(out, "Full report [redacted]") {
 					t.Fatal("full report not redacted")
 				}
 				if asJSON {

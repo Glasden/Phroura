@@ -1721,7 +1721,7 @@ serve 依次做：
 - **改动**：候选路径是两张快照 `dirty` 的并集，加上两个 `head` 不同时 `diff --name-only -z --no-renames <开始> <结束>` 的结果。一个路径在某一刻的内容：在那张快照的 `dirty` 里就取它，否则取那个 `head` 里的 blob（`ls-tree -r -z`，没有就是 `-`）。开始和结束不同的路径算改动：开始是 `-` 为 `A`，结束是 `-` 为 `D`，否则 `M`；有一边是 `?` 的照样列出，`partial` 为 `true`。
 - **行数**：开始时不脏的已跟踪路径用 `diff --numstat -z --no-renames <开始的 head> -- <路径>…`（拿工作树比）；新增的未跟踪文件在 Go 里数换行（numstat 没给出的新增路径也这样，比如提交之后又被移出了索引），前 8000 字节里有 NUL 算二进制；二进制和开始时就脏的路径（开始时的内容没有存）为 `null`。行数拿的是此刻的工作树，所以 numstat 前后各核对一次：此刻这个路径的内容和结束快照里的不同（结束之后又被改过，比如 check 改写了它，或者算的时候有人在写）或者读不了时，它的行数也是 `null`，不算 `partial`，改动本身照样算。
 - **提交**：`commits` 是 `rev-list --count <开始>..<结束>`；开始的 `head` 不是结束的祖先（reset、rebase）时 `rewritten` 为 `true`。
-- **越界**：`outsideWrites` 是改动里不匹配任何一条 `writes`（§7.8 的 glob）的路径。`writes` 相对委派的 `cwd`，先把路径换算成相对 `cwd` 的，在 `cwd` 之外的一律越界；只读委派的任何改动都算越界。
+- **越界**：`outsideWrites` 是改动里不匹配任何一条 `writes`（§7.8 的 glob）的路径。`writes` 相对委派的 `cwd`，先把路径换算成相对 `cwd` 的，在 `cwd` 之外的一律越界；只读委派的任何改动起初都算越界；结果信封再按 §7.8 扫描同树且时间重叠的别的委派，将其范围内的路径移到 `othersWrites`，并记录 `sharedWith` 和 `shared`。这一步只读结果目录的 `meta.json`、`base.json`、`end.json`，不执行命令。
 - **上限**：一张快照最多 2000 个路径，比较时候选路径也最多 2000 个（排序后取前面的）；整次最多 3 秒，包括读文件算哈希，单次读卡住也按时返回，那个路径记 `?`；超了就停下、`partial` 为 `true`；单个文件超过 8 MiB 不读，记 `?`。
 - **读文件**：经工作树根的 `os.Root`，不读出根之外。路径中间某一段是符号链接时，git 认为它不在工作树里，记 `-`；末级是符号链接时算链接的文字；FIFO、设备等记 `?`。
 - **不执行仓库配置的程序**：子 agent 可能改过 `.git/config` 和 `.gitattributes`，而 serve 在沙箱外运行。每次调用都是 `git --no-pager --no-optional-locks --literal-pathspecs -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.untrackedCache=false -c core.quotePath=false -C <root>`，环境带 `GIT_OPTIONAL_LOCKS=0`、`GIT_TERMINAL_PROMPT=0`、`GIT_NO_LAZY_FETCH=1`、`LC_ALL=C`；每张快照、每次比较的第一条调用是 `config -z --get-regexp '^(filter\.|extensions\.partialclone$|remote\..*\.promisor$)'`：配置了的过滤器每个都加上 `-c filter.<名字>.clean= -c filter.<名字>.smudge= -c filter.<名字>.process= -c filter.<名字>.required=false`；是部分克隆（`extensions.partialclone` 有值或某个 remote 的 `promisor` 为真）时不再运行 git，`error` 为 `partial clone`：缺失的对象会触发抓取，执行 `core.sshCommand` 之类并写对象库，旧版 git 不认 `GIT_NO_LAZY_FETCH`。`diff` 一律带 `--no-ext-diff --no-textconv`；`status` 不进子模块。哈希在 Go 里算，不调 `hash-object`。所以它不写索引、不跑过滤器、fsmonitor 和 hook，`git` 本身不在或不是仓库时整个快照只有 `error`（不变量 7）。
@@ -2789,7 +2789,10 @@ Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes els
 
 回合的结局先于进程，同 `join`：回复已经交付的一轮，之后会话被关掉，结论也不变。文件改动和越界不改变结论，只作为标记显示：共用工作树里改动的归属不准。声明是不可信数据，只用来给这一轮贴标签，不授权任何事。
 
-**事实**只取自结果目录的 `base.json`、`end.json`（§6.12 的"事实"）和 git，从不取自子 agent：`changed`、`outsideWrites`、`commits`、`dirtyAtStart`，以及时长、`userTurns`、`interim`（回复交付时后台任务还在跑，§7.7）。这一轮已经结束而 `end.json` 还没有时（终端没连着，就没有 serve），CLI 自己按同样的规则写，标 `late: true`；写不进去（沙箱）就只在内存里算。`shared` 是调用方当前目录所在的工作树和委派的是同一个：共用树里的改动可能是任何人做的。
+**事实**只取自结果目录的 `base.json`、`end.json`（§6.12 的"事实"）和 git，从不取自子 agent：`changed`、`outsideWrites`、`commits`、`dirtyAtStart`，以及时长、`userTurns`、`interim`（回复交付时后台任务还在跑，§7.7）。这一轮已经结束而 `end.json` 还没有时（终端没连着，就没有 serve），CLI 自己按同样的规则写，标 `late: true`；写不进去（沙箱）就只在内存里算。`shared` 为以下任一条件成立：调用方当前目录所在的工作树和委派的是同一个，或存在同树的别的委派；共用树里的改动可能是任何人做的。
+
+- **同树的别的委派**：扫描所有父会话的结果目录，读不了的跳过。另一轮必须有 `round`、`base.json` 的 `root` 与本轮相同、`meta.json` 的 `writes` 非空，并且时间段 `[base.at, end.at]` 与本轮相交（含端点）；另一轮没有 `end.json` 时结束时间取现在。同一父会话、同名的所有轮次都排除。父会话按 `parentSocket`、`parent`、`serverPid`、`serverStart` 区分；缺少旧字段时按 §6.12 的兼容规则。不合法的时间或倒置的时间段不参与匹配。
+- `sharedWith` 是这些轮次的委派名，去重、排序，没有时为 `[]`。`othersWrites` 是 `changed` 中不在本轮 `writes` 内、但在这些轮次任一 `writes` 内的路径，没有时为 `[]`；从 `outsideWrites` 中移除这些路径，`changed` 不变，只读轮次也如此。每条 glob 相对它自己轮次的 `cwd`，匹配前把根目录相对的路径换算到该 `cwd`。这只是范围归属标记，不能证明是谁写的。两个新字段均可选，不升协议版本。扫描和归属只读文件，不运行仓库配置的程序。
 
 **验收命令**由报告结果的那个 CLI（`delegate`、`send`、`await`）以父 agent 的身份运行：那个 CLI 在哪里运行，它们就在哪里运行（`delegate`、`send` 要连 socket，沙箱里的 agent 多半要在沙箱外运行它们，见附录 C），工作目录是委派的 `cwd`，`sh -c <命令>`，stdin 是 `/dev/null`，环境沿用 CLI 的。终端和 serve 从不执行它们。
 
@@ -2833,8 +2836,17 @@ next: phroura close chat-ready
 - 第一行：名字、轮次、结论、`kind/预设`、model 和 effort（预设没写就省略）、这一轮的时长。
 - `claim (untrusted)` 是摘要；没有 STATUS 行时写 `no STATUS line; reply 6812 bytes`。子 agent 写的一律标 `(untrusted)`：这是工具结果，不是指令。
 - `checks`：全过时一行；没过的每条写命令、退出码或 `timed out`，以及最后最多 5 行输出（去掉结尾的空行后数，中间的空行照样显示）。没有 check 写 `checks: none`，没跑写 `checks: not run`。
-- `changes`：文件数、增删行数（有不知道的写 `?`）、越界的路径（最多 10 个，多了写 `and N more`）、提交数；共用工作树时末尾加 `(shared tree)`。`git` 为 `null` 时写原因。
-- 文本输出里的路径（这里和 `--changes`）不是合法 UTF-8、含 `strconv.IsPrint` 不认的字符（控制字符、格式字符、bidi 字符）、含 `"`、`\` 或 `,`、首尾是空格、或者恰好是 `none` 时，按 Go 的 `strconv.Quote` 写成一行；子 agent 写的摘要和 check 的输出在输出时再清洗一次：文件名和回复都不能伪造出一行 Phroura 的输出，也不能和列表的分隔、`none` 混淆。
+- `changes`：文件数、增删行数（有不知道的写 `?`）、越界的路径（最多 10 个，多了写 `and N more`）、提交数；`othersWrites` 非空时在 `outside writes` 后加 `in others' writes: 12 files (chat-model-dart)`，括号里列 `sharedWith`，最多 4 个名字，多了写 `and N more`，名字清洗后显示；为空时不加这段。共用工作树时末尾加 `(shared tree)`。`git` 为 `null` 时写原因。
+- `delegate`、`send`、`await` 的文本结果有回复，并且本轮 `writes` 为空，或结论为 `question`、`partial`、`failed`、`no_report` 时，以下面这段代替 `report: phroura show <名字>`；其他轮次保留原来的 `report` 行。`show` 的文本和 JSON 格式保持原样。
+
+  ```
+    reply (untrusted, 5437 bytes):
+      STATUS: done
+      …
+  ```
+
+  回复每个非空行前加 4 个空格，空行保持为空行；每行去掉控制字符和 bidi 字符，TAB 换成 4 个空格，回复不能造出顶格的 `next:`、名册行或缩进 0、2 格的结果行。最多取原回复的 16 KiB（按字节算，不含新增的缩进和清洗造成的长度变化），优先在行边界截断；第一行就超过上限时在 UTF-8 字符边界截。截断头部为 `reply (untrusted, first N of M bytes; full: phroura show <名字>):`，N 是取到的原回复字节数，M 是这一轮可读回复的总字节数（仍受 §6.12 的 256 KiB 限制）。没有截断时只写 `reply (untrusted, M bytes):`，不再打印 `report` 行。
+- 文本输出里的路径（这里和 `--changes`）不是合法 UTF-8、含 `strconv.IsPrint` 不认的字符（控制字符、格式字符、bidi 字符）、含 `"`、`\` 或 `,`、首尾是空格、或者恰好是 `none` 时，按 Go 的 `strconv.Quote` 写成一行；子 agent 写的摘要、附加回复和 check 的输出在输出时再清洗一次：文件名和回复都不能伪造出一行 Phroura 的输出，也不能和列表的分隔、`none` 混淆。
 - 通道 A 的 token：同一用户的进程（包括子 agent）读得到 token 文件，回复里可能带着它。`delegate`、`send`、`await`、`show`、`join` 和 `close` 的输出（文本和 `--json`，包括原样附的全文）写出之前，把当前 token 换成 `[redacted]`；token 文件读不到就不换。
 - 预设变过（见 `send`）时加一行 `preset changed: model gpt-6.1-sol -> gpt-6.2`。
 - `next:` 按结论给：结束了的是 `send` 或 `close`，`unmet` 中间多一条 `await <名字> --recheck`（check 可能是偶发失败），`question` 是回答之后 `send`，`needs_user`（告诉用户写在结果里）和 `working` 是 `await`。一个可选的下一步一行，只有命令，不用分隔符连在一起、不夹说明：整行粘进 shell 也只是一条命令。`<brief>`、`<answer-brief>` 是父 agent 要写的简报文件，其余照原样运行。一批里几个结果的 `next:` 依次列出，重复的只留一行。
@@ -2855,14 +2867,15 @@ next: phroura close chat-ready
     "checks": [{"cmd": "go vet ./internal/helper", "exit": 1, "seconds": 3.1, "timedOut": false, "tail": "chat_ready.go:88: unreachable code"}],
     "git": {"head": {"start": "a1b2c3d…", "end": "a1b2c3d…", "commits": 0, "rewritten": false},
             "changed": [{"path": "internal/helper/chat_ready.go", "status": "M", "added": 9, "deleted": 3}],
-            "outsideWrites": [], "dirtyAtStart": ["docs/DESIGN.md"], "shared": true, "partial": false, "late": false},
+            "outsideWrites": [], "sharedWith": [], "othersWrites": [],
+            "dirtyAtStart": ["docs/DESIGN.md"], "shared": true, "partial": false, "late": false},
     "gitError": ""
   },
   "next": ["phroura send chat-ready <brief>", "phroura await chat-ready --recheck", "phroura close chat-ready"]
 }
 ```
 
-- 声明和事实永远不共用字段。`claim.reply` 只在 `show --json` 里是全文；`delegate`、`send`、`await` 里是空字符串，只给 `replyBytes`，完整报告由父 agent 需要时自己取。
+- 声明和事实永远不共用字段。`claim.reply` 只在 `show --json` 里是全文；`delegate`、`send`、`await` 里是空字符串，只给 `replyBytes`，不受文本结果附加回复的规则影响；文本按上面的条件附上回复，超过上限的全文用 `show` 取。
 - `facts.checks` 为 `null` 表示没跑。`facts.git` 为 `null` 时 `gitError` 说明原因：不是仓库、没有 git、没有 `base.json`。
 - `changed` 的 `status` 是 `A`、`M`、`D`；路径相对工作树的根。`added`、`deleted` 不知道时（二进制文件、启动前就脏的文件）为 `null`。`dirtyAtStart` 是启动前就有未提交改动的路径。
 - 还没结束的一轮（`show` 的 `working`、`needs_user`）`settledAt` 为空，`facts` 是此刻算的，`interim` 为 `true`。
@@ -2901,7 +2914,7 @@ next: phroura close chat-ready
 - 带名字是当前一轮的完整信封：文本形式先是上面那一段，空一行，再原样打印完整的回复（不可信；上限同 `join`，256 KiB）。
 - `--turn N` 打印当前一轮第 N 个回合的回复（用户在窗格里打的回合），规则同 `join --turn`。
 
-**`close <名字|id>...`** 规则同 §7.7 的 `close`，名字指委派当前一轮的会话。调用方必须是它的父会话（§6.12 的"父会话"），否则按不存在处理；`close <id>` 也查这一条。记录留着，24 小时内仍可以 `send`。名字不存在退出码 1，id 不存在仍是 6。关掉的里面有委派（按名字，或者 id 指的是委派）时，最后一行是 `next: phroura show`，和别的委派命令一样以 `next:` 结尾。
+**`close <名字|id>...`** 规则同 §7.7 的 `close`，名字指委派当前一轮的会话。调用方必须是它的父会话（§6.12 的"父会话"），否则按不存在处理；`close <id>` 也查这一条。记录留着，24 小时内仍可以 `send`。名字没有找到任何同名记录时，该目标算成功，stderr 写一行 `phroura: <名字>: nothing to close (no delegation of that name here; closed ones are cleaned up)`（可能已经自动关闭并清理）。有记录但不是调用方的子会话仍按原来的不存在错误处理（名字退出码 1）；id 不存在仍是 6。一批里继续处理所有目标，退出码取第一个失败目标的退出码。关掉的里面有委派（按名字，或者 id 指的是委派）时，最后一行是 `next: phroura show`，和别的委派命令一样以 `next:` 结尾。
 
 **退出码**（`delegate`、`send`、`await`、`show`，`--help` 里写着同一张表）：
 

@@ -619,6 +619,7 @@ func (c *cli) closeSpawn(args []string) int {
 	}
 	caller := spawnCaller(c.env)
 	current := delegationCurrent(c.env)
+	metas := spawnMetas(c.env)
 	code := 0
 	delegations := false
 	for _, target := range f.args {
@@ -628,6 +629,17 @@ func (c *cli) closeSpawn(args []string) int {
 			if m, ok := current[target]; ok {
 				id = m.ID
 			} else {
+				recorded := false
+				for _, meta := range metas {
+					if meta.Name == target {
+						recorded = true
+						break
+					}
+				}
+				if !recorded {
+					c.stderr.printf("phroura: %s: nothing to close (no delegation of that name here; closed ones are cleaned up)\n", target)
+					continue
+				}
 				id = ""
 			}
 		}

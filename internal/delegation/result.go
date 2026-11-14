@@ -265,7 +265,18 @@ func FormatResult(env proto.DelegationEnvelope) string {
 		if g.Head.Commits > 0 {
 			commits = strconv.Itoa(g.Head.Commits)
 		}
-		fmt.Fprintf(&b, "  changes: %d files +%s -%s; outside writes: %s; commits: %s", len(g.Changed), a, d, outside, commits)
+		fmt.Fprintf(&b, "  changes: %d files +%s -%s; outside writes: %s", len(g.Changed), a, d, outside)
+		if len(g.OthersWrites) > 0 {
+			names := make([]string, min(4, len(g.SharedWith)))
+			for i := range names {
+				names[i] = textsafe.Line(g.SharedWith[i], 32)
+			}
+			if len(g.SharedWith) > 4 {
+				names = append(names, fmt.Sprintf("and %d more", len(g.SharedWith)-4))
+			}
+			fmt.Fprintf(&b, "; in others' writes: %d files (%s)", len(g.OthersWrites), strings.Join(names, ", "))
+		}
+		fmt.Fprintf(&b, "; commits: %s", commits)
 		if g.Shared {
 			b.WriteString(" (shared tree)")
 		}
@@ -285,7 +296,27 @@ func FormatResult(env proto.DelegationEnvelope) string {
 		}
 		b.WriteString("  preset changed: " + strings.Join(fields, ", ") + "\n")
 	}
-	fmt.Fprintf(&b, "  report: phroura show %s\n", textsafe.Line(env.Name, 32))
+	if c.Reply == "" {
+		fmt.Fprintf(&b, "  report: phroura show %s\n", textsafe.Line(env.Name, 32))
+	} else {
+		reply := inlineReply(c.Reply)
+		if len(reply) < len(c.Reply) {
+			fmt.Fprintf(&b, "  reply (untrusted, first %d of %d bytes; full: phroura show %s):\n", len(reply), len(c.Reply), textsafe.Line(env.Name, 32))
+		} else {
+			fmt.Fprintf(&b, "  reply (untrusted, %d bytes):\n", len(reply))
+		}
+		lines := strings.Split(reply, "\n")
+		if strings.HasSuffix(reply, "\n") {
+			lines = lines[:len(lines)-1]
+		}
+		for _, line := range lines {
+			line = sanitizeOutputLine(line, 0)
+			if line != "" {
+				b.WriteString("    " + line)
+			}
+			b.WriteByte('\n')
+		}
+	}
 	return b.String()
 }
 
@@ -304,4 +335,32 @@ func displayPath(p string) string {
 		}
 	}
 	return strconv.Quote(p)
+}
+
+// InlineReply reports when a text result carries the reply itself. The helper
+// selects it after computing the final verdict; JSON and show never use it.
+func InlineReply(writes []string, verdict string) bool {
+	if len(writes) == 0 {
+		return true
+	}
+	switch verdict {
+	case proto.VerdictQuestion, proto.VerdictPartial, proto.VerdictFailed, proto.VerdictNoReport:
+		return true
+	}
+	return false
+}
+
+func inlineReply(reply string) string {
+	if len(reply) <= proto.MaxDelegationInlineReplyBytes {
+		return reply
+	}
+	end := proto.MaxDelegationInlineReplyBytes
+	if line := strings.LastIndexByte(reply[:end], '\n'); line >= 0 {
+		end = line + 1
+	} else {
+		for end > 0 && !utf8.RuneStart(reply[end]) {
+			end--
+		}
+	}
+	return reply[:end]
 }

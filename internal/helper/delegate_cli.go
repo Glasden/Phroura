@@ -22,14 +22,14 @@ const (
 	usageShow     = "usage: phroura show [<name>] [--turn N] [--json]"
 	delegateHelp  = `
 
-Start 1 to 8 briefs together; --name requires a single brief.
-Brief: preset, optional name/writes/check/cwd headers, then --- and its body.
-Flags override headers; omit writes for read-only work. --check may repeat
-and replaces all brief checks. --cwd sets the delegation directory.
---wait waits for approval (default 600 seconds). --timeout limits result
-waiting (omitted: unlimited, 0: one look). --no-check skips acceptance checks.
-Checks run as you in cwd and may execute repository code. --json prints facts
-and untrusted claims as JSON. Full replies: phroura show <name>.
+Start 1 to 8 briefs; --name requires one. Brief: preset (required),
+name/writes/check/cwd, then --- and body. Flags override headers.
+Omit writes for read-only work; repeated --check replaces all brief checks.
+--wait waits for approval (default 600 seconds); --cwd sets the directory.
+--timeout limits result waiting (omitted: unlimited, 0: one look).
+--no-check skips checks, which run as you in cwd and may execute repo code.
+--json prints facts and untrusted claims. Text includes up to 16 KiB of reply
+if read-only or question/partial/failed/no_report; full: phroura show <name>.
 Follow next for polling; for background waiting, launch this command in the
 background and end your turn. If killed, recover with phroura await <name>.
 `

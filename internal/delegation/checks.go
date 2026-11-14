@@ -175,7 +175,14 @@ func (t *tailBuffer) String() string {
 	}
 	return strings.Join(lines, "\n")
 }
-func sanitizeTail(s string) string {
+func sanitizeTail(s string) string { return sanitizeOutputLine(s, 400) }
+
+// sanitizeOutputLine preserves spacing while stripping terminal controls and bidi.
+// A nonpositive limit leaves the already bounded reply line uncut.
+func sanitizeOutputLine(s string, limit int) string {
+	if limit <= 0 {
+		limit = int(^uint(0) >> 1)
+	}
 	var b strings.Builder
 	for len(s) > 0 {
 		r, n := utf8.DecodeRuneInString(s)
@@ -183,17 +190,17 @@ func sanitizeTail(s string) string {
 		if r == utf8.RuneError && n == 1 {
 			continue
 		}
-		if r < 32 && r != '\t' && r != '\n' || r >= 0x7f && r <= 0x9f || r == 0x061c || r == 0x200e || r == 0x200f || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 {
+		if r < 32 && r != '\t' && r != '\n' || r >= 0x7f && r <= 0x9f || r == 0x061c || r == 0x200e || r == 0x200f || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 || r == 0x2028 || r == 0x2029 {
 			continue
 		}
 		if r == '\t' {
-			b.WriteString(strings.Repeat(" ", min(4, 400-b.Len())))
-			if b.Len() == 400 {
+			b.WriteString(strings.Repeat(" ", min(4, limit-b.Len())))
+			if b.Len() == limit {
 				break
 			}
 			continue
 		}
-		if b.Len()+utf8.RuneLen(r) > 400 {
+		if b.Len()+utf8.RuneLen(r) > limit {
 			break
 		}
 		fmt.Fprint(&b, string(r))

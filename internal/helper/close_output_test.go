@@ -60,10 +60,11 @@ func TestCloseSaysWhatItClosed(t *testing.T) {
 	if code != 0 || out != want || stderr != "" {
 		t.Fatalf("close: %d %q %q, want %q", code, out, stderr, want)
 	}
-	// What was not closed says so on stderr only, as before.
-	code, out, _ = runCLI(t, e, "close", "absent")
-	if code != 1 || out != "" {
-		t.Fatalf("close of a name not there: %d %q", code, out)
+	// A name with no record has nothing left to close: said on stderr only, and
+	// not a failure (§7.8).
+	code, out, stderr = runCLI(t, e, "close", "absent")
+	if code != 0 || out != "" || stderr != "phroura: absent: nothing to close (no delegation of that name here; closed ones are cleaned up)\n" {
+		t.Fatalf("close of a name not there: %d %q %q", code, out, stderr)
 	}
 }
 

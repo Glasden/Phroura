@@ -176,6 +176,7 @@ func (c *cli) delegateEnvelope(obs delegateObservation, runChecks, noCheck, full
 			if callerRoot, err := delegationGit(c.env).Toplevel(context.Background(), c.env.getwd()); err == nil {
 				git.Shared = callerRoot == base.Root
 			}
+			delegation.AttributeWrites(git, base.Root, m.CWD, m.Writes, sharedDelegations(c.env, m, base, end))
 		}
 	}
 	stop := c.env.now()
@@ -314,7 +315,10 @@ func (c *cli) waitDelegations(opts delegateWaitOptions) int {
 					continue
 				}
 				recheck := opts.recheck && opts.explicit && owned[m.Name] && !rechecked[m.ID] && delegation.NeedsChecks(obs.outcome)
-				env, _ := c.delegateEnvelope(obs, !needsUser, opts.noCheck, false, recheck)
+				env, reply := c.delegateEnvelope(obs, !needsUser, opts.noCheck, false, recheck)
+				if !opts.asJSON && delegation.InlineReply(m.Writes, env.Verdict) {
+					env.Claim.Reply = reply
+				}
 				if recheck {
 					rechecked[m.ID] = true
 				}

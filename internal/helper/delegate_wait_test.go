@@ -373,7 +373,7 @@ exit 1
 	}
 	for _, target := range []string{"absent", "sp_ffffffffffffffff"} {
 		code, _, _ := runCLI(t, e, "close", target)
-		want := 1
+		want := 0
 		if proto.ValidSpawnID(target) {
 			want = 6
 		}

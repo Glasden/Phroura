@@ -13,11 +13,12 @@ import (
 
 // Limits of a delegation's writes and checks (§7.8).
 const (
-	MaxDelegationWrites       = 32
-	MaxDelegationWritesBytes  = 256 // one pattern
-	MaxDelegationChecks       = 16
-	MaxDelegationCheckBytes   = 1 << 10
-	MaxDelegationSummaryChars = 600
+	MaxDelegationWrites           = 32
+	MaxDelegationWritesBytes      = 256 // one pattern
+	MaxDelegationChecks           = 16
+	MaxDelegationCheckBytes       = 1 << 10
+	MaxDelegationSummaryChars     = 600
+	MaxDelegationInlineReplyBytes = 16 << 10
 )
 
 // Files of a delegation's round in its result directory (§6.12).
@@ -261,6 +262,8 @@ type DelegationGit struct {
 	Head          DelegationHead     `json:"head"`
 	Changed       []DelegationChange `json:"changed"`
 	OutsideWrites []string           `json:"outsideWrites"`
+	SharedWith    []string           `json:"sharedWith"`
+	OthersWrites  []string           `json:"othersWrites"`
 	DirtyAtStart  []string           `json:"dirtyAtStart"`
 	Shared        bool               `json:"shared"`
 	Partial       bool               `json:"partial"`
