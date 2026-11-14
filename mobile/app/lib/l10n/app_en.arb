@@ -4,6 +4,107 @@
   "@activityTitle": {
     "description": "Title of the Activity tab page (DESIGN-mobile §7). Track A adds activity* keys after this one."
   },
+  "activityAnswer": "Answer",
+  "@activityAnswer": {
+    "description": "Opens the session whose agent waits, on the Activity page and on the strip (§4, §7)."
+  },
+  "activityDurationHours": "{hours} h {minutes} min",
+  "@activityDurationHours": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      },
+      "minutes": {
+        "type": "String"
+      }
+    }
+  },
+  "activityDurationMinutes": "{minutes} min {seconds} s",
+  "@activityDurationMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "String"
+      },
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "activityDurationSeconds": "{seconds} s",
+  "@activityDurationSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "activityEmpty": "Nothing yet",
+  "activityEmptyFilter": "Nothing of this kind",
+  "activityFiles": "{count, plural, =1{1 file} other{{count} files}}",
+  "@activityFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "activityFilterAll": "All",
+  "activityFilterEnded": "Ended",
+  "activityFilterError": "Errors",
+  "activityFilterRunning": "Working",
+  "activityFilterWaiting": "Waiting for you",
+  "activityFilters": "Filter",
+  "@activityFilters": {
+    "description": "Screen-reader label of the filter row."
+  },
+  "activitySearch": "Search activity",
+  "@activitySearch": {
+    "description": "Screen-reader label of the search button on the Activity page."
+  },
+  "activityStartedAt": "started {time}",
+  "@activityStartedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "activityStep": "step {n}",
+  "@activityStep": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "activityStripHint": "Opens Activity",
+  "@activityStripHint": {
+    "description": "Screen-reader hint of the activity strip (§4)."
+  },
+  "activitySubtitle": "All sessions by time, newest first",
+  "activityTurnEnded": "turn ended · took {duration}",
+  "@activityTurnEnded": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "activityWaitingAnswer": "waiting for your answer",
+  "activityWaitingApproval": "waiting for your approval",
+  "activityWorking": "working",
+  "@activityWorking": {
+    "description": "Before the timer of a turn under way."
+  },
+  "activityYou": "You: {text}",
+  "@activityYou": {
+    "description": "What the user said to start a turn.",
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
   "agentClaude": "Claude Code",
   "@agentClaude": {
     "description": "The agent's name, as people call it."
@@ -339,6 +440,344 @@
   "@messagesTitle": {
     "description": "Title of the Messages tab page (DESIGN-mobile §3). Track A adds messages* keys after this one."
   },
+  "messagesAllOptions": "{count} options",
+  "@messagesAllOptions": {
+    "description": "The one chip of a Messages card when no option fits in its row (§3.3).",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesAuthBody": "{server} ({address}) rejected this phone's public key. Add the line below to {file} on the server, then retry.",
+  "@messagesAuthBody": {
+    "description": "Can not connect: the key was not accepted (§3.5). {file} is ~/.ssh/authorized_keys.",
+    "placeholders": {
+      "server": {
+        "type": "String"
+      },
+      "address": {
+        "type": "String"
+      },
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesAuthNoRetry": "Not retried by itself: retrying a failed login over and over gets the phone banned by fail2ban and the like.",
+  "messagesAuthTitle": "The server did not accept this phone's key",
+  "messagesCancel": "Cancel",
+  "messagesCardsLabel": "Sessions waiting for you",
+  "@messagesCardsLabel": {
+    "description": "Screen-reader label of the waiting cards."
+  },
+  "messagesConnect": "Connect",
+  "messagesConnecting": "Connecting to {server}…",
+  "@messagesConnecting": {
+    "description": "The count line before the first snapshot (§3.5).",
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesCopied": "Copied",
+  "messagesCopyKey": "Copy public key",
+  "messagesCountError": "{count, plural, =1{1 error} other{{count} errors}}",
+  "@messagesCountError": {
+    "description": "In the count line under the title (§3.4).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "messagesCountRunning": "{count} working",
+  "@messagesCountRunning": {
+    "description": "In the count line under the title, and in the activity strip (§3.4, §4).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "messagesCountWaiting": "{count} waiting for you",
+  "@messagesCountWaiting": {
+    "description": "In the count line under the title, and on the strip when it peeks out (§3.4, §4).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "messagesDate": "{month}/{day}",
+  "@messagesDate": {
+    "description": "A day before yesterday, in a row.",
+    "placeholders": {
+      "month": {
+        "type": "String"
+      },
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesDialogOpen": "A dialog is open in the terminal",
+  "@messagesDialogOpen": {
+    "description": "The preview of a session whose terminal has a dialog the user opened (§6.6)."
+  },
+  "messagesDisconnect": "Disconnect",
+  "messagesEmptyBody": "Open a tmux session on the desktop or in a terminal and it shows up here by itself. The phone reads and replies; it does not open sessions.",
+  "messagesEmptyTitle": "No sessions are open on the server",
+  "messagesExpand": "Expand",
+  "@messagesExpand": {
+    "description": "Screen-reader hint of a folded waiting card."
+  },
+  "messagesFailedElsewhere": "Can't connect to {server}; the reason is on Messages",
+  "@messagesFailedElsewhere": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesFirstRunCheck": "Run {command} on the server and trust it only if the output is the same. If the fingerprint changes later, the phone refuses to connect.",
+  "@messagesFirstRunCheck": {
+    "placeholders": {
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesFirstRunConnectLocked": "Check the fingerprint before connecting",
+  "messagesFirstRunDifferent": "It's different",
+  "messagesFirstRunDifferentNote": "Don't connect yet. The address may be wrong, or someone may be in the middle of the connection. Check the address, or ask whoever runs the server.",
+  "messagesFirstRunFetching": "Reading the fingerprint…",
+  "messagesFirstRunFingerprint": "Check the host fingerprint",
+  "messagesFirstRunHost": "Host",
+  "messagesFirstRunIntro": "The phone connects to the server over SSH by itself: not through the desktop, not through any relay. Three steps, done once.",
+  "messagesFirstRunKey": "This phone's key",
+  "messagesFirstRunKeyStays": "The private key stays on this phone",
+  "messagesFirstRunKeyWhere": "Add it to {file} on the server",
+  "@messagesFirstRunKeyWhere": {
+    "placeholders": {
+      "file": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesFirstRunNeedServer": "Fill in the server, then check its fingerprint here",
+  "messagesFirstRunPort": "Port",
+  "messagesFirstRunSame": "Same, trust it",
+  "messagesFirstRunServer": "Server",
+  "messagesFirstRunStep": "Step {n}: {name}",
+  "@messagesFirstRunStep": {
+    "description": "Screen-reader label of a first-run step.",
+    "placeholders": {
+      "n": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesFirstRunTitle": "Connect to your server",
+  "messagesFirstRunTrustedNote": "Trusted. If this server's fingerprint changes, the phone refuses to connect and tells you.",
+  "messagesFirstRunUndo": "Undo",
+  "messagesFirstRunUser": "User",
+  "messagesHelperMismatch": "The helper on {server} does not match this app (the server has protocol {theirs}, the app needs {ours}). The phone does not install the helper, so that it and the desktop do not overwrite each other; connect once from the desktop and it installs the matching one.",
+  "@messagesHelperMismatch": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      },
+      "theirs": {
+        "type": "String"
+      },
+      "ours": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesHelperMissing": "There is no helper on {server}. The phone does not install it, so that it and the desktop do not overwrite each other; connect once from the desktop and it installs one.",
+  "@messagesHelperMissing": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesHelperRetry": "Installed, retry",
+  "messagesHelperTitle": "Connect once from the desktop first",
+  "messagesHostKeyBody": "The host fingerprint {server} showed this time is not the one remembered when you first checked it. The server may have been reinstalled, or someone may be intercepting the connection. Don't go on until you know it is the former.",
+  "@messagesHostKeyBody": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesHostKeyCheck": "Run {command} on the server. Only if its output matches “this time” did the server change its key itself.",
+  "@messagesHostKeyCheck": {
+    "placeholders": {
+      "command": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesHostKeySeen": "This time",
+  "messagesHostKeyTitle": "The server's fingerprint changed",
+  "messagesHostKeyTrusted": "Remembered",
+  "messagesMoreOptions": "{count} more",
+  "@messagesMoreOptions": {
+    "description": "The chip a Messages card folds the options that do not fit in its row into (§3.3).",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesNeedsApproval": "needs approval",
+  "@messagesNeedsApproval": {
+    "description": "On a waiting card, after the project, when it asks for a permission (canvas I9)."
+  },
+  "messagesNoAgent": "No agent",
+  "messagesNoSessions": "No open sessions",
+  "messagesNoneWaiting": "No session is waiting for you",
+  "messagesOtherNoRetry": "Not retried by itself. Retry once you have looked at the reason.",
+  "messagesOtherTitle": "Can't connect to {server}",
+  "@messagesOtherTitle": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesPlan": "Plan: {title}",
+  "@messagesPlan": {
+    "description": "A folded waiting card that asks to approve a plan.",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesReconnectAttempt": "attempt {n}",
+  "@messagesReconnectAttempt": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesReconnectIn": "retrying in {seconds} s",
+  "@messagesReconnectIn": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesReconnectNowTrying": "retrying now",
+  "messagesReconnectSnapshot": "below is how it was at {time}",
+  "@messagesReconnectSnapshot": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesReconnectTitle": "Connection lost, reconnecting",
+  "messagesReplied": "Replied",
+  "@messagesReplied": {
+    "description": "The preview of an ended turn whose reply has no text."
+  },
+  "messagesRetry": "Retry",
+  "messagesRetryNow": "Retry now",
+  "messagesStateError": "Error",
+  "@messagesStateError": {
+    "description": "Screen-reader text of a status mark."
+  },
+  "messagesStateRunning": "Working",
+  "@messagesStateRunning": {
+    "description": "Screen-reader text of a status mark."
+  },
+  "messagesStateWaiting": "Waiting for you",
+  "@messagesStateWaiting": {
+    "description": "Screen-reader text of a status mark."
+  },
+  "messagesStoppedNoRetry": "won't reconnect by itself",
+  "messagesStoppedTitle": "Disconnected",
+  "messagesTrustNew": "Trust the new fingerprint…",
+  "messagesTrustNewBody": "From now on the phone accepts this fingerprint for {server}. Trust it only if you checked it on the server and the two match.",
+  "@messagesTrustNewBody": {
+    "placeholders": {
+      "server": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesTrustNewConfirm": "Trust",
+  "messagesTrustNewTitle": "Trust the new fingerprint?",
+  "messagesUnread": "New reply",
+  "@messagesUnread": {
+    "description": "Screen-reader text of the unread dot."
+  },
+  "messagesWaitShortHours": "{hours} h",
+  "@messagesWaitShortHours": {
+    "description": "How long a folded waiting card has waited.",
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesWaitShortMinutes": "{minutes} min",
+  "@messagesWaitShortMinutes": {
+    "description": "How long a folded waiting card has waited.",
+    "placeholders": {
+      "minutes": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesWaitedHours": "waiting {hours} h",
+  "@messagesWaitedHours": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesWaitedMinutes": "waiting {minutes} min",
+  "@messagesWaitedMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesWaitedUnderMinute": "just started waiting",
+  "messagesWasRunning": "Was working before the connection dropped",
+  "messagesWasWaiting": "Was waiting for you",
+  "messagesWasWaitingAnswer": "Was waiting for your answer: {question}",
+  "@messagesWasWaitingAnswer": {
+    "placeholders": {
+      "question": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesWasWaitingApproval": "Was waiting for your approval: {question}",
+  "@messagesWasWaitingApproval": {
+    "placeholders": {
+      "question": {
+        "type": "String"
+      }
+    }
+  },
+  "messagesYesterday": "Yesterday",
   "navActivity": "Activity",
   "@navActivity": {
     "description": "Navigation tab."
@@ -362,6 +801,79 @@
   "projectsTitle": "Projects",
   "@projectsTitle": {
     "description": "Title of the Projects tab page (DESIGN-mobile §8). Track A adds projects* keys after this one."
+  },
+  "projectsChangedFiles": "{count, plural, =1{changed 1 file} other{changed {count} files}}",
+  "@projectsChangedFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "projectsCollapse": "Collapse",
+  "projectsCount": "{count, plural, =1{1 project} other{{count} projects}}",
+  "@projectsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "projectsEndedAt": "ended {time}",
+  "@projectsEndedAt": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "projectsEndedYesterday": "ended yesterday",
+  "projectsExpand": "Expand",
+  "projectsHistory": "History ({count})",
+  "@projectsHistory": {
+    "description": "The last line of a project: its resumable agent conversations (§8).",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "projectsHistoryNote": "The phone does not resume conversations: resume one on the desktop or in a terminal, and its session shows up in Messages.",
+  "projectsHistoryTitle": "History of {project}",
+  "@projectsHistoryTitle": {
+    "placeholders": {
+      "project": {
+        "type": "String"
+      }
+    }
+  },
+  "projectsOther": "Other sessions",
+  "@projectsOther": {
+    "description": "The group of sessions in no project (DESIGN §9.13)."
+  },
+  "projectsSessionsOpen": "{count, plural, =1{1 session open} other{{count} sessions open}}",
+  "@projectsSessionsOpen": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "projectsWaitingAnswer": "waiting for your answer: {question}",
+  "@projectsWaitingAnswer": {
+    "placeholders": {
+      "question": {
+        "type": "String"
+      }
+    }
+  },
+  "projectsWaitingApproval": "waiting for your approval: {question}",
+  "@projectsWaitingApproval": {
+    "placeholders": {
+      "question": {
+        "type": "String"
+      }
+    }
   },
   "searchSessions": "Search sessions",
   "@searchSessions": {

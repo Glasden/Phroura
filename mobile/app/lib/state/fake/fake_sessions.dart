@@ -6,25 +6,42 @@ import '../sessions.dart';
 import 'scenario.dart';
 
 // Track A owns this file: the lists' fixtures. Contents follow the design
-// canvas's row D (D1), so the screenshots can be held against it.
+// canvas's rows D, E and I (D1, D5, D6, E1, E2, I9), so the screenshots can be
+// held against it.
 
 class FakeSessions extends ChangeNotifier implements SessionsSource {
-  FakeSessions(this.sessions, {this.activity = const []});
+  FakeSessions(List<SessionView> sessions, {this.activity = const [], this.projects = const []}) : _sessions = sessions;
 
   factory FakeSessions.scenario(Scenario s, DateTime now) {
     final all = typicalSessions(now);
+    final events = typicalActivity(now);
+    final projects = typicalProjects(now);
+    FakeSessions of(List<SessionView> list) => FakeSessions(list, activity: events, projects: projects);
     return switch (s) {
-      Scenario.empty || Scenario.firstRun || Scenario.connecting => FakeSessions(const []),
-      Scenario.quiet => FakeSessions([for (final x in all) if (x.state != SessionState.waiting) x]),
-      _ => FakeSessions(all),
+      Scenario.empty || Scenario.firstRun || Scenario.connecting => FakeSessions(const [], projects: projects),
+      Scenario.quiet => of([for (final x in all) x.id == r'$1' ? quietOrders(x, now) : x]),
+      Scenario.many => of(manySessions(now)),
+      Scenario.cards => of(cardsSessions(now)),
+      _ => of(all),
     };
   }
 
+  List<SessionView> _sessions;
+
   @override
-  final List<SessionView> sessions;
+  List<SessionView> get sessions => _sessions;
+
+  /// Stands for a new snapshot.
+  set sessions(List<SessionView> v) {
+    _sessions = v;
+    notifyListeners();
+  }
 
   @override
   final List<ActivityEvent> activity;
+
+  @override
+  final List<ProjectView> projects;
 
   final seen = <String>[];
 
@@ -32,11 +49,14 @@ class FakeSessions extends ChangeNotifier implements SessionsSource {
   void markSeen(String sessionId) => seen.add(sessionId);
 }
 
+final _created = DateTime(2026, 11, 13, 9);
+DateTime _at(int minutes) => _created.add(Duration(minutes: minutes));
+
 /// The sessions of canvas D1: one waiting, two running, one error, the rest
 /// idle, one with no agent.
 List<SessionView> typicalSessions(DateTime now) {
-  DateTime ago(int minutes) => now.subtract(Duration(minutes: minutes));
-  final created = DateTime(2026, 11, 13, 9);
+  DateTime ago(int minutes, [int seconds = 0]) => now.subtract(Duration(minutes: minutes, seconds: seconds));
+  final today = DateTime(now.year, now.month, now.day);
   return [
     SessionView(
       id: r'$1',
@@ -44,7 +64,7 @@ List<SessionView> typicalSessions(DateTime now) {
       title: '给 /orders 加分页',
       project: 'atlas-api',
       path: '/home/u/atlas/api',
-      created: created,
+      created: _at(0),
       agent: AgentKind.claude,
       state: SessionState.waiting,
       waitingSince: ago(2),
@@ -61,12 +81,14 @@ List<SessionView> typicalSessions(DateTime now) {
       title: '搜索页加上按标签过滤，再用 staging 的数据验一遍',
       project: 'atlas-web',
       path: '/home/u/atlas/web',
-      created: created,
+      created: _at(5),
       agent: AgentKind.claude,
       state: SessionState.running,
-      turnStartedAt: now.subtract(const Duration(seconds: 12)),
-      lastEventAt: now.subtract(const Duration(seconds: 12)),
-      step: const StepView('正在读取', 'SearchPage.tsx'),
+      turnStartedAt: ago(0, 12),
+      lastEventAt: ago(0, 12),
+      step: const StepView('正在读取', 'SearchPage.tsx', '读取'),
+      stepAt: ago(0, 3),
+      steps: 3,
     ),
     SessionView(
       id: r'$3',
@@ -74,11 +96,12 @@ List<SessionView> typicalSessions(DateTime now) {
       title: '整理 API 的错误码',
       project: 'atlas-api',
       path: '/home/u/atlas/api',
-      created: created,
+      created: _at(10),
       agent: AgentKind.claude,
       state: SessionState.idle,
-      lastEventAt: DateTime(2026, 11, 14, 14, 5),
+      lastEventAt: today.add(const Duration(hours: 14, minutes: 5)),
       preview: '错误码整理完了：42 处改成了统一的 ApiError，对外的响应格式没动',
+      filesChanged: 9,
       unread: true,
     ),
     SessionView(
@@ -87,12 +110,16 @@ List<SessionView> typicalSessions(DateTime now) {
       title: '给种子数据补上 tags 字段',
       project: 'atlas-api',
       path: '/home/u/atlas/api',
-      created: created,
+      created: _at(20),
       agent: AgentKind.codex,
       state: SessionState.running,
-      turnStartedAt: now.subtract(const Duration(minutes: 4, seconds: 31)),
-      lastEventAt: now.subtract(const Duration(minutes: 4, seconds: 31)),
-      step: const StepView('正在运行', 'go test ./seed/...'),
+      // A turn the agent started by itself (a background task came back):
+      // not a turn-level event, so the row keeps its place (§3.1).
+      turnStartedAt: ago(4, 31),
+      lastEventAt: today.add(const Duration(hours: 14, minutes: 2)),
+      step: const StepView('正在运行', 'go test ./seed/...', '运行'),
+      stepAt: ago(0, 40),
+      steps: 11,
     ),
     SessionView(
       id: r'$5',
@@ -100,10 +127,10 @@ List<SessionView> typicalSessions(DateTime now) {
       title: '升级 Terraform provider',
       project: 'infra',
       path: '/home/u/infra',
-      created: created,
+      created: _at(30),
       agent: AgentKind.claude,
       state: SessionState.error,
-      lastEventAt: DateTime(2026, 11, 14, 13, 56),
+      lastEventAt: today.add(const Duration(hours: 13, minutes: 56)),
       preview: '因错误停止：API 错误 529',
     ),
     SessionView(
@@ -112,11 +139,12 @@ List<SessionView> typicalSessions(DateTime now) {
       title: 'README 的部署一节改成用 compose',
       project: 'docs',
       path: '/home/u/docs',
-      created: created,
+      created: _at(40),
       agent: AgentKind.claude,
       state: SessionState.idle,
-      lastEventAt: DateTime(2026, 11, 13, 18, 40),
+      lastEventAt: today.subtract(const Duration(hours: 5, minutes: 20)),
       preview: '改好了，顺手删了过期的端口说明',
+      filesChanged: 1,
     ),
     SessionView(
       id: r'$7',
@@ -124,11 +152,12 @@ List<SessionView> typicalSessions(DateTime now) {
       title: '给 CLI 加 --json 输出',
       project: 'atlas-cli',
       path: '/home/u/atlas/cli',
-      created: created,
+      created: _at(50),
       agent: AgentKind.codex,
       state: SessionState.idle,
-      lastEventAt: DateTime(2026, 11, 13, 16, 2),
+      lastEventAt: today.subtract(const Duration(hours: 7, minutes: 58)),
       preview: '加好了，所有子命令都支持，补了快照测试',
+      filesChanged: 14,
     ),
     SessionView(
       id: r'$8',
@@ -136,7 +165,251 @@ List<SessionView> typicalSessions(DateTime now) {
       title: 'ph-atlas-2',
       project: 'atlas-web',
       path: '/home/u/atlas/web',
-      created: DateTime(2026, 11, 14, 8),
+      created: today.add(const Duration(hours: 10)),
+    ),
+  ];
+}
+
+/// Canvas E1: nobody waits; the session that asked in D1 is working again.
+SessionView quietOrders(SessionView s, DateTime now) => SessionView(
+  id: s.id,
+  name: s.name,
+  title: s.title,
+  project: s.project,
+  path: s.path,
+  created: s.created,
+  agent: s.agent,
+  state: SessionState.running,
+  turnStartedAt: now.subtract(const Duration(minutes: 1, seconds: 5)),
+  lastEventAt: now.subtract(const Duration(minutes: 1, seconds: 5)),
+  step: const StepView('正在编辑', 'orders/handler.go', '编辑'),
+  stepAt: now.subtract(const Duration(seconds: 1)),
+  steps: 5,
+);
+
+/// Canvas E2: three wait at once.
+List<SessionView> manySessions(DateTime now) => [
+  ...typicalSessions(now),
+  SessionView(
+    id: r'$9',
+    name: 'ph-atlas-api-4',
+    title: '给 orders 表加索引',
+    project: 'atlas-api',
+    path: '/home/u/atlas/api',
+    created: _at(60),
+    agent: AgentKind.claude,
+    state: SessionState.waiting,
+    waitingSince: now.subtract(const Duration(minutes: 5)),
+    lastEventAt: now.subtract(const Duration(minutes: 5)),
+    prompt: const PromptView(
+      kind: WaitKind.permission,
+      question: '允许运行 psql 执行 migrations/0042_orders_idx.sql 吗？',
+      options: [PromptOption('允许'), PromptOption('允许，这个会话不再问'), PromptOption('不允许')],
+    ),
+  ),
+  SessionView(
+    id: r'$10',
+    name: 'ph-atlas-web-2',
+    title: '清理过期的 feature flag',
+    project: 'atlas-web',
+    path: '/home/u/atlas/web',
+    created: _at(70),
+    agent: AgentKind.claude,
+    state: SessionState.waiting,
+    waitingSince: now.subtract(const Duration(minutes: 9)),
+    lastEventAt: now.subtract(const Duration(minutes: 9)),
+    prompt: const PromptView(
+      kind: WaitKind.question,
+      question: '有 3 个 flag 还被测试引用，一起删吗？',
+      options: [PromptOption('一起删'), PromptOption('只删没人引用的'), PromptOption('先别动')],
+    ),
+  ),
+];
+
+/// The plan of canvas I9's second card, as the transcript holds it.
+const fakePlan = '''# 订单导出 CSV
+
+后台要按当前的筛选条件导出订单，现在只能一页页复制。数据量最大的客户有 6 万多条。
+
+## 做法
+
+1. 新加 `GET /orders/export`，参数和列表接口一样
+2. 流式写出，不在内存里攒整个文件
+3. 前端在筛选栏右边加“导出”按钮''';
+
+/// Canvas I9: a permission with its command, and a plan to approve.
+List<SessionView> cardsSessions(DateTime now) => [
+  for (final s in typicalSessions(now))
+    if (s.id == r'$1')
+      SessionView(
+        id: s.id,
+        name: s.name,
+        title: s.title,
+        project: s.project,
+        path: s.path,
+        created: s.created,
+        agent: s.agent,
+        state: SessionState.waiting,
+        waitingSince: s.waitingSince,
+        lastEventAt: s.lastEventAt,
+        prompt: const PromptView(
+          kind: WaitKind.permission,
+          question: 'Do you want to proceed?',
+          options: [
+            PromptOption('Yes'),
+            PromptOption("Yes, and don't ask again for npm run test commands in /home/u/atlas/api"),
+            PromptOption('No, and tell Claude what to do differently'),
+          ],
+          frame: [
+            '╭───────────────────────────────────────────────╮',
+            ' Bash command',
+            '',
+            '   npm run test -- src/orders --reporter=dot',
+            '   Run the order tests',
+          ],
+        ),
+      )
+    else
+      s,
+  SessionView(
+    id: r'$11',
+    name: 'ph-atlas-api-5',
+    title: '订单导出成 CSV',
+    project: 'atlas-api',
+    path: '/home/u/atlas/api',
+    created: _at(80),
+    agent: AgentKind.claude,
+    state: SessionState.waiting,
+    waitingSince: now.subtract(const Duration(minutes: 5)),
+    lastEventAt: now.subtract(const Duration(minutes: 5)),
+    prompt: const PromptView(
+      kind: WaitKind.permission,
+      question: 'Claude has written up a plan and is ready to execute. Would you like to proceed?',
+      options: [
+        PromptOption('Yes, and use auto mode'),
+        PromptOption('Yes, manually approve edits'),
+        PromptOption('No, keep planning'),
+      ],
+      frame: [' Ready to code?', '', ' Here is Claude\'s plan:', ' # 订单导出 CSV'],
+      plan: fakePlan,
+    ),
+  ),
+];
+
+/// The events of canvas D5, newest first.
+List<ActivityEvent> typicalActivity(DateTime now) {
+  final today = DateTime(now.year, now.month, now.day);
+  DateTime at(int h, int m) => today.add(Duration(hours: h, minutes: m));
+  return [
+    ActivityEvent(
+      sessionId: r'$2',
+      kind: ActivityKind.turnStarted,
+      at: now.subtract(const Duration(seconds: 12)),
+      text: '再把筛选条件同步到 URL，刷新和分享链接都要保得住。',
+    ),
+    ActivityEvent(
+      sessionId: r'$1',
+      kind: ActivityKind.waiting,
+      at: now.subtract(const Duration(minutes: 2)),
+      text: '分页用哪种方式？',
+    ),
+    ActivityEvent(
+      sessionId: r'$4',
+      kind: ActivityKind.turnStarted,
+      at: now.subtract(const Duration(minutes: 4, seconds: 31)),
+    ),
+    ActivityEvent(sessionId: r'$1', kind: ActivityKind.turnStarted, at: at(14, 12), text: '给 /orders 加分页'),
+    ActivityEvent(
+      sessionId: r'$3',
+      kind: ActivityKind.turnEnded,
+      at: at(14, 5),
+      text: '错误码整理完了：42 处改成了统一的 ApiError，对外的响应格式没有动，旧的错误码留了映射表。',
+      took: const Duration(minutes: 6, seconds: 41),
+      added: 212,
+      removed: 148,
+      files: 9,
+    ),
+    ActivityEvent(
+      sessionId: r'$2',
+      kind: ActivityKind.turnEnded,
+      at: at(14, 0),
+      text: '修好了，搜索相关的 14 个测试都通过。',
+      took: const Duration(minutes: 1, seconds: 34),
+    ),
+    ActivityEvent(sessionId: r'$5', kind: ActivityKind.error, at: at(13, 56), text: '因错误停止：API 错误 529'),
+    ActivityEvent(
+      sessionId: r'$6',
+      kind: ActivityKind.turnEnded,
+      at: today.subtract(const Duration(hours: 5, minutes: 20)),
+      text: '改好了，顺手删了过期的端口说明。',
+      took: const Duration(minutes: 2, seconds: 10),
+      added: 18,
+      removed: 31,
+      files: 1,
+    ),
+    ActivityEvent(
+      sessionId: r'$7',
+      kind: ActivityKind.turnEnded,
+      at: today.subtract(const Duration(hours: 7, minutes: 58)),
+      text: '加好了，所有子命令都支持 --json，补了快照测试。',
+      took: const Duration(minutes: 12, seconds: 3),
+      added: 640,
+      removed: 52,
+      files: 14,
+    ),
+  ];
+}
+
+/// The projects of canvas D6, as the desktop's left column orders them.
+List<ProjectView> typicalProjects(DateTime now) {
+  List<HistoryEntry> history(List<String> titles, AgentKind agent) => [
+    for (var i = 0; i < titles.length; i++)
+      HistoryEntry(
+        title: titles[i],
+        at: now.subtract(Duration(days: i + 1, hours: i * 3)),
+        agent: agent,
+      ),
+  ];
+  return [
+    ProjectView(
+      name: 'atlas-api',
+      path: '/home/u/atlas/api',
+      branch: 'main',
+      pinned: 0,
+      history: history([
+        '给 /orders 的列表接口补上测试',
+        '把日志换成结构化的 slog',
+        '修掉并发下单时的重复扣款',
+        '升级到 Go 1.27',
+        '整理 handlers 目录',
+      ], AgentKind.claude),
+    ),
+    ProjectView(
+      name: 'atlas-web',
+      path: '/home/u/atlas/web',
+      branch: 'feat/search',
+      pinned: 1,
+      history: history(['搜索框加上防抖', '把表格换成虚拟列表', '暗色模式下的对比度'], AgentKind.claude),
+    ),
+    ProjectView(
+      name: 'infra',
+      path: '/home/u/infra',
+      branch: 'main',
+      pinned: 2,
+      history: history(['staging 的数据库加只读副本', '把告警接到飞书'], AgentKind.claude),
+    ),
+    ProjectView(
+      name: 'docs',
+      path: '/home/u/docs',
+      branch: 'main',
+      pinned: 3,
+      history: history(['API 文档换成从注释生成', '补上部署的排错一节', '统一术语表', '修死链'], AgentKind.claude),
+    ),
+    ProjectView(
+      name: 'atlas-cli',
+      path: '/home/u/atlas/cli',
+      branch: 'main',
+      history: history(['子命令的补全脚本'], AgentKind.codex),
     ),
   ];
 }

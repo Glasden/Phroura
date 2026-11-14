@@ -31,6 +31,12 @@ enum Scenario {
 
   /// Nothing set up yet (E6).
   firstRun,
+
+  /// Three sessions wait at once (E2).
+  many,
+
+  /// A permission with its command and a plan to approve wait (I9).
+  cards,
 }
 
 /// The tests' clock: Saturday 14 November 2026, 14:20.

@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+// Track A (messages, activity, projects) owns this file and may reshape it.
+
 /// Where the phone's one connection is (ADR-0047 §2, DESIGN-mobile §3.5,
 /// §10.3).
 enum LinkState {
@@ -40,13 +42,21 @@ class ConnectionView {
     required this.state,
     this.server = '',
     this.address = '',
+    this.host = '',
+    this.port = 22,
+    this.user = '',
+    this.home,
     this.attempt = 0,
     this.nextRetryAt,
     this.downSince,
     this.onlineSince,
     this.problem,
+    this.detail,
     this.trustedHostKey,
     this.seenHostKey,
+    this.hostKeyType,
+    this.helperProtocol,
+    this.appProtocol,
     this.publicKeyLine,
   });
 
@@ -58,21 +68,42 @@ class ConnectionView {
   /// `user@host:port`.
   final String address;
 
+  /// The server as the first-run form holds it (§3.5): empty until filled.
+  final String host;
+  final int port;
+  final String user;
+
+  /// The user's home on the server, to write paths under it as `~/…`.
+  final String? home;
+
   /// Reconnecting: which attempt, and when the next one starts.
   final int attempt;
   final DateTime? nextRetryAt;
 
-  /// Since when the link has been down (reconnecting, failed).
+  /// Since when the link has been down (reconnecting, failed, stopped).
   final DateTime? downSince;
   final DateTime? onlineSince;
 
   final LinkProblem? problem;
 
-  /// The fingerprint trusted, and the one the server showed this time.
+  /// [LinkProblem.other]: what went wrong, in words. Untrusted text: it may
+  /// carry what the server said.
+  final String? detail;
+
+  /// The fingerprint trusted, and the one the server showed this time
+  /// (first run: the one to check), with its algorithm (`ED25519`).
   final String? trustedHostKey, seenHostKey;
+  final String? hostKeyType;
+
+  /// [LinkProblem.helperMissing]: the helper's protocol, null when there is
+  /// no helper; and the one this app speaks.
+  final int? helperProtocol, appProtocol;
 
   /// This phone's line for authorized_keys.
   final String? publicKeyLine;
+
+  /// First run: the server showed a fingerprint and the user trusted it.
+  bool get hostKeyTrusted => seenHostKey != null && trustedHostKey == seenHostKey;
 }
 
 /// The connection, for the interface. The live one is backed by the
@@ -81,4 +112,21 @@ abstract class ConnectionSource implements ValueListenable<ConnectionView> {
   /// Try again now: after a failure that is not retried, or to cut a backoff
   /// short.
   void retryNow();
+
+  /// First run: the server to connect to. The source reads its host key,
+  /// which arrives as [ConnectionView.seenHostKey].
+  void setServer({required String host, required int port, required String user});
+
+  /// Trust the fingerprint the server showed: on the first run, or after
+  /// the user confirmed a changed one (§3.5).
+  void trustHostKey(String fingerprint);
+
+  /// Take back the trust given on the first run.
+  void forgetHostKey();
+
+  /// First run done: connect.
+  void connect();
+
+  /// Stop, and do not reconnect by itself (§14.3).
+  void disconnect();
 }

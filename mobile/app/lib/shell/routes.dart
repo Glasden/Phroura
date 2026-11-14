@@ -16,6 +16,10 @@ Future<void> openChat(BuildContext context, String sessionId, {int? preselect}) 
 Future<void> openSettings(BuildContext context) =>
     Navigator.of(context).push(_PushRoute(builder: (_) => const SettingsPage()));
 
+/// Pushes a page of the tabs' (a project's history) the way the others are.
+Future<void> pushPage(BuildContext context, WidgetBuilder builder) =>
+    Navigator.of(context).push(_PushRoute(builder: builder));
+
 /// From the right, over the page it leaves, which moves a little left. With
 /// reduced motion it is there at once (§12).
 class _PushRoute<T> extends PageRoute<T> {

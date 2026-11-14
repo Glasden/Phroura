@@ -27,9 +27,13 @@ enum SessionState {
 /// `SearchPage.tsx`); the object is set in monospace.
 @immutable
 class StepView {
-  const StepView(this.verb, [this.object]);
+  const StepView(this.verb, [this.object, this.brief]);
   final String verb;
   final String? object;
+
+  /// The verb alone, for the Activity page's step box (`读取`); [verb] when
+  /// null.
+  final String? brief;
 }
 
 /// One tmux session as the lists show it.
@@ -49,6 +53,9 @@ class SessionView {
     this.turnStartedAt,
     this.preview,
     this.step,
+    this.stepAt,
+    this.steps = 0,
+    this.filesChanged,
     this.unread = false,
     this.prompt,
   });
@@ -81,14 +88,47 @@ class SessionView {
   /// Idle: the reply's start; error: the reason. Untrusted text.
   final String? preview;
 
-  /// Running: what it is doing now.
+  /// Running: what it is doing now, since when, and how many steps this
+  /// turn has taken so far. The activity strip shows the step that changed
+  /// last (§4).
   final StepView? step;
+  final DateTime? stepAt;
+  final int steps;
+
+  /// How many files the last turn changed, when it changed any.
+  final int? filesChanged;
 
   /// A turn ended and the user has not opened the session since.
   final bool unread;
 
   /// Waiting: what it asks, for the card on the Messages page (§3.3).
   final PromptView? prompt;
+
+  bool get waiting => state == SessionState.waiting;
+}
+
+/// The Messages page's order (DESIGN-mobile §3.1): who waits first, by when
+/// they began to; then by the last turn-level event, newest first; last the
+/// sessions that never had one, newest first by tmux's creation time.
+List<SessionView> messagesOrder(Iterable<SessionView> sessions) {
+  int rank(SessionView s) => s.waiting ? 0 : (s.lastEventAt != null ? 1 : 2);
+  final all = sessions.toList();
+  final index = {for (var i = 0; i < all.length; i++) all[i].id: i};
+  return all..sort((a, b) {
+    final r = rank(a).compareTo(rank(b));
+    if (r != 0) return r;
+    final c = switch (rank(a)) {
+      0 => _cmp(a.waitingSince ?? a.lastEventAt, b.waitingSince ?? b.lastEventAt),
+      1 => _cmp(b.lastEventAt, a.lastEventAt),
+      _ => b.created.compareTo(a.created),
+    };
+    return c != 0 ? c : index[a.id]!.compareTo(index[b.id]!);
+  });
+}
+
+int _cmp(DateTime? a, DateTime? b) {
+  if (a == null || b == null) return (a == null ? 1 : 0) - (b == null ? 1 : 0);
+  return a.compareTo(b);
 }
 
 /// A turn-level event of some session, for the Activity page (§7).
@@ -96,19 +136,104 @@ enum ActivityKind { turnStarted, turnEnded, waiting, error }
 
 @immutable
 class ActivityEvent {
-  const ActivityEvent({required this.sessionId, required this.kind, required this.at, this.text});
+  const ActivityEvent({
+    required this.sessionId,
+    required this.kind,
+    required this.at,
+    this.text,
+    this.took,
+    this.added,
+    this.removed,
+    this.files,
+  });
   final String sessionId;
   final ActivityKind kind;
   final DateTime at;
 
   /// What the user said, the reply's start, the question or the error.
+  /// Untrusted text.
   final String? text;
+
+  /// A turn that ended: how long it took, and the lines and files it
+  /// changed.
+  final Duration? took;
+  final int? added, removed, files;
 }
 
-/// The sessions on the server and their events.
+/// A resumable agent conversation under a project (DESIGN §9.13).
+@immutable
+class HistoryEntry {
+  const HistoryEntry({required this.title, required this.at, this.agent});
+
+  /// Untrusted text.
+  final String title;
+  final DateTime at;
+  final AgentKind? agent;
+}
+
+/// A server folder the user added as a project (ADR-0032).
+@immutable
+class ProjectView {
+  const ProjectView({required this.name, required this.path, this.branch, this.pinned, this.history = const []});
+
+  /// The display name.
+  final String name;
+  final String path;
+
+  /// Its git branch, when it is a repository.
+  final String? branch;
+
+  /// Its place among the pinned projects, or null (ADR-0033).
+  final int? pinned;
+
+  /// Its agent conversations of the last 30 days.
+  final List<HistoryEntry> history;
+}
+
+/// The desktop's order of projects (DESIGN §9.13): the pinned first, in their
+/// order; the rest by name, then by path.
+List<ProjectView> projectsOrder(Iterable<ProjectView> projects) => projects.toList()
+  ..sort((a, b) {
+    if (a.pinned != null || b.pinned != null) {
+      if (a.pinned == null) return 1;
+      if (b.pinned == null) return -1;
+      return a.pinned!.compareTo(b.pinned!);
+    }
+    final n = a.name.compareTo(b.name);
+    return n != 0 ? n : a.path.compareTo(b.path);
+  });
+
+/// The deepest project the path is in, comparing whole path segments and
+/// not resolving links (DESIGN §9.13); null when it is in none.
+ProjectView? projectOf(String path, Iterable<ProjectView> projects) {
+  List<String> segs(String p) => p.split('/').where((s) => s.isNotEmpty).toList();
+  final mine = segs(path);
+  ProjectView? best;
+  var depth = -1;
+  for (final p in projects) {
+    final theirs = segs(p.path);
+    if (theirs.length > mine.length || theirs.length <= depth) continue;
+    var inside = true;
+    for (var i = 0; i < theirs.length; i++) {
+      if (theirs[i] != mine[i]) {
+        inside = false;
+        break;
+      }
+    }
+    if (inside) {
+      best = p;
+      depth = theirs.length;
+    }
+  }
+  return best;
+}
+
+/// The sessions on the server, their events, and the projects they are
+/// grouped in.
 abstract class SessionsSource implements Listenable {
   List<SessionView> get sessions;
   List<ActivityEvent> get activity;
+  List<ProjectView> get projects;
 
   /// The session opened: its unread mark goes.
   void markSeen(String sessionId);
