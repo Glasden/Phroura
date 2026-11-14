@@ -47,15 +47,18 @@ type ChatAgents struct {
 }
 
 // ChatSubagent is a subagent the agent started itself. ToolID is the call that
-// started it, in the record of Parent when there is one.
+// started it, in the record of Parent when there is one. ScriptToolID is the
+// Code Mode call whose code made that call: the record has the code's calls only
+// once they end, and the code's own call from the start.
 type ChatSubagent struct {
-	ID     string `json:"id"`
-	ToolID string `json:"toolId,omitempty"`
-	Parent string `json:"parent,omitempty"`
-	Type   string `json:"type,omitempty"`
-	Label  string `json:"label,omitempty"`
-	Model  string `json:"model,omitempty"`
-	State  string `json:"state"`
+	ID           string `json:"id"`
+	ToolID       string `json:"toolId,omitempty"`
+	ScriptToolID string `json:"scriptToolId,omitempty"`
+	Parent       string `json:"parent,omitempty"`
+	Type         string `json:"type,omitempty"`
+	Label        string `json:"label,omitempty"`
+	Model        string `json:"model,omitempty"`
+	State        string `json:"state"`
 }
 
 // ChatWorkflow is one run of a workflow. Run is the ref of the tool result that
@@ -95,7 +98,7 @@ func (a ChatAgents) Valid() bool {
 	}
 	for _, s := range a.Subagents {
 		if !ValidChatAgentID(s.ID) || !ValidChatAgentState(s.State) || s.Parent != "" && !ValidChatAgentID(s.Parent) ||
-			!validChatText(s.ToolID, MaxChatToolBytes) || !validChatText(s.Type, MaxChatAgentNameBytes) ||
+			!validChatText(s.ToolID, MaxChatToolBytes) || !validChatText(s.ScriptToolID, MaxChatToolBytes) || !validChatText(s.Type, MaxChatAgentNameBytes) ||
 			!validChatText(s.Label, MaxChatAgentLabelBytes) || !validChatText(s.Model, MaxChatAgentNameBytes) {
 			return false
 		}
@@ -136,6 +139,9 @@ func (a ChatAgents) Normalized() ChatAgents {
 		}
 		if !validChatText(s.ToolID, MaxChatToolBytes) {
 			s.ToolID = ""
+		}
+		if !validChatText(s.ScriptToolID, MaxChatToolBytes) {
+			s.ScriptToolID = ""
 		}
 		s.Type, s.Label, s.Model = chatAgentText(s.Type, MaxChatAgentNameBytes), chatAgentText(s.Label, MaxChatAgentLabelBytes), chatAgentText(s.Model, MaxChatAgentNameBytes)
 		out.Subagents = append(out.Subagents, s)

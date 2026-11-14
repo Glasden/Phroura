@@ -83,6 +83,9 @@ type ChatDelegation struct {
 	Round    int    `json:"round"`
 	Task     string `json:"task,omitempty"`
 	Reported string `json:"reported,omitempty"`
+	// CalledAt is when the command that started the round did, for a Chat to
+	// place it by when no row names Task (ADR-0052).
+	CalledAt string `json:"calledAt,omitempty"`
 
 	Kind    string   `json:"kind,omitempty"`
 	Preset  string   `json:"preset,omitempty"`
@@ -195,7 +198,7 @@ func (r *ChatDelegation) valid() bool {
 		r.BriefPath != "" && r.BriefBytes <= len(r.Brief) {
 		return false
 	}
-	if r.Seconds < 0 || r.UserTurns < 0 || !validChatText(r.StartedAt, MaxChatDelegationText) || !validChatText(r.SettledAt, MaxChatDelegationText) ||
+	if r.Seconds < 0 || r.UserTurns < 0 || !validChatText(r.StartedAt, MaxChatDelegationText) || !validChatText(r.SettledAt, MaxChatDelegationText) || !validChatText(r.CalledAt, MaxChatDelegationText) ||
 		!validChatText(r.GitError, MaxChatAgentNoteBytes) {
 		return false
 	}
@@ -259,7 +262,7 @@ func (d ChatDelegations) Normalized() ChatDelegations {
 		}
 		r.Kind, r.Preset, r.Model = chatAgentText(r.Kind, MaxChatDelegationText), chatAgentText(r.Preset, MaxChatDelegationText), chatAgentText(r.Model, MaxChatDelegationText)
 		r.Effort, r.Mode, r.Session = chatAgentText(r.Effort, MaxChatDelegationText), chatAgentText(r.Mode, MaxChatDelegationText), chatAgentText(r.Session, MaxChatDelegationText)
-		r.StartedAt, r.SettledAt = chatAgentText(r.StartedAt, MaxChatDelegationText), chatAgentText(r.SettledAt, MaxChatDelegationText)
+		r.StartedAt, r.SettledAt, r.CalledAt = chatAgentText(r.StartedAt, MaxChatDelegationText), chatAgentText(r.SettledAt, MaxChatDelegationText), chatAgentText(r.CalledAt, MaxChatDelegationText)
 		r.GitError = chatAgentText(r.GitError, MaxChatAgentNoteBytes)
 		for _, p := range []*string{&r.CWD, &r.BriefPath, &r.ReplyPath} {
 			if !validChatDelegationPath(*p) {

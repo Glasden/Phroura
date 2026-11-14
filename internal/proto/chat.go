@@ -26,6 +26,7 @@ const (
 	ChatNoticeTurnEnd      = "turnEnd"
 	ChatNoticeInfo         = "info"
 	ChatNoticeSkipped      = "skipped"
+	ChatNoticeWake         = "wake"
 	DefaultChatRows        = 200
 	MaxChatRows            = 1000
 	MaxChatTextBytes       = 256 << 10
