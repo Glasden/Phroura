@@ -53,6 +53,32 @@ func TestClaudeChatGolden(t *testing.T) {
 		t.Fatal("Claude chat golden differs; review before -update-chat")
 	}
 }
+func TestClaudeChatExitPlanMode(t *testing.T) {
+	for _, tc := range []struct {
+		name, input, want string
+	}{
+		{"plan", `{"plan":"# Plan\n\n1. Run tests\n", "planFilePath":"/tmp/plan.md"}`, "# Plan\n\n1. Run tests\n"},
+		{"empty", `{"plan":"","planFilePath":"/tmp/plan.md"}`, "plan: \nplanFilePath: /tmp/plan.md"},
+		{"number", `{"plan":42}`, "plan: 42"},
+		{"null", `{"plan":null}`, "plan: null"},
+		{"missing", `{"planFilePath":"/tmp/plan.md"}`, "planFilePath: /tmp/plan.md"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			line := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"plan-1","name":"ExitPlanMode","input":` + tc.input + `}]}}`
+			rows := (claudeAgent{}).ChatRows([]byte(line))
+			if len(rows) != 1 || rows[0].Kind != "toolUse" || rows[0].Text != tc.want || rows[0].Truncated {
+				t.Fatalf("rows = %+v, want text %q", rows, tc.want)
+			}
+		})
+	}
+	plan := strings.Repeat("计", proto.MaxChatTextBytes)
+	input, _ := json.Marshal(map[string]string{"plan": plan, "planFilePath": "/tmp/plan.md"})
+	row := claudeChatTool(claudeChatBlock{Name: "ExitPlanMode", Input: input})
+	if row.Text != chatCut(plan, proto.MaxChatTextBytes) || !row.Truncated {
+		t.Fatalf("plan truncation: bytes=%d truncated=%v", len(row.Text), row.Truncated)
+	}
+}
+
 func TestClaudeChatMapping(t *testing.T) {
 	tests := []struct {
 		name, line, kind, text, notice string

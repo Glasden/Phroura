@@ -796,6 +796,18 @@ func claudeChatTool(b claudeChatBlock) proto.ChatRow {
 		}
 		return r
 	}
+	if b.Name == "ExitPlanMode" {
+		var input struct {
+			Plan json.RawMessage `json:"plan"`
+		}
+		if json.Unmarshal(raw, &input) == nil {
+			if plan, ok := claudeChatString(input.Plan); ok && plan != "" {
+				r.Text = chatCut(plan, proto.MaxChatTextBytes)
+				r.Truncated = len(r.Text) < len(plan)
+				return r
+			}
+		}
+	}
 	// Code Mode's code, as Bash's command: the rest of its input is its title and
 	// how long it may run (protocol §6.13).
 	if b.Name == "REPL" {
