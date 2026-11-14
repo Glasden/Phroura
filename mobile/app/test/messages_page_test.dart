@@ -217,6 +217,16 @@ void main() {
       expect(_link(store).retries, 1);
     });
 
+    testWidgets('stopped by the user: "connect" connects, retrying would not', (tester) async {
+      final store = _store(Scenario.typical);
+      await pumpApp(tester, store);
+      _link(store).disconnect();
+      await settle(tester);
+      await tester.tap(find.text('连接').first);
+      expect(_link(store).connects, 1);
+      expect(_link(store).retries, 0);
+    });
+
     testWidgets('a rejected key: copy the line, retry by hand', (tester) async {
       final store = _store(Scenario.authRejected);
       String? copied;

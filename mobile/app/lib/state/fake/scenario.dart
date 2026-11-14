@@ -60,6 +60,8 @@ PhoneStore fakeStore(Scenario s, {DateTime? now, AppSettings? settings}) {
 const _key =
     'restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKeyForTheFixturesOnly00000000000000 phroura-phone-2026-11-14';
 
+const _hostKey = 'SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8';
+
 ConnectionView fakeConnection(Scenario s, DateTime now) {
   const server = 'dev-hk', address = 'ubuntu@dev-hk.example:22';
   final down = now.subtract(const Duration(minutes: 1));
@@ -103,6 +105,9 @@ ConnectionView fakeConnection(Scenario s, DateTime now) {
       server: server,
       address: address,
       onlineSince: now.subtract(const Duration(hours: 3, minutes: 12)),
+      publicKeyLine: _key,
+      trustedHostKey: _hostKey,
+      seenHostKey: _hostKey,
     ),
   };
 }

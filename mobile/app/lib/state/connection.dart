@@ -124,7 +124,7 @@ class ConnectionView {
 /// foreground service; tests and the demo use a fixed one.
 abstract class ConnectionSource implements ValueListenable<ConnectionView> {
   /// Try again now: after a failure that is not retried, or to cut a backoff
-  /// short.
+  /// short. Does nothing after [disconnect]: that takes [connect].
   void retryNow();
 
   /// First run: the server to connect to. The source reads its host key,
@@ -138,7 +138,8 @@ abstract class ConnectionSource implements ValueListenable<ConnectionView> {
   /// Take back the trust given on the first run.
   void forgetHostKey();
 
-  /// First run done: connect.
+  /// First run done, or after [disconnect]: connect, and keep reconnecting
+  /// by itself again.
   void connect();
 
   /// Stop, and do not reconnect by itself (§14.3).

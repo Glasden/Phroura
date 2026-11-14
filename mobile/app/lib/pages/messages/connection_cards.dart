@@ -92,7 +92,8 @@ class LinkBanner extends StatelessWidget {
             height: 40,
             fontSize: 13.5,
             side: 14,
-            onTap: source.retryNow,
+            // Stopped by the user: only "connect" starts it again.
+            onTap: stopped ? source.connect : source.retryNow,
           ),
         ],
       ),
