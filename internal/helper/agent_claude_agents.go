@@ -237,7 +237,7 @@ func (claudeAgent) ChatAgents(env Env, record string, cache *chatAgentsCache) pr
 				state = proto.ChatAgentFailed
 			}
 		}
-		subs = append(subs, orderedSub{proto.ChatSubagent{ID: id, ToolID: claudeAgentString(meta, "toolUseId"), Parent: claudeAgentString(meta, "parentAgentId"), Type: claudeAgentString(meta, "agentType"), Label: claudeAgentString(meta, "description"), Model: claudeAgentString(meta, "model"), State: state}, start})
+		subs = append(subs, orderedSub{proto.ChatSubagent{ID: id, ToolID: claudeAgentString(meta, "toolUseId"), ScriptToolID: claudeAgentString(meta, "enclosingToolUseId"), Parent: claudeAgentString(meta, "parentAgentId"), Type: claudeAgentString(meta, "agentType"), Label: claudeAgentString(meta, "description"), Model: claudeAgentString(meta, "model"), State: state}, start})
 	}
 	sort.SliceStable(subs, func(i, j int) bool { return subs[i].start.Before(subs[j].start) })
 	var out proto.ChatAgents

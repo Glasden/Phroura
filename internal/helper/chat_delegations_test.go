@@ -39,6 +39,31 @@ func chatDelegationOne(t *testing.T, env Env, conversation string, cache *chatDe
 	}
 	return got.Rounds[0]
 }
+
+// TestChatDelegationsCalledAt: when the command that started a round did goes to the
+// Chat of the conversation that started it, in UTC; a time that doesn't parse goes
+// nowhere (ADR-0052).
+func TestChatDelegationsCalledAt(t *testing.T) {
+	e := delegateCLIEnv(t)
+	m := delegateCLIMeta(e, 901, "code-mode")
+	chatDelegationWrite(t, e, m, delegation.Caller{Conversation: "parent", Task: "b3dgor9qc", At: "2026-11-14T13:28:00.25+08:00"},
+		delegation.Caller{Conversation: "other", Task: "reported", At: "2026-11-14T13:39:00+08:00"}, "STATUS: done\nSummary.")
+	var cache chatDelegationsCache
+	if row := chatDelegationOne(t, e, "parent", &cache); row.Task != "b3dgor9qc" || row.CalledAt != "2026-11-14T05:28:00.25Z" {
+		t.Fatalf("started here: %q %q", row.Task, row.CalledAt)
+	}
+	if row := chatDelegationOne(t, e, "other", &cache); row.Reported != "reported" || row.CalledAt != "" {
+		t.Fatalf("reported elsewhere: %q %q", row.Reported, row.CalledAt)
+	}
+	e = delegateCLIEnv(t)
+	m = delegateCLIMeta(e, 902, "bad-time")
+	chatDelegationWrite(t, e, m, delegation.Caller{Conversation: "parent", Task: "t", At: "yesterday"}, delegation.Caller{}, "STATUS: done\nSummary.")
+	cache = chatDelegationsCache{}
+	if row := chatDelegationOne(t, e, "parent", &cache); row.CalledAt != "" {
+		t.Fatalf("bad time: %q", row.CalledAt)
+	}
+}
+
 func TestChatDelegationsSelection(t *testing.T) {
 	e := delegateCLIEnv(t)
 	for i := 1; i <= 25; i++ {

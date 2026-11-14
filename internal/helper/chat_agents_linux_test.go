@@ -62,6 +62,19 @@ func chatAgentsWant(t *testing.T, raw string) proto.ChatAgents {
 	return out
 }
 
+// TestChatAgentsScriptToolID: a subagent Code Mode's code started names the code's
+// call besides its own, which the record has only once it ends (ADR-0052).
+func TestChatAgentsScriptToolID(t *testing.T) {
+	env, record := chatAgentsFixture(t, "running", true)
+	meta := path.Join(strings.TrimSuffix(record, ".jsonl"), "subagents/agent-a88e9e908d2e49469.meta.json")
+	writeTestFile(t, meta, `{"agentType":"general-purpose","description":"probe sub","toolUseId":"repl_2368831d-28b7-41d3-b56a-4d507c0c87b0","enclosingToolUseId":"toolu_019eFEgdpoSw9vcUKkVmBDY6","spawnDepth":1,"requestShape":"background","model":"opus"}`)
+	var cache chatAgentsCache
+	got := (claudeAgent{}).ChatAgents(env, record, &cache).Normalized()
+	if len(got.Subagents) != 1 || got.Subagents[0].ToolID != "repl_2368831d-28b7-41d3-b56a-4d507c0c87b0" || got.Subagents[0].ScriptToolID != "toolu_019eFEgdpoSw9vcUKkVmBDY6" || !got.Valid() {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestChatAgentsFixtures(t *testing.T) {
 	cases := map[string]string{
 		"running":         `{"subagents":[{"id":"a88e9e908d2e49469","toolId":"toolu_mock_1_0","type":"general-purpose","label":"probe sub","state":"running"}]}`,

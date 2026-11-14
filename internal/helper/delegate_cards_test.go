@@ -90,8 +90,14 @@ func TestDelegateCardsLaunchSendAwaitFiles(t *testing.T) {
 	}
 	first := metas[0]
 	var receipt delegateReceipt
-	if json.Unmarshal(delegateCardsRead(t, e, first.ID, delegateReceiptFile), &receipt) != nil || receipt.Caller == nil || *receipt.Caller != (delegation.Caller{Conversation: "conversation", Task: "launch-task"}) {
+	if json.Unmarshal(delegateCardsRead(t, e, first.ID, delegateReceiptFile), &receipt) != nil || receipt.Caller == nil ||
+		(delegation.Caller{Conversation: receipt.Caller.Conversation, Task: receipt.Caller.Task}) != (delegation.Caller{Conversation: "conversation", Task: "launch-task"}) {
 		t.Fatal(receipt)
+	}
+	// When the command started, which places the round where the record never names
+	// its task (ADR-0052).
+	if at, err := time.Parse(time.RFC3339Nano, receipt.Caller.At); err != nil || at.Location() != time.UTC {
+		t.Fatalf("caller's time %q", receipt.Caller.At)
 	}
 	if got := string(delegateCardsRead(t, e, first.ID, "brief.md")); got != body {
 		t.Fatal("brief differs from body")

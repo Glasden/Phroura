@@ -144,7 +144,7 @@ func osEnv() Env {
 // exit code (§7.3). Writers that have a Flush method are flushed after
 // every message on stderr and before Run returns.
 func Run(env Env, args []string, stdout, stderr io.Writer) int {
-	c := &cli{env: env, stdout: stdout, stderr: &syncWriter{w: stderr}}
+	c := &cli{env: env, stdout: stdout, stderr: &syncWriter{w: stderr}, started: env.now()}
 	defer flush(stderr)
 	defer flush(stdout)
 	return c.run(args)
@@ -157,6 +157,7 @@ type cli struct {
 	stderr          *syncWriter              // also written by the connection's reader goroutine
 	quietPending    bool                     // fixed before connect starts the notification reader
 	delegatePending *delegatePendingProgress // also fixed before connect; contents synchronized
+	started         time.Time                // when the command started, for a delegation's caller
 }
 
 // Synopses of the commands, printed after a usage error.

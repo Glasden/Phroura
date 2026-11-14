@@ -4,6 +4,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"time"
 
 	"phroura/internal/delegation"
 	"phroura/internal/proto"
@@ -39,7 +40,11 @@ func (c *cli) delegationCaller() delegation.Caller {
 	if origin.Agent != nil {
 		if reader, ok := lookupAdapter(origin.Agent.Kind).(delegationCaller); ok {
 			conversation, task := reader.DelegationCaller(c.env)
-			return delegation.Caller{Conversation: conversation, Task: task}
+			caller := delegation.Caller{Conversation: conversation, Task: task}
+			if conversation != "" && !c.started.IsZero() {
+				caller.At = c.started.UTC().Format(time.RFC3339Nano)
+			}
+			return caller
 		}
 	}
 	return delegation.Caller{}

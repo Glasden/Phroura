@@ -125,9 +125,12 @@ func readChatDelegations(env Env, conversation string, cache *chatDelegationsCac
 		seen[m.ID] = true
 		cache.rounds[m.ID] = entry
 		row := entry.row
-		row.Task, row.Reported = "", ""
+		row.Task, row.Reported, row.CalledAt = "", "", ""
 		if caller.Conversation == conversation {
 			row.Task = caller.Task
+			if at, err := time.Parse(time.RFC3339Nano, caller.At); err == nil {
+				row.CalledAt = at.UTC().Format(time.RFC3339Nano)
+			}
 		}
 		if announced.Conversation == conversation {
 			row.Reported = announced.Task

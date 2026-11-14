@@ -337,6 +337,7 @@ func claudeChatRecord(line []byte, sidechain bool) ([]proto.ChatRow, *proto.Chat
 			ImagePasteIDs             json.RawMessage `json:"imagePasteIds"`
 			ToolUseResult             json.RawMessage `json:"toolUseResult"`
 			InterruptedMessageID      string          `json:"interruptedMessageId"`
+			TurnOrigin                string          `json:"turnOrigin"`
 			IsMeta                    bool            `json:"isMeta"`
 			IsCompactSummary          bool            `json:"isCompactSummary"`
 			IsVisibleInTranscriptOnly bool            `json:"isVisibleInTranscriptOnly"`
@@ -348,6 +349,13 @@ func claudeChatRecord(line []byte, sidechain bool) ([]proto.ChatRow, *proto.Chat
 		timestamp = l.Timestamp
 		if l.InterruptedMessageID != "" {
 			notice(proto.ChatNoticeInterrupted, "")
+			break
+		}
+		// Code Mode: what the background code told woke the agent, idle, to a turn of
+		// its own. The events follow as an attachment, which one delivered mid-turn is
+		// too (protocol §6.13).
+		if l.IsMeta && l.TurnOrigin == "system" {
+			notice(proto.ChatNoticeWake, "")
 			break
 		}
 		content, ok := claudeChatMessage(l.Message)

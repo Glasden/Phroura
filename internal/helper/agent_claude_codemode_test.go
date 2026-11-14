@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,7 +34,7 @@ func claudeCodeModeRows(t *testing.T) [][]proto.ChatRow {
 
 func TestClaudeChatCodeMode(t *testing.T) {
 	all := claudeCodeModeRows(t)
-	if len(all) != 43 {
+	if len(all) != 46 {
 		t.Fatalf("fixture has %d lines", len(all))
 	}
 	one := func(line int, kind string) proto.ChatRow {
@@ -150,6 +151,34 @@ func TestClaudeChatVirtualResultShapes(t *testing.T) {
 		text, truncated := claudeChatVirtualResult(json.RawMessage(tc.raw))
 		if text != tc.text || truncated != tc.truncated {
 			t.Errorf("%s: %q %v", tc.name, text, truncated)
+		}
+	}
+}
+
+// TestClaudeChatCodeModeWake: what the background code told reaches the agent as
+// events, mid-turn with the next request and nothing of its own in the record; to an
+// idle agent as a turn Claude Code begins itself, with an empty meta message, which
+// is a notice that starts a turn (protocol §6.13, ADR-0052).
+func TestClaudeChatCodeModeWake(t *testing.T) {
+	all := claudeCodeModeRows(t)
+	for _, line := range []int{43, 45} {
+		if len(all[line]) != 0 {
+			t.Fatalf("events, line %d: %+v", line, all[line])
+		}
+	}
+	if rows := all[44]; len(rows) != 1 || rows[0].Kind != proto.ChatKindNotice || rows[0].Notice != proto.ChatNoticeWake ||
+		rows[0].Text != "" || rows[0].At != "2026-11-14T05:39:26.144Z" {
+		t.Fatalf("wake: %+v", rows)
+	}
+	// Another meta message, one the user's turn began with or one Claude Code began
+	// for another reason, is not a wake.
+	for _, line := range []string{
+		`{"type":"user","isMeta":true,"message":{"role":"user","content":[]}}`,
+		`{"type":"user","isMeta":true,"turnOrigin":"auto_continuation","message":{"role":"user","content":[]}}`,
+		`{"type":"user","turnOrigin":"system","message":{"role":"user","content":"hi"}}`,
+	} {
+		if rows := (claudeAgent{}).ChatRows([]byte(line)); slices.ContainsFunc(rows, func(r proto.ChatRow) bool { return r.Notice == proto.ChatNoticeWake }) {
+			t.Fatalf("%s: %+v", line, rows)
 		}
 	}
 }
