@@ -6,11 +6,7 @@ import 'transport.dart';
 /// Asks the server for its host key and hangs up before authenticating, so the
 /// user can compare the fingerprint before any key of theirs is offered.
 /// The result is written as `ssh-keygen -lf` writes it: `SHA256:<base64>`.
-Future<String> probeHostKey(
-  String host,
-  int port, {
-  Duration timeout = const Duration(seconds: 15),
-}) async {
+Future<String> probeHostKey(String host, int port, {Duration timeout = const Duration(seconds: 15)}) async {
   SSHSocket? socket;
   SSHClient? client;
   String? fingerprint;

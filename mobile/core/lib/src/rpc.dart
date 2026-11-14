@@ -40,8 +40,7 @@ class RpcPeer {
     );
     transport.done.then((code) {
       // stdout can have buffered final responses; its onDone is authoritative.
-      if (code == 127)
-        fail(const LinkFailure('helper missing', permanent: true));
+      if (code == 127) fail(const LinkFailure('helper missing', permanent: true));
     }, onError: (Object _) => fail(const LinkFailure('connection lost')));
   }
   final ServeTransport transport;
@@ -55,11 +54,7 @@ class RpcPeer {
   LinkFailure? _failure;
   Future<LinkFailure> get done => _done.future;
 
-  Future<JsonMap> call(
-    String method, [
-    JsonMap params = const {},
-    Duration? deadline,
-  ]) async {
+  Future<JsonMap> call(String method, [JsonMap params = const {}, Duration? deadline]) async {
     if (_failure != null) throw _failure!;
     final id = _id++;
     final reply = Completer<JsonMap>();
@@ -68,11 +63,7 @@ class RpcPeer {
     // failure can otherwise complete an unobserved error future.
     final answer = reply.future.timeout(deadline ?? timeout);
     try {
-      transport.write(
-        utf8.encode(
-          '${jsonEncode({'jsonrpc': '2.0', 'id': id, 'method': method, 'params': params})}\n',
-        ),
-      );
+      transport.write(utf8.encode('${jsonEncode({'jsonrpc': '2.0', 'id': id, 'method': method, 'params': params})}\n'));
     } catch (_) {
       fail(const LinkFailure('connection lost'));
     }
@@ -117,10 +108,7 @@ class RpcPeer {
             }
           }
         } else {
-          onNotification(
-            message['method'] as String,
-            jsonMap(message['params']),
-          );
+          onNotification(message['method'] as String, jsonMap(message['params']));
         }
         start = end + 1;
       }

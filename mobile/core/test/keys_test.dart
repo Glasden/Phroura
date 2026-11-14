@@ -23,9 +23,6 @@ void main() {
     final out = await Process.run('ssh-keygen', ['-y', '-f', file.path]);
     expect(out.exitCode, 0, reason: '${out.stderr}');
     final derived = (out.stdout as String).trim().split(' ');
-    expect(
-      derived.take(2).join(' '),
-      key.publicLine.split(' ').take(2).join(' '),
-    );
+    expect(derived.take(2).join(' '), key.publicLine.split(' ').take(2).join(' '));
   });
 }

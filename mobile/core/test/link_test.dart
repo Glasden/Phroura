@@ -57,20 +57,17 @@ void main() {
       expect(connector.attempts, 1);
     });
   }
-  test(
-    'auth and hostkey permanent failures do not retry; retryNow restarts',
-    () async {
-      connector.failure = const LinkFailure('auth rejected', permanent: true);
-      await link.start();
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-      expect(connector.attempts, 1);
-      expect(link.status.permanent, true);
-      connector.failure = null;
-      link.retryNow();
-      await online();
-      expect(connector.attempts, 2);
-    },
-  );
+  test('auth and hostkey permanent failures do not retry; retryNow restarts', () async {
+    connector.failure = const LinkFailure('auth rejected', permanent: true);
+    await link.start();
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(connector.attempts, 1);
+    expect(link.status.permanent, true);
+    connector.failure = null;
+    link.retryNow();
+    await online();
+    expect(connector.attempts, 2);
+  });
   test('exit 127 is permanent helper missing', () async {
     connector.create = (_) {
       final t = FakeTransport();
@@ -101,22 +98,13 @@ void main() {
     expect(downs[1]['exitCode'], 1);
   });
   test('half-open serve times out heartbeat and reconnects', () async {
-    connector.create = (attempt) =>
-        FakeTransport()..answerHeartbeat = attempt != 1;
+    connector.create = (attempt) => FakeTransport()..answerHeartbeat = attempt != 1;
     start();
     await online();
-    await until(
-      () => connector.attempts >= 2 && link.status.phase == LinkPhase.online,
-    );
+    await until(() => connector.attempts >= 2 && link.status.phase == LinkPhase.online);
     expect(connector.transports.first.closed, true);
-    expect(
-      log.entries.where((e) => e['kind'] == 'heartbeat.timeout'),
-      hasLength(1),
-    );
-    expect(
-      log.entries.where((e) => e['kind'] == 'link.down').single['reason'],
-      'heartbeat timed out',
-    );
+    expect(log.entries.where((e) => e['kind'] == 'heartbeat.timeout'), hasLength(1));
+    expect(log.entries.where((e) => e['kind'] == 'link.down').single['reason'], 'heartbeat timed out');
   });
   test('poke probes online immediately and wakes a backoff', () async {
     await link.dispose();
@@ -140,105 +128,70 @@ void main() {
     await online();
     expect(connector.attempts, 2);
   });
-  test(
-    'network errors back off exponentially to cap; stop interrupts wait',
-    () async {
-      connector.failure = const LinkFailure('network unreachable');
-      start();
-      await until(
-        () => log.entries.where((e) => e['kind'] == 'retry.wait').length >= 4,
-      );
-      final delays = log.entries
-          .where((e) => e['kind'] == 'retry.wait')
-          .map((e) => e['seconds'])
-          .toList();
-      expect(delays.take(4), [0.01, 0.02, 0.04, 0.04]);
-      await link.stop();
-      expect(link.status.phase, LinkPhase.stopped);
-    },
-  );
+  test('network errors back off exponentially to cap; stop interrupts wait', () async {
+    connector.failure = const LinkFailure('network unreachable');
+    start();
+    await until(() => log.entries.where((e) => e['kind'] == 'retry.wait').length >= 4);
+    final delays = log.entries.where((e) => e['kind'] == 'retry.wait').map((e) => e['seconds']).toList();
+    expect(delays.take(4), [0.01, 0.02, 0.04, 0.04]);
+    await link.stop();
+    expect(link.status.phase, LinkPhase.stopped);
+  });
   test('pending history fails promptly on disconnection', () async {
     start();
     await online();
-    final feed = link.openChat(
-      agent: 'claude',
-      path: '/fixture/projects/p/a.jsonl',
-    );
+    final feed = link.openChat(agent: 'claude', path: '/fixture/projects/p/a.jsonl');
     final t = connector.transports.single;
     await until(() => t.calls.any((r) => r['method'] == 'chat.subscribe'));
     t.handler = (r) {
       if (r['method'] != 'chat.history') t.respond(r);
     };
-    final expectation = expectLater(
-      feed.history(before: 100),
-      throwsA(isA<LinkFailure>()),
-    );
+    final expectation = expectLater(feed.history(before: 100), throwsA(isA<LinkFailure>()));
     await t.disconnect();
     await expectation;
   });
-  test(
-    'restore tmux and Chat after/file; reset without file clears cursor',
-    () async {
-      final feed = link.openChat(
-        agent: 'claude',
-        path: '/fixture/projects/p/a.jsonl',
-      );
-      final updates = <ChatUpdate>[];
-      final sub = feed.updates.listen(updates.add);
-      start();
-      await online();
-      final t = connector.transports.single;
-      t.notify('chat.rows', {
-        'subscriptionId': feed.subscriptionId,
-        'reset': true,
-        'file': 'device:inode',
-        'start': 10,
-        'end': 20,
-        'rows': [],
-      });
-      await until(() => updates.length == 1);
-      await t.disconnect();
-      await until(
-        () => connector.attempts == 2 && link.status.phase == LinkPhase.online,
-      );
-      final resumed = connector.transports.last;
-      final req = resumed.calls.singleWhere(
-        (r) => r['method'] == 'chat.subscribe',
-      );
-      expect(jsonMap(req['params'])['after'], 20);
-      expect(jsonMap(req['params'])['file'], 'device:inode');
-      expect(resumed.calls[1]['method'], 'tmux.subscribe');
-      resumed.notify('chat.rows', {
-        'subscriptionId': feed.subscriptionId,
-        'reset': true,
-        'start': 0,
-        'end': 0,
-        'rows': [],
-      });
-      await until(() => updates.length == 2);
-      await resumed.disconnect();
-      await until(
-        () => connector.attempts == 3 && link.status.phase == LinkPhase.online,
-      );
-      final req3 = jsonMap(
-        connector.transports.last.calls.singleWhere(
-          (r) => r['method'] == 'chat.subscribe',
-        )['params'],
-      );
-      expect(req3.containsKey('after'), false);
-      expect(req3.containsKey('file'), false);
-      await feed.close();
-      await sub.cancel();
-      expect(
-        connector.transports.last.calls.last['method'],
-        'chat.unsubscribe',
-      );
-    },
-  );
+  test('restore tmux and Chat after/file; reset without file clears cursor', () async {
+    final feed = link.openChat(agent: 'claude', path: '/fixture/projects/p/a.jsonl');
+    final updates = <ChatUpdate>[];
+    final sub = feed.updates.listen(updates.add);
+    start();
+    await online();
+    final t = connector.transports.single;
+    t.notify('chat.rows', {
+      'subscriptionId': feed.subscriptionId,
+      'reset': true,
+      'file': 'device:inode',
+      'start': 10,
+      'end': 20,
+      'rows': [],
+    });
+    await until(() => updates.length == 1);
+    await t.disconnect();
+    await until(() => connector.attempts == 2 && link.status.phase == LinkPhase.online);
+    final resumed = connector.transports.last;
+    final req = resumed.calls.singleWhere((r) => r['method'] == 'chat.subscribe');
+    expect(jsonMap(req['params'])['after'], 20);
+    expect(jsonMap(req['params'])['file'], 'device:inode');
+    expect(resumed.calls[1]['method'], 'tmux.subscribe');
+    resumed.notify('chat.rows', {
+      'subscriptionId': feed.subscriptionId,
+      'reset': true,
+      'start': 0,
+      'end': 0,
+      'rows': [],
+    });
+    await until(() => updates.length == 2);
+    await resumed.disconnect();
+    await until(() => connector.attempts == 3 && link.status.phase == LinkPhase.online);
+    final req3 = jsonMap(connector.transports.last.calls.singleWhere((r) => r['method'] == 'chat.subscribe')['params']);
+    expect(req3.containsKey('after'), false);
+    expect(req3.containsKey('file'), false);
+    await feed.close();
+    await sub.cancel();
+    expect(connector.transports.last.calls.last['method'], 'chat.unsubscribe');
+  });
   test('reconnect snapshot emits offline event; baseline is silent', () async {
-    connector.create = (attempt) =>
-        FakeTransport()
-          ..initial = snap(attempt == 1 ? 'running' : 'waiting').toJson();
+    connector.create = (attempt) => FakeTransport()..initial = snap(attempt == 1 ? 'running' : 'waiting').toJson();
     final events = <AgentEvent>[];
     final sub = link.agentEvents.listen(events.add);
     start();
@@ -260,9 +213,7 @@ void main() {
     final t = connector.transports.single;
     final j = snap('idle').toJson();
     j['sessions'] = [TmuxSession(name: '中文🙂').toJson()];
-    final bytes = utf8.encode(
-      '${jsonEncode({'jsonrpc': '2.0', 'method': 'tmux.changed', 'params': j})}\n',
-    );
+    final bytes = utf8.encode('${jsonEncode({'jsonrpc': '2.0', 'method': 'tmux.changed', 'params': j})}\n');
     final i = bytes.indexOf(0xe4) + 1;
     t.output.add(bytes.sublist(0, i));
     t.output.add(bytes.sublist(i));
@@ -275,13 +226,8 @@ void main() {
     final t = connector.transports.single;
     t.output.add(List.filled(1 << 20, 65));
     t.output.add([65]);
-    await until(
-      () => connector.attempts == 2 && link.status.phase == LinkPhase.online,
-    );
-    expect(
-      log.entries.singleWhere((e) => e['kind'] == 'link.down')['reason'],
-      'protocol error',
-    );
+    await until(() => connector.attempts == 2 && link.status.phase == LinkPhase.online);
+    expect(log.entries.singleWhere((e) => e['kind'] == 'link.down')['reason'], 'protocol error');
     expect(jsonEncode(log.entries), isNot(contains('/private')));
   });
   test('invalid chat path reports feed error without reconnecting', () async {
@@ -309,19 +255,13 @@ void main() {
     await sub.cancel();
   });
   test('feed opened while restoring another feed is also subscribed', () async {
-    final a = link.openChat(
-      agent: 'claude',
-      path: '/fixture/projects/p/a.jsonl',
-    );
+    final a = link.openChat(agent: 'claude', path: '/fixture/projects/p/a.jsonl');
     ChatFeed? b;
     connector.create = (_) {
       final t = FakeTransport();
       t.handler = (r) {
         if (r['method'] == 'chat.subscribe' && b == null) {
-          b = link.openChat(
-            agent: 'claude',
-            path: '/fixture/projects/p/b.jsonl',
-          );
+          b = link.openChat(agent: 'claude', path: '/fixture/projects/p/b.jsonl');
         }
         t.respond(r);
       };
@@ -329,29 +269,21 @@ void main() {
     };
     start();
     await online();
-    final calls = connector.transports.single.calls.where(
-      (r) => r['method'] == 'chat.subscribe',
-    );
+    final calls = connector.transports.single.calls.where((r) => r['method'] == 'chat.subscribe');
     expect(calls, hasLength(2));
     expect(
       calls.map((r) => jsonMap(r['params'])['subscriptionId']),
       containsAll([a.subscriptionId, b!.subscriptionId]),
     );
   });
-  test(
-    'default connector rejects invalid key without network/retries',
-    () async {
-      await link.dispose();
-      link = Link(target: target, log: log, options: fast);
-      await link.start();
-      expect(link.status.phase, LinkPhase.failed);
-      expect(link.status.reason, 'invalid private key');
-      expect(
-        log.entries.where((e) => e['kind'] == 'connect.start'),
-        hasLength(1),
-      );
-    },
-  );
+  test('default connector rejects invalid key without network/retries', () async {
+    await link.dispose();
+    link = Link(target: target, log: log, options: fast);
+    await link.start();
+    expect(link.status.phase, LinkPhase.failed);
+    expect(link.status.reason, 'invalid private key');
+    expect(log.entries.where((e) => e['kind'] == 'connect.start'), hasLength(1));
+  });
   test('stop cancels a connector that completes late', () async {
     await link.dispose();
     final late = LateConnector();
@@ -368,19 +300,9 @@ void main() {
       final t = FakeTransport();
       t.handler = (r) {
         if (r['method'] == 'tmux.subscribe') {
-          final baseline = {
-            'jsonrpc': '2.0',
-            'id': r['id'],
-            'result': snap('running').toJson(),
-          };
-          final newer = {
-            'jsonrpc': '2.0',
-            'method': 'tmux.changed',
-            'params': snap('waiting').toJson(),
-          };
-          t.output.add(
-            utf8.encode('${jsonEncode(baseline)}\n${jsonEncode(newer)}\n'),
-          );
+          final baseline = {'jsonrpc': '2.0', 'id': r['id'], 'result': snap('running').toJson()};
+          final newer = {'jsonrpc': '2.0', 'method': 'tmux.changed', 'params': snap('waiting').toJson()};
+          t.output.add(utf8.encode('${jsonEncode(baseline)}\n${jsonEncode(newer)}\n'));
         } else {
           t.respond(r);
         }
@@ -391,10 +313,7 @@ void main() {
     final sub = link.agentEvents.listen(events.add);
     start();
     await online();
-    expect(
-      link.snapshot!.sessions.single.windows.single.panes.single.agent!.state,
-      'waiting',
-    );
+    expect(link.snapshot!.sessions.single.windows.single.panes.single.agent!.state, 'waiting');
     expect(events.map((e) => e.kind), [AgentEventKind.needsYou]);
     await sub.cancel();
   });
@@ -402,10 +321,7 @@ void main() {
     final t = FakeTransport();
     final rpc = RpcPeer(t, (_, _) {}, const Duration(milliseconds: 15));
     await rpc.call('hello');
-    await expectLater(
-      rpc.call('never.replies'),
-      throwsA(isA<TimeoutException>()),
-    );
+    await expectLater(rpc.call('never.replies'), throwsA(isA<TimeoutException>()));
     expect(t.calls.map((r) => r['id']).toList(), [0, 1]);
     await rpc.close();
   });
@@ -418,24 +334,20 @@ void main() {
     await expectLater(rpc.call('hello'), throwsA(isA<LinkFailure>()));
     await rpc.close();
   });
-  test(
-    'stop cancels setup, preserves snapshot, start establishes new baseline',
-    () async {
-      start();
-      await online();
-      final last = link.snapshot;
-      await link.stop();
-      expect(identical(last, link.snapshot), true);
-      start();
-      await online();
-      expect(connector.attempts, 2);
-    },
-  );
+  test('stop cancels setup, preserves snapshot, start establishes new baseline', () async {
+    start();
+    await online();
+    final last = link.snapshot;
+    await link.stop();
+    expect(identical(last, link.snapshot), true);
+    start();
+    await online();
+    expect(connector.attempts, 2);
+  });
 }
 
 class LateConnector extends ServeConnector {
   final completion = Completer<ServeTransport>();
   @override
-  Future<ServeTransport> connect(SshTarget target, LinkOptions options) =>
-      completion.future;
+  Future<ServeTransport> connect(SshTarget target, LinkOptions options) => completion.future;
 }

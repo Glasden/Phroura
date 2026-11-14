@@ -2,11 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:phroura_core/phroura_core.dart';
 
-const target = SshTarget(
-  host: 'fixture.invalid',
-  user: 'fixture',
-  privateKeyPem: 'fixture',
-);
+const target = SshTarget(host: 'fixture.invalid', user: 'fixture', privateKeyPem: 'fixture');
 const fast = LinkOptions(
   heartbeatInterval: Duration(milliseconds: 30),
   heartbeatTimeout: Duration(milliseconds: 25),
@@ -18,8 +14,7 @@ const fast = LinkOptions(
 class MemoryLog implements EventSink {
   final entries = <Map<String, Object?>>[];
   @override
-  void add(String kind, [Map<String, Object?> data = const {}]) =>
-      entries.add({...data, 'kind': kind});
+  void add(String kind, [Map<String, Object?> data = const {}]) => entries.add({...data, 'kind': kind});
 }
 
 class FakeTransport extends ServeTransport {
@@ -35,12 +30,9 @@ class FakeTransport extends ServeTransport {
   Stream<List<int>> get stdout => output.stream;
   @override
   Future<int?> get done => exit.future;
-  void emit(Object message) =>
-      output.add(utf8.encode('${jsonEncode(message)}\n'));
-  void notify(String method, Object params) =>
-      emit({'jsonrpc': '2.0', 'method': method, 'params': params});
-  void result(Map<String, Object?> req, Object result) =>
-      emit({'jsonrpc': '2.0', 'id': req['id'], 'result': result});
+  void emit(Object message) => output.add(utf8.encode('${jsonEncode(message)}\n'));
+  void notify(String method, Object params) => emit({'jsonrpc': '2.0', 'method': method, 'params': params});
+  void result(Map<String, Object?> req, Object result) => emit({'jsonrpc': '2.0', 'id': req['id'], 'result': result});
   void error(Map<String, Object?> req, int code, [String? reason]) => emit({
     'jsonrpc': '2.0',
     'id': req['id'],
@@ -105,10 +97,7 @@ class FakeConnector extends ServeConnector {
   }
 }
 
-Future<void> until(
-  bool Function() condition, [
-  Duration timeout = const Duration(seconds: 3),
-]) async {
+Future<void> until(bool Function() condition, [Duration timeout = const Duration(seconds: 3)]) async {
   final watch = Stopwatch()..start();
   while (!condition()) {
     if (watch.elapsed > timeout) throw TimeoutException('condition timed out');

@@ -28,25 +28,14 @@ class IntegrationHarness {
       await Directory('${temp.path}/home').create();
       await File(record).parent.create(recursive: true);
       await File(record).writeAsString(userLine('initial fixture row'));
-      await tmux([
-        'new-session',
-        '-d',
-        '-s',
-        mainSession,
-        '-c',
-        temp.path,
-        'sleep 3600',
-      ]);
+      await tmux(['new-session', '-d', '-s', mainSession, '-c', temp.path, 'sleep 3600']);
       final keyPath =
-          Platform.environment['PHROURA_IT_KEY'] ??
-          '${Platform.environment['HOME']}/.ssh/phroura_test_ed25519';
+          Platform.environment['PHROURA_IT_KEY'] ?? '${Platform.environment['HOME']}/.ssh/phroura_test_ed25519';
       target = SshTarget(
         host: '127.0.0.1',
         port: 22,
         user: Platform.environment['USER'] ?? 'ubuntu',
-        privateKeyPem: loadSshIdentity
-            ? await File(keyPath).readAsString()
-            : '',
+        privateKeyPem: loadSshIdentity ? await File(keyPath).readAsString() : '',
         serveCommand:
             'env HOME=${shellQuote('${temp.path}/home')} CLAUDE_CONFIG_DIR=${shellQuote('${temp.path}/config')} ${shellQuote(helper)} serve --stdio --tmux-socket ${shellQuote(socket)}',
       );
@@ -56,32 +45,28 @@ class IntegrationHarness {
     }
   }
 
-  Future<void> tmux(List<String> args) =>
-      _run('tmux', ['-S', socket, '-f', '/dev/null', ...args]);
+  Future<void> tmux(List<String> args) => _run('tmux', ['-S', socket, '-f', '/dev/null', ...args]);
   Future<void> cleanup() async {
     // Only the socket this harness created; never a process-name kill.
     await Process.run('tmux', ['-S', socket, 'kill-server']);
     if (await temp.exists()) await temp.delete(recursive: true);
   }
 
-  SshTarget withIdentity({String? pem, String? hostKey, String? command}) =>
-      SshTarget(
-        host: target.host,
-        port: target.port,
-        user: target.user,
-        privateKeyPem: pem ?? target.privateKeyPem,
-        hostKey: hostKey,
-        serveCommand: command ?? target.serveCommand,
-      );
+  SshTarget withIdentity({String? pem, String? hostKey, String? command}) => SshTarget(
+    host: target.host,
+    port: target.port,
+    user: target.user,
+    privateKeyPem: pem ?? target.privateKeyPem,
+    hostKey: hostKey,
+    serveCommand: command ?? target.serveCommand,
+  );
   Future<String> unauthorizedKey() async {
     final file = '${temp.path}/unauthorized';
     await _run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file]);
     return File(file).readAsString();
   }
 
-  Future<void> append(String text) => File(
-    record,
-  ).writeAsString(userLine(text), mode: FileMode.append, flush: true);
+  Future<void> append(String text) => File(record).writeAsString(userLine(text), mode: FileMode.append, flush: true);
   static String userLine(String text) =>
       '${jsonEncode({
         'type': 'user',
@@ -89,33 +74,20 @@ class IntegrationHarness {
       })}\n';
 }
 
-Future<void> _run(
-  String command,
-  List<String> args, {
-  String? cwd,
-  Map<String, String>? environment,
-}) async {
-  final result = await Process.run(
-    command,
-    args,
-    workingDirectory: cwd,
-    environment: environment,
-  );
-  if (result.exitCode != 0)
-    throw StateError('$command failed with exit ${result.exitCode}');
+Future<void> _run(String command, List<String> args, {String? cwd, Map<String, String>? environment}) async {
+  final result = await Process.run(command, args, workingDirectory: cwd, environment: environment);
+  if (result.exitCode != 0) throw StateError('$command failed with exit ${result.exitCode}');
 }
 
 class IntegrationLog implements EventSink {
   final events = <Map<String, Object?>>[];
   @override
-  void add(String kind, [Map<String, Object?> data = const {}]) =>
-      events.add({...data, 'kind': kind});
+  void add(String kind, [Map<String, Object?> data = const {}]) => events.add({...data, 'kind': kind});
 }
 
 /// Owns only transports it created; disconnectNow destroys that SSH socket.
 class FaultConnector extends ServeConnector {
-  FaultConnector([ServeConnector? delegate])
-    : delegate = delegate ?? SshServeConnector();
+  FaultConnector([ServeConnector? delegate]) : delegate = delegate ?? SshServeConnector();
   final ServeConnector delegate;
   ServeTransport? active;
   int injected = 0;
@@ -137,14 +109,10 @@ class FaultConnector extends ServeConnector {
   void cancelPending() => delegate.cancelPending();
 }
 
-Future<void> waitFor(
-  bool Function() condition, {
-  Duration timeout = const Duration(seconds: 25),
-}) async {
+Future<void> waitFor(bool Function() condition, {Duration timeout = const Duration(seconds: 25)}) async {
   final watch = Stopwatch()..start();
   while (!condition()) {
-    if (watch.elapsed > timeout)
-      throw TimeoutException('integration condition timed out');
+    if (watch.elapsed > timeout) throw TimeoutException('integration condition timed out');
     await Future<void>.delayed(const Duration(milliseconds: 25));
   }
 }

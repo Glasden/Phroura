@@ -1,24 +1,17 @@
 typedef JsonMap = Map<String, Object?>;
 JsonMap jsonMap(Object? value) => Map<String, Object?>.from(value as Map);
 JsonMap? optionalMap(Object? value) => value is Map ? jsonMap(value) : null;
-DateTime? jsonTime(Object? value) =>
-    value is String ? DateTime.tryParse(value) : null;
-List<T> jsonList<T>(Object? value, T Function(JsonMap) parse) => value is List
-    ? value.map((e) => parse(jsonMap(e))).toList(growable: false)
-    : <T>[];
+DateTime? jsonTime(Object? value) => value is String ? DateTime.tryParse(value) : null;
+List<T> jsonList<T>(Object? value, T Function(JsonMap) parse) =>
+    value is List ? value.map((e) => parse(jsonMap(e))).toList(growable: false) : <T>[];
 
 class TmuxSnapshot {
   const TmuxSnapshot({this.socket, this.sessions = const []});
   final String? socket;
   final List<TmuxSession> sessions;
-  factory TmuxSnapshot.fromJson(JsonMap j) => TmuxSnapshot(
-    socket: j['socket'] as String?,
-    sessions: jsonList(j['sessions'], TmuxSession.fromJson),
-  );
-  JsonMap toJson() => {
-    if (socket != null) 'socket': socket,
-    'sessions': sessions.map((e) => e.toJson()).toList(),
-  };
+  factory TmuxSnapshot.fromJson(JsonMap j) =>
+      TmuxSnapshot(socket: j['socket'] as String?, sessions: jsonList(j['sessions'], TmuxSession.fromJson));
+  JsonMap toJson() => {if (socket != null) 'socket': socket, 'sessions': sessions.map((e) => e.toJson()).toList()};
 }
 
 class TmuxSession {
@@ -59,12 +52,7 @@ class TmuxSession {
 }
 
 class TmuxWindow {
-  const TmuxWindow({
-    this.id = '',
-    this.name = '',
-    this.active = false,
-    this.panes = const [],
-  });
+  const TmuxWindow({this.id = '', this.name = '', this.active = false, this.panes = const []});
   final String id;
   final String name;
   final bool active;
@@ -75,23 +63,11 @@ class TmuxWindow {
     active: j['active'] as bool? ?? false,
     panes: jsonList(j['panes'], TmuxPane.fromJson),
   );
-  JsonMap toJson() => {
-    'id': id,
-    'name': name,
-    'active': active,
-    'panes': panes.map((e) => e.toJson()).toList(),
-  };
+  JsonMap toJson() => {'id': id, 'name': name, 'active': active, 'panes': panes.map((e) => e.toJson()).toList()};
 }
 
 class TmuxPane {
-  const TmuxPane({
-    this.id = '',
-    this.pid = 0,
-    this.cwd = '',
-    this.command = '',
-    this.agent,
-    this.active = false,
-  });
+  const TmuxPane({this.id = '', this.pid = 0, this.cwd = '', this.command = '', this.agent, this.active = false});
   final String id;
   final int pid;
   final String cwd;
@@ -117,14 +93,7 @@ class TmuxPane {
 }
 
 class PaneAgent {
-  const PaneAgent({
-    this.kind = '',
-    this.pid = 0,
-    this.state,
-    this.waiting,
-    this.sessionId,
-    this.transcriptPath,
-  });
+  const PaneAgent({this.kind = '', this.pid = 0, this.state, this.waiting, this.sessionId, this.transcriptPath});
   final String kind;
   final int pid;
 
@@ -299,14 +268,9 @@ class ChatHistoryPage {
   const ChatHistoryPage({this.start = 0, this.rows = const []});
   final int start;
   final List<ChatRow> rows;
-  factory ChatHistoryPage.fromJson(JsonMap j) => ChatHistoryPage(
-    start: j['start'] as int? ?? 0,
-    rows: jsonList(j['rows'], ChatRow.fromJson),
-  );
-  JsonMap toJson() => {
-    'start': start,
-    'rows': rows.map((e) => e.toJson()).toList(),
-  };
+  factory ChatHistoryPage.fromJson(JsonMap j) =>
+      ChatHistoryPage(start: j['start'] as int? ?? 0, rows: jsonList(j['rows'], ChatRow.fromJson));
+  JsonMap toJson() => {'start': start, 'rows': rows.map((e) => e.toJson()).toList()};
 }
 
 enum AgentEventKind { needsYou, turnEnded }
@@ -347,12 +311,7 @@ class AgentEvent {
 
 /// Compare only consecutive snapshots from the same tmux server. Null previous
 /// establishes a baseline; process replacement/removal cannot emit an event.
-List<AgentEvent> diffAgentStates(
-  TmuxSnapshot? previous,
-  TmuxSnapshot next, {
-  bool whileOffline = false,
-  DateTime? at,
-}) {
+List<AgentEvent> diffAgentStates(TmuxSnapshot? previous, TmuxSnapshot next, {bool whileOffline = false, DateTime? at}) {
   if (previous == null || previous.socket != next.socket) return [];
   final old = <String, PaneAgent>{};
   for (final s in previous.sessions) {
@@ -367,13 +326,10 @@ List<AgentEvent> diffAgentStates(
     for (final w in s.windows) {
       for (final p in w.panes) {
         final a = p.agent, b = old[p.id];
-        if (a == null || b == null || a.pid != b.pid || a.kind != b.kind)
-          continue;
+        if (a == null || b == null || a.pid != b.pid || a.kind != b.kind) continue;
         AgentEventKind? kind;
-        if (a.state == 'waiting' && b.state != 'waiting')
-          kind = AgentEventKind.needsYou;
-        if (a.state == 'idle' && b.state == 'running')
-          kind = AgentEventKind.turnEnded;
+        if (a.state == 'waiting' && b.state != 'waiting') kind = AgentEventKind.needsYou;
+        if (a.state == 'idle' && b.state == 'running') kind = AgentEventKind.turnEnded;
         if (kind != null)
           events.add(
             AgentEvent(
@@ -408,9 +364,7 @@ class ChatState {
       delegations = null;
     }
     for (final row in update.rows) {
-      final i = rows.indexWhere(
-        (r) => r.offset == row.offset && r.index == row.index,
-      );
+      final i = rows.indexWhere((r) => r.offset == row.offset && r.index == row.index);
       if (i < 0) {
         rows.add(row);
       } else {
@@ -422,9 +376,7 @@ class ChatState {
     if (update.model != null) {
       final incoming = update.model!;
       final merged = <String, Object?>{...?model};
-      if (incoming['id'] != null &&
-          merged['id'] != null &&
-          incoming['id'] != merged['id']) {
+      if (incoming['id'] != null && merged['id'] != null && incoming['id'] != merged['id']) {
         if (!incoming.containsKey('name')) merged.remove('name');
         if (!incoming.containsKey('window')) merged.remove('window');
       }
@@ -442,4 +394,295 @@ class ChatState {
     if (update.delegations != null) delegations = update.delegations;
     ended = update.ended;
   }
+}
+
+// Chat control models (protocol §6.14–6.15, §6.20–6.21).
+class ChatPromptParams {
+  const ChatPromptParams({required this.session, required this.agent, this.content = false});
+  final String session;
+  final String agent;
+  final bool content;
+  factory ChatPromptParams.fromJson(JsonMap j) => ChatPromptParams(
+    session: j['session'] as String,
+    agent: j['agent'] as String,
+    content: j['content'] as bool? ?? false,
+  );
+  JsonMap toJson() => {'session': session, 'agent': agent, if (content) 'content': content};
+}
+
+class ChatPromptResult {
+  const ChatPromptResult({
+    this.open = false,
+    this.first,
+    this.last = -1,
+    this.cols = 0,
+    this.rows = 0,
+    this.inMode = false,
+    this.agent,
+    this.screen,
+  });
+  final bool open;
+  final int? first;
+  final int last;
+  final int cols;
+  final int rows;
+  final bool inMode;
+  final PaneAgent? agent;
+  final ChatScreen? screen;
+  factory ChatPromptResult.fromJson(JsonMap j) => ChatPromptResult(
+    open: j['open'] as bool? ?? false,
+    first: j['first'] as int?,
+    last: j['last'] as int? ?? -1,
+    cols: j['cols'] as int? ?? 0,
+    rows: j['rows'] as int? ?? 0,
+    inMode: j['inMode'] as bool? ?? false,
+    agent: j['agent'] == null ? null : PaneAgent.fromJson(jsonMap(j['agent'])),
+    screen: j['screen'] == null ? null : ChatScreen.fromJson(jsonMap(j['screen'])),
+  );
+  JsonMap toJson() => {
+    'open': open,
+    if (first != null) 'first': first,
+    'last': last,
+    'cols': cols,
+    'rows': rows,
+    if (inMode) 'inMode': inMode,
+    if (agent != null) 'agent': agent?.toJson(),
+    if (screen != null) 'screen': screen?.toJson(),
+  };
+}
+
+class ChatReadyParams {
+  const ChatReadyParams({required this.session, required this.agent, this.interrupt = false, this.images = 0});
+  final String session;
+  final String agent;
+  final bool interrupt;
+  final int images;
+  factory ChatReadyParams.fromJson(JsonMap j) => ChatReadyParams(
+    session: j['session'] as String,
+    agent: j['agent'] as String,
+    interrupt: j['interrupt'] as bool? ?? false,
+    images: j['images'] as int? ?? 0,
+  );
+  JsonMap toJson() => {
+    'session': session,
+    'agent': agent,
+    if (interrupt) 'interrupt': interrupt,
+    if (images != 0) 'images': images,
+  };
+}
+
+class ChatReadyResult {
+  const ChatReadyResult({this.ready = false, this.reason});
+  final bool ready;
+  final String? reason;
+
+  /// Unknown or contradictory reasons fail closed; retain the wire fields.
+  bool get accepted => ready && reason == null;
+  factory ChatReadyResult.fromJson(JsonMap j) =>
+      ChatReadyResult(ready: j['ready'] as bool? ?? false, reason: j['reason'] as String?);
+  JsonMap toJson() => {'ready': ready, if (reason != null) 'reason': reason};
+}
+
+class ChatSendParams {
+  const ChatSendParams({
+    required this.session,
+    required this.agent,
+    this.text,
+    this.attachments = const [],
+    this.transcriptPath,
+  });
+  final String session;
+  final String agent;
+  final String? text;
+  final List<String> attachments;
+  final String? transcriptPath;
+  factory ChatSendParams.fromJson(JsonMap j) => ChatSendParams(
+    session: j['session'] as String,
+    agent: j['agent'] as String,
+    text: j['text'] as String?,
+    attachments: (j['attachments'] as List? ?? const []).cast<String>(),
+    transcriptPath: j['transcriptPath'] as String?,
+  );
+  JsonMap toJson() => {
+    'session': session,
+    'agent': agent,
+    if (text != null) 'text': text,
+    if (attachments.isNotEmpty) 'attachments': attachments,
+    if (transcriptPath != null) 'transcriptPath': transcriptPath,
+  };
+}
+
+class ChatSendResult {
+  const ChatSendResult({this.sent = false, this.reason, this.pasted = false});
+  final bool sent;
+  final String? reason;
+  final bool pasted;
+
+  /// Unknown or contradictory reasons fail closed; retain the wire fields.
+  bool get accepted => sent && reason == null;
+  factory ChatSendResult.fromJson(JsonMap j) => ChatSendResult(
+    sent: j['sent'] as bool? ?? false,
+    reason: j['reason'] as String?,
+    pasted: j['pasted'] as bool? ?? false,
+  );
+  JsonMap toJson() => {'sent': sent, if (reason != null) 'reason': reason, if (pasted) 'pasted': pasted};
+}
+
+class ChatInterruptParams {
+  const ChatInterruptParams({required this.session, required this.agent});
+  final String session;
+  final String agent;
+  factory ChatInterruptParams.fromJson(JsonMap j) =>
+      ChatInterruptParams(session: j['session'] as String, agent: j['agent'] as String);
+  JsonMap toJson() => {'session': session, 'agent': agent};
+}
+
+class ChatActionResult {
+  const ChatActionResult({this.sent = false, this.reason});
+  final bool sent;
+  final String? reason;
+
+  /// Unknown or contradictory reasons fail closed; retain the wire fields.
+  bool get accepted => sent && reason == null;
+  factory ChatActionResult.fromJson(JsonMap j) =>
+      ChatActionResult(sent: j['sent'] as bool? ?? false, reason: j['reason'] as String?);
+  JsonMap toJson() => {'sent': sent, if (reason != null) 'reason': reason};
+}
+
+class ChatKeysParams {
+  const ChatKeysParams({required this.session, required this.agent, required this.token, required this.keys});
+  final String session;
+  final String agent;
+  final String token;
+  final List<String> keys;
+  factory ChatKeysParams.fromJson(JsonMap j) => ChatKeysParams(
+    session: j['session'] as String,
+    agent: j['agent'] as String,
+    token: j['token'] as String,
+    keys: (j['keys'] as List? ?? const []).cast<String>(),
+  );
+  JsonMap toJson() => {'session': session, 'agent': agent, 'token': token, 'keys': keys};
+}
+
+class ChatScreen {
+  const ChatScreen({required this.token, this.lines = const [], this.cut = 0, this.form});
+  final String token;
+  final List<List<ChatSpan>> lines;
+  final int cut;
+  final ChatForm? form;
+  factory ChatScreen.fromJson(JsonMap j) => ChatScreen(
+    token: j['token'] as String,
+    lines: (j['lines'] as List? ?? const []).map((line) => jsonList(line, ChatSpan.fromJson)).toList(),
+    cut: j['cut'] as int? ?? 0,
+    form: j['form'] == null ? null : ChatForm.fromJson(jsonMap(j['form'])),
+  );
+  JsonMap toJson() => {
+    'token': token,
+    'lines': lines.map((line) => line.map((span) => span.toJson()).toList()).toList(),
+    if (cut != 0) 'cut': cut,
+    if (form != null) 'form': form?.toJson(),
+  };
+}
+
+class ChatSpan {
+  const ChatSpan({
+    required this.text,
+    this.fg,
+    this.bg,
+    this.bold = false,
+    this.dim = false,
+    this.italic = false,
+    this.underline = false,
+    this.reverse = false,
+  });
+  final String text;
+  final ChatColor? fg;
+  final ChatColor? bg;
+  final bool bold;
+  final bool dim;
+  final bool italic;
+  final bool underline;
+  final bool reverse;
+  factory ChatSpan.fromJson(JsonMap j) => ChatSpan(
+    text: j['text'] as String,
+    fg: j['fg'] == null ? null : ChatColor.fromJson(j['fg']!),
+    bg: j['bg'] == null ? null : ChatColor.fromJson(j['bg']!),
+    bold: j['bold'] as bool? ?? false,
+    dim: j['dim'] as bool? ?? false,
+    italic: j['italic'] as bool? ?? false,
+    underline: j['underline'] as bool? ?? false,
+    reverse: j['reverse'] as bool? ?? false,
+  );
+  JsonMap toJson() => {
+    'text': text,
+    if (fg != null) 'fg': fg?.toJson(),
+    if (bg != null) 'bg': bg?.toJson(),
+    if (bold) 'bold': bold,
+    if (dim) 'dim': dim,
+    if (italic) 'italic': italic,
+    if (underline) 'underline': underline,
+    if (reverse) 'reverse': reverse,
+  };
+}
+
+class ChatForm {
+  const ChatForm({
+    this.question,
+    this.options = const [],
+    this.multi = false,
+    this.next = const [],
+    this.cancel = const [],
+  });
+  final String? question;
+  final List<ChatFormOption> options;
+  final bool multi;
+  final List<String> next;
+  final List<String> cancel;
+  factory ChatForm.fromJson(JsonMap j) => ChatForm(
+    question: j['question'] as String?,
+    options: jsonList(j['options'], ChatFormOption.fromJson),
+    multi: j['multi'] as bool? ?? false,
+    next: (j['next'] as List? ?? const []).cast<String>(),
+    cancel: (j['cancel'] as List? ?? const []).cast<String>(),
+  );
+  JsonMap toJson() => {
+    if (question != null) 'question': question,
+    'options': options.map((option) => option.toJson()).toList(),
+    if (multi) 'multi': multi,
+    if (next.isNotEmpty) 'next': next,
+    if (cancel.isNotEmpty) 'cancel': cancel,
+  };
+}
+
+class ChatFormOption {
+  const ChatFormOption({required this.label, this.detail, this.current = false, this.checked, required this.keys});
+  final String label;
+  final String? detail;
+  final bool current;
+  final bool? checked;
+  final List<String> keys;
+  factory ChatFormOption.fromJson(JsonMap j) => ChatFormOption(
+    label: j['label'] as String,
+    detail: j['detail'] as String?,
+    current: j['current'] as bool? ?? false,
+    checked: j['checked'] as bool?,
+    keys: (j['keys'] as List? ?? const []).cast<String>(),
+  );
+  JsonMap toJson() => {
+    'label': label,
+    if (detail != null) 'detail': detail,
+    if (current) 'current': current,
+    if (checked != null) 'checked': checked,
+    'keys': keys,
+  };
+}
+
+/// An SGR palette index (0–255) or a true-color #rrggbb value.
+class ChatColor {
+  const ChatColor.index(int value) : index = value, rgb = null;
+  const ChatColor.rgb(String value) : rgb = value, index = null;
+  final int? index;
+  final String? rgb;
+  factory ChatColor.fromJson(Object value) => value is int ? ChatColor.index(value) : ChatColor.rgb(value as String);
+  Object toJson() => index ?? rgb!;
 }

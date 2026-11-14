@@ -1,0 +1,309 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:phroura_core/phroura_core.dart';
+import 'package:test/test.dart';
+import 'support.dart';
+
+// Split multiline JSONC examples without stripping // inside quoted strings.
+List<JsonMap> objects(String text) {
+  final result = <JsonMap>[];
+  var buffer = StringBuffer();
+  var depth = 0, i = 0;
+  var quoted = false, escaped = false;
+  while (i < text.length) {
+    final c = text[i++];
+    if (!quoted && c == '/' && i < text.length && text[i] == '/') {
+      while (i < text.length && text[i] != '\n') {
+        i++;
+      }
+      continue;
+    }
+    if (depth == 0 && c != '{') continue;
+    buffer.write(c);
+    if (quoted) {
+      if (escaped) {
+        escaped = false;
+      } else if (c == r'\') {
+        escaped = true;
+      } else if (c == '"') {
+        quoted = false;
+      }
+    } else if (c == '"') {
+      quoted = true;
+    } else if (c == '{') {
+      depth++;
+    } else if (c == '}') {
+      depth--;
+      if (depth == 0) {
+        result.add(jsonMap(jsonDecode(buffer.toString())));
+        buffer = StringBuffer();
+      }
+    }
+  }
+  expect(depth, 0);
+  return result;
+}
+
+const prompt = ChatPromptParams(session: 'ph-web-1', agent: 'claude', content: true);
+const ready = ChatReadyParams(session: 'ph-web-1', agent: 'claude', images: 2);
+const send = ChatSendParams(
+  session: 'ph-web-1',
+  agent: 'claude',
+  text: 'sentinel-user-text',
+  attachments: ['/fixture/file.txt'],
+  transcriptPath: '/fixture/transcript.jsonl',
+);
+const interrupt = ChatInterruptParams(session: 'ph-web-1', agent: 'claude');
+final keys = ChatKeysParams(session: 'ph-web-1', agent: 'claude', token: 'a' * 64, keys: const ['Down', 'Enter']);
+
+void main() {
+  final vectors = jsonMap(jsonDecode(File('test/fixtures/protocol_vectors.json').readAsStringSync()));
+  test('control vectors remain verbatim in protocol.md before parsing', () {
+    final doc = File('../../docs/protocol.md').readAsStringSync();
+    var total = 0;
+    for (final section in ['6.14.0', '6.14.1', '6.15.0', '6.20.0', '6.21.0']) {
+      final block = vectors[section] as String;
+      expect(doc, contains(block), reason: section);
+      final examples = objects(block);
+      total += examples.length;
+      for (final j in examples) {
+        JsonMap output;
+        if (section.startsWith('6.14')) {
+          output = j.containsKey('session')
+              ? ChatPromptParams.fromJson(j).toJson()
+              : j.containsKey('options')
+              ? ChatForm.fromJson(j).toJson()
+              : ChatPromptResult.fromJson(j).toJson();
+        } else if (section.startsWith('6.15')) {
+          output = j.containsKey('session')
+              ? ChatReadyParams.fromJson(j).toJson()
+              : ChatReadyResult.fromJson(j).toJson();
+        } else if (section.startsWith('6.20')) {
+          output = j.containsKey('session')
+              ? j.containsKey('text')
+                    ? ChatSendParams.fromJson(j).toJson()
+                    : ChatInterruptParams.fromJson(j).toJson()
+              : ChatSendResult.fromJson(j).toJson();
+          if (j.containsKey('sent') && !j.containsKey('pasted')) expect(ChatActionResult.fromJson(j).toJson(), j);
+        } else {
+          output = j.containsKey('session')
+              ? ChatKeysParams.fromJson(j).toJson()
+              : ChatActionResult.fromJson(j).toJson();
+        }
+        expect(output, j, reason: '$section: $j');
+      }
+    }
+    expect(total, 33);
+  });
+  test('styles, empty lines, cut and optional fields roundtrip', () {
+    final j = {
+      'open': true,
+      'first': 0,
+      'last': 1,
+      'cols': 80,
+      'rows': 24,
+      'screen': {
+        'token': 'a' * 64,
+        'cut': 3,
+        'lines': [
+          [
+            {
+              'text': 'x',
+              'fg': 255,
+              'bg': '#aabbcc',
+              'bold': true,
+              'dim': true,
+              'italic': true,
+              'underline': true,
+              'reverse': true,
+            },
+          ],
+          [],
+        ],
+        'form': {
+          'options': [
+            {
+              'label': 'x',
+              'checked': false,
+              'keys': ['1'],
+            },
+          ],
+          'multi': true,
+          'next': ['Tab'],
+        },
+      },
+    };
+    expect(ChatPromptResult.fromJson(jsonMap(jsonDecode(jsonEncode(j)))).toJson(), j);
+    expect(ChatPromptParams.fromJson({...prompt.toJson(), 'future': true}).toJson(), prompt.toJson());
+    expect(ChatPromptResult.fromJson({'open': false, 'last': -1, 'cols': 1, 'rows': 1, 'future': true}).screen, isNull);
+    expect(ChatSendParams.fromJson(const {'session': 's', 'agent': 'claude'}).toJson(), {
+      'session': 's',
+      'agent': 'claude',
+    });
+  });
+  test('unknown and contradictory reasons fail closed', () {
+    for (final reason in ['changed', 'busy', 'futureReason', '']) {
+      expect(ChatReadyResult(ready: true, reason: reason).accepted, isFalse);
+      expect(ChatSendResult(sent: true, reason: reason).accepted, isFalse);
+      expect(ChatActionResult(sent: true, reason: reason).accepted, isFalse);
+    }
+    expect(const ChatReadyResult(ready: true).accepted, isTrue);
+    expect(const ChatSendResult(sent: true).accepted, isTrue);
+    expect(const ChatActionResult(sent: true).accepted, isTrue);
+  });
+
+  late FakeConnector connector;
+  late MemoryLog log;
+  late Link link;
+  setUp(() {
+    connector = FakeConnector();
+    log = MemoryLog();
+    link = Link(target: target, log: log, options: fast, connector: connector);
+  });
+  tearDown(() async {
+    await link.dispose();
+  });
+  Future<FakeTransport> online() async {
+    unawaited(link.start());
+    await until(() => link.status.phase == LinkPhase.online);
+    return connector.transports.last;
+  }
+
+  final calls = <String, Future<dynamic> Function(Link)>{
+    'chat.prompt': (l) => l.chatPrompt(prompt),
+    'chat.ready': (l) => l.chatReady(ready),
+    'chat.send': (l) => l.chatSend(send),
+    'chat.interrupt': (l) => l.chatInterrupt(interrupt),
+    'chat.keys': (l) => l.chatKeys(keys),
+  };
+  final params = {
+    'chat.prompt': prompt.toJson(),
+    'chat.ready': ready.toJson(),
+    'chat.send': send.toJson(),
+    'chat.interrupt': interrupt.toJson(),
+    'chat.keys': keys.toJson(),
+  };
+  final results = <String, JsonMap>{
+    'chat.prompt': {'open': false, 'last': -1, 'cols': 80, 'rows': 24},
+    'chat.ready': {'ready': false, 'reason': 'draft'},
+    'chat.send': {'sent': false, 'reason': 'images', 'pasted': true},
+    'chat.interrupt': {'sent': false, 'reason': 'busy'},
+    'chat.keys': {'sent': false, 'reason': 'changed'},
+  };
+  for (final entry in calls.entries) {
+    final method = entry.key;
+    test('$method request shape, result and no payload logging', () async {
+      final t = await online();
+      t.handler = (req) {
+        if (req['method'] == method) {
+          t.result(req, results[method]!);
+        } else {
+          t.respond(req);
+        }
+      };
+      final result = await entry.value(link);
+      expect(result.toJson(), results[method]);
+      final req = t.calls.singleWhere((r) => r['method'] == method);
+      expect(req, {'jsonrpc': '2.0', 'id': isA<int>(), 'method': method, 'params': params[method]});
+      expect(jsonEncode(log.entries), isNot(contains('sentinel-user-text')));
+      expect(jsonEncode(log.entries), isNot(contains('/fixture/')));
+    });
+    for (final error in const {
+      -32602: 'invalid_params',
+      3001: 'not_found',
+      4001: 'unsupported',
+      -32603: 'internal_error',
+    }.entries) {
+      test('$method preserves RPC ${error.value}', () async {
+        final t = await online();
+        t.handler = (req) {
+          if (req['method'] == method) {
+            t.error(req, error.key, error.value);
+          } else {
+            t.respond(req);
+          }
+        };
+        await expectLater(
+          entry.value(link),
+          throwsA(
+            isA<RpcError>()
+                .having((e) => e.code, 'code', error.key)
+                .having((e) => e.reason, 'reason', error.value)
+                .having((e) => e.toString(), 'safe string', isNot(contains('sensitive'))),
+          ),
+        );
+      });
+    }
+    test('$method uses request timeout', () async {
+      final t = await online();
+      t.handler = (req) {
+        if (req['method'] != method) t.respond(req);
+      };
+      await expectLater(entry.value(link), throwsA(isA<TimeoutException>()));
+      expect(link.status.phase, LinkPhase.online);
+    });
+    test('$method fails on disconnect and is never replayed', () async {
+      final t = await online();
+      t.handler = (req) {
+        if (req['method'] != method) t.respond(req);
+      };
+      final failure = expectLater(entry.value(link), throwsA(isA<LinkFailure>()));
+      await until(() => t.calls.any((r) => r['method'] == method));
+      await t.disconnect();
+      await failure;
+      await until(() => connector.transports.length == 2 && link.status.phase == LinkPhase.online);
+      expect(connector.transports.last.calls.where((r) => r['method'] == method), isEmpty);
+    });
+    test('$method fails while offline', () async {
+      await expectLater(entry.value(link), throwsA(isA<LinkFailure>()));
+      expect(connector.transports, isEmpty);
+    });
+  }
+  test('all failure reasons remain distinguishable', () async {
+    final t = await online();
+    for (final reason in [
+      'noAgent',
+      'background',
+      'inMode',
+      'composer',
+      'draft',
+      'waiting',
+      'running',
+      'idle',
+      'images',
+      'busy',
+      'unknown',
+      'conversation',
+      'command',
+      'paste',
+      'changed',
+      'futureReason',
+    ]) {
+      t.handler = (req) {
+        if (req['method'] == 'chat.keys') {
+          t.result(req, {'sent': false, 'reason': reason});
+        } else {
+          t.respond(req);
+        }
+      };
+      final result = await link.chatKeys(keys);
+      expect(result.reason, reason);
+      expect(result.accepted, isFalse);
+    }
+  });
+  test('send extends timeout for each Claude image', () async {
+    final t = await online();
+    t.handler = (req) {
+      if (req['method'] == 'chat.send') {
+        unawaited(Future<void>.delayed(const Duration(milliseconds: 260), () => t.result(req, {'sent': true})));
+      } else {
+        t.respond(req);
+      }
+    };
+    final result = await link.chatSend(
+      const ChatSendParams(session: 's', agent: 'claude', attachments: ['/fixture/a.PNG']),
+    );
+    expect(result.accepted, isTrue);
+  });
+}

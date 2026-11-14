@@ -17,10 +17,7 @@ class ProcessConnector extends ServeConnector {
     final process = await Process.start(
       h.helper,
       ['serve', '--stdio', '--tmux-socket', h.socket],
-      environment: {
-        'HOME': '${h.temp.path}/home',
-        'CLAUDE_CONFIG_DIR': '${h.temp.path}/config',
-      },
+      environment: {'HOME': '${h.temp.path}/home', 'CLAUDE_CONFIG_DIR': '${h.temp.path}/config'},
     );
     return ProcessTransport(process);
   }
@@ -75,20 +72,12 @@ void main() {
       final sub = feed.updates.listen(updates.add);
       addTearDown(sub.cancel);
       unawaited(link.start());
-      await waitFor(
-        () => link.status.phase == LinkPhase.online && updates.isNotEmpty,
-      );
+      await waitFor(() => link.status.phase == LinkPhase.online && updates.isNotEmpty);
       expect(link.status.hello!['protocol'], 1);
       expect(link.snapshot!.sessions.single.name, h.mainSession);
       expect(updates.single.rows.single.text, 'initial fixture row');
       await waitFor(() => log.events.any((e) => e['kind'] == 'heartbeat'));
-      await h.tmux([
-        'new-session',
-        '-d',
-        '-s',
-        'ph-mobile-process-extra',
-        'sleep 3600',
-      ]);
+      await h.tmux(['new-session', '-d', '-s', 'ph-mobile-process-extra', 'sleep 3600']);
       await waitFor(() => link.snapshot!.sessions.length == 2);
       await h.tmux(['kill-session', '-t', '=ph-mobile-process-extra:']);
       await waitFor(() => link.snapshot!.sessions.length == 1);
@@ -97,9 +86,7 @@ void main() {
       expect(updates.last.rows.single.text, 'appended fixture row');
       final end = updates.last.end;
       await connector.disconnectNow();
-      await waitFor(
-        () => log.events.where((e) => e['kind'] == 'connect.ok').length == 2,
-      );
+      await waitFor(() => log.events.where((e) => e['kind'] == 'connect.ok').length == 2);
       await h.append('resumed fixture row');
       await waitFor(() => updates.length == 3);
       expect(updates.last.start, end);

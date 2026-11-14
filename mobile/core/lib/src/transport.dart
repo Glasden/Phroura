@@ -28,12 +28,7 @@ class LinkOptions {
     this.requestTimeout = const Duration(seconds: 15),
     this.terminal = 'mobile',
   });
-  final Duration connectTimeout,
-      heartbeatInterval,
-      heartbeatTimeout,
-      backoffMin,
-      backoffMax,
-      requestTimeout;
+  final Duration connectTimeout, heartbeatInterval, heartbeatTimeout, backoffMin, backoffMax, requestTimeout;
   final int tmuxIntervalMs;
 
   /// What hello's `terminal` says (protocol §6.2): the app's version.
@@ -43,13 +38,7 @@ class LinkOptions {
 /// Only fixed reasons cross the public/logging boundary. Never wrap the original
 /// SSH exception: server errors can contain paths and other sensitive text.
 class LinkFailure implements Exception {
-  const LinkFailure(
-    this.reason, {
-    this.permanent = false,
-    this.hostKey,
-    this.exitCode,
-    this.ending,
-  });
+  const LinkFailure(this.reason, {this.permanent = false, this.hostKey, this.exitCode, this.ending});
   final String reason;
   final bool permanent;
   final String? hostKey;
@@ -109,11 +98,7 @@ class SshServeConnector extends ServeConnector {
       } catch (_) {
         throw const LinkFailure('invalid private key', permanent: true);
       }
-      socket = await SSHSocket.connect(
-        target.host,
-        target.port,
-        timeout: options.connectTimeout,
-      );
+      socket = await SSHSocket.connect(target.host, target.port, timeout: options.connectTimeout);
       if (epoch != _epoch) {
         socket.destroy();
         throw const LinkFailure('stopped');
@@ -147,9 +132,7 @@ class SshServeConnector extends ServeConnector {
       unawaited(client.done.then<void>((_) {}, onError: (Object _) {}));
       await client.authenticated.timeout(options.connectTimeout);
       authenticated = true;
-      final session = await client
-          .execute(target.serveCommand)
-          .timeout(options.connectTimeout);
+      final session = await client.execute(target.serveCommand).timeout(options.connectTimeout);
       if (epoch != _epoch) throw const LinkFailure('stopped');
       if (identical(_pending, socket)) _pending = null;
       return _SshTransport(socket, client, session, fingerprint);
@@ -158,20 +141,10 @@ class SshServeConnector extends ServeConnector {
       socket?.destroy();
       if (identical(_pending, socket)) _pending = null;
       if (error is LinkFailure) rethrow;
-      if (error is SSHHostkeyError ||
-          (error is SSHAuthAbortError && error.reason is SSHHostkeyError)) {
-        throw LinkFailure(
-          'host key changed',
-          permanent: true,
-          hostKey: fingerprint,
-        );
+      if (error is SSHHostkeyError || (error is SSHAuthAbortError && error.reason is SSHHostkeyError)) {
+        throw LinkFailure('host key changed', permanent: true, hostKey: fingerprint);
       }
-      if (error is SSHAuthFailError)
-        throw LinkFailure(
-          'auth rejected',
-          permanent: true,
-          hostKey: fingerprint,
-        );
+      if (error is SSHAuthFailError) throw LinkFailure('auth rejected', permanent: true, hostKey: fingerprint);
       // A network loss after authentication has started is ambiguous. Stop
       // rather than repeatedly submitting keys and risking fail2ban.
       if (!authenticated &&
@@ -180,16 +153,10 @@ class SshServeConnector extends ServeConnector {
               error is TimeoutException ||
               error is SSHSocketError ||
               error is SSHDisconnectError)) {
-        throw LinkFailure(
-          'authentication interrupted',
-          permanent: true,
-          hostKey: fingerprint,
-        );
+        throw LinkFailure('authentication interrupted', permanent: true, hostKey: fingerprint);
       }
       throw LinkFailure(
-        error is TimeoutException
-            ? 'connection timed out'
-            : 'network unreachable',
+        error is TimeoutException ? 'connection timed out' : 'network unreachable',
         hostKey: fingerprint,
       );
     }
@@ -200,10 +167,7 @@ class _SshTransport extends ServeTransport {
   _SshTransport(this.socket, this.client, this.session, this.hostKey) {
     // Always drain stderr; neither its contents nor errors enter the event log.
     _stderr = session.stderr.listen((_) {}, onError: (Object _) {});
-    done = session.done.then<int?>(
-      (_) => session.exitCode,
-      onError: (Object _) => null,
-    );
+    done = session.done.then<int?>((_) => session.exitCode, onError: (Object _) => null);
     client.done.then<void>(
       (_) => _ending = 'closed',
       onError: (Object e) {

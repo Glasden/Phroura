@@ -8,3 +8,4 @@ export 'src/models.dart';
 export 'src/sshx.dart';
 export 'src/transport.dart';
 export 'src/rpc.dart' show RpcError;
+export 'src/textsafe.dart';

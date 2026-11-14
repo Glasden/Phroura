@@ -1,0 +1,958 @@
+{
+  "clean": [
+    {
+      "name": "empty",
+      "input": "",
+      "line": "",
+      "block": ""
+    },
+    {
+      "name": "invalid UTF-8",
+      "input": "a\ufffd\ufffdb",
+      "inputUtf8": [
+        97,
+        255,
+        254,
+        98
+      ],
+      "line": "a\ufffd\ufffdb",
+      "block": "a\ufffd\ufffdb"
+    },
+    {
+      "name": "CRLF",
+      "input": "a\u000d\u000ab",
+      "line": "a b",
+      "block": "a\u000ab"
+    },
+    {
+      "name": "CR",
+      "input": "a\u000db",
+      "line": "a b",
+      "block": "a\u000ab"
+    },
+    {
+      "name": "LF",
+      "input": "a\u000ab",
+      "line": "a b",
+      "block": "a\u000ab"
+    },
+    {
+      "name": "VT",
+      "input": "a\u000bb",
+      "line": "a b",
+      "block": "a\u000ab"
+    },
+    {
+      "name": "FF",
+      "input": "a\u000cb",
+      "line": "a b",
+      "block": "a\u000ab"
+    },
+    {
+      "name": "NEL",
+      "input": "a\u0085b",
+      "line": "a b",
+      "block": "a\u000ab"
+    },
+    {
+      "name": "line separator",
+      "input": "a\u2028b",
+      "line": "a b",
+      "block": "a\u000ab"
+    },
+    {
+      "name": "paragraph separator",
+      "input": "a\u2029b",
+      "line": "a b",
+      "block": "a\u000ab"
+    },
+    {
+      "name": "tab",
+      "input": "a\u0009b",
+      "line": "a b",
+      "block": "a b"
+    },
+    {
+      "name": "C0",
+      "input": "a\u0000\u001b\u001fb",
+      "line": "ab",
+      "block": "ab"
+    },
+    {
+      "name": "DEL",
+      "input": "a\u007fb",
+      "line": "ab",
+      "block": "ab"
+    },
+    {
+      "name": "C1",
+      "input": "a\u0080\u009fb",
+      "line": "ab",
+      "block": "ab"
+    },
+    {
+      "name": "ALM",
+      "input": "a\u061cb",
+      "line": "ab",
+      "block": "ab"
+    },
+    {
+      "name": "marks",
+      "input": "a\u200e\u200fb",
+      "line": "ab",
+      "block": "ab"
+    },
+    {
+      "name": "embeddings",
+      "input": "a\u202a\u202b\u202c\u202d\u202eb",
+      "line": "ab",
+      "block": "ab"
+    },
+    {
+      "name": "isolates",
+      "input": "a\u2066\u2067\u2068\u2069b",
+      "line": "ab",
+      "block": "ab"
+    },
+    {
+      "name": "RLO attack",
+      "input": "evil\u202etxt.exe",
+      "line": "eviltxt.exe",
+      "block": "eviltxt.exe"
+    },
+    {
+      "name": "tags",
+      "input": "a\udb40\udc00\udb40\udc01\udb40\udc67\udb40\udc7fb",
+      "line": "ab",
+      "block": "ab"
+    },
+    {
+      "name": "BOM",
+      "input": "a\ufeffb",
+      "line": "ab",
+      "block": "ab"
+    },
+    {
+      "name": "Unicode whitespace",
+      "input": "\u3000 a\u00a0\u2003 b \u3000",
+      "line": "a b",
+      "block": "a b"
+    },
+    {
+      "name": "ZWJ emoji",
+      "input": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "line": "\ud83d\udc69\u200d\ud83d\udcbb",
+      "block": "\ud83d\udc69\u200d\ud83d\udcbb"
+    },
+    {
+      "name": "skin tone",
+      "input": "\ud83d\udc4d\ud83c\udffd",
+      "line": "\ud83d\udc4d\ud83c\udffd",
+      "block": "\ud83d\udc4d\ud83c\udffd"
+    },
+    {
+      "name": "flag",
+      "input": "\ud83c\udde8\ud83c\uddf3",
+      "line": "\ud83c\udde8\ud83c\uddf3",
+      "block": "\ud83c\udde8\ud83c\uddf3"
+    },
+    {
+      "name": "ZWNJ",
+      "input": "a\u200cb",
+      "line": "a\u200cb",
+      "block": "a\u200cb"
+    },
+    {
+      "name": "variation selectors",
+      "input": "a\ufe00\ufe0f\udb40\udd00\udb40\uddef",
+      "line": "a\ufe00\ufe0f\udb40\udd00\udb40\uddef",
+      "block": "a\ufe00\ufe0f\udb40\udd00\udb40\uddef"
+    },
+    {
+      "name": "other Cf preserved",
+      "input": "a\u2060b",
+      "line": "a\u2060b",
+      "block": "a\u2060b"
+    },
+    {
+      "name": "blank lines",
+      "input": " \u000a first \u0009\u000d\u000a second  \u000a \u0009\u000a\u000a\u000a third \u000a ",
+      "line": "first second third",
+      "block": "first\u000asecond\u000a\u000athird"
+    },
+    {
+      "name": "only whitespace",
+      "input": " \u000a\u0009\u000d\u000a\u000b\u000c ",
+      "line": "",
+      "block": ""
+    }
+  ],
+  "truncate": [
+    {
+      "name": "empty",
+      "input": "",
+      "max": 1,
+      "want": ""
+    },
+    {
+      "name": "equal",
+      "input": "abcd",
+      "max": 4,
+      "want": "abcd"
+    },
+    {
+      "name": "greater",
+      "input": "abcd",
+      "max": 5,
+      "want": "abcd"
+    },
+    {
+      "name": "less",
+      "input": "abcd",
+      "max": 3,
+      "want": "ab\u2026"
+    },
+    {
+      "name": "one",
+      "input": "abcd",
+      "max": 1,
+      "want": "\u2026"
+    },
+    {
+      "name": "two",
+      "input": "abcd",
+      "max": 2,
+      "want": "a\u2026"
+    },
+    {
+      "name": "zero",
+      "input": "abcd",
+      "max": 0,
+      "want": "abcd"
+    },
+    {
+      "name": "negative",
+      "input": "abcd",
+      "max": -1,
+      "want": "abcd"
+    },
+    {
+      "name": "Chinese",
+      "input": "\u4f60\u597d\u4e16\u754c",
+      "max": 3,
+      "want": "\u4f60\u597d\u2026"
+    },
+    {
+      "name": "Chinese two",
+      "input": "\u4f60\u597d\u4e16\u754c",
+      "max": 2,
+      "want": "\u4f60\u2026"
+    },
+    {
+      "name": "emoji rune count",
+      "input": "\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+      "max": 2,
+      "want": "\ud83d\ude00\u2026"
+    },
+    {
+      "name": "trim whitespace",
+      "input": "ab \u000a\u0009cd",
+      "max": 6,
+      "want": "ab\u2026"
+    },
+    {
+      "name": "Mn",
+      "input": "ae\u0301bc",
+      "max": 3,
+      "want": "a\u2026"
+    },
+    {
+      "name": "Me",
+      "input": "aX\u20ddbc",
+      "max": 3,
+      "want": "a\u2026"
+    },
+    {
+      "name": "multiple marks",
+      "input": "ae\u0301\u0308bc",
+      "max": 4,
+      "want": "a\u2026"
+    },
+    {
+      "name": "ZWJ before cut",
+      "input": "a\ud83d\udc69\u200d\ud83d\udcbbbc",
+      "max": 4,
+      "want": "a\u2026"
+    },
+    {
+      "name": "ZWJ after cut",
+      "input": "a\ud83d\udc69\u200d\ud83d\udcbbbc",
+      "max": 3,
+      "want": "a\u2026"
+    },
+    {
+      "name": "whole ZWJ",
+      "input": "a\ud83d\udc69\u200d\ud83d\udcbbbc",
+      "max": 5,
+      "want": "a\ud83d\udc69\u200d\ud83d\udcbb\u2026"
+    },
+    {
+      "name": "skin tone",
+      "input": "a\ud83d\udc4d\ud83c\udffdbc",
+      "max": 3,
+      "want": "a\u2026"
+    },
+    {
+      "name": "whole skin tone",
+      "input": "a\ud83d\udc4d\ud83c\udffdbc",
+      "max": 4,
+      "want": "a\ud83d\udc4d\ud83c\udffd\u2026"
+    },
+    {
+      "name": "flag",
+      "input": "a\ud83c\udde8\ud83c\uddf3bc",
+      "max": 3,
+      "want": "a\u2026"
+    },
+    {
+      "name": "whole flag",
+      "input": "a\ud83c\udde8\ud83c\uddf3bc",
+      "max": 4,
+      "want": "a\ud83c\udde8\ud83c\uddf3\u2026"
+    },
+    {
+      "name": "paired flags",
+      "input": "\ud83c\udde8\ud83c\uddf3\ud83c\uddfa\ud83c\uddf8xy",
+      "max": 4,
+      "want": "\ud83c\udde8\ud83c\uddf3\u2026"
+    },
+    {
+      "name": "odd regional run",
+      "input": "\ud83c\udde8\ud83c\uddf3\ud83c\uddfaxy",
+      "max": 4,
+      "want": "\ud83c\udde8\ud83c\uddf3\ud83c\uddfa\u2026"
+    },
+    {
+      "name": "variation selector",
+      "input": "a\u2708\ufe0fbc",
+      "max": 3,
+      "want": "a\u2026"
+    },
+    {
+      "name": "supplementary selector",
+      "input": "a\u6728\udb40\udd00bc",
+      "max": 3,
+      "want": "a\u2026"
+    },
+    {
+      "name": "long cluster",
+      "input": "\ud83d\udc69\ud83c\udffd\u200d\ud83d\udcbbbc",
+      "max": 2,
+      "want": "\u2026"
+    },
+    {
+      "name": "ZWJ before space",
+      "input": "a\u200d bc",
+      "max": 4,
+      "want": "a\u200d\u2026"
+    },
+    {
+      "name": "ZWJ cluster before space",
+      "input": "a\u200d bcd",
+      "max": 3,
+      "want": "a\u200d\u2026"
+    },
+    {
+      "name": "invalid UTF-8",
+      "input": "a\ufffdb",
+      "inputUtf8": [
+        97,
+        255,
+        98
+      ],
+      "max": 3,
+      "want": "a\ufffdb"
+    }
+  ],
+  "middlePath": [
+    {
+      "name": "short",
+      "input": "/src/main.go",
+      "max": 20,
+      "want": "/src/main.go"
+    },
+    {
+      "name": "equal",
+      "input": "main.go",
+      "max": 7,
+      "want": "main.go"
+    },
+    {
+      "name": "clean first",
+      "input": " \u0009/src/evil\u202etxt.exe\u000a",
+      "max": 0,
+      "want": "/src/eviltxt.exe"
+    },
+    {
+      "name": "long directory",
+      "input": "/very/long/directory/main.go",
+      "max": 12,
+      "want": "/v\u2026y/main.go"
+    },
+    {
+      "name": "filename wins",
+      "input": "/very/long/directory/main.go",
+      "max": 9,
+      "want": "/\u2026main.go"
+    },
+    {
+      "name": "filename uses entire budget",
+      "input": "/very/long/directory/main.go",
+      "max": 8,
+      "want": "\u2026main.go"
+    },
+    {
+      "name": "long filename",
+      "input": "/src/abcdefghijklmnopqrstuvwxyz.txt",
+      "max": 16,
+      "want": "/sr\u2026stuvwxyz.txt"
+    },
+    {
+      "name": "no extension",
+      "input": "abcdefghijklmnopqrstuvwxyz",
+      "max": 12,
+      "want": "ab\u2026rstuvwxyz"
+    },
+    {
+      "name": "long extension ignored",
+      "input": "abcdefghijklmnopqrstuvwxyz.abcdefghijkl",
+      "max": 8,
+      "want": "a\u2026ghijkl"
+    },
+    {
+      "name": "ten rune extension",
+      "input": "abcdefghijklmnopqrstuvwxyz.abcdefghi",
+      "max": 12,
+      "want": "a\u2026.abcdefghi"
+    },
+    {
+      "name": "extension wins",
+      "input": "/long/filename.txt",
+      "max": 5,
+      "want": "\u2026.txt"
+    },
+    {
+      "name": "smaller than extension",
+      "input": "/long/filename.txt",
+      "max": 3,
+      "want": "\u2026xt"
+    },
+    {
+      "name": "two",
+      "input": "/long/filename.txt",
+      "max": 2,
+      "want": "\u2026t"
+    },
+    {
+      "name": "one",
+      "input": "/long/filename.txt",
+      "max": 1,
+      "want": "\u2026"
+    },
+    {
+      "name": "unlimited",
+      "input": "/long/filename.txt",
+      "max": -1,
+      "want": "/long/filename.txt"
+    },
+    {
+      "name": "Chinese",
+      "input": "/\u5f88\u957f\u7684\u76ee\u5f55/\u6d4b\u8bd5\u6587\u4ef6.txt",
+      "max": 10,
+      "want": "/\u2026\u6d4b\u8bd5\u6587\u4ef6.txt"
+    },
+    {
+      "name": "suffix ZWJ",
+      "input": "abcdef\ud83d\udc69\u200d\ud83d\udcbb",
+      "max": 4,
+      "want": "\u2026\ud83d\udc69\u200d\ud83d\udcbb"
+    },
+    {
+      "name": "suffix skin tone",
+      "input": "abcdef\ud83d\udc4d\ud83c\udffd",
+      "max": 3,
+      "want": "\u2026\ud83d\udc4d\ud83c\udffd"
+    },
+    {
+      "name": "suffix flag",
+      "input": "abcdef\ud83c\udde8\ud83c\uddf3",
+      "max": 3,
+      "want": "\u2026\ud83c\udde8\ud83c\uddf3"
+    },
+    {
+      "name": "suffix cluster too big",
+      "input": "abcdef\ud83d\udc69\u200d\ud83d\udcbb",
+      "max": 3,
+      "want": "a\u2026"
+    },
+    {
+      "name": "prefix ZWJ",
+      "input": "\ud83d\udc69\u200d\ud83d\udcbbabcdefghijkl.txt",
+      "max": 12,
+      "want": "\u2026fghijkl.txt"
+    },
+    {
+      "name": "prefix ZWJ before space",
+      "input": "a\u200d abcdefghijklmnopqrstuvwxyz",
+      "max": 13,
+      "want": "a\u200d\u2026qrstuvwxyz"
+    }
+  ],
+  "limits": [
+    {
+      "name": "Line",
+      "input": " a\u000d\u000ab\u0000cdef ",
+      "max": 4,
+      "want": "a b\u2026"
+    },
+    {
+      "name": "Block",
+      "input": " a\u000d\u000ab\u0000cdef ",
+      "max": 4,
+      "want": "a\u000ab\u2026"
+    }
+  ],
+  "code": [
+    {
+      "name": "keeps indentation and blank lines",
+      "input": "func f() {\u000a\u0009if x {\u000a\u000a    return\u000a\u0009}\u000a}\u000a",
+      "want": "func f() {\u000a\u0009if x {\u000a\u000a    return\u000a\u0009}\u000a}\u000a",
+      "runes": [],
+      "hidden": []
+    },
+    {
+      "name": "CRLF",
+      "input": "a\u000d\u000ab\u000d\u000a",
+      "want": "a\u000ab\u000a",
+      "runes": [],
+      "hidden": []
+    },
+    {
+      "name": "leading BOM",
+      "input": "\ufeffpackage x",
+      "want": "package x",
+      "runes": [],
+      "hidden": []
+    },
+    {
+      "name": "BOM mid-file",
+      "input": "a\ufeffb",
+      "want": "aU+FEFFb",
+      "runes": [
+        65279
+      ],
+      "hidden": [
+        {
+          "start": 1,
+          "end": 7,
+          "rune": 65279
+        }
+      ]
+    },
+    {
+      "name": "bidi override",
+      "input": "/* \u202e } \u2066if (admin)\u2069 \u2066 begin admins only */",
+      "want": "/* U+202E } U+2066if (admin)U+2069 U+2066 begin admins only */",
+      "runes": [
+        8238,
+        8294,
+        8297,
+        8294
+      ],
+      "hidden": [
+        {
+          "start": 3,
+          "end": 9,
+          "rune": 8238
+        },
+        {
+          "start": 12,
+          "end": 18,
+          "rune": 8294
+        },
+        {
+          "start": 28,
+          "end": 34,
+          "rune": 8297
+        },
+        {
+          "start": 35,
+          "end": 41,
+          "rune": 8294
+        }
+      ]
+    },
+    {
+      "name": "isolates and marks",
+      "input": "\u2067\u2068\u200e\u200f\u061c",
+      "want": "U+2067U+2068U+200EU+200FU+061C",
+      "runes": [
+        8295,
+        8296,
+        8206,
+        8207,
+        1564
+      ],
+      "hidden": [
+        {
+          "start": 0,
+          "end": 6,
+          "rune": 8295
+        },
+        {
+          "start": 6,
+          "end": 12,
+          "rune": 8296
+        },
+        {
+          "start": 12,
+          "end": 18,
+          "rune": 8206
+        },
+        {
+          "start": 18,
+          "end": 24,
+          "rune": 8207
+        },
+        {
+          "start": 24,
+          "end": 30,
+          "rune": 1564
+        }
+      ]
+    },
+    {
+      "name": "zero width",
+      "input": "ad\u200bmin",
+      "want": "adU+200Bmin",
+      "runes": [
+        8203
+      ],
+      "hidden": [
+        {
+          "start": 2,
+          "end": 8,
+          "rune": 8203
+        }
+      ]
+    },
+    {
+      "name": "invisible operators and joiner",
+      "input": "x\u2060\u2062y",
+      "want": "xU+2060U+2062y",
+      "runes": [
+        8288,
+        8290
+      ],
+      "hidden": [
+        {
+          "start": 1,
+          "end": 7,
+          "rune": 8288
+        },
+        {
+          "start": 7,
+          "end": 13,
+          "rune": 8290
+        }
+      ]
+    },
+    {
+      "name": "soft hyphen and Hangul filler",
+      "input": "a\u00adb\u3164c",
+      "want": "aU+00ADbU+3164c",
+      "runes": [
+        173,
+        12644
+      ],
+      "hidden": [
+        {
+          "start": 1,
+          "end": 7,
+          "rune": 173
+        },
+        {
+          "start": 8,
+          "end": 14,
+          "rune": 12644
+        }
+      ]
+    },
+    {
+      "name": "tag characters",
+      "input": "x\udb40\udc41",
+      "want": "xU+E0041",
+      "runes": [
+        917569
+      ],
+      "hidden": [
+        {
+          "start": 1,
+          "end": 8,
+          "rune": 917569
+        }
+      ]
+    },
+    {
+      "name": "controls",
+      "input": "a\u0000b\u001bc\u007fd\u0085e",
+      "want": "aU+0000bU+001BcU+007FdU+0085e",
+      "runes": [
+        0,
+        27,
+        127,
+        133
+      ],
+      "hidden": [
+        {
+          "start": 1,
+          "end": 7,
+          "rune": 0
+        },
+        {
+          "start": 8,
+          "end": 14,
+          "rune": 27
+        },
+        {
+          "start": 15,
+          "end": 21,
+          "rune": 127
+        },
+        {
+          "start": 22,
+          "end": 28,
+          "rune": 133
+        }
+      ]
+    },
+    {
+      "name": "lone CR",
+      "input": "a\u000db",
+      "want": "aU+000Db",
+      "runes": [
+        13
+      ],
+      "hidden": [
+        {
+          "start": 1,
+          "end": 7,
+          "rune": 13
+        }
+      ]
+    },
+    {
+      "name": "line separators",
+      "input": "a\u2028b\u2029c",
+      "want": "aU+2028bU+2029c",
+      "runes": [
+        8232,
+        8233
+      ],
+      "hidden": [
+        {
+          "start": 1,
+          "end": 7,
+          "rune": 8232
+        },
+        {
+          "start": 8,
+          "end": 14,
+          "rune": 8233
+        }
+      ]
+    },
+    {
+      "name": "emoji sequences stay",
+      "input": "\ud83d\udc69\u200d\ud83d\udcbb \u2764\ufe0f \ud83c\udde8\ud83c\uddf3",
+      "want": "\ud83d\udc69\u200d\ud83d\udcbb \u2764\ufe0f \ud83c\udde8\ud83c\uddf3",
+      "runes": [],
+      "hidden": []
+    },
+    {
+      "name": "ZWNJ stays",
+      "input": "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+      "want": "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+      "runes": [],
+      "hidden": []
+    },
+    {
+      "name": "invalid UTF-8",
+      "input": "a\ufffdb",
+      "inputUtf8": [
+        97,
+        255,
+        98
+      ],
+      "want": "a\ufffdb",
+      "runes": [],
+      "hidden": []
+    },
+    {
+      "name": "CJK",
+      "input": "// \u8bbe\u8ba1\u6587\u6863",
+      "want": "// \u8bbe\u8ba1\u6587\u6863",
+      "runes": [],
+      "hidden": []
+    },
+    {
+      "name": "single leading BOM",
+      "input": "\ufeffecho",
+      "want": "echo",
+      "runes": [],
+      "hidden": []
+    },
+    {
+      "name": "byte offsets after CJK and emoji",
+      "input": "\u4e2d\ud83d\ude00\u202ex",
+      "want": "\u4e2d\ud83d\ude00U+202Ex",
+      "runes": [
+        8238
+      ],
+      "hidden": [
+        {
+          "start": 7,
+          "end": 13,
+          "rune": 8238
+        }
+      ]
+    }
+  ],
+  "reading": [
+    {
+      "name": "0",
+      "input": "  keeps\u0009indent\u000a\u000a\u000aand  blank lines\u000a",
+      "want": "  keeps\u0009indent\u000a\u000a\u000aand  blank lines\u000a"
+    },
+    {
+      "name": "1",
+      "input": "a\u000d\u000ab",
+      "want": "a\u000ab"
+    },
+    {
+      "name": "2",
+      "input": "lone\u000dreturn",
+      "want": "lonereturn"
+    },
+    {
+      "name": "3",
+      "input": "\u001b[31mred\u001b[0m plain",
+      "want": "red plain"
+    },
+    {
+      "name": "4",
+      "input": "\u001b[38;5;196mcolor\u001b[m",
+      "want": "color"
+    },
+    {
+      "name": "5",
+      "input": "\u001b]0;title\u0007after",
+      "want": "after"
+    },
+    {
+      "name": "6",
+      "input": "\u001b]8;;https://x\u001b\\link\u001b]8;;\u001b\\",
+      "want": "link"
+    },
+    {
+      "name": "7",
+      "input": "bare \u001b escape",
+      "want": "bare  escape"
+    },
+    {
+      "name": "8",
+      "input": "unended \u001b[12",
+      "want": "unended "
+    },
+    {
+      "name": "9",
+      "input": "broken \u001b[1\u000anext",
+      "want": "broken \u000anext"
+    },
+    {
+      "name": "10",
+      "input": "trailing \u001b",
+      "want": "trailing "
+    },
+    {
+      "name": "11",
+      "input": "bi\u202edi \u2066x\u2069",
+      "want": "bidi x"
+    },
+    {
+      "name": "12",
+      "input": "zero\u200bwidth \ufeffbom \u00adsoft",
+      "want": "zerowidth bom soft"
+    },
+    {
+      "name": "13",
+      "input": "del\u007f and \u0001 c0 \u0085",
+      "want": "del and  c0 "
+    },
+    {
+      "name": "14",
+      "input": "tag\udb40\udc41",
+      "want": "tag"
+    },
+    {
+      "name": "15",
+      "input": "bad \ufffd byte",
+      "inputUtf8": [
+        98,
+        97,
+        100,
+        32,
+        255,
+        32,
+        98,
+        121,
+        116,
+        101
+      ],
+      "want": "bad \ufffd byte"
+    },
+    {
+      "name": "16",
+      "input": "\u4e2d\u6587 emoji \ud83d\udc69\u200d\ud83d\udcbb keeps its joiner",
+      "want": "\u4e2d\u6587 emoji \ud83d\udc69\u200d\ud83d\udcbb keeps its joiner"
+    },
+    {
+      "name": "17",
+      "input": "",
+      "want": ""
+    }
+  ],
+  "pasted": [
+    {
+      "name": "leading BOMs",
+      "input": "\ufeff\ufeffecho\u000d\u000a",
+      "want": "U+FEFFU+FEFFecho\u000a",
+      "runes": [
+        65279,
+        65279
+      ],
+      "hidden": [
+        {
+          "start": 0,
+          "end": 6,
+          "rune": 65279
+        },
+        {
+          "start": 6,
+          "end": 12,
+          "rune": 65279
+        }
+      ]
+    }
+  ]
+}

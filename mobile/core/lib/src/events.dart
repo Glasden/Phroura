@@ -27,20 +27,14 @@ class FileEventSink implements EventSink {
     }
     try {
       final now = DateTime.now().toUtc();
-      final stamp = DateTime.fromMillisecondsSinceEpoch(
-        now.millisecondsSinceEpoch,
-        isUtc: true,
-      ).toIso8601String();
-      final bytes = utf8.encode(
-        '${jsonEncode({...data, 't': stamp, 'kind': kind})}\n',
-      );
+      final stamp = DateTime.fromMillisecondsSinceEpoch(now.millisecondsSinceEpoch, isUtc: true).toIso8601String();
+      final bytes = utf8.encode('${jsonEncode({...data, 't': stamp, 'kind': kind})}\n');
       _queued++;
       _tail = _tail
           .then((_) async {
             final file = File(path);
             await file.parent.create(recursive: true);
-            if (await file.exists() &&
-                await file.length() + bytes.length > maxBytes) {
+            if (await file.exists() && await file.length() + bytes.length > maxBytes) {
               final old = File('$path.1');
               if (await old.exists()) await old.delete();
               await file.rename(old.path);
