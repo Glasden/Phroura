@@ -275,8 +275,8 @@ class _ToolEntry extends _Entry {
                       ),
                       if (running && use.at != null) ...[
                         const SizedBox(width: 8),
-                        Text(
-                          clock(scope.now.difference(use.at!)),
+                        Elapsed(
+                          since: use.at!,
                           style: t.monoText(12, height: 1.6).copyWith(color: t.color.textMuted),
                         ),
                       ] else if (verdict != null) ...[

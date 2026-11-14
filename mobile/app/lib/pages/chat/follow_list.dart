@@ -63,6 +63,9 @@ class FollowList extends StatefulWidget {
 
   /// turns[0, split) came after the page opened, from before its first row.
   final int split;
+
+  /// Builds a turn from the turn and whether it is the last alone: the list
+  /// keeps what it built until either changes.
   final Widget Function(BuildContext context, Turn turn, bool last) itemBuilder;
 
   /// Clear space above the first line and below the last.
@@ -87,6 +90,13 @@ class _FollowListState extends State<FollowList> {
   final _end = GlobalKey();
   final _keys = <String, GlobalKey>{};
 
+  /// Each turn's item as last built. A list rebuilt for its padding alone
+  /// (every frame while the keyboard moves) hands back the same widgets, so
+  /// the turns are not built again. An item depends on its turn and whether
+  /// it is the last; anything else reaches it through inherited widgets,
+  /// which rebuild it on their own.
+  final _items = <String, ({Turn turn, bool last, Widget item})>{};
+
   /// How close to the newest line still counts as there.
   static const _near = 24.0;
 
@@ -109,6 +119,7 @@ class _FollowListState extends State<FollowList> {
       if (old.controller._list == this) old.controller._list = null;
       widget.controller._list = this;
     }
+    if (old.gap != widget.gap) _items.clear();
     if (widget.controller.following) _settle();
   }
 
@@ -194,20 +205,25 @@ class _FollowListState extends State<FollowList> {
   }
 
   Widget _item(BuildContext context, Turn turn) {
-    final key = _keys.putIfAbsent(turn.id, GlobalKey.new);
-    return KeyedSubtree(
-      key: key,
+    final last = identical(turn, widget.turns.last);
+    final had = _items[turn.id];
+    if (had != null && identical(had.turn, turn) && had.last == last) return had.item;
+    final item = KeyedSubtree(
+      key: _keys.putIfAbsent(turn.id, GlobalKey.new),
       child: Padding(
         padding: EdgeInsets.only(bottom: widget.gap),
-        child: widget.itemBuilder(context, turn, identical(turn, widget.turns.last)),
+        child: widget.itemBuilder(context, turn, last),
       ),
     );
+    _items[turn.id] = (turn: turn, last: last, item: item);
+    return item;
   }
 
   @override
   Widget build(BuildContext context) {
     final ids = {for (final t in widget.turns) t.id};
     _keys.removeWhere((id, _) => !ids.contains(id));
+    _items.removeWhere((id, _) => !ids.contains(id));
     final split = widget.split.clamp(0, widget.turns.length);
     final older = widget.turns.sublist(0, split).reversed.toList();
     // The turn the page opened on sits at the center on its own: earlier

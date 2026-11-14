@@ -3,18 +3,18 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../state/chat.dart';
 import '../../state/sessions.dart';
+import 'format.dart';
 import 'turns.dart';
 
 /// What the conversation's pieces share: the handle, the transcript as
-/// turns, the session, the clock, and what the page does when they are
-/// tapped.
+/// turns, the session, and what the page does when they are tapped. The
+/// clock is ChatClock's.
 class ChatScope extends InheritedWidget {
   const ChatScope({
     super.key,
     required super.child,
     required this.handle,
     required this.transcript,
-    required this.now,
     required this.folds,
     required this.image,
     this.session,
@@ -36,7 +36,6 @@ class ChatScope extends InheritedWidget {
 
   /// The session's directory, for paths written from it.
   final String? cwd;
-  final DateTime now;
 
   /// Whether the agent can still move: spinners turn and timers run only
   /// then (DESIGN §9.20: a stale subscription does not spin).
@@ -71,12 +70,35 @@ class ChatScope extends InheritedWidget {
   @override
   bool updateShouldNotify(ChatScope old) =>
       old.transcript != transcript ||
-      old.now != now ||
       old.session != session ||
       old.live != live ||
       old.waiting != waiting ||
       old.fullCards != fullCards ||
       old.showImages != showImages;
+}
+
+/// The time running things' timers count to, in whole seconds. Apart from
+/// ChatScope: it changes every second while the agent moves, and only the
+/// timers need to hear it, not every turn on the screen.
+class ChatClock extends InheritedWidget {
+  const ChatClock({super.key, required this.now, required super.child});
+  final DateTime now;
+
+  static DateTime of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<ChatClock>()!.now;
+
+  @override
+  bool updateShouldNotify(ChatClock old) => old.now != now;
+}
+
+/// How long since [since], as a timer shows it: the one piece of its row
+/// that a tick rebuilds.
+class Elapsed extends StatelessWidget {
+  const Elapsed({super.key, required this.since, required this.style});
+  final DateTime since;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => Text(clock(ChatClock.of(context).difference(since)), style: style);
 }
 
 /// Which cards the user unfolded.

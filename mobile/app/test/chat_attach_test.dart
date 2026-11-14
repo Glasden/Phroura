@@ -247,6 +247,10 @@ void main() {
     await decodeImages(tester);
     expect(find.bySemanticsLabel('你发送的图片'), findsNWidgets(5));
     expect(find.text('+3'), findsOneWidget);
+    final shown = tester.widget<Image>(
+      find.descendant(of: find.byType(UserBubble), matching: find.byType(Image)).first,
+    );
+    expect(shown.image, isA<ResizeImage>(), reason: 'decoded for its cell, not whole');
   });
 
   test('file sizes read short', () {

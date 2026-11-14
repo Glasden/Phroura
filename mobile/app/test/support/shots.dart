@@ -74,6 +74,9 @@ Future<void> pumpApp(
   tester.view.devicePixelRatio = dpr;
   tester.view.physicalSize = size * dpr;
   tester.view.padding = FakeViewPadding(top: phonePadding.top * dpr, bottom: phonePadding.bottom * dpr);
+  // As on a phone: viewPadding is the bars themselves, padding what the
+  // keyboard leaves of them.
+  tester.view.viewPadding = FakeViewPadding(top: phonePadding.top * dpr, bottom: phonePadding.bottom * dpr);
   tester.platformDispatcher.textScaleFactorTestValue = textScale;
   addTearDown(tester.view.reset);
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);

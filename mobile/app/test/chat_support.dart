@@ -65,6 +65,7 @@ PhoneStore chatStore({
   Duration? olderAfter,
   List<SessionView>? sessions,
   Picker? picker,
+  DateTime Function()? clock,
 }) {
   final now = fixedNow;
   final s = FakeSessions(sessions ?? chatSessions(now));
@@ -76,7 +77,7 @@ PhoneStore chatStore({
     settings: AppSettings(theme: theme, material: material),
     device: FakeDevice(now),
     picker: picker ?? const NoPicker(),
-    now: () => now,
+    now: clock ?? () => now,
   );
 }
 

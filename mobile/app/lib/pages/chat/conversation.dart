@@ -520,7 +520,8 @@ class Thumb extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              ShotImage(future: scope.image(image), fit: BoxFit.cover),
+              // Covering its cell, a picture up to 3:1 stays sharp.
+              ShotImage(future: scope.image(image), fit: BoxFit.cover, bound: math.max(width, height) * 3),
               if (more > 0)
                 ColoredBox(
                   color: t.veil,
@@ -538,9 +539,14 @@ class Thumb extends StatelessWidget {
 
 /// A picture's bytes once they come; "cannot be shown" when they do not.
 class ShotImage extends StatelessWidget {
-  const ShotImage({super.key, required this.future, this.fit = BoxFit.contain});
+  const ShotImage({super.key, required this.future, this.fit = BoxFit.contain, this.bound});
   final Future<Uint8List?> future;
   final BoxFit fit;
+
+  /// Decoded to fit this many points a side, at the screen's density; null
+  /// decodes it whole. A phone's screenshot decoded whole for a thumbnail
+  /// is millions of pixels, and a few at once stall the page.
+  final double? bound;
 
   @override
   Widget build(BuildContext context) {
@@ -550,7 +556,15 @@ class ShotImage extends StatelessWidget {
       builder: (context, snap) {
         final bytes = snap.data;
         if (bytes != null) {
-          return Image.memory(bytes, fit: fit, gaplessPlayback: true, errorBuilder: (_, _, _) => _failed(context, t));
+          final side = bound == null ? null : (bound! * MediaQuery.devicePixelRatioOf(context)).round();
+          return Image(
+            image: side == null
+                ? MemoryImage(bytes)
+                : ResizeImage(MemoryImage(bytes), width: side, height: side, policy: ResizeImagePolicy.fit),
+            fit: fit,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => _failed(context, t),
+          );
         }
         if (snap.connectionState == ConnectionState.done) return _failed(context, t);
         return const SizedBox.expand();

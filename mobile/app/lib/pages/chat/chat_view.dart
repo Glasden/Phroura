@@ -395,7 +395,11 @@ class _ChatViewState extends State<ChatView> {
     final l = L10n.of(context);
     final pad = MediaQuery.paddingOf(context);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    final now = store.now();
+    // Whole seconds: the timers show no finer, and while the keyboard moves
+    // the page rebuilds every frame; a new instant each time would tell
+    // every turn under ChatScope that the time changed.
+    final at = store.now();
+    final now = at.subtract(Duration(milliseconds: at.millisecond, microseconds: at.microsecond));
     final session = widget.session;
     final handle = widget.handle;
 
@@ -410,7 +414,11 @@ class _ChatViewState extends State<ChatView> {
     final live = widget.live && !handle.state.ended;
     _ticking(live);
 
-    final base = keyboard > 0 ? keyboard + ChatSize.panelInset : pad.bottom + ChatSize.inputBottom;
+    // The input rests above the gesture bar until the keyboard comes up under
+    // it, then rides on the keyboard: no step at either end of its motion.
+    // The bar's height is viewPadding's, which the keyboard does not eat.
+    final bar = math.max(MediaQuery.viewPaddingOf(context).bottom, pad.bottom);
+    final base = math.max(keyboard + ChatSize.panelInset, bar + ChatSize.inputBottom);
     final activity = composing && running && _side == 0 ? _activity(l) : null;
     final laterChip = _panelState == _Panel.later && session != null;
     final goneChip = _panelState == _Panel.gone;
@@ -423,7 +431,7 @@ class _ChatViewState extends State<ChatView> {
     final aboveComposer = base + _composer + ChatSize.capsuleGap;
     // The panel stands over the gesture bar, or the keyboard while another
     // answer is typed; its top stays under the top controls (§6.1).
-    final panelBottom = (keyboard > 0 ? keyboard : pad.bottom) + ChatSize.panelInset;
+    final panelBottom = math.max(keyboard, bar) + ChatSize.panelInset;
     final panelTop = pad.top + Floating.top + Floating.control + Floating.gap;
     final double floor;
     if (panelOpen) {
@@ -521,275 +529,281 @@ class _ChatViewState extends State<ChatView> {
     final fadeHeight = pad.top + ChatSize.fade;
     final solid = (pad.top + ChatSize.fade * .42) / fadeHeight;
 
-    return PopScope(
-      canPop: !menuOpen,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _closeMenu();
-      },
-      child: ChatScope(
-        handle: handle,
-        transcript: _tr,
-        now: now,
-        folds: _folds,
-        image: _image,
-        session: session,
-        cwd: session?.path,
-        live: live,
-        waiting: waiting,
-        fullCards: _settings!.fullCards,
-        showImages: _settings!.showImages,
-        onShowSteps: _showSteps,
-        onShowTurn: _showTurn,
-        onOpenAgent: _openAgent,
-        onOpenSession: widget.onOpenSession,
-        sessionNamed: widget.sessionNamed,
-        child: GlassPage(
-          child: BackdropGroup(
-            child: Stack(
-              children: [
-                Positioned.fill(child: content),
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  height: fadeHeight,
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            t.page.withValues(alpha: .97),
-                            t.page.withValues(alpha: .97),
-                            t.page.withValues(alpha: 0),
-                          ],
-                          stops: [0, solid, 1],
+    return ChatClock(
+      now: now,
+      child: PopScope(
+        canPop: !menuOpen,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _closeMenu();
+        },
+        child: ChatScope(
+          handle: handle,
+          transcript: _tr,
+          folds: _folds,
+          image: _image,
+          session: session,
+          cwd: session?.path,
+          live: live,
+          waiting: waiting,
+          fullCards: _settings!.fullCards,
+          showImages: _settings!.showImages,
+          onShowSteps: _showSteps,
+          onShowTurn: _showTurn,
+          onOpenAgent: _openAgent,
+          onOpenSession: widget.onOpenSession,
+          sessionNamed: widget.sessionNamed,
+          child: GlassPage(
+            child: BackdropGroup(
+              child: Stack(
+                children: [
+                  Positioned.fill(child: content),
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: fadeHeight,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              t.page.withValues(alpha: .97),
+                              t.page.withValues(alpha: .97),
+                              t.page.withValues(alpha: 0),
+                            ],
+                            stops: [0, solid, 1],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                Positioned(
-                  top: pad.top + ChatSize.subtitleTop,
-                  left: ChatSize.subtitleSide,
-                  right: ChatSize.subtitleSide,
-                  child: Text(
-                    widget.subtitle,
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.caption.copyWith(color: t.color.textSecondary),
-                  ),
-                ),
-                Positioned(top: pad.top + Floating.top, left: Floating.gap, child: const GlassBackButton()),
-                if (!gone && !noAgent)
                   Positioned(
-                    top: pad.top + Floating.top,
-                    left: 0,
-                    right: 0,
-                    child: Center(
-                      child: SizedBox(
-                        width: ChatSize.toggleWidth,
-                        child: GlassTabs(
-                          count: 2,
-                          height: Floating.control,
-                          drive: _drive,
-                          initial: _side,
-                          onChanged: _show,
-                          semanticLabels: [l.chatToggleChat, l.chatToggleSteps],
-                          itemBuilder: (context, i, on) => Center(
-                            child: Text(
-                              i == 0 ? l.chatToggleChat : l.chatToggleSteps,
-                              style: t.body.copyWith(
-                                fontSize: 14.5,
-                                fontWeight: on ? FontWeight.w600 : FontWeight.w400,
-                                color: on ? t.color.text : t.color.textSecondary,
+                    top: pad.top + ChatSize.subtitleTop,
+                    left: ChatSize.subtitleSide,
+                    right: ChatSize.subtitleSide,
+                    child: Text(
+                      widget.subtitle,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.caption.copyWith(color: t.color.textSecondary),
+                    ),
+                  ),
+                  Positioned(top: pad.top + Floating.top, left: Floating.gap, child: const GlassBackButton()),
+                  if (!gone && !noAgent)
+                    Positioned(
+                      top: pad.top + Floating.top,
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: SizedBox(
+                          width: ChatSize.toggleWidth,
+                          child: GlassTabs(
+                            count: 2,
+                            height: Floating.control,
+                            drive: _drive,
+                            initial: _side,
+                            onChanged: _show,
+                            semanticLabels: [l.chatToggleChat, l.chatToggleSteps],
+                            itemBuilder: (context, i, on) => Center(
+                              child: Text(
+                                i == 0 ? l.chatToggleChat : l.chatToggleSteps,
+                                style: t.body.copyWith(
+                                  fontSize: 14.5,
+                                  fontWeight: on ? FontWeight.w600 : FontWeight.w400,
+                                  color: on ? t.color.text : t.color.textSecondary,
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                if (!widget.record)
-                  Positioned(
-                    top: pad.top + Floating.top,
-                    right: Floating.gap,
-                    child: Semantics(
-                      button: true,
-                      label: l.chatMenu,
-                      child: Pressable(
-                        onTap: () {},
-                        builder: (context, lift) => Glass(
-                          radius: Floating.control / 2,
-                          lift: lift,
-                          child: const SizedBox.square(
-                            dimension: Floating.control,
-                            child: Center(child: PhIconView(PhIcon.ellipsis, size: 20)),
+                  if (!widget.record)
+                    Positioned(
+                      top: pad.top + Floating.top,
+                      right: Floating.gap,
+                      child: Semantics(
+                        button: true,
+                        label: l.chatMenu,
+                        child: Pressable(
+                          onTap: () {},
+                          builder: (context, lift) => Glass(
+                            radius: Floating.control / 2,
+                            lift: lift,
+                            child: const SizedBox.square(
+                              dimension: Floating.control,
+                              child: Center(child: PhIconView(PhIcon.ellipsis, size: 20)),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                if (gone || noAgent)
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: pad.bottom + ChatSize.inputBottom,
-                    child: Center(child: _OutlineButton(l.chatGoneBack, onTap: () => Navigator.of(context).maybePop())),
-                  ),
-                ListenableBuilder(
-                  listenable: follow,
-                  builder: (context, _) {
-                    if (follow.following || gone || noAgent || _tr.isEmpty || menuOpen) return const SizedBox.shrink();
-                    final bottom = panelOpen
-                        ? floor + ChatSize.gap
-                        : composing
-                        ? aboveComposer + (capsules ? ChatSize.capsule + ChatSize.capsuleGap : 0) + 2
-                        : pad.bottom + ChatSize.inputBottom;
-                    return Positioned(
+                  if (gone || noAgent)
+                    Positioned(
                       left: 0,
                       right: 0,
-                      bottom: bottom,
-                      child: Center(child: ToLatestButton(onTap: follow.toLatest)),
-                    );
-                  },
-                ),
-                if (capsules)
-                  Positioned(
-                    key: const ValueKey('capsules'),
-                    left: Floating.gap,
-                    right: Floating.gap,
-                    bottom: aboveComposer,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            // The prompt's capsules center themselves in what
-                            // they are given: give them their own width.
-                            child: goneChip
-                                ? const IntrinsicWidth(child: PromptGoneChip())
-                                : notice != null
-                                ? Capsule(
-                                    label: notice,
-                                    child: Text(
-                                      notice,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: t.callout.copyWith(fontSize: 13, color: t.color.text),
-                                    ),
-                                  )
-                                : laterChip
-                                ? IntrinsicWidth(
-                                    child: PromptLaterChip(
-                                      sessionId: session.id,
-                                      onTap: () => setState(() => _panelState = _Panel.open),
-                                    ),
-                                  )
-                                : activity != null
-                                ? ActivityCapsule(
-                                    verb: activity.$1,
-                                    object: activity.$2,
-                                    elapsed: session?.turnStartedAt == null
-                                        ? null
-                                        : now.difference(session!.turnStartedAt!),
-                                  )
-                                : const SizedBox.shrink(),
+                      bottom: pad.bottom + ChatSize.inputBottom,
+                      child: Center(
+                        child: _OutlineButton(l.chatGoneBack, onTap: () => Navigator.of(context).maybePop()),
+                      ),
+                    ),
+                  ListenableBuilder(
+                    listenable: follow,
+                    builder: (context, _) {
+                      if (follow.following || gone || noAgent || _tr.isEmpty || menuOpen) {
+                        return const SizedBox.shrink();
+                      }
+                      final bottom = panelOpen
+                          ? floor + ChatSize.gap
+                          : composing
+                          ? aboveComposer + (capsules ? ChatSize.capsule + ChatSize.capsuleGap : 0) + 2
+                          : pad.bottom + ChatSize.inputBottom;
+                      return Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: bottom,
+                        child: Center(child: ToLatestButton(onTap: follow.toLatest)),
+                      );
+                    },
+                  ),
+                  if (capsules)
+                    Positioned(
+                      key: const ValueKey('capsules'),
+                      left: Floating.gap,
+                      right: Floating.gap,
+                      bottom: aboveComposer,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              // The prompt's capsules center themselves in what
+                              // they are given: give them their own width.
+                              child: goneChip
+                                  ? const IntrinsicWidth(child: PromptGoneChip())
+                                  : notice != null
+                                  ? Capsule(
+                                      label: notice,
+                                      child: Text(
+                                        notice,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: t.callout.copyWith(fontSize: 13, color: t.color.text),
+                                      ),
+                                    )
+                                  : laterChip
+                                  ? IntrinsicWidth(
+                                      child: PromptLaterChip(
+                                        sessionId: session.id,
+                                        onTap: () => setState(() => _panelState = _Panel.open),
+                                      ),
+                                    )
+                                  : activity != null
+                                  ? ActivityCapsule(
+                                      verb: activity.$1,
+                                      object: activity.$2,
+                                      elapsed: session?.turnStartedAt == null
+                                          ? null
+                                          : now.difference(session!.turnStartedAt!),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
                           ),
-                        ),
-                        if (others.isNotEmpty) ...[
-                          const SizedBox(width: 8),
-                          OthersWaitingCapsule(
-                            count: others.length,
-                            onTap: () => widget.onOpenSession?.call(others.first.name),
-                          ),
+                          if (others.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            OthersWaitingCapsule(
+                              count: others.length,
+                              onTap: () => widget.onOpenSession?.call(others.first.name),
+                            ),
+                          ],
                         ],
-                      ],
-                    ),
-                  ),
-                if (composing)
-                  Positioned(
-                    key: const ValueKey('composer'),
-                    left: Floating.gap,
-                    right: Floating.gap,
-                    bottom: base,
-                    child: _Measure(
-                      onSize: (s) {
-                        if ((s.height - _composer).abs() > .5) setState(() => _composer = s.height);
-                      },
-                      child: ValueListenableBuilder(
-                        valueListenable: handle.attachments,
-                        builder: (context, attachments, _) => Composer(
-                          controller: _input,
-                          placeholder: l.chatPlaceholder(agentName),
-                          running: running,
-                          model: modelName,
-                          onSend: _send,
-                          onInterrupt: _interrupt,
-                          attachments: attachments,
-                          sending: _sending,
-                          onAttach: _openMenu,
-                          onRemove: handle.attachments.remove,
-                          onRetry: handle.attachments.retry,
-                        ),
                       ),
                     ),
-                  ),
-                if (menuOpen)
-                  Positioned.fill(
-                    key: const ValueKey('menu barrier'),
-                    child: Semantics(
-                      button: true,
-                      label: l.chatAttachClose,
-                      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _closeMenu),
-                    ),
-                  ),
-                if (composing)
-                  Positioned(
-                    key: const ValueKey('attach menu'),
-                    left: Floating.gap,
-                    bottom: base,
-                    width: (MediaQuery.sizeOf(context).width - Floating.gap * 2) * AttachSize.menuShare,
-                    child: ValueListenableBuilder(
-                      valueListenable: handle.attachments,
-                      builder: (context, attachments, _) => AttachMenu(
-                        open: menuOpen,
-                        full: attachments.length >= Attachments.max,
-                        origin: (
-                          left: ChatSize.inputPadding,
-                          bottom: (ChatSize.input - ChatSize.inputButton) / 2,
-                          size: ChatSize.inputButton,
-                        ),
-                        onPick: _pick,
-                      ),
-                    ),
-                  ),
-                if (panelOpen)
-                  Positioned(
-                    key: const ValueKey('panel'),
-                    left: Floating.gap,
-                    right: Floating.gap,
-                    top: panelTop,
-                    bottom: panelBottom,
-                    // Taps beside the panel reach the conversation under it.
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
+                  if (composing)
+                    Positioned(
+                      key: const ValueKey('composer'),
+                      left: Floating.gap,
+                      right: Floating.gap,
+                      bottom: base,
                       child: _Measure(
                         onSize: (s) {
-                          if ((s.height - _panel).abs() > .5) setState(() => _panel = s.height);
+                          if ((s.height - _composer).abs() > .5) setState(() => _composer = s.height);
                         },
-                        child: PromptPanel(
-                          sessionId: session.id,
-                          preselect: _preselectSpent ? null : widget.preselect,
-                          onLater: _onLater,
-                          onEnd: _onEnd,
+                        child: ValueListenableBuilder(
+                          valueListenable: handle.attachments,
+                          builder: (context, attachments, _) => Composer(
+                            controller: _input,
+                            placeholder: l.chatPlaceholder(agentName),
+                            running: running,
+                            model: modelName,
+                            onSend: _send,
+                            onInterrupt: _interrupt,
+                            attachments: attachments,
+                            sending: _sending,
+                            onAttach: _openMenu,
+                            onRemove: handle.attachments.remove,
+                            onRetry: handle.attachments.retry,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                  if (menuOpen)
+                    Positioned.fill(
+                      key: const ValueKey('menu barrier'),
+                      child: Semantics(
+                        button: true,
+                        label: l.chatAttachClose,
+                        child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _closeMenu),
+                      ),
+                    ),
+                  if (composing)
+                    Positioned(
+                      key: const ValueKey('attach menu'),
+                      left: Floating.gap,
+                      bottom: base,
+                      width: (MediaQuery.sizeOf(context).width - Floating.gap * 2) * AttachSize.menuShare,
+                      child: ValueListenableBuilder(
+                        valueListenable: handle.attachments,
+                        builder: (context, attachments, _) => AttachMenu(
+                          open: menuOpen,
+                          full: attachments.length >= Attachments.max,
+                          origin: (
+                            left: ChatSize.inputPadding,
+                            bottom: (ChatSize.input - ChatSize.inputButton) / 2,
+                            size: ChatSize.inputButton,
+                          ),
+                          onPick: _pick,
+                        ),
+                      ),
+                    ),
+                  if (panelOpen)
+                    Positioned(
+                      key: const ValueKey('panel'),
+                      left: Floating.gap,
+                      right: Floating.gap,
+                      top: panelTop,
+                      bottom: panelBottom,
+                      // Taps beside the panel reach the conversation under it.
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: _Measure(
+                          onSize: (s) {
+                            if ((s.height - _panel).abs() > .5) setState(() => _panel = s.height);
+                          },
+                          child: PromptPanel(
+                            sessionId: session.id,
+                            preselect: _preselectSpent ? null : widget.preselect,
+                            onLater: _onLater,
+                            onEnd: _onEnd,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

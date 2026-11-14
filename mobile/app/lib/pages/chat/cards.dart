@@ -637,25 +637,30 @@ Widget roundState(BuildContext context, RoundInfo r) {
   final scope = ChatScope.of(context);
   if (r.verdict == 'working') {
     final since = r.startedAt;
-    final secs = since == null ? r.seconds : scope.now.difference(since).inSeconds;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (scope.live) ...[Spinner(size: 11, color: t.color.textSecondary), const SizedBox(width: 5)],
-        Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(text: l.chatDelegationWorking),
-              if (secs != null) ...[
-                const TextSpan(text: ' '),
-                TextSpan(
-                  text: clock(Duration(seconds: secs)),
-                  style: t.monoText(12, height: 1.3).copyWith(color: t.color.textSecondary),
-                ),
-              ],
-            ],
-          ),
-          style: t.small.copyWith(color: t.color.textSecondary),
+        // Its own builder: the clock's tick rebuilds the words alone.
+        Builder(
+          builder: (context) {
+            final secs = since == null ? r.seconds : ChatClock.of(context).difference(since).inSeconds;
+            return Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(text: l.chatDelegationWorking),
+                  if (secs != null) ...[
+                    const TextSpan(text: ' '),
+                    TextSpan(
+                      text: clock(Duration(seconds: secs)),
+                      style: t.monoText(12, height: 1.3).copyWith(color: t.color.textSecondary),
+                    ),
+                  ],
+                ],
+              ),
+              style: t.small.copyWith(color: t.color.textSecondary),
+            );
+          },
         ),
       ],
     );
