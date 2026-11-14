@@ -1,0 +1,508 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:phroura_core/phroura_core.dart';
+
+import '../l10n/app_localizations.dart';
+import '../state/models.dart';
+import '../state/sessions.dart';
+import 'backend.dart';
+import 'live_chats.dart';
+import 'live_prompts.dart';
+import 'reply_text.dart';
+import 'steps_text.dart';
+
+class LiveSessions extends ChangeNotifier implements SessionsSource {
+  LiveSessions({required this.backend, required this.storage, required this.l, required this.now, this.prompts}) {
+    backend.snapshot.addListener(_changed);
+    backend.turns.addListener(_changed);
+    backend.status.addListener(_status);
+    prompts?.addListener(_changed);
+    ready = _restore();
+    _timer = Timer.periodic(const Duration(minutes: 5), (_) => unawaited(_history()));
+  }
+  final Backend backend;
+  final PhoneStorage storage;
+  final L10n l;
+  final DateTime Function() now;
+  final LivePrompts? prompts;
+
+  /// Completes after restoring the phone's small values and consuming the
+  /// latest snapshot. Mutations made earlier are queued until restoration.
+  late final Future<void> ready;
+  late final Timer _timer;
+  bool _initialized = false, _disposed = false, _fetching = false, _fetchAgain = false;
+  bool _online = false;
+  String _sessionSet = '', _signature = '';
+  DateTime? _listedAt;
+  List<SessionRecord> _records = [];
+  final List<ProjectView> _projects = [];
+  List<SessionView> _sessions = [];
+  List<ActivityEvent> _activity = [];
+  final _seen = <String, DateTime>{};
+  final _waits = <String, DateTime>{};
+  final _lastWait = <String, DateTime>{};
+  final _observed = <String>{};
+  final _waitIdentity = <String, String>{};
+  Future<void> _writes = Future.value();
+
+  // JSON v1: projects = [{name,path,pinned?}]; seen = {"[id,created]":
+  // ISO8601 time}; activity = [{sessionId,kind,at,text?,took? (ms),added?,
+  // removed?,files?}]. Keys belong to the Backend's server: the assembler
+  // should provide a server-scoped PhoneStorage when it supports >1 server.
+  static const _projectsKey = 'live.projects.v1';
+  static const _seenKey = 'live.seen.v1';
+  static const _activityKey = 'live.activity.v1';
+
+  Future<Object?> _read(String key) async {
+    try {
+      final value = await storage.read(key);
+      return value == null ? null : jsonDecode(value);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _restore() async {
+    final values = await Future.wait([_read(_projectsKey), _read(_seenKey), _read(_activityKey)]);
+    if (_disposed) return;
+    final projects = values[0];
+    if (projects is List) {
+      for (final p in projects) {
+        if (p is! Map || p['path'] is! String || p['name'] is! String) continue;
+        final path = _path(p['path'] as String);
+        if (_projects.any((p) => p.path == path)) continue;
+        _projects.add(
+          ProjectView(name: p['name'] as String, path: path, pinned: p['pinned'] is int ? p['pinned'] as int : null),
+        );
+      }
+    }
+    final seen = values[1];
+    if (seen is Map) {
+      for (final entry in seen.entries) {
+        final at = entry.value is String ? DateTime.tryParse(entry.value) : null;
+        if (entry.key is String && at != null) _seen[entry.key as String] = at;
+      }
+    }
+    final activity = values[2];
+    if (activity is List) {
+      for (final e in activity) {
+        try {
+          if (e is! Map) continue;
+          _activity.add(
+            ActivityEvent(
+              sessionId: e['sessionId'] as String,
+              kind: ActivityKind.values.byName(e['kind'] as String),
+              at: DateTime.parse(e['at'] as String),
+              text: e['text'] as String?,
+              took: e['took'] == null ? null : Duration(milliseconds: e['took'] as int),
+              added: e['added'] as int?,
+              removed: e['removed'] as int?,
+              files: e['files'] as int?,
+            ),
+          );
+        } catch (_) {
+          // Corruption of one saved event does not discard the others.
+        }
+      }
+      _activity = _activity.take(200).toList();
+    }
+    _initialized = true;
+    _online = backend.status.value.phase == LinkPhase.online;
+    _changed();
+    if (backend.snapshot.value == null) {
+      notifyListeners();
+      unawaited(_history(force: true));
+    }
+  }
+
+  void _save(String key, Object value) {
+    final encoded = jsonEncode(value);
+    // Serialize writes so an older slow write cannot replace a newer mark.
+    _writes = _writes.then((_) => storage.write(key, encoded)).catchError((Object _) {});
+  }
+
+  /// Lets the assembler/tests wait for the queued persistence operations.
+  Future<void> get persisted => _writes;
+
+  @override
+  List<SessionView> get sessions => List.unmodifiable(_sessions);
+  @override
+  List<ActivityEvent> get activity => List.unmodifiable(_activity);
+  @override
+  List<ProjectView> get projects => List.unmodifiable(
+    _projects.map(
+      (p) => ProjectView(
+        name: p.name,
+        path: p.path,
+        pinned: p.pinned,
+        branch: p.branch,
+        history: List.unmodifiable(
+          _records
+              .where((r) => projectOf(r.cwd, _projects)?.path == p.path)
+              .map(
+                (r) => HistoryEntry(
+                  title: TextSafe.line(r.title, 0),
+                  at: r.updatedAt ?? r.startedAt ?? DateTime.fromMillisecondsSinceEpoch(0),
+                  agent: AgentKind.of(r.agent),
+                ),
+              ),
+        ),
+      ),
+    ),
+  );
+
+  static String _path(String path) => path.length > 1 ? path.replaceFirst(RegExp(r'/+$'), '') : path;
+  static String _folder(String path) => path.split('/').where((s) => s.isNotEmpty).lastOrNull ?? path;
+  static String _key(TmuxSession s) => jsonEncode([s.id, s.created?.toUtc().toIso8601String()]);
+  static DateTime? _latest(Iterable<DateTime?> dates) {
+    DateTime? latest;
+    for (final date in dates) {
+      if (date != null && (latest == null || date.isAfter(latest))) latest = date;
+    }
+    return latest;
+  }
+
+  void _status() {
+    if (!_initialized || _disposed) return;
+    final online = backend.status.value.phase == LinkPhase.online;
+    if (online && !_online) unawaited(_history(force: true));
+    _online = online;
+  }
+
+  Future<void> _history({bool force = false}) async {
+    if (!_initialized || _disposed || backend.status.value.phase != LinkPhase.online) return;
+    if (_fetching) {
+      _fetchAgain = _fetchAgain || force;
+      return;
+    }
+    if (!force && _listedAt != null && now().difference(_listedAt!) < const Duration(minutes: 5)) return;
+    _fetching = true;
+    _listedAt = now();
+    try {
+      final since = now().subtract(const Duration(days: 30));
+      final records = await backend.sessionsList(SessionsListParams(since: since));
+      if (_disposed) return;
+      _records = records.where((r) {
+        final at = r.updatedAt ?? r.startedAt;
+        return at != null && !at.isBefore(since);
+      }).toList()..sort((a, b) => (b.updatedAt ?? b.startedAt!).compareTo(a.updatedAt ?? a.startedAt!));
+    } catch (_) {
+      if (_disposed) return;
+      _records = [];
+    } finally {
+      _fetching = false;
+      if (!_disposed) {
+        _changed();
+        if (_fetchAgain) {
+          _fetchAgain = false;
+          unawaited(_history(force: true));
+        }
+      }
+    }
+  }
+
+  Map<String, Object?> _eventJson(ActivityEvent e) => {
+    'sessionId': e.sessionId,
+    'kind': e.kind.name,
+    'at': e.at.toUtc().toIso8601String(),
+    'text': e.text,
+    'took': e.took?.inMilliseconds,
+    'added': e.added,
+    'removed': e.removed,
+    'files': e.files,
+  };
+
+  void _changed() {
+    if (!_initialized || _disposed) return;
+    final snapshot = backend.snapshot.value;
+    // Before the first snapshot (or if a transport temporarily clears it),
+    // retain the last view and do not delete saved unread identities.
+    if (snapshot == null) return;
+    final set = jsonEncode((snapshot.sessions.map(_key).toList()..sort()));
+    if (set != _sessionSet) {
+      _sessionSet = set;
+      unawaited(_history(force: true));
+    }
+    final seenBefore = jsonEncode(_seen.map((k, v) => MapEntry(k, v.toIso8601String())));
+    final activityBefore = jsonEncode(_activity.map(_eventJson).toList());
+    final identities = snapshot.sessions.map(_key).toSet();
+    _seen.removeWhere((k, _) => !identities.contains(k));
+    _waits.removeWhere((k, _) => !identities.contains(k));
+    _lastWait.removeWhere((k, _) => !identities.contains(k));
+    _observed.removeWhere((k) => !identities.contains(k));
+    _waitIdentity.removeWhere((k, _) => !identities.contains(k));
+    final events = {for (final e in _activity) (e.sessionId, e.kind, e.at): e};
+    void event(ActivityEvent e) => events[(e.sessionId, e.kind, e.at)] = e;
+    _sessions = [
+      for (final s in snapshot.sessions)
+        (() {
+          final key = _key(s);
+          final pane = sessionAgentPane(s);
+          final agent = pane?.agent;
+          final candidate = backend.turns.value[pane?.id];
+          final summary = agent?.transcriptPath != null && candidate?.path == agent!.transcriptPath ? candidate : null;
+          final last = summary?.last;
+          final ended = summary?.turns.where((t) => t.ended).lastOrNull;
+          final running = last != null && !last.ended ? last : null;
+          final state = switch (agent?.state) {
+            _ when agent == null => SessionState.noAgent,
+            'waiting' when agent.waiting == 'dialog' => SessionState.dialog,
+            'waiting' => SessionState.waiting,
+            'running' => SessionState.running,
+            'idle' when last?.end == TurnEnding.error => SessionState.error,
+            _ => SessionState.idle,
+          };
+          final waitIdentity = jsonEncode([pane?.id, agent?.pid, agent?.transcriptPath]);
+          if (state == SessionState.waiting) {
+            if (_waitIdentity[key] != waitIdentity) {
+              _waitIdentity[key] = waitIdentity;
+              _waits[key] = !_observed.contains(key) ? (summary?.lastAt ?? now()) : now();
+              _lastWait[key] = _waits[key]!;
+            }
+            final question = prompts?.current(s.id)?.question;
+            final at = _waits[key]!;
+            // Enrich the same wait once its asynchronous prompt read returns.
+            final previous = events[(s.id, ActivityKind.waiting, at)];
+            event(
+              ActivityEvent(
+                sessionId: s.id,
+                kind: ActivityKind.waiting,
+                at: at,
+                text: question == null || question.isEmpty ? previous?.text : TextSafe.line(question, 0),
+              ),
+            );
+          } else {
+            _waits.remove(key);
+            _waitIdentity.remove(key);
+          }
+          if (summary != null) {
+            _seen.putIfAbsent(key, () => _latest([now(), ended?.endedAt])!);
+            for (final turn in summary.turns) {
+              if (turn.startedAt != null) {
+                event(
+                  ActivityEvent(
+                    sessionId: s.id,
+                    kind: ActivityKind.turnStarted,
+                    at: turn.startedAt!,
+                    text: turn.prompt == null ? null : TextSafe.line(turn.prompt!, 0),
+                  ),
+                );
+              }
+              if (turn.ended && turn.endedAt != null) {
+                event(
+                  ActivityEvent(
+                    sessionId: s.id,
+                    kind: turn.end == TurnEnding.error ? ActivityKind.error : ActivityKind.turnEnded,
+                    at: turn.endedAt!,
+                    text: turn.end == TurnEnding.error
+                        ? TextSafe.line(turn.error ?? '', 0)
+                        : replyOpening(turn.reply ?? ''),
+                    took: turn.durationMs == null
+                        ? (turn.startedAt == null ? null : turn.endedAt!.difference(turn.startedAt!))
+                        : Duration(milliseconds: turn.durationMs!),
+                    added: turn.added,
+                    removed: turn.removed,
+                    files: turn.files,
+                  ),
+                );
+              }
+            }
+          }
+          _observed.add(key);
+          final title = _records
+              .where((r) => r.id == agent?.sessionId && r.agent == agent?.kind && r.title.trim().isNotEmpty)
+              .firstOrNull
+              ?.title;
+          final spawned = s.spawn?['name'];
+          return SessionView(
+            id: s.id,
+            name: s.name,
+            title: TextSafe.line(title ?? (spawned is String && spawned.trim().isNotEmpty ? spawned : s.name), 0),
+            project: TextSafe.line(projectOf(s.path, _projects)?.name ?? _folder(s.path), 0),
+            path: s.path,
+            created: s.created ?? DateTime.fromMillisecondsSinceEpoch(0),
+            agent: agent == null ? null : AgentKind.of(agent.kind),
+            state: state,
+            lastEventAt: _latest([last?.startedAt, last?.endedAt, _lastWait[key]]),
+            waitingSince: _waits[key],
+            turnStartedAt: running?.startedAt,
+            preview: state == SessionState.error
+                ? TextSafe.line(last?.error ?? '', 0)
+                : state == SessionState.idle && last?.reply != null
+                ? replyLine(last!.reply!)
+                : null,
+            step: running?.step == null
+                ? null
+                : stepView(running!.step!, l, cwd: pane?.cwd.isNotEmpty == true ? pane!.cwd : s.path),
+            stepAt: running?.step?.at,
+            steps: running?.steps ?? 0,
+            filesChanged: ended?.files,
+            unread: ended?.endedAt != null && _seen[key] != null && ended!.endedAt!.isAfter(_seen[key]!),
+            prompt: state == SessionState.waiting ? prompts?.current(s.id) : null,
+          );
+        })(),
+    ];
+    _activity = events.values.toList()
+      ..sort((a, b) {
+        var c = b.at.compareTo(a.at);
+        if (c == 0) c = a.sessionId.compareTo(b.sessionId);
+        return c == 0 ? a.kind.index.compareTo(b.kind.index) : c;
+      });
+    _activity = _activity.take(200).toList();
+    final seenAfter = _seen.map((k, v) => MapEntry(k, v.toIso8601String()));
+    if (seenBefore != jsonEncode(seenAfter)) _save(_seenKey, seenAfter);
+    final activityAfter = _activity.map(_eventJson).toList();
+    if (activityBefore != jsonEncode(activityAfter)) _save(_activityKey, activityAfter);
+    final signature = jsonEncode([
+      for (final s in _sessions)
+        [
+          s.id,
+          s.name,
+          s.title,
+          s.project,
+          s.path,
+          s.created.toIso8601String(),
+          s.agent?.name,
+          s.state.name,
+          s.lastEventAt?.toIso8601String(),
+          s.waitingSince?.toIso8601String(),
+          s.turnStartedAt?.toIso8601String(),
+          s.preview,
+          s.step?.verb,
+          s.step?.object,
+          s.stepAt?.toIso8601String(),
+          s.steps,
+          s.filesChanged,
+          s.unread,
+          s.prompt?.token,
+          s.prompt?.question,
+          s.prompt?.plan,
+          s.prompt?.frame,
+          s.prompt?.options.map((o) => [o.label, o.description, o.keys, o.current, o.checked]).toList(),
+        ],
+      _projects.map((p) => [p.path, p.name, p.pinned]).toList(),
+      _records.map((r) => r.toJson()).toList(),
+      activityAfter,
+    ]);
+    if (signature != _signature) {
+      _signature = signature;
+      notifyListeners();
+    }
+  }
+
+  @override
+  void markSeen(String sessionId) {
+    if (_disposed) return;
+    if (!_initialized) {
+      unawaited(ready.then((_) => markSeen(sessionId)));
+      return;
+    }
+    final s = backendSession(backend, sessionId);
+    if (s == null) return;
+    _seen[_key(s)] = now();
+    _save(_seenKey, _seen.map((k, v) => MapEntry(k, v.toIso8601String())));
+    _changed();
+  }
+
+  @override
+  List<ProjectCandidate> get candidates {
+    final counts = <String, (int, int, DateTime?)>{};
+    void add(String path, {int sessions = 0, int conversations = 0, DateTime? at}) {
+      path = _path(path);
+      if (path.isEmpty || _projects.any((p) => p.path == path)) return;
+      final old = counts[path] ?? (0, 0, null);
+      counts[path] = (old.$1 + sessions, old.$2 + conversations, _latest([old.$3, at]));
+    }
+
+    for (final s in _sessions) {
+      add(s.path, sessions: 1, at: s.lastEventAt ?? s.created);
+    }
+    for (final r in _records) {
+      add(r.cwd, conversations: 1, at: r.updatedAt ?? r.startedAt);
+    }
+    return [
+      for (final e in counts.entries)
+        ProjectCandidate(path: e.key, sessions: e.value.$1, conversations: e.value.$2, lastAt: e.value.$3),
+    ]..sort((a, b) {
+      var c = b.sessions.compareTo(a.sessions);
+      if (c == 0) c = b.conversations.compareTo(a.conversations);
+      if (c == 0) c = (b.lastAt ?? DateTime(1970)).compareTo(a.lastAt ?? DateTime(1970));
+      return c == 0 ? a.path.compareTo(b.path) : c;
+    });
+  }
+
+  void _saveProjects() {
+    _save(_projectsKey, _projects.map((p) => {'name': p.name, 'path': p.path, 'pinned': p.pinned}).toList());
+    _changed();
+    // Projects can be edited before the first snapshot arrives.
+    if (backend.snapshot.value == null && !_disposed) notifyListeners();
+  }
+
+  @override
+  void addProject(String path, {String? name}) {
+    if (_disposed) return;
+    if (!_initialized) {
+      unawaited(ready.then((_) => addProject(path, name: name)));
+      return;
+    }
+    path = _path(path);
+    if (path.isEmpty || _projects.any((p) => p.path == path)) return;
+    _projects.add(ProjectView(name: name ?? _folder(path), path: path));
+    _saveProjects();
+  }
+
+  @override
+  void renameProject(String path, String name) {
+    if (_disposed) return;
+    if (!_initialized) {
+      unawaited(ready.then((_) => renameProject(path, name)));
+      return;
+    }
+    final i = _projects.indexWhere((p) => p.path == _path(path));
+    if (i < 0 || _projects[i].name == name) return;
+    final p = _projects[i];
+    _projects[i] = ProjectView(name: name, path: p.path, pinned: p.pinned);
+    _saveProjects();
+  }
+
+  @override
+  void pinProject(String path, bool pinned) {
+    if (_disposed) return;
+    if (!_initialized) {
+      unawaited(ready.then((_) => pinProject(path, pinned)));
+      return;
+    }
+    final i = _projects.indexWhere((p) => p.path == _path(path));
+    if (i < 0 || (_projects[i].pinned != null) == pinned) return;
+    final p = _projects[i];
+    final next = _projects.fold<int>(0, (n, p) => p.pinned != null && p.pinned! >= n ? p.pinned! + 1 : n);
+    _projects[i] = ProjectView(name: p.name, path: p.path, pinned: pinned ? next : null);
+    _saveProjects();
+  }
+
+  @override
+  void removeProject(String path) {
+    if (_disposed) return;
+    if (!_initialized) {
+      unawaited(ready.then((_) => removeProject(path)));
+      return;
+    }
+    final before = _projects.length;
+    _projects.removeWhere((p) => p.path == _path(path));
+    if (_projects.length != before) _saveProjects();
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _timer.cancel();
+    backend.snapshot.removeListener(_changed);
+    backend.turns.removeListener(_changed);
+    backend.status.removeListener(_status);
+    prompts?.removeListener(_changed);
+    super.dispose();
+  }
+}

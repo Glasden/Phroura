@@ -1,0 +1,175 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:phroura/service/backend.dart';
+import 'package:phroura_core/phroura_core.dart';
+
+class FakeBackend implements Backend {
+  @override
+  final ValueNotifier<LinkStatus> status = ValueNotifier(const LinkStatus(phase: LinkPhase.online));
+  @override
+  final ValueNotifier<TmuxSnapshot?> snapshot = ValueNotifier<TmuxSnapshot?>(null);
+  @override
+  final ValueNotifier<Map<String, PaneTurns>> turns = ValueNotifier<Map<String, PaneTurns>>({});
+  final calls = <String>[];
+  final promptRequests = <ChatPromptParams>[];
+  final sendRequests = <ChatSendParams>[];
+  final keysRequests = <ChatKeysParams>[];
+  final listRequests = <SessionsListParams>[];
+  final feeds = <FakeBackendChat>[];
+  Future<ChatPromptResult> Function(ChatPromptParams)? onPrompt;
+  Future<ChatSendResult> Function(ChatSendParams)? onSend;
+  Future<ChatActionResult> Function(ChatKeysParams)? onKeys;
+  Future<ChatActionResult> Function(ChatInterruptParams)? onInterrupt;
+  Future<List<SessionRecord>> Function(SessionsListParams)? onList;
+  void Function(FakeBackendChat)? onOpen;
+  @override
+  Stream<String> get opened => const Stream.empty();
+  @override
+  void setSteps(bool on) => calls.add('steps:$on');
+  @override
+  Future<ChatPromptResult> chatPrompt(ChatPromptParams params) async {
+    calls.add('prompt');
+    promptRequests.add(params);
+    return onPrompt == null ? const ChatPromptResult() : await onPrompt!(params);
+  }
+
+  @override
+  Future<ChatReadyResult> chatReady(ChatReadyParams params) async => const ChatReadyResult();
+  @override
+  Future<ChatSendResult> chatSend(ChatSendParams params) async {
+    calls.add('send');
+    sendRequests.add(params);
+    return onSend == null ? const ChatSendResult(sent: true) : await onSend!(params);
+  }
+
+  @override
+  Future<ChatActionResult> chatKeys(ChatKeysParams params) async {
+    calls.add('keys');
+    keysRequests.add(params);
+    return onKeys == null ? const ChatActionResult(sent: true) : await onKeys!(params);
+  }
+
+  @override
+  Future<ChatActionResult> chatInterrupt(ChatInterruptParams params) async {
+    calls.add('interrupt');
+    return onInterrupt == null ? const ChatActionResult(sent: true) : await onInterrupt!(params);
+  }
+
+  @override
+  Future<List<SessionRecord>> sessionsList(SessionsListParams params) async {
+    calls.add('list');
+    listRequests.add(params);
+    return onList == null ? [] : await onList!(params);
+  }
+
+  @override
+  BackendChat openChat({required String agent, required String path, int maxRows = 200}) {
+    calls.add('open:$path');
+    final feed = FakeBackendChat(agent, path, maxRows);
+    feeds.add(feed);
+    // A real feed delivers its first update after the caller subscribed.
+    scheduleMicrotask(() => onOpen?.call(feed));
+    return feed;
+  }
+
+  void dispose() {
+    status.dispose();
+    snapshot.dispose();
+    turns.dispose();
+    for (final feed in feeds) {
+      unawaited(feed.close());
+    }
+  }
+}
+
+class FakeBackendChat implements BackendChat {
+  FakeBackendChat(this.agent, this.path, this.maxRows);
+  final String agent, path;
+  final int maxRows;
+  final controller = StreamController<ChatUpdate>.broadcast(sync: true);
+  final before = <int>[];
+  final imageRequests = <(int, String?, int)>[];
+  Future<ChatHistoryPage> Function(int)? onHistory;
+  ChatImage? picture;
+  bool closed = false;
+  @override
+  Stream<ChatUpdate> get updates => controller.stream;
+  void add(ChatUpdate update) => controller.add(update);
+  @override
+  Future<ChatHistoryPage> history({required int before, int maxRows = 200}) async {
+    this.before.add(before);
+    return onHistory == null ? const ChatHistoryPage() : await onHistory!(before);
+  }
+
+  @override
+  Future<ChatImage?> image({required int offset, String? toolId, required int index}) async {
+    imageRequests.add((offset, toolId, index));
+    return picture;
+  }
+
+  @override
+  Future<void> close() async {
+    if (closed) return;
+    closed = true;
+    await controller.close();
+  }
+}
+
+final epoch = DateTime.utc(2026, 11, 14, 12);
+TmuxSession testSession({
+  String id = r'$1',
+  String name = 'ph-test-1',
+  String path = '/home/u/app',
+  String? state = 'idle',
+  String? waiting,
+  String? transcript = '/records/main.jsonl',
+  String kind = 'claude',
+  bool agent = true,
+  DateTime? created,
+  JsonMap? spawn,
+  List<TmuxWindow>? windows,
+}) => TmuxSession(
+  id: id,
+  name: name,
+  path: path,
+  created: created ?? epoch.subtract(const Duration(days: 1)),
+  spawn: spawn,
+  windows:
+      windows ??
+      [
+        TmuxWindow(
+          active: true,
+          panes: [
+            TmuxPane(
+              id: '%$id',
+              active: true,
+              cwd: path,
+              agent: agent
+                  ? PaneAgent(
+                      kind: kind,
+                      pid: 10,
+                      state: state,
+                      waiting: waiting,
+                      sessionId: 'conversation',
+                      transcriptPath: transcript,
+                    )
+                  : null,
+            ),
+          ],
+        ),
+      ],
+);
+
+PaneTurns testTurns(
+  List<TurnSummary> turns, {
+  String id = r'$1',
+  String path = '/records/main.jsonl',
+  DateTime? lastAt,
+}) => PaneTurns(pane: '%$id', path: path, agent: 'claude', turns: turns, lastAt: lastAt);
+
+Future<void> flush() async {
+  for (var i = 0; i < 3; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
