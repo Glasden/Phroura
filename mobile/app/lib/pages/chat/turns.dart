@@ -1,0 +1,623 @@
+import 'package:phroura_core/phroura_core.dart';
+
+// The conversation's rows read as turns (DESIGN §9.20 "按回合排",
+// DESIGN-mobile §5.2, §5.3). Pure Dart: what the chat page draws comes from
+// here, and the tests check it without a screen.
+
+/// What a tool call is, for its verb and its result (§5.3).
+enum ToolKind { read, search, edit, write, run, web, agent, workflow, todo, image, skill, other }
+
+ToolKind toolKind(String? tool) => switch (tool) {
+  'Read' || 'NotebookRead' => ToolKind.read,
+  'Grep' || 'Glob' || 'LS' => ToolKind.search,
+  'Edit' || 'MultiEdit' || 'NotebookEdit' || 'apply_patch' => ToolKind.edit,
+  'Write' => ToolKind.write,
+  'Bash' || 'BashOutput' || 'exec_command' || 'shell' || 'local_shell' => ToolKind.run,
+  'WebFetch' || 'WebSearch' || 'web_search' => ToolKind.web,
+  'Agent' || 'Task' => ToolKind.agent,
+  'Workflow' => ToolKind.workflow,
+  'TodoWrite' || 'update_plan' => ToolKind.todo,
+  'view_image' => ToolKind.image,
+  'Skill' => ToolKind.skill,
+  _ => ToolKind.other,
+};
+
+/// The calls that change files: the change summary counts their results
+/// (ADR-0039). Commands that change files are not in it.
+const _changeTools = {'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'apply_patch'};
+
+/// Calls that ask the user and wait: the panel shows what they ask.
+const _askTools = {'AskUserQuestion', 'ExitPlanMode'};
+
+/// How a turn ended, as the transcript says (DESIGN §9.20): never from hooks.
+enum TurnEnd { open, done, interrupted, failed }
+
+/// A file the turn changed, merged by path in the order first seen.
+class FileChange {
+  FileChange(this.path, this.added, this.removed);
+  final String path;
+  int? added, removed;
+}
+
+/// A picture a tool result carried (protocol §6.17), fetched with
+/// ChatHandle.image.
+class ImageRef {
+  const ImageRef({required this.offset, required this.toolId, required this.index, this.label});
+  final int offset;
+  final String? toolId;
+  final int index;
+
+  /// What the call read (a path), for the viewer's header. Untrusted text.
+  final String? label;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ImageRef && other.offset == offset && other.toolId == toolId && other.index == index;
+
+  @override
+  int get hashCode => Object.hash(offset, toolId, index);
+}
+
+/// A subagent the agent dispatched (protocol §6.13 agents.subagents).
+class SubagentInfo {
+  const SubagentInfo({
+    required this.id,
+    this.toolId,
+    this.parent,
+    this.type,
+    this.label,
+    this.model,
+    required this.state,
+  });
+  final String id;
+  final String? toolId, parent, type, label, model;
+
+  /// running, done, failed, stopped, interrupted.
+  final String state;
+
+  static SubagentInfo? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final id = j['id'], state = j['state'];
+    if (id is! String || state is! String) return null;
+    return SubagentInfo(
+      id: id,
+      toolId: _str(j['toolId']),
+      parent: _str(j['parent']),
+      type: _str(j['type']),
+      label: _str(j['label']),
+      model: _str(j['model']),
+      state: state,
+    );
+  }
+}
+
+/// An agent of a workflow.
+class WorkflowAgent {
+  const WorkflowAgent({required this.id, this.label, this.phase, this.model, required this.state});
+  final String id;
+  final String? label, phase, model;
+  final String state;
+}
+
+/// A workflow (protocol §6.13 agents.workflows).
+class WorkflowInfo {
+  const WorkflowInfo({
+    required this.run,
+    this.name,
+    this.summary,
+    required this.state,
+    this.error,
+    this.phases = const [],
+    this.agents = const [],
+    this.tokens,
+    this.toolCalls,
+    this.durationMs,
+  });
+  final String run;
+  final String? name, summary, error;
+  final String state;
+  final List<String> phases;
+  final List<WorkflowAgent> agents;
+  final int? tokens, toolCalls, durationMs;
+
+  static WorkflowInfo? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final run = j['run'], state = j['state'];
+    if (run is! String || state is! String) return null;
+    final agents = <WorkflowAgent>[];
+    for (final a in (j['agents'] is List ? j['agents'] as List : const [])) {
+      if (a is! Map || a['id'] is! String || a['state'] is! String) continue;
+      agents.add(
+        WorkflowAgent(
+          id: a['id'] as String,
+          label: _str(a['label']),
+          phase: _str(a['phase']),
+          model: _str(a['model']),
+          state: a['state'] as String,
+        ),
+      );
+    }
+    return WorkflowInfo(
+      run: run,
+      name: _str(j['name']),
+      summary: _str(j['summary']),
+      state: state,
+      error: _str(j['error']),
+      phases: [for (final p in (j['phases'] is List ? j['phases'] as List : const [])) ?_str(p)],
+      agents: agents,
+      tokens: _int(j['tokens']),
+      toolCalls: _int(j['toolCalls']),
+      durationMs: _int(j['durationMs']),
+    );
+  }
+
+  /// The agents of [phase], or those with none when it is null.
+  List<WorkflowAgent> agentsOf(String? phase) => [
+    for (final a in agents)
+      if (a.phase == phase) a,
+  ];
+}
+
+/// A check's result (protocol §6.13 delegations checkResults).
+class CheckResult {
+  const CheckResult({required this.cmd, this.exit, this.seconds, this.timedOut = false, this.tail});
+  final String cmd;
+  final int? exit;
+  final double? seconds;
+  final bool timedOut;
+  final String? tail;
+  bool get passed => exit == 0 && !timedOut;
+}
+
+/// A file a delegated round changed.
+class RoundFile {
+  const RoundFile({required this.path, this.added, this.deleted, this.outside = false});
+  final String path;
+  final int? added, deleted;
+  final bool outside;
+}
+
+/// One round of a delegation (protocol §6.13 delegations.rounds, ADR-0045).
+class RoundInfo {
+  const RoundInfo({
+    required this.id,
+    required this.name,
+    required this.round,
+    required this.verdict,
+    this.task,
+    this.reported,
+    this.kind,
+    this.preset,
+    this.model,
+    this.effort,
+    this.session,
+    this.writes = const [],
+    this.checks = const [],
+    this.brief,
+    this.startedAt,
+    this.settledAt,
+    this.seconds,
+    this.claimStatus,
+    this.claimSummary,
+    this.checkResults = const [],
+    this.files = const [],
+    this.more = 0,
+    this.outside = 0,
+    this.commits = 0,
+    this.shared = false,
+    this.dirtyAtStart = 0,
+  });
+
+  final String id, name, verdict;
+  final int round;
+  final String? task, reported, kind, preset, model, effort, session, brief;
+  final List<String> writes, checks;
+  final DateTime? startedAt, settledAt;
+  final int? seconds;
+  final String? claimStatus, claimSummary;
+  final List<CheckResult> checkResults;
+  final List<RoundFile> files;
+  final int more, outside, commits, dirtyAtStart;
+  final bool shared;
+
+  /// Still going: the round has not settled.
+  bool get working => verdict == 'working' || verdict == 'needs_user';
+
+  bool get changed => files.isNotEmpty || more > 0;
+
+  static RoundInfo? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final id = j['id'], name = j['name'], round = j['round'], verdict = j['verdict'];
+    if (id is! String || name is! String || round is! int || verdict is! String) return null;
+    final claim = j['claim'] is Map ? j['claim'] as Map : const {};
+    final changes = j['changes'] is Map ? j['changes'] as Map : const {};
+    final outsideList = changes['outside'] is List ? changes['outside'] as List : const [];
+    final outsidePaths = <String>{
+      for (final o in outsideList)
+        if (o is String) o else if (o is Map && o['path'] is String) o['path'] as String,
+    };
+    final files = <RoundFile>[];
+    for (final f in (changes['files'] is List ? changes['files'] as List : const [])) {
+      if (f is! Map || f['path'] is! String) continue;
+      final path = f['path'] as String;
+      files.add(
+        RoundFile(
+          path: path,
+          added: _int(f['added']),
+          deleted: _int(f['deleted']),
+          outside: outsidePaths.contains(path),
+        ),
+      );
+    }
+    // Files outside what it may write come first: they are never folded away.
+    files.sort((a, b) => (b.outside ? 1 : 0) - (a.outside ? 1 : 0));
+    return RoundInfo(
+      id: id,
+      name: name,
+      round: round,
+      verdict: verdict,
+      task: _str(j['task']),
+      reported: _str(j['reported']),
+      kind: _str(j['kind']),
+      preset: _str(j['preset']),
+      model: _str(j['model']),
+      effort: _str(j['effort']),
+      session: _str(j['session']),
+      writes: [for (final w in (j['writes'] is List ? j['writes'] as List : const [])) ?_str(w)],
+      checks: [for (final c in (j['checks'] is List ? j['checks'] as List : const [])) ?_str(c)],
+      brief: _str(j['brief']),
+      startedAt: j['startedAt'] is String ? DateTime.tryParse(j['startedAt'] as String) : null,
+      settledAt: j['settledAt'] is String ? DateTime.tryParse(j['settledAt'] as String) : null,
+      seconds: _int(j['seconds']),
+      claimStatus: _str(claim['status']),
+      claimSummary: _str(claim['summary']),
+      checkResults: [
+        for (final c in (j['checkResults'] is List ? j['checkResults'] as List : const []))
+          if (c is Map && c['cmd'] is String)
+            CheckResult(
+              cmd: c['cmd'] as String,
+              exit: _int(c['exit']),
+              seconds: c['seconds'] is num ? (c['seconds'] as num).toDouble() : null,
+              timedOut: c['timedOut'] == true,
+              tail: _str(c['tail']),
+            ),
+      ],
+      files: files,
+      more: _int(changes['more']) ?? 0,
+      outside: outsidePaths.length,
+      commits: _int(changes['commits']) ?? 0,
+      shared: changes['shared'] == true,
+      dirtyAtStart: _int(changes['dirtyAtStart']) ?? 0,
+    );
+  }
+}
+
+/// A background task's notice (protocol §6.13 notice "task").
+class TaskNotice {
+  const TaskNotice(this.row);
+  final ChatRow row;
+  String? get ref => _str(row.raw['ref']);
+  Map get _task => row.raw['task'] is Map ? row.raw['task'] as Map : const {};
+  String? get status => _str(_task['status']);
+  String? get result => _str(_task['result']);
+  bool get resultTruncated => _task['resultTruncated'] == true;
+  int? get tokens => _int(_task['tokens']);
+  int? get toolUses => _int(_task['toolUses']);
+  int? get durationMs => _int(_task['durationMs']);
+}
+
+/// What heads a turn that a background task's notice began: result cards, or
+/// for a plain background command, a line of small print.
+sealed class TurnHead {
+  const TurnHead();
+}
+
+class DelegationResultHead extends TurnHead {
+  const DelegationResultHead(this.round);
+  final RoundInfo round;
+}
+
+class SubagentResultHead extends TurnHead {
+  const SubagentResultHead(this.notice, this.agent);
+  final TaskNotice notice;
+  final SubagentInfo? agent;
+}
+
+class WorkflowResultHead extends TurnHead {
+  const WorkflowResultHead(this.notice, this.workflow);
+  final TaskNotice notice;
+  final WorkflowInfo workflow;
+}
+
+class NoticeHead extends TurnHead {
+  const NoticeHead(this.notice);
+  final TaskNotice notice;
+}
+
+/// One turn: the user's words (or a task's notice), the work between, and
+/// the final reply (DESIGN §9.20, ADR-0026).
+class Turn {
+  Turn(this.index);
+  final int index;
+
+  /// The user's row, or null for a turn a task's notice began, or the part of
+  /// a turn before the history loaded so far.
+  ChatRow? user;
+  ChatRow? notice;
+  final process = <ChatRow>[];
+  final reply = <ChatRow>[];
+  TurnEnd end = TurnEnd.open;
+  Duration? took;
+  int steps = 0;
+  final changes = <FileChange>[];
+  final images = <ImageRef>[];
+  final subagents = <SubagentInfo>[];
+  final workflows = <WorkflowInfo>[];
+
+  /// Delegated rounds this turn started, and the results of those no notice
+  /// in the conversation brought back.
+  final tasks = <RoundInfo>[];
+  final unreported = <RoundInfo>[];
+  final heads = <TurnHead>[];
+
+  /// What the agent said before a question it is still waiting on
+  /// (AskUserQuestion, ExitPlanMode): shown as the reply so far, since the
+  /// panel asks the question (§5.2).
+  final interim = <ChatRow>[];
+
+  /// Stable while the turn's first row is: for keys and folds.
+  String get id {
+    final first = rows.firstOrNull;
+    return first == null ? 'turn:$index' : 'turn:${first.offset}:${first.index}';
+  }
+
+  /// The text rows of the final reply.
+  Iterable<ChatRow> get replyText => reply.where((r) => r.kind == 'text');
+
+  /// Every row of the turn, in order.
+  Iterable<ChatRow> get rows sync* {
+    if (user != null) yield user!;
+    if (notice != null) yield notice!;
+    yield* process;
+    yield* reply;
+  }
+
+  DateTime? get startedAt => (user ?? notice)?.at ?? (process.isEmpty ? null : process.first.at);
+  bool get ended => end != TurnEnd.open;
+}
+
+/// The conversation as turns, with tool calls paired to their results and
+/// the snapshot's subagents, workflows and delegated rounds placed (protocol
+/// §6.13).
+class Transcript {
+  Transcript(Iterable<ChatRow> rows, {Map<String, Object?>? agents, Map<String, Object?>? delegations}) {
+    this.rows = rows.toList()
+      ..sort((a, b) => a.offset != b.offset ? a.offset.compareTo(b.offset) : a.index.compareTo(b.index));
+    for (final r in this.rows) {
+      if (r.kind == 'toolUse' && r.toolId != null) uses[r.toolId!] = r;
+      if (r.kind == 'toolResult' && r.toolId != null) results[r.toolId!] = r;
+    }
+    for (final s in (agents?['subagents'] is List ? agents!['subagents'] as List : const [])) {
+      final a = SubagentInfo.fromJson(s);
+      if (a != null) subagents.add(a);
+    }
+    for (final w in (agents?['workflows'] is List ? agents!['workflows'] as List : const [])) {
+      final a = WorkflowInfo.fromJson(w);
+      if (a != null) workflows.add(a);
+    }
+    for (final r in (delegations?['rounds'] is List ? delegations!['rounds'] as List : const [])) {
+      final a = RoundInfo.fromJson(r);
+      if (a != null) rounds.add(a);
+    }
+    _group();
+  }
+
+  late final List<ChatRow> rows;
+  final uses = <String, ChatRow>{};
+  final results = <String, ChatRow>{};
+  final subagents = <SubagentInfo>[];
+  final workflows = <WorkflowInfo>[];
+  final rounds = <RoundInfo>[];
+  final turns = <Turn>[];
+
+  /// The turn each row is in, by identity.
+  final _turnOf = <(int, int), int>{};
+  Turn? turnOf(ChatRow r) {
+    final i = _turnOf[(r.offset, r.index)];
+    return i == null ? null : turns[i];
+  }
+
+  bool get isEmpty => turns.isEmpty;
+
+  /// The task notice that brought back [ref], if the conversation has it.
+  TaskNotice? noticeFor(String ref) {
+    for (final r in rows) {
+      if (r.kind == 'notice' && r.notice == 'task' && r.raw['ref'] == ref) return TaskNotice(r);
+    }
+    return null;
+  }
+
+  /// The subagents [parent] dispatched.
+  List<SubagentInfo> childrenOf(String parent) => [
+    for (final s in subagents)
+      if (s.parent == parent) s,
+  ];
+
+  /// Hidden from the steps and their count: a script that only wraps calls
+  /// shown on their own (protocol §6.13 script, nested).
+  bool isWrapper(ChatRow use, Turn turn) {
+    if (use.raw['script'] != true) return false;
+    final result = results[use.toolId];
+    if (result != null && result.error) return false;
+    return turn.process.any((r) => r.kind == 'toolUse' && (r.raw['nested'] == true || r.raw['command'] == true));
+  }
+
+  void _group() {
+    Turn? cur;
+    void start(Turn t) {
+      turns.add(t);
+      cur = t;
+    }
+
+    for (final r in rows) {
+      final isTask = r.kind == 'notice' && r.notice == 'task';
+      if (r.kind == 'user' || isTask) {
+        final t = Turn(turns.length);
+        if (isTask) {
+          t.notice = r;
+        } else {
+          t.user = r;
+        }
+        start(t);
+      } else {
+        if (cur == null) start(Turn(0));
+        cur!.process.add(r);
+      }
+      _turnOf[(r.offset, r.index)] = cur!.index;
+    }
+    for (final t in turns) {
+      _finish(t, last: identical(t, turns.last));
+    }
+  }
+
+  void _finish(Turn t, {required bool last}) {
+    // The final reply: the text and notices after the last thinking or tool.
+    var i = t.process.length;
+    while (i > 0 && (t.process[i - 1].kind == 'text' || t.process[i - 1].kind == 'notice')) {
+      i--;
+    }
+    t.reply.addAll(t.process.sublist(i));
+    t.process.removeRange(i, t.process.length);
+
+    final all = t.rows.toList();
+    ChatRow? marker;
+    for (final r in all) {
+      if (r.kind == 'notice' && (r.notice == 'turnEnd' || r.notice == 'interrupted')) marker = r;
+    }
+    final tail = all.isEmpty ? null : all.last;
+    if (tail != null && tail.kind == 'notice' && tail.notice == 'apiError') {
+      t.end = TurnEnd.failed;
+    } else if (marker?.notice == 'interrupted') {
+      t.end = TurnEnd.interrupted;
+    } else if (marker?.notice == 'turnEnd') {
+      t.end = TurnEnd.done;
+    } else if (!last) {
+      t.end = TurnEnd.done;
+    }
+    final ms = marker == null ? null : _int(marker.raw['durationMs']);
+    if (ms != null) {
+      t.took = Duration(milliseconds: ms);
+    } else if (t.ended) {
+      final from = t.startedAt;
+      DateTime? to;
+      for (final r in all.reversed) {
+        if (r.at != null) {
+          to = r.at;
+          break;
+        }
+      }
+      if (from != null && to != null && to.isAfter(from)) t.took = to.difference(from);
+    }
+
+    final changes = <String, FileChange>{};
+    for (final r in t.process) {
+      if (r.kind == 'toolUse') {
+        if (!isWrapper(r, t)) t.steps++;
+        final result = results[r.toolId];
+        if (_changeTools.contains(r.tool) && result != null && !result.error) {
+          final path = r.summary ?? (r.text ?? '').split('\n').first;
+          if (path.isNotEmpty) {
+            final c = changes.putIfAbsent(path, () => FileChange(path, null, null));
+            if (result.added != null) c.added = (c.added ?? 0) + result.added!;
+            if (result.removed != null) c.removed = (c.removed ?? 0) + result.removed!;
+          }
+        }
+        if (toolKind(r.tool) == ToolKind.agent && r.toolId != null) {
+          for (final s in subagents) {
+            if (s.toolId == r.toolId && s.parent == null) t.subagents.add(s);
+          }
+        }
+      }
+      if (r.kind == 'toolResult') {
+        final use = uses[r.toolId];
+        for (var k = 0; k < r.images; k++) {
+          t.images.add(ImageRef(offset: r.offset, toolId: r.toolId, index: k, label: use?.summary));
+        }
+        final ref = _str(r.raw['ref']);
+        if (ref != null) {
+          for (final w in workflows) {
+            if (w.run == ref) t.workflows.add(w);
+          }
+          for (final d in rounds) {
+            if (d.task == ref) {
+              t.tasks.add(d);
+              final back = d.reported == null ? null : noticeFor(d.reported!);
+              if (!d.working && back == null) t.unreported.add(d);
+            }
+          }
+        }
+      }
+    }
+    t.changes.addAll(changes.values);
+
+    if (!t.ended && t.process.isNotEmpty) {
+      final ask = t.process.lastIndexWhere((r) => r.kind == 'toolUse');
+      final use = ask < 0 ? null : t.process[ask];
+      if (use != null && _askTools.contains(use.tool) && results[use.toolId] == null) {
+        var k = ask;
+        while (k > 0 && t.process[k - 1].kind == 'text') {
+          k--;
+        }
+        t.interim.addAll(t.process.sublist(k, ask));
+      }
+    }
+
+    final n = t.notice;
+    if (n != null) {
+      final notice = TaskNotice(n);
+      final ref = notice.ref;
+      final backs = [
+        for (final d in rounds)
+          if (ref != null && d.reported == ref) d,
+      ];
+      final wf = ref == null ? null : workflows.where((w) => w.run == ref).firstOrNull;
+      final sub = ref == null ? null : subagents.where((s) => s.id == ref).firstOrNull;
+      if (backs.isNotEmpty) {
+        t.heads.addAll(backs.map(DelegationResultHead.new));
+      } else if (wf != null) {
+        t.heads.add(WorkflowResultHead(notice, wf));
+      } else if (sub != null || notice.result != null) {
+        t.heads.add(SubagentResultHead(notice, sub));
+      } else {
+        t.heads.add(NoticeHead(notice));
+      }
+    }
+  }
+}
+
+/// The output's lines, for a Read's count and the steps' expanded block.
+int lineCount(String? text) {
+  if (text == null || text.isEmpty) return 0;
+  final t = text.endsWith('\n') ? text.substring(0, text.length - 1) : text;
+  return '\n'.allMatches(t).length + 1;
+}
+
+/// "14 passed" in a test run's output, for the steps' result (§5.3).
+int? passedCount(String? text) {
+  if (text == null) return null;
+  final m = RegExp(r'(\d+) passed').allMatches(text).lastOrNull;
+  return m == null ? null : int.tryParse(m.group(1)!);
+}
+
+/// The delegation a parent agent waits on with `phroura await <name>`: the
+/// capsule says so without the command (§5.4).
+String? awaitedDelegation(ChatRow use) {
+  if (toolKind(use.tool) != ToolKind.run) return null;
+  final cmd = (use.text ?? use.summary ?? '').trim();
+  final m = RegExp(r'^(?:\S*/)?phroura\s+await(?:\s+([A-Za-z0-9._-]+))?').firstMatch(cmd);
+  if (m == null) return null;
+  return m.group(1) ?? '';
+}
+
+String? _str(Object? v) => v is String && v.isNotEmpty ? v : null;
+int? _int(Object? v) => v is int ? v : (v is num ? v.toInt() : null);

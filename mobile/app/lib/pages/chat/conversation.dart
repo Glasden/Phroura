@@ -1,0 +1,502 @@
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../../theme/tokens.dart';
+import '../../ui/icons.dart';
+import '../../ui/widgets.dart';
+import 'cards.dart';
+import 'format.dart';
+import 'markdown.dart';
+import 'scope.dart';
+import 'turns.dart';
+import 'viewer.dart';
+
+/// One turn of the conversation side (DESIGN-mobile §5.2): the user's words,
+/// one line for the work between, the cards of what it dispatched, the final
+/// reply, the files it changed, the pictures it read, and copy.
+class TurnView extends StatelessWidget {
+  const TurnView({super.key, required this.turn, required this.last});
+  final Turn turn;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = ChatScope.of(context);
+    final hooks = ChatHooks.of(context);
+    final tr = scope.transcript;
+    final t = turn;
+    final reply = _replyText(t);
+    // A compaction after the reply closes the turn: under everything else.
+    var bodyEnd = t.reply.length;
+    while (bodyEnd > 0 && _compacted(t.reply[bodyEnd - 1])) {
+      bodyEnd--;
+    }
+    // Rows 44 high that look 32 give the space back to the gaps around them.
+    final blocks = <(Widget, double)>[
+      for (final h in t.heads) (_head(h), 0),
+      if (t.user != null) (UserBubble(row: t.user!), 0),
+      for (final r in t.process)
+        if (r.kind == 'notice' && r.notice == 'compacted') (CompactedLine(row: r), 0),
+      if (_showProcess(t)) (ProcessLine(turn: t, last: last), ProcessLine.inset),
+      for (final s in t.subagents) ...[
+        (SubagentRow(agent: s), 0.0),
+        for (final c in tr.childrenOf(s.id)) (SubagentRow(agent: c, indent: 1), 0.0),
+      ],
+      for (final w in t.workflows) (WorkflowCard(workflow: w), 0),
+      for (final d in t.tasks) (DelegationTaskCard(round: d), 0),
+      for (final d in t.unreported) (DelegationResultCard(round: d), 0),
+      for (final r in t.interim)
+        if ((r.text ?? '').trim().isNotEmpty) (ChatMarkdown(r.text!), 0),
+      for (final r in t.reply.take(bodyEnd))
+        if (_replyRow(context, t, r) case final w?) (w, 0),
+      if (t.ended && t.changes.isNotEmpty) (ChangesCard(turn: t), 0),
+      if (hooks.showImages && t.images.isNotEmpty) (ShotStrip(images: t.images), 0),
+      if (t.ended && reply.isNotEmpty) (CopyRow(text: reply), CopyRow.inset),
+      for (final r in t.reply.skip(bodyEnd)) (CompactedLine(row: r), 0),
+    ];
+    final children = <Widget>[];
+    for (var i = 0; i < blocks.length; i++) {
+      if (i > 0) children.add(SizedBox(height: ChatSize.gap - blocks[i - 1].$2 - blocks[i].$2));
+      children.add(blocks[i].$1);
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+  }
+
+  static bool _compacted(ChatRow r) => r.kind == 'notice' && r.notice == 'compacted';
+
+  static bool _showProcess(Turn t) =>
+      !t.ended || t.process.any((r) => !(r.kind == 'notice' && r.notice == 'compacted'));
+
+  static String _replyText(Turn t) => t.replyText.map((r) => r.text ?? '').join('\n\n').trim();
+
+  static Widget _head(TurnHead h) => switch (h) {
+    DelegationResultHead(:final round) => DelegationResultCard(round: round),
+    SubagentResultHead() || WorkflowResultHead() => NativeResultCard(head: h),
+    NoticeHead(:final notice) => SmallNotice(row: notice.row, icon: PhIcon.squareTerminal),
+  };
+
+  static Widget? _replyRow(BuildContext context, Turn t, ChatRow r) {
+    if (r.kind == 'text') {
+      final text = r.text ?? '';
+      return text.trim().isEmpty ? null : ChatMarkdown(text);
+    }
+    if (r.kind != 'notice') return null;
+    return switch (r.notice) {
+      'apiError' => ApiErrorLine(row: r, hint: t.end == TurnEnd.failed && identical(r, t.reply.last)),
+      'compacted' => CompactedLine(row: r),
+      'turnEnd' || 'interrupted' || 'task' => null,
+      _ => (r.text ?? r.summary) == null ? null : SmallNotice(row: r),
+    };
+  }
+}
+
+/// The user's words: right-aligned in a Surface bubble, plain text.
+class UserBubble extends StatelessWidget {
+  const UserBubble({super.key, required this.row});
+  final ChatRow row;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    return LayoutBuilder(
+      builder: (context, box) => Align(
+        alignment: Alignment.centerRight,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: box.maxWidth * ChatSize.bubbleShare),
+          child: DecoratedBox(
+            decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(ChatSize.bubbleRadius)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Text(row.text ?? '', style: t.chat),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The work between the user's words and the reply, folded into a line:
+/// how it ended, how long it took, how many steps; tapped, the steps
+/// (§5.2, DESIGN §9.20).
+class ProcessLine extends StatelessWidget {
+  const ProcessLine({super.key, required this.turn, required this.last});
+  final Turn turn;
+  final bool last;
+
+  /// Drawn 32 high, tapped 44 high.
+  static const inset = (Floating.target - ChatSize.processLine) / 2;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final scope = ChatScope.of(context);
+    final muted = t.color.textMuted;
+    final took = turn.took;
+    final waiting = !turn.ended && last && scope.waiting;
+    final (Widget icon, String word) = switch (turn.end) {
+      TurnEnd.done => (
+        PhIconView(PhIcon.check, size: 15, color: muted),
+        took == null ? l.chatProcessDoneShort : l.chatProcessDone(spoken(l, took)),
+      ),
+      TurnEnd.interrupted => (
+        PhIconView(PhIcon.square, size: 12, color: muted),
+        took == null ? l.chatProcessInterruptedShort : l.chatProcessInterrupted(spoken(l, took)),
+      ),
+      TurnEnd.failed => (PhIconView(PhIcon.circleX, size: 15, color: muted), l.chatProcessFailed),
+      TurnEnd.open when waiting => (Dot(t.color.accentDot, size: 7), l.chatProcessWaiting),
+      TurnEnd.open => (
+        scope.live ? Spinner(size: 13, color: muted) : PhIconView(PhIcon.circle, size: 13, color: muted),
+        l.chatProcessWorking,
+      ),
+    };
+    final words = [word, if (turn.steps > 0) l.chatStepSteps(turn.steps)].join(' · ');
+    return Semantics(
+      button: true,
+      label: words,
+      hint: l.chatToggleSteps,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => scope.onShowSteps?.call(turn.index),
+        child: SizedBox(
+          height: Floating.target,
+          child: Row(
+            children: [
+              SizedBox(width: 16, child: Center(child: icon)),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  words,
+                  style: t.callout.copyWith(color: muted),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 4),
+              PhIconView(PhIcon.chevronRight, size: 14, color: muted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Where the context was compacted: a hairline with the time on it.
+class CompactedLine extends StatelessWidget {
+  const CompactedLine({super.key, required this.row});
+  final ChatRow row;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final at = row.at;
+    final line = Expanded(child: Container(height: 1, color: t.color.hairline));
+    return SizedBox(
+      height: 32,
+      child: Row(
+        children: [
+          line,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Text(
+              at == null ? L10n.of(context).chatCompactedPlain : L10n.of(context).chatCompacted(hhmm(at)),
+              style: t.caption.copyWith(color: t.color.textMuted),
+            ),
+          ),
+          line,
+        ],
+      ),
+    );
+  }
+}
+
+/// An API error that stopped the turn, in Danger; under the last turn's, how
+/// to go on.
+class ApiErrorLine extends StatelessWidget {
+  const ApiErrorLine({super.key, required this.row, this.hint = false});
+  final ChatRow row;
+  final bool hint;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: PhIconView(PhIcon.triangleAlert, size: 15, color: t.color.danger),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(row.text ?? row.summary ?? '', style: t.callout.copyWith(color: t.color.danger)),
+            ),
+          ],
+        ),
+        if (hint) ...[
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.only(left: 23),
+            child: Text(L10n.of(context).chatApiErrorHint, style: t.callout.copyWith(color: t.color.textMuted)),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// A notice in small print: a command's output, a background command that
+/// ended.
+class SmallNotice extends StatelessWidget {
+  const SmallNotice({super.key, required this.row, this.icon});
+  final ChatRow row;
+  final PhIcon? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final style = t.caption.copyWith(color: t.color.textMuted);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (icon != null) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: PhIconView(icon!, size: 14, color: t.color.textMuted),
+          ),
+          const SizedBox(width: 8),
+        ],
+        Expanded(
+          child: Text(row.text ?? row.summary ?? '', style: style, maxLines: 4, overflow: TextOverflow.ellipsis),
+        ),
+      ],
+    );
+  }
+}
+
+/// The files the turn changed (ADR-0039): five, then "show n more".
+class ChangesCard extends StatelessWidget {
+  const ChangesCard({super.key, required this.turn});
+  final Turn turn;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final scope = ChatScope.of(context);
+    final changes = turn.changes;
+    int? sum(int? Function(FileChange c) of) {
+      int? s;
+      for (final c in changes) {
+        final n = of(c);
+        if (n != null) s = (s ?? 0) + n;
+      }
+      return s;
+    }
+
+    final id = 'changes:${turn.id}';
+    return ListenableBuilder(
+      listenable: scope.folds,
+      builder: (context, _) {
+        final all = scope.folds.isOpen(id) || changes.length <= ChatSize.changeFiles;
+        final shown = all ? changes : changes.take(ChatSize.changeFiles);
+        return CardFrame(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 14, 10),
+                child: Row(
+                  children: [
+                    IconBox(size: 34, child: PhIconView(PhIcon.gitCompare, size: 17, color: t.color.textSecondary)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        l.chatChangesTitle(changes.length),
+                        style: t.body.copyWith(fontSize: 14.5, fontWeight: FontWeight.w500),
+                      ),
+                    ),
+                    Text.rich(TextSpan(children: plusMinus(t, sum((c) => c.added), sum((c) => c.removed)))),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: t.color.hairline)),
+                ),
+                child: Column(
+                  children: [
+                    for (final c in shown)
+                      SizedBox(
+                        height: 30,
+                        child: Row(
+                          children: [
+                            Expanded(child: FilePath(relPath(c.path, scope.cwd))),
+                            const SizedBox(width: 10),
+                            Text.rich(TextSpan(children: plusMinus(t, c.added, c.removed))),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (!all)
+                Semantics(
+                  button: true,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => scope.folds.toggle(id),
+                    child: Container(
+                      height: Floating.target,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        border: Border(top: BorderSide(color: t.color.hairline)),
+                      ),
+                      child: Text(
+                        l.chatChangesMore(changes.length - ChatSize.changeFiles),
+                        style: t.callout.copyWith(fontSize: 13, color: t.color.textSecondary),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The pictures the agent read this turn, small; tapped, whole (§5.2).
+class ShotStrip extends StatelessWidget {
+  const ShotStrip({super.key, required this.images});
+  final List<ImageRef> images;
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = ChatScope.of(context);
+    final shown = images.length > ChatSize.shotsShown ? ChatSize.shotsShown : images.length;
+    return SizedBox(
+      height: ChatSize.shotHeight,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        clipBehavior: Clip.none,
+        itemCount: shown,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, i) {
+          final more = i == shown - 1 && images.length > shown ? images.length - shown + 1 : 0;
+          return Thumb(
+            image: images[i],
+            more: more,
+            onTap: () => openViewer(context, images: images, initial: i, load: scope.image),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// One picture, cut to the thumbnail's shape; with [more], "+n" over it.
+class Thumb extends StatelessWidget {
+  const Thumb({super.key, required this.image, this.more = 0, this.onTap});
+  final ImageRef image;
+  final int more;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final scope = ChatScope.of(context);
+    return Semantics(
+      button: true,
+      image: true,
+      label: l.chatImage(image.label ?? l.chatImageLabel),
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: ChatSize.shotWidth,
+          height: ChatSize.shotHeight,
+          decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(ChatSize.shotRadius)),
+          foregroundDecoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(ChatSize.shotRadius),
+            border: Border.all(color: t.color.hairline),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ShotImage(future: scope.image(image), fit: BoxFit.cover),
+              if (more > 0)
+                ColoredBox(
+                  color: t.color.scrim,
+                  child: Center(
+                    child: Text(l.chatMoreImages(more), style: t.control.copyWith(color: t.color.onInverse)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A picture's bytes once they come; "cannot be shown" when they do not.
+class ShotImage extends StatelessWidget {
+  const ShotImage({super.key, required this.future, this.fit = BoxFit.contain});
+  final Future<Uint8List?> future;
+  final BoxFit fit;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    return FutureBuilder<Uint8List?>(
+      future: future,
+      builder: (context, snap) {
+        final bytes = snap.data;
+        if (bytes != null) {
+          return Image.memory(bytes, fit: fit, gaplessPlayback: true, errorBuilder: (_, _, _) => _failed(context, t));
+        }
+        if (snap.connectionState == ConnectionState.done) return _failed(context, t);
+        return const SizedBox.expand();
+      },
+    );
+  }
+
+  static Widget _failed(BuildContext context, Tokens t) => Center(
+    child: Text(L10n.of(context).chatImageFailed, style: t.caption.copyWith(color: t.color.textMuted)),
+  );
+}
+
+/// Copy the reply, under it on the left.
+class CopyRow extends StatelessWidget {
+  const CopyRow({super.key, required this.text});
+  final String text;
+
+  /// The button is 40, its icon 17; it hangs into the gap above.
+  static const inset = 8.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Transform.translate(
+        offset: const Offset(-(40 - 17) / 2, 0),
+        child: CopyButton(text: text, label: L10n.of(context).chatCopyReply, color: t.color.textMuted),
+      ),
+    );
+  }
+}

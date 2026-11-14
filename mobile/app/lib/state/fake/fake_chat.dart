@@ -1,29 +1,67 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:phroura_core/phroura_core.dart';
 
+import '../../theme/palette.g.dart';
 import '../chat.dart';
 
-// Track B owns this file: the conversations' fixtures.
+// Track B owns this file: the conversations' fixtures. Contents follow the
+// design canvas (D2–D4, F1–F4) in the real shape of chat.rows (protocol
+// §6.13), so the screenshots can be held against it.
 
+/// The fixtures, by session id: the typical sessions of fake_sessions.dart,
+/// and a few the chat tests add (`f2`, `empty`). Unknown ids are empty
+/// conversations.
 class FakeChats implements ChatSource {
-  FakeChats(this.now);
+  FakeChats(this.now, {this.olderAfter = const Duration(seconds: 1)});
   final DateTime now;
 
-  @override
-  ChatHandle open(String sessionId) => FakeChat(_rows(sessionId));
+  /// How long loading older rows takes; null holds it until
+  /// [FakeChat.finishOlder] (the tests' screenshots of it).
+  final Duration? olderAfter;
 
-  List<ChatRow> _rows(String sessionId) {
-    final at = now.subtract(const Duration(minutes: 3));
-    return [
-      ChatRow(offset: 0, at: at, kind: 'user', text: '搜索结果页的标签筛选有时候不生效：选中两个标签后，列表还是显示全部结果，刷新一下才对。帮我看看。'),
-      ChatRow(offset: 1, at: at.add(const Duration(minutes: 1, seconds: 34)), kind: 'text', text: '修好了，搜索相关的 14 个测试都通过。'),
-    ];
+  /// Every handle opened, for the tests.
+  final opened = <String, FakeChat>{};
+
+  @override
+  ChatHandle open(String sessionId) {
+    final f = _Fixture(now);
+    final chat = switch (sessionId) {
+      r'$1' => FakeChat(f.waiting()),
+      r'$2' => FakeChat(f.searchTags(), agents: f.searchAgents, model: f.opus, agentRows: f.subagentRows),
+      r'$3' => FakeChat(f.longReply(), model: f.opus),
+      r'$4' => FakeChat(f.codexRunning(), model: f.codex),
+      r'$5' => FakeChat(const [], error: 'gone'),
+      r'$6' => FakeChat(f.results(), delegations: f.settledRound, model: f.opus),
+      r'$7' => FakeChat(f.older(), model: f.codex, older: f.olderStill(), olderAfter: olderAfter),
+      'f2' => FakeChat(
+        f.delegating(),
+        agents: f.exportAgents,
+        delegations: f.workingRound,
+        model: f.opus,
+        agentRows: f.subagentRows,
+      ),
+      _ => FakeChat(const [], model: f.opus),
+    };
+    opened[sessionId] = chat;
+    return chat;
   }
 }
 
 class FakeChat extends ChangeNotifier implements ChatHandle {
-  FakeChat(List<ChatRow> rows) {
-    state.apply(ChatUpdate(reset: true, rows: rows));
+  FakeChat(
+    List<ChatRow> rows, {
+    this.error,
+    Map<String, Object?>? agents,
+    Map<String, Object?>? delegations,
+    Map<String, Object?>? model,
+    this.older,
+    this.olderAfter,
+    this.agentRows,
+  }) {
+    state.apply(ChatUpdate(reset: true, rows: rows, agents: agents, delegations: delegations, model: model));
   }
 
   @override
@@ -32,8 +70,475 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
   @override
   Object? error;
 
+  /// Rows chat.history would return next.
+  List<ChatRow>? older;
+  final Duration? olderAfter;
+  final List<ChatRow> Function(String agentId)? agentRows;
+  Timer? olderTimer;
+
   bool closed = false;
 
+  /// What the page sent and how often it interrupted.
+  final sent = <String>[];
+  int interrupts = 0;
+  final agentsOpened = <String>[];
+
   @override
-  void close() => closed = true;
+  bool get hasOlder => older != null;
+
+  @override
+  bool loadingOlder = false;
+
+  @override
+  void loadOlder() {
+    if (older == null || loadingOlder) return;
+    loadingOlder = true;
+    notifyListeners();
+    if (olderAfter != null) olderTimer = Timer(olderAfter!, finishOlder);
+  }
+
+  /// The older rows arrive.
+  void finishOlder() {
+    final rows = older;
+    if (rows == null || closed) return;
+    older = null;
+    loadingOlder = false;
+    state.rows.insertAll(0, rows);
+    notifyListeners();
+  }
+
+  @override
+  Future<Uint8List?> image({required int offset, String? toolId, required int index}) =>
+      _shots[(offset, toolId, index)] ??= _shot(offset + index);
+
+  @override
+  Future<ChatSendResult> send(String text) async {
+    sent.add(text);
+    return const ChatSendResult.sent();
+  }
+
+  @override
+  Future<ChatSendResult> interrupt() async {
+    interrupts++;
+    return const ChatSendResult.sent();
+  }
+
+  @override
+  ChatHandle? openAgent(String agentId) {
+    agentsOpened.add(agentId);
+    final rows = agentRows?.call(agentId);
+    return rows == null ? null : FakeChat(rows);
+  }
+
+  @override
+  void close() {
+    closed = true;
+    olderTimer?.cancel();
+  }
+}
+
+final _shots = <(int, String?, int), Future<Uint8List?>>{};
+
+/// A made-up screenshot of a web page: a header, lines of text, a button.
+Future<Uint8List?> _shot(int seed) async {
+  const w = 640.0, h = 400.0;
+  final p = Palette.light;
+  final rec = ui.PictureRecorder();
+  final c = ui.Canvas(rec);
+  ui.Paint fill(ui.Color color) => ui.Paint()..color = color;
+  c.drawRect(const ui.Rect.fromLTWH(0, 0, w, h), fill(p.overlay));
+  c.drawRect(const ui.Rect.fromLTWH(0, 0, w, 56), fill(p.raised));
+  c.drawRRect(ui.RRect.fromLTRBR(24, 20, 140, 36, const ui.Radius.circular(8)), fill(p.border));
+  c.drawRRect(ui.RRect.fromLTRBR(w - 140, 14, w - 24, 42, const ui.Radius.circular(14)), fill(p.text));
+  for (var i = 0; i < 6; i++) {
+    final width = 360.0 + ((seed * 37 + i * 53) % 200);
+    c.drawRRect(
+      ui.RRect.fromLTRBR(24, 84.0 + i * 36, 24 + width, 100.0 + i * 36, const ui.Radius.circular(8)),
+      fill(p.base),
+    );
+  }
+  if (seed.isOdd) {
+    c.drawRRect(ui.RRect.fromLTRBR(160, 310, 480, 370, const ui.Radius.circular(12)), fill(p.stage));
+    c.drawCircle(const ui.Offset(190, 340), 9, fill(p.success));
+    c.drawRRect(ui.RRect.fromLTRBR(212, 334, 440, 346, const ui.Radius.circular(6)), fill(p.border));
+  }
+  final image = await rec.endRecording().toImage(w.toInt(), h.toInt());
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  return data?.buffer.asUint8List();
+}
+
+/// Builds rows the way chat.rows sends them: offsets go up, fields as the
+/// protocol names them.
+class _Fixture {
+  _Fixture(this.now);
+  final DateTime now;
+  var _offset = 1000;
+
+  ChatRow row(String kind, DateTime? at, Map<String, Object?> fields) {
+    _offset += 700;
+    return ChatRow.fromJson({'offset': _offset, 'kind': kind, 'at': ?at?.toUtc().toIso8601String(), ...fields});
+  }
+
+  DateTime t(int h, int m, [int s = 0]) => DateTime(now.year, now.month, now.day, h, m, s);
+  DateTime ago(Duration d) => now.subtract(d);
+
+  ChatRow user(DateTime at, String text) => row('user', at, {'text': text});
+  ChatRow text(DateTime at, String text) => row('text', at, {'text': text});
+  ChatRow thinking(DateTime at, String text, int ms) => row('thinking', at, {'text': text, 'durationMs': ms});
+  ChatRow use(
+    DateTime at,
+    String id,
+    String tool,
+    String summary, {
+    String? text,
+    String? title,
+    Map<String, Object?> extra = const {},
+  }) => row('toolUse', at, {
+    'toolId': id,
+    'tool': tool,
+    'summary': summary,
+    'text': text ?? summary,
+    'title': ?title,
+    ...extra,
+  });
+  ChatRow result(
+    DateTime at,
+    String id,
+    String text, {
+    bool error = false,
+    int? added,
+    int? removed,
+    int images = 0,
+    String? ref,
+    String? patch,
+  }) => row('toolResult', at, {
+    'toolId': id,
+    'text': text,
+    'error': error,
+    'added': ?added,
+    'removed': ?removed,
+    if (images > 0) 'images': images,
+    'ref': ?ref,
+    'patch': ?patch,
+  });
+  ChatRow notice(DateTime? at, String notice, {String? text, Map<String, Object?> extra = const {}}) =>
+      row('notice', at, {'notice': notice, 'text': ?text, ...extra});
+  ChatRow turnEnd(DateTime at, int ms) => notice(at, 'turnEnd', extra: {'durationMs': ms});
+
+  String _lines(int n, String Function(int) line) => [for (var i = 1; i <= n; i++) line(i)].join('\n');
+
+  final opus = const <String, Object?>{'id': 'claude-opus-5-5', 'name': 'Opus 5.5', 'effort': 'high'};
+  final codex = const <String, Object?>{'id': 'gpt-6-astra', 'effort': 'high'};
+
+  static const web = '/home/u/atlas/web';
+  static const api = '/home/u/atlas/api';
+
+  // D2, D3: a turn done, the next one reading.
+  List<ChatRow> searchTags() => [
+    user(t(13, 58, 56), '搜索结果页的标签筛选有时候不生效：选中两个标签后，列表还是显示全部结果，刷新一下才对。帮我看看。'),
+    thinking(t(13, 59, 0), '先确认选中的标签存在哪里，再看第二次选择为什么不触发更新。', 6000),
+    use(t(13, 59, 8), 'toolu_r1', 'Read', '$web/src/search/useTagFilter.ts'),
+    result(t(13, 59, 9), 'toolu_r1', _lines(84, (i) => '$i\tline $i')),
+    use(t(13, 59, 15), 'toolu_g1', 'Grep', '"selectedTags" in src/'),
+    result(t(13, 59, 16), 'toolu_g1', _lines(7, (i) => 'src/search/file$i.ts:$i: selectedTags')),
+    use(t(13, 59, 30), 'toolu_e1', 'Edit', '$web/src/search/useTagFilter.ts'),
+    result(
+      t(13, 59, 31),
+      'toolu_e1',
+      'Updated',
+      added: 1,
+      removed: 1,
+      patch: '@@ -12,1 +12,1 @@\n-  const selected = useRef<string[]>([]);\n+  const [selected, setSelected] = useState<string[]>([]);',
+    ),
+    use(t(13, 59, 45), 'toolu_e2', 'Edit', '$web/src/search/useTagFilter.test.ts'),
+    result(t(13, 59, 46), 'toolu_e2', 'Updated', added: 9, removed: 0),
+    use(t(14, 0, 0), 'toolu_b1', 'Bash', 'pnpm test search', title: 'Run the search tests'),
+    result(
+      t(14, 0, 10),
+      'toolu_b1',
+      'PASS src/search/useTagFilter.test.ts\nPASS src/search/SearchPage.test.tsx\nTests  14 passed (14)\nTime   2.31 s',
+    ),
+    text(
+      t(14, 0, 28),
+      '修好了，搜索相关的 14 个测试都通过。\n\n'
+      '- **原因**：`useTagFilter` 把选中的标签放在 ref 里，第二次选择不触发重渲染。\n'
+      '- **改法**：换成 state，补了同时选中两个标签的用例。',
+    ),
+    turnEnd(t(14, 0, 30), 94000),
+    user(t(14, 18, 30), '再把筛选条件同步到 URL，刷新和分享链接都要保得住。'),
+    use(t(14, 18, 40), 'toolu_a1', 'Agent', '找出所有读 query 参数的地方', title: '找出所有读 query 参数的地方'),
+    result(t(14, 19, 21), 'toolu_a1', 'src/router/query.ts 和 src/search/SearchPage.tsx 读 query 参数。'),
+    use(t(14, 19, 25), 'toolu_r2', 'Read', '$web/src/router/query.ts'),
+    result(t(14, 19, 26), 'toolu_r2', _lines(120, (i) => '$i\tline $i')),
+    use(ago(const Duration(seconds: 12)), 'toolu_r3', 'Read', '$web/src/search/SearchPage.tsx'),
+  ];
+
+  Map<String, Object?> get searchAgents => {
+    'subagents': [
+      {
+        'id': 'a1f0c2',
+        'toolId': 'toolu_a1',
+        'type': 'Explore',
+        'label': '找出所有读 query 参数的地方',
+        'model': 'haiku',
+        'state': 'done',
+      },
+    ],
+  };
+
+  /// A subagent's own transcript.
+  List<ChatRow> subagentRows(String id) {
+    final f = _Fixture(now);
+    return [
+      f.user(t(14, 18, 40), '找出所有读 query 参数的地方，列出文件和行号，不要改代码。'),
+      f.use(t(14, 18, 44), 'toolu_x1', 'Grep', 'useSearchParams|URLSearchParams in src/'),
+      f.result(t(14, 18, 45), 'toolu_x1', 'src/router/query.ts:8\nsrc/search/SearchPage.tsx:31'),
+      f.use(t(14, 18, 50), 'toolu_x2', 'Read', '$web/src/router/query.ts'),
+      f.result(t(14, 18, 51), 'toolu_x2', _lines(40, (i) => '$i\tline $i')),
+      f.text(
+        t(14, 19, 20),
+        '两处读 query 参数：\n\n- `src/router/query.ts:8`：`parseQuery`\n- `src/search/SearchPage.tsx:31`：直接用 `useSearchParams`',
+      ),
+    ];
+  }
+
+  // D4: the turn asks a question.
+  List<ChatRow> waiting() => [
+    user(t(14, 15, 30), '订单列表加上分页，默认每页 50 条。前端的表格组件已经支持翻页了。'),
+    for (var i = 0; i < 6; i++) ...[
+      use(t(14, 15, 40 + i * 2), 'toolu_w$i', 'Read', '$api/internal/orders/file$i.go'),
+      result(t(14, 15, 41 + i * 2), 'toolu_w$i', _lines(60, (n) => '$n\tline')),
+    ],
+    use(t(14, 16, 10), 'toolu_wg1', 'Grep', 'ListOrders in internal/'),
+    result(t(14, 16, 11), 'toolu_wg1', 'internal/orders/handler.go:20'),
+    use(t(14, 16, 20), 'toolu_wg2', 'Grep', 'Paginate in web/src/'),
+    result(t(14, 16, 21), 'toolu_wg2', 'web/src/table/Table.tsx:44'),
+    text(t(14, 17, 38), '`GET /orders` 现在一次返回全部订单，生产库里有 4.1 万条。两种做法都接得上前端的表格，区别在翻页期间数据有变动时的表现，所以先问一下。'),
+    use(t(14, 17, 40), 'toolu_q1', 'AskUserQuestion', '分页用哪种方式？'),
+  ];
+
+  // F1: a long reply with a heading, code and a wide table; a later turn
+  // under it.
+  List<ChatRow> longReply() => [
+    user(t(13, 30), '导出订单的接口太吃内存了，看看怎么改。'),
+    use(t(13, 30, 20), 'toolu_l1', 'Read', '$api/internal/export/handler.go'),
+    result(t(13, 30, 21), 'toolu_l1', _lines(140, (i) => '$i\tline')),
+    use(t(13, 31, 0), 'toolu_l2', 'Edit', '$api/internal/export/handler.go'),
+    result(t(13, 31, 1), 'toolu_l2', 'Updated', added: 38, removed: 21),
+    use(t(13, 32, 0), 'toolu_l3', 'Bash', 'go test ./internal/export/...'),
+    result(t(13, 32, 30), 'toolu_l3', 'ok  \tatlas/internal/export\t3.1s'),
+    text(
+      t(13, 33, 10),
+      '导出现在一次把全部订单读进内存，4.1 万条时峰值 380 MB，所以换成边读边写。\n\n'
+      '### 导出接口的改法\n\n'
+      '新增 `GET /orders/export`，按游标每次读 500 条，读一批写一批，内存和订单数无关。\n\n'
+      '```go internal/export/handler.go\n'
+      'func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {\n'
+      '    w.Header().Set("Content-Type", "text/csv; charset=utf-8")\n'
+      '    cw := csv.NewWriter(w)\n'
+      '    for page := range h.store.OrdersAfter(r.Context(), cursorFrom(r), 500) {\n'
+      '        for _, o := range page {\n'
+      '            cw.Write([]string{o.ID, o.CreatedAt.Format(time.RFC3339), o.Total.String()})\n'
+      '        }\n'
+      '        cw.Flush()\n'
+      '    }\n'
+      '}\n'
+      '```\n\n'
+      '三种做法的对比：\n\n'
+      '| 做法 | 内存 | 首字节 | 断点续传 | 备注 |\n'
+      '|---|---|---|---|---|\n'
+      '| 一次读完 | `O(n)` | 慢 | 不能 | 4.1 万条时 380 MB |\n'
+      '| 游标分批 | `O(批)` | 快 | 能 | 这次用的 |\n'
+      '| 后台生成文件 | `O(批)` | 要等 | 能 | 要定期清理 |\n\n'
+      '细节见 [Go 的 csv 包](https://pkg.go.dev/encoding/csv)。',
+    ),
+    turnEnd(t(13, 33, 12), 192000),
+    user(t(14, 2), '好，提交吧。'),
+    use(t(14, 2, 10), 'toolu_l4', 'Bash', 'git commit -am "export: stream orders"'),
+    result(t(14, 2, 11), 'toolu_l4', '[main 4f2a1c9] export: stream orders'),
+    text(t(14, 2, 15), '提交了：`4f2a1c9`。'),
+    turnEnd(t(14, 2, 16), 16000),
+  ];
+
+  // Codex, running a command.
+  List<ChatRow> codexRunning() => [
+    user(t(14, 15), '给种子数据补上 tags 字段，然后跑一遍 seed 的测试。'),
+    use(t(14, 15, 20), 'call_c1', 'apply_patch', '$api/seed/orders.json', extra: {'nested': true}),
+    result(t(14, 15, 21), 'call_c1', '', added: 42, removed: 0),
+    text(t(14, 15, 25), '补好了，接着跑测试。'),
+    use(
+      ago(const Duration(minutes: 4, seconds: 31)),
+      'call_c2',
+      'exec_command',
+      'go test ./seed/...',
+      extra: {'command': true},
+    ),
+  ];
+
+  // F2: a subagent finished and one running, a workflow, a delegated round
+  // that the parent waits on.
+  List<ChatRow> delegating() => [
+    user(t(14, 10), '订单导出拆一下：先摸清现有调用方，实现交给 Codex，评审交给工作流。'),
+    for (var i = 0; i < 3; i++) ...[
+      use(t(14, 10, 10 + i), 'toolu_d$i', 'Read', '$api/internal/export/part$i.go'),
+      result(t(14, 10, 11 + i), 'toolu_d$i', _lines(50, (n) => '$n\tline')),
+    ],
+    use(t(14, 10, 30), 'toolu_da1', 'Agent', '找出所有调用导出接口的地方'),
+    use(t(14, 10, 31), 'toolu_da2', 'Agent', '梳理 export 包的依赖'),
+    result(t(14, 11, 12), 'toolu_da1', 'internal/admin/menu.go、cmd/export/main.go 调用了导出接口。'),
+    use(t(14, 11, 20), 'toolu_dw', 'Workflow', 'review-export'),
+    result(t(14, 11, 21), 'toolu_dw', 'Workflow launched in background.', ref: 'wf_77a1c0-12'),
+    use(t(14, 15, 40), 'toolu_dd', 'Bash', 'phroura delegate orders-export --preset codex/impl --brief brief.md'),
+    result(t(14, 15, 41), 'toolu_dd', 'Command running in background with ID: bq7k2m1.', ref: 'bq7k2m1'),
+    use(t(14, 15, 50), 'toolu_daw', 'Bash', 'phroura await orders-export'),
+  ];
+
+  Map<String, Object?> get exportAgents => {
+    'subagents': [
+      {
+        'id': 'b11a',
+        'toolId': 'toolu_da1',
+        'type': 'Explore',
+        'label': '找出所有调用导出接口的地方',
+        'model': 'haiku',
+        'state': 'done',
+      },
+      {
+        'id': 'b22b',
+        'toolId': 'toolu_da2',
+        'type': 'Explore',
+        'label': '梳理 export 包的依赖',
+        'model': 'haiku',
+        'state': 'running',
+      },
+    ],
+    'workflows': [
+      {
+        'run': 'wf_77a1c0-12',
+        'name': 'review-export',
+        'summary': '从正确性、性能两个角度评审导出',
+        'state': 'running',
+        'phases': ['收集', '评审'],
+        'agents': [
+          {'id': 'c1', 'label': '调用方', 'phase': '收集', 'model': 'haiku', 'state': 'done'},
+          {'id': 'c2', 'label': '基准', 'phase': '收集', 'model': 'haiku', 'state': 'done'},
+          {'id': 'r1', 'label': '正确性', 'phase': '评审', 'model': 'opus', 'state': 'running'},
+          {'id': 'r2', 'label': '性能', 'phase': '评审', 'model': 'sonnet', 'state': 'running'},
+        ],
+      },
+    ],
+  };
+
+  Map<String, Object?> _round({required bool settled}) => {
+    'id': 'sp_5c1e9a04b7d2',
+    'name': 'orders-export',
+    'round': 1,
+    'task': 'bq7k2m1',
+    'reported': ?(settled ? 'bq7k2m1' : null),
+    'kind': 'codex',
+    'preset': 'impl',
+    'model': 'gpt-6.1-sol',
+    'effort': 'high',
+    'mode': 'tui',
+    'session': 'ph-atlas-api-3',
+    'cwd': api,
+    'writes': ['internal/export/', 'cmd/export/'],
+    'checks': ['go test ./internal/export/...'],
+    'brief': '# orders-export\n把订单导出改成按游标分批读、边读边写 CSV；列和顺序保持不变，补一个 4.1 万条的基准测试。\n',
+    'verdict': settled ? 'done' : 'working',
+    'startedAt': (settled ? t(13, 40) : ago(const Duration(minutes: 4, seconds: 12))).toUtc().toIso8601String(),
+    'settledAt': ?(settled ? t(13, 51, 2).toUtc().toIso8601String() : null),
+    'seconds': settled ? 662 : 252,
+    if (settled) ...{
+      'claim': {'status': 'done', 'summary': '导出改成游标分批，列和顺序没变；基准测试 4.1 万条峰值 22 MB，原来是 380 MB。'},
+      'checkResults': [
+        {
+          'cmd': 'go test ./internal/export/...',
+          'exit': 0,
+          'seconds': 21.4,
+          'timedOut': false,
+          'tail': 'ok  \tatlas/internal/export\t21.4s',
+        },
+      ],
+      'changes': {
+        'files': [
+          {'path': 'internal/export/handler.go', 'status': 'M', 'added': 96, 'deleted': 31},
+          {'path': 'internal/export/cursor.go', 'status': 'A', 'added': 54, 'deleted': 0},
+          {'path': 'internal/export/handler_test.go', 'status': 'M', 'added': 30, 'deleted': 9},
+          {'path': 'cmd/export/main.go', 'status': 'M', 'added': 6, 'deleted': 0},
+        ],
+        'dirtyAtStart': 0,
+      },
+    },
+  };
+
+  Map<String, Object?> get workingRound => {
+    'rounds': [_round(settled: false)],
+  };
+  Map<String, Object?> get settledRound => {
+    'rounds': [_round(settled: true)],
+  };
+
+  // F3: a delegated round's result heads a turn with two screenshots; the
+  // next turn stops on an API error.
+  List<ChatRow> results() => [
+    notice(
+      t(13, 51, 5),
+      'task',
+      text: 'Background command "Delegate orders-export" completed (exit code 0)',
+      extra: {
+        'toolId': 'toolu_dd',
+        'ref': 'bq7k2m1',
+        'task': {'status': 'completed'},
+      },
+    ),
+    use(t(13, 51, 20), 'toolu_f1', 'Bash', 'curl -s staging/orders/export -o /tmp/orders.csv'),
+    result(t(13, 51, 29), 'toolu_f1', ''),
+    use(t(13, 51, 40), 'toolu_f2', 'Read', '$api/shots/export-button.png'),
+    result(t(13, 51, 41), 'toolu_f2', '[image]', images: 1),
+    use(t(13, 51, 50), 'toolu_f3', 'Read', '$api/shots/download-done.png'),
+    result(t(13, 51, 51), 'toolu_f3', '[image]', images: 1),
+    text(t(13, 52, 10), '导出在 staging 上跑通了：4.1 万条 9 秒下完，内存平稳。截图是导出按钮和下载完成的提示。'),
+    turnEnd(t(13, 52, 12), 67000),
+    user(t(13, 55), '再把导出加进后台的菜单'),
+    use(t(13, 55, 10), 'toolu_f4', 'Read', '$api/internal/admin/menu.go'),
+    result(t(13, 55, 11), 'toolu_f4', _lines(80, (i) => '$i\tline')),
+    use(t(13, 55, 20), 'toolu_f5', 'Read', '$api/internal/admin/routes.go'),
+    result(t(13, 55, 21), 'toolu_f5', _lines(64, (i) => '$i\tline')),
+    notice(t(13, 56), 'apiError', text: 'API 错误 529 · Overloaded'),
+  ];
+
+  // F4: the rows from the latest compaction on, with more before them.
+  List<ChatRow> older() {
+    _offset = 90000;
+    return [
+      text(t(13, 38), '……最后把旧的导出脚本删掉了，cron 里那一条也一起去掉。'),
+      turnEnd(t(13, 38, 2), 31000),
+      notice(t(13, 40), 'compacted'),
+      user(t(13, 41), '导出的文件名带上日期和筛选条件。'),
+      use(t(13, 41, 10), 'call_o1', 'exec_command', 'rg -n "filename" internal/export', extra: {'command': true}),
+      result(t(13, 41, 11), 'call_o1', 'internal/export/handler.go:14'),
+      use(t(13, 41, 20), 'call_o2', 'apply_patch', '$api/internal/export/handler.go', extra: {'nested': true}),
+      result(t(13, 41, 21), 'call_o2', '', added: 12, removed: 2),
+      use(t(13, 41, 30), 'call_o3', 'exec_command', 'go test ./internal/export/...', extra: {'command': true}),
+      result(t(13, 41, 46), 'call_o3', 'ok  \tatlas/internal/export\t1.2s'),
+      text(t(13, 41, 48), '文件名现在是 `orders-2026-11-13-paid.csv`，筛选条件按字母序拼在日期后面，没有筛选时只有日期。'),
+      turnEnd(t(13, 41, 48), 48000),
+      user(t(13, 50), '好，再跑一遍全部测试。'),
+      use(t(13, 50, 5), 'call_o4', 'exec_command', 'go test ./...', extra: {'command': true}),
+      result(t(13, 52, 8), 'call_o4', 'ok  \tatlas/...\t118.0s\n312 passed'),
+      text(t(13, 52, 10), '全部 312 个测试通过。'),
+      turnEnd(t(13, 52, 10), 125000),
+    ];
+  }
+
+  List<ChatRow> olderStill() {
+    _offset = 40000;
+    return [
+      user(t(13, 20), '把旧的导出脚本删掉，cron 里的也去掉。'),
+      use(t(13, 20, 10), 'call_p1', 'exec_command', 'git rm scripts/export.sh', extra: {'command': true}),
+      result(t(13, 20, 11), 'call_p1', "rm 'scripts/export.sh'"),
+    ];
+  }
 }

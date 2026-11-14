@@ -1,0 +1,130 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:phroura/glass/glass.dart';
+import 'package:phroura/pages/chat/chat_page.dart';
+import 'package:phroura/pages/chat/format.dart';
+import 'package:phroura/pages/chat/turns.dart';
+import 'package:phroura/shell/routes.dart';
+import 'package:phroura/state/fake/fake_chat.dart';
+import 'package:phroura/state/fake/fake_connection.dart';
+import 'package:phroura/state/fake/fake_prompts.dart';
+import 'package:phroura/state/fake/fake_sessions.dart';
+import 'package:phroura/state/fake/scenario.dart';
+import 'package:phroura/state/models.dart';
+import 'package:phroura/state/sessions.dart';
+import 'package:phroura/state/settings.dart';
+import 'package:phroura/state/store.dart';
+
+import 'support/shots.dart';
+
+// What the chat tests share: the typical sessions and two of their own, and
+// a page pumped on its own or pushed over a launcher.
+
+List<SessionView> chatSessions(DateTime now) => [
+  ...typicalSessions(now),
+  SessionView(
+    id: 'f2',
+    name: 'ph-atlas-api-4',
+    title: '给 /orders 加导出',
+    project: 'atlas-api',
+    path: '/home/u/atlas/api',
+    created: DateTime(2026, 11, 14, 9),
+    agent: AgentKind.claude,
+    state: SessionState.running,
+    turnStartedAt: now.subtract(const Duration(minutes: 10)),
+    lastEventAt: now.subtract(const Duration(minutes: 10)),
+    step: const StepView('正在运行', 'phroura await orders-export'),
+  ),
+  SessionView(
+    id: 'empty',
+    name: 'ph-atlas-web-2',
+    title: '新会话',
+    project: 'atlas-web',
+    path: '/home/u/atlas/web',
+    created: DateTime(2026, 11, 14, 14),
+    agent: AgentKind.claude,
+    state: SessionState.idle,
+  ),
+];
+
+PhoneStore chatStore({
+  ThemeChoice theme = ThemeChoice.dark,
+  GlassMaterial material = GlassMaterial.solid,
+  Duration? olderAfter,
+  List<SessionView>? sessions,
+}) {
+  final now = fixedNow;
+  final s = FakeSessions(sessions ?? chatSessions(now));
+  return PhoneStore(
+    connection: FakeConnection(fakeConnection(Scenario.typical, now)),
+    sessions: s,
+    chats: FakeChats(now, olderAfter: olderAfter),
+    prompts: FakePrompts(s),
+    settings: AppSettings(theme: theme, material: material),
+    now: () => now,
+  );
+}
+
+/// The page alone, as home.
+Future<void> pumpChat(
+  WidgetTester tester,
+  PhoneStore store,
+  String id, {
+  bool fullCards = false,
+  bool showImages = true,
+  ValueChanged<Uri>? onOpenLink,
+}) => pumpApp(
+  tester,
+  store,
+  home: ChatHooks(
+    fullCards: fullCards,
+    showImages: showImages,
+    onOpenLink: onOpenLink,
+    child: ChatPage(sessionId: id),
+  ),
+);
+
+/// The page pushed over a blank home, the way the shell opens it.
+Future<void> pushChat(WidgetTester tester, PhoneStore store, String id) async {
+  await pumpApp(tester, store, home: const _Launcher());
+  openChat(tester.element(find.byType(_Launcher)), id);
+  await settle(tester);
+}
+
+class _Launcher extends StatelessWidget {
+  const _Launcher();
+  @override
+  Widget build(BuildContext context) => const SizedBox.expand();
+}
+
+FakeChat chatOf(PhoneStore store, String id) => (store.chats as FakeChats).opened[id]!;
+
+/// Fetches the pictures [id]'s turns carry in the real zone, so the page
+/// finds them ready: the fakes draw them with the engine.
+Future<void> fetchImages(WidgetTester tester, PhoneStore store, String id) async {
+  final h = store.chats.open(id);
+  final s = h.state;
+  final tr = Transcript(s.rows, agents: s.agents, delegations: s.delegations);
+  await tester.runAsync(() async {
+    for (final t in tr.turns) {
+      for (final r in t.images) {
+        await h.image(offset: r.offset, toolId: r.toolId, index: r.index);
+      }
+    }
+  });
+  h.close();
+}
+
+/// Decodes the pictures on screen into the image cache.
+Future<void> decodeImages(WidgetTester tester) async {
+  // The bytes' futures were made in the real zone, and call back there.
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+  await tester.pump();
+  final images = find.byType(Image).evaluate().toList();
+  await tester.runAsync(() async {
+    for (final e in images) {
+      await precacheImage((e.widget as Image).image, e);
+    }
+  });
+  await tester.pump();
+}

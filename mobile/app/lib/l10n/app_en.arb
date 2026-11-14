@@ -420,6 +420,740 @@
   "@chatToggleChat": {
     "description": "The conversation side of the chat page's switch (DESIGN-mobile §5.1). Track B adds chat* keys after this one."
   },
+  "chatAgentDone": "Ended",
+  "@chatAgentDone": {
+    "description": "A subagent or workflow agent ended (not \"succeeded\", DESIGN §9.20)."
+  },
+  "chatAgentFailed": "Error",
+  "@chatAgentFailed": {
+    "description": "A subagent ended on an error."
+  },
+  "chatAgentInterrupted": "Interrupted",
+  "@chatAgentInterrupted": {
+    "description": "A subagent whose Claude process is gone."
+  },
+  "chatAgentRunning": "Running",
+  "@chatAgentRunning": {
+    "description": "A subagent or workflow is running."
+  },
+  "chatAgentStopped": "Stopped",
+  "@chatAgentStopped": {
+    "description": "A subagent or workflow was stopped."
+  },
+  "chatApiErrorHint": "This turn stopped. Send a message to carry on.",
+  "@chatApiErrorHint": {
+    "description": "After the API error that ended the last turn (DESIGN-mobile §5.2)."
+  },
+  "chatAttach": "Attach files",
+  "@chatAttach": {
+    "description": "Screen-reader label of the input's attach button."
+  },
+  "chatAwaitingDelegation": "Awaiting delegation",
+  "@chatAwaitingDelegation": {
+    "description": "The capsule above the input while the parent agent waits on a delegation (§5.4)."
+  },
+  "chatChangesMore": "{count, plural, =1{Show 1 more file} other{Show {count} more files}}",
+  "@chatChangesMore": {
+    "description": "Unfolds the rest of a change summary.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatChangesTitle": "{count, plural, =1{Edited 1 file} other{Edited {count} files}}",
+  "@chatChangesTitle": {
+    "description": "Head of the change summary card.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatCompacted": "Context compacted · {time}",
+  "@chatCompacted": {
+    "description": "The divider where the context was compacted (§5.2).",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "chatCompactedPlain": "Context compacted",
+  "@chatCompactedPlain": {
+    "description": "The divider where the context was compacted, when its time is unknown."
+  },
+  "chatCopied": "Copied",
+  "@chatCopied": {
+    "description": "Screen-reader label of a copy button just used."
+  },
+  "chatCopyCode": "Copy code",
+  "@chatCopyCode": {
+    "description": "Screen-reader label of a code block's copy button."
+  },
+  "chatCopyReply": "Copy reply",
+  "@chatCopyReply": {
+    "description": "Screen-reader label of the copy button under a reply."
+  },
+  "chatDelegation": "Delegation",
+  "@chatDelegation": {
+    "description": "Starts the second line of a compact delegation card (§5.5)."
+  },
+  "chatDelegationAwaitingChecks": "Checks not run yet",
+  "@chatDelegationAwaitingChecks": {
+    "description": "A delegated round ended and its checks have not run."
+  },
+  "chatDelegationChanged": "{count, plural, =1{Changed 1 file} other{Changed {count} files}}",
+  "@chatDelegationChanged": {
+    "description": "What Phroura measured a delegated round changed.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatDelegationChecking": "Running checks",
+  "@chatDelegationChecking": {
+    "description": "A delegated round's checks are running."
+  },
+  "chatDelegationChecks": "Checks",
+  "@chatDelegationChecks": {
+    "description": "Label of the checks in a delegation card."
+  },
+  "chatDelegationChecksCount": "{count, plural, =1{1 check} other{{count} checks}}",
+  "@chatDelegationChecksCount": {
+    "description": "In a compact delegation card.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatDelegationChecksPassed": "Checks {passed}/{total} pass",
+  "@chatDelegationChecksPassed": {
+    "description": "In a compact delegation result card.",
+    "placeholders": {
+      "passed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "chatDelegationClaimTitle": "What it says (unverified)",
+  "@chatDelegationClaimTitle": {
+    "description": "Title of what the sub-agent says about its round."
+  },
+  "chatDelegationCommits": "{count, plural, =1{1 commit} other{{count} commits}}",
+  "@chatDelegationCommits": {
+    "description": "Commits a delegated round made.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatDelegationDirty": "{count, plural, =1{1 file already had changes when it started} other{{count} files already had changes when it started}}",
+  "@chatDelegationDirty": {
+    "description": "Note under a delegation result.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatDelegationFactsTitle": "Measured by Phroura",
+  "@chatDelegationFactsTitle": {
+    "description": "Title of what Phroura measured of a delegated round."
+  },
+  "chatDelegationInScope": "All in scope",
+  "@chatDelegationInScope": {
+    "description": "Every changed file is within what the round may write."
+  },
+  "chatDelegationNoChecks": "No checks",
+  "@chatDelegationNoChecks": {
+    "description": "A delegation without checks."
+  },
+  "chatDelegationNoStatus": "Wrote no STATUS line",
+  "@chatDelegationNoStatus": {
+    "description": "The sub-agent's reply has no STATUS line."
+  },
+  "chatDelegationOpenSession": "Open session",
+  "@chatDelegationOpenSession": {
+    "description": "Opens the delegated child session's chat."
+  },
+  "chatDelegationOutside": "{count, plural, other{{count} outside its scope}}",
+  "@chatDelegationOutside": {
+    "description": "Files changed outside what the round may write.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatDelegationReadOnly": "Read-only",
+  "@chatDelegationReadOnly": {
+    "description": "A delegation that may write nothing."
+  },
+  "chatDelegationReport": "View full report",
+  "@chatDelegationReport": {
+    "description": "Opens the child session's chat with the whole report."
+  },
+  "chatDelegationShared": "Shared working tree: not all of these changes are necessarily its own",
+  "@chatDelegationShared": {
+    "description": "Note under a delegation result."
+  },
+  "chatDelegationTimedOut": "Timed out",
+  "@chatDelegationTimedOut": {
+    "description": "A check ran out of time."
+  },
+  "chatDelegationUnlisted": "{count, plural, =1{1 more file isn't listed} other{{count} more files aren't listed}}",
+  "@chatDelegationUnlisted": {
+    "description": "Files the snapshot did not list.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatDelegationWorking": "Working",
+  "@chatDelegationWorking": {
+    "description": "A delegated round is working."
+  },
+  "chatDelegationWrites": "May write",
+  "@chatDelegationWrites": {
+    "description": "Label of what a delegation may write."
+  },
+  "chatEffortAuto": "auto",
+  "@chatEffortAuto": {
+    "description": "Effort of a delegated round's model."
+  },
+  "chatEffortHigh": "high",
+  "@chatEffortHigh": {
+    "description": "Effort of a delegated round's model."
+  },
+  "chatEffortLow": "low",
+  "@chatEffortLow": {
+    "description": "Effort of a delegated round's model."
+  },
+  "chatEffortMax": "max",
+  "@chatEffortMax": {
+    "description": "Effort of a delegated round's model."
+  },
+  "chatEffortMedium": "medium",
+  "@chatEffortMedium": {
+    "description": "Effort of a delegated round's model."
+  },
+  "chatEffortXHigh": "xhigh",
+  "@chatEffortXHigh": {
+    "description": "Effort of a delegated round's model."
+  },
+  "chatEmptyMark": "New conversation with {agent}",
+  "@chatEmptyMark": {
+    "description": "Screen-reader label of the agent's mark in an empty conversation (§5.6).",
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatFoldLess": "Show less",
+  "@chatFoldLess": {
+    "description": "Folds an unfolded card back."
+  },
+  "chatGoneBack": "Back to messages",
+  "@chatGoneBack": {
+    "description": "The unreadable conversation's button (§5.6)."
+  },
+  "chatGoneDesc": "Its record is gone: /clear may have started another, or it was deleted. The session itself is still on the server.",
+  "@chatGoneDesc": {
+    "description": "Why a conversation can't be read (§5.6)."
+  },
+  "chatGoneTitle": "This conversation can't be read",
+  "@chatGoneTitle": {
+    "description": "Title of an unreadable conversation (§5.6)."
+  },
+  "chatHours": "{hours} h {minutes} min",
+  "@chatHours": {
+    "description": "A duration of hours.",
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "String"
+      }
+    }
+  },
+  "chatImage": "Image the agent read: {label}",
+  "@chatImage": {
+    "description": "Screen-reader label of a thumbnail.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "chatImageClose": "Close",
+  "@chatImageClose": {
+    "description": "Closes the image viewer."
+  },
+  "chatImageCount": "{index} / {total}",
+  "@chatImageCount": {
+    "description": "Which image of how many, in the viewer.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "chatImageFailed": "Can't show",
+  "@chatImageFailed": {
+    "description": "An image that could not be had."
+  },
+  "chatImageLabel": "Image the agent read",
+  "@chatImageLabel": {
+    "description": "The viewer's header when no path is known."
+  },
+  "chatInterrupt": "Interrupt",
+  "@chatInterrupt": {
+    "description": "Screen-reader label of the interrupt button (§5.4)."
+  },
+  "chatLinkBody": "The link opens this address. Check it is where you mean to go.",
+  "@chatLinkBody": {
+    "description": "Body of the link confirmation (ADR-0023)."
+  },
+  "chatLinkCancel": "Cancel",
+  "@chatLinkCancel": {
+    "description": "Closes the link confirmation without opening."
+  },
+  "chatLinkOpen": "Open",
+  "@chatLinkOpen": {
+    "description": "Opens the link."
+  },
+  "chatLinkTitle": "Open this link?",
+  "@chatLinkTitle": {
+    "description": "Title of the link confirmation (ADR-0023)."
+  },
+  "chatLoadingOlder": "Loading earlier messages",
+  "@chatLoadingOlder": {
+    "description": "The row at the top while earlier rows load (§5.2)."
+  },
+  "chatMenu": "Session menu",
+  "@chatMenu": {
+    "description": "Screen-reader label of the chat page's menu button (§5.1)."
+  },
+  "chatMinutes": "{minutes} min {seconds} s",
+  "@chatMinutes": {
+    "description": "A duration of minutes; seconds are two digits.",
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      },
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "chatModel": "Model: {model}",
+  "@chatModel": {
+    "description": "Screen-reader label of the model button.",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "chatMoreImages": "+{count}",
+  "@chatMoreImages": {
+    "description": "The last thumbnail when there are more images.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatNoAgentDesc": "The phone shows Claude Code and Codex conversations. See the terminal on the desktop; start an agent in this session and this turns into its conversation.",
+  "@chatNoAgentDesc": {
+    "description": "A session with no agent (§5.6)."
+  },
+  "chatNoAgentTitle": "No agent in this session",
+  "@chatNoAgentTitle": {
+    "description": "Title of a session with no agent (§5.6)."
+  },
+  "chatPlaceholder": "Message {agent}",
+  "@chatPlaceholder": {
+    "description": "The input's placeholder.",
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatProcessDone": "Done · {duration}",
+  "@chatProcessDone": {
+    "description": "A finished turn's process line (§5.2).",
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "chatProcessDoneShort": "Done",
+  "@chatProcessDoneShort": {
+    "description": "A finished turn's process line when its time is unknown."
+  },
+  "chatProcessFailed": "Stopped on an error",
+  "@chatProcessFailed": {
+    "description": "A turn an API error ended."
+  },
+  "chatProcessInterrupted": "Interrupted · {duration}",
+  "@chatProcessInterrupted": {
+    "description": "A turn the user interrupted.",
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "chatProcessInterruptedShort": "Interrupted",
+  "@chatProcessInterruptedShort": {
+    "description": "An interrupted turn whose time is unknown."
+  },
+  "chatProcessWaiting": "Waiting for you",
+  "@chatProcessWaiting": {
+    "description": "The process line while the agent waits for you."
+  },
+  "chatProcessWorking": "Working",
+  "@chatProcessWorking": {
+    "description": "The process line of a turn under way."
+  },
+  "chatRecordWaiting": "The conversation is waiting for you",
+  "@chatRecordWaiting": {
+    "description": "In a subagent's record while the conversation waits (DESIGN §9.20)."
+  },
+  "chatResultMore": "Show more",
+  "@chatResultMore": {
+    "description": "Unfolds a long result."
+  },
+  "chatRound": "Round {round}",
+  "@chatRound": {
+    "description": "Which round of a delegation.",
+    "placeholders": {
+      "round": {
+        "type": "int"
+      }
+    }
+  },
+  "chatSeconds": "{seconds} s",
+  "@chatSeconds": {
+    "description": "A duration of seconds.",
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "chatSend": "Send",
+  "@chatSend": {
+    "description": "Screen-reader label of the send button."
+  },
+  "chatStepFailed": "Failed",
+  "@chatStepFailed": {
+    "description": "A tool call that failed."
+  },
+  "chatStepFiles": "{count, plural, =1{1 file} other{{count} files}}",
+  "@chatStepFiles": {
+    "description": "A search's result: files.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatStepLines": "{count, plural, =1{1 line} other{{count} lines}}",
+  "@chatStepLines": {
+    "description": "A read's result: lines.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatStepMatches": "{count, plural, =1{1 match} other{{count} matches}}",
+  "@chatStepMatches": {
+    "description": "A search's result: matches.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatStepNote": "Note",
+  "@chatStepNote": {
+    "description": "An interim note of the agent in the steps (§5.3)."
+  },
+  "chatStepPassed": "{count} passed",
+  "@chatStepPassed": {
+    "description": "A test run's result.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatStepReply": "Reply · this turn {time}",
+  "@chatStepReply": {
+    "description": "Label of a reply in the steps.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "chatStepReplyShort": "Reply",
+  "@chatStepReplyShort": {
+    "description": "Label of a reply in the steps without a time."
+  },
+  "chatStepRunning": "In progress",
+  "@chatStepRunning": {
+    "description": "Screen-reader label of the step under way."
+  },
+  "chatStepSteps": "{count, plural, =1{1 step} other{{count} steps}}",
+  "@chatStepSteps": {
+    "description": "How many steps.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatStepSubagent": "Subagent",
+  "@chatStepSubagent": {
+    "description": "Label of a subagent in the steps."
+  },
+  "chatStepThinking": "Thinking",
+  "@chatStepThinking": {
+    "description": "Label of a thinking step."
+  },
+  "chatStepYou": "You",
+  "@chatStepYou": {
+    "description": "Label of the user's words in the steps."
+  },
+  "chatSubagentRecord": "Open its record",
+  "@chatSubagentRecord": {
+    "description": "Screen-reader hint of a subagent row."
+  },
+  "chatToLatest": "Latest",
+  "@chatToLatest": {
+    "description": "The capsule that scrolls back to the newest (§5.2)."
+  },
+  "chatToggleSteps": "Steps",
+  "@chatToggleSteps": {
+    "description": "The steps side of the chat page's switch (§5.1)."
+  },
+  "chatTokens": "{n} tokens",
+  "@chatTokens": {
+    "description": "Tokens used.",
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTokensDigits": "3",
+  "@chatTokensDigits": {
+    "description": "Digits per unit of large numbers: 3 for thousands, 4 for 万. Not shown."
+  },
+  "chatTokensUnit1": "{n}K",
+  "@chatTokensUnit1": {
+    "description": "A number in the first unit.",
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "chatTokensUnit2": "{n}M",
+  "@chatTokensUnit2": {
+    "description": "A number in the second unit.",
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "chatToolCalls": "{count, plural, =1{1 tool call} other{{count} tool calls}}",
+  "@chatToolCalls": {
+    "description": "Tool calls an agent made.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatVerbAgent": "Agent",
+  "@chatVerbAgent": {
+    "description": "Verb of a subagent call in the steps."
+  },
+  "chatVerbEdit": "Edit",
+  "@chatVerbEdit": {
+    "description": "Verb of an edit in the steps."
+  },
+  "chatVerbImage": "View",
+  "@chatVerbImage": {
+    "description": "Verb of looking at an image."
+  },
+  "chatVerbRead": "Read",
+  "@chatVerbRead": {
+    "description": "Verb of a read in the steps."
+  },
+  "chatVerbRun": "Run",
+  "@chatVerbRun": {
+    "description": "Verb of a command in the steps."
+  },
+  "chatVerbSearch": "Find",
+  "@chatVerbSearch": {
+    "description": "Verb of a search in the steps."
+  },
+  "chatVerbSkill": "Skill",
+  "@chatVerbSkill": {
+    "description": "Verb of a skill."
+  },
+  "chatVerbTodo": "To-do",
+  "@chatVerbTodo": {
+    "description": "Verb of updating the to-dos."
+  },
+  "chatVerbWeb": "Web",
+  "@chatVerbWeb": {
+    "description": "Verb of fetching a page."
+  },
+  "chatVerbWorkflow": "Flow",
+  "@chatVerbWorkflow": {
+    "description": "Verb of starting a workflow."
+  },
+  "chatVerbWrite": "Write",
+  "@chatVerbWrite": {
+    "description": "Verb of writing a file."
+  },
+  "chatVerdictClaimed": "Says done",
+  "@chatVerdictClaimed": {
+    "description": "Delegation verdict (DESIGN §9.2)."
+  },
+  "chatVerdictClosed": "Closed",
+  "@chatVerdictClosed": {
+    "description": "Delegation verdict."
+  },
+  "chatVerdictCrashed": "Error",
+  "@chatVerdictCrashed": {
+    "description": "Delegation verdict."
+  },
+  "chatVerdictDone": "Checks pass",
+  "@chatVerdictDone": {
+    "description": "Delegation verdict."
+  },
+  "chatVerdictFailed": "Says it failed",
+  "@chatVerdictFailed": {
+    "description": "Delegation verdict."
+  },
+  "chatVerdictInterrupted": "Interrupted",
+  "@chatVerdictInterrupted": {
+    "description": "Delegation verdict."
+  },
+  "chatVerdictNeedsUser": "Needs you",
+  "@chatVerdictNeedsUser": {
+    "description": "Delegation verdict: the child session waits for the user (§5.5)."
+  },
+  "chatVerdictNoReply": "No reply",
+  "@chatVerdictNoReply": {
+    "description": "Delegation verdict."
+  },
+  "chatVerdictNoReport": "No status",
+  "@chatVerdictNoReport": {
+    "description": "Delegation verdict."
+  },
+  "chatVerdictPartial": "Says partly done",
+  "@chatVerdictPartial": {
+    "description": "Delegation verdict."
+  },
+  "chatVerdictQuestion": "Asks a question",
+  "@chatVerdictQuestion": {
+    "description": "Delegation verdict."
+  },
+  "chatVerdictUnmet": "Checks fail",
+  "@chatVerdictUnmet": {
+    "description": "Delegation verdict."
+  },
+  "chatWaitingOthers": "{count, plural, other{{count} more waiting}}",
+  "@chatWaitingOthers": {
+    "description": "The kiln capsule above the input: other sessions wait for you (§5.4).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatWorkflow": "Workflow",
+  "@chatWorkflow": {
+    "description": "A workflow card when its name is unknown, and its compact line."
+  },
+  "chatWorkflowFailed": "Failed",
+  "@chatWorkflowFailed": {
+    "description": "A workflow whose script failed."
+  },
+  "chatWorkflowPhaseAgents": "{count, plural, =1{1 agent} other{{count} agents}}",
+  "@chatWorkflowPhaseAgents": {
+    "description": "Agents of a phase.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatWorkflowPhaseDone": "{phase}: {count, plural, =1{1 agent} other{{count} agents}} ended",
+  "@chatWorkflowPhaseDone": {
+    "description": "A finished phase in a compact workflow card.",
+    "placeholders": {
+      "phase": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatWorkflowPhaseNone": "Not started",
+  "@chatWorkflowPhaseNone": {
+    "description": "A phase with no agent started."
+  },
+  "chatWorkflowPhaseProgress": "{ended} ended of {started} started",
+  "@chatWorkflowPhaseProgress": {
+    "description": "A running phase.",
+    "placeholders": {
+      "ended": {
+        "type": "int"
+      },
+      "started": {
+        "type": "int"
+      }
+    }
+  },
+  "chatWorkflowPhaseRunning": "{phase}: {count} started",
+  "@chatWorkflowPhaseRunning": {
+    "description": "A running phase in a compact workflow card.",
+    "placeholders": {
+      "phase": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "connConnecting": "connecting",
   "@connConnecting": {
     "description": "After the server's name in the server capsule while connecting (DESIGN-mobile §10.3)."
