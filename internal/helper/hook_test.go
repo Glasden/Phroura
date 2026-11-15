@@ -610,3 +610,49 @@ func TestHookStopWithOddReply(t *testing.T) {
 		})
 	}
 }
+
+// TestHookClaudeTranscriptElsewhere: a record the hook names that isn't there is the
+// conversation's own under another project directory when there is just one such,
+// as after --resume from a worktree's main checkout; otherwise it stays as named.
+func TestHookClaudeTranscriptElsewhere(t *testing.T) {
+	f := newHookTerminal(t, fakeOpts{})
+	const id = "727b0a4f-a8a9-4bca-9893-b5e235014b24"
+	root := path.Join(t.TempDir(), "projects")
+	named := path.Join(root, "-workspace-app", id+".jsonl")
+	worktree := path.Join(root, "-workspace-app--claude-worktrees-perf", id+".jsonl")
+	report := func(transcript string) string {
+		t.Helper()
+		b, _ := json.Marshal(map[string]any{"hook_event_name": "SessionStart", "session_id": id, "transcript_path": transcript, "cwd": "/workspace/app"})
+		e := hookEnv(f)
+		e.Stdin = strings.NewReader(string(b))
+		runHook(t, e, "claude")
+		var got proto.SessionStatusParams
+		if call := f.lastCall(t); call.method != proto.MethodSessionStatus || json.Unmarshal(call.params, &got) != nil || got.Agent == nil {
+			t.Fatalf("bad call: %+v", call)
+		}
+		return got.Agent.TranscriptPath
+	}
+	// Not there yet, nor anywhere else: a new conversation's.
+	if got := report(named); got != named {
+		t.Fatalf("new conversation: %q", got)
+	}
+	writeTestFile(t, worktree, "{}\n")
+	if got := report(named); got != worktree {
+		t.Fatalf("recorded under the worktree: %q, want %q", got, worktree)
+	}
+	// Two of them: which one is meant isn't known.
+	writeTestFile(t, path.Join(root, "-other", id+".jsonl"), "{}\n")
+	if got := report(named); got != named {
+		t.Fatalf("two records: %q", got)
+	}
+	// One that is there is taken as named.
+	writeTestFile(t, named, "{}\n")
+	if got := report(named); got != named {
+		t.Fatalf("there: %q", got)
+	}
+	// Only a record's name is looked for elsewhere.
+	other := path.Join(root, "-workspace-app", "notes.txt")
+	if got := report(other); got != other {
+		t.Fatalf("not a record: %q", got)
+	}
+}

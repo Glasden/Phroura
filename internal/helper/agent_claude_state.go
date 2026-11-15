@@ -2,7 +2,9 @@ package helper
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"strconv"
@@ -205,27 +207,8 @@ func claudeStateTranscript(env Env, cache *agentStateCache, config, start string
 	}
 	if computed != "" && selfStateTranscriptExists(env, computed) {
 		found = computed
-	} else {
-		entries, err := os.ReadDir(root)
-		if err == nil {
-			for _, entry := range entries {
-				// Symlinked directories are not followed during discovery.
-				if !entry.IsDir() {
-					continue
-				}
-				name := path.Join(root, entry.Name(), id+".jsonl")
-				if selfStateTranscriptExists(env, name) {
-					if found != "" {
-						found = ""
-						break
-					}
-					found = name
-				}
-			}
-		}
-		if found == "" {
-			found = computed
-		}
+	} else if found = claudeFindTranscript(env, root, id); found == "" {
+		found = computed
 	}
 	// A record not found is looked for again: it can be made after this.
 	if cache != nil && found != "" {
@@ -238,6 +221,57 @@ func claudeStateTranscript(env Env, cache *agentStateCache, config, start string
 		cache.paths[agentStateKey{pid, id}] = agentStatePath{config, start, found}
 	}
 	return found
+}
+
+// claudeFindTranscript looks through the project directories under root for the
+// one record of conversation id: "" when there is none, or more than one. Claude
+// keeps a conversation under the directory it was recorded in, which need not be
+// the one its process is in now, as after --resume from another (a worktree's
+// main checkout, say).
+func claudeFindTranscript(env Env, root, id string) string {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return ""
+	}
+	found := ""
+	for _, entry := range entries {
+		// Symlinked directories are not followed during discovery.
+		if !entry.IsDir() {
+			continue
+		}
+		name := path.Join(root, entry.Name(), id+".jsonl")
+		if selfStateTranscriptExists(env, name) {
+			if found != "" {
+				return ""
+			}
+			found = name
+		}
+	}
+	return found
+}
+
+// claudeHookTranscript is the record a hook names, or the one it means when that
+// isn't there. Claude Code 2.1.325 started with --resume in a repository's main
+// checkout, for a conversation recorded in one of its worktrees, left the Chat
+// waiting on a record that never came: the record named was under the project
+// directory of the checkout, the conversation's stayed under the worktree's. A
+// new conversation's isn't there before its first message, and isn't anywhere
+// else either: it stays as named.
+func claudeHookTranscript(env Env, name string) string {
+	if !path.IsAbs(name) || path.Clean(name) != name || path.Ext(name) != ".jsonl" {
+		return name
+	}
+	if _, err := os.Lstat(name); !errors.Is(err, fs.ErrNotExist) {
+		return name
+	}
+	id := strings.TrimSuffix(path.Base(name), ".jsonl")
+	if !proto.ValidAgentSessionID(id) {
+		return name
+	}
+	if found := claudeFindTranscript(env, path.Dir(path.Dir(name)), id); found != "" {
+		return found
+	}
+	return name
 }
 
 func selfStateTranscriptExists(env Env, name string) bool {
