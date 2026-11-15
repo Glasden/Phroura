@@ -8,6 +8,7 @@ import 'package:phroura/pages/chat/chat_page.dart';
 import 'package:phroura/pages/chat/composer.dart';
 import 'package:phroura/pages/chat/conversation.dart';
 import 'package:phroura/pages/chat/format.dart';
+import 'package:phroura/pages/chat/markdown.dart';
 import 'package:phroura/pages/chat/viewer.dart';
 import 'package:phroura/pages/prompt/prompt_panel.dart';
 import 'package:phroura/state/chat.dart';
@@ -123,11 +124,20 @@ void main() {
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '把测试全跑一遍');
   });
 
-  testWidgets('the activity capsule says what it does, the warm one opens who waits', (tester) async {
+  testWidgets('a turn under way ends in what it does now; the warm capsule opens who waits', (tester) async {
     final store = chatStore();
     await pushChat(tester, store, r'$2');
-    expect(find.text('正在读取'), findsOneWidget);
-    expect(find.text('0:12'), findsWidgets);
+    // No line above, no capsule over the input: the call, its object, its time.
+    expect(find.textContaining('工作中'), findsNothing);
+    final line = find.byType(LiveLine);
+    expect(find.descendant(of: line, matching: find.text('读取')), findsOneWidget);
+    expect(find.descendant(of: line, matching: find.text('src/search/SearchPage.tsx')), findsOneWidget);
+    expect(find.descendant(of: line, matching: find.text('0:12')), findsOneWidget);
+    // Under what it said last, and what it dispatched.
+    final said = find.textContaining('读 query 参数的只有两处', findRichText: true);
+    expect(said, findsOneWidget);
+    expect(tester.getTopLeft(line).dy, greaterThan(tester.getBottomLeft(said).dy));
+    expect(tester.getTopLeft(line).dy, greaterThan(tester.getBottomLeft(find.byType(SubagentRow)).dy));
     await tester.tap(semantics('另 1 个在等你'));
     await settle(tester);
     expect(find.text('给 /orders 加分页 · atlas-api'), findsOneWidget);
@@ -135,9 +145,78 @@ void main() {
     expect((store.sessions as FakeSessions).seen, [r'$1']);
   });
 
-  testWidgets('waiting on a delegation, the capsule says so', (tester) async {
+  testWidgets('waiting on a delegation, the last line says so', (tester) async {
     await pumpChat(tester, chatStore(), 'f2');
-    expect(find.text('在等委派'), findsOneWidget);
+    final line = find.byType(LiveLine);
+    expect(find.descendant(of: line, matching: find.text('在等委派')), findsOneWidget);
+    expect(find.descendant(of: line, matching: find.text('orders-export')), findsOneWidget);
+    expect(find.textContaining('phroura await'), findsNothing);
+  });
+
+  testWidgets('what it says next takes the place of what it said, until the reply', (tester) async {
+    final store = chatStore();
+    await pumpChat(tester, store, r'$2');
+    final chat = chatOf(store, r'$2');
+    var offset = 90000000;
+    Future<void> add(String kind, Map<String, Object?> fields) async {
+      chat.state.apply(
+        ChatUpdate(
+          rows: [
+            ChatRow.fromJson({
+              'offset': offset += 10,
+              'kind': kind,
+              'at': fixedNow.toUtc().toIso8601String(),
+              ...fields,
+            }),
+          ],
+        ),
+      );
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      chat.notifyListeners();
+      await settle(tester);
+    }
+
+    final line = find.byType(LiveLine);
+    Finder says(String words) => find.textContaining(words, findRichText: true);
+
+    // The call returned and nothing runs: it thinks. What it said stays.
+    await add('toolResult', {'toolId': 'toolu_r3', 'text': 'x'});
+    expect(find.descendant(of: line, matching: find.text('思考中')), findsOneWidget);
+    expect(says('读 query 参数的只有两处'), findsOneWidget);
+
+    // It says something else: that stands, alone.
+    await add('text', {'text': '解析函数可以直接用，筛选条件加进 `parseQuery` 就行。'});
+    expect(says('解析函数可以直接用'), findsOneWidget);
+    expect(says('读 query 参数的只有两处'), findsNothing);
+
+    // A call after it: the words stay over the line.
+    await add('toolUse', {'toolId': 'e9', 'tool': 'Edit', 'summary': '/home/u/atlas/web/src/router/query.ts'});
+    expect(says('解析函数可以直接用'), findsOneWidget);
+    expect(find.descendant(of: line, matching: find.text('编辑')), findsOneWidget);
+    expect(find.descendant(of: line, matching: find.text('src/router/query.ts')), findsOneWidget);
+
+    // The reply, then the end: the line goes, the turn's line is back above.
+    await add('toolResult', {'toolId': 'e9', 'text': 'Updated', 'added': 4, 'removed': 1});
+    await add('text', {'text': '筛选条件现在跟着 URL 走了。'});
+    expect(says('筛选条件现在跟着 URL 走了'), findsOneWidget);
+    expect(says('解析函数可以直接用'), findsNothing);
+    expect(line, findsOneWidget);
+    await add('notice', {'notice': 'turnEnd', 'durationMs': 95000});
+    expect(line, findsNothing);
+    expect(says('筛选条件现在跟着 URL 走了'), findsOneWidget);
+    expect(find.text('已完成 · 用时 1 分 35 秒 · 4 步'), findsOneWidget);
+  });
+
+  testWidgets('a note among the steps opens whole', (tester) async {
+    await pumpChat(tester, chatStore(), r'$2');
+    await tester.tap(find.text('动态').first);
+    await settle(tester);
+    final note = find.textContaining('读 query 参数的只有两处');
+    expect(tester.widget<Text>(note).maxLines, 2);
+    await tester.tap(note);
+    await settle(tester);
+    expect(find.textContaining('再决定筛选条件怎么并进去', findRichText: true).hitTestable(), findsOneWidget);
+    expect(find.byType(ChatMarkdown), findsOneWidget);
   });
 
   testWidgets("the panel takes the input's place; later folds it into the capsule", (tester) async {

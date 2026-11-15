@@ -134,15 +134,15 @@ void main() {
     expect(find.byType(FollowList, skipOffstage: false), findsOneWidget);
   });
 
-  testWidgets('a step that changes builds the capsule over the input alone', (tester) async {
+  testWidgets("the session's step that changes builds nothing: the turn says what it does", (tester) async {
     final page = await _open(tester, [for (var n = 0; n < 6; n++) ..._turn(n), ..._turn(6, ended: false)]);
-    expect(find.text('SearchPage.tsx'), findsOneWidget);
+    expect(find.byType(LiveLine), findsOneWidget);
+    expect(find.text('SearchPage.tsx'), findsNothing);
     page.builds.reset();
     page.sessions.sessions = [_session(object: 'go test ./...')];
     await tester.pump();
-    expect(find.text('go test ./...'), findsOneWidget);
-    expect(page.builds.all['ActivityCapsule'], 1);
-    for (final type in ['ChatPage', 'ChatView', 'FollowList', 'TurnView', 'Composer']) {
+    expect(find.text('go test ./...'), findsNothing);
+    for (final type in ['ChatPage', 'ChatView', 'FollowList', 'TurnView', 'LiveLine', 'Composer']) {
       expect(page.builds.all[type], isNull, reason: type);
     }
   });
@@ -153,12 +153,12 @@ void main() {
       for (var n = 0; n < 6; n++) ..._turn(n),
       ..._turn(6, ended: false),
     ], clock: () => now);
-    expect(find.text('2:00'), findsOneWidget);
+    expect(find.text('0:00'), findsOneWidget);
     page.builds.reset();
     now = now.add(const Duration(seconds: 1));
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('2:01'), findsOneWidget);
-    for (final type in ['ChatPage', 'ChatView', 'FollowList', 'TurnView', 'Composer']) {
+    expect(find.text('0:01'), findsOneWidget);
+    for (final type in ['ChatPage', 'ChatView', 'FollowList', 'TurnView', 'LiveLine', 'Composer']) {
       expect(page.builds.all[type], isNull, reason: type);
     }
   });
@@ -242,7 +242,7 @@ void main() {
     // Back on the conversation: it has the row, and the steps stand still.
     await tester.tap(find.text('对话').first);
     await settle(tester);
-    expect(find.text('工作中 · 7 步'), findsOneWidget);
+    expect(find.descendant(of: find.byType(LiveLine), matching: find.text('run new')), findsOneWidget);
     page.builds.reset();
     _add(page.chat, [
       _row('toolResult', {'toolId': 'new', 'text': 'x'}),

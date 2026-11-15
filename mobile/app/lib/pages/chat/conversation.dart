@@ -43,59 +43,30 @@ FollowItem turnItem(Turn turn, {required bool last}) {
 /// One turn of the conversation side (DESIGN-mobile §5.2): the user's words,
 /// one line for the work between, the cards of what it dispatched, the final
 /// reply, the files it changed, the pictures it read, and copy.
-class TurnView extends StatelessWidget {
+///
+/// While the agent works at it (ADR-0057) there is no line above: what it
+/// said last stands where the reply will be, and under everything a line
+/// says what it does now. What it says next takes the place of what it said.
+class TurnView extends StatefulWidget {
   const TurnView({super.key, required this.turn, required this.last});
   final Turn turn;
   final bool last;
 
   @override
-  Widget build(BuildContext context) {
-    final scope = ChatScope.of(context);
-    final tr = scope.transcript;
-    final t = turn;
-    final reply = _replyText(t);
-    // A compaction after the reply closes the turn: under everything else.
-    var bodyEnd = t.reply.length;
-    while (bodyEnd > 0 && _compacted(t.reply[bodyEnd - 1])) {
-      bodyEnd--;
+  State<TurnView> createState() => _TurnViewState();
+
+  /// The first of the words it shows: other words came when this changes.
+  static String? _said(Turn t) {
+    for (final r in t.interim) {
+      if ((r.text ?? '').trim().isNotEmpty) return _at(r);
     }
-    String at(ChatRow r) => 'row:${r.offset}:${r.index}';
-    // Each under a name of its own: when the turn is built again with a
-    // block more or less (earlier rows joined it, a card came), the others
-    // stay the elements they were, and keep their layout.
-    // Rows 44 high that look 32 give the space back to the gaps around them.
-    final blocks = <(String, Widget, double)>[
-      for (final (i, h) in t.heads.indexed) ('head:$i', _head(h), 0),
-      if (t.user != null) ('user', UserBubble(row: t.user!), 0),
-      for (final r in t.process)
-        if (r.kind == 'notice' && r.notice == 'compacted') (at(r), CompactedLine(row: r), 0),
-      if (_showProcess(t)) ('process', ProcessLine(turn: t, last: last), ProcessLine.inset),
-      for (final s in t.subagents) ...[
-        ('agent:${s.id}', SubagentRow(agent: s), 0.0),
-        for (final c in tr.childrenOf(s.id)) ('agent:${c.id}', SubagentRow(agent: c, indent: 1), 0.0),
-      ],
-      for (final w in t.workflows) ('workflow:${w.run}', WorkflowCard(workflow: w), 0),
-      for (final d in t.tasks) ('task:${d.id}', DelegationTaskCard(round: d), 0),
-      for (final d in t.unreported) ('result:${d.id}', DelegationResultCard(round: d), 0),
-      for (final r in t.interim)
-        if ((r.text ?? '').trim().isNotEmpty) (at(r), _markdown(r), 0),
-      for (final r in t.reply.take(bodyEnd))
-        if (_replyRow(context, t, r) case final w?) (at(r), w, 0),
-      if (t.ended && t.changes.isNotEmpty) ('changes', ChangesCard(turn: t), 0),
-      if (scope.showImages && t.images.isNotEmpty) ('shots', ShotStrip(images: t.images), 0),
-      if (t.ended && reply.isNotEmpty) ('copy', CopyRow(text: reply), CopyRow.inset),
-      for (final r in t.reply.skip(bodyEnd)) (at(r), CompactedLine(row: r), 0),
-    ];
-    final children = <Widget>[];
-    final names = <String>{};
-    for (var i = 0; i < blocks.length; i++) {
-      final (name, block, _) = blocks[i];
-      if (i > 0) children.add(SizedBox(height: ChatSize.gap - blocks[i - 1].$3 - blocks[i].$3));
-      // A name twice (two agents under one id) has no key the second time.
-      children.add(names.add(name) ? KeyedSubtree(key: ValueKey(name), child: block) : block);
+    for (final r in t.reply) {
+      if (r.kind == 'text' && (r.text ?? '').trim().isNotEmpty) return _at(r);
     }
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+    return null;
   }
+
+  static String _at(ChatRow r) => 'row:${r.offset}:${r.index}';
 
   static bool _compacted(ChatRow r) => r.kind == 'notice' && r.notice == 'compacted';
 
@@ -122,6 +93,96 @@ class TurnView extends StatelessWidget {
       'turnEnd' || 'interrupted' || 'task' => null,
       _ => (r.text ?? r.summary) == null ? null : SmallNotice(row: r),
     };
+  }
+}
+
+class _TurnViewState extends State<TurnView> with SingleTickerProviderStateMixin {
+  /// New words fade in over the ones they replace; a turn that comes on
+  /// screen with its words shows them at once.
+  late final _arrive = AnimationController(vsync: this, duration: ChatSize.saidFade, value: 1);
+
+  @override
+  void didUpdateWidget(TurnView old) {
+    super.didUpdateWidget(old);
+    final said = TurnView._said(widget.turn);
+    if (said != null && said != TurnView._said(old.turn) && !widget.turn.ended) {
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _arrive.value = 1;
+      } else {
+        _arrive.forward(from: 0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _arrive.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = ChatScope.of(context);
+    final tr = scope.transcript;
+    final t = widget.turn;
+    final last = widget.last;
+    final reply = TurnView._replyText(t);
+    const at = TurnView._at;
+    // The agent works at it now: a stale subscription, or a session that
+    // went idle with no end written, shows the line above as before.
+    final working = !t.ended && scope.live && t.live != null;
+    // A compaction after the reply closes the turn: under everything else.
+    var bodyEnd = t.reply.length;
+    while (bodyEnd > 0 && TurnView._compacted(t.reply[bodyEnd - 1])) {
+      bodyEnd--;
+    }
+    // Each under a name of its own: when the turn is built again with a
+    // block more or less (earlier rows joined it, a card came), the others
+    // stay the elements they were, and keep their layout.
+    // Rows 44 high that look 32 give the space back to the gaps around them.
+    final said = <(String, Widget, double)>[
+      for (final r in t.interim)
+        if ((r.text ?? '').trim().isNotEmpty) (at(r), FadeTransition(opacity: _arrive, child: _markdown(r)), 0),
+      for (final r in t.reply.take(bodyEnd))
+        if (TurnView._replyRow(context, t, r) case final w?)
+          (at(r), r.kind == 'text' ? FadeTransition(opacity: _arrive, child: w) : w, 0),
+    ];
+    final cards = <(String, Widget, double)>[
+      for (final s in t.subagents) ...[
+        ('agent:${s.id}', SubagentRow(agent: s), 0.0),
+        for (final c in tr.childrenOf(s.id)) ('agent:${c.id}', SubagentRow(agent: c, indent: 1), 0.0),
+      ],
+      for (final w in t.workflows) ('workflow:${w.run}', WorkflowCard(workflow: w), 0),
+      for (final d in t.tasks) ('task:${d.id}', DelegationTaskCard(round: d), 0),
+      for (final d in t.unreported) ('result:${d.id}', DelegationResultCard(round: d), 0),
+    ];
+    final blocks = <(String, Widget, double)>[
+      for (final (i, h) in t.heads.indexed) ('head:$i', TurnView._head(h), 0),
+      if (t.user != null) ('user', UserBubble(row: t.user!), 0),
+      for (final r in t.process)
+        if (r.kind == 'notice' && r.notice == 'compacted') (at(r), CompactedLine(row: r), 0),
+      if (!working && TurnView._showProcess(t)) ('process', ProcessLine(turn: t, last: last), ProcessLine.inset),
+      // Working: its words, then what it dispatched, then what it does now,
+      // the newest lowest. Ended: the cards are part of the work, over the
+      // reply.
+      if (working) ...said,
+      ...cards,
+      if (!working) ...said,
+      if (t.ended && t.changes.isNotEmpty) ('changes', ChangesCard(turn: t), 0),
+      if (scope.showImages && t.images.isNotEmpty) ('shots', ShotStrip(images: t.images), 0),
+      if (t.ended && reply.isNotEmpty) ('copy', CopyRow(text: reply), CopyRow.inset),
+      for (final r in t.reply.skip(bodyEnd)) (at(r), CompactedLine(row: r), 0),
+      if (working) ('live', LiveLine(turn: t), LiveLine.inset),
+    ];
+    final children = <Widget>[];
+    final names = <String>{};
+    for (var i = 0; i < blocks.length; i++) {
+      final (name, block, _) = blocks[i];
+      if (i > 0) children.add(SizedBox(height: ChatSize.gap - blocks[i - 1].$3 - blocks[i].$3));
+      // A name twice (two agents under one id) has no key the second time.
+      children.add(names.add(name) ? KeyedSubtree(key: ValueKey(name), child: block) : block);
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
   }
 }
 
@@ -289,6 +350,98 @@ class ProcessLine extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// What the agent does now, the last line of the turn it works at (§5.2,
+/// ADR-0057): a call's verb and object with how long it has run, that it
+/// thinks, or that it waits for the user; tapped, the steps. Read from the
+/// turn's own rows, so it is built when a row comes and not otherwise; its
+/// timer counts on its own.
+class LiveLine extends StatelessWidget {
+  const LiveLine({super.key, required this.turn});
+  final Turn turn;
+
+  /// Drawn 32 high, tapped 44 high, as the process line.
+  static const inset = ProcessLine.inset;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    final scope = ChatScope.of(context);
+    final live = turn.live!;
+    final muted = t.color.textMuted, second = t.color.textSecondary;
+    final words = t.callout.copyWith(color: second);
+    final Widget icon;
+    final String label;
+    final List<Widget> said;
+    Widget one(String s, TextStyle style) => Flexible(
+      child: Text(s, style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
+    );
+    if (scope.waiting || live.kind == LiveKind.asking) {
+      icon = Dot(t.color.accentDot, size: 7);
+      label = [l.chatProcessWaiting, if (turn.steps > 0) l.chatStepSteps(turn.steps)].join(' · ');
+      said = [one(label, words.copyWith(color: muted))];
+    } else {
+      icon = Spinner(size: 13, color: second);
+      final (verb, object) = _does(l, live, scope.cwd);
+      label = [verb, ?object].join(' ');
+      said = [
+        if (verb.isNotEmpty) object == null ? one(verb, words) : Text(verb, style: words, maxLines: 1),
+        if (object != null) ...[
+          if (verb.isNotEmpty) const SizedBox(width: 8),
+          Flexible(
+            child: MiddleEllipsis(object, style: t.monoText(12.5, height: 1.35).copyWith(color: second)),
+          ),
+        ],
+        if (live.since != null) ...[
+          const SizedBox(width: 8),
+          Elapsed(
+            since: live.since!,
+            style: t.monoText(12, height: 1.35).copyWith(color: muted),
+          ),
+        ],
+      ];
+    }
+    return Semantics(
+      button: true,
+      label: label,
+      hint: l.chatToggleSteps,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => scope.onShowSteps?.call(turn.id),
+        child: SizedBox(
+          height: Floating.target,
+          child: Row(
+            children: [
+              SizedBox(width: 16, child: Center(child: icon)),
+              const SizedBox(width: 8),
+              ...said,
+              const SizedBox(width: 4),
+              PhIconView(PhIcon.chevronRight, size: 14, color: muted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The words of what it does: a verb, and its object in monospace.
+  static (String, String?) _does(L10n l, LiveStep live, String? cwd) {
+    final use = live.use;
+    if (live.kind != LiveKind.tool || use == null) return (l.chatLiveThinking, null);
+    final waitedOn = awaitedDelegation(use);
+    if (waitedOn != null) return (l.chatAwaitingDelegation, waitedOn.isEmpty ? null : waitedOn);
+    // Code Mode's code says in its own words what it does (protocol §6.22).
+    final title = use.title;
+    if (use.tool == 'REPL' && title != null && title.isNotEmpty) return (TextSafe.line(title, 0), null);
+    final kind = toolKind(use.tool);
+    final verb = toolVerb(l, kind);
+    final object = TextSafe.line(toolObject(use, cwd), 0);
+    if (object.isNotEmpty) return (verb, object);
+    return (verb.isEmpty ? TextSafe.line(use.tool ?? '', 0) : verb, null);
   }
 }
 

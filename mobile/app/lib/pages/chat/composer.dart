@@ -415,41 +415,6 @@ class Capsule extends StatelessWidget {
   }
 }
 
-/// What the agent does now (§5.4): a spinner, the verb, its object, the
-/// turn's time.
-class ActivityCapsule extends StatelessWidget {
-  const ActivityCapsule({super.key, required this.verb, this.object, this.elapsed});
-  final String verb;
-  final String? object;
-  final Duration? elapsed;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Tokens.of(context);
-    final mono = t.monoText(12, height: 1.3);
-    return Capsule(
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Spinner(size: 12, color: t.color.textSecondary),
-          const SizedBox(width: 8),
-          Text(verb, style: t.callout.copyWith(fontSize: 13, color: t.color.textSecondary)),
-          if (object != null) ...[
-            const SizedBox(width: 8),
-            Flexible(
-              child: MiddleEllipsis(object!, style: mono.copyWith(color: t.color.text)),
-            ),
-          ],
-          if (elapsed != null) ...[
-            const SizedBox(width: 8),
-            Text(clock(elapsed!), style: mono.copyWith(color: t.color.textSecondary)),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
 /// Other sessions wait for you: the warm capsule on the right (§5.4).
 class OthersWaitingCapsule extends StatelessWidget {
   const OthersWaitingCapsule({super.key, required this.count, required this.onTap});

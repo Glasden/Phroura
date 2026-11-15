@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura_core/phroura_core.dart' show ChatRow;
 
 import '../../l10n/app_localizations.dart';
 import '../../theme/tokens.dart';
+import 'turns.dart';
 
 /// The chat page's own measures (DESIGN-mobile §5, canvas D2, D3, F row):
 /// logical px of the 390 × 844 canvas. Shared ones are in Floating and Space.
@@ -62,6 +64,9 @@ abstract final class ChatSize {
   /// The process line and its icons.
   static const processLine = 32.0;
 
+  /// New words of a turn under way fade in over the ones they replace.
+  static const saidFade = Duration(milliseconds: 180);
+
   /// Solid cards in the conversation: corners of a full and a compact card,
   /// their icon boxes.
   static const cardRadius = 18.0;
@@ -101,6 +106,31 @@ String clock(Duration d) {
   final h = s ~/ 3600, m = (s % 3600) ~/ 60, sec = s % 60;
   String two(int n) => n.toString().padLeft(2, '0');
   return h > 0 ? '$h:${two(m)}:${two(sec)}' : '$m:${two(sec)}';
+}
+
+/// A tool call's verb (§5.3); none for a tool of no known kind.
+String toolVerb(L10n l, ToolKind k) => switch (k) {
+  ToolKind.read => l.chatVerbRead,
+  ToolKind.search => l.chatVerbSearch,
+  ToolKind.edit => l.chatVerbEdit,
+  ToolKind.write => l.chatVerbWrite,
+  ToolKind.run => l.chatVerbRun,
+  ToolKind.web => l.chatVerbWeb,
+  ToolKind.agent => l.chatVerbAgent,
+  ToolKind.workflow => l.chatVerbWorkflow,
+  ToolKind.todo => l.chatVerbTodo,
+  ToolKind.image => l.chatVerbImage,
+  ToolKind.skill => l.chatVerbSkill,
+  ToolKind.other => '',
+};
+
+/// What a tool call worked on: its summary, a file's path written from the
+/// session's directory.
+String toolObject(ChatRow use, String? cwd) {
+  final s = use.summary ?? (use.text ?? '').split('\n').first;
+  final kind = toolKind(use.tool);
+  if (kind == ToolKind.read || kind == ToolKind.edit || kind == ToolKind.write) return relPath(s, cwd);
+  return s;
 }
 
 /// A duration in words: 48 秒, 1 分 34 秒, 1 小时 2 分.

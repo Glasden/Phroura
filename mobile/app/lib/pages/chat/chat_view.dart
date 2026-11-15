@@ -5,7 +5,6 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:phroura_core/phroura_core.dart';
 
 import '../../glass/controls.dart';
 import '../../glass/glass.dart';
@@ -56,8 +55,8 @@ class ChatView extends StatefulWidget {
   final String subtitle;
 
   /// The session, for a session's chat; null for a record. Who it is and
-  /// what state it is in: what changes while it works (its step, its times)
-  /// may be older here, and is read from the store by what shows it.
+  /// what state it is in. What it does now is not read from here: the turn
+  /// under way says it from its own rows (§5.2).
   final SessionView? session;
   final AgentKind? agent;
 
@@ -768,16 +767,6 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     }
   }
 
-  /// That the agent waits on a delegation, said in place of its step.
-  (String, String?)? _awaiting(L10n l) {
-    final turn = _tr.turns.lastOrNull;
-    if (turn == null || turn.ended) return null;
-    final use = turn.process.lastWhere((r) => r.kind == 'toolUse', orElse: () => const ChatRow());
-    if (use.kind != 'toolUse' || _tr.results[use.toolId] != null) return null;
-    final name = awaitedDelegation(use);
-    return name == null ? null : (l.chatAwaitingDelegation, name.isEmpty ? null : name);
-  }
-
   /// One side of the switch: 0 the conversation, 1 its steps. The one that
   /// shows is built from what there is now. The other stays as it was when
   /// it last showed and costs nothing until it shows again; the steps are
@@ -829,7 +818,6 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
 
   @override
   Widget build(BuildContext context) {
-    final store = StoreScope.of(context);
     final t = Tokens.of(context);
     final l = L10n.of(context);
     final pad = MediaQuery.paddingOf(context);
@@ -856,7 +844,6 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     // The bar's height is viewPadding's, which the keyboard does not eat.
     final bar = math.max(MediaQuery.viewPaddingOf(context).bottom, pad.bottom);
     final base = math.max(keyboard + ChatSize.panelInset, bar + ChatSize.inputBottom);
-    final activity = composing && running && _side == 0;
     final laterChip = _panelState == _Panel.later && session != null;
     final goneChip = _panelState == _Panel.gone;
     final others = widget.record ? const <SessionView>[] : widget.others;
@@ -867,7 +854,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     // The open menu stands over the row above the input: the row steps aside
     // but keeps its room, so the conversation stays where it was.
     final capsuleRow =
-        composing && (activity || laterChip || goneChip || notice != null || switchWords != null || others.isNotEmpty);
+        composing && (laterChip || goneChip || notice != null || switchWords != null || others.isNotEmpty);
     final capsules = capsuleRow && !menuOpen && !picking;
     final aboveComposer = base + _composer + ChatSize.capsuleGap;
     // The panel stands over the gesture bar, or the keyboard while another
@@ -1195,14 +1182,6 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                                     sessionId: session.id,
                                     onTap: () => setState(() => _panelState = _Panel.open),
                                   ),
-                                )
-                              : activity && session != null
-                              ? _Activity(
-                                  sessions: store.sessions,
-                                  session: session,
-                                  ticks: _ticks,
-                                  now: store.now,
-                                  instead: _awaiting(l),
                                 )
                               : const SizedBox.shrink(),
                         ),
@@ -1543,96 +1522,6 @@ class _SideState extends State<_Side> {
   Widget build(BuildContext context) {
     final now = widget.shown || _now == null ? _now = _second(widget.now()) : _now!;
     return ChatClock(now: now, child: widget.child);
-  }
-}
-
-/// What the agent does now, over the input (§5.4). It reads the session's
-/// step and the turn's start from the store on its own: they change several
-/// times a second while the agent works, and nothing else on the page shows
-/// them.
-class _Activity extends StatefulWidget {
-  const _Activity({
-    required this.sessions,
-    required this.session,
-    required this.ticks,
-    required this.now,
-    this.instead,
-  });
-  final SessionsSource sessions;
-
-  /// The session as the page has it: who it is, and what to show when the
-  /// store no longer has it.
-  final SessionView session;
-  final Listenable ticks;
-  final DateTime Function() now;
-
-  /// Said in place of the step: what the agent waits on.
-  final (String, String?)? instead;
-
-  @override
-  State<_Activity> createState() => _ActivityState();
-}
-
-class _ActivityState extends State<_Activity> {
-  StepView? _step;
-  DateTime? _since;
-
-  /// Reads the session; whether what the capsule shows of it changed.
-  bool _look() {
-    final id = widget.session.id;
-    final s = widget.sessions.sessions.where((s) => s.id == id).firstOrNull ?? widget.session;
-    final step = s.step, since = s.turnStartedAt;
-    final same = step?.verb == _step?.verb && step?.object == _step?.object && since == _since;
-    _step = step;
-    _since = since;
-    return !same;
-  }
-
-  void _changed() {
-    if (_look()) setState(() {});
-  }
-
-  void _tick() => setState(() {});
-
-  @override
-  void initState() {
-    super.initState();
-    widget.sessions.addListener(_changed);
-    widget.ticks.addListener(_tick);
-    _look();
-  }
-
-  @override
-  void didUpdateWidget(_Activity old) {
-    super.didUpdateWidget(old);
-    if (old.sessions != widget.sessions) {
-      old.sessions.removeListener(_changed);
-      widget.sessions.addListener(_changed);
-    }
-    if (old.ticks != widget.ticks) {
-      old.ticks.removeListener(_tick);
-      widget.ticks.addListener(_tick);
-    }
-    _look();
-  }
-
-  @override
-  void dispose() {
-    widget.sessions.removeListener(_changed);
-    widget.ticks.removeListener(_tick);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final step = _step, since = _since;
-    final (verb, object) =
-        widget.instead ?? (step == null ? (L10n.of(context).chatProcessWorking, null) : (step.verb, step.object));
-    return ActivityCapsule(
-      verb: verb,
-      object: object,
-      elapsed: since == null ? null : _second(widget.now()).difference(since),
-    );
   }
 }
 

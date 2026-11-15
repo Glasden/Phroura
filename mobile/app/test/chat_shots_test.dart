@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phroura/pages/prompt/prompt_panel.dart';
 import 'package:phroura/state/fake/fake_prompts.dart';
+import 'package:phroura/state/fake/scenario.dart';
+import 'package:phroura_core/phroura_core.dart';
 
 import 'chat_support.dart';
 import 'support/shots.dart';
@@ -31,6 +33,38 @@ void main() {
       await tester.tap(find.text('动态').first);
       await settle(tester);
       await shot(tester, 'chat-d3-$look');
+    });
+
+    testWidgets('chat d2 thinking $look', (tester) async {
+      final store = chatStore(theme: theme, material: material);
+      await pumpChat(tester, store, r'$2');
+      final chat = chatOf(store, r'$2');
+      chat.state.apply(
+        ChatUpdate(
+          rows: [
+            ChatRow.fromJson({
+              'offset': 90000000,
+              'kind': 'toolResult',
+              'toolId': 'toolu_r3',
+              'text': 'x',
+              'at': fixedNow.subtract(const Duration(seconds: 7)).toUtc().toIso8601String(),
+            }),
+          ],
+        ),
+      );
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      chat.notifyListeners();
+      await settle(tester);
+      await shot(tester, 'chat-d2-thinking-$look');
+    });
+
+    testWidgets('chat d3 note $look', (tester) async {
+      await open(tester, r'$2');
+      await tester.tap(find.text('动态').first);
+      await settle(tester);
+      await tester.tap(find.textContaining('读 query 参数的只有两处'));
+      await settle(tester);
+      await shot(tester, 'chat-d3-note-$look');
     });
 
     testWidgets('chat d4 $look', (tester) async {

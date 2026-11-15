@@ -393,6 +393,7 @@ class _Fixture {
     user(t(14, 18, 30), '再把筛选条件同步到 URL，刷新和分享链接都要保得住。'),
     use(t(14, 18, 40), 'toolu_a1', 'Agent', '找出所有读 query 参数的地方', title: '找出所有读 query 参数的地方'),
     result(t(14, 19, 21), 'toolu_a1', 'src/router/query.ts 和 src/search/SearchPage.tsx 读 query 参数。'),
+    text(t(14, 19, 23), '读 query 参数的只有两处：`src/router/query.ts` 和 `SearchPage.tsx`。先看现成的解析函数，再决定筛选条件怎么并进去。'),
     use(t(14, 19, 25), 'toolu_r2', 'Read', '$web/src/router/query.ts'),
     result(t(14, 19, 26), 'toolu_r2', _lines(120, (i) => '$i\tline $i')),
     use(ago(const Duration(seconds: 12)), 'toolu_r3', 'Read', '$web/src/search/SearchPage.tsx'),

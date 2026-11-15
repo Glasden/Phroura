@@ -8,6 +8,7 @@ import '../../ui/widgets.dart';
 import 'cards.dart';
 import 'follow_list.dart';
 import 'format.dart';
+import 'markdown.dart';
 import 'scope.dart';
 import 'turns.dart';
 
@@ -295,7 +296,7 @@ class _ToolEntry extends _Entry {
     final scope = ChatScope.of(context);
     final kind = toolKind(use.tool);
     final mono = t.monoText(12.5, height: 1.6);
-    final object = _object(scope);
+    final object = toolObject(use, scope.cwd);
     final id = 'step:${use.offset}:${use.index}';
     final running = _running;
     final verdict = _result(context, kind, result);
@@ -321,7 +322,7 @@ class _ToolEntry extends _Entry {
                       ConstrainedBox(
                         constraints: const BoxConstraints(minWidth: 28),
                         child: Text(
-                          waitedOn != null ? l.chatAwaitingDelegation : _verb(l, kind),
+                          waitedOn != null ? l.chatAwaitingDelegation : toolVerb(l, kind),
                           style: mono.copyWith(color: t.color.textMuted),
                         ),
                       ),
@@ -363,28 +364,6 @@ class _ToolEntry extends _Entry {
       },
     );
   }
-
-  String _object(ChatScope scope) {
-    final s = use.summary ?? (use.text ?? '').split('\n').first;
-    final kind = toolKind(use.tool);
-    if (kind == ToolKind.read || kind == ToolKind.edit || kind == ToolKind.write) return relPath(s, scope.cwd);
-    return s;
-  }
-
-  static String _verb(L10n l, ToolKind k) => switch (k) {
-    ToolKind.read => l.chatVerbRead,
-    ToolKind.search => l.chatVerbSearch,
-    ToolKind.edit => l.chatVerbEdit,
-    ToolKind.write => l.chatVerbWrite,
-    ToolKind.run => l.chatVerbRun,
-    ToolKind.web => l.chatVerbWeb,
-    ToolKind.agent => l.chatVerbAgent,
-    ToolKind.workflow => l.chatVerbWorkflow,
-    ToolKind.todo => l.chatVerbTodo,
-    ToolKind.image => l.chatVerbImage,
-    ToolKind.skill => l.chatVerbSkill,
-    ToolKind.other => '',
-  };
 
   /// The result in a word or two (§5.3): lines read, matches found, lines
   /// changed, tests passed, or that it failed.
@@ -494,7 +473,17 @@ class _SubagentEntry extends _Entry {
   }
 }
 
-/// What the agent said between steps.
+/// The start of some Markdown without its marks, for two lines of it.
+String _plain(String md) => md
+    .replaceAll(RegExp(r'^#{1,6}\s+', multiLine: true), '')
+    .replaceAll(RegExp(r'^\s*[-*+]\s+', multiLine: true), '')
+    .replaceAll(RegExp(r'\*\*|__|\x60'), '')
+    .replaceAll(RegExp(r'\s*\n\s*'), ' ')
+    .trim();
+
+/// What the agent said between steps: its start, and tapped, all of it. The
+/// conversation shows only the last of these while the turn runs and none
+/// once it ended (§5.2), so this is where they are read.
 class _NoteEntry extends _Entry {
   const _NoteEntry({required this.row});
   final ChatRow row;
@@ -505,18 +494,38 @@ class _NoteEntry extends _Entry {
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(L10n.of(context).chatStepNote, style: t.tiny.copyWith(color: t.color.textMuted, height: 1.65)),
-        const SizedBox(height: 2),
-        Text(
-          (row.text ?? '').trim(),
-          style: t.body.copyWith(fontSize: 14, height: 1.5, color: t.color.textSecondary),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ],
+    final scope = ChatScope.of(context);
+    final text = (row.text ?? '').trim();
+    final id = 'note:${row.offset}:${row.index}';
+    return ListenableBuilder(
+      listenable: scope.folds,
+      builder: (context, _) {
+        final open = scope.folds.isOpen(id);
+        return Semantics(
+          button: true,
+          expanded: open,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => scope.folds.toggle(id),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(L10n.of(context).chatStepNote, style: t.tiny.copyWith(color: t.color.textMuted, height: 1.65)),
+                const SizedBox(height: 2),
+                if (open)
+                  ChatMarkdown(text, small: true)
+                else
+                  Text(
+                    _plain(text),
+                    style: t.body.copyWith(fontSize: 14, height: 1.5, color: t.color.textSecondary),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -589,14 +598,6 @@ class _ReplyEntry extends _Entry {
       ),
     );
   }
-
-  /// The reply's start without its Markdown marks.
-  static String _plain(String md) => md
-      .replaceAll(RegExp(r'^#{1,6}\s+', multiLine: true), '')
-      .replaceAll(RegExp(r'^\s*[-*+]\s+', multiLine: true), '')
-      .replaceAll(RegExp(r'\*\*|__|\x60'), '')
-      .replaceAll(RegExp(r'\s*\n\s*'), ' ')
-      .trim();
 }
 
 /// A notice on the time line: compacted, an API error, a task's result.

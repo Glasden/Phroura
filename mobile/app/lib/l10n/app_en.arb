@@ -808,6 +808,10 @@
   "@chatLinkTitle": {
     "description": "Title of the link confirmation (ADR-0023)."
   },
+  "chatLiveThinking": "Thinking",
+  "@chatLiveThinking": {
+    "description": "The last line of a turn under way while no tool call runs: the agent is thinking."
+  },
   "chatLoadingOlder": "Loading earlier messages",
   "@chatLoadingOlder": {
     "description": "The row at the top while earlier rows load (§5.2)."

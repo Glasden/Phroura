@@ -32,6 +32,24 @@ const _askTools = {'AskUserQuestion', 'ExitPlanMode'};
 /// How a turn ended, as the transcript says (DESIGN §9.20): never from hooks.
 enum TurnEnd { open, done, interrupted, failed }
 
+/// What an open turn does now (DESIGN-mobile §5.2): a call runs, it asks the
+/// user and waits, or, with neither, it thinks. The record has a thought
+/// only once it is written, so thinking is what is left when no call runs.
+enum LiveKind { tool, asking, thinking }
+
+class LiveStep {
+  const LiveStep(this.kind, {this.use, this.since});
+  final LiveKind kind;
+
+  /// The call that says what runs: for Code Mode's Poll, the code it waits
+  /// for (protocol §6.22 step).
+  final ChatRow? use;
+
+  /// When it began: the call's time, or the turn's last row's while it
+  /// thinks.
+  final DateTime? since;
+}
+
 /// A file the turn changed, merged by path in the order first seen.
 class FileChange {
   FileChange(this.path, this.added, this.removed);
@@ -370,10 +388,14 @@ class Turn {
   final unreported = <RoundInfo>[];
   final heads = <TurnHead>[];
 
-  /// What the agent said before a question it is still waiting on
-  /// (AskUserQuestion, ExitPlanMode): shown as the reply so far, since the
-  /// panel asks the question (§5.2).
+  /// What the agent said last among its steps, while the turn is open and
+  /// nothing it said stands at its end: shown where the reply will be, until
+  /// it says something else (§5.2, ADR-0057). Before a question it waits on
+  /// (AskUserQuestion, ExitPlanMode), these are the words that lead to it.
   final interim = <ChatRow>[];
+
+  /// What it does now, while it is open.
+  LiveStep? live;
 
   /// Stable while the turn's first row is: for keys and folds.
   String get id {
@@ -525,6 +547,40 @@ class Transcript {
       if (s.parent == parent) s,
   ];
 
+  static bool _says(ChatRow r) => r.kind == 'text' && (r.text ?? '').trim().isNotEmpty;
+
+  /// What an open turn does now: the last call still without a result since
+  /// the agent last thought or spoke. A call that never got one stops
+  /// counting once the agent went on.
+  LiveStep _live(Turn t) {
+    final rows = [...t.process, ...t.reply];
+    ChatRow? pending;
+    for (var i = rows.length - 1; i >= 0; i--) {
+      final r = rows[i];
+      if (r.kind == 'thinking' || _says(r)) break;
+      if (r.kind == 'toolUse' && results[r.toolId] == null) {
+        pending = r;
+        break;
+      }
+    }
+    if (pending == null) {
+      DateTime? since;
+      for (final r in t.rows) {
+        if (r.at != null) since = r.at;
+      }
+      return LiveStep(LiveKind.thinking, since: since);
+    }
+    if (_askTools.contains(pending.tool)) return LiveStep(LiveKind.asking, use: pending, since: pending.at);
+    var use = pending;
+    if (pending.script && pending.tool == 'Poll') {
+      for (final r in t.process) {
+        if (identical(r, pending)) break;
+        if (r.kind == 'toolUse' && r.script && r.tool == 'REPL' && (r.title ?? '').isNotEmpty) use = r;
+      }
+    }
+    return LiveStep(LiveKind.tool, use: use, since: pending.at);
+  }
+
   /// Hidden from the steps and their count: a script that only wraps calls
   /// shown on their own (protocol §6.13 script, nested).
   bool isWrapper(ChatRow use, Turn turn) {
@@ -642,16 +698,16 @@ class Transcript {
     }
     t.changes.addAll(changes.values);
 
-    if (!t.ended && t.process.isNotEmpty) {
-      final ask = t.process.lastIndexWhere((r) => r.kind == 'toolUse');
-      final use = ask < 0 ? null : t.process[ask];
-      if (use != null && _askTools.contains(use.tool) && results[use.toolId] == null) {
-        var k = ask;
-        while (k > 0 && t.process[k - 1].kind == 'text') {
-          k--;
+    if (!t.ended) {
+      if (!t.reply.any(_says)) {
+        final to = t.process.lastIndexWhere(_says);
+        var from = to;
+        while (from > 0 && t.process[from - 1].kind == 'text') {
+          from--;
         }
-        t.interim.addAll(t.process.sublist(k, ask));
+        if (to >= 0) t.interim.addAll(t.process.sublist(from, to + 1));
       }
+      t.live = _live(t);
     }
 
     final n = t.notice;
@@ -698,7 +754,7 @@ int? passedCount(String? text) {
 }
 
 /// The delegation a parent agent waits on with `phroura await <name>`: the
-/// capsule says so without the command (§5.4).
+/// turn's last line says so without the command (§5.2).
 String? awaitedDelegation(ChatRow use) {
   if (toolKind(use.tool) != ToolKind.run) return null;
   final cmd = (use.text ?? use.summary ?? '').trim();

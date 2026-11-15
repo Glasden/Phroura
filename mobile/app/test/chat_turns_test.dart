@@ -63,6 +63,85 @@ void main() {
     expect(t.reply, isEmpty);
   });
 
+  test('while a turn is open, what it said last among its steps is shown; ended, none', () {
+    final rows = [
+      row('user', {'text': 'go'}),
+      row('text', {'text': 'first'}),
+      row('toolUse', {'toolId': 'a', 'tool': 'Read', 'summary': '/a.go'}),
+      row('toolResult', {'toolId': 'a', 'text': 'x'}),
+      row('text', {'text': 'second'}),
+      row('thinking', {'text': 'hm'}),
+      row('toolUse', {'toolId': 'b', 'tool': 'Bash', 'summary': 'go test'}),
+    ];
+    final open = Transcript(rows).turns.single;
+    expect(open.interim.single.text, 'second');
+    expect(open.reply, isEmpty);
+
+    // Words at its end are the reply so far, and take the place of the rest.
+    final saying = Transcript([
+      ...rows,
+      row('toolResult', {'toolId': 'b', 'text': 'ok'}),
+      row('text', {'text': 'third'}),
+    ]);
+    expect(saying.turns.single.interim, isEmpty);
+    expect(saying.turns.single.replyText.single.text, 'third');
+
+    final stopped = Transcript([
+      ...rows,
+      row('notice', {'notice': 'interrupted'}),
+    ]);
+    expect(stopped.turns.single.interim, isEmpty);
+    expect(stopped.turns.single.live, isNull);
+  });
+
+  test('an open turn says what it does now', () {
+    final at = DateTime.utc(2026, 11, 15, 10);
+    String time(int s) => at.add(Duration(seconds: s)).toIso8601String();
+    final rows = [
+      row('user', {'text': 'go', 'at': time(0)}),
+    ];
+    LiveStep live() => Transcript(rows).turns.single.live!;
+    expect(live().kind, LiveKind.thinking);
+    expect(live().since, at);
+
+    // Two calls at once: the later one still running is the one it says.
+    rows.addAll([
+      row('toolUse', {'toolId': 'a', 'tool': 'Read', 'summary': '/a.go', 'at': time(1)}),
+      row('toolUse', {'toolId': 'b', 'tool': 'Bash', 'summary': 'go test', 'at': time(2)}),
+    ]);
+    expect(live().use!.toolId, 'b');
+    expect(live().since, at.add(const Duration(seconds: 2)));
+    rows.add(row('toolResult', {'toolId': 'b', 'text': 'ok', 'at': time(3)}));
+    expect(live().use!.toolId, 'a');
+    rows.add(row('toolResult', {'toolId': 'a', 'text': 'x', 'at': time(4)}));
+    expect(live().kind, LiveKind.thinking);
+    expect(live().since, at.add(const Duration(seconds: 4)));
+
+    // A call that never got its result stops counting once the agent went on.
+    rows.addAll([
+      row('toolUse', {'toolId': 'lost', 'tool': 'Bash', 'summary': 'sleep 1', 'at': time(5)}),
+      row('text', {'text': 'next', 'at': time(6)}),
+    ]);
+    expect(live().kind, LiveKind.thinking);
+
+    // Code Mode: Poll waits for the code before it, and says that code's words.
+    rows.addAll([
+      row('toolUse', {'toolId': 'r', 'tool': 'REPL', 'script': true, 'title': 'Run the tests', 'at': time(7)}),
+      row('toolResult', {'toolId': 'r', 'text': '(dispatched #1)', 'at': time(8)}),
+      row('toolUse', {'toolId': 'p', 'tool': 'Poll', 'script': true, 'at': time(9)}),
+    ]);
+    expect(live().kind, LiveKind.tool);
+    expect(live().use!.title, 'Run the tests');
+    expect(live().since, at.add(const Duration(seconds: 9)));
+
+    // A question it waits on is not a call that runs.
+    rows.addAll([
+      row('toolResult', {'toolId': 'p', 'text': 'done', 'at': time(10)}),
+      row('toolUse', {'toolId': 'q', 'tool': 'AskUserQuestion', 'summary': 'which?', 'at': time(11)}),
+    ]);
+    expect(live().kind, LiveKind.asking);
+  });
+
   test('a turn that ended on an API error failed; one interrupted says so', () {
     final tr = of(r'$6');
     expect(tr.turns.last.end, TurnEnd.failed);
