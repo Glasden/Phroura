@@ -71,6 +71,23 @@ abstract class ServeTransport {
   Future<void> close();
 }
 
+/// What the link offers the server, in the order it prefers (RFC 4253 §7.1).
+/// dartssh2 puts AES-GCM first, and its AES-GCM is pointycastle's, which
+/// in Dart reads under 1 MiB a second: a page of chat.history took most of
+/// a second to decrypt, on the thread that draws the interface. Its own
+/// ChaCha20-Poly1305 is some twenty times that and every OpenSSH since 6.5
+/// has it; AES-CTR comes next, and AES-GCM stays for a server that allows
+/// nothing else.
+const linkAlgorithms = SSHAlgorithms(
+  cipher: [
+    SSHCipherType.chacha20poly1305,
+    SSHCipherType.aes128ctr,
+    SSHCipherType.aes256ctr,
+    SSHCipherType.aes128gcm,
+    SSHCipherType.aes256gcm,
+  ],
+);
+
 abstract class ServeConnector {
   Future<ServeTransport> connect(SshTarget target, LinkOptions options);
   void cancelPending() {}
@@ -124,6 +141,7 @@ class SshServeConnector extends ServeConnector {
               ),
             )
             .toList(),
+        algorithms: linkAlgorithms,
         keepAliveInterval: null,
         handshakeTimeout: options.connectTimeout,
         authTimeout: options.connectTimeout,

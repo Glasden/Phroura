@@ -45,6 +45,7 @@ Android 上的 Phroura：手机自己经 SSH 连服务器，看会话、读 Chat
 - `lib/state/`：页面读的接口（`ValueListenable`），一个领域一个文件；`PhoneStore` 把它们放在一起，页面用 `StoreScope.of(context)` 取。`fake/` 是假实现和场景，测试和 `PHROURA_DEMO` 用。
 - `lib/service/`：真实现（ADR-0053）。`task.dart` 跑在前台服务的 isolate 里，持有 `Link`、发通知（`notices.dart`）、记连接历史（`keep_alive.dart`）；界面这一侧的 `ServiceBackend` 经 `bridge.dart` 的消息和它说话，实现 `Backend`。`live_sessions.dart`、`live_chats.dart`、`live_prompts.dart` 只经 `Backend` 把快照和回合摘要换算成页面的接口；`live_connection.dart`、`live_device.dart` 是连接和手机本身。`live.dart` 的 `startLive()` 起服务，`live_root.dart` 组装 `PhoneStore`。测试里 `Backend` 用 `test/support/fake_backend.dart` 或同一 isolate 的 `LocalBackend`。
 - `android/`：前台服务的插件（`PhoneServicePlugin.kt`）、手机开关的读取和系统页入口（`DevicePlugin.kt`）、息屏记录（`ScreenHistory.kt`）。只能在真机上验证。
+- **界面线程**：Android 上 Flutter 的界面线程就是进程的主线程，前台服务那个引擎的 isolate 也跑在这条线程上（`DisableMergedPlatformUIThread` 已被引擎禁用，写进 manifest 启动就崩）。所以 `Link` 做的每件事（SSH 解密、JSON 解析、跨 isolate 的消息）都占界面的帧时间：传得多，界面就卡多久。因此 `core` 指定 ChaCha20-Poly1305（dartssh2 默认协商到的 AES-GCM 是纯 Dart 实现，不到 1 MiB/s，守护在 `core/test/integration/sshx_test.dart`），RPC 的行从字节直接解析成 JSON；页面这边不要一次要一批大的东西。要彻底不占界面线程，得把 `Link` 挪进服务 isolate 再 spawn 出来的 isolate，还没做。
 - `lib/shell/`：外壳。顶上的服务器胶囊和搜索、底下的导航、页签切换；浮层占的空间经 `FloatingInsets` 告诉页面。
 - `lib/pages/`：一页一个文件或目录。
 - `lib/l10n/`：文字只从 ARB 取，英文和中文两份都要有（`sync_test`）。
