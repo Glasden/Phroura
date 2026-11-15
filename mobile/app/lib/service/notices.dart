@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Locale;
 
 import 'package:phroura_core/phroura_core.dart';
 
@@ -8,6 +9,9 @@ import 'reply_text.dart';
 
 const waitingChannel = 'needs_you', endedChannel = 'turn_ended', linkChannel = 'connection';
 const linkServiceId = 4701;
+
+/// The notices' language: Chinese, or English for everything else.
+L10n noticeL10n(String? language) => lookupL10n(Locale(language == 'zh' ? 'zh' : 'en'));
 
 class AgentNotice {
   const AgentNotice({

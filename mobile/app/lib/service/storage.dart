@@ -39,7 +39,8 @@ class SecureKeyStorage implements KeyStorage {
 }
 
 /// Public connection metadata only. The private key never enters preferences
-/// or the isolate message channel.
+/// or a message to the interface; the service hands it to its own link
+/// isolate (ADR-0058) and to nothing else.
 class PhoneConfig {
   String host = '', user = '';
   int port = 22;

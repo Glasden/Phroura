@@ -5,11 +5,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:phroura_core/phroura_core.dart';
 
-import '../state/settings.dart';
 import 'android_platform.dart';
-import 'bridge.dart';
-import 'notices.dart';
 import 'keep_alive.dart';
+import 'link_isolate.dart';
+import 'notices.dart';
 import 'storage.dart';
 
 @pragma('vm:entry-point')
@@ -18,27 +17,21 @@ void startCallback() {
   FlutterForegroundTask.setTaskHandler(LinkTask());
 }
 
-class _QuietLog implements EventSink {
-  @override
-  void add(String kind, [Map<String, Object?> data = const {}]) {}
-}
-
-/// Only this isolate holds a production Link. No diagnostic uploads, chat
-/// content logs, private keys in preferences, or UI-isolate key forwarding.
+/// The foreground service's isolate keeps what needs a plugin: it reads the
+/// configuration and the key, posts the notices, writes the connection
+/// history, and passes the interface's messages on. The Link is in the
+/// isolate this one spawns (ADR-0058), because this one runs on the thread
+/// that draws the interface. The private key goes to that isolate and nowhere
+/// else: not into preferences, not to the interface.
 class LinkTask extends TaskHandler {
   final _repository = PhoneRepository(PreferencesStorage(), SecureKeyStorage());
   final _platform = AndroidPlatform();
-  late final _bridge = LinkBridge(FlutterForegroundTask.sendDataToMain);
-  Link? _link;
-  NoticeCoordinator? _notices;
+  LinkWorker? _worker;
   late final _history = ConnectionHistory(_repository.storage);
   PhoneConfig _config = PhoneConfig();
-  AppSettings _settings = AppSettings();
   StreamSubscription<List<ConnectivityResult>>? _network;
-  final _subscriptions = <StreamSubscription<Object?>>[];
   Future<void> _controls = Future.value();
   bool _destroyed = false;
-  String _shown = '';
 
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
@@ -48,94 +41,107 @@ class LinkTask extends TaskHandler {
       /* SSH still works without notices. */
     }
     try {
-      _network = Connectivity().onConnectivityChanged.listen((_) => _link?.poke());
+      _network = Connectivity().onConnectivityChanged.listen((_) => _worker?.send({'op': 'poke'}));
     } catch (_) {}
     await _history.load();
     await _history.flush();
-    _controls = _reload().catchError((Object _) => _failed());
+    // On the same chain as a reload that came while this was starting: two
+    // at once would each spawn a link isolate.
+    _control(_reload);
     await _controls;
+  }
+
+  Future<LinkWorker> _ensureWorker() async {
+    final existing = _worker;
+    if (existing != null) return existing;
+    LinkWorker? made;
+    final worker = made = await LinkWorker.spawn((j) {
+      if (identical(_worker, made)) _fromLink(j);
+    });
+    if (_destroyed) {
+      unawaited(worker.close());
+      throw const LinkFailure('service unavailable');
+    }
+    _worker = worker;
+    unawaited(
+      worker.exited.then((_) {
+        if (_destroyed || !identical(_worker, worker)) return;
+        // Not asked to. The next tick, or the user's retry, starts another.
+        _worker = null;
+        _history.status(const LinkStatus(phase: LinkPhase.failed));
+        _failed();
+      }),
+    );
+    return worker;
   }
 
   Future<void> _reload() async {
     if (_destroyed) return;
-    _notices?.dispose();
-    final old = _link;
-    _link = null;
-    for (final sub in _subscriptions) {
-      await sub.cancel();
+    final worker = await _ensureWorker();
+    // stop first: nothing acts on the old connection, or reports its phase,
+    // while what comes next is being read.
+    if (!await worker.request({'op': 'halt'})) throw const LinkFailure('service unavailable');
+    final JsonMap command;
+    try {
+      _config = await _repository.loadConfig();
+      if (_config.stopped || !_config.activated || !_config.complete) {
+        _history.status(const LinkStatus(phase: LinkPhase.stopped), intentional: true);
+      } else {
+        _history.status(const LinkStatus(phase: LinkPhase.connecting));
+        _history.manual(_config.manualConnectAt);
+      }
+      final settings = await _repository.loadSettings();
+      // Before the key is read, and not with configure: a setting the user
+      // changes during that read comes after this one and stays.
+      worker.send({'op': 'settings', 'settings': settingsJson(settings)});
+      settings.dispose();
+      final privateKey = await _repository.keys.read();
+      final configured = _config.complete && _config.activated && privateKey != null;
+      command = {
+        'op': 'configure',
+        'lang': AndroidPlatform.language,
+        'server': _config.server,
+        'configured': configured,
+        if (configured && !_config.stopped)
+          'link': {
+            'host': _config.host,
+            'port': _config.port,
+            'user': _config.user,
+            'key': privateKey,
+            'hostKey': _config.trustedKey,
+            'terminal': 'mobile ${await _platform.version()}',
+          },
+      };
+    } catch (_) {
+      // What it was connected with may no longer be what the user set.
+      await worker.request({'op': 'drop'});
+      rethrow;
     }
-    _subscriptions.clear();
-    // stop first: Chat unsubscribe must not keep teardown waiting on a dead SSH.
-    await old?.stop();
-    _config = await _repository.loadConfig();
-    if (_config.stopped || !_config.activated || !_config.complete) {
-      _history.status(const LinkStatus(phase: LinkPhase.stopped), intentional: true);
-    } else {
-      _history.status(const LinkStatus(phase: LinkPhase.connecting));
-      _history.manual(_config.manualConnectAt);
-    }
-    final settings = await _repository.loadSettings();
-    _settings.dispose();
-    _settings = settings;
-    final privateKey = await _repository.keys.read();
-    if (_config.stopped || !_config.complete || !_config.activated || privateKey == null) {
-      await _bridge.attach(null);
-      await old?.dispose();
-      _refresh(configured: _config.complete && _config.activated && privateKey != null);
-      if (_config.stopped) await FlutterForegroundTask.stopService();
-      return;
-    }
-    final link = _link = Link(
-      target: SshTarget(
-        host: _config.host,
-        port: _config.port,
-        user: _config.user,
-        privateKeyPem: privateKey,
-        hostKey: _config.trustedKey,
-      ),
-      log: _QuietLog(),
-      options: LinkOptions(terminal: 'mobile ${await _platform.version()}'),
-    );
-    await _bridge.attach(link);
-    await old?.dispose();
-    _subscriptions.add(
-      link.statuses.listen((s) {
-        _history.status(s);
-        _refresh();
-      }),
-    );
-    _subscriptions.add(link.snapshots.listen((_) => _refresh()));
-    final coordinator = _notices = NoticeCoordinator(
-      snapshot: () => link.snapshot,
-      turns: () => link.turns,
-      settings: () => _settings,
-      l10n: () => AndroidPlatform.l10n,
-      emit: (notice) => unawaited(_platform.post(notice).catchError((Object _) {})),
-    );
-    _subscriptions.add(link.agentEvents.listen(coordinator.event));
-    _subscriptions.add(link.turnsChanges.listen((_) => coordinator.changed()));
-    if (_destroyed) {
-      await link.stop();
-      return;
-    }
-    unawaited(link.start());
+    if (!await worker.request(command)) throw const LinkFailure('service unavailable');
+    if (_config.stopped) await FlutterForegroundTask.stopService();
   }
 
-  void _refresh({bool configured = true}) {
-    final text = ongoingNotice(
-      _link?.status,
-      _link?.snapshot,
-      _config.server,
-      AndroidPlatform.l10n,
-      configured: configured,
-    );
-    final shown = '${text.title}\n${text.body}';
-    if (shown == _shown) return;
-    _shown = shown;
-    unawaited(FlutterForegroundTask.updateService(notificationTitle: text.title, notificationText: text.body));
+  /// What LinkHost leaves to this isolate. Small on purpose: every message
+  /// here is read on the thread that draws.
+  void _fromLink(JsonMap j) {
+    if (_destroyed) return;
+    switch (j['type']) {
+      case 'phase':
+        _history.status(LinkStatus(phase: LinkPhase.values.byName(j['phase'] as String)));
+      case 'ongoing':
+        unawaited(
+          FlutterForegroundTask.updateService(
+            notificationTitle: j['title'] as String,
+            notificationText: j['body'] as String,
+          ),
+        );
+      case 'notice':
+        unawaited(_platform.post(jsonMap(j['notice'])).catchError((Object _) {}));
+    }
   }
 
   void _failed() {
+    if (_destroyed) return;
     // Fixed reason only: storage/plugin exceptions can carry sensitive values.
     FlutterForegroundTask.sendDataToMain({
       'type': 'status',
@@ -158,27 +164,30 @@ class LinkTask extends TaskHandler {
         _control(_reload);
       case 'retry':
         _history.manualRetry();
-        _link?.retryNow();
-      case 'poke':
-        _link?.poke();
-      case 'settings':
-        // Use the message immediately; also persisted by the activity, for boot.
-        _settings.dispose();
-        _settings = settingsFromJson(jsonMap(j['settings']));
+        final worker = _worker;
+        if (worker == null) {
+          _control(_reload);
+        } else {
+          worker.send(j);
+        }
       case 'sync' || 'openChat' || 'closeChat':
-        _control(() => _bridge.receive(j));
+        // After a reload that is under way, as when the bridge was here.
+        _control(() async => _worker?.send(j));
       default:
-        // Do not serialize RPCs behind one another: a hung request cannot block
-        // a newer one, sync, shutdown or a network-change heartbeat.
-        unawaited(_bridge.receive(j));
+        // Nothing waits for a link isolate that is not there: an action that
+        // arrived late would be an action the user no longer expects.
+        _worker?.send(j);
     }
   }
 
   @override
   void onRepeatEvent(DateTime timestamp) {
-    // Sync is also an acknowledged readiness handshake. If the activity's first
-    // sync preceded onStart, later ticks still bring it up to date.
-    _bridge.state();
+    final worker = _worker;
+    if (worker == null) {
+      _control(_reload);
+    } else {
+      worker.send({'op': 'tick', 'lang': AndroidPlatform.language});
+    }
     unawaited(_history.flush().catchError((Object _) {}));
   }
 
@@ -187,22 +196,16 @@ class LinkTask extends TaskHandler {
   @override
   Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {
     _destroyed = true;
-    _notices?.dispose();
     await _network?.cancel();
-    await _link?.stop();
+    final worker = _worker;
+    _worker = null;
+    await worker?.close();
     await _controls;
-    for (final sub in _subscriptions) {
-      await sub.cancel();
-    }
-    await _link?.stop();
-    await _bridge.dispose();
-    await _link?.dispose();
     final saved = await _repository.loadConfig();
     _history.status(
       const LinkStatus(phase: LinkPhase.stopped),
       intentional: saved.stopped || !saved.activated || !saved.complete,
     );
     await _history.flush();
-    _settings.dispose();
   }
 }
