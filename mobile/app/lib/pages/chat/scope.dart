@@ -2,13 +2,17 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../state/chat.dart';
-import '../../state/sessions.dart';
 import 'format.dart';
 import 'turns.dart';
 
 /// What the conversation's pieces share: the handle, the transcript as
-/// turns, the session, and what the page does when they are tapped. The
-/// clock is ChatClock's.
+/// turns, and what the page does when they are tapped. The clock is
+/// ChatClock's.
+///
+/// A new transcript does not rebuild those who read it here: a turn that
+/// shows something else is a new [Turn], and the list builds that one again
+/// (see [Transcript]). The session's step changes several times a second
+/// while the agent works, and is not here at all.
 class ChatScope extends InheritedWidget {
   const ChatScope({
     super.key,
@@ -17,7 +21,6 @@ class ChatScope extends InheritedWidget {
     required this.transcript,
     required this.folds,
     required this.image,
-    this.session,
     this.cwd,
     this.live = true,
     this.waiting = false,
@@ -27,12 +30,11 @@ class ChatScope extends InheritedWidget {
     this.onShowTurn,
     this.onOpenAgent,
     this.onOpenSession,
-    this.sessionNamed,
+    this.sessions = const {},
   });
 
   final ChatHandle handle;
   final Transcript transcript;
-  final SessionView? session;
 
   /// The session's directory, for paths written from it.
   final String? cwd;
@@ -54,27 +56,29 @@ class ChatScope extends InheritedWidget {
   /// A picture's bytes, cached by the page.
   final Future<Uint8List?> Function(ImageRef ref) image;
 
-  /// The process line of [turn] was tapped: show its steps.
-  final ValueChanged<int>? onShowSteps;
+  /// The process line of a turn was tapped: show its steps. Given the
+  /// turn's id.
+  final ValueChanged<String>? onShowSteps;
 
-  /// A reply in the steps was tapped: show [turn] in the conversation.
-  final ValueChanged<int>? onShowTurn;
+  /// A reply in the steps was tapped: show its turn in the conversation.
+  final ValueChanged<String>? onShowTurn;
   final void Function(String agentId, String title)? onOpenAgent;
 
-  /// Opens a session by its tmux name, when it still exists.
+  /// Opens a session by its tmux name, when it still exists: [sessions] has
+  /// the names of those that do.
   final ValueChanged<String>? onOpenSession;
-  final SessionView? Function(String name)? sessionNamed;
+  final Set<String> sessions;
 
   static ChatScope of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<ChatScope>()!;
 
   @override
   bool updateShouldNotify(ChatScope old) =>
-      old.transcript != transcript ||
-      old.session != session ||
+      old.cwd != cwd ||
       old.live != live ||
       old.waiting != waiting ||
       old.fullCards != fullCards ||
-      old.showImages != showImages;
+      old.showImages != showImages ||
+      !setEquals(old.sessions, sessions);
 }
 
 /// The time running things' timers count to, in whole seconds. Apart from

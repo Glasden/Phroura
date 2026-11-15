@@ -6,6 +6,7 @@ import '../../theme/tokens.dart';
 import '../../ui/icons.dart';
 import '../../ui/widgets.dart';
 import 'cards.dart';
+import 'follow_list.dart';
 import 'format.dart';
 import 'scope.dart';
 import 'turns.dart';
@@ -14,50 +15,138 @@ import 'turns.dart';
 // time line, the final reply at its foot. Read-only: tapping a step shows
 // its output, tapping the reply goes back to it in the conversation.
 
-/// One turn's steps.
-class StepsTurnView extends StatelessWidget {
-  const StepsTurnView({super.key, required this.turn, required this.last});
-  final Turn turn;
-  final bool last;
+final _itemsOf = Expando<List<FollowItem>>();
+
+/// A turn's steps, one item each: a turn of some hundred calls is built as
+/// far as it shows, and a new step builds itself alone. The first one's id
+/// is what to show for the turn.
+///
+/// Kept with the turn: a turn that shows something else is another object
+/// (see [Transcript]), and everything here is read from the turn.
+List<FollowItem> stepItems(Transcript tr, Turn turn) => _itemsOf[turn] ??= _stepItems(tr, turn);
+
+List<FollowItem> _stepItems(Transcript tr, Turn t) {
+  // Each entry: its row, what kind it is, what it is built from, itself.
+  final entries = <(ChatRow, String, Object?, _Entry Function())>[];
+  if (t.user case final row?) entries.add((row, 'user', null, () => _UserEntry(row: row)));
+  if (t.notice case final row?) entries.add((row, 'notice', null, () => _NoticeEntry(row: row)));
+  for (var i = 0; i < t.process.length; i++) {
+    final r = t.process[i];
+    switch (r.kind) {
+      case 'thinking':
+        final next = i + 1 < t.process.length ? t.process[i + 1].at : null;
+        entries.add((r, 'thinking', next, () => _ThinkingEntry(row: r, until: next)));
+      case 'toolUse' when !tr.isWrapper(r, t):
+        final agent = toolKind(r.tool) == ToolKind.agent
+            ? tr.subagents.where((s) => s.toolId == r.toolId && s.parent == null).firstOrNull
+            : null;
+        if (agent != null) {
+          final notice = tr.noticeFor(agent.id);
+          final took = subagentTook(tr, agent);
+          entries.add((
+            r,
+            'agent',
+            (agent, notice?.row, took),
+            () => _SubagentEntry(use: r, agent: agent, steps: notice?.toolUses, took: took),
+          ));
+        } else {
+          final result = tr.results[r.toolId];
+          final ended = t.ended;
+          entries.add((r, 'tool', (result, ended), () => _ToolEntry(use: r, result: result, ended: ended)));
+        }
+      case 'text' when (r.text ?? '').trim().isNotEmpty:
+        entries.add((r, 'note', null, () => _NoteEntry(row: r)));
+      case 'notice' when r.notice == 'compacted' || r.notice == 'apiError':
+        entries.add((r, 'notice', null, () => _NoticeEntry(row: r)));
+    }
+  }
+  final replyText = t.replyText.map((r) => r.text ?? '').join('\n\n').trim();
+  if (replyText.isNotEmpty) {
+    int? sum(int? Function(FileChange c) of) {
+      int? s;
+      for (final c in t.changes) {
+        final n = of(c);
+        if (n != null) s = (s ?? 0) + n;
+      }
+      return s;
+    }
+
+    final id = t.id, took = t.ended ? t.took : null;
+    final files = t.ended ? t.changes.length : 0;
+    final added = files == 0 ? null : sum((c) => c.added), removed = files == 0 ? null : sum((c) => c.removed);
+    entries.add((
+      t.reply.first,
+      'reply',
+      (id, replyText, t.ended, took, files, added, removed),
+      () => _ReplyEntry(
+        turn: id,
+        text: replyText,
+        ended: t.ended,
+        took: took,
+        files: files,
+        added: added,
+        removed: removed,
+      ),
+    ));
+  }
+  if (replyText.isNotEmpty || t.ended) {
+    for (final r in t.reply) {
+      if (r.kind == 'notice' && (r.notice == 'apiError' || r.notice == 'compacted')) {
+        entries.add((r, 'notice', null, () => _NoticeEntry(row: r)));
+      }
+    }
+  }
+  final first = t.first;
+  // Nothing of it to show yet: its stretch of the line alone.
+  if (entries.isEmpty) {
+    return [
+      FollowItem(
+        id: 'step:${first.offset}:${first.index}:gap',
+        token: first,
+        from: (first.offset, first.index),
+        to: (first.offset, first.index),
+        build: () => const _Lane(time: null, tail: true),
+      ),
+    ];
+  }
+  String? lastTime;
+  return [
+    for (var i = 0; i < entries.length; i++)
+      () {
+        final (row, kind, token, entry) = entries[i];
+        final time = row.at == null ? null : hhmm(row.at!);
+        // A time is written once, on the first entry of that minute.
+        final shown = time != null && time != lastTime ? time : null;
+        if (time != null) lastTime = time;
+        final tail = i == entries.length - 1;
+        final at = (row.offset, row.index);
+        return FollowItem(
+          id: 'step:${row.offset}:${row.index}:$kind',
+          token: (row, token, shown, tail),
+          from: at,
+          to: at,
+          build: () => _Lane(time: shown, tail: tail, child: entry()),
+        );
+      }(),
+  ];
+}
+
+/// The time line's columns: time, the line with a mark on it, the entry.
+/// The line runs through the entry and the gap under it, and under a turn's
+/// last entry through the gap between turns, so the entries join into one
+/// time line.
+class _Lane extends StatelessWidget {
+  const _Lane({required this.time, required this.tail, this.child});
+  final String? time;
+
+  /// The last of its turn: the gap between turns is under it.
+  final bool tail;
+  final _Entry? child;
 
   @override
   Widget build(BuildContext context) {
-    final scope = ChatScope.of(context);
-    final tr = scope.transcript;
-    final t = turn;
-    final entries = <(DateTime?, Widget)>[];
-    if (t.user != null) entries.add((t.user!.at, _UserEntry(row: t.user!)));
-    if (t.notice != null) entries.add((t.notice!.at, _NoticeEntry(row: t.notice!)));
-    for (var i = 0; i < t.process.length; i++) {
-      final r = t.process[i];
-      switch (r.kind) {
-        case 'thinking':
-          final next = i + 1 < t.process.length ? t.process[i + 1].at : null;
-          entries.add((r.at, _ThinkingEntry(row: r, until: next)));
-        case 'toolUse' when !tr.isWrapper(r, t):
-          final agent = toolKind(r.tool) == ToolKind.agent
-              ? tr.subagents.where((s) => s.toolId == r.toolId && s.parent == null).firstOrNull
-              : null;
-          entries.add((r.at, agent != null ? _SubagentEntry(use: r, agent: agent) : _ToolEntry(use: r, turn: t)));
-        case 'text' when (r.text ?? '').trim().isNotEmpty:
-          entries.add((r.at, _NoteEntry(row: r)));
-        case 'notice' when r.notice == 'compacted' || r.notice == 'apiError':
-          entries.add((r.at, _NoticeEntry(row: r)));
-      }
-    }
-    final replyText = t.replyText.map((r) => r.text ?? '').join('\n\n').trim();
-    if (replyText.isNotEmpty || t.ended) {
-      final at = t.reply.isNotEmpty ? t.reply.first.at : null;
-      if (replyText.isNotEmpty) entries.add((at, _ReplyEntry(turn: t, text: replyText)));
-      for (final r in t.reply) {
-        if (r.kind == 'notice' && (r.notice == 'apiError' || r.notice == 'compacted')) {
-          entries.add((r.at, _NoticeEntry(row: r)));
-        }
-      }
-    }
-    String? lastTime;
-    // The line runs through the turn and the gap under it, so the turns
-    // join into one time line.
+    final t = Tokens.of(context);
+    final entry = child;
     return Stack(
       children: [
         Positioned(
@@ -65,67 +154,37 @@ class StepsTurnView extends StatelessWidget {
           top: 0,
           bottom: 0,
           width: 1,
-          child: ColoredBox(color: Tokens.of(context).color.border),
+          child: ColoredBox(color: t.color.border),
         ),
         Padding(
-          padding: const EdgeInsets.only(bottom: ChatSize.turnGap),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (at, child) in entries)
-                () {
-                  final time = at == null ? null : hhmm(at);
-                  final show = time != null && time != lastTime;
-                  if (time != null) lastTime = time;
-                  return _Lane(time: show ? time : null, child: child);
-                }(),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// The time line's columns: time, the line with a mark on it, the entry.
-class _Lane extends StatelessWidget {
-  const _Lane({required this.time, required this.child});
-  final String? time;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Tokens.of(context);
-    final entry = child is _Entry ? child as _Entry : null;
-    return Stack(
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: ChatSize.stepTime,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text(time ?? '', style: t.monoText(11, height: 1.5).copyWith(color: t.color.textMuted)),
+          padding: EdgeInsets.only(bottom: (entry == null ? 0 : 12) + (tail ? ChatSize.turnGap : 0)),
+          child: entry == null
+              ? const SizedBox(width: double.infinity)
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: ChatSize.stepTime,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(time ?? '', style: t.monoText(11, height: 1.5).copyWith(color: t.color.textMuted)),
+                      ),
+                    ),
+                    const SizedBox(width: ChatSize.stepGap),
+                    SizedBox(
+                      width: ChatSize.stepMark,
+                      height: 20,
+                      child: Center(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(color: t.page, shape: BoxShape.circle),
+                          child: Padding(padding: const EdgeInsets.all(2), child: entry.mark(context)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: ChatSize.stepGap),
+                    Expanded(child: entry),
+                  ],
                 ),
-              ),
-              const SizedBox(width: ChatSize.stepGap),
-              SizedBox(
-                width: ChatSize.stepMark,
-                height: 20,
-                child: Center(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(color: t.page, shape: BoxShape.circle),
-                    child: Padding(padding: const EdgeInsets.all(2), child: entry?.mark(context) ?? const SizedBox()),
-                  ),
-                ),
-              ),
-              const SizedBox(width: ChatSize.stepGap),
-              Expanded(child: child),
-            ],
-          ),
         ),
       ],
     );
@@ -213,19 +272,20 @@ class _ThinkingEntry extends _Entry {
 /// A tool call: its verb, what it worked on, and a result in a word; while
 /// it runs, a spinner and a timer. Tapped, its output.
 class _ToolEntry extends _Entry {
-  const _ToolEntry({required this.use, required this.turn});
+  const _ToolEntry({required this.use, required this.result, required this.ended});
   final ChatRow use;
-  final Turn turn;
+  final ChatRow? result;
 
-  bool _running(ChatScope scope) => scope.transcript.results[use.toolId] == null && !turn.ended;
+  /// Its turn ended: a call without a result no longer runs.
+  final bool ended;
+
+  bool get _running => result == null && !ended;
 
   @override
   Widget mark(BuildContext context) {
     final t = Tokens.of(context);
-    final scope = ChatScope.of(context);
-    if (_running(scope) && scope.live) return Spinner(size: 12, color: t.color.text);
-    final failed = scope.transcript.results[use.toolId]?.error ?? false;
-    return Dot(failed ? t.color.danger : t.color.textMuted, size: 5);
+    if (_running && ChatScope.of(context).live) return Spinner(size: 12, color: t.color.text);
+    return Dot(result?.error ?? false ? t.color.danger : t.color.textMuted, size: 5);
   }
 
   @override
@@ -233,12 +293,11 @@ class _ToolEntry extends _Entry {
     final t = Tokens.of(context);
     final l = L10n.of(context);
     final scope = ChatScope.of(context);
-    final result = scope.transcript.results[use.toolId];
     final kind = toolKind(use.tool);
     final mono = t.monoText(12.5, height: 1.6);
     final object = _object(scope);
     final id = 'step:${use.offset}:${use.index}';
-    final running = _running(scope);
+    final running = _running;
     final verdict = _result(context, kind, result);
     final waitedOn = awaitedDelegation(use);
     return ListenableBuilder(
@@ -366,9 +425,13 @@ class _ToolEntry extends _Entry {
 /// A subagent: its kind and model, what it was asked, how it ended; tapped,
 /// its own record (ADR-0044).
 class _SubagentEntry extends _Entry {
-  const _SubagentEntry({required this.use, required this.agent});
+  const _SubagentEntry({required this.use, required this.agent, this.steps, this.took});
   final ChatRow use;
   final SubagentInfo agent;
+
+  /// From its task's notice: how many calls it made, how long it took.
+  final int? steps;
+  final Duration? took;
 
   @override
   Widget mark(BuildContext context) {
@@ -383,14 +446,12 @@ class _SubagentEntry extends _Entry {
     final t = Tokens.of(context);
     final l = L10n.of(context);
     final scope = ChatScope.of(context);
-    final notice = scope.transcript.noticeFor(agent.id);
     final title = agent.label ?? use.summary ?? agent.id;
-    final took = subagentTook(scope.transcript, agent);
     final head = [l.chatStepSubagent, ?agent.type, ?agent.model].join(' · ');
     final foot = [
       agentStateWord(l, agent.state),
-      if (notice?.toolUses != null) l.chatStepSteps(notice!.toolUses!),
-      if (took != null) spoken(l, took),
+      if (steps != null) l.chatStepSteps(steps!),
+      if (took != null) spoken(l, took!),
     ].join(' · ');
     return Semantics(
       button: true,
@@ -462,9 +523,26 @@ class _NoteEntry extends _Entry {
 
 /// The final reply, its start; tapped, back to it in the conversation.
 class _ReplyEntry extends _Entry {
-  const _ReplyEntry({required this.turn, required this.text});
-  final Turn turn;
+  const _ReplyEntry({
+    required this.turn,
+    required this.text,
+    required this.ended,
+    this.took,
+    this.files = 0,
+    this.added,
+    this.removed,
+  });
+
+  /// The turn's id.
+  final String turn;
   final String text;
+  final bool ended;
+
+  /// Of a turn that ended: how long it took, the files it changed and their
+  /// lines.
+  final Duration? took;
+  final int files;
+  final int? added, removed;
 
   @override
   Widget mark(BuildContext context) => PhIconView(PhIcon.check, size: 13, color: Tokens.of(context).color.text);
@@ -474,27 +552,17 @@ class _ReplyEntry extends _Entry {
     final t = Tokens.of(context);
     final l = L10n.of(context);
     final scope = ChatScope.of(context);
-    final took = turn.took;
-    int? sum(int? Function(FileChange c) of) {
-      int? s;
-      for (final c in turn.changes) {
-        final n = of(c);
-        if (n != null) s = (s ?? 0) + n;
-      }
-      return s;
-    }
-
     return Semantics(
       button: true,
       hint: l.chatToggleChat,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => scope.onShowTurn?.call(turn.index),
+        onTap: () => scope.onShowTurn?.call(turn),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              turn.ended && took != null ? l.chatStepReply(clock(took)) : l.chatStepReplyShort,
+              ended && took != null ? l.chatStepReply(clock(took!)) : l.chatStepReplyShort,
               style: t.tiny.copyWith(color: t.color.textMuted, height: 1.65),
             ),
             const SizedBox(height: 2),
@@ -504,13 +572,13 @@ class _ReplyEntry extends _Entry {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
-            if (turn.ended && turn.changes.isNotEmpty) ...[
+            if (files > 0) ...[
               const SizedBox(height: 4),
               Text.rich(
                 TextSpan(
                   children: [
-                    ...plusMinus(t, sum((c) => c.added), sum((c) => c.removed)),
-                    TextSpan(text: ' · ${l.chatStepFiles(turn.changes.length)}'),
+                    ...plusMinus(t, added, removed),
+                    TextSpan(text: ' · ${l.chatStepFiles(files)}'),
                   ],
                 ),
                 style: t.tiny.copyWith(color: t.color.textMuted),

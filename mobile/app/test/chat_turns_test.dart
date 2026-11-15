@@ -142,6 +142,98 @@ void main() {
     expect(passedCount('ok'), isNull);
   });
 
+  group('given the transcript it replaces', () {
+    List<ChatRow> two() => [
+      row('user', {'text': 'one'}),
+      row('toolUse', {'toolId': 'a', 'tool': 'Read', 'summary': '/a.go'}),
+      row('toolResult', {'toolId': 'a', 'text': 'x'}),
+      row('text', {'text': 'done'}),
+      row('notice', {'notice': 'turnEnd', 'durationMs': 1000}),
+      row('user', {'text': 'two'}),
+      row('toolUse', {'toolId': 'b', 'tool': 'Bash', 'summary': 'go test'}),
+    ];
+
+    test('turns that show the same are the turns they were', () {
+      final rows = two();
+      final was = Transcript(rows);
+      final now = Transcript(rows, previous: was);
+      expect(now.turns[0], same(was.turns[0]));
+      expect(now.turns[1], same(was.turns[1]));
+    });
+
+    test('a result, a row or an end makes its turn another one, and no other', () {
+      final rows = two();
+      var was = Transcript(rows);
+      rows.add(row('toolResult', {'toolId': 'b', 'text': 'ok'}));
+      var now = Transcript(rows, previous: was);
+      expect(now.turns[0], same(was.turns[0]));
+      expect(now.turns[1], isNot(same(was.turns[1])));
+      expect(now.results['b'], isNotNull);
+
+      was = now;
+      rows.add(row('text', {'text': 'passed'}));
+      now = Transcript(rows, previous: was);
+      expect(now.turns[0], same(was.turns[0]));
+      expect(now.turns[1], isNot(same(was.turns[1])));
+
+      // No row of its own changed, but it is no longer the last: it ended.
+      was = now;
+      expect(was.turns[1].ended, isFalse);
+      rows.add(row('user', {'text': 'three'}));
+      now = Transcript(rows, previous: was);
+      expect(now.turns[0], same(was.turns[0]));
+      expect(now.turns[1], isNot(same(was.turns[1])));
+      expect(now.turns[1].ended, isTrue);
+    });
+
+    test('earlier rows leave the later turns as they were, at their new places', () {
+      final rows = two();
+      final was = Transcript(rows.skip(5));
+      final now = Transcript(rows, previous: was);
+      expect(now.turns, hasLength(2));
+      expect(now.turns[1], same(was.turns[0]));
+      expect(now.turns[1].index, 1);
+      expect(now.turnOf(rows.last), same(now.turns[1]));
+    });
+
+    test('rows that join a turn at its top make it another one', () {
+      final rows = two();
+      final was = Transcript(rows.skip(2));
+      final now = Transcript(rows, previous: was);
+      expect(now.turns[0], isNot(same(was.turns[0])));
+      expect(now.turns[0].user, isNotNull);
+      expect(now.turns[1], same(was.turns[1]));
+    });
+
+    test('the snapshot beside the rows replaces the turns that show it', () {
+      final rows = [
+        row('user', {'text': 'one'}),
+        row('text', {'text': 'done'}),
+        row('notice', {'notice': 'turnEnd'}),
+        row('user', {'text': 'two'}),
+        row('toolUse', {'toolId': 'ag', 'tool': 'Task', 'summary': 'look'}),
+      ];
+      Map<String, Object?> agents(String state) => {
+        'subagents': [
+          {'id': 's1', 'toolId': 'ag', 'state': state},
+        ],
+      };
+      final running = agents('running');
+      final was = Transcript(rows, agents: running);
+      expect(was.turns[1].subagents.single.state, 'running');
+
+      // The same snapshot: it is not read again.
+      final again = Transcript(rows, agents: running, previous: was);
+      expect(again.subagents, same(was.subagents));
+      expect(again.turns[1], same(was.turns[1]));
+
+      final now = Transcript(rows, agents: agents('done'), previous: again);
+      expect(now.turns[0], same(was.turns[0]));
+      expect(now.turns[1], isNot(same(was.turns[1])));
+      expect(now.turns[1].subagents.single.state, 'done');
+    });
+  });
+
   test('paths and times as the page writes them', () {
     expect(relPath('/home/u/atlas/web/src/a.ts', '/home/u/atlas/web'), 'src/a.ts');
     expect(relPath('/home/u/other/b.ts', '/home/u/atlas/web'), '~/other/b.ts');

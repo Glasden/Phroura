@@ -336,9 +336,19 @@ class NoticeHead extends TurnHead {
 
 /// One turn: the user's words (or a task's notice), the work between, and
 /// the final reply (DESIGN §9.20, ADR-0026).
+///
+/// A turn is replaced by a new object when anything its views show changes,
+/// and kept as it is otherwise (see [Transcript]): the lists build a turn
+/// again only when it is a different object.
 class Turn {
   Turn(this.index);
-  final int index;
+
+  /// Its place among the turns; it moves when earlier rows are loaded.
+  int index;
+
+  /// It shows something of the snapshot beside the rows (subagents,
+  /// workflows, delegated rounds) or of a task's notice in another turn.
+  bool _beside = false;
 
   /// The user's row, or null for a turn a task's notice began, or the part of
   /// a turn before the history loaded so far.
@@ -374,6 +384,10 @@ class Turn {
   /// The text rows of the final reply.
   Iterable<ChatRow> get replyText => reply.where((r) => r.kind == 'text');
 
+  /// Its first and last rows.
+  ChatRow get first => user ?? notice ?? (process.isNotEmpty ? process.first : reply.first);
+  ChatRow get last => reply.isNotEmpty ? reply.last : (process.isNotEmpty ? process.last : (notice ?? user)!);
+
   /// Every row of the turn, in order.
   Iterable<ChatRow> get rows sync* {
     if (user != null) yield user!;
@@ -389,36 +403,104 @@ class Turn {
 /// The conversation as turns, with tool calls paired to their results and
 /// the snapshot's subagents, workflows and delegated rounds placed (protocol
 /// §6.13).
+///
+/// Built again from all the rows each time they change. Given the transcript
+/// it replaces, a turn that shows the same as before is the same object as
+/// before, and so are the subagents, workflows and rounds of a snapshot that
+/// did not change: a long conversation is then drawn again only where it
+/// changed. What a turn shows comes from its own rows, the results of its
+/// calls, how it ended and, for a turn with cards, the snapshot and the
+/// tasks' notices; a view of a turn must read nothing else.
 class Transcript {
-  Transcript(Iterable<ChatRow> rows, {Map<String, Object?>? agents, Map<String, Object?>? delegations}) {
+  Transcript(
+    Iterable<ChatRow> rows, {
+    Map<String, Object?>? agents,
+    Map<String, Object?>? delegations,
+    Transcript? previous,
+  }) : _agents = agents,
+       _delegations = delegations {
     this.rows = rows.toList()
       ..sort((a, b) => a.offset != b.offset ? a.offset.compareTo(b.offset) : a.index.compareTo(b.index));
     for (final r in this.rows) {
       if (r.kind == 'toolUse' && r.toolId != null) uses[r.toolId!] = r;
       if (r.kind == 'toolResult' && r.toolId != null) results[r.toolId!] = r;
+      if (r.kind == 'notice' && r.notice == 'task') _taskRows.add(r);
     }
-    for (final s in (agents?['subagents'] is List ? agents!['subagents'] as List : const [])) {
-      final a = SubagentInfo.fromJson(s);
-      if (a != null) subagents.add(a);
+    final sameAgents = previous != null && identical(agents, previous._agents);
+    if (sameAgents) {
+      subagents = previous.subagents;
+      workflows = previous.workflows;
+    } else {
+      subagents = [
+        for (final s in (agents?['subagents'] is List ? agents!['subagents'] as List : const []))
+          ?SubagentInfo.fromJson(s),
+      ];
+      workflows = [
+        for (final w in (agents?['workflows'] is List ? agents!['workflows'] as List : const []))
+          ?WorkflowInfo.fromJson(w),
+      ];
     }
-    for (final w in (agents?['workflows'] is List ? agents!['workflows'] as List : const [])) {
-      final a = WorkflowInfo.fromJson(w);
-      if (a != null) workflows.add(a);
-    }
-    for (final r in (delegations?['rounds'] is List ? delegations!['rounds'] as List : const [])) {
-      final a = RoundInfo.fromJson(r);
-      if (a != null) rounds.add(a);
-    }
+    final sameRounds = previous != null && identical(delegations, previous._delegations);
+    rounds = sameRounds
+        ? previous.rounds
+        : [
+            for (final r in (delegations?['rounds'] is List ? delegations!['rounds'] as List : const []))
+              ?RoundInfo.fromJson(r),
+          ];
+    _beside = sameAgents && sameRounds && _same(_taskRows, previous._taskRows) ? previous._beside : Object();
     _group();
+    if (previous != null) _keep(previous);
   }
 
+  final Map<String, Object?>? _agents, _delegations;
   late final List<ChatRow> rows;
   final uses = <String, ChatRow>{};
   final results = <String, ChatRow>{};
-  final subagents = <SubagentInfo>[];
-  final workflows = <WorkflowInfo>[];
-  final rounds = <RoundInfo>[];
+  late final List<SubagentInfo> subagents;
+  late final List<WorkflowInfo> workflows;
+  late final List<RoundInfo> rounds;
   final turns = <Turn>[];
+
+  /// The tasks' notices, in order.
+  final _taskRows = <ChatRow>[];
+
+  /// Stands for the snapshot and the tasks' notices: the same object as the
+  /// previous transcript's while none of them changed.
+  late final Object _beside;
+
+  static bool _same(List<ChatRow> a, List<ChatRow> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
+  /// Puts the previous transcript's turn in the place of each turn that
+  /// shows the same.
+  void _keep(Transcript previous) {
+    if (previous.turns.isEmpty) return;
+    final had = {for (final t in previous.turns) t.id: t};
+    for (var i = 0; i < turns.length; i++) {
+      final now = turns[i], was = had[now.id];
+      if (was == null || !_shows(now, was, previous)) continue;
+      was.index = i;
+      turns[i] = was;
+    }
+  }
+
+  bool _shows(Turn now, Turn was, Transcript previous) {
+    if (!identical(now.user, was.user) || !identical(now.notice, was.notice) || now.end != was.end) return false;
+    if (!_same(now.process, was.process) || !_same(now.reply, was.reply)) return false;
+    if ((now._beside || was._beside) && !identical(_beside, previous._beside)) return false;
+    // A call and its result are one turn's rows, but nothing says so.
+    for (final r in now.process) {
+      if (r.toolId == null) continue;
+      if (r.kind == 'toolUse' && !identical(results[r.toolId], previous.results[r.toolId])) return false;
+      if (r.kind == 'toolResult' && !identical(uses[r.toolId], previous.uses[r.toolId])) return false;
+    }
+    return true;
+  }
 
   /// The turn each row is in, by identity.
   final _turnOf = <(int, int), int>{};
@@ -431,8 +513,8 @@ class Transcript {
 
   /// The task notice that brought back [ref], if the conversation has it.
   TaskNotice? noticeFor(String ref) {
-    for (final r in rows) {
-      if (r.kind == 'notice' && r.notice == 'task' && r.raw['ref'] == ref) return TaskNotice(r);
+    for (final r in _taskRows) {
+      if (r.raw['ref'] == ref) return TaskNotice(r);
     }
     return null;
   }
@@ -592,6 +674,12 @@ class Transcript {
         t.heads.add(NoticeHead(notice));
       }
     }
+    t._beside =
+        t.subagents.isNotEmpty ||
+        t.workflows.isNotEmpty ||
+        t.tasks.isNotEmpty ||
+        t.unreported.isNotEmpty ||
+        t.heads.isNotEmpty;
   }
 }
 

@@ -10,11 +10,34 @@ import '../../ui/icons.dart';
 import '../../ui/widgets.dart';
 import 'attach.dart';
 import 'cards.dart';
+import 'follow_list.dart';
 import 'format.dart';
 import 'markdown.dart';
 import 'scope.dart';
 import 'turns.dart';
 import 'viewer.dart';
+
+/// A row's words as Markdown, the same widget each time: a turn built again
+/// for a new row of its process leaves the words it had as they are, laid
+/// out.
+ChatMarkdown _markdown(ChatRow row) => _words[row] ??= ChatMarkdown(row.text!);
+final _words = Expando<ChatMarkdown>();
+
+/// A turn as the conversation's item: built again when it is another turn
+/// (see [Transcript]), or becomes or stops being the last one.
+FollowItem turnItem(Turn turn, {required bool last}) {
+  final from = turn.first, to = turn.last;
+  return FollowItem(
+    id: turn.id,
+    token: (turn, last),
+    from: (from.offset, from.index),
+    to: (to.offset, to.index),
+    build: () => Padding(
+      padding: const EdgeInsets.only(bottom: ChatSize.turnGap),
+      child: TurnView(turn: turn, last: last),
+    ),
+  );
+}
 
 /// One turn of the conversation side (DESIGN-mobile §5.2): the user's words,
 /// one line for the work between, the cards of what it dispatched, the final
@@ -35,33 +58,40 @@ class TurnView extends StatelessWidget {
     while (bodyEnd > 0 && _compacted(t.reply[bodyEnd - 1])) {
       bodyEnd--;
     }
+    String at(ChatRow r) => 'row:${r.offset}:${r.index}';
+    // Each under a name of its own: when the turn is built again with a
+    // block more or less (earlier rows joined it, a card came), the others
+    // stay the elements they were, and keep their layout.
     // Rows 44 high that look 32 give the space back to the gaps around them.
-    final blocks = <(Widget, double)>[
-      for (final h in t.heads) (_head(h), 0),
-      if (t.user != null) (UserBubble(row: t.user!), 0),
+    final blocks = <(String, Widget, double)>[
+      for (final (i, h) in t.heads.indexed) ('head:$i', _head(h), 0),
+      if (t.user != null) ('user', UserBubble(row: t.user!), 0),
       for (final r in t.process)
-        if (r.kind == 'notice' && r.notice == 'compacted') (CompactedLine(row: r), 0),
-      if (_showProcess(t)) (ProcessLine(turn: t, last: last), ProcessLine.inset),
+        if (r.kind == 'notice' && r.notice == 'compacted') (at(r), CompactedLine(row: r), 0),
+      if (_showProcess(t)) ('process', ProcessLine(turn: t, last: last), ProcessLine.inset),
       for (final s in t.subagents) ...[
-        (SubagentRow(agent: s), 0.0),
-        for (final c in tr.childrenOf(s.id)) (SubagentRow(agent: c, indent: 1), 0.0),
+        ('agent:${s.id}', SubagentRow(agent: s), 0.0),
+        for (final c in tr.childrenOf(s.id)) ('agent:${c.id}', SubagentRow(agent: c, indent: 1), 0.0),
       ],
-      for (final w in t.workflows) (WorkflowCard(workflow: w), 0),
-      for (final d in t.tasks) (DelegationTaskCard(round: d), 0),
-      for (final d in t.unreported) (DelegationResultCard(round: d), 0),
+      for (final w in t.workflows) ('workflow:${w.run}', WorkflowCard(workflow: w), 0),
+      for (final d in t.tasks) ('task:${d.id}', DelegationTaskCard(round: d), 0),
+      for (final d in t.unreported) ('result:${d.id}', DelegationResultCard(round: d), 0),
       for (final r in t.interim)
-        if ((r.text ?? '').trim().isNotEmpty) (ChatMarkdown(r.text!), 0),
+        if ((r.text ?? '').trim().isNotEmpty) (at(r), _markdown(r), 0),
       for (final r in t.reply.take(bodyEnd))
-        if (_replyRow(context, t, r) case final w?) (w, 0),
-      if (t.ended && t.changes.isNotEmpty) (ChangesCard(turn: t), 0),
-      if (scope.showImages && t.images.isNotEmpty) (ShotStrip(images: t.images), 0),
-      if (t.ended && reply.isNotEmpty) (CopyRow(text: reply), CopyRow.inset),
-      for (final r in t.reply.skip(bodyEnd)) (CompactedLine(row: r), 0),
+        if (_replyRow(context, t, r) case final w?) (at(r), w, 0),
+      if (t.ended && t.changes.isNotEmpty) ('changes', ChangesCard(turn: t), 0),
+      if (scope.showImages && t.images.isNotEmpty) ('shots', ShotStrip(images: t.images), 0),
+      if (t.ended && reply.isNotEmpty) ('copy', CopyRow(text: reply), CopyRow.inset),
+      for (final r in t.reply.skip(bodyEnd)) (at(r), CompactedLine(row: r), 0),
     ];
     final children = <Widget>[];
+    final names = <String>{};
     for (var i = 0; i < blocks.length; i++) {
-      if (i > 0) children.add(SizedBox(height: ChatSize.gap - blocks[i - 1].$2 - blocks[i].$2));
-      children.add(blocks[i].$1);
+      final (name, block, _) = blocks[i];
+      if (i > 0) children.add(SizedBox(height: ChatSize.gap - blocks[i - 1].$3 - blocks[i].$3));
+      // A name twice (two agents under one id) has no key the second time.
+      children.add(names.add(name) ? KeyedSubtree(key: ValueKey(name), child: block) : block);
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
   }
@@ -82,7 +112,7 @@ class TurnView extends StatelessWidget {
   static Widget? _replyRow(BuildContext context, Turn t, ChatRow r) {
     if (r.kind == 'text') {
       final text = r.text ?? '';
-      return text.trim().isEmpty ? null : ChatMarkdown(text);
+      return text.trim().isEmpty ? null : _markdown(r);
     }
     if (r.kind != 'notice') return null;
     return switch (r.notice) {
@@ -236,7 +266,7 @@ class ProcessLine extends StatelessWidget {
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => scope.onShowSteps?.call(turn.index),
+        onTap: () => scope.onShowSteps?.call(turn.id),
         child: SizedBox(
           height: Floating.target,
           child: Row(

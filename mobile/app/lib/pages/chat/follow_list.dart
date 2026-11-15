@@ -4,11 +4,35 @@ import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'format.dart';
-import 'turns.dart';
 
-/// Where a list of turns is: following its newest end, or left by the user
-/// further up (DESIGN-mobile §5.2 "回到最新"). The page shows the button
-/// while [following] is false.
+/// Where a row is in the transcript: its offset, and its index there.
+typedef RowAt = (int, int);
+
+int _order(RowAt a, RowAt b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2);
+
+/// One thing in a [FollowList]: a turn of the conversation, a step of the
+/// steps side.
+class FollowItem {
+  const FollowItem({required this.id, required this.token, required this.from, required this.to, required this.build});
+
+  /// Its name while it is the same thing: its key, and what
+  /// [FollowController.show] asks for.
+  final String id;
+
+  /// What it is built from. The list keeps what [build] gave until this is
+  /// another value (by ==): anything else reaches the item through inherited
+  /// widgets, which rebuild it on their own.
+  final Object? token;
+
+  /// Its first and its last row. Items come in the order of their rows.
+  final RowAt from, to;
+
+  final Widget Function() build;
+}
+
+/// Where a list is: following its newest end, or left by the user further
+/// up (DESIGN-mobile §5.2 "回到最新"). The page shows the button while
+/// [following] is false.
 class FollowController extends ChangeNotifier {
   final scroll = ScrollController();
   bool _following = true;
@@ -27,8 +51,8 @@ class FollowController extends ChangeNotifier {
     _list?._toLatest();
   }
 
-  /// Scrolls so that the turn [id] starts under the top bar.
-  void showTurn(String id) => _list?._showTurn(id);
+  /// Scrolls so that the item [id] starts under the top bar.
+  void show(String id) => _list?._show(id);
 
   @override
   void dispose() {
@@ -37,48 +61,49 @@ class FollowController extends ChangeNotifier {
   }
 }
 
-/// Turns, newest at the bottom, built as they scroll into view.
+/// Items, newest at the bottom, built as they scroll into view.
 ///
-/// The list is centered on the turns there were when the page opened:
-/// earlier ones that arrive later (chat.history) grow upward and newer ones
-/// grow downward, so neither moves what the user is reading. Content
-/// shorter than the screen starts at the top (DESIGN §9.20).
+/// The list is centered on one item: what comes before it grows upward from
+/// it and what comes after grows downward, and only what is near the screen
+/// is laid out, however long the conversation. It opens centered on the
+/// newest item, so nothing above the screen is laid out to get there. Where
+/// the user stops reading further up, the first item on the screen becomes
+/// the center: earlier lines that arrive (chat.history) or change size above
+/// it do not move what is being read, and what unfolds on the screen pushes
+/// down what is under it. While following, the newest line stays where it
+/// is whatever grows. Content shorter than the screen starts at the top
+/// (DESIGN §9.20).
 class FollowList extends StatefulWidget {
   const FollowList({
     super.key,
     required this.controller,
-    required this.turns,
-    required this.split,
-    required this.itemBuilder,
+    required this.items,
     required this.top,
     required this.bottom,
+    this.epoch,
     this.side = ChatSize.side,
-    this.gap = ChatSize.turnGap,
     this.header,
     this.onNearTop,
   });
 
   final FollowController controller;
-  final List<Turn> turns;
 
-  /// turns[0, split) came after the page opened, from before its first row.
-  final int split;
+  /// In the order of their rows. The same list while nothing in it changed:
+  /// the list looks through it only when it is another one.
+  final List<FollowItem> items;
 
-  /// Builds a turn from the turn and whether it is the last alone: the list
-  /// keeps what it built until either changes.
-  final Widget Function(BuildContext context, Turn turn, bool last) itemBuilder;
+  /// What the rows belong to: when it is another object, the list centers
+  /// itself anew.
+  final Object? epoch;
 
   /// Clear space above the first line and below the last.
   final double top, bottom;
   final double side;
 
-  /// Between turns.
-  final double gap;
-
-  /// Above the oldest turn: "loading earlier messages".
+  /// Above the oldest item: "loading earlier messages".
   final Widget? header;
 
-  /// The user came near the oldest turn.
+  /// The user came near the oldest item.
   final VoidCallback? onNearTop;
 
   @override
@@ -86,16 +111,30 @@ class FollowList extends StatefulWidget {
 }
 
 class _FollowListState extends State<FollowList> {
-  static const _center = ValueKey('center');
+  final _center = GlobalKey();
   final _end = GlobalKey();
   final _keys = <String, GlobalKey>{};
 
-  /// Each turn's item as last built. A list rebuilt for its padding alone
-  /// (every frame while the keyboard moves) hands back the same widgets, so
-  /// the turns are not built again. An item depends on its turn and whether
-  /// it is the last; anything else reaches it through inherited widgets,
-  /// which rebuild it on their own.
-  final _items = <String, ({Turn turn, bool last, Widget item})>{};
+  /// Each item as last built. A list rebuilt for its padding alone (every
+  /// frame while the keyboard moves), or for one item that changed, hands
+  /// back the same widgets for the others, so they are not built again.
+  final _built = <String, ({Object? token, Widget widget})>{};
+
+  /// The item the list is centered on: its id, a row of it (its id changes
+  /// when earlier rows join it), and how many items come before it in [_of].
+  String? _anchorId;
+  RowAt? _anchor;
+  int _before = 0;
+  List<FollowItem>? _of;
+
+  /// How many times the center moved to another item. The lists on both
+  /// sides of it are new ones then: what they had built is at other places
+  /// in them, and they build from the center out again, taking what is on
+  /// the screen as it is.
+  int _centered = 0;
+
+  /// An item is being scrolled to (_show): the center stays until it is.
+  bool _showing = false;
 
   /// How close to the newest line still counts as there.
   static const _near = 24.0;
@@ -119,7 +158,11 @@ class _FollowListState extends State<FollowList> {
       if (old.controller._list == this) old.controller._list = null;
       widget.controller._list = this;
     }
-    if (old.gap != widget.gap) _items.clear();
+    if (!identical(old.epoch, widget.epoch)) {
+      _anchor = _anchorId = null;
+      _of = null;
+      _centered++;
+    }
     if (widget.controller.following) _settle();
   }
 
@@ -164,10 +207,16 @@ class _FollowListState extends State<FollowList> {
     });
   }
 
-  void _showTurn(String id) {
+  void _show(String id) {
     widget.controller.following = false;
+    _showing = true;
+    void done() {
+      _showing = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _recenter());
+    }
+
     void attempt(int n) {
-      if (!mounted || !_scroll.hasClients) return;
+      if (!mounted || !_scroll.hasClients) return done();
       final pos = _scroll.position;
       final ro = _keys[id]?.currentContext?.findRenderObject();
       if (ro != null && ro.attached) {
@@ -175,18 +224,18 @@ class _FollowListState extends State<FollowList> {
         final target = reveal.clamp(pos.minScrollExtent, pos.maxScrollExtent);
         if ((pos.pixels - target).abs() > .5) {
           _scroll.jumpTo(target);
-          if (n < 6) WidgetsBinding.instance.addPostFrameCallback((_) => attempt(n + 1));
+          if (n < 6) return WidgetsBinding.instance.addPostFrameCallback((_) => attempt(n + 1));
         }
-        return;
+        return done();
       }
-      if (n >= 6) return;
+      if (n >= 6) return done();
       // Not built yet: jump near where it should be, then look again.
-      final i = widget.turns.indexWhere((t) => t.id == id);
-      if (i < 0) return;
-      final split = widget.split, count = widget.turns.length;
-      final guess = i < split
-          ? pos.minScrollExtent * (1 - i / math.max(1, split))
-          : pos.maxScrollExtent * ((i - split) / math.max(1, count - split));
+      final i = widget.items.indexWhere((t) => t.id == id);
+      if (i < 0) return done();
+      final before = _before, count = widget.items.length;
+      final guess = i < before
+          ? pos.minScrollExtent * (1 - i / math.max(1, before))
+          : pos.maxScrollExtent * ((i - before) / math.max(1, count - before));
       _scroll.jumpTo(guess.clamp(pos.minScrollExtent, pos.maxScrollExtent));
       WidgetsBinding.instance.addPostFrameCallback((_) => attempt(n + 1));
     }
@@ -201,35 +250,110 @@ class _FollowListState extends State<FollowList> {
       widget.controller.following = _scroll.position.pixels >= _latest() - _near;
     }
     if (n.metrics.pixels <= n.metrics.minScrollExtent + _nearTop) widget.onNearTop?.call();
+    // Once this frame is laid out where the scroll ended.
+    if (n is ScrollEndNotification) WidgetsBinding.instance.addPostFrameCallback((_) => _recenter());
     return false;
   }
 
-  Widget _item(BuildContext context, Turn turn) {
-    final last = identical(turn, widget.turns.last);
-    final had = _items[turn.id];
-    if (had != null && identical(had.turn, turn) && had.last == last) return had.item;
-    final item = KeyedSubtree(
-      key: _keys.putIfAbsent(turn.id, GlobalKey.new),
-      child: Padding(
-        padding: EdgeInsets.only(bottom: widget.gap),
-        child: widget.itemBuilder(context, turn, last),
-      ),
-    );
-    _items[turn.id] = (turn: turn, last: last, item: item);
-    return item;
+  /// Centers the list on the first item on the screen, where the user
+  /// stopped reading. Nothing moves: the scroll offset, counted from the
+  /// center, changes by as much as the center did.
+  void _recenter() {
+    final items = _of;
+    if (!mounted || items == null || !_scroll.hasClients || _showing || widget.controller.following) return;
+    final pos = _scroll.position;
+    if (pos.isScrollingNotifier.value) return;
+    for (var i = 0; i < items.length; i++) {
+      final ro = _keys[items[i].id]?.currentContext?.findRenderObject();
+      if (ro is! RenderBox || !ro.attached || !ro.hasSize) continue;
+      final at = RenderAbstractViewport.of(ro).getOffsetToReveal(ro, 0).offset;
+      // Above the screen, or under the top bar.
+      if (at + ro.size.height - pos.pixels <= widget.top) continue;
+      if (i == _before) return;
+      setState(() {
+        _anchorId = items[i].id;
+        _anchor = items[i].from;
+        _before = i;
+        _centered++;
+      });
+      pos.correctBy(-at);
+      // As it is laid out now: should earlier rows join it before the next
+      // frame, the center tells by this how much it grew.
+      final center = _center.currentContext?.findRenderObject();
+      if (center is _RenderAnchorItem) center.holds(items[i].from, items[i].to, ro.size.height);
+      return;
+    }
   }
+
+  /// The first of [items] that ends at [row] or after it: the one it is in.
+  static int _holding(List<FollowItem> items, RowAt row) {
+    var lo = 0, hi = items.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (_order(items[mid].to, row) < 0) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  }
+
+  /// Looks through another list of items: where the center is in it, and
+  /// what is no longer there.
+  void _read(List<FollowItem> items) {
+    final was = _of;
+    _of = items;
+    if (_anchor == null && items.isNotEmpty) {
+      _anchor = items.last.from;
+      _anchorId = items.last.id;
+    }
+    final at = {for (var i = 0; i < items.length; i++) items[i].id: i};
+    // The oldest item under another id: earlier rows joined it. It stays
+    // the element it was, with what did not change in it laid out.
+    final first = was?.firstOrNull;
+    if (first != null && !at.containsKey(first.id)) {
+      final i = _holding(items, first.to);
+      if (i < items.length && items[i].to == first.to && !_keys.containsKey(items[i].id)) {
+        if (_keys.remove(first.id) case final key?) _keys[items[i].id] = key;
+      }
+    }
+    var before = at[_anchorId];
+    if (before == null) {
+      // The center under another id: it is the item its row is in now.
+      final anchor = _anchor;
+      before = anchor == null ? 0 : _holding(items, anchor);
+      if (before < items.length) _anchorId = items[before].id;
+    }
+    _before = before;
+    _keys.removeWhere((id, _) => !at.containsKey(id));
+    _built.removeWhere((id, _) => !at.containsKey(id));
+  }
+
+  Widget _item(FollowItem item) {
+    final had = _built[item.id];
+    if (had != null && had.token == item.token) return had.widget;
+    final widget = KeyedSubtree(key: _keys.putIfAbsent(item.id, GlobalKey.new), child: item.build());
+    _built[item.id] = (token: item.token, widget: widget);
+    return widget;
+  }
+
+  SliverChildDelegate _delegate(int count, FollowItem Function(int i) at) => SliverChildBuilderDelegate(
+    (context, i) => _item(at(i)),
+    childCount: count,
+    addAutomaticKeepAlives: false,
+    addSemanticIndexes: false,
+  );
 
   @override
   Widget build(BuildContext context) {
-    final ids = {for (final t in widget.turns) t.id};
-    _keys.removeWhere((id, _) => !ids.contains(id));
-    _items.removeWhere((id, _) => !ids.contains(id));
-    final split = widget.split.clamp(0, widget.turns.length);
-    final older = widget.turns.sublist(0, split).reversed.toList();
-    // The turn the page opened on sits at the center on its own: earlier
-    // rows that join it grow it upward (_AnchorItem).
-    final anchor = split < widget.turns.length ? widget.turns[split] : null;
-    final newer = widget.turns.sublist(math.min(split + 1, widget.turns.length));
+    final items = widget.items;
+    if (!identical(items, _of)) _read(items);
+    final before = _before;
+    // The item the list is centered on sits there on its own: earlier rows
+    // that join it grow it upward (_AnchorItem).
+    final center = before < items.length ? items[before] : null;
+    final after = math.max(0, items.length - before - 1);
     final side = EdgeInsets.symmetric(horizontal: widget.side);
     return NotificationListener<ScrollNotification>(
       onNotification: _onScroll,
@@ -242,19 +366,27 @@ class _FollowListState extends State<FollowList> {
           if (widget.header != null) SliverToBoxAdapter(child: widget.header),
           SliverPadding(
             padding: side,
-            sliver: SliverList.builder(itemCount: older.length, itemBuilder: (c, i) => _item(c, older[i])),
+            sliver: SliverList(
+              key: ValueKey(('before', _centered)),
+              delegate: _delegate(before, (i) => items[before - 1 - i]),
+            ),
           ),
           _AnchorItem(
             key: _center,
-            top: anchor == null ? null : (anchor.rows.first.offset, anchor.rows.first.index),
-            child: anchor == null ? null : Padding(padding: side, child: _item(context, anchor)),
+            from: center?.from,
+            to: center?.to,
+            child: center == null ? null : Padding(padding: side, child: _item(center)),
           ),
           SliverPadding(
             padding: side,
-            sliver: SliverList.builder(itemCount: newer.length, itemBuilder: (c, i) => _item(c, newer[i])),
+            sliver: SliverList(
+              key: ValueKey(('after', _centered)),
+              delegate: _delegate(after, (i) => items[before + 1 + i]),
+            ),
           ),
-          SliverToBoxAdapter(
+          _EndSpace(
             key: _end,
+            onMoved: _settle,
             child: SizedBox(height: widget.bottom),
           ),
         ],
@@ -263,32 +395,70 @@ class _FollowListState extends State<FollowList> {
   }
 }
 
-/// The center of the list: the turn the page opened on. When earlier rows
-/// join it at its top, it asks the viewport to move by what it grew, so the
-/// lines the user reads stay where they are.
+/// The clear space under the newest line. It tells when it moved, counted
+/// from the center: something above it grew or shrank, by itself (a card
+/// unfolding, a picture arriving) or with new rows.
+class _EndSpace extends SingleChildRenderObjectWidget {
+  const _EndSpace({super.key, required this.onMoved, super.child});
+  final VoidCallback onMoved;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderEndSpace(onMoved);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderEndSpace renderObject) => renderObject.onMoved = onMoved;
+}
+
+class _RenderEndSpace extends RenderSliverToBoxAdapter {
+  _RenderEndSpace(this.onMoved);
+  VoidCallback onMoved;
+  double? _at;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final at = constraints.precedingScrollExtent + geometry!.scrollExtent;
+    if (_at != null && (at - _at!).abs() > .01) onMoved();
+    _at = at;
+  }
+}
+
+/// The center of the list. When earlier rows join it at its top, it asks the
+/// viewport to move by what it grew, so the lines the user reads stay where
+/// they are.
 class _AnchorItem extends SingleChildRenderObjectWidget {
-  const _AnchorItem({super.key, required this.top, super.child});
+  const _AnchorItem({super.key, required this.from, required this.to, super.child});
 
-  /// Its first row: when this changes, a change in height came from above.
-  final Object? top;
-
-  @override
-  RenderObject createRenderObject(BuildContext context) => _RenderAnchorItem(top);
+  /// Its first and last row: with the same last row and another first one,
+  /// a change in height came from above.
+  final RowAt? from, to;
 
   @override
-  void updateRenderObject(BuildContext context, _RenderAnchorItem renderObject) => renderObject.top = top;
+  RenderObject createRenderObject(BuildContext context) => _RenderAnchorItem(from, to);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderAnchorItem renderObject) => renderObject.rows(from, to);
 }
 
 class _RenderAnchorItem extends RenderSliverToBoxAdapter {
-  _RenderAnchorItem(this._top);
-  Object? _top;
+  _RenderAnchorItem(this._from, this._to);
+  RowAt? _from, _to;
   bool _grewAbove = false;
   double? _extent;
 
-  set top(Object? v) {
-    if (v == _top) return;
-    if (_top != null && v != null) _grewAbove = true;
-    _top = v;
+  /// The item it is about to hold, and how high that one is where it is now.
+  void holds(RowAt from, RowAt to, double extent) {
+    _from = from;
+    _to = to;
+    _extent = extent;
+    _grewAbove = false;
+  }
+
+  void rows(RowAt? from, RowAt? to) {
+    if (from == _from && to == _to) return;
+    if (_from != null && from != null && from != _from && to == _to) _grewAbove = true;
+    _from = from;
+    _to = to;
     markNeedsLayout();
   }
 

@@ -690,7 +690,7 @@ class DelegationTaskCard extends StatelessWidget {
     final scope = ChatScope.of(context);
     final r = round;
     final mark = AgentMark(_kind(r.kind), size: 15, color: t.color.textSecondary);
-    final child = r.session == null ? null : scope.sessionNamed?.call(r.session!);
+    final child = r.session != null && scope.sessions.contains(r.session) ? r.session : null;
     return FoldingCard(
       id: 'task:${r.id}',
       label: r.name,
@@ -880,7 +880,7 @@ class DelegationResultCard extends StatelessWidget {
     final added = sum((f) => f.added), deleted = sum((f) => f.deleted);
     final passed = r.checkResults.where((c) => c.passed).length;
     final took = r.seconds == null ? null : spoken(l, Duration(seconds: r.seconds!));
-    final child = r.session == null ? null : scope.sessionNamed?.call(r.session!);
+    final child = r.session != null && scope.sessions.contains(r.session) ? r.session : null;
     final changedCount = r.files.length + r.more;
     final line = TextSpan(
       children: [

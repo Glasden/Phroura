@@ -47,7 +47,7 @@ class ChatView extends StatefulWidget {
     this.preselect,
     this.others = const [],
     this.onOpenSession,
-    this.sessionNamed,
+    this.sessionNames = const {},
   });
 
   final ChatHandle handle;
@@ -55,7 +55,9 @@ class ChatView extends StatefulWidget {
   /// Under the switch: the title and the project.
   final String subtitle;
 
-  /// The session, for a session's chat; null for a record.
+  /// The session, for a session's chat; null for a record. Who it is and
+  /// what state it is in: what changes while it works (its step, its times)
+  /// may be older here, and is read from the store by what shows it.
   final SessionView? session;
   final AgentKind? agent;
 
@@ -69,7 +71,9 @@ class ChatView extends StatefulWidget {
   /// Other sessions that wait for the user.
   final List<SessionView> others;
   final ValueChanged<String>? onOpenSession;
-  final SessionView? Function(String name)? sessionNamed;
+
+  /// The tmux names of the sessions there are.
+  final Set<String> sessionNames;
 
   @override
   State<ChatView> createState() => _ChatViewState();
@@ -80,6 +84,7 @@ enum _Picker { none, slider, sheet }
 
 class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, WidgetsBindingObserver {
   late Transcript _tr;
+  Transcript? _was;
   final _folds = Folds();
   final _chat = FollowController(), _steps = FollowController();
   final _drive = ValueNotifier(0);
@@ -151,9 +156,17 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   final _images = <ImageRef, Future<Uint8List?>>{};
   int _side = 0;
 
-  /// The first row there was when the page opened: earlier ones grow upward.
-  (int, int)? _anchor;
+  /// The turns as the conversation's items, and their steps as the other
+  /// side's, made when that side shows.
+  List<FollowItem> _chatItems = const [];
+  List<FollowItem>? _stepItems;
+
+  /// Each side as last built while it showed: hidden, it stays that.
+  final _sides = <int, Widget>{};
+
+  /// Once a second while the agent moves: the timers' tick.
   Timer? _tick;
+  final _ticks = _Ticks();
   double _composer = ChatSize.input;
   double _panel = 0;
 
@@ -327,7 +340,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       old.handle.attachments.removeListener(_syncOpen);
       widget.handle.addListener(_changed);
       widget.handle.attachments.addListener(_syncOpen);
-      _anchor = null;
+      _was = null;
+      _sides.clear();
       _images.clear();
       _switch.dispose();
       _switch = _newSwitch();
@@ -360,6 +374,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     _goneTimer?.cancel();
     _noticeTimer?.cancel();
     _tick?.cancel();
+    _ticks.dispose();
     _folds.dispose();
     _chat.dispose();
     _steps.dispose();
@@ -438,31 +453,30 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     });
   }
 
+  /// Reads the rows as turns; those that show the same stay the objects
+  /// they were, so the lists build only what changed.
   void _read() {
     final s = widget.handle.state;
-    _tr = Transcript(s.rows, agents: s.agents, delegations: s.delegations);
-    final first = _tr.rows.firstOrNull;
-    if (first != null && _anchor == null) _anchor = (first.offset, first.index);
-  }
-
-  int _split() {
-    final a = _anchor;
-    if (a == null) return 0;
-    var i = 0;
-    while (i < _tr.turns.length) {
-      final last = _tr.turns[i].rows.last;
-      if (last.offset > a.$1 || last.offset == a.$1 && last.index >= a.$2) break;
-      i++;
+    final was = _was;
+    _tr = Transcript(s.rows, agents: s.agents, delegations: s.delegations, previous: was);
+    _was = _tr;
+    final turns = _tr.turns;
+    final had = was?.turns ?? const <Turn>[];
+    var same = was != null && had.length == turns.length;
+    for (var i = 0; same && i < turns.length; i++) {
+      same = identical(turns[i], had[i]);
     }
-    return i;
+    // The same lists while every turn is the one it was: the sides look
+    // through their items only when the list is another one.
+    if (same) return;
+    _chatItems = [for (var i = 0; i < turns.length; i++) turnItem(turns[i], last: i == turns.length - 1)];
+    _stepItems = null;
   }
 
   /// Timers tick once a second while the agent moves.
   void _ticking(bool on) {
     if (on && _tick == null) {
-      _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (mounted) setState(() {});
-      });
+      _tick = Timer.periodic(const Duration(seconds: 1), (_) => _ticks.tick());
     } else if (!on) {
       _tick?.cancel();
       _tick = null;
@@ -475,18 +489,17 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     _drive.value = side;
   }
 
-  void _showSteps(int index) {
-    if (index >= _tr.turns.length) return;
-    final id = _tr.turns[index].id;
+  void _showSteps(String turn) {
+    final t = _tr.turns.where((t) => t.id == turn).firstOrNull;
+    if (t == null) return;
+    final id = stepItems(_tr, t).first.id;
     _show(1);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _steps.showTurn(id));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _steps.show(id));
   }
 
-  void _showTurn(int index) {
-    if (index >= _tr.turns.length) return;
-    final id = _tr.turns[index].id;
+  void _showTurn(String turn) {
     _show(0);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _chat.showTurn(id));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _chat.show(turn));
   }
 
   /// A subagent's record, read-only, pushed over this page (ADR-0044).
@@ -715,19 +728,62 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     }
   }
 
-  /// The agent's words for what it does, or that it waits on a delegation.
-  (String, String?)? _activity(L10n l) {
+  /// That the agent waits on a delegation, said in place of its step.
+  (String, String?)? _awaiting(L10n l) {
     final turn = _tr.turns.lastOrNull;
-    if (turn != null && !turn.ended) {
-      final use = turn.process.lastWhere((r) => r.kind == 'toolUse', orElse: () => const ChatRow());
-      if (use.kind == 'toolUse' && _tr.results[use.toolId] == null) {
-        final name = awaitedDelegation(use);
-        if (name != null) return (l.chatAwaitingDelegation, name.isEmpty ? null : name);
-      }
+    if (turn == null || turn.ended) return null;
+    final use = turn.process.lastWhere((r) => r.kind == 'toolUse', orElse: () => const ChatRow());
+    if (use.kind != 'toolUse' || _tr.results[use.toolId] != null) return null;
+    final name = awaitedDelegation(use);
+    return name == null ? null : (l.chatAwaitingDelegation, name.isEmpty ? null : name);
+  }
+
+  /// One side of the switch: 0 the conversation, 1 its steps. The one that
+  /// shows is built from what there is now. The other stays as it was when
+  /// it last showed and costs nothing until it shows again; the steps are
+  /// not built at all before they are first asked for.
+  Widget _sideView(
+    int side, {
+    required double top,
+    required double bottom,
+    required Widget? header,
+    required bool live,
+    required bool waiting,
+  }) {
+    final key = ValueKey('side $side');
+    final shown = _side == side;
+    var child = _sides[side];
+    if (!shown && child == null) return SizedBox.shrink(key: key);
+    if (shown) {
+      final handle = widget.handle;
+      child = _sides[side] = ChatScope(
+        handle: handle,
+        transcript: _tr,
+        folds: _folds,
+        image: _image,
+        cwd: widget.session?.path,
+        live: live,
+        waiting: waiting,
+        fullCards: _settings!.fullCards,
+        showImages: _settings!.showImages,
+        onShowSteps: _showSteps,
+        onShowTurn: _showTurn,
+        onOpenAgent: _openAgent,
+        onOpenSession: widget.onOpenSession,
+        sessions: widget.sessionNames,
+        child: FollowList(
+          controller: side == 0 ? _chat : _steps,
+          items: side == 0 ? _chatItems : _stepItems ??= [for (final t in _tr.turns) ...stepItems(_tr, t)],
+          epoch: handle,
+          top: top,
+          bottom: bottom,
+          side: side == 0 ? ChatSize.side : ChatSize.stepsSide,
+          header: header,
+          onNearTop: _nearTop,
+        ),
+      );
     }
-    final step = widget.session?.step;
-    if (step != null) return (step.verb, step.object);
-    return (l.chatProcessWorking, null);
+    return _Side(key: key, shown: shown, ticks: _ticks, now: _store!.now, child: child!);
   }
 
   @override
@@ -740,11 +796,6 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final reduce = MediaQuery.disableAnimationsOf(context);
     _open.duration = _sliderShown.duration = reduce ? Duration.zero : ChatSize.inputMotion;
     _sheetShown.duration = reduce ? Duration.zero : ModelSize.sheetMotion;
-    // Whole seconds: the timers show no finer, and while the keyboard moves
-    // the page rebuilds every frame; a new instant each time would tell
-    // every turn under ChatScope that the time changed.
-    final at = store.now();
-    final now = at.subtract(Duration(milliseconds: at.millisecond, microseconds: at.microsecond));
     final session = widget.session;
     final handle = widget.handle;
 
@@ -764,7 +815,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     // The bar's height is viewPadding's, which the keyboard does not eat.
     final bar = math.max(MediaQuery.viewPaddingOf(context).bottom, pad.bottom);
     final base = math.max(keyboard + ChatSize.panelInset, bar + ChatSize.inputBottom);
-    final activity = composing && running && _side == 0 ? _activity(l) : null;
+    final activity = composing && running && _side == 0;
     final laterChip = _panelState == _Panel.later && session != null;
     final goneChip = _panelState == _Panel.gone;
     final others = widget.record ? const <SessionView>[] : widget.others;
@@ -775,8 +826,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     // The open menu stands over the row above the input: the row steps aside
     // but keeps its room, so the conversation stays where it was.
     final capsuleRow =
-        composing &&
-        (activity != null || laterChip || goneChip || notice != null || switchWords != null || others.isNotEmpty);
+        composing && (activity || laterChip || goneChip || notice != null || switchWords != null || others.isNotEmpty);
     final capsules = capsuleRow && !menuOpen && !picking;
     final aboveComposer = base + _composer + ChatSize.capsuleGap;
     // The panel stands over the gesture bar, or the keyboard while another
@@ -795,7 +845,6 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final contentBottom = floor + ChatSize.restBelow;
 
     final follow = _side == 0 ? _chat : _steps;
-    final split = _split();
     final agentName = _agentName(l, widget.agent ?? session?.agent);
     final agentModel = _now;
     final levels = _claude
@@ -854,30 +903,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
         index: _side,
         sizing: StackFit.expand,
         children: [
-          FollowList(
-            key: const ValueKey('chat'),
-            controller: _chat,
-            turns: _tr.turns,
-            split: split,
-            top: contentTop,
-            bottom: contentBottom,
-            header: loading,
-            onNearTop: _nearTop,
-            itemBuilder: (context, turn, last) => TurnView(turn: turn, last: last),
-          ),
-          FollowList(
-            key: const ValueKey('steps'),
-            controller: _steps,
-            turns: _tr.turns,
-            split: split,
-            top: contentTop,
-            bottom: contentBottom,
-            side: ChatSize.stepsSide,
-            gap: 0,
-            header: loading,
-            onNearTop: _nearTop,
-            itemBuilder: (context, turn, last) => StepsTurnView(turn: turn, last: last),
-          ),
+          for (final side in const [0, 1])
+            _sideView(side, top: contentTop, bottom: contentBottom, header: loading, live: live, waiting: waiting),
         ],
       );
     }
@@ -938,313 +965,291 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final fadeHeight = pad.top + ChatSize.fade;
     final solid = (pad.top + ChatSize.fade * .42) / fadeHeight;
 
-    return ChatClock(
-      now: now,
-      child: PopScope(
-        canPop: !menuOpen && !picking,
-        onPopInvokedWithResult: (didPop, _) {
-          if (didPop) return;
-          switch (_picker) {
-            case _Picker.slider:
-              _closeSlider();
-            case _Picker.sheet:
-              _closeSheet();
-            case _Picker.none:
-              _closeMenu();
-          }
-        },
-        child: ChatScope(
-          handle: handle,
-          transcript: _tr,
-          folds: _folds,
-          image: _image,
-          session: session,
-          cwd: session?.path,
-          live: live,
-          waiting: waiting,
-          fullCards: _settings!.fullCards,
-          showImages: _settings!.showImages,
-          onShowSteps: _showSteps,
-          onShowTurn: _showTurn,
-          onOpenAgent: _openAgent,
-          onOpenSession: widget.onOpenSession,
-          sessionNamed: widget.sessionNamed,
-          child: GlassPage(
-            child: BackdropGroup(
-              child: Stack(
-                children: [
-                  Positioned.fill(child: content),
-                  Positioned(
-                    top: 0,
+    return PopScope(
+      canPop: !menuOpen && !picking,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        switch (_picker) {
+          case _Picker.slider:
+            _closeSlider();
+          case _Picker.sheet:
+            _closeSheet();
+          case _Picker.none:
+            _closeMenu();
+        }
+      },
+      child: GlassPage(
+        child: BackdropGroup(
+          child: Stack(
+            children: [
+              Positioned.fill(child: content),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: fadeHeight,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          t.page.withValues(alpha: .97),
+                          t.page.withValues(alpha: .97),
+                          t.page.withValues(alpha: 0),
+                        ],
+                        stops: [0, solid, 1],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: pad.top + ChatSize.subtitleTop,
+                left: ChatSize.subtitleSide,
+                right: ChatSize.subtitleSide,
+                child: Text(
+                  widget.subtitle,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.caption.copyWith(color: t.color.textSecondary),
+                ),
+              ),
+              Positioned(top: pad.top + Floating.top, left: Floating.gap, child: const GlassBackButton()),
+              if (!gone && !noAgent)
+                Positioned(
+                  top: pad.top + Floating.top,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: SizedBox(
+                      width: ChatSize.toggleWidth,
+                      child: GlassTabs(
+                        count: 2,
+                        height: Floating.control,
+                        drive: _drive,
+                        initial: _side,
+                        onChanged: _show,
+                        semanticLabels: [l.chatToggleChat, l.chatToggleSteps],
+                        itemBuilder: (context, i, on) => Center(
+                          child: Text(
+                            i == 0 ? l.chatToggleChat : l.chatToggleSteps,
+                            style: t.body.copyWith(
+                              fontSize: 14.5,
+                              fontWeight: on ? FontWeight.w600 : FontWeight.w400,
+                              color: on ? t.color.text : t.color.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (!widget.record)
+                Positioned(
+                  top: pad.top + Floating.top,
+                  right: Floating.gap,
+                  child: Semantics(
+                    button: true,
+                    label: l.chatMenu,
+                    child: Pressable(
+                      onTap: () {},
+                      builder: (context, lift) => Glass(
+                        radius: Floating.control / 2,
+                        lift: lift,
+                        child: const SizedBox.square(
+                          dimension: Floating.control,
+                          child: Center(child: PhIconView(PhIcon.ellipsis, size: 20)),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (gone || noAgent)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: pad.bottom + ChatSize.inputBottom,
+                  child: Center(child: _OutlineButton(l.chatGoneBack, onTap: () => Navigator.of(context).maybePop())),
+                ),
+              ListenableBuilder(
+                listenable: follow,
+                builder: (context, _) {
+                  if (follow.following || gone || noAgent || _tr.isEmpty || menuOpen) {
+                    return const SizedBox.shrink();
+                  }
+                  final bottom = panelOpen
+                      ? floor + ChatSize.gap
+                      : composing
+                      ? aboveComposer + (capsules ? ChatSize.capsule + ChatSize.capsuleGap : 0) + 2
+                      : pad.bottom + ChatSize.inputBottom;
+                  // What lies below still grows: the line it stands in for turns.
+                  final turn = _tr.turns.lastOrNull;
+                  final working = live && turn != null && !turn.ended && !waiting;
+                  return Positioned(
                     left: 0,
                     right: 0,
-                    height: fadeHeight,
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              t.page.withValues(alpha: .97),
-                              t.page.withValues(alpha: .97),
-                              t.page.withValues(alpha: 0),
-                            ],
-                            stops: [0, solid, 1],
-                          ),
-                        ),
-                      ),
+                    // The glass, not its wider touch target, stands where a capsule would.
+                    bottom: bottom - (ToLatestButton.box - ChatSize.capsule) / 2,
+                    child: Center(
+                      child: ToLatestButton(onTap: follow.toLatest, working: working),
                     ),
-                  ),
-                  Positioned(
-                    top: pad.top + ChatSize.subtitleTop,
-                    left: ChatSize.subtitleSide,
-                    right: ChatSize.subtitleSide,
-                    child: Text(
-                      widget.subtitle,
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.caption.copyWith(color: t.color.textSecondary),
-                    ),
-                  ),
-                  Positioned(top: pad.top + Floating.top, left: Floating.gap, child: const GlassBackButton()),
-                  if (!gone && !noAgent)
-                    Positioned(
-                      top: pad.top + Floating.top,
-                      left: 0,
-                      right: 0,
-                      child: Center(
-                        child: SizedBox(
-                          width: ChatSize.toggleWidth,
-                          child: GlassTabs(
-                            count: 2,
-                            height: Floating.control,
-                            drive: _drive,
-                            initial: _side,
-                            onChanged: _show,
-                            semanticLabels: [l.chatToggleChat, l.chatToggleSteps],
-                            itemBuilder: (context, i, on) => Center(
-                              child: Text(
-                                i == 0 ? l.chatToggleChat : l.chatToggleSteps,
-                                style: t.body.copyWith(
-                                  fontSize: 14.5,
-                                  fontWeight: on ? FontWeight.w600 : FontWeight.w400,
-                                  color: on ? t.color.text : t.color.textSecondary,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (!widget.record)
-                    Positioned(
-                      top: pad.top + Floating.top,
-                      right: Floating.gap,
-                      child: Semantics(
-                        button: true,
-                        label: l.chatMenu,
-                        child: Pressable(
-                          onTap: () {},
-                          builder: (context, lift) => Glass(
-                            radius: Floating.control / 2,
-                            lift: lift,
-                            child: const SizedBox.square(
-                              dimension: Floating.control,
-                              child: Center(child: PhIconView(PhIcon.ellipsis, size: 20)),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (gone || noAgent)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: pad.bottom + ChatSize.inputBottom,
-                      child: Center(
-                        child: _OutlineButton(l.chatGoneBack, onTap: () => Navigator.of(context).maybePop()),
-                      ),
-                    ),
-                  ListenableBuilder(
-                    listenable: follow,
-                    builder: (context, _) {
-                      if (follow.following || gone || noAgent || _tr.isEmpty || menuOpen) {
-                        return const SizedBox.shrink();
-                      }
-                      final bottom = panelOpen
-                          ? floor + ChatSize.gap
-                          : composing
-                          ? aboveComposer + (capsules ? ChatSize.capsule + ChatSize.capsuleGap : 0) + 2
-                          : pad.bottom + ChatSize.inputBottom;
-                      // What lies below still grows: the line it stands in for turns.
-                      final turn = _tr.turns.lastOrNull;
-                      final working = live && turn != null && !turn.ended && !waiting;
-                      return Positioned(
-                        left: 0,
-                        right: 0,
-                        // The glass, not its wider touch target, stands where a capsule would.
-                        bottom: bottom - (ToLatestButton.box - ChatSize.capsule) / 2,
-                        child: Center(
-                          child: ToLatestButton(onTap: follow.toLatest, working: working),
-                        ),
-                      );
-                    },
-                  ),
-                  if (capsules)
-                    Positioned(
-                      key: const ValueKey('capsules'),
-                      left: Floating.gap,
-                      right: Floating.gap,
-                      bottom: aboveComposer,
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              // The prompt's capsules center themselves in what
-                              // they are given: give them their own width.
-                              child: goneChip
-                                  ? const IntrinsicWidth(child: PromptGoneChip())
-                                  : notice != null
-                                  ? Capsule(
-                                      label: notice,
-                                      child: Text(
-                                        notice,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: t.callout.copyWith(fontSize: 13, color: t.color.text),
-                                      ),
-                                    )
-                                  : switchWords != null
-                                  ? Capsule(
-                                      label: switchWords,
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (_switch.busy) ...[
-                                            Spinner(size: 12, color: t.color.textSecondary),
-                                            const SizedBox(width: 8),
-                                          ],
-                                          Flexible(
-                                            child: Text(
-                                              switchWords,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: t.callout.copyWith(
-                                                fontSize: 13,
-                                                color: _switch.busy ? t.color.textSecondary : t.color.text,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    )
-                                  : laterChip
-                                  ? IntrinsicWidth(
-                                      child: PromptLaterChip(
-                                        sessionId: session.id,
-                                        onTap: () => setState(() => _panelState = _Panel.open),
-                                      ),
-                                    )
-                                  : activity != null
-                                  ? ActivityCapsule(
-                                      verb: activity.$1,
-                                      object: activity.$2,
-                                      elapsed: session?.turnStartedAt == null
-                                          ? null
-                                          : now.difference(session!.turnStartedAt!),
-                                    )
-                                  : const SizedBox.shrink(),
-                            ),
-                          ),
-                          if (others.isNotEmpty) ...[
-                            const SizedBox(width: 8),
-                            OthersWaitingCapsule(
-                              count: others.length,
-                              onTap: () => widget.onOpenSession?.call(others.first.name),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  if (composer != null && !composerOver) composer,
-                  if (menuOpen)
-                    Positioned.fill(
-                      key: const ValueKey('menu barrier'),
-                      child: Semantics(
-                        button: true,
-                        label: l.chatAttachClose,
-                        child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _closeMenu),
-                      ),
-                    ),
-                  if (composing)
-                    AnimatedBuilder(
-                      key: const ValueKey('attach menu'),
-                      animation: _open,
-                      builder: (context, child) {
-                        final side = lerpDouble(foldedSide, Floating.gap, _open.value)!;
-                        return Positioned(
-                          left: side,
-                          bottom: base,
-                          width: (MediaQuery.sizeOf(context).width - side * 2) * AttachSize.menuShare,
-                          child: child!,
-                        );
-                      },
-                      child: ValueListenableBuilder(
-                        valueListenable: handle.attachments,
-                        builder: (context, attachments, _) => AttachMenu(
-                          open: menuOpen,
-                          full: attachments.length >= Attachments.max,
-                          origin: (
-                            left: ChatSize.inputPadding,
-                            bottom: (ChatSize.input - ChatSize.inputButton) / 2,
-                            size: ChatSize.inputButton,
-                          ),
-                          onPick: _pick,
-                        ),
-                      ),
-                    ),
-                  if (panelOpen)
-                    Positioned(
-                      key: const ValueKey('panel'),
-                      left: Floating.gap,
-                      right: Floating.gap,
-                      top: panelTop,
-                      bottom: panelBottom,
-                      // Taps beside the panel reach the conversation under it.
-                      child: Align(
-                        alignment: Alignment.bottomCenter,
-                        child: _Measure(
-                          onSize: (s) {
-                            if ((s.height - _panel).abs() > .5) setState(() => _panel = s.height);
-                          },
-                          child: PromptPanel(
-                            sessionId: session.id,
-                            switchTarget: _switch.busy ? (_switchTarget(l) ?? '') : null,
-                            preselect: _preselectSpent ? null : widget.preselect,
-                            onLater: _onLater,
-                            onEnd: _onEnd,
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (picking || !_sliderShown.isDismissed || !_sheetShown.isDismissed)
-                    Positioned.fill(
-                      key: const ValueKey('picker'),
-                      child: BackdropGroup(
-                        child: AnimatedBuilder(
-                          animation: Listenable.merge([_sliderShown, _sheetShown, _open]),
-                          builder: (context, _) =>
-                              _pickerLayer(context, base: base, agent: agentName, foldedSide: foldedSide),
-                        ),
-                      ),
-                    ),
-                  if (composer != null && composerOver) composer,
-                ],
+                  );
+                },
               ),
-            ),
+              if (capsules)
+                Positioned(
+                  key: const ValueKey('capsules'),
+                  left: Floating.gap,
+                  right: Floating.gap,
+                  bottom: aboveComposer,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          // The prompt's capsules center themselves in what
+                          // they are given: give them their own width.
+                          child: goneChip
+                              ? const IntrinsicWidth(child: PromptGoneChip())
+                              : notice != null
+                              ? Capsule(
+                                  label: notice,
+                                  child: Text(
+                                    notice,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: t.callout.copyWith(fontSize: 13, color: t.color.text),
+                                  ),
+                                )
+                              : switchWords != null
+                              ? Capsule(
+                                  label: switchWords,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (_switch.busy) ...[
+                                        Spinner(size: 12, color: t.color.textSecondary),
+                                        const SizedBox(width: 8),
+                                      ],
+                                      Flexible(
+                                        child: Text(
+                                          switchWords,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: t.callout.copyWith(
+                                            fontSize: 13,
+                                            color: _switch.busy ? t.color.textSecondary : t.color.text,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : laterChip
+                              ? IntrinsicWidth(
+                                  child: PromptLaterChip(
+                                    sessionId: session.id,
+                                    onTap: () => setState(() => _panelState = _Panel.open),
+                                  ),
+                                )
+                              : activity && session != null
+                              ? _Activity(
+                                  sessions: store.sessions,
+                                  session: session,
+                                  ticks: _ticks,
+                                  now: store.now,
+                                  instead: _awaiting(l),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                      ),
+                      if (others.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        OthersWaitingCapsule(
+                          count: others.length,
+                          onTap: () => widget.onOpenSession?.call(others.first.name),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              if (composer != null && !composerOver) composer,
+              if (menuOpen)
+                Positioned.fill(
+                  key: const ValueKey('menu barrier'),
+                  child: Semantics(
+                    button: true,
+                    label: l.chatAttachClose,
+                    child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _closeMenu),
+                  ),
+                ),
+              if (composing)
+                AnimatedBuilder(
+                  key: const ValueKey('attach menu'),
+                  animation: _open,
+                  builder: (context, child) {
+                    final side = lerpDouble(foldedSide, Floating.gap, _open.value)!;
+                    return Positioned(
+                      left: side,
+                      bottom: base,
+                      width: (MediaQuery.sizeOf(context).width - side * 2) * AttachSize.menuShare,
+                      child: child!,
+                    );
+                  },
+                  child: ValueListenableBuilder(
+                    valueListenable: handle.attachments,
+                    builder: (context, attachments, _) => AttachMenu(
+                      open: menuOpen,
+                      full: attachments.length >= Attachments.max,
+                      origin: (
+                        left: ChatSize.inputPadding,
+                        bottom: (ChatSize.input - ChatSize.inputButton) / 2,
+                        size: ChatSize.inputButton,
+                      ),
+                      onPick: _pick,
+                    ),
+                  ),
+                ),
+              if (panelOpen)
+                Positioned(
+                  key: const ValueKey('panel'),
+                  left: Floating.gap,
+                  right: Floating.gap,
+                  top: panelTop,
+                  bottom: panelBottom,
+                  // Taps beside the panel reach the conversation under it.
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: _Measure(
+                      onSize: (s) {
+                        if ((s.height - _panel).abs() > .5) setState(() => _panel = s.height);
+                      },
+                      child: PromptPanel(
+                        sessionId: session.id,
+                        switchTarget: _switch.busy ? (_switchTarget(l) ?? '') : null,
+                        preselect: _preselectSpent ? null : widget.preselect,
+                        onLater: _onLater,
+                        onEnd: _onEnd,
+                      ),
+                    ),
+                  ),
+                ),
+              if (picking || !_sliderShown.isDismissed || !_sheetShown.isDismissed)
+                Positioned.fill(
+                  key: const ValueKey('picker'),
+                  child: BackdropGroup(
+                    child: AnimatedBuilder(
+                      animation: Listenable.merge([_sliderShown, _sheetShown, _open]),
+                      builder: (context, _) =>
+                          _pickerLayer(context, base: base, agent: agentName, foldedSide: foldedSide),
+                    ),
+                  ),
+                ),
+              if (composer != null && composerOver) composer,
+            ],
           ),
         ),
       ),
@@ -1437,6 +1442,157 @@ class _Derived implements ValueListenable<double> {
 
   @override
   void removeListener(VoidCallback listener) => _from.removeListener(listener);
+}
+
+/// Whole seconds: the timers show no finer.
+DateTime _second(DateTime at) => at.subtract(Duration(milliseconds: at.millisecond, microseconds: at.microsecond));
+
+/// Tells the timers that a second went by.
+class _Ticks extends ChangeNotifier {
+  void tick() => notifyListeners();
+}
+
+/// A side of the switch, under the time its timers count to. Apart from the
+/// page, which is built every frame while the keyboard moves: the time is
+/// read again when the side is built or a second went by, and stands still
+/// while the side is hidden.
+class _Side extends StatefulWidget {
+  const _Side({super.key, required this.shown, required this.ticks, required this.now, required this.child});
+  final bool shown;
+  final Listenable ticks;
+  final DateTime Function() now;
+  final Widget child;
+
+  @override
+  State<_Side> createState() => _SideState();
+}
+
+class _SideState extends State<_Side> {
+  DateTime? _now;
+  Listenable? _heard;
+
+  void _hear() {
+    final ticks = widget.shown ? widget.ticks : null;
+    if (ticks == _heard) return;
+    _heard?.removeListener(_tick);
+    (_heard = ticks)?.addListener(_tick);
+  }
+
+  void _tick() => setState(() {});
+
+  @override
+  void initState() {
+    super.initState();
+    _hear();
+  }
+
+  @override
+  void didUpdateWidget(_Side old) {
+    super.didUpdateWidget(old);
+    _hear();
+  }
+
+  @override
+  void dispose() {
+    _heard?.removeListener(_tick);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = widget.shown || _now == null ? _now = _second(widget.now()) : _now!;
+    return ChatClock(now: now, child: widget.child);
+  }
+}
+
+/// What the agent does now, over the input (§5.4). It reads the session's
+/// step and the turn's start from the store on its own: they change several
+/// times a second while the agent works, and nothing else on the page shows
+/// them.
+class _Activity extends StatefulWidget {
+  const _Activity({
+    required this.sessions,
+    required this.session,
+    required this.ticks,
+    required this.now,
+    this.instead,
+  });
+  final SessionsSource sessions;
+
+  /// The session as the page has it: who it is, and what to show when the
+  /// store no longer has it.
+  final SessionView session;
+  final Listenable ticks;
+  final DateTime Function() now;
+
+  /// Said in place of the step: what the agent waits on.
+  final (String, String?)? instead;
+
+  @override
+  State<_Activity> createState() => _ActivityState();
+}
+
+class _ActivityState extends State<_Activity> {
+  StepView? _step;
+  DateTime? _since;
+
+  /// Reads the session; whether what the capsule shows of it changed.
+  bool _look() {
+    final id = widget.session.id;
+    final s = widget.sessions.sessions.where((s) => s.id == id).firstOrNull ?? widget.session;
+    final step = s.step, since = s.turnStartedAt;
+    final same = step?.verb == _step?.verb && step?.object == _step?.object && since == _since;
+    _step = step;
+    _since = since;
+    return !same;
+  }
+
+  void _changed() {
+    if (_look()) setState(() {});
+  }
+
+  void _tick() => setState(() {});
+
+  @override
+  void initState() {
+    super.initState();
+    widget.sessions.addListener(_changed);
+    widget.ticks.addListener(_tick);
+    _look();
+  }
+
+  @override
+  void didUpdateWidget(_Activity old) {
+    super.didUpdateWidget(old);
+    if (old.sessions != widget.sessions) {
+      old.sessions.removeListener(_changed);
+      widget.sessions.addListener(_changed);
+    }
+    if (old.ticks != widget.ticks) {
+      old.ticks.removeListener(_tick);
+      widget.ticks.addListener(_tick);
+    }
+    _look();
+  }
+
+  @override
+  void dispose() {
+    widget.sessions.removeListener(_changed);
+    widget.ticks.removeListener(_tick);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final step = _step, since = _since;
+    final (verb, object) =
+        widget.instead ?? (step == null ? (L10n.of(context).chatProcessWorking, null) : (step.verb, step.object));
+    return ActivityCapsule(
+      verb: verb,
+      object: object,
+      elapsed: since == null ? null : _second(widget.now()).difference(since),
+    );
+  }
 }
 
 /// Where the waiting-for-you panel is (§6.1): not there, open, folded into
