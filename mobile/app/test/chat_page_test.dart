@@ -1,11 +1,13 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura/glass/glass.dart';
 import 'package:phroura/pages/chat/agent_page.dart';
 import 'package:phroura/pages/chat/cards.dart';
 import 'package:phroura/pages/chat/chat_page.dart';
 import 'package:phroura/pages/chat/composer.dart';
 import 'package:phroura/pages/chat/conversation.dart';
+import 'package:phroura/pages/chat/format.dart';
 import 'package:phroura/pages/chat/viewer.dart';
 import 'package:phroura/pages/prompt/prompt_panel.dart';
 import 'package:phroura/state/chat.dart';
@@ -18,6 +20,7 @@ import 'package:phroura/state/fake/scenario.dart';
 import 'package:phroura/state/settings.dart';
 import 'package:phroura/state/store.dart';
 import 'package:phroura/theme/tokens.dart';
+import 'package:phroura/ui/widgets.dart';
 import 'package:phroura_core/phroura_core.dart';
 
 import 'chat_support.dart';
@@ -302,14 +305,29 @@ void main() {
 
   testWidgets('scrolled up, a button goes back to the newest line', (tester) async {
     await pumpChat(tester, chatStore(), r'$3');
-    expect(find.text('回到最新'), findsNothing);
+    expect(semantics('回到最新'), findsNothing);
     await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 400));
     await settle(tester);
-    expect(find.text('回到最新'), findsOneWidget);
-    await tester.tap(find.text('回到最新'));
-    await settle(tester);
+    // Round, an arrow and no words; the agent is idle, so no ring.
+    expect(semantics('回到最新'), findsOneWidget);
     expect(find.text('回到最新'), findsNothing);
+    expect(find.descendant(of: find.byType(ToLatestButton), matching: find.byType(WorkingRing)), findsNothing);
+    await tester.tap(semantics('回到最新'));
+    await settle(tester);
+    expect(semantics('回到最新'), findsNothing);
     expect(find.textContaining('提交了', findRichText: true).hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('while the agent works below, the button back has a ring', (tester) async {
+    await pumpChat(tester, chatStore(), r'$2');
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 400));
+    await settle(tester);
+    final ring = find.descendant(of: find.byType(ToLatestButton), matching: find.byType(WorkingRing));
+    expect(ring, findsOneWidget);
+    // Inside the glass, which is a capsule's height across.
+    final glass = tester.getSize(find.descendant(of: find.byType(ToLatestButton), matching: find.byType(Glass)));
+    expect(glass, const Size.square(ChatSize.capsule));
+    expect(tester.getSize(ring).width, lessThan(ChatSize.capsule));
   });
 
   testWidgets('a subagent opens its own record, read-only', (tester) async {

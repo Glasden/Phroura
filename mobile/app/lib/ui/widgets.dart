@@ -94,6 +94,67 @@ class _Arc extends CustomPainter {
   bool shouldRepaint(_Arc old) => old.color != color || old.stroke != stroke;
 }
 
+/// Something at work, round a circle: half a circle that turns, in Text
+/// unless [color] says otherwise; it fills its box. A working session's avatar
+/// has it outside (§3.2), the button back to the latest inside its edge
+/// (§5.2). With reduced motion it stands still (§12).
+class WorkingRing extends StatefulWidget {
+  const WorkingRing({super.key, this.color});
+  final Color? color;
+
+  @override
+  State<WorkingRing> createState() => _WorkingRingState();
+}
+
+class _WorkingRingState extends State<WorkingRing> with SingleTickerProviderStateMixin {
+  late final _turn = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _turn.stop();
+    } else if (!_turn.isAnimating) {
+      _turn.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _turn.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RotationTransition(
+    turns: _turn,
+    child: CustomPaint(painter: _HalfRing(widget.color ?? Tokens.of(context).color.text), size: Size.infinite),
+  );
+}
+
+class _HalfRing extends CustomPainter {
+  _HalfRing(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const stroke = 1.5;
+    canvas.drawArc(
+      (Offset.zero & size).deflate(stroke / 2),
+      -math.pi * 3 / 4,
+      math.pi,
+      false,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_HalfRing old) => old.color != color;
+}
+
 /// An agent's monochrome mark, or a terminal for a session without one.
 class AgentMark extends StatelessWidget {
   const AgentMark(this.agent, {super.key, this.size = 20, this.color});

@@ -140,6 +140,12 @@ func (p *ChatPane) chatToggle(c *ui.Context, t *theme.Tokens, ti int) {
 	c.After(t.Motion.Base.Duration)
 }
 
+// lastRuns says that the record's last turn has not ended: what the end of the list
+// shows is still growing, as far as the record knows.
+func (p *ChatPane) lastRuns() bool {
+	return len(p.turns) > 0 && p.turns[len(p.turns)-1].state == chatTurnRunning
+}
+
 // workOpen says whether turn t's work shows open: as the user left it, else open
 // while the turn runs and folded once it ended.
 func (p *ChatPane) workOpen(t *chatTurn) bool {

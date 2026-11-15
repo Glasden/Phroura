@@ -69,6 +69,13 @@ void main() {
       await shot(tester, 'chat-f1-$look');
     });
 
+    testWidgets('chat latest working $look', (tester) async {
+      await open(tester, r'$2');
+      await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 420));
+      await settle(tester);
+      await shot(tester, 'chat-latest-working-$look');
+    });
+
     testWidgets('chat f2 $look', (tester) async {
       await open(tester, 'f2');
       await shot(tester, 'chat-f2-$look');

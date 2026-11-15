@@ -149,7 +149,7 @@ func chatSubView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, main *C
 			m.do(Action{Kind: DoChatHistory, Session: name})
 		}
 		if len(p.entries) > 0 && last >= 0 && !p.list.AtEnd() {
-			chatToLatest(c, t, p, 0)
+			chatToLatest(c, t, p, 0, state == proto.ChatAgentRunning && main.agents.live)
 		}
 	})
 	if p.linkOpen {

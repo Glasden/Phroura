@@ -345,7 +345,7 @@ class SessionAvatar extends StatelessWidget {
               top: (box - ring) / 2,
               width: ring,
               height: ring,
-              child: Semantics(label: l.messagesStateRunning, child: const _Ring()),
+              child: Semantics(label: l.messagesStateRunning, child: const WorkingRing()),
             ),
           if (waiting)
             Positioned(
@@ -383,64 +383,6 @@ class SessionAvatar extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The ring around a working session's avatar: half a circle in Text that
-/// turns. With reduced motion it stands still (§12).
-class _Ring extends StatefulWidget {
-  const _Ring();
-
-  @override
-  State<_Ring> createState() => _RingState();
-}
-
-class _RingState extends State<_Ring> with SingleTickerProviderStateMixin {
-  late final _turn = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _turn.stop();
-    } else if (!_turn.isAnimating) {
-      _turn.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _turn.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => RotationTransition(
-    turns: _turn,
-    child: CustomPaint(painter: _HalfRing(Tokens.of(context).color.text), size: Size.infinite),
-  );
-}
-
-class _HalfRing extends CustomPainter {
-  _HalfRing(this.color);
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const stroke = 1.5;
-    canvas.drawArc(
-      (Offset.zero & size).deflate(stroke / 2),
-      -math.pi * 3 / 4,
-      math.pi,
-      false,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_HalfRing old) => old.color != color;
 }
 
 /// The unread dot: a turn ended that you have not opened (§3.2).

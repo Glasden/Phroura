@@ -1,6 +1,7 @@
 package view
 
 import (
+	"image/color"
 	"os"
 	"slices"
 	"strings"
@@ -1373,6 +1374,58 @@ func TestChatToLatestStaysOpaque(t *testing.T) {
 	near := func(a, b uint8) bool { return a+3 >= b && b+3 >= a }
 	if !near(got.R, want.R) || !near(got.G, want.G) || !near(got.B, want.B) {
 		t.Fatalf("hovered, the button is %v, want %v (the ground through it: %v)", got, want, through)
+	}
+}
+
+// TestChatToLatestTurnsWhileTheAgentWorks: the round button back to the latest has a
+// spinner round its edge while the agent works at the turn below, and none once it
+// stops: the same button, nothing else about it changed.
+func TestChatToLatestTurnsWhileTheAgentWorks(t *testing.T) {
+	tx := locales.In("en")
+	tt, m, _ := chatRunWith(t, chatOpenEnded)
+	list, ok := tt.Find(tx.ChatList())
+	if !ok {
+		t.Fatal("no list")
+	}
+	tt.Scroll(list.X+list.W/2, list.Y+list.H/2, 0, -300)
+	chatSettle(tt)
+	r, ok := tt.Find(tx.ChatToLatest())
+	if !ok {
+		t.Fatalf("no way back to the latest: %q", tt.Texts())
+	}
+	if r.W != r.H {
+		t.Fatalf("the button isn't round: %v", r)
+	}
+	crop := func() []color.RGBA {
+		img := tt.Image()
+		var px []color.RGBA
+		for y := int(r.Y) - 2; y < int(r.Y+r.H)+2; y++ {
+			for x := int(r.X) - 2; x < int(r.X+r.W)+2; x++ {
+				px = append(px, img.RGBAAt(x, y))
+			}
+		}
+		return px
+	}
+	working := crop()
+	uitest.Save(t, tt, "chat-latest-working")
+	m.Groups = groups("en", widget.SessionIdle)
+	tt.Frame()
+	if r2, ok := tt.Find(tx.ChatToLatest()); !ok || r2 != r {
+		t.Fatalf("idle, the button moved or went: %v, was %v", r2, r)
+	}
+	idle := crop()
+	uitest.Save(t, tt, "chat-latest-idle")
+	differ := 0
+	for i := range working {
+		a, b := working[i], idle[i]
+		d := max(absDiff(a.R, b.R), absDiff(a.G, b.G), absDiff(a.B, b.B))
+		if d > 24 {
+			differ++
+		}
+	}
+	// The arc is about a quarter of a circle Field across: some 25 pixels at least.
+	if differ < 20 {
+		t.Fatalf("working and idle look alike: %d pixels differ", differ)
 	}
 }
 

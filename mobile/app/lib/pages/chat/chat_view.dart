@@ -1078,11 +1078,17 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                           : composing
                           ? aboveComposer + (capsules ? ChatSize.capsule + ChatSize.capsuleGap : 0) + 2
                           : pad.bottom + ChatSize.inputBottom;
+                      // What lies below still grows: the line it stands in for turns.
+                      final turn = _tr.turns.lastOrNull;
+                      final working = live && turn != null && !turn.ended && !waiting;
                       return Positioned(
                         left: 0,
                         right: 0,
-                        bottom: bottom,
-                        child: Center(child: ToLatestButton(onTap: follow.toLatest)),
+                        // The glass, not its wider touch target, stands where a capsule would.
+                        bottom: bottom - (ToLatestButton.box - ChatSize.capsule) / 2,
+                        child: Center(
+                          child: ToLatestButton(onTap: follow.toLatest, working: working),
+                        ),
                       );
                     },
                   ),

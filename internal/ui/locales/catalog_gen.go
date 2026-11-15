@@ -17078,16 +17078,18 @@ func (msgs Messages) ChatCopy() string {
 	return Catalog.Format(msgs.locale, "chatCopy", nil)
 }
 
-// ChatToLatest says "Latest"
+// ChatToLatest says "Jump to latest"
 // in the language the app shows.
 //
-// Button in Chat scrolling back to the end of the conversation.
+// Name and tooltip of the round button in Chat scrolling back to the end of
+// the conversation; the button shows only an arrow.
 func ChatToLatest() string { return In(i18n.Locale()).ChatToLatest() }
 
-// ChatToLatest says "Latest"
+// ChatToLatest says "Jump to latest"
 // in the language of msgs.
 //
-// Button in Chat scrolling back to the end of the conversation.
+// Name and tooltip of the round button in Chat scrolling back to the end of
+// the conversation; the button shows only an arrow.
 func (msgs Messages) ChatToLatest() string {
 	return Catalog.Format(msgs.locale, "chatToLatest", nil)
 }

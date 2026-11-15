@@ -477,26 +477,56 @@ class OthersWaitingCapsule extends StatelessWidget {
   }
 }
 
-/// Back to the newest line, while the user reads further up.
+/// Back to the newest line, while the user reads further up (§5.2): a round
+/// glass button with an arrow, as tall as the capsules, its name only for
+/// assistive technology. While the agent works at what lies below, the ring
+/// of a working session turns inside its edge. It takes touches over
+/// [ToLatestButton.box], wider than it looks.
 class ToLatestButton extends StatelessWidget {
-  const ToLatestButton({super.key, required this.onTap});
+  const ToLatestButton({super.key, required this.onTap, this.working = false});
   final VoidCallback onTap;
+  final bool working;
+
+  /// The touch target (§1 rule 5); the glass is a capsule's height across.
+  static const box = 44.0;
+  static const _side = ChatSize.capsule;
+
+  /// Between the ring and the glass's edge, clear of its rim.
+  static const _ringInset = 2.5;
 
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
-    final text = L10n.of(context).chatToLatest;
-    return Capsule(
-      onTap: onTap,
-      label: text,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          PhIconView(PhIcon.arrowDown, size: 16, color: t.color.text),
-          const SizedBox(width: 6),
-          Text(text, style: t.callout.copyWith(color: t.color.text)),
-        ],
+    return Semantics(
+      button: true,
+      label: L10n.of(context).chatToLatest,
+      child: Pressable(
+        onTap: onTap,
+        builder: (context, lift) => SizedBox.square(
+          dimension: box,
+          child: Center(
+            child: Glass(
+              radius: _side / 2,
+              lift: lift,
+              child: SizedBox.square(
+                dimension: _side,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    PhIconView(PhIcon.arrowDown, size: 18, color: t.color.text),
+                    if (working)
+                      Positioned.fill(
+                        child: Padding(
+                          padding: const EdgeInsets.all(_ringInset),
+                          child: WorkingRing(color: t.color.textSecondary),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -214,7 +214,7 @@ func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name strin
 			ui.Box(c.Key("chat-lift")).Grow(lift/(2-lift)).Shrink(1).MinHeight(0).Padding(t.Space(3)*lift, 0)
 		}
 		if len(p.entries) > 0 && last >= 0 && !p.list.AtEnd() {
-			chatToLatest(c, t, p, height)
+			chatToLatest(c, t, p, height, p.lastRuns() && m.chatRuns(name))
 		}
 		if p.chatSpec().ChatAttachments {
 			chatAttachDropLayer(c, t, m, root, name)
@@ -742,11 +742,14 @@ func chatSpan(tx locales.Messages, d time.Duration) string {
 
 // chatToLatest is the button back to the end of the conversation, over the list while
 // it shows something else: following stops as the user scrolls away (ui.ListState).
-func chatToLatest(c *ui.Context, t *theme.Tokens, p *ChatPane, above float32) {
+// A round button with an arrow and no words; while the agent works at what lies below,
+// a spinner goes round its edge, standing in for the turn's own, out of sight.
+func chatToLatest(c *ui.Context, t *theme.Tokens, p *ChatPane, above float32, working bool) {
 	tx := locales.In(c.Locale())
+	side := t.Height.Field
 	ui.Row(c.Key("chat-latest")).Absolute().Left(0).Right(0).Bottom(above + t.Space(3)).Justify(ui.Center).PassThrough().Children(func() {
-		b := ui.Row(c).Height(t.Height.Control).Padding(0, t.Space(3)).Gap(t.Space(1.5)).AlignItems(ui.Center).
-			Radius(t.Radius.Pill).Background(t.Color.Overlay).Focusable().Label(tx.ChatToLatest())
+		b := ui.Row(c).Size(side, side).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).
+			Radius(t.Radius.Pill).Background(t.Color.Overlay).Focusable().Label(tx.ChatToLatest()).Tooltip(tx.ChatToLatest())
 		t.Elevation.Pop.Apply(b)
 		// StateHover is a tint, which in place of Overlay would let the text under the
 		// button show through it: it lies over Overlay instead.
@@ -756,8 +759,10 @@ func chatToLatest(c *ui.Context, t *theme.Tokens, p *ChatPane, above float32) {
 		}
 		b.Children(func() {
 			ui.Box(c).Absolute().Fill().Radius(t.Radius.Pill).Background(hover).PassThrough()
-			icon(c, icons.ChevronDown, t.Icon.Small, t.Color.TextSecondary)
-			text(c, tx.ChatToLatest(), t.Type.Small, t.Color.TextSecondary)
+			icon(c, icons.ArrowDown, t.Icon.Medium, t.Color.TextSecondary)
+			if working {
+				widget.Spinner(c, side, t.Color.TextSecondary, time.Time{}, false).Absolute().Left(0).Top(0).PassThrough()
+			}
 		})
 		if b.Clicked() || b.Shortcut(0, ui.KeyEnter) {
 			p.list.ScrollToEnd()

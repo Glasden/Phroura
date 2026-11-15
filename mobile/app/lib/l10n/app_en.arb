@@ -1025,9 +1025,9 @@
   "@chatSubagentRecord": {
     "description": "Screen-reader hint of a subagent row."
   },
-  "chatToLatest": "Latest",
+  "chatToLatest": "Jump to latest",
   "@chatToLatest": {
-    "description": "The capsule that scrolls back to the newest (§5.2)."
+    "description": "Name, for assistive technology, of the round button that scrolls back to the newest (§5.2); it shows only an arrow."
   },
   "chatToggleSteps": "Steps",
   "@chatToggleSteps": {
