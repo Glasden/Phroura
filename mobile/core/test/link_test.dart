@@ -369,6 +369,41 @@ void main() {
     await expectLater(rpc.call('hello'), throwsA(isA<LinkFailure>()));
     await rpc.close();
   });
+  test('a line that is not UTF-8 or not JSON fails as a malformed one does', () async {
+    for (final line in [
+      [0x7b, 0x22, 0xff, 0x22, 0x7d, 0x0a],
+      utf8.encode('{"jsonrpc":"2.0",\n'),
+    ]) {
+      final t = FakeTransport();
+      final rpc = RpcPeer(t, (_, _) {}, const Duration(seconds: 1));
+      t.handler = (_) => t.output.add(line);
+      await expectLater(
+        rpc.call('hello'),
+        throwsA(isA<LinkFailure>().having((e) => e.reason, 'reason', 'protocol error')),
+      );
+      await rpc.close();
+    }
+  });
+  test('a line split across reads, with text outside ASCII, is read whole', () async {
+    final t = FakeTransport();
+    final rpc = RpcPeer(t, (_, _) {}, const Duration(seconds: 1));
+    t.handler = (r) {
+      final line = utf8.encode(
+        '${jsonEncode({
+          'jsonrpc': '2.0',
+          'id': r['id'],
+          'result': {'text': '长会话 ✓'},
+        })}\n',
+      );
+      // The cut falls inside a character.
+      final cut = line.indexOf(0xe9) + 1;
+      t.output
+        ..add(line.sublist(0, cut))
+        ..add(line.sublist(cut));
+    };
+    expect(await rpc.call('hello'), {'text': '长会话 ✓'});
+    await rpc.close();
+  });
   test('stop cancels setup, preserves snapshot, start establishes new baseline', () async {
     start();
     await online();

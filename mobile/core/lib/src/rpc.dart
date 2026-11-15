@@ -16,6 +16,11 @@ class RpcError implements Exception {
   String toString() => 'RpcError($code)';
 }
 
+/// A line as JSON, read from its bytes: without the string in between this
+/// takes less than half the time, and a page of chat.history is most of a
+/// megabyte, read on the thread that draws the interface.
+final _decodeLine = const Utf8Decoder().fuse(const JsonDecoder());
+
 class RpcPeer {
   RpcPeer(this.transport, this.onNotification, this.timeout) {
     _subscription = transport.stdout.listen(
@@ -101,7 +106,7 @@ class RpcPeer {
         if (_line.length + end - start > 1 << 20) throw const FormatException();
         _line.add(bytes.sublist(start, end));
         if (nl < 0) return;
-        final message = jsonMap(jsonDecode(utf8.decode(_line.takeBytes())));
+        final message = jsonMap(_decodeLine.convert(_line.takeBytes()));
         if (message['jsonrpc'] != '2.0') throw const FormatException();
         final id = message['id'];
         if (id != null) {
