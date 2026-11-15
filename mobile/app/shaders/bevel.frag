@@ -48,7 +48,7 @@ uniform vec4 u_rect[MAX_PANES];   // left, top, right, bottom, physical px
 uniform vec4 u_shape[MAX_PANES];  // corner radius, rim width, reach of the bend (px), zoom
 uniform vec4 u_light[MAX_PANES];  // kiln red, the color the rim leans toward as it warms; the light's strength
 uniform vec4 u_tint[MAX_PANES];   // the body's color and how dense it is
-uniform vec4 u_warm[MAX_PANES];   // x: how far the light has turned kiln red, 0 white to 1 (it waits for you); y, z, w unused
+uniform vec4 u_warm[MAX_PANES];   // x: how far the light has turned kiln red, 0 white to 1 (it waits for you); y: how far the pane has faded out, 0 there to 1 gone; z, w unused
 uniform sampler2D u_input;
 
 out vec4 frag_color;
@@ -163,6 +163,11 @@ void main() {
   float warmGlow = inside * k * warmLobe * (thin + 0.3 * wide * wide);
   float lean = clamp((WARM + 0.6 * u_spec) * warmGlow, 0.0, 1.0);
   c = mix(c + vec3(u_spec * glow), mix(c, light.rgb, lean), warm);
+
+  // A pane on its way in or out: what is under it shows through, all of it
+  // at 1. Such a pane filters on its own, its blur thinning with it.
+  float gone = clamp(warmth.y, 0.0, 1.0);
+  if (gone > 0.0) c = mix(c, fetch(frag), gone);
 
   if (u_debug > 0.5) {
     if (d <= 0.0 && d > -3.0) c = vec3(1.0, 0.0, 0.0);

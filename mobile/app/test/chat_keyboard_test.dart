@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura/pages/chat/composer.dart';
 import 'package:phroura/pages/chat/conversation.dart';
 import 'package:phroura/state/fake/scenario.dart';
 
@@ -55,6 +56,66 @@ void main() {
     await tester.pump();
     // 8 above the bar, then 8 above the keyboard.
     await rise(tester, () => tester.getBottomLeft(find.byType(TextField)).dy, 16);
+  });
+
+  testWidgets('the input opens and folds with the keyboard, frame by frame, not after it', (tester) async {
+    reset(tester);
+    await pumpChat(tester, chatStore(), r'$3');
+    keyboard(tester, 0);
+    await tester.pump();
+    double width() => tester.getSize(find.byType(Composer)).width;
+    final folded = width();
+    // The first time up, the keyboard's height is learnt when it stops.
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    for (final k in [60.0, 160.0, 260.0, 300.0]) {
+      keyboard(tester, k);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    final open = width();
+    expect(open, greaterThan(folded + 40));
+
+    // The back gesture: the keyboard goes down, and the input folds with it.
+    for (final k in [270.0, 200.0, 120.0, 40.0]) {
+      keyboard(tester, k);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(width(), moreOrLessEquals(folded + (open - folded) * k / 300, epsilon: 1), reason: 'falling, at $k');
+    }
+    keyboard(tester, 0);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(width(), moreOrLessEquals(folded, epsilon: .5));
+    await tester.pump();
+    expect(tester.widget<TextField>(find.byType(TextField)).focusNode?.hasFocus, isFalse, reason: 'no caret in it');
+
+    // Up again: it opens as the keyboard rises.
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    for (final k in [30.0, 150.0, 240.0]) {
+      keyboard(tester, k);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(width(), moreOrLessEquals(folded + (open - folded) * k / 300, epsilon: 1), reason: 'rising, at $k');
+    }
+    keyboard(tester, 300);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(width(), open);
+  });
+
+  testWidgets('without a keyboard coming the input opens by itself', (tester) async {
+    reset(tester);
+    await pumpChat(tester, chatStore(), r'$3');
+    keyboard(tester, 0);
+    await tester.pump();
+    final folded = tester.getSize(find.byType(Composer)).width;
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    // Frame by frame, as the phone draws them: a timer fires in between.
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(tester.getSize(find.byType(Composer)).width, greaterThan(folded + 40));
   });
 
   testWidgets('the keyboard moving, or the clock ticking, rebuilds no turn', (tester) async {

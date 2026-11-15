@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:phroura_core/phroura_core.dart';
@@ -12,6 +13,7 @@ import '../../theme/tokens.dart';
 import '../../ui/icons.dart';
 import '../../ui/switch.dart';
 import 'cards.dart' show effortWord;
+import 'format.dart' show ChatSize;
 
 /// The picker's measures (DESIGN-mobile §5.4, canvas J row).
 abstract final class ModelSize {
@@ -275,6 +277,9 @@ class EffortSlider extends StatefulWidget {
     required this.onPick,
     this.auto = false,
     this.enabled = true,
+    this.glass,
+    this.glassRadius,
+    this.content = 1,
   });
 
   /// Low to high.
@@ -287,6 +292,15 @@ class EffortSlider extends StatefulWidget {
   final bool auto;
   final bool enabled;
   final ValueChanged<String> onPick;
+
+  /// Where its glass is while it changes from the input's shape to its own
+  /// (DESIGN-mobile §5.4), in its box; null: all of the box. Its corners:
+  /// [glassRadius], or round.
+  final Rect? glass;
+  final double? glassRadius;
+
+  /// How much of what is on the glass shows, 0 to 1, while it comes and goes.
+  final double content;
 
   @override
   State<EffortSlider> createState() => _EffortSliderState();
@@ -311,172 +325,185 @@ class _EffortSliderState extends State<EffortSlider> {
     final motion = reduce ? Duration.zero : ModelSize.knobMotion;
     const curve = Cubic(.2, .8, .2, 1);
     final dim = widget.enabled ? 1.0 : .4;
+    final shown = widget.content.clamp(0.0, 1.0);
     Color faded(Color c) => c.withValues(alpha: c.a * dim);
     // Without the shader there is no lens to bend the fill's edge: a quieter
     // fill and an Inverse knob over it (canvas J3, solid).
     final solid = !GlassScope.of(context).shader;
-    return Glass(
-      radius: ModelSize.bar / 2,
-      child: SizedBox(
-        height: ModelSize.bar,
-        child: LayoutBuilder(
-          builder: (context, box) {
-            const inset = ModelSize.barInset, inner = ModelSize.bar - inset * 2;
-            final left = widget.auto ? inset + ModelSize.auto + inset : inset;
-            final track = box.maxWidth - left - inset;
-            final levels = widget.levels;
-            final n = levels.length;
-            const first = ModelSize.stopEnd;
-            final step = n > 1 ? (track - first * 2) / (n - 1) : 0.0;
-            double center(int i) => first + i * step;
-            final autoOn = widget.auto && widget.picked == 'auto';
-            final sel = autoOn ? -1 : levels.indexOf(widget.picked ?? '');
-            int nearest(double dx) => n <= 1 ? 0 : ((dx - first) / step).round().clamp(0, n - 1);
-            void pickAt(double dx) {
-              if (n == 0) return;
-              final level = levels[nearest(dx)];
-              if (level != widget.picked) widget.onPick(level);
-            }
+    final shadow = GlassStyle.of(context).lensShadow;
+    return SizedBox(
+      height: ModelSize.bar,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          const inset = ModelSize.barInset, inner = ModelSize.bar - inset * 2;
+          final left = widget.auto ? inset + ModelSize.auto + inset : inset;
+          final track = box.maxWidth - left - inset;
+          final levels = widget.levels;
+          final n = levels.length;
+          const first = ModelSize.stopEnd;
+          final step = n > 1 ? (track - first * 2) / (n - 1) : 0.0;
+          double center(int i) => first + i * step;
+          final autoOn = widget.auto && widget.picked == 'auto';
+          final sel = autoOn ? -1 : levels.indexOf(widget.picked ?? '');
+          int nearest(double dx) => n <= 1 ? 0 : ((dx - first) / step).round().clamp(0, n - 1);
+          void pickAt(double dx) {
+            if (n == 0) return;
+            final level = levels[nearest(dx)];
+            if (level != widget.picked) widget.onPick(level);
+          }
 
-            final dotOn = faded(
-              solid ? t.color.textSecondary : t.color.onInverse.withValues(alpha: t.dark ? .42 : .6),
-            );
-            final fill = solid ? t.color.text.withValues(alpha: t.dark ? .2 : .13) : t.color.inverse;
-            final fillTo = sel < 0 ? 0.0 : (solid ? math.min(track, center(sel) + inner / 2) : center(sel));
-            final dotOff = faded(t.color.textMuted.withValues(alpha: .55));
-            return IgnorePointer(
-              ignoring: !widget.enabled,
-              child: Stack(
-                children: [
-                  if (widget.auto)
-                    Positioned(
-                      left: inset,
-                      top: inset,
-                      width: ModelSize.auto,
-                      height: inner,
-                      child: Semantics(
-                        button: true,
-                        selected: autoOn,
-                        label: l.chatEffortAuto,
-                        excludeSemantics: true,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: autoOn ? null : () => widget.onPick('auto'),
-                          child: AnimatedContainer(
-                            duration: reduce ? Duration.zero : const Duration(milliseconds: 180),
-                            decoration: BoxDecoration(
-                              color: autoOn ? faded(t.color.inverse) : t.color.inverse.withValues(alpha: 0),
-                              borderRadius: BorderRadius.circular(inner / 2),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              l.chatEffortAuto,
-                              style: t.control.copyWith(
-                                fontWeight: FontWeight.w600,
-                                color: faded(autoOn ? t.color.onInverse : t.color.textSecondary),
-                              ),
+          final dotOn = faded(solid ? t.color.textSecondary : t.color.onInverse.withValues(alpha: t.dark ? .42 : .6));
+          final fill = solid ? t.color.text.withValues(alpha: t.dark ? .2 : .13) : t.color.inverse;
+          final fillTo = sel < 0 ? 0.0 : (solid ? math.min(track, center(sel) + inner / 2) : center(sel));
+          final dotOff = faded(t.color.textMuted.withValues(alpha: .55));
+          // The glass alone, which may still have the input's shape; what is on
+          // it goes over it, at its own place, and fades by itself.
+          final glass = Glass(radius: widget.glassRadius ?? ModelSize.bar / 2, child: const SizedBox.expand());
+          final rail = IgnorePointer(
+            ignoring: !widget.enabled,
+            child: Stack(
+              children: [
+                if (widget.auto)
+                  Positioned(
+                    left: inset,
+                    top: inset,
+                    width: ModelSize.auto,
+                    height: inner,
+                    child: Semantics(
+                      button: true,
+                      selected: autoOn,
+                      label: l.chatEffortAuto,
+                      excludeSemantics: true,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: autoOn ? null : () => widget.onPick('auto'),
+                        child: AnimatedContainer(
+                          duration: reduce ? Duration.zero : const Duration(milliseconds: 180),
+                          decoration: BoxDecoration(
+                            color: autoOn ? faded(t.color.inverse) : t.color.inverse.withValues(alpha: 0),
+                            borderRadius: BorderRadius.circular(inner / 2),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            l.chatEffortAuto,
+                            style: t.control.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: faded(autoOn ? t.color.onInverse : t.color.textSecondary),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  Positioned(
-                    left: left,
-                    top: inset,
-                    width: track,
-                    height: inner,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTapUp: (d) => pickAt(d.localPosition.dx),
-                      onHorizontalDragStart: (d) {
-                        _lift.value = 1;
-                        pickAt(d.localPosition.dx);
-                      },
-                      onHorizontalDragUpdate: (d) => pickAt(d.localPosition.dx),
-                      onHorizontalDragEnd: (_) => _lift.value = _rest,
-                      onHorizontalDragCancel: () => _lift.value = _rest,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(color: t.chip, borderRadius: BorderRadius.circular(inner / 2)),
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            AnimatedPositioned(
-                              duration: motion,
-                              curve: curve,
-                              left: 0,
-                              top: 0,
-                              bottom: 0,
-                              width: fillTo,
-                              child: DecoratedBox(
+                  ),
+                Positioned(
+                  left: left,
+                  top: inset,
+                  width: track,
+                  height: inner,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (d) => pickAt(d.localPosition.dx),
+                    onHorizontalDragStart: (d) {
+                      _lift.value = 1;
+                      pickAt(d.localPosition.dx);
+                    },
+                    onHorizontalDragUpdate: (d) => pickAt(d.localPosition.dx),
+                    onHorizontalDragEnd: (_) => _lift.value = _rest,
+                    onHorizontalDragCancel: () => _lift.value = _rest,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(color: t.chip, borderRadius: BorderRadius.circular(inner / 2)),
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          AnimatedPositioned(
+                            duration: motion,
+                            curve: curve,
+                            left: 0,
+                            top: 0,
+                            bottom: 0,
+                            width: fillTo,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: sel < 0 ? fill.withValues(alpha: 0) : faded(fill),
+                                borderRadius: BorderRadius.circular(inner / 2),
+                              ),
+                            ),
+                          ),
+                          for (var i = 0; i < n; i++)
+                            Positioned(
+                              left: center(i) - ModelSize.dot / 2,
+                              top: (inner - ModelSize.dot) / 2,
+                              width: ModelSize.dot,
+                              height: ModelSize.dot,
+                              child: AnimatedContainer(
+                                duration: motion,
                                 decoration: BoxDecoration(
-                                  color: sel < 0 ? fill.withValues(alpha: 0) : faded(fill),
-                                  borderRadius: BorderRadius.circular(inner / 2),
+                                  shape: BoxShape.circle,
+                                  color: i == sel
+                                      ? dotOff.withValues(alpha: 0)
+                                      : i < sel
+                                      ? dotOn
+                                      : dotOff,
                                 ),
                               ),
                             ),
-                            for (var i = 0; i < n; i++)
-                              Positioned(
-                                left: center(i) - ModelSize.dot / 2,
-                                top: (inner - ModelSize.dot) / 2,
-                                width: ModelSize.dot,
-                                height: ModelSize.dot,
-                                child: AnimatedContainer(
-                                  duration: motion,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: i == sel
-                                        ? dotOff.withValues(alpha: 0)
-                                        : i < sel
-                                        ? dotOn
-                                        : dotOff,
-                                  ),
-                                ),
+                          for (var i = 0; i < n; i++)
+                            Positioned(
+                              left: center(i) - inner / 2,
+                              top: 0,
+                              width: inner,
+                              height: inner,
+                              child: Semantics(
+                                button: true,
+                                selected: i == sel,
+                                label: levelWord(l, levels[i]),
+                                onTap: () => widget.onPick(levels[i]),
+                                child: const SizedBox.expand(),
                               ),
-                            if (sel >= 0)
-                              AnimatedPositioned(
-                                key: const ValueKey('knob'),
-                                duration: motion,
-                                curve: curve,
-                                left: center(sel) - ModelSize.knob / 2,
-                                top: (inner - ModelSize.knob) / 2,
-                                width: ModelSize.knob,
-                                height: ModelSize.knob,
-                                child: IgnorePointer(
-                                  child: solid
-                                      ? DecoratedBox(
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            color: faded(t.color.inverse),
-                                            boxShadow: [GlassStyle.of(context).lensShadow],
-                                          ),
-                                        )
-                                      : GlassLens(radius: ModelSize.knob / 2, lift: _lift),
-                                ),
-                              ),
-                            for (var i = 0; i < n; i++)
-                              Positioned(
-                                left: center(i) - inner / 2,
-                                top: 0,
-                                width: inner,
-                                height: inner,
-                                child: Semantics(
-                                  button: true,
-                                  selected: i == sel,
-                                  label: levelWord(l, levels[i]),
-                                  onTap: () => widget.onPick(levels[i]),
-                                  child: const SizedBox.expand(),
-                                ),
-                              ),
-                          ],
-                        ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
-                ],
+                ),
+              ],
+            ),
+          );
+          // The knob over the rest: a lens in the content's Opacity would
+          // have nothing to bend, so it fades by itself.
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fromRect(rect: widget.glass ?? Offset.zero & Size(box.maxWidth, ModelSize.bar), child: glass),
+              Positioned.fill(
+                child: Opacity(opacity: shown, child: rail),
               ),
-            );
-          },
-        ),
+              if (sel >= 0)
+                AnimatedPositioned(
+                  key: const ValueKey('knob'),
+                  duration: motion,
+                  curve: curve,
+                  left: left + center(sel) - ModelSize.knob / 2,
+                  top: inset + (inner - ModelSize.knob) / 2,
+                  width: ModelSize.knob,
+                  height: ModelSize.knob,
+                  child: IgnorePointer(
+                    child: solid
+                        ? DecoratedBox(
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: t.color.inverse.withValues(alpha: t.color.inverse.a * dim * shown),
+                              boxShadow: [
+                                shadow.copyWith(color: shadow.color.withValues(alpha: shadow.color.a * shown)),
+                              ],
+                            ),
+                          )
+                        : GlassLens(radius: ModelSize.knob / 2, lift: _lift, fade: shown),
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -745,82 +772,133 @@ class ModelSheet extends StatelessWidget {
 /// The models, over the sheet's model row (§5.4): strong glass, the picked
 /// one ticked and bold; it scrolls when there are many.
 class ModelList extends StatelessWidget {
-  const ModelList({super.key, required this.catalog, required this.claude, required this.picked, required this.onPick});
+  const ModelList({
+    super.key,
+    required this.catalog,
+    required this.claude,
+    required this.picked,
+    required this.onPick,
+    this.open = 1,
+  });
   final ModelCatalog catalog;
   final bool claude;
   final String? picked;
   final ValueChanged<ModelOption> onPick;
 
+  /// How far it has opened, 0 to 1: its glass grows out of the model row's
+  /// end, under its bottom right corner, and the rows come in over the
+  /// second half (as the "+" menu, §5.4).
+  final double open;
+
+  /// The square it grows from, at its bottom right.
+  static const _seed = 44.0;
+
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
     final l = L10n.of(context);
+    final v = open.clamp(0.0, 1.0);
+    if (v == 0) return const SizedBox.shrink();
+    final grow = ChatSize.inputCurve.transform(v);
+    final rows = SingleChildScrollView(
+      padding: const EdgeInsets.all(6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final m in catalog.models)
+            Semantics(
+              button: true,
+              selected: m.id == picked,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => onPick(m),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: ModelSize.listRow),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                optionName(l, m, claude: claude),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.body.copyWith(
+                                  fontSize: 16,
+                                  height: 1.35,
+                                  fontWeight: m.id == picked ? FontWeight.w600 : FontWeight.w400,
+                                ),
+                              ),
+                              if (claude && m.id == 'default')
+                                Text(
+                                  l.modelDefaultNote,
+                                  style: t.caption.copyWith(height: 1.35, color: t.color.textMuted),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        SizedBox.square(
+                          dimension: 18,
+                          child: m.id == picked ? PhIconView(PhIcon.check, size: 18, color: t.color.text) : null,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+    final radius = lerpDouble(_seed / 2, ModelSize.listRadius, grow)!;
     return Semantics(
       container: true,
       label: l.modelSheetModel,
       explicitChildNodes: true,
-      child: Glass(
-        radius: ModelSize.listRadius,
-        strong: true,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(6),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final m in catalog.models)
-                Semantics(
-                  button: true,
-                  selected: m.id == picked,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => onPick(m),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: ModelSize.listRow),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 8, 12, 8),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    optionName(l, m, claude: claude),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: t.body.copyWith(
-                                      fontSize: 16,
-                                      height: 1.35,
-                                      fontWeight: m.id == picked ? FontWeight.w600 : FontWeight.w400,
-                                    ),
-                                  ),
-                                  if (claude && m.id == 'default')
-                                    Text(
-                                      l.modelDefaultNote,
-                                      style: t.caption.copyWith(height: 1.35, color: t.color.textMuted),
-                                    ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            SizedBox.square(
-                              dimension: 18,
-                              child: m.id == picked ? PhIconView(PhIcon.check, size: 18, color: t.color.text) : null,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: LayoutBuilder(
+              builder: (context, box) => Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fromRect(
+                    rect: _grown(box.biggest, grow),
+                    child: Glass(radius: radius, strong: true, child: const SizedBox.expand()),
                   ),
-                ),
-            ],
+                ],
+              ),
+            ),
           ),
-        ),
+          ClipRRect(
+            clipper: _Grown(grow, radius),
+            child: Opacity(opacity: const Interval(.45, 1).transform(v), child: rows),
+          ),
+        ],
       ),
     );
   }
+
+  static Rect _grown(Size size, double grow) =>
+      Rect.lerp(Rect.fromLTWH(size.width - _seed, size.height - _seed, _seed, _seed), Offset.zero & size, grow)!;
+}
+
+/// The rows' clip while the list grows: its glass's shape.
+class _Grown extends CustomClipper<RRect> {
+  const _Grown(this.grow, this.radius);
+  final double grow, radius;
+
+  @override
+  RRect getClip(Size size) => RRect.fromRectAndRadius(ModelList._grown(size, grow), Radius.circular(radius));
+
+  @override
+  bool shouldReclip(_Grown old) => old.grow != grow || old.radius != radius;
 }
 
 /// What a switch is doing (§5.4).

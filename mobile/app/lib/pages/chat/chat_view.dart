@@ -78,7 +78,7 @@ class ChatView extends StatefulWidget {
 /// What stands in for the input (§5.4): the effort bar, or the sheet.
 enum _Picker { none, slider, sheet }
 
-class _ChatViewState extends State<ChatView> with TickerProviderStateMixin {
+class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, WidgetsBindingObserver {
   late Transcript _tr;
   final _folds = Folds();
   final _chat = FollowController(), _steps = FollowController();
@@ -86,22 +86,59 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin {
   final _input = TextEditingController();
   final _focus = FocusNode();
 
-  /// The input opens with the keyboard and while something is in it, and
-  /// folds when neither (§5.4).
+  /// How open the input is (§5.4): 0 short, 1 open. It opens with the
+  /// keyboard and while something is in it, and folds when neither. While the
+  /// keyboard moves under an input with nothing in it, the input is as open as
+  /// the keyboard is up, frame by frame (_keyboardMoved); otherwise it moves
+  /// on its own (_moveOpen).
   late final _open = AnimationController(vsync: this, duration: ChatSize.inputMotion);
-  late final _opening = CurvedAnimation(parent: _open, curve: ChatSize.inputCurve);
+  double? _openTo;
 
   /// The keyboard is wanted for the input: it gained focus, or was tapped.
   /// The back gesture takes the keyboard down and leaves the focus, so the
   /// keyboard reaching 0 ends it too.
   bool _keyboardWanted = false;
-  bool _keyboardSeen = false;
+
+  /// The keyboard's height now, and when it last came to rest up, on any
+  /// page: what the input's opening is measured against while it moves.
+  double _keyboard = 0;
+  static double _keyboardUp = 0;
+
+  /// The keyboard has not moved for a while (_keyboardAtRest); it should have
+  /// started to move by now (_keyboardLate).
+  Timer? _keyboardRest, _keyboardLate;
+  static const _keyboardStill = Duration(milliseconds: 120);
+  static const _keyboardWait = Duration(milliseconds: 250);
+
+  /// How far the input has gone for the picker: what is on it fades while
+  /// the bar or the sheet comes, and the bar's glass comes out of its own.
+  late final _hiding = _Derived(
+    () => math.max(_sliderIn.value, _sheetIn.value),
+    Listenable.merge([_sliderShown, _sheetShown]),
+  );
+  late final _barOut = _Derived(() => _sliderShown.value, _sliderShown);
+
+  /// The short input's distance from the sides, for a placeholder and a width.
+  (String, double, TextScaler)? _foldedFor;
+  double _foldedSide = ChatSize.inputFolded;
 
   /// The model picker (§5.4, ADR-0056): what shows, what the agent offers,
   /// where the choice started and what it is now.
   _Picker _picker = _Picker.none;
   late final _sliderShown = AnimationController(vsync: this, duration: ChatSize.inputMotion);
   late final _sheetShown = AnimationController(vsync: this, duration: ModelSize.sheetMotion);
+  // Quick at the start both ways, as the input's own motion (_moveOpen): back,
+  // the curve runs mirrored, or a tap would show only at the end of it.
+  late final _sliderIn = CurvedAnimation(
+    parent: _sliderShown,
+    curve: ChatSize.inputCurve,
+    reverseCurve: ChatSize.inputCurve.flipped,
+  );
+  late final _sheetIn = CurvedAnimation(
+    parent: _sheetShown,
+    curve: ChatSize.inputCurve,
+    reverseCurve: ChatSize.inputCurve.flipped,
+  );
   ModelCatalog _catalog = ModelCatalog.empty;
   ModelPick _pickedFrom = const ModelPick(), _picked = const ModelPick();
   bool _listOpen = false;
@@ -147,6 +184,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.handle.addListener(_changed);
     widget.handle.attachments.addListener(_syncOpen);
     _input.addListener(_syncOpen);
@@ -176,16 +214,88 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin {
     _syncOpen();
   }
 
-  /// Opens or folds the input to what it should be now.
+  /// Nothing in the input: it may fold.
+  bool get _foldable => _input.text.isEmpty && widget.handle.attachments.value.isEmpty;
+
+  /// Whether the input should be open now.
+  bool get _wantOpen => (_focus.hasFocus && _keyboardWanted) || !_foldable;
+
+  /// Opens or folds the input to what it should be now. When the keyboard is
+  /// coming or going under an input with nothing in it, the keyboard moves it
+  /// (_keyboardMoved); should the keyboard not move after all (a hardware
+  /// keyboard), it moves on its own a moment later.
   void _syncOpen() {
     if (!mounted) return;
-    final open =
-        (_focus.hasFocus && _keyboardWanted) || _input.text.isNotEmpty || widget.handle.attachments.value.isNotEmpty;
-    if (open && _open.status != AnimationStatus.forward && _open.value < 1) {
-      _open.forward();
-    } else if (!open && _open.status != AnimationStatus.reverse && _open.value > 0) {
-      _open.reverse();
+    final open = _wantOpen;
+    _keyboardLate?.cancel();
+    // Up: wait for the keyboard to start, even before its height is known.
+    // Down: the keyboard takes it with it.
+    final leads = open
+        ? (_keyboardUp > 0 ? _keyboard < _keyboardUp : _keyboard == 0)
+        : _keyboardUp > 0 && _keyboard > 0;
+    if (_foldable && leads) {
+      _keyboardLate = Timer(_keyboardWait, _settleOpen);
+      return;
     }
+    _moveOpen(open);
+  }
+
+  /// Moves the input to what it should be, unless it is there or on its way.
+  void _settleOpen() {
+    if (mounted) _moveOpen(_wantOpen);
+  }
+
+  void _moveOpen(bool open) {
+    final to = open ? 1.0 : 0.0;
+    if (_open.value == to || (_open.isAnimating && _openTo == to)) return;
+    _openTo = to;
+    _open.animateTo(to, curve: ChatSize.inputCurve);
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (!mounted) return;
+    final view = View.of(context);
+    _keyboardMoved(view.viewInsets.bottom / view.devicePixelRatio);
+  }
+
+  /// A frame of the keyboard's motion, before the page is built with it.
+  void _keyboardMoved(double k) {
+    final was = _keyboard;
+    if (k == was) return;
+    _keyboard = k;
+    _keyboardLate?.cancel();
+    _keyboardRest?.cancel();
+    _keyboardRest = Timer(_keyboardStill, _keyboardAtRest);
+    if (k == 0 && _keyboardWanted) {
+      // Down without the focus going: the back gesture (§5.4). The focus
+      // goes too, or a short input would show its caret.
+      _keyboardWanted = false;
+      _focus.unfocus();
+    }
+    if (!_foldable) return;
+    // Its height not known yet (the first time on this run): the input sets
+    // off with the keyboard and takes its own time.
+    if (_keyboardUp <= 0) {
+      if (k > was && _wantOpen) _moveOpen(true);
+      return;
+    }
+    // Only the way the keyboard goes: it opens the input when the input wants
+    // it, and folds it on its way down (the back gesture says nothing until
+    // the keyboard is gone).
+    final v = (k / _keyboardUp).clamp(0.0, 1.0);
+    if (k > was ? _wantOpen && v > _open.value : v < _open.value) {
+      _openTo = null;
+      _open.value = v;
+    }
+  }
+
+  /// The keyboard stopped: its height when up is known now (it differs
+  /// between keyboards), and the input goes the rest of the way.
+  void _keyboardAtRest() {
+    if (!mounted) return;
+    if (_keyboard > 0) _keyboardUp = _keyboard;
+    _settleOpen();
   }
 
   /// What the agent's picker offers, read once on opening and again each
@@ -233,12 +343,16 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _keyboardRest?.cancel();
+    _keyboardLate?.cancel();
     widget.handle.removeListener(_changed);
     widget.handle.attachments.removeListener(_syncOpen);
     _switch.dispose();
     _focus.dispose();
-    _opening.dispose();
     _open.dispose();
+    _sliderIn.dispose();
+    _sheetIn.dispose();
     _sliderShown.dispose();
     _sheetShown.dispose();
     _settings?.removeListener(_settingsChanged);
@@ -507,7 +621,9 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin {
       if (_claude) {
         _picked = _picked.copyWith(model: m.id);
       } else {
-        final keep = _picked.effort != null && m.efforts.contains(_picked.effort) ? _picked.effort : m.efforts.firstOrNull;
+        final keep = _picked.effort != null && m.efforts.contains(_picked.effort)
+            ? _picked.effort
+            : m.efforts.firstOrNull;
         _picked = ModelPick(model: m.id, effort: m.defaultEffort ?? keep);
       }
       _listOpen = false;
@@ -621,16 +737,6 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin {
     final l = L10n.of(context);
     final pad = MediaQuery.paddingOf(context);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    if (keyboard > 0) {
-      _keyboardSeen = true;
-    } else if (_keyboardSeen) {
-      // Down without the focus going: the back gesture (§5.4).
-      _keyboardSeen = false;
-      if (_keyboardWanted) {
-        _keyboardWanted = false;
-        WidgetsBinding.instance.addPostFrameCallback((_) => _syncOpen());
-      }
-    }
     final reduce = MediaQuery.disableAnimationsOf(context);
     _open.duration = _sliderShown.duration = reduce ? Duration.zero : ChatSize.inputMotion;
     _sheetShown.duration = reduce ? Duration.zero : ModelSize.sheetMotion;
@@ -664,6 +770,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin {
     final others = widget.record ? const <SessionView>[] : widget.others;
     final notice = composing ? _notice : null;
     final switchWords = composing ? _switchWords(l, _agentName(l, widget.agent ?? session?.agent)) : null;
+    final foldedSide = _foldedSideFor(context, l.chatPlaceholder(_agentName(l, widget.agent ?? session?.agent)));
     final picking = _picker != _Picker.none;
     // The open menu stands over the row above the input: the row steps aside
     // but keeps its room, so the conversation stays where it was.
@@ -774,6 +881,59 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin {
         ],
       );
     }
+
+    // While the bar is out of it, the input stands over the picker's layer:
+    // what comes back on the pane is on it, not blurred under it (§5.4).
+    final composerOver =
+        _picker == _Picker.slider || (_picker == _Picker.none && !_sliderShown.isDismissed && _sheetShown.isDismissed);
+    final composer = !composing
+        ? null
+        : AnimatedBuilder(
+            key: const ValueKey('composer'),
+            animation: _open,
+            builder: (context, child) {
+              // Wider as it opens (§5.4), with its height.
+              final side = lerpDouble(foldedSide, Floating.gap, _open.value)!;
+              return Positioned(left: side, right: side, bottom: base, child: child!);
+            },
+            // The picker stands in its place: it fades and stays,
+            // with its focus and the keyboard.
+            child: IgnorePointer(
+              ignoring: picking,
+              child: _Measure(
+                onSize: (s) {
+                  if ((s.height - _composer).abs() > .5) setState(() => _composer = s.height);
+                },
+                child: ValueListenableBuilder(
+                  valueListenable: handle.attachments,
+                  builder: (context, attachments, _) => Composer(
+                    controller: _input,
+                    focusNode: _focus,
+                    open: _open,
+                    hidden: _hiding,
+                    under: _barOut,
+                    placeholder: l.chatPlaceholder(agentName),
+                    running: running,
+                    model: modelWordsNow,
+                    gauge: gaugeAt(levels, agentModel.effort),
+                    onModel: _hasPicker ? _openPicker : null,
+                    switching: _switch.busy,
+                    onSend: _send,
+                    onInterrupt: _interrupt,
+                    attachments: attachments,
+                    sending: _sending,
+                    onAttach: _openMenu,
+                    onRemove: handle.attachments.remove,
+                    onRetry: handle.attachments.retry,
+                    onFieldTap: () {
+                      _keyboardWanted = true;
+                      _syncOpen();
+                    },
+                  ),
+                ),
+              ),
+            ),
+          );
 
     final fadeHeight = pad.top + ChatSize.fade;
     final solid = (pad.top + ChatSize.fade * .42) / fadeHeight;
@@ -1003,61 +1163,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin {
                         ],
                       ),
                     ),
-                  if (composing)
-                    AnimatedBuilder(
-                      key: const ValueKey('composer'),
-                      animation: _opening,
-                      builder: (context, child) {
-                        // Wider as it opens (§5.4), with its height.
-                        final side = lerpDouble(ChatSize.inputFolded, Floating.gap, _opening.value)!;
-                        return Positioned(left: side, right: side, bottom: base, child: child!);
-                      },
-                      // The picker stands in its place: it fades and stays,
-                      // with its focus and the keyboard.
-                      child: IgnorePointer(
-                        ignoring: picking,
-                        child: AnimatedOpacity(
-                          opacity: picking ? 0 : 1,
-                          duration: reduce ? Duration.zero : const Duration(milliseconds: 220),
-                          child: AnimatedScale(
-                            scale: picking ? .96 : 1,
-                            alignment: Alignment.bottomCenter,
-                            duration: reduce ? Duration.zero : ChatSize.inputMotion,
-                            curve: ChatSize.inputCurve,
-                            child: _Measure(
-                              onSize: (s) {
-                                if ((s.height - _composer).abs() > .5) setState(() => _composer = s.height);
-                              },
-                              child: ValueListenableBuilder(
-                                valueListenable: handle.attachments,
-                                builder: (context, attachments, _) => Composer(
-                                  controller: _input,
-                                  focusNode: _focus,
-                                  open: _opening,
-                                  placeholder: l.chatPlaceholder(agentName),
-                                  running: running,
-                                  model: modelWordsNow,
-                                  gauge: gaugeAt(levels, agentModel.effort),
-                                  onModel: _hasPicker ? _openPicker : null,
-                                  switching: _switch.busy,
-                                  onSend: _send,
-                                  onInterrupt: _interrupt,
-                                  attachments: attachments,
-                                  sending: _sending,
-                                  onAttach: _openMenu,
-                                  onRemove: handle.attachments.remove,
-                                  onRetry: handle.attachments.retry,
-                                  onFieldTap: () {
-                                    _keyboardWanted = true;
-                                    _syncOpen();
-                                  },
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+                  if (composer != null && !composerOver) composer,
                   if (menuOpen)
                     Positioned.fill(
                       key: const ValueKey('menu barrier'),
@@ -1070,9 +1176,9 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin {
                   if (composing)
                     AnimatedBuilder(
                       key: const ValueKey('attach menu'),
-                      animation: _opening,
+                      animation: _open,
                       builder: (context, child) {
-                        final side = lerpDouble(ChatSize.inputFolded, Floating.gap, _opening.value)!;
+                        final side = lerpDouble(foldedSide, Floating.gap, _open.value)!;
                         return Positioned(
                           left: side,
                           bottom: base,
@@ -1123,11 +1229,13 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin {
                       key: const ValueKey('picker'),
                       child: BackdropGroup(
                         child: AnimatedBuilder(
-                          animation: Listenable.merge([_sliderShown, _sheetShown]),
-                          builder: (context, _) => _pickerLayer(context, base: base, agent: agentName),
+                          animation: Listenable.merge([_sliderShown, _sheetShown, _open]),
+                          builder: (context, _) =>
+                              _pickerLayer(context, base: base, agent: agentName, foldedSide: foldedSide),
                         ),
                       ),
                     ),
+                  if (composer != null && composerOver) composer,
                 ],
               ),
             ),
@@ -1139,22 +1247,29 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin {
 
   /// The effort bar over a veil of the page, with its title; the sheet over
   /// the scrim, and its list (§5.4, canvas J3, J4).
-  Widget _pickerLayer(BuildContext context, {required double base, required String agent}) {
+  Widget _pickerLayer(BuildContext context, {required double base, required String agent, required double foldedSide}) {
     final t = Tokens.of(context);
     final l = L10n.of(context);
     final size = MediaQuery.sizeOf(context);
-    const curve = ChatSize.inputCurve;
-    final s = curve.transform(_sliderShown.value), h = curve.transform(_sheetShown.value);
+    final s = _sliderIn.value, h = _sheetIn.value;
     final slider = _picker == _Picker.slider, sheet = _picker == _Picker.sheet;
     final busy = _running ? l.modelHintBusy(agent) : null;
     final levels = _catalog.effortsOf(_picked.model ?? _now.id ?? '');
-    Widget rising(double v, Widget child, {double scale = 1}) => Opacity(
-      opacity: v,
-      child: Transform.translate(
-        offset: Offset(0, 10 * (1 - v)),
-        child: scale == 1 ? child : Transform.scale(scale: scale + (1 - scale) * v, child: child),
-      ),
+    // Up and in. Not by an Opacity over the glass, which would take its
+    // material away until the end (Glass.fade): what fades is given v.
+    Widget rising(double v, Widget child, {double scale = 1}) => Transform.translate(
+      offset: Offset(0, 10 * (1 - v)),
+      child: scale == 1 ? child : Transform.scale(scale: scale + (1 - scale) * v, child: child),
     );
+    // The input's glass, in the bar's box: where the bar's glass sets out.
+    final inputSide = lerpDouble(foldedSide, Floating.gap, _open.value)!;
+    final input = Rect.fromLTWH(
+      inputSide - ModelSize.barSide,
+      ModelSize.bar - _composer,
+      size.width - inputSide * 2,
+      _composer,
+    );
+    final inputRadius = lerpDouble(ChatSize.input / 2, ChatSize.inputOpenRadius, _open.value)!;
     final listBottom = ModelSize.sheetInset + _sheet - ModelSheet.rowTop(busy: busy != null) + 8;
     final listMost = size.height - MediaQuery.paddingOf(context).top - Floating.top - listBottom;
     return Stack(
@@ -1180,11 +1295,14 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin {
               child: rising(
                 s,
                 Center(
-                  child: SliderTitle(
-                    words: modelWords(l, _pickName(l), _picked.effort),
-                    ultracode: _claude && _picked.ultracode,
-                    hint: _hint(l, agent),
-                    onTap: _openSheet,
+                  child: Opacity(
+                    opacity: s,
+                    child: SliderTitle(
+                      words: modelWords(l, _pickName(l), _picked.effort),
+                      ultracode: _claude && _picked.ultracode,
+                      hint: _hint(l, agent),
+                      onTap: _openSheet,
+                    ),
                   ),
                 ),
               ),
@@ -1196,16 +1314,18 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin {
             bottom: base,
             child: IgnorePointer(
               ignoring: !slider,
-              child: rising(
-                s,
-                scale: .97,
-                EffortSlider(
-                  levels: levels,
-                  picked: _picked.effort,
-                  auto: _catalog.auto,
-                  enabled: busy == null,
-                  onPick: (e) => setState(() => _picked = _picked.copyWith(effort: e)),
-                ),
+              // Out of the input's own glass (§5.4): one pane changes place,
+              // size and corners, and what is on it comes in after; back, it
+              // goes first and the pane turns into the input again.
+              child: EffortSlider(
+                levels: levels,
+                picked: _picked.effort,
+                auto: _catalog.auto,
+                enabled: busy == null,
+                glass: Rect.lerp(input, Offset.zero & Size(size.width - ModelSize.barSide * 2, ModelSize.bar), s),
+                glassRadius: lerpDouble(inputRadius, ModelSize.bar / 2, s),
+                content: const Interval(.3, 1).transform(s),
+                onPick: (e) => setState(() => _picked = _picked.copyWith(effort: e)),
               ),
             ),
           ),
@@ -1254,22 +1374,19 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin {
             width: ModelSize.listWidth,
             child: IgnorePointer(
               ignoring: !(sheet && _listOpen),
-              child: AnimatedOpacity(
-                opacity: sheet && _listOpen ? 1 : 0,
-                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 160),
-                child: AnimatedScale(
-                  scale: sheet && _listOpen ? 1 : .92,
-                  alignment: const Alignment(.7, 1),
-                  duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : ModelSize.listMotion,
-                  curve: curve,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxHeight: math.max(ModelSize.listRow * 2, listMost)),
-                    child: ModelList(
-                      catalog: _catalog,
-                      claude: _claude,
-                      picked: _picked.model,
-                      onPick: _pickModel,
-                    ),
+              // It grows out of the row (ModelList.open); its glass is never
+              // faded.
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: sheet && _listOpen ? 1 : 0),
+                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : ModelSize.listMotion,
+                builder: (context, v, child) => ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: math.max(ModelSize.listRow * 2, listMost)),
+                  child: ModelList(
+                    catalog: _catalog,
+                    claude: _claude,
+                    picked: _picked.model,
+                    onPick: _pickModel,
+                    open: v,
                   ),
                 ),
               ),
@@ -1280,12 +1397,40 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin {
     );
   }
 
+  /// How far the short input stands from the sides (Composer.foldedSide),
+  /// measured again only when what it measures changes: while the keyboard
+  /// moves the page builds every frame.
+  double _foldedSideFor(BuildContext context, String placeholder) {
+    final key = (placeholder, MediaQuery.sizeOf(context).width, MediaQuery.textScalerOf(context));
+    if (key != _foldedFor) {
+      _foldedFor = key;
+      _foldedSide = Composer.foldedSide(context, placeholder: placeholder, width: key.$2);
+    }
+    return _foldedSide;
+  }
+
   static String _agentName(L10n l, AgentKind? k) => switch (k) {
     AgentKind.claude => l.agentClaude,
     AgentKind.codex => l.agentCodex,
     AgentKind.pi => 'Pi',
     _ => 'agent',
   };
+}
+
+/// A value worked out from others, told when they change.
+class _Derived implements ValueListenable<double> {
+  _Derived(this._of, this._from);
+  final double Function() _of;
+  final Listenable _from;
+
+  @override
+  double get value => _of();
+
+  @override
+  void addListener(VoidCallback listener) => _from.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => _from.removeListener(listener);
 }
 
 /// Where the waiting-for-you panel is (§6.1): not there, open, folded into

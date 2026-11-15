@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -71,11 +72,27 @@ class Glass extends StatelessWidget {
     this.warmth,
     this.lift,
     this.moving,
+    this.fade = 1,
+    this.content,
   });
 
   final Widget child;
   final double radius;
   final EdgeInsets padding;
+
+  /// How much of its material is there, 0 to 1: part way, what is under it
+  /// shows through. Never fade glass with an Opacity above it: between 0 and
+  /// 1 an Opacity is a layer of its own, and a pane inside it has nothing
+  /// under it to filter, so its material is missing until the fade ends.
+  /// Part way a pane filters on its own, which costs a frame's worth on a
+  /// large one: big panes come and go by changing shape (DESIGN-mobile §9.2),
+  /// and fade only all at once, 0 or 1, where another pane takes their place.
+  final double fade;
+
+  /// How much of the content shows, 0 to 1; [fade] when null. It fades with
+  /// an Opacity inside the pane: glass in it would lose its material, so
+  /// such glass goes beside the pane.
+  final double? content;
 
   /// The panel's glass: denser, for paragraphs on it.
   final bool strong;
@@ -102,15 +119,22 @@ class Glass extends StatelessWidget {
     final s = GlassStyle.of(context);
     final scope = GlassScope.of(context);
     final rr = BorderRadius.circular(radius);
-    final content = Padding(padding: padding, child: child);
+    final f = fade.clamp(0.0, 1.0);
+    final shown = (this.content ?? f).clamp(0.0, 1.0);
+    // Always the same shape, faded or not: the content keeps its elements
+    // (the input's field, and so the keyboard).
+    final content = Opacity(
+      opacity: shown,
+      child: Padding(padding: padding, child: child),
+    );
     final w = (warmth ?? (warm ? 1.0 : 0.0)).clamp(0.0, 1.0);
     if (!scope.shader) {
       return DecoratedBox(
         decoration: BoxDecoration(
-          color: t.color.overlay,
+          color: _faded(t.color.overlay, f),
           borderRadius: rr,
-          border: Border.all(color: Color.lerp(t.color.border, s.warmStroke(t.color), w)!),
-          boxShadow: [s.shadow],
+          border: Border.all(color: _faded(Color.lerp(t.color.border, s.warmStroke(t.color), w)!, f)),
+          boxShadow: [_fadedShadow(s.shadow, f)],
         ),
         child: content,
       );
@@ -118,12 +142,14 @@ class Glass extends StatelessWidget {
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final slab = strong ? s.slabStrong : s.slab;
     return CustomPaint(
-      painter: _OuterShadow(radius, [s.shadow]),
+      painter: _OuterShadow(radius, [_fadedShadow(s.shadow, f)]),
       child: ClipRRect(
         borderRadius: rr,
         child: _BevelBackdrop(
           program: scope.program!,
           sigma: GlassStyle.sigma,
+          fade: f,
+          content: shown > 0,
           dpr: dpr,
           globals: [GlassStyle.saturation, s.spec, 0],
           light: scope.light,
@@ -146,9 +172,12 @@ class Glass extends StatelessWidget {
 /// shows what is under it larger, its light and bending growing with [lift].
 /// Without the shader it is a lit pill.
 class GlassLens extends StatelessWidget {
-  const GlassLens({super.key, required this.radius, required this.lift});
+  const GlassLens({super.key, required this.radius, required this.lift, this.fade = 1});
   final double radius;
   final ValueListenable<double> lift;
+
+  /// How much of it is there, as [Glass.fade].
+  final double fade;
 
   @override
   Widget build(BuildContext context) {
@@ -156,23 +185,25 @@ class GlassLens extends StatelessWidget {
     final s = GlassStyle.of(context);
     final scope = GlassScope.of(context);
     final rr = BorderRadius.circular(radius);
+    final f = fade.clamp(0.0, 1.0);
     if (!scope.shader) {
       return DecoratedBox(
         decoration: BoxDecoration(
-          color: s.lensSolid,
+          color: _faded(s.lensSolid, f),
           borderRadius: rr,
-          border: Border.all(color: t.color.border),
+          border: Border.all(color: _faded(t.color.border, f)),
         ),
       );
     }
     final dpr = MediaQuery.devicePixelRatioOf(context);
     return CustomPaint(
-      painter: _OuterShadow(radius, [s.lensShadow]),
+      painter: _OuterShadow(radius, [_fadedShadow(s.lensShadow, f)]),
       child: ClipRRect(
         borderRadius: rr,
         child: _BevelBackdrop(
           program: scope.program!,
           sigma: 0,
+          fade: f,
           dpr: dpr,
           globals: [1.15, s.spec, 0],
           light: scope.light,
@@ -207,6 +238,10 @@ class GlassLens extends StatelessWidget {
     );
   }
 }
+
+Color _faded(Color c, double f) => c.withValues(alpha: c.a * f);
+
+BoxShadow _fadedShadow(BoxShadow s, double f) => f >= 1 ? s : s.copyWith(color: _faded(s.color, f));
 
 /// What moves a pane without repainting it, so that it is told: its route's
 /// transitions (the page's layer slides as a whole) and the scroll views it
@@ -319,6 +354,8 @@ class _BevelBackdrop extends SingleChildRenderObjectWidget {
     required this.dpr,
     required this.globals,
     required this.pane,
+    this.fade = 1,
+    this.content = false,
     this.light,
     this.repaint,
     this.backdropKey,
@@ -326,6 +363,13 @@ class _BevelBackdrop extends SingleChildRenderObjectWidget {
 
   final ui.FragmentProgram program;
   final double sigma, dpr;
+
+  /// How much of the pane is there ([Glass.fade]). A pane part way filters on
+  /// its own, its frost thinning with it; at 0 it draws no material.
+  final double fade;
+
+  /// Its content shows at 0 too (Glass.content).
+  final bool content;
 
   /// u_sat, u_spec, u_debug.
   final List<double> globals;
@@ -374,7 +418,10 @@ typedef _Made = (List<double>?, ui.ImageFilter?);
     ...tints,
     ...warms,
   ];
-  final key = [...floats, c.sigma];
+  // Only a pane on its own fades (the group's are all there): its frost
+  // thins with it, so that at the end nothing of it is left.
+  final sigma = c.sigma * math.min(1.0, c.fade);
+  final key = [...floats, sigma];
   if (reuse.$2 != null && listEquals(reuse.$1, key)) return (key, reuse.$2!);
   final shader = c.program.fragmentShader();
   // Index 0 and 1 are u_size, which the engine fills in.
@@ -382,7 +429,7 @@ typedef _Made = (List<double>?, ui.ImageFilter?);
     shader.setFloat(2 + i, floats[i]);
   }
   final f = ui.ImageFilter.shader(shader, filterQuality: FilterQuality.low);
-  final made = c.sigma <= 0 ? f : ui.ImageFilter.compose(outer: f, inner: GlassStyle.blur(c.sigma));
+  final made = sigma <= 0 ? f : ui.ImageFilter.compose(outer: f, inner: GlassStyle.blur(sigma));
   assert(() {
     _debugDrawn[made] = [for (final p in panes) (p, p._drawn!)];
     return true;
@@ -410,6 +457,55 @@ List<String> debugGlassOutOfPlace({double tolerance = .5}) {
   return out;
 }
 
+/// Panes faded part way by an Opacity above them: their material is missing
+/// while it lasts, as an Opacity is a layer with nothing under the pane to
+/// filter (Glass.fade). Debug builds only.
+@visibleForTesting
+List<String> debugGlassUnderOpacity() {
+  final out = <String>[];
+  for (final p in _RenderBevelBackdrop._live) {
+    if (!p.attached || !p.hasSize || !p._onStage()) continue;
+    for (var a = p.parent; a != null; a = a.parent) {
+      final o = a is RenderOpacity
+          ? a.opacity
+          : a is RenderAnimatedOpacity
+          ? a.opacity.value
+          : null;
+      if (o != null && o > 0 && o < 1) {
+        out.add('${p.size} under $a');
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/// Panes faded part way, each filtering on its own (Glass.fade), with their
+/// sizes: fine for a small one, a frame's worth on a big one. Debug builds
+/// only.
+@visibleForTesting
+List<Size> debugGlassFadingPanes() => [
+  for (final p in _RenderBevelBackdrop._live)
+    if (p.attached && p.hasSize && p._config.fade > 0 && p._config.fade < 1 && p._onStage()) p.size,
+];
+
+/// Panes a group's filter draws that are not drawn themselves (hidden, faded
+/// out, fading on their own): each takes the edge of a pane it overlaps.
+/// Debug builds only.
+@visibleForTesting
+List<String> debugGlassHiddenInGroups() {
+  final out = <String>{};
+  for (final p in _RenderBevelBackdrop._live) {
+    final k = p._config.backdropKey;
+    for (final q in (k == null ? null : _fields[k])?._used ?? const <_RenderBevelBackdrop>[]) {
+      if (!q.attached || q._config.fade < 1 || !q._onStage()) {
+        out.add('${q.hasSize ? q.size : null}, fade ${q._config.fade}');
+      }
+    }
+  }
+  return out.toList();
+}
+
 bool _near(Rect a, Rect b, [double tolerance = .5]) =>
     (a.left - b.left).abs() <= tolerance &&
     (a.top - b.top).abs() <= tolerance &&
@@ -423,16 +519,44 @@ bool _near(Rect a, Rect b, [double tolerance = .5]) =>
 class _Field {
   final members = <_RenderBevelBackdrop>[];
   _Made _made = (null, null);
+
+  /// The panes [_made] draws.
+  List<_RenderBevelBackdrop> _used = const [];
   bool _checking = false;
 
+  /// The panes the group's filter draws: those there whole and painted. The
+  /// shader gives each pixel to the pane it is deepest in, so a pane that is
+  /// not drawn (under an Opacity at 0, faded out, fading on its own) would
+  /// still take the edge of one it overlaps: the sheet's rim went missing
+  /// under the hidden model list.
+  List<_RenderBevelBackdrop> panes() => [
+    for (final m in members)
+      if (m.attached && m.hasSize && m._config.fade >= 1 && m._onStage()) m,
+  ].take(_maxPanes).toList();
+
+  /// After a frame: a pane came or went without the others repainting (an
+  /// Opacity above it reached 0 or left it), so the filter they drew with
+  /// has the wrong panes: they repaint. When none of them is on the screen
+  /// there is nothing to redraw.
+  void recheck() {
+    final now = panes();
+    if (listEquals(now, _used)) return;
+    var woke = false;
+    for (final m in members) {
+      if (m.attached && m.layer?.attached == true) {
+        m.markNeedsPaint();
+        woke = true;
+      }
+    }
+    if (!woke) _used = now;
+  }
+
   ui.ImageFilter filterFor(_RenderBevelBackdrop asking) {
-    final panes = [
-      for (final m in members)
-        if (m.hasSize) m,
-    ].take(_maxPanes).toList();
+    final panes = this.panes();
     if (!panes.contains(asking)) return _make(asking._config, [asking]).$2;
     final before = _made.$2;
     _made = _make(asking._config, panes, reuse: _made);
+    _used = panes;
     if (!identical(_made.$2, before) && !_checking) {
       // A pane that does not repaint this frame keeps the old filter and the
       // group would be filtered pane by pane again: have it repaint.
@@ -482,7 +606,11 @@ class _RenderBevelBackdrop extends RenderProxyBox {
   /// screen: one whose layer is out of the tree (a hidden tab, a covered
   /// page) would never paint and keep asking.
   static void _afterFrame(Duration _) {
+    final fields = <_Field>{};
     for (final p in _live) {
+      final k = p._config.backdropKey;
+      final field = k == null ? null : _fields[k];
+      if (field != null) fields.add(field);
       if (!p.attached || !p.hasSize || p.layer?.attached != true) {
         p._seen = null;
         continue;
@@ -495,6 +623,9 @@ class _RenderBevelBackdrop extends RenderProxyBox {
         p._woken = true;
         p._wake();
       }
+    }
+    for (final f in fields) {
+      f.recheck();
     }
   }
 
@@ -512,6 +643,9 @@ class _RenderBevelBackdrop extends RenderProxyBox {
       _config = value;
     }
     markNeedsPaint();
+    // Come whole into its group or gone out of it: the group's filter has
+    // other panes, and all of it repaints in this frame.
+    if (attached && ((old.fade >= 1) != (value.fade >= 1) || (old.fade > 0) != (value.fade > 0))) _wake();
   }
 
   void _join() {
@@ -570,6 +704,21 @@ class _RenderBevelBackdrop extends RenderProxyBox {
   @override
   bool get alwaysNeedsCompositing => true;
 
+  /// Faded out, the pane is not drawn, nor what is in it unless asked.
+  @override
+  bool paintsChild(RenderBox child) => _config.fade > 0 || _config.content;
+
+  /// Whether every render object above it paints it: one under an Opacity at
+  /// 0, an Offstage or a faded-out pane is not drawn.
+  bool _onStage() {
+    RenderObject child = this;
+    for (var p = parent; p != null; p = p.parent) {
+      if (!p.paintsChild(child)) return false;
+      child = p;
+    }
+    return true;
+  }
+
   @override
   BackdropFilterLayer? get layer => super.layer as BackdropFilterLayer?;
 
@@ -579,7 +728,9 @@ class _RenderBevelBackdrop extends RenderProxyBox {
     final r = MatrixUtils.transformRect(getTransformTo(null), Offset.zero & size);
     final scale = size.width > 0 ? r.width / size.width : 1.0;
     final d = _config.dpr;
-    return [r.left * d, r.top * d, r.right * d, r.bottom * d, ..._config.pane(scale)];
+    // u_warm.y: how far the pane has faded out.
+    final pane = _config.pane(scale)..[13] = 1 - _config.fade.clamp(0.0, 1.0);
+    return [r.left * d, r.top * d, r.right * d, r.bottom * d, ...pane];
   }
 
   /// Where the pane is on the screen now, physical px.
@@ -592,7 +743,15 @@ class _RenderBevelBackdrop extends RenderProxyBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     _woken = false;
-    final k = _config.backdropKey;
+    if (_config.fade <= 0) {
+      _painted = null;
+      _drawn = null;
+      layer = null;
+      if (_config.content) super.paint(context, offset);
+      return;
+    }
+    // Part way in or out it filters on its own, its frost with it.
+    final k = _config.fade >= 1 ? _config.backdropKey : null;
     final ui.ImageFilter filter;
     if (k == null) {
       _own = _make(_config, [this], reuse: _own);

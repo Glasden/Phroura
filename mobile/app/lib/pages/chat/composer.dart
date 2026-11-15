@@ -30,6 +30,8 @@ class Composer extends StatefulWidget {
     required this.onInterrupt,
     this.focusNode,
     this.open = kAlwaysCompleteAnimation,
+    this.hidden = kAlwaysDismissedAnimation,
+    this.under = kAlwaysDismissedAnimation,
     this.model,
     this.gauge,
     this.onModel,
@@ -48,8 +50,37 @@ class Composer extends StatefulWidget {
 
   /// How open it is (§5.4, ADR-0056): 0 the short capsule with the
   /// keyboard down and nothing in it, 1 open, the words over a row of
-  /// buttons. The page moves it between the two.
-  final Animation<double> open;
+  /// buttons. The page moves it between the two, with the keyboard.
+  final ValueListenable<double> open;
+
+  /// How far it has gone for the model picker, 0 to 1: what is on it fades;
+  /// it keeps its field, its focus and the keyboard.
+  final ValueListenable<double> hidden;
+
+  /// How far the effort bar has come out of it, 0 to 1. Above 0 the bar's
+  /// glass is this one's, changing shape (§5.4), and this one has none.
+  final ValueListenable<double> under;
+
+  /// The words' box when short: after the "+", before the gauge and send.
+  static const _foldedLeft = ChatSize.inputPadding + ChatSize.inputButton + 4;
+  static const _foldedRight = ChatSize.inputPadding + ChatSize.inputButton + 4 + ChatSize.inputButton + 8;
+
+  static TextStyle _textStyle(Tokens t) => t.body.copyWith(fontSize: 15.5, height: 1.4);
+
+  /// How far the short capsule stands from each side (§5.4): as far as
+  /// [ChatSize.inputFolded], nearer on a narrow phone or with large text, so
+  /// that [placeholder] keeps to one line; never nearer than the open input.
+  static double foldedSide(BuildContext context, {required String placeholder, required double width}) {
+    final painter = TextPainter(
+      text: TextSpan(text: placeholder, style: _textStyle(Tokens.of(context))),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final need = _foldedLeft + painter.width + _foldedRight + 2;
+    painter.dispose();
+    return ((width - need) / 2).clamp(Floating.gap, ChatSize.inputFolded);
+  }
 
   /// The agent works: an empty input offers to interrupt it.
   final bool running;
@@ -127,7 +158,7 @@ class _ComposerState extends State<Composer> {
     final busy = widget.sending || widget.switching;
     final interrupt = !words && !attached && widget.running && !busy;
     final canSend = (words || attached) && ready && !busy;
-    final textStyle = t.body.copyWith(fontSize: 15.5, height: 1.4);
+    final textStyle = Composer._textStyle(t);
     final field = TextField(
       controller: widget.controller,
       focusNode: widget.focusNode,
@@ -138,9 +169,12 @@ class _ComposerState extends State<Composer> {
       style: textStyle,
       cursorColor: t.color.text,
       onTap: widget.onFieldTap,
+      // One line, short or open: the page makes room for it (foldedSide), and
+      // past that it ends in an ellipsis rather than growing a line.
       decoration: InputDecoration.collapsed(
         hintText: widget.placeholder,
-        hintStyle: textStyle.copyWith(color: t.color.textSecondary),
+        hintMaxLines: 1,
+        hintStyle: textStyle.copyWith(color: t.color.textSecondary, overflow: TextOverflow.ellipsis),
       ),
     );
     final cards = attached
@@ -169,21 +203,25 @@ class _ComposerState extends State<Composer> {
       onTap: interrupt ? widget.onInterrupt : (canSend ? widget.onSend : null),
     );
     return AnimatedBuilder(
-      animation: widget.open,
+      animation: Listenable.merge([widget.open, widget.hidden, widget.under]),
       builder: (context, _) {
         final o = widget.open.value;
+        // What is on it goes first, in the first part of the picker's motion.
+        final shown = 1 - (widget.hidden.value * 1.6).clamp(0.0, 1.0);
         double at(double folded, double open) => folded + (open - folded) * o;
         const edge = ChatSize.inputPadding, button = ChatSize.inputButton;
         // The words: centered in the short capsule between its buttons; open,
         // across the top over the buttons' row.
         final textPad = EdgeInsets.fromLTRB(
-          at(edge + button + 4, ChatSize.inputTextSide),
+          at(Composer._foldedLeft, ChatSize.inputTextSide),
           at(ChatSize.inputFoldedTop, ChatSize.inputOpenTop),
-          at(edge + button + 4 + button + 8, ChatSize.inputTextSide),
+          at(Composer._foldedRight, ChatSize.inputTextSide),
           at(ChatSize.inputFoldedTop, edge + button + ChatSize.inputRowGap),
         );
         return Glass(
           radius: at(ChatSize.input / 2, ChatSize.inputOpenRadius),
+          fade: widget.under.value > 0 ? 0 : 1,
+          content: shown,
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: at(ChatSize.input, ChatSize.inputOpen)),
             child: LayoutBuilder(
@@ -212,7 +250,9 @@ class _ComposerState extends State<Composer> {
                       right: edge + button + 4,
                       bottom: edge,
                       child: ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: math.max(button, box.maxWidth - edge * 2 - button * 2 - 8)),
+                        constraints: BoxConstraints(
+                          maxWidth: math.max(button, box.maxWidth - edge * 2 - button * 2 - 8),
+                        ),
                         child: _ModelButton(
                           open: o,
                           words: widget.model,

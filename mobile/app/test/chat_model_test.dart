@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phroura/glass/glass.dart';
@@ -18,6 +19,14 @@ import 'support/shots.dart';
 // ADR-0056, canvas J row).
 
 Rect _composer(WidgetTester tester) => tester.getRect(find.byType(Composer));
+
+/// Whether the input is painted after the picker's layer, over it.
+bool _inputOverPicker(WidgetTester tester) {
+  final picker = find.byKey(const ValueKey('picker'));
+  final stack = tester.widget<Stack>(find.ancestor(of: picker, matching: find.byType(Stack)).first);
+  final keys = [for (final c in stack.children) c.key];
+  return keys.indexOf(const ValueKey('composer')) > keys.indexOf(const ValueKey('picker'));
+}
 
 /// The effort bar's stop [i] of [n], Claude's (after "auto") or Codex's.
 Offset _stop(WidgetTester tester, int i, int n, {bool auto = true}) {
@@ -88,6 +97,92 @@ void main() {
     expect(_composer(tester).width, 390 - 88);
   });
 
+  testWidgets('on a narrow phone the short input comes nearer the sides; its placeholder keeps to one line', (
+    tester,
+  ) async {
+    await pumpChat(tester, chatStore(), 'attach');
+    // The phone the user has: 352 wide (390 is the reference).
+    tester.view.physicalSize = const Size(352, 780) * tester.view.devicePixelRatio;
+    await tester.pump();
+    var r = _composer(tester);
+    expect(r.left, lessThan(44));
+    expect(r.left, greaterThan(12));
+    expect(r.height, 56, reason: 'one line');
+    // Large text: as near as the open input, and then an ellipsis.
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    await tester.pump();
+    r = _composer(tester);
+    expect(r.left, 12);
+    final hint = tester.renderObject<RenderParagraph>(
+      find.descendant(of: find.byType(Composer), matching: find.text('发给 Claude Code')),
+    );
+    expect(hint.maxLines, 1);
+  });
+
+  testWidgets('the input and the picker fade their glass themselves, never under an Opacity', skip: !glassAvailable, (
+    tester,
+  ) async {
+    await pumpChat(tester, chatStore(material: GlassMaterial.glass), 'attach');
+    Future<void> frames(String what) async {
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 30));
+        final at = '$what, ${(i + 1) * 30} ms';
+        expect(debugGlassUnderOpacity(), isEmpty, reason: at);
+        expect(debugGlassHiddenInGroups(), isEmpty, reason: at);
+        // Only the knob's lens fades part way; big panes change shape.
+        for (final s in debugGlassFadingPanes()) {
+          expect(s.longestSide, lessThanOrEqualTo(ModelSize.knob), reason: '$at: $s fades on its own');
+        }
+      }
+    }
+
+    await tester.tap(find.byType(EffortGauge));
+    await frames('the bar coming');
+    await tester.tap(find.text('Opus 5.5 高'));
+    await frames('the sheet coming');
+    await tester.tap(find.text('模型'));
+    await frames('the list opening');
+    await tester.tap(find.text('模型'));
+    await frames('the list closing');
+    await tester.tap(find.text('完成'));
+    await frames('the sheet going');
+  });
+
+  testWidgets("the bar's glass comes out of the input's: the same place on its first frame, the input's gone", (
+    tester,
+  ) async {
+    await pumpChat(tester, chatStore(), 'attach');
+    final input = _composer(tester);
+    Glass inputGlass() =>
+        tester.widget<Glass>(find.descendant(of: find.byType(Composer), matching: find.byType(Glass)));
+    expect(inputGlass().fade, 1);
+    await tester.tap(find.byType(EffortGauge));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
+    final bar = find.descendant(of: find.byType(EffortSlider), matching: find.byType(Glass));
+    final first = tester.getRect(bar);
+    expect(first.left, moreOrLessEquals(input.left, epsilon: 1));
+    expect(first.right, moreOrLessEquals(input.right, epsilon: 1));
+    expect(first.bottom, moreOrLessEquals(input.bottom, epsilon: 1));
+    expect(first.height, moreOrLessEquals(input.height, epsilon: 1));
+    expect(inputGlass().fade, 0, reason: "one pane: the input's glass is the bar's now");
+    expect(_inputOverPicker(tester), isTrue, reason: 'what goes on the pane is over it, not under it');
+    await settle(tester);
+    final r = tester.getRect(find.byType(EffortSlider));
+    expect(tester.getRect(bar), r, reason: 'the bar, its own shape');
+    // Back: it turns into the input again, which has its glass once more;
+    // the input's words come back on the pane, not blurred under it.
+    await _beside(tester);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(find.byType(EffortSlider), findsOneWidget);
+    expect(inputGlass().content, greaterThan(0));
+    expect(_inputOverPicker(tester), isTrue);
+    await settle(tester);
+    expect(find.byType(EffortSlider), findsNothing);
+    expect(inputGlass().fade, 1);
+  });
+
   testWidgets('the gauge opens the effort bar; a tap beside it switches, then the record says so', (tester) async {
     final store = chatStore();
     await pumpChat(tester, store, 'attach');
@@ -136,6 +231,7 @@ void main() {
     await tester.pump();
     await settle(tester);
     expect(find.byType(ModelSheet), findsOneWidget);
+    expect(_inputOverPicker(tester), isFalse, reason: 'the sheet stands over the input');
     expect(find.text('Claude Code 会把模型和强度存为新会话的默认值；最高和 Ultracode 只对本会话生效。'), findsOneWidget);
 
     await tester.tap(find.text('模型'));
@@ -249,16 +345,17 @@ void main() {
 
   test('a picked change becomes its commands', () {
     const from = ModelPick(model: 'opus', effort: 'high');
-    expect(
-      const ModelPick(model: 'sonnet', effort: 'max', ultracode: true).changesFrom(from, claude: true),
-      const [ModelChange.model('sonnet'), ModelChange.effort('max'), ModelChange.ultracode(true)],
-    );
+    expect(const ModelPick(model: 'sonnet', effort: 'max', ultracode: true).changesFrom(from, claude: true), const [
+      ModelChange.model('sonnet'),
+      ModelChange.effort('max'),
+      ModelChange.ultracode(true),
+    ]);
     expect(from.changesFrom(from, claude: true), isEmpty);
     expect(
-      const ModelPick(model: 'gpt-6.1-terra', effort: 'medium').changesFrom(
-        const ModelPick(model: 'gpt-6-astra', effort: 'high'),
-        claude: false,
-      ),
+      const ModelPick(
+        model: 'gpt-6.1-terra',
+        effort: 'medium',
+      ).changesFrom(const ModelPick(model: 'gpt-6-astra', effort: 'high'), claude: false),
       const [ModelChange.codex('gpt-6.1-terra', 'medium')],
     );
     expect(modelNameOfId('claude-opus-5-5'), 'Opus 5.5');
@@ -273,7 +370,11 @@ void main() {
   testWidgets("the box the phone's own switch raised is answered like any box, without kiln red", (tester) async {
     final store = storeFor(Scenario.typical, ThemeChoice.dark, GlassMaterial.solid);
     (store.prompts as FakePrompts).show(r'$1', promptSwitch());
-    await pumpApp(tester, store, home: const PromptHost(sessionId: r'$1', switchTarget: 'Opus'));
+    await pumpApp(
+      tester,
+      store,
+      home: const PromptHost(sessionId: r'$1', switchTarget: 'Opus'),
+    );
     await settle(tester);
     expect(find.text('刚才的切换要你确认'), findsOneWidget);
     expect(find.text('切到 Opus 时 Claude Code 弹出了确认，答完才生效。'), findsOneWidget);
@@ -345,7 +446,11 @@ void main() {
     testWidgets('model j5 confirm $look', (tester) async {
       final store = storeFor(Scenario.typical, theme, material);
       (store.prompts as FakePrompts).show(r'$1', promptSwitch());
-      await pumpApp(tester, store, home: const PromptHost(sessionId: r'$1', switchTarget: 'Opus'));
+      await pumpApp(
+        tester,
+        store,
+        home: const PromptHost(sessionId: r'$1', switchTarget: 'Opus'),
+      );
       await settle(tester);
       await shot(tester, 'model-j5-confirm-$look');
     });

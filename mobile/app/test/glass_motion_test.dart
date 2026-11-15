@@ -76,6 +76,49 @@ void main() {
     expect(debugGlassOutOfPlace(), isEmpty);
   });
 
+  testWidgets('a pane not drawn leaves its group: the pane it overlapped keeps its rim', skip: skip, (tester) async {
+    final hidden = ValueNotifier(false);
+    addTearDown(hidden.dispose);
+    await pumpApp(
+      tester,
+      storeFor(Scenario.typical, ThemeChoice.dark, GlassMaterial.glass),
+      home: BackdropGroup(
+        child: Stack(
+          children: [
+            const Positioned(
+              left: 40,
+              top: 300,
+              width: 300,
+              height: 200,
+              child: Glass(radius: 24, child: SizedBox.expand()),
+            ),
+            // Over the first one's top edge, as the model list over the sheet.
+            Positioned(
+              left: 120,
+              top: 260,
+              width: 200,
+              height: 120,
+              child: ValueListenableBuilder(
+                valueListenable: hidden,
+                builder: (context, h, child) => Opacity(opacity: h ? 0 : 1, child: child),
+                child: const Glass(radius: 20, child: SizedBox.expand()),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    expect(debugGlassHiddenInGroups(), isEmpty);
+    hidden.value = true;
+    await tester.pump();
+    await tester.pump();
+    expect(debugGlassHiddenInGroups(), isEmpty);
+    hidden.value = false;
+    await tester.pump();
+    await tester.pump();
+    expect(debugGlassHiddenInGroups(), isEmpty);
+  });
+
   testWidgets('lists bounce at their ends: no stretch to draw the cards into a layer', (tester) async {
     await pumpApp(tester, storeFor(Scenario.typical, ThemeChoice.dark, GlassMaterial.glass));
     expect(find.byType(StretchingOverscrollIndicator), findsNothing);
