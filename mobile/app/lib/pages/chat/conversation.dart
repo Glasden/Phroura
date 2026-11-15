@@ -431,7 +431,7 @@ class LiveLine extends StatelessWidget {
   /// The words of what it does: a verb, and its object in monospace.
   static (String, String?) _does(L10n l, LiveStep live, String? cwd) {
     final use = live.use;
-    if (live.kind != LiveKind.tool || use == null) return (l.chatLiveThinking, null);
+    if (live.kind != LiveKind.tool || use == null) return (l.chatLiveWorking, null);
     final waitedOn = awaitedDelegation(use);
     if (waitedOn != null) return (l.chatAwaitingDelegation, waitedOn.isEmpty ? null : waitedOn);
     // Code Mode's code says in its own words what it does (protocol §6.22).

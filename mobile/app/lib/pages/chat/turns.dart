@@ -33,9 +33,10 @@ const _askTools = {'AskUserQuestion', 'ExitPlanMode'};
 enum TurnEnd { open, done, interrupted, failed }
 
 /// What an open turn does now (DESIGN-mobile §5.2): a call runs, it asks the
-/// user and waits, or, with neither, it thinks. The record has a thought
-/// only once it is written, so thinking is what is left when no call runs.
-enum LiveKind { tool, asking, thinking }
+/// user and waits, or, with neither in the record, it works. That is not
+/// called thinking: a thought is recorded only once written, and Claude Code
+/// can record a call after it has run (ADR-0057).
+enum LiveKind { tool, asking, working }
 
 class LiveStep {
   const LiveStep(this.kind, {this.use, this.since});
@@ -568,7 +569,7 @@ class Transcript {
       for (final r in t.rows) {
         if (r.at != null) since = r.at;
       }
-      return LiveStep(LiveKind.thinking, since: since);
+      return LiveStep(LiveKind.working, since: since);
     }
     if (_askTools.contains(pending.tool)) return LiveStep(LiveKind.asking, use: pending, since: pending.at);
     var use = pending;

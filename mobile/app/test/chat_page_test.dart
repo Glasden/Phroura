@@ -179,9 +179,9 @@ void main() {
     final line = find.byType(LiveLine);
     Finder says(String words) => find.textContaining(words, findRichText: true);
 
-    // The call returned and nothing runs: it thinks. What it said stays.
+    // The call returned and nothing runs: it works. What it said stays.
     await add('toolResult', {'toolId': 'toolu_r3', 'text': 'x'});
-    expect(find.descendant(of: line, matching: find.text('思考中')), findsOneWidget);
+    expect(find.descendant(of: line, matching: find.text('工作中')), findsOneWidget);
     expect(says('读 query 参数的只有两处'), findsOneWidget);
 
     // It says something else: that stands, alone.

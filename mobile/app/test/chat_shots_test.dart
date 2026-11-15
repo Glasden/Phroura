@@ -35,7 +35,7 @@ void main() {
       await shot(tester, 'chat-d3-$look');
     });
 
-    testWidgets('chat d2 thinking $look', (tester) async {
+    testWidgets('chat d2 working $look', (tester) async {
       final store = chatStore(theme: theme, material: material);
       await pumpChat(tester, store, r'$2');
       final chat = chatOf(store, r'$2');
@@ -55,7 +55,7 @@ void main() {
       // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
       chat.notifyListeners();
       await settle(tester);
-      await shot(tester, 'chat-d2-thinking-$look');
+      await shot(tester, 'chat-d2-working-$look');
     });
 
     testWidgets('chat d3 note $look', (tester) async {

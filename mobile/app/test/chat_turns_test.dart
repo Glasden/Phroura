@@ -101,7 +101,7 @@ void main() {
       row('user', {'text': 'go', 'at': time(0)}),
     ];
     LiveStep live() => Transcript(rows).turns.single.live!;
-    expect(live().kind, LiveKind.thinking);
+    expect(live().kind, LiveKind.working);
     expect(live().since, at);
 
     // Two calls at once: the later one still running is the one it says.
@@ -114,7 +114,7 @@ void main() {
     rows.add(row('toolResult', {'toolId': 'b', 'text': 'ok', 'at': time(3)}));
     expect(live().use!.toolId, 'a');
     rows.add(row('toolResult', {'toolId': 'a', 'text': 'x', 'at': time(4)}));
-    expect(live().kind, LiveKind.thinking);
+    expect(live().kind, LiveKind.working);
     expect(live().since, at.add(const Duration(seconds: 4)));
 
     // A call that never got its result stops counting once the agent went on.
@@ -122,7 +122,7 @@ void main() {
       row('toolUse', {'toolId': 'lost', 'tool': 'Bash', 'summary': 'sleep 1', 'at': time(5)}),
       row('text', {'text': 'next', 'at': time(6)}),
     ]);
-    expect(live().kind, LiveKind.thinking);
+    expect(live().kind, LiveKind.working);
 
     // Code Mode: Poll waits for the code before it, and says that code's words.
     rows.addAll([

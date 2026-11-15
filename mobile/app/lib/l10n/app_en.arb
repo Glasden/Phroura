@@ -808,9 +808,9 @@
   "@chatLinkTitle": {
     "description": "Title of the link confirmation (ADR-0023)."
   },
-  "chatLiveThinking": "Thinking",
-  "@chatLiveThinking": {
-    "description": "The last line of a turn under way while no tool call runs: the agent is thinking."
+  "chatLiveWorking": "Working",
+  "@chatLiveWorking": {
+    "description": "The last line of a turn under way while the transcript shows no tool call running. Not \"thinking\": the record of a step can arrive after its tool has finished, so a call may be running unseen."
   },
   "chatLoadingOlder": "Loading earlier messages",
   "@chatLoadingOlder": {
