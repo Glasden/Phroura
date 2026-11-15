@@ -21,6 +21,7 @@ class ChatScope extends InheritedWidget {
     required this.transcript,
     required this.folds,
     required this.image,
+    required this.heldImage,
     this.cwd,
     this.live = true,
     this.waiting = false,
@@ -53,8 +54,12 @@ class ChatScope extends InheritedWidget {
   /// Cards unfolded in this conversation, in memory only (§5.5).
   final Folds folds;
 
-  /// A picture's bytes, cached by the page.
-  final Future<Uint8List?> Function(ImageRef ref) image;
+  /// A picture's bytes, cached by the page: asking is what fetches them,
+  /// at once, or with [spaced] in turn after the others asked for so.
+  final Future<Uint8List?> Function(ImageRef ref, {bool spaced}) image;
+
+  /// The same when the page has asked for them before, null otherwise.
+  final Future<Uint8List?>? Function(ImageRef ref) heldImage;
 
   /// The process line of a turn was tapped: show its steps. Given the
   /// turn's id.

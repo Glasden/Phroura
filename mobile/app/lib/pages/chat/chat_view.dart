@@ -154,6 +154,10 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   double _sheet = 0;
   late ModelSwitch _switch;
   final _images = <ImageRef, Future<Uint8List?>>{};
+
+  /// Thumbnails waiting for their turn to ask (see [_image]).
+  final _spaced = <(ImageRef, Completer<Uint8List?>)>[];
+  Timer? _spacing;
   int _side = 0;
 
   /// The turns as the conversation's items, and their steps as the other
@@ -343,6 +347,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       _was = null;
       _sides.clear();
       _images.clear();
+      _dropSpaced();
       _switch.dispose();
       _switch = _newSwitch();
       _catalog = ModelCatalog.empty;
@@ -360,6 +365,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     WidgetsBinding.instance.removeObserver(this);
     _keyboardRest?.cancel();
     _keyboardLate?.cancel();
+    _dropSpaced();
     widget.handle.removeListener(_changed);
     widget.handle.attachments.removeListener(_syncOpen);
     _switch.dispose();
@@ -516,8 +522,42 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     );
   }
 
-  Future<Uint8List?> _image(ImageRef ref) =>
-      _images[ref] ??= widget.handle.image(offset: ref.offset, toolId: ref.toolId, index: ref.index);
+  /// A picture's bytes, asked for once. [spaced] is how thumbnails ask:
+  /// one after another, [ChatSize.shotSpacing] apart. A picture comes whole,
+  /// and a turn's five or six arriving together stall the page for as long
+  /// as all of them take to read; apart, frames are drawn between them.
+  Future<Uint8List?> _image(ImageRef ref, {bool spaced = false}) => _images[ref] ??= spaced ? _later(ref) : _fetch(ref);
+
+  Future<Uint8List?> _fetch(ImageRef ref) =>
+      widget.handle.image(offset: ref.offset, toolId: ref.toolId, index: ref.index);
+
+  Future<Uint8List?> _later(ImageRef ref) {
+    if (_spacing == null) {
+      _spacing = Timer(ChatSize.shotSpacing, _nextSpaced);
+      return _fetch(ref);
+    }
+    final got = Completer<Uint8List?>();
+    _spaced.add((ref, got));
+    return got.future;
+  }
+
+  void _nextSpaced() {
+    _spacing = null;
+    if (_spaced.isEmpty) return;
+    final (ref, got) = _spaced.removeAt(0);
+    _spacing = Timer(ChatSize.shotSpacing, _nextSpaced);
+    got.complete(_fetch(ref));
+  }
+
+  /// Nothing waits for the pictures of a transcript that is gone.
+  void _dropSpaced() {
+    _spacing?.cancel();
+    _spacing = null;
+    for (final (_, got) in _spaced) {
+      got.complete(null);
+    }
+    _spaced.clear();
+  }
 
   void _nearTop() {
     final h = widget.handle;
@@ -761,6 +801,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
         transcript: _tr,
         folds: _folds,
         image: _image,
+        heldImage: (ref) => _images[ref],
         cwd: widget.session?.path,
         live: live,
         waiting: waiting,

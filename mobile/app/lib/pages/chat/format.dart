@@ -80,6 +80,12 @@ abstract final class ChatSize {
   static const shotRadius = 14.0;
   static const shotsShown = 6;
 
+  /// How long a thumbnail stays where it is before it asks for its picture.
+  static const shotSettle = Duration(milliseconds: 300);
+
+  /// Between one thumbnail asking for its picture and the next.
+  static const shotSpacing = Duration(milliseconds: 120);
+
   /// Files a change summary lists before "show more".
   static const changeFiles = 5;
 

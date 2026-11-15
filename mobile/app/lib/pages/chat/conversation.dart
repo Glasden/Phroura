@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -530,7 +531,6 @@ class Thumb extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
     final l = L10n.of(context);
-    final scope = ChatScope.of(context);
     return Semantics(
       button: true,
       image: true,
@@ -551,7 +551,7 @@ class Thumb extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               // Covering its cell, a picture up to 3:1 stays sharp.
-              ShotImage(future: scope.image(image), fit: BoxFit.cover, bound: math.max(width, height) * 3),
+              _SettledShot(image: image, bound: math.max(width, height) * 3),
               if (more > 0)
                 ColoredBox(
                   color: t.veil,
@@ -564,6 +564,80 @@ class Thumb extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// A thumbnail's picture, asked for once the thumbnail has stayed where it
+/// is for [ChatSize.shotSettle], and not while earlier rows are on their way.
+///
+/// A picture comes whole (chat.image), some hundreds of KiB read on the
+/// thread that draws. A turn shows its first few, and those change with
+/// every page of earlier rows that joins the turn; a fling takes turns past
+/// the screen faster than their pictures arrive. Asked for at once, each of
+/// those was fetched to be thrown away, and the list stalled while they came.
+class _SettledShot extends StatefulWidget {
+  const _SettledShot({required this.image, required this.bound});
+  final ImageRef image;
+  final double bound;
+
+  @override
+  State<_SettledShot> createState() => _SettledShotState();
+}
+
+class _SettledShotState extends State<_SettledShot> {
+  Future<Uint8List?>? _future;
+  Timer? _wait;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_future == null && _wait == null) _begin();
+  }
+
+  @override
+  void didUpdateWidget(_SettledShot old) {
+    super.didUpdateWidget(old);
+    if (old.image != widget.image) _begin();
+  }
+
+  void _begin() {
+    _wait?.cancel();
+    _wait = null;
+    // What the page already has shows at once: a turn scrolled back to.
+    _future = ChatScope.of(context).heldImage(widget.image);
+    if (_future == null) _wait = Timer(ChatSize.shotSettle, _ask);
+  }
+
+  void _ask() {
+    _wait = null;
+    final image = widget.image;
+    // After the frame that is due: rows that came since are in it, and the
+    // thumbnail may show another picture by then.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _future != null || _wait != null || widget.image != image) return;
+      final scope = ChatScope.of(context);
+      if (scope.handle.loadingOlder) {
+        _wait = Timer(ChatSize.shotSettle, _ask);
+        return;
+      }
+      setState(() {
+        _future = scope.image(image, spaced: true);
+      });
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  void dispose() {
+    _wait?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final future = _future;
+    if (future == null) return const SizedBox.expand();
+    return ShotImage(future: future, fit: BoxFit.cover, bound: widget.bound);
   }
 }
 

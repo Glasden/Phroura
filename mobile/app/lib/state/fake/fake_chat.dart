@@ -99,6 +99,9 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
   int interrupts = 0;
   final agentsOpened = <String>[];
 
+  /// The pictures asked for, by the call that read each (null: the user's).
+  final imagesAsked = <String?>[];
+
   @override
   bool get hasOlder => older != null;
 
@@ -124,8 +127,10 @@ class FakeChat extends ChangeNotifier implements ChatHandle {
   }
 
   @override
-  Future<Uint8List?> image({required int offset, String? toolId, required int index}) =>
-      _shots[(offset, toolId, index)] ??= _shot(offset + index);
+  Future<Uint8List?> image({required int offset, String? toolId, required int index}) {
+    imagesAsked.add(toolId);
+    return _shots[(offset, toolId, index)] ??= _shot(offset + index);
+  }
 
   @override
   Future<Sent> send(String text, {List<String> attachments = const []}) async {

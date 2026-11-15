@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Thumb;
 import 'package:phroura/glass/glass.dart';
+import 'package:phroura/pages/chat/conversation.dart';
 import 'package:phroura/pages/chat/follow_list.dart';
+import 'package:phroura/pages/chat/format.dart';
 import 'package:phroura/pages/chat/markdown.dart';
 import 'package:phroura/shell/routes.dart';
 import 'package:phroura/state/chat.dart';
@@ -47,6 +49,14 @@ List<ChatRow> _turn(int n, {int steps = 6, bool ended = true}) => [
   ],
   if (ended) _row('text', {'text': '第 $n 轮改完了。\n\n- **原因**：~ref~ 不触发重渲染\n- 改成了 state'}),
   if (ended) _row('notice', {'notice': 'turnEnd', 'durationMs': 94000}),
+];
+
+/// Calls that each read a picture, [from] to [to].
+List<ChatRow> _shots(int from, int to) => [
+  for (var i = from; i < to; i++) ...[
+    _row('toolUse', {'toolId': 'shot$i', 'tool': 'Read', 'summary': 'shot-$i.png'}),
+    _row('toolResult', {'toolId': 'shot$i', 'images': 1}),
+  ],
 ];
 
 SessionView _session({String object = 'SearchPage.tsx'}) => SessionView(
@@ -241,6 +251,81 @@ void main() {
     await tester.pump();
     expect(page.builds.all['TurnView'], 1);
     expect(page.builds.all['_Lane'], isNull);
+  });
+
+  testWidgets('a thumbnail asks for its picture once it has stayed', (tester) async {
+    final page = await _open(tester, _turn(0, ended: false));
+    _add(page.chat, _shots(0, 1));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(page.chat.imagesAsked, isEmpty);
+    await settle(tester);
+    expect(page.chat.imagesAsked, ['shot0']);
+  });
+
+  testWidgets('a turn\'s thumbnails ask for their pictures one after another', (tester) async {
+    final page = await _open(tester, _turn(0, ended: false));
+    _add(page.chat, _shots(0, 4));
+    await tester.pump();
+    await tester.pump(ChatSize.shotSettle + const Duration(milliseconds: 20));
+    await tester.pump();
+    expect(page.chat.imagesAsked, ['shot0']);
+    await tester.pump(ChatSize.shotSpacing);
+    expect(page.chat.imagesAsked, ['shot0', 'shot1']);
+    await settle(tester);
+    expect(page.chat.imagesAsked, ['shot0', 'shot1', 'shot2', 'shot3']);
+  });
+
+  testWidgets('pictures a turn shows only between two pages of earlier rows are not asked for', (tester) async {
+    // A turn shows its first six. The page loaded first has the last six of
+    // eighteen, and each page before it brings six that take their place.
+    // What is loaded is shorter than the screen, so the page before it is
+    // asked for as soon as one comes.
+    final turn = [
+      _row('user', {'text': '看看这几页'}),
+      ..._shots(0, 18),
+      _row('text', {'text': '都看过了。'}),
+      _row('notice', {'notice': 'turnEnd', 'durationMs': 94000}),
+    ];
+    final page = await _open(tester, turn.skip(25).toList(), older: turn.skip(13).take(12).toList());
+    expect(find.byType(Thumb), findsWidgets);
+    expect(page.chat.loadingOlder, isTrue);
+    page.chat.finishOlder();
+    page.chat.older = turn.take(13).toList();
+    page.chat.loadOlder();
+    await settle(tester);
+    expect(page.chat.loadingOlder, isTrue);
+    expect(page.chat.imagesAsked, isEmpty);
+    page.chat.finishOlder();
+    await settle(tester);
+    expect(find.text('看看这几页'), findsOneWidget);
+    // Those the strip has built, of the six it shows now, and no other.
+    expect(page.chat.imagesAsked, isNotEmpty);
+    expect(page.chat.imagesAsked.toSet().difference({for (var i = 0; i < 6; i++) 'shot$i'}), isEmpty);
+  });
+
+  testWidgets('a picture the page has shows at once in a thumbnail built again', (tester) async {
+    final page = await _open(tester, [
+      _row('user', {'text': '看这张'}),
+      ..._shots(0, 1),
+      _row('text', {'text': '看过了。'}),
+      _row('notice', {'notice': 'turnEnd', 'durationMs': 94000}),
+      for (var n = 1; n < 30; n++) ..._turn(n),
+    ]);
+    expect(page.chat.imagesAsked, isEmpty);
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 20000));
+    await settle(tester);
+    expect(page.chat.imagesAsked, ['shot0']);
+    expect(find.byType(ShotImage), findsOneWidget);
+    // Away, where the list drops it, and back.
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -20000));
+    await settle(tester);
+    expect(find.byType(Thumb, skipOffstage: false), findsNothing);
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, 20000));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byType(ShotImage, skipOffstage: false), findsOneWidget);
+    expect(page.chat.imagesAsked, ['shot0']);
   });
 
   testWidgets('the steps of a long turn are built as far as they show', (tester) async {
