@@ -127,6 +127,18 @@ throw $issue
 
 func pickChatAttachment(t *testing.T, w *terminal, file string) {
 	t.Helper()
+	x, y, ok := w.One(drive.ByLabel(tx.ChatAttach()).Role("button")).Center()
+	if !ok {
+		t.Fatal("the attachment button has no bounds")
+	}
+	pickFileAt(t, w, file, x, y)
+	w.Shown("the attachment card", drive.ByLabel(filepath.Base(file)))
+}
+
+// pickFileAt clicks (x, y), which opens the system's file chooser, and
+// answers the chooser with file.
+func pickFileAt(t *testing.T, w *terminal, file string, x, y float64) {
+	t.Helper()
 	windowsInfo, err := w.C.Windows()
 	if err != nil {
 		t.Fatal(err)
@@ -150,10 +162,6 @@ func pickChatAttachment(t *testing.T, w *terminal, file string) {
 		}
 		done <- ""
 	}()
-	x, y, ok := w.One(drive.ByLabel(tx.ChatAttach()).Role("button")).Center()
-	if !ok {
-		t.Fatal("the attachment button has no bounds")
-	}
 	// The app's main thread is in the native modal loop until the picker
 	// closes. Send a click without waiting for the mygo window to settle.
 	if err := w.C.Input(drive.Click(x, y)); err != nil {
@@ -162,7 +170,6 @@ func pickChatAttachment(t *testing.T, w *terminal, file string) {
 	if failure := <-done; failure != "" {
 		t.Fatal(failure)
 	}
-	w.Shown("the attachment card", drive.ByLabel(filepath.Base(file)))
 }
 
 func writeChatTestPNG(t *testing.T, file string, fill color.Color) {
