@@ -1,6 +1,6 @@
 # ADR-0044 Claude Code 原生的子代理和工作流：保留，只读地显示在 Chat 里，状态取自它自己的文件
 
-- 状态：已采纳，四步都已实现（依据是 spike S21 和取自它的夹具，验证到第 4 级：Windows 真机上的场景 `TestChatAgents` 把夹具放到真实服务器，用替身进程发 hook，走的是真实的 helper、tmux 和 SSH；S21 没跑的几项见 `docs/PROGRESS.md`，第 5 级真实 Claude Code 的端到端还没看）。实现时定下的细节以 `docs/protocol.md` 和 `docs/DESIGN.md` 为准，和下文不一样的有三处：子代理的行和工作流的卡片不挤在 `Agent`、`Workflow` 那一行里，而是放在段的标题下面（过程收起时在回合那一行下面），位置同读到的图片（DESIGN §9.20）；点开代理的记录时对话的订阅不断，顶上的状态靠它；`session.status` 的 `background` 数的是 `subagents`、`workflows`、`other`，没有单列 shell，S21 没见过它的 `type`（protocol §5.5）
+- 状态：已采纳，四步都已实现（依据是 spike S21 和取自它的夹具，验证到第 4 级：Windows 真机上的场景 `TestChatAgents` 把夹具放到真实服务器，用替身进程发 hook，走的是真实的 helper、tmux 和 SSH；S21 没跑的几项见 `docs/PROGRESS.md`，第 5 级真实 Claude Code 的端到端还没看）。实现时定下的细节以 `docs/protocol.md` 和 `docs/DESIGN.md` 为准，和下文不一样的有三处：子代理的行和工作流的卡片不挤在 `Agent`、`Workflow` 那一行里，而是放在段的标题下面（过程收起时在回合那一行下面），位置同读到的图片（DESIGN §9.20）；点开代理的记录时对话的订阅不断，顶上的状态靠它；`session.status` 的 `background` 数的是 `subagents`、`workflows`、`other`，没有单列 shell，S21 没见过它的 `type`（protocol §5.5）。第 2 条的"不加设置项"已被 ADR-0060 取代
 - 日期：2026-11-12
 
 ## 背景
