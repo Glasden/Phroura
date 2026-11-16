@@ -14,6 +14,8 @@ import (
 
 var (
 	ErrNotFound   = errors.New("file not found")
+	ErrExists     = errors.New("file exists")
+	ErrLink       = errors.New("symbolic link")
 	ErrPermission = errors.New("permission denied")
 	ErrNotRegular = errors.New("not a regular file")
 	ErrNotDir     = errors.New("not a directory")
@@ -22,7 +24,12 @@ var (
 	ErrNoSession  = errors.New("SSH session refused")
 	ErrClosed     = errors.New("SFTP session closed")
 	ErrTooLarge   = errors.New("directory too large")
-	errIO         = errors.New("SFTP operation failed")
+	// ErrChanged means the file's content is not what the caller expected.
+	ErrChanged = errors.New("file changed")
+	// ErrPartial means saving failed after opening the file for writing; its
+	// contents may already have been truncated or partly written.
+	ErrPartial = errors.New("file partly written")
+	errIO      = errors.New("SFTP operation failed")
 )
 
 // NotRegularError includes the type rejected before reading a file.
@@ -33,6 +40,13 @@ func (e *NotRegularError) Unwrap() error { return ErrNotRegular }
 
 // safeError deliberately discards remote messages and paths embedded in errors.
 func safeError(err error) error {
+	if errors.Is(err, ErrPartial) {
+		return fmt.Errorf("%w: %w", ErrPartial, safeErrorCause(err))
+	}
+	return safeErrorCause(err)
+}
+
+func safeErrorCause(err error) error {
 	if err == nil {
 		return nil
 	}
@@ -45,7 +59,7 @@ func safeError(err error) error {
 			}
 		}
 	}
-	for _, known := range []error{context.Canceled, context.DeadlineExceeded, ErrNotFound, ErrPermission, ErrNotRegular, ErrNotDir, ErrLocalRead, ErrNoSFTP, ErrNoSession, ErrClosed, ErrTooLarge, fs.ErrInvalid} {
+	for _, known := range []error{context.Canceled, context.DeadlineExceeded, ErrNotFound, ErrExists, ErrLink, ErrPermission, ErrNotRegular, ErrNotDir, ErrLocalRead, ErrNoSFTP, ErrNoSession, ErrClosed, ErrTooLarge, ErrChanged, fs.ErrInvalid} {
 		if errors.Is(err, known) {
 			var nr *NotRegularError
 			if known == ErrNotRegular && errors.As(err, &nr) {
@@ -67,11 +81,15 @@ func safeError(err error) error {
 			return ErrNotFound
 		case 3:
 			return ErrPermission
+		case 11: // SSH_FX_FILE_ALREADY_EXISTS
+			return ErrExists
 		case 6, 7:
 			return ErrClosed
 		}
 	}
 	switch {
+	case errors.Is(err, fs.ErrExist):
+		return ErrExists
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, sftp.ErrSSHFxNoSuchFile):
 		return ErrNotFound
 	case errors.Is(err, fs.ErrPermission), errors.Is(err, sftp.ErrSSHFxPermissionDenied):

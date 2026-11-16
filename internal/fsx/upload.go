@@ -39,6 +39,17 @@ type Uploaded struct {
 // Any failure or cancellation removes all files this call created, including
 // partial files, using a fresh session and an independent, bounded context.
 func (c *Client) Upload(ctx context.Context, dir string, files []UploadFile, progress func(i int, done int64)) ([]Uploaded, error) {
+	return c.upload(ctx, dir, files, progress, "")
+}
+
+// UploadInto is Upload for a folder of the user's own files, as the file
+// browser's (ADR-0059): the files are created with the mode the server's
+// umask leaves of 0666, as its other programs make theirs, not 0600.
+func (c *Client) UploadInto(ctx context.Context, dir string, files []UploadFile, progress func(i int, done int64)) ([]Uploaded, error) {
+	return c.upload(ctx, dir, files, progress, umaskCreation)
+}
+
+func (c *Client) upload(ctx context.Context, dir string, files []UploadFile, progress func(i int, done int64), mark string) ([]Uploaded, error) {
 	dir, err := absolute(dir)
 	if err != nil {
 		return nil, safeError(err)
@@ -75,7 +86,7 @@ func (c *Client) Upload(ctx context.Context, dir string, files []UploadFile, pro
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			remote, name, err := createUpload(ctx, s.sc, dir, file.Name)
+			remote, name, err := createUpload(ctx, s.sc, dir, file.Name, mark)
 			if err != nil {
 				if name != "" {
 					possible = path.Join(dir, name)
@@ -112,7 +123,7 @@ func (c *Client) Upload(ctx context.Context, dir string, files []UploadFile, pro
 // when preflight Lstat confirmed absence, so the caller can clean up a file
 // whose HANDLE response may have been lost. Another actor can still create an
 // empty file between Lstat and OPEN; cleanup cannot distinguish that file.
-func createUpload(ctx context.Context, sc *sftp.Client, dir, name string) (*sftp.File, string, error) {
+func createUpload(ctx context.Context, sc *sftp.Client, dir, name, mark string) (*sftp.File, string, error) {
 	ext := path.Ext(name)
 	if ext == name { // A lone leading dot belongs to the base name.
 		ext = ""
@@ -132,7 +143,8 @@ func createUpload(ctx context.Context, sc *sftp.Client, dir, name string) (*sftp
 			continue // Includes dangling symlinks; do not OPEN an occupied name.
 		}
 		absent := safeError(statErr) == ErrNotFound
-		file, err := sc.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+		// mark is umaskCreation or nothing (upload_permissions.go).
+		file, err := sc.OpenFile(mark+p, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 		if err == nil {
 			return file, candidate, nil
 		}
