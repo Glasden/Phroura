@@ -117,6 +117,13 @@ func (a *App) startServe(c *connection, helper string) {
 				}
 			})
 		},
+		OnFSJob: func(j proto.FSJob) {
+			a.o.Platform.Post(func() {
+				if live() {
+					a.fsJob(c, j)
+				}
+			})
+		},
 		OnPorts: func(s proto.PortsSnapshot) {
 			a.o.Platform.Post(func() {
 				if live() {
@@ -141,6 +148,7 @@ func (a *App) startServe(c *connection, helper string) {
 				if s.Kind != chanb.Ready {
 					// A serve started again knows nothing of the old one's jobs.
 					a.gitJobsLost(c)
+					a.fsJobsLost(c)
 					a.chatsNotReady(c)
 					a.tunnelsUnavailable(c)
 					c.routesReady.Store(false)
@@ -468,6 +476,9 @@ func (a *App) closed(name string) {
 // (DESIGN §9.13), and takes it out of the window once it is gone. UI
 // thread.
 func (a *App) closeSession(name string) {
+	if !a.unsavedAsk(func(tab *fileTab) bool { return tab.owner == name }, func() { a.closeSession(name) }) {
+		return
+	}
 	c := a.current
 	if c == nil || !a.live(c) || c.serveClient() == nil || !a.tmuxAvailable {
 		a.logf("close session: channel B or tmux is not available")

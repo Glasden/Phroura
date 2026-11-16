@@ -31,6 +31,7 @@ type browseTab struct {
 	treeOpened                 map[string]uint64
 	treeSequence               uint64
 	treeNext                   time.Time
+	write                      browseWrite
 }
 
 func (tab *browseTab) stopGitTimer() {
@@ -135,6 +136,10 @@ func (a *App) browseGo(tab *browseTab, dir string) {
 	tab.treeNext = time.Time{}
 	b := tab.browse
 	b.Dir, b.Home = path.Clean(dir), a.serverHome
+	if b.Edit != nil && !b.Edit.Busy {
+		// A name half typed is of the folder left.
+		b.Edit = nil
+	}
 	b.State, b.Failure, b.Skeleton = view.BrowseLoading, "", false
 	b.Entries, b.Total, b.Git, b.OtherWorktree, tab.gitChanges = nil, 0, nil, nil, nil
 	tab.gitNext = time.Time{}
@@ -175,7 +180,7 @@ func browseEntries(infos []fsx.Info) []view.Entry {
 	entries := make([]view.Entry, 0, len(infos))
 	for _, info := range infos {
 		entries = append(entries, view.Entry{Name: info.Name, Dir: directory(info), Link: info.Kind == fsx.Symlink,
-			Hidden: strings.HasPrefix(info.Name, "."), Size: info.Size, Time: info.ModTime})
+			Hidden: strings.HasPrefix(info.Name, "."), Size: info.Size, Time: info.ModTime, Perm: uint32(info.Mode.Perm())})
 	}
 	slices.SortFunc(entries, func(a, b view.Entry) int {
 		if a.Dir != b.Dir {
@@ -308,6 +313,7 @@ func (a *App) subscribeBrowse(tab *browseTab, c *connection) {
 }
 
 func (a *App) browsesDisconnected(c *connection) {
+	a.fsJobsLost(c)
 	for _, registered := range a.rightTabs {
 		if tab, ok := registered.(*browseTab); ok && (tab.connection == c || a.current == c) {
 			tab.release(a)

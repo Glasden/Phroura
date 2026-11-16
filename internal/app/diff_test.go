@@ -55,6 +55,13 @@ type diffServe struct {
 	jobs    chan proto.GitJob
 	runs    []proto.GitRunParams
 	cancels []string
+	// fsRun answers fs.run, nil for method_not_found; fsJobs are the fs.job
+	// events sent after an answer, up to the one that ends the job. Runs on
+	// the server's goroutine, outside the lock.
+	fsRun     func(p proto.FSRunParams) (proto.FSRunResult, error)
+	fsJobs    chan proto.FSJob
+	fsRuns    []proto.FSRunParams
+	fsCancels []string
 	// turnChanges and turnFile answer chat.turnChanges and chat.turnFile
 	// (ADR-0040), nil for method_not_found. Run on the server's goroutine,
 	// outside the lock.
@@ -129,6 +136,41 @@ func (f *diffServe) dial(context.Context) (io.ReadWriteCloser, error) {
 				})
 			}
 			return result, err
+		case proto.MethodFSRun:
+			var p proto.FSRunParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.fsRuns = append(f.fsRuns, p)
+			fn, jobs := f.fsRun, f.fsJobs
+			f.mu.Unlock()
+			if fn == nil {
+				return nil, proto.Errorf(proto.CodeMethodNotFound, "unsupported")
+			}
+			result, err := fn(p)
+			if err == nil && jobs != nil {
+				r.AfterReply(func() {
+					go func() {
+						for j := range jobs {
+							_ = r.Notify(proto.NotifyFSJob, j)
+							if j.State != proto.FSJobRunning {
+								return
+							}
+						}
+					}()
+				})
+			}
+			return result, err
+		case proto.MethodFSCancel:
+			var p proto.FSCancelParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.fsCancels = append(f.fsCancels, p.Job)
+			f.mu.Unlock()
+			return proto.FSCancelResult{}, nil
 		case proto.MethodGitCancel:
 			var p proto.GitCancelParams
 			if err := r.Decode(&p); err != nil {

@@ -155,7 +155,16 @@ func main() {
 		})
 		// Quitting, as from the tray's menu, closes the window whatever the
 		// setting says.
-		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.AllowClose() })
+		mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+			// Unless files have unsaved changes: the window comes back to
+			// ask about them, and the answer closes it (ADR-0059).
+			if !a.BeforeQuit() {
+				e.PreventDefault()
+				p.Post(p.Activate)
+				return
+			}
+			a.AllowClose()
+		})
 		p.win.OnFocus(a.WindowFocused)
 		// The spinners and rings stop asking for frames while minimized or
 		// in the tray: Windows keeps painting a minimized window (DESIGN

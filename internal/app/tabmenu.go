@@ -26,7 +26,9 @@ func (a *App) tabMenu(action view.Action) {
 		right.Tabs[i].Pinned = false
 	case view.DoCloseOtherTabs:
 		for _, tab := range slices.Clone(right.Tabs) {
-			if tab.ID != action.Tab && !tab.Pinned {
+			// A file with unsaved changes stays, as a pinned tab does: it
+			// closes one at a time, where the user is asked (ADR-0059).
+			if tab.ID != action.Tab && !tab.Pinned && !tab.File.Dirty() {
 				a.noteDiffClosed(tab.ID)
 				a.destroyRightTab(tab.ID)
 			}

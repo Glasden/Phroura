@@ -127,10 +127,20 @@ func (a *App) openedFrom(tab, from rightTab) {
 // clearSessionRightTabs also removes orphaned registrations whose pane
 // was already lost, and pane entries without a registered resource.
 func (a *App) clearSessionRightTabs(owner string) {
+	kept := false
 	for id, tab := range a.rightTabs {
 		if tab.tabState().owner == owner {
+			// A session can end with no one asked: its files with unsaved
+			// changes wait in the Unassigned tab (ADR-0059).
+			if owner != unownedOwner && !a.unsavedOK && a.keepUnsaved(tab) {
+				kept = true
+				continue
+			}
 			a.destroyRightTab(id)
 		}
+	}
+	if kept {
+		a.syncUnowned()
 	}
 	delete(a.rights, owner)
 	if a.rightSession == owner {

@@ -283,6 +283,10 @@ func (s *Shell) Connect(target string) {
 			return
 		}
 	}
+	// Another host takes the window: the files of this one go with it.
+	if s.app != nil && !s.app.UnsavedAsk(func() { s.Connect(target) }) {
+		return
+	}
 	previous := s.Model()
 	if old := s.app; old != nil {
 		old.Shutdown()
@@ -434,10 +438,7 @@ func (s *Shell) do(action view.Action) {
 	}
 	switch action.Kind {
 	case view.DoCloseWindow:
-		// After the frame that asked: closing destroys the window that
-		// frame is being built in.
-		s.closeConfirmed = true
-		s.o.App.Platform.Post(s.o.App.Platform.Close)
+		s.closeWindow()
 	case view.DoHideToTray:
 		// Only this close: the window comes back, and closing it asks again.
 		s.o.App.Platform.Post(s.o.App.Platform.HideToTray)
@@ -568,13 +569,37 @@ func (s *Shell) BeforeClose() bool {
 	}
 	switch s.Model().Settings.CloseAction {
 	case view.CloseQuit:
-		return true
+		// Unless files have unsaved changes: then the user is asked first,
+		// and their answer closes the window (ADR-0059).
+		return s.app == nil || s.app.UnsavedAsk(s.closeWindow)
 	case view.CloseToTray:
 		s.o.App.Platform.Post(s.o.App.Platform.HideToTray)
 	default:
 		s.Model().Closing = true
 	}
 	return false
+}
+
+// closeWindow closes the native window, as the user chose, once no unsaved
+// changes are in its way.
+func (s *Shell) closeWindow() {
+	if s.app != nil && !s.app.UnsavedAsk(s.closeWindow) {
+		return
+	}
+	// After the frame that asked: closing destroys the window that frame
+	// is being built in.
+	s.closeConfirmed = true
+	s.o.App.Platform.Post(s.o.App.Platform.Close)
+}
+
+// BeforeQuit reports whether the app may quit now, as from the tray's menu:
+// not while files have unsaved changes. Then it asks, the caller shows the
+// window, and the user's answer closes it.
+func (s *Shell) BeforeQuit() bool {
+	if s.closeConfirmed || s.shutdown || s.app == nil {
+		return true
+	}
+	return s.app.UnsavedAsk(s.closeWindow)
 }
 
 // AllowClose lets the window close from now on, whatever the setting says:

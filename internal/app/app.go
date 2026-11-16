@@ -222,48 +222,55 @@ type App struct {
 	diffSeq                      uint64                  // orders diff tabs' openings and the user's choices in them
 	gitJobs                      map[string]*diffTab     // UI thread: the Git tabs' running writes by job ID (ADR-0031)
 	gitEarly                     map[string]proto.GitJob // UI thread: git.job events that came before git.run's answer
-	downloads                    map[string]bool
-	pickerGeneration             uint64
-	completeGeneration           uint64
-	linkToasts                   []linkToast // UI thread, rendered by buildTerminal
-	copyingImage                 bool        // UI thread
-	nextRightTab                 uint64
-	title                        string                             // UI thread: the window's, as last set
-	after                        func(time.Duration, func()) func() // UI thread; injected by unit tests
-	update                       updateState                        // UI thread; the dev channel (ADR-0036)
-	probe                        func(context.Context, string) (int, bool)
-	tmux                         *proto.TmuxSnapshot         // UI thread: channel B's last, nil before any
-	serverHome                   string                      // UI thread: from channel B's hello
-	tmuxAvailable                bool                        // UI thread: from channel B's hello
-	creating                     map[string]bool             // UI thread: sessions asked for, not yet in a snapshot
-	plainShell                   bool                        // UI thread: no tmux on the server; terminals run the login shell
-	history                      []proto.AgentSession        // UI thread: sessions.list's last
-	historyBusy                  bool                        // UI thread: a sessions.list in flight
-	now                          func() time.Time            // injected by unit tests
-	statuses                     map[string]agentStatus      // UI thread: session.status by session
-	liveContexts                 map[string]liveContext      // UI thread: last agent.context by session
-	liveModels                   map[string]liveModel        // UI thread: the last agent.model by session (ADR-0037)
-	resumable                    map[string]resumableSession // UI thread: gone sessions whose conversations rows resume, by name
-	closing                      map[string]int              // UI thread: closes on their way, by session; those are not to be resumable
-	hookRoots                    map[string][]string         // UI thread: sessions.list roots hooks told of, by agent
-	usage                        usageState                  // UI thread: the agents' usage for the status bar (ADR-0043)
-	statusTimer                  func()                      // UI thread: cancels the wait of regroupAfterGrace
-	historyTimer                 func()                      // UI thread: cancels a sessions.list to come
-	listHoldTimer                func()                      // UI thread: cancels the limit of Model.ListHeld
-	retryTimer                   func()                      // UI thread: cancels the reconnect countdown
-	retryGeneration              uint64                      // rejects already queued countdown callbacks
-	appliedReconnect             conn.Settings
-	appliedPermissions           []view.Permission
-	secretsGeneration            uint64
-	grantsVersion                uint64
-	grantsSynced                 bool
-	appliedIgnoredPorts          []int
-	notifications                map[string]notificationGroup
-	autos                        map[string]*sessionAuto // UI thread: automatic showing, by session (ADR-0014)
-	autoSeen                     string                  // UI thread: the session last looked at for being shown
-	autoOn                       bool                    // UI thread: the setting for automatic showing as last seen
-	browseTreeSeen               bool                    // UI thread: the tree setting applied to browsers
-	browseSeen                   *browseTab              // UI thread: the file browser the window last showed
+	fsJobs                       map[string]*browseTab   // UI thread: the browsers' running removals by job ID (ADR-0059)
+	fsEarly                      map[string]proto.FSJob  // UI thread: the ends of fs.job that came before fs.run's answer
+	// What waits for the user's answer about unsaved changes (unsavedAsk),
+	// and unsavedOK while it goes on after it. UI thread.
+	unsavedMatch        func(*fileTab) bool
+	unsavedThen         func()
+	unsavedOK           bool
+	downloads           map[string]bool
+	pickerGeneration    uint64
+	completeGeneration  uint64
+	linkToasts          []linkToast // UI thread, rendered by buildTerminal
+	copyingImage        bool        // UI thread
+	nextRightTab        uint64
+	title               string                             // UI thread: the window's, as last set
+	after               func(time.Duration, func()) func() // UI thread; injected by unit tests
+	update              updateState                        // UI thread; the dev channel (ADR-0036)
+	probe               func(context.Context, string) (int, bool)
+	tmux                *proto.TmuxSnapshot         // UI thread: channel B's last, nil before any
+	serverHome          string                      // UI thread: from channel B's hello
+	tmuxAvailable       bool                        // UI thread: from channel B's hello
+	creating            map[string]bool             // UI thread: sessions asked for, not yet in a snapshot
+	plainShell          bool                        // UI thread: no tmux on the server; terminals run the login shell
+	history             []proto.AgentSession        // UI thread: sessions.list's last
+	historyBusy         bool                        // UI thread: a sessions.list in flight
+	now                 func() time.Time            // injected by unit tests
+	statuses            map[string]agentStatus      // UI thread: session.status by session
+	liveContexts        map[string]liveContext      // UI thread: last agent.context by session
+	liveModels          map[string]liveModel        // UI thread: the last agent.model by session (ADR-0037)
+	resumable           map[string]resumableSession // UI thread: gone sessions whose conversations rows resume, by name
+	closing             map[string]int              // UI thread: closes on their way, by session; those are not to be resumable
+	hookRoots           map[string][]string         // UI thread: sessions.list roots hooks told of, by agent
+	usage               usageState                  // UI thread: the agents' usage for the status bar (ADR-0043)
+	statusTimer         func()                      // UI thread: cancels the wait of regroupAfterGrace
+	historyTimer        func()                      // UI thread: cancels a sessions.list to come
+	listHoldTimer       func()                      // UI thread: cancels the limit of Model.ListHeld
+	retryTimer          func()                      // UI thread: cancels the reconnect countdown
+	retryGeneration     uint64                      // rejects already queued countdown callbacks
+	appliedReconnect    conn.Settings
+	appliedPermissions  []view.Permission
+	secretsGeneration   uint64
+	grantsVersion       uint64
+	grantsSynced        bool
+	appliedIgnoredPorts []int
+	notifications       map[string]notificationGroup
+	autos               map[string]*sessionAuto // UI thread: automatic showing, by session (ADR-0014)
+	autoSeen            string                  // UI thread: the session last looked at for being shown
+	autoOn              bool                    // UI thread: the setting for automatic showing as last seen
+	browseTreeSeen      bool                    // UI thread: the tree setting applied to browsers
+	browseSeen          *browseTab              // UI thread: the file browser the window last showed
 	// inAppNotices are the merge groups of agents' notifications shown in
 	// the window, by session.
 	inAppNotices map[string]notificationGroup
@@ -753,6 +760,10 @@ func (a *App) do(action view.Action) {
 		a.browseProject(action.Dir)
 	case view.DoBrowseGo, view.DoBrowseOpen, view.DoBrowseTermDir, view.DoBrowseRefresh, view.DoBrowseExpand, view.DoBrowseCollapse, view.DoBrowseCollapseAll:
 		a.browseAction(action)
+	case view.DoBrowseNewFile, view.DoBrowseNewDir, view.DoBrowseRename, view.DoBrowseEditCommit, view.DoBrowseEditCancel,
+		view.DoBrowseRemoveAsk, view.DoBrowseRemove, view.DoBrowseChmod, view.DoBrowseOpCancel, view.DoBrowseOpDismiss,
+		view.DoBrowseMove, view.DoBrowseCopy, view.DoBrowseDuplicate, view.DoBrowseUpload, view.DoBrowseDropFiles, view.DoBrowsePaste:
+		a.browseWriteAction(action)
 	case view.DoGitStage, view.DoGitUnstage, view.DoGitDiscard, view.DoGitHunk, view.DoGitCommit, view.DoGitAmend, view.DoGitCancel, view.DoGitTerminal, view.DoGitDismiss:
 		a.gitAction(action)
 	case view.DoBrowseChanges, view.DoDownload, view.DoOpenChanges, view.DoDiffChoose, view.DoDiffRetry, view.DoDiffBase, view.DoDiffWorktree, view.DoDiffAll, view.DoDiffFork, view.DoDiffTurn, view.DoDiffRefs,
@@ -764,6 +775,10 @@ func (a *App) do(action view.Action) {
 		a.pickerGo(action.Path)
 	case view.DoFileReveal, view.DoFileReload, view.DoFileDiff, view.DoFilePart, view.DoFileDownload, view.DoImageCopy:
 		a.fileAction(action)
+	case view.DoFileEdit, view.DoFileEditEnd, view.DoFileSave, view.DoFileSaveOver, view.DoFileSaveEnd, view.DoFileSaveClose:
+		a.fileEditAction(action)
+	case view.DoUnsavedDiscard:
+		a.unsavedDiscard()
 	case view.DoTunnelCreate, view.DoTunnelClose:
 		a.tunnelAction(action)
 	case view.DoPortPreview:

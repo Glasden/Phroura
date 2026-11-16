@@ -161,6 +161,10 @@ func (a *App) installUpdate() {
 	default:
 		return
 	}
+	// Installing restarts the window.
+	if !a.unsavedAsk(nil, a.installUpdate) {
+		return
+	}
 	offer := u.offer
 	u.generation++
 	u.checking = false

@@ -73,6 +73,10 @@ func (a *App) clearUnowned(id string) {
 	if right == nil {
 		return
 	}
+	if !a.unsavedAsk(func(tab *fileTab) bool { return tab.owner == unownedOwner && (id == "" || tab.id == id) },
+		func() { a.clearUnowned(id) }) {
+		return
+	}
 	for _, tb := range slices.Clone(right.Tabs) {
 		if id == "" || tb.ID == id {
 			a.destroyRightTab(tb.ID)

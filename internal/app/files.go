@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"path"
 	"slices"
@@ -33,6 +34,14 @@ type fileTab struct {
 	// keepTop is the line, from 1, at the top of the text as the user
 	// reloaded it, for the text read again (§9.11.3); 0 for none.
 	keepTop int
+	// sum is the SHA-256 of the file's bytes as the text was read or last
+	// saved, for a text that can be edited: a save writes only over these
+	// (ADR-0059). wrote is when the tab last saved it: stamp is of that.
+	sum   *[sha256.Size]byte
+	wrote time.Time
+	// editOnLoad: the user made the file just now, and the text is theirs
+	// to edit once it is read.
+	editOnLoad bool
 	// imageData is the bytes of the image shown, which its bitmap holds on
 	// to anyway, for copying it (DESIGN §9.11.4); nil while none shows.
 	imageData []byte
@@ -64,11 +73,13 @@ func (a *App) openFileTab(owner, p string, line int, user bool) (*fileTab, error
 	for i, model := range right.Tabs {
 		tab, ok := a.rightTabs[model.ID].(*fileTab)
 		if ok && tab.file.Path == p {
-			if user || line > 0 {
+			// A text the user edits stays where they are in it, whatever an
+			// agent opens (AGENTS.md invariant 4).
+			if (user || line > 0) && (user || tab.file.Edit == nil) {
 				tab.file.Line, tab.file.Column, tab.file.Target = max(0, line), 0, true
 				// A tail's lines are not the file's: a line is read in the
 				// head, as a new tab opened at a line reads it.
-				if line > 0 && tab.tail {
+				if line > 0 && tab.tail && tab.file.Edit == nil {
 					tab.tail, tab.keepTop = false, 0
 					a.readFile(tab, user)
 				}
@@ -119,6 +130,11 @@ func (a *App) fileAction(act view.Action) {
 	}
 	switch act.Kind {
 	case view.DoFileReload:
+		if tab.file.Dirty() && (a.current == nil || !a.live(a.current) || a.current.files == nil) {
+			// Nothing to read: the text typed is not given up for that.
+			tab.file.Edit.Problem = view.FileSaveOffline
+			return
+		}
 		tab.keepTop = 0
 		if tab.file.State == view.FileLoaded && tab.file.Code != nil && tab.file.Code.Buffer != nil {
 			if top := topLine(tab.file.Code); top > 0 {
@@ -195,6 +211,7 @@ type fileResult struct {
 	imageData []byte // the bytes of the image decoded
 	directory bool
 	stamp     *fileStamp
+	sum       *[sha256.Size]byte // of a text that can be edited
 }
 
 // fileStamp describes the entry when reading began, before any content I/O.
@@ -291,11 +308,22 @@ func loadFile(ctx context.Context, client *fsx.Client, p string, tail, image boo
 		}
 		out.file.State, out.file.Hidden = view.FileLoaded, hidden
 		out.file.Code = &editor.State{Buffer: buf, ReadOnly: true}
+		out.file.ReadOnly = fileReadOnly(content.Data, content.Truncated, buf.String(), hidden, out.file.CRLF)
+		if out.file.ReadOnly == view.FileEditable {
+			sum := sha256.Sum256(content.Data)
+			out.sum = &sum
+		}
 	}
 	return out
 }
 
 func (a *App) readFile(tab *fileTab, user bool) {
+	// Unsaved text is replaced only by the user's choice (ADR-0059).
+	if tab.file.Dirty() && !user {
+		return
+	}
+	editing := tab.file.Edit != nil
+	tab.file.Edit = nil
 	tab.generation++
 	tab.stamp = nil
 	tab.changeNamed = false
@@ -335,7 +363,13 @@ func (a *App) readFile(tab *fileTab, user bool) {
 				result.image.State = result.file.State
 			}
 			result.file.Path, result.file.Root = p, tab.file.Root
-			tab.stamp = result.stamp
+			tab.stamp, tab.sum, tab.wrote = result.stamp, result.sum, time.Time{}
+			if (editing || tab.editOnLoad) && result.file.State == view.FileLoaded && result.file.ReadOnly == view.FileEditable {
+				// Read again while being edited, it still is; made by the
+				// user just now, it is from the start.
+				result.file.Edit = &view.FileEdit{}
+			}
+			tab.editOnLoad = false
 			result.file.Line, result.file.Column, result.file.Target = tab.file.Line, tab.file.Column, tab.file.Target
 			result.file.CanDiff = fileCanDiff(c)
 			result.file.Change, result.file.ChangedAt = tab.file.Change, tab.file.ChangedAt
@@ -419,7 +453,11 @@ func (a *App) checkFileChange(tab *fileTab, c *connection, named bool) {
 				return
 			} else {
 				a.subscribeFile(tab, c)
-				if !tab.changeNamed && tab.stamp != nil && tab.stamp.matches(info) {
+				// The tab's own save is told of too, shortly after it.
+				own := !tab.wrote.IsZero() && a.now().Sub(tab.wrote) < ownWriteWindow
+				if (!tab.changeNamed || own) && tab.stamp != nil && tab.stamp.matches(info) {
+					// As read, or as the tab itself wrote it.
+					tab.changeNamed = false
 					return
 				}
 			}
