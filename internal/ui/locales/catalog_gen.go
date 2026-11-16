@@ -21344,6 +21344,196 @@ func (msgs Messages) SettingsChatImagesNote() string {
 	return Catalog.Format(msgs.locale, "settingsChatImagesNote", nil)
 }
 
+// SettingsChatAgentCards says "Subagents and workflows"
+// in the language the app shows.
+//
+// Settings, Chat: the segmented control for how much of the cards of Claude
+// Code's own subagents and workflows the Chat shows (ADR-0060).
+func SettingsChatAgentCards() string { return In(i18n.Locale()).SettingsChatAgentCards() }
+
+// SettingsChatAgentCards says "Subagents and workflows"
+// in the language of msgs.
+//
+// Settings, Chat: the segmented control for how much of the cards of Claude
+// Code's own subagents and workflows the Chat shows (ADR-0060).
+func (msgs Messages) SettingsChatAgentCards() string {
+	return Catalog.Format(msgs.locale, "settingsChatAgentCards", nil)
+}
+
+// SettingsChatAgentCardsNote says "Claude Code's own subagents and workflows: under the work that started them, and where their results come back."
+// in the language the app shows.
+//
+// Settings, Chat: note under the subagents' and workflows' cards control.
+func SettingsChatAgentCardsNote() string { return In(i18n.Locale()).SettingsChatAgentCardsNote() }
+
+// SettingsChatAgentCardsNote says "Claude Code's own subagents and workflows: under the work that started them, and where their results come back."
+// in the language of msgs.
+//
+// Settings, Chat: note under the subagents' and workflows' cards control.
+func (msgs Messages) SettingsChatAgentCardsNote() string {
+	return Catalog.Format(msgs.locale, "settingsChatAgentCardsNote", nil)
+}
+
+// SettingsChatDelegationCards says "Delegations"
+// in the language the app shows.
+//
+// Settings, Chat: the segmented control for how much of the cards of the
+// rounds of phroura delegate the Chat shows (ADR-0060).
+func SettingsChatDelegationCards() string { return In(i18n.Locale()).SettingsChatDelegationCards() }
+
+// SettingsChatDelegationCards says "Delegations"
+// in the language of msgs.
+//
+// Settings, Chat: the segmented control for how much of the cards of the
+// rounds of phroura delegate the Chat shows (ADR-0060).
+func (msgs Messages) SettingsChatDelegationCards() string {
+	return Catalog.Format(msgs.locale, "settingsChatDelegationCards", nil)
+}
+
+// SettingsChatDelegationCardsNote says "Each round of phroura delegate: what it was asked under the call that started it, what came back where its notice is.…"
+// in the language the app shows.
+//
+// Settings, Chat: note under the delegations' cards control. 'phroura
+// delegate' is a command, as typed.
+func SettingsChatDelegationCardsNote() string {
+	return In(i18n.Locale()).SettingsChatDelegationCardsNote()
+}
+
+// SettingsChatDelegationCardsNote says "Each round of phroura delegate: what it was asked under the call that started it, what came back where its notice is.…"
+// in the language of msgs.
+//
+// Settings, Chat: note under the delegations' cards control. 'phroura
+// delegate' is a command, as typed.
+func (msgs Messages) SettingsChatDelegationCardsNote() string {
+	return Catalog.Format(msgs.locale, "settingsChatDelegationCardsNote", nil)
+}
+
+// SettingsChatCardsHidden says "Hidden"
+// in the language the app shows.
+//
+// Settings, Chat: a level of the cards' controls: no line and no card; a
+// notice that brought a result back is its line of small text.
+func SettingsChatCardsHidden() string { return In(i18n.Locale()).SettingsChatCardsHidden() }
+
+// SettingsChatCardsHidden says "Hidden"
+// in the language of msgs.
+//
+// Settings, Chat: a level of the cards' controls: no line and no card; a
+// notice that brought a result back is its line of small text.
+func (msgs Messages) SettingsChatCardsHidden() string {
+	return Catalog.Format(msgs.locale, "settingsChatCardsHidden", nil)
+}
+
+// SettingsChatCardsLine says "Line"
+// in the language the app shows.
+//
+// Settings, Chat: a level of the cards' controls: one line for the cards of
+// a segment or a notice, which opens into them.
+func SettingsChatCardsLine() string { return In(i18n.Locale()).SettingsChatCardsLine() }
+
+// SettingsChatCardsLine says "Line"
+// in the language of msgs.
+//
+// Settings, Chat: a level of the cards' controls: one line for the cards of
+// a segment or a notice, which opens into them.
+func (msgs Messages) SettingsChatCardsLine() string {
+	return Catalog.Format(msgs.locale, "settingsChatCardsLine", nil)
+}
+
+// SettingsChatCardsCompact says "Compact"
+// in the language the app shows.
+//
+// Settings, Chat: a level of the cards' controls: each card folded to its
+// head and the line of it that matters.
+func SettingsChatCardsCompact() string { return In(i18n.Locale()).SettingsChatCardsCompact() }
+
+// SettingsChatCardsCompact says "Compact"
+// in the language of msgs.
+//
+// Settings, Chat: a level of the cards' controls: each card folded to its
+// head and the line of it that matters.
+func (msgs Messages) SettingsChatCardsCompact() string {
+	return Catalog.Format(msgs.locale, "settingsChatCardsCompact", nil)
+}
+
+// SettingsChatCardsFull says "Full"
+// in the language the app shows.
+//
+// Settings, Chat: a level of the cards' controls: each card open, whole.
+func SettingsChatCardsFull() string { return In(i18n.Locale()).SettingsChatCardsFull() }
+
+// SettingsChatCardsFull says "Full"
+// in the language of msgs.
+//
+// Settings, Chat: a level of the cards' controls: each card open, whole.
+func (msgs Messages) SettingsChatCardsFull() string {
+	return Catalog.Format(msgs.locale, "settingsChatCardsFull", nil)
+}
+
+// SettingsChatCardsSample says "Sample"
+// in the language the app shows.
+//
+// Settings, Chat: the small title over the sample of a subagent's result
+// and a delegation's, drawn at the levels chosen.
+func SettingsChatCardsSample() string { return In(i18n.Locale()).SettingsChatCardsSample() }
+
+// SettingsChatCardsSample says "Sample"
+// in the language of msgs.
+//
+// Settings, Chat: the small title over the sample of a subagent's result
+// and a delegation's, drawn at the levels chosen.
+func (msgs Messages) SettingsChatCardsSample() string {
+	return Catalog.Format(msgs.locale, "settingsChatCardsSample", nil)
+}
+
+// SettingsChatCardsSampleAgent says "Find the callers of the search page"
+// in the language the app shows.
+//
+// Settings, Chat: in the cards' sample, what a subagent was asked to do, as
+// a model words it.
+func SettingsChatCardsSampleAgent() string { return In(i18n.Locale()).SettingsChatCardsSampleAgent() }
+
+// SettingsChatCardsSampleAgent says "Find the callers of the search page"
+// in the language of msgs.
+//
+// Settings, Chat: in the cards' sample, what a subagent was asked to do, as
+// a model words it.
+func (msgs Messages) SettingsChatCardsSampleAgent() string {
+	return Catalog.Format(msgs.locale, "settingsChatCardsSampleAgent", nil)
+}
+
+// SettingsChatCardsSampleResult says "The search page has two ways in: its route renders SearchPage directly, and quick search goes to /search on Enter, wi…"
+// in the language the app shows.
+//
+// Settings, Chat: in the cards' sample, what the subagent reported. One
+// paragraph, no Markdown.
+func SettingsChatCardsSampleResult() string { return In(i18n.Locale()).SettingsChatCardsSampleResult() }
+
+// SettingsChatCardsSampleResult says "The search page has two ways in: its route renders SearchPage directly, and quick search goes to /search on Enter, wi…"
+// in the language of msgs.
+//
+// Settings, Chat: in the cards' sample, what the subagent reported. One
+// paragraph, no Markdown.
+func (msgs Messages) SettingsChatCardsSampleResult() string {
+	return Catalog.Format(msgs.locale, "settingsChatCardsSampleResult", nil)
+}
+
+// SettingsChatCardsSampleClaim says "/search takes repeated tags, with tests for several tags, empty ones and invalid characters."
+// in the language the app shows.
+//
+// Settings, Chat: in the cards' sample, what a delegation's round says it
+// did.
+func SettingsChatCardsSampleClaim() string { return In(i18n.Locale()).SettingsChatCardsSampleClaim() }
+
+// SettingsChatCardsSampleClaim says "/search takes repeated tags, with tests for several tags, empty ones and invalid characters."
+// in the language of msgs.
+//
+// Settings, Chat: in the cards' sample, what a delegation's round says it
+// did.
+func (msgs Messages) SettingsChatCardsSampleClaim() string {
+	return Catalog.Format(msgs.locale, "settingsChatCardsSampleClaim", nil)
+}
+
 // UsageWindowMinutes says "{n}m"
 // in the language the app shows.
 //
@@ -22108,6 +22298,160 @@ func ChatResultLabel(name string, state string) string {
 // notice is (ADR-0046), for assistive technology. state is how it ended.
 func (msgs Messages) ChatResultLabel(name string, state string) string {
 	return Catalog.Format(msgs.locale, "chatResultLabel", map[string]any{"name": name, "state": state})
+}
+
+// ChatCardsStarted says "started"
+// in the language the app shows.
+//
+// Chat: after the names on the line that stands for the subagents,
+// workflows or delegations' rounds a segment started (ADR-0060), as in
+// “search-tags and seed-tags started”. Lowercase: it follows names.
+func ChatCardsStarted() string { return In(i18n.Locale()).ChatCardsStarted() }
+
+// ChatCardsStarted says "started"
+// in the language of msgs.
+//
+// Chat: after the names on the line that stands for the subagents,
+// workflows or delegations' rounds a segment started (ADR-0060), as in
+// “search-tags and seed-tags started”. Lowercase: it follows names.
+func (msgs Messages) ChatCardsStarted() string {
+	return Catalog.Format(msgs.locale, "chatCardsStarted", nil)
+}
+
+// ChatCardsStartedLabel says "{names} started: {state}"
+// in the language the app shows.
+//
+// Chat: the accessible name of that line. names are the agents' names,
+// joined; state is how they stand.
+func ChatCardsStartedLabel(names string, state string) string {
+	return In(i18n.Locale()).ChatCardsStartedLabel(names, state)
+}
+
+// ChatCardsStartedLabel says "{names} started: {state}"
+// in the language of msgs.
+//
+// Chat: the accessible name of that line. names are the agents' names,
+// joined; state is how they stand.
+func (msgs Messages) ChatCardsStartedLabel(names string, state string) string {
+	return Catalog.Format(msgs.locale, "chatCardsStartedLabel", map[string]any{"names": names, "state": state})
+}
+
+// ChatCardsNames2 says "{a} and {b}"
+// in the language the app shows.
+//
+// Chat: two agents' names, on a line that stands for their cards.
+func ChatCardsNames2(a string, b string) string { return In(i18n.Locale()).ChatCardsNames2(a, b) }
+
+// ChatCardsNames2 says "{a} and {b}"
+// in the language of msgs.
+//
+// Chat: two agents' names, on a line that stands for their cards.
+func (msgs Messages) ChatCardsNames2(a string, b string) string {
+	return Catalog.Format(msgs.locale, "chatCardsNames2", map[string]any{"a": a, "b": b})
+}
+
+// ChatCardsNames3 says "{a}, {b} and {c}"
+// in the language the app shows.
+//
+// Chat: three agents' names, on a line that stands for their cards.
+func ChatCardsNames3(a string, b string, c string) string {
+	return In(i18n.Locale()).ChatCardsNames3(a, b, c)
+}
+
+// ChatCardsNames3 says "{a}, {b} and {c}"
+// in the language of msgs.
+//
+// Chat: three agents' names, on a line that stands for their cards.
+func (msgs Messages) ChatCardsNames3(a string, b string, c string) string {
+	return Catalog.Format(msgs.locale, "chatCardsNames3", map[string]any{"a": a, "b": b, "c": c})
+}
+
+// ChatCardsNamesMore says "{a}, {b} and {rest} more"
+// in the language the app shows.
+//
+// Chat: the first two of more than three agents' names, on a line that
+// stands for their cards, and how many more there are.
+func ChatCardsNamesMore(a string, b string, rest int) string {
+	return In(i18n.Locale()).ChatCardsNamesMore(a, b, rest)
+}
+
+// ChatCardsNamesMore says "{a}, {b} and {rest} more"
+// in the language of msgs.
+//
+// Chat: the first two of more than three agents' names, on a line that
+// stands for their cards, and how many more there are.
+func (msgs Messages) ChatCardsNamesMore(a string, b string, rest int) string {
+	return Catalog.Format(msgs.locale, "chatCardsNamesMore", map[string]any{"a": a, "b": b, "rest": rest})
+}
+
+// ChatCardsCount says "{word} ({count})"
+// in the language the app shows.
+//
+// Chat: a state on a line that stands for cards, with how many of its
+// agents stand so, where they stand apart, as “Working (2)”. word is
+// one of the states.
+func ChatCardsCount(word string, count int) string {
+	return In(i18n.Locale()).ChatCardsCount(word, count)
+}
+
+// ChatCardsCount says "{word} ({count})"
+// in the language of msgs.
+//
+// Chat: a state on a line that stands for cards, with how many of its
+// agents stand so, where they stand apart, as “Working (2)”. word is
+// one of the states.
+func (msgs Messages) ChatCardsCount(word string, count int) string {
+	return Catalog.Format(msgs.locale, "chatCardsCount", map[string]any{"word": word, "count": count})
+}
+
+// ChatCardOpen says "Show the whole card"
+// in the language the app shows.
+//
+// Chat: the chevron button at the end of a folded card's head, which opens
+// it whole (ADR-0060); its tooltip and accessible name.
+func ChatCardOpen() string { return In(i18n.Locale()).ChatCardOpen() }
+
+// ChatCardOpen says "Show the whole card"
+// in the language of msgs.
+//
+// Chat: the chevron button at the end of a folded card's head, which opens
+// it whole (ADR-0060); its tooltip and accessible name.
+func (msgs Messages) ChatCardOpen() string {
+	return Catalog.Format(msgs.locale, "chatCardOpen", nil)
+}
+
+// ChatCardFold says "Fold the card"
+// in the language the app shows.
+//
+// Chat: the chevron button at the end of an open card's head, which folds
+// it to its head and the line of it that matters (ADR-0060).
+func ChatCardFold() string { return In(i18n.Locale()).ChatCardFold() }
+
+// ChatCardFold says "Fold the card"
+// in the language of msgs.
+//
+// Chat: the chevron button at the end of an open card's head, which folds
+// it to its head and the line of it that matters (ADR-0060).
+func (msgs Messages) ChatCardFold() string {
+	return Catalog.Format(msgs.locale, "chatCardFold", nil)
+}
+
+// ChatCardsChecks says "Checks: {passed} passed, {failed} failed"
+// in the language the app shows.
+//
+// Chat: the accessible name of the checks' counts on a folded result card
+// of a delegation's round, as Phroura measured them.
+func ChatCardsChecks(passed int, failed int) string {
+	return In(i18n.Locale()).ChatCardsChecks(passed, failed)
+}
+
+// ChatCardsChecks says "Checks: {passed} passed, {failed} failed"
+// in the language of msgs.
+//
+// Chat: the accessible name of the checks' counts on a folded result card
+// of a delegation's round, as Phroura measured them.
+func (msgs Messages) ChatCardsChecks(passed int, failed int) string {
+	return Catalog.Format(msgs.locale, "chatCardsChecks", map[string]any{"passed": passed, "failed": failed})
 }
 
 // ChatResultMore says "Show more"

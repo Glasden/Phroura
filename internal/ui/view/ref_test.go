@@ -648,19 +648,21 @@ var screens = []screen{
 			return []string{tx.SettingsPluginTitle(), tx.SettingsPluginAbout(), tx.SetupButtonFor(tx.SetupAgentEnable(), tx.SettingsPluginTitle())}
 		}},
 	// The Chat group (§11.6): what the context ring's full circle stands for,
-	// shown on a sample.
-	{name: "settings-chat", w: 1440, h: 900,
+	// shown on a sample; the levels of the cards at their defaults, shown on one
+	// (ADR-0060).
+	{name: "settings-chat", w: 1440, h: 1300,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := settingsModel(t, l, now)
 			m.Settings.Group = setChat
 			m.Settings.ChatRing = ChatRingCompact
 			m.Settings.ChatChanges, m.Settings.ChatImages = true, true
-			return m
+			return chatCardsAt(m, ChatCardsLine, ChatCardsCompact)
 		},
 		want: func(tx locales.Messages) []string {
 			return []string{tx.SettingsChat(), tx.SettingsChatOpenTitle(), tx.SettingsChatOpen(), tx.SettingsContextRing(), tx.SettingsContextRingWhole(),
 				tx.SettingsContextRingCompactNote(), tx.SettingsContextRingPlugin(), tx.SettingsChatCards(),
-				tx.SettingsChatChanges(), tx.SettingsChatImages()}
+				tx.SettingsChatChanges(), tx.SettingsChatImages(), tx.SettingsChatAgentCards(), tx.SettingsChatDelegationCards(),
+				tx.SettingsChatCardsSample(), tx.SettingsChatCardsSampleAgent(), tx.ChatDelegationChanged(2)}
 		}},
 	// Codex's tab: enabled, its hooks waiting for approval, one of them left
 	// alone by undoing (§11.4).
@@ -745,7 +747,7 @@ func TestReferenceScreens(t *testing.T) {
 // referenceScreens are the screens of docs/screens: those TestReferenceScreens
 // draws, and the window of e2e_test.go shows and lists.
 func referenceScreens() []screen {
-	return slices.Concat(screens, settingsScreens, subagentScreens, chatScreens, chatCardScreens, chatAgentScreens, chatSubScreens, chatDelegationScreens, gitReference(), turnScreens)
+	return slices.Concat(screens, settingsScreens, subagentScreens, chatScreens, chatCardScreens, chatAgentScreens, chatSubScreens, chatDelegationScreens, chatCardLevelScreens, gitReference(), turnScreens)
 }
 
 // runScreens renders screens in every environment, checks the text each

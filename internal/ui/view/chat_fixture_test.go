@@ -101,8 +101,10 @@ func chatModel(t testing.TB, l lang, now time.Time) *Model {
 	p.Images = map[ChatImageKey]*ChatImage{{Offset: 1000}: {State: ChatImageReady, Thumb: chatFixtureShot(t, 2),
 		Width: 1440, Height: 1080, Format: "png", Size: 182000}}
 	m.Chats = map[string]*ChatPane{m.Shown: p}
-	// The cards of ADR-0039, on as the app's defaults have them.
+	// The cards of ADR-0039, on as the app's defaults have them; those of ADR-0044 to
+	// 0046 whole, as they were before ADR-0060 gave them levels.
 	m.Settings.ChatChanges, m.Settings.ChatImages = true, true
+	m.Settings.ChatAgentCards, m.Settings.ChatDelegationCards = chatCardsFull()
 	return m
 }
 

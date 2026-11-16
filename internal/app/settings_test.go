@@ -241,6 +241,46 @@ func TestChatRingSetting(t *testing.T) {
 	}
 }
 
+// TestChatCardLevelSettings: native subagents' cards are one line by default and
+// delegations' compact, neither saved; the other levels are, and come back; an
+// unknown or out-of-range one is the default, and delegations' are never hidden
+// (ADR-0060).
+func TestChatCardLevelSettings(t *testing.T) {
+	d := defaultSettings()
+	if d.AgentCards() != view.ChatCardsLine || d.DelegationCards() != view.ChatCardsCompact || settingsProjection(d).Chat != (localsettings.Chat{}) {
+		t.Fatal("the levels' defaults are wrong, or saved")
+	}
+	for want, level := range map[view.ChatCards]string{view.ChatCardsHidden: "hidden", view.ChatCardsLine: "line", view.ChatCardsCompact: "compact", view.ChatCardsFull: "full"} {
+		s := settingsFromDisk(localsettings.Snapshot{Chat: localsettings.Chat{AgentCards: localsettings.Of(level)}})
+		if s.AgentCards() != want {
+			t.Fatal(level, s.AgentCards())
+		}
+		if got := settingsProjection(s).Chat.AgentCards; (want == view.ChatCardsLine) == got.Present || got.Present && got != localsettings.Of(level) {
+			t.Fatal(level, got)
+		}
+	}
+	for want, level := range map[view.ChatCards]string{view.ChatCardsLine: "line", view.ChatCardsCompact: "compact", view.ChatCardsFull: "full"} {
+		s := settingsFromDisk(localsettings.Snapshot{Chat: localsettings.Chat{DelegationCards: localsettings.Of(level)}})
+		if s.DelegationCards() != want {
+			t.Fatal(level, s.DelegationCards())
+		}
+		if got := settingsProjection(s).Chat.DelegationCards; (want == view.ChatCardsCompact) == got.Present || got.Present && got != localsettings.Of(level) {
+			t.Fatal(level, got)
+		}
+	}
+	s := settingsFromDisk(localsettings.Snapshot{Chat: localsettings.Chat{AgentCards: localsettings.Of("some"), DelegationCards: localsettings.Of("hidden")}})
+	if s.AgentCards() != view.ChatCardsLine || s.DelegationCards() != view.ChatCardsCompact {
+		t.Fatal("an unknown level changed the default")
+	}
+	s.ChatAgentCards, s.ChatDelegationCards = 9, -1
+	if c := settingsProjection(s).Chat; c.AgentCards.Present || c.DelegationCards.Present {
+		t.Fatal("an out-of-range level was saved")
+	}
+	if s.AgentCards() != view.ChatCardsLine || s.DelegationCards() != view.ChatCardsCompact {
+		t.Fatal("an out-of-range level is not the default")
+	}
+}
+
 // TestChatCardSettings: the Chat's cards (ADR-0039) are on by default, which isn't
 // saved; off is, and comes back off.
 func TestChatCardSettings(t *testing.T) {

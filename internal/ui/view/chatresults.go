@@ -46,34 +46,46 @@ func chatNativeResult(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, nam
 	key := strconv.FormatInt(it.Key().Offset, 10) + ":" + strconv.Itoa(it.Key().Index)
 	ui.Column(c.Key("result")).Shrink(0).Padding(0, 0, t.Space(2), 0).Children(func() {
 		card := ui.Column(c).Shrink(0).Radius(t.Radius.Lg).Border(1, t.Color.Hairline).Clip().Label(tx.ChatResultLabel(who, word))
+		// Folded, its head and a workflow's phases (ADR-0060).
+		f := p.cardFold(t, card, "native:"+key, p.levels.agents != ChatCardsCompact)
 		card.Children(func() {
-			var head ui.Element
-			if sub != nil {
-				head = ui.ButtonBase(c).Tooltip(tx.ChatSubOpen())
-			} else {
-				head = ui.Row(c)
-			}
-			head.Shrink(0).Padding(t.Space(2.5), t.Space(3)).Gap(t.Space(3)).AlignItems(ui.Center)
-			if sub != nil && (head.Hovered() || head.Focused()) {
-				head.Background(t.Color.StateHover)
-			}
-			if sub != nil && head.Clicked() {
-				m.chatSubOpener(name)(sub.ID, "")
-			}
-			head.Children(func() {
-				chatCardMark(c, t, mark, markCol)
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(t.Space(.5)).Children(func() {
-					text(c, who, t.Type.BodyStrong, t.Color.Text)
-					if line := chatJoin(about, chatResultUsage(c, tx, task, flow)); line != "" {
-						text(c, line, t.Type.Small, t.Color.TextMuted).FontFeatures(t.Type.Tabular...).Tooltip(line)
-					}
+			ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
+				// A subagent's head shows its record; the chevron, outside it, folds the card.
+				var head ui.Element
+				if sub != nil {
+					head = ui.ButtonBase(c).Tooltip(tx.ChatSubOpen())
+				} else {
+					head = ui.Row(c)
+				}
+				head.Grow(1).Shrink(1).MinWidth(0).Padding(t.Space(2.5), t.Space(3)).Gap(t.Space(3)).AlignItems(ui.Center)
+				if task.Result != "" {
+					head.Padding(t.Space(2.5), t.Space(1.5), t.Space(2.5), t.Space(3))
+				}
+				if sub != nil && (head.Hovered() || head.Focused()) {
+					head.Background(t.Color.StateHover)
+				}
+				if sub != nil && head.Clicked() {
+					m.chatSubOpener(name)(sub.ID, "")
+				}
+				head.Children(func() {
+					chatCardMark(c, t, mark, markCol)
+					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(t.Space(.5)).Children(func() {
+						text(c, who, t.Type.BodyStrong, t.Color.Text)
+						if line := chatJoin(about, chatResultUsage(c, tx, task, flow)); line != "" {
+							text(c, line, t.Type.Small, t.Color.TextMuted).FontFeatures(t.Type.Tabular...).Tooltip(line)
+						}
+					})
+					ui.Row(c).Shrink(0).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+						if failed {
+							icon(c, icons.CircleX, t.Icon.Small, col)
+						}
+						text(c, word, t.Type.Small, col)
+					})
 				})
-				ui.Row(c).Shrink(0).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-					if failed {
-						icon(c, icons.CircleX, t.Icon.Small, col)
-					}
-					text(c, word, t.Type.Small, col)
-				})
+				// Nothing to fold, nothing to fold it with.
+				if task.Result != "" {
+					ui.Box(c).Shrink(0).Margin(0, t.Space(2), 0, t.Space(1.5)).Children(func() { chatCardChevron(c, t, p, &f) })
+				}
 			})
 			if flow != nil {
 				chatResultPhases(c, t, tx, flow, failed)
@@ -81,29 +93,36 @@ func chatNativeResult(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, nam
 			if task.Result == "" {
 				return
 			}
-			chatRule(c, t)
-			result := task.Result
-			if task.ResultTruncated {
-				result += "…"
-			}
-			// A workflow's result is its script's JSON; so may be one whose run the
-			// snapshot lost. A subagent's is its reply, in Markdown, as is what isn't
-			// JSON, or breaks off before any of it can show.
-			v := p.resultView(it, result)
-			if sub == nil && len(v.rows) > 0 {
-				chatResultOutline(c, t, p, card, "outline:"+key, v)
-			} else {
-				chatResultReply(c, t, m, p, name, card, v, "reply:"+key, result)
-			}
-			if flow != nil && flow.File != "" {
-				ui.Row(c).Shrink(0).Padding(0, t.Space(2), t.Space(2), t.Space(2)).Justify(ui.End).Children(func() {
-					if widget.Button(c, widget.Ghost, tx.ChatResultFull(), widget.Compact()).Clicked() {
-						m.do(Action{Kind: DoOpenPath, Path: flow.File})
-					}
-				})
-			}
+			chatCardBody(c, card, f, nil, func() { chatNativeResultBody(c, t, m, p, name, card, it, task, sub, flow, key) })
 		})
 	})
+}
+
+// chatNativeResultBody builds the result a card holds under its head, open: a
+// subagent's reply, a workflow's outline, and the button to all of a workflow's.
+func chatNativeResultBody(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, card ui.Element, it *ChatItem, task proto.ChatTask, sub *proto.ChatSubagent, flow *proto.ChatWorkflow, key string) {
+	tx := locales.In(c.Locale())
+	chatRule(c, t)
+	result := task.Result
+	if task.ResultTruncated {
+		result += "…"
+	}
+	// A workflow's result is its script's JSON; so may be one whose run the
+	// snapshot lost. A subagent's is its reply, in Markdown, as is what isn't
+	// JSON, or breaks off before any of it can show.
+	v := p.resultView(it, result)
+	if sub == nil && len(v.rows) > 0 {
+		chatResultOutline(c, t, p, card, "outline:"+key, v)
+	} else {
+		chatResultReply(c, t, m, p, name, card, v, "reply:"+key, result)
+	}
+	if flow != nil && flow.File != "" {
+		ui.Row(c).Shrink(0).Padding(0, t.Space(2), t.Space(2), t.Space(2)).Justify(ui.End).Children(func() {
+			if widget.Button(c, widget.Ghost, tx.ChatResultFull(), widget.Compact()).Clicked() {
+				m.do(Action{Kind: DoOpenPath, Path: flow.File})
+			}
+		})
+	}
 }
 
 // chatResultUsage is what a result's card says it took: a workflow's totals as its

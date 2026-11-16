@@ -211,7 +211,7 @@ func chatWork(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string
 		if m.Settings.ChatImages {
 			refs = p.segmentImages(tr.from, tr.tail)
 		}
-		subs, flows := p.agentsIn(tr.from, tr.tail)
+		subs, flows := p.agentsShownIn(tr.from, tr.tail)
 		dels := p.delegationsIn(tr.from, tr.tail)
 		if len(refs) > 0 || len(subs) > 0 || len(flows) > 0 || len(dels) > 0 {
 			under = func() {
@@ -373,7 +373,7 @@ func chatSegment(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name str
 	if m.Settings.ChatImages {
 		refs = p.segmentImages(part.from, part.to)
 	}
-	subs, flows := p.agentsIn(part.from, part.to)
+	subs, flows := p.agentsShownIn(part.from, part.to)
 	dels := p.delegationsIn(part.from, part.to)
 	if len(refs) > 0 || len(subs) > 0 || len(flows) > 0 || len(dels) > 0 {
 		under = func() {

@@ -376,8 +376,10 @@ func chatTaskCard(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, i int) 
 	state := chatRoundStateOf(c, t, tx, p, r)
 	card := ui.Column(c.Key("task")).Shrink(0).Radius(t.Radius.Lg).Border(1, t.Color.Hairline).Clip().
 		Label(tx.ChatDelegationLabel(r.Name, r.Round, state.word))
+	// Folded, its head alone (ADR-0060).
+	f := p.cardFold(t, card, "task:"+r.ID, p.levels.dels != ChatCardsCompact)
 	card.Children(func() {
-		ui.Row(c).Shrink(0).Padding(t.Space(2.5), t.Space(3)).Gap(t.Space(3)).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Shrink(0).Padding(t.Space(2.5), t.Space(2), t.Space(2.5), t.Space(3)).Gap(t.Space(3)).AlignItems(ui.Center).Children(func() {
 			chatCardMark(c, t, chatKindMark(r.Kind), t.Color.TextSecondary)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(t.Space(.5)).Children(func() {
 				chatRoundName(c, t, tx, r)
@@ -386,22 +388,25 @@ func chatTaskCard(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, i int) 
 				}
 			})
 			chatRoundStateView(c, t, p, state)
+			chatCardChevron(c, t, p, &f)
 		})
-		chatRule(c, t)
-		ui.Column(c).Shrink(0).Padding(t.Space(2.5), t.Space(3)).Gap(t.Space(2.5)).Children(func() {
-			chatBrief(c, t, m, p, card, r)
-			chatContract(c, t, tx, p, r)
-			if r.Unread {
-				text(c, tx.ChatDelegationUnread(), t.Type.Caption, t.Color.TextMuted)
-			}
-		})
-		if chatSessionLive(m, r) {
-			ui.Row(c).Shrink(0).Padding(0, t.Space(2), t.Space(2), t.Space(2)).Justify(ui.End).Children(func() {
-				if widget.Button(c, widget.Ghost, tx.ChatDelegationOpenSession(), widget.Compact()).Clicked() {
-					m.do(Action{Kind: DoOpenSession, Session: r.Session})
+		chatCardBody(c, card, f, nil, func() {
+			chatRule(c, t)
+			ui.Column(c).Shrink(0).Padding(t.Space(2.5), t.Space(3)).Gap(t.Space(2.5)).Children(func() {
+				chatBrief(c, t, m, p, card, r)
+				chatContract(c, t, tx, p, r)
+				if r.Unread {
+					text(c, tx.ChatDelegationUnread(), t.Type.Caption, t.Color.TextMuted)
 				}
 			})
-		}
+			if chatSessionLive(m, r) {
+				ui.Row(c).Shrink(0).Padding(0, t.Space(2), t.Space(2), t.Space(2)).Justify(ui.End).Children(func() {
+					if widget.Button(c, widget.Ghost, tx.ChatDelegationOpenSession(), widget.Compact()).Clicked() {
+						m.do(Action{Kind: DoOpenSession, Session: r.Session})
+					}
+				})
+			}
+		})
 	})
 }
 
@@ -565,8 +570,10 @@ func chatResultCard(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, i int
 	state := chatRoundStateOf(c, t, tx, p, r)
 	card := ui.Column(c.Key("result")).Shrink(0).Radius(t.Radius.Lg).Border(1, t.Color.Hairline).Clip().
 		Label(tx.ChatDelegationResultLabel(r.Name, r.Round, state.word))
+	// Folded, its head and what Phroura measured (ADR-0060).
+	f := p.cardFold(t, card, "result:"+r.ID, p.levels.dels != ChatCardsCompact)
 	card.Children(func() {
-		ui.Row(c).Shrink(0).Padding(t.Space(2.5), t.Space(3)).Gap(t.Space(3)).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Shrink(0).Padding(t.Space(2.5), t.Space(2), t.Space(2.5), t.Space(3)).Gap(t.Space(3)).AlignItems(ui.Center).Children(func() {
 			if state.mark != 0 {
 				chatCardMark(c, t, state.mark, state.col)
 			} else {
@@ -583,35 +590,44 @@ func chatResultCard(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, i int
 				}
 			})
 			chatRoundStateView(c, t, p, state)
+			chatCardChevron(c, t, p, &f)
 		})
-		chatRule(c, t)
-		chatSection(c, t, tx.ChatDelegationClaimTitle(), func() { chatClaim(c, t, tx, r) })
-		chatRule(c, t)
-		chatSection(c, t, tx.ChatDelegationFactsTitle(), func() {
-			chatChecks(c, t, tx, p, r)
-			chatDelegationChanges(c, t, m, p, card, r)
-		})
-		// The whole report is the child's Chat while it has one; else the file its reply
-		// went to (an exec child has no Chat, and its terminal shows only the command).
-		live := chatSessionLive(m, r)
-		inChat := live && m.chatEntry(r.Session)
-		report := inChat || r.ReplyPath != ""
-		if report || live {
-			ui.Row(c).Shrink(0).Padding(0, t.Space(2), t.Space(2), t.Space(2)).Gap(t.Space(1)).Justify(ui.End).Children(func() {
-				if report && widget.Button(c, widget.Ghost, tx.ChatDelegationReport(), widget.Compact()).Clicked() {
-					if inChat {
-						m.do(Action{Kind: DoOpenSession, Session: r.Session})
-						m.do(Action{Kind: DoChatShow, Session: r.Session, On: true})
-					} else {
-						m.do(Action{Kind: DoOpenPath, Path: r.ReplyPath})
-					}
-				}
-				if live && widget.Button(c, widget.Ghost, tx.ChatDelegationOpenSession(), widget.Compact()).Clicked() {
-					m.do(Action{Kind: DoOpenSession, Session: r.Session})
-				}
-			})
-		}
+		chatCardBody(c, card, f, func() { chatResultFacts(c, t, tx, r) }, func() { chatResultBody(c, t, m, p, card, r) })
 	})
+}
+
+// chatResultBody builds a round's result card under its head, open: what the child
+// claims, as such; what Phroura measured, the checks and the files; and the buttons
+// to the whole report and the session.
+func chatResultBody(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, card ui.Element, r *proto.ChatDelegation) {
+	tx := locales.In(c.Locale())
+	chatRule(c, t)
+	chatSection(c, t, tx.ChatDelegationClaimTitle(), func() { chatClaim(c, t, tx, r) })
+	chatRule(c, t)
+	chatSection(c, t, tx.ChatDelegationFactsTitle(), func() {
+		chatChecks(c, t, tx, p, r)
+		chatDelegationChanges(c, t, m, p, card, r)
+	})
+	// The whole report is the child's Chat while it has one; else the file its reply
+	// went to (an exec child has no Chat, and its terminal shows only the command).
+	live := chatSessionLive(m, r)
+	inChat := live && m.chatEntry(r.Session)
+	report := inChat || r.ReplyPath != ""
+	if report || live {
+		ui.Row(c).Shrink(0).Padding(0, t.Space(2), t.Space(2), t.Space(2)).Gap(t.Space(1)).Justify(ui.End).Children(func() {
+			if report && widget.Button(c, widget.Ghost, tx.ChatDelegationReport(), widget.Compact()).Clicked() {
+				if inChat {
+					m.do(Action{Kind: DoOpenSession, Session: r.Session})
+					m.do(Action{Kind: DoChatShow, Session: r.Session, On: true})
+				} else {
+					m.do(Action{Kind: DoOpenPath, Path: r.ReplyPath})
+				}
+			}
+			if live && widget.Button(c, widget.Ghost, tx.ChatDelegationOpenSession(), widget.Compact()).Clicked() {
+				m.do(Action{Kind: DoOpenSession, Session: r.Session})
+			}
+		})
+	}
 }
 
 // chatSection builds a part of a result's card under its small title.
@@ -851,17 +867,40 @@ func chatDelegationFile(c *ui.Context, t *theme.Tokens, m *Model, r *proto.ChatD
 // rounds it brought back, the card of what a native subagent or a workflow
 // reported (ADR-0046), or the line it always was. It reports whether it built anything but the line.
 func chatTaskNotice(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, name string, it *ChatItem) bool {
+	tx := locales.In(c.Locale())
+	key := strconv.FormatInt(it.Key().Offset, 10) + ":" + strconv.Itoa(it.Key().Index)
 	if rounds := p.dels.byReport[it.Ref]; it.Ref != "" && len(rounds) > 0 {
-		ui.Column(c.Key("results")).Shrink(0).Gap(t.Space(2)).Padding(0, 0, t.Space(2), 0).Children(func() {
-			for _, i := range rounds {
-				ui.Column(c.Key("delegation:" + p.dels.rounds[i].ID)).Shrink(0).Children(func() { chatResultCard(c, t, m, p, i) })
-			}
-		})
+		cards := func() {
+			ui.Column(c).Shrink(0).Gap(t.Space(2)).Children(func() {
+				for _, i := range rounds {
+					ui.Column(c.Key("delegation:" + p.dels.rounds[i].ID)).Shrink(0).Children(func() { chatResultCard(c, t, m, p, i) })
+				}
+			})
+		}
+		if p.levels.dels == ChatCardsLine {
+			// A line for them all, which opens into their cards (ADR-0060).
+			ui.Column(c.Key("results-line")).Shrink(0).Children(func() {
+				chatCardsFold(c, t, p, chatResultsLine(c, t, tx, p, "results:"+key, rounds), cards)
+			})
+			return true
+		}
+		ui.Column(c.Key("results")).Shrink(0).Padding(0, 0, t.Space(2), 0).Children(cards)
 		return true
 	}
 	sub, flow := p.taskAgents(it)
 	if it.Task == nil || it.Task.Result == "" && sub == nil && flow == nil {
 		return false
+	}
+	switch p.levels.agents {
+	case ChatCardsHidden:
+		return false
+	case ChatCardsLine:
+		ui.Column(c.Key("result-line")).Shrink(0).Children(func() {
+			chatCardsFold(c, t, p, chatNativeResultLine(t, tx, "result:"+key, it, sub, flow), func() {
+				chatNativeResult(c, t, m, p, name, it, sub, flow)
+			})
+		})
+		return true
 	}
 	chatNativeResult(c, t, m, p, name, it, sub, flow)
 	return true

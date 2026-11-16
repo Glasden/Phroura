@@ -349,6 +349,10 @@ type ChatPane struct {
 	dels        chatDels
 	delsOpen    map[string]bool
 	taskNotices map[string]bool
+	// levels are how much of those cards shows, as the settings say (ADR-0060), and
+	// cardFolds the cards and lines of them the user opened or folded, by key.
+	levels    chatCardLevels
+	cardFolds map[string]bool
 	// Sub is the record of one of the agent's own subagents that shows in place of
 	// the conversation, as the user opened it (ADR-0044); nil shows the conversation.
 	Sub *ChatSub
@@ -491,7 +495,7 @@ func (p *ChatPane) Clear() {
 	p.work, p.segs, p.touched, p.segScroll, p.live, p.liveOn = nil, nil, nil, nil, ChatKey{}, false
 	p.more, p.Images = nil, nil
 	p.agents, p.agentsMore = chatAgents{}, nil
-	p.dels, p.delsOpen = chatDels{}, nil
+	p.dels, p.delsOpen, p.cardFolds = chatDels{}, nil, nil
 	p.unlift()
 }
 

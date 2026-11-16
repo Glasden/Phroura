@@ -15,7 +15,7 @@ const sectionsJSON = `{
 	"ports":{"prompt":false,"ignored":[3000,80],"muted":[5173]},
 	"shortcuts":{"toggleLeft":"Ctrl+Shift+B","Future2":"Alt+F"},
 	"preview":{"autoBrowse":false,"autoChanges":false,"wrap":true,"autoZoomImage":true,"browseTree":false,"diffTree":false},
-	"chat":{"contextRing":"compact","changeSummary":false,"readImages":true,"openInChat":true},
+	"chat":{"contextRing":"compact","changeSummary":false,"readImages":true,"openInChat":true,"agentCards":"hidden","delegationCards":"full"},
  "subagents":{"enabled":false,"visibility":{"claude":[],"codex":["claude/default"]},"hideFooter":{"codex":true},"systemPrompt":"common","maxRunning":4,"autoClose":"15m"}
 }`
 
@@ -28,7 +28,7 @@ func sectionOverrides() Snapshot {
 		Ports:         Ports{Prompt: Of(false), Ignored: []int{3000, 80}, Muted: []int{5173}},
 		Shortcuts:     map[string]Value[string]{"toggleLeft": Of("Ctrl+Shift+B"), "Future2": Of("Alt+F")},
 		Preview:       Preview{AutoBrowse: Of(false), AutoChanges: Of(false), Wrap: Of(true), AutoZoomImage: Of(true), BrowseTree: Of(false), DiffTree: Of(false)},
-		Chat:          Chat{ContextRing: Of("compact"), ChangeSummary: Of(false), ReadImages: Of(true), OpenInChat: Of(true)},
+		Chat:          Chat{ContextRing: Of("compact"), ChangeSummary: Of(false), ReadImages: Of(true), OpenInChat: Of(true), AgentCards: Of("hidden"), DelegationCards: Of("full")},
 	}
 }
 
@@ -75,7 +75,7 @@ func TestInvalidSectionValuesAreAbsent(t *testing.T) {
 		`{"general":{"connectLastHost":null,"closeAction":[],"reconnect":{"auto":1,"maxIntervalSeconds":301,"giveUp":30}},"notifications":{"sessionWaiting":null,"pendingRequests":"false","merge":{}},"ports":{"prompt":0,"ignored":{},"muted":"5173"}}`,
 		`{"general":{"reconnect":{"maxIntervalSeconds":30.5,"giveUp":null}}}`,
 		`{"general":{"reconnect":[]}}`,
-		`{"chat":{"contextRing":"half"}}`, `{"chat":{"openInChat":"true"}}`, `{"chat":{"contextRing":1}}`, `{"chat":[]}`,
+		`{"chat":{"contextRing":"half"}}`, `{"chat":{"openInChat":"true"}}`, `{"chat":{"delegationCards":"hidden"}}`, `{"chat":{"agentCards":"some"}}`, `{"chat":{"contextRing":1}}`, `{"chat":[]}`,
 		`{"permissions":{"preview.open":"input","tunnel.open":null,"notify":true},"shortcuts":{"toggleLeft":"","toggleRight":42,"toggleOther":null}}`,
 		`{"shortcuts":{"toggleLeft":"` + strings.Repeat("界", 65) + `"}}`,
 	} {

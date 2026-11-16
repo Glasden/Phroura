@@ -128,6 +128,7 @@ func chatView(c *ui.Context, wt *theme.Tokens, m *Model, s stackPane, name strin
 			return
 		}
 		p.SetCards(m.Settings.ChatChanges)
+		p.SetCardLevels(m.Settings.AgentCards(), m.Settings.DelegationCards())
 		p.laidOut()
 		p.settle()
 		loading := p.Phase == ChatLoading || p.More || p.Paging

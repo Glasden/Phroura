@@ -50,11 +50,16 @@ type Terminal struct {
 // context ring's full circle stands for, "model" or "compact" (ADR-0038).
 // ChangeSummary and ReadImages show a turn's changes and the images the agent
 // read (ADR-0039); absent is on. OpenInChat shows a session the user opens in
-// its Chat where its agent has one (ADR-0054); absent is off.
+// its Chat where its agent has one (ADR-0054); absent is off. AgentCards is how
+// much of native subagents' and workflows' cards shows, "hidden", "line",
+// "compact" or "full", absent "line"; DelegationCards that of delegations', the
+// same but "hidden", absent "compact" (ADR-0060).
 type Chat struct {
 	ContextRing               Value[string]
 	ChangeSummary, ReadImages Value[bool]
 	OpenInChat                Value[bool]
+	AgentCards                Value[string]
+	DelegationCards           Value[string]
 }
 
 // Preview is the right pane's file viewer, images and changes (DESIGN §9.11.3, §9.11.4, §9.11.8).
@@ -284,7 +289,9 @@ func (s *Store) decode() {
 	chat := obj(s.original["chat"])
 	s.current.Chat = Chat{ContextRing: read(chat, "contextRing", oneOf("model", "compact")),
 		ChangeSummary: read[bool](chat, "changeSummary", nil), ReadImages: read[bool](chat, "readImages", nil),
-		OpenInChat: read[bool](chat, "openInChat", nil)}
+		OpenInChat:      read[bool](chat, "openInChat", nil),
+		AgentCards:      read(chat, "agentCards", oneOf("hidden", "line", "compact", "full")),
+		DelegationCards: read(chat, "delegationCards", oneOf("line", "compact", "full"))}
 	preview := obj(s.original["preview"])
 	s.current.Preview = Preview{read[bool](preview, "autoBrowse", nil), read[bool](preview, "autoChanges", nil), read[bool](preview, "wrap", nil), read[bool](preview, "autoZoomImage", nil), read[bool](preview, "browseTree", nil), read[bool](preview, "diffTree", nil), read[bool](preview, "browserControl", nil)}
 	s.current.Agents = map[string]Agent{}
@@ -492,6 +499,8 @@ func (s *Store) save(v Snapshot, write func(string, []byte) error) error {
 	put(chat, "changeSummary", v.Chat.ChangeSummary)
 	put(chat, "readImages", v.Chat.ReadImages)
 	put(chat, "openInChat", v.Chat.OpenInChat)
+	put(chat, "agentCards", v.Chat.AgentCards)
+	put(chat, "delegationCards", v.Chat.DelegationCards)
 	putObject(fields, "chat", chat)
 	preview := obj(fields["preview"])
 	put(preview, "autoBrowse", v.Preview.AutoBrowse)

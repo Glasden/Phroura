@@ -23,6 +23,13 @@ var settingsCursors = [...]string{"block", "bar", "underline"}
 
 var settingsChatRings = [...]string{view.ChatRingModel: "model", view.ChatRingCompact: "compact"}
 
+// settingsAgentCards and settingsDelegationCards are the levels of the Chat's
+// cards as saved, in the order their controls offer them (ADR-0060).
+var (
+	settingsAgentCards      = [...]string{"hidden", "line", "compact", "full"}
+	settingsDelegationCards = [...]string{"line", "compact", "full"}
+)
+
 var settingsLineHeights = [...]float64{1, 1.2, 1.4}
 
 func defaultSettings() view.Settings {
@@ -31,6 +38,7 @@ func defaultSettings() view.Settings {
 		MonoFont: theme.MonoFamily, MonoFontSize: view.DefaultMonoFontSize, LineHeight: view.DefaultLineHeight,
 		Zoom: view.DefaultZoom, TerminalZoom: view.DefaultZoom, ChatZoom: view.DefaultZoom,
 		Agents: view.DefaultAgents(), Quick: view.DefaultQuick(), HoverHints: true, ChatChanges: true, ChatImages: true,
+		ChatAgentCards: view.DefaultAgentCards, ChatDelegationCards: view.DefaultDelegationCards,
 		StatusUsage: true, ConnectLast: true, AutoSplit: view.AutoSplitOff, AutoBrowse: true, AutoChanges: true, BrowseTree: true, DiffTree: true,
 		AutoReconnect: true, MaxRetry: view.DefaultMaxRetry, GiveUp: view.DefaultGiveUp,
 		NotifyWaiting: true, NotifyTurnEnd: true, NotifyRequests: true, NotifyMerge: true, PromptPorts: true,
@@ -149,6 +157,16 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 	if ring := v.Chat.ContextRing; ring.Present {
 		if index := slices.Index(settingsChatRings[:], ring.V); index >= 0 {
 			s.ChatRing = index
+		}
+	}
+	if x := v.Chat.AgentCards; x.Present {
+		if index := slices.Index(settingsAgentCards[:], x.V); index >= 0 {
+			s.ChatAgentCards = index
+		}
+	}
+	if x := v.Chat.DelegationCards; x.Present {
+		if index := slices.Index(settingsDelegationCards[:], x.V); index >= 0 {
+			s.ChatDelegationCards = index
 		}
 	}
 	p := v.Appearance
@@ -288,6 +306,12 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 	}
 	v.Chat.ChangeSummary, v.Chat.ReadImages = override(s.ChatChanges, true), override(s.ChatImages, true)
 	v.Chat.OpenInChat = override(s.ChatOpen, false)
+	if s.ChatAgentCards >= 0 && s.ChatAgentCards < len(settingsAgentCards) {
+		v.Chat.AgentCards = override(settingsAgentCards[s.ChatAgentCards], settingsAgentCards[view.DefaultAgentCards])
+	}
+	if s.ChatDelegationCards >= 0 && s.ChatDelegationCards < len(settingsDelegationCards) {
+		v.Chat.DelegationCards = override(settingsDelegationCards[s.ChatDelegationCards], settingsDelegationCards[view.DefaultDelegationCards])
+	}
 	for _, a := range s.Agents {
 		info := view.AgentInfoOf(a.Kind)
 		saved := localsettings.Agent{Command: override(a.LaunchCommand(), info.Command)}

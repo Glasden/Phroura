@@ -2,6 +2,7 @@ package view
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -226,8 +227,42 @@ func (p *ChatPane) toggleAgentsMore(key chatAgentsKey) {
 // round (ADR-0045). open shows an agent's own record.
 func chatAgentsUnder(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key chatAgentsKey, subs, flows, dels []int, indent float32, open chatSubOpen) {
 	tx := locales.In(c.Locale())
-	rows := p.agentRows(subs)
+	if p.levels.agents == ChatCardsHidden {
+		subs, flows = nil, nil
+	}
+	// The line of each kind, where the settings have one, opens into the rows and the
+	// cards it stands for (ADR-0060).
+	lineKey := strconv.FormatInt(key.Offset, 10) + ":" + strconv.Itoa(key.Index) + ":" + strconv.FormatBool(key.Turn)
 	ui.Column(c.Key("chat-agents")).Shrink(0).Gap(t.Space(2)).Padding(t.Space(.5), 0, t.Space(1.5), indent).Children(func() {
+		native := func() { chatNativeUnder(c, t, tx, p, key, subs, flows, open) }
+		switch {
+		case len(subs)+len(flows) == 0:
+		case p.levels.agents == ChatCardsLine:
+			ui.Column(c.Key("agents-line")).Shrink(0).Children(func() {
+				chatCardsFold(c, t, p, chatAgentsLine(t, tx, p, "agents:"+lineKey, subs, flows), native)
+			})
+		default:
+			native()
+		}
+		switch {
+		case len(dels) == 0:
+		case p.levels.dels == ChatCardsLine:
+			ui.Column(c.Key("dels-line")).Shrink(0).Children(func() {
+				chatCardsFold(c, t, p, chatDelegationsLine(c, t, tx, p, "dels:"+lineKey, dels), func() {
+					ui.Column(c).Shrink(0).Gap(t.Space(2)).Children(func() { chatDelegationsUnder(c, t, m, p, dels) })
+				})
+			})
+		default:
+			chatDelegationsUnder(c, t, m, p, dels)
+		}
+	})
+}
+
+// chatNativeUnder builds the native subagents subs and the workflows flows a line of
+// the work started, in full: a row for each subagent, a card for each workflow.
+func chatNativeUnder(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *ChatPane, key chatAgentsKey, subs, flows []int, open chatSubOpen) {
+	rows := p.agentRows(subs)
+	ui.Column(c.Key("native")).Shrink(0).Gap(t.Space(2)).Children(func() {
 		if len(rows) > 0 {
 			// Its rows reach as far left as a line of the work's hover does, past
 			// where their icons start.
@@ -254,7 +289,6 @@ func chatAgentsUnder(c *ui.Context, t *theme.Tokens, m *Model, p *ChatPane, key 
 			w := &p.agents.flows[i]
 			chatWorkflowCard(c.Key(w.Run), t, tx, p, chatAgentsKey{ChatKey: key.ChatKey, Turn: key.Turn, Run: w.Run}, w, open)
 		}
-		chatDelegationsUnder(c, t, m, p, dels)
 	})
 }
 
@@ -403,8 +437,10 @@ func chatWorkflowCard(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *Ch
 	rows := chatWorkflowRows(w)
 	card := ui.Column(c).Shrink(0).Radius(t.Radius.Lg).Border(1, t.Color.Hairline).Clip().
 		Label(tx.ChatWorkflowLabel(name, chatAgentStateWord(tx, w.State, true)))
+	// Folded, its head and the line of its phases (ADR-0060).
+	f := p.cardFold(t, card, "flow:"+w.Run, p.levels.agents != ChatCardsCompact)
 	card.Children(func() {
-		ui.Row(c).Shrink(0).Padding(t.Space(2.5), t.Space(3)).Gap(t.Space(3)).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Shrink(0).Padding(t.Space(2.5), t.Space(2), t.Space(2.5), t.Space(3)).Gap(t.Space(3)).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Size(t.Chat.ChangeMark, t.Chat.ChangeMark).Shrink(0).Radius(t.Radius.Md).Background(t.Color.Raised).
 				Center().Children(func() { icon(c, icons.Workflow, t.Icon.Small, t.Color.TextSecondary) })
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(t.Space(.5)).Children(func() {
@@ -414,55 +450,64 @@ func chatWorkflowCard(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *Ch
 				}
 			})
 			chatAgentState(c, t, tx, w.State, true, p.agents.live)
+			chatCardChevron(c, t, p, &f)
 		})
-		if len(rows) > 0 {
-			ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
-			ui.Column(c).Shrink(0).Padding(t.Space(1), t.Space(1.5)).Children(func() {
-				// As many agents as show at first, with the heads of their phases; the
-				// rest fold away, unless that is only heads.
-				shown, agents := len(rows), 0
-				for i, r := range rows {
+		chatCardBody(c, card, f, func() { chatResultPhases(c, t, tx, w, w.State == proto.ChatAgentFailed) }, func() {
+			chatWorkflowBody(c, t, tx, p, key, card, w, rows, over, open)
+		})
+	})
+}
+
+// chatWorkflowBody builds a workflow's card under its head, open: its agents by
+// phase, and once it ended, what it took and why it failed.
+func chatWorkflowBody(c *ui.Context, t *theme.Tokens, tx locales.Messages, p *ChatPane, key chatAgentsKey, card ui.Element, w *proto.ChatWorkflow, rows []chatFlowRow, over bool, open chatSubOpen) {
+	if len(rows) > 0 {
+		ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
+		ui.Column(c).Shrink(0).Padding(t.Space(1), t.Space(1.5)).Children(func() {
+			// As many agents as show at first, with the heads of their phases; the
+			// rest fold away, unless that is only heads.
+			shown, agents := len(rows), 0
+			for i, r := range rows {
+				if r.agent < 0 {
+					continue
+				}
+				if agents++; agents == max(t.Chat.AgentRows, 1) && len(w.Agents) > agents {
+					shown = i + 1
+					break
+				}
+			}
+			build := func(rows []chatFlowRow) {
+				for _, r := range rows {
 					if r.agent < 0 {
+						chatWorkflowPhase(c.Key("phase:"+r.phase), t, tx, r, over)
 						continue
 					}
-					if agents++; agents == max(t.Chat.AgentRows, 1) && len(w.Agents) > agents {
-						shown = i + 1
-						break
+					agent := &w.Agents[r.agent]
+					if chatWorkflowAgent(c.Key(agent.ID), t, tx, agent, p.agents.live) {
+						open(agent.ID, w.Run)
 					}
 				}
-				build := func(rows []chatFlowRow) {
-					for _, r := range rows {
-						if r.agent < 0 {
-							chatWorkflowPhase(c.Key("phase:"+r.phase), t, tx, r, over)
-							continue
-						}
-						agent := &w.Agents[r.agent]
-						if chatWorkflowAgent(c.Key(agent.ID), t, tx, agent, p.agents.live) {
-							open(agent.ID, w.Run)
-						}
-					}
-				}
-				build(rows[:shown])
-				if rest := len(w.Agents) - agents; shown < len(rows) {
-					if chatRest(c, t, p.agentsMore[key], card, tx.ChatAgentsMore(rest), tx.ChatAgentsLess(), func() { build(rows[shown:]) }) {
-						p.toggleAgentsMore(key)
-					}
-				}
-			})
-		}
-		total := chatWorkflowTotal(c, tx, w, over)
-		if total == "" && w.Error == "" {
-			return
-		}
-		ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
-		ui.Column(c).Shrink(0).Padding(t.Space(2), t.Space(3)).Gap(t.Space(1)).Children(func() {
-			if total != "" {
-				text(c, total, t.Type.Caption, t.Color.TextMuted).FontFeatures(t.Type.Tabular...)
 			}
-			if w.Error != "" {
-				para(c, w.Error, t.Type.Small, t.Color.Danger).Selectable()
+			build(rows[:shown])
+			if rest := len(w.Agents) - agents; shown < len(rows) {
+				if chatRest(c, t, p.agentsMore[key], card, tx.ChatAgentsMore(rest), tx.ChatAgentsLess(), func() { build(rows[shown:]) }) {
+					p.toggleAgentsMore(key)
+				}
 			}
 		})
+	}
+	total := chatWorkflowTotal(c, tx, w, over)
+	if total == "" && w.Error == "" {
+		return
+	}
+	ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
+	ui.Column(c).Shrink(0).Padding(t.Space(2), t.Space(3)).Gap(t.Space(1)).Children(func() {
+		if total != "" {
+			text(c, total, t.Type.Caption, t.Color.TextMuted).FontFeatures(t.Type.Tabular...)
+		}
+		if w.Error != "" {
+			para(c, w.Error, t.Type.Small, t.Color.Danger).Selectable()
+		}
 	})
 }
 

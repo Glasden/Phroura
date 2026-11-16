@@ -315,6 +315,9 @@ type Model struct {
 	Do func(Action)
 
 	focus focusState
+	// cardsSample is the conversation the Chat settings' sample of the cards shows
+	// (§11.6), kept for what the user opened and folded of it.
+	cardsSample *chatCardsSample
 	// KeepKeyboard says that what changes before the next frame is not the user's
 	// doing (a rename on the server, which an agent can do at will), so that frame
 	// moves the keyboard for none of it (invariant 4). Set before the change; the
@@ -1460,6 +1463,11 @@ type Settings struct {
 	// ChatOpen shows a session the user opens in its Chat, where its agent has
 	// one (ADR-0054).
 	ChatOpen bool
+	// ChatAgentCards is how much of native subagents' and workflows' cards the
+	// Chat shows, a place in ChatAgentCardChoices; ChatDelegationCards that of
+	// delegations', in ChatDelegationCardChoices (ADR-0060). AgentCards and
+	// DelegationCards read them.
+	ChatAgentCards, ChatDelegationCards int
 	// UIFonts and MonoFonts are the fonts the pickers offer.
 	UIFonts, MonoFonts []widget.FontChoice
 	// Quick is the ordered project-row shortcut area (§9.13), at most MaxQuick entries.
