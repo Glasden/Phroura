@@ -51,7 +51,7 @@ const (
 var ChannelBMethods = []string{
 	MethodPortsSubscribe, MethodTmuxSubscribe, MethodTmuxNewSession, MethodTmuxKillSession,
 	MethodTmuxRename, MethodTmuxSearch, MethodPathResolve, MethodSessionsList, MethodGitChanges, MethodGitFileVersions, MethodGitWorktrees, MethodGitIgnored, MethodGitLog, MethodGitRefs, MethodGitRun, MethodGitCancel,
-	MethodFSWatch, MethodFSUnwatch, MethodSecretStore, MethodSecretDelete, MethodSecretList,
+	MethodFSWatch, MethodFSUnwatch, MethodFSRun, MethodFSCancel, MethodSecretStore, MethodSecretDelete, MethodSecretList,
 	MethodAgentCheckCwd, MethodAgentLaunch,
 	MethodChatSubscribe, MethodChatUnsubscribe, MethodChatHistory, MethodChatPrompt, MethodChatReady,
 	MethodChatSend, MethodChatInterrupt, MethodChatKeys, MethodChatModel, MethodChatModels, MethodChatImage,

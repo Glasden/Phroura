@@ -179,6 +179,16 @@ func (s *serveState) handleMethods(ctx context.Context, req *proto.Request) (any
 		if err = decodeMethod(req, &p); err == nil {
 			result, err = s.gitFileVersions(ctx, p)
 		}
+	case proto.MethodFSRun:
+		var p proto.FSRunParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.fsRun(ctx, req, p)
+		}
+	case proto.MethodFSCancel:
+		var p proto.FSCancelParams
+		if err = decodeMethod(req, &p); err == nil {
+			result, err = s.fsCancel(p)
+		}
 	case proto.MethodFSWatch:
 		var p proto.FSWatchParams
 		if err = decodeMethod(req, &p); err == nil {

@@ -66,6 +66,7 @@ func (c *cli) serve(args []string) int {
 	}
 	s.mu.Unlock()
 	s.stopGitJobs()
+	s.stopFSJobs()
 	s.workers.Wait()
 	if err != nil {
 		return c.fail(proto.Errorf(proto.CodeInternalError, "channel B transport failed"))
@@ -106,6 +107,10 @@ type serveState struct {
 	// written (ADR-0027); under spawnMu.
 	delegations      map[string]delegationRound
 	delegationEnding map[string]bool
+	fsMu             sync.Mutex
+	fsJobs           map[string]*fsJob
+	fsNext           uint64
+	fsConfig         fsRunConfig
 	gitMu            sync.Mutex
 	gitJobs          map[string]*gitJob
 	gitNext          uint64

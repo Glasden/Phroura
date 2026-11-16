@@ -22,7 +22,7 @@
 ### 0.2 不在本协议内
 
 - 终端字节流（tmux attach 的 PTY 会话）。
-- 文件浏览、读取、粘贴上传：直接用 SFTP，本文只约定目录（§2）。
+- 文件浏览、读取、粘贴上传，以及文件浏览和查看器里的新建、重命名、移动、改权限、保存、上传到目录（ADR-0059）：直接用 SFTP，本文只约定目录（§2）。要递归的删除和复制在通道 B（§6.24）。
 - 终端本地 UI 的布局与外观；本文只约束 agent 能观察到的行为（§5.6）。
 
 ### 0.3 术语
@@ -142,7 +142,7 @@ Windows 本机：Phroura 终端                          服务器
 - **行列号**：从 1 开始。
 - **时间**：RFC 3339 UTC 字符串，如 `2026-10-31T12:00:00Z`。
 - **时长**：参数名不带单位时为**秒**；毫秒参数名以 `Ms` 结尾。
-- **ID**：终端生成的 ID 是带前缀的字符串：`rq_`（请求）、`pv_`（预览）、`tn_`（隧道）、`w_`（文件监听）、`cs_`（Chat 订阅，§6.13）、`sp_`（子 agent，`crypto/rand` 至少 64 位，匹配 `^sp_[0-9a-f]{16,64}$`；文档里的示例都是缩短的）。serve 生成的有 `gj_`（git 作业，§6.8 `git.run`）。
+- **ID**：终端生成的 ID 是带前缀的字符串：`rq_`（请求）、`pv_`（预览）、`tn_`（隧道）、`w_`（文件监听）、`cs_`（Chat 订阅，§6.13）、`sp_`（子 agent，`crypto/rand` 至少 64 位，匹配 `^sp_[0-9a-f]{16,64}$`；文档里的示例都是缩短的）。serve 生成的有 `gj_`（git 作业，§6.8 `git.run`）、`fj_`（文件作业，§6.24 `fs.run`）。
 - **文本长度**：按 Unicode 字符计。超出上限返回 `invalid_params`，不静默截断。`agent.spawn` 的 `prompt` 例外，按 UTF-8 字节计，因为上限来自 argv（§5.5）。
 
 ### 4.4 错误码
@@ -164,7 +164,7 @@ Windows 本机：Phroura 终端                          服务器
 | 2003 | `expired` | 待处理请求超过有效期仍无人处理 | 5 |
 | 2004 | `policy_denied` | 设置中禁用了该方法；`agent.spawn` 的调用方不允许派发时也用它，`data.cause` 为 `recursion` 或 `unresolved`；总开关关闭时 `agent.spawn`、`agent.presets` 都返回它，`data.cause` 为 `off`（§5.3）；浏览器控制的开关关着时 `browser.*` 也是，`data.cause` 同样为 `off` | 4 |
 | 2005 | `rate_limited` | 超出限流；`data.retryAfter` 为建议等待秒数 | 1 |
-| 2006 | `busy` | 同一会话已有待处理的用户操作，`data.requestId` 为它的 ID；通道 B 的 `git.run`：同一仓库已有作业在跑，`data.job` 为它的作业号（§6.8） | 1 |
+| 2006 | `busy` | 同一会话已有待处理的用户操作，`data.requestId` 为它的 ID；通道 B 的 `git.run`：同一仓库已有作业在跑，`data.job` 为它的作业号（§6.8）；`fs.run`：这个 serve 的文件作业已经到了上限（§6.24） | 1 |
 | 2007 | `limit_reached` | 子 agent 数量到了硬上限（§5.3）；`data.limit` 为 `alive`、`running` 或 `rate`，`data.max` 是生效的上限，`rate` 时 `data.retryAfter` 是建议等待的秒数 | 1 |
 | 3001 | `not_found` | 文件、请求、隧道、仓库等不存在 | 6 |
 | 3002 | `port_not_listening` | 远端端口在等待时限内仍未监听 | 6 |
@@ -968,6 +968,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `git.ignored` | 判断当前目录下被 git 忽略的条目 | — |
 | `git.run` / `git.cancel` | 暂存、取消暂存、丢弃、提交，作为后台作业执行；取消作业（ADR-0031） | `git.job` |
 | `fs.watch` / `fs.unwatch` | 监听目录变化 | `fs.changed` |
+| `fs.run` / `fs.cancel` | 递归删除文件浏览里选中的条目，作为后台作业执行；取消作业（§6.24，ADR-0059） | `fs.job` |
 | `secret.store` / `secret.delete` / `secret.list` | 管理 secret | — |
 | `chat.subscribe` / `chat.unsubscribe` / `chat.history` | 把 agent 的会话记录解析成 Chat 视图的行（§6.13，ADR-0023） | `chat.rows` |
 | `chat.prompt` | 读会话的屏幕，定位 agent 的提示框，并带回 agent 自己记的状态；手机要时带回提示框的内容和令牌（§6.14，ADR-0023、0034、0050） | — |
@@ -2362,6 +2363,107 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 
 **错误。** 同 `chat.send`。日志只记发了还是没发和 `reason`。
 
+### 6.24 `fs.run` / `fs.cancel`
+
+文件浏览里要递归的写操作（ADR-0059）：删除和复制。只由用户在文件浏览里的点击和按键发出，没有对应的 CLI，通道 A 没有这些方法，agent 调不到。新建、重命名、移动、改权限、保存和上传不在这里，直接用 SFTP（§0.2）。
+
+```jsonc
+// fs.run params：删除
+{"op": "remove", "items": [
+  {"path": "/home/u/proj/tmp", "kind": "dir"},
+  {"path": "/home/u/proj/out.log", "kind": "file"},
+  {"path": "/home/u/proj/latest", "kind": "link"}
+]}
+// fs.run params：复制到别的目录
+{"op": "copy", "to": "/home/u/proj/backup", "items": [
+  {"path": "/home/u/proj/src", "kind": "dir"},
+  {"path": "/home/u/proj/notes.md", "kind": "file"}
+]}
+// fs.run params：创建副本，放在原处，名字被占就加后缀
+{"op": "copy", "to": "/home/u/proj", "suffix": true, "items": [
+  {"path": "/home/u/proj/notes.md", "kind": "file"}
+]}
+// fs.run result：作业已经接下，在后台执行
+{"job": "fj_1"}
+
+// fs.cancel params
+{"job": "fj_1"}
+// fs.cancel result
+{}
+
+// 事件：进行中，有进展时最多每 500 ms 一次
+{"jsonrpc":"2.0","method":"fs.job","params":{"job": "fj_1", "op": "remove", "state": "running", "entries": 1200}}
+// 事件：结束时发一次
+{"jsonrpc":"2.0","method":"fs.job","params":{"job": "fj_1", "op": "remove", "state": "done", "entries": 48211, "elapsedMs": 2140}}
+{"jsonrpc":"2.0","method":"fs.job","params":{
+  "job": "fj_2", "op": "remove", "state": "failed", "entries": 3, "elapsedMs": 12, "failed": 2,
+  "failures": [
+    {"path": "/home/u/proj/out.log", "reason": "changed"},
+    {"path": "/home/u/proj/tmp/cache/x", "reason": "permission"}
+  ]
+}}
+// 事件：复制
+{"jsonrpc":"2.0","method":"fs.job","params":{"job": "fj_3", "op": "copy", "state": "running", "entries": 310, "bytes": 52428800}}
+{"jsonrpc":"2.0","method":"fs.job","params":{
+  "job": "fj_3", "op": "copy", "state": "done", "entries": 1842, "bytes": 73400320, "elapsedMs": 950, "skipped": 1,
+  "made": ["/home/u/proj/backup/src", "/home/u/proj/backup/notes.md"]
+}}
+{"jsonrpc":"2.0","method":"fs.job","params":{
+  "job": "fj_4", "op": "copy", "state": "failed", "entries": 1840, "bytes": 73400308, "elapsedMs": 940, "failed": 1,
+  "failures": [{"path": "/home/u/proj/notes.md", "reason": "exists"}],
+  "made": ["/home/u/proj/backup/src"]
+}}
+```
+
+**参数**
+
+- `op`：`remove` 或 `copy`，其它值返回 `invalid_params`。
+- `items`：1–2000 项，是用户在确认框里看到的那几个。`path` 是绝对路径（最多 16384 字节、不含 NUL、合法的 UTF-8），而且已经是规范形式（等于 `path.Clean` 的结果，所以没有 `..` 段和结尾的 `/`），不能是 `/`。`kind` 是终端列出它时的种类：`dir`（目录）、`link`（符号链接）、`file`（其余的：普通文件、FIFO、socket、设备）。
+- `to`、`suffix`：只有 `copy` 有，`remove` 带了返回 `invalid_params`。`to` 是目标目录，规则同 `path`（可以是 `/`），`copy` 必须有；它不存在或不是目录时返回 `not_found`，不建作业。`suffix` 为真是"创建副本"。
+- 不合规则返回 `invalid_params`，不建作业。`remove` 的 `path` 是 serve 的 home 目录、或者它的祖先时也返回 `invalid_params`：删掉 home 不会是用户在文件浏览里想做的事。
+
+**删除**
+
+- 按 `items` 的顺序逐项做。每一项先 lstat：已经不在了的算删掉了，不算失败（一项在另一项里面时就是这样）；种类和 `kind` 对不上的不删，记一条 `changed`。用户确认的是删一个文件，不能因为它被换成了目录就递归下去。
+- 不跟随符号链接：`link` 删的是链接本身，目录里遇到的链接也只删链接。这一项所在的目录照常解析（它的路径里有符号链接是常事，如 `~/proj` 指向数据盘），之后的每一步都相对打开的目录描述符做。递归途中一个子目录在 lstat 之后被换成了别的东西（打开后发现不是同一个）时不进去，记 `changed`。
+- 不跨挂载点：子目录和这一项不在同一个文件系统上（设备号不同）时不进去，记 `mount`，它和它的各级父目录留着。这一项本身是挂载点时照常删它里面的东西。
+- home 按身份再认一次：serve 启动作业时记下 home 和它各级祖先的设备号和 inode（从打开的 home 逐级向上），递归中打开的任何目录（包括这一项本身）和其中一个相同时不进去、不删，记 `protected`。经符号链接或绑定挂载走到 home 的路径，字符串比对认不出来。
+- 尽力而为，不是全有或全无：一个条目删不掉就记下来、接着删别的，和 `rm -rf` 一样。它的各级父目录因此也删不掉，不重复记。
+- 这些核对把"被换掉"的窗口收到最后一次 lstat 和 unlink 之间，收不到零：Linux 没有按 inode 删除的调用。和 `rm -rf` 一样，同一个用户的别的进程在这一瞬间换上来的同类条目会被删掉。
+- 不经 shell，不执行任何程序；路径按字面用。
+
+**复制**
+
+- 按 `items` 的顺序逐项做，每一项复制成 `to` 里的同名条目（`path` 的最后一段）。`to` 在作业开始时打开一次，照常解析符号链接，之后都相对这个目录描述符做。
+- **不覆盖、不合并**：名字被占（包括悬空的符号链接）时这一项失败，记 `exists`。`suffix` 为真时改成换名字：依次试 `-1` 到 `-1000`，文件加在扩展名前（`notes.md` → `notes-1.md`，`.env` → `.env-1`），目录和符号链接加在末尾（`v1.2` → `v1.2-1`）；都被占了记 `exists`。
+- **一项要么完整要么没有**：先复制到 `to` 里的临时名字 `.phroura-copy-<作业号>-<序号>`（目录在复制期间是 0700），这一项全部复制完才用不覆盖的改名换成最终的名字（`renameat2` 的 `RENAME_NOREPLACE`；文件系统不支持时退回先 lstat 再改名，中间有一个小窗口）。途中任何一个条目复制不了，这一项就失败：删掉临时的那一份，记那个条目的绝对路径和原因。各项之间互不影响，已经落成的留着。
+- **只动自己建的那一份**：建临时份时记下它的身份（设备号和 inode），发布和清理之前都再认一次。临时名字下面换成了别的东西（别的进程把它挪走、又放了别的上来）时不发布、不删，这一项记 `changed`。作业开始前就在那里的同名条目同样不碰。
+- 每一项先 lstat，种类和 `kind` 对不上的不复制，记 `changed`；这一项本身是 FIFO、socket、设备时记 `special`。
+- **不能复制进自己里面**：`to` 就是这一项、或者在它里面时记 `inside`。按目录的身份（设备号和 inode，从 `to` 逐级向上）判断，不只比字符串。作业开始之后 `to` 才被挪进这一项里面的，递归走到它时认出来，同样记 `inside`，不会去复制正在生成的副本。
+- 不跟随符号链接：链接照样建成链接，目标按字面。普通文件用 `O_NOFOLLOW` 打开，打开后再确认是同一个普通文件，不是的记 `changed`。目录里的 FIFO、socket、设备跳过，计入 `skipped`，不算失败。子目录在别的文件系统上时不进去，这一项失败，记 `mount`。
+- **保留**：内容、九个权限位、修改时间（目录的在它里面的东西复制完之后设）。**不保留**：所有者（是 serve 的用户）、setuid、setgid、sticky、ACL、扩展属性、稀疏；硬链接各自复制成独立的文件。
+- 空间或配额不够记 `space`。没有大小上限，受 10 分钟的时限约束。
+- 不经 shell，不执行任何程序；路径按字面用。
+
+**作业**
+
+- `fs.run` 校验参数后立即返回作业号，在 worker 里执行：通道 B 的请求是逐个处理的，删一个 `node_modules` 要好几秒。作业号匹配 `^fj_[0-9]+$`，在一个 serve 里不重复。
+- 一个 serve 同时最多 4 个 `fs.run` 的作业（和 `git.run` 的各算各的），再多的返回 `busy`。
+- 每个作业最多 10 分钟，到时停下，`state` 为 `failed`、`reason: "timeout"`。`fs.cancel` 让作业在下一个条目之前停下（复制大文件时在下一块之前），事件的 `state` 为 `canceled`；作业号不存在或已经结束 → `not_found`。停下时已经删掉的不会回来；复制停下或超时时，正在做的那一项的临时份删掉，已经落成的各项留着。
+- serve 退出时（断线）作业停在半路，不发事件；终端重连后按重新读到的目录显示。复制的作业在 serve 退出前先停下并删掉临时份，最多等 5 秒；serve 被杀掉时临时份会留下，名字以 `.phroura-copy-` 开头。卡在文件系统调用里的作业（挂住的网络盘）取消不了，serve 要等那次调用返回才退出。
+
+**事件 `fs.job`**
+
+- `state`：`running`（进度）、`done`（每一项都做成了；删除时本来就不在的也算）、`failed`（有没做成的，或者超时）、`canceled`。后三种各发一次，之后这个作业号不再出现。
+- `entries`：到这一刻删掉或复制好的条目数，文件、链接、目录都算，删除时本来就不在的不算；复制失败的那一项里已经复制又删掉的照样算在内，它只是进度。`bytes`：只有复制有，到这一刻写出的字节数。`running` 只在这两个数变了时才发。
+- `elapsedMs`：结束的事件才有。
+- `failed`、`failures`：有没做成的才有。`failed` 是总数，`failures` 是前 20 条，`path` 是做不成的那个条目的绝对路径（复制时是源这边的），`reason` 是 `changed`、`mount`、`protected`（是 home 或它的祖先，只有删除有）、`permission`（没有权限，包括父目录不可写）、`busy`（正被占用，如挂载点本身）、`exists`、`inside`、`special`、`space`（这四个只有复制有）、`io`（其它）之一。`path` 是服务器上的名字，按不可信文本显示。
+- `skipped`：只有复制有，不为 0 时才有：跳过的 FIFO、socket、设备的个数。
+- `made`：只有复制的结束事件有，有落成的才有：落成的各项在 `to` 里的绝对路径，按 `items` 的顺序，最多前 20 条。
+- `reason`：整个作业停下的原因，现在只有 `timeout`。
+
+**日志。** serve 的日志只记 `op`、项数、`entries`、`bytes`、`failed`、`skipped`、结束状态和耗时，不记路径。
+
 ## 7. CLI 规范
 
 ### 7.1 命令
@@ -2999,6 +3101,7 @@ agent-browser 的 CLI 和 daemon 之间走 Unix socket，agent 的沙箱开着�
 | 被注入的 agent 操作浏览器（ADR-0035） | 默认关；每个会话要用户允许一次。调试端口不出本机，agent 只经网关看到、操作自己建的标签；网关逐条放行方法，本机文件、cookie、别的标签、前台都碰不到。局域网的 host 逐个确认，本机的服务只放行隧道的端口。用户接管期间网关关掉请求日志，密码不进 agent 的输出。**不防**：允许之后，agent 能以用户的登录状态访问公网网站（标签和预览共用 profile）；用户交还标签后，页面上的一切它都读得到；调试端口开着时，本机任何进程都能连它（只在回环上）。 |
 | 被注入的 agent 派发子 agent | 启动命令只来自本机预设，agent 只能选名字；默认要确认，卡片显示最终命令行；硬上限按连接计；布局和焦点不归 agent 决定。子 agent 的回复按不可信数据处理，委派的声明和事实分开放，文本里标 `(untrusted)`。委派的 check 由父 agent 自己的 CLI 在它自己的沙箱里运行，终端和 serve 从不执行；事实的 git 调用不执行仓库配置的任何程序（§6.12）。`agent.spawn` 不进 Codex 的放行表（ADR-0011），沙箱里的 agent 要经过 Codex 自己的批准。费用不防，只靠上限和界面看得见。 |
 | 被注入的 agent 在仓库里放 hook、过滤器，等用户点提交 | git 的读（§6.8、§6.12）不执行仓库配置的任何程序，凡是自动发生的调用只走读。写（`git.run`）只由用户在 Git 标签里的点击发出，按用户自己的环境执行，hook、过滤器、签名照常运行，和用户在自己的 shell 里敲同一条命令一样：面板没有多开一个口子，也没有防住。在意的用户应该让 agent 的沙箱不能写 `.git`。通道 A 没有 git 的写，agent 不能经终端代办（ADR-0031）。作业输出可能带凭据，只显示在面板里，不进日志。 |
+| 被注入的 agent 让用户删错、改错文件（ADR-0059） | 文件的写只由用户在文件浏览和查看器里的点击、按键发出，通道 A 没有这些方法。删除先确认，确认框列出点击那一刻的名字；`fs.run` 逐项核对种类，不跟随符号链接、不跨挂载点，不删 home 和它的祖先。保存前按内容的哈希比对，变了就不写。**不防**：agent 把文件换成符号链接后，用户保存会写到链接指向的文件，查看器写明链接指向哪里；用户有权限删的东西，确认之后都删得掉，和他在 shell 里敲 `rm -rf` 一样。 |
 
 ---
 
