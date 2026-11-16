@@ -87,6 +87,7 @@ func fileModel(t testing.TB, l lang, now time.Time) *Model {
 	m.Right.Tabs = append(m.Right.Tabs, RightTab{ID: "file-search", Kind: TabFile, Title: "search.ts", File: &File{
 		Path: "/home/dev/atlas-web/src/lib/search.ts", Root: "/home/dev/atlas-web", Line: 42, Target: true,
 		State: FileLoaded, Size: int64(len(searchTS())), Lang: "TypeScript", Code: code, Hidden: hidden,
+		ReadOnly: FileEditable,
 	}})
 	m.Right.Chosen = len(m.Right.Tabs) - 1
 	return m
@@ -101,7 +102,7 @@ func noticesModel(t testing.TB, l lang, now time.Time) *Model {
 	f := m.Right.Tabs[len(m.Right.Tabs)-1].File
 	f.Code, f.Hidden = codeState("search.ts", src)
 	f.Change, f.ChangedAt, f.CanDiff = FileChanged, at(14, 7), true
-	f.Part, f.Size = PartTail, 3_400_000
+	f.Part, f.Size, f.ReadOnly = PartTail, 3_400_000, FileReadOnlyPart
 	return m
 }
 
@@ -168,7 +169,47 @@ func wideImageModel(t testing.TB, l lang, now time.Time) *Model {
 	return m
 }
 
+// editModel is search.ts being edited, with a line typed and not saved.
+func editModel(t testing.TB, l lang, now time.Time) *Model {
+	m := fileModel(t, l, now)
+	f := m.Right.Tabs[len(m.Right.Tabs)-1].File
+	f.Edit, f.Target = &FileEdit{}, false
+	f.Code.Buffer.Edit(editor.Edit{Text: "// TODO: rank exact title matches first\n"})
+	return m
+}
+
 var fileScreens = []screen{
+	{name: "file-edit", w: 1440, h: 900, model: editModel,
+		want: func(tx locales.Messages) []string {
+			return []string{tx.FileSave(), tx.FileEditDone(), tx.FileUnsaved()}
+		}},
+	{name: "file-save-conflict", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := editModel(t, l, now)
+			m.Right.Tabs[len(m.Right.Tabs)-1].File.Edit.Problem = FileSaveChanged
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.FileSaveChanged(), tx.FileSaveOverwrite(), tx.FileReload()}
+		}},
+	{name: "file-leave", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := editModel(t, l, now)
+			m.Right.askLeave("file-search", leaveClose)
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.FileLeaveTitle("search.ts"), tx.FileLeaveBody(), tx.FileLeaveDiscard()}
+		}},
+	{name: "file-unsaved", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := editModel(t, l, now)
+			m.Unsaved = &Unsaved{Open: true, Names: []string{"search.ts", "docker-compose.override.yml", "README.md"}}
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.UnsavedTitle(3), "docker-compose.override.yml", tx.UnsavedDiscard()}
+		}},
 	{name: "file-code", w: 1440, h: 900, model: fileModel,
 		want: func(tx locales.Messages) []string {
 			return []string{"src/lib/", "search.ts", tx.FileLine(42), tx.FileFooter("TypeScript", "LF", "1.4 KB")}

@@ -2,6 +2,7 @@ package view
 
 import (
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -26,6 +27,10 @@ const (
 	browseRowProblem               // why a folder has no listing
 	browseRowEmpty                 // a folder without entries
 	browseRowMore                  // a folder with more entries than listed
+	// browseRowEdit is the name being typed (Browse.Edit): a new entry's,
+	// first in its folder, or in place of the entry renamed, whose entry
+	// it keeps.
+	browseRowEdit
 )
 
 // browseRow is one row of the tree.
@@ -55,22 +60,36 @@ func browseRowHidden(b *Browse, e Entry, top bool) bool {
 // open folders under it.
 func browseTreeRows(b *Browse) []browseRow {
 	rows := make([]browseRow, 0, len(b.Entries))
+	// adding puts the row of a new entry's name first in its folder dir.
+	adding := func(dir string, depth, parent int) bool {
+		if browseEditIn(b, dir) == nil {
+			return false
+		}
+		rows = append(rows, browseRow{kind: browseRowEdit, key: "\x00edit", path: dir, depth: depth, parent: parent})
+		return true
+	}
 	var walk func(dir string, entries []Entry, depth, parent int)
 	walk = func(dir string, entries []Entry, depth, parent int) {
 		for _, e := range entries {
-			if browseRowHidden(b, e, depth == 0) {
+			p := path.Join(dir, e.Name)
+			renaming := browseRenaming(b, p)
+			// The entry whose new name is typed shows whatever is hidden.
+			if browseRowHidden(b, e, depth == 0) && !renaming {
 				continue
 			}
-			p := path.Join(dir, e.Name)
 			open := e.Dir && b.Expanded[p]
 			key := relPath(p, b.Dir)
 			at := len(rows)
 			rows = append(rows, browseRow{key: key, path: p, entry: e, depth: depth, open: open, parent: parent})
+			if renaming {
+				rows[at].kind = browseRowEdit
+			}
 			if !open {
 				continue
 			}
 			note := browseRow{path: p, depth: depth + 1, parent: at}
 			sub := b.Subdirs[p]
+			added := adding(p, depth+1, at)
 			switch {
 			case sub == nil || sub.State == BrowseLoading:
 				// Nothing for the first 300 ms, lest it flash.
@@ -82,8 +101,11 @@ func browseTreeRows(b *Browse) []browseRow {
 				note.kind, note.key, note.state = browseRowProblem, "\x00problem/"+key, sub.State
 				rows = append(rows, note)
 			case sub.Total == 0 && len(sub.Entries) == 0:
-				note.kind, note.key = browseRowEmpty, "\x00empty/"+key
-				rows = append(rows, note)
+				// Not "empty" under the name of what is about to be in it.
+				if !added {
+					note.kind, note.key = browseRowEmpty, "\x00empty/"+key
+					rows = append(rows, note)
+				}
 			default:
 				walk(p, sub.Entries, depth+1, at)
 				if sub.Total > len(sub.Entries) {
@@ -93,6 +115,7 @@ func browseTreeRows(b *Browse) []browseRow {
 			}
 		}
 	}
+	adding(b.Dir, 0, -1)
 	walk(b.Dir, b.Entries, 0, -1)
 	return rows
 }
@@ -206,6 +229,28 @@ func browseTree(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, 
 		st.list.ScrollTo(revealed, ui.Center)
 	}
 	cur := browseCursor(b, rows, st)
+	// The selection (ADR-0059) is of the entries listed: pickAt is where a
+	// row is among them, -1 for a row that is no entry.
+	var picks []pickedRow
+	pickAt := make([]int, len(rows))
+	for i, r := range rows {
+		pickAt[i] = -1
+		if r.kind == browseRowEntry {
+			pickAt[i] = len(picks)
+			picks = append(picks, pickedRow{r.path, r.entry})
+		}
+	}
+	b.prunePicks(picks)
+	cursorPath := ""
+	if cur >= 0 && st.active {
+		cursorPath = rows[cur].path
+	}
+	// While a name is typed (ADR-0059), the keys are its field's.
+	editing := b.Edit != nil
+	if st.editFocus && !editing {
+		st.follow = true
+	}
+	st.editFocus = false
 	act := func(k ActionKind, p string) { m.do(Action{Kind: k, Tab: id, Path: p}) }
 	toggle := func(r browseRow) {
 		if r.open {
@@ -257,15 +302,52 @@ func browseTree(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, 
 		}
 	}
 	if len(rows) == 0 {
-		browseEmpty(c, t, b)
+		browseEmptyZone(c, t, m, id, b)
+		browseOpLine(c, t, m, id, b)
 		return
 	}
 	body := ui.Column(c.Key("rows")).Grow(1).Shrink(1).MinHeight(0)
-	down, up := body.Shortcut(0, ui.KeyDown), body.Shortcut(0, ui.KeyUp)
-	first, last := body.Shortcut(0, ui.KeyHome), body.Shortcut(0, ui.KeyEnd)
-	enter, back := body.Shortcut(0, ui.KeyEnter), body.Shortcut(0, ui.KeyBackspace)
-	right, left := body.Shortcut(0, ui.KeyRight), body.Shortcut(0, ui.KeyLeft)
+	var down, up, first, last, enter, back, right, left, rename, remove bool
+	var moreDown, moreUp, all, none, paste bool
+	if !editing {
+		down, up = body.Shortcut(0, ui.KeyDown), body.Shortcut(0, ui.KeyUp)
+		first, last = body.Shortcut(0, ui.KeyHome), body.Shortcut(0, ui.KeyEnd)
+		enter, back = body.Shortcut(0, ui.KeyEnter), body.Shortcut(0, ui.KeyBackspace)
+		right, left = body.Shortcut(0, ui.KeyRight), body.Shortcut(0, ui.KeyLeft)
+		rename, remove = body.Shortcut(0, ui.KeyF2), body.Shortcut(0, ui.KeyDelete)
+		moreDown, moreUp = body.Shortcut(ui.Shift, ui.KeyDown), body.Shortcut(ui.Shift, ui.KeyUp)
+		all, paste = body.Shortcut(ui.Ctrl, ui.KeyA), body.Shortcut(ui.Ctrl, ui.KeyV)
+		// Esc is the selection's only while there is one.
+		none = len(b.Picked) > 0 && body.Shortcut(0, ui.KeyEscape)
+	}
+	if down || up || first || last {
+		// The keys alone choose one row.
+		b.ClearPicks()
+	}
 	switch {
+	case moreDown, moreUp:
+		d := 1
+		if moreUp {
+			d = -1
+		}
+		step(d, true)
+		if cur >= 0 && pickAt[cur] >= 0 {
+			b.pickRange(picks, pickAt[cur], cursorPath)
+		}
+	case all:
+		b.pickAll(picks)
+	case none:
+		b.ClearPicks()
+	case paste:
+		// Into the folder the cursor is in, the one shown without one.
+		dir := b.Dir
+		if cur >= 0 && st.active {
+			dir = path.Dir(rows[cur].path)
+			if rows[cur].kind == browseRowEntry && rows[cur].entry.Dir && rows[cur].open {
+				dir = rows[cur].path
+			}
+		}
+		act(DoBrowsePaste, dir)
 	case down:
 		step(1, true)
 	case up:
@@ -277,11 +359,20 @@ func browseTree(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, 
 		cur = len(rows)
 		step(-1, true)
 	case enter:
-		activate(rows[max(cur, 0)])
+		if r := rows[max(cur, 0)]; r.kind == browseRowEntry {
+			activate(r)
+		}
 	case back:
 		if b.Dir != "/" && b.Dir != "" {
 			act(DoBrowseGo, path.Dir(b.Dir))
 		}
+	case rename && cur >= 0 && st.active && len(b.Picked) <= 1:
+		act(DoBrowseRename, rows[cur].path)
+	case remove && len(b.Picked) > 0:
+		items := b.pickItems(picks)
+		m.do(Action{Kind: DoBrowseRemoveAsk, Tab: id, Items: &items})
+	case remove && cur >= 0 && st.active:
+		askRemove(m, id, rows[cur].path, rows[cur].entry)
 	case right && cur >= 0 && rows[cur].entry.Dir:
 		switch r := rows[cur]; {
 		case !r.open:
@@ -308,31 +399,80 @@ func browseTree(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, 
 			}
 		}
 	}
+	// What the selection's menu and bar act on, as listed now.
+	var batch []BrowseItem
+	if len(b.Picked) > 1 {
+		batch = b.pickItems(picks)
+	}
+	// Files of this computer dragged over the rows go into the folder shown,
+	// over a folder's row into it.
+	over := browseDrop(m, id, body, b.Dir)
 	st.list.Key = func(i int) any { return rows[i].key }
+	// Where the name is typed, by what is listed: the list builds only the
+	// rows in sight.
+	editAt := slices.IndexFunc(rows, func(r browseRow) bool { return r.kind == browseRowEdit })
+	if editAt >= 0 && !b.Edit.asked {
+		st.list.ScrollIntoView(editAt)
+	}
 	body.Children(func() {
 		ui.List(c, &st.list, len(rows), func(i int) {
 			r := rows[i]
+			if r.kind == browseRowEdit {
+				height := t.Height.Compact
+				look := browseEditLook{height: height, style: t.Type.Small, icon: t.Icon.Small, gap: theme.Space(1.5), pad: theme.Space(1.5)}
+				browseEditRow(c, t, m, id, b, st, look, func() { treeLead(c, t, r.depth, height, false, false) })
+				return
+			}
 			if r.kind != browseRowEntry {
 				browseTreeNote(c, t, m, id, r)
 				return
 			}
-			row := browseTreeEntry(c, t, r, i == stop, i == cur && st.active, st)
+			row := browseTreeEntry(c, t, r, i == stop, i == cur && st.active || b.Picked[r.path], st)
 			if row.Clicked() {
+				// With Ctrl or Shift the click selects; alone it opens.
+				chose := b.pickClick(picks, pickAt[i], row.ClickModifiers(), cursorPath)
 				b.TreeCursor, st.active, st.follow = r.path, true, true
-				activate(r)
+				if !chose {
+					activate(r)
+				}
 			}
 			if row.RightClicked() {
-				// The menu acts on the row it opened on, which shows chosen.
+				// The menu acts on the row it opened on, which shows chosen,
+				// or on the selection the row is of.
+				if !b.Picked[r.path] {
+					b.ClearPicks()
+				}
 				b.TreeCursor, st.active = r.path, true
 			}
 			open := r.open
 			items, do := entryMenu(c, m, id, b, path.Dir(r.path), r.entry, &open)
+			if b.several(r.path) {
+				items, do = batchMenu(c, m, id, b, batch)
+			}
 			if j := widget.ContextMenu(c, row, items); j >= 0 {
 				do(j)
 			}
+			if r.entry.Dir && browseDrop(m, id, row, r.path) {
+				row.Background(t.Color.StateActive)
+			}
 		}).Grow(1).Shrink(1).MinHeight(0).Padding(t.Focus.Room(), listPad).Label(textsafe.Line(path.Base(b.Dir), 64))
+		if over {
+			browseDropNote(c, t, b.Dir)
+		}
 	})
+	// Under the rows, the folder's own menu.
+	if items, do := browseNewItems(c, m, id, b.Dir); true {
+		if j := widget.ContextMenu(c, body, items); j >= 0 {
+			do(j)
+		}
+	}
+	if editing && editAt < 0 {
+		// It has no row, as its folder closed or went.
+		act(DoBrowseEditCancel, "")
+	}
 	st.focusIn = body.FocusWithin()
+	browsePickBar(c, t, m, id, b, batch)
+	browseOpLine(c, t, m, id, b)
 	dirs, changed, n := 0, 0, 0
 	for _, r := range rows {
 		if r.kind != browseRowEntry {

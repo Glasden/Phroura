@@ -22641,3 +22641,1925 @@ func ChatDelegationCheckTimedOut(cmd string) string {
 func (msgs Messages) ChatDelegationCheckTimedOut(cmd string) string {
 	return Catalog.Format(msgs.locale, "chatDelegationCheckTimedOut", map[string]any{"cmd": cmd})
 }
+
+// BrowseNew says "New"
+// in the language the app shows.
+//
+// File browser header: tooltip of the button whose menu makes a new file or
+// folder in the folder shown.
+func BrowseNew() string { return In(i18n.Locale()).BrowseNew() }
+
+// BrowseNew says "New"
+// in the language of msgs.
+//
+// File browser header: tooltip of the button whose menu makes a new file or
+// folder in the folder shown.
+func (msgs Messages) BrowseNew() string {
+	return Catalog.Format(msgs.locale, "browseNew", nil)
+}
+
+// BrowseNewFile says "New file"
+// in the language the app shows.
+//
+// File browser: menu item that adds a row to type a new file's name in.
+func BrowseNewFile() string { return In(i18n.Locale()).BrowseNewFile() }
+
+// BrowseNewFile says "New file"
+// in the language of msgs.
+//
+// File browser: menu item that adds a row to type a new file's name in.
+func (msgs Messages) BrowseNewFile() string {
+	return Catalog.Format(msgs.locale, "browseNewFile", nil)
+}
+
+// BrowseNewDir says "New folder"
+// in the language the app shows.
+//
+// File browser: menu item that adds a row to type a new folder's name in.
+func BrowseNewDir() string { return In(i18n.Locale()).BrowseNewDir() }
+
+// BrowseNewDir says "New folder"
+// in the language of msgs.
+//
+// File browser: menu item that adds a row to type a new folder's name in.
+func (msgs Messages) BrowseNewDir() string {
+	return Catalog.Format(msgs.locale, "browseNewDir", nil)
+}
+
+// BrowseRename says "Rename"
+// in the language the app shows.
+//
+// File browser: an entry's menu item that turns its name into a field to
+// type a new one.
+func BrowseRename() string { return In(i18n.Locale()).BrowseRename() }
+
+// BrowseRename says "Rename"
+// in the language of msgs.
+//
+// File browser: an entry's menu item that turns its name into a field to
+// type a new one.
+func (msgs Messages) BrowseRename() string {
+	return Catalog.Format(msgs.locale, "browseRename", nil)
+}
+
+// BrowsePermissions says "Permissions…"
+// in the language the app shows.
+//
+// File browser: an entry's menu item that opens the dialog changing who may
+// read, write and execute it.
+func BrowsePermissions() string { return In(i18n.Locale()).BrowsePermissions() }
+
+// BrowsePermissions says "Permissions…"
+// in the language of msgs.
+//
+// File browser: an entry's menu item that opens the dialog changing who may
+// read, write and execute it.
+func (msgs Messages) BrowsePermissions() string {
+	return Catalog.Format(msgs.locale, "browsePermissions", nil)
+}
+
+// BrowseRemove says "Delete"
+// in the language the app shows.
+//
+// File browser: an entry's menu item that deletes it, after a confirmation.
+// Also the confirming button of that dialog.
+func BrowseRemove() string { return In(i18n.Locale()).BrowseRemove() }
+
+// BrowseRemove says "Delete"
+// in the language of msgs.
+//
+// File browser: an entry's menu item that deletes it, after a confirmation.
+// Also the confirming button of that dialog.
+func (msgs Messages) BrowseRemove() string {
+	return Catalog.Format(msgs.locale, "browseRemove", nil)
+}
+
+// BrowseEditFileName says "File name"
+// in the language the app shows.
+//
+// File browser: label and placeholder of the field a new file's name is
+// typed in, in the list.
+func BrowseEditFileName() string { return In(i18n.Locale()).BrowseEditFileName() }
+
+// BrowseEditFileName says "File name"
+// in the language of msgs.
+//
+// File browser: label and placeholder of the field a new file's name is
+// typed in, in the list.
+func (msgs Messages) BrowseEditFileName() string {
+	return Catalog.Format(msgs.locale, "browseEditFileName", nil)
+}
+
+// BrowseEditDirName says "Folder name"
+// in the language the app shows.
+//
+// File browser: label and placeholder of the field a new folder's name is
+// typed in, in the list.
+func BrowseEditDirName() string { return In(i18n.Locale()).BrowseEditDirName() }
+
+// BrowseEditDirName says "Folder name"
+// in the language of msgs.
+//
+// File browser: label and placeholder of the field a new folder's name is
+// typed in, in the list.
+func (msgs Messages) BrowseEditDirName() string {
+	return Catalog.Format(msgs.locale, "browseEditDirName", nil)
+}
+
+// BrowseEditNewName says "New name"
+// in the language the app shows.
+//
+// File browser: label of the field an entry's new name is typed in, in its
+// row.
+func BrowseEditNewName() string { return In(i18n.Locale()).BrowseEditNewName() }
+
+// BrowseEditNewName says "New name"
+// in the language of msgs.
+//
+// File browser: label of the field an entry's new name is typed in, in its
+// row.
+func (msgs Messages) BrowseEditNewName() string {
+	return Catalog.Format(msgs.locale, "browseEditNewName", nil)
+}
+
+// BrowseProblemBadName says "A name can't be empty, “.” or “..”, or hold “/” or control characters."
+// in the language the app shows.
+//
+// File browser: under the field of a name, why the name typed can't be
+// used.
+func BrowseProblemBadName() string { return In(i18n.Locale()).BrowseProblemBadName() }
+
+// BrowseProblemBadName says "A name can't be empty, “.” or “..”, or hold “/” or control characters."
+// in the language of msgs.
+//
+// File browser: under the field of a name, why the name typed can't be
+// used.
+func (msgs Messages) BrowseProblemBadName() string {
+	return Catalog.Format(msgs.locale, "browseProblemBadName", nil)
+}
+
+// BrowseProblemLongName says "The name is longer than 255 bytes."
+// in the language the app shows.
+//
+// File browser: under the field of a name, the name typed is too long for
+// the server's file system.
+func BrowseProblemLongName() string { return In(i18n.Locale()).BrowseProblemLongName() }
+
+// BrowseProblemLongName says "The name is longer than 255 bytes."
+// in the language of msgs.
+//
+// File browser: under the field of a name, the name typed is too long for
+// the server's file system.
+func (msgs Messages) BrowseProblemLongName() string {
+	return Catalog.Format(msgs.locale, "browseProblemLongName", nil)
+}
+
+// BrowseProblemExists says "That name is taken."
+// in the language the app shows.
+//
+// File browser: under the field of a name, a file or folder of that name is
+// already there. Nothing was replaced.
+func BrowseProblemExists() string { return In(i18n.Locale()).BrowseProblemExists() }
+
+// BrowseProblemExists says "That name is taken."
+// in the language of msgs.
+//
+// File browser: under the field of a name, a file or folder of that name is
+// already there. Nothing was replaced.
+func (msgs Messages) BrowseProblemExists() string {
+	return Catalog.Format(msgs.locale, "browseProblemExists", nil)
+}
+
+// BrowseProblemDenied says "No permission."
+// in the language the app shows.
+//
+// File browser: why a write (creating, renaming, deleting, changing
+// permissions) did not happen: the server refused it.
+func BrowseProblemDenied() string { return In(i18n.Locale()).BrowseProblemDenied() }
+
+// BrowseProblemDenied says "No permission."
+// in the language of msgs.
+//
+// File browser: why a write (creating, renaming, deleting, changing
+// permissions) did not happen: the server refused it.
+func (msgs Messages) BrowseProblemDenied() string {
+	return Catalog.Format(msgs.locale, "browseProblemDenied", nil)
+}
+
+// BrowseProblemGone says "It isn't there anymore."
+// in the language the app shows.
+//
+// File browser: why a write did not happen: the entry, or the folder it was
+// to go in, is gone.
+func BrowseProblemGone() string { return In(i18n.Locale()).BrowseProblemGone() }
+
+// BrowseProblemGone says "It isn't there anymore."
+// in the language of msgs.
+//
+// File browser: why a write did not happen: the entry, or the folder it was
+// to go in, is gone.
+func (msgs Messages) BrowseProblemGone() string {
+	return Catalog.Format(msgs.locale, "browseProblemGone", nil)
+}
+
+// BrowseProblemOffline says "Not connected."
+// in the language the app shows.
+//
+// File browser: why a write did not happen: the server is not connected.
+func BrowseProblemOffline() string { return In(i18n.Locale()).BrowseProblemOffline() }
+
+// BrowseProblemOffline says "Not connected."
+// in the language of msgs.
+//
+// File browser: why a write did not happen: the server is not connected.
+func (msgs Messages) BrowseProblemOffline() string {
+	return Catalog.Format(msgs.locale, "browseProblemOffline", nil)
+}
+
+// BrowseProblemNoHelper says "Deleting needs Phroura's helper on the server, which isn't running."
+// in the language the app shows.
+//
+// File browser: why nothing was deleted: the helper program Phroura runs on
+// the server is unavailable.
+func BrowseProblemNoHelper() string { return In(i18n.Locale()).BrowseProblemNoHelper() }
+
+// BrowseProblemNoHelper says "Deleting needs Phroura's helper on the server, which isn't running."
+// in the language of msgs.
+//
+// File browser: why nothing was deleted: the helper program Phroura runs on
+// the server is unavailable.
+func (msgs Messages) BrowseProblemNoHelper() string {
+	return Catalog.Format(msgs.locale, "browseProblemNoHelper", nil)
+}
+
+// BrowseProblemBusy says "Too many deletions are running. Try again when one has ended."
+// in the language the app shows.
+//
+// File browser: why a deletion did not start.
+func BrowseProblemBusy() string { return In(i18n.Locale()).BrowseProblemBusy() }
+
+// BrowseProblemBusy says "Too many deletions are running. Try again when one has ended."
+// in the language of msgs.
+//
+// File browser: why a deletion did not start.
+func (msgs Messages) BrowseProblemBusy() string {
+	return Catalog.Format(msgs.locale, "browseProblemBusy", nil)
+}
+
+// BrowseProblemTimeout says "Stopped after ten minutes. Some of it is deleted."
+// in the language the app shows.
+//
+// File browser: why a deletion ended early.
+func BrowseProblemTimeout() string { return In(i18n.Locale()).BrowseProblemTimeout() }
+
+// BrowseProblemTimeout says "Stopped after ten minutes. Some of it is deleted."
+// in the language of msgs.
+//
+// File browser: why a deletion ended early.
+func (msgs Messages) BrowseProblemTimeout() string {
+	return Catalog.Format(msgs.locale, "browseProblemTimeout", nil)
+}
+
+// BrowseProblemLost says "The connection went before it finished. Some of it may be deleted."
+// in the language the app shows.
+//
+// File browser: a deletion's end is unknown as the connection broke.
+func BrowseProblemLost() string { return In(i18n.Locale()).BrowseProblemLost() }
+
+// BrowseProblemLost says "The connection went before it finished. Some of it may be deleted."
+// in the language of msgs.
+//
+// File browser: a deletion's end is unknown as the connection broke.
+func (msgs Messages) BrowseProblemLost() string {
+	return Catalog.Format(msgs.locale, "browseProblemLost", nil)
+}
+
+// BrowseProblemOther says "It didn't work."
+// in the language the app shows.
+//
+// File browser: a write failed for a reason there are no words for.
+func BrowseProblemOther() string { return In(i18n.Locale()).BrowseProblemOther() }
+
+// BrowseProblemOther says "It didn't work."
+// in the language of msgs.
+//
+// File browser: a write failed for a reason there are no words for.
+func (msgs Messages) BrowseProblemOther() string {
+	return Catalog.Format(msgs.locale, "browseProblemOther", nil)
+}
+
+// BrowseRemoveTitleOne says "Delete “{name}”?"
+// in the language the app shows.
+//
+// File browser: title of the dialog confirming that the one entry named is
+// deleted.
+func BrowseRemoveTitleOne(name string) string { return In(i18n.Locale()).BrowseRemoveTitleOne(name) }
+
+// BrowseRemoveTitleOne says "Delete “{name}”?"
+// in the language of msgs.
+//
+// File browser: title of the dialog confirming that the one entry named is
+// deleted.
+func (msgs Messages) BrowseRemoveTitleOne(name string) string {
+	return Catalog.Format(msgs.locale, "browseRemoveTitleOne", map[string]any{"name": name})
+}
+
+// BrowseRemoveTitleMany says "{count, plural, one {Delete # item?} other {Delete # items?}}"
+// in the language the app shows.
+//
+// File browser: title of the dialog confirming that the entries listed
+// under it are deleted.
+func BrowseRemoveTitleMany(count int) string { return In(i18n.Locale()).BrowseRemoveTitleMany(count) }
+
+// BrowseRemoveTitleMany says "{count, plural, one {Delete # item?} other {Delete # items?}}"
+// in the language of msgs.
+//
+// File browser: title of the dialog confirming that the entries listed
+// under it are deleted.
+func (msgs Messages) BrowseRemoveTitleMany(count int) string {
+	return Catalog.Format(msgs.locale, "browseRemoveTitleMany", map[string]any{"count": count})
+}
+
+// BrowseRemoveIn says "In {dir}"
+// in the language the app shows.
+//
+// File browser, delete dialog: the folder the entries listed lie in. dir is
+// its path.
+func BrowseRemoveIn(dir string) string { return In(i18n.Locale()).BrowseRemoveIn(dir) }
+
+// BrowseRemoveIn says "In {dir}"
+// in the language of msgs.
+//
+// File browser, delete dialog: the folder the entries listed lie in. dir is
+// its path.
+func (msgs Messages) BrowseRemoveIn(dir string) string {
+	return Catalog.Format(msgs.locale, "browseRemoveIn", map[string]any{"dir": dir})
+}
+
+// BrowseRemoveMore says "and {count} more"
+// in the language the app shows.
+//
+// File browser, delete dialog: after the first entries listed, how many
+// more there are.
+func BrowseRemoveMore(count int) string { return In(i18n.Locale()).BrowseRemoveMore(count) }
+
+// BrowseRemoveMore says "and {count} more"
+// in the language of msgs.
+//
+// File browser, delete dialog: after the first entries listed, how many
+// more there are.
+func (msgs Messages) BrowseRemoveMore(count int) string {
+	return Catalog.Format(msgs.locale, "browseRemoveMore", map[string]any{"count": count})
+}
+
+// BrowseRemoveFolder says "A folder is deleted with everything in it."
+// in the language the app shows.
+//
+// File browser, delete dialog: shown when a folder is among the entries.
+func BrowseRemoveFolder() string { return In(i18n.Locale()).BrowseRemoveFolder() }
+
+// BrowseRemoveFolder says "A folder is deleted with everything in it."
+// in the language of msgs.
+//
+// File browser, delete dialog: shown when a folder is among the entries.
+func (msgs Messages) BrowseRemoveFolder() string {
+	return Catalog.Format(msgs.locale, "browseRemoveFolder", nil)
+}
+
+// BrowseRemoveInside says "{count, plural, one {It holds # item at its top level.} other {It holds # items at its top level.}}"
+// in the language the app shows.
+//
+// File browser, delete dialog: how many entries lie directly in the one
+// folder to delete.
+func BrowseRemoveInside(count int) string { return In(i18n.Locale()).BrowseRemoveInside(count) }
+
+// BrowseRemoveInside says "{count, plural, one {It holds # item at its top level.} other {It holds # items at its top level.}}"
+// in the language of msgs.
+//
+// File browser, delete dialog: how many entries lie directly in the one
+// folder to delete.
+func (msgs Messages) BrowseRemoveInside(count int) string {
+	return Catalog.Format(msgs.locale, "browseRemoveInside", map[string]any{"count": count})
+}
+
+// BrowseRemoveInsideCapped says "It holds more than {count} items at its top level."
+// in the language the app shows.
+//
+// File browser, delete dialog: the one folder to delete holds more entries
+// than were counted.
+func BrowseRemoveInsideCapped(count int) string {
+	return In(i18n.Locale()).BrowseRemoveInsideCapped(count)
+}
+
+// BrowseRemoveInsideCapped says "It holds more than {count} items at its top level."
+// in the language of msgs.
+//
+// File browser, delete dialog: the one folder to delete holds more entries
+// than were counted.
+func (msgs Messages) BrowseRemoveInsideCapped(count int) string {
+	return Catalog.Format(msgs.locale, "browseRemoveInsideCapped", map[string]any{"count": count})
+}
+
+// BrowseRemoveLink says "A link is deleted itself, not what it points to."
+// in the language the app shows.
+//
+// File browser, delete dialog: shown when a symbolic link is among the
+// entries.
+func BrowseRemoveLink() string { return In(i18n.Locale()).BrowseRemoveLink() }
+
+// BrowseRemoveLink says "A link is deleted itself, not what it points to."
+// in the language of msgs.
+//
+// File browser, delete dialog: shown when a symbolic link is among the
+// entries.
+func (msgs Messages) BrowseRemoveLink() string {
+	return Catalog.Format(msgs.locale, "browseRemoveLink", nil)
+}
+
+// BrowseRemoveForGood says "Deleted items can't be recovered."
+// in the language the app shows.
+//
+// File browser, delete dialog: the warning under the entries.
+func BrowseRemoveForGood() string { return In(i18n.Locale()).BrowseRemoveForGood() }
+
+// BrowseRemoveForGood says "Deleted items can't be recovered."
+// in the language of msgs.
+//
+// File browser, delete dialog: the warning under the entries.
+func (msgs Messages) BrowseRemoveForGood() string {
+	return Catalog.Format(msgs.locale, "browseRemoveForGood", nil)
+}
+
+// BrowseOpRemoving says "Deleting {name}"
+// in the language the app shows.
+//
+// File browser, line under the list: the one entry named is being deleted.
+func BrowseOpRemoving(name string) string { return In(i18n.Locale()).BrowseOpRemoving(name) }
+
+// BrowseOpRemoving says "Deleting {name}"
+// in the language of msgs.
+//
+// File browser, line under the list: the one entry named is being deleted.
+func (msgs Messages) BrowseOpRemoving(name string) string {
+	return Catalog.Format(msgs.locale, "browseOpRemoving", map[string]any{"name": name})
+}
+
+// BrowseOpRemovingMany says "{count, plural, one {Deleting # item} other {Deleting # items}}"
+// in the language the app shows.
+//
+// File browser, line under the list: several entries are being deleted.
+func BrowseOpRemovingMany(count int) string { return In(i18n.Locale()).BrowseOpRemovingMany(count) }
+
+// BrowseOpRemovingMany says "{count, plural, one {Deleting # item} other {Deleting # items}}"
+// in the language of msgs.
+//
+// File browser, line under the list: several entries are being deleted.
+func (msgs Messages) BrowseOpRemovingMany(count int) string {
+	return Catalog.Format(msgs.locale, "browseOpRemovingMany", map[string]any{"count": count})
+}
+
+// BrowseOpRemoved says "{count} removed"
+// in the language the app shows.
+//
+// File browser, line under the list: how many files and folders a deletion
+// has removed so far, counting those inside folders.
+func BrowseOpRemoved(count int) string { return In(i18n.Locale()).BrowseOpRemoved(count) }
+
+// BrowseOpRemoved says "{count} removed"
+// in the language of msgs.
+//
+// File browser, line under the list: how many files and folders a deletion
+// has removed so far, counting those inside folders.
+func (msgs Messages) BrowseOpRemoved(count int) string {
+	return Catalog.Format(msgs.locale, "browseOpRemoved", map[string]any{"count": count})
+}
+
+// BrowseOpStop says "Stop"
+// in the language the app shows.
+//
+// File browser, line under the list: button stopping the deletion that
+// runs. What is deleted stays deleted.
+func BrowseOpStop() string { return In(i18n.Locale()).BrowseOpStop() }
+
+// BrowseOpStop says "Stop"
+// in the language of msgs.
+//
+// File browser, line under the list: button stopping the deletion that
+// runs. What is deleted stays deleted.
+func (msgs Messages) BrowseOpStop() string {
+	return Catalog.Format(msgs.locale, "browseOpStop", nil)
+}
+
+// BrowseOpRemoveFailed says "Couldn't delete {name}"
+// in the language the app shows.
+//
+// File browser, line under the list: deleting the one entry named failed,
+// or left some of it.
+func BrowseOpRemoveFailed(name string) string { return In(i18n.Locale()).BrowseOpRemoveFailed(name) }
+
+// BrowseOpRemoveFailed says "Couldn't delete {name}"
+// in the language of msgs.
+//
+// File browser, line under the list: deleting the one entry named failed,
+// or left some of it.
+func (msgs Messages) BrowseOpRemoveFailed(name string) string {
+	return Catalog.Format(msgs.locale, "browseOpRemoveFailed", map[string]any{"name": name})
+}
+
+// BrowseOpRemoveFailedMany says "{count, plural, one {Couldn't delete # item} other {Couldn't delete all of # items}}"
+// in the language the app shows.
+//
+// File browser, line under the list: deleting several entries failed, or
+// left some.
+func BrowseOpRemoveFailedMany(count int) string {
+	return In(i18n.Locale()).BrowseOpRemoveFailedMany(count)
+}
+
+// BrowseOpRemoveFailedMany says "{count, plural, one {Couldn't delete # item} other {Couldn't delete all of # items}}"
+// in the language of msgs.
+//
+// File browser, line under the list: deleting several entries failed, or
+// left some.
+func (msgs Messages) BrowseOpRemoveFailedMany(count int) string {
+	return Catalog.Format(msgs.locale, "browseOpRemoveFailedMany", map[string]any{"count": count})
+}
+
+// BrowseOpRemoveLeft says "{count, plural, one {# entry is left} other {# entries are left}}"
+// in the language the app shows.
+//
+// File browser, line under the list: how many files and folders a deletion
+// could not remove.
+func BrowseOpRemoveLeft(count int) string { return In(i18n.Locale()).BrowseOpRemoveLeft(count) }
+
+// BrowseOpRemoveLeft says "{count, plural, one {# entry is left} other {# entries are left}}"
+// in the language of msgs.
+//
+// File browser, line under the list: how many files and folders a deletion
+// could not remove.
+func (msgs Messages) BrowseOpRemoveLeft(count int) string {
+	return Catalog.Format(msgs.locale, "browseOpRemoveLeft", map[string]any{"count": count})
+}
+
+// BrowseOpRemoveCanceled says "Deletion stopped"
+// in the language the app shows.
+//
+// File browser, line under the list: the user stopped a deletion.
+func BrowseOpRemoveCanceled() string { return In(i18n.Locale()).BrowseOpRemoveCanceled() }
+
+// BrowseOpRemoveCanceled says "Deletion stopped"
+// in the language of msgs.
+//
+// File browser, line under the list: the user stopped a deletion.
+func (msgs Messages) BrowseOpRemoveCanceled() string {
+	return Catalog.Format(msgs.locale, "browseOpRemoveCanceled", nil)
+}
+
+// BrowseOpChmodFailed says "Couldn't change the permissions of {name}"
+// in the language the app shows.
+//
+// File browser, line under the list: changing an entry's permissions
+// failed.
+func BrowseOpChmodFailed(name string) string { return In(i18n.Locale()).BrowseOpChmodFailed(name) }
+
+// BrowseOpChmodFailed says "Couldn't change the permissions of {name}"
+// in the language of msgs.
+//
+// File browser, line under the list: changing an entry's permissions
+// failed.
+func (msgs Messages) BrowseOpChmodFailed(name string) string {
+	return Catalog.Format(msgs.locale, "browseOpChmodFailed", map[string]any{"name": name})
+}
+
+// BrowseFailChanged says "no longer what the list showed"
+// in the language the app shows.
+//
+// File browser, line under the list: why entries were not deleted: they
+// were replaced by something of another kind since the user confirmed.
+// Follows browseOpRemoveLeft.
+func BrowseFailChanged() string { return In(i18n.Locale()).BrowseFailChanged() }
+
+// BrowseFailChanged says "no longer what the list showed"
+// in the language of msgs.
+//
+// File browser, line under the list: why entries were not deleted: they
+// were replaced by something of another kind since the user confirmed.
+// Follows browseOpRemoveLeft.
+func (msgs Messages) BrowseFailChanged() string {
+	return Catalog.Format(msgs.locale, "browseFailChanged", nil)
+}
+
+// BrowseFailMount says "another file system is mounted there"
+// in the language the app shows.
+//
+// File browser, line under the list: why entries were not deleted. Follows
+// browseOpRemoveLeft.
+func BrowseFailMount() string { return In(i18n.Locale()).BrowseFailMount() }
+
+// BrowseFailMount says "another file system is mounted there"
+// in the language of msgs.
+//
+// File browser, line under the list: why entries were not deleted. Follows
+// browseOpRemoveLeft.
+func (msgs Messages) BrowseFailMount() string {
+	return Catalog.Format(msgs.locale, "browseFailMount", nil)
+}
+
+// BrowseFailProtected says "the home folder, or one it lies in"
+// in the language the app shows.
+//
+// File browser, line under the list: why entries were not deleted: Phroura
+// does not delete the user's home folder on the server or a folder holding
+// it. Follows browseOpRemoveLeft.
+func BrowseFailProtected() string { return In(i18n.Locale()).BrowseFailProtected() }
+
+// BrowseFailProtected says "the home folder, or one it lies in"
+// in the language of msgs.
+//
+// File browser, line under the list: why entries were not deleted: Phroura
+// does not delete the user's home folder on the server or a folder holding
+// it. Follows browseOpRemoveLeft.
+func (msgs Messages) BrowseFailProtected() string {
+	return Catalog.Format(msgs.locale, "browseFailProtected", nil)
+}
+
+// BrowseFailPermission says "no permission"
+// in the language the app shows.
+//
+// File browser, line under the list: why entries were not deleted. Follows
+// browseOpRemoveLeft.
+func BrowseFailPermission() string { return In(i18n.Locale()).BrowseFailPermission() }
+
+// BrowseFailPermission says "no permission"
+// in the language of msgs.
+//
+// File browser, line under the list: why entries were not deleted. Follows
+// browseOpRemoveLeft.
+func (msgs Messages) BrowseFailPermission() string {
+	return Catalog.Format(msgs.locale, "browseFailPermission", nil)
+}
+
+// BrowseFailInUse says "in use"
+// in the language the app shows.
+//
+// File browser, line under the list: why entries were not deleted. Follows
+// browseOpRemoveLeft.
+func BrowseFailInUse() string { return In(i18n.Locale()).BrowseFailInUse() }
+
+// BrowseFailInUse says "in use"
+// in the language of msgs.
+//
+// File browser, line under the list: why entries were not deleted. Follows
+// browseOpRemoveLeft.
+func (msgs Messages) BrowseFailInUse() string {
+	return Catalog.Format(msgs.locale, "browseFailInUse", nil)
+}
+
+// BrowseOpDismiss says "Dismiss"
+// in the language the app shows.
+//
+// File browser, line under the list: tooltip of the button removing the
+// line of a write that failed.
+func BrowseOpDismiss() string { return In(i18n.Locale()).BrowseOpDismiss() }
+
+// BrowseOpDismiss says "Dismiss"
+// in the language of msgs.
+//
+// File browser, line under the list: tooltip of the button removing the
+// line of a write that failed.
+func (msgs Messages) BrowseOpDismiss() string {
+	return Catalog.Format(msgs.locale, "browseOpDismiss", nil)
+}
+
+// BrowsePermTitle says "Permissions of “{name}”"
+// in the language the app shows.
+//
+// File browser: title of the dialog changing an entry's permission bits.
+func BrowsePermTitle(name string) string { return In(i18n.Locale()).BrowsePermTitle(name) }
+
+// BrowsePermTitle says "Permissions of “{name}”"
+// in the language of msgs.
+//
+// File browser: title of the dialog changing an entry's permission bits.
+func (msgs Messages) BrowsePermTitle(name string) string {
+	return Catalog.Format(msgs.locale, "browsePermTitle", map[string]any{"name": name})
+}
+
+// BrowsePermOwner says "Owner"
+// in the language the app shows.
+//
+// Permissions dialog: the row of the bits for the file's owner.
+func BrowsePermOwner() string { return In(i18n.Locale()).BrowsePermOwner() }
+
+// BrowsePermOwner says "Owner"
+// in the language of msgs.
+//
+// Permissions dialog: the row of the bits for the file's owner.
+func (msgs Messages) BrowsePermOwner() string {
+	return Catalog.Format(msgs.locale, "browsePermOwner", nil)
+}
+
+// BrowsePermGroup says "Group"
+// in the language the app shows.
+//
+// Permissions dialog: the row of the bits for the file's group.
+func BrowsePermGroup() string { return In(i18n.Locale()).BrowsePermGroup() }
+
+// BrowsePermGroup says "Group"
+// in the language of msgs.
+//
+// Permissions dialog: the row of the bits for the file's group.
+func (msgs Messages) BrowsePermGroup() string {
+	return Catalog.Format(msgs.locale, "browsePermGroup", nil)
+}
+
+// BrowsePermOther says "Others"
+// in the language the app shows.
+//
+// Permissions dialog: the row of the bits for everyone else.
+func BrowsePermOther() string { return In(i18n.Locale()).BrowsePermOther() }
+
+// BrowsePermOther says "Others"
+// in the language of msgs.
+//
+// Permissions dialog: the row of the bits for everyone else.
+func (msgs Messages) BrowsePermOther() string {
+	return Catalog.Format(msgs.locale, "browsePermOther", nil)
+}
+
+// BrowsePermRead says "Read"
+// in the language the app shows.
+//
+// Permissions dialog: the column of the read bits.
+func BrowsePermRead() string { return In(i18n.Locale()).BrowsePermRead() }
+
+// BrowsePermRead says "Read"
+// in the language of msgs.
+//
+// Permissions dialog: the column of the read bits.
+func (msgs Messages) BrowsePermRead() string {
+	return Catalog.Format(msgs.locale, "browsePermRead", nil)
+}
+
+// BrowsePermWrite says "Write"
+// in the language the app shows.
+//
+// Permissions dialog: the column of the write bits.
+func BrowsePermWrite() string { return In(i18n.Locale()).BrowsePermWrite() }
+
+// BrowsePermWrite says "Write"
+// in the language of msgs.
+//
+// Permissions dialog: the column of the write bits.
+func (msgs Messages) BrowsePermWrite() string {
+	return Catalog.Format(msgs.locale, "browsePermWrite", nil)
+}
+
+// BrowsePermExec says "Execute"
+// in the language the app shows.
+//
+// Permissions dialog: the column of the execute bits (for a folder,
+// entering it).
+func BrowsePermExec() string { return In(i18n.Locale()).BrowsePermExec() }
+
+// BrowsePermExec says "Execute"
+// in the language of msgs.
+//
+// Permissions dialog: the column of the execute bits (for a folder,
+// entering it).
+func (msgs Messages) BrowsePermExec() string {
+	return Catalog.Format(msgs.locale, "browsePermExec", nil)
+}
+
+// BrowsePermBox says "{who}: {what}"
+// in the language the app shows.
+//
+// Permissions dialog: the accessible name of one check box, as “Owner:
+// Write”.
+func BrowsePermBox(who string, what string) string { return In(i18n.Locale()).BrowsePermBox(who, what) }
+
+// BrowsePermBox says "{who}: {what}"
+// in the language of msgs.
+//
+// Permissions dialog: the accessible name of one check box, as “Owner:
+// Write”.
+func (msgs Messages) BrowsePermBox(who string, what string) string {
+	return Catalog.Format(msgs.locale, "browsePermBox", map[string]any{"who": who, "what": what})
+}
+
+// BrowsePermOctal says "Octal"
+// in the language the app shows.
+//
+// Permissions dialog: label of the field holding the same bits as three
+// octal digits, as 644.
+func BrowsePermOctal() string { return In(i18n.Locale()).BrowsePermOctal() }
+
+// BrowsePermOctal says "Octal"
+// in the language of msgs.
+//
+// Permissions dialog: label of the field holding the same bits as three
+// octal digits, as 644.
+func (msgs Messages) BrowsePermOctal() string {
+	return Catalog.Format(msgs.locale, "browsePermOctal", nil)
+}
+
+// BrowsePermDirNote says "Only the folder itself changes, not what is in it."
+// in the language the app shows.
+//
+// Permissions dialog, for a folder: the change is not recursive.
+func BrowsePermDirNote() string { return In(i18n.Locale()).BrowsePermDirNote() }
+
+// BrowsePermDirNote says "Only the folder itself changes, not what is in it."
+// in the language of msgs.
+//
+// Permissions dialog, for a folder: the change is not recursive.
+func (msgs Messages) BrowsePermDirNote() string {
+	return Catalog.Format(msgs.locale, "browsePermDirNote", nil)
+}
+
+// BrowsePermApply says "Apply"
+// in the language the app shows.
+//
+// Permissions dialog: the button setting the bits chosen.
+func BrowsePermApply() string { return In(i18n.Locale()).BrowsePermApply() }
+
+// BrowsePermApply says "Apply"
+// in the language of msgs.
+//
+// Permissions dialog: the button setting the bits chosen.
+func (msgs Messages) BrowsePermApply() string {
+	return Catalog.Format(msgs.locale, "browsePermApply", nil)
+}
+
+// FileEdit says "Edit"
+// in the language the app shows.
+//
+// File viewer header: tooltip of the button that makes the file's text
+// editable.
+func FileEdit() string { return In(i18n.Locale()).FileEdit() }
+
+// FileEdit says "Edit"
+// in the language of msgs.
+//
+// File viewer header: tooltip of the button that makes the file's text
+// editable.
+func (msgs Messages) FileEdit() string {
+	return Catalog.Format(msgs.locale, "fileEdit", nil)
+}
+
+// FileEditNoLarge says "Too large to edit: only part of it is shown"
+// in the language the app shows.
+//
+// File viewer header: tooltip of the disabled Edit button for a file of
+// which only a part was read.
+func FileEditNoLarge() string { return In(i18n.Locale()).FileEditNoLarge() }
+
+// FileEditNoLarge says "Too large to edit: only part of it is shown"
+// in the language of msgs.
+//
+// File viewer header: tooltip of the disabled Edit button for a file of
+// which only a part was read.
+func (msgs Messages) FileEditNoLarge() string {
+	return Catalog.Format(msgs.locale, "fileEditNoLarge", nil)
+}
+
+// FileEditNoHidden says "Can't be edited here: it holds hidden characters"
+// in the language the app shows.
+//
+// File viewer header: tooltip of the disabled Edit button for a file with
+// invisible or bidirectional control characters, which the viewer shows as
+// placeholders.
+func FileEditNoHidden() string { return In(i18n.Locale()).FileEditNoHidden() }
+
+// FileEditNoHidden says "Can't be edited here: it holds hidden characters"
+// in the language of msgs.
+//
+// File viewer header: tooltip of the disabled Edit button for a file with
+// invisible or bidirectional control characters, which the viewer shows as
+// placeholders.
+func (msgs Messages) FileEditNoHidden() string {
+	return Catalog.Format(msgs.locale, "fileEditNoHidden", nil)
+}
+
+// FileEditNoExact says "Can't be edited here: its line endings or encoding couldn't be written back as they are"
+// in the language the app shows.
+//
+// File viewer header: tooltip of the disabled Edit button for a file whose
+// bytes the viewer could not reproduce exactly, as one mixing line endings.
+func FileEditNoExact() string { return In(i18n.Locale()).FileEditNoExact() }
+
+// FileEditNoExact says "Can't be edited here: its line endings or encoding couldn't be written back as they are"
+// in the language of msgs.
+//
+// File viewer header: tooltip of the disabled Edit button for a file whose
+// bytes the viewer could not reproduce exactly, as one mixing line endings.
+func (msgs Messages) FileEditNoExact() string {
+	return Catalog.Format(msgs.locale, "fileEditNoExact", nil)
+}
+
+// FileSave says "Save"
+// in the language the app shows.
+//
+// File viewer header, while editing: button writing the text to the file on
+// the server. Also the main button of the dialog asking about unsaved
+// changes.
+func FileSave() string { return In(i18n.Locale()).FileSave() }
+
+// FileSave says "Save"
+// in the language of msgs.
+//
+// File viewer header, while editing: button writing the text to the file on
+// the server. Also the main button of the dialog asking about unsaved
+// changes.
+func (msgs Messages) FileSave() string {
+	return Catalog.Format(msgs.locale, "fileSave", nil)
+}
+
+// FileEditDone says "Done"
+// in the language the app shows.
+//
+// File viewer header, while editing: button leaving editing; the file is
+// read-only again.
+func FileEditDone() string { return In(i18n.Locale()).FileEditDone() }
+
+// FileEditDone says "Done"
+// in the language of msgs.
+//
+// File viewer header, while editing: button leaving editing; the file is
+// read-only again.
+func (msgs Messages) FileEditDone() string {
+	return Catalog.Format(msgs.locale, "fileEditDone", nil)
+}
+
+// FileUnsaved says "unsaved"
+// in the language the app shows.
+//
+// File viewer footer, while editing: the text has changes not saved yet.
+// Follows the language and size, after a dot.
+func FileUnsaved() string { return In(i18n.Locale()).FileUnsaved() }
+
+// FileUnsaved says "unsaved"
+// in the language of msgs.
+//
+// File viewer footer, while editing: the text has changes not saved yet.
+// Follows the language and size, after a dot.
+func (msgs Messages) FileUnsaved() string {
+	return Catalog.Format(msgs.locale, "fileUnsaved", nil)
+}
+
+// FileSaving says "saving…"
+// in the language the app shows.
+//
+// File viewer footer: the text is being written to the server.
+func FileSaving() string { return In(i18n.Locale()).FileSaving() }
+
+// FileSaving says "saving…"
+// in the language of msgs.
+//
+// File viewer footer: the text is being written to the server.
+func (msgs Messages) FileSaving() string {
+	return Catalog.Format(msgs.locale, "fileSaving", nil)
+}
+
+// FileSaveChanged says "The file changed on the server since you opened it."
+// in the language the app shows.
+//
+// File viewer notice: saving did not happen as the file's content on the
+// server is no longer what was read. Buttons: Overwrite, Reload.
+func FileSaveChanged() string { return In(i18n.Locale()).FileSaveChanged() }
+
+// FileSaveChanged says "The file changed on the server since you opened it."
+// in the language of msgs.
+//
+// File viewer notice: saving did not happen as the file's content on the
+// server is no longer what was read. Buttons: Overwrite, Reload.
+func (msgs Messages) FileSaveChanged() string {
+	return Catalog.Format(msgs.locale, "fileSaveChanged", nil)
+}
+
+// FileSaveOverwrite says "Overwrite"
+// in the language the app shows.
+//
+// File viewer notice: button saving the text over what the file holds on
+// the server now.
+func FileSaveOverwrite() string { return In(i18n.Locale()).FileSaveOverwrite() }
+
+// FileSaveOverwrite says "Overwrite"
+// in the language of msgs.
+//
+// File viewer notice: button saving the text over what the file holds on
+// the server now.
+func (msgs Messages) FileSaveOverwrite() string {
+	return Catalog.Format(msgs.locale, "fileSaveOverwrite", nil)
+}
+
+// FileSaveGone says "The file is no longer on the server."
+// in the language the app shows.
+//
+// File viewer notice: saving did not happen as the file was deleted or
+// renamed. Button: Save anyway.
+func FileSaveGone() string { return In(i18n.Locale()).FileSaveGone() }
+
+// FileSaveGone says "The file is no longer on the server."
+// in the language of msgs.
+//
+// File viewer notice: saving did not happen as the file was deleted or
+// renamed. Button: Save anyway.
+func (msgs Messages) FileSaveGone() string {
+	return Catalog.Format(msgs.locale, "fileSaveGone", nil)
+}
+
+// FileSaveAnyway says "Save anyway"
+// in the language the app shows.
+//
+// File viewer notice: button writing the file anew although it is gone.
+func FileSaveAnyway() string { return In(i18n.Locale()).FileSaveAnyway() }
+
+// FileSaveAnyway says "Save anyway"
+// in the language of msgs.
+//
+// File viewer notice: button writing the file anew although it is gone.
+func (msgs Messages) FileSaveAnyway() string {
+	return Catalog.Format(msgs.locale, "fileSaveAnyway", nil)
+}
+
+// FileSaveDenied says "No permission to write this file."
+// in the language the app shows.
+//
+// File viewer notice: saving failed, the server refused the write.
+func FileSaveDenied() string { return In(i18n.Locale()).FileSaveDenied() }
+
+// FileSaveDenied says "No permission to write this file."
+// in the language of msgs.
+//
+// File viewer notice: saving failed, the server refused the write.
+func (msgs Messages) FileSaveDenied() string {
+	return Catalog.Format(msgs.locale, "fileSaveDenied", nil)
+}
+
+// FileSaveOffline says "Not connected. Nothing was saved."
+// in the language the app shows.
+//
+// File viewer notice: saving failed as the server is not connected.
+func FileSaveOffline() string { return In(i18n.Locale()).FileSaveOffline() }
+
+// FileSaveOffline says "Not connected. Nothing was saved."
+// in the language of msgs.
+//
+// File viewer notice: saving failed as the server is not connected.
+func (msgs Messages) FileSaveOffline() string {
+	return Catalog.Format(msgs.locale, "fileSaveOffline", nil)
+}
+
+// FileSavePartial says "Saving didn't finish. The file on the server may be incomplete."
+// in the language the app shows.
+//
+// File viewer notice: writing the file broke off midway. Button: Try again.
+func FileSavePartial() string { return In(i18n.Locale()).FileSavePartial() }
+
+// FileSavePartial says "Saving didn't finish. The file on the server may be incomplete."
+// in the language of msgs.
+//
+// File viewer notice: writing the file broke off midway. Button: Try again.
+func (msgs Messages) FileSavePartial() string {
+	return Catalog.Format(msgs.locale, "fileSavePartial", nil)
+}
+
+// FileSaveFailed says "Couldn't save."
+// in the language the app shows.
+//
+// File viewer notice: saving failed for another reason. Button: Try again.
+func FileSaveFailed() string { return In(i18n.Locale()).FileSaveFailed() }
+
+// FileSaveFailed says "Couldn't save."
+// in the language of msgs.
+//
+// File viewer notice: saving failed for another reason. Button: Try again.
+func (msgs Messages) FileSaveFailed() string {
+	return Catalog.Format(msgs.locale, "fileSaveFailed", nil)
+}
+
+// FileSaveRetry says "Try again"
+// in the language the app shows.
+//
+// File viewer notice: button saving again after a failure.
+func FileSaveRetry() string { return In(i18n.Locale()).FileSaveRetry() }
+
+// FileSaveRetry says "Try again"
+// in the language of msgs.
+//
+// File viewer notice: button saving again after a failure.
+func (msgs Messages) FileSaveRetry() string {
+	return Catalog.Format(msgs.locale, "fileSaveRetry", nil)
+}
+
+// FileLeaveTitle says "Save the changes to “{name}”?"
+// in the language the app shows.
+//
+// Title of the dialog shown when a file with unsaved changes is about to be
+// closed or to leave editing.
+func FileLeaveTitle(name string) string { return In(i18n.Locale()).FileLeaveTitle(name) }
+
+// FileLeaveTitle says "Save the changes to “{name}”?"
+// in the language of msgs.
+//
+// Title of the dialog shown when a file with unsaved changes is about to be
+// closed or to leave editing.
+func (msgs Messages) FileLeaveTitle(name string) string {
+	return Catalog.Format(msgs.locale, "fileLeaveTitle", map[string]any{"name": name})
+}
+
+// FileLeaveBody says "They're lost if you don't save them."
+// in the language the app shows.
+//
+// Body of the dialog asking about a file's unsaved changes.
+func FileLeaveBody() string { return In(i18n.Locale()).FileLeaveBody() }
+
+// FileLeaveBody says "They're lost if you don't save them."
+// in the language of msgs.
+//
+// Body of the dialog asking about a file's unsaved changes.
+func (msgs Messages) FileLeaveBody() string {
+	return Catalog.Format(msgs.locale, "fileLeaveBody", nil)
+}
+
+// FileLeaveDiscard says "Don't save"
+// in the language the app shows.
+//
+// Button of the dialog asking about a file's unsaved changes: go on and
+// lose them.
+func FileLeaveDiscard() string { return In(i18n.Locale()).FileLeaveDiscard() }
+
+// FileLeaveDiscard says "Don't save"
+// in the language of msgs.
+//
+// Button of the dialog asking about a file's unsaved changes: go on and
+// lose them.
+func (msgs Messages) FileLeaveDiscard() string {
+	return Catalog.Format(msgs.locale, "fileLeaveDiscard", nil)
+}
+
+// FileReloadTitle says "Reload “{name}” and lose your changes?"
+// in the language the app shows.
+//
+// Title of the dialog shown when a file being edited is to be read again
+// from the server.
+func FileReloadTitle(name string) string { return In(i18n.Locale()).FileReloadTitle(name) }
+
+// FileReloadTitle says "Reload “{name}” and lose your changes?"
+// in the language of msgs.
+//
+// Title of the dialog shown when a file being edited is to be read again
+// from the server.
+func (msgs Messages) FileReloadTitle(name string) string {
+	return Catalog.Format(msgs.locale, "fileReloadTitle", map[string]any{"name": name})
+}
+
+// FileReloadDiscard says "Reload"
+// in the language the app shows.
+//
+// Button of that dialog: read the file again, losing the changes.
+func FileReloadDiscard() string { return In(i18n.Locale()).FileReloadDiscard() }
+
+// FileReloadDiscard says "Reload"
+// in the language of msgs.
+//
+// Button of that dialog: read the file again, losing the changes.
+func (msgs Messages) FileReloadDiscard() string {
+	return Catalog.Format(msgs.locale, "fileReloadDiscard", nil)
+}
+
+// UnsavedTitle says "{count, plural, one {# file has unsaved changes} other {# files have unsaved changes}}"
+// in the language the app shows.
+//
+// Title of the dialog shown when something the user asked for (closing the
+// window, a session, installing an update) would lose unsaved changes of
+// files being edited.
+func UnsavedTitle(count int) string { return In(i18n.Locale()).UnsavedTitle(count) }
+
+// UnsavedTitle says "{count, plural, one {# file has unsaved changes} other {# files have unsaved changes}}"
+// in the language of msgs.
+//
+// Title of the dialog shown when something the user asked for (closing the
+// window, a session, installing an update) would lose unsaved changes of
+// files being edited.
+func (msgs Messages) UnsavedTitle(count int) string {
+	return Catalog.Format(msgs.locale, "unsavedTitle", map[string]any{"count": count})
+}
+
+// UnsavedBody says "They're lost if you go on."
+// in the language the app shows.
+//
+// Body of that dialog, under the files' names.
+func UnsavedBody() string { return In(i18n.Locale()).UnsavedBody() }
+
+// UnsavedBody says "They're lost if you go on."
+// in the language of msgs.
+//
+// Body of that dialog, under the files' names.
+func (msgs Messages) UnsavedBody() string {
+	return Catalog.Format(msgs.locale, "unsavedBody", nil)
+}
+
+// UnsavedMore says "and {count} more"
+// in the language the app shows.
+//
+// In that dialog, after the first names: how many more files there are.
+func UnsavedMore(count int) string { return In(i18n.Locale()).UnsavedMore(count) }
+
+// UnsavedMore says "and {count} more"
+// in the language of msgs.
+//
+// In that dialog, after the first names: how many more files there are.
+func (msgs Messages) UnsavedMore(count int) string {
+	return Catalog.Format(msgs.locale, "unsavedMore", map[string]any{"count": count})
+}
+
+// UnsavedDiscard says "Don't save and go on"
+// in the language the app shows.
+//
+// Button of that dialog: do what was asked and lose the changes.
+func UnsavedDiscard() string { return In(i18n.Locale()).UnsavedDiscard() }
+
+// UnsavedDiscard says "Don't save and go on"
+// in the language of msgs.
+//
+// Button of that dialog: do what was asked and lose the changes.
+func (msgs Messages) UnsavedDiscard() string {
+	return Catalog.Format(msgs.locale, "unsavedDiscard", nil)
+}
+
+// BrowseDuplicate says "Duplicate"
+// in the language the app shows.
+//
+// File browser, an entry's menu: copy it beside itself under a name with a
+// number added.
+func BrowseDuplicate() string { return In(i18n.Locale()).BrowseDuplicate() }
+
+// BrowseDuplicate says "Duplicate"
+// in the language of msgs.
+//
+// File browser, an entry's menu: copy it beside itself under a name with a
+// number added.
+func (msgs Messages) BrowseDuplicate() string {
+	return Catalog.Format(msgs.locale, "browseDuplicate", nil)
+}
+
+// BrowseMoveTo says "Move to…"
+// in the language the app shows.
+//
+// File browser, menu of an entry or of the selection: opens the folder
+// picker to move them into another folder.
+func BrowseMoveTo() string { return In(i18n.Locale()).BrowseMoveTo() }
+
+// BrowseMoveTo says "Move to…"
+// in the language of msgs.
+//
+// File browser, menu of an entry or of the selection: opens the folder
+// picker to move them into another folder.
+func (msgs Messages) BrowseMoveTo() string {
+	return Catalog.Format(msgs.locale, "browseMoveTo", nil)
+}
+
+// BrowseCopyTo says "Copy to…"
+// in the language the app shows.
+//
+// File browser, menu of an entry or of the selection: opens the folder
+// picker to copy them into another folder.
+func BrowseCopyTo() string { return In(i18n.Locale()).BrowseCopyTo() }
+
+// BrowseCopyTo says "Copy to…"
+// in the language of msgs.
+//
+// File browser, menu of an entry or of the selection: opens the folder
+// picker to copy them into another folder.
+func (msgs Messages) BrowseCopyTo() string {
+	return Catalog.Format(msgs.locale, "browseCopyTo", nil)
+}
+
+// BrowseUploadHere says "Upload files…"
+// in the language the app shows.
+//
+// File browser, menu of a folder: opens the system's file dialog to upload
+// files of this computer into the folder.
+func BrowseUploadHere() string { return In(i18n.Locale()).BrowseUploadHere() }
+
+// BrowseUploadHere says "Upload files…"
+// in the language of msgs.
+//
+// File browser, menu of a folder: opens the system's file dialog to upload
+// files of this computer into the folder.
+func (msgs Messages) BrowseUploadHere() string {
+	return Catalog.Format(msgs.locale, "browseUploadHere", nil)
+}
+
+// BrowseCopyPaths says "Copy paths"
+// in the language the app shows.
+//
+// File browser, menu of the selection: puts the full paths of the selected
+// entries on the clipboard, one a line.
+func BrowseCopyPaths() string { return In(i18n.Locale()).BrowseCopyPaths() }
+
+// BrowseCopyPaths says "Copy paths"
+// in the language of msgs.
+//
+// File browser, menu of the selection: puts the full paths of the selected
+// entries on the clipboard, one a line.
+func (msgs Messages) BrowseCopyPaths() string {
+	return Catalog.Format(msgs.locale, "browseCopyPaths", nil)
+}
+
+// BrowsePicked says "{count} selected"
+// in the language the app shows.
+//
+// File browser, bar under the list while several entries are selected.
+func BrowsePicked(count int) string { return In(i18n.Locale()).BrowsePicked(count) }
+
+// BrowsePicked says "{count} selected"
+// in the language of msgs.
+//
+// File browser, bar under the list while several entries are selected.
+func (msgs Messages) BrowsePicked(count int) string {
+	return Catalog.Format(msgs.locale, "browsePicked", map[string]any{"count": count})
+}
+
+// BrowsePickClear says "Clear selection"
+// in the language the app shows.
+//
+// File browser, selection bar: tooltip of the button unselecting
+// everything.
+func BrowsePickClear() string { return In(i18n.Locale()).BrowsePickClear() }
+
+// BrowsePickClear says "Clear selection"
+// in the language of msgs.
+//
+// File browser, selection bar: tooltip of the button unselecting
+// everything.
+func (msgs Messages) BrowsePickClear() string {
+	return Catalog.Format(msgs.locale, "browsePickClear", nil)
+}
+
+// BrowseMoveTitle says "{count, plural, one {Move # item to…} other {Move # items to…}}"
+// in the language the app shows.
+//
+// Title of the folder picker opened to move entries of the file browser.
+func BrowseMoveTitle(count int) string { return In(i18n.Locale()).BrowseMoveTitle(count) }
+
+// BrowseMoveTitle says "{count, plural, one {Move # item to…} other {Move # items to…}}"
+// in the language of msgs.
+//
+// Title of the folder picker opened to move entries of the file browser.
+func (msgs Messages) BrowseMoveTitle(count int) string {
+	return Catalog.Format(msgs.locale, "browseMoveTitle", map[string]any{"count": count})
+}
+
+// BrowseCopyTitle says "{count, plural, one {Copy # item to…} other {Copy # items to…}}"
+// in the language the app shows.
+//
+// Title of the folder picker opened to copy entries of the file browser.
+func BrowseCopyTitle(count int) string { return In(i18n.Locale()).BrowseCopyTitle(count) }
+
+// BrowseCopyTitle says "{count, plural, one {Copy # item to…} other {Copy # items to…}}"
+// in the language of msgs.
+//
+// Title of the folder picker opened to copy entries of the file browser.
+func (msgs Messages) BrowseCopyTitle(count int) string {
+	return Catalog.Format(msgs.locale, "browseCopyTitle", map[string]any{"count": count})
+}
+
+// BrowseMoveHere says "Move here"
+// in the language the app shows.
+//
+// Folder picker, main button when moving entries: move them into the folder
+// shown.
+func BrowseMoveHere() string { return In(i18n.Locale()).BrowseMoveHere() }
+
+// BrowseMoveHere says "Move here"
+// in the language of msgs.
+//
+// Folder picker, main button when moving entries: move them into the folder
+// shown.
+func (msgs Messages) BrowseMoveHere() string {
+	return Catalog.Format(msgs.locale, "browseMoveHere", nil)
+}
+
+// BrowseCopyHere says "Copy here"
+// in the language the app shows.
+//
+// Folder picker, main button when copying entries: copy them into the
+// folder shown.
+func BrowseCopyHere() string { return In(i18n.Locale()).BrowseCopyHere() }
+
+// BrowseCopyHere says "Copy here"
+// in the language of msgs.
+//
+// Folder picker, main button when copying entries: copy them into the
+// folder shown.
+func (msgs Messages) BrowseCopyHere() string {
+	return Catalog.Format(msgs.locale, "browseCopyHere", nil)
+}
+
+// BrowseDropHere says "Drop to upload to {name}"
+// in the language the app shows.
+//
+// File browser, shown over the list while files of this computer are
+// dragged over it. name is the folder shown.
+func BrowseDropHere(name string) string { return In(i18n.Locale()).BrowseDropHere(name) }
+
+// BrowseDropHere says "Drop to upload to {name}"
+// in the language of msgs.
+//
+// File browser, shown over the list while files of this computer are
+// dragged over it. name is the folder shown.
+func (msgs Messages) BrowseDropHere(name string) string {
+	return Catalog.Format(msgs.locale, "browseDropHere", map[string]any{"name": name})
+}
+
+// BrowseOpMoving says "Moving {name}"
+// in the language the app shows.
+//
+// File browser, line under the list: the one entry named is being moved.
+func BrowseOpMoving(name string) string { return In(i18n.Locale()).BrowseOpMoving(name) }
+
+// BrowseOpMoving says "Moving {name}"
+// in the language of msgs.
+//
+// File browser, line under the list: the one entry named is being moved.
+func (msgs Messages) BrowseOpMoving(name string) string {
+	return Catalog.Format(msgs.locale, "browseOpMoving", map[string]any{"name": name})
+}
+
+// BrowseOpMovingMany says "{count, plural, one {Moving # item} other {Moving # items}}"
+// in the language the app shows.
+//
+// File browser, line under the list: several entries are being moved.
+func BrowseOpMovingMany(count int) string { return In(i18n.Locale()).BrowseOpMovingMany(count) }
+
+// BrowseOpMovingMany says "{count, plural, one {Moving # item} other {Moving # items}}"
+// in the language of msgs.
+//
+// File browser, line under the list: several entries are being moved.
+func (msgs Messages) BrowseOpMovingMany(count int) string {
+	return Catalog.Format(msgs.locale, "browseOpMovingMany", map[string]any{"count": count})
+}
+
+// BrowseOpMoveFailed says "Couldn't move {name}"
+// in the language the app shows.
+//
+// File browser, line under the list: moving the one entry named failed.
+func BrowseOpMoveFailed(name string) string { return In(i18n.Locale()).BrowseOpMoveFailed(name) }
+
+// BrowseOpMoveFailed says "Couldn't move {name}"
+// in the language of msgs.
+//
+// File browser, line under the list: moving the one entry named failed.
+func (msgs Messages) BrowseOpMoveFailed(name string) string {
+	return Catalog.Format(msgs.locale, "browseOpMoveFailed", map[string]any{"name": name})
+}
+
+// BrowseOpMoveFailedMany says "{count, plural, one {Couldn't move # item} other {Couldn't move all of # items}}"
+// in the language the app shows.
+//
+// File browser, line under the list: moving several entries failed for
+// some.
+func BrowseOpMoveFailedMany(count int) string { return In(i18n.Locale()).BrowseOpMoveFailedMany(count) }
+
+// BrowseOpMoveFailedMany says "{count, plural, one {Couldn't move # item} other {Couldn't move all of # items}}"
+// in the language of msgs.
+//
+// File browser, line under the list: moving several entries failed for
+// some.
+func (msgs Messages) BrowseOpMoveFailedMany(count int) string {
+	return Catalog.Format(msgs.locale, "browseOpMoveFailedMany", map[string]any{"count": count})
+}
+
+// BrowseOpMoveLeft says "{count, plural, one {# was not moved} other {# were not moved}}"
+// in the language the app shows.
+//
+// File browser, line under the list: how many entries stayed where they
+// were.
+func BrowseOpMoveLeft(count int) string { return In(i18n.Locale()).BrowseOpMoveLeft(count) }
+
+// BrowseOpMoveLeft says "{count, plural, one {# was not moved} other {# were not moved}}"
+// in the language of msgs.
+//
+// File browser, line under the list: how many entries stayed where they
+// were.
+func (msgs Messages) BrowseOpMoveLeft(count int) string {
+	return Catalog.Format(msgs.locale, "browseOpMoveLeft", map[string]any{"count": count})
+}
+
+// BrowseOpMoveCanceled says "Moving stopped"
+// in the language the app shows.
+//
+// File browser, line under the list: the user stopped a move; what was
+// moved by then stays moved.
+func BrowseOpMoveCanceled() string { return In(i18n.Locale()).BrowseOpMoveCanceled() }
+
+// BrowseOpMoveCanceled says "Moving stopped"
+// in the language of msgs.
+//
+// File browser, line under the list: the user stopped a move; what was
+// moved by then stays moved.
+func (msgs Messages) BrowseOpMoveCanceled() string {
+	return Catalog.Format(msgs.locale, "browseOpMoveCanceled", nil)
+}
+
+// BrowseOpCopying says "Copying {name}"
+// in the language the app shows.
+//
+// File browser, line under the list: the one entry named is being copied.
+func BrowseOpCopying(name string) string { return In(i18n.Locale()).BrowseOpCopying(name) }
+
+// BrowseOpCopying says "Copying {name}"
+// in the language of msgs.
+//
+// File browser, line under the list: the one entry named is being copied.
+func (msgs Messages) BrowseOpCopying(name string) string {
+	return Catalog.Format(msgs.locale, "browseOpCopying", map[string]any{"name": name})
+}
+
+// BrowseOpCopyingMany says "{count, plural, one {Copying # item} other {Copying # items}}"
+// in the language the app shows.
+//
+// File browser, line under the list: several entries are being copied.
+func BrowseOpCopyingMany(count int) string { return In(i18n.Locale()).BrowseOpCopyingMany(count) }
+
+// BrowseOpCopyingMany says "{count, plural, one {Copying # item} other {Copying # items}}"
+// in the language of msgs.
+//
+// File browser, line under the list: several entries are being copied.
+func (msgs Messages) BrowseOpCopyingMany(count int) string {
+	return Catalog.Format(msgs.locale, "browseOpCopyingMany", map[string]any{"count": count})
+}
+
+// BrowseOpCopied says "{count} copied · {size}"
+// in the language the app shows.
+//
+// File browser, line under the list: how many files and folders a copy has
+// written so far, counting those inside folders, and their size.
+func BrowseOpCopied(count int, size string) string {
+	return In(i18n.Locale()).BrowseOpCopied(count, size)
+}
+
+// BrowseOpCopied says "{count} copied · {size}"
+// in the language of msgs.
+//
+// File browser, line under the list: how many files and folders a copy has
+// written so far, counting those inside folders, and their size.
+func (msgs Messages) BrowseOpCopied(count int, size string) string {
+	return Catalog.Format(msgs.locale, "browseOpCopied", map[string]any{"count": count, "size": size})
+}
+
+// BrowseOpCopyFailed says "Couldn't copy {name}"
+// in the language the app shows.
+//
+// File browser, line under the list: copying the one entry named failed;
+// nothing of it was left at the destination.
+func BrowseOpCopyFailed(name string) string { return In(i18n.Locale()).BrowseOpCopyFailed(name) }
+
+// BrowseOpCopyFailed says "Couldn't copy {name}"
+// in the language of msgs.
+//
+// File browser, line under the list: copying the one entry named failed;
+// nothing of it was left at the destination.
+func (msgs Messages) BrowseOpCopyFailed(name string) string {
+	return Catalog.Format(msgs.locale, "browseOpCopyFailed", map[string]any{"name": name})
+}
+
+// BrowseOpCopyFailedMany says "{count, plural, one {Couldn't copy # item} other {Couldn't copy all of # items}}"
+// in the language the app shows.
+//
+// File browser, line under the list: copying several entries failed for
+// some.
+func BrowseOpCopyFailedMany(count int) string { return In(i18n.Locale()).BrowseOpCopyFailedMany(count) }
+
+// BrowseOpCopyFailedMany says "{count, plural, one {Couldn't copy # item} other {Couldn't copy all of # items}}"
+// in the language of msgs.
+//
+// File browser, line under the list: copying several entries failed for
+// some.
+func (msgs Messages) BrowseOpCopyFailedMany(count int) string {
+	return Catalog.Format(msgs.locale, "browseOpCopyFailedMany", map[string]any{"count": count})
+}
+
+// BrowseOpCopyLeft says "{count, plural, one {# was not copied} other {# were not copied}}"
+// in the language the app shows.
+//
+// File browser, line under the list: how many of the entries asked for were
+// not copied. Nothing partial is left of them.
+func BrowseOpCopyLeft(count int) string { return In(i18n.Locale()).BrowseOpCopyLeft(count) }
+
+// BrowseOpCopyLeft says "{count, plural, one {# was not copied} other {# were not copied}}"
+// in the language of msgs.
+//
+// File browser, line under the list: how many of the entries asked for were
+// not copied. Nothing partial is left of them.
+func (msgs Messages) BrowseOpCopyLeft(count int) string {
+	return Catalog.Format(msgs.locale, "browseOpCopyLeft", map[string]any{"count": count})
+}
+
+// BrowseOpCopyCanceled says "Copying stopped"
+// in the language the app shows.
+//
+// File browser, line under the list: the user stopped a copy; entries
+// finished by then stay.
+func BrowseOpCopyCanceled() string { return In(i18n.Locale()).BrowseOpCopyCanceled() }
+
+// BrowseOpCopyCanceled says "Copying stopped"
+// in the language of msgs.
+//
+// File browser, line under the list: the user stopped a copy; entries
+// finished by then stay.
+func (msgs Messages) BrowseOpCopyCanceled() string {
+	return Catalog.Format(msgs.locale, "browseOpCopyCanceled", nil)
+}
+
+// BrowseOpCopySkipped says "{count, plural, one {Copied. # special file was skipped} other {Copied. # special files were skipped}}"
+// in the language the app shows.
+//
+// File browser, line under the list: a copy finished, leaving out FIFOs,
+// sockets and devices.
+func BrowseOpCopySkipped(count int) string { return In(i18n.Locale()).BrowseOpCopySkipped(count) }
+
+// BrowseOpCopySkipped says "{count, plural, one {Copied. # special file was skipped} other {Copied. # special files were skipped}}"
+// in the language of msgs.
+//
+// File browser, line under the list: a copy finished, leaving out FIFOs,
+// sockets and devices.
+func (msgs Messages) BrowseOpCopySkipped(count int) string {
+	return Catalog.Format(msgs.locale, "browseOpCopySkipped", map[string]any{"count": count})
+}
+
+// BrowseOpUploading says "Uploading {name}"
+// in the language the app shows.
+//
+// File browser, line under the list: the one file named is being uploaded
+// from this computer.
+func BrowseOpUploading(name string) string { return In(i18n.Locale()).BrowseOpUploading(name) }
+
+// BrowseOpUploading says "Uploading {name}"
+// in the language of msgs.
+//
+// File browser, line under the list: the one file named is being uploaded
+// from this computer.
+func (msgs Messages) BrowseOpUploading(name string) string {
+	return Catalog.Format(msgs.locale, "browseOpUploading", map[string]any{"name": name})
+}
+
+// BrowseOpUploadingMany says "{count, plural, one {Uploading # file} other {Uploading # files}}"
+// in the language the app shows.
+//
+// File browser, line under the list: several files are being uploaded.
+func BrowseOpUploadingMany(count int) string { return In(i18n.Locale()).BrowseOpUploadingMany(count) }
+
+// BrowseOpUploadingMany says "{count, plural, one {Uploading # file} other {Uploading # files}}"
+// in the language of msgs.
+//
+// File browser, line under the list: several files are being uploaded.
+func (msgs Messages) BrowseOpUploadingMany(count int) string {
+	return Catalog.Format(msgs.locale, "browseOpUploadingMany", map[string]any{"count": count})
+}
+
+// BrowseOpUploadProgress says "{done} of {total}"
+// in the language the app shows.
+//
+// File browser, line under the list: bytes uploaded so far of the total.
+func BrowseOpUploadProgress(done string, total string) string {
+	return In(i18n.Locale()).BrowseOpUploadProgress(done, total)
+}
+
+// BrowseOpUploadProgress says "{done} of {total}"
+// in the language of msgs.
+//
+// File browser, line under the list: bytes uploaded so far of the total.
+func (msgs Messages) BrowseOpUploadProgress(done string, total string) string {
+	return Catalog.Format(msgs.locale, "browseOpUploadProgress", map[string]any{"done": done, "total": total})
+}
+
+// BrowseOpUploadFailed says "Couldn't upload {name}"
+// in the language the app shows.
+//
+// File browser, line under the list: uploading the one file named failed.
+func BrowseOpUploadFailed(name string) string { return In(i18n.Locale()).BrowseOpUploadFailed(name) }
+
+// BrowseOpUploadFailed says "Couldn't upload {name}"
+// in the language of msgs.
+//
+// File browser, line under the list: uploading the one file named failed.
+func (msgs Messages) BrowseOpUploadFailed(name string) string {
+	return Catalog.Format(msgs.locale, "browseOpUploadFailed", map[string]any{"name": name})
+}
+
+// BrowseOpUploadFailedMany says "{count, plural, one {Couldn't upload # file} other {Couldn't upload # files}}"
+// in the language the app shows.
+//
+// File browser, line under the list: an upload of several files failed;
+// none of them was left on the server.
+func BrowseOpUploadFailedMany(count int) string {
+	return In(i18n.Locale()).BrowseOpUploadFailedMany(count)
+}
+
+// BrowseOpUploadFailedMany says "{count, plural, one {Couldn't upload # file} other {Couldn't upload # files}}"
+// in the language of msgs.
+//
+// File browser, line under the list: an upload of several files failed;
+// none of them was left on the server.
+func (msgs Messages) BrowseOpUploadFailedMany(count int) string {
+	return Catalog.Format(msgs.locale, "browseOpUploadFailedMany", map[string]any{"count": count})
+}
+
+// BrowseOpUploadNothing says "Nothing was left on the server."
+// in the language the app shows.
+//
+// File browser, line under the list: after a failed or stopped upload,
+// which removes what it had written.
+func BrowseOpUploadNothing() string { return In(i18n.Locale()).BrowseOpUploadNothing() }
+
+// BrowseOpUploadNothing says "Nothing was left on the server."
+// in the language of msgs.
+//
+// File browser, line under the list: after a failed or stopped upload,
+// which removes what it had written.
+func (msgs Messages) BrowseOpUploadNothing() string {
+	return Catalog.Format(msgs.locale, "browseOpUploadNothing", nil)
+}
+
+// BrowseOpUploadCanceled says "Upload stopped"
+// in the language the app shows.
+//
+// File browser, line under the list: the user stopped an upload.
+func BrowseOpUploadCanceled() string { return In(i18n.Locale()).BrowseOpUploadCanceled() }
+
+// BrowseOpUploadCanceled says "Upload stopped"
+// in the language of msgs.
+//
+// File browser, line under the list: the user stopped an upload.
+func (msgs Messages) BrowseOpUploadCanceled() string {
+	return Catalog.Format(msgs.locale, "browseOpUploadCanceled", nil)
+}
+
+// BrowseFailExists says "something of that name is already there"
+// in the language the app shows.
+//
+// File browser, line under the list: why entries were not moved or copied.
+// Follows a count of them.
+func BrowseFailExists() string { return In(i18n.Locale()).BrowseFailExists() }
+
+// BrowseFailExists says "something of that name is already there"
+// in the language of msgs.
+//
+// File browser, line under the list: why entries were not moved or copied.
+// Follows a count of them.
+func (msgs Messages) BrowseFailExists() string {
+	return Catalog.Format(msgs.locale, "browseFailExists", nil)
+}
+
+// BrowseFailInside says "a folder can't go inside itself"
+// in the language the app shows.
+//
+// File browser, line under the list: why entries were not moved or copied.
+func BrowseFailInside() string { return In(i18n.Locale()).BrowseFailInside() }
+
+// BrowseFailInside says "a folder can't go inside itself"
+// in the language of msgs.
+//
+// File browser, line under the list: why entries were not moved or copied.
+func (msgs Messages) BrowseFailInside() string {
+	return Catalog.Format(msgs.locale, "browseFailInside", nil)
+}
+
+// BrowseFailSpecial says "not a regular file"
+// in the language the app shows.
+//
+// File browser, line under the list: why an entry was not copied: it is a
+// FIFO, a socket or a device.
+func BrowseFailSpecial() string { return In(i18n.Locale()).BrowseFailSpecial() }
+
+// BrowseFailSpecial says "not a regular file"
+// in the language of msgs.
+//
+// File browser, line under the list: why an entry was not copied: it is a
+// FIFO, a socket or a device.
+func (msgs Messages) BrowseFailSpecial() string {
+	return Catalog.Format(msgs.locale, "browseFailSpecial", nil)
+}
+
+// BrowseFailSpace says "no space left on the server"
+// in the language the app shows.
+//
+// File browser, line under the list: why entries were not copied.
+func BrowseFailSpace() string { return In(i18n.Locale()).BrowseFailSpace() }
+
+// BrowseFailSpace says "no space left on the server"
+// in the language of msgs.
+//
+// File browser, line under the list: why entries were not copied.
+func (msgs Messages) BrowseFailSpace() string {
+	return Catalog.Format(msgs.locale, "browseFailSpace", nil)
+}
+
+// BrowseFailGone says "no longer there"
+// in the language the app shows.
+//
+// File browser, line under the list: why entries were not moved.
+func BrowseFailGone() string { return In(i18n.Locale()).BrowseFailGone() }
+
+// BrowseFailGone says "no longer there"
+// in the language of msgs.
+//
+// File browser, line under the list: why entries were not moved.
+func (msgs Messages) BrowseFailGone() string {
+	return Catalog.Format(msgs.locale, "browseFailGone", nil)
+}
+
+// BrowseFailCross says "perhaps on another file system: copy, then delete the original"
+// in the language the app shows.
+//
+// File browser, line under the list: why entries were not moved, when the
+// server gave no reason. Moving across file systems is not possible this
+// way.
+func BrowseFailCross() string { return In(i18n.Locale()).BrowseFailCross() }
+
+// BrowseFailCross says "perhaps on another file system: copy, then delete the original"
+// in the language of msgs.
+//
+// File browser, line under the list: why entries were not moved, when the
+// server gave no reason. Moving across file systems is not possible this
+// way.
+func (msgs Messages) BrowseFailCross() string {
+	return Catalog.Format(msgs.locale, "browseFailCross", nil)
+}
+
+// BrowseProblemLocalRead says "Couldn't read the file on this computer."
+// in the language the app shows.
+//
+// File browser: why an upload did not happen.
+func BrowseProblemLocalRead() string { return In(i18n.Locale()).BrowseProblemLocalRead() }
+
+// BrowseProblemLocalRead says "Couldn't read the file on this computer."
+// in the language of msgs.
+//
+// File browser: why an upload did not happen.
+func (msgs Messages) BrowseProblemLocalRead() string {
+	return Catalog.Format(msgs.locale, "browseProblemLocalRead", nil)
+}
+
+// BrowseProblemNoHelperCopy says "Copying needs Phroura's helper on the server, which isn't running."
+// in the language the app shows.
+//
+// File browser: why nothing was copied: the helper program Phroura runs on
+// the server is unavailable.
+func BrowseProblemNoHelperCopy() string { return In(i18n.Locale()).BrowseProblemNoHelperCopy() }
+
+// BrowseProblemNoHelperCopy says "Copying needs Phroura's helper on the server, which isn't running."
+// in the language of msgs.
+//
+// File browser: why nothing was copied: the helper program Phroura runs on
+// the server is unavailable.
+func (msgs Messages) BrowseProblemNoHelperCopy() string {
+	return Catalog.Format(msgs.locale, "browseProblemNoHelperCopy", nil)
+}
+
+// BrowseProblemBusyJobs says "Too many file jobs are running. Try again when one has ended."
+// in the language the app shows.
+//
+// File browser: why a copy did not start.
+func BrowseProblemBusyJobs() string { return In(i18n.Locale()).BrowseProblemBusyJobs() }
+
+// BrowseProblemBusyJobs says "Too many file jobs are running. Try again when one has ended."
+// in the language of msgs.
+//
+// File browser: why a copy did not start.
+func (msgs Messages) BrowseProblemBusyJobs() string {
+	return Catalog.Format(msgs.locale, "browseProblemBusyJobs", nil)
+}
+
+// BrowseProblemTimeoutCopy says "Stopped after ten minutes. What was finished by then stays."
+// in the language the app shows.
+//
+// File browser: why a copy ended early.
+func BrowseProblemTimeoutCopy() string { return In(i18n.Locale()).BrowseProblemTimeoutCopy() }
+
+// BrowseProblemTimeoutCopy says "Stopped after ten minutes. What was finished by then stays."
+// in the language of msgs.
+//
+// File browser: why a copy ended early.
+func (msgs Messages) BrowseProblemTimeoutCopy() string {
+	return Catalog.Format(msgs.locale, "browseProblemTimeoutCopy", nil)
+}
+
+// BrowseProblemLostCopy says "The connection went before it finished."
+// in the language the app shows.
+//
+// File browser: a copy's or a move's end is unknown as the connection
+// broke.
+func BrowseProblemLostCopy() string { return In(i18n.Locale()).BrowseProblemLostCopy() }
+
+// BrowseProblemLostCopy says "The connection went before it finished."
+// in the language of msgs.
+//
+// File browser: a copy's or a move's end is unknown as the connection
+// broke.
+func (msgs Messages) BrowseProblemLostCopy() string {
+	return Catalog.Format(msgs.locale, "browseProblemLostCopy", nil)
+}

@@ -35,7 +35,7 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 			tabs := make([]widget.Tab, len(rp.Tabs), len(rp.Tabs)+1)
 			for i, tb := range rp.Tabs {
 				tabs[i] = widget.Tab{Icon: tabIcon(tb), Title: tabTitle(tx, tb), Agent: tb.Agent, Pinned: tb.Pinned, Closable: true,
-					Movable: true, Menu: tabMenu(tx, tb), ID: tb.ID}
+					Movable: true, Menu: tabMenu(tx, tb), ID: tb.ID, Unsaved: tb.File.Dirty()}
 			}
 			if inbox {
 				tabs = append(tabs, widget.Tab{Icon: icons.Inbox, Title: tx.TabUnowned(len(m.Unowned))})
@@ -69,8 +69,14 @@ func right(c *ui.Context, t *theme.Tokens, m *Model, slot ui.Element) {
 				}
 				if closed >= 0 && closed < len(rp.Tabs) {
 					id := rp.Tabs[closed].ID
-					rp.Close(closed)
-					m.do(Action{Kind: DoCloseTab, Tab: id})
+					if rp.Tabs[closed].File.Dirty() {
+						// Its changes are lost only by the user's choice
+						// (ADR-0059): ask, the tab staying.
+						rp.askLeave(id, leaveClose)
+					} else {
+						rp.Close(closed)
+						m.do(Action{Kind: DoCloseTab, Tab: id})
+					}
 				}
 				if m.Shown != "" {
 					opener(c, t, m)

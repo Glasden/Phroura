@@ -39,13 +39,15 @@ func fileView(c *ui.Context, t *theme.Tokens, m *Model, id string, f *File) {
 		}
 		if f.State == FileLoaded && f.Code != nil {
 			wrapToggle(c, t, m)
+			fileEditButtons(c, t, m, id, f)
 		}
 	})
 	if f.State != FileLoaded || f.Code == nil {
 		fileState(c, t, m, id, f.State, f.Kind, f.Failure, f.Size, act)
 		return
 	}
-	// The notices, the change first: it is the newest.
+	// The notices: why the text was not saved, then the change, the newest.
+	fileSaveNotice(c, t, m, id, f)
 	switch f.Change {
 	case FileChanged:
 		strip(c, t, icons.Info, t.Color.Info, tx.FileChanged(clock(c.Locale(), f.ChangedAt)), func() {
@@ -53,7 +55,12 @@ func fileView(c *ui.Context, t *theme.Tokens, m *Model, id string, f *File) {
 				act(DoFileDiff)
 			}
 			if widget.Button(c, widget.Ghost, tx.FileReload(), widget.Compact()).Clicked() {
-				act(DoFileReload)
+				if f.Dirty() {
+					// Reading it again would lose what was typed: ask.
+					m.Right.askLeave(id, leaveReload)
+				} else {
+					act(DoFileReload)
+				}
 			}
 		})
 	case FileRemoved:
@@ -77,7 +84,9 @@ func fileView(c *ui.Context, t *theme.Tokens, m *Model, id string, f *File) {
 			}
 		})
 	}
-	code(c, t, f, m.Settings.PreviewWrap)
+	if code(c, t, f, m.Settings.PreviewWrap) && f.Dirty() && !f.Edit.Saving {
+		act(DoFileSave)
+	}
 	lang := f.Lang
 	if lang == "" {
 		lang = tx.FilePlainText()
@@ -88,16 +97,243 @@ func fileView(c *ui.Context, t *theme.Tokens, m *Model, id string, f *File) {
 	}
 	ui.Row(c).Height(28).Shrink(0).Padding(0, theme.Space(4)).AlignItems(ui.Center).Children(func() {
 		text(c, tx.FileFooter(lang, eol, size(c.Locale(), f.Size)), t.Type.Caption, t.Color.TextMuted)
+		if f.Edit != nil {
+			grow(c)
+			switch {
+			case f.Edit.Saving:
+				text(c, tx.FileSaving(), t.Type.Caption, t.Color.TextMuted)
+			case f.Dirty():
+				text(c, tx.FileUnsaved(), t.Type.Caption, t.Color.TextSecondary)
+			}
+		}
+	})
+}
+
+// fileEditButtons are the header's buttons for editing (§9.11.3, ADR-0059):
+// Edit while the text is read, disabled with why when it cannot be edited;
+// Save and Done while it is edited.
+func fileEditButtons(c *ui.Context, t *theme.Tokens, m *Model, id string, f *File) {
+	tx := locales.In(c.Locale())
+	if f.Edit == nil {
+		tip := tx.FileEdit()
+		switch f.ReadOnly {
+		case FileEditable:
+		case FileReadOnlyPart:
+			tip = tx.FileEditNoLarge()
+		case FileReadOnlyHidden:
+			tip = tx.FileEditNoHidden()
+		case FileReadOnlyExact:
+			tip = tx.FileEditNoExact()
+		default:
+			// Not a text to edit here at all: no button.
+			return
+		}
+		if widget.IconButton(c, icons.Pencil, tip, widget.Compact(), widget.Disabled(f.ReadOnly != FileEditable)).Shrink(0).Clicked() {
+			m.do(Action{Kind: DoFileEdit, Tab: id})
+		}
+		return
+	}
+	dirty := f.Dirty()
+	if widget.Button(c, widget.Primary, tx.FileSave(), widget.Compact(), widget.Disabled(!dirty || f.Edit.Saving)).Shrink(0).Clicked() {
+		m.do(Action{Kind: DoFileSave, Tab: id})
+	}
+	if widget.Button(c, widget.Ghost, tx.FileEditDone(), widget.Compact(), widget.Disabled(f.Edit.Saving)).Shrink(0).
+		Margin(0, theme.Space(1), 0, 0).Clicked() {
+		if dirty {
+			m.Right.askLeave(id, leaveEnd)
+		} else {
+			m.do(Action{Kind: DoFileEditEnd, Tab: id})
+		}
+	}
+}
+
+// fileSaveNotice says why the text was not saved, and what can be done
+// (§9.11.3): nothing is written over what the user has not seen unless they
+// say so.
+func fileSaveNotice(c *ui.Context, t *theme.Tokens, m *Model, id string, f *File) {
+	if f.Edit == nil || f.Edit.Problem == FileSaveOK {
+		return
+	}
+	tx := locales.In(c.Locale())
+	button := func(label string, k ActionKind) func() {
+		return func() {
+			if widget.Button(c, widget.Ghost, label, widget.Compact(), widget.Disabled(f.Edit.Saving)).Clicked() {
+				m.do(Action{Kind: k, Tab: id})
+			}
+		}
+	}
+	switch f.Edit.Problem {
+	case FileSaveChanged:
+		strip(c, t, icons.TriangleAlert, t.Color.Warning, tx.FileSaveChanged(), func() {
+			button(tx.FileSaveOverwrite(), DoFileSaveOver)()
+			if widget.Button(c, widget.Ghost, tx.FileReload(), widget.Compact(), widget.Disabled(f.Edit.Saving)).Clicked() {
+				m.Right.askLeave(id, leaveReload)
+			}
+		})
+	case FileSaveGone:
+		strip(c, t, icons.TriangleAlert, t.Color.Warning, tx.FileSaveGone(), button(tx.FileSaveAnyway(), DoFileSaveOver))
+	case FileSaveDenied:
+		strip(c, t, icons.Lock, t.Color.Warning, tx.FileSaveDenied(), nil)
+	case FileSaveOffline:
+		strip(c, t, icons.Unplug, t.Color.Warning, tx.FileSaveOffline(), button(tx.FileSaveRetry(), DoFileSave))
+	case FileSavePartial:
+		strip(c, t, icons.CircleX, t.Color.Danger, tx.FileSavePartial(), button(tx.FileSaveRetry(), DoFileSaveOver))
+	default:
+		strip(c, t, icons.CircleX, t.Color.Danger, tx.FileSaveFailed(), button(tx.FileSaveRetry(), DoFileSave))
+	}
+}
+
+// leaveWhy is what was asked for that would lose a file's unsaved changes.
+type leaveWhy int
+
+const (
+	leaveClose  leaveWhy = iota // closing its tab
+	leaveEnd                    // leaving editing
+	leaveReload                 // reading it again
+)
+
+// fileLeave is the dialog asking what becomes of the unsaved changes of
+// the tab id.
+type fileLeave struct {
+	open bool
+	id   string
+	why  leaveWhy
+}
+
+// askLeave opens that dialog.
+func (rp *RightPane) askLeave(id string, why leaveWhy) {
+	rp.leave = fileLeave{open: true, id: id, why: why}
+}
+
+// fileLeaveDialog asks before the unsaved changes of a file are lost
+// (ADR-0059): save them and go on, go on without, or stay. Save has the
+// focus: Enter loses nothing. Reading the file again cannot save first.
+func fileLeaveDialog(c *ui.Context, m *Model, rp *RightPane) {
+	l := &rp.leave
+	i := -1
+	if l.id != "" {
+		for k := range rp.Tabs {
+			if rp.Tabs[k].ID == l.id && rp.Tabs[k].File != nil {
+				i = k
+			}
+		}
+	}
+	if i < 0 {
+		// The tab went meanwhile.
+		*l = fileLeave{}
+		return
+	}
+	tx := locales.In(c.Locale())
+	id, name := l.id, textsafe.Line(path.Base(rp.Tabs[i].File.Path), 48)
+	title := tx.FileLeaveTitle(name)
+	if l.why == leaveReload {
+		title = tx.FileReloadTitle(name)
+	}
+	widget.Dialog(c.Key("file-leave"), &l.open, title, func() ui.Element {
+		widget.DialogText(c, tx.FileLeaveBody())
+		var cancel, discard, save ui.Element
+		widget.DialogActions(c, func() {
+			cancel = widget.Button(c, widget.Secondary, tx.DialogCancel())
+			if l.why == leaveReload {
+				discard = widget.Button(c, widget.DangerSolid, tx.FileReloadDiscard())
+				return
+			}
+			discard = widget.Button(c, widget.Secondary, tx.FileLeaveDiscard())
+			save = widget.Button(c, widget.Primary, tx.FileSave())
+		})
+		switch {
+		case cancel.Clicked():
+			l.open = false
+		case discard.Clicked():
+			l.open = false
+			switch l.why {
+			case leaveClose:
+				if k := rp.index(id); k >= 0 {
+					rp.Close(k)
+				}
+				m.do(Action{Kind: DoCloseTab, Tab: id})
+			case leaveEnd:
+				m.do(Action{Kind: DoFileEditEnd, Tab: id})
+			default:
+				m.do(Action{Kind: DoFileReload, Tab: id})
+			}
+		case save.Valid() && save.Clicked():
+			l.open = false
+			k := DoFileSaveEnd
+			if l.why == leaveClose {
+				k = DoFileSaveClose
+			}
+			m.do(Action{Kind: k, Tab: id})
+		}
+		if save.Valid() {
+			return save
+		}
+		return cancel
+	})
+}
+
+// index is where the tab id is among the pane's, -1 when it is not.
+func (rp *RightPane) index(id string) int {
+	for k := range rp.Tabs {
+		if rp.Tabs[k].ID == id {
+			return k
+		}
+	}
+	return -1
+}
+
+// unsavedDialog asks before what the user chose loses the unsaved changes
+// of files (Model.Unsaved): Cancel has the focus.
+func unsavedDialog(c *ui.Context, m *Model) {
+	u := m.Unsaved
+	if u == nil || len(u.Names) == 0 {
+		return
+	}
+	tx := locales.In(c.Locale())
+	t := theme.Of(c)
+	widget.Dialog(c.Key("unsaved"), &u.Open, tx.UnsavedTitle(len(u.Names)), func() ui.Element {
+		const shown = 6
+		ui.Column(c).Gap(theme.Space(1)).Padding(theme.Space(2), theme.Space(3)).Radius(t.Radius.Md).Background(t.Color.Stage).
+			Border(1, t.Color.Hairline).Children(func() {
+			for i, name := range u.Names {
+				if i >= shown {
+					break
+				}
+				ui.Row(c).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
+					icon(c, icons.File, t.Icon.Small, t.Color.TextMuted)
+					mono(c, t, textsafe.MiddlePath(name, 64), t.Type.Small, t.Color.Text).Shrink(1).MinWidth(0)
+				})
+			}
+			if len(u.Names) > shown {
+				text(c, tx.UnsavedMore(len(u.Names)-shown), t.Type.Caption, t.Color.TextSecondary)
+			}
+		})
+		widget.DialogText(c, tx.UnsavedBody())
+		var cancel, discard ui.Element
+		widget.DialogActions(c, func() {
+			cancel = widget.Button(c, widget.Secondary, tx.DialogCancel())
+			discard = widget.Button(c, widget.DangerSolid, tx.UnsavedDiscard())
+		})
+		if cancel.Clicked() {
+			u.Open = false
+		}
+		if discard.Clicked() {
+			u.Open = false
+			m.do(Action{Kind: DoUnsavedDiscard})
+		}
+		return cancel
 	})
 }
 
 // code builds the file's text in a box on Stage, inset in the island
 // (§9.11.3): the editor read-only, in the terminal's colors (§5.4), the
 // placeholders of hidden characters filled, and the line a link went to
-// marked. Long lines wrap as the settings say (§9.11.3).
-func code(c *ui.Context, t *theme.Tokens, f *File, wrap bool) {
+// marked. Long lines wrap as the settings say (§9.11.3). While the user
+// edits it (File.Edit) it is not read-only, and code reports their asking to
+// save it, with Ctrl+S.
+func code(c *ui.Context, t *theme.Tokens, f *File, wrap bool) bool {
 	st := f.Code
-	st.ReadOnly = true
+	st.ReadOnly = f.Edit == nil
 	st.SoftWrap = wrap
 	st.Theme = t.Code.Theme
 	st.Font = ui.Font{Family: t.Font.Mono, Size: t.Type.Small.Size, Features: "calt=0, liga=0"}
@@ -143,10 +379,13 @@ func code(c *ui.Context, t *theme.Tokens, f *File, wrap bool) {
 			First: f.Line - 1, Last: f.Line - 1, Color: targetColor(c, t, f.targetAt),
 		})
 	}
-	ui.Box(c).Grow(1).Shrink(1).MinHeight(0).Margin(0, theme.Space(2.5)).Padding(theme.Space(2), 0).
-		Radius(t.Radius.Lg).Background(t.Color.Stage).Border(1, t.Color.Hairline).Clip().Children(func() {
+	box := ui.Box(c).Grow(1).Shrink(1).MinHeight(0).Margin(0, theme.Space(2.5)).Padding(theme.Space(2), 0).
+		Radius(t.Radius.Lg).Background(t.Color.Stage).Border(1, t.Color.Hairline).Clip()
+	save := f.Edit != nil && box.Shortcut(ui.Ctrl, ui.KeyS)
+	box.Children(func() {
 		editor.View(c, st).Fill()
 	})
+	return save
 }
 
 // byteColumn is where column, from 1 in characters, falls on line of

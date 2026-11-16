@@ -66,7 +66,10 @@ type dirPick struct {
 	project bool
 	addFrom addFrom
 	added   bool // the folder chosen went to the projects
-	crumbs  crumbFold
+	// dest: the picker chooses where entries of the file browser are moved
+	// or copied (ADR-0059), not a folder for a session or a project.
+	dest   *pickDest
+	crumbs crumbFold
 	// path is the path field, and pathFor the folder it last followed: the
 	// field shows where the picker is until the user types.
 	path, pathFor string
@@ -322,7 +325,13 @@ func dirPickerDialog(c *ui.Context, t *theme.Tokens, m *Model) {
 	was := s.open
 	p := m.Picker
 	var in, first ui.Element
-	panel := widget.Dialog(c, &s.open, locales.In(c.Locale()).PickerTitle(), func() ui.Element {
+	title := locales.In(c.Locale()).PickerTitle()
+	if d := s.dest; d != nil && d.copying {
+		title = locales.In(c.Locale()).BrowseCopyTitle(len(d.items))
+	} else if d != nil {
+		title = locales.In(c.Locale()).BrowseMoveTitle(len(d.items))
+	}
+	panel := widget.Dialog(c, &s.open, title, func() ui.Element {
 		in, first = dirPickerContent(c, t, m, s, p)
 		return in
 	})
@@ -348,6 +357,8 @@ func dirPickerDialog(c *ui.Context, t *theme.Tokens, m *Model) {
 	if was && !s.open {
 		m.Picker = nil
 		switch {
+		case s.dest != nil:
+			// Opened from the file browser: nothing to come back to.
 		case !s.project:
 			m.forms.newOpen[s.from] = true
 		case !s.added:
@@ -404,19 +415,32 @@ func dirPickerContent(c *ui.Context, t *theme.Tokens, m *Model, s *dirPick, p *D
 	// it could not list for another reason is not to be started in. One typed
 	// is the user's word for it, as tmux.newSession checks it.
 	ready := valid && (p == nil || dir != p.Dir || p.State == BrowseLoaded || p.State == BrowseNoSFTP)
+	here := tx.PickerHere()
+	if d := s.dest; d != nil {
+		here = tx.BrowseMoveHere()
+		if d.copying {
+			here = tx.BrowseCopyHere()
+		}
+		// Moving entries to where they are is nothing to do.
+		ready = ready && path.IsAbs(dir) && (d.copying || !d.same(dir))
+	}
 	var cancel, choose ui.Element
 	ui.Row(c).Shrink(0).Gap(theme.Space(2)).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 			in = textField(c, t, &s.path, tx.PickerPath(), "/", true)
 		})
 		cancel = widget.Button(c, widget.Secondary, tx.DialogCancel()).Shrink(0)
-		choose = widget.Button(c, widget.Primary, tx.PickerHere(), widget.Disabled(!ready)).Shrink(0)
+		choose = widget.Button(c, widget.Primary, here, widget.Disabled(!ready)).Shrink(0)
 	})
 	if s.path != "" && !valid {
 		hint(c, t, tx.NewSessionDirInvalid())
 	}
 	pick := func() {
 		s.open = false
+		if s.dest != nil {
+			s.dest.send(m, dir)
+			return
+		}
 		if s.project {
 			s.added = true
 			m.forms.project.reveal = dir

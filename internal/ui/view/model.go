@@ -306,6 +306,10 @@ type Model struct {
 	// the window is about to close and Settings.CloseAction says to ask.
 	// DoCloseWindow closes it, and DoHideToTray puts it in the tray.
 	Closing bool
+	// Unsaved asks before something the user chose loses the unsaved changes
+	// of files being edited (ADR-0059): the app sets it instead of doing
+	// that, and does it on DoUnsavedDiscard.
+	Unsaved *Unsaved
 
 	// Do carries out what the user chose; nil drops it.
 	Do func(Action)
@@ -658,6 +662,16 @@ type RightPane struct {
 	// Inbox: the Unassigned tab is shown, whatever Chosen says, while
 	// there is something unassigned (§9.11.7).
 	Inbox bool
+
+	// leave asks what becomes of a file's unsaved changes (fileLeaveDialog).
+	leave fileLeave
+}
+
+// Unsaved is the dialog before unsaved changes are lost: Names are the
+// files', the servers' names.
+type Unsaved struct {
+	Open  bool
+	Names []string
 }
 
 // Unowned is a tab an agent opened for no session the window could tell,
@@ -1785,6 +1799,12 @@ type Action struct {
 	Image *ChatImageKey
 	// Index is the place among the pinned projects, for DoPlaceProject.
 	Index int
+	// Items are the entries DoBrowseRemoveAsk asks about, and those
+	// DoBrowseMove, DoBrowseCopy and DoBrowseDuplicate act on, as the browser
+	// listed them at the click; by a pointer, as Action stays comparable.
+	Items *[]BrowseItem
+	// Perm is the permission bits DoBrowseChmod sets, as 0o644.
+	Perm uint32
 }
 
 // ActionKind is the kind of an Action.
@@ -1902,6 +1922,16 @@ const (
 	DoFilePart     // read the other end of a long file than it shows
 	DoFileDownload // save a copy of the file on this machine, where the user chooses
 	DoImageCopy    // put the image, as it shows, on the clipboard (§9.11.4)
+	// Editing the file's text (ADR-0059), for Tab: only the user's clicks
+	// and keys send these.
+	DoFileEdit      // make the text editable
+	DoFileEditEnd   // leave editing, losing what is not saved: the view asked first
+	DoFileSave      // write the text to the file, when it still is what was read
+	DoFileSaveOver  // write it over whatever the file holds now, or anew when it is gone
+	DoFileSaveEnd   // DoFileSave, then leave editing
+	DoFileSaveClose // DoFileSave, then close the tab
+	// DoUnsavedDiscard does what Unsaved asked about, losing the changes.
+	DoUnsavedDiscard
 	// The file browser (§9.11.5), for Tab.
 	DoBrowseGo      // show directory Path
 	DoBrowseOpen    // open Path: a file in its tab, a directory here
@@ -1911,7 +1941,29 @@ const (
 	DoBrowseExpand  // open directory Path in the tree (Browse.Expanded)
 	DoBrowseCollapse
 	DoBrowseCollapseAll
-	DoDownload // save a copy of Path on this machine, where the user chooses
+	// The file browser's writes (§9.11.5, ADR-0059), for Tab: only ever the
+	// user's click or key, never an agent's.
+	DoBrowseNewFile    // type a new file's name in folder Path (Browse.Edit)
+	DoBrowseNewDir     // type a new folder's name in folder Path
+	DoBrowseRename     // type entry Path's new name
+	DoBrowseEditCommit // take Browse.Edit's name: create or rename
+	DoBrowseEditCancel // leave it
+	// DoBrowseRemoveAsk asks before removing Items (Browse.Remove);
+	// DoBrowseRemove removes what it asked about.
+	DoBrowseRemoveAsk
+	DoBrowseRemove
+	DoBrowseChmod     // set entry Path's permission bits to Perm
+	DoBrowseOpCancel  // stop the write running (Browse.Op)
+	DoBrowseOpDismiss // forget the write that failed
+	// The writes that take several entries, or files of this computer
+	// (ADR-0059 stage 3).
+	DoBrowseMove      // move Items into folder Path, replacing nothing
+	DoBrowseCopy      // copy Items into folder Path, replacing nothing
+	DoBrowseDuplicate // copy the one of Items beside itself, under a name with a number
+	DoBrowseUpload    // open the system's file dialog, and upload what is chosen into folder Path
+	DoBrowseDropFiles // upload the local Files dropped on the browser into folder Path
+	DoBrowsePaste     // upload the files on the clipboard, if any, into folder Path
+	DoDownload        // save a copy of Path on this machine, where the user chooses
 	// DoInsertPath types Path into the shown session's input line, quoted
 	// for the shell, without Enter (§9.16).
 	DoInsertPath

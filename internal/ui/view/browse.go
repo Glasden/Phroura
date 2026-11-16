@@ -3,6 +3,7 @@ package view
 import (
 	"cmp"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,8 +39,13 @@ type browseState struct {
 	// frame.
 	follow, focusIn bool
 	more            bool // the More menu
+	newMenu         bool // the New menu
 	details         bool // the details of a server without SFTP
 	crumbs          crumbFold
+	// editFocus tells that the field of the name being typed (Browse.Edit)
+	// had the focus in the last frame: as the name is taken or left, the
+	// focus goes back to the rows.
+	editFocus bool
 }
 
 type browseKey struct{}
@@ -67,6 +73,7 @@ func browseView(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse) 
 		// Another directory: the cursor and the filter start over, and the
 		// focus the rows had goes to the new ones.
 		b.Cursor, b.Filter, b.TreeCursor = 0, "", ""
+		b.ClearPicks()
 		st.active, st.details = false, false
 		st.follow = st.follow || st.focusIn
 		st.crumbs.menu = false
@@ -90,6 +97,7 @@ func browseView(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse) 
 		default:
 			browseProblem(c, t, m, id, b, st)
 		}
+		browseDialogs(c, t, m, id, b)
 	})
 }
 
@@ -103,6 +111,7 @@ func browseHeader(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse
 		crumbBar(c, t, browseCrumbs(m, b), &st.crumbs, func(p string) {
 			m.do(Action{Kind: DoBrowseGo, Tab: id, Path: p})
 		})
+		browseNewButton(c, t, m, id, b, st)
 		if widget.IconButton(c, icons.SquareTerminal, tx.BrowseTermDir(), widget.Compact()).Shrink(0).Clicked() {
 			m.do(Action{Kind: DoBrowseTermDir, Tab: id})
 		}
@@ -481,8 +490,30 @@ func browseList(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, 
 	filter := browseBanners(c, t, m, id, b)
 	shown := browseShown(b)
 	cur := indexOf(shown, b.Cursor)
+	// The selection (ADR-0059) is of the entries listed.
+	picks := make([]pickedRow, len(shown))
+	for i, k := range shown {
+		picks[i] = pickedRow{path.Join(b.Dir, b.Entries[k].Name), b.Entries[k]}
+	}
+	b.prunePicks(picks)
+	cursorPath := ""
+	if cur >= 0 && st.active {
+		cursorPath = picks[cur].path
+	}
+	// The name being typed (ADR-0059): a new entry's row leads the list, a
+	// renamed entry's takes its place. While it is typed, the keys are the
+	// field's.
+	off := 0
+	if browseEditIn(b, b.Dir) != nil {
+		off = 1
+	}
+	editing := b.Edit != nil
+	if st.editFocus && !editing {
+		st.follow = true
+	}
+	st.editFocus = false
 	if reveal && cur >= 0 {
-		st.list.ScrollTo(cur, ui.Center)
+		st.list.ScrollTo(cur+off, ui.Center)
 	}
 	open := func(e Entry) {
 		m.do(Action{Kind: DoBrowseOpen, Tab: id, Path: path.Join(b.Dir, e.Name)})
@@ -494,7 +525,7 @@ func browseList(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, 
 		cur = max(0, min(k, len(shown)-1))
 		b.Cursor, st.active = shown[cur], true
 		st.follow = st.follow || focus
-		st.list.ScrollIntoView(cur)
+		st.list.ScrollIntoView(cur + off)
 	}
 	step := func(d int, focus bool) {
 		if cur < 0 {
@@ -516,19 +547,48 @@ func browseList(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, 
 			open(b.Entries[shown[max(cur, 0)]])
 		}
 	}
-	if len(shown) == 0 {
-		browseEmpty(c, t, b)
+	if len(shown) == 0 && off == 0 {
+		browseEmptyZone(c, t, m, id, b)
+		browseOpLine(c, t, m, id, b)
 		return
 	}
 	columnNames(c, t)
 	body := ui.Column(c.Key("rows")).Grow(1).Shrink(1).MinHeight(0)
 	// The rows' keys, asked of their column so that they are known before
 	// the rows are built: the row the cursor moves to takes the focus in
-	// the same frame.
-	down, up := body.Shortcut(0, ui.KeyDown), body.Shortcut(0, ui.KeyUp)
-	first, last := body.Shortcut(0, ui.KeyHome), body.Shortcut(0, ui.KeyEnd)
-	enter, back := body.Shortcut(0, ui.KeyEnter), body.Shortcut(0, ui.KeyBackspace)
+	// the same frame. None while a name is typed.
+	var down, up, first, last, enter, back, rename, remove bool
+	var moreDown, moreUp, all, none, paste bool
+	if !editing {
+		down, up = body.Shortcut(0, ui.KeyDown), body.Shortcut(0, ui.KeyUp)
+		first, last = body.Shortcut(0, ui.KeyHome), body.Shortcut(0, ui.KeyEnd)
+		enter, back = body.Shortcut(0, ui.KeyEnter), body.Shortcut(0, ui.KeyBackspace)
+		rename, remove = body.Shortcut(0, ui.KeyF2), body.Shortcut(0, ui.KeyDelete)
+		moreDown, moreUp = body.Shortcut(ui.Shift, ui.KeyDown), body.Shortcut(ui.Shift, ui.KeyUp)
+		all, paste = body.Shortcut(ui.Ctrl, ui.KeyA), body.Shortcut(ui.Ctrl, ui.KeyV)
+		// Esc is the selection's only while there is one.
+		none = len(b.Picked) > 0 && body.Shortcut(0, ui.KeyEscape)
+	}
+	if down || up || first || last {
+		// The keys alone choose one row.
+		b.ClearPicks()
+	}
 	switch {
+	case moreDown, moreUp:
+		d := 1
+		if moreUp {
+			d = -1
+		}
+		step(d, true)
+		if cur >= 0 {
+			b.pickRange(picks, cur, cursorPath)
+		}
+	case all:
+		b.pickAll(picks)
+	case none:
+		b.ClearPicks()
+	case paste:
+		m.do(Action{Kind: DoBrowsePaste, Tab: id, Path: b.Dir})
 	case down:
 		step(1, true)
 	case up:
@@ -537,37 +597,107 @@ func browseList(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse, 
 		moveTo(0, true)
 	case last:
 		moveTo(len(shown)-1, true)
-	case enter:
+	case enter && len(shown) > 0:
 		open(b.Entries[shown[max(cur, 0)]])
 	case back:
 		if b.Dir != "/" && b.Dir != "" {
 			m.do(Action{Kind: DoBrowseGo, Tab: id, Path: path.Dir(b.Dir)})
 		}
+	case rename && cur >= 0 && st.active && len(b.Picked) <= 1:
+		m.do(Action{Kind: DoBrowseRename, Tab: id, Path: path.Join(b.Dir, b.Entries[shown[cur]].Name)})
+	case remove && len(b.Picked) > 0:
+		items := b.pickItems(picks)
+		m.do(Action{Kind: DoBrowseRemoveAsk, Tab: id, Items: &items})
+	case remove && cur >= 0 && st.active:
+		e := b.Entries[shown[cur]]
+		askRemove(m, id, path.Join(b.Dir, e.Name), e)
 	}
+	// What the selection's menu and bar act on, as listed now.
+	var batch []BrowseItem
+	if len(b.Picked) > 1 {
+		batch = b.pickItems(picks)
+	}
+	// Files of this computer dragged over the rows go into the folder shown,
+	// over a folder's row into it.
+	over := browseDrop(m, id, body, b.Dir)
 	// One stop of Tab: the cursor's row takes the focus, the first row
 	// while the cursor's is not listed.
 	stop := max(cur, 0)
-	st.list.Key = func(i int) any { return b.Entries[shown[i]].Name }
+	look := browseEditLook{height: t.Height.Control, style: t.Type.Body, icon: t.Icon.Medium, gap: colGap, pad: rowPad}
+	st.list.Key = func(i int) any {
+		if i < off {
+			return browseEditKey{}
+		}
+		return b.Entries[shown[i-off]].Name
+	}
+	// Where the name is typed, by what is listed: the list builds only the
+	// rows in sight.
+	editAt := off - 1
+	if editing && off == 0 {
+		editAt = slices.IndexFunc(shown, func(k int) bool { return browseRenaming(b, path.Join(b.Dir, b.Entries[k].Name)) })
+	}
+	if editAt >= 0 && !b.Edit.asked {
+		st.list.ScrollIntoView(editAt)
+	}
 	body.Children(func() {
-		ui.List(c, &st.list, len(shown), func(i int) {
+		ui.List(c, &st.list, len(shown)+off, func(i int) {
+			if i < off {
+				browseEditRow(c, t, m, id, b, st, look, nil)
+				return
+			}
+			i -= off
 			k := shown[i]
 			e := b.Entries[k]
-			row := entryRow(c, t, b, e, i == stop, i == cur && st.active, st)
+			if browseRenaming(b, path.Join(b.Dir, e.Name)) {
+				browseEditRow(c, t, m, id, b, st, look, nil)
+				return
+			}
+			full := picks[i].path
+			row := entryRow(c, t, b, e, i == stop, i == cur && st.active || b.Picked[full], st)
 			if row.Clicked() {
+				// With Ctrl or Shift the click selects; alone it opens.
+				chose := b.pickClick(picks, i, row.ClickModifiers(), cursorPath)
 				b.Cursor, st.active, st.follow = k, true, true
-				open(e)
+				if !chose {
+					open(e)
+				}
 			}
 			if row.RightClicked() {
-				// The menu acts on the row it opened on, which shows chosen.
+				// The menu acts on the row it opened on, which shows chosen,
+				// or on the selection the row is of.
+				if !b.Picked[full] {
+					b.ClearPicks()
+				}
 				b.Cursor, st.active = k, true
 			}
 			items, act := entryMenu(c, m, id, b, b.Dir, e, nil)
+			if b.several(full) {
+				items, act = batchMenu(c, m, id, b, batch)
+			}
 			if j := widget.ContextMenu(c, row, items); j >= 0 {
 				act(j)
 			}
+			if e.Dir && browseDrop(m, id, row, full) {
+				row.Background(t.Color.StateActive)
+			}
 		}).Grow(1).Shrink(1).MinHeight(0).Padding(t.Focus.Room(), listPad).Label(textsafe.Line(path.Base(b.Dir), 64))
+		if over {
+			browseDropNote(c, t, b.Dir)
+		}
 	})
+	// Under the rows, the folder's own menu.
+	if items, do := browseNewItems(c, m, id, b.Dir); true {
+		if j := widget.ContextMenu(c, body, items); j >= 0 {
+			do(j)
+		}
+	}
+	if editing && editAt < 0 {
+		// It has no row, as the entry went or is filtered out.
+		m.do(Action{Kind: DoBrowseEditCancel, Tab: id})
+	}
 	st.focusIn = body.FocusWithin()
+	browsePickBar(c, t, m, id, b, batch)
+	browseOpLine(c, t, m, id, b)
 	dirs, changed := 0, 0
 	for _, k := range shown {
 		e := b.Entries[k]
@@ -599,6 +729,27 @@ func browseBanners(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Brows
 		filter = tooManyBanner(c.Key("too-many-banner"), t, b)
 	}
 	return filter
+}
+
+// browseEmptyZone is a folder listing nothing: it still takes the files
+// dropped on it, and has the folder's own menu.
+func browseEmptyZone(c *ui.Context, t *theme.Tokens, m *Model, id string, b *Browse) {
+	zone := ui.Column(c.Key("empty-zone")).Grow(1).Shrink(1).MinHeight(0)
+	over := browseDrop(m, id, zone, b.Dir)
+	zone.Children(func() {
+		browseEmpty(c, t, b)
+		if over {
+			browseDropNote(c, t, b.Dir)
+		}
+	})
+	if b.State != BrowseLoaded {
+		return
+	}
+	if items, do := browseNewItems(c, m, id, b.Dir); true {
+		if j := widget.ContextMenu(c, zone, items); j >= 0 {
+			do(j)
+		}
+	}
 }
 
 // browseEmpty is what a directory shows without a row to list: nothing
@@ -759,13 +910,34 @@ func entryMenu(c *ui.Context, m *Model, id string, b *Browse, dir string, e Entr
 	if !e.Dir && gitLetter(e.Git) != 0 {
 		add(widget.MenuItem{Icon: icons.GitCompare, Label: tx.MenuShowChanges()}, send(DoBrowseChanges))
 	}
+	// A folder's row makes them in it, a file's beside it.
+	in := dir
+	if e.Dir {
+		in = full
+	}
+	add(widget.MenuItem{Separator: true}, nil)
+	add(widget.MenuItem{Icon: icons.FilePlus, Label: tx.BrowseNewFile()}, func() { m.do(Action{Kind: DoBrowseNewFile, Tab: id, Path: in}) })
+	add(widget.MenuItem{Icon: icons.FolderPlus, Label: tx.BrowseNewDir()}, func() { m.do(Action{Kind: DoBrowseNewDir, Tab: id, Path: in}) })
+	add(widget.MenuItem{Icon: icons.Upload, Label: tx.BrowseUploadHere()}, func() { m.do(Action{Kind: DoBrowseUpload, Tab: id, Path: in}) })
 	add(widget.MenuItem{Separator: true}, nil)
 	add(widget.MenuItem{Icon: icons.Copy, Label: tx.MenuCopyRelPath()}, func() { c.WriteClipboard(projectPath(b.Root, full)) })
 	add(widget.MenuItem{Icon: icons.Copy, Label: tx.MenuCopyFullPath()}, func() { c.WriteClipboard(full) })
 	if !e.Dir {
-		add(widget.MenuItem{Separator: true}, nil)
 		add(widget.MenuItem{Icon: icons.Download, Label: tx.MenuDownload()}, send(DoDownload))
 	}
+	add(widget.MenuItem{Separator: true}, nil)
+	add(widget.MenuItem{Icon: icons.Pencil, Label: tx.BrowseRename(), Shortcut: "F2"}, send(DoBrowseRename))
+	one := []BrowseItem{e.Item(full)}
+	add(widget.MenuItem{Icon: icons.Copy, Label: tx.BrowseDuplicate()}, func() { m.do(Action{Kind: DoBrowseDuplicate, Tab: id, Items: &one}) })
+	add(widget.MenuItem{Icon: icons.FolderInput, Label: tx.BrowseMoveTo()}, func() { m.askDest(id, false, one, dir) })
+	add(widget.MenuItem{Icon: icons.Copy, Label: tx.BrowseCopyTo()}, func() { m.askDest(id, true, one, dir) })
+	if !e.Link {
+		// chmod would change what a link points to.
+		add(widget.MenuItem{Icon: icons.Lock, Label: tx.BrowsePermissions()}, func() { b.perm.ask(full, e) })
+	}
+	// The one that destroys, last (§9.16).
+	add(widget.MenuItem{Separator: true}, nil)
+	add(widget.MenuItem{Icon: icons.Trash2, Label: tx.BrowseRemove(), Shortcut: "Del", Danger: true}, func() { askRemove(m, id, full, e) })
 	return items, func(i int) {
 		if i >= 0 && i < len(acts) && acts[i] != nil {
 			acts[i]()

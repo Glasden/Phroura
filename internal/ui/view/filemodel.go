@@ -96,12 +96,76 @@ type File struct {
 	Change    FileChange
 	ChangedAt time.Time
 	CanDiff   bool
+	// ReadOnly is whether the text can be edited, and why not (ADR-0059):
+	// only a text that is all there, and that writes back to the very
+	// bytes read, can.
+	ReadOnly FileReadOnly
+	// Edit is set while the user edits the text: Code is theirs then, and
+	// nothing but their choice replaces it.
+	Edit *FileEdit
+
+	// dirty caches Dirty for the buffer's version dirtyAt-1.
+	dirty   bool
+	dirtyAt uint64
 
 	// targetAt is when the view went to Line, from which the line's mark
 	// fades (§9.11.3).
 	targetAt time.Time
 	// tailShown is the text whose end the view went to, for a tail read.
 	tailShown *editor.State
+}
+
+// FileReadOnly is why a file's text cannot be edited.
+type FileReadOnly int
+
+const (
+	// FileViewOnly: not a text to edit here; the header has no button.
+	FileViewOnly FileReadOnly = iota
+	FileEditable
+	FileReadOnlyPart   // only a part of it was read
+	FileReadOnlyHidden // it holds characters shown as placeholders
+	FileReadOnlyExact  // the text does not write back to the bytes read
+)
+
+// FileSaveProblem is why the text was not saved.
+type FileSaveProblem int
+
+const (
+	FileSaveOK      FileSaveProblem = iota
+	FileSaveChanged                 // the file's content is not what was read
+	FileSaveGone                    // the file is not there
+	FileSaveDenied
+	FileSaveOffline
+	FileSavePartial // the write broke off: the file may be incomplete
+	FileSaveFailed
+)
+
+// FileEdit is a file's text being edited (§9.11.3, ADR-0059).
+type FileEdit struct {
+	// Saving: the app is writing the text. Problem is why the last save
+	// did not happen, until the next one.
+	Saving  bool
+	Problem FileSaveProblem
+}
+
+// Dirty reports whether the text being edited has changes not saved.
+func (f *File) Dirty() bool {
+	if f == nil || f.Edit == nil || f.Code == nil || f.Code.Buffer == nil {
+		return false
+	}
+	// Modified compares the texts once they differ: once a version.
+	if v := f.Code.Buffer.Version() + 1; f.dirtyAt != v {
+		f.dirty, f.dirtyAt = f.Code.Buffer.Modified(), v
+	}
+	return f.dirty
+}
+
+// MarkSaved makes the text as it is the saved one.
+func (f *File) MarkSaved() {
+	if f.Code != nil && f.Code.Buffer != nil {
+		f.Code.Buffer.MarkSaved()
+	}
+	f.dirtyAt = 0
 }
 
 // Image is an image's tab (§9.11.4).
@@ -190,6 +254,194 @@ type Browse struct {
 	// row is listed, and clears it. It stands until then, the directories on
 	// the way loading.
 	TreeSelect string
+
+	// The browser's writes (ADR-0059), only ever the user's.
+	//
+	// Edit is the name being typed in a row, nil for none: a new file's or
+	// folder's, or an entry's new one. The app opens and closes it; the
+	// view types into it.
+	Edit *BrowseEdit
+	// Remove is what the dialog before a removal asks about, nil for none:
+	// the entries as they were listed at the click. The app's.
+	Remove *BrowseRemove
+	// Op is what the line under the list tells of a write: a removal
+	// running, or a write that failed. nil for none. The app's.
+	Op *BrowseOp
+
+	// Picked are the entries selected, by absolute path (ADR-0059): what
+	// Ctrl and Shift with a click or the arrows chose, for the writes that
+	// take several. Only entries listed stay in it; nil for none. The
+	// view's, which the app empties as it goes elsewhere.
+	Picked map[string]bool
+
+	// perm is the permissions dialog, the view's own.
+	perm browsePerm
+	// pickAnchor is where a range of Picked starts from.
+	pickAnchor string
+}
+
+// BrowseEditKind is what a name typed in the browser is for.
+type BrowseEditKind int
+
+const (
+	BrowseNewFile BrowseEditKind = iota + 1
+	BrowseNewDir
+	BrowseRename
+)
+
+// BrowseProblem is why a write of the browser's did not happen.
+type BrowseProblem int
+
+const (
+	BrowseOK           BrowseProblem = iota
+	BrowseBadName                    // empty, "." or "..", or with a slash or a control character
+	BrowseLongName                   // over 255 bytes
+	BrowseExists                     // the name is taken
+	BrowseDenied                     // no permission
+	BrowseGone                       // the entry, or the folder it goes in, is not there
+	BrowseOffline                    // not connected
+	BrowseNoHelper                   // removing needs serve, which is not running
+	BrowseBusy                       // serve runs as many removals as it takes
+	BrowseTimeout                    // serve stopped it after ten minutes
+	BrowseLost                       // the connection went before it ended
+	BrowseLocalRead                  // a file of this computer could not be read
+	BrowseLocalFolder                // a folder of this computer: folders are not uploaded
+	BrowseOtherProblem               // anything else
+)
+
+// BrowseEdit is a name being typed in a row of the browser (§9.11.5,
+// ADR-0059).
+type BrowseEdit struct {
+	Kind BrowseEditKind
+	// Dir is the folder the new entry goes in, or the renamed one lies in:
+	// absolute, the server's.
+	Dir string
+	// Old is the renamed entry's name, and IsDir that it is a folder.
+	Old   string
+	IsDir bool
+	// Name is what is typed, the view's.
+	Name string
+	// Problem is why the name was not taken, as the app found on Enter;
+	// the view clears it as Name changes. Busy: the app is at it.
+	Problem BrowseProblem
+	Busy    bool
+
+	// The view's: told, that Problem shows, for the name shown; asked, that
+	// the field was given the focus, and had, that it got it.
+	told       bool
+	shown      string
+	asked, had bool
+}
+
+// BrowseItemKind is what an entry was when the browser listed it, which a
+// removal checks again (protocol §6.24).
+type BrowseItemKind int
+
+const (
+	BrowseItemFile BrowseItemKind = iota // anything but the two below
+	BrowseItemDir
+	BrowseItemLink // a symbolic link, to whatever
+)
+
+// BrowseItem is an entry a write acts on, as the list showed it at the
+// click.
+type BrowseItem struct {
+	Path string // absolute, the server's
+	Kind BrowseItemKind
+}
+
+// BrowseRemove is the dialog before a removal (§9.11.5, ADR-0059): Items
+// as they were listed at the click, which are what is removed whatever the
+// list shows by then.
+type BrowseRemove struct {
+	Open  bool
+	Items []BrowseItem
+	// Inside counts the entries directly in the one folder asked about,
+	// once Counted; Capped that there are more than it counts.
+	Inside  int
+	Counted bool
+	Capped  bool
+}
+
+// BrowseOpKind is the write the line under the list tells of.
+type BrowseOpKind int
+
+const (
+	BrowseOpRemove BrowseOpKind = iota + 1
+	BrowseOpChmod
+	BrowseOpMove
+	BrowseOpCopy
+	BrowseOpUpload // files of this computer, into a folder
+)
+
+// BrowseOpState is how far that write is.
+type BrowseOpState int
+
+const (
+	BrowseOpRunning BrowseOpState = iota
+	BrowseOpFailed
+	BrowseOpCanceled
+	// BrowseOpNoted: it went as asked, with something to tell: a copy that
+	// skipped special files.
+	BrowseOpNoted
+)
+
+// BrowseOp is a write the line under the list tells of (§9.11.5): a
+// removal while it runs, with Stop, and any write that failed, until it is
+// dismissed. One that went as asked leaves no line: the list says it.
+type BrowseOp struct {
+	Kind  BrowseOpKind
+	State BrowseOpState
+	// Name is the one entry's name, the server's; "" for several, which
+	// Count tells.
+	Name  string
+	Count int
+	// Started is when it began, for the spinner; Entries how many entries
+	// a removal removed so far.
+	Started time.Time
+	Entries int64
+	// Bytes is what a copy or an upload wrote so far, of Total for an
+	// upload; Skipped the special files a copy left out.
+	Bytes, Total int64
+	Skipped      int
+	// Problem is why it failed as a whole. A removal that ran can instead
+	// have left Failed entries behind: Failures names the first of them,
+	// from the folder shown, and FailedWhy says why when they all failed
+	// for one reason.
+	Problem   BrowseProblem
+	Failed    int
+	Failures  []string
+	FailedWhy BrowseFailure
+}
+
+// BrowseFailure is why a removal left an entry behind (protocol §6.24).
+type BrowseFailure int
+
+const (
+	BrowseFailMixed     BrowseFailure = iota // several reasons, or one the view has no words for
+	BrowseFailChanged                        // it is no longer what the list showed
+	BrowseFailMount                          // another file system is mounted there
+	BrowseFailProtected                      // the home folder, or one it lies in
+	BrowseFailPermission
+	BrowseFailInUse
+	BrowseFailExists  // something of its name is where it was to go
+	BrowseFailInside  // a folder into itself
+	BrowseFailSpecial // a FIFO, a socket or a device
+	BrowseFailSpace
+	BrowseFailGone
+	BrowseFailCross // a move the server refused without saying why
+)
+
+// browsePerm is the permissions dialog's state (§9.11.5): the entry it
+// opened on, and the bits as they are checked and typed.
+type browsePerm struct {
+	open  bool
+	path  string
+	name  string
+	dir   bool
+	perm  uint32
+	octal string
+	focus bool
 }
 
 // BrowseDir is an open directory's listing in the file browser's tree
@@ -218,6 +470,20 @@ type Entry struct {
 	// none; Changed marks a directory with changes inside.
 	Git     byte
 	Changed bool
+	// Perm is its nine permission bits, as 0o644; a symlink's own, which
+	// say nothing.
+	Perm uint32
+}
+
+// Item is the entry as a write takes it, at its path p.
+func (e Entry) Item(p string) BrowseItem {
+	switch {
+	case e.Link:
+		return BrowseItem{Path: p, Kind: BrowseItemLink}
+	case e.Dir:
+		return BrowseItem{Path: p, Kind: BrowseItemDir}
+	}
+	return BrowseItem{Path: p, Kind: BrowseItemFile}
 }
 
 // BrowseGit is the working tree's changes, the browser's banner while there

@@ -246,6 +246,29 @@ func typedItem(items []MenuItem, i int, r rune) int {
 	return -1
 }
 
+// contextY is where a menu of items opens for a click y from the target's
+// top: at the click, where the menu has room below it or above it (the
+// popover's own choice); higher, so that it ends at the window's bottom,
+// where it has room on neither side, as in the middle of a short window.
+// A menu drawn past the window's edge would have items out of reach.
+func contextY(c *ui.Context, target ui.Element, y float32, items []MenuItem) float32 {
+	t := theme.Of(c)
+	h := 2*t.Space(1) + 2*t.Space(2)
+	for _, it := range items {
+		if it.Separator {
+			h += 1 + 2*t.Space(1)
+		} else {
+			h += t.Height.MenuRow
+		}
+	}
+	_, window := c.Size()
+	at := target.Bounds().Y + y
+	if window <= 0 || at+h <= window || at >= h {
+		return y
+	}
+	return y - (at + h - window)
+}
+
 // contextState is a context menu's state: where it opens, from the
 // target's top left corner, or below the target when the keyboard opened
 // it.
@@ -270,7 +293,7 @@ func ContextMenu(c *ui.Context, target ui.Element, items []MenuItem) int {
 	clicked := target.RightClicked()
 	if clicked {
 		x, y, _ := target.PointerPosition()
-		st.open, st.below, st.x, st.y = true, false, x, y
+		st.open, st.below, st.x, st.y = true, false, x, contextY(c, target, y, items)
 		st.menu.wasOpen = false // open afresh where clicked
 	}
 	if target.Shortcut(0, ui.KeyContextMenu) || target.Shortcut(ui.Shift, ui.KeyF10) {

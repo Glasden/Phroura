@@ -77,6 +77,8 @@ func Window(c *ui.Context, m *Model) {
 	historyZoom(c, t, m)
 	windowShortcuts(c, m)
 	closeDialog(c, m)
+	fileLeaveDialog(c, m, &m.Right)
+	unsavedDialog(c, m)
 }
 
 // closeDialog asks what closing the window does while m.Closing is set

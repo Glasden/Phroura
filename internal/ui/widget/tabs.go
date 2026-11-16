@@ -23,6 +23,10 @@ type Tab struct {
 	// Agent marks a tab an agent opened with a TextMuted dot after the
 	// title (§8 rule 7).
 	Agent bool
+	// Unsaved marks a tab whose file has changes not saved yet with a
+	// TextSecondary dot before the title: it is the user's own doing, not
+	// something waiting for them (§5.3).
+	Unsaved bool
 	// Pinned shows a pin after the title: agents replace no pinned tab.
 	Pinned bool
 	// Closable gives the tab a × button, which shows while the tab is
@@ -747,6 +751,9 @@ func tabItem(c *ui.Context, t *theme.Tokens, tab ui.Element, tb Tab, on bool, li
 		if tb.Pending {
 			dot(c, 6, t.Color.AccentDot)
 		}
+		if tb.Unsaved {
+			dot(c, 6, t.Color.TextSecondary)
+		}
 		if tb.Icon != 0 {
 			icons.Icon(c, tb.Icon, t.Icon.Small)
 		}
@@ -770,6 +777,8 @@ func compactDot(c *ui.Context, t *theme.Tokens, tb Tab) {
 	d, col := float32(6), t.Color.AccentDot
 	switch {
 	case tb.Pending:
+	case tb.Unsaved:
+		col = t.Color.TextSecondary
 	case tb.Agent:
 		d, col = 4, t.Color.TextMuted
 	default:

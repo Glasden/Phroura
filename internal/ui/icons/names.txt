@@ -118,3 +118,7 @@ circle
 
 # 手机端（mobile/app 由同一份生成）
 message-circle
+
+# 文件浏览的写（ADR-0059）
+folder-input
+folder-plus

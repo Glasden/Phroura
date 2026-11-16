@@ -153,6 +153,99 @@ var browseScreens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{"+layout.svelte", "search.test.ts", tx.BrowseEmpty(), tx.BrowseNoPermission(), tx.BrowseTreeMore(2408)}
 		}},
+	// The writes (ADR-0059): a new file's name refused in the list while a
+	// removal runs, and a rename in the tree over one that left entries.
+	{name: "browse-write", w: 1120, h: 640,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			list, tree := rootBrowse(now), treeBrowse(now)
+			list.Edit = &BrowseEdit{Kind: BrowseNewFile, Dir: list.Dir, Name: "package.json", Problem: BrowseExists}
+			list.Op = &BrowseOp{Kind: BrowseOpRemove, State: BrowseOpRunning, Name: "node_modules", Count: 1, Started: now.Add(-3 * time.Second), Entries: 18240}
+			tree.Edit = &BrowseEdit{Kind: BrowseRename, Dir: tree.Dir + "/src/routes", Old: "+layout.svelte", Name: "+layout.svelte"}
+			tree.Op = &BrowseOp{Kind: BrowseOpRemove, State: BrowseOpFailed, Count: 3, Entries: 212, Failed: 2, FailedWhy: BrowseFailPermission,
+				Failures: []string{"static/uploads/cache", "static/uploads/.lock"}}
+			m := sheetModel(t, l, now, list, tree)
+			m.Right.Tabs[1].ID = "browse-as-tree"
+			return m
+		},
+		draw: func(c *ui.Context, tok *theme.Tokens, m *Model) {
+			// The second as a tree, the first as a list.
+			ui.Row(c).Fill().Background(tok.Color.Base).Padding(theme.Space(4)).Gap(theme.Space(4)).AlignItems(ui.Stretch).Children(func() {
+				for i, tb := range m.Right.Tabs {
+					isl := tok.Elevation.Island.Apply(ui.Column(c.Key(tb.ID)).Grow(1).Basis(0).Shrink(1).MinWidth(0).
+						Background(tok.Color.Raised).Radius(tok.Radius.Lg)).Clip()
+					isl.Children(func() {
+						m.Settings.BrowseTree = i == 1
+						browseView(c, tok, m, tb.ID, tb.Browse)
+					})
+				}
+			})
+			m.Settings.BrowseTree = false
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.BrowseProblemExists(), tx.BrowseOpRemoving("node_modules"), tx.BrowseOpStop(), tx.BrowseOpRemoveFailedMany(3)}
+		}},
+	// Several selected (ADR-0059): the bar under the list, and in the tree
+	// an upload on its way.
+	{name: "browse-selection", w: 1120, h: 640,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			list, tree := rootBrowse(now), treeBrowse(now)
+			list.Picked = map[string]bool{list.Dir + "/static": true, list.Dir + "/tests": true, list.Dir + "/README.md": true}
+			tree.Op = &BrowseOp{Kind: BrowseOpUpload, State: BrowseOpRunning, Count: 3, Started: now.Add(-2 * time.Second), Bytes: 5 << 20, Total: 18 << 20}
+			m := sheetModel(t, l, now, list, tree)
+			m.Right.Tabs[1].ID = "browse-as-tree"
+			return m
+		},
+		draw: func(c *ui.Context, tok *theme.Tokens, m *Model) {
+			ui.Row(c).Fill().Background(tok.Color.Base).Padding(theme.Space(4)).Gap(theme.Space(4)).AlignItems(ui.Stretch).Children(func() {
+				for i, tb := range m.Right.Tabs {
+					isl := tok.Elevation.Island.Apply(ui.Column(c.Key(tb.ID)).Grow(1).Basis(0).Shrink(1).MinWidth(0).
+						Background(tok.Color.Raised).Radius(tok.Radius.Lg)).Clip()
+					isl.Children(func() {
+						m.Settings.BrowseTree = i == 1
+						browseView(c, tok, m, tb.ID, tb.Browse)
+					})
+				}
+			})
+			m.Settings.BrowseTree = false
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.BrowsePicked(3), tx.BrowseMoveTo(), tx.BrowseCopyTo(), tx.BrowseOpUploadingMany(3)}
+		}},
+	// Where the selected go: the folder picker, saying what it is for.
+	{name: "browse-move-dest", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			b := rootBrowse(now)
+			b.Picked = map[string]bool{b.Dir + "/static": true, b.Dir + "/README.md": true}
+			m := browseModel(t, l, now, b)
+			m.forms.pick = dirPick{open: true, dest: &pickDest{tab: browseTab, items: []BrowseItem{
+				{Path: b.Dir + "/static", Kind: BrowseItemDir}, {Path: b.Dir + "/README.md", Kind: BrowseItemFile}}}}
+			m.Picker = &DirPicker{Home: "/home/dev", Dir: b.Dir + "/src", State: BrowseLoaded, Dirs: []string{"lib", "routes"}}
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.BrowseMoveTitle(2), tx.BrowseMoveHere(), "routes"}
+		}},
+	{name: "browse-remove", w: 760, h: 640,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			b := rootBrowse(now)
+			b.Remove = &BrowseRemove{Open: true, Inside: 412, Counted: true,
+				Items: []BrowseItem{{Path: b.Dir + "/node_modules", Kind: BrowseItemDir}}}
+			return sheetModel(t, l, now, b)
+		},
+		draw: browseSheet,
+		want: func(tx locales.Messages) []string {
+			return []string{tx.BrowseRemoveTitleOne("node_modules"), tx.BrowseRemove(), tx.DialogCancel()}
+		}},
+	{name: "browse-permissions", w: 760, h: 640,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			b := rootBrowse(now)
+			b.perm.ask(b.Dir+"/static", Entry{Name: "static", Dir: true, Perm: 0o755})
+			return sheetModel(t, l, now, b)
+		},
+		draw: browseSheet,
+		want: func(tx locales.Messages) []string {
+			return []string{tx.BrowsePermTitle("static"), tx.BrowsePermOwner(), tx.BrowsePermApply(), tx.BrowsePermDirNote()}
+		}},
 	{name: "browse-tree-window", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := browseModel(t, l, now, treeBrowse(now))
