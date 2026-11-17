@@ -8,7 +8,6 @@ import '../../state/connection.dart';
 import '../../state/sessions.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
-import '../../ui/icons.dart';
 import '../../ui/toast.dart';
 import '../../ui/widgets.dart';
 import '../messages/session_bits.dart';
@@ -16,85 +15,6 @@ import '../messages/session_bits.dart';
 // Closing a session from the phone (ADR-0068 §5, DESIGN-mobile §5.1): only
 // from the conversation page's session menu, after a dialog whose button
 // waits five seconds.
-
-/// The conversation page's session menu (§5.1): a solid sheet from the
-/// bottom, as a project's actions are (§8).
-Future<void> showSessionMenu(BuildContext context, SessionView session) async {
-  final l = L10n.of(context);
-  final home = StoreScope.of(context).connection.value.home;
-  final picked = await showModalBottomSheet<String>(
-    context: context,
-    backgroundColor: Colors.transparent,
-    barrierColor: Tokens.of(context).color.scrim,
-    elevation: 0,
-    builder: (context) {
-      final t = Tokens.of(context);
-      final where = session.agent == null && session.launching == null
-          ? homePath(session.path, home)
-          : '${session.project} · ${homePath(session.path, home)}';
-      return SafeArea(
-        child: Container(
-          margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-          decoration: BoxDecoration(color: t.color.overlay, borderRadius: BorderRadius.circular(24)),
-          clipBehavior: Clip.antiAlias,
-          child: Material(
-            type: MaterialType.transparency,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        TextSafe.line(session.title, rowTextMost),
-                        style: t.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        TextSafe.line(where, pathTextMost),
-                        style: t.monoText(12, height: 1.4).copyWith(color: t.color.textMuted),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                InkWell(
-                  onTap: () => Navigator.of(context).pop('close'),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 52),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      child: Row(
-                        children: [
-                          PhIconView(PhIcon.circleX, size: 18, color: t.color.danger),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Text(l.chatCloseSession, style: t.body.copyWith(color: t.color.danger)),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-                  child: PillButton(label: l.messagesCancel, height: 44, onTap: () => Navigator.of(context).pop()),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    },
-  );
-  if (picked == 'close' && context.mounted) await closeSession(context, session.id);
-}
 
 /// How the dialog ended.
 enum _Outcome { closed, vanished, notFound, offline, failed }

@@ -1,27 +1,22 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' show lerpDouble;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../glass/glass.dart';
 import '../../l10n/app_localizations.dart';
 import '../../state/attachments.dart';
 import '../../theme/tokens.dart';
+import '../../ui/glass_menu.dart';
 import '../../ui/icons.dart';
 import 'format.dart';
 import 'viewer.dart';
 
-/// The menu's and the cards' measures (DESIGN-mobile §5.4).
+/// The menu's and the cards' measures (DESIGN-mobile §5.4); the menu's
+/// rows are any glass menu's (MenuSize).
 abstract final class AttachSize {
-  /// The menu: its share of the input's width, rows, inner padding, corner,
-  /// the icons' circles; the caption when full.
-  static const menuShare = .7;
-  static const row = 60.0;
-  static const pad = 8.0;
-  static const radius = 26.0;
-  static const circle = 44.0;
+  /// The menu: its share of the input's width; the caption when full.
+  static const menuShare = MenuSize.share;
   static const caption = 30.0;
 
   /// The cards in the input: height, a file's width, corner, the gap
@@ -37,20 +32,15 @@ abstract final class AttachSize {
   static const sent = 76.0;
   static const sentGap = 6.0;
 
-  static double menuHeight({required bool full}) => pad * 2 + row * 3 + (full ? caption : 0);
+  static double menuHeight({required bool full}) => MenuSize.height(3, below: full ? caption : 0);
 }
 
 /// The "+" menu (DESIGN-mobile §5.4, ADR-0055 §1): one pane that grows out
-/// of the "+" over the input and shrinks back into it. Its parent places it
-/// with the input's left and bottom edges and [AttachSize.menuShare] of its
-/// width; [origin] is the "+" inside that box, from its bottom left.
-///
-/// The pane itself never fades (a pane under an opacity has nothing behind
-/// it to show, as the activity strip says): it changes size and corners,
-/// and what is on it fades. While it is small it sits over the "+", so it
-/// carries a "+" of its own there: the "+" never blurs away under it, and
-/// nothing jumps when it is gone.
-class AttachMenu extends StatefulWidget {
+/// of the "+" over the input and shrinks back into it (GrowingMenu). Its
+/// parent places it with the input's left and bottom edges and
+/// [AttachSize.menuShare] of its width; [origin] is the "+" inside that box,
+/// from its bottom left. While it is small it carries a "+" of its own.
+class AttachMenu extends StatelessWidget {
   const AttachMenu({super.key, required this.open, required this.full, required this.origin, required this.onPick});
 
   /// Shown, or shrinking away.
@@ -64,99 +54,14 @@ class AttachMenu extends StatefulWidget {
   final ValueChanged<AttachSource> onPick;
 
   @override
-  State<AttachMenu> createState() => _AttachMenuState();
-}
-
-class _AttachMenuState extends State<AttachMenu> with SingleTickerProviderStateMixin {
-  static const _grow = Duration(milliseconds: 240);
-  static const _shrink = Duration(milliseconds: 200);
-
-  late final _shown = AnimationController(
-    vsync: this,
-    duration: _grow,
-    reverseDuration: _shrink,
-    value: widget.open ? 1 : 0,
-  );
-
-  @override
-  void didUpdateWidget(AttachMenu old) {
-    super.didUpdateWidget(old);
-    if (old.open == widget.open) return;
-    if (widget.open) {
-      _shown.forward();
-    } else {
-      _shown.reverse();
-    }
-  }
-
-  @override
-  void dispose() {
-    _shown.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final still = MediaQuery.disableAnimationsOf(context);
-    final height = AttachSize.menuHeight(full: widget.full);
-    return AnimatedBuilder(
-      animation: _shown,
-      builder: (context, _) {
-        final t = _shown.value;
-        if (t == 0) return const SizedBox.shrink();
-        final shrinking = _shown.status == AnimationStatus.reverse;
-        // Reduced motion: it is there at once; only what is on it fades (§12).
-        final grow = still ? 1.0 : (shrinking ? Curves.easeInCubic : Curves.easeOutCubic).transform(t);
-        // Shrinking, what is on it goes first: the pane folds away empty
-        // rather than cropping its rows over what comes back under it.
-        final fade = still
-            ? t
-            : (shrinking ? const Interval(.8, 1) : const Interval(.45, 1, curve: Curves.easeOut)).transform(t);
-        final plus = still ? 0.0 : (1 - grow / .3).clamp(0.0, 1.0);
-        return SizedBox(
-          height: height,
-          child: LayoutBuilder(
-            builder: (context, box) {
-              final o = widget.origin;
-              final from = Rect.fromLTWH(o.left, height - o.bottom - o.size, o.size, o.size);
-              final to = Offset.zero & Size(box.maxWidth, height);
-              final rect = Rect.lerp(from, to, grow)!;
-              final radius = lerpDouble(o.size / 2, AttachSize.radius, grow)!;
-              return Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned.fromRect(
-                    rect: rect,
-                    child: Glass(radius: radius, child: const SizedBox.expand()),
-                  ),
-                  if (plus > 0)
-                    Positioned.fromRect(
-                      rect: from,
-                      child: IgnorePointer(
-                        child: Opacity(
-                          opacity: plus,
-                          child: const Center(child: AttachPlus()),
-                        ),
-                      ),
-                    ),
-                  Positioned.fill(
-                    child: ClipRRect(
-                      clipper: _RectClip(rect, radius),
-                      child: IgnorePointer(
-                        ignoring: !widget.open,
-                        child: Opacity(
-                          opacity: fade,
-                          child: _Rows(full: widget.full, onPick: widget.onPick),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        );
-      },
+    final o = origin;
+    return GrowingMenu(
+      open: open,
+      height: AttachSize.menuHeight(full: full),
+      origin: (box) => Rect.fromLTWH(o.left, box.height - o.bottom - o.size, o.size, o.size),
+      glyph: const AttachPlus(),
+      child: _Rows(full: full, onPick: onPick),
     );
   }
 }
@@ -170,18 +75,6 @@ class AttachPlus extends StatelessWidget {
       PhIconView(PhIcon.plus, size: 21, color: Tokens.of(context).color.textSecondary);
 }
 
-class _RectClip extends CustomClipper<RRect> {
-  const _RectClip(this.rect, this.radius);
-  final Rect rect;
-  final double radius;
-
-  @override
-  RRect getClip(Size size) => RRect.fromRectAndRadius(rect, Radius.circular(radius));
-
-  @override
-  bool shouldReclip(_RectClip old) => old.rect != rect || old.radius != radius;
-}
-
 class _Rows extends StatelessWidget {
   const _Rows({required this.full, required this.onPick});
   final bool full;
@@ -191,116 +84,43 @@ class _Rows extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
     final l = L10n.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AttachSize.pad),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _Row(
-            icon: PhIcon.camera,
-            label: l.chatAttachCamera,
-            enabled: !full,
-            onTap: () => onPick(AttachSource.camera),
-          ),
-          _Row(icon: PhIcon.image, label: l.chatAttachPhotos, enabled: !full, onTap: () => onPick(AttachSource.photos)),
-          _Row(
-            icon: PhIcon.paperclip,
-            label: l.chatAttachFiles,
-            enabled: !full,
-            onTap: () => onPick(AttachSource.files),
-          ),
-          if (full)
-            SizedBox(
-              height: AttachSize.caption,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    l.chatAttachFull(Attachments.max),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.caption.copyWith(color: t.color.textMuted),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// One way in: an icon in a chip-filled circle and its word. Pressed, the
-/// row brightens like a tab at rest (a fill that fades, never an opacity on
-/// the glass).
-class _Row extends StatefulWidget {
-  const _Row({required this.icon, required this.label, required this.enabled, required this.onTap});
-  final PhIcon icon;
-  final String label;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  @override
-  State<_Row> createState() => _RowState();
-}
-
-class _RowState extends State<_Row> {
-  bool _down = false;
-
-  void _press(bool down) {
-    if (_down != down) setState(() => _down = down);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Tokens.of(context);
-    final ink = widget.enabled ? t.color.text : t.color.textMuted;
-    return Semantics(
-      button: true,
-      enabled: widget.enabled,
-      label: widget.label,
-      excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: widget.enabled ? (_) => _press(true) : null,
-        onTapUp: widget.enabled ? (_) => _press(false) : null,
-        onTapCancel: () => _press(false),
-        onTap: widget.enabled ? widget.onTap : null,
-        child: SizedBox(
-          height: AttachSize.row,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AttachSize.pad),
-            child: Lens(
-              radius: AttachSize.row / 2,
-              fade: _down ? 1 : 0,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Row(
-                  children: [
-                    Container(
-                      width: AttachSize.circle,
-                      height: AttachSize.circle,
-                      decoration: BoxDecoration(color: t.chip, shape: BoxShape.circle),
-                      alignment: Alignment.center,
-                      child: PhIconView(widget.icon, size: 21, color: ink),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Text(
-                        widget.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.body.copyWith(fontSize: 17, color: ink),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+    return MenuRows(
+      children: [
+        MenuRow(
+          icon: PhIcon.camera,
+          label: l.chatAttachCamera,
+          enabled: !full,
+          onTap: () => onPick(AttachSource.camera),
         ),
-      ),
+        MenuRow(
+          icon: PhIcon.image,
+          label: l.chatAttachPhotos,
+          enabled: !full,
+          onTap: () => onPick(AttachSource.photos),
+        ),
+        MenuRow(
+          icon: PhIcon.paperclip,
+          label: l.chatAttachFiles,
+          enabled: !full,
+          onTap: () => onPick(AttachSource.files),
+        ),
+        if (full)
+          SizedBox(
+            height: AttachSize.caption,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  l.chatAttachFull(Attachments.max),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.caption.copyWith(color: t.color.textMuted),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

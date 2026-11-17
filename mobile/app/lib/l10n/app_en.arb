@@ -929,6 +929,14 @@
   "@chatMenu": {
     "description": "Screen-reader label of the chat page's menu button (§5.1)."
   },
+  "chatMenuClose": "Close the session menu",
+  "@chatMenuClose": {
+    "description": "Screen-reader label of the layer behind the open session menu: a tap there closes it (§5.1)."
+  },
+  "chatNewSession": "New session…",
+  "@chatNewSession": {
+    "description": "The session menu's row that opens the new-session sheet of the session's project (§5.1)."
+  },
   "chatMinutes": "{minutes} min {seconds} s",
   "@chatMinutes": {
     "description": "A duration of minutes; seconds are two digits.",

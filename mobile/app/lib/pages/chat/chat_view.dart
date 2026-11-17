@@ -17,8 +17,10 @@ import '../../state/settings.dart';
 import '../../state/store.dart';
 import '../../theme/tokens.dart';
 import '../../ui/back_button.dart';
+import '../../ui/glass_menu.dart';
 import '../../ui/icons.dart';
 import '../../ui/widgets.dart';
+import '../projects/new_session.dart';
 import '../prompt/prompt_panel.dart';
 import 'agent_page.dart';
 import 'attach.dart';
@@ -201,6 +203,10 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
   bool _menu = false;
   bool _sending = false;
 
+  /// The session menu (§5.1) is open; it is on the screen, open or
+  /// shrinking back into the "…", whose glass it is meanwhile.
+  bool _sessionMenu = false, _sessionMenuShown = false;
+
   /// What a pick that came to nothing says, a while (§5.4).
   String? _notice;
   Timer? _noticeTimer;
@@ -368,6 +374,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
       _loadModels();
     }
     if (_promptId != _watching) _follow();
+    // The session went: so did its menu, and the "…" has its glass back.
+    if (widget.session == null) _sessionMenu = _sessionMenuShown = false;
   }
 
   @override
@@ -759,6 +767,68 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     if (_menu) setState(() => _menu = false);
   }
 
+  /// The "…" (§5.1): the menu grows out of it, and the keyboard goes, as
+  /// for the "+".
+  void _openSessionMenu() {
+    if (widget.session == null) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _menu = false;
+      _sessionMenu = _sessionMenuShown = true;
+    });
+  }
+
+  void _closeSessionMenu() {
+    if (_sessionMenu) setState(() => _sessionMenu = false);
+  }
+
+  void _sessionMenuGone() {
+    if (mounted && !_sessionMenu) setState(() => _sessionMenuShown = false);
+  }
+
+  /// Where "New session…" starts one (ADR-0068 §3): the session's project,
+  /// when the server starts sessions for the phone. None for a session in no
+  /// project, as the Projects page has no "+" for "other sessions".
+  ProjectView? _newSessionProject(SessionView session) {
+    final sessions = _store?.sessions;
+    if (sessions == null || sessions.launching != Launching.ready) return null;
+    return projectOf(session.path, sessions.projects);
+  }
+
+  /// A row picked: the menu shrinks away as what it opens comes.
+  void _fromSessionMenu(Future<void> Function() then) {
+    _closeSessionMenu();
+    unawaited(then());
+  }
+
+  Widget _sessionMenuPane(SessionView session) {
+    final l = L10n.of(context);
+    final project = _newSessionProject(session);
+    return GrowingMenu(
+      open: _sessionMenu,
+      height: MenuSize.height(project == null ? 1 : 2),
+      origin: (box) => Rect.fromLTWH(box.width - Floating.control, 0, Floating.control, Floating.control),
+      glyph: const PhIconView(PhIcon.ellipsis, size: 20),
+      onGone: _sessionMenuGone,
+      child: MenuRows(
+        children: [
+          if (project != null)
+            MenuRow(
+              icon: PhIcon.plus,
+              label: l.chatNewSession,
+              onTap: () => _fromSessionMenu(() => showNewSession(context, project, replace: true)),
+            ),
+          MenuRow(
+            icon: PhIcon.circleX,
+            label: l.chatCloseSession,
+            danger: true,
+            onTap: () => _fromSessionMenu(() => closeSession(context, session.id)),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// One of the menu's ways in (ADR-0055 §2): the system's screen, then
   /// the cards.
   Future<void> _pick(AttachSource source) async {
@@ -1059,9 +1129,10 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final solid = (pad.top + ChatSize.fade * .42) / fadeHeight;
 
     return PopScope(
-      canPop: !menuOpen && !picking,
+      canPop: !menuOpen && !picking && !_sessionMenu,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        if (_sessionMenu) return _closeSessionMenu();
         switch (_picker) {
           case _Picker.slider:
             _closeSlider();
@@ -1144,21 +1215,24 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                 Positioned(
                   top: pad.top + Floating.top,
                   right: Floating.gap,
-                  child: Semantics(
-                    button: true,
-                    label: l.chatMenu,
-                    child: Pressable(
-                      onTap: () {
-                        final s = widget.session;
-                        if (s != null) showSessionMenu(context, s);
-                      },
-                      builder: (context, lift) => Glass(
-                        radius: Floating.control / 2,
-                        lift: lift,
-                        child: const SizedBox.square(
-                          dimension: Floating.control,
-                          child: Center(child: PhIconView(PhIcon.ellipsis, size: 20)),
-                        ),
+                  // While the menu is out, it is this glass, grown.
+                  child: ExcludeSemantics(
+                    excluding: _sessionMenuShown,
+                    child: Semantics(
+                      button: true,
+                      label: l.chatMenu,
+                      child: Pressable(
+                        onTap: _openSessionMenu,
+                        builder: (context, lift) => _sessionMenuShown
+                            ? const SizedBox.square(dimension: Floating.control)
+                            : Glass(
+                                radius: Floating.control / 2,
+                                lift: lift,
+                                child: const SizedBox.square(
+                                  dimension: Floating.control,
+                                  child: Center(child: PhIconView(PhIcon.ellipsis, size: 20)),
+                                ),
+                              ),
                       ),
                     ),
                   ),
@@ -1350,6 +1424,26 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                   ),
                 ),
               if (composer != null && composerOver) composer,
+              // Over everything, the panel too: it grows out of the "…".
+              if (_sessionMenu)
+                Positioned.fill(
+                  key: const ValueKey('session menu barrier'),
+                  child: Semantics(
+                    button: true,
+                    label: l.chatMenuClose,
+                    child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _closeSessionMenu),
+                  ),
+                ),
+              if (!widget.record && session != null)
+                Positioned(
+                  key: const ValueKey('session menu'),
+                  // It covers the switch whole, none of it peeking out at
+                  // its edge, and leaves the back button.
+                  top: pad.top + Floating.top,
+                  left: Floating.gap + Floating.control + Floating.gap,
+                  right: Floating.gap,
+                  child: _sessionMenuPane(session),
+                ),
             ],
           ),
         ),

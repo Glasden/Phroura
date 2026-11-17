@@ -21,11 +21,12 @@ String notStartedText(L10n l, NotStarted why) => switch (why) {
   NotStarted.failed => l.newSessionFailed,
 };
 
-/// The "+" of a project's header (§8): a solid sheet of the agents the
-/// server would start there, in the desktop's quick order, each with its
-/// command. A tap starts it, with no confirming, as on the desktop; then the
-/// new session's conversation opens.
-Future<void> showNewSession(BuildContext context, ProjectView project) async {
+/// The "+" of a project's header (§8), or "New session…" in a session's
+/// menu (§5.1): a solid sheet of the agents the server would start there, in
+/// the desktop's quick order, each with its command. A tap starts it, with no
+/// confirming, as on the desktop; then the new session's conversation opens,
+/// [replace]ing the one the menu was in.
+Future<void> showNewSession(BuildContext context, ProjectView project, {bool replace = false}) async {
   final store = StoreScope.of(context);
   final id = await showModalBottomSheet<String>(
     context: context,
@@ -37,7 +38,7 @@ Future<void> showNewSession(BuildContext context, ProjectView project) async {
   );
   if (id == null || !context.mounted) return;
   store.sessions.markSeen(id);
-  await openChat(context, id);
+  await (replace ? replaceChat(context, id) : openChat(context, id));
 }
 
 /// The sheet itself; public for the tests.

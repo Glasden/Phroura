@@ -190,6 +190,8 @@
   "closeNotFound": "会话已经不在了，或者已经换成了别的会话，没有关",
   "closeFailed": "没能关闭会话",
   "chatMenu": "会话菜单",
+  "chatMenuClose": "关闭会话菜单",
+  "chatNewSession": "新建会话…",
   "chatMinutes": "{minutes} 分 {seconds} 秒",
   "chatModel": "模型和思考强度：{model}",
   "chatMoreImages": "+{count}",

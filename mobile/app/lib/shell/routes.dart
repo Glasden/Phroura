@@ -12,6 +12,11 @@ Future<void> openChat(BuildContext context, String sessionId, {int? preselect}) 
   ),
 );
 
+/// Opens a session's conversation in place of the one showing (§5.1): back
+/// goes where that one would have.
+Future<void> replaceChat(BuildContext context, String sessionId) =>
+    Navigator.of(context).pushReplacement(_PushRoute<void>(builder: (_) => ChatPage(sessionId: sessionId)));
+
 /// Opens settings from the server capsule (§14.1).
 Future<void> openSettings(BuildContext context) =>
     Navigator.of(context).push(_PushRoute(builder: (_) => const SettingsPage()));

@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:phroura/glass/glass.dart';
 import 'package:phroura/pages/chat/chat_page.dart';
 import 'package:phroura/pages/chat/close_session.dart';
 import 'package:phroura/pages/projects/new_session.dart';
@@ -12,6 +13,8 @@ import 'package:phroura/state/fake/scenario.dart';
 import 'package:phroura/state/models.dart';
 import 'package:phroura/state/sessions.dart';
 import 'package:phroura/state/store.dart';
+import 'package:phroura/ui/glass_menu.dart';
+import 'package:phroura/ui/icons.dart';
 
 import 'support/shots.dart';
 
@@ -68,6 +71,17 @@ Future<void> _openSheet(WidgetTester tester) async {
 }
 
 Finder _inSheet(String text) => find.descendant(of: find.byType(NewSessionSheet), matching: find.text(text));
+
+/// Opens the session from Messages.
+Future<void> _openChat(WidgetTester tester, PhoneStore store, String id) async {
+  await _fresh(tester, store);
+  await tester.tap(find.text(_session(store, id).title).first);
+  await settle(tester);
+}
+
+final _menuButton = find.bySemanticsLabel('会话菜单');
+final _menuPane = find.descendant(of: find.byType(GrowingMenu), matching: find.byType(Glass));
+final _ellipsis = find.byWidgetPredicate((w) => w is PhIconView && w.icon == PhIcon.ellipsis);
 
 /// Opens the session from Messages, then its menu's "close".
 Future<void> _askToClose(WidgetTester tester, PhoneStore store, String id) async {
@@ -168,6 +182,80 @@ void main() {
     ));
     expect(tester.widget<ChatPage>(find.byType(ChatPage)).sessionId, r'$100');
     expect(find.text('正在启动 Claude Code…'), findsOneWidget);
+  });
+
+  testWidgets('the session menu grows out of the "…" and shrinks back into it (§5.1)', (tester) async {
+    final store = fakeStore(Scenario.typical);
+    await _openChat(tester, store, r'$2');
+    final button = tester.getRect(_menuButton);
+    expect(_menuPane, findsNothing);
+    await tester.tap(_menuButton);
+    await settle(tester);
+    expect(find.text('新建会话…'), findsOneWidget);
+    expect(find.text('关闭会话…'), findsOneWidget);
+    // One pane from the "…"'s corner, which has no glass of its own meanwhile.
+    final pane = tester.getRect(_menuPane);
+    expect(pane.topRight, button.topRight);
+    expect(pane.left, 12 + 44 + 12, reason: 'it covers the switch, and leaves the back button');
+    expect(pane.height, MenuSize.height(2));
+    expect(find.descendant(of: _menuButton, matching: find.byType(Glass)), findsNothing);
+    expect(_ellipsis, findsNothing);
+
+    // Beside it: it shrinks into the "…", carrying its glyph, and the "…" is back.
+    await tester.tapAt(const Offset(200, 500));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 170));
+    expect(find.descendant(of: find.byType(GrowingMenu), matching: _ellipsis), findsOneWidget);
+    expect(tester.getRect(_menuPane).width, lessThan(pane.width / 2));
+    await settle(tester);
+    expect(_menuPane, findsNothing);
+    expect(find.descendant(of: _menuButton, matching: find.byType(Glass)), findsOneWidget);
+
+    // Back closes it too; the page stays.
+    await tester.tap(_menuButton);
+    await settle(tester);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.text('关闭会话…'), findsNothing);
+    expect(find.byType(ChatPage), findsOneWidget);
+  });
+
+  testWidgets('"New session…" starts one in the session\'s project, in place of this page (§5.1)', (tester) async {
+    final store = fakeStore(Scenario.typical);
+    await _openChat(tester, store, r'$2');
+    await tester.tap(_menuButton);
+    await settle(tester);
+    await tester.tap(find.text('新建会话…'));
+    await settle(tester);
+    expect(find.text('新建会话…'), findsNothing, reason: 'the menu shrank away');
+    expect(_inSheet('atlas-web'), findsOneWidget);
+    expect(_inSheet('~/atlas/web'), findsOneWidget);
+    await tester.tap(_inSheet('Codex'));
+    await settle(tester);
+    expect(_sessions(store).started.single, (AgentKind.codex, '/home/u/atlas/web', null));
+    expect(tester.widget<ChatPage>(find.byType(ChatPage)).sessionId, r'$100');
+    expect(find.text('正在启动 Codex…'), findsOneWidget);
+    // Back goes where the page it replaced would have: the list.
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.byType(ChatPage), findsNothing);
+  });
+
+  testWidgets('a session in no project, or an old helper: the menu only closes', (tester) async {
+    for (final old in [false, true]) {
+      final store = fakeStore(Scenario.typical);
+      if (old) {
+        _sessions(store).launchingState = Launching.oldHelper;
+      } else {
+        _sessions(store).removeProject('/home/u/atlas/web');
+      }
+      await _openChat(tester, store, r'$2');
+      await tester.tap(_menuButton);
+      await settle(tester);
+      expect(find.text('新建会话…'), findsNothing, reason: old ? 'old helper' : 'no project');
+      expect(find.text('关闭会话…'), findsOneWidget);
+      expect(tester.getRect(_menuPane).height, MenuSize.height(1));
+    }
   });
 
   testWidgets('closing counts down five seconds, then closes and goes back (§5)', (tester) async {
