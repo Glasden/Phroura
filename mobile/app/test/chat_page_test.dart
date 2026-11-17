@@ -377,7 +377,10 @@ void main() {
     expect(find.text('Poll'), findsNothing);
     expect(find.text('REPL'), findsNothing);
     final lane = find.ancestor(of: code, matching: find.byType(Row)).last;
-    expect(find.descendant(of: lane, matching: find.byType(Spinner)), findsOneWidget);
+    final spinner = find.descendant(of: lane, matching: find.byType(Spinner));
+    expect(spinner, findsOneWidget);
+    // Round, though the slot on the line is narrower than it with its ring.
+    expect(tester.getSize(spinner), const Size.square(12));
     // Tapped, the code.
     await tester.tap(code);
     await settle(tester);

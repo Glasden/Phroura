@@ -186,11 +186,15 @@ class _Lane extends StatelessWidget {
                       width: ChatSize.stepMark,
                       height: 20,
                       // A spinner that becomes a dot, or a mark, fades into it.
+                      // The larger marks with their ring are wider than the
+                      // slot: they keep their size, round on the line, and
+                      // reach into the gaps beside it.
                       child: AnimatedSwitcher(
                         duration: ChatSize.markFade,
                         child: Builder(
                           key: ValueKey(_markKind(entry.mark(context))),
-                          builder: (context) => Center(
+                          builder: (context) => OverflowBox(
+                            maxWidth: double.infinity,
                             child: DecoratedBox(
                               decoration: BoxDecoration(color: t.page, shape: BoxShape.circle),
                               child: Padding(padding: const EdgeInsets.all(2), child: entry.mark(context)),
