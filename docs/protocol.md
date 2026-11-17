@@ -291,7 +291,7 @@ agent 识别规则（实现可扩展，至少包含）：
 - **总开关**（ADR-0018）：设置里关掉子代理时，`agent.spawn`、`agent.presets` 一律返回 `policy_denied`，`data.cause` 为 `off`，message 含 `sub-agents are turned off in the terminal's settings`，先于别的任何判断。待处理的 `agent.spawn` 卡片立刻结束，原调用同样返回它；批准后的复核也查。已经开始启动的一批跑完。它不是方法级的 `disabled`，不改用户存的级别。`join`、`children`、`close`、`hook` 不连终端，不受影响。
 - **浏览器控制的开关**（ADR-0035）：默认关。关着时 `browser.attach`、`browser.handoff` 一律返回 `policy_denied`，`data.cause` 为 `off`，message 含 `browser control is turned off in the terminal's settings`，先于别的任何判断，WebView2 也不带调试端口启动。运行中关掉时，已有的端点立刻作废（§5.7），待处理的 `browser.*` 卡片结束、原调用同样返回它，agent 的标签都交给用户。调试端口只能在 WebView2 启动时决定，所以打开后要重启终端才生效：重启之前 `browser.attach` 返回 `not_ready`，message 含 `restart Phroura to turn browser control on`。它和子代理的总开关一样不改用户存的级别。
 - **`agent.spawn` 的可见性**（ADR-0018）：用户可以按调用方的 kind 规定它能看到哪些预设。kind 取已验证窗格在快照里的 `agent.kind`（§6.5），不用 origin 自报的；没配规则的调用方（没有 agent 的窗格、解析不到）看全部。被藏的预设 `agent.presets` 不列，`agent.spawn` 返回和不存在相同的 `not_found`。预设也可以整条停用，效果相同。批准后的复核按请求时的调用方再算。这是给合作的 agent 的引导，不是权限边界，不因调用方的 kind 放宽任何级别。
-- **`agent.spawn` 的级别**（ADR-0016）：方法级设成 `disabled` 时一律 `disabled`；否则每条取预设的 `level`，预设没设就取方法的级别。一批里有一条要确认，整批就要确认。这一条的级别是 `auto` 而 `agent.checkCwd`（§6.12）说 `cwd` 不在父会话的仓库或它的 worktree 内时，抬到 `confirm`。带 `prev` 的一条（委派的续接，ADR-0027）还有一条下限：用户 120 秒内在 `prev` 的会话里输入过（键盘输入进了它的终端，或从它的 Chat 发送过），抬到 `confirm`，因为人可能正在接手，续接会关掉那个会话、丢掉他打了一半的字。除此之外没有下限。卡片的按钮是**允许** / **拒绝**，没有"本会话总是允许"，免确认用预设的 `auto`。
+- **`agent.spawn` 的级别**（ADR-0016）：方法级设成 `disabled` 时一律 `disabled`；否则每条取预设的 `level`，预设没设就取方法的级别。一批里有一条要确认，整批就要确认。这一条的级别是 `auto` 而 `agent.checkCwd`（§6.12）说 `cwd` 不在父会话的仓库或它的 worktree 内、它的位置也不在本机设置允许过的列表里（ADR-0066）时，抬到 `confirm`。列表里的条目是仓库（和 `agent.checkCwd` 的 `repo`，即 common dir，精确相等）或目录（和规范化后的 `cwd` 精确相等，不含子目录，不看那里是不是仓库），按连接用的 ssh 别名分服务器。带 `prev` 的一条（委派的续接，ADR-0027）还有一条下限：用户 120 秒内在 `prev` 的会话里输入过（键盘输入进了它的终端，或从它的 Chat 发送过），抬到 `confirm`，因为人可能正在接手，续接会关掉那个会话、丢掉他打了一半的字。除此之外没有下限。卡片的按钮是**允许** / **拒绝**，没有"本会话总是允许"，免确认用预设的 `auto`。一批里有一条因为上面的目录下限要确认时，多一个**总是允许这个仓库**：允许这一批，并把这些条的位置（有 `repo` 时记仓库，否则记 `cwd` 本身）连同服务器的 ssh 别名写进本机设置，卡片逐一列出这些位置；卡片过期后才到的点击不写入。以后这台服务器上任何会话在那里起子 agent 都不再因为目录确认；只免目录这一条，其余下限照旧，也不进下面的授权记忆。不出卡片的那批在启动前按当时的列表再判断一次，列表的发布和这次判断共用一把锁。
 - **`agent.spawn` 的复核**：批准之后、启动之前再看一次，级别按此刻的设置算。方法或任何一条的预设这时是 `disabled`、或者预设已经没了，就返回 `policy_denied`，待处理的卡片也一样。卡片批准的沿用用户看到的内容，等待期间路由变了不影响，只要调用方还是同一个会话。免确认的没有人看过：此刻的级别不再是 `auto` 就返回 `policy_denied`，不补弹卡片；它的级别还靠检查时的路由和 `sameRepo`，从判定到启动之间路由版本变了，或者调用方窗格的目录变了，也返回 `policy_denied`（`data.cause` 为 `unresolved`），不启动。
 - **`agent.spawn` 的硬上限**：与级别无关，按整条终端连接计（origin 是自报的，按 origin 计可以绕过），范围是这条连接的通道 B 看到的 tmux server。超出返回 `limit_reached`，整批不启动。
   - `alive` ≤ 12：快照里带 `spawn` 的会话，包括进程已退出、窗格还留着等用户回看的。
@@ -1604,10 +1604,10 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 // agent.checkCwd params
 {"cwd": "/home/u/wt/auth/../auth", "parentCwd": "/home/u/proj"}  // parentCwd 是已验证会话的窗格目录，不用 origin 自报的
 // agent.checkCwd result
-{"cwd": "/home/u/wt/auth", "sameRepo": true, "worktree": "/home/u/wt/auth", "sessions": ["ph-proj-2"]}
+{"cwd": "/home/u/wt/auth", "sameRepo": true, "worktree": "/home/u/wt/auth", "repo": "/home/u/proj/.git", "sessions": ["ph-proj-2"]}
 ```
 
-- serve 对两个路径做 `Clean` 和 realpath，比较 git common dir。两边都在 git 仓库里、common dir 相同时 `sameRepo` 才是 `true`；不是仓库、没有 git、查询超时或失败都是 `false`（不变量 7）。`worktree` 是 `cwd` 所在工作树的根，没有就省略。`sessions` 是窗格目录在这个工作树（没有工作树时是 `cwd`）里的会话，卡片用它警告并发写。`cwd` 不存在返回 `not_found`。
+- serve 对两个路径做 `Clean` 和 realpath，比较 git common dir。两边都在 git 仓库里、common dir 相同时 `sameRepo` 才是 `true`；不是仓库、没有 git、查询超时或失败都是 `false`（不变量 7）。`worktree` 是 `cwd` 所在工作树的根，没有就省略。`repo` 是 `cwd` 所在仓库 common dir 的 realpath，和 `worktree` 一样在不是工作树、没有 git、查询超时或失败时省略；终端用它认用户允许过的仓库（§5.3，ADR-0066），与 `parentCwd` 无关。`sessions` 是窗格目录在这个工作树（没有工作树时是 `cwd`）里的会话，卡片用它警告并发写。`cwd` 不存在返回 `not_found`。
 - 终端在权限锁外调用（`situationOf` 不能阻塞），回来后复核路由版本（§5.3）。卡片和 `agent.launch` 都用它返回的 `cwd`。
 
 ```jsonc
@@ -2926,7 +2926,7 @@ Codex 的三个目标，`hooks.json` 已是最新但还没在 Codex 里批准。
 - 遇到 `busy`：CLI 对 `data.requestId` 调一次 `request.wait`（上限是 `--wait`）再重试一次；还是 `busy` 就报错，stderr 写明 `use --batch or retry; do not fall back to running the agent directly`。
 - 用户没在 `--wait` 内处理：和别的命令一样是待处理结果（§7.2），退出码 5。之后 `phroura wait rq_7` 打印和 `spawn` 相同的行，再 `join`。`spawn --join` 的 stdout 只留给回复，这一行改走 stderr。所以退出码 5 有两种前缀：`pending rq_7`（用户还没批准，下一步 `wait`）和 `running sp_1a2b`（已经在跑，下一步 `join`）。
 - `presets` 每行一个预设：`<kind> <name> <mode> <level> <description>`。之后给出现过的级别各加一行说明，没有预设时什么都不打印。agent 多半把 `delegate` 放在后台跑，结束回合前看不到"在等用户批准"那一行，要不要请用户批准只能从这里知道：
-  - `auto: starts at once, without a card: do not ask the user to approve it. A card still comes up for a cwd outside this session's repository, or a send to a session the user just typed in; the command then says it is waiting for the user.`
+  - `auto: starts at once, without a card: do not ask the user to approve it. A card still comes up for a cwd outside this session's repository that the user has not allowed, or a send to a session the user just typed in; the command then says it is waiting for the user.`
   - `confirm: the user approves a card in the terminal before it starts; the command waits for that.`
 
 `join` 只读 `~/.phroura/spawn/<id>/`（§6.12），不连 socket，终端离线、重连期间都能用。命令被杀不影响子 agent，再运行一次就行。
