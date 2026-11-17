@@ -129,6 +129,8 @@ func TestOpenCodeClientEvents(t *testing.T) {
 		fmt.Fprint(w, `data: {"type":"session.text.delta",
 data: "data":{"sessionID":"ses_test","assistantMessageID":"msg_reply","ordinal":2,"delta":"第二段"}}
 
+data: {"type":"session.instructions.updated","data":{"sessionID":"ses_test","delta":{"added":["AGENTS.md"]}}}
+
 data: {"type":"session.text.ended","durable":{"seq":12},"data":{"sessionID":"ses_test","assistantMessageID":"msg_reply","ordinal":2,"text":"完整第二段"}}
 
 `)

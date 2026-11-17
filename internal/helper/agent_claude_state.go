@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"phroura/internal/proto"
@@ -34,6 +35,51 @@ type agentStatePath struct {
 type agentStateCache struct {
 	mu    sync.Mutex
 	paths map[agentStateKey]agentStatePath
+	// panes holds what a pane's agent last told of itself (paneStateReader).
+	panes map[agentPaneKey]agentPaneState
+}
+
+type agentPaneKey struct {
+	pid  int
+	pane string
+}
+
+type agentPaneState struct {
+	state, sessionID string
+	at               time.Time
+}
+
+// rememberPane keeps what was read of the agent in a pane. Entries of panes not
+// read for a minute go, so agents that left take no room.
+func (c *agentStateCache) rememberPane(key agentPaneKey, state, sessionID string, now time.Time) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, v := range c.panes {
+		if now.Sub(v.at) > time.Minute {
+			delete(c.panes, k)
+		}
+	}
+	if c.panes == nil {
+		c.panes = map[agentPaneKey]agentPaneState{}
+	}
+	c.panes[key] = agentPaneState{state: state, sessionID: sessionID, at: now}
+}
+
+// recentPane is what was last read of the agent in a pane, if within grace.
+func (c *agentStateCache) recentPane(key agentPaneKey, now time.Time, grace time.Duration) (agentPaneState, bool) {
+	if c == nil {
+		return agentPaneState{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	last, ok := c.panes[key]
+	if !ok || now.Sub(last.at) > grace || now.Before(last.at) {
+		return agentPaneState{}, false
+	}
+	return last, true
 }
 
 func readAgentSelfState(env Env, cache *agentStateCache, agent *proto.PaneAgent, screen *agentScreen) {

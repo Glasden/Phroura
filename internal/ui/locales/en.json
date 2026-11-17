@@ -2459,7 +2459,7 @@
   "chatSendFailed": "Not sent: couldn't check the terminal",
   "@chatSendFailed": {"description": "Chat's status line after a send that could not be checked with the server. The text stays in the box."},
   "chatSendUnconfirmed": "Couldn't confirm delivery. Check the conversation before sending again.",
-  "@chatSendUnconfirmed": {"description": "Chat's status line if the Pi extension has not confirmed a structured send. The draft stays in the box."},
+  "@chatSendUnconfirmed": {"description": "Chat's status line after a send that went to the server but whose outcome is not known: the Pi extension did not confirm it, or OpenCode did not answer. It may have arrived, so the draft stays in the box and the user is asked to look before sending it again."},
   "chatSendHeld": "Not sent: the agent started a turn, so Enter was held back. Check the terminal's input line",
   "@chatSendHeld": {"description": "Chat's status line when the text was pasted into the terminal but Enter was held back, as a turn began in between: it could be at a prompt, which Enter would answer and which drops a paste. The text is in the agent's input line, or gone."},
   "chatSendImages": "Not sent: couldn't confirm that the agent attached the images, so Enter was held back. Check the terminal's input line",

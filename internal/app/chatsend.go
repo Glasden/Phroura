@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"path"
 	"time"
 
@@ -589,7 +590,7 @@ func (a *App) chatAPIAction(name string, cs *chatState, text string, interrupt b
 			cs.send.busy = false
 			defer a.AfterFrame()
 			if err != nil || !sent {
-				a.chatSendRefused(cs, chatAPIRefusal(reason))
+				a.chatSendRefused(cs, chatAPIRefusal(reason, err, interrupt))
 				return
 			}
 			if !interrupt && cs.pane.Draft == draft {
@@ -600,7 +601,21 @@ func (a *App) chatAPIAction(name string, cs *chatState, text string, interrupt b
 	})
 }
 
-func chatAPIRefusal(reason string) view.ChatSend {
+// chatAPIRefusal says why an API action did not go. A send whose outcome nobody knows,
+// the server's unknown or a call cut off on its way, may have been queued all the
+// same: the draft stays, and the box does not offer it again at once (§6.20).
+func chatAPIRefusal(reason string, err error, interrupt bool) view.ChatSend {
+	var pe *proto.Error
+	switch {
+	case errors.As(err, &pe):
+		// The server refused before it called the service.
+		return view.ChatSendFailed
+	case err != nil || reason == proto.ChatReasonUnknown:
+		if interrupt {
+			return view.ChatSendFailed
+		}
+		return view.ChatSendUnconfirmed
+	}
 	switch reason {
 	case proto.ChatReadyNoAgent, proto.ChatReadyBackground:
 		return view.ChatSendAway
@@ -608,7 +623,7 @@ func chatAPIRefusal(reason string) view.ChatSend {
 		return view.ChatSendMode
 	case proto.ChatReadyWaiting:
 		return view.ChatSendWaiting
-	case proto.ChatReadyRunning, proto.ChatReasonChanged, proto.ChatReasonConversation:
+	case proto.ChatReadyRunning, proto.ChatReasonChanged, proto.ChatReasonConversation, proto.ChatReasonBusy:
 		return view.ChatSendChanged
 	case proto.ChatReasonCommand:
 		return view.ChatSendCommand

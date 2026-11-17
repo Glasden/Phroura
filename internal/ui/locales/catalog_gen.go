@@ -18597,15 +18597,19 @@ func (msgs Messages) ChatSendFailed() string {
 // ChatSendUnconfirmed says "Couldn't confirm delivery. Check the conversation before sending again."
 // in the language the app shows.
 //
-// Chat's status line if the Pi extension has not confirmed a structured
-// send. The draft stays in the box.
+// Chat's status line after a send that went to the server but whose outcome
+// is not known: the Pi extension did not confirm it, or OpenCode did not
+// answer. It may have arrived, so the draft stays in the box and the user
+// is asked to look before sending it again.
 func ChatSendUnconfirmed() string { return In(i18n.Locale()).ChatSendUnconfirmed() }
 
 // ChatSendUnconfirmed says "Couldn't confirm delivery. Check the conversation before sending again."
 // in the language of msgs.
 //
-// Chat's status line if the Pi extension has not confirmed a structured
-// send. The draft stays in the box.
+// Chat's status line after a send that went to the server but whose outcome
+// is not known: the Pi extension did not confirm it, or OpenCode did not
+// answer. It may have arrived, so the draft stays in the box and the user
+// is asked to look before sending it again.
 func (msgs Messages) ChatSendUnconfirmed() string {
 	return Catalog.Format(msgs.locale, "chatSendUnconfirmed", nil)
 }

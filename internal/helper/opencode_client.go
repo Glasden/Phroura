@@ -393,7 +393,18 @@ func (c *openCodeClient) events(ctx context.Context, onEvent func(openCodeEvent)
 				continue
 			}
 			var event openCodeEvent
-			if json.Unmarshal(data.Bytes(), &event) != nil || event.Type == "" {
+			if err := json.Unmarshal(data.Bytes(), &event); err != nil {
+				var shape *json.UnmarshalTypeError
+				if !errors.As(err, &shape) {
+					return errors.New("invalid OpenCode event")
+				}
+				// OpenCode gives one field name different shapes in different
+				// events (2.3's session.instructions.updated has an object delta).
+				// An event this client can't read is skipped, not the whole feed.
+				data.Reset()
+				continue
+			}
+			if event.Type == "" {
 				return errors.New("invalid OpenCode event")
 			}
 			data.Reset()

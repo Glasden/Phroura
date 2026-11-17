@@ -533,12 +533,24 @@ func (p *ChatPane) Append(rows []proto.ChatRow) {
 }
 
 // ReplaceTail applies a streamed update while keeping earlier rows and selection keys.
+// What a reply or result shows as was worked out from its text, which the update
+// changes under the same key: that goes, and is worked out anew as it shows.
 func (p *ChatPane) ReplaceTail(start int64, rows []proto.ChatRow) {
 	last := len(p.rows)
 	for last > 0 && p.rows[last-1].Offset >= start {
 		last--
 	}
 	p.rows = p.rows[:last]
+	for key := range p.replies {
+		if key.Offset >= start {
+			delete(p.replies, key)
+		}
+	}
+	for key := range p.results {
+		if key.Offset >= start {
+			delete(p.results, key)
+		}
+	}
 	for _, row := range rows {
 		p.rows = append(p.rows, chatRowClean(row))
 	}

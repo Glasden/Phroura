@@ -3,13 +3,19 @@ package helper
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"phroura/internal/proto"
 )
 
 func TestOpenCodeConnection(t *testing.T) {
@@ -69,5 +75,94 @@ func TestOpenCodeConnection(t *testing.T) {
 	}
 	if _, ok := openCodeConnection(t.Context(), env, route); ok {
 		t.Fatal("group-readable registration was accepted")
+	}
+}
+
+// serveTestSocket answers every connection to a Unix socket at name, made for
+// this process's PID, with reply once a request has arrived. stop closes it.
+func serveTestSocket(t *testing.T, name, reply string) (stop func()) {
+	t.Helper()
+	if err := os.MkdirAll(path.Dir(name), 0700); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: name, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(name, 0600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.SetDeadline(time.Now().Add(time.Second))
+			if n, _ := conn.Read(make([]byte, 4096)); n > 0 {
+				_, _ = io.WriteString(conn, reply+"\n")
+			}
+			conn.Close()
+		}
+	}()
+	var once sync.Once
+	stop = func() {
+		once.Do(func() {
+			listener.Close()
+			<-done
+		})
+	}
+	t.Cleanup(stop)
+	return stop
+}
+
+func TestOpenCodePaneStateGrace(t *testing.T) {
+	home := t.TempDir()
+	pid := os.Getpid()
+	name := path.Join(home, ".phroura", "run", "opencode", strconv.Itoa(pid)+".sock")
+	now := time.Unix(1_800_000_000, 0)
+	env := Env{HomeDir: func() (string, error) { return home, nil }, Getuid: os.Getuid, ProcRoot: "/proc",
+		Now: func() time.Time { return now }}
+	cache := &agentStateCache{}
+	read := func() (string, string) {
+		return openCodeAgent{}.ReadPaneState(t.Context(), env, cache, pid, "%3", "")
+	}
+	route := func(session, state string) string {
+		return fmt.Sprintf(`{"version":1,"pid":%d,"pane":"%%3","tmux":"/tmp/tmux-1/default","sessionID":%q,"state":%q}`, pid, session, state)
+	}
+
+	stop := serveTestSocket(t, name, route("ses_one", proto.StateRunning))
+	if state, id := read(); state != proto.StateRunning || id != "ses_one" {
+		t.Fatalf("live route: %q %q", state, id)
+	}
+	stop()
+	now = now.Add(openCodeRouteGrace - time.Second)
+	if state, id := read(); state != proto.StateRunning || id != "ses_one" {
+		t.Fatalf("a missed read within grace: %q %q", state, id)
+	}
+	now = now.Add(2 * time.Second)
+	if state, id := read(); state != "" || id != "" {
+		t.Fatalf("a TUI silent past grace: %q %q", state, id)
+	}
+
+	stop = serveTestSocket(t, name, route("ses_one", proto.StateIdle))
+	if state, id := read(); state != proto.StateIdle || id != "ses_one" {
+		t.Fatalf("route back: %q %q", state, id)
+	}
+	stop()
+	stop = serveTestSocket(t, name, fmt.Sprintf(`{"version":1,"pid":%d,"pane":"%%3","tmux":"/tmp/tmux-1/default"}`, pid))
+	now = now.Add(time.Second)
+	if state, id := read(); state != "" || id != "" {
+		t.Fatalf("the home screen was not taken at once: %q %q", state, id)
+	}
+	stop()
+	now = now.Add(time.Second)
+	if state, id := read(); state != "" || id != "" {
+		t.Fatalf("a missed read brought back a conversation the TUI had left: %q %q", state, id)
+	}
+	if state, id := (openCodeAgent{}).ReadPaneState(t.Context(), env, nil, pid, "%3", ""); state != "" || id != "" {
+		t.Fatalf("no cache: %q %q", state, id)
 	}
 }

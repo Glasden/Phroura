@@ -67,6 +67,11 @@ const (
 	openCodeRouteVersion  = 1
 	openCodeRouteTimeout  = 120 * time.Millisecond
 	openCodeTargetTimeout = 2 * time.Second
+	// openCodeRouteGrace covers a TUI that misses a route read, busy drawing a
+	// reply or briefly descheduled: snapshots keep what it last said rather than
+	// tell the terminal it left its conversation. A TUI that answers with no
+	// session (its home screen) is taken at its word at once.
+	openCodeRouteGrace = 5 * time.Second
 )
 
 type openCodeRoute struct {
@@ -87,21 +92,32 @@ type openCodePane struct {
 	client  *openCodeClient
 }
 
-func (openCodeAgent) ReadPaneState(ctx context.Context, env Env, pid int, pane, socket string) (state, sessionID string) {
+func (openCodeAgent) ReadPaneState(ctx context.Context, env Env, cache *agentStateCache, pid int, pane, socket string) (state, sessionID string) {
+	key, now := agentPaneKey{pid, pane}, env.now()
 	route, ok := readOpenCodeRoute(ctx, env, pid, pane, socket, false)
 	if !ok {
-		return "", ""
+		last, recent := cache.recentPane(key, now, openCodeRouteGrace)
+		if !recent {
+			return "", ""
+		}
+		return last.state, last.sessionID
 	}
+	cache.rememberPane(key, route.State, route.SessionID, now)
 	return route.State, route.SessionID
 }
 
 // openCodePane resolves the foreground TUI's active session on its actual
 // server. The same directory and even the same server may host many sessions.
-func (s *serveState) openCodePane(ctx context.Context, tmuxSession, expectedID string) (openCodePane, string, error) {
+// Copy-mode stops a send or an interrupt, but not read, which types nothing
+// into the pane: a Chat opened after scrolling the terminal still reads.
+func (s *serveState) openCodePane(ctx context.Context, tmuxSession, expectedID string, read bool) (openCodePane, string, error) {
 	var target openCodePane
 	pane, err := s.captureChatActionPane(ctx, tmuxSession, false, true)
 	if err != nil {
 		return target, "", chatActionError(err)
+	}
+	if read {
+		pane.inMode = false
 	}
 	pid, reason, err := chatReadyForeground(s.cli.env.ProcRoot, pane, proto.AgentOpenCode)
 	if err != nil || reason != "" {
@@ -126,6 +142,9 @@ func (s *serveState) openCodePane(ctx context.Context, tmuxSession, expectedID s
 	latest, err := s.captureChatActionPane(ctx, tmuxSession, false, true)
 	if err != nil || latest.paneID != pane.paneID || latest.pid != pane.pid {
 		return target, proto.ChatReasonChanged, nil
+	}
+	if read {
+		latest.inMode = false
 	}
 	currentPID, reason, err := chatReadyForeground(s.cli.env.ProcRoot, latest, proto.AgentOpenCode)
 	if err != nil || reason != "" || currentPID != pid {

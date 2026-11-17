@@ -273,6 +273,38 @@ func TestOpenCodeChatReplacesStreamedReply(t *testing.T) {
 	uitest.Save(t, tt, "opencode-chat")
 }
 
+// TestReplaceTailWorksRepliesOutAnew: a streamed reply shows as Markdown or as text
+// by what it says now, not by what its first chunk said, and what shows of the rows
+// before the update stays.
+func TestReplaceTailWorksRepliesOutAnew(t *testing.T) {
+	var p ChatPane
+	p.Reset([]proto.ChatRow{
+		{Offset: 1, Kind: proto.ChatKindText, Text: "Earlier."},
+		{Offset: 2, Kind: proto.ChatKindText, Text: "Checking"},
+	})
+	reply := func(offset int64) *chatReplyView {
+		for i := range p.items {
+			if p.items[i].Offset == offset {
+				return p.reply(&p.items[i])
+			}
+		}
+		t.Fatalf("no reply at %d", offset)
+		return nil
+	}
+	earlier := reply(1)
+	if reply(2).plain {
+		t.Fatal("a plain first chunk shows as text")
+	}
+	p.results = map[ChatKey]*chatResultView{{Offset: 1}: {}, {Offset: 2}: {}}
+	p.ReplaceTail(2, []proto.ChatRow{{Offset: 2, Kind: proto.ChatKindText, Text: "Checked &#x202E;x"}})
+	if !reply(2).plain {
+		t.Fatal("a reference Markdown would make a control character still shows as Markdown")
+	}
+	if reply(1) != earlier || p.results[ChatKey{Offset: 1}] == nil || p.results[ChatKey{Offset: 2}] != nil {
+		t.Fatal("the update did not keep what came before it, or kept what it replaced")
+	}
+}
+
 func TestCodexChatSendsTextAndAttachments(t *testing.T) {
 	tx := locales.In("en")
 	tt, m, actions := chatRun(t, func(m *Model) {

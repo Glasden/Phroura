@@ -48,7 +48,7 @@ func (s *serveState) subscribeOpenCode(ctx context.Context, req *proto.Request, 
 	if len(s.chats) >= proto.MaxChatSubscriptions {
 		return nil, proto.Errorf(proto.CodeTooLarge, "too many chat subscriptions")
 	}
-	pane, reason, err := s.openCodePane(ctx, p.Session, p.AgentSessionID)
+	pane, reason, err := s.openCodePane(ctx, p.Session, p.AgentSessionID, true)
 	if err != nil || reason != "" {
 		return nil, proto.Errorf(proto.CodeNotReady, "OpenCode session is not currently attached")
 	}
@@ -92,7 +92,7 @@ func (s *serveState) openCodeAction(ctx context.Context, tmuxSession, id, text s
 		return false, proto.ChatReasonBusy, nil
 	}
 	defer lock.Close()
-	pane, reason, err := s.openCodePane(ctx, tmuxSession, id)
+	pane, reason, err := s.openCodePane(ctx, tmuxSession, id, false)
 	if err != nil || reason != "" {
 		return false, reason, err
 	}

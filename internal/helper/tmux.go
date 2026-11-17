@@ -216,7 +216,7 @@ func (t tmuxRunner) snapshotWithScreens(ctx context.Context, screens bool) (prot
 					continue
 				}
 				if reader, ok := lookupAdapter(pane.Agent.Kind).(paneStateReader); ok {
-					pane.Agent.State, pane.Agent.SessionID = reader.ReadPaneState(ctx, t.env, pane.Agent.PID, pane.ID, snapshot.Socket)
+					pane.Agent.State, pane.Agent.SessionID = reader.ReadPaneState(ctx, t.env, t.selfStates, pane.Agent.PID, pane.ID, snapshot.Socket)
 					continue
 				}
 				var screen *agentScreen

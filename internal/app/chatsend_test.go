@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"net"
 	"slices"
 	"strings"
@@ -472,5 +473,61 @@ func TestChatSendAfterARename(t *testing.T) {
 	h.a.AfterFrame()
 	if ct.input() != "" || pane.Draft != "hello" || pane.Send != view.ChatSendFailed {
 		t.Fatalf("input %q, draft %q, send %v", ct.input(), pane.Draft, pane.Send)
+	}
+}
+
+// TestOpenCodeChatUncertainSendKeepsDraft: OpenCode may have queued a send whose answer
+// never came, so the box keeps the text and asks the user to look before sending it
+// again (protocol §6.20); what the server refused before it called OpenCode says so.
+func TestOpenCodeChatUncertainSendKeepsDraft(t *testing.T) {
+	h := chatApp(t)
+	const sid = "ses_demo"
+	h.a.applySelf("one", proto.PaneAgent{Kind: proto.AgentOpenCode, PID: 4712, State: proto.StateIdle, SessionID: sid}, h.a.now())
+	h.a.do(view.Action{Kind: view.DoChatShow, Session: "one", On: true})
+	until(t, h.p.drain, func() bool { return len(h.f.subscribes()) == 1 })
+	h.f.rows(t, proto.ChatRowsParams{SubscriptionID: h.f.subscribes()[0].SubscriptionID, Reset: true, File: sid, State: proto.StateIdle})
+	cs := h.a.chats["one"]
+	until(t, h.p.drain, func() bool { return cs.pane.Phase == view.ChatLive })
+	const prompt = "Check the bridge."
+	for _, tc := range []struct {
+		name   string
+		result proto.ChatSendResult
+		err    error
+		want   view.ChatSend
+	}{
+		{"unknown", proto.ChatSendResult{Reason: proto.ChatReasonUnknown}, nil, view.ChatSendUnconfirmed},
+		{"refused", proto.ChatSendResult{}, proto.Errorf(proto.CodeNotReady, "not attached"), view.ChatSendFailed},
+		{"busy", proto.ChatSendResult{Reason: proto.ChatReasonBusy}, nil, view.ChatSendChanged},
+	} {
+		h.f.mu.Lock()
+		h.f.send = func(proto.ChatSendParams) (proto.ChatSendResult, error) { return tc.result, tc.err }
+		h.f.mu.Unlock()
+		cs.pane.Draft = prompt
+		h.a.chatSend("one", prompt)
+		until(t, h.p.drain, func() bool { return !cs.send.busy })
+		h.a.AfterFrame()
+		if cs.pane.Draft != prompt || cs.pane.Sent != 0 || cs.pane.Send != tc.want {
+			t.Fatalf("%s: draft %q, sent %d, send %v", tc.name, cs.pane.Draft, cs.pane.Sent, cs.pane.Send)
+		}
+	}
+}
+
+// TestChatAPIRefusalOfCallsCutOff: a call that never came back may have reached the
+// service; one the server answered with an error did not.
+func TestChatAPIRefusalOfCallsCutOff(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		err       error
+		interrupt bool
+		want      view.ChatSend
+	}{
+		{"send timed out", context.DeadlineExceeded, false, view.ChatSendUnconfirmed},
+		{"send cut off", proto.ErrClosed, false, view.ChatSendUnconfirmed},
+		{"send refused", proto.Errorf(proto.CodeNotReady, "not attached"), false, view.ChatSendFailed},
+		{"interrupt timed out", context.DeadlineExceeded, true, view.ChatSendFailed},
+	} {
+		if got := chatAPIRefusal("", tc.err, tc.interrupt); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

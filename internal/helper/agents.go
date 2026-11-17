@@ -15,7 +15,7 @@ type agentAdapter interface{ Kind() string }
 // conversation selection belongs to its frontend.
 type paneStateReader interface {
 	agentAdapter
-	ReadPaneState(ctx context.Context, env Env, pid int, pane, socket string) (state, sessionID string)
+	ReadPaneState(ctx context.Context, env Env, cache *agentStateCache, pid int, pane, socket string) (state, sessionID string)
 }
 
 // statuslineReporter provides an optional state-reporting status line command.

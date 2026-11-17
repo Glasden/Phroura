@@ -1104,6 +1104,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
   - `waiting`（可选，ADR-0050）：`state` 是 `waiting` 时 agent 自己记的在等什么：`permission`（权限框）、`question`（提问框）、`dialog`（TUI 自己的对话框，比如用户在终端里开的 `/model`）。Claude 取会话文件的 `waitingFor`：`permission prompt`、`input needed`、`dialog open` 依次对应这三个，别的值省略这个字段。`state` 不是 `waiting` 时不给。
   - Claude 的会话文件随版本变化。读不到、对不上或字段不认识时省略对应字段。Codex 的快照状态来自 ADR-0069 的 hook 落盘。
   - **pi**（ADR-0072）：按 agent 的 PID 从受管扩展读取状态和当前记录（附录 B）。校验 Unix socket 对端的用户和 PID，成功时取 `state`、`sessionId`、`transcriptPath`。扩展不可用时，快照退回 ADR-0069 的 hook 落盘。
+  - **OpenCode**（ADR-0071）：按窗格问 TUI 插件（附录 B 之外的私有 socket，同样校验对端），取 `state` 和当前打开的 `sessionId`，不给 `transcriptPath`。插件答了但没有打开会话（TUI 的首页）时两项都不给，立即生效。插件没答（超时、socket 不在、回复不合规）时，5 秒内沿用这个窗格上次读到的结果：TUI 忙着画回复或被短暂挂起时，终端不会因此以为 agent 离开了对话、拆掉 Chat 的订阅；超过 5 秒才不给。
   - **agy**（1.5.9 实测，S25，ADR-0061）：会话取 agy 进程 `/proc/<pid>/fd` 中指向 `<根>/antigravity-cli/presence/<id>.lock` 的链接；去掉内核加的 ` (deleted)` 后缀，根要过 `ValidSessionRoot`，记录路径由根和 id 按 §5.2 拼出并校验。不用 db 的 fd：`/clear` 后旧库还可能开着；presence 锁随 `/clear`、`/resume` 立即切换。第一条消息前没有锁，不带会话，只给状态（终端据此提供还没有记录的 Chat，§5.5）。状态只在认得出屏幕时给；输入框取夹着光标所在行的那两条整行宽（字符数等于窗格列数）的 `─` 之间的区域，首行以 `>` 加空格开头：
 
   | 屏幕 | state |
@@ -1797,7 +1798,7 @@ serve 依次做：
 
 ### 6.13 `chat.subscribe` / `chat.unsubscribe` / `chat.history`
 
-**OpenCode（ADR-0071）。** 订阅用 `agent: "opencode"`、tmux 会话名 `session` 和 TUI 当前的 `agentSessionId`，省略 `path`、`after`、`file`。serve 核对当前窗格与服务会话，按 OpenCode API 返回的顺序把消息映射为 Chat 行。`chat.rows` 的 `file` 是此次订阅内的记录标识，`start`、`end`、行的 `offset` 和 `chat.history` 的 `before` 在该订阅内表示逻辑位置。`start` 为零表示前面没有历史。新订阅从最新一页开始。
+**OpenCode（ADR-0071）。** 订阅用 `agent: "opencode"`、tmux 会话名 `session` 和 TUI 当前的 `agentSessionId`，省略 `path`、`after`、`file`。serve 核对当前窗格与服务会话，按 OpenCode API 返回的顺序把消息映射为 Chat 行。订阅只读，不往窗格里输入，窗格在 copy-mode 里也能订阅；发送和中断在 copy-mode 时仍报 `inMode`。`chat.rows` 的 `file` 是此次订阅内的记录标识，`start`、`end`、行的 `offset` 和 `chat.history` 的 `before` 在该订阅内表示逻辑位置。`start` 为零表示前面没有历史。新订阅从最新一页开始。
 
 ```json
 {"subscriptionId":"cs_1","agent":"opencode","session":"ph-demo-1","agentSessionId":"ses_7b1"}

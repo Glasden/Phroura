@@ -484,6 +484,8 @@ func TestChatActionServeDispatchAndValidation(t *testing.T) {
 		requireCode(t, peer.call(method, map[string]any{"session": 1}, nil), proto.CodeInvalidParams)
 	}
 	requireCode(t, peer.call(proto.MethodChatSend, defaultChatSend(), nil), proto.CodeUnsupported)
+	blank := proto.ChatSendParams{Session: "ph-app-1", Agent: proto.AgentOpenCode, AgentSessionID: "ses_demo", Text: " \n\t "}
+	requireCode(t, peer.call(proto.MethodChatSend, blank, nil), proto.CodeInvalidParams)
 	requireCode(t, peer.call(proto.MethodChatInterrupt, proto.ChatInterruptParams{Session: "ph-app-1", Agent: "claude"}, nil), proto.CodeUnsupported)
 	requireCode(t, peer.call(proto.MethodChatKeys, proto.ChatKeysParams{Session: "ph-app-1", Agent: "claude", Token: strings.Repeat("a", 64), Keys: []string{"Enter"}}, nil), proto.CodeUnsupported)
 }
