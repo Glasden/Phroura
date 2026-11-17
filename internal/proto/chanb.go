@@ -11,6 +11,9 @@ import (
 // Methods and notifications of channel B (§6.3). Channel B's first message
 // is MethodHello too.
 const (
+	MethodLaunchSet        = "launch.set"
+	MethodLaunchGet        = "launch.get"
+	MethodLaunchStart      = "launch.start"
 	MethodTurnsSubscribe   = "turns.subscribe"
 	MethodTurnsUnsubscribe = "turns.unsubscribe"
 	NotifyTurnsChanged     = "turns.changed"
@@ -58,6 +61,7 @@ var ChannelBMethods = []string{
 	MethodChatTurnChanges, MethodChatTurnFile, MethodUsageRead,
 	MethodTurnsSubscribe, MethodTurnsUnsubscribe,
 	MethodSubagentsSubscribe, MethodSubagentsUnsubscribe,
+	MethodLaunchSet, MethodLaunchGet, MethodLaunchStart,
 }
 
 // The serve command line (§6.1, §7.1): ServeCommand ServeStdio, and
@@ -368,11 +372,16 @@ func ValidSessionName(name string) bool {
 		return false
 	}
 	for _, r := range name {
-		if r == '.' || r == ':' || unicode.IsSpace(r) || unicode.IsControl(r) || isFormat(r) || r == utf8.RuneError {
+		if !sessionNameRune(r) {
 			return false
 		}
 	}
 	return true
+}
+
+// sessionNameRune reports whether r may stand in a session's name.
+func sessionNameRune(r rune) bool {
+	return r != '.' && r != ':' && !unicode.IsSpace(r) && !unicode.IsControl(r) && !isFormat(r) && r != utf8.RuneError
 }
 
 // ValidNewSessionName checks names tmux is about to store (tmux.newSession,

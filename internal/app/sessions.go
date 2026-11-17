@@ -3,7 +3,6 @@ package app
 import (
 	"cmp"
 	"maps"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -184,15 +183,6 @@ func agentIcon(kind string) icons.Name {
 // agentName is the name of an agent of kind, as the settings call it.
 func agentName(kind string) string {
 	return view.AgentInfoOf(kind).Name
-}
-
-// projectName is the name of the project at dir: its last element, "~"
-// for the home directory.
-func projectName(dir, home string) string {
-	if home != "" && dir == path.Clean(home) {
-		return "~"
-	}
-	return path.Base(dir)
 }
 
 // sessionRoutes resolve a channel A call's origin to its session

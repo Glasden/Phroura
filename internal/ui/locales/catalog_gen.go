@@ -6350,13 +6350,13 @@ func (msgs Messages) SettingsAgents() string {
 	return Catalog.Format(msgs.locale, "settingsAgents", nil)
 }
 
-// SettingsAgentsNote says "The buttons on the projects' rows and Resume in History run these commands on the server."
+// SettingsAgentsNote says "The buttons on the projects' rows and Resume in History run these commands on the server. These settings sync to ~/.p…"
 // in the language the app shows.
 //
 // Settings, Agents group: the line under the page's title.
 func SettingsAgentsNote() string { return In(i18n.Locale()).SettingsAgentsNote() }
 
-// SettingsAgentsNote says "The buttons on the projects' rows and Resume in History run these commands on the server."
+// SettingsAgentsNote says "The buttons on the projects' rows and Resume in History run these commands on the server. These settings sync to ~/.p…"
 // in the language of msgs.
 //
 // Settings, Agents group: the line under the page's title.

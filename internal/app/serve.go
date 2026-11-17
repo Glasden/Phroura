@@ -70,6 +70,10 @@ func (a *App) startServe(c *connection, helper string) {
 			c.finishServeAttempt()
 			a.o.Platform.Post(func() {
 				if live() {
+					c.launchReady = true
+					c.launchEpoch++
+					c.launchSent = nil
+					a.syncLaunchSettings()
 					a.serverHome, a.tmuxAvailable = h.Home, h.Tmux.Available
 					a.m.NoTmux = !h.Tmux.Available
 					a.setupHello(c, h.Home, h.Tmux.Available)
@@ -153,6 +157,7 @@ func (a *App) startServe(c *connection, helper string) {
 					return
 				}
 				if s.Kind != chanb.Ready {
+					c.launchReady = false
 					// A serve started again knows nothing of the old one's jobs.
 					a.gitJobsLost(c)
 					a.fsJobsLost(c)
@@ -387,9 +392,9 @@ func (a *App) makeSession(act view.Action, input string, userProject bool) {
 	}
 	if expanded := a.projectPath(dir); expanded != "" {
 		dir = expanded
-		project = projectName(dir, a.serverHome)
+		project = proto.SessionFolder(dir, a.serverHome)
 	}
-	name := view.SessionName(project, a.sessionTaken)
+	name := proto.SessionName(project, a.sessionTaken)
 	a.creating[name] = true
 	p := proto.TmuxNewSessionParams{Name: name, CWD: dir, Input: input, Options: map[string]string{"status": "off"}}
 	// Open at the size it will have, or the first attach resizes tmux's 80x24
@@ -641,6 +646,12 @@ func (a *App) renamed(old, name string) {
 func (a *App) renameView(old, name string) {
 	if old == name {
 		return
+	}
+	attachOnly := a.restoreOnly[old]
+	delete(a.restoreOnly, old)
+	delete(a.restoreOnly, name)
+	if attachOnly {
+		a.restoreOnly[name] = true
 	}
 	// The destination may be a deleted session's name reused between
 	// snapshots. Save the source pane before releasing the old destination.

@@ -3,8 +3,10 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+
 import 'package:phroura_core/phroura_core.dart';
 import 'package:test/test.dart';
+
 import 'harness.dart';
 
 // Additional real-serve validation that needs no SSH credentials. This cannot
@@ -47,6 +49,74 @@ class ProcessTransport extends ServeTransport {
 }
 
 void main() {
+  test(
+    'current serve: launch defaults, start and close by snapshot identity',
+    () async {
+      final h = IntegrationHarness();
+      await h.setup(loadSshIdentity: false);
+      addTearDown(h.cleanup);
+      // Run only an isolated shell: pi is intentionally absent from its PATH.
+      // No real agent command, login wrapper or user shell config is needed.
+      final emptyBin = await Directory('${h.temp.path}/empty-bin').create();
+      await h.tmux(['set-option', '-g', 'default-shell', '/bin/sh']);
+      await h.tmux(['set-option', '-g', 'default-command', 'exec /bin/sh']);
+      await h.tmux(['set-environment', '-g', 'HOME', '${h.temp.path}/home']);
+      await h.tmux(['set-environment', '-g', 'PATH', emptyBin.path]);
+      final link = Link(
+        target: h.target,
+        log: IntegrationLog(),
+        connector: ProcessConnector(h),
+        options: const LinkOptions(tmuxIntervalMs: 500),
+      );
+      addTearDown(link.dispose);
+      unawaited(link.start());
+      await waitFor(() => link.status.phase == LinkPhase.online);
+      final settings = await link.launchGet();
+      expect(settings.order, ['claude', 'codex', 'pi', 'agy']);
+      expect(settings.agents.map((a) => a.kind), settings.order);
+      expect(settings.agents.map((a) => a.source), everyElement('default'));
+      expect(settings.at, isNull);
+      final pi = settings.agents.singleWhere((a) => a.kind == 'pi');
+      expect(pi.command, 'pi');
+      expect(pi.resume, 'pi --session {id}');
+      expect(pi.roots, ['~/.pi/agent']);
+
+      final cwd = await Directory('${h.temp.path}/launch-fixture').create();
+      final started = await link.launchStart(LaunchStartParams(agent: 'pi', cwd: cwd.path, cols: 120, rows: 36));
+      expect(started.name, 'ph-launch-fixture-1');
+      await waitFor(() => link.snapshot!.sessions.any((s) => s.name == started.name));
+      final session = link.snapshot!.sessions.singleWhere((s) => s.name == started.name);
+      expect(session.path, cwd.path);
+      expect(session.id, isNotEmpty);
+      expect(session.created, isNotNull);
+
+      // Neither a wrong ID nor a stale creation time may close the session.
+      for (final wrong in [
+        TmuxKillSessionParams(name: session.name, id: r'$999999', created: session.created!),
+        TmuxKillSessionParams(
+          name: session.name,
+          id: session.id,
+          created: session.created!.subtract(const Duration(seconds: 1)),
+        ),
+      ]) {
+        await expectLater(
+          link.tmuxKillSession(wrong),
+          throwsA(isA<RpcError>().having((e) => e.reason, 'reason', 'not_found')),
+        );
+      }
+      // Successful identity lookup also ignores the supplied name (§6.5).
+      await link.tmuxKillSession(TmuxKillSessionParams(name: h.mainSession, id: session.id, created: session.created!));
+      await waitFor(() => !link.snapshot!.sessions.any((s) => s.id == session.id));
+      expect(link.snapshot!.sessions.single.name, h.mainSession);
+      await expectLater(
+        link.tmuxKillSession(TmuxKillSessionParams(name: session.name, id: session.id, created: session.created!)),
+        throwsA(isA<RpcError>().having((e) => e.reason, 'reason', 'not_found')),
+      );
+    },
+    skip: Platform.environment['PHROURA_IT_SERVE'] == '1'
+        ? false
+        : 'Set PHROURA_IT_SERVE=1 for an isolated real helper process test.',
+  );
   test(
     'current serve: hello, heartbeat, tmux changes, transcript and resume',
     () async {

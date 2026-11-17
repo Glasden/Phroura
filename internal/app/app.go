@@ -290,7 +290,9 @@ type App struct {
 	// thread.
 	tabsReady, tabsSaved bool
 	savedTabs            []string
-	savedChats           map[string]localstate.ChatRef
+	// restoreOnly marks remembered tabs that must never create a missing session.
+	restoreOnly map[string]bool
+	savedChats  map[string]localstate.ChatRef
 	// chats are the sessions' Chats by name, and chatIDs by subscription (ADR-0023);
 	// chatSerial numbers the subscriptions.
 	chats   map[string]*chatState

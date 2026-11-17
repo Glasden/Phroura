@@ -66,6 +66,7 @@ func (s StatuslineSpec) Wrapped(command string) (inner string, ok bool) {
 // AgentSpec is what both ends know about one agent kind (ADR-0009).
 type AgentSpec struct {
 	Kind             string
+	HookState        bool // persist hook state for tmux snapshots (§7.5)
 	Statusline       StatuslineSpec
 	StatuslineWindow bool // the optional status line reports the model window
 	Chat             bool // chat transcript reader (§6.13)
@@ -112,7 +113,10 @@ type AgentSpec struct {
 	// a model update, instead of fixed aliases and a command row (§6.16).
 	ChatModelCatalog bool
 	// ChatEfforts are its effort levels (§6.13); nil takes any protocol level.
-	ChatEfforts    []string
+	ChatEfforts []string
+	// Launch is its default launch setting (§6.26), Kind left empty. No
+	// Command: projects cannot start it.
+	Launch         LaunchConfig
 	Hooks          bool           // phroura hook reports session.status (§7.5)
 	Sessions       bool           // sessions.list reads it (§6.7)
 	DefaultRoots   []string       // roots when the request gives none
@@ -207,6 +211,7 @@ var Agents = []AgentSpec{
 		// A paste that starts with ! turns Claude's box into shell mode, and Enter
 		// runs it (S24, 2.1.323). Its slash commands are Chat's to send.
 		ChatTerminalPrefixes: "!",
+		Launch:               LaunchConfig{Command: "claude", Resume: "claude --resume {id}", Roots: []string{"~/.claude", "~/.claude-profiles/*"}},
 		Hooks:                true,
 		Sessions:             true,
 		Usage:                true,
@@ -229,6 +234,7 @@ var Agents = []AgentSpec{
 	{
 		ChatEfforts:            []string{ChatEffortNone, ChatEffortMinimal, ChatEffortLow, ChatEffortMedium, ChatEffortHigh, ChatEffortXHigh, ChatEffortMax, ChatEffortUltra, ChatEffortPersistent},
 		Kind:                   AgentCodex,
+		HookState:              true,
 		Chat:                   true,
 		ChatSend:               true,
 		ChatComposer:           true,
@@ -237,6 +243,7 @@ var Agents = []AgentSpec{
 		ChatModelCatalog:       true,
 		ChatTerminalPrefixes:   "/!",
 		ChatCompletionPrefixes: "@$",
+		Launch:                 LaunchConfig{Command: "codex --no-daemon", Resume: "codex --no-daemon resume {id}", Roots: []string{"~/.codex"}},
 		Hooks:                  true,
 		Sessions:               true,
 		Usage:                  true,
@@ -258,6 +265,8 @@ var Agents = []AgentSpec{
 	{Kind: AgentGemini, CoordinatorWait: WaitPoll, Interrupt: NoInterrupt},
 	{
 		Kind:           AgentPi,
+		HookState:      true,
+		Launch:         LaunchConfig{Command: "pi", Resume: "pi --session {id}", Roots: []string{"~/.pi/agent"}},
 		Hooks:          true,
 		Sessions:       true,
 		DefaultRoots:   []string{"~/.pi/agent"},
@@ -275,6 +284,7 @@ var Agents = []AgentSpec{
 		ChatSend: true, ChatComposer: true, ChatTerminalPrefixes: "/", ChatCompletionPrefixes: "@", ChatTrailingBackslashSpace: true,
 		ChatBeforeRecord: true,
 		ChatAttachments:  true, ChatImageWait: true, ChatAttachmentsNeedText: true,
+		Launch: LaunchConfig{Command: "agy", Resume: "agy --conversation {id}", Roots: []string{"~/.gemini"}},
 		// agy also attaches these (ADR-0063): their rows count with the others.
 		ChatImageNames: []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".svg"},
 		DefaultRoots:   []string{"~/.gemini"},

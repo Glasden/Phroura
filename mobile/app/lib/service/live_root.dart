@@ -70,9 +70,10 @@ class LiveStore extends ChangeNotifier {
 
   void _build() {
     _server = connection.value.address;
-    _chats = LiveChats(backend: backend);
+    late final LiveSessions sessions;
+    _chats = LiveChats(backend: backend, resumedCodexPath: (id) => sessions.resumedCodexPath(id));
     _prompts = LivePrompts(backend: backend, chats: _chats);
-    _sessions = LiveSessions(
+    sessions = _sessions = LiveSessions(
       backend: backend,
       storage: ServerStorage(storage, _server),
       l: l,

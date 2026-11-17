@@ -21,6 +21,7 @@ func (s *serveState) diagnostic(message string) {
 }
 func (s *serveState) cleanup(ctx context.Context) {
 	s.cleanupChatLocks(ctx, time.Now())
+	readHookStates(ctx, s.cli.env)
 	s.secretMu.Lock()
 	var sessions map[string]bool
 	// Authentication/permission errors are not evidence that sessions vanished.

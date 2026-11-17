@@ -40,6 +40,14 @@ await link.dispose(); // 最后关闭全部流；之后不能重启。
 
 `ChatReadyResult.ready`、`ChatSendResult.sent`、`ChatActionResult.sent` 保留原始标记，调用方用 `accepted` 判断成功：有 `reason`（包括未知值）就不算成功。`reason` 保留原字符串，能区分 `busy`、`changed`、`conversation` 等；JSON-RPC 错误继续抛 `RpcError(code, reason)`，不暴露服务器的错误正文。断线、离线和超时沿用现有请求的失败类型；动作不会随重连重发。发送的文字应留在 UI 草稿里直到确认成功，调用失败时按可能已经粘贴处理。Claude 的图片附件每个给默认请求超时再加 20 秒（大小写不敏感的图片扩展名），其余请求用 `LinkOptions.requestTimeout`。
 
+## 会话生命周期
+
+`await link.launchGet()` 返回 `LaunchGetResult(agents, order, at)`；每个 `LaunchAgent` 包含 `kind`、`command`、可空的恢复命令 `resume`、`roots` 和来源 `source`（`terminal` / `default`，未知值保留）。`at` 为可空的 `DateTime`。按 `order` 展示，把各项 `roots` 按 `kind` 组成 Map 传给 `sessionsList`，不在 Dart 中复制默认命令。命令、路径按不可信文本显示。
+
+`await link.launchStart(LaunchStartParams(agent: kind, cwd: projectPath, resume: conversationId, cols: 120, rows: 36))` 返回 `LaunchStartResult.name`。新建时省略 `resume`，恢复时给对话 ID；尺寸可选，手机按 ADR-0068 传 120×36。返回只表示会话已经建好，agent 是否起来由快照判断。
+
+`await link.tmuxKillSession(TmuxKillSessionParams(name: session.name, id: session.id, created: session.created!))` 返回 `Future<void>`，参数强制带快照身份。缺少 `created` 的快照不可用于关闭，空 `id` 在发请求前抛 `ArgumentError`；`not_found` 表示会话已消失或身份变化。所有新模型都有 `fromJson` / `toJson`，未知字段忽略。三个调用沿用 `requestTimeout`、离线或断线的 `LinkFailure` 和服务器的 `RpcError`（含旧 helper 的 `method_not_found`），超时抛 `TimeoutException`；不会在重连后自动重发，不把参数或结果写进日志。
+
 ## 不可信文本
 
 `TextSafe.line` / `block` / `truncate` / `middlePath` / `code` / `pasted` / `reading` 对应 Go 的七个同名函数。`code`、`pasted` 返回 `TextSafeCode(text, hidden)`，`TextSafeHidden.start/end` 和 Go 一样是 **UTF-8 字节偏移**，不是 Dart 的 UTF-16 索引。长度限制按 rune（Unicode scalar value）计，保留 Go 的近似字符簇；不按 UTF-16 或完整 grapheme 切分。孤立代理码位替换为 U+FFFD。仅用于显示，不能代替参数校验，不接收 secret、口令、私钥或通道 A token。
@@ -64,7 +72,7 @@ dart analyze
 dart test
 ```
 
-`test/fixtures/protocol_vectors.json` 冻结复制了 protocol §6.2、§6.5、§6.7、§6.13–§6.15、§6.17、§6.20–§6.22 的 JSONC 块；测试先确认文档仍逐字包含，再解析具体例子。单元测试覆盖半开、超长行、拆开的 UTF-8、重连游标、请求清理、状态转移及日志滚动。
+`test/fixtures/protocol_vectors.json` 冻结复制了 protocol §6.2、§6.5、§6.7、§6.13–§6.17、§6.20–§6.23、§6.26 的 JSONC 块；测试先确认文档仍逐字包含，再解析具体例子。单元测试覆盖半开、超长行、拆开的 UTF-8、重连游标、请求清理、状态转移及日志滚动。
 
 SSH 集成需当前用户的 localhost sshd、tmux、Go 和测试密钥。以下夹具只建临时 helper、HOME、Claude 记录目录和 `-S <临时目录>/tmux.socket` 私有 tmux server；不用默认 server、不覆盖已安装 helper。自建进程只通过保存的 Process 对象结束；tmux 只对自有 socket 执行 kill-server。记录目录只需匹配 `<临时配置>/projects/<项目>/<记录>.jsonl`，无需碰真实 agent 配置。
 

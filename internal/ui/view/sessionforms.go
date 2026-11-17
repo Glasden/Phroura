@@ -3,9 +3,7 @@ package view
 import (
 	"cmp"
 	"path"
-	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/egoist/mygo/ui"
 
@@ -636,39 +634,6 @@ func fromHome(dir, home string) string {
 func validDir(dir string) bool {
 	dir = strings.TrimSpace(dir)
 	return (dir == "~" || strings.HasPrefix(dir, "~/") || path.IsAbs(dir)) && proto.ValidInputLine(dir)
-}
-
-// SessionName returns ph-<project>-<n> (ADR-0002, protocol §6.5) for a
-// session in project, n the smallest from 1 that taken does not report.
-// The project's characters that may not stand in a session's name become
-// "_", and it is cut so that the name fits: tmux stores a backslash twice and,
-// before 3.5, a "$" as `\$`, and then nothing finds the name it was asked for.
-func SessionName(project string, taken func(name string) bool) string {
-	var b strings.Builder
-	for _, r := range project {
-		if r == '.' || r == ':' || r == '~' || r == '/' || r == '#' || r == '$' || r == '\\' || unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
-			r = '_'
-		}
-		b.WriteRune(r)
-	}
-	p := strings.Trim(b.String(), "_")
-	switch {
-	case p != "":
-	case project == "/":
-		p = "root"
-	default:
-		p = "home"
-	}
-	for n := 1; ; n++ {
-		suffix := "-" + strconv.Itoa(n)
-		room := proto.MaxSessionNameLen - len([]rune(proto.SessionPrefix)) - len(suffix)
-		if r := []rune(p); len(r) > room {
-			p = string(r[:room])
-		}
-		if name := proto.SessionPrefix + p + suffix; !taken(name) {
-			return name
-		}
-	}
 }
 
 // formField lays out a popover's field: its name above it.

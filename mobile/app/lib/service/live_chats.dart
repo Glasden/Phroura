@@ -36,7 +36,10 @@ Future<Sent> sentResult(Future<Sent> Function() action, {bool pastedOnError = fa
 }
 
 class LiveChats implements ChatSource {
-  LiveChats({required this.backend});
+  LiveChats({required this.backend, this.resumedCodexPath});
+
+  /// A historical rollout supplied by a phone-initiated resume; reading only.
+  final String? Function(String sessionId)? resumedCodexPath;
   final Backend backend;
   final _handles = <_LiveChat>{};
 
@@ -69,7 +72,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   bool closed = false, loaded = false;
   String? path, agent;
   (String, int)? _process;
-  bool _beforeRecord = false;
+  bool _beforeRecord = false, _resumedRecord = false;
   BackendChat? _feed;
   StreamSubscription<ChatUpdate>? _subscription;
   int _generation = 0, _start = 0, _revision = 0;
@@ -100,24 +103,32 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     final chatBeforeRecord = nextAgent != null && AgentKind.of(nextAgent).chatBeforeRecord;
     var nextPath = fixedPath ?? presence?.transcriptPath;
     if (nextPath != null && nextPath.isEmpty) nextPath = null;
-    // agy cannot return to a conversation without a record in the same
-    // process. A transient lock read failure must keep the current feed.
-    if (!readOnly && chatBeforeRecord && sameProcess && nextPath == null) nextPath = path;
+    final resumedPath = !readOnly && nextAgent == 'codex' && nextPath == null
+        ? owner.resumedCodexPath?.call(sessionId)
+        : null;
+    final resumedRecord = resumedPath != null;
+    nextPath ??= resumedPath;
+    // A transient record read failure in the same process keeps the feed.
+    // A phone resume's fallback must stop as soon as its owner revokes it.
+    if (!readOnly && chatBeforeRecord && sameProcess && nextPath == null && !_resumedRecord) nextPath = path;
     final beforeRecord =
         !readOnly &&
         chatBeforeRecord &&
         nextPath == null &&
         // Once entered, an unrecognized screen does not end the empty chat.
-        ((sameProcess && _beforeRecord) || (presence?.state != null && (presence?.sessionId?.isEmpty ?? true)));
+        ((sameProcess && _beforeRecord) ||
+            ((nextAgent == 'codex' || presence?.state != null) && (presence?.sessionId?.isEmpty ?? true)));
     if ((!chatBeforeRecord || sameProcess) &&
         nextAgent == agent &&
         nextPath == path &&
         beforeRecord == _beforeRecord &&
+        resumedRecord == _resumedRecord &&
         (loaded || _feed != null || error != null || beforeRecord)) {
       return;
     }
     _process = nextProcess;
     _beforeRecord = beforeRecord;
+    _resumedRecord = resumedRecord;
     agent = nextAgent;
     path = nextPath;
     final generation = ++_generation;
@@ -220,7 +231,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         ChatSendParams(
           session: session.name,
           agent: agent!,
-          transcriptPath: path,
+          transcriptPath: _resumedRecord ? null : path,
           text: text.isEmpty ? null : text,
           attachments: attachments,
         ),
@@ -264,7 +275,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
         ChatModelParams(
           session: session.name,
           agent: agent!,
-          transcriptPath: path,
+          transcriptPath: _resumedRecord ? null : path,
           model: change.model,
           effort: change.effort,
           ultracode: change.ultracode,

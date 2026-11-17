@@ -2,6 +2,7 @@ package view
 
 import (
 	"slices"
+	"strings"
 
 	"phroura/internal/proto"
 	"phroura/internal/ui/icons"
@@ -63,7 +64,7 @@ type SpawnTemplate struct {
 // SpawnPiece is one setting: a flag, or a key of the Settings JSON.
 type SpawnPiece struct{ Flag, Setting string }
 
-var agentInfos = []AgentInfo{
+var agentInfos = withLaunchDefaults([]AgentInfo{
 	// ~/.claude-profiles/*: an account switcher's slots (ADR-0006). A folder
 	// hooks would tell of only once an agent there reports its state, and
 	// each slot's projects would be missing from the left column till then.
@@ -81,8 +82,8 @@ var agentInfos = []AgentInfo{
 		FastModels:   []string{"opus"},
 		HookBreakers: []string{"--bare", "--safe-mode", "--setting-sources", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_SIMPLE", "disableAllHooks"},
 		Dangerous:    []string{"--dangerously-skip-permissions", "bypassPermissions"},
-	}, Statusline: &StatuslineMessages{Title: locales.Messages.SettingsStatuslineTitle, About: locales.Messages.SettingsStatuslineAbout}, Kind: proto.AgentClaude, Name: "Claude Code", Icon: icons.Claude, Command: "claude",
-		ResumeArgs: "--resume {id}", Roots: "~/.claude\n~/.claude-profiles/*", Listed: true, Quick: true},
+	}, Statusline: &StatuslineMessages{Title: locales.Messages.SettingsStatuslineTitle, About: locales.Messages.SettingsStatuslineAbout}, Kind: proto.AgentClaude, Name: "Claude Code", Icon: icons.Claude,
+		ResumeArgs: "--resume {id}", Listed: true, Quick: true},
 	// --no-daemon: Codex's shared daemon gives hooks and the agent's commands
 	// the first TUI's pane (spikes/04-codex-hooks), so Phroura starts it alone.
 	{Spawn: &SpawnTemplate{
@@ -97,10 +98,10 @@ var agentInfos = []AgentInfo{
 		UpgradeModels: []string{"gpt-5.5", "gpt-5.6-"},
 		HookBreakers:  []string{"--disable", "notify=", "--ignore-user-config", "--ignore-rules", "--ephemeral", "CODEX_HOME"},
 		Dangerous:     []string{"--yolo", "--dangerously-bypass-approvals-and-sandbox", "danger-full-access"}, RequiredBase: "--no-daemon",
-	}, Kind: proto.AgentCodex, Name: "Codex", Icon: icons.OpenAI, Command: "codex --no-daemon",
-		ResumeArgs: "resume {id}", Roots: "~/.codex", Listed: true, Quick: true},
+	}, Kind: proto.AgentCodex, Name: "Codex", Icon: icons.OpenAI,
+		ResumeArgs: "resume {id}", Listed: true, Quick: true},
 	{Kind: proto.AgentGemini, Name: "Gemini CLI", Icon: icons.Bot},
-	{Kind: proto.AgentPi, Name: "pi", Icon: icons.PiAgent, Command: "pi", ResumeArgs: "--session {id}", Roots: "~/.pi/agent", Listed: true},
+	{Kind: proto.AgentPi, Name: "pi", Icon: icons.PiAgent, ResumeArgs: "--session {id}", Listed: true},
 	// Gemini CLI above is another product that shares ~/.gemini (ADR-0061).
 	// ADR-0065: -p reads no stdin, so the prompt is an argument; its model ids
 	// carry an effort (gemini-4-hydrogen-medium) that conflicts with --effort,
@@ -117,7 +118,17 @@ var agentInfos = []AgentInfo{
 		Permission: "--mode %s", Permissions: []string{"accept-edits", "auto", "plan"},
 		SystemKeepsFirst: true,
 		Dangerous:        []string{"--dangerously-skip-permissions"},
-	}, Statusline: &StatuslineMessages{Title: locales.Messages.SettingsAgyStatuslineTitle, About: locales.Messages.SettingsAgyStatuslineAbout}, Kind: proto.AgentAgy, Name: "Antigravity", Icon: icons.Antigravity, Command: "agy", ResumeArgs: "--conversation {id}", Roots: "~/.gemini", Listed: true},
+	}, Statusline: &StatuslineMessages{Title: locales.Messages.SettingsAgyStatuslineTitle, About: locales.Messages.SettingsAgyStatuslineAbout}, Kind: proto.AgentAgy, Name: "Antigravity", Icon: icons.Antigravity, ResumeArgs: "--conversation {id}", Listed: true},
+})
+
+func withLaunchDefaults(infos []AgentInfo) []AgentInfo {
+	for i := range infos {
+		if launch, ok := proto.DefaultLaunch(infos[i].Kind); ok {
+			infos[i].Command = launch.Command
+			infos[i].Roots = strings.Join(launch.Roots, "\n")
+		}
+	}
+	return infos
 }
 
 // AgentInfoOf returns a kind's defaults, or the generic Agent presentation.

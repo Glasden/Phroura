@@ -103,17 +103,23 @@ func historyParams(agents []view.Agent, hooks map[string][]string, now time.Time
 		if !proto.SessionAgent(ag.Kind) || slices.Contains(p.Agents, ag.Kind) {
 			continue
 		}
-		roots := []string{}
-		for _, line := range append(strings.Split(ag.Roots, "\n"), hooks[ag.Kind]...) {
-			line = strings.TrimSpace(line)
-			if line != "" && proto.ValidSessionRoot(line) && !slices.Contains(roots, line) && len(roots) < proto.MaxSessionRoots {
-				roots = append(roots, line)
-			}
-		}
+		roots := sessionRoots(ag.Roots, hooks[ag.Kind])
 		p.Agents = append(p.Agents, ag.Kind)
 		p.Roots[ag.Kind] = roots
 	}
 	return p, len(p.Agents) > 0
+}
+
+// sessionRoots normalizes settings roots with optional roots learned from hooks.
+func sessionRoots(setting string, extra []string) []string {
+	roots := []string{}
+	for _, line := range append(strings.Split(setting, "\n"), extra...) {
+		line = strings.TrimSpace(line)
+		if line != "" && proto.ValidSessionRoot(line) && !slices.Contains(roots, line) && len(roots) < proto.MaxSessionRoots {
+			roots = append(roots, line)
+		}
+	}
+	return roots
 }
 
 // attachHistory only attaches conversations to user-maintained projects. A

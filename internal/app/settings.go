@@ -429,6 +429,7 @@ func reconnectSettings(s view.Settings) conn.Settings {
 }
 
 func (a *App) syncSettings() {
+	a.syncLaunchSettings()
 	a.syncSpawnSettings()
 	a.syncBrowserState()
 	settings := reconnectSettings(a.m.Settings)

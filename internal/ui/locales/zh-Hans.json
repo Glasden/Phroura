@@ -402,7 +402,7 @@
   "settingsSetupDismissed": "这台主机的首次设置卡片已不再提示。",
   "settingsSetupRestore": "恢复提示",
   "settingsAgents": "agent",
-  "settingsAgentsNote": "项目行的一键新建和历史里的恢复，都在服务器上运行这里的命令。",
+  "settingsAgentsNote": "项目行的一键新建和历史里的恢复，都在服务器上运行这里的命令。这些设置会同步到服务器上的 ~/.phroura/launch.json，手机端按它新建和恢复会话。",
   "settingsAgentCommand": "启动命令",
   "settingsAgentCommandNote": "在会话的 shell 里像手动输入一样执行。包装器如果自己保活会话（tmux、dtach、screen），用 command 绕过它，比如 command codex。不要在这里写密钥：命令会留在 shell 历史里。",
   "settingsAgentResume": "恢复命令",

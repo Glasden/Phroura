@@ -2,11 +2,27 @@ package view
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"phroura/internal/proto"
 	"phroura/internal/ui/icons"
 )
+
+func TestLaunchDefaultsMatchProto(t *testing.T) {
+	for _, info := range agentInfos {
+		launch, ok := proto.DefaultLaunch(info.Kind)
+		if !ok {
+			continue
+		}
+		if info.Command != launch.Command || info.Roots != strings.Join(launch.Roots, "\n") || info.Command+" "+info.ResumeArgs != launch.Resume {
+			t.Errorf("%s launch defaults differ from proto", info.Kind)
+		}
+		if got := (Agent{Kind: info.Kind, Command: "custom"}).ResumeCommand(); got != "custom "+info.ResumeArgs {
+			t.Errorf("%s custom launch does not carry through to resume", info.Kind)
+		}
+	}
+}
 
 func TestAgentInfos(t *testing.T) {
 	seen := map[string]bool{}

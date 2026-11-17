@@ -228,7 +228,7 @@ func TestNewSessionForm(t *testing.T) {
 		if p != tc.project {
 			t.Errorf("%s: project %q, want %q", tc.dir, p, tc.project)
 		}
-		if n := SessionName(p, m.taken); n != tc.name {
+		if n := proto.SessionName(p, m.taken); n != tc.name {
 			t.Errorf("%s: name %q, want %q", tc.dir, n, tc.name)
 		}
 	}
@@ -309,7 +309,7 @@ func TestSessionName(t *testing.T) {
 		`a\b`:                   "ph-a_b-1",
 		strings.Repeat("a", 80): "ph-" + strings.Repeat("a", 59) + "-1",
 	} {
-		got := SessionName(project, has)
+		got := proto.SessionName(project, has)
 		if got != want {
 			t.Errorf("%q: %q, want %q", project, got, want)
 		}

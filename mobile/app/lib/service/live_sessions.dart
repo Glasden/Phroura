@@ -13,6 +13,18 @@ import 'live_prompts.dart';
 import 'reply_text.dart';
 import 'steps_text.dart';
 
+class _Starting {
+  _Starting(this.agent, this.at);
+  final AgentKind agent;
+  final DateTime at;
+}
+
+class _ResumedCodex {
+  _ResumedCodex(this.path);
+  final String path;
+  (String, int)? process;
+}
+
 class LiveSessions extends ChangeNotifier implements SessionsSource {
   LiveSessions({required this.backend, required this.storage, required this.l, required this.now, this.prompts}) {
     backend.snapshot.addListener(_changed);
@@ -45,6 +57,14 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
   final _lastWait = <String, DateTime>{};
   final _observed = <String>{};
   final _waitIdentity = <String, String>{};
+  Launching _launching = Launching.unknown;
+  LaunchGetResult? _launch;
+  Future<void>? _launchRead;
+  int _connection = 0;
+  final _starting = <String, _Starting>{};
+  final _resumedCodex = <String, _ResumedCodex>{};
+  final _startWaiters = <void Function()>{};
+  Timer? _stallTimer;
   Future<void> _writes = Future.value();
 
   // JSON v1: projects = [{name,path,pinned?}]; seen = {"[id,created]":
@@ -110,6 +130,7 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
     }
     _initialized = true;
     _online = backend.status.value.phase == LinkPhase.online;
+    if (_online) _launchRead = _readLaunch(++_connection);
     _changed();
     if (backend.snapshot.value == null) {
       notifyListeners();
@@ -143,6 +164,9 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
               .where((r) => projectOf(r.cwd, _projects)?.path == p.path)
               .map(
                 (r) => HistoryEntry(
+                  id: r.id,
+                  cwd: r.cwd,
+                  openIn: _openIn(r),
                   title: TextSafe.line(r.title, 0),
                   at: r.updatedAt ?? r.startedAt ?? DateTime.fromMillisecondsSinceEpoch(0),
                   agent: AgentKind.of(r.agent),
@@ -152,6 +176,17 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
       ),
     ),
   );
+
+  String? _openIn(SessionRecord record) => record.id.isEmpty
+      ? null
+      : backend.snapshot.value?.sessions
+            .where(
+              (s) => s.windows
+                  .expand((w) => w.panes)
+                  .any((p) => p.agent?.sessionId == record.id && p.agent?.kind == record.agent),
+            )
+            .firstOrNull
+            ?.id;
 
   static String _path(String path) => path.length > 1 ? path.replaceFirst(RegExp(r'/+$'), '') : path;
   static String _folder(String path) => path.split('/').where((s) => s.isNotEmpty).lastOrNull ?? path;
@@ -167,11 +202,39 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
   void _status() {
     if (!_initialized || _disposed) return;
     final online = backend.status.value.phase == LinkPhase.online;
-    if (online && !_online) unawaited(_history(force: true));
+    if (online && !_online) {
+      _launchRead = _readLaunch(++_connection);
+      unawaited(_history(force: true));
+    } else if (!online && _online) {
+      _connection++;
+    }
     _online = online;
   }
 
+  Future<void> _readLaunch(int connection) async {
+    try {
+      final result = await backend.launchGet();
+      if (_disposed || connection != _connection || backend.status.value.phase != LinkPhase.online) return;
+      final changed = _launching != Launching.ready || jsonEncode(_launch?.toJson()) != jsonEncode(result.toJson());
+      _launch = result;
+      _launching = Launching.ready;
+      if (changed) notifyListeners();
+    } on RpcError catch (e) {
+      if (!_disposed && connection == _connection && e.code == -32601) _oldHelper();
+    } catch (_) {
+      // Keep the last successful settings through connection failures.
+    }
+  }
+
+  void _oldHelper() {
+    final changed = _launching != Launching.oldHelper || _launch != null;
+    _launching = Launching.oldHelper;
+    _launch = null;
+    if (changed) notifyListeners();
+  }
+
   Future<void> _history({bool force = false}) async {
+    await _launchRead;
     if (!_initialized || _disposed || backend.status.value.phase != LinkPhase.online) return;
     if (_fetching) {
       _fetchAgain = _fetchAgain || force;
@@ -182,7 +245,12 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
     _listedAt = now();
     try {
       final since = now().subtract(const Duration(days: 30));
-      final records = await backend.sessionsList(SessionsListParams(since: since));
+      final records = await backend.sessionsList(
+        SessionsListParams(
+          since: since,
+          roots: _launch == null ? null : {for (final a in _launch!.agents) a.kind: a.roots},
+        ),
+      );
       if (_disposed) return;
       _records = records.where((r) {
         final at = r.updatedAt ?? r.startedAt;
@@ -228,6 +296,16 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
     final seenBefore = jsonEncode(_seen.map((k, v) => MapEntry(k, v.toIso8601String())));
     final activityBefore = jsonEncode(_activity.map(_eventJson).toList());
     final identities = snapshot.sessions.map(_key).toSet();
+    _starting.removeWhere((k, _) => !identities.contains(k));
+    _resumedCodex.removeWhere((k, _) => !identities.contains(k));
+    for (final s in snapshot.sessions) {
+      final pending = _starting[_key(s)];
+      if (pending != null && s.windows.expand((w) => w.panes).any((p) => p.agent?.kind == pending.agent.name)) {
+        _starting.remove(_key(s));
+      }
+      resumedCodexPath(s.id);
+    }
+    _scheduleStall();
     _seen.removeWhere((k, _) => !identities.contains(k));
     _waits.removeWhere((k, _) => !identities.contains(k));
     _lastWait.removeWhere((k, _) => !identities.contains(k));
@@ -341,6 +419,10 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
             filesChanged: ended?.files,
             unread: ended?.endedAt != null && _seen[key] != null && ended!.endedAt!.isAfter(_seen[key]!),
             prompt: state == SessionState.waiting ? prompts?.current(s.id) : null,
+            attached: s.attached > 0,
+            spawned: s.spawn != null,
+            launching: _starting[key]?.agent,
+            stalled: _starting[key] != null && now().difference(_starting[key]!.at) >= const Duration(seconds: 20),
           );
         })(),
     ];
@@ -376,6 +458,10 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
           s.steps,
           s.filesChanged,
           s.unread,
+          s.attached,
+          s.spawned,
+          s.launching?.name,
+          s.stalled,
           s.prompt?.token,
           s.prompt?.question,
           s.prompt?.plan,
@@ -383,7 +469,7 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
           s.prompt?.options.map((o) => [o.label, o.description, o.keys, o.current, o.checked]).toList(),
         ],
       _projects.map((p) => [p.path, p.name, p.pinned]).toList(),
-      _records.map((r) => r.toJson()).toList(),
+      _records.map((r) => [r.toJson(), _openIn(r)]).toList(),
       activityAfter,
     ]);
     if (signature != _signature) {
@@ -495,10 +581,138 @@ class LiveSessions extends ChangeNotifier implements SessionsSource {
   }
 
   @override
+  Launching get launching => _launching;
+
+  @override
+  List<Launcher> get launchers {
+    final agents = {for (final a in _launch?.agents ?? <LaunchAgent>[]) a.kind: a};
+    return List.unmodifiable([
+      for (final kind in {...?_launch?.order, ...agents.keys})
+        if (agents[kind] != null && AgentKind.of(kind) != AgentKind.other)
+          Launcher(
+            agent: AgentKind.of(kind),
+            command: agents[kind]!.command,
+            resumable: agents[kind]!.resume?.isNotEmpty == true,
+            fromDesktop: agents[kind]!.source == 'terminal',
+          ),
+    ]);
+  }
+
+  void _scheduleStall() {
+    _stallTimer?.cancel();
+    final remaining =
+        _starting.values
+            .map((s) => const Duration(seconds: 20) - now().difference(s.at))
+            .where((d) => d > Duration.zero)
+            .toList()
+          ..sort();
+    if (remaining.isNotEmpty) _stallTimer = Timer(remaining.first, _changed);
+  }
+
+  /// The historical rollout of a Codex resumed by this phone, until the
+  /// snapshot supplies its record or its first recognized process changes.
+  /// This is a read fallback only: chat.send must still omit transcriptPath.
+  String? resumedCodexPath(String sessionId) {
+    final session = backendSession(backend, sessionId);
+    if (session == null) return null;
+    final key = _key(session), resumed = _resumedCodex[_key(session)];
+    if (resumed == null) return null;
+    final pane = sessionAgentPane(session), agent = pane?.agent;
+    final process = agent?.kind == 'codex' ? (pane!.id, agent!.pid) : null;
+    if (agent?.transcriptPath?.isNotEmpty == true || (resumed.process != null && process != resumed.process)) {
+      _resumedCodex.remove(key);
+      return null;
+    }
+    resumed.process ??= process;
+    return process == null ? null : resumed.path;
+  }
+
+  Future<TmuxSession?> _waitForSession(String name) async {
+    final done = Completer<TmuxSession?>();
+    void check() {
+      if (done.isCompleted) return;
+      final session = backend.snapshot.value?.sessions.where((s) => s.name == name).firstOrNull;
+      if (_disposed || backend.status.value.phase != LinkPhase.online) {
+        done.complete(null);
+      } else if (session != null) {
+        done.complete(session);
+      }
+    }
+
+    _startWaiters.add(check);
+    backend.snapshot.addListener(check);
+    backend.status.addListener(check);
+    final timer = Timer(const Duration(seconds: 10), () {
+      if (!done.isCompleted) done.complete(null);
+    });
+    check();
+    try {
+      return await done.future;
+    } finally {
+      timer.cancel();
+      _startWaiters.remove(check);
+      backend.snapshot.removeListener(check);
+      backend.status.removeListener(check);
+    }
+  }
+
+  @override
+  Future<Started> start(AgentKind agent, String cwd, {String? resume}) async {
+    if (_disposed || backend.status.value.phase != LinkPhase.online) return const Started.not(NotStarted.offline);
+    if (_launching == Launching.oldHelper) return const Started.not(NotStarted.oldHelper);
+    final at = now();
+    final resumePath = agent == AgentKind.codex && resume?.isNotEmpty == true
+        ? _records.where((r) => r.agent == agent.name && r.id == resume).firstOrNull?.transcriptPath
+        : null;
+    try {
+      final result = await backend.launchStart(
+        LaunchStartParams(agent: agent.name, cwd: cwd, resume: resume, cols: 120, rows: 36),
+      );
+      final session = await _waitForSession(result.name);
+      if (session == null) return const Started.not(NotStarted.failed);
+      final key = _key(session);
+      _starting[key] = _Starting(agent, at);
+      if (resumePath?.isNotEmpty == true) _resumedCodex[key] = _ResumedCodex(resumePath!);
+      _changed();
+      return Started(session.id);
+    } on RpcError catch (e) {
+      if (e.code == -32601) {
+        if (!_disposed) _oldHelper();
+        return const Started.not(NotStarted.oldHelper);
+      }
+      return Started.not(e.reason == 'not_found' ? NotStarted.noFolder : NotStarted.failed);
+    } catch (_) {
+      return const Started.not(NotStarted.failed);
+    }
+  }
+
+  @override
+  Future<Closed> close(String sessionId) async {
+    final session = backendSession(backend, sessionId);
+    if (session == null) return Closed.gone;
+    if (_disposed || backend.status.value.phase != LinkPhase.online) return Closed.offline;
+    if (session.created == null) return Closed.failed;
+    try {
+      await backend.tmuxKillSession(
+        TmuxKillSessionParams(name: session.name, id: session.id, created: session.created!),
+      );
+      return Closed.closed;
+    } on RpcError catch (e) {
+      return e.reason == 'not_found' ? Closed.gone : Closed.failed;
+    } catch (_) {
+      return Closed.failed;
+    }
+  }
+
+  @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
     _timer.cancel();
+    _stallTimer?.cancel();
+    for (final check in _startWaiters.toList()) {
+      check();
+    }
     backend.snapshot.removeListener(_changed);
     backend.turns.removeListener(_changed);
     backend.status.removeListener(_status);

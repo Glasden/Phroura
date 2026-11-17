@@ -22,6 +22,7 @@ import '../../ui/widgets.dart';
 import '../prompt/prompt_panel.dart';
 import 'agent_page.dart';
 import 'attach.dart';
+import 'close_session.dart';
 import 'composer.dart';
 import 'conversation.dart';
 import 'follow_list.dart';
@@ -855,13 +856,17 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final session = widget.session;
     final handle = widget.handle;
 
-    final gone = handle.error != null;
-    final noAgent = !widget.record && session != null && session.agent == null && _tr.isEmpty;
+    // Started from this phone, its agent not there yet (ADR-0068 §3); an
+    // agent the phone shows only the state of (pi, ADR-0069 §3).
+    final launching = !widget.record && session?.launching != null;
+    final stateOnly = !widget.record && !launching && (session?.agent?.stateOnly ?? false);
+    final gone = handle.error != null && !launching && !stateOnly;
+    final noAgent = !widget.record && session != null && session.agent == null && _tr.isEmpty && !launching;
     final panelOpen = _panelState == _Panel.open && session != null && !gone;
     _panelShown = panelOpen;
     final running = !widget.record && session?.state == SessionState.running;
     final waiting = session?.state == SessionState.waiting;
-    final composing = !widget.record && !gone && !noAgent && !panelOpen;
+    final composing = !widget.record && !gone && !noAgent && !launching && !stateOnly && !panelOpen;
     final menuOpen = _menu && composing;
     final live = widget.live && !handle.state.ended;
     _ticking(live);
@@ -911,7 +916,37 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
         : modelWords(l, shownName, agentModel.effort, ultracode: agentModel.ultracode);
 
     Widget content;
-    if (gone) {
+    if (launching) {
+      final who = _agentName(l, session!.launching);
+      final mark = AgentMark(session.launching, size: 28, color: t.color.textSecondary);
+      content = _StateNotice(
+        icon: session.stalled ? mark : _ringed(mark, t.color.textMuted),
+        title: session.stalled ? l.chatStalledTitle(who) : l.chatStarting(who),
+        body: session.stalled
+            ? l.chatStalledDesc
+            : session.launching!.stateOnly
+            ? l.chatStartingDescState(who)
+            : l.chatStartingDesc(who),
+        top: contentTop,
+        bottom: contentBottom,
+      );
+    } else if (stateOnly) {
+      final who = _agentName(l, session!.agent);
+      final mark = AgentMark(session.agent, size: 28, color: t.color.textSecondary);
+      content = _StateNotice(
+        icon: running ? _ringed(mark, t.color.text) : mark,
+        title: switch (session.state) {
+          SessionState.running => l.chatStateRunning(who),
+          SessionState.waiting => l.chatStateWaiting(who),
+          SessionState.idle => l.chatStateIdle(who),
+          SessionState.error => l.chatStateError(who),
+          _ => l.chatStateUnknown(who),
+        },
+        body: l.chatStateOnlyDesc(who),
+        top: contentTop,
+        bottom: contentBottom,
+      );
+    } else if (gone) {
       content = _StateNotice(
         icon: Transform.rotate(
           angle: math.pi,
@@ -1072,7 +1107,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                 ),
               ),
               Positioned(top: pad.top + Floating.top, left: Floating.gap, child: const GlassBackButton()),
-              if (!gone && !noAgent)
+              if (!gone && !noAgent && !launching && !stateOnly)
                 Positioned(
                   top: pad.top + Floating.top,
                   left: 0,
@@ -1109,7 +1144,10 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     button: true,
                     label: l.chatMenu,
                     child: Pressable(
-                      onTap: () {},
+                      onTap: () {
+                        final s = widget.session;
+                        if (s != null) showSessionMenu(context, s);
+                      },
                       builder: (context, lift) => Glass(
                         radius: Floating.control / 2,
                         lift: lift,
@@ -1127,6 +1165,19 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                   right: 0,
                   bottom: pad.bottom + ChatSize.inputBottom,
                   child: Center(child: _OutlineButton(l.chatGoneBack, onTap: () => Navigator.of(context).maybePop())),
+                ),
+              if (launching && session!.stalled)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: pad.bottom + ChatSize.inputBottom,
+                  child: Center(
+                    child: _OutlineButton(
+                      l.chatCloseSession,
+                      danger: true,
+                      onTap: () => closeSession(context, session.id),
+                    ),
+                  ),
                 ),
               ListenableBuilder(
                 listenable: follow,
@@ -1466,13 +1517,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     return _foldedSide;
   }
 
-  static String _agentName(L10n l, AgentKind? k) => switch (k) {
-    AgentKind.claude => l.agentClaude,
-    AgentKind.codex => l.agentCodex,
-    AgentKind.pi => 'Pi',
-    AgentKind.agy => 'Antigravity',
-    _ => 'agent',
-  };
+  static String _agentName(L10n l, AgentKind? k) => agentName(l, k);
 }
 
 /// A value worked out from others, told when they change.
@@ -1657,10 +1702,29 @@ class _StateNotice extends StatelessWidget {
   }
 }
 
+/// [mark] with the working ring round it, inside the notice's circle (§12).
+Widget _ringed(Widget mark, Color ring) => SizedBox.square(
+  dimension: 64,
+  child: Stack(
+    children: [
+      Positioned.fill(
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: WorkingRing(color: ring),
+        ),
+      ),
+      Center(child: mark),
+    ],
+  ),
+);
+
 class _OutlineButton extends StatelessWidget {
-  const _OutlineButton(this.label, {required this.onTap});
+  const _OutlineButton(this.label, {required this.onTap, this.danger = false});
   final String label;
   final VoidCallback onTap;
+
+  /// Its words in Danger: it ends something (§14.2).
+  final bool danger;
 
   @override
   Widget build(BuildContext context) {
@@ -1677,7 +1741,10 @@ class _OutlineButton extends StatelessWidget {
             border: Border.all(color: t.color.border),
             borderRadius: BorderRadius.circular(Floating.target / 2),
           ),
-          child: Center(widthFactor: 1, child: Text(label, style: t.body.copyWith(fontSize: 14.5))),
+          child: Center(
+            widthFactor: 1,
+            child: Text(label, style: t.body.copyWith(fontSize: 14.5, color: danger ? t.color.danger : null)),
+          ),
         ),
       ),
     );

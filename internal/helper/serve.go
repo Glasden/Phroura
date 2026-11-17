@@ -166,6 +166,28 @@ func (s *serveState) handle(ctx context.Context, req *proto.Request) (any, error
 			s.startPolling(ctx, req, p.Interval(), snapshot)
 		})
 		return snapshot, nil
+	case proto.MethodLaunchSet:
+		var p proto.LaunchSetParams
+		if err := decodeMethod(req, &p); err != nil {
+			return nil, err
+		}
+		return s.launchSet(p)
+	case proto.MethodLaunchGet:
+		var p proto.LaunchGetParams
+		if err := decodeMethod(req, &p); err != nil {
+			return nil, err
+		}
+		return s.launchGet(), nil
+	case proto.MethodLaunchStart:
+		var p proto.LaunchStartParams
+		if err := decodeMethod(req, &p); err != nil {
+			return nil, err
+		}
+		result, err := s.launchStart(ctx, p)
+		if err == nil {
+			s.nudgeTmux()
+		}
+		return result, err
 	case proto.MethodTmuxNewSession:
 		var p proto.TmuxNewSessionParams
 		if err := req.Decode(&p); err != nil {

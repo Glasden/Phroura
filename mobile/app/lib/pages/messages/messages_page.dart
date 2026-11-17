@@ -5,6 +5,7 @@ import 'package:phroura_core/phroura_core.dart' show TextSafe;
 import '../../l10n/app_localizations.dart';
 import '../../shell/insets.dart';
 import '../../shell/routes.dart';
+import '../../shell/shell.dart';
 import '../../state/connection.dart';
 import '../../state/sessions.dart';
 import '../../state/store.dart';
@@ -282,7 +283,7 @@ class _Placeholder extends StatelessWidget {
   }
 }
 
-/// No sessions on the server (§3.5): the phone does not open any.
+/// No sessions on the server (§3.5): start one from Projects (ADR-0068 §3).
 class _Empty extends StatelessWidget {
   const _Empty();
 
@@ -313,6 +314,13 @@ class _Empty extends StatelessWidget {
             l.messagesEmptyBody,
             style: t.body.copyWith(fontSize: 14, height: 1.55, color: t.color.textMuted),
             textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 18),
+          PillButton(
+            label: l.messagesEmptyAction,
+            height: 44,
+            side: 22,
+            onTap: () => context.getInheritedWidgetOfExactType<ShellScope>()?.select(2),
           ),
         ],
       ),

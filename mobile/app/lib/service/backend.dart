@@ -41,6 +41,10 @@ abstract class Backend {
   /// rows' titles.
   Future<List<SessionRecord>> sessionsList(SessionsListParams params);
 
+  Future<LaunchGetResult> launchGet();
+  Future<LaunchStartResult> launchStart(LaunchStartParams params);
+  Future<void> tmuxKillSession(TmuxKillSessionParams params);
+
   /// Opens a transcript (protocol §6.13). It resubscribes by itself after a
   /// reconnect, from where it was.
   BackendChat openChat({required String agent, required String path, int maxRows = 200});

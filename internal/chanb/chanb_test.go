@@ -788,3 +788,90 @@ func TestLingeringCap(t *testing.T) {
 		t.Fatalf("dials = %d after a reader ended", got)
 	}
 }
+
+func TestLaunchSet(t *testing.T) {
+	params := make(chan proto.LaunchSetParams, 2)
+	remoteErr := proto.Errorf(proto.CodeInternalError, "private server detail")
+	f := newFake(func(_ context.Context, req *proto.Request) (any, error) {
+		switch req.Method {
+		case proto.MethodHello:
+			return helloResult(false), nil
+		case proto.MethodLaunchSet:
+			var p proto.LaunchSetParams
+			if err := req.Decode(&p); err != nil {
+				return nil, err
+			}
+			params <- p
+			if len(p.Agents) == 0 {
+				return nil, remoteErr
+			}
+			return proto.LaunchSetResult{Changed: true}, nil
+		}
+		return nil, proto.Errorf(proto.CodeMethodNotFound, "unknown")
+	})
+	r := newRecorder()
+	o := r.options()
+	o.Dial = f.dial
+	ctx := testContext(t)
+	c := Start(ctx, nil, o)
+	defer func() { c.Close(); f.stopped(t) }()
+	r.state(t, Ready)
+	launch, _ := proto.DefaultLaunch(proto.AgentClaude)
+	launch.Command = "launch-command-sentinel"
+	p := proto.LaunchSetParams{Agents: []proto.LaunchConfig{launch}, Order: []string{launch.Kind}}
+	result, err := c.LaunchSet(ctx, p)
+	if err != nil || !result.Changed || !reflect.DeepEqual(receive(t, params), p) {
+		t.Fatal("launch.set changed params or result")
+	}
+	_, err = c.LaunchSet(ctx, proto.LaunchSetParams{Agents: []proto.LaunchConfig{}})
+	receive(t, params)
+	if !reflect.DeepEqual(err, remoteErr) {
+		t.Fatal("launch.set changed remote error")
+	}
+	c.Close()
+	_, err = c.LaunchSet(ctx, p)
+	assertCode(t, err, proto.CodeNotReady)
+	for len(r.events) > 0 {
+		if e := <-r.events; strings.Contains(e.log, "sentinel") || strings.Contains(e.log, "private server detail") {
+			t.Fatal("launch.set leaked command or error text")
+		}
+	}
+}
+
+func TestLaunchSetAfterHelloBeforeSubscriptionsReady(t *testing.T) {
+	subscribed, release := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	f := newFake(func(_ context.Context, req *proto.Request) (any, error) {
+		switch req.Method {
+		case proto.MethodHello:
+			return helloResult(true), nil
+		case proto.MethodTmuxSubscribe:
+			close(subscribed)
+			<-release
+			return snapshot("one"), nil
+		case proto.MethodLaunchSet:
+			return proto.LaunchSetResult{Changed: true}, nil
+		}
+		return nil, proto.Errorf(proto.CodeMethodNotFound, "unknown")
+	})
+	ctx := testContext(t)
+	c := Start(ctx, nil, Options{Dial: f.dial})
+	defer func() { unblock(); c.Close(); f.stopped(t) }()
+	receive(t, subscribed)
+	if _, ready := c.Hello(); ready {
+		t.Fatal("subscriptions unexpectedly ready")
+	}
+	done := make(chan error, 1)
+	go func() { _, err := c.LaunchSet(ctx, proto.LaunchSetParams{Agents: []proto.LaunchConfig{}}); done <- err }()
+	// serve handles requests serially: a permitted launch waits behind subscribe.
+	select {
+	case err := <-done:
+		t.Fatalf("launch before subscription returned early: %v", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+	unblock()
+	if err := receive(t, done); err != nil {
+		t.Fatalf("launch after hello: %v", err)
+	}
+}

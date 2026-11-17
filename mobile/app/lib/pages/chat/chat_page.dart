@@ -91,7 +91,9 @@ class _ChatPageState extends State<ChatPage> {
             a.project == b.project &&
             a.path == b.path &&
             a.agent == b.agent &&
-            a.state == b.state;
+            a.state == b.state &&
+            a.launching == b.launching &&
+            a.stalled == b.stalled;
 
   @override
   Widget build(BuildContext context) {

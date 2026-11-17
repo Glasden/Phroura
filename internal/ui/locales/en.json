@@ -819,7 +819,7 @@
   "@settingsSetupRestore": {"description": "Settings, Terminal: button after 'The first setup card is hidden for this host.'; the card shows again while items are left."},
   "settingsAgents": "Agents",
   "@settingsAgents": {"description": "Settings group, and its page's title: the coding agents Phroura starts sessions of (Claude Code, Codex)."},
-  "settingsAgentsNote": "The buttons on the projects' rows and Resume in History run these commands on the server.",
+  "settingsAgentsNote": "The buttons on the projects' rows and Resume in History run these commands on the server. These settings sync to ~/.phroura/launch.json on the server so mobile can create and resume sessions with them.",
   "@settingsAgentsNote": {"description": "Settings, Agents group: the line under the page's title."},
   "settingsAgentCommand": "Launch command",
   "@settingsAgentCommand": {"description": "Settings, Agents group: heading of the command a new session of the agent runs."},

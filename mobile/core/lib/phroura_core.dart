@@ -3,6 +3,7 @@ library;
 
 export 'src/events.dart';
 export 'src/keys.dart';
+export 'src/launch.dart';
 export 'src/link.dart';
 export 'src/models.dart';
 export 'src/records.dart';

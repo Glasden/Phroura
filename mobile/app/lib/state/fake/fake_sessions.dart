@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../models.dart';
@@ -98,7 +100,75 @@ class FakeSessions extends ChangeNotifier implements SessionsSource {
     for (final p in _projects)
       if (p.path != path) p,
   ]);
+
+  /// What [launching] says; tests change it.
+  Launching launchingState = Launching.ready;
+
+  @override
+  Launching get launching => launchingState;
+
+  @override
+  List<Launcher> launchers = typicalLaunchers;
+
+  /// What [start] answers; null: it starts.
+  NotStarted? refuseStart;
+
+  /// Each [start] asked: the agent, the folder, the conversation resumed.
+  final started = <(AgentKind, String, String?)>[];
+
+  /// A start that has not answered yet: the tests look at the sheet meanwhile.
+  Completer<void>? holdStart;
+  int _next = 100;
+
+  @override
+  Future<Started> start(AgentKind agent, String cwd, {String? resume}) async {
+    started.add((agent, cwd, resume));
+    await holdStart?.future;
+    if (refuseStart != null) return Started.not(refuseStart!);
+    final id = '\$${_next++}';
+    final folder = cwd.split('/').where((s) => s.isNotEmpty).lastOrNull ?? 'home';
+    final name = 'ph-$folder-${_sessions.where((s) => s.name.startsWith('ph-$folder-')).length + 1}';
+    sessions = [
+      ..._sessions,
+      SessionView(
+        id: id,
+        name: name,
+        title: name,
+        project: projectOf(cwd, _projects)?.name ?? folder,
+        path: cwd,
+        created: _launchedAt,
+        launching: agent,
+      ),
+    ];
+    return Started(id);
+  }
+
+  /// What [close] answers.
+  Closed closeResult = Closed.closed;
+  final closed = <String>[];
+
+  @override
+  Future<Closed> close(String sessionId) async {
+    closed.add(sessionId);
+    if (closeResult == Closed.closed) {
+      sessions = [
+        for (final s in _sessions)
+          if (s.id != sessionId) s,
+      ];
+    }
+    return closeResult;
+  }
 }
+
+final _launchedAt = DateTime(2026, 11, 14, 14, 20);
+
+/// What the desktop published (ADR-0068 §1), in its quick order.
+const typicalLaunchers = [
+  Launcher(agent: AgentKind.claude, command: 'claude', resumable: true),
+  Launcher(agent: AgentKind.codex, command: 'command codex --yolo', resumable: true),
+  Launcher(agent: AgentKind.pi, command: 'pi', resumable: true),
+  Launcher(agent: AgentKind.agy, command: 'agy', resumable: true),
+];
 
 /// Folders the fixtures offer when adding a project.
 List<ProjectCandidate> typicalCandidates(DateTime now) => [
@@ -387,12 +457,15 @@ List<ActivityEvent> typicalActivity(DateTime now) {
 
 /// The projects of canvas D6, as the desktop's left column orders them.
 List<ProjectView> typicalProjects(DateTime now) {
-  List<HistoryEntry> history(List<String> titles, AgentKind agent) => [
+  List<HistoryEntry> history(List<String> titles, AgentKind agent, {String cwd = '', String? openIn}) => [
     for (var i = 0; i < titles.length; i++)
       HistoryEntry(
         title: titles[i],
         at: now.subtract(Duration(days: i + 1, hours: i * 3)),
         agent: agent,
+        id: '0199a1b2-3c4d-7e5f-8a6b-${(cwd.length * 100 + i).toString().padLeft(12, '0')}',
+        cwd: cwd,
+        openIn: i == 0 ? openIn : null,
       ),
   ];
   return [
@@ -401,13 +474,12 @@ List<ProjectView> typicalProjects(DateTime now) {
       path: '/home/u/atlas/api',
       branch: 'main',
       pinned: 0,
-      history: history([
-        '给 /orders 的列表接口补上测试',
-        '把日志换成结构化的 slog',
-        '修掉并发下单时的重复扣款',
-        '升级到 Go 1.27',
-        '整理 handlers 目录',
-      ], AgentKind.claude),
+      history: history(
+        ['给 /orders 的列表接口补上测试', '把日志换成结构化的 slog', '修掉并发下单时的重复扣款', '升级到 Go 1.27', '整理 handlers 目录'],
+        AgentKind.claude,
+        cwd: '/home/u/atlas/api',
+        openIn: r'$1',
+      ),
     ),
     ProjectView(
       name: 'atlas-web',

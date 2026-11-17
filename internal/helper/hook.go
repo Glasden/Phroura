@@ -90,6 +90,16 @@ func (c *cli) reportHook(ctx context.Context, parser hookParser, args []string) 
 		if finisher, ok := parser.(hookFinisher); ok && !finisher.FinishHook(ctx, c.env, p) {
 			return
 		}
+		// Disk validates its own small field set: a malformed optional path must
+		// not discard the state, even when terminal delivery rejects the event.
+		ok, late := c.persistHookState(ctx, source, input, p)
+		if !ok {
+			return
+		}
+		if late {
+			// Runs last, after the report and the directory write.
+			defer c.writeHookLog(kind, "hook state failed", "timeout")
+		}
 		if err := p.Validate(); err != nil {
 			c.writeHookLog(kind, "invalid status", strconv.Itoa(err.Code))
 			return

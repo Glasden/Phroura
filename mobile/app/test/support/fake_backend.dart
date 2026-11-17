@@ -17,6 +17,11 @@ class FakeBackend implements Backend {
   final modelRequests = <ChatModelParams>[];
   final keysRequests = <ChatKeysParams>[];
   final listRequests = <SessionsListParams>[];
+  final launchRequests = <LaunchStartParams>[];
+  final killRequests = <TmuxKillSessionParams>[];
+  Future<LaunchGetResult> Function()? onLaunchGet;
+  Future<LaunchStartResult> Function(LaunchStartParams)? onLaunchStart;
+  Future<void> Function(TmuxKillSessionParams)? onKill;
   final feeds = <FakeBackendChat>[];
   Future<ChatPromptResult> Function(ChatPromptParams)? onPrompt;
   Future<ChatSendResult> Function(ChatSendParams)? onSend;
@@ -86,6 +91,26 @@ class FakeBackend implements Backend {
     calls.add('list');
     listRequests.add(params);
     return onList == null ? [] : await onList!(params);
+  }
+
+  @override
+  Future<LaunchGetResult> launchGet() async {
+    calls.add('launch.get');
+    return onLaunchGet == null ? const LaunchGetResult() : await onLaunchGet!();
+  }
+
+  @override
+  Future<LaunchStartResult> launchStart(LaunchStartParams params) async {
+    calls.add('launch.start');
+    launchRequests.add(params);
+    return onLaunchStart == null ? const LaunchStartResult(name: 'ph-new-1') : await onLaunchStart!(params);
+  }
+
+  @override
+  Future<void> tmuxKillSession(TmuxKillSessionParams params) async {
+    calls.add('kill');
+    killRequests.add(params);
+    await onKill?.call(params);
   }
 
   @override
@@ -163,6 +188,7 @@ TmuxSession testSession({
   bool agent = true,
   DateTime? created,
   JsonMap? spawn,
+  int attached = 0,
   List<TmuxWindow>? windows,
 }) => TmuxSession(
   id: id,
@@ -170,6 +196,7 @@ TmuxSession testSession({
   path: path,
   created: created ?? epoch.subtract(const Duration(days: 1)),
   spawn: spawn,
+  attached: attached,
   windows:
       windows ??
       [

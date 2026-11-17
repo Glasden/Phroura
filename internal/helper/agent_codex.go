@@ -88,6 +88,28 @@ const codexQuestionTool = "request_user_input"
 
 var codexNotifyEvents = []hookEvent{{Name: "agent-turn-complete", State: proto.StateIdle, TurnEnd: true}}
 
+// HookStateWaiting reads what a waiting turn waits for (§7.5): its hooks
+// tell a permission request and its question tool; notify tells neither.
+func (codexAgent) HookStateWaiting(source hookSource, input []byte) string {
+	if source != hookStdin {
+		return ""
+	}
+	var event struct {
+		HookEvent string `json:"hook_event_name"`
+		Tool      string `json:"tool_name"`
+	}
+	if json.Unmarshal(input, &event) != nil {
+		return ""
+	}
+	switch {
+	case event.HookEvent == "PermissionRequest":
+		return proto.AgentWaitingPermission
+	case event.HookEvent == "PreToolUse" && event.Tool == "request_user_input":
+		return proto.AgentWaitingQuestion
+	}
+	return ""
+}
+
 func (codexAgent) HookEvents(src hookSource) []hookEvent {
 	if src == hookLastArg {
 		return codexNotifyEvents

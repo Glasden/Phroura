@@ -37,7 +37,7 @@ func projectIndex(list []localstate.Project, dir string) int {
 func projectGroups(prev []view.Group, projects localstate.Projects, home string, dirOf func(widget.Session, view.Group) string) []view.Group {
 	out := make([]view.Group, 0, len(projects.List)+1)
 	for _, p := range projects.List {
-		g := view.Group{Dir: p.Dir, Project: projectName(p.Dir, home), Label: p.Label, Pinned: p.Pinned, Collapsed: p.Collapsed}
+		g := view.Group{Dir: p.Dir, Project: proto.SessionFolder(p.Dir, home), Label: p.Label, Pinned: p.Pinned, Collapsed: p.Collapsed}
 		for _, old := range prev {
 			if !old.Other && old.Dir == p.Dir {
 				g.History = old.History
@@ -55,7 +55,7 @@ func projectGroups(prev []view.Group, projects localstate.Projects, home string,
 			if index >= 0 {
 				g = &out[index]
 			} else if dir != "" {
-				other.Folders[row.Name] = projectName(dir, home)
+				other.Folders[row.Name] = proto.SessionFolder(dir, home)
 			}
 			g.Sessions = append(g.Sessions, row)
 			if cv, ok := old.Resumes[row.Name]; ok {
@@ -96,7 +96,7 @@ func fillOtherFolders(groups []view.Group, home string, dirOf func(string) strin
 		groups[i].Folders = map[string]string{}
 		for _, row := range groups[i].Sessions {
 			if dir := dirOf(row.Name); dir != "" {
-				groups[i].Folders[row.Name] = projectName(dir, home)
+				groups[i].Folders[row.Name] = proto.SessionFolder(dir, home)
 			}
 		}
 	}
@@ -230,7 +230,7 @@ func (a *App) editProject(act view.Action) {
 			}, act.Name))
 			runes := []rune(label)
 			label = string(runes[:min(64, len(runes))])
-			if label == projectName(dir, a.serverHome) {
+			if label == proto.SessionFolder(dir, a.serverHome) {
 				label = ""
 			}
 			a.projects.List[i].Label = label
@@ -364,7 +364,7 @@ func (a *App) projectCandidates() {
 	}
 	var out []view.ProjectCandidate
 	for dir, n := range counts {
-		out = append(out, view.ProjectCandidate{Dir: dir, Project: projectName(dir, a.serverHome), Sessions: n})
+		out = append(out, view.ProjectCandidate{Dir: dir, Project: proto.SessionFolder(dir, a.serverHome), Sessions: n})
 	}
 	slices.SortFunc(out, func(a, b view.ProjectCandidate) int {
 		return cmp.Or(cmp.Compare(a.Project, b.Project), cmp.Compare(a.Dir, b.Dir))
@@ -378,7 +378,7 @@ func (a *App) projectCandidates() {
 	}
 	slices.SortFunc(dirs, func(a, b string) int { return cmp.Or(recent[b].Compare(recent[a]), cmp.Compare(a, b)) })
 	for _, dir := range dirs[:min(20, len(dirs))] {
-		out = append(out, view.ProjectCandidate{Dir: dir, Project: projectName(dir, a.serverHome)})
+		out = append(out, view.ProjectCandidate{Dir: dir, Project: proto.SessionFolder(dir, a.serverHome)})
 	}
 	a.m.ProjectCandidates = out
 }
@@ -430,7 +430,7 @@ func (a *App) projectDirOf(name string) (string, string) {
 			if dir == "" {
 				return "", ""
 			}
-			return projectName(dir, a.serverHome), dir
+			return proto.SessionFolder(dir, a.serverHome), dir
 		}
 	}
 	dir := a.groupingDir(name)
@@ -442,5 +442,5 @@ func (a *App) projectDirOf(name string) (string, string) {
 	if dir == "" {
 		return "", ""
 	}
-	return projectName(dir, a.serverHome), dir
+	return proto.SessionFolder(dir, a.serverHome), dir
 }

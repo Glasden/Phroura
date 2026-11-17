@@ -68,10 +68,14 @@ type connection struct {
 	serveAttempt     chan struct{} // initialized on the UI thread; closed by serve callbacks
 	serveAttemptDone sync.Once
 
-	helperRedeployed bool       // UI thread; one automatic redeployment per SSH connection
-	serveClosing     bool       // UI thread
-	serveGeneration  uint64     // UI thread; invalidates callbacks from a replaced serve
-	chatQueue        *chatQueue // UI thread; Chat's calls, on the serve that is ready
+	helperRedeployed bool                   // UI thread; one automatic redeployment per SSH connection
+	serveClosing     bool                   // UI thread
+	serveGeneration  uint64                 // UI thread; invalidates callbacks from a replaced serve
+	launchReady      bool                   // UI thread; settings publish only after serve hello
+	launchEpoch      uint64                 // UI thread; each ready serve needs its own publication
+	launchBusy       bool                   // UI thread; serializes publications, keeping the latest last
+	launchSent       *proto.LaunchSetParams // UI thread; last attempted settings on this serve
+	chatQueue        *chatQueue             // UI thread; Chat's calls, on the serve that is ready
 	// browser is browser control on this connection (ADR-0035).
 	browser *connBrowser
 }
@@ -435,8 +439,8 @@ func (a *App) runRestore(c *connection) {
 }
 
 // restoreTabs gives every mounted session a terminal on c: those of the
-// connection c replaced attach again, and a session mounted while the
-// connection was down opens as a click would have. Tabs opened on c
+// connection c replaced attach again. Remembered tabs only attach, even when
+// they have no terminal yet; explicit user openings may create. Tabs opened on c
 // already stay, and so do ended ones, whose session is gone.
 func (a *App) restoreTabs(c *connection) {
 	if a.plainShell {
@@ -453,7 +457,7 @@ func (a *App) restoreTabs(c *connection) {
 		var job func()
 		switch tab := a.terminals[name]; {
 		case tab == nil:
-			job = a.prepareTerminal(c, name, a.nextTab("t", &a.nextTerminal), false)
+			job = a.prepareTerminal(c, name, a.nextTab("t", &a.nextTerminal), a.restoreOnly[name])
 		case tab.connection != c && !a.m.Ended[name]:
 			job = a.prepareTerminal(c, name, tab.id, true)
 		case tab.connection == c && tab.opened != nil:
@@ -609,9 +613,17 @@ func (a *App) addSession(name string) {
 }
 
 func (a *App) openSession(name string) {
+	a.openSessionMode(name, false)
+}
+
+// openSessionMode distinguishes a remembered tab from an explicit user opening.
+func (a *App) openSessionMode(name string, attachOnly bool) {
 	if !validSession(name) {
 		a.logf("invalid tmux session name")
 		return
+	}
+	if !attachOnly {
+		delete(a.restoreOnly, name)
 	}
 	a.addSession(name)
 	if tab := a.terminals[name]; tab != nil && !a.m.Ended[name] && !a.m.NoSlot[name] {
@@ -628,17 +640,18 @@ func (a *App) openSession(name string) {
 		// The connection is down: the next one opens it (restoreTabs).
 		return
 	}
-	a.startTerminal(c, name, a.nextTab("t", &a.nextTerminal), false)
+	a.startTerminal(c, name, a.nextTab("t", &a.nextTerminal), attachOnly)
 	a.AfterFrame()
 }
 
 // startTerminal replaces a terminal without changing the shown or mounted tabs.
-func (a *App) startTerminal(c *connection, name, id string, reconnect bool) {
-	a.worker(a.prepareTerminal(c, name, id, reconnect))
+func (a *App) startTerminal(c *connection, name, id string, attachOnly bool) {
+	a.worker(a.prepareTerminal(c, name, id, attachOnly))
 }
 
 // prepareTerminal captures UI state before returning the worker's opening job.
-func (a *App) prepareTerminal(c *connection, name, id string, reconnect bool) func() {
+func (a *App) prepareTerminal(c *connection, name, id string, attachOnly bool) func() {
+	delete(a.restoreOnly, name) // a terminal now records the tab's reconnect provenance
 	if old := a.terminals[name]; old != nil && old.close != nil {
 		go old.close()
 	}
@@ -662,7 +675,7 @@ func (a *App) prepareTerminal(c *connection, name, id string, reconnect bool) fu
 		var command string
 		if !plain { // no tmux (§9.13): the session is the login shell, and ends with the connection
 			command = a.attachCommand(*tab.session.Load())
-			if reconnect {
+			if attachOnly {
 				command = a.tmuxCommand() + " attach-session -t " + shellQuote("="+*tab.session.Load()) + " \\; set-option status off"
 			}
 		}

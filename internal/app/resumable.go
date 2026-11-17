@@ -56,7 +56,7 @@ func (a *App) noteVanished(next proto.TmuxSnapshot, changes map[string]string) {
 			continue
 		}
 		dir := path.Clean(cmp.Or(old.Path, "/"))
-		r := resumableSession{project: projectName(dir, a.serverHome), dir: dir, title: a.conversationTitle(st)}
+		r := resumableSession{project: proto.SessionFolder(dir, a.serverHome), dir: dir, title: a.conversationTitle(st)}
 		a.editSession(name, func(row *widget.Session) {
 			if row.Title != "" {
 				r.title = row.Title

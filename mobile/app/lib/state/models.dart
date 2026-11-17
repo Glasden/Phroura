@@ -12,8 +12,13 @@ enum AgentKind {
   /// An agent the helper knows and this app does not.
   other;
 
-  /// Whether the conversation starts only when the first message is sent.
-  bool get chatBeforeRecord => this == agy;
+  /// Whether the phone offers a conversation before the agent has a record:
+  /// agy starts one only when the first message is sent (ADR-0062); Codex
+  /// tells its record only from the first turn's hook (ADR-0069 §3).
+  bool get chatBeforeRecord => this == agy || this == codex;
+
+  /// Whether the phone shows only its state: no Chat reads pi (ADR-0069 §3).
+  bool get stateOnly => this == pi;
 
   /// Whether files can go with a message (protocol §6.20; ADR-0025, ADR-0063).
   bool get chatAttachments => this == claude || this == codex || this == agy;

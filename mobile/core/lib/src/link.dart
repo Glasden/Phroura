@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'events.dart';
+import 'launch.dart';
 import 'models.dart';
 import 'records.dart';
 import 'rpc.dart';
@@ -539,6 +540,18 @@ class Link {
 
   Future<List<SessionRecord>> sessionsList(SessionsListParams params) async =>
       jsonList((await _chatCall('sessions.list', params.toJson()))['sessions'], SessionRecord.fromJson);
+
+  Future<LaunchGetResult> launchGet() async => LaunchGetResult.fromJson(await _chatCall('launch.get', const {}));
+
+  /// Create once, without replay after reconnecting. Observe snapshots for agent startup.
+  Future<LaunchStartResult> launchStart(LaunchStartParams params) async =>
+      LaunchStartResult.fromJson(await _chatCall('launch.start', params.toJson()));
+
+  /// Close only the snapshot identity; a stale identity raises RpcError(not_found).
+  Future<void> tmuxKillSession(TmuxKillSessionParams params) async {
+    if (params.id.isEmpty) throw ArgumentError('session identity is required');
+    await _chatCall('tmux.killSession', params.toJson());
+  }
 
   /// Fetch all chunks on the same connection. Missing or changed images return null.
   Future<ChatImage?> chatImage(ChatImageParams params) async {

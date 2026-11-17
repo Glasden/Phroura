@@ -82,11 +82,12 @@ type Client struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 
-	mu    sync.Mutex
-	conn  *proto.Conn
-	hello proto.ServeHelloResult
-	ready bool
-	fs    *fsServe
+	mu         sync.Mutex
+	conn       *proto.Conn
+	hello      proto.ServeHelloResult
+	ready      bool
+	helloReady bool // launch settings may publish while subscriptions are starting
+	fs         *fsServe
 	// watches preserves registration order across serve restarts, under mu.
 	watches   []*fsWatch
 	nextWatch uint64
@@ -256,7 +257,7 @@ func (c *Client) serve() (err error, stable bool) {
 	defer func() {
 		conn.Close()
 		c.mu.Lock()
-		c.conn, c.ready = nil, false
+		c.conn, c.ready, c.helloReady = nil, false, false
 		c.fs = nil
 		select {
 		case <-readDone:
@@ -288,6 +289,8 @@ func (c *Client) serve() (err error, stable bool) {
 	}
 	c.mu.Lock()
 	c.hello = hello
+	c.conn = conn
+	c.helloReady = true
 	c.mu.Unlock()
 	c.callbacks.Lock()
 	if c.opts.OnHello != nil {
@@ -452,6 +455,21 @@ func (c *Client) NewSession(ctx context.Context, p proto.TmuxNewSessionParams) (
 	}
 	var result proto.TmuxNewSessionResult
 	err = call(ctx, conn, proto.MethodTmuxNewSession, p, &result)
+	return result, err
+}
+
+// LaunchSet publishes effective launch settings without logging commands.
+// Unlike other RPCs it is available just after hello, alongside subscriptions.
+func (c *Client) LaunchSet(ctx context.Context, p proto.LaunchSetParams) (proto.LaunchSetResult, error) {
+	c.mu.Lock()
+	conn := c.conn
+	available := c.helloReady && c.ctx.Err() == nil && !connClosed(conn)
+	c.mu.Unlock()
+	if !available {
+		return proto.LaunchSetResult{}, proto.Errorf(proto.CodeNotReady, "channel B is not ready")
+	}
+	var result proto.LaunchSetResult
+	err := call(ctx, conn, proto.MethodLaunchSet, p, &result)
 	return result, err
 }
 

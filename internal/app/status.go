@@ -78,7 +78,7 @@ const (
 	turnEndRepeat = 5 * time.Second
 )
 
-// autoName matches the names Phroura gives sessions (view.SessionName): a
+// autoName matches the names Phroura gives sessions (proto.SessionName): a
 // session named otherwise was named by the user, and its row shows the
 // name rather than the conversation's title (DESIGN §9.2).
 var autoName = regexp.MustCompile(`^ph-.+-[0-9]+$`)

@@ -13,6 +13,7 @@ import '../../ui/icons.dart';
 import '../../ui/widgets.dart';
 import '../messages/session_bits.dart';
 import 'history_page.dart';
+import 'new_session.dart';
 import 'project_edit.dart';
 
 /// The Projects page's measures (DESIGN-mobile §8, canvas D6).
@@ -105,6 +106,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                 l.projectsTitle,
                 subtitle: Text(summary, style: t.callout.copyWith(color: t.color.textMuted)),
               ),
+              if (listed && store.sessions.launching == Launching.oldHelper) const _OldHelperCard(),
               if (listed && projects.isEmpty) _StartCard(home: link.home),
               if (listed)
                 for (final g in groups)
@@ -115,6 +117,9 @@ class _ProjectsPageState extends State<ProjectsPage> {
                     open: g.project != null || otherOpen,
                     onToggle: g.project == null ? () => setState(() => _otherOpen = !otherOpen) : null,
                     onMore: g.project == null ? null : () => showProjectActions(context, g.project!),
+                    onNew: g.project == null || store.sessions.launching != Launching.ready
+                        ? null
+                        : () => showNewSession(context, g.project!),
                     onSession: _open,
                   ),
               if (listed && projects.isNotEmpty) const _AddButton(),
@@ -135,6 +140,7 @@ class _GroupCard extends StatelessWidget {
     this.home,
     this.onToggle,
     this.onMore,
+    this.onNew,
   });
   final _Group group;
   final bool live, open;
@@ -143,6 +149,9 @@ class _GroupCard extends StatelessWidget {
 
   /// A project's actions (§8).
   final VoidCallback? onMore;
+
+  /// A new session in the project (ADR-0068 §3).
+  final VoidCallback? onNew;
 
   /// Folds and unfolds "other sessions"; projects do not fold here.
   final VoidCallback? onToggle;
@@ -193,6 +202,19 @@ class _GroupCard extends StatelessWidget {
               if (!open) ...[_Mark(session: _mostUrgent(group.sessions), live: live), const SizedBox(width: 8)],
               PhIconView(open ? PhIcon.chevronUp : PhIcon.chevronDown, size: 15, color: muted),
             ],
+            if (onNew != null)
+              Semantics(
+                button: true,
+                label: l.projectsNewSession,
+                child: InkResponse(
+                  onTap: onNew,
+                  radius: Floating.target / 2,
+                  child: SizedBox.square(
+                    dimension: Floating.target,
+                    child: Center(child: PhIconView(PhIcon.plus, size: 19, color: muted)),
+                  ),
+                ),
+              ),
             if (onMore != null)
               Semantics(
                 button: true,
@@ -495,6 +517,36 @@ class _StartCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The server's helper predates launch.* (ADR-0068 §3): the phone cannot
+/// start or resume sessions until a desktop connects once.
+class _OldHelperCard extends StatelessWidget {
+  const _OldHelperCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final l = L10n.of(context);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(Space.card, 0, Space.card, Space.card),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(ProjectsSize.radius)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: PhIconView(PhIcon.info, size: 16, color: t.color.textMuted),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(l.projectsOldHelper, style: t.callout.copyWith(color: t.color.textSecondary, height: 1.5)),
+          ),
+        ],
       ),
     );
   }

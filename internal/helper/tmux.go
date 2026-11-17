@@ -205,6 +205,7 @@ func (t tmuxRunner) snapshotWithScreens(ctx context.Context, screens bool) (prot
 	}
 	snapshot := parsePanes(output, sep)
 	procs := scanProcesses(t.env.ProcRoot)
+	hookStates := readHookStates(ctx, t.env)
 	captured := map[string]*agentScreen{}
 	for si := range snapshot.Sessions {
 		for wi := range snapshot.Sessions[si].Windows {
@@ -223,6 +224,7 @@ func (t tmuxRunner) snapshotWithScreens(ctx context.Context, screens bool) (prot
 					}
 				}
 				readAgentSelfState(t.env, t.selfStates, pane.Agent, screen)
+				readAgentHookState(hookStates, pane.Agent)
 			}
 		}
 	}

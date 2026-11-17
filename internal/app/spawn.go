@@ -80,7 +80,7 @@ func validOr(s string, valid func(string) bool) string {
 }
 
 func (s connectionSpawner) SessionName(cwd string, taken func(string) bool) string {
-	return view.SessionName(path.Base(cwd), taken)
+	return proto.SessionName(path.Base(cwd), taken)
 }
 func (s connectionSpawner) CheckCwd(ctx context.Context, p proto.AgentCheckCwdParams) (proto.AgentCheckCwdResult, error) {
 	if s.c.ctx.Err() != nil {

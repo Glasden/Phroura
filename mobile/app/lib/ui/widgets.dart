@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/app_localizations.dart';
 import '../state/models.dart';
 import '../theme/tokens.dart';
 import 'icons.dart';
@@ -154,6 +155,15 @@ class _HalfRing extends CustomPainter {
   @override
   bool shouldRepaint(_HalfRing old) => old.color != color;
 }
+
+/// An agent's name as the screens write it.
+String agentName(L10n l, AgentKind? k) => switch (k) {
+  AgentKind.claude => l.agentClaude,
+  AgentKind.codex => l.agentCodex,
+  AgentKind.pi => 'Pi',
+  AgentKind.agy => 'Antigravity',
+  _ => 'agent',
+};
 
 /// An agent's monochrome mark, or a terminal for a session without one.
 class AgentMark extends StatelessWidget {

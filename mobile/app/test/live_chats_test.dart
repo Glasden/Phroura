@@ -416,9 +416,41 @@ void main() {
     }
   });
 
+  test('Codex before its first hook sends without a path then follows its record', () async {
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'codex', state: null, sessionId: null, transcript: null)],
+    );
+    final h = chats.open(r'$1');
+    expect(h.error, isNull);
+    expect(h.state.rows, isEmpty);
+    expect(backend.feeds, isEmpty);
+    expect((await h.send('First')).sent, true);
+    expect(backend.sendRequests.single.toJson(), isNot(contains('transcriptPath')));
+    final state = h.state;
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'codex', state: null, sessionId: '', transcript: '')],
+    );
+    expect(h.state, same(state));
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'codex')]);
+    expect(backend.feeds.single.path, '/records/main.jsonl');
+    backend.feeds.single.add(const ChatUpdate(reset: true, rows: [ChatRow(offset: 0, text: 'First')]));
+    expect(h.state.rows.single.text, 'First');
+    await h.send('Next');
+    expect(backend.sendRequests.last.transcriptPath, '/records/main.jsonl');
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'codex', pid: 11, state: null, sessionId: null, transcript: null)],
+    );
+    expect(h.error, isNull);
+    expect(h.state.rows, isEmpty);
+    expect(backend.feeds.single.closed, true);
+    await h.send('New process');
+    expect(backend.sendRequests.last.transcriptPath, isNull);
+  });
+
   test('missing paths still fail for other agents and agy with a conversation or unknown state', () {
     for (final session in [
-      for (final kind in ['claude', 'codex', 'pi']) testSession(kind: kind, sessionId: null, transcript: null),
+      for (final kind in ['claude', 'pi']) testSession(kind: kind, sessionId: null, transcript: null),
+      testSession(kind: 'codex', transcript: null),
       testSession(kind: 'agy', transcript: null),
       testSession(kind: 'agy', sessionId: null, transcript: null, state: null),
     ]) {

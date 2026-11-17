@@ -70,6 +70,7 @@ Windows 本机：Phroura 终端                          服务器
 ~/.phroura/                         0700
   bin/phroura                       0755  helper
   claude-plugin/                    0700  Claude Code 的 Phroura 插件（§7.6 的插件目标，ADR-0038），setup 建，serve 随 helper 更新
+  launch.json                       0600  桌面同步过来的启动设置（§6.26，ADR-0068），serve 写
   run/                              0700
     phroura.sock                    0600  通道 A 的 socket，由 sshd 创建
     token                           0600  通道 A 的认证 token，每次连接重新生成
@@ -78,6 +79,7 @@ Windows 本机：Phroura 终端                          服务器
     context/<sessionId>             0600  `phroura context` 上次报出的值（§7.5），7 天后清理
     usage/claude-<摘要>             0600  `phroura statusline` 写下的 Claude 额度用量（§7.5，ADR-0043），7 天后清理
     chat/<pane_pid>.lock            0600  serve 往窗格发送、发键时持有的锁，也记着上次按清空键的时刻（§6.20，ADR-0050）
+    hookstate/<pid>.json            0600  Codex、pi 的 hook 报的最后一条状态（§7.5，ADR-0069），进程没了就删
   uploads/<YYYYMMDD>/                     粘贴上传、file.pick 的默认落点，7 天后清理
   shots/                                  preview.screenshot 的默认落点，7 天后清理
   spawn/<id>/                       0700  子 agent 的结果目录（§6.12），结束 24 小时后清理
@@ -693,7 +695,7 @@ agent 识别规则（实现可扩展，至少包含）：
 - 终端更新该会话的状态标记；`waiting` 时，如果用户没看着该会话（§5.2），额外发系统通知（可配置）。带 `turnEnd` 的 `idle` 同样发（单独可配置，子会话不发）；上一条 `turnEnd` 之后一直是 `idle`、又在 5 秒内来的算同一回合，不再发。会话不在前台时，带 `turnEnd` 的 `idle`、或者从 `running` 变成的 `idle`，标出"有更新"（DESIGN §9.2）；终端不按 `agent.kind` 区别对待。终端为每个会话记下报过 `agent.transcriptPath` 的 agent 进程（hello 的 `origin.agent` 的 kind 和 pid）；这些进程之后发来的 `idle`，不带 `transcriptPath`、`agent.sessionId` 又和记下的不同的，整条忽略：hook 都带记录路径，这种状态只会来自 agent 的内部线程（Codex 生成标题的线程也触发 notify，附录 B）。只忽略 `idle`，`running`、`waiting`、`ended` 都照常处理；别的进程、没有 `origin.agent` 的状态也照常处理，所以 agent 没报 `ended` 就退出、同一会话里又起了别的 agent，或者会话的另一个窗格里有别的 agent 时，它们的状态不受影响。
 - 记录 `agent.sessionId` 与 tmux 会话的对应关系，供左栏会话行的标题和"恢复"使用；`ended` 时清除。用来恢复之前按 §6.7 的规则校验。
 - `agent.model`：可选，agent 这段对话开始时用的模型 ID，目前只有 Claude 的 `SessionStart`（`source` 为 `startup`）给（附录 B）。1–128 字节，合法 UTF-8，不含控制字符，否则 `invalid_params`；hook 读到不合格的值就省略这个字段。例：`{"state": "idle", "agent": {"kind": "claude", "sessionId": "8f3c2a", "transcriptPath": "/home/u/.claude/projects/-home-u-proj/8f3c2a.jsonl", "model": "claude-opus-5-5"}}`。终端只拿它给这条记录的 Chat 打底（§6.13 的"新记录开头的模型设置"），和其它字段一样是不可信文本。新增可选字段，不升协议版本。
-- **自述状态**（ADR-0034）：终端还经通道 B 拿到 agent 的自述状态（适配器读内部文件，或 serve 读屏得出）：快照里会话当前窗口当前窗格的 `agent`（§6.5），和 `chat.prompt` 结果里的 `agent`（§6.14，agy 不支持）。它和 hook（含 agy 的状态栏）报的状态合成一份，后到的为准：
+- **自述状态**（ADR-0034）：终端还经通道 B 拿到 agent 的自述状态（适配器读内部文件、serve 读屏得出，或者 Codex、pi 的 hook 落在服务器上的最后一条）：快照里会话当前窗口当前窗格的 `agent`（§6.5），和 `chat.prompt` 结果里的 `agent`（§6.14，agy 不支持）。它和 hook（含 agy 的状态栏）报的状态合成一份，后到的为准：
   - 一次观察的时刻，`chat.prompt` 取终端发出请求的时刻，快照取事件到达的时刻。会话已有一条比这个时刻新的 hook 状态时，这次观察不用：hook 到终端要 250–440 ms（S11），观察可能是它之前读的。
   - 自述没有 `state`、但有 `sessionId`、`transcriptPath` 时，只更新已有条目的会话、记录和进程，不改状态、来源和时间，不新建条目，也不算有人告知过状态。
   - 否则观察到的 `state` 成为会话的状态，种类、对话 ID、记录路径跟着更新。状态没变时保留原来的 `message`，变了就清掉。hook 报的 `error` 不被自述的 `idle` 改掉：出错之后 agent 本来就是空闲的。
@@ -703,6 +705,7 @@ agent 识别规则（实现可扩展，至少包含）：
   - 自述状态和 hook 一样可以授权 Chat 的发送和中断，并且不再要求这个配置目录的 hook 是装好的最新版：那个要求是为了保证提示框一来就知道，自述已经保证了。`phroura status` 报的状态仍然不行。
   - 判断同一条记录的不同路径写法时，先确认 kind 相同；两边都取得到记录身份段就比身份段（Claude、Codex、pi 是文件名，agy 是 `brain/<id>`），否则比整条路径，不能只比 agy 共用的文件基名。
   - 自述说的是当前窗格的 agent 进程；快照里这个 agent 没有了，状态按原来的规则在宽限后清掉。
+  - Codex、pi 快照里的状态来自它们 hook 的落盘（§6.5，ADR-0069），同样按这一节的规则合并。它不会比终端从 hook 收到的新，用处在终端重启、重连之后和手机上。
 - Chat 只用当前 SSH 连接收到的、hook（含与 hook 同等对待的 agy 状态栏）为当前 `transcriptPath` 报出的状态，或上面的自述状态，授权发送和中断。无路径的 `idle` 只有在种类、进程和 `sessionId` 都与上一条已绑定记录的 `idle` 一致时才保留授权。恢复或重连 Chat 时，Codex 的标题线程通知可能先于主会话的 hook 到达，不能凭它开启发送。无路径的 `waiting` 仍会阻止发送。
 
 agy 的 hook 事件映射如下（只订阅这两个；载荷和子 agent 的过滤见 §7.5）：
@@ -1018,6 +1021,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 | `usage.read` | 读各 agent 账号的额度用量，给状态条显示（§6.19，ADR-0043） | — |
 | `turns.subscribe` / `turns.unsubscribe` | 订阅各 agent 最近几个回合的摘要，给手机的会话列表和通知（§6.22，ADR-0053） | `turns.changed` |
 | `subagents.subscribe` / `subagents.unsubscribe` | 订阅一个对话的子代理、工作流和委派轮次的快照，不读记录行，给标签条的胶囊和右栏的子代理面板（§6.25，ADR-0067） | `subagents.changed` |
+| `launch.set` / `launch.get` / `launch.start` | 桌面同步启动设置；读出有效的启动设置；在目录里起一个 agent 或恢复它的一段对话，命令和会话名由 serve 定（§6.26，ADR-0068） | — |
 
 ### 6.4 `ports.subscribe`
 
@@ -1097,7 +1101,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
   - `sessionId` 是合法的对话 ID（`proto.ValidAgentSessionID`）才给。`transcriptPath` 是这段对话的记录文件，新对话在第一条消息之前文件还不存在，照样给路径。它和 hook 报的 `transcriptPath` 一样按不可信处理（§6.13）。
   - **Claude**（2.1.322 实测，S18）：读 `<配置目录>/sessions/<pid>.json`。配置目录取进程环境里的 `CLAUDE_CONFIG_DIR`（读 `/proc/<pid>/environ`），没有就是进程环境的 `HOME` 下的 `.claude`。文件必须是常规文件、不超过 64 KiB，里面的 `pid` 等于这个进程、`procStart` 等于 `/proc/<pid>/stat` 的 starttime（第 22 个字段）才算数：pid 会被复用，崩溃的进程留下的文件不能算到新进程头上。`status` 的 `idle`、`busy`、`waiting` 对应 `idle`、`running`、`waiting`，`shell` 也报 `idle`，别的值不给 `state`。`shell` 是一轮结束了、还有没结束的后台 Bash（2.1.323 实测）：输入框能直接接下一句，Esc 不停后台命令；Claude 自己的会话列表把它显示成工作中，按它报会让这一轮一直算没结束，后台跑着开发服务器时就是几小时。后台命令结束时 Claude 先写回 `idle`，再自己开一轮处理那条通知。`waiting` 包括权限框、提问框和 TUI 自己的对话框（`/model`、`/resume`、`/config` 这些不触发任何 hook 的）。`transcriptPath` 是 `<配置目录>/projects/<目录名>/<sessionId>.jsonl`，目录名是文件里的 `cwd` 把字母数字以外的字符都换成 `-`；这个文件不存在时，在 `projects/*/` 下找同名文件（恢复的对话可能记在别的目录名下），恰好一个就用它，找的结果按进程和对话 ID 记住，不每次都找；都没有就用算出来的路径。目录名超过 200 字节时 Claude 会截断加哈希，算不出来，只用找到的。
   - `waiting`（可选，ADR-0050）：`state` 是 `waiting` 时 agent 自己记的在等什么：`permission`（权限框）、`question`（提问框）、`dialog`（TUI 自己的对话框，比如用户在终端里开的 `/model`）。Claude 取会话文件的 `waitingFor`：`permission prompt`、`input needed`、`dialog open` 依次对应这三个，别的值省略这个字段。`state` 不是 `waiting` 时不给。
-  - 这个文件没有文档，随 Claude Code 的版本变。读不到、对不上、字段不认识时一律省略这几个字段，终端退回只用 hook，不会更糟。Codex、pi 目前都不给；agy 见下。
+  - 这个文件没有文档，随 Claude Code 的版本变。读不到、对不上、字段不认识时一律省略这几个字段，终端退回只用 hook，不会更糟。Codex、pi 没有自述，快照里的状态来自 hook 的落盘；agy 见下。
   - **agy**（1.5.9 实测，S25，ADR-0061）：会话取 agy 进程 `/proc/<pid>/fd` 中指向 `<根>/antigravity-cli/presence/<id>.lock` 的链接；去掉内核加的 ` (deleted)` 后缀，根要过 `ValidSessionRoot`，记录路径由根和 id 按 §5.2 拼出并校验。不用 db 的 fd：`/clear` 后旧库还可能开着；presence 锁随 `/clear`、`/resume` 立即切换。第一条消息前没有锁，不带会话，只给状态（终端据此提供还没有记录的 Chat，§5.5）。状态只在认得出屏幕时给；输入框取夹着光标所在行的那两条整行宽（字符数等于窗格列数）的 `─` 之间的区域，首行以 `>` 加空格开头：
 
   | 屏幕 | state |
@@ -1109,6 +1113,8 @@ hello 之后，serve 立即执行一次清理（§6.11）。
   | 其余（`/help`、`/model`、`/config` 之类的面板、信任框、认不出的对话框） | 不报 |
 
     这一层只看纯文本和光标，不用颜色。`waiting` 的种类按表给 `permission`、`question`；其余不报。后台任务在跑时，输入框下沿之下还有任务行（`  ● [时:分:秒] <命令> running`）和第三条整行宽的线，再下面才是底栏；取夹着光标所在行的两条线，不受第三条线影响，`idle`、`running` 和空输入框的判断不变。批准框、提问出现时这些任务行不画，表里“最后一条整行宽的线后面没有第二条”的条件照旧成立。转圈行和输入框上沿之间可以隔着 `└ Tip: …` 一行、每条排队消息一行（`▸ <文字>`）；转圈行正上方可以紧贴历史里以 `> ` 开头的用户消息行，中间没有空行，不要求转圈行上方是空行。轮询 tmux 快照时，对声明了按屏幕读状态的能力、不在 copy-mode、没有结束的窗格，按 pane id 各截一次；纯文本、列数、光标位置和可见性一次 tmux 调用取回，有超时，超时当作读不到。只有轮询快照截屏，端口和 spawn 复用的快照不截。`chat.ready`、`chat.send` 每次检查复用本来就截的屏幕，`chat.prompt` 不调用这个能力。
+  - **Codex、pi**（ADR-0069）：它们不记自己的状态，声明了 `HookState`：serve 读它们的 hook 落在 `run/hookstate/` 的最后一条状态（§7.5）。每次轮询快照时列出这个目录，最多看 64 个名字是 `<数字>.json` 的条目；文件必须是当前用户拥有的常规文件、权限 0600、不超过 4 KiB，目录 0700，都不跟随符号链接，否则当作没有。一份文件用在一个窗格上要同时满足：`kind` 等于窗格 agent 的 kind；`pid` 等于窗格 agent 的 pid 或是它的子孙（hook 往上找到的是离自己最近的 agent 进程，serve 往下找到的是离窗格最近的，Codex 可能是 node 包装加二进制两个进程）；`/proc/<pid>/stat` 的 starttime 等于 `procStart`。几份都满足时用 `at` 最新的。取它的 `state`、`waiting`、`sessionId`、`transcriptPath`，再按 §7.5 的规则校验一次。`pid` 已经不存在、或者 starttime 和 `procStart` 不同的文件，serve 删掉：删之前取同一把目录锁，锁被 hook 占着就留到下一次，不等。
+    它和别的自述不同：它就是 hook 报过的最后一条，hook 漏掉的转移（Codex 回合因 API 错误结束、Esc 关掉提示框）照样漏掉，不会比终端从 hook 收到的新。所以 `chat.ready`、`chat.send`、`chat.interrupt` 不读它，Codex 照旧靠 `ChatComposer` 放行。客户端照 §5.5 的自述规则合并它。
   - `state` 可以缺而 `sessionId`、`transcriptPath` 在。终端此时只更新已有条目的会话、记录和进程，不改状态、来源和时间、不新建条目；不影响“有没有人告知过状态”的判断（§5.5）。
 - 快照里的会话按名字排序，窗口、窗格按 tmux 的顺序。tmux server 没在运行（还没有任何会话）时快照为空，不算错误。
 - 名字、命令这些字段来自 tmux 和进程，终端按不可信文本显示（DESIGN §3.2 第 7 条）。
@@ -1141,7 +1147,7 @@ hello 之后，serve 立即执行一次清理（§6.11）。
 {"name": "web-login"}
 ```
 
-- `name`：1 到 64 个字符，不含 `.`、`:`（tmux 不允许）、`$`、`\`、空白和控制字符，否则返回 `invalid_params`。拒绝 `$`、`\` 是因为 tmux 存下的名字和要它建的不一样（所有版本把 `\` 存成两个，3.5 之前把 `$` 存成 `\$`），之后按名字就找不到。各个字符串参数（`name`、`input`、`env` 和 `options` 的值）不能含格式字符（Unicode Cf）、U+2028/U+2029 和 U+FFFD：解码时非法的 UTF-8 会变成 U+FFFD，拒绝它才拒绝得了非法字节。Phroura 自动起的名字是 `ph-<项目>-<n>`（ADR-0002），项目名里不合规则的字符换成 `_`。
+- `name`：1 到 64 个字符，不含 `.`、`:`（tmux 不允许）、`$`、`\`、空白和控制字符，否则返回 `invalid_params`。拒绝 `$`、`\` 是因为 tmux 存下的名字和要它建的不一样（所有版本把 `\` 存成两个，3.5 之前把 `$` 存成 `\$`），之后按名字就找不到。各个字符串参数（`name`、`input`、`env` 和 `options` 的值）不能含格式字符（Unicode Cf）、U+2028/U+2029 和 U+FFFD：解码时非法的 UTF-8 会变成 U+FFFD，拒绝它才拒绝得了非法字节。Phroura 自动起的名字是 `ph-<项目>-<n>`（ADR-0002），项目名里不合规则的字符换成 `_`，完整的规则见 §6.26 的 `launch.start`。
 - `cwd`：绝对路径，或以 `~/` 开头（serve 展开）；目录不存在时返回 `not_found`。
 - `env` 的键必须匹配 `^[A-Za-z_][A-Za-z0-9_]*$`；`options` 的键必须匹配 `^@?[a-z][a-z0-9-]{0,63}$`（tmux 选项名或 `@` 开头的用户选项），在会话建好后逐个 `set-option -t =<name>:` 设置（tmux 3.4 不认不带冒号的 `=<name>`）；`input` 发到 `=<name>:`，即这个会话当前窗口的当前窗格。
 - tmux 把以 `;` 结尾的参数当作命令的分隔：serve 传给 tmux 的每个参数，结尾的 `;` 都写成 `\;`，tmux 读回字面的 `;`。以 `;` 结尾的 `input`、选项值照原样到达，不会截断成另一条 tmux 命令。例外只有 `agent.launch`（§6.12）的单独一个 `;` 参数，它就是用来分隔命令的。
@@ -1590,6 +1596,7 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 - 删除对应 tmux 会话已不存在的 scope（`global` 除外）。只在 tmux 列出了会话、或明确报告没有 tmux 服务器时删；tmux 不可用、超时、权限错误时一律保留；
 - 删除 `uploads/`、`shots/` 中 mtime 超过 7 天的普通文件，以及 mtime 超过 7 天的空目录；不跟随符号链接；
 - 删除 `run/statusline/`（包括 `agy-<conversation_id>`，内容是连接的身份和上次成功报的状态）、`run/context/`、`run/usage/` 中 mtime 超过 7 天的普通文件，不跟随符号链接，不删目录本身；
+- 删除 `run/hookstate/` 中 pid 已经不存在、或 starttime 和 `procStart` 对不上的文件（每次快照也删，§6.5）；
 - 删除 `run/chat/` 中名字里的 pid 已经不存在、并且 mtime 超过 1 小时的锁文件；删之前先用 `LOCK_EX|LOCK_NB` 拿锁，拿不到就留着（§6.20）；
 - 只在 `hello` 后这一次：`claude-plugin/` 存在时把插件文件更新成内嵌的版本，规则同 §7.6 插件目标的写入，所以插件的模块总是和 helper 同一个版本。不存在时不建：插件是用户在 setup 里启用的；
 - 滚动 `logs/serve.log`：每行是 `<RFC 3339 时间> <helper 自己的定长消息>`，不含参数、路径和服务器上其它程序的输出；超过 5 MiB 时改名为 `serve.log.1`，覆盖旧的；
@@ -2324,7 +2331,7 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 **参数。**
 
 - `session`、`agent`：按 `chat.ready` 的规则，作用于 `=<session>:`，即这个会话当前窗口的当前窗格。`agent` 必须有 `proto.Agents` 的 `ChatSend`（`chat.interrupt` 是 `ChatInterrupt`），带附件还要 `ChatAttachments`，否则回 `unsupported`。
-- `text`：可选，合法 UTF-8，不超过 256 KiB。serve 先按 proto 的发送文字规则整理（桌面换到 `chat.send` 之前也用同一个函数）：`\r\n`、`\r` 换成 `\n`；去掉 `\n`、`\t` 以外的控制字符（C0、DEL、C1），尤其是 ESC，它能提前结束括号粘贴，后面的字就当按键执行了；去掉末尾的空白。整理后跳过开头的空白，第一个字符在 agent 的 `ChatTerminalPrefixes` 里时报 `command`，什么都不做（Codex 的 `/`、`!` 留给终端，S16；Claude 的 `!`：粘贴进空输入框就切到 shell 模式，回车即执行，S24）；最后一个词以 `ChatCompletionPrefixes` 里的字符开头时末尾加一个空格，关掉补全（S16）。声明了行尾反斜杠补空格标志的 agent，正文整理后以反斜杠结尾时补一个空格（agy 否则把回车当成换行，不提交）。agy 的保留前缀是 `/`，补全前缀是 `@`，不清草稿。agy 在第一条消息前没有会话和记录，客户端发第一条时不带 `transcriptPath`，serve 照常只发给空闲的空输入框（ADR-0062）。
+- `text`：可选，合法 UTF-8，不超过 256 KiB。serve 先按 proto 的发送文字规则整理（桌面换到 `chat.send` 之前也用同一个函数）：`\r\n`、`\r` 换成 `\n`；去掉 `\n`、`\t` 以外的控制字符（C0、DEL、C1），尤其是 ESC，它能提前结束括号粘贴，后面的字就当按键执行了；去掉末尾的空白。整理后跳过开头的空白，第一个字符在 agent 的 `ChatTerminalPrefixes` 里时报 `command`，什么都不做（Codex 的 `/`、`!` 留给终端，S16；Claude 的 `!`：粘贴进空输入框就切到 shell 模式，回车即执行，S24）；最后一个词以 `ChatCompletionPrefixes` 里的字符开头时末尾加一个空格，关掉补全（S16）。声明了行尾反斜杠补空格标志的 agent，正文整理后以反斜杠结尾时补一个空格（agy 否则把回车当成换行，不提交）。agy 的保留前缀是 `/`，补全前缀是 `@`，不清草稿。agy 在第一条消息前没有会话和记录，客户端发第一条时不带 `transcriptPath`，serve 照常只发给空闲的空输入框（ADR-0062）。Codex 在第一回合之前也没有记录（它的 hook 到第一回合才发，落盘也就要等到那时），手机发第一条时同样不带，serve 靠 `ChatComposer` 只发给空的输入框（ADR-0069）。
 - `attachments`：可选，0–20 个服务器上的绝对路径（ADR-0025 的上限），每个 1–4096 字节、合法 UTF-8、不含控制字符，必须是当前用户能读的常规文件（跟随符号链接）。通常是客户端经 SFTP 传到 `uploads/` 下的文件，serve 不限目录：用户自己在文字里也能写任何路径。
 - `text` 整理后为空、又没有附件时回 `invalid_params`。agent 有 `ChatAttachmentsNeedText`（agy：只有附件时按回车什么都不发，附件留在它的输入框上方）时，带附件而 `text` 整理后为空也回 `invalid_params`，什么都不粘贴（ADR-0063）。
 - `transcriptPath`：可选，客户端正在显示的记录。agent 自己记的 `transcriptPath`（§6.5）和它不同时报 `conversation`：`/clear`、`/resume` 之后，发出去的话会落在用户没在看的对话里。agent 不记、读不到时不比较。
@@ -2602,6 +2609,101 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 - 慢的磁盘不能拖住通道 B：读放在订阅自己的 worker 里，缓存同 `chat.rows`（按文件的身份、大小、修改时间，结束了的轮次不每秒重算）。
 - 内容是不可信文本，同 §6.13。serve 的日志只记 ID 和失败的原因，不记路径和代理的文字。新增的方法，不升协议版本。
 
+### 6.26 `launch.set` / `launch.get` / `launch.start`
+
+启动设置在服务器上的镜像，和按它新建会话（ADR-0068）。桌面的启动命令、恢复命令和会话记录目录存在本机（ADR-0006），手机拿不到；桌面每次连上 serve 把它们发布到服务器，手机读出来显示，并请 serve 按它新建、恢复。手机不发命令行，命令和会话名由 serve 定。桌面自己新建时仍按本机设置拼命令、调 `tmux.newSession`。没有对应的 CLI，agent 调不到。
+
+```jsonc
+// launch.set params：桌面每次 hello 之后发一次，用户改了这几项设置时再发
+{
+  "agents": [
+    {"kind": "claude", "command": "claude", "resume": "claude --resume {id}", "roots": ["~/.claude", "~/.claude-profiles/*"]},
+    {"kind": "codex", "command": "command codex --yolo", "resume": "command codex --yolo resume {id}", "roots": ["~/.codex"]},
+    {"kind": "pi", "command": "pi", "resume": "pi --session {id}", "roots": ["~/.pi/agent"]},
+    {"kind": "agy", "command": "agy", "resume": "agy --conversation {id}", "roots": ["~/.gemini"]}
+  ],
+  "order": ["claude", "codex"]
+}
+// launch.set result
+{"changed": true}
+
+// launch.get params
+{}
+// launch.get result
+{
+  "agents": [
+    {"kind": "claude", "command": "claude", "resume": "claude --resume {id}", "roots": ["~/.claude", "~/.claude-profiles/*"], "source": "terminal"},
+    {"kind": "codex", "command": "command codex --yolo", "resume": "command codex --yolo resume {id}", "roots": ["~/.codex"], "source": "terminal"},
+    {"kind": "pi", "command": "pi", "resume": "pi --session {id}", "roots": ["~/.pi/agent"], "source": "terminal"},
+    {"kind": "agy", "command": "agy", "resume": "agy --conversation {id}", "roots": ["~/.gemini"], "source": "terminal"}
+  ],
+  "order": ["claude", "codex", "pi", "agy"],
+  "at": "2026-11-17T09:00:00Z"
+}
+// 这台服务器还没被新版桌面连过
+{
+  "agents": [
+    {"kind": "claude", "command": "claude", "resume": "claude --resume {id}", "roots": ["~/.claude", "~/.claude-profiles/*"], "source": "default"},
+    {"kind": "codex", "command": "codex --no-daemon", "resume": "codex --no-daemon resume {id}", "roots": ["~/.codex"], "source": "default"},
+    {"kind": "pi", "command": "pi", "resume": "pi --session {id}", "roots": ["~/.pi/agent"], "source": "default"},
+    {"kind": "agy", "command": "agy", "resume": "agy --conversation {id}", "roots": ["~/.gemini"], "source": "default"}
+  ],
+  "order": ["claude", "codex", "pi", "agy"]
+}
+
+// launch.start params
+{"agent": "claude", "cwd": "/home/u/proj"}
+{"agent": "codex", "cwd": "~/proj", "resume": "0199a1b2-3c4d-7e5f-8a6b-7c8d9e0f1a2b", "cols": 120, "rows": 36}
+// launch.start result
+{"name": "ph-proj-2"}
+```
+
+**能启动的 agent。** `proto.Agents` 里带默认启动命令的 kind：Claude Code、Codex、pi、agy（Gemini 只识别，没有）。默认值从桌面的 `view.AgentInfo` 挪进 proto，桌面和 serve 共用一份：
+
+| kind | 启动命令 | 恢复命令 | 会话记录目录 |
+|---|---|---|---|
+| `claude` | `claude` | `claude --resume {id}` | `~/.claude`、`~/.claude-profiles/*` |
+| `codex` | `codex --no-daemon` | `codex --no-daemon resume {id}` | `~/.codex` |
+| `pi` | `pi` | `pi --session {id}` | `~/.pi/agent` |
+| `agy` | `agy` | `agy --conversation {id}` | `~/.gemini` |
+
+**`launch.set`。**
+
+- `agents`：能启动的 agent 各至多一项，不重复。`command` 必填，1–4095 字节；`resume` 可选，空或省略表示这个 agent 不能恢复，可以不含 `{id}`（同桌面：照原样执行）；两者都要过 `ValidInputLine`（§6.5 `input` 的规则）。`roots` 可选，0–32 项（`MaxSessionRoots`），每项 1–4096 字节、不含控制字符，是绝对路径、`~` 或以 `~/` 开头，可以带 `*`（§6.7）；空数组或省略表示默认值。桌面发的是填上默认值之后的有效值。
+- `order`：可选，桌面项目行快捷区里 agent 的先后（不含 shell 和预设），kind 取自 `agents`，不重复。
+- 任何一项不合格、或者写出的文件会超过 64 KiB（`launch.get` 读的上限）时回 `invalid_params`，什么都不写。
+- 写 `~/.phroura/launch.json`：一行 JSON `{"version": 1, "at": "<RFC 3339，UTC，精确到秒>", "agents": [...], "order": [...]}`，`agents`、`order` 照参数。同目录临时文件再 rename，文件 0600；`~/.phroura` 或文件是符号链接、属主不是当前用户时回 `internal_error`，不写。`agents`、`order` 和文件里的相同时不写（`at` 不变），`changed` 为 `false`。
+- 只有桌面调用它，桌面不从服务器读回。几台桌面都连这台服务器时，后写的为准。
+
+**`launch.get`。**
+
+- `agents`：每个能启动的 agent 一项，顺序同 `order`。`source` 为 `terminal` 时各字段取自 `launch.json`，为 `default` 时取上面的默认值；`roots` 在文件里为空时取默认值，`source` 仍是 `terminal`。`resume` 为空时省略。
+- 文件不存在、读不出、超过 64 KiB、`version` 不是 1，或者不是当前用户拥有的常规文件（不跟随符号链接）时，全部取默认值。文件里不合格的一项，和文件里没有的 agent（桌面比 helper 旧时可能没有），各自取默认值。
+- `order`：文件里的 `order` 里还能启动的 kind，接着是其余的、按 `proto.Agents` 的顺序。
+- `at`：文件的 `at`，全部取默认值时省略。
+- 命令和路径来自用户的设置，客户端照常按不可信文本显示。
+
+**`launch.start`。**
+
+- `agent`：能启动的 kind，否则 `invalid_params`。
+- `cwd`：同 `tmux.newSession`（绝对路径，或 `~`、以 `~/` 开头），不是已有的目录回 `not_found`。
+- `resume`：可选，要恢复的对话 ID，必须过 `ValidAgentSessionID`（§6.7），否则 `invalid_params`；这个 agent 没有恢复命令时同样回 `invalid_params`。
+- `cols`、`rows`：同 `tmux.newSession`。
+- 命令：按 `launch.get` 的规则取这个 agent 的启动命令；带 `resume` 时取恢复命令，把每个 `{id}` 换成它。结果再过一次 `ValidInputLine`，不过回 `invalid_params`。
+- 会话名：`proto.SessionName`（原来的 `view.SessionName`）。文件夹名是 `cwd` 展开、整理后的最后一段，`cwd` 就是家目录时是 `~`；其中的 `.`、`:`、`~`、`/`、`#`、`$`、`\`、空白、控制字符和格式字符换成 `_`，去掉两头的 `_`；剩下为空时，`cwd` 是 `/` 的写 `root`，否则写 `home`。名字是 `ph-<文件夹名>-<n>`，`n` 从 1 起取第一个 tmux 里还没有的；整个名字超过 64 个字符时截短文件夹名。tmux 报会话已存在（另一个客户端同时建了同名的）时 `n` 加一重试，最多 16 次，还不行回 `internal_error`。
+
+  | `cwd` | 已有的会话 | 名字 |
+  |---|---|---|
+  | `/home/u/proj` | 无 | `ph-proj-1` |
+  | `/home/u/proj` | `ph-proj-1` | `ph-proj-2` |
+  | `/home/u`（家目录） | 无 | `ph-home-1` |
+  | `/` | 无 | `ph-root-1` |
+  | `/srv/my app.v2` | 无 | `ph-my_app_v2-1` |
+- 然后同 `tmux.newSession`：`input` 是上面的命令，`options` 是 `{"status": "off"}`（和桌面新建的一样，桌面挂上去时没有 tmux 的状态栏），会话建好就返回会话名，不等 agent 起来。
+- 不检查 agent 起没起来：客户端看快照里这个会话的窗格有没有认出这个 kind（§6.5），自己定超时。
+- 错误：服务器没有 tmux 回 `unsupported`；别的 tmux 失败回 `internal_error`。命令、路径不进日志和错误信息，日志只记 kind、是不是恢复和结果。
+- 手机这把钥匙以后要限制到手机用得到的方法时（ADR-0047 第 6 条），放行 `launch.start` 和 `tmux.killSession`，不放行带 `input` 的 `tmux.newSession`。
+
 ## 7. CLI 规范
 
 ### 7.1 命令
@@ -2742,6 +2844,20 @@ $ phroura secret run OPENAI_API_KEY -- npm test
 - `phroura hook codex`：有命令行参数时是 Codex 的 `notify`，事件 JSON 是**最后一个参数**；没有参数时是 `hooks.json` 里的命令 hook，从 stdin 读 hook JSON（附录 B）。
 - `phroura hook pi`：Phroura 的 pi 扩展把信封 JSON（附录 B）作为**最后一个命令行参数**传入，不经 stdin：pi 退出时扩展来不及等管道写完。
 - `phroura hook agy`：从 stdin 读载荷，事件名只取 `hookEventName`（agy 1.5.4 起提供），缺少就不发；只映射 `PreInvocation`、`Stop`（§5.5）。读 `conversationId`、`transcriptPath`、`cwd` 填 `agent.sessionId`、`agent.transcriptPath`、`agent.cwd`，kind 为 `agy`，`Stop` 另读 `fullyIdle`；记录路径不合 §5.2 就不带。cwd 只用载荷的，不用 hook 进程自己的工作目录（它是 `config/`）。不读 `lastUserInput`、`terminationReason`、`error` 和其余字段，不写进日志。解析后、发送前沿父进程链找最近的 agy 进程（命令包花括号，直接父进程可能是 `sh`），读 `/proc/<pid>/fd` 中的 presence 锁；它没有锁就接着往上找下一个 agy 进程，到 tmux 或链头为止。找到的锁会话和载荷的 `conversationId` 不同就丢掉，避免子 agent、或者别的 agy 里面起的 agy 改窗格里那个会话的状态。链上没有持锁的 agy（新会话最早的事件可能早于锁）或读不到（没有 `/proc`、权限不够、超时、一个进程有两把不同的锁）照常发。这一步也受 hook 总时限约束。
+- **落盘**（ADR-0069）：kind 声明了 `HookState`（Codex、pi）时，映射出 state 之后、连接终端之前，把状态写进 `~/.phroura/run/hookstate/<pid>.json`，和终端在不在线无关。`<pid>` 是 hello 的 `origin.agent` 的 pid；`origin.agent` 没有、kind 和这次 hook 的不同、或者它同时服务几个窗格（§5.2，Codex 的 app-server）时不写。内容是一行 JSON，不超过 4 KiB：
+
+  ```jsonc
+  {"kind": "codex", "pid": 4712, "procStart": "123456", "state": "waiting", "waiting": "permission",
+   "sessionId": "0199a1b2-3c4d-7e5f-8a6b-7c8d9e0f1a2b",
+   "transcriptPath": "/home/u/.codex/sessions/2026/11/17/rollout-2026-11-17T09-00-00-0199a1b2-3c4d-7e5f-8a6b-7c8d9e0f1a2b.jsonl",
+   "at": "2026-11-17T09:00:00Z"}
+  ```
+
+  `procStart` 是 `/proc/<pid>/stat` 的第 22 个字段，读不到就不写。`state` 只有 `running`、`waiting`、`idle`；`ended` 删掉 `pid`、`procStart` 都对得上的那份文件。`waiting` 只在 `state` 为 `waiting`、而且认得出时给：Codex 的 `PermissionRequest` 是 `permission`，`request_user_input` 的 `PreToolUse` 和 pi 的 `ui_prompt_start` 是 `question`。`sessionId` 过 `ValidAgentSessionID`，`transcriptPath` 合这个 agent 的记录布局（§5.2），不合的当作没给。`at` 是现在，RFC 3339，UTC，精确到秒。`message`、`turnEnd`、`background`、`model` 不写。
+
+  这次带 `transcriptPath` 时整份替换。不带时：已有的文件 `pid`、`procStart` 对得上，就只改 `state`、`waiting`、`at`，但这次带的 `sessionId` 和文件里的不同时不写（Codex 生成标题的线程发的 notify，终端也忽略它，§5.5）；没有对得上的文件时照写，`sessionId` 有就带上。
+
+  写法同 `statusline` 的去重缓存：同目录临时文件再 rename，文件 0600；目录不存在时建成 0700，属主和权限不对、或是符号链接时不读不写。读旧文件、比较、rename 这一段持有 `hookstate/` 目录上的排他 `flock`，同一 agent 的几个 hook 并发时不会拿旧的身份或状态盖掉新的；文件系统不支持给目录加锁时不加锁照写。写失败只在 `hook.log` 记一行定长消息，超时的那一行等上报之后再记。这一步也受 hook 的 1 秒总时限约束，自己最多 100 ms（等锁也算在内）；先写文件再连接终端，终端收到这条状态之后读到的快照就不会比它旧。100 ms 没写完照样连接终端（丢一次通知比快照落后一轮更糟），没写完的不再 rename。
 - 命令行参数形式的输入最多 128 KiB。这是 helper 自己的上限，留在系统对单个参数的上限（131071 字节）以内，超过就什么都不发。stdin 和 argv 的上限是两个常量，不要合并。
 - **硬性要求**：总耗时不超过 1 秒；**无论成功失败都以退出码 0 退出**；**stdout 不输出任何内容**（Claude Code 会把部分 hook 的 stdout 加入对话上下文）；错误只写 `~/.phroura/logs/hook.log`。
 - stdin 最多读 1 MiB、最多等 300 毫秒（Claude Code 不一定关闭 stdin；`Stop` 带最终回复，可能很长），读不完整或解析失败就什么都不发。连接、hello 和 `session.status` 共用剩下的时间。hello 的 `origin.via` 为 `"hook"`。

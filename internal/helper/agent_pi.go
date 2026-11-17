@@ -56,6 +56,17 @@ var piHookEvents = []hookEvent{
 	{Name: "session_shutdown", State: proto.StateEnded},
 }
 
+// HookStateWaiting: the extension reports only its question dialogs (§7.5).
+func (piAgent) HookStateWaiting(_ hookSource, input []byte) string {
+	var event struct {
+		Event string `json:"event"`
+	}
+	if json.Unmarshal(input, &event) == nil && event.Event == "ui_prompt_start" {
+		return proto.AgentWaitingQuestion
+	}
+	return ""
+}
+
 func (piAgent) HookEvents(src hookSource) []hookEvent {
 	if src == hookLastArg {
 		return piHookEvents

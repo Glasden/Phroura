@@ -37,6 +37,84 @@ TmuxSnapshot snapshot(String waiting) => TmuxSnapshot(
 );
 void main() {
   final zh = lookupL10n(const Locale('zh')), en = lookupL10n(const Locale('en'));
+  testWidgets('Codex and pi snapshot transitions notify with summary or generic reply', (tester) async {
+    final settings = AppSettings(), posted = <AgentNotice>[];
+    TmuxSnapshot snap(String kind, String state, {String? path, String? waiting}) => TmuxSnapshot(
+      socket: 'same-server',
+      sessions: [
+        TmuxSession(
+          name: 'ph-project-1',
+          windows: [
+            TmuxWindow(
+              panes: [
+                TmuxPane(
+                  id: '%1',
+                  agent: PaneAgent(kind: kind, pid: 10, state: state, waiting: waiting, transcriptPath: path),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    var current = snap('codex', 'running', path: '/codex.jsonl');
+    var turns = <String, PaneTurns>{
+      '%1': const PaneTurns(path: '/codex.jsonl', turns: [TurnSummary()]),
+    };
+    final coordinator = NoticeCoordinator(
+      snapshot: () => current,
+      turns: () => turns,
+      settings: () => settings,
+      l10n: () => zh,
+      emit: posted.add,
+    );
+    coordinator.changed();
+    final idle = snap('codex', 'idle', path: '/codex.jsonl');
+    final ended = diffAgentStates(current, idle, at: DateTime.utc(2026)).single;
+    expect(ended.agent, 'codex');
+    expect(ended.kind, AgentEventKind.turnEnded);
+    current = idle;
+    coordinator.event(ended);
+    turns = {
+      '%1': PaneTurns(
+        path: '/codex.jsonl',
+        turns: [
+          TurnSummary(
+            startedAt: DateTime.utc(2026),
+            endedAt: DateTime.utc(2026),
+            end: TurnEnding.done,
+            reply: '**Codex** completed.',
+          ),
+        ],
+      ),
+    };
+    coordinator.changed();
+    expect(posted.single.channel, endedChannel);
+    expect(posted.single.body, 'Codex completed.');
+
+    current = snap('pi', 'running');
+    turns = {};
+    final piIdle = snap('pi', 'idle');
+    final piEnded = diffAgentStates(current, piIdle, at: DateTime.utc(2026, 1, 1, 0, 1)).single;
+    expect(piEnded.agent, 'pi');
+    expect(piEnded.kind, AgentEventKind.turnEnded);
+    current = piIdle;
+    coordinator.event(piEnded);
+    await tester.pump(const Duration(seconds: 2));
+    expect(posted.last.channel, endedChannel);
+    expect(posted.last.body, '已回复');
+    final waiting = snap('pi', 'waiting', waiting: 'question');
+    final needsYou = diffAgentStates(current, waiting).single;
+    expect(needsYou.kind, AgentEventKind.needsYou);
+    current = waiting;
+    coordinator.event(needsYou);
+    expect(posted.last.channel, waitingChannel);
+    expect(posted.last.body, '在等你回答');
+    expect(posted.last.publicBody, '有会话在等你');
+    expect(posted.length, 3);
+    coordinator.dispose();
+    settings.dispose();
+  });
   test('title, question, approval, generic public body, dialog suppression and sanitization', () {
     final s = AppSettings();
     addTearDown(s.dispose);

@@ -225,6 +225,16 @@ class BridgeBackend implements Backend {
       jsonList((await request('sessions.list', p.toJson()))['sessions'], SessionRecord.fromJson);
 
   @override
+  Future<LaunchGetResult> launchGet() async => LaunchGetResult.fromJson(await request('launch.get'));
+  @override
+  Future<LaunchStartResult> launchStart(LaunchStartParams p) async =>
+      LaunchStartResult.fromJson(await request('launch.start', p.toJson()));
+  @override
+  Future<void> tmuxKillSession(TmuxKillSessionParams p) async {
+    await request('tmux.killSession', p.toJson());
+  }
+
+  @override
   BackendChat openChat({required String agent, required String path, int maxRows = 200}) {
     if (_disposed) throw const LinkFailure('service unavailable');
     if (maxRows < 1 || maxRows > 1000) throw ArgumentError.value(maxRows, 'maxRows');
@@ -509,6 +519,13 @@ class LinkBridge {
           result = (await link.chatInterrupt(ChatInterruptParams.fromJson(p))).toJson();
         case 'chat.keys':
           result = (await link.chatKeys(ChatKeysParams.fromJson(p))).toJson();
+        case 'launch.get':
+          result = (await link.launchGet()).toJson();
+        case 'launch.start':
+          result = (await link.launchStart(LaunchStartParams.fromJson(p))).toJson();
+        case 'tmux.killSession':
+          await link.tmuxKillSession(TmuxKillSessionParams.fromJson(p));
+          result = {};
         case 'sessions.list':
           result = {
             'sessions': (await link.sessionsList(

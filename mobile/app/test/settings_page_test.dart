@@ -271,8 +271,8 @@ void main() {
     testWidgets('theme and material apply at once', (tester) async {
       final store = _store(material: GlassMaterial.glass);
       await pumpApp(tester, store, home: const SettingsPage());
-      expect(find.text('深色 · 流体玻璃'), findsOneWidget);
       await _reach(tester, find.text('外观'));
+      expect(find.text('深色 · 流体玻璃'), findsOneWidget);
       await tester.tap(find.text('外观'));
       await settle(tester);
       await tester.tap(find.text('浅色'));

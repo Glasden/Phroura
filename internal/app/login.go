@@ -274,6 +274,15 @@ func (a *App) reopenTabs(c *connection, tabs localstate.Tabs, running map[string
 		a.openSession(a.o.Session)
 		return
 	}
+	if a.restoreOnly == nil {
+		a.restoreOnly = map[string]bool{}
+	}
+	for _, name := range keep {
+		// A tab explicitly opened while the saved list loaded stays a user opening.
+		if !slices.Contains(a.m.Mounted, name) && !(a.o.SessionGiven && name == a.o.Session) {
+			a.restoreOnly[name] = true
+		}
+	}
 	layout := tabs.Panes.Clean(func(name string) bool { return slices.Contains(keep, name) })
 	if layout != nil {
 		shown = layout.FocusStack().Active
@@ -295,7 +304,7 @@ func (a *App) reopenTabs(c *connection, tabs localstate.Tabs, running map[string
 		a.addSession(name)
 	}
 	a.m.RestoreTabs(layout, mounted, shown)
-	a.openSession(shown)
+	a.openSessionMode(shown, a.restoreOnly[shown])
 	if c.helperChecked {
 		a.restoreTabs(c)
 		return

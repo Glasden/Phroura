@@ -820,6 +820,119 @@
   "@chatOlderFailed": {
     "description": "The row at the top when a page of earlier rows did not come (§5.2)."
   },
+  "chatStarting": "Starting {agent}…",
+  "@chatStarting": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatStartingDesc": "Once {agent} shows up, this becomes the conversation.",
+  "@chatStartingDesc": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatStartingDescState": "Once {agent} shows up, its state shows here.",
+  "@chatStartingDescState": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatStalledTitle": "{agent} has not shown up",
+  "@chatStalledTitle": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatStalledDesc": "The launch command may not work on this server, or the agent waits on a dialog in the terminal, such as trusting the folder or signing in. Look at the terminal on the desktop, or close this session.",
+  "chatStateRunning": "{agent} is working",
+  "@chatStateRunning": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatStateWaiting": "{agent} needs you",
+  "@chatStateWaiting": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatStateIdle": "{agent} finished its turn",
+  "@chatStateIdle": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatStateError": "{agent}’s last turn failed",
+  "@chatStateError": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatStateUnknown": "{agent} is in this session",
+  "@chatStateUnknown": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatStateOnlyDesc": "The phone cannot read {agent}’s conversation. It tells you when it needs you or finishes a turn; read the conversation in the desktop’s terminal.",
+  "@chatStateOnlyDesc": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "chatCloseSession": "Close session…",
+  "closeTitle": "Close {title}?",
+  "@closeTitle": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "closeBody": "This ends what runs in the session, its agent included.",
+  "closeWorking": "{agent} is working: this turn will be cut off.",
+  "@closeWorking": {
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
+  "closeAttached": "The desktop has it open.",
+  "closeSpawned": "The agent that sent it out will see it closed.",
+  "closeConfirm": "Close",
+  "closeCountdown": "Close ({seconds})",
+  "@closeCountdown": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "closeGone": "The session is gone",
+  "closeNotFound": "The session is gone, or another one has its name: nothing was closed",
+  "closeFailed": "Could not close the session",
   "chatMenu": "Session menu",
   "@chatMenu": {
     "description": "Screen-reader label of the chat page's menu button (§5.1)."
@@ -1359,7 +1472,8 @@
     "description": "The preview of a session whose terminal has a dialog the user opened (§6.6)."
   },
   "messagesDisconnect": "Disconnect",
-  "messagesEmptyBody": "Open a tmux session on the desktop or in a terminal and it shows up here by itself. The phone reads and replies; it does not open sessions.",
+  "messagesEmptyAction": "Go to Projects",
+  "messagesEmptyBody": "Start one from Projects, or open a tmux session on the desktop or in a terminal: it shows up here by itself.",
   "messagesEmptyTitle": "No sessions are open on the server",
   "messagesExpand": "Expand",
   "@messagesExpand": {
@@ -1761,7 +1875,7 @@
       }
     }
   },
-  "projectsHistoryNote": "The phone does not resume conversations: resume one on the desktop or in a terminal, and its session shows up in Messages.",
+  "projectsHistoryNote": "Resume starts a new session in the conversation’s folder and picks it up there; one already open says Open and takes you to it.",
   "projectsHistoryTitle": "History of {project}",
   "@projectsHistoryTitle": {
     "placeholders": {
@@ -1770,6 +1884,16 @@
       }
     }
   },
+  "projectsNewSession": "New session",
+  "projectsOldHelper": "The helper on the server is too old for the phone to start or resume sessions. Connect to this server once from the desktop and it updates itself.",
+  "newSessionDefaults": "This server has no launch settings from the desktop yet, so these are the defaults. Once the desktop connects, it uses the desktop’s.",
+  "newSessionStarting": "Starting",
+  "newSessionOffline": "Not connected to the server",
+  "newSessionNoFolder": "This folder is not on the server",
+  "newSessionOldHelper": "The server’s helper is too old: connect once from the desktop",
+  "newSessionFailed": "Could not start the session",
+  "historyResume": "Resume",
+  "historyOpen": "Open",
   "projectsOther": "Other sessions",
   "@projectsOther": {
     "description": "The group of sessions in no project (DESIGN §9.13)."
@@ -1943,7 +2067,7 @@
       }
     }
   },
-  "settingsNotifyFootnote": "This first version notifies only for Claude Code sessions: Codex's state is only available through the desktop for now.",
+  "settingsNotifyFootnote": "Codex and pi report their state through the hooks that phroura setup installs on the server.",
   "settingsAppearance": "Appearance",
   "settingsThemeDark": "Dark",
   "settingsThemeLight": "Light",

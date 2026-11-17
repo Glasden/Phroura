@@ -8,10 +8,22 @@ import (
 	"testing"
 )
 
+func TestHookStateCapabilities(t *testing.T) {
+	for _, spec := range Agents {
+		want := spec.Kind == AgentCodex || spec.Kind == AgentPi
+		if spec.HookState != want || spec.HookState && !spec.Hooks {
+			t.Errorf("%s: HookState=%v, Hooks=%v", spec.Kind, spec.HookState, spec.Hooks)
+		}
+	}
+}
+
 func TestAgentSpecs(t *testing.T) {
 	seen := make(map[string]bool)
 	var kinds, sessionKinds, setupKinds []string
 	for _, s := range Agents {
+		if s.HookState && !s.Hooks {
+			t.Errorf("%s: HookState requires Hooks", s.Kind)
+		}
 		kinds = append(kinds, s.Kind)
 		if !ValidAgentKind(s.Kind) || seen[s.Kind] || s.Kind == AgentOther {
 			t.Errorf("invalid or duplicate registered kind %q", s.Kind)

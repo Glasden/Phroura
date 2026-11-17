@@ -91,6 +91,35 @@ class _Transport extends ServeTransport {
         result(j, {'sessions': []});
       case 'turns.subscribe':
         result(j, {'panes': []});
+      case 'launch.get':
+        result(j, {
+          'agents': [
+            {
+              'kind': 'codex',
+              'command': 'wrapper codex',
+              'resume': 'resume {id}',
+              'roots': ['~/records'],
+              'source': 'terminal',
+            },
+          ],
+          'order': ['codex'],
+        });
+      case 'launch.start':
+        if (p['cwd'] == '/missing') {
+          emit({
+            'jsonrpc': '2.0',
+            'id': j['id'],
+            'error': {
+              'code': 3001,
+              'message': 'private server text',
+              'data': {'reason': 'not_found'},
+            },
+          });
+        } else {
+          result(j, {'name': 'ph-project-2'});
+        }
+      case 'tmux.killSession':
+        result(j, {});
       case 'sessions.list':
         result(j, {
           'sessions': [
@@ -200,6 +229,33 @@ LocalBackend _local(_Connector connector) => LocalBackend(
 );
 
 void main() {
+  test('launch and close preserve typed requests and errors over both bridge halves', () async {
+    final connector = _Connector();
+    final live = _local(connector);
+    try {
+      await _until(() => live.status.value.phase == LinkPhase.online);
+      final launch = await live.launchGet();
+      expect(launch.order, ['codex']);
+      expect(launch.agents.single.roots, ['~/records']);
+      const params = LaunchStartParams(agent: 'codex', cwd: '/project', resume: 'record', cols: 120, rows: 36);
+      expect((await live.launchStart(params)).name, 'ph-project-2');
+      final killed = TmuxKillSessionParams(name: 'ph-project-2', id: r'$7', created: DateTime.utc(2026, 11, 17));
+      await live.tmuxKillSession(killed);
+      final calls = connector.transports.single.calls;
+      expect(calls.singleWhere((c) => c['method'] == 'launch.start')['params'], params.toJson());
+      expect(calls.singleWhere((c) => c['method'] == 'tmux.killSession')['params'], {
+        'name': 'ph-project-2',
+        'id': r'$7',
+        'created': '2026-11-17T00:00:00Z',
+      });
+      await expectLater(
+        live.launchStart(const LaunchStartParams(agent: 'codex', cwd: '/missing')),
+        throwsA(isA<RpcError>().having((e) => e.code, 'code', 3001).having((e) => e.reason, 'reason', 'not_found')),
+      );
+    } finally {
+      await live.dispose();
+    }
+  });
   test('upload wire pairs progress, result, cancellation and deletion over LocalBackend', () async {
     final temp = await Directory.systemTemp.createTemp('ph-bridge-upload-');
     final file = await File('${temp.path}/a').writeAsBytes([1, 2, 3]);

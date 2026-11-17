@@ -30,6 +30,9 @@ type fakeServe struct {
 	ports             []proto.Port
 	servers           []*proto.Conn
 	portSubscriptions int
+	launches          []proto.LaunchSetParams
+	launchGate        <-chan struct{}
+	launchError       error
 
 	secrets                          []proto.SecretMetadata
 	secretLists                      int
@@ -47,6 +50,23 @@ func (f *fakeServe) dial(context.Context) (io.ReadWriteCloser, error) {
 				return proto.ServeHelloResult{Protocol: proto.Version, Home: "/home/u", Tmux: proto.Tool{Available: !f.noTmux}}, nil
 			case proto.MethodTmuxSubscribe:
 				return f.snapshot, nil
+			case proto.MethodLaunchSet:
+				var p proto.LaunchSetParams
+				if err := req.Decode(&p); err != nil {
+					return nil, err
+				}
+				f.mu.Lock()
+				f.launches = append(f.launches, p)
+				gate, err := f.launchGate, f.launchError
+				f.mu.Unlock()
+				if gate != nil {
+					select {
+					case <-gate:
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+				}
+				return proto.LaunchSetResult{Changed: true}, err
 			case proto.MethodPortsSubscribe:
 				f.mu.Lock()
 				defer f.mu.Unlock()

@@ -390,7 +390,9 @@ func TestPaneFirstConnectionAndReconnectOrder(t *testing.T) {
 	h.a.o.LoadTabs = func(done func(localstate.Tabs)) { done(localstate.Tabs{Sessions: l.Members(), Shown: "two", Panes: l}) }
 	h.a.Start()
 	h.ready(t, nil, l.Members()...)
-	check := func(commands []string, reconnect bool) {
+	// Remembered tabs attach by exact name on the first connection too, so a
+	// session closed elsewhere is not made again (ADR-0068 L2).
+	check := func(commands []string) {
 		t.Helper()
 		var attached []string
 		for _, command := range commands {
@@ -398,11 +400,7 @@ func TestPaneFirstConnectionAndReconnectOrder(t *testing.T) {
 				continue
 			}
 			for _, name := range l.Members() {
-				quoted := shellQuote(name)
-				if reconnect {
-					quoted = shellQuote("=" + name)
-				}
-				if strings.Contains(command, quoted) {
+				if strings.Contains(command, shellQuote("="+name)) {
 					attached = append(attached, name)
 					break
 				}
@@ -412,14 +410,14 @@ func TestPaneFirstConnectionAndReconnectOrder(t *testing.T) {
 			t.Fatalf("SSH arrival order %v; commands %v", attached, commands)
 		}
 	}
-	check(peer.sent(), false)
+	check(peer.sent())
 	if !panes.Equal(l, h.a.m.Layout) {
 		t.Fatal("first connection changed the layout")
 	}
 	count, old := len(peer.sent()), h.a.current
 	peer.drop()
 	h.ready(t, old, l.Members()...)
-	check(peer.sent()[count:], true)
+	check(peer.sent()[count:])
 	if !panes.Equal(l, h.a.m.Layout) {
 		t.Fatal("disconnect or reconnect changed the layout")
 	}

@@ -28,6 +28,36 @@ func rowState(a *App, name string) (state widget.SessionState) {
 	return state
 }
 
+func TestHookStateSnapshotOffersCodexChatWithoutNotification(t *testing.T) {
+	for _, kind := range []string{proto.AgentCodex, proto.AgentPi} {
+		t.Run(kind, func(t *testing.T) {
+			h := chatApp(t)
+			h.term(t, "one")
+			h.p.focused = false
+			ag := proto.PaneAgent{Kind: kind, PID: 4712, State: proto.StateIdle, SessionID: "conversation"}
+			if kind == proto.AgentCodex {
+				ag.TranscriptPath = codexChatRecord
+			}
+			h.a.applyTmux(selfSnapshot(ag))
+			st := h.a.statuses["one"]
+			if st.kind != kind || st.state != proto.StateIdle || st.id != ag.SessionID || rowState(h.a, "one") != widget.SessionIdle {
+				t.Fatal("snapshot did not establish the agent state and identity")
+			}
+			chat := h.a.m.Chats["one"]
+			if kind == proto.AgentCodex && (chat == nil || !chat.Available || chat.On || st.chatRecord != codexChatRecord) {
+				t.Fatal("Codex snapshot did not offer its Chat")
+			}
+			if kind == proto.AgentPi && chat != nil && chat.Available {
+				t.Fatal("pi snapshot offered a Chat")
+			}
+			h.a.applyTmux(selfSnapshot(ag))
+			if len(h.p.notifications) != 0 {
+				t.Fatal("snapshot sent a system notification")
+			}
+		})
+	}
+}
+
 // TestSelfStateOffersAChatWithNoHook: after a restart no hook has told of the sessions
 // that sit idle, and the agents' own records do, in the first snapshot (ADR-0034): the
 // row shows what the agent is doing, its Chat is on offer, and it can send, with no hook

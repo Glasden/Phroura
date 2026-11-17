@@ -8,6 +8,7 @@ import 'package:phroura/state/connection.dart';
 import 'package:phroura/state/fake/fake_connection.dart';
 import 'package:phroura/state/fake/fake_device.dart';
 import 'package:phroura/state/settings.dart';
+import 'package:phroura/state/models.dart';
 import 'package:phroura_core/phroura_core.dart';
 
 import 'support/fake_backend.dart';
@@ -64,6 +65,26 @@ void main() {
     connection.value = at('u@a.example:22');
     await settle();
     expect(live.store.sessions.projects.single.path, '/srv/app');
+  });
+
+  test('assembled chats read the rollout selected by a phone Codex resume', () async {
+    backend.onList = (_) async => [
+      SessionRecord(agent: 'codex', id: 'record', transcriptPath: '/saved/rollout.jsonl', updatedAt: now),
+    ];
+    await settle();
+    backend.onLaunchStart = (_) async {
+      backend.snapshot.value = TmuxSnapshot(
+        sessions: [testSession(name: 'ph-new-1', kind: 'codex', state: null, sessionId: null, transcript: null)],
+      );
+      return const LaunchStartResult(name: 'ph-new-1');
+    };
+    final result = await live.store.sessions.start(AgentKind.codex, '/app', resume: 'record');
+    final chat = live.store.chats.open(result.sessionId!);
+    expect(chat.error, isNull);
+    expect(backend.feeds.single.path, '/saved/rollout.jsonl');
+    await chat.send('Continue');
+    expect(backend.sendRequests.single.transcriptPath, isNull);
+    chat.close();
   });
 
   test('a tapped notice waits for its session to be there', () async {

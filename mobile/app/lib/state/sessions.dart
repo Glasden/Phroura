@@ -56,6 +56,10 @@ class SessionView {
     this.filesChanged,
     this.unread = false,
     this.prompt,
+    this.attached = false,
+    this.spawned = false,
+    this.launching,
+    this.stalled = false,
   });
 
   /// tmux's session id (`$3`): stable while the session lives.
@@ -101,6 +105,20 @@ class SessionView {
 
   /// Waiting: what it asks, for the card on the Messages page (§3.3).
   final PromptView? prompt;
+
+  /// A desktop has it open (tmux's attached count), for the close dialog
+  /// (ADR-0068 §5).
+  final bool attached;
+
+  /// An agent sent it out (protocol §6.5 `spawn`).
+  final bool spawned;
+
+  /// This phone started it with this agent, which its pane has not shown yet
+  /// (ADR-0068 §3); null once it did, or for any other session.
+  final AgentKind? launching;
+
+  /// [launching] for 20 seconds without the agent showing.
+  final bool stalled;
 
   bool get waiting => state == SessionState.waiting;
 }
@@ -161,12 +179,80 @@ class ActivityEvent {
 /// A resumable agent conversation under a project (DESIGN §9.13).
 @immutable
 class HistoryEntry {
-  const HistoryEntry({required this.title, required this.at, this.agent});
+  const HistoryEntry({required this.title, required this.at, this.agent, this.id = '', this.cwd = '', this.openIn});
 
   /// Untrusted text.
   final String title;
   final DateTime at;
   final AgentKind? agent;
+
+  /// The agent's own id of the conversation, which resuming names.
+  final String id;
+
+  /// Where it ran; empty when the record does not say.
+  final String cwd;
+
+  /// The open session it is in (tmux's id), when a pane says so: Claude and
+  /// agy tell (ADR-0068 §4).
+  final String? openIn;
+}
+
+/// An agent the phone can start in a folder (ADR-0068 §3): what the server
+/// will type, as the desktop published it.
+@immutable
+class Launcher {
+  const Launcher({required this.agent, required this.command, this.resumable = false, this.fromDesktop = true});
+  final AgentKind agent;
+
+  /// The command, for the card. Untrusted text: it comes from the server.
+  final String command;
+
+  /// It has a resume command.
+  final bool resumable;
+
+  /// False: the defaults, until a desktop of this version connects to the
+  /// server once.
+  final bool fromDesktop;
+}
+
+/// Whether this server starts sessions for the phone.
+enum Launching {
+  /// Not read yet.
+  unknown,
+  ready,
+
+  /// The helper predates launch.* (ADR-0068 §3): a desktop connecting once
+  /// updates it.
+  oldHelper,
+}
+
+/// Why a session did not start.
+enum NotStarted {
+  offline,
+  oldHelper,
+
+  /// The folder is not on the server.
+  noFolder,
+  failed,
+}
+
+/// A session started, by its tmux id, or why not.
+@immutable
+class Started {
+  const Started(String this.sessionId) : why = null;
+  const Started.not(NotStarted this.why) : sessionId = null;
+  final String? sessionId;
+  final NotStarted? why;
+}
+
+/// How closing a session went (ADR-0068 §5).
+enum Closed {
+  closed,
+
+  /// It was not there, or by now is another session of the same name.
+  gone,
+  offline,
+  failed,
 }
 
 /// A server folder the user added as a project (ADR-0032).
@@ -268,4 +354,20 @@ abstract class SessionsSource implements Listenable {
   void pinProject(String path, bool pinned);
 
   void removeProject(String path);
+
+  /// Whether the server starts sessions for the phone (ADR-0068).
+  Launching get launching;
+
+  /// What it would start, in the order of the desktop's quick buttons; empty
+  /// until read.
+  List<Launcher> get launchers;
+
+  /// Starts [agent] in [cwd], or resumes its conversation [resume] there: the
+  /// new session once the snapshot has it, which shows [SessionView.launching]
+  /// until its pane shows the agent.
+  Future<Started> start(AgentKind agent, String cwd, {String? resume});
+
+  /// Closes the session the snapshot knows by [sessionId], and only that one
+  /// (its tmux id and creation time).
+  Future<Closed> close(String sessionId);
 }

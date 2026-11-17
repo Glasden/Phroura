@@ -24,7 +24,7 @@ func TestSubagentsVectors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	section := strings.Split(strings.Split(string(doc), "### 6.25 ")[1], "## 7.")[0]
+	section := strings.Split(strings.Split(string(doc), "### 6.25 ")[1], "### 6.26 ")[0]
 	compact := func(s string) string { return strings.Join(strings.Fields(s), "") }
 	for _, tc := range vectors {
 		if err := json.Unmarshal([]byte(tc.raw), tc.value); err != nil {
