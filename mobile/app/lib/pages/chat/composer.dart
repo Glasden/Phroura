@@ -39,6 +39,7 @@ class Composer extends StatefulWidget {
     this.attachments = const [],
     this.sending = false,
     this.onAttach,
+    this.attachNeedsText = false,
     this.onRemove,
     this.onRetry,
     this.onFieldTap,
@@ -107,8 +108,11 @@ class Composer extends StatefulWidget {
   /// A send is under way: the button turns, nothing can be taken out.
   final bool sending;
 
-  /// The "+": opens the menu.
+  /// The "+": opens the menu. Null for an agent that takes no files: no "+".
   final VoidCallback? onAttach;
+
+  /// Files alone don't go: the agent needs words with them (ADR-0063).
+  final bool attachNeedsText;
   final ValueChanged<String>? onRemove;
   final ValueChanged<String>? onRetry;
 
@@ -157,7 +161,7 @@ class _ComposerState extends State<Composer> {
     final ready = readyPaths(widget.attachments) != null;
     final busy = widget.sending || widget.switching;
     final interrupt = !words && !attached && widget.running && !busy;
-    final canSend = (words || attached) && ready && !busy;
+    final canSend = (words || attached && !widget.attachNeedsText) && ready && !busy;
     final textStyle = Composer._textStyle(t);
     final field = TextField(
       controller: widget.controller,
@@ -212,8 +216,10 @@ class _ComposerState extends State<Composer> {
         const edge = ChatSize.inputPadding, button = ChatSize.inputButton;
         // The words: centered in the short capsule between its buttons; open,
         // across the top over the buttons' row.
+        // With no "+", the words start where they do open.
+        final left = widget.onAttach == null ? ChatSize.inputTextSide : Composer._foldedLeft;
         final textPad = EdgeInsets.fromLTRB(
-          at(Composer._foldedLeft, ChatSize.inputTextSide),
+          at(left, ChatSize.inputTextSide),
           at(ChatSize.inputFoldedTop, ChatSize.inputOpenTop),
           at(Composer._foldedRight, ChatSize.inputTextSide),
           at(ChatSize.inputFoldedTop, edge + button + ChatSize.inputRowGap),
@@ -244,7 +250,7 @@ class _ComposerState extends State<Composer> {
                       ),
                     ],
                   ),
-                  Positioned(left: edge, bottom: edge, child: plus),
+                  if (widget.onAttach != null) Positioned(left: edge, bottom: edge, child: plus),
                   if (widget.onModel != null)
                     Positioned(
                       right: edge + button + 4,

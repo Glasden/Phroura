@@ -15,6 +15,13 @@ enum AgentKind {
   /// Whether the conversation starts only when the first message is sent.
   bool get chatBeforeRecord => this == agy;
 
+  /// Whether files can go with a message (protocol §6.20; ADR-0025, ADR-0063).
+  bool get chatAttachments => this == claude || this == codex || this == agy;
+
+  /// Whether a message with files needs words: agy sends nothing for files
+  /// alone (ADR-0063).
+  bool get attachmentsNeedText => this == agy;
+
   static AgentKind of(String kind) => switch (kind) {
     'claude' => claude,
     'codex' => codex,

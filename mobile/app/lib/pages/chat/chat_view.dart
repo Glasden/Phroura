@@ -573,6 +573,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     final attachments = widget.handle.attachments;
     final paths = attachments.ready;
     if (_sending || paths == null || (text.isEmpty && paths.isEmpty)) return;
+    if (text.isEmpty && (_agent?.attachmentsNeedText ?? false)) return;
     setState(() => _sending = true);
     final Sent result;
     try {
@@ -967,7 +968,9 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     open: _open,
                     hidden: _hiding,
                     under: _barOut,
-                    placeholder: l.chatPlaceholder(agentName),
+                    placeholder: attachments.isNotEmpty && (_agent?.attachmentsNeedText ?? false)
+                        ? l.chatAttachNeedText(agentName)
+                        : l.chatPlaceholder(agentName),
                     running: running,
                     model: modelWordsNow,
                     gauge: gaugeAt(levels, agentModel.effort),
@@ -977,7 +980,8 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
                     onInterrupt: _interrupt,
                     attachments: attachments,
                     sending: _sending,
-                    onAttach: _openMenu,
+                    onAttach: (_agent?.chatAttachments ?? false) ? _openMenu : null,
+                    attachNeedsText: _agent?.attachmentsNeedText ?? false,
                     onRemove: handle.attachments.remove,
                     onRetry: handle.attachments.retry,
                     onFieldTap: () {

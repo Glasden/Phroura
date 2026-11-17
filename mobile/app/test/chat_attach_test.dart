@@ -7,6 +7,9 @@ import 'package:phroura/pages/chat/attach.dart';
 import 'package:phroura/pages/chat/conversation.dart';
 import 'package:phroura/state/attachments.dart';
 import 'package:phroura/state/fake/fake_attachments.dart';
+import 'package:phroura/state/fake/scenario.dart';
+import 'package:phroura/state/models.dart';
+import 'package:phroura/state/sessions.dart';
 import 'package:phroura/state/prompt.dart';
 import 'package:phroura/state/store.dart';
 import 'package:phroura/theme/palette.g.dart';
@@ -87,6 +90,24 @@ Future<void> _open(WidgetTester tester, PhoneStore store) async {
 LocalFile _file(String path, String name, int size) => LocalFile(path: path, name: name, size: size);
 
 Finder _row(String label) => find.bySemanticsLabel(label);
+
+/// The chat sessions, with 'attach' run by [agent].
+List<SessionView> _withAgent(AgentKind agent) => [
+  for (final s in chatSessions(fixedNow))
+    if (s.id != 'attach')
+      s
+    else
+      SessionView(
+        id: s.id,
+        name: s.name,
+        title: s.title,
+        project: s.project,
+        path: s.path,
+        created: s.created,
+        agent: agent,
+        state: s.state,
+      ),
+];
 
 void main() {
   testWidgets('the + opens the menu in place; a row picks, then the cards upload', (tester) async {
@@ -208,6 +229,34 @@ void main() {
     await settle(tester);
     expect(chat.sent, ['']);
     expect(chat.attachments.value, hasLength(1));
+  });
+
+  testWidgets('only an agent that takes files has the +', (tester) async {
+    await _open(tester, chatStore(sessions: _withAgent(AgentKind.pi)));
+    expect(find.bySemanticsLabel('添加附件'), findsNothing);
+    expect(find.byType(AttachPlus), findsNothing);
+    await shot(tester, 'chat-no-attachments');
+  });
+
+  testWidgets('agy needs words with the files (ADR-0063)', (tester) async {
+    final store = chatStore(sessions: _withAgent(AgentKind.agy));
+    await _open(tester, store);
+    expect(find.bySemanticsLabel('添加附件'), findsOneWidget);
+    final chat = chatOf(store, 'attach');
+    chat.attachments.add([_file('/nowhere/a.txt', 'a.txt', 12)]);
+    chat.attachments.finish('a0');
+    await settle(tester);
+    expect(find.text('附件要配一句话才能发给 Antigravity'), findsOneWidget);
+    await shot(tester, 'chat-agy-attach-need-text');
+    await tester.tap(find.bySemanticsLabel('发送'));
+    await settle(tester);
+    expect(chat.sent, isEmpty, reason: 'files alone do not go');
+    await tester.enterText(find.byType(TextField), '看看这个');
+    await settle(tester);
+    await tester.tap(find.bySemanticsLabel('发送'));
+    await settle(tester);
+    expect(chat.sent, ['看看这个']);
+    expect(chat.sentAttachments.single, ['/home/u/.phroura/uploads/20261114/a.txt']);
   });
 
   testWidgets('remove takes a card out; a failed one retries when tapped', (tester) async {

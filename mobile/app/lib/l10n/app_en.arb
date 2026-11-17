@@ -867,6 +867,15 @@
       }
     }
   },
+  "chatAttachNeedText": "Add a message to send files to {agent}",
+  "@chatAttachNeedText": {
+    "description": "The input's placeholder with files and no words, for an agent that sends nothing for files alone (ADR-0063).",
+    "placeholders": {
+      "agent": {
+        "type": "String"
+      }
+    }
+  },
   "chatProcessDone": "Done · {duration}",
   "@chatProcessDone": {
     "description": "A finished turn's process line (§5.2).",
