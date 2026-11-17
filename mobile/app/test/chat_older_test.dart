@@ -12,9 +12,10 @@ import 'chat_support.dart';
 import 'support/shots.dart';
 
 // Earlier rows (DESIGN-mobile §5.2): asked for once the user looks up the
-// list, page after page while its top is still near, under a row whose
-// height does not change. A turn of a real session is hundreds of rows, so
-// a page often only adds steps to the oldest turn and nothing new shows.
+// list, or while what there is does not fill the screen, page after page
+// while its top is still near, under a row whose height does not change. A
+// turn of a real session is hundreds of rows, so a page often only adds
+// steps to the oldest turn and nothing new shows.
 
 class _OneChat implements ChatSource {
   _OneChat(this.chat);
@@ -50,10 +51,12 @@ const _failed = '没能加载更早的消息 · 点按重试';
 
 /// A session whose loaded rows begin in the middle of its last turn: the
 /// first page before them is more of its steps, the next has its question,
-/// and twenty turns at a time come before that.
-Future<FakeChat> _open(WidgetTester tester) async {
+/// and twenty turns at a time come before that. Its conversation side does
+/// not fill the screen. With [full], six whole turns end it, which do.
+Future<FakeChat> _open(WidgetTester tester, {bool full = false}) async {
   _offset = 0;
   final turns = [for (var n = 0; n < 40; n++) _turn(n)];
+  final whole = [for (var n = 40; n < 46; n++) ..._turn(n)];
   final question = [
     _row('user', {'text': _question}),
     ..._steps('a', 10),
@@ -65,7 +68,7 @@ Future<FakeChat> _open(WidgetTester tester) async {
     _row('notice', {'notice': 'turnEnd', 'durationMs': 940000}),
   ];
   final chat = FakeChat(
-    last,
+    full ? whole : last,
     older: middle,
     earlier: [
       question,
@@ -107,17 +110,37 @@ double? _loadingShown(WidgetTester tester) {
 
 void main() {
   testWidgets('nothing earlier is asked for until the user looks up', (tester) async {
-    final chat = await _open(tester);
-    expect(find.text(_reply), findsOneWidget);
-    // The row keeps its room, and says nothing.
-    expect(_loadingShown(tester), 0);
+    final chat = await _open(tester, full: true);
+    expect(find.text('第 45 轮改完了。', findRichText: true), findsOneWidget);
     await settle(tester);
     expect(chat.olderLoads, 0);
 
     await tester.drag(_list, const Offset(0, 80));
     await settle(tester);
     expect(chat.olderLoads, 1);
+  });
+
+  testWidgets('what does not fill the screen asks for earlier pages until it does', (tester) async {
+    final chat = await _open(tester);
+    expect(find.text(_reply), findsOneWidget);
+    await settle(tester);
+    expect(chat.olderLoads, 1);
     expect(_loadingShown(tester), 1);
+    // More steps of the same turn, then its question: still room above.
+    chat.finishOlder();
+    await settle(tester);
+    expect(chat.olderLoads, 2);
+    chat.finishOlder();
+    await settle(tester);
+    expect(find.text(_question), findsOneWidget);
+    expect(chat.olderLoads, 3);
+    // Twenty turns fill it: the rest waits until the user looks up.
+    chat.finishOlder();
+    await settle(tester);
+    expect(chat.olderLoads, 3);
+    expect(chat.hasOlder, isTrue);
+    // Following the newest line all along.
+    expect(find.text(_reply).hitTestable(), findsOneWidget);
   });
 
   testWidgets('a page that only adds steps is followed by the next, until the top is far', (tester) async {
@@ -152,8 +175,12 @@ void main() {
     expect(chat.olderLoads, 4);
   });
 
-  testWidgets('a load that starts while pulling past the top moves nothing', (tester) async {
+  testWidgets('a load that ends while pulling past the top moves nothing', (tester) async {
     final chat = await _open(tester);
+    await settle(tester);
+    // Asked for at once: there is room above.
+    expect(chat.loadingOlder, isTrue);
+    expect(_loadingShown(tester), 1);
     final room = _position(tester).minScrollExtent;
     final top = tester.getTopLeft(find.text(_reply)).dy;
 
@@ -162,19 +189,18 @@ void main() {
       await pull.moveBy(const Offset(0, 20));
       await tester.pump();
     }
-    expect(chat.loadingOlder, isTrue);
+    final held = tester.getTopLeft(find.text(_reply)).dy;
+    expect(held, greaterThan(top));
+    chat.failOlder();
+    await tester.pump();
     expect(_position(tester).minScrollExtent, room);
+    expect(tester.getTopLeft(find.text(_reply)).dy, moreOrLessEquals(held, epsilon: .5));
     await pull.up();
     await settle(tester);
-    // Back where it was, with the row turning above it.
+    // Back where it was, the row saying it did not come.
     expect(_position(tester).minScrollExtent, room);
     expect(tester.getTopLeft(find.text(_reply)).dy, moreOrLessEquals(top, epsilon: .5));
-    expect(_loadingShown(tester), 1);
-
-    chat.failOlder();
-    await settle(tester);
-    expect(_position(tester).minScrollExtent, room);
-    expect(tester.getTopLeft(find.text(_reply)).dy, moreOrLessEquals(top, epsilon: .5));
+    expect(find.text(_failed), findsOneWidget);
   });
 
   testWidgets('a page that does not come keeps the conversation, and a tap tries again', (tester) async {
@@ -200,7 +226,7 @@ void main() {
   });
 
   testWidgets('the steps side asks for earlier rows while it shows', (tester) async {
-    final chat = await _open(tester);
+    final chat = await _open(tester, full: true);
     await tester.tap(find.text('动态').first);
     await settle(tester);
     expect(chat.olderLoads, 0);

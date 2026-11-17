@@ -135,7 +135,9 @@ class FollowList extends StatefulWidget {
 
   /// The oldest item is near once the user has looked up the list: asks for
   /// earlier ones. Asked again after every change while it is still near, so
-  /// a page that only adds to the oldest turn is followed by the next.
+  /// a page that only adds to the oldest turn is followed by the next. Asked
+  /// without looking up too while the items do not fill the screen: what
+  /// comes shows in the room above them.
   final VoidCallback? onNearTop;
 
   /// Lines that come at the end grow in. False when the list shows again
@@ -228,6 +230,7 @@ class _FollowListState extends State<FollowList> {
     super.initState();
     widget.controller._list = this;
     _settle();
+    _checkTop();
   }
 
   @override
@@ -386,14 +389,24 @@ class _FollowListState extends State<FollowList> {
   }
 
   /// Asks for earlier items when the oldest is near and the user has gone
-  /// up the list, or was taken there (show).
+  /// up the list, or was taken there (show), or when they do not fill the
+  /// screen.
   void _nearTop() {
     final ask = widget.onNearTop;
     if (ask == null || !mounted || !_scroll.hasClients) return;
-    if (!_lookedUp && widget.controller.following) return;
     final pos = _scroll.position;
     if (!pos.hasContentDimensions || !pos.hasViewportDimension) return;
+    if (_fits()) return ask();
+    if (!_lookedUp && widget.controller.following) return;
     if (pos.pixels - pos.minScrollExtent <= pos.viewportDimension * _ahead) ask();
+  }
+
+  /// Everything fits on the screen, room to spare above: the oldest rows
+  /// loaded may be the end of a long turn, nothing on the conversation side
+  /// but a note and the line under it.
+  bool _fits() {
+    final end = _endAt();
+    return end != null && end <= _scroll.position.minScrollExtent + .5;
   }
 
   /// Looks at the top once this frame is laid out: what came may not have
