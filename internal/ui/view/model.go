@@ -300,6 +300,11 @@ type Model struct {
 
 	Setup Setup
 
+	// AgentModels are what the server said of each kind's models on this
+	// connection, for the preset editor (ADR-0073); the app clears them at
+	// each serve hello.
+	AgentModels map[string]AgentModelCatalog
+
 	Settings Settings
 
 	// Closing asks what closing the window does (§9.19): the app sets it as
@@ -2139,6 +2144,10 @@ const (
 	DoChatModels
 	// DoChatModelChoose applies the model ID and reasoning effort in Name to Codex.
 	DoChatModelChoose
+	// DoAgentModels reads Agent's models on the server for the preset editor
+	// (ADR-0073), unless they were read on this connection; On reads them
+	// again.
+	DoAgentModels
 	// DoChatAttach opens the system's file dialog, for files to attach to Session's
 	// Chat (ADR-0025).
 	DoChatAttach

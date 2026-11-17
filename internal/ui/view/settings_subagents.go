@@ -40,8 +40,16 @@ type presetEdit struct {
 	// Builtin: Original is a built-in preset's, whose name and mode stay.
 	Builtin bool
 
-	mode, tier, level                  bound[int]
-	modelMenu, askDelete, askStructure bool
+	mode, tier, level       bound[int]
+	modelPick               bound[string]
+	askDelete, askStructure bool
+	// modelCustom shows the model as a text field instead of the dropdown,
+	// after its Custom choice (ADR-0073).
+	modelCustom bool
+	// effortModel is the model the effort was last checked against, once
+	// effortSeen (presetEffortFollow).
+	effortModel string
+	effortSeen  bool
 }
 
 // bound is a control's value at an address that stays from frame to frame,
@@ -569,7 +577,7 @@ func presetEditor(c *ui.Context, t *theme.Tokens, m *Model, e *presetEdit) {
 		if r.Raw {
 			presetRawFields(c, t, e)
 		} else {
-			presetFields(c, t, e, wide, column)
+			presetFields(c, t, m, e, wide, column)
 		}
 		ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
 		presetFinal(c, t, &r)
@@ -669,20 +677,24 @@ func followOptions(tx locales.Messages, values []string, current string) []widge
 }
 
 // presetFields are a structured preset's fields.
-func presetFields(c *ui.Context, t *theme.Tokens, e *presetEdit, wide bool, column float32) {
+func presetFields(c *ui.Context, t *theme.Tokens, m *Model, e *presetEdit, wide bool, column float32) {
 	tx := locales.In(c.Locale())
 	d := &e.Entry
 	tmpl := AgentInfoOf(d.Kind).Spawn
 	if tmpl == nil {
 		tmpl = &SpawnTemplate{}
 	}
+	askPresetModels(m, d.Kind)
+	models, fromServer := presetModelList(m, d.Kind, tmpl)
 	field(c, t, tx.SettingsSubDescription(), tx.SettingsSubDescriptionNote(), nil, func() {
 		plainField(c, t, &d.Description, tx.SettingsSubDescription())
 	})
 	presetColumns(c, wide, column, func() {
-		field(c, t, tx.SettingsSubModel(), "", nil, func() { presetModelField(c, t, e, tmpl) })
+		field(c, t, tx.SettingsSubModel(), "", nil, func() { presetModelField(c, t, m, e, tmpl, models, fromServer) })
 		field(c, t, tx.SettingsSubEffort(), "", nil, func() {
-			widget.Select(c, &d.Effort, followOptions(tx, tmpl.Efforts, d.Effort)).AlignSelf(ui.Start).MinWidth(180).Label(tx.SettingsSubEffort())
+			efforts, def := presetEfforts(models, d.Model, tmpl)
+			presetEffortFollow(e, efforts)
+			widget.Select(c, &d.Effort, presetEffortOptions(tx, efforts, def, d.Effort)).AlignSelf(ui.Start).MinWidth(180).Label(tx.SettingsSubEffort())
 		})
 		field(c, t, tx.SettingsSubPermission(), tx.SettingsSubPermissionNote(), nil, func() {
 			widget.Select(c, &d.Permission, followOptions(tx, tmpl.Permissions, d.Permission)).AlignSelf(ui.Start).MinWidth(180).Label(tx.SettingsSubPermission())
@@ -732,32 +744,6 @@ func presetFields(c *ui.Context, t *theme.Tokens, e *presetEdit, wide bool, colu
 	})
 	field(c, t, tx.SettingsSubArgs(), tx.SettingsSubArgsNote(), nil, func() {
 		commandField(c, t, &d.Args, tx.SettingsSubArgs(), "")
-	})
-}
-
-// presetModelField is the model's field, with a button listing the template's
-// common ones: any other name goes in too.
-func presetModelField(c *ui.Context, t *theme.Tokens, e *presetEdit, tmpl *SpawnTemplate) {
-	tx := locales.In(c.Locale())
-	d := &e.Entry
-	ui.Row(c).Gap(theme.Space(1.5)).AlignItems(ui.Center).Children(func() {
-		ui.Box(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-			commandField(c, t, &d.Model, tx.SettingsSubModel(), tx.SettingsSubFollowConfig())
-		})
-		if len(tmpl.Models) == 0 {
-			return
-		}
-		b := widget.IconButton(c, icons.ChevronDown, tx.SettingsSubModelSuggest()).Shrink(0)
-		if b.Clicked() {
-			e.modelMenu = !e.modelMenu
-		}
-		items := make([]widget.MenuItem, len(tmpl.Models))
-		for i, model := range tmpl.Models {
-			items[i] = widget.MenuItem{Label: model}
-		}
-		if i := widget.Menu(c, b, &e.modelMenu, items); i >= 0 {
-			d.Model = tmpl.Models[i]
-		}
 	})
 }
 

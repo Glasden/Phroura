@@ -74,6 +74,7 @@ func (a *App) startServe(c *connection, helper string) {
 					c.launchEpoch++
 					c.launchSent = nil
 					a.syncLaunchSettings()
+					a.resetAgentModels()
 					a.serverHome, a.tmuxAvailable = h.Home, h.Tmux.Available
 					a.m.NoTmux = !h.Tmux.Available
 					a.setupHello(c, h.Home, h.Tmux.Available)
@@ -158,6 +159,7 @@ func (a *App) startServe(c *connection, helper string) {
 				}
 				if s.Kind != chanb.Ready {
 					c.launchReady = false
+					c.modelsReady = false
 					// A serve started again knows nothing of the old one's jobs.
 					a.gitJobsLost(c)
 					a.fsJobsLost(c)
@@ -178,6 +180,8 @@ func (a *App) startServe(c *connection, helper string) {
 				a.watchesReady(c)
 				a.endLeftSearch(c)
 				a.chatsReady(c, s.Chat)
+				// An editor open since the hello asks for its models again.
+				c.modelsReady = true
 				a.AfterFrame()
 			})
 		},

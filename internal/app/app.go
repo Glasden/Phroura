@@ -184,6 +184,7 @@ type App struct {
 	projectsStart                map[string]bool
 	sessionDirs                  map[string]string
 	setup                        *setupConnection
+	modelsEpoch                  int // agent.models answers of an older hello are dropped (ADR-0073)
 	setupMemory                  view.SetupMemory
 	setupMemoryReady             bool
 	spawnState                   chana.SpawnState
@@ -923,6 +924,8 @@ func (a *App) do(action view.Action) {
 		a.chatModels(action.Session)
 	case view.DoChatModelChoose:
 		a.chatModelChoose(action.Session, action.ID, action.Name)
+	case view.DoAgentModels:
+		a.agentModels(action.Agent, action.On)
 	case view.DoChatCopy:
 		a.chatCopy(action.Name)
 	case view.DoChatLink:

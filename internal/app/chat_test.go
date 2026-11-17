@@ -78,6 +78,10 @@ type chatServe struct {
 	send    func(proto.ChatSendParams) (proto.ChatSendResult, error)
 	sends   []proto.ChatSendParams
 	models  func(proto.ChatModelsParams) (proto.ChatModelsResult, error)
+	// agentModels answers agent.models, nothing listed without it; agentModelAsks are
+	// the kinds asked for.
+	agentModels    func(proto.AgentModelsParams) (proto.AgentModelsResult, error)
+	agentModelAsks []string
 	// image answers chat.image, not_found without it; images are the pieces asked for.
 	image  func(proto.ChatImageParams) (proto.ChatImageResult, error)
 	images []proto.ChatImageParams
@@ -248,6 +252,19 @@ func (f *chatServe) dial(context.Context) (io.ReadWriteCloser, error) {
 			if answer != nil {
 				return answer(p)
 			}
+		case proto.MethodAgentModels:
+			var p proto.AgentModelsParams
+			if err := r.Decode(&p); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			f.agentModelAsks = append(f.agentModelAsks, p.Agent)
+			answer := f.agentModels
+			f.mu.Unlock()
+			if answer == nil {
+				return proto.AgentModelsResult{Models: []proto.AgentModelOption{}}, nil
+			}
+			return answer(p)
 		case proto.MethodChatImage:
 			var p proto.ChatImageParams
 			if err := r.Decode(&p); err != nil {

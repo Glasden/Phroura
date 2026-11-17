@@ -15782,18 +15782,196 @@ func (msgs Messages) SettingsSubModel() string {
 	return Catalog.Format(msgs.locale, "settingsSubModel", nil)
 }
 
-// SettingsSubModelSuggest says "Common models"
+// SettingsSubModelCustom says "Custom…"
 // in the language the app shows.
 //
-// Settings, Sub-agents, editing a preset: names the button listing models.
-func SettingsSubModelSuggest() string { return In(i18n.Locale()).SettingsSubModelSuggest() }
+// Settings, Sub-agents, editing a preset: last choice of the model
+// dropdown, which turns it into a text field.
+func SettingsSubModelCustom() string { return In(i18n.Locale()).SettingsSubModelCustom() }
 
-// SettingsSubModelSuggest says "Common models"
+// SettingsSubModelCustom says "Custom…"
 // in the language of msgs.
 //
-// Settings, Sub-agents, editing a preset: names the button listing models.
-func (msgs Messages) SettingsSubModelSuggest() string {
-	return Catalog.Format(msgs.locale, "settingsSubModelSuggest", nil)
+// Settings, Sub-agents, editing a preset: last choice of the model
+// dropdown, which turns it into a text field.
+func (msgs Messages) SettingsSubModelCustom() string {
+	return Catalog.Format(msgs.locale, "settingsSubModelCustom", nil)
+}
+
+// SettingsSubModelCustomTag says "custom"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: after a model in the dropdown
+// that the list from the server does not have, as the user typed it.
+func SettingsSubModelCustomTag() string { return In(i18n.Locale()).SettingsSubModelCustomTag() }
+
+// SettingsSubModelCustomTag says "custom"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: after a model in the dropdown
+// that the list from the server does not have, as the user typed it.
+func (msgs Messages) SettingsSubModelCustomTag() string {
+	return Catalog.Format(msgs.locale, "settingsSubModelCustomTag", nil)
+}
+
+// SettingsSubModelList says "Choose from the list"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: names the button beside the
+// model's text field that brings the dropdown back.
+func SettingsSubModelList() string { return In(i18n.Locale()).SettingsSubModelList() }
+
+// SettingsSubModelList says "Choose from the list"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: names the button beside the
+// model's text field that brings the dropdown back.
+func (msgs Messages) SettingsSubModelList() string {
+	return Catalog.Format(msgs.locale, "settingsSubModelList", nil)
+}
+
+// SettingsSubModelLoading says "Reading the models on the server…"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: under the model dropdown while
+// the server is asked for its models.
+func SettingsSubModelLoading() string { return In(i18n.Locale()).SettingsSubModelLoading() }
+
+// SettingsSubModelLoading says "Reading the models on the server…"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: under the model dropdown while
+// the server is asked for its models.
+func (msgs Messages) SettingsSubModelLoading() string {
+	return Catalog.Format(msgs.locale, "settingsSubModelLoading", nil)
+}
+
+// SettingsSubModelsCodex says "From Codex's model catalog on the server."
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: under the model dropdown, where
+// its Codex models came from.
+func SettingsSubModelsCodex() string { return In(i18n.Locale()).SettingsSubModelsCodex() }
+
+// SettingsSubModelsCodex says "From Codex's model catalog on the server."
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: under the model dropdown, where
+// its Codex models came from.
+func (msgs Messages) SettingsSubModelsCodex() string {
+	return Catalog.Format(msgs.locale, "settingsSubModelsCodex", nil)
+}
+
+// SettingsSubModelsAgy says "From agy models on the server."
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: under the model dropdown, where
+// its Antigravity models came from; agy models is a command.
+func SettingsSubModelsAgy() string { return In(i18n.Locale()).SettingsSubModelsAgy() }
+
+// SettingsSubModelsAgy says "From agy models on the server."
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: under the model dropdown, where
+// its Antigravity models came from; agy models is a command.
+func (msgs Messages) SettingsSubModelsAgy() string {
+	return Catalog.Format(msgs.locale, "settingsSubModelsAgy", nil)
+}
+
+// SettingsSubModelsClaude says "Claude Code's aliases, with the extra choices in its cache on the server."
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: under the model dropdown, what
+// its Claude Code models are.
+func SettingsSubModelsClaude() string { return In(i18n.Locale()).SettingsSubModelsClaude() }
+
+// SettingsSubModelsClaude says "Claude Code's aliases, with the extra choices in its cache on the server."
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: under the model dropdown, what
+// its Claude Code models are.
+func (msgs Messages) SettingsSubModelsClaude() string {
+	return Catalog.Format(msgs.locale, "settingsSubModelsClaude", nil)
+}
+
+// SettingsSubModelsOffline says "Connect to list the models on the server. These are built-in suggestions."
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: under the model dropdown while
+// not connected.
+func SettingsSubModelsOffline() string { return In(i18n.Locale()).SettingsSubModelsOffline() }
+
+// SettingsSubModelsOffline says "Connect to list the models on the server. These are built-in suggestions."
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: under the model dropdown while
+// not connected.
+func (msgs Messages) SettingsSubModelsOffline() string {
+	return Catalog.Format(msgs.locale, "settingsSubModelsOffline", nil)
+}
+
+// SettingsSubModelsMissing says "Could not read the models on the server. These are built-in suggestions."
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: under the model dropdown when the
+// server gave no models (agent not installed, or reading failed).
+func SettingsSubModelsMissing() string { return In(i18n.Locale()).SettingsSubModelsMissing() }
+
+// SettingsSubModelsMissing says "Could not read the models on the server. These are built-in suggestions."
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: under the model dropdown when the
+// server gave no models (agent not installed, or reading failed).
+func (msgs Messages) SettingsSubModelsMissing() string {
+	return Catalog.Format(msgs.locale, "settingsSubModelsMissing", nil)
+}
+
+// SettingsSubModelsRefresh says "Refresh"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: button after the model dropdown's
+// source, reading the models on the server again.
+func SettingsSubModelsRefresh() string { return In(i18n.Locale()).SettingsSubModelsRefresh() }
+
+// SettingsSubModelsRefresh says "Refresh"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: button after the model dropdown's
+// source, reading the models on the server again.
+func (msgs Messages) SettingsSubModelsRefresh() string {
+	return Catalog.Format(msgs.locale, "settingsSubModelsRefresh", nil)
+}
+
+// SettingsSubModelsRetry says "Retry"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: button after
+// settingsSubModelsMissing, reading the models on the server again.
+func SettingsSubModelsRetry() string { return In(i18n.Locale()).SettingsSubModelsRetry() }
+
+// SettingsSubModelsRetry says "Retry"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: button after
+// settingsSubModelsMissing, reading the models on the server again.
+func (msgs Messages) SettingsSubModelsRetry() string {
+	return Catalog.Format(msgs.locale, "settingsSubModelsRetry", nil)
+}
+
+// SettingsSubEffortDefault says "default"
+// in the language the app shows.
+//
+// Settings, Sub-agents, editing a preset: after the effort the chosen model
+// uses by default, in the effort dropdown.
+func SettingsSubEffortDefault() string { return In(i18n.Locale()).SettingsSubEffortDefault() }
+
+// SettingsSubEffortDefault says "default"
+// in the language of msgs.
+//
+// Settings, Sub-agents, editing a preset: after the effort the chosen model
+// uses by default, in the effort dropdown.
+func (msgs Messages) SettingsSubEffortDefault() string {
+	return Catalog.Format(msgs.locale, "settingsSubEffortDefault", nil)
 }
 
 // SettingsSubEffort says "Thinking effort"

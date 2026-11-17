@@ -30,14 +30,17 @@ type StatuslineMessages struct{ Title, About func(locales.Messages) string }
 // (ADR-0018). Everything specific to a harness is data here, so that
 // compilePreset has no branch on a kind. spikes/08-preset-flags measured it.
 type SpawnTemplate struct {
-	ExecProgram            string // exec program when Base is empty
-	ExecArgs               string // right after the program, before flags
-	ExecResume             string // after flags, with {id}
-	ExecTail               string // redirections at the end of the line
-	ExecNoSplit            bool   // exec leaves its pane empty
-	Settings               string // flag taking one JSON of settings
-	Model                  string
-	Models                 []string // suggestions; free text is allowed
+	ExecProgram string // exec program when Base is empty
+	ExecArgs    string // right after the program, before flags
+	ExecResume  string // after flags, with {id}
+	ExecTail    string // redirections at the end of the line
+	ExecNoSplit bool   // exec leaves its pane empty
+	Settings    string // flag taking one JSON of settings
+	Model       string
+	Models      []proto.AgentModelOption // offered where the server lists none (ADR-0073)
+	// ModelsFrom says where the server's list of its models comes from, under
+	// the editor's dropdown (§6.27).
+	ModelsFrom             func(locales.Messages) string
 	Effort                 string
 	Efforts                []string
 	Permission             string
@@ -72,7 +75,7 @@ var agentInfos = withLaunchDefaults([]AgentInfo{
 		ExecProgram: "claude", ExecArgs: "-p --output-format json", ExecResume: "--resume {id}",
 		ExecTail: `< "$PHROURA_PROMPT_FILE" > "$PHROURA_RESULT_FILE"`, ExecNoSplit: true,
 		Settings: "--settings", Model: "--model %s",
-		Models: []string{"opus", "sonnet", "haiku", "fable", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1"},
+		Models: proto.ClaudeModelAliases(), ModelsFrom: locales.Messages.SettingsSubModelsClaude,
 		Effort: "--effort %s", Efforts: []string{"low", "medium", "high", "xhigh", "max"},
 		Permission: "--permission-mode %s", Permissions: []string{"manual", "acceptEdits", "auto", "dontAsk", "plan"},
 		TierFast: SpawnPiece{Setting: `"fastMode":true`}, TierStandard: SpawnPiece{Setting: `"fastMode":false`},
@@ -89,8 +92,9 @@ var agentInfos = withLaunchDefaults([]AgentInfo{
 	{Spawn: &SpawnTemplate{
 		ExecProgram: "codex", ExecArgs: "exec --skip-git-repo-check", ExecResume: "resume {id}",
 		ExecTail: `-o "$PHROURA_RESULT_FILE" - < "$PHROURA_PROMPT_FILE"`,
-		Model:    "-m %s", Models: []string{"gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol"},
-		Effort: `-c 'model_reasoning_effort="%s"'`, Efforts: []string{"low", "medium", "high", "xhigh", "max"},
+		Model:    "-m %s", Models: modelIDs("gpt-6.1-sol", "gpt-6-astra", "gpt-6.1-terra", "gpt-6-sol"),
+		ModelsFrom: locales.Messages.SettingsSubModelsCodex,
+		Effort:     `-c 'model_reasoning_effort="%s"'`, Efforts: []string{"low", "medium", "high", "xhigh", "max"},
 		Permission: "--sandbox %s", Permissions: []string{"read-only", "workspace-write"},
 		TierFast: SpawnPiece{Flag: `-c 'service_tier="priority"'`}, TierStandard: SpawnPiece{Flag: `-c 'service_tier="default"'`},
 		HideFooter: SpawnPiece{Flag: `-c 'tui.status_line=[]'`},
@@ -113,14 +117,24 @@ var agentInfos = withLaunchDefaults([]AgentInfo{
 		ExecProgram: "agy", ExecArgs: "--output-format json", ExecResume: "--conversation {id}",
 		ExecTail: `-p "$(cat "$PHROURA_PROMPT_FILE")" > "$PHROURA_RESULT_FILE"`, ExecNoSplit: true,
 		Settings: "--settings", Model: "--model %s",
-		Models: []string{"gemini-4-hydrogen", "gemini-4-argon", "gemini-3.8-flash", "claude-opus-5-5", "claude-sonnet-5-5"},
-		Effort: "--effort %s", Efforts: []string{"low", "medium", "high", "xhigh", "max"},
+		Models:     modelIDs("gemini-4-hydrogen", "gemini-4-argon", "gemini-3.8-flash", "claude-opus-5-5", "claude-sonnet-5-5"),
+		ModelsFrom: locales.Messages.SettingsSubModelsAgy,
+		Effort:     "--effort %s", Efforts: []string{"low", "medium", "high", "xhigh", "max"},
 		Permission: "--mode %s", Permissions: []string{"accept-edits", "auto", "plan"},
 		SystemKeepsFirst: true,
 		Dangerous:        []string{"--dangerously-skip-permissions"},
 	}, Statusline: &StatuslineMessages{Title: locales.Messages.SettingsAgyStatuslineTitle, About: locales.Messages.SettingsAgyStatuslineAbout}, Kind: proto.AgentAgy, Name: "Antigravity", Icon: icons.Antigravity, ResumeArgs: "--conversation {id}", Listed: true},
 	{Kind: proto.AgentOpenCode, Name: "OpenCode", Icon: icons.OpenCode, Command: "opencode", Listed: true},
 })
+
+// modelIDs are suggestions by their IDs alone.
+func modelIDs(ids ...string) []proto.AgentModelOption {
+	out := make([]proto.AgentModelOption, len(ids))
+	for i, id := range ids {
+		out[i] = proto.AgentModelOption{ID: id}
+	}
+	return out
+}
 
 func withLaunchDefaults(infos []AgentInfo) []AgentInfo {
 	for i := range infos {

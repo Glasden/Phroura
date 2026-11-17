@@ -7,10 +7,12 @@ import (
 	"phroura/internal/ui/theme"
 )
 
-// Option is one choice of a Select.
+// Option is one choice of a Select. Detail, when set, follows the label in
+// TextSecondary, as a model's ID after its name.
 type Option[T comparable] struct {
-	Value T
-	Label string
+	Value  T
+	Label  string
+	Detail string
 }
 
 // Select builds a dropdown (docs/DESIGN.md §9) choosing *selected among
@@ -27,14 +29,14 @@ func Select[T comparable](c *ui.Context, selected *T, options []Option[T], o ...
 	cfg := collect(o)
 	sel := ui.SelectBase(c, selected)
 	trigger := fieldTrigger(t, cfg.faded(sel.Trigger.Disabled(cfg.disabled)), sel.Open())
-	label := ""
+	var shown Option[T]
 	for _, op := range options {
 		if op.Value == *selected {
-			label = op.Label
+			shown = op
 		}
 	}
 	trigger.Children(func() {
-		ui.Text(c, label).SingleLine().Grow(1).FontSize(t.Type.Body.Size).TextColor(t.Color.Text)
+		optionText(c, t, shown)
 		chevron(c, t)
 	})
 	keyOverlay(c, sel.Open(), selected)
@@ -48,7 +50,7 @@ func Select[T comparable](c *ui.Context, selected *T, options []Option[T], o ...
 				item.Background(t.Color.StateHover)
 			}
 			item.Children(func() {
-				ui.Text(c, op.Label).SingleLine().Grow(1).FontSize(t.Type.Body.Size).TextColor(t.Color.Text)
+				optionText(c, t, op)
 				check := ui.Box(c).Size(t.Icon.Medium, t.Icon.Medium).TextColor(t.Color.TextSecondary)
 				if op.Value == *selected {
 					check.Children(func() { icons.Icon(c, icons.Check, t.Icon.Medium) })
@@ -57,6 +59,19 @@ func Select[T comparable](c *ui.Context, selected *T, options []Option[T], o ...
 		}
 	})
 	return trigger
+}
+
+// optionText is an option's label, and its detail after it, taking the row's
+// width; the label keeps its room, the detail gives way first.
+func optionText[T comparable](c *ui.Context, t *theme.Tokens, op Option[T]) {
+	if op.Detail == "" {
+		ui.Text(c, op.Label).SingleLine().Grow(1).FontSize(t.Type.Body.Size).TextColor(t.Color.Text)
+		return
+	}
+	ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, op.Label).SingleLine().Shrink(0).FontSize(t.Type.Body.Size).TextColor(t.Color.Text)
+		ui.Text(c, op.Detail).SingleLine().Grow(1).Shrink(1).MinWidth(0).FontSize(t.Type.Small.Size).TextColor(t.Color.TextSecondary)
+	})
 }
 
 // fieldTrigger styles the trigger of a dropdown: Height.Field high,

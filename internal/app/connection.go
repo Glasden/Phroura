@@ -76,6 +76,7 @@ type connection struct {
 	launchBusy       bool                   // UI thread; serializes publications, keeping the latest last
 	launchSent       *proto.LaunchSetParams // UI thread; last attempted settings on this serve
 	chatQueue        *chatQueue             // UI thread; Chat's calls, on the serve that is ready
+	modelsReady      bool                   // UI thread; serve is Ready, agent.models can go (ADR-0073)
 	// browser is browser control on this connection (ADR-0035).
 	browser *connBrowser
 }
@@ -104,6 +105,8 @@ func (c *connection) close() {
 func (a *App) retire(c *connection) {
 	if a.current == c {
 		a.clearSpawnExpiry()
+		// The models were this connection's; a read still out is dropped.
+		a.resetAgentModels()
 		// Hooks can be missed while SSH is down. Keep the sidebar's last
 		// status, but require a new hook, or the agent's own record read over
 		// the next connection (applySelf), before sending to its terminal.

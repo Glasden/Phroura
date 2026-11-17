@@ -73,13 +73,15 @@ var subagentScreens = []screen{
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := subagentsModel(t, l, now)
 			editing(t, m, AgentCodex, "review")
+			m.Host.State = ConnConnected
+			m.AgentModels = map[string]AgentModelCatalog{AgentCodex: {Loaded: true, Models: codexCatalog()}}
 			d := &m.Settings.SubagentsPage.Edit.Entry
 			d.System = l.s("只读审查，发现问题按严重度排序。\n不要修改文件。", "Review read-only and rank findings by severity.\nDo not change any file.")
 			d.Args = "--yolo"
 			return m
 		},
 		want: func(tx locales.Messages) []string {
-			return []string{tx.SettingsSubDescription(), tx.SettingsSubModel(), tx.SettingsSubTier(), tx.SettingsSubSystem(), tx.SettingsSubFinal(),
+			return []string{tx.SettingsSubDescription(), tx.SettingsSubModel(), "GPT-6-Astra", tx.SettingsSubModelsCodex(), tx.SettingsSubTier(), tx.SettingsSubSystem(), tx.SettingsSubFinal(),
 				tx.SettingsSubWarnDangerous("--yolo"), tx.SettingsSubSave(), tx.SettingsSubCopy(), tx.SettingsSubDelete()}
 		}},
 	// A new one, wrong as typed, and the narrowest window.
