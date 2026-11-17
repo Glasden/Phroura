@@ -1,6 +1,6 @@
 # ADR-0061 agy（Antigravity CLI）是第四个 agent：状态靠 hook 加读屏，Chat 读它自己写的 transcript_full.jsonl，可选包装 statusLine
 
-- 状态：已采纳（用户 2026-11-16 定了 hook 的保险写法、可选的 statusLine 包装和"做到发送为止"；第 3 级的结果见文末"验证结果"，第 4、5 级待验证；"新开的 agy 的第一条消息要在终端里发"已被 ADR-0062 取代；用户行的图片数恒为 0 和"不做：附件"已被 ADR-0063 取代）
+- 状态：已采纳（用户 2026-11-16 定了 hook 的保险写法、可选的 statusLine 包装和"做到发送为止"；第 3 级的结果见文末"验证结果"，第 4、5 级待验证；"新开的 agy 的第一条消息要在终端里发"已被 ADR-0062 取代；用户行的图片数恒为 0 和"不做：附件"已被 ADR-0063 取代；委派能力"取最保守的、不声明 `Spawn`"已被 ADR-0065 取代）
 - 日期：2026-11-16
 
 ## 背景
@@ -27,7 +27,7 @@ helper 只依赖标准库（不变量 7），读不了 SQLite；有了这份 JSO
 - 新 kind `agy`（常量 `AgentAgy`），界面上的名字是 Antigravity，标志取 lobe-icons 的 `antigravity`。识别：进程名为 `agy`，取窗格里最上层的那个（agy 跑命令时会再起同名的子进程）。
 - **Gemini CLI 仍然只识别**，表里的登记不动。它和 agy 是两个产品，只是都把东西放在 `~/.gemini` 下；agy 的路径一律限定在 `antigravity-cli/` 和 `config/` 里。
 - 默认启动命令 `agy`，恢复 `agy --conversation {id}`。项目行默认不显示它的按钮（同 pi）。
-- 委派能力（ADR-0027）取最保守的：`WaitPoll`、`NoInterrupt`，不声明 `Spawn`。
+- 委派能力（ADR-0027）取最保守的：`WaitPoll`、`NoInterrupt`，不声明 `Spawn`。（已被 ADR-0065 取代：声明 `Spawn`、`WaitBackground`，打断仍是 `NoInterrupt`。）
 - 最低版本 1.5.4（第 3 节）。这是文档上的要求，写进 protocol 附录 B 和设置页卡片的说明；setup 不探测版本。
 
 ### 2. 目录和 setup 的目标

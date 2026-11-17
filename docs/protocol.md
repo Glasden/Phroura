@@ -816,7 +816,7 @@ agy 的状态栏映射如下；`idle` 不带 `turnEnd`，回合结束仍由 `Sto
 - 活动日志只记预设名、kind、`cwd`、prompt 的长度和哈希前缀，不记正文；委派另记名字、轮次和 `checks` 的条数，不记命令。
 - **委派**（ADR-0027）：字段规则见 §7.8 和 §6.12。`prev` 的会话还在快照里时，它必须是调用方的子会话（`spawn.id` 是 `prev`、`spawn.parent` 是调用方、`spawn.name` 和这一条的 `name` 相同），否则 `invalid_params`；名字唯一性的检查不算它。批准之后终端经 `agent.launch` 的 `replace` 先关掉它再启动。它已经不在快照里时不用关，照常启动。卡片上这一条写明续接哪个委派、第几轮，以及会先关掉哪个会话。
 - `presetFp` 是这个预设里影响命令行的字段（kind、模式、基底、model、effort、档位、权限、系统提示词、参数）的规范 JSON 的 sha256 前 16 位十六进制；`model`、`effort` 是预设里写的值。CLI 拿它们和上一轮的 `meta.json` 比，报告预设的变化。
-- `wait` 是调用方作为协调者时的等待方式：按已验证会话在快照里的 `agent.kind` 查 `proto.Agents` 的这项能力（Claude Code 是 `background`），查不到 kind 或没有声明时是 `poll`。最坏是多花几个回合，不会一直阻塞。
+- `wait` 是调用方作为协调者时的等待方式：按已验证会话在快照里的 `agent.kind` 查 `proto.Agents` 的这项能力（Claude Code、agy 是 `background`，ADR-0065），查不到 kind 或没有声明时是 `poll`。最坏是多花几个回合，不会一直阻塞。
 - 会话名由终端生成：`ph-<cwd 末段>-<n>`，一批之内也不重复。左栏里父会话活着就归在它下面，父会话没了按自己的起始目录归进项目（ADR-0032）。
 - agent 不参与布局：子会话进左栏并归在父会话下面。只有用户打开了"子 agent 自动分屏"（默认关，DESIGN §2.3，ADR-0017）时，终端才在父会话旁边开一个组，不移动键盘焦点和任何组选中的成员。
 
@@ -1640,10 +1640,10 @@ serve 在 `hello` 后执行一次，之后每 10 分钟执行一次：
 
 serve 依次做：
 
-1. 校验参数（`cwd` 现在解析出来的必须还是它自己：批准之后目录被换成了别的，就返回 `not_found`，不启动），拼好整行：`<helper> __spawn <id> started; <命令>; <helper> __spawn <id> exited <退出码变量>`。`<helper>`、`<id>` 经过 shell 转义。整行超过 4095 字节返回 `invalid_params`，不建会话：shell 没就绪时 tty 的规范模式会截断它，截断的前缀照样执行（`spikes/08-preset-flags`）。`<命令>` 去掉结尾的空白和 `;`；结尾是 `&`、`|`、`\` 或开头是 `exec ` 时返回 `invalid_params`（`&` 在 zsh、fish 下不是语法错误，尾部会立刻跑；`\` 把尾部变成命令的参数；`exec` 让 shell 自己变成作业）。`tui` 模式再追加适配器的参数（如 `-- "$(cat "$PHROURA_PROMPT_FILE")"`）。退出码变量按 `tmux show -gv default-shell`（`default-command` 非空时取它的第一个词）选：`sh`、`bash`、`dash`、`zsh`、`ksh` 用 `$?`，`fish` 用 `$status`，其它返回 `unsupported`；fish 低于 3.4 时 `tui` 模式返回 `unsupported`（它不认 `$(...)`，下面的检查也查不出）。整行要通过 `tmux.newSession` 的 `input` 校验，再让同一个 shell 只解析不执行：`<shell> -n -c '<整行>'`（zsh 加 `-f`，fish 加 `--no-config`，超时 2 秒）。退出码非 0 返回 `invalid_params`（message 是固定文字，不转发 shell 的诊断），否则未闭合的引号会让会话停在续行状态、吞掉之后的输入。shell 不在或超时就跳过这项检查（不变量 7）。两种写法查不出来，是已知的限制：以注释结尾的预设尾部不跑，命令结束后读出来是 `interrupted`；`exec` 写在别的位置（`cd x && exec …`），shell 变成作业，结束后读出来是 `closed`。
+1. 校验参数（`cwd` 现在解析出来的必须还是它自己：批准之后目录被换成了别的，就返回 `not_found`，不启动），拼好整行：`<helper> __spawn <id> started; <命令>; <helper> __spawn <id> exited <退出码变量>`。`<helper>`、`<id>` 经过 shell 转义。整行超过 4095 字节返回 `invalid_params`，不建会话：shell 没就绪时 tty 的规范模式会截断它，截断的前缀照样执行（`spikes/08-preset-flags`）。`<命令>` 去掉结尾的空白和 `;`；结尾是 `&`、`|`、`\` 或开头是 `exec ` 时返回 `invalid_params`（`&` 在 zsh、fish 下不是语法错误，尾部会立刻跑；`\` 把尾部变成命令的参数；`exec` 让 shell 自己变成作业）。`tui` 模式再追加适配器的参数（Claude、Codex 是 `-- "$(cat "$PHROURA_PROMPT_FILE")"`，agy 是 `-i "$(cat "$PHROURA_PROMPT_FILE")"`：它起来就提交这条，开头是 `-`、`/` 也照原文发给模型，S26）。退出码变量按 `tmux show -gv default-shell`（`default-command` 非空时取它的第一个词）选：`sh`、`bash`、`dash`、`zsh`、`ksh` 用 `$?`，`fish` 用 `$status`，其它返回 `unsupported`；fish 低于 3.4 时 `tui` 模式返回 `unsupported`（它不认 `$(...)`，下面的检查也查不出）。整行要通过 `tmux.newSession` 的 `input` 校验，再让同一个 shell 只解析不执行：`<shell> -n -c '<整行>'`（zsh 加 `-f`，fish 加 `--no-config`，超时 2 秒）。退出码非 0 返回 `invalid_params`（message 是固定文字，不转发 shell 的诊断），否则未闭合的引号会让会话停在续行状态、吞掉之后的输入。shell 不在或超时就跳过这项检查（不变量 7）。两种写法查不出来，是已知的限制：以注释结尾的预设尾部不跑，命令结束后读出来是 `interrupted`；`exec` 写在别的位置（`cd x && exec …`），shell 变成作业，结束后读出来是 `closed`。
    有 `replace` 时，按（这个 serve 的 socket、`tmuxId`、`created`）在 tmux 现有的会话里找它：找到就 `kill-session`，关的那一刻经 `if-shell -F` 在 tmux 里再比一次 `created`，id 被复用了就不关；最多等 5 秒直到 `list-sessions` 里没有它，还在就返回 `internal_error`，不启动；找不到说明已经没了，接着做。关掉的会话不随后面的失败回滚。
 2. 建 `~/.phroura/spawn/<id>/`（0700，`O_EXCL`、`O_NOFOLLOW` 加 rename，写法同 §6.10），写 `prompt.md`（0600），有 `system` 时写 `system.md`（0600，内容原样，不加来源行）。`prompt.md` 开头固定一行来源说明：`[phroura] This task was sent by the agent in session <parentName>, not typed by the user here.`。带 `round` 时再按下面的"事实"写 `base.json`，算不出来（没有 git、不是仓库、超时）也写，带上原因：它的耗时算在这一步里，子 agent 要在它之后才开始。
-3. 一次 tmux 调用建好会话并写选项，分开调用时轮询会看到没有选项的新会话：tmux 客户端在 `<cwd>` 里运行（§6.5）：`new-session -d -s <session> -x -y -e … -P -F '#{session_id} #{session_created} #{pid} #{socket_path}' ; set-option -t =<session>: status off ; set-option … @phroura-spawn <id> ; set-option … @phroura-parent <parent> ; set-option … @phroura-name <name> ; set-option … @phroura-preset <preset>`。环境变量：`PHROURA_SPAWN`、`PHROURA_PROMPT_FILE`、`PHROURA_RESULT_FILE`，有 `system` 时还有 `PHROURA_SYSTEM_FILE`。这里的 `;` 是单独的参数，用来分隔 tmux 命令，不按 §6.5 转义；值仍然按 §6.5 转义。
+3. 一次 tmux 调用建好会话并写选项，分开调用时轮询会看到没有选项的新会话：tmux 客户端在 `<cwd>` 里运行（§6.5）：`new-session -d -s <session> -x -y -e … -P -F '#{session_id} #{session_created} #{pid} #{socket_path}' ; set-option -t =<session>: status off ; set-option … @phroura-spawn <id> ; set-option … @phroura-parent <parent> ; set-option … @phroura-name <name> ; set-option … @phroura-preset <preset>`。环境变量：`PHROURA_SPAWN`、`PHROURA_PROMPT_FILE`、`PHROURA_RESULT_FILE`，有 `system` 时还有 `PHROURA_SYSTEM_FILE`（`proto.Agents` 声明了 `SpawnSystemInPrompt` 的 kind 除外，见下面的 `prompt.md`）。这里的 `;` 是单独的参数，用来分隔 tmux 命令，不按 §6.5 转义；值仍然按 §6.5 转义。
 4. 原子写 `meta.json`（tmp 加 rename）。
 5. 叫轮询 goroutine 立刻查一次（§6.5）。子会话的第一个 hook 不会因为终端的快照还没更新而丢。
 6. 把整行当作用户输入发进会话的登录 shell（同 `tmux.newSession` 的 `input`），返回。
@@ -1657,6 +1657,11 @@ serve 依次做：
   meta.json       serve 写，之后不变：id、kind、preset、mode、parent、parentSocket、resume、name、session、tmuxId、socket、created、cwd、serverPid、serverStart，委派另有 round、prev、msgKey、writes、checks、presetFp、model、effort
   prompt.md       serve 写；__spawn exited 时删除
   system.md       serve 写，只在 agent.launch 带 system 时有；__spawn exited 时删除
+                  没有系统提示词参数的 kind（`SpawnSystemInPrompt`，目前只有 agy，ADR-0065）不写 system.md、不设 PHROURA_SYSTEM_FILE：
+                  不带 resume 时把 system 放进 prompt.md 的开头（`proto.SpawnPromptWithSystem`：一行
+                  "[phroura] Standing instructions for this whole conversation, from the user's preset:"、空行、
+                  system、空行，再接平常的内容）；带 resume 时丢掉，它在对话的第一条消息里。这时 system 和
+                  prompt 加起来超过 120 KiB 是 invalid_params（两者进同一个参数，Linux 单个参数上限 128 KiB）
   events.ndjson   __spawn 和 hook 追加，每行小于 4 KiB，O_APPEND；见下
   replies/<e>.md  tui 模式的回复，hook 写，tmp 加 rename；<e> 是事件 id；超过 256 KiB 截断，事件行标 truncated
   result.md       exec 模式的结果，由预设命令写到 $PHROURA_RESULT_FILE；怎么读见下面的"result.md 的解读"
@@ -1674,7 +1679,7 @@ serve 依次做：
 
 委派的字段（`round`、`prev`、`msgKey`、`writes`、`checks`、`presetFp`、`model`、`effort`）只在 `round` ≥ 1 时出现，`round` 大于 1 时必须有 `prev`；`writes`、`checks`、`msgKey` 的规则见 §7.8，`presetFp` 是 16 位十六进制，`model`、`effort` 规则同预设的同名字段（ADR-0018）。不合规则返回 `invalid_params`。这几个字段只给 CLI 读，serve 只据 `round` 决定写不写 `base.json`、`end.json`，从不执行 `checks`。`O_EXCL` 的文件都先写临时文件再 `link` 成目标名，目标已存在就放弃：读的一方要么看不到，要么看到完整的内容。
 
-**caller**（ADR-0045）：运行 CLI 的那个 agent 对话和它的后台任务，是调用方 harness 的一项能力，由适配器从环境里读，核心只当不透明的字符串比较。`conversation` 是这个对话的记录在 `chat.subscribe` 里的标识（Claude 是记录文件名去掉 `.jsonl`，取自 `CLAUDE_CODE_SESSION_ID`）；`task` 是 harness 给这次命令的后台任务 id（Claude 是 `readlink /proc/self/fd/1` 匹配 `/tasks/<id>.output` 时的 `<id>`；前台运行时也有，只是记录里找不到它）。两个都匹配 `^[0-9A-Za-z_-]{1,64}$`，不匹配的省略；都没有时不写 `caller`（`announced` 写 `{}`）。`at` 是这个 CLI 开始运行的时刻（RFC 3339，UTC，带小数秒），有 `conversation` 时才写（ADR-0052）：记录里永远不出现 `task` 时（Claude Code Mode 的代码里跑的命令、前台运行的命令），Chat 靠它把这一轮放到发起它的那次调用附近。读的一方把不是 JSON 的 `announced`（旧的空文件）当作没有 `caller`。`brief.md`、`result.json`、`caller` 写不了（沙箱、权限）只少显示，不影响委派，stderr 不另提示。
+**caller**（ADR-0045）：运行 CLI 的那个 agent 对话和它的后台任务，是调用方 harness 的一项能力，由适配器从环境里读，核心只当不透明的字符串比较。`conversation` 是这个对话的记录在 `chat.subscribe` 里的标识（Claude 是记录文件名去掉 `.jsonl`，取自 `CLAUDE_CODE_SESSION_ID`；agy 是 `brain/<id>` 的 `<id>`，取自 `ANTIGRAVITY_CONVERSATION_ID`）；`task` 是 harness 给这次命令的后台任务 id（Claude 是 `readlink /proc/self/fd/1` 匹配 `/tasks/<id>.output` 时的 `<id>`；前台运行时也有，只是记录里找不到它；agy 没有，它的命令跑在伪终端上）。两个都匹配 `^[0-9A-Za-z_-]{1,64}$`，不匹配的省略；都没有时不写 `caller`（`announced` 写 `{}`）。`at` 是这个 CLI 开始运行的时刻（RFC 3339，UTC，带小数秒），有 `conversation` 时才写（ADR-0052）：记录里永远不出现 `task` 时（Claude Code Mode 的代码里跑的命令、前台运行的命令），Chat 靠它把这一轮放到发起它的那次调用附近。读的一方把不是 JSON 的 `announced`（旧的空文件）当作没有 `caller`。`brief.md`、`result.json`、`caller` 写不了（沙箱、权限）只少显示，不影响委派，stderr 不另提示。
 
 每次派发一个新目录，所以 `result.md` 不会是旧的：`codex exec -o` 失败时既不创建也不动已有文件。
 
@@ -1689,12 +1694,13 @@ serve 依次做：
  "sessionId": "01a1…", "turnId": "01a1…", "transcript": "/home/u/.codex/sessions/…", "reply": true, "truncated": false, "bgWork": false}
 ```
 
-- `via` 是 `spawn`（`__spawn`）、`hook` 或 `serve`（见"状态"）。`event` 是 agent 原生的事件名（`SessionStart`、`UserPromptSubmit`、`Stop`、`StopFailure`、`Interrupt`、`SubagentStart`、`SubagentStop`、`agent-turn-complete` 等），只用来排查，`__spawn` 的是 `started`、`exited`。`turnId` 是 Codex 的 `turn_id`、Claude 的 `prompt_id`（`SessionStart` 没有）。下面几个没有时省略：`phase` 是适配器标出的角色，折叠和文件超限的规则只看它，不看原生事件名，所以接别的 harness 不用改核心：`start`（开始回合，`UserPromptSubmit`）、`interrupt`（Codex 的 `Interrupt`）、`subagent_start`、`subagent_stop`；回合结束看 `turnEnd`。`fallback` 是这一行的回复只在回合还没有回复时补上（Codex 的 notify）。`bgWork` 是 Claude 的 `Stop` 带了非空的 `background_tasks`（不看 `session_crons`，循环任务永远不会清空）。`continues` 是这个 `UserPromptSubmit` 接着当前回合，不是新任务（Claude 的后台任务结束时客户端自己提交的 `<task-notification>`），由适配器判断。`failed` 和 `error` 是回合因 API 错误结束（Claude 的 `StopFailure`），`error` 是错误文字，截到 1 KiB。
+- `via` 是 `spawn`（`__spawn`）、`hook` 或 `serve`（见"状态"）。`event` 是 agent 原生的事件名（`SessionStart`、`UserPromptSubmit`、`Stop`、`StopFailure`、`Interrupt`、`SubagentStart`、`SubagentStop`、`agent-turn-complete` 等），只用来排查，`__spawn` 的是 `started`、`exited`。`turnId` 是 Codex 的 `turn_id`、Claude 的 `prompt_id`（`SessionStart` 没有）、agy 的 `u<下标>`（这个回合的 `USER_INPUT` 在记录里的 `step_index`，见下面的"agy 读记录补全"）。下面几个没有时省略：`phase` 是适配器标出的角色，折叠和文件超限的规则只看它，不看原生事件名，所以接别的 harness 不用改核心：`start`（开始回合，`UserPromptSubmit`；agy 是 `invocationNum` 为 0 的 `PreInvocation`）、`interrupt`（Codex 的 `Interrupt`）、`subagent_start`、`subagent_stop`；回合结束看 `turnEnd`。`fallback` 是这一行的回复只在回合还没有回复时补上（Codex 的 notify）。`bgWork` 是 Claude 的 `Stop` 带了非空的 `background_tasks`（不看 `session_crons`，循环任务永远不会清空），agy 的 `Stop` 的 `fullyIdle` 为 false。`continues` 是这个 `UserPromptSubmit` 接着当前回合，不是新任务（Claude 的后台任务结束时客户端自己提交的 `<task-notification>`；agy 被后台任务、子 agent 的回信唤醒的回合），由适配器判断。`failed` 和 `error` 是回合因 API 错误结束（Claude 的 `StopFailure`），`error` 是错误文字，截到 1 KiB。
 - `started` 另外带 `shell`（调用者即 shell 的 pid）、`shellStart`（它在 `/proc/<pid>/stat` 的 starttime）、`pidns`（`/proc/self/ns/pid` 的链接值）；`exited` 带 `code`，挂起时带 `suspended: true`。
 - `hook` 在 `PHROURA_SPAWN` 非空时写这个目录，仍受不变量 6 约束（不输出、1 秒内结束、退出码 0）。先写目录再连终端，两者的失败互不影响。先把回复文件 rename 好，再追加事件行，读的一方才不会看到 `reply: true` 而文件还没有。下面三种不写：
   - 已有 `exit.json`：子 agent 退出后 shell 还在，用户在这个窗格里再起的 agent 继承同一个环境变量，它的事件不算这个子 agent 的。
   - hook 的进程祖先里没有 `started` 记的 `shell`：`new-session -e` 是会话级的环境，同一会话别的窗口里的 agent 也继承它，不挡住的话，子 agent 还卡在启动对话框时，别人的事件会先抢走绑定。
   - hook 的 agent 进程是几个会话共用的（§5.2）：这个环境变量不属于这个窗格。
+- **agy 读记录补全**（ADR-0065，S26）：agy 的 hook 不带回复，唤醒的回合和新回合的载荷也一样，所以适配器在所有守卫通过之后、写事件之前读一次记录末尾（同下面的 1 MiB 窗口，按行，认不出的行跳过；记录读不到就什么都不补）。`invocationNum` 为 0 的 `PreInvocation`：找 `step_index` 等于载荷 `initialNumSteps` 减 1 的最后一行（`/rewind` 会重用下标），是 `USER_INPUT` 就是新回合，`turnId` 为 `u<下标>`；是别的行是唤醒，标 `continues`、不带 `turnId`；找不到就按新回合、不带 `turnId`。`/rewind` 之后重打的消息会重用被回退的下标，`turnId` 和那个旧回合相同，折叠因此不开新回合、把它当作旧回合被重新打开（同"结束"里的规则），`join` 拿到的是新回复，这是已知的限制。用户回合的 `USER_INPUT` 在 hook 之前已经写好，唤醒回合的 `SYSTEM_MESSAGE` 写在下标 `initialNumSteps` 处，不影响判断。`Stop`：`turnId` 取最后一行 `USER_INPUT` 的 `u<下标>`（唤醒回合的结束因此归回原来的回合），回复取它之后最后一条 `content` 是非空字符串、没有 `tool_calls` 的 `PLANNER_RESPONSE`，同别的 kind 写成回复文件。
 - `exec` 模式只写 `SessionStart`：它只用来记下 `agentSessionId`，不参与状态和回复。hook 没批准时 `codex exec` 一个 hook 都不跑，也不报错，这时 `agentSessionId` 是 `meta.json` 的 `resume`，不是续接就是空的。
 - 带 `agent_id` 的子代理事件只写 `SubagentStart`、`SubagentStop`（带 `agentId` 用来配对；都不带 `transcript`，前者的路径是子代理自己的）和报 `waiting` 的事件（`PermissionRequest`、Codex 的 `PreToolUse`）。子代理的 `UserPromptSubmit` 带父的 `session_id`，写了会多算回合。
 - hook 只追加，不判断回合。`running` 和 `waiting` 与上一行相同就不追加（`SubagentStart`、`SubagentStop` 除外），免得工具调用多的回合写爆文件。文件超过 1 MiB 后只追加 `UserPromptSubmit`、带 `turnEnd` 的、`Interrupt`、`SubagentStart`、`SubagentStop` 和 serve 的 `state`；超过 8 MiB 后 hook 一行也不写，读的一方也只读这么多，再往后的回合看不到。回合号要从头数，所以 `tui` 模式整个文件都读，不像 `exec` 只读头尾。
@@ -1721,7 +1727,7 @@ serve 依次做：
 
 第 3 条的已知限制：shell 自己就是作业时（内建循环、`read`、只跑内建的函数），约 1 秒后被读成 `interrupted`；极短命令的循环有小概率两次都读到空；双 fork 或 `setsid` 的命令会立刻读成 `exited`，实际还在跑。真实 agent 是 shell 的长期子进程，不受影响。
 
-**`result.md` 的解读。** `exec` 模式读结果时，kind 的适配器可以声明解读方式，没有声明或内容不是预期的形状就按原文。写到一半的信封不算别的形状：整体解析不了，但按 JSON 读得到顶层的 `type` 是 `result`，或者正好断在这个值上，结局已经丢了，可能本来是失败，算 `child_error`。Claude 的预设写 `--output-format json`：`type` 是 `result` 时，`is_error` 为假取 `result` 字段作回复，`is_error` 为真且 `terminal_reason` 以 `aborted_` 开头算打断，别的 `is_error` 为真算 `child_error`（文字写到 stderr）。其中的 `session_id` 优先作 `agentSessionId`。回复的上限（§7.7）是对解读出来的回复，不是对文件：先截断的话 JSON 解析不了，打断会被读成成功。有适配器的 kind 最多读 16 MiB，文件更大时读不出判定，算 `child_error`。
+**`result.md` 的解读。** `exec` 模式读结果时，kind 的适配器可以声明解读方式，没有声明或内容不是预期的形状就按原文。写到一半的信封不算别的形状：整体解析不了，但按 JSON 读得到顶层的 `type` 是 `result`，或者正好断在这个值上，结局已经丢了，可能本来是失败，算 `child_error`。Claude 的预设写 `--output-format json`：`type` 是 `result` 时，`is_error` 为假取 `result` 字段作回复，`is_error` 为真且 `terminal_reason` 以 `aborted_` 开头算打断，别的 `is_error` 为真算 `child_error`（文字写到 stderr）。其中的 `session_id` 优先作 `agentSessionId`。agy 的预设也写 `--output-format json`（ADR-0065）：一行 JSON，有 `status` 时 `conversation_id` 作 `agentSessionId`，`status` 为 `SUCCESS` 取 `response` 作回复，别的 `status` 算 `child_error`，文字取 `error`（空时取 `status`）；解析不了而以 `{"conversation_id"` 开头的算写到一半。回复的上限（§7.7）是对解读出来的回复，不是对文件：先截断的话 JSON 解析不了，打断会被读成成功。有适配器的 kind 最多读 16 MiB，文件更大时读不出判定，算 `child_error`。
 
 **`tui` 模式的折叠。** 只看 `via` 为 `hook` 的行：
 
@@ -1738,6 +1744,7 @@ serve 依次做：
 - 没有事件的结局：`running` 或 `waiting` 超过 5 秒没有新事件时，适配器读 transcript 末尾（1 MiB 以内，认不出的行跳过），之后每隔 5 秒再读，直到来了新的 hook 或进程没了（进程没了再读最后一次），认不出一律还算运行中，误判成结束比多等更糟。已经有结论了也接着读：用户的 `Stop` hook 可能跑得比要求的安静还久，拦下来时 transcript 又有了新内容，长期运行的 serve 和新起的 `join` 不能因此得出不同的结论。结论要求安静多久，就只认安静够了之后的那一次读取；之前读到的不留用，这几秒里可能又写进了打断。来了新的 hook，读到的结论一律作废，它可能是上一回合的。
   - Claude 看最后一条 `user` 或 `assistant` 行（`last-prompt`、`mode` 这类记账行跳过）。`user` 行带 `interruptedMessageId` 算 `interrupted`，被打断时没有 hook；回合开头落到 1 MiB 之外、窗口里还没有带 `promptId` 的行时，这一行仍算这个回合的。`assistant` 行的 `stop_reason` 是 `end_turn`，且最后一条 hook 和 transcript 的修改时间都过去了 30 秒算结束，回复取这一行：`Stop` 的 hook 可能丢（超时、崩溃），不能一直等；等 30 秒是因为用户自己的 `Stop` hook 可能拦下来让它接着干，所以从 `end_turn` 写下来的时候算，不从回合开始算。回合有 `turnId`，窗口里却认不出这个 `end_turn` 属于哪个回合时，不算结束；回合没有 `turnId` 时只能看末尾。
   - Codex 按这一回合的 `turn_id` 找：`task_complete` 带 `error` 算失败，原因 `turn_failed`（API 失败时没有 hook），带 `last_agent_message` 算结束；`turn_aborted` 算 `interrupted`。
+  - agy 按这一回合的 `turnId` 找：从 `step_index` 为这个下标的最后一行 `USER_INPUT` 起，到下一行 `USER_INPUT` 之前；窗口里没有这一行时认不出。最后一行是 `content` 非空、没有 `tool_calls` 的 `PLANNER_RESPONSE` 算结束，回复取它，安静的要求同 Claude（30 秒）。agy 的记录里没有打断的痕迹（Esc 之后只留着那行 `USER_INPUT`），所以不读成 `interrupted`；被打断的这一轮要等用户接着打字开新回合，按"取代"定。
 - 子代理：这一回合里开始的 `SubagentStart`（`UserPromptSubmit` 之后、`Stop` 之前的行）到 `Stop` 时还没有 `agentId` 相同的 `SubagentStop`，表示回合结束时子代理还没跑完，它们的结果不在这条回复里（Codex 要到下一条 prompt 之前才交给模型）。再等也不会有新的 `Stop`，所以 `join` 照常返回，在 stderr 注明，`--json` 的 `subagents` 为 `true`。同一个 `turnId` 的第二个 `Stop` 是罕见的竞态（相隔约 0.1 秒），由上面的"结束"和"定下来"吸收。notify 比 `Stop` 晚，不改这个判断；回合只有 notify、没有 `Stop` 时才按 notify 的时刻算。
 - `no_signal`：`started` 之后 60 秒还没有 `UserPromptSubmit`：仍是 `starting`，`reason` 为 `no_signal`（§7.7）。Claude 的 `SessionStart` 能绑定会话，但首条 prompt 没提交时之后什么都没有，所以绑定不算。Codex 的 hook 没批准时 notify 照报，它开始不了回合（标题线程也走它），也不算，它带的回复也不用。Codex 续接的对话还开在别的窗格时也是这样：它弹对话框要先关掉那边，按 `r` 重试之后 prompt 留在输入框里，要用户按回车。计时只用文件里的时间，`join` 重跑不会重新计时。终端据此把会话标成需要处理，不发任何按键。
 
@@ -1968,7 +1975,7 @@ serve 依次做：
   - `workflows/<run>.json`（不超过 16 MiB，更大的当作没有；它带着所有代理的结果和日志，实测 8 个代理 500 KiB，用到的只有下面几个字段）在工作流结束时才出现。有它时：`status` 的 `completed`、`failed`、`killed` 给 `done`、`failed`、`stopped`，别的值当作没有这个文件；这时还是 `running` 的代理改成 `stopped`；`phases[].title` 给 `phases`，后面接上 journal 里出现过而它没有的阶段；`workflowName`（空着时保留脚本文件名给的）、`summary`、`totalTokens`、`totalToolCalls`、`durationMs` 给 `name`、`summary`、`tokens`、`toolCalls`、`durationMs`，`error` 的第一行给 `error`。
   - `interrupted`：上面算出来是 `running`，而 `<配置目录>/sessions/` 下没有一个文件的 `sessionId` 是这个对话、并且按 §6.5 的规则（`pid`、`procStart` 对得上活着的进程）算数。`/clear` 之后进程的 `sessionId` 换了，旧对话里没结束的代理也算这一种。
   - 目录项按固定的格式认：`agent-` 加 1–64 个 `[0-9a-z]`，`<run>` 是 `wf_` 加 1–60 个 `[0-9a-z-]`。别的名字（包括写到一半的 `.meta.json.tmp.*`）跳过。打开每个文件都不跟随符号链接，必须是当前用户拥有的常规文件。
-- 可选的 `delegations` 是这个对话发起或取回的委派轮次（ADR-0045，§6.12、§7.8），只给订阅的是主对话、并且适配器认得出记录的对话标识（§6.12 的 caller，现在只有 Claude）时带。和 `agents` 一样不来自记录行，和 `start`、`end` 无关：
+- 可选的 `delegations` 是这个对话发起或取回的委派轮次（ADR-0045，§6.12、§7.8），只给订阅的是主对话、并且适配器认得出记录的对话标识（§6.12 的 caller，现在是 Claude 和 agy）时带。和 `agents` 一样不来自记录行，和 `start`、`end` 无关：
   - 是一个对象，`rounds` 是轮次的数组，按 `meta.json` 的 `created` 排，最多 20 轮，超出的丢最早的。选进来的是轮次目录里回执的 `caller.conversation` 或 `announced` 的 `conversation` 等于这个对话的标识的轮次，`round` ≥ 1 的才算。
   - 每轮：`id`（`sp_…`）、`name`、`round`，`kind`、`preset`、`model`、`effort`、`mode`、`session`（子会话名）、`cwd`、`writes`、`checks` 取自 `meta.json`；`task` 是回执里 `caller.task`、并且 `caller.conversation` 是这个对话时才带（发起这一轮的那次命令的后台任务，对上 `toolResult` 的 `ref`）；`reported` 同样取自 `announced`（第一个报告它的命令，对上 `task` 提示的 `ref`）。`calledAt` 是回执里 `caller.at`，条件同 `task`，解析不了的省略，换成 UTC 写（ADR-0052）：没有一行 `toolResult` 的 `ref` 是 `task` 时，终端把这一轮放在记录里时间不晚于它的最后一次 `toolUse` 处。
   - `brief` 是 `brief.md` 开头的至多 4096 字节，在行尾截断（一行就超过时在 rune 边界）；`briefBytes` 是文件的字节数，大于 `brief` 时 `briefPath` 是这个文件的绝对路径，给文件查看器打开。没有 `brief.md` 时三个都省略。
@@ -3060,7 +3067,7 @@ Scope: change only internal/helper/chat_ready*.go, docs/protocol.md. Changes els
 
 **取回。** `agent.spawn` 的结果带着调用方的等待方式（§5.5 的 `wait`），`delegate`、`send` 据此决定：
 
-- `background`：命令一直等到结果才退出。协调者把它放进后台运行（Claude Code 的 `run_in_background`），然后结束回合；进程退出时 harness 自己发起一个回合，不是往输入框里打的字。
+- `background`：命令一直等到结果才退出。协调者把它放进后台运行（Claude Code 的 `run_in_background`；agy 把超过 `WaitMsBeforeAsync` 的命令自动转成后台任务，ADR-0065），然后结束回合；进程退出时 harness 自己发起一个回合，不是往输入框里打的字。
 - `poll`：卡片决定、启动之后就返回回执，`next: phroura await <名字>`；名册前面一行提醒 `results: run the await below when you need them; each wait costs a model turn`（只在文本输出里）。
 
 等待的规则，`delegate`、`send`、`await` 相同：
@@ -3384,7 +3391,7 @@ Gemini CLI（`gemini`）仍只识别，与 agy 是两个产品，不安装这些
 }
 ```
 
-命令由 `sh -c` 执行，`{}` 是 shell 的 `printf` 打印，helper 不存在时也照样打印；`phroura hook agy` 本身无 stdout、退出码 0、1 秒内结束。只订阅上述两个事件，映射见 §5.5，stdin 字段、presence 锁过滤子 agent 的规则见 §7.5；没有 Codex 那样的信任步骤。不要把这段放进 Gemini CLI 或 Antigravity 桌面版的配置。
+命令由 `sh -c` 执行，`{}` 是 shell 的 `printf` 打印，helper 不存在时也照样打印；`phroura hook agy` 本身无 stdout、退出码 0、1 秒内结束。只订阅上述两个事件，映射见 §5.5，stdin 字段、presence 锁过滤子 agent 的规则见 §7.5；派发出来的 agy 也只靠这两个事件分回合，回复和接续靠读记录补全（§6.12，ADR-0065），不另加订阅；没有 Codex 那样的信任步骤。不要把这段放进 Gemini CLI 或 Antigravity 桌面版的配置。
 
 ---
 
