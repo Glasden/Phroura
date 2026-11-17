@@ -1897,7 +1897,7 @@ serve 依次做：
 
 | 记录的 `type` | chat 行 |
 |---|---|
-| `USER_INPUT` | `user`：取 `<USER_REQUEST>` 和 `</USER_REQUEST>` 之间的文字，外面的 `<ADDITIONAL_METADATA>`、`<USER_SETTINGS_CHANGE>` 丢掉；取出来是空的就跳过。图片数第一版恒为 0（见下） |
+| `USER_INPUT` | `user`：取 `<USER_REQUEST>` 和 `</USER_REQUEST>` 之间的文字，外面的 `<ADDITIONAL_METADATA>`、`<USER_SETTINGS_CHANGE>` 丢掉。`images` 按顺序数 `media` 数组里 `mime_type`（不分大小写）是 `image/png`、`image/jpeg`、`image/gif`、`image/webp` 的对象，别的类型（agy 也收 BMP、TIFF、SVG）、不是对象或 `uri` 不是字符串的项不算，最多 20（ADR-0063）。文字和图片都没有就跳过 |
 | `PLANNER_RESPONSE` | 依次是 `thinking`、`text`、每个 `tool_calls` 一行 `toolUse`；**有正文而没有 `tool_calls`** 时再补一行 `turnEnd`。正文和调用都没有的（模型空回包，后面跟着 `ERROR_MESSAGE` 和重试）不补 |
 | `GENERIC` | `toolResult`：文字取 `content`，去掉开头连续的 `Created At: `、`Completed At: ` 行（通常重复成四行）。置错误的情形：`status` 为 `ERROR`、`INVALID`；或剩下的第一行是 `Command exited with code N` 而 N 不为 0。`RUNNING` 表示转成了后台任务，不是进行中 |
 | `SYSTEM_MESSAGE` | `content` 是一段固定的说明加 `<SYSTEM_MESSAGE>` 包着的正文；看正文第一行 `[Message] timestamp=… sender=<x> priority=… content=…` 里的 `sender`（只认这一行里 `content=` 之前的那一个，后面是不可信的文字）：以 `/task-<N>` 结尾是 `task` 通知，裸 UUID 是 `wake` 通知（子 agent 的回信），`system` 或没有这个头是 `info` 通知（比如重启后"后台任务已停"）。`task` 和 `wake` 开一个没有用户消息的回合，`info` 不开 |
@@ -1920,7 +1920,7 @@ serve 依次做：
   正文是参数逐项列出的通用格式。改文件的增删行数写在**结果行**上，取自结果文字里的 `(+a/-r lines)`，两个数同时给。按工具名归类的表有三处（终端的工具分类、helper 的回合摘要、手机端的回合），三处都加上这些名字，记录里的名字不改写。
 
 - 行的 `at` 取 `created_at`（秒精度）；回合摘要也按适配器取这个时间。
-- 第一版不带图片：用户行图片数恒为 0（字段按零值省略），工具结果也不带图片；不提供模型选择器、读图、“上一轮”比较、提示框内嵌、子 agent 的记录。
+- 工具结果不带图片（`logs/media/` 下的不取）；不提供模型选择器、“上一轮”比较、提示框内嵌、子 agent 的记录。用户行的图片见上表和 §6.17（ADR-0063，取代第一版的“恒为 0”）。
 - Esc 中断只留下用户消息，没有中断标记；`/rewind` 不删旧行，新的步骤复用旧下标，旧步骤照实留在上面；`/fork` 的记录只有 fork 之后的步骤，之前历史在父会话。Esc 后才结束的后台任务，`task` 通知可能到下一条用户消息才写，排在消息前面，成为只有通知的回合。桌面、手机和 helper 都按 `user`、`task`、`wake` 三种开头划分回合。
 
 **配对。** 调用和结果可能隔很远，往前翻历史时还可能先拿到结果。serve 逐行解析、不做配对，由终端按 `toolId` 合并。
@@ -2153,7 +2153,7 @@ Chat 视图发送和中断之前，确认会话窗格这时能把文字交给 ag
 
 - `session`：按 `chat.prompt` 的规则，读的也是 `=<session>:`，即这个会话当前窗口的当前窗格：attach 着的客户端粘贴进的就是它。不合规则回 `invalid_params`，不存在回 `not_found`。
 - `interrupt` 省略或为 `false` 时检查发送，为 `true` 时检查中断。`agent` 必须支持对应能力（`proto.Agents` 的 `ChatSend` 或 `ChatInterrupt`），否则回 `unsupported`。Claude 支持两者，Codex、agy 支持纯文本发送。
-- `images`（可选）：发送途中用，这次发送已经粘贴进去的图片路径个数，省略或 0 时是发送前的检查。给了就不查 `draft`（框里本来就是这次贴的东西），改为数输入框里的图片占位：至少有这么多个才 `ready`，不够、或者认不出输入框都报 `images`。只有 `proto.Agents` 的 `ChatImageWait` 为真的 agent 能给（目前只有 Claude），否则回 `unsupported`；和 `interrupt` 一起给、负数或超过 20（一条消息的附件上限，ADR-0025）回 `invalid_params`。
+- `images`（可选）：发送途中用，这次发送已经粘贴进去的图片路径个数，省略或 0 时是发送前的检查。给了就不查 `composer` 和 `draft`（框里本来就是这次贴的东西，GIF 的说明还会把 agy 的光标藏起来；ADR-0063），改为数输入框里的图片占位：至少有这么多个才 `ready`，不够、或者认不出输入框都报 `images`。只有 `proto.Agents` 的 `ChatImageWait` 为真的 agent 能给（Claude、agy），否则回 `unsupported`；和 `interrupt` 一起给、负数或超过 20（一条消息的附件上限，ADR-0025）回 `invalid_params`。
 - `reason`：只在 `ready` 为 `false` 时给。几种情况同时成立时按 `inMode`、`noAgent`、`background`、`waiting`/`running`/`idle`、`composer`、`draft`、`images` 的顺序报第一个。终端不认识的值按不能发处理，`ready` 为 `true` 又带了 `reason` 也一样。
 - **agent 的自述状态**（ADR-0034、0061）：前台确认之后，按 §6.5 读这个 agent 的 `state`；声明按屏幕读状态的 agent 复用这一次的屏幕。读到了才检查：发送要 `idle`，否则报 `waiting` 或 `running`；中断要 `running`，否则报 `waiting` 或 `idle`。读不到（agent 不记、版本不认识）就不检查，照旧只靠终端那边的 hook 状态。这一步在服务器上、紧挨着粘贴之前，比终端手里的状态新：终端的状态最多晚一次轮询，hook 还可能漏。
 - **判断**：一次 tmux 调用读 `#{pane_pid} #{pane_in_mode} #{pane_dead}`。在模式里报 `inMode`；窗格已退出报 `noAgent`。然后从 `pane_pid` 往下按 §6.5 找最近的 agent（和快照的 `agent` 同一套规则，只扫这个窗格），找不到或种类不是 `agent` 报 `noAgent`。扫描中消失的进程跳过；它前面的进程读不到命令行时，后面找到的 agent 不能确定是最近的，回 `internal_error`。最后比较 `/proc/<pane_pid>/stat` 的 `tpgid`（窗格终端的前台进程组）和 agent 的 `pgrp`，相等才 `ready`，否则报 `background`。agent 经包装器启动时，包装器和 agent 通常在同一个进程组，包装器自己调 `tcsetpgrp` 把 agent 放到前台时也相等。
@@ -2171,7 +2171,8 @@ Chat 视图发送和中断之前，确认会话窗格这时能把文字交给 ag
 
 - **Claude 的输入框**（2.1.322、2.1.323 实测）：发送时同样取光标位置和带样式的屏幕（不看 `cursor_flag`：2.1.322 自己画反显的光标，它是 0；2.1.323 是 1）。从光标行往上找到以 `❯` 加一个不换行空格开头的那一行，它上面一行和输入框下面一行都得是整行的 `─`；中间各行去掉两格前缀就是输入框的内容。上面那行可以嵌一段标签（Ink 的边框文字，只画在上边框）：两边各至少一个 `─`，标签以空格开头和结尾，整行仍是窗格的宽度，U+1100 以后的字符按一格或两格算（tmux 打印宽字符只占一个字符）。2.1.323 开着 ultracode 时右端是 ` ultracode `，会话有名字时右端是名字，翻历史时左起第四格是 ` History 3/12 `；2.1.319 起就有这些标签。内容里有不是灰显（SGR 2）的可见字符，就报 `draft`：还没出字就被打断的那句话会被 Claude 放回输入框，用户也可能在终端里打过字，这时粘贴会接在后面。只有灰显的字是 Claude 给的建议，算空。认不出输入框（别的输入模式、样式变了）不报，照旧放行：宁可接在后面，也不新添一种发不出去的情况。例外是 `!` 模式（ADR-0050）：两条线中间第一行以 `!` 开头时报 `composer`，不论里面有没有字，这时发出去的文字会被当成 shell 命令执行。读回的屏幕不是窗格那么多行时也报 `composer`：排除不了 `!` 模式。光标在窗格外只是找不到输入框（不报草稿），`!` 模式照样按整屏查。
 - **Claude 的图片占位**（`images`，2.1.322、2.1.323 实测，ADR-0042）：按上一条找到输入框，把各行去掉两格前缀、去掉灰显（SGR 2）的字，行与行之间用一个空格接起来（占位里有空格，可能折在两行），数 `[Image #<数字>]` 出现了几次。粘贴有效图片的路径后，Claude 先读完图片才在光标处插入占位，期间输入框里什么都不显示（6 MB 的截图约 2.4 秒）；文件不是有效图片时，路径立刻作为文字插入。所以不等占位就粘贴正文、按回车，正文会先发出去，图片晚到，落进下一条的输入框。认不出输入框时报 `images`，和上一条相反：放行的后果是丢图，宁可让发送停下、交给用户在终端里处理。
-- **终端怎么等**：附件的路径以 `.png`、`.jpg`、`.jpeg`、`.gif`、`.webp` 结尾（不分大小写；不看本机解码的结果，缩略图可能比上传完成得晚）并且 agent 有 `ChatImageWait` 时，粘贴它的路径之后不再固定等 50 ms，而是每 150 ms 调一次 `chat.ready`，`images` 是到这里为止粘贴的图片个数，直到 `ready`，再走下一步。报 `images` 就接着等，从粘贴起最多 20 秒；别的原因、调用失败或超时，余下的粘贴和回车都不做，状态行提示用户去终端看输入行；正文还没粘贴的话放回 Chat 的输入框（框里没有新写的字时）。
+- **agy 的附件行**（`images`、`draft`，1.5.9 实测，ADR-0063）：单独粘贴的图片路径不留在输入框里，变成输入框上边线紧上方的一行。从光标所在行往上，找第一条下一行以 `>` 开头的整行宽的 `─`，就是上边线（GIF 的说明把光标藏在下边线上时也这样找）。看它紧上方的一行（去掉样式和行尾空格）：以 `  ▸ 📎 <N> media attached` 开头、后面是空白或行尾时是 N 个（一个时后面跟着 `(file, 123 B, image/png)`，窄窗格在右边截断）；是 `  (ctrl+o to collapse)`（Ctrl+O 展开了）时往上最多 64 行找 `  ▾ 📎 <N> Media(s) attached`，中间每行都以四个空格开头、不空；都不是时 0 个。找不到上边线、上边线在屏幕第一行（看不到上面）、以 `  ▸ 📎` 或 `  ▾ 📎` 开头却读不出数、是被窄窗格截短的 `  (ctrl+o to collapse)`（去掉末尾的 `…` 后是它的前缀，至少到 `  (ctrl`）、展开的形状对不上，都算认不出。没有附件时这一行一般是空行，中断之后可以是历史的最后一行（`  ⎿  Interrupted …`）；已发消息下面的 `  ▸ 📎 1 image(s) …` 不会紧挨着上边线。附件行在粘贴后 40～60 ms 内出现（8.6 MB 的 PNG 也一样），等它是为了确认 agy 收下的是附件：文件不存在、扩展名它不认时路径留作文字。发送前（不带 `images`）认出空输入框之后，附件行有附件或认不出都报 `draft`：用户在终端里贴了还没发的附件会随这条一起发出。agy 没有 `ChatClear`，回终端发出或按 Esc（Backspace、Ctrl+U、`/clear` 都去不掉它）。
+- **终端怎么等**：附件的路径以 agent 收作图片的扩展名结尾（`AgentSpec.ChatImageNames`，不分大小写：Claude 是 `.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`，agy 另有 `.bmp`、`.tif`、`.tiff`、`.svg`，它的附件行把这些一起数；不看本机解码的结果，缩略图可能比上传完成得晚）并且 agent 有 `ChatImageWait` 时，粘贴它的路径之后不再固定等 50 ms，而是每 150 ms 调一次 `chat.ready`，`images` 是到这里为止粘贴的图片个数，直到 `ready`，再走下一步。报 `images` 就接着等，从粘贴起最多 20 秒；别的原因、调用失败或超时，余下的粘贴和回车都不做，状态行提示用户去终端看输入行；正文还没粘贴的话放回 Chat 的输入框（框里没有新写的字时）。
 - **清掉草稿**：`proto.Agents` 的 `ChatClear` 是这个 agent 清空输入框的按键（Claude 是 Ctrl+C：有字时清空，可以用 Ctrl+Y 找回；空的时候按一次只出一行提示）。终端收到 `draft` 时发一次这个按键，等 200 ms 再查一次，仍是 `draft` 就按发不出去处理。同一个会话 3 秒内只清一次：连按两次 Ctrl+C 会让 Claude 退出。没有 `ChatClear` 的 agent 收到 `draft` 按 `composer` 处理。
 - 查完到文字到达之间 agent 仍可能退出、切换窗格或改变输入目标。终端在粘贴后、按回车前再次检查自己手里的状态。
 - 服务器没有 tmux 时回 `unsupported`；别的 tmux 失败、读不了 `/proc` 回 `internal_error`，错误信息是固定的英文短句。
@@ -2213,6 +2214,7 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 - **用户消息的图片**，按 `user` 行 `images` 的数法数到第 `image` 张：
   - Claude 是 `type` 为 `user` 的记录，`message.content` 数组顶层（不进 `tool_result`）`type` 为 `image` 的块，按出现的顺序；排队的消息（`type` 为 `attachment`、`attachment.type` 为 `queued_command`、`commandMode` 为 `prompt` 或 `task-notification`）看 `attachment.prompt` 数组。这一块 `source.type` 为 `base64` 时取 `source.data`，`source.media_type` 是类型；别的来源回 `not_found`。
   - Codex 是 `event_msg` 里的用户消息：`item_completed` 的 `item.type` 为 `UserMessage` 时，`item.content` 里 `type` 为 `image` 或 `local_image` 的块按出现的顺序；旧记录的 `user_message` 先数 `images` 再数 `local_images`，只数字符串元素。`image` 取 `image_url`（旧记录是字符串本身），以 `data:` 开头时按上面的 data URL 解，别的回 `not_found`。`local_image` 取 `path`（旧记录是字符串本身）：记录里只有路径，serve 读服务器上的这个文件（ADR-0041）。路径必须是合法 UTF-8、无控制字符、最长 4096 字节、以 `/` 开头且 `path.Clean` 后不变；打开后必须是常规文件（符号链接按目标算）。不满足、不存在、读不了都回 `not_found`，超过 20 MiB 回 `too_large`；类型按文件开头的字节认（PNG、JPEG、GIF、WebP），认不出回 `unsupported`。每块只读文件头和这一块的字节。
+  - agy 是 `type` 为 `USER_INPUT` 的记录，按 `user` 行的数法数 `media`，取那一项的 `uri`：agy 把用户发的图片复制到这段对话的 `brain/<id>/.user_uploaded/` 下，`uri` 是这个副本的绝对路径（没有 `file://`）。所在目录不叫 `.user_uploaded` 时回 `not_found`；别的规则和读法同 Codex 的 `local_image`。读到的类型以文件开头的字节为准，不看 `mime_type`（ADR-0063）。
   - 这一行不是用户消息、没有第 `image` 张、数据不是合法的 base64 或解码后为空，都回 `not_found`。
 - `mediaType` 只能是 `image/png`、`image/jpeg`、`image/gif`、`image/webp`（大小写不敏感，返回小写），别的回 `unsupported`。解码后超过 20 MiB 回 `too_large`。
 - `from` 必须小于 `size`，否则回 `invalid_params`。`data` 是第 `from` 到 `min(from + 524288, size)` 个字节；终端从 0 开始，每次用上一块的 `from` 加它的长度接着要，直到 `size`。块之间 `mediaType` 或 `size` 变了就放弃这张。
@@ -2310,16 +2312,16 @@ Codex 的 Chat 模型选择器打开时读取模型目录。没有对应的 CLI�
 - `session`、`agent`：按 `chat.ready` 的规则，作用于 `=<session>:`，即这个会话当前窗口的当前窗格。`agent` 必须有 `proto.Agents` 的 `ChatSend`（`chat.interrupt` 是 `ChatInterrupt`），带附件还要 `ChatAttachments`，否则回 `unsupported`。
 - `text`：可选，合法 UTF-8，不超过 256 KiB。serve 先按 proto 的发送文字规则整理（桌面换到 `chat.send` 之前也用同一个函数）：`\r\n`、`\r` 换成 `\n`；去掉 `\n`、`\t` 以外的控制字符（C0、DEL、C1），尤其是 ESC，它能提前结束括号粘贴，后面的字就当按键执行了；去掉末尾的空白。整理后跳过开头的空白，第一个字符在 agent 的 `ChatTerminalPrefixes` 里时报 `command`，什么都不做（Codex 的 `/`、`!` 留给终端，S16；Claude 的 `!`：粘贴进空输入框就切到 shell 模式，回车即执行，S24）；最后一个词以 `ChatCompletionPrefixes` 里的字符开头时末尾加一个空格，关掉补全（S16）。声明了行尾反斜杠补空格标志的 agent，正文整理后以反斜杠结尾时补一个空格（agy 否则把回车当成换行，不提交）。agy 的保留前缀是 `/`，补全前缀是 `@`，不清草稿。agy 在第一条消息前没有会话和记录，客户端发第一条时不带 `transcriptPath`，serve 照常只发给空闲的空输入框（ADR-0062）。
 - `attachments`：可选，0–20 个服务器上的绝对路径（ADR-0025 的上限），每个 1–4096 字节、合法 UTF-8、不含控制字符，必须是当前用户能读的常规文件（跟随符号链接）。通常是客户端经 SFTP 传到 `uploads/` 下的文件，serve 不限目录：用户自己在文字里也能写任何路径。
-- `text` 整理后为空、又没有附件时回 `invalid_params`。
+- `text` 整理后为空、又没有附件时回 `invalid_params`。agent 有 `ChatAttachmentsNeedText`（agy：只有附件时按回车什么都不发，附件留在它的输入框上方）时，带附件而 `text` 整理后为空也回 `invalid_params`，什么都不粘贴（ADR-0063）。
 - `transcriptPath`：可选，客户端正在显示的记录。agent 自己记的 `transcriptPath`（§6.5）和它不同时报 `conversation`：`/clear`、`/resume` 之后，发出去的话会落在用户没在看的对话里。agent 不记、读不到时不比较。
 
 **序列。** 每一步失败都停下，报对应的 `reason`：
 
 1. 一次 tmux 调用读 `#{pane_id} #{pane_pid}`，拿 `run/chat/<pane_pid>.lock` 的排他锁（`flock`，`LOCK_EX|LOCK_NB`，文件不存在就以 0600 建）。拿不到报 `busy`：另一个 serve（手机和桌面各一个）正在往这个窗格发送或发键，两边交替粘贴会把字搅在一起。锁一直持有到返回。
-2. 按 `chat.ready` 检查（§6.15，不带 `images`）：`inMode`、`noAgent`、`background`；agent 的自述状态要是 `idle`，`waiting`、`running` 照报；按屏幕读状态的 agent（agy）取本次屏幕，之后才看 `conversation`。读不到 agent 自己的状态时，agent 没有 `ChatComposer` 就报 `unknown`：serve 手里没有 hook 的状态，排除不了开着的提示框；有 `ChatComposer` 的（Codex、agy）照旧靠空输入框排除。然后是 `composer`（包括 Claude 的 `!` 模式）和 `draft`。整理后的 `text` 含 `\n`、窗格的 `#{bracket_paste_flag}` 为 `0` 时报 `paste`：没有括号粘贴，每个换行都会提交一次。tmux 不认这个格式（输出为空）时不查，和桌面一样照常粘贴。
+2. 按 `chat.ready` 检查（§6.15，不带 `images`）：`inMode`、`noAgent`、`background`；agent 的自述状态要是 `idle`，`waiting`、`running` 照报；按屏幕读状态的 agent（agy）取本次屏幕，之后才看 `conversation`。读不到 agent 自己的状态时，agent 没有 `ChatComposer` 就报 `unknown`：serve 手里没有 hook 的状态，排除不了开着的提示框；有 `ChatComposer` 的（Codex、agy）照旧靠空输入框排除。然后是 `composer`（包括 Claude 的 `!` 模式）和 `draft`（包括 agy 输入框上方等着的附件，§6.15）。整理后的 `text` 含 `\n`、窗格的 `#{bracket_paste_flag}` 为 `0` 时报 `paste`：没有括号粘贴，每个换行都会提交一次。tmux 不认这个格式（输出为空）时不查，和桌面一样照常粘贴。
 3. 报 `draft` 时，agent 有 `ChatClear` 并且锁文件里记的上次清空离现在超过 3 秒，就按一次清空键、把现在的时刻写进锁文件，等 200 ms 回到第 2 步再查一次；仍是 `draft`，或者不能按，就报 `draft`。3 秒的间隔两个 serve 共用：连按两次 Ctrl+C 会让 Claude 退出（S18）。
 4. 依次粘贴每个附件路径，再粘贴 `text`。路径的写法同桌面的粘贴上传：只含字母、数字和 `_-./+@%,=:` 的原样写，否则按 shell 的单引号规则引起来，后面加一个空格，每个路径单独粘贴一次。粘贴是 `load-buffer` 读进一个这次调用独有名字的缓冲区，再 `paste-buffer -p -d -b <名字> -t =<session>:`：括号粘贴，粘完删掉缓冲区；不加 `-r`，tmux 像终端粘贴一样把 `\n` 换成 `\r`（S24 的 P1 验证）。文字不经 tmux 的命令行。
-5. 路径以 `.png`、`.jpg`、`.jpeg`、`.gif`、`.webp` 结尾（不分大小写）并且 agent 有 `ChatImageWait` 时，粘贴之后每 150 ms 数一次输入框里的图片占位（§6.15 的 `images`），够这次已经粘贴的图片数才往下走，最多等 20 秒，等不到报 `images`。别的粘贴之后等 50 ms。
+5. 路径以 agent 收作图片的扩展名结尾（同 §6.15 的"终端怎么等"）并且 agent 有 `ChatImageWait` 时，粘贴之后每 150 ms 数一次输入框里的图片占位（§6.15 的 `images`；agy 是输入框上方的附件行），够这次已经粘贴的图片数才往下走，最多等 20 秒，等不到报 `images`。别的粘贴之后等 50 ms。
 6. 每次粘贴之前（第一次除外）和按回车之前，重查第 2 步的前台、模式和 agent 自己记的状态（不再查草稿：框里本来就是这次贴的东西）。
 7. `send-keys -t =<session>: Enter`。agent 能读自己的状态时，接着每 50 ms 读一次，等它离开 `idle` 再返回，最多 2 秒，锁一直拿着：按回车后 Claude 还要几百毫秒才改成 `busy`（S24 C1：从调用 `chat.send` 算起 155–364 ms），这段时间里紧跟着的第二次发送会通过检查、排到这一轮后面。按屏幕读状态的 agent（agy）在这一步改为每 50 ms 轮询屏幕，等离开 `idle`，同样最多 2 秒。读不到状态且不声明按屏幕读状态的 agent（Codex）不等。返回 `{"sent": true}`。
 
