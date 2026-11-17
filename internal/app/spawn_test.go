@@ -315,6 +315,7 @@ func TestSpawnEventActivity(t *testing.T) {
 // A child that finishes in front of the user is no news; one elsewhere is.
 func TestSpawnFinishedInFrontIsNoNews(t *testing.T) {
 	h := newHarness(t)
+	h.p.focused = true
 	snapshot := func(state string) proto.TmuxSnapshot {
 		s := appSpawnSnapshot()
 		for i, name := range []string{"ph-child-1", "ph-child-2"} {

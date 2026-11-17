@@ -8,8 +8,9 @@ cmd/phroura/rsrc_windows_amd64.syso, a COFF object that the Go linker links
 into the windows/amd64 build. The idle icon is icon group 1: mygo loads icon
 resource 1 as the icon of its window classes (LoadIconW), so the group is
 the icon of the exe, the window and the taskbar. The lit icon is group 2,
-which the app loads the same way while a request waits, and the badge on the
-taskbar button then is group 3 (cmd/phroura/icon_windows.go).
+which the app loads the same way while a request or an agent waits, and the
+badge on the taskbar button then is group 3; the gray badge, for what happened
+unseen, is group 4 (cmd/phroura/icon_windows.go, ADR-0070).
 
 The object also holds version information, for the name Windows shows as the
 source of the app's notifications. Its version is 0.0.0.0: the object is
@@ -45,7 +46,8 @@ OUT = ROOT / "cmd/phroura/rsrc_windows_amd64.syso"
 INSTALLER_ICON = SRC / "icon.png"
 SIZES =(16, 24, 32, 48, 64, 128, 256)
 # A badge is a small icon at any scale: 16 at 100%, 32 at 200%.
-ICON_GROUPS = {1: ("idle", SIZES), 2: ("lit", SIZES), 3: ("badge", (16, 20, 24, 32))}
+BADGE_SIZES = (16, 20, 24, 32)
+ICON_GROUPS = {1: ("idle", SIZES), 2: ("lit", SIZES), 3: ("badge", BADGE_SIZES), 4: ("updated", BADGE_SIZES)}
 VERSION_STRINGS = {
     "FileDescription": "Phroura",
     "FileVersion": "0.0.0.0",

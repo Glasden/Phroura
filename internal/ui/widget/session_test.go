@@ -260,3 +260,30 @@ func TestSessionRowShots(t *testing.T) {
 		})
 	}
 }
+
+// SessionAttention is what the app icon takes from a row (§9.18, ADR-0070):
+// its marker, with an agent waiting offline no longer counted, as it may be
+// over, and what came unseen still counted.
+func TestSessionAttention(t *testing.T) {
+	for _, tc := range []struct {
+		s    widget.Session
+		want widget.Attention
+	}{
+		{widget.Session{State: widget.SessionPending}, widget.AttentionNeeded},
+		{widget.Session{State: widget.SessionWaiting, Updated: true}, widget.AttentionNeeded},
+		{widget.Session{State: widget.SessionRunning, Updated: true}, widget.AttentionNone},
+		{widget.Session{State: widget.SessionError}, widget.AttentionNone},
+		{widget.Session{State: widget.SessionIdle, Updated: true}, widget.AttentionUpdated},
+		{widget.Session{State: widget.SessionShell, Unread: 2}, widget.AttentionUpdated},
+		{widget.Session{State: widget.SessionIdle, Unclaimed: 1}, widget.AttentionUpdated},
+		{widget.Session{State: widget.SessionResumable, Updated: true}, widget.AttentionNone},
+		{widget.Session{State: widget.SessionIdle}, widget.AttentionNone},
+		{widget.Session{State: widget.SessionWaiting, Offline: true}, widget.AttentionNone},
+		{widget.Session{State: widget.SessionWaiting, Offline: true, Unread: 1}, widget.AttentionUpdated},
+		{widget.Session{State: widget.SessionIdle, Offline: true, Updated: true}, widget.AttentionUpdated},
+	} {
+		if got := widget.SessionAttention(tc.s); got != tc.want {
+			t.Errorf("%+v: %d, want %d", tc.s, got, tc.want)
+		}
+	}
+}

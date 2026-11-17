@@ -30,11 +30,11 @@ type platform struct {
 	notificationShown <-chan struct{} // UI thread; preserves replacement order.
 
 	// What the tray's icon shows, UI thread: the icon itself, there while the
-	// window is in the tray (tray.go), what SetTitle was last told, and
-	// whether requests wait.
+	// window is in the tray (tray.go), what SetTitle was last told, and what
+	// SetIcon was.
 	tray  *mygo.Tray
 	title string
-	lit   bool
+	icon  app.IconState
 }
 
 func (p *platform) Post(fn func()) { p.win.Update(fn) }
@@ -57,7 +57,7 @@ func (p *platform) SetTitle(title string) {
 	p.title = title
 	p.win.SetTitle(windowTitle(title))
 	if p.tray != nil {
-		p.tray.SetToolTip(trayTip(windowTitle(title), p.lit))
+		p.tray.SetToolTip(trayTip(windowTitle(title), p.icon))
 	}
 }
 

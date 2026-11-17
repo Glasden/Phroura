@@ -1624,9 +1624,13 @@
   "@notifyTurnEndBody": {"description": "Body of the system notification sent as a session's agent ends a turn out of sight."},
   "notifyRequestBody": "Wants your answer: {what}",
   "@notifyRequestBody": {"description": "Body of the system notification sent as a request card comes. what is the request's action, as the card titles it.", "placeholders": {"what": {"type": "String", "example": "open example.com"}}},
-  "appIconWaiting": "Requests are waiting for you",
+  "appIconWaiting": "Something is waiting for you",
   "@appIconWaiting": {
-    "description": "What screen readers say of the badge on the taskbar button while requests wait (DESIGN §9.18)."
+    "description": "What screen readers say of the red badge on the taskbar button, and the first line of the tray icon's tooltip, while a request or an agent waits for the user (DESIGN §9.18)."
+  },
+  "appIconUpdated": "Updates you haven't seen",
+  "@appIconUpdated": {
+    "description": "What screen readers say of the gray badge on the taskbar button, and the first line of the tray icon's tooltip, while only what happened unseen, as a turn ended, is left (DESIGN §9.18)."
   },
   "notifyTestBody": "This is how Phroura's notifications look.",
   "@notifyTestBody": {"description": "Body of the test notification sent from Settings, Notifications."},

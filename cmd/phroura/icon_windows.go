@@ -7,14 +7,16 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"phroura/internal/app"
 	"phroura/internal/ui/locales"
 )
 
 // The icon groups in rsrc_windows_amd64.syso (scripts/appicon/build.py).
 const (
-	idleIconGroup  = 1
-	litIconGroup   = 2
-	badgeIconGroup = 3
+	idleIconGroup    = 1
+	litIconGroup     = 2
+	badgeIconGroup   = 3
+	updatedIconGroup = 4
 )
 
 var (
@@ -31,9 +33,11 @@ var (
 	iidITaskbarList3 = windows.GUID{Data1: 0xea1afb91, Data2: 0x9e28, Data3: 0x4b86, Data4: [8]byte{0x90, 0xe9, 0x9e, 0x9f, 0x8a, 0x5e, 0xef, 0xaf}}
 )
 
-// SetIconLit gives the window the lit icon and its taskbar button the badge,
-// or the idle icon and no badge (DESIGN §9.18). A button pinned to the taskbar
-// shows its shortcut's icon whatever the window's, so only the badge shows there.
+// setWindowIcon gives the window the lit icon and its taskbar button the red
+// badge, or the idle icon and the gray badge or none (DESIGN §9.18). A button
+// pinned to the taskbar, or of a window started from a shortcut, shows the
+// shortcut's icon whatever the window's: only the badge shows there, and that
+// is how most start the app (ADR-0070).
 //
 // Both icons are loaded and used as mygo uses the idle one for its window
 // classes, one shared handle (never destroyed) for both sizes, so that Windows
@@ -41,16 +45,16 @@ var (
 // Window.SetIcon would scale a single PNG instead, and its nil for the idle one
 // sends a null handle, for which the taskbar button keeps showing the lit icon.
 // None of this activates the window.
-func (p *platform) setWindowIconLit(lit bool) {
+func (p *platform) setWindowIcon(state app.IconState) {
 	module, err := exeModule()
 	if err != nil {
 		log.Printf("app icon failed (%T)", err)
 		return
 	}
 	hwnd := p.win.NativeHandle()
-	setBadge(hwnd, module, lit)
+	setBadge(hwnd, module, state)
 	group := uintptr(idleIconGroup)
-	if lit {
+	if state == app.IconLit {
 		group = litIconGroup
 	}
 	icon, _, _ := procLoadIconW.Call(module, group)
@@ -136,26 +140,31 @@ func taskbar() *taskbarList {
 	return theTaskbar
 }
 
-// setBadge puts the badge on the taskbar button or takes it off. Explorer
-// forgets it if it restarts meanwhile; the next request puts it back.
-func setBadge(hwnd, module uintptr, lit bool) {
+// setBadge puts the badge of state on the taskbar button, red or gray, or
+// takes it off. Explorer forgets it if it restarts meanwhile; the next change
+// puts it back.
+func setBadge(hwnd, module uintptr, state app.IconState) {
 	tl := taskbar()
 	if tl == nil {
 		return
 	}
 	var icon uintptr
 	var text *uint16
-	if lit {
+	if state != app.IconIdle {
+		group, words := uintptr(badgeIconGroup), locales.AppIconWaiting()
+		if state == app.IconUpdated {
+			group, words = updatedIconGroup, locales.AppIconUpdated()
+		}
 		const imageIcon, smCxSmIcon = 1, 49
 		size, _, _ := procGetSystemMetrics.Call(smCxSmIcon)
-		icon, _, _ = procLoadImageW.Call(module, badgeIconGroup, imageIcon, size, size, 0)
+		icon, _, _ = procLoadImageW.Call(module, group, imageIcon, size, size, 0)
 		if icon == 0 {
-			log.Printf("badge icon not found")
+			log.Printf("badge icon %d not found", group)
 			return
 		}
 		defer procDestroyIcon.Call(icon) // the taskbar keeps a copy
 		var err error
-		if text, err = windows.UTF16PtrFromString(locales.AppIconWaiting()); err != nil {
+		if text, err = windows.UTF16PtrFromString(words); err != nil {
 			log.Printf("badge text failed (%T)", err)
 			return
 		}

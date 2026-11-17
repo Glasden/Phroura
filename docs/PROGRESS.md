@@ -27,6 +27,7 @@
 - **Codex 的 API 失败后左栏一直显示运行中**：只对不是派发出来的会话（子会话看折叠）。回合因 API 错误结束时 Codex 什么都不发，到下一个事件才恢复（protocol 附录 B）。要 serve 也读 rollout 末尾。
 - **更多 agent**（ADR-0009）：Claude Code、Codex、pi、agy 已接上（agy 还缺的见下一条）。按顺序再加 omp（复用 pi 的扩展模板）、opencode（先有 phroura 自己的会话索引，helper 读不了 SQLite）、dsh（一个进程多个对话）；Gemini 只识别（ADR-0061）。
 - **agy**（ADR-0061）：识别、hook、自述状态、可选的状态栏包装、Chat、会话列表、发送已做，开发机上对真实的 agy 验证到第 3 级（ADR 文末"验证结果"）。还缺的：Windows 真机和端到端（V5，以及 V1、V3、V4、V6 各自没测的几项）；Chat 里回答批准框和提问（`chat.keys`，"写进 settings.json"那一项永不开放）、中断、模型选择器、工具结果的图片、"上一轮"；`/rewind` 之后被回退的步骤仍显示；不开 statusLine 包装时等批准没有通知。每项做到 ADR 里写的行为算完。新开的 agy 从 Chat 发第一条（ADR-0062）只验证到第 2 级；还没有记录的 Chat 重启后不恢复，发出第一条到记录出现之间 Chat 里看不到刚发的话（没做本地回显）。附件（ADR-0063）验证到第 3 级（开发机上对真实 agy 1.5.9 实测粘贴行为并截了读屏夹具）；从 Chat 和手机真的发一次带图的消息没跑，Windows 真机没跑；agy 收作附件的 BMP、TIFF、SVG 在 Chat 里不显示。委派（ADR-0065）：当子 agent（`tui`、`exec`）和当协调者都接上了，第 3 级验证了 `tui` 的后台唤醒、续接和 `exec`；还缺：agy 当协调者对真实的 `phroura delegate` 跑一遍（V4）、Windows 真机（V5）；子 agent 开了提问框、等批准或被 Esc 打断时父 agent 不知道（ADR-0065 第 5 节，方向是给派发出来的 agy 用 `--settings` 注入状态栏，另写 ADR）；`stop` 不能打断它。
+- **任务栏圆点**（ADR-0070）：验证到第 2 级。Windows 真机上经快捷方式启动，看 agent 在等你时的红点、跑完一轮没看时的灰点、回到窗口后消掉，以及托盘图标和 tooltip，都没跑，跑过算完。
 - **首次启动的窗口可能超出屏幕**：默认 1440×900 不看工作区，1024×768 上标题栏被裁到屏幕外。按工作区收窄默认尺寸算完。
 
 ## 手机端

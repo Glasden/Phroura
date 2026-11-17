@@ -49,10 +49,12 @@ type Platform interface {
 	// SetTitle shows the title the shown session's terminal gave itself
 	// in the window's title; the platform adds the brand. Empty shows only the brand.
 	SetTitle(title string)
-	// SetIconLit shows the lit app icon on the window and its taskbar button
-	// while requests wait for the user, the idle one otherwise (DESIGN §9.18).
+	// SetIcon shows state on the app icon (DESIGN §9.18, ADR-0070): the lit
+	// icon on the window and a kiln-red dot on its taskbar button while
+	// requests or agents wait for the user, the idle icon and a gray dot
+	// while only what happened unseen is left, the idle icon alone otherwise.
 	// It never activates the window (AGENTS.md invariant 4).
-	SetIconLit(lit bool)
+	SetIcon(state IconState)
 	// SetColorMode uses the settings index: system (0), light (1), dark (2).
 	// Both preference setters also work before the window/event loop exists.
 	SetColorMode(mode int)
@@ -197,7 +199,8 @@ type App struct {
 	browserOn                    atomic.Bool // the browser control setting, for channel A's goroutines
 	browserKeeper                Page        // keeps WebView2's browser process up for browser control
 	permissionCards              map[string]*permissionCard
-	iconLit                      bool // what SetIconLit last showed
+	icon                         IconState // what SetIcon last showed
+	iconDue                      bool      // iconSoon posted a sync not yet run
 	o                            Options
 	m                            view.Model
 	ctx                          context.Context
@@ -441,9 +444,9 @@ func (a *App) AfterFrame() {
 	}
 	if w := a.m.Watched(); a.watched != w {
 		a.watched = w
-		// Seen now: what came to it unseen is no longer news (§9.2). Going back
-		// from a stack's cards to the session selected there changes only this.
-		a.editSession(w, func(s *widget.Session) { s.Updated, s.Unread = false, 0 })
+		// Seen now, with the window in front: what came to it unseen is no
+		// longer news (§9.2); seeShown below clears it. Going back from a
+		// stack's cards to the session selected there changes only this.
 		a.o.Platform.Post(func() {})
 	}
 	var s *proto.SessionInfo
@@ -481,14 +484,21 @@ func (a *App) AfterFrame() {
 	a.syncTabMemory()
 	a.syncAutoShow()
 	a.syncBrowseShown()
+	a.seeShown()
+	a.syncIcon()
 }
 
-// editSession changes the row of the session named name, if it has one.
+// editSession changes the row of the session named name, if it has one,
+// and the app icon after it, if what the row asks of the user changed.
 func (a *App) editSession(name string, edit func(s *widget.Session)) {
 	for i := range a.m.Groups {
 		for j := range a.m.Groups[i].Sessions {
-			if a.m.Groups[i].Sessions[j].Name == name {
-				edit(&a.m.Groups[i].Sessions[j])
+			if s := &a.m.Groups[i].Sessions[j]; s.Name == name {
+				before := widget.SessionAttention(*s)
+				edit(s)
+				if widget.SessionAttention(*s) != before {
+					a.iconSoon()
+				}
 				return
 			}
 		}
@@ -596,7 +606,7 @@ func (a *App) Shutdown() {
 	a.dropPastes(nil, nil, false)
 	a.shutdown = true
 	a.clearSpawnExpiry()
-	a.syncIconLit()
+	a.syncIcon()
 	a.dropPassphrase()
 	if c := a.current; c != nil {
 		a.tunnelsUnavailable(c)

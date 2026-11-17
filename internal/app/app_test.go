@@ -56,7 +56,7 @@ type fakePlatform struct {
 	confirmUpload  bool
 	confirmAsked   []int64
 
-	iconLit             []bool
+	icons               []IconState
 	notifications       []Notification
 	focused             bool
 	activations, closes int
@@ -90,7 +90,7 @@ func (p *fakePlatform) NewPage() (Page, error) {
 	return page, nil
 }
 func (p *fakePlatform) SetTitle(s string)     { p.title = s }
-func (p *fakePlatform) SetIconLit(lit bool)   { p.iconLit = append(p.iconLit, lit) }
+func (p *fakePlatform) SetIcon(s IconState)   { p.icons = append(p.icons, s) }
 func (p *fakePlatform) OpenExternal(s string) { p.external = s; p.externalCalls++ }
 
 type fakePage struct {

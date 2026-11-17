@@ -319,9 +319,10 @@ func (a *App) regroup() {
 	a.m.Groups = attachHistory(a.m.Groups, a.history)
 	a.projectCandidates()
 	// A child that finished in front of the user is no news (DESIGN §9.2).
-	a.editSession(a.m.Watched(), func(row *widget.Session) { row.Updated = false })
+	a.seeShown()
 	a.showStatuses()
 	a.markPending()
+	a.syncIcon()
 }
 
 // newSession makes a session for act (DESIGN §9.13): in its project, or

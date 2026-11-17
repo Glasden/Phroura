@@ -2,10 +2,16 @@ package app
 
 import "phroura/internal/ui/view"
 
-// WindowFocused retries at once while a reconnect waits for its next attempt
+// WindowFocused takes the session in front of the user as seen (DESIGN
+// §9.2), and retries at once while a reconnect waits for its next attempt
 // (ADR-0005), as the user is back. UI thread.
 func (a *App) WindowFocused() {
-	if a.shutdown || a.manager == nil || a.m.Host.State != view.ConnReconnecting || a.m.Host.RetryIn <= 0 {
+	if a.shutdown {
+		return
+	}
+	a.seeShown()
+	a.syncIcon()
+	if a.manager == nil || a.m.Host.State != view.ConnReconnecting || a.m.Host.RetryIn <= 0 {
 		return
 	}
 	// The state shown may be a moment old: the wait may have just ended in a

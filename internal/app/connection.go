@@ -265,6 +265,7 @@ func (a *App) onState(s conn.State) {
 				a.m.Groups[i].Sessions[j].Offline = false
 			}
 		}
+		a.syncIcon()
 		if first && a.o.Connected != nil {
 			a.o.Connected()
 		}
@@ -296,6 +297,7 @@ func (a *App) disconnect() {
 			a.m.Groups[i].Sessions[j].Offline = true
 		}
 	}
+	a.syncIcon()
 }
 
 func (a *App) retryCountdown(next time.Time, generation uint64) {

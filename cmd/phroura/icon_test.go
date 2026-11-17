@@ -13,8 +13,9 @@ import (
 )
 
 // The resources that scripts/appicon/build.py writes (DESIGN §9.18). mygo
-// loads icon group 1 as the icon of its windows, and SetIconLit group 2, so
-// both must be there with an image for each size Windows asks for.
+// loads icon group 1 as the icon of its windows, and SetIcon group 2, so
+// both must be there with an image for each size Windows asks for, and the
+// badges 3 and 4.
 func TestIconResource(t *testing.T) {
 	f, err := pe.Open("rsrc_windows_amd64.syso")
 	if err != nil {
@@ -153,6 +154,18 @@ func TestIconResource(t *testing.T) {
 		}
 		if warm(img.At(size*10/16, size*10/16)) != 1 {
 			t.Errorf("%d px badge: the middle of the dot is not red", size)
+		}
+	}
+	// The gray badge, for what happened unseen (ADR-0070): the same, in a
+	// neutral gray that a dark taskbar shows as well as a light one.
+	for _, img := range images(4, []int{16, 20, 24, 32}) {
+		size := img.Bounds().Dx()
+		if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
+			t.Errorf("%d px gray badge: the top left corner is not clear", size)
+		}
+		mid := img.At(size*10/16, size*10/16)
+		if r, g, b, a := mid.RGBA(); warm(mid) != 0 || a != 0xffff || g < 0x8000 || g > 0xc000 || max(r, b)-min(r, b) > 0x1000 {
+			t.Errorf("%d px gray badge: the middle of the dot is %v, not a mid gray", size, mid)
 		}
 	}
 

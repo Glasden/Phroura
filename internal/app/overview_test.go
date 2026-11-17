@@ -57,6 +57,7 @@ func TestLeavingTheOverviewIsSeeing(t *testing.T) {
 	if r := h.a.row(t, "ph-app-1"); !r.Updated || r.Unread != 2 {
 		t.Fatalf("seen in the overview: %+v", r)
 	}
+	h.p.focused = true
 	h.a.m.ForUser("ph-app-1")
 	h.a.AfterFrame()
 	if h.a.m.Shown != "ph-app-1" || h.a.m.Layout != nil {

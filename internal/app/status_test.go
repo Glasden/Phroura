@@ -58,7 +58,7 @@ func TestSessionStatus(t *testing.T) {
 		return func() {}
 	}
 	until(t, p.drain, func() bool { return len(a.history) == 1 && a.hasRow("mylab") })
-	a.m.Shown = "ph-web-1"
+	a.m.Shown, p.focused = "ph-web-1", true
 
 	a.applyStatus(status("ph-web-2", proto.StateRunning, "claude", "c-1"))
 	if r := a.row(t, "ph-web-2"); r.State != widget.SessionRunning || r.Title != "Fix the login redirect" || r.Updated {

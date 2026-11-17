@@ -357,6 +357,39 @@ const (
 	markUpdated
 )
 
+// Attention is what a session asks of the user, as its row's marker says
+// (§9.2): the app icon shows the most that any session asks (§9.18).
+type Attention int
+
+const (
+	// AttentionNone: nothing, or nothing to do for the user, as an agent
+	// running or an error.
+	AttentionNone Attention = iota
+	// AttentionUpdated: the neutral dot, what happened unseen.
+	AttentionUpdated
+	// AttentionNeeded: a red dot, a request of Phroura's or the agent
+	// waiting for the user.
+	AttentionNeeded
+)
+
+// SessionAttention returns what s asks of the user, as its row's marker
+// says. Offline, an agent waiting may be so no longer, and only what came
+// unseen still holds.
+func SessionAttention(s Session) Attention {
+	switch sessionMarker(s) {
+	case markPending, markWaiting:
+		if !s.Offline {
+			return AttentionNeeded
+		}
+	case markUpdated:
+		return AttentionUpdated
+	}
+	if s.Offline && (s.Updated || s.Unread > 0 || s.Unclaimed > 0) {
+		return AttentionUpdated
+	}
+	return AttentionNone
+}
+
 // sessionMarker returns the marker of s: the first that applies of a
 // request of Phroura's waiting, the agent waiting, an error, the agent
 // running and what happened unseen.

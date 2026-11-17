@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
 
+	"phroura/internal/app"
 	"phroura/internal/ui/locales"
 )
 
@@ -45,7 +46,7 @@ func (p *platform) addTray() error {
 	if p.tray != nil {
 		return nil
 	}
-	icon, err := trayIcon(p.lit)
+	icon, err := trayIcon(p.icon == app.IconLit)
 	if err != nil {
 		return err
 	}
@@ -54,7 +55,7 @@ func (p *platform) addTray() error {
 	tray, err := mygo.NewTray(mygo.TrayOptions{
 		ID:      trayID,
 		Icon:    icon,
-		ToolTip: trayTip(windowTitle(p.title), p.lit),
+		ToolTip: trayTip(windowTitle(p.title), p.icon),
 		Menu: mygo.NewMenu([]*mygo.MenuItem{
 			{Label: tx.TrayShow(), Click: func(*mygo.MenuItem, *mygo.Window) { show() }},
 			mygo.Separator(),
@@ -75,11 +76,11 @@ func (p *platform) leaveTray() {
 		return
 	}
 	p.removeTray()
-	if p.lit {
+	if p.icon != app.IconIdle {
 		time.AfterFunc(trayBadgeDelay, func() {
 			p.Post(func() {
-				if p.lit && p.tray == nil && p.win.IsVisible() {
-					p.setWindowIconLit(true)
+				if p.icon != app.IconIdle && p.tray == nil && p.win.IsVisible() {
+					p.setWindowIcon(p.icon)
 				}
 			})
 		})
@@ -95,17 +96,18 @@ func (p *platform) removeTray() {
 	}
 }
 
-// SetIconLit shows the lit app icon while requests wait for the user, or the
-// idle one (DESIGN §9.18), on the window and on the tray's icon. It never
-// activates the window.
-func (p *platform) SetIconLit(lit bool) {
-	p.lit = lit
-	p.setWindowIconLit(lit)
+// SetIcon shows state (DESIGN §9.18, ADR-0070) on the window, its taskbar
+// button and the tray's icon, which has no dot: it is lit while requests or
+// agents wait, and its tooltip tells both states. It never activates the
+// window.
+func (p *platform) SetIcon(state app.IconState) {
+	p.icon = state
+	p.setWindowIcon(state)
 	if p.tray == nil {
 		return
 	}
-	p.tray.SetToolTip(trayTip(windowTitle(p.title), lit))
-	icon, err := trayIcon(lit)
+	p.tray.SetToolTip(trayTip(windowTitle(p.title), state))
+	icon, err := trayIcon(state == app.IconLit)
 	if err == nil {
 		err = p.tray.SetIcon(icon, false)
 	}
@@ -114,11 +116,14 @@ func (p *platform) SetIconLit(lit bool) {
 	}
 }
 
-// trayTip is what the icon's tooltip says: requests waiting first, since a
-// tooltip cuts what is too long, and a terminal's title may be.
-func trayTip(title string, lit bool) string {
-	if lit {
+// trayTip is what the icon's tooltip says: what waits or came first, since
+// a tooltip cuts what is too long, and a terminal's title may be.
+func trayTip(title string, state app.IconState) string {
+	switch state {
+	case app.IconLit:
 		return locales.AppIconWaiting() + "\n" + title
+	case app.IconUpdated:
+		return locales.AppIconUpdated() + "\n" + title
 	}
 	return title
 }

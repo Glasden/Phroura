@@ -12418,20 +12418,40 @@ func (msgs Messages) NotifyRequestBody(what string) string {
 	return Catalog.Format(msgs.locale, "notifyRequestBody", map[string]any{"what": what})
 }
 
-// AppIconWaiting says "Requests are waiting for you"
+// AppIconWaiting says "Something is waiting for you"
 // in the language the app shows.
 //
-// What screen readers say of the badge on the taskbar button while requests
-// wait (DESIGN §9.18).
+// What screen readers say of the red badge on the taskbar button, and the
+// first line of the tray icon's tooltip, while a request or an agent waits
+// for the user (DESIGN §9.18).
 func AppIconWaiting() string { return In(i18n.Locale()).AppIconWaiting() }
 
-// AppIconWaiting says "Requests are waiting for you"
+// AppIconWaiting says "Something is waiting for you"
 // in the language of msgs.
 //
-// What screen readers say of the badge on the taskbar button while requests
-// wait (DESIGN §9.18).
+// What screen readers say of the red badge on the taskbar button, and the
+// first line of the tray icon's tooltip, while a request or an agent waits
+// for the user (DESIGN §9.18).
 func (msgs Messages) AppIconWaiting() string {
 	return Catalog.Format(msgs.locale, "appIconWaiting", nil)
+}
+
+// AppIconUpdated says "Updates you haven't seen"
+// in the language the app shows.
+//
+// What screen readers say of the gray badge on the taskbar button, and the
+// first line of the tray icon's tooltip, while only what happened unseen,
+// as a turn ended, is left (DESIGN §9.18).
+func AppIconUpdated() string { return In(i18n.Locale()).AppIconUpdated() }
+
+// AppIconUpdated says "Updates you haven't seen"
+// in the language of msgs.
+//
+// What screen readers say of the gray badge on the taskbar button, and the
+// first line of the tray icon's tooltip, while only what happened unseen,
+// as a turn ended, is left (DESIGN §9.18).
+func (msgs Messages) AppIconUpdated() string {
+	return Catalog.Format(msgs.locale, "appIconUpdated", nil)
 }
 
 // NotifyTestBody says "This is how Phroura's notifications look."

@@ -212,7 +212,9 @@ func (a *App) applyStatus(s chana.Status) {
 	notifyTurnEnd := false
 	a.editSession(name, func(row *widget.Session) {
 		a.showStatus(row, st)
-		if finished && row.Child == "" && name != a.m.Watched() {
+		// Out of sight as notifications are (§9.6): the shown session's turn
+		// ending while the window is in the background is news too (ADR-0070).
+		if finished && row.Child == "" && a.outOfSight(name) {
 			row.Updated = true
 		}
 		// A child's reply goes to its parent, which is what the user waits on.

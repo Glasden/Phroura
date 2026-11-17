@@ -2,11 +2,15 @@
 
 package main
 
-import "errors"
+import (
+	"errors"
 
-// setWindowIconLit does nothing: the lit icon is a resource of the Windows
+	"phroura/internal/app"
+)
+
+// setWindowIcon does nothing: the icons are resources of the Windows
 // executable, the app's only target (DESIGN §9.18).
-func (p *platform) setWindowIconLit(bool) {}
+func (p *platform) setWindowIcon(app.IconState) {}
 
 // trayIcon has no image here, for the same reason: HideToTray minimizes.
 func trayIcon(bool) ([]byte, error) { return nil, errors.New("no tray icon") }

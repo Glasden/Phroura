@@ -137,15 +137,18 @@ func TestPermissionRequestsDoNotTakeOver(t *testing.T) {
 	}
 }
 
-// The app icon is lit exactly while a request waits (DESIGN §9.18), through
-// "later", and whichever way the last one ends.
-func TestAppIconLit(t *testing.T) {
-	want := func(t *testing.T, h *harness, calls ...bool) {
-		t.Helper()
-		if !slices.Equal(h.p.iconLit, calls) {
-			t.Fatalf("SetIconLit calls %v, want %v", h.p.iconLit, calls)
-		}
+// wantIcons checks what the app icon was told to show, in order.
+func wantIcons(t *testing.T, h *harness, calls ...IconState) {
+	t.Helper()
+	if !slices.Equal(h.p.icons, calls) {
+		t.Fatalf("SetIcon calls %v, want %v", h.p.icons, calls)
 	}
+}
+
+// The app icon is lit while a request waits (DESIGN §9.18), through
+// "later", and whichever way the last one ends.
+func TestAppIconRequests(t *testing.T) {
+	want := wantIcons
 	allowed := chana.Resolution{}
 
 	t.Run("first to last", func(t *testing.T) {
@@ -155,19 +158,19 @@ func TestAppIconLit(t *testing.T) {
 		second, endSecond := testPermission(t, h, "rq_second", "ph-app-2")
 		h.a.presentRequest(c, first)
 		h.frame()
-		want(t, h, true)
+		want(t, h, IconLit)
 		h.a.presentRequest(c, second)
 		h.frame()
-		want(t, h, true)
+		want(t, h, IconLit)
 		h.a.m.Drawer.Later = map[string]bool{"rq_first": true}
 		h.frame()
-		want(t, h, true)
+		want(t, h, IconLit)
 		endFirst(allowed)
 		until(t, h.frame, func() bool { return len(h.a.m.Pending) == 1 })
-		want(t, h, true)
+		want(t, h, IconLit)
 		endSecond(allowed)
 		until(t, h.frame, func() bool { return len(h.a.m.Pending) == 0 })
-		want(t, h, true, false)
+		want(t, h, IconLit, IconIdle)
 		if h.p.activations != 0 {
 			t.Fatal("the icon activated the window")
 		}
@@ -193,7 +196,7 @@ func TestAppIconLit(t *testing.T) {
 		h.a.presentRequest(c, r)
 		h.frame()
 		h.a.closePermissionCards(c)
-		want(t, h, true, false)
+		want(t, h, IconLit, IconIdle)
 	})
 
 	// Switching hosts: the App that follows starts from the idle icon, and
@@ -205,10 +208,10 @@ func TestAppIconLit(t *testing.T) {
 		h.a.presentRequest(c, r)
 		h.frame()
 		h.a.Shutdown()
-		want(t, h, true, false)
+		want(t, h, IconLit, IconIdle)
 		h.a.closePermissionCards(c)
 		h.p.drain()
-		want(t, h, true, false)
+		want(t, h, IconLit, IconIdle)
 	})
 }
 
