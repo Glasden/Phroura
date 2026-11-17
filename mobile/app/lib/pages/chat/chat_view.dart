@@ -1444,6 +1444,7 @@ class _ChatViewState extends State<ChatView> with TickerProviderStateMixin, Widg
     AgentKind.claude => l.agentClaude,
     AgentKind.codex => l.agentCodex,
     AgentKind.pi => 'Pi',
+    AgentKind.agy => 'Antigravity',
     _ => 'agent',
   };
 }

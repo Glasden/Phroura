@@ -7,6 +7,7 @@ enum AgentKind {
   claude,
   codex,
   pi,
+  agy,
 
   /// An agent the helper knows and this app does not.
   other;
@@ -15,6 +16,7 @@ enum AgentKind {
     'claude' => claude,
     'codex' => codex,
     'pi' => pi,
+    'agy' => agy,
     _ => other,
   };
 }

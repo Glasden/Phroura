@@ -168,6 +168,7 @@ class AgentMark extends StatelessWidget {
       AgentKind.claude => PhIcon.claude,
       AgentKind.codex => PhIcon.openAI,
       AgentKind.pi => PhIcon.piAgent,
+      AgentKind.agy => PhIcon.antigravity,
       AgentKind.other => PhIcon.bot,
       null => PhIcon.squareTerminal,
     },

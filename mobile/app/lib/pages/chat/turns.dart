@@ -8,11 +8,17 @@ import 'package:phroura_core/phroura_core.dart';
 enum ToolKind { read, search, edit, write, run, web, agent, workflow, todo, image, skill, other }
 
 ToolKind toolKind(String? tool) => switch (tool) {
-  'Read' || 'NotebookRead' => ToolKind.read,
+  'Read' || 'NotebookRead' || 'read_file' || 'view_file' => ToolKind.read,
   'Grep' || 'Glob' || 'LS' => ToolKind.search,
-  'Edit' || 'MultiEdit' || 'NotebookEdit' || 'apply_patch' => ToolKind.edit,
-  'Write' => ToolKind.write,
-  'Bash' || 'BashOutput' || 'exec_command' || 'shell' || 'local_shell' => ToolKind.run,
+  'Edit' ||
+  'MultiEdit' ||
+  'NotebookEdit' ||
+  'apply_patch' ||
+  'edit_file' ||
+  'replace_file_content' ||
+  'multi_replace_file_content' => ToolKind.edit,
+  'Write' || 'write_file' || 'write_to_file' => ToolKind.write,
+  'Bash' || 'BashOutput' || 'exec_command' || 'shell' || 'local_shell' || 'run_command' => ToolKind.run,
   'WebFetch' || 'WebSearch' || 'web_search' => ToolKind.web,
   'Agent' || 'Task' => ToolKind.agent,
   'Workflow' => ToolKind.workflow,
@@ -24,7 +30,18 @@ ToolKind toolKind(String? tool) => switch (tool) {
 
 /// The calls that change files: the change summary counts their results
 /// (ADR-0039). Commands that change files are not in it.
-const _changeTools = {'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'apply_patch'};
+const _changeTools = {
+  'Edit',
+  'MultiEdit',
+  'Write',
+  'NotebookEdit',
+  'apply_patch',
+  'write_file',
+  'write_to_file',
+  'edit_file',
+  'replace_file_content',
+  'multi_replace_file_content',
+};
 
 /// Calls that ask the user and wait: the panel shows what they ask.
 const _askTools = {'AskUserQuestion', 'ExitPlanMode'};
@@ -599,10 +616,10 @@ class Transcript {
     }
 
     for (final r in rows) {
-      final isTask = r.kind == 'notice' && r.notice == 'task';
-      if (r.kind == 'user' || isTask) {
+      final isNoticeStart = r.kind == 'notice' && (r.notice == 'task' || r.notice == 'wake');
+      if (r.kind == 'user' || isNoticeStart) {
         final t = Turn(turns.length);
-        if (isTask) {
+        if (isNoticeStart) {
           t.notice = r;
         } else {
           t.user = r;
