@@ -64,6 +64,12 @@ func settingsFromDisk(v localsettings.Snapshot) view.Settings {
 		KeepEndedTabs: sub.CloseEndedTabs.Present && !sub.CloseEndedTabs.V,
 		HideFooter:    maps.Clone(sub.HideFooter), SystemPrompt: sub.SystemPrompt.V,
 	}
+	if sub.Places != nil {
+		s.Subagents.Places = make([]view.SpawnPlace, 0, len(sub.Places))
+		for _, p := range sub.Places {
+			s.Subagents.Places = append(s.Subagents.Places, view.SpawnPlace{Host: p.Host, Repo: p.Repo, Dir: p.Dir})
+		}
+	}
 	for kind, visible := range s.Subagents.Visibility {
 		s.Subagents.Visibility[kind] = slices.Clone(visible)
 	}
@@ -257,6 +263,12 @@ func settingsProjection(s view.Settings) localsettings.Snapshot {
 	v := localsettings.Snapshot{Appearance: p, Agents: map[string]localsettings.Agent{}}
 	v.Presets = []localsettings.SpawnPreset{}
 	sub := s.Subagents
+	if sub.Places != nil {
+		v.Subagents.Places = make([]localsettings.SpawnPlace, 0, len(sub.Places))
+		for _, p := range sub.Places {
+			v.Subagents.Places = append(v.Subagents.Places, localsettings.SpawnPlace{Host: p.Host, Repo: p.Repo, Dir: p.Dir})
+		}
+	}
 	for _, p := range sub.Presets {
 		v.Presets = append(v.Presets, localsettings.SpawnPreset{
 			Name: p.Name, Kind: p.Kind, Mode: p.Mode, Command: p.Command, Resume: p.Resume,

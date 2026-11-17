@@ -204,7 +204,7 @@ func cardHead(c *ui.Context, t *theme.Tokens, m *Model, r *Request, place cardPl
 // everyTime reports whether r is a confirmation no "Always allow" covers,
 // whose head says so in place of its countdown (§9.3).
 func everyTime(r *Request) bool {
-	return r.Kind == ReqConfirm && r.Confirm != nil && r.Confirm.Grant == ""
+	return r.Kind == ReqConfirm && r.Confirm != nil && r.Confirm.Grant == "" && len(r.Confirm.Places) == 0
 }
 
 // clockTick is how long until a countdown showing d changes.
@@ -406,7 +406,23 @@ func confirmBody(c *ui.Context, t *theme.Tokens, m *Model, r *Request, a arm) {
 		if widget.Button(c, widget.Primary, tx.CardAllow(), a.opt()).Clicked() {
 			m.decide(c, Action{Kind: DoAllow, Request: r.ID})
 		}
-		if q.Grant != "" && q.Method != ConfirmDownloadOpen && q.Method != ConfirmExecutable {
+		if q.Method == ConfirmSpawn && len(q.Places) > 0 {
+			// As Always allow in this session, but for good and for the
+			// server's every session: the scope under it says so (ADR-0066).
+			ui.Column(c).Gap(theme.Space(1)).Shrink(1).MinWidth(0).AlignItems(ui.Start).Children(func() {
+				if widget.Button(c, widget.Secondary, spawnAllowLabel(tx, q.Places), a.opt()).Clicked() {
+					m.decide(c, Action{Kind: DoAllowAlways, Request: r.ID})
+				}
+				// Every place it keeps, each a line: a repository may be one
+				// no row names, as a worktree's (ADR-0066).
+				ui.Column(c).Gap(theme.Space(.5)).Padding(0, theme.Space(1)).MinWidth(0).Children(func() {
+					for i, p := range q.Places {
+						para(c.Key(i), spawnPlaceText(tx, p), t.Type.Caption, t.Color.TextMuted).MinWidth(0)
+					}
+					para(c, tx.CardSpawnGrantScope(), t.Type.Caption, t.Color.TextMuted).MinWidth(0)
+				})
+			})
+		} else if q.Grant != "" && q.Method != ConfirmDownloadOpen && q.Method != ConfirmExecutable {
 			// Start-aligned: the button keeps its width, whatever the
 			// scope under it.
 			ui.Column(c).Gap(theme.Space(1)).Shrink(1).MinWidth(0).AlignItems(ui.Start).Children(func() {

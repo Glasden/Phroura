@@ -29,13 +29,27 @@ func TestSpawnCheckCwd(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := result.(proto.AgentCheckCwdResult)
-	if !r.SameRepo || r.CWD != linked || r.Worktree != linked || !slices.Equal(r.Sessions, []string{"ph-linked"}) {
+	if !r.SameRepo || r.CWD != linked || r.Worktree != linked || r.Repo != path.Join(repo, ".git") || !slices.Equal(r.Sessions, []string{"ph-linked"}) {
 		t.Fatalf("cwd %+v", r)
 	}
 	for _, p := range []proto.AgentCheckCwdParams{{CWD: home, ParentCWD: repo}, {CWD: linked}, {CWD: linked, ParentCWD: home}} {
 		raw, err := s.checkSpawnCwd(context.Background(), p)
 		if err != nil || raw.(proto.AgentCheckCwdResult).SameRepo {
 			t.Fatal(raw, err)
+		}
+	}
+	for _, cwd := range []string{repo, linked, home} {
+		raw, err := s.checkSpawnCwd(context.Background(), proto.AgentCheckCwdParams{CWD: cwd})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := raw.(proto.AgentCheckCwdResult)
+		want := path.Join(repo, ".git")
+		if cwd == home {
+			want = ""
+		}
+		if r.Repo != want {
+			t.Fatalf("cwd %s: repo %q, want %q", cwd, r.Repo, want)
 		}
 	}
 	_, err = s.checkSpawnCwd(context.Background(), proto.AgentCheckCwdParams{CWD: path.Join(home, "missing")})
@@ -58,7 +72,7 @@ func TestSpawnCheckCwd(t *testing.T) {
 		t.Fatal(err)
 	}
 	r = raw.(proto.AgentCheckCwdResult)
-	if r.SameRepo || r.Worktree != "" || !slices.Equal(r.Sessions, []string{"ph-linked"}) {
+	if r.SameRepo || r.Repo != "" || r.Worktree != "" || !slices.Equal(r.Sessions, []string{"ph-linked"}) {
 		t.Fatal(r)
 	}
 }
@@ -91,7 +105,7 @@ func TestSpawnCheckCwdQueryFailureIsNotSameRepo(t *testing.T) {
 	}}
 	s := spawnTestState(e, tmuxRunner{env: e})
 	raw, err := s.checkSpawnCwd(context.Background(), proto.AgentCheckCwdParams{CWD: home, ParentCWD: home})
-	if err != nil || raw.(proto.AgentCheckCwdResult).SameRepo {
+	if err != nil || raw.(proto.AgentCheckCwdResult).SameRepo || raw.(proto.AgentCheckCwdResult).Repo != "" {
 		t.Fatal(raw, err)
 	}
 }

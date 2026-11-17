@@ -128,7 +128,7 @@ func EffectiveLevel(method string, situation Situation, setting Level) Level {
 			if level == Disabled || level != Auto && level != Confirm {
 				return Disabled
 			}
-			if level == Confirm || !row.SameRepo || row.RecentInput || !situation.SpawnRouteValid {
+			if level == Confirm || (!row.SameRepo && !row.Allowed) || row.RecentInput || !situation.SpawnRouteValid {
 				result = Confirm
 			}
 		}

@@ -5324,6 +5324,120 @@ func (msgs Messages) CardSpawnOthers(sessions string) string {
 	return Catalog.Format(msgs.locale, "cardSpawnOthers", map[string]any{"sessions": sessions})
 }
 
+// CardSpawnOutside says "Outside the asking session's repository"
+// in the language the app shows.
+//
+// Sub-agent card: under a child's folder, why the card asks for it
+// (ADR-0066).
+func CardSpawnOutside() string { return In(i18n.Locale()).CardSpawnOutside() }
+
+// CardSpawnOutside says "Outside the asking session's repository"
+// in the language of msgs.
+//
+// Sub-agent card: under a child's folder, why the card asks for it
+// (ADR-0066).
+func (msgs Messages) CardSpawnOutside() string {
+	return Catalog.Format(msgs.locale, "cardSpawnOutside", nil)
+}
+
+// CardSpawnAllowRepo says "Always allow this repository"
+// in the language the app shows.
+//
+// Sub-agent card: button allowing these agents, and from then on agents in
+// this repository and its worktrees without asking for the folder, on this
+// server, kept in the settings (ADR-0066).
+func CardSpawnAllowRepo() string { return In(i18n.Locale()).CardSpawnAllowRepo() }
+
+// CardSpawnAllowRepo says "Always allow this repository"
+// in the language of msgs.
+//
+// Sub-agent card: button allowing these agents, and from then on agents in
+// this repository and its worktrees without asking for the folder, on this
+// server, kept in the settings (ADR-0066).
+func (msgs Messages) CardSpawnAllowRepo() string {
+	return Catalog.Format(msgs.locale, "cardSpawnAllowRepo", nil)
+}
+
+// CardSpawnAllowDir says "Always allow this folder"
+// in the language the app shows.
+//
+// Sub-agent card: the same button, for a folder outside any repository,
+// which it covers alone.
+func CardSpawnAllowDir() string { return In(i18n.Locale()).CardSpawnAllowDir() }
+
+// CardSpawnAllowDir says "Always allow this folder"
+// in the language of msgs.
+//
+// Sub-agent card: the same button, for a folder outside any repository,
+// which it covers alone.
+func (msgs Messages) CardSpawnAllowDir() string {
+	return Catalog.Format(msgs.locale, "cardSpawnAllowDir", nil)
+}
+
+// CardSpawnAllowMany says "Always allow these"
+// in the language the app shows.
+//
+// Sub-agent card: the same button, for the several repositories and folders
+// the card asks for.
+func CardSpawnAllowMany() string { return In(i18n.Locale()).CardSpawnAllowMany() }
+
+// CardSpawnAllowMany says "Always allow these"
+// in the language of msgs.
+//
+// Sub-agent card: the same button, for the several repositories and folders
+// the card asks for.
+func (msgs Messages) CardSpawnAllowMany() string {
+	return Catalog.Format(msgs.locale, "cardSpawnAllowMany", nil)
+}
+
+// CardSpawnPlaceRepo says "{path} and its worktrees"
+// in the language the app shows.
+//
+// Sub-agent card: under Always allow, one place it covers: a repository, by
+// its main working tree, with all its worktrees.
+func CardSpawnPlaceRepo(path string) string { return In(i18n.Locale()).CardSpawnPlaceRepo(path) }
+
+// CardSpawnPlaceRepo says "{path} and its worktrees"
+// in the language of msgs.
+//
+// Sub-agent card: under Always allow, one place it covers: a repository, by
+// its main working tree, with all its worktrees.
+func (msgs Messages) CardSpawnPlaceRepo(path string) string {
+	return Catalog.Format(msgs.locale, "cardSpawnPlaceRepo", map[string]any{"path": path})
+}
+
+// CardSpawnPlaceDir says "{path} only, not its subfolders"
+// in the language the app shows.
+//
+// Sub-agent card: under Always allow, one place it covers: a folder outside
+// any repository, alone.
+func CardSpawnPlaceDir(path string) string { return In(i18n.Locale()).CardSpawnPlaceDir(path) }
+
+// CardSpawnPlaceDir says "{path} only, not its subfolders"
+// in the language of msgs.
+//
+// Sub-agent card: under Always allow, one place it covers: a folder outside
+// any repository, alone.
+func (msgs Messages) CardSpawnPlaceDir(path string) string {
+	return Catalog.Format(msgs.locale, "cardSpawnPlaceDir", map[string]any{"path": path})
+}
+
+// CardSpawnGrantScope says "For every session on this server; kept in the settings"
+// in the language the app shows.
+//
+// Sub-agent card: under the places Always allow covers, for whom and for
+// how long.
+func CardSpawnGrantScope() string { return In(i18n.Locale()).CardSpawnGrantScope() }
+
+// CardSpawnGrantScope says "For every session on this server; kept in the settings"
+// in the language of msgs.
+//
+// Sub-agent card: under the places Always allow covers, for whom and for
+// how long.
+func (msgs Messages) CardSpawnGrantScope() string {
+	return Catalog.Format(msgs.locale, "cardSpawnGrantScope", nil)
+}
+
 // CardSpawnNote says "The agent only picks a preset; the command comes from this computer's settings. The reply goes back to the agent that…"
 // in the language the app shows.
 //
@@ -13792,13 +13906,13 @@ func (msgs Messages) SettingsPermLoopbackNote() string {
 	return Catalog.Format(msgs.locale, "settingsPermLoopbackNote", nil)
 }
 
-// SettingsPermSpawnNote says "A preset may set its own level. A folder outside the asking session's repository always asks."
+// SettingsPermSpawnNote says "A preset may set its own level. A folder outside the asking session's repository asks, unless a card was told to alwa…"
 // in the language the app shows.
 //
 // Settings, Agent permissions: under agent.spawn.
 func SettingsPermSpawnNote() string { return In(i18n.Locale()).SettingsPermSpawnNote() }
 
-// SettingsPermSpawnNote says "A preset may set its own level. A folder outside the asking session's repository always asks."
+// SettingsPermSpawnNote says "A preset may set its own level. A folder outside the asking session's repository asks, unless a card was told to alwa…"
 // in the language of msgs.
 //
 // Settings, Agent permissions: under agent.spawn.
@@ -15806,18 +15920,138 @@ func (msgs Messages) SettingsSubConfirmFollow() string {
 	return Catalog.Format(msgs.locale, "settingsSubConfirmFollow", nil)
 }
 
-// SettingsSubConfirmNote says "Always asks when the folder is outside the calling session's repository."
+// SettingsSubConfirmNote says "Also asks when the folder is outside the calling session's repository, unless a card was told to always allow it."
 // in the language the app shows.
 //
 // Settings, Sub-agents, editing a preset: under Confirmation.
 func SettingsSubConfirmNote() string { return In(i18n.Locale()).SettingsSubConfirmNote() }
 
-// SettingsSubConfirmNote says "Always asks when the folder is outside the calling session's repository."
+// SettingsSubConfirmNote says "Also asks when the folder is outside the calling session's repository, unless a card was told to always allow it."
 // in the language of msgs.
 //
 // Settings, Sub-agents, editing a preset: under Confirmation.
 func (msgs Messages) SettingsSubConfirmNote() string {
 	return Catalog.Format(msgs.locale, "settingsSubConfirmNote", nil)
+}
+
+// SettingsSubPlaces says "Always allowed folders"
+// in the language the app shows.
+//
+// Settings, Sub-agents: heading of the places where sub-agents start
+// without a card for their folder (ADR-0066).
+func SettingsSubPlaces() string { return In(i18n.Locale()).SettingsSubPlaces() }
+
+// SettingsSubPlaces says "Always allowed folders"
+// in the language of msgs.
+//
+// Settings, Sub-agents: heading of the places where sub-agents start
+// without a card for their folder (ADR-0066).
+func (msgs Messages) SettingsSubPlaces() string {
+	return Catalog.Format(msgs.locale, "settingsSubPlaces", nil)
+}
+
+// SettingsSubPlacesScope says "Per server"
+// in the language the app shows.
+//
+// Settings, Sub-agents: beside Always allowed folders: each entry is for
+// one server.
+func SettingsSubPlacesScope() string { return In(i18n.Locale()).SettingsSubPlacesScope() }
+
+// SettingsSubPlacesScope says "Per server"
+// in the language of msgs.
+//
+// Settings, Sub-agents: beside Always allowed folders: each entry is for
+// one server.
+func (msgs Messages) SettingsSubPlacesScope() string {
+	return Catalog.Format(msgs.locale, "settingsSubPlacesScope", nil)
+}
+
+// SettingsSubPlacesNote says "Kept by Always allow on a sub-agent card, for a folder outside the asking session's repository. It only stops that qu…"
+// in the language the app shows.
+//
+// Settings, Sub-agents: under Always allowed folders.
+func SettingsSubPlacesNote() string { return In(i18n.Locale()).SettingsSubPlacesNote() }
+
+// SettingsSubPlacesNote says "Kept by Always allow on a sub-agent card, for a folder outside the asking session's repository. It only stops that qu…"
+// in the language of msgs.
+//
+// Settings, Sub-agents: under Always allowed folders.
+func (msgs Messages) SettingsSubPlacesNote() string {
+	return Catalog.Format(msgs.locale, "settingsSubPlacesNote", nil)
+}
+
+// SettingsSubPlacesEmpty says "Nothing yet."
+// in the language the app shows.
+//
+// Settings, Sub-agents: no folder always allowed.
+func SettingsSubPlacesEmpty() string { return In(i18n.Locale()).SettingsSubPlacesEmpty() }
+
+// SettingsSubPlacesEmpty says "Nothing yet."
+// in the language of msgs.
+//
+// Settings, Sub-agents: no folder always allowed.
+func (msgs Messages) SettingsSubPlacesEmpty() string {
+	return Catalog.Format(msgs.locale, "settingsSubPlacesEmpty", nil)
+}
+
+// SettingsSubPlaceRepo says "With its worktrees"
+// in the language the app shows.
+//
+// Settings, Sub-agents: after an always allowed repository, what it covers.
+func SettingsSubPlaceRepo() string { return In(i18n.Locale()).SettingsSubPlaceRepo() }
+
+// SettingsSubPlaceRepo says "With its worktrees"
+// in the language of msgs.
+//
+// Settings, Sub-agents: after an always allowed repository, what it covers.
+func (msgs Messages) SettingsSubPlaceRepo() string {
+	return Catalog.Format(msgs.locale, "settingsSubPlaceRepo", nil)
+}
+
+// SettingsSubPlaceDir says "This folder only"
+// in the language the app shows.
+//
+// Settings, Sub-agents: after an always allowed folder outside any
+// repository.
+func SettingsSubPlaceDir() string { return In(i18n.Locale()).SettingsSubPlaceDir() }
+
+// SettingsSubPlaceDir says "This folder only"
+// in the language of msgs.
+//
+// Settings, Sub-agents: after an always allowed folder outside any
+// repository.
+func (msgs Messages) SettingsSubPlaceDir() string {
+	return Catalog.Format(msgs.locale, "settingsSubPlaceDir", nil)
+}
+
+// SettingsSubPlaceRemove says "Remove"
+// in the language the app shows.
+//
+// Settings, Sub-agents: button forgetting one always allowed folder.
+func SettingsSubPlaceRemove() string { return In(i18n.Locale()).SettingsSubPlaceRemove() }
+
+// SettingsSubPlaceRemove says "Remove"
+// in the language of msgs.
+//
+// Settings, Sub-agents: button forgetting one always allowed folder.
+func (msgs Messages) SettingsSubPlaceRemove() string {
+	return Catalog.Format(msgs.locale, "settingsSubPlaceRemove", nil)
+}
+
+// SettingsSubPlaceRemoveFor says "Remove {path} on {host}"
+// in the language the app shows.
+//
+// Settings, Sub-agents: accessible name of Remove.
+func SettingsSubPlaceRemoveFor(path string, host string) string {
+	return In(i18n.Locale()).SettingsSubPlaceRemoveFor(path, host)
+}
+
+// SettingsSubPlaceRemoveFor says "Remove {path} on {host}"
+// in the language of msgs.
+//
+// Settings, Sub-agents: accessible name of Remove.
+func (msgs Messages) SettingsSubPlaceRemoveFor(path string, host string) string {
+	return Catalog.Format(msgs.locale, "settingsSubPlaceRemoveFor", map[string]any{"path": path, "host": host})
 }
 
 // SettingsSubSplit says "Auto split"

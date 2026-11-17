@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -39,11 +40,35 @@ type Subagents struct {
 	// KeepEndedTabs keeps a child's tab as its session ends (ADR-0019); the zero value
 	// closes it.
 	KeepEndedTabs bool
+	// Places are where sub-agents start without a card for their folder, as the
+	// user allowed on the cards (ADR-0066), in the order allowed.
+	Places []SpawnPlace
+}
+
+// SpawnPlace is a place on a server where agent.spawn needs no card for a
+// child's folder (ADR-0066): Host is the ssh config alias the terminal
+// connects with; Repo a repository's git common dir, as agent.checkCwd's repo,
+// which covers all its worktrees, or else Dir, a folder outside any repository,
+// by itself.
+type SpawnPlace struct{ Host, Repo, Dir string }
+
+// Path is where p is, as the user knows it: a repository by its main working
+// tree, the folder its common dir is the .git of; a bare one and a folder as
+// they are.
+func (p SpawnPlace) Path() string {
+	if p.Repo == "" {
+		return p.Dir
+	}
+	if dir, base := path.Split(p.Repo); base == ".git" && dir != "" && dir != "/" {
+		return strings.TrimSuffix(dir, "/")
+	}
+	return p.Repo
 }
 
 func (s Subagents) Equal(o Subagents) bool {
 	return s.Off == o.Off && s.SystemPrompt == o.SystemPrompt && s.MaxRunning == o.MaxRunning &&
 		s.AutoClose == o.AutoClose && s.KeepEndedTabs == o.KeepEndedTabs && slices.Equal(s.Presets, o.Presets) &&
+		(s.Places == nil) == (o.Places == nil) && slices.Equal(s.Places, o.Places) &&
 		maps.Equal(s.HideFooter, o.HideFooter) && maps.EqualFunc(s.Visibility, o.Visibility, func(a, b []string) bool {
 		return (a == nil) == (b == nil) && slices.Equal(a, b)
 	})
@@ -56,6 +81,7 @@ func (s Subagents) Clone() Subagents {
 		s.Visibility[k] = slices.Clone(v)
 	}
 	s.HideFooter = maps.Clone(s.HideFooter)
+	s.Places = slices.Clone(s.Places)
 	return s
 }
 

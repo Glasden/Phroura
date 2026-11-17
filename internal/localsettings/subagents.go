@@ -9,6 +9,7 @@ import (
 
 // Subagents contains local overrides for sub-agent dispatch (ADR-0018).
 type Subagents struct {
+	Places       []SpawnPlace        // nil means no allowed places
 	Enabled      Value[bool]         // absent is on
 	Visibility   map[string][]string // nil is absent; an empty slice sees none
 	HideFooter   map[string]bool     // only true is stored
@@ -20,6 +21,7 @@ type Subagents struct {
 }
 
 func (s Subagents) clone() Subagents {
+	s.Places = slices.Clone(s.Places)
 	s.Visibility = maps.Clone(s.Visibility)
 	for k, v := range s.Visibility {
 		s.Visibility[k] = slices.Clone(v)
@@ -29,7 +31,8 @@ func (s Subagents) clone() Subagents {
 }
 
 func (s Subagents) Equal(o Subagents) bool {
-	return s.Enabled == o.Enabled && s.SystemPrompt == o.SystemPrompt &&
+	return (s.Places == nil) == (o.Places == nil) && slices.Equal(s.Places, o.Places) &&
+		s.Enabled == o.Enabled && s.SystemPrompt == o.SystemPrompt &&
 		s.MaxRunning == o.MaxRunning && s.AutoClose == o.AutoClose && s.CloseEndedTabs == o.CloseEndedTabs &&
 		maps.Equal(s.HideFooter, o.HideFooter) && maps.EqualFunc(s.Visibility, o.Visibility, func(a, b []string) bool {
 		return (a == nil) == (b == nil) && slices.Equal(a, b)
@@ -41,6 +44,7 @@ var subagentKind = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 func decodeSubagents(data json.RawMessage) Subagents {
 	m := obj(data)
 	s := Subagents{
+		Places:         decodeSpawnPlaces(m["allowedPlaces"]),
 		Enabled:        read[bool](m, "enabled", nil),
 		SystemPrompt:   read(m, "systemPrompt", validSystem),
 		MaxRunning:     read(m, "maxRunning", func(v int) bool { return v >= 1 && v <= 8 }),
@@ -70,6 +74,7 @@ func decodeSubagents(data json.RawMessage) Subagents {
 
 func putSubagents(fields object, s Subagents) {
 	m := obj(fields["subagents"])
+	mergeSpawnPlaces(m, s.Places)
 	enabled, system, maxRunning, autoClose := s.Enabled, s.SystemPrompt, s.MaxRunning, s.AutoClose
 	if enabled.V {
 		enabled = Value[bool]{}

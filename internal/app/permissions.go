@@ -194,15 +194,31 @@ func (a *App) permissionAction(action view.Action) {
 		return
 	}
 	decision := chana.Allow
+	var places []view.SpawnPlace
 	switch action.Kind {
 	case view.DoAllowAlways:
-		decision = chana.AllowAlways
+		if card.request.Method == proto.MethodAgentSpawn {
+			places = spawnPlaces(card.request.Spawn)
+		} else {
+			decision = chana.AllowAlways
+		}
 	case view.DoDeny:
 		decision = chana.Deny
 	case view.DoCancel:
 		decision = chana.Cancel
 	}
 	if card.request.Decide(decision) {
+		// Decide also takes a click past the card's expiry, as expired: only a
+		// request that was allowed keeps its places (ADR-0066).
+		if res := card.request.Resolution(); res.Decision == chana.Allow && res.Reason == "" && len(places) > 0 {
+			for _, p := range places {
+				p.Host = a.o.Host
+				if !slices.Contains(a.m.Settings.Subagents.Places, p) {
+					a.m.Settings.Subagents.Places = append(a.m.Settings.Subagents.Places, p)
+				}
+			}
+			a.syncSpawnSettings()
+		}
 		// Remove synchronously so the view can return focus after a user's click.
 		a.resolveCard(action.Request, card.connection, card.request.Resolution(), true)
 	}

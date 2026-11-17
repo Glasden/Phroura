@@ -269,7 +269,7 @@ func (c *cli) printSpawnResult(result proto.AgentSpawnResult, raw json.RawMessag
 // presetLevelLegends says, after the presets, what each level that occurred
 // means for the user (protocol §5.3, §7.7).
 var presetLevelLegends = []struct{ level, text string }{
-	{"auto", "starts at once, without a card: do not ask the user to approve it. A card still comes up for a cwd outside this session's repository, or a send to a session the user just typed in; the command then says it is waiting for the user."},
+	{"auto", "starts at once, without a card: do not ask the user to approve it. A card still comes up for a cwd outside this session's repository that the user has not allowed, or a send to a session the user just typed in; the command then says it is waiting for the user."},
 	{"confirm", "the user approves a card in the terminal before it starts; the command waits for that."},
 }
 

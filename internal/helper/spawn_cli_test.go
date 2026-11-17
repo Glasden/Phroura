@@ -131,7 +131,7 @@ func TestPresetsCLI(t *testing.T) {
 		}}).env()
 	}
 	// Each level that occurs is explained once, after the presets (§7.7).
-	const auto = "auto: starts at once, without a card: do not ask the user to approve it. A card still comes up for a cwd outside this session's repository, or a send to a session the user just typed in; the command then says it is waiting for the user.\n"
+	const auto = "auto: starts at once, without a card: do not ask the user to approve it. A card still comes up for a cwd outside this session's repository that the user has not allowed, or a send to a session the user just typed in; the command then says it is waiting for the user.\n"
 	const confirm = "confirm: the user approves a card in the terminal before it starts; the command waits for that.\n"
 	one := []proto.AgentPreset{{Kind: "codex", Name: "exec", Mode: "exec", Level: "confirm", Description: "a task"}}
 	for _, tt := range []struct {

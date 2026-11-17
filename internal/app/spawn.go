@@ -27,6 +27,7 @@ func (s connectionSpawner) Settings() chana.SpawnSettings {
 	s.app.spawnMu.Lock()
 	defer s.app.spawnMu.Unlock()
 	settings := s.app.spawnSettings
+	settings.Places = slices.Clone(settings.Places)
 	settings.Presets = slices.Clone(settings.Presets)
 	settings.Visible = maps.Clone(settings.Visible)
 	for kind, visible := range settings.Visible {
@@ -113,6 +114,11 @@ func (a *App) syncSpawnSettings() {
 	a.appliedSpawnAgents = slices.Clone(settings.Agents)
 	a.appliedSubagents = settings.Subagents.Clone()
 	published := chana.SpawnSettings{Off: settings.Subagents.Off, Visible: a.appliedSubagents.Visibility, MaxRunning: settings.Subagents.MaxRunning}
+	for _, p := range settings.Subagents.Places {
+		if p.Host == a.o.Host {
+			published.Places = append(published.Places, chana.SpawnPlace{Repo: p.Repo, Dir: p.Dir})
+		}
+	}
 	for _, p := range view.ResolvePresets(settings.Agents, settings.Subagents) {
 		if !p.Usable() || p.Disabled {
 			continue
@@ -161,9 +167,28 @@ func spawnSubject(r chana.PendingRequest) view.Request {
 	rows := make([]view.SpawnRow, len(r.Spawn))
 	for i, p := range r.Spawn {
 		rows[i] = view.SpawnRow{Name: p.Name, Kind: p.Kind, Preset: p.Preset, Mode: p.Mode, Command: p.Command, CWD: p.CWD, Worktree: p.Worktree, Others: slices.Clone(p.Others), Resume: p.Resume, Prompt: p.Prompt, System: p.System,
-			Round: p.Round, Replaces: p.PrevSession, RecentInput: p.RecentInput}
+			Round: p.Round, Replaces: p.PrevSession, RecentInput: p.RecentInput, Outside: !p.SameRepo && !p.Allowed}
 	}
-	return view.Request{Kind: view.ReqConfirm, Confirm: &view.Confirm{Method: view.ConfirmSpawn, Target: r.Target, Spawn: rows}}
+	return view.Request{Kind: view.ReqConfirm, Confirm: &view.Confirm{Method: view.ConfirmSpawn, Target: r.Target, Spawn: rows, Places: spawnPlaces(r.Spawn)}}
+}
+
+// spawnPlaces uses only the checked rows that still need directory permission.
+// Host is filled in by the App only after an accepted user decision.
+func spawnPlaces(rows []chana.SpawnRow) []view.SpawnPlace {
+	var places []view.SpawnPlace
+	for _, row := range rows {
+		if row.SameRepo || row.Allowed {
+			continue
+		}
+		p := view.SpawnPlace{Repo: row.Repo}
+		if p.Repo == "" {
+			p.Dir = row.CWD
+		}
+		if !slices.Contains(places, p) {
+			places = append(places, p)
+		}
+	}
+	return places
 }
 
 // Archived cards must not retain prompts (including expired cards). The

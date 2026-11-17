@@ -91,7 +91,70 @@ func subagentSettings(c *ui.Context, t *theme.Tokens, m *Model) {
 		ui.Column(c).Gap(theme.Space(3)).Children(func() { presetSection(c, t, m, rs) })
 		ui.Column(c).Gap(theme.Space(3)).Children(func() { visibilitySection(c, t, s, rs) })
 		ui.Column(c).Gap(theme.Space(3)).Children(func() { dispatchSection(c, t, s) })
+		ui.Column(c).Gap(theme.Space(3)).Children(func() { placesSection(c, t, s) })
 	})
+}
+
+// placesSection is "Always allowed folders" (ADR-0066): where sub-agents start
+// without a card for their folder, as the cards were told, each with its
+// server and a button forgetting it.
+func placesSection(c *ui.Context, t *theme.Tokens, s *Settings) {
+	tx := locales.In(c.Locale())
+	sub := &s.Subagents
+	ui.Column(c).Gap(theme.Space(1)).Children(func() {
+		sectionTitle(c, t, tx.SettingsSubPlaces(), tx.SettingsSubPlacesScope(), nil)
+		para(c, tx.SettingsSubPlacesNote(), t.Type.Small, t.Color.TextMuted)
+	})
+	if len(sub.Places) == 0 {
+		ui.Row(c).Padding(theme.Space(3.5), theme.Space(4)).Gap(theme.Space(2.5)).AlignItems(ui.Center).
+			Radius(t.Radius.Lg).Border(1, t.Color.Hairline).Children(func() {
+			icon(c, icons.ShieldCheck, t.Icon.Small, t.Color.TextMuted)
+			para(c, tx.SettingsSubPlacesEmpty(), t.Type.Small, t.Color.TextMuted)
+		})
+		return
+	}
+	settingsList(c, t, func() {
+		for i, p := range sub.Places {
+			placeRow(c.Key(p), t, sub, p, i == 0)
+		}
+	})
+}
+
+// placeRow is one always allowed place: its server, where it is and what that
+// covers, then Remove. The host and the path are shown as untrusted text: the
+// settings file is the user's to edit, and a repository's path came from the
+// server.
+func placeRow(c *ui.Context, t *theme.Tokens, sub *Subagents, p SpawnPlace, first bool) {
+	tx := locales.In(c.Locale())
+	if !first {
+		ui.Box(c).Height(1).Shrink(0).Background(t.Color.Hairline)
+	}
+	host, where := textsafe.Line(p.Host, 64), textsafe.MiddlePath(p.Path(), 72)
+	covers := tx.SettingsSubPlaceDir()
+	if p.Repo != "" {
+		covers = tx.SettingsSubPlaceRepo()
+	}
+	ui.Row(c).Padding(theme.Space(3), theme.Space(4)).Gap(theme.Space(4)).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space(2.5)).AlignItems(ui.Baseline).Children(func() {
+			mono(c, t, host, t.Type.Label, t.Color.Text).Shrink(0)
+			text(c, "·", t.Type.Label, t.Color.TextMuted)
+			mono(c, t, where, t.Type.Label, t.Color.TextSecondary).Shrink(1).MinWidth(0)
+			text(c, covers, t.Type.Caption, t.Color.TextMuted).Shrink(0)
+		})
+		if widget.Button(c, widget.Secondary, tx.SettingsSubPlaceRemove(), widget.Compact()).Shrink(0).
+			Label(tx.SettingsSubPlaceRemoveFor(where, host)).Clicked() {
+			sub.forgetPlace(p)
+		}
+	})
+}
+
+// forgetPlace takes p out of the places; none left is none, as when the file
+// had none (ADR-0066).
+func (s *Subagents) forgetPlace(p SpawnPlace) {
+	s.Places = slices.DeleteFunc(slices.Clone(s.Places), func(x SpawnPlace) bool { return x == p })
+	if len(s.Places) == 0 {
+		s.Places = nil
+	}
 }
 
 // spawnPermission is agent.spawn's level, nil where the app offers none.

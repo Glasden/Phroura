@@ -332,6 +332,7 @@ type AgentCheckCwdResult struct {
 	CWD      string   `json:"cwd"`
 	SameRepo bool     `json:"sameRepo"`
 	Worktree string   `json:"worktree,omitempty"`
+	Repo     string   `json:"repo,omitempty"`
 	Sessions []string `json:"sessions"`
 }
 

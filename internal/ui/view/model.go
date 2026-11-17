@@ -1305,6 +1305,10 @@ type Confirm struct {
 	Conns int
 	// Spawn is what agent.spawn would start, one row a child.
 	Spawn []SpawnRow
+	// Places are where agent.spawn's "Always allow this repository" would let
+	// sub-agents start without a card for their folder (ADR-0066): those of the
+	// rows Outside, each once, Host left empty. None offers no such button.
+	Places []SpawnPlace
 }
 
 // SpawnRow is a child on agent.spawn's card (protocol §5.5). Prompt and the
@@ -1326,6 +1330,10 @@ type SpawnRow struct {
 	Round       int
 	Replaces    string
 	RecentInput bool
+	// Outside is that the card asks because of this row's folder: it is not in
+	// the asking session's repository, nor in a place the user allowed
+	// (protocol §5.3, ADR-0066).
+	Outside bool
 	// Prompt is the whole prompt, as clipboard.write's card has its text;
 	// the card shows its first lines and invisible characters as code points.
 	Prompt string

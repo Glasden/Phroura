@@ -29,9 +29,13 @@ type SpawnPreset struct {
 	DelegateCommand, DelegateResume string
 }
 
+// SpawnPlace identifies an allowed repository, or an exact non-repository directory.
+type SpawnPlace struct{ Repo, Dir string }
+
 // SpawnSettings is what the user set for sub-agents (ADR-0018), published whole.
 type SpawnSettings struct {
 	Off        bool
+	Places     []SpawnPlace        // only this connection's host
 	Presets    []SpawnPreset       // only those enabled
 	Visible    map[string][]string // caller's kind -> "kind/name" it may see; a kind absent sees all
 	MaxRunning int                 // 0 is proto.MaxSpawnRunning; never above it
@@ -64,6 +68,8 @@ type SpawnRow struct {
 	Others                                                           []string
 	Level                                                            Level
 	SameRepo                                                         bool
+	Repo                                                             string
+	Allowed                                                          bool
 	// A delegation's round (ADR-0027). PrevSession is the session the card says
 	// closes first; RecentInput that the user typed in it lately, which raises
 	// the level (§5.3).
@@ -421,11 +427,22 @@ func spawnRouteHolds(auto bool, approved, current *proto.SessionInfo, checked, r
 	return !auto || resolved == checked
 }
 
+// spawnPlaceAllowed reports whether a place covers row (ADR-0066): a repository
+// by the common dir agent.checkCwd gave, a folder by its canonical path alone,
+// never its subfolders. A folder's does not rest on git's answer, so a query
+// that failed or timed out widens nothing; an empty value matches nothing.
+func spawnPlaceAllowed(row SpawnRow, places []SpawnPlace) bool {
+	return slices.ContainsFunc(places, func(p SpawnPlace) bool {
+		return row.Repo != "" && p.Repo == row.Repo || p.Dir != "" && p.Dir == row.CWD
+	})
+}
+
 // spawnLevelsNow is rows with the levels their presets have now; one whose preset
 // is gone can no longer run.
-func spawnLevelsNow(rows []SpawnRow, presets []SpawnPreset, lastInput func(string) time.Time) []SpawnRow {
+func spawnLevelsNow(rows []SpawnRow, presets []SpawnPreset, places []SpawnPlace, lastInput func(string) time.Time) []SpawnRow {
 	now := slices.Clone(rows)
 	for i := range now {
+		now[i].Allowed = spawnPlaceAllowed(now[i], places)
 		now[i].RecentInput = spawnRecentInput(now[i].PrevSession, lastInput)
 		now[i].Level = Disabled
 		for _, preset := range presets {
@@ -545,13 +562,15 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 			}
 			return nil, summary, spawnError(err)
 		}
-		if err := (&proto.AgentCheckCwdParams{CWD: checked.CWD}).Validate(); err != nil {
+		// Repo, optional, is checked as parentCwd is: absolute, without NUL.
+		if err := (&proto.AgentCheckCwdParams{CWD: checked.CWD, ParentCWD: checked.Repo}).Validate(); err != nil {
 			return nil, summary, proto.Errorf(proto.CodeNotReady, "invalid checked directory")
 		}
-		if a.containsToken(checked.CWD) {
+		if a.containsToken(checked.CWD) || a.containsToken(checked.Repo) {
 			return nil, summary, proto.Errorf(proto.CodeInvalidParams, "checked directory contains protected channel data")
 		}
-		rows[i].CWD, rows[i].SameRepo, rows[i].Worktree, rows[i].Others = checked.CWD, checked.SameRepo, checked.Worktree, slices.Clone(checked.Sessions)
+		rows[i].CWD, rows[i].Repo, rows[i].SameRepo, rows[i].Worktree, rows[i].Others = checked.CWD, checked.Repo, checked.SameRepo, checked.Worktree, slices.Clone(checked.Sessions)
+		rows[i].Allowed = spawnPlaceAllowed(rows[i], settings.Places)
 	}
 	if err := a.opts.SpawnState.prepareNames(parent, rows, settings.MaxRunning); err != nil {
 		return nil, summary, err
@@ -601,7 +620,7 @@ func (s *session) agentSpawn(ctx context.Context, req *proto.Request) (any, stri
 			a.opts.Policy.mu.Unlock()
 			return nil, spawnOff()
 		}
-		levelsNow := spawnLevelsNow(rows, settingsNow.ForCaller(parent.AgentKind), a.opts.Spawner.LastInput)
+		levelsNow := spawnLevelsNow(rows, settingsNow.ForCaller(parent.AgentKind), settingsNow.Places, a.opts.Spawner.LastInput)
 		switch level := EffectiveLevel(proto.MethodAgentSpawn, Situation{Spawn: levelsNow, SpawnRouteValid: true}, a.opts.Policy.levels[proto.MethodAgentSpawn]); {
 		case level == Disabled:
 			a.opts.Policy.mu.Unlock()

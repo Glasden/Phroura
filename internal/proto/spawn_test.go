@@ -21,7 +21,7 @@ func TestSpawnVectors(t *testing.T) {
 		{`{"children":[{"name":"auth","error":{"reason":"not_found","message":"…"}}]}`, &AgentSpawnResult{}},
 		{`{"presets":[{"name":"default","kind":"codex","mode":"tui","level":"confirm","description":""},{"name":"impl","kind":"codex","mode":"exec","level":"auto","description":"实现任务"}]}`, &AgentPresetsResult{}},
 		{`{"cwd":"/home/u/wt/auth/../auth","parentCwd":"/home/u/proj"}`, &AgentCheckCwdParams{}},
-		{`{"cwd":"/home/u/wt/auth","sameRepo":true,"worktree":"/home/u/wt/auth","sessions":["ph-proj-2"]}`, &AgentCheckCwdResult{}},
+		{`{"cwd":"/home/u/wt/auth","sameRepo":true,"worktree":"/home/u/wt/auth","repo":"/home/u/proj/.git","sessions":["ph-proj-2"]}`, &AgentCheckCwdResult{}},
 		{`{"id":"sp_1a2b","session":"ph-auth-1","cwd":"/home/u/wt/auth","kind":"codex","preset":"impl","mode":"exec","input":"codex exec --skip-git-repo-check -o \"$PHROURA_RESULT_FILE\" - < \"$PHROURA_PROMPT_FILE\"","prompt":"实现登录接口…","system":"只改列出的文件。","parent":"$3","parentName":"ph-web-1","parentSocket":"/tmp/tmux-1000/default","resume":"8f3c2a","name":"auth","cols":120,"rows":40}`, &AgentLaunchParams{}},
 		{`{"id":"sp_1a2b","session":"ph-auth-1","tmuxId":"$7","created":"2026-11-04T10:00:00Z"}`, &AgentLaunchResult{}},
 		{`{"id":"sp_1a2b","parent":"$3","name":"auth","preset":"impl","state":"starting","reason":"no_signal"}`, &TmuxSpawn{}},

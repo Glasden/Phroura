@@ -54,6 +54,11 @@ func (s *serveState) checkSpawnCwd(ctx context.Context, p proto.AgentCheckCwdPar
 			common = path.Join(cwd, common)
 		}
 		common, _ = spawnRealDir(common)
+		// Before the parent's queries, which share the budget: repo does not
+		// depend on parentCwd (§6.12).
+		if r.Worktree != "" && common != "" {
+			r.Repo = common
+		}
 		if parent, err := spawnRealDir(p.ParentCWD); p.ParentCWD != "" && err == nil {
 			pc := query(parent, "--git-common-dir")
 			if pc != "" && !path.IsAbs(pc) {

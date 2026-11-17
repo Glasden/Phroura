@@ -74,6 +74,31 @@ func spawnRequests(now time.Time) []Request {
 	}
 }
 
+// spawnOutsideRequests are cards that ask because of a child's folder
+// (ADR-0066): a repository's, a folder outside any, and both in one batch.
+func spawnOutsideRequests(now time.Time) []Request {
+	card := func(id string, places []SpawnPlace, rows ...SpawnRow) Request {
+		return Request{ID: id, Kind: ReqConfirm, Session: "ph-atlas-1", Agent: "Claude Code", Dir: "~/atlas-web",
+			Arrived: now.Add(-10 * time.Second), Expires: now.Add(9 * time.Minute),
+			Confirm: &Confirm{Method: ConfirmSpawn, Spawn: rows, Places: places}}
+	}
+	row := func(name, cwd, worktree string) SpawnRow {
+		return SpawnRow{Name: name, Kind: "codex", Preset: "impl", Mode: "tui", Command: "codex-sub --no-daemon --yolo",
+			CWD: cwd, Worktree: worktree, Prompt: spawnTask1, Outside: true}
+	}
+	billing := row("billing", "/home/dev/billing/services/api", "/home/dev/billing")
+	scratch := row("scratch", "/home/dev/scratch", "")
+	inside := row("codex-1", "/home/dev/atlas-web", "/home/dev/atlas-web")
+	inside.Outside = false
+	repo := SpawnPlace{Repo: "/home/dev/billing/.git"}
+	dir := SpawnPlace{Dir: "/home/dev/scratch"}
+	return []Request{
+		card("spawn-outside", []SpawnPlace{repo}, billing),
+		card("spawn-outside-dir", []SpawnPlace{dir}, scratch),
+		card("spawn-outside-many", []SpawnPlace{repo, dir}, inside, billing, scratch),
+	}
+}
+
 func spawnRequest(t testing.TB, now time.Time, id string) Request {
 	rs := spawnRequests(now)
 	i := slices.IndexFunc(rs, func(r Request) bool { return r.ID == id })
@@ -116,6 +141,26 @@ var spawnScreens = []screen{
 		},
 		want: func(tx locales.Messages) []string {
 			return []string{tx.ConfirmSpawn(), tx.CardSpawnCount(3), tx.CardAllow(), tx.CardDeny()}
+		}},
+	{name: "spawn-outside-cards", w: 1176, h: 1500,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.Pending = spawnOutsideRequests(now)
+			return m
+		},
+		draw: cardSheet,
+		want: func(tx locales.Messages) []string {
+			return []string{tx.CardSpawnOutside(), tx.CardSpawnAllowRepo(), tx.CardSpawnAllowDir(), tx.CardSpawnAllowMany(),
+				tx.CardSpawnPlaceRepo("/home/dev/billing"), tx.CardSpawnPlaceDir("/home/dev/scratch"), tx.CardSpawnGrantScope()}
+		}},
+	{name: "peek-spawn-outside", w: 1440, h: 900,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := mainModel(t, l, now, false)
+			m.Pending = spawnOutsideRequests(now)[:1]
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.ConfirmSpawn(), tx.CardAllow(), tx.CardSpawnAllowRepo(), tx.CardDeny()}
 		}},
 	{name: "peek-spawn-send", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {

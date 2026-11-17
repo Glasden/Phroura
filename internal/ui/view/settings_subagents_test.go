@@ -92,6 +92,17 @@ var subagentScreens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{tx.SettingsSubName(), tx.SettingsSubMode(), tx.SettingsSubProblemName()}
 		}},
+	// What the cards were told to always allow (ADR-0066), at the page's end.
+	{name: "settings-subagents-places", w: 1440, h: 2600,
+		model: func(t testing.TB, l lang, now time.Time) *Model {
+			m := subagentsModel(t, l, now)
+			m.Settings.Subagents.Places = subagentPlaces()
+			return m
+		},
+		want: func(tx locales.Messages) []string {
+			return []string{tx.SettingsSubPlaces(), tx.SettingsSubPlacesScope(), tx.SettingsSubPlacesNote(), "devbox", "gpu-box",
+				"/home/dev/billing", "/home/dev/scratch", tx.SettingsSubPlaceRepo(), tx.SettingsSubPlaceDir(), tx.SettingsSubPlaceRemove()}
+		}},
 	{name: "settings-subagents-off", w: 1440, h: 900,
 		model: func(t testing.TB, l lang, now time.Time) *Model {
 			m := subagentsModel(t, l, now)
@@ -101,6 +112,65 @@ var subagentScreens = []screen{
 		want: func(tx locales.Messages) []string {
 			return []string{tx.SettingsSubOffNote1(), tx.SettingsSubOffNote2(), tx.SettingsSubOffBadge()}
 		}},
+}
+
+// subagentPlaces are places the cards were told to always allow: two on one
+// server, a repository and a folder outside any, and one on another.
+func subagentPlaces() []SpawnPlace {
+	return []SpawnPlace{
+		{Host: "devbox", Repo: "/home/dev/billing/.git"},
+		{Host: "devbox", Dir: "/home/dev/scratch"},
+		{Host: "gpu-box", Repo: "/srv/models.git"},
+	}
+}
+
+// TestSubagentPlaces: each place shows with its server, and Remove forgets it
+// alone; none left is none (ADR-0066).
+func TestSubagentPlaces(t *testing.T) {
+	tx := locales.In("en")
+	tt, m := runTall(t, func(now time.Time) *Model {
+		m := subagentsModel(t, "en", now)
+		m.Settings.Subagents.Places = subagentPlaces()
+		return m
+	})
+	tt.Frame()
+	for _, s := range []string{"devbox", "gpu-box", "/home/dev/billing", "/home/dev/scratch", "/srv/models.git"} {
+		if !tt.HasText(s) {
+			t.Errorf("no %q in %q", s, tt.Texts())
+		}
+	}
+	if err := tt.Click(tx.SettingsSubPlaceRemoveFor("/home/dev/scratch", "devbox")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	want := []SpawnPlace{{Host: "devbox", Repo: "/home/dev/billing/.git"}, {Host: "gpu-box", Repo: "/srv/models.git"}}
+	if got := m.Settings.Subagents.Places; !slices.Equal(got, want) {
+		t.Fatalf("after removing the folder: %v", got)
+	}
+	for _, p := range want {
+		if err := tt.Click(tx.SettingsSubPlaceRemoveFor(p.Path(), p.Host)); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	if m.Settings.Subagents.Places != nil || !tt.HasText(tx.SettingsSubPlacesEmpty()) {
+		t.Fatalf("after removing all: %#v, %q", m.Settings.Subagents.Places, tt.Texts())
+	}
+}
+
+// TestSpawnPlacePath: a repository shows by its main working tree, a bare one
+// and a folder as they are.
+func TestSpawnPlacePath(t *testing.T) {
+	for p, want := range map[SpawnPlace]string{
+		{Repo: "/home/dev/billing/.git"}: "/home/dev/billing",
+		{Repo: "/srv/models.git"}:        "/srv/models.git",
+		{Repo: "/.git"}:                  "/.git",
+		{Dir: "/home/dev/scratch"}:       "/home/dev/scratch",
+	} {
+		if got := p.Path(); got != want {
+			t.Errorf("%+v: %q, want %q", p, got, want)
+		}
+	}
 }
 
 // runTall is run in a window with room for the whole group.

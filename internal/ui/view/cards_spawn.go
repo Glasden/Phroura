@@ -109,7 +109,13 @@ func spawnChild(c *ui.Context, t *theme.Tokens, row *SpawnRow, a arm) {
 			spawnParam(c, t, tx.CardSpawnSystem(), func() { spawnSystem(c, t, row, a) })
 		}
 		spawnParam(c, t, tx.CardSpawnDir(), func() {
-			mono(c, t, textsafe.MiddlePath(row.CWD, 48), t.Type.Small, t.Color.TextSecondary).MinWidth(0)
+			ui.Column(c).Gap(theme.Space(.5)).MinWidth(0).Children(func() {
+				mono(c, t, textsafe.MiddlePath(row.CWD, 48), t.Type.Small, t.Color.TextSecondary).MinWidth(0)
+				// Why the card asks, where it asks for the folder (ADR-0066).
+				if row.Outside {
+					text(c, tx.CardSpawnOutside(), t.Type.Caption, t.Color.TextMuted).MinWidth(0)
+				}
+			})
 		})
 		if row.Worktree != "" && row.Worktree != row.CWD {
 			spawnParam(c, t, tx.CardSpawnWorktree(), func() {
@@ -132,6 +138,28 @@ func spawnChild(c *ui.Context, t *theme.Tokens, row *SpawnRow, a arm) {
 			notice(c, t, icons.TriangleAlert, t.Color.Warning, tx.CardCopyHidden(prompt.hidden))
 		}
 	})
+}
+
+// spawnAllowLabel is the button allowing places for good (ADR-0066): a
+// repository, a folder, or several.
+func spawnAllowLabel(tx locales.Messages, places []SpawnPlace) string {
+	switch {
+	case len(places) > 1:
+		return tx.CardSpawnAllowMany()
+	case places[0].Repo != "":
+		return tx.CardSpawnAllowRepo()
+	}
+	return tx.CardSpawnAllowDir()
+}
+
+// spawnPlaceText is one place that button keeps: a repository with its
+// worktrees, by its main working tree, or a folder alone.
+func spawnPlaceText(tx locales.Messages, p SpawnPlace) string {
+	where := textsafe.MiddlePath(p.Path(), 48)
+	if p.Repo != "" {
+		return tx.CardSpawnPlaceRepo(where)
+	}
+	return tx.CardSpawnPlaceDir(where)
 }
 
 // spawnSystem shows a preset's system prompt, which comes from this computer's
