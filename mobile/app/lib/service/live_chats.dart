@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:phroura_core/phroura_core.dart';
 
 import '../state/chat.dart';
+import '../state/models.dart';
 import 'backend.dart';
 import 'live_attachments.dart';
 
@@ -67,6 +68,8 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
   bool get readOnly => fixedPath != null;
   bool closed = false, loaded = false;
   String? path, agent;
+  (String, int)? _process;
+  bool _beforeRecord = false;
   BackendChat? _feed;
   StreamSubscription<ChatUpdate>? _subscription;
   int _generation = 0, _start = 0, _revision = 0;
@@ -88,10 +91,31 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     if (closed) return;
     final session = backendSession(backend, sessionId);
     final pane = session == null ? null : sessionAgentPane(session);
-    final nextAgent = fixedAgent ?? pane?.agent?.kind;
-    final nextPath = fixedPath ?? pane?.agent?.transcriptPath;
-    if (nextAgent == agent && nextPath == path && (loaded || _feed != null)) return;
-    if (nextAgent == agent && nextPath == path && error != null) return;
+    final presence = pane?.agent;
+    final nextAgent = fixedAgent ?? presence?.kind;
+    final nextProcess = presence == null ? null : (presence.kind, presence.pid);
+    final sameProcess = nextProcess == _process;
+    final chatBeforeRecord = nextAgent != null && AgentKind.of(nextAgent).chatBeforeRecord;
+    var nextPath = fixedPath ?? presence?.transcriptPath;
+    if (nextPath != null && nextPath.isEmpty) nextPath = null;
+    // agy cannot return to a conversation without a record in the same
+    // process. A transient lock read failure must keep the current feed.
+    if (!readOnly && chatBeforeRecord && sameProcess && nextPath == null) nextPath = path;
+    final beforeRecord =
+        !readOnly &&
+        chatBeforeRecord &&
+        nextPath == null &&
+        // Once entered, an unrecognized screen does not end the empty chat.
+        ((sameProcess && _beforeRecord) || (presence?.state != null && (presence?.sessionId?.isEmpty ?? true)));
+    if ((!chatBeforeRecord || sameProcess) &&
+        nextAgent == agent &&
+        nextPath == path &&
+        beforeRecord == _beforeRecord &&
+        (loaded || _feed != null || error != null || beforeRecord)) {
+      return;
+    }
+    _process = nextProcess;
+    _beforeRecord = beforeRecord;
     agent = nextAgent;
     path = nextPath;
     final generation = ++_generation;
@@ -108,7 +132,7 @@ class _LiveChat extends ChangeNotifier implements ChatHandle {
     // setting error here would hide that state behind "cannot read".
     error = nextAgent == null
         ? (session == null ? StateError('Session unavailable') : null)
-        : (nextPath == null || nextPath.isEmpty ? StateError('No transcript path') : null);
+        : (nextPath == null && !beforeRecord ? StateError('No transcript path') : null);
     if (nextAgent != null && nextPath != null && nextPath.isNotEmpty) {
       try {
         final feed = backend.openChat(agent: nextAgent, path: nextPath);

@@ -42,6 +42,7 @@ void main() {
         testSession(id: r'$dialog', state: 'waiting', waiting: 'dialog'),
         testSession(id: r'$error'),
         testSession(id: r'$unknown', kind: 'codex', state: null),
+        testSession(id: r'$agy', kind: 'agy', sessionId: null, transcript: null, state: 'idle'),
       ],
     );
     backend.turns.value = {
@@ -74,6 +75,7 @@ void main() {
       SessionState.waiting,
       SessionState.dialog,
       SessionState.error,
+      SessionState.idle,
       SessionState.idle,
     ]);
     expect(source.sessions[1].title, 'Record title');

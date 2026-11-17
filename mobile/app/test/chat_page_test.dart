@@ -11,6 +11,7 @@ import 'package:phroura/pages/chat/format.dart';
 import 'package:phroura/pages/chat/markdown.dart';
 import 'package:phroura/pages/chat/viewer.dart';
 import 'package:phroura/pages/prompt/prompt_panel.dart';
+import 'package:phroura/service/live_chats.dart';
 import 'package:phroura/state/chat.dart';
 import 'package:phroura/state/fake/fake_chat.dart';
 import 'package:phroura/state/fake/fake_connection.dart';
@@ -26,6 +27,7 @@ import 'package:phroura_core/phroura_core.dart';
 
 import 'chat_support.dart';
 import 'support/shots.dart';
+import 'support/fake_backend.dart';
 
 int side(WidgetTester tester) => tester.widget<IndexedStack>(find.byType(IndexedStack)).index!;
 
@@ -85,6 +87,44 @@ void main() {
     await settle(tester);
     expect(chatOf(store, r'$3').sent, ['再补一个测试']);
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+  });
+
+  testWidgets('agy without a record shows the empty chat and sends its first message', (tester) async {
+    final backend = FakeBackend()
+      ..snapshot.value = TmuxSnapshot(
+        sessions: [testSession(id: 'agy-empty', kind: 'agy', sessionId: null, transcript: null)],
+      );
+    final chats = LiveChats(backend: backend);
+    addTearDown(() {
+      chats.dispose();
+      backend.dispose();
+    });
+    await pumpChat(tester, chatStore(chats: chats), 'agy-empty');
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byType(AgentMark), findsOneWidget);
+    expect(find.text('读不了这段对话'), findsNothing);
+    expect(find.byType(Spinner), findsNothing);
+    expect(backend.feeds, isEmpty);
+    await shot(tester, 'chat-agy-before-record');
+    await tester.enterText(find.byType(TextField), '第一条消息');
+    await tester.pump();
+    await tester.tap(semantics('发送'));
+    await settle(tester);
+    expect(backend.sendRequests.single.text, '第一条消息');
+    expect(backend.sendRequests.single.transcriptPath, isNull);
+    expect(composerText(tester), isEmpty);
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(id: 'agy-empty', kind: 'agy')],
+    );
+    backend.feeds.single.add(
+      const ChatUpdate(
+        reset: true,
+        rows: [ChatRow(offset: 0, kind: 'user', text: '第一条消息')],
+      ),
+    );
+    await settle(tester);
+    expect(find.text('第一条消息', findRichText: true), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
   });
 
   testWidgets('while it runs, an empty input interrupts', (tester) async {

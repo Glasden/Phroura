@@ -283,11 +283,135 @@ void main() {
     expect(h.error, isNull);
     expect(h.state.rows, isEmpty);
     expect(backend.feeds, isEmpty);
-    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(transcript: null)]);
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'claude', transcript: null)]);
     expect(h.error, isNotNull);
     backend.snapshot.value = TmuxSnapshot(sessions: [testSession()]);
     backend.feeds.single.controller.addError(const RpcError(-1, 'failed'));
     expect(h.error, isA<RpcError>());
+  });
+
+  test('agy starts without a record, sends without a path, then follows its first record', () async {
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'agy', sessionId: null, transcript: null)]);
+    final h = chats.open(r'$1');
+    expect(h.error, isNull);
+    expect(h.state.rows, isEmpty);
+    expect(h.hasOlder, isFalse);
+    expect(backend.calls.where((c) => c.startsWith('open:')), isEmpty);
+    expect((await h.send('First message')).sent, isTrue);
+    expect(backend.sendRequests.single.agent, 'agy');
+    expect(backend.sendRequests.single.transcriptPath, isNull);
+    expect(backend.sendRequests.single.toJson(), isNot(contains('transcriptPath')));
+
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'agy')]);
+    expect(backend.calls.where((c) => c.startsWith('open:')), ['open:/records/main.jsonl']);
+    final feed = backend.feeds.single;
+    feed.add(
+      const ChatUpdate(
+        reset: true,
+        rows: [ChatRow(offset: 0, kind: 'user', text: 'First message')],
+      ),
+    );
+    expect(h.state.rows.single.text, 'First message');
+    final state = h.state;
+    var notifications = 0;
+    h.addListener(() => notifications++);
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'agy', sessionId: null, transcript: null, state: null)],
+    );
+    expect(h.state, same(state));
+    expect(feed.closed, isFalse);
+    expect(backend.feeds, hasLength(1));
+    expect(h.error, isNull);
+    expect(notifications, 0);
+    expect((await h.send('Next message')).sent, isTrue);
+    expect(backend.sendRequests.last.transcriptPath, '/records/main.jsonl');
+
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'agy', pid: 11, sessionId: null, transcript: null)],
+    );
+    expect(feed.closed, isTrue);
+    expect(h.state.rows, isEmpty);
+    expect(h.error, isNull);
+    expect(notifications, 1);
+    expect((await h.send('New process')).sent, isTrue);
+    expect(backend.sendRequests.last.transcriptPath, isNull);
+    expect(backend.feeds, hasLength(1));
+  });
+
+  test('agy before-record snapshots do not reset or notify, but eligibility changes do', () {
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'agy', sessionId: '', transcript: '')],
+    );
+    final h = chats.open(r'$1');
+    final state = h.state;
+    var notifications = 0;
+    h.addListener(() => notifications++);
+    for (final status in ['idle', 'running', 'waiting']) {
+      backend.snapshot.value = TmuxSnapshot(
+        sessions: [testSession(kind: 'agy', sessionId: null, transcript: null, state: status)],
+      );
+    }
+    expect(h.state, same(state));
+    expect(h.error, isNull);
+    expect(backend.feeds, isEmpty);
+    expect(notifications, 0);
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'agy', pid: 11, sessionId: null, transcript: null, state: null)],
+    );
+    expect(h.error, isA<StateError>());
+    expect(notifications, 1);
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'agy', pid: 11, sessionId: null, transcript: null)],
+    );
+    expect(h.error, isNull);
+    expect(notifications, 2);
+  });
+
+  test('agy before-record chat survives an unknown screen in the same process without notifying', () {
+    backend.snapshot.value = TmuxSnapshot(
+      sessions: [testSession(kind: 'agy', pid: 10, sessionId: null, transcript: null, state: 'idle')],
+    );
+    final h = chats.open(r'$1');
+    final state = h.state;
+    var notifications = 0;
+    h.addListener(() => notifications++);
+    for (final status in <String?>[null, 'idle']) {
+      backend.snapshot.value = TmuxSnapshot(
+        sessions: [testSession(kind: 'agy', pid: 10, sessionId: null, transcript: null, state: status)],
+      );
+      expect(h.error, isNull);
+      expect(h.state, same(state));
+      expect(notifications, 0);
+      expect(backend.feeds, isEmpty);
+    }
+  });
+
+  test('missing paths still fail for other agents and agy with a conversation or unknown state', () {
+    for (final session in [
+      for (final kind in ['claude', 'codex', 'pi']) testSession(kind: kind, sessionId: null, transcript: null),
+      testSession(kind: 'agy', transcript: null),
+      testSession(kind: 'agy', sessionId: null, transcript: null, state: null),
+    ]) {
+      backend.snapshot.value = TmuxSnapshot(sessions: [session]);
+      final h = chats.open(r'$1');
+      expect(h.error, isA<StateError>());
+      expect(h.error.toString(), contains('No transcript path'));
+      h.close();
+    }
+    expect(backend.feeds, isEmpty);
+  });
+
+  test('agy keeps its path before the first feed update but never across agent kinds', () {
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'agy')]);
+    final h = chats.open(r'$1');
+    final feed = backend.feeds.single;
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'agy', sessionId: null, transcript: null)]);
+    expect(backend.feeds, hasLength(1));
+    expect(feed.closed, isFalse);
+    expect(h.error, isNull);
+    backend.snapshot.value = TmuxSnapshot(sessions: [testSession(kind: 'claude', sessionId: null, transcript: null)]);
+    expect(feed.closed, isTrue);
+    expect(h.error, isA<StateError>());
   });
 
   test('ended stream marks transcript unreadable; session removal has error', () {

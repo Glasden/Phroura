@@ -5,6 +5,7 @@ import 'package:phroura/pages/chat/chat_page.dart';
 import 'package:phroura/pages/chat/format.dart';
 import 'package:phroura/pages/chat/turns.dart';
 import 'package:phroura/shell/routes.dart';
+import 'package:phroura/state/chat.dart';
 import 'package:phroura/state/fake/fake_chat.dart';
 import 'package:phroura/state/fake/fake_connection.dart';
 import 'package:phroura/state/fake/fake_device.dart';
@@ -13,7 +14,6 @@ import 'package:phroura/state/fake/fake_sessions.dart';
 import 'package:phroura/state/fake/scenario.dart';
 import 'package:phroura/state/models.dart';
 import 'package:phroura/state/sessions.dart';
-import 'package:phroura/state/attachments.dart';
 import 'package:phroura/state/settings.dart';
 import 'package:phroura/state/store.dart';
 
@@ -57,6 +57,16 @@ List<SessionView> chatSessions(DateTime now) => [
     agent: AgentKind.claude,
     state: SessionState.idle,
   ),
+  SessionView(
+    id: 'agy-empty',
+    name: 'ph-atlas-web-3',
+    title: '新会话',
+    project: 'atlas-web',
+    path: '/home/u/atlas/web',
+    created: DateTime(2026, 11, 14, 14),
+    agent: AgentKind.agy,
+    state: SessionState.idle,
+  ),
 ];
 
 PhoneStore chatStore({
@@ -66,13 +76,14 @@ PhoneStore chatStore({
   List<SessionView>? sessions,
   Picker? picker,
   DateTime Function()? clock,
+  ChatSource? chats,
 }) {
   final now = fixedNow;
   final s = FakeSessions(sessions ?? chatSessions(now));
   return PhoneStore(
     connection: FakeConnection(fakeConnection(Scenario.typical, now)),
     sessions: s,
-    chats: FakeChats(now, olderAfter: olderAfter),
+    chats: chats ?? FakeChats(now, olderAfter: olderAfter),
     prompts: FakePrompts(s),
     settings: AppSettings(theme: theme, material: material),
     device: FakeDevice(now),

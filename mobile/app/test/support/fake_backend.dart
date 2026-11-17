@@ -157,6 +157,8 @@ TmuxSession testSession({
   String? state = 'idle',
   String? waiting,
   String? transcript = '/records/main.jsonl',
+  String? sessionId = 'conversation',
+  int pid = 10,
   String kind = 'claude',
   bool agent = true,
   DateTime? created,
@@ -181,10 +183,10 @@ TmuxSession testSession({
               agent: agent
                   ? PaneAgent(
                       kind: kind,
-                      pid: 10,
+                      pid: pid,
                       state: state,
                       waiting: waiting,
-                      sessionId: 'conversation',
+                      sessionId: sessionId,
                       transcriptPath: transcript,
                     )
                   : null,

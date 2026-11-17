@@ -12,6 +12,9 @@ enum AgentKind {
   /// An agent the helper knows and this app does not.
   other;
 
+  /// Whether the conversation starts only when the first message is sent.
+  bool get chatBeforeRecord => this == agy;
+
   static AgentKind of(String kind) => switch (kind) {
     'claude' => claude,
     'codex' => codex,
